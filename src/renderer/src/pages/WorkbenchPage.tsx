@@ -182,7 +182,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
             title="拖拽调整左栏宽度"
           >
             <div
-              className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-[4px] transition-colors group-hover:bg-blue-500/40 ${
+              className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-blue-500/40 ${
                 isDraggingLeft ? 'bg-primary/60' : ''
               }`}
             />
