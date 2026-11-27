@@ -75,6 +75,10 @@ function isOnMenu(element: HTMLElement): boolean {
   return Boolean(element.closest('.draggable-block-menu'))
 }
 
+function isTopLevelBlockHidden(elem: HTMLElement): boolean {
+  return elem.dataset.wbFoldedHidden === 'true'
+}
+
 function getCollapsedMargins(elem: HTMLElement): { marginTop: number; marginBottom: number } {
   const view = elem.ownerDocument.defaultView
   const getMargin = (element: Element | null, margin: 'marginTop' | 'marginBottom'): number =>
@@ -82,11 +86,11 @@ function getCollapsedMargins(elem: HTMLElement): { marginTop: number; marginBott
 
   const { marginTop = '0', marginBottom = '0' } = view ? view.getComputedStyle(elem) : {}
   let prev = elem.previousElementSibling
-  while (prev instanceof HTMLElement && isElementFoldHidden(prev)) {
+  while (prev instanceof HTMLElement && isTopLevelBlockHidden(prev)) {
     prev = prev.previousElementSibling
   }
   let next = elem.nextElementSibling
-  while (next instanceof HTMLElement && isElementFoldHidden(next)) {
+  while (next instanceof HTMLElement && isTopLevelBlockHidden(next)) {
     next = next.nextElementSibling
   }
   return {
@@ -95,59 +99,154 @@ function getCollapsedMargins(elem: HTMLElement): { marginTop: number; marginBott
   }
 }
 
+function measureBlockVerticalRange(
+  elem: HTMLElement,
+  zoom: number
+): { top: number; bottom: number } {
+  const domRect = elem.getBoundingClientRect()
+  const { marginTop, marginBottom } = getCollapsedMargins(elem)
+  return {
+    top: (domRect.top - marginTop) / zoom,
+    bottom: (domRect.bottom + marginBottom) / zoom
+  }
+}
+
 function getVisibleBlockElement(
   anchorElem: HTMLElement,
   editor: LexicalEditor,
-  event: MouseEvent,
+  clientX: number,
+  clientY: number,
+  target: HTMLElement | null,
+  prevIndexRef: React.MutableRefObject<number>,
   useEdgeAsDefault = false
 ): HTMLElement | null {
-  const anchorRect = anchorElem.getBoundingClientRect()
-  const visibleBlocks: Array<{ elem: HTMLElement; top: number; bottom: number }> = []
+  const rootElement = editor.getRootElement()
+  if (!rootElement) return null
 
-  editor.read('latest', () => {
-    const topLevelKeys = $getRoot().getChildrenKeys()
-    for (const key of topLevelKeys) {
-      const elem = editor.getElementByKey(key)
-      if (!elem || isElementFoldHidden(elem)) continue
-      const zoom = calculateZoomLevel(elem)
-      const domRect = elem.getBoundingClientRect()
-      const { marginTop, marginBottom } = getCollapsedMargins(elem)
-      visibleBlocks.push({
-        elem,
-        top: (domRect.top - marginTop) / zoom,
-        bottom: (domRect.bottom + marginBottom) / zoom
-      })
+  // 快路径：指针直接落在正文顶层块内部，O(1) 命中，零布局与样式计算
+  if (target && target !== rootElement && rootElement.contains(target)) {
+    let node: HTMLElement | null = target
+    while (node && node.parentElement !== rootElement) {
+      node = node.parentElement
     }
-  })
+    if (node && node.parentElement === rootElement && !isTopLevelBlockHidden(node)) {
+      return node
+    }
+  }
 
-  if (visibleBlocks.length === 0) return null
-  const baseZoom = calculateZoomLevel(visibleBlocks[0].elem)
-  const x = event.clientX / baseZoom
-  const y = event.clientY / baseZoom
-  if (x < anchorRect.left / baseZoom || x > anchorRect.right / baseZoom) {
+  const zoom = calculateZoomLevel(rootElement)
+  const x = clientX / zoom
+  const y = clientY / zoom
+  const anchorRect = anchorElem.getBoundingClientRect()
+  if (x < anchorRect.left / zoom || x > anchorRect.right / zoom) {
     return null
   }
 
+  const topLevelKeys = editor.read('latest', () => $getRoot().getChildrenKeys())
+  const len = topLevelKeys.length
+  if (len === 0) return null
+
+  const getVisibleElemAt = (idx: number): HTMLElement | null => {
+    if (idx < 0 || idx >= len) return null
+    const elem = editor.getElementByKey(topLevelKeys[idx])
+    if (!elem || isTopLevelBlockHidden(elem)) return null
+    return elem
+  }
+
+  const findNextVisible = (from: number, maxIdx: number): number => {
+    for (let i = Math.max(0, from); i <= maxIdx; i++) {
+      if (getVisibleElemAt(i)) return i
+    }
+    return -1
+  }
+
+  const findPrevVisible = (from: number, minIdx: number): number => {
+    for (let i = Math.min(len - 1, from); i >= minIdx; i--) {
+      if (getVisibleElemAt(i)) return i
+    }
+    return -1
+  }
+
   if (useEdgeAsDefault) {
-    if (y < visibleBlocks[0].top) return visibleBlocks[0].elem
-    if (y > visibleBlocks[visibleBlocks.length - 1].bottom) {
-      return visibleBlocks[visibleBlocks.length - 1].elem
+    const firstIdx = findNextVisible(0, len - 1)
+    if (firstIdx < 0) return null
+    const firstElem = getVisibleElemAt(firstIdx)!
+    if (y < measureBlockVerticalRange(firstElem, zoom).top) {
+      prevIndexRef.current = firstIdx
+      return firstElem
+    }
+    const lastIdx = findPrevVisible(len - 1, firstIdx)
+    if (lastIdx >= 0) {
+      const lastElem = getVisibleElemAt(lastIdx)!
+      if (y > measureBlockVerticalRange(lastElem, zoom).bottom) {
+        prevIndexRef.current = lastIdx
+        return lastElem
+      }
     }
   }
 
   let lo = 0
-  let hi = visibleBlocks.length - 1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    const block = visibleBlocks[mid]
-    if (y < block.top) {
-      hi = mid - 1
-    } else if (y > block.bottom) {
-      lo = mid + 1
-    } else {
-      return block.elem
+  let hi = len - 1
+
+  // 局部命中快路径：沿左侧留白区移动时通常停留在上次块或紧邻可见块（O(1)）
+  const hint = prevIndexRef.current
+  if (hint >= 0 && hint < len) {
+    const hintElem = getVisibleElemAt(hint)
+    if (hintElem) {
+      const hintRange = measureBlockVerticalRange(hintElem, zoom)
+      if (y >= hintRange.top && y <= hintRange.bottom) {
+        return hintElem
+      }
+      if (y > hintRange.bottom) {
+        const nextIdx = findNextVisible(hint + 1, hi)
+        if (nextIdx < 0) return null
+        const nextElem = getVisibleElemAt(nextIdx)!
+        const nextRange = measureBlockVerticalRange(nextElem, zoom)
+        if (y >= nextRange.top && y <= nextRange.bottom) {
+          prevIndexRef.current = nextIdx
+          return nextElem
+        }
+        if (y < nextRange.top) return null
+        lo = nextIdx + 1
+      } else {
+        const prevIdx = findPrevVisible(hint - 1, lo)
+        if (prevIdx < 0) return null
+        const prevElem = getVisibleElemAt(prevIdx)!
+        const prevRange = measureBlockVerticalRange(prevElem, zoom)
+        if (y >= prevRange.top && y <= prevRange.bottom) {
+          prevIndexRef.current = prevIdx
+          return prevElem
+        }
+        if (y > prevRange.bottom) return null
+        hi = prevIdx - 1
+      }
     }
   }
+
+  // 跨区跳转兜底：惰性二分查找，仅测量 O(log N) 个可见块
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    let v = findNextVisible(mid, hi)
+    let scannedRight = true
+    if (v < 0) {
+      v = findPrevVisible(mid - 1, lo)
+      scannedRight = false
+    }
+    if (v < 0) break
+
+    const elem = getVisibleElemAt(v)!
+    const range = measureBlockVerticalRange(elem, zoom)
+    if (y < range.top) {
+      hi = scannedRight ? mid - 1 : v - 1
+    } else if (y > range.bottom) {
+      if (!scannedRight) break
+      lo = v + 1
+    } else {
+      prevIndexRef.current = v
+      return elem
+    }
+  }
+
   return null
 }
 
@@ -228,10 +327,14 @@ function FoldAwareDraggableBlock({
   const isEditable = useLexicalEditable()
   const scrollerElem = getParentElement(anchorElem)
   const isDraggingBlockRef = useRef(false)
+  const prevIndexRef = useRef(-1)
+  const draggableBlockElemRef = useRef<HTMLElement | null>(null)
   const [draggableBlockElem, setDraggableBlockElemState] = useState<HTMLElement | null>(null)
 
   const setDraggableBlockElem = useCallback(
     (elem: HTMLElement | null) => {
+      if (draggableBlockElemRef.current === elem) return
+      draggableBlockElemRef.current = elem
       setDraggableBlockElemState(elem)
       onElementChanged(elem)
     },
@@ -240,26 +343,79 @@ function FoldAwareDraggableBlock({
 
   useEffect(() => {
     if (!scrollerElem) return
+    let moveRafId = 0
+    let pendingMove: { clientX: number; clientY: number; target: HTMLElement } | null = null
+
+    const flushMouseMove = (): void => {
+      moveRafId = 0
+      const move = pendingMove
+      pendingMove = null
+      if (!move) return
+      setDraggableBlockElem(
+        getVisibleBlockElement(
+          anchorElem,
+          editor,
+          move.clientX,
+          move.clientY,
+          move.target,
+          prevIndexRef
+        )
+      )
+    }
+
     const onMouseMove = (event: MouseEvent): void => {
       const target = getComposedEventTarget(event)
       if (!isHTMLElement(target)) {
+        if (moveRafId) {
+          cancelAnimationFrame(moveRafId)
+          moveRafId = 0
+        }
+        pendingMove = null
         setDraggableBlockElem(null)
         return
       }
-      if (isOnMenu(target)) return
-      setDraggableBlockElem(getVisibleBlockElement(anchorElem, editor, event))
+      if (isOnMenu(target)) {
+        if (moveRafId) {
+          cancelAnimationFrame(moveRafId)
+          moveRafId = 0
+        }
+        pendingMove = null
+        return
+      }
+      pendingMove = { clientX: event.clientX, clientY: event.clientY, target }
+      if (!moveRafId) {
+        moveRafId = requestAnimationFrame(flushMouseMove)
+      }
     }
-    const onMouseLeave = (): void => setDraggableBlockElem(null)
-    return registerEventListeners(scrollerElem, {
+
+    const onMouseLeave = (): void => {
+      if (moveRafId) {
+        cancelAnimationFrame(moveRafId)
+        moveRafId = 0
+      }
+      pendingMove = null
+      setDraggableBlockElem(null)
+    }
+
+    const unregister = registerEventListeners(scrollerElem, {
       mouseleave: onMouseLeave,
       mousemove: onMouseMove
     })
+    return () => {
+      unregister()
+      if (moveRafId) {
+        cancelAnimationFrame(moveRafId)
+        moveRafId = 0
+      }
+      pendingMove = null
+    }
   }, [scrollerElem, anchorElem, editor, setDraggableBlockElem])
 
   useEffect(() => {
     const onFoldChanged = (): void => {
       setDraggableBlockElemState((prev) => {
         if (!prev || isElementFoldHidden(prev)) {
+          draggableBlockElemRef.current = null
           onElementChanged(null)
           return null
         }
@@ -271,7 +427,7 @@ function FoldAwareDraggableBlock({
   }, [onElementChanged])
 
   useEffect(() => {
-    const zoomLevel = calculateZoomLevel(editor.getRootElement(), true)
+    const zoomLevel = calculateZoomLevel(editor.getRootElement())
     if (menuRef.current) {
       setMenuPosition(draggableBlockElem, menuRef.current, anchorElem, zoomLevel)
     }
@@ -284,7 +440,15 @@ function FoldAwareDraggableBlock({
       if (isFileTransfer) return false
       const target = getComposedEventTarget(event)
       if (!isHTMLElement(target)) return false
-      const targetBlockElem = getVisibleBlockElement(anchorElem, editor, event, true)
+      const targetBlockElem = getVisibleBlockElement(
+        anchorElem,
+        editor,
+        event.clientX,
+        event.clientY,
+        target,
+        prevIndexRef,
+        true
+      )
       const targetLineElem = targetLineRef.current
       if (!targetBlockElem || !targetLineElem) return false
       setTargetLine(
@@ -305,7 +469,15 @@ function FoldAwareDraggableBlock({
       const dragData = event.dataTransfer ? event.dataTransfer.getData(DRAG_DATA_FORMAT) : ''
       const draggedNode = $getNodeByKey(dragData)
       if (!draggedNode || !isHTMLElement(target)) return false
-      const targetBlockElem = getVisibleBlockElement(anchorElem, editor, event, true)
+      const targetBlockElem = getVisibleBlockElement(
+        anchorElem,
+        editor,
+        event.clientX,
+        event.clientY,
+        target,
+        prevIndexRef,
+        true
+      )
       if (!targetBlockElem) return false
       const targetNode = $getNearestNodeFromDOMNode(targetBlockElem)
       if (!targetNode) return false

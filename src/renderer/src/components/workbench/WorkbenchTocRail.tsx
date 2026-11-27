@@ -1,9 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { AppIcon } from '../icons/AppIcon'
-import {
-  isElementFoldHidden,
-  WORKBENCH_HEADING_FOLD_CHANGED_EVENT
-} from './workbenchHeadingFold'
+import { WORKBENCH_HEADING_FOLD_CHANGED_EVENT } from './workbenchHeadingFold'
 
 export interface TocItem {
   /** 唯一标识，由调用方负责保证稳定（Lexical nodeKey 或 docx 段落索引）。 */
@@ -61,12 +58,22 @@ export default function WorkbenchTocRail({
     }
   }, [])
 
+  // 仅保留未被祖先折叠隐藏的标题用于 ScrollSpy 二分查找，避免每帧滚动全量扫 DOM
+  const visibleItems = useMemo(() => items.filter((item) => !item.isFoldHidden), [items])
+
   // ScrollSpy 滚动监听与当前阅读进度判定（有序标题二分查找 O(log H)）
   useEffect(() => {
     const container = scrollContainerRef?.current
-    if (!container || items.length === 0) return
+    if (!container || visibleItems.length === 0) return
 
     let rafId = 0
+    const resolveVisibleDom = (idx: number): HTMLElement | null => {
+      if (idx < 0 || idx >= visibleItems.length) return null
+      const dom = resolveElement(visibleItems[idx].key)
+      if (!dom || dom.dataset.wbFoldedHidden === 'true') return null
+      return dom
+    }
+
     const updateActive = (): void => {
       rafId = 0
       const scrollTop = container.scrollTop
@@ -74,34 +81,51 @@ export default function WorkbenchTocRail({
       // 视口上部 100px 黄金阅读感知线
       const threshold = scrollTop + 100
 
-      // 跳过被标题折叠隐藏的 DOM（display:none 的 getBoundingClientRect().top 为 0，会干扰二分）
-      const visibleItems: Array<{ item: TocItem; dom: HTMLElement }> = []
-      for (const item of items) {
-        const dom = resolveElement(item.key)
-        if (dom && !isElementFoldHidden(dom)) {
-          visibleItems.push({ item, dom })
-        }
-      }
-      if (visibleItems.length === 0) return
-
       let lo = 0
       let hi = visibleItems.length - 1
-      let bestIdx = 0
+      let bestIdx = -1
 
       while (lo <= hi) {
         const mid = (lo + hi) >> 1
-        const domRect = visibleItems[mid].dom.getBoundingClientRect()
+        let v = mid
+        let dom = resolveVisibleDom(v)
+        let scannedRight = true
+        while (!dom && v < hi) {
+          v += 1
+          dom = resolveVisibleDom(v)
+        }
+        if (!dom) {
+          scannedRight = false
+          v = mid - 1
+          while (v >= lo && !dom) {
+            dom = resolveVisibleDom(v)
+            if (!dom) v -= 1
+          }
+        }
+        if (!dom) break
+
+        const domRect = dom.getBoundingClientRect()
         const relativeTop = scrollTop + (domRect.top - containerRect.top)
         if (relativeTop <= threshold) {
-          bestIdx = mid
-          lo = mid + 1
+          bestIdx = v
+          if (!scannedRight) break
+          lo = v + 1
         } else {
-          hi = mid - 1
+          hi = scannedRight ? mid - 1 : v - 1
         }
       }
 
-      const currentKey = visibleItems[bestIdx]?.item.key || ''
-      setActiveKey(currentKey)
+      if (bestIdx < 0) {
+        for (let i = 0; i < visibleItems.length; i++) {
+          if (resolveVisibleDom(i)) {
+            bestIdx = i
+            break
+          }
+        }
+      }
+
+      const currentKey = bestIdx >= 0 ? visibleItems[bestIdx].key : ''
+      setActiveKey((prev) => (prev === currentKey ? prev : currentKey))
     }
 
     const onScroll = (): void => {
@@ -121,7 +145,7 @@ export default function WorkbenchTocRail({
         rafId = 0
       }
     }
-  }, [items, scrollContainerRef, resolveElement])
+  }, [visibleItems, scrollContainerRef, resolveElement])
 
   // 点击平滑定位到小节，并附加脉冲高亮
   const handleHeadingClick = useCallback(
@@ -177,7 +201,11 @@ export default function WorkbenchTocRail({
               : 'opacity-0 pointer-events-none translate-y-1 scale-95'
           }`}
         >
-          <div className="inline-flex items-center rounded-full p-0.5 gap-0.5 bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm shadow-[0_4px_20px_-2px_rgba(0,0,0,0.05),0_1px_4px_rgba(0,0,0,0.02)] dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.4),0_2px_6px_-1px_rgba(0,0,0,0.2)] border border-black/[0.06] dark:border-white/10 text-caption font-medium text-text-primary dark:text-gray-100">
+          <div
+            className={`inline-flex items-center rounded-full p-0.5 gap-0.5 bg-white/95 dark:bg-gray-800/95 ${
+              isHoveringRail ? 'backdrop-blur-sm' : ''
+            } shadow-[0_4px_20px_-2px_rgba(0,0,0,0.05),0_1px_4px_rgba(0,0,0,0.02)] dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.4),0_2px_6px_-1px_rgba(0,0,0,0.2)] border border-black/[0.06] dark:border-white/10 text-caption font-medium text-text-primary dark:text-gray-100`}
+          >
             <button
               type="button"
               disabled={allCollapsed}

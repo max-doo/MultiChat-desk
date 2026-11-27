@@ -38,9 +38,11 @@ interface Props {
 
 export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element | null {
   const [editor] = useLexicalComposerContext()
+  const [showExportModal, setShowExportModal] = useState(false)
   const workspacePath = useWorkbenchStore(s => s.workspacePath)
   const activeFilePath = useWorkbenchStore(s => s.activeFilePath)
-  const activeFileContent = useWorkbenchStore(s => s.activeFileContent)
+  // 仅在打开导出弹窗时订阅正文，避免编辑期每 250ms 写回触发整个旁注组件重渲染
+  const activeFileContent = useWorkbenchStore(s => (showExportModal ? s.activeFileContent : ''))
   const saveActiveFile = useWorkbenchStore(s => s.saveActiveFile)
   const showMarginNotes = useWorkbenchStore(s => s.showMarginNotes)
   const toggleMarginNotes = useWorkbenchStore(s => s.toggleMarginNotes)
@@ -90,7 +92,6 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
   const [showCleanup, setShowCleanup] = useState(false)
   const [cleanupIds, setCleanupIds] = useState<string[]>([])
   const [showCompactUnresolved, setShowCompactUnresolved] = useState(false)
-  const [showExportModal, setShowExportModal] = useState(false)
   const [compactMode, setCompactMode] = useState(false)
   const [notesBox, setNotesBox] = useState<{ left: number; width: number } | null>(null)
   const [anchorBox, setAnchorBox] = useState<{ marginTop: number; left: number } | null>(null)
@@ -220,14 +221,11 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
     observer.observe(article)
     const content = article.querySelector<HTMLElement>('[contenteditable="true"]')
     if (content) observer.observe(content)
-    const scroller = stage.closest<HTMLElement>('[data-workbench-editor="true"]')
-      ?.querySelector<HTMLElement>('.overflow-y-auto')
-    scroller?.addEventListener('scroll', scheduleMeasure, { passive: true })
+    // anchorBox 的 marginTop / left 均相对 stage 文档流，随滚动不变，仅需响应尺寸变化
     window.addEventListener('resize', scheduleMeasure)
     return () => {
       if (rafId) cancelAnimationFrame(rafId)
       observer.disconnect()
-      scroller?.removeEventListener('scroll', scheduleMeasure)
       window.removeEventListener('resize', scheduleMeasure)
     }
   }, [stageRef, showAnchorTrigger, compactMode, allNotes.length, activeFilePath])
@@ -244,14 +242,15 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
       return
     }
 
+    const scroller = editorRoot.querySelector<HTMLElement>('.overflow-y-auto')
+    const article = stage.querySelector<HTMLElement>('[data-workbench-article]')
+    const content = article?.querySelector<HTMLElement>('[contenteditable="true"]') ?? null
+
     let rafId = 0
     const measure = (): void => {
-      const scroller = editorRoot.querySelector<HTMLElement>('.overflow-y-auto')
       if (!scroller) return
       const editorRect = editorRoot.getBoundingClientRect()
       const scrollerRect = scroller.getBoundingClientRect()
-      const article = stage.querySelector<HTMLElement>('[data-workbench-article]')
-      const content = article?.querySelector<HTMLElement>('[contenteditable="true"]')
       const firstLine = (content?.firstElementChild as HTMLElement | null) ?? content ?? article
       const lineRect = firstLine?.getBoundingClientRect()
       // 与折叠入口一致：首行在视口内时跟随首行，越过视口顶部后吸附。
@@ -279,9 +278,6 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
     const observer = new ResizeObserver(scheduleMeasure)
     observer.observe(stage)
     observer.observe(asideEl)
-    const scroller = stage
-      .closest<HTMLElement>('[data-workbench-editor="true"]')
-      ?.querySelector<HTMLElement>('.overflow-y-auto')
     scroller?.addEventListener('scroll', scheduleMeasure, { passive: true })
     window.addEventListener('resize', scheduleMeasure)
     return () => {

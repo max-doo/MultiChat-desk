@@ -448,6 +448,9 @@ webview[tabindex="-1"] {
 .wb-folded-hidden {
   display: none !important;
 }
+[data-wb-fold-btn='true'][data-wb-fold-hovered='true'] {
+  opacity: 1;
+}
 .wb-fold-pill {
   color: #6b7280;
   background-color: rgba(15, 23, 42, 0.06);

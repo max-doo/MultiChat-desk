@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { $isAutoLinkNode, $isLinkNode, AutoLinkNode, LinkNode } from '@lexical/link'
+import { mergeRegister } from '@lexical/utils'
+import type { LexicalNode, NodeKey } from 'lexical'
 import {
   formatWorkbenchLinkDisplayUrl,
   isWorkbenchLocalFileLink
@@ -52,19 +55,31 @@ export default function WorkbenchLinkHoverPlugin(): JSX.Element | null {
   useEffect(() => {
     let cleanup = (): void => {}
 
+    let syncRafId = 0
+    let linkMutatedThisCycle = false
+
     const syncLinkKinds = (): void => {
+      syncRafId = 0
       const root = editor.getRootElement()
       if (!root) return
       root.querySelectorAll('a').forEach((anchor) => {
         if (isBareLinkDisplay(anchor)) {
-          anchor.dataset.workbenchLink = 'bare'
-        } else {
+          if (anchor.dataset.workbenchLink !== 'bare') {
+            anchor.dataset.workbenchLink = 'bare'
+          }
+        } else if ('workbenchLink' in anchor.dataset) {
           delete anchor.dataset.workbenchLink
         }
       })
     }
 
+    const scheduleSyncLinkKinds = (): void => {
+      if (syncRafId) return
+      syncRafId = requestAnimationFrame(syncLinkKinds)
+    }
+
     const hide = (): void => {
+      if (!activeAnchorRef.current) return
       activeAnchorRef.current = null
       setTip(null)
     }
@@ -130,19 +145,59 @@ export default function WorkbenchLinkHoverPlugin(): JSX.Element | null {
     }
 
     attachRoot(editor.getRootElement())
-    const unregisterRoot = editor.registerRootListener((root) => {
-      attachRoot(root)
-    })
-    const unregisterUpdate = editor.registerUpdateListener(() => {
-      syncLinkKinds()
-    })
+    const unregister = mergeRegister(
+      editor.registerRootListener((root) => {
+        attachRoot(root)
+      }),
+      editor.registerMutationListener(LinkNode, () => {
+        linkMutatedThisCycle = true
+      }),
+      editor.registerMutationListener(AutoLinkNode, () => {
+        linkMutatedThisCycle = true
+      }),
+      editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves, tags }) => {
+        const hadLinkMutation = linkMutatedThisCycle
+        linkMutatedThisCycle = false
+        if (tags.has('annotation-sync')) return
+        if (hadLinkMutation || tags.has('sync-external')) {
+          scheduleSyncLinkKinds()
+          return
+        }
+        if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return
 
-    window.addEventListener('scroll', hide, true)
+        // 仅当本次编辑触及链接内部文本时再重算裸链标记，避免每键扫全表 <a>
+        const touchesLink = editorState.read(() => {
+          const hasLinkAncestor = (nodeKey: NodeKey): boolean => {
+            let node: LexicalNode | null = editorState._nodeMap.get(nodeKey) ?? null
+            while (node) {
+              if ($isLinkNode(node) || $isAutoLinkNode(node)) return true
+              node = node.getParent()
+            }
+            return false
+          }
+          for (const key of dirtyLeaves) {
+            if (hasLinkAncestor(key)) return true
+          }
+          for (const [key] of dirtyElements) {
+            if (key !== 'root' && hasLinkAncestor(key)) return true
+          }
+          return false
+        })
+        if (touchesLink) {
+          scheduleSyncLinkKinds()
+        }
+      })
+    )
+
+    window.addEventListener('scroll', hide, { capture: true, passive: true })
     document.addEventListener('pointerdown', hide, true)
 
     return () => {
-      unregisterUpdate()
-      unregisterRoot()
+      if (syncRafId) {
+        cancelAnimationFrame(syncRafId)
+        syncRafId = 0
+      }
+      unregister()
       cleanup()
       window.removeEventListener('scroll', hide, true)
       document.removeEventListener('pointerdown', hide, true)

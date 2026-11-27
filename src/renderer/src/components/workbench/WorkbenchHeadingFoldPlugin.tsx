@@ -8,6 +8,7 @@ import {
   $isRangeSelection,
   COMMAND_PRIORITY_EDITOR,
   COMMAND_PRIORITY_HIGH,
+  type LexicalNode,
   type NodeKey,
   registerEventListener
 } from 'lexical'
@@ -21,6 +22,7 @@ import {
   dispatchHeadingFoldChanged,
   FOLD_HIDDEN_ATTR,
   FOLD_HIDDEN_CLASS,
+  getHeadingLevel,
   HEADING_COLLAPSED_ATTR,
   HEADING_COLLAPSED_CLASS,
   matchHeadingFoldSignatures,
@@ -124,7 +126,6 @@ export default function WorkbenchHeadingFoldPlugin({
 }): JSX.Element | null {
   const [editor] = useLexicalComposerContext()
   const [buttons, setButtons] = useState<HeadingButtonMetric[]>([])
-  const [hoveredHeadingKey, setHoveredHeadingKey] = useState<NodeKey | null>(null)
 
   const collapsedKeysRef = useRef<Set<NodeKey>>(new Set())
   const blocksRef = useRef<HeadingBlockDescriptor[]>([])
@@ -139,6 +140,21 @@ export default function WorkbenchHeadingFoldPlugin({
   const prevFoldableCountRef = useRef(-1)
   const lastFileKeyRef = useRef<string | null>(null)
   const buttonsRef = useRef<HeadingButtonMetric[]>([])
+  const buttonElemsRef = useRef<Map<NodeKey, HTMLButtonElement>>(new Map())
+  const hoveredKeyRef = useRef<NodeKey | null>(null)
+  const measureRafRef = useRef(0)
+
+  const setHoveredHeadingDom = useCallback((nextKey: NodeKey | null) => {
+    const prevKey = hoveredKeyRef.current
+    if (prevKey === nextKey) return
+    if (prevKey !== null) {
+      buttonElemsRef.current.get(prevKey)?.removeAttribute('data-wb-fold-hovered')
+    }
+    hoveredKeyRef.current = nextKey
+    if (nextKey !== null) {
+      buttonElemsRef.current.get(nextKey)?.setAttribute('data-wb-fold-hovered', 'true')
+    }
+  }, [])
 
   const measureButtons = useCallback(() => {
     if (!anchorElem) return
@@ -147,6 +163,7 @@ export default function WorkbenchHeadingFoldPlugin({
     const layout = layoutRef.current
     const collapsedKeys = collapsedKeysRef.current
     const view = anchorElem.ownerDocument.defaultView ?? window
+    const lineHeightByLevel = new Map<number, number>()
 
     const nextButtons: HeadingButtonMetric[] = []
     for (const block of blocks) {
@@ -157,9 +174,13 @@ export default function WorkbenchHeadingFoldPlugin({
       const el = editor.getElementByKey(block.key)
       if (!el) continue
       const rect = el.getBoundingClientRect()
-      const cs = view.getComputedStyle(el)
-      const parsedLh = parseFloat(cs.lineHeight)
-      const lineHeight = Number.isFinite(parsedLh) ? parsedLh : Math.min(rect.height, 36)
+      let lineHeight = lineHeightByLevel.get(block.level)
+      if (lineHeight === undefined) {
+        const cs = view.getComputedStyle(el)
+        const parsedLh = parseFloat(cs.lineHeight)
+        lineHeight = Number.isFinite(parsedLh) ? parsedLh : Math.min(rect.height, 36)
+        lineHeightByLevel.set(block.level, lineHeight)
+      }
 
       const isCollapsed = collapsedKeys.has(block.key)
       const pillPos = isCollapsed ? measureHeadingEndCaret(el, anchorRect, lineHeight) : null
@@ -181,6 +202,14 @@ export default function WorkbenchHeadingFoldPlugin({
       setButtons(nextButtons)
     }
   }, [anchorElem, editor])
+
+  const scheduleMeasureButtons = useCallback(() => {
+    if (measureRafRef.current) return
+    measureRafRef.current = requestAnimationFrame(() => {
+      measureRafRef.current = 0
+      measureButtons()
+    })
+  }, [measureButtons])
 
   const syncFoldStateAndDom = useCallback(
     (options?: { restoreFromMemory?: boolean; skipSelectionReveal?: boolean }) => {
@@ -256,21 +285,37 @@ export default function WorkbenchHeadingFoldPlugin({
           collapsedKeysRef.current.has(block.key)
 
         if (isHidden) {
-          el.setAttribute(FOLD_HIDDEN_ATTR, 'true')
-          el.classList.add(FOLD_HIDDEN_CLASS)
+          if (el.getAttribute(FOLD_HIDDEN_ATTR) !== 'true') {
+            el.setAttribute(FOLD_HIDDEN_ATTR, 'true')
+          }
+          if (!el.classList.contains(FOLD_HIDDEN_CLASS)) {
+            el.classList.add(FOLD_HIDDEN_CLASS)
+          }
           hiddenKeysList.push(block.key)
         } else {
-          el.removeAttribute(FOLD_HIDDEN_ATTR)
-          el.classList.remove(FOLD_HIDDEN_CLASS)
+          if (el.hasAttribute(FOLD_HIDDEN_ATTR)) {
+            el.removeAttribute(FOLD_HIDDEN_ATTR)
+          }
+          if (el.classList.contains(FOLD_HIDDEN_CLASS)) {
+            el.classList.remove(FOLD_HIDDEN_CLASS)
+          }
         }
 
         if (isCollapsed) {
-          el.setAttribute(HEADING_COLLAPSED_ATTR, 'true')
-          el.classList.add(HEADING_COLLAPSED_CLASS)
+          if (el.getAttribute(HEADING_COLLAPSED_ATTR) !== 'true') {
+            el.setAttribute(HEADING_COLLAPSED_ATTR, 'true')
+          }
+          if (!el.classList.contains(HEADING_COLLAPSED_CLASS)) {
+            el.classList.add(HEADING_COLLAPSED_CLASS)
+          }
           collapsedKeysList.push(block.key)
         } else {
-          el.removeAttribute(HEADING_COLLAPSED_ATTR)
-          el.classList.remove(HEADING_COLLAPSED_CLASS)
+          if (el.hasAttribute(HEADING_COLLAPSED_ATTR)) {
+            el.removeAttribute(HEADING_COLLAPSED_ATTR)
+          }
+          if (el.classList.contains(HEADING_COLLAPSED_CLASS)) {
+            el.classList.remove(HEADING_COLLAPSED_CLASS)
+          }
         }
       }
 
@@ -293,13 +338,14 @@ export default function WorkbenchHeadingFoldPlugin({
         hiddenKeys: new Set(hiddenKeysList)
       })
 
-      measureButtons()
+      // 延迟到下一帧批量测量，避免 DOM 属性写入后同帧强制同步布局（Layout Thrashing）
+      scheduleMeasureButtons()
 
       if (visibilityChanged) {
         dispatchHeadingFoldChanged()
       }
     },
-    [anchorElem, editor, measureButtons]
+    [anchorElem, editor, scheduleMeasureButtons]
   )
 
   const moveCaretOutOfCollapsedSection = useCallback(
@@ -418,11 +464,85 @@ export default function WorkbenchHeadingFoldPlugin({
     syncFoldStateAndDom({ restoreFromMemory: true, skipSelectionReveal: true })
 
     const unregister = mergeRegister(
-      editor.registerUpdateListener(({ tags }) => {
-        syncFoldStateAndDom({
-          restoreFromMemory: tags.has('sync-external'),
-          skipSelectionReveal: tags.has('sync-external') || tags.has('annotation-sync')
+      editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves, tags }) => {
+        if (tags.has('annotation-sync')) return
+        const storeState = useWorkbenchStore.getState()
+        const fileKey = `${storeState.workspacePath ?? ''}\0${storeState.activeFilePath ?? ''}`
+        const fileChanged = lastFileKeyRef.current !== fileKey
+
+        if (tags.has('sync-external') || fileChanged) {
+          syncFoldStateAndDom({
+            restoreFromMemory: true,
+            skipSelectionReveal: true
+          })
+          return
+        }
+
+        const hasHiddenBlocks = layoutRef.current.hiddenKeys.size > 0
+        if (dirtyElements.size === 0 && dirtyLeaves.size === 0) {
+          // 纯选区变动：无折叠隐藏块时直接 O(1) 跳过；有隐藏块时仅检查光标是否落入隐藏块
+          if (!hasHiddenBlocks) return
+          let landedInHidden = false
+          editorState.read(() => {
+            const selection = $getSelection()
+            if ($isRangeSelection(selection) && selection.isCollapsed()) {
+              const topBlock = $findTopLevelBlock(selection.anchor.getNode())
+              if (topBlock && layoutRef.current.hiddenKeys.has(topBlock.getKey())) {
+                landedInHidden = true
+              }
+            }
+          })
+          if (landedInHidden) {
+            syncFoldStateAndDom({ skipSelectionReveal: false })
+          }
+          return
+        }
+
+        // 正文段落普通编辑未增删顶层块且未触及标题时跳过全量重建（换行高度变化由 ResizeObserver 触发测量）
+        let needsFullSync = dirtyElements.has('root')
+        let needsSelectionReveal = false
+        editorState.read(() => {
+          if (!needsFullSync) {
+            const hasHeadingAncestor = (nodeKey: NodeKey): boolean => {
+              let node: LexicalNode | null = editorState._nodeMap.get(nodeKey) ?? null
+              while (node) {
+                if (getHeadingLevel(node) !== null) return true
+                node = node.getParent()
+              }
+              return false
+            }
+            for (const key of dirtyLeaves) {
+              if (hasHeadingAncestor(key)) {
+                needsFullSync = true
+                break
+              }
+            }
+            if (!needsFullSync) {
+              for (const [key] of dirtyElements) {
+                if (key !== 'root' && hasHeadingAncestor(key)) {
+                  needsFullSync = true
+                  break
+                }
+              }
+            }
+          }
+          if (!needsFullSync && hasHiddenBlocks) {
+            const selection = $getSelection()
+            if ($isRangeSelection(selection) && selection.isCollapsed()) {
+              const topBlock = $findTopLevelBlock(selection.anchor.getNode())
+              if (topBlock && layoutRef.current.hiddenKeys.has(topBlock.getKey())) {
+                needsSelectionReveal = true
+              }
+            }
+          }
         })
+
+        if (needsFullSync || needsSelectionReveal) {
+          syncFoldStateAndDom({
+            restoreFromMemory: false,
+            skipSelectionReveal: false
+          })
+        }
       }),
       editor.registerCommand(
         WORKBENCH_TOGGLE_HEADING_FOLD_COMMAND,
@@ -488,34 +608,28 @@ export default function WorkbenchHeadingFoldPlugin({
       )
     )
 
-    let rafId = 0
-    const scheduleMeasure = (): void => {
-      if (rafId) return
-      rafId = requestAnimationFrame(() => {
-        rafId = 0
-        measureButtons()
-      })
-    }
-
     const observer =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasureButtons) : null
     observer?.observe(anchorElem)
     const contentEl = anchorElem.querySelector('[contenteditable="true"]')
     if (contentEl) observer?.observe(contentEl)
 
-    const onImageLoad = (): void => scheduleMeasure()
+    const onImageLoad = (): void => scheduleMeasureButtons()
     anchorElem.addEventListener('load', onImageLoad, true)
 
     return () => {
       unregister()
       observer?.disconnect()
       anchorElem.removeEventListener('load', onImageLoad, true)
-      if (rafId) cancelAnimationFrame(rafId)
+      if (measureRafRef.current) {
+        cancelAnimationFrame(measureRafRef.current)
+        measureRafRef.current = 0
+      }
     }
   }, [
     anchorElem,
     editor,
-    measureButtons,
+    scheduleMeasureButtons,
     resolveCaretHeadingKey,
     revealNode,
     syncFoldStateAndDom,
@@ -566,49 +680,110 @@ export default function WorkbenchHeadingFoldPlugin({
     })
   }, [editor, resolveCaretHeadingKey, toggleHeadingFold])
 
-  // 悬停整行标题（含左侧留白区）或箭头自身时显示对应折叠三角形
+  // 悬停整行标题（含左侧留白区）或箭头自身时显示对应折叠三角形：rAF 合帧 + 二分查找 + 直接切 DOM 属性避免重渲染
   useEffect(() => {
     if (!anchorElem) return
+    let hoverRafId = 0
+    let pendingClientY: number | null = null
+    let pendingBtnKey: NodeKey | null = null
+
+    const flushHover = (): void => {
+      hoverRafId = 0
+      if (pendingBtnKey !== null) {
+        const key = pendingBtnKey
+        pendingBtnKey = null
+        pendingClientY = null
+        setHoveredHeadingDom(key)
+        return
+      }
+      if (pendingClientY === null) return
+      const clientY = pendingClientY
+      pendingClientY = null
+
+      const list = buttonsRef.current
+      if (list.length === 0) {
+        setHoveredHeadingDom(null)
+        return
+      }
+
+      const anchorTop = anchorElem.getBoundingClientRect().top
+      const y = clientY - anchorTop
+      let lo = 0
+      let hi = list.length - 1
+      let matched: NodeKey | null = null
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1
+        const btn = list[mid]
+        if (y < btn.rowTop - 2) {
+          hi = mid - 1
+        } else if (y > btn.rowBottom + 2) {
+          lo = mid + 1
+        } else {
+          matched = btn.key
+          break
+        }
+      }
+      setHoveredHeadingDom(matched)
+    }
+
     const handleMouseMove = (event: MouseEvent): void => {
       const targetBtn = (event.target as Element | null)?.closest?.(
         '[data-wb-fold-btn="true"]'
       ) as HTMLElement | null
       if (targetBtn?.dataset.wbHeadingKey) {
-        const key = targetBtn.dataset.wbHeadingKey
-        setHoveredHeadingKey((prev) => (prev === key ? prev : key))
-        return
+        pendingBtnKey = targetBtn.dataset.wbHeadingKey
+        pendingClientY = null
+      } else {
+        pendingBtnKey = null
+        pendingClientY = event.clientY
       }
-      const anchorTop = anchorElem.getBoundingClientRect().top
-      const y = event.clientY - anchorTop
-      let matched: NodeKey | null = null
-      for (const btn of buttonsRef.current) {
-        if (y >= btn.rowTop - 2 && y <= btn.rowBottom + 2) {
-          matched = btn.key
-          break
-        }
+      if (!hoverRafId) {
+        hoverRafId = requestAnimationFrame(flushHover)
       }
-      setHoveredHeadingKey((prev) => (prev === matched ? prev : matched))
     }
+
     const handleMouseLeave = (): void => {
-      setHoveredHeadingKey((prev) => (prev === null ? prev : null))
+      if (hoverRafId) {
+        cancelAnimationFrame(hoverRafId)
+        hoverRafId = 0
+      }
+      pendingBtnKey = null
+      pendingClientY = null
+      setHoveredHeadingDom(null)
     }
+
     const unregMove = registerEventListener(anchorElem, 'mousemove', handleMouseMove)
     const unregLeave = registerEventListener(anchorElem, 'mouseleave', handleMouseLeave)
     return () => {
       unregMove()
       unregLeave()
+      if (hoverRafId) {
+        cancelAnimationFrame(hoverRafId)
+        hoverRafId = 0
+      }
     }
-  }, [anchorElem])
+  }, [anchorElem, setHoveredHeadingDom])
 
   if (!anchorElem || buttons.length === 0) return null
 
   return createPortal(
     <>
       {buttons.map((btn) => {
-        const isHovered = hoveredHeadingKey === btn.key
         return (
           <div key={btn.key} className="contents">
             <button
+              ref={(el) => {
+                if (el) {
+                  buttonElemsRef.current.set(btn.key, el)
+                  if (hoveredKeyRef.current === btn.key) {
+                    el.setAttribute('data-wb-fold-hovered', 'true')
+                  } else {
+                    el.removeAttribute('data-wb-fold-hovered')
+                  }
+                } else {
+                  buttonElemsRef.current.delete(btn.key)
+                }
+              }}
               type="button"
               data-wb-fold-btn="true"
               data-wb-heading-key={btn.key}
@@ -629,9 +804,7 @@ export default function WorkbenchHeadingFoldPlugin({
                 transform: `translate(${Math.round(btn.left)}px, ${Math.round(btn.top)}px)`
               }}
               className={`pointer-events-auto absolute left-0 top-0 z-10 w-5 h-5 flex items-center justify-center rounded text-black dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 transition-[opacity,background-color] duration-150 ${
-                btn.collapsed || isHovered
-                  ? 'opacity-100'
-                  : 'opacity-0 hover:opacity-100'
+                btn.collapsed ? 'opacity-100' : 'opacity-0 hover:opacity-100'
               }`}
             >
               <svg
