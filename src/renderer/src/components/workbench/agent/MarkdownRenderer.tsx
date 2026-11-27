@@ -66,7 +66,7 @@ function CodeBlock({ language, code }: CodeBlockProps): JSX.Element {
         </button>
       </div>
 
-      <div className="p-3 bg-slate-50/40 overflow-x-auto text-caption font-mono text-slate-800 leading-relaxed selection:bg-blue-100 dark:bg-gray-900/50 dark:text-slate-200 dark:selection:bg-blue-500/30">
+      <div className="p-3 bg-slate-50/40 overflow-x-auto text-caption font-mono text-slate-800 leading-relaxed selection:bg-primary/20 dark:bg-gray-900/50 dark:text-slate-200 dark:selection:bg-primary/30">
         <pre className="m-0 p-0 whitespace-pre font-mono text-caption leading-relaxed">
           <code>{code}</code>
         </pre>
@@ -240,14 +240,14 @@ const MARKDOWN_COMPONENTS: Components = {
 
   ul({ children }) {
     return (
-      <ul className="my-2.5 pl-5 list-disc space-y-1.5 text-body text-slate-800 dark:text-gray-200 marker:text-slate-400">
+      <ul className="my-2.5 pl-5 list-disc space-y-1.5 text-body text-slate-800 dark:text-gray-200 marker:text-blue-600 dark:marker:text-blue-400">
         {children}
       </ul>
     )
   },
   ol({ children }) {
     return (
-      <ol className="my-2.5 pl-5 list-decimal space-y-1.5 text-body text-slate-800 dark:text-gray-200 marker:text-slate-400">
+      <ol className="my-2.5 pl-5 list-decimal space-y-1.5 text-body text-slate-800 dark:text-gray-200 marker:text-blue-600 dark:marker:text-blue-400">
         {children}
       </ol>
     )
@@ -298,7 +298,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 
   return (
     <MarkdownCwdContext.Provider value={cwd}>
-      <div className="text-body text-slate-800 dark:text-gray-200 leading-relaxed select-text space-y-2.5">
+      <div className="text-body text-slate-800 dark:text-gray-200 leading-relaxed select-text space-y-2.5 selection:bg-primary/20 dark:selection:bg-primary/30">
         <ReactMarkdown
           remarkPlugins={REMARK_PLUGINS}
           rehypePlugins={rehypePlugins}

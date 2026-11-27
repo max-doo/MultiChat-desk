@@ -439,14 +439,17 @@ webview[tabindex="-1"] {
   text-decoration: underline line-through;
 }
 .PlaygroundEditorTheme__textCode {
-  background-color: rgb(240, 242, 245);
-  padding: 1px 0.25rem;
+  --wb-inline-code-bg: rgba(15, 23, 42, 0.065);
+  background-color: var(--wb-inline-code-bg);
+  /* 水平不用 padding（::selection 不绘制 inline padding 会导致选区断档），用半透明扩散阴影保留胶囊留白 */
+  box-shadow: -2px 0 0 0 var(--wb-inline-code-bg), 2px 0 0 0 var(--wb-inline-code-bg);
+  padding: 1px 0;
   font-family: Menlo, Consolas, Monaco, monospace;
   font-size: 94%;
-  border-radius: 4px;
+  border-radius: 2px;
 }
 .dark .PlaygroundEditorTheme__textCode {
-  background-color: rgb(55, 57, 62);
+  --wb-inline-code-bg: rgba(255, 255, 255, 0.12);
 }
 .PlaygroundEditorTheme__textSubscript {
   font-size: 0.8em;
@@ -566,12 +569,14 @@ webview[tabindex="-1"] {
   text-transform: capitalize;
 }
 .PlaygroundEditorTheme__textHighlight {
-  background: rgba(255, 212, 0, 0.35);
-  padding: 1px 2px;
+  --wb-highlight-bg: rgba(255, 212, 0, 0.35);
+  background: var(--wb-highlight-bg);
+  box-shadow: -2px 0 0 0 var(--wb-highlight-bg), 2px 0 0 0 var(--wb-highlight-bg);
+  padding: 1px 0;
   border-radius: 2px;
 }
 .dark .PlaygroundEditorTheme__textHighlight {
-  background: rgba(255, 212, 0, 0.3);
+  --wb-highlight-bg: rgba(255, 212, 0, 0.3);
 }
 .PlaygroundEditorTheme__mark {
     background: rgba(252, 211, 77, 0.15);
@@ -728,11 +733,22 @@ webview[tabindex="-1"] {
 .dark .PlaygroundEditorTheme__tableRowStriping tr:nth-child(even) {
   background-color: rgba(255, 255, 255, 0.04);
 }
+/* 工作台 Markdown 阅读/编辑区选区：采用主题色 (#3b82f6) 同色系浅蓝底，保持文字原色不变 */
+.wb-reader-canvas ::selection {
+  background-color: rgba(59, 130, 246, 0.2);
+}
+[data-reader-theme='dark'] .wb-reader-canvas ::selection,
+.wb-reader-canvas[data-reader-canvas='dark'] ::selection {
+  background-color: rgba(59, 130, 246, 0.3);
+}
+
+.wb-reader-canvas .PlaygroundEditorTheme__tableSelection *::selection,
+[data-reader-theme='dark'] .wb-reader-canvas .PlaygroundEditorTheme__tableSelection *::selection,
 .PlaygroundEditorTheme__tableSelection *::selection {
   background-color: transparent;
 }
 [contenteditable]:focus-within .PlaygroundEditorTheme__tableSelected {
-  outline: 2px solid rgb(60, 132, 244);
+  outline: 2px solid #3b82f6;
 }
 .PlaygroundEditorTheme__tableCell {
   border: 1px solid #bbb;
@@ -775,10 +791,15 @@ webview[tabindex="-1"] {
   right: 0;
   bottom: 0;
   top: 0;
-  background-color: highlight;
+  background-color: rgba(59, 130, 246, 0.2);
   mix-blend-mode: multiply;
   content: '';
   pointer-events: none;
+}
+[data-reader-theme='dark'] [contenteditable]:focus-within .PlaygroundEditorTheme__tableCellSelected::after,
+.dark [contenteditable]:focus-within .PlaygroundEditorTheme__tableCellSelected::after {
+  background-color: rgba(59, 130, 246, 0.28);
+  mix-blend-mode: normal;
 }
 .PlaygroundEditorTheme__tableScrollableWrapper {
   overflow-x: auto;
@@ -839,6 +860,13 @@ webview[tabindex="-1"] {
 .PlaygroundEditorTheme__listItem {
   margin: 0;
   line-height: 1.7;
+}
+.PlaygroundEditorTheme__listItem::marker {
+  color: #2563eb;
+}
+.dark .PlaygroundEditorTheme__listItem::marker,
+[data-reader-theme='dark'] .PlaygroundEditorTheme__listItem::marker {
+  color: #60a5fa;
 }
 .PlaygroundEditorTheme__listItemChecked,
 .PlaygroundEditorTheme__listItemUnchecked {
@@ -1423,7 +1451,7 @@ webview[tabindex="-1"] {
   border-left-color: rgba(95, 75, 50, 0.28);
 }
 .wb-reader-canvas[data-reader-canvas='sepia'] .PlaygroundEditorTheme__textCode {
-  background-color: rgba(95, 75, 50, 0.08);
+  --wb-inline-code-bg: rgba(95, 75, 50, 0.08);
 }
 .wb-reader-canvas[data-reader-canvas='sepia'] .PlaygroundEditorTheme__code {
   background-color: #efe6d5;
@@ -1469,7 +1497,7 @@ webview[tabindex="-1"] {
   border-left-color: rgba(67, 83, 67, 0.26);
 }
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__textCode {
-  background-color: rgba(31, 41, 55, 0.07);
+  --wb-inline-code-bg: rgba(31, 41, 55, 0.07);
 }
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__code {
   background-color: #d6e3bc;
