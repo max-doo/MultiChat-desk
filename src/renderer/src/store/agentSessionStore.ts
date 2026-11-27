@@ -494,10 +494,11 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
       const alreadyAttached = s.attachments.some((p) => normalizePath(p) === key)
       const alreadyMentioned = isFileMentioned(s.composerInput, absPath, workspacePath)
       if (alreadyAttached && alreadyMentioned) return s
-      const needsSpace = s.composerInput.length > 0 && !/[\s@]$/.test(s.composerInput)
+      const baseInput = s.composerInput.trim().length === 0 ? '' : s.composerInput
+      const needsSpace = baseInput.length > 0 && !/[\s@]$/.test(baseInput)
       const composerInput = alreadyMentioned
         ? s.composerInput
-        : `${s.composerInput}${needsSpace ? ' ' : ''}@${token} `
+        : `${baseInput}${needsSpace ? ' ' : ''}@${token} `
       return {
         attachments: alreadyAttached ? s.attachments : [...s.attachments, absPath],
         composerInput

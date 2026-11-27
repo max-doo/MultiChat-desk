@@ -114,6 +114,17 @@ interface DomSnapshot {
   chips: string[]
 }
 
+/** 判断节点是否为 contenteditable 末尾由浏览器补入的哨兵 <br>（不对应真实换行）。 */
+function isTrailingSentinelBr(node: HTMLElement, root: HTMLElement): boolean {
+  if (node.tagName !== 'BR') return false
+  let cur: Node | null = node
+  while (cur && cur !== root) {
+    if (cur.nextSibling !== null) return false
+    cur = cur.parentNode
+  }
+  return cur === root
+}
+
 /** 序列化编辑器 DOM：文本节点原样、chip 还原为 @token 或 /skill:name、br 与块级边界还原为 \n。 */
 function serializeDom(root: HTMLElement): DomSnapshot {
   let text = ''
@@ -137,13 +148,13 @@ function serializeDom(root: HTMLElement): DomSnapshot {
       return
     }
     if (node.tagName === 'BR') {
-      text += '\n'
+      if (!isTrailingSentinelBr(node, root)) text += '\n'
       return
     }
     const isBlock = node.tagName === 'DIV' || node.tagName === 'P'
     if (isBlock && text.length > 0 && !text.endsWith('\n')) text += '\n'
     for (const child of Array.from(node.childNodes)) walk(child)
-    if (isBlock && !text.endsWith('\n')) text += '\n'
+    if (isBlock && node.nextSibling !== null && !text.endsWith('\n')) text += '\n'
   }
   for (const child of Array.from(root.childNodes)) walk(child)
   return { text, chips }
