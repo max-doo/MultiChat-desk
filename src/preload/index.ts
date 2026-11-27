@@ -35,6 +35,7 @@ import type {
   AgentAuthOperation,
   AgentAuthType,
   AgentCustomGatewaySpec,
+  AgentEditorContext,
   AgentFavoriteModel,
   AgentForkOrigin,
   AgentGatewayTestResult,
@@ -741,8 +742,8 @@ const api = {
     }
   },
 
-  agentPrompt: (sessionId: string, prompt: string, attachments?: string[], streamingBehavior?: 'steer' | 'followUp', images?: Array<{ data: string; mimeType: string }>): Promise<{ success: boolean; data?: unknown; error?: string }> =>
-    ipcRenderer.invoke('agent:prompt', { sessionId, prompt, attachments, streamingBehavior, images }),
+  agentPrompt: (sessionId: string, prompt: string, attachments?: string[], streamingBehavior?: 'steer' | 'followUp', images?: Array<{ data: string; mimeType: string }>, editorContext?: AgentEditorContext): Promise<{ success: boolean; data?: unknown; error?: string }> =>
+    ipcRenderer.invoke('agent:prompt', { sessionId, prompt, attachments, streamingBehavior, images, editorContext }),
   agentAbort: (sessionId: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:abort', { sessionId }),
   agentNewSession: (cwd?: string): Promise<{ success: boolean; data?: { sessionId: string }; error?: string }> =>

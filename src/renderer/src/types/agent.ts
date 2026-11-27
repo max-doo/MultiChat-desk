@@ -4,6 +4,7 @@ import type {
   AgentAuthType,
   AgentContextUsage,
   AgentCustomGatewaySpec,
+  AgentEditorContext,
   AgentFavoriteModel,
   AgentForkOrigin,
   AgentGatewayApiType,
@@ -25,6 +26,7 @@ export type {
   AgentAuthType,
   AgentContextUsage,
   AgentCustomGatewaySpec,
+  AgentEditorContext,
   AgentFavoriteModel,
   AgentForkOrigin,
   AgentGatewayApiType,
@@ -149,7 +151,8 @@ export interface AgentIpcApi {
     prompt: string,
     attachments?: string[],
     streamingBehavior?: 'steer' | 'followUp',
-    images?: Array<{ data: string; mimeType: string }>
+    images?: Array<{ data: string; mimeType: string }>,
+    editorContext?: AgentEditorContext
   ) => Promise<{ success: boolean; data?: unknown; error?: string }>
   agentAbort: (sessionId: string) => Promise<{ success: boolean; error?: string }>
   agentNewSession: (

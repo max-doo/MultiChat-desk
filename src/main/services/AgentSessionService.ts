@@ -32,12 +32,14 @@ import { ProviderAuthController } from './ProviderAuthController'
 import { safeError, redactCredential } from './redact'
 import { createContextCompressionExtension, DEFAULT_COMPRESSION_CONFIG, type CompressionConfig } from '../extensions/contextCompression'
 import { createSystemPromptTrimExtension } from '../extensions/systemPromptTrim'
+import { createWorkbenchContextExtension } from '../extensions/workbenchContext'
 import type {
   AgentActiveModel,
   AgentAuthOperation,
   AgentAuthType,
   AgentContextUsage,
   AgentCustomGatewaySpec,
+  AgentEditorContext,
   AgentForkOrigin,
   AgentGatewayTestResult,
   AgentProvider,
@@ -110,6 +112,10 @@ export interface ActiveSessionEntry {
   /** 1-based user-turn index (count of user messages in live transcript); persisted with the
    * file-change record so the renderer can pin the card to the right turn. */
   turnCounter?: number
+  /** Active workbench file snapshot staged by prompt() and consumed on before_agent_start. */
+  pendingEditorContext?: AgentEditorContext | null
+  /** Last workbench context injected into this session's LLM transcript (for diff-only append). */
+  lastInjectedEditorContext?: AgentEditorContext | null
 }
 
 export interface SessionListItem {
@@ -300,9 +306,26 @@ export class AgentSessionService {
     return join(this.agentDir, 'compression')
   }
 
-  private buildCompressionExtensions() {
+  private buildCompressionExtensions(sessionId: string) {
     const cfg = this.getCompressionConfig()
-    return [createContextCompressionExtension(cfg, this.compressionDir()), createSystemPromptTrimExtension()]
+    return [
+      createContextCompressionExtension(cfg, this.compressionDir()),
+      createSystemPromptTrimExtension(),
+      createWorkbenchContextExtension({
+        consumePending: () => {
+          const entry = this.activeSessions.get(sessionId)
+          if (!entry) return undefined
+          const pending = entry.pendingEditorContext
+          entry.pendingEditorContext = undefined
+          return pending
+        },
+        getLastInjected: () => this.activeSessions.get(sessionId)?.lastInjectedEditorContext,
+        setLastInjected: (ctx) => {
+          const entry = this.activeSessions.get(sessionId)
+          if (entry) entry.lastInjectedEditorContext = ctx
+        }
+      })
+    ]
   }
 
   private piShellConfig: { shell: string; args?: string[] } | null = null
@@ -1690,7 +1713,7 @@ export class AgentSessionService {
       agentDir: this.agentDir,
       appendSystemPrompt: [envPrompt],
       extraSkillDirs: this.resolveSkillDirs(),
-      extensionFactories: this.buildCompressionExtensions()
+      extensionFactories: this.buildCompressionExtensions(sessionId)
     })
     await resourceLoader.reload()
 
@@ -1759,7 +1782,7 @@ export class AgentSessionService {
       agentDir: this.agentDir,
       appendSystemPrompt: [envPrompt],
       extraSkillDirs: this.resolveSkillDirs(),
-      extensionFactories: this.buildCompressionExtensions()
+      extensionFactories: this.buildCompressionExtensions(sessionId)
     })
     await resourceLoader.reload()
 
@@ -1870,7 +1893,8 @@ export class AgentSessionService {
     promptText: string,
     attachments?: string[],
     streamingBehavior?: 'steer' | 'followUp',
-    images?: Array<{ data: string; mimeType: string }>
+    images?: Array<{ data: string; mimeType: string }>,
+    editorContext?: AgentEditorContext
   ): Promise<void> {
     let active = this.touchActiveSession(sessionId)
     if (!active) {
@@ -1881,6 +1905,15 @@ export class AgentSessionService {
     if (!active) {
       throw new Error(`Cannot prompt inactive session: ${sessionId}`)
     }
+
+    const activePath = typeof editorContext?.activeFilePath === 'string' ? editorContext.activeFilePath.trim() : ''
+    active.pendingEditorContext = activePath
+      ? {
+          activeFilePath: activePath,
+          ...(editorContext?.category ? { category: editorContext.category } : {}),
+          isDirty: Boolean(editorContext?.isDirty)
+        }
+      : null
 
     let finalPrompt = promptText
     if (attachments && attachments.length > 0) {
@@ -2059,6 +2092,7 @@ export class AgentSessionService {
     if (result.cancelled) {
       throw new Error('撤回被取消')
     }
+    active.lastInjectedEditorContext = undefined
 
     if (recordMatchesAbandonedTurn) {
       // The abandoned turn is no longer part of the visible timeline, and a
@@ -2125,6 +2159,8 @@ export class AgentSessionService {
       forkedManager.newSession(sourceFile ? { parentSession: sourceFile } : undefined)
     }
 
+    const newSessionId = forkedManager.getSessionId()
+
     await this.resolveShellConfigForPrompt()
     const shellTool = shellToolForPlatform()
     const envPrompt = shellEnvironmentPrompt(cwd, [shellTool], () => this.resolveShellExecutable() ?? '')
@@ -2133,7 +2169,7 @@ export class AgentSessionService {
       agentDir: this.agentDir,
       appendSystemPrompt: [envPrompt],
       extraSkillDirs: this.resolveSkillDirs(),
-      extensionFactories: this.buildCompressionExtensions()
+      extensionFactories: this.buildCompressionExtensions(newSessionId)
     })
     await resourceLoader.reload()
 
@@ -2152,7 +2188,6 @@ export class AgentSessionService {
       customTools: [await createWebSearchTool(), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
     })
 
-    const newSessionId = forkedManager.getSessionId()
     const forkedEntry = this.wireSession(newSessionId, forkedSession, cwd, active.permissionMode)
     this.store.set('agent_current_session', newSessionId)
 

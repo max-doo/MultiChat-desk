@@ -110,6 +110,7 @@ import {
     listWorkspaceAnnotations
 } from './services/conversationDocumentService'
 import { AgentSessionService } from './services/AgentSessionService'
+import type { AgentEditorContext } from '../shared/types/agentRuntime'
 import { convertPptx as convertPptxDocument, readConvertedPdfRange } from './services/pptxConvertService'
 import { getBundledSkillsRoot } from './services/bundledSkills'
 import { LegacyMigrationService } from './services/legacyMigrationService'
@@ -3112,9 +3113,9 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('agent:prompt', async (_event, payload: { sessionId: string; prompt: string; attachments?: string[]; streamingBehavior?: 'steer' | 'followUp'; images?: Array<{ data: string; mimeType: string }> }) => {
+    ipcMain.handle('agent:prompt', async (_event, payload: { sessionId: string; prompt: string; attachments?: string[]; streamingBehavior?: 'steer' | 'followUp'; images?: Array<{ data: string; mimeType: string }>; editorContext?: AgentEditorContext }) => {
         try {
-            await agentSessionService.prompt(payload.sessionId, payload.prompt, payload.attachments, payload.streamingBehavior, payload.images)
+            await agentSessionService.prompt(payload.sessionId, payload.prompt, payload.attachments, payload.streamingBehavior, payload.images, payload.editorContext)
             return { success: true }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)

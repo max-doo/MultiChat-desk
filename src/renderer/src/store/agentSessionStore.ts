@@ -8,9 +8,11 @@ import {
   mentionTokenMatchesPath,
   normalizePath,
   removeFileMention,
+  resolveAbsolute,
   toMentionToken
 } from '../components/workbench/agent/filePathUtils'
 import type {
+  AgentEditorContext,
   AgentFileChangeStatus,
   AgentForkOrigin,
   AgentTurnFileChanges
@@ -234,6 +236,8 @@ interface AgentSessionState {
   composerInput: string
   attachments: string[]
   imageAttachments: AgentImageAttachment[]
+  /** Whether the agent should automatically receive the currently open workbench file as passive context. */
+  activeDocContextEnabled: boolean
   settingsOpen: boolean
   branchUserEntries: Array<{ entryId: string; text: string }>
   fileChangesRecord: AgentTurnFileChanges | null
@@ -262,6 +266,8 @@ interface AgentSessionState {
   clearAttachments: () => void
   addImageAttachment: (img: AgentImageAttachment) => void
   removeImageAttachment: (index: number) => void
+  setActiveDocContextEnabled: (enabled: boolean) => void
+  toggleActiveDocContextEnabled: () => void
   setSettingsOpen: (open: boolean) => void
   refreshBranchEntries: () => Promise<void>
 
@@ -343,6 +349,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
   composerInput: '',
   attachments: [],
   imageAttachments: [],
+  activeDocContextEnabled: true,
   settingsOpen: false,
   branchUserEntries: [],
   fileChangesRecord: null,
@@ -523,6 +530,10 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
     set((s) => ({
       imageAttachments: s.imageAttachments.filter((_, i) => i !== index)
     })),
+
+  setActiveDocContextEnabled: (enabled) => set({ activeDocContextEnabled: enabled }),
+  toggleActiveDocContextEnabled: () =>
+    set((s) => ({ activeDocContextEnabled: !s.activeDocContextEnabled })),
 
   setSettingsOpen: (open) => set({ settingsOpen: open }),
 
@@ -776,8 +787,8 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
           for (let i = 0; i < rawData.messages.length; i++) {
             const m = rawData.messages[i]
             const mRole = String(m.role || '').toLowerCase()
-            // 阻断 toolResult 独立流出到消息列表，避免在正文中裸露渲染
-            if (mRole === 'toolresult' || mRole === 'tool') {
+            // 阻断 toolResult 与内部 custom 注入消息（如 workbench_context）流出到渲染列表
+            if (mRole !== 'user' && mRole !== 'assistant') {
               continue
             }
 
@@ -1006,6 +1017,28 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
       imageAttachments: []
     }))
 
+    const workbenchState = useWorkbenchStore.getState()
+    let editorContext: AgentEditorContext | undefined
+    if (get().activeDocContextEnabled && workbenchState.activeFilePath) {
+      const baseDir = cwd || workbenchState.workspacePath || ''
+      const activeAbs = baseDir
+        ? resolveAbsolute(baseDir, workbenchState.activeFilePath)
+        : workbenchState.activeFilePath
+      const alreadyMentioned =
+        isFileMentioned(fullPrompt, activeAbs, baseDir) ||
+        attachList.some((p) => {
+          const abs = baseDir ? resolveAbsolute(baseDir, p) : p
+          return normalizePath(abs) === normalizePath(activeAbs)
+        })
+      if (!alreadyMentioned) {
+        editorContext = {
+          activeFilePath: workbenchState.activeFilePath,
+          category: workbenchState.activeFileCategory,
+          isDirty: workbenchState.isDirty
+        }
+      }
+    }
+
     try {
       const images = imageAttachments.map((img) => ({
         data: img.dataUrl.includes(',') ? img.dataUrl.split(',', 2)[1] : img.dataUrl,
@@ -1016,7 +1049,8 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
         fullPrompt || ' ',
         attachList,
         wasRunning ? 'steer' : undefined,
-        images.length > 0 ? images : undefined
+        images.length > 0 ? images : undefined,
+        editorContext
       )
       if (!res.success) {
         set((s) => ({

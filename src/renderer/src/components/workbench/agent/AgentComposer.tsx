@@ -10,7 +10,8 @@ import { AgentModelPicker } from './AgentModelPicker'
 import { AgentContextMeter } from './AgentContextMeter'
 import { AgentComposerEditor, type AgentComposerEditorHandle } from './AgentComposerEditor'
 import { AgentPopover } from './AgentPopover'
-import { isFileMentioned } from './filePathUtils'
+import { FileChipIcon } from '../WorkbenchFileChip'
+import { isFileMentioned, normalizePath, resolveAbsolute } from './filePathUtils'
 import WorkbenchImageLightbox, { type LightboxImageItem } from '../WorkbenchImageLightbox'
 
 interface AtMention {
@@ -38,7 +39,11 @@ function flattenFileTree(nodes: WorkbenchFileNode[], out: WorkbenchFileNode[] = 
 export function AgentComposer(): JSX.Element {
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const fileTree = useWorkbenchStore((s) => s.fileTree)
+  const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
+  const isDirty = useWorkbenchStore((s) => s.isDirty)
   const isRunning = useAgentSessionStore((s) => s.isRunning)
+  const activeDocContextEnabled = useAgentSessionStore((s) => s.activeDocContextEnabled)
+  const toggleActiveDocContextEnabled = useAgentSessionStore((s) => s.toggleActiveDocContextEnabled)
   const permissionMode = useAgentSessionStore((s) => s.permissionMode)
   const setPermissionMode = useAgentSessionStore((s) => s.setPermissionMode)
   const composerInput = useAgentSessionStore((s) => s.composerInput)
@@ -379,6 +384,19 @@ export function AgentComposer(): JSX.Element {
   const thinkingLevels = active?.availableThinkingLevels ?? []
   const supportsThinking = Boolean(active?.supportsThinking && thinkingLevels.length > 1)
 
+  const activeFileAbsPath =
+    activeFilePath && workspacePath ? resolveAbsolute(workspacePath, activeFilePath) : activeFilePath || ''
+  const activeFileName = activeFilePath ? activeFilePath.split(/[/\\]/).pop() || activeFilePath : ''
+  const activeFileAlreadyMentioned = Boolean(
+    activeFileAbsPath &&
+      (isFileMentioned(composerInput, activeFileAbsPath, workspacePath) ||
+        attachments.some((p) => {
+          const abs = workspacePath ? resolveAbsolute(workspacePath, p) : p
+          return normalizePath(abs) === normalizePath(activeFileAbsPath)
+        }))
+  )
+  const showActiveDocChip = Boolean(isWorkspaceReady && activeFilePath && !activeFileAlreadyMentioned)
+
   return (
     <footer className="agent-composer px-5 pb-3 pt-0 shrink-0 bg-transparent relative">
       {(queuedFollowUp.length > 0 || queuedSteering.length > 0) && (
@@ -434,6 +452,57 @@ export function AgentComposer(): JSX.Element {
               </button>
             </span>
           ))}
+        </div>
+      )}
+
+      {showActiveDocChip && (
+        <div className="mb-1.5 flex justify-end">
+          <div
+            className={`inline-flex items-center gap-1.5 max-w-full rounded-full border px-2.5 py-0.5 text-label shadow-sm backdrop-blur-sm transition-colors ${
+              activeDocContextEnabled
+                ? 'border-slate-200/90 bg-white/90 text-text-primary dark:border-white/10 dark:bg-slate-800/90 dark:text-gray-200'
+                : 'border-slate-200/70 bg-white/60 text-text-secondary dark:border-white/10 dark:bg-slate-800/60 dark:text-slate-400'
+            }`}
+          >
+            <FileChipIcon
+              absPath={activeFileAbsPath}
+              name={activeFileName}
+              size={14}
+              className={activeDocContextEnabled ? 'shrink-0' : 'shrink-0 opacity-50'}
+            />
+            <span
+              className={`truncate max-w-[180px] leading-4 ${
+                activeDocContextEnabled ? '' : 'line-through opacity-60'
+              }`}
+              title={activeFilePath ?? undefined}
+            >
+              {activeFileName}
+            </span>
+            {isDirty && activeDocContextEnabled && (
+              <span
+                className="inline-flex h-4 items-center shrink-0 rounded-full px-1.5 text-caption leading-none font-medium bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
+                title="当前文档有未保存修改"
+              >
+                未保存
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleActiveDocContextEnabled}
+              className={`shrink-0 rounded-full p-0.5 transition-colors ${
+                activeDocContextEnabled
+                  ? 'text-primary hover:bg-primary/10'
+                  : 'text-text-secondary hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+              title={
+                activeDocContextEnabled
+                  ? `Agent 可感知当前文档（${activeFilePath}），点击屏蔽`
+                  : `已屏蔽当前文档感知（${activeFilePath}），点击恢复`
+              }
+            >
+              <AppIcon name={activeDocContextEnabled ? 'visibility' : 'visibility_off'} size={14} />
+            </button>
+          </div>
         </div>
       )}
 

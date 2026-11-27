@@ -245,3 +245,14 @@ export interface AgentForkOrigin {
   parentExists?: boolean
 }
 
+/** Active workbench editor context attached to an Agent user turn. */
+export interface AgentEditorContext {
+  /** Workspace-relative file path (or absolute path when outside workspace). */
+  activeFilePath: string
+  /** Workbench file category (e.g. 'markdown', 'code', 'pdf', 'docx', 'xlsx'). */
+  category?: string | null
+  /** True when the active editor buffer has unsaved edits. */
+  isDirty?: boolean
+}
+
+
