@@ -2,6 +2,75 @@
 
 ## 2026-11-28
 
+### 02:08 | Codex
+
+- done: 按功能模块拆分提交本批工作台改动：输入框补全性能（GPU/菜单/索引化）、Markdown 预览滚动交互性能、chip 第二行修复、skill 撤回原文还原、文件树分隔线与 splitter 指示线微调
+- context: 混合工作树按 SESSION_LOG 时间线归因拆分为 6 个独立可回退提交；index.css/AgentComposerEditor/agentSessionStore 跨功能文件用内容匹配的 hunk 级暂存拆分
+- modified:
+  - `SESSION_LOG.md`
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+
+### 02:02 | Antigravity
+
+- done: 修复调用 skill 后撤回消息与会话标题暴露 <skill> 展开正文的问题
+- context: pi-coding-agent 在提交阶段会把 /skill:name 展开为 <skill name=... location=...>...</skill> 写入会话消息与队列；导致 rewindToUserMessage、会话标题(parseDiskSessionFile/active.title)、resumeSession、queue_update/queue_cleared 及导出文本把完整 SKILL.md 内容暴露到输入框或标题
+- decision: 在 prompt() 阶段为含 skill 的消息记录原始用户输入到内存与 multichat:user_raw_input custom entry，并在 rewindToUserMessage/resumeSession/queue_update/queue_cleared/extractUserText/buildExportTranscript/parseDiskSessionFile 中优先还原原始输入，同时以 collapseExpandedSkillBlocks 作为历史会话兜底解析
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+
+### 01:52 | Antigravity
+
+- done: 修复 Agent 输入框删空后拖入工作区文件 chip 跳到第二行的问题
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentComposerEditor.tsx`
+  - `src/renderer/src/store/agentSessionStore.ts`
+- lesson(promoted): contenteditable 删空后 Chromium 会保留末尾哨兵 <br>，serializeDom 需忽略末尾哨兵 <br> 否则空输入框会被序列化为 '\\n'
+
+### 01:48 | Antigravity
+
+- done: 修复工作台 Markdown 预览滚动与交互卡顿：优化拖拽块 O(1)/O(log N) 命中与 rAF 合帧、标题折叠更新过滤/异步测量/零重渲染 hover、大纲 O(log H) ScrollSpy 及链接悬停/旁注热路径
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchDraggableBlockPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHeadingFoldPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTocRail.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchLinkHoverPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
+  - `src/renderer/src/assets/index.css`
+- lesson(promoted): Lexical 编辑器高频 mousemove/update 插件禁止全文档 O(N) 调 getBoundingClientRect/getComputedStyle 或在 DOM 写后同步测量；拖拽命中应优先用 event.target 向上 O(1) 定位顶层块并用局部 hint+惰性二分兜底，标题折叠悬停用 DOM data 属性避免全量按钮重渲染
+
+### 01:47 | Antigravity
+
+- done: 排查并优化 Agent 侧边栏 @ 与 / 补全卡顿：移除 Windows 上 Electron 42 不兼容的 use-angle=gl 开关以恢复 D3D11 GPU 合成与光栅化，补全菜单去除 backdrop-filter 并暂停流光重绘，优化 @ 文件树 WeakMap 预排序索引与分段匹配，消除按键链路冗余数组分配与重复 DOM 序列化
+- decision: Windows 下保持默认 ANGLE D3D11 替代历史 Electron 28 的 use-angle=gl；补全弹窗使用无 backdrop-filter 的 .composer-autocomplete-menu 并用 WeakMap+ASCII 路径排序替代每次击键的 localeCompare
+- modified:
+  - `src/main/index.ts`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposerEditor.tsx`
+  - `src/renderer/src/store/agentSessionStore.ts`
+- lesson(promoted): Electron 42 (Chromium 148) 在 Windows 下保留旧版 use-angle=gl 会导致 rasterization=unavailable_off 且与透明窗口触发 GPU 进程崩溃退化为 --use-gl=disabled 软件渲染；移除后 GPU 合成与光栅化恢复全启用
+- lesson(promoted): 高频重排/变高的输入补全弹窗应避免叠加 backdrop-filter 与 @property 渐变重绘动画，并复用 WeakMap 预建小写与排序索引替代每次击键的全量 localeCompare
+- unresolved: MainPage WebviewCard 在 Windows 默认 D3D11 下的多网页真实交互回归待用户确认
+
+### 01:42 | Codex
+
+- done: 将工作台左 splitter 的拖拽指示线从中缝对齐到中栏编辑卡片左边缘（right-0 贴边），拖拽命中区域不变
+- modified:
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+
+### 01:40 | Codex
+
+- done: 按用户要求恢复文件树底部工作区/Git 状态栏上方的横向分隔线，仅保留右侧竖线删除
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+
+### 01:39 | Codex
+
+- done: 删除 workbench 文件树侧边栏右侧竖直分隔线与底部工作区/Git 状态栏上方横向分隔线
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+
 ### 01:31 | Codex
 
 - done: 提交全部改动：Markdown视觉(选区/行内代码/列表标记)、skill自动补全与chip、标题折叠、Agent当前文档上下文感知
