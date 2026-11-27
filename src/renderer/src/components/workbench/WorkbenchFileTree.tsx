@@ -1581,7 +1581,7 @@ function WorkbenchFileTree(): JSX.Element {
   return (
     <div
       tabIndex={-1}
-      className="flex flex-col h-full overflow-hidden text-body select-none border-r border-black/5 dark:border-white/5 outline-none"
+      className="flex flex-col h-full overflow-hidden text-body select-none outline-none"
       onMouseDown={(e) => {
         // 点击任意处让容器获得焦点，从而能接收 paste 事件；不打断子元素交互
         if (e.target instanceof HTMLInputElement) return
