@@ -116,6 +116,10 @@ export interface ActiveSessionEntry {
   pendingEditorContext?: AgentEditorContext | null
   /** Last workbench context injected into this session's LLM transcript (for diff-only append). */
   lastInjectedEditorContext?: AgentEditorContext | null
+  /** Pending skill-expanded prompts awaiting delivery/persistence, used to restore exact raw user text. */
+  pendingRawUserInputs?: PendingRawUserInput[]
+  /** User message entryId -> original raw prompt text before skill expansion. */
+  rawUserInputByEntryId?: Map<string, string>
 }
 
 export interface SessionListItem {
@@ -167,6 +171,58 @@ const MAX_IDLE_ACTIVE_SESSIONS = 4
 const MESSAGE_UPDATE_THROTTLE_MS = 36
 const SESSION_HEADER_PEEK_BYTES = 8192
 const FORK_ORIGIN_CUSTOM_TYPE = 'multichat:fork_origin'
+const USER_RAW_INPUT_CUSTOM_TYPE = 'multichat:user_raw_input'
+
+const SKILL_BLOCK_HEAD_RE =
+  /^<skill name="([^"\r\n]+)" location="([^"\r\n]+)">\r?\nReferences are relative to [^\r\n]*\r?\n\r?\n/
+
+/**
+ * Collapse leading pi-expanded `<skill name="..." location="...">...</skill>`
+ * blocks back into `/skill:name` tokens so rewound/resumed user messages never
+ * expose raw SKILL.md bodies to the user or composer.
+ */
+function collapseExpandedSkillBlocks(text: string): string {
+  if (!text.startsWith('<skill name="')) return text
+  const skillTokens: string[] = []
+  let cursor = 0
+
+  while (cursor < text.length) {
+    const slice = text.slice(cursor)
+    const headMatch = slice.match(SKILL_BLOCK_HEAD_RE)
+    if (!headMatch) break
+
+    const bodyStart = cursor + headMatch[0].length
+    const closePattern = /\r?\n<\/skill>(?=\r?\n\r?\n|$)/g
+    closePattern.lastIndex = bodyStart
+    const closeMatch = closePattern.exec(text)
+    if (!closeMatch) break
+
+    skillTokens.push(`/skill:${headMatch[1]}`)
+    cursor = closeMatch.index + closeMatch[0].length
+
+    const sepMatch = text.slice(cursor).match(/^\r?\n\r?\n/)
+    if (sepMatch) {
+      cursor += sepMatch[0].length
+    } else {
+      break
+    }
+  }
+
+  if (skillTokens.length === 0) return text
+  const rest = text.slice(cursor)
+  const prefix = skillTokens.join(' ')
+  return rest ? `${prefix} ${rest}` : prefix
+}
+
+interface PendingRawUserInput {
+  rawInput: string
+  matchesExpanded: (expanded: string) => boolean
+}
+
+interface UserRawInputCustomData {
+  entryId?: string
+  rawText?: string
+}
 
 interface ForkOriginCustomData {
   parentSessionId?: string
@@ -720,6 +776,18 @@ export class AgentSessionService {
 
   private forwardEvent(sessionId: string, event: AgentSessionEvent | LocalAgentEvent): void {
     this.writeEventTimeline(sessionId, event)
+    if (event.type === 'queue_update') {
+      const active = this.activeSessions.get(sessionId)
+      const qEvent = event as AgentSessionEvent & { steering?: string[]; followUp?: string[] }
+      const sanitized = {
+        ...qEvent,
+        steering: (qEvent.steering ?? []).map((t) => this.resolveQueuedText(active, t, false)),
+        followUp: (qEvent.followUp ?? []).map((t) => this.resolveQueuedText(active, t, false))
+      }
+      this.flushPendingMessageUpdate(sessionId)
+      this.emitEventImmediate(sessionId, sanitized as AgentSessionEvent)
+      return
+    }
     if (event.type === 'message_update') {
       const existing = this.pendingMessageUpdates.get(sessionId)
       if (existing) {
@@ -789,16 +857,115 @@ export class AgentSessionService {
     }
   }
 
-  private extractUserText(content: unknown): string {
+  private extractRawUserText(content: unknown): string {
     if (typeof content === 'string') return content.trim()
     if (!Array.isArray(content)) return ''
-    const text = content
+    return content
       .filter((part): part is { type: 'text'; text: string } =>
         !!part && typeof part === 'object' && (part as { type?: string }).type === 'text')
       .map((part) => part.text)
       .join('')
       .trim()
-    return text
+  }
+
+  private extractUserText(content: unknown): string {
+    return collapseExpandedSkillBlocks(this.extractRawUserText(content))
+  }
+
+  private loadRawUserInputsFromSession(sessionManager: SessionManagerType): Map<string, string> {
+    const map = new Map<string, string>()
+    try {
+      for (const entry of sessionManager.getEntries()) {
+        if (entry.type === 'custom' && entry.customType === USER_RAW_INPUT_CUSTOM_TYPE) {
+          const data = entry.data as UserRawInputCustomData | undefined
+          if (typeof data?.entryId === 'string' && typeof data.rawText === 'string') {
+            map.set(data.entryId, data.rawText)
+          }
+        }
+      }
+    } catch {
+      // Best-effort; collapseExpandedSkillBlocks acts as fallback.
+    }
+    return map
+  }
+
+  private resolveOriginalUserText(
+    active: ActiveSessionEntry,
+    entryId: string,
+    fallbackContent: unknown,
+    resultEditorText?: string
+  ): string {
+    const cached = active.rawUserInputByEntryId?.get(entryId)
+    if (cached !== undefined) return cached
+
+    const fromEntries = this.loadRawUserInputsFromSession(active.session.sessionManager).get(entryId)
+    if (fromEntries !== undefined) {
+      active.rawUserInputByEntryId ??= new Map()
+      active.rawUserInputByEntryId.set(entryId, fromEntries)
+      return fromEntries
+    }
+
+    const rawText = resultEditorText ?? this.extractRawUserText(fallbackContent)
+    return collapseExpandedSkillBlocks(rawText)
+  }
+
+  private resolveQueuedText(active: ActiveSessionEntry | undefined, text: string, consume: boolean): string {
+    const pending = active?.pendingRawUserInputs
+    if (pending && pending.length > 0) {
+      const idx = pending.findIndex((item) => item.matchesExpanded(text))
+      if (idx >= 0) {
+        const match = pending[idx]
+        if (consume) pending.splice(idx, 1)
+        return match.rawInput
+      }
+    }
+    return collapseExpandedSkillBlocks(text)
+  }
+
+  private sanitizeMessagesForDisplay(active: ActiveSessionEntry): unknown[] {
+    const sessionManager = active.session.sessionManager
+    const rawMap =
+      active.rawUserInputByEntryId && active.rawUserInputByEntryId.size > 0
+        ? active.rawUserInputByEntryId
+        : this.loadRawUserInputsFromSession(sessionManager)
+    if (rawMap.size > 0 && !active.rawUserInputByEntryId) {
+      active.rawUserInputByEntryId = rawMap
+    }
+
+    let contextUserEntryIds: string[] = []
+    try {
+      contextUserEntryIds = sessionManager
+        .buildContextEntries()
+        .filter((e) => e.type === 'message' && e.message.role === 'user')
+        .map((e) => e.id)
+    } catch {
+      contextUserEntryIds = []
+    }
+
+    let userIdx = 0
+    return active.session.agent.state.messages.map((msg) => {
+      const m = msg as { role?: string; content?: unknown }
+      if (m.role !== 'user') return msg
+      const entryId = contextUserEntryIds[userIdx++]
+      const recorded = entryId ? rawMap.get(entryId) : undefined
+      const rawText = this.extractRawUserText(m.content)
+      const displayText = recorded ?? collapseExpandedSkillBlocks(rawText)
+      if (displayText === rawText) return msg
+
+      if (typeof m.content === 'string') {
+        return { ...m, content: displayText }
+      }
+      if (Array.isArray(m.content)) {
+        const nonTextParts = m.content.filter(
+          (p) => !p || typeof p !== 'object' || (p as { type?: string }).type !== 'text'
+        )
+        return {
+          ...m,
+          content: [...nonTextParts, { type: 'text', text: displayText }]
+        }
+      }
+      return msg
+    })
   }
 
   private async captureFileSnapshot(absolutePath: string): Promise<AgentFileSnapshot> {
@@ -1585,8 +1752,30 @@ export class AgentSessionService {
           this.scheduleFinalizeTurnFileChanges(sessionId, active)
         }
         if (event.type === 'message_end' && event.message.role === 'user') {
+          let resolvedUserText: string | undefined
+          if (active.pendingRawUserInputs && active.pendingRawUserInputs.length > 0) {
+            const msgText = this.extractRawUserText(event.message.content)
+            const idx = active.pendingRawUserInputs.findIndex((item) => item.matchesExpanded(msgText))
+            if (idx >= 0) {
+              const [matched] = active.pendingRawUserInputs.splice(idx, 1)
+              resolvedUserText = matched.rawInput
+              const userEntryId = active.session.sessionManager.getLeafId()
+              if (userEntryId) {
+                active.rawUserInputByEntryId ??= new Map()
+                active.rawUserInputByEntryId.set(userEntryId, matched.rawInput)
+                try {
+                  active.session.sessionManager.appendCustomEntry(USER_RAW_INPUT_CUSTOM_TYPE, {
+                    entryId: userEntryId,
+                    rawText: matched.rawInput
+                  } satisfies UserRawInputCustomData)
+                } catch {
+                  // Best-effort; in-memory map & collapseExpandedSkillBlocks cover fallback.
+                }
+              }
+            }
+          }
           if (!active.title) {
-            const text = this.extractUserText(event.message.content)
+            const text = resolvedUserText ?? this.extractUserText(event.message.content)
             if (text) {
               active.title = text
             }
@@ -1645,7 +1834,8 @@ export class AgentSessionService {
       providerId: (session.model as { provider?: string } | undefined)?.provider ?? '',
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      unsubscribe
+      unsubscribe,
+      rawUserInputByEntryId: this.loadRawUserInputsFromSession(session.sessionManager)
     }
 
     this.activeSessions.delete(sessionId)
@@ -1749,7 +1939,7 @@ export class AgentSessionService {
       const forkOrigin = await this.resolveForkOrigin(existing.session.sessionManager)
       return {
         sessionId,
-        messages: existing.session.agent.state.messages,
+        messages: this.sanitizeMessagesForDisplay(existing),
         permissionMode: existing.permissionMode,
         model: existing.modelId,
         provider: existing.providerId,
@@ -1808,7 +1998,7 @@ export class AgentSessionService {
 
     return {
       sessionId,
-      messages: session.agent.state.messages,
+      messages: this.sanitizeMessagesForDisplay(entry),
       permissionMode: entry.permissionMode,
       model: entry.modelId,
       provider: entry.providerId,
@@ -1822,10 +2012,17 @@ export class AgentSessionService {
    * pi-coding-agent 的 `_expandSkillCommand` 仅识别消息开头且以空格分隔的单个 `/skill:name`。
    * 当用户在已有文本/附件后输入 `/` 选择 skill、skill 后紧跟换行、或一条消息包含多个 skill 时，
    * 在此统一前置（单个）或展开（多个）已加载的 skill，保证任意位置触发的 skill 都能生效。
+   * 同时返回匹配器，用于把展开后的消息关联回原始用户输入（供撤回、队列恢复、历史回看使用）。
    */
-  private async normalizeSkillCommands(session: AgentSession, text: string): Promise<string> {
+  private async normalizeSkillCommands(
+    session: AgentSession,
+    text: string
+  ): Promise<{
+    prompt: string
+    pendingRawInput?: PendingRawUserInput
+  }> {
     const skills = session.resourceLoader?.getSkills?.().skills ?? []
-    if (!skills.length || !text.includes('/skill:')) return text
+    if (!skills.length || !text.includes('/skill:')) return { prompt: text }
 
     const skillMap = new Map(skills.map((s) => [s.name, s]))
     const hits: Array<{ skill: (typeof skills)[number]; start: number; end: number }> = []
@@ -1837,12 +2034,7 @@ export class AgentSessionService {
       const start = match.index + (match[0].length - token.length)
       hits.push({ skill, start, end: start + token.length })
     }
-    if (hits.length === 0) return text
-
-    // 单个且已位于开头（后接空格或 EOF），交由 pi 原生逻辑展开。
-    if (hits.length === 1 && hits[0].start === 0 && (hits[0].end === text.length || text[hits[0].end] === ' ')) {
-      return text
-    }
+    if (hits.length === 0) return { prompt: text }
 
     const stripRanges = (src: string, ranges: Array<{ start: number; end: number }>): string => {
       let out = ''
@@ -1866,8 +2058,22 @@ export class AgentSessionService {
 
     const rest = stripRanges(text, hits)
     if (hits.length === 1) {
-      const cmd = `/skill:${hits[0].skill.name}`
-      return rest ? `${cmd} ${rest}` : cmd
+      const skill = hits[0].skill
+      const cmd = `/skill:${skill.name}`
+      const isAlreadyLeading =
+        hits[0].start === 0 && (hits[0].end === text.length || text[hits[0].end] === ' ')
+      const prompt = isAlreadyLeading ? text : rest ? `${cmd} ${rest}` : cmd
+      const expectedHead = `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n`
+      const expectedTail = rest ? `\n</skill>\n\n${rest}` : '\n</skill>'
+      return {
+        prompt,
+        pendingRawInput: {
+          rawInput: text,
+          matchesExpanded: (expanded: string) =>
+            expanded.startsWith(expectedHead) &&
+            (expanded.endsWith(expectedTail) || expanded.includes(`${expectedTail}\n\n`))
+        }
+      }
     }
 
     const blocks: string[] = []
@@ -1884,8 +2090,16 @@ export class AgentSessionService {
       }
     }
     const bodyText = [...unexpanded, rest].filter(Boolean).join(' ')
-    if (blocks.length === 0) return bodyText || text
-    return bodyText ? `${blocks.join('\n\n')}\n\n${bodyText}` : blocks.join('\n\n')
+    if (blocks.length === 0) return { prompt: bodyText || text }
+    const expandedPrompt = bodyText ? `${blocks.join('\n\n')}\n\n${bodyText}` : blocks.join('\n\n')
+    return {
+      prompt: expandedPrompt,
+      pendingRawInput: {
+        rawInput: text,
+        matchesExpanded: (expanded: string) =>
+          expanded === expandedPrompt || expanded.startsWith(`${expandedPrompt}\n\n`)
+      }
+    }
   }
 
   public async prompt(
@@ -1922,7 +2136,13 @@ export class AgentSessionService {
         finalPrompt = `${finalPrompt}\n\n${unreferenced.map((f) => `@${f}`).join(' ')}`
       }
     }
-    finalPrompt = await this.normalizeSkillCommands(active.session, finalPrompt)
+    const normalized = await this.normalizeSkillCommands(active.session, finalPrompt)
+    finalPrompt = normalized.prompt
+    const pendingEntry = normalized.pendingRawInput
+    if (pendingEntry) {
+      active.pendingRawUserInputs ??= []
+      active.pendingRawUserInputs.push(pendingEntry)
+    }
 
     // If the agent is already streaming and the caller didn't specify how to
     // queue, default to steer (inject at next turn boundary) — covers the
@@ -1936,6 +2156,10 @@ export class AgentSessionService {
         ? images.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
         : undefined
     active.session.prompt(finalPrompt, { streamingBehavior: behavior, images: imageParts }).catch((err: Error) => {
+      if (pendingEntry && active?.pendingRawUserInputs) {
+        const idx = active.pendingRawUserInputs.indexOf(pendingEntry)
+        if (idx >= 0) active.pendingRawUserInputs.splice(idx, 1)
+      }
       console.error(`[AgentSessionService] Error during prompt for session ${sessionId}:`, err)
       this.forwardEvent(sessionId, {
         type: 'agent_end',
@@ -1958,7 +2182,9 @@ export class AgentSessionService {
       // the composer AFTER abort succeeded, so a failed abort doesn't lose them.
       try {
         const queued = active.session.clearQueue()
-        const texts = [...queued.steering, ...queued.followUp].filter(Boolean)
+        const texts = [...queued.steering, ...queued.followUp]
+          .filter(Boolean)
+          .map((t) => this.resolveQueuedText(active, t, true))
         if (texts.length > 0) {
           this.forwardEvent(sessionId, {
             type: 'queue_cleared',
@@ -2104,9 +2330,16 @@ export class AgentSessionService {
       await rm(this.fileChangesDir(sessionId), { recursive: true, force: true }).catch(() => undefined)
     }
 
-    const editorText =
-      result.editorText ??
-      this.extractUserText((targetEntry as { message: { content: unknown } }).message.content)
+    if (abandonedTurnIndex === 1) {
+      active.title = undefined
+    }
+
+    const editorText = this.resolveOriginalUserText(
+      active,
+      targetId,
+      (targetEntry as { message: { content: unknown } }).message.content,
+      result.editorText
+    )
     return { editorText }
   }
 
@@ -2246,7 +2479,8 @@ export class AgentSessionService {
     const result: Array<{ entryId: string; text: string }> = []
     for (const entry of branch) {
       if (entry.type === 'message' && entry.message.role === 'user') {
-        const text = this.extractUserText(entry.message.content)
+        const text =
+          active.rawUserInputByEntryId?.get(entry.id) ?? this.extractUserText(entry.message.content)
         if (text) result.push({ entryId: entry.id, text })
       }
     }
@@ -2291,7 +2525,8 @@ export class AgentSessionService {
    */
   private buildExportTranscript(
     title: string,
-    entries: Array<{ type?: string; message?: { role?: string; content?: unknown } }>
+    entries: Array<{ id?: string; type?: string; message?: { role?: string; content?: unknown } }>,
+    rawInputs?: Map<string, string>
   ): string {
     const extractText = (content: unknown): string => {
       if (typeof content === 'string') return content.trim()
@@ -2316,7 +2551,8 @@ export class AgentSessionService {
       if (entry.type !== 'message') continue
       const role = entry.message?.role
       if (role === 'user') {
-        const query = extractText(entry.message?.content)
+        const recorded = entry.id ? rawInputs?.get(entry.id) : undefined
+        const query = recorded ?? collapseExpandedSkillBlocks(extractText(entry.message?.content))
         if (!query) continue
         current = { query, answer: '' }
         turns.push(current)
@@ -2351,10 +2587,12 @@ export class AgentSessionService {
     const filePath = (await this.findSessionFile(sessionId)) ?? null
 
     const active = this.activeSessions.get(sessionId)
-    let branch: Array<{ type?: string; message?: { role?: string; content?: unknown } }> = []
+    let branch: Array<{ id?: string; type?: string; message?: { role?: string; content?: unknown } }> = []
+    let rawInputs: Map<string, string> | undefined
     let title = '新对话'
     if (active) {
       title = this.resolveLiveSessionTitle(sessionId, active)
+      rawInputs = active.rawUserInputByEntryId
       try {
         branch = active.session.sessionManager.getBranch()
       } catch {
@@ -2366,6 +2604,7 @@ export class AgentSessionService {
       }
       const { SessionManager } = await this.getPi()
       const manager = SessionManager.open(filePath, this.sessionsDir)
+      rawInputs = this.loadRawUserInputsFromSession(manager)
       title = (manager.getSessionName() || '').trim() || title
       if (title === '新对话') {
         const cached = this.sessionMetaCache.get(filePath)?.meta
@@ -2379,7 +2618,7 @@ export class AgentSessionService {
       }
     }
 
-    return { filePath, transcript: this.buildExportTranscript(title, branch) }
+    return { filePath, transcript: this.buildExportTranscript(title, branch, rawInputs) }
   }
 
   /**
@@ -2516,7 +2755,8 @@ export class AgentSessionService {
       const branch = active.session.sessionManager.getBranch()
       for (const entry of branch) {
         if (entry.type === 'message' && entry.message.role === 'user') {
-          const text = this.extractUserText(entry.message.content)
+          const text =
+            active.rawUserInputByEntryId?.get(entry.id) ?? this.extractUserText(entry.message.content)
           if (text) return text.slice(0, 48)
         }
       }
@@ -2553,6 +2793,7 @@ export class AgentSessionService {
     firstBranchMessage?: string
   } {
     const branch = sessionManager.getBranch()
+    const rawInputs = this.loadRawUserInputsFromSession(sessionManager)
     let forkOriginEntryId: string | undefined
     let forkData: ForkOriginCustomData | undefined
     let firstBranchMessage: string | undefined
@@ -2565,7 +2806,7 @@ export class AgentSessionService {
         continue
       }
       if (forkOriginEntryId && !firstBranchMessage && entry.type === 'message' && entry.message.role === 'user') {
-        const text = this.extractUserText(entry.message.content)
+        const text = rawInputs.get(entry.id) ?? this.extractUserText(entry.message.content)
         if (text) firstBranchMessage = text
       }
     }
@@ -2663,10 +2904,12 @@ export class AgentSessionService {
     let model: string | undefined
     let messageCount = 0
     let firstMessage = ''
+    let firstMessageEntryId: string | undefined
     let sawForkOrigin = false
     let forkParentId: string | undefined
     let forkParentTitle: string | undefined
     let firstBranchMessage = ''
+    let firstBranchEntryId: string | undefined
     let lastActivityTime = 0
 
     try {
@@ -2703,6 +2946,16 @@ export class AgentSessionService {
           // Nested forks inherit ancestor fork markers; reset so we capture the
           // first prompt after the latest fork boundary.
           firstBranchMessage = ''
+          firstBranchEntryId = undefined
+          continue
+        }
+        if (entry.type === 'custom' && entry.customType === USER_RAW_INPUT_CUSTOM_TYPE) {
+          const data = entry.data as UserRawInputCustomData | undefined
+          if (typeof data?.entryId === 'string' && typeof data.rawText === 'string' && data.rawText.trim()) {
+            const rawText = data.rawText.trim()
+            if (firstMessageEntryId === data.entryId) firstMessage = rawText
+            if (firstBranchEntryId === data.entryId) firstBranchMessage = rawText
+          }
           continue
         }
         if (entry.type === 'model_change') {
@@ -2727,9 +2980,16 @@ export class AgentSessionService {
         }
         if (msg?.role === 'user') {
           const text = this.extractUserText(msg.content)
+          const entryId = typeof entry.id === 'string' ? entry.id : undefined
           if (text) {
-            if (!firstMessage) firstMessage = text
-            if (sawForkOrigin && !firstBranchMessage) firstBranchMessage = text
+            if (!firstMessage) {
+              firstMessage = text
+              firstMessageEntryId = entryId
+            }
+            if (sawForkOrigin && !firstBranchMessage) {
+              firstBranchMessage = text
+              firstBranchEntryId = entryId
+            }
           }
         }
       }
