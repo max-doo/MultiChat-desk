@@ -45,6 +45,7 @@ import AnnotationCommentCard from '../AnnotationCommentCard'
 import { clampPopoverPosition } from '../../utils/noteInteractions'
 import { serializeWorkbenchMarkdown } from './MarkdownSyncPlugin'
 import { allMarks, findMarkDom, markAtTarget, unwrapAllMarks, unwrapMark } from './workbenchAnnotationUtils'
+import { WORKBENCH_REVEAL_NODE_COMMAND } from './workbenchHeadingFold'
 
 export const WORKBENCH_ANNOTATE_COMMAND: LexicalCommand<void> = createCommand(
   'WORKBENCH_ANNOTATE_COMMAND'
@@ -737,6 +738,10 @@ export default function WorkbenchAnnotationPlugin({
       if (exists) {
         useAnnotationStore.getState().setSelected(reveal.annotationId)
         requestAnimationFrame(() => {
+          const markKey = editor.getEditorState().read(() =>
+            allMarks().find(item => item.hasID(reveal.annotationId))?.getKey() ?? null
+          )
+          if (markKey) editor.dispatchCommand(WORKBENCH_REVEAL_NODE_COMMAND, markKey)
           const dom = findMarkDom(editor, reveal.annotationId)
           if (!dom) return
           try {
@@ -952,6 +957,10 @@ export default function WorkbenchAnnotationPlugin({
     if (!exists) return
     state.setSelected(pendingReveal.annotationId)
     requestAnimationFrame(() => {
+      const markKey = editor.getEditorState().read(() =>
+        allMarks().find(item => item.hasID(pendingReveal.annotationId))?.getKey() ?? null
+      )
+      if (markKey) editor.dispatchCommand(WORKBENCH_REVEAL_NODE_COMMAND, markKey)
       const dom = findMarkDom(editor, pendingReveal.annotationId)
       if (!dom) return
       try {
@@ -992,6 +1001,7 @@ export default function WorkbenchAnnotationPlugin({
         return mark?.getChildren()[0]?.getKey() ?? null
       })
       if (!childKey) return
+      editor.dispatchCommand(WORKBENCH_REVEAL_NODE_COMMAND, childKey)
       const dom = editor.getElementByKey(childKey)
       if (!dom) return
       try {

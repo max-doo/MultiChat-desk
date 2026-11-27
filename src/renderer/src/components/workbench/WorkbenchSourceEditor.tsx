@@ -5,7 +5,7 @@ import {
   useImperativeHandle,
   forwardRef
 } from 'react'
-import { Annotation, Compartment, EditorState, type Extension, type Text } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, type Extension, type StateEffect, type Text } from '@codemirror/state'
 import {
   EditorView,
   Decoration,
@@ -28,7 +28,16 @@ import {
   indentWithTab,
   isolateHistory
 } from '@codemirror/commands'
-import { indentUnit, syntaxHighlighting, HighlightStyle } from '@codemirror/language'
+import {
+  codeFolding,
+  foldGutter,
+  foldKeymap,
+  foldedRanges,
+  indentUnit,
+  syntaxHighlighting,
+  HighlightStyle,
+  unfoldEffect
+} from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { tags } from '@lezer/highlight'
 import { useWorkbenchStore } from '../../store/workbenchStore'
@@ -199,6 +208,57 @@ function buildEditorTheme(isDark: boolean): Extension {
       width: '8px',
       padding: '0'
     },
+    '.cm-foldGutter': {
+      width: '18px',
+      flexShrink: '0'
+    },
+    '.cm-foldGutter .cm-gutterElement': {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: '18px',
+      padding: '0',
+      cursor: 'pointer',
+      userSelect: 'none'
+    },
+    '.cm-fold-triangle': {
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: '14px',
+      height: '14px',
+      borderRadius: '3px',
+      color: isDark ? '#e4e4e7' : '#000000',
+      opacity: '0',
+      transition: 'transform 150ms ease, opacity 150ms ease, background-color 150ms ease'
+    },
+    '.cm-fold-triangle[data-folded="false"]': {
+      transform: 'rotate(90deg)'
+    },
+    '.cm-fold-triangle[data-folded="true"]': {
+      transform: 'rotate(0deg)',
+      opacity: '1',
+      color: isDark ? '#e4e4e7' : '#000000'
+    },
+    '.cm-gutters:hover .cm-fold-triangle, .cm-foldGutter .cm-gutterElement:hover .cm-fold-triangle': {
+      opacity: '1'
+    },
+    '.cm-foldGutter .cm-gutterElement:hover .cm-fold-triangle': {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)'
+    },
+    '.cm-foldPlaceholder': {
+      display: 'inline-block',
+      margin: '0 4px',
+      padding: '0 5px',
+      borderRadius: '4px',
+      fontSize: '11px',
+      lineHeight: '1.4',
+      letterSpacing: '0.08em',
+      color: isDark ? '#a1a1aa' : '#6b7280',
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)',
+      border: isDark ? '1px solid rgba(255, 255, 255, 0.1)' : '1px solid rgba(15, 23, 42, 0.08)',
+      cursor: 'pointer'
+    },
     '.cm-activeLine, .cm-activeLineGutter': {
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(59, 130, 246, 0.06)'
     },
@@ -258,6 +318,24 @@ class EmptyGitGutterMarker extends GutterMarker {
 const EMPTY_MARKER = new EmptyGitGutterMarker()
 
 const SOURCE_SYNC_DEBOUNCE_MS = 250
+
+function createFoldMarkerDOM(open: boolean): HTMLElement {
+  const span = document.createElement('span')
+  span.className = 'cm-fold-triangle'
+  span.dataset.folded = open ? 'false' : 'true'
+  span.title = open ? '折叠标题内容 (Ctrl+Shift+[)' : '展开折叠内容 (Ctrl+Shift+])'
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 12 12')
+  svg.setAttribute('width', '10')
+  svg.setAttribute('height', '10')
+  svg.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('d', 'M4.2 2.4L8.8 6L4.2 9.6Z')
+  path.setAttribute('fill', 'currentColor')
+  svg.appendChild(path)
+  span.appendChild(svg)
+  return span
+}
 
 function buildGitGutterExtension(
   lineMarks: Array<'added' | 'modified' | undefined>,
@@ -381,12 +459,14 @@ const WorkbenchSourceEditor = forwardRef<
           // 依赖 CM6 原生 maxLineNumber spacer 按文档总行数自适应宽度，滚动时不重测、不抖动
           lineNumbers(),
           gitGutterCompartment.of(gitGutter),
+          codeFolding({ placeholderText: '···' }),
+          foldGutter({ markerDOM: createFoldMarkerDOM }),
           highlightActiveLineGutter(),
           highlightActiveLine(),
           drawSelection(),
           history(),
           markdown({ base: markdownLanguage, completeHTMLTags: false, pasteURLAsLink: false }),
-          keymap.of([indentWithTab, ...historyKeymap, ...defaultKeymap]),
+          keymap.of([...foldKeymap, indentWithTab, ...historyKeymap, ...defaultKeymap]),
           indentUnit.of('  '),
           EditorState.tabSize.of(2),
           EditorView.lineWrapping,
@@ -635,9 +715,15 @@ const WorkbenchSourceEditor = forwardRef<
         const docLen = view.state.doc.length
         const anchor = Math.min(Math.max(0, start), docLen)
         const head = Math.min(Math.max(0, end), docLen)
+        const selStart = Math.min(anchor, head)
+        const selEnd = Math.max(anchor, head)
+        const unfoldEffects: StateEffect<{ from: number; to: number }>[] = []
+        foldedRanges(view.state).between(selStart, selEnd, (from, to) => {
+          unfoldEffects.push(unfoldEffect.of({ from, to }))
+        })
         view.dispatch({
           selection: { anchor, head },
-          effects: EditorView.scrollIntoView(head, { y: 'center' })
+          effects: [...unfoldEffects, EditorView.scrollIntoView(head, { y: 'center' })]
         })
         view.focus()
       },

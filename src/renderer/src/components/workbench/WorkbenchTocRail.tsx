@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react'
+import { AppIcon } from '../icons/AppIcon'
+import {
+  isElementFoldHidden,
+  WORKBENCH_HEADING_FOLD_CHANGED_EVENT
+} from './workbenchHeadingFold'
 
 export interface TocItem {
   /** 唯一标识，由调用方负责保证稳定（Lexical nodeKey 或 docx 段落索引）。 */
@@ -7,6 +12,17 @@ export interface TocItem {
   level: number
   /** 标题纯文本，悬停药丸里展示。 */
   title: string
+  /** 该标题自身当前是否处于折叠状态 */
+  isCollapsed?: boolean
+  /** 该标题是否被某个祖先折叠标题隐藏 */
+  isFoldHidden?: boolean
+}
+
+export interface TocFoldControls {
+  foldableCount: number
+  collapsedCount: number
+  onFoldAll: () => void
+  onUnfoldAll: () => void
 }
 
 interface Props {
@@ -14,6 +30,10 @@ interface Props {
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>
   /** 根据 item.key 反查渲染层 DOM，scrollspy 与点击定位都依赖。 */
   resolveElement: (key: string) => HTMLElement | null
+  /** 点击目标标题前回调（例如自动展开被折叠的祖先章节） */
+  onBeforeReveal?: (key: string) => void
+  /** 悬停大纲轨道时在顶部出现的全量折叠/展开控制 */
+  foldControls?: TocFoldControls
 }
 
 /**
@@ -23,12 +43,14 @@ interface Props {
 export default function WorkbenchTocRail({
   items,
   scrollContainerRef,
-  resolveElement
+  resolveElement,
+  onBeforeReveal,
+  foldControls
 }: Props): JSX.Element | null {
   const [activeKey, setActiveKey] = useState<string>('')
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
+  const [isHoveringRail, setIsHoveringRail] = useState(false)
   const pulseTimerRef = useRef<number | null>(null)
-  const isHoveringContainerRef = useRef(false)
 
   // 卸载时清理脉冲计时器，避免泄漏
   useEffect(() => {
@@ -52,50 +74,33 @@ export default function WorkbenchTocRail({
       // 视口上部 100px 黄金阅读感知线
       const threshold = scrollTop + 100
 
+      // 跳过被标题折叠隐藏的 DOM（display:none 的 getBoundingClientRect().top 为 0，会干扰二分）
+      const visibleItems: Array<{ item: TocItem; dom: HTMLElement }> = []
+      for (const item of items) {
+        const dom = resolveElement(item.key)
+        if (dom && !isElementFoldHidden(dom)) {
+          visibleItems.push({ item, dom })
+        }
+      }
+      if (visibleItems.length === 0) return
+
       let lo = 0
-      let hi = items.length - 1
+      let hi = visibleItems.length - 1
       let bestIdx = 0
 
       while (lo <= hi) {
         const mid = (lo + hi) >> 1
-        let probe = mid
-        let dom = resolveElement(items[probe].key)
-        if (!dom) {
-          // 偶发缺失 DOM 时向两侧邻近位置探测，确保仍严格收敛
-          let offset = 1
-          while (mid + offset <= hi || mid - offset >= lo) {
-            if (mid + offset <= hi) {
-              const rightDom = resolveElement(items[mid + offset].key)
-              if (rightDom) {
-                probe = mid + offset
-                dom = rightDom
-                break
-              }
-            }
-            if (mid - offset >= lo) {
-              const leftDom = resolveElement(items[mid - offset].key)
-              if (leftDom) {
-                probe = mid - offset
-                dom = leftDom
-                break
-              }
-            }
-            offset += 1
-          }
-          if (!dom) break
-        }
-
-        const domRect = dom.getBoundingClientRect()
+        const domRect = visibleItems[mid].dom.getBoundingClientRect()
         const relativeTop = scrollTop + (domRect.top - containerRect.top)
         if (relativeTop <= threshold) {
-          bestIdx = probe
-          lo = probe + 1
+          bestIdx = mid
+          lo = mid + 1
         } else {
-          hi = probe - 1
+          hi = mid - 1
         }
       }
 
-      const currentKey = items[bestIdx]?.key || ''
+      const currentKey = visibleItems[bestIdx]?.item.key || ''
       setActiveKey(currentKey)
     }
 
@@ -105,10 +110,12 @@ export default function WorkbenchTocRail({
     }
 
     container.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener(WORKBENCH_HEADING_FOLD_CHANGED_EVENT, onScroll)
     updateActive()
 
     return () => {
       container.removeEventListener('scroll', onScroll)
+      window.removeEventListener(WORKBENCH_HEADING_FOLD_CHANGED_EVENT, onScroll)
       if (rafId) {
         cancelAnimationFrame(rafId)
         rafId = 0
@@ -119,6 +126,7 @@ export default function WorkbenchTocRail({
   // 点击平滑定位到小节，并附加脉冲高亮
   const handleHeadingClick = useCallback(
     (key: string) => {
+      onBeforeReveal?.(key)
       const dom = resolveElement(key)
       const container = scrollContainerRef?.current
       if (!dom || !container) return
@@ -137,7 +145,7 @@ export default function WorkbenchTocRail({
         pulseTimerRef.current = null
       }, 1400)
     },
-    [scrollContainerRef, resolveElement]
+    [onBeforeReveal, scrollContainerRef, resolveElement]
   )
 
   // 标题少于 2 个时不渲染，保持简洁不扰民
@@ -145,19 +153,75 @@ export default function WorkbenchTocRail({
     return null
   }
 
+  const allCollapsed = Boolean(
+    foldControls && foldControls.foldableCount > 0 && foldControls.collapsedCount >= foldControls.foldableCount
+  )
+  const allExpanded = !foldControls || foldControls.collapsedCount === 0
+
   return (
     <aside
-      className="absolute left-3.5 top-1/2 -translate-y-1/2 z-20 flex flex-col items-start pointer-events-auto select-none bg-transparent border-0 shadow-none outline-none max-h-[75vh] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-2"
+      className="absolute left-3.5 top-1/2 -translate-y-1/2 z-20 flex flex-col items-start pointer-events-auto select-none bg-transparent border-0 shadow-none outline-none max-h-[75vh]"
       aria-label="极简大纲导航"
-      onMouseEnter={() => {
-        isHoveringContainerRef.current = true
-      }}
+      onMouseEnter={() => setIsHoveringRail(true)}
       onMouseLeave={() => {
-        isHoveringContainerRef.current = false
+        setIsHoveringRail(false)
         setHoveredIndex(null)
       }}
     >
-      <div className="flex flex-col items-start w-auto">
+      {/* 固定占位槽：悬停时平滑浮现双联微胶囊，避免整列大纲横线上下跳动 */}
+      {foldControls && foldControls.foldableCount > 0 && (
+        <div
+          className={`h-[30px] mb-1 flex items-center shrink-0 origin-bottom-left transition-all duration-150 ease-out ${
+            isHoveringRail
+              ? 'opacity-100 pointer-events-auto translate-y-0 scale-100'
+              : 'opacity-0 pointer-events-none translate-y-1 scale-95'
+          }`}
+        >
+          <div className="inline-flex items-center rounded-full p-0.5 gap-0.5 bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm shadow-[0_4px_20px_-2px_rgba(0,0,0,0.05),0_1px_4px_rgba(0,0,0,0.02)] dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.4),0_2px_6px_-1px_rgba(0,0,0,0.2)] border border-black/[0.06] dark:border-white/10 text-caption font-medium text-text-primary dark:text-gray-100">
+            <button
+              type="button"
+              disabled={allCollapsed}
+              onClick={(e) => {
+                e.stopPropagation()
+                foldControls.onFoldAll()
+              }}
+              title="全部折叠 (Ctrl+Alt+[)"
+              aria-label="全部折叠"
+              className={`h-6 px-2 rounded-full inline-flex items-center gap-1 transition-colors ${
+                allCollapsed
+                  ? 'opacity-35 cursor-not-allowed'
+                  : 'hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
+              }`}
+            >
+              <AppIcon name="unfold_less" size={14} className="text-text-secondary" />
+              <span>全折</span>
+            </button>
+            <span className="w-px h-3.5 bg-black/10 dark:bg-white/10" aria-hidden="true" />
+            <button
+              type="button"
+              disabled={allExpanded}
+              onClick={(e) => {
+                e.stopPropagation()
+                foldControls.onUnfoldAll()
+              }}
+              title="全部展开 (Ctrl+Alt+])"
+              aria-label="全部展开"
+              className={`h-6 px-2 rounded-full inline-flex items-center gap-1 transition-colors ${
+                allExpanded
+                  ? 'opacity-35 cursor-not-allowed'
+                  : 'hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
+              }`}
+            >
+              <AppIcon name="unfold_more" size={14} className="text-text-secondary" />
+              <span>
+                全展{foldControls.collapsedCount > 0 ? ` (${foldControls.collapsedCount})` : ''}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col items-start w-auto flex-1 min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-2 -ml-2 py-2">
         {items.map((item, idx) => {
           const isHovered = hoveredIndex === idx
           const isActive = activeKey === item.key
@@ -178,7 +242,13 @@ export default function WorkbenchTocRail({
                 isHovered ? 'h-[26px] my-[3px]' : 'h-[20px] my-[1px]'
               } ${isAdjacentAbove ? '-translate-y-[2px] scale-[0.96]' : ''} ${
                 isAdjacentBelow ? 'translate-y-[2px] scale-[0.96]' : ''
-              } ${isOther ? 'opacity-35 scale-x-[0.92]' : 'opacity-100'}`}
+              } ${
+                isOther
+                  ? 'opacity-35 scale-x-[0.92]'
+                  : item.isFoldHidden && !isHovered
+                    ? 'opacity-35'
+                    : 'opacity-100'
+              }`}
               title={item.title}
             >
               <div
@@ -188,19 +258,27 @@ export default function WorkbenchTocRail({
                     : 'bg-transparent py-0 px-1'
                 }`}
               >
-                {/* 静止态：左对齐横线；Hover 展开态：线段自然隐退，原位呈现标题 */}
+                {/* 静止态：左对齐横线（折叠标题右侧附微型圆点提示）；Hover 展开态：线段自然隐退，原位呈现标题 */}
                 {!isHovered && (
-                  <span
-                    className={`transition-all duration-200 ease-out shrink-0 rounded-full ${
-                      isActive
-                        ? 'bg-primary h-[3.5px] shadow-[0_0_6px_rgba(59,130,246,0.35)] dark:shadow-[0_0_8px_rgba(59,130,246,0.5)]'
-                        : 'bg-slate-300 dark:bg-slate-600 h-[2.5px]'
-                    }`}
-                    style={{ width: lineWidth }}
-                  />
+                  <span className="inline-flex items-center shrink-0">
+                    <span
+                      className={`transition-all duration-200 ease-out shrink-0 rounded-full ${
+                        isActive
+                          ? 'bg-primary h-[3.5px] shadow-[0_0_6px_rgba(59,130,246,0.35)] dark:shadow-[0_0_8px_rgba(59,130,246,0.5)]'
+                          : 'bg-slate-300 dark:bg-slate-600 h-[2.5px]'
+                      }`}
+                      style={{ width: lineWidth }}
+                    />
+                    {item.isCollapsed && (
+                      <span
+                        className="w-1 h-1 rounded-full bg-primary/85 ml-1 shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </span>
                 )}
 
-                {/* 原位展开的标题内容：不带多余蓝点，以纯净的 Hx 徽标开头 */}
+                {/* 原位展开的标题内容：不带多余蓝点，以纯净的 Hx 徽标开头（已折叠加 ▸ 标识） */}
                 <div
                   className={`flex items-center gap-1.5 overflow-hidden transition-all duration-250 ease-out ${
                     isHovered
@@ -208,6 +286,11 @@ export default function WorkbenchTocRail({
                       : 'max-w-0 opacity-0 -translate-x-2 pointer-events-none'
                   }`}
                 >
+                  {item.isCollapsed && (
+                    <span className="text-tiny font-bold text-primary dark:text-blue-400 shrink-0" aria-hidden="true">
+                      ▸
+                    </span>
+                  )}
                   <span className="text-tiny font-mono px-1.5 py-0.5 rounded bg-blue-50 text-primary font-bold shrink-0 dark:bg-blue-950/60 dark:text-blue-300">
                     H{item.level}
                   </span>

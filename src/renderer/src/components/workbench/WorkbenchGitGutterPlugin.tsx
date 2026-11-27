@@ -14,6 +14,10 @@ import {
   type SourceBlockKind
 } from './markdownSourceMap'
 import { $isPendingInsertNode } from './PendingInsertNode'
+import {
+  isElementFoldHidden,
+  WORKBENCH_HEADING_FOLD_CHANGED_EVENT
+} from './workbenchHeadingFold'
 
 interface Props {
   /** 正文舞台容器（px-6 pt-6 pb-20 的相对定位层） */
@@ -242,7 +246,7 @@ export default function WorkbenchGitGutterPlugin({ stageRef }: Props): JSX.Eleme
       // 同一 NodeKey 可能被 added/modified 与 deleted 同时命中，叠加展示
       for (const bar of bars) {
         const el = editor.getElementByKey(bar.key)
-        if (!el) continue
+        if (!el || isElementFoldHidden(el)) continue
         const rect = el.getBoundingClientRect()
         const key = `${bar.key}:${bar.kind}`
         next.set(key, {
@@ -257,15 +261,18 @@ export default function WorkbenchGitGutterPlugin({ stageRef }: Props): JSX.Eleme
     // 首帧直接测量：窗口被遮挡时 rAF 可能长时间不派发，不能让它阻塞首次投影
     measure()
 
-    // 图片/公式加载会撑高正文，监听 stage 尺寸变化重算
-    const observer = new ResizeObserver(() => {
+    // 图片/公式加载或标题折叠会改变块位置，重算坐标
+    const scheduleMeasure = (): void => {
       cancelAnimationFrame(frameId)
       frameId = requestAnimationFrame(measure)
-    })
+    }
+    const observer = new ResizeObserver(scheduleMeasure)
     observer.observe(stage)
+    window.addEventListener(WORKBENCH_HEADING_FOLD_CHANGED_EVENT, scheduleMeasure)
     return () => {
       cancelAnimationFrame(frameId)
       observer.disconnect()
+      window.removeEventListener(WORKBENCH_HEADING_FOLD_CHANGED_EVENT, scheduleMeasure)
     }
   }, [editor, bars, stageRef])
 

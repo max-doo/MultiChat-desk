@@ -423,6 +423,44 @@ webview[tabindex="-1"] {
 .PlaygroundEditorTheme__h6:first-child {
   margin-top: 0;
 }
+/* Markdown 预览标题折叠：隐藏块不占布局，折叠标题尾随可点击 ··· 徽标 */
+.wb-folded-hidden {
+  display: none !important;
+}
+.wb-fold-pill {
+  color: #6b7280;
+  background-color: rgba(15, 23, 42, 0.06);
+}
+.wb-fold-pill:hover {
+  color: #111827;
+  background-color: rgba(15, 23, 42, 0.12);
+}
+.dark .wb-fold-pill,
+[data-reader-theme='dark'] .wb-fold-pill {
+  color: #a1a1aa;
+  background-color: rgba(255, 255, 255, 0.09);
+}
+.dark .wb-fold-pill:hover,
+[data-reader-theme='dark'] .wb-fold-pill:hover {
+  color: #f4f4f5;
+  background-color: rgba(255, 255, 255, 0.16);
+}
+.wb-reader-canvas[data-reader-canvas='sepia'] .wb-fold-pill {
+  color: #786858;
+  background-color: rgba(95, 75, 50, 0.1);
+}
+.wb-reader-canvas[data-reader-canvas='sepia'] .wb-fold-pill:hover {
+  color: #3b3026;
+  background-color: rgba(95, 75, 50, 0.18);
+}
+.wb-reader-canvas[data-reader-canvas='green'] .wb-fold-pill {
+  color: #526052;
+  background-color: rgba(31, 41, 55, 0.08);
+}
+.wb-reader-canvas[data-reader-canvas='green'] .wb-fold-pill:hover {
+  color: #182418;
+  background-color: rgba(31, 41, 55, 0.15);
+}
 .PlaygroundEditorTheme__textBold {
   font-weight: bold;
 }

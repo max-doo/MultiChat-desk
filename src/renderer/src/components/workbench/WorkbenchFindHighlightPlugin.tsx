@@ -13,6 +13,7 @@ import {
   type LexicalEditor
 } from 'lexical'
 import { useWorkbenchStore } from '../../store/workbenchStore'
+import { WORKBENCH_REVEAL_NODE_COMMAND } from './workbenchHeadingFold'
 
 /**
  * 富文本（预览）模式下，把 store.activeFileContent（markdown 原文）中的
@@ -138,6 +139,9 @@ export default function WorkbenchFindHighlightPlugin(): null {
         const aNode = $getNodeByKey(a.key)
         const bNode = $getNodeByKey(b.key)
         if (!aNode || !bNode || !$isTextNode(aNode) || !$isTextNode(bNode)) return false
+        // 若匹配文本处于折叠章节内，先自动展开祖先标题再选中与滚动
+        editor.dispatchCommand(WORKBENCH_REVEAL_NODE_COMMAND, a.key)
+        editor.dispatchCommand(WORKBENCH_REVEAL_NODE_COMMAND, b.key)
         // 先聚焦编辑器，让原生选区高亮在预览态也能渲染
         const sel = $createRangeSelection()
         sel.anchor.set(a.key, a.offset, 'text')

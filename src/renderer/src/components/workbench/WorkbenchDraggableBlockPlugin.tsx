@@ -1,19 +1,31 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type DragEvent as ReactDragEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as ReactDOM from 'react-dom'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { DraggableBlockPlugin_EXPERIMENTAL } from '@lexical/react/LexicalDraggableBlockPlugin'
+import { useLexicalEditable } from '@lexical/react/useLexicalEditable'
+import { eventFiles } from '@lexical/rich-text'
+import { calculateZoomLevel, mergeRegister } from '@lexical/utils'
 import { AppIcon } from '../icons/AppIcon'
 import {
   $createParagraphNode,
   $createTextNode,
   $getNearestNodeFromDOMNode,
   $getNodeByKey,
+  $getRoot,
   $getSelection,
   $isParagraphNode,
   $isRangeSelection,
   $isTextNode,
+  COMMAND_PRIORITY_HIGH,
+  COMMAND_PRIORITY_LOW,
+  DRAGOVER_COMMAND,
+  DROP_COMMAND,
+  getComposedEventTarget,
+  getParentElement,
+  isHTMLElement,
+  type LexicalEditor,
   type NodeKey,
-  registerEventListener
+  registerEventListener,
+  registerEventListeners
 } from 'lexical'
 import { $createHeadingNode, $createQuoteNode } from '@lexical/rich-text'
 import { $setBlocksType } from '@lexical/selection'
@@ -28,6 +40,13 @@ import { INSERT_HORIZONTAL_RULE_COMMAND } from '@lexical/react/LexicalHorizontal
 import { $createWorkbenchEquationNode } from './WorkbenchEquationNode'
 import WorkbenchEquationEditor from './WorkbenchEquationEditor'
 import { useWorkbenchStore } from '../../store/workbenchStore'
+import {
+  $getHeadingSectionLastNode,
+  $getHeadingSectionNodes,
+  isElementFoldHidden,
+  isHeadingElementCollapsed,
+  WORKBENCH_HEADING_FOLD_CHANGED_EVENT
+} from './workbenchHeadingFold'
 
 type PickerState = {
   insertBefore: boolean
@@ -47,8 +66,315 @@ interface PickerOption {
   onSelect: () => 'defer-insert' | void
 }
 
+const DRAG_SPACE = 4
+const TARGET_LINE_HALF_HEIGHT = 2
+const DRAG_DATA_FORMAT = 'application/x-lexical-drag-block'
+const TEXT_BOX_HORIZONTAL_PADDING = 28
+
 function isOnMenu(element: HTMLElement): boolean {
   return Boolean(element.closest('.draggable-block-menu'))
+}
+
+function getCollapsedMargins(elem: HTMLElement): { marginTop: number; marginBottom: number } {
+  const view = elem.ownerDocument.defaultView
+  const getMargin = (element: Element | null, margin: 'marginTop' | 'marginBottom'): number =>
+    element && view ? parseFloat(view.getComputedStyle(element)[margin]) : 0
+
+  const { marginTop = '0', marginBottom = '0' } = view ? view.getComputedStyle(elem) : {}
+  let prev = elem.previousElementSibling
+  while (prev instanceof HTMLElement && isElementFoldHidden(prev)) {
+    prev = prev.previousElementSibling
+  }
+  let next = elem.nextElementSibling
+  while (next instanceof HTMLElement && isElementFoldHidden(next)) {
+    next = next.nextElementSibling
+  }
+  return {
+    marginTop: Math.max(parseFloat(marginTop), getMargin(prev, 'marginBottom')),
+    marginBottom: Math.max(parseFloat(marginBottom), getMargin(next, 'marginTop'))
+  }
+}
+
+function getVisibleBlockElement(
+  anchorElem: HTMLElement,
+  editor: LexicalEditor,
+  event: MouseEvent,
+  useEdgeAsDefault = false
+): HTMLElement | null {
+  const anchorRect = anchorElem.getBoundingClientRect()
+  const visibleBlocks: Array<{ elem: HTMLElement; top: number; bottom: number }> = []
+
+  editor.read('latest', () => {
+    const topLevelKeys = $getRoot().getChildrenKeys()
+    for (const key of topLevelKeys) {
+      const elem = editor.getElementByKey(key)
+      if (!elem || isElementFoldHidden(elem)) continue
+      const zoom = calculateZoomLevel(elem)
+      const domRect = elem.getBoundingClientRect()
+      const { marginTop, marginBottom } = getCollapsedMargins(elem)
+      visibleBlocks.push({
+        elem,
+        top: (domRect.top - marginTop) / zoom,
+        bottom: (domRect.bottom + marginBottom) / zoom
+      })
+    }
+  })
+
+  if (visibleBlocks.length === 0) return null
+  const baseZoom = calculateZoomLevel(visibleBlocks[0].elem)
+  const x = event.clientX / baseZoom
+  const y = event.clientY / baseZoom
+  if (x < anchorRect.left / baseZoom || x > anchorRect.right / baseZoom) {
+    return null
+  }
+
+  if (useEdgeAsDefault) {
+    if (y < visibleBlocks[0].top) return visibleBlocks[0].elem
+    if (y > visibleBlocks[visibleBlocks.length - 1].bottom) {
+      return visibleBlocks[visibleBlocks.length - 1].elem
+    }
+  }
+
+  let lo = 0
+  let hi = visibleBlocks.length - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    const block = visibleBlocks[mid]
+    if (y < block.top) {
+      hi = mid - 1
+    } else if (y > block.bottom) {
+      lo = mid + 1
+    } else {
+      return block.elem
+    }
+  }
+  return null
+}
+
+function setMenuPosition(
+  targetElem: HTMLElement | null,
+  floatingElem: HTMLElement,
+  anchorElem: HTMLElement,
+  zoomLevel: number
+): void {
+  if (!targetElem || isElementFoldHidden(targetElem)) {
+    floatingElem.style.display = 'none'
+    return
+  }
+
+  const targetRect = targetElem.getBoundingClientRect()
+  const targetView = targetElem.ownerDocument.defaultView
+  const targetStyle = targetView ? targetView.getComputedStyle(targetElem) : null
+  const floatingElemRect = floatingElem.getBoundingClientRect()
+  const anchorElementRect = anchorElem.getBoundingClientRect()
+
+  let targetHeight = targetStyle ? parseInt(targetStyle.lineHeight, 10) : NaN
+  if (Number.isNaN(targetHeight)) {
+    targetHeight = targetRect.bottom - targetRect.top
+  }
+
+  const top =
+    (targetRect.top +
+      (targetHeight - (floatingElemRect.height || targetHeight)) / 2 -
+      anchorElementRect.top +
+      anchorElem.scrollTop) /
+    zoomLevel
+
+  floatingElem.style.display = 'flex'
+  floatingElem.style.opacity = '1'
+  floatingElem.style.transform = `translate(${DRAG_SPACE}px, ${top}px)`
+}
+
+function setTargetLine(
+  targetLineElem: HTMLElement,
+  targetBlockElem: HTMLElement,
+  mouseY: number,
+  anchorElem: HTMLElement
+): void {
+  const { top: targetTop, height: targetHeight } = targetBlockElem.getBoundingClientRect()
+  const { top: anchorTop, width: anchorWidth } = anchorElem.getBoundingClientRect()
+  const { marginTop, marginBottom } = getCollapsedMargins(targetBlockElem)
+  const lineTop = mouseY >= targetTop ? targetTop + targetHeight + marginBottom / 2 : targetTop - marginTop / 2
+
+  const top = lineTop - anchorTop - TARGET_LINE_HALF_HEIGHT + anchorElem.scrollTop
+  const left = TEXT_BOX_HORIZONTAL_PADDING - DRAG_SPACE
+  targetLineElem.style.transform = `translate(${left}px, ${top}px)`
+  targetLineElem.style.width = `${anchorWidth - (TEXT_BOX_HORIZONTAL_PADDING - DRAG_SPACE) * 2}px`
+  targetLineElem.style.opacity = '.4'
+}
+
+function hideTargetLine(targetLineElem: HTMLElement | null): void {
+  if (!targetLineElem) return
+  targetLineElem.style.opacity = '0'
+  targetLineElem.style.transform = 'translate(-10000px, -10000px)'
+}
+
+function FoldAwareDraggableBlock({
+  anchorElem,
+  menuRef,
+  targetLineRef,
+  menuComponent,
+  targetLineComponent,
+  onElementChanged
+}: {
+  anchorElem: HTMLElement
+  menuRef: React.RefObject<HTMLDivElement | null>
+  targetLineRef: React.RefObject<HTMLDivElement | null>
+  menuComponent: JSX.Element
+  targetLineComponent: JSX.Element
+  onElementChanged: (elem: HTMLElement | null) => void
+}): JSX.Element {
+  const [editor] = useLexicalComposerContext()
+  const isEditable = useLexicalEditable()
+  const scrollerElem = getParentElement(anchorElem)
+  const isDraggingBlockRef = useRef(false)
+  const [draggableBlockElem, setDraggableBlockElemState] = useState<HTMLElement | null>(null)
+
+  const setDraggableBlockElem = useCallback(
+    (elem: HTMLElement | null) => {
+      setDraggableBlockElemState(elem)
+      onElementChanged(elem)
+    },
+    [onElementChanged]
+  )
+
+  useEffect(() => {
+    if (!scrollerElem) return
+    const onMouseMove = (event: MouseEvent): void => {
+      const target = getComposedEventTarget(event)
+      if (!isHTMLElement(target)) {
+        setDraggableBlockElem(null)
+        return
+      }
+      if (isOnMenu(target)) return
+      setDraggableBlockElem(getVisibleBlockElement(anchorElem, editor, event))
+    }
+    const onMouseLeave = (): void => setDraggableBlockElem(null)
+    return registerEventListeners(scrollerElem, {
+      mouseleave: onMouseLeave,
+      mousemove: onMouseMove
+    })
+  }, [scrollerElem, anchorElem, editor, setDraggableBlockElem])
+
+  useEffect(() => {
+    const onFoldChanged = (): void => {
+      setDraggableBlockElemState((prev) => {
+        if (!prev || isElementFoldHidden(prev)) {
+          onElementChanged(null)
+          return null
+        }
+        return prev
+      })
+    }
+    window.addEventListener(WORKBENCH_HEADING_FOLD_CHANGED_EVENT, onFoldChanged)
+    return () => window.removeEventListener(WORKBENCH_HEADING_FOLD_CHANGED_EVENT, onFoldChanged)
+  }, [onElementChanged])
+
+  useEffect(() => {
+    const zoomLevel = calculateZoomLevel(editor.getRootElement(), true)
+    if (menuRef.current) {
+      setMenuPosition(draggableBlockElem, menuRef.current, anchorElem, zoomLevel)
+    }
+  }, [editor, anchorElem, draggableBlockElem, menuRef])
+
+  useEffect(() => {
+    function onDragover(event: DragEvent): boolean {
+      if (!isDraggingBlockRef.current) return false
+      const [isFileTransfer] = eventFiles(event)
+      if (isFileTransfer) return false
+      const target = getComposedEventTarget(event)
+      if (!isHTMLElement(target)) return false
+      const targetBlockElem = getVisibleBlockElement(anchorElem, editor, event, true)
+      const targetLineElem = targetLineRef.current
+      if (!targetBlockElem || !targetLineElem) return false
+      setTargetLine(
+        targetLineElem,
+        targetBlockElem,
+        event.clientY / calculateZoomLevel(target),
+        anchorElem
+      )
+      event.preventDefault()
+      return true
+    }
+
+    function $onDrop(event: DragEvent): boolean {
+      if (!isDraggingBlockRef.current) return false
+      const [isFileTransfer] = eventFiles(event)
+      if (isFileTransfer) return false
+      const target = getComposedEventTarget(event)
+      const dragData = event.dataTransfer ? event.dataTransfer.getData(DRAG_DATA_FORMAT) : ''
+      const draggedNode = $getNodeByKey(dragData)
+      if (!draggedNode || !isHTMLElement(target)) return false
+      const targetBlockElem = getVisibleBlockElement(anchorElem, editor, event, true)
+      if (!targetBlockElem) return false
+      const targetNode = $getNearestNodeFromDOMNode(targetBlockElem)
+      if (!targetNode) return false
+      if (targetNode === draggedNode) return true
+
+      const draggedElem = editor.getElementByKey(draggedNode.getKey())
+      const nodesToMove = isHeadingElementCollapsed(draggedElem)
+        ? $getHeadingSectionNodes(draggedNode)
+        : [draggedNode]
+
+      if (nodesToMove.includes(targetNode)) return true
+
+      const targetBlockElemTop = targetBlockElem.getBoundingClientRect().top
+      const insertAfterTarget = event.clientY / calculateZoomLevel(target) >= targetBlockElemTop
+      if (insertAfterTarget) {
+        let anchor = isHeadingElementCollapsed(targetBlockElem)
+          ? $getHeadingSectionLastNode(targetNode)
+          : targetNode
+        for (const node of nodesToMove) {
+          anchor.insertAfter(node)
+          anchor = node
+        }
+      } else {
+        for (const node of nodesToMove) {
+          targetNode.insertBefore(node)
+        }
+      }
+      setDraggableBlockElem(null)
+      return true
+    }
+
+    return mergeRegister(
+      editor.registerCommand(DRAGOVER_COMMAND, onDragover, COMMAND_PRIORITY_LOW),
+      editor.registerCommand(DROP_COMMAND, $onDrop, COMMAND_PRIORITY_HIGH)
+    )
+  }, [anchorElem, editor, targetLineRef, setDraggableBlockElem])
+
+  const onDragStart = (event: ReactDragEvent<HTMLDivElement>): void => {
+    const dataTransfer = event.dataTransfer
+    if (!dataTransfer || !draggableBlockElem) return
+    const { transform } = draggableBlockElem.style
+    draggableBlockElem.style.transform = 'translateZ(0)'
+    dataTransfer.setDragImage(draggableBlockElem, 0, 0)
+    setTimeout(() => {
+      draggableBlockElem.style.transform = transform
+    })
+    let nodeKey = ''
+    editor.read(() => {
+      const node = $getNearestNodeFromDOMNode(draggableBlockElem)
+      if (node) nodeKey = node.getKey()
+    })
+    isDraggingBlockRef.current = true
+    dataTransfer.setData(DRAG_DATA_FORMAT, nodeKey)
+  }
+
+  const onDragEnd = (): void => {
+    isDraggingBlockRef.current = false
+    hideTargetLine(targetLineRef.current)
+  }
+
+  return ReactDOM.createPortal(
+    <>
+      <div draggable={true} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+        {isEditable && menuComponent}
+      </div>
+      {targetLineComponent}
+    </>,
+    anchorElem
+  )
 }
 
 export default function WorkbenchDraggableBlockPlugin({
@@ -375,7 +701,7 @@ export default function WorkbenchDraggableBlockPlugin({
           )
         : null}
 
-      <DraggableBlockPlugin_EXPERIMENTAL
+      <FoldAwareDraggableBlock
         anchorElem={anchorElem}
         menuRef={menuRef}
         targetLineRef={targetLineRef}
@@ -406,7 +732,6 @@ export default function WorkbenchDraggableBlockPlugin({
             className="pointer-events-none absolute left-0 top-0 h-[2.5px] bg-primary opacity-0 will-change-transform rounded-full shadow-sm z-10"
           />
         }
-        isOnMenu={isOnMenu}
         onElementChanged={handleElementChanged}
       />
 

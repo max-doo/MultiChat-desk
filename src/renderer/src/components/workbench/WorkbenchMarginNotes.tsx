@@ -11,6 +11,11 @@ import { useAppStore } from '../../store/appStore'
 import { allMarks, findMarkDom, removeMarkById } from './workbenchAnnotationUtils'
 import { AppIcon } from '../icons/AppIcon'
 import AnnotationExportFootnoteModal from './AnnotationExportFootnoteModal'
+import {
+  isElementFoldHidden,
+  WORKBENCH_HEADING_FOLD_CHANGED_EVENT,
+  WORKBENCH_REVEAL_NODE_COMMAND
+} from './workbenchHeadingFold'
 
 const MARGIN_NOTES_WIDTH = 268
 const MARGIN_NOTES_MIN_WIDTH = 196
@@ -332,7 +337,7 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
         let dom: HTMLElement | null = null
         for (const child of mark.getChildren()) {
           const el = editor.getElementByKey(child.getKey())
-          if (el) {
+          if (el && !isElementFoldHidden(el as HTMLElement)) {
             dom = el as HTMLElement
             break
           }
@@ -433,15 +438,24 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
       scheduleLayout()
     })
     window.addEventListener('resize', scheduleLayout)
+    window.addEventListener(WORKBENCH_HEADING_FOLD_CHANGED_EVENT, scheduleLayout)
     return () => {
       if (rafId) cancelAnimationFrame(rafId)
       unregister()
       window.removeEventListener('resize', scheduleLayout)
+      window.removeEventListener(WORKBENCH_HEADING_FOLD_CHANGED_EVENT, scheduleLayout)
     }
   }, [allNotes.length, computeLayout, editor])
 
   const handleSelectNote = (id: string): void => {
     setSelected(id)
+    const markKey = editor.getEditorState().read(() => {
+      const mark = allMarks().find(item => item.hasID(id))
+      return mark?.getKey() ?? null
+    })
+    if (markKey) {
+      editor.dispatchCommand(WORKBENCH_REVEAL_NODE_COMMAND, markKey)
+    }
     const dom = findMarkDom(editor, id)
     if (dom) {
       try {

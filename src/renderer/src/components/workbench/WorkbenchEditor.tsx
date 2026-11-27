@@ -58,6 +58,7 @@ import WorkbenchLinkClickPlugin from './WorkbenchLinkClickPlugin'
 import WorkbenchLinkPastePlugin from './WorkbenchLinkPastePlugin'
 import WorkbenchEquationPastePlugin from './WorkbenchEquationPastePlugin'
 import WorkbenchDraggableBlockPlugin from './WorkbenchDraggableBlockPlugin'
+import WorkbenchHeadingFoldPlugin from './WorkbenchHeadingFoldPlugin'
 import WorkbenchTableCellResizerPlugin from './WorkbenchTableCellResizerPlugin'
 import WorkbenchTableActionMenuPlugin from './WorkbenchTableActionMenuPlugin'
 import WorkbenchCodeHighlightPlugin from './WorkbenchCodeHighlightPlugin'
@@ -612,12 +613,12 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
             <div
               ref={onRef}
               data-workbench-article="true"
-              className={`relative mx-auto w-full min-w-0 px-16 ${
+              className={`relative mx-auto w-full min-w-0 px-[84px] ${
                 contentWidth === 'narrow'
-                  ? 'max-w-[768px]'
+                  ? 'max-w-[808px]'
                   : contentWidth === 'wide'
-                    ? 'max-w-[1008px]'
-                    : 'max-w-[848px]'
+                    ? 'max-w-[1048px]'
+                    : 'max-w-[888px]'
               }`}
             >
             <WorkbenchTitleBar />
@@ -645,6 +646,10 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
                 ErrorBoundary={LexicalErrorBoundary}
               />
             </div>
+
+            {floatingAnchorElem && (
+              <WorkbenchHeadingFoldPlugin anchorElem={floatingAnchorElem} />
+            )}
 
             {floatingAnchorElem && (
               <WorkbenchDraggableBlockPlugin anchorElem={floatingAnchorElem} />
