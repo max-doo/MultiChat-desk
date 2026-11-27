@@ -25,14 +25,39 @@ interface SkillMention {
   triggerIndex: number
 }
 
+interface IndexedMentionNode {
+  node: WorkbenchFileNode
+  nameLower: string
+  pathLower: string
+}
+
 const EMPTY_QUEUE: readonly string[] = []
 const EMPTY_FILES: WorkbenchFileNode[] = []
+const EMPTY_INDEXED_FILES: IndexedMentionNode[] = []
+const MENTION_SUGGESTION_LIMIT = 30
+const mentionIndexCache = new WeakMap<WorkbenchFileNode[], IndexedMentionNode[]>()
 
-function flattenFileTree(nodes: WorkbenchFileNode[], out: WorkbenchFileNode[] = []): WorkbenchFileNode[] {
-  for (const node of nodes) {
-    out.push(node)
-    if (node.children?.length) flattenFileTree(node.children, out)
+function getMentionIndex(nodes: WorkbenchFileNode[]): IndexedMentionNode[] {
+  const cached = mentionIndexCache.get(nodes)
+  if (cached) return cached
+  const out: IndexedMentionNode[] = []
+  const walk = (list: WorkbenchFileNode[]): void => {
+    for (const node of list) {
+      out.push({
+        node,
+        nameLower: node.name.toLowerCase(),
+        pathLower: node.path.toLowerCase()
+      })
+      if (node.children?.length) walk(node.children)
+    }
   }
+  walk(nodes)
+  out.sort((a, b) => {
+    const dirDiff = Number(b.node.isDirectory) - Number(a.node.isDirectory)
+    if (dirDiff !== 0) return dirDiff
+    return a.pathLower < b.pathLower ? -1 : a.pathLower > b.pathLower ? 1 : 0
+  })
+  mentionIndexCache.set(nodes, out)
   return out
 }
 
@@ -134,19 +159,33 @@ export function AgentComposer(): JSX.Element {
   // popover pattern as the skill menu. Selecting a file inserts `@<relPath>`
   // into the text and attaches its absolute path so it reaches the agent.
   const isAtMentionOpen = atMention !== null
-  const flatFiles = useMemo(
-    () => (isAtMentionOpen ? flattenFileTree(fileTree) : EMPTY_FILES),
+  // 展开 @ 时才建一次预排序与小写索引，避免每次击键全量 sort(localeCompare) 与重复 toLowerCase
+  const indexedFiles = useMemo(
+    () => (isAtMentionOpen ? getMentionIndex(fileTree) : EMPTY_INDEXED_FILES),
     [isAtMentionOpen, fileTree]
   )
   const atSuggestions = useMemo(() => {
     if (!atMention) return EMPTY_FILES
-    const q = atMention.query.toLowerCase()
-    const filtered = flatFiles.filter((f) =>
-      !q || f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q)
-    )
-    filtered.sort((a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.path.localeCompare(b.path))
-    return filtered.slice(0, 30)
-  }, [atMention, flatFiles])
+    const q = atMention.query.trim().toLowerCase()
+    if (!q) {
+      return indexedFiles.slice(0, MENTION_SUGGESTION_LIMIT).map((item) => item.node)
+    }
+    const nameStarts: WorkbenchFileNode[] = []
+    const nameContains: WorkbenchFileNode[] = []
+    const pathContains: WorkbenchFileNode[] = []
+    for (const item of indexedFiles) {
+      if (item.nameLower.startsWith(q)) {
+        nameStarts.push(item.node)
+        if (nameStarts.length >= MENTION_SUGGESTION_LIMIT) break
+      } else if (item.nameLower.includes(q)) {
+        nameContains.push(item.node)
+      } else if (item.pathLower.includes(q)) {
+        pathContains.push(item.node)
+      }
+    }
+    if (nameStarts.length >= MENTION_SUGGESTION_LIMIT) return nameStarts
+    return [...nameStarts, ...nameContains, ...pathContains].slice(0, MENTION_SUGGESTION_LIMIT)
+  }, [atMention, indexedFiles])
   const atMenuOpen = atMention !== null && atSuggestions.length > 0
 
   const handleInputChange = (value: string, cursor: number): void => {
@@ -520,7 +559,9 @@ export function AgentComposer(): JSX.Element {
           }
         }}
         onDrop={handleComposerDrop}
-        className="group relative w-full rounded-2xl cursor-text transition-all duration-300"
+        className={`group relative w-full rounded-2xl cursor-text ${
+          skillMenuOpen || atMenuOpen ? 'composer-menu-open' : ''
+        }`}
       >
         {/* 1. 外层弥散流光气场 */}
         <div className="composer-ambient-aura" />
@@ -533,7 +574,7 @@ export function AgentComposer(): JSX.Element {
         {skillMenuOpen && (
           <div
             ref={skillListRef}
-            className="absolute left-0 bottom-full mb-1.5 w-full liquid-glass-menu rounded-xl py-1 z-popover text-text-primary text-label max-h-56 overflow-y-auto context-menu-animate context-menu-animate-up"
+            className="absolute left-0 bottom-full mb-1.5 w-full composer-autocomplete-menu rounded-xl py-1 z-popover text-text-primary text-label max-h-56 overflow-y-auto context-menu-animate context-menu-animate-up"
           >
             {skillSuggestions.map((skill, idx) => (
               <button
@@ -561,7 +602,7 @@ export function AgentComposer(): JSX.Element {
         {atMenuOpen && (
           <div
             ref={atListRef}
-            className="absolute left-0 bottom-full mb-1.5 w-full liquid-glass-menu rounded-xl py-1 z-popover text-text-primary text-label max-h-56 overflow-y-auto context-menu-animate context-menu-animate-up"
+            className="absolute left-0 bottom-full mb-1.5 w-full composer-autocomplete-menu rounded-xl py-1 z-popover text-text-primary text-label max-h-56 overflow-y-auto context-menu-animate context-menu-animate-up"
           >
             {atSuggestions.map((node, idx) => (
               <button

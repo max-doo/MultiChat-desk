@@ -46,10 +46,8 @@ import {
   WORKBENCH_HTML_ANNOTATION_STYLE
 } from '../shared/utils/workbenchHtmlAnnotations'
 
-// 仅 Windows 需要该 GPU 后端修复；macOS 使用系统原生图形栈，不能套用 Windows 开关。
-if (process.platform === 'win32') {
-  app.commandLine.appendSwitch('use-angle', 'gl')
-}
+// Electron 42（Chromium 148）Windows 保持默认 ANGLE D3D11 后端：历史 Electron 28 的 use-angle=gl
+// 在当前内核下会禁用 2D GPU 光栅化并与透明窗口触发 GPU 进程崩溃退化为纯软件渲染。
 
 // workbench-file:// 声明为特权 scheme，须在 app.ready 前注册。
 // stream:true 保证图片/HTML 资源流式加载；PDF 改走受信 IPC 分段，

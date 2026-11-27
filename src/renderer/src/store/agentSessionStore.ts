@@ -450,12 +450,21 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
    */
   setComposerInput: (val) =>
     set((s) => {
+      if (s.composerInput === val) return s
+      if (s.attachments.length === 0) {
+        return { composerInput: val }
+      }
       const workspacePath = useWorkbenchStore.getState().workspacePath
       const tokens = extractMentionTokens(val)
       const attachments = s.attachments.filter((path) =>
         tokens.some((token) => mentionTokenMatchesPath(token, path, workspacePath))
       )
-      return { composerInput: val, attachments }
+      const unchanged =
+        attachments.length === s.attachments.length &&
+        attachments.every((p, i) => p === s.attachments[i])
+      return unchanged
+        ? { composerInput: val }
+        : { composerInput: val, attachments }
     }),
 
   appendPromptText: (text) =>

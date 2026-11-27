@@ -331,15 +331,17 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
       }
     }))
 
-    /** 把当前 DOM 序列化同步进文本模型（结构不变时不触发重建）。 */
-    const syncFromDom = useCallback((): void => {
+    /** 把当前 DOM 序列化同步进文本模型（返回是否触发了模型更新）。 */
+    const syncFromDom = useCallback((): boolean => {
       const el = editorRef.current
-      if (!el) return
+      if (!el) return false
       const snapshot = serializeDom(el)
       if (snapshot.text !== valueRef.current) {
         const caret = measureCaretOffset(el)
         flushSync(() => onInputChange(snapshot.text, caret))
+        return true
       }
+      return false
     }, [onInputChange])
 
     /** 按 canonical 段序列重建 DOM（仅在文本或 chip 结构与模型不一致时）。 */
@@ -409,8 +411,9 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
     )
 
     const handleInput = (): void => {
-      syncFromDom()
-      if (!composingRef.current) rebuildIfNeeded()
+      const synced = syncFromDom()
+      // syncFromDom 触发更新时，flushSync 内的 useLayoutEffect 已执行 rebuildIfNeeded
+      if (!synced && !composingRef.current) rebuildIfNeeded()
     }
 
     const handleCompositionStart = (): void => {
@@ -419,8 +422,8 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
 
     const handleCompositionEnd = (): void => {
       composingRef.current = false
-      syncFromDom()
-      rebuildIfNeeded()
+      const synced = syncFromDom()
+      if (!synced) rebuildIfNeeded()
     }
 
     const handleKeyDownInternal = (e: React.KeyboardEvent<HTMLDivElement>): void => {
