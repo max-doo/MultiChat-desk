@@ -1,6 +1,130 @@
 # Session Log
 
+## 2026-11-28
+
+### 01:31 | Codex
+
+- done: 提交全部改动：Markdown视觉(选区/行内代码/列表标记)、skill自动补全与chip、标题折叠、Agent当前文档上下文感知
+- added:
+  - `src/main/extensions/workbenchContext.ts src/renderer/src/components/workbench/WorkbenchHeadingFoldPlugin.tsx src/renderer/src/components/workbench/workbenchHeadingFold.ts`
+- modified:
+  - `src/renderer/src/assets/index.css src/renderer/src/components/workbench/agent/MarkdownRenderer.tsx src/renderer/src/components/workbench/agent/AgentComposer.tsx src/renderer/src/components/workbench/agent/AgentComposerEditor.tsx src/renderer/src/components/workbench/agent/AttachmentChips.tsx src/renderer/src/components/workbench/WorkbenchFileChip.tsx src/main/services/AgentSessionService.ts src/main/extensions/systemPromptTrim.ts src/main/ipcHandlers.ts src/preload/index.ts src/renderer/src/store/agentSessionStore.ts`
+
+### 01:24 | Antigravity
+
+- done: Updated Markdown ordered/unordered list markers to darker theme blue (#2563eb light / #60a5fa dark) in Workbench editor and Agent MarkdownRenderer
+- modified:
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/workbench/agent/MarkdownRenderer.tsx`
+
+### 01:22 | Antigravity
+
+- done: 为 WorkbenchFileChip 新增 variant=pill 并应用到输入框文件 chip，使文件 chip 与 Skill chip 统一为 20px 高、6px rounded-md 圆角与细描边
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileChip.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposerEditor.tsx`
+
+### 01:21 | Antigravity
+
+- done: Fixed inline code/highlight selection gaps by replacing horizontal inline padding with CSS var translucent box-shadow across reader themes
+- modified:
+  - `src/renderer/src/assets/index.css`
+- lesson: Chromium ::selection does not paint horizontal padding of inline elements like <code>; using padding-inline: 0 with translucent box-shadow keeps pill visuals without breaking text selection
+
+### 01:20 | Antigravity
+
+- done: 修复 Skill chip 行高继承导致的 28.75px 过高与顶部 2px 被 overflow-y-auto 裁剪问题（改为 leading-none 并移除 -my-0.5）
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentComposerEditor.tsx`
+  - `src/renderer/src/components/workbench/agent/AttachmentChips.tsx`
+
+### 01:16 | Antigravity
+
+- done: Adjusted Markdown selection and Lexical table cell selection colors to translucent primary theme blue (#3b82f6) without altering text color
+- modified:
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/workbench/agent/MarkdownRenderer.tsx`
+
+### 01:14 | Antigravity
+
+- done: 移除 / skill 列表 .slice(0, 8) 截断使全部内置 skill 可见，并将 Skill 徽标及菜单配色改为品牌蓝 (primary)
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposerEditor.tsx`
+  - `src/renderer/src/components/workbench/agent/AttachmentChips.tsx`
+
+### 01:08 | Antigravity
+
+- done: 完善标题折叠交互：改为悬停黑色三角形、行尾可点击 ··· 展开徽标，并在极简大纲（WorkbenchTocRail）落地悬停顶部全折/全展双联微胶囊与折叠态视觉同步
+- modified:
+  - `src/renderer/src/components/workbench/workbenchHeadingFold.ts`
+  - `src/renderer/src/components/workbench/WorkbenchHeadingFoldPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMinimalToc.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTocRail.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSourceEditor.tsx`
+  - `src/renderer/src/assets/index.css`
+
+### 01:08 | Antigravity
+
+- done: 将 Agent Skill 徽标升级为 Zap(bolt) 图标 + 6px rounded-md 细描边 + 靛紫配色并省略 chip 文本前导斜杠
+- modified:
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposerEditor.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AttachmentChips.tsx`
+
+### 01:02 | Antigravity
+
+- done: 为工作台 Agent 侧边栏实现当前激活文档上下文感知与右上角悬浮 Chip
+- decision: 规则写入静态系统提示词(MIAO_PREAMBLE)；每轮通过 pi before_agent_start 以 display:false 的 CustomMessage 增量追加 <workbench_context>（同状态去重、Append-only 保前缀缓存）；前端右上角悬浮圆形 Chip 无管道符，未保存徽标与文件名等高(16px)
+- added:
+  - `src/main/extensions/workbenchContext.ts`
+- modified:
+  - `src/shared/types/agentRuntime.ts`
+  - `src/main/extensions/systemPromptTrim.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+
+### 00:45 | Antigravity
+
+- done: 为工作台 Markdown 编辑器（Lexical 预览与 CodeMirror 源码）引入标题折叠功能（标题前三角形开关）
+- decision: 预览模式采用纯 DOM 投影 + 内存签名记忆的折叠插件，不改 Lexical AST 与 Markdown 源码；源码模式启用 CodeMirror 原生 codeFolding 与 foldGutter
+- added:
+  - `src/renderer/src/components/workbench/workbenchHeadingFold.ts`
+  - `src/renderer/src/components/workbench/WorkbenchHeadingFoldPlugin.tsx`
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDraggableBlockPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTocRail.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMinimalToc.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFindHighlightPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchGitGutterPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAnnotationPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSourceEditor.tsx`
+  - `src/renderer/src/assets/index.css`
+
+### 00:38 | Antigravity
+
+- done: 修复 Agent 输入框 /skill 触发、高亮 chip 渲染、菜单关闭、光标定位、上下键回车选择及非开头 skill 提交展开链路
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposerEditor.tsx`
+  - `src/renderer/src/components/workbench/agent/AttachmentChips.tsx`
+  - `src/main/services/AgentSessionService.ts`
+
 ## 2026-11-27
+
+### 23:26 | Codex
+
+- done: 提交并推送全部改动：按模块分 8 笔（skill 迁移 build/skills 分层+multichat CLI 注入、搜索文件名匹配+侧栏搜索框统一、全部标注面板+采集跳转+弹窗钳位、图片复制/发送/另存修复、PPTX 高保真预览+表格选区修复、Agent 图片 lightbox+chip 蓝底、portal 浮层拖动修复、文档/记忆），共享文件 ipcHandlers/preload 按 hunk 拆分，推送 origin/main 至 fb007f8
+- modified:
+  - `全部已提交文件`
+- lesson: 超大混合工作树提交要点：PowerShell 脚本参数名 -File 与用户变量  冲突报错，hunk 提取脚本用 Node 编写（git diff 按 @@ 序号切分 + git apply --cached）可靠避免 PS 文本塌缩；先按 @@ 行枚举共享文件 hunk 列表再决定归属
 
 ### 23:14 | Antigravity
 
@@ -5146,833 +5270,4 @@
 - lesson(promoted): 迁移枚举器必须跳过无正文/批注/导图且无标记的新格式记录，否则 pending 永不收敛
 - lesson(promoted): 写 migratedAt 前必须回读文档、旁路和导图；写入调用成功不等于目标存在
 - unresolved: 10 条 source 标注的锚点文本不在迁移后正文中，侧栏显示未定位；记录仍保存在 sources/，需另行设计快照差异提示或重新采集
-
-## 2026-11-21
-
-### 23:56 | Antigravity
-
-- done: 修复工作台左栏文件树与搜索空状态占位图标未居中对齐的问题
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchSearch.tsx`
-- lesson(promoted): AppIcon 渲染为 SVG，赋予 block 类名后脱离父级 text-center 影响，必须配合 mx-auto 或父级 flex flex-col items-center 方可实现水平居中对齐
-
-### 23:45 | Codex
-
-- done: 修复工作台本地文件链接被补成 https:// 且 Ctrl+点击无法跳转
-- context: Lexical LinkNode 会对无协议地址调用 formatUrl，普通文件名会被当成网址；点击插件此前只放行 http/https
-- decision: 仅在识别为工作区本地文件时保留相对路径语义，并按当前文档目录解析后调用工作台 openFile；外部 HTTP 链接保持原行为；链接目标不存在时保留当前文档
-- added:
-  - `src/renderer/src/components/workbench/workbenchLinks.ts`
-- modified:
-  - `src/renderer/src/components/workbench/MarkdownSyncPlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchUrlInputPopover.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchLinkClickPlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchLinkHoverPlugin.tsx`
-  - `src/renderer/src/store/workbenchStore.ts`
-- lesson(promoted): Lexical LinkNode 出于安全会给无协议 URL 补 https://；Markdown 本地文件链接必须在进入 LinkNode 前保留 ./ 等相对路径语义，点击层再按当前文档目录解析，不能把 anchor 的绝对 href 直接交给浏览器
-- unresolved: 未进行 npm run dev 下的真实鼠标 Ctrl+点击验收；需打开含本地 .md 链接的笔记确认悬停地址无 https:// 且点击后切换到目标文档
-
-### 23:39 | Antigravity
-
-- done: 调整大纲位置至左侧、移除标签前蓝点并优化展开药丸阴影
-- decision: 大纲挂载位置由右侧切换到左侧（left-3.5，items-start，origin-left）；移除 Hover 展开时的前缀蓝点，改为直接呈现 Hx 层级标签；将暗沉弥散阴影替换为通透轻盈的高清投影（shadow-[0_2px_10px_rgba(0,0,0,0.08)]）
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchMinimalToc.tsx`
-  - `docs/prototypes/minimalist-toc-showcase.html`
-
-### 23:30 | Antigravity
-
-- done: 开发并集成 Markdown 预览模式下的极简原位变形大纲导航组件 (WorkbenchMinimalToc)
-- decision: 封装独立组件 WorkbenchMinimalToc，以 100% 透明无边框容器置于编辑器右侧，通过 Lexical 订阅提取 H1~H6 标题，静止时为层级线段，悬停时原位展开为标题胶囊并联动上下线段弹性避让；ScrollSpy 实时追踪阅读小节，点击平滑滚动并附加脉冲聚焦
-- added:
-  - `src/renderer/src/components/workbench/WorkbenchMinimalToc.tsx`
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-  - `src/renderer/src/assets/index.css`
-
-### 23:28 | Codex
-
-- done: HTML 表格预览支持直接修改已有单元格内容，保持行列表格结构和 rowspan/colspan 不变
-- context: Lexical DecoratorBlockNode 内嵌 contentEditable 单元格；失焦或 Ctrl+S 时安全回写单元格 HTML
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchHtmlTableNode.tsx`
-- lesson(promoted): DecoratorBlockNode 内编辑单元格时要在 focus 记录基线、blur 再提交，避免输入过程中触发节点重渲染导致光标跳动；只替换目标单元格内容，不提供行列结构编辑
-
-### 23:27 | Codex
-
-- done: 修正工作台文件树隐藏规则：.gitignore/.gitattributes/.gitmodules 等 Git 元文件不再显示，未被忽略的点号目录继续显示
-- context: 上一轮改为按 Git 真实忽略结果过滤后，原本被'点开头即隐藏'覆盖的 .gitignore/.gitattributes 暴露在文件树中
-- decision: 新增 GIT_META_FILE_NAMES 名单，在文件树/搜索过滤与外部导入拦截中一并生效；.gitignore 编辑仍走工作区设置入口
-- modified:
-  - `src/main/services/workbenchService.ts`
-  - `.memory/KNOWLEDGE.md`
-- lesson(promoted): 放宽'点开头即隐藏'后，必须显式保留被旧规则顺带覆盖的 Git 元文件，否则配置文件会混入工作区内容树
-
-### 23:20 | Antigravity
-
-- done: 对齐 MultiChat Desk 设计系统，实现横线原位变形标题与无边框透明大纲交互原型
-- decision: 采用完全透明无边框容器（border:none, bg:transparent），实现横线原位膨胀为标题药丸，并通过弹性微波与物理风琴两种模式实现上下相邻线段平滑避让，解决鼠标高速划过时的抖动脱靶问题
-- modified:
-  - `docs/prototypes/minimalist-toc-showcase.html`
-
-### 23:17 | Codex
-
-- done: 工作台文件树改为按 Git 真实忽略结果过滤：未被 .gitignore 忽略的点号目录（.agents/.claude/.memory）正常显示，被忽略路径与依赖缓存目录不显示
-- context: 原规则为 name.startsWith('.') 即隐藏，导致 .agents 等无法在管理界面查看；项目已依赖系统 Git
-- decision: 忽略判定交给 git ls-files --others --ignored --exclude-standard --directory，避免自行实现 gitignore 匹配；.git/.multichat/.trash 与 node_modules 等依赖缓存仍无条件隐藏
-- modified:
-  - `src/main/services/workbenchService.ts`
-  - `src/main/services/gitService.ts`
-- lesson(promoted): git ls-files --others --ignored --exclude-standard --directory 在子目录执行时返回相对工作区的路径，可直接用于文件树过滤；整目录被忽略折叠为 dir/，目录内有已跟踪文件时返回其中被忽略的具体文件
-
-### 23:14 | Codex
-
-- done: 修复工作台 HTML 渲染预览中划词右键无菜单：主进程捕获 iframe 选区并接入现有 AI 划词菜单
-- context: HTML 预览运行在 workbench-file:// 的 sandbox iframe 中，DOM 右键事件不会冒泡到宿主 renderer
-- decision: 仅在 frameURL 属于 workbench-file:// 且存在选区时转发；普通页面和 webview 右键链路保持不变
-- modified:
-  - `src/main/webviewManager.ts`
-  - `src/preload/index.ts`
-  - `src/shared/types/contextMenu.ts`
-  - `src/renderer/src/components/CustomContextMenu.tsx`
-- lesson(promoted): 跨源 sandbox iframe 的右键选区应通过 BrowserWindow.webContents 的 context-menu 事件获取，再经 IPC 交给宿主自绘菜单；不要依赖 iframe 内 DOM 事件冒泡
-
-### 23:11 | Antigravity
-
-- done: 调研 Markdown 极简导航方案并完成可交互高保真原型设计
-- decision: 针对极简导航方案客观分析横线 hover 缺陷（零预知性/扫雷试探），提出横线骨架、幽灵侧轨、浮动胶囊、滚动条雷达与自适应混合等五种方案，并构建自包含交互原型验证分屏适应力
-- added:
-  - `docs/prototypes/minimalist-toc-showcase.html`
-
-### 23:07 | Codex
-
-- done: 工作台 Markdown 富文本模式支持渲染 HTML table，并保留原始 rowspan/colspan HTML 源码
-- context: Markdown/Lexical 双向转换链路；HTML 表格块通过安全白名单渲染为只读表格
-- added:
-  - `src/renderer/src/components/workbench/WorkbenchHtmlTableNode.tsx`
-- modified:
-  - `src/renderer/src/components/workbench/MarkdownSyncPlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-- lesson(promoted): Lexical Markdown 导入不支持原生 HTML 表格；块级 HTML 可先用占位标记转成 element transformer，再由 DecoratorBlockNode 保留原文并渲染
-
-### 22:44 | Codex
-
-- done: 按功能模块分 9 批提交工作区全部改动：导图文件化绑定（mindmapFileService+mindmapFile）、导图保存主链路与 IPC、导图面板文件态、文件树/Vault/footer UI、Markdown 链接能力、.gitignore 整段编辑、目录改名 EBUSY 重试、webview 注入 generation 收敛、统一笔记标注设计文档与日志
-- context: 用户要求提交修改，沿用分模块提交偏好
-- decision: 过程产物 .dev-log*.txt 与验收截图 workbench_*.png 不入库，留作 untracked
-- modified:
-  - `见 9 个提交 e44ec5e..3b46995`
-
-### 22:42 | Codex
-
-- done: 按双根模型修订工作台统一笔记与标注设计：默认会话库、工作台内外捕捉路由、英文 conversations 目录、迁移目标与幂等重试
-- added:
-  - `docs/workbench-unified-notes-annotation-design.md`
-- modified:
-  - `docs/DOCS_INDEX.md`
-
-### 22:22 | Codex
-
-- done: 完成工作台思维导图方案A收尾：文件即索引，修复换盘/改名记录认领、无记录时只读壳、自写watcher漏广播、迁移同id改绑、删除前重读校验、子目录提示、复制漏图，并修复启动恢复已删PDF报ENOENT
-- context: 用户要求方案A（删除index.json，文件即索引），并要求独立worker验收；gitignore由用户自行决定，未改动
-- decision: 旧根认领按卷根是否在线区分改名与离线；watcher按size+mtime+首尾抽样指纹比对而非时间窗；只读壳首次写操作时补建记录
-- modified:
-  - `src/main/noteManager.ts src/main/services/mindmapFileService.ts src/main/ipcHandlers.ts src/preload/index.ts src/renderer/src/components/ConversationMindmapPanel.tsx src/renderer/src/store/workbenchStore.ts docs/workbench-mindmap-file-binding-design.md .memory/KNOWLEDGE.md`
-- lesson: Windows上目录改名与盘符离线文件级stat都返回ENOENT，必须用卷根是否可访问区分
-- lesson: 按时间窗抑制watcher自写事件会吞掉紧随其后的外部修改，应按文件指纹比对
-- unresolved: 需在npm run dev中手工验证：外部改导图冲突横幅、换盘后批注认领、只读壳下AI调整、应用外改名跟随
-
-### 22:11 | Codex
-
-- done: 补强工作台导图会话复用：按 mapId 保存进程内最近生成页，避免多张导图互相覆盖 lastPage
-- modified:
-  - `src/main/services/MindmapService.ts`
-
-### 22:10 | agent
-
-- done: 工作台链接光标改为按修饰键显示：编辑态普通 hover 保持文本光标，按住 Ctrl/Cmd 才切换为手形；只读态仍直接显示手形。
-- context: 用户反馈链接 hover 直接出现手形，与需要 Ctrl/Cmd+点击才打开的交互不一致。
-- decision: 由 WorkbenchLinkClickPlugin 在编辑根节点上维护 data-workbench-link-cursor，并在 keydown/keyup、pointer 事件、窗口失焦和可编辑状态变化时同步，CSS 只在该标记存在时赋予 pointer。
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchLinkClickPlugin.tsx`
-  - `src/renderer/src/assets/index.css`
-
-### 22:08 | Codex
-
-- done: 修复工作台导图追加修改不复用生成会话：modify 优先复用 lastPage 保留的会话地址，恢复成功时不再上传来源文件
-- context: 工作台导图文件不持久化 generationSession；空闲网页释放后仅剩 lastPage 可用
-- modified:
-  - `src/main/services/MindmapService.ts`
-- lesson(promoted): 工作台导图追加修改不能在读取 map.generationSession 后才决定恢复；文件型导图缺少会话字段时，应先复用 lastPage 的绑定再考虑新建对话
-
-### 22:06 | agent
-
-- done: 工作台链接交互收尾：裸链接按显示文字是否为 URL 判定，去掉常驻下划线且不弹 hover 提示；粘贴整段仅为裸 URL 时即使剪贴板带 HTML 也立即转成 AutoLinkNode，无需刷新文档；文字链接保持常驻下划线并显示 URL 提示。
-- context: 用户反馈文字链接仅 hover 有下划线、裸链接不应弹提示，以及直接粘贴裸链接需重开文档才识别。
-- decision: 视觉区分按显示文字语义判定而不是按 AutoLinkNode 节点类型，避免用户编辑链接文字后样式失真；富文本粘贴仅在内容并非裸链接时交给 Lexical 默认处理。
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchLinkPastePlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchLinkHoverPlugin.tsx`
-  - `src/renderer/src/assets/index.css`
-- unresolved: 尚未在 npm run dev 桌面端手动点击验收粘贴、Ctrl+点击和 hover 提示，构建与静态检查已通过。
-
-### 22:02 | root
-
-- done: 补充工作台统一笔记与标注设计的保存路径、旧数据迁移与迁移期只读规则，并根据两轮独立审查闭环 P0/P1
-- context: 用户追问自动捕捉会话的保存路径如何确定，以及旧数据迁移是否覆盖；当前只改设计文档，未改生产代码
-- decision: 自动捕捉始终跟随当前工作区，归档目录只允许工作区内相对路径；默认工作区固定回落，v1 不提供设为默认；旧迁移使用独立原始枚举器和只读快照，legacyMigrationJob 锁定目标工作区
-- added:
-  - `docs/workbench-unified-notes-annotation-design.md`
-- modified:
-  - `docs/DOCS_INDEX.md`
-- lesson(promoted): 旧 NoteManager.list() 会合并同源记录、按 quote 去重并 rm 旧 JSON；迁移和旧页读取必须走只读原始快照，不能复用 list()
-
-### 21:59 | Codex
-
-- done: 调整工作台链接交互：编辑态普通点击定位光标，Ctrl/Cmd+点击或中键打开外部链接，只读态直接点击打开；同时抽出统一裸链接识别规则，粘贴纯文本裸 URL 时立即转为 AutoLinkNode。
-- context: 用户反馈直接点击链接会误跳转，且粘贴裸链接需重新打开文档后才识别。
-- decision: 链接点击按编辑态/阅读态区分而不是按裸链接/文字链接区分；粘贴仅在无 HTML、无附件且非代码/链接上下文时自行插入 AutoLinkNode，避免影响富文本粘贴。
-- added:
-  - `src/renderer/src/components/workbench/WorkbenchLinkClickPlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchLinkPastePlugin.tsx`
-  - `src/renderer/src/components/workbench/workbenchBareLinks.ts`
-- modified:
-  - `src/renderer/src/components/workbench/MarkdownSyncPlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-
-### 21:49 | Codex
-
-- done: 修复工作台 Markdown 链接能力：预览/源码模式改为应用内链接弹层，支持新增、编辑、移除链接；链接常态显示下划线；文字链接 hover 显示 URL，裸链接不弹提示；Markdown 导入支持裸 URL 渲染并保持裸链接回写。
-- context: 用户反馈浮动工具栏链接按钮无法输入具体链接，预览不支持裸链接，且链接仅 hover 时才有下划线。
-- decision: 复用通用 URL 弹层服务 Lexical 与源码 textarea；裸链接用 AutoLinkNode 导入，文字链接保留 LinkNode 与 hover 提示。
-- added:
-  - `src/renderer/src/components/workbench/WorkbenchLinkEditor.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchLinkHoverPlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchUrlInputPopover.tsx`
-- modified:
-  - `src/renderer/src/components/workbench/MarkdownSyncPlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFloatingToolbarPlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchToolbar.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchSourceToolbar.tsx`
-  - `src/renderer/src/assets/index.css`
-- lesson(promoted): Lexical Markdown transformer 导出 AutoLinkNode 时不能直接用 exportChildren 的结果与 URL 比较：exportTextFormat 会转义下划线等字符；应使用 getTextContent() 判断纯文本裸链接并原样输出。
-
-### 21:36 | Codex
-
-- done: 按两轮独立审查意见修订工作台统一笔记与标注设计：source/document 分库存储、记录级 IPC、标准 Markdown 转换、5MB 边界、迁移幂等、旧页写保护与验收闭环
-- decision: source 标注按 sourceKey 存工作区级 sources 文件，document 标注按路径存 documents 文件；原文回显只查当前工作区；标注采用记录级 upsert/delete，不做整表隐式删除
-- modified:
-  - `docs/workbench-unified-notes-annotation-design.md`
-  - `docs/DOCS_INDEX.md`
-- lesson: 设计文档里 source 标注不能绑在文档生命周期上；MarkNode 是单 block inline 节点，应用标注必须用专用 tag 防止 Markdown 回写
-- unresolved: 进入实现前需先验证 Lexical MarkNode 往返、source 投影异步生命周期、迁移幂等与 5MB 边界
-
-### 21:34 | Codex
-
-- done: 修复工作台目录重命名遇到 Windows EBUSY 时直接失败的问题，增加短重试与持续占用提示
-- context: 用户截图显示 rename 'D:\DMX-Vault\AI 编程实战' -> 'D:\DMX-Vault\AI Coding'；句柄检查确认 VS Code workspace（AI 编程实战）及 Markdown/NodeService 子进程持有目录句柄，MultiChat 主进程仅持有 Vault 根目录监听句柄；Google Drive 同时在该 Vault 活跃
-- decision: 只在 Windows 对 EBUSY/EPERM/EACCES 做 80/160/320/640/1000ms 退避重试；EBUSY 持续存在时返回可操作提示，不采用复制后删除等破坏性兜底
-- modified:
-  - `src/main/services/workbenchService.ts`
-- lesson: Windows 目录重命名 EBUSY 应先检查外部目录句柄，再在应用层做短重试；VS Code 将子目录作为 workspace 打开会持续占用该目录
-- unresolved: 当前 npm run dev 主进程仍运行旧构建；需重启应用并在关闭占用该目录的 VS Code 窗口后做一次真实改名复验
-
-### 21:24 | Antigravity
-
-- done: 优化工作台文件与文件夹命名方式：移除弹窗改为VSCode式内联命名，边框统一微圆角(rounded-[3px])，重命名高亮区间避开文件后缀名，支持F2/Enter/Esc/Blur/IME
-- decision: 重命名交互完全对齐VSCode：直接在树节点原位展开输入框并保留原有图标；圆角由容易形成胶囊状的全局rounded(12px)改为精致微圆角rounded-[3px]；重命名选中区间排除扩展名避免误删；支持F2快捷键与中文输入法composition守卫
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-
-### 21:23 | Codex
-
-- done: workbench 文件树右键菜单新增'复制文件路径'(绝对路径)
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-
-### 21:11 | Codex
-
-- done: 产出工作台统一笔记与标注设计文档，明确 Markdown 文档唯一对象、source/document 两种标注锚点域、旁路存储与迁移方案
-- decision: 标注统一为一种数据结构，用 scope 区分原文 DOM 回显与 Lexical 文档渲染；正文归 Markdown，标注归 .multichat/annotations 旁路文件
-- added:
-  - `docs/workbench-unified-notes-annotation-design.md`
-- modified:
-  - `docs/DOCS_INDEX.md`
-- unresolved: 待独立 worker 审查文档后按意见修订
-
-### 21:01 | Codex
-
-- done: 排查工作台导图保存报错：确认 AI 大纲已生成，失败发生在本地保存；现场主进程早于最新构建，当前源码隔离保存通过
-- context: 工作台导图保存报错 Cannot read properties of undefined (reading 'set')
-- removed:
-  - `tmp/cdp-eval.mjs`
-  - `tmp/electron-stub.cjs`
-  - `tmp/mindmap-save-repro.ts`
-  - `tmp/mindmap-save-repro.mjs`
-  - `tmp/mindmap-repro.md`
-- lesson: Electron 主进程不随渲染层 HMR 更新；排查主进程报错先核对进程启动时间与 out/main 构建时间，并重启完整应用复验
-
-### 20:31 | Codex
-
-- done: 知识库沉淀文档来源 resolveId 与 HTML 原文件上传经验，并完成 tsc/lint/build 验证
-- modified:
-  - `.memory/KNOWLEDGE.md`
-  - `.memory/INDEX.md`
-- lesson(promoted): 文档来源读记录前必须先 resolveId 换 UUID，否则首次打开侧栏即报无效笔记 ID
-
-### 20:29 | Codex
-
-- done: 修复工作台文档首次打开思维导图提示无效笔记ID；HTML 接入原文件上传并在上传前保存当前编辑
-- context: 工作台未建档时 source.id 是文件路径，直接传给 notesGet 会命中 UUID 校验
-- decision: 文档来源统一先 resolveId 建档再读记录；HTML 可编辑但按原文件上传，记录仍用文本哈希
-- modified:
-  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchMindmapPanel.tsx`
-  - `src/main/ipcHandlers.ts`
-  - `src/main/noteManager.ts`
-  - `src/shared/utils/mindmap.ts`
-  - `src/main/services/MindmapService.ts`
-  - `src/main/services/AutomationService.ts`
-  - `src/shared/types/notes.ts`
-  - `src/preload/index.ts`
-- lesson(promoted): 文档来源在记录建立前只有路径，任何 notesGet 必须先 resolveId 拿 UUID
-- lesson(promoted): 可编辑的 HTML 走原文件上传时先落盘再上传，版本哈希仍按文本计算
-- unresolved: 尚未在 npm run dev 桌面环境做真实平台上传验收
-
-### 19:59 | Codex
-
-- done: 统一思维导图生成提示词为单套输出协议，对话附件名改为按首条提问生成（平台占位标题只作兜底）；工作台 PDF/Word/PPT 改为原文件上传生成与修改，并补齐二进制来源的版本指纹与选区处理
-- context: 用户要求先评估两套输出格式是否必要、为何附件仍是 source-conversation 命名，再按方案接入 PDF/Word/PPT 原文件生成
-- decision: 提示词共用 mindmapOutputFormat，不再维护两份格式；文本材料统一 .md，PDF/Word/PPT 不读正文、按原文件上传；工作台二进制来源用 size+mtime 指纹判定版本
-- modified:
-  - `src/shared/utils/mindmap.ts`
-  - `src/shared/utils/mindmapEdits.ts`
-  - `src/shared/types/notes.ts`
-  - `src/preload/index.ts`
-  - `src/main/services/MindmapService.ts`
-  - `src/main/services/AutomationService.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/main/noteManager.ts`
-  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchMindmapPanel.tsx`
-- lesson(promoted): 同名附件只在输入框已有同名项时才加短后缀，否则附件数增加已足够判定本轮新增；临时副本须等平台解析稳定后再删
-- lesson(promoted): 工作台 PDF/Word/PPT 不能按 UTF-8 读正文；复制与改名判定都要走二进制指纹，扩展名需覆盖 docm/pptm
-- unresolved: 尚未在 npm run dev 桌面环境做真实平台上传验收；需分别验证 PDF/Word/PPT 在各平台的附件解析与修改链路
-
-### 19:48 | Antigravity
-
-- done: 精简底部操作栏，去除冗余的新建知识库按钮，保留单一清晰的打开本地文件夹按钮
-- decision: 系统文件选择框自带创建文件夹能力，两个按钮底层行为完全一致，消除功能重复只保留一个明确的打开本地文件夹按钮
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchVaultPopover.tsx`
-
-### 19:41 | Codex
-
-- done: 工作台思维导图面板：打开侧栏即建档，无中间按钮页直接进入生成界面
-- decision: 把『为这篇文档生成导图』中间页删掉，改为面板挂载时直接 create=true 建档后渲染 ConversationMindmapPanel；workbench 类记录不进 NotesPage 列表所以不会污染；给 MindmapSource 加 resolveId 兜底外部删除场景
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchMindmapPanel.tsx;src/renderer/src/components/ConversationMindmapPanel.tsx`
-
-### 19:39 | Antigravity
-
-- done: 对齐原型设计：彻底移除关闭当前工作区按钮与顶栏副标题，将底部按钮调整为单行并排的打开本地文件夹与新建知识库
-- decision: 知识库管理是切换与打开操作，不设关闭工作区进入空态；弹窗完全还原原型设计
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchVaultPopover.tsx`
-
-### 19:19 | Antigravity
-
-- done: 重构知识库管理与切换UI为单层一体化浮层，消除二级弹窗，支持即时切换、路径查看、在资源管理器中打开、复制路径与移除
-- decision: 采用方案A精简版：原位一体化浮层，默认库标预设标签，去除多余搜索框与沙箱/分支标注，统一Home/Folder规范化图标
-- added:
-  - `src/renderer/src/components/workbench/WorkbenchVaultPopover.tsx`
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-
-### 19:04 | Codex
-
-- done: 工作台左栏底部弹层（切换工作区/管理仓库/版本管理/工作区设置）宽度跟随 leftPaneWidth，取代固定 420px，拖动分隔条实时贴合
-- context: 用户反馈：工作台左侧栏底部几个设置弹层宽度应跟随侧栏，更一体
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFooterPopover.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-
-### 19:00 | Codex
-
-- done: 复核并收敛导图菜单图标改动范围
-- modified:
-  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
-- lesson: 用户要求只改图标含义对不上的菜单项时，需按截图中的每个图标逐项判断并严格限定改动范围；发现同类问题在别处也存在时，除非用户明确扩大范围，否则不要顺手修改。
-
-### 18:59 | Codex
-
-- done: 优化导图菜单图标语义
-- modified:
-  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
-  - `src/renderer/src/components/LocalMindmapPanel.tsx`
-
-### 18:53 | Codex
-
-- done: 记录工作区设置 UI 重设计的知识提升与验证结果
-- modified:
-  - `.memory/KNOWLEDGE.md`
-  - `.memory/INDEX.md`
-- lesson: 表单区块的可用性应以数据是否已读到为准，而不是依赖另一个异步状态先完成，避免无意义的加载占位。
-
-### 18:52 | Codex
-
-- done: 重新设计工作区设置弹窗，移除卡片套卡片并合并保存入口
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-- lesson(promoted): 设置弹窗应在一个面板内用分区、间距和分隔线建立层级；复选框网格与输入控件不要各自描边形成嵌套卡片。
-
-### 17:47 | Antigravity
-
-- done: 修复工作台侧边栏在较小窗口下加载截断及拖拽高频IPC写盘性能问题
-- decision: 中栏min-w放宽至380px，右栏增加maxWidth硬件级保底，clampRightPaneWidth动态计入视口与左栏折叠态，pointermove与持久化写盘解耦（仅在pointerup触发单次写入），resize监听接入rAF单向收敛
-- modified:
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/renderer/src/pages/WorkbenchPage.tsx`
-- lesson(promoted): 三栏Flex布局中不可将多栏全部设为不可收缩的硬性尺寸（shrink-0与大min-w），否则总宽度超出视口时排在最后的侧边栏必被截断；Splitter拖拽事件中每帧调用IPC持久化写盘是严重性能隐患，必须将内存更新与落盘解耦
-
-### 17:13 | Codex
-
-- done: 验证点击拦截注入收敛并补强幂等：按文档 generation 去重、注入中触发排队重试、跳过 about:blank，实测每 webview 仅 1 次注入
-- modified:
-  - `src/main/webviewManager.ts`
-  - `.memory/KNOWLEDGE.md`
-  - `.memory/INDEX.md`
-- lesson(promoted): 只留 dom-ready 会失去失败重试；按文档 generation + pendingSource 排队可在不空转的前提下保留兜底
-
-### 16:38 | Codex
-
-- done: 工作台思维导图文件绑定：P0-P2 全量修复并通过两轮独立 worker 验收（可交付）
-- decision: 导图文件扁平存 .multichat/mindmaps/*.mindmap.md(frontmatter id/source/title+markdown 正文), 索引 .multichat/index.json 只补缺不覆盖; read() 与 readWithMindmaps() 拆分防组装值写回磁盘复活已删导图; 删除先文件后索引; 导图 IPC 校验 isAuthorizedWorkspaceRoot; 对齐与删除均校验 id+source+正文一致才动手
-- added:
-  - `src/main/services/mindmapFileService.ts`
-  - `src/main/services/workbenchMindmapIndex.ts`
-  - `src/shared/utils/mindmapFile.ts`
-- modified:
-  - `src/main/noteManager.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/main/services/workbenchService.ts`
-  - `src/preload/index.ts`
-  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchMindmapPanel.tsx`
-  - `src/renderer/src/pages/WorkbenchPage.tsx`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/shared/types/notes.ts`
-  - `docs/workbench-mindmap-file-binding-design.md`
-- lesson(promoted): noteManager serial 队列不可重入(内部 public 方法不得在 serial 内再调包 serial 的方法); read() 返回值会被写路径透传到 write(), 读路径组装的数据必须隔离到专用读法; 文件存在性判断要用 stat 而非读文件失败(读失败含 EACCES 会被误判为不存在)
-
-### 16:21 | Codex
-
-- done: 设置页远程仓库区块在已读到远程配置时直接可编辑，不依赖 Git 状态先加载；最终 lint、tsc、build 全部通过
-- context: 最后复查设置页状态边界，避免 gitStatus 未就绪时显示读取中占位。
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-- lesson: 表单区块的可用性应以数据是否已读到为准，而不是依赖另一个异步状态先完成，避免无意义的加载占位。
-
-### 16:19 | Codex
-
-- done: 修正 footer 分支名回退：upstream 按 remoteName 剥离前缀，避免 feature/foo 被截成 foo；设置页远程仓库在未启用 Git 时也保持置顶占位
-- context: 复查分支名回退时发现 origin/feature/foo 只取最后一段会丢层级；设置页需要任何状态下都保持远程仓库在最上面。
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-- lesson: 从 upstream 推导分支名不能只取最后一段，必须剥离 remoteName 前缀；设置页首块在加载/不可用状态也要占位，避免布局跳动。
-
-### 16:18 | Codex
-
-- done: 工作台导图文件化：.multichat/index.json + .multichat/mindmaps/*.mindmap.md 落地，索引按 id 对齐、改名/删除跟随、对账三闸门、导出/回读/重建 IPC、面板状态与菜单、迁移旧记录
-- added:
-  - `src/shared/utils/mindmapFile.ts`
-  - `src/main/services/mindmapFileService.ts`
-  - `src/main/services/workbenchMindmapIndex.ts`
-- modified:
-  - `src/main/noteManager.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/preload/index.ts`
-  - `src/shared/types/notes.ts`
-  - `src/main/services/workbenchService.ts`
-  - `src/main/services/gitignoreService.ts`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/renderer/src/pages/WorkbenchPage.tsx`
-  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchMindmapPanel.tsx`
-
-### 16:17 | Codex
-
-- done: 收紧 footer Git 按钮热区并统一弹层：分支名改为有界动态宽度、设置页远程仓库置顶、忽略规则单层滚动与三列快捷项，切换工作区补统一标题栏
-- context: 用户反馈 Git 图标与设置图标间距过大、分支名不显示，并要求设置页与其它弹层样式统一。
-- decision: Git 按钮不再占 52% 宽度；分支名 min-w-[2.5rem] max-w-[96px] 截断，完整名称保留在 tooltip 与弹层副标题。设置页去掉内层滚动，分类快捷项压缩为三列单行。
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-- lesson: footer 按钮用 max-w 百分比会把剩余空间做成空白热区，把相邻图标推远；状态文本应使用有界动态宽度而不是纯 flex-1 或固定槽位。
-
-### 16:04 | Codex
-
-- done: 修复 Git footer 分支名为空；工作区设置改为远程仓库置顶与 .gitignore 整段文本编辑，并同步 IPC 契约
-- context: 用户反馈 footer 不显示分支名，并要求设置页远程仓库置顶、忽略规则改为可直接编辑的 textarea。
-- modified:
-  - `src/shared/types/workbench.ts`
-  - `src/main/services/gitignoreService.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/preload/index.ts`
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-- lesson: Git 分支名可能为空字符串，空值回退要用 trim() || fallback；footer 空间紧张时给分支名保底宽度，避免被压成零宽。.gitignore 编辑器以整段原文为事实来源，分类勾选只做文本增删。
-
-### 16:01 | Codex
-
-- done: 收敛 webview 点击拦截注入：只保留 dom-ready 触发，跳过非 http 文档，仅在真正注入时打日志
-- decision: 保留 DOM 注入而非改用 will-navigate 白名单：click 捕获是外链拦截的唯一可靠点，主进程 will-navigate 无法阻止同页 <a> 默认导航且白名单需跨 13 个平台维护
-- modified:
-  - `src/main/webviewManager.ts`
-- lesson(promoted): 同一 webview 文档只需在 dom-ready 注入一次，did-finish-load/did-frame-finish-load 会被页面内幂等守卫挡掉，只产生空转的 executeJavaScript 与日志
-
-### 15:55 | Codex
-
-- done: 工作台导图文件化设计文档收尾（验收编号重排 1-63、接口与状态机对齐、DOCS_INDEX 收录）
-- decision: 最终方案：导图落 .multichat/mindmaps/*.mindmap.md；索引为工作区 .multichat/index.json（不存 conversationId，按 source 归属）；frontmatter 只保留 id/source/title；正文与绑定冲突一律不自动选边
-- modified:
-  - `docs/workbench-mindmap-file-binding-design.md`
-  - `docs/DOCS_INDEX.md`
-- lesson: 设计文档里的验收清单编号必须唯一且连续，否则逐条验收时会漏项；跨段落引用的状态名与 reason 枚举要与状态机保持单一来源
-- unresolved: 尚未实现；需按 §13 改动清单落地，并在 npm run dev 中逐条走 §14 的 63 项验收
-
-### 15:55 | Codex
-
-- done: 统一工作区 footer 三类弹层：共用 420px 锚定弹层容器与标题栏，Git 状态采用动态截断并补充完整状态 tooltip
-- context: 用户指出 Git 按钮需明确展示信息与宽度策略，且 Git、设置、仓库管理弹层样式和宽度不一致。
-- added:
-  - `src/renderer/src/components/workbench/WorkbenchFooterPopover.tsx`
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-- lesson: footer 弹层统一用锚定容器和共享标题栏，避免各弹窗各自定义宽度与定位；Git 状态用固定状态徽标 + 可截断分支名，不按静态总宽度设计。
-
-### 15:54 | Codex
-
-- done: 工作台导图文件化与相对绑定设计文档（含独立审核两轮修订，补 DOCS_INDEX 索引）
-- decision: 导图正文落 .multichat/mindmaps/*.mindmap.md，索引为工作区 .multichat/index.json，绑定用 frontmatter 的 source 相对路径；正文与绑定冲突一律不自动选边
-- modified:
-  - `docs/workbench-mindmap-file-binding-design.md`
-  - `docs/DOCS_INDEX.md`
-- lesson: 同一条绑定同时存在于 JSON 与文件时，必须指定唯一权威并让另一方只做缓存；用可变快照字段做比对会让校验永远成立
-- unresolved: 尚未实现；需要按 §13 改动清单落地，并在 npm run dev 中逐条走 §14 的 63 项验收
-
-### 15:54 | Codex
-
-- done: 工作台导图文件化与相对绑定设计文档（含独立审核两轮修订）
-- decision: 导图正文落 .multichat/mindmaps/*.mindmap.md，索引为工作区 .multichat/index.json，绑定用 frontmatter 的 source 相对路径；正文与绑定冲突一律不自动选边
-- modified:
-  - `docs/workbench-mindmap-file-binding-design.md`
-- lesson: 同一条绑定同时存在于 JSON 与文件时，必须指定唯一权威并让另一方只做缓存；用可变快照字段做比对会让校验永远成立
-- unresolved: 尚未实现；需要按 §13 改动清单落地，并在 npm run dev 中逐条走 §14 的 63 项验收
-
-### 15:44 | Codex
-
-- done: 工作区 Git：gitignore 改为按类型复选分类，压缩包与 IDE 配置改为可选，修复刷新请求叠加与设置弹窗静默丢弃未保存规则，补文档
-- modified:
-  - `src/main/services/gitignoreService.ts`
-  - `src/main/services/gitService.ts`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `docs/workbench-git-sync.md`
-- lesson: 文件移动后用 update-index 搬原 blob 可保留重命名历史；git status 用 --no-optional-locks 避免递归监听自激；Git 状态刷新应合并并发请求，否则图标会长时间转圈
-
-### 15:41 | Codex
-
-- done: 调整 footer 三个入口间距，并将 Git 弹层宽度统一为仓库管理弹窗的 420px
-- context: 用户反馈 Git 图标与设置图标距离过远，以及仓库管理和 Git 管理弹窗宽度不一致。
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-
-### 15:37 | Codex
-
-- done: 实现方案1底部 footer：工作区切换、Git、设置三个独立入口，移除横向分隔线和重复设置入口
-- context: 用户选择 HTML 原型方案1，并明确三个按钮之间不需要横向分隔竖线。
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-- lesson: 设置入口只保留 footer 齿轮；工作区菜单和管理仓库弹窗不再重复放置工作区设置。
-
-### 15:25 | Codex
-
-- done: 补齐开发依赖忽略：默认与模板加入 Python 缓存/虚拟环境/测试工具、Node 依赖、IDE 文件；新增 Python 项目模板；文件树同步隐藏 Python 缓存目录
-- modified:
-  - `src/main/services/gitignoreService.ts`
-  - `src/main/services/gitService.ts`
-  - `src/main/services/workbenchService.ts`
-  - `docs/workbench-git-sync.md`
-
-### 15:20 | Codex
-
-- done: 工作区设置的忽略规则改为整组模板：知识库/含大文件/全量，一次填入缺失规则，模板前置并区分已填入与已保存
-- modified:
-  - `src/shared/types/workbench.ts`
-  - `src/main/services/gitignoreService.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/preload/index.ts`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-  - `docs/workbench-git-sync.md`
-
-### 14:39 | Codex
-
-- done: 调整 Git 提交标题预填：普通提交只保留日期时间，首次提交使用 Initial commit，并同步文档
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-  - `docs/workbench-git-sync.md`
-
-### 14:34 | Codex
-
-- done: 工作台 Git 接入收尾：修复子目录路径匹配、未跟踪文件误阻止拉取、SSH 凭据误脱敏、大文件提交兜底与索引刷新循环，并完成回归验证
-- lesson(promoted): 目录移动必须逐文件映射索引；.gitignore 编辑按行差异写回并保留注释；push 前必须 fetch；带凭据远程地址不可回填脱敏值
-- modified:
-  - `src/main/services/gitService.ts`
-  - `src/main/services/gitignoreService.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/preload/index.ts`
-  - `src/shared/types/workbench.ts`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/main/services/workbenchService.ts`
-  - `docs/workbench-git-sync.md`
-  - `docs/DOCS_INDEX.md`
-  - `.memory/INDEX.md`
-  - `.memory/KNOWLEDGE.md`
-  - `SESSION_LOG.md`
-
-### 14:28 | Antigravity
-
-- done: 修复工作台标签 Obsidian 格式兼容性、无井号紫色胶囊样式对齐、中文输入法防抢断与无尾换行解析
-- modified:
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-  - `src/shared/utils/workbenchTags.ts`
-  - `src/renderer/src/components/workbench/MarkdownSyncPlugin.tsx`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `scripts/test-tags-obsidian-parity.ts`
-- lesson: Obsidian 标签 chip 样式应为原有 violet-500 圆角 badge 且不带井号；Frontmatter 正则必须兼容文件末尾无换行的边界；标签输入框需拦截 IME isComposing 避免中文输入空格误提交
-
-### 14:02 | Codex
-
-- done: 工作台 Git 最终验证：类型检查、全量 lint、构建与 22 项 Git 行为脚本全部通过
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-
-### 14:00 | Codex
-
-- done: 工作台 Git 终审：.gitignore 原子写入、沿用已有远程名、同步更新说明文档
-- modified:
-  - `src/main/services/gitignoreService.ts`
-  - `src/main/services/gitService.ts`
-  - `src/shared/types/workbench.ts`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-  - `docs/workbench-git-sync.md`
-
-### 13:57 | Codex
-
-- done: 工作台 Git 收口复查：空仓库推送提示、已是最新反馈、footer 宽度约束与弹窗尺寸边界
-- modified:
-  - `src/main/services/gitService.ts`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-
-### 13:52 | Codex
-
-- done: 补充工作台 Git 同步边界知识路由与长期经验
-- modified:
-  - `.memory/INDEX.md`
-  - `.memory/KNOWLEDGE.md`
-  - `SESSION_LOG.md`
-
-### 13:52 | Codex
-
-- done: 工作台 Git：footer 整合、工作区设置与忽略规则、大文件提示、远程配置与拉取/推送校准
-- added:
-  - `src/main/services/gitService.ts`
-  - `src/main/services/gitignoreService.ts`
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-  - `docs/workbench-git-sync.md`
-- modified:
-  - `src/main/services/gitService.ts`
-  - `src/main/services/gitignoreService.ts`
-  - `src/main/services/workbenchService.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/preload/index.ts`
-  - `src/shared/types/workbench.ts`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-  - `docs/workbench-git-sync.md`
-  - `docs/DOCS_INDEX.md`
-- lesson: 目录移动必须逐文件映射索引；.gitignore 编辑按行差异写回并保留注释；push 前必须 fetch；带凭据远程地址不可回填脱敏值
-
-### 13:51 | Antigravity
-
-- done: 恢复工作台笔记属性 tag chip 原有无井号 badge 样式与 Obsidian YAML 标签格式兼容
-- context: 用户反馈 Obsidian Frontmatter 源码格式为 tags 多行列表无井号，要求界面 tag chip 保持原先不带井号的 badge 样式
-- decision: 标签 chip 与补全浮层均移除井号前缀，恢复原有 rounded-full 胶囊样式；测试集补充覆盖 Obsidian 引号列表标签格式
-- modified:
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-  - `src/main/services/workbenchService.ts`
-  - `scripts/test-tags-obsidian-parity.ts`
-
-### 13:37 | Codex
-
-- done: 修复工作台 Markdown 预览与源码切换丢失滚动位置：按工作区+文件+视图分别记忆，切回预览时等待内容解析并在尺寸变化时重试恢复，源码切回时首帧恢复 textarea 与行号层
-- context: 根因是 editorMode 切换会整棵卸载当前编辑器，两套滚动容器各自从顶部重新挂载；用 Playwright 对构建产物实测长文：预览 2400->2400、源码 900->900
-- decision: 滚动位置只保留在渲染层内存 Map，不写配置；预览恢复最多 2 秒并在用户主动滚动/输入时立即让出控制权，避免恢复逻辑抢占交互
-- added:
-  - `src/renderer/src/components/workbench/workbenchEditorScroll.ts`
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchSourceEditor.tsx`
-- lesson(promoted): 编辑器双视图切换若采用条件渲染整树卸载，浏览器不会保留滚动状态；恢复滚动还要防止内容未撑开时的夹紧值反写记忆，并监听内容尺寸变化重试
-
-### 13:36 | Antigravity
-
-- done: 工作台笔记标签规范对齐Obsidian、标签检索与输入自动补全优化
-- decision: Frontmatter存储不带#前缀保持Obsidian Properties兼容；标签输入框支持工作区已有标签关键词模糊匹配下拉选用
-- added:
-  - `src/shared/utils/workbenchTags.ts`
-  - `docs/workbench-tags-obsidian-parity-plan.md`
-  - `scripts/test-tags-obsidian-parity.ts`
-- modified:
-  - `src/shared/types/workbench.ts`
-  - `src/main/services/workbenchService.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/preload/index.ts`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchSearch.tsx`
-- lesson(promoted): Obsidian YAML Frontmatter标签规范不带#前缀，但正文行内标签以#引导；标签输入框需做剥离#前缀与去重清洗
-
-### 13:33 | Antigravity
-
-- done: 统一工作台模式顶栏右侧面板切换按钮（思维导图与AI侧栏）的尺寸与视觉规范，将其与窗口系统控制按钮分离
-- context: 用户反馈在进入工作台模式后顶部的两个面板切换按钮明显与其他按钮大小不统一，显得不协调
-- decision: 将 WorkbenchPaneToggles 从原先 win32 专属的 w-[46px] 撑满矩形块重构为全平台统一的 w-7 h-7 离散圆角按钮（size=16），并在 Windows 下将其与原生窗口最小化/最大化/关闭按钮分离（保留 mr-2 间距），使其与应用顶栏其他功能按钮规范保持协调一致
-- modified:
-  - `src/renderer/src/components/Layout.tsx`
-
-### 13:16 | Codex
-
-- done: 来源会话入口改用严格会话页判定：新增 isPlatformConversationPage 按平台枚举真实会话路径与 query 会话键，非会话页/非 AI 链接不再显示“在侧边栏打开会话”，仅保留浏览器打开
-- context: 用户反馈 source 填其他链接仍出现打开对话图标；根因是来源入口复用了为后台恢复设计的宽松 isConversationUrlForPlatform
-- decision: 自动化链路继续用宽松判定以免影响恢复；UI 入口用严格判定，未确认的 chatglm query 规则不猜；新增严格正负样例进 agent-cli-acceptance.mjs
-- modified:
-  - `src/shared/utils/conversationUrl.ts`
-  - `src/renderer/src/utils/noteSourceConversation.ts`
-  - `scripts/agent-cli-acceptance.mjs`
-- lesson(promoted): “能否恢复会话”与“是否显示会话入口”是两个判定口径，UI 入口必须用逐平台严格路径白名单，且负例要覆盖同域名非会话页
-
-### 13:11 | Codex
-
-- done: 工作台接入 Git：移动/重命名写入暂存区，新增提交、快进拉取、显式合并与冲突自动撤销、推送与首次关联上游，左栏新增版本管理面板
-- context: 验证：tsc node/web 通过，lint 0 error，npm run build 通过；用临时仓库跑通 13 项行为验证（移动暂存、子目录提交范围、快进、分叉、冲突撤销、脏工作区、推送、初始化）
-- decision: 不引入 Git 库，直接调用系统 Git；移动用 update-index 只记录路径变化，不连带暂存内容改动；拉取默认只允许快进，分叉需显式合并，冲突自动 merge --abort 回到操作前；提交与状态均限定在工作区范围
-- added:
-  - `src/main/services/gitService.ts`
-  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
-- modified:
-  - `src/main/services/workbenchService.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/preload/index.ts`
-  - `src/shared/types/workbench.ts`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/components/icons/AppIcon.tsx`
-- lesson(promoted): execFile 不支持 input 选项，需要写 stdin 时必须用 spawn；status 的 ahead/behind 基于本地缓存的远程引用，拉取/合并前必须先 fetch，否则会把远程新提交误判为已是最新
-
-### 13:06 | Codex
-
-- done: 修正笔记属性图标映射：补充 sell/calendar_month 的 Lucide 图标，并按属性名识别 source/url/tag/date/title/description
-- context: 用户截图显示笔记属性 tag/date 等图标错误；仅修改本次图标映射，保留工作区其他未提交改动。
-- modified:
-  - `src/renderer/src/components/icons/AppIcon.tsx`
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-- lesson: AppIcon 对未映射名称会回退为警告三角；属性面板新增图标名时必须同步 APP_ICON_MAP，且空值字段应由属性名而非值类型决定语义图标。
-
-### 13:06 | Antigravity
-
-- done: 优化工作台搜索结果在窄宽度下的UI布局，防止行号标签被挤压拉长
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchSearch.tsx`
-
-### 12:55 | Codex
-
-- done: 笔记属性 source 链接值支持 Ctrl/Cmd+点击用本地浏览器打开，普通点击仍进入行内编辑；title 提示补齐修饰键用法
-- context: 用户反馈上一版只保留编辑动作，缺少本地浏览器打开入口，询问能否用 Ctrl+点击
-- decision: 值恢复为 <a href target=_blank>，普通点击 preventDefault 进编辑，修饰键放行给主窗口 setWindowOpenHandler → shell.openExternal；不新增 IPC
-- modified:
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-- lesson(promoted): Electron 渲染层给 <a target=_blank> 的普通点击做 preventDefault 不影响修饰键/中键外链：setWindowOpenHandler 只在未被拦截的新窗口请求时触发
-
-### 12:49 | Codex
-
-- done: 修复工作台笔记属性中 source 链接无法直接修改：链接值改为点击即行内编辑（Esc 取消、Enter/失焦提交），打开动作拆为独立图标（会话链接进 AI 侧栏、普通链接进浏览器）
-- context: 用户反馈工作台 Markdown 编辑区编辑时不能修改 source 链接；原实现只有 Ctrl/Cmd+点击进入编辑且输入框未自动聚焦
-- decision: 链接值与打开动作分离：值文本承担编辑，右侧图标承担打开；保留 source 会话链接解析后走 AI 侧栏，其他 URL 走系统浏览器
-- modified:
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-- lesson(promoted): 工作台 FrontmatterPanel 的 URL 字段不能直接把 <a> 当编辑入口，否则普通点击会导航走；编辑态需优先于 URL 渲染分支，且 Esc 要用标记跳过 blur 提交
-
-### 11:59 | Codex
-
-- done: 产出工作台导图文件化与工作区身份设计文档，经独立 worker 四轮审核后修正删除顺序、文件删除出口、收养哈希口径、targets 语义等 6 处契约矛盾
-- decision: 导图以 Markdown 落盘到 .multichat/mindmaps，绑定键改为 workspaceId+relativePath，工作区身份用 marker id + 本机 dev/ino 映射
-- added:
-  - `docs/workbench-mindmap-file-binding-design.md`
-- lesson: 对账删除必须区分 ENOENT 与其他错误，空索引不能当成删除依据；导图文件哈希与源文档哈希是两套口径，不可混用
-
-### 09:39 | Codex
-
-- done: 修复 WorkbenchDocxCard 类型报错：为 FileTypeIcon 传入的节点补 fullPath
-- context: npx tsc -p tsconfig.web.json 报 WorkbenchFileNode 缺少 fullPath
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchDocxCard.tsx`
-- lesson(promoted): WorkbenchFileNode 的 fullPath 为必填，新增图标节点时需同时提供绝对路径
-
-### 09:36 | Codex
-
-- done: 按独立审查意见加固主页模式迁移：版本号改为自 1 起的 schema 版本、迁移写入加 await 保证先配置后版本、修复 App 初始化 effect 依赖 [isInitialized] 导致的每次启动重复执行
-- decision: hidden 为空视为默认配置；显式清空过的用户会被覆盖，按产品预期接受并在注释留痕
-- modified:
-  - `src/renderer/src/store/appStore.ts`
-  - `src/renderer/src/App.tsx`
-
-### 09:34 | Codex
-
-- done: 修复主页模式默认显隐对存量用户与新装均不生效：新增 productModeConfigVersion 一次性迁移，未保存配置按默认值、hidden 为空补默认隐藏、已自定义保持原样，并落盘版本号
-- context: normalizeProductModeConfig(undefined) 会把 hidden 收成空数组，导致 DEFAULT_PRODUCT_MODE_CONFIG 只在首次渲染瞬间生效
-- decision: 用版本号区分一次性迁移，避免每次启动覆盖用户后续在设置里的显隐调整
-- modified:
-  - `src/renderer/src/store/appStore.ts`
-
-### 09:10 | Codex
-
-- done: 将主页模式默认显隐改为只显示多AI和工作台，任务分配/辩论默认隐藏，用户可在设置-主页模式设置中恢复
-- modified:
-  - `src/renderer/src/store/appStore.ts`
-
-### 09:06 | Codex
-
-- done: 应用户要求将发布版本号从 1.4.0 改为 1.3.5，amend 发布提交并重新打包 NSIS
-- modified:
-  - `package.json`
-  - `package-lock.json`
-  - `CHANGELOG.md`
 
