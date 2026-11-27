@@ -44,6 +44,7 @@ export function WorkbenchFileChip({
   icon,
   label,
   missing = false,
+  variant = 'inline',
   title,
   className = '',
   onClick,
@@ -53,19 +54,30 @@ export function WorkbenchFileChip({
   icon: ReactNode
   label?: string
   missing?: boolean
+  /** inline：正文/面板无框行内链接；pill：输入框内与 Skill chip 对齐的实体胶囊（20px 高、6px 圆角）。 */
+  variant?: 'inline' | 'pill'
   title?: string
   className?: string
   onClick?: (e: React.MouseEvent) => void
   onAuxClick?: (e: React.MouseEvent) => void
   children?: ReactNode
 }): JSX.Element {
-  const colorCls = missing
-    ? 'text-amber-600 hover:bg-amber-500/10 dark:text-amber-400 dark:hover:bg-amber-400/15'
-    : 'text-primary hover:bg-primary/10 dark:text-blue-300 dark:hover:bg-primary/25'
+  const colorCls =
+    variant === 'pill'
+      ? missing
+        ? 'border-amber-300/70 bg-amber-50/80 text-amber-600 hover:bg-amber-100/80 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-400'
+        : 'border-slate-200/80 bg-slate-100 text-primary hover:bg-slate-200/70 dark:border-white/10 dark:bg-white/10 dark:text-blue-300 dark:hover:bg-white/15'
+      : missing
+        ? 'text-amber-600 hover:bg-amber-500/10 dark:text-amber-400 dark:hover:bg-amber-400/15'
+        : 'text-primary hover:bg-primary/10 dark:text-blue-300 dark:hover:bg-primary/25'
+  const boxCls =
+    variant === 'pill'
+      ? 'rounded-md border px-1.5 py-0.5 leading-none'
+      : 'rounded px-1 -my-0.5 py-0.5'
   // 可交互判定：显式点击处理器，或可点击的非缺失 chip（正文行内 chip 的点击
   // 走编辑器容器委托监听，不经 props）；缺失态不可打开，不展示手型光标
   const interactive = Boolean(onClick || onAuxClick) || !missing
-  const cls = `mx-0.5 inline-flex items-center gap-1 rounded px-1 -my-0.5 py-0.5 align-baseline font-normal select-none ${interactive ? 'cursor-pointer' : 'cursor-default'} transition-colors ${colorCls} ${className}`
+  const cls = `mx-0.5 inline-flex items-center gap-1 ${boxCls} align-baseline font-normal select-none ${interactive ? 'cursor-pointer' : 'cursor-default'} transition-colors ${colorCls} ${className}`
   const inner = (
     <>
       {icon}

@@ -13,26 +13,28 @@ import { AppIcon } from '../../icons/AppIcon'
 import { FileChipIcon, WorkbenchFileChip } from '../WorkbenchFileChip'
 import { useWorkbenchStore } from '../../../store/workbenchStore'
 import type { WorkbenchFileNode } from '../../../../../shared/types/workbench'
+import type { AgentSkill } from '../../../types/agent'
 import { mentionTokenMatchesPath, normalizePath, resolveAbsolute, toMentionToken } from './filePathUtils'
 
 /**
  * Agent 输入框的 contenteditable 编辑器：
- * - 文本模型仍然是纯字符串 `@token`（与发送链路、消息气泡完全一致）；
- *   chip 只是把"已登记为附件的 @token"在视觉上替换为内联文件 chip。
+ * - 文本模型仍然是纯字符串 `@token` 与 `/skill:name`（与发送链路、消息气泡完全一致）；
+ *   chip 只是把"已登记为附件的 @token"及"已加载的 /skill:name"在视觉上替换为内联 chip。
  * - DOM 为镜像层：输入事件序列化回纯文本写入 store；store 文本变化后
  *   按 canonical 段序列重建 DOM。普通文本输入时序列化结果与模型一致，
  *   不会触发重建，因此光标与 IME 组合输入不受影响。
  * - chip 宿主为 contenteditable=false 的原子节点，退格/删除按整体移除；
- *   悬停出现的 × 直接移除该文件引用。
+ *   悬停出现的 × 直接移除该引用。
  */
 
 export interface AgentComposerEditorHandle {
-  focus: () => void
+  focus: (caretOffset?: number) => void
 }
 
 interface AgentComposerEditorProps {
   value: string
   attachments: string[]
+  skills?: AgentSkill[]
   workspacePath: string | null
   placeholder: string
   disabled: boolean
@@ -41,11 +43,12 @@ interface AgentComposerEditorProps {
   onPaste: (e: React.ClipboardEvent<HTMLDivElement>) => void
 }
 
-interface Segment {
-  type: 'text' | 'chip'
-  /** text 段：原始文本；chip 段：token（不含 @）。 */
-  value: string
-}
+type Segment =
+  | { type: 'text'; value: string }
+  | { type: 'file-chip'; value: string }
+  | { type: 'skill-chip'; value: string }
+
+const SKILL_TOKEN_PREFIX = '/skill:'
 
 /** 递归收集文件树里所有目录节点的归一化绝对路径，用于 chip 图标分派。 */
 function collectDirectoryKeys(nodes: WorkbenchFileNode[], out: Set<string>): Set<string> {
@@ -60,13 +63,14 @@ function collectDirectoryKeys(nodes: WorkbenchFileNode[], out: Set<string>): Set
   return out
 }
 
-const MENTION_TOKEN_RE = /@([^\s@]+)/g
+const CHIP_TOKEN_RE = /@((?:(?!\/skill:)[^\s@])+)|\/skill:([^\s/]+)(?=\s|$)/g
 
-/** canonical 分段：只有命中已登记附件的 @token 才渲染为 chip。 */
+/** canonical 分段：只有命中已登记附件的 `@token` 或已加载 skill 的 `/skill:name` 才渲染为 chip。 */
 function buildSegments(
   input: string,
   attachments: string[],
-  workspacePath: string | null
+  workspacePath: string | null,
+  skillNames: Set<string>
 ): Segment[] {
   if (!input) return []
   const segments: Segment[] = []
@@ -78,16 +82,27 @@ function buildSegments(
       textBuf = ''
     }
   }
-  for (const match of input.matchAll(MENTION_TOKEN_RE)) {
-    const token = match[1]
-    const isChip =
-      Boolean(token) &&
-      attachments.some((path) => mentionTokenMatchesPath(token, path, workspacePath))
-    if (!isChip) continue
-    textBuf += input.slice(cursor, match.index)
-    flushText()
-    segments.push({ type: 'chip', value: token })
-    cursor = match.index + match[0].length
+  for (const match of input.matchAll(CHIP_TOKEN_RE)) {
+    const fileToken = match[1]
+    const skillToken = match[2]
+    if (fileToken !== undefined) {
+      const isChip =
+        Boolean(fileToken) &&
+        attachments.some((path) => mentionTokenMatchesPath(fileToken, path, workspacePath))
+      if (!isChip) continue
+      textBuf += input.slice(cursor, match.index)
+      flushText()
+      segments.push({ type: 'file-chip', value: fileToken })
+      cursor = match.index + match[0].length
+      continue
+    }
+    if (skillToken !== undefined) {
+      if (!skillNames.has(skillToken)) continue
+      textBuf += input.slice(cursor, match.index)
+      flushText()
+      segments.push({ type: 'skill-chip', value: skillToken })
+      cursor = match.index + match[0].length
+    }
   }
   textBuf += input.slice(cursor)
   flushText()
@@ -99,7 +114,7 @@ interface DomSnapshot {
   chips: string[]
 }
 
-/** 序列化编辑器 DOM：文本节点原样、chip 还原为 @token、br 与块级边界还原为 \n。 */
+/** 序列化编辑器 DOM：文本节点原样、chip 还原为 @token 或 /skill:name、br 与块级边界还原为 \n。 */
 function serializeDom(root: HTMLElement): DomSnapshot {
   let text = ''
   const chips: string[] = []
@@ -109,10 +124,16 @@ function serializeDom(root: HTMLElement): DomSnapshot {
       return
     }
     if (!(node instanceof HTMLElement)) return
-    const token = node.dataset?.mentionToken
-    if (token) {
-      text += `@${token}`
-      chips.push(token)
+    const mentionToken = node.dataset?.mentionToken
+    if (mentionToken) {
+      text += `@${mentionToken}`
+      chips.push(`file:${mentionToken}`)
+      return
+    }
+    const skillToken = node.dataset?.skillToken
+    if (skillToken) {
+      text += `${SKILL_TOKEN_PREFIX}${skillToken}`
+      chips.push(`skill:${skillToken}`)
       return
     }
     if (node.tagName === 'BR') {
@@ -128,7 +149,7 @@ function serializeDom(root: HTMLElement): DomSnapshot {
   return { text, chips }
 }
 
-/** 以纯文本偏移量度量光标位置（chip 按 `@token` 长度计）。 */
+/** 以纯文本偏移量度量光标位置（chip 按序列化文本长度计）。 */
 function measureCaretOffset(root: HTMLElement): number {
   const sel = window.getSelection()
   if (!sel || sel.rangeCount === 0) return 0
@@ -154,9 +175,14 @@ function measureCaretOffset(root: HTMLElement): number {
       return
     }
     if (!(node instanceof HTMLElement)) return
-    const token = node.dataset?.mentionToken
-    if (token) {
-      offset += token.length + 1
+    const mentionToken = node.dataset?.mentionToken
+    if (mentionToken) {
+      offset += mentionToken.length + 1
+      return
+    }
+    const skillToken = node.dataset?.skillToken
+    if (skillToken) {
+      offset += skillToken.length + SKILL_TOKEN_PREFIX.length
       return
     }
     if (node.tagName === 'BR') {
@@ -175,8 +201,10 @@ function measureCaretOffset(root: HTMLElement): number {
 function nodeSerializedLength(node: Node): number {
   if (node.nodeType === Node.TEXT_NODE) return (node.nodeValue ?? '').length
   if (!(node instanceof HTMLElement)) return 0
-  const token = node.dataset?.mentionToken
-  if (token) return token.length + 1
+  const mentionToken = node.dataset?.mentionToken
+  if (mentionToken) return mentionToken.length + 1
+  const skillToken = node.dataset?.skillToken
+  if (skillToken) return skillToken.length + SKILL_TOKEN_PREFIX.length
   if (node.tagName === 'BR') return 1
   let len = 0
   for (const child of Array.from(node.childNodes)) len += nodeSerializedLength(child)
@@ -198,9 +226,12 @@ function restoreCaretOffset(root: HTMLElement, target: number): void {
       return null
     }
     if (!(node instanceof HTMLElement)) return null
-    const token = node.dataset?.mentionToken
-    if (token) {
-      const len = token.length + 1
+    const mentionToken = node.dataset?.mentionToken
+    const skillToken = node.dataset?.skillToken
+    if (mentionToken || skillToken) {
+      const len = mentionToken
+        ? mentionToken.length + 1
+        : skillToken!.length + SKILL_TOKEN_PREFIX.length
       if (target <= acc + len) {
         // 命中 chip 内部：原子节点不可进入，放到 chip 之后
         const parent = node.parentNode
@@ -254,27 +285,49 @@ function placeCaretAtEnd(root: HTMLElement): void {
   sel.addRange(range)
 }
 
+interface ChipHostEntry {
+  kind: 'file' | 'skill'
+  host: HTMLElement
+  token: string
+}
+
+const EMPTY_SKILLS: AgentSkill[] = []
+
 export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentComposerEditorProps>(
   function AgentComposerEditor(
-    { value, attachments, workspacePath, placeholder, disabled, onInputChange, onKeyDown, onPaste },
+    { value, attachments, skills = EMPTY_SKILLS, workspacePath, placeholder, disabled, onInputChange, onKeyDown, onPaste },
     ref
   ) {
     const editorRef = useRef<HTMLDivElement>(null)
     const composingRef = useRef(false)
+    const pendingCaretRef = useRef<number | null>(null)
     const valueRef = useRef(value)
     valueRef.current = value
-    const [chipHosts, setChipHosts] = useState<Array<{ host: HTMLElement; token: string }>>([])
+    const [chipHosts, setChipHosts] = useState<ChipHostEntry[]>([])
     // 订阅文件树：目录 @mention 的 chip 需要渲染文件夹图标。
     const fileTree = useWorkbenchStore((s) => s.fileTree)
     const directoryKeys = useMemo(() => collectDirectoryKeys(fileTree, new Set()), [fileTree])
+    const skillMap = useMemo(() => new Map(skills.map((s) => [s.name, s])), [skills])
+    const skillNames = useMemo(() => new Set(skillMap.keys()), [skillMap])
 
     useImperativeHandle(ref, () => ({
-      focus: () => {
+      focus: (caretOffset?: number) => {
         const el = editorRef.current
         if (!el || disabled) return
-        if (document.activeElement === el) return
-        el.focus()
-        placeCaretAtEnd(el)
+        if (caretOffset === undefined) {
+          if (document.activeElement === el) return
+          el.focus()
+          placeCaretAtEnd(el)
+          return
+        }
+        pendingCaretRef.current = caretOffset
+        requestAnimationFrame(() => {
+          pendingCaretRef.current = null
+        })
+        if (document.activeElement !== el) {
+          el.focus()
+        }
+        restoreCaretOffset(el, Math.min(caretOffset, serializeDom(el).text.length))
       }
     }))
 
@@ -293,29 +346,45 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
     const rebuildIfNeeded = useCallback((): void => {
       const el = editorRef.current
       if (!el) return
-      const canonical = buildSegments(valueRef.current, attachments, workspacePath)
-      const canonicalChips = canonical.filter((s) => s.type === 'chip').map((s) => s.value)
+      const canonical = buildSegments(valueRef.current, attachments, workspacePath, skillNames)
+      const canonicalChips = canonical
+        .filter((s) => s.type !== 'text')
+        .map((s) => (s.type === 'file-chip' ? `file:${s.value}` : `skill:${s.value}`))
       const snapshot = serializeDom(el)
       const structureMatch =
         snapshot.chips.length === canonicalChips.length &&
         snapshot.chips.every((t, i) => t === canonicalChips[i])
-      if (snapshot.text === valueRef.current && structureMatch) return
-
+      const pendingCaret = pendingCaretRef.current
+      pendingCaretRef.current = null
       const focused = document.activeElement === el
-      const caret = focused ? measureCaretOffset(el) : null
+      if (snapshot.text === valueRef.current && structureMatch) {
+        if (pendingCaret !== null && focused) {
+          restoreCaretOffset(el, Math.min(pendingCaret, valueRef.current.length))
+        }
+        return
+      }
+
+      const caret = pendingCaret !== null ? pendingCaret : focused ? measureCaretOffset(el) : null
 
       el.textContent = ''
-      const hosts: Array<{ host: HTMLElement; token: string }> = []
+      const hosts: ChipHostEntry[] = []
       for (const seg of canonical) {
         if (seg.type === 'text') {
           el.appendChild(document.createTextNode(seg.value))
-        } else {
+        } else if (seg.type === 'file-chip') {
           const host = document.createElement('span')
           host.contentEditable = 'false'
           host.dataset.mentionToken = seg.value
           host.className = 'align-baseline'
           el.appendChild(host)
-          hosts.push({ host, token: seg.value })
+          hosts.push({ kind: 'file', host, token: seg.value })
+        } else {
+          const host = document.createElement('span')
+          host.contentEditable = 'false'
+          host.dataset.skillToken = seg.value
+          host.className = 'align-baseline'
+          el.appendChild(host)
+          hosts.push({ kind: 'skill', host, token: seg.value })
         }
       }
       setChipHosts(hosts)
@@ -323,12 +392,12 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
       if (caret !== null) {
         restoreCaretOffset(el, Math.min(caret, valueRef.current.length))
       }
-    }, [attachments, workspacePath])
+    }, [attachments, workspacePath, skillNames])
 
     useLayoutEffect(() => {
       if (composingRef.current) return
       rebuildIfNeeded()
-    }, [value, attachments, workspacePath, rebuildIfNeeded])
+    }, [value, attachments, workspacePath, skillNames, rebuildIfNeeded])
 
     const removeChip = useCallback(
       (host: HTMLElement): void => {
@@ -396,12 +465,40 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
           }`}
           style={{ userSelect: 'text' }}
         />
-        {chipHosts.map(({ host, token }) => {
+        {chipHosts.map(({ kind, host, token }, idx) => {
+          if (kind === 'skill') {
+            const skill = skillMap.get(token)
+            return createPortal(
+              <span
+                title={skill?.description ? `/${token} — ${skill.description}` : `/skill:${token}`}
+                className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 align-baseline leading-none font-medium text-primary select-none transition-colors hover:bg-primary/15 dark:border-primary/30 dark:bg-primary/20 dark:text-blue-300 dark:hover:bg-primary/25"
+              >
+                <AppIcon name="bolt" size="1em" className="shrink-0" />
+                <span className="truncate max-w-52">{token}</span>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label="移除 Skill"
+                  className="-mr-0.5 flex items-center justify-center rounded p-px text-primary/70 transition-colors hover:text-primary dark:text-blue-300/70 dark:hover:text-blue-200"
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    removeChip(host)
+                  }}
+                >
+                  <AppIcon name="close" size={10} />
+                </button>
+              </span>,
+              host,
+              `skill-${token}-${idx}`
+            )
+          }
           const abs = workspacePath ? resolveAbsolute(workspacePath, token) : token
           const name = token.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || token
           const isDirectory = directoryKeys.has(normalizePath(abs))
           return createPortal(
             <WorkbenchFileChip
+              variant="pill"
               icon={
                 isDirectory ? (
                   <AppIcon name="folder" size="1em" className="shrink-0 text-amber-500" />
@@ -411,13 +508,12 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
               }
               label={name}
               title={toMentionToken(abs, workspacePath) || token}
-              className="bg-slate-100 dark:bg-white/10"
             >
               <button
                 type="button"
                 tabIndex={-1}
                 aria-label="移除文件引用"
-                className="-mr-0.5 flex items-center justify-center rounded-full p-px text-text-secondary/70 transition-colors hover:text-text-primary dark:hover:text-gray-100"
+                className="-mr-0.5 flex items-center justify-center rounded p-px text-text-secondary/70 transition-colors hover:text-text-primary dark:hover:text-gray-100"
                 onMouseDown={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
@@ -428,7 +524,7 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
               </button>
             </WorkbenchFileChip>,
             host,
-            token
+            `file-${token}-${idx}`
           )
         })}
       </div>

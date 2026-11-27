@@ -18,6 +18,12 @@ interface AtMention {
   triggerIndex: number
 }
 
+interface SkillMention {
+  query: string
+  rawQuery: string
+  triggerIndex: number
+}
+
 const EMPTY_QUEUE: readonly string[] = []
 const EMPTY_FILES: WorkbenchFileNode[] = []
 
@@ -82,8 +88,11 @@ export function AgentComposer(): JSX.Element {
   }, [imageAttachments.length, lightboxIndex])
   const [atMention, setAtMention] = useState<AtMention | null>(null)
   const [atIndex, setAtIndex] = useState(0)
+  const [skillMention, setSkillMention] = useState<SkillMention | null>(null)
+  const [skillIndex, setSkillIndex] = useState(0)
   const editorRef = useRef<AgentComposerEditorHandle>(null)
   const atListRef = useRef<HTMLDivElement>(null)
+  const skillListRef = useRef<HTMLDivElement>(null)
 
   const isWorkspaceReady = Boolean(workspacePath)
 
@@ -95,26 +104,25 @@ export function AgentComposer(): JSX.Element {
     }
   }, [isWorkspaceReady, workspacePath, fetchSkills])
 
-  // Skill autocomplete: show suggestions when the input is a `/`-prefixed
-  // command (pi expands `/skill:name args` to the skill's body on submit).
-  const skillQuery = (() => {
-    if (!composerInput.startsWith('/')) return null
-    const head = composerInput.split(/\s/, 1)[0]
-    return head.startsWith('/skill:') ? head.slice('/skill:'.length) : head.slice(1)
-  })()
-  const skillSuggestions = (() => {
-    if (skillQuery === null || !skills.length) return []
-    const q = skillQuery.toLowerCase()
-    return skills.filter((s) => s.name.toLowerCase().includes(q)).slice(0, 8)
-  })()
-  const skillMenuOpen = skillQuery !== null && skillSuggestions.length > 0
+  // Skill autocomplete: trigger when `/` starts the input or follows whitespace
+  // (pi expands `/skill:name args` on submit; non-leading tokens are hoisted in main).
+  const skillSuggestions = useMemo(() => {
+    if (!skillMention || !skills.length) return []
+    const q = skillMention.query.toLowerCase()
+    return q ? skills.filter((s) => s.name.toLowerCase().includes(q)) : skills
+  }, [skillMention, skills])
+  const skillMenuOpen = skillMention !== null && skillSuggestions.length > 0
 
   const applySkill = (skill: AgentSkill): void => {
-    const rest = composerInput.startsWith('/skill:')
-      ? composerInput.slice(composerInput.indexOf(skill.name) + skill.name.length)
-      : ''
-    setComposerInput(`/skill:${skill.name}${rest.startsWith(' ') ? rest : ' '}`)
-    editorRef.current?.focus()
+    if (!skillMention) return
+    const before = composerInput.slice(0, skillMention.triggerIndex)
+    const after = composerInput.slice(skillMention.triggerIndex + skillMention.rawQuery.length + 1)
+    const token = `/skill:${skill.name}`
+    const nextValue = after.startsWith(' ') ? `${before}${token}${after}` : `${before}${token} ${after}`
+    const nextCaret = before.length + token.length + 1
+    setComposerInput(nextValue)
+    setSkillMention(null)
+    editorRef.current?.focus(nextCaret)
   }
 
   // `@` file mention: suggest workspace files/directories, reusing the same
@@ -140,12 +148,23 @@ export function AgentComposer(): JSX.Element {
     setComposerInput(value)
 
     const before = value.slice(0, cursor)
-    const match = before.match(/(?:^|\s)@([^\s@]*)$/)
-    if (match) {
-      setAtMention({ query: match[1], triggerIndex: cursor - match[1].length - 1 })
+    const atMatch = before.match(/(?:^|\s)@([^\s@]*)$/)
+    if (atMatch) {
+      setAtMention({ query: atMatch[1], triggerIndex: cursor - atMatch[1].length - 1 })
       setAtIndex(0)
+      setSkillMention(null)
+      return
+    }
+    setAtMention(null)
+
+    const skillMatch = before.match(/(?:^|\s)\/([^\s/]*)$/)
+    if (skillMatch) {
+      const rawQuery = skillMatch[1]
+      const query = rawQuery.startsWith('skill:') ? rawQuery.slice('skill:'.length) : rawQuery
+      setSkillMention({ query, rawQuery, triggerIndex: cursor - rawQuery.length - 1 })
+      setSkillIndex(0)
     } else {
-      setAtMention(null)
+      setSkillMention(null)
     }
   }
 
@@ -156,10 +175,14 @@ export function AgentComposer(): JSX.Element {
     // 已存在指向该文件的 @token 时不再重复插入，只替换当前正在输入的查询段。
     const exists = isFileMentioned(composerInput, node.fullPath, workspacePath)
     const insert = exists ? '' : `@${node.path}`
-    setComposerInput(`${before}${insert} ${after}`)
+    const nextValue = insert
+      ? (after.startsWith(' ') ? `${before}${insert}${after}` : `${before}${insert} ${after}`)
+      : `${before}${after}`
+    const nextCaret = insert ? before.length + insert.length + 1 : before.length
+    setComposerInput(nextValue)
     addAttachment(node.fullPath)
     setAtMention(null)
-    editorRef.current?.focus()
+    editorRef.current?.focus(nextCaret)
   }
 
   useEffect(() => {
@@ -168,12 +191,43 @@ export function AgentComposer(): JSX.Element {
   }, [atIndex])
 
   useEffect(() => {
+    const el = skillListRef.current?.querySelector('[data-active="true"]')
+    el?.scrollIntoView({ block: 'nearest' })
+  }, [skillIndex])
+
+  useEffect(() => {
     if (atMention && !composerInput.includes('@')) setAtMention(null)
   }, [composerInput, atMention])
+
+  useEffect(() => {
+    if (skillMention && !composerInput.includes('/')) setSkillMention(null)
+  }, [composerInput, skillMention])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     // IME 组合输入期间的 Enter 用于上屏，不能拦截成发送。
     if (e.nativeEvent.isComposing) return
+    if (skillMenuOpen) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setSkillIndex((i) => (i + 1) % skillSuggestions.length)
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setSkillIndex((i) => (i - 1 + skillSuggestions.length) % skillSuggestions.length)
+        return
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        applySkill(skillSuggestions[skillIndex] || skillSuggestions[0])
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setSkillMention(null)
+        return
+      }
+    }
     if (atMenuOpen) {
       if (e.key === 'ArrowDown') {
         e.preventDefault()
@@ -223,6 +277,7 @@ export function AgentComposer(): JSX.Element {
     // 有图片时接管粘贴：文件走附件，不再向 textarea 插入二进制占位文本。
     e.preventDefault()
     setAtMention(null)
+    setSkillMention(null)
     for (const file of imageFiles) {
       const reader = new FileReader()
       reader.onload = () => {
@@ -256,6 +311,7 @@ export function AgentComposer(): JSX.Element {
       e.preventDefault()
       e.stopPropagation()
       setAtMention(null)
+      setSkillMention(null)
 
       const customData = e.dataTransfer?.getData('application/x-multichat-workspace-files')
       if (customData) {
@@ -406,14 +462,23 @@ export function AgentComposer(): JSX.Element {
         {/* 3. 输入框实体表面 */}
         <div className="composer-surface relative w-full flex flex-col justify-between">
         {skillMenuOpen && (
-          <div className="absolute left-0 bottom-full mb-1.5 w-full liquid-glass-menu rounded-xl py-1 z-popover text-text-primary text-label max-h-56 overflow-y-auto context-menu-animate context-menu-animate-up">
-            {skillSuggestions.map((skill) => (
+          <div
+            ref={skillListRef}
+            className="absolute left-0 bottom-full mb-1.5 w-full liquid-glass-menu rounded-xl py-1 z-popover text-text-primary text-label max-h-56 overflow-y-auto context-menu-animate context-menu-animate-up"
+          >
+            {skillSuggestions.map((skill, idx) => (
               <button
                 key={skill.filePath}
                 type="button"
+                data-active={idx === skillIndex}
+                onMouseEnter={() => setSkillIndex(idx)}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => applySkill(skill)}
-                className="w-full text-left px-3 py-1.5 hover:bg-black/[0.045] dark:hover:bg-white/[0.07] flex items-baseline gap-2 transition-colors"
+                className={`w-full text-left px-3 py-1.5 flex items-center gap-2 transition-colors ${
+                  idx === skillIndex ? 'bg-blue-50/80 dark:bg-primary/15' : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
+                }`}
               >
+                <AppIcon name="bolt" size={14} className="shrink-0 text-primary" />
                 <span className="font-medium text-primary shrink-0">/{skill.name}</span>
                 <span className="truncate text-text-secondary text-caption">{skill.description}</span>
                 {skill.disableModelInvocation && (
@@ -435,6 +500,7 @@ export function AgentComposer(): JSX.Element {
                 type="button"
                 data-active={idx === atIndex}
                 onMouseEnter={() => setAtIndex(idx)}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => applyAtMention(node)}
                 className={`w-full text-left px-3 py-1.5 flex items-center gap-2 transition-colors ${
                   idx === atIndex ? 'bg-blue-50/80 dark:bg-primary/15' : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
@@ -458,6 +524,7 @@ export function AgentComposer(): JSX.Element {
             ref={editorRef}
             value={composerInput}
             attachments={attachments}
+            skills={skills}
             workspacePath={workspacePath}
             disabled={!isWorkspaceReady}
             onInputChange={handleInputChange}

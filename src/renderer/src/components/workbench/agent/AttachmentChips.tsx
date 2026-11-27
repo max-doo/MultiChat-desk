@@ -63,16 +63,16 @@ function findTreePathByAbs(
   return findTreeNodeByAbs(nodes, absPath)?.path ?? null
 }
 
-/** 用户消息正文分段：text 段原样渲染，mention 段渲染内联 chip。 */
+/** 用户消息正文分段：text 段原样渲染，mention 段渲染内联文件 chip，skill 段渲染高亮 skill 标签。 */
 interface MentionSegment {
-  type: 'text' | 'mention'
-  /** text 段的原始文本；mention 段的 `@token`（含 @）。 */
+  type: 'text' | 'mention' | 'skill'
+  /** text 段的原始文本；mention 段的 `@token`（含 @）；skill 段的 skill 名称。 */
   value: string
   /** mention 段 resolve 后的绝对路径，用于点击与去重。 */
   resolved?: string
 }
 
-const PATH_TOKEN_RE = /@([^\s@]+)/g
+const USER_TOKEN_RE = /@((?:(?!\/skill:)[^\s@])+)|(?:^|(?<=\s))\/skill:([^\s/]+)(?=\s|$)/g
 const MENTION_PATH_LIKE = (token: string): boolean =>
   /^[A-Za-z]:[\\/]/.test(token) ||
   token.startsWith('/') ||
@@ -82,7 +82,7 @@ const MENTION_PATH_LIKE = (token: string): boolean =>
   token.includes('\\')
 
 /**
- * 把用户消息正文按 `@path` token 切成 text/mention 段，供内联渲染。
+ * 把用户消息正文按 `@path` 和 `/skill:name` token 切成 text/mention/skill 段，供内联渲染。
  * - 每个 resolved 路径只保留首个出现的 token；prompt 自动拼接的重复
  *   `@absPath`（attachments 通道追加到末尾的那份）按重复吞掉，同一文件
  *   在气泡里只有一个内联 chip。
@@ -93,7 +93,17 @@ function splitMentionSegments(text: string, cwd?: string): MentionSegment[] {
   const seen = new Set<string>()
   const segments: MentionSegment[] = []
   let cursor = 0
-  for (const match of text.matchAll(PATH_TOKEN_RE)) {
+  for (const match of text.matchAll(USER_TOKEN_RE)) {
+    const skillName = match[2]
+    if (skillName !== undefined) {
+      if (match.index > cursor) {
+        segments.push({ type: 'text', value: text.slice(cursor, match.index) })
+      }
+      segments.push({ type: 'skill', value: skillName })
+      cursor = match.index + match[0].length
+      continue
+    }
+
     const token = match[1].replace(TRAILING_PUNCT_RE, '')
     // token 在 match[0] 里的结束位（@ + 剥掉尾随标点的 token），
     // 标点不属于路径，留给后续 text 段原样渲染。
@@ -177,6 +187,18 @@ export function InlineMentionText({ text, cwd }: InlineMentionTextProps): JSX.El
   const nodes: ReactNode[] = segments.map((seg, i) => {
     if (seg.type === 'text') {
       return <span key={i}>{seg.value}</span>
+    }
+    if (seg.type === 'skill') {
+      return (
+        <span
+          key={i}
+          title={`/skill:${seg.value}`}
+          className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-white/25 bg-white/[0.18] px-1.5 py-0.5 align-baseline leading-none font-medium text-white"
+        >
+          <AppIcon name="bolt" size="1em" className="shrink-0 text-blue-100" />
+          <span>{seg.value}</span>
+        </span>
+      )
     }
     const abs = seg.resolved ?? seg.value.slice(1)
     const name = abs.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || abs

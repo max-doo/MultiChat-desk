@@ -1795,6 +1795,76 @@ export class AgentSessionService {
     }
   }
 
+  /**
+   * pi-coding-agent 的 `_expandSkillCommand` 仅识别消息开头且以空格分隔的单个 `/skill:name`。
+   * 当用户在已有文本/附件后输入 `/` 选择 skill、skill 后紧跟换行、或一条消息包含多个 skill 时，
+   * 在此统一前置（单个）或展开（多个）已加载的 skill，保证任意位置触发的 skill 都能生效。
+   */
+  private async normalizeSkillCommands(session: AgentSession, text: string): Promise<string> {
+    const skills = session.resourceLoader?.getSkills?.().skills ?? []
+    if (!skills.length || !text.includes('/skill:')) return text
+
+    const skillMap = new Map(skills.map((s) => [s.name, s]))
+    const hits: Array<{ skill: (typeof skills)[number]; start: number; end: number }> = []
+    for (const match of text.matchAll(/(?:^|\s)(\/skill:([^\s/]+))(?=\s|$)/g)) {
+      const token = match[1]
+      const name = match[2]
+      const skill = skillMap.get(name)
+      if (!skill) continue
+      const start = match.index + (match[0].length - token.length)
+      hits.push({ skill, start, end: start + token.length })
+    }
+    if (hits.length === 0) return text
+
+    // 单个且已位于开头（后接空格或 EOF），交由 pi 原生逻辑展开。
+    if (hits.length === 1 && hits[0].start === 0 && (hits[0].end === text.length || text[hits[0].end] === ' ')) {
+      return text
+    }
+
+    const stripRanges = (src: string, ranges: Array<{ start: number; end: number }>): string => {
+      let out = ''
+      let cursor = 0
+      for (const r of ranges) {
+        let before = src.slice(cursor, r.start)
+        const afterStart = r.end
+        const nextChar = src[afterStart]
+        if (/[ \t]+$/.test(before) && (nextChar === ' ' || nextChar === '\t' || nextChar === '\n' || nextChar === '\r' || nextChar === undefined)) {
+          before = before.replace(/[ \t]+$/, '')
+        }
+        out += before
+        cursor = afterStart
+        if ((out === '' || out.endsWith('\n')) && (src[cursor] === ' ' || src[cursor] === '\t')) {
+          while (src[cursor] === ' ' || src[cursor] === '\t') cursor++
+        }
+      }
+      out += src.slice(cursor)
+      return out.trim()
+    }
+
+    const rest = stripRanges(text, hits)
+    if (hits.length === 1) {
+      const cmd = `/skill:${hits[0].skill.name}`
+      return rest ? `${cmd} ${rest}` : cmd
+    }
+
+    const blocks: string[] = []
+    const unexpanded: string[] = []
+    for (const { skill } of hits) {
+      try {
+        const raw = await readFile(skill.filePath, 'utf-8')
+        const body = raw.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim()
+        blocks.push(
+          `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`
+        )
+      } catch {
+        unexpanded.push(`/skill:${skill.name}`)
+      }
+    }
+    const bodyText = [...unexpanded, rest].filter(Boolean).join(' ')
+    if (blocks.length === 0) return bodyText || text
+    return bodyText ? `${blocks.join('\n\n')}\n\n${bodyText}` : blocks.join('\n\n')
+  }
+
   public async prompt(
     sessionId: string,
     promptText: string,
@@ -1819,6 +1889,7 @@ export class AgentSessionService {
         finalPrompt = `${finalPrompt}\n\n${unreferenced.map((f) => `@${f}`).join(' ')}`
       }
     }
+    finalPrompt = await this.normalizeSkillCommands(active.session, finalPrompt)
 
     // If the agent is already streaming and the caller didn't specify how to
     // queue, default to steer (inject at next turn boundary) — covers the

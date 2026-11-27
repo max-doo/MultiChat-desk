@@ -175,6 +175,7 @@ import {
   WifiOff,
   Wrench,
   X,
+  Zap,
   ZoomIn,
   ZoomOut
 } from 'lucide-react'
@@ -238,6 +239,7 @@ export const APP_ICON_MAP = {
   "auto_stories": BookOpen,
   "bedtime": MoonStar,
   "biotech": Microscope,
+  "bolt": Zap,
   "broken_image": ImageOff,
   "build": Wrench,
   "call_split": Split,
