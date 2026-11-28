@@ -1,0 +1,1432 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>MultiChat Desk · 版本对比模式高保真原型 v5</title>
+<!--
+> Created: 2026-11-28 16:35 (Asia/Shanghai, +08:00)
+Markdown「版本对比」编辑模式高保真原型 v5。
+相对 v4 的调整（按用户反馈，范围收敛到最小充分）：
+  1. 对比呈现只有内联一种——上下堆叠/左右双栏全部移除；
+  2. 基线固定为最近一次提交（HEAD），不支持选择历史版本——
+     齿轮设置按钮与版本面板随之删除；
+  3. 悬浮胶囊只剩行统计 +N/−N 与提交按钮，三种编辑模式下常驻；
+v3/v4 已确立并保留的决策：
+  · 版本对比是独立编辑模式，收进分段控件（预览/源码/版本对比），无圆点；
+  · 对比模式默认可直接编辑：输入停顿 700ms 后词级 diff 防抖实时重算，
+    整树重渲染并恢复光标；Ctrl+Z/Ctrl+Y 为快照式撤销重做；
+  · 删除幽灵（已删除块/行内删除片段）渲染为 contenteditable=false 原子岛：
+    可选中、复制、右键，光标不可进入、删除键无效，重渲染时由基线重建；
+  · 修改行无「旧/新」徽标；文字统一正文色，删除仅靠背景+删除线区分。
+URL 参数（无头截图验收用）：
+  view=preview|source|diff   编辑模式
+  theme=paper|sepia|green|dark  width=narrow|standard|wide
+  demoedit=1                 预置编辑态（演示重算后的词级高亮）
+  cflow=1|2                  提交弹层 / 提交完成提示
+  strike=0                   关闭删除线（对照组）
+  tm=1                       重渲染稳定性测试
+-->
+<style>
+/* ============ 应用级 token（对齐 DESIGN.md） ============ */
+:root {
+  --primary: #3b82f6;
+  --app-bg: #fcfdff;
+  --text-primary: #1f2937;
+  --text-secondary: #6b7280;
+  --sidebar-bg: rgba(255, 255, 255, 0.8);
+  --line: rgba(0, 0, 0, 0.07);
+  --font-sans: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  --git-added: #34d399;
+  --git-modified: #38bdf8;
+  --git-deleted: #f43f5e;
+  /* diff 配色：文字统一保持正文色，仅靠背景 + 删除线区分（用户 v2 决策） */
+  --diff-add-block-bg: rgba(52, 211, 153, 0.10);
+  --diff-add-word-bg: rgba(16, 185, 129, 0.22);
+  --diff-del-block-bg: rgba(244, 63, 94, 0.08);
+  --diff-del-word-bg: rgba(244, 63, 94, 0.16);
+  --diff-del-strike: rgba(159, 18, 57, 0.75);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
+html, body { height: 100%; }
+body {
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  background: var(--app-bg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+button { font-family: inherit; border: none; background: none; color: inherit; cursor: pointer; }
+
+/* ============ 原型控制台（不属于产品 UI） ============ */
+.demo-bar {
+  height: 42px; flex: 0 0 auto;
+  display: flex; align-items: center; gap: 14px;
+  padding: 0 14px;
+  background: #111827; color: #e5e7eb;
+  font-size: 12px; z-index: 60;
+}
+.demo-bar .demo-tag {
+  font-size: 10px; padding: 2px 6px; border-radius: 4px;
+  background: #f59e0b; color: #111827; font-weight: 700; letter-spacing: 0.5px;
+}
+.demo-group { display: flex; align-items: center; gap: 4px; }
+.demo-group > span { color: #9ca3af; margin-right: 2px; }
+.demo-group button {
+  font-size: 12px; padding: 3px 9px; border-radius: 6px;
+  color: #d1d5db; border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.demo-group button:hover { background: rgba(255, 255, 255, 0.08); }
+.demo-group button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.demo-note { margin-left: auto; color: #6b7280; font-size: 11px; }
+
+/* ============ 应用外壳 ============ */
+.app-shell { flex: 1; display: flex; min-height: 0; }
+.sidebar {
+  width: 232px; flex: 0 0 auto;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--line);
+  padding: 12px 10px; font-size: 13px; overflow: hidden;
+}
+.sidebar .ws {
+  font-size: 11px; color: var(--text-secondary);
+  padding: 4px 8px 8px; display: flex; align-items: center; gap: 6px;
+}
+.ft-item {
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 8px; border-radius: 6px;
+  color: var(--text-primary); white-space: nowrap;
+}
+.ft-item.active { background: rgba(59, 130, 246, 0.10); color: var(--primary); font-weight: 500; }
+.ft-item .fn { overflow: hidden; text-overflow: ellipsis; }
+.ft-item .mtime { margin-left: auto; font-size: 10px; color: #9ca3af; }
+.ft-sub { padding-left: 18px; }
+.editor-col { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+
+/* ============ 工具栏 ============ */
+.toolbar {
+  height: 48px; flex: 0 0 auto;
+  display: flex; align-items: center; gap: 4px;
+  padding: 0 12px;
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+  position: relative; z-index: 30;
+}
+.tb-btn {
+  width: 32px; height: 32px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 6px; color: var(--text-primary); font-size: 15px; user-select: none;
+}
+.tb-btn:hover { background: rgba(0, 0, 0, 0.05); }
+.tb-btn.dim { opacity: 0.35; }
+.tb-sep { width: 1px; height: 16px; background: rgba(0, 0, 0, 0.1); margin: 0 4px; flex: 0 0 auto; }
+.tb-label {
+  height: 32px; padding: 0 10px;
+  display: flex; align-items: center; gap: 4px;
+  border-radius: 6px; font-size: 14px;
+}
+.tb-label:hover { background: rgba(0, 0, 0, 0.05); }
+.tb-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+/* 分段控件：预览 / 源码 / 版本对比 */
+.seg {
+  display: flex; align-items: center; padding: 2px;
+  background: rgba(0, 0, 0, 0.05); border: 1px solid rgba(0, 0, 0, 0.05);
+  border-radius: 8px;
+}
+.seg button {
+  padding: 4px 10px; border-radius: 6px; font-size: 14px;
+  color: var(--text-secondary); display: flex; align-items: center; gap: 4px;
+}
+.seg button:hover:not(.on) { color: var(--text-primary); }
+.seg button.on {
+  background: #fff; color: var(--primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); font-weight: 500;
+}
+/* ============ 悬浮提交胶囊（不占布局，覆盖画布右上角） ============ */
+.commit-pill {
+  position: absolute;
+  top: 58px; right: 18px;
+  z-index: 35;
+  display: flex; align-items: center; gap: 8px;
+  height: 32px; padding: 0 6px 0 12px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(10px) saturate(150%);
+  border: 1px solid rgba(0, 0, 0, 0.07);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.10);
+  font-size: 12px;
+}
+.commit-pill .cpl-stats {
+  display: flex; gap: 6px;
+  font-family: var(--font-mono); font-size: 11.5px; font-weight: 600;
+}
+.commit-pill .st-add { color: #059669; }
+.commit-pill .st-del { color: #e11d48; }
+.commit-pill .cpl-div { width: 1px; height: 14px; background: rgba(0, 0, 0, 0.09); }
+.commit-pill .cpl-commit {
+  height: 22px; padding: 0 10px;
+  display: flex; align-items: center;
+  border-radius: 9999px; font-size: 12px; font-weight: 600;
+  background: var(--primary); color: #fff;
+}
+.commit-pill .cpl-commit:hover { opacity: 0.9; }
+.commit-pill.hidden { display: none; }
+
+/* ============ 阅读画布与纸张 ============ */
+.canvas { flex: 1; overflow-y: auto; position: relative; background: #f3f5f8; transition: background-color 0.15s; }
+.canvas[data-canvas='sepia'] { background: #f7f1e3; }
+.canvas[data-canvas='green'] { background: #e3edcd; }
+.canvas[data-canvas='dark']  { background: #1e1e1e; }
+.paper {
+  position: relative; margin: 0 auto; width: 100%;
+  max-width: 888px; padding: 24px 84px 80px;
+  background: #fff; min-height: 100%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.03);
+}
+.paper.width-narrow { max-width: 808px; }
+.paper.width-wide { max-width: 1048px; }
+.canvas[data-canvas='sepia'] .paper { background: #fffaf0; color: #3b3026; }
+.canvas[data-canvas='green'] .paper { background: #f2f7e4; }
+.canvas[data-canvas='dark'] .paper {
+  background: #1e1e1e; color: #e4e4e7; box-shadow: none;
+  --text-primary: #e4e4e7;
+  --text-secondary: #a1a1aa;
+  --diff-del-strike: rgba(251, 113, 133, 0.9);
+  --diff-add-block-bg: rgba(52, 211, 153, 0.13);
+  --diff-add-word-bg: rgba(16, 185, 129, 0.30);
+  --diff-del-block-bg: rgba(251, 113, 133, 0.11);
+  --diff-del-word-bg: rgba(251, 113, 133, 0.20);
+}
+.canvas[data-canvas='sepia'] .paper {
+  --diff-add-block-bg: rgba(52, 160, 120, 0.12);
+  --diff-del-block-bg: rgba(220, 70, 90, 0.09);
+}
+.canvas[data-canvas='green'] .paper {
+  --diff-add-block-bg: rgba(22, 163, 120, 0.13);
+  --diff-del-block-bg: rgba(220, 70, 90, 0.09);
+}
+
+/* ============ 文档排版 ============ */
+.doc { font-size: 16px; line-height: 1.75; outline: none; }
+.doc h1 { font-size: 28px; line-height: 1.4; font-weight: 700; margin: 4px 0 20px; letter-spacing: -0.01em; }
+.doc h2 {
+  font-size: 21px; line-height: 1.5; font-weight: 600;
+  margin: 30px 0 12px; padding-bottom: 6px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+}
+.canvas[data-canvas='dark'] .doc h2 { border-bottom-color: rgba(255, 255, 255, 0.1); }
+.doc p { margin: 12px 0; }
+.doc ul { margin: 12px 0; padding-left: 26px; }
+.doc li { margin: 5px 0; }
+.doc blockquote {
+  margin: 14px 0; padding: 2px 0 2px 14px;
+  border-left: 3px solid rgba(0, 0, 0, 0.16);
+  color: var(--text-secondary);
+}
+.canvas[data-canvas='dark'] .doc blockquote { border-left-color: rgba(255, 255, 255, 0.2); }
+.doc table { width: 100%; margin: 14px 0; border-collapse: collapse; font-size: 14px; }
+.doc th, .doc td { border: 1px solid rgba(0, 0, 0, 0.12); padding: 7px 12px; text-align: left; }
+.canvas[data-canvas='dark'] .doc th,
+.canvas[data-canvas='dark'] .doc td { border-color: rgba(255, 255, 255, 0.14); }
+.doc th { background: rgba(0, 0, 0, 0.03); font-weight: 600; }
+.canvas[data-canvas='dark'] .doc th { background: rgba(255, 255, 255, 0.05); }
+.doc pre {
+  margin: 14px 0; padding: 12px 14px; border-radius: 8px;
+  background: #f5f6f8;
+  font-family: var(--font-mono); font-size: 13px; line-height: 1.65;
+  overflow-x: auto;
+}
+.canvas[data-canvas='dark'] .doc pre { background: #252526; }
+
+/* 源码视图 mock */
+.src-view {
+  padding: 20px 26px 80px;
+  font-family: var(--font-mono); font-size: 13px; line-height: 1.8;
+  white-space: pre-wrap; color: var(--text-primary);
+}
+.src-view .ln { color: #9ca3af; display: inline-block; width: 34px; user-select: none; }
+
+/* ============ 块级 gutter 色条 ============ */
+.blk { position: relative; }
+.blk .gbar {
+  position: absolute; top: 2px; bottom: 2px; right: -26px;
+  width: 3px; border-radius: 1px;
+}
+.blk[data-st='added'] > .gbar { background: var(--git-added); }
+.blk[data-st='modified'] > .gbar { background: var(--git-modified); }
+.blk[data-st='deleted'] > .gbar {
+  background: var(--git-deleted);
+  clip-path: polygon(50% 0, 0 100%, 100% 100%);
+  border-radius: 0; top: 0; bottom: auto; height: 5px;
+}
+
+/* 非对比视图：内容级标记全部隐藏 */
+.doc:not(.diff-on) .only-diff { display: none !important; }
+.doc:not(.diff-on) .blk[data-st='deleted'] { display: none; }
+/* 提交完成后基线对齐：gutter 色条一并清零 */
+.doc.committed .blk .gbar { display: none !important; }
+.doc:not(.diff-on) li.li-added, .doc:not(.diff-on) .blk[data-st='added'] > .blk-inner { background: none; }
+.doc:not(.diff-on) tr.tr-deleted, .doc:not(.diff-on) .code-line.cl-del { display: none; }
+.doc:not(.diff-on) tr.tr-added td, .doc:not(.diff-on) .code-line.cl-add { background: none; }
+.doc:not(.diff-on) .frag { background: none !important; text-decoration: none !important; }
+
+/* ============ 内容级 diff 通用件（v2：文字统一正文色） ============ */
+.frag { border-radius: 3px; padding: 0 1px; margin: 0 0.5px; }
+.diff-on .frag-ins { background: var(--diff-add-word-bg); }
+.diff-on .frag-del {
+  background: var(--diff-del-word-bg);
+  text-decoration: line-through;
+  text-decoration-color: var(--diff-del-strike);
+  text-decoration-thickness: 1px;
+}
+.del-frag-inline { display: none; }
+.diff-on .del-frag-inline { display: inline; }
+
+/* 整段新增：淡青底 */
+.diff-on .blk[data-st='added'] > .blk-inner,
+.diff-on li.li-added {
+  background: var(--diff-add-block-bg);
+  border-radius: 6px;
+}
+/* 整段删除：淡红底 + 删除线（文字保持正文色） */
+.diff-on .blk[data-st='deleted'] > .blk-inner {
+  background: var(--diff-del-block-bg);
+  border-radius: 6px;
+}
+.diff-on .blk[data-st='deleted'] .del-body {
+  text-decoration: line-through;
+  text-decoration-color: var(--diff-del-strike);
+  text-decoration-thickness: 1.5px;
+}
+.diff-on li.li-deleted {
+  text-decoration: line-through;
+  text-decoration-color: var(--diff-del-strike);
+  background: var(--diff-del-block-bg);
+  border-radius: 6px;
+}
+
+/* 新增/删除块的外置小角标 */
+.blk-tag {
+  position: absolute; top: -7px; right: -10px;
+  font-size: 10px; line-height: 1; padding: 3px 7px;
+  border-radius: 9999px; font-weight: 600; letter-spacing: 0.5px;
+  user-select: none; z-index: 2;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.blk-tag.del { background: #f43f5e; color: #fff; }
+.blk-tag.add { background: #10b981; color: #fff; }
+
+/* 表格行级删除/新增 */
+.diff-on tr.tr-deleted td {
+  background: var(--diff-del-block-bg);
+  text-decoration: line-through;
+  text-decoration-color: var(--diff-del-strike);
+}
+.diff-on tr.tr-added td { background: var(--diff-add-block-bg); }
+
+/* 代码行级删除/新增 */
+.diff-on .code-line { display: block; padding: 0 6px; border-radius: 4px; }
+.diff-on .code-line.cl-del {
+  background: var(--diff-del-block-bg);
+  text-decoration: line-through;
+  text-decoration-color: var(--diff-del-strike);
+}
+.diff-on .code-line.cl-add { background: var(--diff-add-block-bg); }
+
+/* 偏好：关闭删除线（对照组） */
+.doc.no-strike .frag-del,
+.doc.no-strike .del-body,
+.doc.no-strike li.li-deleted,
+.doc.no-strike tr.tr-deleted td,
+.doc.no-strike .code-line.cl-del {
+  text-decoration: none !important;
+}
+
+/* ============ 编辑中原子岛提示 ============
+ * 幽灵（删除内容）渲染为 contenteditable=false 原子岛：
+ * 可选中、可复制、可右键，但光标不可进入、不可部分删除。
+ * 鼠标悬停时降低不透明度，提示「这不是正文」。 */
+.diff-on [data-atomic] {
+  cursor: default;
+}
+.diff-on [data-atomic]:hover {
+  filter: saturate(0.85);
+}
+
+/* ============ 提交弹层与完成提示 ============ */
+.commit-pop {
+  position: absolute;
+  top: 96px; right: 18px;
+  width: 390px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  box-shadow: 0 12px 36px rgba(15, 23, 42, 0.18), inset 0 0 0 1px rgba(0, 0, 0, 0.04);
+  border-radius: 12px;
+  padding: 14px;
+  display: none;
+  z-index: 55;
+}
+.commit-pop.open { display: block; }
+.commit-pop .cp-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+.commit-pop .cp-label { font-size: 11px; color: var(--text-secondary); margin: 8px 0 4px; }
+.commit-pop .cp-msg {
+  width: 100%;
+  font-family: var(--font-mono); font-size: 12px;
+  padding: 7px 9px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.02);
+  color: var(--text-primary);
+  outline: none;
+}
+.commit-pop .cp-msg:focus { border-color: rgba(59, 130, 246, 0.5); }
+.commit-pop .cp-file {
+  font-size: 12px; color: var(--text-secondary);
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px;
+  background: rgba(0, 0, 0, 0.03);
+  border-radius: 6px;
+}
+.commit-pop .cp-file .fn { font-weight: 500; color: var(--text-primary); }
+.commit-pop .cp-scope {
+  font-size: 11px; color: #b45309;
+  display: flex; align-items: flex-start; gap: 5px;
+  padding: 6px 8px; margin-top: 6px;
+  background: rgba(245, 158, 11, 0.08);
+  border-radius: 6px; line-height: 1.5;
+}
+.commit-pop .cp-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.commit-pop .cp-cancel {
+  height: 30px; padding: 0 14px; border-radius: 7px;
+  font-size: 13px; color: var(--text-secondary);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: rgba(255, 255, 255, 0.8);
+}
+.commit-pop .cp-ok {
+  height: 30px; padding: 0 16px; border-radius: 7px;
+  font-size: 13px; font-weight: 600;
+  background: var(--primary); color: #fff;
+}
+
+.commit-toast {
+  position: absolute;
+  top: 96px; right: 18px;
+  z-index: 56;
+  background: rgba(236, 253, 245, 0.97);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #065f46;
+  font-size: 12.5px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  display: none;
+  align-items: center; gap: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+.commit-toast.show { display: flex; }
+.commit-toast .h { font-family: var(--font-mono); font-size: 11px; color: #059669; font-weight: 600; }
+
+/* 原型脚注 */
+.proto-notes {
+  margin: 36px 0 8px; padding: 14px 16px;
+  border: 1px dashed rgba(245, 158, 11, 0.5);
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.05);
+  font-size: 12.5px; line-height: 1.8; color: #92600a;
+}
+.canvas[data-canvas='dark'] .proto-notes { color: #d8a94e; }
+.proto-notes b { font-weight: 600; }
+</style>
+</head>
+<body>
+<!-- 原型控制台：非产品 UI -->
+<div class="demo-bar">
+  <span class="demo-tag">原型控制台</span>
+  <div class="demo-group" id="grp-view">
+    <span>编辑模式</span>
+    <button data-view="preview">预览</button>
+    <button data-view="source">源码</button>
+    <button data-view="diff">版本对比</button>
+  </div>
+  <div class="demo-group" id="grp-theme">
+    <span>主题</span>
+    <button data-theme="paper">纸白</button>
+    <button data-theme="sepia">羊皮纸</button>
+    <button data-theme="green">豆沙绿</button>
+    <button data-theme="dark">暗黑</button>
+  </div>
+  <div class="demo-group" id="grp-width">
+    <span>宽度</span>
+    <button data-width="narrow">窄</button>
+    <button data-width="standard">标准</button>
+    <button data-width="wide">宽</button>
+  </div>
+  <div class="demo-group" id="grp-strike">
+    <span>删除线</span>
+    <button data-strike="1">开</button>
+    <button data-strike="0">关</button>
+  </div>
+  <span class="demo-note">v5 · 仅内联 · 基线固定 HEAD · 停顿 0.7s 实时重算</span>
+</div>
+
+<div class="app-shell">
+  <div class="sidebar">
+    <div class="ws">📁 multichat-docs</div>
+    <div class="ft-item"><span>📄</span><span class="fn">产品路线图.md</span><span class="mtime">周二</span></div>
+    <div class="ft-item active"><span>📄</span><span class="fn">文档对比功能设计.md</span><span class="mtime">刚刚</span></div>
+    <div class="ft-item ft-sub"><span>📄</span><span class="fn">竞品调研笔记.md</span><span class="mtime">昨天</span></div>
+    <div class="ft-item ft-sub"><span>📄</span><span class="fn">发布检查清单.md</span><span class="mtime">3 天前</span></div>
+    <div class="ft-item"><span>📄</span><span class="fn">用户反馈汇总.md</span><span class="mtime">上周</span></div>
+    <div class="ft-item"><span>📄</span><span class="fn">README.md</span><span class="mtime">上月</span></div>
+  </div>
+
+  <div class="editor-col">
+    <div class="toolbar" id="toolbar">
+      <span class="tb-btn dim">↩</span>
+      <span class="tb-btn dim">↪</span>
+      <span class="tb-sep"></span>
+      <span class="tb-label">正文段落 ▾</span>
+      <span class="tb-sep"></span>
+      <span class="tb-btn"><b>B</b></span>
+      <span class="tb-btn"><i>I</i></span>
+      <span class="tb-btn"><u>U</u></span>
+      <span class="tb-sep"></span>
+      <span class="tb-btn">🔗</span>
+      <span class="tb-btn">🖼</span>
+      <span class="tb-btn">∑</span>
+      <div class="tb-right">
+        <div class="seg" id="seg">
+          <button data-view="preview">预览</button>
+          <button data-view="source">源码</button>
+          <button data-view="diff">版本对比</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 悬浮提交胶囊：覆盖在画布右上角，不占布局 -->
+    <div class="commit-pill" id="commit-pill">
+      <span class="cpl-stats"><span class="st-add">+18</span><span class="st-del">−7</span></span>
+      <span class="cpl-div"></span>
+      <button class="cpl-commit" id="cp-commit">提交</button>
+    </div>
+
+    <!-- 提交弹层 -->
+    <div class="commit-pop" id="commit-pop">
+      <div class="cp-title">✓ 提交当前文件</div>
+      <div class="cp-label">提交信息（自动生成，可修改）</div>
+      <input class="cp-msg" id="cp-msg" value="文档对比功能设计.md 2026-11-28 16:35">
+      <div class="cp-label">提交范围</div>
+      <div class="cp-file">📄 <span class="fn">文档对比功能设计.md</span><span>仅此文件，不影响工作区其他改动</span></div>
+      <div class="cp-scope">⚠ 现有 gitService.commit 为全量提交（add -A），单文件提交需实现路径级 add + commit -- &lt;path&gt;，此处展示目标交互。</div>
+      <div class="cp-actions">
+        <button class="cp-cancel" id="cp-cancel">取消</button>
+        <button class="cp-ok" id="cp-ok">提交</button>
+      </div>
+    </div>
+
+    <!-- 提交完成提示 -->
+    <div class="commit-toast" id="commit-toast">
+      <span>✓ 已提交</span>
+      <span class="h">f7a8b9c</span>
+      <span>文档对比功能设计.md 2026-11-28 16:35</span>
+    </div>
+
+    <div class="canvas" id="canvas" data-canvas="paper">
+      <div class="paper width-standard" id="paper">
+        <div class="doc diff-on" id="doc" contenteditable="false" spellcheck="false"></div>
+        <div class="src-view" id="src-view" style="display:none"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+window.addEventListener('error', function (e) {
+  var el = document.createElement('div');
+  el.style.cssText = 'position:fixed;top:48px;left:250px;z-index:999;background:#dc2626;color:#fff;padding:10px 14px;font:13px/1.5 monospace;border-radius:8px;white-space:pre-wrap;max-width:70%';
+  el.textContent = 'JS ERROR: ' + e.message + ' @line ' + e.lineno;
+  document.body.appendChild(el);
+});
+(function () {
+  'use strict';
+
+  /* ============================================================
+   * 数据模型：槽位对齐 {o, n}
+   * 基线固定为最近一次提交（HEAD），不可选——
+   * 用户的核心诉求就是「看本次改动是否得当」。
+   * ============================================================ */
+  function buildBlocks() {
+    var recentOnly = true;
+    var blocks = [];
+
+    blocks.push({ type: 'h1', status: 'clean', segs: [{ o: '工作台文档对比功能设计说明', n: '工作台文档对比功能设计说明' }] });
+    blocks.push({ type: 'p', status: 'clean', segs: [
+      { o: '本文档定义 Markdown 预览模式下「变更对比」的呈现方案，覆盖删除内容的可视化与修改内容的前后对照，目标是在不打断阅读流的前提下，让作者快速确认 AI 或协作方对文档做了哪些改动。', n: '本文档定义 Markdown 预览模式下「变更对比」的呈现方案，覆盖删除内容的可视化与修改内容的前后对照，目标是在不打断阅读流的前提下，让作者快速确认 AI 或协作方对文档做了哪些改动。' }
+    ]});
+
+    blocks.push({ type: 'h2', status: 'clean', segs: [{ o: '背景与动机', n: '背景与动机' }] });
+
+    if (recentOnly) {
+      blocks.push({ type: 'p', status: 'modified', segs: [
+        { o: '调研覆盖 GitHub、GitLab、VS Code、Google Docs 与 Word 五款工具，样本用户 ', n: '调研覆盖 GitHub、GitLab、VS Code、Google Docs 与 Word 五款工具，样本用户 ' },
+        { o: '12', n: '27' },
+        { o: ' 人。', n: ' 人。' }
+      ]});
+      blocks.push({ type: 'p', status: 'modified', segs: [
+        { o: '当前的变更提示只有右侧的', n: '当前的变更提示只有右侧的' },
+        { o: '三条彩色小竖条', n: '几条纤细的色条' },
+        { o: '，用户无法得知', n: '，用户无法得知' },
+        { o: '具体改了什么', n: '改动的具体内容' },
+        { o: '，更看不到', n: '，更看不到' },
+        { o: '被删掉的内容', n: '被删除的文字' },
+        { o: '。', n: '。' }
+      ]});
+    } else {
+      blocks.push({ type: 'p', status: 'modified', segs: [
+        { o: '当前的变更提示只有右侧的', n: '当前的变更提示只有右侧的' },
+        { o: '三条彩色小竖条', n: '几条纤细的色条' },
+        { o: '，用户无法得知', n: '，用户无法得知' },
+        { o: '具体改了什么', n: '改动的具体内容' },
+        { o: '，更看不到', n: '，更看不到' },
+        { o: '被删掉的内容', n: '被删除的文字' },
+        { o: '。在', n: '。在' },
+        { o: '每日', n: '上周' },
+        { o: '构建的版本中，曾有测试同学反馈', n: '构建的版本中，曾有测试同学反馈' },
+        { o: '误删两段文字后毫无察觉', n: '误删两段文字后数小时才察觉' },
+        { o: '，最终不得不回滚', n: '，最终不得不回滚' },
+        { o: '整篇文档', n: '全部改动' },
+        { o: '。', n: '。' }
+      ]});
+      blocks.push({ type: 'p', status: 'modified', segs: [
+        { o: '调研覆盖 GitHub、GitLab、VS Code、Google Docs 与 Word 五款工具，样本用户 ', n: '调研覆盖 GitHub、GitLab、VS Code、Google Docs 与 Word 五款工具，样本用户 ' },
+        { o: '12', n: '27' },
+        { o: ' 人。', n: ' 人。' }
+      ]});
+    }
+
+    blocks.push({ type: 'h2', status: 'clean', segs: [{ o: '方案对比', n: '方案对比' }] });
+
+    blocks.push({ type: 'ul', status: 'clean', items: [
+      { status: 'clean', segs: [{ o: '内联修订：删除内容就地保留、新增内容正常流入正文，阅读顺序不被打断。', n: '内联修订：删除内容就地保留、新增内容正常流入正文，阅读顺序不被打断。' }] },
+      { status: 'modified', segs: [
+        { o: '上下堆叠：旧行在上、新行在下逐段排列，', n: '上下堆叠：旧行在上、新行在下逐段排列，' },
+        { o: '占用纵向空间较多', n: '结构最接近 VS Code 的内联差异视图' }
+      ]},
+      { status: 'modified', segs: [
+        { o: '左右双栏：左旧右新并排对照，', n: '左右双栏：左旧右新并排对照，' },
+        { o: '适合宽屏', n: '栏宽减半后长句频繁折行' },
+        { o: '。', n: '。' }
+      ]},
+      { status: 'deleted', segs: [{ o: '弹窗对比：点击标记后弹出浮层查看原文，因打断心流已在初筛中淘汰。', n: null }] },
+      { status: 'added', segs: [{ o: null, n: '纯新增内容在三种模式下表现一致：就地以淡青底色流入正文。' }] },
+      { status: 'clean', segs: [{ o: '三种模式共享同一套词级高亮数据，切换零成本。', n: '三种模式共享同一套词级高亮数据，切换零成本。' }] }
+    ]});
+
+    if (!recentOnly) {
+      blocks.push({ type: 'p', status: 'added', segs: [
+        { o: null, n: '结论先行：对于以文字为主的 Markdown 文档，内联修订在信息密度、阅读连贯性与窄宽适配三个维度上均优于双栏对照；双栏更适合表格化、字段化的短文本。' }
+      ]});
+      blocks.push({ type: 'h2', status: 'deleted', segs: [{ o: '已废弃的初版思路', n: null }] });
+      blocks.push({ type: 'p', status: 'deleted', segs: [
+        { o: '初版方案曾考虑仅在悬浮提示中展示修改前内容，不做任何正文内的视觉标记。该思路因「发现成本高、无法纵览全文改动」在评审中被否决，此节保留作为决策记录。', n: null }
+      ]});
+      blocks.push({ type: 'p', status: 'deleted', segs: [
+        { o: '另有一个更早的提案是直接复用 GitHub 的源码级 diff 视图，但该方案要求用户阅读 Markdown 原始标记，与预览模式的产品定位冲突。', n: null }
+      ]});
+    }
+
+    blocks.push({ type: 'h2', status: 'clean', segs: [{ o: '业界工具横评', n: '业界工具横评' }] });
+
+    blocks.push({ type: 'table', status: 'clean',
+      head: [[{ o: '工具', n: '工具' }], [{ o: '默认模式', n: '默认模式' }], [{ o: '词级高亮', n: '词级高亮' }], [{ o: '备注', n: '备注' }]],
+      rows: [
+        { status: 'clean', cells: [
+          [{ o: 'GitHub', n: 'GitHub' }], [{ o: '内联', n: '内联' }],
+          { status: 'modified', segs: [{ o: '行级', n: '字符级' }] },
+          [{ o: 'rich diff 仅渲染视图', n: 'rich diff 仅渲染视图' }]
+        ]},
+        { status: 'clean', cells: [
+          [{ o: 'GitLab', n: 'GitLab' }], [{ o: '内联', n: '内联' }], [{ o: '词级', n: '词级' }], [{ o: '可切并排', n: '可切并排' }]
+        ]},
+        recentOnly
+          ? { status: 'clean', cells: [[{ o: 'VS Code', n: 'VS Code' }], [{ o: '并排', n: '并排' }], [{ o: '词级', n: '词级' }], [{ o: '内联模式为堆叠', n: '内联模式为堆叠' }]] }
+          : { status: 'added', cells: [[{ o: 'VS Code', n: 'VS Code' }], [{ o: '并排', n: '并排' }], [{ o: '词级', n: '词级' }], [{ o: '内联模式为堆叠', n: '内联模式为堆叠' }]] },
+        { status: 'clean', cells: [
+          [{ o: 'Google Docs', n: 'Google Docs' }], [{ o: '内联修订', n: '内联修订' }], [{ o: '词级', n: '词级' }], [{ o: '建议模式', n: '建议模式' }]
+        ]}
+      ]
+    });
+
+    if (!recentOnly) {
+      blocks.push({ type: 'h2', status: 'clean', segs: [{ o: '配置示例', n: '配置示例' }] });
+      blocks.push({ type: 'code', status: 'modified', lines: [
+        { status: 'clean', text: '{' },
+        { status: 'clean', text: '  "diff": {' },
+        { status: 'modified', old: '    "mode": "split",', new: '    "mode": "inline",' },
+        { status: 'deleted', text: '    "debug": true,' },
+        { status: 'added', text: '    "wordLevel": true,' },
+        { status: 'clean', text: '    "theme": "auto"' },
+        { status: 'clean', text: '  }' },
+        { status: 'clean', text: '}' }
+      ]});
+      blocks.push({ type: 'blockquote', status: 'modified', segs: [
+        { o: '评审结论：', n: '评审结论：' },
+        { o: '方案暂缓，待补充更多样本后再议。', n: '采用内联修订作为默认，双栏作为宽屏可选模式。' }
+      ]});
+      blocks.push({ type: 'h2', status: 'added', segs: [{ o: null, n: '后续计划' }] });
+      blocks.push({ type: 'p', status: 'added', segs: [
+        { o: null, n: '下一迭代将验证大文档下的渲染性能，并评估「仅显示变更区块」的聚焦模式是否需要纳入对比开关。' }
+      ]});
+    }
+
+    return blocks;
+  }
+
+  /* ============================================================
+   * 渲染器
+   * ============================================================ */
+  function esc(text) {
+    return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  /* ============================================================
+   * 词级 diff 引擎（与实现期同构的简化版）
+   * 分词：拉丁字母/数字/下划线连续成词，CJK 逐字，空白独立成 token。
+   * 对齐：LCS 动态规划 + 回溯，输出槽位对齐的 {o, n} 片段序列。
+   * ============================================================ */
+  function tokenizeWords(text) {
+    var re = /[A-Za-z0-9_]+|\s+|[^\sA-Za-z0-9_]/g;
+    var out = [];
+    var m;
+    while ((m = re.exec(text)) !== null) out.push(m[0]);
+    return out;
+  }
+
+  function diffWords(oldText, newText) {
+    var a = tokenizeWords(oldText);
+    var b = tokenizeWords(newText);
+    var n = a.length;
+    var m = b.length;
+    var width = n + 1;
+    var dp = new Int32Array(width * (m + 1));
+    var i, j;
+    for (i = n - 1; i >= 0; i--) {
+      for (j = m - 1; j >= 0; j--) {
+        dp[i * width + j] = a[i] === b[j]
+          ? dp[(i + 1) * width + (j + 1)] + 1
+          : Math.max(dp[(i + 1) * width + j], dp[i * width + (j + 1)]);
+      }
+    }
+    var segs = [];
+    var open = { o: '', n: '' };
+    var eq = false;
+    function push() {
+      if (!eq || open.o !== '' || open.n !== '') segs.push({ o: open.o, n: open.n });
+      open = { o: '', n: '' };
+    }
+    i = 0; j = 0;
+    while (i < n && j < m) {
+      if (a[i] === b[j]) {
+        if (!eq) { push(); eq = true; }
+        open.o += a[i]; open.n += b[j];
+        i++; j++;
+      } else if (dp[(i + 1) * width + j] >= dp[i * width + (j + 1)]) {
+        if (eq) { push(); eq = false; }
+        open.o += a[i];
+        i++;
+      } else {
+        if (eq) { push(); eq = false; }
+        open.n += b[j];
+        j++;
+      }
+    }
+    while (i < n) { if (eq) { push(); eq = false; } open.o += a[i]; i++; }
+    while (j < m) { if (eq) { push(); eq = false; } open.n += b[j]; j++; }
+    push();
+    return cleanupDiff(segs);
+  }
+
+  /* 边界清理（diff 实现标配后处理）：
+   * 原始 LCS 回溯只保证「编辑数最少」，不保证差异边界落在阅读上合理的位置——
+   * 重复字串下会把替换拆成「插入在前、删除在后」的交错碎片，无法阅读。
+   * 1) 把相邻的「纯插入 + 纯删除」合并为替换对（旧文在前、新文在后）；
+   * 2) 把差异段尾部与后续相等段前缀相同的 token 循环右移（shift 收敛）。 */
+  function cleanupDiff(segs) {
+    function mergePairs(list) {
+      var out = [];
+      var i = 0;
+      while (i < list.length) {
+        var cur = list[i];
+        var isDiff = cur.o !== cur.n;
+        if (isDiff && cur.o !== '' && cur.n === '' && i + 1 < list.length) {
+          var nxt = list[i + 1];
+          if (nxt.o !== nxt.n && nxt.o === '' && nxt.n !== '') {
+            out.push({ o: cur.o, n: nxt.n });
+            i += 2;
+            continue;
+          }
+        }
+        if (isDiff && cur.n !== '' && cur.o === '' && i + 1 < list.length) {
+          var nxt2 = list[i + 1];
+          if (nxt2.o !== nxt2.n && nxt2.o !== '' && nxt2.n === '') {
+            out.push({ o: nxt2.o, n: cur.n });
+            i += 2;
+            continue;
+          }
+        }
+        out.push(cur);
+        i++;
+      }
+      return out;
+    }
+    var shifted = true;
+    var guard = 0;
+    var cur = segs;
+    while (shifted && guard++ < 60) {
+      shifted = false;
+      for (var i = 0; i + 1 < cur.length; i++) {
+        var d = cur[i];
+        var e = cur[i + 1];
+        var dIsDiff = d.o !== d.n;
+        var eIsEq = e.o === e.n;
+        if (!dIsDiff || !eIsEq || e.o === '') continue;
+        var t = null;
+        if (d.o !== '' && d.o.slice(-e.o.length) === e.o) t = 'o';
+        else if (d.n !== '' && d.n.slice(-e.n.length) === e.n) t = 'n';
+        if (!t) continue;
+        d[t] = d[t].slice(0, d[t].length - e.o.length) + (t === 'o' ? '' : '');
+        d[t] = d[t].slice(0, d[t].length);
+        // 从尾部移除 e.o，把 e 整体右移：新的差异在 e 之后重新出现
+        var moved = { o: e.o, n: '' };
+        if (t === 'n') moved = { o: '', n: e.n };
+        var rest = [];
+        if (d.o !== '' || d.n !== '') rest.push(d);
+        rest.push({ o: e.o, n: e.n });
+        if (i + 2 < cur.length) {
+          var after = cur[i + 2];
+          if (after.o !== after.n) {
+            var merged = { o: moved.o + after.o, n: moved.n + after.n };
+            rest.push(merged);
+            cur = cur.slice(0, i).concat(rest, cur.slice(i + 3));
+          } else {
+            rest.push(moved);
+            cur = cur.slice(0, i).concat(rest, cur.slice(i + 2));
+          }
+        } else {
+          rest.push(moved);
+          cur = cur.slice(0, i).concat(rest);
+        }
+        shifted = true;
+        break;
+      }
+      cur = mergePairs(cur.filter(function (s) { return s.o !== '' || s.n !== ''; }));
+    }
+    return mergePairs(cur.filter(function (s) { return s.o !== '' || s.n !== ''; }));
+  }
+
+  function renderNewSegs(segs) {
+    return segs.map(function (s) {
+      return s.n == null ? '' : esc(s.n);
+    }).join('');
+  }
+
+  function renderOldSegs(segs) {
+    return segs.map(function (s) {
+      return s.o == null ? '' : esc(s.o);
+    }).join('');
+  }
+
+  function renderInlineMerged(segs) {
+    return segs.map(function (s) {
+      if (s.o === s.n) return esc(s.n == null ? '' : s.n);
+      var out = '';
+      if (s.o != null) out += '<span class="frag frag-del del-frag-inline" contenteditable="false" data-atomic>' + esc(s.o) + '</span>';
+      if (s.n != null) out += '<span class="frag frag-ins">' + esc(s.n) + '</span>';
+      return out;
+    }).join('');
+  }
+
+  function gbar(status) {
+    return status === 'clean' ? '' : '<span class="gbar"></span>';
+  }
+
+  function modifiedInner(block) {
+    var inline = '<span class="live-text">' + renderInlineMerged(block.segs) + '</span>';
+    return inline;
+  }
+
+  function renderBlock(block) {
+    var st = block.status;
+    var u = block.uid ? ' data-u="' + block.uid + '"' : '';
+
+    if (block.type === 'h1') {
+      if (st === 'modified') {
+        return '<div class="blk" data-st="modified">' + gbar(st) +
+          '<h1' + u + '>' + modifiedInner(block) + '</h1></div>';
+      }
+      return '<h1' + u + '>' + renderNewSegs(block.segs) + '</h1>';
+    }
+    if (block.type === 'h2') {
+      if (st === 'deleted') {
+        return '<div class="blk" data-st="deleted">' + gbar(st) +
+          '<div class="blk-inner" contenteditable="false" data-atomic><span class="blk-tag del only-diff">已删除</span>' +
+          '<h2 class="del-body">' + renderOldSegs(block.segs) + '</h2></div></div>';
+      }
+      if (st === 'added') {
+        return '<div class="blk" data-st="added">' + gbar(st) +
+          '<div class="blk-inner"><span class="blk-tag add only-diff">新增</span>' +
+          '<h2' + u + '>' + renderNewSegs(block.segs) + '</h2></div></div>';
+      }
+      if (st === 'modified') {
+        return '<div class="blk" data-st="modified">' + gbar(st) +
+          '<h2' + u + '>' + modifiedInner(block) + '</h2></div>';
+      }
+      return '<h2' + u + '>' + renderNewSegs(block.segs) + '</h2>';
+    }
+    if (block.type === 'p') {
+      if (st === 'deleted') {
+        return '<div class="blk" data-st="deleted">' + gbar(st) +
+          '<div class="blk-inner" contenteditable="false" data-atomic><span class="blk-tag del only-diff">已删除</span>' +
+          '<p class="del-body">' + renderOldSegs(block.segs) + '</p></div></div>';
+      }
+      if (st === 'added') {
+        return '<div class="blk" data-st="added">' + gbar(st) +
+          '<div class="blk-inner"><span class="blk-tag add only-diff">新增</span>' +
+          '<p' + u + '>' + renderNewSegs(block.segs) + '</p></div></div>';
+      }
+      if (st === 'modified') {
+        return '<div class="blk" data-st="modified">' + gbar(st) +
+          '<p' + u + '>' + modifiedInner(block) + '</p></div>';
+      }
+      return '<p' + u + '>' + renderNewSegs(block.segs) + '</p>';
+    }
+    if (block.type === 'ul') {
+      var hasMod = block.items.some(function (i) { return i.status !== 'clean'; });
+      var items = block.items.map(function (item) {
+        var iu = item.uid ? ' data-u="' + item.uid + '"' : '';
+        if (item.status === 'deleted') {
+          return '<li class="li-deleted only-diff" contenteditable="false" data-atomic>' + renderOldSegs(item.segs) + '</li>';
+        }
+        if (item.status === 'added') {
+          return '<li class="li-added"' + iu + '>' + renderNewSegs(item.segs) + '</li>';
+        }
+        if (item.status === 'modified') {
+          return '<li' + iu + '>' + modifiedInner(item) + '</li>';
+        }
+        return '<li' + iu + '>' + renderNewSegs(item.segs) + '</li>';
+      }).join('');
+      return '<div class="blk" data-st="' + (hasMod ? 'modified' : 'clean') + '">' +
+        (hasMod ? gbar('modified') : '') + '<ul>' + items + '</ul></div>';
+    }
+    if (block.type === 'table') {
+      var thead = '<tr>' + block.head.map(function (h) {
+        return '<th>' + renderNewSegs(h) + '</th>';
+      }).join('') + '</tr>';
+      var tbody = block.rows.map(function (row) {
+        var rowCls = row.status === 'deleted'
+          ? ' class="tr-deleted" contenteditable="false" data-atomic'
+          : row.status === 'added' ? ' class="tr-added"' : '';
+        var cells = row.cells.map(function (cell) {
+          if (cell && cell.status === 'modified') {
+            return '<td' + (cell.uid ? ' data-u="' + cell.uid + '"' : '') + '>' + renderInlineMerged(cell.segs) + '</td>';
+          }
+          return '<td' + (cell && cell.uid ? ' data-u="' + cell.uid + '"' : '') + '>' + renderNewSegs(cell && cell.segs ? cell.segs : cell) + '</td>';
+        }).join('');
+        return '<tr' + rowCls + '>' + cells + '</tr>';
+      }).join('');
+      return '<div class="blk" data-st="modified">' + gbar('modified') +
+        '<table>' + thead + tbody + '</table></div>';
+    }
+    if (block.type === 'code') {
+      var lines = block.lines.map(function (line) {
+        if (line.status === 'deleted') {
+          return '<span class="code-line cl-del only-diff" contenteditable="false" data-atomic>' + esc(line.text) + '</span>';
+        }
+        if (line.status === 'added') {
+          return '<span class="code-line cl-add">' + esc(line.text) + '</span>';
+        }
+        if (line.status === 'modified') {
+          return '<span class="code-line cl-del del-frag-inline" contenteditable="false" data-atomic>' + esc(line.old) + '</span>' +
+                 '<span class="code-line cl-add">' + esc(line.new) + '</span>';
+        }
+        return '<span class="code-line">' + esc(line.text) + '</span>';
+      }).join('');
+      return '<div class="blk" data-st="modified">' + gbar('modified') +
+        '<pre><code>' + lines + '</code></pre></div>';
+    }
+    if (block.type === 'blockquote') {
+      if (st === 'modified') {
+        return '<div class="blk" data-st="modified">' + gbar(st) +
+          '<blockquote' + u + '>' + modifiedInner(block) + '</blockquote></div>';
+      }
+      return '<blockquote' + u + '>' + renderNewSegs(block.segs) + '</blockquote>';
+    }
+    return '';
+  }
+
+  /* ============================================================
+   * 编辑单元注册与实时重算
+   *
+   * 每个可编辑的最小文本单位（段落/标题/列表项/表格单元格/引用）
+   * 有稳定 uid 与基线文本；用户的实时编辑保存在 UNITS[uid].text，
+   * 渲染时若存在实时文本则用 diffWords(基线, 实时) 重算词级片段。
+   * 这复刻了实现期「编辑器真实文本 ↔ git 基线」的关系。
+   * ============================================================ */
+  var UNITS = {};
+  var PREEDIT = {};
+
+  function segsText(segs, key) {
+    return segs.map(function (s) { return s[key] == null ? '' : s[key]; }).join('');
+  }
+
+  function segsAllEqual(segs) {
+    return segs.every(function (s) { return s.o === s.n; });
+  }
+
+  function registerUnit(host, uid, isAdded) {
+    if (!host || !host.segs) return;
+    host.uid = uid;
+    if (!UNITS[uid]) {
+      UNITS[uid] = { base: segsText(host.segs, 'o'), text: null };
+    }
+    var unit = UNITS[uid];
+    if (PREEDIT[uid] != null && unit.text == null) unit.text = PREEDIT[uid];
+    if (unit.text != null && unit.text !== unit.base) {
+      host.segs = diffWords(unit.base, unit.text);
+    }
+    if (isAdded || unit.base === '') {
+      host.status = 'added';
+    } else if (segsAllEqual(host.segs)) {
+      host.status = 'clean';
+    } else if (host.status !== 'deleted') {
+      host.status = 'modified';
+    }
+  }
+
+  function prepareUnits(blocks) {
+    blocks.forEach(function (block, bi) {
+      if (block.type === 'ul') {
+        block.items.forEach(function (item, ii) {
+          if (item.status !== 'deleted') registerUnit(item, 'b' + bi + 'i' + ii, item.status === 'added');
+        });
+        var anyDiff = block.items.some(function (i) { return i.status !== 'clean'; });
+        block.status = anyDiff ? 'modified' : 'clean';
+        return;
+      }
+      if (block.type === 'table') {
+        block.rows.forEach(function (row, ri) {
+          row.cells.forEach(function (cell, ci) {
+            if (!cell) return;
+            if (Array.isArray(cell)) {
+              var host = {
+                segs: cell.reduce(function (acc, x) {
+                  return acc.concat(Array.isArray(x) ? x : [x]);
+                }, [])
+              };
+              registerUnit(host, 'b' + bi + 'r' + ri + 'c' + ci, row.status === 'added');
+              row.cells[ci] = host;
+            } else if (cell.segs) {
+              registerUnit(cell, 'b' + bi + 'r' + ri + 'c' + ci, row.status === 'added');
+            }
+          });
+        });
+        return;
+      }
+      if (block.type === 'code') return;
+      if (block.status === 'deleted') return;
+      registerUnit(block, 'b' + bi, block.status === 'added');
+    });
+  }
+
+  /* ---------- 文本提取：剔除原子岛（幽灵）后的真实编辑文本 ---------- */
+  function normText(t) {
+    return t.replace(/ /g, ' ');
+  }
+
+  function isAtomic(node) {
+    var el = node.nodeType === 1 ? node : node.parentElement;
+    return !!(el && el.closest('[contenteditable="false"], [data-atomic]'));
+  }
+
+  function extractText(el) {
+    var out = '';
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        return isAtomic(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var node;
+    while ((node = walker.nextNode())) out += node.nodeValue;
+    return normText(out);
+  }
+
+  /* ---------- 光标测量/恢复：以「真实文本偏移」为锚 ---------- */
+  function caretInfo(unitEl) {
+    var sel = window.getSelection();
+    if (!sel.rangeCount) return null;
+    var range = sel.getRangeAt(0);
+    if (!unitEl.contains(range.endContainer) && range.endContainer !== unitEl) return null;
+    var endNode = range.endContainer;
+    var endOff = range.endOffset;
+    if (endNode.nodeType === 1) {
+      var kids = endNode.childNodes;
+      if (endOff < kids.length) {
+        endNode = kids[endOff];
+        endOff = 0;
+      } else {
+        endNode = kids[kids.length - 1] || endNode;
+        endOff = endNode.nodeType === 3 ? endNode.nodeValue.length : 0;
+      }
+    }
+    var total = 0;
+    var caret = null;
+    var walker = document.createTreeWalker(unitEl, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        return isAtomic(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var node;
+    while ((node = walker.nextNode())) {
+      var len = node.nodeValue.length;
+      if (caret == null) {
+        if (node === endNode) {
+          caret = total + endOff;
+        } else {
+          var r = document.createRange();
+          r.selectNodeContents(node);
+          try {
+            if (r.compareBoundaryPoints(Range.END_TO_START, range) > 0) caret = total;
+          } catch (err) { /* 跨节点比较失败时按顺序累计即可 */ }
+        }
+      }
+      total += len;
+    }
+    if (caret == null) caret = total;
+    return { caret: caret, total: total };
+  }
+
+  function restoreCaret(unitEl, targetOffset) {
+    var walker = document.createTreeWalker(unitEl, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        return isAtomic(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var node;
+    var acc = 0;
+    var last = null;
+    while ((node = walker.nextNode())) {
+      last = node;
+      var len = node.nodeValue.length;
+      if (acc + len >= targetOffset) {
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        var range = document.createRange();
+        range.setStart(node, Math.min(len, targetOffset - acc));
+        range.collapse(true);
+        sel.addRange(range);
+        return;
+      }
+      acc += len;
+    }
+    if (last) {
+      var sel2 = window.getSelection();
+      sel2.removeAllRanges();
+      var r2 = document.createRange();
+      r2.setStart(last, last.nodeValue.length);
+      r2.collapse(true);
+      sel2.addRange(r2);
+    }
+  }
+
+  /* ---------- 快照式撤销栈（原型级；实现期由 Lexical 接管） ---------- */
+  var undoStack = [];
+  var redoStack = [];
+  var pendingSnap = null;
+
+  function captureState() {
+    var snap = {};
+    Object.keys(UNITS).forEach(function (k) {
+      snap[k] = { text: UNITS[k].text };
+    });
+    return snap;
+  }
+
+  function restoreState(snap) {
+    Object.keys(UNITS).forEach(function (k) {
+      UNITS[k].text = snap[k] ? snap[k].text : null;
+    });
+  }
+
+  /* ---------- 输入调度：防抖实时重算 ---------- */
+  var dirtyEls = {};
+  var lastUid = null;
+  var lastCaret = 0;
+  var debounceTimer = null;
+
+  function scheduleRecompute() {
+    var doc = document.getElementById('doc');
+    if (state.view !== 'diff' || state.committed) return;
+    var sel = window.getSelection();
+    if (!sel.rangeCount) return;
+    var anchorNode = sel.anchorNode;
+    var hostEl = anchorNode && anchorNode.nodeType === 1 ? anchorNode : anchorNode && anchorNode.parentElement;
+    if (!hostEl) return;
+    var unitEl = hostEl.closest('[data-u]');
+    if (!unitEl) return;
+    var uid = unitEl.getAttribute('data-u');
+    dirtyEls[uid] = unitEl;
+    lastUid = uid;
+    var info = caretInfo(unitEl);
+    lastCaret = info ? info.caret : 0;
+    if (!pendingSnap) pendingSnap = captureState();
+    redoStack.length = 0;
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(function () {
+      Object.keys(dirtyEls).forEach(function (key) {
+        var el = dirtyEls[key];
+        if (el.isConnected && UNITS[key]) UNITS[key].text = extractText(el);
+      });
+      dirtyEls = {};
+      undoStack.push(pendingSnap);
+      pendingSnap = null;
+      if (undoStack.length > 200) undoStack.shift();
+      renderDoc(currentBlocks());
+      applyState();
+      var newEl = doc.querySelector('[data-u="' + lastUid + '"]');
+      if (newEl) {
+        doc.focus();
+        restoreCaret(newEl, lastCaret);
+      }
+    }, 700);
+  }
+
+  function performUndoRedo(stackA, stackB) {
+    if (!stackA.length) return;
+    clearTimeout(debounceTimer);
+    if (pendingSnap) {
+      Object.keys(dirtyEls).forEach(function (key) {
+        var el = dirtyEls[key];
+        if (el.isConnected && UNITS[key]) UNITS[key].text = extractText(el);
+      });
+      dirtyEls = {};
+      stackA.push(pendingSnap);
+      pendingSnap = null;
+    }
+    stackB.push(captureState());
+    restoreState(stackA.pop());
+    renderDoc(currentBlocks());
+    applyState();
+  }
+
+  function renderDoc(blocks) {
+    prepareUnits(blocks);
+    var doc = document.getElementById('doc');
+    var html = blocks.map(renderBlock).join('');
+    html += '<div class="proto-notes">' +
+      '<b>原型说明</b>（非产品 UI）：对比模式可直接编辑——在任意段落打字，停顿 0.7s 后词级高亮按基线实时重算，' +
+      'Ctrl+Z / Ctrl+Y 可撤销重做；红色删除幽灵可选中复制（贴回正文即「复活」该文本，幽灵自然消失），但光标无法进入、无法删除。' +
+      '基线固定为最近一次提交（HEAD），呈现仅内联一种。' +
+      '</div>';
+    doc.innerHTML = html;
+  }
+
+  function renderSrcView() {
+    var lines = [
+      '# 工作台文档对比功能设计说明',
+      '',
+      '本文档定义 Markdown 预览模式下「变更对比」的呈现方案，覆盖删除内容的可视化',
+      '与修改内容的前后对照，目标是在不打断阅读流的前提下，让作者快速确认 AI 或',
+      '协作方对文档做了哪些改动。',
+      '',
+      '## 背景与动机',
+      '',
+      '调研覆盖 GitHub、GitLab、VS Code、Google Docs 与 Word 五款工具，样本用户 27 人。',
+      '',
+      '当前的变更提示只有右侧的几条纤细的色条，用户无法得知改动的具体内容，更看',
+      '不到被删除的文字。',
+      '',
+      '## 方案对比',
+      '',
+      '- 内联修订：删除内容就地保留、新增内容正常流入正文，阅读顺序不被打断。',
+      '- 上下堆叠：旧行在上、新行在下逐段排列，结构最接近 VS Code 的内联差异视图',
+      '- 左右双栏：左旧右新并排对照，栏宽减半后长句频繁折行。',
+      '- 纯新增内容在三种模式下表现一致：就地以淡青底色流入正文。',
+      '- 三种模式共享同一套词级高亮数据，切换零成本。'
+    ];
+    document.getElementById('src-view').innerHTML = lines.map(function (line, i) {
+      return '<span class="ln">' + (i + 1) + '</span>' + esc(line) + '\n';
+    }).join('');
+  }
+
+  /* ============================================================
+   * 状态与控件
+   * ============================================================ */
+  var state = {
+    view: 'diff',
+    theme: 'paper',
+    width: 'standard',
+    strike: true,
+    committed: false
+  };
+
+  function currentBlocks() {
+    return buildBlocks();
+  }
+
+  function renderPill() {
+    var pill = document.getElementById('commit-pill');
+    pill.classList.toggle('hidden', state.committed);
+  }
+
+  function applyState() {
+    var doc = document.getElementById('doc');
+    var canvas = document.getElementById('canvas');
+    var paper = document.getElementById('paper');
+    var srcView = document.getElementById('src-view');
+
+    var isDiff = state.view === 'diff';
+    var isSource = state.view === 'source';
+    doc.style.display = isSource ? 'none' : '';
+    srcView.style.display = isSource ? '' : 'none';
+
+    doc.classList.toggle('diff-on', isDiff && !state.committed);
+    doc.classList.toggle('no-strike', state.strike === false);
+    doc.classList.toggle('committed', state.committed);
+    doc.setAttribute('contenteditable', isDiff && !state.committed ? 'true' : 'false');
+
+    canvas.setAttribute('data-canvas', state.theme);
+    paper.className = 'paper width-' + state.width;
+
+    var segBtns = document.querySelectorAll('#seg button');
+    for (var i = 0; i < segBtns.length; i++) {
+      segBtns[i].classList.toggle('on', segBtns[i].getAttribute('data-view') === state.view);
+    }
+
+    syncButtons('grp-view', 'view', state.view);
+    syncButtons('grp-theme', 'theme', state.theme);
+    syncButtons('grp-width', 'width', state.width);
+    syncButtons('grp-strike', 'strike', state.strike === false ? '0' : '1');
+
+    renderPill();
+  }
+
+  function syncMenuChecks(selector, attr, value) {
+    var items = document.querySelectorAll(selector);
+    for (var i = 0; i < items.length; i++) {
+      var on = items[i].getAttribute('data-' + attr) === value;
+      items[i].classList.toggle('on', on);
+      var chk = items[i].querySelector('.chk');
+      if (chk) chk.textContent = on ? '✓' : '';
+    }
+  }
+
+  function syncButtons(groupId, attr, value) {
+    var group = document.getElementById(groupId);
+    if (!group) return;
+    var btns = group.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', btns[i].getAttribute('data-' + attr) === value);
+    }
+  }
+
+  function bindControls() {
+    [['grp-view', 'view'], ['grp-theme', 'theme'], ['grp-width', 'width']].forEach(function (pair) {
+      document.getElementById(pair[0]).addEventListener('click', function (e) {
+        var btn = e.target.closest('button');
+        if (!btn) return;
+        state[pair[1]] = btn.getAttribute('data-' + pair[1]);
+        if (pair[1] === 'view') renderDoc(currentBlocks());
+        applyState();
+      });
+    });
+    document.getElementById('grp-strike').addEventListener('click', function (e) {
+      var btn = e.target.closest('button');
+      if (!btn) return;
+      state.strike = btn.getAttribute('data-strike') === '1';
+      applyState();
+    });
+
+    document.getElementById('seg').addEventListener('click', function (e) {
+      var btn = e.target.closest('button');
+      if (!btn) return;
+      state.view = btn.getAttribute('data-view');
+      renderDoc(currentBlocks());
+      applyState();
+    });
+
+    document.getElementById('cp-commit').addEventListener('click', function (e) {
+      e.stopPropagation();
+      document.getElementById('commit-pop').classList.toggle('open');
+    });
+
+    document.getElementById('cp-cancel').addEventListener('click', function () {
+      document.getElementById('commit-pop').classList.remove('open');
+    });
+    document.getElementById('cp-ok').addEventListener('click', function () {
+      document.getElementById('commit-pop').classList.remove('open');
+      state.committed = true;
+      document.getElementById('commit-toast').classList.add('show');
+      applyState();
+    });
+
+    var docEl = document.getElementById('doc');
+    docEl.addEventListener('input', function (e) {
+      if (e.isComposing) return;
+      scheduleRecompute();
+    });
+    docEl.addEventListener('keydown', function (e) {
+      var mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      var key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        performUndoRedo(undoStack, redoStack);
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        performUndoRedo(redoStack, undoStack);
+      }
+    });
+
+  }
+
+  /* URL 参数 */
+  function applyParams() {
+    var params = new URLSearchParams(location.search);
+    if (params.get('view')) state.view = params.get('view');
+    if (params.get('theme')) state.theme = params.get('theme');
+    if (params.get('width')) state.width = params.get('width');
+    if (params.get('demoedit') === '1') {
+      PREEDIT = {
+        b0: '工作台文档对比功能设计说明（修订中）',
+        b3: '调研覆盖 GitHub、GitLab、VS Code、Google Docs 与 Word 五款工具，样本用户 32 人。',
+        b4: '当前的变更提示只有右侧的几条纤细的色条，用户无法得知改动的具体内容，更看不到被删除的文字。这一版我顺手把措辞收紧了些。'
+      };
+    }
+    if (params.get('strike') === '0') state.strike = false;
+    if (params.get('cflow') === '1') {
+      setTimeout(function () { document.getElementById('commit-pop').classList.add('open'); }, 30);
+    }
+    if (params.get('cflow') === '2') {
+      state.committed = true;
+      setTimeout(function () { document.getElementById('commit-toast').classList.add('show'); }, 30);
+    }
+    if (params.get('tm') === '1') {
+      state.view = 'preview'; applyState();
+      state.view = 'diff'; renderDoc(currentBlocks()); applyState();
+    }
+  }
+
+  renderSrcView();
+  bindControls();
+  applyParams();
+  renderDoc(currentBlocks());
+  applyState();
+})();
+</script>
+</body>
+</html>

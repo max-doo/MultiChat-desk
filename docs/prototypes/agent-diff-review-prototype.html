@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Diff Review 高保真原型 v2 — 行级粒度 · hover 操作</title>
+<style>
+:root {
+  --app-bg: #fcfdff;
+  --sidebar-bg: rgba(255, 255, 255, 0.8);
+  --text-primary: #1f2937;
+  --text-secondary: #6b7280;
+  --text-tertiary: #9ca3af;
+  --border: #e5e7eb;
+  --primary: #3b82f6;
+  --paper: #ffffff;
+  --ins-bg: rgba(16, 185, 129, 0.13);
+  --ins-bg-strong: rgba(16, 185, 129, 0.22);
+  --ins-text: #047857;
+  --ins-edge: #10b981;
+  --del-bg: rgba(244, 63, 94, 0.10);
+  --del-bg-strong: rgba(244, 63, 94, 0.16);
+  --del-text: #be123c;
+  --del-edge: #f43f5e;
+  --fmt-bg: rgba(245, 158, 11, 0.10);
+  --fmt-edge: #f59e0b;
+  --ghost-bg: rgba(244, 63, 94, 0.055);
+  --chip-bg: #f3f4f6;
+  --toolbar-bg: rgba(255, 255, 255, 0.95);
+  --hover-bg: rgba(59, 130, 246, 0.07);
+  --shadow-pop: 0 8px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+  --console-bg: #111827;
+}
+html[data-theme="dark"] {
+  --app-bg: #111318;
+  --sidebar-bg: rgba(24, 26, 32, 0.85);
+  --text-primary: #e5e7eb;
+  --text-secondary: #9ca3af;
+  --text-tertiary: #6b7280;
+  --border: #2c313a;
+  --paper: #1a1d24;
+  --ins-bg: rgba(16, 185, 129, 0.18);
+  --ins-bg-strong: rgba(16, 185, 129, 0.30);
+  --ins-text: #6ee7b7;
+  --del-bg: rgba(244, 63, 94, 0.16);
+  --del-bg-strong: rgba(244, 63, 94, 0.24);
+  --del-text: #fda4af;
+  --ghost-bg: rgba(244, 63, 94, 0.09);
+  --chip-bg: #262b34;
+  --toolbar-bg: rgba(26, 29, 36, 0.95);
+  --hover-bg: rgba(59, 130, 246, 0.14);
+  --fmt-bg: rgba(245, 158, 11, 0.14);
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--app-bg);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 21px;
+  overflow: hidden;
+}
+.proto-console {
+  height: 34px;
+  background: var(--console-bg);
+  color: #e5e7eb;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  font-size: 12px;
+  flex-shrink: 0;
+  user-select: none;
+}
+.proto-console .pc-tag {
+  background: #f59e0b; color: #111827; font-weight: 700;
+  padding: 1px 7px; border-radius: 4px; font-size: 11px;
+}
+.proto-console button {
+  background: #1f2937; color: #d1d5db; border: 1px solid #374151;
+  border-radius: 5px; padding: 2px 9px; font-size: 11px; cursor: pointer;
+}
+.proto-console button:hover { background: #374151; }
+.proto-console button.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+.proto-console .pc-note { margin-left: auto; color: #9ca3af; font-size: 11px; }
+.layout { display: flex; height: calc(100vh - 34px); }
+.filetree {
+  width: 220px; flex-shrink: 0;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border);
+  padding: 10px 8px;
+  overflow-y: auto;
+}
+.ft-root { font-size: 12px; color: var(--text-secondary); padding: 2px 8px 8px; display: flex; align-items: center; gap: 5px; }
+.ft-item {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 8px; border-radius: 6px; cursor: pointer;
+  font-size: 13px; color: var(--text-primary);
+}
+.ft-item:hover { background: var(--hover-bg); }
+.ft-item.active { background: var(--hover-bg); color: var(--primary); font-weight: 500; }
+.ft-item .ft-icon { flex-shrink: 0; opacity: 0.75; }
+.ft-item .ft-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ft-item .ft-date { font-size: 11px; color: var(--text-tertiary); flex-shrink: 0; }
+.ft-badge {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--ins-edge);
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+}
+.editor-wrap { flex: 1; overflow-y: auto; position: relative; }
+.editor-scroll { max-width: 780px; margin: 0 auto; padding: 28px 48px 160px; }
+.fm-panel {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 18px;
+  overflow: hidden;
+  font-size: 12px;
+}
+.fm-head {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 10px; color: var(--text-secondary);
+  cursor: pointer; user-select: none;
+}
+.fm-body { padding: 2px 10px 8px; color: var(--text-secondary); line-height: 1.7; }
+.fm-body .fm-key { color: var(--text-tertiary); }
+article { font-size: 15px; line-height: 1.85; }
+article h1 { font-size: 24px; line-height: 1.4; font-weight: 700; margin: 6px 0 14px; }
+article h2 { font-size: 19px; line-height: 1.4; font-weight: 600; margin: 26px 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--border); }
+article p { margin: 0 0 13px; }
+article ul { margin: 0 0 13px 1.4em; }
+article li { margin: 3px 0; }
+article blockquote {
+  margin: 0 0 13px; padding: 2px 14px;
+  border-left: 3px solid var(--border); color: var(--text-secondary);
+}
+article pre {
+  background: var(--chip-bg); border-radius: 8px;
+  padding: 12px 14px; margin: 0 0 13px;
+  font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; line-height: 1.65;
+  overflow-x: auto;
+}
+article code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.88em; background: var(--chip-bg); padding: 1px 5px; border-radius: 4px; }
+article pre code { background: none; padding: 0; }
+article table { border-collapse: collapse; margin: 0 0 13px; width: 100%; font-size: 13.5px; }
+article th, article td { border: 1px solid var(--border); padding: 5px 10px; text-align: left; }
+article th { background: var(--chip-bg); font-weight: 600; }
+
+/* ============ diff 展示层（只读高亮，无操作语义） ============ */
+.di { background: var(--ins-bg); border-radius: 3px; }
+.dd {
+  background: var(--del-bg);
+  color: var(--del-text);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  border-radius: 3px;
+}
+/* ============ 行/块级 hunk 容器（操作单元） ============ */
+.hk {
+  position: relative;
+  border-radius: 0 6px 6px 0;
+  transition: box-shadow 0.12s;
+}
+.hk-mod { box-shadow: -2px 0 0 rgba(59, 130, 246, 0.55) inset; }
+.hk-ins { box-shadow: -2px 0 0 var(--ins-edge) inset; background: var(--ins-bg); }
+.hk-fmt { box-shadow: -2px 0 0 var(--fmt-edge) inset; background: var(--fmt-bg); }
+.hk-fm  { box-shadow: -2px 0 0 var(--fmt-edge) inset; background: var(--fmt-bg); position: relative; border-radius: 0 6px 6px 0; padding-left: 8px; }
+.ghost {
+  position: relative;
+  background: var(--ghost-bg);
+  box-shadow: -2px 0 0 var(--del-edge) inset;
+  border-radius: 0 6px 6px 0;
+  color: var(--del-text);
+  user-select: none;
+  padding: 1px 10px 1px 10px;
+}
+.ghost .ghost-text { text-decoration: line-through; text-decoration-thickness: 1px; opacity: 0.8; display: block; padding: 3px 0; }
+.hunk-tag {
+  position: absolute; top: -7px; right: 6px;
+  font-size: 10px; line-height: 14px;
+  padding: 0 6px; border-radius: 999px;
+  font-weight: 600; pointer-events: none;
+  z-index: 2;
+}
+.tag-ins { background: var(--ins-edge); color: #fff; }
+.tag-del { background: var(--del-edge); color: #fff; }
+.tag-fmt { background: var(--fmt-edge); color: #fff; }
+pre .xdel { display: block; background: var(--del-bg); color: var(--del-text); text-decoration: line-through; margin: 0 -14px; padding: 0 14px; }
+pre .xins { display: block; background: var(--ins-bg); color: var(--ins-text); margin: 0 -14px; padding: 0 14px; }
+
+/* ============ hover 操作按钮（单一共享元素，右侧/右下角） ============ */
+.hunk-actions {
+  position: absolute; z-index: 45;
+  display: none;
+  align-items: center; gap: 2px;
+  background: var(--toolbar-bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  box-shadow: var(--shadow-pop);
+  padding: 2px;
+}
+.hunk-actions.show { display: flex; }
+.hunk-actions button {
+  width: 24px; height: 24px; border: none; border-radius: 5px;
+  cursor: pointer; font-size: 13px; display: flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--text-secondary);
+}
+.hunk-actions button.ha-accept:hover { background: var(--ins-bg-strong); color: var(--ins-text); }
+.hunk-actions button.ha-reject:hover { background: var(--del-bg-strong); color: var(--del-text); }
+/* hover 块的强调边线 */
+.hk.hovered, .ghost.hovered { box-shadow: -2px 0 0 var(--primary) inset, 0 0 0 1px rgba(59, 130, 246, 0.25); }
+.hk-ins.hovered { background: var(--ins-bg-strong); }
+.ghost.hovered { background: var(--del-bg); }
+
+/* ============ 顶部 pill ============ */
+.pill {
+  position: sticky; top: 12px; z-index: 40;
+  margin: 0 auto 14px;
+  width: fit-content;
+  display: flex; align-items: center; gap: 2px;
+  background: var(--toolbar-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.10);
+  padding: 4px 6px 4px 12px;
+  font-size: 12px;
+}
+.pill .pill-count { color: var(--text-secondary); user-select: none; margin-right: 6px; }
+.pill .pill-count b { color: var(--ins-text); font-weight: 600; }
+.pill button {
+  border: none; background: transparent; cursor: pointer;
+  border-radius: 999px; padding: 3px 9px; font-size: 12px;
+  color: var(--text-secondary); display: flex; align-items: center; gap: 4px;
+}
+.pill button:hover { background: var(--hover-bg); }
+.pill button.p-accept-all:hover { color: var(--ins-text); background: var(--ins-bg); }
+.pill button.p-reject-all:hover { color: var(--del-text); background: var(--del-bg); }
+.pill button.p-undo:disabled { opacity: 0.35; cursor: default; background: none; }
+.pill .pill-sep { width: 1px; height: 15px; background: var(--border); margin: 0 2px; }
+.pill-done {
+  position: sticky; top: 12px; z-index: 40;
+  margin: 0 auto 14px; width: fit-content;
+  background: var(--toolbar-bg); border: 1px solid var(--border);
+  border-radius: 999px; padding: 4px 14px; font-size: 12px;
+  color: var(--ins-text); box-shadow: 0 4px 16px rgba(15,23,42,0.10);
+  display: none; align-items: center; gap: 6px;
+}
+.pill-done.show { display: flex; }
+.toast-zone { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 100; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.toast {
+  background: var(--console-bg); color: #e5e7eb;
+  border-radius: 8px; padding: 7px 16px; font-size: 12.5px;
+  box-shadow: var(--shadow-pop);
+  animation: toast-in 0.18s ease-out;
+  max-width: 520px;
+}
+.toast.warn { background: #7c2d12; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.modal-mask {
+  position: fixed; inset: 0; z-index: 90;
+  background: rgba(15, 23, 42, 0.28);
+  display: none; align-items: center; justify-content: center;
+}
+.modal-mask.show { display: flex; }
+.modal {
+  background: var(--paper); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: var(--shadow-pop);
+  padding: 20px 22px; width: 380px;
+}
+.modal h3 { font-size: 15px; margin-bottom: 8px; }
+.modal p { font-size: 13px; color: var(--text-secondary); margin-bottom: 18px; line-height: 1.6; }
+.modal .m-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.modal .m-actions button {
+  height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; cursor: pointer;
+}
+.btn-cancel { background: var(--sidebar-bg); border: 1px solid var(--border); color: var(--text-secondary); }
+.btn-danger { background: #dc2626; border: none; color: #fff; }
+.btn-danger:hover { background: #b91c1c; }
+.proto-hint {
+  border: 1px dashed #f59e0b;
+  background: rgba(245, 158, 11, 0.07);
+  color: #92610a;
+  border-radius: 8px;
+  font-size: 12px; line-height: 1.65;
+  padding: 8px 12px; margin: 0 0 14px;
+  user-select: none;
+}
+html[data-theme="dark"] .proto-hint { color: #fbbf24; }
+.proto-hint b { font-weight: 600; }
+article[contenteditable="true"] { outline: none; }
+.caret-hint { font-size: 11px; color: var(--text-tertiary); text-align: center; margin-top: 40px; user-select: none; }
+</style>
+</head>
+<body>
+
+<div class="proto-console">
+  <span class="pc-tag">原型控制台</span>
+  <span style="color:#9ca3af">Diff Review v2 · 行级粒度 · hover 操作</span>
+  <button id="pc-theme">切换暗色</button>
+  <button id="pc-reset">重置全部场景</button>
+  <span class="pc-note">悬停任意变更块 → 右侧出现 ✓/✗ · 正文可直接打字 · Ctrl+Alt+Z 撤回审阅操作</span>
+</div>
+
+<div class="layout">
+  <nav class="filetree" id="filetree">
+    <div class="ft-root">
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M2 4.5A1.5 1.5 0 013.5 3h2.6l1.4 1.7h5A1.5 1.5 0 0114 6.2v5.3a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5v-7z" stroke="currentColor" stroke-width="1.2"/></svg>
+      thesis-workspace
+    </div>
+    <div id="ft-items"></div>
+  </nav>
+
+  <div class="editor-wrap" id="editorWrap">
+    <div class="editor-scroll">
+      <div class="pill" id="pill" style="display:none">
+        <span class="pill-count"><b id="pillN">0</b> 处变更待审阅</span>
+        <button class="p-accept-all" id="acceptAll">✓ 全部接受</button>
+        <button class="p-reject-all" id="rejectAll">✗ 全部拒绝</button>
+        <span class="pill-sep"></span>
+        <button class="p-undo" id="undoBtn" title="撤回审阅操作 (Ctrl+Alt+Z)" disabled>↶</button>
+      </div>
+      <div class="pill-done" id="pillDone">✓ 审阅完成，记录已消亡</div>
+
+      <div class="fm-panel" id="fmPanel" style="display:none">
+        <div class="fm-head">▾ frontmatter</div>
+        <div class="fm-body" id="fmBody"></div>
+      </div>
+
+      <article id="doc" contenteditable="true" spellcheck="false"></article>
+      <div class="caret-hint">— 正文可编辑：先接受一个变更、在旁边打几个字、再点 ↶，观察 staleness 拒撤 —</div>
+    </div>
+  </div>
+</div>
+
+<div class="hunk-actions" id="hunkActions">
+  <button class="ha-accept" id="haAccept" title="接受此变更">✓</button>
+  <button class="ha-reject" id="haReject" title="拒绝此变更">✗</button>
+</div>
+
+<div class="toast-zone" id="toastZone"></div>
+
+<div class="modal-mask" id="modalMask">
+  <div class="modal">
+    <h3 id="modalTitle"></h3>
+    <p id="modalDesc"></p>
+    <div class="m-actions">
+      <button class="btn-cancel" id="modalCancel">取消</button>
+      <button class="btn-danger" id="modalConfirm">确认</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+ * Diff Review 高保真原型 v2 —— 行级粒度 + hover 操作
+ * 简化决策（用户反馈）：
+ *  1. 批准/拒绝以行（块）为单位，不精确到字。词级高亮仅作展示。
+ *  2. ✓/✗ 按钮在 hover 时显示在块右侧；多行块在右下角。
+ * ============================================================ */
+
+const FILES = [
+  {
+    id: 'chapter3', name: '第三章-系统设计.md', date: '刚刚', isNew: false,
+    frontmatter: `<div class="hk-fm" data-hunk="hf"><span class="fm-key">title:</span> 基于多智能体协作的建筑信息模型审查系统<br><span class="fm-key">status:</span> <span class="dd">draft</span><span class="di">in-review</span><br><span class="fm-key">tags:</span> [BIM, <span class="dd">规则引擎</span><span class="di">多智能体</span>, 审图]</div>`,
+    body: `
+<div class="proto-hint"><b>行级粒度：</b>一个词级高亮只负责"看清楚改了什么"，批准/拒绝以整个段落/块为单位——悬停块右侧出现 ✓/✗。同一段内的多处文字修改属于同一个操作单元。</div>
+
+<h1>第三章 系统设计</h1>
+
+<p class="hk hk-mod" data-hunk="h1">本章提出一种基于<span class="dd">规则引擎</span><span class="di">多智能体协作</span>的建筑信息模型审查方法。系统整体分为数据接入层、<span class="dd">审查核心层</span><span class="di">语义解析与审查层</span>、以及结果呈现层三个层次，<span class="di">各层之间通过事件总线解耦，</span>支持审查规则的动态加载与热更新。</p>
+
+<h2>3.1 总体架构</h2>
+
+<p class="hk hk-mod" data-hunk="h2">系统的总体架构如图 3-1 所示。模型服务器负责解析 IFC 文件并维护<span class="dd">构件对象池</span><span class="di">构件对象图</span>，审查代理（Review Agent）按专业分工订阅对象变更事件。<span class="di">与以往的单体审查工具不同，本系统允许审查任务在多个代理之间动态分配，这一设计直接支撑了第四章的并发实验。</span></p>
+
+<div class="ghost hk" data-hunk="h3"><span class="hunk-tag tag-del">已删除</span><p class="ghost-text">在早期版本中，审查规则以 XML 配置文件的形式静态注入，任何规则调整都需要重启服务。该方案在试点项目中被证明维护成本过高，因此在重构中被彻底移除。</p></div>
+
+<p>值得强调的是，架构的弹性并不意味着放弃审查的确定性。恰恰相反，所有几何计算仍在内核中以确定性算法完成，智能体只负责编排与裁决。本段无任何变更，悬停不会出现按钮——作为对照组存在。</p>
+
+<h2>3.2 审查流水线</h2>
+
+<ul>
+<li>模型预处理：几何轻量化、语义补全与单位归一化；</li>
+<li>规则编译：将自然语言规范条文编译为可执行的约束表达式；</li>
+<li class="hk hk-ins" data-hunk="h4"><span class="hunk-tag tag-ins">新增</span>增量审查：仅对变更构件子图重跑受影响规则，<strong>避免全量重算</strong>——这是相比传统流程的关键性能来源；</li>
+<li>结果聚合：按严重级别与空间位置对问题进行聚类。</li>
+</ul>
+
+<p class="hk hk-fmt" data-hunk="h5" data-fmt-kind="bold"><span class="hunk-tag tag-fmt">格式修改</span>审查流水线的每一阶段都会产生可追溯的中间产物，这些产物以 <strong>内容寻址</strong> 的方式存入对象存储，使得任意一次审查都可以被精确复现与审计。本段纯文本无变化，仅新增了加粗格式。</p>
+
+<h2>3.3 关键配置</h2>
+
+<p>审查内核的核心参数如下：</p>
+
+<pre class="hk hk-fmt" data-hunk="h6"><span class="hunk-tag tag-fmt">整块替换</span><code>{
+<span class="xdel">  "engine": "legacy-x1",</span><span class="xins">  "engine": "spatial-v2",</span>
+  "tolerance": 0.001,
+<span class="xdel">  "threads": 4,</span><span class="xins">  "threads": 16,</span><span class="xins">  "incremental": true,</span>
+  "ruleset": "gb-2024"
+}</code></pre>
+
+<p>各专业审查代理的资源配额在部署时确定：</p>
+
+<table class="hk hk-fmt" data-hunk="h7"><thead><tr><th>专业</th><th>代理数</th><th>内存配额</th></tr></thead><tbody>
+<tr><td>建筑</td><td><span class="dd">2</span><span class="di">4</span></td><td>8 GiB</td></tr>
+<tr><td>结构</td><td>2</td><td><span class="dd">4 GiB</span><span class="di">8 GiB</span></td></tr>
+<tr><td>机电</td><td><span class="dd">1</span><span class="di">3</span></td><td><span class="dd">4 GiB</span><span class="di">8 GiB</span></td></tr>
+</tbody></table>
+
+<h2 class="hk hk-ins" data-hunk="h8"><span class="hunk-tag tag-ins">新增</span>3.4 与既有工作的对比</h2>
+
+<p class="hk hk-ins" data-hunk="h8">与 Solibri、BIMserver 等既有平台相比，本系统的差异不在于规则表达能力，而在于审查任务的组织方式：规则不再绑定于单一执行体，而是作为可竞争的资源被多个智能体协商认领。本节为 Agent 新增的整段内容，标题与正文两块共享同一个 hunk——接受/拒绝会同时作用于两块。</p>
+
+<blockquote class="hk hk-mod" data-hunk="h9">规范条文的可计算化程度，决定了自动审查所能达到的精度上限。<span class="dd">——《建筑规范数字化白皮书（2019）》</span><span class="di">——《建筑信息模型审查标准体系研究（2024）》</span></blockquote>`,
+    hunks: {
+      h1: { type: 'modified' }, h2: { type: 'modified' }, h3: { type: 'ghost' },
+      h4: { type: 'block-ins' }, h5: { type: 'fmtblk' }, h6: { type: 'exotic' },
+      h7: { type: 'exotic' }, h8: { type: 'block-ins-multi' }, h9: { type: 'modified' },
+      hf: { type: 'frontmatter' }
+    }
+  },
+  {
+    id: 'chapter4', name: '第四章-实验评估.md', date: '昨天', isNew: false,
+    frontmatter: '',
+    body: `
+<div class="proto-hint"><b>第二轮叠加场景：</b>模拟"第一轮未审阅、Agent 又做了第二轮修改"后的累计 diff——单一累计视图，不区分轮次（快照派生模型的诚实代价，设计文档 2.2 节）。</div>
+
+<h1>第四章 实验评估</h1>
+
+<p class="hk hk-mod" data-hunk="c1">实验在<span class="dd">三个</span><span class="di">四个</span>真实项目模型上进行，构件规模从 8 万到<span class="dd">42</span><span class="di">67</span> 万不等。<span class="di">其中最大的机场航站楼模型包含 67 万构件，是公开文献中规模最大的自动审查实验对象之一。</span></p>
+
+<div class="ghost hk" data-hunk="c2"><span class="hunk-tag tag-del">已删除</span><p class="ghost-text">第一轮实验曾包含一个高层住宅模型，后因该模型的 IFC 导出存在大面积几何错误，无法作为有效样本，已从数据集中剔除。</p></div>
+
+<p class="hk hk-mod" data-hunk="c3">结果表明，增量审查将平均响应时间从 <span class="dd">184</span><span class="di">23</span> 秒降低了一个数量级，<span class="di">且规则覆盖率不受增量策略影响，</span>验证了第三章架构设计的有效性。</p>`,
+    hunks: {
+      c1: { type: 'modified' }, c2: { type: 'ghost' }, c3: { type: 'modified' }
+    }
+  },
+  {
+    id: 'appendix', name: '附录-规则样例.md', date: '刚刚', isNew: true,
+    frontmatter: '',
+    body: `
+<div class="proto-hint"><b>新建文件场景（基线为 null）：</b>整个文件是一个插入块。接受 = 成为既成事实；拒绝 = 删除文件（二次确认，可用 ↶ 撤回恢复）。</div>
+
+<h1 class="hk hk-ins" data-hunk="n1"><span class="hunk-tag tag-ins">新增文件</span>附录 A 规则样例</h1>
+
+<p class="hk hk-ins" data-hunk="n1">本附录给出三条编译后的规则表达式样例，覆盖净高、疏散宽度与防火分区三类高频审查项。此文件由 Agent 创建，全部内容处于待审阅状态。</p>
+
+<ul>
+<li class="hk hk-ins" data-hunk="n1">R-017：走廊净宽 ≥ 1.8m（医疗建筑）；</li>
+<li class="hk hk-ins" data-hunk="n1">R-023：疏散楼梯总净宽按每层人数 × 0.01m/人 计算；</li>
+<li class="hk hk-ins" data-hunk="n1">R-041：防火分区面积超限报警阈值 5000m²。</li>
+</ul>`,
+    hunks: { n1: { type: 'newfile' } }
+  }
+];
+
+let cur = null;
+let curId = null;
+const undoStacks = {};
+const deleted = new Set();
+let dirtySinceOp = false;
+let hoverHunk = null;
+
+const doc = document.getElementById('doc');
+const wrap = document.getElementById('editorWrap');
+const fmPanel = document.getElementById('fmPanel');
+const fmBody = document.getElementById('fmBody');
+const pill = document.getElementById('pill');
+const pillDone = document.getElementById('pillDone');
+const undoBtn = document.getElementById('undoBtn');
+const hunkActions = document.getElementById('hunkActions');
+
+/* ---------- 文件树 ---------- */
+function renderTree() {
+  const box = document.getElementById('ft-items');
+  box.innerHTML = '';
+  for (const f of FILES) {
+    if (deleted.has(f.id)) continue;
+    const el = document.createElement('div');
+    el.className = 'ft-item' + (f.id === curId ? ' active' : '');
+    el.innerHTML = '<span class="ft-icon"><svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h5.5L12 5v8.5H4v-11z" stroke="currentColor" stroke-width="1.1"/><path d="M9.5 2.5V5H12" stroke="currentColor" stroke-width="1.1"/></svg></span><span class="ft-name">' + f.name + '</span><span class="ft-date">' + f.date + '</span>';
+    if (countHunks(f) > 0) {
+      const b = document.createElement('span');
+      b.className = 'ft-badge';
+      b.title = '有变更待审阅';
+      el.insertBefore(b, el.querySelector('.ft-date'));
+    }
+    el.onclick = () => openFile(f.id);
+    box.appendChild(el);
+  }
+}
+
+function countHunks(f) {
+  const html = (f.id === curId)
+    ? doc.innerHTML + fmBody.innerHTML
+    : (f._savedBody ?? f.body) + (f._savedFm ?? f.frontmatter);
+  const ids = new Set();
+  const re = /class="[^"]*(?:hk|ghost)[^"]*"[^>]*data-hunk="([^"]+)"|data-hunk="([^"]+)"[^>]*class="[^"]*(?:hk|ghost)/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const id = m[1] || m[2];
+    if (f.hunks[id]) ids.add(id);
+  }
+  return ids.size;
+}
+
+function openFile(id) {
+  if (curId === id) return;
+  if (cur) {
+    cur._savedBody = doc.innerHTML;
+    cur._savedFm = fmBody.innerHTML;
+  }
+  cur = FILES.find(f => f.id === id);
+  curId = id;
+  doc.innerHTML = cur._savedBody ?? cur.body;
+  if ((cur._savedFm ?? cur.frontmatter).trim()) {
+    fmPanel.style.display = '';
+    fmBody.innerHTML = cur._savedFm ?? cur.frontmatter;
+  } else {
+    fmPanel.style.display = 'none';
+    fmBody.innerHTML = '';
+  }
+  dirtySinceOp = false;
+  hideActions();
+  refreshUI();
+}
+
+function refreshUI() {
+  const n = countHunks(cur);
+  document.getElementById('pillN').textContent = n;
+  const hasHunks = n > 0;
+  pill.style.display = hasHunks ? 'flex' : 'none';
+  pillDone.classList.toggle('show', !hasHunks);
+  undoBtn.disabled = !(undoStacks[curId] && undoStacks[curId].length > 0);
+  renderTree();
+}
+
+function toast(msg, warn) {
+  const z = document.getElementById('toastZone');
+  const t = document.createElement('div');
+  t.className = 'toast' + (warn ? ' warn' : '');
+  t.textContent = msg;
+  z.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; }, 2800);
+  setTimeout(() => t.remove(), 3200);
+}
+
+function confirmModal(title, desc, onConfirm) {
+  const mask = document.getElementById('modalMask');
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalDesc').textContent = desc;
+  mask.classList.add('show');
+  const ok = document.getElementById('modalConfirm');
+  const no = document.getElementById('modalCancel');
+  const cleanup = () => { mask.classList.remove('show'); ok.onclick = no.onclick = mask.onclick = null; };
+  ok.onclick = () => { cleanup(); onConfirm(); };
+  no.onclick = cleanup;
+  mask.onclick = (e) => { if (e.target === mask) cleanup(); };
+}
+
+/* ---------- hover 操作按钮：共享元素定位 ---------- */
+function hunkElements(hid) {
+  return [...doc.querySelectorAll('[data-hunk="' + hid + '"]'), ...fmBody.querySelectorAll('[data-hunk="' + hid + '"]')];
+}
+
+function hideActions() {
+  hunkActions.classList.remove('show');
+  document.querySelectorAll('.hovered').forEach(el => el.classList.remove('hovered'));
+  hoverHunk = null;
+}
+
+function showActions(blockEl, hid) {
+  hoverHunk = hid;
+  hunkElements(hid).forEach(el => el.classList.add('hovered'));
+  const r = blockEl.getBoundingClientRect();
+  const wrapR = wrap.getBoundingClientRect();
+  hunkActions.classList.add('show');
+  const aw = hunkActions.offsetWidth;
+  const ah = hunkActions.offsetHeight;
+  // 右侧贴块右缘内 8px；单行块垂直居中，多行块右下角（距底 6px）
+  const x = r.right - wrapR.left + wrap.scrollLeft - aw - 8;
+  const singleLine = r.height <= 42;
+  const y = singleLine
+    ? r.top - wrapR.top + wrap.scrollTop + (r.height - ah) / 2
+    : r.bottom - wrapR.top + wrap.scrollTop - ah - 6;
+  hunkActions.style.left = x + 'px';
+  hunkActions.style.top = y + 'px';
+}
+
+/* mouseover/mouseout 委托：进入 hunk 块或按钮区保持，离开则隐藏 */
+document.addEventListener('mouseover', (e) => {
+  if (hunkActions.contains(e.target)) return;
+  const hit = e.target.closest('[data-hunk]');
+  if (hit && (doc.contains(hit) || fmBody.contains(hit))) {
+    showActions(hit, hit.dataset.hunk);
+  } else if (doc.contains(e.target) || fmBody.contains(e.target) || e.target === document.body) {
+    hideActions();
+  }
+});
+document.addEventListener('mouseout', (e) => {
+  const to = e.relatedTarget;
+  if (!to) { hideActions(); return; }
+  if (hunkActions.contains(to)) return;
+  if (to.closest && to.closest('[data-hunk]')) return;
+  hideActions();
+});
+wrap.addEventListener('scroll', () => { if (hoverHunk) hideActions(); });
+
+/* ---------- hunk 操作实现（行/块级语义） ---------- */
+function pushUndo() {
+  if (!undoStacks[curId]) undoStacks[curId] = [];
+  undoStacks[curId].push({ body: doc.innerHTML, fm: fmBody.innerHTML });
+  if (undoStacks[curId].length > 20) undoStacks[curId].shift();
+  dirtySinceOp = false;
+}
+
+/* modified 块：接受 = 应用新版（删 .dd 保留 .di 文本、去装饰）；拒绝 = 回滚旧版（删 .di 保留 .dd 文本） */
+function acceptModified(hid) {
+  hunkElements(hid).forEach(el => {
+    if (el.dataset.hunk !== hid) return;
+    el.querySelectorAll('.dd').forEach(x => x.remove());
+    el.querySelectorAll('.di').forEach(x => x.replaceWith(...x.childNodes));
+    stripHunkDeco(el);
+  });
+}
+function rejectModified(hid) {
+  hunkElements(hid).forEach(el => {
+    if (el.dataset.hunk !== hid) return;
+    el.querySelectorAll('.di').forEach(x => x.remove());
+    el.querySelectorAll('.dd').forEach(x => x.replaceWith(...x.childNodes));
+    stripHunkDeco(el);
+  });
+}
+function stripHunkDeco(el) {
+  el.classList.remove('hk', 'hk-mod', 'hk-ins', 'hk-fmt', 'hk-fm');
+  el.removeAttribute('data-hunk');
+  el.querySelectorAll('.hunk-tag').forEach(t => t.remove());
+}
+function acceptBlockIns(hid) {
+  hunkElements(hid).forEach(el => stripHunkDeco(el));
+}
+function rejectBlockIns(hid) {
+  hunkElements(hid).forEach(el => el.remove());
+}
+function acceptGhost(hid) {
+  hunkElements(hid).forEach(el => el.remove());
+}
+function rejectGhost(hid) {
+  hunkElements(hid).forEach(el => {
+    const inner = el.querySelector('.ghost-text');
+    const p = document.createElement(inner ? inner.tagName.toLowerCase() : 'p');
+    p.innerHTML = inner ? inner.innerHTML : el.innerHTML;
+    el.replaceWith(p);
+  });
+}
+function acceptFmtblk(hid) {
+  hunkElements(hid).forEach(el => stripHunkDeco(el));
+}
+function rejectFmtblk(hid) {
+  hunkElements(hid).forEach(el => {
+    if (el.dataset.fmtKind === 'bold') {
+      el.querySelectorAll('strong').forEach(s => s.replaceWith(...s.childNodes));
+    }
+    stripHunkDeco(el);
+  });
+}
+function acceptExotic(hid) {
+  hunkElements(hid).forEach(el => {
+    el.querySelectorAll('.xdel').forEach(x => x.remove());
+    el.querySelectorAll('.xins').forEach(x => x.replaceWith(...x.childNodes));
+    el.querySelectorAll('.dd').forEach(x => x.remove());
+    el.querySelectorAll('.di').forEach(x => x.replaceWith(...x.childNodes));
+    stripHunkDeco(el);
+  });
+}
+function rejectExotic(hid) {
+  hunkElements(hid).forEach(el => {
+    el.querySelectorAll('.xins').forEach(x => x.remove());
+    el.querySelectorAll('.xdel').forEach(x => x.replaceWith(...x.childNodes));
+    el.querySelectorAll('.di').forEach(x => x.remove());
+    el.querySelectorAll('.dd').forEach(x => x.replaceWith(...x.childNodes));
+    stripHunkDeco(el);
+  });
+}
+function acceptFrontmatter(hid) {
+  hunkElements(hid).forEach(el => {
+    el.querySelectorAll('.di').forEach(x => x.replaceWith(...x.childNodes));
+    el.querySelectorAll('.dd').forEach(x => x.remove());
+    stripHunkDeco(el);
+  });
+}
+function rejectFrontmatter(hid) {
+  hunkElements(hid).forEach(el => {
+    el.querySelectorAll('.di').forEach(x => x.remove());
+    el.querySelectorAll('.dd').forEach(x => x.replaceWith(...x.childNodes));
+    stripHunkDeco(el);
+  });
+}
+
+const OPS = {
+  modified: [acceptModified, rejectModified],
+  'block-ins': [acceptBlockIns, rejectBlockIns],
+  'block-ins-multi': [acceptBlockIns, rejectBlockIns],
+  ghost: [acceptGhost, rejectGhost],
+  fmtblk: [acceptFmtblk, rejectFmtblk],
+  exotic: [acceptExotic, rejectExotic],
+  frontmatter: [acceptFrontmatter, rejectFrontmatter],
+  newfile: [acceptBlockIns, rejectBlockIns]
+};
+
+function applyOp(hid, op) {
+  const type = cur.hunks[hid] ? cur.hunks[hid].type : null;
+  if (!type) return;
+  if (type === 'newfile' && op === 'reject') {
+    confirmModal('删除新建文件？', '「' + cur.name + '」由 Agent 创建，拒绝其全部内容将删除该文件。本次会话内可用 ↶ 撤回恢复。', () => {
+      const target = FILES.find(f => f.id === curId);
+      target._savedBody = doc.innerHTML;
+      deleted.add(curId);
+      const next = FILES.find(f => !deleted.has(f.id));
+      toast('已拒绝新建文件，文件已删除');
+      curId = null;
+      cur = null;
+      if (next) openFile(next.id);
+      renderTree();
+    });
+    return;
+  }
+  pushUndo();
+  OPS[type][op === 'accept' ? 0 : 1](hid);
+  hideActions();
+  toast(op === 'accept' ? '已接受该变更' : '已拒绝该变更');
+  afterMutation();
+}
+
+function afterMutation() {
+  refreshUI();
+  if (countHunks(cur) === 0) {
+    setTimeout(() => toast('diff(B, D) 为空，审阅记录已消亡 · 文件树 badge 同步消失'), 400);
+  }
+}
+
+document.getElementById('haAccept').onclick = () => { if (hoverHunk) applyOp(hoverHunk, 'accept'); };
+document.getElementById('haReject').onclick = () => { if (hoverHunk) applyOp(hoverHunk, 'reject'); };
+
+function bulkOp(op) {
+  if (cur.isNew) {
+    applyOp('n1', op);
+    return;
+  }
+  const run = () => {
+    pushUndo();
+    const ids = [...new Set([...doc.querySelectorAll('[data-hunk]'), ...fmBody.querySelectorAll('[data-hunk]')].map(el => el.dataset.hunk))];
+    for (const hid of ids) {
+      const type = cur.hunks[hid] ? cur.hunks[hid].type : null;
+      if (!type || !OPS[type]) continue;
+      OPS[type][op === 'accept' ? 0 : 1](hid);
+    }
+    toast(op === 'accept' ? '已接受全部变更，审阅记录消亡' : '已拒绝全部变更，文档回到审阅前状态');
+    afterMutation();
+  };
+  if (op === 'reject') {
+    confirmModal('全部拒绝？', '将把所有变更回滚到 Agent 修改前的状态。此操作可通过 ↶ 撤回。', run);
+  } else {
+    run();
+  }
+}
+document.getElementById('acceptAll').onclick = () => bulkOp('accept');
+document.getElementById('rejectAll').onclick = () => bulkOp('reject');
+
+/* ---------- 撤回（staleness 闸） ---------- */
+doc.addEventListener('input', () => { dirtySinceOp = true; });
+
+function doUndo() {
+  const stack = undoStacks[curId];
+  if (!stack || stack.length === 0) {
+    toast('没有可撤回的审阅操作');
+    return;
+  }
+  if (dirtySinceOp) {
+    toast('文档在审阅操作后有新编辑，无法安全撤回（staleness 闸）——真实实现中此时可改用编辑器 Ctrl+Z 或 per-turn 文件级撤销', true);
+    return;
+  }
+  const snap = stack.pop();
+  doc.innerHTML = snap.body;
+  fmBody.innerHTML = snap.fm;
+  toast('已撤回上一次审阅操作');
+  refreshUI();
+}
+undoBtn.onclick = doUndo;
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    doUndo();
+  }
+});
+
+document.getElementById('pc-theme').onclick = () => {
+  const html = document.documentElement;
+  html.dataset.theme = html.dataset.theme === 'dark' ? '' : 'dark';
+  document.getElementById('pc-theme').classList.toggle('active', html.dataset.theme === 'dark');
+};
+document.getElementById('pc-reset').onclick = () => location.reload();
+
+openFile('chapter3');
+</script>
+</body>
+</html>
