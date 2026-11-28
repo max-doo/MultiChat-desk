@@ -3393,9 +3393,9 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('agent:revert-file-changes', async (_event, payload: { sessionId: string }) => {
+    ipcMain.handle('agent:revert-file-changes', async (_event, payload: { sessionId: string; paths?: string[] }) => {
         try {
-            const err = await agentSessionService.revertFileChanges(payload.sessionId)
+            const err = await agentSessionService.revertFileChanges(payload.sessionId, payload.paths)
             if (err) return { success: false, error: err }
             return { success: true }
         } catch (err: unknown) {
@@ -3404,9 +3404,9 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('agent:reapply-file-changes', async (_event, payload: { sessionId: string }) => {
+    ipcMain.handle('agent:reapply-file-changes', async (_event, payload: { sessionId: string; paths?: string[] }) => {
         try {
-            const err = await agentSessionService.reapplyFileChanges(payload.sessionId)
+            const err = await agentSessionService.reapplyFileChanges(payload.sessionId, payload.paths)
             if (err) return { success: false, error: err }
             return { success: true }
         } catch (err: unknown) {

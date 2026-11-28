@@ -19,6 +19,7 @@ pnpm-debug.log*
 tmp/
 temp/
 .tmp/
+scripts/_tmp_build/
 .eslintcache
 *.tsbuildinfo
 

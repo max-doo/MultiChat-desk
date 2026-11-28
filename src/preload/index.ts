@@ -893,10 +893,10 @@ const api = {
   },
   agentGetFileChanges: (sessionId: string): Promise<{ success: boolean; data?: import('../shared/types/agentRuntime').AgentTurnFileChanges | null; error?: string }> =>
     ipcRenderer.invoke('agent:get-file-changes', { sessionId }),
-  agentRevertFileChanges: (sessionId: string): Promise<{ success: boolean; error?: string }> =>
-    ipcRenderer.invoke('agent:revert-file-changes', { sessionId }),
-  agentReapplyFileChanges: (sessionId: string): Promise<{ success: boolean; error?: string }> =>
-    ipcRenderer.invoke('agent:reapply-file-changes', { sessionId }),
+  agentRevertFileChanges: (sessionId: string, paths?: string[]): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:revert-file-changes', { sessionId, paths }),
+  agentReapplyFileChanges: (sessionId: string, paths?: string[]): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:reapply-file-changes', { sessionId, paths }),
   agentRevealFile: (absolutePath: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:reveal-file', { path: absolutePath }),
   agentStatFile: (absolutePath: string): Promise<{ success: boolean; data?: { mtime: number; size: number } | null; error?: string }> =>

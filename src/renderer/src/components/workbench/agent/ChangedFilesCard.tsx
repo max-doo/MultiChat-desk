@@ -24,6 +24,8 @@ interface FileRowState {
   target?: AgentFileSnapshot
   /** True when the live file no longer matches the snapshot recorded for it. */
   stale: boolean
+  /** Per-file revert state — falls back to record-level status for legacy records. */
+  status: 'applied' | 'undone'
 }
 
 /**
@@ -38,16 +40,40 @@ export function ChangedFilesCard({
 }: ChangedFilesCardProps): JSX.Element | null {
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const openFile = useWorkbenchStore((s) => s.openFile)
-  const setFileChangesStatus = useAgentSessionStore((s) => s.setFileChangesStatus)
+  const fetchFileChanges = useAgentSessionStore((s) => s.fetchFileChanges)
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [busyPath, setBusyPath] = useState<string | null>(null)
+  // Synchronous re-entrancy guard: `busyPath` state reads through the render
+  // closure and can lag one frame behind rapid double clicks, letting two
+  // row operations slip through before the first re-render commits. The ref
+  // is written in the same tick as the click. The '*' sentinel marks a batch
+  // (footer) operation so rows and the other batch button stay disabled.
+  const busyRef = useRef<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [staleMap, setStaleMap] = useState<Record<string, boolean>>({})
   const checkSeqRef = useRef(0)
 
+  const beginOp = useCallback((key: string): boolean => {
+    if (busyRef.current !== null) return false
+    busyRef.current = key
+    setBusyPath(key)
+    return true
+  }, [])
+
+  const endOp = useCallback((): void => {
+    busyRef.current = null
+    setBusyPath(null)
+  }, [])
+
+  const fileStatus = useCallback(
+    (path: string): 'applied' | 'undone' => record.fileStatus?.[path] ?? record.status,
+    [record]
+  )
+
   const checkStale = useCallback(
-    async (kind: 'baseline' | 'target'): Promise<void> => {
+    async (): Promise<void> => {
       if (record.files.length === 0) {
         setStaleMap({})
         return
@@ -56,72 +82,142 @@ export function ChangedFilesCard({
       setLoading(true)
       try {
         const paths = record.files.map((f) => f.path)
-        const staleRes = await window.api
-          .agentCheckFilesStale(sessionId, paths, kind)
-          .catch(() => null)
+        // Each file is validated against the snapshot its own state depends
+        // on: target for applied files, baseline for undone ones. The two
+        // checks run together and merge per row.
+        const [targetRes, baselineRes] = await Promise.all([
+          window.api.agentCheckFilesStale(sessionId, paths, 'target').catch(() => null),
+          window.api.agentCheckFilesStale(sessionId, paths, 'baseline').catch(() => null)
+        ])
         if (checkSeqRef.current !== seq) return
-        setStaleMap(staleRes?.data ?? {})
+        const merged: Record<string, boolean> = {}
+        for (const p of paths) {
+          merged[p] =
+            fileStatus(p) === 'undone'
+              ? baselineRes?.data?.[p] === true
+              : targetRes?.data?.[p] === true
+        }
+        setStaleMap(merged)
       } finally {
         if (checkSeqRef.current === seq) {
           setLoading(false)
         }
       }
     },
-    [sessionId, record.files]
+    [sessionId, record.files, fileStatus]
   )
 
-  const prevTargetRef = useRef<Record<string, AgentFileSnapshot> | null>(null)
-
   useEffect(() => {
-    // Only refresh target staleness when the record's target snapshots change
-    // while applied; flipping applied -> undone should keep redo available.
-    if (record.status === 'applied' && prevTargetRef.current !== record.target) {
-      prevTargetRef.current = record.target
-      void checkStale('target')
-    }
-  }, [record.status, record.target, checkStale])
+    // Revalidate whenever the record instance changes (mount, refetch after
+    // an undo/redo). Staleness now depends on per-file status, so the merged
+    // check is always the correct one.
+    void checkStale()
+  }, [checkStale])
 
   const rows = useMemo<FileRowState[]>(() => {
     return record.files.map((f) => ({
       change: f,
       baseline: record.baseline[f.path],
       target: record.target[f.path],
-      stale: staleMap[f.path] === true
+      stale: staleMap[f.path] === true,
+      status: record.fileStatus?.[f.path] ?? record.status
     }))
   }, [record, staleMap])
 
-  const staleCount = useMemo(
-    () => rows.filter((r) => r.stale).length,
-    [rows]
+  const appliedRows = useMemo(() => rows.filter((r) => r.status !== 'undone'), [rows])
+  const undoneRows = useMemo(() => rows.filter((r) => r.status === 'undone'), [rows])
+  const staleCount = useMemo(() => rows.filter((r) => r.stale).length, [rows])
+  const staleAppliedCount = useMemo(
+    () => appliedRows.filter((r) => r.stale).length,
+    [appliedRows]
   )
-  const hasMissingBaseline = useMemo(
-    () => rows.some((r) => r.change.noBaselineBlob === true),
-    [rows]
+  const staleUndoneCount = useMemo(
+    () => undoneRows.filter((r) => r.stale).length,
+    [undoneRows]
+  )
+  /** Files whose revert would need a baseline write they don't have. */
+  const unrevertibleCount = useMemo(
+    () => appliedRows.filter((r) => r.change.noBaselineBlob === true && !r.change.isNew).length,
+    [appliedRows]
   )
   const canUndo =
-    interactive && record.status === 'applied' && staleCount === 0 && !hasMissingBaseline
-  const canRedo = interactive && record.status === 'undone' && staleCount === 0
+    interactive &&
+    appliedRows.length > 0 &&
+    staleAppliedCount === 0 &&
+    unrevertibleCount === 0
+  const canRedo = interactive && undoneRows.length > 0 && staleUndoneCount === 0
+
+  const refreshAfterOp = useCallback(async (): Promise<void> => {
+    await fetchFileChanges(sessionId)
+    void checkStale()
+  }, [fetchFileChanges, sessionId, checkStale])
 
   const handleUndo = async (): Promise<void> => {
     setConfirming(false)
+    if (!beginOp('*')) return
     setError(null)
-    const res = await window.api.agentRevertFileChanges(sessionId)
-    if (!res.success) {
-      setError(res.error || '撤销失败')
-      return
+    try {
+      const res = await window.api.agentRevertFileChanges(sessionId)
+      if (!res.success) {
+        setError(res.error || '撤销失败')
+        return
+      }
+      await refreshAfterOp()
+    } finally {
+      endOp()
     }
-    setFileChangesStatus('undone')
   }
 
   const handleRedo = async (): Promise<void> => {
+    if (!beginOp('*')) return
     setError(null)
-    const res = await window.api.agentReapplyFileChanges(sessionId)
-    if (!res.success) {
-      setError(res.error || '恢复失败')
-      return
+    try {
+      const res = await window.api.agentReapplyFileChanges(sessionId)
+      if (!res.success) {
+        setError(res.error || '恢复失败')
+        return
+      }
+      await refreshAfterOp()
+    } finally {
+      endOp()
     }
-    setFileChangesStatus('applied')
   }
+
+  const handleRevertOne = useCallback(
+    async (path: string): Promise<void> => {
+      if (!beginOp(path)) return
+      setError(null)
+      try {
+        const res = await window.api.agentRevertFileChanges(sessionId, [path])
+        if (!res.success) {
+          setError(res.error || '撤销失败')
+          return
+        }
+        await refreshAfterOp()
+      } finally {
+        endOp()
+      }
+    },
+    [beginOp, endOp, sessionId, refreshAfterOp]
+  )
+
+  const handleReapplyOne = useCallback(
+    async (path: string): Promise<void> => {
+      if (!beginOp(path)) return
+      setError(null)
+      try {
+        const res = await window.api.agentReapplyFileChanges(sessionId, [path])
+        if (!res.success) {
+          setError(res.error || '恢复失败')
+          return
+        }
+        await refreshAfterOp()
+      } finally {
+        endOp()
+      }
+    },
+    [beginOp, endOp, sessionId, refreshAfterOp]
+  )
 
   const handleToggleOpen = (): void => {
     if (open) {
@@ -129,7 +225,7 @@ export function ChangedFilesCard({
       return
     }
     setOpen(true)
-    void checkStale(record.status === 'undone' ? 'baseline' : 'target')
+    void checkStale()
   }
 
   const handleOpenInEditor = useCallback(
@@ -154,7 +250,8 @@ export function ChangedFilesCard({
   }
 
   const total = record.files.length
-  const undone = record.status === 'undone'
+  const allUndone = undoneRows.length === total
+  const someUndone = undoneRows.length > 0
 
   return (
     <>
@@ -167,14 +264,14 @@ export function ChangedFilesCard({
         >
           <span
             className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${
-              staleCount > 0 && !undone
+              staleCount > 0 && !allUndone
                 ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
                 : 'bg-gray-100 text-gray-500 dark:bg-white/10 dark:text-gray-400'
             }`}
           >
             {loading ? (
               <AppIcon name="progress_activity" size={16} className="animate-spin" />
-            ) : undone ? (
+            ) : allUndone ? (
               <AppIcon name="undo" size={16} />
             ) : staleCount > 0 ? (
               <AppIcon name="file_warning" size={16} />
@@ -184,9 +281,14 @@ export function ChangedFilesCard({
           </span>
           <span className="min-w-0 flex-1 text-caption text-text-primary">
             <span className="font-medium">
-              {undone ? '已撤销' : '已修改'} {total} 个文件
+              {allUndone ? '已撤销' : '已修改'} {total} 个文件
             </span>
-            {staleCount > 0 && !undone && (
+            {someUndone && !allUndone && (
+              <span className="ml-1.5 text-caption text-text-secondary">
+                其中 {undoneRows.length} 个已撤销
+              </span>
+            )}
+            {staleCount > 0 && !allUndone && (
               <span className="ml-1.5 text-caption text-amber-600 dark:text-amber-400">
                 {staleCount} 个已被外部修改
               </span>
@@ -204,10 +306,14 @@ export function ChangedFilesCard({
         {open && rows && (
           <>
             <div className="border-t border-gray-100 dark:border-white/5">
-              {rows.map(({ change, stale }) => {
+              {rows.map(({ change, stale, status }) => {
                 const abs = resolveAbsolute(cwd, change.path)
                 const dirPart = change.path.replace(/[/\\][^/\\]+$/, '')
                 const hasDir = dirPart !== change.path
+                const rowUndone = status === 'undone'
+                const rowBusy = busyPath === change.path
+                const rowRevertBlocked =
+                  !interactive || stale || rowBusy || (change.noBaselineBlob === true && !change.isNew)
                 return (
                   <div
                     key={change.path}
@@ -255,6 +361,11 @@ export function ChangedFilesCard({
                         已变化
                       </span>
                     ) : null}
+                    {rowUndone && (
+                      <span className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-tiny font-semibold text-text-secondary dark:bg-white/10">
+                        已撤销
+                      </span>
+                    )}
                     {!change.isNew && !change.isDeleted && (
                       <span className="shrink-0 font-mono text-caption text-text-secondary">
                         {change.added > 0 && (
@@ -264,6 +375,50 @@ export function ChangedFilesCard({
                           <span className="text-rose-500 dark:text-rose-400">-{change.deleted}</span>
                         )}
                       </span>
+                    )}
+                    {!rowUndone && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRevertOne(change.path)}
+                        disabled={rowRevertBlocked || (busyPath !== null && !rowBusy)}
+                        title={
+                          !interactive
+                            ? '任务正在运行，无法安全撤销'
+                            : change.noBaselineBlob === true && !change.isNew
+                            ? '缺少修改前基线快照（命令修改或超大文件），无法安全撤销'
+                            : stale
+                              ? '文件已被外部修改，无法安全撤销'
+                              : '仅撤销此文件的修改'
+                        }
+                        className="shrink-0 rounded p-1 text-text-secondary transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-text-secondary dark:hover:bg-rose-500/10"
+                      >
+                        {rowBusy ? (
+                          <AppIcon name="progress_activity" size={12} className="animate-spin" />
+                        ) : (
+                          <AppIcon name="undo" size={12} />
+                        )}
+                      </button>
+                    )}
+                    {rowUndone && (
+                      <button
+                        type="button"
+                        onClick={() => void handleReapplyOne(change.path)}
+                        disabled={!interactive || stale || rowBusy || (busyPath !== null && !rowBusy)}
+                        title={
+                          !interactive
+                            ? '任务正在运行，无法安全恢复'
+                            : stale
+                              ? '文件在撤销后被外部修改，无法安全恢复'
+                              : '重新应用此文件的修改'
+                        }
+                        className="shrink-0 rounded p-1 text-text-secondary transition-colors hover:bg-gray-100 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent dark:hover:bg-white/10"
+                      >
+                        {rowBusy ? (
+                          <AppIcon name="progress_activity" size={12} className="animate-spin" />
+                        ) : (
+                          <AppIcon name="redo" size={12} />
+                        )}
+                      </button>
                     )}
                     {!change.isDeleted && (
                       <button
@@ -284,17 +439,17 @@ export function ChangedFilesCard({
               {error && (
                 <span className="mr-auto text-caption text-rose-500 dark:text-rose-400">{error}</span>
               )}
-              {!undone && (
+              {appliedRows.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setConfirming(true)}
-                  disabled={!canUndo}
+                  disabled={!canUndo || busyPath !== null}
                   title={
                     canUndo
-                      ? '回滚到本次任务开始前的状态'
-                      : hasMissingBaseline
-                        ? '包含命令修改或超大文件，缺少基线快照，无法安全撤销'
-                        : staleCount > 0
+                      ? '将全部未撤销的文件回滚到本次任务开始前的状态'
+                      : unrevertibleCount > 0
+                        ? '部分文件缺少基线快照（命令修改或超大文件），无法安全撤销'
+                        : staleAppliedCount > 0
                           ? '部分文件已被外部修改，无法安全撤销'
                           : undefined
                   }
@@ -303,21 +458,21 @@ export function ChangedFilesCard({
                   撤销全部修改
                 </button>
               )}
-              {undone && (
+              {undoneRows.length > 0 && (
                 <button
                   type="button"
                   onClick={() => void handleRedo()}
-                  disabled={!canRedo}
+                  disabled={!canRedo || busyPath !== null}
                   title={
                     canRedo
-                      ? '重新应用本次修改'
-                      : staleCount > 0
+                      ? '重新应用全部已撤销的修改'
+                      : staleUndoneCount > 0
                         ? '文件已被外部修改，无法安全恢复'
                         : undefined
                   }
                   className="rounded-md border border-gray-200 bg-white px-2.5 py-0.5 text-caption text-text-secondary transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-transparent dark:hover:bg-white/10"
                 >
-                  恢复
+                  恢复全部修改
                 </button>
               )}
             </div>
@@ -327,7 +482,7 @@ export function ChangedFilesCard({
 
       <ConfirmModal
         isOpen={confirming}
-        title={`撤销本次的 ${total} 处文件修改？`}
+        title={`撤销 ${appliedRows.length} 处文件修改？`}
         message="将回滚到本次任务开始前的状态，此操作会覆盖当前文件内容。"
         confirmText="确认撤销"
         cancelText="取消"

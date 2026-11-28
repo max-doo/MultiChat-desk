@@ -232,6 +232,10 @@ export interface AgentTurnFileChanges {
   baseline: Record<string, AgentFileSnapshot>
   /** Path → snapshot taken after the last write in this turn. */
   target: Record<string, AgentFileSnapshot>
+  /** Path → per-file revert state. Absent in records written before per-file
+   * undo existed; readers fall back to the record-level `status`. */
+  fileStatus?: Record<string, AgentFileChangeStatus>
+  /** Record-level summary status: 'undone' only when every file is undone. */
   status: AgentFileChangeStatus
 }
 

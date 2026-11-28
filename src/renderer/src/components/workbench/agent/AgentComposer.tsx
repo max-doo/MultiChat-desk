@@ -515,6 +515,7 @@ export function AgentComposer(): JSX.Element {
               }`}
               title={activeFilePath ?? undefined}
             >
+              <span className="opacity-60">{'当前: '}</span>
               {activeFileName}
             </span>
             {isDirty && activeDocContextEnabled && (

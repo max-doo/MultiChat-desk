@@ -1441,11 +1441,14 @@ export class AgentSessionService {
       files: tfc.files,
       baseline: tfc.baseline,
       target: tfc.target,
+      fileStatus: Object.fromEntries(tfc.files.map((f) => [f.path, 'applied'])),
       status: tfc.status,
       blobs,
       updatedAt: Date.now()
     }
-    await writeFile(metaPath, JSON.stringify(meta, null, 2), 'utf8')
+    // Same atomic-write requirement as persistFileChangeMeta: readers are
+    // lock-free and must never observe a truncated index.json.
+    await this.atomicWriteFile(metaPath, Buffer.from(JSON.stringify(meta, null, 2), 'utf8'))
   }
 
   private async loadFileChanges(
@@ -1503,6 +1506,34 @@ export class AgentSessionService {
     }
   }
 
+  /**
+   * Per-session promise chain serializing every read-modify-write of the
+   * file-changes record (revert/reapply/rewind). The renderer can mount two
+   * sidebar instances sharing one record, and row-level busy flags cannot
+   * coordinate across instances — without this lock two concurrent reverts
+   * each load the pre-write meta, apply disjoint fileStatus updates, and the
+   * later write silently clobbers the earlier one (verified by adversarial
+   * test A1). Chained promises make the last writer see the first writer's
+   * meta, so updates compose instead of being lost.
+   */
+  private fileOpsChains = new Map<string, Promise<unknown>>()
+
+  private async withFileOpsLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.fileOpsChains.get(sessionId) ?? Promise.resolve()
+    const run = prev.catch(() => undefined).then(fn)
+    const tail = run.then(
+      () => undefined,
+      () => undefined
+    )
+    this.fileOpsChains.set(sessionId, tail)
+    try {
+      return await run
+    } finally {
+      if (this.fileOpsChains.get(sessionId) === tail) {
+        this.fileOpsChains.delete(sessionId)
+      }
+    }
+  }
 
   public async getFileChanges(sessionId: string): Promise<AgentTurnFileChanges | null> {
     // Persist happens asynchronously after turn_end/agent_end; wait for the
@@ -1522,8 +1553,8 @@ export class AgentSessionService {
   ): Promise<Record<string, boolean>> {
     const meta = await this.loadFileChanges(sessionId)
     const cwd = meta?.cwd ?? this.activeSessions.get(sessionId)?.cwd ?? ''
-    const snapshots =
-      kind === 'baseline' ? meta?.baseline ?? {} : meta?.target ?? {}
+    const snapshots = kind === 'baseline' ? meta?.baseline ?? {} : meta?.target ?? {}
+    const otherSnapshots = kind === 'baseline' ? meta?.target ?? {} : meta?.baseline ?? {}
     const result: Record<string, boolean> = {}
     for (const p of paths) {
       const snap = snapshots[p]
@@ -1532,12 +1563,75 @@ export class AgentSessionService {
         continue
       }
       const abs = resolveTrackedAbsolutePath(cwd, p)
-      result[p] = !(await this.snapshotMatches(snap, abs))
+      const matches = await this.snapshotMatches(snap, abs)
+      if (matches) {
+        result[p] = false
+        continue
+      }
+      // A file matching the OTHER snapshot end is not "stale" — it is already
+      // at the state the operation would produce. The revert/reapply core
+      // treats that as a satisfied no-op and converges the per-file status,
+      // so blocking it in the UI would lock the user out of the only
+      // recovery path (e.g. they manually restored the original content in
+      // the editor: not-at-target but exactly-at-baseline).
+      const other = otherSnapshots[p]
+      if (other && (await this.snapshotMatches(other, abs))) {
+        result[p] = false
+        continue
+      }
+      result[p] = true
     }
     return result
   }
 
-  public async revertFileChanges(sessionId: string): Promise<string | null> {
+  /**
+   * Per-file revert state falls back to the record-level status for records
+   * written before per-file undo existed.
+   */
+  private fileStatusOf(
+    meta: AgentTurnFileChanges,
+    path: string
+  ): 'applied' | 'undone' {
+    return meta.fileStatus?.[path] ?? meta.status
+  }
+
+  private recomputeRecordStatus(meta: AgentTurnFileChanges): void {
+    const statuses: Record<string, 'applied' | 'undone'> = {}
+    for (const f of meta.files) {
+      statuses[f.path] = this.fileStatusOf(meta, f.path)
+    }
+    meta.fileStatus = statuses
+    meta.status =
+      meta.files.length > 0 && meta.files.every((f) => statuses[f.path] === 'undone')
+        ? 'undone'
+        : 'applied'
+  }
+
+  private async persistFileChangeMeta(
+    sessionId: string,
+    meta: AgentTurnFileChanges & { blobs?: Record<string, string> }
+  ): Promise<void> {
+    // Atomic write: readers (checkFilesStale/getFileChanges) do not hold the
+    // file-ops lock, so a plain writeFile could be observed mid-truncation as
+    // corrupt JSON. Temp+rename makes every reader see either the complete
+    // old or the complete new record.
+    await this.atomicWriteFile(
+      join(this.fileChangesDir(sessionId), 'index.json'),
+      Buffer.from(JSON.stringify(meta, null, 2), 'utf8')
+    )
+  }
+
+  /**
+   * Revert the turn's file changes — either all of them, or only the files
+   * given in `paths` (per-file undo). Files already undone are treated as
+   * satisfied no-ops (their post-undo content is the user's own edit and is
+   * never clobbered), which keeps partial-failure retries idempotent.
+   *
+   * Must only be invoked through the public `revertFileChanges` wrapper (or
+   * inside another `withFileOpsLock` scope): the meta read-modify-write is
+   * not safe against concurrent invocation.
+   */
+  private async revertFileChangesCore(sessionId: string, paths?: string[]): Promise<string | null> {
     const active = this.activeSessions.get(sessionId)
     if (active?.isRunning) {
       return '任务正在运行，无法安全撤销，请先停止'
@@ -1545,19 +1639,27 @@ export class AgentSessionService {
     await this.waitForFileChangePersist(sessionId)
     const meta = await this.loadFileChanges(sessionId)
     if (!meta || meta.files.length === 0) return '没有可撤销的文件修改'
-    if (meta.status === 'undone') return '本次修改已被撤销'
-    if (meta.files.some((f) => f.noBaselineBlob)) {
-      return '包含通过命令修改或超大文件，缺少修改前基线快照，无法安全撤销'
+    let scope = meta.files
+    if (paths && paths.length > 0) {
+      const wanted = new Set(paths)
+      scope = meta.files.filter((f) => wanted.has(f.path))
+      if (scope.length === 0) return '所选文件不在本次修改记录中'
+    }
+    const pendingFiles = scope.filter((f) => this.fileStatusOf(meta, f.path) !== 'undone')
+    if (pendingFiles.length === 0) {
+      // Nothing left to revert in scope. Per-file invocations are silent
+      // no-ops (the desired end state already holds); batch keeps the legacy error.
+      return paths && paths.length > 0 ? null : '本次修改已被撤销'
     }
     const rawCwd = meta.cwd ?? active?.cwd ?? ''
     const cwd = rawCwd ? resolve(rawCwd) : ''
     if (!cwd) return '无法确定工作目录'
 
-    // Validate every file first, then apply. Files may legitimately already
-    // match their baseline (user reverted one manually, or a previous attempt
-    // failed partway) — treating that as satisfied instead of a conflict keeps
-    // retries idempotent and prevents a partial failure from deadlocking the
-    // user out of ever completing the revert.
+    // Validate every in-scope file first, then apply. Files may legitimately
+    // already match their baseline (user reverted one manually, or a previous
+    // attempt failed partway) — treating that as satisfied instead of a
+    // conflict keeps retries idempotent and prevents a partial failure from
+    // deadlocking the user out of ever completing the revert.
     interface PlannedWrite {
       file: (typeof meta.files)[number]
       abs: string
@@ -1566,7 +1668,7 @@ export class AgentSessionService {
     }
     const plan: PlannedWrite[] = []
     const blockers: string[] = []
-    for (const file of meta.files) {
+    for (const file of pendingFiles) {
       const target = meta.target[file.path]
       const abs = resolveTrackedAbsolutePath(cwd, file.path)
       if (!target) {
@@ -1582,6 +1684,10 @@ export class AgentSessionService {
         if (baselineSha === null) {
           plan.push({ file, abs, kind: 'delete' })
         } else {
+          if (file.noBaselineBlob) {
+            blockers.push(`"${file.name}" 缺少修改前基线快照（命令修改或超大文件）`)
+            continue
+          }
           const blobName = meta.blobs?.[`baseline:${file.path}`]
           const content = blobName ? await this.readBlob(sessionId, blobName) : null
           if (content === null) {
@@ -1603,37 +1709,54 @@ export class AgentSessionService {
     }
 
     // Each write is crash-atomic (temp + rename); failures are collected per
-    // file so the user sees exactly what failed and can retry — idempotent
-    // validation above guarantees a retry is never deadlocked by files that
-    // already reverted.
+    // file. Successfully written files are still marked undone so the record
+    // reflects the true per-file state; the retry then only revalidates the
+    // remainder instead of deadlocking on files already reverted.
+    const succeeded = new Set<string>()
     const failures: string[] = []
     for (const item of plan) {
       try {
         if (item.kind === 'noop') continue
         if (item.kind === 'delete') {
-          await unlink(item.abs).catch(() => undefined)
+          await unlink(item.abs).catch((err: unknown) => {
+            // Already gone counts as satisfied (idempotent retry); anything
+            // else (locks, permissions) is a real failure the user must see.
+            if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
+          })
+          succeeded.add(item.file.path)
           continue
         }
         await this.atomicWriteFile(item.abs, item.content!)
+        succeeded.add(item.file.path)
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
         failures.push(`"${item.file.name}": ${msg}`)
       }
     }
+    meta.fileStatus = meta.fileStatus ?? {}
+    for (const item of plan) {
+      if (item.kind === 'noop' || succeeded.has(item.file.path)) {
+        meta.fileStatus[item.file.path] = 'undone'
+      }
+    }
+    this.recomputeRecordStatus(meta)
+    await this.persistFileChangeMeta(sessionId, meta)
     if (failures.length > 0) {
       return `部分文件撤销失败（${failures[0]}${failures.length > 1 ? ` 等 ${failures.length} 处` : ''}）。已成功的文件保持撤销状态，修复后可重试`
     }
-
-    meta.status = 'undone'
-    await writeFile(
-      join(this.fileChangesDir(sessionId), 'index.json'),
-      JSON.stringify(meta, null, 2),
-      'utf8'
-    )
     return null
   }
 
-  public async reapplyFileChanges(sessionId: string): Promise<string | null> {
+  public async revertFileChanges(sessionId: string, paths?: string[]): Promise<string | null> {
+    return this.withFileOpsLock(sessionId, () => this.revertFileChangesCore(sessionId, paths))
+  }
+
+  /**
+   * Reapply previously reverted changes — either all undone files, or only
+   * the files given in `paths`. Files already at target are no-ops so partial
+   * retries stay idempotent.
+   */
+  private async reapplyFileChangesCore(sessionId: string, paths?: string[]): Promise<string | null> {
     const active = this.activeSessions.get(sessionId)
     if (active?.isRunning) {
       return '任务正在运行，无法安全恢复，请先停止'
@@ -1641,7 +1764,16 @@ export class AgentSessionService {
     await this.waitForFileChangePersist(sessionId)
     const meta = await this.loadFileChanges(sessionId)
     if (!meta || meta.files.length === 0) return '没有可恢复的文件修改'
-    if (meta.status !== 'undone') return '本次修改尚未撤销'
+    let scope = meta.files
+    if (paths && paths.length > 0) {
+      const wanted = new Set(paths)
+      scope = meta.files.filter((f) => wanted.has(f.path))
+      if (scope.length === 0) return '所选文件不在本次修改记录中'
+    }
+    const undoneFiles = scope.filter((f) => this.fileStatusOf(meta, f.path) === 'undone')
+    if (undoneFiles.length === 0) {
+      return paths && paths.length > 0 ? null : '本次修改尚未撤销'
+    }
     const rawCwd = meta.cwd ?? active?.cwd ?? ''
     const cwd = rawCwd ? resolve(rawCwd) : ''
     if (!cwd) return '无法确定工作目录'
@@ -1656,14 +1788,18 @@ export class AgentSessionService {
     }
     const plan: PlannedWrite[] = []
     const blockers: string[] = []
-    for (const file of meta.files) {
+    for (const file of undoneFiles) {
       const baseline = meta.baseline[file.path]
       const abs = resolveTrackedAbsolutePath(cwd, file.path)
       const current = await this.captureFileSnapshot(abs)
       const baselineSha = baseline?.sha1 ?? null
+      const target = meta.target[file.path]
+      if (!target) {
+        blockers.push(`"${file.name}" 缺少修改后快照`)
+        continue
+      }
       if (current.sha1 === baselineSha) {
-        const target = meta.target[file.path]
-        if (!target || target.sha1 === null) {
+        if (target.sha1 === null) {
           plan.push({ file, abs, kind: 'delete' })
         } else {
           const blobName = meta.blobs?.[`target:${file.path}`]
@@ -1676,9 +1812,8 @@ export class AgentSessionService {
         }
         continue
       }
-      const target = meta.target[file.path]
       const targetSha = target?.sha1 ?? null
-      if (target && current.sha1 === targetSha) {
+      if (current.sha1 === targetSha) {
         plan.push({ file, abs, kind: 'noop' })
         continue
       }
@@ -1688,31 +1823,41 @@ export class AgentSessionService {
       return `${blockers[0]}${blockers.length > 1 ? ` 等 ${blockers.length} 处问题` : ''}，无法安全恢复`
     }
 
+    const succeeded = new Set<string>()
     const failures: string[] = []
     for (const item of plan) {
       try {
         if (item.kind === 'noop') continue
         if (item.kind === 'delete') {
-          await unlink(item.abs).catch(() => undefined)
+          await unlink(item.abs).catch((err: unknown) => {
+            if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
+          })
+          succeeded.add(item.file.path)
           continue
         }
         await this.atomicWriteFile(item.abs, item.content!)
+        succeeded.add(item.file.path)
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
         failures.push(`"${item.file.name}": ${msg}`)
       }
     }
+    meta.fileStatus = meta.fileStatus ?? {}
+    for (const item of plan) {
+      if (item.kind === 'noop' || succeeded.has(item.file.path)) {
+        meta.fileStatus[item.file.path] = 'applied'
+      }
+    }
+    this.recomputeRecordStatus(meta)
+    await this.persistFileChangeMeta(sessionId, meta)
     if (failures.length > 0) {
       return `部分文件恢复失败（${failures[0]}${failures.length > 1 ? ` 等 ${failures.length} 处` : ''}）。已成功的文件保持恢复状态，修复后可重试`
     }
-
-    meta.status = 'applied'
-    await writeFile(
-      join(this.fileChangesDir(sessionId), 'index.json'),
-      JSON.stringify(meta, null, 2),
-      'utf8'
-    )
     return null
+  }
+
+  public async reapplyFileChanges(sessionId: string, paths?: string[]): Promise<string | null> {
+    return this.withFileOpsLock(sessionId, () => this.reapplyFileChangesCore(sessionId, paths))
   }
 
   private getActiveModelObject(providerId?: string, modelId?: string): Model<Api> | undefined {
@@ -2384,50 +2529,42 @@ export class AgentSessionService {
       .slice(0, branch.indexOf(lastUserEntry) + 1)
       .filter((e) => e.type === 'message' && e.message.role === 'user').length
 
-    // The record of the just-finished turn persists asynchronously; wait so
-    // the revert decision sees the final state instead of a stale record.
-    await this.waitForFileChangePersist(sessionId)
+    // The record read, the optional revert and the end-state decision all
+    // happen inside the per-session file-ops lock: a concurrent row-level
+    // revert must never make this rewind act on a stale snapshot of the
+    // record. `waitForFileChangePersist` covers the async flush of the
+    // just-finished turn; the lock then serializes against any user-driven
+    // revert/reapply in flight.
+    const recordMatchesAbandonedTurn = await this.withFileOpsLock(sessionId, async () => {
+      await this.waitForFileChangePersist(sessionId)
+      const record = await this.loadFileChanges(sessionId)
+      const matches =
+        record !== null &&
+        record.files.length > 0 &&
+        (record.turnIndex === undefined ? true : record.turnIndex === abandonedTurnIndex)
 
-    const record = await this.loadFileChanges(sessionId)
-    const recordMatchesAbandonedTurn =
-      record !== null &&
-      record.files.length > 0 &&
-      (record.turnIndex === undefined ? true : record.turnIndex === abandonedTurnIndex)
+      if (!options?.revertFiles || !matches) {
+        return matches
+      }
+      // The user explicitly asked for a file rollback. Batch-revert reverts
+      // exactly the files still in the applied state; files already undone —
+      // whether by the row-level undo or by a previous rewind attempt — are
+      // satisfied no-ops, because any content written after an undo is the
+      // user's own edit and must never be clobbered. A turn whose files are
+      // entirely undone therefore needs no validation at all: the desired end
+      // state "agent changes rolled back" already holds.
+      const revertError = await this.revertFileChangesCore(sessionId)
+      if (revertError && revertError !== '本次修改已被撤销') {
+        throw new Error(`文件回滚失败，已取消撤回：${revertError}`)
+      }
+      return matches
+    })
 
     if (options?.revertFiles && !recordMatchesAbandonedTurn) {
       // The caller explicitly asked for a file rollback — silently skipping it
       // would leave the workspace in a state the user did not choose. Fail the
       // rewind instead so they can pick conversation-only deliberately.
       throw new Error('本轮没有可回滚的文件修改记录，已取消撤回')
-    }
-
-    if (options?.revertFiles && recordMatchesAbandonedTurn) {
-      if (record.status === 'undone') {
-        // Files were already reverted (e.g. an earlier rewind attempt reverted
-        // successfully but the tree navigation failed afterwards). The desired
-        // end state is "files at baseline" — validate it still holds instead
-        // of erroring out, so the retry is not deadlocked.
-        const rawCwd = record.cwd ?? active.cwd ?? ''
-        const cwd = rawCwd ? resolve(rawCwd) : ''
-        let mismatch: string | null = null
-        for (const file of record.files) {
-          const baseline = record.baseline[file.path]
-          const abs = resolveTrackedAbsolutePath(cwd, file.path)
-          const current = await this.captureFileSnapshot(abs)
-          if (current.sha1 !== (baseline?.sha1 ?? null)) {
-            mismatch = file.name
-            break
-          }
-        }
-        if (mismatch) {
-          throw new Error(`文件回滚失败，已取消撤回：文件 "${mismatch}" 在撤销后被外部修改`)
-        }
-      } else {
-        const revertError = await this.revertFileChanges(sessionId)
-        if (revertError) {
-          throw new Error(`文件回滚失败，已取消撤回：${revertError}`)
-        }
-      }
     }
 
     const result = await session.navigateTree(targetId, {})
@@ -2443,7 +2580,15 @@ export class AgentSessionService {
       // unrelated future turn. Revert already restored the files when the
       // user asked for it; when files were kept, the user accepted losing the
       // undo record as part of abandoning the turn.
-      await rm(this.fileChangesDir(sessionId), { recursive: true, force: true }).catch(() => undefined)
+      // Retire the directory *through* the file-ops chain: any row-level
+      // revert the user started while the navigate confirmation was open is
+      // ahead of us in the queue and completes first; anything enqueued
+      // afterwards simply finds no record and errors gracefully. This closes
+      // the race where a concurrent revert's meta write hit ENOENT after the
+      // directory was already removed.
+      await this.withFileOpsLock(sessionId, async () => {
+        await rm(this.fileChangesDir(sessionId), { recursive: true, force: true }).catch(() => undefined)
+      })
     }
 
     if (abandonedTurnIndex === 1) {

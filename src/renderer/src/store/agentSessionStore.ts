@@ -16,7 +16,6 @@ import {
 } from '../components/workbench/agent/filePathUtils'
 import type {
   AgentEditorContext,
-  AgentFileChangeStatus,
   AgentForkOrigin,
   AgentTurnFileChanges
 } from '../../../shared/types/agentRuntime'
@@ -249,7 +248,6 @@ interface AgentSessionState {
   setResumeAfterSwitchCwd: (cwd: string | null) => void
   consumeResumeAfterSwitchCwd: (cwd: string | null | undefined) => boolean
   fetchFileChanges: (sessionId?: string) => Promise<void>
-  setFileChangesStatus: (status: AgentFileChangeStatus) => void
   setPermissionMode: (mode: AgentPermissionMode) => Promise<void>
   fetchPermissionMode: () => Promise<void>
   setComposerInput: (val: string) => void
@@ -409,11 +407,6 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       }
     }
   },
-  setFileChangesStatus: (status) =>
-    set((s) => ({
-      fileChangesRecord: s.fileChangesRecord ? { ...s.fileChangesRecord, status } : null
-    })),
-
   refreshBranchEntries: async () => {
     const sessionId = get().currentSessionId
     if (!sessionId) {
