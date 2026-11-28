@@ -2,6 +2,77 @@
 
 ## 2026-11-29
 
+### 01:51 | Codex
+
+- done: 实现主进程交互式终端（PTY）能力：node-pty/ConPTY 全链路（TerminalService + terminal:* IPC + preload 桥），shell 预设 powershell/pwsh/cmd/bash，杀进程树回收，独立 worker 两轮验收通过
+- decision: electron-builder.yml 加 npmRebuild:false——原生依赖全为 N-API 预编译，node-pty 的 binding.gyp 会触发强制 node-gyp 源码编译在无 Spectre 库机器上必失败
+- added:
+  - `src/shared/types/terminal.ts`
+  - `src/main/services/TerminalService.ts`
+  - `scripts/accept-terminal-pty.mjs`
+  - `scripts/accept-terminal-interactive.mjs`
+  - `scripts/accept-terminal-killtree.mjs`
+  - `scripts/accept-terminal-orphan.mjs`
+  - `scripts/accept-terminal-packaged.cjs`
+  - `scripts/accept-terminal-packaged.ps1`
+- modified:
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `electron-builder.yml`
+  - `package.json`
+  - `pnpm-lock.yaml`
+- lesson(promoted): node-pty 在 Windows 杀进程必须杀树：pty.kill() 只杀 shell 本体，Start-Process 孙进程变孤儿；taskkill /T 覆盖父链内进程，start /b 等脱链重挂进程杀不到（完备解只有 Job Object）；taskkill 同步单次约 200ms
+- lesson(promoted): CDP 验收 PTY 的正确姿势：window.api.terminal 驱动 + echo marker 断言；PowerShell 输出带 PSReadLine 着色 ANSI 序列且单行 cooked 上限 254 字符，测大文本截断要用多行写入而不是单行 echo
+- unresolved: xterm.js UI 接入未做（用户明确暂不需要）；N2 taskkill 同步阻塞/N3 wasExited 死分支已注释如实记录；Job Object 完备杀树如需可独立立项
+
+### 01:50 | Codex
+
+- done: multi_ai 删除重构状态层：appStore 移除 multiAiSlots/multiAiDisplayMode 状态与持久化、getDisplayedModels 删第 5 参、productMode 初始值改 free_workbench、PRODUCT_MODE_CONFIG_SCHEMA_VERSION 升 v3 迁移精简为重 normalize、init 校验加 ALL_PRODUCT_MODES 过滤、swapModelInSlot 保 debate/task_assignment 分支其余 no-op；SettingsPage 删 multi_ai 元数据条目；history.ts 保留 ProductMode 'multi_ai' 字面量（存量兼容）；freeWorkbenchStore 迁移逻辑保留仅更新注释；webviewResourceGovernor/useWebviewActions 更新过时注释
+- modified:
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/services/webviewResourceGovernor.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/shared/types/history.ts`
+  - `src/renderer/src/hooks/useWebviewActions.ts`
+- lesson: apply_patch 对完全相同的重复文本每次只命中第一处，批量同构替换用 node split/join 更可靠（且能保 CRLF/UTF-8 无损）；store 键删除后 freeWorkbenchStore 仍经 storeGet('multiAiSlots') 读旧数据做一次性迁移，属于历史兼容路径不能删
+
+### 01:50 | Codex
+
+- done: PTY 终端返修复核：F1-F6 全部确认修复（杀树/归属校验/write返回形状/destroyed复查/崩溃取舍注释/env合并）；但独立深挖发现 2 个新问题：taskkill 同步阻塞主进程 215ms/次（R5），start /b 脱离树孙进程仍漏杀（Windows 平台限制，Job Object 才是完备解）；wasExited 分支实证不可达（死代码）。全部 7 个上轮回归脚本复核通过
+- added:
+  - `scripts/accept-terminal-fixreview.mjs scripts/accept-terminal-killdepth.mjs`
+- modified:
+  - `.memory/KNOWLEDGE.md .memory/INDEX.md`
+- lesson(promoted): taskkill /T 的进程树按父链遍历，cmd start /b 等父进程先退导致孙进程重挂到 PcaHost 后按原 shell PID 无法覆盖——Windows 上唯一完备的杀树是 Job Object，taskkill /T 只是近似；实测 taskkill 单次固有成本约 215ms
+- lesson(promoted): 验收返修时不能只看开发者自测脚本结论：start /b 场景在开发者 killtree 脚本（Start-Process -WindowStyle Hidden）下通过但隐藏了重挂树场景，边界测试要主动构造更深层/更刁钻的进程拓扑
+
+### 01:47 | Codex
+
+- done: 页面壳/UI层删除 multi_ai 模式：MainPage 只服务 task_assignment/debate，App.tsx 存量 multi_ai 历史无条件走自由工作台还原，Layout 删除多AI模式元数据，SummaryPage/ControlBar 等适配新 getDisplayedModels 签名与注释
+- decision: PRODUCT_MODE_LABELS 改 Partial 类型并对缺失元数据的存量模式键跳过渲染，防御旧配置残留
+- modified:
+  - `src/renderer/src/pages/MainPage.tsx`
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/components/ControlBar.tsx`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+  - `src/renderer/src/components/free/FreeUnifiedBar.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/modes/DebateModePanel.tsx`
+  - `src/renderer/src/pages/SummaryPage.tsx`
+- unresolved: Layout displayMode 切换控件保留 productMode==='task_assignment'? 三元，因旧会话 productMode 持久化值可能为 'multi_ai' 时该控件仍可到达
+
+### 01:41 | Codex
+
+- done: SESSION_LOG 自身补齐
+
+### 01:41 | Codex
+
+- done: 重构前安全存档：分 6 个提交落盘全部未提交工作——9eeeebc 自由工作台多窗格系统(136文件)、a7816b2 Office编辑spike+vendored genoffice(943文件)、f6d849d diff-review原型资产、a2d76c7 验收脚本族+知识库重组、b95e088/f5ec24a 终端服务收尾
+- context: 用户要求先提交本次会话修改再进行 multi_ai 删除重构；.tmp_* 与 out-docx.mjs 过程文件未提交
+- decision: 按功能模块分批提交而非单一大 commit；office spike 与 free-workbench 在 ipcHandlers/preload 层交织，交织文件归入 office 提交
+
 ### 01:35 | Codex
 
 - done: 独立验收 PTY 终端特性：复现开发者 2 个验收脚本均 PASS；自写 5 个 worker 验收脚本完成并发隔离/reload 存活/kill 幂等/错误形状/截断语义/resize clamp/env 注入/跨窗 ownership/webview 隔离/孙进程泄漏实证。发现 P2 缺陷 2 项（write/resize/kill 不校验 sender 归属跨窗可杀、孙进程不受 kill 约束成孤儿），P3 若干

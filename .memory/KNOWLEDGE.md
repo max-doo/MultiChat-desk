@@ -554,6 +554,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
    - **僵尸实例持单例锁时新实例静默退出不报错**：launch 后 CDP 连不上先按命令行（live-profile 等特征）杀干净既有 electron 进程再启动，杀漏一个主进程就会一直无窗口无端口。
    - **连接后先核对目标实例身份**：枚举文件树节点内容确认是隔离工作区再操作（用户的 dev 实例同样开着 CDP，连错会往真实数据里发输入）；页面选择排除 #toolbar/#quick 锚点小窗页，取无锚点的 index.html 主页面。
 - **Windows 下 Electron 42（Chromium 148）不要保留历史 `use-angle=gl` 开关**：早期 Electron 28 为修 webview 曾加 `app.commandLine.appendSwitch('use-angle', 'gl')`，但在 Electron 42 + Windows 透明窗口（如划词工具栏）下实测会直接导致 `rasterization: unavailable_off`、输出 `GPU state invalid after WaitForGetOffsetInRange`，累计 3 次 GPU 崩溃后回落到 `--use-gl=disabled`（`gpu_compositing/rasterization` 全软件渲染）。保持默认 ANGLE D3D11 即可恢复硬件合成与光栅化。
+- **原生依赖全为 N-API 预编译时 electron-builder 必须 `npmRebuild: false`**：node-pty 1.x 等 N-API 包 ABI 与 Node/Electron 版本无关、自带 `prebuilds/`，根本不需要重编译；但它带 `binding.gyp`，@electron/rebuild 默认流程会强制 `node-gyp rebuild --build-from-source`，在无 Spectre 缓解库的 VS BuildTools 机器上打包必失败（MSB8040）。pnpm 的 ignored build scripts 不影响——prebuilds 随 tarball 分发。验收打包产物内原生加载：打包 exe 以 `ELECTRON_RUN_AS_NODE=1` 模式跑脚本直接 require asar 内包路径（.node 经 asarUnpack 落到 app.asar.unpacked，GUI 子系统 exe 输出捕获要用 Start-Process -RedirectStandardOutput）。
+- **node-pty/ConPTY 在 Windows 杀进程必须杀树且 taskkill /T 有固有盲区**：`pty.kill()` 只杀 shell 本体，shell 内 `Start-Process` 的孙进程脱离 ConPTY 变孤儿；`taskkill /T /F /PID` 覆盖 kill 时仍在父链下的进程，但 `start /b`、`wmic`、计划任务等脱链重挂（实测重挂到 PcaHost 名下）的进程杀不到——完备解只有 Job Object（KILL_ON_JOB_CLOSE），未实现则注释如实限定覆盖范围。taskkill 单次固有成本约 200ms，`execFileSync` 同步调用在批量 kill（关窗回收多会话）时会冻结主进程 event loop 秒级。CDP 验收 PTY：`window.api.terminal` 驱动 + echo marker 断言；PowerShell 输出带 PSReadLine 着色 ANSI，单行 cooked 输入上限约 254 字符（cmd 约 8190），测大粘贴截断必须用多行写入统计行数，不能靠单行 echo。
 
 ### 历史架构与版本限定
 
@@ -671,8 +673,9 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 ### 终端 PTY 与 ConPTY
 
 - **ConPTY cooked 模式单行输入在控制台层有行上限且排队输入不回显**：Windows 控制台行输入缓冲约 8190 chars（cmd）/ 254 chars（PSReadLine），超长部分静默丢弃；输入排队未被消费时也不产生回显。因此测量终端服务大粘贴投递量不能用 echo 字符数或 `Read-Host`/`[Console]::In.ReadLine()` 长度作判据——正确侧信道是"每行一条合法空命令（cmd 用 `rem ...`），统计输出的提示符个数 = 成功投递行数"。实测 node-pty 链路 260k chars 多行粘贴零丢失，服务层 slice 截断（如 262144）可精确到行数验证（截断后 floor(cap/行长) 行完整）。
-- **`pty.kill()` 只杀 shell 主进程，孙进程不受约束**：shell 里 `Start-Process` 拉起的后台进程（如 ping.exe）在 kill 后继续存活成孤儿——ConPTY ClosePseudoConsole 不连带终止已独立分离的孙进程。"kill 防孤儿"的语义边界需要在服务注释/契约中写清，或用 Job Object 才能杀树。
+- **Windows 杀进程树的唯一完备解是 Job Object，`taskkill /T` 只是近似**：`taskkill /T` 按父链遍历——`cmd /c start /b`、`wmic process create` 等父进程先退、孙进程重挂到 PcaHost/svchost 的场景，按原 shell PID 根本无法覆盖（实证：powershell → cmd → start /b ping 后 kill 会话，ping 存活）。`Start-Process -WindowStyle Hidden` 这类直连子进程可以被 `/T` 覆盖，验收者不能用这一种拓扑代表全部。另外 `taskkill.exe` 单次固有成本实测约 215ms，`execFileSync` 同步调用会逐个阻塞 Electron 主进程 event loop，批量回收/退出路径需要考虑异步化或延迟预算；`pty.kill()` 本身只杀 shell 主进程，ClosePseudoConsole 不连带终止已分离的孙进程。
 - **CDP webview target 的 WebSocket 连接可能静默失败/超时**：guest 页面（chatgpt.com 等）的 target 连接需要带超时与多 target 重试兜底，不能假设第一个 webview target 一定可 eval；验证远程内容无 `window.api` 时以任一成功连接为准即可。
+- **验收返修不能只信开发者自测脚本的通过结论**：返修者的 killtree 脚本只覆盖了 `Start-Process -WindowStyle Hidden` 这一种进程拓扑，把"脱离树孙进程"场景漏掉；独立复核要主动构造更深层/更刁钻的边界（cmd 中转 start /b、WMI 创建、Job 对象等），并解剖根因（WMI 查 ParentProcessId 确认重挂）而不是停留在"进程死了没"的二值观察。
 
 ### 原型与视觉验收
 

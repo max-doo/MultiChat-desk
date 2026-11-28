@@ -20,8 +20,15 @@ import type {
  * 用户本人即权限主体（同系统终端语义）。会话绑定创建它的 webContents，
  * 窗口/渲染进程销毁时自动回收，应用退出时统一清理。
  *
- * kill 语义是杀整棵进程树（Windows 走 taskkill /T，POSIX 走进程组信号），
- * shell 内拉起的孙进程一并回收，避免 npm run dev / ssh 之类后台进程孤儿化。
+ * kill 语义是杀进程树：Windows 走 taskkill /T（同步，保证先于 pty.kill），
+ * POSIX 走进程组信号。覆盖范围限于 kill 时仍在 shell 父链下的进程——
+ * Start-Process 等直接子孙可杀；start /b、wmic、计划任务等脱离父链重挂
+ * 的进程不在回收范围（Windows 平台限制，完备杀树需 Job Object，未实现）。
+ * taskkill 单次固有成本约 200ms 且同步执行：单会话 kill 可忽略，关窗批量
+ * 回收多会话时主进程 event loop 会有可感知冻结，属知情取舍。
+ * PID 复用残余风险：shell OS 级已死、onExit 未派发的毫秒窗口内 kill 会对
+ * 死 PID 执行 taskkill——找不到进程则静默失败；PID 被即刻复用的误杀概率
+ * 极低，接受。
  * 渲染进程崩溃（非销毁）路径不触发回收——与 reload 重连语义自洽：
  * webContents id 跨 reload 稳定，会话可被重新接管；不重开的极端场景下
  * 会话存活至应用退出统一清理。
@@ -297,13 +304,10 @@ export class TerminalService {
     const wasExited = session.info.exited
     session.info.exited = true
     this.sessions.delete(sessionId)
-    // 杀整棵进程树：shell 内 Start-Process/后台拉起的孙进程脱离 ConPTY 后
-    // pty.kill() 杀不到（实测 ping.exe 孤儿残留）。Windows 走 taskkill /T /F
-    // 终止进程树，POSIX 对进程组发 SIGTERM；conhost/OpenConsole 状态仍由
-    // pty.kill() 收尾。taskkill 同步执行保证先于 pty.kill()——反过来 shell 已死
-    // 时 /T 按 PID 找不到树，孙进程会漏杀。
-    // 已自然退出的会话跳过 taskkill：shell PID 可能已被系统复用，
-    // /T 会误杀无关进程树。
+    // 杀进程树（覆盖范围与平台限制见文件头注释）。taskkill 同步执行保证
+    // 先于 pty.kill()——反过来 shell 已死时 /T 按 PID 找不到树，孙进程会漏杀。
+    // wasExited 恒为 false（onExit 同 tick 删 map，kill 拿到 session 时进程
+    // 必然未走退出回调），保留判断只为显式表达意图，不是有效防护。
     if (!wasExited) {
       this.killProcessTree(session.info.pid)
     }
