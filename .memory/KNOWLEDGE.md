@@ -32,6 +32,10 @@ Long-term reusable lessons, durable decisions, and recurring project gotchas. Do
 
 - **工作台按钮的 fallback 与 observer 必须幂等**：没有原生 actionBar 时先复用已有 `.mc-action-bar`，不要每次 scan 新建；幂等判断要区分“有原生 bar 待迁移”（`!CFG.createBar && CFG.actionBar`）和“本就无原生 bar”（`createBar` 或无 actionBar 配置）。`MutationObserver` 要保存实例，重复注入先 `disconnect()`，不能只存布尔标记。不要在没命中原生 bar 时先给 replyEl 打 `__mcBtnsAttached`，否则 native bar 出现后按钮永远停在 fallback；`all:initial` 还会把 fallback 的 `display:flex` 重置成 0 高空壳，fallback 应用专用标记并在原生 bar 出现后迁移。DeepSeek 的正文是 `div.ds-markdown.ds-assistant-message-main-content`（思考块是不带该后缀的 `ds-markdown`），原生操作栏可能在回复块顶部或兄弟容器，`replyItem` 要命中同时包住回复和操作栏的公共祖先，`actionBar` 用 `div.ds-flex:has(> div.ds-button ~ div.ds-button)`；思考块头部按钮组不是回复操作栏。
 
+- **CDP 验证 webview 注入脚本必须先确认 webview 可见**：宿主切在工作台/其他产品模式时，多 AI 视图的 webview 是 display:none，`isVisible` 判定会让 scan 全部落空——bound flag 已置但按钮永远挂不上。排查顺序：先查 `documentElement.__mcInsertBtnBoundV3` 确认脚本跑没跑，再用合成 reply 元素在目标平台页验证附着，最后点击按钮闭环到宿主 console-message 监听；hidden 链路上的每一步都不能跳过。
+- **webview 内点击不会冒泡到宿主 document**：Electron webview 是独立 guest 区域，guest 页面里的 pointer/mouse 事件不会进入宿主 DOM 事件流，宿主 document 的 mousedown 捕获监听对 webview 点击天然失效；「点击外部关闭」类交互不能用宿主监听实现，正确做法是 fixed inset-0 全屏透明遮罩（宿主 DOM 覆盖在 webview 合成层之上，命中测试证实 elementFromPoint 返回遮罩），菜单面板同级但后渲染盖住遮罩。反之，解除注入不能只移除宿主监听：注入脚本幂等键（__mcInsertBtnBoundV3）与 observer 留在 guest 里，必须在 effect cleanup 里 executeJavaScript 拆除按钮/observer/bound 标记。
+
+
 - **提取正文前要清理 DOM 伴生噪点**：ChatGPT `h4.sr-only` 的“你说 / ChatGPT 说”、Gemini 的“Gemini 说”、`aria-hidden`、actionBar、`button`、`.mc-*` 都会污染 Markdown。`elementToMarkdown` 前先 `cloneNode(true)` 删除这些节点，再转换；不要只靠 XML 标签隔离。
 
 - **图片下载优先语义 hook，不绑 CSS Modules 哈希类**：`aria-label`、`data-testid`、`data-icon-button`、`data-image-resource-id`、语义标签优先；中文 UI 补中文 label，同时加英文兜底。ChatGPT 预览下载按钮 aria-label 已从“保存”改为“下载”，语义标签可用 `download-generated-image-button`；豆包从 hover 浮层改为点 `[data-testid=mdbox_image]` 再点 `[data-testid=edit_image_download_button]`；文心用 `i.cos-icon-download`；Grok 生图旁按钮可直接下载；千问 `popMenuItem` 默认 invisible，必须 hover，下载项无 aria-label，只能靠 `popMenuItem:has(svg[class*="downloadIcon"])` 或 `:nth-of-type(2)`；元宝 aria-label 是小写 `download`，预览组件为 `hyc-photo-view-chrome-v2`。
@@ -82,7 +86,7 @@ Long-term reusable lessons, durable decisions, and recurring project gotchas. Do
 
 - **HTML 渲染预览标注不要把评论塞进 iframe**：`workbench-file://` 同一路径用标注 query 提供文档、CSS 与运行时三份同源资源，运行时只建立可见文本索引、CSS Highlight、选区与点击命中，`postMessage` 只传 `id` 与 anchor；评论正文、编辑卡和持久化留在宿主 renderer，iframe 仍保持 `sandbox="allow-scripts"`。空白点击、滚动和 Esc 必须由运行时主动发 `dismiss`，否则新建评论卡会在 iframe 内交互后残留；关闭编辑卡时还要发 `focus` 空 id 清掉聚焦高亮。
 
-- **注释锚点生命周期先保证未定位可见与对账完整，再引入模糊匹配**：应用标注前先收集 MarkNode 当前范围，不能先 `unwrapAllMarks()` 再全文搜索；只合并连续片段，分离副本按“同一 id 保留第一个”剥离，段落拆分导致的多 block 片段进入 `cross-block`。MarkNode 丢失后才走精确/模糊解析。未解决记录（unlocated/ambiguous/overlap）必须持久化状态并在旁注栏单独展示，批量清理按 document/source 分区，source 只能走独立删除且不能在文档选区重锚定。对账载荷携带 `baseAnchorRevision`，主进程只写真实变化并返回 `stale/skipped`；评论编辑只 patch comment，重新定位单独校验修订号。投影更新必须带 `HISTORIC_TAG` 以免进入撤销栈；切换文件、关闭工作区和关闭到托盘都必须 `await` 注释 flush。不要用按时间自动删除代替显式清理；模糊匹配只作为最后兜底，成功状态是 `shifted` 而不伪装成 `anchored`。
+- **注释锚点生命周期先保证未定位可见与对账完整，再引入模糊匹配**：应用标注前先收集 MarkNode 当前范围，不能先 `unwrapAllMarks()` 再全文搜索；标注支持跨多个 block：每个 block 各包一段同 id MarkNode，解析时按全文坐标把只隔文本模型分隔符（间隙不超过 1）的连续片段合并还原；分离副本按“同一 id 保留第一个完整副本”逻辑由重绘自然剥离，多组互不衔接的片段返回 null 回退全文解析，不截取半截冒充锚点。`wrapRange` 的重叠检查必须先于任何 `splitText` 修改做全量预扫，否则会在正文留下改了但没包标记的半截状态。未解决记录（unlocated/ambiguous/overlap）必须持久化状态并在旁注栏单独展示，批量清理按 document/source 分区，source 只能走独立删除且不能在文档选区重锚定。对账载荷携带 `baseAnchorRevision`，主进程只写真实变化并返回 `stale/skipped`；评论编辑只 patch comment，重新定位单独校验修订号。投影更新必须带 `HISTORIC_TAG` 以免进入撤销栈；切换文件、关闭工作区和关闭到托盘都必须 `await` 注释 flush。不要用按时间自动删除代替显式清理；模糊匹配只作为最后兜底，成功状态是 `shifted` 而不伪装成 `anchored`。
 
 - **新建注释在评论保存前不能被磁盘对账回写**：打开评论卡会让编辑器失焦并触发对账，若此时用磁盘结果 `setDocumentAnnotations`，会把尚未落盘的新建草稿从 store 冲掉，之后点“保存标注”找不到记录而静默失败。create 模式要跳过 store 回写，但显式 flush（切文件、关窗、退出）仍必须先保存正文，不能连正文一起跳过。
 
@@ -118,6 +122,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **Markdown 存储模型的编辑器里 Tab 缩进必须限定 `$canIndent` 为 `$isListItemNode`**：Lexical `TabIndentationPlugin` 默认对所有 `canIndent()` 块生效，段落/标题/引用的块级 indent 只是 `padding-inline-start` 视觉态，`@lexical/markdown` 导出直接丢弃——产生“看着缩进了其实没落盘”的假状态。Markdown 唯一有缩进语义的承载是嵌套列表（`ListItemNode.setIndent` 会真实重构为嵌套列表结构，无损序列化）；`CodeNode`/`ListNode` 自身 `canIndent()` 返回 false 不受影响。判定 Tab 走 indent 还是插字符的是 `$indentOverTab`：仅当光标位于块起始或跨块选择时 dispatch INDENT/OUTDENT_CONTENT，行中按 Tab 落到 rich-text 的 INSERT_TAB_COMMAND 插入字面 TabNode。验证/选择嵌套列表 DOM 时注意：父级包装 li 的 `textContent` 会连带包含所有子孙列表文本，取叶子 li 必须过滤 `!li.querySelector('li')`。CDP 行为验证 Tab 语义可用 `Input.dispatchKeyEvent` rawKeyDown+keyUp（`windowsVirtualKeyCode: 9`），caret 用 TreeWalker 首个 TextNode offset 0 精确定位到块起始。
 
 - **Lexical 编辑器高频 `mousemove` / `registerUpdateListener` / `scroll` 插件严禁全文档 $O(N)$ 布局查询与同步写读交替**：拖拽块命中若在 `mousemove` 里遍历全部顶层块调 `getBoundingClientRect`/`getComputedStyle` 会把长文档交互拖垮；应先从 `event.target` 沿 `parentElement` $O(1)$ 直击顶层块，留白区用 `prevIndex` 局部探测 + 惰性二分 $O(\log N)$ 兜底，并以 rAF 合帧。标题折叠、链接标注等 `registerUpdateListener` 必须过滤纯选区变动与无关脏节点，DOM 属性变更先判差异，写 DOM 后延迟到 rAF 再批量测量（并按标题级别缓存 `lineHeight`）；高频 hover 显隐直接切换按钮 DOM `data-*` 属性而非触发 React 全量按钮重渲染；大纲 ScrollSpy 应复用已过滤的可见标题数组保持 $O(\log H)$，并避免在非悬停隐藏态常驻 `backdrop-blur`。
+- **Lexical 投影类节点（diff 审批/装饰性插入）的写盘防线是登记制双闸门，缺一不可**：写盘主路径是 `assembleIncrementalMarkdown` 增量拼装而非 shadow 导出（`stripMarkNodesForSerialization` 只服务标注不变量校验，从不参与写盘）——行内投影节点的剥离点必须收敛在 `exportSingleTopLevelNode`（单块导出入口），块级幽灵节点要在拼装顶层遍历与 `collectDirtyTopLevelBlocks` 标脏两处排除（参照 `$isPendingInsertNode` 全仓 10 处排除先例，实施时 grep 同规模核对）；且 sync listener 的 tag 过滤是显式名单登记制（`sync-external`/`annotation-sync`/`code-exit`/`table-resize`/`pending-insert-preview`），新投影 tag 必须加入跳过名单，否则投影更新→250ms 写盘→600ms 重投影→再写盘形成文件 churn。`SourceBlock` 只有 startLine/endLine 行号无字符偏移；markdown 源码空间与 Lexical 纯文本空间之间不存在字符级映射，块内行内级 diff/手术必须自建段映射转换层。
+
 ### React 状态与组件生命周期
 
 - **跨页提升共享 UI 必须迁移实例与消费回调**：把抽屉、弹窗等共享 UI 提升到 App 层时，必须同时移除原页面实例，并把原页面回调接到新的 pending 状态消费点；只替换顶部状态变量会造成按钮可以触发，但没有实际恢复逻辑。
@@ -133,6 +139,10 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **浮层/面板组件必须定义在模块级，状态对象整传避免 props 枚举**：组件在父组件函数体内定义时每次渲染都是新引用，React 视为不同类型而整棵重挂载，输入焦点与内部状态丢失；拆分重构时把组件提升为模块级函数。跨层传递整组状态时，可用状态 hook 的 `ReturnType` 推导类型并将 state 对象整体下传，避免逐个枚举 props 导致的漏传与签名漂移。半透明 sticky 浮层类方案若被否决，结构性布局（固定头+独立滚动区）通常是正确方向，不要继续在浮层上叠加补丁。
 
 - **`useSyncExternalStore` 驱动的订阅版本号必须进入 `useMemo` 依赖数组**：订阅 bump 只触发重渲染，不会使 deps 未变的 `useMemo` 失效——异步结果（如磁盘 stat）到达后组件确实重渲染了，但 memo 缓存的 null 原样返回，"unknown→exists 升级"链路静默断裂且无任何报错。凡是在 memo 内消费的外部可变状态（模块级缓存、版本计数），其版本号必须入 deps。
+
+- **zustand 全局单例改多实例的最小侵入迁移法（Context 感知 hook + 静态绑 legacy）**：4500 行单例 store 拆多 pane 实例时，不要逐个改调用方——把原 `useWorkbenchStore` 导出改为委托 hook（内部 `useStore(api, selector)`，api 取 React Context 中的 pane 实例、无 Context 回退 legacy），静态方法 `getState/setState/subscribe` 用 `Object.assign` 固定绑 legacy 实例。这样全部 `useXxxStore((s) => ...)` 选择器零改动自动按 pane 路由，legacy 页面零回归。但**组件内命令式用法（事件回调/`useEffect` 里的 `useXxxStore.getState()`、模块级 helper 里的静态调用）不感知 Context，在 free pane 内会静默误写到 legacy 实例**——必须逐一改为 `useWorkbenchPaneStoreApi()` hook 取实例；模块级 helper 无法调 hook，要么线程化 storeApi 参数，要么确实只服务 legacy 路径才可保留静态。批量替换后注入 hook 时，解构参数的函数声明（`function Comp({ a }: Props) {`）若按"第一个 `{` 后插入"会把 hook 行插进参数列表造成 TS1005——注入点必须是函数体第一行。zustand v4 `useStore(api, selector)` 支持运行时切换 store 实例，Provider 值用 `useMemo` 稳定即可。
+
+- **StrictMode 重放期 zustand 实例的 dispose 竞态：unmount dispose 必须宏任务延迟 + 重挂载取消**：React 18 StrictMode 开发态会对每个组件重放 setup/cleanup/setup，第一次 cleanup 是"模拟卸载"而实例马上要在第二次 setup 复用。若 cleanup 里同步执行 `disposeStore()`（注册表摘除 + destroy），模拟卸载阶段就把活跃实例摘出注册表，第二次 setup 重建订阅时拿到的是新建的僵尸实例，后续所有 report/回写订阅挂在僵尸上静默断链、无任何报错。修法：dispose 入口写入模块级 `pendingDisposeTimers` Map，宏任务（setTimeout 0）延迟执行，setup 时若发现同 key 有待销毁定时器则取消复用。vite dev 的 HMR 模块分裂同样致命：注册表本身必须挂 `globalThis`（如 `globalThis.__multichatWorkbenchPaneRegistry`），否则热更新后新旧模块各持一份注册表，dispose/查找跨代际失效。
 
 ### 工作台文件与上传
 - **文件树剪切（Ctrl+X）与系统剪贴板互操作**：剪切语义靠 Windows 剪贴板 `Preferred DropEffect` 位掩码 `DROPEFFECT_MOVE=2`（PowerShell `DataObject.SetFileDropList` + `SetData('Preferred DropEffect', MemoryStream(int32))` 写入，读取时 `BinaryReader.ReadInt32() -band 2`）。**PowerShell 5.1 的 `ConvertFrom-Json` 会把 JSON 数组作为单个 Object[] 元素返回**，`@()` 包裹后元素被空格拼接成整串（多文件复制因此被拼成单路径的存量 bug），必须用 `[string[]]($json | ConvertFrom-Json)` 强转逐元素展开；ps1 脚本传数组参数都要走这个模式。粘贴完成后要清空剪贴板剪切态，但仅在文件列表与预期完全一致时清，避免误清用户随后复制的内容；清空时机统一在 store 层全部移动成功零失败时，不在 main handler 分叉。**移动语义的跨盘 cp 绝不能带 `isBlockedImportName` 排除过滤**——那是复制/导入的规则（跳过 .git/node_modules 等），移动时源会被整体删除，被排除内容直接数据丢失。内部剪切粘贴走 `moveNode→renameNode` 联动链（assets 目录/导图绑定/标注/标签页重映射全保留）；外部源走 `moveExternalPaths`（同盘 rename、跨盘复制后删除回滚），store 按小写归一化分流内外路径。原地剪切粘贴为无操作（Explorer 语义，不产生 -n 副本）；原地判定与防自我包含比较在 Windows 必须 `toLowerCase()` 归一（Explorer 剪贴板路径大小写不保证与工作区一致）。剪切项用 opacity-50 半透明（只作用图标与名称，不影响选中高亮），Esc 取消剪切态；paste 事件必须有 input/textarea 守卫——移动不可撤销，重命名输入框内的 Ctrl+V 不能接管。CDP 行为验收文件树可用 `window.__workbenchStore` 钩子 + dispatchEvent 合成 KeyboardEvent（React 合成事件不校验 isTrusted），但 paste 事件的 clipboardData 无法合成，外部粘贴链需直接驱动 store 动作验证。
@@ -179,6 +189,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **`data:` base64 图片在渲染层复制与上传的三个坑**：(1) CSP `connect-src` 不含 `data:` 时 `fetch(dataUrl)` 直接被拦，应直接解析 `data:` URL 解码字节或放行 `data:`；(2) `new URL(dataUrl).pathname.split('/').pop()` 会把整段 base64 荷载当成文件名，传给 `create-temp-upload-file` 触发 `ENAMETOOLONG`，`data:`/`blob:` 必须跳过 `URL.pathname` 取名；(3) 跨源 `sandbox="allow-scripts"` iframe 内 `webContents.copyImageAt` 与 `navigator.clipboard.write`（受聚焦/SVG/JPEG 限制）不可靠，统一在渲染层解码/canvas 栅格化 SVG/WebP 为 PNG 后走主进程 `nativeImage.createFromBuffer` + `clipboard.writeImage` 写剪贴板。
 
+- **GenOffice docx-engine 字节保留编辑的关键事实（2026-11 P0 spike 实证）**：(1) saveDocx 无修改时短路返回原始字节，"打开-不编辑-保存字节一致"是空转测试，验证必须重解析输出做结构对比；(2) 每次保存用 jszip 全量 re-deflate 且无条件更新 docProps/core.xml（modified+revision），zip diff 只能按**解压后内容**比对，预期差异项为 word/document.xml + docProps/core.xml；(3) 已编辑块多轮保存必须持续作为 generated 提交，退回 original 会静默回滚之前的编辑（实证复现）；(4) PowerShell 操作 Word COM 后绑定缺陷：Close 后方法解析失效（RPC 失败/方法不存在），自动化验证必须每文件独立 New-Object 实例；(5) 性能：36-313KB 文件 parse 46-140ms/save 28-53ms，4500 块文档 parse 289-415ms——主线程不可承载，必须 worker_threads；(6) vendored 测试套件上游 HEAD 有 52 个断言漂移失败（runs/format 新增 effective 字段、测试未同步），非代码缺陷，vitest 须用 3.x（5.x 与 vite 5 不兼容）。
+
 ### 笔记、快照与导图
 
 - **来源会话键保留完整规范化 URL 路径**：截取第一个 chat 片段会把 `chat/s/id1` 和 `chat/s/id2` 错误分到同一会话。来源会话入口的 UI 判定必须用 `isPlatformConversationPage` 的逐平台真实路径枚举，不能复用后台恢复用的宽松 `isConversationUrlForPlatform`，后者会命中同域名的设置页、搜索页和文档页。新增平台或路径时同步补 `scripts/agent-cli-acceptance.mjs` 的正负样例，负例至少覆盖同域名非会话页和非 AI 站点。
@@ -219,6 +231,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 ### 工作台 UI 与图标
 
+- **absolute 锚定浮层迁移 createPortal 的可靠模式**：原位置保留一个 `absolute inset-0 pointer-events-none` 的隐形锚点 span——它与原 `absolute` 弹层共享同一个最近定位祖先作参照盒，`getBoundingClientRect()` 即原参照矩形；fixed 弹层挂 `document.body` 后用该矩形换算视口坐标（top/bottom + 对齐 + 原 mt/mb 间距等价换算），`useLayoutEffect` 内先量后定位（首帧 invisible），`ResizeObserver`（锚点 + 弹层）+ window resize + `window.addEventListener('scroll', fn, true)`（capture 才能捕获祖先容器滚动）跟随重算。三个必坑：宽/位置类串（如 dropdownWidth 传 `w-60 !left-auto right-0`）中的 `left-0`/`right-0` 定位工具类必须剥离，否则 fixed 下吸附视口边缘；`w-full` 在 fixed 下失效成视口宽，需换算为锚点像素宽 inline 设置；菜单外部点击判定要把 Portal 出去的 menuRef 一并纳入 contains 检查（window/document 捕获监听不受 React Portal 冒泡影响）。
+
 - **`AppIcon` 的 `size` 不是最终渲染像素**：组件会乘 `OPTICAL_SCALE = 0.85` 抵消 Lucide 相对 Material 字体图标的视觉膨胀。旧 Material `text-base` 对应的 `size={16}` 只是保持原视觉尺寸；要与 `WebviewCard` 中 `size={20}` 的前进/后退/刷新图标看齐，应用按钮也应传 `size={20}`。统一顶栏或侧边栏图标时先按最终视觉尺寸比较，不要只看 prop 数值。
   用 absolute 定位元素对齐图标中心（如历史树的连接线、角标）时必须按渲染盒计算：`size={16}` 的实际盒是 13.6px 而非 16px，水平中心 = 左内边距 + 6.8px；直接用 `size` 数值假设会系统偏右约 1.2px。最稳的做法是让包壳宽度等于渲染盒宽（如 `w-[13.6px]` + `justify-center`），不要手算中心点写死 left。
 
@@ -228,6 +242,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **新增 toast/提示条必须复用 `StatusBanner`（ui/FormControls.tsx）**：项目统一的顶部居中悬浮条，`absolute top-3 left-1/2 -translate-x-1/2 z-popover`，支持 tone（error/success/warning/info）+ actions + onClose（内建 x 图标按钮）。不要在组件里另写 fixed 定位的私造提示条样式——fixed 在视觉上虽然等同视口，但既偏离统一外观，位置也容易偏离居中惯例。操作类 CTA 按钮样式对齐 `px-2 py-1 bg-white/20 hover:bg-white/30 rounded`。
 
 - **同一业务图标只能保留一个语义名，不同业务不要共用语义名**：标注图标统一用 `annotation` 映射，当前图形为 `MessageSquareText`（message-square-text），不要再保留 `add_comment`、`sticky_note_2` 等多个名字指向同一或相近图形；Agent 新建会话必须使用独立的 `new_session` 语义名映射 `MessageSquarePlus`。修改单个业务图标前先检查 `AppIcon name` 是否被别处复用，被复用时先拆分语义名再改映射；右键菜单传入的 `icon` 字符串也要与 `APP_ICON_MAP` 使用同一个名字。
+
+- **portal 菜单会被 document 捕获阶段监听器误杀**：React 事件冒泡沿 virtual tree 穿行 portal，组件内 `stopPropagation` 能挡住 React 监听器，但挡不住 `document.addEventListener('mousedown', fn, true)` 捕获阶段原生监听器——它在事件到达目标前就触发。挂 `menuRef` 的 contains 判定对 portal 菜单失效（ref 未挂或 portal 根不在检查链）时，菜单项 onClick 尚未执行菜单已被销毁。可靠逃逸口：菜单根加 `data-*` 属性（如 `data-free-companion`），宿主文档级监听器里 `target.closest('[data-free-companion]')` 命中即放行；菜单自身用全屏透明遮罩负责点外关闭。多实例 HTML 预览的全局广播事件（如标注捕获 `WORKBENCH_HTML_ANNOTATION_EVENT`）会让所有 iframe 并行响应，正确路由是用事件 detail 携带右键光标坐标，实例按 `iframe.getBoundingClientRect()` 命中过滤——比 frameURL 匹配稳（iframe 内导航后 URL 已变，且 buildAnnotationUrl 带 cache-busting query 不可能全等）。
 
 - **文件类型图标收敛时保留 Markdown/TXT 与图片原图标**：Material Symbols/Lucide 是通用操作图标体系，vscode-material-icon-theme 是按扩展名显示语言或文件品牌的另一体系，不能把后者当作 Lucide 迁移残留。工作台的 PDF、Word、Excel、PPT、代码与压缩包可以统一走 `FileTypeIcon` 本地 SVG；`.md`、`.markdown`、`.txt` 继续沿用原来的 `description` AppIcon，位图继续用 `image`，`.svg` 用 `draw`，不纳入这次 SVG 统一范围。
 
@@ -302,6 +318,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **含 `<webview>` 的分隔条要留足命中区域**：`<webview>` 是原生插件层，会优先接管落其矩形范围内的指针命中，DOM 的 `z-index` 和负 margin 无法保证分隔条可点中。分隔条应做宽于视觉线的命中区（如 10px 外框加 4px 视觉线，避免负 margin 叠进 webview 矩形），`onPointerDown` 后用 `setPointerCapture` 加 window 级 `pointermove/pointerup`，并配合全屏透明遮罩接管事件直到松手。
 
+- **自由工作台面板拖拽必须 pointerdown 即压制全部 webview 指针事件并三路兜底清理**：OOP `<webview>` 运行在独立进程，指针一旦移入其矩形，宿主文档的 `pointermove/pointerup` 立即中断，靠"越过阈值后再挂遮罩"会卡在阈值判定永远成不了拖拽。正确做法：`pointerdown` 起就通过 `body[data-free-pane-dragging] webview { pointer-events:none }` 级联压制（对普通点击无副作用，点击目标本来就不是 webview），越阈值后再挂全屏透明捕获遮罩；清理必须同时监听 `pointerup`、`window.blur`、`lostpointercapture`、`keydown(Escape)` 四路，任何异常中断都恢复 webview 交互，否则无边框窗口的拖拽热区会被残留的压制/遮罩彻底卡死。另外承载 webview 的面板宿主严禁常驻 `will-change/transform/backdrop-filter`，否则会形成 fixed 包含块截断内部浮层；玻璃底效果只能落在内层卡片上。
+
 - **无边框独立窗口用 `w-screen h-screen overflow-hidden` 消除 body 背景溢出**：Electron 无边框窗口中，最外层 `w-full h-full` 在 HTML/Body/#root 未声明高度时会塌陷为内容高度，下方多余视口被 body 背景填充，表现为诊断页底部大片空白。顶层容器直接声明 `w-screen h-screen overflow-hidden`，内部面板用 `flex-1 overflow-auto` 获得滚动能力，底栏自然贴底。
 
 - **`WebContents.findInPage` 的 `findNext` 语义与直觉相反**：Electron 底层把 `options.findNext` 映射给 `blink::mojom::FindOptions::new_session`。首次搜索或修改关键词时传 `findNext: true` 开启新查找会话，上下步进时传 `findNext: false` 延续当前会话。
@@ -351,6 +369,9 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **will-download 的保存框与默认目录**：在 `will-download` 中调用 `item.setSavePath()` 会跳过系统保存框并直接落盘；需要保留保存框、只指定默认位置时，应调用 `item.setSaveDialogOptions({ defaultPath })`，不要设置 savePath。
 
 - **代理/TUN 加载故障要分层诊断**：当前 main 初始化含 disable-quic 与 AutomationControlled 开关，Session 处理会清理 Electron UA 标识；这些是既有兼容配置，不能保证所有代理、站点或验证码可用，更不能把白屏一律归因于 QUIC 或自动化探针。应按加载事件、错误码、`render-process-gone` 和实际网络证据排查；导航超时和取消处理需与休眠/唤醒配合，详见 Webview 加载失败条目。
+- **reactiveUrl（store url 作唯一导航入口）必须回声防护**：通用浏览器类面板把 url 托管到 store 后，did-navigate/did-navigate-in-page 要同步 loadedUrlRef，否则重定向链的中间 URL 回流会让加载 effect 误判变化、重复 loadURL 死循环；同步时过滤 about:blank/chrome-error/data: 才不污染去抖与休眠快照。LRU 温备追踪激活变迁（前一活跃标签）要用 React 官方「render 期间 setState」派生模式，在 effect 里推进会滞后一个提交，导致温备标签被误排进卸载队列。挂载即休眠的 webview 在附着前 loadURL 会抛错造成唤醒撕裂，必须等首个 dom-ready（初始 about:blank）再 resume；区分「新挂载自唤醒」与「eviction 竞态救援」用 autoResumePending 标记。suspend 的 executeJavaScript 在页面忙循环时可能悬挂，卸载路径要加超时兜底直接落快照（宁可丢滚动不丢入口）。
+
+- **自由工作台 paneId 键空间与 Detach-on-Mutate 监控**：free 面板以 paneId 原值（`pane-xxxx-N`）注册 `webviewRefs`，与 multi_ai 的 `slot-N`/`modelId` 双键并存互不冲突，轮询/注入/统一发送全部 paneId 寻址；两套监控通道必须互斥，两侧发送入口开头都要互停（`sendFreeUnified` 停两者、`sendMessageToAll` 也要补 `stopFreeMonitoring`），否则模式切换后残留轮询继续写历史。脱钩判定三件套：`webContentsId` 变更或 ref 注销 → detached；canonicalUrl 偏离本轮 sourceUrl → detached；`!isSavableSessionUrl` 平台（豆包 /chat 等静态路径）无法靠 URL 侦测新对话，用内容塌缩启发式兜底（已采内容 ≥200 字后缩到 80% 以下即判定离开本轮）——流式期间内容单调增长，塌缩只可能来自切会话/新对话。轮询循环内每次 `matchesSource()` 都要重读实时 `getWebContentsId()`/`getCurrentUrl()`（await 期间面板可能已变更），不能用循环入口的旧快照。`enforceWebviewCapacity` 类配额治理必须豁免热区 pane（`isFreePaneHot`：streaming 或 pending 待采 URL），否则休眠/卸载会把在途采集切断。
 
 ### 任务分配、辩论与 API
 
@@ -457,9 +478,13 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **apply_patch 的上下文行必须整行精确匹配**：patch 语法按整行处理，截取行内片段做替换（如只匹配 `docs/` 条目后半段）必然找不到预期行，报错信息不会提示这是截断问题。含全角标点、弯引号、CRLF 的长中文行，先用字节级读取（`[System.IO.File]::ReadAllBytes` + UTF8 解码）确认原文再整行粘贴；不要凭 PowerShell 控制台输出逐字手打，控制台可能吞字符或改引号。
 
-### 构建、打包与验证
+- **apply_patch 的 Add File hunk 中空行也必须带 `+` 前缀**：`*** Add File` 的每个内容行（包括完全没有字符的空行）都必须以 `+` 开头，否则报 `invalid hunk at line N`。写大文件时建议分段写或在生成后 grep 一遍裸空行；同类要求同样适用于 Update hunk 的上下文与新增行。
 
-- **electron-vite dev 的重启陷阱**：杀掉 electron 后 vite/pnpm 会变成孤儿且不自动重拉（electron-vite 会随 electron 退出而终止，或挂起不再 spawn）；重启 dev 实例要把 electron（无 `--type=` 的主进程）/electron-vite node/pnpm 三层清干净再 `pnpm run dev`。手动直接起 electron.exe 会缺 `ELECTRON_RENDERER_URL` 走 file:// 生产模式——必须经 electron-vite。多 dev 并存时 5300 被占会自动跳 5301，CDP 9223 归属混乱，验收前先确认页面 url。
+
+- **混杂工作区 hunk 级特性拆分的提交验证法**：把暂存内容（`git show :<path>`）叠加到 HEAD 完整基线提取树（`ls-tree -r -z` 逐 blob 导出）上，junction `node_modules` 后跑 node/web 两侧 `tsc --noEmit` 和 eslint——比符号引用扫描可靠得多，能抓出裁剪补丁的语法级错误。裁剪多行导入块时无关键词的裸起始行（如 `+import type {`）必须显式丢弃。Windows 上 `Remove-Item -Recurse` 处理 junction 会递归删掉真实目标目录，必须先用 `[System.IO.Directory]::Delete($jn)` 摘掉 junction 再删目录本身。
+
+
+### 构建、打包与验证
 
 - **Node `execFile`/`execFileSync` 在 Windows 无法直接 spawn `.cmd`/`.bat`（EINVAL）**：CVE-2024-27980 安全修复后，spawn 批处理文件不经 `cmd.exe` 中介会被直接拒绝；打包期脚本里跑 `npm install` 必须 `execSync(cmdString, { shell: true })`（参数全为字面量时无注入面）或显式 `cmd.exe /c`。这不影响 PowerShell 侧直接调用 `npm`——PowerShell 会自己解析 `npm.cmd`。
 
@@ -477,6 +502,9 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **开发 IPC 要显式限制运行时入口**：主进程 `handle/on` 注册有副作用，不能仅由 renderer 隐藏入口推断生产功能不可访问。沿用 main 的开发态守卫，并核对注册条件；若要控制构建体积，检查实际 bundle，不把“永远无法静态剔除”当普遍结论。main 可用工具库 `is.dev`，renderer/shared 不导入 Node 工具库。
 
+- **electron-vite dev 的重启陷阱**：杀掉 electron 后 vite/pnpm 会变成孤儿且不自动重拉（electron-vite 会随 electron 退出而终止，或挂起不再 spawn）；重启 dev 实例要把 electron（无 `--type=` 的主进程）/electron-vite node/pnpm 三层清干净再 `pnpm run dev`。手动直接起 electron.exe 会缺 `ELECTRON_RENDERER_URL` 走 file:// 生产模式——必须经 electron-vite。多 dev 并存时 5300 被占会自动跳 5301，CDP 9223 归属混乱，验收前先确认页面 url。
+  补充：`pnpm run dev` 要在保持存活的终端会话里跑（`exec_command` 用 `yield_time_ms` 拿 session 而不是让它退出）——否则 electron-vite 完成构建后 "starting electron app" 之前父进程被回收，electron 静默拉不起来，9223 无监听且无任何报错。启动后验证 `(Test-NetConnection 127.0.0.1 -Port 9223).TcpTestSucceeded` 再进 CDP。CDP 驱动下切产品模式可用 `import('/src/store/appStore.ts').useAppStore.getState().setProductMode('workbench')`。
+
 - **build 不等于类型检查或桌面验收**：electron-vite build 不执行 tsc。按 AGENTS 分别检查 `tsconfig.node.json` 与 `tsconfig.web.json`，根配置只有 references，单独 `npx tsc --noEmit` 不能代表两侧检查。验证时实时运行：
   `npx tsc --noEmit -p tsconfig.node.json --composite false --incremental false`
 
@@ -484,9 +512,10 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
   `npx tsc --noEmit -p tsconfig.web.json --composite false --incremental false`
   不要记录一次性错误数量作为长期基线；当前 `tsconfig.web.json` 已设置 `target: ES2020`，两侧均以实际输出为准。已有类型错误与当前改动的错误要明确区分，UI、站点 DOM 与 main 行为需在重启后的 dev 中实际触发。
 
-- **vite dev 下页面内裸 import() 拿到的是幻影模块副本而非应用真实 store 实例**（HMR 带 ?t= 参数会进一步分裂实例），CDP 行为验证必须经应用真实加载路径暴露的同一实例：已在 workbenchStore.ts 末尾加 import.meta.env.DEV 守卫的 window.__workbenchStore 调试钩子（生产 tree-shake 剔除）。openFile 等在 initWorkbench 完成前调用会静默 return，测试脚本必须轮询 isInitialized+workspacePath 再操作。
+- **vite dev 下页面内裸 import() 拿到的是幻影模块副本而非应用真实 store 实例**（HMR 带 ?t= 参数会进一步分裂实例），CDP 行为验证必须经应用真实加载路径暴露的同一实例：已在 workbenchStore.ts 末尾加 import.meta.env.DEV 守卫的 window.__workbenchStore 调试钩子（生产 tree-shake 剔除）。但强化警示：**连 window.__store 钩子都会被幻影代际覆盖**——每个 ?v=/?t= 代际各自重放 DEV 守卫的赋值副作用，后执行的幻影副本顶掉钩子指向的实例，钩子和裸 import 一样不可作裁决源；行为级仲裁必须用零 import 的纯 DOM 断言 + 磁盘持久化实证（config-dev.json/文件系统回读），或经 React fiber 直读树内真实实例。openFile 等在 initWorkbench 完成前调用会静默 return，测试脚本必须轮询 isInitialized+workspacePath 再操作。
 - **跨窗口跳转工作台文档时不能只看 isInitialized 标志**：initWorkbench 把 isInitialized 连同偏好快照一起提前 set，随后才异步执行 setWorkspaceFolder/恢复标签页。此时调用方若直接切换工作区或 openFile，恢复流程完成后会把目标状态覆盖掉；必须先 `await initWorkbench()`（模块级单例守卫，重复调用是同一 Promise 语义）再操作工作区。openFile 本身读盘不依赖文件树，文件树陈旧不影响打开。
 - **dev server 端到端验收可走 remote-debugging-port=9223 CDP**：`pnpm run dev` 的 Electron 主进程对 renderer 暴露 `--remote-debugging-port=9223`。Node ≥22 用原生 `WebSocket` 连 `http://127.0.0.1:9223/json/list` 里 `type=page && url==='http://127.0.0.1:5300/'` 的目标，`Runtime.evaluate` 里 `await import('/src/store/workbenchStore.ts')`（Vite 模块路径）即可拿到真实 Zustand store 实例，直接驱动 `openFile`/`saveActiveFile`/`refreshGitStatus`/`searchFiles`/`handleExternalFsChanged` 等动作做行为级验收，无需 UI 自动化。注意 `WorkbenchFileNode` 字段是 `path`/`isDirectory`（非 `relativePath`/`type`）；改动的真实文件务必读后写回恢复原内容。IPC 也可走 `window.api.workbench.*`。
+  补充：裸 import 命中真实实例的前提是 workbenchStore 模块自页面加载后没被 HMR 失效过；一旦该模块（或其上游）热更新分裂出 ?t= 副本，裸 import 拿到的是幻影实例，此时必须改用 window.__workbenchStore。验证驱动脚本里每次 evaluate 都重新 import 再取 getState()，不要用第一次抓到的对象跨多次调用。截图验收可用 `Page.captureScreenshot` + PowerShell System.Drawing 裁剪局部核对。
 
 - **Electron 系 IDE 终端的 `ELECTRON_RUN_AS_NODE=1` 必须清除**：Devin/VSCode 等 Electron 应用的集成终端会向子进程继承该变量，`npm run dev` 启动的 electron 退化为纯 Node，`require('electron').app` 为 undefined，main bundle 顶层 `app.isPackaged` 处即崩。bash 用 `env -u ELECTRON_RUN_AS_NODE npm run dev`，PowerShell 先 `Remove-Item Env:ELECTRON_RUN_AS_NODE` 再启动；该变量不是用户/系统环境变量，普通终端不受影响。
 
@@ -538,6 +567,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 ### 本地 Agent 与 AI 侧边栏
 
+- **审批文案类改动的验收审查必须固定包含"文案与数据一致性"维度**：面向白领的审批 narration 中，伤害最大的 bug 不是 UI 偏差而是事实性文案错误——facts 过滤池为空时回退到全部路径会把"读取来源"谎报成"修改目标"、敏感类别不过滤 `p.sensitive` 会把普通文件标成密钥文件，两者都直接瓦解用户对审批卡的信任。文案/数据映射函数（collectFacts 类）的设计纪律：过滤池为空就空着，headline 退化为不含文件名的通用模板比错误的具体内容好。另外 shell 命令参数提取必须复用分析器的 shell 感知 tokenizer（`commandTokens`），`split(/\s+/)` 天真切分会在带引号路径、`git -C` 前置选项等白领高频形态上产出错乱文案。
+
 - **pi-coding-agent v1.6 fork 内核自带 MCP 与标准 Skills，无需外部适配器**：内核 `dist/core/mcp-servers.js` 已实现 `mcp.json` 配置校验与工具暴露分档（direct/deferred/codemode/hidden，deferred/codemode 是控制上下文成本的默认正确档位），OAuth 也在内核；`pi-mcp-adapter` 是内置支持落地前的过渡产物，已过时勿用。Skills 加载（`dist/core/skills.ts`）遵循 Anthropic Agent Skills 开放标准（name 小写连字符不超过 64 字符、description 不超过 1024 字符），anthropics/skills（文档类 Apache-2.0，各子目录自带 LICENSE）、vercel-labs/skills 等公开仓库的 Skill 目录拷进扫描根即可用。MultiChat 侧 Skills 链路（`agentDir/skills` + `agent_extra_skill_dirs` + AgentSkillsSettings UI）已完整存在，加 Skill 不需要架构改动，只需要内容与 extraResources 分发（照抄 multichat-cli 模式）；MCP 则需在会话创建路径上接 `mcp.json` 加载，属集成缺口而非能力缺失。
 
 - **文档四件套 Skill 源选型已定型：anthropics/skills 是唯一合规上游**：OpenAI Codex 随包的 documents/spreadsheets/presentations/pdf skills 虽是 anthropics 版的深度改编（质量更高，含逐页渲染验收、写作质量清单、模板蒸馏），但其 LICENSE 为 "Copyright 2026 OpenAI, All rights reserved" 明确禁止提取、复制分发与衍生转授，只能借鉴方法不能拷贝文本；公开 openai/skills 仓库无 LICENSE 且只有不完整的 pdf。anthropics/skills（约 20 万 stars，2.3 万 forks，社区实现全是其下游改编）2026-11-06 已将 Office 四件套统一迁 Apache-2.0（commit "Move Office skills to the Apache 2.0 license #2146"），且技术栈换代：docx/pptx 创建改用 npm 的 docx-js/pptxgenjs（Electron 直接受益），xlsx 仍用 openpyxl/pandas、pdf 仍用 pypdf，公式重算与视觉验证依赖 LibreOffice（应做探测式可选增强而非硬前置）。
@@ -583,7 +614,7 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **OAuth 授权 URL 的产生时机晚于登录方式选择，自动打开要做在主进程 notify 层**：pi 的部分供应商（Anthropic 等）授权流第一屏是登录方式 `select`（`browser` 本机回调 / `copy_code` 手动粘贴），选中提交后才发 `auth_url` 通知；自动打开浏览器在 `ProviderAuthController.notify` 拦截 `auth_url` 与 `device_code` 两类事件即可全供应商通用，按 URL 去重、失败不阻断（对话框里的事件链接是用户兜底）。验收必须真实端到端：CDP 触发订阅登录 → 系统浏览器出现精确授权 URL 标签；测完三件套还原——取消授权操作、关闭测试打开的浏览器标签、恢复供应商启停状态。
 - **Agent 文件变更追踪必须按用户回合（`agent_start`→`agent_end`）聚合，且基线内容必须在写盘前捕获**：`pi-agent-core` 单次用户提问内每轮工具调用都会触发 `turn_start`/`turn_end`，若在 `turn_start` 重置累加器或在 `turn_end` 覆写 `file-changes/index.json`，多步编辑后卡片只会残留最后一个子轮的文件；同时 `.before` 基线字节必须在 `beforeToolCall` 写盘前读入，绝不能在结束落盘时再从修改后的磁盘补读。对非只读 shell 命令的变更识别采用“首条写命令前 + 回合结束最多 2 次元数据扫描（10k 文件 / 300ms 熔断）”，只读命令零扫描开销；缺少修改前基线快照的条目通过 `noBaselineBlob` 标记禁用不安全撤销。
 
-- **Agent 文件回滚/撤回的安全不变量（2026-11 加固后）**：① pi 并行批次中所有 `beforeToolCall`（权限+基线捕获+pre-shell 扫描）都先于任何工具执行，因此 pre-shell 扫描是严格的"回合前真值"——扫描在 32MiB 总预算/10MiB 单文件预算内捕获内容，shell 修改/删除的文件因此可回滚；合并时 edit 基线的可信判定是 `capturedAt < preShellScanStartedAt`（先于扫描=回合前真值），否则用扫描内容替换基线，两者皆不可得则 `noBaselineBlob` fail-closed，绝不允许"回滚后仍残留 shell 修改"的假回滚。② 回滚写入必须原子：`<file>.multichat-revert-<pid>-<ts>.tmp` 先写完整内容再同目录 rename 覆盖（Windows 下 rename 覆盖已验证原子），崩溃不可能留下半个文件。③ 校验必须幂等：文件"已是目标态"或"已是基线态"都算已满足，否则中途失败后重试会因已回滚的文件不匹配 target 而永久死锁。④ 会话运行中必须服务端硬拒 revert/reapply/rewind（UI 禁用不够，期间写盘会覆盖 agent 正在编辑的文件）。⑤ rewind 撤回需先 `waitForFileChangePersist` 再读记录；撤回成功且记录 turnIndex 匹配被弃回合时必须删除 `file-changes` 目录——重发会复用同一 turnIndex，不删会让旧卡片错误挂到新回合上。⑥ 用户显式选"回滚文件"时若无匹配记录必须让整个撤回失败，不能静默降级成仅撤回对话；`status==='undone'` 的重试路径要按 baseline 校验而非直接报错。无头测试法：esbuild 把 AgentSessionService 打成 cjs + `Module._load` stub electron，即可脱离 Electron 对 revert/reapply 做真实文件级测试。
+- **Agent 文件回滚/撤回的安全不变量（2026-11 加固 + 逐文件撤销后）**：① pi 并行批次中所有 `beforeToolCall`（权限+基线捕获+pre-shell 扫描）都先于任何工具执行，因此 pre-shell 扫描是严格的"回合前真值"——扫描在 32MiB 总预算/10MiB 单文件预算内捕获内容，shell 修改/删除的文件因此可回滚；合并时 edit 基线的可信判定是 `capturedAt < preShellScanStartedAt`（先于扫描=回合前真值），否则用扫描内容替换基线，两者皆不可得则 `noBaselineBlob` fail-closed，绝不允许"回滚后仍残留 shell 修改"的假回滚。② 回滚写入必须原子：`<file>.multichat-revert-<pid>-<ts>.tmp` 先写完整内容再同目录 rename 覆盖（Windows 下 rename 覆盖已验证原子），崩溃不可能留下半个文件。③ 校验必须幂等：文件"已是目标态"或"已是基线态"都算已满足，否则中途失败后重试会因已回滚的文件不匹配 target 而永久死锁。④ 会话运行中必须服务端硬拒 revert/reapply/rewind（UI 禁用不够，期间写盘会覆盖 agent 正在编辑的文件）。⑤ rewind 撤回需先 `waitForFileChangePersist` 再读记录；撤回成功且记录 turnIndex 匹配被弃回合时必须删除 `file-changes` 目录——重发会复用同一 turnIndex，不删会让旧卡片错误挂到新回合上。⑥ 用户显式选"回滚文件"时若无匹配记录必须让整个撤回失败，不能静默降级成仅撤回对话；已全部撤销的重试路径走批量 noop（幂等成功）而非 baseline 严格校验。⑦ **逐文件状态机（2026-11-28 支持单文件撤销后）**：状态存 `meta.fileStatus[path]`（applied/undone），缺失时回退记录级 `status` 兼容旧记录；记录级 status 派生为"全部 undone 才 undone"。revert/reapply 的 `paths` 参数把作用域缩到子集，批量=全集；**已 undone 的文件在 revert 校验中直接跳过（不验证 target）**——用户撤销后的二次编辑属于用户本人，绝不能被覆盖；反之 applied 文件当前内容==baseline 是 noop 并正式记为 undone（意图已达成）。`noBaselineBlob` 只做逐文件门槛不再整批硬拒（文件本身 undo 禁用、同批兄弟文件仍可逐文件撤销）。`unlink` 删除失败不得静默吞掉（ENOENT 才算已满足），否则 per-file 状态会与磁盘事实分叉；部分失败时成功文件的状态也要落盘。UI 侧 staleness 按行状态分源校验：applied 行对 target、undone 行对 baseline，两次 `agentCheckFilesStale` 合并；操作后必须重拉权威记录（fetchFileChanges）而非乐观合并。无头测试法：esbuild 把 AgentSessionService 打成 cjs + `Module._load` stub electron，即可脱离 Electron 对 revert/reapply 做真实文件级测试（常驻脚本 `scripts/verify-agent-file-revert.mjs`，调用私有方法 `persistFileChanges` 锻造记录，覆盖并发组合与 staleness 豁免回归）。⑧ **并发与锁（2026-11-28 独立审核返修后）**：WorkbenchPage 同时挂两个 `WorkbenchAiSidebar` 实例共享同一 fileChangesRecord，渲染层 busy 标志跨实例零防护——一切 read-modify-write index.json 的路径（revert/reapply/rewind 决策段）必须走主进程 per-session promise 链 `withFileOpsLock`（core 方法锁内直调、公开方法锁外包装），否则并发撤销已实证丢 `fileStatus` 更新且 UI 锁死无法收敛；rewind+回滚文件对齐批量 noop 语义，不再对已 undone 文件做 baseline 严格校验（撤销后编辑属于用户本人）。**staleness 必须双端快照豁免**：内容不匹配目标端但恰好等于另一端（用户手动复原/手动重做）不算 stale，否则后端幂等 noop 自愈路径被 UI 禁用锁死；渲染层防重用 ref 同步写入（state 闭包有一帧窗口），批量与行内操作用同一 busy 键互斥。配套细节：`index.json` 写入必须 temp+rename 原子化（读路径 `checkFilesStale`/`getFileChanges` 不进锁，非原子写存在截断观察窗口）；资源退役类操作（如 rewind 的 `rm(fileChangesDir)`）应作为锁链成员排队执行而非链外 await 沉降——排队彻底消除竞态，沉降只是收窄窗口。
 
 - **Agent 侧栏文件入口点击必须显式声明 preview/forcePermanent 语义**：`openFile(rel)` 裸调用会落入 `syncTabsOnOpen` 的无条件常驻分支（每点必开 `isPreview:false` 新标签），高频查看场景（chip、变更文件卡、工具文件名）会刷屏标签栏。正确语义：普通点击 `{ preview: true }` 复用 VS Code 式预览槽位（与文件树单击一致，编辑自动转正），Ctrl/Cmd+点击或中键点击 `{ forcePermanent: true }` 表达明确新标签意图；`agent/filePathUtils.ts` 的 `agentChipOpenOptions(e)` 统一封装该判定。新增任何打开入口时先确认语义归属，不要裸传路径。
 
@@ -615,6 +646,34 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **WorkBuddy 计费接口（/billing/meter/*）与对话共用 OAuth token 和 endpoint**（企业 cloud-hosted 域名自动路由）：`get-user-resource-summary` 的 `CreditGroups` 按 `Kind=plan_base` 分桶，套餐基础与额外积分（bonus/addon/benefit）是**独立账户**——套餐耗尽额外继续服务，合并展示会在月初撑满卡片，必须拆行（套餐/额外/总）；周期重置不在 summary 要查 `get-user-resource-paid/free-packages` 明细（**必须显式传 PackageCodes 否则 10001**），付费账号取订阅包 CycleEndTime、免费账号订阅代码为空取 CapacityType 4 日切片包周期末（=下月回补时间）；时间串全是 UTC+8 无 zone 后缀（"2026-10-13 00:39:27"）必须显式 +08:00 解析。实证：国际版免费账号可能四类积分全零、无任何积分包，但 x0.00 定价模型（hy4flash-free）照常可用——空额度≠不可用，UI 需一行说明而非空卡片。企业账号 summary 无包走 `get-enterprise-user-usage` 兜底（个人账号调它固定 10001 属预期）。额度链路只读 auth.json 绝不触发 refresh（refresh token 单次使用）。另：electron-vite dev 杀掉 electron 后 vite/pnpm 会变孤儿且不自动重拉，重启要 electron/electron-vite/pnpm 三层清干净再 `pnpm run dev`；手动起 electron 必须经 electron-vite（否则缺 ELECTRON_RENDERER_URL 走 file:// 生产模式）。
 
+### 本地 Agent 压缩时序（pi 内核契约）
+
+改动任何压缩触发、排队或与 run 生命周期交互的代码前必须核对本节内核事实（pi-coding-agent v1.6 fork，`dist/core/agent-session.js`）：
+
+- **`agent_settled` 同步发射段内就地调 `compact()` 存在并发窄缝**：`compact()` 首个 `await abort()` 挂起执行，`_compactionAbortController` 在后续微任务才赋值；同一同步段末尾内核执行 `_deferredSettledActions`（settled 发射期间被 defer 的 prompt），其压缩守卫检查时控制器仍是 undefined，守卫被穿透后新 run 与压缩真并发（append-only 树上可能出现双压缩条目）。flush 手动压缩必须推迟到 `setImmediate` 之后，并复查 `session.isIdle`/`isCompacting`/pending 对象身份（身份检查是 load-bearing 的：双调 flush 幂等的唯一保障）。
+- **两条压缩路径的控制器清理时机不对称**：手动压缩先 `_clearManualCompactionState()` 再 emit `compaction_end`（内核注释明确支持"compaction_end listeners may submit queued prompts"）；自动压缩在 try 内 emit、finally 才清理。监听侧在 `compaction_end` 里同步起消息补发泵会把"压缩仍在进行"误判为重试链而永久搁置，必须用 `setImmediate` 推迟一个宏任务归一时序。
+- **`session.isIdle` 看不见 prompt 的 preflight 窗口**：`prompt()` 的 `_preparePrompt` 内含 input handler/auth 检查等真实异步 I/O，此间 `_isAgentRunActive` 仍为 false；压缩 flush 只看 isIdle 会在 preflight 中途与即将到来的 run 并发（run 启动不再经过压缩守卫）。服务侧需自维护入站计数（entry→`session.prompt()` promise settle 递减），flush 与淘汰判定一并复查。
+- **内核 `prompt()` 的 promise 在 idle 路径下直到整个 run 结束（agent_settled 发射完毕）才 settle**，不是"提交后即 settle"——做入站窗口/时序推演时不能按字面假设。
+- **压缩执行期间 `prompt()` 被硬拒绝**（"Cannot submit a prompt while compaction is in progress"）：压缩的摘要调用长达数秒到几十秒且常发生在 run 刚结束的高频输入窗口，宿主必须在 `compaction_end` 后补发用户消息；补发多条时运行中一律按 followUp 语义投递（空闲时内核忽略该参数、启动正常 run），不用原始 steer（会打断前条消息的回合）；且 `followUp()` 在空闲态只入队不自举 run（已知内核限制，窗口极小）。
+- pi/pi-agent-core **无任何循环检测与重复工具调用轮次上限**（已穷尽检索验证）；业界参考：Gemini CLI 连续相同失败工具调用熔断阈值 5 次，Claude Code 无硬上限靠模型自纠，Codex CLI 曾有无界循环 bug 报告。宿主侧做循环检测的正确姿势是 inline extension 复用 `tool_call`/`tool_result` 钩子：指纹=工具名+规范化参数+失败结果仅连续计数，成功/不同调用即重置，第 N 次相同失败用 `tool_call` 的 `{block:true,reason}` 拦截并把"换方法"的反馈留给模型（拦截即反馈，优于硬终止会话）。
+
+### 本地 Agent steering 与消息队列（pi 内核契约）
+
+改动追加输入、中断、排队消息生命周期前必须核对本节内核事实（pi-coding-agent v1.6 fork + pi-agent-core `dist/agent-loop.js`/`agent.js`）：
+
+- **steer/followUp 的注入时机是回合边界而非即时**：内核 loop 在每个 `turn_end`（assistant 消息完成+全部工具调用执行完）后 drain steering 队列，注入为下一条 user 消息再发起下一次 LLM 请求；工具调用永远原子完成。这与 Claude Code/Codex CLI 的官方 steer 定义逐字一致，是业界标准语义——**不要把它当 bug 修**。真正的能力缺口只在 LLM 流式生成阶段（长回答几十秒到几分钟无法介入），实现"中断式 steer"的零内核侵入路径是：abort 当前 run → 打捞 message_update 事件流里已收到的部分内容包装进新指令 → 重新 prompt。工具执行期绝不要中断：截断会产生孤儿 toolCall，下一轮 Anthropic API 会因 tool_use 缺 tool_result 拒绝请求。
+- **abort 后部分内容既不进 transcript 也不进内存 state**：pi-agent-core 仅在 `message_end` 才把消息推入 `agent.state.messages`（`processEvents` 已核实）；流被 abort 时 `streamAssistantResponse` 抛异常，handleRunFailure 追加一条**空的** aborted assistant 消息。所以"打捞"只能靠订阅 `message_update` 事件流逐帧快照，transcript/内存里都找不到部分内容。`session.abort()` 内部 `await waitForIdle()`，返回时 `agent_settled` 已发射、`isStreaming` 已复位，立即重新 prompt 安全（实测验证）。
+- **事件回调里读 `getLeafId()` 必错位一条**：内核 `_handleAgentEvent` 先 `_emit` 同步通知全部订阅者、再 `sessionManager.appendMessage` 落盘（同一 tick 内无让渡点），订阅回调执行时 user 消息尚未成为 leaf。任何"按 entryId 记录本条消息"的逻辑必须 `setImmediate` 延迟到落盘后，并做内容比对兜底（宁可不记不错记）；multiChat 的 rawUserInputByEntryId 曾因此错位一位，靠 collapseExpandedSkillBlocks 恰好掩盖，遇到非 skill 包装结构即失效。
+- **clearQueue 与 drain 都是同步段、无交错窗口**，host 侧"clearQueue + 按序 re-steer"是逐条撤回/暂存队列的唯一安全实现（内核无逐条删除 API）；re-steer 用公开 `steer()`/`followUp()`，已展开的 `<skill` 文本不会被二次展开（`_expandSkillCommand` 只认 `/skill:` 前缀）。**内核队列只存文本不存图片**：clearQueue 返回 `string[]`，携带图片附件的排队消息必须靠 host 侧影子队列按位镜像（queue_update 数组长度差分驱动对齐，drain 总是头部消费），否则 abort 恢复时图片静默丢失。
+- **中断类操作必须串行化**：abort→settled→重发窗口内 isStreaming 经历 true→false→true 翻转，并发的第二条输入若裸奔会按过期相位分派（踩掉刚重启的 run 或撞 "Agent is already processing"）。per-session promise 链串行所有 prompt/cancel，且链项必须覆盖派生的 async 段（fire-and-forget 的 `void(async()=>{})()` 游离在链外，串行保证只覆盖一半）。`session.isCompacting` 与 `isStreaming` 是两个独立维度，压缩执行期 prompt 被硬拒绝，链上等待的消息必须在执行点复查两个状态。
+- **steering/followUp 队列默认 one-at-a-time**（`PendingMessageQueue` 每回合 drain 一条），避免多指令一次性灌入； MultiChat 未改写默认值。`steer()`/`followUp()` 对 isStreaming 无校验——空闲态入队的消息会等到下一次 run 启动被初始 drain 消费，不会丢，但 UI 上的"排队中"提示可能在 run 结束后残留（内核语义，非 bug）。
+
+### 终端 PTY 与 ConPTY
+
+- **ConPTY cooked 模式单行输入在控制台层有行上限且排队输入不回显**：Windows 控制台行输入缓冲约 8190 chars（cmd）/ 254 chars（PSReadLine），超长部分静默丢弃；输入排队未被消费时也不产生回显。因此测量终端服务大粘贴投递量不能用 echo 字符数或 `Read-Host`/`[Console]::In.ReadLine()` 长度作判据——正确侧信道是"每行一条合法空命令（cmd 用 `rem ...`），统计输出的提示符个数 = 成功投递行数"。实测 node-pty 链路 260k chars 多行粘贴零丢失，服务层 slice 截断（如 262144）可精确到行数验证（截断后 floor(cap/行长) 行完整）。
+- **`pty.kill()` 只杀 shell 主进程，孙进程不受约束**：shell 里 `Start-Process` 拉起的后台进程（如 ping.exe）在 kill 后继续存活成孤儿——ConPTY ClosePseudoConsole 不连带终止已独立分离的孙进程。"kill 防孤儿"的语义边界需要在服务注释/契约中写清，或用 Job Object 才能杀树。
+- **CDP webview target 的 WebSocket 连接可能静默失败/超时**：guest 页面（chatgpt.com 等）的 target 连接需要带超时与多 target 重试兜底，不能假设第一个 webview target 一定可 eval；验证远程内容无 `window.api` 时以任一成功连接为准即可。
+
 ### 原型与视觉验收
 
 - **用 `innerHTML` 重建含 `id` 的子节点后，后续渲染不能再引用旧节点**：自包含 HTML 原型中，如果渲染函数先写入容器 `innerHTML`，之后再按旧 `id` 查询该容器内的节点，首次渲染可能成功，但切换文档、新增标注等第二次渲染会得到 `null` 并中断交互。修复应删除冗余的旧节点引用，或始终在重建完成后重新查询；验收不能只截首屏，还要实际触发一次文档切换或数据更新后的重渲染。
@@ -622,3 +681,5 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **静态原型验收要覆盖交互状态和重复渲染**：首屏截图只能证明初始布局，不能证明切换、重复渲染、空态、错误态和窄屏分支。验收时应实际触发关键路径，并把浏览器截图与 DOM 状态一起作为证据；具体样式数值是视觉取舍，不升级为通用规则。
 
 - **彩色文件图标搬上品牌色背景前必须逐色相检查对比度**：文件树的 md 图标本色 `text-blue-500`(#3b82f6) 与 primary 用户气泡底色完全相同，取消图标强制刷白后会直接隐形；TS/TSX 图标 #0288d1 与气泡蓝也只有弱对比。可行做法是 md 类单色 AppIcon 取同色系浅色（如 text-blue-200）保持色调又保证辨识，多色 FileTypeIcon 位图可用 `saturate(1.1)` 做低成本分离补偿。
+
+- **词级 diff 的原型与实现都必须按槽位对齐（`{o, n}` 成对）建模，且 LCS/Myers 最优解必须配 mergePairs+shift 后处理**：如果数据层直接拼接 `old[]`/`new[]` 两组独立片段，inline 时间线渲染时旧文本与新文本会整段重复出现（先全旧后全新），无法还原「划线紧跟替换结果」的真实阅读顺序；渲染器再分三视角（inline 按槽位串联、old 视角跳过 `o:null`、new 视角跳过 `n:null`）。LCS/Myers 数学最优不代表阅读最优——重复字串下差异边界会碎成交错碎片（段内改写实测），必须 mergePairs（相邻纯插入+纯删除合并为替换对）+ shift（差异段尾部与后续相等段前缀相同的 token 循环右移收敛）。另外两条原型期实测约束：innerHTML 重渲染会摧毁浏览器原生 undo 栈（正式实现必须靠 update tag 排除投影而非重建），CDP 验收模拟编辑要用 `execCommand insertText` 才能触发完整 input 事件链、`textContent` 包含 `display:none` 隐藏 lane 故验收断言要用可见元素。无头 Edge 截图需独立 `--user-data-dir` 否则进程静默退出不落盘；页面内嵌 `window error → 红色浮层` 再截图，比盲猜空白页根因快得多。

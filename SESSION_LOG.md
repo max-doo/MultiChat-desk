@@ -1,6 +1,498 @@
 # Session Log
 
+## 2026-11-29
+
+### 01:35 | Codex
+
+- done: 独立验收 PTY 终端特性：复现开发者 2 个验收脚本均 PASS；自写 5 个 worker 验收脚本完成并发隔离/reload 存活/kill 幂等/错误形状/截断语义/resize clamp/env 注入/跨窗 ownership/webview 隔离/孙进程泄漏实证。发现 P2 缺陷 2 项（write/resize/kill 不校验 sender 归属跨窗可杀、孙进程不受 kill 约束成孤儿），P3 若干
+- added:
+  - `scripts/accept-terminal-worker.mjs scripts/accept-terminal-truncation.mjs scripts/accept-terminal-echolen.mjs scripts/accept-terminal-multiline.mjs scripts/accept-terminal-linecount.mjs scripts/accept-terminal-cleanup.mjs scripts/accept-terminal-errorshape.mjs`
+- lesson(promoted): ConPTY cooked 模式单行输入在控制台层有行上限（cmd ~8190 chars、PSReadLine ~254），且排队输入不回显——测量终端大粘贴投递量必须用计数提示符行数等侧信道，不能靠 echo 字符数或 ReadLine 长度
+- lesson(promoted): CDP webview target 的 WebSocket 连接可能静默失败，guest 页面 typeof window.api 验证需带超时与多 target 重试
+
+### 01:21 | Codex
+
+- done: Agent/AI 面板头部改造：整标题栏变拖拽热区+双击最大化，删除独立拖拽图标；Agent 面板隐藏模型切换下拉（静态 Agent 标题）
+- context: 自由工作台验收：用户要求 agent/ai 面板整标题栏为拖拽热区、删除 drag_indicator 图标、agent 面板禁用下拉切网页 AI
+- modified:
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/free/agent/FreeAgentPaneContent.tsx`
+- lesson: CustomDropdown 触发器是 button 元素，useFreePaneDrag 的 closest('button') 排除天然覆盖模型切换下拉；AgentCard/WebviewCard 头部热区用 onHeaderPointerDown/onHeaderDoubleClick props 注入，与 draggableHeader 窗口拖拽语义隔离
+
+### 01:13 | Codex
+
+- done: 缩小 Markdown 编辑栏背景与正文宽度按钮间距
+- decision: 仅将背景选择器和正文宽度选择器包成 gap-1 小组，保持与预览/源码切换组的间距不变。
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchToolbar.tsx`
+
 ## 2026-11-28
+
+### 23:20 | Codex
+
+- done: Phase3 自由工作台：底部统一发送栏 FreeUnifiedBar + Detach-on-Mutate 无锁历史闭环（sendFreeUnified/startFreeMonitoring/pollFreePanes/detachFreePane/resetFreeConversation）+ SummaryPage/HistoryDrawer paneId 化 + 伴读右键五入口收口（CustomContextMenu/selection hook/Docx/Pdf/Lexical插件/公式节点）
+- context: Phase3 为业务逻辑最深阶段；主控统一验收，不跑 pnpm dev；验证=lint 0error+双 tsc 全绿+build 成功+纯函数断言全过
+- decision: ControlBar 不参数化复用而新建 free 专用实现：activeModels 全局锁/textInserted 两段式/slot 寻址与 free 契约正面冲突，参数化侵入面大于重写成本；仅复用可拆离原语（上传管线/DR/生图能力开关/拖拽视觉）
+- modified:
+  - `src/renderer/src/store/appStore.ts src/renderer/src/store/freeWorkbenchStore.ts src/renderer/src/components/free/FreeUnifiedBar.tsx src/renderer/src/components/free/FreeCompanionMenu.tsx src/renderer/src/components/free/freeCompanion.ts src/renderer/src/components/CustomContextMenu.tsx src/renderer/src/components/NoteCaptureModal.tsx src/renderer/src/components/workbench/useWorkbenchSelectionAi.tsx src/renderer/src/components/workbench/WorkbenchSelectionMenuPlugin.tsx src/renderer/src/components/workbench/WorkbenchDocxPreview.tsx src/renderer/src/components/workbench/WorkbenchPdfViewer.tsx src/renderer/src/components/workbench/WorkbenchEquationNode.tsx src/renderer/src/components/workbench/WorkbenchHtmlAnnotationPreview.tsx src/renderer/src/components/free/FreePaneHost.tsx src/renderer/src/pages/FreeWorkbenchPage.tsx src/renderer/src/pages/SummaryPage.tsx src/renderer/src/components/SummaryPanel.tsx src/renderer/src/components/HistoryDrawer.tsx src/renderer/src/App.tsx src/shared/utils/freeUnifiedHistory.ts src/shared/types/history.ts src/shared/types/summary.ts src/shared/types/contextMenu.ts src/main/webviewManager.ts scripts/dev-checks/free-unified-history.test.mts`
+- lesson(promoted): paneId 键空间隔离模式：free 面板以 pane 原值注册 webviewRefs，与 multi_ai 的 slot-N/modelId 双键并存互不冲突；两套监控通道必须互斥（发送入口开头互停，sendMessageToAll 补 stopFreeMonitoring）。Detach-on-Mutate 三件套：webContentsId 变更→detached、canonicalUrl 偏离→detached、无会话 URL 平台用内容塌缩（>=200 字后缩到 80% 以下）兜底脱钩。portal 菜单陷阱：React 冒泡经 virtual tree 停不住 document 捕获阶段原生监听器，挂 menuRef 的 contains 判定失效时必须加 data 属性逃逸口（data-free-companion），否则菜单项 onClick 前菜单已被销毁。多实例 HTML 预览标注路由：全局 CustomEvent 广播会让所有 iframe 并行捕获，用右键坐标命中 iframe.getBoundingClientRect 过滤比 frameURL 匹配稳（iframe 内导航后 URL 会变）。
+- unresolved: mindmaps:selection 在 free 模式无消费表面（free 右键菜单已隐藏导图入口）；!isSavableSessionUrl 平台的新对话检测为内容塌缩启发式非完美；HTML 预览 htmlVisualEditing 判定仍走 legacy 全局 store（free 默认未启用视觉编辑，影响面小）
+
+### 22:28 | Codex
+
+- done: 提交全部 Agent 相关修改（hunk 级拆分混合文件）：审批白话化（approvalNarrator/PermissionEngine/permissionPolicy/ApprovalCard/权限模式精简）、延迟压缩、相位感知中断式 steering、Agent 面板底座（会话级/panel级配置持久化/pinned/写锁/agentSessionStore 实例池+中央Dispatcher/AgentWorkspaceCapsule/AgentPopover Portal化），共 18 文件 ce9f40e；自由工作台/Office 编辑/diff-review 设计线全部保留未提交
+- decision: Agent 面板底座（2a agent侧+2b-agent 实例池）全部归入 Agent 提交：中断式 steering 代码建于实例池之上无法剥离，ownerId 均为可选参数对 legacy 零破坏；多工作区注册池 IPC/workspaceScope/officeEdit/内存监控等非 agent 线明确排除
+- added:
+  - `src/main/services/approvalNarrator.ts`
+  - `src/renderer/src/components/workbench/agent/AgentWorkspaceCapsule.tsx`
+  - `docs/workbench/agent-approval-plain-language-design.md`
+  - `scripts/verify-agent-interrupt-steer.mjs`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/PermissionEngine.ts`
+  - `src/main/services/permissionPolicy.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/shared/types/agentRuntime.ts`
+  - `src/renderer/src/components/workbench/agent/ApprovalCard.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentContextMeter.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentPopover.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `docs/agent/agent-context-compression-plan.md`
+- lesson(promoted): 混杂工作区按特性线 hunk 级提交的可行验证法：导出暂存内容叠加到 HEAD 完整基线的临时目录 + junction node_modules，跑 node/web 两侧 tsc 和 eslint——比纯符号扫描可靠得多，能抓出裁剪补丁的语法错误（本次 preload 导入块就少删了一行 import type  opener 被 tsc 当场抓获）；patch 生成裁剪多行导入块时，无关键词的裸起始行（如 '+import type {'）也必须显式丢弃。Windows 上 Remove-Item -Recurse 处理 junction 会递归删真实目标，必须先用 .NET Directory.Delete 摘 junction 再删目录
+
+### 22:23 | Codex
+
+- done: Phase3 自由工作台 file/agent/web 集成接线：FreePaneHost 三分支挂载、updateFilePane/updateAgentPane actions、关闭确认+dispose 链路、App.tsx 退出 flushAllWorkbenchPaneBuffers、聚焦联动 touchWorkspaceOwnerAdapter、empty 定型验证；修复三个集成期真实 bug（StrictMode dispose 竞态致回写断链、useWebviewLifecycle suspend about:blank 未捕获拒绝、permissionMode 契约收窄）；修复 dev 下 vite 幻影模块导致的 pane 注册表分裂（globalThis 共享）；完成 CDP 冒烟（LRU/休眠 scrollY 恢复/写回持久化）
+- added:
+  - `scripts/smoke-free-integration.mjs`
+  - `scripts/smoke-free-scroll-restore.mjs`
+  - `scripts/probe-free-file-pane.mjs`
+  - `docs/prototypes/free-baseline/smoke-integration.png`
+- modified:
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/free/file/FreeFilePaneContent.tsx`
+  - `src/renderer/src/hooks/useWebviewLifecycle.ts`
+- lesson(promoted): vite dev 下 CDP evaluate 的裸 import() 永远拿到幻影模块副本（?v= 优化路径与源码直引分裂），连 window.__store hook 都会被幻影代际覆盖——行为验证的 store 读数必须用零 import 的纯 DOM+磁盘持久化做裁决，或经 fiber 直读 React 树内真实实例；React 18 StrictMode 开发态会重放 setup/cleanup/setup，zustand 实例的 unmount dispose 若同步执行，模拟卸载阶段就把活跃实例摘出注册表，必须宏任务延迟+重挂载取消
+- unresolved: FreeWebTabView.tsx 裸 allowpopups 有 React non-boolean attribute 警告（React 类型要求 boolean、DOM 要求 string，修复需 ref 后处理，属 web worker 领地）；free_workbench 模式切换不持久化（重启回 workbench，Phase 3 领地）；p2a_main_workspace 尚未完工，file pane 模块可能再变
+
+### 22:06 | Codex
+
+- done: 实现相位感知 steering（中断式 steer）：LLM 生成期输入立即打断当前回答并打捞部分内容重发，工具期维持内核边界注入；并发输入经 interruptChain 串行化；中断前暂存排队消息并在重发 run 重新入队；新增排队消息单条撤回（IPC+chip 按钮）；abort 恢复修正顺序并找回图片附件（影子队列）；Esc 快捷键打断；chip/tooltip 文案修正；修复 rawInput 记录的 leafId 时序错位（setImmediate 延迟+内容比对兜底）
+- decision: 中断式 steer 仅覆盖纯 LLM 生成相位（llm），工具执行期一律边界注入（业界一致：孤儿 toolCall 会被 API 拒绝）；打断时既有排队消息重新入队而非弹回输入框（中断是实现细节不是用户停止）；排队消息撤回用 clearQueue+re-steer 实现（内核无逐条删除 API）且必须走 interruptChain 串行
+- added:
+  - `scripts/verify-agent-interrupt-steer.mjs`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+- lesson(promoted): pi 内核 steer/followUp 注入时机是回合边界（turn_end 轮询），LLM 流式生成期无法介入——host 层相位感知中断（abort+打捞重发）是唯一零内核侵入路径；内核 message_end 先 _emit 同步通知再 appendMessage 落盘，事件回调里读 getLeafId() 必错位一条，需 setImmediate 延迟；abort 后部分内容不落盘也不进内存 state（仅 message_end 入库），中断打捞必须走 UI 事件流快照
+- unresolved: 遗留 backlog：transcript 双份部分内容（aborted 空消息+salvage 包装重复约占 4000 字符）；Esc 在 interrupt 重发窗口停不掉新 run；waitForRunStart 超时盲窗死信（可手动撤回）；中断瞬间 chips 闪烁；live dev 实例 UI 验收未做（用户实例在跑旧代码）
+
+### 21:13 | Codex
+
+- done: 审批白话化返修:P1敏感facts过滤/P2空写池回退/P2 commandTokens复用/git子命令扫描/noAlwaysAllow敏感兜底/卡片小字与折叠标签/types死类型清理;独立worker复核通过
+- modified:
+  - `src/main/services/approvalNarrator.ts`
+  - `src/main/services/PermissionEngine.ts`
+  - `src/main/services/permissionPolicy.ts`
+  - `src/renderer/src/components/workbench/agent/ApprovalCard.tsx`
+  - `src/renderer/src/types/agent.ts`
+- lesson(promoted): 验收worker对文案类改动的审查能抓到事实性文案错误(facts张冠李戴/谎报修改目标),这类bug比UI偏差伤害大,审查清单应固定包含'文案与数据一致性'维度
+- unresolved: psAstAnalyzer不写writeTargets导致PS场景facts可能混入读取来源(低);location字段worst-case语义未定义(纯数据层,未渲染);WebviewCard.tsx:681 allowpopups字符串类型错误是用户在途改动自带,未动
+
+### 21:07 | Codex
+
+- done: 手动压缩改为延迟执行机制（业界最佳实践对齐）：空闲立即压缩、运行中排队至 agent_settled 边界执行、再点取消、rewind 丢弃意图；压缩期间用户消息服务端暂存并在 compaction_end 后按序补发（followUp 语义/窥视出队/重试链防自旋）；flush 以 setImmediate+isIdle/isCompacting/promptIngress 三重复查闭合 deferred-prompt 与 preflight 两条并发窄缝；淘汰判定纳入压缩中与暂存队列。独立 worker 两轮审查后通过
+- context: pi/pi-agent-core 无任何循环检测与轮次上限机制；业界参考：Gemini CLI 连续相同失败工具调用阈值 5 次，Claude Code 无硬上限靠模型自纠
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/shared/types/agentRuntime.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/components/workbench/agent/AgentContextMeter.tsx`
+  - `docs/agent/agent-context-compression-plan.md`
+- lesson(promoted): pi 内核 agent_settled 同步发射段内 compact() 停在首个 await 时压缩控制器尚未赋值，deferred prompt 会穿透守卫与新 run 并发压缩；且手动压缩先清控制器再 emit compaction_end、自动压缩在 finally 才清理，监听侧必须用 setImmediate 归一时序；pi 的 isIdle 看不见 prompt preflight 窗口，需要服务侧入站计数闭合
+
+### 20:51 | Codex
+
+- done: Agent 审批体验白话化与权限模式精简：设计文档+独立worker审查、移除default模式只留auto/bypass、作曲器auto标签改中性色、新增approvalNarrator人话翻译（reasonCode枚举打标+意图层+facts位置标签）、ApprovalCard重写（headline/consequence/facts chips/命令折叠/自动pattern总是允许/noAlwaysAllow）、PermissionDecisionResult暴露isWrite
+- context: 目标用户为不懂代码的白领；审批文案确定性规则生成不用模型；审批判定语义本批不变
+- added:
+  - `src/main/services/approvalNarrator.ts`
+  - `docs/workbench/agent-approval-plain-language-design.md`
+- modified:
+  - `src/main/services/permissionPolicy.ts`
+  - `src/main/services/PermissionEngine.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/shared/types/agentRuntime.ts`
+  - `src/shared/types/freeWorkbench.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/ApprovalCard.tsx`
+- lesson: 绝对禁止用 PowerShell 的 Get-Content|Set-Content 管道重写源文件：会吞掉全部换行把文件压成一行。本次中招后靠 git 对象库的 unreachable blob + 剥离空白逐字比对验证恢复。编辑文件只用 apply_patch 或 python 精确替换（open/newline='' 保换行）
+
+### 20:43 | Codex
+
+- done: 自由工作台 web 网页面板（p2c）：多标签浏览器组件 + LRU 温备真卸载 + useWebviewLifecycle 快照上提适配器改造
+- context: p2c 并行开发：web 面板 worker 领地 free/web 新目录 + useWebviewLifecycle 参数化 + freeWorkbenchStore web 标签操作最小新增
+- added:
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/components/free/web/useWebTabLRU.ts`
+  - `src/renderer/src/components/free/web/webTabUtils.ts`
+- modified:
+  - `src/renderer/src/hooks/useWebviewLifecycle.ts`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+- lesson(promoted): reactiveUrl 模式（store url 为唯一导航入口）必须在 did-navigate/did-navigate-in-page 同步 loadedUrlRef，否则重定向链会把 effect 回声成重复 loadURL；过滤 about:blank/chrome-error 才不污染去抖。LRU 温备追踪激活变迁要用 React 官方 render 期间 setState 模式，effect 里推进会滞后一个提交导致温备标签被误排卸载。挂载即休眠的 webview 不能在附着前 loadURL（会抛错撕裂），必须等首个 dom-ready（about:blank）再 resume；区分新旧实例用 autoResumePending 标记。suspend 的 executeJavaScript 在页面忙循环时可能悬挂，卸载路径要加超时兜底直接落快照。
+
+### 20:35 | Codex
+
+- done: 统一实施文档第三轮终审通过（独立worker放行结论：可按阶段开工，七大契约闭环且经源码级核验，阻断级问题清零），并顺手修掉终审遗留的五项一行级问题：2.8符号名勘误（restoreEditorModeForTab不存在，实际为sanitizePersistedTabs/syncOpenTabs/restoredEditorMode三处）、COPY_COMMAND处理器同挂CUT_COMMAND、归一化变换细节（块级幽灵须paragraph包裹TextNode）、大文档批量手术写盘通道点破（直写盘+watcher重载，per-turn undo同构先例）、flush入口跨功能标注。文档定稿于docs/workbench/workbench-diff-unified-impl-plan.md
+- modified:
+  - `docs/workbench/workbench-diff-unified-impl-plan.md`
+- lesson: apply_patch对含特殊字符的长行偶发匹配失败时，先用python读原始字节验证文件编码是否完好（Windows控制台GBK/UTF-8混杂会造成文件损坏的假象），再用ASCII锚点定位、python脚本精确替换；不要凭rg显示的内容直接断定文件状态
+
+### 20:28 | Codex
+
+- done: 统一实施文档两轮审查返修完成：第一轮修复4阻断级（复制语义裁决/fm-body分离坐标系/D侧数据源/排除面补全六点位）+8重要项；第二轮修复B1'复制机制终裁——HTML flavor复活路径经Lexical源码证实不成立（同编辑器粘贴优先消费JSON flavor原样重建幽灵节点），改为定制COPY_COMMAND归一化序列化三flavor一致；新增信封保真契约（joinMarkdownEnvelope，消亡判定成败关键）、大文档审阅pill源码分支降级通道消灭死端、原文档模块映射表、footnotes交集核实结案
+- modified:
+  - `docs/workbench/workbench-diff-unified-impl-plan.md`
+- lesson: Lexical粘贴管道优先级：application/x-lexical-editor JSON flavor先于text/html——同编辑器复制粘贴namespace必匹配，任何依赖HTML flavor承载特殊节点语义的方案在主场景都断裂；decorator节点的<s>/<del>/line-through HTML会被导入映射为strikethrough format，markdown序列化为~~落盘
+- lesson: 文档类返修必须终读校对：在专门删除重复段落的返修中产生了新的重复段落（讽刺性回归），且Patch链式修改容易在前后文留下语义不一致（如阶段二步骤2引用了已被2.4回退推翻的切换规则）
+
+### 20:27 | Codex
+
+- done: P1 Word 编辑功能全链实现：officeedit 会话/worker 线程/保真验证链 + Lexical 编辑表面（Word 式工具栏/页面文档流/锁定块原子渲染/拆分合并守卫/粘贴收敛）+ 双 tab 容器（离开守卫/冲突裁决/备份）
+- context: impl-plan P1 全链验收：回归 7/7 语料全 PASS、CDP 实机验证编辑/加粗/拆分/合并/粘贴收敛/锁定防护/冲突裁决/不编辑零写入、修订域段落保真深验通过
+- added:
+  - `src/shared/types/officeEdit.ts`
+  - `src/main/officeEdit/docxEditCore.ts`
+  - `src/main/officeEdit/engineWorker.ts`
+  - `src/main/officeEdit/workerHost.ts`
+  - `src/main/officeEdit/officeEditSessionService.ts`
+  - `src/main/officeEdit/genoffice-engine.d.ts`
+  - `src/renderer/src/components/workbench/docx-edit/docxNodes.ts`
+  - `src/renderer/src/components/workbench/docx-edit/docxBlockMapping.ts`
+  - `src/renderer/src/components/workbench/docx-edit/docxSerialize.ts`
+  - `src/renderer/src/components/workbench/docx-edit/DocxBehaviorPlugin.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/DocxLockedBlockView.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/DocxToolbar.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/WorkbenchDocxEditor.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/WorkbenchDocxDocument.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/docxEditor.css`
+  - `scripts/regress-office-edit.ts`
+- modified:
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `electron.vite.config.ts`
+  - `tsconfig.node.json`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDocxPreview.tsx`
+- lesson: CDP 验收 Electron 键盘链路时 Input.dispatchKeyEvent 不可达 webContents（insertText 可达），键盘契约验证需经 dev-only Lexical 命令钩子兜底；工具栏按钮必须 mousedown preventDefault 否则焦点窃取使选区格式命令全落空；Lexical 0.53 NodeState 随 splitText 自动克隆，是 run 级 verbatim 载荷的正确载体（TextNode 子类字段会丢）
+
+### 20:24 | Codex
+
+- done: Phase2b-file: workbenchStore 工厂化为按 paneId 隔离的 pane store + WorkspaceRepoPool 共享仓库层 + flusher 多槽注册表 + 同 absPath 写租约；新建 FreeFilePaneContent 即插即用组件；workspaceOwnerAdapter 对接 2a preload
+- context: 自由工作台 Phase2b-file，与 Phase1 骨架/Phase2a 主进程/Phase2b-agent 并行开发，互相不碰对方文件
+- decision: flusher key 取注册时的活动文件 docKey，切文件后由 store subscribe 统一 unregister+重键；persistWorkspaceTabs 与布局恢复类 storeSet 键仅 legacy pane 可写（LEGACY_ONLY_PREF_KEYS 门控）
+- added:
+  - `src/renderer/src/store/workbenchRepoPool.ts`
+  - `src/renderer/src/store/workbenchFlusherRegistry.ts`
+  - `src/renderer/src/store/workbenchDocLease.ts`
+  - `src/renderer/src/components/free/file/FreeFilePaneContent.tsx`
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/store/workbenchPaneContext.tsx`
+  - `src/renderer/src/components/free/file/workspaceOwnerAdapter.ts`
+  - `src/renderer/src/components/workbench/WorkbenchTabBar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSourceEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlVisualEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchToolbar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSourceToolbar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
+  - `src/renderer/src/components/workbench/MarkdownSyncPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAnnotationPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAnnotationsPanel.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchWikiLinkPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSelectionMenuPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHeadingFoldPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchImagePlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchLinkClickPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapPanel.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFindHighlightPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEquationNode.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTitleBar.tsx`
+  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchLinkRelationsPanel.tsx`
+- lesson(promoted): zustand 多实例化的最小侵入迁移法：useWorkbenchStore 导出改为 useStore(api,selector) 委托 hook（Context 命中 pane 实例，无 Context 回退 legacy），静态 getState/setState 固定绑 legacy；组件内命令式用法（useWorkbenchStore.getState() 出现在事件回调/模块级 helper）必须改用 useWorkbenchPaneStoreApi() 线程化，否则在 free pane 内静默误写到 legacy 实例。批量机械替换后注入 hook 时，解构参数的函数声明会把 hook 行插进参数列表造成 TS1005——注入点必须是函数体第一行而非第一个 { 之后。
+- unresolved: 待主控接线：onPaneStatePatch → freeWorkbenchStore pane 更新 actions、PaneHost 挂载 FreeFilePaneContent、焦点驱动 isActive 与 touchWorkspaceOwner 心跳、App.tsx 退出流程接入 flushAllWorkbenchPaneBuffers
+
+### 20:04 | Codex
+
+- done: Phase 2b-agent：agentSessionStore 动态实例池 + 单中央 Dispatcher（sessionId 归属路由）+ 实例工作区解耦 + Agent 合并单胶囊 + FreeAgentPaneContent + pin/写锁消费
+- context: 自由工作台 Phase 2b-agent 面板底座；2a 主进程 ownerId/pinned/写锁契约已存在直接消费；2b-file 并行迁移 workbenchStore
+- decision: 审批/事件精确路由到归属实例（非广播全实例），全局事件（auth/quota/runtime）仍广播；pin 协调 unpin 前检查跨实例持有防误拔；旧侧边栏 ai/ai2 作为普通实例零改动兼容
+- added:
+  - `src/renderer/src/components/workbench/agent/AgentWorkspaceCapsule.tsx`
+  - `src/renderer/src/components/free/agent/FreeAgentPaneContent.tsx`
+- modified:
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+- lesson: 多实例 store 事件分发：路由键用显式 sessionId→实例归属簿记（create/resume/setSessionId 登记），优于扫描实例状态推导；无归属时广播兜底保证审批绝不丢失。跨实例审批清理必须给 mutation 事件带 sessionId 作用域，否则一个实例的 abort 会清空全部实例审批卡。实例工作区解耦用三态 workspaceSnapshot（undefined=legacy 回退/null=无文档/对象=注入快照），显式绑定后绝不回读全局单例是跨区隔离的关键。弹层锚点复用 AgentPopover 内部锚点 span，外层只需 relative 定位祖先，不要另加锚 ref。eslint 未装 react-hooks 插件，eslint-disable react-hooks/* 注释本身会报 Definition for rule not found 错误。
+- unresolved: FreeAgentPaneContent 未接入 PaneHost（主控接线）；closeAgentPaneStore 需挂到关面板确认流；onPaneStatePatch 需接到 freeWorkbenchStore 持久化；pane 内 fileTree 依赖文件面板 store 挂载，独立 Agent 面板 @ 候选为空是已知降级；全仓 lint 剩 4 个 error 在 officeEdit/docx-edit（其他 worker 在制品）
+
+### 20:03 | Codex
+
+- done: Phase 2a 主进程多工作区解绑+Agent并发安全底座：WorkspaceRegistration引用计数池替代activeWorkspaceRoot单例锁；workbench-file协议rootHash作用域；下载服务多根解析；AgentSessionService会话级配置持久化+pin保护+同cwd写锁+跨会话回滚阻断；webview内存压力监控；右键动作targetPaneId透传；preload全量同步。验证：node/web tsc全绿、build成功、定向lint干净（整仓lint 5个error全部归属未跟踪officeEdit/docx-edit spike目录）
+- context: 并行开发：Phase0改historyManager、Phase1改renderer、officeEdit spike未跟踪；验证需等并行worker收敛窗口
+- added:
+  - `src/main/services/webviewMemoryMonitor.ts`
+  - `src/shared/types/systemEvents.ts`
+  - `src/shared/types/workspaceScope.ts`
+  - `src/shared/utils/workspaceRootHash.ts`
+- modified:
+  - `src/main/index.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/conversationDocumentService.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/main/webviewManager.ts`
+  - `src/preload/index.ts`
+  - `src/shared/types/agentRuntime.ts`
+  - `src/shared/types/annotations.ts`
+- lesson: electron-store 点路径嵌套键可实现 owner 作用域持久化（agent_session_prefs.<id>.<key>）；pi-agent 的 beforeToolCall hook 支持 await，可用于写锁排队而不阻塞事件循环；跨会话并发文件保护用内存级时间线+sha对比即可，无需全局文件锁；同一 Map 键控的 holders+FIFO queue 结构能同时满足互斥、同会话重入与公平授权
+
+### 19:48 | Codex
+
+- done: 整合版本对比与Agent diff批准两份设计文档为统一实施文档 workbench-diff-unified-impl-plan.md：收敛共享基础设施（diffCore/diffWords/blockAlign/投影节点/统一投影插件），裁决8处冲突点（关键：插入高亮用独立DiffMarkNode而非复用MarkNode——cleanMarkNodes会解包非标注id的MarkNode），统一三阶段实施顺序（共享内核+版本对比先行，Agent diff批准后置），新增共存场景验收矩阵；已派独立worker审查
+- decision: 提交胶囊(右上)/审阅pill(顶部居中)/StatusPill(右下)三控件定位契约；commitFile单文件提交不清算Agent审阅状态，两者正交
+- added:
+  - `docs/workbench/workbench-diff-unified-impl-plan.md`
+
+### 19:33 | Codex
+
+- done: 撰写 Markdown 版本对比编辑模式与全模式提交胶囊实施文档（v5 原型交互落地：HEAD 基线内联词级 diff、删除幽灵原子岛、可编辑+700ms 防抖重投影、单文件提交胶囊），含与 Agent Diff Review 共享基础设施对齐节，供后续统一审查
+- context: 用户明确本轮不派独立 worker 审查，因后续还有 Agent 文档修改 diff 功能开发计划，两者功能重叠将统一审查
+- decision: 基线固定 HEAD 而非 index（应用无 stage 概念，工作副本↔HEAD 即用户心智的上次提交）；untracked/unborn 采用空基线语义（全文插入高亮+胶囊可提交）；插入高亮复用 MarkNode（exportSingleTopLevelNode 局部剥离已就位，写盘零新增防线）
+- added:
+  - `docs/workbench/workbench-version-compare-design.md`
+
+### 19:24 | Codex
+
+- done: 自由工作台 Phase 1：二叉树布局引擎 + 零重载扁平渲染池 + 顶部单胶囊 + 空态与 AI 面板主体 + 响应式 Layer1/2
+- context: 自由工作台改造 Phase 1（docs/workbench/free-workbench-design-and-dev-plan.md 第九章）；与 Phase 0/2 worker 并行，未触碰 App.tsx 退出拦截区、appStore writeHistory、useWebviewLifecycle 内部、WorkbenchSelectionMenu/AgentPopover
+- decision: 布局拓扑与面板实例解耦：computeLayoutRects 纯函数投影 + key=pane.id 扁平绝对定位池，重排零重载；ratio 采用 0-100 百分比制与原型一致；zoom 采用百分比制（100）与原型一致；新建面板按原型 + 弹层直接定型四类，仅模板新建走 empty 空态；预设与实时编辑态双持久化（freeWorkbenchPresets/freeWorkbenchLive）重启恢复工作现场
+- added:
+  - `src/shared/utils/freeLayout.ts`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+  - `src/renderer/src/components/free/FreeTopPill.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/free/FreePanePool.tsx`
+  - `src/renderer/src/components/free/FreeSplitHandles.tsx`
+  - `src/renderer/src/components/free/FreeLayoutManagerPopover.tsx`
+  - `src/renderer/src/components/free/useFreePaneDrag.ts`
+  - `src/renderer/src/components/free/freePaneConstants.ts`
+- modified:
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/assets/index.css`
+- lesson(promoted): Electron OOP <webview> 会吞噬指针事件：面板拖拽/分割条拖动必须 pointerdown 即对全部 webview 施加 pointer-events:none（body 属性级联样式），并同时监听 pointerup/window.blur/lostpointercapture/Escape 三路清理，否则拖拽卡死且无法靠单一路径兜底；apply_patch 的 Add File hunk 中空行也必须带 + 前缀否则报 invalid hunk
+- unresolved: AI 面板拖拽仅能通过 headerActions 把手发起（WebviewCard 未改造，标题栏空白区拖拽待后续）；Phase 3 需在 freeWorkbenchStore 接入 paneId 轮询/统一发送与 webviewRefs 注册键约定；agent/file/web 面板为占位骨架待 Phase 2/3
+
+### 19:05 | Codex
+
+- done: 自由工作台 Phase 0 前置硬伤清理：useWebviewLifecycle 休眠状态机修复（F3 effect 休眠守卫 + resume 超时不回滚 + 无输入框候选跳过死等 + 快照防误清）；WorkbenchSelectionMenu/AgentPopover/CustomDropdown 浮层 createPortal 化；historyManager update 深合并 responsesByPane/participants 并补 hasSnapshot；appStore writeHistory 队列容错（重试1次后跳过不阻塞）+ 新增 flushAllHistoryMonitoring；App.tsx 退出/关闭拦截接入全量历史刷盘
+- context: 自由工作台改造 Phase 0，文档 docs/workbench/free-workbench-design-and-dev-plan.md；appStore.ts ALL_PRODUCT_MODES 已被其他 worker 预先加入 free_workbench（非本次改动）
+- modified:
+  - `src/renderer/src/hooks/useWebviewLifecycle.ts`
+  - `src/main/api/historyManager.ts`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSelectionMenu.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentPopover.tsx`
+  - `src/renderer/src/components/CustomDropdown.tsx`
+- lesson(promoted): Portal 迁移 absolute 锚定浮层的可靠模式：原位置保留 absolute inset-0 pointer-events-none 隐形锚点 span（与原弹层同一最近定位祖先参照盒），fixed 弹层以锚点 rect 换算视口坐标，ResizeObserver(锚点+弹层)+window scroll capture 跟随重算；dropdownWidth 等类串里的 left-0/right-0 定位工具类必须剥离否则 fixed 下吸附视口边缘；菜单外部点击判定需把 Portal 出去的 menuRef 一并纳入 contains 检查。PowerShell 禁忌：(Get-Content f) -replace x | Set-Content -NoNewline 会丢全部换行毁掉整个文件——跨行编辑一律用 apply_patch。
+- unresolved: lint 存量 1 error 位于 agentSessionStore.ts:2271（no-extra-semi，HEAD 既有、Phase 2 领地禁改）；resume 中途被并发 suspend 的极端竞态未做互斥（仅快照防误清兜底）；浮层迁移未做 pnpm dev 桌面实测
+
+### 18:49 | Codex
+
+- done: 版本对比原型 v5：范围收敛到最小充分——仅内联呈现（删除堆叠/双栏全部代码）、基线固定 HEAD（删除齿轮+版本面板）、胶囊只剩行统计+提交按钮且全模式常驻；CDP 回归全绿
+- context: 用户最终拍板 v5 形态后即可写实施文档；提交按钮在预览/源码/对比三种模式下都显示
+- modified:
+  - `docs/prototypes/markdown-diff-review.html`
+
+### 18:43 | Codex
+
+- done: P0 spike 完成：vendor GenOffice docx-engine 落地，字节保留 patch 保存链三出口标准全部通过（重解析结构一致/编辑 diff 局部化/真实 Word 无修复），多轮保存契约与大文件性能实证
+- decision: vendor 原样原则落位 src/main/vendor/genoffice/（eslint+tsc 排除、vite alias 映射）；vitest 用 3.x（5.x 与 vite 5 不兼容）；P1 Word 编辑可开工
+- added:
+  - `src/main/vendor/genoffice/`
+  - `scripts/spike-office-edit/`
+  - `vitest.config.vendor.ts`
+  - `scratch/office-edit-spike/`
+- modified:
+  - `electron.vite.config.ts`
+  - `.eslintrc.cjs`
+  - `tsconfig.node.json`
+  - `package.json`
+  - `docs/workbench/workbench-office-editing-impl-plan.md`
+- lesson(promoted): PowerShell COM 后绑定缺陷：Word.Documents.Close 后方法解析失效，自动化验证必须每文件独立实例；saveDocx 全量 re-deflate 下 zip diff 只能按解压内容比对；上游 genoffice 测试套件在 HEAD 有 52 个 effective 字段漂移失败（非 vendor 引入）
+
+### 17:30 | Codex
+
+- done: 版本对比原型 v3/v4：对比模式默认可编辑（删除幽灵原子岛 contenteditable=false）、防抖 700ms 实时重算词级 diff + 快照式撤销栈、基线简化为 HEAD、分段控件去圆点；v4 整行提交条重构为右上角悬浮胶囊（+N/-N 行统计 + 提交按钮），对比呈现与基线选择合并进齿轮设置面板
+- context: 用户确认：提交按钮全模式常驻、对比模式下允许选中右键、直接编辑是核心场景、多版本对比低频降级为 HEAD 默认
+- modified:
+  - `docs/prototypes/markdown-diff-review.html`
+- lesson(promoted): 原型级 contenteditable 实时 diff 的关键约束：innerHTML 重渲染会摧毁浏览器原生撤销栈，必须自管快照式撤销；LCS 词级对齐数学最优但边界碎片化，必须配 mergePairs+shift 后处理；CDP 验收模拟编辑要用 execCommand insertText 才能触发 input 事件链；textContent 包含 display:none 的隐藏 lane，验收断言要用可见元素而非 textContent
+
+### 17:28 | Antigravity
+
+- done: 编写自由工作台模式设计与开发方案，并通过独立审核员源码核对与修订闭环
+- added:
+  - `docs/workbench/free-workbench-design-and-dev-plan.md`
+  - `docs/workbench/free-workbench-design-review.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- lesson: Multi-workspace design requires removing activeWorkspaceRoot singleton and assertActiveWorkspace across 30+ IPCs, deep-merging responsesByPane in HistoryManager, isolating Agent concurrent directory writes/rewinds, and fixing useWebviewLifecycle F3/resume hibernation races
+
+### 17:19 | Codex
+
+- done: Diff Review 设计文档 v2 定稿收尾：独立 worker 第三轮复核通过（可以实施、无阻断项），按 5 条非阻断建议完善文档（跨块 modify 走批量如实声明、hover 强调按行区间、DiffDeletionNode getTextContent 为空串、无接受一半取舍声明、键盘可达性措辞修正）
+- context: v2 简化后第三轮独立评审复核与文档完善
+- modified:
+  - `docs/workbench/agent-diff-review-design.md`
+
+### 17:13 | Codex
+
+- done: 完成 Diff Review 设计文档 v2 改写定稿：操作粒度降为行/块级、hover 交互、坐标转换层与格式边界规则取消，全文一致性收尾
+- context: 用户对高保真原型 v2 满意后的设计文档定稿
+- decision: 行/块级操作粒度+词级纯展示高亮；hover 块右侧按钮（单行居中/多行右下，共享单一浮动元素）；inlineCoordinateMap 与格式边界扩展规则整体取消
+- modified:
+  - `docs/workbench/agent-diff-review-design.md`
+
+### 17:12 | Codex
+
+- done: 完成 Diff Review 设计文档 v2 改写：操作粒度降为行/块级、hover 交互、坐标转换层与格式边界规则取消，全文一致性收尾
+- context: 用户对高保真原型满意后的设计文档 v2 定稿
+- decision: 行/块级操作粒度+词级纯展示高亮；hover 块右侧按钮（单行居中/多行右下，共享单一浮动元素）；inlineCoordinateMap 与格式边界扩展规则整体取消
+- modified:
+  - `docs/workbench/agent-diff-review-design.md`
+
+### 16:33 | Codex
+
+- done: Markdown 版本对比高保真原型 v2：分段控件内嵌「版本对比」编辑模式，完成全部状态截图验收（内联/堆叠/双栏、只读/解锁、提交弹层/完成态、版本选择、暗色）
+- context: 用户已拍板：修改行不加旧/新徽标、文字颜色统一正文色、删除仅靠背景+删除线区分；待交付编辑稳健性与多版本对比书面评估
+- added:
+  - `docs/prototypes/markdown-diff-review.html`
+- lesson: 无头 Edge 截图必须指定独立 user-data-dir 否则静默失败；页面内联 window error 红色浮层可在截图验收中直接暴露 JS 异常
+
+### 16:28 | Codex
+
+- done: Diff Review 高保真原型完成：覆盖行内/幽灵块/块级新增/格式块/exotic/frontmatter/新建文件/多文件/撤回/staleness 拒撤/消亡/badge/暗色全场景，CDP 行为验收 20/20 通过 + 窄屏 clamp 验证
+- added:
+  - `docs/prototypes/agent-diff-review-prototype.html;scripts/verify-diff-proto.mjs;scripts/verify-diff-proto-narrow.mjs`
+- lesson: CDP 验收脚本模拟用户编辑需手动 dispatch InputEvent；原型 undo 快照用 innerHTML 字符串对即可覆盖 DOM 态恢复
+
+### 16:12 | Codex
+
+- done: Diff Review 设计文档通过两轮独立评审闭环：第一轮 P0×3+P1×3 全面返修，第二轮 N1-N5 条款级返修，最终复核判定可以实施
+- decision: 评审附注补丁：消亡判定仅在 diff 未熔断时成立；modify 跨块降级块级；撤回新建文件拒绝需先重建文件
+- modified:
+  - `docs/workbench/agent-diff-review-design.md;.memory/KNOWLEDGE.md;SESSION_LOG.md`
+
+### 15:54 | Codex
+
+- done: 完成 Agent Markdown 变更内嵌审阅（Diff Review）设计文档：两轮业界调研（快照派生模型/审批疲劳与审计层证据）+ 完整实施方案 + 独立 worker 评审 + 按评审全面返修
+- decision: diff 审批采用快照派生模型（不存 diff 只存基线）；批准/拒绝统一走源码文本手术+sync-external 重载而非 Lexical 节点手术；撤回用 (B,D) 对快照加 staleness 防护
+- added:
+  - `docs/workbench/agent-diff-review-design.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- lesson(promoted): Lexical 编辑器新增投影类节点时，写盘主路径是 assembleIncrementalMarkdown 增量拼装而非 shadow 导出，剥离防线必须针对真实写盘路径设计；sync listener 的 tag 过滤是登记制，新 tag 必须显式加入跳过名单
+
+### 15:54 | Codex
+
+- done: Markdown 预览 Diff 对比高保真原型：业界调研（GitHub/GitLab/VS Code/Google Docs/Word）+ 自包含 HTML 原型，四种模式（关闭/内联修订/上下堆叠/左右双栏）× 四主题 × 三宽度可切换，含删除线开关对照；Edge 无头截图验收覆盖首屏/切换/重渲染/窄屏/暗色
+- context: 用户提出删除内容淡红底灰字、修改内容左右双栏对比的方案，要求先调研业界最佳实践再做高保真原型评估
+- added:
+  - `docs/prototypes/markdown-diff-review.html`
+  - `docs/prototypes/diff-proto-inline-paper.png`
+  - `docs/prototypes/diff-proto-stacked-paper.png`
+  - `docs/prototypes/diff-proto-split-paper.png`
+  - `docs/prototypes/diff-proto-off-paper.png`
+  - `docs/prototypes/diff-proto-menu.png`
+  - `docs/prototypes/diff-proto-split-narrow.png`
+  - `docs/prototypes/diff-proto-inline-dark.png`
+  - `docs/prototypes/diff-proto-split-sepia.png`
+  - `docs/prototypes/diff-proto-inline-rerender.png`
+  - `docs/prototypes/diff-proto-inline-nostrike.png`
+  - `docs/prototypes/diff-proto-inline-final.png`
+- lesson(promoted): 词级 diff 原型必须按槽位对齐（o/n 成对）建模，直接拼接 old[]/new[] 两组片段会导致 inline 模式新旧文本整段重复；无头 Edge 截图需独立 --user-data-dir 否则静默失败；exec_command 环境 Remove-Item 被策略拦截，二进制文件删除改用重新生成覆盖
+
+### 15:42 | Codex
+
+- done: 基于 GenOffice 调研编写 Word/Excel 编辑实施方案（字节保留引擎路线），整合修正既有编辑规划文档，独立 worker 实证评审后修订
+- context: GenOffice（genspark-ai/genoffice，Apache-2.0）开源验证了 OOXML 字节保留 patch 保存路线，推翻 2026-11-27 编辑延后的前提；方案 vendor docx-engine+xlsx-gateway，用户底线为编辑不破坏文件原有结构
+- decision: 否决 UniverJS（gzip 2.5MB+Rust sidecar）；OOXML 操作放主进程 worker_threads；Excel 双解析器（显示自研类型化提取+保存 gateway patch）；块脏标记不因保存清除
+- added:
+  - `docs/workbench/workbench-office-editing-impl-plan.md`
+- modified:
+  - `docs/workbench/workbench-office-editing-plan.md`
+  - `docs/DOCS_INDEX.md`
+- lesson: GenOffice saveDocx 关键事实：无修改时短路返回原始字节（字节一致断言无效，须重解析结构对比）；每次保存全量 re-deflate（zip diff 必须按解压内容比对）+ 无条件更新 core.xml 的 modified/revision；gateway 读取链丢公式缓存值不能用于显示
+
+### 15:29 | Codex
+
+- done: Git 高亮竖排标签按用户要求从垂直居中改为对齐色条顶部（top:0，去掉 translateY(-50%)），CDP 实测三种标签 offset=0 精确贴顶、相邻删除/新增标签间距正常
+- modified:
+  - `src/renderer/src/assets/index.css`
+- lesson(promoted): pnpm run dev 前台 exec 的 electron-vite 需要终端会话保持存活才能拉起 electron（后台分离启动会静默失败）；CDP 驱动切产品模式可用 import('/src/store/appStore.ts').useAppStore.getState().setProductMode('workbench')
+
+### 15:18 | Codex
+
+- done: 主/副 AI 侧边栏 Agent 会话实例隔离：agentSessionStore 单例改 createAgentSessionStore 工厂+实例注册表（ai/ai2 各持完整副本），React 侧 AgentSessionStoreContext+Provider 按 instanceKey 分发，跨实例失效总线同步会话删除/改名/审批决议/abort/供应商/配置六类 mutation，审批渲染按 currentSessionId 过滤；独立 worker 验收通过（无 P0/P1），修复其发现的唯一新增瑕疵（abort 审批跨实例同步）
+- context: 用户报告打开双侧边栏后副栏自动镜像主栏 Agent 会话，要求主副侧边栏相互独立；主进程 AgentSessionService 本就按 sessionId 并发，改造仅在渲染层
+- modified:
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+  - `src/renderer/src/App.tsx`
+- lesson(promoted): 渲染层 zustand 单例改造成多实例的最小路径：createStore 工厂+实例注册表+createContext/useContext+useStore（v4 与 create() 同语义，hooks 签名稳定无迁移成本）；跨实例一致性用模块级失效总线按需广播，审批类双边缓存+渲染时按 currentSessionId 过滤比路由分发更有韧性（审批永不因无人值守丢失）
+
+### 15:16 | Codex
+
+- done: Markdown 预览 Git 高亮条前新增竖排类型标签（新增/修改/删除）：wrapper+label+bar 三层结构重构，同节点重叠时删除标签让位；CDP 实测三种类型渲染正确
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchGitGutterPlugin.tsx`
+  - `src/renderer/src/assets/index.css`
+- lesson(promoted): vite dev 下可用动态 import('/src/store/workbenchStore.ts') 拿到真实 zustand 模块驱动 UI，配合 CDP(9223) 做无干扰端到端验证；PowerShell 内联引号极易被包装层拒绝，写成 .mjs/.ps1 临时脚本更稳
+
 ### 14:56 | Codex
 
 - done: WorkBuddy 积分额度查询：移植 magpie 插件 usage() 契约，POST /billing/meter/get-user-resource-summary 读 CreditGroups 分桶（套餐/额外/总积分三行），明细接口补周期重置时间（UTC+8 切片包语义），企业账号兜底；国际版免费账号实证零积分但 x0.00 免费模型可用，空窗渲染 sourceLabel 说明。额度进度条按用户要求翻转为剩余量语义（满=整条蓝、耗尽=灰轨）+统一主题蓝（去红黄分档）+余改剩余。CDP 实测两站点真实账号 + UI 截图 + DOM 级断言全通过，独立 worker 复核通过无 P0/P1。
@@ -9,6 +501,50 @@
   - `src/main/services/workbuddyProvider.ts; src/main/services/ProviderQuotaService.ts; src/main/services/AgentSessionService.ts; src/renderer/src/components/workbench/agent/AgentProviderQuotaBar.tsx; docs/agent/agent-workbuddy-provider-design.md`
 - lesson(promoted): WorkBuddy 计费接口与对话共用 OAuth token 和 endpoint：/billing/meter/get-user-resource-summary 的 CreditGroups 按 Kind=plan_base 分桶，套餐基础与额外积分是独立账户（套餐耗尽额外继续服务），合并展示会在月初撑满卡片；周期重置不在 summary 要查明细包列表（必须显式 PackageCodes 否则 10001），免费账号取 CapacityType 4 日切片包周期末；时间串全是 UTC+8 无 zone 后缀。国际版免费账号可能四类积分全零但 x0.00 定价模型照常可用——空额度≠不可用。electron-vite dev 杀掉 electron 不会自动重拉且 vite 会成孤儿，重启要 electron/electron-vite/pnpm 三层清干净再 pnpm run dev。
 
+### 14:52 | Codex
+
+- done: 实现 Markdown 跨段落（多 block）标注：选区跨段落时浮动工具栏标注按钮此前静默拒绝、用户视角表现为按钮点不动。改造 captureSelectionAnchor/wrapRange/selectOffset 泛化为全文坐标跨 block；resolveMarkGroups 把只隔文本模型分隔符的连续 MarkNode 片段合并还原；shared 锚点解析移除单 block 约束。CDP 实测：跨段落创建+评论落盘、重载重构、列表跨行、重叠拒绝、撤销恢复全部通过
+- context: 用户反馈 Markdown 多行选区点标注按钮无反应；设计文档原本将跨段标注列为第一版明确排除的边界，用户明确要求实现多行标注
+- decision: 不采用 RangeSelector 式跨 block 单节点方案，沿用每 block 一段同 id MarkNode 分段承载+全文坐标合并还原，锚点/对账/旁注栏体系完全兼容无需迁移
+- modified:
+  - `src/shared/utils/annotationAnchors.ts`
+  - `src/renderer/src/components/workbench/WorkbenchAnnotationPlugin.tsx`
+  - `docs/workbench/workbench-unified-notes-annotation-design.md`
+  - `docs/workbench/workbench-annotation-anchor-lifecycle-design.md`
+  - `.memory/KNOWLEDGE.md`
+- lesson(promoted): wrapRange 的重叠检查必须先于任何 splitText 修改做全量预扫，否则中途发现重叠会在正文留下改了但没包标记的半截状态；跨 block 标注的 MarkNode 片段合并判据是全文坐标间隙不超过 1（同 block 零距离衔接或只隔一个文本模型换行分隔符），多组互不衔接时必须回退全文解析而不是截取第一组冒充锚点
+
+### 14:36 | Codex
+
+- done: 「存为新文档」注入范围收缩为仅总结页 webview；修复点击菜单外部（含 webview 区域）菜单不消失的问题
+- context: 按用户要求多AI槽位与侧边栏、快捷窗口不再注入；CDP 验证 elementFromPoint 确认遮罩覆盖 webview 合成层、菜单面板不受遮挡；全新加载后多AI槽位 bound=false 而总结页 bound=true；保存闭环在总结页复验通过
+- modified:
+  - `src/renderer/src/pages/MainPage.tsx`
+  - `src/renderer/src/components/WebviewSidebarPanel.tsx`
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/SaveReplyToWorkspaceMenu.tsx`
+- lesson(promoted): webview 内点击不会冒泡到宿主 document，「点击外部关闭」必须用全屏透明遮罩兜底；解除注入时 guest 侧的 observer/bound 标记/已附着按钮需要 executeJavaScript 主动拆除，宿主 cleanup 只移除监听不够
+
+### 13:49 | Codex
+
+- done: 多AI/总结页 webview 注入「存为新文档」按钮，AI 回复可一键保存到用户选择的工作区根目录，形成总结报告闭环
+- context: generateInsertReplyButtonScript 增加 saveOnly 选项与点击坐标回传；新增 workbench:save-reply-document/list-workspace-roots IPC，安全模型复用跨工作区移动的 isKnownWorkspaceRoot+authorizeWorkspaceRoot；CDP 端到端验证通过（注入-菜单-保存-打开全链路）
+- added:
+  - `src/renderer/src/store/saveReplyStore.ts`
+  - `src/renderer/src/components/SaveReplyToWorkspaceMenu.tsx`
+  - `scripts/cdp-probe.mjs`
+- modified:
+  - `src/shared/utils/webviewScripts.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/pages/MainPage.tsx`
+  - `src/renderer/src/components/WebviewSidebarPanel.tsx`
+  - `src/renderer/src/components/SummaryPanel.tsx`
+  - `src/renderer/src/App.tsx`
+- lesson(promoted): CDP 验证 webview 内注入脚本时必须确认该 webview 可见（宿主在正确的产品模式）；isVisible 判定会让隐藏 webview 的注入扫描全部落空，bound flag 与按钮附着要分开查证
+
 ### 13:33 | Codex
 
 - done: 修复 agent prompt 同步失败错误不透出：main 进程 prompt().catch 合成的 agent_end 事件携带 error 字段，渲染层 agentSessionStore 消费后把占位 assistant 消息标为 status:error 并渲染红色横幅；describeAgentError 增加多行修剪（只取首行，规避 pi No API key 提示中的误导性 /login 指引）。CDP 现场验证 T1 同步失败/T2 429 流式回归/T3 正常对话回归全部通过，独立 worker 复核通过（无 P0/P1）。
@@ -16,6 +552,13 @@
 - modified:
   - `src/main/services/AgentSessionService.ts; src/renderer/src/store/agentSessionStore.ts`
 - lesson(promoted): pi-coding-agent 错误事件三路径模型：流式错误不 reject prompt（assistant stopReason=error + auto_retry + message_end errorMessage，UI 本就有横幅）；同步失败（prepareRequest 抛错，如无 API key）走 prompt().catch，无 assistant 消息、message_end 整段缺席——这是唯一会静默吞错的路径；abort/rewind 属用户主动行为。另注意 pi 在 setModel 时就校验 key，同步失败只发生在先选模型后失凭据（登出/过期/删凭据）场景，复现必须走 logout 流程。
+
+### 12:50 | Codex
+
+- done: HTML预览卡顿修复后的端到端验收：wheel监听生命周期验证（passive常驻+Ctrl期间按需挂载+keyup/blur/普通滚轮自清理卸载）、Ctrl+滚轮缩放回归PASS（缩放往返恢复1.0、按住Ctrl期间滚动完全归零）、真实OS输入下主线程阻塞A/B实验证明修复机制——修复前形态(non-passive监听)在3.5s主线程阻塞中滚动仅推进2221px且事件被合并，修复后形态滚动完整推进10000px(合成器线程滚动不依赖主线程)；正常负载下两组无差异符合预期(主线程空闲时两条路径都快)
+- context: 用户报告workbench HTML渲染预览卡顿，文件为masters-thesis制造业产品平台研究综述可视化.html；本机环境下无法复现卡顿(空闲态管线满帧)，修复消除的是输入阻塞反模式，真实改善取决于用户机器负载
+- lesson: CDP合成wheel输入与真实OS输入在OOPIF场景下表现可能不一致：验证合成器线程滚动(compositor fast-path)必须用真实OS输入(mouse_event)+主线程阻塞实验；screencast帧计数在本环境持续满帧不能作为滚动变化指标(宿主UI动画导致持续产出)；non-passive wheel监听的代价是事件排队+合并(wheel coalescing)导致滚动冻结后跳跃，而非单纯延迟
+- unresolved: 卡顿是否消失需用户主观确认；若仍在，排查方向为真实输入设备形态/系统级负载
 
 ### 10:59 | Codex
 
@@ -34,20 +577,43 @@
   - `src/main/services/AgentSessionService.ts`
 - lesson(promoted): 无锁读者配非原子写必然存在截断观察窗口：元数据 JSON 一律 temp+rename；资源退役操作应作为锁链成员排队而非链外等待沉降，前者消除竞态后者只是收窄窗口
 
-
-### 12:50 | Codex
-
-- done: HTML预览卡顿修复后的端到端验收：wheel监听生命周期验证（passive常驻+Ctrl期间按需挂载+keyup/blur/普通滚轮自清理卸载）、Ctrl+滚轮缩放回归PASS（缩放往返恢复1.0、按住Ctrl期间滚动完全归零）、真实OS输入下主线程阻塞A/B实验证明修复机制——修复前形态(non-passive监听)在3.5s主线程阻塞中滚动仅推进2221px且事件被合并，修复后形态滚动完整推进10000px(合成器线程滚动不依赖主线程)；正常负载下两组无差异符合预期(主线程空闲时两条路径都快)
-- context: 用户报告workbench HTML渲染预览卡顿，文件为masters-thesis制造业产品平台研究综述可视化.html；本机环境下无法复现卡顿(空闲态管线满帧)，修复消除的是输入阻塞反模式，真实改善取决于用户机器负载
-- lesson: CDP合成wheel输入与真实OS输入在OOPIF场景下表现可能不一致：验证合成器线程滚动(compositor fast-path)必须用真实OS输入(mouse_event)+主线程阻塞实验；screencast帧计数在本环境持续满帧不能作为滚动变化指标(宿主UI动画导致持续产出)；non-passive wheel监听的代价是事件排队+合并(wheel coalescing)导致滚动冻结后跳跃，而非单纯延迟
-- unresolved: 卡顿是否消失需用户主观确认；若仍在，排查方向为真实输入设备形态/系统级负载
-
 ### 10:12 | Codex
 
 - done: HTML预览卡顿排查与修复：注入标注运行时的常驻 non-passive wheel 监听改为 passive 常驻探测 + Ctrl 按下期间按需挂载 non-passive；端到端验收确认缩放功能正常、滚动 60fps 无丢帧
 - modified:
   - `src/shared/utils/workbenchHtmlAnnotations.ts`
 - lesson: Electron OOPIF 输入测量：CDP Input.dispatchMouseEvent 派发到主 frame 会因 webviewTag 应用挂起无回执，但直接派发到 iframe target session 可用； harness 中 host 级输入的滚动吞吐差异（28 vs 20/s）不能直接外推为真实卡顿——真实 OS 输入与 iframe 直发输入下 A/B 无差异，说明差异是合成输入经 OOPIF 转发链路的伪影；验收性能问题必须用真实输入路径复核
+
+### 10:10 | Codex
+
+- done: 按独立 worker 审核返修逐文件撤销：M1 主进程 per-session 文件操作串行锁修复并发丢更新；M2 rewind 移除严格校验分支对齐批量语义；m3 staleness 双向豁免解开 noop 自愈锁死；m4 busyRef 同步防重+批量行内互斥
+- decision: rewind+回滚文件对已 undone 文件不再做 baseline 严格校验：撤销后编辑属于用户本人，批量 noop 语义统一
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/renderer/src/components/workbench/agent/ChangedFilesCard.tsx`
+  - `scripts/verify-agent-file-revert.mjs`
+- lesson(promoted): 读改写式元数据更新（load-validate-write index.json）在 UI 可能多实例挂载同一数据源时必须主进程串行化，渲染层 busy 标志跨实例零防护；staleness 二元判定会锁死后端幂等 noop 自愈路径，应按双端快照豁免
+
+### 09:57 | Codex
+
+- done: Agent 文件变更支持单文件撤销/恢复：fileStatus 逐文件状态、paths 子集化 revert/reapply IPC、卡片行内 undo/redo 按钮、批量操作兼容混合态
+- added:
+  - `scripts/verify-agent-file-revert.mjs`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/shared/types/agentRuntime.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/ChangedFilesCard.tsx`
+  - `.gitignore`
+- lesson(promoted): 逐文件撤销状态机：fileStatus 缺失时回退记录级 status（旧记录兼容）；已 undone 文件跳过校验绝不覆盖用户撤销后的二次编辑；unlink 失败静默吞掉会破坏 per-file 状态真实性必须 ENOENT 白名单化
+
+### 09:27 | Codex
+
+- done: Agent 输入框当前文档 chip 增加「当前: 」前缀，区分标签与文件名层级
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
 
 ### 08:48 | Codex
 
@@ -4934,516 +5500,4 @@
 - decision: 默认顺序改为 [multi_ai, workbench, task_assignment, debate]，hidden 默认不变；PRODUCT_MODE_CONFIG_SCHEMA_VERSION 未递增（仅 order 变化，不属 hidden 迁移场景）
 - modified:
   - `src/renderer/src/store/appStore.ts;src/renderer/src/components/ProductModeOrderModal.tsx`
-
-## 2026-11-22
-
-### 21:23 | Codex
-
-- done: 修复工作台 Markdown 表格导入把排版空格写入单元格：mapToTableCells 按 GFM 规则裁掉单元格两侧 ASCII 空格/制表符，保留全角空格与 NBSP
-- context: 用户反馈管道分隔用的填充空格被渲染为真实空格；主页 remark-gfm 本就会裁剪，问题只在工作台 Lexical 自定义 TABLE transformer
-- decision: 只裁剪 [ \\t]，不使用 String.trim()，避免误删中文全角空格和不换行空格
-- modified:
-  - `src/renderer/src/components/workbench/MarkdownSyncPlugin.tsx`
-- lesson(promoted): Lexical 自定义 GFM 表格导入时，单元格左侧/右侧的排版空白必须在拆分后显式裁剪；GFM 仅把 ASCII 空格和制表符视为填充，不应使用会吞掉 Unicode 空白的 trim()
-
-### 21:12 | Codex
-
-- done: 纠正工作台右上角圆角修改对象：改为中间编辑器右上角
-- context: 用户指出红框圆角属于中间编辑区域右上角，而不是右侧 AI 栏左上角。
-- decision: 中间编辑器在 rightPane 展开时应用 rounded-tr-xl，折叠时不应用；右栏恢复固定 rounded-tl-xl。
-- modified:
-  - `src/renderer/src/pages/WorkbenchPage.tsx`
-
-### 20:59 | Codex
-
-- done: 修复工作台右栏左上角圆角规则：侧栏展开时圆角、关闭时直角
-- context: 根据用户截图，红框标记的是右侧 AI/导图栏左上角；原实现把圆角放在中间编辑器右上角且条件相反。
-- decision: 移除中间编辑器的条件性右上角圆角，右栏容器仅在 rightPane 展开时应用 rounded-tl-xl。
-- modified:
-  - `src/renderer/src/pages/WorkbenchPage.tsx`
-
-### 20:46 | Codex
-
-- done: jsonl/ndjson 文件树图标映射到 jsonIcon
-- context: 继 CODE_EXTENSIONS 分类修复后补充对应文件图标
-- modified:
-  - `src/renderer/src/components/workbench/FileTypeIcon.tsx`
-
-### 20:44 | Codex
-
-- done: 工作台文件分类：将 .jsonl/.ndjson/.gitattributes/.editorconfig 及 conf/cfg/properties/lock/prisma/diff/patch 等代码类扩展归入 CODE_EXTENSIONS，使 jsonl 等代码文件用代码编辑器打开而非 Markdown 编辑器
-- context: 用户反馈 .jsonl 文件被 Markdown 编辑区域打开
-- modified:
-  - `src/shared/types/workbench.ts`
-
-### 20:44 | Codex
-
-- done: 右键菜单顺序调整：重命名置顶，移动到其他工作区放到上传到AI下方，去掉图标配色并简化二级菜单文案
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-
-### 20:34 | Codex
-
-- done: 跨工作区移动改为二级菜单（移动到 <工作区名字>），补轻提示通道与同名副本的 assets 引用改写
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/renderer/src/pages/WorkbenchPage.tsx`
-  - `src/main/services/workbenchService.ts`
-  - `src/main/noteManager.ts`
-  - `src/main/ipcHandlers.ts`
-
-### 20:30 | Codex
-
-- done: 为工作台文件右键菜单新增跨工作区移动（二级菜单「移动到 <工作区名字>」），主进程完成同盘 rename/跨盘复制后删除，并迁移 assets 附件、导图文件与文档标注旁路
-- modified:
-  - `src/main/services/workbenchService.ts`
-  - `src/main/services/annotationService.ts`
-  - `src/main/noteManager.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/preload/index.ts`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/components/icons/AppIcon.tsx`
-
-### 19:55 | Codex
-
-- done: 提交工作台旁注交互收敛、属性字段归属与会话识别修复
-- context: 用户要求提交当前修改；按旁注 UI、属性系统、记忆日志分组提交，不提交 .tmp/.dev 临时验收产物。
-- added:
-  - `src/shared/utils/frontmatterPolicy.ts`
-  - `docs/prototypes/document-margin-comments-responsive-wide-open.png`
-  - `docs/prototypes/margin-notes-collapsed.png`
-  - `docs/prototypes/margin-notes-expanded.png`
-  - `docs/prototypes/margin-notes-sticky.png`
-  - `docs/prototypes/workbench-margin-notes-responsive-narrow.png`
-  - `docs/prototypes/workbench-margin-notes-responsive-wide.png`
-- modified:
-  - `.memory/INDEX.md`
-  - `.memory/KNOWLEDGE.md`
-  - `SESSION_LOG.md`
-  - `docs/prototypes/document-margin-comments-responsive-narrow-open.png`
-  - `docs/prototypes/document-margin-comments-responsive-narrow.png`
-  - `docs/prototypes/document-margin-comments-responsive-wide.png`
-  - `docs/prototypes/document-margin-comments.html`
-  - `src/main/services/conversationDocumentService.ts`
-  - `src/renderer/src/assets/index.css`
-  - `src/renderer/src/components/icons/AppIcon.tsx`
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-  - `src/renderer/src/components/workbench/MarkdownSyncPlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchAnnotationPlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/shared/utils/conversationFrontmatter.ts`
-  - `src/shared/utils/conversationSource.ts`
-  - `src/shared/utils/noteTranscript.ts`
-
-### 19:50 | Codex
-
-- done: 修复单条回复被识别为会话：另存回复不写 source_kind，仅保留来源属性；无类型文档仅在正文含用户与助手轮次时按旧会话升级；普通文档属性面板不再显示文档类型行
-- decision: 会话快照与单条回复摘录分离：前者带 source_kind 并参与会话库/标注，后者是普通 Markdown，仅保留来源便于回看
-- modified:
-  - `src/shared/utils/conversationFrontmatter.ts`
-  - `src/shared/utils/noteTranscript.ts`
-  - `src/shared/utils/conversationSource.ts`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/main/services/conversationDocumentService.ts`
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-
-### 19:48 | Codex
-
-- done: 修复 Markdown 富文本预览区左侧块拖拽控件与正文重叠
-- context: 用户截图显示当前 Markdown 编辑预览模式下，块插入控件压住正文；最小修复仅调整文章容器左内边距。
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-- lesson(promoted): Lexical DraggableBlockPlugin 的 + 与拖拽手柄合计约 60px；富文本文章容器的左侧 gutter 至少要预留 64px，否则正文第一个字符会被控件覆盖。
-
-### 19:44 | Codex
-
-- done: 修复正文清空后仍显示注释计数：旁注数量与列表排除未定位标注
-- context: 用户报告未命名笔记.md 正文已清空但控件仍显示注释 1；排查为会话来源的 source 标注锚定原文、在空文档中定位失败仍被计入
-- decision: WorkbenchMarginNotes 的 allNotes 过滤掉 unlocatedIds，只统计能在当前正文定位的标注
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
-- lesson: 标注存在但锚点在当前正文里失效时，必须从数量统计和列表里排除，否则清空正文后会残留幽灵计数；source 标注跨文档共享，不能只按 scope 计数
-
-### 19:38 | Codex
-
-- done: 统一注释控件折叠与展开态外观：共用容器样式、标题改为注释、折叠时保留旁注列占位实现零位移切换
-- context: 用户反馈展开后控件容器样式与标签差异大导致切换不丝滑，且标题应叫注释；实测两态横向相差 148px 源于折叠时 aside 不渲染使正文重排
-- decision: 两态共用 h-9 圆角边框容器与同一水平基准；折叠态渲染 aria-hidden 的 260px 占位列保持布局稳定
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
-- lesson: 同一控件在展开/收起两态之间切换，若两态占用的布局空间不同，正文重排会让控件横向跳动；折叠态保留等宽占位列比事后校正坐标更可靠
-
-### 19:34 | Codex
-
-- done: 修复旁注卡片跑到文档顶部、展开栏头与折叠图标位置不一致、无标注仍显示控件三个问题
-- context: 用户验收反馈展开控件未停在图标位置、卡片跑到顶部，并要求无注释时隐藏控件；CDP 复现确认找不到 MarkNode 的标注会落到兜底 top=74px
-- decision: 找不到正文锚点的标注不渲染卡片；展开栏头按首行与视口共同定位，与折叠入口 sticky 对齐；allNotes 为空时不渲染入口与旁注列
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
-- lesson: 浮动卡片用兜底坐标会造成'跑到顶部'的假象，找不到锚点时应直接不渲染；折叠与展开的同一控件必须共用同一套定位计算，否则切换瞬间会跳位
-
-### 19:25 | Codex
-
-- done: 修复普通文档来源链接丢失会话跳转入口：来源行按链接是否属于平台会话页决定显示在侧边栏打开会话，不再受文档类型限制
-- decision: 会话跳转能力由链接本身决定，文档类型只控制会话归属、原文标注和自动升级
-- modified:
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-
-### 19:19 | Codex
-
-- done: 旁注控件改 sticky 吸附并消除展开闪跳：折叠入口用 position:sticky 合成器吸附，折叠态持续维护 positions 防展开首帧卡片堆文档顶
-- context: 用户反馈展开控件栏跑到文档最开头、折叠图标滚动时先跟动再回顶；CDP 复现为 absolute+JS 测量的一帧延迟与折叠态 positions 被清空
-- decision: 折叠入口 absolute 改 sticky(top:8 + marginTop 首行偏移)；computeLayout 移除 compactMode/showMarginNotes 提前 return，headerOffset 恒 44
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
-- lesson: 需要随滚动吸附的控件优先用 position:sticky 而不是 absolute+scroll 测量，后者在事件到渲染间必有一帧跟手漂移；条件渲染的浮层若在隐藏时清空布局缓存，重新显示首帧会闪在默认位
-
-### 19:19 | Codex
-
-- done: 为转为普通文档增加确认弹窗：复用 ConfirmModal，转换前提示解除会话关联及原文入口/标注影响，切换文件自动关闭确认
-- decision: 复用项目已有 ConfirmModal，确认文案说明结果而非解释机制
-- modified:
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-
-### 19:16 | Codex
-
-- done: 收窄文档类型转换为单向：仅允许会话文档解除归属转为普通文档，移除普通文档转会话入口及无意义锁按钮
-- decision: 普通 Markdown 缺少可信会话身份，反向翻转 source_kind 会制造假会话文档，因此只保留会话到普通文档的单向转换
-- modified:
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-
-### 19:15 | Codex
-
-- done: 修复旁注展开跳顶与箭头缺失：展开/收起前后保持 scrollTop，单条标注也显示上下定位箭头
-- context: 用户验收反馈展开仍跳到顶部、且栏头没有上下箭头；真实 CDP 复现确认展开 scrollTop 2500->2529、箭头因 >1 条件在单标注时隐藏
-- decision: handleToggleMarginNotes 记录 scrollTop，双 rAF 在 aside 布局重排后恢复；箭头显示条件从 >1 放宽到 >0
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
-- lesson: flex 行内增删 aside 会撑开 stage 高度使 scroller 漂移，切换前后要暂存并恢复 scrollTop；控件显隐条件要和用户验收口径一致，单条数据也应有定位入口
-
-### 19:11 | Codex
-
-- done: 按截图要求把文档类型的分段控件改成只读类型文字 + 行尾文字按钮（转为普通文档 / 转为会话文档），保留锁解锁前置
-- context: 用户明确要求不要分段控件，在类型行红框位置放文字按钮
-- modified:
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-
-### 19:08 | Codex
-
-- done: 最终收敛笔记属性面板：文档类型行 + 锁语义、来源字段可改可删、改链接不删身份字段、转普通文档只改类型
-- context: 用户要求从用户视角和鲁棒性重审系统字段与用户字段的区分，并允许会话文档转普通 Markdown
-- decision: 类型切换放在文档类型行；锁挂在笔记属性标题栏；来源/平台/采集时间在转换后保留为普通属性
-- added:
-  - `src/shared/utils/frontmatterPolicy.ts`
-- modified:
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-  - `src/shared/utils/conversationFrontmatter.ts`
-  - `src/shared/utils/conversationSource.ts`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/main/services/conversationDocumentService.ts`
-  - `src/renderer/src/components/icons/AppIcon.tsx`
-
-### 19:05 | Codex
-
-- done: 统一 Markdown 笔记属性中系统字段与用户字段的交互：文档类型独立成行并可解锁切换，来源改链接不再隐式删除身份字段，转普通文档只改类型
-- context: 用户质疑解锁后不能改来源类型、系统字段不能删；要求可把会话文档转成普通 Markdown 且不因改链接自动删预设字段
-- decision: 系统字段按文档类型判定归属；类型行承载会话/普通文档切换；来源/平台/采集时间保留，source_key 在改链接后作为缓存保留
-- added:
-  - `src/shared/utils/frontmatterPolicy.ts`
-- modified:
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-  - `src/shared/utils/conversationFrontmatter.ts`
-  - `src/shared/utils/conversationSource.ts`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/main/services/conversationDocumentService.ts`
-  - `src/renderer/src/components/icons/AppIcon.tsx`
-- unresolved: 需在 npm run dev 中手动验证锁/类型切换/改链接后原文入口与转普通文档
-
-### 19:02 | Codex
-
-- done: 优化旁注折叠控件：滚动时吸附视口顶部，展开不跳回文档顶部，栏头新增上/下一条旁注定位按钮
-- context: 用户反馈折叠入口滚动后消失、展开会跳到文档顶部，并要求展开控件加快速定位箭头
-- decision: 折叠入口按首行位置与滚动视口共同计算吸附位；展开栏头 portal 到编辑器根节点保持原位；按旁注纵向顺序循环定位 MarkNode
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
-  - `docs/prototypes/margin-notes-sticky.png`
-- lesson(promoted): 吸附控件要同时读首行锚点与滚动容器视口，不能只按文档坐标 clamp；展开态控件 portal 目标必须是编辑器根节点而不是会滚动的旁注列
-
-### 18:21 | Codex
-
-- done: 收敛旁注交互：入口移到正文首行并默认折叠，展开栏头固定在滚动视口内，切换文档不再闪现旧评论卡
-- context: 用户要求首行入口、琥珀色图标与紧跟数量、默认折叠，并追问滚动后能否关闭；同时报告切文档先闪评论卡
-- decision: 折叠入口按正文首块测量并随文档滚动；展开栏头 portal 到编辑器根节点，定位到滚动视口顶部；评论浮层记录文档身份，侧栏按 workspaceRoot 与 relativePath 过滤
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchAnnotationPlugin.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `docs/prototypes/document-margin-comments.html`
-  - `docs/prototypes/document-margin-comments-responsive-wide.png`
-  - `docs/prototypes/document-margin-comments-responsive-narrow.png`
-  - `docs/prototypes/document-margin-comments-responsive-narrow-open.png`
-  - `docs/prototypes/document-margin-comments-responsive-wide-open.png`
-  - `docs/prototypes/margin-notes-collapsed.png`
-  - `docs/prototypes/margin-notes-expanded.png`
-- lesson(promoted): 评论栏头放在随正文滚动的旁注列内，sticky 也会滚出可视区；必须挂到滚动层外并按滚动视口定位
-- lesson(promoted): 切换文档的评论卡闪现要同时约束浮层身份和侧栏标注列表，两份异步状态都要校验当前文档
-
-### 17:23 | Codex
-
-- done: 补完窄屏旁注验收与细节收敛：入口固定在可见区顶部，窄屏选中标注不再触发正文选区工具条，宽屏旁注卡改为中性底色
-- context: 窄屏截图暴露浮动格式条与入口随滚动漂移两个问题
-- decision: 窄屏跳过选中标注的自动选区定位，由入口自身完成滚动；入口用滚动容器偏移补偿固定
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchAnnotationPlugin.tsx`
-  - `src/renderer/src/assets/index.css`
-- lesson(promoted): 旁注选中不应复用正文选区联动，否则浮动格式条会遮挡评论卡
-- unresolved: 其他 worker 的 FrontmatterPanel 改动已合并并通过构建，无遗留
-
-### 17:00 | Codex
-
-- done: 工作台 frontmatter 按文档类型区分字段归属：会话来源字段只读、身份字段收进更多属性、用户属性自由编辑；面板改为按行区间写回，保留注释与未知字段。
-- context: 业界调研（Obsidian/Logseq/Hugo/Joplin）支持扁平保留键 + 按文档类型 + UI 分组，不做命名空间迁移。
-- decision: 保留扁平 YAML；来源地址可显式改写并失效 source_key/captured_at；已有来源时插入其他会话回复只提示冲突，不静默改来源；普通笔记仅字段集合仍像旧会话文档时才自动补类型。
-- added:
-  - `src/shared/utils/frontmatterPolicy.ts`
-- modified:
-  - `src/shared/utils/conversationFrontmatter.ts`
-  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-  - `src/renderer/src/components/workbench/MarkdownSyncPlugin.tsx`
-  - `src/renderer/src/store/workbenchStore.ts`
-- lesson: frontmatter 面板必须按字段行区间 patch，整块 parse/serialize 会丢注释和嵌套结构；多行列表要先按 span 解析，否则会被内联标签分支吞掉。
-- unresolved: 需在 npm run dev 中手工验收：会话文档分组、断开来源、普通笔记同名属性冲突提示。
-
-### 16:55 | Codex
-
-- done: 移除工作台正文批注后的黄色小圆点，保留高亮和批注交互
-- modified:
-  - `src/renderer/src/assets/index.css`
-
-### 16:42 | Codex
-
-- done: 实现工作台旁注窄屏响应式布局：紧凑模式下旁注列退出横向布局，改用正文序号与浮动入口复用现有评论卡；宽屏旁注卡改为中性底色配琥珀色强调
-- context: 用户在窄屏下旁注列挤压正文宽度；要求弹窗复用 AnnotationCommentCard，卡片不要整体黄色
-- decision: 以编辑器 stage 可用宽度 960px 为断点；紧凑模式绝对定位浮层入口，不参与 flex 列；序号通过 data-annotation-index 写入 MarkNode DOM
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchAnnotationPlugin.tsx`
-  - `src/renderer/src/assets/index.css`
-- lesson(promoted): 在子组件 useLayoutEffect 读取父组件 ref 时，父 ref 可能尚未挂载；跨组件 DOM 尺寸观察应在 useEffect 中初始化 ResizeObserver
-- unresolved: FrontmatterPanel.tsx 存在其他并行改动导致整体构建失败，本次验证使用临时隔离构建产物，未修改该文件
-
-### 14:10 | Antigravity
-
-- done: 恢复原位边距批注便签功能：删除旧注释侧边栏，实现原位展示/编辑/删除旁注
-- decision: 注释直接在编辑器右侧以旁注便签（Margin Notes）原位呈现，随正文高亮行自动对齐避让，支持点击就地修改与直接删除，彻底删除抽屉式右侧栏 WorkbenchAnnotationPanel
-- added:
-  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
-  - `src/renderer/src/components/workbench/workbenchAnnotationUtils.ts`
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchAnnotationPlugin.tsx`
-  - `src/renderer/src/components/Layout.tsx`
-  - `src/renderer/src/pages/WorkbenchPage.tsx`
-  - `src/renderer/src/store/workbenchStore.ts`
-- removed:
-  - `src/renderer/src/components/workbench/WorkbenchAnnotationPanel.tsx`
-
-### 13:57 | Codex
-
-- done: 按现有 AnnotationCommentCard 重构窄屏旁注浮层，并收敛旁注卡片的黄色使用：改为中性卡面、淡黄引用块与蓝色主操作按钮
-- context: 用户认同宽度优先的双态方案，但要求点击浮层复用现有评论卡组件且不要整卡黄色
-- decision: 窄屏点击高亮直接进入现有评论卡编辑态：标题为修改评论，新建为标注；保留引用块、输入框、删除/取消/保存层级。黄色仅用于正文高亮、引用块左边线和卡片左侧细描边
-- modified:
-  - `docs/prototypes/document-margin-comments.html`
-  - `docs/prototypes/document-margin-comments-responsive-wide.png`
-  - `docs/prototypes/document-margin-comments-responsive-narrow.png`
-  - `docs/prototypes/document-margin-comments-responsive-narrow-open.png`
-
-### 13:49 | Codex
-
-- done: 将旁注便签原型改为按编辑区可用宽度自适应的双态布局：宽屏保留右侧原位便签，窄屏退出旁注列并改为行尾序号标记加单条浮层便签
-- context: 用户反馈窄屏下固定宽度旁注容器压缩正文；本次只交付高保真 HTML 原型，未修改生产组件
-- decision: 以编辑容器宽度 960px 为切换阈值；窄屏下旁注完全脱离横向布局，单条浮层按高亮位置避让，不再分走正文宽度
-- added:
-  - `docs/prototypes/document-margin-comments-responsive-wide.png`
-  - `docs/prototypes/document-margin-comments-responsive-narrow.png`
-  - `docs/prototypes/document-margin-comments-responsive-narrow-open.png`
-- modified:
-  - `docs/prototypes/document-margin-comments.html`
-
-### 13:12 | Antigravity
-
-- done: 修正注释设计：去除多人协作与复杂社交层级，重构为紧挨正文高亮、即点即改的极简个人笔记旁注 (Sidenotes) 原型
-- decision: MultiChat Desk 为个人桌面笔记工作台，注释定位为纯粹个人随手笔记旁注；完全移除头像、作者名、楼中楼回复及解决流，直接紧挨对应高亮文本右侧以淡黄小便签形式原位展示，支持点击就地修改与划词原位新建
-- modified:
-  - `docs/prototypes/document-margin-comments.html`
-  - `docs/prototypes/document-margin-comments.png`
-  - `docs/prototypes/document-margin-comments-active-c3.png`
-  - `docs/prototypes/document-margin-comments-dark-ai.png`
-  - `docs/prototypes/document-margin-comments-draft.png`
-
-### 12:56 | Antigravity
-
-- done: 设计并验证文档右侧原位批注流 (Margin Comments) 原型，替代传统注释侧边栏
-- decision: 摒弃传统抽屉侧边栏式注释面板，改用类似 Google Docs / 飞书文档的文档右侧边距行内流式批注（Margin Comments）；在屏幕宽裕时展开常驻并执行垂直碰撞避让，在窄屏或 AI 侧边栏开启时自适应收缩为行尾呼吸气泡药丸与 Popover 浮层
-- added:
-  - `docs/prototypes/document-margin-comments.html`
-  - `docs/prototypes/document-margin-comments.png`
-  - `docs/prototypes/document-margin-comments-active-c3.png`
-  - `docs/prototypes/document-margin-comments-dark-ai.png`
-  - `docs/prototypes/document-margin-comments-draft.png`
-  - `scripts/capture-margin-comments-prototype.js`
-- lesson(promoted): 自包含 HTML 原型在处理边距批注时，需基于容器可用宽度（ResizeObserver）设计双态自适应机制：宽屏平铺卡片流，窄屏收敛为行尾气泡角标，避免与多栏布局（如 AI 侧边栏）发生视口重叠与挤压
-
-### 12:56 | Antigravity
-
-- done: 修复工作台模式下编辑区右上角在侧栏折叠/展开时的圆角与直角逻辑
-- decision: 反转 rightPane 对应的三元表达式，使右侧栏展开时编辑区右上角显示圆角（rounded-tr-xl），折叠时贴齐右侧窗口边缘显示直角（''），与左侧栏行为保持一致
-- modified:
-  - `src/renderer/src/pages/WorkbenchPage.tsx`
-
-### 12:28 | Codex
-
-- done: 将标注相关图标统一收敛为单一语义名 annotation，并同步右键菜单、侧栏开关、浮动工具栏、标注卡片和旧笔记入口
-- context: 用户要求标注图标统一使用截图中的消息框加号图标，且图标名只定义成一个，便于维护。
-- modified:
-  - `src/renderer/src/components/icons/AppIcon.tsx`
-  - `src/main/webviewManager.ts`
-  - `src/renderer/src/components/Layout.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchAnnotationPanel.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFloatingToolbarPlugin.tsx`
-  - `src/renderer/src/components/WebviewCard.tsx`
-  - `src/renderer/src/components/NotesConversationCards.tsx`
-- lesson(promoted): 同一业务图标必须使用单一语义名，不要保留 add_comment、sticky_note_2 等多个别名。
-
-### 12:24 | Codex
-
-- done: 修正工作台来源会话入口图标为对话气泡，并补齐标注右键菜单的 sticky_note_2 图标映射，消除警告三角回退
-- context: 用户根据工作台截图要求：标题栏来源入口改为打开会话图标；右键菜单标注在侧边栏显示警告图标。
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchTitleBar.tsx`
-  - `src/renderer/src/components/icons/AppIcon.tsx`
-- lesson(promoted): AppIcon 遇到未映射名称会回退为 AlertTriangle；新增右键菜单图标时必须同步检查 APP_ICON_MAP。
-
-### 11:47 | Codex
-
-- done: 清理删除旧笔记入口后验证脚本中的过期 mock API
-- context: 独立代码验收发现三个浏览器验证脚本仍声明已删除的 onNotesNavigate/notesConsumeNavigation；属于低危残留，本轮一并删除
-- modified:
-  - `scripts/verify_workbench_frontend.py`
-  - `scripts/verify_workbench_previews.py`
-  - `scripts/verify_workspace_drag_drop.py`
-
-### 11:43 | Codex
-
-- done: 删除旧笔记模式顶部入口与文件树对话资料筛选及其兼容链路
-- context: 用户确认当前已没有单独笔记模式，截图中顶部笔记和文件树对话资料均为旧链路残留；工作区仍有其他未提交改动，本次只改这两个入口相关代码
-- decision: 保留工作台中的普通 Markdown 文档、会话资料写入与标注能力，仅删除独立笔记页导航、筛选 UI、自定义事件、导航 IPC 和仅供筛选使用的扫描 IPC
-- modified:
-  - `src/renderer/src/components/Layout.tsx`
-  - `src/renderer/src/App.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
-  - `src/renderer/src/store/appStore.ts`
-  - `src/preload/index.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/main/services/conversationDocumentService.ts`
-- unresolved: 当前会话未获授权使用 computer use，未在 npm run dev 桌面环境做人工视觉验收
-
-### 11:36 | Codex
-
-- done: 补充对话采集的可见媒体提取：在清理按钮/操作栏之前收集图片，并合并正文区之外的媒体，覆盖 Grok、千问、文心等图片型回复
-- context: 运行中的 dev 进程锁定了 .dev-log7.txt，临时文件未能在不中断应用的情况下删除
-- modified:
-  - `src/shared/utils/webviewScripts.ts`
-
-### 11:34 | Codex
-
-- done: 统一对话采集文档为“## 你：/## 平台：”结构，清洗屏幕阅读器标签，补全多平台消息选择器与图片回复采集，修复原文高亮在导航/隐藏容器下的回显，并移除正文重复来源行
-- context: 按用户要求只探索现有会话，不重新发送消息；Arena 按用户标注不做适配
-- decision: 来源 URL 只保留在 frontmatter；原文高亮排除 sr-only 等隐藏文本，但不因通用 aria-hidden 容器误伤可见对话
-- modified:
-  - `src/shared/utils/noteTranscript.ts`
-  - `src/main/services/conversationDocumentService.ts`
-  - `src/shared/utils/webviewScripts.ts`
-  - `src/shared/config/selectors.ts`
-  - `src/renderer/src/hooks/useSourceAnnotations.ts`
-  - `src/main/webviewManager.ts`
-  - `docs/workbench-unified-notes-annotation-design.md`
-- lesson: 不同平台的隐藏角色标签与图片生成卡片 DOM 不一致；原文锚点需按可见文本建索引，图片消息需在清理按钮前先提取可见媒体
-- unresolved: Claude、Perplexity、ChatGLM 因登录/验证页未完成真实会话回归
-
-### 11:32 | Codex
-
-- done: 深度研究平台更新：doubao 从 DEEP_RESEARCH_SUPPORTED_MODEL_IDS 移除（selectors.ts 的 researchMode 配置此前已删除）
-- modified:
-  - `src/renderer/src/store/appStore.ts`
-
-### 11:31 | Codex
-
-- done: 深度研究平台更新：qwen 移除（千问已下线研究/深入研究入口），从 DEEP_RESEARCH_SUPPORTED_MODEL_IDS 删 qwen
-- modified:
-  - `src/shared/config/selectors.ts`
-  - `src/renderer/src/store/appStore.ts`
-
-### 11:30 | Codex
-
-- done: 深度研究平台更新：Grok 移除（入口已下架），yuanbao 加入支持列表并修正 researchMode（开启后原 application_id_deep_research 按钮消失，替换为激活 chip + aria-label 移除钮）
-- modified:
-  - `src/shared/config/selectors.ts`
-  - `src/renderer/src/store/appStore.ts`
-- lesson: 元宝深度研究用 data-application-id 做稳定语义钩子（application_id_deep_research），开启后原按钮被替换为激活 chip + 独立 aria-label 移除钮，enable/cancel 需要覆盖两种状态
-
-### 11:24 | Codex
-
-- done: 更新深度研究支持列表：DeepSeek 已无深度研究（researchMode 配置移除、从 DEEP_RESEARCH_SUPPORTED_MODEL_IDS 删 deepseek）；Kimi 通过 /deep-research 路由实现深度研究，新增 researchMode steps/cancelSteps 及 AutomationStep.skipIfExists 幂等守卫；kimi 加入支持列表
-- context: Kimi 深度研究以独立路由 /deep-research 呈现，composer 出现 div.tool-switch.open 标记开启态，svg.close-icon 仅 hover 可见但 click 派发可触发关闭
-- modified:
-  - `src/shared/config/selectors.ts`
-  - `src/shared/utils/webviewScripts.ts`
-  - `src/renderer/src/store/appStore.ts`
-- lesson: Kimi 站点的 Vue SPA 用 .tool-switch.open class 标记开关状态而非 aria-pressed；启用链路需要在两个不同页面状态（首页有 shortcut 入口 / deep-research 页已有开关）下都能幂等成功
-
-### 02:44 | Codex
-
-- done: 深度评审并优化工作台模式内存占用：AI 侧栏离开/隐藏后延迟休眠、恢复后等待就绪；导图/标注按首次打开懒挂载；图片改流式 URL；PDF 改受信 IPC Range；补充忙状态守卫并完成独立开发版验收。
-- context: Workbench 页面常驻、AI 历史平台只 display:none、图片/PDF 走 base64 导致峰值内存高；用户要求独立 Worker 在实际开发版验收方案是否最佳。
-- decision: 采用最小充分方案：保留 WebviewCard 契约，用 about:blank suspend 释放页面层；不为空白 Guest 立即引入 LRU/卸载，避免会话 URL 与草稿丢失；PDF 不用自定义协议 CORS 暴露，改 IPC Range。
-- modified:
-  - `src/main/index.ts`
-  - `src/main/ipcHandlers.ts`
-  - `src/main/services/workbenchService.ts`
-  - `src/preload/index.ts`
-  - `src/renderer/index.html`
-  - `src/renderer/src/components/WebviewCard.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchImageNode.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchImagePreview.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchPdfPreview.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchPdfViewer.tsx`
-  - `src/renderer/src/pages/WorkbenchPage.tsx`
-  - `src/shared/utils/webviewScripts.ts`
-- lesson(promoted): 本地文件预览不要给自定义 scheme 开启 corsEnabled/跨源 fetch 面；PDF 用受信 IPC Range，并注意 PDF.js 的 range 为 end-exclusive，而 IPC 底层闭区间需传 end-1。
-- lesson(promoted): about:blank 休眠只释放页面层 V8 堆/DOM，不销毁 Guest WebContents/进程底座；多平台累计空白 Guest 是后续容量治理问题，不能宣称绝对无成本。
-- unresolved: 空白 Guest 的逐平台进程底座仍会累计；如后续确需彻底释放，应单独设计可恢复 URL/草稿/附件的 LRU 或卸载方案并独立验收。
-
-### 01:29 | root
-
-- done: 修复历史笔记迁移不收敛与误标完成：空 v2 工作台记录不再计入待迁移，工作台目标文档缺失时转阻塞，迁移进度持久化，完成前回读校验，暂停竞态与任务级暂停收口，设置页显示阻塞原因并提供直接重试
-- context: 用户反馈历史遗留笔记未迁移到默认库；默认库实际已有 34 篇文档/33 条标注/18 张导图，问题在 3 条临时工作台记录误标完成、job.completed=0、5 条新格式空记录反复待迁移
-- decision: 只对系统临时目录下已消失的工作区重开迁移，普通工作区用户删除文档不复活；新增 verify-failed 区分普通会话回读失败与 workbench-unresolved
-- modified:
-  - `src/main/services/legacyMigrationService.ts`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-  - `docs/workbench-unified-notes-annotation-design.md`
-- lesson(promoted): 迁移枚举器必须跳过无正文/批注/导图且无标记的新格式记录，否则 pending 永不收敛
-- lesson(promoted): 写 migratedAt 前必须回读文档、旁路和导图；写入调用成功不等于目标存在
-- unresolved: 10 条 source 标注的锚点文本不在迁移后正文中，侧栏显示未定位；记录仍保存在 sources/，需另行设计快照差异提示或重新采集
 

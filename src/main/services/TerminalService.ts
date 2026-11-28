@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto'
 import { existsSync, statSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
-import { execFile } from 'child_process'
+import { execFile, execFileSync } from 'child_process'
 import { webContents } from 'electron'
 import type { IPty } from 'node-pty'
 import type {
@@ -18,8 +18,17 @@ import type {
  *
  * 与 Agent 的 ShellTool 不同，这是给用户直接操作的 TTY——命令不经权限引擎，
  * 用户本人即权限主体（同系统终端语义）。会话绑定创建它的 webContents，
- * 窗口/渲染进程销毁时自动回收，应用退出时统一清理，避免 powershell/conhost
- * 孤儿进程。
+ * 窗口/渲染进程销毁时自动回收，应用退出时统一清理。
+ *
+ * kill 语义是杀整棵进程树（Windows 走 taskkill /T，POSIX 走进程组信号），
+ * shell 内拉起的孙进程一并回收，避免 npm run dev / ssh 之类后台进程孤儿化。
+ * 渲染进程崩溃（非销毁）路径不触发回收——与 reload 重连语义自洽：
+ * webContents id 跨 reload 稳定，会话可被重新接管；不重开的极端场景下
+ * 会话存活至应用退出统一清理。
+ *
+ * 写入上限 256K chars，超出部分截断并返回 truncated 标记。注意控制台
+ * cooked 输入层本身有单行长度上限（cmd 约 8K、PSReadLine 更短），单行
+ * 超长粘贴在 shell 侧同样会被截断，这是平台限制而非服务层行为。
  */
 
 const MIN_COLS = 2
@@ -137,9 +146,35 @@ export class TerminalService {
     for (const [key, value] of entries) {
       if (typeof key !== 'string' || key.length === 0 || key.includes('=')) continue
       if (typeof value !== 'string') continue
-      result[key] = value.slice(0, MAX_ENV_VALUE_CHARS)
+      // Windows 环境变量大小写不敏感：注入键归一化为大写，避免与 process.env.PATH
+      // 在合并后的环境块中形成 path/PATH 重复键（行为未定义）；注入方显式取胜。
+      const normalizedKey = process.platform === 'win32' ? key.toUpperCase() : key
+      result[normalizedKey] = value.slice(0, MAX_ENV_VALUE_CHARS)
     }
     return Object.keys(result).length > 0 ? result : undefined
+  }
+
+  /**
+   * 合并进程环境：Windows 下 process.env 中与注入键（已大写归一）冲突的键被剔除，
+   * 保证最终环境块每个大小写不敏感键只出现一次。
+   */
+  private buildChildEnv(extraEnv: Record<string, string> | undefined): Record<string, string> {
+    const base: Record<string, string> = {}
+    for (const [key, value] of Object.entries(process.env)) {
+      if (typeof value !== 'string') continue
+      base[key] = value
+    }
+    if (!extraEnv) return base
+    if (process.platform === 'win32') {
+      for (const injectedKey of Object.keys(extraEnv)) {
+        for (const existingKey of Object.keys(base)) {
+          if (existingKey !== injectedKey && existingKey.toUpperCase() === injectedKey) {
+            delete base[existingKey]
+          }
+        }
+      }
+    }
+    return { ...base, ...extraEnv }
   }
 
   async create(ownerWebContentsId: number, options: TerminalCreateOptions = {}): Promise<TerminalSessionInfo> {
@@ -157,13 +192,17 @@ export class TerminalService {
     const rows = clampInt(options.rows, 24, MIN_ROWS, MAX_ROWS)
     const extraEnv = this.resolveEnv(options.env)
 
+    // resolveLaunch 含真实 await（首次 pwsh 探测走 execFile），owner 可能在此窗口期
+    // 销毁而 destroyed 事件早于 listener 注册——spawn 前复查，防会话泄漏
+    if (owner.isDestroyed()) throw new Error('owner webContents destroyed')
+
     const id = randomUUID()
     const proc = pty.spawn(launch.executable, launch.args, {
       name: 'xterm-256color',
       cols,
       rows,
       cwd,
-      env: extraEnv ? { ...process.env, ...extraEnv } as Record<string, string> : undefined
+      env: this.buildChildEnv(extraEnv)
     })
 
     const info: TerminalSessionInfo = {
@@ -217,15 +256,30 @@ export class TerminalService {
     return session
   }
 
-  write(sessionId: string, data: string): void {
-    if (typeof data !== 'string' || data.length === 0) return
-    const session = this.getLiveSession(sessionId)
-    // 粘贴大文本不分片，直接整写；超上限截断防止误操作卡死管道
-    session.pty.write(data.slice(0, MAX_WRITE_CHARS))
+  /**
+   * 归属校验：会话只允许被创建它的渲染进程操纵。
+   * list 已按 sender 过滤，写路径不做校验就是矛盾设计（独立验收 F2）。
+   */
+  private assertOwned(session: TerminalSession, callerWebContentsId: number): void {
+    if (session.info.ownerWebContentsId !== callerWebContentsId) {
+      throw new Error('terminal session not owned by caller')
+    }
   }
 
-  resize(sessionId: string, cols: number, rows: number): void {
+  write(sessionId: string, data: string, callerWebContentsId: number): { written: number; truncated: boolean } {
     const session = this.getLiveSession(sessionId)
+    this.assertOwned(session, callerWebContentsId)
+    if (typeof data !== 'string' || data.length === 0) return { written: 0, truncated: false }
+    const truncated = data.length > MAX_WRITE_CHARS
+    const payload = truncated ? data.slice(0, MAX_WRITE_CHARS) : data
+    // 粘贴大文本不分片，直接整写；超上限截断防止误操作卡死管道
+    session.pty.write(payload)
+    return { written: payload.length, truncated }
+  }
+
+  resize(sessionId: string, cols: number, rows: number, callerWebContentsId: number): void {
+    const session = this.getLiveSession(sessionId)
+    this.assertOwned(session, callerWebContentsId)
     const nextCols = clampInt(cols, session.info.cols, MIN_COLS, MAX_COLS)
     const nextRows = clampInt(rows, session.info.rows, MIN_ROWS, MAX_ROWS)
     if (nextCols === session.info.cols && nextRows === session.info.rows) return
@@ -234,15 +288,41 @@ export class TerminalService {
     session.info.rows = nextRows
   }
 
-  kill(sessionId: string): void {
+  kill(sessionId: string, callerWebContentsId?: number): void {
     const session = this.sessions.get(sessionId)
     if (!session) return
+    if (callerWebContentsId !== undefined) {
+      this.assertOwned(session, callerWebContentsId)
+    }
     session.info.exited = true
     this.sessions.delete(sessionId)
+    // 杀整棵进程树：shell 内 Start-Process/后台拉起的孙进程脱离 ConPTY 后
+    // pty.kill() 杀不到（实测 ping.exe 孤儿残留）。Windows 走 taskkill /T /F
+    // 终止进程树，POSIX 对进程组发 SIGTERM；conhost/OpenConsole 状态仍由
+    // pty.kill() 收尾。taskkill 同步执行保证先于 pty.kill()——反过来 shell 已死
+    // 时 /T 按 PID 找不到树，孙进程会漏杀。
+    this.killProcessTree(session.info.pid)
     try {
       session.pty.kill()
     } catch {
       // 进程可能已退出——kill 是尽力而为
+    }
+  }
+
+  private killProcessTree(pid: number): void {
+    if (process.platform === 'win32') {
+      try {
+        execFileSync('taskkill.exe', ['/T', '/F', '/PID', String(pid)], { timeout: 3000, stdio: 'ignore' })
+      } catch {
+        // 进程已退出或权限不足——pty.kill() 兜底
+      }
+      return
+    }
+    try {
+      // node-pty 在 POSIX 使 shell 成为进程组组长，负 pid 信号覆盖整组
+      process.kill(-pid, 'SIGTERM')
+    } catch {
+      // 组不存在或非组长——pty.kill() 兜底
     }
   }
 
