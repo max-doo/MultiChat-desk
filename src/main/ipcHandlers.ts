@@ -3694,12 +3694,25 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('terminal:write', (_event, payload: { sessionId: string; data: string }) => {
+    ipcMain.handle('terminal:write', (event, payload: { sessionId: string; data: string }) => {
         try {
             if (!payload || typeof payload.sessionId !== 'string' || typeof payload.data !== 'string') {
                 return { success: false, error: 'invalid payload' }
             }
-            terminalService.write(payload.sessionId, payload.data)
+            const data = terminalService.write(payload.sessionId, payload.data, event.sender.id)
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('terminal:resize', (event, payload: { sessionId: string; cols: number; rows: number }) => {
+        try {
+            if (!payload || typeof payload.sessionId !== 'string') {
+                return { success: false, error: 'invalid payload' }
+            }
+            terminalService.resize(payload.sessionId, payload.cols, payload.rows, event.sender.id)
             return { success: true }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
@@ -3707,25 +3720,12 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('terminal:resize', (_event, payload: { sessionId: string; cols: number; rows: number }) => {
+    ipcMain.handle('terminal:kill', (event, payload: { sessionId: string }) => {
         try {
             if (!payload || typeof payload.sessionId !== 'string') {
                 return { success: false, error: 'invalid payload' }
             }
-            terminalService.resize(payload.sessionId, payload.cols, payload.rows)
-            return { success: true }
-        } catch (err: unknown) {
-            const error = err instanceof Error ? err.message : String(err)
-            return { success: false, error }
-        }
-    })
-
-    ipcMain.handle('terminal:kill', (_event, payload: { sessionId: string }) => {
-        try {
-            if (!payload || typeof payload.sessionId !== 'string') {
-                return { success: false, error: 'invalid payload' }
-            }
-            terminalService.kill(payload.sessionId)
+            terminalService.kill(payload.sessionId, event.sender.id)
             return { success: true }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)

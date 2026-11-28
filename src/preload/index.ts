@@ -985,7 +985,8 @@ const api = {
   terminal: {
     create: (options?: TerminalCreateOptions): Promise<{ success: boolean; data?: TerminalSessionInfo; error?: string }> =>
       ipcRenderer.invoke('terminal:create', { options }),
-    write: (sessionId: string, data: string): Promise<{ success: boolean; error?: string }> =>
+    /** 返回实际写入长度与截断标记——大粘贴超 256K chars 会被截断，调用方需感知 */
+    write: (sessionId: string, data: string): Promise<{ success: boolean; data?: { written: number; truncated: boolean }; error?: string }> =>
       ipcRenderer.invoke('terminal:write', { sessionId, data }),
     resize: (sessionId: string, cols: number, rows: number): Promise<{ success: boolean; error?: string }> =>
       ipcRenderer.invoke('terminal:resize', { sessionId, cols, rows }),
