@@ -485,7 +485,9 @@ export function useWebviewActions({
           // 报告页未打开或提取失败，回退到普通 DOM 爬取
         }
 
-        const code = generateGetLatestResponseScript(selectors)
+        // assistantOnly=true：回复采集语义恒为 AI 侧；豆包等平台用户气泡与 AI 回复
+        // 共用 message_text_content/md-box-root 类名，false 时 union 采到最末用户提问
+        const code = generateGetLatestResponseScript(selectors, true)
         const content = await webview.executeJavaScript(code)
         if (typeof content === 'string' && content.trim()) {
           return content.trim()

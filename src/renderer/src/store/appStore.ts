@@ -8,6 +8,7 @@ import {
   mergeFreeTurn,
   type FreeParticipantSnapshot
 } from '../../../shared/utils/freeUnifiedHistory'
+import { listFreePanesLive, readFreePaneLive } from './freeStoreBridge'
 import synthesizerPrompt from './summary-prompts-defaults/综合最佳.md?raw'
 import criticPrompt from './summary-prompts-defaults/裁判找茬.md?raw'
 import debatePrompt from './summary-prompts-defaults/辩论裁决.md?raw'
@@ -1521,13 +1522,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     const signal = options?.signal
 
     // free_workbench 模式：按 paneId 键采集（3.2(4).2 契约）。
-    // freeWorkbenchStore 反向 import appStore，存在循环依赖，走 dev 钩子间接取状态。
+    // freeWorkbenchStore 反向 import appStore 存在循环依赖，经 freeStoreBridge 零依赖桥取状态。
     if (productMode === 'free_workbench') {
-      const fwStore = (window as unknown as {
-        __freeWorkbenchStore?: { getState: () => { panes: Record<string, { type: string }> } }
-      }).__freeWorkbenchStore
-      const panes = fwStore?.getState().panes ?? {}
-      const paneIds = Object.keys(panes).filter((id) => panes[id]?.type === 'ai')
+      const livePanes = listFreePanesLive() ?? []
+      const paneIds = livePanes.filter((pane) => pane.type === 'ai').map((pane) => pane.paneId)
       await Promise.all(
         paneIds.map(async (paneId) => {
           if (signal?.aborted) return
@@ -2204,6 +2202,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const isCurrent = (): boolean => get().freeMonitor === monitor
     monitor.isPolling = true
     let anyChanged = false
+    // 本 tick 出现新的 detached：终态变化必须立即落盘（绕过节流），防进程退出窗口期丢状态
+    let detachedThisTick = false
     const urls: Record<string, string> = {}
 
     try {
@@ -2212,14 +2212,24 @@ export const useAppStore = create<AppState>((set, get) => ({
         const ref = get().webviewRefs.get(pane.paneId)
         const wcMismatch =
           !ref || pane.webContentsId === null || ref.getWebContentsId() !== pane.webContentsId
+        // 活面板 modelId 与发送快照一致性兜底（3.2(2)）：切模型走 loadURL 不换
+        // webContentsId，wcMismatch 恒 false；豆包这类 !isSavableSessionUrl 平台
+        // sourceUrl 为空时 matchesSource 只剩 wc 判定 → 缺这层校验会拿豆包选择器
+        // 打 chatgpt 页面永久卡 pending。store 级入口（setAiModel/closePane）虽有
+        // 自救脱钩，旁路/竞态仍需轮询兜底；桥未注册（null）时跳过该校验。
+        const live = readFreePaneLive(pane.paneId)
+        const modelMismatch =
+          live !== null && (!live.exists || live.type !== 'ai' || live.modelId !== pane.modelId)
         const matchesSource = (): boolean =>
           !wcMismatch &&
+          !modelMismatch &&
           (!pane.sourceUrl || canonicalConversationUrl(pane.modelId, ref!.getCurrentUrl()) === pane.sourceUrl)
         // webview 重挂载/模型切换/关闭面板：webContentsId 变化或 ref 注销 → 局部脱钩。
         // 已采内容保留（上一 tick 已节流落盘），本 pane 标 detached，其余继续。
-        if (wcMismatch || !matchesSource()) {
+        if (wcMismatch || modelMismatch || !matchesSource()) {
           pane.status = 'detached'
           anyChanged = true
+          detachedThisTick = true
           continue
         }
         try {
@@ -2228,6 +2238,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           if (!matchesSource()) {
             pane.status = 'detached'
             anyChanged = true
+            detachedThisTick = true
             continue
           }
           // 机会式 canonicalUrl 捕获：首轮发送后 SPA 才会跳转出可保存会话地址；
@@ -2261,6 +2272,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           ) {
             pane.status = 'detached'
             anyChanged = true
+            detachedThisTick = true
             continue
           }
           if (pane.status === 'pending') {
@@ -2283,7 +2295,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (Object.keys(urls).length && monitor.conversationId) {
         void get().updateHistory(monitor.conversationId, { urls })
       }
-      if (anyChanged) get().saveFreeCurrentTurn()
+      if (anyChanged) get().saveFreeCurrentTurn(detachedThisTick)
       const allSettled = Object.values(monitor.currentTurn!.panes).every(
         (pane) => pane.status === 'complete' || pane.status === 'detached' || pane.status === 'timeout'
       )
@@ -2353,8 +2365,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!pane || pane.status === 'detached' || pane.status === 'complete' || pane.status === 'timeout') return
 
     // 变更前抢救：尽力再读一次当前内容与当下 canonicalUrl，立即落盘
+    // 异步窗口内面板可能已被变更/关闭：补 modelId 一致性校验，
+    // 活面板已换模型时 webview 里是新平台页面，抢救读取必然跨会话污染 → 跳过读取。
     const ref = get().webviewRefs.get(paneId)
-    if (ref && pane.webContentsId !== null && ref.getWebContentsId() === pane.webContentsId) {
+    const live = readFreePaneLive(paneId)
+    const liveModelIntact = live === null || (live.exists && live.type === 'ai' && live.modelId === pane.modelId)
+    if (
+      ref &&
+      pane.webContentsId !== null &&
+      ref.getWebContentsId() === pane.webContentsId &&
+      liveModelIntact
+    ) {
       try {
         const content = await readPassiveResponse(ref, 4000)
         if (content && content !== pane.baseline && content.length >= pane.lastContent.length) {

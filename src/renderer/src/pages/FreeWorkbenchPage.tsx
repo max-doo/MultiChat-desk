@@ -56,7 +56,10 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
     const onKeyDown = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null
       const inEditable = Boolean(
-        target?.closest('input, textarea, [contenteditable="true"]')
+        // 合成事件或可访问性事件可能以 window/document 为 target，二者没有 closest；
+        // 仅真实元素 target 才做可编辑区判断
+        target instanceof Element &&
+          target.closest('input, textarea, [contenteditable="true"]')
       )
       if (event.key === 'Escape') {
         const state = useFreeWorkbenchStore.getState()

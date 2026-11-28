@@ -185,7 +185,13 @@ export const responseMessageSelectors: Record<string, string[]> = {
   ],
   'www.kimi.com': ['.chat-content-item-assistant .segment-assistant .markdown'],
   'grok.com': ['[data-testid="assistant-message"] .response-content-markdown'],
-  'wenxin.baidu.com': ['.answer-container .cosd-markdown-content']
+  'wenxin.baidu.com': ['.answer-container .cosd-markdown-content'],
+  // 2026-11 实测：豆包用户气泡与 AI 回复共用 message_text_content/md-box-root，
+  // 只有 AI 侧存在 receive_message 祖先（data-testid 稳定语义钩子）
+  'www.doubao.com': [
+    '[data-testid="receive_message"] [data-testid="message_text_content"]',
+    '[data-testid="receive_message"] .md-box-root'
+  ]
 }
 
 /** 代码框的 DOM 可能只包含可见行；虚拟编辑器需读取完整文档模型。 */
@@ -774,16 +780,20 @@ export const defaultSelectors: SelectorsConfig = {
       ],
       messageContainer: [
         '[data-testid="message_image_content"]',
-        '[data-streaming]',
-        '[data-streaming] .md-box-root',
-        '.md-box-root',
-        '[data-testid="message_content"] [data-testid="message_text_content"]',
-        '[data-testid="message_text_content"]',
-        '.flow-markdown-body',
-        '.mdbox-theme-next',
-        '.markdown-body',
-        '.chat-message',
-        '.message-content'
+        // 2026-11 实测：message_text_content 同时命中用户气泡与 AI 回复，
+        // 提取循环按文档序取末位节点，AI 回复过短（如单个数字）会被 length<2 过滤
+        // 后回退选中用户提问 → 必须用 receive_message 祖先链锁定 AI 侧；
+        // 泛化候选（裸 md-box-root/testid）命中双侧，已从本列表剔除防串采。
+        '[data-testid="receive_message"] [data-streaming]',
+        '[data-testid="receive_message"] [data-streaming] .md-box-root',
+        '[data-testid="receive_message"] .md-box-root',
+        '[data-testid="receive_message"] [data-testid="message_text_content"]',
+        // 勿加 '[data-testid="message_content"] [data-testid="message_text_content"]'：
+        // 2026-11 实测用户气泡链上同样存在 message_content 祖先（depth 8），
+        // 该选择器双侧命中，短回复触发 <20 字符回退时会选中用户提问。
+        // 泛化兜底（.markdown-body/.message-content 等）在 union 语义下不是"顺序兜底"
+        // 而是污染全集——豆包用户气泡同样渲染 markdown，命中后按文档序最末优先被选中。
+        // 回复侧 DOM 已用 receive_message 祖先链稳定锁定，泛化候选不再保留。
       ],
       reportContainer: [
         '#chat-route-layout > aside div.zone-container.editor-kit-container',

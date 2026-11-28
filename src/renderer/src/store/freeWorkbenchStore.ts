@@ -36,6 +36,7 @@ import {
   type LayoutEdge
 } from '../../../shared/utils/freeLayout'
 import { useAppStore } from './appStore'
+import { registerFreePaneLiveApi } from './freeStoreBridge'
 import { consumeGovernorHibernatedTab, planRestoreAdmission } from '../services/webviewResourceGovernor'
 
 const STORE_KEY_PRESETS = 'freeWorkbenchPresets'
@@ -110,9 +111,11 @@ interface FreeWorkbenchStoreState {
   setUnifiedBarVisible: (visible: boolean) => void
 
   addPane: (type: Exclude<FreePaneType, 'empty'>) => void
-  closePane: (paneId: string) => void
+  /** 关闭面板；命中采集热区时先抢救脱钩再销毁（异步，UI 层通常无需 await） */
+  closePane: (paneId: string) => Promise<void>
   initPaneType: (paneId: string, type: Exclude<FreePaneType, 'empty'>) => void
-  setAiModel: (paneId: string, modelId: string) => void
+  /** 切换 AI 模型；命中采集热区时先抢救脱钩再提交变更（异步） */
+  setAiModel: (paneId: string, modelId: string) => Promise<void>
   setAiDraft: (paneId: string, draft: string) => void
   /** ai 面板休眠快照读写（hibernation 适配器唯一入口；null 表示苏醒/清除休眠态） */
   commitAiHibernatedSnapshot: (paneId: string, snapshot: { url: string; draft: string } | null) => void
@@ -692,20 +695,30 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       })
     },
 
-    closePane: (paneId) => {
+    closePane: async (paneId) => {
       const state = get()
       if (!state.layout) return
       if (countPanes(state.layout) <= 1) return
-      const nextLayout = removePane(state.layout, paneId)
-      if (!nextLayout || nextLayout === state.layout) return
-      const nextPanes = { ...state.panes }
+      const pane = state.panes[paneId]
+      // 数据层自救（3.2(2)）：store 级调用绕过 FreePaneHost 的 UI 守卫，
+      // 热区面板被销毁前必须先抢救脱钩落盘；UI 确认流已有同等前置，此处幂等。
+      if (pane?.type === 'ai' && useAppStore.getState().isFreePaneHot(paneId)) {
+        await useAppStore.getState().detachFreePane(paneId).catch(() => undefined)
+      }
+      // 抢救期间布局可能已变化（如并发还原预设），重读校验
+      const fresh = get()
+      if (!fresh.layout) return
+      if (countPanes(fresh.layout) <= 1) return
+      const nextLayout = removePane(fresh.layout, paneId)
+      if (!nextLayout || nextLayout === fresh.layout) return
+      const nextPanes = { ...fresh.panes }
       delete nextPanes[paneId]
       commit({
-        ...clearPaneRuntimeRefs(state, paneId),
+        ...clearPaneRuntimeRefs(fresh, paneId),
         layout: nextLayout,
         panes: nextPanes,
         // 统一发送栏芯片排除清单按 paneId 记账：面板销毁后同步清理残留
-        syncExcludedPaneIds: state.syncExcludedPaneIds.filter((id) => id !== paneId)
+        syncExcludedPaneIds: fresh.syncExcludedPaneIds.filter((id) => id !== paneId)
       })
     },
 
@@ -722,11 +735,20 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       commit({ panes: { ...state.panes, [paneId]: pane } })
     },
 
-    setAiModel: (paneId, modelId) => {
+    setAiModel: async (paneId, modelId) => {
       const state = get()
       const pane = state.panes[paneId]
       if (!pane || pane.type !== 'ai' || pane.modelId === modelId) return
-      commit({ panes: { ...state.panes, [paneId]: { ...pane, modelId } } })
+      // 数据层自救（3.2(2)）：切模型在 webview 内导航不换 webContentsId，
+      // 热区面板必须先抢救脱钩落盘再放行变更，不能只靠 UI 守卫拦点击路径。
+      if (useAppStore.getState().isFreePaneHot(paneId)) {
+        await useAppStore.getState().detachFreePane(paneId).catch(() => undefined)
+      }
+      // 抢救期间面板可能已被关闭/重置，重读校验
+      const fresh = get()
+      const freshPane = fresh.panes[paneId]
+      if (!freshPane || freshPane.type !== 'ai' || freshPane.modelId === modelId) return
+      commit({ panes: { ...fresh.panes, [paneId]: { ...freshPane, modelId } } })
     },
 
     setAiDraft: (paneId, draft) => {
@@ -1158,3 +1180,23 @@ export function selectOrderedPanes(state: {
 if (import.meta.env.DEV && typeof window !== 'undefined') {
   (window as unknown as { __freeWorkbenchStore?: typeof useFreeWorkbenchStore }).__freeWorkbenchStore = useFreeWorkbenchStore
 }
+
+// 注册 appStore 反向只读桥（生产可用，替代 dev-only 的 __freeWorkbenchStore 间接取状态）。
+// 依赖方向恒为 freeWorkbenchStore → appStore，桥模块零依赖故不构成循环。
+registerFreePaneLiveApi({
+  readPane: (paneId) => {
+    const pane = useFreeWorkbenchStore.getState().panes[paneId]
+    if (!pane) return { exists: false }
+    return {
+      exists: true,
+      type: pane.type,
+      ...(pane.type === 'ai' ? { modelId: pane.modelId } : {})
+    }
+  },
+  listPanes: () =>
+    Object.values(useFreeWorkbenchStore.getState().panes).map((pane) => ({
+      paneId: pane.id,
+      type: pane.type,
+      ...(pane.type === 'ai' ? { modelId: pane.modelId } : {})
+    }))
+})

@@ -689,69 +689,111 @@ function buildFindSendButtonScript(selectors: ModelSelector): string {
   `
 }
 
-function buildSimulateEnterKeyScript(modelId: string, selectors: ModelSelector, verifySubmission = false): string {
+// 发送动作现在统一带"提交确认 + 新鲜节点重试"：
+// 豆包 tiptap（ProseMirror）编辑器与发送按钮在文本注入后会触发 React/PM 高频重渲染，
+// 注入阶段开头抓取的快照节点可能在 clickDelay（最高 500ms）期间被替换为 detached 节点——
+// 点击过期节点无任何效果，表现为"文本进了输入框但消息从未发出"（2026-11 豆包实测根因）。
+// 对策：动作前重新查询新鲜节点（isConnected 校验），动作后轮询确认提交生效
+// （输入框清空或会话 URL 变化），未确认则用新鲜节点重试一次。
+// 重试不再注入文本，且输入已清空时按钮禁用/Enter 空输入均为 no-op，误重试风险可控。
+function buildSimulateEnterKeyScript(modelId: string, selectors: ModelSelector): string {
   return `
-    if (!button) {
-      textarea.focus();
-      
-      const keydownEvent = new KeyboardEvent('keydown', {
-        key: 'Enter',
-        code: 'Enter',
-        keyCode: 13,
-        which: 13,
-        bubbles: true,
-        cancelable: true
-      });
-      textarea.dispatchEvent(keydownEvent);
-      
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      textarea.dispatchEvent(new KeyboardEvent('keypress', {
-        key: 'Enter',
-        code: 'Enter',
-        keyCode: 13,
-        which: 13,
-        bubbles: true,
-        cancelable: true
-      }));
-      
-      await new Promise(resolve => setTimeout(resolve, 10));
-      
-      textarea.dispatchEvent(new KeyboardEvent('keyup', {
-        key: 'Enter',
-        code: 'Enter',
-        keyCode: 13,
-        which: 13,
-        bubbles: true,
-        cancelable: true
-      }));
-      
-      await new Promise(resolve => setTimeout(resolve, 200));
-    } else {
-      // Angular Material 按钮需要先 focus
-      button.focus();
-      const clickDelay = (${JSON.stringify(modelId)} === 'doubao' || ${JSON.stringify(modelId)} === 'qwen' || ${JSON.stringify(modelId)} === 'deepseek') ? 500 : 50;
-      await new Promise(resolve => setTimeout(resolve, clickDelay));
-      button.click();
-
-      await new Promise(resolve => setTimeout(resolve, 200));
+    // 输入框里确实要有东西才谈得上发送：空输入时点击/Enter 都是 no-op，
+    // 而空输入又会被误判为"提交后已清空"，必须先拦下。
+    if (!normalizeText(readCurrentInputValue())) {
+      return { success: false, error: '注入后输入框内容为空，发送中止' };
     }
 
-    ${verifySubmission ? `// 附件请求只提交一次；输入区清空后才确认提交，避免 Enter 未生效却开始采集。
-    const submissionDeadline = Date.now() + 5000;
-    while (true) {
-      let currentInput = textarea.isConnected ? textarea : null;
-      if (!currentInput) {
-        for (const selector of ${JSON.stringify(selectors.textarea)}) {
-          currentInput = Array.from(document.querySelectorAll(selector)).find(isElementVisible);
-          if (currentInput) break;
+    const initialHref = location.href;
+
+    function readElValue(el) {
+      try {
+        if (el && el.value !== undefined) return el.value;
+      } catch (e) {}
+      return el ? (el.innerText || el.textContent || '') : '';
+    }
+
+    function freshInput() {
+      if (textarea && textarea.isConnected) return textarea;
+      for (const selector of ${JSON.stringify(selectors.textarea)}) {
+        const hit = Array.from(document.querySelectorAll(selector)).find(isElementVisible);
+        if (hit) return hit;
+      }
+      return null;
+    }
+
+    function freshButton() {
+      for (const selector of ${JSON.stringify(selectors.sendButton)}) {
+        for (const btn of document.querySelectorAll(selector)) {
+          const isVisible = btn.offsetParent !== null && btn.offsetWidth > 0 && btn.offsetHeight > 0;
+          const isEnabled = !btn.disabled && btn.getAttribute('aria-disabled') !== 'true';
+          if (isVisible && isEnabled) return btn;
         }
       }
-      if (currentInput && !normalizeText(currentInput.value !== undefined ? currentInput.value : currentInput.innerText || currentInput.textContent)) break;
-      if (Date.now() >= submissionDeadline) return { success: false, error: '已尝试发送，但未确认输入框清空，请查看生成网页；不会自动重发' };
-      await new Promise(resolve => setTimeout(resolve, 200));
-    }` : ''}
-    return { success: true, method: button ? 'button' : 'enter' };
+      return null;
+    }
+
+    // 提交生效信号：输入框清空（各平台发送后均清空输入区）或 SPA 跳出了新会话地址
+    function isSubmitted() {
+      const el = freshInput();
+      if (!el) return false;
+      if (!normalizeText(readElValue(el))) return true;
+      return location.href !== initialHref;
+    }
+
+    async function dispatchEnter(el) {
+      el.focus();
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 10));
+      el.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 10));
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    }
+
+    async function attemptSend() {
+      const input = freshInput();
+      if (!input) return { acted: false, reason: 'no-input' };
+      if (!normalizeText(readElValue(input))) return { acted: false, reason: 'input-empty' };
+      const btn = freshButton();
+      if (btn) {
+        // Angular Material 按钮需要先 focus
+        btn.focus();
+        const clickDelay = (${JSON.stringify(modelId)} === 'doubao' || ${JSON.stringify(modelId)} === 'qwen' || ${JSON.stringify(modelId)} === 'deepseek') ? 500 : 50;
+        await new Promise(resolve => setTimeout(resolve, clickDelay));
+        // clickDelay 期间节点可能已被重渲染替换，过期节点点击无效 → 交给确认重试兜底
+        if (!btn.isConnected) return { acted: false, reason: 'button-detached' };
+        btn.click();
+        return { acted: true, method: 'button' };
+      }
+      await dispatchEnter(input);
+      return { acted: true, method: 'enter' };
+    }
+
+    async function awaitSubmission(timeoutMs) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (isSubmitted()) return true;
+        await new Promise(resolve => setTimeout(resolve, 150));
+      }
+      return isSubmitted();
+    }
+
+    let result = await attemptSend();
+    // 2026-11 实测：webview 内 Angular/受控组件收敛存在秒级延迟
+    //（free 面板 gemini 清空输入耗时 ~2.5s，quick 同页面仅 0.4s），
+    // 确认窗口必须留出余量；两次尝试各 4s，失败总耗时封顶 ~9s。
+    let confirmed = result.acted ? await awaitSubmission(4000) : false;
+    let retried = false;
+    if (!confirmed) {
+      retried = true;
+      result = await attemptSend();
+      if (result.acted) confirmed = await awaitSubmission(4000);
+    }
+
+    if (!confirmed) {
+      return { success: false, error: '已尝试发送，但未确认输入框清空，请查看生成网页；不会继续重发' };
+    }
+    return { success: true, method: result.method || (retried ? 'retry' : 'button'), retried };
   `
 }
 
@@ -1245,14 +1287,15 @@ export function generateSendMessageScript(
   modelId: string,
   selectors: ModelSelector,
   attachmentFileName?: string,
-  verifySubmission?: boolean
+  /** @deprecated 发送确认现对所有路径强制开启，参数保留仅为兼容既有调用签名 */
+  _verifySubmission?: boolean
 ): string {
   const findTextarea = buildFindTextareaScript(selectors)
   const contentEditableInput = buildContentEditableInputScript(message)
   const textareaInput = buildTextareaInputScript(message, modelId)
-  const findButton = buildFindSendButtonScript(selectors)
-  // 附件场景历来强制确认输入框清空；verifySubmission 允许调用方（如后台 agent 任务）显式开启同一校验。
-  const simulateEnter = buildSimulateEnterKeyScript(modelId, selectors, verifySubmission ?? !!attachmentFileName)
+  // 提交确认 + 新鲜节点重试对所有发送路径强制开启（原仅附件/后台任务开启）。
+  // 发送按钮在动作脚本内重新查询（快照节点易被 React 重渲染替换），此处不再预查。
+  const simulateEnter = buildSimulateEnterKeyScript(modelId, selectors)
 
   return `
     (async function() {
@@ -1324,7 +1367,6 @@ export function generateSendMessageScript(
           await new Promise(resolve => setTimeout(resolve, 200));
         }` : ''}
         
-        ${findButton}
         ${simulateEnter}
         
       } catch (error) {
@@ -2224,7 +2266,7 @@ export function generateGetLatestResponseScript(selectors: ModelSelector, assist
         const seen = new Set();
         for (const el of allMatches) {
           if (!el || seen.has(el)) continue;
-          if (${assistantOnly} && el.closest('textarea,input,[contenteditable="true"],[data-message-author-role="user"],[data-role="user"],[data-testid="user-message"],user-query,.user-query')) continue;
+          if (${assistantOnly} && el.closest('textarea,input,[contenteditable="true"],[data-message-author-role="user"],[data-role="user"],[data-testid="user-message"],[data-testid="send_message"],user-query,.user-query')) continue;
           seen.add(el);
           unique.push(el);
         }
@@ -2310,9 +2352,19 @@ export function generateGetLatestResponseScript(selectors: ModelSelector, assist
               cur = cur.parentElement;
               steps++;
               if (!cur) break;
+              // 2026-11 实测修正：用户气泡与 AI 回复共用 .md-box-root/[data-streaming] 渲染内核。
+              // 原实现把用户块计入块数，第一轮对话时 2 块（用户+AI）立即使容器判定成立，
+              // 容器一路吞并用户提问。对策：①含用户消息（send_message）的祖先即视为越界，
+              // 停止上爬；②块计数只统计 AI 侧（不在 send_message 子树内）。
+              try {
+                if (cur.querySelector && cur.querySelector('[data-testid="send_message"]')) break;
+              } catch {}
               let blockCount = 0;
               try {
-                blockCount = cur.querySelectorAll(blockSel).length;
+                for (const blk of cur.querySelectorAll(blockSel)) {
+                  if (blk.closest && blk.closest('[data-testid="send_message"]')) continue;
+                  blockCount++;
+                }
               } catch {
                 blockCount = 0;
               }
