@@ -32,6 +32,7 @@ module.exports = {
         'out/',
         'dist/',
         '*.config.js',
-        '*.config.ts'
+        '*.config.ts',
+        'src/main/vendor/'
     ]
 }

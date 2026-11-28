@@ -339,6 +339,28 @@ export function openBrowserWindowInternal(url: string): void {
     })
 }
 
+/**
+ * Webview 类型注册表：AI 平台面板（默认，未注册即视为 ai）与浏览器型面板（browser）的
+ * 外链行为完全不同——AI 面板外链必须去系统浏览器（站点登录态/跳出语义），
+ * 浏览器型面板是用户主动浏览的容器，外链必须留在面板内部导航。
+ * 渲染层在拿到 webContentsId 后经 `webview:register-type` 登记；webContents 销毁时自动清理。
+ */
+export type WebviewKind = 'ai' | 'browser'
+
+const webviewKindRegistry = new Map<number, WebviewKind>()
+
+export function registerWebviewKind(webContentsId: number, kind: WebviewKind): void {
+    webviewKindRegistry.set(webContentsId, kind)
+}
+
+export function unregisterWebviewKind(webContentsId: number): void {
+    webviewKindRegistry.delete(webContentsId)
+}
+
+export function getWebviewKind(webContentsId: number): WebviewKind {
+    return webviewKindRegistry.get(webContentsId) ?? 'ai'
+}
+
 export function getWebviewClickInterceptorScript(): string {
     return `
     (function() {
@@ -351,8 +373,10 @@ export function getWebviewClickInterceptorScript(): string {
           try { console.log('__MM_LOG__:' + msg); } catch {}
         }
 
-        function openUrl(url) {
-          try { console.log('__OPEN_LINK__:' + url); } catch {}
+        function openUrl(url, blank) {
+          // blank=1 表示用户点了 target=_blank 链接（或由弹出窗口链路转发），
+          // 浏览器型面板据此决定"当前标签导航 vs 新开面板内标签"。
+          try { console.log('__OPEN_LINK__:' + (blank ? '1|' : '0|') + url); } catch {}
         }
 
         function getExternalHttpUrl(url) {
@@ -395,7 +419,7 @@ export function getWebviewClickInterceptorScript(): string {
             if (externalUrl) {
               e.preventDefault();
               e.stopPropagation();
-              openUrl(externalUrl);
+              openUrl(externalUrl, link.target === '_blank');
             }
           }
         }
@@ -842,6 +866,7 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
     }, 3000)
     webContents.once('destroyed', () => {
         clearTimeout(attachTimer)
+        unregisterWebviewKind(webContents.id)
         if (authCaptureTimer) {
             clearTimeout(authCaptureTimer)
             authCaptureTimer = null
@@ -858,13 +883,28 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             return
         }
         if (message.startsWith('__OPEN_LINK__:')) {
-            const url = message.substring(14)
+            // 格式：`1|url`（target=_blank）或 `0|url`（普通链接）；旧格式无前缀时按普通链接处理
+            const payload = message.substring(14)
+            const sepIdx = payload.indexOf('|')
+            const isBlankTarget = sepIdx > 0 && payload.charAt(0) === '1'
+            const url = sepIdx > 0 ? payload.substring(sepIdx + 1) : payload
             console.log('[Webview]', webContents.id, 'open link:', logUrlHost(url))
 
             // 登录/认证 URL 应留在 webview 内，确保 persist:shared session 共享
             if (isGoogleAuthUrl(url, true)) {
                 console.log('[Main] Auth URL detected, navigating webview internally:', logUrlHost(url))
                 void webContents.loadURL(url)
+            } else if (getWebviewKind(webContents.id) === 'browser') {
+                // 浏览器型面板：外链不再送系统浏览器，转发给渲染层按面板内标签语义处理
+                // （target=_blank → 面板内新开标签；普通链接 → 当前标签内导航）。
+                const owner = BrowserWindow.fromWebContents(webContents.hostWebContents ?? webContents) || mainWindow
+                if (owner && !owner.isDestroyed()) {
+                    owner.webContents.send('webview:open-link-internal', {
+                        wcId: webContents.id,
+                        url,
+                        newTab: isBlankTarget
+                    })
+                }
             } else {
                 openBrowserWindowInternal(url)
             }
@@ -945,6 +985,20 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             setImmediate(() => {
                 void webContents.loadURL(details.url)
             })
+            return { action: 'deny' }
+        }
+
+        // 浏览器型面板：window.open / target=_blank 弹窗转面板内新开标签（渲染层路由），
+        // 与点击拦截器的 __OPEN_LINK__ 浏览器分支保持同一语义。
+        if (getWebviewKind(webContents.id) === 'browser') {
+            const owner = BrowserWindow.fromWebContents(webContents.hostWebContents ?? webContents) || mainWindow
+            if (owner && !owner.isDestroyed()) {
+                owner.webContents.send('webview:open-link-internal', {
+                    wcId: webContents.id,
+                    url: details.url,
+                    newTab: true
+                })
+            }
             return { action: 'deny' }
         }
 
@@ -1177,7 +1231,8 @@ function executeNoteCapture(
     owner: BrowserWindow,
     params: Electron.ContextMenuParams,
     selectedText: string,
-    mode: 'annotate' | 'excerpt'
+    mode: 'annotate' | 'excerpt',
+    targetPaneId?: string
 ): void {
     const captureScript = generateNoteCaptureScript()
     const capture = async (): Promise<unknown> => {
@@ -1225,6 +1280,7 @@ function executeNoteCapture(
             mode,
             annotationId: mode === 'annotate' ? randomUUID() : undefined,
             webContentsId: wc.id,
+            ...(targetPaneId ? { targetPaneId } : {}),
             platform: platformNames[parsed.hostname] || parsed.hostname,
             title: capture.title || parsed.hostname,
             url,
@@ -1372,7 +1428,9 @@ function setupContextMenu(wc: Electron.WebContents): void {
             x,
             y,
             wcId: wc.id,
-            items
+            items,
+            selectionText: selectedText || undefined,
+            pageURL: params.pageURL || undefined
         })
     })
 
@@ -1384,7 +1442,7 @@ function setupContextMenu(wc: Electron.WebContents): void {
 export async function handleWebviewContextMenuAction(
     wcId: number,
     actionKey: string,
-    _data?: unknown
+    data?: unknown
 ): Promise<{ success: boolean; error?: string }> {
     const cached = pendingContextMenus.get(wcId)
     if (!cached) {
@@ -1395,6 +1453,12 @@ export async function handleWebviewContextMenuAction(
         pendingContextMenus.delete(wcId)
         return { success: false, error: '目标窗口已销毁' }
     }
+    // 自由工作台伴读路由（Phase 2a 透传底座）：渲染层可随菜单动作传入目标 paneId，
+    // 主进程只做形态校验并随事件透传给宿主渲染层；缺省（未传/非法）保持旧单槽路由。
+    const targetPaneId =
+        data && typeof data === 'object' && typeof (data as { targetPaneId?: unknown }).targetPaneId === 'string'
+            ? ((data as { targetPaneId: string }).targetPaneId.trim() || undefined)
+            : undefined
 
     try {
         switch (actionKey) {
@@ -1445,7 +1509,8 @@ export async function handleWebviewContextMenuAction(
                         text: selectedText,
                         url: params.pageURL,
                         title: wc.getTitle(),
-                        webContentsId: wc.id
+                        webContentsId: wc.id,
+                        ...(targetPaneId ? { targetPaneId } : {})
                     })
                 }
                 break
@@ -1453,7 +1518,7 @@ export async function handleWebviewContextMenuAction(
             case 'annotate':
             case 'excerpt': {
                 if (selectedText) {
-                    executeNoteCapture(wc, owner, params, selectedText, actionKey)
+                    executeNoteCapture(wc, owner, params, selectedText, actionKey, targetPaneId)
                 }
                 break
             }
@@ -1461,9 +1526,9 @@ export async function handleWebviewContextMenuAction(
                 if (selectedText) {
                     showAndFocusWindow(owner)
                     if (owner === quickWindow) {
-                        owner.webContents.send('quick:ask-sidebar', { text: selectedText, wcId: wc.id })
+                        owner.webContents.send('quick:ask-sidebar', { text: selectedText, wcId: wc.id, ...(targetPaneId ? { targetPaneId } : {}) })
                     } else {
-                        owner.webContents.send('main:ask-sidebar', { text: selectedText, wcId: wc.id })
+                        owner.webContents.send('main:ask-sidebar', { text: selectedText, wcId: wc.id, ...(targetPaneId ? { targetPaneId } : {}) })
                     }
                 }
                 break

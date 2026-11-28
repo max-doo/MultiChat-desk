@@ -9,6 +9,15 @@
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "strict": true,
+        "baseUrl": ".",
+    "paths": {
+      "@genoffice/docx-engine": ["src/main/officeEdit/genoffice-engine.d.ts"],
+      "@genoffice/pptx-engine/custgeom": ["src/main/vendor/genoffice/pptx-engine/custgeom.ts"],
+      "@genoffice/pptx-engine/chart-workbook": ["src/main/vendor/genoffice/pptx-engine/chart-workbook.ts"],
+      "@genoffice/pptx-engine/dgm-hier": ["src/main/vendor/genoffice/pptx-engine/dgm-hier.ts"],
+      "@genoffice/zip-gate": ["src/main/vendor/genoffice/zip-gate/src/index.ts"],
+      "@genoffice/agent-core/redact-range": ["src/main/vendor/genoffice/agent-core/redact-range.ts"]
+    },
     "types": ["electron-vite/node"],
     "outDir": "./out"
   },
@@ -18,6 +27,9 @@
     "src/preload/**/*",
     "src/cli/**/*",
     "src/shared/**/*"
+  ],
+  "exclude": [
+    "src/main/vendor"
   ]
 }
 

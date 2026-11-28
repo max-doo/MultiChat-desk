@@ -10,7 +10,7 @@ import { stat, readFile, writeFile, mkdtemp, rm, rename } from 'fs/promises'
 import { tmpdir } from 'os'
 import { randomUUID } from 'crypto'
 import type Store from 'electron-store'
-import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText, openDiagnosticsWindow, registerQuickPrimaryWebview, setQuickSidebarExpanded, setMainWindowDualAiMinWidth, handleWebviewContextMenuAction, setNoteManager } from './webviewManager'
+import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText, openDiagnosticsWindow, registerQuickPrimaryWebview, setQuickSidebarExpanded, setMainWindowDualAiMinWidth, handleWebviewContextMenuAction, setNoteManager, registerWebviewKind, unregisterWebviewKind, type WebviewKind } from './webviewManager'
 import type { WebviewContextMenuActionRequest } from '../shared/types/contextMenu'
 import { broadcastStateChange } from './stateBus'
 import { HistoryManager, normalizeHistory } from './api/historyManager'
@@ -40,6 +40,12 @@ import { authStateService } from './services/AuthStateService'
 import { checkForUpdate, getUpdateState } from './updater/checker'
 import { getSelectionToolbarEnabled, setSelectionToolbarEnabled } from './selectionToolbarManager'
 import { getCliStatus, dismissCliHint, addCliDirToPath, openCliLocation } from './cliIntegration'
+import {
+    openOfficeEditSession,
+    saveOfficeEditSession,
+    closeOfficeEditSession
+} from './officeEdit/officeEditSessionService'
+import type { OfficeEditSaveInput } from '../shared/types/officeEdit'
 import { registerBatchDownload, awaitImageDownloadResult } from './services/ImageDownloadService'
 import {
     selectFolder as workbenchSelectFolder,
@@ -79,7 +85,13 @@ import {
   activateWorkspace as workbenchActivateWorkspace,
   closeWorkspace as workbenchCloseWorkspace,
   getActiveWorkspaceRoot as workbenchGetActiveWorkspaceRoot,
-  assertActiveWorkspace,
+  assertWorkspaceAccessible,
+  activateWorkspaceOwner as workbenchActivateWorkspaceOwner,
+  releaseWorkspaceOwner as workbenchReleaseWorkspaceOwner,
+  touchWorkspaceOwner as workbenchTouchWorkspaceOwner,
+  listWorkspaceRegistrations as workbenchListWorkspaceRegistrations,
+  isWorkspaceRegistered as workbenchIsWorkspaceRegistered,
+  registerWorkspaceTeardownHook,
   statFile as workbenchStatFile,
   isAuthorizedWorkspaceRoot,
   authorizeWorkspaceRoot,
@@ -113,7 +125,9 @@ import {
     listWorkspaceAnnotations
 } from './services/conversationDocumentService'
 import { AgentSessionService } from './services/AgentSessionService'
+import { TerminalService } from './services/TerminalService'
 import type { AgentEditorContext } from '../shared/types/agentRuntime'
+import type { TerminalCreateOptions } from '../shared/types/terminal'
 import { convertPptx as convertPptxDocument, readConvertedPdfRange } from './services/pptxConvertService'
 import { getBundledSkillsRoot } from './services/bundledSkills'
 import { LegacyMigrationService } from './services/legacyMigrationService'
@@ -133,6 +147,8 @@ import type {
     EnsureDocumentInput
 } from '../shared/types/annotations'
 import type { WorkbenchNodeType } from '../shared/types/workbench'
+import { LEGACY_WORKBENCH_OWNER } from '../shared/types/workspaceScope'
+import { workspaceRootHash } from '../shared/utils/workspaceRootHash'
 import {
     getStatus as gitGetStatus,
     commit as gitCommit,
@@ -176,6 +192,8 @@ export async function registerIpcHandlers(
     const agentSessionService = new AgentSessionService(store, () => getMainWindow()?.webContents ?? null)
     await agentSessionService.init()
     app.once('will-quit', () => agentSessionService.dispose())
+    const terminalService = new TerminalService()
+    app.once('will-quit', () => terminalService.dispose())
     let customMaximizeState: {
         windowId: number
         restoreBounds: Electron.Rectangle
@@ -387,6 +405,24 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('webview:execute-contextmenu-action', async (_event, args: WebviewContextMenuActionRequest) => {
         return await handleWebviewContextMenuAction(args.wcId, args.actionKey, args.data)
+    })
+
+    // 浏览器型 webview 登记：自由工作台 web 面板在拿到 webContentsId 后声明类型，
+    // 主进程按类型路由外链（ai=系统浏览器；browser=面板内导航/新开标签）。
+    // 仅允许登记为 browser 或回退 ai，webContents 销毁时 webviewManager 侧自动清理注册表。
+    ipcMain.handle('webview:register-type', async (_event, args: { wcId: number; kind: WebviewKind }) => {
+        if (!args || typeof args.wcId !== 'number' || args.wcId <= 0) {
+            return { success: false, error: 'invalid wcId' }
+        }
+        if (args.kind !== 'ai' && args.kind !== 'browser') {
+            return { success: false, error: 'invalid kind' }
+        }
+        if (args.kind === 'browser') {
+            registerWebviewKind(args.wcId, 'browser')
+        } else {
+            unregisterWebviewKind(args.wcId)
+        }
+        return { success: true }
     })
 
     ipcMain.handle('perform-contextmenu-action', async (_event, args: { wcId: number, action: 'copy' | 'paste' | 'save-image', data?: { url?: string } }) => {
@@ -848,6 +884,9 @@ export async function registerIpcHandlers(
 
     const noteManager = new NoteManager(store)
     setNoteManager(noteManager)
+    // 工作区引用计数归零时的统一回收点：noteManager 的工作区级缓存（导图 watcher/
+    // 扫描缓存/改名重连索引）随最后一个 owner 注销而释放。
+    registerWorkspaceTeardownHook((workspaceRoot) => noteManager.releaseWorkspace(workspaceRoot))
     // 每个窗口仅保留最近一次采集，启动/创建时取走；窗口释放后可随之回收。
     const capturedSources = new WeakMap<Electron.WebContents, NoteConversation>()
     const takeMindmapSource = async (sender: Electron.WebContents, conversationId: string): Promise<NoteConversation> => {
@@ -1982,14 +2021,14 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('workbench:get-settings', async (_event, payload: { workspaceRoot: string }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             return { success: true, data: await workbenchGetWorkspaceSettings(payload.workspaceRoot) }
         } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
     })
 
     ipcMain.handle('workbench:set-settings', async (_event, payload: { workspaceRoot: string; settings: { conversationDir: string } }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             if (legacyMigration.isActive()) {
                 const summary = await legacyMigration.pendingSummary()
                 if (rootKeyOf(payload.workspaceRoot) === rootKeyOf(summary.defaultWorkspacePath)) {
@@ -2002,11 +2041,10 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('workbench:activate-workspace', async (_event, payload: { workspaceRoot: string }) => {
         try {
-            const prevRoot = workbenchGetActiveWorkspaceRoot()
+            // 服务层内部已改为"多根并存 + legacy owner 单一持有"语义：
+            // 不再整体关闭上一个工作区，只释放 legacy owner 的旧引用；
+            // noteManager 等工作区资源由注册池归零时统一回收，不再在此手动释放。
             const data = await workbenchActivateWorkspace(store, payload.workspaceRoot)
-            if (prevRoot && rootKeyOf(prevRoot) !== rootKeyOf(data.activeWorkspaceRoot)) {
-                noteManager.releaseWorkspace(prevRoot)
-            }
             return { success: true, data }
         }
         catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
@@ -2015,22 +2053,72 @@ export async function registerIpcHandlers(
     ipcMain.handle('workbench:close-workspace', async (_event, payload: { workspaceRoot: string; generation: number }) => {
         try {
             const data = await workbenchCloseWorkspace(store, payload.workspaceRoot, payload.generation)
-            noteManager.releaseWorkspace(payload.workspaceRoot)
             return { success: true, data }
         }
         catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
     })
 
+    // ------------------------------------------------------------------
+    // 多工作区注册池 IPC（Phase 2a）
+    // ownerId 由前端按 paneId 传入；不传时归入 legacy owner（单工作区语义）。
+    // webContentsId 从 event.sender 取得——渲染层无法伪造，销毁时按它兜底清理。
+    // ------------------------------------------------------------------
+    const resolveOwnerId = (value: unknown): string =>
+        typeof value === 'string' && value.trim() ? value.trim() : LEGACY_WORKBENCH_OWNER
+
+    ipcMain.handle('workbench:workspace-activate', async (event, payload: { workspaceRoot: string; ownerId?: string }) => {
+        try {
+            const ownerId = resolveOwnerId(payload?.ownerId)
+            const result = await workbenchActivateWorkspaceOwner(payload?.workspaceRoot, ownerId, event.sender.id)
+            return {
+                success: true,
+                data: {
+                    workspaceRoot: result.workspaceRoot,
+                    rootHash: workspaceRootHash(result.workspaceRoot),
+                    owners: result.owners
+                }
+            }
+        } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
+    })
+
+    ipcMain.handle('workbench:workspace-release', async (_event, payload: { workspaceRoot: string; ownerId?: string }) => {
+        try {
+            const ownerId = resolveOwnerId(payload?.ownerId)
+            const result = workbenchReleaseWorkspaceOwner(payload?.workspaceRoot, ownerId)
+            return { success: true, data: result }
+        } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
+    })
+
+    // 聚焦/活跃时间刷新：下载落盘按"最近活跃工作区"推断，Phase 2b 面板聚焦时调用。
+    ipcMain.handle('workbench:workspace-touch', (_event, payload: { workspaceRoot: string; ownerId?: string }) => {
+        try {
+            workbenchTouchWorkspaceOwner(payload?.workspaceRoot, payload?.ownerId ? resolveOwnerId(payload.ownerId) : undefined)
+            return { success: true }
+        } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
+    })
+
+    ipcMain.handle('workbench:workspace-list-active', () => {
+        try {
+            const data = workbenchListWorkspaceRegistrations().map((registration) => ({
+                workspaceRoot: registration.root,
+                rootHash: workspaceRootHash(registration.root),
+                owners: [...registration.owners],
+                lastActiveAt: registration.lastActiveAt
+            }))
+            return { success: true, data }
+        } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
+    })
+
     ipcMain.handle('annotations:list-document', async (_event, payload: { workspaceRoot: string; relativePath: string }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             return { success: true, data: (await listDocumentAnnotationsWithRecovery(payload)).annotations }
         } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
     })
 
     ipcMain.handle('annotations:list-workspace', async (_event, payload: { workspaceRoot: string }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             return { success: true, data: await listWorkspaceAnnotations(store, payload.workspaceRoot) }
         } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
     })
@@ -2048,7 +2136,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('annotations:upsert-document', async (_event, payload: { workspaceRoot: string; relativePath: string; annotation: Annotation }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await upsertDocumentAnnotation(payload, payload.annotation)
             broadcastAnnotations({ scope: 'document', workspaceRoot: payload.workspaceRoot, relativePath: payload.relativePath })
             return { success: true, data }
@@ -2057,7 +2145,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('annotations:create-document', async (_event, payload: { workspaceRoot: string; relativePath: string; annotation: Annotation }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await createDocumentAnnotation(payload, payload.annotation)
             broadcastAnnotations({ scope: 'document', workspaceRoot: payload.workspaceRoot, relativePath: payload.relativePath })
             return { success: true, data }
@@ -2072,7 +2160,7 @@ export async function registerIpcHandlers(
         baseUpdatedAt: number
     }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await updateDocumentAnnotationComment(
                 payload,
                 payload.id,
@@ -2093,7 +2181,7 @@ export async function registerIpcHandlers(
         baseAnchorRevision: number
     }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await reanchorDocumentAnnotation(
                 payload,
                 payload.id,
@@ -2137,7 +2225,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('annotations:delete-document', async (_event, payload: { workspaceRoot: string; relativePath: string; id: string }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             await deleteDocumentAnnotation(payload, payload.id)
             broadcastAnnotations({ scope: 'document', workspaceRoot: payload.workspaceRoot, relativePath: payload.relativePath })
             return { success: true }
@@ -2150,7 +2238,7 @@ export async function registerIpcHandlers(
         resolutions: DocumentResolution[]
     }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await reconcileDocumentAnnotations(payload, payload.resolutions)
             if (data.applied.length) {
                 broadcastAnnotations({
@@ -2293,7 +2381,7 @@ export async function registerIpcHandlers(
     ipcMain.handle('workbench:read-tree', async (_event, payload: string | { workspaceRoot: string }) => {
         try {
             const workspaceRoot = typeof payload === 'string' ? payload : payload?.workspaceRoot
-            assertActiveWorkspace(workspaceRoot)
+            assertWorkspaceAccessible(workspaceRoot)
             const data = await workbenchReadTree(workspaceRoot)
             return { success: true, data }
         } catch (err: unknown) {
@@ -2306,7 +2394,7 @@ export async function registerIpcHandlers(
         try {
             const workspaceRoot = typeof payload === 'string' ? payload : payload?.workspaceRoot
             const relativePath = typeof payload === 'string' ? relPath! : payload?.relativePath
-            assertActiveWorkspace(workspaceRoot)
+            assertWorkspaceAccessible(workspaceRoot)
             const data = await workbenchReadFile(workspaceRoot, relativePath)
             return { success: true, data }
         } catch (err: unknown) {
@@ -2318,7 +2406,7 @@ export async function registerIpcHandlers(
     // PDF 按需分段：PDF.js 通过 PDFDataRangeTransport 拉取小段，避免完整字节常驻宿主堆。
     ipcMain.handle('workbench:read-pdf-range', async (_event, payload: { workspaceRoot: string; relativePath: string; start: number; end: number }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await workbenchReadPdfRange(
                 payload.workspaceRoot,
                 payload.relativePath,
@@ -2336,7 +2424,7 @@ export async function registerIpcHandlers(
     // 10MB 上限与格式白名单在 service 内校验，渲染层解析完成后不把 buffer 放进全局 store。
     ipcMain.handle('workbench:read-office-bytes', async (_event, payload: { workspaceRoot: string; relativePath: string }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await workbenchReadOfficeBytes(payload.workspaceRoot, payload.relativePath)
             return { success: true, data }
         } catch (err: unknown) {
@@ -2345,11 +2433,43 @@ export async function registerIpcHandlers(
         }
     })
 
+    // .docx 编辑会话（impl-plan 第 6 节）：open 合一 parse+探测，引擎计算在 office worker 线程。
+    ipcMain.handle('officeedit:open', async (_event, payload: { workspaceRoot: string; relativePath: string }) => {
+        try {
+            assertWorkspaceAccessible(payload.workspaceRoot)
+            const data = await openOfficeEditSession(payload.workspaceRoot, payload.relativePath)
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('officeedit:save', async (_event, payload: OfficeEditSaveInput) => {
+        try {
+            assertWorkspaceAccessible(payload.workspaceRoot)
+            const data = await saveOfficeEditSession(payload)
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('officeedit:close', async (_event, payload: { workspaceRoot: string; sessionId: string }) => {
+        try {
+            const data = await closeOfficeEditSession(payload.sessionId, payload.workspaceRoot)
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
     // PPTX 高保真转换：本机 Office/WPS/LibreOffice 后台转 PDF，产物落在 userData 缓存目录，
     // 按 路径指纹 命中缓存；转换是秒级长任务，渲染层在内容预览之上静默等待完成。
     ipcMain.handle('workbench:convert-pptx', async (_event, payload: { workspaceRoot: string; relativePath: string }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await convertPptxDocument(payload.workspaceRoot, payload.relativePath)
             return { success: true, data }
         } catch (err: unknown) {
@@ -2359,7 +2479,7 @@ export async function registerIpcHandlers(
     })
 
     // 转换产物 PDF 的分段读取：路径合法性（必须在缓存目录内）在 service 内校验，
-    // 不走工作区 assertActiveWorkspace——缓存不在工作区里。
+    // 不走工作区 assertWorkspaceAccessible——缓存不在工作区里。
     ipcMain.handle('workbench:read-pptx-pdf-range', async (_event, payload: { pdfPath: string; start: number; end: number }) => {
         try {
             const data = await readConvertedPdfRange(payload.pdfPath, payload.start, payload.end)
@@ -2375,7 +2495,7 @@ export async function registerIpcHandlers(
             const workspaceRoot = typeof payload === 'string' ? payload : payload?.workspaceRoot
             const relativePath = typeof payload === 'string' ? relPath! : payload?.relativePath
             const content = typeof payload === 'string' ? text! : payload?.content
-            assertActiveWorkspace(workspaceRoot)
+            assertWorkspaceAccessible(workspaceRoot)
             const data = await workbenchWriteFile(workspaceRoot, relativePath, content ?? '')
             // 保存后同步绑定指纹：外部改名判定要用最新的 size/mtime 与哈希。
             // 不广播 notes:changed：快照没变，没必要让导图面板跟着每次自动保存重载。
@@ -2392,7 +2512,7 @@ export async function registerIpcHandlers(
         try {
             const owner = BrowserWindow.fromWebContents(event.sender)
             if (!owner) return { success: false, error: '找不到当前窗口' }
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const result = await dialog.showSaveDialog(owner, {
                 title: payload.title ?? '另存为',
                 defaultPath: join(payload.workspaceRoot, payload.defaultFileName),
@@ -2484,7 +2604,7 @@ export async function registerIpcHandlers(
             const workspaceRoot = typeof payload === 'string' ? payload : payload?.workspaceRoot
             const relativePath = typeof payload === 'string' ? relPath! : payload?.relativePath
             const type = (typeof payload === 'string' ? nodeType : payload?.type) ?? 'file'
-            assertActiveWorkspace(workspaceRoot)
+            assertWorkspaceAccessible(workspaceRoot)
             const data = await workbenchCreateNode(workspaceRoot, relativePath, type)
             return { success: true, data }
         } catch (err: unknown) {
@@ -2498,7 +2618,7 @@ export async function registerIpcHandlers(
             const workspaceRoot = typeof payload === 'string' ? payload : payload?.workspaceRoot
             const oldRelativePath = typeof payload === 'string' ? oldPath! : payload?.oldRelativePath
             const newRelativePath = typeof payload === 'string' ? newPath! : payload?.newRelativePath
-            assertActiveWorkspace(workspaceRoot)
+            assertWorkspaceAccessible(workspaceRoot)
             await workbenchRenameNode(workspaceRoot, oldRelativePath, newRelativePath)
             await rekeyDocumentAnnotations(workspaceRoot, oldRelativePath, newRelativePath)
                 .catch(error => console.warn('[Annotations] 文档改名迁移失败:', error))
@@ -2517,7 +2637,7 @@ export async function registerIpcHandlers(
         try {
             const workspaceRoot = typeof payload === 'string' ? payload : payload?.workspaceRoot
             const relativePath = typeof payload === 'string' ? relPath! : payload?.relativePath
-            assertActiveWorkspace(workspaceRoot)
+            assertWorkspaceAccessible(workspaceRoot)
             await workbenchDeleteNode(workspaceRoot, relativePath)
             await removeDocumentAnnotations(workspaceRoot, relativePath)
                 .catch(error => console.warn('[Annotations] 文档标注清理失败:', error))
@@ -2534,7 +2654,7 @@ export async function registerIpcHandlers(
         try {
             const workspaceRoot = typeof payload === 'string' ? payload : payload?.workspaceRoot
             const query = typeof payload === 'string' ? q! : payload?.query
-            assertActiveWorkspace(workspaceRoot)
+            assertWorkspaceAccessible(workspaceRoot)
             const data = await workbenchSearch(workspaceRoot, query ?? '')
             return { success: true, data }
         } catch (err: unknown) {
@@ -2546,7 +2666,7 @@ export async function registerIpcHandlers(
     ipcMain.handle('workbench:get-workspace-tags', async (_event, payload: string | { workspaceRoot: string }) => {
         try {
             const workspaceRoot = typeof payload === 'string' ? payload : payload?.workspaceRoot
-            assertActiveWorkspace(workspaceRoot)
+            assertWorkspaceAccessible(workspaceRoot)
             const data = await workbenchGetWorkspaceTags(workspaceRoot)
             return { success: true, data }
         } catch (err: unknown) {
@@ -2557,7 +2677,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('workbench:extract-file-tags', async (_event, payload: { workspaceRoot: string; relativePath: string; content?: string }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await workbenchExtractFileTags(payload.workspaceRoot, payload.relativePath, payload.content)
             return { success: true, data }
         } catch (err: unknown) {
@@ -2569,7 +2689,7 @@ export async function registerIpcHandlers(
     ipcMain.handle('workbench:get-workspace-links', async (_event, payload: string | { workspaceRoot: string }) => {
         try {
             const workspaceRoot = typeof payload === 'string' ? payload : payload?.workspaceRoot
-            assertActiveWorkspace(workspaceRoot)
+            assertWorkspaceAccessible(workspaceRoot)
             const data = await workbenchGetWorkspaceLinks(workspaceRoot)
             return { success: true, data }
         } catch (err: unknown) {
@@ -2580,7 +2700,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('workbench:extract-file-links', async (_event, payload: { workspaceRoot: string; relativePath: string; content?: string }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await workbenchExtractFileLinks(payload.workspaceRoot, payload.relativePath, payload.content)
             return { success: true, data }
         } catch (err: unknown) {
@@ -2615,7 +2735,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('workbench:copy-to-clipboard', async (_event, payload: { workspaceRoot: string; relativePaths: string[]; move?: boolean }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await workbenchCopyNodesToClipboard(payload.workspaceRoot, payload.relativePaths, { move: payload.move === true })
             return { success: true, data }
         } catch (err: unknown) {
@@ -2649,7 +2769,7 @@ export async function registerIpcHandlers(
     // 文件已落盘再改绑定；旁路迁移失败不回滚移动，避免用户文件状态不一致。
     ipcMain.handle('workbench:move-external-paths', async (_event, payload: { workspaceRoot: string; targetDirRelative: string; sourceAbsolutePaths: string[] }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await workbenchMoveExternalPaths(payload.workspaceRoot, payload.targetDirRelative, payload.sourceAbsolutePaths)
             if (data.movePairs.length) {
                 for (const pair of data.movePairs) {
@@ -2703,7 +2823,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('workbench:find-workspace-unreferenced-images', async (_event, payload: { workspaceRoot: string }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await workbenchFindWorkspaceUnreferencedImages(payload.workspaceRoot)
             return { success: true, data }
         } catch (err: unknown) {
@@ -2714,7 +2834,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('workbench:delete-nodes', async (_event, payload: { workspaceRoot: string; relativePaths: string[] }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await workbenchDeleteNodes(payload.workspaceRoot, payload.relativePaths)
             // 只清理真正删除成功的节点，失败项保留绑定，等下次重试。
             if (data.deleted.length) {
@@ -2759,7 +2879,7 @@ export async function registerIpcHandlers(
     // 文件先落盘，再迁移导图与标注旁路；旁路迁移失败不回滚正文，避免用户文件状态不一致。
     ipcMain.handle('workbench:move-to-workspace', async (_event, payload: { workspaceRoot: string; targetWorkspaceRoot: string; relativePaths: string[] }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             // 目标只能来自渲染层维护的历史工作区列表（由用户选择或默认库登记），
             // 校验通过后登记授权，避免“历史里有但本次会话未打开过”的目标无法写入。
             const targetAllowed = await workbenchIsKnownWorkspaceRoot(store, payload.targetWorkspaceRoot)
@@ -2820,6 +2940,11 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('workbench:unwatch', (_event, payload: { workspaceRoot: string }) => {
         try {
+            // 注册池仍被其他 owner 引用时不允许单方面解除监听：
+            // watcher 生命周期在多工作区模式下由引用计数托管。
+            if (workbenchIsWorkspaceRegistered(payload?.workspaceRoot)) {
+                return { success: true }
+            }
             workbenchUnwatchWorkspace(payload.workspaceRoot)
             return { success: true }
         } catch (err: unknown) {
@@ -2978,7 +3103,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('workbench:git-discard-file', async (_event, payload: { workspaceRoot: string; path: string; oldPath?: string }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await gitDiscardChange(payload.workspaceRoot, {
                 path: payload.path,
                 oldPath: payload.oldPath
@@ -2992,7 +3117,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('workbench:git-trash-file', async (_event, payload: { workspaceRoot: string; relativePath: string }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             await workbenchDeleteNode(payload.workspaceRoot, payload.relativePath)
             await removeDocumentAnnotations(payload.workspaceRoot, payload.relativePath)
                 .catch(error => console.warn('[Annotations] 文档标注清理失败:', error))
@@ -3008,7 +3133,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('workbench:git-ignore-path', async (_event, payload: { workspaceRoot: string; relativePath: string; mode: 'file' | 'extension' }) => {
         try {
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const data = await gitIgnorePath(payload.workspaceRoot, {
                 relativePath: payload.relativePath,
                 mode: payload.mode
@@ -3049,7 +3174,7 @@ export async function registerIpcHandlers(
     ipcMain.handle('workbench:mindmap-source', async (_event, payload: { workspaceRoot: string; relativePath: string; title?: string; create?: boolean; content?: string }) => {
         try {
             // 导图类 IPC 同样只服务当前活动工作区。
-            assertActiveWorkspace(payload.workspaceRoot)
+            assertWorkspaceAccessible(payload.workspaceRoot)
             const title = payload.title || payload.relativePath.split('/').pop() || payload.relativePath
             // 只是打开文档时不建记录，避免给每篇看过的文档留一条空笔记。
             if (payload.create === false) {
@@ -3549,6 +3674,68 @@ export async function registerIpcHandlers(
     ipcMain.handle('agent:check-files-stale', async (_event, payload: { sessionId: string; paths: string[]; kind: 'baseline' | 'target' }) => {
         try {
             const data = await agentSessionService.checkFilesStale(payload.sessionId, payload.paths, payload.kind)
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    // ---- 交互式终端（terminal:*）----
+    // 用户直接操作的 PTY 会话，不经 Agent 权限链——用户本人即权限主体。
+    // 会话绑定 event.sender，渲染进程销毁时由 TerminalService 自动回收。
+    ipcMain.handle('terminal:create', async (event, payload: { options?: TerminalCreateOptions }) => {
+        try {
+            const data = await terminalService.create(event.sender.id, payload?.options ?? {})
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('terminal:write', (_event, payload: { sessionId: string; data: string }) => {
+        try {
+            if (!payload || typeof payload.sessionId !== 'string' || typeof payload.data !== 'string') {
+                return { success: false, error: 'invalid payload' }
+            }
+            terminalService.write(payload.sessionId, payload.data)
+            return { success: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('terminal:resize', (_event, payload: { sessionId: string; cols: number; rows: number }) => {
+        try {
+            if (!payload || typeof payload.sessionId !== 'string') {
+                return { success: false, error: 'invalid payload' }
+            }
+            terminalService.resize(payload.sessionId, payload.cols, payload.rows)
+            return { success: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('terminal:kill', (_event, payload: { sessionId: string }) => {
+        try {
+            if (!payload || typeof payload.sessionId !== 'string') {
+                return { success: false, error: 'invalid payload' }
+            }
+            terminalService.kill(payload.sessionId)
+            return { success: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('terminal:list', (event) => {
+        try {
+            const data = terminalService.list(event.sender.id)
             return { success: true, data }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)

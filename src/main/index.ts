@@ -21,10 +21,14 @@ import { initUpdateChecker } from './updater/checker'
 import { getSelectionToolbarEnabled, setSelectionToolbarEnabled } from './selectionToolbarManager'
 import {
   resolveWorkbenchFileRequest,
+  releaseWorkspaceOwnersForWebContents,
+  mostRecentRegisteredWorkspaceRoot,
+  isWorkspaceRegistered,
   unwatchAllWorkspaces,
   WORKBENCH_FILE_SCHEME
 } from './services/workbenchService'
 import { initWorkbenchDownloadService } from './services/workbenchDownloadService'
+import { initWebviewMemoryMonitor, stopWebviewMemoryMonitor } from './services/webviewMemoryMonitor'
 import { initAgentRuntimeEnv } from './services/agentRuntimeEnv'
 import { pathToFileURL } from 'url'
 import {
@@ -213,11 +217,29 @@ if (!gotTheLock) {
     })
 
     // 工作台模式下 AI Webview 的下载弹出系统保存框，默认目录为当前工作区。
+    // 多工作区：优先保持旧行为（workbench 模式取 lastWorkspacePath）；
+    // 该路径已不在注册池（工作区被释放）或处于其他模式时，回落到最近活跃的
+    // 已注册工作区，仍拿不到再回落 lastWorkspacePath 维持可写默认目录。
     initWorkbenchDownloadService(() => {
-      if (store.get('productMode') !== 'workbench') return null
-      const workspaceRoot = store.get('workbench_lastWorkspacePath')
-      return typeof workspaceRoot === 'string' && workspaceRoot.trim() ? workspaceRoot : null
+      const lastRaw = store.get('workbench_lastWorkspacePath')
+      const lastRoot = typeof lastRaw === 'string' && lastRaw.trim() ? lastRaw : null
+      if (store.get('productMode') === 'workbench' && lastRoot && isWorkspaceRegistered(lastRoot)) {
+        return lastRoot
+      }
+      const recent = mostRecentRegisteredWorkspaceRoot()
+      if (recent) return recent
+      return lastRoot
     })
+
+    // 渲染进程销毁兜底：清理其名下全部工作区 owner 引用（防 pane 关闭漏发 release）。
+    app.on('web-contents-created', (_event, contents) => {
+      contents.once('destroyed', () => {
+        releaseWorkspaceOwnersForWebContents(contents.id)
+      })
+    })
+
+    // 内存压力与渲染进程崩溃回收通知（阈值常量见 shared/types/systemEvents.ts）。
+    initWebviewMemoryMonitor()
 
     // 注册 workbench-file:// 流式协议（挂在 persist:shared session，覆盖主 renderer 预览）。
     // 图片与 HTML 资源走协议加载；PDF 走 IPC Range，避免自定义协议向远程 webview 开放 fetch/CORS。
@@ -421,6 +443,7 @@ if (!gotTheLock) {
     agentTaskService.shutdown()
     stopDaemonServer()
     stopInputHook()
+    stopWebviewMemoryMonitor()
     sessionManager.destroyAllSessions()
     unwatchAllWorkspaces()
     getNoteManager()?.shutdownMindmapWatchers()

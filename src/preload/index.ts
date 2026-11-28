@@ -47,6 +47,19 @@ import type {
   AgentWorkspaceLeaseEvent
 } from '../shared/types/agentRuntime'
 import type { CompressionConfig } from '../shared/types/agentCompression'
+import type { OfficeEditOpenResult, OfficeEditSaveInput, OfficeEditSaveResult } from '../shared/types/officeEdit'
+import type {
+  WorkspaceActivateResult,
+  WorkspaceReleaseResult,
+  WorkbenchWorkspaceRegistrationInfo
+} from '../shared/types/workspaceScope'
+import type { SystemMemoryPressureEvent, SystemRenderProcessGoneEvent } from '../shared/types/systemEvents'
+import type {
+  TerminalCreateOptions,
+  TerminalDataEvent,
+  TerminalExitEvent,
+  TerminalSessionInfo
+} from '../shared/types/terminal'
 import type {
   WorkbenchFileNode,
   WorkbenchSearchResult,
@@ -463,6 +476,17 @@ const api = {
     return () => { ipcRenderer.removeListener('webview:find-shortcut', handler) }
   },
 
+  /** 登记 webview 类型（browser=浏览器型面板，外链面板内导航；ai=默认，外链走系统浏览器） */
+  registerWebviewType: (wcId: number, kind: 'ai' | 'browser'): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('webview:register-type', { wcId, kind }),
+
+  /** 浏览器型面板外链事件：主进程路由转发，渲染层按面板内标签语义处理 */
+  onWebviewOpenLinkInternal: (cb: (data: { wcId: number; url: string; newTab: boolean }) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number; url: string; newTab: boolean }): void => cb(data)
+    ipcRenderer.on('webview:open-link-internal', handler)
+    return () => { ipcRenderer.removeListener('webview:open-link-internal', handler) }
+  },
+
   workbench: {
     selectFolder: (): Promise<{ success: boolean; data?: WorkbenchSelectFolderResult | null; error?: string }> =>
       ipcRenderer.invoke('workbench:select-folder'),
@@ -478,6 +502,16 @@ const api = {
       ipcRenderer.invoke('workbench:activate-workspace', { workspaceRoot }),
     closeWorkspace: (workspaceRoot: string, generation: number): Promise<{ success: boolean; data?: WorkbenchWorkspaceSession; error?: string }> =>
       ipcRenderer.invoke('workbench:close-workspace', { workspaceRoot, generation }),
+    /** 多工作区注册池：按 ownerId（paneId）登记引用；不传 ownerId 时归入 legacy 单工作区语义 */
+    activateWorkspaceOwner: (workspaceRoot: string, ownerId?: string): Promise<{ success: boolean; data?: WorkspaceActivateResult; error?: string }> =>
+      ipcRenderer.invoke('workbench:workspace-activate', { workspaceRoot, ownerId }),
+    releaseWorkspaceOwner: (workspaceRoot: string, ownerId?: string): Promise<{ success: boolean; data?: WorkspaceReleaseResult; error?: string }> =>
+      ipcRenderer.invoke('workbench:workspace-release', { workspaceRoot, ownerId }),
+    /** 面板聚焦时刷新活跃时间：下载落盘按"最近活跃工作区"推断 */
+    touchWorkspaceOwner: (workspaceRoot: string, ownerId?: string): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('workbench:workspace-touch', { workspaceRoot, ownerId }),
+    listActiveWorkspaces: (): Promise<{ success: boolean; data?: WorkbenchWorkspaceRegistrationInfo[]; error?: string }> =>
+      ipcRenderer.invoke('workbench:workspace-list-active'),
     readTree: (workspaceRoot: string): Promise<{ success: boolean; data?: WorkbenchFileNode[]; error?: string }> =>
       ipcRenderer.invoke('workbench:read-tree', { workspaceRoot }),
     readFile: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: WorkbenchFileInfo; error?: string }> =>
@@ -926,6 +960,51 @@ const api = {
     ipcRenderer.on('agent:workspace-lease', handler)
     return () => { ipcRenderer.removeListener('agent:workspace-lease', handler) }
   },
+  /** 内存压力高水位广播（阈值见 shared/types/systemEvents）；渲染层据此回收休眠候选 */
+  onSystemMemoryPressure: (cb: (payload: SystemMemoryPressureEvent) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: SystemMemoryPressureEvent): void => cb(payload)
+    ipcRenderer.on('system:memory-pressure', handler)
+    return () => { ipcRenderer.removeListener('system:memory-pressure', handler) }
+  },
+  // ---- .docx 编辑会话（officeedit:*；模型为纯 JSON，字节不经过渲染层）----
+  officeEditOpen: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: OfficeEditOpenResult; error?: string }> =>
+    ipcRenderer.invoke('officeedit:open', { workspaceRoot, relativePath }),
+  officeEditSave: (payload: OfficeEditSaveInput): Promise<{ success: boolean; data?: OfficeEditSaveResult; error?: string }> =>
+    ipcRenderer.invoke('officeedit:save', payload),
+  officeEditClose: (workspaceRoot: string, sessionId: string): Promise<{ success: boolean; data?: { closed: boolean }; error?: string }> =>
+    ipcRenderer.invoke('officeedit:close', { workspaceRoot, sessionId }),
+
+  /** 渲染进程崩溃/被回收通知：渲染层终止对应目标的轮询并回收配额 */
+  onSystemRenderProcessGone: (cb: (payload: SystemRenderProcessGoneEvent) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: SystemRenderProcessGoneEvent): void => cb(payload)
+    ipcRenderer.on('system:render-process-gone', handler)
+    return () => { ipcRenderer.removeListener('system:render-process-gone', handler) }
+  },
+
+  // ---- 交互式终端（terminal:*；用户直接操作的 PTY，不经 Agent 权限链）----
+  terminal: {
+    create: (options?: TerminalCreateOptions): Promise<{ success: boolean; data?: TerminalSessionInfo; error?: string }> =>
+      ipcRenderer.invoke('terminal:create', { options }),
+    write: (sessionId: string, data: string): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('terminal:write', { sessionId, data }),
+    resize: (sessionId: string, cols: number, rows: number): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('terminal:resize', { sessionId, cols, rows }),
+    kill: (sessionId: string): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('terminal:kill', { sessionId }),
+    /** 列出当前渲染进程名下仍存活的会话（页面刷新后可重连） */
+    list: (): Promise<{ success: boolean; data?: TerminalSessionInfo[]; error?: string }> =>
+      ipcRenderer.invoke('terminal:list'),
+    onData: (cb: (payload: TerminalDataEvent) => void): (() => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: TerminalDataEvent): void => cb(payload)
+      ipcRenderer.on('terminal:data', handler)
+      return () => { ipcRenderer.removeListener('terminal:data', handler) }
+    },
+    onExit: (cb: (payload: TerminalExitEvent) => void): (() => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: TerminalExitEvent): void => cb(payload)
+      ipcRenderer.on('terminal:exit', handler)
+      return () => { ipcRenderer.removeListener('terminal:exit', handler) }
+    }
+  }
 }
 
 if (process.contextIsolated) {

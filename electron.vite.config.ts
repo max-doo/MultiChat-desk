@@ -111,12 +111,82 @@ function createPdfjsAssetsPlugin(): Plugin {
   }
 }
 
+/**
+ * office engine worker 打包：worker_threads 的入口必须是独立文件，
+ * 用 esbuild 以 vite 同款 alias 单独产出 out/main/officeEngineWorker.cjs（CJS、依赖全内联、不混淆——
+ * 上游开源引擎无混淆价值，见 impl-plan 第 10 节）。
+ * dev（electron-vite build --watch）与 build 都会经过 closeBundle；
+ * buildStart 时产物缺失也补一次，覆盖 dev 首启时序。
+ */
+function createOfficeWorkerPlugin(): Plugin {
+  const VENDOR = resolve('src/main/vendor/genoffice')
+  const aliasMap: Record<string, string> = {
+    '@genoffice/docx-engine': resolve(VENDOR, 'docx-engine/src/index.ts'),
+    '@genoffice/pptx-engine/custgeom': resolve(VENDOR, 'pptx-engine/custgeom.ts'),
+    '@genoffice/pptx-engine/chart-workbook': resolve(VENDOR, 'pptx-engine/chart-workbook.ts'),
+    '@genoffice/pptx-engine/dgm-hier': resolve(VENDOR, 'pptx-engine/dgm-hier.ts'),
+    '@genoffice/zip-gate': resolve(VENDOR, 'zip-gate/src/index.ts'),
+    '@genoffice/agent-core/redact-range': resolve(VENDOR, 'agent-core/redact-range.ts')
+  }
+  const outfile = resolve('out/main/officeEngineWorker.cjs')
+  let building: Promise<void> | null = null
+  const bundleWorker = async (): Promise<void> => {
+    const { build } = await import('esbuild')
+    const aliasPlugin = {
+      name: 'genoffice-alias',
+      setup(b: { onResolve: (opts: { filter: RegExp }, cb: (args: { path: string }) => { path: string }) => void }) {
+        b.onResolve({ filter: /^@genoffice\// }, (args) => ({ path: aliasMap[args.path] }))
+      }
+    }
+    await build({
+      entryPoints: [resolve('src/main/officeEdit/engineWorker.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      target: 'node18',
+      outfile,
+      plugins: [aliasPlugin],
+      external: ['node:*', 'electron'],
+      logLevel: 'warning'
+    })
+  }
+  const trigger = (): void => {
+    if (!building) {
+      building = bundleWorker()
+        .catch((err) => {
+          console.error('[office-worker] bundle failed:', err instanceof Error ? err.message : err)
+        })
+        .finally(() => {
+          building = null
+        })
+    }
+  }
+  return {
+    name: 'multichat:office-worker',
+    buildStart() {
+      if (!existsSync(outfile)) trigger()
+    },
+    closeBundle() {
+      trigger()
+    }
+  }
+}
 export default defineConfig({
   main: {
     build: {
       externalizeDeps: true
     },
-    plugins: [createObfuscationPlugin('node')]
+    resolve: {
+      alias: {
+        '@genoffice/docx-engine': resolve('src/main/vendor/genoffice/docx-engine/src/index.ts'),
+        '@genoffice/pptx-engine/custgeom': resolve('src/main/vendor/genoffice/pptx-engine/custgeom.ts'),
+        '@genoffice/pptx-engine/chart-workbook': resolve('src/main/vendor/genoffice/pptx-engine/chart-workbook.ts'),
+        '@genoffice/pptx-engine/dgm-hier': resolve('src/main/vendor/genoffice/pptx-engine/dgm-hier.ts'),
+        '@genoffice/zip-gate': resolve('src/main/vendor/genoffice/zip-gate/src/index.ts'),
+        '@genoffice/agent-core/redact-range': resolve('src/main/vendor/genoffice/agent-core/redact-range.ts')
+      }
+    },
+    plugins: [createObfuscationPlugin('node'), createOfficeWorkerPlugin()]
   },
   preload: {
     build: {

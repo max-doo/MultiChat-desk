@@ -8,6 +8,11 @@ directories:
 asarUnpack:
   - "**/*.node"
 
+# 本项目原生依赖全部为 N-API + 预编译二进制（monio-napi 平台分包、node-pty prebuilds/），
+# ABI 与 Node/Electron 版本无关，不需要 electron-rebuild 重编译；node-pty 带 binding.gyp 会
+# 被默认 rebuild 流程强制 node-gyp 源码编译，在无 Spectre 库的机器上打包必失败。
+npmRebuild: false
+
 # 应用图标配置
 icon: assets/logo.png
 
