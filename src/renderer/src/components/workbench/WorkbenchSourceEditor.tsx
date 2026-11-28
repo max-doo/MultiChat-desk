@@ -48,6 +48,7 @@ import {
   isValidFootnoteId
 } from './workbenchFootnotes'
 import { isCitationInner } from './workbenchCitations'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 /**
  * 源码模式编辑器：CodeMirror 6 内核。
@@ -62,6 +63,7 @@ const externalChange = Annotation.define<boolean>()
 // Compartment 用于按需重配置 Git Gutter 与主题扩展，避免重建整个编辑器
 const gitGutterCompartment = new Compartment()
 const themeCompartment = new Compartment()
+const readOnlyCompartment = new Compartment()
 
 const lightMarkdownHighlight = HighlightStyle.define([
   { tag: tags.heading, color: 'var(--color-primary, #1d4ed8)', fontWeight: '600' },
@@ -383,6 +385,7 @@ const WorkbenchSourceEditor = forwardRef<
   WorkbenchSourceEditorHandle,
   { value?: string; onChange?: (v: string) => void }
 >(function WorkbenchSourceEditor({ value: propValue, onChange: propOnChange }, ref): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const storeValue = useWorkbenchStore((s) =>
     propValue === undefined ? s.activeFileContent : ''
   )
@@ -404,6 +407,10 @@ const WorkbenchSourceEditor = forwardRef<
 
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
+  // 外部受控用法（propValue 传入）不参加工作台写租约，只读态仅约束 pane 自有编辑器
+  const activeFileReadOnly = useWorkbenchStore((s) =>
+    propValue === undefined ? s.activeFileReadOnly : false
+  )
   const markdownBackgroundTheme = useWorkbenchStore((s) => s.markdownBackgroundTheme)
   const isDark = markdownBackgroundTheme === 'dark'
   const gitDiff = useGitLineDiff(value)
@@ -472,6 +479,10 @@ const WorkbenchSourceEditor = forwardRef<
           EditorView.lineWrapping,
           citationHighlightPlugin,
           themeCompartment.of(buildThemeExtensions(isDark)),
+          readOnlyCompartment.of([
+            EditorState.readOnly.of(activeFileReadOnly),
+            EditorView.editable.of(!activeFileReadOnly)
+          ]),
           placeholder('编写 Markdown 内容...'),
           EditorView.contentAttributes.of({
             'aria-label': 'Markdown 源码编辑器',
@@ -484,7 +495,7 @@ const WorkbenchSourceEditor = forwardRef<
             if (update.transactions.some(tr => tr.annotation(externalChange))) return
             if (!hasPendingSyncRef.current) {
               hasPendingSyncRef.current = true
-              useWorkbenchStore.getState().markSourcePendingSync()
+              wbStoreApi.getState().markSourcePendingSync()
             }
             if (pendingSyncTimerRef.current) {
               clearTimeout(pendingSyncTimerRef.current)
@@ -525,6 +536,18 @@ const WorkbenchSourceEditor = forwardRef<
       effects: themeCompartment.reconfigure(buildThemeExtensions(isDark))
     })
   }, [isDark])
+
+  // 写租约只读态变化时原位重配置（接管编辑权/被夺走时无需重建编辑器）
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: readOnlyCompartment.reconfigure([
+        EditorState.readOnly.of(activeFileReadOnly),
+        EditorView.editable.of(!activeFileReadOnly)
+      ])
+    })
+  }, [activeFileReadOnly])
 
   // diff 变化时重建 gutter 扩展（轻量，gutter 只渲染视口内行）
   useEffect(() => {
@@ -766,7 +789,7 @@ const WorkbenchSourceEditor = forwardRef<
         })
         if (res.success && res.data) {
           insertMarkdownAtCursor(`![${file.name}](${res.data.relativePath})`)
-          void useWorkbenchStore.getState().loadFileTree()
+          void wbStoreApi.getState().loadFileTree()
         }
       } catch (err) {
         console.error('[SourceEditor] 粘贴图片失败:', err)
@@ -802,7 +825,7 @@ const WorkbenchSourceEditor = forwardRef<
         }
         if (saved) {
           insertMarkdownAtCursor(`![${file.name}](${saved.relativePath})`)
-          void useWorkbenchStore.getState().loadFileTree()
+          void wbStoreApi.getState().loadFileTree()
         }
       } catch (err) {
         console.error('[SourceEditor] 拖拽图片失败:', err)

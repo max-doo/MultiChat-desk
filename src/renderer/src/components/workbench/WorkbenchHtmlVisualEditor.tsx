@@ -17,6 +17,7 @@ import {
   WORKBENCH_HTML_EDIT_MESSAGE_SOURCE,
   WORKBENCH_HTML_EDIT_QUERY
 } from '../../../../shared/utils/workbenchHtmlEditor'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 interface SelectionRect {
   top: number
@@ -103,6 +104,7 @@ const WorkbenchHtmlVisualEditor = forwardRef<
   { filePath, fileUrl, onDirtyChange, onRequestSave, onHistoryStateChange },
   ref
 ): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const setHtmlEditFlusher = useWorkbenchStore((s) => s.setHtmlEditFlusher)
   const setHtmlVisualEditing = useWorkbenchStore((s) => s.setHtmlVisualEditing)
   const markActiveFileDirty = useWorkbenchStore((s) => s.markActiveFileDirty)
@@ -144,7 +146,7 @@ const WorkbenchHtmlVisualEditor = forwardRef<
   const requestSerialization = useCallback((): Promise<string> => {
     // 编辑脚本尚未就绪时没有可视化改动，直接回落到已加载的源码，避免阻塞切文件。
     if (!readyRef.current) {
-      return Promise.resolve(useWorkbenchStore.getState().activeFileContent)
+      return Promise.resolve(wbStoreApi.getState().activeFileContent)
     }
     const id = `mve-${++serializeSeqRef.current}`
     return new Promise<string>((resolve, reject) => {
@@ -211,7 +213,7 @@ const WorkbenchHtmlVisualEditor = forwardRef<
           if (dirtyRef.current) {
             dirtyRef.current = false
             onDirtyChangeRef.current(false)
-            useWorkbenchStore.getState().unmarkActiveFileDirty()
+            wbStoreApi.getState().unmarkActiveFileDirty()
           }
         } else if (!dirtyRef.current) {
           dirtyRef.current = true

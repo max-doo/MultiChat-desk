@@ -46,11 +46,14 @@ function safeStopFind(
 interface WebviewFindBarProps {
   webviewRef: RefObject<Electron.WebviewTag>
   disabled?: boolean
+  /** 焦点路由外部打开通道（自由工作台 Ctrl+F 路由）：注册后即由调用方持有打开句柄 */
+  expose?: (api: { open: () => void; close: () => void } | null) => void
 }
 
 export default function WebviewFindBar({
   webviewRef,
-  disabled = false
+  disabled = false,
+  expose
 }: WebviewFindBarProps): JSX.Element {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -158,6 +161,14 @@ export default function WebviewFindBar({
       }
     })
   }, [webviewRef, openFindBar, closeFindBar])
+
+  // 焦点路由通道：宿主（free web/ai 面板）按 activeFocusedPaneId 判定后主动唤起，
+  // 与主进程 wcId 转发、悬停兜底并存互不干扰。
+  useEffect(() => {
+    if (!expose) return
+    expose({ open: openFindBar, close: () => closeFindBar(false) })
+    return () => expose(null)
+  }, [expose, openFindBar, closeFindBar])
 
   // 兜底：焦点在宿主渲染层但鼠标悬停在当前 Webview 卡片上时，按 Ctrl+F 同样唤醒该卡片的查找框
   useEffect(() => {

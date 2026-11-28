@@ -46,6 +46,7 @@ import { clampPopoverPosition } from '../../utils/noteInteractions'
 import { serializeWorkbenchMarkdown } from './MarkdownSyncPlugin'
 import { allMarks, findMarkDom, markAtTarget, unwrapAllMarks, unwrapMark } from './workbenchAnnotationUtils'
 import { WORKBENCH_REVEAL_NODE_COMMAND } from './workbenchHeadingFold'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 export const WORKBENCH_ANNOTATE_COMMAND: LexicalCommand<void> = createCommand(
   'WORKBENCH_ANNOTATE_COMMAND'
@@ -534,6 +535,7 @@ export default function WorkbenchAnnotationPlugin({
 }: {
   anchorElem?: HTMLElement | null
 }): JSX.Element | null {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const [editor] = useLexicalComposerContext()
   const workspacePath = useWorkbenchStore(s => s.workspacePath)
   const activeFilePath = useWorkbenchStore(s => s.activeFilePath)
@@ -1261,7 +1263,7 @@ export default function WorkbenchAnnotationPlugin({
         return { saved: false, error: error instanceof Error ? error.message : '标注状态保存失败' }
       }
     }
-    useWorkbenchStore.getState().setDocumentAnnotationFlusher(() =>
+    wbStoreApi.getState().setDocumentAnnotationFlusher(() =>
       persistResolutions({ save: true })
     )
     const root = editor.getRootElement()
@@ -1282,8 +1284,8 @@ export default function WorkbenchAnnotationPlugin({
       unregisterReconcileListener()
       root?.removeEventListener('blur', persistOnBlur)
       if (reconcileTimer) clearTimeout(reconcileTimer)
-      if (useWorkbenchStore.getState().documentAnnotationFlusher) {
-        useWorkbenchStore.getState().setDocumentAnnotationFlusher(null)
+      if (wbStoreApi.getState().documentAnnotationFlusher) {
+        wbStoreApi.getState().setDocumentAnnotationFlusher(null)
       }
     }
   }, [editor, workspacePath, activeFilePath, saveActiveFile])

@@ -14,6 +14,7 @@ import {
 } from './WorkbenchPreviewChrome'
 import WorkbenchPdfViewer from './WorkbenchPdfViewer'
 import WorkbenchReaderThemePicker from './WorkbenchReaderThemePicker'
+import { useOfficeScrollMemory } from '../../hooks/useOfficeScrollMemory'
 import type {
   PptxParseResult,
   PptxShape,
@@ -72,6 +73,9 @@ export default function WorkbenchPptxPreview(): JSX.Element {
   const [viewportWidth, setViewportWidth] = useState(0)
   const [hiFi, setHiFi] = useState<HiFiState | null>(null)
   const [zoom, setZoom] = useState(1)
+
+  // Office 离屏卸载滚动记忆（7.1）：非 activeTab 卸载重型 DOM 仅留路径与滚动位置
+  useOfficeScrollMemory(activeFilePath ?? null, viewportRef, loadState === 'ready')
 
   const ZOOM_MIN = 0.3
   const ZOOM_MAX = 3

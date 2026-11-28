@@ -1,0 +1,1160 @@
+// 自由工作台 zustand store：预设列表 + 当前活跃布局的运行态
+// 设计来源：docs/workbench/free-workbench-design-and-dev-plan.md 2.1 / 8.1 / 第九章 Phase 1
+//
+// 关键约定：
+// - `layout`/`panes`/`unifiedBarVisible` 为当前活跃布局的「实时编辑态」，
+//   与预设列表中已保存的快照相互独立；「保存更新」将实时态覆写回预设，「还原」反向丢弃实时修改。
+// - 预设与实时态均持久化（防抖写盘），重启后恢复上次的工作现场；
+//   首次进入时若无任何预设，自动将旧 multi_ai 槽位迁移为初始预设「多 AI 并排」。
+// - paneId 全局唯一且稳定，是 <webview> 零重载渲染池的 React key，绝不复用。
+
+import { create } from 'zustand'
+import {
+  FREE_MAX_PANES,
+  type FreeAgentPaneState,
+  type FreeAiPaneState,
+  type FreeFilePaneState,
+  type FreeLayoutNode,
+  type FreeLayoutPreset,
+  type FreeLayoutTemplate,
+  type FreePaneState,
+  type FreePaneType,
+  type FreeWebPaneState,
+  type FreeWebTab
+} from '../../../shared/types/freeWorkbench'
+import {
+  appendFullHeightColumn,
+  collectPaneIds,
+  countPanes,
+  leaf,
+  movePane,
+  nextFreeId,
+  removePane,
+  resizeSplit,
+  sanitizeLayout,
+  splitNode,
+  type LayoutEdge
+} from '../../../shared/utils/freeLayout'
+import { useAppStore } from './appStore'
+import { consumeGovernorHibernatedTab, planRestoreAdmission } from '../services/webviewResourceGovernor'
+
+const STORE_KEY_PRESETS = 'freeWorkbenchPresets'
+const STORE_KEY_ACTIVE_PRESET = 'freeWorkbenchActivePresetId'
+const STORE_KEY_LIVE = 'freeWorkbenchLive'
+const PERSIST_DEBOUNCE_MS = 400
+
+export interface FreePaneDragState {
+  paneId: string
+  hitPaneId: string | null
+  hitEdge: LayoutEdge | null
+  /** 拖拽来源：主画布标题栏 / 布局管理浮层缩略块（浮层联动高亮用） */
+  source: 'stage' | 'manager'
+}
+
+interface LiveSnapshot {
+  presetId: string | null
+  layout: FreeLayoutNode | null
+  panes: Record<string, FreePaneState>
+  unifiedBarVisible: boolean
+}
+
+/** 关闭类操作的二次确认请求（运行态，复用 ConfirmModal 集中渲染） */
+export interface FreeConfirmRequest {
+  kind: 'closePane' | 'deletePreset'
+  id: string
+}
+
+/** 退休面板（切出布局但未销毁）：15s 温存期内可零重载回切；超期由 Governor 休眠后摘除 */
+export interface RetiredPaneEntry {
+  pane: FreePaneState
+  retiredAt: number
+}
+
+interface FreeWorkbenchStoreState {
+  initialized: boolean
+  presets: FreeLayoutPreset[]
+  activePresetId: string | null
+  // 实时编辑态
+  layout: FreeLayoutNode | null
+  panes: Record<string, FreePaneState>
+  unifiedBarVisible: boolean
+  /** 切出布局但仍在温存期的面板（运行态，不持久化；FreePanePool 隐藏层挂载保活） */
+  retiredPanes: Record<string, RetiredPaneEntry>
+  // 运行态（不持久化）
+  maximizedPaneId: string | null
+  activeFocusedPaneId: string | null
+  hoveredPaneId: string | null
+  dragState: FreePaneDragState | null
+  isResizingSplit: boolean
+  confirmRequest: FreeConfirmRequest | null
+  // 底部统一发送栏运行态（2.5：折叠倒刘海/芯片勾选/注入高亮；草稿会话内保留不持久化）
+  unifiedBarCollapsed: boolean
+  syncExcludedPaneIds: string[]
+  unifiedDraft: string
+  flashUnifiedBar: boolean
+  /** 预休眠还原的一次性门禁：集合内的 paneId 挂载后不得自动唤醒，必须等用户点击（7.1 恢复超配额还原） */
+  forceSleepOncePaneIds: string[]
+
+  init: () => Promise<void>
+
+  createPresetFromTemplate: (
+    name: string,
+    template: FreeLayoutTemplate,
+    showUnifiedBar: boolean
+  ) => void
+  renamePreset: (presetId: string, name: string) => void
+  deletePreset: (presetId: string) => void
+  switchPreset: (presetId: string) => void
+  savePresetUpdate: () => void
+  revertPreset: () => void
+  setUnifiedBarVisible: (visible: boolean) => void
+
+  addPane: (type: Exclude<FreePaneType, 'empty'>) => void
+  closePane: (paneId: string) => void
+  initPaneType: (paneId: string, type: Exclude<FreePaneType, 'empty'>) => void
+  setAiModel: (paneId: string, modelId: string) => void
+  setAiDraft: (paneId: string, draft: string) => void
+  /** ai 面板休眠快照读写（hibernation 适配器唯一入口；null 表示苏醒/清除休眠态） */
+  commitAiHibernatedSnapshot: (paneId: string, snapshot: { url: string; draft: string } | null) => void
+  /** file/agent 面板实例的状态回写入口（vault/标签/会话绑定等，partial merge） */
+  updateFilePane: (
+    paneId: string,
+    patch: Partial<Omit<FreeFilePaneState, 'id' | 'type'>>
+  ) => void
+  updateAgentPane: (
+    paneId: string,
+    patch: Partial<Omit<FreeAgentPaneState, 'id' | 'type'>>
+  ) => void
+
+  // ── web 面板多标签操作（web 面板领地最小新增；通用面板操作见上方） ──
+  webAddTab: (paneId: string, url?: string) => void
+  webCloseTab: (paneId: string, tabId: string) => void
+  webActivateTab: (paneId: string, tabId: string) => void
+  webNavigateTab: (paneId: string, tabId: string, url: string) => void
+  webUpdateTabMeta: (
+    paneId: string,
+    tabId: string,
+    meta: { url?: string; title?: string }
+  ) => void
+  webSetTabHibernation: (
+    paneId: string,
+    tabId: string,
+    hibernated: boolean,
+    snapshot?: { url: string; scrollY?: number } | null
+  ) => void
+
+  movePaneTo: (dragPaneId: string, targetPaneId: string, edge: LayoutEdge) => void
+  resizeSplitRatio: (splitId: string, ratio: number) => void
+
+  toggleMaximize: (paneId: string) => void
+  clearMaximize: () => void
+  setFocusedPane: (paneId: string | null) => void
+  setHoveredPane: (paneId: string | null) => void
+  setDragState: (drag: FreePaneDragState | null) => void
+  setIsResizingSplit: (resizing: boolean) => void
+  setConfirmRequest: (request: FreeConfirmRequest | null) => void
+
+  // ── 底部统一发送栏（2.5） ──
+  setUnifiedBarCollapsed: (collapsed: boolean) => void
+  toggleSyncTarget: (paneId: string) => void
+  setUnifiedDraft: (draft: string) => void
+  setFlashUnifiedBar: (flash: boolean) => void
+
+  /**
+   * 退休池同步（7.1 切预设 15s LRU 卸载）。布局类切换（切预设/删除当前预设/还原历史布局）
+   * 在提交新布局后调用，并传入切换前的 panes 快照——新离场面板入池温存，
+   * 回归 live 布局的面板立即移出（React 实例不重挂载，webview 零重载）。
+   * 显式 closePane/initPaneType 销毁的面板经遗忘清单排除，永不入池。
+   */
+  syncRetiredPool: (prevPanes: Record<string, FreePaneState>) => void
+  /** 从退休池摘除面板（Governor 超期休眠完成后调用；返回被摘除的 pane 供外部清理） */
+  dropRetiredPane: (paneId: string) => FreePaneState | null
+  /**
+   * 把历史会话还原为自由工作台布局（1.2）：
+   * 按 models/slotUrls（或 urls）重建 ai 面板并排布局，URL 由 FreeAiPane 挂载后异步加载；
+   * 同 paneId 已存在时复用原面板（free_workbench 历史续写不丢键）。
+   * 返回 paneId → url 的加载清单，由调用方在渲染稳定后驱动 webview loadURL。
+   */
+  restoreLayoutFromHistory: (input: {
+    modelIds: string[]
+    urlsBySlot?: Record<number, string>
+    urlsByKey?: Record<string, string>
+    paneRoster?: Array<{ paneId: string; modelId: string }>
+  }) => Record<string, string>
+}
+
+function createEmptyPane(id: string): FreePaneState {
+  return { id, type: 'empty' }
+}
+
+function createAiPane(id: string, modelId: string): FreeAiPaneState {
+  return { id, type: 'ai', modelId, draft: '', hibernatedSnapshot: null }
+}
+
+function createAgentPane(id: string, vaultPath: string | null): FreeAgentPaneState {
+  return {
+    id,
+    type: 'agent',
+    vaultPath,
+    permissionMode: 'auto',
+    activeDocContextEnabled: true,
+    sessionId: null,
+    draft: ''
+  }
+}
+
+function createFilePane(id: string): FreeFilePaneState {
+  return {
+    id,
+    type: 'file',
+    vaultPath: null,
+    sidebarOpen: false,
+    collapsedDirs: {},
+    tabs: [],
+    activeTabPath: null,
+    zoom: 100
+  }
+}
+
+function createWebPane(id: string): FreeWebPaneState {
+  const tabId = nextFreeId('tab')
+  return {
+    id,
+    type: 'web',
+    tabs: [{ id: tabId, url: '', title: '', isHibernated: false, hibernatedSnapshot: null }],
+    activeTabId: tabId
+  }
+}
+
+/** 新建 Agent 面板时继承当前布局已打开文件面板的工作区（无则回退 null，由 Phase 2 落定默认空间） */
+function findPreferredVaultPath(panes: Record<string, FreePaneState>): string | null {
+  for (const pane of Object.values(panes)) {
+    if (pane.type === 'file' && pane.vaultPath) return pane.vaultPath
+  }
+  return null
+}
+
+export function createPaneOfType(
+  type: Exclude<FreePaneType, 'empty'>,
+  panes: Record<string, FreePaneState>,
+  preferredModelId?: string
+): FreePaneState {
+  const id = nextFreeId('pane')
+  if (type === 'ai') return createAiPane(id, preferredModelId || fallbackModelId())
+  if (type === 'agent') return createAgentPane(id, findPreferredVaultPath(panes))
+  if (type === 'file') return createFilePane(id)
+  return createWebPane(id)
+}
+
+function fallbackModelId(): string {
+  const models = useAppStore.getState().models
+  const firstVisible = models.find((m) => !m.hidden && m.enabled)
+  return (firstVisible || models[0])?.id || 'chatgpt'
+}
+
+function buildTemplateLayout(template: FreeLayoutTemplate): {
+  layout: FreeLayoutNode
+  panes: Record<string, FreePaneState>
+} {
+  const panes: Record<string, FreePaneState> = {}
+  const makePane = (): string => {
+    const pane = createEmptyPane(nextFreeId('pane'))
+    panes[pane.id] = pane
+    return pane.id
+  }
+  if (template === 'single') {
+    return { layout: leaf(makePane()), panes }
+  }
+  if (template === 'two_cols') {
+    return { layout: splitNode('row', 50, leaf(makePane()), leaf(makePane())), panes }
+  }
+  if (template === 'left_one_right_two') {
+    const leftId = makePane()
+    return {
+      layout: splitNode(
+        'row',
+        50,
+        leaf(leftId),
+        splitNode('col', 50, leaf(makePane()), leaf(makePane()))
+      ),
+      panes
+    }
+  }
+  // quad：与原型一致——row50( col50(p1,p3), col50(p2,p4) )，pane 按阅读顺序 TL/TR/BL/BR
+  const p1 = makePane()
+  const p2 = makePane()
+  const p3 = makePane()
+  const p4 = makePane()
+  return {
+    layout: splitNode(
+      'row',
+      50,
+      splitNode('col', 50, leaf(p1), leaf(p3)),
+      splitNode('col', 50, leaf(p2), leaf(p4))
+    ),
+    panes
+  }
+}
+
+function cloneState<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+/** 递归键序规范化：保证 dirty 对比不受对象键序影响 */
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize)
+  if (value && typeof value === 'object') {
+    const source = value as Record<string, unknown>
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(source).sort()) {
+      out[key] = canonicalize(source[key])
+    }
+    return out
+  }
+  return value
+}
+
+/** 对比用快照：剔除易变的 draft/hibernatedSnapshot，其余结构字段全量参与 */
+function snapshotForCompare(
+  layout: FreeLayoutNode | null,
+  panes: Record<string, FreePaneState>,
+  unifiedBarVisible: boolean
+): string {
+  const strippedPanes: Record<string, unknown> = {}
+  for (const [id, pane] of Object.entries(panes)) {
+    if (pane.type === 'web') {
+      // web 面板：标签的 url/title/休眠态均属浏览易变状态，不参与 dirty 判定；
+      // 仅「有哪些标签、活跃是谁」这类结构信息影响预设脏标记
+      strippedPanes[id] = {
+        id: pane.id,
+        type: pane.type,
+        activeTabId: pane.activeTabId,
+        tabs: pane.tabs.map((t) => ({ id: t.id }))
+      }
+      continue
+    }
+    const rest = { ...(pane as unknown as Record<string, unknown>) }
+    delete rest.draft
+    delete rest.hibernatedSnapshot
+    strippedPanes[id] = rest
+  }
+  return JSON.stringify(canonicalize({ layout, panes: strippedPanes, unifiedBarVisible }))
+}
+
+/** 当前实时态相对已保存预设是否有未保存改动（2.1 保存更新/还原按钮的显隐依据） */
+export function computePresetDirty(
+  preset: FreeLayoutPreset | null | undefined,
+  layout: FreeLayoutNode | null,
+  panes: Record<string, FreePaneState>,
+  unifiedBarVisible: boolean
+): boolean {
+  if (!preset) return false
+  const saved = snapshotForCompare(preset.layout, preset.panes, preset.showUnifiedBar)
+  return saved !== snapshotForCompare(layout, panes, unifiedBarVisible)
+}
+
+let persistTimer: ReturnType<typeof setTimeout> | null = null
+let initPromise: Promise<void> | null = null
+
+function schedulePersist(get: () => FreeWorkbenchStoreState): void {
+  if (persistTimer) clearTimeout(persistTimer)
+  persistTimer = setTimeout(() => {
+    persistTimer = null
+    const state = get()
+    if (!state.initialized || !window.api?.storeSet) return
+    const live: LiveSnapshot = {
+      presetId: state.activePresetId,
+      layout: state.layout,
+      panes: state.panes,
+      unifiedBarVisible: state.unifiedBarVisible
+    }
+    void window.api.storeSet(STORE_KEY_PRESETS, state.presets)
+    void window.api.storeSet(STORE_KEY_ACTIVE_PRESET, state.activePresetId)
+    void window.api.storeSet(STORE_KEY_LIVE, live)
+  }, PERSIST_DEBOUNCE_MS)
+}
+
+/** 旧 multi_ai 槽位迁移：multiAiSlots + multiAiDisplayMode → 初始预设「多 AI 并排」 */
+async function migrateFromMultiAi(): Promise<FreeLayoutPreset | null> {
+  try {
+    const slotsRaw = (await window.api.storeGet('multiAiSlots')) as string[] | undefined
+    const displayModeRaw = (await window.api.storeGet('multiAiDisplayMode')) as
+      | 'one'
+      | 'two'
+      | 'three'
+      | 'four'
+      | undefined
+    if (!Array.isArray(slotsRaw) || slotsRaw.length === 0) return null
+    const knownIds = new Set(useAppStore.getState().models.map((m) => m.id))
+    const validSlots = slotsRaw.filter((id) => typeof id === 'string' && id && knownIds.has(id))
+    if (validSlots.length === 0) return null
+
+    const displayMode = displayModeRaw || 'three'
+    const wanted =
+      displayMode === 'one' ? 1 : displayMode === 'two' ? 2 : displayMode === 'three' ? 3 : 4
+    const count = Math.max(1, Math.min(FREE_MAX_PANES, wanted, validSlots.length))
+
+    const panes: Record<string, FreePaneState> = {}
+    const ids: string[] = []
+    for (let i = 0; i < count; i += 1) {
+      const pane = createAiPane(nextFreeId('pane'), validSlots[i])
+      panes[pane.id] = pane
+      ids.push(pane.id)
+    }
+
+    let layout: FreeLayoutNode
+    if (count === 1) {
+      layout = leaf(ids[0])
+    } else if (count === 2) {
+      layout = splitNode('row', 50, leaf(ids[0]), leaf(ids[1]))
+    } else if (count === 3) {
+      // 与原型三栏一致：root row 33.3 | 内部 row 50/50
+      layout = splitNode('row', 33.3, leaf(ids[0]), splitNode('row', 50, leaf(ids[1]), leaf(ids[2])))
+    } else {
+      layout = splitNode(
+        'row',
+        50,
+        splitNode('col', 50, leaf(ids[0]), leaf(ids[2])),
+        splitNode('col', 50, leaf(ids[1]), leaf(ids[3]))
+      )
+    }
+
+    return {
+      id: nextFreeId('preset'),
+      name: '多 AI 并排',
+      showUnifiedBar: true,
+      layout,
+      panes,
+      updatedAt: Date.now()
+    }
+  } catch {
+    return null
+  }
+}
+
+function normalizePresets(raw: unknown): FreeLayoutPreset[] {
+  if (!Array.isArray(raw)) return []
+  const out: FreeLayoutPreset[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const preset = item as FreeLayoutPreset
+    if (typeof preset.id !== 'string' || !preset.layout || !preset.panes) continue
+    const layout = sanitizeLayout(preset.layout, (paneId) => Boolean(preset.panes[paneId]))
+    if (!layout) continue
+    out.push({
+      ...preset,
+      layout,
+      showUnifiedBar: preset.showUnifiedBar !== false,
+      updatedAt: typeof preset.updatedAt === 'number' ? preset.updatedAt : Date.now()
+    })
+  }
+  return out
+}
+
+export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get) => {
+  /** 所有会改动持久化数据的 set 都经由本入口，统一调度防抖写盘 */
+  const commit = (partial: Partial<FreeWorkbenchStoreState>): void => {
+    set(partial)
+    schedulePersist(get)
+  }
+
+  const clearPaneRuntimeRefs = (
+    state: FreeWorkbenchStoreState,
+    paneId: string
+  ): Partial<FreeWorkbenchStoreState> => {
+    const patch: Partial<FreeWorkbenchStoreState> = {}
+    if (state.maximizedPaneId === paneId) patch.maximizedPaneId = null
+    if (state.activeFocusedPaneId === paneId) patch.activeFocusedPaneId = null
+    if (state.hoveredPaneId === paneId) patch.hoveredPaneId = null
+    if (state.dragState?.paneId === paneId || state.dragState?.hitPaneId === paneId) {
+      patch.dragState = null
+    }
+    return patch
+  }
+
+  return {
+    initialized: false,
+    presets: [],
+    activePresetId: null,
+    layout: null,
+    panes: {},
+    unifiedBarVisible: true,
+    retiredPanes: {},
+    maximizedPaneId: null,
+    activeFocusedPaneId: null,
+    hoveredPaneId: null,
+    dragState: null,
+    isResizingSplit: false,
+    confirmRequest: null,
+    unifiedBarCollapsed: false,
+    syncExcludedPaneIds: [],
+    unifiedDraft: '',
+    flashUnifiedBar: false,
+    forceSleepOncePaneIds: [],
+
+    init: async () => {
+      if (initPromise) return initPromise
+      initPromise = (async () => {
+        const [presetsRaw, activePresetRaw, liveRaw] = await Promise.all([
+          window.api.storeGet(STORE_KEY_PRESETS),
+          window.api.storeGet(STORE_KEY_ACTIVE_PRESET),
+          window.api.storeGet(STORE_KEY_LIVE)
+        ])
+
+        let presets = normalizePresets(presetsRaw)
+        let activePresetId = typeof activePresetRaw === 'string' ? activePresetRaw : null
+
+        // 首次进入：没有任何预设时，将旧 multi_ai 槽位迁移为初始预设
+        if (presets.length === 0) {
+          const migrated = await migrateFromMultiAi()
+          if (migrated) {
+            presets = [migrated]
+            activePresetId = migrated.id
+          } else {
+            const fallback = buildTemplateLayout('two_cols')
+            const preset: FreeLayoutPreset = {
+              id: nextFreeId('preset'),
+              name: '自由布局',
+              showUnifiedBar: true,
+              layout: fallback.layout,
+              panes: fallback.panes,
+              updatedAt: Date.now()
+            }
+            presets = [preset]
+            activePresetId = preset.id
+          }
+        }
+        if (!activePresetId || !presets.some((p) => p.id === activePresetId)) {
+          activePresetId = presets[0].id
+        }
+
+        // 恢复实时编辑现场；现场缺失或结构损坏时回落到当前预设快照
+        let liveLayout: FreeLayoutNode | null = null
+        let livePanes: Record<string, FreePaneState> = {}
+        let liveUnifiedBar = true
+        const live = liveRaw as LiveSnapshot | undefined
+        if (live && live.layout && live.panes && typeof live.panes === 'object') {
+          const sanitized = sanitizeLayout(live.layout, (paneId) => Boolean(live.panes[paneId]))
+          if (sanitized) {
+            liveLayout = sanitized
+            livePanes = live.panes
+            liveUnifiedBar = live.unifiedBarVisible !== false
+          }
+        }
+        if (!liveLayout) {
+          const preset = presets.find((p) => p.id === activePresetId) || presets[0]
+          liveLayout = cloneState(preset.layout)
+          livePanes = cloneState(preset.panes)
+          liveUnifiedBar = preset.showUnifiedBar
+        }
+
+        set({
+          initialized: true,
+          presets,
+          activePresetId,
+          layout: liveLayout,
+          panes: livePanes,
+          unifiedBarVisible: liveUnifiedBar
+        })
+        schedulePersist(get)
+      })().catch((err) => {
+        console.error('[freeWorkbench] 初始化失败', err)
+        initPromise = null
+      })
+      return initPromise
+    },
+
+    createPresetFromTemplate: (name, template, showUnifiedBar) => {
+      const prevPanes = get().panes
+      const built = buildTemplateLayout(template)
+      const preset: FreeLayoutPreset = {
+        id: nextFreeId('preset'),
+        name: name.trim() || `新布局 ${get().presets.length + 1}`,
+        showUnifiedBar,
+        layout: built.layout,
+        panes: built.panes,
+        updatedAt: Date.now()
+      }
+      commit({
+        presets: [preset, ...get().presets],
+        activePresetId: preset.id,
+        layout: cloneState(built.layout),
+        panes: cloneState(built.panes),
+        unifiedBarVisible: showUnifiedBar,
+        maximizedPaneId: null,
+        activeFocusedPaneId: null,
+        hoveredPaneId: null,
+        dragState: null
+      })
+      // 布局整体替换：旧布局离场面板进入退休温存池
+      get().syncRetiredPool(prevPanes)
+    },
+
+    renamePreset: (presetId, name) => {
+      const trimmed = name.trim()
+      if (!trimmed) return
+      commit({
+        presets: get().presets.map((p) =>
+          p.id === presetId ? { ...p, name: trimmed, updatedAt: Date.now() } : p
+        )
+      })
+    },
+
+    deletePreset: (presetId) => {
+      const state = get()
+      if (state.presets.length <= 1) return
+      const nextPresets = state.presets.filter((p) => p.id !== presetId)
+      if (state.activePresetId !== presetId) {
+        commit({ presets: nextPresets })
+        return
+      }
+      // 删除当前预设：切换到剩余第一个预设快照
+      const prevPanes = state.panes
+      const next = nextPresets[0]
+      commit({
+        presets: nextPresets,
+        activePresetId: next.id,
+        layout: cloneState(next.layout),
+        panes: cloneState(next.panes),
+        unifiedBarVisible: next.showUnifiedBar,
+        maximizedPaneId: null,
+        activeFocusedPaneId: null,
+        hoveredPaneId: null,
+        dragState: null
+      })
+      get().syncRetiredPool(prevPanes)
+    },
+
+    switchPreset: (presetId) => {
+      const state = get()
+      const preset = state.presets.find((p) => p.id === presetId)
+      if (!preset) return
+      const prevPanes = state.panes
+      commit({
+        activePresetId: preset.id,
+        layout: cloneState(preset.layout),
+        panes: cloneState(preset.panes),
+        unifiedBarVisible: preset.showUnifiedBar,
+        maximizedPaneId: null,
+        activeFocusedPaneId: null,
+        hoveredPaneId: null,
+        dragState: null
+      })
+      get().syncRetiredPool(prevPanes)
+    },
+
+    savePresetUpdate: () => {
+      const state = get()
+      const preset = state.presets.find((p) => p.id === state.activePresetId)
+      if (!preset || !state.layout) return
+      commit({
+        presets: state.presets.map((p) =>
+          p.id === preset.id
+            ? {
+                ...p,
+                layout: cloneState(state.layout!),
+                panes: cloneState(state.panes),
+                showUnifiedBar: state.unifiedBarVisible,
+                updatedAt: Date.now()
+              }
+            : p
+        )
+      })
+    },
+
+    revertPreset: () => {
+      const state = get()
+      const preset = state.presets.find((p) => p.id === state.activePresetId)
+      if (!preset) return
+      commit({
+        layout: cloneState(preset.layout),
+        panes: cloneState(preset.panes),
+        unifiedBarVisible: preset.showUnifiedBar,
+        maximizedPaneId: null,
+        dragState: null
+      })
+    },
+
+    setUnifiedBarVisible: (visible) => {
+      commit({ unifiedBarVisible: visible })
+    },
+
+    addPane: (type) => {
+      const state = get()
+      if (!state.layout) return
+      if (countPanes(state.layout) >= FREE_MAX_PANES) return
+      const pane = createPaneOfType(type, state.panes)
+      const nextPanes = { ...state.panes, [pane.id]: pane }
+      commit({
+        layout: appendFullHeightColumn(state.layout, pane.id),
+        panes: nextPanes,
+        activeFocusedPaneId: pane.id
+      })
+    },
+
+    closePane: (paneId) => {
+      const state = get()
+      if (!state.layout) return
+      if (countPanes(state.layout) <= 1) return
+      const nextLayout = removePane(state.layout, paneId)
+      if (!nextLayout || nextLayout === state.layout) return
+      const nextPanes = { ...state.panes }
+      delete nextPanes[paneId]
+      commit({
+        ...clearPaneRuntimeRefs(state, paneId),
+        layout: nextLayout,
+        panes: nextPanes,
+        // 统一发送栏芯片排除清单按 paneId 记账：面板销毁后同步清理残留
+        syncExcludedPaneIds: state.syncExcludedPaneIds.filter((id) => id !== paneId)
+      })
+    },
+
+    initPaneType: (paneId, type) => {
+      const state = get()
+      const old = state.panes[paneId]
+      if (!old || old.type !== 'empty') return
+      let pane: FreePaneState
+      if (type === 'ai') pane = { ...createAiPane(paneId, fallbackModelId()) }
+      else if (type === 'agent') {
+        pane = { ...createAgentPane(paneId, findPreferredVaultPath(state.panes)) }
+      } else if (type === 'file') pane = { ...createFilePane(paneId) }
+      else pane = { ...createWebPane(paneId) }
+      commit({ panes: { ...state.panes, [paneId]: pane } })
+    },
+
+    setAiModel: (paneId, modelId) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'ai' || pane.modelId === modelId) return
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, modelId } } })
+    },
+
+    setAiDraft: (paneId, draft) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'ai' || pane.draft === draft) return
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, draft } } })
+    },
+
+    commitAiHibernatedSnapshot: (paneId, snapshot) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      const retiredEntry = state.retiredPanes[paneId]
+      // live 面板与退休温存池中的面板都接收快照：
+      // 退休面板在池内被 suspend 时不存在于 panes，但快照必须留存以便回切/重启后恢复
+      const targetPane =
+        pane && pane.type === 'ai'
+          ? pane
+          : retiredEntry?.pane.type === 'ai'
+            ? retiredEntry.pane
+            : null
+      if (!targetPane) return
+      const prev = targetPane.hibernatedSnapshot ?? null
+      if (
+        prev === snapshot ||
+        (prev && snapshot && prev.url === snapshot.url && prev.draft === snapshot.draft)
+      ) {
+        return
+      }
+      // 苏醒（快照清除）即消费预休眠一次性门禁——此后重挂载恢复常规自动唤醒语义
+      const consumedWake = prev !== null && snapshot === null
+      if (pane && pane.type === 'ai') {
+        commit({
+          panes: { ...state.panes, [paneId]: { ...pane, hibernatedSnapshot: snapshot } },
+          ...(consumedWake && state.forceSleepOncePaneIds.includes(paneId)
+            ? { forceSleepOncePaneIds: state.forceSleepOncePaneIds.filter((id) => id !== paneId) }
+            : {})
+        })
+        return
+      }
+      // 退休池条目为运行态：直接 set 不触发持久化调度（快照随温存实例存续，
+      // 若面板回切布局，panes 会以温存池外最后一次提交的状态为准，快照在回切时另行合并）
+      if (retiredEntry) {
+        set({
+          retiredPanes: {
+            ...state.retiredPanes,
+            [paneId]: { ...retiredEntry, pane: { ...targetPane, hibernatedSnapshot: snapshot } }
+          }
+        })
+      }
+    },
+
+    updateFilePane: (paneId, patch) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'file' || Object.keys(patch).length === 0) return
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, ...patch } } })
+    },
+
+    updateAgentPane: (paneId, patch) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'agent' || Object.keys(patch).length === 0) return
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, ...patch } } })
+    },
+
+    // ── web 面板多标签操作实现 ──────────────────────────────────────────
+    webAddTab: (paneId, url) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'web') return
+      const tab: FreeWebTab = {
+        id: nextFreeId('tab'),
+        url: typeof url === 'string' ? url.trim() : '',
+        title: '',
+        isHibernated: false,
+        hibernatedSnapshot: null
+      }
+      commit({
+        panes: {
+          ...state.panes,
+          [paneId]: { ...pane, tabs: [...pane.tabs, tab], activeTabId: tab.id }
+        }
+      })
+    },
+
+    webCloseTab: (paneId, tabId) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'web') return
+      if (pane.tabs.length <= 1) return
+      const index = pane.tabs.findIndex((t) => t.id === tabId)
+      if (index < 0) return
+      const nextTabs = pane.tabs.filter((t) => t.id !== tabId)
+      let nextActive = pane.activeTabId
+      if (pane.activeTabId === tabId) {
+        // 激活相邻标签：优先右侧，右侧不存在则左侧
+        nextActive = (nextTabs[index] || nextTabs[index - 1] || nextTabs[0]).id
+      }
+      commit({
+        panes: {
+          ...state.panes,
+          [paneId]: { ...pane, tabs: nextTabs, activeTabId: nextActive }
+        }
+      })
+    },
+
+    webActivateTab: (paneId, tabId) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'web' || pane.activeTabId === tabId) return
+      if (!pane.tabs.some((t) => t.id === tabId)) return
+      // LRU 活跃打点（Governor 配额裁决依据）
+      useAppStore.getState().activeWebviewTimes.set(`${paneId}::${tabId}`, Date.now())
+      // 用户显式激活即消费 Governor 强休标记：后续唤醒属用户意图，LRU 救援链放行
+      consumeGovernorHibernatedTab(paneId, tabId)
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, activeTabId: tabId } } })
+    },
+
+    webNavigateTab: (paneId, tabId, url) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'web') return
+      const trimmed = url.trim()
+      const nextTabs = pane.tabs.map((t) => {
+        if (t.id !== tabId) return t
+        const sameUrl = t.url === trimmed
+        if (sameUrl && !t.isHibernated) return t
+        // 显式导航即放弃休眠快照：用户主动输入新地址是明确的重新加载语义，
+        // 滚动/页面快照不应再恢复（重挂载后直接按新 URL 常载即可）
+        return {
+          ...t,
+          url: trimmed,
+          isHibernated: false,
+          hibernatedSnapshot: null
+        }
+      })
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, tabs: nextTabs } } })
+    },
+
+    webUpdateTabMeta: (paneId, tabId, meta) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'web') return
+      let changed = false
+      const nextTabs = pane.tabs.map((t) => {
+        if (t.id !== tabId) return t
+        const url = typeof meta.url === 'string' ? meta.url : t.url
+        const title = typeof meta.title === 'string' ? meta.title : t.title
+        if (url === t.url && title === t.title) return t
+        changed = true
+        return { ...t, url, title }
+      })
+      if (!changed) return
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, tabs: nextTabs } } })
+    },
+
+    webSetTabHibernation: (paneId, tabId, hibernated, snapshot) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'web') return
+      const nextTabs = pane.tabs.map((t) => {
+        if (t.id !== tabId) return t
+        const nextSnapshot =
+          snapshot === undefined ? (t.hibernatedSnapshot ?? null) : snapshot
+        return { ...t, isHibernated: hibernated, hibernatedSnapshot: nextSnapshot }
+      })
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, tabs: nextTabs } } })
+    },
+
+    movePaneTo: (dragPaneId, targetPaneId, edge) => {
+      const state = get()
+      if (!state.layout) return
+      const nextLayout = movePane(state.layout, dragPaneId, targetPaneId, edge)
+      if (!nextLayout || nextLayout === state.layout) return
+      commit({ layout: nextLayout })
+    },
+
+    resizeSplitRatio: (splitId, ratio) => {
+      const state = get()
+      if (!state.layout) return
+      const nextLayout = resizeSplit(state.layout, splitId, ratio)
+      if (!nextLayout || nextLayout === state.layout) return
+      commit({ layout: nextLayout })
+    },
+
+    toggleMaximize: (paneId) => {
+      const state = get()
+      if (!state.panes[paneId]) return
+      set({ maximizedPaneId: state.maximizedPaneId === paneId ? null : paneId })
+    },
+
+    clearMaximize: () => {
+      if (get().maximizedPaneId) set({ maximizedPaneId: null })
+    },
+
+    setFocusedPane: (paneId) => {
+      // 焦点即活跃（Governor LRU 裁决依据）；null 表示无焦点面板，不打点
+      if (paneId) useAppStore.getState().activeWebviewTimes.set(paneId, Date.now())
+      if (get().activeFocusedPaneId !== paneId) set({ activeFocusedPaneId: paneId })
+    },
+
+    setHoveredPane: (paneId) => {
+      if (get().hoveredPaneId !== paneId) set({ hoveredPaneId: paneId })
+    },
+
+    setDragState: (drag) => {
+      set({ dragState: drag })
+    },
+
+    setIsResizingSplit: (resizing) => {
+      if (get().isResizingSplit !== resizing) set({ isResizingSplit: resizing })
+    },
+
+    setConfirmRequest: (request) => {
+      set({ confirmRequest: request })
+    },
+
+    // ── 底部统一发送栏实现 ─────────────────────────────────────────────
+    setUnifiedBarCollapsed: (collapsed) => {
+      if (get().unifiedBarCollapsed !== collapsed) set({ unifiedBarCollapsed: collapsed })
+    },
+
+    toggleSyncTarget: (paneId) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'ai') return
+      const aiIds = selectOrderedPanes(state)
+        .filter((p) => p.type === 'ai')
+        .map((p) => p.id)
+      const excluded = new Set(state.syncExcludedPaneIds.filter((id) => aiIds.includes(id)))
+      const isSelected = !excluded.has(paneId)
+      const activeCount = aiIds.filter((id) => !excluded.has(id)).length
+      // 强制最少保留 2 个选中：减到 2 时再点取消无效（2.5）
+      if (isSelected && activeCount <= 2) return
+      if (isSelected) excluded.add(paneId)
+      else excluded.delete(paneId)
+      set({ syncExcludedPaneIds: [...excluded] })
+    },
+
+    setUnifiedDraft: (draft) => {
+      if (get().unifiedDraft !== draft) set({ unifiedDraft: draft })
+    },
+
+    setFlashUnifiedBar: (flash) => {
+      if (get().flashUnifiedBar !== flash) set({ flashUnifiedBar: flash })
+    },
+
+    syncRetiredPool: (prevPanes) => {
+      const state = get()
+      const liveIds = new Set(collectPaneIds(state.layout))
+      const nextRetired: Record<string, RetiredPaneEntry> = {}
+      let changed = false
+      // 回切合并：温存期内被 suspend 的快照若在池条目更新而 panes 快照未同步
+      // （回切时刻 panes 是预设克隆），把退休期快照合并回 live panes，保证
+      // 已休眠面板回切后以预休眠态呈现而非重载主页。
+      const panesPatch: Record<string, FreePaneState> = {}
+      let panesChanged = false
+      // 仍在温存期内的面板：未回归 live 布局则继续保留；已回归则移出（复用实例）
+      for (const [id, entry] of Object.entries(state.retiredPanes)) {
+        if (liveIds.has(id)) {
+          changed = true
+          const livePane = state.panes[id]
+          if (
+            livePane?.type === 'ai' &&
+            entry.pane.type === 'ai' &&
+            entry.pane.hibernatedSnapshot &&
+            !livePane.hibernatedSnapshot
+          ) {
+            panesPatch[id] = { ...livePane, hibernatedSnapshot: entry.pane.hibernatedSnapshot }
+            panesChanged = true
+          }
+          continue
+        }
+        nextRetired[id] = entry
+      }
+      // 上一轮布局中存在、本轮消失的面板进入温存池（closePane 已先从 panes 抹除键，
+      // 天然不会出现在 prevPanes 里，无需额外排除）；只温存 ai/web 两类 webview 面板。
+      for (const [id, pane] of Object.entries(prevPanes)) {
+        if (liveIds.has(id) || nextRetired[id]) continue
+        if (pane.type !== 'ai' && pane.type !== 'web') continue
+        nextRetired[id] = { pane, retiredAt: Date.now() }
+        changed = true
+      }
+      if (changed || Object.keys(nextRetired).length !== Object.keys(state.retiredPanes).length) {
+        set({
+          retiredPanes: nextRetired,
+          ...(panesChanged ? { panes: { ...state.panes, ...panesPatch } } : {})
+        })
+      } else if (panesChanged) {
+        set({ panes: { ...state.panes, ...panesPatch } })
+      }
+    },
+
+    dropRetiredPane: (paneId) => {
+      const state = get()
+      const entry = state.retiredPanes[paneId]
+      if (!entry) return null
+      const next = { ...state.retiredPanes }
+      delete next[paneId]
+      set({ retiredPanes: next })
+      return entry.pane
+    },
+
+    restoreLayoutFromHistory: ({ modelIds, urlsBySlot, urlsByKey, paneRoster }) => {
+      const state = get()
+      const entries: Array<{ paneId: string; modelId: string }> = []
+      const usedPaneIds = new Set<string>()
+      const knownModelIds = new Set(useAppStore.getState().models.map((m) => m.id))
+      const pickModel = (id: string | undefined): string =>
+        id && knownModelIds.has(id) ? id : fallbackModelId()
+
+      if (paneRoster && paneRoster.length > 0) {
+        for (const entry of paneRoster.slice(0, FREE_MAX_PANES)) {
+          if (!entry.paneId || usedPaneIds.has(entry.paneId)) continue
+          usedPaneIds.add(entry.paneId)
+          entries.push({ paneId: entry.paneId, modelId: pickModel(entry.modelId) })
+        }
+      } else {
+        for (let i = 0; i < Math.min(modelIds.length, FREE_MAX_PANES); i += 1) {
+          entries.push({ paneId: nextFreeId('pane'), modelId: pickModel(modelIds[i]) })
+        }
+      }
+      if (entries.length === 0) return {}
+
+      // 产出 paneId → url 清单：优先 slotUrls（槽位语义对齐），退回 urls 的 slot-N/paneId/modelId 键
+      const loadList: Record<string, string> = {}
+      entries.forEach((entry, index) => {
+        const url =
+          urlsBySlot?.[index] ||
+          urlsByKey?.[`slot-${index}`] ||
+          urlsByKey?.[entry.paneId] ||
+          urlsByKey?.[entry.modelId] ||
+          ''
+        if (url) loadList[entry.paneId] = url
+      })
+
+      // 超配额预休眠还原（7.1/Phase 4 协商点）：活跃 webview 总量 + 待恢复面板超过硬上限时，
+      // 靠后布局位的面板直接以预休眠快照态还原（点击唤醒），不占用启动配额；
+      // 同 paneId 存活复用的面板维持原样（已持有 live webview，不重复计配额）。
+      let preHibernateIds = new Set<string>()
+      try {
+        const candidates = entries
+          .filter((e) => {
+            const existing = state.panes[e.paneId]
+            return !(existing && existing.type === 'ai')
+          })
+          .map((e) => e.paneId)
+        preHibernateIds = planRestoreAdmission(candidates)
+      } catch {
+        preHibernateIds = new Set()
+      }
+
+      const nextPanes: Record<string, FreePaneState> = {}
+      for (const entry of entries) {
+        const existing = state.panes[entry.paneId]
+        if (existing && existing.type === 'ai') {
+          nextPanes[entry.paneId] = { ...existing, modelId: entry.modelId, draft: '' }
+          continue
+        }
+        const pane = createAiPane(entry.paneId, entry.modelId)
+        if (preHibernateIds.has(entry.paneId)) {
+          pane.hibernatedSnapshot = { url: loadList[entry.paneId] || '', draft: '' }
+        }
+        nextPanes[entry.paneId] = pane
+      }
+
+      const ids = entries.map((e) => e.paneId)
+      let layout: FreeLayoutNode
+      if (ids.length === 1) {
+        layout = leaf(ids[0])
+      } else if (ids.length === 2) {
+        layout = splitNode('row', 50, leaf(ids[0]), leaf(ids[1]))
+      } else if (ids.length === 3) {
+        layout = splitNode('row', 33.3, leaf(ids[0]), splitNode('row', 50, leaf(ids[1]), leaf(ids[2])))
+      } else {
+        layout = splitNode(
+          'row',
+          50,
+          splitNode('col', 50, leaf(ids[0]), leaf(ids[2])),
+          splitNode('col', 50, leaf(ids[1]), leaf(ids[3]))
+        )
+      }
+
+      commit({
+        layout,
+        panes: nextPanes,
+        unifiedBarVisible: true,
+        maximizedPaneId: null,
+        activeFocusedPaneId: null,
+        hoveredPaneId: null,
+        dragState: null,
+        syncExcludedPaneIds: [],
+        ...(preHibernateIds.size > 0
+          ? {
+              forceSleepOncePaneIds: [
+                ...state.forceSleepOncePaneIds.filter((id) => !preHibernateIds.has(id)),
+                ...preHibernateIds
+              ]
+            }
+          : {})
+      })
+
+      // 布局整体替换：离场面板进入退休温存池（15s LRU 卸载由 Governor 执行）
+      get().syncRetiredPool(state.panes)
+
+      // 预休眠面板不进 loadList：其页面恢复由用户点击唤醒驱动
+      for (const id of preHibernateIds) {
+        delete loadList[id]
+      }
+      return loadList
+    }
+  }
+})
+
+/** 供组件便捷选择当前 pane 列表（布局内，按树序） */
+export function selectOrderedPanes(state: {
+  layout: FreeLayoutNode | null
+  panes: Record<string, FreePaneState>
+}): FreePaneState[] {
+  return collectPaneIds(state.layout)
+    .map((id) => state.panes[id])
+    .filter((p): p is FreePaneState => Boolean(p))
+}
+
+// 开发态调试/验收钩子：vite 下 CDP 裸 import() 会拿到幻影模块副本，
+// 行为验证必须经应用真实加载路径暴露的同一实例（与 workbenchStore 的 __workbenchStore 同款）。
+// import.meta.env.DEV 在生产构建被静态替换为 false，分支被 tree-shake 剔除。
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  (window as unknown as { __freeWorkbenchStore?: typeof useFreeWorkbenchStore }).__freeWorkbenchStore = useFreeWorkbenchStore
+}

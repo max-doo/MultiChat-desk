@@ -498,8 +498,17 @@ export default function WorkbenchHtmlAnnotationPreview({
   ])
 
   useEffect(() => {
-    const handleAnnotateRequest = (): void => {
+    const handleAnnotateRequest = (event: Event): void => {
       if (!workspacePath || !filePath) return
+      // 自由工作台可并存多个 HTML 预览面板：右键菜单事件按光标坐标命中派发，
+      // 仅坐标落在本 iframe 视口内的实例响应，其余面板不应误捕获/误提示。
+      const detail = (event as CustomEvent<{ x?: number; y?: number }>).detail
+      if (typeof detail?.x === 'number' && typeof detail?.y === 'number') {
+        const rect = iframeRef.current?.getBoundingClientRect()
+        if (!rect) return
+        const { x, y } = detail
+        if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return
+      }
       if (!frameReadyRef.current) {
         showHint('页面标注未就绪')
         return

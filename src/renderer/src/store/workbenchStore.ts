@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { StoreApi, UseBoundStore } from 'zustand'
 import {
   type WorkbenchFileNode,
   type WorkbenchFileInfo,
@@ -26,11 +27,40 @@ import {
   stripFrontmatter
 } from '../../../shared/utils/noteTranscript'
 import { useAppStore } from './appStore'
+import {
+  acquireWorkspaceRepo,
+  releaseWorkspaceRepo,
+  getWorkspaceRepo,
+  normalizeWorkspaceRootKey,
+  type WorkspaceRepo
+} from './workbenchRepoPool'
+import {
+  normalizeDocKey,
+  acquireDocLease,
+  getDocLease,
+  releaseDocLease,
+  releaseAllDocLeasesForPane,
+  transferDocLease,
+  publishDocContent,
+  subscribeDocLease
+} from './workbenchDocLease'
+import {
+  LEGACY_FILE_PANE_ID,
+  registerMarkdownLikeFlusher,
+  registerHtmlEditFlusher,
+  registerAnnotationFlusher,
+  unregisterPaneFlushers
+} from './workbenchFlusherRegistry'
+import { setLegacyWorkbenchStoreApi, usePaneStoreSelector } from './workbenchPaneContext'
+import {
+  activateWorkspaceOwnerAdapter,
+  releaseWorkspaceOwnerAdapter
+} from '../components/free/file/workspaceOwnerAdapter'
 
 export type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict'
 export interface SaveActiveFileResult {
   saved: boolean
-  reason?: 'oversized' | 'conflict' | 'error' | 'binary' | 'no-active'
+  reason?: 'oversized' | 'conflict' | 'error' | 'binary' | 'no-active' | 'read-only'
 }
 export interface DocumentAnnotationFlushResult {
   saved: boolean
@@ -188,6 +218,8 @@ function clampRightPaneWidth(
 }
 
 interface WorkbenchStoreState {
+  /** 所属 pane 的稳定 ID：legacy-workbench（旧三栏工作台）或自由工作台面板 ID */
+  paneId: string
   // 工作区状态
   workspacePath: string | null
   workspaceName: string
@@ -224,10 +256,16 @@ interface WorkbenchStoreState {
   isDirty: boolean
   saveStatus: SaveStatus
   lastSavedAt: number | null
+  /** 同 absPath 多面板共编：另一 pane 持有写租约时本 pane 的活动文件只读跟随 */
+  activeFileReadOnly: boolean
+  /** 当前活动文件写租约持有者 paneId；自持或无租约时为 null */
+  activeFileLeaseOwner: string | null
   // 外部冲突：保存时检测到磁盘 mtime 比内存新，拉回来的磁盘版本内容
   conflictDiskContent: string | null
   // 可视化编辑期间注册的序列化回调：保存前拉取 iframe 内的最新 DOM
   htmlEditFlusher: (() => Promise<string>) | null
+  /** .docx 编辑会话的保存接管：字节保存走 officeedit IPC，与文本写盘链完全分叉（impl-plan 7.2） */
+  officeEditSaveHandler: (() => Promise<SaveActiveFileResult>) | null
   // 切文件/切工作区前由可视化编辑组件接管确认，避免静默自动保存或直接丢改动
   htmlEditLeaveGuard: (() => Promise<HtmlEditLeaveDecision>) | null
   /** 当前是否处于 HTML 可视化编辑态；用于隐藏会遮挡浮层工具的通用状态胶囊。 */
@@ -314,6 +352,12 @@ interface WorkbenchStoreState {
 
 interface WorkbenchStoreActions {
   initWorkbench: () => Promise<void>
+  /** 自由工作台文件面板初始化：只装载全局偏好，不做工作区恢复与持久化恢复 */
+  initPaneWorkbench: (options?: { workspacePath?: string | null }) => Promise<void>
+  /** 释放当前 vault（仅自由工作台文件面板）：落盘后复位到未打开状态并释放仓库引用 */
+  closePaneWorkspace: () => Promise<boolean>
+  /** 从持有者 pane 手中接管当前活动文件的写租约（先尝试冲刷并保存其未落盘内容） */
+  takeoverActiveFileLease: () => Promise<'taken' | 'failed' | 'conflict' | 'idle'>
   selectWorkspaceFolder: () => Promise<void>
   /** 切换工作区；返回切换结果供调用方区分「取消」与「失败」。 */
   setWorkspaceFolder: (dirPath: string, dirName?: string) => Promise<'switched' | 'cancelled' | 'failed'>
@@ -365,6 +409,7 @@ interface WorkbenchStoreActions {
   resolveExternalConflict: (choice: 'keep-mine' | 'take-disk') => Promise<boolean>
   updateActiveContent: (content: string) => void
   setHtmlEditFlusher: (flusher: (() => Promise<string>) | null) => void
+  setOfficeEditSaveHandler: (handler: (() => Promise<SaveActiveFileResult>) | null) => void
   setHtmlEditLeaveGuard: (guard: (() => Promise<HtmlEditLeaveDecision>) | null) => void
   setHtmlVisualEditing: (editing: boolean) => void
   setCodePreviewEditable: (editable: boolean) => void
@@ -453,36 +498,8 @@ interface WorkbenchStoreActions {
 
 export type WorkbenchStore = WorkbenchStoreState & WorkbenchStoreActions
 
-// 防抖与请求序列锁
-let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
-let searchTimer: ReturnType<typeof setTimeout> | null = null
-let noticeTimer: ReturnType<typeof setTimeout> | null = null
-let gitNoticeTimer: ReturnType<typeof setTimeout> | null = null
-let currentSearchSeq = 0
-let fsWatcherBound = false
-let gitStatusSeq = 0
-/** 同一时刻只保留一个在途的状态请求：连续触发时合并为最后一次，避免 Git 命令排队拖住刷新图标 */
-let gitStatusInFlight = false
-let gitStatusPending = false
-/** 焦点防抖与仓库状态指纹：避免未切回工作台或短时间内反复 alt-tab 重复触发 git status */
-let lastGitRefreshAt = 0
-let lastGitRepoStamp: string | null = null
-/** 当前活动文件 Git 基准的请求序号与在途合批状态 */
-let gitBaselineSeq = 0
-let gitBaselinePromise: Promise<void> | null = null
-let gitBaselinePending = false
-/** 外部文件系统变更 in-flight 与 pending 合批锁 */
-let externalFsInFlight = false
-let externalFsPendingWorkspace: string | null = null
-/** 最近一次 loadFileTree 对账产生的改名映射（供 gitPull/merge 等同步更新活动文件） */
-let lastLoadTreeRelinks: Array<{ from: string; to: string }> = []
-/** 保存后节流刷新文件树 Git 徽标的定时器 */
-let gitStatusRefreshTimer: ReturnType<typeof setTimeout> | null = null
-/**
- * 最近一次对账发现的改名映射（旧路径 → 新路径）。
- * 应用关闭期间的外部改名只在重新载入时对账一次，恢复上次打开的文档要能跟着走。
- * 键带上工作区，避免切换工作区后同名相对路径被错误重定向。
- */
+// 防抖与请求序列锁已按 pane 实例收口：pane 私有防抖在 createWorkbenchPaneStore 闭包内，
+// 仓库级在途合并锁收口到 WorkspaceRepoPool 的 WorkspaceRepo.locks。
 const recentRelinks = new Map<string, string>()
 const relinkKey = (workspaceRoot: string, relativePath: string): string =>
   `${workspaceRoot.replace(/\\/g, '/').toLowerCase()}\n${relativePath}`
@@ -490,7 +507,6 @@ const relinkKey = (workspaceRoot: string, relativePath: string): string =>
 /** 工作区维度缓存的标签页状态（持久化至 workbench_workspaceTabs） */
 const WORKSPACE_TABS_STORE_KEY = 'workbench_workspaceTabs'
 let workspaceTabsCache: Record<string, PersistedWorkspaceTabs> = {}
-let newTabSeq = 0
 
 function normalizeWorkspaceTabKey(root: string): string {
   return root.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
@@ -537,7 +553,174 @@ function sanitizePersistedTabs(raw: unknown): Record<string, PersistedWorkspaceT
   return out
 }
 
-function persistWorkspaceTabs(
+
+const FLATTEN_NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+const flattenedFilesCache = new WeakMap<WorkbenchFileNode[], Map<string, WorkbenchFileNode[]>>()
+
+/** 按当前排序拍平文件列表（目录优先，与树渲染一致），用于删除后挑相邻文件及快速打开弹窗 */
+export function flattenSortedFiles(
+  nodes: WorkbenchFileNode[],
+  sort: WorkbenchSortPreference
+): WorkbenchFileNode[] {
+  const sortKey = `${sort.key}:${sort.order}`
+  let bySort = flattenedFilesCache.get(nodes)
+  const cached = bySort?.get(sortKey)
+  if (cached) return cached
+
+  const dir = sort.order === 'asc' ? 1 : -1
+  const flat: WorkbenchFileNode[] = []
+  const walk = (list: WorkbenchFileNode[]): void => {
+    const sorted = [...list].sort((a, b) => {
+      if (a.isDirectory && !b.isDirectory) return -1
+      if (!a.isDirectory && b.isDirectory) return 1
+      if (sort.key === 'name' || a.isDirectory || b.isDirectory) {
+        return dir * FLATTEN_NAME_COLLATOR.compare(a.name, b.name)
+      }
+      if (sort.key === 'mtime') return dir * ((a.mtime ?? 0) - (b.mtime ?? 0))
+      const diff = (a.size ?? 0) - (b.size ?? 0)
+      return diff !== 0
+        ? dir * diff
+        : FLATTEN_NAME_COLLATOR.compare(a.name, b.name)
+    })
+    for (const node of sorted) {
+      if (node.isDirectory) {
+        if (node.children) walk(node.children)
+      } else {
+        flat.push(node)
+      }
+    }
+  }
+  walk(nodes)
+
+  if (!bySort) {
+    bySort = new Map()
+    flattenedFilesCache.set(nodes, bySort)
+  }
+  bySort.set(sortKey, flat)
+  return flat
+}
+
+/** 仅 legacy pane（旧三栏工作台）允许写入的持久化键：布局/会话恢复类 */
+const LEGACY_ONLY_PREF_KEYS = new Set([
+  'workbench_leftPaneWidth',
+  'workbench_rightPaneWidth',
+  'workbench_isLeftCollapsed',
+  'workbench_rightPane',
+  'workbench_isRightCollapsed',
+  'workbench_sidebarModelId',
+  'workbench_sidebar2ModelId',
+  'workbench_isAiSidebar2Open',
+  'workbench_lastActiveFilePath'
+])
+
+export type WorkbenchPaneKind = 'legacy' | 'free'
+
+/**
+ * 创建单个文件面板（pane）的 workbench store 实例。
+ * 所有 pane 共享模块级纯函数与 WorkspaceRepoPool；pane 私有防抖/并发锁收在本闭包内。
+ */
+export function createWorkbenchPaneStore(
+  paneId: string,
+  paneKind: WorkbenchPaneKind
+): UseBoundStore<StoreApi<WorkbenchStore>> {
+  const isLegacy = paneKind === 'legacy'
+
+  // ---- pane 私有的防抖与请求序列锁（旧模块级单例，现按实例隔离） ----
+  let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+  let searchTimer: ReturnType<typeof setTimeout> | null = null
+  let noticeTimer: ReturnType<typeof setTimeout> | null = null
+  let gitNoticeTimer: ReturnType<typeof setTimeout> | null = null
+  let currentSearchSeq = 0
+  let gitStatusSeq = 0
+  /** 未绑定仓库时的持久私有锁槽（refreshGitStatus 无 workspace 时提前返回，实际不会写） */
+  const detachedGitLocks = {
+    gitStatusInFlight: false,
+    gitStatusPending: false,
+    lastGitRefreshAt: 0,
+    lastGitRepoStamp: null as string | null
+  }
+  /** 仓库级在途合并锁：bound 时共享 WorkspaceRepo.locks（同 vault 多 pane 天然去重） */
+  const gitLocks = (): {
+    gitStatusInFlight: boolean
+    gitStatusPending: boolean
+    lastGitRefreshAt: number
+    lastGitRepoStamp: string | null
+  } => boundRepo?.locks ?? detachedGitLocks
+  let gitBaselineSeq = 0
+  let gitBaselinePromise: Promise<void> | null = null
+  let gitBaselinePending = false
+  let externalFsInFlight = false
+  let externalFsPendingWorkspace: string | null = null
+  let lastLoadTreeRelinks: Array<{ from: string; to: string }> = []
+  let gitStatusRefreshTimer: ReturnType<typeof setTimeout> | null = null
+  let newTabSeq = 0
+
+  // ---- 仓库共享引用与文档租约接线（vault 切换时换绑） ----
+  let boundRepo: WorkspaceRepo | null = null
+
+  /** 门控持久化：legacy 键仅 legacy pane 可写；其余键全局共享 */
+  const storeSetPref = (key: string, value: unknown): Promise<unknown> => {
+    if (!isLegacy && LEGACY_ONLY_PREF_KEYS.has(key)) return Promise.resolve()
+    return window.api.storeSet(key, value) as Promise<unknown>
+  }
+  const storeDeletePref = (key: string): Promise<unknown> => {
+    if (!isLegacy && LEGACY_ONLY_PREF_KEYS.has(key)) return Promise.resolve()
+    return window.api.storeDelete(key) as Promise<unknown>
+  }
+
+  /** 标签快照持久化仅 legacy pane 参与（自由工作台走布局预设，由主控接线） */
+  const persistWorkspaceTabs = (
+    workspacePath: string | null,
+    tabs: WorkbenchTabItem[],
+    activePath: string | null
+  ): void => {
+    if (!isLegacy) return
+    persistWorkspaceTabsImpl(workspacePath, tabs, activePath)
+  }
+
+  /** 传播仓库共享数据：本 pane 与所有同 vault pane 的镜像同步，并更新 Repo 快照 */
+  const propagateRepoPatch = (patch: Partial<WorkbenchStoreState>): void => {
+    store.setState(patch)
+    if (!boundRepo) return
+    if ('fileTree' in patch && patch.fileTree) boundRepo.data.fileTree = patch.fileTree
+    if ('workspaceTags' in patch && patch.workspaceTags) boundRepo.data.workspaceTags = patch.workspaceTags
+    if ('workspaceLinks' in patch && patch.workspaceLinks) boundRepo.data.workspaceLinks = patch.workspaceLinks
+    if ('gitStatus' in patch) boundRepo.data.gitStatus = patch.gitStatus ?? null
+    for (const sibling of listWorkbenchPaneStores()) {
+      if (sibling.paneId === paneId) continue
+      const siblingState = sibling.api.getState()
+      if (!siblingState.workspacePath) continue
+      if (normalizeWorkspaceRootKey(siblingState.workspacePath) !== boundRepo.key) continue
+      sibling.api.setState(patch)
+    }
+  }
+
+  /** 当前 vault + 活动文件的跨面板文档键；无活动文件时返回 null（调用方跳过注册） */
+  const currentDocKey = (): string | null => {
+    const state = store.getState()
+    if (!state.workspacePath || !state.activeFilePath) return null
+    return normalizeDocKey(state.workspacePath, state.activeFilePath)
+  }
+
+  /** vault 绑定：acquire Repo（引用计数 +1），播种共享数据镜像 */
+  const bindWorkspaceRepo = (root: string): void => {
+    boundRepo = acquireWorkspaceRepo(root, paneId)
+    if (boundRepo.data.fileTree.length) store.setState({ fileTree: boundRepo.data.fileTree })
+    if (boundRepo.data.workspaceTags.length) store.setState({ workspaceTags: boundRepo.data.workspaceTags })
+    if (boundRepo.data.workspaceLinks.length) store.setState({ workspaceLinks: boundRepo.data.workspaceLinks })
+    if (boundRepo.data.gitStatus) store.setState({ gitStatus: boundRepo.data.gitStatus })
+  }
+
+  const unbindWorkspaceRepo = (root: string | null): void => {
+    if (root) releaseWorkspaceRepo(root, paneId)
+    boundRepo = null
+  }
+
+
+
+// ---- 以下为原模块级 impure 助手，随工厂闭包按 pane 隔离 ----
+
+function persistWorkspaceTabsImpl(
   workspacePath: string | null,
   tabs: WorkbenchTabItem[],
   activePath: string | null
@@ -739,51 +922,6 @@ function findNode(nodes: WorkbenchFileNode[], target: string): WorkbenchFileNode
   return null
 }
 
-const FLATTEN_NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-const flattenedFilesCache = new WeakMap<WorkbenchFileNode[], Map<string, WorkbenchFileNode[]>>()
-
-/** 按当前排序拍平文件列表（目录优先，与树渲染一致），用于删除后挑相邻文件及快速打开弹窗 */
-export function flattenSortedFiles(
-  nodes: WorkbenchFileNode[],
-  sort: WorkbenchSortPreference
-): WorkbenchFileNode[] {
-  const sortKey = `${sort.key}:${sort.order}`
-  let bySort = flattenedFilesCache.get(nodes)
-  const cached = bySort?.get(sortKey)
-  if (cached) return cached
-
-  const dir = sort.order === 'asc' ? 1 : -1
-  const flat: WorkbenchFileNode[] = []
-  const walk = (list: WorkbenchFileNode[]): void => {
-    const sorted = [...list].sort((a, b) => {
-      if (a.isDirectory && !b.isDirectory) return -1
-      if (!a.isDirectory && b.isDirectory) return 1
-      if (sort.key === 'name' || a.isDirectory || b.isDirectory) {
-        return dir * FLATTEN_NAME_COLLATOR.compare(a.name, b.name)
-      }
-      if (sort.key === 'mtime') return dir * ((a.mtime ?? 0) - (b.mtime ?? 0))
-      const diff = (a.size ?? 0) - (b.size ?? 0)
-      return diff !== 0
-        ? dir * diff
-        : FLATTEN_NAME_COLLATOR.compare(a.name, b.name)
-    })
-    for (const node of sorted) {
-      if (node.isDirectory) {
-        if (node.children) walk(node.children)
-      } else {
-        flat.push(node)
-      }
-    }
-  }
-  walk(nodes)
-
-  if (!bySort) {
-    bySort = new Map()
-    flattenedFilesCache.set(nodes, bySort)
-  }
-  bySort.set(sortKey, flat)
-  return flat
-}
 
 /** 路径是否命中待删除项（含被删目录下的子项） */
 function isDeletedPath(target: string, deletedPaths: readonly string[]): boolean {
@@ -868,7 +1006,7 @@ function restoreActiveFileState(
     | 'conflictDiskContent'
   >
 ): void {
-  useWorkbenchStore.setState({
+  store.setState({
     activeFilePath: snapshot.activeFilePath,
     activeTabPath: snapshot.activeFilePath,
     activeFileContent: snapshot.activeFileContent,
@@ -928,9 +1066,9 @@ function reconcileMindmaps(
         recentRelinks.set(relinkKey(workspaceRoot, link.from), link.to)
       }
       if (res.data.pendingDeletions?.length) {
-        useWorkbenchStore.setState({ pendingMindmapDeletions: res.data.pendingDeletions })
+        store.setState({ pendingMindmapDeletions: res.data.pendingDeletions })
       } else if (res.data.pendingDeletions) {
-        useWorkbenchStore.setState({ pendingMindmapDeletions: null })
+        store.setState({ pendingMindmapDeletions: null })
       }
       // 只是恢复上次打开的文档用的短期映射，不做无界增长。
       while (recentRelinks.size > 200) {
@@ -953,11 +1091,11 @@ async function reconcileActiveFileWithTree(
   relinks: Array<{ from: string; to: string }>,
   options?: { skipBaselineRefresh?: boolean }
 ): Promise<void> {
-  const store = useWorkbenchStore.getState()
-  if (store.workspacePath !== workspacePath) return
-  store.flushActiveEditorSync()
+  const paneSnapshot = store.getState()
+  if (paneSnapshot.workspacePath !== workspacePath) return
+  paneSnapshot.flushActiveEditorSync()
   const { activeFilePath, isDirty, lastSavedAt, openTabs, mruTabOrder, closedTabHistory } =
-    useWorkbenchStore.getState()
+    store.getState()
   const allPaths = collectTreePaths(nextTree, new Set<string>())
 
   // 同步外部改名与删除到所有已打开标签页
@@ -998,12 +1136,12 @@ async function reconcileActiveFileWithTree(
       const nextClosed = closedTabHistory
         .map((p) => relinkMap.get(p) ?? p)
         .filter((p) => allPaths.has(p))
-      useWorkbenchStore.setState({
+      store.setState({
         openTabs: orderPinnedTabs(nextOpenTabs),
         mruTabOrder: nextMru,
         closedTabHistory: nextClosed
       })
-      persistWorkspaceTabs(workspacePath, orderPinnedTabs(nextOpenTabs), useWorkbenchStore.getState().activeTabPath)
+      persistWorkspaceTabs(workspacePath, orderPinnedTabs(nextOpenTabs), store.getState().activeTabPath)
     }
   }
 
@@ -1016,9 +1154,9 @@ async function reconcileActiveFileWithTree(
 
   // 文件被外部删除/移走（或被重命名成别的路径）：若还有其他打开的标签则切过去，否则清空编辑器
   if (!allPaths.has(currentPath)) {
-    const remaining = useWorkbenchStore.getState().openTabs.filter((t) => t.path !== activeFilePath)
-    const fallbackPath = pickFallbackTabPath(remaining, useWorkbenchStore.getState().mruTabOrder)
-    useWorkbenchStore.setState({
+    const remaining = store.getState().openTabs.filter((t) => t.path !== activeFilePath)
+    const fallbackPath = pickFallbackTabPath(remaining, store.getState().mruTabOrder)
+    store.setState({
       activeFilePath: null,
       activeTabPath: null,
       activeFileContent: '',
@@ -1034,14 +1172,14 @@ async function reconcileActiveFileWithTree(
       conflictDiskContent: null,
       openTabs: remaining
     })
-    useWorkbenchStore.setState({
+    store.setState({
       gitBaselinePath: null,
       gitBaselineStatus: 'idle',
       gitBaselineSha: null,
       gitBaselineContent: null
     })
     if (fallbackPath) {
-      void useWorkbenchStore.getState().activateTab(fallbackPath)
+      void store.getState().activateTab(fallbackPath)
     } else {
       persistWorkspaceTabs(workspacePath, [], null)
       void window.api.storeDelete('workbench_lastActiveFilePath')
@@ -1071,18 +1209,18 @@ async function reconcileActiveFileWithTree(
   } catch {
     fileRes = null
   }
-  if (useWorkbenchStore.getState().workspacePath !== workspacePath) return
+  if (store.getState().workspacePath !== workspacePath) return
 
   if (renamedTo) {
     void window.api.storeSet('workbench_lastActiveFilePath', renamedTo)
     if (!options?.skipBaselineRefresh) {
-      void useWorkbenchStore.getState().refreshGitBaseline()
+      void store.getState().refreshGitBaseline()
     }
   }
 
   if (isDirty) {
     if (diskNewer) {
-      useWorkbenchStore.setState({
+      store.setState({
         ...(renamedTo && fileRes?.success && fileRes.data
           ? {
               activeFilePath: currentPath,
@@ -1105,7 +1243,7 @@ async function reconcileActiveFileWithTree(
         conflictDiskContent: fileRes?.success && fileRes.data ? fileRes.data.content : ''
       })
     } else if (renamedTo) {
-      useWorkbenchStore.setState(
+      store.setState(
         fileRes?.success && fileRes.data
           ? {
               activeFilePath: currentPath,
@@ -1128,9 +1266,9 @@ async function reconcileActiveFileWithTree(
   }
 
   if (fileRes?.success && fileRes.data) {
-    useWorkbenchStore.setState(buildActiveFilePayload(currentPath, fileRes.data))
+    store.setState(buildActiveFilePayload(currentPath, fileRes.data))
   } else if (renamedTo) {
-    useWorkbenchStore.setState({
+    store.setState({
       activeFilePath: currentPath,
       activeFileCategory: nextCategory,
       activeFileUrl: null,
@@ -1139,8 +1277,12 @@ async function reconcileActiveFileWithTree(
   }
 }
 
-export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
+
+  const store = create<WorkbenchStore>((set, get) => ({
+
+// ---- store 实例主体 ----
   // 初始状态
+  paneId,
   workspacePath: null,
   workspaceName: '',
   workspaceGeneration: 0,
@@ -1168,8 +1310,11 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
   isDirty: false,
   saveStatus: 'saved',
   lastSavedAt: null,
+  activeFileReadOnly: false,
+  activeFileLeaseOwner: null,
   conflictDiskContent: null,
   htmlEditFlusher: null,
+  officeEditSaveHandler: null,
   htmlEditLeaveGuard: null,
   htmlVisualEditing: false,
   codePreviewEditable: false,
@@ -1223,48 +1368,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     if (get().isInitialized) return
     try {
       // 绑定一次外部文件系统监听：主进程 watcher 去抖广播后静默重扫文件树
-      if (!fsWatcherBound) {
-        fsWatcherBound = true
-        window.api.workbench.onFsChanged((payload) => {
-          void get().handleExternalFsChanged(payload.workspaceRoot)
-        })
-        // 重命名/删除等自写操作不会广播 fs-changed；主进程索引落盘后
-        // 推来的快照是消除过期 path 键（幽灵反链）的唯一通道
-        window.api.workbench.onLinksChanged((payload) => {
-          const normalize = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-          const current = get().workspacePath
-          if (current && normalize(payload.workspaceRoot) === normalize(current)) {
-            set({ workspaceLinks: payload.links })
-          }
-        })
-        // 用户可能在终端或其他编辑器里改动过仓库：仅在处于工作台且冷却期已过或 .git/HEAD/.git/index 变化时同步
-        window.addEventListener('focus', () => {
-          const { workspacePath } = get()
-          if (!workspacePath) return
-          if (useAppStore.getState().productMode !== 'workbench') return
-          if (Date.now() - lastGitRefreshAt >= 2500) {
-            void get().refreshGitStatus()
-            void get().refreshGitBaseline()
-            return
-          }
-          void window.api.workbench.gitRepoStamp(workspacePath)
-            .then((res) => {
-              if (!res.success || !res.data) return
-              if (lastGitRepoStamp === null) {
-                lastGitRepoStamp = res.data
-                return
-              }
-              if (res.data !== lastGitRepoStamp) {
-                lastGitRepoStamp = res.data
-                if (get().workspacePath === workspacePath && useAppStore.getState().productMode === 'workbench') {
-                  void get().refreshGitStatus()
-                  void get().refreshGitBaseline()
-                }
-              }
-            })
-            .catch(() => undefined)
-        })
-      }
+      bindWorkbenchHubListeners()
       const [
         savedPath,
         savedActiveFile,
@@ -1421,7 +1525,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       if (defaultWorkspacePath) {
         const recents = (updates.recentWorkspaces ?? []).filter((p) => p !== defaultWorkspacePath)
         updates.recentWorkspaces = [defaultWorkspacePath, ...recents].slice(0, 10)
-        void window.api.storeSet('workbench_recentWorkspaces', updates.recentWorkspaces)
+        void storeSetPref('workbench_recentWorkspaces', updates.recentWorkspaces)
       }
 
       set(updates)
@@ -1437,7 +1541,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
             const tree = get().fileTree
             if (tree.length === 0 && get().error) return
             if (collectTreePaths(tree, new Set<string>()).has(restorePath)) await get().openFile(restorePath)
-            else void window.api.storeDelete('workbench_lastActiveFilePath')
+            else void storeDeletePref('workbench_lastActiveFilePath')
           }
         }
       }
@@ -1448,6 +1552,199 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       console.error('[workbenchStore] 初始化偏好配置失败:', err)
       set({ isInitialized: true })
     }
+  },
+
+  /**
+   * 自由工作台文件面板初始化：装载全局编辑器偏好与最近工作区列表，
+   * 不做 workspaceTabs/lastActiveFile 恢复、不写任何 legacy 恢复键。
+   * 传入 workspacePath 时立即激活该 vault。
+   */
+  initPaneWorkbench: async (options) => {
+    if (get().isInitialized) return
+    bindWorkbenchHubListeners()
+    try {
+      const [
+        savedEditorMode,
+        savedFileSort,
+        savedContentWidth,
+        savedImageBackgroundTheme,
+        savedMarkdownBgTheme,
+        savedPdfBgTheme,
+        savedDocxBgTheme,
+        savedPptxBgTheme,
+        savedRecentWorkspaces
+      ] = await Promise.all([
+        window.api.storeGet('workbench_editorMode') as Promise<EditorMode | null>,
+        window.api.storeGet('workbench_fileSort') as Promise<WorkbenchSortPreference | null>,
+        window.api.storeGet('workbench_contentWidth') as Promise<WorkbenchContentWidth | null>,
+        window.api.storeGet('workbench_imageBackgroundTheme') as Promise<ImageBackgroundTheme | null>,
+        window.api.storeGet('workbench_markdownBgTheme') as Promise<ReaderBackgroundTheme | null>,
+        window.api.storeGet('workbench_pdfBgTheme') as Promise<ReaderBackgroundTheme | null>,
+        window.api.storeGet('workbench_docxBgTheme') as Promise<ReaderBackgroundTheme | null>,
+        window.api.storeGet('workbench_pptxBgTheme') as Promise<ReaderBackgroundTheme | null>,
+        window.api.storeGet('workbench_recentWorkspaces') as Promise<string[] | null>
+      ])
+      const updates: Partial<WorkbenchStoreState> = { isInitialized: true }
+      if (savedEditorMode === 'wysiwyg' || savedEditorMode === 'source') {
+        updates.editorMode = savedEditorMode
+      }
+      if (
+        savedFileSort &&
+        (savedFileSort.key === 'name' || savedFileSort.key === 'mtime' || savedFileSort.key === 'size') &&
+        (savedFileSort.order === 'asc' || savedFileSort.order === 'desc')
+      ) {
+        updates.fileSort = savedFileSort
+      }
+      if (
+        savedContentWidth === 'narrow' ||
+        savedContentWidth === 'medium' ||
+        savedContentWidth === 'wide'
+      ) {
+        updates.contentWidth = savedContentWidth
+      }
+      if (
+        savedImageBackgroundTheme === 'checkerboard' ||
+        savedImageBackgroundTheme === 'light' ||
+        savedImageBackgroundTheme === 'dark'
+      ) {
+        updates.imageBackgroundTheme = savedImageBackgroundTheme
+      }
+      if (isReaderBackgroundTheme(savedMarkdownBgTheme)) {
+        updates.markdownBackgroundTheme = savedMarkdownBgTheme
+      }
+      if (isReaderBackgroundTheme(savedPdfBgTheme)) {
+        updates.pdfBackgroundTheme = savedPdfBgTheme
+      }
+      if (isReaderBackgroundTheme(savedDocxBgTheme)) {
+        updates.docxBackgroundTheme = savedDocxBgTheme
+      }
+      if (savedPptxBgTheme === 'light' || savedPptxBgTheme === 'dark') {
+        updates.pptxBackgroundTheme = savedPptxBgTheme
+      }
+      // 默认工作区路径只读用于「选择工作区」列表补全，不自动激活
+      try {
+        const defaultRes = await window.api.workbench.getDefaultWorkspace()
+        if (defaultRes.success && defaultRes.data?.path) {
+          updates.defaultWorkspacePath = defaultRes.data.path
+        }
+      } catch {
+        // 默认工作区缺失不阻断面板初始化
+      }
+      if (Array.isArray(savedRecentWorkspaces)) {
+        const recents = savedRecentWorkspaces.filter(
+          (p): p is string => typeof p === 'string' && p.length > 0
+        )
+        updates.recentWorkspaces =
+          updates.defaultWorkspacePath && !recents.includes(updates.defaultWorkspacePath)
+            ? [updates.defaultWorkspacePath, ...recents].slice(0, 10)
+            : recents
+      }
+      set(updates)
+      if (typeof options?.workspacePath === 'string' && options.workspacePath) {
+        await get().setWorkspaceFolder(options.workspacePath)
+      }
+    } catch (err) {
+      console.error('[workbenchStore] 文件面板初始化失败:', err)
+      set({ isInitialized: true })
+    }
+  },
+
+  closePaneWorkspace: async () => {
+    if (isLegacy) return false
+    if (get().htmlVisualEditing) {
+      const leaveGuard = get().htmlEditLeaveGuard
+      if (!leaveGuard) {
+        set({ error: '可视化编辑尚未就绪，无法关闭工作区' })
+        return false
+      }
+      const decision = await leaveGuard()
+      if (decision === 'cancelled') return false
+    }
+    get().flushActiveEditorSync()
+    const annotationFlush = await get().flushDocumentAnnotations()
+    if (!annotationFlush.saved) {
+      set({ error: annotationFlush.error || '标注同步未完成，无法关闭工作区' })
+      return false
+    }
+    if (get().isDirty) {
+      const saved = await get().saveActiveFile()
+      if (!saved.saved) return false
+    }
+    const closingPath = get().workspacePath
+    if (!closingPath) return true
+    unbindWorkspaceRepo(closingPath)
+    void releaseWorkspaceOwnerAdapter(closingPath, paneId)
+    if (gitNoticeTimer) {
+      clearTimeout(gitNoticeTimer)
+      gitNoticeTimer = null
+    }
+    gitBaselinePending = false
+    externalFsPendingWorkspace = null
+    set({
+      workspacePath: null,
+      workspaceGeneration: 0,
+      workspaceName: '',
+      fileTree: [],
+      expandedFolderIds: new Set<string>(),
+      activeFilePath: null,
+      activeTabPath: null,
+      isQuickOpenOpen: false,
+      openTabs: [],
+      mruTabOrder: [],
+      closedTabHistory: [],
+      activeFileContent: '',
+      activeFileCategory: null,
+      activeFileDataUrl: null,
+      activeFileUrl: null,
+      activeFileMime: null,
+      activeFileSize: null,
+      activeFileOversized: false,
+      activeFileReadOnly: false,
+      activeFileLeaseOwner: null,
+      isDirty: false,
+      saveStatus: 'saved',
+      lastSavedAt: null,
+      conflictDiskContent: null,
+      searchQuery: '',
+      searchResults: [],
+      workspaceTags: [],
+      workspaceLinks: [],
+      gitStatus: null,
+      gitNotice: null,
+      gitBaselinePath: null,
+      gitBaselineStatus: 'idle',
+      gitBaselineSha: null,
+      gitBaselineContent: null
+    })
+    return true
+  },
+
+  takeoverActiveFileLease: async () => {
+    const state = get()
+    if (!state.activeFilePath || !state.workspacePath) return 'idle'
+    if (!state.activeFileReadOnly || !state.activeFileLeaseOwner) return 'idle'
+    const ownerPaneId = state.activeFileLeaseOwner
+    const docKey = normalizeDocKey(state.workspacePath, state.activeFilePath)
+    // 先让持有方冲刷防抖缓冲并落盘未保存内容；失败则中止接管，避免覆盖其编辑成果
+    const ownerApi = getWorkbenchPaneStore(ownerPaneId)
+    if (ownerApi) {
+      const ownerState = ownerApi.getState()
+      if (ownerState.activeFilePath === state.activeFilePath) {
+        try {
+          ownerState.flushActiveEditorSync()
+        } catch {
+          return 'failed'
+        }
+        if (ownerState.isDirty) {
+          const saved = await ownerState.saveActiveFile()
+          if (!saved.saved) {
+            return saved.reason === 'conflict' ? 'conflict' : 'failed'
+          }
+        }
+      }
+    }
+    if (!transferDocLease(docKey, ownerPaneId, paneId)) return 'failed'
+    return 'taken'
   },
 
   selectWorkspaceFolder: async () => {
@@ -1488,17 +1785,25 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
 
     let activePath = dirPath
     let generation = get().workspaceGeneration
-    try {
-      const res = await window.api.workbench.activateWorkspace(dirPath)
-      if (!res.success || !res.data) {
-        set({ error: res.error || '打开工作区失败' })
+    if (isLegacy) {
+      try {
+        const res = await window.api.workbench.activateWorkspace(dirPath)
+        if (!res.success || !res.data) {
+          set({ error: res.error || '打开工作区失败' })
+          return 'failed'
+        }
+        activePath = res.data.activeWorkspaceRoot
+        generation = res.data.generation
+      } catch (err) {
+        set({ error: `打开工作区失败: ${err instanceof Error ? err.message : String(err)}` })
         return 'failed'
       }
-      activePath = res.data.activeWorkspaceRoot
-      generation = res.data.generation
-    } catch (err) {
-      set({ error: `打开工作区失败: ${err instanceof Error ? err.message : String(err)}` })
-      return 'failed'
+    } else {
+      // 自由工作台文件面板：经 ownerId 模型登记（workspace-activate/release）。
+      // Phase 2a preload 未就绪时 adapter 降级为 no-op，面板仍可进行只读浏览类操作；
+      // 主进程未授权根会在首个读写 IPC 上明确报错，错误原样透出。
+      const activated = await activateWorkspaceOwnerAdapter(dirPath, paneId)
+      activePath = activated ?? dirPath
     }
     const name = dirName || activePath.split(/[/\\]/).filter(Boolean).pop() || 'Workspace'
     const defaultPath = get().defaultWorkspacePath
@@ -1532,13 +1837,20 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       searchQuery: '',
       searchResults: []
     })
-    void window.api.storeSet('workbench_recentWorkspaces', nextRecent)
+    void storeSetPref('workbench_recentWorkspaces', nextRecent)
     if (gitNoticeTimer) {
       clearTimeout(gitNoticeTimer)
       gitNoticeTimer = null
     }
-    lastGitRefreshAt = 0
-    lastGitRepoStamp = null
+    // vault 换绑：释放旧仓库引用计数并接入新仓库（共享数据镜像播种）
+    if (prevWorkspace) {
+      unbindWorkspaceRepo(prevWorkspace)
+    }
+    bindWorkspaceRepo(activePath)
+    if (boundRepo) {
+      boundRepo.locks.lastGitRefreshAt = 0
+      boundRepo.locks.lastGitRepoStamp = null
+    }
     gitBaselinePending = false
     externalFsPendingWorkspace = null
     set({
@@ -1551,7 +1863,10 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     })
     await get().loadFileTree()
 
-    // 恢复该工作区上次打开的标签页与激活文档
+    // 恢复该工作区上次打开的标签页与激活文档（自由工作台走布局预设，仅 legacy 参与）
+    if (!isLegacy) {
+      return 'switched'
+    }
     const savedSnapshot = workspaceTabsCache[normalizeWorkspaceTabKey(activePath)]
     if (savedSnapshot && savedSnapshot.tabs.length > 0) {
       const validPaths = collectTreePaths(get().fileTree, new Set<string>())
@@ -1581,6 +1896,9 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
   },
 
   closeWorkspace: async () => {
+    // 旧三栏语义（legacy owner + 回落默认工作区）只对 legacy pane 生效；
+    // 自由工作台文件面板「关闭 vault」走 closePaneWorkspace。
+    if (!isLegacy) return
     if (get().htmlVisualEditing) {
       const leaveGuard = get().htmlEditLeaveGuard
       if (!leaveGuard) {
@@ -1657,11 +1975,18 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       gitBaselineSha: null,
       gitBaselineContent: null
     })
-    lastGitRefreshAt = 0
-    lastGitRepoStamp = null
+    // legacy 关闭后回落默认工作区：换绑仓库引用（关闭的 vault 可能仍被自由工作台面板持有）
+    if (closingPath) {
+      unbindWorkspaceRepo(closingPath)
+    }
+    bindWorkspaceRepo(activePath)
+    if (boundRepo) {
+      boundRepo.locks.lastGitRefreshAt = 0
+      boundRepo.locks.lastGitRepoStamp = null
+    }
     gitBaselinePending = false
     externalFsPendingWorkspace = null
-    void window.api.storeDelete('workbench_lastActiveFilePath')
+    void storeDeletePref('workbench_lastActiveFilePath')
     await get().loadFileTree()
   },
 
@@ -1670,7 +1995,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     if (dirPath === get().defaultWorkspacePath) return
     const nextRecent = get().recentWorkspaces.filter((p) => p !== dirPath)
     set({ recentWorkspaces: nextRecent })
-    void window.api.storeSet('workbench_recentWorkspaces', nextRecent)
+    void storeSetPref('workbench_recentWorkspaces', nextRecent)
   },
 
   loadFileTree: async (options) => {
@@ -1680,7 +2005,8 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     try {
       const res = await window.api.workbench.readTree(workspacePath)
       if (res.success && res.data) {
-        set({ fileTree: res.data, isLoadingTree: false })
+        propagateRepoPatch({ fileTree: res.data })
+        set({ isLoadingTree: false })
         void get().loadWorkspaceTags()
         void get().loadWorkspaceLinks()
         // 应用关闭期间的外部删除/改名，在重新载入工作区时补齐。
@@ -1837,7 +2163,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
           editorMode: nextMode
         })
         persistWorkspaceTabs(workspacePath, synced.openTabs, relativePath)
-        void window.api.storeSet('workbench_lastActiveFilePath', relativePath)
+        void storeSetPref('workbench_lastActiveFilePath', relativePath)
         // 让侧边栏文件树能定位到该文件：展开所有祖先目录（id===path）。
         get().expandAncestorsOf(relativePath)
         void get().refreshGitBaseline()
@@ -1876,7 +2202,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
             gitBaselineContent: null
           })
           persistWorkspaceTabs(workspacePath, remaining, null)
-          void window.api.storeDelete('workbench_lastActiveFilePath')
+          void storeDeletePref('workbench_lastActiveFilePath')
           return false
         }
         set({ error: res.error || '无法读取文件内容' })
@@ -1915,7 +2241,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
           gitBaselineContent: null
         })
         persistWorkspaceTabs(workspacePath, remaining, null)
-        void window.api.storeDelete('workbench_lastActiveFilePath')
+        void storeDeletePref('workbench_lastActiveFilePath')
         return false
       }
       set({ error: `打开文件失败: ${msg}` })
@@ -2195,7 +2521,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         gitBaselineContent: null
       })
       persistWorkspaceTabs(workspacePath, nextTabs, null)
-      void window.api.storeDelete('workbench_lastActiveFilePath')
+      void storeDeletePref('workbench_lastActiveFilePath')
     } else {
       persistWorkspaceTabs(workspacePath, nextTabs, activeTabPath)
     }
@@ -2290,6 +2616,12 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
   },
 
   saveActiveFile: async () => {
+    // .docx 编辑会话的字节保存完全由注册的 handler 接管（IPC 终态保存，不进文本写盘链）
+    const officeHandler = get().officeEditSaveHandler
+    if (officeHandler) {
+      return officeHandler()
+    }
+
     // 富文本模式可能存在 250ms 防抖同步窗口，保存前先同步冲刷为最新 activeFileContent
     get().flushActiveEditorSync()
 
@@ -2320,6 +2652,8 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       activeFileOversized
     } = get()
     if (!workspacePath || !activeFilePath) return { saved: false, reason: 'no-active' }
+    // 只读跟随者不写盘：写租约属于另一面板
+    if (get().activeFileReadOnly) return { saved: false, reason: 'read-only' }
 
     // 严禁将只读二进制文件或非文本格式（图片、PDF、DOCX 等）作为空文本写盘覆盖，防止数据损坏
     if (
@@ -2375,7 +2709,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
           void window.api.workbench.extractFileTags(workspacePath, activeFilePath, content)
             .then((tagRes) => {
               if (tagRes.success && tagRes.data && get().workspacePath === workspacePath) {
-                set({ workspaceTags: tagRes.data })
+                propagateRepoPatch({ workspaceTags: tagRes.data })
               }
             })
             .catch(() => undefined)
@@ -2383,7 +2717,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
           void window.api.workbench.extractFileLinks(workspacePath, activeFilePath, content)
             .then((linkRes) => {
               if (linkRes.success && linkRes.data && get().workspacePath === workspacePath) {
-                set({ workspaceLinks: linkRes.data })
+                propagateRepoPatch({ workspaceLinks: linkRes.data })
               }
             })
             .catch(() => undefined)
@@ -2412,7 +2746,11 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     }
   },
 
-  setDocumentAnnotationFlusher: (flusher) => set({ documentAnnotationFlusher: flusher }),
+  setDocumentAnnotationFlusher: (flusher) => {
+    set({ documentAnnotationFlusher: flusher })
+    const docKey = currentDocKey()
+    if (docKey) registerAnnotationFlusher(paneId, docKey, flusher)
+  },
 
   flushDocumentAnnotations: async () => {
     const flusher = get().documentAnnotationFlusher
@@ -2427,7 +2765,11 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     }
   },
 
-  setMarkdownSyncFlusher: (flusher) => set({ markdownSyncFlusher: flusher }),
+  setMarkdownSyncFlusher: (flusher) => {
+    set({ markdownSyncFlusher: flusher })
+    const docKey = currentDocKey()
+    if (docKey) registerMarkdownLikeFlusher(paneId, docKey, 'markdown', flusher)
+  },
 
   flushMarkdownSync: () => {
     const flusher = get().markdownSyncFlusher
@@ -2441,7 +2783,11 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     if (!get().isDirty) set({ isDirty: true })
   },
 
-  setSourceSyncFlusher: (flusher) => set({ sourceSyncFlusher: flusher }),
+  setSourceSyncFlusher: (flusher) => {
+    set({ sourceSyncFlusher: flusher })
+    const docKey = currentDocKey()
+    if (docKey) registerMarkdownLikeFlusher(paneId, docKey, 'source', flusher)
+  },
 
   flushSourceSync: () => {
     const flusher = get().sourceSyncFlusher
@@ -2462,6 +2808,8 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
 
   updateActiveContent: (content: string) => {
     const { activeFilePath, openTabs, workspacePath } = get()
+    // 只读跟随者不产生本地编辑（编辑器层同时置不可编辑，双保险）
+    if (get().activeFileReadOnly) return
     const activeTab = activeFilePath ? openTabs.find((t) => t.path === activeFilePath) : null
     if (activeTab?.isPreview) {
       const nextTabs = openTabs.map((t) =>
@@ -2488,6 +2836,11 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       autoSaveTimer = null
       void get().saveActiveFile()
     }, 1200)
+
+    // 写租约持有者向同路径其他面板发布最新内存内容（跟随者只读同步）
+    if (workspacePath && activeFilePath) {
+      publishDocContent(normalizeDocKey(workspacePath, activeFilePath), paneId, content)
+    }
   },
 
   setHtmlEditFlusher: (flusher) => {
@@ -2497,11 +2850,25 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       autoSaveTimer = null
     }
     set({ htmlEditFlusher: flusher })
+    const docKey = currentDocKey()
+    if (docKey) registerHtmlEditFlusher(paneId, docKey, flusher)
   },
 
   setHtmlEditLeaveGuard: (guard) => set({ htmlEditLeaveGuard: guard }),
 
-  setHtmlVisualEditing: (editing) => set({ htmlVisualEditing: editing }),
+  setOfficeEditSaveHandler: (handler) => {
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer)
+      autoSaveTimer = null
+    }
+    set({ officeEditSaveHandler: handler })
+  },
+
+  setHtmlVisualEditing: (editing) => {
+    // 只读跟随者禁止进入 HTML 可视化编辑（写租约属于另一面板）
+    if (editing && get().activeFileReadOnly) return
+    set({ htmlVisualEditing: editing })
+  },
 
   setCodePreviewEditable: (editable) => set({ codePreviewEditable: editable }),
 
@@ -2734,7 +3101,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
               activeFileDataUrl: null
             })
           }
-          void window.api.storeSet('workbench_lastActiveFilePath', nextActivePath)
+          void storeSetPref('workbench_lastActiveFilePath', nextActivePath)
           void get().refreshGitBaseline()
         }
         // loadFileTree 内部已刷新 Git 状态与工作区标签
@@ -2842,7 +3209,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     }
 
     // 乐观移除：弹窗关闭后节点立即消失，磁盘删除在后台完成
-    set({ fileTree: removeTreePaths(fileTree, deletedPaths) })
+    propagateRepoPatch({ fileTree: removeTreePaths(fileTree, deletedPaths) })
     if (hitsActive) {
       set({
         activeFilePath: null,
@@ -2864,7 +3231,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         gitBaselineSha: null,
         gitBaselineContent: null
       })
-      void window.api.storeDelete('workbench_lastActiveFilePath')
+      void storeDeletePref('workbench_lastActiveFilePath')
     }
 
     try {
@@ -2884,20 +3251,20 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         const targetNext = tabFallback || nextFilePath
         if (targetNext) {
           const opened = await get().activateTab(targetNext)
-          if (!opened) void window.api.storeDelete('workbench_lastActiveFilePath')
+          if (!opened) void storeDeletePref('workbench_lastActiveFilePath')
         } else if (hitsActive) {
           persistWorkspaceTabs(workspacePath, remainingTabs, null)
         }
         return true
       } else {
-        set({ fileTree: previousTree })
+        propagateRepoPatch({ fileTree: previousTree })
         if (hitsActive) restoreActiveFileState(activeSnapshot)
         set({ error: res.error || '删除失败' })
         return false
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      set({ fileTree: previousTree })
+      propagateRepoPatch({ fileTree: previousTree })
       if (hitsActive) restoreActiveFileState(activeSnapshot)
       set({ error: `删除操作异常: ${msg}` })
       return false
@@ -3152,13 +3519,13 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     }
     /** 整体失败时把编辑器连同树一起还原，避免内容消失但文件还在磁盘上 */
     const restoreOnFailure = (): void => {
-      set({ fileTree: previousTree })
+      propagateRepoPatch({ fileTree: previousTree })
       if (!hitsActive) return
       restoreActiveFileState(activeSnapshot)
     }
 
     // 乐观移除：先让界面响应，再等磁盘结果
-    set({ fileTree: removeTreePaths(fileTree, targets) })
+    propagateRepoPatch({ fileTree: removeTreePaths(fileTree, targets) })
     if (hitsActive) {
       set({
         activeFilePath: null,
@@ -3180,7 +3547,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         gitBaselineSha: null,
         gitBaselineContent: null
       })
-      void window.api.storeDelete('workbench_lastActiveFilePath')
+      void storeDeletePref('workbench_lastActiveFilePath')
     }
 
     try {
@@ -3195,7 +3562,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       if (failedPaths.length) {
         // 失败项还在磁盘上，先放回树里；随后重扫以磁盘为准收敛。
         // 当前文件只在删除失败时才恢复，否则它已进回收站，恢复会指向不存在的文件。
-        set({ fileTree: previousTree })
+        propagateRepoPatch({ fileTree: previousTree })
         if (hitsActive && activeFilePath && isDeletedPath(activeFilePath, failedPaths)) {
           restoreOnFailure()
         }
@@ -3221,7 +3588,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         const targetNext = tabFallback || nextFilePath
         if (targetNext) {
           const opened = await get().activateTab(targetNext)
-          if (!opened) void window.api.storeDelete('workbench_lastActiveFilePath')
+          if (!opened) void storeDeletePref('workbench_lastActiveFilePath')
         } else {
           persistWorkspaceTabs(workspacePath, get().openTabs, null)
         }
@@ -3379,7 +3746,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
           gitBaselineSha: null,
           gitBaselineContent: null
         })
-        void window.api.storeDelete('workbench_lastActiveFilePath')
+        void storeDeletePref('workbench_lastActiveFilePath')
       }
       if (res.data.moved.length) {
         const movedSources = res.data.moved.map((m) => m.source)
@@ -3453,7 +3820,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
 
         const nextTree = res.data
         const previousTree = get().fileTree
-        set({ fileTree: nextTree })
+        propagateRepoPatch({ fileTree: nextTree })
 
         // 外部增删改会让双链快照缓存作废重扫；随文件树一起静默刷新
         void get().loadWorkspaceLinks()
@@ -3509,13 +3876,13 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
   loadWorkspaceTags: async () => {
     const { workspacePath } = get()
     if (!workspacePath) {
-      set({ workspaceTags: [] })
+      propagateRepoPatch({ workspaceTags: [] })
       return
     }
     try {
       const res = await window.api.workbench.getWorkspaceTags(workspacePath)
       if (res.success && res.data) {
-        set({ workspaceTags: res.data })
+        propagateRepoPatch({ workspaceTags: res.data })
       }
     } catch (err) {
       console.error('[workbenchStore] loadWorkspaceTags failed:', err)
@@ -3525,13 +3892,13 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
   loadWorkspaceLinks: async () => {
     const { workspacePath } = get()
     if (!workspacePath) {
-      set({ workspaceLinks: [] })
+      propagateRepoPatch({ workspaceLinks: [] })
       return
     }
     try {
       const res = await window.api.workbench.getWorkspaceLinks(workspacePath)
       if (res.success && res.data && get().workspacePath === workspacePath) {
-        set({ workspaceLinks: res.data })
+        propagateRepoPatch({ workspaceLinks: res.data })
       }
     } catch (err) {
       console.error('[workbenchStore] loadWorkspaceLinks failed:', err)
@@ -3540,7 +3907,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
 
   setFileSort: (pref: WorkbenchSortPreference) => {
     set({ fileSort: pref })
-    void window.api.storeSet('workbench_fileSort', pref)
+    void storeSetPref('workbench_fileSort', pref)
   },
 
   setLeftPaneWidth: (width: number, persist = true) => {
@@ -3559,13 +3926,13 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       if (clampedRight !== state.rightPaneWidth) {
         nextState.rightPaneWidth = clampedRight
         if (persist) {
-          void window.api.storeSet('workbench_rightPaneWidth', clampedRight)
+          void storeSetPref('workbench_rightPaneWidth', clampedRight)
         }
       }
     }
     set(nextState)
     if (persist) {
-      void window.api.storeSet('workbench_leftPaneWidth', clamped)
+      void storeSetPref('workbench_leftPaneWidth', clamped)
     }
     return clamped
   },
@@ -3612,7 +3979,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     const clamped = clampRightPaneWidth(width)
     set({ rightPaneWidth: clamped })
     if (persist) {
-      void window.api.storeSet('workbench_rightPaneWidth', clamped)
+      void storeSetPref('workbench_rightPaneWidth', clamped)
     }
     return clamped
   },
@@ -3632,18 +3999,18 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       const clampedLeft = Math.max(minLeft, Math.min(480, Math.min(maxLeftAllowed, state.leftPaneWidth)))
       if (clampedLeft !== state.leftPaneWidth) {
         nextState.leftPaneWidth = clampedLeft
-        void window.api.storeSet('workbench_leftPaneWidth', clampedLeft)
+        void storeSetPref('workbench_leftPaneWidth', clampedLeft)
       }
       if (hasRight) {
         const clampedRight = clampRightPaneWidth(state.rightPaneWidth, winW, clampedLeft, false, state.isAiSidebar2Open)
         if (clampedRight !== state.rightPaneWidth) {
           nextState.rightPaneWidth = clampedRight
-          void window.api.storeSet('workbench_rightPaneWidth', clampedRight)
+          void storeSetPref('workbench_rightPaneWidth', clampedRight)
         }
       }
     }
     set(nextState)
-    void window.api.storeSet('workbench_isLeftCollapsed', next)
+    void storeSetPref('workbench_isLeftCollapsed', next)
   },
 
   toggleMarginNotes: () => {
@@ -3652,12 +4019,12 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
 
   openRightPane: (pane) => {
     set({ rightPane: pane })
-    void window.api.storeSet('workbench_rightPane', pane)
+    void storeSetPref('workbench_rightPane', pane)
   },
 
   closeRightPane: () => {
     set({ rightPane: null })
-    void window.api.storeSet('workbench_rightPane', null)
+    void storeSetPref('workbench_rightPane', null)
   },
 
   setPendingMindmapSelection: (selection) => set({ pendingMindmapSelection: selection }),
@@ -3677,12 +4044,12 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       const maxLeft = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - RIGHT_PANE_DUAL_MIN - 10)
       if (state.leftPaneWidth > maxLeft) {
         nextState.leftPaneWidth = maxLeft
-        void window.api.storeSet('workbench_leftPaneWidth', maxLeft)
+        void storeSetPref('workbench_leftPaneWidth', maxLeft)
       }
     }
     set(nextState)
-    void window.api.storeSet('workbench_isAiSidebar2Open', true)
-    void window.api.storeSet('workbench_rightPaneWidth', width)
+    void storeSetPref('workbench_isAiSidebar2Open', true)
+    void storeSetPref('workbench_rightPaneWidth', width)
     set({ pendingConversationOpen: { platformId, url, token: Date.now(), target: 'ai2' } })
   },
 
@@ -3697,12 +4064,12 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       const maxLeft = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - RIGHT_PANE_DUAL_MIN - 10)
       if (state.leftPaneWidth > maxLeft) {
         nextState.leftPaneWidth = maxLeft
-        void window.api.storeSet('workbench_leftPaneWidth', maxLeft)
+        void storeSetPref('workbench_leftPaneWidth', maxLeft)
       }
     }
     set(nextState)
-    void window.api.storeSet('workbench_isAiSidebar2Open', true)
-    void window.api.storeSet('workbench_rightPaneWidth', width)
+    void storeSetPref('workbench_isAiSidebar2Open', true)
+    void storeSetPref('workbench_rightPaneWidth', width)
   },
 
   closeAiSidebar2: () => {
@@ -3712,8 +4079,8 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     const singleMax = getRightPaneMaxWidth()
     const width = Math.min(get().rightPaneWidth, singleMax)
     set({ rightPaneWidth: width })
-    void window.api.storeSet('workbench_isAiSidebar2Open', false)
-    void window.api.storeSet('workbench_rightPaneWidth', width)
+    void storeSetPref('workbench_isAiSidebar2Open', false)
+    void storeSetPref('workbench_rightPaneWidth', width)
   },
 
   consumeConversationOpen: (token) =>
@@ -3723,12 +4090,12 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
 
   setSidebarModelId: (modelId: string) => {
     set({ sidebarModelId: modelId })
-    void window.api.storeSet('workbench_sidebarModelId', modelId)
+    void storeSetPref('workbench_sidebarModelId', modelId)
   },
 
   setSidebar2ModelId: (modelId: string) => {
     set({ sidebar2ModelId: modelId })
-    void window.api.storeSet('workbench_sidebar2ModelId', modelId)
+    void storeSetPref('workbench_sidebar2ModelId', modelId)
   },
 
   setEditorMode: (mode: EditorMode) => {
@@ -3739,7 +4106,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     const size = get().activeFileSize ?? 0
     if (mode === 'wysiwyg' && size > 2 * 1024 * 1024) {
       set({ editorMode: 'source' })
-      void window.api.storeSet('workbench_editorMode', 'source')
+      void storeSetPref('workbench_editorMode', 'source')
       return
     }
     set({ editorMode: mode })
@@ -3751,37 +4118,37 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       set({ openTabs: nextTabs })
       persistWorkspaceTabs(get().workspacePath, nextTabs, activePath)
     }
-    void window.api.storeSet('workbench_editorMode', mode)
+    void storeSetPref('workbench_editorMode', mode)
   },
 
   setContentWidth: (width: WorkbenchContentWidth) => {
     set({ contentWidth: width })
-    void window.api.storeSet('workbench_contentWidth', width)
+    void storeSetPref('workbench_contentWidth', width)
   },
 
   setImageBackgroundTheme: (theme: ImageBackgroundTheme) => {
     set({ imageBackgroundTheme: theme })
-    void window.api.storeSet('workbench_imageBackgroundTheme', theme)
+    void storeSetPref('workbench_imageBackgroundTheme', theme)
   },
 
   setMarkdownBackgroundTheme: (theme: ReaderBackgroundTheme) => {
     set({ markdownBackgroundTheme: theme })
-    void window.api.storeSet('workbench_markdownBgTheme', theme)
+    void storeSetPref('workbench_markdownBgTheme', theme)
   },
 
   setPdfBackgroundTheme: (theme: ReaderBackgroundTheme) => {
     set({ pdfBackgroundTheme: theme })
-    void window.api.storeSet('workbench_pdfBgTheme', theme)
+    void storeSetPref('workbench_pdfBgTheme', theme)
   },
 
   setDocxBackgroundTheme: (theme: ReaderBackgroundTheme) => {
     set({ docxBackgroundTheme: theme })
-    void window.api.storeSet('workbench_docxBgTheme', theme)
+    void storeSetPref('workbench_docxBgTheme', theme)
   },
 
   setPptxBackgroundTheme: (theme: ReaderBackgroundTheme) => {
     set({ pptxBackgroundTheme: theme })
-    void window.api.storeSet('workbench_pptxBgTheme', theme)
+    void storeSetPref('workbench_pptxBgTheme', theme)
   },
 
   askAi: (text: string, actionType: WorkbenchAiAction, target: 'ai' | 'ai2' = 'ai') => {
@@ -3856,16 +4223,17 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
 
   refreshGitStatus: async (options) => {
     const { workspacePath } = get()
+    const gl = gitLocks()
     if (!workspacePath) {
-      gitStatusPending = false
+      gl.gitStatusPending = false
       set({ gitStatus: null, isGitLoading: false })
       return
     }
     // 已有请求在途时只记一次待刷新，等它结束后再取最新状态。
     // 文件监听、自动保存和聚焦会密集触发；若每个请求都排队，Git 读盘会持续数秒，
     // 刷新按钮看起来一直在转，结果也可能滞后。
-    if (gitStatusInFlight) {
-      gitStatusPending = true
+    if (gl.gitStatusInFlight) {
+      gl.gitStatusPending = true
       return
     }
     // 后台触发（保存、文件监听、聚焦）不切换加载态，避免图标反复闪；
@@ -3880,29 +4248,29 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
 
     // 主进程内部按工作区串行执行 Git 命令，这里只丢弃过期结果：
     // 连续触发时以最后一次请求为准，避免旧状态覆盖新状态。
-    gitStatusInFlight = true
+    gl.gitStatusInFlight = true
     const seq = ++gitStatusSeq
-    lastGitRefreshAt = Date.now()
+    gl.lastGitRefreshAt = Date.now()
     try {
       do {
-        gitStatusPending = false
-        lastGitRefreshAt = Date.now()
+        gl.gitStatusPending = false
+        gl.lastGitRefreshAt = Date.now()
         const res = await window.api.workbench.gitStatus(workspacePath)
         // 请求期间切换了工作区：丢弃过期结果，避免把上一个仓库的状态显示到新工作区
         if (get().workspacePath !== workspacePath || seq !== gitStatusSeq) break
         if (res.success && res.data) {
-          set({ gitStatus: res.data })
+          propagateRepoPatch({ gitStatus: res.data })
         }
-      } while (gitStatusPending)
+      } while (gl.gitStatusPending)
     } catch {
       // 读取失败保留上一次状态，只结束加载态
     } finally {
-      gitStatusInFlight = false
+      gl.gitStatusInFlight = false
       if (get().workspacePath === workspacePath && seq === gitStatusSeq) {
         set({ isGitLoading: false })
-      } else if (gitStatusPending) {
+      } else if (gl.gitStatusPending) {
         // 旧请求结束前新工作区的刷新被合并进来了，不能随旧请求一起丢掉
-        gitStatusPending = false
+        gl.gitStatusPending = false
         void get().refreshGitStatus()
       }
     }
@@ -4283,7 +4651,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         if (!reloaded) {
           if (change.oldPath && currentActive === change.path) {
             const opened = await get().openFile(change.oldPath)
-            if (!opened) void window.api.storeDelete('workbench_lastActiveFilePath')
+            if (!opened) void storeDeletePref('workbench_lastActiveFilePath')
           } else {
             set({
               activeFilePath: null,
@@ -4306,7 +4674,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
               gitBaselineSha: null,
               gitBaselineContent: null
             })
-            void window.api.storeDelete('workbench_lastActiveFilePath')
+            void storeDeletePref('workbench_lastActiveFilePath')
           }
         }
         await get().refreshGitBaseline()
@@ -4389,7 +4757,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
         gitBaselineSha: null,
         gitBaselineContent: null
       })
-      void window.api.storeDelete('workbench_lastActiveFilePath')
+      void storeDeletePref('workbench_lastActiveFilePath')
     }
 
     try {
@@ -4419,7 +4787,7 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
       const targetNext = hitsActive ? (pickFallbackTabPath(remainingTabs, nextMru) || nextFilePath) : null
       if (targetNext) {
         const opened = await get().activateTab(targetNext)
-        if (!opened) void window.api.storeDelete('workbench_lastActiveFilePath')
+        if (!opened) void storeDeletePref('workbench_lastActiveFilePath')
       } else if (hitsActive) {
         persistWorkspaceTabs(workspacePath, remainingTabs, null)
       }
@@ -4484,13 +4852,336 @@ export const useWorkbenchStore = create<WorkbenchStore>((set, get) => ({
     }
     set({ gitNotice: null })
   }
-}))
+  }))
+
+  // ---- 同 absPath 写租约接线：跟随活动文件 acquire/release/同步 ----
+  {
+    let leasedDocKey: string | null = null
+    let unsubscribeLease: (() => void) | null = null
+
+    const applyLeaseEntry = (
+      entry: { ownerPaneId: string | null; revision: number; latestContent: string | null },
+      docKey: string
+    ): void => {
+      const state = store.getState()
+      if (!state.activeFilePath || !state.workspacePath) return
+      if (normalizeDocKey(state.workspacePath, state.activeFilePath) !== docKey) return
+      const owned = entry.ownerPaneId === paneId || entry.ownerPaneId === null
+      const patch: Partial<WorkbenchStoreState> = {
+        activeFileReadOnly: !owned,
+        activeFileLeaseOwner: owned ? null : entry.ownerPaneId
+      }
+      // 只读跟随者同步 owner 发布的最新内存内容；owner 自身不回灌避免回声
+      if (!owned && typeof entry.latestContent === 'string' && entry.latestContent !== state.activeFileContent) {
+        patch.activeFileContent = entry.latestContent
+        // 跟随者不持有编辑状态：内容跟随 owner，本地永不置脏
+        patch.isDirty = false
+        if (state.saveStatus !== 'conflict') patch.saveStatus = 'saved'
+      }
+      store.setState(patch)
+    }
+
+    store.subscribe((state, prevState) => {
+      if (state.activeFilePath === prevState.activeFilePath && state.workspacePath === prevState.workspacePath) {
+        return
+      }
+      // 旧租约释放与订阅摘除
+      if (leasedDocKey) {
+        releaseDocLease(leasedDocKey, paneId)
+        unsubscribeLease?.()
+        unsubscribeLease = null
+        leasedDocKey = null
+      }
+      if (!state.activeFilePath || !state.workspacePath) {
+        if (state.activeFileReadOnly || state.activeFileLeaseOwner) {
+          store.setState({ activeFileReadOnly: false, activeFileLeaseOwner: null })
+        }
+        return
+      }
+      const docKey = normalizeDocKey(state.workspacePath, state.activeFilePath)
+      leasedDocKey = docKey
+      const { owned, ownerPaneId } = acquireDocLease(docKey, paneId)
+      // follower 初始化必须用注册表内真实条目（含 owner 已发布的最新内存内容），
+      // 用占位空条目会导致跟随者卡在磁盘旧内容直到 owner 下一次编辑。
+      const liveEntry = getDocLease(docKey) ?? {
+        ownerPaneId: owned ? paneId : ownerPaneId,
+        revision: 0,
+        latestContent: null
+      }
+      applyLeaseEntry(
+        { ownerPaneId: liveEntry.ownerPaneId, revision: liveEntry.revision, latestContent: liveEntry.latestContent },
+        docKey
+      )
+      unsubscribeLease = subscribeDocLease(docKey, (next) => applyLeaseEntry(next, docKey))
+      // 活动文件流转后，把本 pane 已注册的 flusher 槽位重键到当前文档，
+      // 保证跨面板 flushAll 永远命中正确的 `${paneId}::${absPath}` 键。
+      const current = store.getState()
+      unregisterPaneFlushers(paneId)
+      if (current.markdownSyncFlusher) {
+        registerMarkdownLikeFlusher(paneId, docKey, 'markdown', current.markdownSyncFlusher)
+      }
+      if (current.sourceSyncFlusher) {
+        registerMarkdownLikeFlusher(paneId, docKey, 'source', current.sourceSyncFlusher)
+      }
+      if (current.htmlEditFlusher) {
+        registerHtmlEditFlusher(paneId, docKey, current.htmlEditFlusher)
+      }
+      if (current.documentAnnotationFlusher) {
+        registerAnnotationFlusher(paneId, docKey, current.documentAnnotationFlusher)
+      }
+    })
+
+    void unsubscribeLease
+  }
+
+  return store
+}
+
+// ---------------------------------------------------------------------------
+// pane 注册表与全局监听 Hub
+// ---------------------------------------------------------------------------
+
+// dev 下 vite HMR 任何上游失效都可能使本模块重新执行，模块级 Map 会随之分裂出
+// 「幻影注册表」：组件经新代际 getOrCreate 写入的实例与编排（dispose/flushAll）
+// 读取的旧代际实例失联，回写与清理全部失效（free 工作台 file 面板初始化/写回丢失
+// 的直接根因）。经 globalThis 兜底共享注册表，确保跨代际命中同一批实例；
+// 生产构建模块只执行一次，行为不变。
+interface WorkbenchPaneRegistry {
+  stores: Map<string, UseBoundStore<StoreApi<WorkbenchStore>>>
+  hubListenersBound: boolean
+}
+
+const registryHost = globalThis as { __multichatWorkbenchPaneRegistry?: WorkbenchPaneRegistry }
+if (!registryHost.__multichatWorkbenchPaneRegistry) {
+  registryHost.__multichatWorkbenchPaneRegistry = {
+    stores: new Map<string, UseBoundStore<StoreApi<WorkbenchStore>>>(),
+    hubListenersBound: false
+  }
+}
+const workbenchPaneStores = registryHost.__multichatWorkbenchPaneRegistry.stores
+
+export function listWorkbenchPaneStores(): Array<{
+  paneId: string
+  api: UseBoundStore<StoreApi<WorkbenchStore>>
+}> {
+  return [...workbenchPaneStores.entries()].map(([paneId, api]) => ({ paneId, api }))
+}
+
+export function getWorkbenchPaneStore(paneId: string): UseBoundStore<StoreApi<WorkbenchStore>> | null {
+  return workbenchPaneStores.get(paneId) ?? null
+}
+
+/**
+ * 获取或创建自由工作台文件面板的 store 实例；重复调用幂等返回同一实例。
+ */
+export function getOrCreateFilePaneStore(paneId: string): UseBoundStore<StoreApi<WorkbenchStore>> {
+  const existing = workbenchPaneStores.get(paneId)
+  if (existing) return existing
+  const api = createWorkbenchPaneStore(paneId, 'free')
+  workbenchPaneStores.set(paneId, api)
+  bindWorkbenchHubListeners()
+  return api
+}
+
+function registerPaneStore(paneId: string, api: UseBoundStore<StoreApi<WorkbenchStore>>): void {
+  workbenchPaneStores.set(paneId, api)
+  bindWorkbenchHubListeners()
+}
+
+/**
+ * 销毁文件面板：尽力冲刷编辑缓冲后摘除注册、释放租约与仓库引用。
+ * 调用方（面板关闭流程）应在销毁前先完成确认与保存。
+ */
+export function disposeFilePaneStore(paneId: string): void {
+  const api = workbenchPaneStores.get(paneId)
+  if (!api) return
+  const state = api.getState()
+  try {
+    state.flushActiveEditorSync()
+  } catch {
+    // 组件已卸载时 flusher 可能失效，不阻断销毁
+  }
+  unregisterPaneFlushers(paneId)
+  releaseAllDocLeasesForPane(paneId)
+  if (state.workspacePath) {
+    // 面板直接销毁（未走 closePaneWorkspace）时也必须注销 owner 引用计数，
+    // 否则主进程注册池泄漏该根目录的 watcher 与授权。
+    void releaseWorkspaceOwnerAdapter(state.workspacePath, paneId)
+    releaseWorkspaceRepo(state.workspacePath, paneId)
+  }
+  workbenchPaneStores.delete(paneId)
+}
+
+/**
+ * 退出/关闭兜底：冲刷全部已注册文件面板的编辑缓冲并尽力落盘。
+ * 仅覆盖自由工作台 pane：legacy 的精细流程（htmlEditLeaveGuard 等）由 App.tsx
+ * 原有逻辑先行处理，避免重复保存。
+ * 返回 false 表示至少一个面板落盘失败（调用方据此否决退出）。
+ */
+export async function flushAllWorkbenchPaneBuffers(): Promise<boolean> {
+  let allSaved = true
+  for (const { paneId, api } of listWorkbenchPaneStores()) {
+    if (paneId === LEGACY_FILE_PANE_ID) continue
+    const state = api.getState()
+    try {
+      state.flushActiveEditorSync()
+    } catch {
+      allSaved = false
+      continue
+    }
+    if (state.htmlVisualEditing) continue
+    try {
+      const annotationFlush = await state.flushDocumentAnnotations()
+      if (!annotationFlush.saved) {
+        allSaved = false
+        continue
+      }
+    } catch {
+      allSaved = false
+      continue
+    }
+    if (state.isDirty) {
+      try {
+        const saved = await api.getState().saveActiveFile()
+        if (!saved.saved) allSaved = false
+      } catch {
+        allSaved = false
+      }
+    }
+  }
+  return allSaved
+}
+
+// ---- 全局监听 Hub：主进程 watcher 事件按 vault 匹配分发到各 pane ----
+// 绑定标记与注册表同源跨代际共享：监听器闭包经 listWorkbenchPaneStores() 访问共享注册表，
+// 旧代际闭包继续命中正确实例；若用模块级标记，模块重执行会叠加重复监听导致广播风暴。
+
+function normalizeRootForCompare(p: string): string {
+  return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+function bindWorkbenchHubListeners(): void {
+  const registry = registryHost.__multichatWorkbenchPaneRegistry
+  if (registry?.hubListenersBound) return
+  if (registry) registry.hubListenersBound = true
+
+  // 外部文件系统变更：主进程 watcher 去抖广播，按 vault 匹配各 pane 静默重扫
+  window.api.workbench.onFsChanged((payload) => {
+    const target = normalizeRootForCompare(payload.workspaceRoot)
+    for (const { api } of listWorkbenchPaneStores()) {
+      const wp = api.getState().workspacePath
+      if (wp && normalizeRootForCompare(wp) === target) {
+        void api.getState().handleExternalFsChanged(payload.workspaceRoot)
+      }
+    }
+  })
+
+  // 双链索引快照：消除过期 path 键（幽灵反链）的唯一通道，扇出到同 vault 全部 pane
+  window.api.workbench.onLinksChanged((payload) => {
+    const target = normalizeRootForCompare(payload.workspaceRoot)
+    for (const { api } of listWorkbenchPaneStores()) {
+      const wp = api.getState().workspacePath
+      if (wp && normalizeRootForCompare(wp) === target) {
+        api.setState({ workspaceLinks: payload.links })
+      }
+    }
+  })
+
+  // 聚焦 Git 刷新：仓库级锁天然同 vault 去重；legacy pane 保持仅在 workbench 模式刷新
+  window.addEventListener('focus', () => {
+    const productMode = useAppStore.getState().productMode
+    for (const { paneId, api } of listWorkbenchPaneStores()) {
+      const state = api.getState()
+      const workspacePath = state.workspacePath
+      if (!workspacePath) continue
+      if (paneId === LEGACY_FILE_PANE_ID && productMode !== 'workbench') continue
+      const repo = getWorkspaceRepo(workspacePath)
+      const locks = repo?.locks ?? null
+      if (!locks) {
+        void state.refreshGitStatus()
+        void state.refreshGitBaseline()
+        continue
+      }
+      if (Date.now() - locks.lastGitRefreshAt >= 2500) {
+        void state.refreshGitStatus()
+        void state.refreshGitBaseline()
+        continue
+      }
+      void window.api.workbench.gitRepoStamp(workspacePath)
+        .then((res) => {
+          if (!res.success || !res.data) return
+          if (locks.lastGitRepoStamp === null) {
+            locks.lastGitRepoStamp = res.data
+            return
+          }
+          if (res.data !== locks.lastGitRepoStamp) {
+            locks.lastGitRepoStamp = res.data
+            const latest = api.getState()
+            if (latest.workspacePath === workspacePath) {
+              if (paneId !== LEGACY_FILE_PANE_ID || useAppStore.getState().productMode === 'workbench') {
+                void latest.refreshGitStatus()
+                void latest.refreshGitBaseline()
+              }
+            }
+          }
+        })
+        .catch(() => undefined)
+    }
+  })
+}
+
+// ---------------------------------------------------------------------------
+// legacy pane（旧三栏工作台）实例与 Context 感知的兼容导出
+// ---------------------------------------------------------------------------
+
+const legacyPaneStore = createWorkbenchPaneStore(LEGACY_FILE_PANE_ID, 'legacy')
+registerPaneStore(LEGACY_FILE_PANE_ID, legacyPaneStore)
+setLegacyWorkbenchStoreApi(legacyPaneStore)
+
+/**
+ * Context 感知的 workbench store hook：
+ * - 位于 <WorkbenchFilePaneProvider> 内的组件自动路由到所属 pane 实例；
+ * - 无 Context（旧三栏工作台及全局 UI）回退 legacy pane，行为与改造前完全一致。
+ *
+ * 静态方法（getState/setState/subscribe）固定指向 legacy pane：
+ * 命令式调用不感知 React Context，组件内需按 pane 路由的命令式用法
+ * 请改用 useWorkbenchPaneStoreApi()。
+ */
+const contextAwareUseWorkbenchStore = (<T>(selector: (state: WorkbenchStore) => T): T =>
+  usePaneStoreSelector(selector)) as UseBoundStore<StoreApi<WorkbenchStore>>
+
+Object.assign(contextAwareUseWorkbenchStore, {
+  getState: legacyPaneStore.getState,
+  setState: legacyPaneStore.setState,
+  subscribe: legacyPaneStore.subscribe,
+  getInitialState: legacyPaneStore.getInitialState,
+  destroy: legacyPaneStore.destroy
+})
+
+export const useWorkbenchStore = contextAwareUseWorkbenchStore
 
 // 开发态调试/验收钩子：vite 下裸 import() 会拿到幻影模块副本，
 // CDP 行为验证必须经由应用真实加载路径暴露的同一实例。
+// 自由工作台文件面板验收还需按 paneId 命中注册表真实实例（裸 import 的注册表是幻影副本），
+// 因此一并在钩子上暴露 pane 注册表访问函数。
 // import.meta.env.DEV 在生产构建被静态替换为 false，分支被 tree-shake 剔除。
 if (import.meta.env.DEV && typeof window !== 'undefined') {
-  (window as unknown as { __workbenchStore?: typeof useWorkbenchStore }).__workbenchStore = useWorkbenchStore
+  const win = window as unknown as {
+    __workbenchStore?: typeof useWorkbenchStore
+    __workbenchPaneStores?: {
+      get: typeof getWorkbenchPaneStore
+      getOrCreate: typeof getOrCreateFilePaneStore
+      dispose: typeof disposeFilePaneStore
+      flushAll: typeof flushAllWorkbenchPaneBuffers
+    }
+  }
+  win.__workbenchStore = useWorkbenchStore
+  win.__workbenchPaneStores = {
+    get: getWorkbenchPaneStore,
+    getOrCreate: getOrCreateFilePaneStore,
+    dispose: disposeFilePaneStore,
+    flushAll: flushAllWorkbenchPaneBuffers
+  }
 }
 
 // 窗口缩小时，已存的侧边栏宽度可能超过可用上限，监听 resize 被动收敛。

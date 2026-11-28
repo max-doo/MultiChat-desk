@@ -47,6 +47,7 @@ import {
   type FootnoteUsageSnapshot
 } from './workbenchFootnotes'
 import WorkbenchReaderThemePicker from './WorkbenchReaderThemePicker'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 type BlockType =
   | 'paragraph'
@@ -85,6 +86,7 @@ const ELEMENT_FORMATS: { format: ElementFormatType; icon: string; label: string 
 ]
 
 export default function WorkbenchToolbar(): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const [editor] = useLexicalComposerContext()
   const editorMode = useWorkbenchStore((s) => s.editorMode)
   const setEditorMode = useWorkbenchStore((s) => s.setEditorMode)
@@ -416,8 +418,8 @@ export default function WorkbenchToolbar(): JSX.Element {
       // 通过隐藏 input 选择本地文件，转成 File 对象走 dataUrl 通道
       // （input 拿到的 file.path 在沙盒渲染进程可能为空，统一用 FileReader）
       void (async () => {
-        const workspacePath = useWorkbenchStore.getState().workspacePath
-        const activeFilePath = useWorkbenchStore.getState().activeFilePath
+        const workspacePath = wbStoreApi.getState().workspacePath
+        const activeFilePath = wbStoreApi.getState().activeFilePath
         if (!workspacePath || !activeFilePath) return
 
         const results: { src: string; altText?: string }[] = []
@@ -442,7 +444,7 @@ export default function WorkbenchToolbar(): JSX.Element {
         }
         if (results.length) {
           editor.dispatchCommand(INSERT_WORKBENCH_IMAGE_COMMAND, results)
-          void useWorkbenchStore.getState().loadFileTree()
+          void wbStoreApi.getState().loadFileTree()
         }
       })()
     }
@@ -785,41 +787,43 @@ export default function WorkbenchToolbar(): JSX.Element {
       </div>
 
       <div className="flex items-center gap-2 text-text-secondary text-body shrink-0">
-        <WorkbenchReaderThemePicker
-          value={markdownBackgroundTheme}
-          onChange={setMarkdownBackgroundTheme}
-        />
-        <WorkbenchDropDown
-          isDark={isDark}
-          buttonAriaLabel="正文宽度选项"
-          buttonTitle="正文宽度"
-          buttonClassName="h-8 px-2.5 flex items-center gap-1 rounded-md hover:bg-black/5 dark:hover:bg-white/10 text-text-secondary transition-colors text-body"
-          buttonContent={
-            <>
-              <span>
-                {contentWidth === 'narrow' ? '窄' : contentWidth === 'wide' ? '宽' : '中'}
-              </span>
-              <AppIcon name="arrow_drop_down" size={16} />
-            </>
-          }
-        >
-          {(
-            [
-              { value: 'narrow', label: '窄', hint: '640px' },
-              { value: 'medium', label: '中', hint: '720px' },
-              { value: 'wide', label: '宽', hint: '880px' }
-            ] as const
-          ).map((item) => (
-            <WorkbenchDropDownItem
-              key={item.value}
-              className={itemClass(contentWidth === item.value)}
-              onClick={() => setContentWidth(item.value)}
-            >
-              <span className="w-6">{item.label}</span>
-              <span className="text-label text-text-secondary">{item.hint}</span>
-            </WorkbenchDropDownItem>
-          ))}
-        </WorkbenchDropDown>
+        <div className="flex items-center gap-1">
+          <WorkbenchReaderThemePicker
+            value={markdownBackgroundTheme}
+            onChange={setMarkdownBackgroundTheme}
+          />
+          <WorkbenchDropDown
+            isDark={isDark}
+            buttonAriaLabel="正文宽度选项"
+            buttonTitle="正文宽度"
+            buttonClassName="h-8 px-2.5 flex items-center gap-1 rounded-md hover:bg-black/5 dark:hover:bg-white/10 text-text-secondary transition-colors text-body"
+            buttonContent={
+              <>
+                <span>
+                  {contentWidth === 'narrow' ? '窄' : contentWidth === 'wide' ? '宽' : '中'}
+                </span>
+                <AppIcon name="arrow_drop_down" size={16} />
+              </>
+            }
+          >
+            {(
+              [
+                { value: 'narrow', label: '窄', hint: '640px' },
+                { value: 'medium', label: '中', hint: '720px' },
+                { value: 'wide', label: '宽', hint: '880px' }
+              ] as const
+            ).map((item) => (
+              <WorkbenchDropDownItem
+                key={item.value}
+                className={itemClass(contentWidth === item.value)}
+                onClick={() => setContentWidth(item.value)}
+              >
+                <span className="w-6">{item.label}</span>
+                <span className="text-label text-text-secondary">{item.hint}</span>
+              </WorkbenchDropDownItem>
+            ))}
+          </WorkbenchDropDown>
+          </div>
         <div className="flex items-center p-0.5 bg-black/5 dark:bg-white/10 rounded-lg border border-black/5 dark:border-white/10">
           <button
             type="button"

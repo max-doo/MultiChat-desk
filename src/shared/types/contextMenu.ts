@@ -15,6 +15,10 @@ export interface WebviewContextMenuData {
   y: number
   wcId: number
   items: ContextMenuEntry[]
+  /** 选中纯文本（自由工作台伴读注入用；主进程随菜单事件透传，不用于其他模式行为变化） */
+  selectionText?: string
+  /** 右键所在页面 URL（伴读/捕获链路上下文） */
+  pageURL?: string
 }
 
 export interface WebviewContextMenuActionRequest {

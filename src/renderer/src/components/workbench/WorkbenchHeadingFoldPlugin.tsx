@@ -13,7 +13,6 @@ import {
   registerEventListener
 } from 'lexical'
 import { mergeRegister } from '@lexical/utils'
-import { useWorkbenchStore } from '../../store/workbenchStore'
 import {
   $collectHeadingBlockDescriptors,
   $findTopLevelBlock,
@@ -36,6 +35,7 @@ import {
   type HeadingBlockDescriptor,
   type HeadingFoldLayout
 } from './workbenchHeadingFold'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 interface HeadingButtonMetric {
   key: NodeKey
@@ -124,6 +124,7 @@ export default function WorkbenchHeadingFoldPlugin({
 }: {
   anchorElem: HTMLElement | null
 }): JSX.Element | null {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const [editor] = useLexicalComposerContext()
   const [buttons, setButtons] = useState<HeadingButtonMetric[]>([])
 
@@ -214,7 +215,7 @@ export default function WorkbenchHeadingFoldPlugin({
   const syncFoldStateAndDom = useCallback(
     (options?: { restoreFromMemory?: boolean; skipSelectionReveal?: boolean }) => {
       if (!anchorElem) return
-      const storeState = useWorkbenchStore.getState()
+      const storeState = wbStoreApi.getState()
       const fileKey = `${storeState.workspacePath ?? ''}\0${storeState.activeFilePath ?? ''}`
       const shouldRestore = Boolean(options?.restoreFromMemory || lastFileKeyRef.current !== fileKey)
       lastFileKeyRef.current = fileKey
@@ -466,7 +467,7 @@ export default function WorkbenchHeadingFoldPlugin({
     const unregister = mergeRegister(
       editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves, tags }) => {
         if (tags.has('annotation-sync')) return
-        const storeState = useWorkbenchStore.getState()
+        const storeState = wbStoreApi.getState()
         const fileKey = `${storeState.workspacePath ?? ''}\0${storeState.activeFilePath ?? ''}`
         const fileChanged = lastFileKeyRef.current !== fileKey
 

@@ -72,10 +72,14 @@ docs/
 - [workbench/workbench-mindmap-file-binding-design.md](workbench/workbench-mindmap-file-binding-design.md) — 导图文件化与绑定
 - [workbench/workbench-html-visual-edit-plan.md](workbench/workbench-html-visual-edit-plan.md) — HTML 可视化编辑
 - [workbench/workbench-office-preview-plan.md](workbench/workbench-office-preview-plan.md) — Office 预览
-- [workbench/workbench-office-editing-plan.md](workbench/workbench-office-editing-plan.md) — Office 预览与编辑（本期：xlsx/pptx 预览+划词 AI；编辑设计存附录）
+- [workbench/workbench-office-editing-plan.md](workbench/workbench-office-editing-plan.md) — Office 预览与划词 AI（已落地；编辑调研附录为历史存档，现行编辑方案见 impl-plan）
+- [workbench/workbench-office-editing-impl-plan.md](workbench/workbench-office-editing-impl-plan.md) — Word/Excel 编辑实施方案（GenOffice 字节保留引擎路线，编辑功能的现行实施依据）
 - [workbench/workbench-tags-obsidian-parity-plan.md](workbench/workbench-tags-obsidian-parity-plan.md) — 标签能力对齐 Obsidian
 - [workbench/workbench-lexical-playground-parity.md](workbench/workbench-lexical-playground-parity.md) — 编辑器能力对齐
 - [workbench/reply-insert-into-workbench-design.md](workbench/reply-insert-into-workbench-design.md) — AI 回复插入工作台
+- [workbench/agent-diff-review-design.md](workbench/agent-diff-review-design.md) — Agent Markdown 变更内嵌审阅（diff 批准/拒绝）设计
+- [workbench/free-workbench-design-and-dev-plan.md](workbench/free-workbench-design-and-dev-plan.md) — 自由工作台模式（Free Workbench）架构设计与开发方案
+- [workbench/free-workbench-design-review.md](workbench/free-workbench-design-review.md) — 自由工作台模式独立架构评审报告
 
 ### mindmap/ — 思维导图
 

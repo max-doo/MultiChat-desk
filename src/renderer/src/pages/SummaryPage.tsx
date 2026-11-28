@@ -2,7 +2,18 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import ModelOutputCard from '../components/ModelOutputCard'
 import SummaryPanel from '../components/SummaryPanel'
 import { useAppStore, getDisplayedModels, SummaryHistoryItem } from '../store/appStore'
+import { useFreeWorkbenchStore, selectOrderedPanes } from '../store/freeWorkbenchStore'
+import type { FreeAiPaneState } from '../../../shared/types/freeWorkbench'
+import { computeFreeDisplayLabels } from '../../../shared/utils/freeUnifiedHistory'
 import { AppIcon } from '../components/icons/AppIcon'
+
+/** 模型回复键的展示卡片元数据：旧 modelId 键直接映射；free paneId 键经 paneMeta/当前布局推导 */
+interface SummaryCardMeta {
+  key: string
+  modelId: string
+  name: string
+  logo: string
+}
 
 interface SummaryPageProps {
   onNavigateBack: () => void
@@ -35,6 +46,8 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
     targetModels.map(m => m.id)
   )
   const [modelResponses, setModelResponses] = useState<Record<string, string>>({})
+  // free_workbench 的 paneId 键展示元数据（同模型多开消歧）；旧 modelId 键场景为空
+  const [paneMeta, setPaneMeta] = useState<Record<string, { modelId: string; displayLabel: string }>>({})
 
   // 仅渲染真正有回复内容的模型卡片。
   // getDisplayedModels 的槽位兜底（models[index % models.length]）与历史会话恢复时的
@@ -75,27 +88,62 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
     webviewUrl?: string
   } | null>(null)
 
-  const renderableModels = useMemo(() => {
+  // 当前自由工作台活跃 ai 面板的元数据（free 模式的卡片采集与渲染来源，文档 3.2(4).2）
+  const freeAiCardMetas = useMemo((): SummaryCardMeta[] => {
+    if (productMode !== 'free_workbench') return []
+    const fw = useFreeWorkbenchStore.getState()
+    const aiPanes = selectOrderedPanes({ layout: fw.layout, panes: fw.panes }).filter(
+      (p): p is FreeAiPaneState => p.type === 'ai'
+    )
+    const labels = computeFreeDisplayLabels(
+      aiPanes.map((p) => ({
+        paneId: p.id,
+        baseLabel: models.find((m) => m.id === p.modelId)?.name || p.modelId
+      }))
+    )
+    return aiPanes.map((pane) => {
+      const model = models.find((m) => m.id === pane.modelId)
+      return {
+        key: pane.id,
+        modelId: pane.modelId,
+        name: paneMeta[pane.id]?.displayLabel || labels.get(pane.id) || model?.name || pane.modelId,
+        logo: model?.logo || ''
+      }
+    })
+  }, [productMode, models, paneMeta])
+
+  /** 解析任意回复键的展示元数据：free paneId 键优先 paneMeta，退回当前布局/原始 id 兜底 */
+  const resolveCardMeta = useMemo(() => {
+    return (key: string): SummaryCardMeta => {
+      const meta = paneMeta[key]
+      if (meta) {
+        const model = models.find((m) => m.id === meta.modelId)
+        return { key, modelId: meta.modelId, name: meta.displayLabel, logo: model?.logo || '' }
+      }
+      const model = models.find((m) => m.id === key)
+      if (model) return { key, modelId: model.id, name: model.name, logo: model.logo }
+      // 兜底：历史数据中的模型/面板在当前配置中已不存在
+      return { key, modelId: key, name: key, logo: '' }
+    }
+  }, [paneMeta, models])
+
+  const renderableCards = useMemo((): SummaryCardMeta[] => {
     if (restoreHistoryData) {
       // 恢复历史记录时，不受当前主页面窗口显示的 displayedModels 限制，而是使用历史记录中实际有回复的模型
       const historicalModelIds = Object.keys(restoreHistoryData.modelResponses || {})
       return historicalModelIds
-        .map(id => {
-          const found = models.find(m => m.id === id)
-          if (found) return found
-          // 兜底，避免历史记录中的模型在当前配置中不存在
-          return {
-            id,
-            name: id,
-            url: '',
-            logo: '',
-            enabled: true
-          }
-        })
-        .filter(m => (modelResponses[m.id] || '').trim().length > 0)
+        .filter((key) => (modelResponses[key] || '').trim().length > 0)
+        .map((key) => resolveCardMeta(key))
     }
-    return targetModels
-  }, [targetModels, modelResponses, restoreHistoryData, models])
+    // free_workbench：卡片按当前活跃 ai 面板列表渲染（paneId 键）
+    if (productMode === 'free_workbench') return freeAiCardMetas
+    return targetModels.map((model) => ({
+      key: model.id,
+      modelId: model.id,
+      name: model.name,
+      logo: model.logo
+    }))
+  }, [targetModels, modelResponses, restoreHistoryData, productMode, freeAiCardMetas, resolveCardMeta])
 
   // 拖拽调整宽度状态
   const [rightPanelWidth, setRightPanelWidth] = useState(40) // 默认 40%
@@ -181,6 +229,7 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
     if (initialHistoryItem && initialHistoryItem !== lastHistoryItemRef.current) {
       lastHistoryItemRef.current = initialHistoryItem
       initDoneRef.current = true
+      setPaneMeta(initialHistoryItem.paneMeta ?? {})
       handleRestoreHistory(initialHistoryItem)
       return
     }
@@ -195,12 +244,15 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
       setPendingSummarySession(null)
       console.log('[SummaryPage] 从 pendingSummarySession 加载:', Object.keys(data))
       setModelResponses(data)
+      setPaneMeta(session.paneMeta ?? {})
       setSnapshotModelIds(session.snapshotModelIds ?? [])
 
-      const modelsWithData = targetModels
-        .filter(m => data[m.id]?.trim().length > 0)
-        .map(m => m.id)
-      setSelectedModels(modelsWithData.length > 0 ? modelsWithData : targetModels.map(m => m.id))
+      // free 会话的键为 paneId：默认选中口径与卡片键一致；旧会话保持 targetModels 口径
+      const keyPool = session.paneMeta
+        ? Object.keys(session.paneMeta)
+        : targetModels.map((m) => m.id)
+      const keysWithData = keyPool.filter((key) => (data[key] || '').trim().length > 0)
+      setSelectedModels(keysWithData.length > 0 ? keysWithData : keyPool)
       // 新进入总结页（非历史恢复）必须清空 restoreHistoryData，否则 renderableModels 会一直走历史分支，
       // 新会话也不应继续使用旧记录的平台 URL。
       setRestoreHistoryData(null)
@@ -212,20 +264,37 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
       initDoneRef.current = true
       setIsLoadingResponses(true)
       let data: Record<string, string> = {}
-      const latestItem = history.find(h => h.id === currentConversationId)
-      const latestTurn = latestItem?.turns?.[latestItem.turns.length - 1]
-      if (latestTurn?.responses && Object.keys(latestTurn.responses).length > 0) {
-        data = latestTurn.responses
-        console.log('[SummaryPage] 从 history fallback 加载:', Object.keys(data))
+      let meta: Record<string, { modelId: string; displayLabel: string }> = {}
+      let keyPool: string[] = targetModels.map((m) => m.id)
+      if (productMode === 'free_workbench') {
+        // free 历史兜底：按 paneId 读取 responsesByPane（responses 镜像仅作旧数据兜底）
+        const appStore = useAppStore.getState()
+        const fwItem = appStore.freeSessionId
+          ? history.find((h) => h.id === appStore.freeSessionId)
+          : undefined
+        const fwTurn = fwItem?.turns?.[fwItem.turns.length - 1]
+        if (fwTurn?.responsesByPane && Object.keys(fwTurn.responsesByPane).length > 0) {
+          data = fwTurn.responsesByPane
+        } else if (fwTurn?.responses && Object.keys(fwTurn.responses).length > 0) {
+          data = fwTurn.responses
+        }
+        keyPool = freeAiCardMetas.map((card) => card.key)
+        meta = Object.fromEntries(freeAiCardMetas.map((card) => [card.key, { modelId: card.modelId, displayLabel: card.name }]))
+      } else {
+        const latestItem = history.find(h => h.id === currentConversationId)
+        const latestTurn = latestItem?.turns?.[latestItem.turns.length - 1]
+        if (latestTurn?.responses && Object.keys(latestTurn.responses).length > 0) {
+          data = latestTurn.responses
+          console.log('[SummaryPage] 从 history fallback 加载:', Object.keys(data))
+        }
       }
       setModelResponses(data)
-      const modelsWithData = targetModels
-        .filter(m => data[m.id]?.trim().length > 0)
-        .map(m => m.id)
-      setSelectedModels(modelsWithData.length > 0 ? modelsWithData : targetModels.map(m => m.id))
+      setPaneMeta(meta)
+      const keysWithData = keyPool.filter((key) => (data[key] || '').trim().length > 0)
+      setSelectedModels(keysWithData.length > 0 ? keysWithData : keyPool)
       setIsLoadingResponses(false)
     }
-  }, [initialHistoryItem, pendingSummarySession, targetModels, setPendingSummarySession])
+  }, [initialHistoryItem, pendingSummarySession, targetModels, setPendingSummarySession, productMode, freeAiCardMetas])
 
   return (
     <div className="flex h-full overflow-hidden" ref={containerRef}>
@@ -256,20 +325,20 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
         ) : (
           <div className="flex-1 overflow-y-auto space-y-4 pr-2 min-h-0">
             {/* 只显示真正有回复内容的模型卡片，避免 phantom 空回复框 */}
-            {renderableModels.map((model) => (
+            {renderableCards.map((card) => (
               <ModelOutputCard
-                key={model.id}
-                id={model.id}
-                name={model.name}
-                logo={model.logo}
-                content={modelResponses[model.id] || '暂无回复内容'}
-                selected={selectedModels.includes(model.id)}
-                onToggle={() => toggleModelSelection(model.id)}
-                badge={snapshotModelIds.includes(model.id) ? '快照' : undefined}
+                key={card.key}
+                id={card.modelId}
+                name={card.name}
+                logo={card.logo}
+                content={modelResponses[card.key] || '暂无回复内容'}
+                selected={selectedModels.includes(card.key)}
+                onToggle={() => toggleModelSelection(card.key)}
+                badge={snapshotModelIds.includes(card.key) ? '快照' : undefined}
                 onContentChange={(newContent) => {
                   setModelResponses(prev => ({
                     ...prev,
-                    [model.id]: newContent
+                    [card.key]: newContent
                   }))
                 }}
               />
@@ -293,6 +362,7 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
         <SummaryPanel
           selectedModels={selectedModels}
           modelResponses={modelResponses}
+          paneMeta={paneMeta}
           restoreHistoryData={restoreHistoryData}
           isActive={isActive}
           presetSummaryMode={presetSummaryMode}

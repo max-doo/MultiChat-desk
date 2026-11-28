@@ -42,7 +42,8 @@ const MODE_META: Record<ProductMode, { label: string; description: string; icon:
   multi_ai: { label: '多AI', description: '多平台并排对话', icon: 'grid_view' },
   task_assignment: { label: '任务分配', description: '单 AI 多窗拆解', icon: 'account_tree' },
   debate: { label: '辩论', description: '双 AI 对抗辩论', icon: 'gavel' },
-  workbench: { label: '工作台', description: '知识库与 AI 协同', icon: 'work' }
+  workbench: { label: '工作台', description: '知识库与 AI 协同', icon: 'work' },
+  free_workbench: { label: '自由工作台', description: 'AI/Agent/文件/网页自由拼排', icon: 'apps' }
 }
 
 const SHORTCUT_LABELS: Record<string, string> = {

@@ -2,7 +2,17 @@ export interface ConversationTurn {
   turnId: string
   userMessage: string
   timestamp: number
+  participants?: TurnParticipant[]
+  responsesByPane?: Record<string, string> // paneId -> Markdown，杜绝同平台多开互相覆盖
   responses: Record<string, string>  // modelId -> Markdown
+}
+
+export interface TurnParticipant {
+  paneId: string
+  modelId: string
+  displayLabel: string // 如 'Claude #1'、'Claude #2'
+  sourceUrl?: string
+  status: 'pending' | 'streaming' | 'complete' | 'detached' | 'timeout'
 }
 
 export interface HistoryItem {
@@ -42,6 +52,8 @@ export interface SummaryHistoryItem {
   }>
   selectedModels: string[] // 参与总结的模型 ID 列表
   modelResponses?: Record<string, string> // 各模型的原始回复
+  /** 自由工作台 paneId 键的展示元数据；selectedModels/modelResponses 为 paneId 键时提供 */
+  paneMeta?: Record<string, { modelId: string; displayLabel: string }>
   /** 保留历史来源，兼容已有 API 总结记录 */
   summarySource?: 'api' | 'webview'
   /** Webview 总结记录的目标平台 id */
@@ -53,7 +65,7 @@ export interface SummaryHistoryItem {
 }
 
 
-export type ProductMode = 'multi_ai' | 'task_assignment' | 'debate' | 'workbench'
+export type ProductMode = 'multi_ai' | 'task_assignment' | 'debate' | 'workbench' | 'free_workbench'
 
 // one/two/three 为列数，four 为田字格
 export type DisplayMode = 'one' | 'two' | 'three' | 'four'

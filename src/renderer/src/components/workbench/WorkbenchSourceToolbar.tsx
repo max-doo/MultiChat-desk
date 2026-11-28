@@ -17,6 +17,7 @@ import {
   type FootnoteUsageSnapshot
 } from './workbenchFootnotes'
 import WorkbenchReaderThemePicker from './WorkbenchReaderThemePicker'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 type SourceBlockType = 'paragraph' | 'h1' | 'h2' | 'h3' | 'h4' | 'bullet' | 'number' | 'check' | 'quote' | 'code'
 
@@ -45,6 +46,7 @@ export default function WorkbenchSourceToolbar({
 }: {
   editorRef: React.RefObject<WorkbenchSourceEditorHandle>
 }): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const editorMode = useWorkbenchStore((s) => s.editorMode)
   const setEditorMode = useWorkbenchStore((s) => s.setEditorMode)
   const markdownBackgroundTheme = useWorkbenchStore((s) => s.markdownBackgroundTheme)
@@ -121,8 +123,8 @@ export default function WorkbenchSourceToolbar({
       const files = Array.from(input.files ?? [])
       if (!files.length) return
       void (async () => {
-        const workspacePath = useWorkbenchStore.getState().workspacePath
-        const activeFilePath = useWorkbenchStore.getState().activeFilePath
+        const workspacePath = wbStoreApi.getState().workspacePath
+        const activeFilePath = wbStoreApi.getState().activeFilePath
         if (!workspacePath || !activeFilePath) return
         for (const file of files) {
           try {
@@ -143,7 +145,7 @@ export default function WorkbenchSourceToolbar({
             console.error('[SourceToolbar] 插入图片失败:', err)
           }
         }
-        void useWorkbenchStore.getState().loadFileTree()
+        void wbStoreApi.getState().loadFileTree()
       })()
     }
     input.click()

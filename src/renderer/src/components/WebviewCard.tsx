@@ -35,6 +35,10 @@ interface WebviewCardProps {
   headerActions?: React.ReactNode // 自定义头部操作区按钮
   onNewConversation?: () => void // 自定义「新对话」点击回调（如总结页接 handleResetChat 重开总结 session）；未传则 fallback 到默认 loadURL(newConversationUrl) 行为
   draggableHeader?: boolean // 是否允许头部拖拽窗口
+  /** 头部空白区 pointerdown 钩子（自由工作台拖拽排布热区）；按钮等交互元素由拖拽引擎自行排除，与 draggableHeader 的窗口拖拽互不干扰 */
+  onHeaderPointerDown?: (event: React.PointerEvent) => void
+  /** 头部空白区双击钩子（自由工作台双击最大化） */
+  onHeaderDoubleClick?: (event: React.MouseEvent) => void
   /** 辩论模式下的阵营标签（正方/反方），仅 productMode='debate' 时传入 */
   sideLabel?: '正方' | '反方'
   /** 只读历史快照：URL 不匹配/网页打不开时，用本地存的该模型历史回复替代真实页面。reason 表示触发原因。 */
@@ -51,6 +55,11 @@ interface WebviewCardProps {
   extraModelOptions?: DropdownOption<string>[]
   /** 在 AI 回复操作区注入「存为新文档」按钮（saveOnly 模式），点击弹出工作区选择菜单；工作台侧边栏自带注入逻辑，不要开启 */
   enableSaveToWorkspace?: boolean
+  /**
+   * 休眠快照外部存储（可选）：提供后休眠 URL/草稿读写该适配器而非内部 ref，
+   * 快照随调用方 store 持久化（自由工作台 ai 面板用）；缺省完全走原内部逻辑零回归。
+   */
+  hibernation?: import('../hooks/useWebviewLifecycle').WebviewHibernationStore
 }
 
 export type { FileUploadData }
@@ -120,9 +129,12 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
       sideLabel,
       webviewInstanceId,
       onWebviewReady,
+      hibernation,
       captureContext = 'global',
       extraModelOptions,
-      enableSaveToWorkspace
+      enableSaveToWorkspace,
+      onHeaderPointerDown,
+      onHeaderDoubleClick
     },
     ref
   ) => {
@@ -167,7 +179,8 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
       enabled,
       selectors,
       expectedUrl,
-      onWebviewReady
+      onWebviewReady,
+      hibernation
     })
 
     const { actions, sendStatus: _sendStatus } = useWebviewActions({
@@ -413,10 +426,14 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
       >
         {!hideHeader && (
           <div
-            className={`p-3 border-b ${flat ? 'border-gray-200/60 bg-white' : 'border-white/40 p-4'} flex justify-between items-center ${draggableHeader ? 'drag-region select-none' : ''}`}
+            className={`p-3 border-b ${flat ? 'border-gray-200/60 bg-white' : 'border-white/40 p-4'} flex justify-between items-center ${draggableHeader ? 'drag-region select-none' : ''} ${
+              onHeaderPointerDown ? 'cursor-grab active:cursor-grabbing select-none' : ''
+            }`}
             onPointerDown={
-              draggableHeader
+              draggableHeader || onHeaderPointerDown
                 ? (e): void => {
+                    onHeaderPointerDown?.(e)
+                    if (!draggableHeader) return
                     const target = e.target as HTMLElement
                     if (
                       target.closest('button') ||
@@ -432,6 +449,15 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                         onDragStart(e)
                       }
                     }
+                  }
+                : undefined
+            }
+            onDoubleClick={
+              onHeaderDoubleClick
+                ? (e): void => {
+                    const target = e.target as HTMLElement
+                    if (target.closest('button, input, select, a, [data-no-pane-drag]')) return
+                    onHeaderDoubleClick(e)
                   }
                 : undefined
             }

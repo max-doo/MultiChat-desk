@@ -30,6 +30,12 @@ interface AgentCardProps {
   isVisible?: boolean
   onModelChange?: (modelId: string) => void
   headerActions?: React.ReactNode
+  /** 隐藏顶栏模型切换下拉（自由工作台 agent 面板与网页 AI 已按类型分离，禁止跨类切换） */
+  hideModelSwitcher?: boolean
+  /** 顶栏空白区 pointerdown 钩子（自由工作台拖拽排布热区）；按钮等交互元素由拖拽引擎自行排除 */
+  onHeaderPointerDown?: (event: React.PointerEvent) => void
+  /** 顶栏空白区双击钩子（自由工作台双击最大化） */
+  onHeaderDoubleClick?: (event: React.MouseEvent) => void
 }
 
 /** 规范化路径用于工作区相等比较：统一分隔符、去尾斜杠；按 Windows 语义不区分大小写。 */
@@ -669,7 +675,10 @@ function ForkOriginDivider({
 function AgentCard({
   isVisible = true,
   onModelChange,
-  headerActions
+  headerActions,
+  hideModelSwitcher = false,
+  onHeaderPointerDown,
+  onHeaderDoubleClick
 }: AgentCardProps): JSX.Element {
   const models = useAppStore((s) => s.models)
   const workspacePath = useAgentWorkspacePath()
@@ -1294,8 +1303,28 @@ function AgentCard({
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-gray-900 overflow-hidden">
-      <div className="relative p-3 border-b border-gray-200/60 dark:border-white/10 bg-white dark:bg-gray-900 flex justify-between items-center shrink-0">
+      <div
+        onPointerDown={onHeaderPointerDown}
+        onDoubleClick={
+          onHeaderDoubleClick
+            ? (e): void => {
+                const target = e.target as HTMLElement
+                if (target.closest('button, input, textarea, select, a, [data-no-pane-drag]')) return
+                onHeaderDoubleClick(e)
+              }
+            : undefined
+        }
+        className={`relative p-3 border-b border-gray-200/60 dark:border-white/10 bg-white dark:bg-gray-900 flex justify-between items-center shrink-0 ${
+          onHeaderPointerDown ? 'cursor-grab active:cursor-grabbing select-none' : ''
+        }`}
+      >
         <div>
+          {hideModelSwitcher ? (
+            <div className="flex items-center gap-2 px-2 py-1 -ml-2 pointer-events-none">
+              <img src={agentAvatar} alt="Agent" className="w-6 h-6 shrink-0" />
+              <h2 className="text-body-lg font-semibold text-text-primary">Agent</h2>
+            </div>
+          ) : (
           <CustomDropdown
             value="local-agent"
             disabled={isRunning}
@@ -1350,6 +1379,7 @@ function AgentCard({
             }}
             options={modelOptions}
           />
+          )}
         </div>
 
         {(currentSessionTitle || effectiveForkOrigin) && (

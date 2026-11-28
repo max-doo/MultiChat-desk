@@ -11,8 +11,15 @@ import { AppIcon } from './icons/AppIcon'
  * 总结面板组件
  * 在嵌入式平台页面中生成总结
  */
-function SummaryPanel({ selectedModels, modelResponses, restoreHistoryData, isActive = true, presetSummaryMode }: SummaryPanelProps): JSX.Element {
+function SummaryPanel({ selectedModels, modelResponses, paneMeta, restoreHistoryData, isActive = true, presetSummaryMode }: SummaryPanelProps): JSX.Element {
   const { apiConfig, models, setApiConfig, addSummaryHistory, updateSummaryHistory, removeSummaryHistory, history, currentConversationId, registerWebviewRef, unregisterWebviewRef } = useAppStore()
+
+  // 键名展示：free_workbench 的 paneId 键经 paneMeta 取同模型消歧后的 displayLabel，
+  // 旧 modelId 键回落全局模型名（零回归）
+  const displayNameOf = useCallback(
+    (key: string): string => paneMeta?.[key]?.displayLabel || models.find(m => m.id === key)?.name || key,
+    [paneMeta, models]
+  )
 
   const firstEnabledModel = models.find(m => !m.hidden && m.enabled) || models.find(m => !m.hidden) || models.find(m => m.enabled)
   const lastWebviewPlatform = apiConfig.lastWebviewSummaryPlatform ?? firstEnabledModel?.id ?? 'chatgpt'
@@ -78,7 +85,7 @@ function SummaryPanel({ selectedModels, modelResponses, restoreHistoryData, isAc
     const systemPrompt = summaryTemplate?.prompt || apiConfig.systemPrompt || ''
     const contextBlock = selectedModels
       .map(id => {
-        const name = models.find(m => m.id === id)?.name || id
+        const name = displayNameOf(id)
         const content = modelResponses[id] || ''
         return `<model_output name="${name}">\n${content}\n</model_output>`
       })
@@ -96,7 +103,7 @@ function SummaryPanel({ selectedModels, modelResponses, restoreHistoryData, isAc
       '[用户要求]',
       requirement
     ].join('\n')
-  }, [summaryMode, apiConfig.summaryPrompts, apiConfig.systemPrompt, selectedModels, models, modelResponses, webviewCustomPrompt])
+  }, [summaryMode, apiConfig.summaryPrompts, apiConfig.systemPrompt, selectedModels, displayNameOf, modelResponses, webviewCustomPrompt])
 
   const webviewSummary = useWebviewSummary({
     webviewRef: webviewSummaryRef,
@@ -276,7 +283,7 @@ function SummaryPanel({ selectedModels, modelResponses, restoreHistoryData, isAc
     const summaryTemplate = summaryPrompts.find(a => a.id === summaryMode)
     const modeName = summaryTemplate?.name || '总结'
     const modelNames = selectedModels
-      .map(id => models.find(m => m.id === id)?.name || id)
+      .map(id => displayNameOf(id))
       .join('、')
     const requirement = webviewCustomPrompt?.trim() || ''
 
@@ -311,14 +318,15 @@ function SummaryPanel({ selectedModels, modelResponses, restoreHistoryData, isAc
       }],
       selectedModels: [...selectedModels],
       modelResponses: { ...modelResponses },
+      ...(paneMeta ? { paneMeta } : {}),
       summarySource: 'webview',
       webviewPlatformId,
-      urls: history.find(h => h.id === currentConversationId)?.urls
+      urls: history.find(h => h.id === (currentConversationId ?? useAppStore.getState().freeSessionId))?.urls
     })
 
     webviewSummary.startSummary()
     setSummaryFired(true)
-  }, [summaryMode, summaryPrompts, selectedModels, models, webviewCustomPrompt, addSummaryHistory, webviewPlatformId, webviewSummary, modelResponses, setSummaryFired, history, currentConversationId])
+  }, [summaryMode, summaryPrompts, selectedModels, displayNameOf, webviewCustomPrompt, addSummaryHistory, webviewPlatformId, webviewSummary, modelResponses, paneMeta, setSummaryFired, history, currentConversationId])
 
   // 撤回操作：只撤回 Webview 页面中已注入的提示词，解锁输入框并保留用户草稿以供重新编辑
   const handleRevoke = useCallback(async () => {

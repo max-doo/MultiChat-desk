@@ -171,6 +171,8 @@ export interface AnnotationCaptureRequest {
   mode: 'annotate' | 'excerpt'
   annotationId?: string
   webContentsId: number
+  /** 自由工作台伴读目标面板（Phase 2a 透传字段）；缺省走旧单槽路由。 */
+  targetPaneId?: string
   platform: string
   title: string
   url: string

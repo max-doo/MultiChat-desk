@@ -10,7 +10,11 @@ import FileTypeIcon from './FileTypeIcon'
 import WorkbenchSendToAiButton from './WorkbenchSendToAiButton'
 import WorkbenchDocxToc, { type DocxDocumentLike } from './WorkbenchDocxToc'
 import WorkbenchSelectionMenu, { WORKBENCH_AI_SELECTION_ACTIONS } from './WorkbenchSelectionMenu'
+import FreeCompanionMenu from '../free/FreeCompanionMenu'
+import { runCompanionQuickAction } from '../free/freeCompanion'
+import { useFilePaneId } from '../../store/workbenchPaneContext'
 import WorkbenchReaderThemePicker from './WorkbenchReaderThemePicker'
+import { useOfficeScrollMemory } from '../../hooks/useOfficeScrollMemory'
 import {
   PreviewFallbackState,
   PreviewHeader,
@@ -183,7 +187,11 @@ function clearDocxContainer(container: HTMLElement): void {
   container.replaceChildren()
 }
 
-export default function WorkbenchDocxPreview(): JSX.Element {
+/**
+ * headerExtra：宿主（WorkbenchDocxDocument）注入的顶栏扩展控件——预览/编辑双 tab 切换器。
+ * 预览自身 chrome 与交互完全不变。
+ */
+export default function WorkbenchDocxPreview(props?: { headerExtra?: React.ReactNode }): JSX.Element {
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const activeFileSize = useWorkbenchStore((s) => s.activeFileSize)
@@ -194,6 +202,8 @@ export default function WorkbenchDocxPreview(): JSX.Element {
   const docxBackgroundTheme = useWorkbenchStore((s) => s.docxBackgroundTheme)
   const setDocxBackgroundTheme = useWorkbenchStore((s) => s.setDocxBackgroundTheme)
   const isDark = docxBackgroundTheme === 'dark'
+  // 自由工作台文件面板内（paneId 非空）：划词收口为伴读注入（2.6），legacy 工作台零改动
+  const filePaneId = useFilePaneId()
 
   const contentRef = useRef<HTMLDivElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -214,6 +224,10 @@ export default function WorkbenchDocxPreview(): JSX.Element {
   const basePageWidthRef = useRef(0)
   const statsChipRef = useRef<HTMLDivElement | null>(null)
   const [docxDocument, setDocxDocument] = useState<DocxDocumentLike | null>(null)
+
+  // Office 离屏卸载滚动记忆（7.1）：非 activeTab 卸载重型 DOM 仅留路径与滚动位置，
+  // 切回重渲染后按比例恢复（滚动写入经 passive 监听 + 卸载兜底双通道）
+  useOfficeScrollMemory(activeFilePath ?? null, scrollRef, loadState === 'ready')
 
   const zoomStep = useCallback((direction: -1 | 1) => {
     setZoom((current) =>
@@ -536,6 +550,9 @@ export default function WorkbenchDocxPreview(): JSX.Element {
       if (!target) return
       if (menuRef.current?.contains(target)) return
       if (bubbleRef.current?.contains(target)) return
+      // free 模式菜单经 portal 渲染、未挂 menuRef；其自带遮罩负责点外关闭，
+      // 此处放行避免文档级捕获监听器在菜单项 onClick 前销毁菜单。
+      if ((target as Element).closest?.('[data-free-companion]')) return
       const container = contentRef.current
       if (container?.contains(target)) {
         // 左键开始新的点选，旧选区不再代表用户意图
@@ -597,6 +614,25 @@ export default function WorkbenchDocxPreview(): JSX.Element {
 
   const runAction = (text: string, action: WorkbenchAiAction): void => {
     if (!text) return
+    if (filePaneId) {
+      const mode = action === 'explain' ? 'explain' : action === 'summarize' ? 'summarize' : 'raw'
+      const result = runCompanionQuickAction(text, mode)
+      if (result === 'ambiguous') {
+        // ≥2 目标存在歧义：展开伴读菜单让用户选目标（锚定气泡位置）
+        const rect = bubbleRef.current?.getBoundingClientRect()
+        setMenu({
+          x: Math.min(rect ? rect.left : window.innerWidth / 2 - 120, window.innerWidth - 250),
+          y: Math.max(10, (rect ? rect.top : window.innerHeight - 120) - 10 - 230),
+          text
+        })
+        return
+      }
+      window.getSelection()?.removeAllRanges()
+      lastSelectionRef.current = ''
+      setSelectedText('')
+      setMenu(null)
+      return
+    }
     askAi(text, action)
     window.getSelection()?.removeAllRanges()
     lastSelectionRef.current = ''
@@ -657,6 +693,8 @@ export default function WorkbenchDocxPreview(): JSX.Element {
         }
         right={
           <>
+            {props?.headerExtra}
+
             <PreviewZoomControls
               theme={isDark ? 'dark' : 'light'}
               zoom={zoom}
@@ -821,16 +859,26 @@ export default function WorkbenchDocxPreview(): JSX.Element {
         )}
 
         {menu && (
-          <WorkbenchSelectionMenu
-            ref={menuRef}
-            x={menu.x}
-            y={menu.y}
-            items={docxSelectionActions}
-            onSelectAction={(action) => {
-              if (action !== 'mindmap') runAction(menu.text, action)
-            }}
-            onCopy={() => void copyText(menu.text)}
-          />
+          filePaneId ? (
+            <FreeCompanionMenu
+              x={menu.x}
+              y={menu.y}
+              text={menu.text}
+              onCopy={() => void copyText(menu.text)}
+              onClose={() => setMenu(null)}
+            />
+          ) : (
+            <WorkbenchSelectionMenu
+              ref={menuRef}
+              x={menu.x}
+              y={menu.y}
+              items={docxSelectionActions}
+              onSelectAction={(action) => {
+                if (action !== 'mindmap') runAction(menu.text, action)
+              }}
+              onCopy={() => void copyText(menu.text)}
+            />
+          )
         )}
 
         <div className="absolute bottom-3 right-3 z-dropdown flex items-center gap-2">

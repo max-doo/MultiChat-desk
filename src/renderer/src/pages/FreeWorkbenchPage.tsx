@@ -1,0 +1,191 @@
+// 自由工作台页面：零重载渲染池 + Zen 快捷键 + 关闭确认收口
+// 顶部胶囊在 Layout.tsx 标题栏中央挂载（free_workbench 模式），本页只承载主画布。
+import { useEffect } from 'react'
+import ConfirmModal from '../components/ConfirmModal'
+import FreePanePool from '../components/free/FreePanePool'
+import FreeUnifiedBar from '../components/free/FreeUnifiedBar'
+import { getFreePaneTitle } from '../components/free/freePaneConstants'
+import { closeAgentPaneStore } from '../components/free/agent/FreeAgentPaneContent'
+import { touchWorkspaceOwnerAdapter } from '../components/free/file/workspaceOwnerAdapter'
+import { disposeFilePaneStore } from '../store/workbenchStore'
+import { useFreeWorkbenchStore } from '../store/freeWorkbenchStore'
+import { useAppStore } from '../store/appStore'
+
+interface FreeWorkbenchPageProps {
+  isActive: boolean
+}
+
+function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
+  const init = useFreeWorkbenchStore((s) => s.init)
+  const confirmRequest = useFreeWorkbenchStore((s) => s.confirmRequest)
+  const setConfirmRequest = useFreeWorkbenchStore((s) => s.setConfirmRequest)
+
+  useEffect(() => {
+    void init()
+  }, [init])
+
+  // 聚焦联动：file 面板获得焦点时刷新 vault owner 活跃时间（下载落盘路由依据，6.2）。
+  // 经 zustand subscribe 监听 activeFocusedPaneId 变化，仅 file 类型且已绑定 vault 时触发。
+  useEffect(() => {
+    let lastKey = ''
+    const check = (): void => {
+      const state = useFreeWorkbenchStore.getState()
+      const focusedId = state.activeFocusedPaneId
+      if (!focusedId) return
+      const pane = state.panes[focusedId]
+      if (!pane || pane.type !== 'file' || !pane.vaultPath) return
+      const key = `${focusedId}::${pane.vaultPath}`
+      if (key === lastKey) return
+      lastKey = key
+      void touchWorkspaceOwnerAdapter(pane.vaultPath, focusedId)
+    }
+    check()
+    return useFreeWorkbenchStore.subscribe((state, prev) => {
+      if (
+        state.activeFocusedPaneId !== prev.activeFocusedPaneId ||
+        state.panes !== prev.panes
+      ) {
+        check()
+      }
+    })
+  }, [])
+
+  // Zen 临时最大化：Ctrl+Shift+M 切换焦点面板，Esc 还原；不改变持久化树
+  useEffect(() => {
+    if (!isActive) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null
+      const inEditable = Boolean(
+        target?.closest('input, textarea, [contenteditable="true"]')
+      )
+      if (event.key === 'Escape') {
+        const state = useFreeWorkbenchStore.getState()
+        if (state.confirmRequest) return
+        if (state.maximizedPaneId) {
+          event.preventDefault()
+          state.clearMaximize()
+        }
+        return
+      }
+      if (event.ctrlKey && event.shiftKey && (event.key === 'M' || event.key === 'm')) {
+        if (inEditable) return
+        event.preventDefault()
+        const state = useFreeWorkbenchStore.getState()
+        if (state.maximizedPaneId) {
+          state.clearMaximize()
+          return
+        }
+        const focusId = state.activeFocusedPaneId
+        const fallbackId = focusId && state.panes[focusId] ? focusId : Object.keys(state.panes)[0]
+        if (fallbackId) state.toggleMaximize(fallbackId)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isActive])
+
+  // 焦点快捷键路由（第五章 Layer 2 末节）：Ctrl+W/Ctrl+F 严格路由至最后聚焦的同型面板——
+  // - file 面板自身已按 isFocused 门控实现 Ctrl+S/W/F/N/O（WorkbenchEditor/WorkbenchTabBar），
+  //   本层只处理 web 面板，避免与 file 双触发；
+  // - ai 面板的 Ctrl+F 走 WebviewFindBar 既有通道（webview 内主进程 wcId 转发 + 悬停兜底），
+  //   不在本层拦截，保证 webview 内按键语义不变；
+  // - 按键落在输入类元素（地址栏/统一发送栏）时同样路由——Ctrl+F/W 在输入框无原生语义冲突。
+  useEffect(() => {
+    if (!isActive) return
+    const onKeyDownCapture = (event: KeyboardEvent): void => {
+      const mod = event.ctrlKey || event.metaKey
+      if (!mod || event.altKey || event.shiftKey) return
+      const key = event.key.toLowerCase()
+      if (key !== 'w' && key !== 'f') return
+      const state = useFreeWorkbenchStore.getState()
+      if (state.confirmRequest) return
+      const focusId = state.activeFocusedPaneId
+      if (!focusId) return
+      const pane = state.panes[focusId]
+      if (!pane || pane.type !== 'web') return
+
+      if (key === 'w') {
+        // Ctrl+W → 关闭聚焦 web 面板的活跃标签（内容确认走既有的二次确认链）
+        event.preventDefault()
+        event.stopPropagation()
+        window.dispatchEvent(
+          new CustomEvent('free-web-close-tab', { detail: { paneId: focusId } })
+        )
+        return
+      }
+      // Ctrl+F → 打开聚焦 web 面板活跃标签的页内查找框
+      event.preventDefault()
+      event.stopPropagation()
+      window.dispatchEvent(
+        new CustomEvent('free-web-open-find', { detail: { paneId: focusId } })
+      )
+    }
+    window.addEventListener('keydown', onKeyDownCapture, true)
+    return () => window.removeEventListener('keydown', onKeyDownCapture, true)
+  }, [isActive])
+
+  const confirmMeta = (() => {
+    if (!confirmRequest) return null
+    const state = useFreeWorkbenchStore.getState()
+    if (confirmRequest.kind === 'closePane') {
+      const pane = state.panes[confirmRequest.id]
+      if (!pane) return null
+      const isHot = pane.type === 'ai' && useAppStore.getState().isFreePaneHot(pane.id)
+      return {
+        title: '关闭窗口',
+        message: isHot
+          ? `「${getFreePaneTitle(pane)}」正在生成回复或同步会话地址。关闭前会先把已生成的内容保存到历史记录，其余 AI 窗口不受影响。`
+          : `确定关闭「${getFreePaneTitle(pane)}」吗？关闭后当前窗口内的临时状态将不会保留。`,
+        confirmText: '确认关闭',
+        onConfirm: async () => {
+          // 局部抢救脱钩（3.2(2)）：先抢救落盘并将该 paneId 标记 detached，
+          // 再冲刷销毁类型化 store、移出布局；其余面板继续采集不受影响。
+          if (pane.type === 'ai') {
+            await useAppStore.getState().detachFreePane(pane.id).catch(() => undefined)
+          }
+          // 关闭清理链路：先冲刷销毁类型化 store（owner 引用计数/写租约/pin 均由其内部释放），
+          // 再从布局树移除面板；随后组件 unmount 的兜底 dispose 因实例已摘除而自然空转。
+          if (pane.type === 'file') {
+            disposeFilePaneStore(pane.id)
+          } else if (pane.type === 'agent') {
+            closeAgentPaneStore(pane.id)
+          }
+          useFreeWorkbenchStore.getState().closePane(confirmRequest.id)
+        }
+      }
+    }
+    const preset = state.presets.find((p) => p.id === confirmRequest.id)
+    if (!preset) return null
+    return {
+      title: '删除布局配置',
+      message: `确定删除「${preset.name}」吗？`,
+      confirmText: '确认删除',
+      onConfirm: () => {
+        useFreeWorkbenchStore.getState().deletePreset(confirmRequest.id)
+      }
+    }
+  })()
+
+  return (
+    <div className="h-full w-full flex flex-col px-4 pt-3 pb-4 overflow-hidden">
+      <FreePanePool />
+      <FreeUnifiedBar />
+      {confirmRequest && confirmMeta && (
+        <ConfirmModal
+          isOpen={true}
+          title={confirmMeta.title}
+          message={confirmMeta.message}
+          confirmText={confirmMeta.confirmText}
+          type="danger"
+          onConfirm={() => {
+            confirmMeta.onConfirm()
+            setConfirmRequest(null)
+          }}
+          onCancel={() => setConfirmRequest(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+export default FreeWorkbenchPage

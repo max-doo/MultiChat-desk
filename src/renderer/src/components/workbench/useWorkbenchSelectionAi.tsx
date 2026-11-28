@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { useWorkbenchStore, type WorkbenchAiAction } from '../../store/workbenchStore'
+import { useFilePaneId } from '../../store/workbenchPaneContext'
+import { runCompanionQuickAction } from '../free/freeCompanion'
+import FreeCompanionMenu from '../free/FreeCompanionMenu'
 import { AppIcon } from '../icons/AppIcon'
 import WorkbenchSelectionMenu, { WORKBENCH_AI_SELECTION_ACTIONS } from './WorkbenchSelectionMenu'
 
@@ -71,6 +74,9 @@ const selectionActions = WORKBENCH_AI_SELECTION_ACTIONS.filter((item) => item.ac
 export function useWorkbenchSelectionAi(options: UseWorkbenchSelectionAiOptions): WorkbenchSelectionAi {
   const { containerRef, copyMode = 'plain' } = options
   const askAi = useWorkbenchStore((s) => s.askAi)
+  // 自由工作台文件面板内（paneId 非空）：划词动作收口为伴读注入（2.6），
+  // 不再路由旧三栏侧边栏（其右侧栏在自由工作台不存在）；legacy 工作台零改动。
+  const filePaneId = useFilePaneId()
 
   const menuRef = useRef<HTMLDivElement | null>(null)
   const bubbleRef = useRef<HTMLDivElement | null>(null)
@@ -129,6 +135,9 @@ export function useWorkbenchSelectionAi(options: UseWorkbenchSelectionAiOptions)
       if (!target) return
       if (menuRef.current?.contains(target)) return
       if (bubbleRef.current?.contains(target)) return
+      // free 模式菜单经 portal 渲染到 body、未挂 menuRef；其自带遮罩负责点外关闭，
+      // 此处放行避免文档级捕获监听器在菜单项 onClick 前销毁菜单。
+      if ((target as Element).closest?.('[data-free-companion]')) return
       const container = containerRef.current
       if (container?.contains(target)) {
         // 左键开始新的点选，旧选区不再代表用户意图
@@ -197,7 +206,31 @@ export function useWorkbenchSelectionAi(options: UseWorkbenchSelectionAiOptions)
 
   const runAction = (capture: Capture, action: WorkbenchAiAction): void => {
     if (!capture.aiText) return
+    if (filePaneId) {
+      runFreeCompanionAction(capture, action)
+      return
+    }
     askAi(capture.aiText, action)
+    window.getSelection()?.removeAllRanges()
+    lastCaptureRef.current = null
+    setSelectedText('')
+    setMenu(null)
+  }
+
+  /** 伴读气泡快捷动作：0 目标新建 AI 面板注入；1 目标直接注入；≥2 目标展开伴读菜单选目标 */
+  const runFreeCompanionAction = (capture: Capture, action: WorkbenchAiAction): void => {
+    const mode = action === 'explain' ? 'explain' : action === 'summarize' ? 'summarize' : 'raw'
+    const outcome = runCompanionQuickAction(capture.aiText, mode)
+    if (outcome === 'ambiguous') {
+      // ≥2 目标存在歧义：展开伴读菜单让用户选目标（锚定气泡位置）
+      const rect = bubbleRef.current?.getBoundingClientRect()
+      setMenu({
+        x: Math.min(rect ? rect.left : window.innerWidth / 2 - 120, window.innerWidth - 250),
+        y: Math.max(10, (rect ? rect.top : window.innerHeight - 120) - 10 - 230),
+        capture
+      })
+      return
+    }
     window.getSelection()?.removeAllRanges()
     lastCaptureRef.current = null
     setSelectedText('')
@@ -242,7 +275,7 @@ export function useWorkbenchSelectionAi(options: UseWorkbenchSelectionAiOptions)
             type="button"
             onClick={() => currentCapture && runAction(currentCapture, 'ask')}
             className="w-7 h-7 flex items-center justify-center rounded-full text-blue-500 hover:bg-blue-500/10 transition-colors"
-            title="发送到 AI 侧边栏"
+            title={filePaneId ? '注入到 AI 面板' : '发送到 AI 侧边栏'}
           >
             <AppIcon name="send" size={16} />
           </button>
@@ -274,16 +307,27 @@ export function useWorkbenchSelectionAi(options: UseWorkbenchSelectionAiOptions)
       )}
 
       {menu && (
-        <WorkbenchSelectionMenu
-          ref={menuRef}
-          x={menu.x}
-          y={menu.y}
-          items={selectionActions}
-          onSelectAction={(action) => {
-            if (action !== 'mindmap') runAction(menu.capture, action)
-          }}
-          onCopy={() => void copyCapture(menu.capture)}
-        />
+        filePaneId ? (
+          <FreeCompanionMenu
+            x={menu.x}
+            y={menu.y}
+            text={menu.capture.aiText}
+            plainText={menu.capture.plain}
+            onCopy={() => void copyCapture(menu.capture)}
+            onClose={() => setMenu(null)}
+          />
+        ) : (
+          <WorkbenchSelectionMenu
+            ref={menuRef}
+            x={menu.x}
+            y={menu.y}
+            items={selectionActions}
+            onSelectAction={(action) => {
+              if (action !== 'mindmap') runAction(menu.capture, action)
+            }}
+            onCopy={() => void copyCapture(menu.capture)}
+          />
+        )
       )}
     </>
   )

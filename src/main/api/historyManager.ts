@@ -12,6 +12,15 @@ const truncateTitle = (value: string): string => value.slice(0, TITLE_MAX_LENGTH
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')
 const textRecord = (value: unknown): boolean => object(value) && Object.values(value).every(item => typeof item === 'string')
+const PARTICIPANT_STATUSES = new Set(['pending', 'streaming', 'complete', 'detached', 'timeout'])
+const participantList = (value: unknown): boolean => Array.isArray(value) && value.every(item =>
+  object(item) &&
+  typeof item.paneId === 'string' &&
+  typeof item.modelId === 'string' &&
+  typeof item.displayLabel === 'string' &&
+  typeof item.status === 'string' && PARTICIPANT_STATUSES.has(item.status) &&
+  (item.sourceUrl === undefined || typeof item.sourceUrl === 'string')
+)
 
 export function normalizeHistory(value: unknown, kind: HistoryKind, index = 0): HistoryRecord {
   if (!object(value)) throw new Error('历史记录格式无效')
@@ -24,7 +33,15 @@ export function normalizeHistory(value: unknown, kind: HistoryKind, index = 0): 
   if (!strings(value.models)) throw new Error('对话模型格式无效')
   const timestamp = typeof value.timestamp === 'number' ? value.timestamp : 0
   const turns = Array.isArray(value.turns) ? value.turns : typeof value.message === 'string' ? [{ turnId: `${id}-0`, userMessage: value.message, timestamp, responses: value.responses ?? {} }] : null
-  if (!turns || !turns.every(turn => object(turn) && typeof turn.turnId === 'string' && typeof turn.userMessage === 'string' && typeof turn.timestamp === 'number' && Number.isFinite(turn.timestamp) && textRecord(turn.responses))) throw new Error('对话轮次格式无效')
+  if (!turns || !turns.every(turn =>
+    object(turn) &&
+    typeof turn.turnId === 'string' &&
+    typeof turn.userMessage === 'string' &&
+    typeof turn.timestamp === 'number' && Number.isFinite(turn.timestamp) &&
+    textRecord(turn.responses) &&
+    (turn.responsesByPane === undefined || textRecord(turn.responsesByPane)) &&
+    (turn.participants === undefined || participantList(turn.participants))
+  )) throw new Error('对话轮次格式无效')
   const createdAt = typeof value.createdAt === 'number' ? value.createdAt : timestamp
   const updatedAt = typeof value.updatedAt === 'number' ? value.updatedAt : createdAt
   if (!Number.isFinite(createdAt) || !Number.isFinite(updatedAt) || (value.urls !== undefined && !textRecord(value.urls))) throw new Error('对话时间或来源格式无效')
@@ -110,7 +127,7 @@ export class HistoryManager {
     if (kind === 'conversation') {
       const item = record as HistoryItem
       this.searchText.set(`conversation:${item.id}`, `${item.title || ''} ${item.turns[0]?.userMessage || ''}`.toLowerCase())
-      this.lists.conversation.set(item.id, { id: item.id, createdAt: item.createdAt, updatedAt: item.updatedAt, title: (item.title || item.turns[0]?.userMessage || (item.productMode === 'debate' ? '辩论' : '未命名会话')).slice(0, TITLE_MAX_LENGTH), models: item.models, productMode: item.productMode, displayMode: item.displayMode, turnCount: item.productMode === 'debate' ? item.debateTurns?.length ?? 0 : item.turns.length, hasSnapshot: item.turns.some(turn => Object.values(turn.responses).some(Boolean)) || !!item.debateTurns?.length })
+      this.lists.conversation.set(item.id, { id: item.id, createdAt: item.createdAt, updatedAt: item.updatedAt, title: (item.title || item.turns[0]?.userMessage || (item.productMode === 'debate' ? '辩论' : '未命名会话')).slice(0, TITLE_MAX_LENGTH), models: item.models, productMode: item.productMode, displayMode: item.displayMode, turnCount: item.productMode === 'debate' ? item.debateTurns?.length ?? 0 : item.turns.length, hasSnapshot: item.turns.some(turn => Object.values(turn.responses).some(Boolean) || Object.values(turn.responsesByPane ?? {}).some(Boolean)) || !!item.debateTurns?.length })
     } else {
       const item = record as SummaryHistoryItem
       this.searchText.set(`summary:${item.id}`, `${item.title} ${item.messages.map(message => message.content).join(' ')}`.toLowerCase())
@@ -190,8 +207,31 @@ export class HistoryManager {
           const merged = new Map(old.turns.map(turn => [turn.turnId, turn]))
           for (const turn of patch.turns) {
             if (!object(turn) || typeof turn.turnId !== 'string' || !textRecord(turn.responses)) throw new Error('轮次更新无效')
+            if (turn.responsesByPane !== undefined && !textRecord(turn.responsesByPane)) throw new Error('轮次更新无效')
+            if (turn.participants !== undefined && !participantList(turn.participants)) throw new Error('轮次更新无效')
             const saved = merged.get(turn.turnId)
-            merged.set(turn.turnId, { ...saved, ...turn, responses: { ...saved?.responses, ...Object.fromEntries(Object.entries(turn.responses as Record<string, string>).filter(([, text]) => text.trim())) } } as HistoryItem['turns'][number])
+            const mergedTurn = { ...saved, ...turn } as HistoryItem['turns'][number]
+            // responses / responsesByPane 必须按键深合并：并发单窗 flush 各自只携带本窗数据，
+            // 整块覆盖会相互抹除其他面板的回复；空串条目不覆盖已有内容（与 responses 原语义一致）。
+            mergedTurn.responses = {
+              ...saved?.responses,
+              ...Object.fromEntries(Object.entries(turn.responses as Record<string, string>).filter(([, text]) => text.trim()))
+            }
+            if (saved?.responsesByPane || turn.responsesByPane) {
+              mergedTurn.responsesByPane = {
+                ...saved?.responsesByPane,
+                ...Object.fromEntries(Object.entries(((turn.responsesByPane ?? {}) as Record<string, string>)).filter(([, text]) => text.trim()))
+              }
+            }
+            // participants 按 paneId 键归并更新：同 paneId 覆盖、不同 paneId 保留。
+            if (Array.isArray(turn.participants)) {
+              const byPane = new Map((saved?.participants ?? []).map(participant => [participant.paneId, participant]))
+              for (const participant of turn.participants as NonNullable<HistoryItem['turns'][number]['participants']>) {
+                byPane.set(participant.paneId, { ...byPane.get(participant.paneId), ...participant })
+              }
+              mergedTurn.participants = [...byPane.values()]
+            }
+            merged.set(turn.turnId, mergedTurn)
           }
           next.turns = [...merged.values()]
         }

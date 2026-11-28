@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, Fragment } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, Fragment } from 'react'
+import { createPortal } from 'react-dom'
 import type React from 'react'
 import { AppIcon } from './icons/AppIcon'
 
@@ -51,9 +52,12 @@ function CustomDropdown<T = string>({
 }: CustomDropdownProps<T>): JSX.Element {
   const [isOpen, setIsOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [menuPositioned, setMenuPositioned] = useState(false)
 
   useEffect(() => {
     onOpenChange?.(isOpen)
+    if (!isOpen) setMenuPositioned(false)
   }, [isOpen, onOpenChange])
 
   const selectedOption = options.find(opt => opt.value === value)
@@ -61,7 +65,12 @@ function CustomDropdown<T = string>({
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent | PointerEvent): void => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+      const target = event.target as Node
+      // 菜单已 Portal 到 document.body，不在 dropdownRef 子树内，必须同时纳入判定。
+      if (
+        dropdownRef.current && !dropdownRef.current.contains(target) &&
+        !(menuRef.current && menuRef.current.contains(target))
+      ) {
         setIsOpen(false)
       }
     }
@@ -102,9 +111,56 @@ function CustomDropdown<T = string>({
     setIsOpen(false)
   }
 
-  const dropdownPositionClass = direction === 'up'
-    ? 'bottom-full mb-2'
-    : 'top-full mt-1'
+  // dropdownWidth 中的水平定位类（left-0/right-0/!left-auto 等）原为 absolute 定位服务，
+  // fixed + inline 坐标下会错误吸附视口边缘，必须剥离后仅用于对齐方式判断。
+  const POSITION_CLASS_PATTERN = /^!?(left|right)-(0|auto)$/
+  const dropdownWidthClasses = dropdownWidth
+    .split(/\s+/)
+    .filter((token) => token && !POSITION_CLASS_PATTERN.test(token))
+    .join(' ')
+
+  // 菜单 Portal 到 document.body 后按触发容器视口矩形换算 fixed 坐标：
+  // 垂直方向与原 top-full/bottom-full + mt/mb 等价；水平默认左对齐，下拉类含 right-0 时右对齐。
+  useLayoutEffect(() => {
+    if (!isOpen || disabled) return
+    const menu = menuRef.current
+    const anchor = dropdownRef.current
+    if (!menu || !anchor) return
+
+    const updatePosition = (): void => {
+      const anchorRect = anchor.getBoundingClientRect()
+      // w-full 在 fixed 下会失效成视口宽，换算为触发容器像素宽
+      if (dropdownWidth.split(/\s+/).includes('w-full')) {
+        menu.style.width = `${Math.round(anchorRect.width)}px`
+      } else {
+        menu.style.width = ''
+      }
+      const menuRect = menu.getBoundingClientRect()
+      const margin = direction === 'up' ? 8 : 4
+      const top = direction === 'up'
+        ? anchorRect.top - margin - menuRect.height
+        : anchorRect.bottom + margin
+      const left = dropdownWidth.includes('right-0')
+        ? anchorRect.right - menuRect.width
+        : anchorRect.left
+      menu.style.top = `${Math.round(top)}px`
+      menu.style.left = `${Math.round(left)}px`
+      setMenuPositioned(true)
+    }
+
+    updatePosition()
+    const ro = new ResizeObserver(updatePosition)
+    ro.observe(anchor)
+    ro.observe(menu)
+    window.addEventListener('resize', updatePosition)
+    // 祖先容器滚动时 fixed 菜单须跟随锚点重算（capture 才能捕获容器滚动）
+    window.addEventListener('scroll', updatePosition, true)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
+    }
+  }, [isOpen, disabled, direction, dropdownWidth])
 
   const defaultButtonClass = `w-full px-3 py-2 bg-sidebar border border-gray-200 rounded-md text-text-secondary text-sm focus:outline-none flex items-center justify-between hover:bg-gray-100 transition-colors ${disabled ? 'opacity-50 cursor-not-allowed' : ''
     }`
@@ -139,21 +195,27 @@ function CustomDropdown<T = string>({
       </button>
 
       {isOpen && !disabled && (
-        <>
+        createPortal(
+          <>
           <div
             className="fixed inset-0 z-20"
             onPointerDown={() => setIsOpen(false)}
             onClick={() => setIsOpen(false)}
           />
           <div
-            className={`absolute ${dropdownPositionClass} left-0 ${dropdownWidth} liquid-glass-menu rounded-xl z-30 py-1 max-h-64 overflow-y-auto context-menu-animate ${
-              direction === 'up'
-                ? dropdownWidth.includes('right-0')
-                  ? 'context-menu-animate-up context-menu-origin-bottom-right'
-                  : 'context-menu-animate-up'
-                : dropdownWidth.includes('right-0')
-                  ? 'context-menu-origin-top-right'
-                  : ''
+            ref={menuRef}
+            className={`fixed ${dropdownWidthClasses} liquid-glass-menu rounded-xl z-30 py-1 max-h-64 overflow-y-auto ${
+              menuPositioned
+                ? `context-menu-animate ${
+                    direction === 'up'
+                      ? dropdownWidth.includes('right-0')
+                        ? 'context-menu-animate-up context-menu-origin-bottom-right'
+                        : 'context-menu-animate-up'
+                      : dropdownWidth.includes('right-0')
+                        ? 'context-menu-origin-top-right'
+                        : ''
+                  }`
+                : 'invisible'
             }`}
           >
             {renderContent ? (
@@ -187,7 +249,9 @@ function CustomDropdown<T = string>({
               })
             ) : null}
           </div>
-        </>
+          </>,
+          document.body
+        )
       )}
     </div>
   )

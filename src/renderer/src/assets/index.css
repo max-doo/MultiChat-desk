@@ -30,6 +30,13 @@ body {
   box-shadow: 0 12px 32px rgba(83, 156, 254, 0.12), 0 4px 12px rgba(0, 0, 0, 0.04);
 }
 
+/* 自由工作台拖拽/分割条拖动期间：压制 OOP <webview> 指针事件，
+   否则指针移入 webview 后宿主文档收不到 move/up 事件导致拖拽卡死（文档 4.3-1）。
+   由 useFreePaneDrag / FreeSplitHandles 在拖拽开始与三路兜底清理时切换该属性。 */
+body[data-free-pane-dragging] webview {
+  pointer-events: none !important;
+}
+
 .glass-panel {
   background: rgba(255, 255, 255, 0.7);
   backdrop-filter: blur(20px);
@@ -1759,6 +1766,70 @@ webview[tabindex="-1"] {
   .agent-composer-permission-label,
   .agent-composer-permission-chevron {
     display: none;
+  }
+}
+
+/* ─── 自由工作台 Layer 3：面板级容器查询收敛（第五章） ───────────────────
+   容器解析链：FreePaneHost 内层卡片（containerType: inline-size）；
+   file 面板对「面板宽度」判定，故规则用后代选择器挂在该容器之外（同层规则即可命中）。 */
+
+/* file 面板 ≤540px：展开的目录树从布局列切换为覆盖文档上方的浮层抽屉，
+   正文保持全宽不被挤压；分隔条随之隐藏（抽屉态宽度调节无锚点意义）。 */
+@container (max-width: 540px) {
+  .free-file-sidebar-shell {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 20;
+    max-width: 82%;
+    background: rgb(255 255 255 / 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-right: 1px solid rgb(0 0 0 / 0.08);
+    box-shadow: 4px 0 18px rgb(0 0 0 / 0.12);
+  }
+  .dark .free-file-sidebar-shell {
+    background: rgb(17 24 39 / 0.96);
+    border-right-color: rgb(255 255 255 / 0.1);
+  }
+  .free-file-sidebar-splitter {
+    display: none;
+  }
+}
+
+/* agent 面板 ≤380px：右上角合并胶囊按优先级截断——保底工作区切换按钮
+   （文件夹图标）+ 下拉箭头 + 文档感知眼睛开关，其余文本段依次隐藏。 */
+@container (max-width: 380px) {
+  .agent-capsule-vault-name,
+  .agent-capsule-doc-name,
+  .agent-capsule-dirty-badge {
+    display: none;
+  }
+}
+
+/* 底部统一发送栏 <900px（窗口级）：目标芯片栏单行横向滚动 + N/M 已选紧凑摘要，
+   左侧操作图标收起文字标签（title Tooltip 保留），给输入区让位。 */
+@media (max-width: 900px) {
+  .free-action-label {
+    display: none;
+  }
+  .free-unified-actions {
+    gap: 0.5rem;
+  }
+  .free-chip-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .free-chip-row::-webkit-scrollbar {
+    display: none;
+  }
+  .free-chip-row > button {
+    flex-shrink: 0;
+  }
+  .free-chip-summary {
+    display: inline-flex !important;
   }
 }
 

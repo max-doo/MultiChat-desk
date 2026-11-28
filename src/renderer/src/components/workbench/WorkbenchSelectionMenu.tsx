@@ -1,4 +1,5 @@
 import { forwardRef } from 'react'
+import { createPortal } from 'react-dom'
 import type { WorkbenchAiAction } from '../../store/workbenchStore'
 import { AppIcon } from '../icons/AppIcon'
 
@@ -28,7 +29,8 @@ interface WorkbenchSelectionMenuProps {
 /** Markdown / PDF / Word 文本选区共用的 AI 快捷右键菜单。 */
 const WorkbenchSelectionMenu = forwardRef<HTMLDivElement, WorkbenchSelectionMenuProps>(
   function WorkbenchSelectionMenu({ x, y, items, onSelectAction, onCopy }, ref) {
-    return (
+    // 挂到 document.body：x/y 本就是视口坐标，渲染在面板内部会被 overflow 裁剪或 transform 破坏 fixed 定位。
+    return createPortal(
       <div
         ref={ref}
         key={`${x}-${y}`}
@@ -55,7 +57,8 @@ const WorkbenchSelectionMenu = forwardRef<HTMLDivElement, WorkbenchSelectionMenu
           <AppIcon name="content_copy" size={19} />
           <span>复制选中文本</span>
         </button>
-      </div>
+      </div>,
+      document.body
     )
   }
 )

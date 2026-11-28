@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AnnotationCaptureRequest, CapturedDocumentRef } from '../../../shared/types/annotations'
-import { useWorkbenchStore } from '../store/workbenchStore'
+import { getWorkbenchPaneStore, useWorkbenchStore } from '../store/workbenchStore'
 import { captureContextOf } from '../utils/annotationCaptureContext'
 import {
   ANNOTATION_CARD_WIDTH,
@@ -29,6 +29,19 @@ export default function NoteCaptureModal(): JSX.Element | null {
   const [error, setError] = useState<string | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const workspaceRoot = useWorkbenchStore(s => s.workspacePath)
+
+  /**
+   * 采集落点工作区解析：自由工作台伴读链路携带 targetPaneId 时，
+   * 路由到该文件面板自己的 vault（pane 私有 store），而非 legacy 全局 store；
+   * 目标面板缺失或尚未打开工作区时回退旧单槽语义。
+   */
+  const resolveWorkspaceRoot = useCallback((request: AnnotationCaptureRequest): string | undefined => {
+    if (request.targetPaneId) {
+      const paneRoot = getWorkbenchPaneStore(request.targetPaneId)?.getState().workspacePath
+      if (paneRoot) return paneRoot
+    }
+    return workspaceRoot ?? undefined
+  }, [workspaceRoot])
 
   useEffect(() => {
     const onCapture = (request: AnnotationCaptureRequest): void => {
@@ -99,11 +112,18 @@ export default function NoteCaptureModal(): JSX.Element | null {
       setError(null)
       setNotice(null)
       try {
-        const captureContext = saveToLibrary ? 'global' : captureContextOf(request.webContentsId)
+        const isPaneRouted = Boolean(
+          !saveToLibrary && request.targetPaneId && resolveWorkspaceRoot(request)
+        )
+        const captureContext = saveToLibrary
+          ? 'global'
+          : isPaneRouted
+            ? 'workbench'
+            : captureContextOf(request.webContentsId)
         if (request.mode === 'excerpt') {
           const result = await window.api.annotations.captureExcerpt({
             captureContext,
-            workspaceRoot: captureContext === 'workbench' ? workspaceRoot ?? undefined : undefined,
+            workspaceRoot: captureContext === 'workbench' ? resolveWorkspaceRoot(request) : undefined,
             platform: request.platform,
             title: request.title,
             url: request.url,
@@ -126,7 +146,7 @@ export default function NoteCaptureModal(): JSX.Element | null {
         const result = await window.api.annotations.captureSource({
           annotationId: request.annotationId ?? crypto.randomUUID(),
           captureContext,
-          workspaceRoot: captureContext === 'workbench' ? workspaceRoot ?? undefined : undefined,
+          workspaceRoot: captureContext === 'workbench' ? resolveWorkspaceRoot(request) : undefined,
           platform: request.platform,
           title: request.title,
           url: request.url,
@@ -151,12 +171,15 @@ export default function NoteCaptureModal(): JSX.Element | null {
         setBusy(false)
       }
     },
-    [busy, comment, pending, workspaceRoot]
+    [busy, comment, pending, workspaceRoot, resolveWorkspaceRoot]
   )
 
   if (!pending && !error && !notice && !success) return null
 
-  const pendingIsWorkbench = pending ? captureContextOf(pending.request.webContentsId) === 'workbench' : false
+  const pendingIsWorkbench = pending
+    ? Boolean(pending.request.targetPaneId && resolveWorkspaceRoot(pending.request)) ||
+      captureContextOf(pending.request.webContentsId) === 'workbench'
+    : false
 
   return (
     <>

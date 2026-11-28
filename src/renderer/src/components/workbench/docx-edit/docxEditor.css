@@ -1,0 +1,360 @@
+/* .docx 编辑表面样式：Word 式页面文档流 + 单行紧凑工具栏。
+   色板/字号/圆角对齐 DESIGN.md token（浅色表面，参照预览 lightPreviewSurface 体系）。 */
+
+.docx-editor-root {
+  flex: 1 1 0%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #f1f5f9; /* slate-100，与 docx 预览浅色底一致 */
+}
+
+.docx-editor-frame {
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- 工具栏 ---------- */
+
+.docx-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 8px;
+  background: rgba(255, 255, 255, 0.92);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  overflow-x: auto;
+  overflow-y: hidden;
+  user-select: none;
+  position: relative;
+  z-index: 30;
+  scrollbar-width: none;
+}
+.docx-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.docx-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.docx-toolbar-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 5px;
+  background: rgba(15, 23, 42, 0.12);
+  flex-shrink: 0;
+}
+
+.docx-tool-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: #4b5563;
+  transition: background-color 120ms, color 120ms;
+  flex-shrink: 0;
+}
+.docx-tool-btn:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.06);
+  color: #1f2937;
+}
+.docx-tool-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.docx-tool-btn.active,
+.docx-tool-toggle.active {
+  background: rgba(59, 130, 246, 0.12);
+  color: #2563eb;
+}
+
+.docx-tool-glyph {
+  font-size: 12px;
+  line-height: 1;
+  font-family: "Times New Roman", "Georgia", serif;
+}
+.docx-glyph-bold {
+  font-weight: 700;
+}
+.docx-glyph-italic {
+  font-style: italic;
+}
+.docx-glyph-underline {
+  text-decoration: underline;
+}
+.docx-glyph-strike {
+  text-decoration: line-through;
+}
+
+.docx-tool-swatch {
+  flex-direction: column;
+  gap: 0;
+}
+.docx-tool-swatch .docx-tool-glyph {
+  line-height: 13px;
+}
+.docx-swatch-bar {
+  width: 13px;
+  height: 3px;
+  border-radius: 1px;
+  margin-top: 1px;
+}
+
+.docx-tool-select {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 5px 0 8px;
+  border-radius: 6px;
+  color: #374151;
+  max-width: 128px;
+  transition: background-color 120ms;
+  flex-shrink: 0;
+}
+.docx-tool-select-narrow {
+  max-width: 64px;
+}
+.docx-tool-select:hover {
+  background: rgba(15, 23, 42, 0.06);
+}
+.docx-tool-select-label {
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.docx-dropdown-wrap {
+  position: relative;
+}
+
+.docx-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 108px;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.25);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+}
+.docx-dropdown-scroll {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.docx-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #374151;
+  text-align: left;
+  white-space: nowrap;
+  transition: background-color 100ms;
+}
+.docx-dropdown-item:hover {
+  background: rgba(59, 130, 246, 0.1);
+}
+
+.docx-dropdown-swatch .docx-swatch-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  flex-shrink: 0;
+}
+
+/* ---------- 锁定提示 ---------- */
+
+.docx-lock-hint {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 12px;
+  font-size: 11px;
+  line-height: 16px;
+  color: #6b7280;
+  background: rgba(245, 245, 244, 0.85);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+/* ---------- 页面文档流 ---------- */
+
+.docx-page-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 24px 48px;
+}
+
+.docx-page {
+  position: relative;
+  width: 794px; /* A4 210mm @96dpi */
+  max-width: 100%;
+  min-height: 100%;
+  margin: 0 auto;
+  background: #ffffff;
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12), 0 10px 28px -16px rgba(15, 23, 42, 0.35);
+}
+
+.docx-content-editable {
+  outline: none;
+  min-height: calc(100vh - 220px);
+  padding: 96px; /* 模拟 Word 默认 1 英寸页边距 */
+  caret-color: #1f2937;
+  color: #1f2937;
+  font-family: "Calibri", "Segoe UI", "Noto Sans SC", sans-serif;
+  font-size: 14.7px; /* Word 默认 11pt @96dpi */
+  line-height: 1.15;
+  tab-size: 48px; /* Word 默认制表位 0.5 英寸 */
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.docx-placeholder {
+  display: none;
+}
+
+/* ---------- 段落与标题 ---------- */
+
+.docx-paragraph {
+  margin: 0;
+  position: relative;
+}
+
+.docx-paragraph[data-docx-heading="1"] {
+  font-size: 21.3px; /* Word 标题1 ≈ 16pt */
+  font-weight: 600;
+}
+.docx-paragraph[data-docx-heading="2"] {
+  font-size: 17.3px; /* 标题2 ≈ 13pt */
+  font-weight: 600;
+}
+.docx-paragraph[data-docx-heading="3"] {
+  font-size: 16px; /* 标题3 ≈ 12pt */
+  font-weight: 600;
+}
+
+.docx-paragraph[data-docx-list-marker]:not([data-docx-list-marker=""])::before {
+  content: attr(data-docx-list-marker);
+  display: inline-block;
+  min-width: 12px;
+  margin-right: 8px;
+  color: inherit;
+}
+
+/* ---------- 行内格式主题（Lexical bitset → CSS） ---------- */
+
+.docx-fmt-bold {
+  font-weight: 700;
+}
+.docx-fmt-italic {
+  font-style: italic;
+}
+.docx-fmt-underline {
+  text-decoration: underline;
+}
+.docx-fmt-strike {
+  text-decoration: line-through;
+}
+.docx-fmt-underline-strike {
+  text-decoration: underline line-through;
+}
+
+/* ---------- 锁定块（原子占位、静态只读） ---------- */
+
+.docx-locked-block {
+  margin: 0;
+}
+
+.docx-locked-table-wrap {
+  padding: 2px 0;
+}
+.docx-locked-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: inherit;
+}
+.docx-locked-table td {
+  border: 1px solid rgba(15, 23, 42, 0.2);
+  padding: 2px 8px;
+  vertical-align: top;
+}
+
+.docx-locked-image {
+  padding: 2px 0;
+}
+.docx-locked-image img {
+  user-select: none;
+}
+
+.docx-locked-rule {
+  border-top: 1px solid rgba(15, 23, 42, 0.35);
+  margin: 4px 0;
+}
+
+.docx-locked-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  font-size: 11px;
+  line-height: 18px;
+  color: #6b7280;
+  background: rgba(15, 23, 42, 0.05);
+  border-radius: 4px;
+}
+
+.docx-locked-paragraph {
+  color: #1f2937;
+}
+
+.docx-locked-paragraph .docx-list-marker {
+  display: inline-block;
+  min-width: 12px;
+  margin-right: 8px;
+}
+
+.docx-invisible-marker {
+  height: 0;
+  overflow: hidden;
+}
+
+/* ---------- 编辑容器骨架（WorkbenchDocxDocument 容器层） ---------- */
+
+.docx-document-root {
+  flex: 1 1 0%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.docx-mode-hidden {
+  display: none !important;
+}

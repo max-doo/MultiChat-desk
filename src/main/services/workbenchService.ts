@@ -46,6 +46,7 @@ import {
   extractInlineTags
 } from '../../shared/utils/workbenchTags'
 import { extractWikiLinkTargets } from '../../shared/utils/workbenchWikiLinks'
+import { workspaceRootHash } from '../../shared/utils/workspaceRootHash'
 import { listIgnoredPaths, recordWorkspaceMove, invalidateRepoCache } from './gitService'
 import {
   appendGitignorePatterns,
@@ -56,6 +57,7 @@ import type {
   DefaultWorkspaceInfo,
   WorkbenchWorkspaceSession
 } from '../../shared/types/annotations'
+import { LEGACY_WORKBENCH_OWNER } from '../../shared/types/workspaceScope'
 
 // 应用与版本库内部目录：无论是否被 Git 忽略，都不参与文件树展示
 const INTERNAL_DIR_NAMES = new Set(['.git', '.trash'])
@@ -356,13 +358,211 @@ export function isAuthorizedWorkspaceRoot(workspaceRoot: string): boolean {
   return authorizedWorkspaceRoots.has(path.resolve(workspaceRoot))
 }
 
+function deauthorizeWorkspaceRoot(workspaceRoot: string): void {
+  if (!workspaceRoot || typeof workspaceRoot !== 'string') return
+  authorizedWorkspaceRoots.delete(path.resolve(workspaceRoot))
+}
+
+// ---------------------------------------------------------------------------
+// 多工作区注册池（引用计数模型）
+//
+// owners 由前端按 paneId 登记；旧三栏工作台不传 ownerId，统一归入
+// LEGACY_WORKBENCH_OWNER。计数归零才执行完整回收（unwatch/缓存/noteManager/
+// 解除协议授权）。owner 归属按发起 IPC 的 webContents 记账，渲染进程销毁时
+// 兜底清理其名下全部 owner 引用。
+// ---------------------------------------------------------------------------
+
+export interface WorkspaceRegistration {
+  root: string
+  owners: Set<string>
+  lastActiveAt: number
+}
+
+const workspaceRegistrations = new Map<string, WorkspaceRegistration>()
+/** ownerId -> 归属的 webContentsId；销毁时按进程兜底清理。 */
+const ownerWebContentsMap = new Map<string, number>()
+
+type WorkspaceTeardownHook = (workspaceRoot: string) => void
+const workspaceTeardownHooks: WorkspaceTeardownHook[] = []
+
+/** 注册工作区回收钩子（如 noteManager.releaseWorkspace）；由 ipcHandlers 注入，避免循环依赖。 */
+export function registerWorkspaceTeardownHook(hook: WorkspaceTeardownHook): void {
+  workspaceTeardownHooks.push(hook)
+}
+
+function registrationKey(workspaceRoot: string): string {
+  return normalizeWatchKey(workspaceRoot)
+}
+
+export function getWorkspaceRegistration(workspaceRoot: string): WorkspaceRegistration | undefined {
+  return workspaceRegistrations.get(registrationKey(workspaceRoot))
+}
+
+export function isWorkspaceRegistered(workspaceRoot: string): boolean {
+  const registration = workspaceRegistrations.get(registrationKey(workspaceRoot))
+  return Boolean(registration && registration.owners.size > 0)
+}
+
+export function listWorkspaceRegistrations(): WorkspaceRegistration[] {
+  return [...workspaceRegistrations.values()].filter((registration) => registration.owners.size > 0)
+}
+
+/** 最近活跃（按 lastActiveAt）的已注册工作区根，用于下载落盘等"聚焦工作区"推断。 */
+export function mostRecentRegisteredWorkspaceRoot(): string | null {
+  let best: WorkspaceRegistration | null = null
+  for (const registration of workspaceRegistrations.values()) {
+    if (registration.owners.size === 0) continue
+    if (!best || registration.lastActiveAt > best.lastActiveAt) best = registration
+  }
+  return best?.root ?? null
+}
+
+/**
+ * 工作区根完全回收：引用计数归零后调用。
+ * 执行顺序保持与旧"关闭上一个工作区"一致，并追加解除协议授权。
+ */
+function teardownWorkspaceRegistration(registration: WorkspaceRegistration): void {
+  unwatchWorkspace(registration.root)
+  invalidateRepoCache(registration.root)
+  clearWorkspaceTagCache(registration.root)
+  clearWorkspaceLinkCache(registration.root)
+  for (const hook of workspaceTeardownHooks) {
+    try {
+      hook(registration.root)
+    } catch {
+      // 单个 hook 失败不阻塞其余回收
+    }
+  }
+  deauthorizeWorkspaceRoot(registration.root)
+  workspaceRegistrations.delete(registrationKey(registration.root))
+}
+
+export interface ActivateWorkspaceOwnerResult {
+  workspaceRoot: string
+  owners: string[]
+}
+
+/**
+ * 登记一个 owner 对工作区根的引用。首次引用负责授权 + watcher 建立；
+ * 幂等（同一 owner 重复登记无副作用，仅刷新活跃时间）。
+ */
+export async function activateWorkspaceOwner(
+  workspaceRoot: string,
+  ownerId: string,
+  webContentsId?: number
+): Promise<ActivateWorkspaceOwnerResult> {
+  if (!workspaceRoot || typeof workspaceRoot !== 'string') throw new Error('非法的工作区根路径')
+  if (!ownerId || typeof ownerId !== 'string') throw new Error('非法的 ownerId')
+  const resolved = path.resolve(workspaceRoot)
+  const info = await stat(resolved)
+  if (!info.isDirectory()) throw new Error('工作区路径不是文件夹')
+  if (!(await directoryWritable(resolved))) throw new Error('工作区不可写')
+
+  const key = registrationKey(resolved)
+  let registration = workspaceRegistrations.get(key)
+  if (!registration) {
+    registration = { root: resolved, owners: new Set(), lastActiveAt: 0 }
+    workspaceRegistrations.set(key, registration)
+  }
+  registration.owners.add(ownerId)
+  registration.lastActiveAt = Date.now()
+  if (typeof webContentsId === 'number') ownerWebContentsMap.set(ownerId, webContentsId)
+
+  authorizeWorkspaceRoot(resolved)
+  invalidateRepoCache(resolved)
+  watchWorkspace(resolved)
+  await ensureAnnotationGitignore(resolved)
+  return { workspaceRoot: resolved, owners: [...registration.owners] }
+}
+
+/** 仅刷新 owner 活跃时间（下载落盘的"聚焦/最近活跃"路由用）。 */
+export function touchWorkspaceOwner(workspaceRoot: string, ownerId?: string): void {
+  if (!workspaceRoot) return
+  const registration = workspaceRegistrations.get(registrationKey(workspaceRoot))
+  if (!registration) return
+  if (!ownerId || registration.owners.has(ownerId)) {
+    registration.lastActiveAt = Date.now()
+  }
+}
+
+export interface ReleaseWorkspaceOwnerResult {
+  workspaceRoot: string
+  released: boolean
+  owners: string[]
+}
+
+/**
+ * 注销一个 owner 的引用；计数归零时执行完整回收。
+ * 幂等：owner 不存在或根未注册时按未释放返回，不抛错（供销毁兜底使用）。
+ */
+export function releaseWorkspaceOwner(workspaceRoot: string, ownerId: string): ReleaseWorkspaceOwnerResult {
+  const resolved = path.resolve(workspaceRoot)
+  const registration = workspaceRegistrations.get(registrationKey(resolved))
+  if (!registration || !registration.owners.has(ownerId)) {
+    return { workspaceRoot: resolved, released: false, owners: registration ? [...registration.owners] : [] }
+  }
+  registration.owners.delete(ownerId)
+  ownerWebContentsMap.delete(ownerId)
+  if (registration.owners.size > 0) {
+    return { workspaceRoot: resolved, released: false, owners: [...registration.owners] }
+  }
+  teardownWorkspaceRegistration(registration)
+  return { workspaceRoot: resolved, released: true, owners: [] }
+}
+
+/** 释放某个 owner 名下所有工作区引用（webContents 销毁兜底）。返回实际发生完整回收的根。 */
+export function releaseAllWorkspaceOwners(ownerId: string): string[] {
+  const tornDown: string[] = []
+  for (const registration of [...workspaceRegistrations.values()]) {
+    if (!registration.owners.has(ownerId)) continue
+    const result = releaseWorkspaceOwner(registration.root, ownerId)
+    if (result.released) tornDown.push(registration.root)
+  }
+  ownerWebContentsMap.delete(ownerId)
+  return tornDown
+}
+
+/** 渲染进程销毁兜底：清理其名下全部 owner 的工作区引用。 */
+export function releaseWorkspaceOwnersForWebContents(webContentsId: number): void {
+  const owners = [...ownerWebContentsMap.entries()]
+    .filter(([, wcId]) => wcId === webContentsId)
+    .map(([owner]) => owner)
+  for (const ownerId of owners) {
+    releaseAllWorkspaceOwners(ownerId)
+  }
+}
+
+/** 查询某 owner 当前持有的根（legacy owner 单一持有语义的实现基础）。 */
+export function workspaceRootsOfOwner(ownerId: string): string[] {
+  const roots: string[] = []
+  for (const registration of workspaceRegistrations.values()) {
+    if (registration.owners.has(ownerId)) roots.push(registration.root)
+  }
+  return roots
+}
+
+/** 主动解除某 owner 对某根的引用但不触发归零检查之外的额外逻辑——internal use only. */
+function releaseOwnerFromAllRoots(ownerId: string, exceptRoot?: string): void {
+  for (const registration of [...workspaceRegistrations.values()]) {
+    if (!registration.owners.has(ownerId)) continue
+    if (exceptRoot && registrationKey(registration.root) === registrationKey(exceptRoot)) continue
+    releaseWorkspaceOwner(registration.root, ownerId)
+  }
+}
+
+export function legacyReleaseOtherRoots(ownerId: string, keepRoot: string): void {
+  releaseOwnerFromAllRoots(ownerId, keepRoot)
+}
+
 export const WORKBENCH_FILE_SCHEME = 'workbench-file'
 
 /**
  * 把 workspace 内的绝对路径转成可加载的 workbench-file:// URL。
- * 约定：workbench-file://local/<encodeURIComponent 的各路径段，正斜杠分隔>
+ * 约定：workbench-file://local/[<rootHash>/]<encodeURIComponent 的各路径段，正斜杠分隔>
  * 路径放进 pathname 而非 query：HTML 预览中的相对路径资源（./style.css、<script src>）
  * 由 Chromium 按目录层级自然解析到同 workspace 内文件，仍然走白名单校验。
+ * 文件属于某个已注册工作区时携带 <rootHash> 作用域段；未注册根回退旧格式（协议层
+ * 对旧格式保持遍历授权根的兼容解析）。
  */
 export function toWorkbenchFileUrl(absolutePath: string): string {
   const normalized = path.resolve(absolutePath)
@@ -370,13 +570,37 @@ export function toWorkbenchFileUrl(absolutePath: string): string {
     .split(path.sep)
     .map((segment) => encodeURIComponent(segment))
     .join('/')
+  const scopedRoot = findContainingRegisteredRoot(normalized)
+  if (scopedRoot) {
+    return `${WORKBENCH_FILE_SCHEME}://local/${workspaceRootHash(scopedRoot)}/${encoded}`
+  }
   return `${WORKBENCH_FILE_SCHEME}://local/${encoded}`
+}
+
+/** 查找包含目标绝对路径的已注册工作区根；多个根嵌套时取最长前缀（最内层）。 */
+function findContainingRegisteredRoot(absolutePath: string): string | null {
+  const isWin = process.platform === 'win32'
+  const targetCmp = isWin ? absolutePath.toLowerCase() : absolutePath
+  const sep = path.sep
+  let best: string | null = null
+  for (const registration of workspaceRegistrations.values()) {
+    if (registration.owners.size === 0) continue
+    const rootCmp = isWin ? registration.root.toLowerCase() : registration.root
+    const rootPrefix = rootCmp.endsWith(sep) ? rootCmp : rootCmp + sep
+    if (targetCmp !== rootCmp && !targetCmp.startsWith(rootPrefix)) continue
+    if (!best || registration.root.length > best.length) best = registration.root
+  }
+  return best
 }
 
 /**
  * 解析 workbench-file:// 请求并校验落在已授权工作区根目录内。
  * 命中返回真实绝对路径，否则返回 null。
- * 兼容旧格式 ?path=（早期 PDF 预览用 query 承载路径）。
+ * 兼容两类旧格式：
+ *  - ?path= query 承载完整绝对路径（早期 PDF 预览）；
+ *  - 无 rootHash 段的 pathname（存量 markdown 图片/附件引用全部是旧格式）。
+ * 新格式首段为 13 位 rootHash：命中注册池则严格按该根校验，防止父子嵌套
+ * 工作区前缀错位与跨区 fetch；首段不是任何已注册根的哈希时整体按旧格式解析。
  */
 export async function resolveWorkbenchFileRequest(requestUrl: string): Promise<string | null> {
   try {
@@ -386,6 +610,30 @@ export async function resolveWorkbenchFileRequest(requestUrl: string): Promise<s
     // 旧格式：query 承载完整绝对路径；新格式：pathname 各段 encodeURIComponent + 正斜杠。
     // Windows 盘符路径段首字符为 '/'（/D:/...），resolve 前需剥掉；POSIX 保留前导 '/'
     const pathname = decodeURIComponent(url.pathname)
+
+    // 作用域格式：/hhhhhlllll/<segments>（rootHash 8+5 位十六进制）
+    const scopedMatch = /^\/([0-9a-f]{13})(\/.*)?$/i.exec(pathname)
+    if (scopedMatch && !encoded) {
+      const hash = scopedMatch[1].toLowerCase()
+      const rest = scopedMatch[2] ?? '/'
+      for (const registration of workspaceRegistrations.values()) {
+        if (registration.owners.size === 0) continue
+        if (workspaceRootHash(registration.root) !== hash) continue
+        const normalizedPath =
+          process.platform === 'win32' ? rest.replace(/^\/+(?=[a-zA-Z]:)/, '') : rest
+        const targetPath = path.resolve(normalizedPath)
+        const rel = path.relative(registration.root, targetPath)
+        if (rel.startsWith('..') || path.isAbsolute(rel)) return null
+        try {
+          return await assertSafePath(registration.root, rel)
+        } catch {
+          return null
+        }
+      }
+      // 13 位十六进制段但没有命中注册池：可能是已关闭工作区的过期 URL，
+      // 也可能是旧格式路径巧合形态；落入旧格式遍历（历史兼容优先）。
+    }
+
     const normalizedPath =
       process.platform === 'win32' ? pathname.replace(/^\/+(?=[a-zA-Z]:)/, '') : pathname
     const targetPath = encoded ? path.resolve(encoded) : path.resolve(normalizedPath)
@@ -629,6 +877,12 @@ const WORKSPACE_SETTINGS_DIR = '.multichat'
 const WORKSPACE_SETTINGS_FILE = 'settings.json'
 const DEFAULT_CONVERSATION_DIR = 'conversations'
 
+/**
+ * 最近一次激活的工作区根。
+ * 注意：这只作为遗留兼容的"最后活跃"提示（下载落盘/捕获文档回落），
+ * 不再是全局唯一锁——文件操作校验走 assertWorkspaceAccessible（授权/注册池），
+ * 多个工作区可同时保持活跃。
+ */
 let activeWorkspaceRoot: string | null = null
 let activeGeneration = 0
 /** 工作区切换串行化：activate/close 都要跨 await 校验再落盘，不能并发交错。 */
@@ -676,11 +930,24 @@ export function getActiveGeneration(): number {
   return activeGeneration
 }
 
-export function assertActiveWorkspace(workspaceRoot: string): void {
-  if (!activeWorkspaceRoot) throw new Error('工作台尚未激活工作区')
-  if (rootKey(workspaceRoot) !== rootKey(activeWorkspaceRoot)) {
-    throw new Error('只能操作当前活动工作区')
+/**
+ * 多工作区时代的操作许可校验：目标根必须在注册池中（有 owner 引用）
+ * 或已被显式授权（默认库、跨工作区移动/存文档目标等已知工作区）。
+ * 取代旧的 assertActiveWorkspace 全局唯一根比较。
+ */
+export function assertWorkspaceAccessible(workspaceRoot: string): void {
+  if (!workspaceRoot || typeof workspaceRoot !== 'string') {
+    throw new Error('非法的工作区根路径')
   }
+  if (isWorkspaceRegistered(workspaceRoot)) return
+  if (isAuthorizedWorkspaceRoot(workspaceRoot)) return
+  throw new Error('工作区未激活或不在已知列表中')
+}
+
+/** assertWorkspaceAccessible 的布尔版本：捕获落盘等需要自行分流错误的调用方使用。 */
+export function isWorkspaceAccessible(workspaceRoot: string): boolean {
+  if (!workspaceRoot || typeof workspaceRoot !== 'string') return false
+  return isWorkspaceRegistered(workspaceRoot) || isAuthorizedWorkspaceRoot(workspaceRoot)
 }
 
 async function ensureAnnotationGitignore(workspaceRoot: string): Promise<void> {
@@ -881,22 +1148,18 @@ export async function activateWorkspace(
 ): Promise<WorkbenchWorkspaceSession> {
   return workspaceSwitchQueue(async () => {
     const resolved = path.resolve(workspaceRoot)
-    const info = await stat(resolved)
-    if (!info.isDirectory()) throw new Error('工作区路径不是文件夹')
-    if (!(await directoryWritable(resolved))) throw new Error('工作区不可写')
-    authorizeWorkspaceRoot(resolved)
-    if (activeWorkspaceRoot) {
-      unwatchWorkspace(activeWorkspaceRoot)
-      invalidateRepoCache(activeWorkspaceRoot)
-      clearWorkspaceTagCache(activeWorkspaceRoot)
-      clearWorkspaceLinkCache(activeWorkspaceRoot)
+    // 旧三栏工作台等价语义：legacy owner 单一持有，激活新根时释放其对旧根的引用；
+    // 新根先注册成功再释放旧根，避免同根重激活时先死后生。
+    // 其他 owner（自由工作台各面板）的引用不受影响——多工作区并存。
+    await activateWorkspaceOwner(resolved, LEGACY_WORKBENCH_OWNER)
+    if (activeWorkspaceRoot && rootKey(activeWorkspaceRoot) !== rootKey(resolved)) {
+      releaseWorkspaceOwner(activeWorkspaceRoot, LEGACY_WORKBENCH_OWNER)
     }
-    invalidateRepoCache(resolved)
+    // 防御性清扫：无论新旧根是否相同，保证 legacy owner 同一时刻只持有一个根。
+    legacyReleaseOtherRoots(LEGACY_WORKBENCH_OWNER, resolved)
     activeWorkspaceRoot = resolved
     activeGeneration += 1
     store.set(WORKBENCH_LAST_WORKSPACE_KEY, resolved)
-    watchWorkspace(resolved)
-    await ensureAnnotationGitignore(resolved)
     return { activeWorkspaceRoot: resolved, generation: activeGeneration }
   })
 }
@@ -918,15 +1181,13 @@ export async function closeWorkspace(
     if (rootKey(activeWorkspaceRoot) === rootKey(defaultWorkspace.path)) throw new Error('默认工作区不可关闭')
     if (!(await directoryWritable(defaultWorkspace.path))) throw new Error('默认工作区不可写，暂时无法关闭')
     const closingRoot = activeWorkspaceRoot
-    unwatchWorkspace(closingRoot)
-    invalidateRepoCache(closingRoot)
-    clearWorkspaceTagCache(closingRoot)
-    clearWorkspaceLinkCache(closingRoot)
+    // 释放 legacy owner 对关闭根的引用（归零才回收；自由工作台面板持有时资源保留），
+    // 并激活默认工作区维持旧"关闭即回落默认库"语义。
+    releaseWorkspaceOwner(closingRoot, LEGACY_WORKBENCH_OWNER)
+    await activateWorkspaceOwner(defaultWorkspace.path, LEGACY_WORKBENCH_OWNER)
     activeWorkspaceRoot = defaultWorkspace.path
     activeGeneration += 1
     store.set(WORKBENCH_LAST_WORKSPACE_KEY, defaultWorkspace.path)
-    watchWorkspace(defaultWorkspace.path)
-    await ensureAnnotationGitignore(defaultWorkspace.path)
     return { activeWorkspaceRoot: defaultWorkspace.path, generation: activeGeneration }
   })
 }

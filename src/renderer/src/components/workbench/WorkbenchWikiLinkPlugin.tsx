@@ -23,6 +23,7 @@ import {
   filterWorkspaceFiles,
   resolveWikiLinkTargetFromTree
 } from './workbenchWikiLinks'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 const WORKSPACE_FILES_MIME = 'application/x-multichat-workspace-files'
 
@@ -105,6 +106,7 @@ function extractDroppedFilePaths(dataTransfer: DataTransfer): string[] {
 }
 
 export default function WorkbenchWikiLinkPlugin(): JSX.Element | null {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const [editor] = useLexicalComposerContext()
   const fileTree = useWorkbenchStore((s) => s.fileTree)
   const fileSort = useWorkbenchStore((s) => s.fileSort)
@@ -147,7 +149,7 @@ export default function WorkbenchWikiLinkPlugin(): JSX.Element | null {
       event.stopPropagation()
       const wikiTarget = host.getAttribute('data-wiki-target')
       if (!wikiTarget) return
-      const state = useWorkbenchStore.getState()
+      const state = wbStoreApi.getState()
       const resolution = resolveWikiLinkTargetFromTree(wikiTarget, state.fileTree)
       if (resolution.path) {
         void state.openFile(resolution.path, { forcePermanent: true })
@@ -186,8 +188,8 @@ export default function WorkbenchWikiLinkPlugin(): JSX.Element | null {
         event.preventDefault()
 
         const files = flattenSortedFiles(
-          useWorkbenchStore.getState().fileTree,
-          useWorkbenchStore.getState().fileSort
+          wbStoreApi.getState().fileTree,
+          wbStoreApi.getState().fileSort
         )
         const byPath = new Map(files.map((file) => [file.path, file]))
 
@@ -254,8 +256,8 @@ export default function WorkbenchWikiLinkPlugin(): JSX.Element | null {
       closeMenu: () => void
     ): void => {
       const files = flattenSortedFiles(
-        useWorkbenchStore.getState().fileTree,
-        useWorkbenchStore.getState().fileSort
+        wbStoreApi.getState().fileTree,
+        wbStoreApi.getState().fileSort
       )
       const target = computeWikiLinkTarget(option.file, files)
       editor.update(() => {

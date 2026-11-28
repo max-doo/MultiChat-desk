@@ -14,6 +14,7 @@ import {
 import { mergeRegister } from '@lexical/utils'
 import { useWorkbenchStore } from '../../store/workbenchStore'
 import { $createWorkbenchImageNode } from './WorkbenchImageNode'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 export const INSERT_WORKBENCH_IMAGE_COMMAND: LexicalCommand<{
   src: string
@@ -23,6 +24,7 @@ export const INSERT_WORKBENCH_IMAGE_COMMAND: LexicalCommand<{
 const ACCEPTED_IMAGE_TYPES = /^image\//
 
 export default function WorkbenchImagePlugin(): null {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const [editor] = useLexicalComposerContext()
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
@@ -100,7 +102,7 @@ export default function WorkbenchImagePlugin(): null {
       if (results.length) {
         insertImageNodes(results)
         // 图片落盘到 assets/ 后主动刷新文件树，避免等下一次操作才显示
-        void useWorkbenchStore.getState().loadFileTree()
+        void wbStoreApi.getState().loadFileTree()
       }
     })()
     return true
@@ -141,7 +143,7 @@ export default function WorkbenchImagePlugin(): null {
       }
       if (results.length) {
         insertImageNodes(results)
-        void useWorkbenchStore.getState().loadFileTree()
+        void wbStoreApi.getState().loadFileTree()
       }
     })()
     return true

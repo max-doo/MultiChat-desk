@@ -3,6 +3,8 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import { $getSelection, $isRangeSelection } from 'lexical'
 import { useWorkbenchStore, type WorkbenchAiAction } from '../../store/workbenchStore'
 import WorkbenchSelectionMenu, { WORKBENCH_AI_SELECTION_ACTIONS } from './WorkbenchSelectionMenu'
+import FreeCompanionMenu from '../free/FreeCompanionMenu'
+import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 interface MenuPosition {
   x: number
@@ -12,6 +14,10 @@ interface MenuPosition {
 
 /** 编辑器内选中文本的专属右键/快捷菜单插件。 */
 export default function WorkbenchSelectionMenuPlugin(): JSX.Element | null {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
+  // 自由工作台文件面板内（paneId 非空）：选区右键收口为伴读注入菜单（2.6），
+  // 全链路只写输入框不自动发送；free 无导图表面，不暴露导图入口。legacy 工作台零改动。
+  const filePaneId = useFilePaneId()
   const [editor] = useLexicalComposerContext()
   const askAi = useWorkbenchStore((s) => s.askAi)
   const openRightPane = useWorkbenchStore((s) => s.openRightPane)
@@ -128,7 +134,18 @@ export default function WorkbenchSelectionMenuPlugin(): JSX.Element | null {
 
   if (!menuPosition) return null
 
-  const isCodeFile = useWorkbenchStore.getState().activeFileCategory === 'code'
+  if (filePaneId) {
+    return (
+      <FreeCompanionMenu
+        x={menuPosition.x}
+        y={menuPosition.y}
+        text={menuPosition.selectedText}
+        onClose={() => setMenuPosition(null)}
+      />
+    )
+  }
+
+  const isCodeFile = wbStoreApi.getState().activeFileCategory === 'code'
   const items = isCodeFile
     ? WORKBENCH_AI_SELECTION_ACTIONS.filter((item) => item.action === 'mindmap')
     : WORKBENCH_AI_SELECTION_ACTIONS

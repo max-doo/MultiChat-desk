@@ -7,6 +7,8 @@ import {
   type WorkbenchAiAction
 } from '../../store/workbenchStore'
 import WorkbenchSelectionMenu, { WORKBENCH_AI_SELECTION_ACTIONS } from './WorkbenchSelectionMenu'
+import FreeCompanionMenu from '../free/FreeCompanionMenu'
+import { useFilePaneId } from '../../store/workbenchPaneContext'
 
 // worker 走 pdfjs 运行时资源的原始字节直出路径（dev 中间件 / 打包时 out/renderer/pdfjs），
 // 不能经 vite 模块管线——import 分析注入会破坏 worker 内 emscripten glue 的 wasm 实例化链路
@@ -407,6 +409,8 @@ export default function WorkbenchPdfViewer({
   const loadedPagesRef = useRef<Map<number, PDFPageProxy>>(new Map())
   const [menu, setMenu] = useState<PdfMenuState | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
+  // 自由工作台文件面板内（paneId 非空）：右键收口为伴读注入菜单（2.6）
+  const filePaneId = useFilePaneId()
   const askAi = useWorkbenchStore((s) => s.askAi)
   const setPendingMindmapSelection = useWorkbenchStore((s) => s.setPendingMindmapSelection)
   const openRightPane = useWorkbenchStore((s) => s.openRightPane)
@@ -783,14 +787,25 @@ export default function WorkbenchPdfViewer({
       )}
 
       {menu && (
-        <WorkbenchSelectionMenu
-          ref={menuRef}
-          x={menu.x}
-          y={menu.y}
-          items={WORKBENCH_AI_SELECTION_ACTIONS}
-          onSelectAction={(action) => (action === 'mindmap' ? createMindmap() : runAction(action))}
-          onCopy={() => void copySelection()}
-        />
+        // 自由工作台文件面板内：右键收口为伴读注入菜单（2.6），free 无导图表面不暴露导图入口
+        filePaneId ? (
+          <FreeCompanionMenu
+            x={menu.x}
+            y={menu.y}
+            text={menu.selectedText}
+            onCopy={() => void copySelection()}
+            onClose={() => setMenu(null)}
+          />
+        ) : (
+          <WorkbenchSelectionMenu
+            ref={menuRef}
+            x={menu.x}
+            y={menu.y}
+            items={WORKBENCH_AI_SELECTION_ACTIONS}
+            onSelectAction={(action) => (action === 'mindmap' ? createMindmap() : runAction(action))}
+            onCopy={() => void copySelection()}
+          />
+        )
       )}
     </div>
   )

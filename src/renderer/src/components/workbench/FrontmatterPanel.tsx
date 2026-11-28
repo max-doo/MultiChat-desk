@@ -3,6 +3,7 @@ import { AppIcon } from '../icons/AppIcon'
 import ConfirmModal from '../ConfirmModal'
 import { useAppStore } from '../../store/appStore'
 import { useWorkbenchStore } from '../../store/workbenchStore'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { resolveSourceConversation } from '../../utils/noteSourceConversation'
 import {
   isTagField,
@@ -260,6 +261,7 @@ function displayKey(key: string): string {
 // 对齐 Obsidian「笔记属性」：点击 key 重命名、值行内编辑、tags 可增删 chip、
 // hover 出行尾删除按钮、底部"添加属性"；无属性时同样露出"添加属性"入口
 export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitModified }: Props): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const parsed = useMemo(() => parseFrontmatter(frontmatter), [frontmatter])
   const fields = parsed.fields
   const ownership = useMemo(
@@ -576,7 +578,7 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
       <div className="w-full flex items-center gap-1.5 px-0 pt-0 pb-1.5 text-label font-medium text-gray-400 dark:text-gray-500">
         <button
           type="button"
-          onClick={() => useWorkbenchStore.setState({ frontmatterPanelCollapsed: !collapsed })}
+          onClick={() => wbStoreApi.setState({ frontmatterPanelCollapsed: !collapsed })}
           className="flex flex-1 min-w-0 items-center gap-1.5 text-left hover:text-gray-500 dark:hover:text-gray-400 transition-colors select-none"
         >
           <AppIcon name={collapsed ? 'chevron_right' : 'expand_more'} size={16} />

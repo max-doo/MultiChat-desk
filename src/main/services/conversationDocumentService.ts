@@ -28,7 +28,8 @@ import { buildConversationFrontmatter } from '../../shared/utils/conversationFro
 import {
   getActiveWorkspaceRoot,
   getWorkspaceSettings,
-  ensureDefaultWorkspace
+  ensureDefaultWorkspace,
+  isWorkspaceAccessible
 } from './workbenchService'
 import {
   hasSourceAnnotations,
@@ -46,10 +47,6 @@ const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 
 const posix = (value: string): string => value.split(path.sep).join('/')
-const rootKey = (root: string): string => {
-  const resolved = path.resolve(root)
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
-}
 
 const unquote = (value: string): string => {
   const trimmed = value.trim()
@@ -205,10 +202,15 @@ async function resolveDocumentTarget(
   if (captureContext === 'global') {
     root = (await ensureDefaultWorkspace(store)).path
   } else {
-    root = getActiveWorkspaceRoot()
-    if (!root) return { error: 'NO_ACTIVE_WORKSPACE' }
-    if (workspaceRoot && rootKey(workspaceRoot) !== rootKey(root)) {
-      return { error: 'WORKSPACE_UNAVAILABLE' }
+    // 多工作区模式：显式 workspaceRoot（调用方面板所属工作区）优先，
+    // 只要在授权/注册池内即可落盘；缺省沿用旧行为回落"最近激活工作区"。
+    if (workspaceRoot) {
+      const candidate = path.resolve(workspaceRoot)
+      if (!isWorkspaceAccessible(candidate)) return { error: 'WORKSPACE_UNAVAILABLE' }
+      root = candidate
+    } else {
+      root = getActiveWorkspaceRoot()
+      if (!root) return { error: 'NO_ACTIVE_WORKSPACE' }
     }
   }
   try {

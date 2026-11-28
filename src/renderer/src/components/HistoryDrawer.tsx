@@ -445,7 +445,15 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
                               <span>{new Date(item.createdAt).toLocaleString('zh-CN')}</span>
                               {item.productMode && (
                                 <span className="px-1.5 py-0.5 rounded text-tiny bg-primary/10 text-primary border border-primary/20 leading-none">
-                                  {item.productMode === 'multi_ai' ? '多模型' : item.productMode === 'task_assignment' ? '任务分发' : '双主辩论'}
+                                  {item.productMode === 'multi_ai'
+                                    ? '多模型'
+                                    : item.productMode === 'task_assignment'
+                                      ? '任务分发'
+                                      : item.productMode === 'free_workbench'
+                                        ? '自由工作台'
+                                        : item.productMode === 'workbench'
+                                          ? '工作台'
+                                          : '双主辩论'}
                                 </span>
                               )}
                               <span className="text-text-secondary">
@@ -457,12 +465,12 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
                             <div className="flex items-center gap-2" title={getModelNames(item.models)}>
                               <span className="whitespace-nowrap">{item.models.length} 个模型</span>
                               <div className="flex -space-x-1.5 overflow-hidden">
-                                {item.models.map((modelId) => {
+                                {item.models.map((modelId, idx) => {
                                   const model = models.find((m) => m.id === modelId)
                                   if (!model) return null
                                   return (
                                     <img
-                                      key={modelId}
+                                      key={`${modelId}-${idx}`}
                                       src={model.logo}
                                       alt={model.name}
                                       className="inline-block h-5 w-5 rounded-full ring-1 ring-white/80 bg-gray-100 object-contain p-0.5"
@@ -562,12 +570,12 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
                             <div className="flex items-center gap-2" title={getModelNames(item.selectedModels)}>
                               <span className="whitespace-nowrap">{item.selectedModels.length} 个模型</span>
                               <div className="flex -space-x-1.5 overflow-hidden">
-                                {item.selectedModels.slice(0, 5).map((modelId) => {
+                                {item.selectedModels.slice(0, 5).map((modelId, idx) => {
                                   const model = models.find((m) => m.id === modelId)
                                   if (!model) return null
                                   return (
                                     <img
-                                      key={modelId}
+                                      key={`${modelId}-${idx}`}
                                       src={model.logo}
                                       alt={model.name}
                                       className="inline-block h-5 w-5 rounded-full ring-1 ring-white/80 bg-gray-100 object-contain p-0.5"

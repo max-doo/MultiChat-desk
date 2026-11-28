@@ -8,6 +8,9 @@ import { WORKBENCH_HTML_ANNOTATION_EVENT } from '../../../shared/types/htmlAnnot
 import { useWorkbenchStore } from '../store/workbenchStore'
 import { getAgentSessionStore, type AgentInstanceKey } from '../store/agentSessionStore'
 import { captureContextOf } from '../utils/annotationCaptureContext'
+import { useAppStore } from '../store/appStore'
+import { useFreeWorkbenchStore, selectOrderedPanes } from '../store/freeWorkbenchStore'
+import FreeCompanionMenu from './free/FreeCompanionMenu'
 import { AppIcon } from './icons/AppIcon'
 import { requestAskWebview, requestSendImageToAi } from './workbench/workbenchAiEvents'
 import {
@@ -89,9 +92,27 @@ export default function CustomContextMenu(): JSX.Element | null {
     y: 0,
     items: []
   })
+  // 自由工作台伴读右键（2.6）：webview 选区右键时接管整条菜单渲染，
+  // 注入/填入统一发送栏走渲染层，标注/摘录/导图委托主进程并透传 targetPaneId
+  const [freeMenu, setFreeMenu] = useState<{
+    x: number
+    y: number
+    wcId: number
+    text: string
+    entries: Array<{
+      key: string
+      label: string
+      icon: string
+      color?: string
+      disabled?: boolean
+      /** 渲染层本地执行（HTML 预览标注等无主进程 wcId 目标的条目）；缺省走 wcId 委托主进程 */
+      run?: () => void
+    }>
+  } | null>(null)
 
   const closeMenu = useCallback(() => {
     setMenuState((prev) => (prev.visible ? { ...prev, visible: false } : prev))
+    setFreeMenu(null)
   }, [])
 
   // 1. 监听来自 WebView 的 IPC 上下文菜单事件
@@ -99,12 +120,40 @@ export default function CustomContextMenu(): JSX.Element | null {
     if (!window.api?.onWebviewContextMenu) return
     const removeListener = window.api.onWebviewContextMenu((data: WebviewContextMenuData) => {
       if (!data.items || data.items.length === 0) return
+      // 自由工作台模式：有选区时整条菜单收口为伴读菜单（2.6 单入口收口）。
+      // 无选区的编辑/链接/图片菜单保持主进程条目直渲，零行为变化。
+      if (useAppStore.getState().productMode === 'free_workbench' && data.selectionText?.trim()) {
+        // mindmap 不在此接管：自由工作台暂无导图消费表面（mindmaps:selection 只被
+        // multi_ai 主页消费），即使主进程下发了条目也不展示，避免死端交互。
+        const workspaceKeys = new Set(['annotate', 'excerpt'])
+        const entries = data.items
+          .filter((entry): entry is ContextMenuItem => 'key' in entry && workspaceKeys.has(entry.key))
+          .map((entry) => ({
+            key: entry.key,
+            label: entry.label,
+            icon: entry.icon,
+            color: entry.color,
+            disabled: entry.disabled
+          }))
+        setFreeMenu({
+          x: data.x,
+          y: data.y,
+          wcId: data.wcId,
+          text: data.selectionText.trim(),
+          entries
+        })
+        return
+      }
       // 摘录为文档会落到工作台工作区，只有工作台内的 AI webview 才有上下文；
       // 其他宿主（多 AI 视图、快捷窗口）下隐藏，避免用户找不到文档落点。
-      const items =
+      let items =
         captureContextOf(data.wcId) !== 'workbench'
           ? data.items.filter((entry) => !('key' in entry && entry.key === 'excerpt'))
           : data.items
+      // 自由工作台无选区菜单：侧边栏提问不适用于 pane 拓扑（2.6 伴读菜单取代之）
+      if (useAppStore.getState().productMode === 'free_workbench') {
+        items = items.filter((entry) => !('key' in entry && entry.key === 'sidebar_ask'))
+      }
       if (items.length === 0) return
       setMenuState({
         visible: true,
@@ -128,14 +177,39 @@ export default function CustomContextMenu(): JSX.Element | null {
 
         const items: ExtendedContextMenuEntry[] = []
         if (selectedText && !useWorkbenchStore.getState().htmlVisualEditing) {
+          const annotateAction = (): void => {
+            // 携带光标坐标：多 HTML 预览并存时仅命中面板响应捕获（见 preview 过滤）
+            window.dispatchEvent(
+              new CustomEvent(WORKBENCH_HTML_ANNOTATION_EVENT, {
+                detail: { x: data.x, y: data.y }
+              })
+            )
+          }
+          // 自由工作台：AI 提问类条目收口为伴读菜单（2.6），标注作为工作区条目并入
+          if (useAppStore.getState().productMode === 'free_workbench') {
+            setFreeMenu({
+              x: data.x,
+              y: data.y,
+              wcId: 0,
+              text: selectedText,
+              entries: [
+                {
+                  key: 'annotate',
+                  label: '标注',
+                  icon: 'annotation',
+                  color: 'text-amber-500',
+                  run: annotateAction
+                }
+              ]
+            })
+            return
+          }
           items.push({
             key: 'annotate',
             label: '标注',
             icon: 'annotation',
             color: 'text-amber-500',
-            action: () => {
-              window.dispatchEvent(new CustomEvent(WORKBENCH_HTML_ANNOTATION_EVENT))
-            }
+            action: annotateAction
           })
           items.push({ type: 'separator' })
         }
@@ -154,6 +228,7 @@ export default function CustomContextMenu(): JSX.Element | null {
         }
         if (image?.srcURL) {
           if (items.length) items.push({ type: 'separator' })
+          if (useAppStore.getState().productMode !== 'free_workbench') {
           items.push({
             key: 'send_image_to_ai',
             label: '发送到 AI 侧边栏',
@@ -163,6 +238,7 @@ export default function CustomContextMenu(): JSX.Element | null {
               requestSendImageToAi({ srcURL: image.srcURL })
             }
           })
+          }
           items.push({
             key: 'copy_image',
             label: '复制图片',
@@ -369,6 +445,9 @@ export default function CustomContextMenu(): JSX.Element | null {
             }
           })
         } else if (!inComposerImages) {
+          // 自由工作台无侧边 AI 栏：隐藏"发送到 AI 侧边栏"，避免静默失效
+          const hideSidebarTarget = useAppStore.getState().productMode === 'free_workbench'
+          if (!hideSidebarTarget) {
           items.push({
             key: 'send_image_to_ai',
             label: '发送到 AI 侧边栏',
@@ -378,6 +457,7 @@ export default function CustomContextMenu(): JSX.Element | null {
               requestSendImageToAi({ srcURL: imgEl.src })
             }
           })
+          }
         }
         items.push({
           key: 'copy_image',
@@ -487,6 +567,39 @@ export default function CustomContextMenu(): JSX.Element | null {
     const top = Math.max(8, Math.min(menuState.y, window.innerHeight - estimatedHeight - 8))
     return { x: left, y: top }
   }, [menuState.x, menuState.y, menuState.items])
+
+  // 自由工作台伴读菜单：独立于条目式菜单渲染（遮罩/边界/二级菜单自管）
+  if (freeMenu) {
+    const fwState = useFreeWorkbenchStore.getState()
+    const filePanes = selectOrderedPanes({ layout: fwState.layout, panes: fwState.panes }).filter(
+      (p) => p.type === 'file'
+    )
+    const targetPaneId = filePanes[0]?.id
+    const executeEntry = (key: string): void => {
+      void window.api?.executeWebviewContextMenuAction?.({
+        wcId: freeMenu.wcId,
+        actionKey: key,
+        ...(targetPaneId ? { data: { targetPaneId } } : {})
+      })
+    }
+    return (
+      <FreeCompanionMenu
+        x={freeMenu.x}
+        y={freeMenu.y}
+        text={freeMenu.text}
+        showWorkspaceEntries={filePanes.length > 0}
+        extraEntries={
+          filePanes.length > 0
+            ? freeMenu.entries.map((entry) => ({
+                ...entry,
+                onClick: entry.run ? entry.run : () => executeEntry(entry.key)
+              }))
+            : []
+        }
+        onClose={closeMenu}
+      />
+    )
+  }
 
   if (!menuState.visible || !menuState.items.length) return null
 

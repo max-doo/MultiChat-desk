@@ -19,6 +19,7 @@ import { AppIcon, type AppIconName } from '../icons/AppIcon'
 import Modal from '../ui/Modal'
 import { Button } from '../ui/FormControls'
 import { requestUploadNodesToAi } from './workbenchAiEvents'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 /**
  * 基于已加载文件树判断 Markdown 文档是否存在托管附件（`<同级>/assets/<文档名>/` 下至少有 1 个文件）。
@@ -53,6 +54,185 @@ const DEFAULT_FILE_NAME = '未命名笔记.md'
 const DEFAULT_FOLDER_NAME = '新建文件夹'
 /** 左侧栏窄于该宽度时底栏切换为紧凑模式（隐藏 Git 分支名并收紧留白），确保工作区名称可读 */
 const COMPACT_FOOTER_WIDTH_THRESHOLD = 320
+
+/**
+ * 文件树顶部工具栏（搜索/标注/新建/排序/折叠/刷新）。
+ * 独立导出供自由工作台文件面板外置到顶行（原型布局：树工具栏与标签页栏同行对齐），
+ * 默认态（WorkbenchFileTree 内部）继续内嵌渲染，零回归。
+ * compact=true 时按钮 28px/图标 15px，与自由工作台顶行 h-10 规格对齐；默认 32px/20px。
+ */
+export interface FileTreeToolbarProps {
+  isSearchMode: boolean
+  isAnnotationsMode: boolean
+  searchButtonRef: { current: HTMLButtonElement | null }
+  annotationsButtonRef: { current: HTMLButtonElement | null }
+  sortMenuRef: { current: HTMLDivElement | null }
+  onSearchToggle: () => void
+  onAnnotationsToggle: () => void
+  onCreateFile: () => void
+  onCreateFolder: () => void
+  isSortMenuOpen: boolean
+  setIsSortMenuOpen: (v: boolean | ((prev: boolean) => boolean)) => void
+  isRefreshing: boolean
+  setIsRefreshing: (v: boolean) => void
+  compact?: boolean
+  /** 外置模式去掉底部边框与居中约束，由宿主容器控制行边框与对齐 */
+  bare?: boolean
+  /** 追加到工具栏末尾的额外操作（自由工作台注入收起侧栏按钮） */
+  trailing?: React.ReactNode
+}
+
+export function FileTreeToolbar({
+  isSearchMode,
+  isAnnotationsMode,
+  searchButtonRef,
+  annotationsButtonRef,
+  sortMenuRef,
+  onSearchToggle,
+  onAnnotationsToggle,
+  onCreateFile,
+  onCreateFolder,
+  isSortMenuOpen,
+  setIsSortMenuOpen,
+  isRefreshing,
+  setIsRefreshing,
+  compact = false,
+  bare = false,
+  trailing
+}: FileTreeToolbarProps): JSX.Element {
+  const fileSort = useWorkbenchStore((s) => s.fileSort)
+  const setFileSort = useWorkbenchStore((s) => s.setFileSort)
+  const collapseAllFolders = useWorkbenchStore((s) => s.collapseAllFolders)
+  const loadFileTree = useWorkbenchStore((s) => s.loadFileTree)
+  const isLoadingTree = useWorkbenchStore((s) => s.isLoadingTree)
+  const btnSize = compact ? 'w-7 h-7' : 'w-8 h-8'
+  const iconSize = compact ? 15 : 20
+  return (
+    <div
+      className={
+        bare
+          ? 'h-full px-2 flex items-center gap-1 shrink-0 min-w-0'
+          : 'h-12 px-2.5 border-b border-black/5 dark:border-white/5 flex items-center justify-center gap-1 shrink-0'
+      }
+    >
+      <div className="flex items-center gap-0.5 text-text-secondary">
+        <button
+          ref={searchButtonRef}
+          type="button"
+          onClick={onSearchToggle}
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 transition-colors ${
+            isSearchMode ? 'text-primary bg-black/5 dark:bg-white/10' : ''
+          }`}
+          title="搜索笔记"
+          aria-label="搜索笔记"
+        >
+          <AppIcon name="search" size={iconSize} />
+        </button>
+        <button
+          ref={annotationsButtonRef}
+          type="button"
+          onClick={onAnnotationsToggle}
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 transition-colors ${
+            isAnnotationsMode ? 'text-primary bg-black/5 dark:bg-white/10' : ''
+          }`}
+          title="全部标注"
+          aria-label="全部标注"
+        >
+          <AppIcon name="annotation" size={iconSize} />
+        </button>
+        <div className="h-4 w-px mx-0.5 bg-black/10 dark:bg-white/10 shrink-0" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={onCreateFile}
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors`}
+          title="新建笔记"
+        >
+          <AppIcon name="note_add" size={iconSize} />
+        </button>
+        <button
+          type="button"
+          onClick={onCreateFolder}
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors`}
+          title="新建文件夹"
+        >
+          <AppIcon name="create_new_folder" size={iconSize} />
+        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setIsSortMenuOpen((v) => !v)}
+            className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors ${
+              isSortMenuOpen ? 'text-primary bg-black/5 dark:bg-white/10' : ''
+            }`}
+            title="排序方式"
+          >
+            <AppIcon name="sort" size={iconSize} />
+          </button>
+          {isSortMenuOpen && (
+            <div
+              ref={sortMenuRef}
+              className="absolute top-full left-0 mt-1 z-popover min-w-[150px] py-1 liquid-glass-menu rounded-xl text-body context-menu-animate"
+            >
+              {(Object.keys(SORT_LABELS) as SortMenuKey[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setFileSort({ ...fileSort, key })
+                    setIsSortMenuOpen(false)
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                >
+                  <span className="flex-1">{SORT_LABELS[key]}</span>
+                  {fileSort.key === key && (
+                    <AppIcon name="check" size={19} className="text-primary" />
+                  )}
+                </button>
+              ))}
+              <div className="my-1 border-t border-black/5 dark:border-white/5" />
+              <button
+                type="button"
+                onClick={() => {
+                  setFileSort({ ...fileSort, order: fileSort.order === 'asc' ? 'desc' : 'asc' })
+                  setIsSortMenuOpen(false)
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <AppIcon name={fileSort.order === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={19} className="text-text-secondary" />
+                <span className="flex-1">{fileSort.order === 'asc' ? '升序' : '降序'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={collapseAllFolders}
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors`}
+          title="折叠全部"
+        >
+          <AppIcon name="unfold_less" size={iconSize} />
+        </button>
+        <button
+          type="button"
+          onClick={async () => {
+            setIsRefreshing(true)
+            try {
+              await loadFileTree()
+            } finally {
+              setIsRefreshing(false)
+            }
+          }}
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors`}
+          title="刷新目录"
+        >
+          <AppIcon name="refresh" size={iconSize} className={`${isRefreshing || isLoadingTree ? 'animate-spin' : ''}`} />
+        </button>
+      </div>
+      {trailing && <div className="flex-1" />}
+      {trailing}
+    </div>
+  )
+}
 
 function resolveMultichatFolderVisual(
   nodePath: string
@@ -564,7 +744,26 @@ type VisibleTreeRow =
   | { kind: 'inlineCreate'; key: string; type: 'file' | 'folder'; level: number }
   | { kind: 'empty'; key: string; level: number }
 
-function WorkbenchFileTree(): JSX.Element {
+export type FileTreeSidebarMode = 'tree' | 'search' | 'annotations'
+
+export interface WorkbenchFileTreeControlledProps {
+  /** 隐藏内嵌顶部工具栏（自由工作台外置到顶行时使用，配合受控 props） */
+  hideToolbar?: boolean
+  /** 受控侧栏模式：传入后替代内部 state（搜索/标注面板锚点 refs 随之由宿主持有） */
+  sidebarMode?: FileTreeSidebarMode
+  setSidebarMode?: React.Dispatch<React.SetStateAction<FileTreeSidebarMode>>
+  isSortMenuOpen?: boolean
+  setIsSortMenuOpen?: (v: boolean | ((prev: boolean) => boolean)) => void
+  searchButtonRef?: { current: HTMLButtonElement | null }
+  annotationsButtonRef?: { current: HTMLButtonElement | null }
+  sortMenuRef?: { current: HTMLDivElement | null }
+  /** 外置工具栏模式下，宿主需要触发新建文件/文件夹：树挂载后向此 ref 注册 beginInlineCreate */
+  registerBeginCreate?: (fn: ((type: 'file' | 'folder') => void) | null) => void
+}
+
+function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element {
+  const { hideToolbar = false } = props
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const workspaceName = useWorkbenchStore((s) => s.workspaceName)
   const fileTree = useWorkbenchStore((s) => s.fileTree)
@@ -575,9 +774,7 @@ function WorkbenchFileTree(): JSX.Element {
   const isCompactFooter = leftPaneWidth < COMPACT_FOOTER_WIDTH_THRESHOLD
   const gitChanges = useWorkbenchStore((s) => (s.gitStatus?.isRepository ? s.gitStatus.changes : null))
 
-  const loadFileTree = useWorkbenchStore((s) => s.loadFileTree)
   const toggleFolder = useWorkbenchStore((s) => s.toggleFolder)
-  const collapseAllFolders = useWorkbenchStore((s) => s.collapseAllFolders)
   const openFile = useWorkbenchStore((s) => s.openFile)
   const createFile = useWorkbenchStore((s) => s.createFile)
   const createFolder = useWorkbenchStore((s) => s.createFolder)
@@ -586,7 +783,6 @@ function WorkbenchFileTree(): JSX.Element {
   const revealFile = useWorkbenchStore((s) => s.revealFile)
   const openInSystem = useWorkbenchStore((s) => s.openInSystem)
   const fileSort = useWorkbenchStore((s) => s.fileSort)
-  const setFileSort = useWorkbenchStore((s) => s.setFileSort)
   const moveNodes = useWorkbenchStore((s) => s.moveNodes)
   const findUnreferencedImages = useWorkbenchStore((s) => s.findUnreferencedImages)
   const deleteNodes = useWorkbenchStore((s) => s.deleteNodes)
@@ -597,7 +793,11 @@ function WorkbenchFileTree(): JSX.Element {
   const defaultWorkspacePath = useWorkbenchStore((s) => s.defaultWorkspacePath)
   const setDraggingNodes = useWorkbenchStore((s) => s.setDraggingNodes)
 
-  const [sidebarMode, setSidebarMode] = useState<'tree' | 'search' | 'annotations'>('tree')
+  // 受控/非受控双模式：宿主（自由工作台文件面板）需把工具栏外置到顶行时接管这些状态，
+  // legacy 工作台不传 props 则继续走内部 state，行为零变化。
+  const [internalSidebarMode, internalSetSidebarMode] = useState<'tree' | 'search' | 'annotations'>('tree')
+  const sidebarMode = props.sidebarMode ?? internalSidebarMode
+  const setSidebarMode = props.setSidebarMode ?? internalSetSidebarMode
   const isSearchMode = sidebarMode === 'search'
   const isAnnotationsMode = sidebarMode === 'annotations'
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
@@ -615,14 +815,18 @@ function WorkbenchFileTree(): JSX.Element {
   const [moveMenuPos, setMoveMenuPos] = useState<{ left: number; top: number; maxHeight: number; flippedX?: boolean } | null>(null)
 
   const [isWorkspaceSettingsOpen, setIsWorkspaceSettingsOpen] = useState(false)
-  const [isSortMenuOpen, setIsSortMenuOpen] = useState(false)
+  const [internalIsSortMenuOpen, internalSetIsSortMenuOpen] = useState(false)
+  const isSortMenuOpen = props.isSortMenuOpen ?? internalIsSortMenuOpen
+  const setIsSortMenuOpen = props.setIsSortMenuOpen ?? internalSetIsSortMenuOpen
   const [isCreating, setIsCreating] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [inlineRename, setInlineRename] = useState<InlineRenameState | null>(null)
   const [isRenamingBusy, setIsRenamingBusy] = useState(false)
   const [isCleaningImages, setIsCleaningImages] = useState(false)
-  const searchButtonRef = useRef<HTMLButtonElement | null>(null)
-  const annotationsButtonRef = useRef<HTMLButtonElement | null>(null)
+  const internalSearchButtonRef = useRef<HTMLButtonElement | null>(null)
+  const internalAnnotationsButtonRef = useRef<HTMLButtonElement | null>(null)
+  const searchButtonRef = props.searchButtonRef ?? internalSearchButtonRef
+  const annotationsButtonRef = props.annotationsButtonRef ?? internalAnnotationsButtonRef
   const isRenamingBusyRef = useRef(false)
   const isCreatingRef = useRef(false)
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -633,7 +837,8 @@ function WorkbenchFileTree(): JSX.Element {
   const moveCloseTimerRef = useRef<number | null>(null)
   const workspaceButtonRef = useRef<HTMLButtonElement | null>(null)
   const settingsButtonRef = useRef<HTMLButtonElement | null>(null)
-  const sortMenuRef = useRef<HTMLDivElement | null>(null)
+  const internalSortMenuRef = useRef<HTMLDivElement | null>(null)
+  const sortMenuRef = props.sortMenuRef ?? internalSortMenuRef
 
   const cancelMoveMenuClose = useCallback(() => {
     if (moveCloseTimerRef.current !== null) {
@@ -976,7 +1181,7 @@ function WorkbenchFileTree(): JSX.Element {
   )
 
   const expandAncestors = useCallback((dirPaths: Iterable<string>) => {
-    const next = new Set(useWorkbenchStore.getState().expandedFolderIds)
+    const next = new Set(wbStoreApi.getState().expandedFolderIds)
     for (const dirPath of Array.from(dirPaths)) {
       let p: string | null = dirPath
       while (p) {
@@ -985,7 +1190,7 @@ function WorkbenchFileTree(): JSX.Element {
         p = idx === -1 ? null : p.slice(0, idx)
       }
     }
-    useWorkbenchStore.setState({ expandedFolderIds: next })
+    wbStoreApi.setState({ expandedFolderIds: next })
   }, [])
 
   const resolveParentDir = useCallback(
@@ -998,7 +1203,7 @@ function WorkbenchFileTree(): JSX.Element {
       // 无右键上下文时：跟随最后一个选中项（VSCode 语义）
       const currentAnchor = anchorPathRef.current
       const visible = flatVisibleNodesRef.current
-      const activePath = useWorkbenchStore.getState().activeFilePath
+      const activePath = wbStoreApi.getState().activeFilePath
       const anchor =
         currentAnchor && visible.find((n) => n.path === currentAnchor)
           ? visible.find((n) => n.path === currentAnchor)!
@@ -1031,6 +1236,15 @@ function WorkbenchFileTree(): JSX.Element {
   const cancelInlineCreate = useCallback(() => {
     setInlineCreate(null)
   }, [])
+
+  // 外置工具栏桥接：宿主（自由工作台文件面板）经 registerBeginCreate 拿到触发器，
+  // 卸载时归位 null，避免悬挂引用。
+  useEffect(() => {
+    if (!props.registerBeginCreate) return
+    props.registerBeginCreate((type) => beginInlineCreate(type, null))
+    return () => props.registerBeginCreate?.(null)
+    // beginInlineCreate 依赖的 resolveParentDir/expandAncestors 均为稳定 useCallback
+  }, [props.registerBeginCreate, beginInlineCreate])
 
   const commitInlineCreate = useCallback(async (rawValue: string) => {
     const targetCreate = inlineCreateRef.current
@@ -1077,7 +1291,7 @@ function WorkbenchFileTree(): JSX.Element {
 
     if (/[\\/:*?"<>|]/.test(trimmed)) {
       setInlineRename(null)
-      useWorkbenchStore.setState({ error: '名称不能包含 \\ / : * ?" < > |' })
+      wbStoreApi.setState({ error: '名称不能包含 \\ / : * ?" < > |' })
       return
     }
 
@@ -1592,121 +1806,23 @@ function WorkbenchFileTree(): JSX.Element {
       onCut={handleCut}
       onPaste={handlePaste}
     >
-      <div className="h-12 px-2.5 border-b border-black/5 dark:border-white/5 flex items-center justify-center gap-1 shrink-0">
-        <div className="flex items-center gap-0.5 text-text-secondary">
-          <button
-            ref={searchButtonRef}
-            type="button"
-            onClick={handleSearchToggle}
-            className={`w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 transition-colors ${
-              isSearchMode ? 'text-primary bg-black/5 dark:bg-white/10' : ''
-            }`}
-            title="搜索笔记"
-            aria-label="搜索笔记"
-          >
-            <AppIcon name="search" size={20} />
-          </button>
-          <button
-            ref={annotationsButtonRef}
-            type="button"
-            onClick={handleAnnotationsToggle}
-            className={`w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 transition-colors ${
-              isAnnotationsMode ? 'text-primary bg-black/5 dark:bg-white/10' : ''
-            }`}
-            title="全部标注"
-            aria-label="全部标注"
-          >
-            <AppIcon name="annotation" size={20} />
-          </button>
-          <div className="h-4 w-px mx-0.5 bg-black/10 dark:bg-white/10 shrink-0" aria-hidden="true" />
-          <button
-            type="button"
-            onClick={() => beginInlineCreate('file', null)}
-            className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
-            title="新建笔记"
-          >
-            <AppIcon name="note_add" size={20} />
-          </button>
-          <button
-            type="button"
-            onClick={() => beginInlineCreate('folder', null)}
-            className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
-            title="新建文件夹"
-          >
-            <AppIcon name="create_new_folder" size={20} />
-          </button>
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setIsSortMenuOpen((v) => !v)}
-              className={`w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors ${
-                isSortMenuOpen ? 'text-primary bg-black/5 dark:bg-white/10' : ''
-              }`}
-              title="排序方式"
-            >
-              <AppIcon name="sort" size={20} />
-            </button>
-            {isSortMenuOpen && (
-              <div
-                ref={sortMenuRef}
-                className="absolute top-full left-0 mt-1 z-popover min-w-[150px] py-1 liquid-glass-menu rounded-xl text-body context-menu-animate"
-              >
-                {(Object.keys(SORT_LABELS) as SortMenuKey[]).map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => {
-                      setFileSort({ ...fileSort, key })
-                      setIsSortMenuOpen(false)
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
-                  >
-                    <span className="flex-1">{SORT_LABELS[key]}</span>
-                    {fileSort.key === key && (
-                      <AppIcon name="check" size={19} className="text-primary" />
-                    )}
-                  </button>
-                ))}
-                <div className="my-1 border-t border-black/5 dark:border-white/5" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFileSort({ ...fileSort, order: fileSort.order === 'asc' ? 'desc' : 'asc' })
-                    setIsSortMenuOpen(false)
-                  }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
-                >
-                  <AppIcon name={fileSort.order === 'asc' ? 'arrow_upward' : 'arrow_downward'} size={19} className="text-text-secondary" />
-                  <span className="flex-1">{fileSort.order === 'asc' ? '升序' : '降序'}</span>
-                </button>
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={collapseAllFolders}
-            className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
-            title="折叠全部"
-          >
-            <AppIcon name="unfold_less" size={20} />
-          </button>
-          <button
-            type="button"
-            onClick={async () => {
-              setIsRefreshing(true)
-              try {
-                await loadFileTree()
-              } finally {
-                setIsRefreshing(false)
-              }
-            }}
-            className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
-            title="刷新目录"
-          >
-            <AppIcon name="refresh" size={20} className={`${isRefreshing || isLoadingTree ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-      </div>
+      {!hideToolbar && (
+        <FileTreeToolbar
+          isSearchMode={isSearchMode}
+          isAnnotationsMode={isAnnotationsMode}
+          searchButtonRef={searchButtonRef}
+          annotationsButtonRef={annotationsButtonRef}
+          sortMenuRef={sortMenuRef}
+          onSearchToggle={handleSearchToggle}
+          onAnnotationsToggle={handleAnnotationsToggle}
+          onCreateFile={() => beginInlineCreate('file', null)}
+          onCreateFolder={() => beginInlineCreate('folder', null)}
+          isSortMenuOpen={isSortMenuOpen}
+          setIsSortMenuOpen={setIsSortMenuOpen}
+          isRefreshing={isRefreshing}
+          setIsRefreshing={setIsRefreshing}
+        />
+      )}
 
       <div
         className={

@@ -7,7 +7,8 @@ const PRODUCT_MODE_LABELS: Record<ProductMode, { label: string; title: string }>
   multi_ai: { label: '多AI', title: '默认模式：多个平台展示不同AI' },
   task_assignment: { label: '任务分配', title: '支持多个窗口选择同一个AI分配不同任务' },
   debate: { label: '辩论', title: '辩论模式：支持2个AI交互对抗' },
-  workbench: { label: '工作台', title: '工作台模式：本地 Markdown 知识库与 AI 深度协同' }
+  workbench: { label: '工作台', title: '工作台模式：本地 Markdown 知识库与 AI 深度协同' },
+  free_workbench: { label: '自由工作台', title: '自由工作台：AI、Agent、文件与网页自由组合的多窗格布局' }
 }
 import {
   useWorkbenchStore,
@@ -17,6 +18,7 @@ import {
 import { useUpdateReminder } from '../hooks/useUpdateState'
 import CustomContextMenu from './CustomContextMenu'
 import CliAgentHint from './CliAgentHint'
+import FreeTopPill from './free/FreeTopPill'
 import { AgentSettingsDialog } from './workbench/agent/AgentSettingsDialog'
 import { useAgentSettingsDialogStore } from '../store/agentSettingsDialogStore'
 import WorkbenchTabBar from './workbench/WorkbenchTabBar'
@@ -575,9 +577,11 @@ function Layout({ children }: LayoutProps): JSX.Element {
               )}
             </div>
 
-            {/* 居中的窗口布局或总结模式控件 */}
+            {/* 居中的窗口布局或总结模式控件；自由工作台模式替换为单胶囊 */}
             <div className="relative z-10 flex justify-center drag-region h-full items-center">
-              {currentPage === 'main' && productMode !== 'debate' ? (
+              {currentPage === 'main' && productMode === 'free_workbench' ? (
+                <FreeTopPill />
+              ) : currentPage === 'main' && productMode !== 'debate' ? (
                 <div
                   className="flex items-center p-[2px] gap-[2px] glass-panel shadow-soft rounded-full transition-opacity no-drag"
                   title="切换窗口数量"

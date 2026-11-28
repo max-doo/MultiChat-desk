@@ -65,6 +65,39 @@ interface UseWebviewLifecycleParams {
   selectors: ModelSelector | undefined
   expectedUrl?: string
   onWebviewReady?: (webContentsId: number) => void
+  /**
+   * 休眠快照外部存储（可选）。提供后休眠 URL/草稿/滚动位置读写该适配器而非内部 ref，
+   * 快照随 store 持久化，组件卸载重建后仍可恢复（自由工作台 web 面板标签用）。
+   * 缺省时完全走原有内部 ref 逻辑，旧调用零回归。
+   */
+  hibernation?: WebviewHibernationStore
+  /**
+   * url 响应式模式（可选）：did-navigate/did-navigate-in-page 同步 loadedUrlRef，
+   * 使「store 中的 url 变化 → effect 导航」成为安全管道且不回声重载。
+   * 仅供导航即状态的通用浏览器类调用方开启；旧调用缺省为 false 零回归。
+   */
+  reactiveUrl?: boolean
+}
+
+export interface WebviewHibernationSnapshot {
+  url: string
+  draft: string
+  scrollY?: number
+  hibernated: boolean
+}
+
+export interface WebviewHibernationStore {
+  /** 读取当前快照（每次调用应返回最新值，实现内用 getState 而非闭包缓存） */
+  read: () => WebviewHibernationSnapshot | null
+  /** suspend 完成快照采集后写入 */
+  write: (snapshot: { url: string; draft: string; scrollY?: number }) => void
+  /** resume 收尾时清除休眠态 */
+  clear: () => void
+  /**
+   * 挂载即休眠态时是否允许首个 dom-ready 自动唤醒（可选，缺省 true 零回归）。
+   * 预休眠快照态还原场景（超配额）需要保持休眠直到用户点击，由调用方按配额决策。
+   */
+  shouldAutoResume?: () => boolean
 }
 
 type WebviewLifecycleMethods = Pick<WebviewCardRef,
@@ -79,7 +112,7 @@ type WebviewLifecycleMethods = Pick<WebviewCardRef,
 
 /** 页面加载、导航、历史 URL 检查与休眠共享同一组状态和计时器。 */
 export function useWebviewLifecycle({
-  webviewRef, id, name, url, enabled, selectors, expectedUrl, onWebviewReady
+  webviewRef, id, name, url, enabled, selectors, expectedUrl, onWebviewReady, hibernation, reactiveUrl
 }: UseWebviewLifecycleParams) {
   const [isLoading, setIsLoading] = useState(true)
   const [isReady, setIsReady] = useState(false)
@@ -111,12 +144,20 @@ export function useWebviewLifecycle({
   const isFirstLoadRef = useRef<boolean>(true)
 
   // 休眠 URL、输入草稿与恢复互斥标记。
-  const [isHibernated, setIsHibernated] = useState(false)
-  const isHibernatedRef = useRef(false)
+  // hibernation 适配器存在时以 store 快照为唯一事实源（挂载即按快照初始化休眠态）；
+  // 缺省时保持原有内部 ref 行为。
+  const [isHibernated, setIsHibernated] = useState(() =>
+    hibernation ? (hibernation.read()?.hibernated ?? false) : false
+  )
+  const isHibernatedRef = useRef(isHibernated)
   const hibernatedUrlRef = useRef<string | null>(null)
   const hibernatedDraftRef = useRef<string>('')
   const isResumingRef = useRef(false)
   const unmountedRef = useRef(false)
+  // 挂载即休眠态时，等首个 dom-ready（about:blank 附着完成）自动触发 resume
+  const autoResumePendingRef = useRef(isHibernated)
+  // 适配器缺省时 scrollY 仅落内部 ref（不生效恢复）；适配器存在时随快照写入
+  const hibernatedScrollYRef = useRef<number | undefined>(undefined)
 
   useEffect(() => {
     unmountedRef.current = false
@@ -150,6 +191,31 @@ export function useWebviewLifecycle({
       setCanGoForward(false)
     }
   }
+
+  // reactiveUrl 模式下将导航落定后的真实 URL 同步进 loadedUrlRef，
+  // 防止「用户网页内跳转 → store 元数据回流 url prop → effect 误判变化重复 loadURL」的回声。
+  // about:blank/错误页不回写（休眠 suspend 的 about:blank 导航不得污染加载去抖）。
+  const syncNavigatedUrl = (): void => {
+    if (!reactiveUrl || isHibernatedRef.current) return
+    const webview = webviewRef.current
+    if (!webview) return
+    try {
+      const current = webview.getURL() || ''
+      if (
+        current &&
+        current !== 'about:blank' &&
+        !current.startsWith('chrome-error://') &&
+        !current.startsWith('data:text/html')
+      ) {
+        loadedUrlRef.current = current
+      }
+    } catch {
+      // webview 未附着时忽略
+    }
+  }
+
+  // methods 在渲染末期重建；ref 持有最新实例供事件回调（dom-ready 自动唤醒）使用
+  const methodsRef = useRef<WebviewLifecycleMethods | null>(null)
 
   /**
    * 规范化 URL：只保留 origin + pathname，去掉 query/hash。
@@ -260,6 +326,14 @@ export function useWebviewLifecycle({
       // 此刻比较会先误报「URL 与历史不符」、加载完成后再消失，造成覆盖层闪烁。
       // 最终判定交给 handleLoadStop（页面稳定、URL 已落定）。
       syncNavigationState()
+      // 挂载即休眠态（hibernation 适配器路径）：首个 dom-ready 证明 webview 已附着，
+      // 此刻触发 resume 恢复页面；后续真实页面的 dom-ready 不再重复触发。
+      // shouldAutoResume 存在且返回 false 时保持预休眠态（超配额还原），等待用户点击唤醒。
+      if (hibernation && autoResumePendingRef.current) {
+        autoResumePendingRef.current = false
+        if (hibernation.shouldAutoResume && !hibernation.shouldAutoResume()) return
+        void methodsRef.current?.resume()
+      }
     }
 
     const handleLoadStart = (): void => {
@@ -368,11 +442,13 @@ export function useWebviewLifecycle({
       // 不在此处 checkUrlMismatch()：did-navigate 在重定向链的每一跳都触发，
       // 中间跳的 URL 与历史 expectedUrl 必然不一致，会触发覆盖层闪烁；
       // 最终 URL 的判定由 handleLoadStop 负责。
+      syncNavigatedUrl()
     }
 
     const handleDidNavigateInPage = (): void => {
       syncNavigationState()
       checkUrlMismatch()
+      syncNavigatedUrl()
     }
 
     const handleDidFinishLoad = (): void => {
@@ -407,6 +483,10 @@ export function useWebviewLifecycle({
   // F3: 使用 loadURL() 主动导航，替代不可靠的 <webview src> 属性
   // Electron <webview> 的 src 属性在冷启动时经常不触发导航，导致页面空白
   useEffect(() => {
+    // 休眠期间禁止本 effect 自动唤醒：suspend() 会把 loadedUrlRef 置空，
+    // 此后 effect 因任何依赖变化重跑都会越过 loadURL 直接撕毁休眠态。
+    // 唤醒统一走 resume()，由它负责 loadURL 与草稿恢复。
+    if (isHibernatedRef.current) return
     const webview = webviewRef.current
     if (!webview || !enabled || !url) return
     // URL 没变则跳过
@@ -567,13 +647,36 @@ export function useWebviewLifecycle({
           savedUrl = fallback && fallback !== 'about:blank' ? fallback : url
         }
 
+        // 通用滚动位置采集（仅 hibernation 适配器路径启用：通用网页需要恢复滚动，
+        // AI 聊天平台自身管理滚动钉底，恢复反而会拽动页面，故缺省不采集）
+        let savedScrollY: number | undefined
+        if (hibernation && isReady) {
+          try {
+            const scrollResult = await webview.executeJavaScript(
+              'window.scrollY || document.documentElement.scrollTop || 0'
+            )
+            if (typeof scrollResult === 'number' && scrollResult > 0) {
+              savedScrollY = Math.round(scrollResult)
+            }
+          } catch {
+            // 页面已销毁或不可执行时忽略，快照退化为仅 URL
+          }
+        }
+
         // 先保存状态再导航，避免导航事件回调读到已清空的状态
-        hibernatedUrlRef.current = savedUrl
-        hibernatedDraftRef.current = savedDraft
+        if (hibernation) {
+          hibernation.write({ url: savedUrl, draft: savedDraft, scrollY: savedScrollY })
+        } else {
+          hibernatedUrlRef.current = savedUrl
+          hibernatedDraftRef.current = savedDraft
+          hibernatedScrollYRef.current = savedScrollY
+        }
 
         // 真卸载页面层：导航到 about:blank 释放 V8 堆/DOM（D1）
         try {
-          webview.loadURL('about:blank')
+          // loadURL 的竞态失败（导航被打断/页面正卸载）经 promise 拒绝返回；
+          // 该路径无用户可感知的错误态，吞掉拒绝避免全局 unhandledrejection。
+          void webview.loadURL('about:blank').catch(() => undefined)
         } catch (e) {
           console.warn(`[${name}] 休眠时导航到 about:blank 失败:`, e)
         }
@@ -617,17 +720,45 @@ export function useWebviewLifecycle({
         // 唤醒视同首次加载：复用 30s 超时保护与 -3 中断的错误展示，避免唤醒失败时静默无提示
         isFirstLoadRef.current = true
 
-        const targetUrl = hibernatedUrlRef.current || url
-        const draftToRestore = hibernatedDraftRef.current
+        const snapshot = hibernation?.read() ?? null
+        const targetUrl = snapshot?.url || hibernatedUrlRef.current || url
+        const draftToRestore = snapshot?.draft ?? hibernatedDraftRef.current
+        const scrollYToRestore = snapshot?.scrollY ?? hibernatedScrollYRef.current
 
         console.log(`[${name}] Webview 恢复中:`, targetUrl)
 
         // 同步 ref，防止 F3 的 loadURL effect 因 loadedUrlRef 为 null 而重复导航
         loadedUrlRef.current = targetUrl
-        webview.loadURL(targetUrl)
+        // loadURL 拒绝由 did-fail-load 链路统一呈现，避免 unhandledrejection
+        void webview.loadURL(targetUrl).catch(() => undefined)
+
+        // 通用滚动恢复（仅适配器路径会产出 scrollY；内部 ref 路径恒为 undefined 自动跳过）。
+        // 轮询执行 scrollTo：SPA 内容渐高时需要多次到达目标；位置已接近或页面不够高时提前收尾。
+        if (typeof scrollYToRestore === 'number' && scrollYToRestore > 0) {
+          void (async (): Promise<void> => {
+            for (let attempt = 0; attempt < 12; attempt++) {
+              await new Promise((resolve) => setTimeout(resolve, 700))
+              if (unmountedRef.current || !webviewRef.current || webviewRef.current !== webview) return
+              if (isHibernatedRef.current) return
+              try {
+                const result = await webview.executeJavaScript(`(function(){
+                  var target = ${scrollYToRestore};
+                  window.scrollTo(0, target);
+                  var cur = window.scrollY || document.documentElement.scrollTop || 0;
+                  var max = Math.max(0, (document.documentElement.scrollHeight || 0) - window.innerHeight);
+                  return Math.abs(cur - target) < 4 || cur >= max - 1;
+                })()`)
+                if (result === true) return
+              } catch {
+                return
+              }
+            }
+          })()
+        }
 
         // 等待输入框出现并恢复草稿，然后才完成唤醒，避免新注入覆盖草稿。
-        if (draftToRestore && selectors) {
+        // 无草稿、无选择器或选择器无输入框候选时跳过等待——此时轮询永不成功，纯属死等。
+        if (draftToRestore && selectors && selectors.textarea.length > 0) {
           let restored = false
           for (let attempt = 0; attempt < 30; attempt++) {
             await new Promise(resolve => setTimeout(resolve, 1000))
@@ -649,15 +780,24 @@ export function useWebviewLifecycle({
             return { success: false, error: 'Unmounted' }
           }
           if (!restored) {
+            // 草稿恢复超时不得回滚休眠状态：loadURL 已经发出、页面正在加载，
+            // 回滚 isHibernatedRef 会造成"页面已醒但 UI/状态仍休眠"的撕裂。
+            // 草稿丢失仅降级为告警，唤醒本身视为完成。
             console.warn(`[${name}] 恢复输入草稿超时`)
-            isHibernatedRef.current = true
-            setIsHibernated(true)
-            return { success: false, error: '恢复输入草稿超时' }
           }
         }
 
-        hibernatedUrlRef.current = null
-        hibernatedDraftRef.current = ''
+        // 仅当休眠期间没有被并发 suspend() 写入新快照时才清空，
+        // 防止 resume 收尾把下一次休眠保存的 URL/草稿误抹。
+        if (!isHibernatedRef.current) {
+          if (hibernation) {
+            hibernation.clear()
+          } else {
+            hibernatedUrlRef.current = null
+            hibernatedDraftRef.current = ''
+            hibernatedScrollYRef.current = undefined
+          }
+        }
 
         return { success: true }
       } catch (error) {
@@ -672,6 +812,7 @@ export function useWebviewLifecycle({
       return isHibernatedRef.current
     }
   }
+  methodsRef.current = methods
 
   // 单独刷新当前 webview 窗口
   const handleRefresh = () => {
@@ -733,6 +874,8 @@ export function useWebviewLifecycle({
     isLoading, isReady, loadError, urlMismatch, canGoBack, canGoForward,
     elapsedSeconds, isHibernated, methods,
     handleRefresh, handleRetry, handleCancelLoad, handleGoBack, handleGoForward,
-    startNewConversation
+    startNewConversation,
+    /** 挂载即休眠态时，首个 dom-ready 自动唤醒是否仍在等待中（区分新旧实例，供上层救援逻辑用） */
+    isAutoResumePending: (): boolean => autoResumePendingRef.current
   }
 }

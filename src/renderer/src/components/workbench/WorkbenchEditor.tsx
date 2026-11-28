@@ -12,6 +12,7 @@ import { TablePlugin } from '@lexical/react/LexicalTablePlugin'
 import { HorizontalRulePlugin } from '@lexical/react/LexicalHorizontalRulePlugin'
 import { TabIndentationPlugin } from '@lexical/react/LexicalTabIndentationPlugin'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 
 import { HeadingNode, QuoteNode } from '@lexical/rich-text'
 import { ListNode, ListItemNode, $isListItemNode } from '@lexical/list'
@@ -71,7 +72,7 @@ import type { WorkbenchSourceEditorHandle } from './WorkbenchSourceEditor'
 import WorkbenchCodePreview from './WorkbenchCodePreview'
 import WorkbenchImagePreview from './WorkbenchImagePreview'
 import WorkbenchPdfPreview from './WorkbenchPdfPreview'
-import WorkbenchDocxPreview from './WorkbenchDocxPreview'
+import WorkbenchDocxDocument from './docx-edit/WorkbenchDocxDocument'
 import WorkbenchXlsxPreview from './WorkbenchXlsxPreview'
 import WorkbenchPptxPreview from './WorkbenchPptxPreview'
 import WorkbenchDocxCard from './WorkbenchDocxCard'
@@ -83,6 +84,7 @@ import {
   rememberEditorScroll
 } from './workbenchEditorScroll'
 import 'katex/dist/katex.min.css'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 const lexicalTheme = {
   paragraph: 'PlaygroundEditorTheme__paragraph',
@@ -194,6 +196,19 @@ const selectFrontmatterSlice = (state: { activeFileContent: string }): string | 
   parseMarkdownWithFrontmatter(state.activeFileContent).frontmatter
 
 /**
+ * 多面板共编租约的只读投影：跟随者 pane 中 Lexical 置为不可编辑。
+ * initialConfig.editable 只在初始化生效，租约随 activeFile 流转变化，需动态同步。
+ */
+function WorkbenchReadOnlyPlugin(): null {
+  const [editor] = useLexicalComposerContext()
+  const activeFileReadOnly = useWorkbenchStore((s) => s.activeFileReadOnly)
+  useEffect(() => {
+    editor.setEditable(!activeFileReadOnly)
+  }, [editor, activeFileReadOnly])
+  return null
+}
+
+/**
  * 独立订阅 frontmatter 切片：正文编辑不改变 frontmatter 字符串引用，
  * 避免每 250ms 写回触发 WorkbenchEditor 与 LexicalComposer 全量重渲染。
  */
@@ -202,6 +217,7 @@ const WorkbenchFrontmatterSection = memo(function WorkbenchFrontmatterSection({
 }: {
   activeFilePath: string
 }): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const parsedFrontmatter = useWorkbenchStore(selectFrontmatterSlice)
   const updateActiveContent = useWorkbenchStore((s) => s.updateActiveContent)
   const gitBaselineContent = useWorkbenchStore((s) => s.gitBaselineContent)
@@ -227,7 +243,7 @@ const WorkbenchFrontmatterSection = memo(function WorkbenchFrontmatterSection({
   // 否则 Lexical 下次回写会用旧 ref 把面板改动覆盖掉
   const handleFrontmatterChange = useCallback(
     (nextFrontmatter: string | null) => {
-      const currentContent = useWorkbenchStore.getState().activeFileContent
+      const currentContent = wbStoreApi.getState().activeFileContent
       const { bom, markdownBody } = parseMarkdownWithFrontmatter(currentContent)
       const next = bom + (nextFrontmatter || '') + markdownBody
       if (next === currentContent) return
@@ -256,6 +272,7 @@ interface WorkbenchEditorProps {
 }
 
 function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeTabPath = useWorkbenchStore((s) => s.activeTabPath)
   const activeFileCategory = useWorkbenchStore((s) => s.activeFileCategory)
@@ -293,12 +310,12 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
       if (k === 'f' || k === 'h') {
         if (activeFileCategory === 'code' || activeFileCategory === 'text') return
         e.preventDefault()
-        useWorkbenchStore.getState().flushActiveEditorSync()
+        wbStoreApi.getState().flushActiveEditorSync()
         setFindReplaceFocus(k === 'h')
         setFindOpen(true)
       } else if (k === 's') {
         e.preventDefault()
-        useWorkbenchStore.getState().flushActiveEditorSync()
+        wbStoreApi.getState().flushActiveEditorSync()
         void saveActiveFile()
       }
     }
@@ -513,7 +530,14 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
   if (activeFileCategory === 'document') {
     const officeExt = activeFilePath.toLowerCase().match(/\.[a-z0-9]+$/)?.[0] ?? ''
     if (officeExt === '.docx') {
-      return <WorkbenchDocxPreview key={activeFilePath} />
+      return (
+        <div
+          className={`relative flex-1 h-full flex flex-col overflow-hidden ${lightPreviewSurface ? '' : 'dark'}`}
+          data-reader-theme={lightPreviewSurface ? undefined : 'dark'}
+        >
+          <WorkbenchDocxDocument key={activeFilePath} isActive={isActive} />
+        </div>
+      )
     }
     // xlsx 家族（xlsm/xltx 同为 zip 容器）走表格预览；pptx 家族走内容预览。
     // 老 OLE 格式（.doc/.xls/.ppt/.xlsb 等）不是 zip，jszip/xlsx 解析链不开放，落卡片。
@@ -678,6 +702,7 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
 
         <HistoryPlugin />
         <AutoFocusPlugin />
+        <WorkbenchReadOnlyPlugin />
         <ListPlugin />
         <CheckListPlugin />
         <LinkPlugin />

@@ -14,6 +14,7 @@ import ConfirmModal from '../ConfirmModal'
 import { AppIcon } from '../icons/AppIcon'
 import GitHistoryGraph from './GitHistoryGraph'
 import WorkbenchFooterPopover, { WorkbenchFooterPopoverHeader } from './WorkbenchFooterPopover'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 function pad(value: number): string {
   return String(value).padStart(2, '0')
@@ -111,6 +112,7 @@ export default function WorkbenchGitPanel({
   compact?: boolean
   onOpenWorkspaceSettings: () => void
 }): JSX.Element | null {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const gitStatus = useWorkbenchStore((s) => s.gitStatus)
   const isGitBusy = useWorkbenchStore((s) => s.isGitBusy)
@@ -237,7 +239,7 @@ export default function WorkbenchGitPanel({
 
   const closePopover = useCallback(() => {
     setIsOpen(false)
-    const currentNotice = useWorkbenchStore.getState().gitNotice
+    const currentNotice = wbStoreApi.getState().gitNotice
     if (currentNotice && (currentNotice.tone === 'success' || currentNotice.tone === 'info')) {
       clearGitNotice()
     }
@@ -413,7 +415,7 @@ export default function WorkbenchGitPanel({
   const handlePush = async (): Promise<void> => {
     if (!status) return
     if (status.unborn) {
-      useWorkbenchStore.getState().setGitNotice({ tone: 'warning', message: '先提交一次，再推送' })
+      wbStoreApi.getState().setGitNotice({ tone: 'warning', message: '先提交一次，再推送' })
       return
     }
     if (!status.upstream) {
@@ -731,7 +733,7 @@ export default function WorkbenchGitPanel({
           contentHeight={480}
           disableDismiss={Boolean(confirmAction || contextMenu || legendOpen)}
           onRequestClose={() => {
-            if (!useWorkbenchStore.getState().isGitBusy) closePopover()
+            if (!wbStoreApi.getState().isGitBusy) closePopover()
           }}
         >
           <WorkbenchFooterPopoverHeader

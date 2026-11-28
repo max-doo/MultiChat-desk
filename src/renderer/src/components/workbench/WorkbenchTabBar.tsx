@@ -12,7 +12,9 @@ import { AppIcon } from '../icons/AppIcon'
 import { WorkbenchDocumentIcon } from './FileTypeIcon'
 import { extractLocalPath } from './WorkbenchFileTree'
 import { requestUploadNodesToAi } from './workbenchAiEvents'
-import Modal, { ModalFooter, ModalHeader } from '../ui/Modal'
+import Modal, { ModalHeader } from '../ui/Modal'
+import ConfirmModal from '../ConfirmModal'
+import { useWorkbenchPaneStoreApi, type WorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 function getFileBaseName(relativePath: string): string {
   const idx = relativePath.lastIndexOf('/')
@@ -80,14 +82,14 @@ function toWorkspaceRelativePath(workspaceRoot: string | null, absolutePath: str
   return rel || null
 }
 
-function hasSupportedTabFileDrop(e: React.DragEvent): boolean {
+function hasSupportedTabFileDrop(e: React.DragEvent, storeApi: WorkbenchPaneStoreApi): boolean {
   const dragTypes = e.dataTransfer ? Array.from(e.dataTransfer.types) : []
   const hasWorkspacePayload = dragTypes.includes('application/x-multichat-workspace-files')
   const hasExternalFiles = dragTypes.includes('Files')
   const currentDragging =
     hasExternalFiles && !hasWorkspacePayload
       ? null
-      : useWorkbenchStore.getState().draggingNodes
+      : storeApi.getState().draggingNodes
   if (currentDragging && currentDragging.length > 0) {
     return currentDragging.some((n) => !n.isDirectory)
   }
@@ -96,7 +98,8 @@ function hasSupportedTabFileDrop(e: React.DragEvent): boolean {
 
 function extractDroppedTabPayload(
   e: React.DragEvent,
-  workspacePath: string | null
+  workspacePath: string | null,
+  storeApi: WorkbenchPaneStoreApi
 ): DroppedTabPayload {
   const workspaceRelativePaths: string[] = []
   const externalAbsolutePaths: string[] = []
@@ -117,7 +120,7 @@ function extractDroppedTabPayload(
   const currentDragging =
     hasExternalFiles && !hasWorkspacePayload
       ? null
-      : useWorkbenchStore.getState().draggingNodes
+      : storeApi.getState().draggingNodes
 
   if (currentDragging && currentDragging.length > 0) {
     for (const node of currentDragging) {
@@ -165,6 +168,14 @@ function extractDroppedTabPayload(
 interface WorkbenchTabBarProps {
   /** 仅用于快捷键作用域判定，确保切到多AI/总结/设置页时不误触工作台快捷键 */
   isActive: boolean
+  /** 可选前导操作区（自由工作台文件面板注入侧栏切换等 pane 内控件）；旧工作台不渲染 */
+  leadingAccessory?: React.ReactNode
+  /**
+   * 布局方向适配：默认 'row'（旧工作台顶栏横排，flex-1 抢占主轴宽度）；
+   * 自由工作台文件面板为竖排 flex 容器，传 'column' 改为 h-9 shrink-0 自然高度，
+   * 避免 flex-1 沿主轴吃掉一半面板高度（实证：树区被挤到下半屏、上方大片空白）。
+   */
+  orientation?: 'row' | 'column'
 }
 
 /**
@@ -172,7 +183,8 @@ interface WorkbenchTabBarProps {
  * 支持：预览态（斜体）与双击/编辑转正、固定标签、弹性收缩 + 滚轮横滑 + 溢出搜索面板、
  * 同名文件自动目录消歧、中键关闭、拖拽重排与拖往右侧 AI 侧栏、右键菜单及快捷键。
  */
-export default function WorkbenchTabBar({ isActive }: WorkbenchTabBarProps): JSX.Element {
+export default function WorkbenchTabBar({ isActive, leadingAccessory, orientation = 'row' }: WorkbenchTabBarProps): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const openTabs = useWorkbenchStore((s) => s.openTabs)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
@@ -594,7 +606,7 @@ export default function WorkbenchTabBar({ isActive }: WorkbenchTabBarProps): JSX
             )
             return
           }
-          if (!workspacePath || !hasSupportedTabFileDrop(e)) return
+          if (!workspacePath || !hasSupportedTabFileDrop(e, wbStoreApi)) return
           e.preventDefault()
           e.stopPropagation()
           e.dataTransfer.dropEffect = 'copy'
@@ -632,10 +644,10 @@ export default function WorkbenchTabBar({ isActive }: WorkbenchTabBarProps): JSX
             setDraggingNodes(null)
             return
           }
-          if (!workspacePath || !hasSupportedTabFileDrop(e)) return
+          if (!workspacePath || !hasSupportedTabFileDrop(e, wbStoreApi)) return
           e.preventDefault()
           e.stopPropagation()
-          const payload = extractDroppedTabPayload(e, workspacePath)
+          const payload = extractDroppedTabPayload(e, workspacePath, wbStoreApi)
           const rect = e.currentTarget.getBoundingClientRect()
           const side = e.clientX - rect.left < rect.width / 2 ? 'left' : 'right'
           const insertTarget: WorkbenchTabInsertTarget = isNewTab
@@ -736,7 +748,7 @@ export default function WorkbenchTabBar({ isActive }: WorkbenchTabBarProps): JSX
             setDropHint((prev) => (prev?.kind === 'append' ? prev : { kind: 'append' }))
             return
           }
-          if (!workspacePath || !hasSupportedTabFileDrop(e)) return
+          if (!workspacePath || !hasSupportedTabFileDrop(e, wbStoreApi)) return
           const scroller = scrollerRef.current
           if (
             scroller &&
@@ -777,10 +789,10 @@ export default function WorkbenchTabBar({ isActive }: WorkbenchTabBarProps): JSX
             setDraggingNodes(null)
             return
           }
-          if (!workspacePath || !hasSupportedTabFileDrop(e)) return
+          if (!workspacePath || !hasSupportedTabFileDrop(e, wbStoreApi)) return
           e.preventDefault()
           e.stopPropagation()
-          const payload = extractDroppedTabPayload(e, workspacePath)
+          const payload = extractDroppedTabPayload(e, workspacePath, wbStoreApi)
           const insertTarget: WorkbenchTabInsertTarget =
             inScrollerGap && dropHint?.kind === 'tab-edge'
               ? { kind: dropHint.side === 'left' ? 'before' : 'after', path: dropHint.path }
@@ -789,8 +801,13 @@ export default function WorkbenchTabBar({ isActive }: WorkbenchTabBarProps): JSX
           setDraggingNodes(null)
           void handleDroppedFiles(payload, insertTarget)
         }}
-        className="flex-1 min-w-0 h-full flex items-center px-1.5 drag-region"
+        className={
+          orientation === 'column'
+            ? 'h-9 w-full shrink-0 flex items-center px-1.5 drag-region'
+            : 'flex-1 min-w-0 h-full flex items-center px-1.5 drag-region'
+        }
       >
+        {leadingAccessory}
         {pinnedTabs.length > 0 && (
           <div className="flex items-center gap-1 mr-1 shrink-0 no-drag">
             {pinnedTabs.map(renderTabPill)}
@@ -1189,44 +1206,23 @@ export default function WorkbenchTabBar({ isActive }: WorkbenchTabBarProps): JSX
         </div>
       </Modal>
 
-      <Modal
-        open={Boolean(confirmClosePath)}
-        onClose={() => setConfirmClosePath(null)}
-        size="sm"
-        variant="glass"
-      >
-        <ModalHeader
-          title={saveStatus === 'conflict' ? '文件存在磁盘冲突' : '关闭标签页'}
-          icon="warning"
-          iconClassName="text-amber-500"
-          onClose={() => setConfirmClosePath(null)}
-        />
-        <div className="p-4 text-body text-text-secondary leading-relaxed">
-          {saveStatus === 'conflict'
+      <ConfirmModal
+        isOpen={Boolean(confirmClosePath)}
+        title={saveStatus === 'conflict' ? '文件存在磁盘冲突' : '关闭标签页'}
+        message={
+          saveStatus === 'conflict'
             ? `「${confirmClosePath ? getFileBaseName(confirmClosePath) : ''}」在磁盘上已被外部修改，自动保存已暂停。是否放弃当前未保存改动并关闭？`
-            : `「${confirmClosePath ? getFileBaseName(confirmClosePath) : ''}」尚未保存成功，确认直接关闭并放弃未保存更改？`}
-        </div>
-        <ModalFooter className="justify-end">
-          <button
-            type="button"
-            onClick={() => setConfirmClosePath(null)}
-            className="h-9 rounded-lg border border-gray-200 bg-sidebar px-4 text-body text-text-secondary hover:bg-gray-100 dark:border-white/10 dark:hover:bg-white/10"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const target = confirmClosePath
-              setConfirmClosePath(null)
-              if (target) void closeTab(target, { force: true })
-            }}
-            className="h-9 rounded-lg bg-red-600 px-4 text-body font-medium text-white hover:opacity-90"
-          >
-            放弃改动并关闭
-          </button>
-        </ModalFooter>
-      </Modal>
+            : `「${confirmClosePath ? getFileBaseName(confirmClosePath) : ''}」尚未保存成功，确认直接关闭并放弃未保存更改？`
+        }
+        confirmText="放弃改动并关闭"
+        type="warning"
+        onConfirm={() => {
+          const target = confirmClosePath
+          setConfirmClosePath(null)
+          if (target) void closeTab(target, { force: true })
+        }}
+        onCancel={() => setConfirmClosePath(null)}
+      />
     </>
   )
 }

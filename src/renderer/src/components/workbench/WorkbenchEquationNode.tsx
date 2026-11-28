@@ -7,8 +7,9 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import { useLexicalNodeSelection } from '@lexical/react/useLexicalNodeSelection'
 import katex from 'katex'
 import { AppIcon } from '../icons/AppIcon'
-import { useWorkbenchStore } from '../../store/workbenchStore'
 import WorkbenchEquationEditor from './WorkbenchEquationEditor'
+import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
+import { runCompanionQuickAction } from '../free/freeCompanion'
 
 export type SerializedWorkbenchEquationNode = Spread<
   {
@@ -125,6 +126,9 @@ function WorkbenchEquationComponent({
   inline,
   nodeKey
 }: WorkbenchEquationComponentProps): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
+  // 自由工作台文件面板内：公式 AI 动作收口为伴读注入（2.6，仅注入不发送）
+  const filePaneId = useFilePaneId()
   const [editor] = useLexicalComposerContext()
   const [isSelected, setSelected, clearSelection] = useLexicalNodeSelection(nodeKey)
   const [editing, setEditing] = useState(false)
@@ -225,9 +229,14 @@ function WorkbenchEquationComponent({
   const handleAiAction = useCallback(
     (actionType: 'ask' | 'explain' | 'polish' | 'summarize') => {
       setMenu(null)
-      useWorkbenchStore.getState().askAi(equation, actionType)
+      if (filePaneId) {
+        const mode = actionType === 'explain' ? 'explain' : actionType === 'summarize' ? 'summarize' : 'raw'
+        runCompanionQuickAction(inline ? `$${equation}$` : `$$${equation}$$`, mode)
+        return
+      }
+      wbStoreApi.getState().askAi(equation, actionType)
     },
-    [equation]
+    [equation, filePaneId, inline, wbStoreApi]
   )
 
   const editEquation = useCallback(() => {

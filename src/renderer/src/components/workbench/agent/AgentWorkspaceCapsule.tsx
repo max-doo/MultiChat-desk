@@ -193,7 +193,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
             title={workspacePath}
           >
             <AppIcon name="folder_open" size={14} className="shrink-0 text-amber-500" />
-            <span className="max-w-[140px] truncate font-medium leading-4">{vaultName}</span>
+            <span className="agent-capsule-vault-name max-w-[140px] truncate font-medium leading-4">{vaultName}</span>
             <AppIcon
               name="unfold_more"
               size={13}
@@ -255,7 +255,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
                 className={activeDocContextEnabled ? 'shrink-0' : 'shrink-0 opacity-50'}
               />
               <span
-                className={`max-w-[140px] truncate leading-4 ${
+                className={`agent-capsule-doc-name max-w-[140px] truncate leading-4 ${
                   activeDocContextEnabled ? '' : 'line-through opacity-60'
                 }`}
                 title={activeFilePath}
@@ -264,7 +264,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
               </span>
               {snapshot.isDirty && activeDocContextEnabled && (
                 <span
-                  className="inline-flex h-4 shrink-0 items-center rounded-full bg-amber-100 px-1.5 text-caption font-medium leading-none text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
+                  className="agent-capsule-dirty-badge inline-flex h-4 shrink-0 items-center rounded-full bg-amber-100 px-1.5 text-caption font-medium leading-none text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
                   title="当前文档有未保存修改"
                 >
                   未保存

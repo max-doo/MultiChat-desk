@@ -9,9 +9,93 @@ import HistoryDrawer from './components/HistoryDrawer'
 import NoteCaptureModal from './components/NoteCaptureModal'
 import SaveReplyToWorkspaceMenu from './components/SaveReplyToWorkspaceMenu'
 import WorkbenchPage from './pages/WorkbenchPage'
+import FreeWorkbenchPage from './pages/FreeWorkbenchPage'
 import { initializeStore, useAppStore, SummaryHistoryItem } from './store/appStore'
-import { useWorkbenchStore } from './store/workbenchStore'
+import { flushAllWorkbenchPaneBuffers, useWorkbenchStore } from './store/workbenchStore'
 import { getAgentSessionStore } from './store/agentSessionStore'
+import { useFreeWorkbenchStore } from './store/freeWorkbenchStore'
+import { initWebviewResourceGovernor } from './services/webviewResourceGovernor'
+import type { HistoryItem } from './store/appStore'
+
+/**
+ * 把历史会话还原为自由工作台布局（设计文档 1.2）：
+ * - free_workbench 历史：按 participants 的 pane 名册重建 ai 面板（同 paneId 复用，续写键不断）；
+ * - multi_ai 历史：按 models/slotUrls 还原为并排 ai 面板；
+ * - URL 清单经 webviewRefs[paneId] 异步加载（等待卡片注册），还原后锚定 freeSessionId 供 Auto-Append；
+ * - 超配额（>4）按 FREE_MAX_PANES 截断；预休眠快照态的配额治理属于 Phase 4，本阶段先常载。
+ */
+async function restoreHistoryToFreeWorkbench(item: HistoryItem): Promise<void> {
+  const appStore = useAppStore.getState()
+  appStore.stopMonitoring()
+  appStore.stopFreeMonitoring()
+
+  // free 历史的 pane 名册：取各轮 participants 的首次出现顺序（保持布局稳定），无参与者信息退回 models
+  const roster: Array<{ paneId: string; modelId: string }> = []
+  const seen = new Set<string>()
+  for (const turn of item.turns ?? []) {
+    for (const participant of turn.participants ?? []) {
+      if (seen.has(participant.paneId)) continue
+      seen.add(participant.paneId)
+      roster.push({ paneId: participant.paneId, modelId: participant.modelId })
+    }
+  }
+
+  const fwStore = useFreeWorkbenchStore.getState()
+  if (!fwStore.initialized) await fwStore.init()
+  const loadList = useFreeWorkbenchStore.getState().restoreLayoutFromHistory({
+    modelIds: item.models,
+    urlsBySlot: item.slotUrls,
+    urlsByKey: item.urls,
+    paneRoster: roster.length > 0 ? roster : undefined
+  })
+
+  appStore.setProductMode('free_workbench')
+  useAppStore.setState({ freeSessionId: item.id, currentConversationId: item.id })
+
+  // Gemini 账号前缀转换与 MainPage 同语义：历史 URL 按当前账号重写
+  const geminiPrefix = ((): string => {
+    const gemini = useAppStore.getState().models.find((m) => m.id === 'gemini')
+    try {
+      const u = new URL(gemini?.url || 'https://gemini.google.com/app')
+      const parts = u.pathname.split('/').filter(Boolean)
+      if (parts[0] === 'u' && parts[2] === 'app') return `https://gemini.google.com/u/${parts[1]}/app`
+    } catch {
+      // URL 解析失败用默认前缀
+    }
+    return 'https://gemini.google.com/app'
+  })()
+  const rewriteUrl = (paneId: string, url: string): string => {
+    const pane = useFreeWorkbenchStore.getState().panes[paneId]
+    if (pane?.type === 'ai' && pane.modelId === 'gemini' && url.includes('gemini.google.com')) {
+      try {
+        const u = new URL(url)
+        const parts = u.pathname.split('/').filter(Boolean)
+        const conversationId =
+          parts[0] === 'app' && parts[1] ? parts[1] : parts[0] === 'u' && parts[2] === 'app' && parts[3] ? parts[3] : undefined
+        if (conversationId) return `${geminiPrefix}/${conversationId}`
+      } catch {
+        // 解析失败用原 URL
+      }
+    }
+    return url
+  }
+
+  // 面板 ref 注册晚于 React 提交：轮询等待最多 5s，到位即 loadURL；读不进会话的平台保持主页常载
+  for (const [paneId, url] of Object.entries(loadList)) {
+    void (async () => {
+      const deadline = Date.now() + 5000
+      while (Date.now() < deadline) {
+        if (useAppStore.getState().freeSessionId !== item.id) return
+        const ref = useAppStore.getState().webviewRefs.get(paneId)
+        if (ref) {
+          ref.loadURL(rewriteUrl(paneId, url))
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+    })()
+  }
+}
 
 // 诊断页仅在 dev 构建 reachable：生产构建里 import.meta.env.DEV=false，
 // 下面的动态 import 会被 Rollup 当作死代码剔除，DiagnosticsPage 不会进包。
@@ -29,6 +113,8 @@ function MainApp(): JSX.Element {
   const [isInitialized, setIsInitialized] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [hasWorkbenchOpened, setHasWorkbenchOpened] = useState(false)
+  // 记录是否曾经进入过自由工作台，首次进入后保持挂载避免 <webview> 反复重载
+  const [hasFreeWorkbenchOpened, setHasFreeWorkbenchOpened] = useState(false)
   // 记录是否曾经打开过 SummaryPage，用于延迟渲染
   const [hasSummaryOpened, setHasSummaryOpened] = useState(false)
   const [initialSummaryItem, setInitialSummaryItem] = useState<SummaryHistoryItem | undefined>(undefined)
@@ -38,6 +124,12 @@ function MainApp(): JSX.Element {
       setHasWorkbenchOpened(true)
     }
   }, [productMode, hasWorkbenchOpened])
+
+  useEffect(() => {
+    if (productMode === 'free_workbench' && !hasFreeWorkbenchOpened) {
+      setHasFreeWorkbenchOpened(true)
+    }
+  }, [productMode, hasFreeWorkbenchOpened])
 
   // 摘录取自其他窗口的「打开」跳转：聚焦主窗口后由这里负责切到工作台并打开目标文档。
   // 事件只发往主窗口，因此仅在主窗口挂载监听（#quick 等窗口不加载工作台状态）。
@@ -127,6 +219,13 @@ function MainApp(): JSX.Element {
     return off
   }, [registerDiagnosticsRelay])
 
+  // WebviewResourceGovernor（7.x）：统一配额池裁决 + 内存压力/进程崩溃消费 + 退休池清扫。
+  // 常驻整个主窗口生命周期，幂等启动。
+  useEffect(() => {
+    if (window.location.hash === '#quick' || window.location.hash === '#toolbar') return
+    initWebviewResourceGovernor()
+  }, [])
+
   // 托盘退出也要经过可视化编辑的未保存确认；窗口关闭本身只隐藏到托盘，不会丢稿。
   useEffect(() => {
     if (
@@ -138,38 +237,54 @@ function MainApp(): JSX.Element {
     }
     window.api.notifyQuitGuardReady()
     return window.api.onAppQuitRequested(async () => {
+      // 退出兜底刷盘：监控期间历史写盘有 10s 节流，必须先强制落盘当前轮
+      // 并等整条待写队列清空，与工作台缓冲并行进行、在最终回应前收齐。
+      const historyFlush = useAppStore.getState().flushAllHistoryMonitoring()
+      // 自由工作台文件面板缓冲冲刷：与历史队列并行启动；
+      // 包装回应函数，确保任何分支都等其完成且失败时否决退出。
+      const paneBuffersFlush = flushAllWorkbenchPaneBuffers()
+      const baseRespond = window.api.respondAppQuit
+      const respondAppQuit = (allow: boolean): void => {
+        void paneBuffersFlush.then(
+          (paneSaved) => baseRespond(allow && paneSaved),
+          () => baseRespond(allow)
+        )
+      }
       const store = useWorkbenchStore.getState()
       store.flushMarkdownSync()
       const { htmlVisualEditing, htmlEditLeaveGuard, flushDocumentAnnotations } = store
       if (!htmlVisualEditing) {
         const annotationFlush = await flushDocumentAnnotations()
+        await historyFlush
         if (!annotationFlush.saved) {
-          window.api.respondAppQuit(false)
+          respondAppQuit(false)
           return
         }
         if (useWorkbenchStore.getState().isDirty) {
           const saved = await useWorkbenchStore.getState().saveActiveFile()
-          window.api.respondAppQuit(saved.saved)
+          respondAppQuit(saved.saved)
           return
         }
-        window.api.respondAppQuit(true)
+        respondAppQuit(true)
         return
       }
       if (!htmlEditLeaveGuard) {
         const annotationFlush = await flushDocumentAnnotations()
-        window.api.respondAppQuit(annotationFlush.saved)
+        await historyFlush
+        respondAppQuit(annotationFlush.saved)
         return
       }
       try {
         const decision = await htmlEditLeaveGuard()
         if (decision === 'cancelled') {
-          window.api.respondAppQuit(false)
+          respondAppQuit(false)
           return
         }
         const annotationFlush = await flushDocumentAnnotations()
-        window.api.respondAppQuit(annotationFlush.saved)
+        await historyFlush
+        respondAppQuit(annotationFlush.saved)
       } catch {
-        window.api.respondAppQuit(false)
+        respondAppQuit(false)
       }
     })
   }, [])
@@ -177,19 +292,30 @@ function MainApp(): JSX.Element {
   useEffect(() => {
     if (!window.api.onWindowCloseRequested || !window.api.respondWindowClose) return
     return window.api.onWindowCloseRequested(async () => {
+      // 与退出拦截同理：历史写盘节流在关闭瞬间会丢最后几秒内容，先强制刷盘再等队列清空。
+      const historyFlush = useAppStore.getState().flushAllHistoryMonitoring()
+      const paneBuffersFlush = flushAllWorkbenchPaneBuffers()
+      const baseRespond = window.api.respondWindowClose
+      const respondWindowClose = (allow: boolean): void => {
+        void paneBuffersFlush.then(
+          (paneSaved) => baseRespond(allow && paneSaved),
+          () => baseRespond(allow)
+        )
+      }
       const store = useWorkbenchStore.getState()
       store.flushMarkdownSync()
       const annotationFlush = await store.flushDocumentAnnotations()
+      await historyFlush
       if (!annotationFlush.saved) {
-        window.api.respondWindowClose(false)
+        respondWindowClose(false)
         return
       }
       if (!store.htmlVisualEditing && useWorkbenchStore.getState().isDirty) {
         const saved = await useWorkbenchStore.getState().saveActiveFile()
-        window.api.respondWindowClose(saved.saved)
+        respondWindowClose(saved.saved)
         return
       }
-      window.api.respondWindowClose(true)
+      respondWindowClose(true)
     })
   }, [])
 
@@ -239,19 +365,36 @@ function MainApp(): JSX.Element {
   }
 
   // 主页面和总结页面使用 CSS 控制显示/隐藏，避免 webview 重新加载
-  // MainPage 始终挂载，SummaryPage 在首次打开后保持挂载，WorkbenchPage 在首次打开后保持挂载
+  // MainPage 在 free 模式下彻底卸载（1.2 灰度替换：解除后台常驻多套 webview 的双份内存开销），
+  // 其余模式保持原有「常驻 + CSS 隐藏」避免 webview 重载；切回 multi_ai 等模式时 MainPage
+  // 重挂载并按 slots 重新加载，行为与首次进入一致。
+  const mainPageMounted = productMode !== 'free_workbench'
+  const mainPageVisible =
+    currentPage === 'main' && productMode !== 'workbench' && productMode !== 'free_workbench'
   return (
     <Layout>
-      {/* MainPage 始终挂载，通过 CSS 控制显示/隐藏 */}
-      <div 
-        className="h-full" 
-        style={{ display: currentPage === 'main' && productMode !== 'workbench' ? 'block' : 'none' }}
-      >
-        <MainPage onNavigateToSummary={(item) => {
-          setInitialSummaryItem(item)
-          setCurrentPage('summary')
-        }} isActive={currentPage === 'main' && productMode !== 'workbench'} />
-      </div>
+      {/* MainPage 在非 free 模式下常驻，通过 CSS 控制显示/隐藏；free 模式彻底卸载防双份内存 */}
+      {mainPageMounted && (
+        <div
+          className="h-full"
+          style={{ display: mainPageVisible ? 'block' : 'none' }}
+        >
+          <MainPage onNavigateToSummary={(item) => {
+            setInitialSummaryItem(item)
+            setCurrentPage('summary')
+          }} isActive={mainPageVisible} />
+        </div>
+      )}
+
+      {/* FreeWorkbenchPage: 自由工作台模式，首次进入后保持挂载（<webview> 零重载前提） */}
+      {hasFreeWorkbenchOpened && (
+        <div
+          className="h-full"
+          style={{ display: currentPage === 'main' && productMode === 'free_workbench' ? 'block' : 'none' }}
+        >
+          <FreeWorkbenchPage isActive={currentPage === 'main' && productMode === 'free_workbench'} />
+        </div>
+      )}
 
       {/* WorkbenchPage: 工作台模式，独立容器，避免 ControlBar 污染 */}
       {hasWorkbenchOpened && (
@@ -288,6 +431,18 @@ function MainApp(): JSX.Element {
         onClose={() => setHistoryOpen(false)}
         initialTab={historyInitialTab}
         onSelectHistory={(item) => {
+          // free_workbench 历史，或在自由工作台模式下选中的 multi_ai 历史：
+          // 还原为自由工作台布局（1.2 一键还原）；其余模式保持 MainPage 槽位链路零回归。
+          const mode = useAppStore.getState().productMode
+          const shouldRestoreFree =
+            item.productMode === 'free_workbench' ||
+            (mode === 'free_workbench' && (!item.productMode || item.productMode === 'multi_ai'))
+          if (shouldRestoreFree) {
+            setHistoryOpen(false)
+            setCurrentPage('main')
+            void restoreHistoryToFreeWorkbench(item)
+            return
+          }
           // 跨页传递给 MainPage 消费：先切换到主页，再通过 pendingHistoryRestore 恢复
           setHistoryOpen(false)
           setPendingHistoryRestore(item)

@@ -7,6 +7,7 @@ import { useAnnotationStore } from '../../store/annotationStore'
 import { AppIcon } from '../icons/AppIcon'
 import { WorkbenchDocumentIcon } from './FileTypeIcon'
 import WorkbenchSidebarSearchBar from './WorkbenchSidebarSearchBar'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 interface WorkbenchAnnotationsPanelProps {
   onClose?: () => void
@@ -57,6 +58,7 @@ function renderHighlightedText(text: string, query: string): ReactNode {
 export default function WorkbenchAnnotationsPanel({
   onClose
 }: WorkbenchAnnotationsPanelProps): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const fileTree = useWorkbenchStore((s) => s.fileTree)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
@@ -84,7 +86,7 @@ export default function WorkbenchAnnotationsPanel({
       if (!silent) setLoading(true)
       try {
         const result = await window.api.annotations.listWorkspace(workspacePath)
-        if (useWorkbenchStore.getState().workspacePath !== workspacePath) return
+        if (wbStoreApi.getState().workspacePath !== workspacePath) return
         if (result.success && result.data) {
           setGroups(result.data)
           setError(null)
@@ -92,10 +94,10 @@ export default function WorkbenchAnnotationsPanel({
           setError(result.error || '加载标注失败')
         }
       } catch {
-        if (useWorkbenchStore.getState().workspacePath !== workspacePath) return
+        if (wbStoreApi.getState().workspacePath !== workspacePath) return
         setError('加载标注失败')
       } finally {
-        if (useWorkbenchStore.getState().workspacePath === workspacePath) {
+        if (wbStoreApi.getState().workspacePath === workspacePath) {
           setLoading(false)
         }
       }
@@ -171,7 +173,7 @@ export default function WorkbenchAnnotationsPanel({
         useAnnotationStore.getState().clearReveal()
         return
       }
-      const wb = useWorkbenchStore.getState()
+      const wb = wbStoreApi.getState()
       if (
         wb.activeFilePath === relativePath &&
         wb.activeFileCategory === 'markdown' &&

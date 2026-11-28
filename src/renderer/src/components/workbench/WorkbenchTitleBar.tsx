@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '../../store/appStore'
 import { useWorkbenchStore } from '../../store/workbenchStore'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { readConversationSource } from '../../../../shared/utils/conversationSource'
 import { resolveSourceConversation } from '../../utils/noteSourceConversation'
 import { AppIcon } from '../icons/AppIcon'
@@ -13,6 +14,7 @@ const WINDOWS_INVALID_CHARS = /[\\/:*?"<>|]/
  * 提交前先落盘清 dirty，再调 renameNode（含 assets 目录联动）。
  */
 export default function WorkbenchTitleBar(): JSX.Element | null {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
   const isDirty = useWorkbenchStore((s) => s.isDirty)
@@ -65,7 +67,7 @@ export default function WorkbenchTitleBar(): JSX.Element | null {
       return
     }
     if (WINDOWS_INVALID_CHARS.test(next)) {
-      useWorkbenchStore.setState({ error: '文件名不能包含 \\ / : * ? " < > |' })
+      wbStoreApi.setState({ error: '文件名不能包含 \\ / : * ? " < > |' })
       setEditing(false)
       return
     }

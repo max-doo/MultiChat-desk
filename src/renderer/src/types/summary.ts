@@ -28,6 +28,8 @@ export interface ChatMessage {
 export interface SummaryPanelProps {
   selectedModels: string[]
   modelResponses: Record<string, string>
+  /** 自由工作台按 paneId 键采集时附带的展示元数据（同模型多开消歧），键与 modelResponses 对齐 */
+  paneMeta?: Record<string, { modelId: string; displayLabel: string }>
   restoreHistoryData?: {
     historyId?: string
     messages: ChatMessage[]

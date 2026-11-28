@@ -5,6 +5,7 @@ import { mindmapFileKindOfPath } from '../../../../shared/utils/mindmap'
 import { useWorkbenchStore } from '../../store/workbenchStore'
 import ConversationMindmapPanel, { type MindmapMaterialRequest, type MindmapSource, type MindmapFileSyncHooks, type MindmapSelectionPreview } from '../ConversationMindmapPanel'
 import { MindmapVisibilityContext } from '../LocalMindmapPanel'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 /** 去掉 frontmatter 与图片语法：导图只关心文字结构，图片地址会干扰模型判断。 */
 function documentText(content: string): string {
@@ -16,6 +17,7 @@ function documentText(content: string): string {
 }
 
 function WorkbenchMindmapPanel({ isVisible = true }: { isVisible?: boolean }): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileCategory = useWorkbenchStore((s) => s.activeFileCategory)
@@ -62,7 +64,7 @@ function WorkbenchMindmapPanel({ isVisible = true }: { isVisible?: boolean }): J
     }
     const title = activeFilePath.split('/').pop() || activeFilePath
     const kind = mindmapFileKindOfPath(activeFilePath)
-    const activeContent = useWorkbenchStore.getState().activeFileContent
+    const activeContent = wbStoreApi.getState().activeFileContent
     // create=true：面板一旦打开就建档，避免子组件在生成中途才补档导致内部状态跳变。
     // HTML 虽是原文件上传，但编辑器里是文本，传内存内容才能记录当前版本。
     void window.api.workbench.mindmapSource(workspacePath, activeFilePath, title, true, kind && kind !== 'html' ? undefined : activeContent).then(result => {
@@ -82,7 +84,7 @@ function WorkbenchMindmapPanel({ isVisible = true }: { isVisible?: boolean }): J
   // 无 record 时按需建立并返回真实 id；已有 record 时直接复用。
   // 现在打开面板时已经建档，这里只兜底外部删除后第一次生成的边界情况。
   const ensureRecord = useCallback(async (): Promise<NoteConversation | null> => {
-    const state = useWorkbenchStore.getState()
+    const state = wbStoreApi.getState()
     const workspace = state.workspacePath
     const path = pathRef.current
     if (!workspace || !path) return null
@@ -115,7 +117,7 @@ function WorkbenchMindmapPanel({ isVisible = true }: { isVisible?: boolean }): J
   const materialProvider = useCallback(async (): Promise<MindmapMaterialRequest> => {
     const path = pathRef.current || ''
     const fileName = path.split('/').pop() || 'document'
-    const state = useWorkbenchStore.getState()
+    const state = wbStoreApi.getState()
     const selection = state.pendingMindmapSelection
     const workspace = state.workspacePath
     const kind = mindmapFileKindOfPath(path)

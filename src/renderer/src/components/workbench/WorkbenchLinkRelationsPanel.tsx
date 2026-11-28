@@ -3,6 +3,7 @@ import { AppIcon } from '../icons/AppIcon'
 import { MARKDOWN_EXTENSIONS } from '../../../../shared/types/workbench'
 import { extractWikiLinkTargets } from '../../../../shared/utils/workbenchWikiLinks'
 import { useWorkbenchStore } from '../../store/workbenchStore'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { FileChipIcon, FileChipMissingIcon, WorkbenchFileChip } from './WorkbenchFileChip'
 import {
   getWikiLinkIndexForTree,
@@ -41,6 +42,7 @@ function toChipData(target: string, resolution: WikiLinkResolution): LinkChipDat
 }
 
 function LinkChip({ data }: { data: LinkChipData }): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const missing = data.path === null
   if (missing) {
     return (
@@ -60,7 +62,7 @@ function LinkChip({ data }: { data: LinkChipData }): JSX.Element {
       icon={<FileChipIcon absPath={data.nodeFullPath ?? data.path ?? ''} name={name} />}
       onClick={() => {
         if (data.path) {
-          void useWorkbenchStore.getState().openFile(data.path, { forcePermanent: true })
+          void wbStoreApi.getState().openFile(data.path, { forcePermanent: true })
         }
       }}
     />

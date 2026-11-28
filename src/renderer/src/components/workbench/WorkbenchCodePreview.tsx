@@ -47,6 +47,7 @@ import {
   PreviewHeader,
   PreviewZoomControls
 } from './WorkbenchPreviewChrome'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 const HTML_ZOOM_LEVELS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 const HTML_ZOOM_MIN = HTML_ZOOM_LEVELS[0]
@@ -518,6 +519,7 @@ export default function WorkbenchCodePreview({
 }: {
   isActive?: boolean
 } = {}): JSX.Element {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
   const activeFileSize = useWorkbenchStore((s) => s.activeFileSize)
@@ -571,7 +573,12 @@ export default function WorkbenchCodePreview({
   const hadConflictRef = useRef(false)
 
   // HTML 源码模式即为可编辑状态；CSV 同理（源码态可编辑，表格态只读）；其他代码文件沿用查看/编辑分离
-  const isEditable = isHtmlFile || isCsvFile ? viewMode === 'source' : isEditing
+  const activeFileReadOnly = useWorkbenchStore((s) => s.activeFileReadOnly)
+  const isEditable = activeFileReadOnly
+    ? false
+    : isHtmlFile || isCsvFile
+      ? viewMode === 'source'
+      : isEditing
 
   // 同步表面状态到 store：浅色表面决定宿主 UI 配色（HTML 渲染/可视化编辑、CSV 表格），
   // 可编辑态决定状态徽标显隐。
@@ -580,14 +587,14 @@ export default function WorkbenchCodePreview({
   // 其余代码/源码态保持深色编辑器 chrome。chromeLight 仅在 CSV 表格态为真。
   const chromeLight = isCsvFile && viewMode === 'table'
   useEffect(() => {
-    const store = useWorkbenchStore.getState()
+    const store = wbStoreApi.getState()
     store.setCodePreviewEditable(isEditable)
     store.setLightPreviewSurface(isLightSurface)
   }, [isEditable, isLightSurface])
 
   useEffect(() => {
     return () => {
-      const store = useWorkbenchStore.getState()
+      const store = wbStoreApi.getState()
       store.setCodePreviewEditable(false)
       store.setLightPreviewSurface(false)
     }
@@ -653,7 +660,7 @@ export default function WorkbenchCodePreview({
       hadConflictRef.current = false
       setVisualDirty(false)
       visualDirtyRef.current = false
-      visualBaselineRef.current = useWorkbenchStore.getState().activeFileContent
+      visualBaselineRef.current = wbStoreApi.getState().activeFileContent
       setEditSession((value) => value + 1)
     }
   }, [saveStatus, isDirty, isVisualEditing])
@@ -665,7 +672,7 @@ export default function WorkbenchCodePreview({
       if (!detail?.relativePath || detail.relativePath !== activeFilePath) return
       setVisualDirty(false)
       visualDirtyRef.current = false
-      visualBaselineRef.current = useWorkbenchStore.getState().activeFileContent
+      visualBaselineRef.current = wbStoreApi.getState().activeFileContent
       setEditSession((value) => value + 1)
       setPreviewReloadKey((value) => value + 1)
     }
@@ -772,7 +779,7 @@ export default function WorkbenchCodePreview({
             if (update.transactions.some((tr) => tr.annotation(externalChange))) return
             if (!hasPendingSyncRef.current) {
               hasPendingSyncRef.current = true
-              useWorkbenchStore.getState().markSourcePendingSync()
+              wbStoreApi.getState().markSourcePendingSync()
             }
             if (pendingSyncTimerRef.current) {
               clearTimeout(pendingSyncTimerRef.current)
@@ -923,7 +930,7 @@ export default function WorkbenchCodePreview({
     visualEditorRef.current?.markSaved()
     setVisualDirty(false)
     visualDirtyRef.current = false
-    visualBaselineRef.current = useWorkbenchStore.getState().activeFileContent
+    visualBaselineRef.current = wbStoreApi.getState().activeFileContent
     return true
   }, [saveActiveFile, saveStatus])
 
@@ -931,16 +938,16 @@ export default function WorkbenchCodePreview({
     async (nextMode: 'render' | 'edit' | 'source' | 'table') => {
       if (nextMode === viewMode || saveStatus === 'saving' || leaveDialogOpen) return
 
-      useWorkbenchStore.getState().flushActiveEditorSync()
+      wbStoreApi.getState().flushActiveEditorSync()
 
       // 进入可视化编辑前先落盘源码改动，避免编辑的是旧磁盘版本。
       if (nextMode === 'edit') {
         if (!isHtmlFile || !activeFileUrl || activeFileOversized) return
-        if (useWorkbenchStore.getState().isDirty) {
+        if (wbStoreApi.getState().isDirty) {
           const saved = await saveActiveFile()
           if (!saved.saved) return
         }
-        visualBaselineRef.current = useWorkbenchStore.getState().activeFileContent
+        visualBaselineRef.current = wbStoreApi.getState().activeFileContent
         setVisualDirty(false)
         visualDirtyRef.current = false
         setViewMode('edit')
@@ -1043,12 +1050,12 @@ export default function WorkbenchCodePreview({
         if (isVisualEditing) {
           if (visualDirty || visualEditorRef.current?.hasChanges()) void handleVisualSave()
         } else {
-          useWorkbenchStore.getState().flushActiveEditorSync()
+          wbStoreApi.getState().flushActiveEditorSync()
           void saveActiveFile()
         }
       } else if ((k === 'f' || k === 'h') && !isVisualEditing && !(isCsvFile && viewMode === 'table')) {
         e.preventDefault()
-        useWorkbenchStore.getState().flushActiveEditorSync()
+        wbStoreApi.getState().flushActiveEditorSync()
         setFindReplaceFocus(k === 'h')
         setFindOpen(true)
       } else if (isHtmlFile && viewMode === 'render') {

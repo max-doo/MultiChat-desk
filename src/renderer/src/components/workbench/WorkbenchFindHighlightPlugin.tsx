@@ -12,8 +12,8 @@ import {
   createCommand,
   type LexicalEditor
 } from 'lexical'
-import { useWorkbenchStore } from '../../store/workbenchStore'
 import { WORKBENCH_REVEAL_NODE_COMMAND } from './workbenchHeadingFold'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 /**
  * 富文本（预览）模式下，把 store.activeFileContent（markdown 原文）中的
@@ -117,6 +117,7 @@ function locate(
 }
 
 export default function WorkbenchFindHighlightPlugin(): null {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -131,7 +132,7 @@ export default function WorkbenchFindHighlightPlugin(): null {
       WORKBENCH_REVEAL_RANGE_COMMAND,
       (payload) => {
         if (!payload) return false
-        const md = useWorkbenchStore.getState().activeFileContent
+        const md = wbStoreApi.getState().activeFileContent
         const anchors = $buildAnchors(md)
         const a = locate(anchors, payload.start)
         const b = locate(anchors, payload.end)

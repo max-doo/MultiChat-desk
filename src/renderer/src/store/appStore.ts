@@ -1,7 +1,13 @@
-import type { ConversationTurn, HistoryItem, SummaryHistoryItem, ProductMode, DisplayMode, DebateTurnRecord, HistoryListItem, SummaryHistoryListItem } from '../../../shared/types/history'
+import type { ConversationTurn, HistoryItem, SummaryHistoryItem, ProductMode, DisplayMode, DebateTurnRecord, HistoryListItem, SummaryHistoryListItem, TurnParticipant } from '../../../shared/types/history'
 export type { ConversationTurn, HistoryItem, SummaryHistoryItem, ProductMode, DisplayMode, DebateTurnRecord } from '../../../shared/types/history'
 import { create } from 'zustand'
 import type { WebviewCardRef, FileUploadData } from '../components/WebviewCard'
+import {
+  decideFreeContinuation,
+  buildFreeTurnSnapshot,
+  mergeFreeTurn,
+  type FreeParticipantSnapshot
+} from '../../../shared/utils/freeUnifiedHistory'
 import synthesizerPrompt from './summary-prompts-defaults/综合最佳.md?raw'
 import criticPrompt from './summary-prompts-defaults/裁判找茬.md?raw'
 import debatePrompt from './summary-prompts-defaults/辩论裁决.md?raw'
@@ -86,6 +92,8 @@ export interface SummarySessionInit {
   snapshotModelIds?: string[]
   /** 预选的总结模板 id（如从辩论模式进入时预选辩论裁决）。总结面板在首次挂载时读取。 */
   presetSummaryMode?: string
+  /** 自由工作台按 paneId 键采集时附带的展示元数据（同模型多开消歧），键与 modelResponses 对齐 */
+  paneMeta?: Record<string, { modelId: string; displayLabel: string }>
 }
 
 // 发送结果类型
@@ -152,16 +160,17 @@ export interface ProductModeConfig {
   hidden: ProductMode[]
 }
 
-export const ALL_PRODUCT_MODES: ProductMode[] = ['multi_ai', 'workbench', 'task_assignment', 'debate']
+export const ALL_PRODUCT_MODES: ProductMode[] = ['multi_ai', 'workbench', 'free_workbench', 'task_assignment', 'debate']
 
 export const DEFAULT_PRODUCT_MODE_CONFIG: ProductModeConfig = {
   order: [...ALL_PRODUCT_MODES],
-  hidden: ['task_assignment', 'debate']
+  hidden: ['multi_ai', 'task_assignment', 'debate']
 }
 
 // 默认显隐配置版本：调整 DEFAULT_PRODUCT_MODE_CONFIG.hidden 时递增，
 // 用于对没有版本标记的存量配置做一次性迁移，且不重复覆盖用户后续的自定义
-const PRODUCT_MODE_CONFIG_SCHEMA_VERSION = 1
+// v2：multi_ai 灰度下线（1.2）——默认入口隐藏，用户仍可在设置中恢复
+const PRODUCT_MODE_CONFIG_SCHEMA_VERSION = 2
 
 // 规范外部读入的配置：补齐缺失模式、过滤未知值、收敛 hidden
 export function normalizeProductModeConfig(raw: unknown): ProductModeConfig {
@@ -185,15 +194,24 @@ export function normalizeProductModeConfig(raw: unknown): ProductModeConfig {
   return { order, hidden }
 }
 
-// 存量用户迁移：从未保存过配置时采用当前默认值；
-// 保存过但显隐仍为默认（hidden 为空）时补上本版默认隐藏的模式；
-// 已自定义过显隐的用户保持原样，避免覆盖其选择
+// 存量用户迁移（版本感知）：
+// - 从未保存过配置：直接采用当前默认值（含 multi_ai 隐藏）；
+// - hidden 为空（视为默认配置跟随者）：补上本版默认隐藏的模式；
+// - 已自定义过显隐的用户：本轮 v2 灰度将其配置中的 multi_ai 追加隐藏一次——
+//   该操作仅随版本迁移执行一次，用户在设置里恢复 multi_ai 后版本号已落 v2，
+//   后续启动不会再覆盖其选择。
 // 注：hidden 为空无法区分「从未自定义」与「曾主动清空」，按产品预期视为默认配置
 function migrateProductModeConfig(raw: unknown): ProductModeConfig {
   if (!raw || typeof raw !== 'object') return normalizeProductModeConfig(DEFAULT_PRODUCT_MODE_CONFIG)
   const config = normalizeProductModeConfig(raw)
-  if (config.hidden.length > 0) return config
-  return normalizeProductModeConfig({ order: config.order, hidden: [...DEFAULT_PRODUCT_MODE_CONFIG.hidden] })
+  if (config.hidden.length === 0) {
+    return normalizeProductModeConfig({ order: config.order, hidden: [...DEFAULT_PRODUCT_MODE_CONFIG.hidden] })
+  }
+  // v2 迁移：存量用户的 multi_ai 入口灰度隐藏（仅一次；task_assignment/debate 用户自选保持原样）
+  if (!config.hidden.includes('multi_ai')) {
+    return normalizeProductModeConfig({ order: config.order, hidden: [...config.hidden, 'multi_ai'] })
+  }
+  return config
 }
 
 interface MonitorState {
@@ -204,6 +222,47 @@ interface MonitorState {
   startTime: number
   productMode?: ProductMode
   isPolling?: boolean
+}
+
+// ── 自由工作台监控通道（Detach-on-Mutate，3.2）──────────────────────────
+// 与 multi_ai 的 slot-N 监控完全隔离：键空间为 paneId，寻址用 webviewRefs[paneId]，
+// 槽位逻辑零改动；二者生命周期互斥（启动一方时兜底冲刷另一方）。
+
+interface FreePaneMonitorState {
+  paneId: string
+  modelId: string
+  displayLabel: string
+  webContentsId: number | null
+  baseline: string
+  sourceUrl: string
+  status: 'pending' | 'streaming' | 'complete' | 'detached' | 'timeout'
+  lastContent: string
+  stableCount: number
+  urlCapturedAt: number | null
+}
+
+interface FreeTurnMonitor {
+  turnId: string
+  userMessage: string
+  timestamp: number
+  panes: Record<string, FreePaneMonitorState>
+}
+
+interface FreeMonitorState {
+  isMonitoring: boolean
+  conversationId: string | null
+  currentTurn: FreeTurnMonitor | null
+  intervalId: ReturnType<typeof setInterval> | null
+  startTime: number
+  isPolling?: boolean
+}
+
+/** sendFreeUnified 的单目标执行结果 */
+export interface FreeSendResult {
+  paneId: string
+  modelId: string
+  success: boolean
+  error?: string
 }
 
 // 应用状态类型
@@ -364,7 +423,52 @@ interface AppState {
   stopMonitoring: () => void
   pollPlatforms: () => Promise<void>
   saveCurrentTurn: (forceFlush?: boolean) => void
+  /** 退出/关闭兜底：强制立即落盘当前轮并等待整条待写队列清空。 */
+  flushAllHistoryMonitoring: () => Promise<void>
   updatePlatformAnswer: (modelId: string, text: string, isComplete?: boolean) => void
+
+  // ── 自由工作台统一发送与 Detach-on-Mutate 无锁历史（free_workbench 专属）──
+  /** 当前自由工作台会话锚点；null 表示下次统一发送开新会话 */
+  freeSessionId: string | null
+  freeMonitor: FreeMonitorState
+  /** 统一发送：向勾选面板发送并开启按 paneId 的独立轮询。forceNew 用于「开启新对话」语义 */
+  sendFreeUnified: (input: {
+    message: string
+    targets: Array<{ paneId: string; modelId: string; displayLabel: string }>
+    forceNew?: boolean
+  }) => Promise<FreeSendResult[]>
+  startFreeMonitoring: (input: {
+    conversationId: string
+    turnId: string
+    userMessage: string
+    snapshots: Array<{
+      paneId: string
+      modelId: string
+      displayLabel: string
+      webContentsId: number | null
+      baseline: string
+      canonicalUrl: string
+    }>
+  }) => void
+  stopFreeMonitoring: (reason?: { timeout?: boolean }) => void
+  pollFreePanes: () => Promise<void>
+  /** 当前 turn 快照落盘（responsesByPane + 兼容镜像 + participants 状态推进），节流向multi_ai对齐 */
+  saveFreeCurrentTurn: (forceFlush?: boolean) => void
+  /** 查询某 paneId 是否正处于采集热区（isStreaming || pendingUrlCapture） */
+  isFreePaneHot: (paneId: string) => boolean
+  /**
+   * 局部抢救脱钩（3.2(2)）：变更前同步冲刷该 pane 已采内容与当下 canonicalUrl，
+   * 随后仅将该 paneId 标记为 detached，其余面板继续采集。
+   * 幂等：不在监控中/已 detached 时安全 no-op。
+   */
+  detachFreePane: (paneId: string) => Promise<void>
+  /** 开启新对话（底部栏）：全量 forceFlush 在途监控后归零会话锚点 */
+  resetFreeConversation: () => Promise<void>
+  /** 按 paneId 采集指定面板的最新回复（SummaryPage/总结链路用） */
+  getFreeResponses: (
+    targets: Array<{ paneId: string; modelId: string }>,
+    options?: { signal?: AbortSignal; timeoutMs?: number }
+  ) => Promise<Record<string, string>>
 
   // 文件上传状态
   isUploading: boolean
@@ -729,28 +833,48 @@ export async function captureResponseTargets(targets: Array<{ slotIndex: number;
 
 // 创建状态存储
 type HistoryWrite = () => Promise<{ success: boolean; error?: string }>
-const pendingHistoryWrites: HistoryWrite[] = []
+interface PendingHistoryWrite {
+  operation: HistoryWrite
+  attempts: number
+}
+const pendingHistoryWrites: PendingHistoryWrite[] = []
 let historySaveTask: Promise<void> | null = null
 async function flushHistoryWrites(): Promise<void> {
   if (historySaveTask) return historySaveTask
   historySaveTask = (async () => {
     while (pendingHistoryWrites.length) {
+      const entry = pendingHistoryWrites[0]
       try {
-        const result = await pendingHistoryWrites[0]()
+        const result = await entry.operation()
         if (!result.success) throw new Error(result.error || '保存历史失败')
         pendingHistoryWrites.shift()
         useAppStore.setState({ historySaveError: null })
       } catch (error) {
-        useAppStore.setState({ historySaveError: error instanceof Error ? error.message : '保存历史失败，请重试' })
-        break
+        const message = error instanceof Error ? error.message : '保存历史失败，请重试'
+        // 单次失败最多原地重试一次；仍失败则丢弃该条目继续后续写入，
+        // 绝不 break 阻塞整条待写队列（退出刷盘链路依赖队列可被掏空）。
+        if (entry.attempts < 1) {
+          entry.attempts += 1
+          continue
+        }
+        pendingHistoryWrites.shift()
+        console.warn('[appStore] 历史写盘失败已跳过该条目:', message)
+        useAppStore.setState({ historySaveError: message })
       }
     }
   })()
   try { await historySaveTask } finally { historySaveTask = null }
 }
 async function writeHistory(operation: HistoryWrite): Promise<void> {
-  pendingHistoryWrites.push(operation)
+  pendingHistoryWrites.push({ operation, attempts: 0 })
   await flushHistoryWrites()
+}
+/** 等待待写队列彻底清空（含在途任务收尾后新入队的条目）。 */
+async function waitForHistoryWritesIdle(): Promise<void> {
+  while (pendingHistoryWrites.length || historySaveTask) {
+    if (historySaveTask) await historySaveTask.catch(() => undefined)
+    else await flushHistoryWrites().catch(() => undefined)
+  }
 }
 let offHistoryChanged: (() => void) | undefined
 let historyListRevision = 0
@@ -1032,61 +1156,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().activeWebviewTimes.set(modelId, Date.now())
   },
   enforceWebviewCapacity: async () => {
-    const state = get()
-    // 活动任务判断：发送中、抓取监控中、辩论运行中、上传文件进行中
-    const isTaskRunning =
-      state.isSending ||
-      !!state.monitor?.isMonitoring ||
-      state.debateState?.phase === 'running' ||
-      state.isUploading
-
-    if (isTaskRunning) {
-      console.log('[appStore] 活动任务运行中，不执行容量强制淘汰')
-      return
-    }
-
-    // 收集当前所有处于激活（非休眠）状态的模型 Webview
-    const activeRefs = new Map<string, WebviewCardRef>()
-    for (const [key, ref] of state.webviewRefs.entries()) {
-      // 排除 'slot-' 前缀的 ref，以防跟具体的 modelId ref 重复计算
-      if (key.startsWith('slot-')) continue
-      if (ref && typeof ref.isHibernated === 'function' && !ref.isHibernated()) {
-        activeRefs.set(key, ref)
-      }
-    }
-
-    // 如果存活总数没有超过 8 个，不需要淘汰
-    if (activeRefs.size <= 8) return
-
-    // 挑选淘汰候选人
-    // 必须豁免：当前在 activeModels 中且主窗口处于可见状态的模型。
-    const candidates: { modelId: string; ref: WebviewCardRef; activeTime: number }[] = []
-
-    for (const [modelId, ref] of activeRefs.entries()) {
-      const isExempt = state.isMainWindowVisible && state.activeModels.some(m => m.id === modelId)
-      if (isExempt) {
-        continue
-      }
-      const activeTime = state.activeWebviewTimes.get(modelId) || 0
-      candidates.push({ modelId, ref, activeTime })
-    }
-
-    if (candidates.length === 0) return
-
-    // 按活跃时间戳升序排序（最久未活跃排第一）
-    candidates.sort((a, b) => a.activeTime - b.activeTime)
-
-    // 淘汰最老的一个
-    const toEvict = candidates[0]
-    console.log(`[appStore] Webview 存活数 (${activeRefs.size}) 超过 8 个，强制淘汰最久未活跃 Webview: ${toEvict.modelId} (最后活跃时间戳: ${toEvict.activeTime})`)
-    
-    const result = await toEvict.ref.suspend()
-    if (result.success) {
-      state.activeWebviewTimes.delete(toEvict.modelId)
-      console.log(`[appStore] 强制淘汰成功: ${toEvict.modelId}`)
-    } else {
-      console.warn(`[appStore] 强制淘汰失败: ${toEvict.modelId}`, result.error)
-    }
+    // 配额裁决统一收口 WebviewResourceGovernor（7.1：全应用软上限 6/硬上限 8 配额池）。
+    // Governor 内部保留本函数原有语义：活动任务期间不动、豁免主窗口 activeModels 与
+    // free 采集热区、按 LRU 淘汰非豁免单位——multi_ai 场景行为不变。
+    const { enforceCapacity } = await import('../services/webviewResourceGovernor')
+    await enforceCapacity()
   },
   registerWebviewRef: (id, ref) => get().webviewRefs.set(id, ref),
   unregisterWebviewRef: (id, ref) => {
@@ -1186,7 +1260,24 @@ export const useAppStore = create<AppState>((set, get) => ({
   recordConversationTurn: async (conversationId, turn) => {
     const item = get().history.find(history => history.id === conversationId)
     if (!item) return
-    const turns = item.turns.some(old => old.turnId === turn.turnId) ? item.turns.map(old => old.turnId === turn.turnId ? { ...old, ...turn, responses: { ...old.responses, ...turn.responses } } : old) : [...item.turns, turn]
+    const turns = item.turns.some(old => old.turnId === turn.turnId)
+      ? item.turns.map(old => {
+          if (old.turnId !== turn.turnId) return old
+          const mergedByPane =
+            old.responsesByPane || turn.responsesByPane
+              ? { ...(old.responsesByPane ?? {}), ...(turn.responsesByPane ?? {}) }
+              : undefined
+          const participantMap = new Map((old.participants ?? []).map(p => [p.paneId, p]))
+          for (const participant of turn.participants ?? []) participantMap.set(participant.paneId, participant)
+          return {
+            ...old,
+            ...turn,
+            responses: { ...old.responses, ...turn.responses },
+            ...(mergedByPane ? { responsesByPane: mergedByPane } : {}),
+            ...(turn.participants ? { participants: [...participantMap.values()] } : {})
+          }
+        })
+      : [...item.turns, turn]
     set(state => ({ history: state.history.map(old => old.id === conversationId ? { ...old, turns, updatedAt: Date.now() } : old) }))
     await writeHistory(() => window.api.historyUpdate('conversation', conversationId, { turns: [turn] }))
   },
@@ -1311,6 +1402,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       : getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
     if (state.activeModels.length === 0) state.setActiveModels(targetModels)
     get().stopMonitoring()
+    // 与 free 通道互斥：模式切换后残留的 free 轮询必须收口，
+    // 避免两套键空间的采集器同时活着写历史。
+    get().stopFreeMonitoring()
     const targets = await captureResponseTargets(targetModels.map((model, slotIndex) => ({ modelId: model.id, slotIndex })))
     const results: SendResult[] = []
     const sendPromises = targetModels.map(async (model, index) => {
@@ -1471,12 +1565,48 @@ export const useAppStore = create<AppState>((set, get) => ({
     const state = get()
     const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = state
     const responses: Record<string, string> = {}
+    const timeoutMs = options?.timeoutMs ?? 10000
+    const signal = options?.signal
+
+    // free_workbench 模式：按 paneId 键采集（3.2(4).2 契约）。
+    // freeWorkbenchStore 反向 import appStore，存在循环依赖，走 dev 钩子间接取状态。
+    if (productMode === 'free_workbench') {
+      const fwStore = (window as unknown as {
+        __freeWorkbenchStore?: { getState: () => { panes: Record<string, { type: string }> } }
+      }).__freeWorkbenchStore
+      const panes = fwStore?.getState().panes ?? {}
+      const paneIds = Object.keys(panes).filter((id) => panes[id]?.type === 'ai')
+      await Promise.all(
+        paneIds.map(async (paneId) => {
+          if (signal?.aborted) return
+          const ref = get().webviewRefs.get(paneId)
+          if (!ref) return
+          try {
+            const response = await Promise.race([
+              ref.getLatestResponse().catch(() => ''),
+              new Promise<string>((resolve) => {
+                const timer = setTimeout(() => resolve(''), timeoutMs)
+                if (signal) {
+                  signal.addEventListener('abort', () => {
+                    clearTimeout(timer)
+                    resolve('')
+                  }, { once: true })
+                }
+              })
+            ])
+            if (!signal?.aborted && response && response.trim()) responses[paneId] = response
+          } catch {
+            // 单面板失败不影响其他面板
+          }
+        })
+      )
+      return responses
+    }
+
     const isSessionActive = !state.isNewSession || state.textInserted
     const targetModels = isSessionActive && state.activeModels.length > 0
       ? state.activeModels
       : getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
-    const timeoutMs = options?.timeoutMs ?? 10000
-    const signal = options?.signal
 
     await Promise.all(
       targetModels.map(async (model) => {
@@ -1928,6 +2058,417 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  flushAllHistoryMonitoring: async () => {
+    get().saveCurrentTurn(true)
+    get().saveFreeCurrentTurn(true)
+    await waitForHistoryWritesIdle()
+  },
+
+  // ── 自由工作台统一发送与 Detach-on-Mutate 无锁历史实现 ──────────────
+  freeSessionId: null,
+  freeMonitor: {
+    isMonitoring: false,
+    conversationId: null,
+    currentTurn: null,
+    intervalId: null,
+    startTime: 0
+  },
+
+  sendFreeUnified: async ({ message, targets, forceNew }) => {
+    const state = get()
+    // 新轮开始前兜底冲刷两条通道的在途采集（multi_ai 与 free 生命周期互斥）
+    state.stopMonitoring()
+    state.stopFreeMonitoring()
+    // LRU 活跃打点（Governor 配额裁决依据）：发送即最近活跃
+    const sendNow = Date.now()
+    for (const target of targets) {
+      state.activeWebviewTimes.set(target.paneId, sendNow)
+    }
+
+    // 快照：paneId + webContentsId + modelId + canonicalUrl + baseline（3.2）
+    const snapshots: FreeParticipantSnapshot[] = await Promise.all(
+      targets.map(async (target) => {
+        const ref = get().webviewRefs.get(target.paneId)
+        const webContentsId = ref?.getWebContentsId() ?? null
+        const baseline = ref ? await readPassiveResponse(ref) : ''
+        const url = ref?.getCurrentUrl() || ''
+        return {
+          paneId: target.paneId,
+          modelId: target.modelId,
+          displayLabel: target.displayLabel,
+          webContentsId,
+          baseline,
+          canonicalUrl: isSavableSessionUrl(target.modelId, url)
+            ? canonicalConversationUrl(target.modelId, url)
+            : ''
+        }
+      })
+    )
+
+    // Auto-Append vs Auto-Fork 判定（3.2(3)）
+    const currentSessionId = get().freeSessionId
+    const lastItem = currentSessionId
+      ? get().history.find((h) => h.id === currentSessionId) ?? null
+      : null
+    const lastTurn = lastItem?.turns?.[lastItem.turns.length - 1]
+    const decision = decideFreeContinuation({
+      freeSessionId: currentSessionId,
+      forceNew: Boolean(forceNew),
+      snapshots,
+      lastTurnParticipants: lastTurn?.participants
+    })
+
+    const results: FreeSendResult[] = await Promise.all(
+      targets.map(async (target) => {
+        const ref = get().webviewRefs.get(target.paneId)
+        if (!ref) return { paneId: target.paneId, modelId: target.modelId, success: false, error: '面板 Webview 未就绪' }
+        try {
+          const result = await ref.sendMessage(message)
+          return { paneId: target.paneId, modelId: target.modelId, success: result.success, error: result.error }
+        } catch (error) {
+          return { paneId: target.paneId, modelId: target.modelId, success: false, error: String(error) }
+        }
+      })
+    )
+
+    const successSnapshots = snapshots.filter((snap) =>
+      results.some((r) => r.paneId === snap.paneId && r.success)
+    )
+    if (successSnapshots.length === 0) return results
+
+    // 会话头部：fork 新建 HistoryItem，append 复用当前 freeSessionId
+    let conversationId: string
+    if (decision.kind === 'fork') {
+      conversationId = crypto.randomUUID()
+      const newItem: HistoryItem = {
+        id: conversationId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        models: Array.from(new Set(targets.map((t) => t.modelId))),
+        title: message.slice(0, 48),
+        turns: [],
+        urls: {},
+        productMode: 'free_workbench'
+      }
+      await get().addHistory(newItem)
+    } else {
+      conversationId = currentSessionId!
+    }
+    set({ freeSessionId: conversationId })
+
+    // 首轮问题先落盘：participants 全量 pending，回复为空
+    const turnId = `${conversationId}-${crypto.randomUUID()}`
+    const initialParticipants: TurnParticipant[] = successSnapshots.map((snap) => ({
+      paneId: snap.paneId,
+      modelId: snap.modelId,
+      displayLabel: snap.displayLabel,
+      ...(snap.canonicalUrl ? { sourceUrl: snap.canonicalUrl } : {}),
+      status: 'pending'
+    }))
+    await get().recordConversationTurn(conversationId, {
+      turnId,
+      userMessage: message,
+      timestamp: Date.now(),
+      participants: initialParticipants,
+      responsesByPane: {},
+      responses: {}
+    })
+
+    get().startFreeMonitoring({
+      conversationId,
+      turnId,
+      userMessage: message,
+      snapshots: successSnapshots
+    })
+    return results
+  },
+
+  startFreeMonitoring: ({ conversationId, turnId, userMessage, snapshots }) => {
+    if (get().freeMonitor.intervalId) get().stopFreeMonitoring()
+
+    const panes: Record<string, FreePaneMonitorState> = {}
+    for (const snap of snapshots) {
+      panes[snap.paneId] = {
+        paneId: snap.paneId,
+        modelId: snap.modelId,
+        displayLabel: snap.displayLabel,
+        webContentsId: snap.webContentsId,
+        baseline: snap.baseline,
+        sourceUrl: snap.canonicalUrl,
+        status: 'pending',
+        lastContent: '',
+        stableCount: 0,
+        urlCapturedAt: snap.canonicalUrl ? Date.now() : null
+      }
+    }
+
+    const intervalId = setInterval(() => {
+      void get().pollFreePanes()
+    }, MONITOR_CONFIG.pollIntervalMs)
+
+    set({
+      freeMonitor: {
+        isMonitoring: true,
+        conversationId,
+        currentTurn: { turnId, userMessage, timestamp: Date.now(), panes },
+        intervalId,
+        startTime: Date.now()
+      }
+    })
+  },
+
+  stopFreeMonitoring: (reason) => {
+    const { freeMonitor } = get()
+    if (freeMonitor.intervalId) clearInterval(freeMonitor.intervalId)
+    // 超时收尾：未完成且未脱钩的 pane 标记 timeout，终态随兜底写盘落库
+    if (reason?.timeout && freeMonitor.currentTurn) {
+      for (const pane of Object.values(freeMonitor.currentTurn.panes)) {
+        if (pane.status === 'pending' || pane.status === 'streaming') pane.status = 'timeout'
+      }
+    }
+    get().saveFreeCurrentTurn(true)
+    set({
+      freeMonitor: {
+        isMonitoring: false,
+        conversationId: null,
+        currentTurn: null,
+        intervalId: null,
+        startTime: 0
+      }
+    })
+  },
+
+  pollFreePanes: async () => {
+    const { freeMonitor } = get()
+    if (!freeMonitor.isMonitoring || !freeMonitor.currentTurn || freeMonitor.isPolling) return
+
+    // 5 分钟超时统一收口到 stopFreeMonitoring（内部兜底写）
+    if (Date.now() - freeMonitor.startTime > MONITOR_CONFIG.maxMonitorDurationMs) {
+      get().stopFreeMonitoring({ timeout: true })
+      return
+    }
+
+    const monitor = freeMonitor
+    const isCurrent = (): boolean => get().freeMonitor === monitor
+    monitor.isPolling = true
+    let anyChanged = false
+    const urls: Record<string, string> = {}
+
+    try {
+      for (const pane of Object.values(monitor.currentTurn!.panes)) {
+        if (pane.status === 'complete' || pane.status === 'detached' || pane.status === 'timeout') continue
+        const ref = get().webviewRefs.get(pane.paneId)
+        const wcMismatch =
+          !ref || pane.webContentsId === null || ref.getWebContentsId() !== pane.webContentsId
+        const matchesSource = (): boolean =>
+          !wcMismatch &&
+          (!pane.sourceUrl || canonicalConversationUrl(pane.modelId, ref!.getCurrentUrl()) === pane.sourceUrl)
+        // webview 重挂载/模型切换/关闭面板：webContentsId 变化或 ref 注销 → 局部脱钩。
+        // 已采内容保留（上一 tick 已节流落盘），本 pane 标 detached，其余继续。
+        if (wcMismatch || !matchesSource()) {
+          pane.status = 'detached'
+          anyChanged = true
+          continue
+        }
+        try {
+          const content = await readPassiveResponse(ref!)
+          if (!isCurrent()) return
+          if (!matchesSource()) {
+            pane.status = 'detached'
+            anyChanged = true
+            continue
+          }
+          // 机会式 canonicalUrl 捕获：首轮发送后 SPA 才会跳转出可保存会话地址；
+          // 异步回写前已用 paneId + webContentsId 校验，切模型/重挂载不会再污染（3.2(2)）
+          const url = ref!.getCurrentUrl()
+          if (!pane.sourceUrl && isSavableSessionUrl(pane.modelId, url)) {
+            pane.sourceUrl = canonicalConversationUrl(pane.modelId, url)
+            pane.urlCapturedAt = Date.now()
+            anyChanged = true
+          }
+          if (pane.sourceUrl && isSavableSessionUrl(pane.modelId, url)) {
+            const canonical = canonicalConversationUrl(pane.modelId, url)
+            const savedUrls = get().history.find((item) => item.id === monitor.conversationId)?.urls
+            if (canonical && savedUrls?.[pane.paneId] !== canonical) {
+              urls[pane.paneId] = canonical
+              urls[pane.modelId] ??= canonical
+            }
+          }
+          // 空值=页面尚未产出/读取失败：不覆盖已采内容、不累计稳定次数
+          if (!content || content === pane.baseline) {
+            pane.stableCount = 0
+            continue
+          }
+          // !isSavableSessionUrl 平台（如豆包 /chat 静态路径）无法靠 URL 侦测"新对话"：
+          // 采集期间内容应单调增长；若显著塌缩（用户点了新对话/切了会话），
+          // 判定该 pane 已离开本轮会话 → 局部脱钩，防串话（最小充分启发式，3.2(3)）。
+          if (
+            !pane.sourceUrl &&
+            pane.lastContent.length >= 200 &&
+            content.length < pane.lastContent.length * 0.8
+          ) {
+            pane.status = 'detached'
+            anyChanged = true
+            continue
+          }
+          if (pane.status === 'pending') {
+            pane.status = 'streaming'
+            anyChanged = true
+          }
+          if (content !== pane.lastContent) {
+            pane.lastContent = content
+            pane.stableCount = 0
+            anyChanged = true
+          } else if (++pane.stableCount >= MONITOR_CONFIG.stableThreshold) {
+            pane.status = 'complete'
+            anyChanged = true
+          }
+        } catch {
+          pane.stableCount = 0
+        }
+      }
+      if (!isCurrent()) return
+      if (Object.keys(urls).length && monitor.conversationId) {
+        void get().updateHistory(monitor.conversationId, { urls })
+      }
+      if (anyChanged) get().saveFreeCurrentTurn()
+      const allSettled = Object.values(monitor.currentTurn!.panes).every(
+        (pane) => pane.status === 'complete' || pane.status === 'detached' || pane.status === 'timeout'
+      )
+      if (allSettled) get().stopFreeMonitoring()
+    } finally {
+      monitor.isPolling = false
+    }
+  },
+
+  saveFreeCurrentTurn: (forceFlush) => {
+    const { freeMonitor, history } = get()
+    if (!freeMonitor.currentTurn || !freeMonitor.conversationId) return
+    const { conversationId, currentTurn } = freeMonitor
+    const historyItem = history.find((h) => h.id === conversationId)
+    if (!historyItem) return
+
+    const participants: TurnParticipant[] = Object.values(currentTurn.panes).map((pane) => ({
+      paneId: pane.paneId,
+      modelId: pane.modelId,
+      displayLabel: pane.displayLabel,
+      ...(pane.sourceUrl ? { sourceUrl: pane.sourceUrl } : {}),
+      status: pane.status
+    }))
+    const responsesByPane: Record<string, string> = {}
+    for (const pane of Object.values(currentTurn.panes)) {
+      if (pane.lastContent) responsesByPane[pane.paneId] = pane.lastContent
+    }
+
+    const patch = buildFreeTurnSnapshot({
+      turnId: currentTurn.turnId,
+      userMessage: currentTurn.userMessage,
+      timestamp: currentTurn.timestamp,
+      participants,
+      responsesByPane
+    })
+
+    const existingIndex = historyItem.turns.findIndex((t) => t.turnId === currentTurn.turnId)
+    const turn =
+      existingIndex >= 0 ? mergeFreeTurn(historyItem.turns[existingIndex], patch) : patch
+    const newTurns =
+      existingIndex >= 0
+        ? historyItem.turns.map((t, i) => (i === existingIndex ? turn : t))
+        : [...historyItem.turns, turn]
+    const updatedItem: HistoryItem = { ...historyItem, turns: newTurns, updatedAt: Date.now() }
+    set({ history: history.map((h) => (h.id === conversationId ? updatedItem : h)) })
+
+    const now = Date.now()
+    const shouldPersist = forceFlush || now - historyPersistLastTs >= HISTORY_PERSIST_MIN_INTERVAL
+    if (shouldPersist) {
+      void writeHistory(() =>
+        window.api.historyUpdate('conversation', conversationId, { turns: [turn] })
+      )
+      historyPersistLastTs = now
+    }
+  },
+
+  isFreePaneHot: (paneId) => {
+    const pane = get().freeMonitor.currentTurn?.panes[paneId]
+    if (!pane) return false
+    // 热区 = 流式采集中，或尚在等待首轮 canonicalUrl 捕获（pending）
+    return pane.status === 'streaming' || pane.status === 'pending'
+  },
+
+  detachFreePane: async (paneId) => {
+    const monitor = get().freeMonitor
+    const pane = monitor.currentTurn?.panes[paneId]
+    if (!pane || pane.status === 'detached' || pane.status === 'complete' || pane.status === 'timeout') return
+
+    // 变更前抢救：尽力再读一次当前内容与当下 canonicalUrl，立即落盘
+    const ref = get().webviewRefs.get(paneId)
+    if (ref && pane.webContentsId !== null && ref.getWebContentsId() === pane.webContentsId) {
+      try {
+        const content = await readPassiveResponse(ref, 4000)
+        if (content && content !== pane.baseline && content.length >= pane.lastContent.length) {
+          pane.lastContent = content
+        }
+      } catch {
+        // 读取失败保留已有采集
+      }
+      const url = ref.getCurrentUrl()
+      if (!pane.sourceUrl && isSavableSessionUrl(pane.modelId, url)) {
+        pane.sourceUrl = canonicalConversationUrl(pane.modelId, url)
+      }
+    }
+    pane.status = 'detached'
+    get().saveFreeCurrentTurn(true)
+
+    // 抢救后若全部面板已定终态，整个监控收尾
+    const turn = get().freeMonitor.currentTurn
+    if (
+      turn &&
+      Object.values(turn.panes).every(
+        (p) => p.status === 'complete' || p.status === 'detached' || p.status === 'timeout'
+      )
+    ) {
+      get().stopFreeMonitoring()
+    }
+  },
+
+  resetFreeConversation: async () => {
+    // 开启新对话：先对在途监控全量 forceFlush，再归零会话锚点（3.2(3) Auto-Fork 第一条）
+    get().stopFreeMonitoring()
+    await waitForHistoryWritesIdle().catch(() => undefined)
+    set({ freeSessionId: null })
+  },
+
+  getFreeResponses: async (targets, options) => {
+    const responses: Record<string, string> = {}
+    const timeoutMs = options?.timeoutMs ?? 10000
+    const signal = options?.signal
+    await Promise.all(
+      targets.map(async ({ paneId }) => {
+        if (signal?.aborted) return
+        const ref = get().webviewRefs.get(paneId)
+        if (!ref) return
+        try {
+          const response = await Promise.race([
+            ref.getLatestResponse().catch(() => ''),
+            new Promise<string>((resolve) => {
+              const timer = setTimeout(() => resolve(''), timeoutMs)
+              if (signal) {
+                signal.addEventListener('abort', () => {
+                  clearTimeout(timer)
+                  resolve('')
+                }, { once: true })
+              }
+            })
+          ])
+          if (!signal?.aborted && response && response.trim()) responses[paneId] = response
+        } catch {
+          // 单面板失败不影响其他面板
+        }
+      })
+    )
+    return responses
+  },
+
   registerDiagnosticsRelay: () => {
     const offProbe = window.api.onDiagnosticsProbeRequest(async ({ reqId, modelId, type, options }) => {
       const { webviewRefs } = get()
@@ -2149,6 +2690,11 @@ export async function initializeStore(): Promise<void> {
 // 跨窗口状态同步
 let isApplyingRemote = false
 if (typeof window !== 'undefined') {
+  // 开发态调试/验收钩子：与 __freeWorkbenchStore 同款，CDP 裸 import 会拿到幻影副本，
+  // 行为验证必须经应用真实加载的同一实例。生产构建静态替换后剔除。
+  if (import.meta.env.DEV) {
+    (window as unknown as { __appStore?: typeof useAppStore }).__appStore = useAppStore
+  }
   useAppStore.subscribe((state, prevState) => {
     if (isApplyingRemote) return
     if (!window.api?.stateSync) return

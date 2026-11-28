@@ -136,6 +136,7 @@ import {
   scanMarkdownSourceBlocks,
   type WorkbenchSourceState
 } from './markdownSourceMap'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 export { parseMarkdownWithFrontmatter }
 
@@ -703,6 +704,7 @@ const SYNC_DEBOUNCE_MS = 250
  */
 export default function MarkdownSyncPlugin(): null {
   const [editor] = useLexicalComposerContext()
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
   const updateActiveContent = useWorkbenchStore((s) => s.updateActiveContent)
@@ -899,7 +901,7 @@ export default function MarkdownSyncPlugin(): null {
       })
       if (upserted.conflict.length) {
         // 普通笔记里已有同名属性时保住用户值，只提示未自动关联来源。
-        useWorkbenchStore.setState({
+        wbStoreApi.setState({
           error: '当前文档已有来源属性，已保留原值，未自动关联本次来源'
         })
         pendingFrontmatterRef.current = undefined
@@ -999,7 +1001,7 @@ export default function MarkdownSyncPlugin(): null {
       requestAnimationFrame(() => {
         window.dispatchEvent(
           new CustomEvent('workbench:markdown-imported', {
-            detail: { workspaceRoot: useWorkbenchStore.getState().workspacePath, relativePath: activeFilePath }
+            detail: { workspaceRoot: wbStoreApi.getState().workspacePath, relativePath: activeFilePath }
           })
         )
       })
@@ -1030,8 +1032,8 @@ export default function MarkdownSyncPlugin(): null {
         updateActiveContent(fullMarkdown)
       } else if (!wasDirtyBeforePendingRef.current) {
         // 本次 update 未产生实际源码变化（如对齐、表宽、撤销回原状），恢复干净态
-        if (useWorkbenchStore.getState().isDirty) {
-          useWorkbenchStore.setState({ isDirty: false })
+        if (wbStoreApi.getState().isDirty) {
+          wbStoreApi.setState({ isDirty: false })
         }
       }
     }
@@ -1052,9 +1054,9 @@ export default function MarkdownSyncPlugin(): null {
         if (!sourceState) return
 
         if (!hasPendingSyncRef.current) {
-          wasDirtyBeforePendingRef.current = useWorkbenchStore.getState().isDirty
+          wasDirtyBeforePendingRef.current = wbStoreApi.getState().isDirty
           hasPendingSyncRef.current = true
-          useWorkbenchStore.getState().markMarkdownPendingSync()
+          wbStoreApi.getState().markMarkdownPendingSync()
         }
 
         collectDirtyTopLevelBlocks(

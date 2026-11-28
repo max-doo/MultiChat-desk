@@ -1,0 +1,62 @@
+// 自由工作台面板共享常量与展示元数据
+import type { FreePaneState, FreePaneType } from '../../../../shared/types/freeWorkbench'
+import type { AppIconName } from '../icons/AppIcon'
+import { useAppStore } from '../../store/appStore'
+
+/** 分割条占位宽度（px），与 computeLayoutRects 的 gap 参数一致 */
+export const FREE_LAYOUT_GAP = 12
+
+/** 布局缩略图内部间隙（% 单位，对应 100×100 虚拟坐标系） */
+export const FREE_THUMB_GAP = 4
+
+export interface FreePaneTypeMeta {
+  label: string
+  icon: AppIconName
+  iconClass: string
+  badgeClass: string
+}
+
+export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
+  empty: {
+    label: '待选',
+    icon: 'add',
+    iconClass: 'bg-gray-100 text-gray-500',
+    badgeClass: 'bg-gray-100 text-gray-500'
+  },
+  ai: {
+    label: 'AI',
+    icon: 'auto_awesome',
+    iconClass: 'bg-blue-50 text-primary',
+    badgeClass: 'bg-blue-50 text-primary'
+  },
+  agent: {
+    label: 'Agent',
+    icon: 'smart_toy',
+    iconClass: 'bg-indigo-50 text-indigo-600',
+    badgeClass: 'bg-indigo-50 text-indigo-700'
+  },
+  file: {
+    label: '文件',
+    icon: 'description',
+    iconClass: 'bg-amber-50 text-amber-600',
+    badgeClass: 'bg-amber-50 text-amber-700'
+  },
+  web: {
+    label: '网页',
+    icon: 'public',
+    iconClass: 'bg-violet-50 text-violet-600',
+    badgeClass: 'bg-violet-50 text-violet-700'
+  }
+}
+
+/** 面板展示名：布局管理浮层缩略块与确认弹窗共用 */
+export function getFreePaneTitle(pane: FreePaneState): string {
+  if (pane.type === 'empty') return '空面板'
+  if (pane.type === 'ai') {
+    const model = useAppStore.getState().models.find((m) => m.id === pane.modelId)
+    return model?.name || pane.modelId
+  }
+  if (pane.type === 'agent') return '本地 Agent'
+  if (pane.type === 'file') return '文件工作区'
+  return '网页面板'
+}

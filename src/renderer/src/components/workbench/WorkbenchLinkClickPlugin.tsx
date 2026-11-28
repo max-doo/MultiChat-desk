@@ -1,11 +1,11 @@
 import { useEffect } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $getSelection, $isRangeSelection } from 'lexical'
-import { useWorkbenchStore } from '../../store/workbenchStore'
 import {
   isWorkbenchLocalFileLink,
   resolveWorkbenchLocalFileLink
 } from './workbenchLinks'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 /**
  * 工作台链接点击规则：
@@ -13,6 +13,7 @@ import {
  * - 只读状态：普通点击直接打开链接。
  */
 export default function WorkbenchLinkClickPlugin(): null {
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -76,7 +77,7 @@ export default function WorkbenchLinkClickPlugin(): null {
       if (!shouldOpen) return
 
       if (isWorkbenchLocalFileLink(href)) {
-        const state = useWorkbenchStore.getState()
+        const state = wbStoreApi.getState()
         const localTarget = resolveWorkbenchLocalFileLink(href, state.activeFilePath)
         if (localTarget) {
           void state.openFile(localTarget, { keepActiveOnMissing: true })
