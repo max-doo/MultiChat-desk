@@ -416,6 +416,23 @@ function defaultProtectedRoots(): string[] {
   return roots.filter((root): root is string => !!root).map((root) => resolve(root))
 }
 
+/**
+ * OS installation roots that are write-protected but readable in principle.
+ * Membership in these roots only hard-denies WRITE candidates — a read of
+ * `C:\Windows\System32\drivers\etc\hosts` or executing a binary under
+ * `C:\Program Files` is ordinary activity, not "access to a protected
+ * directory". Credential-shaped content is covered separately by
+ * `~/.ssh`/`~/.pi/agent` (fully protected) and the sensitive-file check.
+ */
+function defaultSystemWriteProtectedRoots(): string[] {
+  const roots = [
+    process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows',
+    process.env.ProgramFiles,
+    process.env['ProgramFiles(x86)']
+  ]
+  return roots.filter((root): root is string => !!root).map((root) => resolve(root))
+}
+
 function lookupEnvVar(name: string): string | undefined {
   const lower = name.toLowerCase()
   for (const [k, v] of Object.entries(process.env)) {
@@ -614,17 +631,37 @@ function commandPathArguments(executable: string | undefined, args: readonly str
     return gated?.pathArgs ?? []
   }
   // Only tokens that are actually file-shaped or credential-shaped reach the
-  // boundary check.
-  const positional = args.filter(
-    (arg) =>
-      arg !== '--' &&
-      !arg.startsWith('-') &&
-      !/^[a-z][a-z0-9+.-]*:\/\//i.test(arg) &&
-      !isNonFilePsDrive(arg) &&
-      !/^[A-Za-z_][A-Za-z0-9_]*:$/.test(arg) &&
-      !/^[{}|;]/.test(arg) &&
-      looksLikeInspectablePath(arg, isSensitiveFilePath)
-  )
+  // boundary check. Invocation-position tokens are skipped: after `&` or a
+  // statement separator (`;`, `|`, `&&`, `||`) the next token is the command
+  // BEING RUN, not a file access target. Treating it as one hard-denied
+  // benign invocations such as `& "C:\Program Files\...\chrome.exe"` because
+  // the executable lives under a protected root, even though nothing is read
+  // from or written to that path.
+  const positional: string[] = []
+  let skipNext = false
+  for (const arg of args) {
+    if (arg === '--') continue
+    if (skipNext) {
+      skipNext = false
+      continue
+    }
+    if (arg === '&' || arg === ';' || arg === '|' || arg === '&&' || arg === '||') {
+      skipNext = true
+      continue
+    }
+    if (arg.startsWith('-')) continue
+    if (arg.endsWith(';')) skipNext = true
+    if (
+      /^[a-z][a-z0-9+.-]*:\/\//i.test(arg) ||
+      isNonFilePsDrive(arg) ||
+      /^[A-Za-z_][A-Za-z0-9_]*:$/.test(arg) ||
+      /^[{}|;]/.test(arg) ||
+      !looksLikeInspectablePath(arg, isSensitiveFilePath)
+    ) {
+      continue
+    }
+    positional.push(arg)
+  }
   return positional
 }
 
@@ -992,6 +1029,13 @@ export function decidePermission(
   const realPosixWriteProtected = defaultPosixWriteProtectedRoots()
     .map((root) => canonicalExistingPath(resolve(root)))
     .filter((root): root is string => !!root)
+  const realSystemWriteProtected = defaultSystemWriteProtectedRoots()
+    .map((root) => canonicalExistingPath(resolve(root)))
+    .filter((root): root is string => !!root)
+  const systemWriteProtectedKeys = new Set(realSystemWriteProtected.map((root) => comparePath(root)))
+  const realFullyProtected = [...protectedList]
+    .map((root) => canonicalExistingPath(resolve(root)))
+    .filter((root): root is string => !!root && !systemWriteProtectedKeys.has(comparePath(root)))
 
   const cdInspectionSet = new Set<PathInspection>(cdInspections)
   const isWriteCandidate = (p: PathInspection): boolean => {
@@ -1025,6 +1069,19 @@ export function decidePermission(
         persistenceWrite = true
       }
       writePathSet.add(next)
+    }
+    // Windows/Program Files roots are write-protected only: a path that is not
+    // a write candidate (a read operand, an invoked executable, a scanned
+    // literal) must not be hard-denied merely for existing under them. Fully
+    // protected roots (credential dirs, caller-supplied extras) are unaffected.
+    if (
+      !writePathSet.has(next) &&
+      next.boundary === 'protected' &&
+      next.normalized &&
+      realSystemWriteProtected.some((root) => isWithin(root, next.normalized!)) &&
+      !realFullyProtected.some((root) => isWithin(root, next.normalized!))
+    ) {
+      next = { ...next, boundary: 'outside' as const }
     }
     return next
   })
