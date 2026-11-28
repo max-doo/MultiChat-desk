@@ -132,6 +132,35 @@ export interface ActiveSessionEntry {
   pendingRawUserInputs?: PendingRawUserInput[]
   /** User message entryId -> original raw prompt text before skill expansion. */
   rawUserInputByEntryId?: Map<string, string>
+  /** toolCallId -> 持有写锁的 cwd（跨会话写锁按 normalizePath(cwd) 粒度）。 */
+  leaseByToolCall?: Map<string, string>
+  /** 手动压缩请求已排队：等待当前 run 在 agent_settled 边界结束后执行。 */
+  pendingManualCompact?: { instructions?: string }
+  /** 压缩执行期间到达的用户消息，compaction_end 后按序补发。 */
+  pendingCompactionPrompts?: PendingCompactionPrompt[]
+  /** 压缩后补发队列正在投递中（避免重入）。 */
+  compactionPromptsDraining?: boolean
+  /** 正在 prompt() 管线中、尚未确认进入运行态的投递计数。
+   *  pi 的 isIdle 看不见 preflight 窗口，flush 压缩前必须一并复查。 */
+  promptIngress?: number
+  /** 会话执行相位：llm = LLM 流式生成中；tools = 工具执行中；
+   *  settling = 回合间窗口（prepareRequest/压缩前/beforeSettle/重试退避等）。
+   *  相位决定追加输入走中断式 steer 还是内核边界注入。 */
+  agentPhase?: 'llm' | 'tools' | 'settling'
+  /** 当前正在流式生成的 assistant 消息已产出的可见文本（中断打捞用）。 */
+  latestPartialText?: string
+  /** 与内核 steering/followUp 队列按位镜像的影子队列：
+   *  内核队列只存文本，图片附件需在 abort 恢复/单条撤回时找回。 */
+  queuedShadowSteer?: QueuedShadowMessage[]
+  queuedShadowFollowUp?: QueuedShadowMessage[]
+  /** 运行中追加输入的串行化链：中断式 steer 内含 abort→settle→重发窗口，
+   *  并发提交必须排队，否则两条消息会各自 abort 互相踩踏。 */
+  interruptChain?: Promise<void>
+}
+
+interface QueuedShadowMessage {
+  text: string
+  images?: Array<{ data: string; mimeType: string }>
 }
 
 export interface SessionListItem {
@@ -148,7 +177,12 @@ export interface SessionListItem {
   firstBranchMessage?: string
 }
 
-type LocalAgentEvent = { type: 'queue_cleared'; texts: string[] }
+type LocalAgentEvent = {
+  type: 'queue_cleared'
+  texts: string[]
+  /** 与 texts 按位对应的图片附件（内核队列不保留图片，由影子队列找回）。 */
+  images?: Array<Array<{ data: string; mimeType: string }> | undefined>
+}
 
 export interface ProviderListItem {
   providerId: string
@@ -231,6 +265,16 @@ interface PendingRawUserInput {
   matchesExpanded: (expanded: string) => boolean
 }
 
+/** 压缩进行期间收到的用户消息：pi 此时会硬拒绝 prompt()，
+ *  先暂存完整入参，待 compaction_end 后按序补发。 */
+interface PendingCompactionPrompt {
+  promptText: string
+  attachments?: string[]
+  streamingBehavior?: 'steer' | 'followUp'
+  images?: Array<{ data: string; mimeType: string }>
+  editorContext?: AgentEditorContext
+}
+
 interface UserRawInputCustomData {
   entryId?: string
   rawText?: string
@@ -286,6 +330,254 @@ export class AgentSessionService {
     string,
     { event: AgentSessionEvent | LocalAgentEvent; timer: ReturnType<typeof setTimeout> }
   >()
+  /** UI 挂载中（pinned）的会话：不被 MAX_IDLE_ACTIVE_SESSIONS 空闲淘汰。 */
+  private pinnedSessions = new Set<string>()
+
+  // ------------------------------------------------------------------
+  // 会话/面板级配置持久化（替代全局键互相覆盖）
+  // 键结构：agent_session_prefs.<sessionId> 与 agent_pane_prefs.<ownerId>，
+  // 旧全局键（agent_current_session 等）仅在"未声明 ownerId 的调用"下继续写入，
+  // 读取统一按 会话级 → 面板级 → 旧全局 优先级回落，保证迁移期老会话可恢复。
+  // ------------------------------------------------------------------
+  private readScoped<T>(
+    key: 'currentSessionId' | 'permissionMode' | 'providerId' | 'modelId' | 'thinkingLevel',
+    sessionId?: string,
+    ownerId?: string
+  ): T | undefined {
+    if (sessionId) {
+      const scoped = this.store.get(`agent_session_prefs.${sessionId}.${key}`)
+      if (scoped !== undefined) return scoped as T
+    }
+    if (ownerId) {
+      const scoped = this.store.get(`agent_pane_prefs.${ownerId}.${key}`)
+      if (scoped !== undefined) return scoped as T
+    }
+    return undefined
+  }
+
+  private writeSessionPref(key: 'currentSessionId' | 'permissionMode' | 'providerId' | 'modelId' | 'thinkingLevel', sessionId: string, value: unknown): void {
+    this.store.set(`agent_session_prefs.${sessionId}.${key}`, value)
+  }
+
+  /** ownerId 存在写面板级并写会话级；缺失时回落旧全局键（保持旧渲染层语义）。 */
+  private writeConfigPref(
+    key: 'permissionMode' | 'providerId' | 'modelId' | 'thinkingLevel',
+    value: unknown,
+    sessionId?: string,
+    ownerId?: string
+  ): void {
+    if (sessionId) this.writeSessionPref(key, sessionId, value)
+    if (ownerId) {
+      this.store.set(`agent_pane_prefs.${ownerId}.${key}`, value)
+      return
+    }
+    const legacyKey =
+      key === 'permissionMode'
+        ? 'agent_permission_mode'
+        : key === 'providerId'
+          ? 'agent_active_provider'
+          : key === 'modelId'
+            ? 'agent_active_model'
+            : 'agent_thinking_level'
+    this.store.set(legacyKey, value)
+  }
+
+  private writeCurrentSession(sessionId: string, ownerId?: string): void {
+    if (ownerId) {
+      this.store.set(`agent_pane_prefs.${ownerId}.currentSessionId`, sessionId)
+      return
+    }
+    this.store.set('agent_current_session', sessionId)
+  }
+
+  /** 读取 thinking level：会话级 → 面板级 → 旧全局 → 默认。 */
+  private resolveThinkingLevel(sessionId?: string, ownerId?: string): ThinkingLevel {
+    const scoped = this.readScoped<string>('thinkingLevel', sessionId, ownerId)
+    const legacy = scoped ?? (this.store.get('agent_thinking_level') as string | undefined)
+    const levels: AgentThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+    return typeof legacy === 'string' && levels.includes(legacy as AgentThinkingLevel)
+      ? (legacy as ThinkingLevel)
+      : 'medium'
+  }
+
+  private resolvePermissionMode(sessionId?: string, ownerId?: string): PermissionMode {
+    const scoped = this.readScoped<string>('permissionMode', sessionId, ownerId)
+    const stored = scoped ?? (this.store.get('agent_permission_mode') as string | undefined)
+    if (typeof stored !== 'string') return 'auto'
+    return parseMode(stored)
+  }
+
+  // ------------------------------------------------------------------
+  // 同工作区写锁（Workspace Write Lease）
+  // 同一 normalizePath(cwd) 同一时刻至多一个会话执行写入/Shell 修改型工具。
+  // 实现按 (cwdKey -> holders/queue) 管理：同会话可重入（计数），跨会话排队。
+  // ------------------------------------------------------------------
+  private writeLeases = new Map<string, {
+    cwd: string
+    holders: Map<string, number>
+    queue: Array<{ sessionId: string; grant: () => void; reject: (err: Error) => void }>
+  }>()
+
+  private leaseKeyOf(cwd: string): string {
+    const resolved = resolve(cwd)
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+  }
+
+  private emitWorkspaceLease(sessionId: string, cwd: string, status: 'waiting' | 'acquired', toolName?: string, holderSessionId?: string): void {
+    const wc = this.getWebContents()
+    if (wc && !wc.isDestroyed()) {
+      wc.send('agent:workspace-lease', { sessionId, cwd, status, toolName, holderSessionId })
+    }
+  }
+
+  private acquireWriteLease(sessionId: string, cwd: string, toolName: string): Promise<void> {
+    const key = this.leaseKeyOf(cwd)
+    let entry = this.writeLeases.get(key)
+    if (!entry) {
+      entry = { cwd, holders: new Map(), queue: [] }
+      this.writeLeases.set(key, entry)
+    }
+    const holderCount = entry.holders.get(sessionId) ?? 0
+    if (holderCount > 0 || entry.holders.size === 0) {
+      entry.holders.set(sessionId, holderCount + 1)
+      return Promise.resolve()
+    }
+    const holderSessionId = entry.holders.keys().next().value as string | undefined
+    this.emitWorkspaceLease(sessionId, cwd, 'waiting', toolName, holderSessionId)
+    return new Promise<void>((grant, reject) => {
+      entry!.queue.push({ sessionId, grant, reject })
+    })
+  }
+
+  private releaseWriteLease(sessionId: string, cwd: string): void {
+    const key = this.leaseKeyOf(cwd)
+    const entry = this.writeLeases.get(key)
+    if (!entry) return
+    const count = entry.holders.get(sessionId) ?? 0
+    if (count === 0) return
+    if (count > 1) {
+      entry.holders.set(sessionId, count - 1)
+      return
+    }
+    entry.holders.delete(sessionId)
+    // 出队一个等待者；grant 本身同步递增计数，避免穿插窗口。
+    while (entry.queue.length > 0 && entry.holders.size === 0) {
+      const next = entry.queue.shift()
+      if (!next) break
+      entry.holders.set(next.sessionId, 1)
+      this.emitWorkspaceLease(next.sessionId, entry.cwd, 'acquired')
+      next.grant()
+    }
+    if (entry.holders.size === 0 && entry.queue.length === 0) {
+      this.writeLeases.delete(key)
+    }
+  }
+
+  /** 会话终结（abort/agent_end/淘汰/删除）时兜底释放其全部写锁，并拒绝其在队列中的等待。 */
+  private releaseAllWriteLeasesForSession(sessionId: string): void {
+    for (const [key, entry] of [...this.writeLeases.entries()]) {
+      // 拒绝队列中属于该会话的等待者：beforeToolCall 的 await 不悬挂，
+      // reject 后 hook 走 catch 放行，此时 pi 已在 abort 流程中，工具不会真正执行。
+      if (entry.queue.length > 0) {
+        const remaining: typeof entry.queue = []
+        for (const waiter of entry.queue) {
+          if (waiter.sessionId === sessionId) {
+            waiter.reject(new Error('write lease wait cancelled'))
+          } else {
+            remaining.push(waiter)
+          }
+        }
+        entry.queue = remaining
+      }
+      const count = entry.holders.get(sessionId) ?? 0
+      if (count === 0) {
+        if (entry.holders.size === 0 && entry.queue.length === 0) {
+          this.writeLeases.delete(key)
+        }
+        continue
+      }
+      entry.holders.delete(sessionId)
+      while (entry.queue.length > 0 && entry.holders.size === 0) {
+        const next = entry.queue.shift()
+        if (!next) break
+        entry.holders.set(next.sessionId, 1)
+        this.emitWorkspaceLease(next.sessionId, entry.cwd, 'acquired')
+        next.grant()
+      }
+      if (entry.holders.size === 0 && entry.queue.length === 0) {
+        this.writeLeases.delete(key)
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 跨会话文件写入时间线（回滚阻断用）
+  // 每次写入（工具/Shell diff/revert/reapply）按 absKey 记录环形最近写入者；
+  // 内存级、有界（2000 键 × 32 条），重启丢失后仍由内容校验兜底。
+  // ------------------------------------------------------------------
+  private workspaceWriteTimeline = new Map<string, Array<{ sessionId: string; at: number; sha1: string | null }>>()
+
+  private recordWorkspaceWrites(sessionId: string, cwd: string, paths: Array<{ path: string; sha1: string | null }>): void {
+    const resolvedCwd = resolve(cwd)
+    const now = Date.now()
+    for (const item of paths) {
+      const abs = resolveTrackedAbsolutePath(resolvedCwd, item.path)
+      const posix = abs.replace(/\\/g, '/')
+      const key = process.platform === 'win32' ? posix.toLowerCase() : posix
+      let list = this.workspaceWriteTimeline.get(key)
+      if (!list) {
+        list = []
+        this.workspaceWriteTimeline.set(key, list)
+      }
+      // 同会话同 sha 的连续重复记录折叠，保留时间线紧凑
+      const last = list[list.length - 1]
+      if (!last || last.sha1 !== item.sha1 || last.sessionId !== sessionId) {
+        list.push({ sessionId, at: now, sha1: item.sha1 })
+      } else {
+        last.at = now
+      }
+      if (list.length > 32) list.splice(0, list.length - 32)
+      if (this.workspaceWriteTimeline.size > 2000) {
+        const oldest = this.workspaceWriteTimeline.keys().next().value
+        if (oldest !== undefined) this.workspaceWriteTimeline.delete(oldest)
+      }
+    }
+  }
+
+  /**
+   * 回滚前跨会话冲突检查：目标文件在本回合定稿（referenceAt）之后被其他会话
+   * 写入过，且最新外部写入结果与当前文件内容不一致时，阻断静态覆盖。
+   * 返回冲突文件清单（displayPath）；空数组表示无阻断。
+   */
+  private findForeignWriteConflicts(
+    sessionId: string,
+    cwd: string,
+    referenceAt: number,
+    files: Array<{ path: string; abs: string; currentSha1: string | null }>
+  ): string[] {
+    const resolvedCwd = resolve(cwd)
+    const conflicts: string[] = []
+    for (const file of files) {
+      const abs = resolveTrackedAbsolutePath(resolvedCwd, file.path)
+      const posix = abs.replace(/\\/g, '/')
+      const key = process.platform === 'win32' ? posix.toLowerCase() : posix
+      const list = this.workspaceWriteTimeline.get(key)
+      if (!list) continue
+      // 从最新往回找：参考时间之后、由其他会话写入的记录
+      for (let i = list.length - 1; i >= 0; i--) {
+        const entry = list[i]
+        if (entry.at <= referenceAt) break
+        if (entry.sessionId === sessionId) continue
+        // 外部写入产物的 sha 与当前文件一致：说明那次外部写入就是现状，
+        // 现状不匹配 target 时已被内容校验拦截；sha 一致且内容校验通过
+        // （即外部写回等于 target）时不构成额外破坏，跳过。
+        if (entry.sha1 !== null && entry.sha1 === file.currentSha1) break
+        conflicts.push(file.path)
+        break
+      }
+    }
+    return conflicts
+  }
 
   constructor(
     private store: Store<Record<string, unknown>>,
@@ -796,6 +1088,18 @@ export class AgentSessionService {
     if (event.type === 'queue_update') {
       const active = this.activeSessions.get(sessionId)
       const qEvent = event as AgentSessionEvent & { steering?: string[]; followUp?: string[] }
+      // 影子队列对齐：内核数组缩短 = 头部被投递（drain 总是取队首）。
+      // 长度不一致时以内核为准收敛，宁可丢影子也不让图片错配到别的消息上。
+      if (active) {
+        const steerLen = qEvent.steering?.length ?? 0
+        const followLen = qEvent.followUp?.length ?? 0
+        if (active.queuedShadowSteer && active.queuedShadowSteer.length > steerLen) {
+          active.queuedShadowSteer = active.queuedShadowSteer.slice(active.queuedShadowSteer.length - steerLen)
+        }
+        if (active.queuedShadowFollowUp && active.queuedShadowFollowUp.length > followLen) {
+          active.queuedShadowFollowUp = active.queuedShadowFollowUp.slice(active.queuedShadowFollowUp.length - followLen)
+        }
+      }
       const sanitized = {
         ...qEvent,
         steering: (qEvent.steering ?? []).map((t) => this.resolveQueuedText(active, t, false)),
@@ -978,6 +1282,18 @@ export class AgentSessionService {
       .map((part) => part.text)
       .join('')
       .trim()
+  }
+
+  /** 提取任意消息内容中的可见文本部分（保留 part 顺序，不 trim——
+   *  流式部分内容的完整性比整洁更重要，trim 由打捞包装负责）。 */
+  private extractTextParts(content: unknown): string {
+    if (typeof content === 'string') return content
+    if (!Array.isArray(content)) return ''
+    return content
+      .filter((part): part is { type: 'text'; text: string } =>
+        !!part && typeof part === 'object' && (part as { type?: string }).type === 'text')
+      .map((part) => part.text)
+      .join('')
   }
 
   private extractUserText(content: unknown): string {
@@ -1395,6 +1711,14 @@ export class AgentSessionService {
       status: 'applied'
     }
 
+    // 跨会话写入时间线：本回合实际产生的全部文件变更按目标快照 sha 记账，
+    // 供其他会话回滚前做"之后被外部修改"的阻断检查。
+    this.recordWorkspaceWrites(
+      sessionId,
+      resolvedCwd,
+      finalFiles.map((file) => ({ path: file.path, sha1: finalTarget[file.path]?.sha1 ?? null }))
+    )
+
     await this.persistFileChanges(sessionId, resolvedCwd, finalRecord, baselineContents, targetContents)
   }
 
@@ -1454,7 +1778,7 @@ export class AgentSessionService {
   private async loadFileChanges(
     sessionId: string
   ): Promise<
-    | (AgentTurnFileChanges & { cwd?: string; blobs?: Record<string, string> })
+    | (AgentTurnFileChanges & { cwd?: string; blobs?: Record<string, string>; updatedAt?: number })
     | null
   > {
     try {
@@ -1609,7 +1933,7 @@ export class AgentSessionService {
 
   private async persistFileChangeMeta(
     sessionId: string,
-    meta: AgentTurnFileChanges & { blobs?: Record<string, string> }
+    meta: AgentTurnFileChanges & { blobs?: Record<string, string>; cwd?: string; updatedAt?: number }
   ): Promise<void> {
     // Atomic write: readers (checkFilesStale/getFileChanges) do not hold the
     // file-ops lock, so a plain writeFile could be observed mid-truncation as
@@ -1665,6 +1989,7 @@ export class AgentSessionService {
       abs: string
       kind: 'write' | 'delete' | 'noop'
       content?: Buffer
+      currentSha1?: string | null
     }
     const plan: PlannedWrite[] = []
     const blockers: string[] = []
@@ -1682,7 +2007,7 @@ export class AgentSessionService {
       const baselineSha = baseline?.sha1 ?? null
       if (current.sha1 === target.sha1) {
         if (baselineSha === null) {
-          plan.push({ file, abs, kind: 'delete' })
+          plan.push({ file, abs, kind: 'delete', currentSha1: current.sha1 })
         } else {
           if (file.noBaselineBlob) {
             blockers.push(`"${file.name}" 缺少修改前基线快照（命令修改或超大文件）`)
@@ -1694,7 +2019,7 @@ export class AgentSessionService {
             blockers.push(`缺少 "${file.name}" 的基线快照`)
             continue
           }
-          plan.push({ file, abs, kind: 'write', content })
+          plan.push({ file, abs, kind: 'write', content, currentSha1: current.sha1 })
         }
         continue
       }
@@ -1706,6 +2031,27 @@ export class AgentSessionService {
     }
     if (blockers.length > 0) {
       return `${blockers[0]}${blockers.length > 1 ? ` 等 ${blockers.length} 处问题` : ''}，无法安全撤销`
+    }
+
+    // 跨会话回滚阻断：内容校验通过但文件在本回合定稿后被另一 Agent 会话写入过
+    // （且外部写入结果与当前文件不一致）时，阻断静态覆盖并给出冲突清单，
+    // 保护并发工作成果不被静默回滚。
+    const conflictTargets = plan
+      .filter((item) => item.kind !== 'noop')
+      .map((item) => ({
+        path: item.file.path,
+        abs: item.abs,
+        currentSha1: item.currentSha1 ?? null
+      }))
+    const foreignConflicts = this.findForeignWriteConflicts(
+      sessionId,
+      cwd,
+      meta.updatedAt ?? 0,
+      conflictTargets
+    )
+    if (foreignConflicts.length > 0) {
+      const preview = foreignConflicts.slice(0, 3).map((p) => `"${p}"`).join('、')
+      return `检测到跨会话冲突：${preview}${foreignConflicts.length > 3 ? ` 等 ${foreignConflicts.length} 个文件` : ''} 在本回合后被另一 Agent 会话修改，已阻断撤销以保护并发成果`
     }
 
     // Each write is crash-atomic (temp + rename); failures are collected per
@@ -1741,6 +2087,14 @@ export class AgentSessionService {
     }
     this.recomputeRecordStatus(meta)
     await this.persistFileChangeMeta(sessionId, meta)
+    // 回滚本身也是工作区写入：计入时间线，供其他会话的回滚阻断参考。
+    this.recordWorkspaceWrites(
+      sessionId,
+      cwd,
+      plan
+        .filter((item) => item.kind !== 'noop' && succeeded.has(item.file.path))
+        .map((item) => ({ path: item.file.path, sha1: meta.baseline[item.file.path]?.sha1 ?? null }))
+    )
     if (failures.length > 0) {
       return `部分文件撤销失败（${failures[0]}${failures.length > 1 ? ` 等 ${failures.length} 处` : ''}）。已成功的文件保持撤销状态，修复后可重试`
     }
@@ -1850,6 +2204,14 @@ export class AgentSessionService {
     }
     this.recomputeRecordStatus(meta)
     await this.persistFileChangeMeta(sessionId, meta)
+    // 恢复（reapply）同样计入时间线：静态覆盖写入对其他会话的回滚阻断可见。
+    this.recordWorkspaceWrites(
+      sessionId,
+      cwd,
+      plan
+        .filter((item) => item.kind !== 'noop' && succeeded.has(item.file.path))
+        .map((item) => ({ path: item.file.path, sha1: meta.target[item.file.path]?.sha1 ?? null }))
+    )
     if (failures.length > 0) {
       return `部分文件恢复失败（${failures[0]}${failures.length > 1 ? ` 等 ${failures.length} 处` : ''}）。已成功的文件保持恢复状态，修复后可重试`
     }
@@ -1860,10 +2222,31 @@ export class AgentSessionService {
     return this.withFileOpsLock(sessionId, () => this.reapplyFileChangesCore(sessionId, paths))
   }
 
-  private getActiveModelObject(providerId?: string, modelId?: string): Model<Api> | undefined {
+  /** 会话 -> 归属面板（owner）映射：未声明 ownerId 的旧路径无记录，读取自动回落全局。 */
+  private sessionOwners = new Map<string, string>()
+
+  private bindSessionOwner(sessionId: string, ownerId?: string): void {
+    if (ownerId) this.sessionOwners.set(sessionId, ownerId)
+  }
+
+  private ownerOfSession(sessionId?: string): string | undefined {
+    return sessionId ? this.sessionOwners.get(sessionId) : undefined
+  }
+
+  public pinSession(sessionId: string): void {
+    this.pinnedSessions.add(sessionId)
+  }
+
+  public unpinSession(sessionId: string): void {
+    this.pinnedSessions.delete(sessionId)
+  }
+
+  private getActiveModelObject(providerId?: string, modelId?: string, sessionId?: string, ownerId?: string): Model<Api> | undefined {
     if (!this.modelRegistry) return undefined
-    let prov = providerId || (this.store.get('agent_active_provider') as string)
-    let mod = modelId || (this.store.get('agent_active_model') as string)
+    const scopedProv = this.readScoped<string>('providerId', sessionId, ownerId)
+    const scopedMod = this.readScoped<string>('modelId', sessionId, ownerId)
+    let prov = providerId || scopedProv || (this.store.get('agent_active_provider') as string)
+    let mod = modelId || scopedMod || (this.store.get('agent_active_model') as string)
     if (!prov || !mod || this.isProviderDisabled(prov)) {
       // 无内置默认供应商：未存储或已停用时回退到第一个启用且可用的模型，
       // 一个都没有则返回 undefined，由调用方报错（UI 有空态引导）。
@@ -1871,38 +2254,24 @@ export class AgentSessionService {
       if (!fallback) return undefined
       prov = fallback.providerId
       mod = fallback.modelId
-      this.store.set('agent_active_provider', prov)
-      this.store.set('agent_active_model', mod)
+      if (!sessionId && !ownerId) {
+        // 仅旧全局语义路径回写全局键；会话/面板场景不污染其他面板
+        this.store.set('agent_active_provider', prov)
+        this.store.set('agent_active_model', mod)
+      }
     }
     return this.modelRegistry.find(prov, mod)
-  }
-
-  private getStoredThinkingLevel(): ThinkingLevel {
-    const stored = this.store.get('agent_thinking_level')
-    const levels: AgentThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
-    return typeof stored === 'string' && levels.includes(stored as AgentThinkingLevel)
-      ? (stored as ThinkingLevel)
-      : 'medium'
-  }
-
-  private getStoredPermissionMode(): PermissionMode {
-    const stored = this.store.get('agent_permission_mode')
-    if (typeof stored !== 'string') return 'default'
-    const parsed = parseMode(stored)
-    // parseMode returns ExtendedModeId ('readonly' allowed); ActiveSessionEntry
-    // holds the legacy-tolerant PermissionMode so 'readonly' is also fine.
-    return parsed
   }
 
   private wireSession(
     sessionId: string,
     session: AgentSession,
     cwd: string,
-    permissionMode: PermissionMode = 'default'
+    permissionMode: PermissionMode = 'auto'
   ): ActiveSessionEntry {
     session.agent.beforeToolCall = async (context) => {
       const active = this.activeSessions.get(sessionId)
-      const currentMode = active?.permissionMode ?? 'default'
+      const currentMode = active?.permissionMode ?? 'auto'
 
       const toolName = (context.toolCall.name || '').toLowerCase()
       const args = (context.args as Record<string, unknown>) ?? {}
@@ -1934,6 +2303,25 @@ export class AgentSessionService {
         return {
           block: true,
           reason: check.reason || 'Action denied by security policy or user'
+        }
+      }
+
+      // 同工作区写锁：修改型工具/非只读 Shell 在基线捕获前取锁，
+      // 同 cwd 其他会话的修改操作自动排队（前端经 agent:workspace-lease 获提示）。
+      // 锁在 tool_execution_end 释放；abort/agent_end/淘汰有兜底释放。
+      const needsWriteLease = FILE_MUTATION_TOOLS.has(toolName) || (SHELL_TOOLS.has(toolName) && !check.readOnlyCommand)
+      if (needsWriteLease) {
+        try {
+          await this.acquireWriteLease(sessionId, cwd, context.toolCall.name)
+          if (context.toolCall.id) {
+            const holder = this.activeSessions.get(sessionId)
+            if (holder) {
+              holder.leaseByToolCall ??= new Map()
+              holder.leaseByToolCall.set(context.toolCall.id, cwd)
+            }
+          }
+        } catch {
+          // 锁等待被拒绝（会话已销毁等）：放行并按无锁执行，宁可退化为旧行为
         }
       }
 
@@ -1993,6 +2381,32 @@ export class AgentSessionService {
       const active = this.activeSessions.get(sessionId)
       if (active) {
         active.updatedAt = Date.now()
+        // 执行相位追踪：决定追加输入走中断式 steer（llm 生成期）还是
+        // 内核边界注入（tools/settling）。phase 只在 assistant 消息生命周期
+        // 与工具执行边界切换；user/toolResult 的 message_start/end 不影响。
+        if (event.type === 'message_start') {
+          const role = (event.message as { role?: string } | undefined)?.role
+          if (role === 'assistant') {
+            active.agentPhase = 'llm'
+            active.latestPartialText = ''
+          }
+        } else if (event.type === 'message_update') {
+          if (active.agentPhase === 'llm') {
+            active.latestPartialText = this.extractTextParts(
+              (event.message as { content?: unknown } | undefined)?.content
+            )
+          }
+        } else if (event.type === 'message_end') {
+          const role = (event.message as { role?: string } | undefined)?.role
+          if (role === 'assistant') {
+            active.agentPhase = 'settling'
+          }
+        } else if (event.type === 'tool_execution_start') {
+          active.agentPhase = 'tools'
+        } else if (event.type === 'agent_end' || event.type === 'agent_settled') {
+          active.agentPhase = 'settling'
+          active.latestPartialText = ''
+        }
         if (event.type === 'agent_start') {
           active.isRunning = true
           // Flush any leftover accumulator from a previous abnormal run, then start fresh
@@ -2002,11 +2416,30 @@ export class AgentSessionService {
           this.resetTurnFileChangeState(active)
         } else if (event.type === 'agent_end' || event.type === 'agent_settled') {
           active.isRunning = false
+          // 运行结束兜底释放本会话全部写锁（abort/异常路径 tool_execution_end 可能缺席）。
+          if (active.leaseByToolCall && active.leaseByToolCall.size > 0) {
+            active.leaseByToolCall.clear()
+            this.releaseAllWriteLeasesForSession(sessionId)
+          }
           if (event.type === 'agent_end' && active.providerId) {
             this.quotaService.invalidate(active.providerId)
             void this.refreshProviderQuota(active.providerId, false).catch(() => undefined)
           }
           this.scheduleFinalizeTurnFileChanges(sessionId, active)
+          if (event.type === 'agent_settled') {
+            // agent_settled 是自动压缩/重试/续跑全部结束后的唯一干净边界，
+            // 在这里执行排队的手动压缩不会打断任何执行中的回合。
+            this.flushPendingManualCompact(sessionId, active)
+          }
+        }
+        if (event.type === 'compaction_end') {
+          // 自动压缩路径在 finally 才清理控制器（emit compaction_end 在前），
+          // 同步起泵会把"压缩仍在进行"误判为重试链而永久搁置；推迟一个宏任务，
+          // 让内核 finally 先落地。手动压缩虽先清后 emit，同走此路径无妨。
+          setImmediate(() => {
+            const entry = this.activeSessions.get(sessionId)
+            if (entry) this.pumpCompactionPromptQueue(sessionId, entry)
+          })
         }
         if (event.type === 'message_end' && event.message.role === 'user') {
           let resolvedUserText: string | undefined
@@ -2016,19 +2449,35 @@ export class AgentSessionService {
             if (idx >= 0) {
               const [matched] = active.pendingRawUserInputs.splice(idx, 1)
               resolvedUserText = matched.rawInput
-              const userEntryId = active.session.sessionManager.getLeafId()
-              if (userEntryId) {
-                active.rawUserInputByEntryId ??= new Map()
-                active.rawUserInputByEntryId.set(userEntryId, matched.rawInput)
+              // 内核在 _emit 同步通知订阅者之后才 appendMessage 落盘——此刻
+              // getLeafId() 读到的是上一条 entry，按键记录会整体错位一位
+              // （rewind/回看还原落空，退化为 collapseExpandedSkillBlocks 兜底，
+              //  对 interrupt 的 XML 包装完全失效）。延迟到 setImmediate：
+              // 落盘在同 tick 内紧随其后完成，此时 leaf 恰为该 user entry。
+              // 用内容比对兜底，投递事件密集交错时错位会被识别并放弃记录，
+              // 宁可不记也不错记（错记会把 raw 文本安到别人的气泡上）。
+              const deferredText = msgText
+              const deferredRaw = matched.rawInput
+              const deferredActive = active
+              setImmediate(() => {
+                if (this.activeSessions.get(sessionId) !== deferredActive) return
+                const leafId = deferredActive.session.sessionManager.getLeafId()
+                if (!leafId) return
+                const leafEntry = deferredActive.session.sessionManager.getEntry(leafId)
+                if (!leafEntry || leafEntry.type !== 'message' || leafEntry.message.role !== 'user') return
+                const leafText = this.extractRawUserText(leafEntry.message.content)
+                if (leafText !== deferredText) return
+                deferredActive.rawUserInputByEntryId ??= new Map()
+                deferredActive.rawUserInputByEntryId.set(leafId, deferredRaw)
                 try {
-                  active.session.sessionManager.appendCustomEntry(USER_RAW_INPUT_CUSTOM_TYPE, {
-                    entryId: userEntryId,
-                    rawText: matched.rawInput
+                  deferredActive.session.sessionManager.appendCustomEntry(USER_RAW_INPUT_CUSTOM_TYPE, {
+                    entryId: leafId,
+                    rawText: deferredRaw
                   } satisfies UserRawInputCustomData)
                 } catch {
                   // Best-effort; in-memory map & collapseExpandedSkillBlocks cover fallback.
                 }
-              }
+              })
             }
           }
           if (!active.title) {
@@ -2057,9 +2506,15 @@ export class AgentSessionService {
           // spans many LLM tool-call turns (`turn_start` → `turn_end`), and all edits
           // across those sub-turns belong to the same user-visible reply.
           this.ensureTurnFileChangeState(active)
-        } else if (event.type === 'tool_execution_end' && active.turnFileChanges) {
+        } else if (event.type === 'tool_execution_end') {
+          // 写锁按 toolCallId 精确释放（无论文件追踪状态如何）。
+          if (event.toolCallId && active.leaseByToolCall?.has(event.toolCallId)) {
+            const leaseCwd = active.leaseByToolCall.get(event.toolCallId)
+            active.leaseByToolCall.delete(event.toolCallId)
+            if (leaseCwd) this.releaseWriteLease(sessionId, leaseCwd)
+          }
           const toolName = (event.toolName || '').toLowerCase()
-          if (FILE_MUTATION_TOOLS.has(toolName)) {
+          if (FILE_MUTATION_TOOLS.has(toolName) && active.turnFileChanges) {
             const displayPath = event.toolCallId
               ? active.pendingToolFiles?.get(event.toolCallId)
               : undefined
@@ -2110,20 +2565,36 @@ export class AgentSessionService {
     return entry
   }
 
+  /** 忙碌会话不可被淘汰：正在运行、有待审批、正在执行压缩（会写会话文件）、
+   *  有暂存待补发的用户消息，或正处于 prompt 入站管线中。 */
+  private isSessionBusyEntry(entry: ActiveSessionEntry): boolean {
+    return (
+      !!entry.isRunning ||
+      (entry.pendingApprovalCount ?? 0) > 0 ||
+      entry.session.isCompacting ||
+      (entry.pendingCompactionPrompts?.length ?? 0) > 0 ||
+      !!entry.compactionPromptsDraining ||
+      (entry.promptIngress ?? 0) > 0
+    )
+  }
+
   private evictIdleSessions(protectSessionId?: string): void {
     let idleCount = 0
-    for (const entry of this.activeSessions.values()) {
-      const busy = !!entry.isRunning || (entry.pendingApprovalCount ?? 0) > 0
-      if (!busy) idleCount++
+    for (const [id, entry] of this.activeSessions.entries()) {
+      const busy = this.isSessionBusyEntry(entry)
+      // pinned（UI 挂载中）会话不占空闲额度也不被淘汰
+      if (!busy && !this.pinnedSessions.has(id)) idleCount++
     }
     if (idleCount <= MAX_IDLE_ACTIVE_SESSIONS) return
 
     for (const [id, entry] of this.activeSessions.entries()) {
       if (idleCount <= MAX_IDLE_ACTIVE_SESSIONS) break
       if (id === protectSessionId) continue
-      const busy = !!entry.isRunning || (entry.pendingApprovalCount ?? 0) > 0
+      if (this.pinnedSessions.has(id)) continue
+      const busy = this.isSessionBusyEntry(entry)
       if (busy) continue
       this.clearPendingMessageUpdate(id)
+      this.releaseAllWriteLeasesForSession(id)
       try {
         entry.unsubscribe()
       } catch {
@@ -2139,7 +2610,7 @@ export class AgentSessionService {
     }
   }
 
-  public async newSession(cwd?: string): Promise<{ sessionId: string }> {
+  public async newSession(cwd?: string, options?: { ownerId?: string; pinned?: boolean }): Promise<{ sessionId: string }> {
     if (!this.modelRegistry || !this.modelRuntime) {
       await this.init()
     }
@@ -2164,14 +2635,14 @@ export class AgentSessionService {
     })
     await resourceLoader.reload()
 
-    const modelObj = this.getActiveModelObject()
+    const modelObj = this.getActiveModelObject(undefined, undefined, sessionId, options?.ownerId)
 
     const { session } = await createAgentSession({
       cwd: resolvedCwd,
       agentDir: this.agentDir,
       modelRuntime: this.modelRuntime ?? undefined,
       model: modelObj,
-      thinkingLevel: this.getStoredThinkingLevel(),
+      thinkingLevel: this.resolveThinkingLevel(sessionId, options?.ownerId),
       sessionManager,
       resourceLoader: resourceLoader.getRawLoader(),
       settingsManager: (await this.getPi()).SettingsManager.create(resolvedCwd, this.agentDir),
@@ -2180,20 +2651,32 @@ export class AgentSessionService {
       customTools: [await createWebSearchTool(), await createImageGenTool(resolvedCwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
     })
 
-    this.wireSession(sessionId, session, resolvedCwd, this.getStoredPermissionMode())
-    this.store.set('agent_current_session', sessionId)
+    this.wireSession(sessionId, session, resolvedCwd, this.resolvePermissionMode(sessionId, options?.ownerId))
+    this.bindSessionOwner(sessionId, options?.ownerId)
+    // 会话创建即固化会话级配置快照：后续面板切换不影响其他会话的恢复
+    this.writeSessionPref('permissionMode', this.resolvePermissionMode(sessionId, options?.ownerId), sessionId)
+    this.writeSessionPref('thinkingLevel', this.resolveThinkingLevel(sessionId, options?.ownerId), sessionId)
+    if (modelObj) {
+      this.writeSessionPref('providerId', (modelObj as { provider?: string }).provider ?? '', sessionId)
+      this.writeSessionPref('modelId', modelObj.id, sessionId)
+    }
+    this.writeCurrentSession(sessionId, options?.ownerId)
+    if (options?.pinned) this.pinnedSessions.add(sessionId)
 
     return { sessionId }
   }
 
-  public async resumeSession(sessionId: string): Promise<Record<string, unknown>> {
+  public async resumeSession(sessionId: string, options?: { ownerId?: string; pinned?: boolean }): Promise<Record<string, unknown>> {
     if (!this.modelRegistry || !this.modelRuntime) {
       await this.init()
     }
 
+    if (options?.pinned) this.pinnedSessions.add(sessionId)
+
     const existing = this.touchActiveSession(sessionId)
     if (existing) {
       const forkOrigin = await this.resolveForkOrigin(existing.session.sessionManager)
+      this.writeCurrentSession(sessionId, options?.ownerId)
       return {
         sessionId,
         messages: this.sanitizeMessagesForDisplay(existing),
@@ -2201,6 +2684,8 @@ export class AgentSessionService {
         model: existing.modelId,
         provider: existing.providerId,
         cwd: existing.cwd,
+        thinkingLevel: this.resolveThinkingLevel(sessionId, options?.ownerId),
+        pinned: this.pinnedSessions.has(sessionId),
         // 会话是否仍在主进程内存中运行（如恢复发生在长任务 mid-flight）。
         // 渲染层恢复消息时需要它来决定 assistant 条目该标 running 还是 complete，
         // 否则运行中的 image_gen/web_search 工具会被恢复成"已完成但无结果"的假成功。
@@ -2233,14 +2718,16 @@ export class AgentSessionService {
     })
     await resourceLoader.reload()
 
-    const modelObj = this.getActiveModelObject()
+    // 恢复会话的模型/思考强度以会话级持久化为准（多面板互不覆盖），
+    // 其次面板级，最后才是旧全局键——修复"恢复旧会话被当前全局模型覆盖"的串扰。
+    const modelObj = this.getActiveModelObject(undefined, undefined, sessionId, options?.ownerId)
 
     const { session } = await createAgentSession({
       cwd,
       agentDir: this.agentDir,
       modelRuntime: this.modelRuntime ?? undefined,
       model: modelObj,
-      thinkingLevel: this.getStoredThinkingLevel(),
+      thinkingLevel: this.resolveThinkingLevel(sessionId, options?.ownerId),
       sessionManager,
       resourceLoader: resourceLoader.getRawLoader(),
       settingsManager: (await this.getPi()).SettingsManager.create(cwd, this.agentDir),
@@ -2249,8 +2736,9 @@ export class AgentSessionService {
       customTools: [await createWebSearchTool(), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
     })
 
-    const entry = this.wireSession(sessionId, session, cwd, this.getStoredPermissionMode())
-    this.store.set('agent_current_session', sessionId)
+    const entry = this.wireSession(sessionId, session, cwd, this.resolvePermissionMode(sessionId, options?.ownerId))
+    this.bindSessionOwner(sessionId, options?.ownerId)
+    this.writeCurrentSession(sessionId, options?.ownerId)
     const forkOrigin = await this.resolveForkOrigin(session.sessionManager)
 
     return {
@@ -2260,6 +2748,8 @@ export class AgentSessionService {
       model: entry.modelId,
       provider: entry.providerId,
       cwd: entry.cwd,
+      thinkingLevel: this.resolveThinkingLevel(sessionId, options?.ownerId),
+      pinned: this.pinnedSessions.has(sessionId),
       isRunning: false,
       forkOrigin
     }
@@ -2377,6 +2867,63 @@ export class AgentSessionService {
       throw new Error(`Cannot prompt inactive session: ${sessionId}`)
     }
 
+    // 压缩执行期间 pi 会硬拒绝 prompt()（"Cannot submit a prompt while compaction is in progress"），
+    // 用户消息不能丢：暂存完整入参，待 compaction_end 后按序补发。
+    if (active.session.isCompacting) {
+      active.pendingCompactionPrompts ??= []
+      active.pendingCompactionPrompts.push({ promptText, attachments, streamingBehavior, images, editorContext })
+      return
+    }
+
+    // 全部输入统一串行化入链（空链时立即执行，微任务延迟可忽略）：
+    // 中断式 steer 内含 abort→settled→重发窗口，并发提交若不打散，两条消息
+    // 会各自触发 abort 互相踩踏；preflight 窗口（isStreaming 尚未置位）同理。
+    // promptLocked 在执行点重新评估 isStreaming/压缩/相位，时序竞争全部收敛。
+    const run = (active.interruptChain ?? Promise.resolve()).then(() =>
+      this.promptLocked(sessionId, promptText, attachments, streamingBehavior, images, editorContext)
+    )
+    active.interruptChain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  /** prompt() 的串行临界区内核：在 mutex 保护下评估相位并分派。
+   *  压缩判断在这里复查——链上等待期间压缩可能已经开始。 */
+  private async promptLocked(
+    sessionId: string,
+    promptText: string,
+    attachments?: string[],
+    streamingBehavior?: 'steer' | 'followUp',
+    images?: Array<{ data: string; mimeType: string }>,
+    editorContext?: AgentEditorContext
+  ): Promise<void> {
+    let active = this.touchActiveSession(sessionId)
+    if (!active) {
+      await this.resumeSession(sessionId)
+      active = this.touchActiveSession(sessionId)
+    }
+    if (!active) {
+      throw new Error(`Cannot prompt inactive session: ${sessionId}`)
+    }
+
+    if (active.session.isCompacting) {
+      active.pendingCompactionPrompts ??= []
+      active.pendingCompactionPrompts.push({ promptText, attachments, streamingBehavior, images, editorContext })
+      return
+    }
+
+    // 相位分派：LLM 流式生成期间， steer 语义应是"打断当前生成、立即介入"——
+    // 内核边界注入要等到当前回合自然结束，长回答场景下实质等同排队，
+    // 违背用户 steer 意图。工具执行期则相反：工具调用必须原子完成
+    // （截断会产生孤儿 toolCall，下一轮 API 直接拒绝），业界（Claude Code/
+    // Codex CLI/pi 自身）一致选择边界注入，且工具批通常秒级完成，等待代价低。
+    if (active.session.isStreaming && active.agentPhase === 'llm' && streamingBehavior !== 'followUp') {
+      const interrupted = await this.tryInterruptSteer(sessionId, active, promptText, attachments, images, editorContext)
+      if (interrupted) return
+    }
+
     const activePath = typeof editorContext?.activeFilePath === 'string' ? editorContext.activeFilePath.trim() : ''
     active.pendingEditorContext = activePath
       ? {
@@ -2386,6 +2933,34 @@ export class AgentSessionService {
         }
       : null
 
+    // 入站计数：从这里到 run 真正启动（或失败）的窗口内，pi 的 isIdle 始终为 true，
+    // 挂起的手动压缩若只看 isIdle 会在 preflight 中途与即将到来的 run 并发。
+    active.promptIngress = (active.promptIngress ?? 0) + 1
+    try {
+      await this.dispatchPrompt(sessionId, active, promptText, attachments, streamingBehavior, images)
+    } catch (err) {
+      this.releasePromptIngress(sessionId, active)
+      throw err
+    }
+  }
+
+  /** prompt() 管线计数递减；归零时若有挂起的手动压缩，补一次 flush 调度——
+   *  preflight 失败的 prompt 不会产生新的 agent_settled，压缩意图不能因此搁浅。 */
+  private releasePromptIngress(sessionId: string, active: ActiveSessionEntry): void {
+    active.promptIngress = Math.max(0, (active.promptIngress ?? 0) - 1)
+    if (active.promptIngress === 0 && active.pendingManualCompact) {
+      this.flushPendingManualCompact(sessionId, active)
+    }
+  }
+
+  private async dispatchPrompt(
+    sessionId: string,
+    active: ActiveSessionEntry,
+    promptText: string,
+    attachments: string[] | undefined,
+    streamingBehavior: 'steer' | 'followUp' | undefined,
+    images: Array<{ data: string; mimeType: string }> | undefined
+  ): Promise<void> {
     let finalPrompt = promptText
     if (attachments && attachments.length > 0) {
       const unreferenced = attachments.filter((filePath) => !promptText.includes(filePath))
@@ -2412,7 +2987,27 @@ export class AgentSessionService {
       images && images.length > 0
         ? images.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
         : undefined
-    active.session.prompt(finalPrompt, { streamingBehavior: behavior, images: imageParts }).catch((err: Error) => {
+    // 内核 prompt() 的 promise 在 idle 路径下直到整个 run 结束（agent_settled 发射完毕）
+    // 才 settle；ingress 因此覆盖 preflight 与整个 run，时序上 release 先于 flush 的
+    // setImmediate 执行，恰好正确。
+    const submission = active.session.prompt(finalPrompt, { streamingBehavior: behavior, images: imageParts })
+    // 内核队列只存文本，图片附件靠影子队列找回（abort 恢复/单条撤回）。
+    // 影子与内核按位镜像，queue_update 的数组长度差分驱动对齐。
+    if (behavior === 'steer' || behavior === 'followUp') {
+      const shadow: QueuedShadowMessage = { text: finalPrompt, images }
+      if (behavior === 'steer') {
+        active.queuedShadowSteer ??= []
+        active.queuedShadowSteer.push(shadow)
+      } else {
+        active.queuedShadowFollowUp ??= []
+        active.queuedShadowFollowUp.push(shadow)
+      }
+    }
+    submission.then(
+      () => this.releasePromptIngress(sessionId, active),
+      () => this.releasePromptIngress(sessionId, active)
+    )
+    submission.catch((err: Error) => {
       if (pendingEntry && active?.pendingRawUserInputs) {
         const idx = active.pendingRawUserInputs.indexOf(pendingEntry)
         if (idx >= 0) active.pendingRawUserInputs.splice(idx, 1)
@@ -2430,26 +3025,332 @@ export class AgentSessionService {
     })
   }
 
+  /** 中断打捞包装的上限：部分内容只用于让模型知道"被打断前写到哪"，
+   *  全文保留会挤占后续上下文预算；截断在字符边界即可（模型只需语义线索）。 */
+  private static readonly INTERRUPT_SALVAGE_CAP = 4000
+
+  /**
+   * 中断式 steer：abort 当前正在流式生成的 run，把已产出的部分内容打捞进
+   * 用户新指令的上下文后重新发起一轮。返回 true 表示已接管（调用方不再走
+   * 常规分派）；false 表示条件已变化（run 恰好结束/进入工具相位），调用方
+   * 回退到内核边界注入路径。
+   *
+   * 设计要点：
+   * - abort 在 LLM 生成期是安全的：未持久化的部分内容不进 transcript 也不进
+   *   内存 state（pi 仅在 message_end 入库），不会留下截断的 toolCall。
+   * - 打捞文本包装进用户消息而非自定义消息：custom message 不进 LLM 上下文，
+   *   只有 user 消息能让模型看到"被打断前写到哪"。
+   * - 打捞文本不进 UI 显示：pendingRawUserInputs 机制让气泡只显示用户实际
+   *   输入，包装部分仅存在于发给模型的 payload 与磁盘 transcript。
+   */
+  private async tryInterruptSteer(
+    sessionId: string,
+    active: ActiveSessionEntry,
+    promptText: string,
+    attachments: string[] | undefined,
+    images: Array<{ data: string; mimeType: string }> | undefined,
+    editorContext?: AgentEditorContext
+  ): Promise<boolean> {
+    // 只打断纯生成：一旦本回合已经发起过工具调用，说明 LLM 正在编排动作链，
+    // 打断会把用户意图插进半成品计划中间，且工具批通常很快完成——不值得。
+    // 纯生成的判定用相位即可：llm 相位从 assistant message_start 起算，
+    // 任何 tool_execution_start 都会先把它翻转为 tools。
+    if (active.agentPhase !== 'llm' || !active.session.isStreaming) return false
+
+    const partial = (active.latestPartialText ?? '').trim()
+
+    // 先暂存内核队列里尚未投递的排队消息（steering/followUp）：
+    // abort() 的恢复路径会把它们弹回输入框，但中断是实现细节而非用户停止——
+    // 这些消息承载的是用户已确认的逐条执行意图，必须在重发 run 里继续排队。
+    // clearQueue 与内核 drain 都是同步段，无交错窗口；影子按位一并取出。
+    let heldSteering: Array<{ text: string; images?: Array<{ data: string; mimeType: string }> }> = []
+    let heldFollowUp: Array<{ text: string; images?: Array<{ data: string; mimeType: string }> }> = []
+    try {
+      const queued = active.session.clearQueue()
+      const shadowSteer = active.queuedShadowSteer ?? []
+      const shadowFollowUp = active.queuedShadowFollowUp ?? []
+      active.queuedShadowSteer = []
+      active.queuedShadowFollowUp = []
+      heldSteering = queued.steering.map((text, i) => ({ text, images: shadowSteer[i]?.images }))
+      heldFollowUp = queued.followUp.map((text, i) => ({ text, images: shadowFollowUp[i]?.images }))
+    } catch {
+      // clearQueue best-effort：失败则落入 abort 的常规恢复路径，不丢消息。
+    }
+
+    // 复用完整 abort 流程（写锁释放/审批取消/文件变更收尾），与手动停止
+    // 走完全相同的收尾路径，避免双份维护带来的漂移。
+    await this.abort(sessionId)
+
+    // abort 后相位已复位；abort 本身也可能触发新的压缩（收尾路径副作用），
+    // 此时重发必然被内核硬拒——走压缩暂存队列，compaction_end 后按序补发。
+    const entry = this.activeSessions.get(sessionId)
+    if (!entry) return true
+
+    // 文档感知上下文与常规路径同期待：重发 run 的 before_agent_start 会消费它。
+    const activePath = typeof editorContext?.activeFilePath === 'string' ? editorContext.activeFilePath.trim() : ''
+    entry.pendingEditorContext = activePath
+      ? {
+          activeFilePath: activePath,
+          ...(editorContext?.category ? { category: editorContext.category } : {}),
+          isDirty: Boolean(editorContext?.isDirty)
+        }
+      : null
+
+    if (entry.session.isCompacting) {
+      entry.pendingCompactionPrompts ??= []
+      entry.pendingCompactionPrompts.push({
+        promptText,
+        attachments,
+        streamingBehavior: 'steer',
+        images,
+        editorContext
+      })
+      // 暂存的排队消息不丢：追加到压缩队列尾部，compaction_end 后按序补发。
+      // steering 先于 followUp 恢复投递顺序（与内核注入优先级一致）。
+      for (const item of heldSteering) {
+        entry.pendingCompactionPrompts.push({
+          promptText: item.text,
+          attachments: undefined,
+          streamingBehavior: 'steer',
+          images: item.images,
+          editorContext: undefined
+        })
+      }
+      for (const item of heldFollowUp) {
+        entry.pendingCompactionPrompts.push({
+          promptText: item.text,
+          attachments: undefined,
+          streamingBehavior: 'followUp',
+          images: item.images,
+          editorContext: undefined
+        })
+      }
+      return true
+    }
+    // abort 窗口内 run 恰好自然结束/相位翻转：内容与上下文仍然有效，
+    // 中断语义已无法兑现（生成已完成），退回常规边界注入更诚实。
+    // 但"run 已结束"本身就是 steer 的最佳落点——直接重新发起新 run 即可，
+    // 这正是下面重发路径的行为，无需回退。
+
+    let finalPrompt = promptText
+    if (attachments && attachments.length > 0) {
+      const unreferenced = attachments.filter((filePath) => !finalPrompt.includes(filePath))
+      if (unreferenced.length > 0) {
+        finalPrompt = `${finalPrompt}\n\n${unreferenced.map((f) => `@${f}`).join(' ')}`
+      }
+    }
+    const normalized = await this.normalizeSkillCommands(entry.session, finalPrompt)
+    finalPrompt = normalized.prompt
+
+    if (partial.length > 0) {
+      const salvage = partial.length > AgentSessionService.INTERRUPT_SALVAGE_CAP
+        ? `${partial.slice(0, AgentSessionService.INTERRUPT_SALVAGE_CAP)}…`
+        : partial
+      finalPrompt =
+        `<interrupted_partial_response>\n${salvage}\n</interrupted_partial_response>\n\n` +
+        `（以上是你在回答中被这条消息打断前已经写出的部分内容，请结合它继续，不要简单重复。）\n\n${finalPrompt}`
+    }
+
+    const pendingEntry = {
+      rawInput: promptText,
+      matchesExpanded: (expanded: string) =>
+        normalized.pendingRawInput
+          ? expanded.endsWith(normalized.prompt) || expanded === normalized.prompt
+          : expanded.endsWith(finalPrompt) || expanded === finalPrompt
+    }
+    entry.pendingRawUserInputs ??= []
+    entry.pendingRawUserInputs.push(pendingEntry)
+
+    entry.promptIngress = (entry.promptIngress ?? 0) + 1
+    try {
+      const imageParts =
+        images && images.length > 0
+          ? images.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
+          : undefined
+      const submission = entry.session.prompt(finalPrompt, { images: imageParts })
+      submission.then(
+        () => this.releasePromptIngress(sessionId, entry),
+        () => this.releasePromptIngress(sessionId, entry)
+      )
+      submission.catch((err: Error) => {
+        const idx = entry.pendingRawUserInputs?.indexOf(pendingEntry) ?? -1
+        if (idx >= 0) entry.pendingRawUserInputs?.splice(idx, 1)
+        console.error(`[AgentSessionService] interrupt-steer reprompt failed for session ${sessionId}:`, err)
+        this.forwardEvent(sessionId, {
+          type: 'agent_end',
+          messages: entry.session.agent.state.messages,
+          willRetry: false,
+          error: err instanceof Error ? err.message : String(err)
+        } as AgentSessionEvent & { error: string })
+      })
+    } catch (err) {
+      this.releasePromptIngress(sessionId, entry)
+      throw err
+    }
+
+    // 重发已受理：把暂存的排队消息按原序重新入队（steering 先于 followUp，
+    // 与内核注入优先级一致）。重发 run 此刻处于 preflight/生成早期，
+    // isStreaming 即将或已经置位，steer/followUp 公开 API 正常排队。
+    // 失败兜底弹回输入框——消息绝不静默丢失。
+    // 必须 await：链项要覆盖整个重入队段，否则游离的 fire-and-forget 循环
+    // 会与后续入链的 steer/cancel 交错，破坏"按用户键入先后"的顺序语义。
+    if (heldSteering.length > 0 || heldFollowUp.length > 0) {
+      await (async () => {
+        // 重发 run 的 preflight 期间 isStreaming 尚未置位，立刻 steer 会被
+        // 内核拒绝；等待运行真正开始（超时兜底，与压缩泵同一宽容策略）。
+        await this.waitForRunStart(entry.session)
+        const failed: Array<{ text: string; images?: Array<{ data: string; mimeType: string }> }> = []
+        for (const item of heldSteering) {
+          try {
+            const imageParts = item.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
+            await entry.session.steer(item.text, imageParts)
+            entry.queuedShadowSteer ??= []
+            entry.queuedShadowSteer.push({ text: item.text, images: item.images })
+          } catch {
+            failed.push(item)
+          }
+        }
+        for (const item of heldFollowUp) {
+          try {
+            const imageParts = item.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
+            await entry.session.followUp(item.text, imageParts)
+            entry.queuedShadowFollowUp ??= []
+            entry.queuedShadowFollowUp.push({ text: item.text, images: item.images })
+          } catch {
+            failed.push(item)
+          }
+        }
+        if (failed.length > 0) {
+          this.forwardEvent(sessionId, {
+            type: 'queue_cleared',
+            texts: failed.map((f) => this.resolveQueuedText(entry, f.text, false)),
+            images: failed.map((f) => f.images)
+          })
+        }
+      })()
+    }
+    return true
+  }
+
+  /**
+   * 撤回单条排队消息（尚未投递的 kernel steering/followUp）。
+   * 内核没有逐条删除 API，实现为 clearQueue + 按序重新入队其余条目；
+   * clearQueue 与内核 drain 都是同步段，不存在交错窗口。
+   * 走与 prompt 相同的串行链：否则其 clearQueue/re-steer 循环会与中断式
+    * steer 内部的队列操作交错，产生双写错乱。
+   */
+  public async cancelQueuedMessage(sessionId: string, kind: 'steer' | 'followUp', index: number): Promise<boolean> {
+    const active0 = this.activeSessions.get(sessionId)
+    if (!active0) return false
+    const run: Promise<boolean> = (active0.interruptChain ?? Promise.resolve()).then(() =>
+      this.cancelQueuedLocked(sessionId, kind, index)
+    )
+    active0.interruptChain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  private async cancelQueuedLocked(sessionId: string, kind: 'steer' | 'followUp', index: number): Promise<boolean> {
+    const active = this.activeSessions.get(sessionId)
+    if (!active || !active.session.isStreaming) return false
+    if (index < 0) return false
+
+    const queued = active.session.clearQueue()
+    const sourceArr = kind === 'steer' ? queued.steering : queued.followUp
+    if (index >= sourceArr.length) {
+      // 索引越界说明目标已被投递；把清出来的条目原样恢复，避免误伤其他消息。
+      await this.requeueRecovered(active, queued)
+      return false
+    }
+
+    // 影子队列按位同步丢弃；clearQueue 后影子整体清空，按新队列重建。
+    const shadowSteer = [...(active.queuedShadowSteer ?? [])]
+    const shadowFollowUp = [...(active.queuedShadowFollowUp ?? [])]
+    active.queuedShadowSteer = []
+    active.queuedShadowFollowUp = []
+
+    const keptSteer = queued.steering.filter((_, i) => i !== (kind === 'steer' ? index : -1))
+    const keptFollowUp = queued.followUp.filter((_, i) => i !== (kind === 'followUp' ? index : -1))
+    try {
+      for (let i = 0; i < keptSteer.length; i++) {
+        const shadow = shadowSteer[kind === 'steer' && i >= index ? i + 1 : i]
+        const imageParts = shadow?.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
+        await active.session.steer(keptSteer[i], imageParts)
+        active.queuedShadowSteer.push({ text: keptSteer[i], images: shadow?.images })
+      }
+      for (let i = 0; i < keptFollowUp.length; i++) {
+        const shadow = shadowFollowUp[kind === 'followUp' && i >= index ? i + 1 : i]
+        const imageParts = shadow?.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
+        await active.session.followUp(keptFollowUp[i], imageParts)
+        active.queuedShadowFollowUp.push({ text: keptFollowUp[i], images: shadow?.images })
+      }
+    } catch (err) {
+      console.warn(`[AgentSessionService] requeue after cancel failed for session ${sessionId}:`, err)
+    }
+    return true
+  }
+
+  /** clearQueue 结果按原样重新入队（cancel 越界时的无损恢复路径）。 */
+  private async requeueRecovered(
+    active: ActiveSessionEntry,
+    queued: { steering: string[]; followUp: string[] }
+  ): Promise<void> {
+    const shadowSteer = [...(active.queuedShadowSteer ?? [])]
+    const shadowFollowUp = [...(active.queuedShadowFollowUp ?? [])]
+    active.queuedShadowSteer = []
+    active.queuedShadowFollowUp = []
+    for (let i = 0; i < queued.steering.length; i++) {
+      const imageParts = shadowSteer[i]?.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
+      await active.session.steer(queued.steering[i], imageParts)
+      active.queuedShadowSteer.push({ text: queued.steering[i], images: shadowSteer[i]?.images })
+    }
+    for (let i = 0; i < queued.followUp.length; i++) {
+      const imageParts = shadowFollowUp[i]?.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
+      await active.session.followUp(queued.followUp[i], imageParts)
+      active.queuedShadowFollowUp.push({ text: queued.followUp[i], images: shadowFollowUp[i]?.images })
+    }
+  }
+
   public async abort(sessionId: string): Promise<void> {
     this.permissionEngine.cancelPendingApprovalsForSession(sessionId)
     const active = this.activeSessions.get(sessionId)
     if (active) {
+      // 提前释放写锁：abort 后 agent_end 兜底仍在，但早释放能让同工作区
+      // 其他会话的排队工具尽快继续，不必等 pi 的收尾事件到达。
+      if (active.leaseByToolCall && active.leaseByToolCall.size > 0) {
+        active.leaseByToolCall.clear()
+      }
+      this.releaseAllWriteLeasesForSession(sessionId)
       // Flush any in-flight file-change record so the card still reflects
       // the edits that already happened before the abort.
       this.scheduleFinalizeTurnFileChanges(sessionId, active)
       await active.session.abort()
 
-      // Recover queued (not yet delivered) follow-up/steering texts back to
+      // Recover queued (not yet delivered) steering/follow-up texts back to
       // the composer AFTER abort succeeded, so a failed abort doesn't lose them.
+      // followUp 先于 steering 排列：followUp 通常先于 steering 键入（运行早期
+      // 排队等待），steering 是后到的打断指令，按键入先后恢复最符合用户记忆。
+      // 图片附件从影子队列找回（内核队列只存文本）。
       try {
         const queued = active.session.clearQueue()
-        const texts = [...queued.steering, ...queued.followUp]
+        const shadowSteer = active.queuedShadowSteer ?? []
+        const shadowFollowUp = active.queuedShadowFollowUp ?? []
+        active.queuedShadowSteer = []
+        active.queuedShadowFollowUp = []
+        const texts = [...queued.followUp, ...queued.steering]
           .filter(Boolean)
           .map((t) => this.resolveQueuedText(active, t, true))
+        const images: Array<Array<{ data: string; mimeType: string }> | undefined> = [
+          ...queued.followUp.map((_, i) => shadowFollowUp[i]?.images),
+          ...queued.steering.map((_, i) => shadowSteer[i]?.images)
+        ]
         if (texts.length > 0) {
           this.forwardEvent(sessionId, {
             type: 'queue_cleared',
-            texts
+            texts,
+            images
           })
         }
       } catch {
@@ -2572,6 +3473,12 @@ export class AgentSessionService {
       throw new Error('撤回被取消')
     }
     active.lastInjectedEditorContext = undefined
+    // rewind 改写历史后，压缩语义已变化：丢掉运行中排队的手动压缩意图，
+    // 由用户在新历史基础上重新决定。
+    if (active.pendingManualCompact) {
+      active.pendingManualCompact = undefined
+      this.pushSessionStatus(sessionId)
+    }
 
     if (recordMatchesAbandonedTurn) {
       // The abandoned turn is no longer part of the visible timeline, and a
@@ -2667,13 +3574,15 @@ export class AgentSessionService {
     })
     await resourceLoader.reload()
 
-    const modelObj = this.getActiveModelObject()
+    // 分支会话的模型/思考强度继承父会话的会话级配置，不被其他面板的全局偏好串扰
+    const parentOwnerForModel = this.ownerOfSession(sessionId)
+    const modelObj = this.getActiveModelObject(undefined, undefined, sessionId, parentOwnerForModel)
     const { session: forkedSession } = await createAgentSession({
       cwd,
       agentDir: this.agentDir,
       modelRuntime: this.modelRuntime ?? undefined,
       model: modelObj,
-      thinkingLevel: this.getStoredThinkingLevel(),
+      thinkingLevel: this.resolveThinkingLevel(sessionId, parentOwnerForModel),
       sessionManager: forkedManager,
       resourceLoader: resourceLoader.getRawLoader(),
       settingsManager: (await this.getPi()).SettingsManager.create(cwd, this.agentDir),
@@ -2683,7 +3592,11 @@ export class AgentSessionService {
     })
 
     const forkedEntry = this.wireSession(newSessionId, forkedSession, cwd, active.permissionMode)
-    this.store.set('agent_current_session', newSessionId)
+    // 分支会话继承父会话的面板归属与 pinned 状态
+    const parentOwner = this.ownerOfSession(sessionId)
+    this.bindSessionOwner(newSessionId, parentOwner)
+    if (this.pinnedSessions.has(sessionId)) this.pinnedSessions.add(newSessionId)
+    this.writeCurrentSession(newSessionId, parentOwner)
 
     // Carry over the parent's file-change record so the fork can undo/redo
     // work that happened before the fork point.
@@ -2750,6 +3663,9 @@ export class AgentSessionService {
 
   public async deleteSession(sessionId: string): Promise<void> {
     this.clearPendingMessageUpdate(sessionId)
+    this.releaseAllWriteLeasesForSession(sessionId)
+    this.pinnedSessions.delete(sessionId)
+    this.sessionOwners.delete(sessionId)
     const active = this.activeSessions.get(sessionId)
     if (active) {
       try {
@@ -2777,6 +3693,8 @@ export class AgentSessionService {
     if (current === sessionId) {
       this.store.delete('agent_current_session')
     }
+    // 会话删除后其持久化配置随之失效（文件已删，恢复无望）
+    this.store.delete(`agent_session_prefs.${sessionId}`)
   }
 
   /**
@@ -3450,11 +4368,11 @@ export class AgentSessionService {
     return this.permissionEngine.resolveApproval(requestId, decision, pattern)
   }
 
-  public setPermissionMode(sessionId: string, mode: PermissionMode): void {
-    // Normalize legacy aliases ('full'→'auto', 'restricted'→'default',
+  public setPermissionMode(sessionId: string, mode: PermissionMode, ownerId?: string): void {
+    // Normalize legacy aliases ('full'/'restricted'/'default'→'auto',
     // 'readonly' preserved) so the persisted value round-trips cleanly.
     const normalized = parseMode(mode)
-    this.store.set('agent_permission_mode', normalized)
+    this.writeConfigPref('permissionMode', normalized, sessionId, ownerId ?? this.ownerOfSession(sessionId))
     const active = this.activeSessions.get(sessionId)
     if (active) {
       active.permissionMode = normalized
@@ -3466,16 +4384,22 @@ export class AgentSessionService {
       const active = this.activeSessions.get(sessionId)
       if (active) return active.permissionMode
     }
-    return this.getStoredPermissionMode()
+    return this.resolvePermissionMode(sessionId, this.ownerOfSession(sessionId))
   }
 
-  public async setModel(sessionId: string, modelId: string, providerId?: string): Promise<void> {
+  public async setModel(sessionId: string, modelId: string, providerId?: string, ownerId?: string): Promise<void> {
     if (!this.modelRuntime) {
       await this.init()
     }
     const runtime = this.modelRuntime
     if (!runtime) throw new Error('Agent 运行时尚未初始化')
-    const prov = providerId || (this.store.get('agent_active_provider') as string) || this.firstEnabledModel()?.providerId || ''
+    const effectiveOwner = ownerId ?? this.ownerOfSession(sessionId)
+    const prov =
+      providerId ||
+      this.readScoped<string>('providerId', sessionId, effectiveOwner) ||
+      (this.store.get('agent_active_provider') as string) ||
+      this.firstEnabledModel()?.providerId ||
+      ''
     if (this.isProviderDisabled(prov)) {
       throw new Error(`供应商 ${prov} 已停用`)
     }
@@ -3484,8 +4408,8 @@ export class AgentSessionService {
       throw new Error(`找不到模型 ${prov}:${modelId}`)
     }
 
-    this.store.set('agent_active_provider', prov)
-    this.store.set('agent_active_model', modelId)
+    this.writeConfigPref('providerId', prov, sessionId, effectiveOwner)
+    this.writeConfigPref('modelId', modelId, sessionId, effectiveOwner)
     this.pushRecentModel(prov, modelId)
 
     const active = this.activeSessions.get(sessionId)
@@ -3545,7 +4469,8 @@ export class AgentSessionService {
         enabled: session.autoCompactionEnabled,
         isCompacting: session.isCompacting,
         reserveTokens: cs?.reserveTokens ?? 0,
-        keepRecentTokens: cs?.keepRecentTokens ?? 0
+        keepRecentTokens: cs?.keepRecentTokens ?? 0,
+        manualPending: Boolean(this.activeSessions.get(sessionId ?? '')?.pendingManualCompact)
       }
     } catch {
       compaction = null
@@ -3553,10 +4478,143 @@ export class AgentSessionService {
     return { active, context, stats, compaction }
   }
 
-  public async compactSession(sessionId: string, instructions?: string): Promise<void> {
+  public async compactSession(
+    sessionId: string,
+    instructions?: string
+  ): Promise<{ state: 'started' | 'queued' | 'cancelled' | 'already-compacting' }> {
     const active = this.activeSessions.get(sessionId)
     if (!active) throw new Error(`Cannot compact inactive session: ${sessionId}`)
-    await active.session.compact(instructions)
+    if (active.session.isCompacting) return { state: 'already-compacting' }
+    // 再次点击 = 取消排队，构成开关语义。
+    if (active.pendingManualCompact) {
+      active.pendingManualCompact = undefined
+      this.pushSessionStatus(sessionId)
+      return { state: 'cancelled' }
+    }
+    // 空闲时立即执行；运行中只登记意图，在 agent_settled 边界执行——
+    // 与自动压缩/Claude Code 的回合边界语义一致，绝不打断执行中的回合。
+    if (active.session.isIdle) {
+      await active.session.compact(instructions)
+      return { state: 'started' }
+    }
+    active.pendingManualCompact = { instructions }
+    this.pushSessionStatus(sessionId)
+    return { state: 'queued' }
+  }
+
+  /** 在 agent_settled 边界调度排队的手动压缩。
+   *  "Nothing to compact"/"Already compacted" 是良性结果（自动压缩已先行处理），静默吞掉。 */
+  private flushPendingManualCompact(sessionId: string, active: ActiveSessionEntry): void {
+    const pending = active.pendingManualCompact
+    if (!pending) return
+    // compact() 的第一个 await（abort()）会挂起执行，控制器赋值落在后续微任务里；
+    // 若同步就地启动，同一轮 settled 同步段内_deferredSettledActions 中的 prompt 会穿透
+    // pi 的压缩守卫，造成新 run 与压缩真并发。因此延迟到本轮事件循环之后，并复查会话状态。
+    setImmediate(() => {
+      if (this.activeSessions.get(sessionId) !== active) return
+      if (active.session.isCompacting) {
+        // 压缩已在进行（例如自动压缩抢先），意图已满足，直接消化掉排队。
+        if (active.pendingManualCompact === pending) {
+          active.pendingManualCompact = undefined
+          this.pushSessionStatus(sessionId)
+        }
+        return
+      }
+      if (!active.session.isIdle || (active.promptIngress ?? 0) > 0) {
+        // 新消息抢先开始了下一轮 run（或正在 preflight 入站窗口内）：
+        // 压缩意图重新挂起，等下一次 agent_settled / ingress 归零。
+        return
+      }
+      if (active.pendingManualCompact !== pending) {
+        // 用户在等待窗口内取消了排队。
+        return
+      }
+      active.pendingManualCompact = undefined
+      void active.session
+        .compact(pending.instructions)
+        .catch((err: Error) => {
+          const msg = err?.message ?? ''
+          if (!/Nothing to compact|Already compacted/i.test(msg)) {
+            console.error(`[AgentSessionService] deferred compact failed for session ${sessionId}:`, err)
+          }
+        })
+        .finally(() => this.pushSessionStatus(sessionId))
+    })
+  }
+
+  private pushSessionStatus(sessionId: string): void {
+    const wc = this.getWebContents()
+    if (!wc || wc.isDestroyed()) return
+    const status = this.getSessionStatus(sessionId)
+    if (status) {
+      wc.send('agent:session-status', { sessionId, status })
+    }
+  }
+
+  /** compaction_end 后按序补发压缩期间暂存的用户消息。
+   *  首条在空闲态正常启动 run；后续条目若会话已在运行则按 followUp 投递，
+   *  否则等待前一条真正进入运行态再提交——避免同一 tick 内连发两条
+   *  双双落在 preflight 窗口里引发并发 run。 */
+  private pumpCompactionPromptQueue(sessionId: string, active: ActiveSessionEntry): void {
+    if (active.compactionPromptsDraining) return
+    if (!active.pendingCompactionPrompts || active.pendingCompactionPrompts.length === 0) return
+    active.compactionPromptsDraining = true
+    void (async () => {
+      let completedNormally = false
+      try {
+        let first = true
+        while (active.pendingCompactionPrompts && active.pendingCompactionPrompts.length > 0) {
+          if (this.activeSessions.get(sessionId) !== active) break
+          // 压缩失败重试链可能紧接启动新一轮压缩：此时 prompt() 会把消息重新入队，
+          // 必须退出等下一次 compaction_end，否则在同一线程内自旋。
+          if (active.session.isCompacting) return
+          // 窥视而非移位：投递失败时条目留在队首不丢失，但也不再自动重试
+          // （持久性失败会造成热循环），仅等下一次 compaction_end 再触发；
+          // 直发路径不重泵—— normalizeSkillCommands/resume 持久失败时直发同样失败，
+          // 用户能感知，不值得为低概率边角追加复杂度。
+          const item = active.pendingCompactionPrompts[0]
+          if (!item) break
+          if (!first) {
+            if (!active.session.isStreaming) {
+              await this.waitForRunStart(active.session)
+              if (this.activeSessions.get(sessionId) !== active) break
+            }
+          }
+          first = false
+          // 暂存消息是空闲态产生的，运行中一律按 followUp 按序排队——
+          // 不用原始 steer：那会打断前一条消息的回合，违背用户按序发送的意图。
+          const replayBehavior = active.session.isStreaming ? ('followUp' as const) : item.streamingBehavior
+          await this.prompt(sessionId, item.promptText, item.attachments, replayBehavior, item.images, item.editorContext)
+          // 投递成功才出队；若期间被压缩拦截重新入队（重试链竞态），新副本在队尾，
+          // 此处 shift 掉的仍是队首原本，消息总量不变。
+          if (active.pendingCompactionPrompts[0] === item) {
+            active.pendingCompactionPrompts.shift()
+          }
+        }
+        completedNormally = true
+      } catch (err) {
+        console.error(`[AgentSessionService] compaction prompt replay failed for session ${sessionId}:`, err)
+      } finally {
+        active.compactionPromptsDraining = false
+        // 仅在正常跑完（队空或中途压缩重启）时收尾；异常路径不自动重试，避免热循环。
+        if (
+          completedNormally &&
+          !active.session.isCompacting &&
+          active.pendingCompactionPrompts &&
+          active.pendingCompactionPrompts.length > 0
+        ) {
+          this.pumpCompactionPromptQueue(sessionId, active)
+        }
+      }
+    })()
+  }
+
+  /** 等待会话真正进入运行态；超时兜底放行（慢 preflight / 启动失败均不阻塞后续补发）。 */
+  private async waitForRunStart(session: AgentSession, timeoutMs = 5000): Promise<void> {
+    const start = Date.now()
+    while (!session.isStreaming && Date.now() - start < timeoutMs) {
+      await new Promise((resolve) => setTimeout(resolve, 60))
+    }
   }
 
   public setAutoCompaction(sessionId: string, enabled: boolean): AgentSessionStatus | null {
@@ -3577,16 +4635,17 @@ export class AgentSessionService {
     return next
   }
 
-  public setThinkingLevel(sessionId: string, level: AgentThinkingLevel): AgentActiveModel {
+  public setThinkingLevel(sessionId: string, level: AgentThinkingLevel, ownerId?: string): AgentActiveModel {
+    const effectiveOwner = ownerId ?? this.ownerOfSession(sessionId)
     const session = this.resolveSession(sessionId)
     if (!session) {
       // No live session yet: remember the choice so the next session starts with it.
       // The SDK clamps it to the model's supported levels when the session is created.
-      this.store.set('agent_thinking_level', level)
+      this.writeConfigPref('thinkingLevel', level, sessionId, effectiveOwner)
       return this.getActiveModelInfo(sessionId)
     }
     session.setThinkingLevel(level as ThinkingLevel, { persist: true })
-    this.store.set('agent_thinking_level', session.thinkingLevel)
+    this.writeConfigPref('thinkingLevel', session.thinkingLevel, sessionId, effectiveOwner)
     return this.getActiveModelInfo(sessionId)
   }
 
@@ -3825,15 +4884,20 @@ export class AgentSessionService {
 
   private getActiveModelInfo(sessionId?: string): AgentActiveModel {
     const session = this.resolveSession(sessionId)
-    let storedProvider = (this.store.get('agent_active_provider') as string) || ''
-    let storedModel = (this.store.get('agent_active_model') as string) || ''
+    const ownerId = this.ownerOfSession(sessionId)
+    let storedProvider =
+      this.readScoped<string>('providerId', sessionId, ownerId) || (this.store.get('agent_active_provider') as string) || ''
+    let storedModel =
+      this.readScoped<string>('modelId', sessionId, ownerId) || (this.store.get('agent_active_model') as string) || ''
     if (!storedProvider || !storedModel || this.isProviderDisabled(storedProvider)) {
       const fallback = this.firstEnabledModel()
       if (fallback) {
         storedProvider = fallback.providerId
         storedModel = fallback.modelId
-        this.store.set('agent_active_provider', storedProvider)
-        this.store.set('agent_active_model', storedModel)
+        if (!sessionId && !ownerId) {
+          this.store.set('agent_active_provider', storedProvider)
+          this.store.set('agent_active_model', storedModel)
+        }
       }
     }
     const providerId = session?.model?.provider ?? storedProvider
@@ -3843,7 +4907,7 @@ export class AgentSessionService {
 
     let availableThinkingLevels: AgentThinkingLevel[] = []
     let supportsThinking = false
-    let thinkingLevel: AgentThinkingLevel = this.getStoredThinkingLevel() as AgentThinkingLevel
+    let thinkingLevel: AgentThinkingLevel = this.resolveThinkingLevel(sessionId, ownerId) as AgentThinkingLevel
     if (session) {
       try {
         availableThinkingLevels = session.getAvailableThinkingLevels() as AgentThinkingLevel[]

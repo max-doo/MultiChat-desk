@@ -9,6 +9,45 @@ export type AgentThinkingLevel =
 
 export type AgentAuthType = 'api_key' | 'oauth'
 
+/** 审批人话叙事的类别键，与 permissionPolicy 的 ApprovalReasonCode 一一对应。 */
+export type ApprovalNarrationCategory =
+  | 'sensitive-read'
+  | 'sensitive-write'
+  | 'persistence-write'
+  | 'privilege-escalation'
+  | 'network-write-git-push'
+  | 'network-write-git-pull'
+  | 'network-write-git-clone'
+  | 'network-write-publish'
+  | 'write-outside-workspace'
+  | 'write-invalid-path'
+  | 'cd-outside-workspace'
+  | 'cd-dynamic-target'
+  | 'command-unparseable'
+  | 'command-dynamic-redirect'
+  | 'command-mutating'
+  | 'command-unknown'
+  | 'command-external-write'
+  | 'command-dynamic-invocation'
+  | 'command-env-assignment'
+  | 'command-restricted-syntax'
+  | 'command-high-risk-shape'
+  | 'missing-command'
+  | 'unknown-tool-readonly'
+  | 'unknown-tool-opaque'
+  | 'shell-generic'
+
+/** 白领可读的审批叙事（主进程规则生成，经 IPC 传到渲染层）。 */
+export interface AgentApprovalNarration {
+  category: ApprovalNarrationCategory
+  headline: string
+  consequence: string
+  categoryLabel: string
+  facts: string[]
+  location?: string
+  noAlwaysAllow: boolean
+}
+
 export type AgentAuthPromptType = 'text' | 'secret' | 'manual_code' | 'select'
 
 export type AgentAuthOperationStatus = 'running' | 'waiting' | 'success' | 'error' | 'cancelled'
@@ -174,6 +213,11 @@ export interface AgentActiveModel {
   supportsThinking: boolean
 }
 
+/** 手动压缩请求的结果：空闲立即执行 / 运行中排队 / 再次点击取消 / 已在压缩中。 */
+export interface AgentCompactResult {
+  state: 'started' | 'queued' | 'cancelled' | 'already-compacting'
+}
+
 export interface AgentRuntimeSnapshot {
   providers: AgentProvider[]
   active: AgentActiveModel
@@ -192,6 +236,8 @@ export interface AgentSessionStatus {
     isCompacting: boolean
     reserveTokens: number
     keepRecentTokens: number
+    /** 手动压缩已排队，将在当前 agent run 完全结束（agent_settled）后执行。 */
+    manualPending?: boolean
   } | null
 }
 
@@ -257,6 +303,28 @@ export interface AgentEditorContext {
   category?: string | null
   /** True when the active editor buffer has unsaved edits. */
   isDirty?: boolean
+}
+
+/**
+ * 同工作区写锁（Workspace Write Lease）状态事件。
+ * 同一 cwd 同一时刻至多一个 Agent 会话执行写入/Shell 修改型工具；
+ * 其余同目录会话的修改型工具排队等待，前端据此提示用户。
+ */
+export interface AgentWorkspaceLeaseEvent {
+  sessionId: string
+  cwd: string
+  status: 'waiting' | 'acquired'
+  toolName?: string
+  /** waiting 状态附带：当前持锁会话（同应用内 ID，无敏感信息）。 */
+  holderSessionId?: string
+}
+
+/** 会话级独立配置（替代全局 electron-store 覆盖）；resume 响应原样回传实际生效值。 */
+export interface AgentSessionConfigSnapshot {
+  permissionMode?: 'auto' | 'bypass' | 'readonly'
+  providerId?: string
+  modelId?: string
+  thinkingLevel?: string
 }
 
 

@@ -3203,9 +3203,22 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('agent:new-session', async (_event, payload?: { cwd?: string }) => {
+    ipcMain.handle('agent:cancel-queued', async (_event, payload: { sessionId: string; kind: 'steer' | 'followUp'; index: number }) => {
         try {
-            const data = await agentSessionService.newSession(payload?.cwd)
+            const data = await agentSessionService.cancelQueuedMessage(payload.sessionId, payload.kind, payload.index)
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('agent:new-session', async (_event, payload?: { cwd?: string; ownerId?: string; pinned?: boolean }) => {
+        try {
+            const data = await agentSessionService.newSession(payload?.cwd, {
+                ownerId: typeof payload?.ownerId === 'string' && payload.ownerId.trim() ? payload.ownerId.trim() : undefined,
+                pinned: payload?.pinned === true
+            })
             return { success: true, data }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
@@ -3223,10 +3236,25 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('agent:resume-session', async (_event, payload: { sessionId: string }) => {
+    ipcMain.handle('agent:resume-session', async (_event, payload: { sessionId: string; ownerId?: string; pinned?: boolean }) => {
         try {
-            const data = await agentSessionService.resumeSession(payload.sessionId)
+            const data = await agentSessionService.resumeSession(payload.sessionId, {
+                ownerId: typeof payload?.ownerId === 'string' && payload.ownerId.trim() ? payload.ownerId.trim() : undefined,
+                pinned: payload?.pinned === true
+            })
             return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    // pinned 会话：UI 挂载中的面板声明后不被 MAX_IDLE_ACTIVE_SESSIONS 空闲淘汰
+    ipcMain.handle('agent:pin-session', async (_event, payload: { sessionId: string; pinned?: boolean }) => {
+        try {
+            if (payload?.pinned === false) agentSessionService.unpinSession(payload.sessionId)
+            else agentSessionService.pinSession(payload.sessionId)
+            return { success: true }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
             return { success: false, error }
@@ -3306,9 +3334,13 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('agent:set-permission-mode', async (_event, payload: { sessionId: string; mode: 'default' | 'auto' | 'bypass' | 'full' | 'restricted' | 'readonly' }) => {
+    ipcMain.handle('agent:set-permission-mode', async (_event, payload: { sessionId: string; mode: 'default' | 'auto' | 'bypass' | 'full' | 'restricted' | 'readonly'; ownerId?: string }) => {
         try {
-            agentSessionService.setPermissionMode(payload.sessionId, payload.mode)
+            agentSessionService.setPermissionMode(
+                payload.sessionId,
+                payload.mode,
+                typeof payload?.ownerId === 'string' && payload.ownerId.trim() ? payload.ownerId.trim() : undefined
+            )
             return { success: true }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
@@ -3326,9 +3358,14 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('agent:set-model', async (_event, payload: { sessionId: string; model: string; provider?: string }) => {
+    ipcMain.handle('agent:set-model', async (_event, payload: { sessionId: string; model: string; provider?: string; ownerId?: string }) => {
         try {
-            await agentSessionService.setModel(payload.sessionId, payload.model, payload.provider)
+            await agentSessionService.setModel(
+                payload.sessionId,
+                payload.model,
+                payload.provider,
+                typeof payload?.ownerId === 'string' && payload.ownerId.trim() ? payload.ownerId.trim() : undefined
+            )
             return { success: true }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
@@ -3519,11 +3556,12 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('agent:set-thinking-level', async (_event, payload: { sessionId: string; level: string }) => {
+    ipcMain.handle('agent:set-thinking-level', async (_event, payload: { sessionId: string; level: string; ownerId?: string }) => {
         try {
             const data = agentSessionService.setThinkingLevel(
                 payload.sessionId,
-                payload.level as Parameters<typeof agentSessionService.setThinkingLevel>[1]
+                payload.level as Parameters<typeof agentSessionService.setThinkingLevel>[1],
+                typeof payload?.ownerId === 'string' && payload.ownerId.trim() ? payload.ownerId.trim() : undefined
             )
             return { success: true, data }
         } catch (err: unknown) {
@@ -3534,8 +3572,8 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('agent:compact', async (_event, payload: { sessionId: string; instructions?: string }) => {
         try {
-            await agentSessionService.compactSession(payload.sessionId, payload.instructions)
-            return { success: true }
+            const data = await agentSessionService.compactSession(payload.sessionId, payload.instructions)
+            return { success: true, data }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
             return { success: false, error }

@@ -7,26 +7,15 @@ interface ApprovalCardProps {
   request: AgentApprovalRequest
 }
 
+/**
+ * 权限审批卡。信息层级按非程序员决策顺序组织：会发生什么（人话）→
+ * 为什么需要确认 → 受影响位置 → 技术细节（命令原文，默认折叠）。
+ * 无 narration 的旧请求回退为 reason + 原文直显。
+ */
 export function ApprovalCard({ request }: ApprovalCardProps): JSX.Element {
   const resolveApproval = useAgentSessionStore((s) => s.resolveApproval)
-  const [showPatternInput, setShowPatternInput] = useState(false)
-  const [pattern, setPattern] = useState(() => {
-    if (typeof request.args === 'string') {
-      const firstWord = request.args.trim().split(/\s+/)[0]
-      return firstWord ? `${firstWord} *` : '*'
-    }
-    if (request.args && typeof request.args === 'object') {
-      const obj = request.args as Record<string, unknown>
-      if (typeof obj.command === 'string') {
-        const firstWord = obj.command.trim().split(/\s+/)[0]
-        return firstWord ? `${firstWord} *` : '*'
-      }
-      if (typeof obj.path === 'string') {
-        return '**'
-      }
-    }
-    return '*'
-  })
+  const [showDetail, setShowDetail] = useState(false)
+  const narration = request.narration
 
   const commandOrDetail = (() => {
     if (typeof request.args === 'string') return request.args
@@ -39,6 +28,18 @@ export function ApprovalCard({ request }: ApprovalCardProps): JSX.Element {
     return ''
   })()
 
+  // "总是允许"按命令头自动生成模式，不向用户暴露 glob 语法。
+  const autoPattern = (() => {
+    if (request.args && typeof request.args === 'object') {
+      const obj = request.args as Record<string, unknown>
+      if (typeof obj.command === 'string') {
+        const firstWord = obj.command.trim().split(/\s+/)[0]
+        return firstWord ? `${firstWord} *` : '*'
+      }
+    }
+    return '**'
+  })()
+
   return (
     <div className="my-2 p-3 rounded-xl border border-amber-300/80 bg-amber-50/70 text-text-primary shadow-sm text-label select-none dark:border-amber-500/30 dark:bg-amber-950/30">
       <div className="flex items-start gap-2.5">
@@ -48,20 +49,66 @@ export function ApprovalCard({ request }: ApprovalCardProps): JSX.Element {
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-text-primary">
-              权限确认
-              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-normal text-tiny dark:bg-amber-500/20 dark:text-amber-300">
-                {request.toolName}
-              </span>
+              需要你的确认
+              {narration && (
+                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-normal text-tiny dark:bg-amber-500/20 dark:text-amber-300">
+                  {narration.categoryLabel}
+                </span>
+              )}
             </span>
           </div>
 
-          <div className="text-caption text-text-secondary mt-1 leading-relaxed">
-            {request.reason || '受限模式下需要确认方可执行该操作'}
-          </div>
+          {narration ? (
+            <>
+              <div className="mt-1.5 text-body text-text-primary leading-relaxed">
+                {narration.headline}
+              </div>
+              <div className="text-caption text-text-secondary mt-1 leading-relaxed">
+                {narration.consequence}
+              </div>
+              {narration.facts.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {narration.facts.map((fact) => (
+                    <span
+                      key={fact}
+                      className="px-1.5 py-0.5 rounded bg-white/80 border border-amber-200/60 text-caption text-text-secondary dark:bg-gray-900/60 dark:border-amber-500/20"
+                    >
+                      {fact}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="text-caption text-text-secondary mt-1 leading-relaxed">
+              {request.reason || '受限模式下需要确认方可执行该操作'}
+            </div>
+          )}
 
           {commandOrDetail && (
-            <div className="mt-2 p-2 rounded bg-white/90 border border-amber-200/60 font-mono text-caption text-text-primary break-all select-text dark:bg-gray-900/70 dark:border-amber-500/20">
-              {commandOrDetail}
+            <div className="mt-2">
+              <button
+                type="button"
+                onClick={() => setShowDetail(!showDetail)}
+                className="flex items-center gap-0.5 text-caption text-text-secondary hover:text-text-primary transition-colors"
+              >
+                <AppIcon
+                  name="expand_more"
+                  size={12}
+                  className={`transition-transform ${showDetail ? 'rotate-180' : ''}`}
+                />
+                <span>查看命令内容</span>
+              </button>
+              {showDetail && (
+                <div className="mt-1 p-2 rounded bg-white/90 border border-amber-200/60 font-mono text-caption text-text-primary break-all select-text dark:bg-gray-900/70 dark:border-amber-500/20">
+                  <div>{commandOrDetail}</div>
+                  {narration && request.reason && (
+                    <div className="mt-1.5 pt-1.5 border-t border-amber-200/40 text-text-secondary/80 font-sans dark:border-amber-500/15">
+                      {request.reason}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -75,20 +122,19 @@ export function ApprovalCard({ request }: ApprovalCardProps): JSX.Element {
               <span>允许</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowPatternInput(!showPatternInput)}
-              className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-text-primary border border-slate-200 font-medium flex items-center gap-1 transition-colors text-label dark:bg-white/5 dark:border-white/10 dark:hover:bg-white/10"
-              title="配置并总是允许该模式"
-            >
-              <AppIcon name="verified_user" size={14} className="text-primary" />
-              <span>总是允许</span>
-              <AppIcon
-                name="expand_more"
-                size={12}
-                className={`text-text-secondary transition-transform ${showPatternInput ? 'rotate-180' : ''}`}
-              />
-            </button>
+            {narration?.noAlwaysAllow !== true && (
+              <span className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => resolveApproval(request.requestId, 'always', autoPattern)}
+                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-text-primary border border-slate-200 font-medium flex items-center gap-1 transition-colors text-label dark:bg-white/5 dark:border-white/10 dark:hover:bg-white/10"
+                >
+                  <AppIcon name="verified_user" size={14} className="text-primary" />
+                  <span>总是允许</span>
+                </button>
+                <span className="text-tiny text-text-secondary/80">以后同类操作不再询问</span>
+              </span>
+            )}
 
             <button
               type="button"
@@ -99,26 +145,6 @@ export function ApprovalCard({ request }: ApprovalCardProps): JSX.Element {
               <span>拒绝</span>
             </button>
           </div>
-
-          {showPatternInput && (
-            <div className="mt-2.5 pt-2 border-t border-amber-200/80 dark:border-amber-500/20 flex items-center gap-2">
-              <span className="text-text-secondary text-caption shrink-0">模式匹配:</span>
-              <input
-                type="text"
-                value={pattern}
-                onChange={(e) => setPattern(e.target.value)}
-                className="flex-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-label font-mono text-text-primary outline-none focus:border-primary dark:border-white/15 dark:bg-gray-900"
-                placeholder="例如: npm * 或 **"
-              />
-              <button
-                type="button"
-                onClick={() => resolveApproval(request.requestId, 'always', pattern)}
-                className="px-3 py-1 rounded-lg bg-primary hover:opacity-90 text-white text-label font-medium shrink-0 shadow-sm"
-              >
-                确认放行
-              </button>
-            </div>
-          )}
         </div>
       </div>
     </div>

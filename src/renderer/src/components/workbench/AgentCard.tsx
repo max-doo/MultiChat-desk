@@ -2,7 +2,12 @@ import { Fragment, memo, useState, useEffect, useLayoutEffect, useRef, useMemo, 
 import { useAppStore, DEEP_RESEARCH_SUPPORTED_MODEL_IDS, IMAGE_GENERATION_SUPPORTED_MODEL_IDS } from '../../store/appStore'
 import agentAvatar from '../../assets/logos/agent.png'
 import { useWorkbenchStore } from '../../store/workbenchStore'
-import { useAgentSessionStore, useAgentSessionApi } from '../../store/agentSessionStore'
+import {
+  useAgentSessionStore,
+  useAgentSessionApi,
+  useAgentWorkspacePath,
+  useAgentWorkspaceSnapshot
+} from '../../store/agentSessionStore'
 import CustomDropdown, { type DropdownOption } from '../CustomDropdown'
 import { AppIcon } from '../icons/AppIcon'
 import ConfirmModal from '../ConfirmModal'
@@ -667,10 +672,18 @@ function AgentCard({
   headerActions
 }: AgentCardProps): JSX.Element {
   const models = useAppStore((s) => s.models)
-  const workspacePath = useWorkbenchStore((s) => s.workspacePath)
-  const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
+  const workspacePath = useAgentWorkspacePath()
+  const workspaceSnapshot = useAgentWorkspaceSnapshot()
+  // 建议项与胶囊同规则：仅同 vault 的当前文档才出现在快捷提示里
+  const activeFilePath =
+    workspacePath &&
+    workspaceSnapshot.workspacePath &&
+    normalizePath(workspaceSnapshot.workspacePath) === normalizePath(workspacePath)
+      ? workspaceSnapshot.activeFilePath
+      : null
   const closeRightPane = useWorkbenchStore((s) => s.closeRightPane)
   const setWorkspaceFolder = useWorkbenchStore((s) => s.setWorkspaceFolder)
+  const workspaceExplicitlyBound = useAgentSessionStore((s) => s.workspaceExplicitlyBound)
 
   const messages = useAgentSessionStore((s) => s.messages)
   const isRunning = useAgentSessionStore((s) => s.isRunning)
@@ -1005,6 +1018,9 @@ function AgentCard({
   // Sync workspacePath to AgentSession (only active/visible instance acts to avoid dual-sidebar double resets)
   const prevWorkspaceRef = useRef<string | null>(workspacePath)
   useEffect(() => {
+    // 显式绑定实例（自由工作台面板）由面板宿主全权控制会话/工作区生命周期，
+    // 不做「工作区变更 → 自动重置草稿」的 legacy 同步，避免多面板互相清空。
+    if (workspaceExplicitlyBound) return
     if (!isVisible) return
     if (workspacePath && prevWorkspaceRef.current !== null && workspacePath !== prevWorkspaceRef.current) {
       if (consumeResumeAfterSwitchCwd(workspacePath)) {
@@ -1015,9 +1031,10 @@ function AgentCard({
       void newSession(workspacePath)
     }
     prevWorkspaceRef.current = workspacePath
-  }, [workspacePath, newSession, isVisible, consumeResumeAfterSwitchCwd, setForeignReview])
+  }, [workspacePath, newSession, isVisible, consumeResumeAfterSwitchCwd, setForeignReview, workspaceExplicitlyBound])
 
   useEffect(() => {
+    if (workspaceExplicitlyBound) return
     if (!isVisible) return
     // Only reset the draft when the bound workspace actually diverges; a null
     // session id is already the draft state and needs no further reset.
@@ -1032,7 +1049,7 @@ function AgentCard({
     if (workspacePath && currentCwd && normalizePath(currentCwd) !== normalizePath(workspacePath)) {
       void newSession(workspacePath)
     }
-  }, [currentCwd, workspacePath, newSession, foreignReview, isVisible, setForeignReview])
+  }, [currentCwd, workspacePath, newSession, foreignReview, isVisible, setForeignReview, workspaceExplicitlyBound])
 
   const modelOptions = useMemo<DropdownOption<string>[]>(() => {
     const list: DropdownOption<string>[] = [
@@ -1168,7 +1185,13 @@ function AgentCard({
       if (sessionId !== currentSessionId) {
         const session = sessions.find((s) => s.id === sessionId)
         const sessionCwd = session?.cwd
-        // 跨工作区会话：先弹窗确认；失效路径走只读回看；同工作区直接恢复。
+        // 显式绑定实例（自由工作台面板）：各面板工作区独立，跨区会话直接在本面板恢复，
+        // 不牵动其他面板的工作区绑定；同区/跨区隔离由 editorContext 的 normalizePath 校验兜底。
+        if (workspaceExplicitlyBound) {
+          void resumeSession(sessionId)
+          return
+        }
+        // legacy 侧边栏跨工作区会话：先弹窗确认；失效路径走只读回看；同工作区直接恢复。
         if (sessionCwd && normalizePath(sessionCwd) !== normalizePath(workspacePath)) {
           setPendingForeignSession({ id: sessionId, cwd: sessionCwd })
           return
@@ -1176,7 +1199,7 @@ function AgentCard({
         void resumeSession(sessionId)
       }
     },
-    [currentSessionId, resumeSession, sessions, workspacePath]
+    [currentSessionId, resumeSession, sessions, workspacePath, workspaceExplicitlyBound]
   )
 
   const handleConfirmForeignSession = useCallback(async (): Promise<void> => {

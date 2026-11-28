@@ -2,6 +2,7 @@ import type {
   AgentActiveModel,
   AgentAuthOperation,
   AgentAuthType,
+  AgentCompactResult,
   AgentContextUsage,
   AgentCustomGatewaySpec,
   AgentEditorContext,
@@ -16,7 +17,8 @@ import type {
   AgentRuntimeSnapshot,
   AgentSessionStats,
   AgentSessionStatus,
-  AgentThinkingLevel
+  AgentThinkingLevel,
+  AgentWorkspaceLeaseEvent
 } from '../../../shared/types/agentRuntime'
 import type { CompressionConfig } from '../../../shared/types/agentCompression'
 
@@ -38,10 +40,11 @@ export type {
   AgentRuntimeSnapshot,
   AgentSessionStats,
   AgentSessionStatus,
-  AgentThinkingLevel
+  AgentThinkingLevel,
+  AgentWorkspaceLeaseEvent
 }
 
-export type AgentPermissionMode = 'default' | 'auto' | 'bypass'
+export type AgentPermissionMode = 'auto' | 'bypass'
 
 export const THINKING_LABELS: Record<AgentThinkingLevel, string> = {
   off: '关闭',
@@ -106,6 +109,7 @@ export interface AgentApprovalRequest {
   toolName: string
   args: unknown
   reason: string
+  narration?: import('../../../shared/types/agentRuntime').AgentApprovalNarration
 }
 
 export interface AgentProviderInfo {
@@ -155,8 +159,14 @@ export interface AgentIpcApi {
     editorContext?: AgentEditorContext
   ) => Promise<{ success: boolean; data?: unknown; error?: string }>
   agentAbort: (sessionId: string) => Promise<{ success: boolean; error?: string }>
+  agentCancelQueued: (
+    sessionId: string,
+    kind: 'steer' | 'followUp',
+    index: number
+  ) => Promise<{ success: boolean; data?: boolean; error?: string }>
   agentNewSession: (
-    cwd?: string
+    cwd?: string,
+    options?: { ownerId?: string; pinned?: boolean }
   ) => Promise<{ success: boolean; data?: { sessionId: string }; error?: string }>
   agentListSessions: () => Promise<{
     success: boolean
@@ -164,8 +174,13 @@ export interface AgentIpcApi {
     error?: string
   }>
   agentResumeSession: (
-    sessionId: string
+    sessionId: string,
+    options?: { ownerId?: string; pinned?: boolean }
   ) => Promise<{ success: boolean; data?: unknown; error?: string }>
+  agentPinSession?: (
+    sessionId: string,
+    pinned?: boolean
+  ) => Promise<{ success: boolean; error?: string }>
   agentDeleteSession: (
     sessionId: string
   ) => Promise<{ success: boolean; error?: string }>
@@ -192,15 +207,17 @@ export interface AgentIpcApi {
   ) => Promise<{ success: boolean; error?: string }>
   agentSetPermissionMode: (
     sessionId: string,
-    mode: AgentPermissionMode | 'full' | 'restricted' | 'readonly'
+    mode: AgentPermissionMode | 'full' | 'restricted' | 'readonly',
+    ownerId?: string
   ) => Promise<{ success: boolean; error?: string }>
   agentGetPermissionMode: (
     sessionId?: string
-  ) => Promise<{ success: boolean; data?: 'default' | 'auto' | 'bypass' | 'readonly'; error?: string }>
+  ) => Promise<{ success: boolean; data?: 'auto' | 'bypass' | 'readonly'; error?: string }>
   agentSetModel: (
     sessionId: string,
     model: string,
-    provider?: string
+    provider?: string,
+    ownerId?: string
   ) => Promise<{ success: boolean; error?: string }>
   agentListProviders: () => Promise<{
     success: boolean
@@ -241,12 +258,13 @@ export interface AgentIpcApi {
   }>
   agentSetThinkingLevel: (
     sessionId: string,
-    level: AgentThinkingLevel
+    level: AgentThinkingLevel,
+    ownerId?: string
   ) => Promise<{ success: boolean; data?: AgentActiveModel; error?: string }>
   agentCompact: (
     sessionId: string,
     instructions?: string
-  ) => Promise<{ success: boolean; error?: string }>
+  ) => Promise<{ success: boolean; data?: AgentCompactResult; error?: string }>
   agentSetAutoCompaction: (
     sessionId: string,
     enabled: boolean
@@ -324,4 +342,5 @@ export interface AgentIpcApi {
   ) => () => void
   onAgentEvent?: (cb: (payload: { sessionId: string; event: unknown }) => void) => () => void
   onAgentApprovalRequest?: (cb: (payload: AgentApprovalRequest) => void) => () => void
+  onAgentWorkspaceLease?: (cb: (payload: AgentWorkspaceLeaseEvent) => void) => () => void
 }

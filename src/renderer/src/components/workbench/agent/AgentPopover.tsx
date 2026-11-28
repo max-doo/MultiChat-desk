@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 export interface AgentPopoverProps {
   open: boolean
@@ -12,57 +13,11 @@ export interface AgentPopoverProps {
 
 const VIEWPORT_PADDING = 12
 
-interface ClippingBounds {
-  left: number
-  right: number
-  top: number
-  bottom: number
-  containers: HTMLElement[]
-}
-
-/**
- * 向上遍历祖先元素，收集所有会产生裁剪的容器（overflow 非 visible）并与视口取交集，
- * 作为弹窗不得溢出的安全边界。
- */
-function getClippingBounds(el: HTMLElement): ClippingBounds {
-  let left = 0
-  let right = window.innerWidth
-  let top = 0
-  let bottom = window.innerHeight
-  const containers: HTMLElement[] = []
-
-  let cur = el.parentElement
-  while (cur && cur !== document.documentElement) {
-    const style = window.getComputedStyle(cur)
-    const clipsX = /(hidden|clip|auto|scroll)/.test(style.overflowX)
-    const clipsY = /(hidden|clip|auto|scroll)/.test(style.overflowY)
-    if (clipsX || clipsY) {
-      const r = cur.getBoundingClientRect()
-      if (clipsX) {
-        left = Math.max(left, r.left)
-        right = Math.min(right, r.right)
-      }
-      if (clipsY) {
-        top = Math.max(top, r.top)
-        bottom = Math.min(bottom, r.bottom)
-      }
-      containers.push(cur)
-    }
-    cur = cur.parentElement
-  }
-
-  return {
-    left: left + VIEWPORT_PADDING,
-    right: right - VIEWPORT_PADDING,
-    top: top + VIEWPORT_PADDING,
-    bottom: bottom - VIEWPORT_PADDING,
-    containers
-  }
-}
-
 /**
  * 统一的 Agent 弹窗组件容器
- * 锚定在触发选择器上方或下方弹出，具备统一的圆角、阴影、层级、点击外部/Esc 关闭以及可视区域防溢出纠偏
+ * 锚定在触发选择器上方或下方弹出，具备统一的圆角、阴影、层级、点击外部/Esc 关闭以及可视区域防溢出纠偏。
+ * 浮层经 createPortal 挂到 document.body、fixed 定位，避免被面板 overflow 裁剪或 transform 破坏；
+ * 原地在触发容器内渲染一个充满参照盒的不可见锚点，用其视口矩形换算 fixed 坐标，保持原有对齐语义不变。
  */
 export function AgentPopover({
   open,
@@ -72,6 +27,8 @@ export function AgentPopover({
   className = '',
   children
 }: AgentPopoverProps): JSX.Element | null {
+  // 锚点：absolute inset-0 充满最近的定位祖先（与改造前 absolute 弹层的参照盒完全一致）
+  const anchorRef = useRef<HTMLSpanElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
   const [positioned, setPositioned] = useState(false)
 
@@ -90,49 +47,65 @@ export function AgentPopover({
   useLayoutEffect(() => {
     if (!open) return
     const el = popoverRef.current
-    if (!el) return
-
-    let observedContainers: HTMLElement[] = []
+    const anchor = anchorRef.current
+    if (!el || !anchor) return
 
     const clampPosition = (): void => {
-      el.style.translate = ''
+      el.style.left = ''
+      el.style.top = ''
       el.style.maxWidth = ''
       el.style.maxHeight = ''
       el.style.overflowY = ''
 
-      const bounds = getClippingBounds(el)
-      observedContainers = bounds.containers
+      // Portal 后弹层脱离原裁剪容器，安全边界收敛为视口。
+      const bounds = {
+        left: VIEWPORT_PADDING,
+        right: window.innerWidth - VIEWPORT_PADDING,
+        top: VIEWPORT_PADDING,
+        bottom: window.innerHeight - VIEWPORT_PADDING
+      }
 
       const availableWidth = Math.max(120, bounds.right - bounds.left)
       el.style.maxWidth = `${Math.floor(availableWidth)}px`
 
-      let rect = el.getBoundingClientRect()
+      const anchorRect = anchor.getBoundingClientRect()
+      const rect = el.getBoundingClientRect()
+      const width = rect.width
+      const height = rect.height
 
-      if (placement === 'top' && rect.top < bounds.top) {
-        const availHeight = Math.max(120, rect.bottom - bounds.top)
-        el.style.maxHeight = `${Math.floor(availHeight)}px`
-        el.style.overflowY = 'auto'
-        rect = el.getBoundingClientRect()
-      } else if (placement === 'bottom' && rect.bottom > bounds.bottom) {
-        const availHeight = Math.max(120, bounds.bottom - rect.top)
-        el.style.maxHeight = `${Math.floor(availHeight)}px`
-        el.style.overflowY = 'auto'
-        rect = el.getBoundingClientRect()
-      }
-
-      let shiftX = 0
-      if (rect.left < bounds.left) {
-        shiftX = bounds.left - rect.left
-      } else if (rect.right > bounds.right) {
-        shiftX = bounds.right - rect.right
-      }
-      if (shiftX !== 0) {
-        if (rect.left + shiftX < bounds.left) {
-          shiftX = bounds.left - rect.left
+      // 垂直方向：对齐锚点顶/底（与原 bottom-full/top-full + mb/mt 等价），放不下时压高度而非翻转。
+      const margin = placement === 'bottom' ? 6 : 8
+      let top: number
+      if (placement === 'top') {
+        if (anchorRect.top - margin - height < bounds.top) {
+          const availHeight = Math.max(120, anchorRect.top - margin - bounds.top)
+          el.style.maxHeight = `${Math.floor(availHeight)}px`
+          el.style.overflowY = 'auto'
+          top = anchorRect.top - margin - Math.min(height, availHeight)
+        } else {
+          top = anchorRect.top - margin - height
         }
-        // 使用独立 CSS translate 属性避免与入场动画的 transform: scale() 互相覆盖
-        el.style.translate = `${Math.round(shiftX)}px 0`
+      } else {
+        if (anchorRect.bottom + margin + height > bounds.bottom) {
+          const availHeight = Math.max(120, bounds.bottom - anchorRect.bottom - margin)
+          el.style.maxHeight = `${Math.floor(availHeight)}px`
+          el.style.overflowY = 'auto'
+          top = anchorRect.bottom + margin
+        } else {
+          top = anchorRect.bottom + margin
+        }
       }
+
+      // 水平方向：按 align 对齐锚点边缘，越界时向视口内收敛（贴不下时优先贴左缘，与原双次纠偏一致）。
+      let left = align === 'left' ? anchorRect.left : anchorRect.right - width
+      if (left < bounds.left) {
+        left = bounds.left
+      } else if (left + width > bounds.right) {
+        left = Math.max(bounds.left, bounds.right - width)
+      }
+
+      el.style.left = `${Math.round(left)}px`
+      el.style.top = `${Math.round(top)}px`
     }
 
     clampPosition()
@@ -142,49 +115,53 @@ export function AgentPopover({
       clampPosition()
     })
     ro.observe(el)
-    for (const container of observedContainers) {
-      ro.observe(container)
-    }
+    ro.observe(anchor)
     window.addEventListener('resize', clampPosition)
+    // 面板或祖先容器滚动时锚点相对视口位移，fixed 弹层必须跟随重算；
+    // capture 阶段才能捕获所有祖先容器的 scroll。
+    window.addEventListener('scroll', clampPosition, true)
 
     return () => {
       ro.disconnect()
       window.removeEventListener('resize', clampPosition)
+      window.removeEventListener('scroll', clampPosition, true)
     }
   }, [open, align, placement])
 
-  if (!open) return null
-
-  const positionClass = placement === 'bottom' ? 'top-full mt-1.5' : 'bottom-full mb-2'
-
   return (
     <>
-      <div
-        className="fixed inset-0 z-popover"
-        onClick={(e) => {
-          e.stopPropagation()
-          onClose()
-        }}
-      />
-      <div
-        ref={popoverRef}
-        onClick={(e) => e.stopPropagation()}
-        className={`absolute ${positionClass} ${
-          align === 'left' ? 'left-0' : 'right-0'
-        } liquid-glass-menu rounded-xl z-popover overflow-hidden text-label ${
-          positioned
-            ? placement === 'top'
-              ? align === 'right'
-                ? 'context-menu-animate context-menu-animate-up context-menu-origin-bottom-right'
-                : 'context-menu-animate context-menu-animate-up'
-              : align === 'right'
-                ? 'context-menu-animate context-menu-origin-top-right'
-                : 'context-menu-animate'
-            : ''
-        } ${className}`}
-      >
-        {children}
-      </div>
+      <span ref={anchorRef} aria-hidden="true" className="pointer-events-none absolute inset-0" />
+      {open &&
+        createPortal(
+          <>
+            <div
+              className="fixed inset-0 z-popover"
+              aria-hidden="true"
+              onClick={(e) => {
+                e.stopPropagation()
+                onClose()
+              }}
+            />
+            <div
+              ref={popoverRef}
+              onClick={(e) => e.stopPropagation()}
+              className={`fixed liquid-glass-menu rounded-xl z-popover overflow-hidden text-label ${
+                positioned
+                  ? placement === 'top'
+                    ? align === 'right'
+                      ? 'context-menu-animate context-menu-animate-up context-menu-origin-bottom-right'
+                      : 'context-menu-animate context-menu-animate-up'
+                    : align === 'right'
+                      ? 'context-menu-animate context-menu-origin-top-right'
+                      : 'context-menu-animate'
+                  : 'invisible'
+              } ${className}`}
+            >
+              {children}
+            </div>
+          </>,
+          document.body
+        )}
     </>
   )
 }

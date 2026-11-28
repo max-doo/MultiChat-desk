@@ -1,7 +1,10 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { AppIcon } from '../../icons/AppIcon'
-import { useAgentSessionStore } from '../../../store/agentSessionStore'
-import { useWorkbenchStore } from '../../../store/workbenchStore'
+import {
+  useAgentSessionStore,
+  useAgentWorkspacePath,
+  useAgentWorkspaceSnapshot
+} from '../../../store/agentSessionStore'
 import { THINKING_LABELS, type AgentPermissionMode, type AgentSkill, type AgentThinkingLevel } from '../../../types/agent'
 import type { WorkbenchFileNode } from '../../../../../shared/types/workbench'
 import FileTypeIcon from '../FileTypeIcon'
@@ -10,8 +13,8 @@ import { AgentModelPicker } from './AgentModelPicker'
 import { AgentContextMeter } from './AgentContextMeter'
 import { AgentComposerEditor, type AgentComposerEditorHandle } from './AgentComposerEditor'
 import { AgentPopover } from './AgentPopover'
-import { FileChipIcon } from '../WorkbenchFileChip'
-import { isFileMentioned, normalizePath, resolveAbsolute } from './filePathUtils'
+import { AgentWorkspaceCapsule } from './AgentWorkspaceCapsule'
+import { isFileMentioned } from './filePathUtils'
 import WorkbenchImageLightbox, { type LightboxImageItem } from '../WorkbenchImageLightbox'
 
 interface AtMention {
@@ -62,13 +65,10 @@ function getMentionIndex(nodes: WorkbenchFileNode[]): IndexedMentionNode[] {
 }
 
 export function AgentComposer(): JSX.Element {
-  const workspacePath = useWorkbenchStore((s) => s.workspacePath)
-  const fileTree = useWorkbenchStore((s) => s.fileTree)
-  const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
-  const isDirty = useWorkbenchStore((s) => s.isDirty)
+  const workspacePath = useAgentWorkspacePath()
+  const workspaceSnapshot = useAgentWorkspaceSnapshot()
+  const fileTree = workspaceSnapshot.fileTree
   const isRunning = useAgentSessionStore((s) => s.isRunning)
-  const activeDocContextEnabled = useAgentSessionStore((s) => s.activeDocContextEnabled)
-  const toggleActiveDocContextEnabled = useAgentSessionStore((s) => s.toggleActiveDocContextEnabled)
   const permissionMode = useAgentSessionStore((s) => s.permissionMode)
   const setPermissionMode = useAgentSessionStore((s) => s.setPermissionMode)
   const composerInput = useAgentSessionStore((s) => s.composerInput)
@@ -81,11 +81,15 @@ export function AgentComposer(): JSX.Element {
   const removeImageAttachment = useAgentSessionStore((s) => s.removeImageAttachment)
   const prompt = useAgentSessionStore((s) => s.prompt)
   const abort = useAgentSessionStore((s) => s.abort)
+  const cancelQueuedMessage = useAgentSessionStore((s) => s.cancelQueuedMessage)
   const queuedSteering = useAgentSessionStore((s) =>
     s.currentSessionId ? s.queuedSteering[s.currentSessionId] ?? EMPTY_QUEUE : EMPTY_QUEUE
   )
   const queuedFollowUp = useAgentSessionStore((s) =>
     s.currentSessionId ? s.queuedFollowUp[s.currentSessionId] ?? EMPTY_QUEUE : EMPTY_QUEUE
+  )
+  const workspaceLease = useAgentSessionStore((s) =>
+    s.currentSessionId ? s.workspaceLeases[s.currentSessionId] ?? null : null
   )
   const activeModel = useAgentSessionStore((s) => s.activeModel)
   const snapshot = useAgentSessionStore((s) => s.snapshot)
@@ -300,6 +304,13 @@ export function AgentComposer(): JSX.Element {
       if (composerInput.trim() || attachments.length > 0 || imageAttachments.length > 0) {
         void prompt(composerInput)
       }
+      return
+    }
+    // Esc 打断运行（不清空输入框草稿）：补全菜单的 Esc 已在上面分支消耗，
+    // 走到这里说明无菜单占用。与 Claude Code/Codex CLI 的键盘中断习惯对齐。
+    if (e.key === 'Escape' && isRunning) {
+      e.preventDefault()
+      void abort()
     }
   }
 
@@ -408,12 +419,11 @@ export function AgentComposer(): JSX.Element {
   )
 
   const permissionModeLabels: Record<AgentPermissionMode, { label: string; color: string; desc: string; icon: string }> = {
-    default: { label: '默认模式', color: 'text-primary', desc: '工作区内编辑直接执行，命令需确认', icon: 'edit' },
-    auto: { label: '自动模式', color: 'text-amber-600 dark:text-amber-400', desc: '只读与工作区内写入自动执行，越权写/高危需确认', icon: 'play_arrow' },
-    bypass: { label: '全放行', color: 'text-rose-600 dark:text-rose-400', desc: '跳过确认，仅拦截系统破坏与凭据目录（无 OS 沙箱）', icon: 'warning' }
+    auto: { label: '自动模式', color: 'text-primary', desc: '工作区内编辑和一般命令自动执行，越权写/高危需确认', icon: 'play_arrow' },
+    bypass: { label: '全放行', color: 'text-rose-600 dark:text-rose-400', desc: '跳过一般确认，密钥/提权/自启动仍需确认', icon: 'warning' }
   }
 
-  const currentModeInfo = permissionModeLabels[permissionMode] || permissionModeLabels.default
+  const currentModeInfo = permissionModeLabels[permissionMode] || permissionModeLabels.auto
   const active = sessionStatus?.active ?? snapshot?.active
   // 无可用模型时也必须显示文字入口（「选择模型」），否则触发器只剩一个箭头，
   // 用户无从发现模型配置入口；点击后 picker 空态会引导连接供应商。
@@ -423,41 +433,59 @@ export function AgentComposer(): JSX.Element {
   const thinkingLevels = active?.availableThinkingLevels ?? []
   const supportsThinking = Boolean(active?.supportsThinking && thinkingLevels.length > 1)
 
-  const activeFileAbsPath =
-    activeFilePath && workspacePath ? resolveAbsolute(workspacePath, activeFilePath) : activeFilePath || ''
-  const activeFileName = activeFilePath ? activeFilePath.split(/[/\\]/).pop() || activeFilePath : ''
-  const activeFileAlreadyMentioned = Boolean(
-    activeFileAbsPath &&
-      (isFileMentioned(composerInput, activeFileAbsPath, workspacePath) ||
-        attachments.some((p) => {
-          const abs = workspacePath ? resolveAbsolute(workspacePath, p) : p
-          return normalizePath(abs) === normalizePath(activeFileAbsPath)
-        }))
-  )
-  const showActiveDocChip = Boolean(isWorkspaceReady && activeFilePath && !activeFileAlreadyMentioned)
+  const showCapsule = Boolean(isWorkspaceReady)
 
   return (
     <footer className="agent-composer px-5 pb-3 pt-0 shrink-0 bg-transparent relative">
+      {workspaceLease?.status === 'waiting' && (
+        <div className="mb-2 flex justify-end">
+          <span
+            className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-sky-200 bg-sky-50/80 px-2.5 py-1 text-caption text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300"
+            title="同工作区另一 Agent 正在执行写入，本工具已排队等待"
+          >
+            <AppIcon name="progress_activity" size={12} className="shrink-0 animate-spin text-sky-500" />
+            <span className="truncate">
+              同工作区另一 Agent 正在写入，{workspaceLease.toolName || '当前工具'}排队等待中
+            </span>
+          </span>
+        </div>
+      )}
       {(queuedFollowUp.length > 0 || queuedSteering.length > 0) && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           {queuedFollowUp.map((text, i) => (
             <span
               key={`fu-${i}`}
-              className="inline-flex items-center gap-1 max-w-full truncate rounded-full border border-slate-200 bg-slate-50/80 px-2.5 py-1 text-caption text-slate-500 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
-              title={`待执行：${text}`}
+              className="group/q inline-flex items-center gap-1 max-w-full truncate rounded-full border border-slate-200 bg-slate-50/80 px-2.5 py-1 text-caption text-slate-500 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+              title={`当前任务结束后执行：${text}`}
             >
               <AppIcon name="progress_activity" size={12} className="animate-spin text-slate-400 shrink-0" />
               <span className="truncate">{text}</span>
+              <button
+                type="button"
+                onClick={() => void cancelQueuedMessage('followUp', i)}
+                className="shrink-0 rounded-full p-0.5 text-slate-400 opacity-0 transition-opacity hover:bg-slate-200 hover:text-slate-600 group-hover/q:opacity-100 dark:hover:bg-white/10 dark:hover:text-slate-200"
+                title="撤回"
+              >
+                <AppIcon name="close" size={10} />
+              </button>
             </span>
           ))}
           {queuedSteering.map((text, i) => (
             <span
               key={`st-${i}`}
-              className="inline-flex items-center gap-1 max-w-full truncate rounded-full border border-amber-200 bg-amber-50/80 px-2.5 py-1 text-caption text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
-              title={`打断中：${text}`}
+              className="group/q inline-flex items-center gap-1 max-w-full truncate rounded-full border border-amber-200 bg-amber-50/80 px-2.5 py-1 text-caption text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+              title={`将在下一回合插入：${text}`}
             >
               <AppIcon name="send" size={12} className="shrink-0" />
               <span className="truncate">{text}</span>
+              <button
+                type="button"
+                onClick={() => void cancelQueuedMessage('steer', i)}
+                className="shrink-0 rounded-full p-0.5 text-amber-500 opacity-0 transition-opacity hover:bg-amber-100 hover:text-amber-700 group-hover/q:opacity-100 dark:hover:bg-amber-500/20 dark:hover:text-amber-200"
+                title="撤回"
+              >
+                <AppIcon name="close" size={10} />
+              </button>
             </span>
           ))}
         </div>
@@ -494,57 +522,7 @@ export function AgentComposer(): JSX.Element {
         </div>
       )}
 
-      {showActiveDocChip && (
-        <div className="mb-1.5 flex justify-end">
-          <div
-            className={`inline-flex items-center gap-1.5 max-w-full rounded-full border px-2.5 py-0.5 text-label shadow-sm backdrop-blur-sm transition-colors ${
-              activeDocContextEnabled
-                ? 'border-slate-200/90 bg-white/90 text-text-primary dark:border-white/10 dark:bg-slate-800/90 dark:text-gray-200'
-                : 'border-slate-200/70 bg-white/60 text-text-secondary dark:border-white/10 dark:bg-slate-800/60 dark:text-slate-400'
-            }`}
-          >
-            <FileChipIcon
-              absPath={activeFileAbsPath}
-              name={activeFileName}
-              size={14}
-              className={activeDocContextEnabled ? 'shrink-0' : 'shrink-0 opacity-50'}
-            />
-            <span
-              className={`truncate max-w-[180px] leading-4 ${
-                activeDocContextEnabled ? '' : 'line-through opacity-60'
-              }`}
-              title={activeFilePath ?? undefined}
-            >
-              <span className="opacity-60">{'当前: '}</span>
-              {activeFileName}
-            </span>
-            {isDirty && activeDocContextEnabled && (
-              <span
-                className="inline-flex h-4 items-center shrink-0 rounded-full px-1.5 text-caption leading-none font-medium bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
-                title="当前文档有未保存修改"
-              >
-                未保存
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={toggleActiveDocContextEnabled}
-              className={`shrink-0 rounded-full p-0.5 transition-colors ${
-                activeDocContextEnabled
-                  ? 'text-primary hover:bg-primary/10'
-                  : 'text-text-secondary hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-              title={
-                activeDocContextEnabled
-                  ? `Agent 可感知当前文档（${activeFilePath}），点击屏蔽`
-                  : `已屏蔽当前文档感知（${activeFilePath}），点击恢复`
-              }
-            >
-              <AppIcon name={activeDocContextEnabled ? 'visibility' : 'visibility_off'} size={14} />
-            </button>
-          </div>
-        </div>
-      )}
+      {showCapsule && <AgentWorkspaceCapsule />}
 
       <div
         onClick={() => editorRef.current?.focus()}
@@ -685,7 +663,7 @@ export function AgentComposer(): JSX.Element {
               >
                 <div className="flex flex-col text-label w-full select-none">
                   <div className="space-y-0.5">
-                    {(['default', 'auto', 'bypass'] as AgentPermissionMode[]).map((mode) => {
+                    {(['auto', 'bypass'] as AgentPermissionMode[]).map((mode) => {
                       const item = permissionModeLabels[mode]
                       const isCurrent = permissionMode === mode
                       return (
@@ -705,10 +683,8 @@ export function AgentComposer(): JSX.Element {
                           <div className="flex items-center gap-2 min-w-0">
                             <div
                               className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
-                                mode === 'default'
+                                mode === 'auto'
                                   ? 'bg-blue-50 text-primary dark:bg-primary/15'
-                                  : mode === 'auto'
-                                  ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
                                   : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400'
                               }`}
                             >
@@ -792,8 +768,8 @@ export function AgentComposer(): JSX.Element {
               </AgentPopover>
             </div>
 
-            {/* Action Button: while running, input present → queue (追加);
-                input empty → stop (暂停). Same blue either way. */}
+            {/* Action Button: while running, input present → steer 介入当前任务;
+                input empty → stop 终止运行. Same blue either way. */}
             {isRunning ? (
               <button
                 type="button"
@@ -807,7 +783,7 @@ export function AgentComposer(): JSX.Element {
                 className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary hover:opacity-90 text-white"
                 title={
                   composerInput.trim() || attachments.length > 0 || imageAttachments.length > 0
-                    ? '排队到当前任务后执行'
+                    ? '发送并介入当前任务'
                     : '终止运行'
                 }
               >

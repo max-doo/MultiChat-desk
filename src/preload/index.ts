@@ -34,6 +34,7 @@ import type {
   AgentActiveModel,
   AgentAuthOperation,
   AgentAuthType,
+  AgentCompactResult,
   AgentCustomGatewaySpec,
   AgentEditorContext,
   AgentFavoriteModel,
@@ -42,7 +43,8 @@ import type {
   AgentProviderQuota,
   AgentRuntimeSnapshot,
   AgentSessionStatus,
-  AgentThinkingLevel
+  AgentThinkingLevel,
+  AgentWorkspaceLeaseEvent
 } from '../shared/types/agentRuntime'
 import type { CompressionConfig } from '../shared/types/agentCompression'
 import type {
@@ -756,8 +758,10 @@ const api = {
     ipcRenderer.invoke('agent:prompt', { sessionId, prompt, attachments, streamingBehavior, images, editorContext }),
   agentAbort: (sessionId: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:abort', { sessionId }),
-  agentNewSession: (cwd?: string): Promise<{ success: boolean; data?: { sessionId: string }; error?: string }> =>
-    ipcRenderer.invoke('agent:new-session', { cwd }),
+  agentCancelQueued: (sessionId: string, kind: 'steer' | 'followUp', index: number): Promise<{ success: boolean; data?: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:cancel-queued', { sessionId, kind, index }),
+  agentNewSession: (cwd?: string, options?: { ownerId?: string; pinned?: boolean }): Promise<{ success: boolean; data?: { sessionId: string }; error?: string }> =>
+    ipcRenderer.invoke('agent:new-session', { cwd, ownerId: options?.ownerId, pinned: options?.pinned }),
   agentListSessions: (): Promise<{
     success: boolean
     data?: Array<{
@@ -775,8 +779,11 @@ const api = {
     }>
     error?: string
   }> => ipcRenderer.invoke('agent:list-sessions'),
-  agentResumeSession: (sessionId: string): Promise<{ success: boolean; data?: unknown; error?: string }> =>
-    ipcRenderer.invoke('agent:resume-session', { sessionId }),
+  agentResumeSession: (sessionId: string, options?: { ownerId?: string; pinned?: boolean }): Promise<{ success: boolean; data?: unknown; error?: string }> =>
+    ipcRenderer.invoke('agent:resume-session', { sessionId, ownerId: options?.ownerId, pinned: options?.pinned }),
+  /** pinned 会话不被空闲淘汰；面板挂载时置 true、卸载时置 false */
+  agentPinSession: (sessionId: string, pinned?: boolean): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:pin-session', { sessionId, pinned }),
   agentDeleteSession: (sessionId: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:delete-session', { sessionId }),
   agentRenameSession: (sessionId: string, name: string): Promise<{ success: boolean; error?: string }> =>
@@ -791,12 +798,12 @@ const api = {
     ipcRenderer.invoke('agent:get-session-export', { sessionId }),
   agentResolveApproval: (requestId: string, decision: 'allow' | 'always' | 'deny', pattern?: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:resolve-approval', { requestId, decision, pattern }),
-  agentSetPermissionMode: (sessionId: string, mode: 'default' | 'auto' | 'bypass' | 'full' | 'restricted' | 'readonly'): Promise<{ success: boolean; error?: string }> =>
-    ipcRenderer.invoke('agent:set-permission-mode', { sessionId, mode }),
-  agentGetPermissionMode: (sessionId?: string): Promise<{ success: boolean; data?: 'default' | 'auto' | 'bypass' | 'readonly'; error?: string }> =>
+  agentSetPermissionMode: (sessionId: string, mode: 'default' | 'auto' | 'bypass' | 'full' | 'restricted' | 'readonly', ownerId?: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:set-permission-mode', { sessionId, mode, ownerId }),
+  agentGetPermissionMode: (sessionId?: string): Promise<{ success: boolean; data?: 'auto' | 'bypass' | 'readonly'; error?: string }> =>
     ipcRenderer.invoke('agent:get-permission-mode', sessionId ? { sessionId } : {}),
-  agentSetModel: (sessionId: string, model: string, provider?: string): Promise<{ success: boolean; error?: string }> =>
-    ipcRenderer.invoke('agent:set-model', { sessionId, model, provider }),
+  agentSetModel: (sessionId: string, model: string, provider?: string, ownerId?: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:set-model', { sessionId, model, provider, ownerId }),
   agentListProviders: (): Promise<{ success: boolean; data?: Array<{ providerId: string; displayName: string; configured: boolean; authStatus?: { ok: boolean; error?: string }; models: string[] }>; error?: string }> =>
     ipcRenderer.invoke('agent:list-providers'),
   agentSetCredential: (providerId: string, cred: { type: 'api_key'; key: string; env?: string }): Promise<{ success: boolean; error?: string }> =>
@@ -829,9 +836,9 @@ const api = {
     ipcRenderer.invoke('agent:get-runtime-snapshot', { sessionId }),
   agentGetSessionStatus: (sessionId?: string): Promise<{ success: boolean; data?: AgentSessionStatus | null; error?: string }> =>
     ipcRenderer.invoke('agent:get-session-status', { sessionId }),
-  agentSetThinkingLevel: (sessionId: string, level: AgentThinkingLevel): Promise<{ success: boolean; data?: AgentActiveModel; error?: string }> =>
-    ipcRenderer.invoke('agent:set-thinking-level', { sessionId, level }),
-  agentCompact: (sessionId: string, instructions?: string): Promise<{ success: boolean; error?: string }> =>
+  agentSetThinkingLevel: (sessionId: string, level: AgentThinkingLevel, ownerId?: string): Promise<{ success: boolean; data?: AgentActiveModel; error?: string }> =>
+    ipcRenderer.invoke('agent:set-thinking-level', { sessionId, level, ownerId }),
+  agentCompact: (sessionId: string, instructions?: string): Promise<{ success: boolean; data?: AgentCompactResult; error?: string }> =>
     ipcRenderer.invoke('agent:compact', { sessionId, instructions }),
   agentSetAutoCompaction: (sessionId: string, enabled: boolean): Promise<{ success: boolean; data?: AgentSessionStatus | null; error?: string }> =>
     ipcRenderer.invoke('agent:set-auto-compaction', { sessionId, enabled }),
@@ -896,8 +903,8 @@ const api = {
     ipcRenderer.on('agent:event', handler)
     return () => { ipcRenderer.removeListener('agent:event', handler) }
   },
-  onAgentApprovalRequest: (cb: (payload: { requestId: string; sessionId: string; toolCallId: string; toolName: string; args: Record<string, unknown>; reason: string }) => void): (() => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, payload: { requestId: string; sessionId: string; toolCallId: string; toolName: string; args: Record<string, unknown>; reason: string }): void => cb(payload)
+  onAgentApprovalRequest: (cb: (payload: { requestId: string; sessionId: string; toolCallId: string; toolName: string; args: Record<string, unknown>; reason: string; narration?: import('../shared/types/agentRuntime').AgentApprovalNarration }) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: { requestId: string; sessionId: string; toolCallId: string; toolName: string; args: Record<string, unknown>; reason: string; narration?: import('../shared/types/agentRuntime').AgentApprovalNarration }): void => cb(payload)
     ipcRenderer.on('agent:approval-request', handler)
     return () => { ipcRenderer.removeListener('agent:approval-request', handler) }
   },
@@ -912,7 +919,13 @@ const api = {
   agentStatFile: (absolutePath: string): Promise<{ success: boolean; data?: { mtime: number; size: number } | null; error?: string }> =>
     ipcRenderer.invoke('agent:stat-file', { path: absolutePath }),
   agentCheckFilesStale: (sessionId: string, paths: string[], kind: 'baseline' | 'target'): Promise<{ success: boolean; data?: Record<string, boolean>; error?: string }> =>
-    ipcRenderer.invoke('agent:check-files-stale', { sessionId, paths, kind })
+    ipcRenderer.invoke('agent:check-files-stale', { sessionId, paths, kind }),
+  /** 同工作区写锁状态：waiting 表示同目录另一 Agent 正在执行写入，本工具排队中 */
+  onAgentWorkspaceLease: (cb: (payload: AgentWorkspaceLeaseEvent) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AgentWorkspaceLeaseEvent): void => cb(payload)
+    ipcRenderer.on('agent:workspace-lease', handler)
+    return () => { ipcRenderer.removeListener('agent:workspace-lease', handler) }
+  },
 }
 
 if (process.contextIsolated) {

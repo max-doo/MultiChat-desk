@@ -4,6 +4,7 @@ import { posix as posixPath, resolve as pathResolve } from 'node:path'
 import type Store from 'electron-store'
 import { parse as parseShellQuote } from 'shell-quote'
 import {
+  commandTokens as tokenizeCommand,
   decidePermission,
   MAX_ANALYZABLE_COMMAND_LENGTH,
   parseMode,
@@ -21,14 +22,16 @@ import {
   parseBashCommandSegments,
   type BashParsedSegment
 } from './commandAnalyzer/bashAnalyzer'
+import { narrateApproval, type ApprovalNarration } from './approvalNarrator'
 
 /**
  * Permission modes as accepted at the boundary. Canonical modes are
- * `default`/`auto`/`bypass`; legacy values are still accepted everywhere a
- * mode string flows in and mapped to the closest canonical mode by
- * `parseMode` (`restricted`/`readonly` → `default`, `full` → `auto`).
+ * `auto`/`bypass`; legacy values are still accepted everywhere a mode
+ * string flows in and mapped to the closest canonical mode by
+ * `parseMode` (`default`/`restricted`/`readonly` → `auto`, `full` → `auto`,
+ * `readonly` preserved as a non-selectable internal mode).
  */
-export type PermissionMode = ModeId | 'full' | 'restricted' | 'readonly'
+export type PermissionMode = ModeId | 'default' | 'full' | 'restricted' | 'readonly'
 
 export interface AllowlistEntry {
   id: string
@@ -44,6 +47,8 @@ export interface ApprovalRequest {
   toolName: string
   args: Record<string, unknown>
   reason: string
+  /** 白领可读的人话审批叙事；由主进程规则生成，不含模型输出。 */
+  narration?: ApprovalNarration
 }
 
 export interface ToolCheckResult {
@@ -51,6 +56,7 @@ export interface ToolCheckResult {
   needsApproval?: boolean
   reason?: string
   readOnlyCommand?: boolean
+  narration?: ApprovalNarration
 }
 
 const ALLOWLIST_STORE_KEY = 'agent_permission_allowlist'
@@ -826,11 +832,26 @@ export class PermissionEngine {
     if (result.decision === 'deny') {
       return { allowed: false, reason: result.reason, readOnlyCommand }
     }
+    let narration: ApprovalNarration | undefined
+    try {
+      const shellTokens = result.command?.normalized ? tokenizeCommand(result.command.normalized) : []
+      narration = narrateApproval({
+        reasonCode: result.reasonCode,
+        toolName: normTool,
+        paths: result.paths,
+        executable: result.command?.executable,
+        commandArgs: shellTokens.slice(1),
+        cwd
+      })
+    } catch {
+      narration = undefined
+    }
     return {
       allowed: false,
       needsApproval: true,
       reason: result.reason,
-      readOnlyCommand
+      readOnlyCommand,
+      narration
     }
   }
 
@@ -860,7 +881,8 @@ export class PermissionEngine {
       toolCallId,
       toolName,
       args,
-      reason: check.reason || `Tool execution requires confirmation: ${toolName}`
+      reason: check.reason || `Tool execution requires confirmation: ${toolName}`,
+      narration: check.narration
     }
 
     return new Promise<{ allowed: boolean; reason?: string; readOnlyCommand?: boolean }>((resolve, reject) => {

@@ -168,7 +168,11 @@ AgentSessionService
 - IPC `agent:compact { sessionId, instructions? }` → `session.compact(instructions)`。
 - UI：在 `AgentContextMeter` 加"立即压缩"按钮（占用 >0 时可点，压缩中禁用转圈）；占用超过 ~80% 时给醒目提示。
 - 事件：`compaction_start`（转圈，需加进 `STATUS_EVENTS`）、`compaction_end {reason,result,aborted,willRetry,errorMessage}`（刷新 context/stats；`errorMessage`/`aborted` 做失败 toast）；`session_compact_failed` 只用于扩展内部日志，不进 UI。
-- **手动压缩前置**：`session.compact()` 会先 abort 当前 agent run；agent 正在 streaming 时按钮禁用或二次确认。
+- **手动压缩执行时机（2026-11-28 修订）**：`session.compact()` 本身会先 abort 当前 agent run，因此服务层不再在运行中直调——空闲时立即执行；运行中只登记意图（可再次点击取消），在 `agent_settled` 边界（自动压缩/重试/续跑全部结束后）执行，与自动压缩的回合边界语义一致，不打断执行中的回合；rewind 时丢弃排队意图。若未来确实需要"立刻压缩"，应先由用户显式 abort，再压缩。
+- **排队压缩的执行防护（2026-11-28 复核修订）**：`agent_settled` 同步发射段内 pi 可能还有 deferred prompt 未落地（`_deferredSettledActions`），若同步就地调 `compact()`，deferred prompt 会穿透 pi 的压缩守卫与新 run 并发压缩。因此 flush 延迟到 `setImmediate` 之后，并复查会话状态：压缩已在进行则消化排队；会话不再空闲（新消息已抢先开跑）则重新挂起等下一次 settled；用户在等待窗口内取消则不执行。
+- **压缩期间的用户消息（2026-11-28 复核修订）**：pi 在压缩执行期间会硬拒绝 `prompt()`（"Cannot submit a prompt while compaction is in progress"），而压缩的摘要调用长达数秒到几十秒、又恰好发生在 run 刚结束的高频输入窗口。服务层在 `prompt()` 入口检查 `session.isCompacting`，命中时暂存完整入参（文本/附件/图片/编辑器上下文/排队行为），`compaction_end` 后按序补发：首条正常启动；后续条目若会话已在运行则按 followUp 语义投递，否则等前一条真正进入运行态后再提交，避免同一 tick 内连发双双落在 preflight 窗口引发并发 run；压缩重试链紧接启动时暂停补发等下一次 `compaction_end`。pi 在发射 `compaction_end` 前已清理压缩控制器（内核注释明确支持此用法），补发不会被守卫拒绝。渲染层输入框因此**不需要**在压缩期间禁用发送。
+- **补发泵的时序细节（2026-11-28 二轮复核修订）**：pi 两条压缩路径的控制器清理时机不对称——手动压缩先清理再发射 `compaction_end`，自动压缩在 finally 才清理（发射在前）。因此泵的启动统一推迟一个宏任务（`setImmediate`），让内核收尾先落地，否则自动压缩路径会把"压缩仍在进行"误判为重试链而永久搁置暂存消息。暂存消息在运行中一律按 followUp 投递（不用原始 steer 语义——那会打断前一条消息的回合）；条目采用窥视而非移位，投递失败时留在队首不丢失但也不自动重试（持久性失败会热循环）。pi 的 `isIdle` 看不见 prompt 的 preflight 窗口（`_preparePrompt` 里含真实异步 I/O），服务层以 `promptIngress` 入站计数闭合这条窄缝：flush 压缩与淘汰判定都复查该计数，归零时补一次 flush 调度，防止 preflight 失败的 prompt 让压缩意图搁浅。
+- **淘汰保护**：`evictIdleSessions` 的忙碌判定纳入 `session.isCompacting`——压缩同样会写会话文件，压缩中的会话不得被当作空闲淘汰。
 - 权限：压缩只读历史 + 调模型，不需要走 PermissionEngine。
 
 ### 4.6 事件与 UI 状态
@@ -180,7 +184,7 @@ interface AgentSessionStatus { active: AgentActiveModel; context: AgentContextUs
   compaction: { enabled: boolean; isCompacting: boolean; reserveTokens: number; keepRecentTokens: number; lastResult?: { tokensBefore:number; summaryChars:number; at:number } } }
 ```
 
-`agentSessionStore`：监听 `compaction_start`（`STATUS_EVENTS` 需补此项）/ `compaction_end` → `isCompacting` 标记、`fetchSessionStatus` 刷新 meter；`compaction_end.errorMessage` → 错误提示。`AgentComposer` 输入框在 `isCompacting` 时禁用发送或显示"压缩中…"。
+`agentSessionStore`：监听 `compaction_start`（`STATUS_EVENTS` 需补此项）/ `compaction_end` → `isCompacting` 标记、`fetchSessionStatus` 刷新 meter；`compaction_end.errorMessage` → 错误提示。`AgentComposer` 在压缩期间保持可输入——消息由服务层排队、`compaction_end` 后自动补发（见 4.5）。
 
 ### 4.7 数据落盘
 

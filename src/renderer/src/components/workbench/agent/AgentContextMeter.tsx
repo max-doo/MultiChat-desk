@@ -19,6 +19,7 @@ export function AgentContextMeter(): JSX.Element | null {
   const status = useAgentSessionStore((s) => s.sessionStatus)
   const snapshot = useAgentSessionStore((s) => s.snapshot)
   const isCompacting = useAgentSessionStore((s) => s.isCompacting)
+  const isRunning = useAgentSessionStore((s) => s.isRunning)
   const compact = useAgentSessionStore((s) => s.compact)
   const currentSessionId = useAgentSessionStore((s) => s.currentSessionId)
   const hasMessages = useAgentSessionStore((s) => s.messages.length > 0)
@@ -168,11 +169,29 @@ export function AgentContextMeter(): JSX.Element | null {
                   type="button"
                   disabled={isCompacting || !currentSessionId}
                   onClick={() => void compact()}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-label font-medium text-primary hover:bg-primary/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                  title={isCompacting ? '压缩进行中' : '立即压缩上下文'}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-label font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+                    compaction.manualPending
+                      ? 'text-amber-600 dark:text-amber-400 hover:bg-amber-500/10'
+                      : 'text-primary hover:bg-primary/10'
+                  }`}
+                  title={
+                    isCompacting
+                      ? '压缩进行中'
+                      : compaction.manualPending
+                        ? '已排队，任务结束后自动压缩；点击取消'
+                        : isRunning
+                          ? '任务结束后自动压缩，不打断当前回合'
+                          : '立即压缩上下文'
+                  }
                 >
                   <AppIcon name="compress_horizontal" size={12} />
-                  {isCompacting ? '压缩中…' : '立即压缩'}
+                  {isCompacting
+                    ? '压缩中…'
+                    : compaction.manualPending
+                      ? '已排队 · 点击取消'
+                      : isRunning
+                        ? '结束后压缩'
+                        : '立即压缩'}
                 </button>
               </div>
             )}

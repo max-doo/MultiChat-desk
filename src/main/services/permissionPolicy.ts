@@ -14,13 +14,13 @@ import { basename, relative, resolve } from 'node:path'
 import { gateExternalCommand, looksLikeInspectablePath } from './commandAnalyzer/externalCommandGate'
 
 
-export const MODE_IDS = ['default', 'auto', 'bypass'] as const
+export const MODE_IDS = ['auto', 'bypass'] as const
 export type ModeId = (typeof MODE_IDS)[number]
 
 /**
- * Modes the policy understands beyond the canonical three. `readonly` is a
- * legacy alias that must NOT collapse into `default`: it disables every
- * mutating tool and shell command outright, which `default` does not.
+ * Modes the policy understands beyond the canonical two. `readonly` is a
+ * legacy alias preserved for inbound mode strings: it disables every
+ * mutating tool and shell command outright. It is not user-selectable.
  */
 export type ExtendedModeId = ModeId | 'readonly'
 
@@ -32,19 +32,14 @@ export interface ModeDefinition {
 
 export const MODE_DEFINITIONS: readonly ModeDefinition[] = [
   {
-    id: 'default',
-    aliases: ['ask', 'restricted'],
-    description: '只读命令与工作区内 write/edit 直接执行；命令、网络和外部影响需要确认。'
-  },
-  {
     id: 'auto',
-    aliases: ['acceptEdits', 'build', 'full'],
+    aliases: ['acceptEdits', 'build', 'full', 'ask', 'restricted', 'default'],
     description: '自动执行工作区内编辑和一般命令；工作区外修改及高风险操作需要确认。'
   },
   {
     id: 'bypass',
     aliases: ['yolo'],
-    description: '跳过操作确认，仅拦截系统破坏与受保护凭据目录（无 OS 级沙箱隔离）。'
+    description: '跳过一般操作确认；读取密钥、提权、自启动项仍需确认，系统破坏操作直接拦截（无 OS 级沙箱隔离）。'
   }
 ]
 
@@ -56,12 +51,12 @@ const MODE_LOOKUP = new Map<string, ModeId>(
 )
 
 export function parseMode(value: string | undefined | null): ExtendedModeId {
-  const normalized = (value ?? 'default').trim().toLowerCase()
-  if (!normalized) return 'default'
+  const normalized = (value ?? 'auto').trim().toLowerCase()
+  if (!normalized) return 'auto'
   if (normalized === 'readonly') return 'readonly'
   const mode = MODE_LOOKUP.get(normalized)
   if (mode) return mode
-  return 'default'
+  return 'auto'
 }
 
 
@@ -228,6 +223,8 @@ export interface PathInspection {
   boundary: PathBoundary
   /** 文件内容属于凭据形态（.env、私钥、云凭据）。 */
   sensitive?: boolean
+  /** 判定阶段标记的写入候选（写工具路径、AST 写目标、cd 目标等）。 */
+  isWrite?: boolean
 }
 
 export interface CommandInspection {
@@ -256,6 +253,10 @@ export interface CommandInspection {
   bypassReason?: string
   highRisk: boolean
   reason?: string
+  /** 命令自身原因键（不含 sensitive/persistence 等路径类原因）。 */
+  commandReasonCode?: ApprovalReasonCode
+  /** networkWrite 为 true 时的具体子命令分类。 */
+  networkWriteCode?: ApprovalReasonCode
 }
 
 export interface CommandAnalyzerVerdict {
@@ -276,9 +277,71 @@ export interface CommandAnalyzerVerdict {
 
 export type PolicyDecision = 'allow' | 'ask' | 'deny'
 
+/**
+ * Stable ask-category keys for the approval narrator. One per ask-producing
+ * branch in this module; the narrator maps them to plain-language copy.
+ * Keep in sync with docs/workbench/agent-approval-plain-language-design.md.
+ */
+export type ApprovalReasonCode =
+  | 'sensitive-read'
+  | 'sensitive-write'
+  | 'persistence-write'
+  | 'privilege-escalation'
+  | 'network-write-git-push'
+  | 'network-write-git-pull'
+  | 'network-write-git-clone'
+  | 'network-write-publish'
+  | 'write-outside-workspace'
+  | 'write-invalid-path'
+  | 'cd-outside-workspace'
+  | 'cd-dynamic-target'
+  | 'command-unparseable'
+  | 'command-dynamic-redirect'
+  | 'command-mutating'
+  | 'command-unknown'
+  | 'command-external-write'
+  | 'command-dynamic-invocation'
+  | 'command-env-assignment'
+  | 'command-restricted-syntax'
+  | 'command-high-risk-shape'
+  | 'missing-command'
+  | 'unknown-tool-readonly'
+  | 'unknown-tool-opaque'
+  | 'shell-generic'
+
+/**
+ * Map an analyzer rejectReason string to its narration category. Text is
+ * only a fallback signal here — callers should prefer structured fields
+ * (executable/writeOps) when refining beyond this baseline.
+ */
+export function reasonCodeForRejectReason(rejectReason: string): ApprovalReasonCode {
+  if (
+    rejectReason === 'ast-truncated' ||
+    rejectReason === 'parse-error' ||
+    rejectReason === 'unparseable'
+  ) {
+    return 'command-unparseable'
+  }
+  if (rejectReason === 'unresolved redirect target') return 'command-dynamic-redirect'
+  if (rejectReason === 'unsafe cd target') return 'cd-dynamic-target'
+  if (rejectReason.startsWith('denied command: ')) return 'command-mutating'
+  if (rejectReason.startsWith('unwhitelisted command: ')) return 'command-unknown'
+  if (rejectReason.startsWith('denied external command: ')) return 'command-external-write'
+  if (rejectReason.startsWith('denied invocation operator: ')) return 'command-dynamic-invocation'
+  if (rejectReason.startsWith('dynamic command')) return 'command-dynamic-invocation'
+  if (rejectReason.startsWith('dynamic member invocation')) return 'command-dynamic-invocation'
+  if (rejectReason.startsWith('non-local assignment lhs')) return 'command-env-assignment'
+  if (rejectReason === 'denied segment') return 'command-mutating'
+  // unsupported pipeline chain, dynamic static target, denied/unwhitelisted
+  // static types & methods, denied/unknown node types and the catch-all.
+  return 'command-restricted-syntax'
+}
+
 export interface PermissionDecisionResult {
   decision: PolicyDecision
   reason: string
+  /** ask 分支的稳定分类键；allow/deny 结果通常为 undefined。 */
+  reasonCode?: ApprovalReasonCode
   effect: ToolEffect
   risk: ToolEffectKind
   paths: PathInspection[]
@@ -588,7 +651,7 @@ function commandExecutable(command: string): string | undefined {
   return basename(token).replace(/\.(?:exe|cmd|bat|ps1|sh)$/i, '').toLowerCase()
 }
 
-function commandTokens(command: string): string[] {
+export function commandTokens(command: string): string[] {
   return (command.match(/["'][^"']*["']|[^\s]+/g) ?? []).map((token) =>
     token.length >= 2 && ((token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'")))
       ? token.slice(1, -1)
@@ -767,14 +830,41 @@ export function analyzeCommand(
   // from remote" from "mutate remote".
   let networkRead = false
   let networkWrite = false
+  let networkWriteCode: ApprovalReasonCode | undefined
   if (executable === 'git') {
     const sub = gitSubcommand(args)
     if (sub && NETWORK_READ_GIT.has(sub)) networkRead = true
-    if (sub && NETWORK_WRITE_SUBCOMMANDS.has(sub)) networkWrite = true
+    if (sub && NETWORK_WRITE_SUBCOMMANDS.has(sub)) {
+      networkWrite = true
+      networkWriteCode =
+        sub === 'push'
+          ? 'network-write-git-push'
+          : sub === 'pull'
+            ? 'network-write-git-pull'
+            : sub === 'clone'
+              ? 'network-write-git-clone'
+              : 'network-write-publish'
+    }
   } else if (executable === 'npm' || executable === 'pnpm') {
     const sub = args[0]?.toLowerCase()
-    if (sub && NETWORK_WRITE_SUBCOMMANDS.has(sub)) networkWrite = true
+    if (sub && NETWORK_WRITE_SUBCOMMANDS.has(sub)) {
+      networkWrite = true
+      networkWriteCode = 'network-write-publish'
+    }
   }
+  // Narration category for the command itself, mirroring the reason cascade
+  // below. Network-write is decided per-branch in `defaultDecision`, not here.
+  const commandReasonCode: ApprovalReasonCode | undefined = astReadOnly
+    ? undefined
+    : analyzerVerdict?.rejectReason
+      ? reasonCodeForRejectReason(analyzerVerdict.rejectReason)
+      : analyzerVerdict?.writeOps
+        ? 'command-mutating'
+        : highRisk
+          ? syntaxRisk
+            ? 'command-high-risk-shape'
+            : 'command-unknown'
+          : undefined
   return {
     command,
     normalized,
@@ -789,6 +879,8 @@ export function analyzeCommand(
     readOnly,
     networkRead,
     networkWrite,
+    networkWriteCode,
+    commandReasonCode,
     requiresApproval:
       !astReadOnly &&
       (astRejected || (!readOnly && (syntaxRisk || !executable || !KNOWN_COMMANDS.has(executable)))),
@@ -891,7 +983,7 @@ function defaultDecision(
     return context.interactive ? 'ask' : 'deny'
   }
   if (
-    ['default', 'auto'].includes(context.modeId) &&
+    context.modeId === 'auto' &&
     risk === 'write' &&
     ['write', 'edit'].includes(context.toolName) &&
     paths.length > 0 &&
@@ -1014,6 +1106,12 @@ export function decidePermission(
           astReadOnly: undefined,
           requiresApproval: true,
           highRisk: true,
+          // Dynamic cd targets (variables/tildes the analyzer could not
+          // resolve) narrate differently from a concrete out-of-workspace cd.
+          commandReasonCode:
+            analyzerVerdict?.rejectReason === 'unsafe cd target'
+              ? 'cd-dynamic-target'
+              : 'cd-outside-workspace',
           reason: command.reason ?? '目录切换（cd）目标位于工作区之外或无法静态解析，需要确认。'
         }
       : command
@@ -1083,7 +1181,7 @@ export function decidePermission(
     ) {
       next = { ...next, boundary: 'outside' as const }
     }
-    return next
+    return { ...next, isWrite: isWriteCandidate(p) || undefined }
   })
   // A read/write targeting a credential-shaped file is escalated to the
   // `credential` tier so it can never slip through on a generic read rule.
@@ -1114,6 +1212,7 @@ export function decidePermission(
       return {
         ...base,
         decision,
+        reasonCode: decision === 'ask' ? ('unknown-tool-readonly' as const) : undefined,
         reason:
           decision === 'allow'
             ? `Mode ${context.modeId} 将未登记但仅含只读参数的工具按 read 处理。`
@@ -1124,36 +1223,46 @@ export function decidePermission(
     return {
       ...base,
       decision,
+      reasonCode: decision === 'ask' ? ('unknown-tool-opaque' as const) : undefined,
       reason: `工具 ${context.toolName} 未登记副作用；${context.interactive ? '需要用户确认。' : '当前无交互界面，按 fail-closed 处理。'}`
     }
   }
   const decision = defaultDecision(context, risk, paths, effectiveCommand, persistenceWrite, writePathSet)
-  const askReason = (() => {
+  const askPresentation = ((): { text: string; code: ApprovalReasonCode } => {
     if (paths.some((p) => p.sensitive)) {
-      return '目标涉及凭据或敏感文件，需要用户确认。'
+      const code: ApprovalReasonCode = paths.some((p) => p.sensitive && p.isWrite)
+        ? 'sensitive-write'
+        : 'sensitive-read'
+      return { text: '目标涉及凭据或敏感文件，需要用户确认。', code }
     }
     if (persistenceWrite) {
-      return '目标涉及启动项或 Shell 持久化配置写入，需要用户确认。'
+      return { text: '目标涉及启动项或 Shell 持久化配置写入，需要用户确认。', code: 'persistence-write' }
     }
     if (effectiveCommand?.bypassRequiresApproval && effectiveCommand.bypassReason) {
-      return effectiveCommand.bypassReason
+      return { text: effectiveCommand.bypassReason, code: 'privilege-escalation' }
     }
     if (risk === 'execute' && !effectiveCommand) {
-      return '执行类调用缺少命令参数，需要用户确认。'
+      return { text: '执行类调用缺少命令参数，需要用户确认。', code: 'missing-command' }
     }
     if (effectiveCommand?.networkWrite) {
-      return '命令涉及远端仓库或包发布等外部写入操作，需要用户确认。'
+      return {
+        text: '命令涉及远端仓库或包发布等外部写入操作，需要用户确认。',
+        code: effectiveCommand.networkWriteCode ?? 'network-write-publish'
+      }
     }
     if (
       paths.some((p) => p.boundary === 'outside' || p.boundary === 'invalid') &&
       (effectiveCommand?.astWriteOps || risk === 'write')
     ) {
-      return '写入目标位于工作区之外或路径无法静态解析，需要用户确认。'
+      const code: ApprovalReasonCode = paths.some((p) => p.isWrite && p.boundary === 'invalid')
+        ? 'write-invalid-path'
+        : 'write-outside-workspace'
+      return { text: '写入目标位于工作区之外或路径无法静态解析，需要用户确认。', code }
     }
     if (effectiveCommand?.reason) {
-      return effectiveCommand.reason
+      return { text: effectiveCommand.reason, code: effectiveCommand.commandReasonCode ?? 'shell-generic' }
     }
-    return `Mode ${context.modeId} 对 ${risk} 副作用要求用户确认。`
+    return { text: `Mode ${context.modeId} 对 ${risk} 副作用要求用户确认。`, code: 'shell-generic' }
   })()
   const reason =
     decision === 'allow'
@@ -1161,9 +1270,14 @@ export function decidePermission(
         ? 'bypass 放行通过底层边界检查的调用。'
         : `Mode ${context.modeId} 默认允许该调用。`
       : context.interactive
-        ? askReason
+        ? askPresentation.text
         : `Mode ${context.modeId} 对 ${risk} 副作用要求确认，但当前无交互界面，按 fail-closed 拒绝。`
-  return { ...base, decision, reason }
+  return {
+    ...base,
+    decision,
+    reason,
+    reasonCode: decision === 'ask' ? askPresentation.code : undefined
+  }
 }
 
 /**

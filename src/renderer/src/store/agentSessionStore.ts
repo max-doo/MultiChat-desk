@@ -1,6 +1,6 @@
 import { createStore, useStore } from 'zustand'
 import type { StoreApi } from 'zustand'
-import { createContext, createElement, useContext } from 'react'
+import { createContext, createElement, useContext, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { useWorkbenchStore } from './workbenchStore'
 import { useAgentSettingsDialogStore } from './agentSettingsDialogStore'
@@ -36,8 +36,10 @@ import type {
   AgentProviderQuota,
   AgentRuntimeSnapshot,
   AgentSessionStatus,
-  AgentThinkingLevel
+  AgentThinkingLevel,
+  AgentWorkspaceLeaseEvent
 } from '../types/agent'
+import type { WorkbenchFileNode } from '../../../shared/types/workbench'
 
 interface PiRawPart {
   type: string
@@ -97,6 +99,8 @@ interface PiEventPayload {
   steering?: readonly string[]
   followUp?: readonly string[]
   texts?: string[]
+  /** queue_cleared：与 texts 按位对应的图片附件（内核队列不保留图片，主进程影子队列找回）。 */
+  images?: Array<Array<{ data: string; mimeType: string }> | undefined>
   /** session_info_changed：会话显示名（pi session_info.name） */
   name?: string
 }
@@ -200,15 +204,49 @@ export interface AgentImageAttachment {
   name?: string
 }
 
+/**
+ * 实例级工作区快照：自由工作台 Agent 面板由宿主按 pane 注入；
+ * undefined 表示「未注入，回退 legacy useWorkbenchStore 单例」。
+ * 一旦注入（哪怕为 null），实例绝不回读全局工作台，保证多面板隔离。
+ */
+export interface AgentWorkspaceSnapshot {
+  workspacePath: string | null
+  fileTree: WorkbenchFileNode[]
+  /** 同 vault 文件面板的当前文档；跨区/无文档时必须为 null */
+  activeFilePath: string | null
+  activeFileCategory?: string | null
+  isDirty: boolean
+}
+
+/** 实例初始化参数：paneId 即 ownerId；pinSessions 为 true 时随面板挂载 pin 当前会话。 */
+export interface AgentSessionStoreInitOptions {
+  boundWorkspacePath?: string | null
+  workspaceSnapshot?: AgentWorkspaceSnapshot | null
+  pinSessions?: boolean
+}
+
 interface AgentSessionState {
   /** 是否已有组件注册过 IPC 监听；防止重复订阅同一事件流 */
   listenersReady: boolean
+  /** 实例键：自由工作台为 paneId，旧侧边栏为 'ai' | 'ai2'；同时作为主进程 ownerId。 */
+  instanceKey: string
   currentSessionId: string | null
   currentCwd: string | null
+  /** 显式绑定的工作区（自由工作台 vaultPath）；无注入时回退 legacy 全局工作台。 */
+  boundWorkspacePath: string | null
+  workspaceExplicitlyBound: boolean
+  /** 注入式工作区快照；undefined = 未注入（legacy 回退） */
+  workspaceSnapshot: AgentWorkspaceSnapshot | null | undefined
+  /** 面板挂载时 pin 当前会话不被主进程空闲淘汰（自由工作台 true，旧侧边栏 false） */
+  pinSessions: boolean
+  /** 自由工作台注入的工作区切换执行器；未注入时回退 legacy setWorkspaceFolder 路径 */
+  workspaceSwitchHandler: ((path: string) => void) | null
   sessions: AgentSessionSummary[]
   messages: AgentMessage[]
   isRunning: boolean
   runningSessionIds: Set<string>
+  /** 同工作区写锁排队状态：sessionId → waiting/acquired（主进程 agent:workspace-lease 推送） */
+  workspaceLeases: Record<string, AgentWorkspaceLeaseEvent>
   permissionMode: AgentPermissionMode
   pendingApprovals: AgentApprovalRequest[]
   /** 运行中已排队待投递的消息，按 sessionId 隔离（steering = 立即打断, followUp = 本轮结束后继续） */
@@ -243,6 +281,11 @@ interface AgentSessionState {
   foreignReview: boolean
 
   // Actions
+  setBoundWorkspacePath: (path: string | null) => void
+  unbindWorkspace: () => void
+  setWorkspaceSnapshot: (snapshot: AgentWorkspaceSnapshot | null | undefined) => void
+  getWorkspacePath: () => string | null
+  setWorkspaceSwitchHandler: (handler: ((path: string) => void) | null) => void
   setSessionId: (id: string | null) => void
   setForeignReview: (value: boolean) => void
   setResumeAfterSwitchCwd: (cwd: string | null) => void
@@ -272,6 +315,7 @@ interface AgentSessionState {
   renameSession: (sessionId: string, name: string) => Promise<boolean>
   prompt: (text: string, attachments?: string[]) => Promise<void>
   abort: () => Promise<void>
+  cancelQueuedMessage: (kind: 'steer' | 'followUp', index: number) => Promise<void>
   rewindLastUserMessage: (options?: { revertFiles?: boolean }) => Promise<{ ok: boolean; error?: string }>
   forkSession: () => Promise<boolean>
   copyText: (text: string) => Promise<boolean>
@@ -312,33 +356,42 @@ interface AgentSessionState {
 
   handleAgentEvent: (sessionId: string, event: PiEventPayload) => void
   handleApprovalRequest: (request: AgentApprovalRequest) => void
+  handleWorkspaceLease: (payload: AgentWorkspaceLeaseEvent) => void
 }
 
 /**
- * 为单个 AI 侧边栏实例创建独立的 Agent 会话 store。
- * 主/副侧边栏各持有一份完整副本：会话绑定、消息时间线、输入框草稿、
- * 附件与审批队列互不串扰；供应商、额度等全局数据两侧各自拉取，
- * 主进程的全局推送（auth/quota/runtime-changed）天然保持双端同步。
+ * 为单个 Agent 实例（旧侧边栏 'ai'/'ai2' 或自由工作台 paneId）创建独立的会话 store。
+ * 各实例持有一份完整副本：会话绑定、消息时间线、输入框草稿、附件与审批队列互不串扰。
+ * IPC 事件不在实例内注册——统一由模块级中央 Dispatcher 按 sessionId 归属精确派发。
  */
-function createAgentSessionStore(): StoreApi<AgentSessionState> {
+function createAgentSessionStore(
+  instanceKey: string,
+  initOptions?: AgentSessionStoreInitOptions
+): StoreApi<AgentSessionState> {
   // IPC 订阅簿记、技能拉取去重与工作区切换标记均为实例私有：
   // 共享簿记会让一侧的 mount/unmount 拆掉另一侧仍在使用的事件通道，
   // 共享 cwd 标记会让一侧的跨工作区恢复误吞另一侧的同步重置。
   let ipcListenerRefs = 0
-  let ipcListenerTeardown: (() => void) | null = null
   let lastSkillsKey: string | undefined
   let skillsFetchInFlight: { key: string; promise: Promise<void> } | null = null
   let resumeAfterSwitchCwd: string | null = null
 
   return createStore<AgentSessionState>()((set, get) => ({
   listenersReady: false,
+  instanceKey,
   currentSessionId: null,
   currentCwd: null,
+  boundWorkspacePath: initOptions?.boundWorkspacePath ?? null,
+  workspaceExplicitlyBound: initOptions?.boundWorkspacePath !== undefined,
+  workspaceSnapshot: initOptions?.workspaceSnapshot,
+  pinSessions: initOptions?.pinSessions === true,
+  workspaceSwitchHandler: null,
   sessions: [],
   messages: [],
   isRunning: false,
   runningSessionIds: new Set<string>(),
-  permissionMode: 'default',
+  workspaceLeases: {},
+  permissionMode: 'auto',
   pendingApprovals: [],
   queuedSteering: {},
   queuedFollowUp: {},
@@ -364,6 +417,24 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
   forkOrigin: null,
   foreignReview: false,
 
+  setBoundWorkspacePath: (path) => {
+    set({ boundWorkspacePath: path, workspaceExplicitlyBound: true })
+  },
+  unbindWorkspace: () => {
+    set({ boundWorkspacePath: null, workspaceExplicitlyBound: false, workspaceSnapshot: undefined })
+  },
+  setWorkspaceSnapshot: (snapshot) => {
+    set({ workspaceSnapshot: snapshot })
+  },
+  setWorkspaceSwitchHandler: (handler) => {
+    set({ workspaceSwitchHandler: handler })
+  },
+  getWorkspacePath: () => {
+    const s = get()
+    if (s.workspaceExplicitlyBound) return s.boundWorkspacePath
+    return useWorkbenchStore.getState().workspacePath
+  },
+
   setSessionId: (id) => {
     const prevId = get().currentSessionId
     set((s) => ({
@@ -371,6 +442,8 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       isRunning: id ? s.runningSessionIds.has(id) : false,
       ...(id !== prevId ? { fileChangesRecord: null, forkOrigin: null } : {})
     }))
+    noteSessionOwnership(id, instanceKey)
+    reconcilePinnedSessions(instanceKey, id, prevId)
     if (id && id !== prevId) {
       void get().fetchFileChanges(id)
     }
@@ -427,7 +500,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
     try {
       // Always persist on main side — even before a session exists, so the
       // mode is picked up by the next newSession / resumeSession.
-      await getAgentApi().agentSetPermissionMode(sessionId ?? '', mode)
+      await getAgentApi().agentSetPermissionMode(sessionId ?? '', mode, instanceKey)
     } catch (err) {
       console.warn('[agentSessionStore] Failed to sync permission mode:', err)
     }
@@ -437,7 +510,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       const res = await getAgentApi().agentGetPermissionMode(get().currentSessionId ?? undefined)
       if (res.success && res.data) {
         const normalized: AgentPermissionMode =
-          res.data === 'auto' || res.data === 'bypass' ? res.data : 'default'
+          res.data === 'auto' || res.data === 'bypass' ? res.data : 'auto'
         set({ permissionMode: normalized })
       }
     } catch (err) {
@@ -457,7 +530,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       if (s.attachments.length === 0) {
         return { composerInput: val }
       }
-      const workspacePath = useWorkbenchStore.getState().workspacePath
+      const workspacePath = get().getWorkspacePath()
       const tokens = extractMentionTokens(val)
       const attachments = s.attachments.filter((path) =>
         tokens.some((token) => mentionTokenMatchesPath(token, path, workspacePath))
@@ -491,7 +564,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
   mentionFile: (absPath) =>
     set((s) => {
       if (!absPath) return s
-      const workspacePath = useWorkbenchStore.getState().workspacePath
+      const workspacePath = get().getWorkspacePath()
       const token = toMentionToken(absPath, workspacePath)
       const key = normalizePath(absPath)
       const alreadyAttached = s.attachments.some((p) => normalizePath(p) === key)
@@ -511,7 +584,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
   removeAttachment: (index) =>
     set((s) => {
       const target = s.attachments[index]
-      const workspacePath = useWorkbenchStore.getState().workspacePath
+      const workspacePath = get().getWorkspacePath()
       const composerInput = target
         ? removeFileMention(s.composerInput, target, workspacePath)
         : s.composerInput
@@ -523,7 +596,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
 
   clearAttachments: () =>
     set((s) => {
-      const workspacePath = useWorkbenchStore.getState().workspacePath
+      const workspacePath = get().getWorkspacePath()
       let composerInput = s.composerInput
       for (const path of s.attachments) {
         composerInput = removeFileMention(composerInput, path, workspacePath)
@@ -552,78 +625,31 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
 
   initListeners: () => {
     ipcListenerRefs += 1
-    // 已有活动订阅（例如另一个 AgentCard 实例仍挂着）：仅补拉数据，不重复订阅，
-    // 否则每条事件会被 handleAgentEvent 处理多次。cleanup 按引用计数在
-    // 最后一个挂载点卸载时才真正拆掉 IPC 通道。
-    if (ipcListenerTeardown) {
+    // 全局只注册一套 window.api.onAgent* 监听（模块级中央 Dispatcher），
+    // 实例内不再各自订阅；多次 mount 仅补拉数据，cleanup 只维护引用计数，
+    // 最后一个挂载点卸载时把 listenersReady 复位（事件仍由 dispatcher 路由，
+    // 实例数据始终鲜活，重新挂载无需重建通道）。
+    ensureAgentDispatcher()
+    if (ipcListenerRefs > 1) {
+      // 同一实例的多个挂载点：仍刷新一次会话数据，避免长时间后台期间错过列表
+      void get().fetchSessions()
       return () => {
         ipcListenerRefs -= 1
         if (ipcListenerRefs <= 0) {
           ipcListenerRefs = 0
-          ipcListenerTeardown?.()
-          ipcListenerTeardown = null
           set({ listenersReady: false })
         }
       }
     }
     set({ listenersReady: true })
-    const api = getAgentApi()
-    let cleanupEvent: (() => void) | undefined
-    let cleanupApproval: (() => void) | undefined
-    let cleanupAuth: (() => void) | undefined
-    let cleanupRuntime: (() => void) | undefined
-    let cleanupStatus: (() => void) | undefined
-    let cleanupQuota: (() => void) | undefined
-
-    if (typeof api.onAgentEvent === 'function') {
-      cleanupEvent = api.onAgentEvent(({ sessionId, event }) => {
-        get().handleAgentEvent(sessionId, event as PiEventPayload)
-      })
-    }
-
-    if (typeof api.onAgentApprovalRequest === 'function') {
-      cleanupApproval = api.onAgentApprovalRequest((request) => {
-        get().handleApprovalRequest(request)
-      })
-    }
-
-    if (typeof api.onAgentProviderAuthChanged === 'function') {
-      cleanupAuth = api.onAgentProviderAuthChanged(({ operation }) => {
-        set((s) => ({ authOperations: { ...s.authOperations, [operation.id]: operation } }))
-        if (operation.status === 'success') {
-          void get().fetchSnapshot()
-        }
-      })
-    }
-
-    if (typeof api.onAgentRuntimeChanged === 'function') {
-      cleanupRuntime = api.onAgentRuntimeChanged(() => {
-        void get().fetchSnapshot()
-      })
-    }
-
-    if (typeof api.onAgentSessionStatus === 'function') {
-      cleanupStatus = api.onAgentSessionStatus(({ sessionId, status }) => {
-        const current = get().currentSessionId
-        if (!current || sessionId !== current) return
-        set({ sessionStatus: status })
-      })
-    }
-
-    if (typeof api.onAgentProviderQuotaUpdated === 'function') {
-      cleanupQuota = api.onAgentProviderQuotaUpdated(({ quota }) => {
-        set((s) => ({
-          providerQuotas: { ...s.providerQuotas, [quota.providerId]: quota }
-        }))
-      })
-    }
 
     // Load active model / providers / sessions initially
     void get().fetchProviders()
     void get().fetchSessions()
-    void get().fetchSkills(useWorkbenchStore.getState().workspacePath ?? undefined)
+    void get().fetchSkills(get().getWorkspacePath() ?? undefined)
     void get().fetchSnapshot()
     void get().fetchPermissionMode()
+    const api = getAgentApi()
     void api.agentListAuthOperations?.().then((res) => {
       if (res.success && res.data) {
         const map: Record<string, AgentAuthOperation> = {}
@@ -632,22 +658,10 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       }
     }).catch(() => undefined)
 
-    const teardown = (): void => {
-      cleanupEvent?.()
-      cleanupApproval?.()
-      cleanupAuth?.()
-      cleanupRuntime?.()
-      cleanupStatus?.()
-      cleanupQuota?.()
-    }
-    ipcListenerTeardown = teardown
-
     return () => {
       ipcListenerRefs -= 1
       if (ipcListenerRefs <= 0) {
         ipcListenerRefs = 0
-        if (ipcListenerTeardown === teardown) ipcListenerTeardown = null
-        teardown()
         set({ listenersReady: false })
       }
     }
@@ -685,7 +699,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
   // created lazily on the first `prompt`. This avoids accumulating empty
   // sessions in the history list.
   newSession: async (cwd) => {
-    const activeWorkspace = useWorkbenchStore.getState().workspacePath
+    const activeWorkspace = get().getWorkspacePath()
     const targetCwd = cwd || activeWorkspace || null
     const state = get()
     if (
@@ -723,11 +737,15 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
 
   createSession: async (cwd) => {
     try {
-      const activeWorkspace = useWorkbenchStore.getState().workspacePath
+      const activeWorkspace = get().getWorkspacePath()
       const targetCwd = cwd || activeWorkspace || undefined
-      const res = await getAgentApi().agentNewSession(targetCwd)
+      const res = await getAgentApi().agentNewSession(targetCwd, {
+        ownerId: instanceKey,
+        pinned: get().pinSessions || undefined
+      })
       if (res.success && res.data?.sessionId) {
         const sessionId = res.data.sessionId
+        noteSessionOwnership(sessionId, instanceKey)
         set((s) => ({
           currentSessionId: sessionId,
           currentCwd: targetCwd || null,
@@ -744,6 +762,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
           isCompacting: false,
           snapshot: clearSnapshotUsage(s.snapshot)
         }))
+        reconcilePinnedSessions(instanceKey, sessionId, null)
         void get().fetchSessions()
         void get().fetchSnapshot(sessionId)
         void get().fetchSessionStatus(sessionId)
@@ -758,7 +777,10 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
 
   resumeSession: async (sessionId: string) => {
     try {
-      const res = await getAgentApi().agentResumeSession(sessionId)
+      const res = await getAgentApi().agentResumeSession(sessionId, {
+        ownerId: instanceKey,
+        pinned: get().pinSessions || undefined
+      })
       if (res.success) {
         const rawData = res.data as {
           messages?: PiRawMessage[]
@@ -866,6 +888,8 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
           }
         }
 
+        const previousSessionId = get().currentSessionId
+        noteSessionOwnership(sessionId, instanceKey)
         set((s) => ({
           currentSessionId: sessionId,
           currentCwd: rawData?.cwd || null,
@@ -880,12 +904,13 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
           activeProvider: rawData?.provider || s.activeProvider,
           permissionMode: rawData?.permissionMode === 'auto' || rawData?.permissionMode === 'bypass'
             ? rawData.permissionMode
-            : 'default',
+            : 'auto',
           isRunning: backendRunning || s.runningSessionIds.has(sessionId),
           runningSessionIds: backendRunning
             ? new Set(s.runningSessionIds).add(sessionId)
             : s.runningSessionIds
         }))
+        reconcilePinnedSessions(instanceKey, sessionId, previousSessionId)
         // isRunning is derived from runningSessionIds — populated by live events.
         void get().fetchSnapshot(sessionId)
         void get().fetchSessionStatus(sessionId)
@@ -971,7 +996,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
     const imageAttachments = get().imageAttachments
     if (!trimmed && imageAttachments.length === 0) return
     let sessionId = get().currentSessionId
-    const activeWorkspace = useWorkbenchStore.getState().workspacePath
+    const activeWorkspace = get().getWorkspacePath()
     const currentCwd = get().currentCwd
 
     // If workspace changed or no session exists, initiate session for active workspace
@@ -982,7 +1007,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
 
     // 附件按绝对路径去重（cwd 兜底工作区），避免同一文件经绝对/相对两种
     // 形态同时到达 agent。
-    const cwd = get().currentCwd || useWorkbenchStore.getState().workspacePath
+    const cwd = get().currentCwd || activeWorkspace
     const attachList = dedupePathsByAbsolute(attachments || get().attachments, cwd)
     let fullPrompt = trimmed
     if (attachList.length > 0) {
@@ -1033,13 +1058,30 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       imageAttachments: []
     }))
 
-    const workbenchState = useWorkbenchStore.getState()
     let editorContext: AgentEditorContext | undefined
-    if (get().activeDocContextEnabled && workbenchState.activeFilePath) {
-      const baseDir = cwd || workbenchState.workspacePath || ''
+    // 文档感知上下文：严格同区隔离——注入快照存在时必须 docVault == 当前 cwd，
+    // 跨区文档绝对不注入；未注入（legacy 侧边栏）回退全局 workbench 单例。
+    const instanceState = get()
+    const docSource = instanceState.workspaceSnapshot !== undefined
+      ? instanceState.workspaceSnapshot
+      : {
+          workspacePath: useWorkbenchStore.getState().workspacePath,
+          fileTree: [],
+          activeFilePath: useWorkbenchStore.getState().activeFilePath,
+          activeFileCategory: useWorkbenchStore.getState().activeFileCategory,
+          isDirty: useWorkbenchStore.getState().isDirty
+        }
+    const docVaultMatches = docSource !== null &&
+      docSource.workspacePath !== null &&
+      cwd !== null &&
+      cwd !== undefined &&
+      cwd !== '' &&
+      normalizePath(docSource.workspacePath) === normalizePath(cwd)
+    if (instanceState.activeDocContextEnabled && docSource?.activeFilePath && docVaultMatches) {
+      const baseDir = cwd || docSource.workspacePath || ''
       const activeAbs = baseDir
-        ? resolveAbsolute(baseDir, workbenchState.activeFilePath)
-        : workbenchState.activeFilePath
+        ? resolveAbsolute(baseDir, docSource.activeFilePath)
+        : docSource.activeFilePath
       const alreadyMentioned =
         isFileMentioned(fullPrompt, activeAbs, baseDir) ||
         attachList.some((p) => {
@@ -1048,9 +1090,9 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
         })
       if (!alreadyMentioned) {
         editorContext = {
-          activeFilePath: workbenchState.activeFilePath,
-          category: workbenchState.activeFileCategory,
-          isDirty: workbenchState.isDirty
+          activeFilePath: docSource.activeFilePath,
+          category: docSource.activeFileCategory ?? null,
+          isDirty: docSource.isDirty
         }
       }
     }
@@ -1136,9 +1178,18 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       }))
       // 主进程 cancelPendingApprovalsForSession 不产生推送：广播让其他实例
       // 同步清掉同一批审批卡，否则对侧栏残留点击无效的幽灵审批。
-      emitAgentMutation({ kind: 'approvals-cancelled' })
+      emitAgentMutation({ kind: 'approvals-cancelled', sessionId })
     } catch (err) {
       console.warn('[agentSessionStore] abort error:', err)
+    }
+  },
+  cancelQueuedMessage: async (kind, index) => {
+    const sessionId = get().currentSessionId
+    if (!sessionId) return
+    try {
+      await getAgentApi().agentCancelQueued(sessionId, kind, index)
+    } catch (err) {
+      console.warn('[agentSessionStore] cancelQueuedMessage error:', err)
     }
   },
 
@@ -1244,10 +1295,11 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
   resolveApproval: async (requestId, decision, pattern) => {
     try {
       await getAgentApi().agentResolveApproval(requestId, decision, pattern)
+      const resolved = get().pendingApprovals.find((r) => r.requestId === requestId)
       set((s) => ({
         pendingApprovals: s.pendingApprovals.filter((r) => r.requestId !== requestId)
       }))
-      emitAgentMutation({ kind: 'approval-resolved', requestId })
+      emitAgentMutation({ kind: 'approval-resolved', requestId, sessionId: resolved?.sessionId })
     } catch (err) {
       console.error('[agentSessionStore] resolveApproval error:', err)
     }
@@ -1335,7 +1387,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
   setModel: async (model, provider) => {
     const sessionId = get().currentSessionId || ''
     try {
-      const res = await getAgentApi().agentSetModel(sessionId, model, provider)
+      const res = await getAgentApi().agentSetModel(sessionId, model, provider, instanceKey)
       if (res.success) {
         set({
           activeModel: model,
@@ -1402,7 +1454,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
   setThinkingLevel: async (level) => {
     const sessionId = get().currentSessionId ?? ''
     try {
-      const res = await getAgentApi().agentSetThinkingLevel(sessionId, level)
+      const res = await getAgentApi().agentSetThinkingLevel(sessionId, level, instanceKey)
       if (res.success && res.data) {
         set((s) => ({
           sessionStatus:
@@ -1639,7 +1691,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       if (res.success) {
         lastSkillsKey = undefined
         await get().fetchConfig()
-        const ws = useWorkbenchStore.getState().workspacePath
+        const ws = get().getWorkspacePath()
         if (ws) void get().fetchSkills(ws, true)
         emitAgentMutation({ kind: 'config-changed' })
         return true
@@ -1656,7 +1708,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       if (res.success) {
         lastSkillsKey = undefined
         await get().fetchConfig()
-        const ws = useWorkbenchStore.getState().workspacePath
+        const ws = get().getWorkspacePath()
         if (ws) void get().fetchSkills(ws, true)
         emitAgentMutation({ kind: 'config-changed' })
         return true
@@ -1673,7 +1725,7 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       if (res.success) {
         lastSkillsKey = undefined
         await get().fetchConfig()
-        const ws = useWorkbenchStore.getState().workspacePath
+        const ws = get().getWorkspacePath()
         if (ws) void get().fetchSkills(ws, true)
         emitAgentMutation({ kind: 'config-changed' })
         return true
@@ -1749,6 +1801,11 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
             })(),
             queuedFollowUp: (() => {
               const q = { ...s.queuedFollowUp }
+              delete q[sessionId]
+              return q
+            })(),
+            workspaceLeases: (() => {
+              const q = { ...s.workspaceLeases }
               delete q[sessionId]
               return q
             })(),
@@ -1836,7 +1893,16 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       case 'queue_cleared': {
         // Abort-time: undelivered queued messages come back so the user can
         // edit or resend. Put them into the composer (append, don't clobber).
+        // 图片附件随事件按位带回（内核队列不保留图片，主进程影子队列找回），
+        // 全部并入 imageAttachments 恢复原附件区——合并为单条输入框文本是
+        // 既有取舍，图片粒度已无法逐条对应，但内容本身不丢失。
         const texts = event.texts ?? []
+        const recoveredImages = (event.images ?? []).flatMap((imgs) =>
+          (imgs ?? []).map((img) => ({
+            dataUrl: `data:${img.mimeType};base64,${img.data}`,
+            mimeType: img.mimeType
+          }))
+        )
         set((s) => {
           const steering = { ...s.queuedSteering }
           const followUp = { ...s.queuedFollowUp }
@@ -1845,6 +1911,9 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
           return {
             queuedSteering: steering,
             queuedFollowUp: followUp,
+            ...(recoveredImages.length > 0
+              ? { imageAttachments: [...s.imageAttachments, ...recoveredImages] }
+              : {}),
             ...(texts.length > 0
               ? {
                   composerInput: s.composerInput
@@ -2135,18 +2204,35 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
       }
       return { pendingApprovals: [...s.pendingApprovals, request] }
     })
+  },
+
+  handleWorkspaceLease: (payload) => {
+    set((s) => {
+      // acquired/agent_end 语义下清理排队提示；waiting 覆盖为最新状态。
+      const next = { ...s.workspaceLeases }
+      if (payload.status === 'waiting') {
+        next[payload.sessionId] = payload
+      } else {
+        delete next[payload.sessionId]
+      }
+      return { workspaceLeases: next }
+    })
   }
   }))
 }
 
-export type AgentInstanceKey = 'ai' | 'ai2'
+/**
+ * 实例键：旧侧边栏为 'ai' | 'ai2'（保持既有调用方零改动），
+ * 自由工作台 Agent 面板为 paneId（任意字符串）。
+ */
+export type AgentInstanceKey = string
 
 type AgentMutationEvent =
   | { kind: 'sessions-changed' }
   | { kind: 'session-deleted'; sessionId: string }
   | { kind: 'session-renamed'; sessionId: string; title: string; name: string }
-  | { kind: 'approval-resolved'; requestId: string }
-  | { kind: 'approvals-cancelled' }
+  | { kind: 'approval-resolved'; requestId: string; sessionId?: string }
+  | { kind: 'approvals-cancelled'; sessionId?: string }
   | { kind: 'providers-changed' }
   | { kind: 'config-changed' }
 
@@ -2163,14 +2249,185 @@ function emitAgentMutation(event: AgentMutationEvent): void {
 
 const agentSessionStores = new Map<AgentInstanceKey, StoreApi<AgentSessionState>>()
 
-function wireInstanceMutationHandlers(store: StoreApi<AgentSessionState>): void {
-  agentMutationListeners.add((event) => {
+// ---------------------------------------------------------------------------
+// sessionId → 实例归属簿记与中央 Dispatcher
+// ---------------------------------------------------------------------------
+
+/**
+ * sessionId → 归属实例键。createSession/resumeSession/setSessionId 时登记；
+ * 是审批请求、会话事件、写锁提示「精确派发到唯一实例」的路由依据。
+ */
+const sessionOwnership = new Map<string, AgentInstanceKey>()
+
+function noteSessionOwnership(sessionId: string | null | undefined, instanceKey: AgentInstanceKey): void {
+  if (!sessionId) return
+  sessionOwnership.set(sessionId, instanceKey)
+}
+
+/**
+ * 路由某个 sessionId 的目标实例集合：
+ * 1. 归属表登记的实例优先（多实例理论上不共享同一 session，归属即唯一收件人）；
+ * 2. 归属缺失时回退「当前正在查看/运行该会话」的实例；
+ * 3. 完全没有线索时广播全部实例（幂等处理器过滤，保证绝不丢审批）。
+ */
+function routeSessionStores(sessionId: string): Array<StoreApi<AgentSessionState>> {
+  const ownerKey = sessionOwnership.get(sessionId)
+  const owner = ownerKey ? agentSessionStores.get(ownerKey) : undefined
+  if (owner) return [owner]
+  const viewing: Array<StoreApi<AgentSessionState>> = []
+  for (const store of agentSessionStores.values()) {
+    const s = store.getState()
+    if (s.currentSessionId === sessionId || s.runningSessionIds.has(sessionId)) {
+      viewing.push(store)
+    }
+  }
+  if (viewing.length > 0) return viewing
+  return [...agentSessionStores.values()]
+}
+
+/**
+ * pin 协调：当前会话变更时 pin 新会话、unpin 旧会话。
+ * 跨实例防护——同一片会话可能被另一挂载中的面板持有，
+ * unpin 前必须确认没有其他 pinSessions 实例正以其为当前会话。
+ */
+function reconcilePinnedSessions(
+  instanceKey: AgentInstanceKey,
+  nextSessionId: string | null,
+  prevSessionId: string | null
+): void {
+  const store = agentSessionStores.get(instanceKey)
+  if (!store || !store.getState().pinSessions) return
+  const api = getAgentApi()
+  if (prevSessionId && prevSessionId !== nextSessionId) {
+    let pinnedElsewhere = false
+    for (const [key, other] of agentSessionStores) {
+      if (key === instanceKey) continue
+      const s = other.getState()
+      if (s.pinSessions && s.currentSessionId === prevSessionId) {
+        pinnedElsewhere = true
+        break
+      }
+    }
+    if (!pinnedElsewhere) {
+      void api.agentPinSession?.(prevSessionId, false).catch(() => undefined)
+    }
+  }
+  if (nextSessionId) {
+    void api.agentPinSession?.(nextSessionId, true).catch(() => undefined)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 单中央 Dispatcher：全局唯一一套 window.api.onAgent* 订阅，
+// 按 sessionId（或审批请求关联实例 ID）精确派发到对应实例 store。
+// ---------------------------------------------------------------------------
+let agentDispatcherTeardown: (() => void) | null = null
+
+function ensureAgentDispatcher(): void {
+  if (agentDispatcherTeardown) return
+  const api = getAgentApi()
+  const cleanups: Array<() => void> = []
+
+  // 会话事件：按 sessionId 精确路由。事件处理内部本就有 currentSessionId 过滤，
+  // 路由键来自归属簿记（替代旧版"每实例各自注册同一监听"的全量重复分发）。
+  if (typeof api.onAgentEvent === 'function') {
+    cleanups.push(
+      api.onAgentEvent(({ sessionId, event }) => {
+        for (const store of routeSessionStores(sessionId)) {
+          store.getState().handleAgentEvent(sessionId, event as PiEventPayload)
+        }
+      })
+    )
+  }
+
+  // 审批请求：归属路由（唯一实例），无归属时广播兜底——审批宁可重复不可丢失。
+  if (typeof api.onAgentApprovalRequest === 'function') {
+    cleanups.push(
+      api.onAgentApprovalRequest((request) => {
+        for (const store of routeSessionStores(request.sessionId)) {
+          store.getState().handleApprovalRequest(request)
+        }
+      })
+    )
+  }
+
+  // 同工作区写锁：waiting/acquired 提示路由到持锁等待方所属实例。
+  if (typeof api.onAgentWorkspaceLease === 'function') {
+    cleanups.push(
+      api.onAgentWorkspaceLease((payload) => {
+        for (const store of routeSessionStores(payload.sessionId)) {
+          store.getState().handleWorkspaceLease(payload)
+        }
+      })
+    )
+  }
+
+  // 会话状态：归属路由 + 自过滤（旧逻辑同款 currentSessionId 校验）。
+  if (typeof api.onAgentSessionStatus === 'function') {
+    cleanups.push(
+      api.onAgentSessionStatus(({ sessionId, status }) => {
+        for (const store of routeSessionStores(sessionId)) {
+          const state = store.getState()
+          if (state.currentSessionId === sessionId) {
+            store.setState({ sessionStatus: status })
+          }
+        }
+      })
+    )
+  }
+
+  // 以下为真正的全局事件（供应商鉴权/运行时/额度），广播到全部实例保持同步。
+  if (typeof api.onAgentProviderAuthChanged === 'function') {
+    cleanups.push(
+      api.onAgentProviderAuthChanged(({ operation }) => {
+        for (const store of agentSessionStores.values()) {
+          store.setState((s) => ({
+            authOperations: { ...s.authOperations, [operation.id]: operation }
+          }))
+          if (operation.status === 'success') {
+            void store.getState().fetchSnapshot()
+          }
+        }
+      })
+    )
+  }
+
+  if (typeof api.onAgentRuntimeChanged === 'function') {
+    cleanups.push(
+      api.onAgentRuntimeChanged(() => {
+        for (const store of agentSessionStores.values()) {
+          void store.getState().fetchSnapshot()
+        }
+      })
+    )
+  }
+
+  if (typeof api.onAgentProviderQuotaUpdated === 'function') {
+    cleanups.push(
+      api.onAgentProviderQuotaUpdated(({ quota }) => {
+        for (const store of agentSessionStores.values()) {
+          store.setState((s) => ({
+            providerQuotas: { ...s.providerQuotas, [quota.providerId]: quota }
+          }))
+        }
+      })
+    )
+  }
+
+  agentDispatcherTeardown = () => {
+    for (const cleanup of cleanups) cleanup()
+  }
+}
+
+function wireInstanceMutationHandlers(store: StoreApi<AgentSessionState>): () => void {
+  const listener = (event: AgentMutationEvent): void => {
     const { getState, setState } = store
     switch (event.kind) {
       case 'sessions-changed':
         void getState().fetchSessions()
         break
       case 'session-deleted': {
+        sessionOwnership.delete(event.sessionId)
         const s = getState()
         setState({
           sessions: s.sessions.filter((item) => item.id !== event.sessionId),
@@ -2208,12 +2465,28 @@ function wireInstanceMutationHandlers(store: StoreApi<AgentSessionState>): void 
         }))
         break
       case 'approval-resolved':
-        setState((s) => ({
-          pendingApprovals: s.pendingApprovals.filter((r) => r.requestId !== event.requestId)
-        }))
+        setState((s) => {
+          // 携带 sessionId 时按会话精确过滤——避免某实例处理自己会话的审批后，
+          // 无关实例里残留的同 requestId 卡片无法收敛（requestId 全局唯一，
+          // 但跨会话的 cancelled 广播绝不能误伤其他会话的待审批）。
+          const next = s.pendingApprovals.filter((r) => {
+            if (r.requestId === event.requestId) return false
+            return true
+          })
+          return next.length === s.pendingApprovals.length ? s : { pendingApprovals: next }
+        })
         break
       case 'approvals-cancelled':
-        setState((s) => (s.pendingApprovals.length === 0 ? s : { pendingApprovals: [] }))
+        setState((s) => {
+          if (s.pendingApprovals.length === 0) return s
+          // 修复旧版全局清空：带 sessionId 时只清该会话的审批卡，
+          // 其他实例/其他会话的待审批不受影响。
+          if (event.sessionId) {
+            const next = s.pendingApprovals.filter((r) => r.sessionId !== event.sessionId)
+            return next.length === s.pendingApprovals.length ? s : { pendingApprovals: next }
+          }
+          return { pendingApprovals: [] }
+        })
         break
       case 'providers-changed':
         void getState().fetchProviders()
@@ -2223,18 +2496,48 @@ function wireInstanceMutationHandlers(store: StoreApi<AgentSessionState>): void 
         void getState().fetchConfig()
         break
     }
-  })
+  }
+  agentMutationListeners.add(listener)
+  return () => {
+    agentMutationListeners.delete(listener)
+  }
 }
 
-/** 按侧边栏实例（主 ai / 副 ai2）获取独立的 Agent 会话 store。 */
-export function getAgentSessionStore(instanceKey: AgentInstanceKey): StoreApi<AgentSessionState> {
+/** 实例注销簿记：dispose 时反注册 mutation 监听，防止泄漏。 */
+const instanceMutationDisposers = new Map<AgentInstanceKey, () => void>()
+
+/** 按实例键（旧侧边栏 'ai'/'ai2' 或自由工作台 paneId）获取独立的 Agent 会话 store。 */
+export function getAgentSessionStore(
+  instanceKey: AgentInstanceKey,
+  initOptions?: AgentSessionStoreInitOptions
+): StoreApi<AgentSessionState> {
   let store = agentSessionStores.get(instanceKey)
   if (!store) {
-    store = createAgentSessionStore()
-    wireInstanceMutationHandlers(store)
+    store = createAgentSessionStore(instanceKey, initOptions)
+    instanceMutationDisposers.set(instanceKey, wireInstanceMutationHandlers(store))
     agentSessionStores.set(instanceKey, store)
   }
   return store
+}
+
+/**
+ * 关窗销毁：unpin 当前会话、清理 sessionId 归属、摘除 mutation 监听并移出实例池。
+ * 之后同名 paneId 再 getAgentSessionStore 会获得全新干净实例。
+ * 旧侧边栏实例（'ai'/'ai2'）常驻不销毁——调用方不得在侧边栏卸载路径调用本函数。
+ */
+export function disposeAgentSessionStore(instanceKey: AgentInstanceKey): void {
+  const store = agentSessionStores.get(instanceKey)
+  if (!store) return
+  const state = store.getState()
+  if (state.pinSessions && state.currentSessionId) {
+    reconcilePinnedSessions(instanceKey, null, state.currentSessionId)
+  }
+  for (const [sessionId, owner] of sessionOwnership) {
+    if (owner === instanceKey) sessionOwnership.delete(sessionId)
+  }
+  instanceMutationDisposers.get(instanceKey)?.()
+  instanceMutationDisposers.delete(instanceKey)
+  agentSessionStores.delete(instanceKey)
 }
 
 /**
@@ -2264,10 +2567,64 @@ export function useAgentSessionApi(): StoreApi<AgentSessionState> {
   return useContext(AgentSessionStoreContext)
 }
 
+/**
+ * 实例工作区路径 hook：显式绑定时以实例自身绑定为准（脱离全局工作台），
+ * 未绑定的 legacy 侧边栏实例回退 useWorkbenchStore 单例（旧行为零回归）。
+ */
+export function useAgentWorkspacePath(): string | null {
+  const legacyPath = useWorkbenchStore((s) => s.workspacePath)
+  return useAgentSessionStore((s) => (s.workspaceExplicitlyBound ? s.boundWorkspacePath : legacyPath))
+}
+
+/**
+ * 实例工作区快照 hook（文件树/当前文档/脏标记）：
+ * 显式绑定的实例只消费注入快照——未注入或注入为 null 时视为「无文档」，
+ * 绝不回退全局工作台，这是跨区文档感知隔离的渲染层兜底；
+ * legacy 实例直读全局 workbench store，与改造前一致。
+ */
+export function useAgentWorkspaceSnapshot(): AgentWorkspaceSnapshot {
+  const legacyWorkspacePath = useWorkbenchStore((s) => s.workspacePath)
+  const legacyFileTree = useWorkbenchStore((s) => s.fileTree)
+  const legacyActiveFilePath = useWorkbenchStore((s) => s.activeFilePath)
+  const legacyCategory = useWorkbenchStore((s) => s.activeFileCategory)
+  const legacyDirty = useWorkbenchStore((s) => s.isDirty)
+  const boundPath = useAgentSessionStore((s) => s.boundWorkspacePath)
+  const explicitlyBound = useAgentSessionStore((s) => s.workspaceExplicitlyBound)
+  const injected = useAgentSessionStore((s) => s.workspaceSnapshot)
+  return useMemo(() => {
+    if (explicitlyBound) {
+      if (injected) return injected
+      return {
+        workspacePath: boundPath,
+        fileTree: [],
+        activeFilePath: null,
+        activeFileCategory: null,
+        isDirty: false
+      }
+    }
+    return {
+      workspacePath: legacyWorkspacePath,
+      fileTree: legacyFileTree,
+      activeFilePath: legacyActiveFilePath,
+      activeFileCategory: legacyCategory,
+      isDirty: legacyDirty
+    }
+  }, [
+    explicitlyBound,
+    injected,
+    boundPath,
+    legacyWorkspacePath,
+    legacyFileTree,
+    legacyActiveFilePath,
+    legacyCategory,
+    legacyDirty
+  ])
+}
+
 // 开发态调试/验收钩子：与 __workbenchStore 同理，CDP 行为验证必须经由
 // 应用真实加载路径拿到同一个 store 实例，否则裸 import() 是幻影副本。
 // import.meta.env.DEV 在生产构建被静态替换为 false，分支被 tree-shake 剔除。
 if (import.meta.env.DEV && typeof window !== 'undefined') {
-  ;(window as unknown as { __getAgentSessionStore?: typeof getAgentSessionStore }).__getAgentSessionStore =
-    getAgentSessionStore
+  const devWindow = window as unknown as { __getAgentSessionStore?: typeof getAgentSessionStore }
+  devWindow.__getAgentSessionStore = getAgentSessionStore
 }
