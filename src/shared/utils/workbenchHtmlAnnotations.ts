@@ -663,11 +663,29 @@ export const WORKBENCH_HTML_ANNOTATION_RUNTIME = String.raw`
     emitDismiss(false);
   }
 
-  function onWheel(event) {
-    if (!event.ctrlKey && !event.metaKey) return;
-    event.preventDefault();
-    event.stopPropagation();
+  // Ctrl+滚轮缩放需要 preventDefault 阻止页面滚动，必须 non-passive；
+  // 但常驻 non-passive wheel 监听会禁用合成器线程滚动快速通道——每个滚轮事件
+  // 都要走主线程派发往返，主线程繁忙或低性能机器上滚动会被显著拖慢。
+  // 因此被动监听常驻仅作探测，
+  // 仅在 Ctrl 按下期间挂载 non-passive 监听；未观察到 Ctrl keydown 的捏合手势
+  // （触控板合成 Ctrl+wheel 或焦点在 iframe 外按下 Ctrl）由被动监听升级接管，
+  // 手势第一个 tick 会伴随一次滚动，属可接受取舍。
+  var ctrlKeyDown = false;
+  var blockingWheelAttached = false;
 
+  function attachBlockingWheel() {
+    if (blockingWheelAttached) return;
+    blockingWheelAttached = true;
+    window.addEventListener('wheel', onWheelBlocking, { passive: false, capture: true });
+  }
+
+  function detachBlockingWheel() {
+    if (!blockingWheelAttached) return;
+    blockingWheelAttached = false;
+    window.removeEventListener('wheel', onWheelBlocking, { capture: true });
+  }
+
+  function handleZoomWheel(event) {
     var deltaScale =
       event.deltaMode === 1
         ? 16
@@ -699,7 +717,29 @@ export const WORKBENCH_HTML_ANNOTATION_RUNTIME = String.raw`
     post('zoom-step', { direction: steps > 0 ? -1 : 1 });
   }
 
+  function onWheelPassive(event) {
+    if (!event.ctrlKey && !event.metaKey) return;
+    if (blockingWheelAttached) return;
+    attachBlockingWheel();
+    handleZoomWheel(event);
+  }
+
+  function onWheelBlocking(event) {
+    if (!event.ctrlKey && !event.metaKey) {
+      if (!ctrlKeyDown) detachBlockingWheel();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    handleZoomWheel(event);
+  }
+
   function onKeyDown(event) {
+    if (event.key === 'Control' || event.key === 'Meta') {
+      ctrlKeyDown = true;
+      attachBlockingWheel();
+      return;
+    }
     if (event.ctrlKey || event.metaKey) {
       if (event.key === '=' || event.key === '+' || event.code === 'NumpadAdd') {
         event.preventDefault();
@@ -722,6 +762,17 @@ export const WORKBENCH_HTML_ANNOTATION_RUNTIME = String.raw`
     activeId = '';
     updateFocusHighlight();
     emitDismiss(true);
+  }
+
+  function onKeyUp(event) {
+    if (event.key !== 'Control' && event.key !== 'Meta') return;
+    ctrlKeyDown = false;
+    detachBlockingWheel();
+  }
+
+  function onWindowBlur() {
+    ctrlKeyDown = false;
+    detachBlockingWheel();
   }
 
   function onMessage(event) {
@@ -769,7 +820,9 @@ export const WORKBENCH_HTML_ANNOTATION_RUNTIME = String.raw`
   document.addEventListener('keyup', rememberSelection, true);
   document.addEventListener('click', onClick, true);
   document.addEventListener('keydown', onKeyDown, true);
-  window.addEventListener('wheel', onWheel, { passive: false, capture: true });
+  document.addEventListener('keyup', onKeyUp, true);
+  window.addEventListener('blur', onWindowBlur);
+  window.addEventListener('wheel', onWheelPassive, { passive: true, capture: true });
   document.addEventListener('scroll', onScroll, true);
   window.addEventListener('message', onMessage);
   window.addEventListener('resize', scheduleResolve);

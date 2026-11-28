@@ -2,6 +2,20 @@
 
 ## 2026-11-28
 
+### 12:50 | Codex
+
+- done: HTML预览卡顿修复后的端到端验收：wheel监听生命周期验证（passive常驻+Ctrl期间按需挂载+keyup/blur/普通滚轮自清理卸载）、Ctrl+滚轮缩放回归PASS（缩放往返恢复1.0、按住Ctrl期间滚动完全归零）、真实OS输入下主线程阻塞A/B实验证明修复机制——修复前形态(non-passive监听)在3.5s主线程阻塞中滚动仅推进2221px且事件被合并，修复后形态滚动完整推进10000px(合成器线程滚动不依赖主线程)；正常负载下两组无差异符合预期(主线程空闲时两条路径都快)
+- context: 用户报告workbench HTML渲染预览卡顿，文件为masters-thesis制造业产品平台研究综述可视化.html；本机环境下无法复现卡顿(空闲态管线满帧)，修复消除的是输入阻塞反模式，真实改善取决于用户机器负载
+- lesson: CDP合成wheel输入与真实OS输入在OOPIF场景下表现可能不一致：验证合成器线程滚动(compositor fast-path)必须用真实OS输入(mouse_event)+主线程阻塞实验；screencast帧计数在本环境持续满帧不能作为滚动变化指标(宿主UI动画导致持续产出)；non-passive wheel监听的代价是事件排队+合并(wheel coalescing)导致滚动冻结后跳跃，而非单纯延迟
+- unresolved: 卡顿是否消失需用户主观确认；若仍在，排查方向为真实输入设备形态/系统级负载
+
+### 10:12 | Codex
+
+- done: HTML预览卡顿排查与修复：注入标注运行时的常驻 non-passive wheel 监听改为 passive 常驻探测 + Ctrl 按下期间按需挂载 non-passive；端到端验收确认缩放功能正常、滚动 60fps 无丢帧
+- modified:
+  - `src/shared/utils/workbenchHtmlAnnotations.ts`
+- lesson: Electron OOPIF 输入测量：CDP Input.dispatchMouseEvent 派发到主 frame 会因 webviewTag 应用挂起无回执，但直接派发到 iframe target session 可用； harness 中 host 级输入的滚动吞吐差异（28 vs 20/s）不能直接外推为真实卡顿——真实 OS 输入与 iframe 直发输入下 A/B 无差异，说明差异是合成输入经 OOPIF 转发链路的伪影；验收性能问题必须用真实输入路径复核
+
 ### 08:48 | Codex
 
 - done: 供应商 OAuth 登录自动打开系统浏览器：ProviderAuthController.notify 拦截 auth_url 与 device_code 验证地址并 shell.openExternal（按 URL 去重、失败降级不阻断、对话框链接作兜底），AgentSessionService 注入 shell.openExternal，对话框文案改为「重新打开授权页面」；CDP 实测 Anthropic 订阅登录端到端：选 Browser login 后 Chrome 自动打开精确 claude.ai/oauth/authorize 授权页（client_id/redirect_uri/state 完整）
