@@ -18,12 +18,6 @@ function formatResetTime(ts?: number): string | null {
   return `${month}/${day} ${hh}:${mm} 重置`
 }
 
-function progressToneClass(usedPercent: number): string {
-  if (usedPercent >= 90) return 'bg-rose-500'
-  if (usedPercent >= 70) return 'bg-amber-500'
-  return 'bg-primary'
-}
-
 function QuotaWindowRow({ win }: { win: AgentQuotaWindow }): JSX.Element {
   const used = typeof win.usedPercent === 'number' ? Math.max(0, Math.min(100, win.usedPercent)) : null
   const remaining =
@@ -53,7 +47,7 @@ function QuotaWindowRow({ win }: { win: AgentQuotaWindow }): JSX.Element {
               )}
               {remaining !== null && (
                 <span className="font-mono font-medium text-text-primary">
-                  余 {Math.round(remaining)}%
+                  剩余 {Math.round(remaining)}%
                 </span>
               )}
             </>
@@ -61,11 +55,12 @@ function QuotaWindowRow({ win }: { win: AgentQuotaWindow }): JSX.Element {
           {resetText && <span className="text-text-secondary/80">{resetText}</span>}
         </div>
       </div>
-      {used !== null && !win.unlimited && (
+      {remaining !== null && !win.unlimited && (
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10">
           <div
-            className={`h-full rounded-full transition-all duration-300 ${progressToneClass(used)}`}
-            style={{ width: `${used}%` }}
+            aria-label={`剩余 ${Math.round(remaining)}%`}
+            className="h-full rounded-full bg-primary transition-all duration-300"
+            style={{ width: `${remaining}%` }}
           />
         </div>
       )}
