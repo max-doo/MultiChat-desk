@@ -1,6 +1,17 @@
 # Session Log
 
 ## 2026-11-28
+
+### 02:57 | Codex
+
+- done: 修复权限引擎误拦截：可执行文件调用目标（如 Program Files 下的 chrome.exe）被 legacy 正则扫描误当作文件访问目标，命中 protected 根被硬拒绝，bypass 模式也无法执行；同时系统目录的读取/执行引用被与写入同等硬拒
+- decision: 采用最小修复：legacy 扫描排除调用位置 token；系统根降级为写保护（非写候选路径降级为 outside）；未做 per-command 源/目标精确区分，copy/move/start-process 类残留 FP 记录在案
+- added:
+  - `scripts/verify-permission-fp.ts`
+- modified:
+  - `src/main/services/permissionPolicy.ts`
+- lesson(promoted): permissionPolicy 的 legacy commandPathArguments 必须排除命令调用位置（&/;/|/&&/|| 之后的 token）；Windows 系统根与凭据根要区分 write-protected 与 fully-protected 语义，对照 POSIX 分支的 isWriteCandidate 逻辑
+
 ### 02:49 | Codex
 
 - done: 长文档读取优化端到端实测通过：重启 dev 实例后通过 CDP 驱动真实 Agent 会话三组测试——(A) 40KB markdown 单次 read 完整读取零压缩标记锚点命中；(B) 100KB 文档 pi 分页提示完整保留，Agent 精确按 offset=264 续读 2 次读完；(C) 43K 字符 PowerShell 输出命中自家 L1 截断：行边界切割、行数统计正确、恢复指引完整，Agent 依指引用 -Tail 窄化命令自助恢复锚点；系统提示词确认含 file-reading-strategy 段。证据存 D:\Project\multichat-readtest\evidence-*.json

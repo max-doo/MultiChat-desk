@@ -596,7 +596,10 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **Agent 输入框 `@` / `/` 补全菜单性能约束**：① 补全列表浮层（`.composer-autocomplete-menu`）随击键高频重排变高且正压在流光区上方，不可复用带 `backdrop-filter` 的 `.liquid-glass-menu`，展开期间需暂停 `@property --angle` 流光动画（`.composer-menu-open`）；② `@` 候选索引基于不可变 `fileTree` 用 `WeakMap` 缓存预排序与小写字段（ASCII/UTF-16 比较替代每次击键的全量 `localeCompare`），按键时仅线性分桶扫码并早退；③ `setComposerInput` 在 `attachments` 无变化时保持原数组引用，避免 `AgentComposerEditor` 在 `flushSync` 的 `useLayoutEffect` 与 `handleInput` 中重复执行 `rebuildIfNeeded`/`serializeDom`。
 
 - **上下文压缩分层必须区分"可重取内容"与"不可重取输出"，可分页工具要豁免 L1 截断**：pi-coding-agent 的 `read` 工具原生支持 `offset`/`limit` 行级分页（2000 行/50KB 封顶），截断时会给出精确的 `[Showing lines X-Y of Z. Use offset=N to continue]` 续读提示；如果对 `read` 结果再施加一层无差别的字符数截断（L1 hardcap），会在字符中间砍断表格/文本、覆盖分页提示，并把 Agent 逼进"Measure-Object 数行 → PowerShell 数组切片 → 读 dump 文件被套娃再截"的盲雕循环（实测读 216 行/35KB markdown 花了 7 次工具调用）。正确分层：L1（追加时截断）只针对 shell/命令输出这类不可原位重取的内容，且截断必须落在行边界、提示语给出可执行的恢复路径；`read` 这类可分页工具豁免 L1，由 L2（turn_end 上下文水位掩码）负责事后回收旧结果，上下文膨胀风险不变。压缩归档文件由 dumpText 完整写入（不截断），read 豁免后用 read offset/limit 读它可分页恢复——对不可重跑的命令输出它是唯一的完整恢复路径；提示词应引导"文件内容优先读源文件，命令输出可重跑窄化或读归档副本"，绝不能写成"归档也被截断、禁止读"（该错误文案曾在独立审核中被发现并返修）。
+
 - **压缩/截断系统的提示文案必须与机制事实同步演进，错误文案会堵死恢复路径**：面向模型的截断提示、引导提示词描述的行为承诺（'会不会被截''能不能读''去哪里恢复'）在机制改动后必须重新核对——豁免某个工具的 L1 截断、改变归档写入方式、调整 cap 都会让旧文案从正确变为误导，而模型会严格执行文案指引（本案'禁止读归档'恰好堵死了不可重跑命令输出的唯一恢复路径）。审核这类改动时要把'文案事实与代码行为一致性'作为独立检查项。
+
+- **permissionPolicy 的路径提取必须区分命令调用位置与文件访问目标；Windows 系统根是写保护而非全面禁入**：`analyzeCommand` 的 legacy 正则扫描会把 `& "C:\Program Files\...\chrome.exe"` 这类**被调用的可执行文件**误当作访问目标，命中 protected 根（Program Files/Windows）后触发 hard-deny，bypass 模式也无法执行——截图/渲染类自动化全军覆没的根因。修复两条：(1) legacy `commandPathArguments` 跳过 `&`/`;`/`|`/`&&`/`||` 之后的调用位置 token；(2) `defaultSystemWriteProtectedRoots`（Windows/Program Files）降级为写保护语义——非写候选路径（读取、执行、字面值引用）降级为 outside，仅写候选硬拒，与 POSIX 分支 `/usr`/`/etc` 的 isWriteCandidate 逻辑对齐；`~/.ssh`/`~/.pi/agent` 凭据根保持全保护（读也硬拒）。残留已知 FP：copy-item/move-item/start-process 等 denied-listed 命令的所有路径 token 在保守兜底下都算写候选，从系统目录复制出来仍被硬拒——如需消除要做 per-command 源/目标参数角色分析。
 
 
 ### 原型与视觉验收
