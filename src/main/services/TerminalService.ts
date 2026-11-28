@@ -294,6 +294,7 @@ export class TerminalService {
     if (callerWebContentsId !== undefined) {
       this.assertOwned(session, callerWebContentsId)
     }
+    const wasExited = session.info.exited
     session.info.exited = true
     this.sessions.delete(sessionId)
     // 杀整棵进程树：shell 内 Start-Process/后台拉起的孙进程脱离 ConPTY 后
@@ -301,7 +302,11 @@ export class TerminalService {
     // 终止进程树，POSIX 对进程组发 SIGTERM；conhost/OpenConsole 状态仍由
     // pty.kill() 收尾。taskkill 同步执行保证先于 pty.kill()——反过来 shell 已死
     // 时 /T 按 PID 找不到树，孙进程会漏杀。
-    this.killProcessTree(session.info.pid)
+    // 已自然退出的会话跳过 taskkill：shell PID 可能已被系统复用，
+    // /T 会误杀无关进程树。
+    if (!wasExited) {
+      this.killProcessTree(session.info.pid)
+    }
     try {
       session.pty.kill()
     } catch {
