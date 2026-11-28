@@ -33,6 +33,7 @@ import { safeError, redactCredential } from './redact'
 import { createContextCompressionExtension, DEFAULT_COMPRESSION_CONFIG, type CompressionConfig } from '../extensions/contextCompression'
 import { createSystemPromptTrimExtension } from '../extensions/systemPromptTrim'
 import { createWorkbenchContextExtension } from '../extensions/workbenchContext'
+import { fileReadingGuidancePrompt } from './agentGuidancePrompt'
 import type {
   AgentActiveModel,
   AgentAuthOperation,
@@ -1901,7 +1902,7 @@ export class AgentSessionService {
     const resourceLoader = new AgentResourceLoader({
       cwd: resolvedCwd,
       agentDir: this.agentDir,
-      appendSystemPrompt: [envPrompt],
+      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt()],
       extraSkillDirs: this.resolveSkillDirs(),
       extensionFactories: this.buildCompressionExtensions(sessionId)
     })
@@ -1970,7 +1971,7 @@ export class AgentSessionService {
     const resourceLoader = new AgentResourceLoader({
       cwd,
       agentDir: this.agentDir,
-      appendSystemPrompt: [envPrompt],
+      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt()],
       extraSkillDirs: this.resolveSkillDirs(),
       extensionFactories: this.buildCompressionExtensions(sessionId)
     })
@@ -2400,7 +2401,7 @@ export class AgentSessionService {
     const resourceLoader = new AgentResourceLoader({
       cwd,
       agentDir: this.agentDir,
-      appendSystemPrompt: [envPrompt],
+      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt()],
       extraSkillDirs: this.resolveSkillDirs(),
       extensionFactories: this.buildCompressionExtensions(newSessionId)
     })

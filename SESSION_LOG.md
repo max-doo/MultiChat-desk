@@ -1,6 +1,34 @@
 # Session Log
 
 ## 2026-11-28
+### 02:49 | Codex
+
+- done: 长文档读取优化端到端实测通过：重启 dev 实例后通过 CDP 驱动真实 Agent 会话三组测试——(A) 40KB markdown 单次 read 完整读取零压缩标记锚点命中；(B) 100KB 文档 pi 分页提示完整保留，Agent 精确按 offset=264 续读 2 次读完；(C) 43K 字符 PowerShell 输出命中自家 L1 截断：行边界切割、行数统计正确、恢复指引完整，Agent 依指引用 -Tail 窄化命令自助恢复锚点；系统提示词确认含 file-reading-strategy 段。证据存 D:\Project\multichat-readtest\evidence-*.json
+- added:
+  - `D:\Project\multichat-readtest\drive.mjs`
+  - `D:\Project\multichat-readtest\cdp.mjs`
+- lesson: pi 的 shell 工具自带 50KB 字节截断且保尾：CJK 内容下（3字节/字）总在 30K 字符 cap 之前触发，验证自家压缩层 L1 必须用 ASCII 为主内容构造 30K-50K chars 区间；CDP 驱动 window.api.agentNewSession/agentPrompt 可在无 UI 操作下做真实端到端 Agent 验收，kill node 进程会连累 pnpm dev 树需用 Start-Process 分离启动
+
+### 02:25 | Codex
+
+- done: 长文档读取优化返修闭环：独立 Worker 审核发现截断提示语与引导提示词错误声称归档文件被截断且禁止读取——实际 dumpText 完整写入、read 豁免后可分页恢复；返修为分流恢复路径（文件优先读源文件，命令输出可重跑窄化或读归档副本），措辞收紧 never truncated when produced，rg 可用性兜底 grep/findstr，L1/L2 术语统一 omitted 并修正 L2 省略字符数统计；Worker 复核通过
+- modified:
+  - `src/main/extensions/contextCompression.ts`
+  - `src/main/services/agentGuidancePrompt.ts`
+  - `.memory/KNOWLEDGE.md`
+- lesson(promoted): 给模型看的提示文案必须与代码事实一致且随机制演进同步更新：豁免 read 后归档文件从'被套娃截断'变为'完整可分页恢复'，旧文案会把唯一恢复路径堵死；KNOWLEDGE.md 是 CRLF 行尾，apply_patch 整行匹配会失败，精准单行替换用 .NET ReadAllText/WriteAllText 保留行尾
+
+### 02:15 | Codex
+
+- done: 优化 Agent 长文档读取：read 工具豁免 L1 压缩截断（pi 自带分页），shell 结果硬顶 8000→30000 字符且截断落在行边界，截断提示改为可执行导航（明确禁止读 dump 套娃），新增 fileReadingGuidancePrompt 静态引导接入三处 appendSystemPrompt
+- decision: L1 截断保留给不可重取的 shell/命令输出，read 仅由 L2 在上下文水位时掩码回收
+- added:
+  - `src/main/services/agentGuidancePrompt.ts`
+- modified:
+  - `src/main/extensions/contextCompression.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/shared/types/agentCompression.ts`
+- lesson(promoted): pi-coding-agent 的 read 工具原生支持 offset/limit 分页并自带续读提示；对可重取内容施加无差别字符级截断会破坏分页导航，压缩分层应对可分页工具豁免 L1
 
 ### 02:08 | Codex
 

@@ -595,6 +595,10 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **右键发送 `blob:`/`data:`/`http(s):` 图片到 `local-agent` 必须走 `addImageAttachment`**：`handleSendImage` 原先先落盘 `multichat-uploads-*` 临时文件、调 `uploadFilesToCurrentModel`，在 `finally` 里立刻 `cleanupUploadTemp` 删目录；网页平台在 `uploadFile` 完成时已完成上传，但 `local-agent` 分支只调 `mentionFile` 插入 `@path` 并立即返回，导致用户发送前文件已被删（`ENOENT`）。对 `local-agent` 应把非 `workbench-file://` 图片直接转为 `dataUrl` 注入 `addImageAttachment`；同时主进程 `save-image-from-url` 对 `data:` URL 需按 MIME 推导 `image.<ext>` 默认文件名，避免 `new URL(dataUrl).pathname` 把 base64 串写进保存对话框。
 - **Agent 输入框 `@` / `/` 补全菜单性能约束**：① 补全列表浮层（`.composer-autocomplete-menu`）随击键高频重排变高且正压在流光区上方，不可复用带 `backdrop-filter` 的 `.liquid-glass-menu`，展开期间需暂停 `@property --angle` 流光动画（`.composer-menu-open`）；② `@` 候选索引基于不可变 `fileTree` 用 `WeakMap` 缓存预排序与小写字段（ASCII/UTF-16 比较替代每次击键的全量 `localeCompare`），按键时仅线性分桶扫码并早退；③ `setComposerInput` 在 `attachments` 无变化时保持原数组引用，避免 `AgentComposerEditor` 在 `flushSync` 的 `useLayoutEffect` 与 `handleInput` 中重复执行 `rebuildIfNeeded`/`serializeDom`。
 
+- **上下文压缩分层必须区分"可重取内容"与"不可重取输出"，可分页工具要豁免 L1 截断**：pi-coding-agent 的 `read` 工具原生支持 `offset`/`limit` 行级分页（2000 行/50KB 封顶），截断时会给出精确的 `[Showing lines X-Y of Z. Use offset=N to continue]` 续读提示；如果对 `read` 结果再施加一层无差别的字符数截断（L1 hardcap），会在字符中间砍断表格/文本、覆盖分页提示，并把 Agent 逼进"Measure-Object 数行 → PowerShell 数组切片 → 读 dump 文件被套娃再截"的盲雕循环（实测读 216 行/35KB markdown 花了 7 次工具调用）。正确分层：L1（追加时截断）只针对 shell/命令输出这类不可原位重取的内容，且截断必须落在行边界、提示语给出可执行的恢复路径；`read` 这类可分页工具豁免 L1，由 L2（turn_end 上下文水位掩码）负责事后回收旧结果，上下文膨胀风险不变。压缩归档文件由 dumpText 完整写入（不截断），read 豁免后用 read offset/limit 读它可分页恢复——对不可重跑的命令输出它是唯一的完整恢复路径；提示词应引导"文件内容优先读源文件，命令输出可重跑窄化或读归档副本"，绝不能写成"归档也被截断、禁止读"（该错误文案曾在独立审核中被发现并返修）。
+- **压缩/截断系统的提示文案必须与机制事实同步演进，错误文案会堵死恢复路径**：面向模型的截断提示、引导提示词描述的行为承诺（'会不会被截''能不能读''去哪里恢复'）在机制改动后必须重新核对——豁免某个工具的 L1 截断、改变归档写入方式、调整 cap 都会让旧文案从正确变为误导，而模型会严格执行文案指引（本案'禁止读归档'恰好堵死了不可重跑命令输出的唯一恢复路径）。审核这类改动时要把'文案事实与代码行为一致性'作为独立检查项。
+
+
 ### 原型与视觉验收
 
 - **用 `innerHTML` 重建含 `id` 的子节点后，后续渲染不能再引用旧节点**：自包含 HTML 原型中，如果渲染函数先写入容器 `innerHTML`，之后再按旧 `id` 查询该容器内的节点，首次渲染可能成功，但切换文档、新增标注等第二次渲染会得到 `null` 并中断交互。修复应删除冗余的旧节点引用，或始终在重建完成后重新查询；验收不能只截首屏，还要实际触发一次文档切换或数据更新后的重渲染。

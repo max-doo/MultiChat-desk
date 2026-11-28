@@ -3,7 +3,7 @@
  * SDK 原生 compaction.* 走 settingsManager，不经此结构。
  */
 export interface CompressionConfig {
-  /** L1: a single tool result whose text exceeds this is truncated on append (zero cache cost). */
+  /** L1: a single tool result whose text exceeds this is truncated on append at a line boundary (zero cache cost). Tools with native pagination (read) are exempt. */
   toolResultHardCap: number
   /** L2: context usage percent that must be reached before observation masking runs (token watermark, not a char guess). */
   triggerPercent: number

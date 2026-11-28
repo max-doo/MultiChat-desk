@@ -32,7 +32,7 @@ type AgentMessage = SessionMessageEntry['message']
 const importEsm = new Function('s', 'return import(s)') as <T>(s: string) => Promise<T>
 
 export const DEFAULT_COMPRESSION_CONFIG: CompressionConfig = {
-  toolResultHardCap: 8000,
+  toolResultHardCap: 30000,
   triggerPercent: 70,
   keepRecentToolCalls: 4,
   toolCallMaxChars: 20000,
@@ -51,8 +51,39 @@ const INPUT_LONG_FIELDS: Record<string, string[]> = {
   edit: ['edits']
 }
 
+/**
+ * Tools whose results paginate natively. pi's `read` truncates at line/byte
+ * boundaries and emits an exact `offset=N` continuation hint, so truncating
+ * its output here would destroy that navigation and force blind re-reads
+ * (measured: a 35KB markdown file cost 7 tool calls incl. shell slicing).
+ * L2 masking at turn_end still reclaims stale results, so context growth is
+ * bounded without an L1 cap.
+ */
+const NATIVELY_PAGINATED_TOOLS = new Set(['read'])
+
 const PLACEHOLDER_PREFIX = '[context-compressed:'
 const MODEL_SUMMARY_TIMEOUT_MS = 30_000
+
+/**
+ * Hard-cut at a character cap but back off to the last full line, so markdown
+ * tables and numbered output never tear mid-line. Falls back to the raw cut
+ * when the very first line alone exceeds the cap.
+ */
+function headAtLineBoundary(text: string, cap: number): string {
+  if (text.length <= cap) return text
+  const slice = text.slice(0, cap)
+  const lastNewline = slice.lastIndexOf('\n')
+  return lastNewline > 0 ? slice.slice(0, lastNewline) : slice
+}
+
+function countLines(text: string): number {
+  if (text.length === 0) return 0
+  let n = 1
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) n++
+  }
+  return n
+}
 
 function dumpPathFor(dir: string, toolCallId: string, kind: string): string {
   const safe = toolCallId.replace(/[^a-zA-Z0-9_-]/g, '_')
@@ -175,6 +206,7 @@ export function createContextCompressionExtension(
       // KV-cache stays warm. Industry-preferred layer for re-fetchable results.
       pi.on('tool_result', async (event: ToolResultEvent): Promise<ToolResultEventResult | undefined> => {
         if (exclude.has(event.toolName)) return undefined
+        if (NATIVELY_PAGINATED_TOOLS.has(event.toolName)) return undefined
         const rawText = contentText(event.content)
         if (rawText.length <= config.toolResultHardCap) return undefined
 
@@ -182,11 +214,17 @@ export function createContextCompressionExtension(
         await dumpText(compressionDir, event.toolCallId, 'result', rawText, {
           tool: event.toolName, isError: event.isError, chars: rawText.length
         })
-        const kept = rawText.slice(0, config.toolResultHardCap)
+        const kept = headAtLineBoundary(rawText, config.toolResultHardCap)
         return {
           content: [{
             type: 'text',
-            text: `${kept}\n\n${PLACEHOLDER_PREFIX} truncated ${rawText.length - kept.length} chars, original saved to ${path}]`
+            text:
+              `${kept}\n\n${PLACEHOLDER_PREFIX} omitted the trailing ${rawText.length - kept.length} chars ` +
+              `(showing ${countLines(kept)} of ~${countLines(rawText)} lines); archive copy: ${path}. ` +
+              `Recovery: if this is file content, prefer re-reading the source file with \`read\` using offset/limit ` +
+              `(\`read\` output is not truncated at this cap); if this is command output, either re-run with a narrower ` +
+              `target or selective filtering (rg/grep/findstr/head/tail), or read the archive copy with \`read\` using ` +
+              `offset/limit — it holds the complete output and \`read\` paginates it.]`
           } as TextContent],
           structuredContent: undefined
         }
@@ -286,7 +324,8 @@ export function createContextCompressionExtension(
                   : null
                 if (res) return res.text + "\n\n" + PLACEHOLDER_PREFIX + " " + rawText.length + " chars, original saved to " + path + "]"
               }
-              return rawText.slice(0, config.maskResultChars) + "\n\n" + PLACEHOLDER_PREFIX + " truncated " + (rawText.length - config.maskResultChars) + " chars, original saved to " + path + "]"
+              const masked = headAtLineBoundary(rawText, config.maskResultChars)
+              return masked + "\n\n" + PLACEHOLDER_PREFIX + " omitted " + (rawText.length - masked.length) + " chars, original saved to " + path + "]"
             }
             resultMasks.push({ targetId, summarize })
           }
