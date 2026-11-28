@@ -6,7 +6,7 @@ import type {
 } from '../../../shared/types/contextMenu'
 import { WORKBENCH_HTML_ANNOTATION_EVENT } from '../../../shared/types/htmlAnnotations'
 import { useWorkbenchStore } from '../store/workbenchStore'
-import { useAgentSessionStore } from '../store/agentSessionStore'
+import { getAgentSessionStore, type AgentInstanceKey } from '../store/agentSessionStore'
 import { captureContextOf } from '../utils/annotationCaptureContext'
 import { AppIcon } from './icons/AppIcon'
 import { requestAskWebview, requestSendImageToAi } from './workbench/workbenchAiEvents'
@@ -234,7 +234,7 @@ export default function CustomContextMenu(): JSX.Element | null {
           icon: 'annotation',
           color: 'text-emerald-500',
           action: () => {
-            useAgentSessionStore.getState().appendPromptText(selectionText)
+            getAgentSessionStore(agentInstance as AgentInstanceKey).getState().appendPromptText(selectionText)
             window.requestAnimationFrame(() => {
               const textarea = agentInstanceEl?.querySelector('textarea')
               if (!(textarea instanceof HTMLTextAreaElement)) return
@@ -358,7 +358,10 @@ export default function CustomContextMenu(): JSX.Element | null {
             color: 'text-blue-500',
             action: () => {
               const mimeMatch = imgEl.src.match(/^data:([^;]+);/i)
-              useAgentSessionStore.getState().addImageAttachment({
+              const hostInstance = imgEl.closest('[data-agent-instance]') as HTMLElement | null
+              const instanceKey: AgentInstanceKey =
+                hostInstance?.dataset.agentInstance === 'ai2' ? 'ai2' : 'ai'
+              getAgentSessionStore(instanceKey).getState().addImageAttachment({
                 dataUrl: imgEl.src,
                 mimeType: mimeMatch?.[1] || 'image/png',
                 name: 'image'

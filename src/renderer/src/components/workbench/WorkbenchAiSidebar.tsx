@@ -5,7 +5,7 @@ import { useAppStore } from '../../store/appStore'
 import { useWorkbenchStore } from '../../store/workbenchStore'
 import WebviewCard, { type WebviewCardRef } from '../WebviewCard'
 import AgentCard from './AgentCard'
-import { useAgentSessionStore } from '../../store/agentSessionStore'
+import { getAgentSessionStore, AgentSessionStoreProvider } from '../../store/agentSessionStore'
 import type { DropdownOption } from '../CustomDropdown'
 import { assistantReplyConfigs } from '../../../../shared/config/selectors'
 import {
@@ -1203,7 +1203,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
       // 如果当前是 Agent，直接注入到 Agent Composer
       if (currentModel.id === 'local-agent') {
         setHasUsedAgent(true)
-        useAgentSessionStore.getState().appendPromptText(prompt)
+        getAgentSessionStore(instanceKey).getState().appendPromptText(prompt)
         return
       }
 
@@ -1371,7 +1371,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
         // Agent 直接走附件通道注入 @path
         if (currentModel.id === 'local-agent') {
           setHasUsedAgent(true)
-          const store = useAgentSessionStore.getState()
+          const store = getAgentSessionStore(instanceKey).getState()
           // mentionFile 自身已按"附件 + 输入框 @token"双重判重，
           // 同一事件回声 / 用户手动删附件后的合法重发都交给它处理；
           // 这里不再叠加额外的"已发送"登记，避免撤销附件后被永久拦截。
@@ -1500,6 +1500,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
       activeFilePath,
       currentModel,
       isDirty,
+      instanceKey,
       saveActiveFile,
       showToast,
       ensureSidebarLive,
@@ -1639,7 +1640,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
                 ? `data:${mimeType};${rawDataUrl.slice('data:application/octet-stream;'.length)}`
                 : rawDataUrl
               setHasUsedAgent(true)
-              useAgentSessionStore.getState().addImageAttachment({
+              getAgentSessionStore(instanceKey).getState().addImageAttachment({
                 dataUrl,
                 mimeType,
                 name: fileName
@@ -1918,11 +1919,13 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
             className="h-full w-full"
             style={{ display: currentModel?.id === 'local-agent' ? 'block' : 'none' }}
           >
-            <AgentCard
-              isVisible={visible && isActive && currentModel?.id === 'local-agent'}
-              onModelChange={handleModelChange}
-              headerActions={splitHeaderAction}
-            />
+            <AgentSessionStoreProvider instanceKey={instanceKey}>
+              <AgentCard
+                isVisible={visible && isActive && currentModel?.id === 'local-agent'}
+                onModelChange={handleModelChange}
+                headerActions={splitHeaderAction}
+              />
+            </AgentSessionStoreProvider>
           </div>
         )}
 

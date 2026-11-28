@@ -2,7 +2,7 @@ import { Fragment, memo, useState, useEffect, useLayoutEffect, useRef, useMemo, 
 import { useAppStore, DEEP_RESEARCH_SUPPORTED_MODEL_IDS, IMAGE_GENERATION_SUPPORTED_MODEL_IDS } from '../../store/appStore'
 import agentAvatar from '../../assets/logos/agent.png'
 import { useWorkbenchStore } from '../../store/workbenchStore'
-import { useAgentSessionStore } from '../../store/agentSessionStore'
+import { useAgentSessionStore, useAgentSessionApi } from '../../store/agentSessionStore'
 import CustomDropdown, { type DropdownOption } from '../CustomDropdown'
 import { AppIcon } from '../icons/AppIcon'
 import ConfirmModal from '../ConfirmModal'
@@ -694,6 +694,7 @@ function AgentCard({
   const forkOrigin = useAgentSessionStore((s) => s.forkOrigin)
   const setResumeAfterSwitchCwd = useAgentSessionStore((s) => s.setResumeAfterSwitchCwd)
   const consumeResumeAfterSwitchCwd = useAgentSessionStore((s) => s.consumeResumeAfterSwitchCwd)
+  const agentApi = useAgentSessionApi()
 
   const [historyMenuOpen, setHistoryMenuOpen] = useState(false)
   const [foreignHistoryOpen, setForeignHistoryOpen] = useState(false)
@@ -756,7 +757,7 @@ function AgentCard({
     try {
       const ok = await forkSession()
       if (ok) {
-        const nextState = useAgentSessionStore.getState()
+        const nextState = agentApi.getState()
         if (nextState.currentSessionId) {
           setForkToast({
             sessionId: nextState.currentSessionId,
@@ -770,7 +771,7 @@ function AgentCard({
       isForkingRef.current = false
       setIsForking(false)
     }
-  }, [forkSession, scheduleForkToastDismiss])
+  }, [forkSession, scheduleForkToastDismiss, agentApi])
 
   const handleToggleForkMenu = useCallback((msgId: string): void => {
     setForkMenuOpenFor((cur) => (cur === msgId ? null : msgId))
@@ -785,7 +786,7 @@ function AgentCard({
     // Determine whether the turn about to be abandoned produced file changes.
     // The tracker indexes turns by user-message count, so the count here must
     // mirror it: number of user messages currently in the rendered timeline.
-    const state = useAgentSessionStore.getState()
+    const state = agentApi.getState()
     const userTurnCount = state.messages.filter((m) => m.role === 'user').length
     const record = state.fileChangesRecord
     const recordMatchesTurn =
@@ -845,7 +846,7 @@ function AgentCard({
       })
     }
     setRewindConfirmOpen(true)
-  }, [])
+  }, [agentApi])
 
   const handleRewindConfirm = useCallback(
     async (revertFiles: boolean): Promise<void> => {
@@ -923,12 +924,12 @@ function AgentCard({
   const handleAttachLightboxImage = useCallback((item: LightboxImageItem) => {
     const mimeMatch = item.src.match(/^data:([^;]+);/i)
     const mimeType = mimeMatch?.[1] || 'image/png'
-    useAgentSessionStore.getState().addImageAttachment({
+    agentApi.getState().addImageAttachment({
       dataUrl: item.src,
       mimeType,
       name: 'image'
     })
-  }, [])
+  }, [agentApi])
   const lastUserMsgId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === 'user') return messages[i].id
@@ -937,6 +938,12 @@ function AgentCard({
   }, [messages])
   const hasPendingApproval = useMemo(
     () => pendingApprovals.some((r) => !currentSessionId || r.sessionId === currentSessionId),
+    [pendingApprovals, currentSessionId]
+  )
+  // 审批请求在双实例下两侧都会入库（确保任何时刻都能被看到），
+  // 渲染必须按当前会话过滤，否则对侧栏的审批卡会镜像到本栏。
+  const visibleApprovals = useMemo(
+    () => pendingApprovals.filter((r) => !currentSessionId || r.sessionId === currentSessionId),
     [pendingApprovals, currentSessionId]
   )
 
@@ -1972,13 +1979,13 @@ function AgentCard({
                 </div>
               )}
 
-            {pendingApprovals.map((req) => (
+            {visibleApprovals.map((req) => (
               <ApprovalCard key={req.requestId} request={req} />
             ))}
             </div>
 
             {/* 空态欢迎区脱离 flex-1 高度流，避免底部输入框粘贴图片或换行增高时挤压居中偏移 */}
-            {messages.length === 0 && pendingApprovals.length === 0 && (
+            {messages.length === 0 && visibleApprovals.length === 0 && (
               <div className="absolute inset-x-0 top-0 bottom-[124px] overflow-y-auto px-5 py-3">
                 <div className="min-h-full flex flex-col items-center justify-center text-center p-6 select-none">
                   <div className="relative mb-4 flex items-center justify-center">

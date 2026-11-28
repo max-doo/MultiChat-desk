@@ -5414,3 +5414,15 @@
 - lesson(promoted): 写 migratedAt 前必须回读文档、旁路和导图；写入调用成功不等于目标存在
 - unresolved: 10 条 source 标注的锚点文本不在迁移后正文中，侧栏显示未定位；记录仍保存在 sources/，需另行设计快照差异提示或重新采集
 
+### 15:18 | Codex
+
+- done: 主/副 AI 侧边栏 Agent 会话实例隔离：agentSessionStore 单例改 createAgentSessionStore 工厂+实例注册表（ai/ai2 各持完整副本），React 侧 AgentSessionStoreContext+Provider 按 instanceKey 分发，跨实例失效总线同步会话删除/改名/审批决议/abort/供应商/配置六类 mutation，审批渲染按 currentSessionId 过滤；独立 worker 验收通过（无 P0/P1），修复其发现的唯一新增瑕疵（abort 审批跨实例同步）
+- context: 用户报告打开双侧边栏后副栏自动镜像主栏 Agent 会话，要求主副侧边栏相互独立；主进程 AgentSessionService 本就按 sessionId 并发，改造仅在渲染层
+- modified:
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+  - `src/renderer/src/App.tsx`
+- lesson(promoted): 渲染层 zustand 单例改造成多实例的最小路径：createStore 工厂+实例注册表+createContext/useContext+useStore（v4 与 create() 同语义，hooks 签名稳定无迁移成本）；跨实例一致性用模块级失效总线按需广播，审批类双边缓存+渲染时按 currentSessionId 过滤比路由分发更有韧性（审批永不因无人值守丢失）
+

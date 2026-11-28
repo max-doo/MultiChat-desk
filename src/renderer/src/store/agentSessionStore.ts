@@ -1,4 +1,7 @@
-import { create } from 'zustand'
+import { createStore, useStore } from 'zustand'
+import type { StoreApi } from 'zustand'
+import { createContext, createElement, useContext } from 'react'
+import type { ReactNode } from 'react'
 import { useWorkbenchStore } from './workbenchStore'
 import { useAgentSettingsDialogStore } from './agentSettingsDialogStore'
 import {
@@ -97,20 +100,6 @@ interface PiEventPayload {
 function getAgentApi(): AgentIpcApi {
   return window.api as unknown as AgentIpcApi
 }
-
-/**
- * Shared IPC-subscription bookkeeping for `initListeners`.
- * The subscriptions are global to the renderer, but every mount point
- * (AgentCard, AgentProviderSettings, ...) calls initListeners/cleanup on its
- * own lifecycle. A reference count keeps the real subscription alive until
- * the last mount point unmounts, so one dialog closing can never tear down
- * channels that other consumers still rely on.
- */
-let ipcListenerRefs = 0
-let ipcListenerTeardown: (() => void) | null = null
-let lastSkillsKey: string | undefined
-let skillsFetchInFlight: { key: string; promise: Promise<void> } | null = null
-let resumeAfterSwitchCwd: string | null = null
 
 function normalizeWorkspaceKey(p?: string | null): string {
   return p ? normalizePath(p) : ''
@@ -245,7 +234,7 @@ interface AgentSessionState {
   /**
    * 失效工作区回看态：resume 一条 cwd 已失效（目录删除/改名/脱机）的会话后置位。
    * 置位期间 AgentCard 的工作区同步 effect 不得因 cwd !== workspacePath 清空消息；
-   * 两个 AI 侧栏实例共享此标志，避免一侧回看被另一侧的同步逻辑清空。
+   * 每个侧边栏实例各自持有独立副本，两侧回看互不影响。
    */
   foreignReview: boolean
 
@@ -322,7 +311,23 @@ interface AgentSessionState {
   handleApprovalRequest: (request: AgentApprovalRequest) => void
 }
 
-export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
+/**
+ * 为单个 AI 侧边栏实例创建独立的 Agent 会话 store。
+ * 主/副侧边栏各持有一份完整副本：会话绑定、消息时间线、输入框草稿、
+ * 附件与审批队列互不串扰；供应商、额度等全局数据两侧各自拉取，
+ * 主进程的全局推送（auth/quota/runtime-changed）天然保持双端同步。
+ */
+function createAgentSessionStore(): StoreApi<AgentSessionState> {
+  // IPC 订阅簿记、技能拉取去重与工作区切换标记均为实例私有：
+  // 共享簿记会让一侧的 mount/unmount 拆掉另一侧仍在使用的事件通道，
+  // 共享 cwd 标记会让一侧的跨工作区恢复误吞另一侧的同步重置。
+  let ipcListenerRefs = 0
+  let ipcListenerTeardown: (() => void) | null = null
+  let lastSkillsKey: string | undefined
+  let skillsFetchInFlight: { key: string; promise: Promise<void> } | null = null
+  let resumeAfterSwitchCwd: string | null = null
+
+  return createStore<AgentSessionState>()((set, get) => ({
   listenersReady: false,
   currentSessionId: null,
   currentCwd: null,
@@ -744,6 +749,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
         void get().fetchSessions()
         void get().fetchSnapshot(sessionId)
         void get().fetchSessionStatus(sessionId)
+        emitAgentMutation({ kind: 'sessions-changed' })
         return sessionId
       }
     } catch (err) {
@@ -925,6 +931,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
           snapshot: clearSnapshotUsage(s.snapshot)
         }))
       }
+      emitAgentMutation({ kind: 'session-deleted', sessionId })
       return true
     } catch (err) {
       console.error('[agentSessionStore] deleteSession error:', err)
@@ -953,6 +960,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
             ? { ...s.forkOrigin, parentSessionTitle: title }
             : s.forkOrigin
       }))
+      emitAgentMutation({ kind: 'session-renamed', sessionId, title, name: trimmed })
       return true
     } catch (err) {
       console.error('[agentSessionStore] renameSession error:', err)
@@ -1128,6 +1136,9 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
             : m
         )
       }))
+      // 主进程 cancelPendingApprovalsForSession 不产生推送：广播让其他实例
+      // 同步清掉同一批审批卡，否则对侧栏残留点击无效的幽灵审批。
+      emitAgentMutation({ kind: 'approvals-cancelled' })
     } catch (err) {
       console.warn('[agentSessionStore] abort error:', err)
     }
@@ -1213,6 +1224,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
         set({ forkOrigin: res.data.forkOrigin })
       }
       void get().fetchSessions()
+      emitAgentMutation({ kind: 'sessions-changed' })
       return true
     } catch (err) {
       console.warn('[agentSessionStore] fork error:', err)
@@ -1237,6 +1249,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
       set((s) => ({
         pendingApprovals: s.pendingApprovals.filter((r) => r.requestId !== requestId)
       }))
+      emitAgentMutation({ kind: 'approval-resolved', requestId })
     } catch (err) {
       console.error('[agentSessionStore] resolveApproval error:', err)
     }
@@ -1297,6 +1310,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
       const res = await getAgentApi().agentSetCredential(providerId, cred)
       if (res.success) {
         await get().fetchProviders()
+        emitAgentMutation({ kind: 'providers-changed' })
         return { ok: true }
       }
       return { ok: false, error: res.error || '保存 API Key 失败' }
@@ -1311,6 +1325,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
       const res = await getAgentApi().agentDeleteCredential(providerId)
       if (res.success) {
         await get().fetchProviders()
+        emitAgentMutation({ kind: 'providers-changed' })
         return true
       }
     } catch (err) {
@@ -1523,6 +1538,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
       if (res?.success && res.data) {
         const snapshot = res.data
         set((s) => ({ snapshot: sanitizeSnapshotForSession(snapshot, s.currentSessionId) }))
+        emitAgentMutation({ kind: 'providers-changed' })
         return true
       }
     } catch (err) {
@@ -1538,6 +1554,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
         const snapshot = res.data
         set((s) => ({ snapshot: sanitizeSnapshotForSession(snapshot, s.currentSessionId) }))
         void get().fetchSessionStatus()
+        emitAgentMutation({ kind: 'providers-changed' })
         return true
       }
     } catch (err) {
@@ -1552,6 +1569,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
       if (res?.success && res.data) {
         const snapshot = res.data
         set((s) => ({ snapshot: sanitizeSnapshotForSession(snapshot, s.currentSessionId) }))
+        emitAgentMutation({ kind: 'providers-changed' })
         return true
       }
     } catch (err) {
@@ -1566,6 +1584,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
       if (res?.success && res.data) {
         const snapshot = res.data
         set((s) => ({ snapshot: sanitizeSnapshotForSession(snapshot, s.currentSessionId) }))
+        emitAgentMutation({ kind: 'providers-changed' })
         return true
       }
     } catch (err) {
@@ -1624,6 +1643,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
         await get().fetchConfig()
         const ws = useWorkbenchStore.getState().workspacePath
         if (ws) void get().fetchSkills(ws, true)
+        emitAgentMutation({ kind: 'config-changed' })
         return true
       }
     } catch (err) {
@@ -1640,6 +1660,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
         await get().fetchConfig()
         const ws = useWorkbenchStore.getState().workspacePath
         if (ws) void get().fetchSkills(ws, true)
+        emitAgentMutation({ kind: 'config-changed' })
         return true
       }
     } catch (err) {
@@ -1656,6 +1677,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
         await get().fetchConfig()
         const ws = useWorkbenchStore.getState().workspacePath
         if (ws) void get().fetchSkills(ws, true)
+        emitAgentMutation({ kind: 'config-changed' })
         return true
       }
     } catch (err) {
@@ -2108,4 +2130,138 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
       return { pendingApprovals: [...s.pendingApprovals, request] }
     })
   }
-}))
+  }))
+}
+
+export type AgentInstanceKey = 'ai' | 'ai2'
+
+type AgentMutationEvent =
+  | { kind: 'sessions-changed' }
+  | { kind: 'session-deleted'; sessionId: string }
+  | { kind: 'session-renamed'; sessionId: string; title: string; name: string }
+  | { kind: 'approval-resolved'; requestId: string }
+  | { kind: 'approvals-cancelled' }
+  | { kind: 'providers-changed' }
+  | { kind: 'config-changed' }
+
+const agentMutationListeners = new Set<(event: AgentMutationEvent) => void>()
+
+/**
+ * 跨实例失效广播：会话列表/审批/供应商等全局数据在各实例 store 中各自缓存，
+ * 任一实例的写操作需要让其他实例刷新或修正自己的副本，否则删除、改名等
+ * 操作在对侧栏永远不可见。事件同时回放到发起方（处理均幂等，属无害冗余）。
+ */
+function emitAgentMutation(event: AgentMutationEvent): void {
+  for (const listener of agentMutationListeners) listener(event)
+}
+
+const agentSessionStores = new Map<AgentInstanceKey, StoreApi<AgentSessionState>>()
+
+function wireInstanceMutationHandlers(store: StoreApi<AgentSessionState>): void {
+  agentMutationListeners.add((event) => {
+    const { getState, setState } = store
+    switch (event.kind) {
+      case 'sessions-changed':
+        void getState().fetchSessions()
+        break
+      case 'session-deleted': {
+        const s = getState()
+        setState({
+          sessions: s.sessions.filter((item) => item.id !== event.sessionId),
+          ...(s.forkOrigin?.parentSessionId === event.sessionId
+            ? { forkOrigin: { ...s.forkOrigin, parentExists: false } }
+            : {}),
+          ...(s.currentSessionId === event.sessionId
+            ? {
+                currentSessionId: null,
+                messages: [],
+                isRunning: false,
+                pendingApprovals: [],
+                fileChangesRecord: null,
+                forkOrigin: null,
+                sessionStatus: null,
+                isCompacting: false,
+                snapshot: clearSnapshotUsage(s.snapshot)
+              }
+            : {})
+        })
+        void getState().fetchSessions()
+        break
+      }
+      case 'session-renamed':
+        setState((s) => ({
+          sessions: s.sessions.map((item) => {
+            if (item.id === event.sessionId) return { ...item, title: event.title, name: event.name }
+            if (item.parentSessionId === event.sessionId) return { ...item, parentSessionTitle: event.title }
+            return item
+          }),
+          forkOrigin:
+            s.forkOrigin?.parentSessionId === event.sessionId
+              ? { ...s.forkOrigin, parentSessionTitle: event.title }
+              : s.forkOrigin
+        }))
+        break
+      case 'approval-resolved':
+        setState((s) => ({
+          pendingApprovals: s.pendingApprovals.filter((r) => r.requestId !== event.requestId)
+        }))
+        break
+      case 'approvals-cancelled':
+        setState((s) => (s.pendingApprovals.length === 0 ? s : { pendingApprovals: [] }))
+        break
+      case 'providers-changed':
+        void getState().fetchProviders()
+        void getState().fetchSnapshot()
+        break
+      case 'config-changed':
+        void getState().fetchConfig()
+        break
+    }
+  })
+}
+
+/** 按侧边栏实例（主 ai / 副 ai2）获取独立的 Agent 会话 store。 */
+export function getAgentSessionStore(instanceKey: AgentInstanceKey): StoreApi<AgentSessionState> {
+  let store = agentSessionStores.get(instanceKey)
+  if (!store) {
+    store = createAgentSessionStore()
+    wireInstanceMutationHandlers(store)
+    agentSessionStores.set(instanceKey, store)
+  }
+  return store
+}
+
+/**
+ * AgentCard 渲染树内的 store 上下文。WorkbenchAiSidebar 按自己的实例键提供，
+ * 树外消费方（设置页、历史抽屉、全局弹窗）回落到主实例。
+ */
+const AgentSessionStoreContext = createContext<StoreApi<AgentSessionState>>(getAgentSessionStore('ai'))
+
+export function AgentSessionStoreProvider({
+  instanceKey,
+  children
+}: {
+  instanceKey: AgentInstanceKey
+  children: ReactNode
+}): JSX.Element {
+  const store = getAgentSessionStore(instanceKey)
+  return createElement(AgentSessionStoreContext.Provider, { value: store }, children)
+}
+
+export function useAgentSessionStore<T>(selector: (state: AgentSessionState) => T): T {
+  const store = useContext(AgentSessionStoreContext)
+  return useStore(store, selector)
+}
+
+/** 供命令式场景（事件回调、非 React 上下文）取当前实例的 store 句柄。 */
+export function useAgentSessionApi(): StoreApi<AgentSessionState> {
+  return useContext(AgentSessionStoreContext)
+}
+
+// 开发态调试/验收钩子：与 __workbenchStore 同理，CDP 行为验证必须经由
+// 应用真实加载路径拿到同一个 store 实例，否则裸 import() 是幻影副本。
+// import.meta.env.DEV 在生产构建被静态替换为 false，分支被 tree-shake 剔除。
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  ;(window as unknown as { __getAgentSessionStore?: typeof getAgentSessionStore }).__getAgentSessionStore =
+    getAgentSessionStore
+}

@@ -10,7 +10,7 @@ import NoteCaptureModal from './components/NoteCaptureModal'
 import WorkbenchPage from './pages/WorkbenchPage'
 import { initializeStore, useAppStore, SummaryHistoryItem } from './store/appStore'
 import { useWorkbenchStore } from './store/workbenchStore'
-import { useAgentSessionStore } from './store/agentSessionStore'
+import { getAgentSessionStore } from './store/agentSessionStore'
 
 // 诊断页仅在 dev 构建 reachable：生产构建里 import.meta.env.DEV=false，
 // 下面的动态 import 会被 Rollup 当作死代码剔除，DiagnosticsPage 不会进包。
@@ -305,7 +305,9 @@ function MainApp(): JSX.Element {
           setProductMode('workbench')
           const workbench = useWorkbenchStore.getState()
           workbench.openRightPane('ai')
-          const agent = useAgentSessionStore.getState()
+          // 全局历史入口固定走主侧边栏实例：副栏是否打开取决于用户布局，
+          // 历史跳转语义绑定主栏，不随副栏状态漂移。
+          const agent = getAgentSessionStore('ai').getState()
           void agent.initListeners()
           const session = agent.sessions.find((s) => s.id === sessionId)
           const normalize = (p?: string | null) =>
