@@ -73,7 +73,10 @@ function describeAgentError(errorMessage?: string): string {
     const detail = errorMessage.replace(/^Connection error\.?:\s*/i, '')
     return `无法连接到供应商服务（${detail}），请检查供应商配置或网络后重试`
   }
-  return errorMessage
+  // 多行错误（如 pi 的 No API key 提示附带的 /login 用法指引与文档链接）只保留首行，
+  // 完整细节在磁盘 transcript；单行 HTTP 错误体不受影响。
+  const firstLine = errorMessage.split('\n', 1)[0].trim()
+  return firstLine || errorMessage
 }
 
 interface PiEventPayload {
@@ -90,6 +93,8 @@ interface PiEventPayload {
   willRetry?: boolean
   success?: boolean
   finalError?: string
+  /** 主进程在 prompt 同步失败时随 agent_end 合成的错误描述（流式错误走 message_end 的 errorMessage）。 */
+  error?: string
   steering?: readonly string[]
   followUp?: readonly string[]
   texts?: string[]
@@ -1766,7 +1771,15 @@ function createAgentSessionStore(): StoreApi<AgentSessionState> {
                     m.role === 'assistant' &&
                     m.status !== 'aborted' &&
                     m.status !== 'error'
-                      ? { ...m, status: 'complete', turnDurationMs }
+                      ? event.error
+                        ? {
+                            // prompt 同步失败（No API key 等）：pi 没产出 assistant 消息，
+                            // 占位消息在这里转正为 error，避免"看似成功的空回复"。
+                            ...m,
+                            status: 'error' as const,
+                            error: describeAgentError(event.error)
+                          }
+                        : { ...m, status: 'complete' as const, turnDurationMs }
                       : m
                   )
                 : s.messages

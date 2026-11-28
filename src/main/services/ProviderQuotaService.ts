@@ -8,6 +8,7 @@ import type {
   AgentQuotaWindow
 } from '../../shared/types/agentRuntime'
 import { redactCredential, safeError } from './redact'
+import { fetchWorkBuddyQuota, workBuddySite } from './workbuddyProvider'
 
 interface StoredOAuthRecord {
   type?: string
@@ -17,6 +18,10 @@ interface StoredOAuthRecord {
   accountId?: string
   enterpriseUrl?: string
   key?: string
+  uid?: string
+  domain?: string
+  enterpriseId?: string
+  [key: string]: unknown
 }
 
 interface QuotaCacheEntry {
@@ -318,6 +323,10 @@ export class ProviderQuotaService {
         }
         if (target.id === 'anthropic') {
           return await this.fetchAnthropicOAuthQuota(target, previous)
+        }
+        const wbSite = workBuddySite(target.id)
+        if (wbSite) {
+          return await this.fetchWorkBuddyProviderQuota(target, wbSite)
         }
         if (target.id === 'xai') {
           return {
@@ -709,6 +718,69 @@ export class ProviderQuotaService {
       windows,
       fetchedAt: Date.now(),
       sourceLabel: 'Claude OAuth 订阅'
+    }
+  }
+
+  /**
+   * WorkBuddy 订阅积分查询。凭据直接读 auth.json（uid/domain/enterpriseId 是计费接口的
+   * 必需头），续期交给 pi 的 auth 层日常滚动——额度是只读探测，不主动消耗单次使用的 refresh token。
+   */
+  private async fetchWorkBuddyProviderQuota(
+    target: QuotaTargetProvider,
+    site: NonNullable<ReturnType<typeof workBuddySite>>
+  ): Promise<AgentProviderQuota> {
+    const stored = await this.readStoredAuthRecord(target.id)
+    if (!stored?.access) throw new Error('未找到 WorkBuddy 登录凭据')
+    const info = await fetchWorkBuddyQuota(site, stored)
+    const windows: AgentQuotaWindow[] = info.windows.map((w) =>
+      // 预付积分等 text-only 行不带百分比，避免渲染出一条永远为空的进度条
+      w.text
+        ? { id: w.id, name: w.name, text: w.text, resetsAt: w.resetsAt }
+        : {
+            id: w.id,
+            name: w.name,
+            usedPercent: w.usedPercent,
+            remainingPercent: clampPct(100 - w.usedPercent),
+            amount: w.amount,
+            limit: w.limit,
+            unit: '积分',
+            resetsAt: w.resetsAt
+          }
+    )
+    // 零积分账号（实证：国际版免费账号四类积分组全 0、无积分包，但 x0.00 定价的
+    // 免费模型照常可用）不能渲染成空白卡片——空窗无信息。目录缓存里有零成本模型时
+    // 说明"免费模型不耗积分"，否则只陈述无积分。
+    let sourceLabel: string | undefined
+    if (windows.length === 0) {
+      sourceLabel = (await this.hasZeroCostWorkBuddyModel(target.id))
+        ? '该账号无积分额度，免费模型不耗积分可正常使用'
+        : '该账号当前无积分额度'
+    }
+    return {
+      providerId: target.id,
+      kind: 'subscription',
+      plan: info.plan,
+      account: typeof stored.accountId === 'string' && stored.accountId ? stored.accountId : undefined,
+      windows,
+      fetchedAt: Date.now(),
+      sourceLabel
+    }
+  }
+
+  /** 本地模型目录缓存里是否存在零成本模型（WorkBuddy 的 x0.00 定价映射为 cost 全 0）。 */
+  private async hasZeroCostWorkBuddyModel(providerId: string): Promise<boolean> {
+    try {
+      const storePath = join(this.agentDir, 'models-store.json')
+      if (!existsSync(storePath)) return false
+      const raw = JSON.parse(await readFile(storePath, 'utf8')) as Record<
+        string,
+        { models?: Array<{ cost?: { input?: number; output?: number } }> }
+      >
+      return (raw[providerId]?.models ?? []).some(
+        (m) => m.cost?.input === 0 && m.cost?.output === 0
+      )
+    } catch {
+      return false
     }
   }
 

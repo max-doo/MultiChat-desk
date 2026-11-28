@@ -459,6 +459,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 ### 构建、打包与验证
 
+- **electron-vite dev 的重启陷阱**：杀掉 electron 后 vite/pnpm 会变成孤儿且不自动重拉（electron-vite 会随 electron 退出而终止，或挂起不再 spawn）；重启 dev 实例要把 electron（无 `--type=` 的主进程）/electron-vite node/pnpm 三层清干净再 `pnpm run dev`。手动直接起 electron.exe 会缺 `ELECTRON_RENDERER_URL` 走 file:// 生产模式——必须经 electron-vite。多 dev 并存时 5300 被占会自动跳 5301，CDP 9223 归属混乱，验收前先确认页面 url。
+
 - **Node `execFile`/`execFileSync` 在 Windows 无法直接 spawn `.cmd`/`.bat`（EINVAL）**：CVE-2024-27980 安全修复后，spawn 批处理文件不经 `cmd.exe` 中介会被直接拒绝；打包期脚本里跑 `npm install` 必须 `execSync(cmdString, { shell: true })`（参数全为字面量时无注入面）或显式 `cmd.exe /c`。这不影响 PowerShell 侧直接调用 `npm`——PowerShell 会自己解析 `npm.cmd`。
 
 - **TypeScript 模板字符串内的行内代码反引号必须转义，esbuild 不报错但运行时静默产出 NaN**：`systemPromptTrim.ts` 曾在模板字面量里写裸 `` `.tmp/` ``，模板提前闭合后整段变成 `string.tmp / string.tmp / string` 除法链——语法合法、esbuild 静默通过、运行时 `MIAO_PREAMBLE` 求值为 `NaN`（`string.tmp` 是 `undefined`，`undefined/undefined` 为 `NaN`），只有 tsc 的类型检查（"Property 'tmp' does not exist on type string"）能暴露。构建链不跑 tsc 的项目这类 bug 会直进生产且表象离奇（替换注入的是字面量 "NaN"），这是"build 不等于类型检查"教训的实证强化版；在模板字面量正文里引用 Markdown 行内代码时统一写 `\`...\``。
@@ -606,6 +608,12 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **permissionPolicy 的路径提取必须区分命令调用位置与文件访问目标；Windows 系统根是写保护而非全面禁入**：`analyzeCommand` 的 legacy 正则扫描会把 `& "C:\Program Files\...\chrome.exe"` 这类**被调用的可执行文件**误当作访问目标，命中 protected 根（Program Files/Windows）后触发 hard-deny，bypass 模式也无法执行——截图/渲染类自动化全军覆没的根因。修复两条：(1) legacy `commandPathArguments` 跳过 `&`/`;`/`|`/`&&`/`||` 之后的调用位置 token；(2) `defaultSystemWriteProtectedRoots`（Windows/Program Files）降级为写保护语义——非写候选路径（读取、执行、字面值引用）降级为 outside，仅写候选硬拒，与 POSIX 分支 `/usr`/`/etc` 的 isWriteCandidate 逻辑对齐；`~/.ssh`/`~/.pi/agent` 凭据根保持全保护（读也硬拒）。残留已知 FP：copy-item/move-item/start-process 等 denied-listed 命令的所有路径 token 在保守兜底下都算写候选，从系统目录复制出来仍被硬拒——如需消除要做 per-command 源/目标参数角色分析。
 
+
+- **移植类订阅供应商接入必须实测免费与付费两条模型链路，渠道校验要件因模型而异（2026-11-28 WorkBuddy 实证）**：接入 magpie 插件式订阅供应商时，不能用付费模型验证通过就宣告完成——WorkBuddy 国际站的免费模型（hy4flash-free）把 `X-Conversation-ID/Request-ID/Message-ID` 三头当作渠道校验要件（缺失直接 `400 code 11128 request illegal`），付费模型却豁免。设计文档中"仅影响后台用量归组"这类裁剪假设必须用真实矩阵对照（带头/不带头 × 免费/付费 × 单头/组合）验证后再落笔。归属 ID 语义与官方客户端一致才有归组价值：message/request 每请求新 hex 同值，turn 由用户本轮发送的最后一条本人消息的内容签名派生（同一发送的多步工具往返共享），conversation 由首条用户消息派生；`answeredBefore` 判定（tool_result/assistant tool_calls 之后的 user 消息不算用户本人的话）是 turn 键稳定的关键。同类画像头（`X-Agent-Type/Runtime`、`X-Stainless-*` SDK 指纹）实证单独缺失不致命，但与官方客户端差异越大越容易被未来指纹库更新命中，对齐成本极低应顺手补齐。WorkBuddy 另有实证事实：插件 API 调用统一要 `User-Agent: WorkBuddy/<app>`；`/v3/config` 国际版把全部模型标 supportsImages:true 但 glm- 系发图被服务端静默剥离，目录解析要应用 `^glm-` text-only 修正（仅国际站）；account 轮询走站点默认 endpoint，企业清单查询才走 cloud-hosted 企业宿主。
+
+- **pi-coding-agent 错误事件三路径模型（排查"错误不透出"先定位路径）**：① 流式错误不 reject prompt——assistant 消息 stopReason=error（content 可能为空）且重试预算内走 auto_retry（auto_retry_start/end，end 带 finalError），message_end 带 errorMessage，渲染层本就有红色横幅；② 同步失败（prepareRequest 抛错，典型 No API key）走 prompt().catch——无 assistant 消息产出、message_end 链路整段缺席，是唯一会静默吞错的路径，修复点是 main 进程合成的 agent_end 事件携带 error 字段（pi 原生 agent_end 只有 messages/willRetry，渲染层用 error 真值区分合成错误与正常结束语义安全）；③ abort/rewind 属用户主动行为不算错误。关键实证：**pi 在 setModel 时就校验 key**，同步失败只发生在"先选模型后失凭据"（登出/过期/删凭据）场景，复现必须走 logout 流程。pi 的 No API key 错误提示是多行文本且含误导性 /login 指引（自定义供应商无此命令），UI 横幅只应显示首行、完整内容留在 transcript。
+
+- **WorkBuddy 计费接口（/billing/meter/*）与对话共用 OAuth token 和 endpoint**（企业 cloud-hosted 域名自动路由）：`get-user-resource-summary` 的 `CreditGroups` 按 `Kind=plan_base` 分桶，套餐基础与额外积分（bonus/addon/benefit）是**独立账户**——套餐耗尽额外继续服务，合并展示会在月初撑满卡片，必须拆行（套餐/额外/总）；周期重置不在 summary 要查 `get-user-resource-paid/free-packages` 明细（**必须显式传 PackageCodes 否则 10001**），付费账号取订阅包 CycleEndTime、免费账号订阅代码为空取 CapacityType 4 日切片包周期末（=下月回补时间）；时间串全是 UTC+8 无 zone 后缀（"2026-10-13 00:39:27"）必须显式 +08:00 解析。实证：国际版免费账号可能四类积分全零、无任何积分包，但 x0.00 定价模型（hy4flash-free）照常可用——空额度≠不可用，UI 需一行说明而非空卡片。企业账号 summary 无包走 `get-enterprise-user-usage` 兜底（个人账号调它固定 10001 属预期）。额度链路只读 auth.json 绝不触发 refresh（refresh token 单次使用）。另：electron-vite dev 杀掉 electron 后 vite/pnpm 会变孤儿且不自动重拉，重启要 electron/electron-vite/pnpm 三层清干净再 `pnpm run dev`；手动起 electron 必须经 electron-vite（否则缺 ELECTRON_RENDERER_URL 走 file:// 生产模式）。
 
 ### 原型与视觉验收
 

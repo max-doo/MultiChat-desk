@@ -15,7 +15,7 @@ import type {
   AgentSessionEvent,
   ProviderModelConfig
 } from '@earendil-works/pi-coding-agent'
-import type { AnyModel, Model, Api, ThinkingLevel } from '@earendil-works/pi-ai'
+import type { AnyModel, Model, Api, ThinkingLevel, OAuthCredentials } from '@earendil-works/pi-ai'
 import { PermissionEngine, type PermissionMode, type ApprovalRequest } from './PermissionEngine'
 import { parseMode } from './permissionPolicy'
 import { AgentResourceLoader } from './AgentResourceLoader'
@@ -26,6 +26,17 @@ import { createWebSearchTool } from './webSearchTool'
 import { createImageGenTool } from './imageGenTool'
 import { ShellTool } from './ShellTool'
 import { CustomGatewayProvider, MAGPIE_PROVIDER, classifyGatewayFetchError } from './customGatewayProvider'
+import {
+  WORKBUDDY_SITES,
+  workBuddySite,
+  buildProviderConfig as buildWorkBuddyProviderConfig,
+  accountInfoFromCredential,
+  fetchCatalog as fetchWorkBuddyCatalog,
+  loadStoredCatalog as loadWorkBuddyStoredCatalog,
+  persistCatalog as persistWorkBuddyCatalog,
+  type WorkBuddySite,
+  type WorkBuddyAccountInfo
+} from './workbuddyProvider'
 import { ModelCatalogEnricher } from './modelCatalogEnricher'
 import { ProviderQuotaService, type QuotaTargetProvider } from './ProviderQuotaService'
 import { ProviderAuthController } from './ProviderAuthController'
@@ -333,7 +344,7 @@ export class AgentSessionService {
     )
     this.authController = new ProviderAuthController(
       () => this.modelRuntime,
-      (operation: AgentAuthOperation) => this.sendAuthOperation(operation),
+      (operation: AgentAuthOperation) => this.handleAuthOperationChanged(operation),
       (url) => shell.openExternal(url)
     )
     this.catalogEnricher = new ModelCatalogEnricher(this.agentDir)
@@ -496,6 +507,8 @@ export class AgentSessionService {
     this.defaultBaseUrls.set(MAGPIE_PROVIDER.providerId, MAGPIE_PROVIDER.baseUrl)
 
     await this.ensureMagpieProvider()
+
+    await this.ensureWorkBuddyProviders()
 
     for (const spec of this.listCustomGateways()) {
       await this.registerCustomGateway(spec).catch(() => undefined)
@@ -851,6 +864,101 @@ export class AgentSessionService {
     const wc = this.getWebContents()
     if (wc && !wc.isDestroyed()) {
       wc.send('agent:provider-auth-changed', { operation })
+    }
+  }
+
+  /** WorkBuddy 登录成功后身份字段就绪：重注册注入 X-User-Id/X-Domain/企业头并后台拉取实时目录。 */
+  private handleAuthOperationChanged(operation: AgentAuthOperation): void {
+    this.sendAuthOperation(operation)
+    if (operation.status !== 'success') return
+    if (!workBuddySite(operation.providerId)) return
+    void this.refreshWorkBuddyCatalog(operation.providerId).catch((error) => {
+      console.warn(`[workbuddy] ${operation.providerId} 登录后目录刷新失败:`, safeError(error))
+    })
+  }
+
+  /**
+   * 从持久化凭据恢复账号身份（uid/domain/enterpriseId）。直接读 auth.json 文件：
+   * AuthStorage 的 modify 在锁内同步写穿，登录成功事件触发时凭据已落盘。
+   */
+  private async readWorkBuddyAccount(providerId: string): Promise<WorkBuddyAccountInfo | undefined> {
+    try {
+      const raw = await readFile(join(this.agentDir, 'auth.json'), 'utf8')
+      const data = JSON.parse(raw.replace(/^\uFEFF/, '')) as Record<string, unknown>
+      const credential = data[providerId]
+      if (!credential || typeof credential !== 'object') return undefined
+      return accountInfoFromCredential(credential as OAuthCredentials)
+    } catch {
+      return undefined
+    }
+  }
+
+  /** 重注册 WorkBuddy 供应商：每次必传全量 config（validateExtensionProvider 校验裸入参）。 */
+  private async registerWorkBuddyProvider(
+    site: WorkBuddySite,
+    models: ProviderModelConfig[]
+  ): Promise<void> {
+    if (!this.modelRegistry || !this.modelRuntime) return
+    const account = await this.readWorkBuddyAccount(site.id)
+    const config = buildWorkBuddyProviderConfig(site, models, account)
+    this.modelRegistry.registerProvider(site.id, config as never)
+    await this.modelRuntime.refresh({ allowNetwork: false, providers: [site.id] })
+  }
+
+  /**
+   * 拉取 /v3/config 实时目录并重注册。strict 时把错误抛给调用方（手动刷新），
+   * 否则静默回退到既有目录（启动/登录后的后台链路不阻断）。
+   */
+  private async refreshWorkBuddyCatalog(providerId: string, strict = false): Promise<void> {
+    const site = workBuddySite(providerId)
+    if (!site || !this.modelRegistry || !this.modelRuntime) return
+    try {
+      const raw = await readFile(join(this.agentDir, 'auth.json'), 'utf8')
+      const data = JSON.parse(raw.replace(/^\uFEFF/, '')) as Record<string, unknown>
+      const credential = data[providerId] as OAuthCredentials | undefined
+      if (!credential || credential.type !== 'oauth') {
+        if (strict) throw new Error('该供应商尚未登录，无法拉取模型目录')
+        return
+      }
+      // getAuth 触发 pi 的续期链路（锁内单次刷新），目录拉取用到的总是最新 access token
+      await this.modelRuntime.getAuth(providerId).catch(() => undefined)
+      const freshRaw = await readFile(join(this.agentDir, 'auth.json'), 'utf8')
+      const fresh = (JSON.parse(freshRaw.replace(/^\uFEFF/, '')) as Record<string, unknown>)[providerId] as
+        | OAuthCredentials
+        | undefined
+      if (!fresh) {
+        if (strict) throw new Error('读取登录凭据失败')
+        return
+      }
+      const models = await fetchWorkBuddyCatalog(site, fresh)
+      if (models.length === 0) {
+        if (strict) throw new Error('模型目录为空')
+        return
+      }
+      this.pruneCatalogedKeys(providerId, new Set(models.map((model) => model.id)))
+      await this.registerWorkBuddyProvider(site, models)
+      await persistWorkBuddyCatalog(this.agentDir, providerId, models).catch(() => undefined)
+      this.sendRuntimeChanged('refresh')
+    } catch (error) {
+      // 目录拉取失败也要把身份头注册进去（登录后必需），用既有目录重注册
+      const existing =
+        (this.modelRuntime.getRegisteredProviderConfig(providerId)?.models as ProviderModelConfig[] | undefined) ?? []
+      await this.registerWorkBuddyProvider(site, existing).catch(() => undefined)
+      if (strict) throw error instanceof Error ? error : new Error(String(error))
+    }
+  }
+
+  private async ensureWorkBuddyProviders(): Promise<void> {
+    if (!this.modelRegistry || !this.modelRuntime) return
+    for (const site of WORKBUDDY_SITES) {
+      const registered = this.modelRuntime.getRegisteredProviderConfig(site.id)
+      if (!registered) {
+        // 冷启动回退持久化缓存；缓存为空即空目录——未登录不展示任何死模型
+        const stored = await loadWorkBuddyStoredCatalog(this.agentDir, site.id)
+        await this.registerWorkBuddyProvider(site, stored)
+      }
+      // 已登录时后台拉实时目录；失败保持持久化缓存，不阻塞启动
+      void this.refreshWorkBuddyCatalog(site.id).catch(() => undefined)
     }
   }
 
@@ -2168,8 +2276,12 @@ export class AgentSessionService {
       this.forwardEvent(sessionId, {
         type: 'agent_end',
         messages: active!.session.agent.state.messages,
-        willRetry: false
-      } as AgentSessionEvent)
+        willRetry: false,
+        // 同步失败（No API key / 参数错误等）不会产出 assistant 消息，
+        // 流式事件的 errorMessage 链路整段缺席；错误必须随 agent_end 透给渲染层，
+        // 否则该层只能把占位消息标成 complete，UI 表现为无提示的空回复。
+        error: err instanceof Error ? err.message : String(err)
+      } as AgentSessionEvent & { error: string })
     })
   }
 
@@ -3357,6 +3469,13 @@ export class AgentSessionService {
     const runtime = this.modelRuntime
     if (!runtime) throw new Error('Agent 运行时尚未初始化')
     await runtime.logout(providerId)
+    // WorkBuddy 的身份头随凭据注入：登出后重注册去掉 X-User-Id/X-Domain/企业头
+    const wbSite = workBuddySite(providerId)
+    if (wbSite) {
+      const models =
+        (runtime.getRegisteredProviderConfig(providerId)?.models as ProviderModelConfig[] | undefined) ?? []
+      await this.registerWorkBuddyProvider(wbSite, models)
+    }
     await runtime.refresh({ allowNetwork: false, providers: [providerId] })
     this.sendRuntimeChanged('logout')
     return this.getRuntimeSnapshot()
@@ -3368,6 +3487,10 @@ export class AgentSessionService {
     if (providerId === MAGPIE_PROVIDER.providerId) {
       const models = await MAGPIE_PROVIDER.fetchModels()
       await this.applyGatewayCatalog(MAGPIE_PROVIDER, models, true)
+      return this.getRuntimeSnapshot()
+    }
+    if (workBuddySite(providerId)) {
+      await this.refreshWorkBuddyCatalog(providerId, true)
       return this.getRuntimeSnapshot()
     }
     // User-defined gateways go through the same catalog flow as the built-in
@@ -3420,6 +3543,8 @@ export class AgentSessionService {
       // Magpie is a local pass-through gateway: upstream account quotas are
       // managed inside the gateway itself, so there is nothing meaningful to query here.
       if (provider.id === MAGPIE_PROVIDER.providerId) continue
+      // WorkBuddy 有专用额度通道（ProviderQuotaService.fetchWorkBuddyProviderQuota → /billing/meter/*），
+      // 不再排除；它会命中 doFetch 的 oauth 分支，不会落入通用中继探测。
       if (filter && !filter.has(provider.id)) continue
       if (disabledSet.has(provider.id)) continue
       const status = runtime.getProviderAuthStatus(provider.id)

@@ -2,6 +2,8 @@
  * 供应商品牌图标统一入口。
  * 除 magpie 外均来自 lobehub/lobe-icons（MIT）的 icons-static-svg 静态包；
  * magpie.svg 来自官方仓库 yetone/magpie（site/public/img/magpie.svg），
+ * workbuddy.svg 来自 WorkBuddy 官网（assets.workbuddy.cn/.../logo.svg，
+ * 国内版与国际版共用同一枚圆形渐变 logo）。
  * 已补上 fill="currentColor" 以适配深浅主题。
  * 单色 SVG 本身使用 currentColor 填充，内联渲染后随文本色走；
  * 彩色变体保留品牌原色，深浅主题下都可见。
@@ -40,6 +42,7 @@ import xai from './xai.svg?raw'
 import xiaomimimo from './xiaomimimo.svg?raw'
 import zai from './zai.svg?raw'
 import magpie from './magpie.svg?raw'
+import workbuddy from './workbuddy.svg?raw'
 
 const PROVIDER_ICON_SVGS: Record<string, string> = {
   'amazon-bedrock': bedrockColor,
@@ -85,7 +88,9 @@ const PROVIDER_ICON_SVGS: Record<string, string> = {
   'xiaomi-token-plan-sgp': xiaomimimo,
   zai,
   'zai-coding-cn': zai,
-  magpie
+  magpie,
+  workbuddy,
+  'workbuddy-ai': workbuddy
 }
 
 /** 返回供应商的品牌 SVG 源码；未知供应商（如用户自定义网关）返回 undefined 走字母兜底。 */

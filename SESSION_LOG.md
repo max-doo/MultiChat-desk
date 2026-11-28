@@ -1,6 +1,39 @@
 # Session Log
 
 ## 2026-11-28
+### 14:56 | Codex
+
+- done: WorkBuddy 积分额度查询：移植 magpie 插件 usage() 契约，POST /billing/meter/get-user-resource-summary 读 CreditGroups 分桶（套餐/额外/总积分三行），明细接口补周期重置时间（UTC+8 切片包语义），企业账号兜底；国际版免费账号实证零积分但 x0.00 免费模型可用，空窗渲染 sourceLabel 说明。额度进度条按用户要求翻转为剩余量语义（满=整条蓝、耗尽=灰轨）+统一主题蓝（去红黄分档）+余改剩余。CDP 实测两站点真实账号 + UI 截图 + DOM 级断言全通过，独立 worker 复核通过无 P0/P1。
+- context: 用户问 magpie 能查 WorkBuddy 积分、本项目能否支持；顺手按用户反馈调整额度条视觉语义
+- modified:
+  - `src/main/services/workbuddyProvider.ts; src/main/services/ProviderQuotaService.ts; src/main/services/AgentSessionService.ts; src/renderer/src/components/workbench/agent/AgentProviderQuotaBar.tsx; docs/agent/agent-workbuddy-provider-design.md`
+- lesson(promoted): WorkBuddy 计费接口与对话共用 OAuth token 和 endpoint：/billing/meter/get-user-resource-summary 的 CreditGroups 按 Kind=plan_base 分桶，套餐基础与额外积分是独立账户（套餐耗尽额外继续服务），合并展示会在月初撑满卡片；周期重置不在 summary 要查明细包列表（必须显式 PackageCodes 否则 10001），免费账号取 CapacityType 4 日切片包周期末；时间串全是 UTC+8 无 zone 后缀。国际版免费账号可能四类积分全零但 x0.00 定价模型照常可用——空额度≠不可用。electron-vite dev 杀掉 electron 不会自动重拉且 vite 会成孤儿，重启要 electron/electron-vite/pnpm 三层清干净再 pnpm run dev。
+
+### 13:33 | Codex
+
+- done: 修复 agent prompt 同步失败错误不透出：main 进程 prompt().catch 合成的 agent_end 事件携带 error 字段，渲染层 agentSessionStore 消费后把占位 assistant 消息标为 status:error 并渲染红色横幅；describeAgentError 增加多行修剪（只取首行，规避 pi No API key 提示中的误导性 /login 指引）。CDP 现场验证 T1 同步失败/T2 429 流式回归/T3 正常对话回归全部通过，独立 worker 复核通过（无 P0/P1）。
+- context: workbench Agent 错误透出 UX 修复，接续 WorkBuddy 供应商接入验收中发现的存量问题
+- modified:
+  - `src/main/services/AgentSessionService.ts; src/renderer/src/store/agentSessionStore.ts`
+- lesson(promoted): pi-coding-agent 错误事件三路径模型：流式错误不 reject prompt（assistant stopReason=error + auto_retry + message_end errorMessage，UI 本就有横幅）；同步失败（prepareRequest 抛错，如无 API key）走 prompt().catch，无 assistant 消息、message_end 整段缺席——这是唯一会静默吞错的路径；abort/rewind 属用户主动行为。另注意 pi 在 setModel 时就校验 key，同步失败只发生在先选模型后失凭据（登出/过期/删凭据）场景，复现必须走 logout 流程。
+
+### 10:59 | Codex
+
+- done: 实现 WorkBuddy 双站点订阅供应商（magpie 插件移植）：浏览器授权登录/自动续期/实时模型目录/流式对话全链路；独立规格审核+运行态验收双 worker 闭环，返修 P1(插件 API 缺 UA) P2(account endpoint 反向/noImages 缺失) P0(国际站免费模型缺 X-Conversation 归属三头 11128) 后全部验收通过
+- context: magpie 插件 @magpie-community/opencode-workbuddy-auth v0.2.44 契约移植到 pi 内核 ExtensionOAuthConfig 机制
+- added:
+  - `src/main/services/workbuddyProvider.ts; src/renderer/src/assets/providers/workbuddy.svg; docs/agent/agent-workbuddy-provider-design.md`
+- modified:
+  - `src/main/services/AgentSessionService.ts; src/renderer/src/assets/providers/index.ts`
+- lesson(promoted): 移植类供应商接入必须实测免费模型与付费模型两条链路：国际站免费模型把 X-Conversation-ID/Request-ID/Message-ID 三头当渠道校验要件（缺失 11128），付费模型却豁免——按付费模型验证会漏掉免费模型的渠道校验；设计文档的'仅影响用量归组'类假设要用真实矩阵对照验证后再裁剪
+
+### 10:19 | Codex
+
+- done: 返修复核后顺手修 n1/n3：rewind 目录退役排入文件操作锁链消除并发 ENOENT 窗口；index.json 写入改 temp+rename 原子写（persistFileChanges/persistFileChangeMeta 两处）
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+- lesson(promoted): 无锁读者配非原子写必然存在截断观察窗口：元数据 JSON 一律 temp+rename；资源退役操作应作为锁链成员排队而非链外等待沉降，前者消除竞态后者只是收窄窗口
+
 
 ### 12:50 | Codex
 
@@ -5413,16 +5446,4 @@
 - lesson(promoted): 迁移枚举器必须跳过无正文/批注/导图且无标记的新格式记录，否则 pending 永不收敛
 - lesson(promoted): 写 migratedAt 前必须回读文档、旁路和导图；写入调用成功不等于目标存在
 - unresolved: 10 条 source 标注的锚点文本不在迁移后正文中，侧栏显示未定位；记录仍保存在 sources/，需另行设计快照差异提示或重新采集
-
-### 15:18 | Codex
-
-- done: 主/副 AI 侧边栏 Agent 会话实例隔离：agentSessionStore 单例改 createAgentSessionStore 工厂+实例注册表（ai/ai2 各持完整副本），React 侧 AgentSessionStoreContext+Provider 按 instanceKey 分发，跨实例失效总线同步会话删除/改名/审批决议/abort/供应商/配置六类 mutation，审批渲染按 currentSessionId 过滤；独立 worker 验收通过（无 P0/P1），修复其发现的唯一新增瑕疵（abort 审批跨实例同步）
-- context: 用户报告打开双侧边栏后副栏自动镜像主栏 Agent 会话，要求主副侧边栏相互独立；主进程 AgentSessionService 本就按 sessionId 并发，改造仅在渲染层
-- modified:
-  - `src/renderer/src/store/agentSessionStore.ts`
-  - `src/renderer/src/components/workbench/AgentCard.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
-  - `src/renderer/src/components/CustomContextMenu.tsx`
-  - `src/renderer/src/App.tsx`
-- lesson(promoted): 渲染层 zustand 单例改造成多实例的最小路径：createStore 工厂+实例注册表+createContext/useContext+useStore（v4 与 create() 同语义，hooks 签名稳定无迁移成本）；跨实例一致性用模块级失效总线按需广播，审批类双边缓存+渲染时按 currentSessionId 过滤比路由分发更有韧性（审批永不因无人值守丢失）
 
