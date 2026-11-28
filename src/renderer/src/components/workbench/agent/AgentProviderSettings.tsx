@@ -12,6 +12,7 @@ import { Button, WORKBENCH_INPUT_CLASS } from '../../ui/FormControls'
 import { AgentAuthDialog } from './AgentAuthDialog'
 import { AgentGatewayEditorModal } from './AgentGatewayEditorModal'
 import { AgentProviderQuotaBar } from './AgentProviderQuotaBar'
+import { ProviderIcon } from './ProviderIcon'
 
 const INPUT_CLASS = `${WORKBENCH_INPUT_CLASS} text-label`
 const DEFAULT_VISIBLE_MODELS = 30
@@ -176,6 +177,12 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
       else if (group === 'attention') attention.push(provider)
       else available.push(provider)
     }
+    // 支持登录订阅授权的供应商在各组内置顶；sort 为稳定排序，不改变其余供应商的相对顺序。
+    const subscriptionFirst = (a: AgentProvider, b: AgentProvider): number =>
+      (b.isSubscription ? 1 : 0) - (a.isSubscription ? 1 : 0)
+    connected.sort(subscriptionFirst)
+    attention.sort(subscriptionFirst)
+    available.sort(subscriptionFirst)
     return { connected, attention, available }
   }, [filtered])
 
@@ -375,10 +382,16 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                               : 'bg-gray-300 dark:bg-gray-600'
                         }`}
                       />
+                      <ProviderIcon providerId={provider.id} name={provider.name} size={18} />
                       <span className={`truncate text-body font-medium ${provider.disabled ? 'text-text-secondary' : 'text-text-primary'}`}>
                         {provider.name}
                       </span>
                       <code className="truncate font-mono text-caption text-text-secondary">{provider.id}</code>
+                      {provider.isSubscription && (
+                        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-tiny text-primary">
+                          订阅
+                        </span>
+                      )}
                       {provider.api && (
                         <span className="rounded bg-black/5 px-1.5 py-0.5 text-tiny text-text-secondary dark:bg-white/10">
                           {API_LABELS[provider.api] ?? provider.api}

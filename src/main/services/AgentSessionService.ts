@@ -476,6 +476,8 @@ export class AgentSessionService {
   public async init(): Promise<void> {
     await mkdir(this.sessionsDir, { recursive: true })
 
+    this.seedDefaultDisabledProviders()
+
     const { ModelRuntime, ModelRegistry } = await this.getPi()
 
     this.modelRuntime = await ModelRuntime.create({
@@ -3678,6 +3680,17 @@ export class AgentSessionService {
     const raw = this.store.get(DISABLED_PROVIDERS_STORE_KEY)
     if (!Array.isArray(raw)) return new Set()
     return new Set(raw.filter((value): value is string => typeof value === 'string'))
+  }
+
+  /**
+   * magpie 默认不开启：它是本地网关的透传供应商，未显式启用前不参与选模与轮询。
+   * 只在停用列表从未初始化过时播种（数组键缺失即视为「未初始化」，老用户也走默认停用）；
+   * 键一旦存在（含用户清空后的空数组），完全以用户操作结果为准。
+   */
+  private seedDefaultDisabledProviders(): void {
+    const raw = this.store.get(DISABLED_PROVIDERS_STORE_KEY)
+    if (Array.isArray(raw)) return
+    this.store.set(DISABLED_PROVIDERS_STORE_KEY, [MAGPIE_PROVIDER.providerId])
   }
 
   private isProviderDisabled(providerId: string): boolean {
