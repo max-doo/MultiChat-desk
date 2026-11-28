@@ -2,6 +2,27 @@
 
 ## 2026-11-28
 
+### 08:48 | Codex
+
+- done: 供应商 OAuth 登录自动打开系统浏览器：ProviderAuthController.notify 拦截 auth_url 与 device_code 验证地址并 shell.openExternal（按 URL 去重、失败降级不阻断、对话框链接作兜底），AgentSessionService 注入 shell.openExternal，对话框文案改为「重新打开授权页面」；CDP 实测 Anthropic 订阅登录端到端：选 Browser login 后 Chrome 自动打开精确 claude.ai/oauth/authorize 授权页（client_id/redirect_uri/state 完整）
+- modified:
+  - `src/main/services/ProviderAuthController.ts（自动打开+去重）`
+  - `src/main/services/AgentSessionService.ts（注入 shell.openExternal）`
+  - `src/renderer/src/components/workbench/agent/AgentAuthDialog.tsx（文案）`
+- lesson(promoted): 验收 OAuth 自动打开类功能必须走真实端到端：dev 实例 CDP 9223 + 真实点击订阅登录按钮 + 检查系统浏览器进程/标签；Anthropic 授权流第一屏是登录方式 select（browser/copy_code），要选中提交后才会产生 auth_url；完成后必须取消授权、关闭测试打开的浏览器标签、恢复启停状态三件套还原用户现场
+
+### 08:37 | Codex
+
+- done: 设置页供应商列表升级：43+1 个内置供应商全部接入品牌图标（lobe-icons MIT 静态 SVG 内联渲染，magpie 取官方 yetone/magpie 仓图标并补 currentColor），支持 OAuth 订阅登录的供应商（anthropic/github-copilot/kimi-coding/meta/openai/openai-codex/xai）在各分组置顶并加「订阅」徽标；magpie 默认不开启（停用列表键缺失时播种 magpie，用户手动启用后以用户为准）
+- decision: 订阅置顶采用各分组内稳定排序置顶而非独立分组：已连接组原本就有订阅供应商，拆组会割裂；停用默认走播种迁移：键缺失=从未初始化（含老用户升级）时播种 magpie，键存在（含空数组）完全尊重用户选择
+- added:
+  - `src/renderer/src/assets/providers/（34 个 SVG + index.ts 映射）`
+  - `src/renderer/src/components/workbench/agent/ProviderIcon.tsx`
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentProviderSettings.tsx（图标/徽标/置顶排序）`
+  - `src/main/services/AgentSessionService.ts（seedDefaultDisabledProviders）`
+- lesson(promoted): lobehub/icons-static-svg 的 npm 静态包覆盖几乎全部 AI 品牌图标（MIT），彩色变体 -color.svg 保留品牌色、单色用 currentColor，内联 ?raw 渲染可天然适配深浅主题；magpie 官方仓库 yetone/magpie 站点 usemagpie.ai。electron-vite dev 实例常驻 9223 CDP 端口，可用 node 脚本连 /json/list 直接 evaluate+截图做真实验收
+
 ### 02:57 | Codex
 
 - done: 修复权限引擎误拦截：可执行文件调用目标（如 Program Files 下的 chrome.exe）被 legacy 正则扫描误当作文件访问目标，命中 protected 根被硬拒绝，bypass 模式也无法执行；同时系统目录的读取/执行引用被与写入同等硬拒
