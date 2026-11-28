@@ -108,7 +108,7 @@ export function AgentAuthDialog({
                 rel="noreferrer"
                 className="break-all text-primary hover:underline"
               >
-                打开授权页面
+                重新打开授权页面
               </a>
             )}
             {event.type === 'device_code' && (
@@ -119,7 +119,7 @@ export function AgentAuthDialog({
                   rel="noreferrer"
                   className="text-primary hover:underline"
                 >
-                  打开验证页面
+                  重新打开验证页面
                 </a>
                 <code className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-caption dark:border-slate-700/80 dark:bg-slate-800/70">
                   {event.userCode}

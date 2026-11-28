@@ -30,6 +30,7 @@ interface InternalAuthOperation {
   pending?: PendingPrompt
   cleanupTimer?: NodeJS.Timeout
   waitTimeout?: NodeJS.Timeout
+  openedUrls?: Set<string>
 }
 
 const AUTH_OPERATION_TTL_MS = 10 * 60 * 1000
@@ -55,7 +56,10 @@ export class ProviderAuthController {
 
   constructor(
     private getRuntime: () => ModelRuntime | null,
-    private onChange: (operation: AgentAuthOperation) => void
+    private onChange: (operation: AgentAuthOperation) => void,
+    // 打开系统浏览器的注入点（默认 shell.openExternal，测试可替换）；
+    // 只承诺尽力而为，失败不阻断授权流程——事件里的链接仍是用户兜底入口。
+    private openExternalUrl?: (url: string) => Promise<unknown>
   ) {}
 
   public list(): AgentAuthOperation[] {
@@ -277,6 +281,7 @@ export class ProviderAuthController {
 
   private notify(operation: InternalAuthOperation, event: AuthEvent): void {
     let next: AgentAuthEvent | undefined
+    let urlToOpen: string | undefined
     if (event.type === 'info') {
       next = {
         type: 'info',
@@ -301,6 +306,7 @@ export class ProviderAuthController {
           url,
           ...(event.instructions ? { instructions: truncate(safeError(event.instructions)) } : {})
         }
+        urlToOpen = url
       }
     } else if (event.type === 'device_code') {
       const url = safeUrl(event.verificationUri)
@@ -312,11 +318,23 @@ export class ProviderAuthController {
           ...(event.intervalSeconds !== undefined ? { intervalSeconds: event.intervalSeconds } : {}),
           ...(event.expiresInSeconds !== undefined ? { expiresInSeconds: event.expiresInSeconds } : {})
         }
+        urlToOpen = url
       }
     } else {
       next = { type: 'progress', message: truncate(safeError(event.message)) }
     }
     if (next) operation.events = [...operation.events, next].slice(-MAX_EVENTS)
+    // 授权类 URL 一出现就自动打开系统浏览器（每个 URL 每次授权只开一次）：
+    // auth_url 是完整授权链接，device_code 的验证页打开后用户照着对话框里的 userCode 输入即可。
+    if (urlToOpen && this.openExternalUrl) {
+      operation.openedUrls ??= new Set()
+      if (!operation.openedUrls.has(urlToOpen)) {
+        operation.openedUrls.add(urlToOpen)
+        void this.openExternalUrl(urlToOpen).catch((error) => {
+          console.warn('[AgentAuth] 自动打开授权页面失败:', safeError(error))
+        })
+      }
+    }
     this.emit(operation)
   }
 

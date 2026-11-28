@@ -3,7 +3,7 @@ import { createReadStream, existsSync } from 'fs'
 import { createInterface } from 'readline'
 import { join, dirname, basename, resolve } from 'path'
 import { homedir } from 'os'
-import type { WebContents } from 'electron'
+import { shell, type WebContents } from 'electron'
 import type Store from 'electron-store'
 import type {
   createAgentSession as createAgentSessionFn,
@@ -333,7 +333,8 @@ export class AgentSessionService {
     )
     this.authController = new ProviderAuthController(
       () => this.modelRuntime,
-      (operation: AgentAuthOperation) => this.sendAuthOperation(operation)
+      (operation: AgentAuthOperation) => this.sendAuthOperation(operation),
+      (url) => shell.openExternal(url)
     )
     this.catalogEnricher = new ModelCatalogEnricher(this.agentDir)
     this.quotaService = new ProviderQuotaService(
