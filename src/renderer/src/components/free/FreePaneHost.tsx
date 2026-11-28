@@ -206,7 +206,7 @@ function FreeAiPane({ pane, canClose, onDragPointerDown }: FreeAiPaneProps): JSX
     run: () => void
   } | null>(null)
 
-  // 按 paneId 注册 webview ref（与 multi_ai 的 slot-N 键空间隔离）：
+  // 按 paneId 注册 webview ref（与 MainPage 壳的 slot-N 键空间隔离）：
   // 统一发送、轮询寻址、伴读注入全部经 appStore.webviewRefs[paneId] 取到本卡片。
   useEffect(() => {
     const store = useAppStore.getState()

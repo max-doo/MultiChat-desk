@@ -124,7 +124,7 @@ export default function CustomContextMenu(): JSX.Element | null {
       // 无选区的编辑/链接/图片菜单保持主进程条目直渲，零行为变化。
       if (useAppStore.getState().productMode === 'free_workbench' && data.selectionText?.trim()) {
         // mindmap 不在此接管：自由工作台暂无导图消费表面（mindmaps:selection 只被
-        // multi_ai 主页消费），即使主进程下发了条目也不展示，避免死端交互。
+        // 主页壳消费），即使主进程下发了条目也不展示，避免死端交互。
         const workspaceKeys = new Set(['annotate', 'excerpt'])
         const entries = data.items
           .filter((entry): entry is ContextMenuItem => 'key' in entry && workspaceKeys.has(entry.key))

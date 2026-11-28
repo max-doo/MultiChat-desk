@@ -26,12 +26,12 @@ interface SummaryPageProps {
  * 显示各模型输出和 AI 总结面板
  */
 function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPageProps): JSX.Element {
-  const { models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots, pendingSummarySession, setPendingSummarySession, history, currentConversationId, activeModels, isNewSession, textInserted } = useAppStore()
+  const { models, displayMode, productMode, taskAssignmentSlots, debateSlots, pendingSummarySession, setPendingSummarySession, history, currentConversationId, activeModels, isNewSession, textInserted } = useAppStore()
 
   // 获取当前实际显示的模型（根据 displayMode 和产品模式插槽配置）
   const displayedModels = useMemo(() => {
-    return getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
-  }, [models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots])
+    return getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
+  }, [models, displayMode, productMode, taskAssignmentSlots, debateSlots])
 
   // 目标模型列表：如果会话活跃且 activeModels 非空，则展示参与本次对话的模型；否则展示全部当前槽位模型
   const targetModels = useMemo(() => {
@@ -53,7 +53,7 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
   // getDisplayedModels 的槽位兜底（models[index % models.length]）与历史会话恢复时的
   // 「未参与模型回填进槽位」（MainPage.tsx 历史恢复 newOrder）会把用户当前页面根本没打开的模型
   // （如 gemini/claude 等禁用模型）也列入 displayedModels。若直接渲染全部，这些模型
-  // 在 modelResponses 中无内容，会显示成「暂无回复内容」的空回复框 —— 即多 AI 模式下的 phantom 空框。
+  // 在 modelResponses 中无内容，会显示成「暂无回复内容」的空回复框 —— 即 phantom 空框。
   // 这里复用 selectedModels 已采用的过滤口径（见下方 modelsWithData），保持渲染与选中口径一致。
   // 注意：必须声明在 modelResponses 的 useState 之后，否则 useMemo 在渲染期访问会触发 TDZ。
   // 回落分支不返回 displayedModels：当 modelResponses 全空（抓取全失败 / 异常 / 未发消息即点总结）

@@ -154,7 +154,7 @@ export function useWebviewActions({
           return { success: false, error: result.error }
         }
 
-        // 原单脚本路径（multi_ai / summary 等默认走此路径）
+        // 原单脚本路径（主界面 slot / summary 等默认走此路径）
         const code = generateSendMessageScript(message, id, selectors)
         const result = await webview.executeJavaScript(code)
 

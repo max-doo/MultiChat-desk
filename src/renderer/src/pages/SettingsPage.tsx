@@ -38,8 +38,9 @@ const NAV_PAGES: NavPageItem[] = [
   { id: 'system', label: '系统', icon: 'settings' }
 ]
 
-const MODE_META: Record<ProductMode, { label: string; description: string; icon: AppIconName }> = {
-  multi_ai: { label: '多AI', description: '多平台并排对话', icon: 'grid_view' },
+// multi_ai 已下线：仅为存量历史数据保留在 ProductMode 类型里，normalize 会把它
+// 从 order/hidden 中过滤，渲染列表永远不会出现该值
+const MODE_META: Partial<Record<ProductMode, { label: string; description: string; icon: AppIconName }>> = {
   task_assignment: { label: '任务分配', description: '单 AI 多窗拆解', icon: 'account_tree' },
   debate: { label: '辩论', description: '双 AI 对抗辩论', icon: 'gavel' },
   workbench: { label: '工作台', description: '知识库与 AI 协同', icon: 'work' },
@@ -309,6 +310,7 @@ function ProductModeOrderCard(): JSX.Element {
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 select-none">
         {orderedList.map((mode, index) => {
           const meta = MODE_META[mode]
+          if (!meta) return null
           const isDragging = draggedIndex === index
           const isDragOver = dragOverIndex === index && draggedIndex !== index
           const isHidden = hiddenList.includes(mode)

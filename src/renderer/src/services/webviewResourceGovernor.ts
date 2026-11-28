@@ -1,8 +1,8 @@
 // WebviewResourceGovernor（设计文档第七章，防 OOM 主体）
 //
 // 全应用活跃 <webview> 配额治理的统一裁决层（软上限 6 / 硬上限 8）：
-// - 容量接管：appStore.enforceWebviewCapacity 委托本模块裁决（multi_ai 场景行为不变——
-//   既有实现本来就在 >8 时淘汰非豁免 LRU，豁免语义与 7.2 白名单一致）；
+// - 容量接管：appStore.enforceWebviewCapacity 委托本模块裁决——
+//   >8 时淘汰非豁免 LRU，豁免语义与 7.2 白名单一致；
 // - 单位登记：legacy slot-N/modelId 与 free ai pane 走 appStore.webviewRefs（WebviewCard）；
 //   free web 面板标签不经 WebviewCard，由 useWebTabLRU 经 registerWebTab 额外登记；
 // - 休眠豁免白名单（绝不主动休眠）：可见面板（free 布局内）、采集热区 AI
@@ -10,8 +10,8 @@
 //   运行/待批 Agent 面板（无 <webview>，不占配额）；
 // - 内存压力消费：onSystemMemoryPressure → 按 LRU 逐枚休眠非豁免单位（web 标签含温备，
 //   LRU 救援链负责纠偏），连续高压重复广播时持续收敛；
-// - render-process-gone：webContentsId 反查 free 监控目标执行抢救脱钩（multi_ai 监控
-//   的轮询循环按 wcId 比对自行终态化，无需额外介入）；
+// - render-process-gone：webContentsId 反查 free 监控目标执行抢救脱钩（主界面 slot 通道
+//   监控的轮询循环按 wcId 比对自行终态化，无需额外介入）；
 // - 恢复入场裁决：planRestoreAdmission 决定恢复历史/预设时哪些 ai 面板以
 //   预休眠快照态还原（点击唤醒），admitAutoResume 供 useWebviewLifecycle 的
 //   dom-ready 自动唤醒门禁（硬上限内放行，溢出保持休眠）。
@@ -296,7 +296,7 @@ async function handleMemoryPressure(totalMemoryMB: number): Promise<void> {
 /**
  * render-process-gone 联动清理（7.2(2)）：webContentsId 反查 free 监控目标，
  * 进程已死则采集必然终止——直接标 detached 落盘（抢救读取已无对象可读，跳过 readPassive）。
- * multi_ai 监控轮询循环按 wcId 比对自行终态化，配额随 WebviewCard 的错误态自然回收。
+ * 主界面 slot 通道监控的轮询循环按 wcId 比对自行终态化，配额随 WebviewCard 的错误态自然回收。
  */
 function handleRenderProcessGone(webContentsId: number): void {
   const app = useAppStore.getState()

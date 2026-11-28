@@ -160,17 +160,19 @@ export interface ProductModeConfig {
   hidden: ProductMode[]
 }
 
-export const ALL_PRODUCT_MODES: ProductMode[] = ['multi_ai', 'workbench', 'free_workbench', 'task_assignment', 'debate']
+// 默认顺序即新装用户的首发模式序：multi_ai 下线后自由工作台为旗舰默认模式，居首位
+export const ALL_PRODUCT_MODES: ProductMode[] = ['free_workbench', 'workbench', 'task_assignment', 'debate']
 
 export const DEFAULT_PRODUCT_MODE_CONFIG: ProductModeConfig = {
   order: [...ALL_PRODUCT_MODES],
-  hidden: ['multi_ai', 'task_assignment', 'debate']
+  hidden: ['task_assignment', 'debate']
 }
 
-// 默认显隐配置版本：调整 DEFAULT_PRODUCT_MODE_CONFIG.hidden 时递增，
-// 用于对没有版本标记的存量配置做一次性迁移，且不重复覆盖用户后续的自定义
-// v2：multi_ai 灰度下线（1.2）——默认入口隐藏，用户仍可在设置中恢复
-const PRODUCT_MODE_CONFIG_SCHEMA_VERSION = 2
+// 显隐配置版本：影响存量配置的迁移时机，递增后对存量配置重新迁移一次，
+// 且不重复覆盖用户后续的自定义
+// v2：multi_ai 灰度下线（1.2）——默认入口隐藏
+// v3：multi_ai 模式彻底下线——重新 normalize 存量配置，自然滤除失效模式值
+const PRODUCT_MODE_CONFIG_SCHEMA_VERSION = 3
 
 // 规范外部读入的配置：补齐缺失模式、过滤未知值、收敛 hidden
 export function normalizeProductModeConfig(raw: unknown): ProductModeConfig {
@@ -194,24 +196,12 @@ export function normalizeProductModeConfig(raw: unknown): ProductModeConfig {
   return { order, hidden }
 }
 
-// 存量用户迁移（版本感知）：
-// - 从未保存过配置：直接采用当前默认值（含 multi_ai 隐藏）；
-// - hidden 为空（视为默认配置跟随者）：补上本版默认隐藏的模式；
-// - 已自定义过显隐的用户：本轮 v2 灰度将其配置中的 multi_ai 追加隐藏一次——
-//   该操作仅随版本迁移执行一次，用户在设置里恢复 multi_ai 后版本号已落 v2，
-//   后续启动不会再覆盖其选择。
-// 注：hidden 为空无法区分「从未自定义」与「曾主动清空」，按产品预期视为默认配置
+// 存量用户迁移（版本感知）：multi_ai 下线后，normalize 会把已失效的模式值
+// 从 order/hidden 中自然过滤掉，v3 迁移只需对存量配置重新 normalize 一遍；
+// 从未保存过配置时直接采用当前默认值。
 function migrateProductModeConfig(raw: unknown): ProductModeConfig {
   if (!raw || typeof raw !== 'object') return normalizeProductModeConfig(DEFAULT_PRODUCT_MODE_CONFIG)
-  const config = normalizeProductModeConfig(raw)
-  if (config.hidden.length === 0) {
-    return normalizeProductModeConfig({ order: config.order, hidden: [...DEFAULT_PRODUCT_MODE_CONFIG.hidden] })
-  }
-  // v2 迁移：存量用户的 multi_ai 入口灰度隐藏（仅一次；task_assignment/debate 用户自选保持原样）
-  if (!config.hidden.includes('multi_ai')) {
-    return normalizeProductModeConfig({ order: config.order, hidden: [...config.hidden, 'multi_ai'] })
-  }
-  return config
+  return normalizeProductModeConfig(raw)
 }
 
 interface MonitorState {
@@ -225,8 +215,8 @@ interface MonitorState {
 }
 
 // ── 自由工作台监控通道（Detach-on-Mutate，3.2）──────────────────────────
-// 与 multi_ai 的 slot-N 监控完全隔离：键空间为 paneId，寻址用 webviewRefs[paneId]，
-// 槽位逻辑零改动；二者生命周期互斥（启动一方时兜底冲刷另一方）。
+// 与主界面 slot-N 监控（task_assignment/debate 槽位）完全隔离：键空间为 paneId，
+// 寻址用 webviewRefs[paneId]，槽位逻辑零改动；二者生命周期互斥（启动一方时兜底冲刷另一方）。
 
 interface FreePaneMonitorState {
   paneId: string
@@ -275,10 +265,6 @@ interface AppState {
   productModeConfig: ProductModeConfig
   setProductModeConfig: (config: ProductModeConfig) => void
 
-  // 多AI模式和辩论模式下的各个槽位选中的模型 ID 列表
-  multiAiSlots: string[]
-  setMultiAiSlots: (slots: string[]) => void
-
   // 任务分配模式下的各个槽位选中的模型 ID 列表
   taskAssignmentSlots: string[]
   setTaskAssignmentSlot: (slotIndex: number, modelId: string) => void
@@ -312,7 +298,6 @@ interface AppState {
   restoreDebateState: (input: { topic: string; totalRounds: number; debateTurns: DebateTurnRecord[] }) => void
 
   // 专属模式窗口布局记录
-  multiAiDisplayMode: DisplayMode
   taskAssignmentDisplayMode: DisplayMode
 
   // 当前激活的显示模式
@@ -452,7 +437,7 @@ interface AppState {
   }) => void
   stopFreeMonitoring: (reason?: { timeout?: boolean }) => void
   pollFreePanes: () => Promise<void>
-  /** 当前 turn 快照落盘（responsesByPane + 兼容镜像 + participants 状态推进），节流向multi_ai对齐 */
+  /** 当前 turn 快照落盘（responsesByPane + 兼容镜像 + participants 状态推进），节流向 slot 通道对齐 */
   saveFreeCurrentTurn: (forceFlush?: boolean) => void
   /** 查询某 paneId 是否正处于采集热区（isStreaming || pendingUrlCapture） */
   isFreePaneHot: (paneId: string) => boolean
@@ -545,7 +530,6 @@ export function getDisplayedModels(
   displayMode: DisplayMode,
   productMode?: ProductMode,
   taskAssignmentSlots?: string[],
-  multiAiSlots?: string[],
   debateSlots?: [string, string]
 ): ModelConfig[] {
   let displayCount: number
@@ -574,13 +558,6 @@ export function getDisplayedModels(
   if (productMode === 'task_assignment' && taskAssignmentSlots) {
     return Array.from({ length: displayCount }, (_, index) => {
       const slotId = taskAssignmentSlots[index]
-      return models.find(m => m.id === slotId) || fallbackModels[index % fallbackModels.length]
-    })
-  }
-
-  if (multiAiSlots) {
-    return Array.from({ length: displayCount }, (_, index) => {
-      const slotId = multiAiSlots[index]
       return models.find(m => m.id === slotId) || fallbackModels[index % fallbackModels.length]
     })
   }
@@ -886,7 +863,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ mindmapPlatformId: platformId })
     await window.api.storeSet('mindmapPlatformId', platformId)
   },
-  productMode: 'multi_ai',
+  productMode: 'free_workbench',
   setProductMode: (mode) => {
     const currentMode = get().productMode
     if (currentMode === mode) return
@@ -896,9 +873,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     // 读取目标模式保存的布局偏好
     let targetDisplayMode = get().displayMode
-    if (mode === 'multi_ai') {
-      targetDisplayMode = get().multiAiDisplayMode
-    } else if (mode === 'task_assignment') {
+    if (mode === 'task_assignment') {
       targetDisplayMode = get().taskAssignmentDisplayMode
       if (targetDisplayMode === 'one') targetDisplayMode = 'two' // 任务分发不能是单窗口
     } else if (mode === 'debate') {
@@ -925,12 +900,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (fallback) get().setProductMode(fallback)
     }
   },
-
-  multiAiSlots: ['chatgpt', 'gemini', 'grok', 'claude'],
-  setMultiAiSlots: (slots) => set((state) => {
-    if (window.api?.storeSet) window.api.storeSet('multiAiSlots', slots)
-    return { multiAiSlots: slots }
-  }),
 
   taskAssignmentSlots: ['chatgpt', 'gemini', 'grok', 'claude'],
   setTaskAssignmentSlot: (slotIndex, modelId) => set((state) => {
@@ -1041,7 +1010,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   }),
 
-  multiAiDisplayMode: 'three',
   taskAssignmentDisplayMode: 'two',
   displayMode: 'three',
   setDisplayMode: (mode) => {
@@ -1054,10 +1022,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     
     const updates: Partial<AppState> = { displayMode: mode, paneRatios: null }
-    if (currentProductMode === 'multi_ai') {
-      updates.multiAiDisplayMode = mode
-      if (window.api?.storeSet) window.api.storeSet('multiAiDisplayMode', mode)
-    } else if (currentProductMode === 'task_assignment') {
+    if (currentProductMode === 'task_assignment') {
       updates.taskAssignmentDisplayMode = mode
       if (window.api?.storeSet) window.api.storeSet('taskAssignmentDisplayMode', mode)
     }
@@ -1129,23 +1094,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       newSlots[slotIndex] = newModelId
       if (window.api?.storeSet) window.api.storeSet('taskAssignmentSlots', newSlots)
       return { taskAssignmentSlots: newSlots }
-    } else {
-      const newSlots = [...state.multiAiSlots]
-      const existingIndex = newSlots.findIndex(id => id === newModelId)
-
-      if (existingIndex !== -1 && existingIndex !== slotIndex) {
-        // 模型已在其他槽位，执行对调
-        const oldModelId = newSlots[slotIndex]
-        newSlots[existingIndex] = oldModelId
-        newSlots[slotIndex] = newModelId
-      } else {
-        // 模型不在槽位中，直接替换
-        newSlots[slotIndex] = newModelId
-      }
-
-      if (window.api?.storeSet) window.api.storeSet('multiAiSlots', newSlots)
-      return { multiAiSlots: newSlots }
     }
+    // 其余模式（free_workbench / workbench）没有槽位概念，切换面板模型走
+    // WebviewCard 的 onModelChange 覆盖回调，此处 no-op
+    return {}
   }),
 
   webviewRefs: new Map(),
@@ -1158,7 +1110,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   enforceWebviewCapacity: async () => {
     // 配额裁决统一收口 WebviewResourceGovernor（7.1：全应用软上限 6/硬上限 8 配额池）。
     // Governor 内部保留本函数原有语义：活动任务期间不动、豁免主窗口 activeModels 与
-    // free 采集热区、按 LRU 淘汰非豁免单位——multi_ai 场景行为不变。
+    // free 采集热区、按 LRU 淘汰非豁免单位。
     const { enforceCapacity } = await import('../services/webviewResourceGovernor')
     await enforceCapacity()
   },
@@ -1305,11 +1257,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   insertTextToAll: async (message: string): Promise<SendResult[]> => {
     const state = get()
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = state
+    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = state
     const isSessionActive = !state.isNewSession || state.textInserted
     const targetModels = isSessionActive && state.activeModels.length > 0
       ? state.activeModels
-      : getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+      : getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
     if (state.activeModels.length === 0) state.setActiveModels(targetModels)
     const results: SendResult[] = []
     const insertPromises = targetModels.map(async (model, index) => {
@@ -1330,8 +1282,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   clearInputToAll: async (): Promise<SendResult[]> => {
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = get()
-    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = get()
+    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
     const results: SendResult[] = []
     const clearPromises = displayedModels.map(async (model, index) => {
       const webviewRef = webviewRefs.get(`slot-${index}`) || webviewRefs.get(model.id)
@@ -1394,12 +1346,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   sendMessageToAll: async (message: string): Promise<SendResult[]> => {
     const state = get()
-    const { models, webviewRefs, updateHistory, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = state
+    const { models, webviewRefs, updateHistory, displayMode, productMode, taskAssignmentSlots, debateSlots } = state
     set({ isSending: true, lastSendResults: [] })
     const isSessionActive = !state.isNewSession || state.textInserted
     const targetModels = isSessionActive && state.activeModels.length > 0
       ? state.activeModels
-      : getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+      : getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
     if (state.activeModels.length === 0) state.setActiveModels(targetModels)
     get().stopMonitoring()
     // 与 free 通道互斥：模式切换后残留的 free 轮询必须收口，
@@ -1563,7 +1515,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   getAllResponses: async (options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<Record<string, string>> => {
     const state = get()
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = state
+    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = state
     const responses: Record<string, string> = {}
     const timeoutMs = options?.timeoutMs ?? 10000
     const signal = options?.signal
@@ -1606,7 +1558,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const isSessionActive = !state.isNewSession || state.textInserted
     const targetModels = isSessionActive && state.activeModels.length > 0
       ? state.activeModels
-      : getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+      : getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
 
     await Promise.all(
       targetModels.map(async (model) => {
@@ -1644,8 +1596,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   uploadProgress: {},
 
   uploadFileToAll: async (fileData: FileUploadData): Promise<SendResult[]> => {
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = get()
-    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = get()
+    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
     const results: SendResult[] = []
     const initialProgress: Record<string, 'pending' | 'uploading' | 'success' | 'error'> = {}
     displayedModels.forEach((model) => { initialProgress[model.id] = 'pending' })
@@ -1673,8 +1625,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   setDeepResearch: (enabled: boolean) => set({ isDeepResearch: enabled }),
 
   enableDeepResearchForAll: async (): Promise<SendResult[]> => {
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = get()
-    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = get()
+    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
     const results: SendResult[] = []
     const enablePromises = displayedModels.map(async (model, index) => {
       if (!DEEP_RESEARCH_SUPPORTED_MODEL_IDS.has(model.id)) {
@@ -1695,8 +1647,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   disableDeepResearchForAll: async (): Promise<SendResult[]> => {
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = get()
-    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = get()
+    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
     const results: SendResult[] = []
     const disablePromises = displayedModels.map(async (model, index) => {
       if (!DEEP_RESEARCH_SUPPORTED_MODEL_IDS.has(model.id)) {
@@ -1720,8 +1672,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   setImageGeneration: (enabled: boolean) => set({ isImageGeneration: enabled }),
 
   enableImageGenerationForAll: async (): Promise<SendResult[]> => {
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = get()
-    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = get()
+    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
     const results: SendResult[] = []
     const enablePromises = displayedModels.map(async (model, index) => {
       if (!IMAGE_GENERATION_SUPPORTED_MODEL_IDS.has(model.id)) {
@@ -1742,8 +1694,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   disableImageGenerationForAll: async (): Promise<SendResult[]> => {
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = get()
-    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = get()
+    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
     const results: SendResult[] = []
     const disablePromises = displayedModels.map(async (model, index) => {
       if (!IMAGE_GENERATION_SUPPORTED_MODEL_IDS.has(model.id)) {
@@ -1764,8 +1716,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   extractImagesFromAll: async (): Promise<ExtractImagesResult[]> => {
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = get()
-    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = get()
+    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
     const extractPromises = displayedModels.map(async (model, index) => {
       const webviewRef = webviewRefs.get(`slot-${index}`) || webviewRefs.get(model.id)
       if (!webviewRef) return { modelId: model.id, wcId: null, images: [], error: 'Webview 未注册' }
@@ -1780,8 +1732,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   triggerNativeDownloads: async (dryRun = false): Promise<Array<{ modelId: string; wcId: number | null; clicked: number; error?: string }>> => {
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots } = get()
-    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = get()
+    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
     const downloadPromises = displayedModels.map(async (model, index) => {
       const webviewRef = webviewRefs.get(`slot-${index}`) || webviewRefs.get(model.id)
       if (!webviewRef) return { modelId: model.id, wcId: null, clicked: 0, error: 'Webview 未注册' }
@@ -2076,7 +2028,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   sendFreeUnified: async ({ message, targets, forceNew }) => {
     const state = get()
-    // 新轮开始前兜底冲刷两条通道的在途采集（multi_ai 与 free 生命周期互斥）
+    // 新轮开始前兜底冲刷两条通道的在途采集（slot 与 free 生命周期互斥）
     state.stopMonitoring()
     state.stopFreeMonitoring()
     // LRU 活跃打点（Governor 配额裁决依据）：发送即最近活跃
@@ -2532,11 +2484,9 @@ export async function initializeStore(): Promise<void> {
     }
 
     const storedDisplayMode = await window.api.storeGet('displayMode') as DisplayMode | undefined
-    const storedMultiAiDisplayMode = await window.api.storeGet('multiAiDisplayMode') as DisplayMode | undefined
     const storedTaskAssignmentDisplayMode = await window.api.storeGet('taskAssignmentDisplayMode') as DisplayMode | undefined
     const storedProductMode = await window.api.storeGet('productMode') as ProductMode | undefined
     const storedTaskAssignmentSlots = await window.api.storeGet('taskAssignmentSlots') as string[] | undefined
-    const storedMultiAiSlots = await window.api.storeGet('multiAiSlots') as string[] | undefined
     const storedDebateSlots = await window.api.storeGet('debateSlots') as [string, string] | undefined
     const storedProductModeConfig = await window.api.storeGet('productModeConfig')
     const storedProductModeConfigVersion = await window.api.storeGet('productModeConfigVersion') as number | undefined
@@ -2560,21 +2510,18 @@ export async function initializeStore(): Promise<void> {
       await window.api.storeSet('productModeConfig', productModeConfig)
       await window.api.storeSet('productModeConfigVersion', PRODUCT_MODE_CONFIG_SCHEMA_VERSION)
     }
-    if (storedProductMode && !productModeConfig.hidden.includes(storedProductMode)) {
+    // 持久化模式必须仍是当前生效模式（滤掉已下线的 multi_ai 等失效值）且未被用户隐藏，
+    // 否则回落到第一个可见模式（含从未保存过模式的回落逻辑）
+    if (storedProductMode && ALL_PRODUCT_MODES.includes(storedProductMode) && !productModeConfig.hidden.includes(storedProductMode)) {
       useAppStore.setState({ productMode: storedProductMode })
     } else if (storedProductMode) {
-      // 持久化的当前模式已被用户隐藏：回落到第一个可见模式
       const fallback = productModeConfig.order.find(m => !productModeConfig.hidden.includes(m))
       if (fallback) useAppStore.setState({ productMode: fallback })
     }
     if (initialDisplayMode) useAppStore.setState({ displayMode: initialDisplayMode })
-    if (storedMultiAiDisplayMode) useAppStore.setState({ multiAiDisplayMode: storedMultiAiDisplayMode })
     if (storedTaskAssignmentDisplayMode) useAppStore.setState({ taskAssignmentDisplayMode: storedTaskAssignmentDisplayMode === 'one' ? 'two' : storedTaskAssignmentDisplayMode })
     if (storedTaskAssignmentSlots && Array.isArray(storedTaskAssignmentSlots)) {
       useAppStore.setState({ taskAssignmentSlots: storedTaskAssignmentSlots })
-    }
-    if (storedMultiAiSlots && Array.isArray(storedMultiAiSlots)) {
-      useAppStore.setState({ multiAiSlots: storedMultiAiSlots })
     }
     if (storedDebateSlots && Array.isArray(storedDebateSlots) && storedDebateSlots.length === 2) {
       useAppStore.setState({ debateSlots: storedDebateSlots as [string, string] })

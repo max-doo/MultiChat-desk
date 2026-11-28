@@ -32,7 +32,7 @@ function DebateModePanel({ showNotification }: DebateModePanelProps): JSX.Elemen
     if (active) active.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' })
   }, [currentRound, currentTurn, phase])
 
-  // 完成时通知：仅在辩论模式内显示，且自动消失，避免泄漏到 multi_ai 等模式
+  // 完成时通知：仅在辩论模式内显示，且自动消失，避免泄漏到其他模式
   useEffect(() => {
     if (phase === 'finished' && productMode === 'debate') {
       showNotification('success', '辩论已结束，可生成裁判评析', 4000)

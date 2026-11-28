@@ -366,7 +366,7 @@ function MainApp(): JSX.Element {
 
   // 主页面和总结页面使用 CSS 控制显示/隐藏，避免 webview 重新加载
   // MainPage 在 free 模式下彻底卸载（1.2 灰度替换：解除后台常驻多套 webview 的双份内存开销），
-  // 其余模式保持原有「常驻 + CSS 隐藏」避免 webview 重载；切回 multi_ai 等模式时 MainPage
+  // 其余模式保持原有「常驻 + CSS 隐藏」避免 webview 重载；切回 task_assignment/debate 时 MainPage
   // 重挂载并按 slots 重新加载，行为与首次进入一致。
   const mainPageMounted = productMode !== 'free_workbench'
   const mainPageVisible =
@@ -431,14 +431,15 @@ function MainApp(): JSX.Element {
         onClose={() => setHistoryOpen(false)}
         initialTab={historyInitialTab}
         onSelectHistory={(item) => {
-          // free_workbench 历史，或在自由工作台模式下选中的 multi_ai 历史：
-          // 还原为自由工作台布局（1.2 一键还原）；其余模式保持 MainPage 槽位链路零回归。
-          const mode = useAppStore.getState().productMode
+          // free_workbench 历史与存量 multi_ai 历史（productMode 为空视为旧多 AI 记录）一律
+          // 还原为自由工作台布局，不再依赖当前所处模式；task_assignment/debate 保持 MainPage 槽位链路。
           const shouldRestoreFree =
             item.productMode === 'free_workbench' ||
-            (mode === 'free_workbench' && (!item.productMode || item.productMode === 'multi_ai'))
+            !item.productMode ||
+            item.productMode === 'multi_ai'
           if (shouldRestoreFree) {
             setHistoryOpen(false)
+            setProductMode('free_workbench')
             setCurrentPage('main')
             void restoreHistoryToFreeWorkbench(item)
             return

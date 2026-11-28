@@ -3,8 +3,9 @@ import { useAppStore, ProductMode, DisplayMode } from '../store/appStore'
 import { AppIcon } from './icons/AppIcon'
 
 // 主页面模式切换分段控件中各模式的展示元数据
-const PRODUCT_MODE_LABELS: Record<ProductMode, { label: string; title: string }> = {
-  multi_ai: { label: '多AI', title: '默认模式：多个平台展示不同AI' },
+// 注意：ProductMode 类型仍保留 'multi_ai' 字面量（历史数据兼容），但该模式已下线，
+// 此处不再提供展示元数据；若存量配置里残留 'multi_ai' 键，切换器直接跳过渲染。
+const PRODUCT_MODE_LABELS: Partial<Record<ProductMode, { label: string; title: string }>> = {
   task_assignment: { label: '任务分配', title: '支持多个窗口选择同一个AI分配不同任务' },
   debate: { label: '辩论', title: '辩论模式：支持2个AI交互对抗' },
   workbench: { label: '工作台', title: '工作台模式：本地 Markdown 知识库与 AI 深度协同' },
@@ -381,7 +382,9 @@ function Layout({ children }: LayoutProps): JSX.Element {
       className={`flex items-center p-0.5 bg-gray-200/60 dark:bg-gray-700/60 rounded-lg text-xs gap-0.5 no-drag shrink-0 ${currentPage === 'summary' || debateState.phase === 'running' || debateState.phase === 'paused' ? 'opacity-50 pointer-events-none' : ''}`}
     >
       {visibleProductModes.map(mode => {
-        const item = { key: mode, ...PRODUCT_MODE_LABELS[mode] }
+        const meta = PRODUCT_MODE_LABELS[mode]
+        if (!meta) return null
+        const item = { key: mode, ...meta }
         return (
           <button
             key={item.key}

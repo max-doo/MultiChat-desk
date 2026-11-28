@@ -5,7 +5,7 @@
 // - `layout`/`panes`/`unifiedBarVisible` 为当前活跃布局的「实时编辑态」，
 //   与预设列表中已保存的快照相互独立；「保存更新」将实时态覆写回预设，「还原」反向丢弃实时修改。
 // - 预设与实时态均持久化（防抖写盘），重启后恢复上次的工作现场；
-//   首次进入时若无任何预设，自动将旧 multi_ai 槽位迁移为初始预设「多 AI 并排」。
+//   首次进入时若无任何预设，自动将已下线的 multi_ai 模式遗留槽位数据迁移为初始预设「多 AI 并排」。
 // - paneId 全局唯一且稳定，是 <webview> 零重载渲染池的 React key，绝不复用。
 
 import { create } from 'zustand'
@@ -374,7 +374,7 @@ function schedulePersist(get: () => FreeWorkbenchStoreState): void {
   }, PERSIST_DEBOUNCE_MS)
 }
 
-/** 旧 multi_ai 槽位迁移：multiAiSlots + multiAiDisplayMode → 初始预设「多 AI 并排」 */
+/** 历史兼容路径：读取已下线 multi_ai 模式遗留的 multiAiSlots + multiAiDisplayMode 持久化数据，迁移为初始预设「多 AI 并排」 */
 async function migrateFromMultiAi(): Promise<FreeLayoutPreset | null> {
   try {
     const slotsRaw = (await window.api.storeGet('multiAiSlots')) as string[] | undefined
@@ -504,7 +504,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
         let presets = normalizePresets(presetsRaw)
         let activePresetId = typeof activePresetRaw === 'string' ? activePresetRaw : null
 
-        // 首次进入：没有任何预设时，将旧 multi_ai 槽位迁移为初始预设
+        // 首次进入：没有任何预设时，将已下线 multi_ai 模式遗留的槽位数据迁移为初始预设
         if (presets.length === 0) {
           const migrated = await migrateFromMultiAi()
           if (migrated) {

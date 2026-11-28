@@ -65,6 +65,7 @@ export interface SummaryHistoryItem {
 }
 
 
+// multi_ai 已废弃，仅为存量历史数据（历史还原链路）保留字面量
 export type ProductMode = 'multi_ai' | 'task_assignment' | 'debate' | 'workbench' | 'free_workbench'
 
 // one/two/three 为列数，four 为田字格

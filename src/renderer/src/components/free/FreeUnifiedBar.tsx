@@ -1,9 +1,9 @@
 // 自由工作台底部统一发送栏（设计文档 2.5，对照原型 proto-01/04）
 //
-// 复用决策（汇报用）：ControlBar 本体与 multi_ai 槽位深度耦合——
+// 复用决策（汇报用）：ControlBar 本体与 MainPage 槽位深度耦合——
 // activeModels 全局锁、textInserted 两段式（先插入再确认发送）、slot-${index} 寻址，
 // 与 free 模式「统一输入栏作为唯一草稿态、一次发送、零锁定」的契约正面冲突，
-// 参数化改造需要侵入 ControlBar 全部状态机并连带 multi_ai 回归面。
+// 参数化改造需要侵入 ControlBar 全部状态机并连带 MainPage 回归面。
 // 因此本组件为 free 专用实现，复用其可拆离的原语：
 // 上传文件管线（createTempUploadFile/readClipboardImage/cleanupUploadTemp）、
 // DR/生图的平台能力开关（ref.enableDeepResearch 等）、通知条与拖拽视觉模式。

@@ -29,9 +29,7 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
   const displayMode = useAppStore((state) => state.displayMode)
   const productMode = useAppStore((state) => state.productMode)
   const taskAssignmentSlots = useAppStore((state) => state.taskAssignmentSlots)
-  const multiAiSlots = useAppStore((state) => state.multiAiSlots)
   const debateSlots = useAppStore((state) => state.debateSlots)
-  const setMultiAiSlots = useAppStore((state) => state.setMultiAiSlots)
   const getAllResponses = useAppStore((state) => state.getAllResponses)
   const setPendingSummarySession = useAppStore((state) => state.setPendingSummarySession)
   const history = useAppStore((state) => state.history)
@@ -127,7 +125,7 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
   // 回溯历史时，预计算各模型最后一轮 turn 的快照 + 历史原始 URL，
   // 供 WebviewCard 做 URL 不匹配检测与只读快照显示。非回溯态（无 activeHistoryId）返回空。
   // 同时带出该历史条目所属 productMode：快照/URL 只应作用于与之匹配的模式，
-  // 否则同一 modelId 在 multi_ai/task_assignment/debate 三套常驻 webview 间会串扰
+  // 否则同一 modelId 在 task_assignment/debate 两套常驻 webview 间会串扰
   // （隐藏模式的 WebviewCard 仍会跑 checkUrlMismatch 并武装快照覆盖层）。
   const { historySnapshots, historyUrls, activeHistoryMode } = useMemo(() => {
     if (!activeHistoryId) return { historySnapshots: {} as Record<string, string>, historyUrls: {} as Record<string, string>, activeHistoryMode: undefined }
@@ -392,7 +390,7 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
       const isSessionActive = !isNewSession || textInserted
       const targetModelList = isSessionActive && activeModels.length > 0
         ? activeModels
-        : getDisplayedModels(availableModels, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
+        : getDisplayedModels(availableModels, displayMode, productMode, taskAssignmentSlots, debateSlots)
       for (const model of targetModelList) {
         if (!validResponses[model.id] && lastResponses[model.id]?.trim()) {
           validResponses[model.id] = lastResponses[model.id]
@@ -468,16 +466,15 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
   }
 
   const displayedModels = useMemo(() => {
-    return getDisplayedModels(availableModels, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots)
-  }, [availableModels, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots])
+    return getDisplayedModels(availableModels, displayMode, productMode, taskAssignmentSlots, debateSlots)
+  }, [availableModels, displayMode, productMode, taskAssignmentSlots, debateSlots])
 
   // 获取各个模式下的模型列表，确保切走后保留会话
   const modeModels = useMemo(() => ({
-    multi_ai: getDisplayedModels(availableModels, 'four', 'multi_ai', taskAssignmentSlots, multiAiSlots, debateSlots),
-    task_assignment: getDisplayedModels(availableModels, 'four', 'task_assignment', taskAssignmentSlots, multiAiSlots, debateSlots),
-    debate: getDisplayedModels(availableModels, 'two', 'debate', taskAssignmentSlots, multiAiSlots, debateSlots),
+    task_assignment: getDisplayedModels(availableModels, 'four', 'task_assignment', taskAssignmentSlots, debateSlots),
+    debate: getDisplayedModels(availableModels, 'two', 'debate', taskAssignmentSlots, debateSlots),
     workbench: []
-  }), [availableModels, taskAssignmentSlots, multiAiSlots, debateSlots])
+  }), [availableModels, taskAssignmentSlots, debateSlots])
 
   const activeSingleModel = displayedModels[0]
   const {
@@ -599,7 +596,7 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
   // 跟踪曾挂载过的 Webview（组合键：mode-index）
   const [mountedWebviews, setMountedWebviews] = useState<Set<string>>(() => {
     const init = new Set<string>()
-    const count = getDisplayedModels(availableModels, displayMode, productMode, taskAssignmentSlots, multiAiSlots, debateSlots).length
+    const count = getDisplayedModels(availableModels, displayMode, productMode, taskAssignmentSlots, debateSlots).length
     for (let i = 0; i < count; i++) {
       init.add(`${productMode}-${i}`)
     }
@@ -1007,7 +1004,7 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
       }
       children.push(
         <div key={`slot-wrapper-${i}`} style={getSlotWrapperStyle(i)}>
-          {['multi_ai', 'task_assignment', 'debate'].map((mode) => {
+          {['task_assignment', 'debate'].map((mode) => {
             const isMounted = mountedWebviews.has(`${mode}-${i}`)
             const model = modeModels[mode as keyof typeof modeModels][i]
             if (!isMounted || !model) return null
@@ -1108,7 +1105,7 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
       appStore.setDisplayMode(targetDisplayMode)
     } else {
       // 兼容旧历史记录：根据模型数量推断
-      if (targetProductMode === 'multi_ai' || targetProductMode === 'task_assignment') {
+      if (targetProductMode === 'task_assignment') {
         const modelCount = item.models.length
         if (modelCount === 1) targetDisplayMode = 'one'
         else if (modelCount === 2) targetDisplayMode = 'two'
@@ -1127,7 +1124,6 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
     appStore.setActiveModels(historyModels)
     appStore.setCurrentConversationId(item.id)
     if (targetProductMode === 'task_assignment') appStore.setTaskAssignmentSlots(item.models)
-    if (targetProductMode === 'multi_ai') setMultiAiSlots(item.models)
 
     // 辩论模式先重填 debateSlots + debateState，再让下方 missingModelIds 用正确槽位判空
     if (targetProductMode === 'debate') {
@@ -1156,7 +1152,7 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
       return
     }
 
-    const currentDisplayedIds = getDisplayedModels(availableModels, targetDisplayMode, targetProductMode, taskAssignmentSlots, multiAiSlots, debateSlots).map(m => m.id)
+    const currentDisplayedIds = getDisplayedModels(availableModels, targetDisplayMode, targetProductMode, taskAssignmentSlots, debateSlots).map(m => m.id)
     const missingModelIds = item.models.filter((id) => !currentDisplayedIds.includes(id))
 
     if (missingModelIds.length > 0) {
@@ -1168,10 +1164,9 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
         }
       })
 
+      // 走到这里的非辩论历史只可能是 task_assignment（free_workbench/multi_ai 已由 App 层走自由工作台还原）
       if (targetProductMode === 'task_assignment') {
         appStore.setTaskAssignmentSlots(newOrder)
-      } else {
-        setMultiAiSlots(newOrder)
       }
     }
 
@@ -1201,12 +1196,8 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
           // 原因：webviewRefs 在 model.id 键上跨模式共享（仅激活模式注册），
           // 用 modelId 取 ref 可能落到其他模式的 webview，造成跨模式 URL 串扰。
           const storeState = useAppStore.getState()
-          let modeSlots: string[]
-          if (targetProductMode === 'task_assignment') {
-            modeSlots = storeState.taskAssignmentSlots
-          } else {
-            modeSlots = storeState.multiAiSlots
-          }
+          // 走到这里的非辩论历史只可能是 task_assignment（multi_ai 已在 App 层分流到自由工作台）
+          const modeSlots = storeState.taskAssignmentSlots
           // 槽位顺序兜底：若 store 槽位为空或长度不足，退回历史记录的 models 顺序
           const slotsForLookup = modeSlots.length >= item.models.length ? modeSlots : item.models
 
@@ -1242,7 +1233,7 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
       },
       missingModelIds.length > 0 ? 500 : 0
     )
-  }, [availableModels, debateSlots, displayMode, multiAiSlots, productMode, setActiveHistoryId, setMultiAiSlots, taskAssignmentSlots])
+  }, [availableModels, debateSlots, displayMode, productMode, setActiveHistoryId, taskAssignmentSlots])
 
   useEffect(() => {
     if (!isActive || !pendingHistoryRestore) return
