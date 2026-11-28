@@ -7,6 +7,7 @@ import QuickPage from './pages/QuickPage'
 import ToolbarPage from './pages/ToolbarPage'
 import HistoryDrawer from './components/HistoryDrawer'
 import NoteCaptureModal from './components/NoteCaptureModal'
+import SaveReplyToWorkspaceMenu from './components/SaveReplyToWorkspaceMenu'
 import WorkbenchPage from './pages/WorkbenchPage'
 import { initializeStore, useAppStore, SummaryHistoryItem } from './store/appStore'
 import { useWorkbenchStore } from './store/workbenchStore'
@@ -329,6 +330,7 @@ function MainApp(): JSX.Element {
         }}
       />
       <NoteCaptureModal />
+      <SaveReplyToWorkspaceMenu />
     </Layout>
   )
 }

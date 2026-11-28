@@ -956,6 +956,16 @@ export function listKnownWorkspaceRoots(store: Store<Record<string, unknown>>): 
 }
 
 /**
+ * 只读推导默认库路径：与 listKnownWorkspaceRoots 的首位口径一致，
+ * 不触发 ensureDefaultWorkspace（不会在查询时创建默认库目录）。
+ */
+export function peekDefaultWorkspacePath(store: Store<Record<string, unknown>>): string {
+  const storedDefault = store.get(DEFAULT_WORKSPACE_STORE_KEY)
+  if (typeof storedDefault === 'string' && storedDefault.length) return path.resolve(storedDefault)
+  return canonicalDefaultWorkspacePath()
+}
+
+/**
  * 判断目标根是否属于用户已知工作区：默认库或历史工作区列表。
  * 跨工作区写入只面向用户主动选择/使用过的目录，避免任意路径被当作移动目标。
  */
@@ -1927,7 +1937,7 @@ function isTextAssetReference(filePath: string): boolean {
   return MARKDOWN_EXTENSIONS.has(ext) || TEXT_EXTENSIONS.has(ext) || ['.html', '.htm'].includes(ext)
 }
 
-async function allocateFreeName(targetDir: string, baseName: string): Promise<string> {
+export async function allocateFreeName(targetDir: string, baseName: string): Promise<string> {
   const ext = path.extname(baseName)
   const stem = ext ? baseName.slice(0, -ext.length) : baseName
   let candidate = baseName

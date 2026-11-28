@@ -373,6 +373,7 @@ function SummaryPanel({ selectedModels, modelResponses, restoreHistoryData, isAc
           slotIndex={0}
           compact
           isolated
+          enableSaveToWorkspace={true}
           onModelChange={(modelId) => setLastWebviewPlatform(modelId)}
           onNewConversation={handleResetChat}
         />

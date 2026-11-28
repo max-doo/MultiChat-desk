@@ -279,18 +279,41 @@ export default function WorkbenchGitGutterPlugin({ stageRef }: Props): JSX.Eleme
   const stage = stageRef.current
   if (!stage) return null
 
+  // 同一节点同时命中修改/新增与删除锚点时，两个标签中心重合必然相撞：
+  // 删除三角保留色块，标签让位给修改/新增（信息更具体）。
+  const labelSuppressedKeys = new Set<string>()
+  const markedNodeCounts = new Map<NodeKey, number>()
+  for (const posKey of positions.keys()) {
+    const nodeKey = posKey.slice(0, posKey.lastIndexOf(':'))
+    markedNodeCounts.set(nodeKey, (markedNodeCounts.get(nodeKey) ?? 0) + 1)
+  }
+  for (const posKey of positions.keys()) {
+    const sep = posKey.lastIndexOf(':')
+    const nodeKey = posKey.slice(0, sep)
+    if (posKey.endsWith(':deleted') && (markedNodeCounts.get(nodeKey) ?? 0) > 1) {
+      labelSuppressedKeys.add(posKey)
+    }
+  }
+
   return createPortal(
     <div className="workbench-git-gutter-overlay" aria-hidden="true">
       {Array.from(positions.entries()).map(([key, pos]) => (
         <div
           key={key}
-          className={`git-block-bar git-${pos.kind}`}
+          className={`git-block-mark git-${pos.kind}`}
           style={{
             top: pos.top,
             left: pos.left,
             height: pos.kind === 'deleted' ? 5 : Math.max(pos.height, 4)
           }}
-        />
+        >
+          {!labelSuppressedKeys.has(key) && (
+            <span className="git-block-label">
+              {pos.kind === 'added' ? '新增' : pos.kind === 'modified' ? '修改' : '删除'}
+            </span>
+          )}
+          <div className="git-block-bar" />
+        </div>
       ))}
     </div>,
     stage

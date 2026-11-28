@@ -158,107 +158,127 @@ function pointToBlockOffset(
 /** 把纯文本偏移映射成 Lexical 选区并滚动到可见区域。 */
 function selectOffset(start: number, end: number): boolean {
   const { blocks } = collectDocumentText()
-  let cursor = 0
-  for (const block of blocks) {
-    const blockStart = cursor
-    const blockEnd = cursor + block.text.length
-    if (start >= blockStart && start < blockEnd) {
-      const localStart = start - blockStart
-      const localEnd = Math.min(block.text.length, Math.max(localStart + 1, end - blockStart))
-      const sliceAt = (offset: number): TextSlice | null =>
-        block.slices.find(slice => slice.start <= offset && offset < slice.end) ?? null
-      const anchorSlice = sliceAt(localStart)
-      const focusSlice = sliceAt(localEnd - 1)
-      if (!anchorSlice || !focusSlice) return false
-      const selection = $createRangeSelection()
-      selection.anchor.set(anchorSlice.node.getKey(), localStart - anchorSlice.start, 'text')
-      selection.focus.set(focusSlice.node.getKey(), localEnd - focusSlice.start, 'text')
-      $setSelection(selection)
-      return true
+  const pointAt = (offset: number): { key: NodeKey; offset: number } | null => {
+    for (const block of blocks) {
+      if (offset < block.start || offset >= block.end) continue
+      const local = offset - block.start
+      const slice = block.slices.find(item => item.start <= local && local < item.end)
+      if (!slice) return null
+      return { key: slice.node.getKey(), offset: local - slice.start }
     }
-    cursor = blockEnd + 1
+    return null
   }
-  return false
+  const anchorPoint = pointAt(start)
+  const focusPoint = pointAt(end - 1)
+  if (!anchorPoint || !focusPoint) return false
+  const selection = $createRangeSelection()
+  selection.anchor.set(anchorPoint.key, anchorPoint.offset, 'text')
+  selection.focus.set(focusPoint.key, focusPoint.offset + 1, 'text')
+  $setSelection(selection)
+  return true
 }
 
 /**
- * 读取当前单 block 选区，换算成 quote 与全文锚点。
+ * 读取当前选区（可跨多个 block），换算成 quote 与全文锚点。
  * 必须在 Lexical update 上下文中调用。
  */
-function captureSelectionAnchor(): { quote: string; anchor: AnnotationAnchor } | null {
+function captureSelectionAnchor(): {
+  quote: string
+  anchor: AnnotationAnchor
+  start: number
+  end: number
+  blocks: BlockText[]
+} | null {
   const selection = $getSelection()
   if (!$isRangeSelection(selection) || selection.isCollapsed()) return null
-  const anchorNode = selection.anchor.getNode()
-  const focusNode = selection.focus.getNode()
-  const block = anchorNode.getTopLevelElement()
-  if (!block || block !== focusNode.getTopLevelElement()) return null
-  const blockText = collectBlockText(block)
-  if (!blockText) return null
-  const from = pointToBlockOffset(blockText, anchorNode, selection.anchor.offset)
-  const to = pointToBlockOffset(blockText, focusNode, selection.focus.offset)
+  const { text, blocks } = collectDocumentText()
+  const docOffsetOf = (pointNode: LexicalNode, pointOffset: number): number | null => {
+    const topBlock = pointNode.getTopLevelElement()
+    if (!topBlock) return null
+    const blockText = blocks.find(item => item.block === topBlock)
+    if (!blockText) return null
+    const local = pointToBlockOffset(blockText, pointNode, pointOffset)
+    if (local === null) return null
+    return blockText.start + local
+  }
+  const from = docOffsetOf(selection.anchor.getNode(), selection.anchor.offset)
+  const to = docOffsetOf(selection.focus.getNode(), selection.focus.offset)
   if (from === null || to === null) return null
   const start = Math.min(from, to)
   const end = Math.max(from, to)
   if (start === end) return null
-  const { text, blocks } = collectDocumentText()
-  const targetBlock = blocks.find(item => item.block === block)
-  if (!targetBlock) return null
-  const quote = text.slice(targetBlock.start + start, targetBlock.start + end)
+  const quote = text.slice(start, end)
   if (!quote.trim()) return null
   return {
     quote,
-    anchor: buildAnchorAt(text, targetBlock.start + start, targetBlock.start + end)
+    anchor: buildAnchorAt(text, start, end),
+    start,
+    end,
+    blocks
   }
 }
 
 /**
- * 把纯文本偏移映射回 TextNode 并包 MarkNode。
- * 跨 block、已重叠或落在代码/图片/HTML 表格内时返回失败原因。
+ * 把纯文本偏移映射回 TextNode 并包 MarkNode，范围可以跨多个 block。
+ * 与已有标注重叠或完全落空时返回失败原因；落空区间（代码块、图片等）按文本模型自然跳过。
  */
 function wrapRange(
   start: number,
   end: number,
   id: string,
   blocks: BlockText[]
-): { ok: boolean; reason?: 'cross-block' | 'overlap' | 'empty' | 'not-found' } {
-  let cursor = 0
+): { ok: boolean; reason?: 'overlap' | 'empty' | 'not-found' } {
+  if (start >= end) return { ok: false, reason: 'empty' }
+  const segments: Array<{ block: BlockText; localStart: number; localEnd: number }> = []
   for (const block of blocks) {
-    const blockStart = cursor
-    const blockEnd = cursor + block.text.length
-    if (start >= blockStart && end <= blockEnd) {
-      const localStart = start - blockStart
-      const localEnd = end - blockStart
-      if (localStart === localEnd) return { ok: false, reason: 'empty' }
-      const targets: TextNode[] = []
-      for (const slice of block.slices) {
-        const from = Math.max(localStart, slice.start)
-        const to = Math.min(localEnd, slice.end)
-        if (from >= to) continue
-        let target = slice.node
-        if (from > slice.start) {
-          const parts = target.splitText(from - slice.start)
-          target = parts[1] ?? target
-        }
-        const length = to - from
-        if (target.getTextContentSize() > length) {
-          const parts = target.splitText(length)
-          target = parts[0]
-        }
-        if (!$isTextNode(target) || !target.getTextContentSize()) continue
-        if ($isMarkNode(target.getParent())) return { ok: false, reason: 'overlap' }
-        targets.push(target)
-      }
-      if (!targets.length) return { ok: false, reason: 'not-found' }
-      for (const target of targets) {
-        const mark = $createMarkNode([id])
-        target.replace(mark)
-        mark.append(target)
-      }
-      return { ok: true }
-    }
-    cursor = blockEnd + 1
+    const localStart = Math.max(start - block.start, 0)
+    const localEnd = Math.min(end - block.start, block.text.length)
+    if (localStart < localEnd) segments.push({ block, localStart, localEnd })
   }
-  return { ok: false, reason: 'cross-block' }
+  if (!segments.length) return { ok: false, reason: 'not-found' }
+  const isInsideMark = (node: TextNode): boolean => {
+    let parent: LexicalNode | null = node.getParent()
+    while (parent) {
+      if ($isMarkNode(parent)) return true
+      parent = parent.getParent()
+    }
+    return false
+  }
+  // 重叠检查必须先于任何 splitText 修改，否则会在正文上留下改了但没包标记的半截状态。
+  for (const segment of segments) {
+    for (const slice of segment.block.slices) {
+      if (Math.max(segment.localStart, slice.start) < Math.min(segment.localEnd, slice.end) && isInsideMark(slice.node)) {
+        return { ok: false, reason: 'overlap' }
+      }
+    }
+  }
+  const targets: TextNode[] = []
+  for (const segment of segments) {
+    for (const slice of segment.block.slices) {
+      const from = Math.max(segment.localStart, slice.start)
+      const to = Math.min(segment.localEnd, slice.end)
+      if (from >= to) continue
+      let target = slice.node
+      if (from > slice.start) {
+        const parts = target.splitText(from - slice.start)
+        target = parts[1] ?? target
+      }
+      const length = to - from
+      if (target.getTextContentSize() > length) {
+        const parts = target.splitText(length)
+        target = parts[0]
+      }
+      if (!$isTextNode(target) || !target.getTextContentSize()) continue
+      targets.push(target)
+    }
+  }
+  if (!targets.length) return { ok: false, reason: 'not-found' }
+  for (const target of targets) {
+    const mark = $createMarkNode([id])
+    target.replace(mark)
+    mark.append(target)
+  }
+  return { ok: true }
 }
 
 function cleanMarkNodes(validIds: Set<string>, complete: boolean): void {
@@ -284,7 +304,6 @@ interface MarkRangeGroup {
   blockIndex: number
   start: number
   end: number
-  text: string
 }
 
 function markIdsAtTextNode(node: TextNode, block: ElementNode): string[] {
@@ -330,7 +349,7 @@ function collectMarkRangeGroups(blocks: BlockText[]): Map<string, MarkRangeGroup
       for (const range of merged) {
         const text = block.text.slice(range.start, range.end)
         if (!text) continue
-        next.push({ id, blockIndex, start: range.start, end: range.end, text })
+        next.push({ id, blockIndex, start: range.start, end: range.end })
       }
       groups.set(id, next)
     }
@@ -348,33 +367,49 @@ interface MarkResolution {
   end?: number
 }
 
+/**
+ * 从正文 MarkNode 片段还原标注范围。
+ * 标注可以跨多个 block：相邻片段之间只隔着文本模型的 '\n' 分隔符（或零距离衔接）时
+ * 合并为一组连续区间；中间被插入未标注文字的分离片段不合并，回退到全文解析，
+ * 避免只高亮半截文字冒充完整锚点。
+ */
 function resolveMarkGroups(
   annotation: Annotation,
   groups: MarkRangeGroup[] | undefined,
-  blocks: BlockText[]
+  blocks: BlockText[],
+  fullText: string
 ): MarkResolution | null {
   if (!groups?.length) return null
   const expected = compactAnnotationText(annotation.quote)
-  const complete = groups.filter(
-    group => compactAnnotationText(group.text) === expected && expected.length > 0
+  // 先换算成全文坐标并按位置排序，再把连续片段合并成候选区间。
+  const fragments = groups
+    .map(group => {
+      const block = blocks[group.blockIndex]
+      return { start: block.start + group.start, end: block.start + group.end }
+    })
+    .sort((left, right) => left.start - right.start)
+  const merged: Array<{ start: number; end: number }> = []
+  for (const fragment of fragments) {
+    const current = merged[merged.length - 1]
+    // 间隙 0 表示同 block 内首尾相接，1 表示只隔着相邻 block 的文本模型分隔符。
+    if (current && fragment.start - current.end <= 1) {
+      current.end = Math.max(current.end, fragment.end)
+      continue
+    }
+    merged.push({ ...fragment })
+  }
+  const complete = merged.find(
+    range =>
+      expected.length > 0 && compactAnnotationText(fullText.slice(range.start, range.end)) === expected
   )
-  const selected = complete[0] ?? null
-  if (selected) {
-    const block = blocks[selected.blockIndex]
-    return { state: 'anchored', start: block.start + selected.start, end: block.start + selected.end }
+  if (complete) return { state: 'anchored', start: complete.start, end: complete.end }
+  // 只剩一组连续片段但文字已漂移：沿用原位容差（编辑未破坏锚点时的常见情况）。
+  if (merged.length === 1) {
+    return { state: 'anchored', start: merged[0].start, end: merged[0].end }
   }
-  const crossBlock = new Set(groups.map(group => group.blockIndex)).size > 1
-  if (crossBlock) {
-    return { state: 'unlocated', reason: 'cross-block' }
-  }
-  if (groups.length === 1) {
-    const group = groups[0]
-    const block = blocks[group.blockIndex]
-    return { state: 'anchored', start: block.start + group.start, end: block.start + group.end }
-  }
-  const first = groups[0]
-  const block = blocks[first.blockIndex]
-  return { state: 'anchored', start: block.start + first.start, end: block.start + first.end }
+  // 多组互不衔接的片段（如复制粘贴产生多个副本，或连接处被编辑断开）：
+  // 不在此截取任何一段冒充锚点，交给全文精确/模糊解析做最终判定。
+  return null
 }
 
 interface ProjectedResolution {
@@ -406,24 +441,19 @@ function resolveProjectedAnnotations(
   if (!annotations.length) return []
   const { text, blocks } = collectDocumentText()
   const markGroups = collectMarkRangeGroups(blocks)
-  const blockRanges = blocks.map(block => ({
-    start: block.start,
-    end: block.end
-  }))
   const precomputedCompact = compactWithOffsets(text)
   const raw = new Map<string, ProjectedResolution>()
 
   for (const annotation of annotations) {
     let resolution: MarkResolution | null = null
     if (annotation.scope === 'document') {
-      resolution = resolveMarkGroups(annotation, markGroups.get(annotation.id), blocks)
+      resolution = resolveMarkGroups(annotation, markGroups.get(annotation.id), blocks, text)
     }
     if (!resolution) {
       const [exact] = resolveAnnotationAnchors(
         text,
         [annotation],
         {
-          blocks: blockRanges,
           allowFuzzy: annotation.scope === 'document',
           precomputedCompact
         },
@@ -581,7 +611,7 @@ export default function WorkbenchAnnotationPlugin({
       // 否则回调被排队，紧接着读取 quote/anchor 时还是空值。
       const captured = captureSelectionAnchor()
       if (!captured) {
-        showHintRef.current('请选择单个段落内的一段正文')
+        showHintRef.current('请先选择一段正文文字')
         return
       }
       const { quote, anchor } = captured
@@ -690,10 +720,10 @@ export default function WorkbenchAnnotationPlugin({
           if (item.start === undefined || item.end === undefined) continue
           const wrapped = wrapRange(item.start, item.end, item.annotation.id, blocks)
           if (!wrapped.ok) {
-            // 重叠只表示这条投影暂不显示；找不到或跨 block 才是未定位。
-            if (wrapped.reason === 'cross-block' || wrapped.reason === 'not-found') {
+            // 重叠只表示这条投影暂不显示；完全落空才是未定位。
+            if (wrapped.reason === 'not-found') {
               item.state = 'unlocated'
-              item.reason = 'cross-block'
+              item.reason = 'not-found'
             }
           }
         }
@@ -1264,39 +1294,27 @@ export default function WorkbenchAnnotationPlugin({
       if (!$isRangeSelection(selection) || selection.isCollapsed()) return false
       const anchorNode = selection.anchor.getNode()
       const focusNode = selection.focus.getNode()
-      const block = anchorNode.getTopLevelElement()
-      if (!block || block !== focusNode.getTopLevelElement()) {
-        showHint('请选择单个段落内的正文文本')
-        return true
-      }
-      const blockText = collectBlockText(block)
-      if (!blockText) {
-        showHint('代码块和图片不能标注')
-        return true
-      }
-      const from = pointToBlockOffset(blockText, anchorNode, selection.anchor.offset)
-      const to = pointToBlockOffset(blockText, focusNode, selection.focus.offset)
-      if (from === null || to === null) {
-        showHint('请选择单个段落内的正文文本')
-        return true
-      }
-      const start = Math.min(from, to)
-      const end = Math.max(from, to)
-      const quote = blockText.text.slice(start, end)
-      if (!quote.trim()) {
-        showHint('请选择一段正文文字')
-        return true
-      }
-      const { text: documentText, blocks: documentBlocks } = collectDocumentText()
-      // start/end 是段落内偏移，不能直接和 block.start（全文偏移）比较，
-      // 否则除首个 block 外都匹配不到，创建注释会静默失败。
-      const targetBlock = documentBlocks.find(item => item.block === block)
-      const documentStart = targetBlock ? targetBlock.start + start : undefined
-      const documentEnd = targetBlock ? targetBlock.start + end : undefined
-      if (documentStart === undefined || documentEnd === undefined) {
+      const captured = captureSelectionAnchor()
+      if (!captured) {
+        const anchorBlock = anchorNode.getTopLevelElement()
+        const focusBlock = focusNode.getTopLevelElement()
+        const anchorType = anchorBlock?.getType() ?? ''
+        const focusType = focusBlock?.getType() ?? ''
+        if (
+          anchorType === 'code' ||
+          focusType === 'code' ||
+          anchorType === 'image' ||
+          focusType === 'image' ||
+          anchorType === 'html-table' ||
+          focusType === 'html-table'
+        ) {
+          showHint('代码块和图片不能标注')
+          return true
+        }
         showHint('无法创建标注，请重新选择文字')
         return true
       }
+      const { quote, anchor, start, end, blocks } = captured
       const domSelection = editor.getRootElement()?.ownerDocument.getSelection()
       const rect = domSelection?.rangeCount ? domSelection.getRangeAt(0).getBoundingClientRect() : null
       const id = crypto.randomUUID()
@@ -1306,7 +1324,7 @@ export default function WorkbenchAnnotationPlugin({
         scope: 'document',
         quote,
         originalQuote: quote,
-        anchor: buildAnchorAt(documentText, documentStart, documentEnd),
+        anchor,
         anchorState: 'anchored',
         anchorRevision: 1,
         lastAnchoredAt: now,
@@ -1318,14 +1336,10 @@ export default function WorkbenchAnnotationPlugin({
       $addUpdateTag('annotation-sync')
       $addUpdateTag(HISTORIC_TAG)
       $addUpdateTag(SKIP_SELECTION_FOCUS_TAG)
-      const wrapped = wrapRange(start, end, id, [blockText])
+      const wrapped = wrapRange(start, end, id, blocks)
       if (!wrapped.ok) {
         showHint(
-          wrapped.reason === 'cross-block'
-            ? '请选择单个段落内的正文文本'
-            : wrapped.reason === 'overlap'
-              ? '该范围已有标注'
-              : '无法创建标注'
+          wrapped.reason === 'overlap' ? '该范围已有标注' : '无法创建标注'
         )
         return true
       }

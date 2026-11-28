@@ -19,6 +19,7 @@ import { MindmapFileChangedError, NoteManager, workbenchBinaryHash } from './not
 import type { NoteConversation, NoteDraft, MindmapModifyRequest, MindmapMaterial } from '../shared/types/notes'
 import { noteConversationKey } from '../shared/utils/noteIdentity'
 import { generateNoteCaptureScript, generateMindmapPageStateScript, generateAppendMindmapQuestionScript } from '../shared/utils/webviewScripts'
+import { buildReplyExcerptFrontmatter } from '../shared/utils/conversationFrontmatter'
 import { MindmapService } from './services/MindmapService'
 import { isMindmapFileMaterial, mindmapFileKindOfPath } from '../shared/utils/mindmap'
 import { TaskSplitService } from './services/TaskSplitService'
@@ -68,6 +69,7 @@ import {
   importExternalPaths as workbenchImportExternalPaths,
   moveExternalPaths as workbenchMoveExternalPaths,
   moveNodeAcrossWorkspaces as workbenchMoveNodeAcrossWorkspaces,
+  allocateFreeName as workbenchAllocateFreeName,
   watchWorkspace as workbenchWatchWorkspace,
   unwatchWorkspace as workbenchUnwatchWorkspace,
   ensureDefaultWorkspace as workbenchEnsureDefaultWorkspace,
@@ -83,6 +85,7 @@ import {
   authorizeWorkspaceRoot,
   isKnownWorkspaceRoot as workbenchIsKnownWorkspaceRoot,
   listKnownWorkspaceRoots as workbenchListKnownWorkspaceRoots,
+  peekDefaultWorkspacePath as workbenchPeekDefaultWorkspacePath,
     assertSafePath,
     resolveWorkbenchFileRequest,
     WORKBENCH_FILE_SCHEME
@@ -2403,6 +2406,73 @@ export async function registerIpcHandlers(
             if (result.canceled || !result.filePath) return { success: true, data: false }
             await writeFile(result.filePath, payload.content, 'utf8')
             return { success: true, data: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    // 多 AI/总结页 webview 的「存为新文档」：把一条 AI 回复落到用户选中的工作区根目录。
+    // 安全模型与跨工作区移动一致：目标必须属于用户已知工作区（默认库/历史工作区），
+    // 校验后登记授权再写盘，不要求它是当前激活工作区——MainPage 场景下工作台可能从未打开。
+    ipcMain.handle('workbench:save-reply-document', async (_event, payload: {
+        targetWorkspaceRoot: string
+        title?: string
+        replyMd: string
+        platform?: string
+        conversationUrl?: string
+    }) => {
+        try {
+            const targetRoot = typeof payload?.targetWorkspaceRoot === 'string' ? payload.targetWorkspaceRoot.trim() : ''
+            if (!targetRoot) return { success: false, error: '未选择目标工作区' }
+            const replyMd = typeof payload?.replyMd === 'string' ? payload.replyMd.trim() : ''
+            if (!replyMd) return { success: false, error: '回复内容为空' }
+
+            const targetAllowed = await workbenchIsKnownWorkspaceRoot(store, targetRoot)
+            if (!targetAllowed) return { success: false, error: '目标工作区不在已知列表中' }
+            authorizeWorkspaceRoot(targetRoot)
+
+            const content = `${buildReplyExcerptFrontmatter({
+                url: payload.conversationUrl,
+                platform: payload.platform
+            })}${replyMd}\n`
+
+            // 文件名规则与工作台 saveReplyAsNewMarkdown 一致：
+            // 对话标题清洗为主名，重名由 allocateFreeName 追加序号；无标题回退时间戳。
+            const rawTitle = typeof payload.title === 'string' ? payload.title.trim() : ''
+            let base = rawTitle.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim()
+            if (!base) {
+                const now = new Date()
+                const pad = (value: number): string => String(value).padStart(2, '0')
+                const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+                base = `ai-reply-${stamp}`
+            }
+            if (base.length > 60) base = base.slice(0, 60)
+
+            const fileName = await workbenchAllocateFreeName(targetRoot, `${base}.md`)
+            const data = await workbenchWriteFile(targetRoot, fileName, content)
+            await noteManager.refreshWorkbenchSource(targetRoot, fileName, content, data)
+                .catch(error => console.warn('[Workbench] 回复存文档指纹更新失败:', error))
+            return { success: true, data: { fileName } }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    // 已知工作区列表（默认库 + 历史工作区），供「存到新文档」的目标选择菜单使用。
+    // 渲染层的 workbenchStore 只在进入过工作台后才有 recentWorkspaces，主窗口需要独立来源。
+    ipcMain.handle('workbench:list-workspace-roots', async () => {
+        try {
+            const roots = workbenchListKnownWorkspaceRoots(store)
+            return {
+                success: true,
+                data: {
+                    roots,
+                    defaultRoot: workbenchPeekDefaultWorkspacePath(store),
+                    activeRoot: workbenchGetActiveWorkspaceRoot()
+                }
+            }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
             return { success: false, error }

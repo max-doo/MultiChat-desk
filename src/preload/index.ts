@@ -492,6 +492,16 @@ const api = {
       ipcRenderer.invoke('workbench:write-file', { workspaceRoot, relativePath, content }),
     saveTextAs: (workspaceRoot: string, payload: { defaultFileName: string; content: string; title?: string; extensions?: string[] }): Promise<{ success: boolean; data?: boolean; error?: string }> =>
       ipcRenderer.invoke('workbench:save-text-as', { workspaceRoot, ...payload }),
+    saveReplyDocument: (payload: {
+      targetWorkspaceRoot: string
+      title?: string
+      replyMd: string
+      platform?: string
+      conversationUrl?: string
+    }): Promise<{ success: boolean; data?: { fileName: string }; error?: string }> =>
+      ipcRenderer.invoke('workbench:save-reply-document', payload),
+    listWorkspaceRoots: (): Promise<{ success: boolean; data?: { roots: string[]; defaultRoot: string | null; activeRoot: string | null }; error?: string }> =>
+      ipcRenderer.invoke('workbench:list-workspace-roots'),
     createNode: (workspaceRoot: string, relativePath: string, type: WorkbenchNodeType): Promise<{ success: boolean; data?: WorkbenchFileNode; error?: string }> =>
       ipcRenderer.invoke('workbench:create-node', { workspaceRoot, relativePath, type }),
     renameNode: (workspaceRoot: string, oldRelativePath: string, newRelativePath: string): Promise<{ success: boolean; error?: string }> =>

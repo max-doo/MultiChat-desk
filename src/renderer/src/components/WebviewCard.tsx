@@ -4,6 +4,9 @@ import { noteConversationKey } from '../../../shared/utils/noteIdentity'
 import type { CaptureContext } from '../../../shared/types/annotations'
 import { registerCaptureContext, unregisterCaptureContext } from '../utils/annotationCaptureContext'
 import { defaultSelectors } from '../config/selectors'
+import { assistantReplyConfigs } from '../../../shared/config/selectors'
+import { generateInsertReplyButtonScript } from '../utils/webviewScripts'
+import { useSaveReplyStore } from '../store/saveReplyStore'
 import { useAppStore, DEEP_RESEARCH_SUPPORTED_MODEL_IDS, IMAGE_GENERATION_SUPPORTED_MODEL_IDS } from '../store/appStore'
 import CustomDropdown, { type DropdownOption } from './CustomDropdown'
 import ModelOutputCard from './ModelOutputCard'
@@ -46,6 +49,8 @@ interface WebviewCardProps {
   captureContext?: CaptureContext
   /** 外部额外注入的模型选项（如工作台 Agent），仅作 UI 选项展示不污染全局模型阵容 */
   extraModelOptions?: DropdownOption<string>[]
+  /** 在 AI 回复操作区注入「存为新文档」按钮（saveOnly 模式），点击弹出工作区选择菜单；工作台侧边栏自带注入逻辑，不要开启 */
+  enableSaveToWorkspace?: boolean
 }
 
 export type { FileUploadData }
@@ -116,7 +121,8 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
       webviewInstanceId,
       onWebviewReady,
       captureContext = 'global',
-      extraModelOptions
+      extraModelOptions,
+      enableSaveToWorkspace
     },
     ref
   ) => {
@@ -271,6 +277,80 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
         if (id !== null) unregisterCaptureContext(id)
       }
     }, [captureContext])
+
+    // 「存为新文档」按钮注入：AI 回复操作区追加保存按钮，点击经 console-message
+    // 回传回复 Markdown 与点击坐标，交给全局工作区选择菜单（SaveReplyToWorkspaceMenu）。
+    // 仅注入保存按钮（saveOnly）：主窗口/总结页没有活动文档，不支持「插入到当前文档」。
+    useEffect(() => {
+      if (!enabled || !enableSaveToWorkspace) return
+      const webview = webviewRef.current
+      if (!webview) return
+      const SAVE_PREFIX = '__MC_SAVE_NEW__'
+      const inject = (): void => {
+        try {
+          const modelSel = defaultSelectors.models[id]
+          void webview.executeJavaScript(
+            generateInsertReplyButtonScript(
+              id,
+              assistantReplyConfigs[id] || {},
+              modelSel || ({ messageContainer: [] } as never),
+              { saveOnly: true }
+            )
+          ).catch(() => undefined)
+        } catch { /* webview 可能已导航 */ }
+      }
+      const onConsole = (event: Electron.ConsoleMessageEvent): void => {
+        const msg = event.message || ''
+        if (!msg.startsWith(SAVE_PREFIX)) return
+        try {
+          const payload = JSON.parse(msg.slice(SAVE_PREFIX.length)) as {
+            platformId: string
+            replyMd: string
+            conversationUrl: string
+            title: string
+            x?: number
+            y?: number
+          }
+          if (!payload.replyMd) return
+          // guest 视口坐标换算为宿主窗口坐标（本应用 webview 不做缩放，无需 zoom 换算）
+          const rect = webview.getBoundingClientRect()
+          // 键盘触发（Enter/空格）时 MouseEvent 坐标是 (0,0)，视为无坐标走居中兜底
+          const hasCoords =
+            typeof payload.x === 'number' && typeof payload.y === 'number' &&
+            (payload.x > 0 || payload.y > 0)
+          useSaveReplyStore.getState().openSaveMenu({
+            platformId: payload.platformId || id,
+            replyMd: payload.replyMd,
+            conversationUrl: payload.conversationUrl || '',
+            title: payload.title || '',
+            x: hasCoords ? rect.left + payload.x! : null,
+            y: hasCoords ? rect.top + payload.y! : null
+          })
+        } catch { /* 解析失败忽略 */ }
+      }
+      webview.addEventListener('dom-ready', inject)
+      webview.addEventListener('did-navigate-in-page', inject)
+      webview.addEventListener('console-message', onConsole)
+      inject()
+      return () => {
+        webview.removeEventListener('dom-ready', inject)
+        webview.removeEventListener('did-navigate-in-page', inject)
+        webview.removeEventListener('console-message', onConsole)
+        // guest 侧拆除：注入脚本只有幂等注入没有自卸能力，prop 关闭/卸载时
+        // 需要主动清掉已附着的按钮、observer 与 bound 标记，否则旧按钮会一直留在页面上
+        try {
+          void webview.executeJavaScript(`
+            (function() {
+              try { var o = window.__mcInsertBtnObserver; if (o && o.disconnect) o.disconnect(); } catch (e) {}
+              try { delete window.__mcInsertBtnObserver; } catch (e) {}
+              try { if (document.documentElement) delete document.documentElement.__mcInsertBtnBoundV3; } catch (e) {}
+              try { document.querySelectorAll('.mc-workbench-btn').forEach(function(n) { n.remove(); }); } catch (e) {}
+              try { document.querySelectorAll('.mc-action-bar').forEach(function(n) { n.remove(); }); } catch (e) {}
+            })();
+          `).catch(() => undefined)
+        } catch { /* webview 可能已销毁 */ }
+      }
+    }, [enabled, enableSaveToWorkspace, id])
 
     useImperativeHandle(
       ref,

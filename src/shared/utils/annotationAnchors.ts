@@ -57,12 +57,6 @@ function lowerBound(values: number[], target: number): number {
   return low
 }
 
-export interface AnnotationAnchorBlock {
-  /** 全文可见文本中的原始起止位置。 */
-  start: number
-  end: number
-}
-
 export interface AnnotationAnchorResolution {
   id: string
   state: AnnotationAnchorState
@@ -72,7 +66,6 @@ export interface AnnotationAnchorResolution {
 }
 
 export interface ResolveAnnotationAnchorOptions {
-  blocks?: AnnotationAnchorBlock[]
   allowFuzzy?: boolean
   precomputedCompact?: CompactTextIndex
 }
@@ -105,26 +98,6 @@ const occurrencesOf = (text: string, exact: string): number[] => {
     from = index + Math.max(1, exact.length)
   }
   return positions
-}
-
-function compactBlockRanges(
-  blocks: AnnotationAnchorBlock[] | undefined,
-  offsets: number[]
-): AnnotationAnchorBlock[] | undefined {
-  if (!blocks?.length) return undefined
-  return blocks.map(block => ({
-    start: lowerBound(offsets, block.start),
-    end: lowerBound(offsets, block.end)
-  }))
-}
-
-function blockContains(
-  blocks: AnnotationAnchorBlock[] | undefined,
-  start: number,
-  end: number
-): boolean {
-  if (!blocks?.length) return true
-  return blocks.some(block => start >= block.start && end <= block.end)
 }
 
 function longestCommonPrefix(left: string, right: string): number {
@@ -197,8 +170,7 @@ interface FuzzyCandidate {
 function fuzzyCandidates(
   text: string,
   exact: string,
-  anchor: AnnotationAnchor,
-  blocks: AnnotationAnchorBlock[] | undefined
+  anchor: AnnotationAnchor
 ): FuzzyCandidate[] {
   if (exact.length < FUZZY_MIN_LENGTH || exact.length > FUZZY_MAX_LENGTH) return []
   const quoteLength = exact.length
@@ -226,7 +198,7 @@ function fuzzyCandidates(
           Math.min(text.length - length, seedPosition - Math.round(seedOffset * ratio))
         )
         const end = start + length
-        if (end > text.length || !blockContains(blocks, start, end)) continue
+        if (end > text.length) continue
         const key = `${start}:${end}`
         if (ranges.has(key)) continue
         const preRank =
@@ -268,7 +240,6 @@ function resolveOne(
   text: string,
   compact: string,
   offsets: number[],
-  blocks: AnnotationAnchorBlock[] | undefined,
   annotation: Pick<Annotation, 'id' | 'anchor'>,
   allowFuzzy: boolean
 ): AnnotationAnchorResolution {
@@ -276,12 +247,7 @@ function resolveOne(
   if (!exact) return { id: annotation.id, state: 'unlocated', reason: 'not-found' }
 
   const positions = occurrencesOf(compact, exact)
-  const valid = positions
-    .map((start, index) => ({ start, index }))
-    .filter(item => blockContains(blocks, item.start, item.start + exact.length))
-  if (positions.length && !valid.length) {
-    return { id: annotation.id, state: 'unlocated', reason: 'cross-block' }
-  }
+  const valid = positions.map((start, index) => ({ start, index }))
   if (valid.length) {
     const scored = valid.map(item => {
       let score = contextScore(compact, item.start, item.start + exact.length, annotation.anchor)
@@ -307,7 +273,7 @@ function resolveOne(
   }
 
   if (!allowFuzzy) return { id: annotation.id, state: 'unlocated', reason: 'not-found' }
-  const candidates = fuzzyCandidates(compact, exact, annotation.anchor, blocks)
+  const candidates = fuzzyCandidates(compact, exact, annotation.anchor)
     .filter(candidate => {
       const strict = exact.length < 32
       return (
@@ -350,9 +316,8 @@ export function resolveAnnotationAnchors(
       reason: 'not-found' as const
     }))
   }
-  const blocks = compactBlockRanges(options.blocks, offsets)
   return annotations.map(annotation =>
-    resolveOne(text, compact, offsets, blocks, annotation, options.allowFuzzy === true)
+    resolveOne(text, compact, offsets, annotation, options.allowFuzzy === true)
   )
 }
 

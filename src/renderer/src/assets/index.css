@@ -1462,21 +1462,59 @@ webview[tabindex="-1"] {
   pointer-events: none;
   z-index: 5;
 }
-.workbench-git-gutter-overlay .git-block-bar {
+.workbench-git-gutter-overlay .git-block-mark {
   position: absolute;
   width: 3px;
+}
+.workbench-git-gutter-overlay .git-block-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
   border-radius: 1px;
 }
-.workbench-git-gutter-overlay .git-block-bar.git-added {
+.workbench-git-gutter-overlay .git-block-mark.git-added .git-block-bar {
   background: #34d399;
 }
-.workbench-git-gutter-overlay .git-block-bar.git-modified {
+.workbench-git-gutter-overlay .git-block-mark.git-modified .git-block-bar {
   background: #38bdf8;
 }
-.workbench-git-gutter-overlay .git-block-bar.git-deleted {
+.workbench-git-gutter-overlay .git-block-mark.git-deleted .git-block-bar {
   background: #f43f5e;
-  height: 5px;
   clip-path: polygon(50% 0, 0 100%, 100% 100%);
+  border-radius: 0;
+}
+/* 色条左侧的竖排小字标签：与色条同色、略深一档保证 10px 字号可读 */
+.workbench-git-gutter-overlay .git-block-label {
+  position: absolute;
+  right: calc(100% + 4px);
+  top: 0;
+  writing-mode: vertical-rl;
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  user-select: none;
+}
+.workbench-git-gutter-overlay .git-block-mark.git-added .git-block-label {
+  color: #10b981;
+}
+.workbench-git-gutter-overlay .git-block-mark.git-modified .git-block-label {
+  color: #0284c7;
+}
+.workbench-git-gutter-overlay .git-block-mark.git-deleted .git-block-label {
+  color: #e11d48;
+}
+/* 暗黑纸张下用亮一档，保持与色条一致的色相 */
+[data-reader-theme='dark'] .workbench-git-gutter-overlay .git-block-mark.git-added .git-block-label {
+  color: #34d399;
+}
+[data-reader-theme='dark'] .workbench-git-gutter-overlay .git-block-mark.git-modified .git-block-label {
+  color: #38bdf8;
+}
+[data-reader-theme='dark'] .workbench-git-gutter-overlay .git-block-mark.git-deleted .git-block-label {
+  color: #fb7185;
 }
 
 /* ============================================================

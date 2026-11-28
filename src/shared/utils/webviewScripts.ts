@@ -3060,17 +3060,24 @@ export function getNetworkSnifferScript(): string {
  *
  * 在 AI 回复的底部操作区追加「插入到当前文档」「存为新文档」两个按钮，
  * 点击时把该条回复的 Markdown 通过 console.log 前缀回传给 renderer。
- * 仅在 WorkbenchAiSidebar 的 webview 注入，其他模式不调用本函数。
+ * 完整双按钮仅在 WorkbenchAiSidebar 的 webview 注入；主窗口多 AI/总结页
+ * 通过 options.saveOnly 复用同一套附着/提取逻辑，只注入保存按钮。
+ *
+ * options.saveOnly 为 true 时只注入「存为新文档」（主窗口多 AI/总结页：
+ * 没有活动文档可插入，保存时由宿主弹出工作区选择菜单）。
+ * 点击时额外回传点击坐标（guest 视口 CSS 像素），宿主用于就近定位菜单。
  *
  */
 export function generateInsertReplyButtonScript(
   platformId: string,
   replyCfg: AssistantReplyConfig,
-  selectors: ModelSelector
+  selectors: ModelSelector,
+  options?: { saveOnly?: boolean }
 ): string {
   const htmlToMarkdownScript = getHtmlToMarkdownScript()
   const cfgJson = JSON.stringify(replyCfg || {})
   const messageContainerJson = JSON.stringify(selectors.messageContainer || [])
+  const saveOnlyJson = JSON.stringify(options?.saveOnly === true)
 
   return `
     (function() {
@@ -3091,6 +3098,7 @@ export function generateInsertReplyButtonScript(
       }
 
       var PLATFORM_ID = ${JSON.stringify(platformId)};
+      var SAVE_ONLY = ${saveOnlyJson};
       var CFG = ${cfgJson};
       var MESSAGE_CONTAINER = ${messageContainerJson};
       var PREFIX_INSERT = '__MC_INSERT_CURRENT__';
@@ -3269,7 +3277,7 @@ export function generateInsertReplyButtonScript(
         applyInjectedButtonStyle(el);
         el.addEventListener('click', function(ev) {
           ev.preventDefault(); ev.stopPropagation();
-          onClick();
+          onClick(ev);
         });
         if (CFG.actionBarIsDiv) {
           el.addEventListener('keydown', function(ev) {
@@ -3314,6 +3322,11 @@ export function generateInsertReplyButtonScript(
           conversationUrl: location.href,
           title: document.title || ''
         };
+        // 点击坐标用于宿主就近弹出菜单（键盘触发/无坐标时宿主居中兜底）
+        if (arguments.length > 2 && arguments[2] && typeof arguments[2].clientX === 'number') {
+          payload.x = arguments[2].clientX;
+          payload.y = arguments[2].clientY;
+        }
         try {
           console.log((kind === 'insert' ? PREFIX_INSERT : PREFIX_SAVE) + JSON.stringify(payload));
         } catch (e) {}
@@ -3414,15 +3427,18 @@ export function generateInsertReplyButtonScript(
         if (!bar.__mcIsFallback) replyEl.__mcBtnsAttached = true;
         else bar.classList.add('__mc-fallback-done');
 
-        // 两个按钮插到原生操作区按钮之前；createBar 新建容器时 prepend 即 append
-        var insertBtn = makeButton('insert', 'mc-insert-btn', '插入到当前文档', function() {
-          sendReply(contentEl, 'insert');
-        });
-        var saveBtn = makeButton('save', 'mc-save-btn', '存为新文档', function() {
-          sendReply(contentEl, 'save');
+        // 两个按钮插到原生操作区按钮之前；createBar 新建容器时 prepend 即 append。
+        // SAVE_ONLY（主窗口多 AI/总结页）时没有活动文档可插入，只挂保存按钮。
+        var saveBtn = makeButton('save', 'mc-save-btn', '存为新文档', function(ev) {
+          sendReply(contentEl, 'save', ev);
         });
         var firstNative = bar.firstChild;
-        bar.insertBefore(insertBtn, firstNative);
+        if (!SAVE_ONLY) {
+          var insertBtn = makeButton('insert', 'mc-insert-btn', '插入到当前文档', function(ev) {
+            sendReply(contentEl, 'insert', ev);
+          });
+          bar.insertBefore(insertBtn, firstNative);
+        }
         bar.insertBefore(saveBtn, firstNative);
       }
 
