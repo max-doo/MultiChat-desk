@@ -1106,7 +1106,13 @@ export async function registerIpcHandlers(
             if (capture.url !== originalUrl || source.getURL() !== originalUrl) throw new Error('采集时对话已切换，请在目标对话重新生成')
             const data = await noteManager.prepareSource({ platform: name, title: capture.title || name, url: capture.url || '', snapshot: capture.snapshot || '' })
             if (expectedSourceKey && data.sourceKey !== expectedSourceKey) throw new Error('来源主会话身份不匹配，未发送上下文')
-            if (data.snapshot !== normalizeNoteTranscriptMarkdown(capture.snapshot || '')) throw new Error('本次采集较短或缺少已有批注原文，已保留原快照。请确认完整对话已加载后重试')
+            // 快照已改为并集合并（prepareSource 内部），部分采集不会丢数据也不再误报。
+            // 仍需拦截的是结构性失败：一个角色轮次都没匹配到说明选择器失效或页面
+            // 未渲染对话，静默用陈旧快照生成会让用户拿到过期导图而毫不知情。
+            const normalizedCapture = normalizeNoteTranscriptMarkdown(capture.snapshot || '')
+            if (!/^<(?:user|assistant)(?:\s[^>]*)?>/m.test(normalizedCapture)) {
+                throw new Error('未采集到有效对话内容，可能页面尚未加载完成或平台结构已变化。请确认完整对话已加载后重试')
+            }
             return data
     }
     ipcMain.handle('notes:capture-source', async (event, id: number, platform: string, name: string) => {

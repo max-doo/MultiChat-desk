@@ -976,7 +976,12 @@ export default function MindmapWorkspace({
           </div>
         )}
         {error && (
-          <div className="px-3 py-1 border-t border-rose-200 bg-rose-50 dark:bg-rose-950/30 text-caption text-rose-600">{error}</div>
+          <div className="flex items-center gap-2 px-3 py-1 border-t border-rose-200 bg-rose-50 dark:bg-rose-950/30 text-caption text-rose-600">
+            <span className="flex-1 min-w-0">{error}</span>
+            <button type="button" className="shrink-0 text-rose-400 hover:text-rose-600" onClick={() => setError('')} title="关闭">
+              <AppIcon name="close" size={14} />
+            </button>
+          </div>
         )}
         {hint && !error && (
           <div className="px-3 py-1 border-t border-amber-200/60 bg-amber-50 dark:bg-amber-950/30 text-caption text-amber-700 dark:text-amber-400">{hint}</div>

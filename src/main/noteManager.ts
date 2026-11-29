@@ -8,7 +8,7 @@ import { dirname, join, parse as parsePath } from 'path'
 import type Store from 'electron-store'
 import type { ConversationNote, ConversationMindmap, NoteConversation, NoteDraft, NoteHighlight, NoteSourceDraft, MindmapGenerationSession, WorkbenchMindmapIndexEntry, MindmapFileState, MindmapFileReason } from '../shared/types/notes'
 import { noteConversationKey } from '../shared/utils/noteIdentity'
-import { normalizeNoteTranscriptMarkdown } from '../shared/utils/noteTranscript'
+import { normalizeNoteTranscriptMarkdown, mergeTranscriptSnapshots } from '../shared/utils/noteTranscript'
 import { scanMindmapFiles, readMindmapFile, writeMindmapFile, removeMindmapFile, allocateMindmapFileName, renameMindmapFile, rewriteMindmapFileSource, validateImportedBody, mindmapNestedPathOf, type MindmapScanResult, type ScannedMindmapFile } from './services/mindmapFileService'
 import { authorizeWorkspaceRoot, canonicalDefaultWorkspacePath } from './services/workbenchService'
 import { MINDMAPS_DIR, MINDMAP_FILE_SUFFIX, isMindmapId } from '../shared/utils/mindmapFile'
@@ -913,10 +913,13 @@ export class NoteManager {
   }
 
   private updateSnapshot(conversation: NoteConversation, snapshot: string): void {
-    const next = normalizeNoteTranscriptMarkdown(snapshot)
+    const captured = normalizeNoteTranscriptMarkdown(snapshot)
+    if (!captured) return
+    // 并集合并：DOM 采集不稳定（虚拟化窗口、报告折叠态），单次采集经常比
+    // 历史快照短。按块并集后 merged 必然覆盖双方全部内容，旧的「较短即拒绝」
+    // 守卫结构性失效——数据不丢，新轮次也能进快照。
+    const next = conversation.snapshot ? mergeTranscriptSnapshots(conversation.snapshot, captured) : captured
     if (!next || next === conversation.snapshot) return
-    const previous = conversation.snapshot
-    if (previous && (next.length < previous.length || coverage(next, conversation.notes) < coverage(previous, conversation.notes))) return
     conversation.snapshot = next
     conversation.snapshotRevision += 1
   }

@@ -425,7 +425,12 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
         </div>
       )}
       {composerError && (
-        <div className="px-3 py-1 border-t border-rose-200 bg-rose-50 dark:bg-rose-950/30 text-caption text-rose-600 shrink-0">{composerError}</div>
+        <div className="flex items-center gap-2 px-3 py-1 border-t border-rose-200 bg-rose-50 dark:bg-rose-950/30 text-caption text-rose-600 shrink-0">
+          <span className="flex-1 min-w-0">{composerError}</span>
+          <button type="button" className="shrink-0 text-rose-400 hover:text-rose-600" onClick={() => setComposerError('')} title="关闭">
+            <AppIcon name="close" size={14} />
+          </button>
+        </div>
       )}
     </>
   )
