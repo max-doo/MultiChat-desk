@@ -458,6 +458,8 @@ src/renderer/src/components/workbench/
 3. **F-0/F-3 suggestion 族与侧菜单**：mcInputRules 全字符接管在 priority 短路处饿死 SuggestionMenu 触发符（`/`/`[[`/`@`），改为未命中放行；0.57 默认 UI 外移皮肤包致 sideMenu/slashMenu 布尔开关失效——改原生 Controller+自定义组件装配（MarkdownSideMenuController/SlashMenuBody）。六项 CDP 验收全 PASS。
 4. **F-1 标题折叠三连**：(a) 根因——手工 setAttribute 投影在 PM 世界不成立（nodeview 重绘同帧替换 `.bn-block-outer` 载体抹除属性），迁移到 PM decoration 通道（meta-only 事务 `addToHistory:false`，typing 免疫/undo 隔离实证）；(b) measureRafRef 闩锁——rAF 饥饿期测量停摆，加 500ms timeout 双轨兜底；(c) T5 跨文件记忆——三轮修复历程（空块擦除 → docChange 抢先擦除 → 占位符文档欺骗），最终方案：`restorePending` 状态机（fileKey 变化置位、内容就绪才执行 restore）+ 单空段落占位符探测 + remember 双重守卫，擦除永远不可能先于恢复。终验 12/12 PASS。
 
-**未实测项（低优先，明示）**：GitGutter 换绑（e2e-ws 非 git 仓，修复模式与其他三件一致）；**IME 中文组合输入、真实粘贴板（Office/网页）、连续输入撤销合并粒度**三类时序敏感行为 CDP 无法忠实模拟，需人工实测。
+**外围表面扫尾验收（同日 23:20 补验，全 PASS）**：MarginNotes 旁注栏 12/12（创建端到端/高亮精确性/锚点对齐 delta=0/滚动 glue 恒定/碰撞级联/点击定位居中偏差 1px/文件切换换绑/导出脚注端到端）；GitGutter 6/6（三类标记/git fixture 实证/文件切换换绑回归/折叠联动）。mn-05 卡片重叠为原版同款继承性限制（fallback 高度鸡生蛋问题，任意后续事务触发自愈），非迁移回归。
+
+**未实测项（仅剩人工项，明示）**：**IME 中文组合输入、真实粘贴板（Office/网页）、连续输入撤销合并粒度**三类时序敏感行为 CDP 无法忠实模拟，需人工实测。
 
 **CDP 验收方法论（防再踩）**：真实鼠标 click 合成必须先 mouseMoved 落地（全局钩子拖 6.2s）再 press/release；选区落点用 `facade.setSelection`（PM 原生）——DOM Range 会被 PM 内部陈旧 selection 覆写；装配结构变更后必须完整 reload 实例（HMR 对 JSX 结构补丁不可靠）；find 命中计数直读查找栏 DOM；vitest 全绿不代表实机行为正确（960/960 绿时 F-1/T5 仍实机 FAIL）。

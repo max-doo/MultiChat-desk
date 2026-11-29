@@ -2,6 +2,30 @@
 
 ## 2026-11-29
 
+### 23:20 | Codex
+
+- done: MarginNotes旁注栏12/12与GitGutter6/6扫尾验收全PASS——迁移验收链无死角闭环；清单文档补记扫尾结论
+- modified:
+  - `docs/workbench/markdown-editing-inventory.md`
+
+### 23:19 | Codex
+
+- done: wc_accept 扫尾验收：MarginNotes 旁注栏 12/12 PASS（创建链路/span 精确/面板/对齐 delta=0/碰撞级联/滚动跟随/点击定位居中偏差1px/文件切换换绑/导出脚注端到端），GitGutter 6/6 PASS（三类标记+中文标签/换绑/折叠联动隐藏）
+- added:
+  - `scratch/tiptap-e2e/wc/wc-210-state.js`
+  - `wc-211-marginnotes.js`
+  - `wc-212-winprobe.js`
+  - `wc-213-mnprobe.js`
+  - `wc-214-collision.js`
+  - `wc-215-gitgutter.js`
+  - `wc-216-cleanup.js`
+  - `wc-216b-widthfix.js`
+  - `wc-211-results.json`
+  - `wc-215-results.json`
+  - `scratch/tiptap-e2e/git-fixture/（git 验收基线仓）`
+- lesson: mn-05 碰撞重叠终判范式：首遍 computeLayout 时卡片未渲染只能用 fallback 高度 64（positions 空→卡片不渲染的鸡生蛋），任何后续事务（含纯 selection）触发真实高度重算即自愈——tiptap 版与原版实现逐字同源，属继承性限制非迁移回归；验收自动化大批量快速创建+零交互才稳定复现，真实用户流几乎不可见
+- lesson: MarginNotes wide/compact 模式由右侧留白宽度（>=196px）自动判定：验收 CDP 实例 1400px 窗口默认 compact，需 closeRightPane+setContentWidth('narrow') 才进入 wide 面板态；compact 下 aria-label 是「打开标注」而非「展开标注」，选择器要兼容两者
+
 ### 22:48 | Codex
 
 - done: CDP验收缺陷群修复提交（aa9068eb）+验收终态写入清单文档F.4——全功能域PASS验收链闭环
