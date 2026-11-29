@@ -17,13 +17,10 @@ import sys
 from inline_assets import inline_images
 from validate_report import validate_html
 
-# 中文 Windows 控制台默认 GBK，中文/符号输出会乱码——统一按 UTF-8 输出
-if sys.stdout.encoding and sys.stdout.encoding.lower() not in ('utf-8', 'utf8'):
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-        sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 
 def run_visual_audit(html_path: str, screenshots_dir: str | None = None) -> tuple[bool, list[str]]:
