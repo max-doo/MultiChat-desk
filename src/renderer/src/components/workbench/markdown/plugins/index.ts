@@ -27,7 +27,7 @@ export { MarkdownEquationInteractions, MarkdownEquationEditor } from './equation
 export { MarkdownFootnoteInteractions } from './footnoteInteractions'
 export { footnoteStatusExtension, buildFootnoteStatusDecorations } from './footnoteInteractions'
 export { MarkdownWikiLinkInteractions, insertWikiLinkAtCursor } from './wikiLinkTypeahead'
-export { MarkdownSlashMenu } from './slashMenu'
+export { MarkdownSlashMenu, MarkdownSideMenuController, SlashMenuBody, buildSlashMenuItems, type SlashItem } from './slashMenu'
 export { MarkdownUxPluginSet, MarkdownFindProviderMount } from './pluginSet'
 export {
   analyzeDrop,
@@ -93,6 +93,14 @@ export {
   type HeadingFoldAdapterInternal,
   type MarkdownHeadingFoldProps
 } from './headingFold'
+export {
+  buildHeadingFoldDecorations,
+  dispatchHeadingFoldProjection,
+  markdownHeadingFoldExtension,
+  mcHeadingFoldPluginKey,
+  type HeadingFoldPluginState,
+  type HeadingFoldProjection
+} from './headingFoldPmPlugin'
 export {
   MC_ANNOTATION_INTENT_EVENT,
   requestAnnotationFromSelection,
