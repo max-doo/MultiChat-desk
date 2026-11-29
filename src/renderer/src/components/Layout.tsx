@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAppStore, ProductMode, DisplayMode } from '../store/appStore'
 import { AppIcon } from './icons/AppIcon'
 
@@ -8,8 +8,8 @@ import { AppIcon } from './icons/AppIcon'
 const PRODUCT_MODE_LABELS: Partial<Record<ProductMode, { label: string; title: string }>> = {
   task_assignment: { label: '任务分配', title: '支持多个窗口选择同一个AI分配不同任务' },
   debate: { label: '辩论', title: '辩论模式：支持2个AI交互对抗' },
-  workbench: { label: '工作台', title: '工作台模式：本地 Markdown 知识库与 AI 深度协同' },
-  free_workbench: { label: '自由工作台', title: '自由工作台：AI、Agent、文件与网页自由组合的多窗格布局' }
+  workbench: { label: '知识库', title: '知识库：本地 Markdown 文档与 AI 深度协同' },
+  free_workbench: { label: '多面板', title: '多面板：AI、Agent、文件与网页自由组合的窗格布局' }
 }
 import {
   useWorkbenchStore,
@@ -160,8 +160,9 @@ function Layout({ children }: LayoutProps): JSX.Element {
   const isWorkbenchView = currentPage === 'main' && productMode === 'workbench'
   const hasWorkbenchRightPane = Boolean(rightPane || isAiSidebar2Open)
 
-  // 根据模式切换胶囊宽度 + 3 个操作按钮（设置、历史、收起左栏）动态计算左侧栏最小宽度与文字展开阈值
-  useEffect(() => {
+  // 根据模式切换胶囊宽度 + 3 个操作按钮（设置、历史、收起左栏）动态计算左侧栏最小宽度与文字展开阈值。
+  // useLayoutEffect 保证模式切换后首帧前完成测量，避免先按旧阈值闪一帧纯图标。
+  useLayoutEffect(() => {
     if (!isWorkbenchView) {
       setLeftPaneMinWidth(WORKBENCH_BASE_MIN_LEFT_WIDTH)
       return
@@ -170,10 +171,11 @@ function Layout({ children }: LayoutProps): JSX.Element {
     const updateLeftBounds = () => {
       const switcherWidth = modeSwitcherRef.current?.offsetWidth ?? 0
       if (switcherWidth <= 0) return
-      const horizontalPad = isMac ? 94 : 20 // pl-[86px]/pl-3 + pr-2
-      // 非 macOS：设置(28) + 历史(28) + 折叠(28) + 间距与最小拖拽留白 ≈ 108；macOS：左侧仅折叠按钮 ≈ 40
-      const iconOnlyButtonsWidth = isMac ? 40 : 108
-      const fullLabelButtonsWidth = isMac ? 40 : 162
+      const horizontalPad = isMac ? 94 : 24 // macOS pl-[86px]+pr-2；其他平台 pl-4+pr-2
+      // 非 macOS：设置/历史按钮 + 收起按钮 + 4px 最小拖拽留白 + 三段 gap-3。
+      // 图标态按钮总宽 60，展开文字态约 120；macOS 左侧无设置/历史，仅保留收起按钮。
+      const iconOnlyButtonsWidth = isMac ? 52 : 128
+      const fullLabelButtonsWidth = isMac ? 52 : 188
       setLeftPaneMinWidth(switcherWidth + horizontalPad + iconOnlyButtonsWidth)
       setLeftFullLabelsThreshold(Math.ceil(switcherWidth + horizontalPad + fullLabelButtonsWidth))
     }
@@ -391,7 +393,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
             type="button"
             title={item.title}
             onClick={() => void handleProductModeChange(item.key as ProductMode)}
-            className={`${isWorkbenchView ? 'px-2 py-1' : 'px-2.5 py-1'} rounded-md font-medium whitespace-nowrap transition-all duration-200 ${
+            className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-all duration-200 ${
               productMode === item.key
                 ? 'bg-white dark:bg-gray-800 text-primary shadow-xs'
                 : 'text-text-secondary hover:text-text-primary hover:bg-white/30'
@@ -476,8 +478,8 @@ function Layout({ children }: LayoutProps): JSX.Element {
             {!isLeftCollapsed ? (
               <>
                 <div
-                  className={`h-full shrink-0 flex items-center gap-1.5 pr-2 drag-region ${
-                    window.api.platform === 'darwin' ? 'pl-[86px]' : 'pl-3'
+                  className={`h-full shrink-0 flex items-center gap-3 pr-2 drag-region ${
+                    window.api.platform === 'darwin' ? 'pl-[86px]' : 'pl-4'
                   }`}
                   style={{ width: `${leftPaneWidth}px` }}
                 >
@@ -504,8 +506,8 @@ function Layout({ children }: LayoutProps): JSX.Element {
               </>
             ) : (
               <div
-                className={`h-full shrink-0 flex items-center gap-1.5 pr-1 drag-region ${
-                  window.api.platform === 'darwin' ? 'pl-[86px]' : 'pl-3'
+                className={`h-full shrink-0 flex items-center gap-3 pr-1 drag-region ${
+                  window.api.platform === 'darwin' ? 'pl-[86px]' : 'pl-4'
                 }`}
               >
                 {modeSwitcher}

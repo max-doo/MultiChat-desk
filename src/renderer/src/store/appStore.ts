@@ -161,7 +161,7 @@ export interface ProductModeConfig {
   hidden: ProductMode[]
 }
 
-// 默认顺序即新装用户的首发模式序：multi_ai 下线后自由工作台为旗舰默认模式，居首位
+// 默认顺序即新装用户的首发模式序：多面板居首，知识库次之
 export const ALL_PRODUCT_MODES: ProductMode[] = ['free_workbench', 'workbench', 'task_assignment', 'debate']
 
 export const DEFAULT_PRODUCT_MODE_CONFIG: ProductModeConfig = {
