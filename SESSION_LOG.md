@@ -2,6 +2,22 @@
 
 ## 2026-11-29
 
+### 23:12 | Codex
+
+- done: 导图面板绑定工作区菜单收尾：删除遗留的「仅全局库」行，首行改为默认知识库（home 图标），null 绑定=默认知识库语义；默认路径归一为 null 持久化；头部按钮未绑定时显示默认知识库名；布局内工作区列表过滤默认库重复行；相关代码注释更正为全局库=默认知识库
+- decision: null 绑定语义保留为默认知识库（仅懒自动跟随行为差异），不引入第三存储位置也不把 vaultPath 规范化迁移进持久化——渲染层归一处理存量布局即可
+- modified:
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/main/services/mindmapLibraryService.ts`
+  - `src/main/noteManager.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/shared/types/notes.ts`
+  - `src/shared/types/freeWorkbench.ts`
+  - `src/renderer/src/components/StandaloneMindmapPanel.tsx`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+  - `.memory/KNOWLEDGE.md`
+- lesson(promoted): eslint 插件 react-hooks 未配置时写 eslint-disable react-hooks/exhaustive-deps 注释反而会报 Definition for rule was not found 的 error——禁用注释前先确认插件在配置里存在；物理合并类重构后用户可见的菜单/标签残留概念比代码内部 vocabulary 更扎眼，收尾检查要优先扫用户可见文案
+
 ### 20:21 | Codex
 
 - done: 按两批修复拆分提交导图改动：快照并集合并修复永久僵局+错误横幅可关闭；来源chip平台名按URL host推导+会话来源应用内打开(openConversationInLayout)；最后提交记忆文档。工作区已净，验收过程产物(.codex-attachments/.tmp-acceptance-vault/cdp-e2e-results/probe脚本)未跟踪未提交
