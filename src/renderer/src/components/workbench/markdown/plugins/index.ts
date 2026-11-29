@@ -75,3 +75,27 @@ export {
   type FrontmatterChangedEventDetail,
   type InsertAnchor
 } from './insertReplyLogic'
+export { MarkdownTableInteractions, MarkdownTableActionMenu, MarkdownTableCellResizer } from './tableActions'
+export {
+  applyTableAction,
+  resizeTableColumn,
+  setTableColumnWidthAt,
+  readColumnWidthsAt,
+  MIN_COLUMN_WIDTH,
+  type TableAction
+} from './tableLogic'
+export { MarkdownFloatingToolbar, type MarkdownFloatingToolbarProps } from './floatingToolbar'
+export {
+  MarkdownHeadingFoldInteractions,
+  createHeadingFoldAdapter,
+  markdownHeadingFoldAdapter,
+  type HeadingFoldAdapter,
+  type HeadingFoldAdapterInternal,
+  type MarkdownHeadingFoldProps
+} from './headingFold'
+export {
+  MC_ANNOTATION_INTENT_EVENT,
+  requestAnnotationFromSelection,
+  shouldShowFloatingToolbar,
+  computeFloatingToolbarPosition
+} from './floatingToolbarLogic'

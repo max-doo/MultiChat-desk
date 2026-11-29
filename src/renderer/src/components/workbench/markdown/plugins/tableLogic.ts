@@ -28,6 +28,7 @@ interface PmNodeLike {
   nodeSize: number
   content: { size: number }
   descendants(cb: (node: PmNodeLike, pos: number) => boolean | void): void
+  nodeAt(pos: number): PmNodeLike | null
 }
 
 interface PmDocLike extends PmNodeLike {
@@ -227,68 +228,78 @@ function tableColumnCount(state: PmStateLike, tablePos: number): number {
 export const MIN_COLUMN_WIDTH = 92
 
 /**
- * 调整列宽：写第一行各 cell 的 colwidth attr（BN columnWidths 的存储真相）。
- * 只改指定列，其余列原样保留；最小宽度 MIN_COLUMN_WIDTH（对齐原版）。
- * 返回是否实际派发（不在表格内/无第一行时 false）。
+ * 把指定列的绝对宽度写入该列所有行的 cell colwidth（一次事务）。
+ *
+ * 实证依据（prosemirror-tables 1.8.5 源码裁定）：TableMap 的 canonical colwidth
+ * 计数要求一列在各行的宽度一致（行数计数未满视为 badWidths），tableEditing 的
+ * appendTransaction fixTables 会把少数派 colwidth 归一回 canonical——单行写必然
+ * 触发跨行归一竞态。因此必须仿 prosemirror-tables 自带 updateColumnWidth：
+ * 同一事务对整列（跳过 rowspan 延续格）写同一宽度，canonical 无冲突即不归一。
+ *
+ * 位置算术实证：TableMap.map 的 pos 相对 table 内容起点计数（首 cell 为 1），
+ * 文档绝对位置 = tablePos + pos + 1——与 prosemirror-tables 内部 start+pos 算术
+ * 自洽（start(-1) 恰为 tablePos+1）。
+ *
+ * 返回是否实际派发（不在表格内/列不存在/宽度已相等时 false）。
  */
-export function resizeTableColumn(editor: BlockNoteEditor, columnIndex: number, widthDelta: number): boolean {
+export function setTableColumnWidth(editor: BlockNoteEditor, columnIndex: number, width: number): boolean {
   const state = readState(editor)
   const ctx = findTableContext(state)
   if (!ctx) return false
-  const tableNode = state.doc.nodeAt(ctx.tablePos) as PmNodeLike | null
+  return setTableColumnWidthAt(editor, ctx.tablePos, columnIndex, width)
+}
+
+/**
+ * 按 tablePos 直写列宽（不依赖选区）——列宽拖拽落点写入路径：拖拽不移动光标，
+ * 需要绕开 findTableContext 的选区推导。其余语义与 setTableColumnWidth 一致。
+ */
+export function setTableColumnWidthAt(
+  editor: BlockNoteEditor,
+  tablePos: number,
+  columnIndex: number,
+  width: number
+): boolean {
+  const state = readState(editor)
+  const tableNode = state.doc.nodeAt(tablePos) as PmNodeLike | null
   if (!tableNode || tableNode.type.name !== 'table') return false
   const map = TableMap.get(tableNode as never)
   if (columnIndex < 0 || columnIndex >= map.width) return false
+  const clamped = Math.max(MIN_COLUMN_WIDTH, width)
 
-  // 第一行各 cell 的 colwidth 即列宽源（BN nodeToBlock 实证：只读第一行）
-  // 注意：node.descendants 的 pos 是**节点内相对位置**（prosemirror-model 实证），
-  // 文档绝对位置 = tablePos + 相对位置（prosemirror-tables 的 TableMap 同口径）。
-  const firstRowCells: { pos: number; node: PmNodeLike }[] = []
-  let insideFirstRow = false
-  tableNode.descendants((node, pos) => {
-    if (!insideFirstRow && node.type.name === 'tableRow') {
-      insideFirstRow = true
-      return true
-    }
-    if (insideFirstRow && (node.type.name === 'tableCell' || node.type.name === 'tableHeader')) {
-      firstRowCells.push({ pos: ctx.tablePos + pos, node })
-      return false
-    }
-    return insideFirstRow
-  })
-
-  if (firstRowCells.length === 0) return false
-  // 列索引 → 第一行 cell 序号：无合并单元格时 1:1；有合并时按 colspan 累加映射
-  let targetCell: { pos: number; node: PmNodeLike } | null = null
-  let colCursor = 0
-  for (const cell of firstRowCells) {
-    const colspan = typeof cell.node.attrs.colspan === 'number' ? (cell.node.attrs.colspan as number) : 1
-    if (columnIndex >= colCursor && columnIndex < colCursor + colspan) {
-      targetCell = cell
-      break
-    }
-    colCursor += colspan
+  const tr = state.tr
+  let touched = false
+  for (let row = 0; row < map.height; row++) {
+    const mapIndex = row * map.width + columnIndex
+    // rowspan 延续格：map 位置与上一行相同 → 该列宽由起始格携带，跳过
+    if (row > 0 && map.map[mapIndex] === map.map[mapIndex - map.width]) continue
+    const relPos = map.map[mapIndex]
+    const cell = tableNode.nodeAt(relPos)
+    if (!cell) continue
+    const colspan = typeof cell.attrs.colspan === 'number' ? (cell.attrs.colspan as number) : 1
+    const existing = Array.isArray(cell.attrs.colwidth) ? (cell.attrs.colwidth as (number | null)[]) : null
+    const colStart = map.colCount(relPos)
+    const index = colspan === 1 ? 0 : columnIndex - colStart
+    if (index < 0 || index >= colspan) continue
+    if (existing && existing[index] === clamped) continue
+    const next: (number | null)[] = existing ? existing.slice() : Array(colspan).fill(0)
+    next[index] = clamped
+    tr.setNodeMarkup(tablePos + relPos + 1, undefined, { ...cell.attrs, colwidth: next })
+    touched = true
   }
-  if (!targetCell) return false
-
-  const colspan = typeof targetCell.node.attrs.colspan === 'number' ? (targetCell.node.attrs.colspan as number) : 1
-  const current = Array.isArray(targetCell.node.attrs.colwidth)
-    ? (targetCell.node.attrs.colwidth as (number | null)[])
-    : Array(colspan).fill(null)
-  const widths: (number | null)[] = []
-  for (let i = 0; i < colspan; i++) {
-    widths.push(current[i] ?? null)
-  }
-  const localIndex = Math.max(0, columnIndex - colCursor)
-  const baseWidth = widths[localIndex] ?? MIN_COLUMN_WIDTH
-  widths[localIndex] = Math.max(MIN_COLUMN_WIDTH, baseWidth + widthDelta)
-
-  const tr = state.tr.setNodeMarkup(targetCell.pos, undefined, {
-    ...targetCell.node.attrs,
-    colwidth: widths
-  })
+  if (!touched) return false
   readView(editor).dispatch(tr as never)
   return true
+}
+
+/**
+ * 按 delta 调整列宽：读当前列宽（首行 cell，缺省按 MIN_COLUMN_WIDTH）加 delta 后
+ * 走 setTableColumnWidth 全列写入。
+ */
+export function resizeTableColumn(editor: BlockNoteEditor, columnIndex: number, widthDelta: number): boolean {
+  const current = readColumnWidths(editor)
+  if (!current) return false
+  const base = current[columnIndex] ?? MIN_COLUMN_WIDTH
+  return setTableColumnWidth(editor, columnIndex, base + widthDelta)
 }
 
 /** 当前列宽读数（第一行 cell colwidth 摊平；undefined 列按 null 读） */
@@ -296,7 +307,12 @@ export function readColumnWidths(editor: BlockNoteEditor): (number | null)[] | n
   const state = readState(editor)
   const ctx = findTableContext(state)
   if (!ctx) return null
-  const tableNode = state.doc.nodeAt(ctx.tablePos) as PmNodeLike | null
+  return readColumnWidthsAt(state, ctx.tablePos)
+}
+
+/** 按 tablePos 直读列宽（不依赖选区）——拖拽路径与 resizeTableColumn 共用 */
+export function readColumnWidthsAt(state: PmStateLike, tablePos: number): (number | null)[] | null {
+  const tableNode = state.doc.nodeAt(tablePos) as PmNodeLike | null
   if (!tableNode) return null
   const widths: (number | null)[] = []
   let insideFirstRow = false

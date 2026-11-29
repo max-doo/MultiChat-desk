@@ -19,6 +19,7 @@
 
 import { blockToNode, type BlockNoteEditor } from '@blocknote/core'
 import { undoDepth, redoDepth } from '@tiptap/pm/history'
+import { TextSelection } from '@tiptap/pm/state'
 import { bnBlockToIr, generateBnBlockId, irBlocksToBnJson, type BnJsonBlock } from '../core/irBlockNote'
 import { parseMarkdownToIr } from '../core/irParse'
 import type { IrInline } from '../core/irTypes'
@@ -679,8 +680,9 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
   getSelection(): FacadeSelection | null {
     const state = internals(this.editor).state
     const sel = state.selection
-    const ctorName = sel.constructor?.name ?? ''
-    if (ctorName !== 'TextSelection') {
+    // 不能用 ctor 名字比对：tiptap 的 PM 封装链下 TextSelection 的构造器名是
+    // `_TextSelection`（dev 实证），minify 后更不可靠——instanceof 走身份判定
+    if (!(sel instanceof TextSelection)) {
       return null
     }
     const anchor = this.cursorAtPmPos(sel.anchor)

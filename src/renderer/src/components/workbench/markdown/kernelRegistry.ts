@@ -46,6 +46,9 @@ function notify(key: MarkdownKernelScopeKey): void {
   listenersByKey.get(key)?.forEach((listener) => listener())
 }
 
+// —— DEV 调试辅助：装配侧 bind/unbind 同步最新快照引用（仅验收用，不参与生产逻辑） ——
+let debugLatestSnapshot: ActiveMarkdownKernel | null = null
+
 /** 装配侧（MarkdownEditor）绑定 */
 export function bindActiveMarkdownKernel(
   key: MarkdownKernelScopeKey,
@@ -53,6 +56,7 @@ export function bindActiveMarkdownKernel(
   facade: MarkdownEditorFacade
 ): void {
   entries.set(key, { editor, facade, snapshot: { editor, facade } })
+  debugLatestSnapshot = entries.get(key)?.snapshot ?? null
   notify(key)
 }
 
@@ -61,6 +65,7 @@ export function unbindActiveMarkdownKernel(key: MarkdownKernelScopeKey, editor: 
   const entry = entries.get(key)
   if (!entry || entry.editor !== editor) return
   entries.delete(key)
+  debugLatestSnapshot = null
   notify(key)
 }
 
@@ -86,4 +91,21 @@ export function getActiveMarkdownBnEditor(key: MarkdownKernelScopeKey): BlockNot
 /** 活动编辑器门面（w6 契约）；未挂载时返回 null */
 export function getActiveMarkdownEditorFacade(key: MarkdownKernelScopeKey): MarkdownEditorFacade | null {
   return entries.get(key)?.facade ?? null
+}
+
+// 开发态调试/验收钩子：CDP 行为验证必须经由应用真实加载路径暴露的同一实例
+// （vite 下裸 import() 拿到的是幻影模块副本，与 workbenchStore 的既有钩子同一模式）。
+// import.meta.env.DEV 在生产构建被静态替换为 false，分支被 tree-shake 剔除。
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  const win = window as unknown as {
+    __markdownKernel?: {
+      getSnapshot: typeof getActiveMarkdownKernelSnapshot
+      getAnySnapshot: () => ActiveMarkdownKernel | null
+    }
+  }
+  win.__markdownKernel = {
+    getSnapshot: getActiveMarkdownKernelSnapshot,
+    /** CDP 调试用：WeakMap 不可枚举，返回首个活绑定的快照（单编辑器场景唯一解） */
+    getAnySnapshot: (): ActiveMarkdownKernel | null => debugLatestSnapshot
+  }
 }

@@ -28,12 +28,17 @@ import {
   footnoteStatusExtension,
   markdownCodeHighlightExtension,
   markdownInputRulesExtension,
+  MC_ANNOTATION_INTENT_EVENT,
+  type HeadingFoldAdapterInternal,
   type PasteHostContext
 } from './plugins'
 import {
-  createMarkdownEditorFacade
+  createMarkdownEditorFacade,
+  type MarkdownEditorFacade
 } from './api/editorFacade'
 import { extractMarkdownEnvelope, joinMarkdownEnvelope, type MarkdownEnvelope } from './core/envelope'
+import { filterPendingInsertBlocks } from './plugins/insertReplyLogic'
+import { registerMarkdownSyncBridge } from './plugins/insertReply'
 import { createFidelitySession, assembleIncrementalMarkdown, type FidelitySession } from './core/fidelityEngine'
 import { parseMarkdownToIr } from './core/irParse'
 import { serializeIrBlock } from './core/irSerialize'
@@ -111,7 +116,7 @@ interface SyncState {
 }
 
 function snapshotDoc(document: readonly unknown[]): BnJsonBlock[] {
-  return JSON.parse(JSON.stringify(document)) as BnJsonBlock[]
+  return filterPendingInsertBlocks(JSON.parse(JSON.stringify(document)) as BnJsonBlock[])
 }
 
 function isEmptyParagraphBlock(block: BnJsonBlock): boolean {
@@ -147,7 +152,14 @@ function replaceDocumentBlocks(
   })
 }
 
-export default function MarkdownEditor(): React.JSX.Element {
+export interface MarkdownEditorProps {
+  /** 浮动锚元素（article 容器）：浮动工具栏/表格菜单/折叠按钮的定位参照与 portal 锚 */
+  anchorElem?: HTMLElement | null
+  /** 标题折叠适配器（per-pane 实例，外壳创建并与 MinimalToc 共享） */
+  foldAdapter?: HeadingFoldAdapterInternal
+}
+
+export default function MarkdownEditor({ anchorElem = null, foldAdapter }: MarkdownEditorProps = {}): React.JSX.Element {
   const wbStoreApi = useWorkbenchPaneStoreApi()
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
@@ -375,11 +387,16 @@ export default function MarkdownEditor(): React.JSX.Element {
     editor.isEditable = !activeFileReadOnly
   }, [editor, activeFileReadOnly])
 
-  // —— 装配缝：门面挂载 + 批注桥 + 活动编辑器换绑 ——
+  // —— 装配缝：门面（memo 共享——装配缝与 UX 插件族共用同一实例，pane store 惰性取值） ——
+  const facade = useMemo<MarkdownEditorFacade>(
+    () =>
+      createMarkdownEditorFacade(editor, {
+        getMarkdownSource: () => wbStoreApi.getState().activeFileContent ?? ''
+      }),
+    [editor, wbStoreApi]
+  )
+
   useEffect(() => {
-    const facade = createMarkdownEditorFacade(editor, {
-      getMarkdownSource: () => wbStoreApi.getState().activeFileContent ?? ''
-    })
     // 批注桥（挂接清单 §9.3）：随编辑器生命周期实例化/销毁；
     // flush 注册与点击命中委托在桥内自闭环（§9.5/§9.7），UI intent 经总线转发 AnnotationUiHost
     const bridge = createAnnotationBridge({
@@ -392,12 +409,34 @@ export default function MarkdownEditor(): React.JSX.Element {
     annotationBridgeRef.current = bridge
     // pane 分键绑定：wbStoreApi 对象即 pane 身份（legacy 路径为 legacy store api）
     bindActiveMarkdownKernel(wbStoreApi, editor, facade)
+    // 同步桥注册：frontmatter 事件桥与 insert-reply 的 envelope 通路
+    // getEnvelope 惰性解引用——文件切换重建 envelope 后桥自动指向新信封
+    registerMarkdownSyncBridge({
+      getEnvelope: () => syncStateRef.current?.envelope ?? null,
+      getLastSyncedContent: () => lastSyncedContentRef.current,
+      setLastSyncedContent: (content) => { lastSyncedContentRef.current = content }
+    })
     return () => {
       bridge.dispose()
       annotationBridgeRef.current = null
       unbindActiveMarkdownKernel(wbStoreApi, editor)
+      registerMarkdownSyncBridge(null)
     }
-  }, [editor, wbStoreApi])
+  }, [editor, wbStoreApi, facade])
+
+  // —— 批注创建 intent 通道（§9 契约）：浮动工具栏「标注」按钮派发 cancelable DOM 事件，
+  // 在 mc-bn-root 上以 capture 监听——事件不带 bubbles（对齐同仓 MC_LINK_EDIT_EVENT 契约），
+  // capture 通道沿捕获路径下行必达根容器；成功创建后 preventDefault 标记已处理 ——
+  useEffect(() => {
+    const root = annotationAnchorRef.current
+    if (!root) return
+    const onIntent = (event: Event): void => {
+      const id = annotationBridgeRef.current?.createAnnotationFromSelection()
+      if (id) event.preventDefault()
+    }
+    root.addEventListener(MC_ANNOTATION_INTENT_EVENT, onIntent, true)
+    return () => root.removeEventListener(MC_ANNOTATION_INTENT_EVENT, onIntent, true)
+  }, [editor])
 
   // 稳定访问器：内联 lambda 会让宿主 effect 每渲染重订阅（同步链 250ms 写回即触发）
   const getAnnotationBridge = useCallback(() => annotationBridgeRef.current, [])
@@ -427,7 +466,12 @@ export default function MarkdownEditor(): React.JSX.Element {
         emojiPicker={false}
         comments={false}
       >
-        <MarkdownUxPluginSet pasteContext={getPasteContext} />
+        <MarkdownUxPluginSet
+          pasteContext={getPasteContext}
+          anchorElem={anchorElem}
+          facade={facade}
+          foldAdapter={foldAdapter}
+        />
       </BlockNoteViewRaw>
     </div>
   )

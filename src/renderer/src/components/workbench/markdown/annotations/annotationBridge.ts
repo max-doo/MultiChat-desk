@@ -24,6 +24,7 @@ import type {
 import { buildAnchorAt, compactWithOffsets } from '../../../../../../shared/utils/annotationAnchors'
 import { readConversationSource } from '../../../../../../shared/utils/conversationSource'
 import { buildAnnotationTextModel, type AnnotationTextModel, type PmDocLike } from './pmTextModel'
+import { TextSelection } from '@tiptap/pm/state'
 import {
   getAnnotationPluginState,
   setAnnotationActionOnTr,
@@ -581,8 +582,8 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
   const captureSelectionAnchor = (): CapturedSelection | null | 'excluded' => {
     const state = pmState(editor)
     const sel = state.selection
-    const ctorName = sel.constructor?.name ?? ''
-    if (ctorName !== 'TextSelection' || sel.empty) return null
+    // instanceof 而非 ctor 名字比对（tiptap 封装链下名字是 `_TextSelection`，见 editorFacade 同注）
+    if (!(sel instanceof TextSelection) || sel.empty) return null
     const model = currentModel()
     if (!model) return null
     const fromPos = Math.min(sel.anchor, sel.head)

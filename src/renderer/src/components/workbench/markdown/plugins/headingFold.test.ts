@@ -16,7 +16,7 @@ import {
   unfoldAncestorsOf,
   clearRememberedHeadingFolds,
   type FoldBlockDescriptor
-} from './headingFold'
+} from './headingFoldLogic'
 
 function h(key: string, level: number, text = ''): FoldBlockDescriptor {
   return { key, level, text }

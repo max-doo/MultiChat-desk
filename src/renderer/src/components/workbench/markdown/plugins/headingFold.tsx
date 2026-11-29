@@ -51,7 +51,7 @@ import {
   WORKBENCH_HEADING_FOLD_CHANGED_EVENT,
   type FoldBlockDescriptor,
   type HeadingFoldLayout
-} from './headingFold'
+} from './headingFoldLogic'
 
 // —————————————————————————————— 折叠适配器（MinimalToc 的 TocFoldAdapter 结构契约） ——————————————————————————————
 
@@ -120,7 +120,7 @@ export function createHeadingFoldAdapter(): HeadingFoldAdapter {
   return adapter
 }
 
-type HeadingFoldAdapterInternal = HeadingFoldAdapter & {
+export type HeadingFoldAdapterInternal = HeadingFoldAdapter & {
   __attach(ctrl: FoldController): void
   __detach(ctrl: FoldController): void
   __notify(): void

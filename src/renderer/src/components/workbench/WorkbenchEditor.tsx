@@ -20,7 +20,11 @@ import WorkbenchPptxPreview from './WorkbenchPptxPreview'
 import WorkbenchDocxCard from './WorkbenchDocxCard'
 import WorkbenchStatusPill from './WorkbenchStatusPill'
 import WorkbenchFindReplaceBar from './WorkbenchFindReplaceBar'
-import { revealRangeInMarkdownEditor } from './markdown/plugins'
+import {
+  createHeadingFoldAdapter,
+  revealRangeInMarkdownEditor,
+  type HeadingFoldAdapterInternal
+} from './markdown/plugins'
 import {
   getActiveMarkdownKernelSnapshot,
   subscribeActiveMarkdownKernel
@@ -39,13 +43,12 @@ import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
  * 滚动恢复 / 主题与宽度 / frontmatter 桥接。markdown 富文本内核已从 LexicalComposer
  * 切换为 markdown/MarkdownEditor（BlockNote/TipTap 内核，同步链语义等价复刻）。
  *
- * 留位占位清单（后续波次接线，Lexical 原文件保留在磁盘未删）：
- * - WorkbenchToolbar：Lexical 深耦合，本轮不重写；wysiwyg/source 模式切换是外壳
- *   核心路径，已用下方最小占位段落按钮承载，其余格式命令/主题宽度下拉属工具栏重写范围。
- * - WorkbenchAnnotationPlugin（w8 Decoration 方案在途，挂载点在 markdown/annotations）。
- * - WorkbenchMarginNotes / WorkbenchGitGutterPlugin / WorkbenchMinimalToc。
- * - WorkbenchFloatingToolbarPlugin / WorkbenchHeadingFoldPlugin。
- * - WorkbenchTableActionMenuPlugin / WorkbenchTableCellResizerPlugin / WorkbenchSelectionMenuPlugin。
+ * 已挂接（Lexical 原文件保留在磁盘待清理）：
+ * - 工具栏 / GitGutter / SelectionMenuBridge / MinimalToc（w8 消费方三件）
+ * - 浮动工具栏 / 表格操作菜单与列宽拖拽 / 标题折叠（w2 第三阶段，经 floatingAnchorElem
+ *   与 per-pane foldAdapter 接线，对齐原版 anchorElem 契约）
+ * - 批注桥与 intent 通道（markdown/annotations，Decoration 方案）
+ * 遗留：WorkbenchMarginNotes 旁注栏（760+ 行 Lexical 深耦合，独立迁移波次）。
  */
 
 const selectFrontmatterSlice = (state: { activeFileContent: string }): string | null =>
@@ -141,6 +144,15 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
   const sourceEditorRef = useRef<WorkbenchSourceEditorHandle>(null)
   const [findOpen, setFindOpen] = useState(false)
   const [findReplaceFocus, setFindReplaceFocus] = useState(false)
+  // 浮动锚元素（article 容器）——对齐 Lexical 原版 floatingAnchorElem 契约：
+  // 浮动工具栏/表格菜单/标题折叠按钮的定位参照与 portal 锚，回调 ref state 化捕获
+  const [floatingAnchorElem, setFloatingAnchorElem] = useState<HTMLDivElement | null>(null)
+  // 标题折叠适配器 per-pane 实例：MarkdownHeadingFoldInteractions 挂载后接管，
+  // MinimalToc 经同一实例联动（模块单例会在多 pane 并存时跨 pane 串绑）
+  const headingFoldAdapter = useMemo(
+    () => createHeadingFoldAdapter() as HeadingFoldAdapterInternal,
+    []
+  )
 
   // 活动 markdown 内核（editor+facade 成对换绑）：文件切换重建编辑器时 state 化跟随。
   // 未挂载（首帧/源码模式/非 markdown 文件）为 null——消费方整组不渲染。
@@ -442,9 +454,9 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
           ref={stageRef}
           className="relative w-full min-h-full px-6 pt-6 pb-20"
         >
-          {/* stageRef 保留为 MarginNotes/GitGutter 波次的定位锚；浮动 anchor 的
-              state 化捕获（原 floatingAnchorElem）随浮动工具栏波次一并接线 */}
+          {/* stageRef：GitGutter 定位锚在用；MarginNotes 迁移波次沿用 */}
           <div
+            ref={setFloatingAnchorElem}
             data-workbench-article="true"
             className={`relative mx-auto w-full min-w-0 px-[84px] ${
               contentWidth === 'narrow'
@@ -464,7 +476,7 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
 
             {/* markdown 富文本内核（BlockNote/TipTap）：载入/同步/保真链全在内部，
                 占位提示由内核块级 placeholder 承载 */}
-            <MarkdownEditor />
+            <MarkdownEditor anchorElem={floatingAnchorElem} foldAdapter={headingFoldAdapter} />
           </div>
 
           {/* MarginNotes 旁注栏：依赖分析结论——原版 760+ 行 Lexical 深耦合（dom 测量/
@@ -483,6 +495,7 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
           scrollContainerRef={wysiwygScrollRef}
           editor={markdownKernel.editor}
           facade={markdownKernel.facade}
+          foldAdapter={headingFoldAdapter}
         />
       )}
 

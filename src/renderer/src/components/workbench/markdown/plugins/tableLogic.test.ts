@@ -240,4 +240,19 @@ describe('列宽视觉态', () => {
     enablePlugins(editor)
     expect(resizeTableColumn(editor, 0, 50)).toBe(false)
   })
+
+  it('列宽写入反映到 BN json content.columnWidths（diff 归一裁决点的实证）', () => {
+    const editor = createEditorWithTable()
+    selectTextInCell(editor, 'a1')
+    // 初始：从 markdown 导入的表格无 columnWidths 键（或全 null）——序列化无列宽语义
+    const before = tableBlock(editor)!.content.columnWidths
+    if (before !== undefined) {
+      expect((before as (number | null)[]).every((w) => w == null)).toBe(true)
+    }
+    expect(resizeTableColumn(editor, 0, 50)).toBe(true)
+    const after = tableBlock(editor)!.content.columnWidths as (number | null)[] | undefined
+    expect(after).toBeDefined()
+    expect(after![0]).toBe(MIN_COLUMN_WIDTH + 50)
+    expect(after![1] ?? null).toBeNull()
+  })
 })

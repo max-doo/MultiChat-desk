@@ -178,9 +178,22 @@ export function diffBnTopLevel(
 
 function stripId(block: BnJsonBlock): BnJsonBlock {
   // id 不参与内容比对（重复 id 场景下位置移动不应判 dirty）
-  if (block.id === undefined) return block
+  if (block.id === undefined) return stripTableColumnWidths(block)
   const { id: _id, ...rest } = block
-  return rest
+  return stripTableColumnWidths(rest as BnJsonBlock)
+}
+
+/**
+ * columnWidths 是纯视觉态（不写回 markdown，序列化无对应语义）——
+ * 拖列宽产生的 columnWidths 键不该让块判 dirty，否则每拖一次都是无谓的
+ * 冗余序列化与 undo-baseline 噪音（对齐 Lexical 时代 table-resize tag 豁免语义）。
+ */
+function stripTableColumnWidths(block: BnJsonBlock): BnJsonBlock {
+  if (block.type !== 'table' || typeof block.content !== 'object' || block.content === null) return block
+  const content = block.content as Record<string, unknown>
+  if (!('columnWidths' in content)) return block
+  const { columnWidths: _cw, ...rest } = content
+  return { ...block, content: rest } as BnJsonBlock
 }
 
 // —————————————————————————————— 行内转换：IR → BN ——————————————————————————————

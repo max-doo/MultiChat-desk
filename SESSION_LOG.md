@@ -2,6 +2,25 @@
 
 ## 2026-11-29
 
+### 18:05 | Codex
+
+- done: markdown 迁移主控收尾：w2 三件套挂接（floatingAnchorElem+per-pane foldAdapter 复刻 Lexical 契约）、barrel 导出补全、headingFold.ts/.tsx 重名遮蔽修复（改名 headingFoldLogic）、§A/§B 挂接、mc:annotation-intent 捕获监听接线
+- context: Lexical→TipTap 迁移收尾挂接期
+- modified:
+  - `markdown/plugins/index.ts;markdown/plugins/pluginSet.tsx;markdown/plugins/headingFold.tsx;markdown/plugins/headingFoldLogic.ts(renamed);markdown/plugins/headingFold.test.ts;markdown/MarkdownEditor.tsx;markdown/kernelRegistry.ts;markdown/api/editorFacade.ts;markdown/annotations/annotationBridge.ts;workbench/WorkbenchEditor.tsx;markdown/core/irBlockNote.ts`
+- lesson: tiptap 封装链下 TextSelection 构造器名是 _TextSelection——禁止用 constructor.name 比对判别 PM 选区类型，必须 instanceof 且从 @tiptap/pm/state 导入（dev CDP 实证浮出，生产 minify 必炸）；CustomEvent 默认不冒泡，跨层级 DOM 事件监听要么 bubbles:true 要么 capture 监听
+
+### 17:17 | Codex
+
+- done: w2_ser 第三阶段完成：表格交互 tableActions（操作菜单七项+列宽拖拽）+ tableLogic 列宽修复。修复 resizeTableColumn 列宽跨行归一竞态：TableMap canonical colwidth 计数要求整列一致，fixTables appendTransaction 会把单行写入归一——改写为仿 prosemirror-tables updateColumnWidth 的一次事务全列写入（setTableColumnWidth/At + readColumnWidthsAt）。tableActions.tsx 含 MarkdownTableActionMenu（选区进 cell 右上角 ∨ 按钮，菜单七项，CellSelection 多选禁用+N 行列计数文案）与 MarkdownTableCellResizer（右缘 16px 热区、蓝色指示条、落点一次写入、首拖 DOM 测量基线；BN 自带 columnResizing 5px 手柄被热区条刻意遮蔽）。BN TableView NodeView 实证自动刷新 colgroup 无需手动 DOM patch。行高拖拽不迁移（PM 无语义+清单未列）。验证：vitest 863/863 绿（36 文件）、tsc 零错误、eslint 零警告
+- added:
+  - `src/renderer/src/components/workbench/markdown/plugins/tableActions.tsx（菜单+列宽拖拽+组合件）`
+  - `src/renderer/src/components/workbench/markdown/plugins/tableActions.test.ts（7 测试：resolveCellTarget/computeSelectionCounts）`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/tableLogic.ts（resize 重写为全列写+setTableColumnWidthAt/readColumnWidthsAt）`
+  - `src/renderer/src/components/workbench/markdown/plugins/tableLogic.test.ts（+columnWidths BN json 实证测试，共 15）`
+- lesson: prosemirror-tables 的 fixTables appendTransaction 按 TableMap canonical colwidth 归一列宽：单行写 colwidth 必然被回改——列宽操作必须一次事务写整列（跳过 rowspan 延续格）；TableMap.map 的 pos 相对 table 内容起点，文档绝对位置=tablePos+pos+1；CellSelection 的 anchorCell 位置在 cell 节点之前（深度链无 cell 祖先），cellPos 即锚点 pos；BN 0.57 表格自带 columnResizing(cellMinWidth 35)+tableEditing PM 插件，TableView 基类 NodeView 的 update 自动刷 colgroup
+
 ### 16:42 | Codex
 
 - done: w7 第三阶段修复：pendingInsert confirm/cancel 按钮静默失效根因修复——w5 pendingBar 按钮派发的 detail.blockId 是 bar 自身块 id，controller 原只与容器 id 比对导致永不匹配；findTopLevelPendingContainers 扩展扫描容器内层 blockGroup 报告 barId，confirm/cancel 双 id 契约匹配；补 4 条 headless 测试（bar-id confirm/cancel、容器 id 兼容、未知 id no-op）；CDP 实机验收 7/7 全过（真实鼠标点击路径 confirm-unwrap/cancel-delete 生效）
