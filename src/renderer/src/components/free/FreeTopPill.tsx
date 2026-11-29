@@ -13,6 +13,7 @@ import {
 import type { FreeLayoutTemplate } from '../../../../shared/types/freeWorkbench'
 import {
   computePresetDirty,
+  selectOrderedPanes,
   useFreeWorkbenchStore
 } from '../../store/freeWorkbenchStore'
 import { AppIcon } from '../icons/AppIcon'
@@ -64,14 +65,12 @@ function FreeTopPillInner(): JSX.Element | null {
   const unifiedBarVisible = useFreeWorkbenchStore((s) => s.unifiedBarVisible)
   const presets = useFreeWorkbenchStore((s) => s.presets)
   const activePresetId = useFreeWorkbenchStore((s) => s.activePresetId)
-  const hoveredPaneId = useFreeWorkbenchStore((s) => s.hoveredPaneId)
 
   const [popover, setPopover] = useState<PillPopover>(null)
   const [managerPinned, setManagerPinned] = useState(false)
   const [creatingLayout, setCreatingLayout] = useState(false)
   const [newLayoutName, setNewLayoutName] = useState('')
   const [newLayoutTemplate, setNewLayoutTemplate] = useState<FreeLayoutTemplate>('two_cols')
-  const [newLayoutShowBar, setNewLayoutShowBar] = useState(true)
   const [renamingPresetId, setRenamingPresetId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
 
@@ -98,6 +97,12 @@ function FreeTopPillInner(): JSX.Element | null {
     [activePreset, layout, panes, unifiedBarVisible]
   )
   const paneCount = countPanes(layout)
+  // 统一发送栏的实际可用条件：布局内网页 AI 面板 ≥ 2（与 FreeUnifiedBar 显隐契约一致）；
+  // 不满足时设置项整行隐藏，避免出现永远无法生效的配置。
+  const aiPaneCount = useMemo(
+    () => selectOrderedPanes({ layout, panes }).filter((p) => p.type === 'ai').length,
+    [layout, panes]
+  )
 
   const thumbRects = useMemo(
     () => (layout ? computeLayoutRects(layout, 100, 100, FREE_THUMB_GAP).panes : []),
@@ -214,11 +219,7 @@ function FreeTopPillInner(): JSX.Element | null {
                 width: `${rect.w}%`,
                 height: `${rect.h}%`
               }}
-              className={`absolute rounded-[2px] transition-colors ${
-                hoveredPaneId === rect.paneId
-                  ? 'bg-primary border border-primary'
-                  : 'bg-white/95 border border-slate-500/60'
-              }`}
+              className="absolute rounded-[2px] bg-white/95 border border-slate-500/60"
             />
           ))}
         </div>
@@ -303,7 +304,7 @@ function FreeTopPillInner(): JSX.Element | null {
                     if (e.key === 'Enter') {
                       useFreeWorkbenchStore
                         .getState()
-                        .createPresetFromTemplate(newLayoutName, newLayoutTemplate, newLayoutShowBar)
+                        .createPresetFromTemplate(newLayoutName, newLayoutTemplate, unifiedBarVisible)
                       setNewLayoutName('')
                       closePopover()
                     }
@@ -354,21 +355,12 @@ function FreeTopPillInner(): JSX.Element | null {
                     )
                   })}
                 </div>
-                <label className="px-1 py-1 rounded-lg hover:bg-black/[0.03] flex items-center justify-between cursor-pointer">
-                  <span className="text-caption text-gray-700">显示底部统一发送栏</span>
-                  <input
-                    type="checkbox"
-                    checked={newLayoutShowBar}
-                    onChange={(e) => setNewLayoutShowBar(e.target.checked)}
-                    className="rounded accent-primary"
-                  />
-                </label>
                 <button
                   type="button"
                   onClick={() => {
                     useFreeWorkbenchStore
                       .getState()
-                      .createPresetFromTemplate(newLayoutName, newLayoutTemplate, newLayoutShowBar)
+                      .createPresetFromTemplate(newLayoutName, newLayoutTemplate, unifiedBarVisible)
                     setNewLayoutName('')
                     closePopover()
                   }}
@@ -473,17 +465,19 @@ function FreeTopPillInner(): JSX.Element | null {
                 </div>
 
                 <div className="border-t border-black/[0.06] mt-1.5 pt-2 space-y-1.5">
-                  <label className="px-2 py-1 rounded-lg hover:bg-black/[0.04] flex items-center justify-between cursor-pointer">
-                    <span className="text-caption text-gray-700">显示底部统一发送栏</span>
-                    <input
-                      type="checkbox"
-                      checked={unifiedBarVisible}
-                      onChange={(e) =>
-                        useFreeWorkbenchStore.getState().setUnifiedBarVisible(e.target.checked)
-                      }
-                      className="rounded accent-primary"
-                    />
-                  </label>
+                  {aiPaneCount >= 2 && (
+                    <label className="px-2 py-1 rounded-lg hover:bg-black/[0.04] flex items-center justify-between cursor-pointer">
+                      <span className="text-caption text-gray-700">显示底部统一发送栏</span>
+                      <input
+                        type="checkbox"
+                        checked={unifiedBarVisible}
+                        onChange={(e) =>
+                          useFreeWorkbenchStore.getState().setUnifiedBarVisible(e.target.checked)
+                        }
+                        className="rounded accent-primary"
+                      />
+                    </label>
+                  )}
                   {isDirty && activePreset && (
                     <div className="flex gap-1.5">
                       <button
@@ -534,7 +528,7 @@ function FreeTopPillInner(): JSX.Element | null {
               left: Math.min(window.innerWidth - 190, Math.max(12, addRect.left - 64))
             }}
           >
-            {(['ai', 'agent', 'file', 'web'] as const).map((type) => {
+            {(['ai', 'agent', 'file', 'web', 'mindmap'] as const).map((type) => {
               const meta = FREE_PANE_TYPE_META[type]
               const label =
                 type === 'ai'
@@ -543,7 +537,9 @@ function FreeTopPillInner(): JSX.Element | null {
                     ? '本地 Agent'
                     : type === 'file'
                       ? '文件面板'
-                      : '网页面板'
+                      : type === 'web'
+                        ? '网页面板'
+                        : '思维导图'
               return (
                 <button
                   key={type}

@@ -21,7 +21,7 @@ import {
   type EditorMode,
   type WorkbenchTabItem
 } from '../../../store/workbenchStore'
-import { WorkbenchFilePaneProvider } from '../../../store/workbenchPaneContext'
+import { WorkbenchFilePaneProvider, useWorkbenchPaneStoreApi } from '../../../store/workbenchPaneContext'
 import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 import type {
   FreeFilePaneState,
@@ -33,6 +33,7 @@ import WorkbenchEditor from '../../workbench/WorkbenchEditor'
 import WorkbenchQuickOpenModal from '../../workbench/WorkbenchQuickOpenModal'
 import { StatusBanner } from '../../ui/FormControls'
 import { AppIcon } from '../../icons/AppIcon'
+import { FREE_FILE_SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../freePaneConstants'
 
 export interface FreeFilePanePatch {
   vaultPath?: string | null
@@ -254,6 +255,10 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
   const clearNotice = useWorkbenchStore((s) => s.clearNotice)
   const sidebarWidth = useWorkbenchStore((s) => s.leftPaneWidth)
   const setLeftPaneWidth = useWorkbenchStore((s) => s.setLeftPaneWidth)
+  // 自动收起/恢复/回写链统一走 context 路由的活实例（本组件在 Provider 内），
+  // 不依赖注册表再查找——注册表条目在 HMR/StrictMode 时序下可能被摘除，
+  // 再创建出来的是永不初始化的僵尸实例，而 context 实例始终是组件真实驱动的那一份。
+  const liveStoreApi = useWorkbenchPaneStoreApi()
 
   // 焦点驱动快捷键路由：freeWorkbenchStore 中本 pane 为焦点时快捷键生效；
   // 主控尚未接线 focus 概念时（panes 中查无此 pane）默认放行，保证即插即用可独立运行。
@@ -271,22 +276,120 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
     setTabStripSlot(host?.querySelector<HTMLElement>('[data-file-tabstrip-slot]') ?? null)
   }, [paneId])
 
+  // ── 窄面板侧栏自动收起（用户需求 2026-11-29）──
+  // 规则：
+  // 1. 面板容器宽度低于 FREE_FILE_SIDEBAR_AUTO_COLLAPSE_WIDTH 时自动收起侧栏；
+  // 2. 窄态下用户手动展开则尊重用户操作，窄态持续期间不再自动收起；
+  // 3. 面板拉宽后重置手动意图；若侧栏是被宽度自动收起的（非用户手动关闭），
+  //    拉宽时自动还原展开，保持宽度往返的视觉连续性；
+  // 4. 用户手动关闭的侧栏永不自动展开——只还原自动行为造成的收起。
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const narrowBandRef = useRef<boolean | null>(null)
+  const autoCollapsedRef = useRef(false)
+  const manualOpenWhileNarrowRef = useRef(false)
+  const programmaticToggleRef = useRef(false)
+
+  const evaluateSidebarAutoCollapse = useCallback((): void => {
+    const api = liveStoreApi
+    const state = api.getState()
+    if (!state.isInitialized) return
+    // 宽度必须同步实测而非依赖 RO 投递：RO 首次回调宏任务异步，
+    // 初始化/恢复链的求值若等投递会永久 miss（实测 pane 挂载窄态不收起的根因）。
+    const el = rootRef.current
+    if (!el) return
+    const narrow = el.getBoundingClientRect().width < FREE_FILE_SIDEBAR_AUTO_COLLAPSE_WIDTH
+    if (narrowBandRef.current !== narrow) {
+      narrowBandRef.current = narrow
+      // 拉宽即重置窄态手动意图：下一次变窄重新适用自动收起
+      if (!narrow) manualOpenWhileNarrowRef.current = false
+    }
+    if (narrow) {
+      if (!state.isLeftCollapsed && !manualOpenWhileNarrowRef.current) {
+        programmaticToggleRef.current = true
+        try {
+          state.toggleLeftCollapse()
+        } finally {
+          programmaticToggleRef.current = false
+        }
+        autoCollapsedRef.current = true
+      }
+    } else if (state.isLeftCollapsed && autoCollapsedRef.current) {
+      programmaticToggleRef.current = true
+      try {
+        state.toggleLeftCollapse()
+      } finally {
+        programmaticToggleRef.current = false
+      }
+      autoCollapsedRef.current = false
+    }
+  }, [liveStoreApi])
+
+  // 面板宽度监听：resize 时重新求值（evaluate 内部跨界才变更意图/状态，档内重复求值幂等）。
+  // 依赖 isInitialized：未初始化时根节点未渲染（加载态分支），effect 必须在初始化后重跑挂观察。
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      void entry
+      evaluateSidebarAutoCollapse()
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isInitialized, evaluateSidebarAutoCollapse])
+
+  // 初始化完成后补一次求值：面板以窄形态挂载时立即自动收起
+  useEffect(() => {
+    if (isInitialized) evaluateSidebarAutoCollapse()
+  }, [isInitialized, evaluateSidebarAutoCollapse])
+
+  // 手动开合意图识别：区分用户操作与程序化（自动/恢复）开合。
+  // zustand set 同步派发订阅，programmaticToggleRef 的 try/finally 包裹时窗可靠。
+  useEffect(() => {
+    const api = liveStoreApi
+    let prev = api.getState().isLeftCollapsed
+    return api.subscribe((s) => {
+      const now = s.isLeftCollapsed
+      if (now === prev) return
+      prev = now
+      if (programmaticToggleRef.current) return
+      if (!now) {
+        // 手动展开：仅窄态下构成「尊重用户、暂停自动收起」的意图
+        if (narrowBandRef.current === true) manualOpenWhileNarrowRef.current = true
+      } else {
+        // 手动收起：任何宽度下都清除自动收起记忆，防止拉宽后违背用户意愿自动还原
+        manualOpenWhileNarrowRef.current = false
+        autoCollapsedRef.current = false
+      }
+    })
+  }, [liveStoreApi])
+
   // ---- 初始化与 preset 状态恢复（仅首次挂载一次） ----
   const restoredRef = useRef(false)
   useEffect(() => {
     if (restoredRef.current) return
     restoredRef.current = true
     void (async () => {
-      const api = getOrCreateFilePaneStore(paneId)
+      const api = liveStoreApi
       // 初始化必须经显式实例调用：选择器路由在挂载首帧存在 Context 提交时序竞态，
       // 偶发落到未初始化的 legacy 实例导致本 pane 初始化静默丢失。
       await api.getState().initPaneWorkbench({ workspacePath: pane.vaultPath })
       const state = api.getState()
-      // preset 持久化的侧栏开合优先于全局偏好
+      // preset 持久化的侧栏开合优先于全局偏好；
+      // 标记为程序化开合，避免被误记为窄态手动意图，恢复结束后统一重新求值。
       const shouldCollapse = !pane.sidebarOpen
       if (state.isLeftCollapsed !== shouldCollapse) {
-        state.toggleLeftCollapse()
+        programmaticToggleRef.current = true
+        try {
+          state.toggleLeftCollapse()
+        } finally {
+          programmaticToggleRef.current = false
+        }
       }
+      // 恢复完成后统一重新求值：init 完成触发的求值可能先于 preset 恢复执行，
+      // 此处保证最终态收敛（窄面板挂载时 preset 展开也会被自动收起覆盖）。
+      evaluateSidebarAutoCollapse()
       if (!state.workspacePath) return
       if (normalizeRootCompare(state.workspacePath) !== normalizeRootCompare(pane.vaultPath ?? null)) {
         return
@@ -327,12 +430,12 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
         void api.getState().openFile(activeCandidate)
       }
     })()
-  }, [initPaneWorkbench, pane, paneId])
+  }, [initPaneWorkbench, pane, paneId, liveStoreApi, evaluateSidebarAutoCollapse])
 
   // ---- pane 状态回写适配：vault/侧栏/目录折叠/标签与激活页（虚拟新标签页不持久化） ----
   useEffect(() => {
     if (!onPaneStatePatch) return
-    const api = getOrCreateFilePaneStore(paneId)
+    const api = liveStoreApi
     const report = (): void => {
       const s = api.getState()
       if (!s.isInitialized) return
@@ -366,7 +469,7 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
     const unsubscribe = api.subscribe(report)
     report()
     return unsubscribe
-  }, [paneId, pane, onPaneStatePatch])
+  }, [paneId, pane, onPaneStatePatch, liveStoreApi])
 
   // ---- 侧栏宽度拖拽（pane 内嵌套布局，复用 workbench 的宽度状态） ----
   const handleSidebarSplitterDown = useCallback(
@@ -419,6 +522,7 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
 
   return (
     <div
+      ref={rootRef}
       data-free-file-pane={paneId}
       className="flex flex-col h-full w-full overflow-hidden relative select-none bg-white dark:bg-gray-900"
     >
@@ -530,7 +634,17 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
 // vault/侧栏/标签回写链全部失效（集成期实证根因）。改为宏任务延迟销毁 + 重挂载取消：
 // StrictMode 重放时 setup 同步先于宏任务执行，取消后实例始终在册；
 // 真实卸载无重 setup，计时器正常触发销毁。
-const pendingDisposeTimers = new Map<string, ReturnType<typeof setTimeout>>()
+// 令牌表必须挂 globalThis：vite HMR 使本模块跨代际重执行时，旧代际 cleanup 排入的定时器
+// 存于旧 Map、新代际重挂载在新 Map 查不到而取消失败——注册表条目被摘除后组件仍闭包持有
+// 已注销实例，后续 getOrCreate 返回新建僵尸实例（isInitialized 永假），
+// 自动收起等依赖注册表实例的链路全部静默失效（2026-11-29 用户实证）。
+const disposeTimersHost = globalThis as {
+  __multichatFilePaneDisposeTimers?: Map<string, ReturnType<typeof setTimeout>>
+}
+if (!disposeTimersHost.__multichatFilePaneDisposeTimers) {
+  disposeTimersHost.__multichatFilePaneDisposeTimers = new Map()
+}
+const pendingDisposeTimers = disposeTimersHost.__multichatFilePaneDisposeTimers
 
 export function FreeFilePaneContent(props: FreeFilePaneContentProps): JSX.Element {
   const paneId = props.pane.id

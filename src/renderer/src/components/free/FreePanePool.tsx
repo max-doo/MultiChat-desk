@@ -6,7 +6,7 @@
 //   Zen 最大化时锁死滚动并以视口尺寸铺满。
 // - 拖拽遮罩：dragState 激活时挂全屏透明捕获遮罩，配合 body[data-free-pane-dragging]
 //   的 webview pointer-events 压制（见 useFreePaneDrag）。
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   computeLayoutRects,
   countPanes,
@@ -17,6 +17,12 @@ import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
 import { FREE_LAYOUT_GAP } from './freePaneConstants'
 import FreePaneHost from './FreePaneHost'
 import FreeSplitHandles from './FreeSplitHandles'
+
+// 舞台内出血留白（px）：为靠边面板的 ring-2 描边与外投影预留缓冲，
+// 避免被舞台的 overflow-x-auto / overflow-y-hidden（及最大化时的 overflow-hidden）裁切。
+const STAGE_BLEED_X = 12
+const STAGE_BLEED_TOP = 12
+const STAGE_BLEED_BOTTOM = 8
 
 function FreePanePoolInner(): JSX.Element | null {
   const layout = useFreeWorkbenchStore((s) => s.layout)
@@ -104,13 +110,27 @@ function FreePanePoolInner(): JSX.Element | null {
 
   const geometry = useMemo(() => {
     if (!layout || stageSize.w <= 0 || stageSize.h <= 0) return null
+    const innerW = Math.max(0, stageSize.w - STAGE_BLEED_X * 2)
+    const innerH = Math.max(0, stageSize.h - STAGE_BLEED_TOP - STAGE_BLEED_BOTTOM)
     const treeMinW = treeMinWidth(layout, FREE_LAYOUT_GAP, minSizeOf)
-    const canvasW = maximizedPaneId ? stageSize.w : Math.max(stageSize.w, treeMinW)
+    const contentW = maximizedPaneId ? innerW : Math.max(innerW, treeMinW)
+    const canvasW = contentW + STAGE_BLEED_X * 2
+    const raw = computeLayoutRects(layout, contentW, innerH, FREE_LAYOUT_GAP)
     return {
+      innerW,
+      innerH,
       canvasW,
-      rects: computeLayoutRects(layout, canvasW, stageSize.h, FREE_LAYOUT_GAP)
+      rects: {
+        panes: raw.panes.map((r) => ({ ...r, x: r.x + STAGE_BLEED_X, y: r.y + STAGE_BLEED_TOP })),
+        handles: raw.handles.map((h) => ({ ...h, x: h.x + STAGE_BLEED_X, y: h.y + STAGE_BLEED_TOP }))
+      }
     }
   }, [layout, stageSize.w, stageSize.h, minSizeOf, maximizedPaneId])
+
+  // 当横向溢出状态切换（出现/消失横向滚动条）时，同步复测 stage 高度，避免底部瞬时裁切
+  useLayoutEffect(() => {
+    remeasureNow()
+  }, [geometry?.canvasW, maximizedPaneId, remeasureNow])
 
   if (!layout) return null
 
@@ -180,7 +200,12 @@ function FreePanePoolInner(): JSX.Element | null {
             if (!rect) return null
             const isMaximized = maximizedPaneId === rect.paneId
             const style = isMaximized
-              ? { left: 0, top: 0, width: stageSize.w, height: stageSize.h }
+              ? {
+                  left: STAGE_BLEED_X,
+                  top: STAGE_BLEED_TOP,
+                  width: geometry.innerW,
+                  height: geometry.innerH
+                }
               : { left: rect.x, top: rect.y, width: rect.w, height: rect.h }
             return (
               <FreePaneHost

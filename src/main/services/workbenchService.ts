@@ -433,7 +433,11 @@ function teardownWorkspaceRegistration(registration: WorkspaceRegistration): voi
       // 单个 hook 失败不阻塞其余回收
     }
   }
-  deauthorizeWorkspaceRoot(registration.root)
+  // 默认知识库（全局导图库宿主）的授权由 noteManager 常驻持有，
+  // 注册池回收不能注销——否则默认库的文档生成/落盘在最后一个 owner 释放后全部失效。
+  if (path.resolve(registration.root) !== path.resolve(canonicalDefaultWorkspacePath())) {
+    deauthorizeWorkspaceRoot(registration.root)
+  }
   workspaceRegistrations.delete(registrationKey(registration.root))
 }
 
@@ -918,7 +922,7 @@ async function directoryWritable(dir: string): Promise<boolean> {
   }
 }
 
-function canonicalDefaultWorkspacePath(): string {
+export function canonicalDefaultWorkspacePath(): string {
   return path.resolve(app.getPath('documents'), DEFAULT_WORKSPACE_DIR_NAME)
 }
 

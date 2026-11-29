@@ -525,7 +525,7 @@ function FreeUnifiedBar(): JSX.Element | null {
   }
 
   return (
-    <footer className="free-unified-bar mx-auto w-full max-w-6xl flex items-center gap-3.5 shrink-0 pt-2">
+    <footer className="free-unified-bar mx-auto w-full max-w-6xl px-3 pt-0 pb-2 flex items-center gap-3.5 shrink-0">
       {/* 左侧控制组：折叠控件（位于 AI 生图正前方） + AI 生图 + 深度研究 + 开启新对话 */}
       <div className="free-unified-actions flex items-center gap-3.5 shrink-0">
         <div className="flex flex-col items-center gap-1">

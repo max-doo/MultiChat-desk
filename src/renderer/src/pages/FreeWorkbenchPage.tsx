@@ -228,7 +228,7 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
   })()
 
   return (
-    <div className="h-full w-full flex flex-col px-4 pt-3 pb-4 overflow-hidden">
+    <div className="h-full w-full flex flex-col px-1 pt-0 pb-2 overflow-hidden">
       <FreePanePool />
       <FreeUnifiedBar />
       {confirmRequest && confirmMeta && (
