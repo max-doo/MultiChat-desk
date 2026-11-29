@@ -1,0 +1,529 @@
+/**
+ * 输入规则接线（inputRules.ts / markdownInputRulesExtension）的 headless 全真验收。
+ *
+ * 验收矩阵（对照清单 §1.3 transformer 顺序表与 w2 实证裁决）：
+ * - 元素级：`#`+空格→heading、`>`+空格→quote、`-`+空格→bullet、`1.`+空格→numbered、
+ *   `[ ]`+空格→checklist、```+空格→codeBlock、`---`+空格/ENTER→hr（末块段前插入 vs
+ *   非末块替换两种形态）；
+ * - 行内级：`$x$` 整行锚定转换、`[[x]]` wikiLink、`[^1]` footnoteRef、
+ *   `[t](url)` link、`x<sup>2</sup>`、`**b**` bold、`` `c` `` inlineCode 原子；
+ * - 不触发边界：`#无空格`、行中 `$5`、代码块内 `- `、intraword `x__y__` 不转下划线、
+ *   列表内 `- ` 不嵌套转换（elementEligible 排除）。
+ *
+ * 模拟通道：handleTextInput 是 props 级拦截，headless 无真实编辑事件——
+ * 测试遍历 state.plugins 调用 props.handleTextInput（对齐 PM 内部 first-truthy 短路序），
+ * 未接管时 fallback tr.insertText；ENTER 同理走 props.handleKeyDown。
+ * 真实键盘事件链（beforeinput/composition）超出 headless 覆盖，归 CDP 验收。
+ */
+import { describe, it, expect } from 'vitest'
+import { BlockNoteEditor } from '@blocknote/core'
+import { TextSelection } from '@tiptap/pm/state'
+import { createMarkdownBnSchema } from '../core/irBlockNote'
+import { enablePlugins } from '../harness/harnessDriver'
+import { markdownInputRulesExtension } from './inputRules'
+
+const schema = createMarkdownBnSchema()
+
+function boot(
+  blocks: Array<{ type: string; content?: unknown; props?: Record<string, unknown>; children?: unknown[] }>
+): BlockNoteEditor {
+  const editor = BlockNoteEditor.create({
+    schema,
+    initialContent: blocks as never,
+    // 对齐生产挂接（MarkdownEditor.tsx）：禁用与 Lexical 语义不符的 BN 原生块级输入规则
+    disableExtensions: ['heading-shortcuts', 'quote-block-shortcuts', 'divider-block-shortcuts'],
+    _tiptapOptions: { extensions: [markdownInputRulesExtension] }
+  } as never) as unknown as BlockNoteEditor
+  enablePlugins(editor)
+  return editor
+}
+
+interface ViewShim {
+  state: {
+    plugins: Array<{ props?: Record<string, unknown> }>
+    selection: { from: number; to: number; empty: boolean }
+    tr: { insertText: (text: string, from?: number, to?: number) => unknown }
+    doc: { resolve: (pos: number) => { parent: { type: { name: string } }; depth: number } }
+  }
+  dispatch: (tr: unknown) => void
+}
+
+function viewOf(editor: BlockNoteEditor): ViewShim {
+  return editor.prosemirrorView as unknown as ViewShim
+}
+
+/** PM 语义的光标设置：TextSelection.near（bias -1 落进前置文本节点内） */
+function setCaret(editor: BlockNoteEditor, pos: number): void {
+  editor.transact((tr) => {
+    const t = tr as unknown as {
+      doc: never
+      setSelection: (sel: unknown) => void
+    }
+    const doc = (tr as unknown as { doc: { resolve: (p: number) => never } }).doc
+    t.setSelection(TextSelection.near(doc.resolve(pos) as never, -1))
+  })
+}
+
+/**
+ * 模拟一次真实键入：遍历 state.plugins 的 handleTextInput（first-truthy 短路，对齐 PM 内部），
+ * 全部未接管时 tr.insertText 兜底（等价 PM 默认路径）。
+ */
+function simulateType(editor: BlockNoteEditor, char: string): void {
+  const view = viewOf(editor)
+  const { from, to } = view.state.selection
+  let handled = false
+  for (const plugin of view.state.plugins) {
+    const handler = plugin.props?.handleTextInput as
+      | ((v: unknown, f: number, t: number, text: string) => boolean)
+      | undefined
+    if (!handler) continue
+    if (handler(view, from, to, char)) {
+      handled = true
+      break
+    }
+  }
+  if (!handled) {
+    editor.transact((tr) => {
+      (tr as unknown as { insertText: (t: string, f: number, tt: number) => void }).insertText(char, from, to)
+    })
+  }
+}
+
+function simulateTypeText(editor: BlockNoteEditor, text: string): void {
+  for (const char of text) {
+    simulateType(editor, char)
+  }
+}
+
+/** 模拟 ENTER（经 handleKeyDown 通道）；未接管时返回 false（调用方自知无需模拟默认拆分） */
+function simulateEnter(editor: BlockNoteEditor): boolean {
+  const view = viewOf(editor)
+  const event = { key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }
+  for (const plugin of view.state.plugins) {
+    const handler = plugin.props?.handleKeyDown as ((v: unknown, e: unknown) => boolean) | undefined
+    if (!handler) continue
+    if (handler(view, event)) return true
+  }
+  return false
+}
+
+interface BlockProbe {
+  type: string
+  props?: Record<string, unknown>
+  content?: unknown
+  children?: unknown[]
+}
+
+function topTypes(editor: BlockNoteEditor): string[] {
+  return (editor.document as unknown as BlockProbe[]).map((block) => block.type)
+}
+
+function topBlock(editor: BlockNoteEditor, index = 0): BlockProbe {
+  return (editor.document as unknown as BlockProbe[])[index]
+}
+
+function textOf(block: BlockProbe | undefined): string {
+  if (!block) return ''
+  if (typeof block.content === 'string') return block.content
+  if (!Array.isArray(block.content)) return ''
+  return (block.content as Array<{ type: string; text?: string }>)
+    .map((inline) => (inline.type === 'text' ? inline.text ?? '' : ''))
+    .join('')
+}
+
+describe('输入规则：元素级转换', () => {
+  it('`#`+空格 → heading level 1', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '# ')
+    expect(topTypes(editor)[0]).toBe('heading')
+    expect(topBlock(editor).props?.level).toBe(1)
+  })
+
+  it('`###`+空格 → heading level 3', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '### ')
+    expect(topTypes(editor)[0]).toBe('heading')
+    expect(topBlock(editor).props?.level).toBe(3)
+  })
+
+  it('`>`+空格 → quote', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '> ')
+    expect(topTypes(editor)[0]).toBe('quote')
+  })
+
+  it('`-`+空格 → bulletListItem', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '- ')
+    expect(topTypes(editor)[0]).toBe('bulletListItem')
+  })
+
+  it('`1.`+空格 → numberedListItem 且 start=1', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '1. ')
+    expect(topTypes(editor)[0]).toBe('numberedListItem')
+    expect(topBlock(editor).props?.start).toBe(1)
+  })
+
+  it('`3.`+空格 → numberedListItem start=3（非 1 起始保真）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '3. ')
+    expect(topTypes(editor)[0]).toBe('numberedListItem')
+    expect(topBlock(editor).props?.start).toBe(3)
+  })
+
+  it('`[ ]`+空格 → checkListItem 未勾选', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '[ ] ')
+    expect(topTypes(editor)[0]).toBe('checkListItem')
+    expect(topBlock(editor).props?.checked).toBe(false)
+  })
+
+  it('```+空格 → codeBlock；```ts+空格 → language=ts 迁移', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '``` ')
+    expect(topTypes(editor)[0]).toBe('codeBlock')
+
+    const editor2 = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor2, 2)
+    simulateTypeText(editor2, '```ts ')
+    expect(topTypes(editor2)[0]).toBe('codeBlock')
+    expect(topBlock(editor2).props?.language).toBe('ts')
+  })
+
+  it('```+ENTER → codeBlock（唯一实质 ENTER 触发之二）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '```')
+    expect(topTypes(editor)[0]).toBe('paragraph')
+    const consumed = simulateEnter(editor)
+    expect(consumed).toBe(true)
+    expect(topTypes(editor)[0]).toBe('codeBlock')
+  })
+})
+
+describe('输入规则：hr 两形态', () => {
+  it('`---`+空格 非末块 → 当前块替换为 hr（无残留空段）', () => {
+    const editor = boot([
+      { type: 'paragraph', content: [] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'tail', styles: {} }] }
+    ])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '--- ')
+    expect(topTypes(editor)).toEqual(['hr', 'paragraph'])
+  })
+
+  it('`---`+ENTER 文档末块 → 段前插入 hr + 当前块清空保留', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '---')
+    expect(topTypes(editor)[0]).toBe('paragraph')
+    const consumed = simulateEnter(editor)
+    expect(consumed).toBe(true)
+    expect(topTypes(editor)).toEqual(['hr', 'paragraph'])
+    expect(textOf(topBlock(editor, 1))).toBe('')
+  })
+
+  it('`---`+空格 文档末块 → 同样段前插入', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '--- ')
+    expect(topTypes(editor)).toEqual(['hr', 'paragraph'])
+  })
+})
+
+describe('输入规则：行内转换', () => {
+  it('`$x$` 整行锚定 → inlineEquation（整行非对称实证语义）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '$x$')
+    const inlines = topBlock(editor).content as Array<{ type: string; props?: Record<string, unknown> }>
+    expect(inlines?.[0]?.type).toBe('inlineEquation')
+    expect(inlines?.[0]?.props?.latex).toBe('x')
+  })
+
+  it('`[[note]]` → wikiLink 原子', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '[[note]]')
+    const inlines = topBlock(editor).content as Array<{ type: string; props?: Record<string, unknown> }>
+    expect(inlines?.[0]?.type).toBe('wikiLink')
+    expect(inlines?.[0]?.props?.target).toBe('note')
+  })
+
+  it('`[^1]` → footnoteRef 原子', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '[^1]')
+    const inlines = topBlock(editor).content as Array<{ type: string; props?: Record<string, unknown> }>
+    expect(inlines?.[0]?.type).toBe('footnoteRef')
+    expect(inlines?.[0]?.props?.footnoteId).toBe('1')
+  })
+
+  it('`[t](https://a.b)` → mcLink', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '[t](https://a.b)')
+    const inlines = topBlock(editor).content as Array<{ type: string; props?: Record<string, unknown> }>
+    expect(inlines?.[0]?.type).toBe('mcLink')
+    expect(inlines?.[0]?.props?.href).toBe('https://a.b')
+  })
+
+  it('`x<sup>2</sup>` → sup 原子容器', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, 'x<sup>2</sup>')
+    const inlines = topBlock(editor).content as Array<{ type: string }>
+    expect(inlines?.some((inline) => inline.type === 'sup')).toBe(true)
+  })
+
+  it('`**b**` → bold style 文本', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '**b**')
+    const inlines = topBlock(editor).content as Array<{ type: string; text?: string; styles?: Record<string, unknown> }>
+    const bolded = inlines?.find((inline) => inline.type === 'text' && inline.styles?.bold === true)
+    expect(bolded?.text).toBe('b')
+  })
+
+  it('`` `c` `` → inlineCode 原子（非 code mark）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '`c`')
+    const inlines = topBlock(editor).content as Array<{ type: string; content?: unknown }>
+    expect(inlines?.[0]?.type).toBe('inlineCode')
+    expect(inlines?.[0]?.content).toBe('c')
+  })
+
+  it('`~~s~~` → strike style', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '~~s~~')
+    const inlines = topBlock(editor).content as Array<{ type: string; styles?: Record<string, unknown> }>
+    expect(inlines?.some((inline) => inline.type === 'text' && inline.styles?.strike === true)).toBe(true)
+  })
+
+  it('`==h==` → highlight style', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '==h==')
+    const inlines = topBlock(editor).content as Array<{ type: string; styles?: Record<string, unknown> }>
+    expect(inlines?.some((inline) => inline.type === 'text' && inline.styles?.highlight === true)).toBe(true)
+  })
+
+  it('`*i*` → italic style', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '*i*')
+    const inlines = topBlock(editor).content as Array<{ type: string; styles?: Record<string, unknown> }>
+    expect(inlines?.some((inline) => inline.type === 'text' && inline.styles?.italic === true)).toBe(true)
+  })
+
+  it('`***bi***` → bold+italic 双格式（注册序先命中）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '***bi***')
+    const inlines = topBlock(editor).content as Array<{ type: string; text?: string; styles?: Record<string, unknown> }>
+    const both = inlines?.find(
+      (inline) => inline.type === 'text' && inline.styles?.bold === true && inline.styles?.italic === true
+    )
+    expect(both?.text).toBe('bi')
+  })
+
+  it('`x<sub>2</sub>` → sub 原子容器', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, 'x<sub>2</sub>')
+    const inlines = topBlock(editor).content as Array<{ type: string }>
+    expect(inlines?.some((inline) => inline.type === 'sub')).toBe(true)
+  })
+
+  it('`[@citekey]` → citation 原子（合法 citekey）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '[@smith2024]')
+    const inlines = topBlock(editor).content as Array<{ type: string; props?: Record<string, unknown> }>
+    expect(inlines?.some((inline) => inline.type === 'citation')).toBe(true)
+  })
+
+  it('`<!-- 注 -->` → comment 原子（verbatim 含定界符）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '<!-- 注 -->')
+    const inlines = topBlock(editor).content as Array<{ type: string; props?: Record<string, unknown> }>
+    const comment = inlines?.find((inline) => inline.type === 'comment')
+    expect(comment).toBeTruthy()
+    expect(comment?.props?.raw).toBe('<!-- 注 -->')
+  })
+})
+
+describe('输入规则：表格两形态', () => {
+  it('表格交互畸形按现状复刻：`| a | ` 在首个空格即转为单格表，后续键入落入单元格', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '| a | b | ')
+    expect(topTypes(editor)[0]).toBe('table')
+    // 畸形实证：单格行 `| a | ` 在第 6 字符（首个尾随空格）已触发转换——
+    // 多列表格永远无机会成形（w2 裁决原文，非缺陷）
+    const content = topBlock(editor).content as { type?: string; rows?: Array<{ cells?: unknown[] }> }
+    expect(content?.rows?.[0]?.cells?.length).toBe(1)
+    // 后续键入落入单元格文本（畸形语义核心断言）
+    const cell = content?.rows?.[0]?.cells?.[0] as { content?: Array<{ text?: string }> }
+    const cellText = (cell?.content ?? []).map((inline) => inline.text ?? '').join('')
+    expect(cellText).toContain('a')
+    expect(cellText).toContain('b')
+  })
+
+  it('分隔行+空格：前块同列数表格 → 首行 cell 改 tableHeader + 分隔行清空', () => {
+    const editor = boot([
+      { type: 'table', content: { type: 'tableContent', rows: [{ cells: ['h'] }] } },
+      { type: 'paragraph', content: [] }
+    ])
+    // 光标入尾随空段落（文末）
+    editor.transact((tr) => {
+      (tr as unknown as { setSelection: (sel: unknown) => void }).setSelection(
+        TextSelection.atEnd((tr as unknown as { doc: never }).doc)
+      )
+    })
+    simulateTypeText(editor, '| --- | ')
+    // 分隔行清空：当前块回到空段落
+    expect(topTypes(editor)).toEqual(['table', 'paragraph'])
+    expect(textOf(topBlock(editor, 1))).toBe('')
+    // 前块表格首行升为表头：BN 层 headerRows=1（由 tableHeader 节点类型投影）
+    const tableContent = topBlock(editor).content as { headerRows?: number }
+    expect(tableContent?.headerRows).toBe(1)
+  })
+
+  it('分隔行+空格：无前块表格 → 单格分隔行清空，残余键入链畸形复刻（--- 升 hr）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '| --- | --- | ')
+    // 交互畸形复刻（探针实证逐字符链）：`| --- | ` 在首个尾随空格已按单格
+    // 分隔行转换并清空整行（含空格，对齐 Lexical element.replace 语义），
+    // 光标回段落起点；残余键入 `---`+空格 满足 hr 触发条件（行首、尾随空格）——
+    // hr 在文档末段前插入；最终 `| ` 落入清空保留的段落。
+    expect(topTypes(editor)).toEqual(['hr', 'paragraph'])
+    expect(textOf(topBlock(editor, 1))).toBe('| ')
+  })
+})
+
+describe('输入规则：不触发边界', () => {
+  it('`#` 无空格 → 不转换', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '#x')
+    expect(topTypes(editor)[0]).toBe('paragraph')
+  })
+
+  it('`#` 单独键入（无尾随空格）→ 不转换', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '#')
+    expect(topTypes(editor)[0]).toBe('paragraph')
+  })
+
+  it('行中 `$5` → 不转换（整行锚定非对称实证）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '价格是$5')
+    const inlines = topBlock(editor).content as Array<{ type: string }>
+    expect(inlines?.every((inline) => inline.type !== 'inlineEquation')).toBe(true)
+  })
+
+  it('代码块内 `- ` → 不转换（上下文排除）', () => {
+    const editor = boot([{ type: 'codeBlock', content: '', props: { language: '', meta: '', fence: '```' } }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '- ')
+    expect(topTypes(editor)[0]).toBe('codeBlock')
+    expect(textOf(topBlock(editor))).toBe('- ')
+  })
+
+  it('intraword `x__y__z` → 不转下划线斜体（intraword 关闭规则）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, 'x__y__z')
+    // 注意：z 在 `__` 之后键入——闭合时点后字符是 z（intraword）应不转换
+    const inlines = topBlock(editor).content as Array<{ type: string; styles?: Record<string, unknown> }>
+    expect(inlines?.every((inline) => inline.styles?.italic !== true)).toBe(true)
+  })
+
+  it('`- [ ] x` 键入是普通 bullet（w2 裁决：bullet 在 `- ` 已转换）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '- ')
+    expect(topTypes(editor)[0]).toBe('bulletListItem')
+    // 继续键入 [ ] x 不再二次转换
+    simulateTypeText(editor, '[ ] x')
+    expect(topTypes(editor)[0]).toBe('bulletListItem')
+    expect(topTypes(editor)[0]).not.toBe('checkListItem')
+  })
+
+  it('列表内 `- ` → 不嵌套转换（elementEligible 排除实证）', () => {
+    const editor = boot([
+      {
+        type: 'bulletListItem',
+        content: [{ type: 'text', text: 'item', styles: {} }],
+        children: [{ type: 'paragraph', content: [] }]
+      }
+    ])
+    // 光标进嵌套段落（文末即嵌套空段落——嵌套段是文档最深末尾）
+    editor.transact((tr) => {
+      (tr as unknown as { setSelection: (sel: unknown) => void }).setSelection(
+        TextSelection.atEnd((tr as unknown as { doc: never }).doc)
+      )
+    })
+    simulateTypeText(editor, '- ')
+    const nested = topBlock(editor).children as BlockProbe[]
+    expect(nested?.[0]?.type).toBe('paragraph')
+    expect(textOf(nested?.[0])).toBe('- ')
+  })
+
+  it('引用块内 `- ` → 不转换（quote 在排除清单）', () => {
+    const editor = boot([{ type: 'quote', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '- ')
+    expect(topTypes(editor)[0]).toBe('quote')
+  })
+})
+
+describe('输入规则：边界完整性', () => {
+  it('普通字符键入不受接管影响（手动插入等价默认路径）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, 'hello world')
+    expect(textOf(topBlock(editor))).toBe('hello world')
+    expect(topTypes(editor)[0]).toBe('paragraph')
+  })
+
+  it('格式转换后光标落在产物末尾可继续键入', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '**b**')
+    simulateTypeText(editor, 'x')
+    const inlines = topBlock(editor).content as Array<{ type: string; text?: string; styles?: Record<string, unknown> }>
+    const bolded = inlines?.find((inline) => inline.styles?.bold === true)
+    // 光标落在 bold 产物末尾，继续键入继承格式——对齐 Lexical 原版/Typora 的
+    // 「格式内继续键入」语义（转换后光标在带格式文本的末尾边界内，非跳出格式之后）
+    expect(bolded?.text).toBe('bx')
+    const fullText = (inlines ?? []).map((inline) => inline.text ?? '').join('')
+    expect(fullText).toBe('bx')
+  })
+
+  it('heading 转换后余文迁移保留', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '# ')
+    simulateTypeText(editor, '标题内容')
+    expect(topTypes(editor)[0]).toBe('heading')
+    expect(textOf(topBlock(editor))).toBe('标题内容')
+  })
+})
+

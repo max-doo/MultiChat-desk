@@ -26,8 +26,8 @@
 | 粗体/斜体/删除线/行内代码/高亮 | 输入 `**` `*` `~~` `` ` `` `==`；Ctrl+B/I；工具栏；浮动工具栏 | 实时格式转换；导出对应标记 | `_斜体_` 导入识别但导出归一为 `*斜体*`（有损）；`**粗体_嵌套_**` 内 `_` 被转义（有损） | 语料 `italic-underscore` `bold-with-underscore` | 输入规则触发字符集；导出归一化 | P0 |
 | 上标/下标 | 输入 `<sup>x</sup>`/`<sub>x</sub>`；工具栏下拉 | 行内 HTML 语法双向转换，触发字符 `>` | 仅单行 `[^<]+`；其他行内 HTML（`<u>` `<span>` `<br>`）不识别且导出被 `&#60;` 转义破坏（有损，实证） | 语料 `inline-html-sub-script` | 自定义 transformer，迁移需重写 | P1 |
 | 无序/有序/待办列表 | 输入 `-`/`*`/`+`/`1.`/`[ ]`/`[x]`+空格；工具栏；`+`菜单；Tab/Shift+Tab 缩进 | 即时转换；嵌套用 4 空格导出；checklist `- [ ]`/`- [x]` | 纯 `-`/`*`/`+` 列表各自无损；**混合标记列表导出归一为该列表最后一项的标记**（实证：`- a\n* b`→全 `*`，`* a\n- b`→全 `-`，三列交叉验证一致）；缩进 2 空格/Tab 归一为 4 空格（有损）；`[X]` 大写归一为小写；`- []` 被误识别为 `- [ ]`；松散列表导出变紧凑（有损）；有序列表非 1 起始导入后保持原序号（实证 OK） | 语料 `nested-list-*` `mixed-list-markers` `loose-list` `tab-indent-list` | 列表缩进/标记归一化是导出行为，TipTap 需对齐验收口径 | P0 |
-| 引用块 | 输入 `>`+空格；工具栏；`+`菜单 | 即时转换；`>`后无空格也识别（实证 `quote-no-space`）；嵌套引用 `> >` 保留 | 空引用行 `>` 导出为 `> >`（有损）；引用内列表保留 | 语料 `quote-empty-line` | 空行归一化 | P0 |
-| 代码块 | 输入 ```+语言；工具栏；`+`菜单 | 围栏 ``` 语言标记；Prism 高亮；单行围栏识别 | `~~~` 波浪线围栏**不识别**（导入当普通文本，编辑后重导出被 `\~` 转义破坏，实证有损）；闭合围栏允许尾随空格（扫描器专门兼容）；缩进代码块（4 空格）识别；围栏后额外 info 字符串保留 | 语料 `fence-tilde` `fence-4backtick` `indent-code-block` | 波浪线围栏是明确有损项；高亮是独立插件 | P0 |
+| 引用块 | 输入 `>`+空格；工具栏；`+`菜单 | 即时转换；**勘误：`>`后无空格不识别**（QUOTE_REGEX=/^>\s/ 要求空白，`>x` 导入为普通文本，无损仅靠透传）；嵌套引用 `> >` 在 Lexical 无结构嵌套（内层 `>` 为字面文本并入），字节上保留 | 空引用行 `>` 导出为 `> >`（有损）；引用内列表保留 | 语料 `quote-empty-line` | 空行归一化 | P0 |
+| 代码块 | 输入 ```+语言；工具栏；`+`菜单 | 围栏 ``` 语言标记；Prism 高亮；单行围栏识别 | `~~~` 波浪线围栏**不识别**（导入当普通文本，编辑后重导出被 `\~` 转义破坏，实证有损）；闭合围栏允许尾随空格（扫描器专门兼容）；**勘误：缩进代码块（4 空格）不识别**（@lexical/markdown 无缩进代码块语义，导入为普通段落，无损仅靠透传）；围栏后额外 info 字符串保留 | 语料 `fence-tilde` `fence-4backtick` `indent-code-block` | 波浪线围栏是明确有损项；高亮是独立插件 | P0 |
 | GFM 表格 | 输入 `\| a \| b \|`；工具栏插入 3×3；`+`菜单 | 管道表格双向转换；分隔行标记表头；单元格内 markdown 递归解析；导出 `\n` → `\\n` | 列数不齐的行导出被拆成独立表格（有损）；无前导 `\|` 的非规范表格可识别；单元格内 `\|` 转义与 `` `a\|b` `` 导出混乱（实证有损）；表格列宽 `colWidths` 不写回 markdown（仅视觉） | 语料 `table-uneven` `table-escape-pipe` | 表格是交互重灾区（见 §1.3 表格族） | P0 |
 | 水平分割线 | 输入 `---`/`***`/`___`；工具栏；`+`菜单 | 三种标记各自保真（自定义节点存 `markerStyle`，实证全部 OK）；经输入规则新插入的无标记来源时导出 `***` | 行尾 `---` 输入触发时：若已在文档末尾则段前插入而非替换当前行（对齐 playground，光标不被困死） | 语料 `hr-dash/star/underscore` | 自定义节点 `WorkbenchHorizontalRuleNode` + `triggerOnEnter` | P0 |
 | 图片 | `![alt](src)`；粘贴/拖拽图片文件；工具栏插入；`+`菜单 | 块级装饰节点；支持 alt/title/`<尖括号路径>`/`{pandoc 属性}`；导出：`title` 内 `"` 转义 `\"`，`{attrs}` 原样回写，含空格路径有 title 时恢复尖括号 | 含空格路径**无** title 时导出丢尖括号变无效语法（有损，实证 `image-angle`）；空图片 `![]()` 导入当文本且重导出被转义（有损） | 语料 `image-title/angle/attrs/empty` | IMAGE 正则与导出规则都是自定义的 | P0 |
@@ -44,7 +44,7 @@
 | 功能 | 触发方式 | 预期行为 | 边界情况 | 验证方法 | 迁移风险点 | 优先级 |
 |---|---|---|---|---|---|---|
 | 行内公式 `$...$` | 输入 `$` 配对自动转换；粘贴 | `$` 内不含 `$$`/换行/首尾空格时转装饰节点，KaTeX 渲染，导出 `$x$` | `$5 价格` 不误判（实证 OK）；未闭合 `$` 不转换；公式内容 trim | 语料 `dollar-mixed` | 触发正则含 lookbehind | P0 |
-| 行间公式 `$$...$$` | 输入/粘贴/工具栏/`+`菜单/源码工具栏 | 块级装饰节点，KaTeX 渲染，导出 `$$\n内容\n$$`；单行 `$$x$$` 导入识别 | 粘贴含 `$$` 文本走专用管线（`splitEquationPaste`）保 LaTeX 逐字符——绕过 markdown 导入避免反斜杠与行尾 `\` 被 CommonMark 语义吃掉；行尾奇数 `\` 剥一个防 KaTeX ParseError；未闭合 `$$` 粘贴放行默认 | 语料 `equation-single-line/multiline`；CDP 粘贴 | 粘贴管线是三条自定义 paste 链之一，时序敏感 | P0 |
+| 行间公式 `$$...$$` | 输入/粘贴/工具栏/`+`菜单/源码工具栏 | 块级装饰节点，KaTeX 渲染，导出 `$$\n内容\n$$`；**勘误：单行 `$$x$$` 不识别**（multiline transformer 的 regExpEnd 要求尾部 `$$` 独占行，单行形态导入为普通段落，无损仅靠透传） | 粘贴含 `$$` 文本走专用管线（`splitEquationPaste`）保 LaTeX 逐字符——绕过 markdown 导入避免反斜杠与行尾 `\` 被 CommonMark 语义吃掉；行尾奇数 `\` 剥一个防 KaTeX ParseError；未闭合 `$$` 粘贴放行默认 | 语料 `equation-single-line/multiline`；CDP 粘贴 | 粘贴管线是三条自定义 paste 链之一，时序敏感 | P0 |
 | 公式编辑交互 | 双击/工具栏 | `WorkbenchEquationEditor` 弹层编辑 LaTeX，IME 组合中不误提交；空公式上删除键删节点 | — | 手动 | 弹层与节点联动 | P1 |
 | 脚注引用 `[^id]` | 输入 `[^id]` 自动转换（触发字符 `]`） | 行内装饰节点显示引用序号徽章；悬停显示定义内容浮层；点击定位定义并闪烁 1.2s | 排除 `[^id]:`（定义前缀，正则 `(?!:)`）；id 不含空白/`]`/`:`；重复引用同一 id 共用定义 | 语料 corpus-full；手动悬停 | 定义/引用双节点族 + 编号引擎 | P0 |
 | 脚注定义 `[^id]: 内容` | 输入行首 `[^id]:`+空格即时转换；工具栏「插入脚注」自动分配编号 | 块级 Element 节点带序号徽章，内部保留完整行内富文本编辑；导出 `[^id]: 内容`，空定义导出 `[^id]:` | 手动输入转换时若同 id 定义已存在则不转换（防重复）；多行延续定义 `[^a]: x\n    延续` 的延续行被解析为独立段落（有损，实证）；定义内容内可再含引用；编号 = 现有纯数字最大值+1 且跳过占用；扫描跳过 frontmatter/围栏/行内代码 | 语料 `footnote-multiline-def`；手动 | 定义行与段落的多行归属是 source map 敏感区 | P0 |
@@ -235,6 +235,18 @@ registerUpdateListener（排除 5 个 tag + 空 dirty + 外部同步中）
 7. 外部程序改写文件 → 干净状态自动重载；有脏改动时出冲突裁决；裁决 keep-mine/take-disk 行为正确
 
 harness 复跑：`node scratch/markdown-inventory/build-harness.js && node scratch/markdown-inventory/run-fidelity.js`；CDP 复跑：`node scratch/markdown-inventory/cdp-e2e.js`（需 dev 实例在 9223）。注意 harness 是仓库真实源码打包，迁移后需按新内核重写 harness；语料与验收步骤本身与内核无关，可直接复用。
+
+### 2.5 迁移期补充勘误（w2 实证）
+
+w2_ser 在 IR 解析器/序列化器开发期用 harness 全量重导出对拍发现的补充事实，主控已核实成立。与 §2.3 的关系：①②③ 是清单未覆盖的新增有损形态，④ 是 IR 行为较 Lexical 现状的偏差收窄记录，⑤ 是对已有 A 类条目 `autolink-brackets` 的复合形态细化。
+
+| 编号 | 输入形态 | 重导出结果（Lexical 实证） | 性质 | 实证出处 |
+|---|---|---|---|---|
+| ① | 本地文件链接 `[下载附件](assets/report%20final.pdf)` | 导入即归一 `[下载附件](./assets/report%20final.pdf)`（`normalizeWorkbenchLocalFileLink` 在 LINK.replace 内补 `./` 前缀） | B 类形态归一（第 5 种有损形态，语料 corpus-full 块 24 对拍确认） | corpus-full 全量重导出对拍；`irLossy.test.ts` 行内图片归一用例同机制 |
+| ② | 空公式块 `$$\n$$`（行间公式 latex 为空） | 导出为空串（`BLOCK_EQUATION_TRANSFORMER.export` 空 equation 返回 null，整块静默消失） | A 类语法破坏 artifact | `irLossy.test.ts`「空公式块导出为空串」用例，与 Lexical 实证输出逐字一致 |
+| ③ | 空标签链接 `[]()` 与空图片 `![]()` 行内相邻 | `空链接 []() 与空图片 ![]()` → `空链接 &#91;&#93;() 与空图片 !`：空 url 的 LinkNode 无子节点导出空串，`[]` 被独立转义为 `&#91;&#93;`；紧邻空图片的 `!` 字面文本与 `&#91;&#93;()` 被链接跨括号吞并，最终只剩 `!` | A 类语法破坏 artifact（跨括号吞并） | `irLossy.test.ts`「空链接行内跨括号 artifact」用例，与 Lexical 实证输出逐字一致 |
+| ④ | 孤立表格分隔行 `\| --- \|`（前无表格） | Lexical 导入：该行被 TABLE transformer 静默吞掉（replace 无操作但行被移除），字节丢失；IR 解析器按普通表格行保住字节 | 偏差收窄记录：IR 行为较现状更保守（更接近无损），不属行为扩大 | `irLossy.test.ts`「孤立分隔行按普通表格行保住字节」用例 + 交互探针 table-divider-alone-space（编辑器变空） |
+| ⑤ | 裸链 `<https://x>` 尖括号自动链接语法 | 不识别尖括号语法但**内部 URL 仍转 AutoLink**：`<` 转义为 `&#60;`、`>` 字面保留，导出 `&#60;https://x>`（A 类条目 autolink-brackets 的复合形态细化） | A 类语法破坏（与 §2.3 同条目，补充内部机制） | `irLossy.test.ts` autolink-brackets 用例；BARE_URL_REGEXP 负向后行排除词字符但 `<` 不在排除集 |
 
 ---
 

@@ -1,0 +1,30 @@
+/*
+ * 批注高亮投影样式 —— 复刻 Lexical 时代 PlaygroundEditorTheme__mark/__markOverlap 视觉基线。
+ * DOM 形态：prosemirror-view 渲染 inline decoration 为
+ *   <span data-annotation-id="..." class="mc-annotation" [data-overlap="true"]>
+ * 跨块标注由 PM 自动分段渲染，各段共享同一 data-annotation-id。
+ */
+
+.mc-annotation {
+    background: rgba(252, 211, 77, 0.15);
+    border-bottom: 1px dashed rgba(217, 119, 6, 0.6);
+    color: inherit;
+    padding-bottom: 1px;
+    cursor: pointer;
+}
+
+.mc-annotation[data-overlap='true'] {
+    border-bottom-style: dotted;
+    background: rgba(252, 211, 77, 0.28);
+}
+
+.dark .mc-annotation,
+[data-reader-theme='dark'] .mc-annotation {
+    background: rgba(252, 211, 77, 0.1);
+    border-bottom-color: rgba(251, 191, 36, 0.55);
+}
+
+.dark .mc-annotation[data-overlap='true'],
+[data-reader-theme='dark'] .mc-annotation[data-overlap='true'] {
+    background: rgba(252, 211, 77, 0.2);
+}

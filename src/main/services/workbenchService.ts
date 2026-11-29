@@ -1601,14 +1601,34 @@ export async function writeFile(
   const parentDir = path.dirname(safePath)
   await mkdir(parentDir, { recursive: true })
 
+  // UTF-8 BOM 保真：读取链 decodeTextBuffer 会剥掉 BOM（内存层不含 BOM），
+  // 覆写已存在的 BOM 文件时必须在写盘边界补回，否则一次保存就永久丢失 BOM。
+  // 新建文件不补（无原有编码形态可循）；读失败按无 BOM 处理。
+  let bomPrefix = ''
+  try {
+    const handle = await open(safePath, 'r')
+    try {
+      const head = Buffer.alloc(3)
+      const { bytesRead } = await handle.read(head, 0, 3, 0)
+      if (bytesRead === 3 && head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) {
+        bomPrefix = '\uFEFF'
+      }
+    } finally {
+      await handle.close()
+    }
+  } catch {
+    bomPrefix = ''
+  }
+  const contentToWrite = bomPrefix + content
+
   const tempFile = path.join(parentDir, `.${path.basename(safePath)}.${randomUUID()}.tmp`)
   try {
-    await fsWriteFile(tempFile, content, 'utf-8')
+    await fsWriteFile(tempFile, contentToWrite, 'utf-8')
     await rename(tempFile, safePath)
   } catch (err) {
     // Windows 平台可能在目标被短暂占用时失败，尝试直接写入兜底
     try {
-      await fsWriteFile(safePath, content, 'utf-8')
+      await fsWriteFile(safePath, contentToWrite, 'utf-8')
     } catch {
       throw err
     }

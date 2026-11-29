@@ -46,6 +46,9 @@
     "utif2": "^4.1.0"
   },
   "devDependencies": {
+    "@blocknote/core": "0.57.0",
+    "@blocknote/math-block": "0.57.0",
+    "@blocknote/react": "0.57.0",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.12.4",
@@ -71,6 +74,8 @@
     "@lexical/utils": "^0.53.0",
     "@lezer/highlight": "^1.2.5",
     "@tailwindcss/typography": "^0.5.19",
+    "@tiptap/core": "3.35.1",
+    "@tiptap/pm": "3.35.1",
     "@types/katex": "^0.16.8",
     "@types/node": "^20.10.4",
     "@types/react": "^18.2.45",

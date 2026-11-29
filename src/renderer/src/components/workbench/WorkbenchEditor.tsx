@@ -1,73 +1,15 @@
-import { memo, useMemo, useCallback, useState, useRef, useEffect } from 'react'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
-import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
-import { ContentEditable } from '@lexical/react/LexicalContentEditable'
-import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
-import { AutoFocusPlugin } from '@lexical/react/LexicalAutoFocusPlugin'
-import { MarkdownShortcutPlugin } from '@lexical/react/LexicalMarkdownShortcutPlugin'
-import { ListPlugin } from '@lexical/react/LexicalListPlugin'
-import { CheckListPlugin } from '@lexical/react/LexicalCheckListPlugin'
-import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
-import { TablePlugin } from '@lexical/react/LexicalTablePlugin'
-import { HorizontalRulePlugin } from '@lexical/react/LexicalHorizontalRulePlugin'
-import { TabIndentationPlugin } from '@lexical/react/LexicalTabIndentationPlugin'
-import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-
-import { HeadingNode, QuoteNode } from '@lexical/rich-text'
-import { ListNode, ListItemNode, $isListItemNode } from '@lexical/list'
-import { TableNode, TableRowNode, TableCellNode } from '@lexical/table'
-import { CodeNode, CodeHighlightNode } from '@lexical/code'
-import { LinkNode, AutoLinkNode } from '@lexical/link'
-import { MarkNode } from '@lexical/mark'
+import { memo, useMemo, useCallback, useState, useRef, useEffect, useSyncExternalStore } from 'react'
 
 import { isNewTabPath, useWorkbenchStore } from '../../store/workbenchStore'
 import { useAnnotationStore } from '../../store/annotationStore'
-import WorkbenchToolbar from './WorkbenchToolbar'
+import { parseMarkdownWithFrontmatter } from './markdown/core/envelope'
+import MarkdownEditor from './markdown/MarkdownEditor'
 import WorkbenchSourceToolbar from './WorkbenchSourceToolbar'
 import { AppIcon } from '../icons/AppIcon'
-import MarkdownSyncPlugin, {
-  WORKBENCH_TRANSFORMERS,
-  parseMarkdownWithFrontmatter
-} from './MarkdownSyncPlugin'
 import FrontmatterPanel from './FrontmatterPanel'
 import WorkbenchLinkRelationsPanel from './WorkbenchLinkRelationsPanel'
 import WorkbenchTitleBar from './WorkbenchTitleBar'
-import { PendingInsertNode } from './PendingInsertNode'
-import { PendingBarNode } from './PendingBarNode'
-import { WorkbenchImageNode } from './WorkbenchImageNode'
-import { WorkbenchHtmlTableNode } from './WorkbenchHtmlTableNode'
-import { WorkbenchEquationNode } from './WorkbenchEquationNode'
-import {
-  WorkbenchFootnoteDefNode,
-  WorkbenchFootnoteRefNode
-} from './WorkbenchFootnoteNode'
-import { WorkbenchWikiLinkNode } from './WorkbenchWikiLinkNode'
-import {
-  WorkbenchCitationNode,
-  WorkbenchCommentNode
-} from './WorkbenchInlineMarkupNodes'
-import { WorkbenchHorizontalRuleNode } from './WorkbenchHorizontalRuleNode'
-import WorkbenchImagePlugin from './WorkbenchImagePlugin'
-import WorkbenchWikiLinkPlugin from './WorkbenchWikiLinkPlugin'
-import WorkbenchImageLightboxPlugin from './WorkbenchImageLightboxPlugin'
-import WorkbenchFootnotePlugin from './WorkbenchFootnotePlugin'
-import WorkbenchSelectionMenuPlugin from './WorkbenchSelectionMenuPlugin'
-import WorkbenchFloatingToolbarPlugin from './WorkbenchFloatingToolbarPlugin'
-import WorkbenchLinkHoverPlugin from './WorkbenchLinkHoverPlugin'
-import WorkbenchLinkClickPlugin from './WorkbenchLinkClickPlugin'
-import WorkbenchLinkPastePlugin from './WorkbenchLinkPastePlugin'
-import WorkbenchEquationPastePlugin from './WorkbenchEquationPastePlugin'
-import WorkbenchDraggableBlockPlugin from './WorkbenchDraggableBlockPlugin'
-import WorkbenchHeadingFoldPlugin from './WorkbenchHeadingFoldPlugin'
-import WorkbenchTableCellResizerPlugin from './WorkbenchTableCellResizerPlugin'
-import WorkbenchTableActionMenuPlugin from './WorkbenchTableActionMenuPlugin'
-import WorkbenchCodeHighlightPlugin from './WorkbenchCodeHighlightPlugin'
 import WorkbenchSourceEditor from './WorkbenchSourceEditor'
-import WorkbenchAnnotationPlugin from './WorkbenchAnnotationPlugin'
-import WorkbenchMarginNotes from './WorkbenchMarginNotes'
-import WorkbenchGitGutterPlugin from './WorkbenchGitGutterPlugin'
-import WorkbenchMinimalToc from './WorkbenchMinimalToc'
 import type { WorkbenchSourceEditorHandle } from './WorkbenchSourceEditor'
 import WorkbenchCodePreview from './WorkbenchCodePreview'
 import WorkbenchImagePreview from './WorkbenchImagePreview'
@@ -78,139 +20,40 @@ import WorkbenchPptxPreview from './WorkbenchPptxPreview'
 import WorkbenchDocxCard from './WorkbenchDocxCard'
 import WorkbenchStatusPill from './WorkbenchStatusPill'
 import WorkbenchFindReplaceBar from './WorkbenchFindReplaceBar'
-import WorkbenchFindHighlightPlugin, { revealRangeInLexical } from './WorkbenchFindHighlightPlugin'
+import { revealRangeInMarkdownEditor } from './markdown/plugins'
+import {
+  getActiveMarkdownKernelSnapshot,
+  subscribeActiveMarkdownKernel
+} from './markdown/MarkdownEditor'
+import { WorkbenchToolbar } from './markdown/toolbar'
+import { GitGutter, MinimalToc, SelectionMenuBridge } from './markdown/consumers'
 import {
   readEditorScroll,
   rememberEditorScroll
 } from './workbenchEditorScroll'
-import 'katex/dist/katex.min.css'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
-const lexicalTheme = {
-  paragraph: 'PlaygroundEditorTheme__paragraph',
-  heading: {
-    h1: 'PlaygroundEditorTheme__h1',
-    h2: 'PlaygroundEditorTheme__h2',
-    h3: 'PlaygroundEditorTheme__h3',
-    h4: 'PlaygroundEditorTheme__h4',
-    h5: 'PlaygroundEditorTheme__h5',
-    h6: 'PlaygroundEditorTheme__h6'
-  },
-  list: {
-    ul: 'PlaygroundEditorTheme__ul',
-    checklist: 'PlaygroundEditorTheme__checklist',
-    listitem: 'PlaygroundEditorTheme__listItem',
-    listitemChecked: 'PlaygroundEditorTheme__listItemChecked',
-    listitemUnchecked: 'PlaygroundEditorTheme__listItemUnchecked',
-    nested: {
-      listitem: 'PlaygroundEditorTheme__nestedListItem'
-    },
-    ol: 'PlaygroundEditorTheme__ol1',
-    olDepth: [
-      'PlaygroundEditorTheme__ol1',
-      'PlaygroundEditorTheme__ol2',
-      'PlaygroundEditorTheme__ol3',
-      'PlaygroundEditorTheme__ol4',
-      'PlaygroundEditorTheme__ol5'
-    ],
-    ulDepth: [
-      'PlaygroundEditorTheme__ulDepth1',
-      'PlaygroundEditorTheme__ulDepth2',
-      'PlaygroundEditorTheme__ulDepth3'
-    ]
-  },
-  quote: 'PlaygroundEditorTheme__quote',
-  code: 'PlaygroundEditorTheme__code',
-  codeHighlight: {
-    atrule: 'PlaygroundEditorTheme__tokenAttr',
-    attr: 'PlaygroundEditorTheme__tokenAttr',
-    boolean: 'PlaygroundEditorTheme__tokenProperty',
-    builtin: 'PlaygroundEditorTheme__tokenSelector',
-    cdata: 'PlaygroundEditorTheme__tokenComment',
-    char: 'PlaygroundEditorTheme__tokenSelector',
-    class: 'PlaygroundEditorTheme__tokenFunction',
-    'class-name': 'PlaygroundEditorTheme__tokenFunction',
-    comment: 'PlaygroundEditorTheme__tokenComment',
-    constant: 'PlaygroundEditorTheme__tokenProperty',
-    deleted: 'PlaygroundEditorTheme__tokenProperty',
-    doctype: 'PlaygroundEditorTheme__tokenComment',
-    entity: 'PlaygroundEditorTheme__tokenOperator',
-    function: 'PlaygroundEditorTheme__tokenFunction',
-    important: 'PlaygroundEditorTheme__tokenVariable',
-    inserted: 'PlaygroundEditorTheme__tokenSelector',
-    keyword: 'PlaygroundEditorTheme__tokenAttr',
-    namespace: 'PlaygroundEditorTheme__tokenVariable',
-    number: 'PlaygroundEditorTheme__tokenProperty',
-    operator: 'PlaygroundEditorTheme__tokenOperator',
-    prolog: 'PlaygroundEditorTheme__tokenComment',
-    property: 'PlaygroundEditorTheme__tokenProperty',
-    punctuation: 'PlaygroundEditorTheme__tokenPunctuation',
-    regex: 'PlaygroundEditorTheme__tokenVariable',
-    selector: 'PlaygroundEditorTheme__tokenSelector',
-    string: 'PlaygroundEditorTheme__tokenSelector',
-    symbol: 'PlaygroundEditorTheme__tokenProperty',
-    tag: 'PlaygroundEditorTheme__tokenProperty',
-    url: 'PlaygroundEditorTheme__tokenOperator',
-    variable: 'PlaygroundEditorTheme__tokenVariable'
-  },
-  text: {
-    bold: 'PlaygroundEditorTheme__textBold',
-    italic: 'PlaygroundEditorTheme__textItalic',
-    underline: 'PlaygroundEditorTheme__textUnderline',
-    strikethrough: 'PlaygroundEditorTheme__textStrikethrough',
-    underlineStrikethrough: 'PlaygroundEditorTheme__textUnderlineStrikethrough',
-    code: 'PlaygroundEditorTheme__textCode',
-    subscript: 'PlaygroundEditorTheme__textSubscript',
-    superscript: 'PlaygroundEditorTheme__textSuperscript',
-    uppercase: 'PlaygroundEditorTheme__textUppercase',
-    lowercase: 'PlaygroundEditorTheme__textLowercase',
-    capitalize: 'PlaygroundEditorTheme__textCapitalize',
-    highlight: 'PlaygroundEditorTheme__textHighlight'
-  },
-  mark: 'PlaygroundEditorTheme__mark',
-  markOverlap: 'PlaygroundEditorTheme__markOverlap',
-  link: 'PlaygroundEditorTheme__link',
-  table: 'PlaygroundEditorTheme__table',
-  tableCell: 'PlaygroundEditorTheme__tableCell',
-  tableCellHeader: 'PlaygroundEditorTheme__tableCellHeader',
-  tableCellResizer: 'PlaygroundEditorTheme__tableCellResizer',
-  tableCellSelected: 'PlaygroundEditorTheme__tableCellSelected',
-  tableSelected: 'PlaygroundEditorTheme__tableSelected',
-  tableSelection: 'PlaygroundEditorTheme__tableSelection',
-  tableScrollableWrapper: 'PlaygroundEditorTheme__tableScrollableWrapper',
-  tableRowStriping: 'PlaygroundEditorTheme__tableRowStriping',
-  tableAlignment: {
-    center: 'PlaygroundEditorTheme__tableAlignmentCenter',
-    right: 'PlaygroundEditorTheme__tableAlignmentRight'
-  },
-  hr: 'PlaygroundEditorTheme__hr',
-  hrSelected: 'PlaygroundEditorTheme__hrSelected',
-  footnoteRef: 'PlaygroundEditorTheme__footnoteRef',
-  footnoteDef: 'PlaygroundEditorTheme__footnoteDef',
-  wikiLink: 'workbench-wiki-link',
-  citation: 'PlaygroundEditorTheme__citation',
-  comment: 'PlaygroundEditorTheme__comment'
-}
+/**
+ * 外壳说明（Lexical → TipTap 迁移 w9 波次）：
+ * 本文件只保留外壳逻辑——文件分类路由 / wysiwyg-source 模式切换 / 查找替换 /
+ * 滚动恢复 / 主题与宽度 / frontmatter 桥接。markdown 富文本内核已从 LexicalComposer
+ * 切换为 markdown/MarkdownEditor（BlockNote/TipTap 内核，同步链语义等价复刻）。
+ *
+ * 留位占位清单（后续波次接线，Lexical 原文件保留在磁盘未删）：
+ * - WorkbenchToolbar：Lexical 深耦合，本轮不重写；wysiwyg/source 模式切换是外壳
+ *   核心路径，已用下方最小占位段落按钮承载，其余格式命令/主题宽度下拉属工具栏重写范围。
+ * - WorkbenchAnnotationPlugin（w8 Decoration 方案在途，挂载点在 markdown/annotations）。
+ * - WorkbenchMarginNotes / WorkbenchGitGutterPlugin / WorkbenchMinimalToc。
+ * - WorkbenchFloatingToolbarPlugin / WorkbenchHeadingFoldPlugin。
+ * - WorkbenchTableActionMenuPlugin / WorkbenchTableCellResizerPlugin / WorkbenchSelectionMenuPlugin。
+ */
 
 const selectFrontmatterSlice = (state: { activeFileContent: string }): string | null =>
   parseMarkdownWithFrontmatter(state.activeFileContent).frontmatter
 
 /**
- * 多面板共编租约的只读投影：跟随者 pane 中 Lexical 置为不可编辑。
- * initialConfig.editable 只在初始化生效，租约随 activeFile 流转变化，需动态同步。
- */
-function WorkbenchReadOnlyPlugin(): null {
-  const [editor] = useLexicalComposerContext()
-  const activeFileReadOnly = useWorkbenchStore((s) => s.activeFileReadOnly)
-  useEffect(() => {
-    editor.setEditable(!activeFileReadOnly)
-  }, [editor, activeFileReadOnly])
-  return null
-}
-
-/**
  * 独立订阅 frontmatter 切片：正文编辑不改变 frontmatter 字符串引用，
- * 避免每 250ms 写回触发 WorkbenchEditor 与 LexicalComposer 全量重渲染。
+ * 避免每 250ms 写回触发 WorkbenchEditor 全量重渲染。
  */
 const WorkbenchFrontmatterSection = memo(function WorkbenchFrontmatterSection({
   activeFilePath
@@ -239,8 +82,8 @@ const WorkbenchFrontmatterSection = memo(function WorkbenchFrontmatterSection({
     return normalize(baselineFm) !== normalize(parsedFrontmatter)
   }, [gitBaselineStatus, gitBaselineContent, gitBaselinePath, activeFilePath, parsedFrontmatter])
 
-  // 面板编辑 frontmatter 后：拼回正文（保留前导 BOM）+ 通知 MarkdownSyncPlugin 更新 frontmatterRef，
-  // 否则 Lexical 下次回写会用旧 ref 把面板改动覆盖掉
+  // 面板编辑 frontmatter 后：拼回正文（保留前导 BOM）；新内核经信封比对走
+  // 「仅 frontmatter 变化」快进路径（不重载整篇、保护选区）
   const handleFrontmatterChange = useCallback(
     (nextFrontmatter: string | null) => {
       const currentContent = wbStoreApi.getState().activeFileContent
@@ -292,13 +135,19 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
   const saveActiveFile = useWorkbenchStore((s) => s.saveActiveFile)
   const lightPreviewSurface = useWorkbenchStore((s) => s.lightPreviewSurface)
 
-  const [floatingAnchorElem, setFloatingAnchorElem] = useState<HTMLDivElement | null>(null)
   const wysiwygScrollRef = useRef<HTMLDivElement | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
   const restoringWysiwygScrollRef = useRef(false)
   const sourceEditorRef = useRef<WorkbenchSourceEditorHandle>(null)
   const [findOpen, setFindOpen] = useState(false)
   const [findReplaceFocus, setFindReplaceFocus] = useState(false)
+
+  // 活动 markdown 内核（editor+facade 成对换绑）：文件切换重建编辑器时 state 化跟随。
+  // 未挂载（首帧/源码模式/非 markdown 文件）为 null——消费方整组不渲染。
+  const markdownKernel = useSyncExternalStore(
+    useCallback((listener: () => void) => subscribeActiveMarkdownKernel(wbStoreApi, listener), [wbStoreApi]),
+    useCallback(() => getActiveMarkdownKernelSnapshot(wbStoreApi), [wbStoreApi])
+  )
 
   // Ctrl+F / Ctrl+H / Ctrl+S：编辑器内查找、查找替换、保存（隐藏工作台时不响应）
   useEffect(() => {
@@ -412,48 +261,6 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
       rememberEditorScroll(workspacePath, activeFilePath, 'wysiwyg', e.currentTarget.scrollTop)
     },
     [activeFilePath, workspacePath]
-  )
-
-  const onRef = useCallback((_floatingAnchorElem: HTMLDivElement | null) => {
-    if (_floatingAnchorElem !== null) {
-      setFloatingAnchorElem(_floatingAnchorElem)
-    }
-  }, [])
-
-  const initialConfig = useMemo(
-    () => ({
-      namespace: 'WorkbenchLexicalEditor',
-      theme: lexicalTheme,
-      nodes: [
-        HeadingNode,
-        QuoteNode,
-        ListNode,
-        ListItemNode,
-        TableNode,
-        TableRowNode,
-        TableCellNode,
-        CodeNode,
-        CodeHighlightNode,
-        LinkNode,
-        AutoLinkNode,
-        WorkbenchHorizontalRuleNode,
-        PendingInsertNode,
-        PendingBarNode,
-        WorkbenchImageNode,
-        WorkbenchHtmlTableNode,
-        WorkbenchEquationNode,
-        WorkbenchFootnoteRefNode,
-        WorkbenchFootnoteDefNode,
-        WorkbenchWikiLinkNode,
-        WorkbenchCitationNode,
-        WorkbenchCommentNode,
-        MarkNode
-      ],
-      onError: (error: Error) => {
-        console.error('[WorkbenchEditor] Lexical Error:', error)
-      }
-    }),
-    []
   )
 
   if (!activeFilePath) {
@@ -621,115 +428,70 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
       data-workbench-editor="true"
       data-reader-theme={isMarkdownDark ? 'dark' : undefined}
     >
-      <LexicalComposer initialConfig={initialConfig}>
-        <WorkbenchToolbar />
+      {/* 完整工具栏（w8 第三阶段重写件）：预览/源码切换含在其右侧——原占位已并入。
+          内核未挂载的首帧不渲染，编辑器创建后自动出现（订阅换绑）。 */}
+      {markdownKernel && <WorkbenchToolbar editor={markdownKernel.editor} facade={markdownKernel.facade} />}
 
+      <div
+        ref={wysiwygScrollRef}
+        className="flex-1 overflow-y-auto relative wb-reader-canvas transition-colors duration-150"
+        data-reader-canvas={markdownBackgroundTheme}
+        onScroll={handleWysiwygScroll}
+      >
         <div
-          ref={wysiwygScrollRef}
-          className="flex-1 overflow-y-auto relative wb-reader-canvas transition-colors duration-150"
-          data-reader-canvas={markdownBackgroundTheme}
-          onScroll={handleWysiwygScroll}
+          ref={stageRef}
+          className="relative w-full min-h-full px-6 pt-6 pb-20"
         >
+          {/* stageRef 保留为 MarginNotes/GitGutter 波次的定位锚；浮动 anchor 的
+              state 化捕获（原 floatingAnchorElem）随浮动工具栏波次一并接线 */}
           <div
-            ref={stageRef}
-            className="relative w-full min-h-full px-6 pt-6 pb-20"
+            data-workbench-article="true"
+            className={`relative mx-auto w-full min-w-0 px-[84px] ${
+              contentWidth === 'narrow'
+                ? 'max-w-[808px]'
+                : contentWidth === 'wide'
+                  ? 'max-w-[1048px]'
+                  : 'max-w-[888px]'
+            }`}
           >
-            <div
-              ref={onRef}
-              data-workbench-article="true"
-              className={`relative mx-auto w-full min-w-0 px-[84px] ${
-                contentWidth === 'narrow'
-                  ? 'max-w-[808px]'
-                  : contentWidth === 'wide'
-                    ? 'max-w-[1048px]'
-                    : 'max-w-[888px]'
-              }`}
-            >
             <WorkbenchTitleBar />
 
-            {/* Obsidian 式笔记属性面板：frontmatter 与正文分离，不进入 Lexical */}
+            {/* Obsidian 式笔记属性面板：frontmatter 与正文分离，不进入编辑内核 */}
             <WorkbenchFrontmatterSection activeFilePath={activeFilePath} />
 
             {/* 链接关系（出链/反链）：纯计算元数据，不可编辑，不属于 frontmatter */}
             <WorkbenchLinkRelationsPanel />
 
-            {/* placeholder 与正文同容器定位，避免标题/属性面板高度变化后漂移 */}
-            <div className="relative">
-              <RichTextPlugin
-                contentEditable={
-                  <ContentEditable
-                    className="max-w-none min-h-[500px] focus:outline-none text-body-lg text-text-primary select-text"
-                    spellCheck={false}
-                  />
-                }
-                placeholder={
-                  <div className="absolute top-0 left-0 text-gray-400 dark:text-gray-500 text-body-lg pointer-events-none select-none">
-                    输入 Markdown 或富文本内容，支持使用 #、-、&gt; 等即时补全语法...
-                  </div>
-                }
-                ErrorBoundary={LexicalErrorBoundary}
-              />
-            </div>
-
-            {floatingAnchorElem && (
-              <WorkbenchHeadingFoldPlugin anchorElem={floatingAnchorElem} />
-            )}
-
-            {floatingAnchorElem && (
-              <WorkbenchDraggableBlockPlugin anchorElem={floatingAnchorElem} />
-            )}
-
-            {floatingAnchorElem && (
-              <WorkbenchFloatingToolbarPlugin anchorElem={floatingAnchorElem} />
-            )}
-
-            {floatingAnchorElem && (
-              <WorkbenchAnnotationPlugin anchorElem={floatingAnchorElem} />
-            )}
-
-            {floatingAnchorElem && (
-              <WorkbenchTableActionMenuPlugin anchorElem={floatingAnchorElem} />
-            )}
+            {/* markdown 富文本内核（BlockNote/TipTap）：载入/同步/保真链全在内部，
+                占位提示由内核块级 placeholder 承载 */}
+            <MarkdownEditor />
           </div>
 
-          <WorkbenchMarginNotes stageRef={stageRef} />
-
-          <WorkbenchGitGutterPlugin stageRef={stageRef} />
+          {/* MarginNotes 旁注栏：依赖分析结论——原版 760+ 行 Lexical 深耦合（dom 测量/
+              折叠命令/reanchor 命令），需独立迁移波次，本轮不挂（w8 第四阶段报告） */}
+          {markdownKernel && (
+            <GitGutter stageRef={stageRef} editor={markdownKernel.editor} facade={markdownKernel.facade} />
+          )}
+          {markdownKernel && (
+            <SelectionMenuBridge editor={markdownKernel.editor} facade={markdownKernel.facade} />
+          )}
         </div>
-        </div>
+      </div>
 
-        <WorkbenchMinimalToc scrollContainerRef={wysiwygScrollRef} />
+      {markdownKernel && (
+        <MinimalToc
+          scrollContainerRef={wysiwygScrollRef}
+          editor={markdownKernel.editor}
+          facade={markdownKernel.facade}
+        />
+      )}
 
-        <HistoryPlugin />
-        <AutoFocusPlugin />
-        <WorkbenchReadOnlyPlugin />
-        <ListPlugin />
-        <CheckListPlugin />
-        <LinkPlugin />
-        <TablePlugin />
-        <HorizontalRulePlugin />
-        <TabIndentationPlugin $canIndent={$isListItemNode} />
-        <MarkdownShortcutPlugin transformers={WORKBENCH_TRANSFORMERS} />
-        <MarkdownSyncPlugin />
-        <WorkbenchCodeHighlightPlugin />
-        <WorkbenchImagePlugin />
-        <WorkbenchImageLightboxPlugin />
-        <WorkbenchFootnotePlugin />
-        <WorkbenchLinkPastePlugin />
-        <WorkbenchEquationPastePlugin />
-        <WorkbenchWikiLinkPlugin />
-        <WorkbenchLinkClickPlugin />
-        <WorkbenchSelectionMenuPlugin />
-        <WorkbenchLinkHoverPlugin />
-        <WorkbenchTableCellResizerPlugin />
-        <WorkbenchFindHighlightPlugin />
-      </LexicalComposer>
       <WorkbenchFindReplaceBar
         open={findOpen}
         replaceFocus={findReplaceFocus}
         onClose={() => setFindOpen(false)}
         canReplace={true}
-        onRevealMatch={(start, end) => revealRangeInLexical(start, end)}
+        onRevealMatch={(start, end) => revealRangeInMarkdownEditor(start, end)}
       />
       <WorkbenchStatusPill />
     </div>

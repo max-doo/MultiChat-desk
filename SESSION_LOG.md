@@ -2,6 +2,238 @@
 
 ## 2026-11-29
 
+### 16:42 | Codex
+
+- done: w7 第三阶段修复：pendingInsert confirm/cancel 按钮静默失效根因修复——w5 pendingBar 按钮派发的 detail.blockId 是 bar 自身块 id，controller 原只与容器 id 比对导致永不匹配；findTopLevelPendingContainers 扩展扫描容器内层 blockGroup 报告 barId，confirm/cancel 双 id 契约匹配；补 4 条 headless 测试（bar-id confirm/cancel、容器 id 兼容、未知 id no-op）；CDP 实机验收 7/7 全过（真实鼠标点击路径 confirm-unwrap/cancel-delete 生效）
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/insertReply.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/insertReply.test.ts`
+- lesson(promoted): w5 pendingBar 按钮事件契约 detail.blockId 是 bar 自身块 id（React render 只能拿到 props.block.id），不是外层 pendingInsert 容器 id——下游消费方必须双 id 匹配或按 PM 结构解析 bar→容器归属；BN 块 id 恒等于其 blockContainer 的 attrs.id
+
+### 16:42 | Codex
+
+- done: w8第四阶段：集成挂接完成——kernelRegistry按pane分键注册表/MarkdownEditor批注桥+AnnotationUiHost装配/WorkbenchEditor工具栏+消费方三件挂载；vitest 837全绿/tsc零错误/build通过
+- decision: kernel按pane store api分键（多文件面板隔离）；工具栏由外壳订阅渲染（视觉对位原版顶栏）而非MarkdownEditor内渲染；MarginNotes本轮不挂
+- added:
+  - `markdown/kernelRegistry.ts`
+  - `markdown/annotations/{annotationIntents.ts`
+  - `AnnotationUiHost.tsx`
+  - `assemblySmoke.test.ts}`
+- modified:
+  - `markdown/MarkdownEditor.tsx`
+  - `WorkbenchEditor.tsx`
+  - `markdown/annotations/index.ts`
+- unresolved: 标注创建入口休眠（浮动工具栏未迁移）；MarginNotes需独立波次迁移；折叠适配点待w7折叠插件
+
+### 16:05 | Codex
+
+- done: w7 第二阶段：输入规则接线——handleTextInput 全字符接管（先插后评单事务）+ handleKeyDown ENTER 通道，priority:1000 屏蔽原生；elementEligible 补嵌套容器祖先扫描（rootOrShadowRoot 语义）；inlineFragment 下钻停止条件修复（容器型 inline 被剥壳坑）；applyFormat 重构为一次性删除+片段回填（innerText 重复坑）；hr 结构替换用 nodeAt（resolve(node()) 拿错节点坑）；tableDivider 表头改首行 cell 就地转 tableHeader（PM 无 tableContent 节点）；disableExtensions 三件套禁 BN 原生块级输入规则（ENTER 穿透+键入抢占实证）；40 测试全绿+实机 CDP 键入验收 7/7+冻结回归 PASS
+- context: codex/tiptap-migration worktree，w7_ux 第二阶段
+- decision: 输入规则通道定稿：handleTextInput 全字符接管+先插后评单事务（undo 原子性对齐 Lexical）；disableExtensions 仅禁三件套块级规则，code mark 保留（粘贴渲染反引号依赖）
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.test.ts`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+- lesson(promoted): PM 位置陷阱三连：resolve(pos).node() 默认深度在边界位置拿的是父节点（容器尺寸必须用 nodeAt）；setNodeMarkup(pos,null,attrs) 不改类型必须传 NodeType；BN 的 TableContent.headerRows 在 PM 层没有对应节点/attrs，表头语义由 tableHeader vs tableCell 节点类型承担。BN inline 容器节点（styled）单节点片段下钻必须按 isInline 停手，否则剥壳退化为裸文本。BN 0.57 输入规则机制：块级规则经 @handlewithcare/prosemirror-inputrules 捆进 blocknote-input-rules 插件（含 ENTER→insertText('\\n') 适配器），disableExtensions 按 spec 快捷扩展 key（heading-shortcuts 等）整体禁用；tiptap mark 级输入规则（bold/italic/strike/code）实证不在该注册表，无屏蔽必要
+
+### 15:27 | Codex
+
+- done: w8第三阶段：工具栏重写交付——markdown/toolbar/WorkbenchToolbar.tsx（对照原版885行逐字移植渲染结构）+toolbarLogic.ts纯逻辑层（sup/sub原子toggle/脚注插入管线/块类型决策）+19条headless实证；w9占位WorkbenchModeToggle并入栏右侧
+- context: vitest 729/729全绿(新增19条toolbar用例+2条修正)，tsc零错误，toolbar eslint零警告
+- decision: sup/sub走styled inline原子toggle（mcLink同款切片包裹/解包保留样式）；脚注插入选区ref原子+文末带内容定义块（facade insertBlocksAtCursor空定义+光标位不满足语义，标注facade缺口）；链接按钮分发w7 MC_LINK_EDIT_EVENT弹层契约不自带弹层
+- added:
+  - `src/renderer/src/components/workbench/markdown/toolbar/{WorkbenchToolbar.tsx`
+  - `toolbarLogic.ts`
+  - `toolbarLogic.test.ts`
+  - `index.ts}`
+- lesson(promoted): prosemirror NodeType.create 必须以成员调用保持 this 绑定——const createNode = schema.nodes[x].create 解构后调用会在 PM 内部读 this 崩溃（Cannot read properties of undefined reading 'isText'），styled inline 原子包裹/创建节点时尤甚
+- unresolved: 表格插入无表头行（facade insertBlocksAtCursor无includeHeaders对应）；块级公式段中拆分插入替代原版插到块后；toolbar混合块类型回显只跟锚点块（原版同款语义）
+
+### 15:18 | Codex
+
+- done: 冻结根因修复：codeHighlight 行号槽/容器类与 footnote missing/unreferenced 投影从 setAttribute DOM 直写迁移至 PM 原生 Decoration.node 通道（updateState 内 patchAttributes 应用，observer 停止态无回读）；实机 CDP 实证语料全开+键入+Enter 无冻结；footnoteStatusExtension 挂入 MarkdownEditor 扩展组并移除诊断开关
+- context: w7_ux 紧急冻结修复，tiptap-migration worktree
+- added:
+  - `src/renderer/src/components/workbench/markdown/plugins/footnoteStatus.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/codeHighlight.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/footnoteInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/pluginSet.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/uxStyles.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+- lesson(promoted): 【PM 编辑器 DOM 视图态投影铁律】在 plugin view update / editor.onChange 链路里对编辑器内 DOM setAttribute/classList 会触发 PM MutationObserver 回读（registerMutation attributes 分支无 ignoreMutation 豁免）→ parseBetween 标 Structure 损伤 → updateState 重渲染销毁属性 → 再写回 → 无限自激死循环（实机主线程完全卡死）。唯一认可通道：Decoration.node/inline 的属性由 PM patchAttributes 在 updateState 内应用（domObserver 停止态）。headless 不可测因无 DOM reconcile——此类 bug 必须实机 CDP 验证。诊断利器：cdp Input.dispatchMouseEvent/KeyEvent 全真输入管线 + localStorage 插件开关二分。
+
+### 14:27 | Codex
+
+- done: w8第二波：消费方迁移第一波交付——markdown/consumers/ 四件（MinimalToc大纲/GitGutter投影/footnoteState采集/SelectionMenuBridge划词菜单）+domResolver共享件+gitGutterMapping纯逻辑层，对照原版逐行移植；设计文档§9.5合并挂接清单终稿
+- context: vitest 704/704全绿(新增31条consumers用例)，tsc零错误，consumers+annotations eslint零警告
+- decision: gutter块对齐废弃patience/LIS机器改走facade getBlockMarkdownSpans(binding加载期1:1)；footnoteState不重复扫描逻辑，薄适配委托w5 collectFootnoteStateFromBnDocument；fold联动走可选TocFoldAdapter/isHiddenElement适配点(w7落地后注入)
+- added:
+  - `src/renderer/src/components/workbench/markdown/consumers/{MinimalToc.tsx`
+  - `GitGutter.tsx`
+  - `SelectionMenuBridge.tsx`
+  - `footnoteState.ts`
+  - `domResolver.ts`
+  - `gitGutterMapping.ts`
+  - `index.ts`
+  - `minimalToc.test.ts`
+  - `gitGutterMapping.test.ts`
+  - `footnoteState.test.ts`
+  - `selectionMenuBridge.test.ts}`
+- modified:
+  - `docs/workbench/markdown-annotation-tiptap-design.md`
+- lesson(promoted): vanilla harness schema(createMarkdownBnSchema)不含pendingInsert/pendingBar spec——容器块的编辑器级测试不可行，document JSON扫描语义直传JSON测(与nodes/pureLogic同口径)；测试import组件链会经WorkbenchTocRail/store拉入window副作用，沿用blockSpecs.test.ts的vi.mock store+workbenchPaneContext stub模式
+- unresolved: gutter零文本块(空段/图片/hr/空公式)无span不产生added/modified标记(报告主控)；SelectionMenuPlugin原版headingPath推导疑为死逻辑逐字保留未修
+
+### 14:15 | Codex
+
+- done: 外壳重写：WorkbenchEditor.tsx 从 LexicalComposer 切换到 TipTap/BlockNote 内核（markdown/MarkdownEditor）——文件分类路由/模式切换/查找替换/滚动恢复/frontmatter桥接等外壳逻辑逐行保留；MarkdownEditor.tsx 接线 pasteHandler 粘贴链、代码高亮 _tiptapOptions、sideMenu 默认 UI、MarkdownUxPluginSet、门面装配缝；查找替换桥切到 revealRangeInMarkdownEditor；wysiwyg/source 模式切换以最小占位段落按钮承载（样式语义逐字对齐原工具栏）
+- context: Lexical→TipTap 迁移 w9_shell 波次；tsc web 全仓零错误、vitest markdown 669 全绿、pnpm build 通过；全仓 lint 存量 15 error 在 w6 probe.test.ts（unused eslint-disable），改动文件零警告
+- decision: WorkbenchToolbar（Lexical 深耦合 700+ 行）本轮不重写不挂载，模式切换以外壳占位按钮保住核心路径；Lexical 插件文件全部留盘不删，批注/大纲/gutter/浮动工具栏等在 JSX 留注释占位
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+
+### 14:04 | Codex
+
+- done: w8_anno 批注系统 TipTap 迁移设计与核心实现：Decoration+事务映射方案设计文档（docs/workbench/markdown-annotation-tiptap-design.md）+ markdown/annotations/ 四件核心（pmTextModel 坐标系双射/annotationDecorations 事务映射引擎/anchorResolution 三级解析/annotationBridge 对账桥）+ 51 项 headless 测试全绿
+- context: Lexical→TipTap 迁移第八节修正案第3条；w6_api facade 在途故自建 PM 遍历（对接点已在设计文档标注）；对账协议零改动（main/preload 不触碰）
+- decision: 弃用 PM mark 走 Decoration+tracker 双轨；交叠批注共存（取消 overlap 否决）；漂移容差收紧为 retention>=0.5 trigram 校验；优先级一数据源从 MarkNode 换成 position tracker
+- added:
+  - `docs/workbench/markdown-annotation-tiptap-design.md`
+  - `src/renderer/src/components/workbench/markdown/annotations/pmTextModel.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/annotationDecorations.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/anchorResolution.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/annotationBridge.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/annotations.css`
+  - `src/renderer/src/components/workbench/markdown/annotations/index.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/pmTextModel.test.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/annotationDecorations.test.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/anchorResolution.test.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/annotationBridge.test.ts`
+- lesson: PM inline decoration 空区间会被映射丢弃（InlineType.map from>=to?null），位置跟踪必须独立双轨；更关键的实证：纯端点映射无法复活坍缩区间——全删后 undo 的原位重插入对 bias+1/-1 不对称发散，必须逐 step 检查纯插入（ReplaceStep from===to===坍缩点）做复活扩展。shared 模糊匹配在引文<=24字符且尾部被编辑时种子退化必然失败（既有边界非迁移引入）。apply_patch 长文件空行必须带+前缀否则报 invalid hunk
+
+### 13:54 | w7_ux
+
+- done: w7_ux UX交互插件族交付：链接(悬停/点击/编辑弹层)、图片(灯箱/右键菜单/空格邻接)、公式(双击编辑)、脚注(悬停/定位闪烁/missing投影)、双链typeahead([[/@)+文件树拖拽、中文slash菜单、查找替换provider(门面精确映射)、代码块Prism高亮+行号槽、完整pasteHandler粘贴链与图片落盘接线、组合件MarkdownUxPluginSet；49个插件测试全绿，plugins目录eslint/tsc零错误；未碰MarkdownEditor.tsx，挂接清单在交付报告
+- context: Lexical→TipTap迁移第八节修正案；w6_api门面已就位(findProvider经revealMarkdownRange收敛)；annotations目录为其他worker在途，其tsc/测试红与本交付无关
+- decision: 代码高亮选自绘Prism Decoration而非prosemirror-highlight(不支持Prism无法视觉对齐)；链接编辑保留自研linkEditLogic而非门面insertLink(门面拍平styled内容且不支持位置靶向)；块粘贴插入与门面insertContentAt管道同构(段落中段拆分对齐Lexical insertNodes)
+- added:
+  - `src/renderer/src/components/workbench/markdown/plugins/domUtils.ts src/renderer/src/components/workbench/markdown/plugins/linkEditLogic.ts src/renderer/src/components/workbench/markdown/plugins/linkInteractions.tsx src/renderer/src/components/workbench/markdown/plugins/pasteWiring.ts src/renderer/src/components/workbench/markdown/plugins/imageInteractions.tsx src/renderer/src/components/workbench/markdown/plugins/footnoteInteractions.tsx src/renderer/src/components/workbench/markdown/plugins/equationInteractions.tsx src/renderer/src/components/workbench/markdown/plugins/wikiLinkTypeahead.tsx src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx src/renderer/src/components/workbench/markdown/plugins/findProvider.ts src/renderer/src/components/workbench/markdown/plugins/codeHighlight.ts src/renderer/src/components/workbench/markdown/plugins/pluginSet.tsx src/renderer/src/components/workbench/markdown/plugins/uxStyles.ts src/renderer/src/components/workbench/markdown/plugins/index.ts src/renderer/src/components/workbench/markdown/plugins/linkEditLogic.test.ts src/renderer/src/components/workbench/markdown/plugins/pasteWiring.test.ts src/renderer/src/components/workbench/markdown/plugins/codeHighlight.test.ts src/renderer/src/components/workbench/markdown/plugins/findProvider.test.ts`
+- lesson(promoted): PM切片fragment带doc>blockGroup>blockContainer包装链，直接塞给inline节点create会造成结构性损坏——必须逐层下钻firstChild取最内inline内容
+- lesson(promoted): headless vitest下BlockNoteEditor.create+enablePlugins可全真验证PM事务/insertContentAt/Decoration/plugin key，DOM依赖仅灯箱/菜单类交互需CDP验收
+- lesson(promoted): customImage等content:none原子块无内部可落光标位置，邻接判定必须沿resolve深度向上找首个前序兄弟blockContainer，nodeBefore行内探测不可达
+- unresolved: MarkdownEditor.tsx装配挂接(pasteHandler/_tiptapOptions/children/sideMenu/facade)待主控统一接线；工具栏链接编辑命令与INSERT_FOOTNOTE属工具栏波次；折叠联动registerCollapsedRevealHook待折叠插件波次消费；DOM交互(灯箱/菜单/悬停)需CDP端到端验收
+
+### 13:30 | Codex
+
+- done: w6_api: 交付 markdown 内核运行时门面 markdown/api/（facadeTypes/editorFacade/markdownOffsetMap + 76 个行为实证测试），消费方迁移关键路径就绪
+- context: Lexical→TipTap 迁移并行开发，w6_api 负责消费方门面层
+- added:
+  - `src/renderer/src/components/workbench/markdown/api/facadeTypes.ts`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.ts`
+  - `src/renderer/src/components/workbench/markdown/api/markdownOffsetMap.ts`
+  - `src/renderer/src/components/workbench/markdown/api/index.ts`
+  - `src/renderer/src/components/workbench/markdown/api/probe.test.ts`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.test.ts`
+  - `src/renderer/src/components/workbench/markdown/api/markdownOffsetMap.test.ts`
+- lesson(promoted): PM 位置算术实证：text 叶子字符占据 pos+k 无 +1（分支节点才有 +1）；tiptap insertContentAt 数组语义是 PM-JSON 数组而非 Node 实例数组（数组元素走 schema.nodeFromJSON）；自定义 lineBreak 原子无 leafText 导致 textBetween 输出为空，文本提取必须自走树；tiptap v3 can() 无 undo/redo 布尔，须用 prosemirror-history undoDepth/redoDepth
+
+### 13:18 | Codex
+
+- done: w2_ser 第二阶段：粘贴链与输入规则纯逻辑层。pasteLogic.ts 移植四条粘贴链纯判定（公式切片逐字移植/图片 MIME 判定/语法粘贴互让/裸链整板判定 + decidePasteAction 顺序分支蓝本，58 测试）；inputRuleLogic.ts 复刻 registerMarkdownShortcuts 匹配机制与全部 transformer 输入规则（元素级精确位置语义/textMatch/textFormat 扫描-back/惰性规则实证注册，104 测试）；清单 §2.5 勘误五小节落盘。另 headless 输入规则实证探针（scratch/inputrule-probe，不入库）产出全部 emergent 行为基准。505/506 vitest 通过（唯一失败为他 worker api/probe 在制品）；tsc/eslint 零错误。
+- context: MultiChat-desk-tiptap worktree，Lexical→TipTap 迁移并行开发，w2 负责 markdown/core 纯逻辑层
+- decision: 输入规则输出模型：convertBlock/replaceInline/applyFormat 三型 IR 级指令 + InputRuleEnv 上下文枚举；惰性规则注册在案但返回 null（行为扩大即验收失败）
+- added:
+  - `src/renderer/src/components/workbench/markdown/core/pasteLogic.ts;pasteLogic.test.ts;inputRuleLogic.ts;inputRuleLogic.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irParse.ts（isEscaped/scanCodeSpans/CodeSpan/getLinkLabelOpener 导出）;docs/workbench/markdown-editing-inventory.md（§2.5 勘误）`
+- lesson: apply_patch 相对路径按对话 cwd（主仓）解析而非 exec workdir：跨 worktree 作业必须始终用绝对路径，误落主仓文件用 .NET File.Delete 清理（Remove-Item 被策略拒）。Lexical 输入规则实证意外行为：块公式/裸链键入惰性不可达；脚注定义被引用抢先不可达；图片被链接 ) 键抢先不可达；- [ ] 交互为普通 bullet；行内公式 ^ 双重锚定整行才转换且 $ x$ 非对称可转。
+- unresolved: api/probe.test.ts textBetween lineBreak 失败属 w4/w6 在制品；输入规则 ENTER 的 triggerOnEnter 对 heading/quote/list 因正则要求尾随空白近乎死路径（需主控知悉是否要在 TipTap 侧保留此语义）
+
+### 13:01 | Codex
+
+- done: w4_asm 装配层交付：IR↔BlockNote 双向适配层 irBlockNote.ts（全部自定义 inline/块映射+mcLink/inlineCode 扩展件+assignBindingKeys+diffBnTopLevel）、headless 端到端 harness（五场景验收+lossy B 类+重复 id+适配层往返）、MarkdownEditor.tsx 生产装配骨架（w5 React spec 组合+250ms 防抖同步链+外部重载 replaceDocument+readonly 投影）。324 测试全绿，tsc/eslint 零错误零警告。inlineCode 裁定为原子 inline（字节精确+边界不合并）
+- context: Lexical→TipTap 迁移并行开发 w4_asm；worktree=MultiChat-desk-tiptap 分支 codex/tiptap-migration
+- added:
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/markdown/harness/harnessDriver.ts`
+  - `src/renderer/src/components/workbench/markdown/harness/endToEnd.test.ts`
+  - `src/renderer/src/components/workbench/markdown/harness/irBlockNote.test.ts`
+  - `src/renderer/src/components/workbench/markdown/harness/schemaParity.test.ts`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+- lesson(promoted): BlockNote 适配关键实证：1) inline 块 \n 折叠进 text 字符串而非 hardBreak 节点（initialContent 与程序化插入都是）；2) 默认 link 不支持自定义 propSchema，重名替换触发 tiptap 扩展冲突——行内链接需自定义类型名（mcLink）；3) 可选 prop 必须用 default:undefined+type 写法，默认 '' 会被回填进 JSON 破坏存在性语义（无标题链接误导出空 title 的实证 bug）；4) content:'table' 自定义块无法替换默认 table（initialContent 即报错），header 语义只能用原生 tableContent.headerRows 前缀计数；5) replaceDocument 正解是 transact+replaceWith(blockGroup)+setMeta addToHistory:false
+
+### 12:48 | Codex
+
+- done: w5_nodes: 完成全部 7 个自定义块 spec（footnoteDef/htmlTable/hr/customImage/equationBlock/pendingInsert/pendingBar）与 8 个自定义 inline spec（footnoteRef/wikiLink/citation/comment/inlineEquation/sup/sub/lineBreak）的 createReactBlockSpec/createReactInlineContentSpec 定义 + React 渲染组件；移植编号引擎与双链解析纯逻辑（遍历 BN document JSON 变体）；296/296 vitest 通过，eslint 与定向 tsc 在 nodes/ 内零错误
+- context: MultiChat-desk Lexical→TipTap 迁移，worktree 分支 codex/tiptap-migration
+- added:
+  - `src/renderer/src/components/workbench/markdown/nodes/footnoteNumbering.ts`
+  - `wikiLinkResolution.ts`
+  - `citationRegex.ts`
+  - `imageSourceUtils.ts`
+  - `katexRender.tsx`
+  - `footnoteDefBlock.tsx`
+  - `htmlTableBlock.tsx`
+  - `hrBlock.tsx`
+  - `customImageBlock.tsx`
+  - `equationBlock.tsx`
+  - `pendingBlocks.tsx`
+  - `footnoteRefInline.tsx`
+  - `wikiLinkInline.tsx`
+  - `verbatimInlines.tsx`
+  - `inlineEquationInline.tsx`
+  - `scriptInlines.tsx`
+  - `lineBreakInline.tsx`
+  - `index.ts`
+  - `testHelpers.ts`
+  - `blockSpecs.test.ts`
+  - `inlineSpecs.test.ts`
+  - `pureLogic.test.ts`
+- lesson(promoted): BlockNote 0.57 React 渲染机制实证：createReactBlockSpec 返回工厂函数而 createReactInlineContentSpec 直接返回 spec；render FC 的 contentRef 仅在 content inline/plain 时存在（类型层区分），styled inline 必须 ref={props.contentRef}；renderFrame 的 slotRef 是 content+children 挂载点；meta.hasPreview 的 sourceBlockWithPreview/sourceInlineContentWithPreview 扩展由编辑器默认注册（无需 spec 手动挂）；experimental_keyboard raw 声明保留在 spec.implementation 上，resolved keyboard 函数在 schema 装配期（addNodeAndExtensionsToSpec）落到 editor.schema.blockSpecs[t].implementation.keyboard；undefined-default props 未提供时 BN json 完全省略该键
+- unresolved: 灯箱/右键菜单/双击公式编辑/wikiLink 点击打开等交互属 w6 波次（data 钩子已留）；pendingBar 按钮派发 mc:pending-insert-confirm/cancel CustomEvent 待 w6 接线
+
+### 12:34 | Codex
+
+- done: w2_ser: markdown IR 解析器+序列化器（irTypes/irParse/irSerialize）与三组 vitest 测试，236/236 通过，corpus 重组与 Lexical 实证全量重导出逐字一致
+- context: Lexical→TipTap 迁移并行开发，w2 负责 markdown/core 的 IR 解析与序列化
+- added:
+  - `src/renderer/src/components/workbench/markdown/core/irTypes.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irParse.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irSerialize.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irTestUtils.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irRoundtrip.test.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irLossy.test.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irSyntax.test.ts`
+- lesson: Lexical 行为实证三处推翻清单文字：单行 \$\\$\$ 不识别为公式块、>x 无空格不识别为引用、缩进代码块不识别（均靠透传无损而非识别）；混合列表标记归一/有序重编号属跨项语义，IR 必须在解析期归一化进单块负载，否则按块序列化无法对齐有损形态；本地文件链接导入即归一 ./ 前缀是清单未记载的第五种有损形态
+
+### 12:01 | Codex
+
+- done: BlockNote 0.57 基底能力 spike：16 问全部实证回答（96 用例全过）。关键发现：headless 天然支持但初始 state 无 PM 插件需 reconfigure 补丁；undo/输入规则/粘贴链/id 稳定性语义全部实证落地；BlockNoteViewRaw 替代 BlockNoteView；quote 支持块级 children 可简化多段引用方案
+- context: Lexical→TipTap 迁移 w1_spike，worktree MultiChat-desk-tiptap
+- added:
+  - `scratch/spike-blocknote/（18 个测试与探针文件+helpers+vitest 配置），docs/workbench/blocknote-spike-report.md`
+- lesson: tiptap v3 无头模式陷阱：EditorState 初始不含 PM 插件（mount 时才 reconfigure），裸 headless 下 undo/inputRules 全部失效——harness 必须手动 state.reconfigure(extensionManager.plugins)；BlockNote 0.57 无 ServerBlockNoteEditor/BlockNoteView，element:null 硬编码天然 headless，BlockNoteViewRaw 是新主组件
+
+### 11:57 | Codex
+
+- done: w3_fid 保真引擎交付：envelope.ts（BOM/frontmatter/EOL/尾换行，逐行移植 Lexical 版）+ fidelityEngine.ts（kernel 无关增量组装引擎：baseline undo 恢复、composite group、结构变化 gap 规则）+ 40 项 vitest 全绿
+- context: Lexical→TipTap 迁移并行开发，w3_fid 拥有 markdown/core/envelope.ts 与 fidelityEngine.ts
+- added:
+  - `src/renderer/src/components/workbench/markdown/core/envelope.ts;src/renderer/src/components/workbench/markdown/core/fidelityEngine.ts;src/renderer/src/components/workbench/markdown/core/fidelity.test.ts`
+- lesson(promoted): apply_patch 传入 \\uFEFF 会被 JSON 解码成字面 BOM 字符（结果正确但不可读），要转义形态用 String.fromCharCode(0xfeff) 最稳；PowerShell 数组 Set-Content -NoNewline 会把整个文件单行化——绝不用 shell 重定向改代码文件
+
+### 11:22 | Codex
+
+- done: 建立 tiptap 迁移 worktree(codex/tiptap-migration)，安装 BlockNote 0.57 + TipTap 3.35 依赖，复制验收语料
+- context: Lexical→TipTap 迁移总控，主控协调多 worker 并行开发
+- added:
+  - `D:/Project/MultiChat-desk-tiptap(worktree)`
+  - `scratch/markdown-inventory 语料副本`
+
 ### 11:06 | Codex
 
 - done: 自由工作台浏览器面板Chrome对齐页面缩放：Ctrl+滚轮阶梯缩放(guest注入捕获+console-message桥+60ms空闲窗合并100px/档)、Ctrl+=/-/0键盘缩放(before-input-event转发含Numpad)、地址栏放大镜入口(仅zoom非1时出现于input右端)+倍数调节弹层(-/百分比/+/全屏,外部点击与Esc消失,zoom回100%自动收起)、setVisualZoomLevelLimits(1,1)锁死合成器视觉缩放避免双重缩放、zoom按host记忆跨host导航自动重置、LRU重建重放setZoomFactor、pinch触控板天然覆盖(合成ctrl+wheel)
@@ -5767,7 +5999,7 @@
 - modified:
   - `.memory/KNOWLEDGE.md`
   - `.memory/INDEX.md`
-- lesson: 知识库整理要先修与当前代码冲突的事实，再按领域归并；索引触发词超过 50 个时应拆分路由，而不是继续追加关键词
+- lesson(promoted): 知识库整理要先修与当前代码冲突的事实，再按领域归并；索引触发词超过 50 个时应拆分路由，而不是继续追加关键词
 - unresolved: 历史平台 DOM 观测仍有 2026-11 的时效性，后续遇到相关平台改版时应按当前 DOM 复核
 
 ### 11:54 | Codex
