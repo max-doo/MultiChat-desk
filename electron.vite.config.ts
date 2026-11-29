@@ -111,82 +111,22 @@ function createPdfjsAssetsPlugin(): Plugin {
   }
 }
 
-/**
- * office engine worker 打包：worker_threads 的入口必须是独立文件，
- * 用 esbuild 以 vite 同款 alias 单独产出 out/main/officeEngineWorker.cjs（CJS、依赖全内联、不混淆——
- * 上游开源引擎无混淆价值，见 impl-plan 第 10 节）。
- * dev（electron-vite build --watch）与 build 都会经过 closeBundle；
- * buildStart 时产物缺失也补一次，覆盖 dev 首启时序。
- */
-function createOfficeWorkerPlugin(): Plugin {
-  const VENDOR = resolve('src/main/vendor/genoffice')
-  const aliasMap: Record<string, string> = {
-    '@genoffice/docx-engine': resolve(VENDOR, 'docx-engine/src/index.ts'),
-    '@genoffice/pptx-engine/custgeom': resolve(VENDOR, 'pptx-engine/custgeom.ts'),
-    '@genoffice/pptx-engine/chart-workbook': resolve(VENDOR, 'pptx-engine/chart-workbook.ts'),
-    '@genoffice/pptx-engine/dgm-hier': resolve(VENDOR, 'pptx-engine/dgm-hier.ts'),
-    '@genoffice/zip-gate': resolve(VENDOR, 'zip-gate/src/index.ts'),
-    '@genoffice/agent-core/redact-range': resolve(VENDOR, 'agent-core/redact-range.ts')
-  }
-  const outfile = resolve('out/main/officeEngineWorker.cjs')
-  let building: Promise<void> | null = null
-  const bundleWorker = async (): Promise<void> => {
-    const { build } = await import('esbuild')
-    const aliasPlugin = {
-      name: 'genoffice-alias',
-      setup(b: { onResolve: (opts: { filter: RegExp }, cb: (args: { path: string }) => { path: string }) => void }) {
-        b.onResolve({ filter: /^@genoffice\// }, (args) => ({ path: aliasMap[args.path] }))
-      }
-    }
-    await build({
-      entryPoints: [resolve('src/main/officeEdit/engineWorker.ts')],
-      bundle: true,
-      platform: 'node',
-      format: 'cjs',
-      target: 'node18',
-      outfile,
-      plugins: [aliasPlugin],
-      external: ['node:*', 'electron'],
-      logLevel: 'warning'
-    })
-  }
-  const trigger = (): void => {
-    if (!building) {
-      building = bundleWorker()
-        .catch((err) => {
-          console.error('[office-worker] bundle failed:', err instanceof Error ? err.message : err)
-        })
-        .finally(() => {
-          building = null
-        })
-    }
-  }
-  return {
-    name: 'multichat:office-worker',
-    buildStart() {
-      if (!existsSync(outfile)) trigger()
-    },
-    closeBundle() {
-      trigger()
-    }
-  }
-}
 export default defineConfig({
   main: {
     build: {
       externalizeDeps: true
     },
     resolve: {
+      // genoffice docx-engine 深导入链的 @genoffice/* 裸导入解析（zip-load → zip-gate 等）；
+      // 与 renderer 侧同一 vendor 单副本，避免主题/合并链路 require 失败。
       alias: {
-        '@genoffice/docx-engine': resolve('src/main/vendor/genoffice/docx-engine/src/index.ts'),
+        '@genoffice/zip-gate': resolve('src/main/vendor/genoffice/zip-gate/src/index.ts'),
         '@genoffice/pptx-engine/custgeom': resolve('src/main/vendor/genoffice/pptx-engine/custgeom.ts'),
         '@genoffice/pptx-engine/chart-workbook': resolve('src/main/vendor/genoffice/pptx-engine/chart-workbook.ts'),
-        '@genoffice/pptx-engine/dgm-hier': resolve('src/main/vendor/genoffice/pptx-engine/dgm-hier.ts'),
-        '@genoffice/zip-gate': resolve('src/main/vendor/genoffice/zip-gate/src/index.ts'),
         '@genoffice/agent-core/redact-range': resolve('src/main/vendor/genoffice/agent-core/redact-range.ts')
       }
     },
-    plugins: [createObfuscationPlugin('node'), createOfficeWorkerPlugin()]
+    plugins: [createObfuscationPlugin('node')]
   },
   preload: {
     build: {
@@ -199,9 +139,31 @@ export default defineConfig({
       port: 5300,
       host: '127.0.0.1'
     },
+    // hunspell 词典（nspell 拼写引擎）：.aff/.dic 非 vite 默认资产类型，显式纳入
+    assetsInclude: ['**/*.aff', '**/*.dic'],
     resolve: {
       alias: {
-        '@renderer': resolve('src/renderer/src')
+        '@renderer': resolve('src/renderer/src'),
+        // genoffice-docs 编辑核心 vendor（src/renderer/vendor/genoffice-docs）；
+        // docx-engine 复用 main 侧 vendor 单副本（浏览器兼容的 parse/save 链）
+        '@genoffice/docx-engine': resolve('src/main/vendor/genoffice/docx-engine/src/index.ts'),
+        '@genoffice/pptx-engine/custgeom': resolve('src/main/vendor/genoffice/pptx-engine/custgeom.ts'),
+        '@genoffice/pptx-engine/chart-workbook': resolve('src/main/vendor/genoffice/pptx-engine/chart-workbook.ts'),
+        '@genoffice/pptx-engine/dgm-hier': resolve('src/main/vendor/genoffice/pptx-engine/dgm-hier.ts'),
+        '@genoffice/zip-gate': resolve('src/main/vendor/genoffice/zip-gate/src/index.ts'),
+        '@genoffice/agent-core/redact-range': resolve('src/main/vendor/genoffice/agent-core/redact-range.ts'),
+        '@genoffice/agent-core/redact-core': resolve('src/renderer/vendor/genoffice-docs/pkgs/agent-core/redact-core.ts'),
+        '@genoffice/agent-core': resolve('src/renderer/vendor/genoffice-docs/pkgs/agent-core/redact-range.ts'),
+        '@genoffice/i18n': resolve('src/renderer/vendor/genoffice-docs/pkgs/i18n/index.ts'),
+        '@genoffice/font-metrics/word-faces.json': resolve('src/renderer/vendor/genoffice-docs/pkgs/font-metrics/word-faces.json'),
+        '@genoffice/font-metrics/resolve': resolve('src/renderer/vendor/genoffice-docs/pkgs/font-metrics/src/resolve.ts'),
+        '@genoffice/font-metrics': resolve('src/renderer/vendor/genoffice-docs/pkgs/font-metrics/src/index.ts'),
+        '@genoffice/pptx-render/preset-geometry': resolve('src/renderer/vendor/genoffice-docs/pkgs/pptx-render/preset-geometry.ts'),
+        '@genoffice/electron-utils/safe-external-url': resolve('src/renderer/vendor/genoffice-docs/pkgs/electron-utils/safe-external-url.ts'),
+        '@genoffice/ui/measurement': resolve('src/renderer/vendor/genoffice-docs/pkgs/ui/measurement.ts'),
+        // 前缀别名按对象键序命中：fonts 目录必须先于 ui barrel（url('@genoffice/ui/fonts/*.ttf')）
+        '@genoffice/ui/fonts': resolve('src/renderer/vendor/genoffice-docs/pkgs/ui/fonts'),
+        '@genoffice/ui': resolve('src/renderer/vendor/genoffice-docs/pkgs/ui/index.ts')
       }
     },
     plugins: [react(), createPdfjsAssetsPlugin(), createObfuscationPlugin('browser')]
