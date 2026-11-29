@@ -456,6 +456,33 @@ export function getWebviewClickInterceptorScript(): string {
         }
         window.addEventListener('click', onUserGesture, true);
 
+        // Ctrl+滚轮缩放捕获（对齐 Chrome）：页面缩放由宿主按 Chrome 阶梯实现，
+        // guest 只负责探测与阻断——preventDefault 阻止站点级 ctrl+wheel 自定义行为
+        // 与本面板的浏览器级缩放语义冲突；主进程再按 webview 类型决定是否转发。
+        // 触控板捏合在 Chromium 里同样合成为 ctrl+wheel，因此这里一并覆盖。
+        // 高频 pinch 事件按 60ms 空闲窗口合并为一次档位调整，避免连续跳档。
+        let zoomAccum = 0;
+        let zoomFlushTimer = null;
+        function flushZoomWheel() {
+          zoomFlushTimer = null;
+          const steps = Math.round(zoomAccum / 100);
+          zoomAccum = 0;
+          if (steps !== 0) {
+            try { console.log('__MM_ZOOM_WHEEL__:' + steps); } catch {}
+          }
+        }
+        window.addEventListener('wheel', function(e) {
+          if (!e.ctrlKey) return;
+          e.preventDefault();
+          zoomAccum += e.deltaY;
+          if (Math.abs(zoomAccum) >= 100) {
+            if (zoomFlushTimer) { clearTimeout(zoomFlushTimer); zoomFlushTimer = null; }
+            flushZoomWheel();
+          } else if (!zoomFlushTimer) {
+            zoomFlushTimer = setTimeout(flushZoomWheel, 60);
+          }
+        }, { passive: false, capture: true });
+
         mmLog('click interceptor injected');
         return 'injected';
       } catch (err) {
@@ -745,6 +772,26 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
                 wcId: webContents.id,
                 action: 'close' as const
             })
+            return
+        }
+
+        // 页面缩放快捷键（对齐 Chrome：Ctrl+= / Ctrl+- / Ctrl+0）：
+        // webview 内聚焦时宿主 window.onkeydown 收不到按键，与查找框同一转发通道；
+        // 仅浏览器型面板响应，AI 平台面板保持原生（不拦截，交由页面自身处理）。
+        if ((input.control || input.meta) && !input.alt && !input.shift) {
+            const key = input.key
+            const code = input.code || ''
+            let zoomAction: 'in' | 'out' | 'reset' | null = null
+            if (key === '=' || key === '+' || code === 'NumpadAdd') zoomAction = 'in'
+            else if (key === '-' || key === '_' || code === 'NumpadSubtract') zoomAction = 'out'
+            else if (key === '0' || code === 'Numpad0' || code === 'Digit0') zoomAction = 'reset'
+            if (zoomAction && getWebviewKind(webContents.id) === 'browser') {
+                event.preventDefault()
+                owner.webContents.send('webview:zoom-gesture', {
+                    wcId: webContents.id,
+                    action: zoomAction
+                })
+            }
         }
     })
 
@@ -911,6 +958,22 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
         if (message.startsWith('NETWORK_RESPONSE:')) return
         if (message.startsWith('__MM_LOG__:')) {
             console.log('[Webview]', webContents.id, message.substring(9))
+            return
+        }
+        if (message.startsWith('__MM_ZOOM_WHEEL__:')) {
+            // Ctrl+滚轮缩放步数（触控板捏合合成 ctrl+wheel 同源覆盖）：
+            // 仅浏览器型面板转发——AI 平台面板不引入浏览器缩放语义，
+            // 但注入脚本已 preventDefault，站点级 ctrl+wheel 自定义行为在两类面板下
+            // 统一让位（该手势在 AI 站点上本就极少有原生绑定）。
+            if (getWebviewKind(webContents.id) !== 'browser') return
+            const steps = Number.parseInt(message.substring(18), 10)
+            if (!Number.isFinite(steps) || steps === 0) return
+            const owner = BrowserWindow.fromWebContents(webContents.hostWebContents ?? webContents) || mainWindow
+            if (!owner || owner.isDestroyed()) return
+            owner.webContents.send('webview:zoom-gesture', {
+                wcId: webContents.id,
+                steps
+            })
             return
         }
         if (message.startsWith('__OPEN_LINK__:')) {

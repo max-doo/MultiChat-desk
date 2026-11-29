@@ -38,6 +38,7 @@ import {
 import { useAppStore } from './appStore'
 import { registerFreePaneLiveApi } from './freeStoreBridge'
 import { consumeGovernorHibernatedTab, planRestoreAdmission } from '../services/webviewResourceGovernor'
+import { hostOfUrl } from '../../../shared/utils/webZoom'
 
 const STORE_KEY_PRESETS = 'freeWorkbenchPresets'
 const STORE_KEY_ACTIVE_PRESET = 'freeWorkbenchActivePresetId'
@@ -144,6 +145,8 @@ interface FreeWorkbenchStoreState {
     tabId: string,
     meta: { url?: string; title?: string }
   ) => void
+  /** 页面缩放倍率（Chrome 阶梯档）；写入即按 commit 持久化链落盘 */
+  webSetTabZoom: (paneId: string, tabId: string, zoomFactor: number) => void
   webSetTabHibernation: (
     paneId: string,
     tabId: string,
@@ -894,11 +897,16 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
         if (sameUrl && !t.isHibernated) return t
         // 显式导航即放弃休眠快照：用户主动输入新地址是明确的重新加载语义，
         // 滚动/页面快照不应再恢复（重挂载后直接按新 URL 常载即可）
+        // 跨 host 导航重置缩放（对齐 Chrome 按站点记忆缩放的简化语义）；
+        // 同 host（含回到起始页）保留用户当前缩放。
+        const hostChanged =
+          trimmed.length > 0 && hostOfUrl(trimmed) !== hostOfUrl(t.url)
         return {
           ...t,
           url: trimmed,
           isHibernated: false,
-          hibernatedSnapshot: null
+          hibernatedSnapshot: null,
+          ...(hostChanged ? { zoomFactor: 1 } : {})
         }
       })
       commit({ panes: { ...state.panes, [paneId]: { ...pane, tabs: nextTabs } } })
@@ -913,9 +921,29 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
         if (t.id !== tabId) return t
         const url = typeof meta.url === 'string' ? meta.url : t.url
         const title = typeof meta.title === 'string' ? meta.title : t.title
-        if (url === t.url && title === t.title) return t
+        // 重定向落定跨 host 同样重置缩放（与 webNavigateTab 语义一致）
+        const zoomReset =
+          typeof meta.url === 'string' &&
+          meta.url !== t.url &&
+          hostOfUrl(meta.url) !== hostOfUrl(t.url)
+        if (url === t.url && title === t.title && !zoomReset) return t
         changed = true
-        return { ...t, url, title }
+        return { ...t, url, title, ...(zoomReset ? { zoomFactor: 1 } : {}) }
+      })
+      if (!changed) return
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, tabs: nextTabs } } })
+    },
+
+    webSetTabZoom: (paneId, tabId, zoomFactor) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'web') return
+      let changed = false
+      const nextTabs = pane.tabs.map((t) => {
+        if (t.id !== tabId) return t
+        if ((t.zoomFactor ?? 1) === zoomFactor) return t
+        changed = true
+        return { ...t, zoomFactor }
       })
       if (!changed) return
       commit({ panes: { ...state.panes, [paneId]: { ...pane, tabs: nextTabs } } })

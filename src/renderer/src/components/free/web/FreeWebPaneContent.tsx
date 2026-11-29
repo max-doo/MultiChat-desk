@@ -15,6 +15,7 @@ import {
   useRef,
   useState
 } from 'react'
+import { createPortal } from 'react-dom'
 import type { FreeWebPaneState, FreeWebTab } from '../../../../../shared/types/freeWorkbench'
 import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 import { AppIcon } from '../../icons/AppIcon'
@@ -30,6 +31,7 @@ import {
   displayUrl,
   normalizeWebInput
 } from './webTabUtils'
+import { stepZoomFactor, zoomFactorToPercent } from '../../../../../shared/utils/webZoom'
 import bingLogo from '../../../assets/logos/bing.ico'
 import googleLogo from '../../../assets/logos/google.ico'
 
@@ -233,8 +235,134 @@ function FreeWebPaneContentInner({
   const canUseNavButtons = Boolean(activeTab?.url) && !activeTab?.isHibernated
   const showStartPage = Boolean(activeTab && !activeTab.url)
 
+  // ── 页面缩放（Chrome 对齐）──
+  // 单一事实源：FreeWebTab.zoomFactor（store 持久化 + 跨 host 自动重置）。
+  // 四路输入全部收敛到 applyZoomStep/applyZoomReset：
+  //   1. webview 内 Ctrl+滚轮/捏合（guest 注入 → console-message → 主进程 → 本面板）；
+  //   2. webview 内 Ctrl+=/-/0（主进程 before-input-event 转发）；
+  //   3. 宿主区（地址栏/标签条/边沿）Ctrl+滚轮与键盘（free-web-zoom 自定义事件路由）；
+  //   4. 地址栏放大镜弹层按钮。
+  const activeZoomFactor = activeTab?.zoomFactor ?? 1
+
+  const applyZoomStep = useCallback(
+    (direction: 'in' | 'out', count = 1): void => {
+      const state = useFreeWorkbenchStore.getState()
+      const paneNow = state.panes[paneId]
+      if (!paneNow || paneNow.type !== 'web') return
+      const tabNow = paneNow.tabs.find((t) => t.id === paneNow.activeTabId)
+      if (!tabNow) return
+      let factor = tabNow.zoomFactor ?? 1
+      for (let i = 0; i < Math.max(1, count); i += 1) {
+        factor = stepZoomFactor(factor, direction)
+      }
+      state.webSetTabZoom(paneId, tabNow.id, factor)
+    },
+    [paneId]
+  )
+
+  const applyZoomReset = useCallback((): void => {
+    const state = useFreeWorkbenchStore.getState()
+    const paneNow = state.panes[paneId]
+    if (!paneNow || paneNow.type !== 'web') return
+    const tabNow = paneNow.tabs.find((t) => t.id === paneNow.activeTabId)
+    if (!tabNow) return
+    if ((tabNow.zoomFactor ?? 1) !== 1) {
+      state.webSetTabZoom(paneId, tabNow.id, 1)
+    }
+  }, [paneId])
+
+  // webview 内缩放手势（主进程 wcId 路由）：steps 为滚轮合并步数，action 为键盘方向
+  useEffect(() => {
+    const unsubscribe = window.api.onWebviewZoomGesture((data) => {
+      const tabId = wcIdToTabRef.current.get(data.wcId)
+      if (!tabId) return
+      const state = useFreeWorkbenchStore.getState()
+      const paneNow = state.panes[paneId]
+      if (!paneNow || paneNow.type !== 'web') return
+      if (!paneNow.tabs.some((t) => t.id === tabId)) return
+      if (typeof data.steps === 'number' && data.steps !== 0) {
+        const direction = data.steps < 0 ? 'in' : 'out'
+        applyZoomStep(direction, Math.abs(data.steps))
+        return
+      }
+      if (data.action === 'in' || data.action === 'out') {
+        applyZoomStep(data.action)
+      } else if (data.action === 'reset') {
+        applyZoomReset()
+      }
+    })
+    return unsubscribe
+  }, [paneId, applyZoomStep, applyZoomReset])
+
+  // 宿主侧键盘缩放事件（FreeWorkbenchPage 按焦点面板路由的自定义事件）
+  useEffect(() => {
+    const onZoomKey = (event: Event): void => {
+      const detail = (event as CustomEvent<{ paneId: string; action: 'in' | 'out' | 'reset' }>).detail
+      if (!detail || detail.paneId !== paneId) return
+      if (detail.action === 'reset') {
+        applyZoomReset()
+      } else {
+        applyZoomStep(detail.action)
+      }
+    }
+    window.addEventListener('free-web-zoom', onZoomKey)
+    return () => window.removeEventListener('free-web-zoom', onZoomKey)
+  }, [paneId, applyZoomStep, applyZoomReset])
+
+  // 宿主区（面板 chrome/边沿）Ctrl+滚轮缩放：与 Chrome 一致——光标在浏览器 UI 上同样生效。
+  // webview 内的滚轮不进宿主 DOM，由 guest 注入链覆盖，两路互不重叠。
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    let accum = 0
+    const onWheel = (event: WheelEvent): void => {
+      if (!event.ctrlKey) return
+      event.preventDefault()
+      accum += event.deltaY
+      if (Math.abs(accum) >= 100) {
+        applyZoomStep(accum > 0 ? 'out' : 'in')
+        accum = 0
+      }
+    }
+    root.addEventListener('wheel', onWheel, { passive: false })
+    return () => root.removeEventListener('wheel', onWheel)
+  }, [applyZoomStep])
+
+  // ── 放大镜弹层（Chrome 对齐）：仅当缩放 ≠ 100% 时出现在地址栏右端；
+  // 点击外部/Esc 消失，弹层内 +/- 点击不消失。
+  const [zoomPopoverOpen, setZoomPopoverOpen] = useState(false)
+  const zoomBtnRef = useRef<HTMLButtonElement | null>(null)
+  const zoomPopoverRef = useRef<HTMLDivElement | null>(null)
+  const zoomAnchorRect = zoomPopoverOpen ? zoomBtnRef.current?.getBoundingClientRect() ?? null : null
+  useEffect(() => {
+    if (!zoomPopoverOpen) return
+    const onPointerDown = (event: MouseEvent): void => {
+      const target = event.target as Node
+      if (
+        !zoomPopoverRef.current?.contains(target) &&
+        !zoomBtnRef.current?.contains(target)
+      ) {
+        setZoomPopoverOpen(false)
+      }
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setZoomPopoverOpen(false)
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [zoomPopoverOpen])
+  // 缩放回到 100% 时弹层失去存在意义（放大镜入口消失），同步收起
+  useEffect(() => {
+    if (activeZoomFactor === 1 && zoomPopoverOpen) setZoomPopoverOpen(false)
+  }, [activeZoomFactor, zoomPopoverOpen])
+
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-white/60">
+    <div ref={rootRef} className="flex-1 min-h-0 flex flex-col bg-white/60">
       {/* ── 顶部标签条（复刻工作台文件标签栏行为模型） ── */}
       <FreeWebTabStrip
         paneId={paneId}
@@ -314,6 +442,22 @@ function FreeWebPaneContentInner({
             }}
             className="flex-1 min-w-0 bg-transparent text-body font-mono text-gray-700 focus:outline-none"
           />
+          {/* 缩放指示入口（Chrome 对齐）：仅当缩放 ≠ 100% 时出现，点击展开倍数调节弹层 */}
+          {activeZoomFactor !== 1 && (
+            <button
+              ref={zoomBtnRef}
+              type="button"
+              onClick={() => setZoomPopoverOpen((v) => !v)}
+              title="缩放选项"
+              className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 transition-colors ${
+                zoomPopoverOpen
+                  ? 'text-primary bg-primary/10'
+                  : 'text-gray-500 hover:text-gray-700 hover:bg-black/5'
+              }`}
+            >
+              <AppIcon name="zoom_in" size={15} />
+            </button>
+          )}
         </div>
 
         <button
@@ -403,6 +547,62 @@ function FreeWebPaneContentInner({
           </div>
         )}
       </div>
+
+      {/* ── 缩放弹层（Chrome 对齐）：减号 / 百分比 / 加号 / 全屏按钮；
+          点击弹层外部或 Esc 消失，弹层内点击不消失 ── */}
+      {zoomPopoverOpen && zoomAnchorRect &&
+        createPortal(
+          <div
+            ref={zoomPopoverRef}
+            style={{
+              top: zoomAnchorRect.bottom + 6,
+              left: Math.max(8, Math.min(window.innerWidth - 224, zoomAnchorRect.right - 216))
+            }}
+            className="fixed z-popover w-[216px] liquid-glass-menu rounded-xl py-1.5 select-none context-menu-animate context-menu-origin-top-right"
+          >
+            <div className="flex items-center gap-1 px-2">
+              <button
+                type="button"
+                onClick={() => applyZoomStep('out')}
+                title="缩小"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-600 hover:bg-black/5 transition-colors"
+              >
+                <AppIcon name="remove" size={17} />
+              </button>
+              <span className="flex-1 text-center text-label font-medium text-gray-700 tabular-nums">
+                {zoomFactorToPercent(activeZoomFactor)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => applyZoomStep('in')}
+                title="放大"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-600 hover:bg-black/5 transition-colors"
+              >
+                <AppIcon name="add" size={17} />
+              </button>
+              <div className="w-px h-5 bg-black/10 mx-1 shrink-0" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => {
+                  setZoomPopoverOpen(false)
+                  useFreeWorkbenchStore.getState().toggleMaximize(paneId)
+                }}
+                title="全屏显示"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-600 hover:bg-black/5 transition-colors"
+              >
+                <AppIcon
+                  name={
+                    useFreeWorkbenchStore.getState().maximizedPaneId === paneId
+                      ? 'compress'
+                      : 'center_focus_strong'
+                  }
+                  size={16}
+                />
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
 
     </div>
   )

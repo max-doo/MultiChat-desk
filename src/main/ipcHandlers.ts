@@ -419,6 +419,16 @@ export async function registerIpcHandlers(
         }
         if (args.kind === 'browser') {
             registerWebviewKind(args.wcId, 'browser')
+            // 锁定合成器视觉缩放（Chromium 的 ctrl+wheel/pinch 默认走模糊的视觉缩放），
+            // 页面缩放统一由渲染层按 Chrome 阶梯驱动 setZoomFactor 实现，避免双重缩放。
+            try {
+                const wc = webContents.fromId(args.wcId)
+                if (wc && !wc.isDestroyed()) {
+                    void wc.setVisualZoomLevelLimits(1, 1).catch(() => undefined)
+                }
+            } catch {
+                // webContents 竞态销毁时静默降级
+            }
         } else {
             unregisterWebviewKind(args.wcId)
         }

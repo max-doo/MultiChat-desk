@@ -478,6 +478,13 @@ const api = {
     return () => { ipcRenderer.removeListener('webview:find-shortcut', handler) }
   },
 
+  /** 浏览器型 webview 内缩放手势转发：Ctrl+滚轮/捏合（steps）或键盘 Ctrl+=/-/0（action） */
+  onWebviewZoomGesture: (cb: (data: { wcId: number; steps?: number; action?: 'in' | 'out' | 'reset' }) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number; steps?: number; action?: 'in' | 'out' | 'reset' }): void => cb(data)
+    ipcRenderer.on('webview:zoom-gesture', handler)
+    return () => { ipcRenderer.removeListener('webview:zoom-gesture', handler) }
+  },
+
   /** 登记 webview 类型（browser=浏览器型面板，外链面板内导航；ai=默认，外链走系统浏览器） */
   registerWebviewType: (wcId: number, kind: 'ai' | 'browser'): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('webview:register-type', { wcId, kind }),

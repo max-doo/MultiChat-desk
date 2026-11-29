@@ -142,6 +142,8 @@ function FreeWebTabStripInner({
     const el = scrollerRef.current
     if (!el) return
     const handleWheel = (e: WheelEvent): void => {
+      // Ctrl+滚轮是页面缩放手势（Chrome 对齐），标签条让位不做横滑
+      if (e.ctrlKey) return
       if (el.scrollWidth <= el.clientWidth + 1) return
       e.preventDefault()
       el.scrollLeft += Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX

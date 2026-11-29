@@ -173,6 +173,29 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       onNavStateChange(tab.id, { canGoBack, canGoForward, isLoading })
     }, [tab.id, canGoBack, canGoForward, isLoading, onNavStateChange])
 
+    // 页面缩放（Chrome 阶梯）：zoomFactor 为 webContents 级属性，同 webContents 跨导航
+    // 自然保留，但 LRU 卸载/休眠重建后是全新实例，dom-ready 时必须重放；
+    // store 是唯一事实源（跨 host 重置已在 store 层处理）。
+    useEffect(() => {
+      const webview = webviewRef.current
+      if (!webview) return
+      const zoomFactor = tab.zoomFactor ?? 1
+      const applyZoom = (): void => {
+        try {
+          if (Math.abs(webview.getZoomFactor() - zoomFactor) > 0.001) {
+            webview.setZoomFactor(zoomFactor)
+          }
+        } catch {
+          // webview 尚未附着时静默跳过，dom-ready 后重试
+        }
+      }
+      applyZoom()
+      webview.addEventListener('dom-ready', applyZoom)
+      return () => {
+        webview.removeEventListener('dom-ready', applyZoom)
+      }
+    }, [tab.id, tab.zoomFactor])
+
     // 页面元数据回流 store：url/title 以真实落定页为准，about:blank（休眠导航）与
     // chrome-error 内部错误页不写回，避免污染可恢复 URL。
     useEffect(() => {

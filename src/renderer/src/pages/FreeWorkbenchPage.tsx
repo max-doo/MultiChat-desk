@@ -133,15 +133,37 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
     if (!isActive) return
     const onKeyDownCapture = (event: KeyboardEvent): void => {
       const mod = event.ctrlKey || event.metaKey
-      if (!mod || event.altKey || event.shiftKey) return
+      if (!mod || event.altKey) return
       const key = event.key.toLowerCase()
-      if (key !== 'w' && key !== 'f') return
       const state = useFreeWorkbenchStore.getState()
       if (state.confirmRequest) return
       const focusId = state.activeFocusedPaneId
       if (!focusId) return
       const pane = state.panes[focusId]
       if (!pane || pane.type !== 'web') return
+
+      // 页面缩放快捷键（Chrome 对齐：Ctrl+= / Ctrl+- / Ctrl+0；shift 放行兼容 '+'）——
+      // 与 Chrome 一致，按键落在输入框（地址栏/统一发送栏）时同样生效。
+      if (!event.shiftKey || event.key === '+' || event.key === '=') {
+        const isZoomIn = event.key === '=' || event.key === '+' || event.code === 'NumpadAdd'
+        const isZoomOut = event.key === '-' || event.code === 'NumpadSubtract'
+        const isZoomReset = event.key === '0' || event.code === 'Numpad0'
+        if (isZoomIn || isZoomOut || isZoomReset) {
+          event.preventDefault()
+          event.stopPropagation()
+          window.dispatchEvent(
+            new CustomEvent('free-web-zoom', {
+              detail: {
+                paneId: focusId,
+                action: isZoomReset ? 'reset' : isZoomIn ? 'in' : 'out'
+              }
+            })
+          )
+          return
+        }
+      }
+      if (event.shiftKey) return
+      if (key !== 'w' && key !== 'f') return
 
       if (key === 'w') {
         // Ctrl+W → 关闭聚焦 web 面板的活跃标签（内容确认走既有的二次确认链）

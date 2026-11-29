@@ -52,6 +52,8 @@ export interface FreeWebTab {
   title: string
   isHibernated?: boolean
   hibernatedSnapshot?: { url: string; scrollY?: number } | null
+  /** 页面缩放倍率（1 = 100%）；缺省视为 1。跨 host 导航自动重置——对齐 Chrome 按站点记忆缩放的简化版 */
+  zoomFactor?: number
 }
 
 export interface FreeWebPaneState {
