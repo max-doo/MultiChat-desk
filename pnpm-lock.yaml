@@ -81,6 +81,9 @@ importers:
       '@lexical/code-core':
         specifier: ^0.53.0
         version: 0.53.0(typescript@5.9.3)
+      '@lexical/history':
+        specifier: ^0.53.0
+        version: 0.53.0(typescript@5.9.3)
       '@lexical/link':
         specifier: ^0.53.0
         version: 0.53.0(typescript@5.9.3)

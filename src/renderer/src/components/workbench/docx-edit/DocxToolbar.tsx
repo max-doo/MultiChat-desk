@@ -99,6 +99,16 @@ function armSentinelAtCaret(patch: Record<string, unknown>): void {
   const selection = $getSelection()
   if (!$isRangeSelection(selection) || !selection.isCollapsed()) return
   const anchorNode = selection.anchor.getNode()
+  // 空段落的光标锚在段落元素上：直接布哨兵为首个子节点（空段不再有占位文本节点）
+  if ($isDocxParagraphNode(anchorNode) && anchorNode.getChildrenSize() === 0) {
+    const sentinel = $createTextNode('')
+    $setRunPayload(sentinel, { runRef: -1, data: {} })
+    $patchRunData(sentinel, patch)
+    sentinel.setStyle(runStyleOf($getRunPayload(sentinel).data ?? null))
+    anchorNode.append(sentinel)
+    sentinel.select(0, 0)
+    return
+  }
   // tab/换行节点是原子不可拆分，放弃布哨兵（用户可选中再设）
   if (!$isTextNode(anchorNode) || $isTabNode(anchorNode) || $isLineBreakNode(anchorNode)) return
   const caretNode = anchorNode as TextNode

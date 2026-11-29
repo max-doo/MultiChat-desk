@@ -258,6 +258,34 @@ vendor 落地：src/main/vendor/genoffice/（docx-engine 88 文件 + tests 818 �
 
 P0 结论：**字节保留 patch 路线在三条件上全部实证成立，P1（Word 编辑）可开工**。lint 存在 1 个既有 error（agentSessionStore.ts，非本次引入）；electron-vite 全量构建通过。
 
+## 附录 A3：P1 Word 编辑验收记录（2026-11-29，两轮验收后通过）
+
+验收方式：独立于开发 worker 的评审方验收，真实 dev 实例 CDP 驱动端到端操作 + zip 字节级离线比对 + 真实 Word COM 验证；驱动脚本与证据 JSON 在 scratch/accept-office/（过程资产不入库）。
+
+### 第一轮（2 个 P0 返修）
+
+保真底线全部通过：编辑保存后 zip diff 严格局部化（仅 document.xml + core.xml），修订 w:ins/w:del/delText、域 fldChar/instrText、书签 bookmarkStart/End 计数原样保留，styles/theme/fontTable/settings/numbering/[Content_Types] 字节一致；真实 Word COM 无修复打开。冲突检测链（外部 touch → conflict → 三键模态 → force 写盘）、锁定块防护（selectAll+delete 全存活）、粘贴收敛（HTML 剪贴板仅纯文本）、合并守卫（书签段拒绝跨并、干净对正常合并）全部符合契约。预览回归 18 项全 PASS。
+
+发现的 P0 缺陷（均已返修）：
+
+- **P0-1 段末回车无限递归**：空段补齐 transform 与 Lexical 0.53 $normalizeTextNode 的空简单文本回收（LexicalNormalization.ts:61，empty+simple+mergeable 即 remove）对撞死循环，infiniteTransformCount>99 抛错摧毁编辑区。修复：删除空段补齐 transform（Lexical 原生允许空段落渲染为 br，序列化空段产出 runs:[] 保存为合法空 w:p）。
+- **P0-2 删除需双次 Ctrl+Z**：docx-format-sync update 未带 HISTORY_MERGE_TAG 且当时会产生真实 mutation，被历史插件记为独立尾巴条目。深挖又发现内核级漏洞——Lexical 0.53 update 提交全面 microtask 异步化，同任务批处理的首笔编辑因 historyState.current 为 null 被静默丢弃（不点光标的首笔编辑不可撤销）。修复：sync 带 history-merge 且被动 dirty 恒 no-op；新增 DocxHistoryPrimingPlugin 用 prevEditorState 注入撤销基准。
+
+### 第二轮（返修后复验，全部通过）
+
+- Enter 全链路：段末 x5（4→9 段递增）、段中拆分（→10）、段首（→11）编辑器存活零错误；undo 链 11→4 逐段单调递减、redo 完美镜像。
+- 删除单次 undo 即恢复、redo 正确重删；加粗单次 undo 同时回退 bitset+runData（history-merge 合一正确）。
+- 拆分块保存闭环：Enter 新段输入文本保存后 document.xml 5 段精确、标记存在、Word COM 无修复。
+- 格式落盘实证：加粗精确产出 w:rPr/w:b/w:bCs，w:val=0 噪声计数为零，styles.xml 字节一致。
+- 合并守卫+纵深防御：KEY_BACKSPACE 与直发 DELETE_CHARACTER 两条路径书签对均拒绝；干净对合并后单次 undo 恢复。
+- 修订文档编辑保存后 w:ins/w:del/fldChar 计数不变、锁定块存活、双 tab 预览/编辑切换正常。
+- 门禁：保真回归 7 语料 ALL PASS、预览回归 18 项 ALL PASS、eslint docx-edit 零问题、tsc web 零 error、build 含 officeEngineWorker.cjs。
+
+### 遗留打磨项（不阻塞 P1，进入 P2 候选）
+
+- 锁定修订段落只读渲染为原文+插入文+删除文拼接，不做插入/删除视觉区分（表格锁定同等静态渲染语义，信息完整但可读性一般）。
+- 撤销/重做按钮常开不随 undoStack 置灰；selectAll+Delete 触及锁定块时全拒（v1 契约语义，后续可演进为可编辑节点照删、锁定块原地保留）。
+
 ## 附录 B：GenOffice 调研关键数据（决策依据存档，评审修订版）
 
 - 许可：Apache-2.0（无 copyleft），版权方 Mainfunc, Inc.；包全部 `private: true` 不发 npm，只能 vendor 源码。

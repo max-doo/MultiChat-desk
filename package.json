@@ -58,6 +58,7 @@
     "@fontsource/roboto": "^5.2.10",
     "@lexical/code": "^0.53.0",
     "@lexical/code-core": "^0.53.0",
+    "@lexical/history": "^0.53.0",
     "@lexical/link": "^0.53.0",
     "@lexical/list": "^0.53.0",
     "@lexical/mark": "^0.53.0",

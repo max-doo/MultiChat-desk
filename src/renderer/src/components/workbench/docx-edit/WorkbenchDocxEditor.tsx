@@ -23,7 +23,7 @@ import {
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
-import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
+import { createEmptyHistoryState, HistoryPlugin, type HistoryState } from '@lexical/react/LexicalHistoryPlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import {
@@ -54,6 +54,37 @@ import './docxEditor.css'
 // ---------------------------------------------------------------------------
 // 段落视觉装饰插件：根据 meta 给段落 DOM 应用页面对齐/缩进/行距/标题样式
 // ---------------------------------------------------------------------------
+
+/**
+ * 撤销基准 priming 插件（必须渲染在 HistoryPlugin 之前——React 子组件 effect
+ * 先于父级执行，但同级组件按声明顺序执行；本插件的 update 监听器必须先于
+ * history 的 applyChange 运行）。
+ *
+ * 背景：初始内容经由 composer 初始化 update 进入历史（HISTORY_MERGE），
+ * 但该提交通常无选区，applyChange 走 DISCARD 分支，historyState.current 保持 null。
+ * Lexical 的 getUndoEntry 在 current===null 时返回 null——若用户不做任何光标操作
+ * 就进行首笔编辑（或程序化编辑与选区更新被批处理合并、prevSelection 为 null），
+ * 首笔 PUSH 被丢弃，该编辑永远无法撤销。
+ *
+ * 修复：首个携带选区的提交到达时（树已非空且 current 未建立），把该提交之前的
+ * 状态（prevEditorState）补记为撤销基准——先注册的次序保证这是 applyChange
+ * 尚未消费编辑前的正确基准，首笔编辑自此可正常入栈撤销。
+ */
+function DocxHistoryPrimingPlugin(props: { historyState: HistoryState }): null {
+  const [editor] = useLexicalComposerContext()
+  const { historyState } = props
+  useEffect(() => {
+    return editor.registerUpdateListener(({ editorState, prevEditorState }) => {
+      if (historyState.current !== null) return
+      if (editorState._selection === null) return
+      editorState.read(() => {
+        if ($getRoot().getChildrenSize() === 0) return
+        historyState.current = { editor, editorState: prevEditorState }
+      })
+    })
+  }, [editor, historyState])
+  return null
+}
 
 function DocxParagraphStylePlugin(): null {
   const [editor] = useLexicalComposerContext()
@@ -114,6 +145,11 @@ export const WorkbenchDocxEditor = forwardRef<WorkbenchDocxEditorHandle, Workben
     const savingRef = useRef(false)
     const markActiveFileDirty = useWorkbenchStore((s) => s.markActiveFileDirty)
     const [initialModel] = useState(props.model)
+    // 外置 history state（dev/prod 一致挂载）：打开即注入"打开态"为撤销基准，
+    // 否则 Lexical 的 getUndoEntry 在 current===null 时返回 null——若用户不做任何
+    // 光标操作就进行首笔编辑（或程序化编辑与选区更新被批处理合并），该编辑无法撤销。
+    // dev 下另暴露给 CDP 验收探查撤销栈。
+    const [historyState] = useState<HistoryState>(() => createEmptyHistoryState())
 
     const initialConfig = useMemo(
       () => ({
@@ -257,6 +293,7 @@ export const WorkbenchDocxEditor = forwardRef<WorkbenchDocxEditorHandle, Workben
             setSnapshot={setSnapshot}
             onContentEdited={handleContentEdited}
             lockHint={lockHint}
+            historyState={historyState}
           />
         </LexicalComposer>
       </div>
@@ -270,32 +307,47 @@ interface EditorInnerProps {
   setSnapshot: (snapshot: DocxSelectionSnapshot | null) => void
   onContentEdited: () => void
   lockHint: string | null
+  historyState: HistoryState
 }
 
 function EditorInner(props: EditorInnerProps): JSX.Element {
   const [editor] = useLexicalComposerContext()
-  const { editorRef, snapshot, setSnapshot, onContentEdited, lockHint } = props
+  const { editorRef, snapshot, setSnapshot, onContentEdited, lockHint, historyState } = props
 
   useEffect(() => {
     editorRef.current = editor
     // 开发态验收钩子：CDP 下 Input.dispatchKeyEvent 无法到达 Electron webContents，
     // 拆分/删除守卫等键盘链路改经 Lexical 命令分发做程序化验收（同 __workbenchStore 模式）
     if (import.meta.env.DEV) {
-      const devWindow = window as unknown as { __docxEditor?: LexicalEditor; __docxCmd?: object }
+      const devWindow = window as unknown as {
+        __docxEditor?: LexicalEditor
+        __docxCmd?: object
+        __docxHistory?: HistoryState | null
+        __docxLab?: (scenario: string) => Promise<object>
+      }
       devWindow.__docxEditor = editor
+      devWindow.__docxHistory = historyState
       devWindow.__docxCmd = {
         INSERT_PARAGRAPH_COMMAND,
         DELETE_CHARACTER_COMMAND,
-        KEY_BACKSPACE_COMMAND
+        KEY_BACKSPACE_COMMAND,
+        UNDO_COMMAND,
+        REDO_COMMAND
       }
+      import('./docxLab')
+        .then((mod) => {
+          devWindow.__docxLab = mod.runDocxLab
+        })
+        .catch(() => undefined)
     }
     return () => {
       editorRef.current = null
       if (import.meta.env.DEV) {
         delete (window as unknown as { __docxEditor?: LexicalEditor }).__docxEditor
+        delete (window as unknown as { __docxHistory?: HistoryState | null }).__docxHistory
       }
     }
-  }, [editor, editorRef])
+  }, [editor, editorRef, historyState])
 
   useEffect(() => {
     return editor.registerCommand(
@@ -331,7 +383,8 @@ function EditorInner(props: EditorInnerProps): JSX.Element {
           />
           <DocxBehaviorPlugin onSelectionSnapshot={setSnapshot} onContentEdited={onContentEdited} />
           <DocxParagraphStylePlugin />
-          <HistoryPlugin />
+          <DocxHistoryPrimingPlugin historyState={historyState} />
+          <HistoryPlugin externalHistoryState={historyState} />
         </div>
       </div>
     </div>
