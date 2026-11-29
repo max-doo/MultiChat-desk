@@ -252,6 +252,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 ### 工作台 UI 与图标
 
+- **主页模式分段控件宽度必须跨模式稳定**：`Layout.tsx` 的模式按钮不要按当前 `productMode` 切换水平内边距（例如知识库页 `px-2`、其他页 `px-2.5`），否则模式切换时整段控件宽度会跳动。按钮文字缩短后优先统一 `px-2.5`，并让左侧栏宽度计算继续读取同一个 `modeSwitcherRef` 实测宽度。
+
 - **absolute 锚定浮层迁移 createPortal 的可靠模式**：原位置保留一个 `absolute inset-0 pointer-events-none` 的隐形锚点 span——它与原 `absolute` 弹层共享同一个最近定位祖先作参照盒，`getBoundingClientRect()` 即原参照矩形；fixed 弹层挂 `document.body` 后用该矩形换算视口坐标（top/bottom + 对齐 + 原 mt/mb 间距等价换算），`useLayoutEffect` 内先量后定位（首帧 invisible），`ResizeObserver`（锚点 + 弹层）+ window resize + `window.addEventListener('scroll', fn, true)`（capture 才能捕获祖先容器滚动）跟随重算。三个必坑：宽/位置类串（如 dropdownWidth 传 `w-60 !left-auto right-0`）中的 `left-0`/`right-0` 定位工具类必须剥离，否则 fixed 下吸附视口边缘；`w-full` 在 fixed 下失效成视口宽，需换算为锚点像素宽 inline 设置；菜单外部点击判定要把 Portal 出去的 menuRef 一并纳入 contains 检查（window/document 捕获监听不受 React Portal 冒泡影响）。
 
 - **`AppIcon` 的 `size` 不是最终渲染像素**：组件会乘 `OPTICAL_SCALE = 0.85` 抵消 Lucide 相对 Material 字体图标的视觉膨胀。旧 Material `text-base` 对应的 `size={16}` 只是保持原视觉尺寸；要与 `WebviewCard` 中 `size={20}` 的前进/后退/刷新图标看齐，应用按钮也应传 `size={20}`。统一顶栏或侧边栏图标时先按最终视觉尺寸比较，不要只看 prop 数值。
@@ -358,6 +360,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **模态层（`z-modal`=100）内的右键不能依赖全局 `CustomContextMenu`**：全局菜单浮层是 `z-50`，即使 contextmenu 事件链正常走完，菜单也会被模态遮罩盖住而不可见，表现为“右键完全无反应”（图片 Lightbox 曾因此失效）。正确做法是在模态组件内自建接管式右键菜单，层级按 DESIGN.md 特例用 `z-[110+]` 并在注释说明；菜单 Esc 关闭要防模态 capture 阶段的快捷键监听先一步吞掉事件（Lightbox 是 Esc 先关菜单、无菜单才关查看器），切换内容（翻页/换文档）时应联动收菜单避免陈旧上下文。
 
 - **托盘退出要经过渲染层未保存守卫时不能提前置 quitting**：主窗口关闭是本应用“隐藏到托盘”的正常路径，只有真正退出才应 `setQuitting(true)`。托盘和 `tray:quit-app` 统一调用 `app.quit()`，主进程在 `before-quit` 中先 `preventDefault()`，显示主窗口并通过 `app:quit-guard-ready` 确认渲染层已注册监听，再发送退出请求；渲染层复用编辑离开守卫后回传 allow/cancel，确认后才置 quitting 并再次 `app.quit()`。若在托盘入口提前置 quitting，用户取消后窗口关闭将不再隐藏，状态也会污染后续生命周期。
+
+- **webview 内 Ctrl+滚轮宿主完全收不到，浏览器式缩放需 guest 注入+console-message 桥双通道**：`before-input-event` 只能捕获键盘输入，滚轮事件根本不走该通道——在 `<webview>` 内 Ctrl+滚轮必须由 guest 注入脚本（点击拦截脚本内）捕获、preventDefault 后经 `console.log` 哨兵前缀（如 `__MM_ZOOM_WHEEL__`）桥回主进程 `console-message` 处理器，再转发渲染层；高频滚轮用 60ms 空闲窗合并、100px 累计步进一档。键盘缩放键（Ctrl+=/-/0，含 Numpad 与 Ctrl+Shift+= 的 shift 变体）则可直接在 `before-input-event` 转发。另外 Chromium 对 ctrl+wheel/pinch 默认走合成器级视觉缩放（模糊位图拉伸而非重排版），必须在 webview 注册时用 `webContents.setVisualZoomLevelLimits(1, 1)` 锁死，再用 `setZoomFactor` 自行实现清晰缩放；`setZoomFactor` 是 webContents 级、跨导航保留，但面板 LRU 卸载重建后必须重放，缩放记忆按 host 归属、跨 host 导航自动重置为 1 才符合 Chrome 语义。
 
 ### 历史、会话与运行时
 
@@ -506,6 +510,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 
 ### 构建、打包与验证
+
+- **Electron `requestSingleInstanceLock` 的互斥键由 userData 目录派生**：并行开发实例的正确姿势不是绕过锁，而是在请求锁之前 `app.setPath('userData', <userData>/instance-<id>)` 重定向到实例子目录——锁语义保留（同 ID 重复启动走 second-instance 聚焦、防止 Chromium profile 并发竞争），隔离（登录态/配置/历史）随目录天然获得。本项目实现为 `MULTICHAT_INSTANCE` 环境变量 + `pnpm run dev:instance <id>`（`src/main/instanceContext.ts`），守护进程管道与 CDP 调试端口（哈希派生 9300-9799）需同步按实例派生。生产打包版必须忽略实例变量保持严格单实例。Windows Node spawn `.cmd` shim（如 pnpm.cmd）不经 shell 直接 EINVAL、加 `shell:true` 又触发 DEP0190 废弃告警；调用 bin 类 CLI 的干净姿势是 `spawn(process.execPath, [bin.js])` 直调其 JS 入口。
 
 - **Node `execFile`/`execFileSync` 在 Windows 无法直接 spawn `.cmd`/`.bat`（EINVAL）**：CVE-2024-27980 安全修复后，spawn 批处理文件不经 `cmd.exe` 中介会被直接拒绝；打包期脚本里跑 `npm install` 必须 `execSync(cmdString, { shell: true })`（参数全为字面量时无注入面）或显式 `cmd.exe /c`。这不影响 PowerShell 侧直接调用 `npm`——PowerShell 会自己解析 `npm.cmd`。
 

@@ -2,6 +2,57 @@
 
 ## 2026-11-29
 
+### 11:06 | Codex
+
+- done: 自由工作台浏览器面板Chrome对齐页面缩放：Ctrl+滚轮阶梯缩放(guest注入捕获+console-message桥+60ms空闲窗合并100px/档)、Ctrl+=/-/0键盘缩放(before-input-event转发含Numpad)、地址栏放大镜入口(仅zoom非1时出现于input右端)+倍数调节弹层(-/百分比/+/全屏,外部点击与Esc消失,zoom回100%自动收起)、setVisualZoomLevelLimits(1,1)锁死合成器视觉缩放避免双重缩放、zoom按host记忆跨host导航自动重置、LRU重建重放setZoomFactor、pinch触控板天然覆盖(合成ctrl+wheel)
+- context: 用户要求浏览器面板缩放交互与Chrome完全对齐：Ctrl+滚轮缩放、无常驻缩放控件、地址栏放大镜点击出倍数弹层
+- decision: 缩放状态按host记忆而非按tab:同host多标签共享Chrome语义,跨host导航自动重置为1;单一事实源走store的webSetTabZoom,渲染层手势与键盘双通道统一汇入
+- added:
+  - `src/shared/utils/webZoom.ts`
+- modified:
+  - `src/shared/types/freeWorkbench.ts;src/renderer/src/store/freeWorkbenchStore.ts;src/main/webviewManager.ts;src/main/ipcHandlers.ts;src/preload/index.ts;src/renderer/src/components/free/web/FreeWebTabView.tsx;src/renderer/src/components/free/web/FreeWebPaneContent.tsx;src/renderer/src/components/free/web/FreeWebTabStrip.tsx;src/renderer/src/pages/FreeWorkbenchPage.tsx`
+- lesson(promoted): webview内Ctrl+wheel事件宿主进程完全收不到(滚轮不走before-input-event)，必须guest注入脚本捕获后经console-message桥回主进程再转发渲染层；键盘缩放键可直达before-input-event。Chromium对ctrl+wheel默认触发合成器级视觉缩放(模糊位图拉伸)，需setVisualZoomLevelLimits(1,1)锁死后用setZoomFactor自行实现清晰重排版缩放
+
+### 11:00 | Codex
+
+- done: 安装版单实例打包形态验收：electron-builder --dir 重打 dist/win-unpacked（含并行实例改动后的最新代码），三连击启动仅 1 个主进程；对抗测试注入 MULTICHAT_INSTANCE=evil 环境变量后三连击仍仅 1 个主进程，证明 getInstanceId 的 app.isPackaged 守卫生效、生产单实例不受并行开发机制影响。测试用 --user-data-dir 临时目录避免触碰真实用户数据，验收后清理。临时验收脚本未入库。
+- modified:
+  - `无（仅验收，无代码改动）`
+
+### 10:56 | Codex
+
+- done: 并行开发实例支持：开发态声明 MULTICHAT_INSTANCE 即可并行运行多个 pnpm run dev。核心是 Electron 单实例锁按 userData 粒度生效——锁前把 userData 重定向到 instance-<id>，登录态/配置/历史天然隔离；守护进程管道 multichat-daemon-<id>、CLI 管道与 token 探测、CDP 端口（哈希派生 9300-9799）同步按实例隔离。新增 pnpm run dev:instance <id> 启动器（直调 electron-vite bin 避开 .cmd shell 转义）。生产版忽略实例环境变量，双击安装版仍严格单实例。实测 z/y 双实例并存、同 ID 重复启动正确退出聚焦。
+- context: 用户并行工作多条 session 同时有调试需求，单实例锁互相干扰
+- decision: 并行实例采用显式环境变量 opt-in 而非 dev 默认放开：不设实例 ID 时行为与原先完全一致，避免误开多实例共享同一 profile 造成 Chromium 数据竞争
+- added:
+  - `src/shared/utils/instanceId.ts`
+  - `src/main/instanceContext.ts`
+  - `scripts/dev-instance.mjs`
+- modified:
+  - `src/main/index.ts`
+  - `src/main/daemon/ipcServer.ts`
+  - `src/cli/client.ts`
+  - `package.json`
+  - `docs/BUILD_GUIDE.md`
+- lesson(promoted): Electron requestSingleInstanceLock 的互斥键由 userData 目录派生：并行实例的正确姿势不是绕过锁，而是在锁之前 app.setPath('userData') 重定向到实例子目录——锁语义保留（同 ID 聚焦、防 profile 竞争）且隔离免费获得。Windows Node spawn .cmd shim 必须 shell:true 且触发 DEP0190 警告，调 bin 类 CLI 直接 spawn(process.execPath, [bin.js]) 干净绕开。
+
+### 10:56 | Codex
+
+- done: 统一主页模式切换按钮内边距，修复切换到知识库页时分段控件宽度变化
+- modified:
+  - `src/renderer/src/components/Layout.tsx`
+- lesson(promoted): 主页模式分段控件不要按当前模式切换按钮内边距：isWorkbenchView 下 px-2、其他 px-2.5 会让模式切换时整段宽度跳动；应统一内边距。
+
+### 10:55 | Codex
+
+- done: 将工作台/自由工作台模式标签改名为知识库/多面板，并确认默认顺序为多面板、知识库
+- context: 用户要求多面板默认放在第一个，知识库页放在第二个；现有 ALL_PRODUCT_MODES 顺序已满足，仅更新注释。
+- modified:
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/components/CliAgentHint.tsx`
+  - `src/renderer/src/store/appStore.ts`
+
 ### 10:45 | Codex
 
 - done: 文件面板header重构：标签栏portal上移到header(宽对齐编辑器列=侧栏宽+splitter净占位5px)、侧栏开关移入header左列右对齐32px、面板布局改两容器(侧栏列=工具行+文件树/编辑器列直通header)、删除原第二行右侧标签区、移除编辑器zoom死代码、修复header分隔线与侧栏分隔线5px错位
