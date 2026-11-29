@@ -95,7 +95,7 @@ const WorkbenchFrontmatterSection = memo(function WorkbenchFrontmatterSection({
       if (next === currentContent) return
       window.dispatchEvent(
         new CustomEvent('workbench:frontmatter-changed', {
-          detail: { frontmatter: nextFrontmatter }
+          detail: { frontmatter: nextFrontmatter, paneId: wbStoreApi.getState().paneId }
         })
       )
       updateActiveContent(next)

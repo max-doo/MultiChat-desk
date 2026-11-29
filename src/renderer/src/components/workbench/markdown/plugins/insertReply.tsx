@@ -471,11 +471,15 @@ export function MarkdownInsertReplyBridge(): null {
     const onInsertReply = (e: Event): void => {
       const detail = (e as CustomEvent<InsertReplyEventDetail>).detail
       if (!detail?.replyMd) return
+      // pane 路由键过滤：多文件面板并存时事件只应由发起 pane 的编辑器应答
+      // （原版 Lexical 的继承缺口——全局事件无路由键时每实例重复插入）
+      if (detail.paneId && detail.paneId !== paneStoreApi.getState().paneId) return
       controllerRef.current.insertReply(detail)
     }
     const onFrontmatterChanged = (e: Event): void => {
       const detail = (e as CustomEvent<FrontmatterChangedEventDetail>).detail
       if (!detail) return
+      if (detail.paneId && detail.paneId !== paneStoreApi.getState().paneId) return
       controllerRef.current.handleFrontmatterChanged(detail)
     }
     const onConfirm = (e: Event): void => {
@@ -496,7 +500,7 @@ export function MarkdownInsertReplyBridge(): null {
       document.removeEventListener(PENDING_INSERT_CONFIRM_EVENT, onConfirm)
       document.removeEventListener(PENDING_INSERT_CANCEL_EVENT, onCancel)
     }
-  }, [])
+  }, [paneStoreApi])
 
   return null
 }

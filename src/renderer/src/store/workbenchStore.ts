@@ -3312,7 +3312,7 @@ async function reconcileActiveFileWithTree(
         ''
       window.dispatchEvent(
         new CustomEvent('workbench:insert-reply', {
-          detail: { replyMd: md, conversationUrl: meta?.conversationUrl, platform }
+          detail: { replyMd: md, conversationUrl: meta?.conversationUrl, platform, paneId: get().paneId }
         })
       )
       return { success: true }

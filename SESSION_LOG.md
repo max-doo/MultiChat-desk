@@ -2,6 +2,13 @@
 
 ## 2026-11-29
 
+### 18:10 | Codex
+
+- done: insert-reply/frontmatter-changed 事件 paneId 路由键修复：多文件面板并存时只有发起 pane 应答（原版 Lexical 继承缺口的根治）
+- context: w7 报告遗留缺口，主控裁决修复
+- modified:
+  - `markdown/plugins/insertReplyLogic.ts;markdown/plugins/insertReply.tsx;store/workbenchStore.ts;workbench/WorkbenchEditor.tsx`
+
 ### 18:05 | Codex
 
 - done: markdown 迁移主控收尾：w2 三件套挂接（floatingAnchorElem+per-pane foldAdapter 复刻 Lexical 契约）、barrel 导出补全、headingFold.ts/.tsx 重名遮蔽修复（改名 headingFoldLogic）、§A/§B 挂接、mc:annotation-intent 捕获监听接线

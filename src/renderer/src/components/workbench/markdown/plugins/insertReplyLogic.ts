@@ -37,10 +37,14 @@ export interface InsertReplyEventDetail {
   replyMd?: string
   conversationUrl?: string
   platform?: string
+  /** pane 路由键：多文件面板并存时只有发起 pane 的编辑器应答；缺省（旧调用方）视为广播 */
+  paneId?: string
 }
 
 export interface FrontmatterChangedEventDetail {
   frontmatter?: string | null
+  /** pane 路由键，语义同 InsertReplyEventDetail.paneId */
+  paneId?: string
 }
 
 // —————————————————————————————— pendingInsert 容器 JSON 构建 ——————————————————————————————
