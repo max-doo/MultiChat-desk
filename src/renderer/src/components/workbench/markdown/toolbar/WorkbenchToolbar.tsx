@@ -15,7 +15,7 @@
  * 参数——表格无表头行（w6 schema 既定）；块级公式原位拆分插入（facade insertContentAt
  * 语义）替代原版「插到当前块之后」，更贴近光标直觉。
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BlockNoteEditor } from '@blocknote/core'
 import type { MarkdownEditorFacade } from '../api/editorFacade'
 import { AppIcon } from '../../../icons/AppIcon'
@@ -106,14 +106,10 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
     snapshot: FootnoteUsageSnapshot
   } | null>(null)
 
-  const resolverRef = useRef<ReturnType<typeof createBlockElementResolver> | null>(null)
-  if (!resolverRef.current) {
-    resolverRef.current = createBlockElementResolver(editor, facade)
-  }
-  useEffect(() => {
-    const resolver = resolverRef.current
-    return () => resolver?.dispose()
-  }, [])
+  // resolver 跟随 editor/facade 身份换绑（文件切换即重建编辑器）——
+  // useRef 一次性捕获会让链接编辑弹层锚定到首个编辑器已 detached 的 DOM。
+  const resolver = useMemo(() => createBlockElementResolver(editor, facade), [editor, facade])
+  useEffect(() => () => resolver.dispose(), [resolver])
 
   // 与原版 $updateToolbar 等价：随选区/文档变化刷新块类型 / 行内格式 / 链接 / 对齐 / 历史
   const updateToolbar = useCallback(() => {
@@ -259,8 +255,8 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
 
   // 插入/编辑链接：分发 w7 弹层事件契约（MarkdownLinkInteractions 在编辑器根响应）
   const openLinkEditor = useCallback(() => {
-    openMarkdownLinkEditor(resolverRef.current?.rootDom() ?? null)
-  }, [])
+    openMarkdownLinkEditor(resolver.rootDom())
+  }, [resolver])
 
   const insertImage = useCallback(() => {
     const input = document.createElement('input')

@@ -13,7 +13,7 @@
  *   与「选区所在位置」无关——Lexical 版同样如此（大概率一直产出空数组或无关标题），
  *   属原有问题，迁移版逐字保留，不在本波次修复。
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BlockNoteEditor } from '@blocknote/core'
 import type { MarkdownEditorFacade } from '../api/editorFacade'
 import { useWorkbenchStore, type WorkbenchAiAction } from '../../../../store/workbenchStore'
@@ -52,14 +52,10 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
   const [menuPosition, setMenuPosition] = useState<MenuPosition | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
 
-  const resolverRef = useRef<ReturnType<typeof createBlockElementResolver> | null>(null)
-  if (!resolverRef.current) {
-    resolverRef.current = createBlockElementResolver(editor, facade)
-  }
-  useEffect(() => {
-    const resolver = resolverRef.current
-    return () => resolver?.dispose()
-  }, [])
+  // resolver 必须跟随 editor/facade 身份换绑（文件切换即重建编辑器）——
+  // useRef 一次性捕获会让 contextmenu 监听挂到首个编辑器已 detached 的 DOM 上。
+  const resolver = useMemo(() => createBlockElementResolver(editor, facade), [editor, facade])
+  useEffect(() => () => resolver.dispose(), [resolver])
 
   const handleAction = useCallback(
     (action: WorkbenchAiAction) => {
@@ -82,7 +78,7 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
   const handleMindmap = useCallback(() => {
     const text = menuPosition?.selectedText
     if (!text) return
-    const root = resolverRef.current?.rootDom() ?? null
+    const root = resolver.rootDom()
     const headingPath: string[] = []
     if (root) {
       let node: Element | null = root
@@ -97,10 +93,10 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
     setPendingMindmapSelection({ text, headingPath })
     openRightPane('mindmap')
     setMenuPosition(null)
-  }, [menuPosition, openRightPane, setPendingMindmapSelection])
+  }, [menuPosition, openRightPane, resolver, setPendingMindmapSelection])
 
   useEffect(() => {
-    const rootElement = resolverRef.current?.rootDom() ?? null
+    const rootElement = resolver.rootDom()
     if (!rootElement) return
 
     const handleContextMenu = (e: MouseEvent) => {
@@ -135,7 +131,7 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
     return () => {
       rootElement.removeEventListener('contextmenu', handleContextMenu)
     }
-  }, [facade])
+  }, [facade, resolver])
 
   // 点击外部或按 Esc 关闭菜单
   useEffect(() => {

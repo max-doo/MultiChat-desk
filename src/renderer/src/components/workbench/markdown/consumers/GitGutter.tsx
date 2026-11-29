@@ -14,7 +14,7 @@
  *   foldChangeEventName prop（默认沿用 workbench:heading-fold-changed 事件名）——
  *   w7 折叠插件落地时按这两个适配点对接，不耦合 Lexical 命令体系。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { BlockNoteEditor } from '@blocknote/core'
 import type { MarkdownEditorFacade } from '../api/editorFacade'
@@ -71,14 +71,10 @@ export default function GitGutter({ stageRef, editor, facade, isHiddenElement, f
   // 复用 useGitLineDiff：超过 4,000 行自动派发至 Web Worker，避免主线程 Myers 阻塞
   const diff = useGitLineDiff(currentBody, { baselineOverride: baselineBody })
 
-  const resolverRef = useRef<ReturnType<typeof createBlockElementResolver> | null>(null)
-  if (!resolverRef.current) {
-    resolverRef.current = createBlockElementResolver(editor, facade)
-  }
-  useEffect(() => {
-    const resolver = resolverRef.current
-    return () => resolver?.dispose()
-  }, [])
+  // resolver 跟随 editor/facade 身份换绑（文件切换即重建编辑器）——
+  // useRef 一次性捕获会让块坐标测量永远落在首个编辑器已 detached 的 DOM 上。
+  const resolver = useMemo(() => createBlockElementResolver(editor, facade), [editor, facade])
+  useEffect(() => () => resolver.dispose(), [resolver])
 
   const [bars, setBars] = useState<GutterBar[]>([])
   const [positions, setPositions] = useState<Map<string, { top: number; height: number; left: number; kind: GutterBar['kind'] }>>(new Map())
@@ -114,8 +110,8 @@ export default function GitGutter({ stageRef, editor, facade, isHiddenElement, f
   useEffect(() => {
     setBars([])
     setPositions(new Map())
-    resolverRef.current?.invalidate()
-  }, [activeFilePath])
+    resolver.invalidate()
+  }, [activeFilePath, resolver])
 
   // 根据块 key 读取真实 DOM 坐标；先读后写，rAF 批量执行
   useEffect(() => {
@@ -125,8 +121,6 @@ export default function GitGutter({ stageRef, editor, facade, isHiddenElement, f
       return
     }
 
-    const resolver = resolverRef.current
-    if (!resolver) return
     const hiddenCheck = isHiddenElement ?? defaultIsHiddenElement
     const foldEvent = foldChangeEventName ?? DEFAULT_FOLD_EVENT
 
@@ -168,7 +162,7 @@ export default function GitGutter({ stageRef, editor, facade, isHiddenElement, f
       observer.disconnect()
       window.removeEventListener(foldEvent, scheduleMeasure)
     }
-  }, [bars, stageRef, isHiddenElement, foldChangeEventName])
+  }, [bars, stageRef, isHiddenElement, foldChangeEventName, resolver])
 
   const stage = stageRef.current
   if (!stage) return null

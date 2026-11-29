@@ -14,7 +14,7 @@
  *   有 adapter → 折叠徽标/隐藏态/全折全展控制/点击自动展开 全部生效；
  *   无 adapter → 折叠 UI 整体不出现（纯大纲），w7 折叠插件落地时实现此接口对接。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { useCallback, useEffect, useMemo, useState, type JSX } from 'react'
 import type { BlockNoteEditor } from '@blocknote/core'
 import type { MarkdownEditorFacade } from '../api/editorFacade'
 import WorkbenchTocRail, { type TocFoldControls, type TocItem } from '../../WorkbenchTocRail'
@@ -65,14 +65,11 @@ export default function MinimalToc({ scrollContainerRef, editor, facade, foldAda
     foldAdapter ? foldAdapter.getSnapshot() : null
   )
 
-  const resolverRef = useRef<ReturnType<typeof createBlockElementResolver> | null>(null)
-  if (!resolverRef.current) {
-    resolverRef.current = createBlockElementResolver(editor, facade)
-  }
-  useEffect(() => {
-    const resolver = resolverRef.current
-    return () => resolver?.dispose()
-  }, [])
+  // editor/facade 身份跟随文件切换重建（useCreateBlockNote deps=[activeFilePath]）——
+  // resolver 必须 useMemo 跟随换绑；useRef 一次性捕获会让 key→DOM 解析永远落在
+  // 首个编辑器已 detached 的 DOM 上（文件切换后 TOC 跳转静默失效的实锤根因）。
+  const resolver = useMemo(() => createBlockElementResolver(editor, facade), [editor, facade])
+  useEffect(() => () => resolver.dispose(), [resolver])
 
   // 扫描与监听所有标题块（200ms 防抖重建；浅比较避免重复渲染——逐字对齐原版语义）
   useEffect(() => {
@@ -152,8 +149,8 @@ export default function MinimalToc({ scrollContainerRef, editor, facade, foldAda
   }, [foldAdapter, foldSnapshot])
 
   const resolveElement = useCallback(
-    (key: string): HTMLElement | null => resolverRef.current?.resolveElement(key) ?? null,
-    []
+    (key: string): HTMLElement | null => resolver.resolveElement(key),
+    [resolver]
   )
 
   const handleBeforeReveal = useCallback(
