@@ -247,6 +247,10 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **覆盖型生成必须双端校验（提交初判 + 落盘复检）**：AI 生成耗时以分钟计，期间用户完全可能编辑接管目标，仅靠提交时校验会销毁用户数据。渲染层提交时用 `saveSnapshot()` 返回的最新正文初判（挡「一开始就不符合接管条件」），主进程在保存阶段用 `readMindmapById` 复检（挡「生成期间被编辑」），复检失败退化为新图（新 id），绝不静默覆盖。真空白判定标准是共享 helper `isBlankMindmapContent`（除 `#` 根标题外无任何实质内容）；无来源 ≠ 空白，手工编辑过的无来源导图必须按新图生成。两条生成路径（`addMindmap` 会话来源 / `placeGeneratedMindmap` 材料直达）都要支持接管，遗漏任一条会让接管语义在特定来源类型下静默失效并留下孤儿空白文件。
 
+- **DOM 采集的不稳定性是常态，快照合并必须按块并集而非整串比较**：ChatGPT 长对话虚拟化只加载窗口内轮次、深度研究报告/思考区折叠态随交互变化，单次采集经常比历史快照短。「新快照短于已存即拒绝采纳+硬错误」的守卫在真实平台行为下必然永久僵局——且拒绝时新轮次也一并丢弃，比数据陈旧更糟。正确做法：updateSnapshot 用 mergeTranscriptSnapshots 做并集（已存原样保留，新采集块与已存轮次顺序对齐去重，未命中块追加末尾），数据永不丢；硬错误只保留结构性失败（一个角色轮次都没匹配到=选择器失效），静默用过期数据生成比报错更糟。块对齐用游标单向推进处理重复轮次；编辑过的轮次产生新旧两份，宁留噪音不丢数据。
+
+- **frontmatter 的 platform 记的是生成平台，不是来源平台；会话来源的平台事实唯一可靠来源是 URL 的 host**：导图可以在元宝里生成而来源是 Gemini，chip 拿 platform 当来源平台显示必然错误且随生成路径分叉。涉及来源展示的场合一律去 www 前缀后按 host 与模型目录匹配推导；存储字段只在其语义边界内使用。会话来源点击应在应用内打开（openConversationInLayout）：匹配 ai 面板导航/休眠面板更新快照唤醒/无匹配新建对应平台 ai 面板（休眠快照通道把目标会话作为初始页面，dom-ready 自动唤醒），不用 web 面板——采集/追问能力只在 ai 面板成立；commitAiHibernatedSnapshot 写 store 与同 tick 的 resume() 顺序可依赖（zustand setState 同步，resume 经 hibernation.read() 同步读快照）。
+
 ### 导图渲染与交互
 
 - **Markmap 中文文本会坍塌成单字竖排**：Markmap 首次向 SVG 插入 `<foreignObject>` 时尚未计算 width，Chromium 会把可断行中文压缩到最小内容宽度，随后 `_relayout()` 把宽度永久固定为约 16px。外层 `.markmap-foreign`、内部嵌套 div、`.mm-node-item` 和 `.mm-node-title` 必须统一声明 `white-space: nowrap !important` 与 `width: max-content !important`，不能只改其中一个节点。

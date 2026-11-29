@@ -2,6 +2,35 @@
 
 ## 2026-11-29
 
+### 20:05 | Codex
+
+- done: 修复导图来源chip两个bug：(1)显示平台名改用来源URL的host推导而非frontmatter的platform（platform记的是生成平台，与来源平台是两回事）；(2)点击会话来源改为应用内打开——openConversationInLayout共享helper：匹配ai面板直接导航/休眠面板更新快照唤醒/无匹配新建对应平台ai面板并用休眠快照通道加载目标会话，仅平台不在目录或面板达上限才退化浏览器
+- decision: 来源会话在应用内打开的优先级：已有ai面板(唤醒/导航) > 新建对应平台ai面板 > 系统浏览器(仅平台不在目录或面板达上限)；不用 web 面板——来源会话的采集/追问能力只在 ai 面板成立
+- modified:
+  - `src/renderer/src/components/MindmapSourceChip.tsx`
+  - `src/renderer/src/components/free/openConversationInLayout.ts`
+  - `src/renderer/src/components/free/FreeMindmapPaneContent.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+- lesson(promoted): 同一字段被赋予两个语义必然出错：frontmatter 的 platform 记的是生成平台，chip 却当来源平台显示——字段语义必须随用途区分。会话来源的平台事实唯一可靠来源是 URL 的 host，任何依赖存储字段的显示都会随生成路径分叉
+- lesson(promoted): 休眠卡片的 URL 加载通道：commitAiHibernatedSnapshot 写 store 后 resume() 在 hibernation.read() 同步读取快照加载——写入与唤醒同 tick 内顺序调用即可依赖（zustand setState 同步）；新建面板挂载前就位的快照随首帧生效，WebviewCard 的 dom-ready 自动唤醒机制完成后续加载，无需自造 initialUrl 状态
+
+### 19:41 | Codex
+
+- done: 修复快照采集永久僵局bug：updateSnapshot改为并集合并（mergeTranscriptSnapshots顺序对齐去重），部分采集不再丢数据也不误报；硬错误收窄为结构性失败（无角色轮次）；导图面板与文件标签页错误横幅加关闭按钮
+- decision: mergeTranscriptSnapshots 取舍：顺序对齐游标去重，未命中块追加末尾（时序可能乱但不丢数据）；编辑过的轮次产生新旧两份宁留噪音；无角色结构的采集不进快照
+- modified:
+  - `src/shared/utils/noteTranscript.ts`
+  - `src/main/noteManager.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+- lesson(promoted): DOM 采集的不稳定性是常态而非异常：虚拟化窗口、折叠态、动态报告区都让单次采集不可能完整覆盖历史内容。快照类数据的合并策略必须按块并集而非整串比较，「较短即拒绝」的守卫在真实平台行为下必然永久僵局；且守卫拒绝时新数据也一并丢弃，比数据陈旧更糟
+
 ### 19:23 | Codex
 
 - done: web_fetch 返修完成并通过复核：GBK/gb18030 字符集解码（header+meta 两级提取）；短内容误报改为提取覆盖率判定（克隆基线剥离 script/style），example.com 等合法短页不再误报，SPA 空壳/噪声碎片/付费墙警告精准触发
