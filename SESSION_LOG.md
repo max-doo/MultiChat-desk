@@ -2,6 +2,27 @@
 
 ## 2026-11-29
 
+### 20:24 | Codex
+
+- done: wc_accept 清单驱动逐项验收：§2.4保真契约12/12 PASS；输入规则/键盘/粘贴链/浮动工具栏/表格菜单/灯箱/悬停浮层/划词菜单 PASS；发现 slash+typeahead 饿死(mcInputRules全字符接管)、slash菜单组件崩溃(ComponentsContext缺失)、标题折叠失效、TOC点击陈旧绑定、侧菜单缺失 五大缺陷
+- context: 验收期间开发 worker 并行修码，K1/K2 ENTER列表在验收中被修复(复测PASS)，折叠/侧菜单/slash 仍 FAIL；移动靶风险已标注
+- added:
+  - `scratch/tiptap-e2e/wc/wc-92~129 系列验收脚本与结果`
+- lesson: CDP Input.insertText 绕过 beforeinput 不进 handleTextInput，测 suggestion 触发必须用 rawKeyDown+char 真实按键链；Electron 窗口失焦时按键/insertText 全失效，测试前必须 SetForegroundWindow；slash 崩溃会卸载整棵 React 树，后续测试前必须先 reload 恢复
+
+### 20:23 | Codex
+
+- done: numberedListItem indexing decorations 插件移植修复（P0 渲染缺口）：读懂 BN 0.57 IndexingPlugin 后独立重写为 core/numberedIndexing.ts（MPL 合规——算法思想对齐、结构/命名不复用，两处有意简化：利用前序扫描 memo 直命中消除后向回溯链、全量重建替代增量 diff），经 createBlockSpec 第三参扩展段 [{key,prosemirrorPlugins}] 接线；实证 CSS 消费端零改动（data-prev-* 是 0.57 死引用，唯一真相 data-index 装饰投影经 outer-deco 落 .bn-block-content）；start 解析/序列化链核实完整无缺口；新增 harness/numberedIndexing.test.ts 14 例（注册/连续编号/start 锚定/打断重计/嵌套独立/mid-item start 忽略/突变重排）
+- context: vitest 922/922 绿（41 文件）、tsc web 零错、eslint 目标文件零警告、pnpm run build 通过；两轮实现均一次通过（探针先行验证机制假设的价值）
+- added:
+  - `src/renderer/src/components/workbench/markdown/core/numberedIndexing.ts`
+  - `src/renderer/src/components/workbench/markdown/harness/numberedIndexing.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `.memory/KNOWLEDGE.md`
+- lesson: BN 0.57 序号渲染唯一真相是 decorations 插件投影 data-index，style.css 的 data-prev-type/data-prev-index 分支是死引用（dist js 无写入点）；createBlockSpec 第三参扩展段 [{key,prosemirrorPlugins}] 可接 PM 插件进 schema 装配
+- lesson: MPL-2.0 移植合规姿势：算法思想可复用（文档扫描+相邻连续计数+start 锚点+装饰投影），代码结构/命名必须独立重写，并借重写机会消除原实现为增量 diff 服务的复杂度（后向回溯链/isFirst 元数据）
+
 ### 20:14 | Codex
 
 - done: checklist 点击切换恢复+列表三件套键盘语义交还：vanilla render 复刻 BN 默认（input checkbox+contentDOM）、experimental_keyboard 补齐、Tab 缩进实证未丢失、Enter 分裂/空项复位测试钉死

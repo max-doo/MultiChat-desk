@@ -33,6 +33,7 @@ import {
   defaultInlineContentSpecs,
   defaultStyleSpecs
 } from '@blocknote/core'
+import { createNumberedIndexingPlugin } from './numberedIndexing'
 import type {
   IrBlock,
   IrInline,
@@ -954,7 +955,10 @@ export function createMarkdownBnExtensions() {
             emptyEnterResets: true
           } as never,
           meta: { isolating: false } as never
-        }
+        },
+        // 序号装饰插件（扩展段）：BN 默认经此处携带，override 丢失则编辑器内
+        // 有序列表序号不渲染——独立重写实现见 numberedIndexing.ts
+        [{ key: 'numbered-list-indexing', prosemirrorPlugins: [createNumberedIndexingPlugin()] } as never]
       )(),
       checkListItem: createBlockSpec(
         {
