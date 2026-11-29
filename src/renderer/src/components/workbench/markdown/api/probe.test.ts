@@ -35,7 +35,6 @@ describe('probe: PM 文档结构与位置算术', () => {
     expect(containerEntry?.pos).toBe(1)
     expect(paragraphEntry?.pos).toBe(2)
     expect(textEntry?.pos).toBe(3)
-    // eslint-disable-next-line no-console
     console.log('structure:', JSON.stringify(seen))
   })
 
@@ -66,7 +65,6 @@ describe('probe: PM 文档结构与位置算术', () => {
     const fn = leafs.find((l) => l.type === 'footnoteRef')
     expect(lb?.size).toBe(1)
     expect(fn?.size).toBe(1)
-    // eslint-disable-next-line no-console
     console.log('leaf positions:', JSON.stringify(leafs))
   })
 
@@ -83,7 +81,6 @@ describe('probe: PM 文档结构与位置算术', () => {
       shapes.push(`${node.type.name}@${pos}${node.isText ? ` text=${JSON.stringify(node.text)}` : ''}`)
       return true
     })
-    // eslint-disable-next-line no-console
     console.log('plain shapes:', shapes.join(' | '))
     expect(shapes.some((s) => s.startsWith('codeBlock@'))).toBe(true)
   })
@@ -106,7 +103,6 @@ describe('probe: PM 文档结构与位置算术', () => {
       shapes.push(`${node.type.name}@${pos}${node.isText ? ` text=${JSON.stringify(node.text)}` : ''}`)
       return true
     })
-    // eslint-disable-next-line no-console
     console.log('table shapes:', shapes.join(' | '))
     expect(shapes.some((s) => s.startsWith('tableParagraph@'))).toBe(true)
   })
@@ -137,7 +133,6 @@ describe('probe: 选区与文本提取', () => {
       seen.push(`${node.type.name}@${pos}`)
       return true
     })
-    // eslint-disable-next-line no-console
     console.log('nodesBetween:', seen.join(' | '))
   })
 
@@ -154,7 +149,6 @@ describe('probe: 选区与文本提取', () => {
         if (t) results[`${from},${to}`] = t
       }
     }
-    // eslint-disable-next-line no-console
     console.log('textBetween map:', JSON.stringify(results))
     // 实证结论（重要）：text 叶子节点字符占据 pos+k（无 +1）——
     // [3,4)='a' [4,5)='b' [5,6)='c'，游标位置域 [pos, pos+len]
@@ -183,7 +177,6 @@ describe('probe: 选区与文本提取', () => {
       content: { size: number }
     }
     const full = doc.textBetween(0, doc.content.size, '\n')
-    // eslint-disable-next-line no-console
     console.log('cross-block textBetween:', JSON.stringify(full), 'contentSize:', doc.content.size)
     // 实证结论（重要）：自定义 lineBreak 原子没有 leafText，textBetween 输出为空——
     // 块间才输出 sep（'AAA' 与第二块之间）；footnoteRef 零宽原子同样无输出。
@@ -227,7 +220,6 @@ describe('probe: 链接与选区补充', () => {
       ],
       { updateSelection: false }
     )
-    // eslint-disable-next-line no-console
     console.log('link insert doc:', JSON.stringify(editor.document[0].content))
   })
 
@@ -252,7 +244,6 @@ describe('probe: 链接与选区补充', () => {
       }
       return true
     })
-    // eslint-disable-next-line no-console
     console.log('mcLink entries:', JSON.stringify(linkEntries))
     expect(linkEntries.length).toBe(1)
   })
@@ -278,7 +269,6 @@ describe('probe: 链接与选区补充', () => {
     const tt = editor._tiptapEditor as unknown as {
       state: { selection: { constructor?: { name: string } } }
     }
-    // eslint-disable-next-line no-console
     console.log('selection ctor:', tt.state.selection.constructor?.name)
   })
 })
@@ -303,7 +293,6 @@ describe('probe: 格式化与块操作', () => {
     for (const target of ['heading', 'bulletListItem', 'quote', 'codeBlock']) {
       editor.updateBlock(id, { type: target, props: target === 'heading' ? ({ level: 2 } as never) : undefined } as never)
       expect((editor.document[0] as { type: string }).type).toBe(target)
-      // eslint-disable-next-line no-console
       console.log(`converted to ${target}:`, JSON.stringify(editor.document[0]).slice(0, 200))
       editor.updateBlock(id, { type: 'paragraph' } as never)
       expect((editor.document[0] as { type: string }).type).toBe('paragraph')
@@ -318,7 +307,6 @@ describe('probe: 格式化与块操作', () => {
     tt.commands.setTextSelection({ from: 5, to: 5 })
     editor.insertInlineContent([{ type: 'inlineCode', props: {}, content: 'x=1' } as never], { updateSelection: false })
     editor.insertInlineContent([{ type: 'footnoteRef', props: { footnoteId: 'n1' } } as never], { updateSelection: false })
-    // eslint-disable-next-line no-console
     console.log('after inline insert:', JSON.stringify(editor.document[0].content))
   })
 
@@ -354,9 +342,7 @@ describe('probe: 格式化与块操作', () => {
       attrs: { id: 'inserted-block' },
       content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'NEW' }] }]
     })
-    // eslint-disable-next-line no-console
     console.log('insertContentAt result:', inserted, 'doc types:', editor.document.map((b) => b.type).join(','))
-    // eslint-disable-next-line no-console
     console.log('doc json:', JSON.stringify(editor.document).slice(0, 500))
   })
 
@@ -371,7 +357,6 @@ describe('probe: 格式化与块操作', () => {
     }
     tt.commands.setTextSelection({ from: 4, to: 4 })
     unsub()
-    // eslint-disable-next-line no-console
     console.log('onSelectionChange fired count:', fired)
     expect(typeof unsub).toBe('function')
   })

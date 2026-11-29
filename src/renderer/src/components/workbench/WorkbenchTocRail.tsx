@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { AppIcon } from '../icons/AppIcon'
-import { WORKBENCH_HEADING_FOLD_CHANGED_EVENT } from './workbenchHeadingFold'
+import { WORKBENCH_HEADING_FOLD_CHANGED_EVENT } from './markdown/plugins/headingFoldLogic'
 
 export interface TocItem {
   /** 唯一标识，由调用方负责保证稳定（Lexical nodeKey 或 docx 段落索引）。 */

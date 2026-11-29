@@ -46,7 +46,7 @@ import { useGitLineDiff } from '../../hooks/useGitLineDiff'
 import {
   collectFootnoteStateFromMarkdown,
   isValidFootnoteId
-} from './workbenchFootnotes'
+} from './markdown/consumers/footnoteState'
 import { isCitationInner } from './workbenchCitations'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 

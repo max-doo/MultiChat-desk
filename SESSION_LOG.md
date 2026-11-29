@@ -2,6 +2,35 @@
 
 ## 2026-11-29
 
+### 19:19 | Codex
+
+- done: Lexical 死代码清理：删除 38 个死文件+9 个死依赖；footnotes 三处/TocRail 导入重定向至新内核模块；UrlInputPopover 内联 formatUrl；imageUtils 删 command 死导出；probe.test.ts 15 个无效 eslint-disable 清理
+- context: 迁移收尾清理
+- modified:
+  - `workbench/WorkbenchSourceEditor.tsx;WorkbenchSourceToolbar.tsx;WorkbenchFootnotePopover.tsx;WorkbenchTocRail.tsx;WorkbenchUrlInputPopover.tsx;workbenchImageUtils.ts;markdown/api/probe.test.ts;package.json;pnpm-lock.yaml`
+- removed:
+  - `38 个 Lexical 死文件（MarkdownSyncPlugin/markdownSourceMap/全部旧插件节点族/workbenchFootnotes/workbenchHeadingFold 等）`
+- lesson: eslint --report-unused-disable-directives 的 unused disable 在 8.x 不随 --fix 自动清除，需手工删除；共享 worktree 多人协作时 wd_deadcode 的 BFS+反向引用闭包盘点法是可信删除依据（删除后 tsc 零错即实证）
+
+### 19:05 | Codex
+
+- done: Lexical 死代码盘点（纯调研）：38 个 lexical 候选文件中 34 个完全可删（BFS 从入口不可达+反向引用全部死链），workbenchFootnotes/workbenchImageUtils/workbenchHeadingFold 三个'部分可拆'经核实实为'重定向后可整删'（新内核 footnoteNumbering/headingFoldLogic 已完整重实现，存活引用方仅需改导入路径），WorkbenchUrlInputPopover 保留但建议内联 formatUrl 去掉 @lexical/link。package.json 13 个 lexical 包中 9 个可删（code/code-core/link/list/mark/markdown/selection/table/utils），保留 lexical+react+rich-text+history 供 docx-edit。另发现非 lexical 死文件 annotationFootnoteExport.ts/equationPaste.ts
+- context: TipTap 迁移收尾，markdown/ 新内核已完整接管，WorkbenchEditor 无任何旧插件引用；新旧内核零交叉引用，隔离干净
+- decision: 删除前置条件：三个重定向文件（WorkbenchFootnotePopover/WorkbenchSourceEditor/WorkbenchSourceToolbar→footnoteState，WorkbenchTocRail→headingFoldLogic，WorkbenchSourceToolbar 的 formatUrl）须与死文件删除同批执行
+- lesson: 静态引用扫描的正则必须兼容多行 import 语句（本盘点初版漏抓了跨行 import 导致 PendingInsertNode 引用方少计）；类型级 type-only import 会让 BFS 可达性虚高，判定 UI 组件死活必须区分值引用与类型引用——WorkbenchTocRail 表面'不可达'实则被 markdown/consumers/MinimalToc 以 JSX 值引用渲染，差点误判
+
+### 19:01 | Codex
+
+- done: 编辑器视觉对齐：新建 bnTheme.css（53 规则/130 声明）复刻 Lexical PlaygroundEditorTheme 观感——--bn-* 变量接管（底色透明/字色继承）、块间距 margin 折叠体系迁移到 .bn-block-outer、标题 h1-h6/引用/代码块/列表 marker/checklist 逐项对齐、行内 code+mark 胶囊、空文档占位提示（内核级 placeholders 置空+css 高特异性兜底文案）、dark/sepia/green 主题矩阵；MarkdownEditor.tsx 接入 theme prop 驱动 data-color-scheme、zh dictionary placeholders 置空、dev-only inert 警告精确过滤（BN 0.57 库内 React19 语义 vs React18 peer 错位）；vitest 876 绿、build 过、产物含 css
+- added:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+- lesson(promoted): BN 块间距默认靠 .bn-block-content padding 3px 0（flex 不折叠），复刻 Lexical margin 折叠体系需搬移到 .bn-block-outer 的 sibling margin；:has() 特异性取其最具体参数，类型规则稳赢通配
+- lesson(promoted): BN placeholder runtime CSS 用 :has(.ProseMirror-trailingBreak:only-child) 计 5 类特异性且 style 晚注入，覆盖必须用完整 DOM 链堆到 6 类计数；default 规则同特异性后写必盖 emptyDocument
+- lesson(promoted): BN 0.57 SourceBlockWithPreview 用 React19 boolean inert 写法，React18 peer 下 dev console 报错——库内问题业务侧只能按文案精确过滤
+- unresolved: MarginNotes worker 的 c8203c0a 提交把本人的视觉对齐文件一并打包进其 feat 提交（共享 worktree 全量 add），commit 归属失真；基线 lint 15 错误在 probe.test.ts 未使用 no-console disable（face3837 引入，非本次）；checklist data-checked 是否投影待 CDP 实证
+
 ### 18:52 | Codex
 
 - done: MarginNotes 旁注栏迁移 TipTap 内核并挂回外壳：markdown/consumers/MarginNotes.tsx 逐语义对照原版（定位/滚动跟随/高度测量/折叠联动/reanchor/删除编辑/未解决清理/compact双态）；kernelRegistry 快照增加可选 bridge 字段打通 reanchor/删除/保存通道；标注导出脚注链迁移（annotationFootnoteExport → markdown/annotations 深拷贝 BN JSON 变换 + IR 序列化；Modal 输入侧去 Lexical）；旧 WorkbenchMarginNotes.tsx 删除；880/880 vitest、tsc/eslint/build 全绿

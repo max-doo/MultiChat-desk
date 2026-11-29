@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../icons/AppIcon'
-import { isValidFootnoteId } from './workbenchFootnotes'
+import { isValidFootnoteId } from './markdown/consumers/footnoteState'
 
 const POPOVER_WIDTH = 380
 const VIEWPORT_MARGIN = 8

@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { formatUrl } from '@lexical/link'
 import { AppIcon } from '../icons/AppIcon'
 import { normalizeWorkbenchLocalFileLink } from './workbenchLinks'
 
@@ -9,6 +8,26 @@ const VIEWPORT_MARGIN = 8
 const ANCHOR_GAP = 6
 const ESTIMATED_HEIGHT = 52
 const ALLOWED_URL_SCHEMES = new Set(['http:', 'https:', 'mailto:', 'tel:'])
+
+const PHONE_NUMBER_REGEX = /^\+?[0-9\s()-]{5,}$/
+
+/**
+ * URL 协议补全（内联自 @lexical/link 的 formatUrl，语义逐字保持）：
+ * 已有协议/相对路径原样；含 @ 按邮件；纯号码按电话；其余补 https://。
+ * 内联原因：这是 markdown 死代码清理后 @lexical/link 对存活代码的最后绑定。
+ */
+function formatUrl(url: string): string {
+  if (url.match(/^[a-z][a-z0-9+.-]*:/i)) {
+    return url
+  } else if (url.match(/^[/#.]/)) {
+    return url
+  } else if (url.includes('@')) {
+    return `mailto:${url}`
+  } else if (PHONE_NUMBER_REGEX.test(url)) {
+    return `tel:${url}`
+  }
+  return `https://${url}`
+}
 
 export function normalizeLinkUrl(raw: string): string | null {
   const value = raw.trim()

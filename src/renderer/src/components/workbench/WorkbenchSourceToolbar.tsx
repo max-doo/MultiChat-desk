@@ -15,7 +15,7 @@ import WorkbenchFootnotePopover, { type FootnoteInsertMode } from './WorkbenchFo
 import {
   collectFootnoteStateFromMarkdown,
   type FootnoteUsageSnapshot
-} from './workbenchFootnotes'
+} from './markdown/consumers/footnoteState'
 import WorkbenchReaderThemePicker from './WorkbenchReaderThemePicker'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
