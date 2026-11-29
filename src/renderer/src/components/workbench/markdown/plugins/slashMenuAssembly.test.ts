@@ -16,7 +16,17 @@ import { TextSelection } from '@tiptap/pm/state'
 import { filterSuggestionItems } from '@blocknote/core/extensions'
 import { createMarkdownBnSchema } from '../core/irBlockNote'
 import { enablePlugins } from '../harness/harnessDriver'
-import { buildSlashMenuItems, MarkdownSideMenuController, SlashMenuBody } from './slashMenu'
+import {
+  buildSlashMenuItems,
+  MarkdownSideMenuController,
+  SlashMenuBody,
+  BLOCK_CONVERSIONS,
+  blockConversionKey,
+  blockConvertible,
+  blockTypeGlyph,
+  convertBlockToType,
+  serializeBlockToMarkdown
+} from './slashMenu'
 
 const schema = createMarkdownBnSchema()
 
@@ -134,5 +144,99 @@ describe('装配形态断言（0.57 知识钉死）', () => {
     expect(typeof MarkdownSideMenuController).toBe('function')
     expect(typeof SlashMenuBody).toBe('function')
     expect(typeof buildSlashMenuItems).toBe('function')
+  })
+})
+
+describe('飞书式块操作菜单（侧菜单逻辑）', () => {
+  function bootWithContent(): BlockNoteEditor {
+    const editor = BlockNoteEditor.create({
+      schema,
+      initialContent: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'hello', styles: {} }] },
+        { type: 'paragraph', content: [] }
+      ] as never,
+      disableExtensions: ['heading-shortcuts', 'quote-block-shortcuts', 'divider-block-shortcuts']
+    } as never) as unknown as BlockNoteEditor
+    enablePlugins(editor)
+    return editor
+  }
+
+  it('blockConversionKey：标题 1-3 按 level 细分，目录类型直通，未知类型 null', () => {
+    expect(blockConversionKey({ type: 'heading', props: { level: 1 } })).toBe('heading1')
+    expect(blockConversionKey({ type: 'heading', props: { level: 2 } })).toBe('heading2')
+    expect(blockConversionKey({ type: 'heading', props: { level: 3 } })).toBe('heading3')
+    // 标题 4-6 不在转换目录（原版 `+` 菜单同），无高亮项但仍属可转换来源
+    expect(blockConversionKey({ type: 'heading', props: { level: 4 } })).toBeNull()
+    expect(blockConversionKey({ type: 'paragraph' })).toBe('paragraph')
+    expect(blockConversionKey({ type: 'bulletListItem' })).toBe('bulletListItem')
+    expect(blockConversionKey({ type: 'customImage' })).toBeNull()
+    expect(blockConversionKey({ type: 'footnoteDef' })).toBeNull()
+  })
+
+  it('blockConvertible：inline 内容系为真，atom/结构系为假（转换网格显隐判据）', () => {
+    expect(blockConvertible({ type: 'paragraph' })).toBe(true)
+    expect(blockConvertible({ type: 'heading' })).toBe(true)
+    expect(blockConvertible({ type: 'quote' })).toBe(true)
+    expect(blockConvertible({ type: 'codeBlock' })).toBe(true)
+    expect(blockConvertible({ type: 'table' })).toBe(false)
+    expect(blockConvertible({ type: 'equationBlock' })).toBe(false)
+    expect(blockConvertible({ type: 'hr' })).toBe(false)
+    expect(blockConvertible({ type: 'customImage' })).toBe(false)
+  })
+
+  it('blockTypeGlyph：正文 T、标题 H+N、列表/引用/代码图标，未知类型 null', () => {
+    expect(blockTypeGlyph({ type: 'paragraph' })).toEqual({ kind: 'text', text: 'T' })
+    expect(blockTypeGlyph({ type: 'heading', props: { level: 2 } })).toEqual({ kind: 'text', text: 'H2' })
+    expect(blockTypeGlyph({ type: 'heading', props: { level: 5 } })).toEqual({ kind: 'text', text: 'H5' })
+    expect(blockTypeGlyph({ type: 'bulletListItem' })).toEqual({ kind: 'icon', icon: 'format_list_bulleted' })
+    expect(blockTypeGlyph({ type: 'quote' })).toEqual({ kind: 'icon', icon: 'format_quote' })
+    expect(blockTypeGlyph({ type: 'customImage' })).toBeNull()
+  })
+
+  it('转换目录只收 inline 内容系 9 项（表格/公式块/分割线等无转换入口）且 key 唯一', () => {
+    expect(BLOCK_CONVERSIONS.length).toBe(9)
+    const keys = BLOCK_CONVERSIONS.map((item) => item.key)
+    expect(new Set(keys).size).toBe(9)
+    // 用户验收裁定：文字不可能无损变成公式块/分割线/表格——目录内不得出现这些 key
+    expect(keys).not.toContain('table')
+    expect(keys).not.toContain('equationBlock')
+    expect(keys).not.toContain('hr')
+  })
+
+  it('inline 转换保留内容：段落 → 标题 2，文本随行携带', () => {
+    const editor = bootWithContent()
+    const doc = editor.document as Array<{ id: string; type: string; content?: unknown[] }>
+    convertBlockToType(editor, doc[0] as never, 'heading2')
+    const after = editor.document as Array<{ type: string; props?: { level?: number }; content?: Array<{ type: string; text?: string }> }>
+    expect(after[0].type).toBe('heading')
+    expect(after[0].props?.level).toBe(2)
+    const texts = (after[0].content ?? []).filter((c) => c.type === 'text').map((c) => c.text)
+    expect(texts.join('')).toContain('hello')
+  })
+
+  it('inline 转换：段落 → 无序列表 → 待办清单链式可用', () => {
+    const editor = bootWithContent()
+    const doc = editor.document as Array<{ id: string; type: string }>
+    convertBlockToType(editor, doc[0] as never, 'bulletListItem')
+    let after = editor.document as Array<{ type: string }>
+    expect(after[0].type).toBe('bulletListItem')
+    convertBlockToType(editor, after[0] as never, 'checkListItem')
+    after = editor.document as Array<{ type: string }>
+    expect(after[0].type).toBe('checkListItem')
+  })
+
+  it('同类型转换为 no-op（文档结构不变）', () => {
+    const editor = bootWithContent()
+    const before = JSON.stringify(editor.document)
+    const doc = editor.document as Array<{ id: string; type: string }>
+    convertBlockToType(editor, doc[0] as never, 'paragraph')
+    expect(JSON.stringify(editor.document)).toBe(before)
+  })
+
+  it('serializeBlockToMarkdown：段落文本出 markdown，atom 块不抛错', () => {
+    const editor = bootWithContent()
+    const doc = editor.document as Array<{ type: string }>
+    expect(serializeBlockToMarkdown(doc[0])).toBe('hello')
+    expect(() => serializeBlockToMarkdown({ type: 'hr' })).not.toThrow()
   })
 })
