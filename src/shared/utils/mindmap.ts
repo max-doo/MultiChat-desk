@@ -139,6 +139,16 @@ export type MindmapOutlineResult =
   | { status: 'invalid'; error: string }
   | { status: 'ready'; markdown: string }
 
+/**
+ * 「真空白」导图判定：除根标题外没有任何实质内容。
+ * 只有真空白且无来源的导图才允许被生成结果就地接管覆盖——
+ * 有手工内容的无来源导图选来源生成时必须按新图生成，避免销毁手工内容。
+ */
+export function isBlankMindmapContent(markdown: string): boolean {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n').filter(line => line.trim())
+  return lines.every(line => /^# \S/.test(line))
+}
+
 export function inspectMindmapOutline(text: string): MindmapOutlineResult {
   const normalized = text.replace(/\r\n?/g, '\n')
     .replace(/&lt;(\/?mindmap)&gt;/g, '<$1>')

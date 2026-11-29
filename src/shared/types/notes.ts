@@ -67,15 +67,38 @@ export interface ConversationMindmap {
 
 export interface MindmapFileSync { relativePath: string }
 
-/** 工作台导图索引项：由 `.multichat/mindmaps/*.mindmap.md` 扫描派生，不落盘。 */
+/** 导图索引项：由 mindmaps/ 下全部 `.mindmap.md` 文件扫描派生，不落盘。vault 与全局库共用。 */
 export interface WorkbenchMindmapIndexEntry {
   id: string
-  /** 绑定的文档相对路径（POSIX 分隔）。 */
+  /** 软链接来源：文档为工作区相对路径（POSIX），会话为完整 URL，无来源为空串。 */
   source: string
   title: string
   markdown: string
   fileSync?: MindmapFileSync
   updatedAt: number
+  /** 仅会话来源有意义：来源平台 id。 */
+  platform?: string
+}
+
+/** 导图库列表项：聚合视图用，标注所属库与失效状态。 */
+export interface MindmapLibraryEntry {
+  id: string
+  title: string
+  source: string
+  platform?: string
+  updatedAt: number
+  /** 导图正文（大纲 Markdown）。扫描本就持有正文，列出成本不变。 */
+  markdown: string
+  /** global = 全局库（userData/mindmaps）；vault = 工作区库。 */
+  location: 'global' | 'vault'
+  /** vault 库时的工作区根路径。 */
+  vaultRoot?: string
+  /** 库内相对路径（mindmaps/ 前缀，POSIX）。 */
+  relativePath: string
+  /** 文档来源失效（指向的文档已不存在）；会话/无来源永不置 true。 */
+  stale?: boolean
+  /** 同 id 在库内出现多份。 */
+  duplicate?: boolean
 }
 
 /** 导图文件异常：多份同 id 文件或无法解析；正常文件恒为 synced。 */
@@ -113,7 +136,8 @@ export type MindmapModifyResponse =
   | { kind: 'edits'; edits: MindmapTextEdit[] }
   | { kind: 'rewrite'; markdown: string }
 export interface MindmapModifyRequest {
-  conversationId: string
+  /** 导图以文件 id 为主键；conversationId 降级为可选的来源上下文引用。 */
+  conversationId?: string
   mindmapId: string
   expectedUpdatedAt: number
   instructions: string

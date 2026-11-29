@@ -1,7 +1,7 @@
 import type { HistoryListItem, SummaryHistoryListItem, HistoryKind, HistoryRecord, DataImportResult } from '../shared/types/history'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { NoteConversation, NoteDraft, NoteHighlight, NoteSelectionRect, ConversationMindmap, MindmapTask, MindmapModifyRequest, MindmapCandidate, MindmapSelection, MindmapMaterial, MindmapFileState, MindmapFileReason } from '../shared/types/notes'
+import type { NoteConversation, NoteDraft, NoteHighlight, NoteSelectionRect, ConversationMindmap, MindmapTask, MindmapModifyRequest, MindmapCandidate, MindmapSelection, MindmapMaterial, MindmapFileState, MindmapFileReason, MindmapLibraryEntry, WorkbenchMindmapIndexEntry } from '../shared/types/notes'
 import type {
   Annotation,
   AnnotationAnchor,
@@ -233,12 +233,11 @@ const api = {
   notesForSource: (key: string): Promise<{ success: boolean; data?: NoteConversation; error?: string }> => ipcRenderer.invoke('notes:source', key),
   notesGet: (id: string): Promise<{ success: boolean; data?: NoteConversation; error?: string }> => ipcRenderer.invoke('notes:get', id),
   notesSummaries: (query?: string): Promise<{ success: boolean; data?: NoteConversation[]; error?: string }> => ipcRenderer.invoke('notes:summaries', query),
-  notesStandalone: (markdown?: string): Promise<{ success: boolean; data?: NoteConversation; error?: string }> => ipcRenderer.invoke('notes:standalone', markdown),
   notesImport: (values: unknown, overwrite = false): Promise<{ success: boolean; data?: DataImportResult; error?: string }> => ipcRenderer.invoke('notes:import', values, overwrite),
   notesList: (): Promise<{ success: boolean; data?: NoteConversation[]; error?: string }> => ipcRenderer.invoke('notes:list'),
   // 采集结果仅暂存于当前窗口；导图成功生成/创建后才与快照一起持久化。
   notesCaptureSource: (id: number, platform: string, name: string): Promise<{ success: boolean; data?: NoteConversation; error?: string }> => ipcRenderer.invoke('notes:capture-source', id, platform, name),
-  mindmapsStart: (conversationId: string, platform: string, additionalRequirements?: string, material?: MindmapMaterial): Promise<{ success: boolean; data?: MindmapTask; error?: string }> => ipcRenderer.invoke('mindmaps:start', conversationId, platform, additionalRequirements, material),
+  mindmapsStart: (conversationId: string | null, platform: string, additionalRequirements?: string, material?: MindmapMaterial, target?: 'global' | { vaultRoot: string }, overwriteMindmapId?: string): Promise<{ success: boolean; data?: MindmapTask; error?: string }> => ipcRenderer.invoke('mindmaps:start', conversationId, platform, additionalRequirements, material, target, overwriteMindmapId),
   mindmapsTask: (): Promise<{ success: boolean; data?: MindmapTask | null; error?: string }> => ipcRenderer.invoke('mindmaps:task'),
   // Context flags and owned source webview identity are part of the shared request; main performs capture.
   mindmapsModify: (request: MindmapModifyRequest): Promise<{ success: boolean; data?: MindmapTask; error?: string }> => ipcRenderer.invoke('mindmaps:modify', request),
@@ -246,7 +245,6 @@ const api = {
   mindmapsApply: (mapId: string, candidateId: string): Promise<{ success: boolean; data?: ConversationMindmap; error?: string; conflict?: 'file-changed' }> => ipcRenderer.invoke('mindmaps:apply', mapId, candidateId),
   mindmapsDiscard: (mapId: string, candidateId: string): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('mindmaps:discard', mapId, candidateId),
   mindmapsAsk: (id: number, platformId: string, conversationId: string, question: string): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('mindmaps:ask', id, platformId, conversationId, question),
-  mindmapsBlankSource: (id: number, expectedUrl: string, platformName: string): Promise<{ success: boolean; data?: { conversation: NoteConversation; mindmap: ConversationMindmap }; error?: string }> => ipcRenderer.invoke('mindmaps:blank-source', id, expectedUrl, platformName),
   onMindmapSelection: (cb: (selection: MindmapSelection) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, selection: MindmapSelection): void => cb(selection)
     ipcRenderer.on('mindmaps:selection', handler)
@@ -254,10 +252,12 @@ const api = {
   },
   mindmapsCancel: (id: string): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('mindmaps:cancel', id),
   mindmapsShow: (id: string): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('mindmaps:show', id),
-  mindmapsAdd: (conversationId: string, markdown: string): Promise<{ success: boolean; data?: ConversationMindmap; error?: string }> => ipcRenderer.invoke('mindmaps:add', conversationId, markdown),
-  mindmapsUpdate: (conversationId: string, id: string, markdown: string, title: string, updatedAt: number, expectedMarkdown?: string, force?: boolean): Promise<{ success: boolean; data?: ConversationMindmap; error?: string; conflict?: 'file-changed' }> => ipcRenderer.invoke('mindmaps:update', conversationId, id, markdown, title, updatedAt, expectedMarkdown, force),
-  mindmapsDelete: (conversationId: string, id: string): Promise<{ success: boolean; data?: { conflict?: 'duplicate' | 'source-mismatch' }; error?: string }> => ipcRenderer.invoke('mindmaps:delete', conversationId, id),
-  mindmapsImportLegacy: (markdown: string): Promise<{ success: boolean; data?: NoteConversation; error?: string }> => ipcRenderer.invoke('mindmaps:import-legacy', markdown),
+  mindmapsUpdate: (id: string, markdown: string, title: string, updatedAt: number, expectedMarkdown?: string, force?: boolean): Promise<{ success: boolean; data?: ConversationMindmap; error?: string; conflict?: 'file-changed' }> => ipcRenderer.invoke('mindmaps:update', id, markdown, title, updatedAt, expectedMarkdown, force),
+  mindmapsDelete: (id: string): Promise<{ success: boolean; data?: { conflict?: 'duplicate' | 'source-mismatch' }; error?: string }> => ipcRenderer.invoke('mindmaps:delete', id),
+  mindmapsSetSource: (id: string, source: string): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('mindmaps:set-source', id, source),
+  mindmapLibraryList: (vaultRoots?: string[]): Promise<{ success: boolean; data?: { global: MindmapLibraryEntry[]; vaults: Record<string, MindmapLibraryEntry[]>; unreadable: string[]; overflow: boolean; defaultVaultRoot: string }; error?: string }> => ipcRenderer.invoke('mindmap-library:list', vaultRoots),
+  mindmapLibraryResolve: (id: string): Promise<{ success: boolean; data?: { root: string; scope: 'global' | 'vault'; entry: WorkbenchMindmapIndexEntry; duplicate: boolean } | null; error?: string }> => ipcRenderer.invoke('mindmap-library:resolve', id),
+  mindmapLibraryCreate: (target: 'global' | { vaultRoot: string } | undefined, seed?: { title?: string; source?: string; platform?: string; markdown?: string }): Promise<{ success: boolean; data?: WorkbenchMindmapIndexEntry; error?: string }> => ipcRenderer.invoke('mindmap-library:create', target, seed),
   onMindmapTaskChanged: (cb: (task: MindmapTask) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, task: MindmapTask): void => cb(task)
     ipcRenderer.on('mindmaps:task-changed', handler)
@@ -565,7 +565,7 @@ const api = {
       ipcRenderer.invoke('workbench:list-workspace-roots'),
     createNode: (workspaceRoot: string, relativePath: string, type: WorkbenchNodeType): Promise<{ success: boolean; data?: WorkbenchFileNode; error?: string }> =>
       ipcRenderer.invoke('workbench:create-node', { workspaceRoot, relativePath, type }),
-    renameNode: (workspaceRoot: string, oldRelativePath: string, newRelativePath: string): Promise<{ success: boolean; error?: string }> =>
+    renameNode: (workspaceRoot: string, oldRelativePath: string, newRelativePath: string): Promise<{ success: boolean; data?: { mindmapRenames: Array<{ from: string; to: string }> }; error?: string }> =>
       ipcRenderer.invoke('workbench:rename-node', { workspaceRoot, oldRelativePath, newRelativePath }),
     deleteNode: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; error?: string }> =>
       ipcRenderer.invoke('workbench:delete-node', { workspaceRoot, relativePath }),
@@ -653,12 +653,12 @@ const api = {
       ipcRenderer.invoke('workbench:mindmap-source', { workspaceRoot, relativePath, title, create, content }),
     reconcileMindmaps: (workspaceRoot: string, index: Array<{ path: string; size?: number; mtime?: number }>, options?: { force?: boolean; targets?: Array<{ conversationId: string }> }): Promise<{ success: boolean; data?: { deleted: number; relinked: number; relinks: Array<{ from: string; to: string }>; pendingDeletions: Array<{ conversationId: string; relativePath: string }> }; error?: string }> =>
       ipcRenderer.invoke('workbench:reconcile-mindmaps', { workspaceRoot, index, force: options?.force, targets: options?.targets }),
-    mindmapImpact: (workspaceRoot: string, relativePaths: string[]): Promise<{ success: boolean; data?: { documents: number; mindmaps: number }; error?: string }> =>
-      ipcRenderer.invoke('workbench:mindmap-impact', { workspaceRoot, relativePaths }),
     mindmapFileStatus: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: { files: Record<string, { state: MindmapFileState; reason?: MindmapFileReason; relativePath?: string }>; unreadable: string[]; overflow: boolean }; error?: string }> =>
       ipcRenderer.invoke('workbench:mindmap-file-status', { workspaceRoot, relativePath }),
     mindmapFileReveal: (workspaceRoot: string, relativePath: string, mindmapId: string): Promise<{ success: boolean; error?: string }> =>
       ipcRenderer.invoke('workbench:mindmap-file-reveal', { workspaceRoot, relativePath, mindmapId }),
+    mindmapSave: (workspaceRoot: string, relativePath: string, payload: { body: string; title: string; expectedUpdatedAt?: number; expectedMarkdown?: string; force?: boolean }): Promise<{ success: boolean; data?: { id: string; updatedAt: number; title: string }; error?: string; conflict?: 'file-changed' }> =>
+      ipcRenderer.invoke('workbench:mindmap-save', { workspaceRoot, relativePath, ...payload }),
     onFsChanged: (cb: (payload: { workspaceRoot: string }) => void) => {
       const handler = (_e: Electron.IpcRendererEvent, payload: { workspaceRoot: string }): void => cb(payload)
       ipcRenderer.on('workbench:fs-changed', handler)

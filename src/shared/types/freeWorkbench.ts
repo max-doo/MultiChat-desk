@@ -1,7 +1,7 @@
 // 自由工作台（Free Workbench）核心共享契约
 // 设计来源：docs/workbench/free-workbench-design-and-dev-plan.md 第 8.1 节
 
-export type FreePaneType = 'empty' | 'ai' | 'agent' | 'file' | 'web'
+export type FreePaneType = 'empty' | 'ai' | 'agent' | 'file' | 'web' | 'mindmap'
 
 export type FreeLayoutNode =
   | { kind: 'leaf'; paneId: string }
@@ -63,6 +63,19 @@ export interface FreeWebPaneState {
   activeTabId: string
 }
 
+export interface FreeMindmapPaneState {
+  id: string
+  type: 'mindmap'
+  /** 绑定的 vault：聚合该工作区 mindmaps/ 整树进库列表；null 表示尚未绑定（可头部切换）。 */
+  vaultPath: string | null
+  /** 用户手动选过 vault 或显式切到「仅全局库」后置位：未绑定面板不再自动跟随布局内首个工作区。 */
+  vaultManualOverride?: boolean
+  /** 当前打开的导图 id（文件即权威，面板重开按 id 解析）。 */
+  activeMindmapId: string | null
+  libraryOpen: boolean
+  libraryWidth: number
+}
+
 export interface FreeEmptyPaneState {
   id: string
   type: 'empty'
@@ -74,6 +87,7 @@ export type FreePaneState =
   | FreeAgentPaneState
   | FreeFilePaneState
   | FreeWebPaneState
+  | FreeMindmapPaneState
 
 export interface FreeLayoutPreset {
   id: string
@@ -90,6 +104,8 @@ export const FREE_PANE_MIN_SIZE: Record<FreePaneType, { width: number; height: n
   agent: { width: 300, height: 260 },
   file: { width: 340, height: 240 },
   web: { width: 320, height: 240 },
+  // 按库展开态取一档，不做动态档位。
+  mindmap: { width: 420, height: 300 },
   empty: { width: 240, height: 220 }
 }
 

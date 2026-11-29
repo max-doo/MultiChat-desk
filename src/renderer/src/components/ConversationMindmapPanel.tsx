@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { ConversationMindmap, MindmapTask, NoteConversation, MindmapCandidate, MindmapMaterial, MindmapFileState, MindmapFileReason } from '../../../shared/types/notes'
+import type { ConversationMindmap, MindmapTask, NoteConversation, MindmapCandidate, MindmapMaterial, MindmapFileState, MindmapFileReason, MindmapLibraryEntry } from '../../../shared/types/notes'
 import { diffMindmapLines, mergeMindmapCandidate, normalizeMindmapNewlines } from '../../../shared/utils/mindmapEdits'
 import { consumeMindmapSelection, subscribeMindmapSelection, type PendingMindmapSelection } from '../utils/mindmapSelection'
 import { noteConversationKey } from '../../../shared/utils/noteIdentity'
-import { MINDMAP_REQUIREMENTS_LIMIT } from '../../../shared/utils/mindmap'
 import { stripMindmapInlineFormat } from '../utils/mindmapInlineFormat'
 import LocalMindmapPanel, { type LocalMindmapPanelRef } from './LocalMindmapPanel'
 import type { WebviewCardRef } from './WebviewCard'
 import { useAppStore } from '../store/appStore'
 import CustomDropdown from './CustomDropdown'
+import MindmapComposer, { useMindmapPlatformAuth, renderMindmapPlatformOption } from './MindmapComposer'
+import MindmapSourceChip from './MindmapSourceChip'
 import { AppIcon } from './icons/AppIcon'
 
 export interface MindmapSource {
@@ -21,6 +22,20 @@ export interface MindmapSource {
 }
 
 interface Draft { markdown: string; title: string; updatedAt: number; error?: string; conflict?: 'file-changed' }
+
+/** 库条目组装为面板视图模型（导图以文件 id 为权威，与 refresh 的装配逻辑同源）。 */
+function libraryEntryToMindmap(entry: MindmapLibraryEntry): ConversationMindmap {
+  return {
+    id: entry.id,
+    title: entry.title,
+    markdown: entry.markdown,
+    platform: entry.platform || '',
+    sourceRevision: 0,
+    createdAt: entry.updatedAt,
+    updatedAt: entry.updatedAt,
+    source: entry.source
+  }
+}
 export interface MindmapSelectionPreview {
   text: string
   onClear: () => void
@@ -85,15 +100,73 @@ function updateMarkdownRootTitle(markdown: string, newTitle: string): string {
   return `# ${cleanTitle}\n\n${markdown}`
 }
 
+export // 导图标题：非编辑态是纯文本（与其他面板头部标题同款排版，不拦截 pane 拖拽）；
+// 点击进入编辑态变为输入框，blur/Enter 提交、Escape 取消。
+function MindmapTitleText({
+  title,
+  disabled,
+  className,
+  onCommit
+}: {
+  title: string
+  disabled?: boolean
+  className: string
+  onCommit: (next: string) => void
+}): JSX.Element {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(title)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  useEffect(() => {
+    if (!editing) setDraft(title)
+  }, [title, editing])
+  useEffect(() => {
+    if (editing) inputRef.current?.select()
+  }, [editing])
+  if (!editing) {
+    return (
+      <span
+        className={`min-w-0 flex-1 truncate ${className} ${disabled ? '' : 'cursor-text'}`}
+        title={disabled ? title : `${title}（点击修改标题）`}
+        onClick={() => {
+          if (disabled) return
+          setDraft(title)
+          setEditing(true)
+        }}
+      >
+        {title}
+      </span>
+    )
+  }
+  const commit = (): void => {
+    const next = draft.trim() || title
+    setEditing(false)
+    if (next !== title) onCommit(next)
+  }
+  return (
+    <input
+      ref={inputRef}
+      aria-label="导图标题"
+      className={`min-w-0 flex-1 h-7 px-1 bg-transparent border border-transparent rounded hover:border-gray-200 focus:border-primary focus:bg-white focus:outline-none truncate no-drag ${className}`}
+      value={draft}
+      maxLength={200}
+      onChange={event => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={event => {
+        if (event.key === 'Enter') { event.preventDefault(); commit() }
+        if (event.key === 'Escape') { event.preventDefault(); setDraft(title); setEditing(false) }
+      }}
+    />
+  )
+}
+
 export function MindmapEditor({
-  conversationId,
-  resolveConversationId,
   map,
   onReload,
   controls,
   notice,
   panelRef,
   bottomLeftContent,
+  titleSlot,
   onClose,
   draggableHeader,
   onDragStart,
@@ -103,7 +176,8 @@ export function MindmapEditor({
   onAskNode,
   onViewSource,
   selectionPreview,
-  onEdit
+  onEdit,
+  saveOverride
 }: {
   conversationId: string
   /** 记录尚未建立时（只读壳）按需补建，返回真实 id。 */
@@ -114,6 +188,8 @@ export function MindmapEditor({
   notice: ReactNode
   panelRef?: React.MutableRefObject<LocalMindmapPanelRef | null>
   bottomLeftContent?: ReactNode
+  /** 提供时标题行不内嵌渲染，标题输入组 portal 到该宿主元素（free 面板头部中段） */
+  titleSlot?: HTMLElement | null
   onClose?: () => void
   draggableHeader?: boolean
   onDragStart?: (e: React.PointerEvent<HTMLDivElement>) => void
@@ -124,6 +200,8 @@ export function MindmapEditor({
   onViewSource?: (text: string) => void
   selectionPreview?: MindmapSelectionPreview
   onEdit?: () => void
+  /** 自定义保存出口（文件面板打开的 .mindmap.md：就地写盘管线）。缺省走 mindmapsUpdate 按 id 寻址。 */
+  saveOverride?: (draft: { markdown: string; title: string; updatedAt: number }, baseline: string, force: boolean) => Promise<{ success: boolean; data?: ConversationMindmap; error?: string; conflict?: 'file-changed' }>
 }): JSX.Element {
   const ownPanelRef = useRef<LocalMindmapPanelRef | null>(null)
   const localRef = panelRef || ownPanelRef
@@ -157,11 +235,10 @@ export function MindmapEditor({
       if (!draft || (draft.error && !retry)) return
       setStatus('保存中…')
       try {
-        // 记录被清掉但导图文件还在时，面板会拿到只读壳（id 为空）。
-        // 第一次真正保存时再补建来源记录，避免“能看不能改”。
-        const id = conversationId || await resolveConversationId?.()
-        if (!id) throw new Error('创建导图来源失败')
-        const result = await window.api.mindmapsUpdate(id, map.id, draft.markdown, draft.title, draft.updatedAt, baseline.current, force)
+        // 导图以文件 id 为主键：保存不再需要会话记录，文件即权威。
+        const result = saveOverride
+          ? await saveOverride({ markdown: draft.markdown, title: draft.title, updatedAt: draft.updatedAt }, baseline.current, force)
+          : await window.api.mindmapsUpdate(map.id, draft.markdown, draft.title, draft.updatedAt, baseline.current, force)
         if (!result.success || !result.data) {
           const pending = drafts.get(map.id)
           if (result.conflict === 'file-changed' && pending) {
@@ -188,7 +265,7 @@ export function MindmapEditor({
     saveQueues.set(map.id, operation)
     void operation.then(() => { if (saveQueues.get(map.id) === operation) saveQueues.delete(map.id) })
     return operation
-  }, [conversationId, map.id, resolveConversationId])
+  }, [map.id, saveOverride])
 
   const edit = useCallback((markdown: string, overrideTitle?: string) => {
     onEdit?.()
@@ -224,11 +301,6 @@ export function MindmapEditor({
         if (applyingRef.current) throw new Error('正在应用修改')
         applyingRef.current = true
         try {
-          // 只读壳没有记录 id：先补建，否则主进程读不到来源记录，候选应用必然失败。
-          if (!conversationId) {
-            const id = await resolveConversationId?.()
-            if (!id) throw new Error('创建导图来源失败')
-          }
           const snapshot = await saveSnapshot()
           mergeMindmapCandidate(candidate.baseMarkdown, candidate.candidateMarkdown, snapshot.markdown)
           const result = await window.api.mindmapsApply(map.id, candidate.id)
@@ -251,7 +323,7 @@ export function MindmapEditor({
       }
     }
     return () => { editorRef.current = null }
-  }, [editorRef, saveSnapshot, localRef, map.id, conversationId, resolveConversationId])
+  }, [editorRef, saveSnapshot, localRef, map.id])
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent): void => {
@@ -267,8 +339,29 @@ export function MindmapEditor({
 
   const failed = !!drafts.get(map.id)?.error
   const fileChanged = drafts.get(map.id)?.conflict === 'file-changed'
+  const titleInputGroup = (
+    <>
+      <AppIcon name="diagram_flow_horizontal" size={20} className="text-primary shrink-0" />
+      <MindmapTitleText
+        title={title}
+        disabled={previewMarkdown !== undefined}
+        className={titleSlot ? 'text-body font-medium text-gray-700' : 'font-medium text-sm text-text-primary'}
+        onCommit={nextTitle => {
+          setTitle(nextTitle)
+          const syncedMarkdown = updateMarkdownRootTitle(current.current.markdown, nextTitle)
+          setInitial(syncedMarkdown)
+          edit(syncedMarkdown, nextTitle)
+        }}
+      />
+      {!failed && status !== '已保存' && <span title={status} aria-label={status} className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />}
+    </>
+  )
   return <div className="h-full flex flex-col min-h-0 bg-white select-none">
-    <div
+    {titleSlot && createPortal(
+      <div className="flex items-center gap-2 min-w-0 w-full h-full px-1">{titleInputGroup}</div>,
+      titleSlot
+    )}
+    {!titleSlot && <div
       className={`px-3 py-2.5 border-b border-gray-200/70 bg-white flex items-center justify-between gap-2 ${
         draggableHeader ? 'drag-region' : ''
       }`}
@@ -285,23 +378,7 @@ export function MindmapEditor({
       } : undefined}
     >
       <div className="flex items-center gap-2 min-w-0 flex-1">
-        <AppIcon name="diagram_flow_horizontal" size={20} className="text-primary shrink-0" />
-        <input
-          aria-label="导图标题"
-          title="点击修改标题"
-          className="min-w-0 flex-1 h-7 px-1 font-medium text-sm text-text-primary bg-transparent border border-transparent rounded hover:border-gray-200 focus:border-primary focus:bg-white focus:outline-none truncate no-drag"
-          value={title}
-          disabled={previewMarkdown !== undefined}
-          maxLength={200}
-          onChange={event => {
-            const nextTitle = event.target.value
-            setTitle(nextTitle)
-            const syncedMarkdown = updateMarkdownRootTitle(current.current.markdown, nextTitle)
-            setInitial(syncedMarkdown)
-            edit(syncedMarkdown, nextTitle)
-          }}
-        />
-        {!failed && status !== '已保存' && <span title={status} aria-label={status} className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />}
+        {titleInputGroup}
       </div>
       <div className="flex items-center gap-1 shrink-0">
         {controls}
@@ -317,13 +394,22 @@ export function MindmapEditor({
           </button>
         )}
       </div>
-    </div>
+    </div>}
     {selectionPreview && <SelectionPreview selection={selectionPreview} />}
     {notice}
     {(failed && fileChanged) || externalChange ? <div role="alert" className="px-3 py-2 bg-amber-50 flex flex-wrap items-start gap-3 text-sm select-text">
       <span className="min-w-0 flex-1 text-amber-800 break-words">导图文件已在外部修改。{drafts.has(map.id) ? '覆盖会丢失文件里的改动，载入会丢弃画布上未保存的编辑。' : ''}</span>
       {drafts.has(map.id) && <button className="text-primary" onClick={() => { void flush(true, true) }}>覆盖文件</button>}
-      <button className="text-gray-600" onClick={() => { drafts.delete(map.id); setExternalChange(false); onReload() }}>载入文件</button>
+      <button className="text-gray-600" onClick={() => {
+        drafts.delete(map.id)
+        setExternalChange(false)
+        // 「载入文件」是显式采纳文件内容：外部写不推进 frontmatter 版本戳，
+        // 靠 props 到达时的版本比对永远不会采纳（恒定落入冲突分支），必须在点击时直接应用。
+        current.current = { markdown: map.markdown, title: map.title, updatedAt: map.updatedAt }
+        baseline.current = map.markdown
+        setInitial(map.markdown); setTitle(map.title); setStatus('已保存')
+        onReload()
+      }}>载入文件</button>
     </div> : null}
     {failed && !fileChanged && <div role="alert" className="px-3 py-2 bg-red-50 flex flex-wrap items-start gap-3 text-sm select-text">
       <details className="min-w-0 flex-1 text-red-600"><summary className="cursor-pointer">保存失败</summary><p className="mt-1 break-words">{status}</p></details>
@@ -341,7 +427,7 @@ export function MindmapEditor({
   </div>
 }
 
-interface MindmapEditorRef {
+export interface MindmapEditorRef {
   saveSnapshot: () => Promise<{ markdown: string; title: string; updatedAt: number }>
   snapshot: () => { markdown: string; title: string; updatedAt: number }
   applyCandidate: (candidate: MindmapCandidate) => Promise<ConversationMindmap>
@@ -468,7 +554,31 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
       const result = await window.api.notesGet(id)
       if (sequence !== refreshSequence.current) return
       if (!result.success) { setError(result.error || '读取导图失败'); return }
-      if (result.data) setConversation(result.data)
+      if (result.data) {
+        // 文档来源导图同样已脱离记录（迁移后 mindmaps 数组恒为空）：
+        // 按 source=文档相对路径 从 vault 库组装视图，防迁移后空白。
+        let documentMindmaps: NoteConversation['mindmaps'] = []
+        const workbench = result.data.workbench
+        if (workbench) {
+          const library = await window.api.mindmapLibraryList()
+          if (sequence !== refreshSequence.current) return
+          if (library.success && library.data) {
+            documentMindmaps = (library.data.vaults[workbench.workspaceRoot] || [])
+              .filter(entry => entry.source === workbench.relativePath)
+              .map(entry => ({
+                id: entry.id,
+                title: entry.title,
+                markdown: entry.markdown,
+                platform: entry.platform || '',
+                sourceRevision: 0,
+                createdAt: entry.updatedAt,
+                updatedAt: entry.updatedAt,
+                source: entry.source
+              }))
+          }
+        }
+        setConversation({ ...result.data, mindmaps: documentMindmaps })
+      }
       return
     }
     const identity = await currentSource.getRef()?.getConversationIdentity()
@@ -482,7 +592,37 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
     const result = await window.api.notesForSource(key)
     if (sequence !== refreshSequence.current) return
     if (!result.success) { setError(result.error || '读取导图失败'); return }
-    setConversation(result.data || null)
+    // 会话导图已迁入全局文件库：按 source=会话 URL 过滤库列表组装视图，
+    // 记录的 mindmaps 数组永远为空，不能再当数据源（迁移后不变空白是防回归重点）。
+    let libraryMindmaps: NoteConversation['mindmaps'] = []
+    const library = await window.api.mindmapLibraryList()
+    if (sequence !== refreshSequence.current) return
+    if (library.success && library.data) {
+      libraryMindmaps = library.data.global
+        .filter(entry => entry.source === identity.url)
+        .map(entry => ({
+          id: entry.id,
+          title: entry.title,
+          markdown: entry.markdown,
+          platform: entry.platform || '',
+          sourceRevision: 0,
+          createdAt: entry.updatedAt,
+          updatedAt: entry.updatedAt,
+          source: entry.source
+        }))
+    }
+    const record = result.data || null
+    if (record) {
+      setConversation({ ...record, mindmaps: libraryMindmaps })
+    } else if (libraryMindmaps.length) {
+      // 记录不存在但导图文件在（清理后重建等场景）：用合成壳继续展示导图列表。
+      setConversation({
+        version: 2, id: '', sourceKey: key, platform: currentSource.name, title: identity.title,
+        url: identity.url, updatedAt: Date.now(), snapshot: '', snapshotRevision: 0, notes: [], mindmaps: libraryMindmaps
+      })
+    } else {
+      setConversation(record)
+    }
   }, [fileSyncHooks, refreshFileSync])
   useEffect(() => {
     void refresh()
@@ -554,6 +694,13 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
     setPlatform(value)
     if (value && models.some(model => model.id === value)) void setMindmapPlatformId(value).catch(() => {})
   }
+  // 空态生成表单的平台下拉仍走 renderModelOption 渲染（composer 内部另有一份共享实例）。
+  const { authStates, handleModelDropdownOpenChange } = useMindmapPlatformAuth(models)
+  const renderModelOption = (
+    option: { value: string; label: string; logo?: string },
+    isSelected: boolean,
+    onSelect: () => void
+  ): JSX.Element => renderMindmapPlatformOption(models, authStates, option, isSelected, onSelect)
   const capture = async (): Promise<NoteConversation> => {
     const currentSource = sourceRef.current
     if (!currentSource) {
@@ -578,12 +725,15 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
     if (preparingRef.current || busy || candidate) return
     preparingRef.current = true; setPreparing(true); setError('')
     try {
-      // 文档来源：直接在当前记录上新建，不经过 webview 采集。
+      // 文档来源落 vault 库（source 为文档相对路径）；会话来源落全局库（source 为会话 URL）。
+      // 都不再依附会话记录的 mindmaps 数组，直接落库文件。
       const captured = await capture()
-      const result = await window.api.mindmapsAdd(captured.id, '# 我的知识导图\n')
+      const target = captured.workbench ? { vaultRoot: captured.workbench.workspaceRoot } : 'global'
+      const source = captured.workbench ? captured.workbench.relativePath : captured.url
+      const result = await window.api.mindmapLibraryCreate(target, { markdown: '# 我的知识导图\n', source })
       if (!result.success || !result.data) throw new Error(result.error || '新建失败')
-      const latest = await window.api.notesGet(captured.id)
-      if (materialProvider || !sourceRef.current || captured.sourceKey === sourceKeyRef.current) { setConversation(latest.data || captured); setMapId(result.data.id) }
+      setMapId(result.data.id)
+      void refresh(true)
     } catch (exception) { setError(exception instanceof Error ? exception.message : '新建失败') }
     finally { preparingRef.current = false; setPreparing(false) }
   }
@@ -691,19 +841,24 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
         if (!identity || identity.url !== pending.url) { setError('来源页面已切换，选区未加入导图'); return }
         const key = noteConversationKey(pending.url, pending.title)
         if (map && (activeMapRef.current?.id !== map.id || conversationRef.current?.sourceKey !== key)) { setError('来源或目标导图已切换，请重新选择文字'); return }
+        // 目标导图清单以文件库为权威（迁移后记录的 mindmaps 数组恒为空）：
+        // 会话上下文按 source=会话 URL 过滤全局库；文档上下文按 source=相对路径过滤 vault 库。
         let maps = conversationRef.current?.sourceKey === key ? conversationRef.current.mindmaps : []
         if (!map) {
-          const saved = await window.api.notesForSource(key)
-          if (!saved.success) { setError(saved.error || '无法确定目标导图'); return }
           const latestIdentity = await sourceRef.current?.getRef()?.getConversationIdentity()
           if (latestIdentity?.url !== pending.url) { setError('来源页面已切换，请重新选择文字'); return }
-          maps = saved.data?.mindmaps || []
-          if (saved.data) setConversation(saved.data)
+          const library = await window.api.mindmapLibraryList()
+          if (!library.success || !library.data) { setError(library.error || '无法确定目标导图'); return }
+          maps = library.data.global.filter(entry => entry.source === pending.url).map(libraryEntryToMindmap)
+          void refresh(true)
         }
         if (candidateRef.current) { setError('请先应用或放弃候选，再添加节点'); return }
         const choose = (pending.chooseTarget || !map) && maps.length > 1
         const text = pending.text.replace(/\s+/g, ' ').trim()
-        setSelection({ source: pending, targetId: choose ? '' : fixedMapId || maps[0]?.id || '', parentId: fixedParent, parentLabel: target?.label || '导图根节点', markdown: frozenMarkdown, text, choose, direct: !choose && pending.text.length <= 32 && !/[\r\n]/.test(pending.text) })
+        const targetMapId = choose ? '' : fixedMapId || maps[0]?.id || ''
+        // 目标导图已存在但画布尚未打开时先挂载目标图：direct 自动插入依赖画布就绪后的父节点回填。
+        if (!map && !choose && targetMapId) setMapId(targetMapId)
+        setSelection({ source: pending, targetId: targetMapId, parentId: fixedParent, parentLabel: target?.label || '导图根节点', markdown: frozenMarkdown, text, choose, direct: !choose && pending.text.length <= 32 && !/[\r\n]/.test(pending.text) })
       })
     }
     const off = subscribeMindmapSelection(receive)
@@ -724,12 +879,19 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
       if (ref?.getWebContentsId() !== selection.source.webContentsId || identity?.url !== selection.source.url) throw new Error('来源页面已切换，请重新选择文字')
       if (candidateRef.current) throw new Error('请先应用或放弃候选')
       if (!selection.targetId) {
-        const result = await window.api.mindmapsBlankSource(selection.source.webContentsId, selection.source.url, sourceRef.current?.name || '')
+        // 无目标导图时直接建带选区节点的新图：快捷窗口选区来自 AI 会话，
+        // 落全局库（source 记会话 URL）；文档上下文落 vault 库（source 记相对路径）。
+        const text = selection.text.replace(/\s+/g, ' ').trim()
+        const rootTitle = text.length > 24 ? `${text.slice(0, 24)}…` : text
+        const markdown = `# ${rootTitle}\n- ${text}\n`
+        const workbench = conversationRef.current?.workbench
+        const createTarget = workbench ? { vaultRoot: workbench.workspaceRoot } : 'global'
+        const createSource = workbench ? workbench.relativePath : selection.source.url
+        const result = await window.api.mindmapLibraryCreate(createTarget, { markdown, source: createSource })
         if (!result.success || !result.data) throw new Error(result.error || '添加失败')
-        const { conversation: savedSource, mindmap } = result.data
-        if (savedSource.sourceKey !== sourceKeyRef.current) throw new Error('来源页面已切换，已创建的空白图可从来源会话打开')
-        setConversation(savedSource); setMapId(mindmap.id)
-        setSelection({ ...selection, targetId: mindmap.id, parentId: '', markdown: '', direct: true })
+        setMapId(result.data.id)
+        setSelection(null)
+        void refresh(true)
         return
       } else {
         if (activeMapRef.current?.id !== selection.targetId || panelRef.current?.getMarkdown() !== selection.markdown || !selection.parentId) throw new Error('导图或父节点已变化，请重新选择添加位置')
@@ -757,60 +919,6 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
   const dropdownModels = visibleModels.length > 0 ? visibleModels : models
   const currentModel = models.find(model => model.id === platform)
   const platformName = currentModel?.name || platform
-  const modelIdsKey = dropdownModels.map(m => m.id).join(',')
-  const modelIds = useMemo(() => (modelIdsKey ? modelIdsKey.split(',') : []), [modelIdsKey])
-  const [authStates, setAuthStates] = useState<Record<string, { signedIn?: boolean }>>({})
-  const authRefreshSeq = useRef(0)
-  const refreshAuthStates = useCallback(() => {
-    if (modelIds.length === 0) return
-    const seq = ++authRefreshSeq.current
-    void window.api.getPlatformAuthStates(modelIds).then(result => {
-      if (seq !== authRefreshSeq.current || !result.success || !result.data) return
-      setAuthStates(result.data)
-    }).catch(() => {})
-  }, [modelIds])
-  useEffect(() => {
-    refreshAuthStates()
-  }, [refreshAuthStates])
-  const handleModelDropdownOpenChange = useCallback((open: boolean) => {
-    if (open) refreshAuthStates()
-  }, [refreshAuthStates])
-  const renderModelOption = (
-    option: { value: string; label: string; logo?: string },
-    isSelected: boolean,
-    onSelect: () => void
-  ): JSX.Element => {
-    const m = models.find(item => item.id === option.value)
-    const isSignedIn = authStates[option.value]?.signedIn === true
-    return (
-      <button
-        key={String(option.value)}
-        type="button"
-        onClick={onSelect}
-        className={`w-full flex items-center gap-2 px-3 py-2 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors text-left ${
-          isSelected ? 'bg-primary/5 text-primary font-medium' : 'text-gray-700 dark:text-gray-200'
-        }`}
-      >
-        {m?.logo ? (
-          <img src={m.logo} alt={m.name} className="w-4 h-4 object-contain rounded-xs shrink-0" />
-        ) : (
-          <AppIcon name="smart_toy" size={14} className="text-gray-400 shrink-0" />
-        )}
-        <span className="text-label truncate min-w-0 flex-1">{option.label}</span>
-        {isSignedIn && (
-          <span
-            className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-tiny font-semibold text-text-secondary dark:bg-white/10 dark:text-gray-400"
-            title="当前平台已登录"
-          >
-            已登录
-          </span>
-        )}
-        {isSelected && (
-          <AppIcon name="check" size={14} className="text-primary shrink-0" />
-        )}
-      </button>
-    )
-  }
   const controls = (
     <CustomDropdown
       value={null}
@@ -971,11 +1079,9 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
                   disabled: busy || preparing,
                   onClick: () => {
                     close()
-                    if (!conversation || !window.confirm('确定删除这份导图吗？')) return
+                    if (!activeMap || !window.confirm('确定删除这份导图吗？')) return
                       void (async () => {
-                        const id = conversation.id || await source?.resolveId?.()
-                        if (!id) { setError('创建导图来源失败'); return }
-                        const result = await window.api.mindmapsDelete(id, activeMap.id)
+                        const result = await window.api.mindmapsDelete(activeMap.id)
                         if (!result.success) { setError(result.error || '删除失败'); return }
                         const conflict = result.data?.conflict
                         if (conflict === 'duplicate') {
@@ -1044,46 +1150,41 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
     </div>}
 
   </>
-  useEffect(() => {
-    const input = textareaRef.current
-    if (!input) return
-    input.style.height = 'auto'
-    input.style.height = `${Math.min(72, Math.max(32, input.scrollHeight))}px`
-  }, [request, collapsed, activeMap?.id])
   const submitLabel = preparing ? '处理中…' : busy ? '生成中…' : mode === 'generate' ? '生成新图' : adjustFromCurrent ? '基于当前图调整' : candidate ? '继续调整' : '调整导图'
   const expectsNewSession = newSession || !activeMap?.generationSession || platform !== activeMap.generationSession.platformId
-  const composer = <div className="shrink-0 px-2 py-2 bg-white">
-    {collapsed ? <button className="w-full text-xs text-text-secondary hover:text-primary py-1" onClick={() => setCollapsed(false)}>展开输入区 ↑</button> : <>
-      <div className="flex items-end gap-1.5 p-1.5 bg-white/85 border border-gray-200/80 rounded-2xl shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 transition-colors">
-        <CustomDropdown value={mode} disabled={busy || preparing || !!candidate} onChange={value => changeMode(value)} options={[...(activeMap ? [{ value: 'modify' as const, label: '调整当前图' }] : []), { value: 'generate' as const, label: '生成新图' }]} direction="up" dropdownWidth="min-w-max" className="shrink-0" buttonClassName="h-8 px-2 rounded-full text-xs font-medium flex items-center gap-1 bg-primary/10 border border-primary/30 text-primary hover:bg-primary/15 disabled:opacity-50" />
-        <CustomDropdown value={platform} disabled={busy || preparing} onChange={value => applyPlatform(String(value))} options={dropdownModels.map(model => ({ value: model.id, label: model.name, logo: model.logo }))} onOpenChange={handleModelDropdownOpenChange} renderOption={renderModelOption} direction="up" dropdownWidth="w-56" hideArrow className="shrink-0" buttonClassName="h-8 w-7 rounded-full flex items-center justify-center text-text-secondary hover:bg-gray-100 disabled:opacity-50" renderButton={() => <span title={`生成模型：${models.find(model => model.id === platform)?.name || platform}`} aria-label={`生成模型：${models.find(model => model.id === platform)?.name || platform}`}>
-          {models.find(model => model.id === platform)?.logo ? <img src={models.find(model => model.id === platform)?.logo} alt="生成模型" className="w-4 h-4 object-contain" /> : <AppIcon name="smart_toy" size={16} />}
-        </span>} />
-        <textarea ref={textareaRef} aria-label={mode === 'generate' ? '新图要求（选填）' : '导图修改要求'} rows={1} maxLength={mode === 'modify' ? MINDMAP_REQUIREMENTS_LIMIT : undefined} value={request} disabled={busy || preparing} onChange={event => changeRequest(event.target.value)} placeholder={mode === 'generate' ? '输入新图要求（可选）…' : adjustFromCurrent ? '基于当前图描述想调整的内容…' : candidate ? '继续调整候选稿…' : '描述想调整的内容…'} className="flex-1 min-w-0 resize-none bg-transparent text-sm text-text-primary placeholder:text-text-secondary/50 focus:outline-none leading-5 py-1.5 px-1 max-h-[72px] disabled:opacity-50" onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit() } }} />
-        <button type="button" disabled={busy || preparing || !platform || !models.some(model => model.id === platform) || (mode === 'modify' && (!request.trim() || (!!candidateConflict && !adjustFromCurrent)))} aria-label={submitLabel} title={submitLabel} className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-primary text-white hover:brightness-95 disabled:bg-gray-100 disabled:text-gray-400" onClick={() => void submit()}><AppIcon name={busy || preparing ? 'sync' : 'arrow_upward'} size={18} className={`${busy || preparing ? 'animate-spin' : ''}`} /></button>
-      </div>
-      <div className="mt-1.5 px-1 flex items-center justify-between gap-2 text-xs text-gray-500">
-        <div className="flex flex-wrap gap-x-3 gap-y-1 items-center min-w-0 flex-1">
-          {mode === 'modify' && (
-            <>
-              <label className="flex gap-1 items-center" title={expectsNewSession ? '新生成对话会自动携带来源上下文' : variant === 'document' ? '勾选后重新上传来源文档；不勾选时只提交导图和要求' : source ? '本轮采集来源主会话已加载的完整内容；不勾选时只提交导图和要求' : '来源主会话未打开，将使用本地保存的快照，可能不是最新内容'}><input type="checkbox" disabled={busy || preparing || expectsNewSession} checked={includeSourceContext || expectsNewSession} onChange={event => setIncludeSourceContext(event.target.checked)} />{variant === 'document' ? '带上来源文档' : source ? '带上主会话最新内容' : '带上来源快照'}</label>
-              {task?.phase === 'error' && <label className="flex gap-1 items-center" title="新开后台生成对话，携带来源上下文及当前导图；仍修改当前图"><input type="checkbox" disabled={busy || preparing} checked={newSession} onChange={event => setNewSession(event.target.checked)} />使用新的 AI 对话调整当前图</label>}
-            </>
-          )}
-        </div>
-        <button
-          type="button"
-          aria-label="折叠输入区"
-          title="折叠输入区"
-          className="ml-auto flex items-center gap-0.5 text-xs text-gray-400 hover:text-primary transition-colors py-0.5 px-1 rounded hover:bg-gray-100 select-none shrink-0"
-          onClick={() => setCollapsed(true)}
-        >
-          <span>折叠</span>
-          <AppIcon name="expand_more" size={15} />
-        </button>
-      </div>
-    </>}
-  </div>
+  // composer 支撑值（共享 UI shell，状态机留宿在本面板）
+  const composerModeOptions: Array<{ value: 'generate' | 'modify'; label: string }> = [
+    ...(activeMap ? [{ value: 'modify' as const, label: '调整当前图' }] : []),
+    { value: 'generate' as const, label: '生成新图' }
+  ]
+  const legacyModifyFooter = mode === 'modify' ? (
+    <>
+      <label className="flex gap-1 items-center" title={expectsNewSession ? '新生成对话会自动携带来源上下文' : variant === 'document' ? '勾选后重新上传来源文档；不勾选时只提交导图和要求' : source ? '本轮采集来源主会话已加载的完整内容；不勾选时只提交导图和要求' : '来源主会话未打开，将使用本地保存的快照，可能不是最新内容'}><input type="checkbox" disabled={busy || preparing || expectsNewSession} checked={includeSourceContext || expectsNewSession} onChange={event => setIncludeSourceContext(event.target.checked)} />{variant === 'document' ? '带上来源文档' : source ? '带上主会话最新内容' : '带上来源快照'}</label>
+      {task?.phase === 'error' && <label className="flex gap-1 items-center" title="新开后台生成对话，携带来源上下文及当前导图；仍修改当前图"><input type="checkbox" disabled={busy || preparing} checked={newSession} onChange={event => setNewSession(event.target.checked)} />使用新的 AI 对话调整当前图</label>}
+    </>
+  ) : null
+  const composer = (
+    <MindmapComposer
+      mode={mode}
+      modeOptions={composerModeOptions}
+      onModeChange={changeMode}
+      platform={platform}
+      onPlatformChange={applyPlatform}
+      request={request}
+      onRequestChange={changeRequest}
+      onSubmit={() => void submit()}
+      busy={busy}
+      preparing={preparing}
+      submitDisabled={mode === 'modify' && (!request.trim() || (!!candidateConflict && !adjustFromCurrent))}
+      submitLabel={submitLabel}
+      placeholder={mode === 'generate' ? '输入新图要求（可选）…' : adjustFromCurrent ? '基于当前图描述想调整的内容…' : candidate ? '继续调整候选稿…' : '描述想调整的内容…'}
+      modeDisabled={!!candidate}
+      footerSlot={legacyModifyFooter}
+      textareaRef={textareaRef}
+      collapsed={collapsed}
+      onCollapsedChange={setCollapsed}
+    />
+  )
   const modal = (title: string, children: ReactNode, close: () => void): ReactNode => createPortal(<div className="fixed inset-0 z-[100] bg-transparent flex items-center justify-center p-4 no-drag" onKeyDown={event => {
     event.stopPropagation()
     if (event.key === 'Escape' && !preparing) close()
@@ -1097,7 +1198,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
     <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-md rounded-2xl liquid-glass-modal p-5 space-y-3"><h2 className="text-base font-medium">{title}</h2>{children}</div>
   </div>, document.body)
   return <div className="h-full flex flex-col min-h-0 bg-white">
-    <div className="flex-1 min-h-0">
+    <div className="flex-1 min-h-0 relative">
       {activeMap && conversation ? <MindmapEditor key={`${activeMap.id}:${editorRevision}`} conversationId={conversation.id} resolveConversationId={source?.resolveId} map={activeMap} onReload={() => void reload()} controls={controls} notice={notice} panelRef={panelRef} editorRef={editorRef} onClose={onClose} draggableHeader={draggableHeader} onDragStart={onDragStart} previewMarkdown={candidatePreview?.markdown} changedLines={diff?.changedLines} onAskNode={source && conversation.url && variant !== 'document' ? ask : undefined} onViewSource={onViewSource} selectionPreview={selectionPreview} onEdit={clearMarks} /> : <div className="h-full flex flex-col">
         <div
           className={`px-3 py-2.5 border-b border-gray-200/70 bg-white flex items-center justify-between gap-2 select-none ${
@@ -1225,6 +1326,12 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
           </div>
         </div>
       </div>}
+      {/* 来源 chip 悬浮于画布右下角（输入条上方）：脱离文档流不占白色横带，与 free 面板/文件标签页一致 */}
+      {activeMap?.source ? (
+        <div className="absolute right-3 bottom-1.5 z-30">
+          <MindmapSourceChip source={activeMap.source || ''} platform={activeMap.platform} onOpenSource={variant !== 'document' && /^https?:\/\//.test(activeMap.source || '') ? () => void window.api.openExternal(activeMap.source || '') : undefined} />
+        </div>
+      ) : null}
     </div>
     {activeMap && composer}
     {question && modal('在主会话中追问', <>

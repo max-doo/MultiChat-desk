@@ -238,6 +238,8 @@ interface WorkbenchStoreState {
   activeTabPath: string | null
   /** 快速打开文件弹窗状态（Ctrl+O 或空白页“打开文件”触发） */
   isQuickOpenOpen: boolean
+  /** 快速打开弹层的锚点矩形（鼠标点击触发时由按钮提供；键盘触发为 null，按面板顶部居中定位） */
+  quickOpenAnchorRect: { left: number; top: number; bottom: number; width: number } | null
   /** 已打开的标签页集合（固定标签始终排在普通标签之前） */
   openTabs: WorkbenchTabItem[]
   /** 最近访问标签顺序（最新在前，用于 Ctrl+Tab 与关闭标签后智能回退） */
@@ -266,6 +268,8 @@ interface WorkbenchStoreState {
   htmlEditFlusher: (() => Promise<string>) | null
   /** .docx 编辑会话的保存接管：字节保存走 officeedit IPC，与文本写盘链完全分叉（impl-plan 7.2） */
   officeEditSaveHandler: (() => Promise<SaveActiveFileResult>) | null
+  /** mindmap 类别级保存接管：画布挂载时注册、卸载注销；命中时 saveActiveFile 委托导图管线。 */
+  mindmapSaveHandler: (() => Promise<SaveActiveFileResult>) | null
   // 切文件/切工作区前由可视化编辑组件接管确认，避免静默自动保存或直接丢改动
   htmlEditLeaveGuard: (() => Promise<HtmlEditLeaveDecision>) | null
   /** 当前是否处于 HTML 可视化编辑态；用于隐藏会遮挡浮层工具的通用状态胶囊。 */
@@ -381,7 +385,7 @@ interface WorkbenchStoreActions {
   createNewTab: () => Promise<void>
   activateTab: (tabPath: string) => Promise<boolean>
   createUntitledNote: () => Promise<string | null>
-  setQuickOpenOpen: (open: boolean) => void
+  setQuickOpenOpen: (open: boolean, anchorRect?: { left: number; top: number; bottom: number; width: number } | null) => void
   promoteTab: (relativePath: string) => void
   togglePinTab: (relativePath: string) => void
   reorderTabs: (fromPath: string, toPath: string) => void
@@ -410,6 +414,7 @@ interface WorkbenchStoreActions {
   updateActiveContent: (content: string) => void
   setHtmlEditFlusher: (flusher: (() => Promise<string>) | null) => void
   setOfficeEditSaveHandler: (handler: (() => Promise<SaveActiveFileResult>) | null) => void
+  setMindmapSaveHandler: (handler: (() => Promise<SaveActiveFileResult>) | null) => void
   setHtmlEditLeaveGuard: (guard: (() => Promise<HtmlEditLeaveDecision>) | null) => void
   setHtmlVisualEditing: (editing: boolean) => void
   setCodePreviewEditable: (editable: boolean) => void
@@ -1199,7 +1204,8 @@ async function reconcileActiveFileWithTree(
   const reloadable =
     nextCategory === 'markdown' ||
     nextCategory === 'text' ||
-    nextCategory === 'code'
+    nextCategory === 'code' ||
+    nextCategory === 'mindmap'
 
   if (!renamedTo && (!mtimeChanged || !reloadable)) return
 
@@ -1296,6 +1302,7 @@ async function reconcileActiveFileWithTree(
   activeFilePath: null,
   activeTabPath: null,
   isQuickOpenOpen: false,
+  quickOpenAnchorRect: null,
   openTabs: [],
   mruTabOrder: [],
   closedTabHistory: [],
@@ -1315,6 +1322,7 @@ async function reconcileActiveFileWithTree(
   conflictDiskContent: null,
   htmlEditFlusher: null,
   officeEditSaveHandler: null,
+  mindmapSaveHandler: null,
   htmlEditLeaveGuard: null,
   htmlVisualEditing: false,
   codePreviewEditable: false,
@@ -2401,7 +2409,8 @@ async function reconcileActiveFileWithTree(
     return get().createFile('', name)
   },
 
-  setQuickOpenOpen: (open: boolean) => set({ isQuickOpenOpen: open }),
+  setQuickOpenOpen: (open, anchorRect = null) =>
+    set({ isQuickOpenOpen: open, quickOpenAnchorRect: open ? anchorRect : null }),
 
   promoteTab: (relativePath: string) => {
     const { openTabs, workspacePath, activeFilePath } = get()
@@ -2618,6 +2627,13 @@ async function reconcileActiveFileWithTree(
   saveActiveFile: async () => {
     // .docx 编辑会话的字节保存完全由注册的 handler 接管（IPC 终态保存，不进文本写盘链）
     const officeHandler = get().officeEditSaveHandler
+    // mindmap 类别接管与 office handler 不互斥（二者同属「当前打开文件」的类别级保存）：
+    // handler 存在且当前类别匹配才委托；office 只对 document 类别注册。
+    const mindmapHandler = get().mindmapSaveHandler
+    const categoryNow = get().activeFileCategory
+    if (mindmapHandler && categoryNow === 'mindmap') {
+      return mindmapHandler()
+    }
     if (officeHandler) {
       return officeHandler()
     }
@@ -2656,8 +2672,11 @@ async function reconcileActiveFileWithTree(
     if (get().activeFileReadOnly) return { saved: false, reason: 'read-only' }
 
     // 严禁将只读二进制文件或非文本格式（图片、PDF、DOCX 等）作为空文本写盘覆盖，防止数据损坏
+    // mindmap 类别同样拒写：导图正文由导图管线（mindmaps:update 版本戳+正文双校验）管理，
+    // handler 缺失的异常路径下宁可不写，也不许 activeFileContent 陈旧快照覆写导图文件。
     if (
       activeFileOversized ||
+      activeFileCategory === 'mindmap' ||
       activeFileCategory === 'image' ||
       activeFileCategory === 'pdf' ||
       activeFileCategory === 'document' ||
@@ -2810,6 +2829,8 @@ async function reconcileActiveFileWithTree(
     const { activeFilePath, openTabs, workspacePath } = get()
     // 只读跟随者不产生本地编辑（编辑器层同时置不可编辑，双保险）
     if (get().activeFileReadOnly) return
+    // mindmap 画布没有 dirty 概念：导图编辑经导图管线防抖落盘，isDirty 对该类别恒为 false。
+    if (get().activeFileCategory === 'mindmap') return
     const activeTab = activeFilePath ? openTabs.find((t) => t.path === activeFilePath) : null
     if (activeTab?.isPreview) {
       const nextTabs = openTabs.map((t) =>
@@ -2862,6 +2883,14 @@ async function reconcileActiveFileWithTree(
       autoSaveTimer = null
     }
     set({ officeEditSaveHandler: handler })
+  },
+
+  setMindmapSaveHandler: (handler) => {
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer)
+      autoSaveTimer = null
+    }
+    set({ mindmapSaveHandler: handler })
   },
 
   setHtmlVisualEditing: (editing) => {
@@ -3078,7 +3107,31 @@ async function reconcileActiveFileWithTree(
           mruTabOrder: remappedMru,
           closedTabHistory: remappedClosed
         })
-        persistWorkspaceTabs(workspacePath, remappedTabs, nextActivePath ?? currentActive)
+        // 文档改名级联改导图文件名：级联路径同样纳入标签/MRU/恢复栈重映射与 activeFilePath 同步，
+        // 否则已打开的导图标签指向已不存在的旧路径。
+        const mindmapRenames = res.data?.mindmapRenames || []
+        if (mindmapRenames.length) {
+          const cascadeRemap = (path: string): string => {
+            const hit = mindmapRenames.find(pair => pair.from === path)
+            return hit ? hit.to : path
+          }
+          const cascadedTabs = dedupeTabsByPath(get().openTabs.map((t) => ({ ...t, path: cascadeRemap(t.path) })))
+          const cascadedMru = get().mruTabOrder.map(cascadeRemap).filter((p, i, arr) => arr.indexOf(p) === i)
+          const cascadedClosed = get().closedTabHistory.map(cascadeRemap).filter((p, i, arr) => arr.indexOf(p) === i)
+          const activeBefore = get().activeFilePath
+          const cascadedActive = activeBefore ? cascadeRemap(activeBefore) : null
+          set({
+            openTabs: cascadedTabs,
+            mruTabOrder: cascadedMru,
+            closedTabHistory: cascadedClosed,
+            ...(cascadedActive && cascadedActive !== activeBefore
+              ? { activeFilePath: cascadedActive, activeTabPath: cascadedActive }
+              : {})
+          })
+          persistWorkspaceTabs(workspacePath, cascadedTabs, get().activeFilePath)
+        } else {
+          persistWorkspaceTabs(workspacePath, remappedTabs, nextActivePath ?? currentActive)
+        }
 
         if (nextActivePath) {
           set({ activeTabPath: nextActivePath })

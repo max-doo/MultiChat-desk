@@ -75,6 +75,7 @@ import WorkbenchPdfPreview from './WorkbenchPdfPreview'
 import WorkbenchDocxDocument from './docx-edit/WorkbenchDocxDocument'
 import WorkbenchXlsxPreview from './WorkbenchXlsxPreview'
 import WorkbenchPptxPreview from './WorkbenchPptxPreview'
+import WorkbenchMindmapFileEditor from './WorkbenchMindmapFileEditor'
 import WorkbenchDocxCard from './WorkbenchDocxCard'
 import WorkbenchStatusPill from './WorkbenchStatusPill'
 import WorkbenchFindReplaceBar from './WorkbenchFindReplaceBar'
@@ -471,7 +472,15 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
         icon: 'search',
         label: '打开文件',
         shortcut: 'Ctrl+O',
-        onClick: () => setQuickOpenOpen(true)
+        onClick: (e: React.MouseEvent<HTMLButtonElement>) => {
+          const rect = e.currentTarget.getBoundingClientRect()
+          setQuickOpenOpen(true, {
+            left: rect.left,
+            top: rect.top,
+            bottom: rect.bottom,
+            width: rect.width
+          })
+        }
       }
     ]
     return (
@@ -505,6 +514,12 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
         </div>
       </div>
     )
+  }
+
+  if (activeFileCategory === 'mindmap') {
+    // 导图类别：整条 Markdown 专属管线（Lexical/frontmatter/链接/标注/wiki-link/TOC/git gutter/字数）不激活，
+    // 画布渲染 + 导图管线保存由 WorkbenchMindmapFileEditor 自持。
+    return <WorkbenchMindmapFileEditor key={activeFilePath} isActive={isActive} />
   }
 
   if (activeFileCategory === 'code') {
