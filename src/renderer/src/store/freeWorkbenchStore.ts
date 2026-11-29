@@ -42,6 +42,8 @@ import { consumeGovernorHibernatedTab, planRestoreAdmission } from '../services/
 const STORE_KEY_PRESETS = 'freeWorkbenchPresets'
 const STORE_KEY_ACTIVE_PRESET = 'freeWorkbenchActivePresetId'
 const STORE_KEY_LIVE = 'freeWorkbenchLive'
+/** 网页面板搜索引擎偏好（全局共享，独立于布局预设持久化） */
+const STORE_KEY_WEB_SEARCH_ENGINE = 'freeWorkbenchWebSearchEngine'
 const PERSIST_DEBOUNCE_MS = 400
 
 export interface FreePaneDragState {
@@ -109,6 +111,9 @@ interface FreeWorkbenchStoreState {
   savePresetUpdate: () => void
   revertPreset: () => void
   setUnifiedBarVisible: (visible: boolean) => void
+  /** 网页面板地址栏/起始页非 URL 输入的搜索引擎（'bing' 默认 / 'google'），全局持久化 */
+  webSearchEngine: string
+  setWebSearchEngine: (engine: string) => void
 
   addPane: (type: Exclude<FreePaneType, 'empty'>) => void
   /** 关闭面板；命中采集热区时先抢救脱钩再销毁（异步，UI 层通常无需 await） */
@@ -494,14 +499,16 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
     unifiedDraft: '',
     flashUnifiedBar: false,
     forceSleepOncePaneIds: [],
+    webSearchEngine: 'bing',
 
     init: async () => {
       if (initPromise) return initPromise
       initPromise = (async () => {
-        const [presetsRaw, activePresetRaw, liveRaw] = await Promise.all([
+        const [presetsRaw, activePresetRaw, liveRaw, searchEngineRaw] = await Promise.all([
           window.api.storeGet(STORE_KEY_PRESETS),
           window.api.storeGet(STORE_KEY_ACTIVE_PRESET),
-          window.api.storeGet(STORE_KEY_LIVE)
+          window.api.storeGet(STORE_KEY_LIVE),
+          window.api.storeGet(STORE_KEY_WEB_SEARCH_ENGINE)
         ])
 
         let presets = normalizePresets(presetsRaw)
@@ -557,7 +564,9 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
           activePresetId,
           layout: liveLayout,
           panes: livePanes,
-          unifiedBarVisible: liveUnifiedBar
+          unifiedBarVisible: liveUnifiedBar,
+          webSearchEngine:
+            typeof searchEngineRaw === 'string' && searchEngineRaw ? searchEngineRaw : 'bing'
         })
         schedulePersist(get)
       })().catch((err) => {
@@ -680,6 +689,12 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
 
     setUnifiedBarVisible: (visible) => {
       commit({ unifiedBarVisible: visible })
+    },
+
+    setWebSearchEngine: (engine) => {
+      if (!engine || engine === get().webSearchEngine) return
+      set({ webSearchEngine: engine })
+      void window.api.storeSet(STORE_KEY_WEB_SEARCH_ENGINE, engine)
     },
 
     addPane: (type) => {

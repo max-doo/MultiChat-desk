@@ -361,6 +361,37 @@ export function getWebviewKind(webContentsId: number): WebviewKind {
     return webviewKindRegistry.get(webContentsId) ?? 'ai'
 }
 
+/**
+ * 自由工作台浏览器面板名册：渲染层 freeWorkbenchStore 的 web 面板 paneId 集合快照。
+ * 用于决定 AI 面板外链去向——存在浏览器面板时转发渲染层在面板内新开标签，
+ * 否则回退系统浏览器。名册只作路由判据，实际开 tab 由渲染层处理（含最终的
+ * store 态校验与系统浏览器兜底），主进程不解析面板内部结构。
+ */
+let freeBrowserPaneIds: string[] = []
+
+export function syncFreeBrowserPanes(paneIds: string[]): void {
+    freeBrowserPaneIds = Array.isArray(paneIds) ? [...paneIds] : []
+}
+
+export function hasFreeBrowserPanes(): boolean {
+    return freeBrowserPaneIds.length > 0
+}
+
+/**
+ * AI 面板外链统一出口：自由工作台存在浏览器面板时交给渲染层面板内新开标签，
+ * 否则打开系统浏览器。返回 true 表示已转发给浏览器面板通道。
+ * 注意始终发往主窗口而非外链来源窗口：自由工作台 store 只存在于主窗口渲染层，
+ * 快捷窗口等来源的点击同样在主窗口的浏览器面板内落地。
+ */
+export function routeExternalLinkToFreeBrowser(url: string): boolean {
+    if (!hasFreeBrowserPanes()) return false
+    const target = mainWindow
+    if (!target || target.isDestroyed()) return false
+    console.log('[Main] open link routed to free browser pane:', logUrlHost(url))
+    target.webContents.send('webview:open-browser-pane', { url })
+    return true
+}
+
 export function getWebviewClickInterceptorScript(): string {
     return `
     (function() {
@@ -906,7 +937,10 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
                     })
                 }
             } else {
-                openBrowserWindowInternal(url)
+                // AI 面板外链：自由工作台存在浏览器面板时路由到面板内新开标签，否则系统浏览器
+                if (!routeExternalLinkToFreeBrowser(url)) {
+                    openBrowserWindowInternal(url)
+                }
             }
         }
     })
@@ -1002,8 +1036,11 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             return { action: 'deny' }
         }
 
-        // 外部链接交给系统默认浏览器，仍阻止 Webview 内创建弹窗
-        openBrowserWindowInternal(details.url)
+        // 外部链接：自由工作台存在浏览器面板时路由到面板内新开标签，
+        // 否则交给系统默认浏览器，仍阻止 Webview 内创建弹窗。
+        if (!routeExternalLinkToFreeBrowser(details.url)) {
+            openBrowserWindowInternal(details.url)
+        }
         return { action: 'deny' }
     })
 }

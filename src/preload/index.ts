@@ -209,6 +209,8 @@ const api = {
     ipcRenderer.invoke('get-file-info', filePath),
 
   readClipboardText: (): Promise<string> => ipcRenderer.invoke('read-clipboard-text'),
+  writeClipboardText: (text: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('write-clipboard-text', { text }),
   readClipboardHTML: (): Promise<string> => ipcRenderer.invoke('read-clipboard-html'),
   readClipboardImage: (): Promise<GetFileInfoResult> => ipcRenderer.invoke('read-clipboard-image'),
   cleanupPasteTemp: (filePath: string): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('cleanup-paste-temp', filePath),
@@ -486,6 +488,22 @@ const api = {
     ipcRenderer.on('webview:open-link-internal', handler)
     return () => { ipcRenderer.removeListener('webview:open-link-internal', handler) }
   },
+
+  /** 同步自由工作台浏览器面板名册（paneId 列表），供主进程路由 AI 面板外链 */
+  syncFreeBrowserPanes: (paneIds: string[]): void => {
+    ipcRenderer.send('free:sync-browser-panes', { paneIds })
+  },
+
+  /** AI 面板外链经主进程路由到自由工作台浏览器面板的事件 */
+  onWebviewOpenBrowserPane: (cb: (data: { url: string }) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: { url: string }): void => cb(data)
+    ipcRenderer.on('webview:open-browser-pane', handler)
+    return () => { ipcRenderer.removeListener('webview:open-browser-pane', handler) }
+  },
+
+  /** 在系统默认浏览器中打开 http/https 链接 */
+  openExternal: (url: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('shell:open-external', { url }),
 
   workbench: {
     selectFolder: (): Promise<{ success: boolean; data?: WorkbenchSelectFolderResult | null; error?: string }> =>

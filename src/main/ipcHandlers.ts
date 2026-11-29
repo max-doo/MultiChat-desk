@@ -10,7 +10,7 @@ import { stat, readFile, writeFile, mkdtemp, rm, rename } from 'fs/promises'
 import { tmpdir } from 'os'
 import { randomUUID } from 'crypto'
 import type Store from 'electron-store'
-import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText, openDiagnosticsWindow, registerQuickPrimaryWebview, setQuickSidebarExpanded, setMainWindowDualAiMinWidth, handleWebviewContextMenuAction, setNoteManager, registerWebviewKind, unregisterWebviewKind, type WebviewKind } from './webviewManager'
+import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText, openDiagnosticsWindow, registerQuickPrimaryWebview, setQuickSidebarExpanded, setMainWindowDualAiMinWidth, handleWebviewContextMenuAction, setNoteManager, registerWebviewKind, unregisterWebviewKind, syncFreeBrowserPanes, type WebviewKind } from './webviewManager'
 import type { WebviewContextMenuActionRequest } from '../shared/types/contextMenu'
 import { broadcastStateChange } from './stateBus'
 import { HistoryManager, normalizeHistory } from './api/historyManager'
@@ -425,6 +425,30 @@ export async function registerIpcHandlers(
         return { success: true }
     })
 
+    // 自由工作台浏览器面板名册同步（渲染层 → 主进程，ipcMain.on 单向）：
+    // 名册仅作 AI 面板外链的路由判据（存在面板 → 面板内开标签；无 → 系统浏览器）。
+    ipcMain.on('free:sync-browser-panes', (_event, args: { paneIds?: unknown }) => {
+        const ids = Array.isArray(args?.paneIds)
+            ? (args.paneIds as unknown[]).filter((id): id is string => typeof id === 'string' && id.length > 0)
+            : []
+        syncFreeBrowserPanes(ids)
+    })
+
+    // 地址栏「在系统浏览器中打开」：仅放行 http/https，防协议注入。
+    ipcMain.handle('shell:open-external', async (_event, args: { url?: unknown }) => {
+        const raw = typeof args?.url === 'string' ? args.url.trim() : ''
+        try {
+            const parsed = new URL(raw)
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+                return { success: false, error: '仅支持 http/https 链接' }
+            }
+            await shell.openExternal(parsed.href)
+            return { success: true }
+        } catch (error) {
+            return { success: false, error: error instanceof Error ? error.message : '打开失败' }
+        }
+    })
+
     ipcMain.handle('perform-contextmenu-action', async (_event, args: { wcId: number, action: 'copy' | 'paste' | 'save-image', data?: { url?: string } }) => {
         try {
             const { webContents } = require('electron')
@@ -682,6 +706,16 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('read-clipboard-text', () => {
         return clipboard.readText()
+    })
+
+    // 写纯文本剪贴板：渲染层 navigator.clipboard.writeText 在 document 失焦时
+    // （典型的 webview 交互后）必然拒绝，统一走主进程 clipboard。
+    ipcMain.handle('write-clipboard-text', (_event, args: { text?: unknown }) => {
+        if (typeof args?.text !== 'string') {
+            return { success: false, error: 'invalid text' }
+        }
+        clipboard.writeText(args.text)
+        return { success: true }
     })
 
     ipcMain.handle('read-clipboard-html', () => {

@@ -228,10 +228,43 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
           onFaviconChange(tab.id, favicons[0])
         }
       }
+      // page-favicon-updated 在部分站点/SPA 上不触发或仅给低分辨率图标，
+      // dom-ready 后用 DOM 查询兜底（<link> 元素本身未跨域，.href 读取不受限）。
+      const queryFaviconFromDom = (): void => {
+        try {
+          void webview
+            .executeJavaScript(
+              `(() => {
+                const sel = document.querySelector(
+                  'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"], link[rel~="icon"]'
+                )
+                return sel ? sel.href : null
+              })()`,
+              true
+            )
+            .then((href: unknown) => {
+              if (typeof href === 'string' && href) {
+                onFaviconChange(tab.id, href)
+              }
+            })
+            .catch(() => undefined)
+        } catch {
+          // webview 未附着时忽略
+        }
+      }
+      webview.addEventListener('dom-ready', queryFaviconFromDom)
+      webview.addEventListener('did-navigate-in-page', queryFaviconFromDom)
       webview.addEventListener('page-favicon-updated', onFavicon)
+      // 跨站导航时先清掉旧 favicon（避免新站未出图标前沿用上一站的）；
+      // 注意不要在 effect cleanup 中清理——LRU 卸载/重挂载不是语义上的导航，
+      // cleanup 清空会导致休眠恢复或重挂载后永久退回字母徽章。
+      const clearOnNavigate = (): void => onFaviconChange(tab.id, null)
+      webview.addEventListener('did-navigate', clearOnNavigate)
       return () => {
+        webview.removeEventListener('dom-ready', queryFaviconFromDom)
+        webview.removeEventListener('did-navigate-in-page', queryFaviconFromDom)
         webview.removeEventListener('page-favicon-updated', onFavicon)
-        onFaviconChange(tab.id, null)
+        webview.removeEventListener('did-navigate', clearOnNavigate)
       }
     }, [tab.id, onFaviconChange])
 

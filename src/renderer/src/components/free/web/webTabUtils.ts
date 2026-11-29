@@ -1,7 +1,16 @@
 // 网页面板输入与展示辅助（纯函数，无依赖）
 
-/** 默认搜索引擎（地址栏/起始页非 URL 输入的回落），与原型「输入即搜索或直达」一致 */
-export const WEB_SEARCH_ENGINE = 'https://www.bing.com/search?q='
+/** 可选搜索引擎（起始页切换 + 全局持久化）：bing 默认，google 备选 */
+export const WEB_SEARCH_ENGINES: Record<string, { label: string; urlPrefix: string }> = {
+  bing: { label: '必应', urlPrefix: 'https://www.bing.com/search?q=' },
+  google: { label: '谷歌', urlPrefix: 'https://www.google.com/search?q=' }
+}
+
+export const DEFAULT_WEB_SEARCH_ENGINE = 'bing'
+
+export function webSearchEngineUrlPrefix(engine: string | undefined): string {
+  return WEB_SEARCH_ENGINES[engine ?? '']?.urlPrefix ?? WEB_SEARCH_ENGINES.bing.urlPrefix
+}
 
 /**
  * 规范化地址栏/起始页输入：
@@ -9,7 +18,7 @@ export const WEB_SEARCH_ENGINE = 'https://www.bing.com/search?q='
  * - 无空格且形如域名/host:port/localhost → 补 https:// 直达；
  * - 其余 → 搜索引擎查询。
  */
-export function normalizeWebInput(raw: string): string {
+export function normalizeWebInput(raw: string, engine?: string): string {
   const input = raw.trim()
   if (!input) return ''
   if (/^https?:\/\//i.test(input)) return input
@@ -20,7 +29,7 @@ export function normalizeWebInput(raw: string): string {
       /^localhost(:\d+)?(\/.*)?$/i.test(input) ||
       /^[^\s]+:\d+(\/.*)?$/.test(input))
   if (looksLikeHost) return `https://${input}`
-  return `${WEB_SEARCH_ENGINE}${encodeURIComponent(input)}`
+  return `${webSearchEngineUrlPrefix(engine)}${encodeURIComponent(input)}`
 }
 
 /** 提取展示用域名，失败回退原文 */
@@ -43,10 +52,3 @@ export function displayUrl(url: string): string {
   }
 }
 
-/** 「含内容」判定：已有非空 URL 即视为有内容（含已休眠标签的落盘快照） */
-export function webTabHasContent(tab: {
-  url: string
-  hibernatedSnapshot?: { url: string } | null
-}): boolean {
-  return Boolean(tab.url || tab.hibernatedSnapshot?.url)
-}

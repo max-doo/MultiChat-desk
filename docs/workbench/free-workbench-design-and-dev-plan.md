@@ -62,7 +62,7 @@
   - **直接隐藏右侧文档段**，胶囊自动收敛为 `[📁 工作空间名 ▾]`，且 Prompt 绝对不注入跨区文档。
 
 ### 2.4 关闭二次确认规范
-关闭窗口、关闭含内容的文件标签页、关闭网页面板标签页、删除布局预设统一通过 [ConfirmModal.tsx](file:///d:/Project/MultiChat-desk/src/renderer/src/components/ConfirmModal.tsx) 确认。
+关闭窗口（面板）、关闭含内容的文件标签页、删除布局预设统一通过 [ConfirmModal.tsx](file:///d:/Project/MultiChat-desk/src/renderer/src/components/ConfirmModal.tsx) 确认。网页面板内关闭单个标签页不做二次确认，与常规浏览器语义一致（标签 URL 经持久化可找回）；仅关闭整个网页面板时走面板级确认。
 
 ### 2.5 底部统一发送栏（可配置 + 最少 2 AI + 倒刘海折叠）
 - **显隐条件**：当前布局 `showUnifiedBar === true` **且** `网页 AI（ai）` 面板数 **`>= 2`**。

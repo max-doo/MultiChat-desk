@@ -17,14 +17,27 @@ import {
 } from 'react'
 import type { FreeWebPaneState, FreeWebTab } from '../../../../../shared/types/freeWorkbench'
 import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
-import ConfirmModal from '../../ConfirmModal'
 import { AppIcon } from '../../icons/AppIcon'
 import FreeWebTabView, {
   type FreeWebTabNavState,
   type FreeWebTabViewHandle
 } from './FreeWebTabView'
+import FreeWebTabStrip from './FreeWebTabStrip'
 import { useWebTabLRU } from './useWebTabLRU'
-import { displayUrl, normalizeWebInput, webDomainOf, webTabHasContent } from './webTabUtils'
+import {
+  DEFAULT_WEB_SEARCH_ENGINE,
+  WEB_SEARCH_ENGINES,
+  displayUrl,
+  normalizeWebInput
+} from './webTabUtils'
+import bingLogo from '../../../assets/logos/bing.ico'
+import googleLogo from '../../../assets/logos/google.ico'
+
+/** 搜索引擎品牌 logo（本地打包资源，不依赖网络） */
+const SEARCH_ENGINE_LOGOS: Record<string, string> = {
+  bing: bingLogo,
+  google: googleLogo
+}
 
 export interface FreeWebPaneContentProps {
   paneId: string
@@ -50,9 +63,7 @@ function FreeWebPaneContentInner({
   onHeaderDoubleClick,
   headerActions
 }: FreeWebPaneContentProps): JSX.Element {
-  const webAddTab = useFreeWorkbenchStore((s) => s.webAddTab)
   const webCloseTab = useFreeWorkbenchStore((s) => s.webCloseTab)
-  const webActivateTab = useFreeWorkbenchStore((s) => s.webActivateTab)
   const webNavigateTab = useFreeWorkbenchStore((s) => s.webNavigateTab)
 
   const lru = useWebTabLRU(pane)
@@ -145,6 +156,15 @@ function FreeWebPaneContentInner({
     })
   }, [])
 
+  // 复制链接按钮的短暂勾选反馈（视觉语义足够，不上 toast 文案）
+  const [copied, setCopied] = useState(false)
+  const copiedTimerRef = useRef<number | null>(null)
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
+    }
+  }, [])
+
   // ── 地址栏输入：受控 + 未聚焦时跟随标签 URL ──
   const [urlInput, setUrlInput] = useState('')
   const urlFocusedRef = useRef(false)
@@ -157,7 +177,8 @@ function FreeWebPaneContentInner({
   const navigateActiveTab = useCallback(
     (raw: string): void => {
       if (!activeTab) return
-      const target = normalizeWebInput(raw)
+      const engine = useFreeWorkbenchStore.getState().webSearchEngine
+      const target = normalizeWebInput(raw, engine)
       if (!target) return
       const handle = lru.getTabHandle(activeTab.id)
       // 同 URL 输入等同 Chrome 的重新加载；休眠标签则按新导航落 store（reactiveUrl 管道接管）
@@ -170,20 +191,12 @@ function FreeWebPaneContentInner({
     [activeTab, lru, webNavigateTab, paneId]
   )
 
-  // ── 标签关闭二次确认（2.4：含内容的标签走 ConfirmModal） ──
-  const [confirmCloseTabId, setConfirmCloseTabId] = useState<string | null>(null)
-  const confirmTab = confirmCloseTabId
-    ? pane.tabs.find((t) => t.id === confirmCloseTabId) ?? null
-    : null
-
+  // 标签关闭无二次确认（用户裁决 2026-11-29：确认弹窗只保留在关闭整个面板层级，
+  // 关闭单个标签与常规浏览器语义一致，直接关闭；标签 URL 本身有持久化可找回）
   const requestCloseTab = useCallback(
     (tab: FreeWebTab): void => {
       if (pane.tabs.length <= 1) return
-      if (webTabHasContent(tab)) {
-        setConfirmCloseTabId(tab.id)
-      } else {
-        webCloseTab(paneId, tab.id)
-      }
+      webCloseTab(paneId, tab.id)
     },
     [pane.tabs.length, paneId, webCloseTab]
   )
@@ -220,112 +233,18 @@ function FreeWebPaneContentInner({
   const canUseNavButtons = Boolean(activeTab?.url) && !activeTab?.isHibernated
   const showStartPage = Boolean(activeTab && !activeTab.url)
 
-  const renderTabFavicon = (tab: FreeWebTab): JSX.Element => {
-    const favicon = favicons[tab.id]
-    if (favicon) {
-      return (
-        <img
-          src={favicon}
-          alt=""
-          className="w-3.5 h-3.5 rounded-[3px] shrink-0 object-contain"
-          draggable={false}
-        />
-      )
-    }
-    const domain = webDomainOf(tab.url)
-    if (!tab.url) {
-      return (
-        <span className="w-3.5 h-3.5 rounded-[3px] flex items-center justify-center text-tiny font-bold bg-gray-200 text-gray-500 shrink-0">
-          ·
-        </span>
-      )
-    }
-    return (
-      <span className="w-3.5 h-3.5 rounded-[3px] flex items-center justify-center text-tiny font-bold bg-violet-100 text-violet-700 shrink-0">
-        {(domain[0] || '·').toUpperCase()}
-      </span>
-    )
-  }
-
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-white/60">
-      {/* ── 顶部标签条 ── */}
-      <div
-        onPointerDown={onDragPointerDown}
-        onDoubleClick={(e) => {
-          const target = e.target as HTMLElement
-          if (target.closest('button, input, [data-no-pane-drag]')) return
-          onHeaderDoubleClick?.()
-        }}
-        className="h-9 px-2 pt-1 border-b border-black/[0.06] bg-white/45 flex items-end gap-1 shrink-0 cursor-grab active:cursor-grabbing select-none"
-      >
-        <span className="h-7 w-6 mb-0.5 flex items-center justify-center text-gray-400 shrink-0 pointer-events-none">
-          <AppIcon name="public" size={14} />
-        </span>
-
-        <div className="flex-1 min-w-0 flex items-end gap-1 overflow-x-auto" data-no-pane-drag>
-          {pane.tabs.map((tab) => {
-            const isActive = tab.id === activeTab?.id
-            return (
-              <div
-                key={tab.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => webActivateTab(paneId, tab.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    webActivateTab(paneId, tab.id)
-                  }
-                }}
-                title={tab.title || webDomainOf(tab.url) || '新标签页'}
-                className={`group h-7 max-w-[150px] min-w-[72px] px-2 rounded-t-lg flex items-center gap-1.5 cursor-pointer text-label transition-colors shrink-0 ${
-                  isActive
-                    ? 'bg-white text-gray-800 font-medium shadow-xs'
-                    : 'text-gray-500 hover:bg-white/55 hover:text-gray-700'
-                }`}
-              >
-                {renderTabFavicon(tab)}
-                <span className="truncate flex-1">
-                  {tab.title || webDomainOf(tab.url) || '新标签页'}
-                </span>
-                {tab.isHibernated && (
-                  <AppIcon name="bedtime" size={12} className="text-gray-300 shrink-0" />
-                )}
-                {pane.tabs.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      requestCloseTab(tab)
-                    }}
-                    title="关闭标签页"
-                    className={`w-4 h-4 rounded-full flex items-center justify-center text-gray-400 hover:bg-black/10 hover:text-gray-700 shrink-0 transition-opacity ${
-                      isActive ? 'opacity-70' : 'opacity-0 group-hover:opacity-100'
-                    }`}
-                  >
-                    <AppIcon name="close" size={12} />
-                  </button>
-                )}
-              </div>
-            )
-          })}
-          <button
-            type="button"
-            onClick={() => webAddTab(paneId)}
-            title="新建标签页"
-            className="h-6 w-6 mb-0.5 rounded-md flex items-center justify-center text-gray-500 hover:bg-black/[0.06] hover:text-gray-800 shrink-0"
-          >
-            <AppIcon name="add" size={14} />
-          </button>
-        </div>
-
-        {headerActions && (
-          <div className="flex items-center gap-1 shrink-0 mb-0.5" data-no-pane-drag>
-            {headerActions}
-          </div>
-        )}
-      </div>
+      {/* ── 顶部标签条（复刻工作台文件标签栏行为模型） ── */}
+      <FreeWebTabStrip
+        paneId={paneId}
+        pane={pane}
+        favicons={favicons}
+        onTabFaviconError={(tabId) => handleFaviconChange(tabId, null)}
+        onDragPointerDown={onDragPointerDown}
+        onHeaderDoubleClick={onHeaderDoubleClick}
+        headerActions={headerActions}
+      />
 
       {/* ── 地址栏 ── */}
       <div className="h-9 px-2.5 bg-white/80 border-b border-black/[0.06] flex items-center gap-1.5 shrink-0">
@@ -334,47 +253,42 @@ function FreeWebPaneContentInner({
           onClick={() => activeHandle?.goBack()}
           disabled={!canUseNavButtons || !activeNav.canGoBack}
           title="后退"
-          className={`w-6 h-6 rounded-md flex items-center justify-center ${
+          className={`w-7 h-7 rounded-md flex items-center justify-center ${
             canUseNavButtons && activeNav.canGoBack
               ? 'text-gray-600 hover:bg-black/5'
               : 'text-gray-300 cursor-not-allowed'
           }`}
         >
-          <AppIcon name="chevron_left" size={14} />
+          <AppIcon name="chevron_left" size={18} />
         </button>
         <button
           type="button"
           onClick={() => activeHandle?.goForward()}
           disabled={!canUseNavButtons || !activeNav.canGoForward}
           title="前进"
-          className={`w-6 h-6 rounded-md flex items-center justify-center ${
+          className={`w-7 h-7 rounded-md flex items-center justify-center ${
             canUseNavButtons && activeNav.canGoForward
               ? 'text-gray-600 hover:bg-black/5'
               : 'text-gray-300 cursor-not-allowed'
           }`}
         >
-          <AppIcon name="chevron_right" size={14} />
+          <AppIcon name="chevron_right" size={18} />
         </button>
         <button
           type="button"
           onClick={() => activeHandle?.reload()}
           disabled={!canUseNavButtons}
           title="刷新"
-          className={`w-6 h-6 rounded-md flex items-center justify-center ${
+          className={`w-7 h-7 rounded-md flex items-center justify-center ${
             canUseNavButtons
               ? 'text-gray-600 hover:bg-black/5'
               : 'text-gray-300 cursor-not-allowed'
           }`}
         >
-          <AppIcon name="refresh" size={14} />
+          <AppIcon name="refresh" size={18} />
         </button>
 
-        <div className="flex-1 min-w-0 h-7 rounded-full bg-slate-100 border border-transparent focus-within:border-primary focus-within:bg-white flex items-center px-3 gap-1.5 transition-all">
-          <AppIcon
-            name="lock"
-            size={12}
-            className={`shrink-0 ${activeTab?.url ? 'text-emerald-500' : 'text-gray-400'}`}
-          />
+        <div className="flex-1 min-w-0 h-8 rounded-full bg-slate-100 border border-transparent focus-within:border-primary focus-within:bg-white flex items-center px-3 gap-1.5 transition-all">
           <input
             type="text"
             value={urlInput}
@@ -398,9 +312,53 @@ function FreeWebPaneContentInner({
                 e.currentTarget.blur()
               }
             }}
-            className="flex-1 min-w-0 bg-transparent text-label font-mono text-gray-700 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-body font-mono text-gray-700 focus:outline-none"
           />
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            const url = activeTab?.url
+            if (!url) return
+            // 走主进程剪贴板：webview 交互后宿主 document 常处失焦态，
+            // 此时 navigator.clipboard.writeText 必然拒绝（复制静默失败）。
+            void window.api.writeClipboardText(url).then((result) => {
+              if (!result?.success) return
+              setCopied(true)
+              if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
+              copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1200)
+            }).catch(() => undefined)
+          }}
+          disabled={!activeTab?.url}
+          title={copied ? '已复制' : '复制链接'}
+          className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
+            activeTab?.url
+              ? copied
+                ? 'text-emerald-500'
+                : 'text-gray-600 hover:bg-black/5'
+              : 'text-gray-300 cursor-not-allowed'
+          }`}
+        >
+          <AppIcon name={copied ? 'check' : 'content_copy'} size={16} />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const url = activeTab?.url
+            if (!url) return
+            void window.api.openExternal(url).catch(() => undefined)
+          }}
+          disabled={!activeTab?.url}
+          title="在系统浏览器中打开"
+          className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
+            activeTab?.url
+              ? 'text-gray-600 hover:bg-black/5'
+              : 'text-gray-300 cursor-not-allowed'
+          }`}
+        >
+          <AppIcon name="open_in_new" size={16} />
+        </button>
       </div>
 
       {/* ── 内容区：标签 webview 池（宽限期内保活）+ 起始页 ── */}
@@ -439,25 +397,48 @@ function FreeWebPaneContentInner({
                   className="flex-1 min-w-0 bg-transparent text-body text-gray-800 focus:outline-none"
                 />
               </div>
+              {/* 搜索引擎切换：纯图标入口（必应/谷歌），偏好全局持久化 */}
+              <SearchEngineSwitch />
             </div>
           </div>
         )}
       </div>
 
-      {confirmTab && (
-        <ConfirmModal
-          isOpen={true}
-          title="关闭标签页"
-          message={`确定关闭「${confirmTab.title || webDomainOf(confirmTab.url) || '该标签页'}」吗？关闭后该页面的浏览状态将不会保留。`}
-          confirmText="确认关闭"
-          type="danger"
-          onConfirm={() => {
-            webCloseTab(paneId, confirmTab.id)
-            setConfirmCloseTabId(null)
-          }}
-          onCancel={() => setConfirmCloseTabId(null)}
-        />
-      )}
+    </div>
+  )
+}
+
+/** 起始页搜索引擎切换：品牌 logo + 名称并列成组（必应默认），选中项用主色 chip 表达 */
+function SearchEngineSwitch(): JSX.Element {
+  const engine = useFreeWorkbenchStore((s) => s.webSearchEngine) || DEFAULT_WEB_SEARCH_ENGINE
+  const setWebSearchEngine = useFreeWorkbenchStore((s) => s.setWebSearchEngine)
+  return (
+    <div className="mt-2.5 flex items-center justify-center gap-1.5">
+      {Object.entries(WEB_SEARCH_ENGINES).map(([key, meta]) => {
+        const selected = engine === key
+        return (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setWebSearchEngine(key)}
+            className={`h-6 pl-1.5 pr-2.5 rounded-full text-caption font-medium flex items-center gap-1.5 transition-colors ${
+              selected
+                ? 'bg-primary/10 text-primary'
+                : 'text-gray-400 hover:text-gray-600 hover:bg-black/[0.04]'
+            }`}
+          >
+            {SEARCH_ENGINE_LOGOS[key] && (
+              <img
+                src={SEARCH_ENGINE_LOGOS[key]}
+                alt=""
+                className="w-3.5 h-3.5 rounded-[3px] object-contain shrink-0"
+                draggable={false}
+              />
+            )}
+            {meta.label}
+          </button>
+        )
+      })}
     </div>
   )
 }
