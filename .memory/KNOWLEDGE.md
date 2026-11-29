@@ -257,6 +257,20 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **GenOffice docx-engine 字节保留编辑的关键事实（2026-11 P0 spike 实证）**：(1) saveDocx 无修改时短路返回原始字节，"打开-不编辑-保存字节一致"是空转测试，验证必须重解析输出做结构对比；(2) 每次保存用 jszip 全量 re-deflate 且无条件更新 docProps/core.xml（modified+revision），zip diff 只能按**解压后内容**比对，预期差异项为 word/document.xml + docProps/core.xml；(3) 已编辑块多轮保存必须持续作为 generated 提交，退回 original 会静默回滚之前的编辑（实证复现）；(4) PowerShell 操作 Word COM 后绑定缺陷：Close 后方法解析失效（RPC 失败/方法不存在），自动化验证必须每文件独立 New-Object 实例；(5) 性能：36-313KB 文件 parse 46-140ms/save 28-53ms，4500 块文档 parse 289-415ms——主线程不可承载，必须 worker_threads；(6) vendored 测试套件上游 HEAD 有 52 个断言漂移失败（runs/format 新增 effective 字段、测试未同步），非代码缺陷，vitest 须用 3.x（5.x 与 vite 5 不兼容）。
 
 - **新文件类别接入工作台时必须分流通用写盘管线**：saveActiveFile 默认把 ctiveFileContent 写回磁盘，只对 image/pdf/document/other 拒写；新的非 markdown 类别（如 mindmap 画布）若不分流，Ctrl+S/切标签会用陈旧快照覆盖文件。复用 setOfficeEditSaveHandler 同款类别级保存接管：组件注册 handler 让 saveActiveFile 委托进自己的保存管线，isDirty 恒 false，通用写盘链加拒写兜底。递归扫描目录的代价在 watcher 而非扫描：单层 s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延迟，指纹比对也要递归枚举。存量数据会打脸显式类型字段：设计新枚举字段前先查迁移服务已产出的数据形态，能从现有字段推导的信息不要新增字段。
+### genoffice Word 编辑器全量移植
+
+- **vendor 循环依赖 TDZ 陷阱（2026-11 实证）**：vendor 树 `extensions → table-formula → field-results → extensions` 构成 ESM 循环。循环求值按 DFS 发现顺序：只有 `extensions` 作为循环中首个被发现的模块时其模块体才最后执行（此刻 `TableFormulaExtension` 已初始化完毕）。上游 App.tsx 靠 `./control` 传递链**意外**保证这一顺序；剥离 AI 链后顺序翻转，`table-formula` 抢先求值即报 `Cannot access 'TableFormulaExtension' before initialization`（vite 变换行号定位到 `editorExtensions` 数组处）。修复姿势：宿主入口文件**首行**显式 `import 'vendor/.../editor/extensions'`（裸导入），并保证 renderer 侧无其他模块先于宿主入口触达循环成员——诊断要点是比对上游与剥离后的 import 顺序差异，而非循环本身是否存在（循环在上游一直存在且能跑）。
+
+- **Electron 42 Windows 原生拼写链完全失效的环境级根因（实测 8 组对照实验）**：`webFrame.getWordSuggestions/isWordMisspelled` 链路为 Chromium 拼写服务——Windows 优先走系统原生拼写 API（`MSFT_SpellCheckFactory` ProgID，本机缺失即静默失效）；hunspell 兜底需 Google CDN 词典，实测 CDN 可达、下载落盘正确、`.bdic` 版本格式正确（BDic magic），但 Chromium 仍不消费任何词典（预置/CDN 下载/`setSpellCheckerLanguages` 触发/`disable-features=WinUseBrowserSpellChecker` 强制 hunspell/默认 session 与 persist 分区/30 秒长等——全部无效，最小 repro 复现）。**此类环境下必须放弃原生链，上游 genoffice 同样受害**。替代：nspell 纯 JS 引擎 + dictionary-en 词典随包分发（vite `assetsInclude` 注册 `.aff/.dic`；`.aff` 小文件构建内联 data URL，`.dic` 独立资产；词典异步加载就绪前 isMisspelled 保守 false，就绪后派事件驱动全量重扫）。
+
+- **nspell 浏览器适配陷阱**：构造器用 Node `is-buffer` 判定 dic 参数——浏览器 `Uint8Array` 不是 Buffer，走 `{aff: undefined}` 分支静默建**空词典**（correct 全 false、构造不抛异常，极难定位）；dic 必须按**文本**传递（UTF-8 词典纯 ASCII 可逆），aff/dic 都传文本即可绕过。另外 compoundRules 正则只在 `dictionary()` 追加时编译，构造器一次性传 aff+dic 是必要姿势。
+
+- **vite 对非标准扩展名的资产处理**：`.aff/.dic` 不在 vite 默认资产类型内，`?url` 导入产出**原始字节而非 URL 模块**（dev 表现为 MIME 空模块加载失败），必须 `assetsInclude: ['**/*.aff', '**/*.dic']` 显式注册。诊断技巧：dev 下直接 HTTP 拉取变换后模块（`/src/.../file.aff?import&url`）看返回是 `export default "/path"`（正确）还是原始字节（错误）；`?url` 在浏览器 console 手动 import 永远失败属正常现象（缺少 vite 客户端重写），不是 bug。
+
+- **PowerShell 引号地狱根治姿势**：pwsh `-Command` 内联脚本里嵌套单双引号/正则必炸，且 exec 策略会拦截复杂嵌套引号命令——一律 here-string `@'...'@ | Set-Content scratch\xxx.ps1|py|cjs -Encoding UTF8` 写文件再执行；python 加 `-X utf8` + `$env:PYTHONIOENCODING='utf-8'`。
+
+- **window.desktop 桥必须同时覆盖 vendor 上游命名与宿主映射命名（2026-11 CDP 实证）**：`genoffice:printers` IPC 与 `window.desktop.printers()` 都能返回真实打印机，但 vendored `PrintDialog` 实际调用上游契约 `window.desktop.listPrinters()`；桥只装 `printers` 会在对话框 mount 时抛 `TypeError: window.desktop.listPrinters is not a function` 并让 React 卸载整个打印对话框。验收系统对话框/菜单链路必须验证 UI 真实挂载与控制台异常，不能只测底层 IPC/数据桥。适配层对接 window.desktop 类桥契约时，应对照 vendor 树全部非可选链调用点做一次性穷举扫描（而非按报错逐个迭代补），上游双名并存（printers/listPrinters）属常态。
+
 ### 笔记、快照与导图
 
 - **来源会话键保留完整规范化 URL 路径**：截取第一个 chat 片段会把 `chat/s/id1` 和 `chat/s/id2` 错误分到同一会话。来源会话入口的 UI 判定必须用 `isPlatformConversationPage` 的逐平台真实路径枚举，不能复用后台恢复用的宽松 `isConversationUrlForPlatform`，后者会命中同域名的设置页、搜索页和文档页。新增平台或路径时同步补 `scripts/agent-cli-acceptance.mjs` 的正负样例，负例至少覆盖同域名非会话页和非 AI 站点。
@@ -564,6 +578,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **TypeScript 模板字符串内的行内代码反引号必须转义，esbuild 不报错但运行时静默产出 NaN**：`systemPromptTrim.ts` 曾在模板字面量里写裸 `` `.tmp/` ``，模板提前闭合后整段变成 `string.tmp / string.tmp / string` 除法链——语法合法、esbuild 静默通过、运行时 `MIAO_PREAMBLE` 求值为 `NaN`（`string.tmp` 是 `undefined`，`undefined/undefined` 为 `NaN`），只有 tsc 的类型检查（"Property 'tmp' does not exist on type string"）能暴露。构建链不跑 tsc 的项目这类 bug 会直进生产且表象离奇（替换注入的是字面量 "NaN"），这是"build 不等于类型检查"教训的实证强化版；在模板字面量正文里引用 Markdown 行内代码时统一写 `\`...\``。
 
 - **Electron CommonJS 主进程与纯 ESM 依赖的兼容**：在 `electron.vite.config.ts` 中开启 `build.externalizeDeps: true` 时，Vite 会将 `import ... from 'esm-pkg'` 转换为 CommonJS 的 `require('esm-pkg')`。若外部依赖（如 `@earendil-works/pi-coding-agent`）为纯 ESM 且 `package.json` 的 `exports` 仅定义了 `import` 而无 `require`/`default`，会导致 Node CJS 加载器抛出 `ERR_PACKAGE_PATH_NOT_EXPORTED`。解决方法：主进程中仅保留该包的 `import type` 静态类型导入，并在异步生命周期（如 `init()`）中使用 `new Function('s', 'return import(s)')('esm-pkg')` 动态加载运行时符号，既规避 Vite 编译期的 require 改写，又保证在 Node/Electron 运行时正确通过 ESM 解析器加载。
+
+- **electron-vite `externalizeDeps: true` 只外置 `dependencies` 白名单，`devDependencies` 会被 inline 进 main/preload bundle**：主进程需要的新 npm 库（如 pdf-lib）以 devDependency 安装即可打进 bundle、打包安全（jszip 是先例），不必移进 dependencies 也不必动 electron-builder 的 files 配置。配套教训：tsconfig 的 `exclude` 只决定初始文件集，被 import 的文件仍接受完整语义检查——vendor 树（`src/main/vendor`）一旦被 main 侧 import，其 ES2022 语法（如 `new Error(msg, {cause})`）会在项目 ES2020 lib 下报错，需按 vendor 纪律最小补丁修复并在 UPSTREAM.md 记录；`@genoffice/*` 裸导入在 main 侧必须同时在 `tsconfig.node.json` paths 与 `electron.vite.config.ts` main.resolve.alias 各配一份，缺前者 tsc TS2307、缺后者 vite build 失败。
 
 - **pnpm 接管 npm 安装的 `node_modules` 前必须关闭运行中的 Electron 实例**：`pnpm install` 会把旧包迁移到 `node_modules/.ignored`；若本 worktree 的 `node_modules/electron/dist/electron.exe` 仍被 dev 进程占用，重命名会报 `EPERM`。先按命令行中的 worktree 路径找到并关闭对应的 `npm run dev`/Electron 进程，再执行 `pnpm install`，安装后确认 `install-electron` 已下载二进制再重新启动。
 
