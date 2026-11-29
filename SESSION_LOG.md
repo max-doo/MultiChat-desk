@@ -2,6 +2,36 @@
 
 ## 2026-11-29
 
+### 18:52 | Codex
+
+- done: MarginNotes 旁注栏迁移 TipTap 内核并挂回外壳：markdown/consumers/MarginNotes.tsx 逐语义对照原版（定位/滚动跟随/高度测量/折叠联动/reanchor/删除编辑/未解决清理/compact双态）；kernelRegistry 快照增加可选 bridge 字段打通 reanchor/删除/保存通道；标注导出脚注链迁移（annotationFootnoteExport → markdown/annotations 深拷贝 BN JSON 变换 + IR 序列化；Modal 输入侧去 Lexical）；旧 WorkbenchMarginNotes.tsx 删除；880/880 vitest、tsc/eslint/build 全绿
+- decision: 批注导出定位源复用 bridge 同一解析管道（resolveAnnotationsOnModel+tracker 留存），替代原版 MarkNode 存在性判定；删除高亮/投影不再手动移除——bridge store 订阅自动回收 Decoration
+- added:
+  - `src/renderer/src/components/workbench/markdown/consumers/MarginNotes.tsx`
+  - `src/renderer/src/components/workbench/markdown/consumers/marginNotes.test.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/annotationFootnoteExport.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/annotationFootnoteExport.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/kernelRegistry.ts`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/consumers/index.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/assemblySmoke.test.ts`
+  - `src/renderer/src/components/workbench/AnnotationExportFootnoteModal.tsx`
+  - `src/renderer/src/components/workbench/annotationFootnoteExport.ts`
+- removed:
+  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
+- lesson(promoted): IR 序列化器逐字继承 Lexical unclosable quirk：同格式相邻 text 分片会产出残缺标签；文档模型不变量是相邻同 mark 节点必然合并，任何分片变换后必须恢复该不变量。BN onChange 只在 docChanged 触发，装饰投影等 meta-only 事务需 tiptap transaction 事件订阅
+- unresolved: 旁注布局测量/滚动跟随/折叠联动与导出端到端需 CDP 实例验收（9708 由验收 worker 独占）
+
+### 18:26 | Codex
+
+- done: 验收清单文档追加附二：性能基线实测（905KB 解析 118ms/增量 33ms 近线性）、CDP 环境结论（mousemove 钩子阻塞/PM 类名变形/CustomEvent 不冒泡/HMR 瞬态/E5 watcher 竞态）、已实证交互链路
+- context: TipTap 迁移验收期
+- modified:
+  - `docs/workbench/markdown-editing-inventory.md`
+- lesson: CDP 实机验收技法：选区用 PM setTextSelection 落点+Shift+ArrowRight（windowsVirtualKeyCode 39+modifiers 8）键盘扩展；判别 PM 类型必须 instanceof 禁止 constructor.name 比对（tiptap 封装后是 _TextSelection）
+
 ### 18:10 | Codex
 
 - done: insert-reply/frontmatter-changed 事件 paneId 路由键修复：多文件面板并存时只有发起 pane 应答（原版 Lexical 继承缺口的根治）

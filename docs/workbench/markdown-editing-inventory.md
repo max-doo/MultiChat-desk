@@ -398,3 +398,36 @@ src/renderer/src/components/workbench/
 - `WorkbenchAnnotationPlugin`（约 60KB）与 `WorkbenchMarginNotes`（约 46KB）未逐行精读，集成点清单基于命令/tag/导出路径的交叉扫描，迁移设计阶段需补一次精读。
 - 滚动恢复、窗口宽度 tier 等外壳行为未纳入本清单（与编辑器内核无关）。
 - harness 的 Node 无头模式不做 DOM reconcile，节点视图层（装饰组件渲染、灯箱、弹层）不在其覆盖范围；保真链结论不受影响（序列化不经过视图层）。
+
+---
+
+## 附二：迁移验收实证记录（2026-11-29，TipTap 内核落地期）
+
+本节记录迁移实施过程中产生的实证结论，作为验收方法修正与排障依据。功能域逐条验收结果以独立验收报告为准。
+
+### F.1 性能基线实测（Node/headless，`scratch/tiptap-e2e/perf.bench.test.ts`，可复跑）
+
+混合语法语料（标题/列表/表格/代码块/脚注/公式混合，中位值口径）：
+
+| 语料规模 | 块数 | parseMarkdownToIr | irBlocksToBnJson | 全量 serialize | diff+markDirty+assemble 增量 |
+|---|---|---|---|---|---|
+| 113KB | 2,175 | 21.0ms | 2.6ms | 7.9ms | 5.5ms |
+| 453KB | 8,700 | 67.4ms | 9.5ms | 26.5ms | 16.6ms |
+| 905KB | 17,400 | 118.5ms | 24.9ms | 45.6ms | 33.4ms |
+
+近线性扩展，无超线性拐点；905KB 文件一次按键增量的全链成本约 33ms（其中绝大部分在全量 serialize 的字符串拼接，assemble 本身远低于此）。DOM 渲染成本不在 headless 覆盖范围，需 CDP 大文件实测补充。
+
+### F.2 CDP 验收环境结论（重要，避免误判）
+
+- **全局 mouseMoved 钩子阻塞**：dev 实例的 `Input.dispatchMouseEvent` 之 `mouseMoved` 类型每个阻塞约 5 秒（`mousePressed`/`mouseReleased`/键盘事件/`insertText` 均瞬时）。tiptap 实例与 lexicalref 对照实例**同样现象**——是环境输入链（全局鼠标钩子的重试窗口）问题，与编辑器内核无关。验收技法：选区用「PM `setTextSelection` 落点 + Shift+ArrowRight 键盘扩展」（键盘事件必须带 `windowsVirtualKeyCode`/`nativeVirtualKeyCode`，否则不生效）；避免连续 mousemove。
+- **tiptap 封装链下 PM 类名变形**：`TextSelection` 的 `constructor.name` 在 dev 下实证为 `_TextSelection`（tiptap 包装链），minify 后更不可靠——**判别 PM 选区/节点类型一律 `instanceof`（从 `@tiptap/pm/state` 导入），禁止构造器名字比对**。曾因名字比对导致 `facade.getSelection()` 恒 null（浮动工具栏/划词/批注锚定全链失效），已修复并回归。
+- **CustomEvent 默认不冒泡**：跨层级 DOM 事件（如 `mc:annotation-intent` 在 editorDom 派发、根容器监听）要么声明 `bubbles: true`，要么监听端用 capture。项目惯例是同元素派发监听（`mc:link-edit` 模式），跨层时必须显式处理。
+- **HMR 重载瞬态**：vite 全量重载后编辑器组件实例重建但 refs 清零，可能出现短暂空文档——切文件再切回即恢复，非产品 bug（生产无 HMR）。
+- **E5 外部修改自动重载**：文件外部写入后需约 5 秒间隔才能稳定触发重载（生产既有 watcher 竞态，Lexical 参考实例同病对照实证），非迁移回退，验收时按 5 秒间隔编排。
+
+### F.3 已实证的交互链路（CDP 9708 实例）
+
+- 键盘选区 → 浮动工具栏浮出（九按钮全：粗体/斜体/下划线/删除线/行内代码/高亮/引用/标注/插入链接）→ 点击粗体 → `**` 正确落盘 → Ctrl+Z 撤销 → 磁盘逐字节恢复母本语料。
+- 浮动工具栏「标注」→ `mc:annotation-intent` → 批注桥创建 → 创建卡（textarea）出现，全链打通。
+- 表格操作菜单容器挂载（`.workbench-table-action-container`）、标题折叠按钮渲染、MinimalToc 标题条目与折叠徽标适配器接线完成。
+- insert-reply/frontmatter-changed 事件已带 paneId 路由键（原版继承缺口根治：多面板并存时只有发起 pane 应答）。

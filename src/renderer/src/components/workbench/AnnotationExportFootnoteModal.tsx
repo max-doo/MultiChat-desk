@@ -1,14 +1,19 @@
 import { useCallback } from 'react'
-import type { LexicalEditor } from 'lexical'
+import type { BlockNoteEditor } from '@blocknote/core'
 import ConfirmModal from '../ConfirmModal'
 import type { Annotation } from '../../../../shared/types/annotations'
-import { exportAnnotationsAsFootnotedMarkdown } from './annotationFootnoteExport'
-import { parseMarkdownWithFrontmatter } from './MarkdownSyncPlugin'
+import { exportAnnotationsAsFootnotedMarkdown } from './markdown/annotations/annotationFootnoteExport'
+import type { AnnotationBridge } from './markdown/annotations/annotationBridge'
+import type { PmDocLike } from './markdown/annotations/pmTextModel'
+import { parseMarkdownWithFrontmatter } from './markdown/core/envelope'
 
 interface Props {
   open: boolean
   onClose: () => void
-  editor: LexicalEditor
+  /** TipTap 内核编辑器（导出时惰性取 PM doc 与 BN 文档 JSON） */
+  editor: BlockNoteEditor
+  /** 批注桥（tracker 快照供留存优先级解析）；缺省退化纯文本解析 */
+  bridge?: AnnotationBridge | null
   workspaceRoot: string | null
   /** 已定位的 document 标注（anchored / shifted） */
   anchoredAnnotations: Annotation[]
@@ -24,6 +29,7 @@ export default function AnnotationExportFootnoteModal({
   open,
   onClose,
   editor,
+  bridge,
   workspaceRoot,
   anchoredAnnotations,
   sourceCount,
@@ -40,14 +46,17 @@ export default function AnnotationExportFootnoteModal({
   }
 
   const buildMarkdown = useCallback((): string => {
-    const result = exportAnnotationsAsFootnotedMarkdown(
-      editor,
-      anchoredAnnotations,
-      'highlight-footnote'
-    )
+    const pmDoc = (editor._tiptapEditor as unknown as { state: { doc: PmDocLike } }).state.doc
+    const result = exportAnnotationsAsFootnotedMarkdown({
+      pmDoc,
+      blocks: editor.document,
+      annotations: anchoredAnnotations,
+      trackers: bridge?.trackerSnapshot() ?? null,
+      format: 'highlight-footnote'
+    })
     const { bom, frontmatter } = parseMarkdownWithFrontmatter(activeFileContent)
     return `${bom}${frontmatter ?? ''}${result.markdown}`
-  }, [editor, anchoredAnnotations, activeFileContent])
+  }, [editor, bridge, anchoredAnnotations, activeFileContent])
 
   const handleSaveAs = (): void => {
     const md = buildMarkdown()

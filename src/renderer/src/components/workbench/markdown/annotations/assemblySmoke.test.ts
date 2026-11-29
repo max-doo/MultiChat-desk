@@ -121,6 +121,18 @@ describe('kernelRegistry 注册表语义（pane 分键）', () => {
     unsub()
     unbindActiveMarkdownKernel(freshKey, editor)
   })
+
+  it('bridge 第四参透传进快照；缺省时不存在该键', () => {
+    const editor = boot('bridge-pass')
+    const facade = createMarkdownEditorFacade(editor)
+    const fakeBridge = { dispose: () => undefined } as never
+    bindActiveMarkdownKernel(keyA, editor, facade, fakeBridge)
+    expect(getActiveMarkdownKernelSnapshot(keyA)?.bridge).toBe(fakeBridge)
+    unbindActiveMarkdownKernel(keyA, editor)
+    bindActiveMarkdownKernel(keyA, editor, facade)
+    expect('bridge' in (getActiveMarkdownKernelSnapshot(keyA) ?? {})).toBe(false)
+    unbindActiveMarkdownKernel(keyA, editor)
+  })
 })
 describe('装配组合冒烟', () => {
   it('生产扩展数组形态下批注插件注册成功', () => {

@@ -62,8 +62,26 @@ import {
   type AnnotationBridge
 } from './annotations'
 import './annotations/annotations.css'
+import './bnTheme.css'
 
 const SYNC_DEBOUNCE_MS = 250
+
+/**
+ * React 18 对 BN 内部的 inert={boolean}（React 19 语义）逐字报 console.error 噪音。
+ * BN 0.57 声明兼容 ^18 peer，却在 SourceBlockWithPreview 直接写 boolean inert——
+ * 库内问题，业务侧不可改库。dev 下按文案精确过滤这一条（两条 inert 布尔值的固定句式），
+ * 不误伤其他 unknown-prop / validateProperty 警告；生产构建 React 本就静默。
+ * 功能层面：React 18 对 unknown attr 的最终写入语义与 React 19 boolean inert 一致
+ * （true → inert=""，false → 移除），只有警告是纯噪音。
+ */
+if (import.meta.env.DEV) {
+  const INERT_WARNING = /non-boolean attribute `inert`/
+  const originalConsoleError = console.error
+  console.error = (...args: unknown[]) => {
+    if (typeof args[0] === 'string' && INERT_WARNING.test(args[0])) return
+    originalConsoleError.apply(console, args)
+  }
+}
 
 /**
  * 生产 schema：契约命名表用 w5 交付的 React 实现（markdown/nodes/），
@@ -91,9 +109,30 @@ const markdownBnSchema = (() => {
   })
 })()
 
-/** zh locale 浅合并入口：项目文案覆盖在此追加键 */
+/**
+ * zh locale 浅合并入口：项目文案覆盖在此追加键。
+ *
+ * placeholders 覆盖语义（视觉对齐原版 Lexical）：
+ * - default 及块级类型占位全部置空串——原版编辑器没有「空块输入提示」，
+ *   BN 的逐块提示（输入文本…/标题/列表）会破坏复刻观感；
+ * - emptyDocument 置空串：空文档占位文案由 bnTheme.css 的 ::after 规则统一承载，
+ *   避免与 BN 注入的 runtime CSS 规则级联冲突（default 规则同特异性后写会盖掉
+ *   emptyDocument，css 层以更高特异性兜底，聚焦时提示仍在——原版行为）；
+ * - 置空而非删键：JSON.stringify(undefined) 会让 BN 的 insertRule 静默失败，
+ *   空串渲染为空 ::after 视觉无副作用。
+ */
 const markdownDictionary = {
-  ...zh
+  ...zh,
+  placeholders: {
+    ...zh.placeholders,
+    default: '',
+    heading: '',
+    toggleListItem: '',
+    bulletListItem: '',
+    numberedListItem: '',
+    checkListItem: '',
+    emptyDocument: ''
+  }
 } as typeof zh
 
 // —————————————————————————————— 装配缝（消费方统一入口） ——————————————————————————————
@@ -167,6 +206,9 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
   const setMarkdownSyncFlusher = useWorkbenchStore((s) => s.setMarkdownSyncFlusher)
   const editorMode = useWorkbenchStore((s) => s.editorMode)
   const activeFileReadOnly = useWorkbenchStore((s) => s.activeFileReadOnly)
+  // 画布主题：dark 时给 BN 根打 data-color-scheme=dark（侧菜单等 BN 原生 UI 走深色）；
+  // sepia/green/light 都是浅色 chrome，统一 light。编辑区本体配色由 bnTheme.css 接管。
+  const markdownBackgroundTheme = useWorkbenchStore((s) => s.markdownBackgroundTheme)
 
   // 图片落盘上下文（paste/drop 共用一份）：getter 惰性读取 pane store，
   // pasteHandler 捕获后编辑器生命周期内文件切换时仍取到最新值
@@ -408,7 +450,7 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
     })
     annotationBridgeRef.current = bridge
     // pane 分键绑定：wbStoreApi 对象即 pane 身份（legacy 路径为 legacy store api）
-    bindActiveMarkdownKernel(wbStoreApi, editor, facade)
+    bindActiveMarkdownKernel(wbStoreApi, editor, facade, bridge)
     // 同步桥注册：frontmatter 事件桥与 insert-reply 的 envelope 通路
     // getEnvelope 惰性解引用——文件切换重建 envelope 后桥自动指向新信封
     registerMarkdownSyncBridge({
@@ -441,20 +483,15 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
   // 稳定访问器：内联 lambda 会让宿主 effect 每渲染重订阅（同步链 250ms 写回即触发）
   const getAnnotationBridge = useCallback(() => annotationBridgeRef.current, [])
 
-  const themedStyle = useMemo(
-    () =>
-      ({
-        // --bn-* CSS 变量入口：DESIGN.md token 映射在此叠加（w6/主控定稿）
-      }) as React.CSSProperties,
-    []
-  )
-
   return (
-    <div ref={annotationAnchorRef} className="mc-bn-root relative" style={themedStyle}>
+    <div ref={annotationAnchorRef} className="mc-bn-root relative">
       <AnnotationUiHost getBridge={getAnnotationBridge} anchorRef={annotationAnchorRef} />
       <BlockNoteViewRaw
         editor={editor as never}
         editable={!activeFileReadOnly}
+        // data-color-scheme 驱动：dark 画布下 BN 原生 UI（侧菜单/拖拽把手）走深色变量，
+        // 编辑区本体配色由 bnTheme.css 按 data-reader-theme/data-reader-canvas 矩阵复刻
+        theme={markdownBackgroundTheme === 'dark' ? 'dark' : 'light'}
         formattingToolbar={false}
         // slash 菜单走 w7 中文化定制（MarkdownUxPluginSet 内 MarkdownSlashMenu），默认实现关闭
         slashMenu={false}

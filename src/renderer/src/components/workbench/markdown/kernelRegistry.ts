@@ -14,11 +14,14 @@
  */
 import type { BlockNoteEditor } from '@blocknote/core'
 import type { MarkdownEditorFacade } from './api/editorFacade'
+import type { AnnotationBridge } from './annotations/annotationBridge'
 
 /** 活动内核快照（editor + facade 成对；引用即身份） */
 export interface ActiveMarkdownKernel {
   editor: BlockNoteEditor
   facade: MarkdownEditorFacade
+  /** 批注桥，w8 装配链；旁注栏/导出等消费方经快照取用，随快照换绑自然失效 */
+  bridge?: AnnotationBridge
 }
 
 /** pane 标识键（useWorkbenchPaneStoreApi() 返回值——结构自由，仅作身份引用） */
@@ -27,6 +30,7 @@ export type MarkdownKernelScopeKey = object
 interface KernelEntry {
   editor: BlockNoteEditor
   facade: MarkdownEditorFacade
+  bridge: AnnotationBridge | undefined
   snapshot: ActiveMarkdownKernel
 }
 
@@ -53,9 +57,10 @@ let debugLatestSnapshot: ActiveMarkdownKernel | null = null
 export function bindActiveMarkdownKernel(
   key: MarkdownKernelScopeKey,
   editor: BlockNoteEditor,
-  facade: MarkdownEditorFacade
+  facade: MarkdownEditorFacade,
+  bridge?: AnnotationBridge
 ): void {
-  entries.set(key, { editor, facade, snapshot: { editor, facade } })
+  entries.set(key, { editor, facade, bridge, snapshot: { editor, facade, ...(bridge ? { bridge } : {}) } })
   debugLatestSnapshot = entries.get(key)?.snapshot ?? null
   notify(key)
 }

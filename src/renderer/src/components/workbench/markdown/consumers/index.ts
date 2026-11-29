@@ -6,6 +6,7 @@
 
 export { default as MinimalToc, headingsToTocItems, type TocFoldAdapter, type TocFoldSnapshot } from './MinimalToc'
 export { default as GitGutter } from './GitGutter'
+export { default as MarginNotes } from './MarginNotes'
 export { default as SelectionMenuBridge, clampMenuPosition } from './SelectionMenuBridge'
 export { createBlockElementResolver, type BlockElementResolver } from './domResolver'
 export {

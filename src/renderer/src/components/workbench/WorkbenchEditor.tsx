@@ -30,7 +30,7 @@ import {
   subscribeActiveMarkdownKernel
 } from './markdown/MarkdownEditor'
 import { WorkbenchToolbar } from './markdown/toolbar'
-import { GitGutter, MinimalToc, SelectionMenuBridge } from './markdown/consumers'
+import { GitGutter, MarginNotes, MinimalToc, SelectionMenuBridge } from './markdown/consumers'
 import {
   readEditorScroll,
   rememberEditorScroll
@@ -48,7 +48,8 @@ import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
  * - 浮动工具栏 / 表格操作菜单与列宽拖拽 / 标题折叠（w2 第三阶段，经 floatingAnchorElem
  *   与 per-pane foldAdapter 接线，对齐原版 anchorElem 契约）
  * - 批注桥与 intent 通道（markdown/annotations，Decoration 方案）
- * 遗留：WorkbenchMarginNotes 旁注栏（760+ 行 Lexical 深耦合，独立迁移波次）。
+ * - MarginNotes 旁注栏（markdown/consumers/MarginNotes，wa_marginnotes 波次；
+ *   Lexical 原版已删除，标注导出脚注链同步迁移）
  */
 
 const selectFrontmatterSlice = (state: { activeFileContent: string }): string | null =>
@@ -479,8 +480,16 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
             <MarkdownEditor anchorElem={floatingAnchorElem} foldAdapter={headingFoldAdapter} />
           </div>
 
-          {/* MarginNotes 旁注栏：依赖分析结论——原版 760+ 行 Lexical 深耦合（dom 测量/
-              折叠命令/reanchor 命令），需独立迁移波次，本轮不挂（w8 第四阶段报告） */}
+          {/* MarginNotes 旁注栏（TipTap 迁移版）：stageRef 传参模式照 GitGutter；
+              bridge 经 kernel 快照透传（w8 装配链），折叠联动共享 per-pane foldAdapter */}
+          {markdownKernel && (
+            <MarginNotes
+              stageRef={stageRef}
+              editor={markdownKernel.editor}
+              bridge={markdownKernel.bridge ?? null}
+              foldAdapter={headingFoldAdapter}
+            />
+          )}
           {markdownKernel && (
             <GitGutter stageRef={stageRef} editor={markdownKernel.editor} facade={markdownKernel.facade} />
           )}

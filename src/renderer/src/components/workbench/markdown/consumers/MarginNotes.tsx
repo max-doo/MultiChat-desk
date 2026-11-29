@@ -1,26 +1,66 @@
+/**
+ * MarginNotes 旁注栏（TipTap 内核迁移版，逐语义对照原版 WorkbenchMarginNotes.tsx）。
+ *
+ * 内核依赖替换映射（原版 Lexical → 本版）：
+ * - composer context → props 传入 editor/facade/bridge（kernelRegistry 快照）；
+ * - allMarks()+getElementByKey 锚点定位 → Decoration 渲染 span 的 [data-annotation-id]
+ *   DOM 查询（stage 子树内，fold-hidden 过滤口径不变）；
+ * - editor.registerUpdateListener → editor.onChange（BN 每笔事务触发；装饰投影落地
+ *   同样在事务内完成，rAF 重测语义不变）；
+ * - WORKBENCH_REVEAL_NODE_COMMAND（折叠展开）→ foldAdapter.revealBlock(blockKey)；
+ * - WORKBENCH_REANCHOR_COMMAND → bridge.reanchorFromSelection(id)；
+ * - removeMarkById → 无对应物：Decoration 投影由 bridge 的 store 订阅自动回收，
+ *   删除路径只需 removeLocal（IPC 成功后），与原版视觉结果等价；
+ * - 评论保存 IPC 编排 → bridge.saveComment(id, comment, 'edit')（内部已含存正文 +
+ *   document/source 分区与乐观回写；失败时卡片保持编辑态，语义对齐原版回滚路径）。
+ *
+ * 其余语义（布局测量/滚动跟随/高度测量/折叠联动/compact 双态/未解决清理/导出脚注）
+ * 与原版逐行对齐，UI 结构与样式类名零变化。
+ */
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { createPortal } from 'react-dom'
-import { useWorkbenchStore } from '../../store/workbenchStore'
-import { useAnnotationStore } from '../../store/annotationStore'
-import type { Annotation } from '../../../../shared/types/annotations'
-import { isUnresolvedAnchorState } from '../../../../shared/utils/annotationAnchors'
-import { WORKBENCH_REANCHOR_COMMAND } from './WorkbenchAnnotationPlugin'
-import { resolveSourceConversation } from '../../utils/noteSourceConversation'
-import { useAppStore } from '../../store/appStore'
-import { allMarks, findMarkDom, removeMarkById } from './workbenchAnnotationUtils'
-import { AppIcon } from '../icons/AppIcon'
-import AnnotationExportFootnoteModal from './AnnotationExportFootnoteModal'
+import type { BlockNoteEditor } from '@blocknote/core'
+import { useWorkbenchStore } from '../../../../store/workbenchStore'
+import { useAnnotationStore } from '../../../../store/annotationStore'
+import type { Annotation } from '../../../../../../shared/types/annotations'
+import { isUnresolvedAnchorState } from '../../../../../../shared/utils/annotationAnchors'
+import { resolveSourceConversation } from '../../../../utils/noteSourceConversation'
+import { useAppStore } from '../../../../store/appStore'
+import { AppIcon } from '../../../icons/AppIcon'
+import AnnotationExportFootnoteModal from '../../AnnotationExportFootnoteModal'
+import type { AnnotationBridge } from '../annotations/annotationBridge'
+import { buildAnnotationTextModel, type PmDocLike } from '../annotations/pmTextModel'
+import { resolveAnnotationsOnModel } from '../annotations/anchorResolution'
 import {
   isElementFoldHidden,
-  WORKBENCH_HEADING_FOLD_CHANGED_EVENT,
-  WORKBENCH_REVEAL_NODE_COMMAND
-} from './workbenchHeadingFold'
+  WORKBENCH_HEADING_FOLD_CHANGED_EVENT
+} from '../plugins/headingFoldLogic'
+import type { TocFoldAdapter } from './MinimalToc'
 
 const MARGIN_NOTES_WIDTH = 268
 const MARGIN_NOTES_MIN_WIDTH = 196
 const MARGIN_NOTES_GAP = 16
 const ANNOTATION_CLEANUP_THRESHOLD = 400
+
+/**
+ * 从 Decoration span 列表构建 id → 首个未折叠正文 DOM 映射（纯函数，可 headless 实证）。
+ * 对照原版「MarkNode 单遍扫描取首个非 fold-hidden 子节点 DOM」语义：
+ * 单条标注可能跨多个 span（行内格式边界切分），折叠隐藏的 span 一律跳过。
+ */
+export function collectAnnotationDomMap(
+  spans: ArrayLike<HTMLElement>,
+  isHidden: (el: HTMLElement) => boolean = isElementFoldHidden
+): Map<string, HTMLElement> {
+  const map = new Map<string, HTMLElement>()
+  for (const span of Array.from(spans)) {
+    const id = span.getAttribute('data-annotation-id')
+    if (!id || map.has(id)) continue
+    if (isHidden(span)) continue
+    map.set(id, span)
+  }
+  return map
+}
 
 function formatTime(timestamp: number): string {
   if (!timestamp) return ''
@@ -34,16 +74,18 @@ function formatTime(timestamp: number): string {
 
 interface Props {
   stageRef: React.RefObject<HTMLDivElement | null>
+  editor: BlockNoteEditor
+  bridge: AnnotationBridge | null
+  /** 折叠适配器（per-pane 实例，与 MinimalToc 共享）；缺省时折叠展开联动退化 */
+  foldAdapter?: TocFoldAdapter | null
 }
 
-export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element | null {
-  const [editor] = useLexicalComposerContext()
+export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: Props): JSX.Element | null {
   const [showExportModal, setShowExportModal] = useState(false)
   const workspacePath = useWorkbenchStore(s => s.workspacePath)
   const activeFilePath = useWorkbenchStore(s => s.activeFilePath)
   // 仅在打开导出弹窗时订阅正文，避免编辑期每 250ms 写回触发整个旁注组件重渲染
   const activeFileContent = useWorkbenchStore(s => (showExportModal ? s.activeFileContent : ''))
-  const saveActiveFile = useWorkbenchStore(s => s.saveActiveFile)
   const showMarginNotes = useWorkbenchStore(s => s.showMarginNotes)
   const toggleMarginNotes = useWorkbenchStore(s => s.toggleMarginNotes)
 
@@ -125,6 +167,22 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
   const handleToggleMarginNotes = useCallback((): void => {
     toggleMarginNotes()
   }, [toggleMarginNotes])
+
+  // —— 标注锚点 DOM 查询（Decoration 渲染 span，替代原版 MarkNode 子节点扫描） ——
+  // 单条标注在正文里可能跨多个 span（行内格式边界/折叠区切分），取第一个未折叠隐藏者，
+  // 语义对齐原版「取首个非 fold-hidden 子节点 DOM」。
+  const findAnnotationDom = useCallback(
+    (id: string): HTMLElement | null => {
+      const stage = stageRef.current
+      if (!stage) return null
+      const spans = stage.querySelectorAll<HTMLElement>(`[data-annotation-id="${CSS.escape(id)}"]`)
+      for (const span of spans) {
+        if (!isElementFoldHidden(span)) return span
+      }
+      return null
+    },
+    [stageRef]
+  )
 
   // 正文固定居中，旁注只使用右侧留白；留白不足时退出布局，避免挤压正文。
   useEffect(() => {
@@ -324,30 +382,13 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
       return
     }
 
-    // 单遍遍历 MarkNode 建立 id -> 首个正文 DOM 映射，将 O(M×AST) 降为 O(AST+M)
-    const markDomById = new Map<string, HTMLElement>()
-    editor.getEditorState().read(() => {
-      for (const mark of allMarks()) {
-        const ids = mark.getIDs()
-        if (!ids.length) continue
-        let dom: HTMLElement | null = null
-        for (const child of mark.getChildren()) {
-          const el = editor.getElementByKey(child.getKey())
-          if (el && !isElementFoldHidden(el as HTMLElement)) {
-            dom = el as HTMLElement
-            break
-          }
-        }
-        if (!dom) continue
-        for (const id of ids) {
-          if (id && !markDomById.has(id)) {
-            markDomById.set(id, dom)
-          }
-        }
-      }
-    })
+    // 单遍查询 Decoration span 建立 id -> 首个未折叠正文 DOM 映射（对照原版 MarkNode 单遍扫描，
+    // O(M×AST) → O(spans+M)；span 数量 ≤ 标注数×行内分片数，通常远小于 AST 规模）
+    const stage = stageRef.current
+    const spans = stage.querySelectorAll<HTMLElement>('[data-annotation-id]')
+    const markDomById = collectAnnotationDomMap(spans)
 
-    const stageRect = stageRef.current.getBoundingClientRect()
+    const stageRect = stage.getBoundingClientRect()
     const headerOffset = 44
     const itemsWithDesired = allNotes.map(item => {
       const dom = markDomById.get(item.id) ?? null
@@ -396,7 +437,7 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
       }
       return nextPositions
     })
-  }, [allNotes, compactMode, editor, showMarginNotes, stageRef, unresolvedPanelHeight])
+  }, [allNotes, stageRef, unresolvedPanelHeight])
 
   // 面板高度会随“清理未解决”展开和未解决条目增减变化，用 ResizeObserver 跟随。
   useLayoutEffect(() => {
@@ -426,39 +467,78 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
         computeLayout()
       })
     }
-    const unregister = editor.registerUpdateListener(({ dirtyElements, dirtyLeaves }) => {
+    // tiptap transaction 事件覆盖每笔事务（含 meta-only 批注投影事务——对照原版
+    // registerUpdateListener 对 annotation-sync 更新同样响应；BN onChange 只在
+    // docChanged 时触发，会漏掉纯投影落地后的重测）。
+    // PM dispatchTransaction 同步应用装饰后再发事件，rAF 重测语义不变。
+    const tiptapEmitter = editor._tiptapEditor as unknown as {
+      on: (event: 'transaction', cb: () => void) => void
+      off: (event: 'transaction', cb: () => void) => void
+    }
+    const onTransaction = (): void => {
       if (allNotes.length === 0) return
-      if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return
-      // 标注投影走 annotation-sync 更新，MarkNode 落到 DOM 后才能测到位置；
-      // 统一在下一帧重算，避免停留在"找不到锚点"的旧状态。
       scheduleLayout()
-    })
+    }
+    tiptapEmitter.on('transaction', onTransaction)
     window.addEventListener('resize', scheduleLayout)
     window.addEventListener(WORKBENCH_HEADING_FOLD_CHANGED_EVENT, scheduleLayout)
     return () => {
       if (rafId) cancelAnimationFrame(rafId)
-      unregister()
+      tiptapEmitter.off('transaction', onTransaction)
       window.removeEventListener('resize', scheduleLayout)
       window.removeEventListener(WORKBENCH_HEADING_FOLD_CHANGED_EVENT, scheduleLayout)
     }
   }, [allNotes.length, computeLayout, editor])
 
+  /** 标注当前覆盖的首个块 key（折叠展开定位用）；解析失败返回 null */
+  const blockKeyOfAnnotation = useCallback(
+    (id: string): string | null => {
+      const annotation = [...documentAnnotations, ...sourceAnnotations].find(item => item.id === id)
+      if (!annotation) return null
+      try {
+        const pmDoc = (editor._tiptapEditor as unknown as { state: { doc: PmDocLike } }).state.doc
+        const model = buildAnnotationTextModel(pmDoc)
+        const [result] = resolveAnnotationsOnModel([annotation], model, {
+          trackers: bridge?.trackerSnapshot() ?? new Map()
+        })
+        if (!result || result.textStart === undefined) return null
+        const block = model.blocks.find(
+          info =>
+            info.annotatable &&
+            info.textStart >= 0 &&
+            result.textStart! >= info.textStart &&
+            result.textStart! < info.textStart + Math.max(info.textLength, 1)
+        )
+        return block?.key ?? null
+      } catch {
+        return null
+      }
+    },
+    [editor, bridge, documentAnnotations, sourceAnnotations]
+  )
+
   const handleSelectNote = (id: string): void => {
     setSelected(id)
-    const markKey = editor.getEditorState().read(() => {
-      const mark = allMarks().find(item => item.hasID(id))
-      return mark?.getKey() ?? null
-    })
-    if (markKey) {
-      editor.dispatchCommand(WORKBENCH_REVEAL_NODE_COMMAND, markKey)
+    // 折叠展开（对照原版 WORKBENCH_REVEAL_NODE_COMMAND）：先展开折叠祖先，
+    // 隐藏 span 在下一帧变为可见后再滚动定位
+    const blockKey = blockKeyOfAnnotation(id)
+    if (blockKey && foldAdapter) {
+      foldAdapter.revealBlock(blockKey)
     }
-    const dom = findMarkDom(editor, id)
-    if (dom) {
-      try {
-        dom.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      } catch {
-        // ignore
+    const scrollToDom = (): void => {
+      const dom = findAnnotationDom(id)
+      if (dom) {
+        try {
+          dom.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        } catch {
+          // ignore
+        }
       }
+    }
+    if (blockKey && foldAdapter) {
+      requestAnimationFrame(scrollToDom)
+    } else {
+      scrollToDom()
     }
   }
 
@@ -476,53 +556,18 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
   const handleSaveComment = async (id: string, text: string): Promise<void> => {
     const annotation = allNotes.find(item => item.id === id)
     if (!annotation) return
-    const nextComment = text.trim()
-    const next: Annotation = { ...annotation, comment: nextComment, updatedAt: Date.now() }
-    upsertLocal(next)
+    if (!bridge) {
+      window.alert('批注桥未就绪，标注未保存')
+      return
+    }
+    // 乐观回写与关闭编辑态（对照原版）；失败时恢复编辑态，bridge 已回填服务端/磁盘态
+    upsertLocal({ ...annotation, comment: text.trim(), updatedAt: Date.now() })
     setEditingId(null)
-
-    if (next.scope === 'document') {
-      if (workspacePath && activeFilePath) {
-        const saved = await saveActiveFile()
-        if (!saved.saved) {
-          upsertLocal(annotation)
-          setEditingId(id)
-          window.alert(saved.reason === 'oversized' ? '文档过大，标注未保存' : '正文未保存，标注未写入')
-          return
-        }
-        const result = await window.api.annotations.updateDocumentComment(
-          workspacePath,
-          activeFilePath,
-          next.id,
-          next.comment,
-          annotation.updatedAt
-        )
-        if (!result.success) {
-          upsertLocal(annotation)
-          setEditingId(id)
-          window.alert(result.error || '标注保存失败')
-          return
-        }
-        upsertLocal(result.data ?? next)
-      }
-    } else if (next.source) {
-      const result = await window.api.annotations.updateSourceComment(
-        next.source.key,
-        next.id,
-        next.comment,
-        annotation.updatedAt
-      )
-      if (!result.success) {
-        upsertLocal(annotation)
-        setEditingId(id)
-        window.alert(result.error || '标注保存失败')
-        return
-      }
-      upsertLocal(result.data ?? next)
-    } else {
+    const result = await bridge.saveComment(id, text, 'edit')
+    if (!result.saved) {
       upsertLocal(annotation)
       setEditingId(id)
-      window.alert('原文标注缺少来源信息')
+      window.alert(result.error || '标注保存失败')
     }
   }
 
@@ -533,20 +578,15 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
     if (item.scope === 'source' && !window.confirm('删除原文标注会删除所有工作区里的原文高亮。')) return
     setBusyId(item.id)
     try {
-      let result: { success: boolean; error?: string } = { success: true }
-      if (item.scope === 'document') {
-        if (workspacePath && activeFilePath) {
-          result = await window.api.annotations.deleteDocument(workspacePath, activeFilePath, item.id)
-        }
-      } else if (item.source) {
-        result = await window.api.annotations.deleteSource(item.source.key, item.id)
-      }
-      if (!result.success) {
-        window.alert(result.error || '删除标注失败')
+      if (!bridge) {
+        window.alert('批注桥未就绪，删除未执行')
         return
       }
-      removeLocal(item.id)
-      removeMarkById(editor, item.id)
+      const ok = await bridge.deleteAnnotation(item.id)
+      if (!ok) {
+        // bridge 已通过 hint 反馈失败原因（对照原版 alert 的用户可见性）
+        return
+      }
       if (editingId === item.id) {
         setEditingId(null)
       }
@@ -578,8 +618,8 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
           id
         )
         if (result.success) {
+          // 投影由 bridge 的 store 订阅自动回收（对照原版 removeMarkById 的视觉结果）
           removeLocal(id)
-          removeMarkById(editor, id)
         } else {
           failed.push(id)
         }
@@ -604,7 +644,7 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
         : allNotes[0]?.id
     if (!targetId) return
 
-    const dom = findMarkDom(editor, targetId)
+    const dom = findAnnotationDom(targetId)
     if (!dom) return
     try {
       dom.scrollIntoView({ block: 'center' })
@@ -624,7 +664,7 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
         })
       )
     })
-  }, [allNotes, editor, selectedId])
+  }, [allNotes, findAnnotationDom, selectedId])
 
   const anchorTrigger = (
     <div className="flex items-center gap-1 h-9 rounded-lg border border-black/10 bg-white/95 dark:bg-gray-800/95 dark:border-white/10 shadow-sm pl-1.5 pr-1 select-none">
@@ -750,10 +790,10 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
                 <div className="mt-1 flex gap-2">
                   <button
                     type="button"
-                    disabled={busyId === item.id}
+                    disabled={busyId === item.id || !bridge}
                     // 重新定位读取的是正文当前选区；按下按钮不能把焦点从编辑器抢走。
                     onMouseDown={event => event.preventDefault()}
-                    onClick={() => editor.dispatchCommand(WORKBENCH_REANCHOR_COMMAND, item.id)}
+                    onClick={() => void bridge?.reanchorFromSelection(item.id)}
                     className="rounded px-1.5 py-0.5 text-caption text-primary hover:bg-primary/10 disabled:opacity-40"
                   >
                     重新定位
@@ -805,7 +845,9 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
                   </button>
                   <button
                     type="button"
-                    onClick={() => window.dispatchEvent(new Event('workbench:markdown-imported'))}
+                    // 对照原版派发 workbench:markdown-imported 触发全量重投影；
+                    // 新内核等价物为 bridge.notifyDocumentReplaced（强制重建投影与解析状态）
+                    onClick={() => bridge?.notifyDocumentReplaced()}
                     className="rounded px-1.5 py-0.5 text-caption text-text-secondary hover:bg-black/5 dark:hover:bg-white/10"
                   >
                     刷新投影
@@ -831,6 +873,7 @@ export default function WorkbenchMarginNotes({ stageRef }: Props): JSX.Element |
       open={showExportModal}
       onClose={() => setShowExportModal(false)}
       editor={editor}
+      bridge={bridge}
       workspaceRoot={workspacePath}
       anchoredAnnotations={anchoredDocumentNotes}
       sourceCount={sourceAnnotations.length}
