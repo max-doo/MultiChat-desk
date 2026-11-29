@@ -23,6 +23,7 @@ import { getBundledSkillsRoot } from './bundledSkills'
 import { getBundledNodeHostExe, getCliBundlePath } from './agentRuntimeEnv'
 import { excludedShellTools, shellEnvironmentPrompt, shellToolForPlatform, shellToolModifiers } from './shell'
 import { createWebSearchTool } from './webSearchTool'
+import { createWebFetchTool } from './webFetchTool'
 import { createImageGenTool } from './imageGenTool'
 import { ShellTool } from './ShellTool'
 import { CustomGatewayProvider, MAGPIE_PROVIDER, classifyGatewayFetchError } from './customGatewayProvider'
@@ -2648,7 +2649,7 @@ export class AgentSessionService {
       settingsManager: (await this.getPi()).SettingsManager.create(resolvedCwd, this.agentDir),
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
-      customTools: [await createWebSearchTool(), await createImageGenTool(resolvedCwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(resolvedCwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
     })
 
     this.wireSession(sessionId, session, resolvedCwd, this.resolvePermissionMode(sessionId, options?.ownerId))
@@ -2733,7 +2734,7 @@ export class AgentSessionService {
       settingsManager: (await this.getPi()).SettingsManager.create(cwd, this.agentDir),
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
-      customTools: [await createWebSearchTool(), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
     })
 
     const entry = this.wireSession(sessionId, session, cwd, this.resolvePermissionMode(sessionId, options?.ownerId))
@@ -3588,7 +3589,7 @@ export class AgentSessionService {
       settingsManager: (await this.getPi()).SettingsManager.create(cwd, this.agentDir),
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
-      customTools: [await createWebSearchTool(), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
     })
 
     const forkedEntry = this.wireSession(newSessionId, forkedSession, cwd, active.permissionMode)

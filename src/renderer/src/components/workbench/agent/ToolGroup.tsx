@@ -148,8 +148,8 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
 
   const inlineArg = useMemo(() => {
     if (typeof part.args !== 'object' || part.args === null) return ''
-    const obj = part.args as { query?: string; prompt?: string; pattern?: string }
-    return obj.query || obj.prompt || obj.pattern || ''
+    const obj = part.args as { query?: string; prompt?: string; pattern?: string; url?: string }
+    return obj.query || obj.prompt || obj.pattern || obj.url || ''
   }, [part.args])
 
   const writeDiff = useMemo(() => {
@@ -257,6 +257,18 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <AppIcon name="image" size={14} className="text-violet-600 dark:text-violet-400 shrink-0" />
           <span className="text-body text-slate-800 dark:text-gray-200 font-medium shrink-0">生成图片</span>
+          {inlineArg && (
+            <span className="text-body text-slate-600 dark:text-gray-400 truncate">{inlineArg}</span>
+          )}
+        </div>
+      )
+    }
+
+    if (toolName === 'web_fetch') {
+      return (
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <AppIcon name="travel_explore" size={14} className="text-cyan-600 dark:text-cyan-400 shrink-0" />
+          <span className="text-body text-slate-800 dark:text-gray-200 font-medium shrink-0">抓取网页</span>
           {inlineArg && (
             <span className="text-body text-slate-600 dark:text-gray-400 truncate">{inlineArg}</span>
           )}
