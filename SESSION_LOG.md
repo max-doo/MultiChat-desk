@@ -2,6 +2,20 @@
 
 ## 2026-11-29
 
+### 23:45 | Codex
+
+- done: 合并 main(13提交：导图文件库/free工作台/agent工具系)进入codex/tiptap-migration：3冲突解决(INDEX/KNOWLEDGE并集、SESSION_LOG按时间戳归并89条)+语义审查无断层+验证链全过(vitest960/tsc-web/build)
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+  - `package.json`
+  - `pnpm-lock.yaml`
+  - `src/main/services/workbenchService.ts`
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+- lesson: 合并 verification：contextCompression引用未声明pi-ai依赖与node-pty缺Spectre库均为分叉点既有问题——判定既有vs合并引入的标准动作是git cat-file/diff回溯分叉点，不就地修复
+
 ### 23:20 | Codex
 
 - done: MarginNotes旁注栏12/12与GitGutter6/6扫尾验收全PASS——迁移验收链无死角闭环；清单文档补记扫尾结论
