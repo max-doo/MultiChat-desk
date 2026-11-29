@@ -82,6 +82,28 @@ pnpm run build
 pnpm run preview
 ```
 
+### 并行开发实例
+
+多条工作线（多个 AI session、多个分支）同时需要 `pnpm run dev` 时，用实例 ID 区分：
+
+```bash
+pnpm run dev            # 默认实例（原有行为，单实例）
+pnpm run dev:instance a # 实例 a
+pnpm run dev:instance b # 实例 b，可与 a 并存
+```
+
+实例 ID 决定三项隔离（实现见 `src/main/instanceContext.ts`）：
+
+- **数据目录**：`userData` 重定向到 `<userData>/instance-<id>`，登录态、配置、历史完全隔离。每个实例的 AI 平台需要单独登录。
+- **守护进程管道**：`multichat-daemon-<id>`，CLI 任务不会串台。对实例发 CLI 任务：`$env:MULTICHAT_INSTANCE='a'` 后执行 `multichat` 命令。
+- **CDP 调试端口**：按实例 ID 哈希派生 9300-9799 区间的稳定端口（启动日志有输出），`MULTICHAT_DEBUG_PORT` 环境变量可显式覆盖。
+
+注意事项：
+
+- 单实例锁仍然生效，但粒度是"同一实例 ID"：重复启动相同 ID 会聚焦已有窗口而不是双开，这同时防止了 Chromium profile 数据竞争。
+- 全局快捷键是机器级资源，后到实例注册冲突的快捷键会失败（日志可见）；划词输入钩子同理。并行调试时建议只在一个实例开启这些功能。
+- 生产打包版忽略 `MULTICHAT_INSTANCE`，安装版双击启动仍严格单实例。
+
 ### Windows 打包命令
 
 | 命令 | 说明 | 输出 | 耗时 |

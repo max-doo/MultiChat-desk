@@ -2,11 +2,20 @@ import net from 'net'
 import os from 'os'
 import path from 'path'
 import fs from 'fs'
+import { normalizeInstanceId } from '../shared/utils/instanceId'
 
-export const PIPE_PATH =
-  process.platform === 'win32'
-    ? '\\\\.\\pipe\\multichat-daemon'
-    : path.join(os.tmpdir(), `multichat-daemon-${process.getuid?.() ?? 'user'}.sock`)
+/**
+ * 守护进程 IPC 端点。MULTICHAT_INSTANCE 指定目标实例时管道加对应后缀，
+ * 与主进程 instanceContext.getDaemonPipePath() 的派生规则保持一致。
+ */
+export function getPipePath(): string {
+  const instanceId = normalizeInstanceId(process.env.MULTICHAT_INSTANCE)
+  const suffix = instanceId ? `-${instanceId}` : ''
+  if (process.platform === 'win32') {
+    return `\\\\.\\pipe\\multichat-daemon${suffix}`
+  }
+  return path.join(os.tmpdir(), `multichat-daemon-${process.getuid?.() ?? 'user'}${suffix}.sock`)
+}
 
 /**
  * daemon.token 由主进程写入 getDataPath()/daemon.token。
@@ -33,6 +42,13 @@ function daemonTokenCandidates(): string[] {
   }
   const exeDir = path.dirname(process.execPath)
   dirs.push(path.join(exeDir, 'resources', 'data'), path.join(exeDir, 'data'))
+  // 并行开发实例的数据根位于 <appData>/instance-<id>，仅在显式声明实例时探测，
+  // 避免默认 CLI 误读其他实例的 token 后打在错误的实例上。
+  const instanceId = normalizeInstanceId(process.env.MULTICHAT_INSTANCE)
+  if (instanceId) {
+    const instanced = [...dirs].map(dir => path.join(dir, `instance-${instanceId}`))
+    return instanced.concat(dirs).map(dir => path.join(dir, 'daemon.token'))
+  }
   return dirs.map(dir => path.join(dir, 'daemon.token'))
 }
 
@@ -66,7 +82,7 @@ export function sendDaemonRequest<T = unknown>(
     if (token) {
       requestWithToken.token = token
     }
-    const socket = net.connect(PIPE_PATH)
+    const socket = net.connect(getPipePath())
     let buffer = ''
     let resolved = false
 

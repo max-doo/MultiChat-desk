@@ -30,6 +30,7 @@ import {
 import { initWorkbenchDownloadService } from './services/workbenchDownloadService'
 import { initWebviewMemoryMonitor, stopWebviewMemoryMonitor } from './services/webviewMemoryMonitor'
 import { initAgentRuntimeEnv } from './services/agentRuntimeEnv'
+import { applyInstanceUserDataDir, getInstanceId, getDebugPort } from './instanceContext'
 import { pathToFileURL } from 'url'
 import {
   buildWorkbenchHtmlEditDocument,
@@ -138,6 +139,10 @@ async function cleanupTempUploadDirs(): Promise<void> {
   }
 }
 
+// 并行开发实例：声明 MULTICHAT_INSTANCE 时先把 userData 重定向到 instance-<id>，
+// 单实例锁按 userData 粒度生效，重定向后不同实例 ID 互不阻塞、相同 ID 仍聚焦已有窗口。
+applyInstanceUserDataDir()
+
 const gotTheLock = app.requestSingleInstanceLock()
 
 if (!gotTheLock) {
@@ -187,8 +192,10 @@ if (!gotTheLock) {
   app.commandLine.appendSwitch('disable-quic')
   // 开发态暴露 CDP 端口，便于直接检查 webview 内真实 DOM（注入按钮排障）
   if (!app.isPackaged) {
-    const debugPort = process.env.MULTICHAT_DEBUG_PORT || '9223'
-    app.commandLine.appendSwitch('remote-debugging-port', debugPort)
+    // 实例化运行时端口按实例 ID 哈希派生，避免并行实例争抢 9223
+    const debugPort = getDebugPort()
+    console.log('[Main] CDP 调试端口:', debugPort, getInstanceId() ? `(实例 ${getInstanceId()})` : '')
+    app.commandLine.appendSwitch('remote-debugging-port', String(debugPort))
     app.commandLine.appendSwitch('remote-allow-origins', `http://127.0.0.1:${debugPort}`)
   }
 

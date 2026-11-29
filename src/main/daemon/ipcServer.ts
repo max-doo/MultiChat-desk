@@ -12,11 +12,7 @@ import {
   type AgentTaskSubmitRequest,
   type AgentTaskView
 } from '../../shared/types/agentTask'
-
-const PIPE_PATH =
-  process.platform === 'win32'
-    ? '\\\\.\\pipe\\multichat-daemon'
-    : path.join(os.tmpdir(), `multichat-daemon-${process.getuid?.() ?? 'user'}.sock`)
+import { getDaemonPipePath } from '../instanceContext'
 
 interface DaemonRequest {
   action?: string
@@ -283,8 +279,8 @@ export function startDaemonServer(dataPath?: string): void {
 
   if (process.platform !== 'win32') {
     try {
-      if (fs.existsSync(PIPE_PATH)) {
-        fs.unlinkSync(PIPE_PATH)
+      if (fs.existsSync(getDaemonPipePath())) {
+        fs.unlinkSync(getDaemonPipePath())
       }
     } catch (err) {
       console.warn('[Daemon] 清理旧 Socket 文件失败:', err)
@@ -345,16 +341,16 @@ export function startDaemonServer(dataPath?: string): void {
     console.error('[Daemon] 服务端监听发生错误:', err.message)
   })
 
-  server.listen(PIPE_PATH, () => {
+  server.listen(getDaemonPipePath(), () => {
     if (process.platform !== 'win32') {
       try {
-        fs.chmodSync(PIPE_PATH, 0o600)
+        fs.chmodSync(getDaemonPipePath(), 0o600)
         fs.chmodSync(tokenPath, 0o600)
       } catch (err) {
         console.warn('[Daemon] 无法收紧 Socket/Token 权限:', err)
       }
     }
-    console.log(`[Daemon] 守护进程已启动，正在监听: ${PIPE_PATH}`)
+    console.log(`[Daemon] 守护进程已启动，正在监听: ${getDaemonPipePath()}`)
   })
 }
 
@@ -376,8 +372,8 @@ export function stopDaemonServer(): void {
     console.log('[Daemon] 守护进程已停止')
     if (process.platform !== 'win32') {
       try {
-        if (fs.existsSync(PIPE_PATH)) {
-          fs.unlinkSync(PIPE_PATH)
+        if (fs.existsSync(getDaemonPipePath())) {
+          fs.unlinkSync(getDaemonPipePath())
         }
       } catch (err) {
         console.warn('[Daemon] 停止时清理 Socket 文件失败:', err)

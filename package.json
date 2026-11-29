@@ -9,6 +9,7 @@
     "lint": "eslint src --ext .ts,.tsx --report-unused-disable-directives",
     "lint:fix": "eslint src --ext .ts,.tsx --fix",
     "dev": "electron-vite dev",
+    "dev:instance": "node scripts/dev-instance.mjs",
     "build:cli": "esbuild src/cli/index.ts --bundle --platform=node --target=node18 --outfile=out/cli/index.js",
     "build": "node scripts/prepare-runtime.mjs && pnpm run build:cli && electron-vite build",
     "preview": "electron-vite preview",
