@@ -253,7 +253,9 @@ function MainApp(): JSX.Element {
       const store = useWorkbenchStore.getState()
       store.flushMarkdownSync()
       const { htmlVisualEditing, htmlEditLeaveGuard, flushDocumentAnnotations } = store
-      if (!htmlVisualEditing) {
+      // docx 编辑会话只注册 leaveGuard（不置 htmlVisualEditing）：
+      // 两者任一存在都必须走用户裁决，不能静默写盘或跳过确认。
+      if (!htmlVisualEditing && !htmlEditLeaveGuard) {
         const annotationFlush = await flushDocumentAnnotations()
         await historyFlush
         if (!annotationFlush.saved) {
@@ -311,6 +313,12 @@ function MainApp(): JSX.Element {
         return
       }
       if (!store.htmlVisualEditing && useWorkbenchStore.getState().isDirty) {
+        // docx 编辑会话（注册了 leaveGuard）：窗口关闭只是隐藏到托盘，内容并不丢失，
+        // 不落盘——保存与否留给用户在退出/切换时的守卫裁决，避免绕过用户意志的静默写盘。
+        if (store.htmlEditLeaveGuard) {
+          respondWindowClose(true)
+          return
+        }
         const saved = await useWorkbenchStore.getState().saveActiveFile()
         respondWindowClose(saved.saved)
         return

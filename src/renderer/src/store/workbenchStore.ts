@@ -1651,7 +1651,7 @@ async function reconcileActiveFileWithTree(
 
   closePaneWorkspace: async () => {
     if (isLegacy) return false
-    if (get().htmlVisualEditing) {
+    if (get().htmlVisualEditing || get().htmlEditLeaveGuard) {
       const leaveGuard = get().htmlEditLeaveGuard
       if (!leaveGuard) {
         set({ error: '可视化编辑尚未就绪，无法关闭工作区' })
@@ -1760,7 +1760,7 @@ async function reconcileActiveFileWithTree(
   },
 
   setWorkspaceFolder: async (dirPath: string, dirName?: string) => {
-    if (get().htmlVisualEditing) {
+    if (get().htmlVisualEditing || get().htmlEditLeaveGuard) {
       const leaveGuard = get().htmlEditLeaveGuard
       if (!leaveGuard) {
         set({ error: '可视化编辑尚未就绪，无法切换工作区' })
@@ -1899,7 +1899,7 @@ async function reconcileActiveFileWithTree(
     // 旧三栏语义（legacy owner + 回落默认工作区）只对 legacy pane 生效；
     // 自由工作台文件面板「关闭 vault」走 closePaneWorkspace。
     if (!isLegacy) return
-    if (get().htmlVisualEditing) {
+    if (get().htmlVisualEditing || get().htmlEditLeaveGuard) {
       const leaveGuard = get().htmlEditLeaveGuard
       if (!leaveGuard) {
         set({ error: '可视化编辑尚未就绪，无法关闭工作区' })
@@ -2106,7 +2106,7 @@ async function reconcileActiveFileWithTree(
     // 离开当前文件前确保可视化编辑确认、防抖同步、标注落盘与自动保存完成
     if (activeFilePath) {
       // 可视化编辑的未保存内容必须先由用户决定保存或放弃，不能静默刷盘。
-      if (get().htmlVisualEditing) {
+      if (get().htmlVisualEditing || get().htmlEditLeaveGuard) {
         const leaveGuard = get().htmlEditLeaveGuard
         if (!leaveGuard) {
           set({ error: '可视化编辑尚未就绪，无法切换文件' })
@@ -2253,7 +2253,7 @@ async function reconcileActiveFileWithTree(
     const { workspacePath, activeFilePath } = get()
     if (!workspacePath) return
     if (activeFilePath) {
-      if (get().htmlVisualEditing) {
+      if (get().htmlVisualEditing || get().htmlEditLeaveGuard) {
         const leaveGuard = get().htmlEditLeaveGuard
         if (!leaveGuard) {
           set({ error: '可视化编辑尚未就绪，无法新建标签页' })
@@ -2325,7 +2325,7 @@ async function reconcileActiveFileWithTree(
     if (activeTabPath === tabPath) return true
 
     if (activeFilePath) {
-      if (get().htmlVisualEditing) {
+      if (get().htmlVisualEditing || get().htmlEditLeaveGuard) {
         const leaveGuard = get().htmlEditLeaveGuard
         if (!leaveGuard) {
           set({ error: '可视化编辑尚未就绪，无法切换标签页' })
@@ -2455,7 +2455,7 @@ async function reconcileActiveFileWithTree(
       if (!options?.force && get().saveStatus === 'conflict') {
         return 'needs-confirm'
       }
-      if (get().htmlVisualEditing) {
+      if (get().htmlVisualEditing || get().htmlEditLeaveGuard) {
         const leaveGuard = get().htmlEditLeaveGuard
         if (!leaveGuard) {
           set({ error: '可视化编辑尚未就绪，无法关闭标签页' })
@@ -3003,7 +3003,7 @@ async function reconcileActiveFileWithTree(
 
     if (hitsActive) {
       // 可视化编辑的未保存改动先交由用户决定保存或放弃，避免重命名重建预览后静默丢失
-      if (get().htmlVisualEditing) {
+      if (get().htmlVisualEditing || get().htmlEditLeaveGuard) {
         const leaveGuard = get().htmlEditLeaveGuard
         if (!leaveGuard) {
           set({ error: '可视化编辑尚未就绪，无法重命名当前文件' })

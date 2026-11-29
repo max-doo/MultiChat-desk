@@ -1,11 +1,12 @@
 /**
- * .docx 文档容器：预览/编辑双 tab + 保存链 + 离开守卫 + 冲突裁决（impl-plan 第 7 节）。
+ * .docx 文档容器：预览/编辑双 tab + 保存链 + 离开守卫 + 冲突裁决（字节契约版）。
  *
- * - 探针：挂载时一次 officeedit:open（parse+特征探测合一）；editable=false 编辑 tab 不出现；
- * - 双 tab：编辑会话一旦建立保活隐藏（撤销栈/光标状态保留），预览切换回时若期间有落盘则重建；
- * - 保存：officeEditSaveHandler 接管 store saveActiveFile 的字节分叉（7.2 节）；
- * - 离开守卫：复用 HtmlEditLeaveDialog 三态语义（保存并退出/放弃/取消）；
- * - 冲突：二进制简化裁决（7.5 节）——保留我的（强制写）/重载磁盘版（重建会话）/系统查看。
+ * 新架构（genoffice TipTap 深移植）：
+ * - 编辑内核为 vendored genoffice TipTap 全量编辑器（GenOfficeEditorShell），
+ *   parse/装配（saveDocx 往返保真）全在渲染层完成；
+ * - officeedit:open 只取字节+mtime 基线（不再预解析），officeedit:write 带 baseMtime 冲突检测；
+ * - 编辑会话保活跨 tab：撤销栈/光标状态保留；预览切换回时若期间有落盘则重建；
+ * - 离开守卫复用 HtmlEditLeaveDialog 三态语义；冲突为二进制简化裁决。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useWorkbenchStore } from '../../../store/workbenchStore'
@@ -14,15 +15,22 @@ import { AppIcon } from '../../icons/AppIcon'
 import Modal from '../../ui/Modal'
 import WorkbenchDocxPreview from '../WorkbenchDocxPreview'
 import WorkbenchHtmlEditLeaveDialog from '../WorkbenchHtmlEditLeaveDialog'
-import { WorkbenchDocxEditor, type WorkbenchDocxEditorHandle } from './WorkbenchDocxEditor'
-import type {
-  OfficeEditModel,
-  OfficeEditSaveResult,
-  OfficeEditConflictInfo
-} from '../../../../../shared/types/officeEdit'
+import {
+  GenOfficeEditorShell,
+  type GenOfficeEditorShellHandle,
+  type GenOfficeShellSaveOutcome,
+} from './genoffice/GenOfficeEditorShell'
 import type { HtmlEditLeaveDecision } from '../../../store/workbenchStore'
 
 type ViewMode = 'preview' | 'edit'
+
+interface OpenedFile {
+  bytes: Uint8Array
+  mtime: number
+  hash: string
+  fileName: string
+  encrypted: boolean
+}
 
 function formatMtime(mtime: number): string {
   const date = new Date(mtime)
@@ -48,60 +56,64 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
   const wbStoreApi = useWorkbenchPaneStoreApi()
 
   const [viewMode, setViewMode] = useState<ViewMode>('preview')
-  const [editSession, setEditSession] = useState<{ sessionId: string; model: OfficeEditModel } | null>(null)
+  const [opened, setOpened] = useState<OpenedFile | null>(null)
   const [editorMounted, setEditorMounted] = useState(false)
   const [previewEpoch, setPreviewEpoch] = useState(0)
   const [appliedEpoch, setAppliedEpoch] = useState(0)
-  const [conflict, setConflict] = useState<OfficeEditConflictInfo | null>(null)
+  const [conflict, setConflict] = useState<{ diskMtime: number; diskSize: number; baseMtime: number } | null>(null)
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false)
   const [leaveBusy, setLeaveBusy] = useState(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [encryptedNotice, setEncryptedNotice] = useState(false)
 
-  const editorRef = useRef<WorkbenchDocxEditorHandle | null>(null)
+  const editorRef = useRef<GenOfficeEditorShellHandle | null>(null)
   const leaveRequestRef = useRef<{
     promise: Promise<HtmlEditLeaveDecision>
     resolve: (decision: HtmlEditLeaveDecision) => void
   } | null>(null)
-  const sessionIdRef = useRef<string | null>(null)
   const reopenSerialRef = useRef(0)
 
-  // —— 探针：挂载时一次 open（parse+探测合一）。只读租约面板不开编辑入口。 ——
-  useEffect(() => {
-    if (!workspacePath || !activeFilePath || activeFileReadOnly) return
-    let cancelled = false
+  // —— 进入编辑时取字节：officeedit:open 只读字节+mtime 基线（parse 在编辑器内完成）——
+  const openBytes = useCallback(async (): Promise<OpenedFile | null> => {
+    if (!workspacePath || !activeFilePath) return null
+    const res = await window.api.officeEditOpen(workspacePath, activeFilePath)
+    if (!res.success || !res.data) return null
+    return {
+      bytes: res.data.bytes,
+      mtime: res.data.mtime,
+      hash: res.data.hash,
+      fileName: res.data.fileName,
+      encrypted: res.data.encrypted === true,
+    }
+  }, [workspacePath, activeFilePath])
+
+  const enterEdit = useCallback(() => {
+    if (editorMounted) {
+      setViewMode('edit')
+      return
+    }
     const serial = ++reopenSerialRef.current
     void (async () => {
-      try {
-        const res = await window.api.officeEditOpen(workspacePath, activeFilePath)
-        if (cancelled || serial !== reopenSerialRef.current) {
-          // 陈旧探针的会话立即归还（竞态防守：组件已换文件/卸载/重建）
-          if (res.success && res.data?.sessionId) {
-            void window.api.officeEditClose(workspacePath, res.data.sessionId)
-          }
-          return
-        }
-        if (!res.success || !res.data) return
-        if (res.data.editable && res.data.sessionId && res.data.model) {
-          sessionIdRef.current = res.data.sessionId
-          setEditSession({ sessionId: res.data.sessionId, model: res.data.model })
-        }
-      } catch (err) {
-        console.warn('[docx] probe failed:', err)
+      const file = await openBytes()
+      if (!file || serial !== reopenSerialRef.current) return
+      // 加密 OOXML（密码保护的 docx）是 CFB 容器而非 zip，解析/回写双向都走不通——
+      // 不进入编辑（上游语义：不静默落成无路径空白文档让编辑内容丢失）
+      if (file.encrypted) {
+        setEncryptedNotice(true)
+        return
       }
+      setEncryptedNotice(false)
+      setOpened(file)
+      setEditorMounted(true)
+      setViewMode('edit')
     })()
-    return () => {
-      cancelled = true
-    }
-  }, [workspacePath, activeFilePath, activeFileReadOnly])
+  }, [editorMounted, openBytes])
 
-  // —— 会话生命周期：卸载/换文件时归还字节与解析产物 ——
+  // —— 会话生命周期：卸载/换文件时清基线 ——
   useEffect(() => {
     return () => {
-      const sessionId = sessionIdRef.current
-      const root = workspacePath
-      sessionIdRef.current = null
-      if (root && sessionId) {
-        void window.api.officeEditClose(root, sessionId)
+      if (workspacePath && activeFilePath) {
+        void window.api.officeEditClose(workspacePath, activeFilePath)
       }
     }
   }, [workspacePath, activeFilePath])
@@ -117,42 +129,46 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
   }, [viewMode, docxBackgroundTheme, wbStoreApi])
 
   // —— 保存结果回流：成功后预览标记过期；冲突弹裁决 ——
-  const handleSaveResult = useCallback((result: OfficeEditSaveResult) => {
-    if (result.status === 'saved') {
+  const handleSaveOutcome = useCallback((outcome: GenOfficeShellSaveOutcome) => {
+    if (outcome.saved) {
       setSaveState('saved')
       setConflict(null)
       setPreviewEpoch((epoch) => epoch + 1)
       return
     }
-    if (result.status === 'skipped-identical') {
-      setSaveState('saved')
-      setConflict(null)
-      return
-    }
-    if (result.status === 'conflict') {
+    if (outcome.reason === 'conflict' && outcome.conflict) {
       setSaveState('error')
-      setConflict(result.conflict)
+      const baseMtime = opened?.mtime ?? outcome.conflict.diskMtime
+      setConflict({ ...outcome.conflict, baseMtime })
       return
     }
     setSaveState('error')
-  }, [])
+  }, [opened])
 
   // —— store 保存链字节分叉：Ctrl+S / 关闭守卫 / 自动触发的保存全部落此 ——
   useEffect(() => {
     if (!editorMounted) return
     const store = wbStoreApi.getState()
-    store.setOfficeEditSaveHandler(async () => {
+    // 实例身份：守卫/保存链是 store 级单槽位共享资源，同路径多实例或文件切换竞态下
+    // 旧实例的 cleanup 不得清除新实例已注册的槽位（见 spec/cdp 验收发现）
+    const handler = async () => {
       const editor = editorRef.current
       if (!editor) return { saved: false, reason: 'error' as const }
       setSaveState('saving')
-      const result = await editor.saveNow(false)
-      const reason = result.reason === 'conflict' ? ('conflict' as const) : ('error' as const)
-      return result.saved ? { saved: true } : { saved: false, reason }
-    })
-    return () => {
-      wbStoreApi.getState().setOfficeEditSaveHandler(null)
+      const outcome = await editor.saveNow(false)
+      handleSaveOutcome(outcome)
+      const reason = outcome.reason === 'conflict' ? ('conflict' as const) : ('error' as const)
+      return outcome.saved ? { saved: true } : { saved: false, reason }
     }
-  }, [editorMounted, wbStoreApi])
+    store.setOfficeEditSaveHandler(handler)
+    return () => {
+      const current = wbStoreApi.getState()
+      // 函数身份比对：仅当槽位仍属本实例时清除
+      if (current.officeEditSaveHandler === handler) {
+        current.setOfficeEditSaveHandler(null)
+      }
+    }
+  }, [editorMounted, wbStoreApi, handleSaveOutcome])
 
   // —— 离开守卫：编辑会话建立即注册（编辑内容跨 tab 保活，守卫不随 tab 切换卸载） ——
   const finishLeaveRequest = useCallback((decision: HtmlEditLeaveDecision) => {
@@ -181,7 +197,10 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
     const store = wbStoreApi.getState()
     store.setHtmlEditLeaveGuard(requestLeaveEdit)
     return () => {
-      wbStoreApi.getState().setHtmlEditLeaveGuard(null)
+      const current = wbStoreApi.getState()
+      if (current.htmlEditLeaveGuard === requestLeaveEdit) {
+        current.setHtmlEditLeaveGuard(null)
+      }
     }
   }, [editorMounted, requestLeaveEdit, wbStoreApi])
 
@@ -197,11 +216,12 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
     if (leaveBusy) return
     setLeaveBusy(true)
     const editor = editorRef.current
-    const result = editor ? await editor.saveNow(false) : { saved: false }
+    const outcome = editor ? await editor.saveNow(false) : { saved: false }
     setLeaveBusy(false)
+    if (editor) handleSaveOutcome(outcome as GenOfficeShellSaveOutcome)
     // 保存失败/冲突时留在编辑态（冲突弹窗/状态提示接管），不放行离开
-    finishLeaveRequest(result.saved ? 'saved' : 'cancelled')
-  }, [finishLeaveRequest, leaveBusy])
+    finishLeaveRequest(outcome.saved ? 'saved' : 'cancelled')
+  }, [finishLeaveRequest, leaveBusy, handleSaveOutcome])
 
   const handleDiscardAndLeave = useCallback(() => {
     editorRef.current?.discardAndReload()
@@ -222,43 +242,30 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
     const editor = editorRef.current
     if (!editor) return
     setSaveState('saving')
-    const result = await editor.saveNow(true)
-    if (!result.saved) setSaveState('error')
-  }, [])
+    const outcome = await editor.saveNow(true)
+    handleSaveOutcome(outcome)
+    if (!outcome.saved) setSaveState('error')
+  }, [handleSaveOutcome])
 
   const handleConflictTakeDisk = useCallback(() => {
     setConflict(null)
-    if (!workspacePath || !editSession) return
-    // 放弃内存改动、重建会话：关闭旧会话后重新 open 解析最新磁盘字节
-    void window.api.officeEditClose(workspacePath, editSession.sessionId)
-    sessionIdRef.current = null
+    // 放弃内存改动、重建会话：重新 open 解析最新磁盘字节
     const serial = ++reopenSerialRef.current
     void (async () => {
-      const res = await window.api.officeEditOpen(workspacePath, activeFilePath ?? '')
-      if (serial !== reopenSerialRef.current) {
-        if (res.success && res.data?.sessionId) {
-          void window.api.officeEditClose(workspacePath, res.data.sessionId)
-        }
-        return
-      }
-      if (res.success && res.data?.editable && res.data.sessionId && res.data.model) {
-        sessionIdRef.current = res.data.sessionId
-        setEditSession({ sessionId: res.data.sessionId, model: res.data.model })
-        setPreviewEpoch((epoch) => epoch + 1)
-        setAppliedEpoch((epoch) => epoch + 1)
-      }
+      const file = await openBytes()
+      if (!file || serial !== reopenSerialRef.current) return
+      editorRef.current?.discardAndReload()
+      setOpened(file)
+      setEditorMounted(false)
+      // 下一拍重新挂载：editor key 依赖 opened 内容身份
+      requestAnimationFrame(() => setEditorMounted(true))
+      setPreviewEpoch((epoch) => epoch + 1)
+      setAppliedEpoch((epoch) => epoch + 1)
     })()
     const store = wbStoreApi.getState()
     store.unmarkActiveFileDirty()
     wbStoreApi.setState({ saveStatus: 'saved' })
-  }, [workspacePath, activeFilePath, editSession, wbStoreApi])
-
-  // —— 进入编辑 ——
-  const enterEdit = useCallback(() => {
-    if (!editSession) return
-    setEditorMounted(true)
-    setViewMode('edit')
-  }, [editSession])
+  }, [openBytes, wbStoreApi])
 
   const exitToPreview = useCallback(() => {
     // 回到预览：若期间有落盘（或冲突裁决重载）则重建预览对齐磁盘版本；
@@ -282,7 +289,8 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
   }, [props.isActive, editorMounted, wbStoreApi])
 
   // —— 模式切换控件（两 tab 共用同一实现，分别插进各自顶栏） ——
-  const switcher = editSession ? (
+  const canEdit = !activeFileReadOnly
+  const switcher = canEdit ? (
     <div className="flex items-center rounded-lg bg-black/[0.06] dark:bg-white/10 p-0.5 mr-1">
       <button
         type="button"
@@ -339,23 +347,50 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
     <div className="docx-document-root">
       {/* 预览：保活常驻（隐藏不重渲染）；有落盘后切回时重建对齐磁盘版本 */}
       <div className={`flex-1 min-h-0 flex flex-col${viewMode === 'preview' ? '' : ' docx-mode-hidden'}`}>
+        {encryptedNotice && (
+          <div className="shrink-0 flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-label text-amber-700 dark:text-amber-300 select-none">
+            <AppIcon name="warning" size={14} />
+            <span>该文档受密码保护，不支持编辑；可先在 Word 中移除密码</span>
+            <button
+              type="button"
+              onClick={() => setEncryptedNotice(false)}
+              className="ml-auto text-amber-700/70 transition-colors hover:text-amber-700 dark:text-amber-300/70 dark:hover:text-amber-300"
+              title="关闭"
+              aria-label="关闭"
+            >
+              <AppIcon name="close" size={14} />
+            </button>
+          </div>
+        )}
         <WorkbenchDocxPreview key={appliedEpoch} headerExtra={headerExtra} />
       </div>
 
       {/* 编辑：保活常驻（撤销栈/编辑态保留） */}
-      {editorMounted && editSession && workspacePath && (
+      {editorMounted && opened && workspacePath && activeFilePath && (
         <div className={`flex-1 min-h-0 flex flex-col${viewMode === 'edit' ? '' : ' docx-mode-hidden'}`}>
           <div className="h-9 px-3 flex items-center justify-end gap-1 bg-white/80 border-b border-black/5 shrink-0 select-none">
             {saveStateChip}
             {switcher}
           </div>
-          <WorkbenchDocxEditor
-            key={editSession.sessionId}
+          <GenOfficeEditorShell
             ref={editorRef}
             workspaceRoot={workspacePath}
-            sessionId={editSession.sessionId}
-            model={editSession.model}
-            onSaveResult={handleSaveResult}
+            relativePath={activeFilePath}
+            fileName={opened.fileName}
+            bytes={opened.bytes}
+            mtime={opened.mtime}
+            hash={opened.hash}
+            isActive={props.isActive}
+            onDirtyChange={(dirty) => {
+              const store = wbStoreApi.getState()
+              if (dirty) store.markActiveFileDirty()
+              else store.unmarkActiveFileDirty()
+            }}
+            onSaveConflict={(info) => {
+              const baseMtime = opened.mtime
+              setSaveState('error')
+              setConflict({ ...info, baseMtime })
+            }}
           />
         </div>
       )}
@@ -402,8 +437,8 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-text-secondary">打开时</dt>
-                <dd className="tabular-nums text-text-primary">{formatMtime(conflict.sessionMtime)}</dd>
+                <dt className="text-text-secondary">编辑基线</dt>
+                <dd className="tabular-nums text-text-primary">{formatMtime(conflict.baseMtime)}</dd>
               </div>
             </dl>
 
@@ -438,6 +473,44 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
           </div>
         </Modal>
       )}
+
+      <style>{`
+        .docx-document-root {
+          flex: 1 1 0%;
+          height: 100%;
+          min-height: 0;
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+        }
+        .docx-mode-hidden { display: none !important; }
+        .genoffice-doc-editor {
+          flex: 1 1 0%;
+          min-height: 0;
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+          background: var(--canvas, #e8e8e8);
+        }
+        .genoffice-loading-hint {
+          position: absolute;
+          inset-inline: 0;
+          bottom: 12px;
+          text-align: center;
+          color: var(--color-text-tertiary, #999);
+          font-size: 12px;
+          pointer-events: none;
+        }
+        .genoffice-status-line {
+          position: absolute;
+          right: 12px;
+          bottom: 8px;
+          color: var(--color-text-tertiary, #999);
+          font-size: 12px;
+          pointer-events: none;
+        }
+
+      `}</style>
     </div>
   )
 }
