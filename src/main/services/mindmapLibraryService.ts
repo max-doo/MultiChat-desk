@@ -7,7 +7,7 @@ import { listWorkspaceRegistrations } from './workbenchService'
 /**
  * 导图库服务：导图以文件 id 为主键的跨库寻址薄层。
  *
- * 库只有两个：全局库（userData/mindmaps，会话来源与无来源导图）与
+ * 库只有两类：全局库（物理合并后 = 默认知识库 mindmaps/，会话来源与无来源导图）与
  * 各已授权工作区的 vault 库（<工作区>/mindmaps，文档来源导图）。
  * 文件 IO 与扫描/watcher/自写指纹机制全部委托 NoteManager 的根级 API，
  * 本服务只做定位、路由、聚合与失效标记，不持有第二套缓存。
@@ -25,7 +25,7 @@ export interface ResolvedMindmap extends MindmapLocation {
 export class MindmapLibraryService {
   constructor(private notes: NoteManager) {}
 
-  /** 全局库根（以 userData 目录为根，mindmaps 为其子目录，与 vault 共用同一套机制）。 */
+  /** 全局库根（物理合并后 = 默认知识库根，mindmaps 为其子目录，与 vault 共用同一套机制）。 */
   globalRoot(): string {
     return this.notes.globalMindmapRoot()
   }

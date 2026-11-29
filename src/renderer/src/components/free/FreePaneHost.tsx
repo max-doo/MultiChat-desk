@@ -570,6 +570,8 @@ interface FreeMindmapPaneProps {
 /**
  * 导图面板头部：类型图标 + vault 切换器（布局内 file 面板工作区 + 选文件夹）+ 库列表开关 + 关闭。
  * vault 归属回写 updateMindmapPane；持久化的选择不依赖其他面板（切换后即使 file 面板销毁也保留）。
+ * 物理合并后「全局库」即默认知识库：菜单不再有独立全局行，默认知识库作为第一行；
+ * null 绑定即默认知识库语义（内容相同），仅保留「懒自动跟随」行为差异。
  */
 function MindmapPaneChromeHeader({
   pane,
@@ -584,47 +586,67 @@ function MindmapPaneChromeHeader({
   const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
   const updateMindmapPane = useFreeWorkbenchStore((s) => s.updateMindmapPane)
   const panes = useFreeWorkbenchStore((s) => s.panes)
+  // 默认知识库路径：物理合并后它就是原「全局库」宿主，菜单第一行用它展示。
+  const [defaultVaultPath, setDefaultVaultPath] = useState<string | null>(null)
+  useEffect(() => {
+    let alive = true
+    void window.api.workbench.getDefaultWorkspace().then((result) => {
+      if (alive && result.success && result.data?.path) setDefaultVaultPath(result.data.path)
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [])
+  const normalizeRootKey = (value: string | null | undefined): string =>
+    (value ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  // 存量布局可能把默认知识库作为普通 vaultPath 持久化，归一为 null 绑定（两者物理同源）
+  const vaultIsDefault = Boolean(defaultVaultPath) && normalizeRootKey(pane.vaultPath) === normalizeRootKey(defaultVaultPath)
+  const effectiveVaultPath = vaultIsDefault ? null : pane.vaultPath
   // 布局内已绑定的工作区（file/agent/mindmap 面板都可能带来 vaultPath）
   const layoutVaults = useMemo(() => {
     const list: string[] = []
     for (const item of Object.values(panes)) {
       const path = 'vaultPath' in item ? item.vaultPath : null
-      if (path && !list.includes(path)) list.push(path)
+      // 默认知识库（含归一后的 null 绑定）已由第一行表达，布局行里去掉重复项
+      if (path && normalizeRootKey(path) !== normalizeRootKey(defaultVaultPath) && !list.includes(path)) list.push(path)
     }
     return list
-  }, [panes])
-  const vaultValue = pane.vaultPath || ''
+  }, [panes, defaultVaultPath])
+  const vaultValue = effectiveVaultPath || ''
   const vaultName = (path: string): string => path.split(/[/\\]/).filter(Boolean).pop() || path
+  const defaultVaultName = defaultVaultPath ? vaultName(defaultVaultPath) : 'MultiChat Vault'
   // 与文件面板头部同构：左区宽度 = 库列表宽度（+ splitter 净宽），
   // 库开关顶到左区右端，与下方库工具行右缘对齐；中段是导图标题 portal 槽位。
   const libraryWidth = pane.libraryWidth ?? 260
   // vault 切换器：视觉与交互对齐文件面板（按钮 + unfold_more + 玻璃菜单），
-  // 菜单内容沿用导图语义（仅全局库 / 布局内工作区 / 选择文件夹）。
+  // 菜单内容：默认知识库 / 布局内工作区 / 选择文件夹（默认知识库内部仍以 null 绑定表达）。
   const vaultButtonRef = useRef<HTMLButtonElement | null>(null)
   const [vaultMenuOpen, setVaultMenuOpen] = useState(false)
   const closeVaultMenu = useCallback(() => setVaultMenuOpen(false), [])
+  const normalizeVaultBinding = useCallback((path: string | null): string | null =>
+    path && normalizeRootKey(path) === normalizeRootKey(defaultVaultPath) ? null : path,
+    [defaultVaultPath])
   const bindVault = useCallback((path: string | null) => {
     closeVaultMenu()
-    // 手动切换（包括显式「仅全局库」）都置覆盖位，阻止懒自动跟随布局工作区
-    updateMindmapPane(pane.id, { vaultPath: path, vaultManualOverride: true })
-  }, [closeVaultMenu, updateMindmapPane, pane.id])
+    // 手动切换（包括显式选默认知识库）都置覆盖位，阻止懒自动跟随布局工作区；
+    // 默认知识库归一为 null 绑定，避免与同路径普通绑定产生两份持久化表达
+    updateMindmapPane(pane.id, { vaultPath: normalizeVaultBinding(path), vaultManualOverride: true })
+  }, [closeVaultMenu, updateMindmapPane, pane.id, normalizeVaultBinding])
   const pickVaultFolder = useCallback(() => {
     closeVaultMenu()
     void window.api.workbench.selectFolder().then((result) => {
-      if (result.success && result.data) updateMindmapPane(pane.id, { vaultPath: result.data.path, vaultManualOverride: true })
+      if (result.success && result.data) updateMindmapPane(pane.id, { vaultPath: normalizeVaultBinding(result.data.path), vaultManualOverride: true })
     })
-  }, [closeVaultMenu, updateMindmapPane, pane.id])
+  }, [closeVaultMenu, updateMindmapPane, pane.id, normalizeVaultBinding])
   const vaultRow = (path: string | null, label: string, icon: string): JSX.Element => {
     const isCurrent = (path || '') === vaultValue
     return (
       <button
-        key={path || '__global__'}
+        key={path || '__default__'}
         type="button"
         onClick={() => bindVault(path)}
         className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left ${
           isCurrent ? 'bg-primary/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
         }`}
-        title={path || '不绑定工作区，库列表只显示默认知识库'}
+        title={path || (defaultVaultPath ?? undefined)}
       >
         <AppIcon name={icon} size={16} className={`shrink-0 ${isCurrent ? 'text-primary' : 'text-amber-500'}`} />
         <span className={`min-w-0 flex-1 truncate text-body ${isCurrent ? 'font-semibold' : 'font-medium'} text-text-primary`}>{label}</span>
@@ -667,11 +689,11 @@ function MindmapPaneChromeHeader({
                 ? 'bg-black/5 text-gray-700 dark:bg-white/10'
                 : 'text-gray-700 hover:bg-black/5 dark:hover:bg-white/10'
             }`}
-            title={pane.vaultPath || '未绑定工作区（仅全局库）'}
+            title={effectiveVaultPath || (defaultVaultPath ?? undefined)}
             aria-label="切换工作区"
           >
             <span className="flex min-w-0 items-center gap-1">
-              <span className="truncate">{pane.vaultPath ? vaultName(pane.vaultPath) : '仅全局库'}</span>
+              <span className="truncate">{effectiveVaultPath ? vaultName(effectiveVaultPath) : defaultVaultName}</span>
               <AppIcon name="unfold_more" size={13} className="shrink-0 text-text-secondary/70" />
             </span>
           </button>
@@ -706,10 +728,9 @@ function MindmapPaneChromeHeader({
             绑定工作区
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-1.5" data-workspace-dropdown="true">
-            {vaultRow(null, '仅全局库', 'public')}
-            <div className="my-1 border-t border-black/5 dark:border-white/5" />
+            {vaultRow(null, defaultVaultName, 'home')}
             {layoutVaults.map((path) => vaultRow(path, vaultName(path), 'folder'))}
-            {pane.vaultPath && !layoutVaults.includes(pane.vaultPath) && vaultRow(pane.vaultPath, vaultName(pane.vaultPath), 'folder')}
+            {effectiveVaultPath && !layoutVaults.includes(effectiveVaultPath) && vaultRow(effectiveVaultPath, vaultName(effectiveVaultPath), 'folder')}
           </div>
           <div className="border-t border-black/5 p-1.5 dark:border-white/5">
             <button

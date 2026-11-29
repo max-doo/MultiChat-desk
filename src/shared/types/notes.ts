@@ -89,7 +89,7 @@ export interface MindmapLibraryEntry {
   updatedAt: number
   /** 导图正文（大纲 Markdown）。扫描本就持有正文，列出成本不变。 */
   markdown: string
-  /** global = 全局库（userData/mindmaps）；vault = 工作区库。 */
+  /** global = 全局库（物理合并后 = 默认知识库 mindmaps/）；vault = 工作区库。 */
   location: 'global' | 'vault'
   /** vault 库时的工作区根路径。 */
   vaultRoot?: string

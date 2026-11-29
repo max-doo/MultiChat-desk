@@ -68,7 +68,7 @@ export interface FreeMindmapPaneState {
   type: 'mindmap'
   /** 绑定的 vault：聚合该工作区 mindmaps/ 整树进库列表；null 表示尚未绑定（可头部切换）。 */
   vaultPath: string | null
-  /** 用户手动选过 vault 或显式切到「仅全局库」后置位：未绑定面板不再自动跟随布局内首个工作区。 */
+  /** 用户手动选过 vault 或默认知识库后置位：未绑定面板不再自动跟随布局内首个工作区。 */
   vaultManualOverride?: boolean
   /** 当前打开的导图 id（文件即权威，面板重开按 id 解析）。 */
   activeMindmapId: string | null

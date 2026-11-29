@@ -1140,7 +1140,7 @@ export async function registerIpcHandlers(
                     throw new Error('生成材料无效')
                 }
             }
-            // 归属参数：'global' 或 { vaultRoot }；有来源会话时归属由来源天然决定（会话 → 全局库、文档 → vault），
+            // 归属参数：'global' 或 { vaultRoot }；有来源会话时归属由来源天然决定（会话 → 全局库=默认知识库、文档 → vault），
             // target 只对材料直达（无 conversationId）生成生效。
             let generateTarget: 'global' | string | undefined
             if (typeof target === 'string' && target === 'global') generateTarget = 'global'

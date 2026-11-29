@@ -383,7 +383,7 @@ export class NoteManager {
     return this.serial(() => this.findWorkbenchUnlocked(workspaceRoot, relativePath))
   }
 
-  // ---- 导图文件（<根>/mindmaps/**/*.mindmap.md；根可以是工作区，也可以是全局库 userData） ----
+  // ---- 导图文件（<根>/mindmaps/**/*.mindmap.md；根可以是工作区，也可以是全局库根——物理合并后 = 默认知识库） ----
 
   private async mindmapScan(workspaceRoot: string): Promise<MindmapScanResult> {
     const key = workbenchRootKey(workspaceRoot)
@@ -1528,7 +1528,7 @@ export class NoteManager {
       if (workbenchScope) map.workbenchScope = { ...workbenchScope, contentHash: workbenchScope.contentHash || conversation.workbench?.contentHash || workbenchContentHash(conversation.snapshot) }
       // 导图一律落成文件，不写进记录的 mindmaps 数组：
       // 工作台文档来源落 vault 的 mindmaps/（source 为文档相对路径），
-      // 会话来源落全局库 userData/mindmaps/（source 为会话 URL，platform 记生成平台）。
+      // 会话来源落全局库（物理合并后 = 默认知识库 mindmaps/；source 为会话 URL，platform 记生成平台）。
       const isVault = Boolean(conversation.workbench)
       const targetRoot = isVault ? conversation.workbench!.workspaceRoot : this.globalMindmapRoot()
       map.source = isVault ? conversation.workbench!.relativePath : conversation.url

@@ -5,7 +5,7 @@ import { MindmapEditor } from './ConversationMindmapPanel'
 export default function StandaloneMindmapPanel({ onOpenMubu }: { onOpenMubu: () => void }): JSX.Element {
   const [map, setMap] = useState<ConversationMindmap | null>(null)
   const [error, setError] = useState('')
-  // 独立导图在全局库（userData/mindmaps）：取第一张无来源导图；
+  // 独立导图在全局库（= 默认知识库 mindmaps/）：取第一张无来源导图；
   // 一张都没有时首次打开创建空白图。不再依附 local-mindmap-legacy 伪会话记录。
   const reload = useCallback(async () => {
     const result = await window.api.mindmapLibraryList()
