@@ -2,6 +2,71 @@
 
 ## 2026-11-29
 
+### 10:45 | Codex
+
+- done: 文件面板header重构：标签栏portal上移到header(宽对齐编辑器列=侧栏宽+splitter净占位5px)、侧栏开关移入header左列右对齐32px、面板布局改两容器(侧栏列=工具行+文件树/编辑器列直通header)、删除原第二行右侧标签区、移除编辑器zoom死代码、修复header分隔线与侧栏分隔线5px错位
+- modified:
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/free/file/FreeFilePaneContent.tsx`
+  - `src/renderer/src/components/free/freePaneConstants.ts`
+- lesson(promoted): React portal迁移DOM位置不改变组件上下文归属——跨兄弟组件(宿主header与面板内容)的插槽注入可用querySelector+createPortal实现,无需重构Provider层级
+
+### 10:23 | Codex
+
+- done: 自由工作台UI调整：网页面板去主页按钮/新标签页icon换home/搜索引擎品牌logo(必应谷歌ico)/文件面板toolbar去compact恢复32px按钮20px图标规格/清理死变量/修复favicon因LRU卸载cleanup清空导致重挂载丢失的bug(改did-navigate时清)
+- added:
+  - `src/renderer/src/assets/logos/bing.ico`
+  - `src/renderer/src/assets/logos/google.ico`
+- modified:
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/components/free/file/FreeFilePaneContent.tsx`
+- lesson(promoted): webview favicon采集的effect cleanup不能在卸载时清空共享状态——LRU卸载/休眠/StrictMode重放都不是语义导航，清空会导致重挂载后永久退回兜底图标；导航语义清理应绑did-navigate事件
+
+### 10:18 | Codex
+
+- done: 思维导图解耦与独立面板设计：调研现状（vault导图已文件化/对话导图在JSON/free模式无导图面板），产出设计文档并经独立worker评审后修订——目录提升为工作区根层级mindmaps/、.mindmap.md原生画布渲染+写管线分流、free新增mindmap面板类型、对话导图迁全局库、删文档不删图
+- context: 用户决策：删文档不删图（软链接失效保留）；导图目录不放.multichat下，要像conversations一样可见且文件面板打开.mindmap.md渲染为画布
+- added:
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+- lesson(promoted): 设计评审发现的关键坑：saveActiveFile通用文本管线会用陈旧activeFileContent覆写导图文件，必须复用setOfficeEditSaveHandler同款类别级接管；递归扫描的代价在watcher而非扫描本身；legacyMigrationService已产出vault内会话导图，任何显式kind分类字段都会被存量数据打脸
+
+### 10:06 | Codex
+
+- done: 迁移清单文档复查修正与实证证据链重建：纠正文档 4 处事实错误（Setext 实为不识别非有损/混合列表归一为最后一项标记而非 dash/插件计数 26→30/文件计数 130→129）；重建丢失的 harness 语料（corpus-full/crlf/bom-noeol/lossy）并重跑保真实证（11 条记录，场景 A 全 IDENTICAL）；修复 run-fidelity.js 异步写入时序 bug；生成 import-scan/outside-importers 证据文件；CDP 重跑 E4 通过、E5 干净态独立探针实证通过（原失败为编排伪影）；修正 cdp-e2e.js 外部重载用例编排顺序
+- modified:
+  - `docs/workbench/markdown-editing-inventory.md;.memory/KNOWLEDGE.md;.memory/INDEX.md;SESSION_LOG.md`
+
+### 09:53 | Codex
+
+- done: Markdown编辑功能全面梳理：产出迁移验收基准文档 docs/workbench/markdown-editing-inventory.md（功能清单总表/保真契约/受影响面/目录重构建议/BlockNote评估）；Node harness+CDP 双通道实证字节保真（未编辑零变化/编辑增量/撤销透传恢复/外部重载）与55例有损清单
+- context: Lexical→TipTap迁移前置任务；字节保真为不可回退底线
+- added:
+  - `docs/workbench/markdown-editing-inventory.md`
+- lesson(promoted): 实证编辑器保真可在Node无头环境直测：esbuild打包真实源码（alias桩store）+lexical核心，注意editor.update默认microtask提交需await两拍；CDP驱动隐藏窗口的contenteditable focus不可靠，execCommand注入会失败，保真类验证走store钩子+文件字节对比即可
+
+### 09:21 | Codex
+
+- done: 网页面板关闭标签页去掉二次确认弹窗：直接关闭（与常规浏览器语义一致），仅关闭整个面板仍走面板级确认；清理孤儿函数 webTabHasContent，同步修正设计文档 2.4 节旧规则
+- modified:
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `src/renderer/src/components/free/web/webTabUtils.ts`
+  - `docs/workbench/free-workbench-design-and-dev-plan.md`
+
+### 09:14 | Codex
+
+- done: 自由工作台浏览器面板四项增强：1) UI 尺寸对齐（地址栏输入 text-label→text-body 14px、导航/新建图标放大至 16-18px、tab 高 h-7→h-28px、按钮 w-6→w-7）；2) 标签选中态对齐文件面板视觉语言（rounded-lg+白底+阴影+边框替换原 rounded-t 弱连接），favicon 14px+DOM 查询兜底+加载失败回落字母片；3) 地址栏末尾新增复制链接（勾选反馈）与系统浏览器打开按钮；4) AI 面板外链路由：存在浏览器面板时面板内新开标签激活，无面板回退系统浏览器（main 名册同步 free:sync-browser-panes，渲染层 store 校验竞态兜底）
+- context: CDP 实测验证（9223 端口）：github.com 加载 favicon/标题/选中态正确，复制按钮 60ms 内勾选反馈持续 1.1s 且剪贴板内容实证，ChatGPT 面板外链 target=_blank 在浏览器面板新开标签激活、普通链接当前标签导航、history.back 回退正确，关闭面板后外链正确回落 shell.openExternal
+- modified:
+  - `src/main/ipcHandlers.ts`
+  - `src/main/webviewManager.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+- lesson(promoted): 渲染层 navigator.clipboard.writeText 在 document 失焦时必然拒绝——而 webview 交互后宿主 document 常处失焦态，导致复制静默失败；写剪贴板必须走主进程 clipboard.writeText IPC。另：electron-vite dev 中 main/preload 编辑触发的重启与渲染 HMR 存在时序竞态，多文件改动后验证前务必整页 reload 或干净重启，避免拿着 stale 组件测出假阴性
+
 ### 08:13 | Codex
 
 - done: 工作区清理与分模块提交：删除P5探针/.tmp临时文件/out-docx.mjs/.tmp-p5-vault，提交1197b73(Word编辑P0返修+P1验收收官)与e883df8(记忆库沉淀+原型头图)

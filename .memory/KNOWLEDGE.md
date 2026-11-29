@@ -36,6 +36,10 @@ Long-term reusable lessons, durable decisions, and recurring project gotchas. Do
 - **webview 内点击不会冒泡到宿主 document**：Electron webview 是独立 guest 区域，guest 页面里的 pointer/mouse 事件不会进入宿主 DOM 事件流，宿主 document 的 mousedown 捕获监听对 webview 点击天然失效；「点击外部关闭」类交互不能用宿主监听实现，正确做法是 fixed inset-0 全屏透明遮罩（宿主 DOM 覆盖在 webview 合成层之上，命中测试证实 elementFromPoint 返回遮罩），菜单面板同级但后渲染盖住遮罩。反之，解除注入不能只移除宿主监听：注入脚本幂等键（__mcInsertBtnBoundV3）与 observer 留在 guest 里，必须在 effect cleanup 里 executeJavaScript 拆除按钮/observer/bound 标记。
 
 
+- **渲染层文本剪贴板在 webview 交互后必然写入失败**：`navigator.clipboard.writeText` 在 `document.hasFocus()===false` 时一律拒绝（Chrome 安全模型），而用户点击 webview 内任意位置后宿主 document 即失焦——浏览器面板类 UI 的"复制链接"按钮在此场景静默失败。统一走主进程 `clipboard.writeText` 的 IPC（本项目为 `write-clipboard-text`）。另外 electron-vite dev 的多文件批改动中，main/preload 触发的整进程重启与渲染 HMR 存在时序竞态，组件实例可能停留在旧逻辑（DOM 视觉正确但 handler 是 stale 闭包），验证前必须整页 reload 或干净重启，否则会测出假阴性。
+
+- **webview 运行时采集态（favicon/title 等）的清理不能绑在 effect cleanup**：LRU 卸载、休眠换人、StrictMode 重放都会触发 cleanup，但都不是语义上的导航——cleanup 里清空共享状态（如页级 favicons map）会导致标签重挂载后永久退回兜底占位图标。清理时机的正确锚点是 webview 的 `did-navigate` 事件（语义导航才作废旧图标）；effect cleanup 只负责 removeEventListener，不做状态清理。
+
 - **提取正文前要清理 DOM 伴生噪点**：ChatGPT `h4.sr-only` 的“你说 / ChatGPT 说”、Gemini 的“Gemini 说”、`aria-hidden`、actionBar、`button`、`.mc-*` 都会污染 Markdown。`elementToMarkdown` 前先 `cloneNode(true)` 删除这些节点，再转换；不要只靠 XML 标签隔离。
 
 - **图片下载优先语义 hook，不绑 CSS Modules 哈希类**：`aria-label`、`data-testid`、`data-icon-button`、`data-image-resource-id`、语义标签优先；中文 UI 补中文 label，同时加英文兜底。ChatGPT 预览下载按钮 aria-label 已从“保存”改为“下载”，语义标签可用 `download-generated-image-button`；豆包从 hover 浮层改为点 `[data-testid=mdbox_image]` 再点 `[data-testid=edit_image_download_button]`；文心用 `i.cos-icon-download`；Grok 生图旁按钮可直接下载；千问 `popMenuItem` 默认 invisible，必须 hover，下载项无 aria-label，只能靠 `popMenuItem:has(svg[class*="downloadIcon"])` 或 `:nth-of-type(2)`；元宝 aria-label 是小写 `download`，预览组件为 `hyc-photo-view-chrome-v2`。
@@ -136,6 +140,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **验收不能采信开发方自述，修复声明必须逐场景独立复测**：本轮 worker 报告修复后，评审方用 fresh 语料逐场景重跑（段末 Enter x5/段中/段首/undo 链单调性/删除单次 undo/合并守卫双路径），全部用 model 层 rootSize 而非 DOM 计数作证（DOM 与 model 在 reconcile 窗口内可能不一致）。zip 级保真验证必须比对解压后内容而非 zip entry 压缩字节——jszip 全量 re-deflate 使未修改 entry 的压缩字节必然不同，解压内容才是保真判据；core.xml 的 dcterms:modified 更新是引擎机制性预期。
 
+- **编辑器字节保真可在 Node 无头 harness 直接实证，不必依赖桌面窗口**：用 esbuild 把真实源码（`markdownSourceMap.ts`/`MarkdownSyncPlugin` 的拼装导出链路）连同 lexical 内核打包成 cjs，`onResolve` 插件把 zustand store/IPC 等外部依赖桩掉，即可在 Node 里跑「打开→编辑→assemble」全流程并对语料逐字节 diff——比 CDP 窗口路径更快、可重复、可对 CRLF/BOM 等二进制变体批量枚举（迁移盘点实证 55 例有损清单+无编辑零改动均由此产出，方法描述见 `docs/workbench/markdown-editing-inventory.md` 保真专章）。关键时序陷阱：Lexical 0.53 的 `editor.update` 默认走 microtask 提交，harness 每步操作后必须 `await` 至少两个 microtask 再断言，否则读到的是未提交的旧状态。
+
 ### React 状态与组件生命周期
 
 - **跨页提升共享 UI 必须迁移实例与消费回调**：把抽屉、弹窗等共享 UI 提升到 App 层时，必须同时移除原页面实例，并把原页面回调接到新的 pending 状态消费点；只替换顶部状态变量会造成按钮可以触发，但没有实际恢复逻辑。
@@ -151,6 +157,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **浮层/面板组件必须定义在模块级，状态对象整传避免 props 枚举**：组件在父组件函数体内定义时每次渲染都是新引用，React 视为不同类型而整棵重挂载，输入焦点与内部状态丢失；拆分重构时把组件提升为模块级函数。跨层传递整组状态时，可用状态 hook 的 `ReturnType` 推导类型并将 state 对象整体下传，避免逐个枚举 props 导致的漏传与签名漂移。半透明 sticky 浮层类方案若被否决，结构性布局（固定头+独立滚动区）通常是正确方向，不要继续在浮层上叠加补丁。
 
 - **`useSyncExternalStore` 驱动的订阅版本号必须进入 `useMemo` 依赖数组**：订阅 bump 只触发重渲染，不会使 deps 未变的 `useMemo` 失效——异步结果（如磁盘 stat）到达后组件确实重渲染了，但 memo 缓存的 null 原样返回，"unknown→exists 升级"链路静默断裂且无任何报错。凡是在 memo 内消费的外部可变状态（模块级缓存、版本计数），其版本号必须入 deps。
+
+- **跨宿主插槽注入优先用 `createPortal`，不必重构 Provider 层级**：portal 只迁移 DOM 位置，React 上下文（含 pane 作用域 store Provider）依然生效——比如把 `WorkbenchTabBar` 从面板内容区移进宿主渲染的 header 插槽，只需 `querySelector` 拿到插槽节点 + `createPortal(child, slot)`，组件的 store 路由、快捷键门控全部不变。注意插槽查询要放 `useEffect`/`useState` 模式（渲染期 DOM 尚未插入），且宿主导航/拖拽命中（如 `useFreePaneDrag` 的 `data-no-pane-drag` 过滤）必须为插槽整区豁免，否则标签的原生拖拽重排与 pane 拖拽手势互相干扰（pointerdown 后 HTML5 drag 接管，pointerup 永不到达，拖拽清理死锁）。
 
 - **zustand 全局单例改多实例的最小侵入迁移法（Context 感知 hook + 静态绑 legacy）**：4500 行单例 store 拆多 pane 实例时，不要逐个改调用方——把原 `useWorkbenchStore` 导出改为委托 hook（内部 `useStore(api, selector)`，api 取 React Context 中的 pane 实例、无 Context 回退 legacy），静态方法 `getState/setState/subscribe` 用 `Object.assign` 固定绑 legacy 实例。这样全部 `useXxxStore((s) => ...)` 选择器零改动自动按 pane 路由，legacy 页面零回归。但**组件内命令式用法（事件回调/`useEffect` 里的 `useXxxStore.getState()`、模块级 helper 里的静态调用）不感知 Context，在 free pane 内会静默误写到 legacy 实例**——必须逐一改为 `useWorkbenchPaneStoreApi()` hook 取实例；模块级 helper 无法调 hook，要么线程化 storeApi 参数，要么确实只服务 legacy 路径才可保留静态。批量替换后注入 hook 时，解构参数的函数声明（`function Comp({ a }: Props) {`）若按"第一个 `{` 后插入"会把 hook 行插进参数列表造成 TS1005——注入点必须是函数体第一行。zustand v4 `useStore(api, selector)` 支持运行时切换 store 实例，Provider 值用 `useMemo` 稳定即可。
 
@@ -203,6 +211,7 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **GenOffice docx-engine 字节保留编辑的关键事实（2026-11 P0 spike 实证）**：(1) saveDocx 无修改时短路返回原始字节，"打开-不编辑-保存字节一致"是空转测试，验证必须重解析输出做结构对比；(2) 每次保存用 jszip 全量 re-deflate 且无条件更新 docProps/core.xml（modified+revision），zip diff 只能按**解压后内容**比对，预期差异项为 word/document.xml + docProps/core.xml；(3) 已编辑块多轮保存必须持续作为 generated 提交，退回 original 会静默回滚之前的编辑（实证复现）；(4) PowerShell 操作 Word COM 后绑定缺陷：Close 后方法解析失效（RPC 失败/方法不存在），自动化验证必须每文件独立 New-Object 实例；(5) 性能：36-313KB 文件 parse 46-140ms/save 28-53ms，4500 块文档 parse 289-415ms——主线程不可承载，必须 worker_threads；(6) vendored 测试套件上游 HEAD 有 52 个断言漂移失败（runs/format 新增 effective 字段、测试未同步），非代码缺陷，vitest 须用 3.x（5.x 与 vite 5 不兼容）。
 
+- **新文件类别接入工作台时必须分流通用写盘管线**：saveActiveFile 默认把 ctiveFileContent 写回磁盘，只对 image/pdf/document/other 拒写；新的非 markdown 类别（如 mindmap 画布）若不分流，Ctrl+S/切标签会用陈旧快照覆盖文件。复用 setOfficeEditSaveHandler 同款类别级保存接管：组件注册 handler 让 saveActiveFile 委托进自己的保存管线，isDirty 恒 false，通用写盘链加拒写兜底。递归扫描目录的代价在 watcher 而非扫描：单层 s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延迟，指纹比对也要递归枚举。存量数据会打脸显式类型字段：设计新枚举字段前先查迁移服务已产出的数据形态，能从现有字段推导的信息不要新增字段。
 ### 笔记、快照与导图
 
 - **来源会话键保留完整规范化 URL 路径**：截取第一个 chat 片段会把 `chat/s/id1` 和 `chat/s/id2` 错误分到同一会话。来源会话入口的 UI 判定必须用 `isPlatformConversationPage` 的逐平台真实路径枚举，不能复用后台恢复用的宽松 `isConversationUrlForPlatform`，后者会命中同域名的设置页、搜索页和文档页。新增平台或路径时同步补 `scripts/agent-cli-acceptance.mjs` 的正负样例，负例至少覆盖同域名非会话页和非 AI 站点。
@@ -569,6 +578,7 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **原生依赖全为 N-API 预编译时 electron-builder 必须 `npmRebuild: false`**：node-pty 1.x 等 N-API 包 ABI 与 Node/Electron 版本无关、自带 `prebuilds/`，根本不需要重编译；但它带 `binding.gyp`，@electron/rebuild 默认流程会强制 `node-gyp rebuild --build-from-source`，在无 Spectre 缓解库的 VS BuildTools 机器上打包必失败（MSB8040）。pnpm 的 ignored build scripts 不影响——prebuilds 随 tarball 分发。验收打包产物内原生加载：打包 exe 以 `ELECTRON_RUN_AS_NODE=1` 模式跑脚本直接 require asar 内包路径（.node 经 asarUnpack 落到 app.asar.unpacked，GUI 子系统 exe 输出捕获要用 Start-Process -RedirectStandardOutput）。
 - **node-pty/ConPTY 在 Windows 杀进程必须杀树且 taskkill /T 有固有盲区**：`pty.kill()` 只杀 shell 本体，shell 内 `Start-Process` 的孙进程脱离 ConPTY 变孤儿；`taskkill /T /F /PID` 覆盖 kill 时仍在父链下的进程，但 `start /b`、`wmic`、计划任务等脱链重挂（实测重挂到 PcaHost 名下）的进程杀不到——完备解只有 Job Object（KILL_ON_JOB_CLOSE），未实现则注释如实限定覆盖范围。taskkill 单次固有成本约 200ms，`execFileSync` 同步调用在批量 kill（关窗回收多会话）时会冻结主进程 event loop 秒级。CDP 验收 PTY：`window.api.terminal` 驱动 + echo marker 断言；PowerShell 输出带 PSReadLine 着色 ANSI，单行 cooked 输入上限约 254 字符（cmd 约 8190），测大粘贴截断必须用多行写入统计行数，不能靠单行 echo。
 - **CDP 键盘验收的 target 语义与 free 工作台验收禁忌**：键盘监听里对 `event.target` 调 `closest()` 必须先 `instanceof Element` 判定——`target?.closest` 可选链只防 null/undefined，合成事件或辅助技术事件以 window/document 为 target 时方法缺失直接抛 TypeError；合成按键要 `document.body.dispatchEvent`（bubbles 到 window）而不是 `window.dispatchEvent`，target 语义才接近真实按键。大 `Runtime.evaluate` 表达式会被 GC（Promise was collected），必须拆小步、sleep 放 node 侧。free 工作台验收**不能切预设**——切走会把在测的 AI 面板送进退休池，15s TTL 后真卸载打断他人在途采集/测试；应原地 `addPane`/`closePane` 增减临时面板，结束以备份快照比对强制还原（`fw.setState` 直写 layout/panes，pane 对象引用不变则 webview 零重载）。容器查询响应式验收可直接给面板宿主 inline `style.width` 覆盖做窄/宽双态正反对照（宿主即 container），比单侧断言可靠；宽屏媒体查询用 `Emulation.setDeviceMetricsOverride` 压缩布局视口，记得用完 `clearDeviceMetricsOverride`。
+- **CDP 驱动隐藏/后台窗口的 contenteditable focus 不可靠，focus 敏感行为不要用合成输入验收**：隐藏窗口里 element.focus()、selection 范围与 `document.execCommand('insertText')` 链路表现异常，undo/IME/粘贴这类 focus 与时序敏感行为在此路径上必然产出假阴性（曾因此卡死 E4 undo 场景验收）。正确分工：落盘保真类验证完全绕开输入链路——经 `window.__workbenchStore` 直调 store 动作后用文件字节对比断言；IME/真实粘贴板/撤销合并粒度等 focus 语义验收改用前台可见窗口或人工验证，并在报告中显式声明未覆盖项，不把合成输入的失败误判为功能缺陷。
 
 ### 历史架构与版本限定
 
