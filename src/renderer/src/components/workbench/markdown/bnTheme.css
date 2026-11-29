@@ -19,6 +19,16 @@
  * 逐块覆盖，本层按同一矩阵复刻。
  */
 
+/* 前置依赖：@blocknote/react/style.css（core 编辑器 DOM 样式 + react 组件样式的官方
+ * 全量表，为 core 超集）必须先于本层加载——有序列表序号（--index:attr(data-index) →
+ * content:var(--index)）、bullet 圆点、checklist 划线、.bn-block-content flex 布局、
+ * 侧菜单/拖拽手柄/表格 selectedCell 等官方样式全部定义在其中；本项目此前从未引入，
+ * 导致列表 marker 与多项交互观感大面积缺失（CDP 实证 wc-133/134/135：注入后即复活）。
+ * 经 CSS @import 置顶引入而非 TS import：层叠顺序由 CSS 规范保证（本层全部覆盖规则
+ * 天然在其后），不依赖 TS 模块图执行顺序。
+ */
+@import '@blocknote/react/style.css';
+
 /* ================================ 基础排版与变量 ================================ */
 
 .mc-bn-root {
