@@ -2,6 +2,14 @@
 
 ## 2026-11-29
 
+### 08:13 | Codex
+
+- done: 工作区清理与分模块提交：删除P5探针/.tmp临时文件/out-docx.mjs/.tmp-p5-vault，提交1197b73(Word编辑P0返修+P1验收收官)与e883df8(记忆库沉淀+原型头图)
+- modified:
+  - `SESSION_LOG.md`
+- removed:
+  - `scripts/probe-p5-*.mjs(14个);.tmp_compact.patch;.tmp_one.patch;.tmp_*.py(4个);out-docx.mjs;.tmp-p5-vault/`
+
 ### 03:23 | Codex
 
 - done: P1 Word编辑第二轮复验全部通过并收官：Enter全链路(段末x5/段中/段首)/undo-redo链单调/删除单次undo/加粗history-merge合一/拆分块保存闭环5段精确/格式落盘零噪声w:b精确/合并守卫双路径/修订保真/双tab切换/保真回归7语料+预览回归18项全PASS/lint-tsc-build全绿；验收记录写入impl-plan附录A3
