@@ -530,6 +530,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **混杂工作区 hunk 级特性拆分的提交验证法**：把暂存内容（`git show :<path>`）叠加到 HEAD 完整基线提取树（`ls-tree -r -z` 逐 blob 导出）上，junction `node_modules` 后跑 node/web 两侧 `tsc --noEmit` 和 eslint——比符号引用扫描可靠得多，能抓出裁剪补丁的语法级错误。裁剪多行导入块时无关键词的裸起始行（如 `+import type {`）必须显式丢弃。Windows 上 `Remove-Item -Recurse` 处理 junction 会递归删掉真实目标目录，必须先用 `[System.IO.Directory]::Delete($jn)` 摘掉 junction 再删目录本身。
 
+- **同一文件被多个任务改动时按 hunk 拆提交用 `git apply --cached`**：交互式 `git add -p` 在 Windows 终端脆弱且单 hunk 无法跨段裁剪，可靠路径是 python 从 `git diff -- <path>` 按 `@@` 切 hunk（按内容特征断言语义归属），重算 hunk 头 `-n,m +n,m` 计数后写独立 `.patch` 文件，`git apply --cached --check` 校验通过再正式入库——第一批 commit 后第二批直接 `git add` 剩余文件即可（工作区相对新 HEAD 的差量恰为第二批），无需生成第二批补丁。两个高频坑：(1) 补丁文本必须含 hunk 正文，重算只改头部计数；(2) 写补丁文件用 `newline=''`（保持 LF）且 UTF-8 无 BOM，PowerShell `Out-File` 会引入 CRLF 或 BOM 导致 corrupt patch。单 hunk 内行级拆分（如同一 hunk 混两段无关新增）可在 python 里按标志行（如 `+## N.`）切断点重算计数。
+
 
 ### 构建、打包与验证
 

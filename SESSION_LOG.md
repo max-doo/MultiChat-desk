@@ -2,6 +2,14 @@
 
 ## 2026-11-29
 
+### 20:21 | Codex
+
+- done: 按两批修复拆分提交导图改动：快照并集合并修复永久僵局+错误横幅可关闭；来源chip平台名按URL host推导+会话来源应用内打开(openConversationInLayout)；最后提交记忆文档。工作区已净，验收过程产物(.codex-attachments/.tmp-acceptance-vault/cdp-e2e-results/probe脚本)未跟踪未提交
+- context: 用户指令'提交修改'；同文件交叉两批改动用 git apply --cached 部分补丁按hunk拆分（MindmapWorkspace/WorkbenchMindmapFileEditor/docs md），docs md 单hunk需按行截断重算计数
+- modified:
+  - `src/renderer/src/components/MindmapWorkspace.tsx;SESSION_LOG.md`
+- lesson(promoted): git apply --cached 是拆分同文件多任务改动入不同 commit 的可靠路径：从 git diff 按 @@ 切 hunk、重算 -n,m 计数后逐批入库，第二批直接 git add 剩余即可；python 生成补丁必须含 hunk 正文（只修头部计数），用 newline='' 保持 LF
+
 ### 20:05 | Codex
 
 - done: 修复导图来源chip两个bug：(1)显示平台名改用来源URL的host推导而非frontmatter的platform（platform记的是生成平台，与来源平台是两回事）；(2)点击会话来源改为应用内打开——openConversationInLayout共享helper：匹配ai面板直接导航/休眠面板更新快照唤醒/无匹配新建对应平台ai面板并用休眠快照通道加载目标会话，仅平台不在目录或面板达上限才退化浏览器
