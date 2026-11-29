@@ -117,7 +117,7 @@ interface FreeWorkbenchStoreState {
   webSearchEngine: string
   setWebSearchEngine: (engine: string) => void
 
-  addPane: (type: Exclude<FreePaneType, 'empty'>) => void
+  addPane: (type: Exclude<FreePaneType, 'empty'>, preferredModelId?: string) => void
   /** 关闭面板；命中采集热区时先抢救脱钩再销毁（异步，UI 层通常无需 await） */
   closePane: (paneId: string) => Promise<void>
   initPaneType: (paneId: string, type: Exclude<FreePaneType, 'empty'>) => void
@@ -717,11 +717,11 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       void window.api.storeSet(STORE_KEY_WEB_SEARCH_ENGINE, engine)
     },
 
-    addPane: (type) => {
+    addPane: (type, preferredModelId) => {
       const state = get()
       if (!state.layout) return
       if (countPanes(state.layout) >= FREE_MAX_PANES) return
-      const pane = createPaneOfType(type, state.panes)
+      const pane = createPaneOfType(type, state.panes, preferredModelId)
       const nextPanes = { ...state.panes, [pane.id]: pane }
       commit({
         layout: appendFullHeightColumn(state.layout, pane.id),

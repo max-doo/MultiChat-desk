@@ -16,6 +16,7 @@ import { useFreeWorkbenchStore, selectOrderedPanes } from '../../store/freeWorkb
 import { useAppStore } from '../../store/appStore'
 import { getOrCreateFilePaneStore } from '../../store/workbenchStore'
 import { activateWorkspaceOwnerAdapter, releaseWorkspaceOwnerAdapter } from './file/workspaceOwnerAdapter'
+import { openConversationInLayout } from './openConversationInLayout'
 
 export interface FreeMindmapPaneContentProps {
   pane: FreeMindmapPaneState
@@ -92,23 +93,14 @@ function FreeMindmapPaneContent({ pane, onPaneStatePatch, onDragPointerDown }: F
     window.setTimeout(() => setHint((current) => (current === message ? '' : current)), 3200)
   }, [])
   const onOpenConversationUrl = useCallback((url: string): void => {
-    const host = (() => { try { return new URL(url).host } catch { return '' } })()
-    const state = useFreeWorkbenchStore.getState()
-    const aiPane = selectOrderedPanes(state).find((item) => {
-      if (item.type !== 'ai') return false
-      const model = useAppStore.getState().models.find((entry) => entry.id === item.modelId)
-      try { return model ? new URL(model.url).host === host : false } catch { return false }
-    })
-    if (aiPane && aiPane.type === 'ai') {
-      const ref = useAppStore.getState().webviewRefs.get(aiPane.id)
-      if (ref && !aiPane.hibernatedSnapshot) {
-        ref.loadURL(url)
-        state.setFocusedPane(aiPane.id)
-        return
-      }
+    const result = openConversationInLayout(url)
+    if (result === 'pane-limit') {
+      showHint('面板数量已达上限，已在浏览器中打开')
+      void window.api.openExternal(url)
+    } else if (result === 'browser') {
+      void window.api.openExternal(url)
     }
-    void window.api.openExternal(url)
-  }, [])
+  }, [showHint])
 
   // ── 打开文档：优先同 vault 的 file 面板打开；无匹配面板时提示 ──
   const onOpenDocument = useCallback((relativePath: string, vaultRoot: string): void => {

@@ -1329,7 +1329,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
       {/* 来源 chip 悬浮于画布右下角（输入条上方）：脱离文档流不占白色横带，与 free 面板/文件标签页一致 */}
       {activeMap?.source ? (
         <div className="absolute right-3 bottom-1.5 z-30">
-          <MindmapSourceChip source={activeMap.source || ''} platform={activeMap.platform} onOpenSource={variant !== 'document' && /^https?:\/\//.test(activeMap.source || '') ? () => void window.api.openExternal(activeMap.source || '') : undefined} />
+          <MindmapSourceChip source={activeMap.source || ''} onOpenSource={variant !== 'document' && /^https?:\/\//.test(activeMap.source || '') ? () => void window.api.openExternal(activeMap.source || '') : undefined} />
         </div>
       ) : null}
     </div>

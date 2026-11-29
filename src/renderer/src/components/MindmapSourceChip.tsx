@@ -9,21 +9,23 @@ import { useAppStore } from '../store/appStore'
  */
 export interface MindmapSourceChipProps {
   source: string
-  /** 生成平台 id：会话来源显示优先取平台名。 */
-  platform?: string
   stale?: boolean
   onOpenSource?: () => void
 }
 
-export default function MindmapSourceChip({ source, platform, stale = false, onOpenSource }: MindmapSourceChipProps): JSX.Element | null {
+export default function MindmapSourceChip({ source, stale = false, onOpenSource }: MindmapSourceChipProps): JSX.Element | null {
   const models = useAppStore(state => state.models)
   if (!source) return null
   const isConversation = /^https?:\/\//.test(source)
   let text: string
   if (isConversation) {
-    const platformName = platform ? models.find(model => model.id === platform)?.name : undefined
     let host = ''
     try { host = new URL(source).host.replace(/^www\./, '') } catch { host = '' }
+    // 平台名一律按来源 URL 的 host 推导：frontmatter 的 platform 记的是生成平台
+    // （用什么 AI 出的图），与来源会话平台是两回事——导图可以在元宝里生成而来源是 Gemini。
+    const platformName = models.find(model => {
+      try { return new URL(model.url).host.replace(/^www\./, '') === host } catch { return false }
+    })?.name
     text = platformName || host || '会话'
   } else {
     text = source.split(/[\\/]/).filter(Boolean).pop() || source

@@ -801,7 +801,6 @@ export default function MindmapWorkspace({
         <div className="pointer-events-auto shrink-0">
         <MindmapSourceChip
           source={activeEntry.source}
-          platform={activeEntry.platform}
           stale={activeEntry.stale}
           onOpenSource={
             activeEntry.stale

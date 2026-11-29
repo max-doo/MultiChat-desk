@@ -13,6 +13,7 @@ import { useWorkbenchStore } from '../../store/workbenchStore'
 import type { SaveActiveFileResult } from '../../store/workbenchStore'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { useAppStore } from '../../store/appStore'
+import { openConversationInLayout } from '../free/openConversationInLayout'
 import { resolveVaultDocumentMaterial, DOCUMENT_MATERIAL_EXTENSIONS } from '../../utils/mindmapDocumentMaterial'
 import type { WorkbenchFileNode } from '../../../../shared/types/workbench'
 
@@ -461,13 +462,17 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
               <div className="pointer-events-auto shrink-0">
                 <MindmapSourceChip
                   source={map.source || ''}
-                  platform={map.platform}
                   stale={sourceStale}
                   onOpenSource={
                     sourceStale
                       ? undefined
                       : /^https?:\/\//.test(map.source || '')
-                        ? () => void window.api.openExternal(map.source || '')
+                        ? () => {
+                          // 自由工作台上下文里在布局内打开（匹配/新建 ai 面板），
+                          // 布局未初始化（legacy 窗口）时 helper 返回 browser 退化外链。
+                          const result = openConversationInLayout(map.source || '')
+                          if (result !== 'opened') void window.api.openExternal(map.source || '')
+                        }
                         : map.source && workspacePath
                           ? () => void wbStoreApi.getState().openFile(map.source || '')
                           : undefined
