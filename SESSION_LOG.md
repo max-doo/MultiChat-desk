@@ -2,6 +2,12 @@
 
 ## 2026-11-29
 
+### 23:48 | Codex
+
+- done: 合并后CDP冒烟全PASS（S1-S5：编辑器挂载/键入保存链/undo保真/mindmap类别分支/切换共存）+补add_comment图标映射（合并冒烟暴露）
+- modified:
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+
 ### 23:45 | Codex
 
 - done: 合并 main(13提交：导图文件库/free工作台/agent工具系)进入codex/tiptap-migration：3冲突解决(INDEX/KNOWLEDGE并集、SESSION_LOG按时间戳归并89条)+语义审查无断层+验证链全过(vitest960/tsc-web/build)
