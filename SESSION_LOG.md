@@ -2,6 +2,106 @@
 
 ## 2026-11-29
 
+### 03:23 | Codex
+
+- done: P1 Word编辑第二轮复验全部通过并收官：Enter全链路(段末x5/段中/段首)/undo-redo链单调/删除单次undo/加粗history-merge合一/拆分块保存闭环5段精确/格式落盘零噪声w:b精确/合并守卫双路径/修订保真/双tab切换/保真回归7语料+预览回归18项全PASS/lint-tsc-build全绿；验收记录写入impl-plan附录A3
+- context: worker分工模式验证有效: 开发+独立验收两轮迭代; 遗留P2: 修订渲染视觉区分/undo-redo按钮置灰/selectAll-delete语义演进
+- modified:
+  - `docs/workbench/workbench-office-editing-impl-plan.md(附录A3验收记录)`
+- lesson(promoted): 验收必须独立复验不能采信开发方自述——本轮worker声称Enter修复后我逐场景重测确认;锁定修订段落的只读渲染把插入文和删除文无区分拼接是P2打磨项;验收驱动文件必须密封(fresh文件名或先重置语料),openFile对已开文件不重读磁盘
+
+### 03:13 | Codex
+
+- done: P1 Word编辑验收返修第二轮：P0-2根因定为Lexical getUndoEntry在current===null时弃push(首笔批处理编辑不可撤销)+sync噪声已除;新增DocxHistoryPrimingPlugin撤销基准注入;P1 strip规则改用effective.source==='direct'判据防承重val=0反转
+- context: 验收返修:P0-1(空段transform递归)上轮已修;本轮主攻P0-2undo失效与P1继承冻结
+- decision: P1格式冻结修复采用effective.source[key]==='direct'区分原始直接声明:原始键永不strip(防承重w:val=0被撤销导致样式链视觉反转),非原始键bitset回到链值即strip(改了又改回自然退化无冻结噪声)
+- added:
+  - `src/renderer/src/components/workbench/docx-edit/docxLab.ts`
+- modified:
+  - `src/renderer/src/components/workbench/docx-edit/WorkbenchDocxEditor.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/DocxBehaviorPlugin.tsx`
+- lesson(promoted): Lexical 0.53 update提交全部microtask异步化:同一JS任务内的连续editor.update会合并为单次commit(prevSelection=null,changeType=OTHER);程序化验收复现必须把选区放置与编辑操作拆到不同任务,否则得到的是方法论假象而非真实用户行为
+- lesson(promoted): Lexical getUndoEntry在historyState.current===null时返回null:composer初始化提交(HISTORY_MERGE tag)通常无选区走DISCARD分支不建立current,若用户不做光标操作就首笔编辑则永远无法撤销;需在HistoryPlugin之前注册的update监听器里用prevEditorState注入撤销基准(priming)
+
+### 03:09 | Codex
+
+- done: P4/P5 收尾完成并提交 a103a87：豆包统一发送提交竞态修复（新鲜节点重查+提交确认轮询+4s窗口）、豆包回复采集三层纠偏（receive_message 祖先链锁定）、Detach 数据层自救闭环（freeStoreBridge 反向桥+modelId 一致性轮询+setAiModel/closePane async 自救）、P5 Zen 键盘 TypeError 加固；独立复核 validate-a/b.json 证据后提交，docx-edit spike 文件未混入
+- modified:
+  - `src/shared/utils/webviewScripts.ts`
+  - `src/shared/config/selectors.ts`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/store/freeStoreBridge.ts`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/hooks/useWebviewActions.ts`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+- lesson: 豆包 tiptap 编辑器注入后高频重渲染使快照节点 detached 是'文本进框但未发送'的根因，发送脚本必须动作前重查新鲜节点+动作后确认提交生效；多 worker 并行验收共享 dev 实例时 productMode/预设属于互斥资源，切换前必须备份还原
+
+### 03:07 | p4_unified_send
+
+- done: P3返修收尾：豆包注入不提交修复（新鲜节点查询+提交确认+一次重试+4s确认窗口）并CDP实测通过（T+2s清空/气泡上屏/URL跳转）；豆包回复提取三层修复（assistantOnly=true/receive_message锚点/多BlockRoot排除send_message），responsesByPane采到真实AI回复；Detach闭环（freeStoreBridge反向桥+轮询modelId一致性兜底+detached即时forceFlush+store级setAiModel/closePane热区自救）实测通过（T+5s切模型17ms内detached、半截内容抢救落盘、pane-2续到complete、零污染）；lint 0 error/双tsc全绿/build成功
+- added:
+  - `src/renderer/src/store/freeStoreBridge.ts`
+  - `scripts/dev-checks/p4-validate-a.mjs`
+  - `scripts/dev-checks/p4-validate-b.mjs`
+  - `scripts/dev-checks/p4-ensure-env.mjs`
+  - `scripts/dev-checks/p4-doubao-timeline.mjs`
+  - `scripts/dev-checks/p4-gemini-stepdiag.mjs`
+  - `scripts/dev-checks/p4-gemini-quickdiag.mjs`
+- modified:
+  - `src/shared/utils/webviewScripts.ts`
+  - `src/shared/config/selectors.ts`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/hooks/useWebviewActions.ts`
+- lesson: tiptap/ProseMirror编辑器（豆包）注入后React/PM高频重渲染会替换DOM节点，快照式注入脚本（开头抓一次button/editor引用）在350+500ms延迟窗口内节点detached导致点击无效——必须动作前重新查询新鲜节点+isConnected校验，发送后轮询确认（输入框清空或URL跳转）并用新鲜节点重试一次（不重注文本防双发）
+- lesson: webview内Angular受控组件收敛存在秒级环境延迟：free面板gemini清空输入耗时~2.5s而quick窗口同页面仅0.4s，发送确认窗口必须≥4s否则超时误报失败；诊断web视图行为差异时注意同实例多target（quick/主面板）顺序不稳定，须用paneId→wcId→DOM marker三步定位正确target
+- lesson: 豆包消息DOM实测事实：用户与AI回复共用message_text_content/md-box-root/message_content类名（用户链depth8也有message_content），唯AI侧有data-testid=receive_message祖先、用户侧有send_message祖先；回复提取union语义无候选顺序兜底，凡双侧命中的选择器（含泛化.markdown-body）都会污染最末优先的选取；findDoubaoMultiBlockRoot块计数必须排除send_message子树否则首轮用户+AI=2块吞并提问；长度<20字符回退循环会跨越assistantOnly过滤重新选中用户节点
+- lesson: freeWorkbenchStore已import useAppStore时，appStore反向读freeWorkbenchStore状态的循环依赖解法：零依赖桥接模块freeStoreBridge持有读接口引用，由freeWorkbenchStore模块加载后注册——不要用dev-only的window.__freeWorkbenchStore钩子做生产逻辑（getAllResponses曾因此生产失效）
+- lesson: store级热区变更（setAiModel/closePane）会绕过UI守卫guardMutation，数据层必须自救：改为async、变更前isFreePaneHot检查+await detachFreePane抢救落盘+变更后重读状态校验；loadURL切模型不换webContentsId，轮询detach检测必须补活面板modelId与快照一致性判定（经桥读取），否则!isSavableSessionUrl平台永久卡pending
+- lesson: 编辑src/shared或renderer文件会触发vite HMR整页重载，free工作台的AI面板webview全部卸载重建（wcId变化），基于live实例的CDP验证被打断后需重新ensure环境（p4-ensure-env.mjs幂等恢复）再验证；验证脚本会话锚点conversationId要在监控停止前提前捕获（stopFreeMonitoring会清空）
+- unresolved: gemini会话锚点canonicalUrl提取的url为/app/xxx而地址栏/u/1/app/xxx（u1多账号路径），canonicalConversationUrl已归一化但跨账号复用会话时追加判定可能误判fork；真实用户多账号场景待观察
+- unresolved: 豆包回复提取对1字符超短回复（如只回答数字的'8'）仍受length<2过滤影响采不到——属提取循环共享逻辑，影响面超出free范围未改；测试提示词应避免诱导超短回复
+
+### 02:48 | Codex
+
+- done: P5 收尾验收：Zen 加固修复 + Ctrl+W/F 路由 + @container 三层收敛 CDP 实测全过 + Governor 闭环静态复核 + 用户现场精确还原
+- context: Phase 4 自由工作台收尾；add8d90 已含另一组 multi_ai 下线重构；并行 spike worker 的 docx-edit 进行中文件引入 4 个 tsc error + 1 个 lint error（非本任务范围，禁区未动）
+- added:
+  - `scripts/probe-p5-final.mjs`
+  - `scripts/probe-p5-round2.mjs`
+  - `scripts/probe-p5-round3.mjs`
+  - `scripts/probe-p5-cleanup-findbar.mjs`
+- modified:
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+- lesson(promoted): 键盘监听里对 event.target 做 closest() 必须先 instanceof Element 判定——合成事件或辅助技术事件可能以 window/document 为 target，可选链只防 null/undefined 防不了方法缺失；CDP 合成按键要 dispatch 到 document.body 而非 window（target 语义才接近真实按键）；CDP Runtime.evaluate 大表达式会被 GC（Promise was collected），必须拆小步、sleep 放 node 侧；free 工作台验收不能切预设——切走会把用户 AI 面板送进退休池 15s 后真卸载打断在途采集，应原地 addPane/closePane 增减临时面板并以快照校验精确还原；容器查询的宿主宽度可直接用 inline style 覆盖做窄/宽双态对照，正反对照（760px static vs 480px absolute、500px 可见 vs 340px hidden）比单测一侧更有说服力
+- unresolved: docx-edit spike 的 tsc/lint 错误由对应 worker 收尾；Governor 配额超硬上限淘汰与内存压力收敛属低概率路径，本轮以静态审查+退休池实测为准，未做超配额压测
+
+### 02:19 | Codex
+
+- done: multi_ai 模式删除重构完成并验收：两个 worker 并行（ra_store_logic 状态层/ra_shell_ui 页面壳），multiAiSlots/multiAiDisplayMode 全量移除，productMode 初始值改 free_workbench，schema v3 迁移滤除失效值；CDP 实测：multi_ai 历史还原为并排 AI 面板、task_assignment/debate 零回归、存量 productMode=multi_ai 开机回落 workbench；补正 ALL_PRODUCT_MODES 顺序使 free_workbench 居首
+- modified:
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/services/webviewResourceGovernor.ts`
+  - `src/renderer/src/pages/MainPage.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/pages/SummaryPage.tsx`
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/components/HistoryDrawer.tsx`
+  - `src/shared/types/history.ts`
+- lesson: 重构类跨文件并行 worker 按文件所有权切分（状态层/壳层）零冲突可行；验收合成历史数据走 historyCreate IPC + UI 点击链路最接近真实用户行为；zustand store hook（__appStore/__freeWorkbenchStore）多轮 HMR 后可能过期，状态数据必须与 DOM 交叉验证
+
+### 02:13 | Codex
+
+- done: Word编辑独立验收第一轮完成：保真底线全过(zip diff局部化/修订域书签保留/Word COM真机无修复/冲突链/锁定防护/粘贴收敛/预览回归18项全过)；发现2个P0返修——段末Enter触发transform无限递归摧毁编辑器、删除需双次Ctrl+Z(docx-format-sync未带history-merge)；P1格式继承冻结噪声；返修任务已发回word_editor_dev
+- context: 用户分工: worker开发+root验收; 用户并行工作流正在改动agent相关文件不可触碰
+- added:
+  - `scratch/accept-office/验收驱动与证据(评审者资产不入库)`
+- modified:
+  - `无项目文件改动(纯验收)`
+- lesson(promoted): CDP合成click无法触发有mousedown-preventDefault保护的工具栏交互，必须派发mousedown+mouseup+click完整序列;Lexical 0.53的normalizeTextNode会删除empty simple mergeable文本节点，与空段占位transform对撞死循环;Lexical命令分发的KEY_*_COMMAND需要真实KeyboardEvent payload才能走完整处理链
+
 ### 01:51 | Codex
 
 - done: 实现主进程交互式终端（PTY）能力：node-pty/ConPTY 全链路（TerminalService + terminal:* IPC + preload 桥），shell 预设 powershell/pwsh/cmd/bash，杀进程树回收，独立 worker 两轮验收通过
