@@ -222,6 +222,7 @@ export const APP_ICON_MAP = {
   "account_tree": ListTree,
   "diagram_flow_horizontal": DiagramFlowHorizontal,
   "add": Plus,
+  "add_comment": MessageSquarePlus,
   "annotation": MessageSquareText,
   "new_session": MessageSquarePlus,
   "footnote": FootnoteIcon,
