@@ -27,6 +27,9 @@ import FreeFilePaneContent from './file/FreeFilePaneContent'
 import FreeAgentPaneContent from './agent/FreeAgentPaneContent'
 import FreeWebPaneContent from './web/FreeWebPaneContent'
 import ConfirmModal from '../ConfirmModal'
+import { getOrCreateFilePaneStore } from '../../store/workbenchStore'
+import { useStore } from 'zustand'
+import { FREE_FILE_SPLITTER_NET_WIDTH } from './freePaneConstants'
 
 /** 拖拽中落点预览盒的几何（与原型一致的半区/中心区提示） */
 function dropOverlayStyle(edge: LayoutEdge): CSSProperties {
@@ -384,6 +387,88 @@ interface FreeFilePaneProps {
   pane: FreeFilePaneState
 }
 
+/** 文件面板侧栏开关：上移卡片顶部 header（原内嵌于面板内工具行/标签行前导） */
+function FileSidebarToggle({ paneId }: { paneId: string }): JSX.Element {
+  const storeApi = useMemo(() => getOrCreateFilePaneStore(paneId), [paneId])
+  const isLeftCollapsed = useStore(storeApi, (s) => s.isLeftCollapsed)
+  return (
+    <button
+      type="button"
+      onClick={() => storeApi.getState().toggleLeftCollapse()}
+      className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors"
+      title={isLeftCollapsed ? '展开文件树' : '收起文件树'}
+      aria-label={isLeftCollapsed ? '展开文件树' : '收起文件树'}
+    >
+      <AppIcon name={isLeftCollapsed ? 'left_panel_open' : 'left_panel_close'} size={18} />
+    </button>
+  )
+}
+
+/**
+ * 文件面板专用 header（用户裁决 2026-11-29：标签栏上移充分利用 header 空间）。
+ * 布局契约——面板内容由「侧栏 + 编辑预览」两个容器构成，标签栏归属编辑预览列：
+ * - 左列 = 类型图标 + 标题 + 侧栏开关，宽度严格等于侧栏列宽（对齐侧栏容器）；
+ * - 剩余空间为标签栏插槽（data-file-tabstrip-slot），由 FreeFilePaneContent 经 portal
+ *   注入 WorkbenchTabBar，正好落在编辑预览容器正上方；
+ * - 侧栏开关与关闭按钮交互不参与拖拽（data-no-pane-drag 由外层操作区承担）；
+ *   标签插槽整区 data-no-pane-drag——标签点击/拖拽重排与 pane 拖拽手势天然冲突。
+ */
+function FilePaneChromeHeader({
+  paneId,
+  canClose,
+  onDragPointerDown
+}: {
+  paneId: string
+  canClose: boolean
+  onDragPointerDown: (event: React.PointerEvent) => void
+}): JSX.Element {
+  const meta = FREE_PANE_TYPE_META.file
+  const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
+  const storeApi = useMemo(() => getOrCreateFilePaneStore(paneId), [paneId])
+  const isLeftCollapsed = useStore(storeApi, (s) => s.isLeftCollapsed)
+  const sidebarWidth = useStore(storeApi, (s) => s.leftPaneWidth)
+  return (
+    <div
+      onPointerDown={onDragPointerDown}
+      onDoubleClick={(e) => {
+        const target = e.target as HTMLElement
+        if (target.closest('button, input, textarea, [data-no-pane-drag]')) return
+        toggleMaximize(paneId)
+      }}
+      className="h-10 border-b border-white/40 bg-white/55 flex items-stretch shrink-0 cursor-grab active:cursor-grabbing select-none"
+    >
+      {/* 左列：宽 = 侧栏列宽 + splitter 净占位，使标签插槽左缘与编辑器列 border-l 严格对齐 */}
+      <div
+        className="h-full flex items-center gap-2 pl-2.5 pr-1.5 min-w-0 shrink-0 overflow-hidden"
+        style={
+          isLeftCollapsed ? undefined : { width: `${sidebarWidth + FREE_FILE_SPLITTER_NET_WIDTH}px` }
+        }
+      >
+        <span
+          className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 pointer-events-none ${meta.iconClass}`}
+        >
+          <AppIcon name={meta.icon} size={14} />
+        </span>
+        <span className="text-body font-medium text-gray-700 truncate pointer-events-none">
+          文件工作区
+        </span>
+        <div className="ml-auto flex items-center shrink-0" data-no-pane-drag>
+          <FileSidebarToggle paneId={paneId} />
+        </div>
+      </div>
+      {/* 标签栏插槽：portal 目标，落在编辑预览容器正上方 */}
+      <div
+        data-file-tabstrip-slot={paneId}
+        data-no-pane-drag
+        className="flex-1 min-w-0 h-full flex items-center border-l border-black/5 dark:border-white/5"
+      />
+      <div className="flex items-center gap-1 shrink-0 px-2.5" data-no-pane-drag>
+        {canClose && <PaneCloseButton paneId={paneId} />}
+      </div>
+    </div>
+  )
+}
+
 /** 文件面板主体：PaneChromeHeader 由宿主渲染（组件无 headerActions 契约），状态回写接 updateFilePane */
 function FreeFilePane({ pane }: FreeFilePaneProps): JSX.Element {
   const updateFilePane = useFreeWorkbenchStore((s) => s.updateFilePane)
@@ -471,10 +556,8 @@ function FreePaneHostInner({
         )}
         {pane.type === 'file' && (
           <>
-            <PaneChromeHeader
+            <FilePaneChromeHeader
               paneId={pane.id}
-              type="file"
-              title="文件工作区"
               canClose={canClose}
               onDragPointerDown={onDragPointerDown}
             />

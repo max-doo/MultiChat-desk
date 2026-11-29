@@ -11,7 +11,8 @@
 // - vault 激活/注销已按 ownerId 模型接 workspaceOwnerAdapter（preload 未就绪时
 //   降级 no-op）；面板销毁（unmount）自动 disposeFilePaneStore 冲刷缓冲并释放引用计数。
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   disposeFilePaneStore,
   getOrCreateFilePaneStore,
@@ -86,45 +87,126 @@ function normalizeRootCompare(value: string | null): string {
   return (value ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 }
 
-/** 未绑定工作区时的欢迎态：选择 vault 入口与最近工作区直达 */
-function FreeFilePaneEmptyVault({
-  onPickFolder,
-  onPickRecent,
-  recentWorkspaces
-}: {
-  onPickFolder: () => void
-  onPickRecent: (path: string) => void
-  recentWorkspaces: string[]
-}): JSX.Element {
-  return (
-    <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 p-6 bg-white dark:bg-gray-900 select-none">
-      <span className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-500/10 text-amber-500 flex items-center justify-center shadow-xs">
-        <AppIcon name="folder_open" size={20} />
-      </span>
-      <div className="flex flex-col items-center gap-2 w-[220px]">
+/**
+ * 未绑定工作区时的欢迎态：按工作台「工作区管理」菜单（WorkbenchVaultPopover）的
+ * 行卡片语言呈现——默认库（预设）+ 历史工作区逐项带图标，悬停露系统打开/复制路径/移除；
+ * 底部主按钮打开本地文件夹。处于 pane 实例 Provider 内，直接读 pane 作用域 store。
+ */
+function FreeFilePaneEmptyVault(): JSX.Element {
+  const workspacePath = useWorkbenchStore((s) => s.workspacePath)
+  const defaultWorkspacePath = useWorkbenchStore((s) => s.defaultWorkspacePath)
+  const recentWorkspaces = useWorkbenchStore((s) => s.recentWorkspaces)
+  const setWorkspaceFolder = useWorkbenchStore((s) => s.setWorkspaceFolder)
+  const removeRecentWorkspace = useWorkbenchStore((s) => s.removeRecentWorkspace)
+  const selectWorkspaceFolder = useWorkbenchStore((s) => s.selectWorkspaceFolder)
+  const [copiedPath, setCopiedPath] = useState<string | null>(null)
+
+  const handleCopyPath = (event: React.MouseEvent, path: string): void => {
+    event.stopPropagation()
+    void window.api.writeClipboardText(path).then((result) => {
+      if (!result?.success) return
+      setCopiedPath(path)
+      window.setTimeout(() => {
+        setCopiedPath((current) => (current === path ? null : current))
+      }, 1500)
+    })
+  }
+
+  const renderWorkspaceCard = (path: string, isPreset: boolean): JSX.Element => {
+    const name = path.split(/[/\\]/).filter(Boolean).pop() || path
+    return (
+      <div
+        key={path}
+        className="group flex items-center gap-2.5 rounded-xl border border-black/[0.06] dark:border-white/10 bg-white/85 hover:bg-white hover:border-primary/35 px-2.5 py-2 transition-all duration-150"
+      >
+        <div
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+            isPreset
+              ? 'bg-primary/10 text-primary'
+              : 'bg-amber-50 text-amber-500 dark:bg-amber-500/10'
+          }`}
+        >
+          <AppIcon name={isPreset ? 'home' : 'folder'} size={17} />
+        </div>
         <button
           type="button"
-          onClick={onPickFolder}
-          className="w-full h-9 px-3.5 rounded-xl border border-gray-200/80 dark:border-white/10 bg-gray-50/60 dark:bg-gray-800/50 hover:bg-blue-50/50 dark:hover:bg-primary/10 hover:border-primary/35 text-body text-text-primary flex items-center gap-2.5 transition-all duration-150"
+          onClick={() => void setWorkspaceFolder(path, name)}
+          className="min-w-0 flex-1 text-left"
+          title={path}
         >
-          <AppIcon name="create_new_folder" size={16} className="text-text-secondary" />
-          <span className="font-medium">选择工作区文件夹</span>
-        </button>
-        {recentWorkspaces.length > 0 && (
-          <div className="w-full mt-1 flex flex-col gap-1">
-            {recentWorkspaces.slice(0, 5).map((path) => (
-              <button
-                key={path}
-                type="button"
-                onClick={() => onPickRecent(path)}
-                title={path}
-                className="w-full h-8 px-3 rounded-lg text-left text-label text-text-secondary hover:text-primary hover:bg-blue-50/50 dark:hover:bg-primary/10 truncate transition-colors"
-              >
-                {path.split(/[/\\]/).filter(Boolean).pop() || path}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-body font-medium text-text-primary">{name}</span>
+            {isPreset && (
+              <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">
+                预设
+              </span>
+            )}
           </div>
-        )}
+          <div className="truncate font-mono text-caption text-text-secondary">{path}</div>
+        </button>
+        <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation()
+              void window.api.workbench.openInSystem(path, '')
+            }}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/10 hover:text-text-primary dark:hover:bg-white/10"
+            title="在系统文件管理器中打开"
+          >
+            <AppIcon name="open_in_new" size={15} />
+          </button>
+          <button
+            type="button"
+            onClick={(event) => handleCopyPath(event, path)}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/10 hover:text-text-primary dark:hover:bg-white/10"
+            title={copiedPath === path ? '已复制路径' : '复制绝对路径'}
+          >
+            {copiedPath === path ? (
+              <AppIcon name="check" size={15} className="text-emerald-500" />
+            ) : (
+              <AppIcon name="content_copy" size={15} />
+            )}
+          </button>
+          {!isPreset && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation()
+                removeRecentWorkspace(path)
+              }}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/10 hover:text-rose-500 dark:hover:bg-white/10"
+              title="从列表移除"
+            >
+              <AppIcon name="delete" size={15} />
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  const customWorkspaces = recentWorkspaces.filter((p) => p !== defaultWorkspacePath)
+  void workspacePath
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col p-5 bg-white dark:bg-gray-900 select-none overflow-y-auto">
+      <div className="flex-1 min-h-0 flex flex-col justify-center">
+        <div className="w-full max-w-[320px] mx-auto flex flex-col gap-2">
+          {defaultWorkspacePath && renderWorkspaceCard(defaultWorkspacePath, true)}
+          {customWorkspaces.map((path) => renderWorkspaceCard(path, false))}
+          {customWorkspaces.length === 0 && !defaultWorkspacePath && (
+            <div className="py-6 text-center text-label text-text-secondary/70">暂无历史工作区</div>
+          )}
+          <button
+            type="button"
+            onClick={() => void selectWorkspaceFolder()}
+            className="mt-1.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-body font-medium text-white shadow-sm transition-colors hover:bg-primary/90"
+          >
+            <AppIcon name="folder_open" size={16} />
+            <span>打开本地文件夹…</span>
+          </button>
+        </div>
       </div>
     </div>
   )
@@ -166,10 +248,6 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
   const initPaneWorkbench = useWorkbenchStore((s) => s.initPaneWorkbench)
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const isLeftCollapsed = useWorkbenchStore((s) => s.isLeftCollapsed)
-  const toggleLeftCollapse = useWorkbenchStore((s) => s.toggleLeftCollapse)
-  const selectWorkspaceFolder = useWorkbenchStore((s) => s.selectWorkspaceFolder)
-  const setWorkspaceFolder = useWorkbenchStore((s) => s.setWorkspaceFolder)
-  const recentWorkspaces = useWorkbenchStore((s) => s.recentWorkspaces)
   const error = useWorkbenchStore((s) => s.error)
   const clearError = useWorkbenchStore((s) => s.clearError)
   const notice = useWorkbenchStore((s) => s.notice)
@@ -184,6 +262,14 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
   )
 
   const [sidebarDragging, setSidebarDragging] = useState(false)
+  // 标签栏上移到面板 header（用户裁决 2026-11-29）：header 中预留的插槽由
+  // FreePaneHost 的 FilePaneChromeHeader 渲染，此处经 portal 注入 WorkbenchTabBar。
+  // portal 只是 DOM 位置迁移，React 上下文不变——pane 作用域 Provider 依然生效。
+  const [tabStripSlot, setTabStripSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    const host = document.querySelector(`[data-free-pane="${paneId}"]`)
+    setTabStripSlot(host?.querySelector<HTMLElement>('[data-file-tabstrip-slot]') ?? null)
+  }, [paneId])
 
   // ---- 初始化与 preset 状态恢复（仅首次挂载一次） ----
   const restoredRef = useRef(false)
@@ -311,21 +397,6 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
     [setLeftPaneWidth]
   )
 
-  const sidebarToggle = useMemo(
-    () => (
-      <button
-        type="button"
-        onClick={toggleLeftCollapse}
-        className="no-drag w-7 h-7 shrink-0 rounded-md flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-        title={isLeftCollapsed ? '展开文件树' : '收起文件树'}
-        aria-label={isLeftCollapsed ? '展开文件树' : '收起文件树'}
-      >
-        <AppIcon name={isLeftCollapsed ? 'left_panel_open' : 'left_panel_close'} size={15} />
-      </button>
-    ),
-    [isLeftCollapsed, toggleLeftCollapse]
-  )
-
   // ── 工具栏外置受控状态（原型布局：树工具栏与标签页栏同顶行对齐） ──
   // 这些状态由面板层持有并同时喂给外置 FileTreeToolbar 与受控 WorkbenchFileTree，
   // 保证排序菜单/搜索/标注面板的锚点 ref 与开合状态在跨 DOM 位置后仍严格同源。
@@ -361,81 +432,58 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
 
       {workspacePath ? (
         <>
-          {/* 原型布局（renderFilePane）：顶行严格二分——
-              左列 = 树工具栏 + 收起侧栏按钮（宽 = 侧栏宽），右列 = 标签页栏（宽 = 编辑器宽）；
-              splitter 全程一以贯之，树区/编辑区在顶行之下对齐排布。 */}
-          <div className="free-file-toprow h-10 shrink-0 flex items-stretch border-b border-black/5 dark:border-white/5">
-            {!isLeftCollapsed && (
-              <div
-                className="shrink-0 h-full flex items-center overflow-hidden"
-                style={{ width: `${sidebarWidth}px` }}
-              >
-                <FileTreeToolbar
-                  bare
-                  compact
-                  isSearchMode={treeSidebarMode === 'search'}
-                  isAnnotationsMode={treeSidebarMode === 'annotations'}
-                  searchButtonRef={treeSearchBtnRef}
-                  annotationsButtonRef={treeAnnotationsBtnRef}
-                  sortMenuRef={treeSortMenuRef}
-                  onSearchToggle={() =>
-                    setTreeSidebarMode((prev) => (prev === 'search' ? 'tree' : 'search'))
-                  }
-                  onAnnotationsToggle={() =>
-                    setTreeSidebarMode((prev) => (prev === 'annotations' ? 'tree' : 'annotations'))
-                  }
-                  onCreateFile={() => beginCreateBridgeRef.current?.('file')}
-                  onCreateFolder={() => beginCreateBridgeRef.current?.('folder')}
-                  isSortMenuOpen={treeSortMenuOpen}
-                  setIsSortMenuOpen={setTreeSortMenuOpen}
-                  isRefreshing={treeRefreshing}
-                  setIsRefreshing={setTreeRefreshing}
-                  trailing={sidebarToggle}
-                />
-              </div>
+          {/* 标签栏 portal 进面板 header 插槽（落在编辑预览容器正上方） */}
+          {tabStripSlot &&
+            createPortal(
+              <WorkbenchTabBar isActive={isFocused} orientation="column" />,
+              tabStripSlot
             )}
-            {!isLeftCollapsed && (
-              <div
-                onPointerDown={handleSidebarSplitterDown}
-                className={`free-file-sidebar-splitter group relative w-[9px] -ml-[4px] h-full cursor-col-resize z-dropdown select-none shrink-0 ${
-                  sidebarDragging ? 'bg-primary/60' : 'bg-transparent'
-                }`}
-                title="拖拽调整侧栏宽度"
-              >
-                <div
-                  className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-blue-500/40 ${
-                    sidebarDragging ? 'bg-primary/60' : ''
-                  }`}
-                />
-              </div>
-            )}
-            <div className="flex-1 min-w-0 h-full flex items-center border-l border-black/5 dark:border-white/5">
-              <WorkbenchTabBar
-                isActive={isFocused}
-                leadingAccessory={isLeftCollapsed ? sidebarToggle : undefined}
-                orientation="column"
-              />
-            </div>
-          </div>
+          {/* 两容器布局（用户裁决 2026-11-29）：左 = 侧栏列（树工具行 + 文件树），
+              右 = 文件编辑预览列（直通 header，无独立标签行——标签栏已上移）；
+              单根 splitter 贯穿全高，与 header 中的列边界对齐。 */}
           <div className="free-file-body relative flex flex-1 min-h-0">
             {!isLeftCollapsed && (
               <div
-                className="free-file-sidebar-shell h-full shrink-0 overflow-hidden"
+                className="free-file-sidebar-shell h-full shrink-0 flex flex-col overflow-hidden"
                 style={{ width: `${sidebarWidth}px` }}
               >
-                <WorkbenchFileTree
-                  hideToolbar
-                  sidebarMode={treeSidebarMode}
-                  setSidebarMode={setTreeSidebarMode}
-                  isSortMenuOpen={treeSortMenuOpen}
-                  setIsSortMenuOpen={setTreeSortMenuOpen}
-                  searchButtonRef={treeSearchBtnRef}
-                  annotationsButtonRef={treeAnnotationsBtnRef}
-                  sortMenuRef={treeSortMenuRef}
-                  registerBeginCreate={(fn) => {
-                    beginCreateBridgeRef.current = fn
-                  }}
-                />
+                <div className="free-file-toolbar-row h-10 shrink-0 flex items-center border-b border-black/5 dark:border-white/5 overflow-hidden">
+                  <FileTreeToolbar
+                    bare
+                    isSearchMode={treeSidebarMode === 'search'}
+                    isAnnotationsMode={treeSidebarMode === 'annotations'}
+                    searchButtonRef={treeSearchBtnRef}
+                    annotationsButtonRef={treeAnnotationsBtnRef}
+                    sortMenuRef={treeSortMenuRef}
+                    onSearchToggle={() =>
+                      setTreeSidebarMode((prev) => (prev === 'search' ? 'tree' : 'search'))
+                    }
+                    onAnnotationsToggle={() =>
+                      setTreeSidebarMode((prev) => (prev === 'annotations' ? 'tree' : 'annotations'))
+                    }
+                    onCreateFile={() => beginCreateBridgeRef.current?.('file')}
+                    onCreateFolder={() => beginCreateBridgeRef.current?.('folder')}
+                    isSortMenuOpen={treeSortMenuOpen}
+                    setIsSortMenuOpen={setTreeSortMenuOpen}
+                    isRefreshing={treeRefreshing}
+                    setIsRefreshing={setTreeRefreshing}
+                  />
+                </div>
+                <div className="flex-1 min-h-0">
+                  <WorkbenchFileTree
+                    hideToolbar
+                    sidebarMode={treeSidebarMode}
+                    setSidebarMode={setTreeSidebarMode}
+                    isSortMenuOpen={treeSortMenuOpen}
+                    setIsSortMenuOpen={setTreeSortMenuOpen}
+                    searchButtonRef={treeSearchBtnRef}
+                    annotationsButtonRef={treeAnnotationsBtnRef}
+                    sortMenuRef={treeSortMenuRef}
+                    registerBeginCreate={(fn) => {
+                      beginCreateBridgeRef.current = fn
+                    }}
+                  />
+                </div>
               </div>
             )}
             {!isLeftCollapsed && (
@@ -455,14 +503,7 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
             )}
             <div className="flex-1 min-w-0 h-full flex flex-col border-l border-black/5 dark:border-white/5">
               <LeaseReadOnlyBanner />
-              <div
-                className="flex-1 min-h-0 flex flex-col"
-                style={
-                  pane.zoom && pane.zoom !== 100
-                    ? ({ zoom: pane.zoom / 100 } as CSSProperties)
-                    : undefined
-                }
-              >
+              <div className="flex-1 min-h-0 flex flex-col">
                 <WorkbenchEditor isActive={isFocused} />
               </div>
             </div>
@@ -471,15 +512,7 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
         </>
       ) : (
         <div className="flex flex-1 min-h-0 flex-col">
-          <div className="h-9 shrink-0 flex items-center px-1.5 border-b border-black/5 dark:border-white/5">
-            {sidebarToggle}
-            <span className="text-caption text-text-secondary/70 ml-1">未绑定工作区</span>
-          </div>
-          <FreeFilePaneEmptyVault
-            onPickFolder={() => void selectWorkspaceFolder()}
-            onPickRecent={(path) => void setWorkspaceFolder(path)}
-            recentWorkspaces={recentWorkspaces}
-          />
+          <FreeFilePaneEmptyVault />
         </div>
       )}
     </div>

@@ -9,6 +9,13 @@ export const FREE_LAYOUT_GAP = 12
 /** 布局缩略图内部间隙（% 单位，对应 100×100 虚拟坐标系） */
 export const FREE_THUMB_GAP = 4
 
+/**
+ * 文件面板侧栏分隔条的净占位宽度（px）：
+ * splitter 元素 w-[9px] -ml-[4px]，净向右挤出编辑器列 5px——
+ * header 标签插槽列宽需按 sidebarWidth + 此值计算，才能与编辑器列的 border-l 像素对齐。
+ */
+export const FREE_FILE_SPLITTER_NET_WIDTH = 5
+
 export interface FreePaneTypeMeta {
   label: string
   icon: AppIconName
@@ -37,7 +44,7 @@ export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
   },
   file: {
     label: '文件',
-    icon: 'description',
+    icon: 'folder',
     iconClass: 'bg-amber-50 text-amber-600',
     badgeClass: 'bg-amber-50 text-amber-700'
   },
