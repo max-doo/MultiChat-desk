@@ -257,9 +257,13 @@ async function inflateRawBounded(raw: Uint8Array, part: ScannedPart): Promise<nu
     if (err instanceof Error && err.message.startsWith('zip rejected:')) throw err
     // DecompressionStream rejects with an empty-message TypeError on bad data.
     const message = err instanceof Error ? err.message || err.name : String(err)
-    throw new Error(`zip rejected: part ${part.name} cannot be inflated: ${message}`, {
-      cause: err,
-    })
+    // MultiChat 修改：tsconfig ES2020 lib 不支持 Error cause 选项参数（ES2022），
+    // 改为先构造再挂 cause 属性，语义不变（见 ../UPSTREAM.md 修改记录）。
+    const error = new Error(`zip rejected: part ${part.name} cannot be inflated: ${message}`) as Error & {
+      cause?: unknown
+    }
+    error.cause = err
+    throw error
   }
   return seen
 }

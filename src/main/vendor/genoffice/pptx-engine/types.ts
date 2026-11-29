@@ -747,7 +747,7 @@ export interface TableElement extends ElementBase {
 export interface ChartElement extends ElementBase {
   type: 'chart'
   /** Parsed chart data model (see chart.ts) */
-  chart: import('./chart').ChartModel
+  chart: unknown // [multichat] chart.ts 不在裁剪子集内，类型降级
   /** c:userShapes text/shape overlays, already in slide coordinates; render-only (never saved back) */
   userShapes?: TextElement[]
 }
