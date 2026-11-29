@@ -176,6 +176,16 @@ export function WorkbenchDocumentIcon({
   className?: string
 }): JSX.Element {
   const ext = (node.extension || '').toLowerCase()
+  // .mindmap.md 优先于 markdown：后缀 ext 是 .md，但语义是导图
+  if (node.category === 'mindmap' || node.name.toLowerCase().endsWith('.mindmap.md')) {
+    return (
+      <AppIcon
+        name="diagram_flow_horizontal"
+        size={size}
+        className={`shrink-0 text-indigo-500 dark:text-indigo-400 ${className}`}
+      />
+    )
+  }
   if (MARKDOWN_EXTENSIONS.has(ext)) {
     return (
       <AppIcon

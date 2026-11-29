@@ -93,6 +93,7 @@ stdout 输出一行 JSON：`{"ok":true,"pythonExe":"C:\\...\\python.exe","reused
    - **深度研究 / 学术 / 工程系统**：`--preset deep-research`（冷纸灰双阶底 + 深青绿主色 + 锈橙警示辅色，`Noto Serif SC` 标题 + `Noto Sans SC` 正文 + `JetBrains Mono`）；
    - **商业 / 财务 / 行业策略**：`--preset business-finance`（净灰白双阶底 + 经典深蓝主色 + 琥珀锈辅色，`Inter` + `Noto Sans SC` + `IBM Plex Mono`）；
    - **消费 / 生活 / 品牌人文**：`--preset consumer-editorial`（暖米白双阶纸底 +  slate 靛蓝主色 + 陶红辅色，`Instrument Serif` + `Noto Serif SC` + `Noto Sans SC`）。
+   - **版式与配色解耦**：`--preset` 负责字体与版面；不传 `--theme` 时使用该预设原有配色，只有显式指定 `--theme` 才替换为扩展色板。可选 `cobalt-chalk`、`swiss-red-neutral`、`forest-porcelain`、`ink-ivory`、`claret-paper`、`anthropic-orange-blue`。
 3. **正表互补剪裁**：规划“正文讲因果与洞察，表格做结构化速查，图表呈空间/数量关系”，**严禁正文大段罗列完案例后，表格又把同口径描述完整重复一遍**。
 
 ### 阶段二：叙事大纲与编辑级视觉规划
@@ -121,7 +122,12 @@ python scripts/scaffold.py --preset business-finance --title "报告核心主标
 
 # 场景 3：消费生活 / 品牌与生活方式
 python scripts/scaffold.py --preset consumer-editorial --title "报告核心主标题" --deck "调研导语" --output report.html
+
+# 可选：显式启用扩展配色；不传 --theme 即保留上方预设的默认色板
+python scripts/scaffold.py --preset deep-research --theme cobalt-chalk --title "报告核心主标题" --deck "调研导语" --output report.html
 ```
+
+`anthropic-orange-blue` 按源模板保留橙色 `#C06A3F` 与蓝色 `#6A9BCC` 原值，不进行加深替换；该主题不满足现有 AAA 文字对比度校验，使用时应明确接受对比度告警，并在构建时加 `--no-strict`。其余扩展主题通过静态校验。
 
 ### 2. 本地资产 Base64 内联封装 (Inline Assets)
 ```bash

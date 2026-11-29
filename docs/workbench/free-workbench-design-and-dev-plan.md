@@ -191,7 +191,7 @@ flowchart LR
 2. **Layer 2：窄窗无损降级——横向平滑滚动 + 快速聚焦 + Zen 放大**
    - **横向滚动画布（不破坏布局）**：`canvasWidth = Math.max(stageWidth, treeMinW(root))`；窄屏或半屏贴靠时允许主画布平滑横向滚动，**绝不压碎面板，也不擅自修改布局拓扑**。
    - **缩略图定位**：点击顶部布局缩略图或 Hover 菜单块，若目标面板在横向视口外，自动 `scrollIntoView({ inline: 'nearest', behavior: 'smooth' })`。
-   - **临时单窗最大化（Zen Focus）**：支持双击标题栏空处或 `Ctrl+Shift+M` 用轻量态 `maximizedPaneId` 将任意面板临时铺满视口（`Esc` 还原），不改变持久化布局树。
+   - **临时单窗最大化（Zen Focus）**：支持双击标题栏空处或 `Ctrl+Shift+M` 用轻量态 `maximizedPaneId` 将任意面板临时铺满视口（`Esc` 还原），不改变持久化布局树。**每个面板 header 右上角常驻最大化/还原切换按钮**（`PaneMaximizeButton`，置于关闭按钮左侧，最大化态翻转为还原图标）——纯鼠标用户的可见还原出口，与三条键盘/双击通道语义一致（2026-11-29 用户裁决）。
    - **多面板快捷键焦点路由**：主画布维护 **`activeFocusedPaneId`**（伴随清晰 Focus Ring 指示）；`Ctrl+S`（保存）、`Ctrl+W`（关标签）、`Ctrl+F`（查找）严格路由至最后获得焦点的同型面板，杜绝多开 `file` / `agent` 面板时误关误存。
 3. **Layer 3：面板级 CSS Container Queries (`@container`) 与窄屏底栏收敛**
    - `<PaneHost>` 内层语义容器开启 `container-type: inline-size`（仅作用于排版包装层，不与 Portal 冲突）：

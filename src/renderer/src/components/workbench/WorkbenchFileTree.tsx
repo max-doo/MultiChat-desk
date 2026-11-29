@@ -244,7 +244,7 @@ function resolveMultichatFolderVisual(
   if (normalized === '.multichat/image' || normalized === '.multichat/images') {
     return { icon: 'image', colorClass: 'text-sky-500' }
   }
-  if (normalized === '.multichat/mindmap' || normalized === '.multichat/mindmaps') {
+  if (normalized === 'mindmaps' || normalized === '.multichat/mindmap' || normalized === '.multichat/mindmaps') {
     return { icon: 'diagram_flow_horizontal', colorClass: 'text-indigo-500' }
   }
   if (normalized === '.multichat/annotation' || normalized === '.multichat/annotations') {
@@ -265,8 +265,6 @@ interface ActionModalState {
   defaultValue?: string
   // cleanImages 用：待清理的未引用图片列表
   unreferencedImages?: string[]
-  // 删除确认用：关联的文档数与导图数，用于提前告知绑定会如何处理
-  mindmapImpact?: { documents: number; mindmaps: number }
   // 删除确认用：即将一起删除的文档标注条数
   annotationCount?: number
 }
@@ -388,6 +386,11 @@ function getNodeIcon(node: WorkbenchFileNode): { icon: string; color: string } {
   }
 
   const ext = (node.extension || '').toLowerCase()
+
+  // .mindmap.md 优先于 markdown：后缀 ext 是 .md，但语义是导图
+  if (node.category === 'mindmap' || node.name.toLowerCase().endsWith('.mindmap.md')) {
+    return { icon: 'diagram_flow_horizontal', color: 'text-indigo-500 dark:text-indigo-400' }
+  }
 
   if (MARKDOWN_EXTENSIONS.has(ext)) {
     return { icon: 'description', color: 'text-blue-500 dark:text-blue-400' }
@@ -626,7 +629,7 @@ const FileTreeRow = memo(function FileTreeRow({
           isManagedAssetsDir
             ? '附件目录：文档图片等资产由应用自动管理'
             : multichatVisual
-            ? '应用数据目录：导图、标注等数据由应用自动管理'
+            ? '应用数据目录：标注等数据由应用自动管理'
             : undefined
         }
         style={{ paddingLeft: `${level * 14 + 8}px` }}
@@ -1915,7 +1918,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
         )}
       </div>
 
-      <div className="relative shrink-0 border-t border-black/5 dark:border-white/5">
+      <div data-filetree-footer className="relative shrink-0 border-t border-black/5 dark:border-white/5">
         <div className={`flex h-10 items-center ${isCompactFooter ? 'gap-1 px-1.5' : 'gap-1.5 px-2'}`}>
           <button
             ref={workspaceButtonRef}
@@ -2245,10 +2248,6 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                 type="button"
                 onClick={async () => {
                   const multi = selectedPaths.size > 1 && contextMenu.node && selectedPaths.has(contextMenu.node.path)
-                  const targets = multi ? Array.from(selectedPaths) : contextMenu.node ? [contextMenu.node.path] : []
-                  const impact = workspacePath && targets.length
-                    ? await window.api.workbench.mindmapImpact(workspacePath, targets)
-                    : null
                   // 删除文档会一并删除 documents/ 旁路；确认框要写明影响范围（二进制/媒体文件无文本标注，跳过查询）。
                   let annotationCount = 0
                   if (workspacePath && !multi && contextMenu.node && !contextMenu.node.isDirectory) {
@@ -2260,8 +2259,8 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   }
                   setActionModal(
                     multi
-                      ? { type: 'deleteMulti', targetNode: contextMenu.node, mindmapImpact: impact?.data }
-                      : { type: 'delete', targetNode: contextMenu.node, mindmapImpact: impact?.data, annotationCount }
+                      ? { type: 'deleteMulti', targetNode: contextMenu.node }
+                      : { type: 'delete', targetNode: contextMenu.node, annotationCount }
                   )
                   setContextMenu(null)
                 }}
@@ -2363,15 +2362,6 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                     ? <>确定要将选中的 <strong className="text-text-primary">{selectedPaths.size}</strong> 项移至系统回收站吗？</>
                     : <>确定要将「<strong className="text-text-primary">{actionModal.targetNode?.name}</strong>」移至系统回收站吗？</>}
                 </p>
-                {!!actionModal.mindmapImpact?.mindmaps && (
-                  <div className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-                    <p>
-                      <strong>{actionModal.mindmapImpact.documents}</strong> 篇文档的{' '}
-                      <strong>{actionModal.mindmapImpact.mindmaps}</strong> 张思维导图会一并删除，且无法恢复；
-                      文档本身仍可从回收站还原。
-                    </p>
-                  </div>
-                )}
                 {!!actionModal.annotationCount && (
                   <div className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                     <p>

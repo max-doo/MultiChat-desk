@@ -9,7 +9,7 @@ const PRODUCT_MODE_LABELS: Partial<Record<ProductMode, { label: string; title: s
   task_assignment: { label: '任务分配', title: '支持多个窗口选择同一个AI分配不同任务' },
   debate: { label: '辩论', title: '辩论模式：支持2个AI交互对抗' },
   workbench: { label: '知识库', title: '知识库：本地 Markdown 文档与 AI 深度协同' },
-  free_workbench: { label: '多面板', title: '多面板：AI、Agent、文件与网页自由组合的窗格布局' }
+  free_workbench: { label: '自由组合', title: '自由组合：AI、Agent、文件与网页自由组合的窗格布局' }
 }
 import {
   useWorkbenchStore,

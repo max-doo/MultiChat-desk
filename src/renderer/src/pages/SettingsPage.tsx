@@ -44,7 +44,7 @@ const MODE_META: Partial<Record<ProductMode, { label: string; description: strin
   task_assignment: { label: '任务分配', description: '单 AI 多窗拆解', icon: 'account_tree' },
   debate: { label: '辩论', description: '双 AI 对抗辩论', icon: 'gavel' },
   workbench: { label: '知识库', description: '本地知识库与 AI 协同', icon: 'work' },
-  free_workbench: { label: '多面板', description: 'AI/Agent/文件/网页自由拼排', icon: 'apps' }
+  free_workbench: { label: '自由组合', description: 'AI/Agent/文件/网页自由拼排', icon: 'apps' }
 }
 
 const SHORTCUT_LABELS: Record<string, string> = {

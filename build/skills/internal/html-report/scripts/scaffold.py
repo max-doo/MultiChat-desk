@@ -8,20 +8,15 @@ Presets:
   1. deep-research       (Academic, Technical, Systems & Industrial Deep Research)
   2. business-finance    (Macroeconomics, Industry Market & Financial Analysis)
   3. consumer-editorial  (Consumer, Lifestyle, Brand & Cultural Trends)
+
+Optional color themes:
+  cobalt-chalk, swiss-red-neutral, forest-porcelain, ink-ivory,
+  claret-paper, anthropic-orange-blue
 """
 
 import argparse
 import os
-
-import sys
-
-# 中文 Windows 控制台默认 GBK，中文/符号输出会乱码——统一按 UTF-8 输出
-if sys.stdout.encoding and sys.stdout.encoding.lower() not in ('utf-8', 'utf8'):
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-        sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+import re
 
 PRESETS = {
     "deep-research": """<!DOCTYPE html>
@@ -838,16 +833,161 @@ footer.refs {{ padding-top: 38px; border-top: 2px solid var(--ink); }}
 }
 
 
-def scaffold(preset: str, title: str, deck: str, output_path: str):
+THEME_PRESETS = {
+    "cobalt-chalk": {
+        "label": "钴蓝 · 冷白",
+        "tokens": {
+            "--paper": "#F2F4F3",
+            "--band": "#E5E9E8",
+            "--band-deep": "#D7DEDC",
+            "--ink": "#15191F",
+            "--ink2": "#303740",
+            "--mute": "#464E57",
+            "--hair": "#C8D0D4",
+            "--accent": "#1D4ED8",
+            "--accent-soft": "#7694E3",
+            "--accent-text": "#173DA8",
+            "--accent-2": "#C85032",
+            "--accent-2-text": "#89311E",
+        },
+    },
+    "swiss-red-neutral": {
+        "label": "瑞士红 · 中性白",
+        "tokens": {
+            "--paper": "#F4F4F1",
+            "--band": "#E7E7E2",
+            "--band-deep": "#DADAD4",
+            "--ink": "#111111",
+            "--ink2": "#2D2D2A",
+            "--mute": "#4E4E49",
+            "--hair": "#CCCCC5",
+            "--accent": "#D8271A",
+            "--accent-soft": "#E78F86",
+            "--accent-text": "#981911",
+            "--accent-2": "#1F49D6",
+            "--accent-2-text": "#1636A2",
+        },
+    },
+    "forest-porcelain": {
+        "label": "森林 · 瓷白",
+        "tokens": {
+            "--paper": "#F1F3ED",
+            "--band": "#E2E7DD",
+            "--band-deep": "#D4DBD0",
+            "--ink": "#141B16",
+            "--ink2": "#2F3A32",
+            "--mute": "#435046",
+            "--hair": "#C7D0C6",
+            "--accent": "#1B5E45",
+            "--accent-soft": "#759D8C",
+            "--accent-text": "#164737",
+            "--accent-2": "#B0643D",
+            "--accent-2-text": "#713D26",
+        },
+    },
+    "ink-ivory": {
+        "label": "墨黑 · 象牙",
+        "tokens": {
+            "--paper": "#F6F5F0",
+            "--band": "#EAE8E1",
+            "--band-deep": "#DEDAD0",
+            "--ink": "#101010",
+            "--ink2": "#2D2D2D",
+            "--mute": "#4D4D4A",
+            "--hair": "#D1CDC4",
+            "--accent": "#161616",
+            "--accent-soft": "#747472",
+            "--accent-text": "#111111",
+            "--accent-2": "#B43A2C",
+            "--accent-2-text": "#7B241B",
+        },
+    },
+    "claret-paper": {
+        "label": "纸粉 · 酒红",
+        "tokens": {
+            "--paper": "#FFF1E5",
+            "--band": "#F4E3D3",
+            "--band-deep": "#EAD3BF",
+            "--ink": "#302B27",
+            "--ink2": "#4A433D",
+            "--mute": "#554C44",
+            "--hair": "#D6C4B3",
+            "--accent": "#990F3D",
+            "--accent-soft": "#C26980",
+            "--accent-text": "#990F3D",
+            "--accent-2": "#0F5499",
+            "--accent-2-text": "#0B3F73",
+        },
+    },
+    "anthropic-orange-blue": {
+        "label": "Anthropic · 橙蓝",
+        "tokens": {
+            "--paper": "#FAF9F5",
+            "--band": "#E3DACC",
+            "--band-deep": "#DCD7CC",
+            "--ink": "#1A1A1A",
+            "--ink2": "#555555",
+            "--mute": "#888888",
+            "--hair": "#DCD7CC",
+            "--accent": "#C06A3F",
+            "--accent-soft": "#EBCECE",
+            "--accent-text": "#C06A3F",
+            "--accent-2": "#6A9BCC",
+            "--accent-2-text": "#6A9BCC",
+        },
+    },
+}
+
+ROOT_TOKEN_RE = re.compile(r"(--[\w-]+)\s*:\s*(#[0-9A-Fa-f]{6})")
+HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
+def extract_root_tokens(html: str) -> dict[str, str]:
+    match = re.search(r":root\s*\{(.*?)\}", html, re.DOTALL)
+    if not match:
+        return {}
+    return dict(ROOT_TOKEN_RE.findall(match.group(1)))
+
+
+def apply_theme(html: str, preset: str, theme_name: str) -> str:
+    theme = THEME_PRESETS.get(theme_name)
+    if not theme:
+        raise ValueError(f"Unknown theme: {theme_name}")
+
+    default_tokens = extract_root_tokens(PRESETS[preset])
+    replacements = {
+        value.upper(): theme["tokens"][token]
+        for token, value in default_tokens.items()
+        if token in theme["tokens"]
+    }
+
+    def replace_color(match: re.Match[str]) -> str:
+        return replacements.get(match.group(0).upper(), match.group(0))
+
+    themed = HEX_COLOR_RE.sub(replace_color, html)
+    declarations = "\n".join(
+        f"  {token}: {value};" for token, value in theme["tokens"].items()
+    )
+    override_style = f'\n<style id="theme-palette">\n:root {{\n{declarations}\n}}\n</style>\n'
+    return themed.replace("</head>", f"{override_style}</head>", 1)
+
+
+def scaffold(preset: str, title: str, deck: str, output_path: str, theme: str | None = None):
     preset = preset.lower().strip()
     if preset not in PRESETS:
         preset = "deep-research"
+
+    theme = theme.lower().strip() if theme else None
+    if theme and theme not in THEME_PRESETS:
+        raise ValueError(f"Unknown theme: {theme}")
 
     template = PRESETS[preset]
     rendered = template.format(
         title=title or "报告核心主标题：在此输入完整结论判断",
         deck=deck or "在此输入 1-2 句话导语，明确阐述调研范围、核心发现与推演依据。"
     )
+    if theme:
+        rendered = apply_theme(rendered, preset, theme)
 
     out_dir = os.path.dirname(output_path)
     if out_dir and not os.path.exists(out_dir):
@@ -856,7 +996,10 @@ def scaffold(preset: str, title: str, deck: str, output_path: str):
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(rendered)
 
-    print(f"Scaffold generated successfully: {output_path} (Preset: {preset})")
+    print(
+        f"Scaffold generated successfully: {output_path} "
+        f"(Preset: {preset}, Theme: {theme or 'default'})"
+    )
     return output_path
 
 
@@ -868,9 +1011,15 @@ def main():
     parser.add_argument("--title", default="报告核心主标题", help="Report main title")
     parser.add_argument("--deck", default="报告调研导语与核心发现", help="Report deck/summary")
     parser.add_argument("--output", "-o", required=True, help="Output HTML file path")
+    parser.add_argument(
+        "--theme",
+        choices=sorted(THEME_PRESETS),
+        default=None,
+        help="Optional color theme. Omit to keep the preset's original palette.",
+    )
     args = parser.parse_args()
 
-    scaffold(args.preset, args.title, args.deck, args.output)
+    scaffold(args.preset, args.title, args.deck, args.output, args.theme)
 
 
 if __name__ == "__main__":
