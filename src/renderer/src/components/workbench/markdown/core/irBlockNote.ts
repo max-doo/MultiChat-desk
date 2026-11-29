@@ -839,6 +839,54 @@ function makeEditableStubRender(tag: string) {
   }
 }
 
+/** render 签名所需的最小 editor 面（updateBlock 双形态入参对齐 BN 内部调用） */
+interface CheckListRenderEditor {
+  isEditable: boolean
+  updateBlock: (block: unknown, update: { props: { checked: boolean } }) => void
+}
+
+/**
+ * checkListItem 交互渲染 —— 逐行复刻 @blocknote/core 0.57 默认 vanilla render
+ * （dist/blocks checkListItem：fragment = div[contenteditable=false] > input[type=checkbox] + p[contentDOM]）。
+ * 项目 override 只为追加 markerChar prop，交还交互是本分：
+ * - change 事件经 editor.updateBlock 翻转 checked——走标准 PM transaction（入 undo 历史、
+ *   触发 onChange → 250ms 防抖落盘链）；
+ * - 勾选框容器 contenteditable=false + 内核 stopEvent（nodeview slot 外事件不交给 PM），
+ *   点击不进文本流；
+ * - 非编辑态（readonly）input disabled 且 change 守卫跳过 updateBlock；
+ * - 复选值直接读 checkbox.checked（native change 语义），而非 !props.checked——
+ *   nodeview 重建前的旧闭包也能落正确值。
+ * 勾选态视觉由内核 data-checked 投影（非默认 props 自动投影 data-* attr）+
+ * bnTheme.css 划线规则 + input 自绘观感承担。
+ *
+ * 导出供 harness 层 DOM 契约测试直调（无 jsdom，测试以最小元素替身驱动 change 路径）。
+ */
+export function renderCheckListItemVanilla(
+  block: { props?: { checked?: boolean } },
+  editor: CheckListRenderEditor
+): { dom: DocumentFragment | HTMLElement; contentDOM?: HTMLElement } {
+  if (typeof document === 'undefined') {
+    return { dom: {} as HTMLElement }
+  }
+  const fragment = document.createDocumentFragment()
+  const checkbox = document.createElement('input')
+  checkbox.type = 'checkbox'
+  checkbox.checked = block.props?.checked === true
+  checkbox.disabled = !editor.isEditable
+  checkbox.addEventListener('change', () => {
+    if (editor.isEditable) {
+      editor.updateBlock(block, { props: { checked: checkbox.checked } })
+    }
+  })
+  const contentDOM = document.createElement('p')
+  const checkboxWrapper = document.createElement('div')
+  checkboxWrapper.contentEditable = 'false'
+  checkboxWrapper.appendChild(checkbox)
+  fragment.appendChild(checkboxWrapper)
+  fragment.appendChild(contentDOM)
+  return { dom: fragment, contentDOM }
+}
+
 /**
  * 适配层扩展件（propSchema 冻结面）——契约命名表之外的适配必需扩展。
  * 与渲染实现解耦：harness（vanilla render）与 MarkdownEditor（w5 React render）
@@ -880,7 +928,18 @@ export function createMarkdownBnExtensions() {
           propSchema: { ...STANDARD_BLOCK_PROPS, markerChar: { default: '' } },
           content: 'inline'
         },
-        { render: makeEditableStubRender('div') as never }
+        {
+          render: makeEditableStubRender('div') as never,
+          // 列表键盘/结构语义是 P0 编辑行为（原版 Lexical 清单 §1.1），
+          // 随 stub 一并丢失则必须交还——与 BN 0.57 默认实现逐键对齐：
+          // Enter 分裂延续同类型新列表项、空项 Enter 复位为段落退出列表；
+          // meta.isolating:false 与默认一致（列表项不隔离退格/选区行为）。
+          experimental_keyboard: {
+            splitKeepsType: true,
+            emptyEnterResets: true
+          } as never,
+          meta: { isolating: false } as never
+        }
       )(),
       numberedListItem: createBlockSpec(
         {
@@ -888,7 +947,14 @@ export function createMarkdownBnExtensions() {
           propSchema: { ...STANDARD_BLOCK_PROPS, start: { default: undefined, type: 'number' as const } },
           content: 'inline'
         },
-        { render: makeEditableStubRender('div') as never }
+        {
+          render: makeEditableStubRender('div') as never,
+          experimental_keyboard: {
+            splitKeepsType: true,
+            emptyEnterResets: true
+          } as never,
+          meta: { isolating: false } as never
+        }
       )(),
       checkListItem: createBlockSpec(
         {
@@ -900,7 +966,19 @@ export function createMarkdownBnExtensions() {
           },
           content: 'inline'
         },
-        { render: makeEditableStubRender('div') as never }
+        // 唯一不可 stub 的 override：勾选框点击切换是原版 P0 底线功能，
+        // 交互渲染即 BN 默认实现的复刻（见 renderCheckListItemVanilla 注释）。
+        // 渲染函数纯 DOM 无 React 依赖，harness 与生产 schema 共用同一份定义，文档 JSON 形态不变。
+        {
+          render: renderCheckListItemVanilla as never,
+          // BN 默认 checkListItem 的 Enter 语义随 override 一并交还：
+          // 非空项分裂延续为新的 checklist 项，空项 Enter 复位为段落退出列表
+          experimental_keyboard: {
+            splitKeepsType: true,
+            emptyEnterResets: true
+          } as never,
+          meta: { isolating: false } as never
+        }
       )(),
       codeBlock: createBlockSpec(
         {

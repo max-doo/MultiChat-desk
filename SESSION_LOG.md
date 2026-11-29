@@ -2,6 +2,46 @@
 
 ## 2026-11-29
 
+### 20:14 | Codex
+
+- done: checklist 点击切换恢复+列表三件套键盘语义交还：vanilla render 复刻 BN 默认（input checkbox+contentDOM）、experimental_keyboard 补齐、Tab 缩进实证未丢失、Enter 分裂/空项复位测试钉死
+- context: P0 功能修复波次
+- added:
+  - `markdown/harness/checklistToggle.test.ts;markdown/harness/listKeyboard.test.ts`
+- modified:
+  - `markdown/core/irBlockNote.ts;markdown/bnTheme.css`
+- lesson: BN schema override 丢的不止 render——experimental_keyboard/meta/indexing decorations 扩展段全家桶都会丢；BN 内核包装层自动投影非默认 props 为 data-* attr（data-checked 发射点在统一包装层非块 spec）
+
+### 20:13 | Codex
+
+- done: 交还 bulletListItem/numberedListItem 的 Enter 键盘语义（P0 追加任务）：dist 逐键核对三件套 experimental_keyboard 完全一致（splitKeepsType+emptyEnterResets），补 meta.isolating:false；实证 Tab/Shift+Tab 缩进在编辑器级 keymap 不随块 override 丢失（Shift+Tab 依赖 childrenCanOutdent 默认 true 不受影响）；新增 harness/listKeyboard.test.ts 14 例（schema 解析值钉死、Enter 分裂延续三类型、空项复位、Tab/Shift+Tab 嵌套往返、undo 原子性），tiptap keymap 全真模拟通道=遍历 props.handleKeyDown
+- context: vitest 908/908 绿（40 文件）、tsc web 零错、eslint 目标文件零警告、pnpm run build 通过；emptyEnterResets=false 时空项 Enter 无处理器接管（simulateKey 返回 false），测试可区分修复前后行为
+- added:
+  - `src/renderer/src/components/workbench/markdown/harness/listKeyboard.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `.memory/KNOWLEDGE.md`
+- lesson: BN 键盘语义双层架构：块级 experimental_keyboard 随 spec override 丢失需显式交还，编辑器级 keymap（Tab/Backspace/Mod-z）不受影响；spec 扩展段的 prosemirrorPlugins 是独立丢失面——numberedListItem indexing decorations 插件丢失导致编辑器序号不渲染，已上报主控
+
+### 19:58 | Codex
+
+- done: KNOWLEDGE.md 经验晋升：修正 data-checked 投影旧判定（统一包装层自动投影非默认 props），新增 fidelity baseline 净零编辑恢复语义（[X] 大写勾选往返恢复原始字节的三段式验收设计）
+- context: we_checklist 任务的 lesson(promoted) 落位；INDEX 路由无需变更（tiptap-migration 既有路由已覆盖 bnTheme.css/fidelity 触发词）
+- modified:
+  - `.memory/KNOWLEDGE.md`
+
+### 19:56 | Codex
+
+- done: checklist 复选框点击切换恢复（P0）：irBlockNote.ts 新增 renderCheckListItemVanilla 逐行复刻 BN 0.57 默认 vanilla render（div[contenteditable=false]>input[type=checkbox]+p contentDOM，change→updateBlock 走标准 PM transaction 入 undo），checkListItem spec 段接入并补 experimental_keyboard(splitKeepsType/emptyEnterResets)；bnTheme.css checklist 段弃用 ::before 方案改 appearance:none 自绘 input（原版灰边/蓝底白勾观感不变），data-checked 划线依赖内核非默认 props 自动投影 data-* attr；新增 harness/checklistToggle.test.ts 14 例（DOM 替身交互契约 + updateBlock 链条 undo/redo/落盘 + 三项验收口径钉死）
+- context: vitest 894/894 绿、tsc web/node 零错、eslint 目标文件零警告（存量 13 warnings 在其他 worker/既有文件）、pnpm run build 通过；测试环境为 node 无 jsdom，DOM 契约层用最小元素替身驱动
+- added:
+  - `src/renderer/src/components/workbench/markdown/harness/checklistToggle.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- lesson: fidelity baseline 语义：块首次变脏时记录编辑前 serializeOne 输出，后续编辑导出回到该 baseline 即判净零编辑恢复字节透传并清 dirty——[X] 大写导入的 checklist 切勾选再切回会恢复原始大写字节而非输出归一 [x]，验收测试须按此语义设计
+- lesson: BN 0.57 checklist 交互机理：块 props 非默认值由内核自动投影 data-* attr（checked=true→data-checked=true），nodeview 无 update() 时 attrs 变化整树重建故闭包 block 常新；css style.css 非 import 而是运行时注入，bnTheme.css 特异性需留类计数余量
+
 ### 19:19 | Codex
 
 - done: Lexical 死代码清理：删除 38 个死文件+9 个死依赖；footnotes 三处/TocRail 导入重定向至新内核模块；UrlInputPopover 内联 formatUrl；imageUtils 删 command 死导出；probe.test.ts 15 个无效 eslint-disable 清理

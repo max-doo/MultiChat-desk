@@ -247,33 +247,44 @@
 }
 
 /*
- * checklist：stub 渲染无原生 input，BN 默认勾选框不存在。用 ::before 绘方块复刻
- * 原版观感（未选中灰边 / 选中蓝底白勾），文本缩进对齐原版 padding-left 1.5em。
- * 划线态依赖 data-checked 属性（BN 0.57 未投影该 attr，划线与勾选填充待 CDP 复核）。
+ * checklist：交互渲染已恢复 BN 默认形态（contenteditable=false 容器 + 真实
+ * input[type=checkbox] + p contentDOM），可点击切换并出 undo 历史。
+ * 观感用 appearance:none 自绘 input 复刻原版（未选中灰边 / 选中蓝底白勾），
+ * 几何对齐原 ::before 方案的 flex 项定位；不再使用 ::before 绘方块，避免双重渲染。
+ * 划线态：内核将非默认 props 自动投影 data-* attr，checked=true 时块级元素带
+ * data-checked='true'（BN 0.57 内核实测机制，见 frame.ts/domAttributes），
+ * 划线由 BN 自带 style.css 规则 [data-checked=true] .bn-inline-content 承担。
  */
-.mc-bn-root .bn-block-content[data-content-type='checkListItem']::before {
-  content: '';
+.mc-bn-root .bn-block-content[data-content-type='checkListItem'] > div:has(> input[type='checkbox']) {
+  height: auto;
+  align-self: flex-start;
+  flex-shrink: 0;
+}
+.mc-bn-root .bn-block-content[data-content-type='checkListItem'] > div:has(> input[type='checkbox']) > input {
+  appearance: none;
+  -webkit-appearance: none;
   width: 0.9em;
   height: 0.9em;
-  min-width: 0;
-  padding-right: 0;
-  margin-top: 0.4em;
+  /* 垂直位置对齐原 ::before 方案的 flex 项几何：顶 0.4em 落基线带、右侧 6px 分隔正文 */
+  margin-left: 0;
   margin-right: 6px;
-  align-self: flex-start;
+  margin-block: 0.4em 0;
   border: 1px solid #999;
   border-radius: 2px;
   box-sizing: border-box;
   cursor: pointer;
-  flex-shrink: 0;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
 }
-.mc-bn-root .bn-block-content[data-content-type='checkListItem'][data-checked='true']::before {
+.mc-bn-root .bn-block-content[data-content-type='checkListItem'] > div:has(> input[type='checkbox']) > input:disabled {
+  cursor: default;
+}
+.mc-bn-root .bn-block-content[data-content-type='checkListItem'] > div:has(> input[type='checkbox']) > input:checked {
   border-color: rgb(61, 135, 245);
   background-color: #3d87f5;
   /* 原版勾号：白色 45° 折线，用 SVG 数据图等效绘制 */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 100% 100%;
 }
 
 /* ================================ 行内代码与 highlight ================================ */
