@@ -2,6 +2,147 @@
 
 ## 2026-11-29
 
+### 22:48 | Codex
+
+- done: CDP验收缺陷群修复提交（aa9068eb）+验收终态写入清单文档F.4——全功能域PASS验收链闭环
+- modified:
+  - `docs/workbench/markdown-editing-inventory.md`
+  - `markdown/plugins/headingFold.tsx`
+- lesson: PM世界DOM非持久：nodeview重绘同帧替换载体，视图态投影必须走decoration通道；restore类状态恢复必须防御占位符文档（useCreateBlockNote初始单空段落会欺骗非空判据）
+
+### 22:44 | Codex
+
+- done: T5 第三轮修复（占位符探测）复测全 PASS：T5-core roundtrip hidden=3 恢复+mem 全程存活、T5b 双轮不二次擦除、T5c wc-203 焦点修正版合法清空实证、T6/T7 回归持续 PASS——迁移验收链最后缺陷闭环，终态总表全量 PASS
+- added:
+  - `scratch/tiptap-e2e/wc/wc-203-t5cfocus.js`
+- modified:
+  - `scratch/tiptap-e2e/wc/wc-final-report.md`
+- lesson(promoted): 文件切换后热键类验收前必须显式 focus 编辑器或 facade.setSelection 落点——openFile 重建编辑器后焦点不在 editor DOM，CDP dispatchKeyEvent 落空产生 unfold 未执行的假 FAIL（wc-190 T5c 一轮假象）；验收 battery 里看似成立的 vacuous pass 会在修复生效后反转为 harness 假象暴露，复测修复时要预判 harness 前提假设的变化
+
+### 22:39 | Codex
+
+- done: T5 第二轮修复复测仍 FAIL + 调用栈金证定位第三时序窗口：mount sync 的 blocks.length>0 判据被 useCreateBlockNote 占位空段落骗过（DOM=1块），restore 在占位符文档上执行 match 落空后 pending 清位、记忆擦除，真实内容 +3ms 后才到
+- added:
+  - `scratch/tiptap-e2e/wc/wc-196-mutationtrace.js`
+  - `wc-197-fiberstate.js`
+  - `wc-198-framefiber2.js`
+  - `wc-199-seedrestore.js`
+  - `wc-200-memlife.js`
+  - `wc-201-framefiber2.js`
+  - `wc-202-maphook.js`
+- modified:
+  - `scratch/tiptap-e2e/wc/wc-final-report.md`
+- lesson(promoted): Map.prototype 全局拦截（delete/set 过滤 key 子串 + new Error().stack 调用栈）是定位 Map 型内存状态擦除的终极手段——一次运行拿到操作全序列+精确调用栈，碾压 fiber 挖 ref（rAF 帧粒度错过 ms 级中间态）和模块重演（ES module namespace 不可 hook）；异步状态机的就绪判据必须区分「占位符/默认初始态」与「真实内容」——length>0 这类粗判据在框架默认初始文档场景必然被骗
+- unresolved: T5 待第三轮修复（建议 C+D 组合：占位符探测 + imported 事件同步派发锚定）；battery wc-190 就绪随时复测
+
+### 22:22 | Codex
+
+- done: T5 折叠记忆修复复测（wc-190 battery 3/5）+ 根因精确化：擦除点在首个非空 docChange sync 早于 imported 事件一帧，blocks.length>0 守卫不充分；次生发现 imported 事件 rAF 派发在 visibility=hidden 时冻结失效；T5c/T6/T7 回归 PASS
+- added:
+  - `scratch/tiptap-e2e/wc/wc-190-t5retest.js`
+  - `wc-191-eventprobe.js`
+  - `wc-192-eventsample.js`
+  - `wc-193-importreplay.js`
+  - `wc-194-listencheck.js`
+  - `wc-195-visibility.js`
+- modified:
+  - `scratch/tiptap-e2e/wc/wc-final-report.md`
+- lesson(promoted): 修复验收复测必须验证修复机理的前提假设：blocks.length>0 守卫假设擦除发生在空块路径，但真擦除点在内容就绪后的首个非空 sync（restore=false 且 collapsedKeys 为空）——事件时刻采样（监听器内直读 mem/blocks）比终点断言快 10 倍定位顺序死局；imported 事件 rAF 派发在 visibility=hidden 时永不兑现，凡以事件为兜底链路必须用 firedCount 实证而非假设派发即到达
+- unresolved: T5 待第二轮修复（restore 状态机化或 docChange 补 restore）；修复后 wc-190 battery 复测
+
+### 22:05 | Codex
+
+- done: F-1 标题折叠终验 battery（wc-172 12项）+ T5 跨文件记忆根因定界 + T6 查找联动实证 + 迁移验收总表终态落盘
+- added:
+  - `scratch/tiptap-e2e/wc/wc-170-f1final.js`
+  - `wc-171-folddiag.js`
+  - `wc-172-f1final2.js`
+  - `wc-173-memorydiag.js`
+  - `wc-174-memtrace.js`
+  - `wc-175-restoretimeline.js`
+  - `wc-176-inpagepoller.js`
+  - `wc-177-matchtest.js`
+  - `wc-178-restorerace.js`
+  - `wc-179-t6direct.js`
+  - `wc-180-t6enter.js`
+  - `wc-181-findstate.js`
+  - `wc-final-report.md`
+- lesson(promoted): CDP caret 落点必须用 facade.setSelection PM 原生通道——DOM range 选区会被 PM 内部陈旧 selection 覆写（wc-170 三项假 FAIL 教训）；ES module namespace 属性封闭不可 monkeypatch，诊断改用手动重演；vite dev 动态 import 项目源以 renderer 为根（/src/components/... 非 /src/renderer/src/...）；find 命中计数要直读查找栏 DOM 不可用 body 正则猜
+- unresolved: T5 折叠态跨文件记忆 FAIL 待修复（mount sync 在 replaceDocumentBlocks 前执行 restore 落空并擦除记忆，结构性必然失败）；GitGutter 换绑未实测（低优先）
+
+### 21:35 | Codex
+
+- done: 新增headingFoldPm.test.ts 9用例：decoration落点/typing后保持/展开清空/删除块重建/undoDepth不变+undo不影响投影/嵌套语义；全量960/960绿、tsc web零错、eslint零警告、build通过
+- decision: fold状态权威仍留React侧（记忆持久化/TOC联动/签名恢复语义不变），PM插件仅作投影通道；全量重建decoration而非增量diff（与footnoteStatus同一简化裁定）
+- added:
+  - `src/renderer/src/components/workbench/markdown/plugins/headingFoldPmPlugin.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/headingFoldPm.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/headingFold.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+- lesson: PM世界DOM载体随重绘更换，setAttribute投影必然全灭：视图态投影必须走decoration通道。blockContainer是自定义NodeView但spec.update返回true后PM走updateInner/updateOuterDeco/patchOuterDeco原地补丁属性，Decoration.node(pos,pos+nodeSize)覆盖容器本体即可让attr落.bn-block-outer且不触发结构重建；pos即容器起点（对照numberedIndexing的pos+1 contentNode）。meta-only事务无step不进undo栈，tiptap update有docChanged门槛不回声，BN transact的isGeneric分支保证meta分发
+- lesson: rAF单轨合帧在窗口失焦/后台时停发形成永久闩锁：凡rAF合帧的异步测量/刷新必须配setTimeout(~500ms)保底双轨，先到先跑+后者去重，cleanup同时清两路
+- unresolved: CDP活体终验未做（按分工由wc_accept执行）；重复nativeId时扫描式投影作用于全部同id容器（比旧querySelector首命中更保守，spike Q2已知残留）
+
+### 21:33 | Codex
+
+- done: F-1标题折叠活体检测定案（假设B证实：attr投影成功但同帧被BN重绘替换载体——wc-159统一MO时序流实证 removed载体带attr进坟墓/added新载体无attr；第二层缺陷measureRafRef永久闩锁无timeout兜底致按钮key陈旧点击静默拒绝；第三层级联：后续编辑抹attr后结构签名未变不再重投影）+F-0/F-3六项全PASS（slash中文菜单12项+选择插入/wiki typeahead/@提及/拖拽重排/+按钮插入/只读不渲染）
+- context: filedecoration attr-write/connectedAtWrite=false是假象（writes在live上但MO回调时节点已死），必须看carrier-removed是否hadHiddenAttr判定真实因果
+- added:
+  - `scratch/tiptap-e2e/wc/wc-150~169共20个验收探针（foldlive/btnforensics/docchangesub/onchange-count/fiberdig/rafprobe/kbfold/revival/foldattrlife/foldtimeline/f0verify/slashprecise/slashinsert/sidemenu/movearrive/sideprobe/popoverprobe/fiberdfs/dragplus/readonly）`
+- lesson: BN/PM架构视图态投影铁律再实证：标题折叠手工setAttribute投影在fold操作自身事务链（moveCaretOut setSelection）同帧即被React nodeview重绘替换载体抹除——MO时序流 gold standard 判定法：attr-write/connectedAtWrite + carrier-removed(hadHiddenAttr)+carrier-added(hasHiddenAttr=null) 三联签名即竞态实锤；修复方向必须是PM decoration通道（项目既有规约）
+- lesson: rAF唯一通道无timeout兜底是单点故障放大器：窗口失焦/occluded期rAF完全停发，scheduleMeasureButtons的measureRafRef闩锁后measureButtons永不执行，按钮状态冻结在陈旧文件key——验收长链测试期间窗口focus/unfocus交替会随机踩中
+- lesson: HMR对JSX结构变更补丁不可靠：BlockNoteViewRaw新增children挂接点（MarkdownSideMenuController）后HMR热载树里fiber缺席该组件，完整reload后一次通过——验收新增挂接点修复必须reload而非信HMR；fiber DFS挖组件挂载状态注意BN内部组件是压缩名（Gr/Ri/On/Fi）项目组件才是全名
+
+### 21:07 | Codex
+
+- done: F-3 侧菜单修复：0.57 默认 UI 依赖外部皮肤（ComponentsContext/mantine），BlockNoteViewRaw sideMenu/slashMenu 布尔开关实证全灭；改挂 SideMenuController+自定义两按钮组件（拖拽手柄+加号，对齐原版 WorkbenchDraggableBlockPlugin，含 Alt+上方插入语义），表格项对齐原版 3x3+表头
+- added:
+  - `src/renderer/src/components/workbench/markdown/plugins/suggestionTrigger.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenuAssembly.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/sideMenuAssembly.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.test.ts`
+- lesson: BN 0.57 装配形态实证：无 BlockNoteView 导出（只有 BlockNoteViewRaw/BlockNoteViewEditor/BlockNoteDefaultUI）；ComponentsContext 默认 undefined（createContext(void 0)），默认 UI 组件读其属性即崩且 BlockNoteViewRaw 的 defaultUIProps 在无皮肤时全部强制 false——UI 的正确装配路径是 children 挂 Controller+自定义组件（WikiMenu 模式）；tiptap 原生 mark 输入规则（bold/italic/strike/code）在 BN schema 中实证活跃，handleTextInput 放行未命中字符后与项目规则共存但项目规则永远先评估先消费
+- lesson: PM 插件 handleTextInput 按 priority 短路：priority 1000 的自定义输入规则若全字符 return true，下游 SuggestionMenu 的触发符捕获永远拿不到字符——接管语义必须是命中才 return true
+- lesson: unfreezeMenu 依赖编辑器 DOM 挂载（headless 下抛 editor view is not available）；freezeMenu 不依赖——headless 测试只能覆盖前者存在性不能跑后者
+
+### 20:58 | Codex
+
+- done: TipTap迁移二轮验收：F-2回归四项PASS（TOC roundtrip×4/划词菜单/工具栏回显）、视觉五项PASS（序号1./2./3.、bullet、checklist划线、表格样式、bnTheme覆盖存活）、OL1定案根因=官方样式未加载已修复转PASS、FT4撤销原FAIL判 harness假象转PASS、F-1折叠仍FAIL待wf_suggestion
+- context: 验收实例CDP9708持续服务中；apply_patch相对路径解析到主仓CWD——在tiptap worktree作业必须用绝对路径，误写主仓文件已用Delete File清理
+- added:
+  - `scratch/tiptap-e2e/wc/wc-132~148共17个验收探针（olcss/sheetscan/injectproof/f2regress/tocrepeat/domclick/pulseprobe/netdiag/roundtrip/visual5/nesttable/mousemove/ft4retest等）`
+- lesson(promoted): CDP真实鼠标click合成必须有mouseMoved前置落地（全局钩子拖5s）：纯press+release不产生click事件（文档级嗅探实证），凡依赖真实鼠标点击的验收必须用move+6s+press范式，否则产出假FAIL；el.click()旁路可作对照但非真实输入链
+- lesson(promoted): vite重建窗口内reload会导致空树永久不恢复（divs=1无错误浮层），reload前须确认vite稳定；HMR空文档抖动用切文件恢复（wc-healdoc.js）
+- lesson(promoted): BN 0.57样式不是运行时注入：@blocknote/react/dist/style.css必须显式import，grep实证包内零注入机制；numberedIndexing装饰插件依赖其--index:attr(data-index)消费链，缺css则装饰到位也不渲染
+
+### 20:49 | Codex
+
+- done: resolver陈旧绑定家族修复（4文件useMemo换绑）+BN官方样式表缺失修复（bnTheme.css顶部@import @blocknote/react/style.css）+派发wf_suggestion修suggestion族/侧菜单
+- context: wc_accept CDP验收F-0~F-4 FAIL项修复波次
+- modified:
+  - `markdown/consumers/MinimalToc.tsx`
+  - `markdown/consumers/SelectionMenuBridge.tsx`
+  - `markdown/consumers/GitGutter.tsx`
+  - `markdown/toolbar/WorkbenchToolbar.tsx`
+  - `markdown/bnTheme.css`
+- lesson: BN官方样式不会自动加载：@blocknote/react/style.css必须显式import，否则序号/圆点/checklist划线/flex布局全缺；CSS扫描注意浏览器序列化会给属性选择器加引号
+
+### 20:24 | Codex
+
+- done: numberedListItem indexing decorations 移植：扫描式编号算法重写（start 锚定/相邻连续/嵌套独立）、Decoration.node 投影 data-index
+- context: P0 渲染缺口修复
+- added:
+  - `markdown/core/numberedIndexing.ts`
+- modified:
+  - `markdown/core/irBlockNote.ts`
+
 ### 20:24 | Codex
 
 - done: wc_accept 清单驱动逐项验收：§2.4保真契约12/12 PASS；输入规则/键盘/粘贴链/浮动工具栏/表格菜单/灯箱/悬停浮层/划词菜单 PASS；发现 slash+typeahead 饿死(mcInputRules全字符接管)、slash菜单组件崩溃(ComponentsContext缺失)、标题折叠失效、TOC点击陈旧绑定、侧菜单缺失 五大缺陷
