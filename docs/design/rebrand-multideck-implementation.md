@@ -107,9 +107,9 @@ const gotTheLock = app.requestSingleInstanceLock()
 
 ### 5.1 配置文件
 
-- `package.json`：`name: multideck`、`description`、`author: MultiDeck`、版本号升 **1.4.0**（品牌变更为里程碑）。`author` 影响 NSIS 注册表 Publisher 展示。
+- `package.json`：`name: multideck`、`description`、`author: MultiDeck`、版本号升 **1.3.6**。`author` 影响 NSIS 注册表 Publisher 展示。
 - `electron-builder.yml`：`productName: MultiDeck`、`nsis.shortcutName: MultiDeck`；`appId` 加注释说明冻结原因（防后人误改）。连锁自动生效项：exe 名 `MultiDeck.exe`、默认安装目录、快捷方式、卸载条目 DisplayName、便携版 zip 文件名。
-- **安装包文件名自由改，与 OTA 无关**（检测只比 release tag）。当前 NSIS 未配置 `artifactName`，走 electron-builder 默认 `${productName} Setup ${version}.${ext}`，productName 改后自动产出 `MultiDeck Setup 1.4.0.exe`；便携版 zip 已是 `${productName}-Portable-${version}.${ext}` 参数化。若想进一步统一为连字符风格（如 `MultiDeck-Setup-1.4.0.exe`，避免空格在脚本/URL 中转义），在 yml 顶层加一行 `artifactName` 即可，无副作用。发布到 GitHub release 的资产名一致性只为用户识别与下载体验，不参与任何检测逻辑。
+- **安装包文件名自由改，与 OTA 无关**（检测只比 release tag）。当前 NSIS 未配置 `artifactName`，走 electron-builder 默认 `${productName} Setup ${version}.${ext}`，productName 改后自动产出 `MultiDeck Setup 1.3.6.exe`；便携版 zip 已是 `${productName}-Portable-${version}.${ext}` 参数化。若想进一步统一为连字符风格（如 `MultiDeck-Setup-1.3.6.exe`，避免空格在脚本/URL 中转义），在 yml 顶层加一行 `artifactName` 即可，无副作用。发布到 GitHub release 的资产名一致性只为用户识别与下载体验，不参与任何检测逻辑。
 - `electron-builder-portable.yml`：注释里的产品名；`extraResources`/`extraFiles` 数组覆盖语义复查（改文件名时逐条核对父配置条目齐全）。
 
 ### 5.2 `build/installer.nsh`
@@ -149,10 +149,10 @@ const gotTheLock = app.requestSingleInstanceLock()
 2. 真打 NSIS 包 + zip 便携版（`pnpm run build:win:all`）。
 3. **覆盖安装实测（最关键验收）**：
    - 准备：用 1.3.5 安装包装到自定义目录，启动并登录至少一个平台、产生历史/笔记、勾选 CLI 加 PATH，退出。
-   - 安装 1.4.0 → 断言：老目录文件清空、`应用和功能` 只有一条 MultiDeck、`%APPDATA%\MultiChat` 不存在且 `%APPDATA%\MultiDeck` 数据完整（history/notes/config 内容抽查）、PATH 无 `MultiChat` 残留段且含新 `cli`、首启登录态保留、`multideck daemon status` 通。
+   - 安装 1.3.6 → 断言：老目录文件清空、`应用和功能` 只有一条 MultiDeck、`%APPDATA%\MultiChat` 不存在且 `%APPDATA%\MultiDeck` 数据完整（history/notes/config 内容抽查）、PATH 无 `MultiChat` 残留段且含新 `cli`、首启登录态保留、`multideck daemon status` 通。
    - 回归：便携版解压启动数据在 resources/data；卸载新版（勾选清缓存）无残留老目录。
    - 在虚拟机/干净账号做，**不在开发机实测覆盖安装**（保护本机 1.3.5 真实数据）。
-4. OTA 验证：1.3.5 老版本 checker 能看到 1.4.0 release（先在 GitHub 发 prerelease/草稿验证 API 返回）。
+4. OTA 验证：1.3.5 老版本 checker 能看到 1.3.6 release（先在 GitHub 发 prerelease/草稿验证 API 返回）。
 5. 独立 worker 验收：spec 符合性审核 + 真机功能验收两路（按项目惯例）。
 
 ### 8.2 已知遗留（release notes 声明）
@@ -164,7 +164,7 @@ const gotTheLock = app.requestSingleInstanceLock()
 
 ### 8.3 回滚预案
 
-代码层回滚 = revert 更名 PR。已发布回滚场景复杂（用户数据已迁移到新目录，回滚版读旧目录为空），因此 **1.4.0 发布前的覆盖安装实测是硬性门禁**，实测不过不发布。
+代码层回滚 = revert 更名 PR。已发布回滚场景复杂（用户数据已迁移到新目录，回滚版读旧目录为空），因此 **1.3.6 发布前的覆盖安装实测是硬性门禁**，实测不过不发布。
 
 ## 9. 实施顺序建议
 
