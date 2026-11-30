@@ -17,9 +17,6 @@ importers:
       '@mlightcad/emf-converter':
         specifier: 1.16.5
         version: 1.16.5
-      '@tiptap/extensions':
-        specifier: 3.35.1
-        version: 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
       defuddle:
         specifier: ^0.19.13
         version: 0.19.13
@@ -29,9 +26,6 @@ importers:
       fast-xml-parser:
         specifier: ^5.12.1
         version: 5.12.1
-      hyphen:
-        specifier: ^1.14.1
-        version: 1.14.1
       iconv-lite:
         specifier: ^0.7.3
         version: 0.7.3
@@ -44,12 +38,6 @@ importers:
       node-pty:
         specifier: 1.1.0
         version: 1.1.0
-      nspell:
-        specifier: ^2.1.5
-        version: 2.1.5
-      rehype-raw:
-        specifier: ^7.0.0
-        version: 7.0.0
       shell-quote:
         specifier: ^1.12.0
         version: 1.12.0
@@ -111,6 +99,9 @@ importers:
       '@tiptap/core':
         specifier: 3.35.1
         version: 3.35.1(@tiptap/pm@3.35.1)
+      '@tiptap/extensions':
+        specifier: 3.35.1
+        version: 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
       '@tiptap/pm':
         specifier: 3.35.1
         version: 3.35.1
@@ -165,6 +156,9 @@ importers:
       eslint:
         specifier: ^8.55.0
         version: 8.57.1
+      hyphen:
+        specifier: ^1.14.1
+        version: 1.14.1
       javascript-obfuscator:
         specifier: ^4.1.0
         version: 4.2.2
@@ -189,6 +183,9 @@ importers:
       markmap-view:
         specifier: ^0.18.12
         version: 0.18.12(markmap-common@0.18.9)
+      nspell:
+        specifier: ^2.1.5
+        version: 2.1.5
       pdf-lib:
         specifier: ^1.17.1
         version: 1.17.1
@@ -216,6 +213,9 @@ importers:
       react-virtuoso:
         specifier: ^4.18.1
         version: 4.18.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      rehype-raw:
+        specifier: ^7.0.0
+        version: 7.0.0
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1

@@ -27,6 +27,18 @@ files:
     to: assets
   - package.json
   - "!**/*.map"
+  # pi-coding-agent 的 docs/ 是纯用户文档（截图+markdown），运行时无引用，不进包
+  - "!**/node_modules/@earendil-works/pi-coding-agent/docs/**"
+  # openai/anthropic sdk 随包发行的 TypeScript 源码副本：运行时走编译后的 js（dist 中 src/ 引用仅为注释 URL）
+  - "!**/node_modules/openai/src/**"
+  - "!**/node_modules/@anthropic-ai/sdk/src/**"
+  - "!**/node_modules/temml/src/**"
+  # node-pty 的 win-arm64 预编译产物：本项目仅分发 x64（win target 未声明 arm64）
+  - "!**/node_modules/node-pty/prebuilds/win32-arm64/**"
+  - "!**/node_modules/node-pty/third_party/conpty/**/win10-arm64/**"
+
+# NSIS 压缩等级拉满（构建耗时略增，安装包更小）
+compression: maximum
 
 extraResources:
   - from: out/cli/index.js
