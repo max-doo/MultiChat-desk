@@ -2,6 +2,152 @@
 
 ## 2026-11-30
 
+### 20:17 | Codex
+
+- done: 修复更名迁移遗留：旧版欢迎文档（欢迎使用.md）仍写 MultiChat。迁移模块新增 refreshLegacyWelcomeNote——空白归一化后逐字符匹配旧模板才覆盖为新版内容，容忍编辑器再序列化差异、绝不覆盖用户编辑；独立于 vault 更名执行，已更名过的存量用户也能被刷新。顺带手工更新了用户本机 Documents/MultiDeck Vault 里的旧文件。probe 探针新增 case13-15 验证更名时刷新/已更名刷新/用户编辑不覆盖三场景。
+- modified:
+  - `src/main/userDataMigration.ts`
+  - `scripts/dev-checks/probe-usermigration.cjs`
+- lesson(promoted): 迁移类的文件内容刷新不能用字节相等判定：用户文件可能被编辑器再序列化（frontmatter 后空行丢失、行尾翻转）。对生成的样板文件做保守刷新时，空白归一化后逐字符比较是兼顾识别率与绝不误伤用户编辑的最小充分方案；模板字符串在迁移模块独立成常量，不为共享一处模板引入早期启动的重依赖链。
+
+### 19:54 | Codex
+
+- done: 研究并实现 Markdown 编辑器块拖拽注入 AI/Agent 输入框：块 chip dragstart 用 IR 序列化覆写 text/plain 并登记模块级拖拽状态；三处注入点（legacy 侧边 AI webview 覆盖层/Agent composer、free AI pane 覆盖层/free Agent composer/free 统一发送栏确定性注入草稿）全部 CDP 行为级验证通过；修复 BN dragEvents 合成转发导致的双故障（文档末尾拷贝污染+目标原生插入被取消）
+- added:
+  - `src/renderer/src/components/workbench/markdown/blockDragState.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/free/FreeUnifiedBar.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposerEditor.tsx`
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/hooks/useWebviewActions.ts`
+  - `src/shared/utils/webviewScripts.ts`
+- lesson(promoted): HTML5 DnD 跨控件 drop 派发的关键规则：effectAllowed 与 dropEffect 必须兼容，BN 块拖拽默认 effectAllowed=move 时目标侧 copy 被判非法不派发 drop；在 dragstart dispatch 内改写 effectAllowed=copyMove 合法且不影响内部重排（PM move/copy 判定只看 ctrlKey）
+- lesson(promoted): BlockNote sideMenu 的 dragEvents 扩展在 document 根 capture 监听 drop 并把编辑器外落点钳位坐标合成转发进编辑器 DOM（事件带非标 synthetic:true 标记），导致拖到外部输入框时 PM handleDrop 在文末追加拷贝+preventDefault 双故障；正确拦截点是编辑器 DOM 上的 capture 监听按 synthetic 标记 stopImmediatePropagation——document 层 stopPropagation 会掐断整棵派发链目标收不到事件
+- lesson(promoted): webview guest 完全收不到宿主发起的 HTML5 拖拽事件（CDP 实证）：跨 webview 注入必须走宿主覆盖层接 drop+executeJavaScript 路线；dragover 阶段 dataTransfer.types 实证不可靠（出现过空数组），判别拖拽来源用同源渲染进程模块级共享内存
+- lesson(promoted): CDP Input.dispatchMouseEvent 合成拖拽存在半流产模式：dragstart 派发但 dataTransfer 保持 uninitialized，验证结论误判；必须压鼠标后先小位移触发拖拽阈值再分段移动，且关键断言要用插桩 draglog 交叉验证
+- lesson(promoted): execCommand(insertText) 向 contenteditable 插入多行文本生成 div 块结构，textContent/innerText 不含块间换行——验证必须读应用 store 模型文本而非 DOM 文本
+
+### 19:32 | Codex
+
+- done: md 编辑区菜单统一实色白底并适配暗色画布：脚注引用编辑弹层从 liquid-glass 毛玻璃改为 md-solid-menu；新增 darkCanvasContext 通道（plugins 不走 store 是 headless 约束），WorkbenchEditor 所见即所得/源码两分支注入 Provider，全部 portal 到 body 的 md 菜单根补挂 dark 类（slash/块操作/表格/图片右键/callout/链接/公式/脚注/划词）；批注评论卡加 surface=solid；bnTheme.css 补弹层内 text-text-primary/secondary 反色；输入框 bg-white 改 bg-transparent
+- context: 用户报告脚注编辑弹层毛玻璃与编辑区其他菜单不一致，且暗色画布下菜单未适配
+- added:
+  - `src/renderer/src/components/workbench/markdown/darkCanvasContext.tsx`
+  - `scripts/dev-checks/probe-md-menu-dark.mjs`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/WorkbenchFootnoteRefPopover.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFootnotePopover.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchUrlInputPopover.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEquationEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/wikiLinkTypeahead.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/tableActions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/imageInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/linkInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/equationInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/nodes/calloutBlock.tsx`
+  - `src/renderer/src/components/AnnotationCommentCard.tsx`
+  - `src/renderer/src/components/workbench/markdown/annotations/AnnotationUiHost.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSelectionMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/consumers/SelectionMenuBridge.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+- lesson(promoted): CDP 验收 markdown 编辑区：① 内核快照是 __markdownKernel.getAnySnapshot()（不是 getActiveKernel）；② legacy 工作台探针必须先把 productMode 切到 workbench——free 布局下文件面板绑 free pane store，__workbenchStore（legacy）openFile 静默落空、内核显示的是别的文档；③ BlockNote setSelection(block,block) 同块选区抛错，选区内选区须用 tiptap tr.setSelection + ed.focus() 同步 DOM；④ 菜单关闭挂 window 真实事件，合成 DOM pointerdown 不够，必须 CDP Input 真实点击空白
+
+### 19:27 | Codex
+
+- done: markdown 编辑区选区支持复制/发送 Markdown 原文：新增 facade.getSelectedMarkdown（偏移映射逐字符切片 + 边界语法吞噬），右键菜单新增「复制 Markdown」，AI 动作/导图/伴读注入改发 markdown 形态，纯文本复制语义不变
+- added:
+  - `src/renderer/src/components/workbench/markdown/api/selectedMarkdownSlice.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/api/markdownOffsetMap.ts`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.ts`
+  - `src/renderer/src/components/workbench/markdown/consumers/SelectionMenuBridge.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSelectionMenu.tsx`
+  - `src/renderer/src/components/free/FreeCompanionMenu.tsx`
+- lesson(promoted): 选区→markdown 原文提取的正确地基是 markdownOffsetMap 的逐字符 positions/widths 表：选区完整覆盖的行内语法天然落在切片区间内，边界只需吞噬紧邻的非可见字符（块首语法/尾语法/零宽原子），不跨 \n；CDP 验收时 __markdownKernel.getAnySnapshot() 在多面板场景会拿到错误的内核（自由面板后绑定覆盖 legacy），必须按 pane store api 作 key 调 getSnapshot
+
+### 18:33 | Codex
+
+- done: 迁移模块重写为拷贝语义：fill-only 自愈 + .migration-done 墓碑 + 中断续拷 + 缓存/易失排除 + 磁盘空间检查；新增设置页旧版数据清理入口（migration:get-legacy-info/cleanup-legacy IPC，异步递归删除）；修正清理文案因果；探针 14 场景全过 + 1.5GB 真实数据沙箱 E2E 两轮启动验证（首轮拷贝+次轮幂等）
+- context: MultiChat 更名 MultiDeck 数据迁移重构，业界调研结论拷贝保留源（JetBrains 派）优于原地改名，支持降级回退
+- modified:
+  - `src/main/userDataMigration.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `docs/design/rebrand-multideck-implementation.md`
+  - `scripts/dev-checks/probe-usermigration.cjs`
+- lesson(promoted): 打包版 Electron 用 SHGetKnownFolderPath 定位 Roaming，APPDATA 环境变量重定向无效（但 Node 侧 process.env.APPDATA 仍受影响，会造成主进程与 Chromium 路径分裂）；迁移自愈绝不能覆盖目标已有文件（fill-only），覆盖式曾冲掉生产 config.json；大目录递归删除必须用异步 rm，rmSync 会冻结主进程 UI
+
+### 17:36 | Codex
+
+- done: 自由工作台 Zen 最大化态下布局管理浮层支持点击缩略块快速切换最大化面板：点击非当前最大化块即切换目标（点当前块无操作不还原，防止误触退出）；非最大化态保持原平滑滚动定位；最大化时缩略块游标由 grab 改为 pointer 提示可点切换
+- context: 用户需求（截图示意）；tsc web/eslint/build 全绿；交互正交——最大化态 pane 拖拽本就禁用，点击语义无冲突
+- modified:
+  - `src/renderer/src/components/free/FreeLayoutManagerPopover.tsx`
+
+### 17:35 | Codex
+
+- done: 自由组合模式面板拖拽把手右键菜单：最大化/还原（与双击 header、Ctrl+Shift+M 同语义复用 toggleMaximize）、更换类型（二级子菜单，确认后原位内容置换）、关闭（复用既有确认链）；新增 store changePaneType 动作（含热区抢救幂等前置与 syncExcludedPaneIds/maximizedPaneId 清理）与 FreePaneContextMenu 组件，header 热区用 data-pane-menu 标记与拖拽把手对齐；CDP 端到端验证通过
+- added:
+  - `src/renderer/src/components/free/FreePaneContextMenu.tsx`
+- modified:
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+- lesson(promoted): CDP 验收 synthetic 事件注意：React onMouseEnter 由 mouseover 合成，手动派发 mouseenter 不触发；elementFromPoint 需即时同一 eval 内使用，坐标会被残留浮层遮挡失效
+- lesson(promoted): 跨项目进程清理高危：MultiChat-desk 与 MultiChat-desk-excel 路径前缀嵌套，CommandLine -like 通配会误杀兄弟项目实例，必须精确匹配路径分隔符或 ExecutablePath
+
+### 17:30 | Codex
+
+- done: 审查设置页导入导出功能现状并设计跨机迁移备份方案：盘点出现有实现仅覆盖8个旧store键、文件制导图等核心资产完全缺失；产出压缩包+增量恢复设计方案 docs/design/data-backup-migration-plan.md，经独立worker评审后修订（补agent-tasks盘点、修正批注合并语义、改为走manager接口恢复、补路径假设与竞态声明）
+- context: 用户目标：换电脑后方便迁移数据（默认知识库、可迁移配置、对话历史），明确要求增量导入而非覆盖
+- decision: 备份采用zip+manifest哈希+增量合并+配置白名单架构；归档格式与磁盘格式解耦，恢复走historyManager/noteManager的import接口；知识库批注按标注id合并而非文件级策略
+- added:
+  - `docs/design/data-backup-migration-plan.md`
+- lesson(promoted): 评审发现的关键陷阱：.multichat/annotations文件名是路径哈希，文件级改名保留双方等于静默丢弃一边批注；jszip必须留在devDependencies才能被vite打捆进主进程bundle
+- unresolved: 方案待用户批准后实施
+
+### 17:19 | Codex
+
+- done: 修复自由组合模式思维导图/文件面板 header 拖拽死区：portal 内容（WorkbenchTabBar、导图标题输入组）事件按 fiber 树冒泡绕过 header 的 React onPointerDown，标签栏/标题槽位整区无法发起面板拖拽；改挂原生 DOM pointerdown/dblclick 监听（useNativeHeaderGestures），并移除导图 header vault 占位区误标的 data-no-pane-drag
+- context: 用户截图标注两处死区手动验收通过；tsc web/eslint/build 全绿
+- modified:
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/free/useFreePaneDrag.ts`
+- lesson(promoted): React createPortal 的事件按 fiber 树而非 DOM 树冒泡：portal 注入某 DOM 槽位的内容，其事件不上溯到 DOM 祖先的 React 合成监听——凡是在 header/槽位内 portal 交互内容又要响应空白区手势的场景，必须在目标容器挂原生 DOM 监听（原生事件严格按 DOM 树冒泡）；同理排查拖拽/点击死区时先查是否有 portal 注入
+
+### 17:09 | Codex
+
+- done: 自由模式面板最大化时：顶部缩略图对应块填充高亮（bg-primary/75+border-primary），布局管理浮层对应面板块描边高亮（border-primary+ring-primary/60）
+- context: maximizedPaneId 轻量态已存在于 freeWorkbenchStore，两处缩略视图此前均未订阅，最大化状态在缩略图上完全无视觉反馈
+- modified:
+  - `src/renderer/src/components/free/FreeTopPill.tsx`
+  - `src/renderer/src/components/free/FreeLayoutManagerPopover.tsx`
+
+### 16:06 | Codex
+
+- done: CustomContextMenu 增加 dev-only 探针 __showCompanionMenuForTest：CDP 合成右键不触发 Electron context-menu 主进程事件（仅真实输入产生），验收时直驱 freeMenu 渲染链路
+- modified:
+  - `src/shared/config/selectors.ts`
+  - `src/renderer/src/components/free/FreeCompanionMenu.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+- lesson: ChatGPT 未登录态（2026-11 起）整站服务移动网页版 composer：输入区是原生 textarea #mobile-composer-prompt，发送按钮 aria-label=发送消息/Send message，无 ProseMirror/contenteditable——平台选择器必须为登录/未登录双形态各备候选，仅按桌面版登录态 DOM 配置的选择器会在未登录时全链路静默失效
+- lesson: CDP Input.dispatchMouseEvent 合成右键会在 webview 内触发 DOM contextmenu 事件，但不会产生 Electron 主进程 webContents context-menu 事件——端到端验收右键链路时合成输入走不通，需 dev 探针直驱渲染链或真实输入
+- lesson: React 回调 ref 卸载时序：detach 回调(null)先于 effect cleanup 执行且携带旧对象引用；在 effect cleanup 里读 ref.current 做注销必然落空（已 null），注销逻辑必须放进回调 ref 的 null 分支
+
 ### 15:41 | Codex
 
 - done: 新增设置页-系统标签页清理缓存功能（首个区块）：cacheCleanerService 走 session.clearCache/clearCodeCaches/cachestorage 白名单清理 default+persist:shared 两套 session，保住 Cookies/LocalStorage/IndexedDB 登录态；UI 显示当前占用与释放量反馈；另删除 8 个 dev 实例目录回收约2.6GB
@@ -6486,7 +6632,7 @@
 - done: 修复工作台空状态(未打开文档)下左栏收起后无展开入口的交互bug：在空状态页左上角补充与工具栏一致的'展开侧边栏'悬浮按钮，仅在 isLeftCollapsed 时显示
 - modified:
   - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-- lesson: WorkbenchEditor 在无活动文档时提前 return，导致 WorkbenchToolbar/SourceToolbar 中的展开侧边栏按钮不渲染；涉及多种渲染分支的组件中，布局恢复入口需在每个分支独立可用
+- lesson(promoted): WorkbenchEditor 在无活动文档时提前 return，导致 WorkbenchToolbar/SourceToolbar 中的展开侧边栏按钮不渲染；涉及多种渲染分支的组件中，布局恢复入口需在每个分支独立可用
 
 ### 10:16 | Codex
 
@@ -6546,7 +6692,7 @@
   - `src/renderer/src/store/agentSessionStore.ts`
   - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
   - `package.json`
-- lesson: mu 0.85→pi 1.6 移植可用 beforeToolCall 钩子替代 pi.on(tool_call)；PowerShell [Console]::OutputEncoding=UTF8 前缀能把嵌套 cmd 输出一并转 UTF-8，是 Windows 中文乱码根治点
+- lesson(promoted): mu 0.85→pi 1.6 移植可用 beforeToolCall 钩子替代 pi.on(tool_call)；PowerShell [Console]::OutputEncoding=UTF8 前缀能把嵌套 cmd 输出一并转 UTF-8，是 Windows 中文乱码根治点
 
 ### 09:49 | Codex
 
@@ -6593,7 +6739,7 @@
   - `.gitignore`
 - removed:
   - `package-lock.json`
-- lesson: electron@42.5.1 的 package.json 没有 scripts 字段，二进制是懒加载的；pnpm install 后 dist 为空，必须显式跑 install-electron，否则 pnpm run dev 报 Electron uninstall
+- lesson(promoted): electron@42.5.1 的 package.json 没有 scripts 字段，二进制是懒加载的；pnpm install 后 dist 为空，必须显式跑 install-electron，否则 pnpm run dev 报 Electron uninstall
 - unresolved: worktree 中 16 个 workbench 改动已恢复但未提交；需确认与本次依赖改动分开提交
 
 ### 09:29 | Codex
