@@ -33,6 +33,10 @@ const renderFileChipIcon = (
   if (onPrimary) {
     const dot = name.lastIndexOf('.')
     const ext = dot !== -1 ? name.slice(dot).toLowerCase() : ''
+    // 同色系浅色变体：mindmap 蓝紫底气泡内用浅 indigo，避免深色图标隐身
+    if (name.toLowerCase().endsWith('.mindmap.md')) {
+      return <AppIcon name="diagram_flow_horizontal" size="1em" className="shrink-0 text-indigo-200" />
+    }
     if (MARKDOWN_EXTENSIONS.has(ext)) {
       return <AppIcon name="description" size="1em" className="shrink-0 text-blue-200" />
     }

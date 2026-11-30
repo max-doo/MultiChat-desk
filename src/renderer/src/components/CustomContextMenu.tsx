@@ -123,9 +123,9 @@ export default function CustomContextMenu(): JSX.Element | null {
       // 自由工作台模式：有选区时整条菜单收口为伴读菜单（2.6 单入口收口）。
       // 无选区的编辑/链接/图片菜单保持主进程条目直渲，零行为变化。
       if (useAppStore.getState().productMode === 'free_workbench' && data.selectionText?.trim()) {
-        // mindmap 不在此接管：自由工作台暂无导图消费表面（mindmaps:selection 只被
-        // 主页壳消费），即使主进程下发了条目也不展示，避免死端交互。
-        const workspaceKeys = new Set(['annotate', 'excerpt'])
+        // 「加入导图」路由到自由工作台 mindmap 面板：queueMindmapSelection 全局总线，
+        // MindmapWorkspace 按 webContentsId 消费；annotate/excerpt 走文件面板目标。
+        const workspaceKeys = new Set(['annotate', 'excerpt', 'mindmap'])
         const entries = data.items
           .filter((entry): entry is ContextMenuItem => 'key' in entry && workspaceKeys.has(entry.key))
           .map((entry) => ({
@@ -586,6 +586,20 @@ export default function CustomContextMenu(): JSX.Element | null {
         ...(targetPaneId ? { data: { targetPaneId } } : {})
       })
     }
+    // 「加入导图」与文件面板解耦：mindmap 条目不进 extraEntries（extraEntries 依赖 file 面板存在），
+    // 改经 onMindmap 通道渲染。主进程对该 wcId 采集页面身份后投递 mindmaps:selection 总线，
+    // MindmapWorkspace 按 webContentsId 消费——有导图面板时插入当前图/新建图，没有时静默丢弃。
+    const hasMindmapEntry = freeMenu.entries.some((entry) => entry.key === 'mindmap')
+    const mindmapTargetPanes = selectOrderedPanes({ layout: fwState.layout, panes: fwState.panes }).filter(
+      (p) => p.type === 'mindmap'
+    )
+    const insertSelectionToMindmap = (): void => {
+      // 优先主进程链路（带 URL/标题身份）；webContents 已销毁时静默失败，与标注/摘录一致。
+      void window.api?.executeWebviewContextMenuAction?.({
+        wcId: freeMenu.wcId,
+        actionKey: 'mindmap'
+      })
+    }
     return (
       <FreeCompanionMenu
         x={freeMenu.x}
@@ -594,12 +608,15 @@ export default function CustomContextMenu(): JSX.Element | null {
         showWorkspaceEntries={filePanes.length > 0}
         extraEntries={
           filePanes.length > 0
-            ? freeMenu.entries.map((entry) => ({
-                ...entry,
-                onClick: entry.run ? entry.run : () => executeEntry(entry.key)
-              }))
+            ? freeMenu.entries
+                .filter((entry) => entry.key !== 'mindmap')
+                .map((entry) => ({
+                  ...entry,
+                  onClick: entry.run ? entry.run : () => executeEntry(entry.key)
+                }))
             : []
         }
+        onMindmap={hasMindmapEntry && mindmapTargetPanes.length > 0 ? insertSelectionToMindmap : undefined}
         onClose={closeMenu}
       />
     )

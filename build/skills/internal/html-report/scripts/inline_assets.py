@@ -10,14 +10,6 @@ import os
 import re
 import sys
 
-# 中文 Windows 控制台默认 GBK，中文/符号输出会乱码——统一按 UTF-8 输出
-if sys.stdout.encoding and sys.stdout.encoding.lower() not in ('utf-8', 'utf8'):
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-        sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
-
 def inline_images(src_path: str, out_path: str = None) -> str:
     if out_path is None:
         out_path = src_path

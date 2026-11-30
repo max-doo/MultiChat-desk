@@ -12,7 +12,6 @@ import { is } from '@electron-toolkit/utils'
 import type Store from 'electron-store'
 import { startSummaryPromptsWatcher } from './summaryPrompts'
 import { generateNoteCaptureScript } from '../shared/utils/webviewScripts'
-import { noteConversationKey } from '../shared/utils/noteIdentity'
 import type { NoteDraft } from '../shared/types/notes'
 import type { AnnotationCaptureRequest } from '../shared/types/annotations'
 import type { ContextMenuEntry } from '../shared/types/contextMenu'
@@ -1410,9 +1409,9 @@ function setupContextMenu(wc: Electron.WebContents): void {
         let hasMindmap = false
         if (canCaptureNote && noteManagerInstance) {
             try {
-                const key = noteConversationKey(params.pageURL, wc.getTitle())
-                const conversation = await noteManagerInstance.findSource(key)
-                hasMindmap = Boolean(conversation?.mindmaps && conversation.mindmaps.length > 0)
+                // 迁移 A 后导图脱离会话记录：查全局文件库（source = 会话 URL），
+                // 旧逻辑查 conversation.mindmaps 恒为空会导致菜单永不出现。
+                hasMindmap = await noteManagerInstance.hasMindmapForConversationUrl(params.pageURL)
             } catch (err) {
                 console.warn('[ContextMenu] 检查导图失败:', err)
             }

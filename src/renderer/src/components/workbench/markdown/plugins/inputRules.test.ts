@@ -95,6 +95,37 @@ function simulateTypeText(editor: BlockNoteEditor, text: string): void {
   }
 }
 
+/**
+ * 观测版键入：报告 mcInputRules 插件对该字符的 handleTextInput 判定（true=接管/false=放行），
+ * 并照常完成整条 first-truthy 链路的键入模拟。接管矩阵钉死测试专用。
+ */
+function typeObserved(editor: BlockNoteEditor, char: string): { mcVerdict: boolean } {
+  const view = viewOf(editor)
+  const { from, to } = view.state.selection
+  let mcVerdict: boolean | null = null
+  let handled = false
+  for (const plugin of view.state.plugins) {
+    const handler = plugin.props?.handleTextInput as
+      | ((v: unknown, f: number, t: number, text: string) => boolean)
+      | undefined
+    if (!handler) continue
+    const verdict = handler(view, from, to, char)
+    if ((plugin as { key?: string }).key === 'mcInputRules$') {
+      mcVerdict = verdict
+    }
+    if (verdict) {
+      handled = true
+      break
+    }
+  }
+  if (!handled) {
+    editor.transact((tr) => {
+      (tr as unknown as { insertText: (t: string, f: number, tt: number) => void }).insertText(char, from, to)
+    })
+  }
+  return { mcVerdict: mcVerdict ?? false }
+}
+
 /** 模拟 ENTER（经 handleKeyDown 通道）；未接管时返回 false（调用方自知无需模拟默认拆分） */
 function simulateEnter(editor: BlockNoteEditor): boolean {
   const view = viewOf(editor)
@@ -524,6 +555,105 @@ describe('输入规则：边界完整性', () => {
     simulateTypeText(editor, '标题内容')
     expect(topTypes(editor)[0]).toBe('heading')
     expect(textOf(topBlock(editor))).toBe('标题内容')
+  })
+})
+
+describe('输入规则：接管矩阵（F-0 放行修复钉死）', () => {
+  // 矩阵语义：mcInputRules 的 handleTextInput 判定——命中项目规则的字符必须
+  // return true 接管（同事务转换），未命中的必须 return false 放行（PM 默认插入 +
+  // 下行插件接管），否则 `/`/`[[`/`@` 永远到不了 SuggestionMenu（PM 插件序 mcInputRules
+  // 在最前，first-true 短路）。
+
+  it('`/`（slash 触发符）→ 放行不接管，文本照常落盘', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    const { mcVerdict } = typeObserved(editor, '/')
+    expect(mcVerdict).toBe(false)
+    expect(textOf(topBlock(editor))).toBe('/')
+  })
+
+  it('`@`（双链触发符）→ 放行不接管，文本照常落盘', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    const { mcVerdict } = typeObserved(editor, '@')
+    expect(mcVerdict).toBe(false)
+    expect(textOf(topBlock(editor))).toBe('@')
+  })
+
+  it('`[[`（双链触发符）→ 两个字符均放行不接管，文本照常落盘', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    expect(typeObserved(editor, '[').mcVerdict).toBe(false)
+    expect(typeObserved(editor, '[').mcVerdict).toBe(false)
+    expect(textOf(topBlock(editor))).toBe('[[')
+  })
+
+  it('普通字符（a/x/空格）→ 放行不接管，文本照常落盘', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    for (const char of 'ax ') {
+      expect(typeObserved(editor, char).mcVerdict).toBe(false)
+    }
+    expect(textOf(topBlock(editor))).toBe('ax ')
+    expect(topTypes(editor)[0]).toBe('paragraph')
+  })
+
+  it('`# `（标题规则命中键）→ 末键接管，块转换生效', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    expect(typeObserved(editor, '#').mcVerdict).toBe(false)
+    expect(typeObserved(editor, ' ').mcVerdict).toBe(true)
+    expect(topTypes(editor)[0]).toBe('heading')
+  })
+
+  it('`- `（无序列表规则命中键）→ 末键接管，块转换生效', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    expect(typeObserved(editor, '-').mcVerdict).toBe(false)
+    expect(typeObserved(editor, ' ').mcVerdict).toBe(true)
+    expect(topTypes(editor)[0]).toBe('bulletListItem')
+  })
+
+  it('`> `（引用规则命中键）→ 末键接管，块转换生效', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    expect(typeObserved(editor, '>').mcVerdict).toBe(false)
+    expect(typeObserved(editor, ' ').mcVerdict).toBe(true)
+    expect(topTypes(editor)[0]).toBe('quote')
+  })
+
+  it('```+空格（代码围栏规则命中键）→ 末键接管，块转换生效', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    for (const char of '```') {
+      typeObserved(editor, char)
+    }
+    expect(typeObserved(editor, ' ').mcVerdict).toBe(true)
+    expect(topTypes(editor)[0]).toBe('codeBlock')
+  })
+
+  it('`**b**` 闭合 `*`（格式规则命中键）→ 接管，bold 转换生效', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    let verdict = false
+    for (const char of '**b**') {
+      verdict = typeObserved(editor, char).mcVerdict
+    }
+    expect(verdict).toBe(true)
+    const inlines = topBlock(editor).content as Array<{ styles?: Record<string, unknown> }>
+    expect(inlines?.some((inline) => inline.styles?.bold === true)).toBe(true)
+  })
+
+  it('`]`（text-match 规则命中键，wikiLink）→ 接管，原子转换生效', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    let verdict = false
+    for (const char of '[[page]]') {
+      verdict = typeObserved(editor, char).mcVerdict
+    }
+    expect(verdict).toBe(true)
+    const inlines = topBlock(editor).content as Array<{ type: string }>
+    expect(inlines?.some((inline) => inline.type === 'wikiLink')).toBe(true)
   })
 })
 

@@ -2,7 +2,7 @@
 import path from 'path'
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promises'
 import { randomUUID } from 'crypto'
-import { assertSafePath } from './workbenchService'
+import { assertSafePath, markWorkspaceSelfWrite } from './workbenchService'
 import { validateMindmapMarkdown } from '../../shared/utils/mindmapEdits'
 import {
   MINDMAPS_DIR,
@@ -24,15 +24,20 @@ export interface ScannedMindmapFile {
   id: string
   source?: string
   title?: string
+  platform?: string
   updatedAt?: number
   mtimeMs?: number
   body: string
+  /** 未知 frontmatter 字段的原始行，写回时必须保留。 */
+  extras?: string[]
 }
 
 export interface MindmapScanResult {
   files: ScannedMindmapFile[]
   overflow: boolean
   unreadable: string[]
+  /** mindmaps 目录树内全部目录（相对工作区根的 POSIX 路径，含 mindmaps 根本身），供逐目录 watcher 使用。 */
+  directories: string[]
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -45,18 +50,22 @@ function toPosix(p: string): string {
   return p.split(path.sep).join('/')
 }
 
-export function mindmapFileNameOf(relativePath: string): string | null {
+/**
+ * 导图文件在 mindmaps 目录内的相对路径（POSIX，可含子目录层级）。
+ * 不在 mindmaps 目录下、或后缀不符时返回 null。
+ */
+export function mindmapNestedPathOf(relativePath: string): string | null {
   const normalized = relativePath.split('\\').join('/')
   if (!normalized.startsWith(`${MINDMAPS_DIR}/`)) return null
   const rest = normalized.slice(MINDMAPS_DIR.length + 1)
-  if (!rest || rest.includes('/')) return null
+  if (!rest) return null
   if (!rest.endsWith(MINDMAP_FILE_SUFFIX)) return null
   return rest
 }
 
 export async function readMindmapFile(root: string, relativePath: string): Promise<ScannedMindmapFile> {
-  const name = mindmapFileNameOf(relativePath)
-  if (!name) throw new Error('导图文件必须位于 .multichat/mindmaps 根层')
+  const name = mindmapNestedPathOf(relativePath)
+  if (!name) throw new Error('导图文件必须位于 mindmaps 目录内')
   const abs = await assertSafePath(root, relativePath)
   const info = await lstat(abs)
   if (!info.isFile()) throw new Error('目标不是普通文件')
@@ -79,9 +88,10 @@ export async function readMindmapFile(root: string, relativePath: string): Promi
   if (!isMindmapId(id)) throw new Error('导图文件缺少合法的 id')
   const source = parsed.frontmatter.source
   const title = parsed.frontmatter.title ?? ''
+  const platform = parsed.frontmatter.platform
   const updatedAt = parsed.frontmatter.updatedAt
   const body = normalizeMindmapNewlines(parsed.body)
-  return { relativePath: toPosix(path.relative(root, abs)), id, source, title, updatedAt, mtimeMs: info.mtimeMs, body }
+  return { relativePath: toPosix(path.relative(root, abs)), id, source, title, platform, updatedAt, mtimeMs: info.mtimeMs, body, extras: parsed.frontmatter.extras }
 }
 
 export function validateImportedBody(body: string): void {
@@ -95,50 +105,38 @@ export function validateImportedBody(body: string): void {
 }
 
 export async function scanMindmapFiles(root: string): Promise<MindmapScanResult> {
-  const dir = mindmapsDir(root)
-  let entries: import('fs').Dirent[]
-  try {
-    entries = await readdir(dir, { withFileTypes: true, encoding: 'utf8' })
-  } catch {
-    return { files: [], overflow: false, unreadable: [] }
-  }
-  // 只扫一层。子目录里的导图不属于当前索引：单独列进 unreadable，
-  // 否则面板会显示成“这篇文档没有导图”，用户以为文件丢了。
-  const nested: string[] = []
   const candidates: string[] = []
-  const findNested = async (relativeDir: string, depth: number): Promise<void> => {
-    if (depth > 3) return
+  const directories: string[] = []
+  // 递归扫描：子目录里的导图同样是库成员，用户按主题分子目录整理是自然用法。
+  // 深度设上限防御符号链接环；越界分支静默跳过。
+  const collect = async (relativeDir: string, depth: number): Promise<void> => {
+    if (depth > 8) return
     let inner: import('fs').Dirent[]
     try {
       inner = await readdir(path.join(root, relativeDir), { withFileTypes: true, encoding: 'utf8' })
     } catch {
       return
     }
-    if (inner.some(item => item.isFile() && item.name.endsWith(MINDMAP_FILE_SUFFIX))) {
-      nested.push(relativeDir)
-      return
-    }
+    directories.push(relativeDir)
     for (const item of inner) {
-      if (item.isDirectory()) await findNested(`${relativeDir}/${item.name}`, depth + 1)
+      if (item.isFile() && item.name.endsWith(MINDMAP_FILE_SUFFIX)) candidates.push(`${relativeDir}/${item.name}`)
+      else if (item.isDirectory()) await collect(`${relativeDir}/${item.name}`, depth + 1)
     }
   }
-  for (const entry of entries) {
-    if (entry.isFile() && entry.name.endsWith(MINDMAP_FILE_SUFFIX)) { candidates.push(entry.name); continue }
-    if (!entry.isDirectory()) continue
-    await findNested(`${MINDMAPS_DIR}/${entry.name}`, 0)
-  }
+  await collect(MINDMAPS_DIR, 0)
+  if (!directories.length) return { files: [], overflow: false, unreadable: [], directories: [] }
   if (candidates.length > MINDMAP_FILE_LIMIT) {
-    return { files: [], overflow: true, unreadable: [] }
+    return { files: [], overflow: true, unreadable: [], directories }
   }
   const files: ScannedMindmapFile[] = []
   const unreadable: string[] = []
-  for (const name of candidates) {
+  for (const rel of candidates) {
     try {
-      const abs = await assertSafePath(root, `${MINDMAPS_DIR}/${name}`)
+      const abs = await assertSafePath(root, rel)
       const info = await lstat(abs)
       if (!info.isFile()) continue
       if (info.size > MINDMAP_FILE_SIZE_LIMIT) {
-        unreadable.push(`${MINDMAPS_DIR}/${name}`)
+        unreadable.push(rel)
         continue
       }
       const buffer = await readFile(abs)
@@ -146,28 +144,30 @@ export async function scanMindmapFiles(root: string): Promise<MindmapScanResult>
       // 与 readMindmapFile 保持同一套可读性判断：含控制字符的文件若进索引，
       // 保存时会表现为“文件已不存在”，用户无从判断原因。
       if (hasIllegalContentCharacters(text)) {
-        unreadable.push(`${MINDMAPS_DIR}/${name}`)
+        unreadable.push(rel)
         continue
       }
       const parsed = parseMindmapFile(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
       if (!isMindmapId(parsed.frontmatter.id)) {
-        unreadable.push(`${MINDMAPS_DIR}/${name}`)
+        unreadable.push(rel)
         continue
       }
       files.push({
-        relativePath: `${MINDMAPS_DIR}/${name}`,
+        relativePath: rel,
         id: parsed.frontmatter.id,
         source: parsed.frontmatter.source,
         title: parsed.frontmatter.title ?? '',
+        platform: parsed.frontmatter.platform,
         updatedAt: parsed.frontmatter.updatedAt,
         mtimeMs: info.mtimeMs,
-        body: normalizeMindmapNewlines(parsed.body)
+        body: normalizeMindmapNewlines(parsed.body),
+        extras: parsed.frontmatter.extras
       })
     } catch {
-      unreadable.push(`${MINDMAPS_DIR}/${name}`)
+      unreadable.push(rel)
     }
   }
-  return { files, overflow: false, unreadable: [...nested, ...unreadable] }
+  return { files, overflow: false, unreadable, directories }
 }
 
 export async function allocateMindmapFileName(root: string, docBaseName: string, selfId: string): Promise<string> {
@@ -200,11 +200,16 @@ export async function writeMindmapFile(
   fields: MindmapFileFields,
   body: string
 ): Promise<string> {
-  if (!mindmapFileNameOf(`${MINDMAPS_DIR}/${fileName}`)) throw new Error('导图文件名非法')
+  // fileName 是 mindmaps 目录内相对路径：新建统一落根层，但保存既有文件可能在子目录。
+  if (!mindmapNestedPathOf(`${MINDMAPS_DIR}/${fileName}`)) throw new Error('导图文件名非法')
+  if (/^\.{1,2}(?:\/|$)/.test(fileName) || fileName.includes('/../') || fileName.includes('\\')) throw new Error('导图文件名非法')
   const dir = mindmapsDir(root)
   await mkdir(dir, { recursive: true })
   const abs = await assertSafePath(root, `${MINDMAPS_DIR}/${fileName}`)
+  await mkdir(path.dirname(abs), { recursive: true })
   const tmp = `${abs}.${randomUUID()}.tmp`
+  // 导图写盘不经 workbench:write-file：补自写指纹，避免 vault 整树 watcher 把防抖保存广播成外部变更。
+  markWorkspaceSelfWrite(root)
   try {
     await writeFile(tmp, serializeMindmapFile(fields, body), 'utf8')
     await rename(tmp, abs)
@@ -216,11 +221,14 @@ export async function writeMindmapFile(
 
 export async function rewriteMindmapFileSource(root: string, relativePath: string, next: { source: string; title?: string }): Promise<string> {
   const file = await readMindmapFile(root, relativePath)
+  // roundtrip 全量 frontmatter：platform 与未知字段原样保留，不因改绑丢失。
   const fields: MindmapFileFields = {
     id: file.id,
     source: next.source,
     title: next.title ?? file.title ?? '',
-    updatedAt: file.updatedAt
+    platform: file.platform,
+    updatedAt: file.updatedAt,
+    extras: file.extras
   }
   const abs = await assertSafePath(root, relativePath)
   const tmp = `${abs}.${randomUUID()}.tmp`
@@ -257,4 +265,57 @@ export async function tryReadMindmapFile(root: string, relativePath: string): Pr
   } catch {
     return null
   }
+}
+
+/**
+ * 就地保存一份 `.mindmap.md`（不要求位于 mindmaps 目录）：
+ * 目录外或缺 id 的文件第一次保存时分配 id 并补写 frontmatter（保存即收养）。
+ * 版本戳 + 正文双校验沿用导图管线语义；roundtrip 保留 platform 与未知字段。
+ */
+export async function saveMindmapFileInPlace(
+  root: string,
+  relativePath: string,
+  next: { body: string; title: string; expectedUpdatedAt?: number; expectedMarkdown?: string; force?: boolean }
+): Promise<{ id: string; updatedAt: number; title: string }> {
+  if (!relativePath.toLowerCase().endsWith(MINDMAP_FILE_SUFFIX)) throw new Error('不是导图文件')
+  const abs = await assertSafePath(root, relativePath)
+  const info = await lstat(abs).catch(() => null)
+  if (!info?.isFile()) throw new Error('导图文件不存在')
+  const raw = (await readFile(abs)).toString('utf8').replace(/^\uFEFF/, '')
+  const parsed = parseMindmapFile(raw)
+  const diskBody = normalizeMindmapNewlines(parsed.body)
+  const fm = parsed.frontmatter
+  if (!next.force) {
+    // 版本戳冲突：文件被其他窗口/面板保存过。
+    if (fm.updatedAt !== undefined && next.expectedUpdatedAt !== undefined && fm.updatedAt !== next.expectedUpdatedAt) {
+      throw new Error('导图已在其他窗口修改，请保留当前大纲并重新打开后再编辑')
+    }
+    // 正文冲突：外部软件改过正文不会推进版本戳，必须按内容比对。
+    if (next.expectedMarkdown !== undefined && diskBody.replace(/\n+$/, '') !== normalizeMindmapNewlines(next.expectedMarkdown).replace(/\n+$/, '')) {
+      const error = new Error('导图文件已在外部修改')
+      error.name = 'MindmapFileChangedError'
+      throw error
+    }
+  }
+  validateImportedBody(next.body)
+  const id = isMindmapId(fm.id) ? fm.id! : randomUUID()
+  const updatedAt = Math.max(Date.now(), (fm.updatedAt ?? 0) + 1)
+  const title = next.title.trim() || fm.title || '未命名导图'
+  const fields: MindmapFileFields = {
+    id,
+    source: fm.source || '',
+    title,
+    platform: fm.platform,
+    updatedAt,
+    extras: fm.extras
+  }
+  const tmp = `${abs}.${randomUUID()}.tmp`
+  markWorkspaceSelfWrite(root)
+  try {
+    await writeFile(tmp, serializeMindmapFile(fields, next.body), 'utf8')
+    await rename(tmp, abs)
+  } finally {
+    await rm(tmp, { force: true }).catch(() => undefined)
+  }
+  return { id, updatedAt, title }
 }

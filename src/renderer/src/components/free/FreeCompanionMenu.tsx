@@ -354,7 +354,7 @@ function FreeCompanionMenu({
           )}
         </div>
 
-        {showWorkspaceEntries && (extraEntries?.length || onMindmap) && (
+        {((showWorkspaceEntries && extraEntries?.length) || onMindmap) && (
           <>
             <div className="my-1 border-t border-black/[0.06]" />
             {extraEntries?.map((entry) => (

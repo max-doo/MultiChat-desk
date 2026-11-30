@@ -2489,12 +2489,18 @@ export async function initializeStore(): Promise<void> {
   if (typeof window === 'undefined' || !window.api) return
 
   try {
-    // 先迁入旧独立导图，再允许侧栏编辑器初始化；失败时保留旧内容。
+    // 先迁入旧独立导图到全局导图库，再允许侧栏编辑器初始化；失败时保留旧内容。
     try {
       const legacyMap = localStorage.getItem('multichat_local_mindmap_markdown')
       if (legacyMap) {
-        const migrated = await window.api.notesStandalone(legacyMap)
-        if (migrated.success && migrated.data?.mindmaps.some(map => map.markdown === legacyMap) && localStorage.getItem('multichat_local_mindmap_markdown') === legacyMap) localStorage.removeItem('multichat_local_mindmap_markdown')
+        const library = await window.api.mindmapLibraryList()
+        const already = library.success && library.data?.global.some(entry => entry.markdown.replace(/\n+$/, '') === legacyMap.replace(/\n+$/, ''))
+        if (!already) {
+          const created = await window.api.mindmapLibraryCreate('global', { markdown: legacyMap })
+          if (created.success && created.data && localStorage.getItem('multichat_local_mindmap_markdown') === legacyMap) localStorage.removeItem('multichat_local_mindmap_markdown')
+        } else if (localStorage.getItem('multichat_local_mindmap_markdown') === legacyMap) {
+          localStorage.removeItem('multichat_local_mindmap_markdown')
+        }
       }
     } catch { console.warn('旧本地导图暂未迁移，原内容已保留') }
     const refreshSummaryPromptsFromDisk = async (): Promise<void> => {

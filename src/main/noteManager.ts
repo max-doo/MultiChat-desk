@@ -3,14 +3,15 @@ import { isDeepStrictEqual } from 'util'
 import type { DataImportResult } from '../shared/types/history'
 import { constants } from 'fs'
 import { watch, type FSWatcher } from 'fs'
-import { copyFile, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'fs/promises'
+import { copyFile, mkdir, open, readFile, readdir, rename, rm, rmdir, stat, writeFile } from 'fs/promises'
 import { dirname, join, parse as parsePath } from 'path'
 import type Store from 'electron-store'
 import type { ConversationNote, ConversationMindmap, NoteConversation, NoteDraft, NoteHighlight, NoteSourceDraft, MindmapGenerationSession, WorkbenchMindmapIndexEntry, MindmapFileState, MindmapFileReason } from '../shared/types/notes'
 import { noteConversationKey } from '../shared/utils/noteIdentity'
-import { normalizeNoteTranscriptMarkdown } from '../shared/utils/noteTranscript'
-import { scanMindmapFiles, readMindmapFile, writeMindmapFile, removeMindmapFile, allocateMindmapFileName, renameMindmapFile, rewriteMindmapFileSource, validateImportedBody, mindmapFileNameOf, type MindmapScanResult } from './services/mindmapFileService'
-import { MINDMAPS_DIR, MINDMAP_FILE_SUFFIX } from '../shared/utils/mindmapFile'
+import { normalizeNoteTranscriptMarkdown, mergeTranscriptSnapshots } from '../shared/utils/noteTranscript'
+import { scanMindmapFiles, readMindmapFile, writeMindmapFile, removeMindmapFile, allocateMindmapFileName, renameMindmapFile, rewriteMindmapFileSource, validateImportedBody, mindmapNestedPathOf, type MindmapScanResult, type ScannedMindmapFile } from './services/mindmapFileService'
+import { authorizeWorkspaceRoot, canonicalDefaultWorkspacePath } from './services/workbenchService'
+import { MINDMAPS_DIR, MINDMAP_FILE_SUFFIX, isMindmapId } from '../shared/utils/mindmapFile'
 import { normalizeMindmapNewlines } from '../shared/utils/mindmapEdits'
 type LegacyNote = ConversationNote & { snapshot?: string }
 type StoredConversation = Omit<Partial<NoteConversation>, 'notes'> & { id: string; notes: LegacyNote[] }
@@ -71,11 +72,14 @@ export class NoteManager {
    * 自己的写入就地更新，外部改动由目录 watcher 置脏，另加 TTL 兜底漏事件。
    */
   private readonly mindmapScanCache = new Map<string, MindmapScanCache>()
-  private readonly mindmapWatchers = new Map<string, FSWatcher>()
+  /** 逐目录 watcher：递归扫描模式下子目录里的导图也是库成员，Windows recursive 语义未验证，逐层监听。 */
+  private readonly mindmapWatchers = new Map<string, Map<string, FSWatcher>>()
   private readonly mindmapNotifyTimers = new Map<string, NodeJS.Timeout>()
   /** 应用自己写过的导图文件 → 写入后的文件指纹；null 表示应用刚删掉它。 */
   private readonly mindmapSelfWrites = new Map<string, Map<string, string | null>>()
   private onMindmapFilesChanged: (() => void) | null = null
+  /** 迁移 B 已在哪个根执行过（进程内一次性标记，幂等搬移本身已安全）。 */
+  private readonly legacyMindmapDirMigrated = new Set<string>()
 
   setMindmapFilesChangedHandler(handler: (() => void) | null): void {
     this.onMindmapFilesChanged = handler
@@ -83,6 +87,16 @@ export class NoteManager {
 
   constructor(store: Store<Record<string, unknown>>) {
     this.directory = join(dirname(store.path), 'notes')
+    // 全局导图库已并入默认知识库：默认知识库作为 vault 被打开时需要授权，提前注册（幂等）。
+    authorizeWorkspaceRoot(canonicalDefaultWorkspacePath())
+  }
+
+  /**
+   * 全局导图库所在根：以 userData 目录为根、mindmaps 为其子目录，
+   * 与 vault 共用同一套扫描/逐目录 watcher/自写指纹机制。
+   */
+  globalMindmapRoot(): string {
+    return canonicalDefaultWorkspacePath()
   }
 
   private serial<T>(operation: () => Promise<T>): Promise<T> {
@@ -369,16 +383,142 @@ export class NoteManager {
     return this.serial(() => this.findWorkbenchUnlocked(workspaceRoot, relativePath))
   }
 
-  // ---- 工作台导图文件（.multichat/mindmaps/*.mindmap.md） ----
+  // ---- 导图文件（<根>/mindmaps/**/*.mindmap.md；根可以是工作区，也可以是全局库根——物理合并后 = 默认知识库） ----
 
   private async mindmapScan(workspaceRoot: string): Promise<MindmapScanResult> {
     const key = workbenchRootKey(workspaceRoot)
+    if (key === workbenchRootKey(this.globalMindmapRoot())) await this.migrateLegacyGlobalMindmapDir()
+    await this.migrateLegacyMindmapDir(workspaceRoot)
     const cached = this.mindmapScanCache.get(key)
     if (cached && cached.expiresAt > Date.now()) return cached.scan
     const scan = await scanMindmapFiles(workspaceRoot)
     this.mindmapScanCache.set(key, { scan, expiresAt: Date.now() + MINDMAP_SCAN_TTL_MS })
-    this.ensureMindmapWatcher(workspaceRoot)
+    this.syncMindmapWatchers(workspaceRoot, scan.directories)
     return scan
+  }
+
+  /**
+   * 迁移 B：开发期旧目录 `.multichat/mindmaps` 的文件搬入 `mindmaps/`。
+   * rename 移动（跨卷时复制+删除）；文件名冲突时 mtime 较新者占目标名，另一份退 ` (old)` 递增后缀。
+   * 幂等：目标目录存在后不再重复；空旧目录直接删除。
+   */
+  /**
+   * 迁移 B/C 共用的移动语义：rename 优先（跨卷回退 copy+rm），目标已存在时
+   * mtime 较新者占目标名、另一份退避为 ` (old)`/` (old N)`；两份都保留，零数据销毁。
+   * 返回是否成功腾出目标位并完成移动。
+   */
+  private async moveMindmapFileWithConflict(fromPath: string, targetDir: string, fileName: string): Promise<void> {
+    const fallbackName = async (base: string): Promise<string | null> => {
+      const stem = base.replace(/\.mindmap\.md$/, '')
+      for (let index = 0; index < 100; index += 1) {
+        const suffix = index === 0 ? ' (old)' : ` (old ${index + 1})`
+        const candidate = join(targetDir, `${stem}${suffix}${MINDMAP_FILE_SUFFIX}`)
+        if (!await stat(candidate).catch(() => null)) return candidate
+      }
+      return null
+    }
+    const moveFile = async (from: string, to: string): Promise<boolean> => {
+      try { await rename(from, to); return true } catch { /* 跨卷回退复制+删除 */ }
+      try {
+        await copyFile(from, to, constants.COPYFILE_EXCL)
+        await rm(from, { force: true })
+        return true
+      } catch {
+        return false
+      }
+    }
+    const target = join(targetDir, fileName)
+    const targetStat = await stat(target).catch(() => null)
+    const sourceStat = await stat(fromPath).catch(() => null)
+    if (!sourceStat?.isFile()) return
+    if (targetStat?.isFile()) {
+      // 字节相同的两份是纯粹的重复副本（典型来源：旧版本主进程把全局库文件重新落回
+      // userData，而迁移 C 早已把原件搬进默认知识库）——没有信息差异，直接清理源副本，
+      // 不制造无意义的 (old) 备份。内容有差异时才进入 mtime 冲突裁决。
+      try {
+        const [fromBody, targetBody] = await Promise.all([
+          readFile(fromPath, 'utf8'),
+          readFile(target, 'utf8')
+        ])
+        if (fromBody === targetBody) {
+          await rm(fromPath, { force: true })
+          return
+        }
+      } catch {
+        // 读取失败按内容不同处理，走冲突裁决
+      }
+      const sourceIsNewer = sourceStat.mtimeMs > targetStat.mtimeMs
+      const loserPath = sourceIsNewer ? target : fromPath
+      const fallback = await fallbackName(fileName)
+      if (!fallback || !await moveFile(loserPath, fallback)) return
+      if (!sourceIsNewer) return
+    }
+    await moveFile(fromPath, target)
+  }
+
+  /** 迁移 C 只跑一次（进程级守卫）：旧全局库 userData/mindmaps → 默认知识库 mindmaps/ */
+  private legacyGlobalMindmapDirMigrated = false
+
+  /**
+   * 迁移 C：全局导图库物理并入默认知识库后，把旧 userData/mindmaps 下的存量导图
+   * 搬进默认知识库的 mindmaps/（含子目录结构保留）。冲突语义与迁移 B 一致。
+   * 幂等：目录不存在或已搬空即无操作；搬移失败的文件留在旧目录下次重试。
+   */
+  private async migrateLegacyGlobalMindmapDir(): Promise<void> {
+    if (this.legacyGlobalMindmapDirMigrated) return
+    this.legacyGlobalMindmapDirMigrated = true
+    const legacyDir = join(dirname(this.directory), MINDMAPS_DIR)
+    const targetRoot = this.globalMindmapRoot()
+    if (legacyDir === join(targetRoot, MINDMAPS_DIR)) return
+    // 自底向上搬移 .mindmap.md（保留子目录结构）；rmdir 非递归删除只净空目录，
+    // 非空（搬移失败/非导图文件）自然失败保留，零数据销毁。
+    const walk = async (dir: string, rel: string): Promise<void> => {
+      let entries: import('fs').Dirent[]
+      try { entries = await readdir(dir, { withFileTypes: true }) } catch { return }
+      for (const entry of entries) {
+        const entryRel = rel ? `${rel}/${entry.name}` : entry.name
+        if (entry.isDirectory()) {
+          await walk(join(dir, entry.name), entryRel)
+          try { await rmdir(join(dir, entry.name)) } catch { /* 非空保留 */ }
+          continue
+        }
+        if (!entry.name.endsWith(MINDMAP_FILE_SUFFIX)) continue
+        const targetDir = join(targetRoot, MINDMAPS_DIR, ...(rel ? [rel] : []))
+        await mkdir(targetDir, { recursive: true })
+        try {
+          await this.moveMindmapFileWithConflict(join(dir, entry.name), targetDir, entry.name)
+        } catch {
+          // 单文件失败不阻塞其他文件
+        }
+      }
+    }
+    await walk(legacyDir, '')
+    try { await rmdir(legacyDir) } catch { /* 非空或不存在 */ }
+  }
+
+  private async migrateLegacyMindmapDir(workspaceRoot: string): Promise<void> {
+    const key = workbenchRootKey(workspaceRoot)
+    if (this.legacyMindmapDirMigrated.has(key)) return
+    this.legacyMindmapDirMigrated.add(key)
+    const legacyDir = join(workspaceRoot, '.multichat', 'mindmaps')
+    let entries: string[] = []
+    try {
+      entries = (await readdir(legacyDir)).filter(name => name.endsWith(MINDMAP_FILE_SUFFIX))
+    } catch {
+      return
+    }
+    if (!entries.length) return
+    const targetDir = join(workspaceRoot, MINDMAPS_DIR)
+    await mkdir(targetDir, { recursive: true })
+    for (const name of entries) {
+      try {
+        await this.moveMindmapFileWithConflict(join(legacyDir, name), targetDir, name)
+      } catch {
+        // 单文件失败不阻塞其他文件
+      }
+    }
+    // 仅在目录已搬空时删除——非空（未搬动导图/非导图文件）自然失败保留
+    try { await rmdir(legacyDir) } catch { /* 非空保留 */ }
   }
 
   private invalidateMindmapScan(workspaceRoot: string): void {
@@ -386,33 +526,44 @@ export class NoteManager {
   }
 
   /**
-   * 监听 `.multichat/mindmaps` 单层目录：外部软件改导图文件时置脏。
-   * 只监听一层，事件量极小；目录不存在时等首次写入后再建。
+   * 按扫描返回的目录清单逐目录监听：外部软件改导图文件（含子目录）时置脏。
+   * 每次扫描后调用：新增子目录补挂，消失的目录摘除。
    */
-  private ensureMindmapWatcher(workspaceRoot: string): void {
+  private syncMindmapWatchers(workspaceRoot: string, directories: string[]): void {
     const key = workbenchRootKey(workspaceRoot)
-    if (this.mindmapWatchers.has(key)) return
-    const dir = join(workspaceRoot, MINDMAPS_DIR)
-    try {
-      const watcher = watch(dir, { persistent: false }, () => {
-        this.invalidateMindmapScan(workspaceRoot)
-        // 不在这里按时间窗直接丢弃事件：应用写完 10ms 后外部又改了同一文件时，
-        // 事件同样落在窗口里，会被一起吞掉。改为去抖后再读盘，逐文件比内容。
-        const timer = this.mindmapNotifyTimers.get(key)
-        if (timer) clearTimeout(timer)
-        this.mindmapNotifyTimers.set(key, setTimeout(() => {
-          this.mindmapNotifyTimers.delete(key)
-          void this.notifyExternalMindmapChange(workspaceRoot)
-        }, MINDMAP_NOTIFY_DEBOUNCE_MS))
-      })
-      watcher.on('error', () => {
-        this.mindmapWatchers.delete(key)
-        try { watcher.close() } catch { /* 已关闭 */ }
-      })
-      this.mindmapWatchers.set(key, watcher)
-    } catch {
-      // 目录还不存在：不监听，TTL 兜底。
+    const existing = this.mindmapWatchers.get(key) ?? new Map<string, FSWatcher>()
+    const wanted = new Set(directories)
+    for (const [dirRel, watcher] of existing) {
+      if (wanted.has(dirRel)) continue
+      existing.delete(dirRel)
+      try { watcher.close() } catch { /* 已关闭 */ }
     }
+    const onEvent = (): void => {
+      this.invalidateMindmapScan(workspaceRoot)
+      // 不在这里按时间窗直接丢弃事件：应用写完 10ms 后外部又改了同一文件时，
+      // 事件同样落在窗口里，会被一起吞掉。改为去抖后再读盘，逐文件比内容。
+      const timer = this.mindmapNotifyTimers.get(key)
+      if (timer) clearTimeout(timer)
+      this.mindmapNotifyTimers.set(key, setTimeout(() => {
+        this.mindmapNotifyTimers.delete(key)
+        void this.notifyExternalMindmapChange(workspaceRoot)
+      }, MINDMAP_NOTIFY_DEBOUNCE_MS))
+    }
+    for (const dirRel of directories) {
+      if (existing.has(dirRel)) continue
+      try {
+        const watcher = watch(join(workspaceRoot, dirRel), { persistent: false }, onEvent)
+        watcher.on('error', () => {
+          existing.delete(dirRel)
+          try { watcher.close() } catch { /* 已关闭 */ }
+        })
+        existing.set(dirRel, watcher)
+      } catch {
+        // 目录不可监听（被删/权限）：TTL 兜底。
+      }
+    }
+    if (existing.size) this.mindmapWatchers.set(key, existing)
+    else this.mindmapWatchers.delete(key)
   }
 
   releaseWorkspace(workspaceRoot: string): void {
@@ -423,10 +574,12 @@ export class NoteManager {
       clearTimeout(timer)
       this.mindmapNotifyTimers.delete(key)
     }
-    const watcher = this.mindmapWatchers.get(key)
-    if (watcher) {
+    const watchers = this.mindmapWatchers.get(key)
+    if (watchers) {
       this.mindmapWatchers.delete(key)
-      try { watcher.close() } catch { /* 已关闭 */ }
+      for (const watcher of watchers.values()) {
+        try { watcher.close() } catch { /* 已关闭 */ }
+      }
     }
     this.mindmapScanCache.delete(key)
     this.mindmapSelfWrites.delete(key)
@@ -460,15 +613,17 @@ export class NoteManager {
   shutdownMindmapWatchers(): void {
     for (const timer of this.mindmapNotifyTimers.values()) clearTimeout(timer)
     this.mindmapNotifyTimers.clear()
-    for (const watcher of this.mindmapWatchers.values()) {
-      try { watcher.close() } catch { /* 已关闭 */ }
+    for (const watchers of this.mindmapWatchers.values()) {
+      for (const watcher of watchers.values()) {
+        try { watcher.close() } catch { /* 已关闭 */ }
+      }
     }
     this.mindmapWatchers.clear()
     this.mindmapScanCache.clear()
     this.mindmapSelfWrites.clear()
   }
 
-  private async writeMindmap(workspaceRoot: string, fileName: string, fields: { id: string; source: string; title: string; updatedAt?: number }, body: string): Promise<string> {
+  private async writeMindmap(workspaceRoot: string, fileName: string, fields: { id: string; source: string; title: string; platform?: string; updatedAt?: number; extras?: string[] }, body: string): Promise<string> {
     return this.withSelfWrite(workspaceRoot, async () => {
       const result = await writeMindmapFile(workspaceRoot, fileName, fields, body)
       this.invalidateMindmapScan(workspaceRoot)
@@ -513,8 +668,9 @@ export class NoteManager {
    */
   private async withSelfWrite<T>(workspaceRoot: string, operation: () => Promise<T>): Promise<T> {
     const result = await operation()
-    // 首次写入会创建目录，此前 watcher 建不起来，这里补建。
-    this.ensureMindmapWatcher(workspaceRoot)
+    // 首次写入会创建目录，此前 watcher 建不起来；按重扫后的目录清单补挂。
+    const scan = await scanMindmapFiles(workspaceRoot).catch(() => null)
+    if (scan) this.syncMindmapWatchers(workspaceRoot, scan.directories)
     return result
   }
 
@@ -560,14 +716,22 @@ export class NoteManager {
   private async notifyExternalMindmapChange(workspaceRoot: string): Promise<void> {
     const key = workbenchRootKey(workspaceRoot)
     const records = this.mindmapSelfWrites.get(key)
-    const dir = join(workspaceRoot, MINDMAPS_DIR)
-    let names: string[] = []
-    try {
-      names = (await readdir(dir)).filter(name => name.endsWith(MINDMAP_FILE_SUFFIX))
-    } catch {
-      names = []
+    // 递归枚举整树：子目录里的导图同样是库成员，外部在子目录新建/修改也要感知。
+    const present = new Set<string>()
+    const collect = async (relativeDir: string, depth: number): Promise<void> => {
+      if (depth > 8) return
+      let inner: import('fs').Dirent[]
+      try {
+        inner = await readdir(join(workspaceRoot, relativeDir), { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const item of inner) {
+        if (item.isFile() && item.name.endsWith(MINDMAP_FILE_SUFFIX)) present.add(`${relativeDir}/${item.name}`)
+        else if (item.isDirectory()) await collect(`${relativeDir}/${item.name}`, depth + 1)
+      }
     }
-    const present = new Set(names.map(name => `${MINDMAPS_DIR}/${name}`))
+    await collect(MINDMAPS_DIR, 0)
     let changed = !records || records.size === 0
     // 首次见到的文件：这次广播出去，同时记下当前指纹，之后同一文件再变才继续提示。
     let unseen = false
@@ -626,6 +790,7 @@ export class NoteManager {
         title: file.title || '未命名导图',
         markdown: file.body,
         fileSync: { relativePath: file.relativePath },
+        platform: file.platform,
         // 版本戳优先用 frontmatter，外部软件新建或改写、没有该字段时退回 mtime。
         // 不能把 mtime 也参与取大：写入后 mtime 常比 frontmatter 晚几毫秒，会让下一次保存误判成并发修改。
         updatedAt: file.updatedAt ?? Math.round(file.mtimeMs ?? 0)
@@ -645,7 +810,7 @@ export class NoteManager {
    */
   private async materializeMindmap(
     workspaceRoot: string,
-    entry: { id: string; source: string; title: string; markdown: string; updatedAt?: number },
+    entry: { id: string; source: string; title: string; markdown: string; updatedAt?: number; platform?: string },
   ): Promise<string> {
     // 低频率操作（生成、复制、迁移）直接读盘，避免缓存里漏掉刚由外部软件写入的同 id 文件。
     this.invalidateMindmapScan(workspaceRoot)
@@ -653,13 +818,15 @@ export class NoteManager {
     const sameId = scan.files.filter(file => file.id === entry.id)
     if (sameId.length > 1) throw new Error('目录里有多份同 id 导图文件，请先清理')
     const fileName = sameId.length === 1
-      ? mindmapFileNameOf(sameId[0].relativePath)
+      ? mindmapNestedPathOf(sameId[0].relativePath)
       : null
-    const target = fileName ?? await allocateMindmapFileName(workspaceRoot, docBaseOf(entry.source), entry.id)
+    // 文档导图沿用文档名；会话/独立导图的 source 是 URL 或空，用标题做文件名。
+    const stem = entry.source && !/^https?:\/\//.test(entry.source) ? docBaseOf(entry.source) : entry.title
+    const target = fileName ?? await allocateMindmapFileName(workspaceRoot, stem, entry.id)
     return this.writeMindmap(
       workspaceRoot,
       target,
-      { id: entry.id, source: entry.source, title: entry.title, updatedAt: entry.updatedAt ?? Date.now() },
+      { id: entry.id, source: entry.source, title: entry.title, platform: entry.platform, updatedAt: entry.updatedAt ?? Date.now() },
       entry.markdown
     )
   }
@@ -737,28 +904,6 @@ export class NoteManager {
     })
   }
 
-  standalone(markdown?: string): Promise<NoteConversation> {
-    return this.serial(async () => {
-      if (markdown !== undefined && (typeof markdown !== 'string' || markdown.length > 200_000)) throw new Error('导图内容无效')
-      const existing = await this.findSourceUnlocked('local-mindmap-legacy')
-      if (existing) {
-        if (markdown && existing.mindmaps.every(map => map.markdown !== markdown)) {
-          // 不覆盖其他窗口已保存的内容；旧内容作为一份可找回导图迁入。
-          existing.mindmaps.push({ id: createHash('sha256').update(markdown).digest('hex'), title: '迁入的本地导图', markdown, platform: '本地', sourceRevision: 0, createdAt: Date.now(), updatedAt: Date.now() })
-          existing.updatedAt = Date.now()
-          await this.write(existing)
-        }
-        return existing
-      }
-      const now = Date.now()
-      const content = markdown?.trim() ? markdown : '# 思维导图\n'
-      if (content.length > 200_000) throw new Error('导图内容过大')
-      const conversation: NoteConversation = { version: 2, id: randomUUID(), sourceKey: 'local-mindmap-legacy', platform: '本地', title: '未关联对话的导图', url: '', updatedAt: now, snapshot: '', snapshotRevision: 0, notes: [], mindmaps: [{ id: randomUUID(), title: content.match(/^#\s+(.+)$/m)?.[1] || '本地导图', markdown: content, platform: '本地', sourceRevision: 0, createdAt: now, updatedAt: now }] }
-      await this.write(conversation)
-      return conversation
-    })
-  }
-
   async anchorsForUrl(url: string): Promise<NoteHighlight[]> {
     const source = new URL(url)
     return (await this.list()).filter(item => {
@@ -768,10 +913,13 @@ export class NoteManager {
   }
 
   private updateSnapshot(conversation: NoteConversation, snapshot: string): void {
-    const next = normalizeNoteTranscriptMarkdown(snapshot)
+    const captured = normalizeNoteTranscriptMarkdown(snapshot)
+    if (!captured) return
+    // 并集合并：DOM 采集不稳定（虚拟化窗口、报告折叠态），单次采集经常比
+    // 历史快照短。按块并集后 merged 必然覆盖双方全部内容，旧的「较短即拒绝」
+    // 守卫结构性失效——数据不丢，新轮次也能进快照。
+    const next = conversation.snapshot ? mergeTranscriptSnapshots(conversation.snapshot, captured) : captured
     if (!next || next === conversation.snapshot) return
-    const previous = conversation.snapshot
-    if (previous && (next.length < previous.length || coverage(next, conversation.notes) < coverage(previous, conversation.notes))) return
     conversation.snapshot = next
     conversation.snapshotRevision += 1
   }
@@ -871,7 +1019,7 @@ export class NoteManager {
     })
   }
 
-  rekeyWorkbenchSource(workspaceRoot: string, oldRelativePath: string, newRelativePath: string): Promise<number> {
+  rekeyWorkbenchSource(workspaceRoot: string, oldRelativePath: string, newRelativePath: string): Promise<{ moved: number; mindmapRenames: Array<{ from: string; to: string }> }> {
     return this.serial(async () => {
       const root = workbenchRootKey(workspaceRoot)
       const oldPrefix = `${oldRelativePath}/`
@@ -891,8 +1039,8 @@ export class NoteManager {
         moved++
       }
       // 导图文件跟随改绑：source 从旧路径换到新路径。
-      await this.rekeyMindmapSources(workspaceRoot, oldRelativePath, newRelativePath)
-      return moved
+      const mindmapRenames = await this.rekeyMindmapSources(workspaceRoot, oldRelativePath, newRelativePath)
+      return { moved, mindmapRenames }
     })
   }
 
@@ -901,12 +1049,13 @@ export class NoteManager {
    * source 等于旧路径/在旧目录前缀下的导图，frontmatter.source 与文件名一起改。
    * 同 id 有多份文件时整项跳过，留给用户先清理重复。
    */
-  private async rekeyMindmapSources(workspaceRoot: string, oldRelativePath: string, newRelativePath: string): Promise<void> {
+  private async rekeyMindmapSources(workspaceRoot: string, oldRelativePath: string, newRelativePath: string): Promise<Array<{ from: string; to: string }>> {
+    const renames: Array<{ from: string; to: string }> = []
     const { index, scan } = await this.workbenchIndex(workspaceRoot)
     const oldPrefix = `${oldRelativePath}/`
     const touched = index.mindmaps.filter(entry =>
       entry.source === oldRelativePath || entry.source.startsWith(oldPrefix))
-    if (!touched.length) return
+    if (!touched.length) return renames
     let changed = false
     for (const entry of touched) {
       const nextSource = entry.source === oldRelativePath
@@ -946,11 +1095,14 @@ export class NoteManager {
         const file = await this.readFileAtPath(workspaceRoot, entry.fileSync.relativePath)
         if (!file) continue
         const newName = await allocateMindmapFileName(workspaceRoot, newDocBase, entry.id)
+        const fromPath = entry.fileSync.relativePath
         if (file.relativePath === `${MINDMAPS_DIR}/${newName}`) {
-          await this.rewriteMindmapSource(workspaceRoot, entry.fileSync.relativePath, { source: nextSource })
+          await this.rewriteMindmapSource(workspaceRoot, fromPath, { source: nextSource })
         } else {
-          await this.rewriteMindmapSource(workspaceRoot, entry.fileSync.relativePath, { source: nextSource })
-          await this.renameMindmap(workspaceRoot, entry.fileSync.relativePath, newName)
+          await this.rewriteMindmapSource(workspaceRoot, fromPath, { source: nextSource })
+          const renamedTo = await this.renameMindmap(workspaceRoot, fromPath, newName)
+          // 级联改名已发生：已打开的导图标签需要同步重映射，随调用链回执给渲染层。
+          if (renamedTo !== fromPath) renames.push({ from: fromPath, to: renamedTo })
         }
         entry.fileSync = { relativePath: `${MINDMAPS_DIR}/${newName}` }
         changed = true
@@ -959,6 +1111,7 @@ export class NoteManager {
       }
     }
     if (changed) this.invalidateMindmapScan(workspaceRoot)
+    return renames
   }
 
   /**
@@ -1114,21 +1267,9 @@ export class NoteManager {
     return conversation
   }
 
-  workbenchTrashImpact(workspaceRoot: string, relativePaths: string[]): Promise<{ documents: number; mindmaps: number }> {
-    return this.serial(async () => {
-      const { index } = await this.workbenchIndex(workspaceRoot)
-      const sources = new Set(index.mindmaps.map(entry => entry.source))
-      const documents = [...sources].filter(source =>
-        relativePaths.some(target => source === target || source.startsWith(`${target}/`))).length
-      const mindmaps = index.mindmaps.filter(entry =>
-        relativePaths.some(target => entry.source === target || entry.source.startsWith(`${target}/`))).length
-      return { documents, mindmaps }
-    })
-  }
-
   /**
-   * 删除文档时同步删除导图记录。
-   * 文档本身进系统回收站，导图不保留：还原文件不会恢复导图，删除提示里已明确说明。
+   * 删除文档时清理导图记录。导图永不相随删除（「删文档不删图」）：
+   * source 指向已删除文档的导图保留，库列表里显示为来源失效，可重新绑定/解除绑定。
    */
   purgeWorkbenchSource(workspaceRoot: string, relativePaths: string[]): Promise<number> {
     return this.serial(async () => {
@@ -1142,20 +1283,6 @@ export class NoteManager {
       for (const item of matches) {
         await rm(this.file(item.id), { force: true })
         this.cache?.delete(item.id)
-      }
-      // 导图文件一并删除：source 精确等于文档或在目录前缀下。
-      const { index } = await this.workbenchIndex(workspaceRoot)
-      const doomed = index.mindmaps.filter(entry =>
-        relativePaths.some(target => entry.source === target || entry.source.startsWith(`${target}/`)))
-      if (doomed.length) {
-        for (const entry of doomed) {
-          if (!entry.fileSync) continue
-          // 按 fileSync 读实际文件：id 与 source 都要对得上才删，防误删被替换成的别的导图。
-          const file = await this.readFileAtPath(workspaceRoot, entry.fileSync.relativePath).catch(() => null)
-          if (!file || file.id !== entry.id || file.source !== entry.source) continue
-          try { await this.removeMindmap(workspaceRoot, entry.fileSync.relativePath) }
-          catch (error) { console.warn('[MindmapIndex] 导图文件删除失败:', entry.fileSync.relativePath, error) }
-        }
       }
       return matches.length
     })
@@ -1363,7 +1490,12 @@ export class NoteManager {
     else { conversation.updatedAt = Date.now(); await this.write(conversation) }
   }
 
-  addMindmap(source: NoteConversation, markdown: string, platform: string, generationSession?: MindmapGenerationSession, workbenchScope?: ConversationMindmap['workbenchScope']): Promise<{ conversationId: string; mindmap: ConversationMindmap }> {
+  /**
+   * overwrite 提供时启用空白导图接管语义：生成结果沿用空白图的 id 落盘
+   * （同根就地覆盖 / 跨根等效移动），不产生孤儿空白文件。调用方须保证
+   * 接管目标已通过真空白复检。
+   */
+  addMindmap(source: NoteConversation, markdown: string, platform: string, generationSession?: MindmapGenerationSession, workbenchScope?: ConversationMindmap['workbenchScope'], overwrite?: { id: string; root: string }): Promise<{ conversationId: string; mindmap: ConversationMindmap }> {
     return this.serial(async () => {
       if (typeof markdown !== 'string' || !markdown.trim() || markdown.length > 200_000) throw new Error('导图内容无效或过大')
       // 生成期间可能新增笔记、删除旧图或合并同源记录，保存时以最新文档为准。
@@ -1390,31 +1522,32 @@ export class NoteManager {
       // 更新后的快照未采用本次输入时，标记此图基于旧内容，避免误报为最新版本。
       const sourceRevision = conversation.snapshot === source.snapshot ? conversation.snapshotRevision : 0
       const now = Date.now()
-      const map: ConversationMindmap = { id: randomUUID(), title: markdown.match(/^#\s+(.+)$/m)?.[1] || '未命名导图', markdown, platform, sourceRevision, createdAt: now, updatedAt: now }
+      const map: ConversationMindmap = { id: overwrite?.id || randomUUID(), title: markdown.match(/^#\s+(.+)$/m)?.[1] || '未命名导图', markdown, platform, sourceRevision, createdAt: now, updatedAt: now }
       if (generationSession) map.generationSession = generationSession
       // 内容哈希在保存时统一按当前文档正文计算，调用方无需重复实现。
       if (workbenchScope) map.workbenchScope = { ...workbenchScope, contentHash: workbenchScope.contentHash || conversation.workbench?.contentHash || workbenchContentHash(conversation.snapshot) }
-      if (conversation.workbench) {
-        // 工作台导图直接落成文件，不写进全局记录；面板按 source 读取。
-        map.source = conversation.workbench.relativePath
-        const workspaceRoot = conversation.workbench.workspaceRoot
-        // 生成即落盘：导图文件始终是最新版本，也是唯一的索引来源。
-        try {
-          const relativePath = await this.materializeMindmap(workspaceRoot, {
-            id: map.id,
-            source: map.source,
-            title: map.title,
-            markdown: map.markdown,
-            updatedAt: map.updatedAt
-          })
-          map.fileSync = { relativePath }
-        } catch (error) {
-          // 落盘失败时导图无法持久化；报错让用户重试，而不是留下看不见的副本。
-          console.warn('[MindmapIndex] 导图落盘失败:', error)
-          throw error
-        }
-      } else {
-        conversation.mindmaps.push(map)
+      // 导图一律落成文件，不写进记录的 mindmaps 数组：
+      // 工作台文档来源落 vault 的 mindmaps/（source 为文档相对路径），
+      // 会话来源落全局库（物理合并后 = 默认知识库 mindmaps/；source 为会话 URL，platform 记生成平台）。
+      const isVault = Boolean(conversation.workbench)
+      const targetRoot = isVault ? conversation.workbench!.workspaceRoot : this.globalMindmapRoot()
+      map.source = isVault ? conversation.workbench!.relativePath : conversation.url
+      try {
+        const relativePath = await this.materializeMindmap(targetRoot, {
+          id: map.id,
+          source: map.source,
+          title: map.title,
+          markdown: map.markdown,
+          updatedAt: map.updatedAt,
+          platform: isVault ? undefined : platform
+        })
+        map.fileSync = { relativePath }
+        // 空白图与落盘目标不同根时删除原位置文件（等效移动）。
+        await this.removeCrossRootCopiesUnlocked(overwrite?.root, targetRoot, map.id)
+      } catch (error) {
+        // 落盘失败时导图无法持久化；报错让用户重试，而不是留下看不见的副本。
+        console.warn('[MindmapIndex] 导图落盘失败:', error)
+        throw error
       }
       conversation.updatedAt = now
       await this.write(conversation)
@@ -1422,104 +1555,268 @@ export class NoteManager {
     })
   }
 
-  updateMindmap(conversationId: string, mapId: string, markdown: string, title: string, expectedUpdatedAt: number, generationSession?: MindmapGenerationSession, expectedMarkdown?: string, force?: boolean): Promise<ConversationMindmap> {
+  /**
+   * 按文件 id 写导图（指定根内寻址）：版本戳 + 正文双校验，冲突抛 MindmapFileChangedError。
+   * vault 根与全局库根共用；写回保留原文件的 platform/未知字段（roundtrip）。
+   */
+  writeMindmapById(workspaceRoot: string, mapId: string, markdown: string, title: string, expectedUpdatedAt: number, expectedMarkdown?: string, force?: boolean): Promise<ConversationMindmap> {
     return this.serial(async () => {
       if (typeof markdown !== 'string' || markdown.length > 200_000 || typeof title !== 'string' || title.length > 200) throw new Error('导图内容无效或过大')
-      const conversation = await this.read(conversationId)
-      if (conversation.workbench) {
-        // 工作台导图在文件里，不在记录的 mindmaps 数组中。
-        const workspaceRoot = conversation.workbench.workspaceRoot
-        const { index, scan } = await this.workbenchIndex(workspaceRoot)
-        const entry = index.mindmaps.find(item => item.id === mapId)
-        if (!entry) throw new Error('导图不存在')
-        // 导图可能已在外部被改绑到另一篇文档：保存不能把它写进别人的导图。
-        if (entry.source !== conversation.workbench.relativePath) {
-          throw new Error('导图已改绑到其他文档，请刷新后再编辑')
-        }
-        // 同 id 多份文件时无法判断该写哪一份，拒绝保存，避免两份内容长期分叉。
-        if (scan.files.filter(file => file.id === mapId).length > 1) {
-          throw new Error('目录里有多份同 id 导图文件，请先清理')
-        }
-        // force 是用户对「文件已被外部修改」的显式覆盖确认，此时不再用版本戳拦截。
-        if (!force && entry.updatedAt !== expectedUpdatedAt) throw new Error('导图已在其他窗口修改，请保留当前大纲并重新打开后再编辑')
-
-        // 先看文件现状：外部软件改过正文时不能静默覆盖，交给用户裁决。
-        if (!entry.fileSync) throw new Error('导图文件路径缺失')
-        const pointedFile = await this.readFileAtPath(workspaceRoot, entry.fileSync.relativePath)
-        if (!pointedFile) throw new Error('导图文件已不存在')
-        if (pointedFile.id !== entry.id || pointedFile.source !== entry.source) {
-          throw new Error('导图文件已被替换或改绑到其他文档，请先在菜单里确认绑定')
-        }
-        // 用编辑前的正文做冲突判定：frontmatter 的 updatedAt 不会被外部软件更新，
-        // 仅靠版本戳会把「外部改过正文」误判成没有变化。
-        if (!force && expectedMarkdown !== undefined && !this.mindmapBodyEquals({ ...entry, markdown: expectedMarkdown }, pointedFile.body)) {
-          throw new MindmapFileChangedError()
-        }
-
-        entry.markdown = markdown
-        entry.title = title.trim() || '未命名导图'
-        entry.updatedAt = Math.max(Date.now(), entry.updatedAt + 1)
-
-        // 无外部改动 → 保存即落盘，文件始终是最新版本（与编辑 Markdown 文本一致）。
-        const fileName = mindmapFileNameOf(pointedFile.relativePath)
-        if (!fileName) throw new Error('导图文件路径无效')
-        await this.writeMindmap(
-          workspaceRoot,
-          fileName,
-          { id: entry.id, source: entry.source, title: entry.title, updatedAt: entry.updatedAt },
-          markdown
-        )
-        entry.fileSync = { relativePath: `${MINDMAPS_DIR}/${fileName}` }
-
-        const map: ConversationMindmap = {
-          id: entry.id, title: entry.title, markdown: entry.markdown, platform: '工作台',
-          sourceRevision: 0, createdAt: entry.updatedAt, updatedAt: entry.updatedAt,
-          source: entry.source, fileSync: entry.fileSync
-        }
-        if (generationSession) map.generationSession = generationSession
-        return map
+      const { index, scan } = await this.workbenchIndex(workspaceRoot)
+      const entry = index.mindmaps.find(item => item.id === mapId)
+      if (!entry) throw new Error('导图不存在')
+      // 同 id 多份文件时无法判断该写哪一份，拒绝保存，避免两份内容长期分叉。
+      if (scan.files.filter(file => file.id === mapId).length > 1) {
+        throw new Error('目录里有多份同 id 导图文件，请先清理')
       }
-      const map = conversation.mindmaps.find(item => item.id === mapId)
-      if (!map) throw new Error('导图不存在')
-      if (map.updatedAt !== expectedUpdatedAt) throw new Error('导图已在其他窗口修改，请保留当前大纲并重新打开后再编辑')
-      map.markdown = markdown
-      map.title = title.trim() || '未命名导图'
-      if (generationSession) map.generationSession = generationSession
-      map.updatedAt = Math.max(Date.now(), map.updatedAt + 1)
-      conversation.updatedAt = map.updatedAt
-      await this.write(conversation)
-      return map
-    })
-  }
+      // force 是用户对「文件已被外部修改」的显式覆盖确认，此时不再用版本戳拦截。
+      if (!force && entry.updatedAt !== expectedUpdatedAt) throw new Error('导图已在其他窗口修改，请保留当前大纲并重新打开后再编辑')
 
-  deleteMindmap(conversationId: string, mapId: string): Promise<void> {
-    return this.serial(async () => {
-      const conversation = await this.read(conversationId)
-      if (conversation.workbench) {
-        // 工作台导图：删除对应文件。
-        await this.deleteWorkbenchMindmapUnlocked(conversation.workbench.workspaceRoot, mapId, conversation.workbench.relativePath)
-        return
+      // 先看文件现状：外部软件改过正文时不能静默覆盖，交给用户裁决。
+      if (!entry.fileSync) throw new Error('导图文件路径缺失')
+      const pointedFile = await this.readFileAtPath(workspaceRoot, entry.fileSync.relativePath)
+      if (!pointedFile) throw new Error('导图文件已不存在')
+      if (pointedFile.id !== entry.id) {
+        throw new Error('导图文件已被替换，请刷新后再操作')
       }
-      if (!conversation.mindmaps.some(map => map.id === mapId)) throw new Error('导图不存在')
-      conversation.mindmaps = conversation.mindmaps.filter(map => map.id !== mapId)
-      await this.saveOrRemove(conversation)
+      // 用编辑前的正文做冲突判定：frontmatter 的 updatedAt 不会被外部软件更新，
+      // 仅靠版本戳会把「外部改过正文」误判成没有变化。
+      if (!force && expectedMarkdown !== undefined && !this.mindmapBodyEquals({ ...entry, markdown: expectedMarkdown }, pointedFile.body)) {
+        throw new MindmapFileChangedError()
+      }
+
+      entry.markdown = markdown
+      entry.title = title.trim() || '未命名导图'
+      entry.updatedAt = Math.max(Date.now(), entry.updatedAt + 1)
+
+      // 无外部改动 → 保存即落盘，文件始终是最新版本（与编辑 Markdown 文本一致）。
+      // 嵌套路径原样保留：子目录是用户组织方式，保存不能把文件挪回根层。
+      const fileName = mindmapNestedPathOf(pointedFile.relativePath)
+      if (!fileName) throw new Error('导图文件路径无效')
+      await this.writeMindmap(
+        workspaceRoot,
+        fileName,
+        // roundtrip 全量 frontmatter：platform 与未知字段原样保留。
+        { id: entry.id, source: entry.source, title: entry.title, platform: pointedFile.platform, updatedAt: entry.updatedAt, extras: pointedFile.extras },
+        markdown
+      )
+      entry.fileSync = { relativePath: `${MINDMAPS_DIR}/${fileName}` }
+
+      return {
+        id: entry.id, title: entry.title, markdown: entry.markdown, platform: pointedFile.platform || entry.platform || '',
+        sourceRevision: 0, createdAt: entry.updatedAt, updatedAt: entry.updatedAt,
+        source: entry.source, fileSync: entry.fileSync
+      }
     })
   }
 
   /**
-   * 删除导图（IPC 用）：普通对话导图走记录；工作台导图删文件。
-   * 返回 conflict 让前端弹确认（duplicate 等）。
+   * 按文件 id 读导图（指定根内寻址）。
+   * 返回 null 表示根内没有该导图；duplicate 为 true 时调用方应拒绝写操作。
    */
-  deleteMindmapExtended(conversationId: string, mapId: string): Promise<{ conflict?: 'duplicate' | 'source-mismatch' }> {
+  readMindmapById(workspaceRoot: string, mapId: string): Promise<{ file: ScannedMindmapFile; duplicate: boolean } | null> {
     return this.serial(async () => {
-      const conversation = await this.read(conversationId)
-      if (conversation.workbench) {
-        return this.deleteWorkbenchMindmapUnlocked(conversation.workbench.workspaceRoot, mapId, conversation.workbench.relativePath)
-      }
-      if (!conversation.mindmaps.some(map => map.id === mapId)) throw new Error('导图不存在')
-      conversation.mindmaps = conversation.mindmaps.filter(map => map.id !== mapId)
-      await this.saveOrRemove(conversation)
+      const scan = await this.mindmapScan(workspaceRoot)
+      const files = scan.files.filter(file => file.id === mapId)
+      if (!files.length) return null
+      return { file: files[0], duplicate: files.length > 1 }
+    })
+  }
+
+  /**
+   * 删除导图（按文件 id，根内寻址）：文件就是导图本身，删文件即删导图。
+   * 同 id 有多份文件时无法判断删哪一份，返回 duplicate 让用户先清理。
+   */
+  deleteMindmapById(workspaceRoot: string, mapId: string): Promise<{ conflict?: 'duplicate' }> {
+    return this.serial(async () => {
+      this.invalidateMindmapScan(workspaceRoot)
+      const scan = await this.mindmapScan(workspaceRoot)
+      const files = scan.files.filter(file => file.id === mapId)
+      if (!files.length) throw new Error('导图不存在')
+      if (files.length > 1) return { conflict: 'duplicate' as const }
+      const file = await this.readFileAtPath(workspaceRoot, files[0].relativePath)
+      if (!file || file.id !== mapId) throw new Error('导图文件已被替换，请刷新后再操作')
+      await this.removeMindmap(workspaceRoot, file.relativePath)
       return {}
+    })
+  }
+
+  /**
+   * 改写导图来源（重新绑定/解除绑定）：只动 frontmatter 的 source 行，
+   * 正文与其他字段 roundtrip 全量保留。source 为空即解除绑定。
+   */
+  setMindmapSourceById(workspaceRoot: string, mapId: string, source: string): Promise<void> {
+    return this.serial(async () => {
+      this.invalidateMindmapScan(workspaceRoot)
+      const scan = await this.mindmapScan(workspaceRoot)
+      const files = scan.files.filter(file => file.id === mapId)
+      if (!files.length) throw new Error('导图不存在')
+      if (files.length > 1) throw new Error('导图库中有多份同 id 导图文件，请先清理')
+      await this.rewriteMindmapSource(workspaceRoot, files[0].relativePath, { source })
+    })
+  }
+
+  /**
+   * 新建空白导图文件（不经会话记录）：分配文件名落盘，返回完整索引项。
+   * 用于「新建空白导图」入口；source 为空即无来源，platform 仅会话来源有意义。
+   */
+  createMindmapFile(workspaceRoot: string, seed: { title?: string; source?: string; platform?: string; markdown?: string }): Promise<WorkbenchMindmapIndexEntry> {
+    return this.serial(async () => {
+      const markdown = seed.markdown?.trim() ? seed.markdown : '# 思维导图\n'
+      if (markdown.length > 200_000) throw new Error('导图内容过大')
+      const id = randomUUID()
+      const title = seed.title?.trim() || markdown.match(/^#\s+(.+)$/m)?.[1] || '未命名导图'
+      const updatedAt = Date.now()
+      const relativePath = await this.materializeMindmap(workspaceRoot, {
+        id,
+        source: seed.source || '',
+        title,
+        markdown,
+        updatedAt,
+        platform: seed.platform
+      })
+      return { id, source: seed.source || '', title, markdown, fileSync: { relativePath }, updatedAt, platform: seed.platform }
+    })
+  }
+
+  /**
+   * 生成落盘：把生成结果写进目标根（同 id 覆盖原地文件，文件名按来源/标题分配）。
+   * overwriteFromRoot 提供且与目标根不同根时，写完后删除原位置的同 id 文件——
+   * 用于「空白导图选来源生成」：空白图被生成结果接管（同根就地覆盖 / 跨根等效移动），
+   * 不产生孤儿空白文件。原位置删除失败残留为副本，resolve 的 duplicate 判定会提示用户。
+   */
+  placeGeneratedMindmap(
+    targetRoot: string,
+    entry: { id: string; source: string; title: string; markdown: string; updatedAt?: number; platform?: string },
+    overwriteFromRoot?: string
+  ): Promise<string> {
+    return this.serial(async () => {
+      const relativePath = await this.materializeMindmap(targetRoot, entry)
+      await this.removeCrossRootCopiesUnlocked(overwriteFromRoot, targetRoot, entry.id)
+      return relativePath
+    })
+  }
+
+  /**
+   * 接管生成时清理跨根副本：目标根与原位置不同根时删除原位置的同 id 文件。
+   * 必须在 serial 上下文中调用（直接调 mindmapScan/removeMindmap 不重入 serial）。
+   * 删除失败残留为跨库副本，不阻断生成结果交付；resolve 的 duplicate 判定会提示用户。
+   */
+  private async removeCrossRootCopiesUnlocked(overwriteFromRoot: string | undefined, targetRoot: string, id: string): Promise<void> {
+    if (!overwriteFromRoot || workbenchRootKey(overwriteFromRoot) === workbenchRootKey(targetRoot)) return
+    this.invalidateMindmapScan(overwriteFromRoot)
+    const scan = await this.mindmapScan(overwriteFromRoot)
+    for (const copy of scan.files.filter(file => file.id === id)) {
+      try {
+        await this.removeMindmap(overwriteFromRoot, copy.relativePath)
+      } catch {
+        // 删除失败残留为跨库副本，不阻断生成结果交付
+      }
+    }
+  }
+
+  /** 按会话 URL 找笔记记录（导图调整加载来源上下文用）。 */
+  findConversationByUrl(url: string): Promise<NoteConversation | undefined> {
+    return this.serial(async () => {
+      const values = await this.cachedValues()
+      const matches = values.filter(item => !item.workbench && item.url === url)
+      matches.sort((a, b) => b.updatedAt - a.updatedAt)
+      return matches[0]
+    })
+  }
+
+  /**
+   * 全局库中是否已有来源为该会话 URL 的导图（右键「加入当前导图」显隐判定）。
+   * 迁移 A 后导图不再存于记录的 mindmaps 数组，必须查文件库，否则菜单永不出现。
+   */
+  hasMindmapForConversationUrl(url: string): Promise<boolean> {
+    return this.serial(async () => {
+      if (!url) return false
+      const scan = await this.mindmapScan(this.globalMindmapRoot())
+      return scan.files.some(file => file.source === url)
+    })
+  }
+
+  /**
+   * 迁移 A：会话导图 JSON → 全局文件库。幂等清扫，启动与 notes:import 后都触发。
+   *
+   * - 非工作台记录的 mindmaps 数组逐张落成 userData/mindmaps/*.mindmap.md
+   *   （source 写记录 url，platform 写记录平台；local-mindmap-legacy 落无 source 文件）
+   * - 幂等规则：同 id 文件已存在且正文一致 → 跳过写入并按已迁移清理记录侧；
+   *   正文不同 → 保留文件也保留记录侧，下次仍重试。
+   * - 记录不删除（快照支撑 modify 的 includeSourceContext 与回看），仅清空 mindmaps；
+   *   唯一例外是 local-mindmap-legacy 伪记录：它仅为导图容器存在，迁空后删除。
+   */
+  sweepLegacyConversationMindmaps(): Promise<{ migrated: number; conflicts: number }> {
+    return this.serial(async () => {
+      const globalRoot = this.globalMindmapRoot()
+      const values = await this.cachedValues()
+      let migrated = 0
+      let conflicts = 0
+      // 先扫一次全局库，循环里每写一张就同步更新，避免重复分配文件名。
+      this.invalidateMindmapScan(globalRoot)
+      const scan = await this.mindmapScan(globalRoot)
+      const knownIds = new Map<string, string>()
+      for (const file of scan.files) knownIds.set(file.id, file.body)
+      for (const record of values) {
+        if (record.workbench) continue
+        if (!record.mindmaps.length) {
+          if (record.sourceKey === 'local-mindmap-legacy' && !record.notes.length) {
+            await rm(this.file(record.id), { force: true })
+            this.cache?.delete(record.id)
+          }
+          continue
+        }
+        const isLegacyContainer = record.sourceKey === 'local-mindmap-legacy'
+        const remaining: typeof record.mindmaps = []
+        let dirty = false
+        for (const map of record.mindmaps) {
+          // 文件 id 必须是 UUID 形态才会被扫描收养；旧的 sha256 id 换发新 UUID。
+          const id = isMindmapId(map.id) ? map.id : randomUUID()
+          const body = normalizeMindmapNewlines(map.markdown)
+          const existingBody = knownIds.get(id)
+          if (existingBody !== undefined) {
+            if (existingBody.replace(/\n+$/, '') === body.replace(/\n+$/, '')) {
+              // 已迁移过：清理记录侧即可。
+              dirty = true
+              migrated++
+            } else {
+              // 正文冲突：文件与记录都保留，下次仍重试。
+              remaining.push(map)
+              conflicts++
+            }
+            continue
+          }
+          try {
+            await this.materializeMindmap(globalRoot, {
+              id,
+              source: isLegacyContainer ? '' : record.url,
+              title: map.title || '未命名导图',
+              markdown: body,
+              updatedAt: map.updatedAt,
+              platform: isLegacyContainer ? undefined : record.platform
+            })
+            knownIds.set(id, body)
+            dirty = true
+            migrated++
+          } catch (error) {
+            console.warn('[MindmapSweep] 导图落文件失败:', map.id, error)
+            remaining.push(map)
+          }
+        }
+        if (!dirty && remaining.length === record.mindmaps.length) continue
+        record.mindmaps = remaining
+        if (!record.mindmaps.length && !record.notes.length && isLegacyContainer) {
+          // 伪记录仅为导图容器存在，迁空即删。
+          await rm(this.file(record.id), { force: true })
+          this.cache?.delete(record.id)
+          continue
+        }
+        // 记录保留：快照仍支撑 includeSourceContext 与回看，saveOrRemove 的
+        // 「空记录即删」语义在此被显式覆盖——直接写文件而不走 saveOrRemove。
+        await this.write(record)
+      }
+      return { migrated, conflicts }
     })
   }
 
@@ -1557,11 +1854,6 @@ export class NoteManager {
     // 只差一个换行时不该被判成「正文冲突」而卡住绑定修复。
     const strip = (text: string): string => normalizeMindmapNewlines(text).replace(/\n+$/, '')
     return strip(entry.markdown) === strip(body)
-  }
-
-  importLegacyMindmap(markdown: string): Promise<NoteConversation> {
-    if (typeof markdown !== 'string' || !markdown.trim() || markdown.length > 200_000) return Promise.reject(new Error('旧导图内容无效'))
-    return this.standalone(markdown)
   }
 
   // ---- 工作台导图文件操作（IPC 入口） ----

@@ -20,6 +20,7 @@ import {
   type FreePaneState,
   type FreePaneType,
   type FreeWebPaneState,
+  type FreeMindmapPaneState,
   type FreeWebTab
 } from '../../../shared/types/freeWorkbench'
 import {
@@ -116,7 +117,7 @@ interface FreeWorkbenchStoreState {
   webSearchEngine: string
   setWebSearchEngine: (engine: string) => void
 
-  addPane: (type: Exclude<FreePaneType, 'empty'>) => void
+  addPane: (type: Exclude<FreePaneType, 'empty'>, preferredModelId?: string) => void
   /** 关闭面板；命中采集热区时先抢救脱钩再销毁（异步，UI 层通常无需 await） */
   closePane: (paneId: string) => Promise<void>
   initPaneType: (paneId: string, type: Exclude<FreePaneType, 'empty'>) => void
@@ -133,6 +134,10 @@ interface FreeWorkbenchStoreState {
   updateAgentPane: (
     paneId: string,
     patch: Partial<Omit<FreeAgentPaneState, 'id' | 'type'>>
+  ) => void
+  updateMindmapPane: (
+    paneId: string,
+    patch: Partial<Omit<FreeMindmapPaneState, 'id' | 'type'>>
   ) => void
 
   // ── web 面板多标签操作（web 面板领地最小新增；通用面板操作见上方） ──
@@ -237,6 +242,17 @@ function createWebPane(id: string): FreeWebPaneState {
   }
 }
 
+function createMindmapPane(id: string, vaultPath: string | null): FreeMindmapPaneState {
+  return {
+    id,
+    type: 'mindmap',
+    vaultPath,
+    activeMindmapId: null,
+    libraryOpen: true,
+    libraryWidth: 260
+  }
+}
+
 /** 新建 Agent 面板时继承当前布局已打开文件面板的工作区（无则回退 null，由 Phase 2 落定默认空间） */
 function findPreferredVaultPath(panes: Record<string, FreePaneState>): string | null {
   for (const pane of Object.values(panes)) {
@@ -254,6 +270,7 @@ export function createPaneOfType(
   if (type === 'ai') return createAiPane(id, preferredModelId || fallbackModelId())
   if (type === 'agent') return createAgentPane(id, findPreferredVaultPath(panes))
   if (type === 'file') return createFilePane(id)
+  if (type === 'mindmap') return createMindmapPane(id, findPreferredVaultPath(panes))
   return createWebPane(id)
 }
 
@@ -700,11 +717,11 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       void window.api.storeSet(STORE_KEY_WEB_SEARCH_ENGINE, engine)
     },
 
-    addPane: (type) => {
+    addPane: (type, preferredModelId) => {
       const state = get()
       if (!state.layout) return
       if (countPanes(state.layout) >= FREE_MAX_PANES) return
-      const pane = createPaneOfType(type, state.panes)
+      const pane = createPaneOfType(type, state.panes, preferredModelId)
       const nextPanes = { ...state.panes, [pane.id]: pane }
       commit({
         layout: appendFullHeightColumn(state.layout, pane.id),
@@ -749,6 +766,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       else if (type === 'agent') {
         pane = { ...createAgentPane(paneId, findPreferredVaultPath(state.panes)) }
       } else if (type === 'file') pane = { ...createFilePane(paneId) }
+      else if (type === 'mindmap') pane = { ...createMindmapPane(paneId, findPreferredVaultPath(state.panes)) }
       else pane = { ...createWebPane(paneId) }
       commit({ panes: { ...state.panes, [paneId]: pane } })
     },
@@ -830,6 +848,13 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       const state = get()
       const pane = state.panes[paneId]
       if (!pane || pane.type !== 'agent' || Object.keys(patch).length === 0) return
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, ...patch } } })
+    },
+
+    updateMindmapPane: (paneId, patch) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'mindmap' || Object.keys(patch).length === 0) return
       commit({ panes: { ...state.panes, [paneId]: { ...pane, ...patch } } })
     },
 

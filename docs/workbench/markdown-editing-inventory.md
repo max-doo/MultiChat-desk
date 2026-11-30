@@ -390,6 +390,17 @@ src/renderer/src/components/workbench/
 - `xl-ai`/`xl-multi-column` 等扩展：GPL/商业授权。
 - 其默认主题与组件库样式体系（与本项目 DESIGN.md token 体系冲突）。
 
+### 5.4 迁移实施实证增补（2026-11-29，开发期定论）
+
+以下结论在迁移开发中经源码级与 CDP 实证确认，修正/细化 5.1-5.3 的粗查判断：
+
+- **默认 UI 组件体系在 0.57 已外移皮肤包**：`ComponentsContext = createContext(undefined)`，全部默认 UI 组件实现（侧菜单按钮、slash 菜单项、格式化工具栏按钮等）移入 `@blocknote/mantine` 皮肤包（需 mantine v8/9 双重依赖）。无皮肤时 `BlockNoteViewRaw` 内部 `defaultUIProps` 全部强制 false——`sideMenu={true}`/`slashMenu={true}` 等布尔开关在 0.57 是**死开关**；默认组件读 `useComponentsContext().XXX` 直接抛错。`BlockNoteView` 不存在于 0.57 导出（只有 `BlockNoteViewRaw`/`BlockNoteViewEditor`/`BlockNoteDefaultUI`）。**正确装配路径 = children 挂原生 Controller + 自定义组件**：Controller 管线（定位/显隐/拖拽 blockDragStart/End/键盘导航）与皮肤无关可直接复用，本项目已落地 `MarkdownSideMenuController`（`+` 插入按钮 + 拖拽手柄）与自定义 `SlashMenuBody`（对齐原版 picker 视觉）。不建议引入 mantine 皮肤包（依赖代价大且视觉需全量覆盖）。
+- **官方样式表必须显式 import，无运行时注入机制**：`@blocknote/react/style.css`（为 core 编辑器 DOM 样式的超集，另含 react 组件样式）缺失时，有序列表序号链（`--index:attr(data-index)` → `content:var(--index)`）、bullet 圆点、checklist 划线、`.bn-block-content` flex 布局、表格 selectedCell/拖拽手柄等大面积失效。本项目经 `bnTheme.css` 顶部 CSS `@import` 引入（层叠顺序由 CSS 规范保证，不依赖 TS 模块图执行序），覆盖层叠无战争。
+- **MPL-2.0 合规重写范例**：序号装饰插件（`numberedIndexing.ts`）对齐 BN IndexingPlugin 的算法思想（文档扫描+相邻同型连续计数+start 锚点+装饰投影），代码独立重写并做两处有意简化（前序性直接 +1 替代后向回溯链；全量重建替代增量 diff）——「借思想不搬代码」的具体执行形态。
+- **PM DOM 非持久性教训（超出 BN 评估范围但属迁移核心知识）**：BN/PM 的 nodeview 重绘会整体替换 `.bn-block-outer` 载体节点，手工 `setAttribute` 投影的视图态会在同帧被抹除（fold 插件 CDP 实证）。**编辑器内一切视图态投影必须走 PM decoration 通道**（footnoteStatus/annotation 模式，meta 事务 `addToHistory:false`），这是与 Lexical 世界的根本差异。
+- **schema spec override 的扩展段丢失面**：`createBlockSpec` override 不仅接管 render，`experimental_keyboard`/meta/indexing decorations 等扩展段全家桶都会丢失，需要逐项显式补回（checklist 交互、序号装饰均因此返工）。
+- **slash 菜单缺口已闭合**：5.2 表中「本项目没有 slash 菜单」已在迁移中作为增强落地（`/` 唤起中文块类型菜单，表格项覆盖 3×3+表头语义），触发符通道依赖 inputRules 未命中放行机制（PM 插件按 priority 短路，全字符接管会饿死 SuggestionMenu 的 handleTextInput）。
+
 ---
 
 ## 附：本次梳理的已知限制
@@ -431,3 +442,24 @@ src/renderer/src/components/workbench/
 - 浮动工具栏「标注」→ `mc:annotation-intent` → 批注桥创建 → 创建卡（textarea）出现，全链打通。
 - 表格操作菜单容器挂载（`.workbench-table-action-container`）、标题折叠按钮渲染、MinimalToc 标题条目与折叠徽标适配器接线完成。
 - insert-reply/frontmatter-changed 事件已带 paneId 路由键（原版继承缺口根治：多面板并存时只有发起 pane 应答）。
+
+### F.4 全量 CDP 验收终态（2026-11-29 22:46，wc_accept 验收专员，实例 CDP 9708/renderer 5301）
+
+**结论：全功能域验收 PASS，无遗留已知缺陷。** 终态总表存档于 `scratch/tiptap-e2e/wc/wc-final-report.md`（探针 wc-00~203 系列可复跑）。
+
+**P0 保真契约 12/12 PASS**：打开不编辑零 diff、tab 切换保真、单点编辑 diff 只落编辑区、undo 恢复、CRLF/BOM/无尾换行往返、frontmatter 信封保真、外部修改自动重载（5s 间隔的 watcher 竞态为生产既有项，lexicalref 对照同病）、脏文件防抖落盘、只读不可编辑、冲突检测/解决。
+
+**语法渲染/编辑交互/交互插件全谱 PASS**：corpus 全谱 census；K1-K7 键盘矩阵；输入规则可达项全符合原版语义（不可达四件为 inert 复刻）；浮动工具栏九按钮、表格菜单、查找替换（含折叠联动）、划词菜单、slash 菜单（中文 12 项）、wiki `[[` 与 `@` typeahead、拖拽重排、`+` 按钮插入、只读侧菜单不渲染。
+
+**验收期修复的四组真缺陷**（均经 CDP 实证闭环）：
+
+1. **F-2 陈旧绑定家族**：`useCreateBlockNote` 在 `activeFilePath` 变化时整体重建 editor/facade，四个消费方组件用 `useRef` 一次性捕获首个实例创建的 resolver——文件切换后 TOC 跳转/划词菜单/gutter/链接弹层静默失效。统一改 `useMemo([editor, facade])` 换绑。roundtrip×4 回归全绿。
+2. **BN 官方样式表缺失**：`@blocknote/react/style.css` 从未 import（包内无运行时注入机制）——有序序号/bullet 圆点/checklist 划线/flex 布局/表格样式大面积缺失。经 bnTheme.css 顶部 CSS `@import` 引入，覆盖层叠无战争（bnTheme 全部覆盖存活）。
+3. **F-0/F-3 suggestion 族与侧菜单**：mcInputRules 全字符接管在 priority 短路处饿死 SuggestionMenu 触发符（`/`/`[[`/`@`），改为未命中放行；0.57 默认 UI 外移皮肤包致 sideMenu/slashMenu 布尔开关失效——改原生 Controller+自定义组件装配（MarkdownSideMenuController/SlashMenuBody）。六项 CDP 验收全 PASS。
+4. **F-1 标题折叠三连**：(a) 根因——手工 setAttribute 投影在 PM 世界不成立（nodeview 重绘同帧替换 `.bn-block-outer` 载体抹除属性），迁移到 PM decoration 通道（meta-only 事务 `addToHistory:false`，typing 免疫/undo 隔离实证）；(b) measureRafRef 闩锁——rAF 饥饿期测量停摆，加 500ms timeout 双轨兜底；(c) T5 跨文件记忆——三轮修复历程（空块擦除 → docChange 抢先擦除 → 占位符文档欺骗），最终方案：`restorePending` 状态机（fileKey 变化置位、内容就绪才执行 restore）+ 单空段落占位符探测 + remember 双重守卫，擦除永远不可能先于恢复。终验 12/12 PASS。
+
+**外围表面扫尾验收（同日 23:20 补验，全 PASS）**：MarginNotes 旁注栏 12/12（创建端到端/高亮精确性/锚点对齐 delta=0/滚动 glue 恒定/碰撞级联/点击定位居中偏差 1px/文件切换换绑/导出脚注端到端）；GitGutter 6/6（三类标记/git fixture 实证/文件切换换绑回归/折叠联动）。mn-05 卡片重叠为原版同款继承性限制（fallback 高度鸡生蛋问题，任意后续事务触发自愈），非迁移回归。
+
+**未实测项（仅剩人工项，明示）**：**IME 中文组合输入、真实粘贴板（Office/网页）、连续输入撤销合并粒度**三类时序敏感行为 CDP 无法忠实模拟，需人工实测。
+
+**CDP 验收方法论（防再踩）**：真实鼠标 click 合成必须先 mouseMoved 落地（全局钩子拖 6.2s）再 press/release；选区落点用 `facade.setSelection`（PM 原生）——DOM Range 会被 PM 内部陈旧 selection 覆写；装配结构变更后必须完整 reload 实例（HMR 对 JSX 结构补丁不可靠）；find 命中计数直读查找栏 DOM；vitest 全绿不代表实机行为正确（960/960 绿时 F-1/T5 仍实机 FAIL）。

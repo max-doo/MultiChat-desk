@@ -297,6 +297,69 @@ export function parseSnapshotBlocks(markdown: string): SnapshotBlock[] {
 }
 
 /**
+ * 把同一来源的已存快照与新采集快照做并集合并。
+ *
+ * DOM 采集不稳定：虚拟化长对话只加载窗口内轮次、深度研究报告和思考区的
+ * 折叠状态会随交互变化，单次采集经常比历史快照短。如果坚持「新快照必须
+ * 完整覆盖旧快照」，长会话一旦变长就永久无法采集。因此这里按块并集：
+ * 已存快照原样保留，新采集中的块只有在其内容（折叠空白后比较）在已存
+ * 快照中的出现次数不足时才追加到末尾——追加的是已存快照从未完整拥有的
+ * 轮次（典型情形是会话变长后虚拟化窗口滑到尾部，新采集带来新轮次）。
+ * 块顺序可能与真实时序有偏差（缺块补齐时会排到末尾），导图生成与批注
+ * 查找只关心内容覆盖，不关心严格时序。
+ */
+export function mergeTranscriptSnapshots(previous: string, next: string): string {
+  const stored = (previous || '').trim()
+  const fresh = (next || '').trim()
+  if (!stored) return fresh
+  if (!fresh) return stored
+  if (stored === fresh) return stored
+  const squash = (text: string): string => text.replace(/\s+/g, ' ').trim()
+  const squashStore = squash(stored)
+  // 退化互含（非 XML 结构的原始 markdown 快照）直接取较长者。
+  const squashFresh = squash(fresh)
+  if (squashFresh.length >= squashStore.length && squashFresh.includes(squashStore)) return fresh
+  if (squashStore.includes(squashFresh)) return stored
+  const prevBlocks = parseSnapshotBlocks(stored)
+  const nextBlocks = parseSnapshotBlocks(fresh)
+  // 新采集解析不出任何角色结构时按退化处理，避免把整段无角色文本污染进快照。
+  const freshHasRole = nextBlocks.some(block => block.type !== 'markdown')
+  const storedHasRole = prevBlocks.some(block => block.type !== 'markdown')
+  if (storedHasRole && !freshHasRole) return stored
+  // 顺序对齐去重：采集窗口自前向后与已存快照的轮次序列对齐（游标单向推进）。
+  // 命中即消费该位置，重复块按出现顺序各自对齐到对应轮次；命中失败的块
+  // （新轮次、编辑过的轮次或顺序噪音）一律追加到末尾——宁可局部噪音，绝不丢数据。
+  const storedKeys = prevBlocks.map(block => squash(block.content))
+  let cursor = 0
+  const appended: string[] = []
+  for (const block of nextBlocks) {
+    const key = squash(block.content)
+    if (!key) continue
+    let consumed = false
+    for (let scan = cursor; scan < storedKeys.length; scan++) {
+      if (storedKeys[scan] === key) {
+        cursor = scan + 1
+        consumed = true
+        break
+      }
+    }
+    if (consumed) continue
+    const body = block.content.trim()
+    if (!body) continue
+    if (block.type === 'user') {
+      const timeAttr = block.time ? ` time="${block.time.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"` : ''
+      appended.push(`<user${timeAttr}>\n${body}\n</user>`)
+    } else if (block.type === 'assistant') {
+      appended.push(`<assistant>\n${body}\n</assistant>`)
+    } else {
+      appended.push(body)
+    }
+  }
+  if (!appended.length) return stored
+  return `${stored}\n\n${appended.join('\n\n')}`
+}
+
+/**
  * 把内部 <user>/<assistant> 快照转成标准 Markdown。
  * 会话文档的正文必须走这里，不能直接把 XML 标签交给 Lexical。
  */

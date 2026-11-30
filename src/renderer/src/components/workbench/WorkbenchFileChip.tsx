@@ -22,6 +22,10 @@ export function FileChipIcon({
   const ext = dot !== -1 ? name.slice(dot).toLowerCase() : ''
   const isEm = typeof size === 'string' && /^\d*\.?\d+em$/.test(size)
   const imgClassName = isEm ? 'w-[1em] h-[1em]' : 'w-3.5 h-3.5'
+  // .mindmap.md 优先于 markdown：后缀 ext 是 .md，但语义是导图
+  if (name.toLowerCase().endsWith('.mindmap.md')) {
+    return <AppIcon name="diagram_flow_horizontal" size={size} className={`shrink-0 text-indigo-500 dark:text-indigo-400 ${className}`} />
+  }
   if (BITMAP_EXTENSIONS.has(ext)) {
     return <AppIcon name="image" size={size} className={`shrink-0 text-purple-500 dark:text-purple-400 ${className}`} />
   }

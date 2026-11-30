@@ -10,6 +10,7 @@ import type {
   FreeAgentPaneState,
   FreeAiPaneState,
   FreeFilePaneState,
+  FreeMindmapPaneState,
   FreePaneState,
   FreePaneType
 } from '../../../../shared/types/freeWorkbench'
@@ -20,16 +21,19 @@ import { AppIcon } from '../icons/AppIcon'
 import WebviewCard, { type WebviewCardRef } from '../WebviewCard'
 import type { WebviewHibernationStore } from '../../hooks/useWebviewLifecycle'
 import { admitAutoResume } from '../../services/webviewResourceGovernor'
-import { defaultSelectors } from '../../../../shared/config/selectors'
 import { FREE_PANE_TYPE_META } from './freePaneConstants'
 import { useFreePaneDrag } from './useFreePaneDrag'
 import FreeFilePaneContent from './file/FreeFilePaneContent'
 import FreeAgentPaneContent from './agent/FreeAgentPaneContent'
 import FreeWebPaneContent from './web/FreeWebPaneContent'
+import FreeMindmapPaneContent from './FreeMindmapPaneContent'
 import ConfirmModal from '../ConfirmModal'
 import { getOrCreateFilePaneStore } from '../../store/workbenchStore'
+import { WorkbenchFilePaneProvider } from '../../store/workbenchPaneContext'
 import { useStore } from 'zustand'
 import { FREE_FILE_SPLITTER_NET_WIDTH } from './freePaneConstants'
+import WorkspaceDropdownMenu from '../workbench/WorkspaceDropdownMenu'
+import WorkspaceMenuContent from '../workbench/WorkspaceMenuContent'
 
 /** 拖拽中落点预览盒的几何（与原型一致的半区/中心区提示） */
 function dropOverlayStyle(edge: LayoutEdge): CSSProperties {
@@ -59,9 +63,33 @@ function PaneCloseButton({ paneId }: PaneCloseButtonProps): JSX.Element {
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => setConfirmRequest({ kind: 'closePane', id: paneId })}
       title="关闭"
-      className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0"
+      className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0"
     >
-      <AppIcon name="close" size={15} />
+      <AppIcon name="close" size={18} />
+    </button>
+  )
+}
+
+/**
+ * 最大化/还原常驻切换按钮（用户裁决 2026-11-29）：
+ * Zen 最大化此前只有双击 header / Ctrl+Shift+M / Esc 三条隐藏通道，
+ * 纯鼠标用户最大化后没有任何可见的还原出口。常驻按钮补齐该出口：
+ * 常态为最大化入口，本面板最大化时翻转成还原按钮；
+ * 同一时刻至多一个面板处于最大化态，屏幕上不会出现多个"还原"图标噪声。
+ */
+function PaneMaximizeButton({ paneId }: { paneId: string }): JSX.Element {
+  const isMaximized = useFreeWorkbenchStore((s) => s.maximizedPaneId === paneId)
+  const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
+  return (
+    <button
+      type="button"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => toggleMaximize(paneId)}
+      title={isMaximized ? '还原 Esc' : '最大化 Ctrl+Shift+M'}
+      aria-label={isMaximized ? '还原' : '最大化'}
+      className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors shrink-0"
+    >
+      <AppIcon name={isMaximized ? 'compress' : 'center_focus_strong'} size={16} />
     </button>
   )
 }
@@ -106,6 +134,7 @@ function PaneChromeHeader({
       </div>
       <div className="flex items-center gap-1 shrink-0" data-no-pane-drag>
         {children}
+        <PaneMaximizeButton paneId={paneId} />
         {canClose && <PaneCloseButton paneId={paneId} />}
       </div>
     </div>
@@ -141,6 +170,12 @@ const EMPTY_TYPE_OPTIONS: Array<{
     title: '网页面板',
     subtitle: '内置浏览与选中伴读',
     hoverBorder: 'hover:border-violet-300'
+  },
+  {
+    type: 'mindmap',
+    title: '思维导图',
+    subtitle: '导图库 · 画布与 AI 生成调整',
+    hoverBorder: 'hover:border-teal-300'
   }
 ]
 
@@ -271,19 +306,6 @@ function FreeAiPane({ pane, canClose, onDragPointerDown }: FreeAiPaneProps): JSX
     [isPaneHot]
   )
 
-  const executeNewConversation = useCallback((): void => {
-    const nv = pane.modelId ? defaultSelectors.models[pane.modelId]?.newConversationUrl : undefined
-    if (nv) {
-      cardRef.current?.loadURL(nv)
-    } else {
-      void cardRef.current?.resetToInitial()
-    }
-  }, [pane.modelId])
-
-  const handleNewConversation = useCallback((): void => {
-    guardMutation('开启新对话', executeNewConversation)
-  }, [guardMutation, executeNewConversation])
-
   const handleModelChange = useCallback(
     (modelId: string): void => {
       guardMutation('切换模型', () => setAiModel(pane.id, modelId))
@@ -315,7 +337,6 @@ function FreeAiPane({ pane, canClose, onDragPointerDown }: FreeAiPaneProps): JSX
         webviewInstanceId={pane.id}
         hibernation={hibernation}
         onModelChange={handleModelChange}
-        onNewConversation={handleNewConversation}
         ref={(ref) => {
           cardRef.current = ref
           // ref 对象在回调到达时已就绪：立即登记，覆盖卸载前的最后窗口期
@@ -323,7 +344,12 @@ function FreeAiPane({ pane, canClose, onDragPointerDown }: FreeAiPaneProps): JSX
         }}
         onHeaderPointerDown={onDragPointerDown}
         onHeaderDoubleClick={() => toggleMaximize(pane.id)}
-        headerActions={<>{canClose && <PaneCloseButton paneId={pane.id} />}</>}
+        headerActions={
+          <>
+            <PaneMaximizeButton paneId={pane.id} />
+            {canClose && <PaneCloseButton paneId={pane.id} />}
+          </>
+        }
       />
       {pendingMutation && (
         <ConfirmModal
@@ -377,7 +403,12 @@ function FreeAgentPane({ pane, canClose, onDragPointerDown }: FreeAgentPaneProps
         hideModelSwitcher={true}
         onHeaderPointerDown={onDragPointerDown}
         onHeaderDoubleClick={() => toggleMaximize(pane.id)}
-        headerActions={<>{canClose && <PaneCloseButton paneId={pane.id} />}</>}
+        headerActions={
+          <>
+            <PaneMaximizeButton paneId={pane.id} />
+            {canClose && <PaneCloseButton paneId={pane.id} />}
+          </>
+        }
       />
     </div>
   )
@@ -427,12 +458,30 @@ function FilePaneChromeHeader({
   const storeApi = useMemo(() => getOrCreateFilePaneStore(paneId), [paneId])
   const isLeftCollapsed = useStore(storeApi, (s) => s.isLeftCollapsed)
   const sidebarWidth = useStore(storeApi, (s) => s.leftPaneWidth)
+  const workspacePath = useStore(storeApi, (s) => s.workspacePath)
+  const workspaceName = useStore(storeApi, (s) => s.workspaceName)
+  const hasVault = Boolean(workspacePath)
+  const vaultButtonRef = useRef<HTMLButtonElement | null>(null)
+  const [vaultMenuOpen, setVaultMenuOpen] = useState(false)
+  const closeVaultMenu = useCallback(() => setVaultMenuOpen(false), [])
+  useEffect(() => {
+    if (!workspacePath) setVaultMenuOpen(false)
+  }, [workspacePath])
+  const switchWorkspace = useCallback((path: string, name: string) => {
+    void storeApi.getState().setWorkspaceFolder(path, name)
+  }, [storeApi])
   return (
     <div
-      onPointerDown={onDragPointerDown}
+      onPointerDown={(e) => {
+        // 标签 pill 区域不作为 pane 拖拽起点：其原生 HTML5 拖拽重排与 pane 拖拽手势冲突
+        // （pointerdown 被 preventDefault 后 dragstart 永不触发）；空白区放行拖拽。
+        const target = e.target as HTMLElement
+        if (target.closest('[data-workbench-tab-path], [data-workspace-dropdown]')) return
+        onDragPointerDown(e)
+      }}
       onDoubleClick={(e) => {
         const target = e.target as HTMLElement
-        if (target.closest('button, input, textarea, [data-no-pane-drag]')) return
+        if (target.closest('button, input, textarea, [data-no-pane-drag], [data-workbench-tab-path], [data-workspace-dropdown]')) return
         toggleMaximize(paneId)
       }}
       className="h-10 border-b border-white/40 bg-white/55 flex items-stretch shrink-0 cursor-grab active:cursor-grabbing select-none"
@@ -449,22 +498,56 @@ function FilePaneChromeHeader({
         >
           <AppIcon name={meta.icon} size={14} />
         </span>
-        <span className="text-body font-medium text-gray-700 truncate pointer-events-none">
-          文件工作区
-        </span>
-        <div className="ml-auto flex items-center shrink-0" data-no-pane-drag>
-          <FileSidebarToggle paneId={paneId} />
-        </div>
+        <button
+          ref={vaultButtonRef}
+          type="button"
+          data-workspace-dropdown="true"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={() => setVaultMenuOpen((value) => !value)}
+          className={`min-w-0 truncate rounded px-1 text-body font-medium transition-colors ${
+            vaultMenuOpen
+              ? 'bg-black/5 text-gray-700 dark:bg-white/10'
+              : 'text-gray-700 hover:bg-black/5 dark:hover:bg-white/10'
+          }`}
+          title={workspacePath || '选择工作区'}
+          aria-label="切换工作区"
+        >
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="truncate">{hasVault ? workspaceName || '文件工作区' : '文件工作区'}</span>
+            <AppIcon name="unfold_more" size={13} className="shrink-0 text-text-secondary/70" />
+          </span>
+        </button>
+        {hasVault && (
+          <div className="ml-auto flex items-center shrink-0" data-no-pane-drag>
+            <FileSidebarToggle paneId={paneId} />
+          </div>
+        )}
       </div>
-      {/* 标签栏插槽：portal 目标，落在编辑预览容器正上方 */}
+      {/* 标签栏插槽：portal 目标，落在编辑预览容器正上方。
+          空白区域参与 pane 拖拽（不再整区豁免）；分隔线仅在打开工作区后出现，
+          未打开工作区时插槽为空、分隔线无内容可分隔。 */}
       <div
         data-file-tabstrip-slot={paneId}
-        data-no-pane-drag
-        className="flex-1 min-w-0 h-full flex items-center border-l border-black/5 dark:border-white/5"
+        className={`flex-1 min-w-0 h-full flex items-center ${
+          hasVault ? 'border-l border-black/5 dark:border-white/5' : ''
+        }`}
       />
       <div className="flex items-center gap-1 shrink-0 px-2.5" data-no-pane-drag>
+        <PaneMaximizeButton paneId={paneId} />
         {canClose && <PaneCloseButton paneId={paneId} />}
       </div>
+      {vaultMenuOpen && (
+        <WorkspaceDropdownMenu anchorRef={vaultButtonRef} onClose={closeVaultMenu} menuWidth={280}>
+          <div className="flex shrink-0 items-center border-b border-black/5 px-2.5 py-1.5 text-label font-semibold text-text-primary dark:border-white/5">
+            切换工作区
+          </div>
+          <div className="min-h-0" data-workspace-dropdown="true">
+            <WorkbenchFilePaneProvider storeApi={storeApi} paneId={paneId}>
+              <WorkspaceMenuContent compact onClose={closeVaultMenu} onSwitch={switchWorkspace} />
+            </WorkbenchFilePaneProvider>
+          </div>
+        </WorkspaceDropdownMenu>
+      )}
     </div>
   )
 }
@@ -475,6 +558,202 @@ function FreeFilePane({ pane }: FreeFilePaneProps): JSX.Element {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <FreeFilePaneContent pane={pane} onPaneStatePatch={updateFilePane} />
+    </div>
+  )
+}
+
+interface FreeMindmapPaneProps {
+  pane: FreeMindmapPaneState
+  onDragPointerDown: (event: React.PointerEvent) => void
+}
+
+/**
+ * 导图面板头部：类型图标 + vault 切换器（布局内 file 面板工作区 + 选文件夹）+ 库列表开关 + 关闭。
+ * vault 归属回写 updateMindmapPane；持久化的选择不依赖其他面板（切换后即使 file 面板销毁也保留）。
+ * 物理合并后「全局库」即默认知识库：菜单不再有独立全局行，默认知识库作为第一行；
+ * null 绑定即默认知识库语义（内容相同），仅保留「懒自动跟随」行为差异。
+ */
+function MindmapPaneChromeHeader({
+  pane,
+  canClose,
+  onDragPointerDown
+}: {
+  pane: FreeMindmapPaneState
+  canClose: boolean
+  onDragPointerDown: (event: React.PointerEvent) => void
+}): JSX.Element {
+  const meta = FREE_PANE_TYPE_META.mindmap
+  const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
+  const updateMindmapPane = useFreeWorkbenchStore((s) => s.updateMindmapPane)
+  const panes = useFreeWorkbenchStore((s) => s.panes)
+  // 默认知识库路径：物理合并后它就是原「全局库」宿主，菜单第一行用它展示。
+  const [defaultVaultPath, setDefaultVaultPath] = useState<string | null>(null)
+  useEffect(() => {
+    let alive = true
+    void window.api.workbench.getDefaultWorkspace().then((result) => {
+      if (alive && result.success && result.data?.path) setDefaultVaultPath(result.data.path)
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [])
+  const normalizeRootKey = (value: string | null | undefined): string =>
+    (value ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  // 存量布局可能把默认知识库作为普通 vaultPath 持久化，归一为 null 绑定（两者物理同源）
+  const vaultIsDefault = Boolean(defaultVaultPath) && normalizeRootKey(pane.vaultPath) === normalizeRootKey(defaultVaultPath)
+  const effectiveVaultPath = vaultIsDefault ? null : pane.vaultPath
+  // 布局内已绑定的工作区（file/agent/mindmap 面板都可能带来 vaultPath）
+  const layoutVaults = useMemo(() => {
+    const list: string[] = []
+    for (const item of Object.values(panes)) {
+      const path = 'vaultPath' in item ? item.vaultPath : null
+      // 默认知识库（含归一后的 null 绑定）已由第一行表达，布局行里去掉重复项
+      if (path && normalizeRootKey(path) !== normalizeRootKey(defaultVaultPath) && !list.includes(path)) list.push(path)
+    }
+    return list
+  }, [panes, defaultVaultPath])
+  const vaultValue = effectiveVaultPath || ''
+  const vaultName = (path: string): string => path.split(/[/\\]/).filter(Boolean).pop() || path
+  const defaultVaultName = defaultVaultPath ? vaultName(defaultVaultPath) : 'MultiChat Vault'
+  // 与文件面板头部同构：左区宽度 = 库列表宽度（+ splitter 净宽），
+  // 库开关顶到左区右端，与下方库工具行右缘对齐；中段是导图标题 portal 槽位。
+  const libraryWidth = pane.libraryWidth ?? 260
+  // vault 切换器：视觉与交互对齐文件面板（按钮 + unfold_more + 玻璃菜单），
+  // 菜单内容：默认知识库 / 布局内工作区 / 选择文件夹（默认知识库内部仍以 null 绑定表达）。
+  const vaultButtonRef = useRef<HTMLButtonElement | null>(null)
+  const [vaultMenuOpen, setVaultMenuOpen] = useState(false)
+  const closeVaultMenu = useCallback(() => setVaultMenuOpen(false), [])
+  const normalizeVaultBinding = useCallback((path: string | null): string | null =>
+    path && normalizeRootKey(path) === normalizeRootKey(defaultVaultPath) ? null : path,
+    [defaultVaultPath])
+  const bindVault = useCallback((path: string | null) => {
+    closeVaultMenu()
+    // 手动切换（包括显式选默认知识库）都置覆盖位，阻止懒自动跟随布局工作区；
+    // 默认知识库归一为 null 绑定，避免与同路径普通绑定产生两份持久化表达
+    updateMindmapPane(pane.id, { vaultPath: normalizeVaultBinding(path), vaultManualOverride: true })
+  }, [closeVaultMenu, updateMindmapPane, pane.id, normalizeVaultBinding])
+  const pickVaultFolder = useCallback(() => {
+    closeVaultMenu()
+    void window.api.workbench.selectFolder().then((result) => {
+      if (result.success && result.data) updateMindmapPane(pane.id, { vaultPath: normalizeVaultBinding(result.data.path), vaultManualOverride: true })
+    })
+  }, [closeVaultMenu, updateMindmapPane, pane.id, normalizeVaultBinding])
+  const vaultRow = (path: string | null, label: string, icon: string): JSX.Element => {
+    const isCurrent = (path || '') === vaultValue
+    return (
+      <button
+        key={path || '__default__'}
+        type="button"
+        onClick={() => bindVault(path)}
+        className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left ${
+          isCurrent ? 'bg-primary/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+        }`}
+        title={path || (defaultVaultPath ?? undefined)}
+      >
+        <AppIcon name={icon} size={16} className={`shrink-0 ${isCurrent ? 'text-primary' : 'text-amber-500'}`} />
+        <span className={`min-w-0 flex-1 truncate text-body ${isCurrent ? 'font-semibold' : 'font-medium'} text-text-primary`}>{label}</span>
+        {isCurrent && <AppIcon name="check" size={16} className="shrink-0 text-primary" />}
+      </button>
+    )
+  }
+  return (
+    <div
+      onPointerDown={(e) => {
+        const target = e.target as HTMLElement
+        // 标题输入组内允许文本编辑（不启动 pane 拖拽）；槽位空白区仍是拖拽把手
+        if (target.closest('[data-mindmap-title-slot]') && target.closest('input, button')) return
+        onDragPointerDown(e)
+      }}
+      onDoubleClick={(e) => {
+        const target = e.target as HTMLElement
+        if (target.closest('button, input, textarea, select, [data-no-pane-drag]')) return
+        toggleMaximize(pane.id)
+      }}
+      className="h-10 border-b border-white/40 bg-white/55 flex items-stretch shrink-0 cursor-grab active:cursor-grabbing select-none"
+    >
+      {/* 左区：图标 + vault 下拉 + 库开关；宽度与库列表一致，开关右端对齐库工具行右缘 */}
+      <div
+        className="h-full flex items-center gap-1.5 pl-2.5 pr-1 min-w-0 shrink-0 overflow-hidden"
+        style={pane.libraryOpen ? { width: `${libraryWidth + FREE_FILE_SPLITTER_NET_WIDTH}px` } : undefined}
+      >
+        <span className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 pointer-events-none ${meta.iconClass}`}>
+          <AppIcon name={meta.icon} size={14} />
+        </span>
+        <div className="min-w-0 flex-1" data-no-pane-drag>
+          <button
+            ref={vaultButtonRef}
+            type="button"
+            data-workspace-dropdown="true"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => setVaultMenuOpen((value) => !value)}
+            className={`min-w-0 truncate rounded px-1 text-body font-medium transition-colors ${
+              vaultMenuOpen
+                ? 'bg-black/5 text-gray-700 dark:bg-white/10'
+                : 'text-gray-700 hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
+            title={effectiveVaultPath || (defaultVaultPath ?? undefined)}
+            aria-label="切换工作区"
+          >
+            <span className="flex min-w-0 items-center gap-1">
+              <span className="truncate">{effectiveVaultPath ? vaultName(effectiveVaultPath) : defaultVaultName}</span>
+              <AppIcon name="unfold_more" size={13} className="shrink-0 text-text-secondary/70" />
+            </span>
+          </button>
+        </div>
+        <div className="ml-auto flex items-center shrink-0" data-no-pane-drag>
+          <button
+            type="button"
+            onClick={() => updateMindmapPane(pane.id, { libraryOpen: !pane.libraryOpen })}
+            className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors"
+            title={pane.libraryOpen ? '收起库列表' : '展开库列表'}
+            aria-label={pane.libraryOpen ? '收起库列表' : '展开库列表'}
+          >
+            <AppIcon name={pane.libraryOpen ? 'left_panel_close' : 'left_panel_open'} size={18} />
+          </button>
+        </div>
+      </div>
+      {/* 中段：导图标题 portal 槽位（MindmapWorkspace 经 titleSlot 注入编辑器标题输入组）；
+          未打开导图时为空白拖拽区。与文件面板头部 border-l 分隔线同款。 */}
+      <div
+        data-mindmap-title-slot={pane.id}
+        className={`flex-1 min-w-0 h-full flex items-center ${
+          pane.libraryOpen ? 'border-l border-black/5 dark:border-white/5' : ''
+        }`}
+      />
+      <div className="flex items-center gap-1 shrink-0 px-2.5" data-no-pane-drag>
+        <PaneMaximizeButton paneId={pane.id} />
+        {canClose && <PaneCloseButton paneId={pane.id} />}
+      </div>
+      {vaultMenuOpen && (
+        <WorkspaceDropdownMenu anchorRef={vaultButtonRef} onClose={closeVaultMenu} menuWidth={280}>
+          <div className="flex shrink-0 items-center border-b border-black/5 px-2.5 py-1.5 text-label font-semibold text-text-primary dark:border-white/5">
+            绑定工作区
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-1.5" data-workspace-dropdown="true">
+            {vaultRow(null, defaultVaultName, 'home')}
+            {layoutVaults.map((path) => vaultRow(path, vaultName(path), 'folder'))}
+            {effectiveVaultPath && !layoutVaults.includes(effectiveVaultPath) && vaultRow(effectiveVaultPath, vaultName(effectiveVaultPath), 'folder')}
+          </div>
+          <div className="border-t border-black/5 p-1.5 dark:border-white/5">
+            <button
+              type="button"
+              onClick={pickVaultFolder}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 h-7 text-caption font-medium text-white shadow-sm transition-colors hover:bg-primary/90"
+            >
+              <AppIcon name="folder_open" size={14} />
+              <span>打开本地文件夹…</span>
+            </button>
+          </div>
+        </WorkspaceDropdownMenu>
+      )}
+    </div>
+  )
+}
+
+/** 导图面板主体：状态回写接 updateMindmapPane */
+function FreeMindmapPane({ pane, onDragPointerDown }: FreeMindmapPaneProps): JSX.Element {
+  const updateMindmapPane = useFreeWorkbenchStore((s) => s.updateMindmapPane)
+  return (
+    <div className="flex-1 min-h-0 flex flex-col">
+      <FreeMindmapPaneContent pane={pane} onPaneStatePatch={updateMindmapPane} onDragPointerDown={onDragPointerDown} />
     </div>
   )
 }
@@ -564,6 +843,16 @@ function FreePaneHostInner({
             <FreeFilePane pane={pane} />
           </>
         )}
+        {pane.type === 'mindmap' && (
+          <>
+            <MindmapPaneChromeHeader
+              pane={pane}
+              canClose={canClose}
+              onDragPointerDown={onDragPointerDown}
+            />
+            <FreeMindmapPane pane={pane} onDragPointerDown={onDragPointerDown} />
+          </>
+        )}
         {pane.type === 'web' && (
           <div className="flex-1 min-h-0 flex flex-col">
             <FreeWebPaneContent
@@ -571,7 +860,12 @@ function FreePaneHostInner({
               pane={pane}
               onDragPointerDown={onDragPointerDown}
               onHeaderDoubleClick={() => toggleMaximize(pane.id)}
-              headerActions={canClose ? <PaneCloseButton paneId={pane.id} /> : undefined}
+              headerActions={
+                <>
+                  <PaneMaximizeButton paneId={pane.id} />
+                  {canClose && <PaneCloseButton paneId={pane.id} />}
+                </>
+              }
             />
           </div>
         )}

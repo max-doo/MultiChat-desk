@@ -3,12 +3,13 @@ import { readFile, stat } from 'fs/promises'
 import path from 'path'
 import type { MindmapTask, NoteConversation, MindmapModifyRequest, MindmapCandidate, MindmapGenerationSession, ConversationMindmap, MindmapSourceContext, MindmapMaterial } from '../../shared/types/notes'
 import { applyMindmapTextEdits, buildMindmapEditPrompt, mergeMindmapCandidate, normalizeMindmapNewlines, parseMindmapModifyResponse, validateMindmapMarkdown } from '../../shared/utils/mindmapEdits'
-import { buildDocumentMindmapPrompt, buildMindmapPrompt, inspectMindmapOutline, isMindmapFileMaterial, MINDMAP_DOCUMENT_LIMIT_BYTES, MINDMAP_INPUT_LIMIT, MINDMAP_TAGS } from '../../shared/utils/mindmap'
+import { buildDocumentMindmapPrompt, buildMindmapPrompt, inspectMindmapOutline, isBlankMindmapContent, isMindmapFileMaterial, MINDMAP_DOCUMENT_LIMIT_BYTES, MINDMAP_INPUT_LIMIT, MINDMAP_TAGS } from '../../shared/utils/mindmap'
 import { generateMindmapPageStateScript, generateMindmapResponseScript, type MindmapResponse } from '../../shared/utils/webviewScripts'
 import { isConversationUrlForPlatform } from '../../shared/utils/conversationUrl'
 import { automationService } from './AutomationService'
 import { sessionManager } from './SessionManager'
 import type { NoteManager } from '../noteManager'
+import type { MindmapLibraryService } from './mindmapLibraryService'
 import type { BrowserWindow } from 'electron'
 import { showBackgroundPreview } from '../webviewManager'
 
@@ -89,11 +90,12 @@ export class MindmapService {
   private generationSessions = new Map<string, MindmapGenerationSession>()
   private applying = new Set<string>()
 
-  constructor(private notes: NoteManager, private notify: (task: MindmapTask) => void, private notesChanged: () => void) {}
+  constructor(private notes: NoteManager, private notify: (task: MindmapTask) => void, private notesChanged: () => void, private library: MindmapLibraryService) {}
 
   getTask(): MindmapTask | null { return this.task ? { ...this.task } : null }
 
-  private async hydrateWorkbenchSource(source: NoteConversation): Promise<NoteConversation> {
+  private async hydrateWorkbenchSource<T extends NoteConversation | null>(source: T): Promise<T> {
+    if (!source) return source
     if (!source.workbench) return source
     try {
       const content = await readFile(path.join(source.workbench.workspaceRoot, source.workbench.relativePath), 'utf8')
@@ -103,14 +105,19 @@ export class MindmapService {
     }
   }
 
-  async start(conversation: NoteConversation, platform: string, additionalRequirements = '', ownerId = 0, material?: MindmapMaterial): Promise<MindmapTask> {
+  /**
+   * 启动生成任务。conversation 可为 null（材料直达：选区/独立生成，无来源会话记录）——
+   * 此时 material 必须提供内容，成图按 generateTarget 落库，不建伪会话记录。
+   */
+  async start(conversation: NoteConversation | null, platform: string, additionalRequirements = '', ownerId = 0, material?: MindmapMaterial, generateTarget?: 'global' | string, overwriteMindmap?: { id: string; root: string }): Promise<MindmapTask> {
     conversation = await this.hydrateWorkbenchSource(conversation)
     if (this.task && !TERMINAL_PHASES.includes(this.task.phase)) throw new Error('已有导图正在生成，请等待或取消后再试')
+    if (!conversation && !material) throw new Error('材料直达生成必须提供内容')
     if (material && isMindmapFileMaterial(material.kind)) {
       if (!material.filePath) throw new Error('文件材料缺少路径，请重新选择文档')
       await assertFileMaterial(material.filePath)
     } else {
-      const input = material ? material.text || '' : conversation.snapshot
+      const input = material ? material.text || '' : conversation?.snapshot || ''
       if (input.length > MINDMAP_INPUT_LIMIT) {
         throw new Error(material ? '文档超过 60000 字符，请选中其中一段生成；内容未截断' : '对话超过 60000 字符，暂不支持直接生成；内容未截断')
       }
@@ -123,10 +130,10 @@ export class MindmapService {
     this.lastPage = null
     this.ownerId = ownerId
     this.controller = new AbortController()
-    const task: MindmapTask = { id: randomUUID(), conversationId: conversation.id, sourceTitle: conversation.title, platform, phase: 'loading', kind: 'generate' }
+    const task: MindmapTask = { id: randomUUID(), conversationId: conversation?.id || '', sourceTitle: conversation?.title || material?.fileName || '思维导图', platform, phase: 'loading', kind: 'generate' }
     this.task = task
     this.notify({ ...task })
-    void this.run(task, conversation, this.controller.signal, additionalRequirements, undefined, material)
+    void this.run(task, conversation, this.controller.signal, additionalRequirements, undefined, material, generateTarget, overwriteMindmap)
     return { ...task }
   }
 
@@ -189,12 +196,16 @@ export class MindmapService {
     return candidate ? { ...candidate, generationSession: { ...candidate.generationSession } } : null
   }
 
-  private async checkBase(candidate: Pick<MindmapCandidate, 'conversationId' | 'mindmapId' | 'baseUpdatedAt' | 'baseMarkdown' | 'baseTitle'>): Promise<ConversationMindmap> {
-    const source = await this.notes.get(candidate.conversationId)
-    const map = source.mindmaps.find(item => item.id === candidate.mindmapId)
-    if (!map) throw new Error('导图不存在')
-    if (normalizeMindmapNewlines(map.markdown) !== candidate.baseMarkdown || map.title !== candidate.baseTitle) throw new Error(CONFLICT)
-    return map
+  private async checkBase(candidate: Pick<MindmapCandidate, 'mindmapId' | 'baseUpdatedAt' | 'baseMarkdown' | 'baseTitle'>): Promise<ConversationMindmap> {
+    const resolved = await this.library.resolveMindmap(candidate.mindmapId)
+    if (!resolved || resolved.duplicate) throw new Error('导图不存在')
+    const file = resolved.entry
+    if (normalizeMindmapNewlines(file.markdown) !== candidate.baseMarkdown || file.title !== candidate.baseTitle) throw new Error(CONFLICT)
+    return {
+      id: file.id, title: file.title, markdown: file.markdown, platform: file.platform || '',
+      sourceRevision: 0, createdAt: file.updatedAt, updatedAt: file.updatedAt,
+      source: file.source, fileSync: file.fileSync
+    }
   }
 
   private rebaseCandidate(candidate: MindmapCandidate, map: ConversationMindmap): MindmapCandidate {
@@ -205,24 +216,49 @@ export class MindmapService {
     }
   }
 
-  async modify(request: MindmapModifyRequest, ownerId: number, loadContext?: (source: NoteConversation) => Promise<MindmapSourceContext>): Promise<MindmapTask> {
-    if (!request || typeof request.conversationId !== 'string' || typeof request.mindmapId !== 'string' || !Number.isFinite(request.expectedUpdatedAt) || typeof request.platformId !== 'string' || typeof request.instructions !== 'string' || !request.instructions.trim() || request.instructions.length > 1000 || (request.newSession !== undefined && typeof request.newSession !== 'boolean') || (request.candidateId !== undefined && typeof request.candidateId !== 'string')) throw new Error('调整参数无效，请输入不超过 1000 字符的要求')
+  /**
+   * 由导图文件的 source 推导来源上下文记录：
+   * http(s) 开头 → 会话来源，按 URL 找笔记记录；
+   * vault 库里的相对路径 → 文档来源，找/建工作台记录；
+   * 空 source → 独立导图，没有来源上下文记录。
+   */
+  private async resolveSourceNote(resolved: { root: string; scope: 'global' | 'vault'; entry: { source: string; platform?: string } }): Promise<NoteConversation | null> {
+    const source = resolved.entry.source
+    if (!source) return null
+    if (/^https?:\/\//.test(source)) {
+      return (await this.notes.findConversationByUrl(source)) ?? null
+    }
+    if (resolved.scope === 'vault') {
+      return (await this.notes.findWorkbenchSource(resolved.root, source)) ?? null
+    }
+    return null
+  }
+
+  async modify(request: MindmapModifyRequest, ownerId: number, loadContext?: (source: NoteConversation | null, mapRef: { source: string; platform?: string; root: string; scope: 'global' | 'vault' }) => Promise<MindmapSourceContext>): Promise<MindmapTask> {
+    if (!request || (request.conversationId !== undefined && typeof request.conversationId !== 'string') || typeof request.mindmapId !== 'string' || !Number.isFinite(request.expectedUpdatedAt) || typeof request.platformId !== 'string' || typeof request.instructions !== 'string' || !request.instructions.trim() || request.instructions.length > 1000 || (request.newSession !== undefined && typeof request.newSession !== 'boolean') || (request.candidateId !== undefined && typeof request.candidateId !== 'string')) throw new Error('调整参数无效，请输入不超过 1000 字符的要求')
     if ((request.includeSourceContext !== undefined && typeof request.includeSourceContext !== 'boolean') || (request.source !== undefined && (!request.source || (request.source.webContentsId !== undefined && (!Number.isInteger(request.source.webContentsId) || request.source.webContentsId <= 0)) || typeof request.source.platformId !== 'string' || !request.source.platformId || typeof request.source.name !== 'string' || request.source.name.length > 200))) throw new Error('来源上下文参数无效')
     if (this.task && !TERMINAL_PHASES.includes(this.task.phase)) throw new Error('已有导图任务正在执行')
-    const source = await this.notes.get(request.conversationId)
-    const map = source.mindmaps.find(item => item.id === request.mindmapId)
-    if (!map || map.updatedAt !== request.expectedUpdatedAt) throw new Error(CONFLICT)
+    const resolved = await this.library.resolveMindmap(request.mindmapId)
+    if (!resolved || resolved.duplicate) throw new Error('导图不存在')
+    const file = resolved.entry
+    if (file.updatedAt !== request.expectedUpdatedAt) throw new Error(CONFLICT)
+    // 导图以文件 id 为主键；conversationId 只是调用方带的来源引用，实际由 source 推导。
+    const source = await this.resolveSourceNote(resolved)
+    const map: ConversationMindmap = {
+      id: file.id, title: file.title, markdown: file.markdown, platform: file.platform || '',
+      sourceRevision: 0, createdAt: file.updatedAt, updatedAt: file.updatedAt,
+      source: file.source, fileSync: file.fileSync
+    }
     const previous = this.getCandidate(ownerId, map.id)
-    if (request.candidateId && (previous?.id !== request.candidateId || previous.conversationId !== source.id)) throw new Error('候选已失效，请重新打开导图')
+    if (request.candidateId && (previous?.id !== request.candidateId || previous.mindmapId !== map.id)) throw new Error('候选已失效，请重新打开导图')
     // 工作台导图文件不保存生成会话；网页释放后仍可从进程内记录恢复原生成页。
     const known = this.generationSessions.get(map.id) ||
       (this.lastPage?.mapId === map.id ? this.lastPage.binding : undefined)
     const retained = !request.newSession && known?.platformId === request.platformId ? known : undefined
-    const persisted = map.generationSession
     const base: MindmapCandidate = request.candidateId && previous ? this.rebaseCandidate(previous, map) : {
-      id: '', conversationId: source.id, mindmapId: map.id, baseMarkdown: normalizeMindmapNewlines(map.markdown), baseTitle: map.title, baseUpdatedAt: map.updatedAt,
+      id: '', conversationId: source?.id || '', mindmapId: map.id, baseMarkdown: normalizeMindmapNewlines(map.markdown), baseTitle: map.title, baseUpdatedAt: map.updatedAt,
       candidateMarkdown: normalizeMindmapNewlines(map.markdown),
-      generationSession: persisted?.conversationUrl ? persisted : retained || persisted || { platformId: request.platformId }
+      generationSession: retained || { platformId: request.platformId }
     }
     await this.checkBase(base)
     if (base.candidateMarkdown.length + normalizeMindmapNewlines(request.instructions).length > MINDMAP_INPUT_LIMIT) throw new Error('导图与修改要求合计超过 60000 字符，请缩小内容；未截断')
@@ -237,10 +273,15 @@ export class MindmapService {
     this.ownerId = ownerId
     // Keep the previous candidate usable if this follow-up fails or makes no changes.
     if (request.candidateId) this.candidates.get(ownerId)?.set(map.id, base)
-    const task: MindmapTask = { id: randomUUID(), kind: 'modify', conversationId: source.id, mindmapId: map.id, sourceTitle: source.title, platform: request.platformId, phase: 'loading', baseUpdatedAt: base.baseUpdatedAt }
+    const task: MindmapTask = { id: randomUUID(), kind: 'modify', conversationId: source?.id || '', mindmapId: map.id, sourceTitle: source?.title || map.title, platform: request.platformId, phase: 'loading', baseUpdatedAt: base.baseUpdatedAt }
     this.task = task
     this.notify({ ...task })
-    void this.run(task, source, this.controller.signal, request.instructions, { base, newSession: request.newSession === true, includeSourceContext: request.includeSourceContext === true, loadContext })
+    void this.run(task, source, this.controller.signal, request.instructions, {
+      base,
+      newSession: request.newSession === true,
+      includeSourceContext: request.includeSourceContext === true,
+      loadContext: loadContext ? (note: NoteConversation | null) => loadContext(note, { source: file.source, platform: file.platform, root: resolved.root, scope: resolved.scope }) : undefined
+    })
     return { ...task }
   }
 
@@ -252,11 +293,16 @@ export class MindmapService {
     if (this.applying.has(key)) throw new Error('正在应用修改')
     this.applying.add(key)
     try {
-      const source = await this.notes.get(candidate.conversationId)
-      const map = source.mindmaps.find(item => item.id === mapId)
-      if (!map) throw new Error('导图不存在，候选已保留')
-      const rebased = this.rebaseCandidate(candidate, map)
-      const saved = await this.notes.updateMindmap(candidate.conversationId, mapId, rebased.candidateMarkdown, validateMindmapMarkdown(rebased.candidateMarkdown), rebased.baseUpdatedAt, candidate.generationSession, rebased.baseMarkdown)
+      const resolved = await this.library.resolveMindmap(mapId)
+      if (!resolved || resolved.duplicate) throw new Error('导图不存在，候选已保留')
+      const file = resolved.entry
+      const mapShape: ConversationMindmap = {
+        id: file.id, title: file.title, markdown: file.markdown, platform: file.platform || '',
+        sourceRevision: 0, createdAt: file.updatedAt, updatedAt: file.updatedAt,
+        source: file.source, fileSync: file.fileSync
+      }
+      const rebased = this.rebaseCandidate(candidate, mapShape)
+      const saved = await this.library.writeMindmap(mapId, rebased.candidateMarkdown, validateMindmapMarkdown(rebased.candidateMarkdown), rebased.baseUpdatedAt, rebased.baseMarkdown)
       this.candidates.get(ownerId)?.delete(mapId)
       this.notesChanged()
       return saved
@@ -315,7 +361,7 @@ export class MindmapService {
     this.notify({ ...task })
   }
 
-  private async run(task: MindmapTask, source: NoteConversation, cancelSignal: AbortSignal, additionalRequirements: string, edit?: { base: MindmapCandidate; newSession: boolean; includeSourceContext: boolean; loadContext?: (source: NoteConversation) => Promise<MindmapSourceContext> }, material?: MindmapMaterial): Promise<void> {
+  private async run(task: MindmapTask, source: NoteConversation | null, cancelSignal: AbortSignal, additionalRequirements: string, edit?: { base: MindmapCandidate; newSession: boolean; includeSourceContext: boolean; loadContext?: (source: NoteConversation | null) => Promise<MindmapSourceContext> }, material?: MindmapMaterial, generateTarget?: 'global' | string, overwriteMindmap?: { id: string; root: string }): Promise<void> {
     source = await this.hydrateWorkbenchSource(source)
     const key = edit && this.idle ? this.idle.key : sessionKey(task.id)
     const initialized = !!edit && this.idle?.initialized === true
@@ -336,20 +382,23 @@ export class MindmapService {
       const samePlatform = binding?.platformId === task.platform && !edit?.newSession
       const restore = samePlatform && !this.idle ? await this.restoreUrl(binding!) : undefined
       if (signal.aborted || this.task?.id !== task.id) return
-      if (edit && samePlatform && !this.idle && !restore && binding?.conversationUrl === undefined && source.mindmaps.find(map => map.id === task.mindmapId)?.generationSession) throw new Error('原生成网页已释放，且会话地址不可恢复，请勾选“建立新的生成对话继续修改”；完整来源上下文将重新作为附件发送')
       const reused = !!edit && samePlatform && !edit.newSession && (initialized || !!restore)
       let context: MindmapSourceContext | undefined
       if (edit && (!reused || edit.includeSourceContext)) {
         stage = '读取来源主会话上下文'
-        context = edit.loadContext ? await waitFor(edit.loadContext(source), 30_000, stage, signal) : { snapshot: source.snapshot, origin: 'snapshot' }
+        context = edit.loadContext ? await waitFor(edit.loadContext(source), 30_000, stage, signal) : { snapshot: source?.snapshot || '', origin: 'snapshot' }
         context = context.origin === 'file' ? context : { ...context, snapshot: normalizeMindmapNewlines(context.snapshot) }
-        task.contextSource = context.origin
-        this.change(task, 'loading')
         if (context.origin === 'file') {
+          task.contextSource = context.origin
+          this.change(task, 'loading')
           if (!context.filePath) throw new Error('来源文件缺失，请重新打开文档后重试')
           await assertFileMaterial(context.filePath)
+        } else if (!context.snapshot.trim()) {
+          // 独立导图或来源不可获得时降级：没有来源上下文不阻断调整，仅基于导图内容继续。
+          context = undefined
         } else {
-          if (!context.snapshot.trim()) throw new Error('没有可用的来源会话内容，请打开来源主会话并加载完整对话后重试')
+          task.contextSource = context.origin
+          this.change(task, 'loading')
           if (edit.base.candidateMarkdown.length + normalizeMindmapNewlines(additionalRequirements).length + context.snapshot.length > MINDMAP_INPUT_LIMIT) throw new Error('来源上下文、当前导图与修改要求合计超过 60000 字符，请缩小内容；未截断、未发送')
         }
       }
@@ -417,17 +466,17 @@ export class MindmapService {
               origin: 'snapshot' as const,
               fileName: material.fileName
             }
-            : { snapshot: source.snapshot, origin: 'snapshot' as const, fileName: conversationAttachmentName(source) }
+            : source ? { snapshot: source.snapshot, origin: 'snapshot' as const, fileName: conversationAttachmentName(source) } : undefined
         if (uploadContext) {
           stage = material ? '上传文档附件' : '上传完整主会话附件'
           if (this.idle?.key === key) this.idle.pendingAttachment = true
           // 修改对话时附件内容是本轮采集的上下文，文件名也应按这份内容生成，避免沿用旧快照的提问。
           const name = 'fileName' in uploadContext && uploadContext.fileName
             ? uploadContext.fileName
-            : conversationAttachmentName({ ...source, snapshot: uploadContext.snapshot })
+            : source ? conversationAttachmentName({ ...source, snapshot: uploadContext.snapshot }) : '材料.md'
           // 选区来自 PDF/Word/PPT 时，文件名仍带原扩展名；先去掉再统一加 .md，避免 `x.pdf.md`。
           // 对话附件名已按内容生成，不能按任意点号截断（例如标题里含版本号）。
-          const base = material || source.workbench ? attachmentBaseName(name) : name.replace(/\.md$/i, '')
+          const base = material || source?.workbench ? attachmentBaseName(name) : name.replace(/\.md$/i, '')
           // 文本材料一律以 Markdown 附件发送；PDF/Word/PPT 的选区也是文本片段，不能沿用原扩展名。
           const uploaded = await automationService.uploadMarkdownContext(task.platform, uploadContext.snapshot, key, signal, base, '.md')
           if (signal.aborted || this.task?.id !== task.id) return
@@ -438,7 +487,7 @@ export class MindmapService {
       }
       if (signal.aborted) return
       let prompt: string
-      if (edit) prompt = buildMindmapEditPrompt(edit.base.candidateMarkdown, additionalRequirements, attachment && { ...attachment, document: !!source.workbench })
+      if (edit) prompt = buildMindmapEditPrompt(edit.base.candidateMarkdown, additionalRequirements, attachment && { ...attachment, document: !!source?.workbench })
       else {
         if (!attachment) throw new Error(material ? '文档附件缺失，未发送生成请求' : '来源会话附件缺失，未发送生成请求')
         prompt = material
@@ -495,15 +544,13 @@ export class MindmapService {
           if (signal.aborted || this.task?.id !== task.id) return
           const generatedBinding = await this.sessionBinding(task.platform, wc.getURL())
           if (signal.aborted || this.task?.id !== task.id) return
-          // Persist a successful generation binding without overwriting edits made while waiting.
-          const latestSource = await this.notes.get(edit.base.conversationId)
-          const latest = latestSource.mindmaps.find(map => map.id === edit.base.mindmapId)
-          if (!latest) throw new Error('导图已删除')
-          if (latest.updatedAt === edit.base.baseUpdatedAt && normalizeMindmapNewlines(latest.markdown) === edit.base.baseMarkdown && latest.title === edit.base.baseTitle && JSON.stringify(latest.generationSession) !== JSON.stringify(generatedBinding)) {
-            const saved = await this.notes.updateMindmap(latestSource.id, latest.id, latest.markdown, latest.title, latest.updatedAt, generatedBinding, latest.markdown)
-            edit.base = { ...edit.base, baseUpdatedAt: saved.updatedAt }
-            task.baseUpdatedAt = saved.updatedAt
-            this.notesChanged()
+          // 生成会话绑定不再持久化到导图（文件即权威，绑定是进程内过程状态），
+          // 成功回复后只需校验导图当前版本与基准一致，候选/基准沿用原版本戳。
+          const latestResolved = await this.library.resolveMindmap(edit.base.mindmapId)
+          if (!latestResolved) throw new Error('导图已删除')
+          const latest = latestResolved.entry
+          if (latest.updatedAt === edit.base.baseUpdatedAt && normalizeMindmapNewlines(latest.markdown) === edit.base.baseMarkdown && latest.title === edit.base.baseTitle) {
+            // 基准未变：无需写回，版本戳沿用。
           }
           if (signal.aborted || this.task?.id !== task.id) return
           if (markdown === edit.base.candidateMarkdown) {
@@ -556,13 +603,56 @@ export class MindmapService {
         generationTimer = undefined
         stage = '保存导图'
         this.change(task, 'saving')
-        const saved = await this.notes.addMindmap(source, outline.markdown, task.platform, await this.sessionBinding(task.platform, wc.getURL()), material?.scope)
-        task.conversationId = saved.conversationId
-        task.mindmapId = saved.mindmap.id
+        // 归属由材料来源天然决定：有来源记录走 addMindmap（会话 → 全局库 / 文档 → vault）；
+        // 材料直达（无会话记录）按 target 直接落文件，不建伪会话记录。
+        // 空白导图接管适用于全部来源类型：先复检目标仍真空白（生成期间用户可能已手工编辑），
+        // 复检失败退化为新图（新 id），绝不销毁手工内容。
+        let effectiveOverwrite: { id: string; root: string } | undefined
+        if (overwriteMindmap) {
+          const overwriteTarget = await this.notes.readMindmapById(overwriteMindmap.root, overwriteMindmap.id)
+          if (overwriteTarget && !overwriteTarget.duplicate && isBlankMindmapContent(overwriteTarget.file.body)) {
+            effectiveOverwrite = overwriteMindmap
+          }
+        }
+        let savedMapId: string
+        if (source?.id) {
+          const saved = await this.notes.addMindmap(source, outline.markdown, task.platform, undefined, material?.scope, effectiveOverwrite)
+          task.conversationId = saved.conversationId
+          savedMapId = saved.mindmap.id
+        } else if (effectiveOverwrite) {
+          // 空白导图选来源生成：生成结果接管空白图（同根就地覆盖 / 跨根等效移动），
+          // id 与面板上的打开状态延续，不产生孤儿空白文件。归属仍由来源天然决定
+          // （文档 → 文档所在 vault / 会话 → 全局库），空白图原位置只影响是否跨根。
+          const title = outline.markdown.match(/^#\s+(.+)$/m)?.[1] || '未命名导图'
+          const documentPath = material?.workspaceRoot && material.relativePath ? material.relativePath : ''
+          const targetRoot = generateTarget && generateTarget !== 'global' ? generateTarget : this.library.globalRoot()
+          await this.notes.placeGeneratedMindmap(targetRoot, {
+            id: effectiveOverwrite.id,
+            source: documentPath,
+            title,
+            markdown: outline.markdown,
+            updatedAt: Date.now(),
+            platform: documentPath ? undefined : task.platform
+          }, effectiveOverwrite.root)
+          savedMapId = effectiveOverwrite.id
+        } else {
+          const title = outline.markdown.match(/^#\s+(.+)$/m)?.[1] || '未命名导图'
+          // 材料带工作区绑定即文档来源（markdown/pdf/word/ppt 同规则）：
+          // source 记文档相对路径，文档导图不写 platform；其余材料记生成平台。
+          const documentPath = material?.workspaceRoot && material.relativePath ? material.relativePath : ''
+          const entry = await this.library.createMindmap(generateTarget || 'global', {
+            title,
+            markdown: outline.markdown,
+            source: documentPath,
+            platform: documentPath ? undefined : task.platform
+          })
+          savedMapId = entry.id
+        }
+        task.mindmapId = savedMapId
         this.notesChanged()
         if (signal.aborted || this.task?.id !== task.id) return
         this.change(task, 'done')
-        this.idle = { key, mapId: saved.mindmap.id, platformId: task.platform, initialized: true }
+        this.idle = { key, mapId: savedMapId, platformId: task.platform, initialized: true }
         return
       }
     } catch (error) {

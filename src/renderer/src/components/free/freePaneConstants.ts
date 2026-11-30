@@ -16,6 +16,14 @@ export const FREE_THUMB_GAP = 4
  */
 export const FREE_FILE_SPLITTER_NET_WIDTH = 5
 
+/**
+ * 文件面板侧栏自动收起的面板宽度阈值（px）：
+ * 面板容器宽度低于此值时侧栏自动收起，把空间让给编辑预览区；
+ * 用户在窄面板中手动展开则尊重用户操作，不再自动收起（直到面板拉宽重置）。
+ * 只自动收起、不自动展开——展开与否由用户显式决定。
+ */
+export const FREE_FILE_SIDEBAR_AUTO_COLLAPSE_WIDTH = 540
+
 export interface FreePaneTypeMeta {
   label: string
   icon: AppIconName
@@ -53,6 +61,12 @@ export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
     icon: 'public',
     iconClass: 'bg-violet-50 text-violet-600',
     badgeClass: 'bg-violet-50 text-violet-700'
+  },
+  mindmap: {
+    label: '导图',
+    icon: 'diagram_flow_horizontal',
+    iconClass: 'bg-teal-50 text-teal-600',
+    badgeClass: 'bg-teal-50 text-teal-700'
   }
 }
 
@@ -65,5 +79,6 @@ export function getFreePaneTitle(pane: FreePaneState): string {
   }
   if (pane.type === 'agent') return '本地 Agent'
   if (pane.type === 'file') return '文件工作区'
+  if (pane.type === 'mindmap') return '思维导图'
   return '网页面板'
 }

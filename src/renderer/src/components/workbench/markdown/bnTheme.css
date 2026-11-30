@@ -19,6 +19,16 @@
  * 逐块覆盖，本层按同一矩阵复刻。
  */
 
+/* 前置依赖：@blocknote/react/style.css（core 编辑器 DOM 样式 + react 组件样式的官方
+ * 全量表，为 core 超集）必须先于本层加载——有序列表序号（--index:attr(data-index) →
+ * content:var(--index)）、bullet 圆点、checklist 划线、.bn-block-content flex 布局、
+ * 侧菜单/拖拽手柄/表格 selectedCell 等官方样式全部定义在其中；本项目此前从未引入，
+ * 导致列表 marker 与多项交互观感大面积缺失（CDP 实证 wc-133/134/135：注入后即复活）。
+ * 经 CSS @import 置顶引入而非 TS import：层叠顺序由 CSS 规范保证（本层全部覆盖规则
+ * 天然在其后），不依赖 TS 模块图执行顺序。
+ */
+@import '@blocknote/react/style.css';
+
 /* ================================ 基础排版与变量 ================================ */
 
 .mc-bn-root {
@@ -146,39 +156,53 @@
 
 /* ================================ 标题排版 ================================ */
 /*
- * BN 默认用 --level 变量驱动标题字号（3em/2em/1.3em 且 padding-top 18px）。
+ * BN 默认用 --level 变量驱动标题字号（3em/2em/1.3em）且 padding-top 18px、fw700。
  * 原版值：h1 1.6em/h2 1.5em lh1.3 + 下边框；h3 1.25em lh1.4；h4 1.12em；h5/h6 1em，lh1.4 fw600。
+ *
+ * 级联实证（0.57，@blocknote/react/style.css 先于本层经 @import 加载）：
+ * - 消费规则是深层结构链 `.bn-block-outer:not([data-prev-type])>.bn-block>.bn-block-content
+ *   [data-content-type=heading]{font-size:var(--level);font-weight:700}`，特异性 (0,5,0)，
+ *   本层单元素选择器 (0,3,0) 无论写 font-size/font-weight 都必输；
+ * - font-size 走变量劫持：--level 在标题元素上就地定义即生效，与消费链特异性无关
+ *   （变量决议发生在消费元素自身，同属性同特异性下本层后写获胜）；
+ * - font-weight 无变量通道，只能拼特异性：`.mc-bn-root` 四连写抬到 (0,6,0) 后写获胜
+ *   （不用 !important，与本文件既有特异性工程惯例一致）；
+ * - `data-prev-type` 系动画投影（animations:false 已禁用），:not() 恒真，消费链恒定生效。
+ * - padding-top 由上方「块间距体系」的 padding:0 规则清零（与 BN 定义点同层同特异性、后写获胜）。
  */
 .mc-bn-root .bn-block-content[data-content-type='heading'] {
   padding-top: 0;
-  font-weight: 600;
   line-height: 1.4;
+}
+
+.mc-bn-root.mc-bn-root.mc-bn-root.mc-bn-root .bn-block-content[data-content-type='heading'] {
+  font-weight: 600;
 }
 
 .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='1'],
 .mc-bn-root .bn-block-content[data-content-type='heading']:not([data-level]) {
-  font-size: 1.6em;
+  --level: 1.6em;
   line-height: 1.3;
   color: rgb(5, 5, 5);
   padding-bottom: 6px;
   border-bottom: 1px solid rgb(229, 231, 235);
 }
 .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='2'] {
-  font-size: 1.5em;
+  --level: 1.5em;
   line-height: 1.3;
   color: rgb(5, 5, 5);
   padding-bottom: 4px;
   border-bottom: 1px solid rgb(240, 242, 245);
 }
 .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='3'] {
-  font-size: 1.25em;
+  --level: 1.25em;
 }
 .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='4'] {
-  font-size: 1.12em;
+  --level: 1.12em;
 }
 .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='5'],
 .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='6'] {
-  font-size: 1em;
+  --level: 1em;
 }
 
 /* ================================ 引用块 ================================ */

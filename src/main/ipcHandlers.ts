@@ -22,6 +22,8 @@ import { noteConversationKey } from '../shared/utils/noteIdentity'
 import { generateNoteCaptureScript, generateMindmapPageStateScript, generateAppendMindmapQuestionScript } from '../shared/utils/webviewScripts'
 import { buildReplyExcerptFrontmatter } from '../shared/utils/conversationFrontmatter'
 import { MindmapService } from './services/MindmapService'
+import { MindmapLibraryService } from './services/mindmapLibraryService'
+import { saveMindmapFileInPlace } from './services/mindmapFileService'
 import { isMindmapFileMaterial, mindmapFileKindOfPath } from '../shared/utils/mindmap'
 import { TaskSplitService } from './services/TaskSplitService'
 import { normalizeNoteTranscriptMarkdown } from '../shared/utils/noteTranscript'
@@ -1075,7 +1077,11 @@ export async function registerIpcHandlers(
     }
     // 外部软件改导图文件后，watcher 置脏扫描缓存并广播，让面板重新读状态。
     noteManager.setMindmapFilesChangedHandler(notesChanged)
-    const mindmapService = new MindmapService(noteManager, task => broadcastNotes('mindmaps:task-changed', task), notesChanged)
+    const mindmapLibrary = new MindmapLibraryService(noteManager)
+    const mindmapService = new MindmapService(noteManager, task => broadcastNotes('mindmaps:task-changed', task), notesChanged, mindmapLibrary)
+    // 迁移 A：会话导图 JSON → 全局文件库，幂等清扫；启动即跑一次，
+    // notes:import 恢复备份后再次触发（导入的旧备份会把导图重新写回 JSON）。
+    void noteManager.sweepLegacyConversationMindmaps().then(() => notesChanged()).catch(error => console.warn('[MindmapSweep] 启动清扫失败:', error))
     app.once('before-quit', () => mindmapService.shutdown())
     const mindmapOwners = new WeakSet<Electron.WebContents>()
     const trackMindmapOwner = (sender: Electron.WebContents): void => {
@@ -1088,8 +1094,39 @@ export async function registerIpcHandlers(
             if (legacyMigration.isActive()) throw new Error('旧笔记迁移进行中，旧笔记暂不可写')
             await assertLegacyWritable(request?.conversationId)
             trackMindmapOwner(event.sender)
-            return { success: true, data: await mindmapService.modify(request, event.sender.id, async source => {
-                // 工作台文档没有对话页面；文本继续使用保存正文，PDF/Word/PPT 重新上传原文件。
+            return { success: true, data: await mindmapService.modify(request, event.sender.id, async (source, mapRef) => {
+                // vault 文档来源：PDF/Word/PPT 重新上传原文件，文本类直读磁盘正文。
+                if (mapRef.scope === 'vault' && mapRef.source && !/^https?:\/\//.test(mapRef.source)) {
+                    if (!isAuthorizedWorkspaceRoot(mapRef.root)) throw new Error('文档来源未授权')
+                    const kind = mindmapFileKindOfPath(mapRef.source)
+                    const vaultPath = await assertSafePath(mapRef.root, mapRef.source)
+                    // 来源文档已删除/不可读：降级为无来源上下文，仅基于导图内容调整（显式要求来源上下文时仍报错）。
+                    const vaultFileExists = await stat(vaultPath).then(entry => entry.isFile(), () => false)
+                    if (!vaultFileExists) {
+                        if (request.includeSourceContext) throw new Error('来源文档已删除或移动，无法加载来源上下文')
+                        return { snapshot: '', origin: 'snapshot' }
+                    }
+                    if (kind) {
+                        return {
+                            snapshot: '',
+                            origin: 'file',
+                            filePath: vaultPath,
+                            fileName: basename(mapRef.source)
+                        }
+                    }
+                    try {
+                        const content = await readFile(vaultPath, 'utf8')
+                        return { snapshot: content, origin: 'snapshot' }
+                    } catch (error) {
+                        if (request.includeSourceContext) throw error
+                        return { snapshot: '', origin: 'snapshot' }
+                    }
+                }
+                if (!source) {
+                    // 独立导图或来源记录缺失：显式要求来源上下文时报错，否则降级为仅基于导图内容调整。
+                    if (request.includeSourceContext) throw new Error('该导图没有来源上下文，请仅基于导图内容调整')
+                    return { snapshot: '', origin: 'snapshot' }
+                }
                 if (source.workbench) {
                     const kind = mindmapFileKindOfPath(source.workbench.relativePath)
                     if (kind) {
@@ -1153,19 +1190,6 @@ export async function registerIpcHandlers(
             return result
         } catch (error) { return { success: false, error: error instanceof Error ? error.message : '追问注入失败，草稿已保留' } }
     })
-    ipcMain.handle('mindmaps:blank-source', async (event, id: number, expectedUrl: string, platformName: string) => {
-        try {
-            if (legacyMigration.isActive()) throw new Error('旧笔记迁移进行中，旧笔记暂不可写')
-            const wc = webContents.fromId(id)
-            if (!wc || wc.isDestroyed() || wc.hostWebContents?.id !== event.sender.id || typeof expectedUrl !== 'string' || !expectedUrl.startsWith('https://') || wc.getURL() !== expectedUrl || typeof platformName !== 'string' || platformName.length > 200) throw new Error('来源页面已切换或未就绪')
-            const identity = await wc.executeJavaScript('({url:location.href,title:document.title})') as { url: string; title: string }
-            if (wc.getURL() !== expectedUrl || identity.url !== expectedUrl) throw new Error('来源页面已切换')
-            const source = await noteManager.prepareSource({ platform: platformName, title: identity.title, url: identity.url, snapshot: '' })
-            const saved = await noteManager.addMindmap(source, '# 我的知识导图\n', '本地')
-            notesChanged()
-            return { success: true, data: { conversation: await noteManager.get(saved.conversationId), mindmap: saved.mindmap } }
-        } catch (error) { return { success: false, error: error instanceof Error ? error.message : '创建空白图失败' } }
-    })
     async function captureMindmapSource(sender: Electron.WebContents, id: number, platform: string, name: string, expectedSourceKey?: string): Promise<NoteConversation> {
             const source = webContents.fromId(id)
             if (!source || source.isDestroyed() || source.hostWebContents?.id !== sender.id) throw new Error('来源主会话未就绪，请打开来源对话后重试')
@@ -1178,7 +1202,13 @@ export async function registerIpcHandlers(
             if (capture.url !== originalUrl || source.getURL() !== originalUrl) throw new Error('采集时对话已切换，请在目标对话重新生成')
             const data = await noteManager.prepareSource({ platform: name, title: capture.title || name, url: capture.url || '', snapshot: capture.snapshot || '' })
             if (expectedSourceKey && data.sourceKey !== expectedSourceKey) throw new Error('来源主会话身份不匹配，未发送上下文')
-            if (data.snapshot !== normalizeNoteTranscriptMarkdown(capture.snapshot || '')) throw new Error('本次采集较短或缺少已有批注原文，已保留原快照。请确认完整对话已加载后重试')
+            // 快照已改为并集合并（prepareSource 内部），部分采集不会丢数据也不再误报。
+            // 仍需拦截的是结构性失败：一个角色轮次都没匹配到说明选择器失效或页面
+            // 未渲染对话，静默用陈旧快照生成会让用户拿到过期导图而毫不知情。
+            const normalizedCapture = normalizeNoteTranscriptMarkdown(capture.snapshot || '')
+            if (!/^<(?:user|assistant)(?:\s[^>]*)?>/m.test(normalizedCapture)) {
+                throw new Error('未采集到有效对话内容，可能页面尚未加载完成或平台结构已变化。请确认完整对话已加载后重试')
+            }
             return data
     }
     ipcMain.handle('notes:capture-source', async (event, id: number, platform: string, name: string) => {
@@ -1189,9 +1219,9 @@ export async function registerIpcHandlers(
             return { success: true, data }
         } catch (error) { return { success: false, error: error instanceof Error ? error.message : '读取对话失败' } }
     })
-    ipcMain.handle('mindmaps:start', async (event, conversationId: string, platform: string, additionalRequirements?: string, material?: MindmapMaterial) => {
+    ipcMain.handle('mindmaps:start', async (event, conversationId: string | null | undefined, platform: string, additionalRequirements?: string, material?: MindmapMaterial, target?: 'global' | { vaultRoot: string }, overwriteMindmapId?: string) => {
         try {
-            await assertLegacyWritable(conversationId)
+            await assertLegacyWritable(conversationId || undefined)
             if (additionalRequirements !== undefined && typeof additionalRequirements !== 'string') throw new Error('额外要求必须是文本')
             if (material !== undefined) {
                 if (!material || typeof material.fileName !== 'string' || !material.fileName || material.fileName.length > 260) throw new Error('生成材料无效')
@@ -1206,9 +1236,28 @@ export async function registerIpcHandlers(
                     throw new Error('生成材料无效')
                 }
             }
-            const source = await takeMindmapSource(event.sender, conversationId)
+            // 归属参数：'global' 或 { vaultRoot }；有来源会话时归属由来源天然决定（会话 → 全局库=默认知识库、文档 → vault），
+            // target 只对材料直达（无 conversationId）生成生效。
+            let generateTarget: 'global' | string | undefined
+            if (typeof target === 'string' && target === 'global') generateTarget = 'global'
+            else if (target && typeof target === 'object' && typeof target.vaultRoot === 'string') {
+                if (!isAuthorizedWorkspaceRoot(target.vaultRoot)) throw new Error('目标工作区未授权')
+                generateTarget = target.vaultRoot
+            }
+            const source = conversationId ? await takeMindmapSource(event.sender, conversationId) : null
+            if (!source && !material) throw new Error('材料直达生成必须提供材料内容')
+            // 空白导图接管：仅当目标导图存在且无来源（source 为空）时允许——
+            // 有来源的导图生成新图沿用原来源，不存在覆盖语义，防止误盖用户内容。
+            let overwrite: { id: string; root: string } | undefined
+            if (typeof overwriteMindmapId === 'string' && overwriteMindmapId) {
+                const resolved = await mindmapLibrary.resolveMindmap(overwriteMindmapId)
+                if (!resolved) throw new Error('要覆盖的导图不存在')
+                if (resolved.duplicate) throw new Error('导图库中有多份同 id 导图文件，请先清理')
+                if (resolved.entry.source) throw new Error('只有无来源的导图才能被生成结果接管')
+                overwrite = { id: overwriteMindmapId, root: resolved.root }
+            }
             trackMindmapOwner(event.sender)
-            return { success: true, data: await mindmapService.start(source, platform, additionalRequirements?.trim(), event.sender.id, material) }
+            return { success: true, data: await mindmapService.start(source, platform, additionalRequirements?.trim(), event.sender.id, material, generateTarget, overwrite) }
         } catch (error) { return { success: false, error: error instanceof Error ? error.message : '启动失败' } }
     })
     ipcMain.handle('mindmaps:task', () => ({ success: true, data: mindmapService.getTask() }))
@@ -1220,18 +1269,10 @@ export async function registerIpcHandlers(
         try { await mindmapService.show(id, BrowserWindow.fromWebContents(event.sender)); return { success: true } }
         catch (error) { return { success: false, error: String(error) } }
     })
-    ipcMain.handle('mindmaps:add', async (event, conversationId: string, markdown: string) => {
+    ipcMain.handle('mindmaps:update', async (_event, id: string, markdown: string, title: string, updatedAt: number, expectedMarkdown?: string, force?: boolean) => {
         try {
-            await assertLegacyWritable(conversationId)
-            const source = await takeMindmapSource(event.sender, conversationId)
-            const saved = await noteManager.addMindmap(source, markdown, '本地')
-            notesChanged(); return { success: true, data: saved.mindmap }
-        } catch (error) { return { success: false, error: String(error) } }
-    })
-    ipcMain.handle('mindmaps:update', async (_event, conversationId: string, id: string, markdown: string, title: string, updatedAt: number, expectedMarkdown?: string, force?: boolean) => {
-        try {
-            await assertLegacyWritable(conversationId)
-            const data = await noteManager.updateMindmap(conversationId, id, markdown, title, updatedAt, undefined, expectedMarkdown, force)
+            if (legacyMigration.isActive()) throw new Error('旧笔记迁移进行中，旧笔记暂不可写')
+            const data = await mindmapLibrary.writeMindmap(id, markdown, title, updatedAt, expectedMarkdown, force)
             notesChanged()
             return { success: true, data }
         } catch (error) {
@@ -1242,18 +1283,50 @@ export async function registerIpcHandlers(
             }
         }
     })
-    ipcMain.handle('mindmaps:delete', async (_event, conversationId: string, id: string) => {
+    ipcMain.handle('mindmaps:delete', async (_event, id: string) => {
         try {
-            await assertLegacyWritable(conversationId)
-            const result = await noteManager.deleteMindmapExtended(conversationId, id)
+            if (legacyMigration.isActive()) throw new Error('旧笔记迁移进行中，旧笔记暂不可写')
+            const result = await mindmapLibrary.deleteMindmap(id)
             if (result.conflict) return { success: true, data: { conflict: result.conflict } }
             mindmapService.forgetMap(id); notesChanged(); return { success: true }
         }
         catch (error) { return { success: false, error: String(error) } }
     })
-    ipcMain.handle('mindmaps:import-legacy', async (_event, markdown: string) => {
-        try { await assertLegacyWritable(); const data = await noteManager.importLegacyMindmap(markdown); notesChanged(); return { success: true, data } }
+    ipcMain.handle('mindmaps:set-source', async (_event, id: string, source: string) => {
+        try {
+            if (legacyMigration.isActive()) throw new Error('旧笔记迁移进行中，旧笔记暂不可写')
+            if (typeof source !== 'string' || source.length > 2000) throw new Error('来源无效')
+            await mindmapLibrary.setMindmapSource(id, source)
+            notesChanged()
+            return { success: true }
+        }
         catch (error) { return { success: false, error: String(error) } }
+    })
+    ipcMain.handle('mindmap-library:list', async (_event, vaultRoots?: string[]) => {
+        try {
+            // 只允许查询已授权的工作区库，未授权的静默过滤。
+            const roots = Array.isArray(vaultRoots) ? vaultRoots.filter(root => typeof root === 'string' && isAuthorizedWorkspaceRoot(root)) : undefined
+            return { success: true, data: await mindmapLibrary.listLibrary(roots) }
+        } catch (error) { return { success: false, error: error instanceof Error ? error.message : '读取导图库失败' } }
+    })
+    ipcMain.handle('mindmap-library:resolve', async (_event, id: string) => {
+        try {
+            if (typeof id !== 'string' || !id) throw new Error('导图 id 无效')
+            return { success: true, data: await mindmapLibrary.resolveMindmap(id) }
+        } catch (error) { return { success: false, error: error instanceof Error ? error.message : '读取导图失败' } }
+    })
+    ipcMain.handle('mindmap-library:create', async (_event, target: 'global' | { vaultRoot: string } | undefined, seed?: { title?: string; source?: string; platform?: string; markdown?: string }) => {
+        try {
+            if (legacyMigration.isActive()) throw new Error('旧笔记迁移进行中，旧笔记暂不可写')
+            let root = 'global'
+            if (target && typeof target === 'object' && typeof target.vaultRoot === 'string') {
+                if (!isAuthorizedWorkspaceRoot(target.vaultRoot)) throw new Error('目标工作区未授权')
+                root = target.vaultRoot
+            }
+            const entry = await mindmapLibrary.createMindmap(root, seed || {})
+            notesChanged()
+            return { success: true, data: entry }
+        } catch (error) { return { success: false, error: error instanceof Error ? error.message : '创建导图失败' } }
     })
     ipcMain.handle('notes:source', async (_event, key: string) => {
         try {
@@ -1284,12 +1357,9 @@ export async function registerIpcHandlers(
         }
         catch (error) { return { success: false, error: error instanceof Error ? error.message : '读取笔记失败' } }
     })
-    ipcMain.handle('notes:standalone', async (_event, markdown?: string) => {
-        try { await assertLegacyWritable(); if (markdown !== undefined && (typeof markdown !== 'string' || markdown.length > 200_000)) throw new Error('导图内容无效'); const data = await noteManager.standalone(markdown); notesChanged(); return { success: true, data } }
-        catch (error) { return { success: false, error: error instanceof Error ? error.message : '保存本地导图失败' } }
-    })
     ipcMain.handle('notes:import', async (_event, values: unknown, overwrite = false) => {
-        try { await assertLegacyWritable(); const data = await noteManager.import(values, overwrite); notesChanged(); return { success: true, data } }
+        // 恢复备份后必须重新清扫：导入的旧备份会把导图重新写回 JSON 记录。
+        try { await assertLegacyWritable(); const data = await noteManager.import(values, overwrite); await noteManager.sweepLegacyConversationMindmaps().catch(error => console.warn('[MindmapSweep] 导入后清扫失败:', error)); notesChanged(); return { success: true, data } }
         catch (error) { return { success: false, error: error instanceof Error ? error.message : '恢复笔记失败' } }
     })
     ipcMain.handle('notes:list', async () => {
@@ -3592,10 +3662,14 @@ export async function registerIpcHandlers(
             await rekeyDocumentAnnotations(workspaceRoot, oldRelativePath, newRelativePath)
                 .catch(error => console.warn('[Annotations] 文档改名迁移失败:', error))
             // 文件已落盘再改绑定；失败只影响导图跟随，不回滚用户的重命名。
+            let mindmapRenames: Array<{ from: string; to: string }> = []
             await noteManager.rekeyWorkbenchSource(workspaceRoot, oldRelativePath, newRelativePath)
-                .then(moved => { if (moved) notesChanged() })
+                .then(result => {
+                    mindmapRenames = result.mindmapRenames
+                    if (result.moved || mindmapRenames.length) notesChanged()
+                })
                 .catch(error => console.warn('[Workbench] 导图绑定迁移失败:', error))
-            return { success: true }
+            return { success: true, data: { mindmapRenames } }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
             return { success: false, error }
@@ -3745,7 +3819,7 @@ export async function registerIpcHandlers(
                     await rekeyDocumentAnnotations(payload.workspaceRoot, pair.source, pair.target)
                         .catch(error => console.warn('[Annotations] 剪切迁移标注失败:', error))
                     await noteManager.rekeyWorkbenchSource(payload.workspaceRoot, pair.source, pair.target)
-                        .then(movedCount => { if (movedCount) notesChanged() })
+                        .then(result => { if (result.moved || result.mindmapRenames.length) notesChanged() })
                         .catch(error => console.warn('[Workbench] 剪切迁移导图绑定失败:', error))
                 }
             }
@@ -4252,6 +4326,30 @@ export async function registerIpcHandlers(
         }
     })
 
+    // `.mindmap.md` 文件的就地保存（文件面板打开任意位置的导图文件）：
+    // 不要求位于 mindmaps 库目录；缺 id 时分配并补写 frontmatter（保存即收养）。
+    ipcMain.handle('workbench:mindmap-save', async (_event, payload: { workspaceRoot: string; relativePath: string; body: string; title: string; expectedUpdatedAt?: number; expectedMarkdown?: string; force?: boolean }) => {
+        try {
+            assertWorkspaceAccessible(payload.workspaceRoot)
+            if (typeof payload.body !== 'string' || payload.body.length > 200_000) throw new Error('导图内容无效或过大')
+            const data = await saveMindmapFileInPlace(payload.workspaceRoot, payload.relativePath, {
+                body: payload.body,
+                title: payload.title,
+                expectedUpdatedAt: payload.expectedUpdatedAt,
+                expectedMarkdown: payload.expectedMarkdown,
+                force: payload.force
+            })
+            notesChanged()
+            return { success: true, data }
+        } catch (err: unknown) {
+            return {
+                success: false,
+                error: err instanceof Error ? err.message : String(err),
+                conflict: err instanceof Error && err.name === 'MindmapFileChangedError' ? 'file-changed' : undefined
+            }
+        }
+    })
+
     ipcMain.handle('workbench:mindmap-file-reveal', async (_event, payload: { workspaceRoot: string; relativePath: string; mindmapId: string }) => {
         try {
             if (!isAuthorizedWorkspaceRoot(payload.workspaceRoot)) return { success: false, error: '工作区未授权' }
@@ -4260,17 +4358,6 @@ export async function registerIpcHandlers(
             if (!entry?.fileSync) return { success: false, error: '找不到导图文件' }
             await workbenchRevealFile(payload.workspaceRoot, entry.fileSync.relativePath)
             return { success: true }
-        } catch (err: unknown) {
-            const error = err instanceof Error ? err.message : String(err)
-            return { success: false, error }
-        }
-    })
-
-    ipcMain.handle('workbench:mindmap-impact', async (_event, payload: { workspaceRoot: string; relativePaths: string[] }) => {
-        try {
-            if (!isAuthorizedWorkspaceRoot(payload.workspaceRoot)) return { success: false, error: '工作区未授权' }
-            const data = await noteManager.workbenchTrashImpact(payload.workspaceRoot, payload.relativePaths)
-            return { success: true, data }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
             return { success: false, error }

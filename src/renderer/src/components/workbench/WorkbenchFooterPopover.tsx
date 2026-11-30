@@ -27,6 +27,7 @@ export default function WorkbenchFooterPopover({
 }: WorkbenchFooterPopoverProps): JSX.Element | null {
   const panelRef = useRef<HTMLDivElement | null>(null)
   const [bottom, setBottom] = useState<number | null>(null)
+  const [left, setLeft] = useState<number>(4)
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
   // 弹层宽度跟随左侧边栏，拖动分隔条时实时贴合
   const leftPaneWidth = useWorkbenchStore((s) => s.leftPaneWidth)
@@ -35,6 +36,12 @@ export default function WorkbenchFooterPopover({
     const rect = anchorRef.current?.getBoundingClientRect()
     if (!rect) return
     setBottom(window.innerHeight - rect.top + 4)
+    // 横向跟随所属底部栏（文件树侧栏）左缘而非视口左缘：
+    // 自由工作台多文件面板并存时各面板侧栏不在视口最左列，
+    // 硬编码视口左缘会把弹层错投到第一个面板（2026-11-29 用户实测反馈）。
+    const footer = anchorRef.current?.closest('[data-filetree-footer]')
+    const footerLeft = footer?.getBoundingClientRect().left ?? 0
+    setLeft(Math.max(4, footerLeft + 4))
     setViewportHeight(window.innerHeight)
   }, [anchorRef])
 
@@ -81,7 +88,7 @@ export default function WorkbenchFooterPopover({
       ref={panelRef}
       role="dialog"
       aria-label={ariaLabel}
-      style={{ left: inset, bottom, width }}
+      style={{ left, bottom, width }}
       className="fixed z-popover flex max-h-[min(720px,calc(100vh-32px))] flex-col overflow-hidden liquid-glass-modal rounded-xl text-body context-menu-animate context-menu-animate-up"
     >
       {resolvedContentHeight === undefined ? (

@@ -2,7 +2,10 @@
  * Markdown 标题折叠插件（TipTap/BlockNote 内核）—— w2_ser 第三阶段。
  *
  * 对照原版 `WorkbenchHeadingFoldPlugin.tsx` 逐语义移植：
- * - 折叠纯视图态，绝不改动文档内容——隐藏用 DOM 属性投影（data-wb-folded-hidden）；
+ * - 折叠纯视图态，绝不改动文档内容——隐藏/折叠态经 PM decoration 通道投影
+ *   （headingFoldPmPlugin：Decoration.node 落 blockContainer/.bn-block-outer，
+ *   attr 口径 data-wb-folded-hidden/data-wb-heading-collapsed 不变；
+ *   旧 setAttribute 路径已被 F-1 废除——PM 重绘同帧换载体导致投影全灭）；
  * - 标题行悬停三角按钮 + 折叠态标题末尾 ··· pill（rAF 合帧测量防 layout thrashing，
  *   悬停用 rAF 合帧 + 二分查找 + 直接切 DOM 属性避免重渲染）；
  * - 快捷键：Ctrl+Shift+[ 折叠当前 / Ctrl+Shift+] 展开 / Ctrl+Alt+[ 全折 / Ctrl+Alt+] 全展；
@@ -33,15 +36,12 @@ import { createBlockElementResolver } from '../consumers/domResolver'
 import { useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { useWorkbenchStore } from '../../../../store/workbenchStore'
 import { registerCollapsedRevealHook } from './findProvider'
+import { dispatchHeadingFoldProjection } from './headingFoldPmPlugin'
 import {
   caretNeedsMoveOut,
   collectHeadingFoldSignatures,
   computeHeadingFoldLayout,
-  FOLD_HIDDEN_ATTR,
-  FOLD_HIDDEN_CLASS,
   foldStructureSignature,
-  HEADING_COLLAPSED_ATTR,
-  HEADING_COLLAPSED_CLASS,
   matchHeadingFoldSignatures,
   pruneCollapsedKeys,
   readHeadingFolds,
@@ -262,10 +262,12 @@ export function MarkdownHeadingFoldInteractions({
   const prevCollapsedSigRef = useRef('')
   const prevFoldableCountRef = useRef(-1)
   const lastFileKeyRef = useRef<string | null>(null)
+  const restorePendingRef = useRef(false)
   const buttonsRef = useRef<HeadingButtonMetric[]>([])
   const buttonElemsRef = useRef<Map<string, HTMLButtonElement>>(new Map())
   const hoveredKeyRef = useRef<string | null>(null)
   const measureRafRef = useRef(0)
+  const measureTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const snapshotRef = useRef<HeadingFoldSnapshot>(EMPTY_FOLD_SNAPSHOT)
 
   /** key → 顶层祖先 key（嵌套块向上解析；顶层块返回自身） */
@@ -336,9 +338,20 @@ export function MarkdownHeadingFoldInteractions({
 
   const scheduleMeasureButtons = useCallback(() => {
     if (measureRafRef.current) return
-    measureRafRef.current = requestAnimationFrame(() => {
+    // rAF + setTimeout 双轨合帧：窗口失焦/后台时 rAF 停发会导致测量永不执行
+    // （wc_accept fiber 实证 measureRafRef=569 永久闩锁，buttons 卡陈旧 key、
+    // 点击被 foldableKeys 守卫静默吞掉）——timeout 500ms 保底，先到先跑、后者去重
+    const run = (): void => {
       measureRafRef.current = 0
+      measureTimeoutRef.current = null
       measureButtons()
+    }
+    measureTimeoutRef.current = setTimeout(run, 500)
+    measureRafRef.current = requestAnimationFrame(() => {
+      if (measureTimeoutRef.current) {
+        clearTimeout(measureTimeoutRef.current)
+      }
+      run()
     })
   }, [measureButtons])
 
@@ -346,13 +359,39 @@ export function MarkdownHeadingFoldInteractions({
     (options?: { restoreFromMemory?: boolean; skipSelectionReveal?: boolean }) => {
       const storeState = wbStoreApi.getState()
       const fileKey = `${storeState.workspacePath ?? ''}${storeState.activeFilePath ?? ''}`
-      const shouldRestore = Boolean(options?.restoreFromMemory || lastFileKeyRef.current !== fileKey)
+      // restore 状态机（T5 结构性死局根治，wc_accept wc-190/192 实证）：
+      // fileKey 变化（文件切换/重开）只「置位」restorePending，不立即 restore——
+      // 此刻新 editor 文档必为空（React 子先父后，mount sync 先于载入链
+      // replaceDocumentBlocks），立即 restore 必落空，而内容就绪后的首个非空
+      // docChange sync 又会以空 collapsedKeys 先行擦除记忆（restore 唯一窗口
+      // 与擦除窗口的时序错位是结构性死局，imported 事件的 rAF 兜底永远迟到一帧，
+      // 且窗口遮挡期 rAF 冻结导致事件不派发——wc-194 实证）。
+      // 状态机语义：置位后，只有 blocks 就绪（长度 > 0）的 sync 才执行 restore 并清位；
+      // 置位期间禁止 remember 写回——擦除永远不可能先于恢复。无论记忆是否为空都必须
+      // 真正执行 restore（空记忆恢复出空集），否则残留上一文件的 collapsedKeys 泄漏到新文件。
+      if (options?.restoreFromMemory || lastFileKeyRef.current !== fileKey) {
+        restorePendingRef.current = true
+      }
       lastFileKeyRef.current = fileKey
 
       const blocks = collectFoldBlocks(facade)
-      if (shouldRestore) {
+      // 占位符文档探测（T5 第三时序窗口根治，wc_accept wc-202 调用栈金证）：
+      // useCreateBlockNote 以单空段落初始文档创建 editor，mount sync 比载入链
+      // replaceDocumentBlocks 早约 3ms——blocks.length=1>0 的非空判据会把占位符
+      // 误当「内容就绪」，restore 在无标题的占位符上 match 落空并消费掉唯一机会。
+      // 就绪 = 有块且不是「单空段落占位符」。单空段落文档永远不可能有需要恢复的
+      // 折叠（无标题则记忆必为空），误判无害；而真实内容（哪怕首块就是空段落，
+      // 只要 length>1）不受影响。
+      const tops = facade.topLevelBlocks()
+      const isPlaceholderDoc =
+        tops.length === 1 && tops[0].kind !== 'heading' && tops[0].textHint.trim() === ''
+      const contentReady = blocks.length > 0 && !isPlaceholderDoc
+      let didRestore = false
+      if (restorePendingRef.current && contentReady) {
         const saved = readHeadingFolds(storeState.workspacePath, storeState.activeFilePath)
         collapsedKeysRef.current = matchHeadingFoldSignatures(blocks, saved)
+        restorePendingRef.current = false
+        didRestore = true
       }
 
       let layout = computeHeadingFoldLayout(blocks, collapsedKeysRef.current)
@@ -361,7 +400,7 @@ export function MarkdownHeadingFoldInteractions({
       }
 
       // 光标落隐藏块自动展开祖先（折叠操作刚落位时跳过——折叠刚完成时允许光标留在原位等移出逻辑处理）
-      if (!options?.skipSelectionReveal && !shouldRestore) {
+      if (!options?.skipSelectionReveal && !didRestore) {
         const selection = facade.getSelection()
         if (selection && selection.empty) {
           const topKey = topLevelKeyOf(selection.anchor.blockKey)
@@ -377,56 +416,44 @@ export function MarkdownHeadingFoldInteractions({
       layoutRef.current = layout
       structureSigRef.current = foldStructureSignature(blocks)
 
-      rememberHeadingFolds(
-        storeState.workspacePath,
-        storeState.activeFilePath,
-        collectHeadingFoldSignatures(blocks, collapsedKeysRef.current)
-      )
-
-      const hiddenKeysList: string[] = []
-      const collapsedKeysList: string[] = []
-
-      for (const block of blocks) {
-        const el = resolver.resolveElement(block.key)
-        if (!el) continue
-        const isHidden = layout.hiddenKeys.has(block.key)
-        const isCollapsed =
-          block.level !== null && layout.foldableKeys.has(block.key) && collapsedKeysRef.current.has(block.key)
-
-        if (isHidden) {
-          if (el.getAttribute(FOLD_HIDDEN_ATTR) !== 'true') {
-            el.setAttribute(FOLD_HIDDEN_ATTR, 'true')
-          }
-          if (!el.classList.contains(FOLD_HIDDEN_CLASS)) {
-            el.classList.add(FOLD_HIDDEN_CLASS)
-          }
-          hiddenKeysList.push(block.key)
-        } else {
-          if (el.hasAttribute(FOLD_HIDDEN_ATTR)) {
-            el.removeAttribute(FOLD_HIDDEN_ATTR)
-          }
-          if (el.classList.contains(FOLD_HIDDEN_CLASS)) {
-            el.classList.remove(FOLD_HIDDEN_CLASS)
-          }
-        }
-
-        if (isCollapsed) {
-          if (el.getAttribute(HEADING_COLLAPSED_ATTR) !== 'true') {
-            el.setAttribute(HEADING_COLLAPSED_ATTR, 'true')
-          }
-          if (!el.classList.contains(HEADING_COLLAPSED_CLASS)) {
-            el.classList.add(HEADING_COLLAPSED_CLASS)
-          }
-          collapsedKeysList.push(block.key)
-        } else {
-          if (el.hasAttribute(HEADING_COLLAPSED_ATTR)) {
-            el.removeAttribute(HEADING_COLLAPSED_ATTR)
-          }
-          if (el.classList.contains(HEADING_COLLAPSED_CLASS)) {
-            el.classList.remove(HEADING_COLLAPSED_CLASS)
-          }
-        }
+      // 记忆写回守卫：restore 未决期间（含空文档窗口与内容就绪但 restore 未执行的
+      // 任何时刻）禁止写回——擦除永远不可能先于恢复（restorePending 状态机语义）。
+      // 无 restore 需求时（同文件常规编辑）照常写回；手动全展的合法清空
+      // （blocks 非空 + 空签名）不受守卫影响（T5c 语义保持）。
+      if (blocks.length > 0 && !restorePendingRef.current) {
+        rememberHeadingFolds(
+          storeState.workspacePath,
+          storeState.activeFilePath,
+          collectHeadingFoldSignatures(blocks, collapsedKeysRef.current)
+        )
       }
+
+      // —— 投影分发（PM decoration 通道，替代已废除的 setAttribute 直写）——
+      // hidden/collapsed 集合按 layout 语义全量计算（不再按 DOM 命中裁剪——投影与
+      // 挂载时序解耦后，空文档/未挂载窗口的 sync 不再是投影丢失源）；
+      // key → nativeId 映射取自 facade 顶层块遍历（fold 语义只作用顶层块）
+      const nativeIdByKey = new Map<string, string>()
+      for (const top of facade.topLevelBlocks()) {
+        nativeIdByKey.set(top.key, top.nativeId)
+      }
+      const hiddenKeysList = blocks.filter((block) => layout.hiddenKeys.has(block.key)).map((block) => block.key)
+      const collapsedKeysList = blocks
+        .filter(
+          (block) =>
+            block.level !== null && layout.foldableKeys.has(block.key) && collapsedKeysRef.current.has(block.key)
+        )
+        .map((block) => block.key)
+      const hiddenIds: string[] = []
+      const collapsedIds: string[] = []
+      for (const key of hiddenKeysList) {
+        const id = nativeIdByKey.get(key)
+        if (id) hiddenIds.push(id)
+      }
+      for (const key of collapsedKeysList) {
+        const id = nativeIdByKey.get(key)
+        if (id) collapsedIds.push(id)
+      }
+      dispatchHeadingFoldProjection(editor, { hiddenIds, collapsedIds })
 
       const nextHiddenSig = hiddenKeysList.join(',')
       const nextCollapsedSig = collapsedKeysList.join(',')
@@ -455,7 +482,7 @@ export function MarkdownHeadingFoldInteractions({
         adapter.__notify()
       }
     },
-    [adapter, facade, resolver, scheduleMeasureButtons, topLevelKeyOf, wbStoreApi]
+    [adapter, editor, facade, scheduleMeasureButtons, topLevelKeyOf, wbStoreApi]
   )
 
   const moveCaretOutOfCollapsedSection = useCallback(
@@ -651,6 +678,10 @@ export function MarkdownHeadingFoldInteractions({
       if (measureRafRef.current) {
         cancelAnimationFrame(measureRafRef.current)
         measureRafRef.current = 0
+      }
+      if (measureTimeoutRef.current) {
+        clearTimeout(measureTimeoutRef.current)
+        measureTimeoutRef.current = null
       }
     }
   }, [anchorElem, scheduleMeasureButtons])

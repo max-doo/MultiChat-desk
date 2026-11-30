@@ -403,9 +403,11 @@ export class AgentTaskService {
       const selectors = await automationService.getPlatformSelectors(id).catch(() => null)
       if (!selectors) continue
       const baseUrl = automationService.getPlatformUrl(id, selectors)
-      // 能力表是高频列举接口，不为读 localStorage 触发整页加载：只读 cookie 与已打开页面，
-      // 凭证只在 localStorage 且页面未打开的平台（如 kimi）此处返回未知，精确结果用 `auth.status`。
-      const auth = await authStateService.getState(id, baseUrl).catch(() => ({ platform: id } as PlatformAuthState))
+      // 能力表是高频列举接口，不为读 localStorage 触发整页加载：读 cookie、已打开页面与持久化缓存。
+      // useCache 关键：kimi/deepseek 等凭证只在 localStorage 的平台，页面没打开时直读是"未知"，
+      // 不用缓存会让 web_search auto 模式把已登录用户误判成"没有已登录平台"。
+      // 缓存来自用户打开平台页/后台会话时的被动采集，可能过期——过期时执行层有页面侧登录检测兜底。
+      const auth = await authStateService.getState(id, baseUrl, { useCache: true }).catch(() => ({ platform: id } as PlatformAuthState))
       result.push({
         id,
         deepResearch: !!(selectors.researchMode?.steps?.length || selectors.researchMode?.button),
@@ -570,6 +572,10 @@ export class AgentTaskService {
 
       // 就绪探针：textarea 可见才算 ready，覆盖未登录/验证码场景
       const stateScript = generateMindmapPageStateScript(selectors, task.platform, authWallSelectors)
+      // 后台会话窗口不受 webviewManager 的采集钩子覆盖，顺手采集一次登录态：
+      // kimi/deepseek 等凭证在 localStorage 的平台，能力表/auth.status 依赖持久化缓存判定，
+      // 否则只有用户手动打开过平台页才有缓存。游客态也会记录，不影响正确性（cookie 通道优先）。
+      void authStateService.captureFromWebContents(wc)
       const readyDeadline = Date.now() + READY_PROBE_DEADLINE_MS
       let authHits = 0
       for (;;) {

@@ -10,13 +10,10 @@ import os
 import re
 import sys
 
-# 中文 Windows 控制台默认 GBK，中文/符号输出会乱码——统一按 UTF-8 输出
-if sys.stdout.encoding and sys.stdout.encoding.lower() not in ('utf-8', 'utf8'):
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-        sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 PROHIBITED_H2_TERMS = [
     "引言", "概述", "方法论", "总结", "前言", "结论", "背景", "结语", "附录",

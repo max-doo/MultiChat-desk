@@ -1,5 +1,6 @@
 export type WorkbenchFileCategory =
   | 'markdown'
+  | 'mindmap'
   | 'code'
   | 'image'
   | 'pdf'
@@ -333,6 +334,9 @@ export function getFileCategory(nameOrPath: string): WorkbenchFileCategory {
   const lastDot = lower.lastIndexOf('.')
   const ext = lastDot !== -1 ? lower.slice(lastDot) : ''
 
+  // .mindmap.md 按导图格式渲染：识别只看后缀不看位置（库成员资格由目录决定，渲染格式由后缀决定）。
+  // 必须在 markdown 扩展判定之前：.mindmap.md 的后缀 ext 是 .md。
+  if (baseName.endsWith('.mindmap.md')) return 'mindmap'
   if (MARKDOWN_EXTENSIONS.has(ext)) return 'markdown'
   if (IMAGE_EXTENSIONS.has(ext)) return 'image'
   if (PDF_EXTENSIONS.has(ext)) return 'pdf'

@@ -147,7 +147,33 @@
 - lesson(promoted): electron-vite externalizeDeps:true 只外置 dependencies 白名单，devDependencies 会被 inline 进 bundle——jszip 已是先例，pdf-lib 按同款以 devDependency 安装即可用于 main 进程且打包安全；tsconfig exclude 不抑制被 import 文件的语义检查，vendor 树被 main 侧 import 后其 ES2022 语法(Error cause)会在 ES2020 lib 下报错，需最小补丁修复并记录 UPSTREAM.md
 - unresolved: save-template 不实现（模板库属 genoffice 应用语义）；spell-replace 不实现（替换由渲染层直接改文档）；xlsx 数据源不支持（xlsx-gateway 工作簿读取链过重，返回明确错误引导用户另存 CSV）；mail-merge email 模式不支持（渲染层隐藏入口）；export/merge 链路未经 pnpm run dev 实测，需渲染层桥接完成后桌面验证
 
+### 01:19 | Codex
+
+- done: 将 codex/tiptap-migration 分支快进合并回 main（17 个提交：Lexical→TipTap/BlockNote 迁移全量+main 增量回合+飞书式侧菜单修复）。主仓验证：vitest 968/968 通过、pnpm run build 通过。node-pty install 重建失败为既有环境问题（缺 Spectre 库），运行时走 prebuilds 无影响
+- context: 迁移开发闭环后用户要求合并回主分支；worktree 与分支仍保留（dev 实例仍在 worktree 运行）
+- lesson: 无冲突快进合并的验证链要在合并目标仓重跑（node_modules 独立），不能只信源分支的验证结果
+
 ## 2026-11-29
+
+### 23:48 | Codex
+
+- done: 合并后CDP冒烟全PASS（S1-S5：编辑器挂载/键入保存链/undo保真/mindmap类别分支/切换共存）+补add_comment图标映射（合并冒烟暴露）
+- modified:
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+
+### 23:45 | Codex
+
+- done: 合并 main(13提交：导图文件库/free工作台/agent工具系)进入codex/tiptap-migration：3冲突解决(INDEX/KNOWLEDGE并集、SESSION_LOG按时间戳归并89条)+语义审查无断层+验证链全过(vitest960/tsc-web/build)
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+  - `package.json`
+  - `pnpm-lock.yaml`
+  - `src/main/services/workbenchService.ts`
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+- lesson: 合并 verification：contextCompression引用未声明pi-ai依赖与node-pty缺Spectre库均为分叉点既有问题——判定既有vs合并引入的标准动作是git cat-file/diff回溯分叉点，不就地修复
 
 ### 23:31 | root
 
@@ -160,6 +186,114 @@
   - `src/preload/index.ts`
 - lesson: 并行实例 dev 启动必须带 MULTICHAT_INSTANCE 环境变量（单实例锁按 userData 粒度）；Electron 静默退出 exit 0 几乎必然是单实例锁拦截
 - lesson: vendored 上游同名函数可能分散在多文件，导入前先确认真实导出位置（firstListNumId 在 menu-commands 而非 list-styles）
+
+### 23:20 | Codex
+
+- done: MarginNotes旁注栏12/12与GitGutter6/6扫尾验收全PASS——迁移验收链无死角闭环；清单文档补记扫尾结论
+- modified:
+  - `docs/workbench/markdown-editing-inventory.md`
+
+### 23:19 | Codex
+
+- done: wc_accept 扫尾验收：MarginNotes 旁注栏 12/12 PASS（创建链路/span 精确/面板/对齐 delta=0/碰撞级联/滚动跟随/点击定位居中偏差1px/文件切换换绑/导出脚注端到端），GitGutter 6/6 PASS（三类标记+中文标签/换绑/折叠联动隐藏）
+- added:
+  - `scratch/tiptap-e2e/wc/wc-210-state.js`
+  - `wc-211-marginnotes.js`
+  - `wc-212-winprobe.js`
+  - `wc-213-mnprobe.js`
+  - `wc-214-collision.js`
+  - `wc-215-gitgutter.js`
+  - `wc-216-cleanup.js`
+  - `wc-216b-widthfix.js`
+  - `wc-211-results.json`
+  - `wc-215-results.json`
+  - `scratch/tiptap-e2e/git-fixture/（git 验收基线仓）`
+- lesson: mn-05 碰撞重叠终判范式：首遍 computeLayout 时卡片未渲染只能用 fallback 高度 64（positions 空→卡片不渲染的鸡生蛋），任何后续事务（含纯 selection）触发真实高度重算即自愈——tiptap 版与原版实现逐字同源，属继承性限制非迁移回归；验收自动化大批量快速创建+零交互才稳定复现，真实用户流几乎不可见
+- lesson: MarginNotes wide/compact 模式由右侧留白宽度（>=196px）自动判定：验收 CDP 实例 1400px 窗口默认 compact，需 closeRightPane+setContentWidth('narrow') 才进入 wide 面板态；compact 下 aria-label 是「打开标注」而非「展开标注」，选择器要兼容两者
+
+### 23:12 | Codex
+
+- done: 导图面板绑定工作区菜单收尾：删除遗留的「仅全局库」行，首行改为默认知识库（home 图标），null 绑定=默认知识库语义；默认路径归一为 null 持久化；头部按钮未绑定时显示默认知识库名；布局内工作区列表过滤默认库重复行；相关代码注释更正为全局库=默认知识库
+- decision: null 绑定语义保留为默认知识库（仅懒自动跟随行为差异），不引入第三存储位置也不把 vaultPath 规范化迁移进持久化——渲染层归一处理存量布局即可
+- modified:
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/main/services/mindmapLibraryService.ts`
+  - `src/main/noteManager.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/shared/types/notes.ts`
+  - `src/shared/types/freeWorkbench.ts`
+  - `src/renderer/src/components/StandaloneMindmapPanel.tsx`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+  - `.memory/KNOWLEDGE.md`
+- lesson(promoted): eslint 插件 react-hooks 未配置时写 eslint-disable react-hooks/exhaustive-deps 注释反而会报 Definition for rule was not found 的 error——禁用注释前先确认插件在配置里存在；物理合并类重构后用户可见的菜单/标签残留概念比代码内部 vocabulary 更扎眼，收尾检查要优先扫用户可见文案
+
+### 22:48 | Codex
+
+- done: CDP验收缺陷群修复提交（aa9068eb）+验收终态写入清单文档F.4——全功能域PASS验收链闭环
+- modified:
+  - `docs/workbench/markdown-editing-inventory.md`
+  - `markdown/plugins/headingFold.tsx`
+- lesson: PM世界DOM非持久：nodeview重绘同帧替换载体，视图态投影必须走decoration通道；restore类状态恢复必须防御占位符文档（useCreateBlockNote初始单空段落会欺骗非空判据）
+
+### 22:44 | Codex
+
+- done: T5 第三轮修复（占位符探测）复测全 PASS：T5-core roundtrip hidden=3 恢复+mem 全程存活、T5b 双轮不二次擦除、T5c wc-203 焦点修正版合法清空实证、T6/T7 回归持续 PASS——迁移验收链最后缺陷闭环，终态总表全量 PASS
+- added:
+  - `scratch/tiptap-e2e/wc/wc-203-t5cfocus.js`
+- modified:
+  - `scratch/tiptap-e2e/wc/wc-final-report.md`
+- lesson(promoted): 文件切换后热键类验收前必须显式 focus 编辑器或 facade.setSelection 落点——openFile 重建编辑器后焦点不在 editor DOM，CDP dispatchKeyEvent 落空产生 unfold 未执行的假 FAIL（wc-190 T5c 一轮假象）；验收 battery 里看似成立的 vacuous pass 会在修复生效后反转为 harness 假象暴露，复测修复时要预判 harness 前提假设的变化
+
+### 22:39 | Codex
+
+- done: T5 第二轮修复复测仍 FAIL + 调用栈金证定位第三时序窗口：mount sync 的 blocks.length>0 判据被 useCreateBlockNote 占位空段落骗过（DOM=1块），restore 在占位符文档上执行 match 落空后 pending 清位、记忆擦除，真实内容 +3ms 后才到
+- added:
+  - `scratch/tiptap-e2e/wc/wc-196-mutationtrace.js`
+  - `wc-197-fiberstate.js`
+  - `wc-198-framefiber2.js`
+  - `wc-199-seedrestore.js`
+  - `wc-200-memlife.js`
+  - `wc-201-framefiber2.js`
+  - `wc-202-maphook.js`
+- modified:
+  - `scratch/tiptap-e2e/wc/wc-final-report.md`
+- lesson(promoted): Map.prototype 全局拦截（delete/set 过滤 key 子串 + new Error().stack 调用栈）是定位 Map 型内存状态擦除的终极手段——一次运行拿到操作全序列+精确调用栈，碾压 fiber 挖 ref（rAF 帧粒度错过 ms 级中间态）和模块重演（ES module namespace 不可 hook）；异步状态机的就绪判据必须区分「占位符/默认初始态」与「真实内容」——length>0 这类粗判据在框架默认初始文档场景必然被骗
+- unresolved: T5 待第三轮修复（建议 C+D 组合：占位符探测 + imported 事件同步派发锚定）；battery wc-190 就绪随时复测
+
+### 22:22 | Codex
+
+- done: T5 折叠记忆修复复测（wc-190 battery 3/5）+ 根因精确化：擦除点在首个非空 docChange sync 早于 imported 事件一帧，blocks.length>0 守卫不充分；次生发现 imported 事件 rAF 派发在 visibility=hidden 时冻结失效；T5c/T6/T7 回归 PASS
+- added:
+  - `scratch/tiptap-e2e/wc/wc-190-t5retest.js`
+  - `wc-191-eventprobe.js`
+  - `wc-192-eventsample.js`
+  - `wc-193-importreplay.js`
+  - `wc-194-listencheck.js`
+  - `wc-195-visibility.js`
+- modified:
+  - `scratch/tiptap-e2e/wc/wc-final-report.md`
+- lesson(promoted): 修复验收复测必须验证修复机理的前提假设：blocks.length>0 守卫假设擦除发生在空块路径，但真擦除点在内容就绪后的首个非空 sync（restore=false 且 collapsedKeys 为空）——事件时刻采样（监听器内直读 mem/blocks）比终点断言快 10 倍定位顺序死局；imported 事件 rAF 派发在 visibility=hidden 时永不兑现，凡以事件为兜底链路必须用 firedCount 实证而非假设派发即到达
+- unresolved: T5 待第二轮修复（restore 状态机化或 docChange 补 restore）；修复后 wc-190 battery 复测
+
+### 22:05 | Codex
+
+- done: F-1 标题折叠终验 battery（wc-172 12项）+ T5 跨文件记忆根因定界 + T6 查找联动实证 + 迁移验收总表终态落盘
+- added:
+  - `scratch/tiptap-e2e/wc/wc-170-f1final.js`
+  - `wc-171-folddiag.js`
+  - `wc-172-f1final2.js`
+  - `wc-173-memorydiag.js`
+  - `wc-174-memtrace.js`
+  - `wc-175-restoretimeline.js`
+  - `wc-176-inpagepoller.js`
+  - `wc-177-matchtest.js`
+  - `wc-178-restorerace.js`
+  - `wc-179-t6direct.js`
+  - `wc-180-t6enter.js`
+  - `wc-181-findstate.js`
+  - `wc-final-report.md`
+- lesson(promoted): CDP caret 落点必须用 facade.setSelection PM 原生通道——DOM range 选区会被 PM 内部陈旧 selection 覆写（wc-170 三项假 FAIL 教训）；ES module namespace 属性封闭不可 monkeypatch，诊断改用手动重演；vite dev 动态 import 项目源以 renderer 为根（/src/components/... 非 /src/renderer/src/...）；find 命中计数要直读查找栏 DOM 不可用 body 正则猜
+- unresolved: T5 折叠态跨文件记忆 FAIL 待修复（mount sync 在 replaceDocumentBlocks 前执行 restore 落空并擦除记忆，结构性必然失败）；GitGutter 换绑未实测（低优先）
 
 ### 21:50 | Codex
 
@@ -179,6 +313,31 @@
   - `src/main/officeEdit/genoffice-engine.d.ts`
 - lesson: pi-ai依赖需手工符号链接tmp/pi-src，worktree复制node_modules时会丢失此链接导致main侧tsc报26个模块解析错误
 
+### 21:35 | Codex
+
+- done: 新增headingFoldPm.test.ts 9用例：decoration落点/typing后保持/展开清空/删除块重建/undoDepth不变+undo不影响投影/嵌套语义；全量960/960绿、tsc web零错、eslint零警告、build通过
+- decision: fold状态权威仍留React侧（记忆持久化/TOC联动/签名恢复语义不变），PM插件仅作投影通道；全量重建decoration而非增量diff（与footnoteStatus同一简化裁定）
+- added:
+  - `src/renderer/src/components/workbench/markdown/plugins/headingFoldPmPlugin.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/headingFoldPm.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/headingFold.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+- lesson: PM世界DOM载体随重绘更换，setAttribute投影必然全灭：视图态投影必须走decoration通道。blockContainer是自定义NodeView但spec.update返回true后PM走updateInner/updateOuterDeco/patchOuterDeco原地补丁属性，Decoration.node(pos,pos+nodeSize)覆盖容器本体即可让attr落.bn-block-outer且不触发结构重建；pos即容器起点（对照numberedIndexing的pos+1 contentNode）。meta-only事务无step不进undo栈，tiptap update有docChanged门槛不回声，BN transact的isGeneric分支保证meta分发
+- lesson: rAF单轨合帧在窗口失焦/后台时停发形成永久闩锁：凡rAF合帧的异步测量/刷新必须配setTimeout(~500ms)保底双轨，先到先跑+后者去重，cleanup同时清两路
+- unresolved: CDP活体终验未做（按分工由wc_accept执行）；重复nativeId时扫描式投影作用于全部同id容器（比旧querySelector首命中更保守，spike Q2已知残留）
+
+### 21:33 | Codex
+
+- done: F-1标题折叠活体检测定案（假设B证实：attr投影成功但同帧被BN重绘替换载体——wc-159统一MO时序流实证 removed载体带attr进坟墓/added新载体无attr；第二层缺陷measureRafRef永久闩锁无timeout兜底致按钮key陈旧点击静默拒绝；第三层级联：后续编辑抹attr后结构签名未变不再重投影）+F-0/F-3六项全PASS（slash中文菜单12项+选择插入/wiki typeahead/@提及/拖拽重排/+按钮插入/只读不渲染）
+- context: filedecoration attr-write/connectedAtWrite=false是假象（writes在live上但MO回调时节点已死），必须看carrier-removed是否hadHiddenAttr判定真实因果
+- added:
+  - `scratch/tiptap-e2e/wc/wc-150~169共20个验收探针（foldlive/btnforensics/docchangesub/onchange-count/fiberdig/rafprobe/kbfold/revival/foldattrlife/foldtimeline/f0verify/slashprecise/slashinsert/sidemenu/movearrive/sideprobe/popoverprobe/fiberdfs/dragplus/readonly）`
+- lesson: BN/PM架构视图态投影铁律再实证：标题折叠手工setAttribute投影在fold操作自身事务链（moveCaretOut setSelection）同帧即被React nodeview重绘替换载体抹除——MO时序流 gold standard 判定法：attr-write/connectedAtWrite + carrier-removed(hadHiddenAttr)+carrier-added(hasHiddenAttr=null) 三联签名即竞态实锤；修复方向必须是PM decoration通道（项目既有规约）
+- lesson: rAF唯一通道无timeout兜底是单点故障放大器：窗口失焦/occluded期rAF完全停发，scheduleMeasureButtons的measureRafRef闩锁后measureButtons永不执行，按钮状态冻结在陈旧文件key——验收长链测试期间窗口focus/unfocus交替会随机踩中
+- lesson: HMR对JSX结构变更补丁不可靠：BlockNoteViewRaw新增children挂接点（MarkdownSideMenuController）后HMR热载树里fiber缺席该组件，完整reload后一次通过——验收新增挂接点修复必须reload而非信HMR；fiber DFS挖组件挂载状态注意BN内部组件是压缩名（Gr/Ri/On/Fi）项目组件才是全名
+
 ### 21:24 | Codex
 
 - done: genoffice-docs 编辑器核心 vendor 提取完成：471 文件落地 src/renderer/vendor/genoffice-docs（editor/convert/extensions 闭包 + components ribbon 全家桶 + ai 操作叶子 + pkgs 子集），i18n 裁 zh/en（3.5MB->270KB），AI agent 设施/zotero 裁除，mail-merge 保留；提取脚本 scratch/extract-genoffice-docs.py 可重复（全部适配固化后处理）；esbuild browser 打包通过（extensions 5.3MB/convert 5.6MB），tsc 类型检查 107->0 清零；TipTap 3.31->3.35.1 零 API 破坏（spike 结论）；新增依赖 @tiptap/extensions@3.35.1 + hyphen@1.14.1；vite alias 接入既有 @genoffice 体系（docx-engine 复用 main 侧单副本）
@@ -194,6 +353,45 @@
   - `src/main/vendor/genoffice/pptx-engine/types.ts`
 - lesson: 大规模 vendor 移植的正确顺序：先算 import 闭包定边界，再一次性复制+机械重写，类型错误按类消音（桥声明宽松化）而非逐个改代码；esbuild 打包验证先于 tsc，运行时 API 兼容才是真 spike
 
+### 21:07 | Codex
+
+- done: F-3 侧菜单修复：0.57 默认 UI 依赖外部皮肤（ComponentsContext/mantine），BlockNoteViewRaw sideMenu/slashMenu 布尔开关实证全灭；改挂 SideMenuController+自定义两按钮组件（拖拽手柄+加号，对齐原版 WorkbenchDraggableBlockPlugin，含 Alt+上方插入语义），表格项对齐原版 3x3+表头
+- added:
+  - `src/renderer/src/components/workbench/markdown/plugins/suggestionTrigger.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenuAssembly.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/sideMenuAssembly.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.test.ts`
+- lesson: BN 0.57 装配形态实证：无 BlockNoteView 导出（只有 BlockNoteViewRaw/BlockNoteViewEditor/BlockNoteDefaultUI）；ComponentsContext 默认 undefined（createContext(void 0)），默认 UI 组件读其属性即崩且 BlockNoteViewRaw 的 defaultUIProps 在无皮肤时全部强制 false——UI 的正确装配路径是 children 挂 Controller+自定义组件（WikiMenu 模式）；tiptap 原生 mark 输入规则（bold/italic/strike/code）在 BN schema 中实证活跃，handleTextInput 放行未命中字符后与项目规则共存但项目规则永远先评估先消费
+- lesson: PM 插件 handleTextInput 按 priority 短路：priority 1000 的自定义输入规则若全字符 return true，下游 SuggestionMenu 的触发符捕获永远拿不到字符——接管语义必须是命中才 return true
+- lesson: unfreezeMenu 依赖编辑器 DOM 挂载（headless 下抛 editor view is not available）；freezeMenu 不依赖——headless 测试只能覆盖前者存在性不能跑后者
+
+### 20:58 | Codex
+
+- done: TipTap迁移二轮验收：F-2回归四项PASS（TOC roundtrip×4/划词菜单/工具栏回显）、视觉五项PASS（序号1./2./3.、bullet、checklist划线、表格样式、bnTheme覆盖存活）、OL1定案根因=官方样式未加载已修复转PASS、FT4撤销原FAIL判 harness假象转PASS、F-1折叠仍FAIL待wf_suggestion
+- context: 验收实例CDP9708持续服务中；apply_patch相对路径解析到主仓CWD——在tiptap worktree作业必须用绝对路径，误写主仓文件已用Delete File清理
+- added:
+  - `scratch/tiptap-e2e/wc/wc-132~148共17个验收探针（olcss/sheetscan/injectproof/f2regress/tocrepeat/domclick/pulseprobe/netdiag/roundtrip/visual5/nesttable/mousemove/ft4retest等）`
+- lesson(promoted): CDP真实鼠标click合成必须有mouseMoved前置落地（全局钩子拖5s）：纯press+release不产生click事件（文档级嗅探实证），凡依赖真实鼠标点击的验收必须用move+6s+press范式，否则产出假FAIL；el.click()旁路可作对照但非真实输入链
+- lesson(promoted): vite重建窗口内reload会导致空树永久不恢复（divs=1无错误浮层），reload前须确认vite稳定；HMR空文档抖动用切文件恢复（wc-healdoc.js）
+- lesson(promoted): BN 0.57样式不是运行时注入：@blocknote/react/dist/style.css必须显式import，grep实证包内零注入机制；numberedIndexing装饰插件依赖其--index:attr(data-index)消费链，缺css则装饰到位也不渲染
+
+### 20:49 | Codex
+
+- done: resolver陈旧绑定家族修复（4文件useMemo换绑）+BN官方样式表缺失修复（bnTheme.css顶部@import @blocknote/react/style.css）+派发wf_suggestion修suggestion族/侧菜单
+- context: wc_accept CDP验收F-0~F-4 FAIL项修复波次
+- modified:
+  - `markdown/consumers/MinimalToc.tsx`
+  - `markdown/consumers/SelectionMenuBridge.tsx`
+  - `markdown/consumers/GitGutter.tsx`
+  - `markdown/toolbar/WorkbenchToolbar.tsx`
+  - `markdown/bnTheme.css`
+- lesson: BN官方样式不会自动加载：@blocknote/react/style.css必须显式import，否则序号/圆点/checklist划线/flex布局全缺；CSS扫描注意浏览器序列化会给属性选择器加引号
+
 ### 20:33 | Codex
 
 - done: 创建 MultiChat-desk-word worktree（分支 codex/word-editing，基于 codex/tiptap-migration HEAD 61fb3a30），用于 word 编辑功能开发；pnpm install 完成（electron-builder install-app-deps 的 node-pty 源码重编译按已知问题失败但不影响——prebuilds/ 预编译二进制已就位）；pnpm run build 验证通过
@@ -208,6 +406,15 @@
   - `scratch/tiptap-e2e/wc/wc-92~129 系列验收脚本与结果`
 - lesson: CDP Input.insertText 绕过 beforeinput 不进 handleTextInput，测 suggestion 触发必须用 rawKeyDown+char 真实按键链；Electron 窗口失焦时按键/insertText 全失效，测试前必须 SetForegroundWindow；slash 崩溃会卸载整棵 React 树，后续测试前必须先 reload 恢复
 
+### 20:24 | Codex
+
+- done: numberedListItem indexing decorations 移植：扫描式编号算法重写（start 锚定/相邻连续/嵌套独立）、Decoration.node 投影 data-index
+- context: P0 渲染缺口修复
+- added:
+  - `markdown/core/numberedIndexing.ts`
+- modified:
+  - `markdown/core/irBlockNote.ts`
+
 ### 20:23 | Codex
 
 - done: numberedListItem indexing decorations 插件移植修复（P0 渲染缺口）：读懂 BN 0.57 IndexingPlugin 后独立重写为 core/numberedIndexing.ts（MPL 合规——算法思想对齐、结构/命名不复用，两处有意简化：利用前序扫描 memo 直命中消除后向回溯链、全量重建替代增量 diff），经 createBlockSpec 第三参扩展段 [{key,prosemirrorPlugins}] 接线；实证 CSS 消费端零改动（data-prev-* 是 0.57 死引用，唯一真相 data-index 装饰投影经 outer-deco 落 .bn-block-content）；start 解析/序列化链核实完整无缺口；新增 harness/numberedIndexing.test.ts 14 例（注册/连续编号/start 锚定/打断重计/嵌套独立/mid-item start 忽略/突变重排）
@@ -220,6 +427,14 @@
   - `.memory/KNOWLEDGE.md`
 - lesson: BN 0.57 序号渲染唯一真相是 decorations 插件投影 data-index，style.css 的 data-prev-type/data-prev-index 分支是死引用（dist js 无写入点）；createBlockSpec 第三参扩展段 [{key,prosemirrorPlugins}] 可接 PM 插件进 schema 装配
 - lesson: MPL-2.0 移植合规姿势：算法思想可复用（文档扫描+相邻连续计数+start 锚点+装饰投影），代码结构/命名必须独立重写，并借重写机会消除原实现为增量 diff 服务的复杂度（后向回溯链/isFirst 元数据）
+
+### 20:21 | Codex
+
+- done: 按两批修复拆分提交导图改动：快照并集合并修复永久僵局+错误横幅可关闭；来源chip平台名按URL host推导+会话来源应用内打开(openConversationInLayout)；最后提交记忆文档。工作区已净，验收过程产物(.codex-attachments/.tmp-acceptance-vault/cdp-e2e-results/probe脚本)未跟踪未提交
+- context: 用户指令'提交修改'；同文件交叉两批改动用 git apply --cached 部分补丁按hunk拆分（MindmapWorkspace/WorkbenchMindmapFileEditor/docs md），docs md 单hunk需按行截断重算计数
+- modified:
+  - `src/renderer/src/components/MindmapWorkspace.tsx;SESSION_LOG.md`
+- lesson(promoted): git apply --cached 是拆分同文件多任务改动入不同 commit 的可靠路径：从 git diff 按 @@ 切 hunk、重算 -n,m 计数后逐批入库，第二批直接 git add 剩余即可；python 生成补丁必须含 hunk 正文（只修头部计数），用 newline='' 保持 LF
 
 ### 20:14 | Codex
 
@@ -242,6 +457,22 @@
   - `.memory/KNOWLEDGE.md`
 - lesson: BN 键盘语义双层架构：块级 experimental_keyboard 随 spec override 丢失需显式交还，编辑器级 keymap（Tab/Backspace/Mod-z）不受影响；spec 扩展段的 prosemirrorPlugins 是独立丢失面——numberedListItem indexing decorations 插件丢失导致编辑器序号不渲染，已上报主控
 
+### 20:05 | Codex
+
+- done: 修复导图来源chip两个bug：(1)显示平台名改用来源URL的host推导而非frontmatter的platform（platform记的是生成平台，与来源平台是两回事）；(2)点击会话来源改为应用内打开——openConversationInLayout共享helper：匹配ai面板直接导航/休眠面板更新快照唤醒/无匹配新建对应平台ai面板并用休眠快照通道加载目标会话，仅平台不在目录或面板达上限才退化浏览器
+- decision: 来源会话在应用内打开的优先级：已有ai面板(唤醒/导航) > 新建对应平台ai面板 > 系统浏览器(仅平台不在目录或面板达上限)；不用 web 面板——来源会话的采集/追问能力只在 ai 面板成立
+- modified:
+  - `src/renderer/src/components/MindmapSourceChip.tsx`
+  - `src/renderer/src/components/free/openConversationInLayout.ts`
+  - `src/renderer/src/components/free/FreeMindmapPaneContent.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+- lesson(promoted): 同一字段被赋予两个语义必然出错：frontmatter 的 platform 记的是生成平台，chip 却当来源平台显示——字段语义必须随用途区分。会话来源的平台事实唯一可靠来源是 URL 的 host，任何依赖存储字段的显示都会随生成路径分叉
+- lesson(promoted): 休眠卡片的 URL 加载通道：commitAiHibernatedSnapshot 写 store 后 resume() 在 hibernation.read() 同步读取快照加载——写入与唤醒同 tick 内顺序调用即可依赖（zustand setState 同步）；新建面板挂载前就位的快照随首帧生效，WebviewCard 的 dom-ready 自动唤醒机制完成后续加载，无需自造 initialUrl 状态
+
 ### 19:58 | Codex
 
 - done: KNOWLEDGE.md 经验晋升：修正 data-checked 投影旧判定（统一包装层自动投影非默认 props），新增 fidelity baseline 净零编辑恢复语义（[X] 大写勾选往返恢复原始字节的三段式验收设计）
@@ -261,6 +492,35 @@
 - lesson: fidelity baseline 语义：块首次变脏时记录编辑前 serializeOne 输出，后续编辑导出回到该 baseline 即判净零编辑恢复字节透传并清 dirty——[X] 大写导入的 checklist 切勾选再切回会恢复原始大写字节而非输出归一 [x]，验收测试须按此语义设计
 - lesson: BN 0.57 checklist 交互机理：块 props 非默认值由内核自动投影 data-* attr（checked=true→data-checked=true），nodeview 无 update() 时 attrs 变化整树重建故闭包 block 常新；css style.css 非 import 而是运行时注入，bnTheme.css 特异性需留类计数余量
 
+### 19:41 | Codex
+
+- done: 修复快照采集永久僵局bug：updateSnapshot改为并集合并（mergeTranscriptSnapshots顺序对齐去重），部分采集不再丢数据也不误报；硬错误收窄为结构性失败（无角色轮次）；导图面板与文件标签页错误横幅加关闭按钮
+- decision: mergeTranscriptSnapshots 取舍：顺序对齐游标去重，未命中块追加末尾（时序可能乱但不丢数据）；编辑过的轮次产生新旧两份宁留噪音；无角色结构的采集不进快照
+- modified:
+  - `src/shared/utils/noteTranscript.ts`
+  - `src/main/noteManager.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+- lesson(promoted): DOM 采集的不稳定性是常态而非异常：虚拟化窗口、折叠态、动态报告区都让单次采集不可能完整覆盖历史内容。快照类数据的合并策略必须按块并集而非整串比较，「较短即拒绝」的守卫在真实平台行为下必然永久僵局；且守卫拒绝时新数据也一并丢弃，比数据陈旧更糟
+
+### 19:23 | Codex
+
+- done: web_fetch 返修完成并通过复核：GBK/gb18030 字符集解码（header+meta 两级提取）；短内容误报改为提取覆盖率判定（克隆基线剥离 script/style），example.com 等合法短页不再误报，SPA 空壳/噪声碎片/付费墙警告精准触发
+- modified:
+  - `src/main/services/webFetchTool.ts`
+- lesson: 警告系统不能用固定长度阈值——短页面提取完整是合法的，误报会训练 agent 忽略全部警告；正确信号是提取覆盖率（提取文本/页面可见文本），且基线必须在文档克隆上测量避免被提取引擎就地 mutate 污染
+
+### 19:22 | Codex
+
+- done: web_search SERP 直连兜底落地：新增 serpFallback.ts（DDG HTML 主用 + Bing 备份，纯正则解析无新依赖，uddg 跳转壳剥离，退避重试）；auto+普通问答模式在两个触发点降级——事前无候选（全平台游客态）、事后候选全部认证失败；research/指定平台保持明确报错；工具描述与指引同步告知 Agent serp: 前缀结果未经 AI 综合需自行判断并可用 web_fetch 深入
+- added:
+  - `src/main/services/serpFallback.ts`
+- modified:
+  - `src/main/services/webSearchTool.ts`
+- lesson: DuckDuckGo html 端点对部分 IP 间歇性反爬返回 202 空页（len 约 15k 无结果），只认 200 实体且需要退避重试 + 第二引擎互备；DDG 结果链接是 uddg 跳转壳必须解码剥出真实地址，否则 Agent 拿到的全是 duckduckgo.com/l/ 中转链接
+
 ### 19:19 | Codex
 
 - done: Lexical 死代码清理：删除 38 个死文件+9 个死依赖；footnotes 三处/TocRail 导入重定向至新内核模块；UrlInputPopover 内联 formatUrl；imageUtils 删 command 死导出；probe.test.ts 15 个无效 eslint-disable 清理
@@ -271,12 +531,58 @@
   - `38 个 Lexical 死文件（MarkdownSyncPlugin/markdownSourceMap/全部旧插件节点族/workbenchFootnotes/workbenchHeadingFold 等）`
 - lesson: eslint --report-unused-disable-directives 的 unused disable 在 8.x 不随 --fix 自动清除，需手工删除；共享 worktree 多人协作时 wd_deadcode 的 BFS+反向引用闭包盘点法是可信删除依据（删除后 tsc 零错即实证）
 
+### 19:16 | Codex
+
+- done: 实现空白导图选来源生成与就地接管：无来源导图在生成模式保留来源选择控件，提交后生成结果沿用空白图 id 落盘（同根就地覆盖/跨根等效移动），不产生孤儿空白文件
+- decision: 接管语义覆盖全部来源类型：会话来源(addMindmap)与文档/材料来源(placeGeneratedMindmap)统一支持overwrite；库外文件不在导图索引内无法按id寻址，仍按新图生成
+- modified:
+  - `src/main/services/MindmapService.ts`
+  - `src/main/noteManager.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `src/shared/utils/mindmap.ts`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+- lesson(promoted): 覆盖型生成必须双端校验：渲染层提交时初判只是优化，主进程落盘前必须复检——生成耗时以分钟计，期间用户完全可能编辑目标内容，仅靠提交时校验会销毁用户数据。本案双端各挡一类：渲染层挡『一开始就不是空白』，主进程挡『生成期间被编辑』
+
+### 19:16 | Codex
+
+- done: web_search auto 模式登录检测改进：capabilities() 启用 useCache 修复 kimi/deepseek 类 localStorage 凭证平台的盲区；webSearchTool 改为候选分级+认证失败级联重试（先已登录再未知，AUTH_REQUIRED/AUTH_LOST/登录指向的 PAGE_NOT_READY 换下一个平台）；Agent 后台会话导航后补被动登录态采集让缓存保鲜
+- modified:
+  - `src/main/services/webSearchTool.ts`
+  - `src/main/services/AgentTaskService.ts`
+- lesson: pi-agent-core 能力表 capabilities() 是高频接口不加载页面，localStorage 凭证平台必须配合 useCache 持久化缓存判定，否则 auto 选择器会把已登录用户误判成无平台可用；后台 Agent 会话窗口不经 webviewManager 钩子，登录态被动采集需在任务执行路径里补挂
+
+### 19:07 | Codex
+
+- done: 修正 web_fetch 抓取存档落盘位置：从工作区 .multichat/fetch/ 改为应用数据目录 agentDir/web-fetch/（中间产物不落工作区，遵循 task-results 同一惯例）
+- context: KNOWLEDGE.md 中间产物惯例：搜索原文/抓取存档等 intermediates 放应用级存储，只有用户显式索取的交付物才写工作区，避免污染 git status
+- modified:
+  - `src/main/services/webFetchTool.ts`
+  - `src/main/services/AgentSessionService.ts`
+
 ### 19:05 | Codex
 
 - done: Lexical 死代码盘点（纯调研）：38 个 lexical 候选文件中 34 个完全可删（BFS 从入口不可达+反向引用全部死链），workbenchFootnotes/workbenchImageUtils/workbenchHeadingFold 三个'部分可拆'经核实实为'重定向后可整删'（新内核 footnoteNumbering/headingFoldLogic 已完整重实现，存活引用方仅需改导入路径），WorkbenchUrlInputPopover 保留但建议内联 formatUrl 去掉 @lexical/link。package.json 13 个 lexical 包中 9 个可删（code/code-core/link/list/mark/markdown/selection/table/utils），保留 lexical+react+rich-text+history 供 docx-edit。另发现非 lexical 死文件 annotationFootnoteExport.ts/equationPaste.ts
 - context: TipTap 迁移收尾，markdown/ 新内核已完整接管，WorkbenchEditor 无任何旧插件引用；新旧内核零交叉引用，隔离干净
 - decision: 删除前置条件：三个重定向文件（WorkbenchFootnotePopover/WorkbenchSourceEditor/WorkbenchSourceToolbar→footnoteState，WorkbenchTocRail→headingFoldLogic，WorkbenchSourceToolbar 的 formatUrl）须与死文件删除同批执行
 - lesson: 静态引用扫描的正则必须兼容多行 import 语句（本盘点初版漏抓了跨行 import 导致 PendingInsertNode 引用方少计）；类型级 type-only import 会让 BFS 可达性虚高，判定 UI 组件死活必须区分值引用与类型引用——WorkbenchTocRail 表面'不可达'实则被 markdown/consumers/MinimalToc 以 JSX 值引用渲染，差点误判
+
+### 19:03 | Codex
+
+- done: 给 workbench Agent 新增 web_fetch 工具：defuddle+linkedom 正文提取管线，噪声去除、分页输出、诚实失败检测、全文落盘 .multichat/fetch/，UI 渲染接线
+- decision: web_fetch 独立于 web_search（业界共识+成本差一个数量级）；选 defuddle+linkedom 而非 webforai（后者拖 100 个依赖包进安装包）；全文落盘复用 replyFile/.multichat 模式
+- added:
+  - `src/main/services/webFetchTool.ts`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+  - `package.json`
+  - `pnpm-lock.yaml`
+- lesson(promoted): defuddle 根入口 default 是类且 parseAsync 不做 markdown 转换；必须用 defuddle/node 子路径（ESM-only，需动态 import）的 Defuddle 包装函数并传 markdown:true；linkedom document 需补 styleSheets/getComputedStyle polyfill 和 document.URL
 
 ### 19:01 | Codex
 
@@ -289,6 +595,19 @@
 - lesson(promoted): BN placeholder runtime CSS 用 :has(.ProseMirror-trailingBreak:only-child) 计 5 类特异性且 style 晚注入，覆盖必须用完整 DOM 链堆到 6 类计数；default 规则同特异性后写必盖 emptyDocument
 - lesson(promoted): BN 0.57 SourceBlockWithPreview 用 React19 boolean inert 写法，React18 peer 下 dev console 报错——库内问题业务侧只能按文案精确过滤
 - unresolved: MarginNotes worker 的 c8203c0a 提交把本人的视觉对齐文件一并打包进其 feat 提交（共享 worktree 全量 add），commit 归属失真；基线 lint 15 错误在 probe.test.ts 未使用 no-console disable（face3837 引入，非本次）；checklist data-checked 是否投影待 CDP 实证
+
+### 19:00 | Codex
+
+- done: 同步 html-report skill 上游 8671a5d 更新到内置 build/skills/internal/html-report：新增 --theme 扩展配色体系（6 个主题）、tone-routing 扩展主题章节、anthropic-orange-blue 对比度告警说明；脚本与上游对齐（UTF-8 重配已上游化）；SKILL.md 保留宿主第 0 步运行时接线本地化；ORIGIN.md 更新快照记录
+- modified:
+  - `build/skills/internal/html-report/SKILL.md`
+  - `build/skills/internal/html-report/ORIGIN.md`
+  - `build/skills/internal/html-report/scripts/scaffold.py`
+  - `build/skills/internal/html-report/scripts/validate_report.py`
+  - `build/skills/internal/html-report/scripts/inline_assets.py`
+  - `build/skills/internal/html-report/scripts/build_report.py`
+  - `build/skills/internal/html-report/references/tone-routing.md`
+- lesson(promoted): 该 skill 的宿主本地化仅两处：SKILL.md 第 0 步运行时接线 + 工具脚本引导段替换约定；其余文件应与上游逐字节一致，同步时直接整文件复制再重打这两处补丁即可
 
 ### 18:52 | Codex
 
@@ -335,6 +654,46 @@
   - `markdown/plugins/index.ts;markdown/plugins/pluginSet.tsx;markdown/plugins/headingFold.tsx;markdown/plugins/headingFoldLogic.ts(renamed);markdown/plugins/headingFold.test.ts;markdown/MarkdownEditor.tsx;markdown/kernelRegistry.ts;markdown/api/editorFacade.ts;markdown/annotations/annotationBridge.ts;workbench/WorkbenchEditor.tsx;markdown/core/irBlockNote.ts`
 - lesson: tiptap 封装链下 TextSelection 构造器名是 _TextSelection——禁止用 constructor.name 比对判别 PM 选区类型，必须 instanceof 且从 @tiptap/pm/state 导入（dev CDP 实证浮出，生产 minify 必炸）；CustomEvent 默认不冒泡，跨层级 DOM 事件监听要么 bubbles:true 要么 capture 监听
 
+### 17:54 | Codex
+
+- done: 思维导图面板第四轮验收返修：CDP取证发现运行实例主进程是陈旧版本（物理合并前），userData/mindmaps与默认知识库mindmaps存在18份完全镜像文件导致库列表双分组重复——非代码bug是版本错位，迁移C重启后会执行；moveMindmapFileWithConflict加字节比对捷径（内容相同的纯重复副本直接清理源文件不制造old备份）；生成新图语义收敛为来源固定（有来源导图不提供改选，选择控件只在无来源时出现；文档来源沿用原文档落文档所在vault；会话来源复用live面板匹配），文件标签页编辑器同步语义
+- modified:
+  - `src/main/noteManager.ts`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+- lesson(promoted): UI验收出现数据层诡异现象时先用CDP连运行实例做运行时取证（mindmapLibraryList返回结构直接暴露主进程版本错位），不要只凭静态代码推断；electron-vite dev的主进程热重载不可靠，验收前必须确认完全重启
+
+### 17:48 | Antigravity
+
+- done: 修复自由组合模式下舞台 overflow 裁切面板上下/左右外描边与拖拽高亮线的问题
+- modified:
+  - `src/renderer/src/components/free/FreePanePool.tsx`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+  - `src/renderer/src/components/free/FreeUnifiedBar.tsx`
+- lesson: FreePanePool 舞台容器设有 overflow-x-auto/overflow-y-hidden（最大化时为 overflow-hidden），若外边距全部放在 FreeWorkbenchPage 而舞台内部零留白，FreePaneHost 的外描边 ring-2 与外投影会被舞台边界硬裁切；应将边缘留白收进舞台内部出血区（STAGE_BLEED_X/TOP/BOTTOM），并在 canvasW 变更时用 useLayoutEffect 同步复测 clientHeight。
+
+### 17:38 | Codex
+
+- done: 思维导图面板第三轮验收返修：侧栏宽度拖拽改为连续回写onLibraryWidthChange（与文件面板setLeftPaneWidth同款），头部库开关列随库列表同步移动（持久化400ms防抖无高频写盘）；库条目行规范全面对齐文件树（py-1 px-2、text-body、indigo diagram图标19px、激活态bg-blue-500/10 font-medium、hover:bg-black/5、行间距移除），失效提示行独立第二行pl-8
+- modified:
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+
+### 17:26 | Codex
+
+- done: 思维导图面板第二轮验收返修：来源行悬浮化（画布右下角绝对定位，脱离文档流消除白色横带，三处宿主统一）；生成来源覆盖全部已授权工作区（绑定vault+布局内工作区+默认知识库，按vault分组），生成落文档所在vault，库列表相应扩到全部候选vault并按组渲染；生成模式预填当前导图文档来源；头部vault切换器从原生select改为文件面板同款按钮+WorkspaceDropdownMenu（text-body font-medium字体统一）；文件标签页文档选择chip同步移位+普通样式；修复主进程注册池回收误注销默认知识库授权的缺陷（teardownWorkspaceRegistration跳过canonicalDefaultWorkspacePath）
+- decision: 生成新图语义=从来源材料出新图（非重生成旧图）；文档来源枚举覆盖全部已授权工作区，产物落文档所在vault；库列表从绑定vault扩为全部候选vault（分组渲染，仍非全局聚合索引）
+- modified:
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/renderer/src/components/free/FreeMindmapPaneContent.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
+  - `src/main/services/workbenchService.ts`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+- lesson(promoted): 多行内嵌 python -c 在 PowerShell 里的引号/反斜杠转义不可靠（含正则与控制字符时必然踩坑）；复杂编辑用 apply_patch 直写，PowerShell 侧只做执行。TS 源码绝不能写入裸控制字符：键分隔符用 \\x01 转义字面量而非真实 SOH
+
 ### 17:17 | Codex
 
 - done: w2_ser 第三阶段完成：表格交互 tableActions（操作菜单七项+列宽拖拽）+ tableLogic 列宽修复。修复 resizeTableColumn 列宽跨行归一竞态：TableMap canonical colwidth 计数要求整列一致，fixTables appendTransaction 会把单行写入归一——改写为仿 prosemirror-tables updateColumnWidth 的一次事务全列写入（setTableColumnWidth/At + readColumnWidthsAt）。tableActions.tsx 含 MarkdownTableActionMenu（选区进 cell 右上角 ∨ 按钮，菜单七项，CellSelection 多选禁用+N 行列计数文案）与 MarkdownTableCellResizer（右缘 16px 热区、蓝色指示条、落点一次写入、首拖 DOM 测量基线；BN 自带 columnResizing 5px 手柄被热区条刻意遮蔽）。BN TableView NodeView 实证自动刷新 colgroup 无需手动 DOM patch。行高拖拽不迁移（PM 无语义+清单未列）。验证：vitest 863/863 绿（36 文件）、tsc 零错误、eslint 零警告
@@ -345,6 +704,50 @@
   - `src/renderer/src/components/workbench/markdown/plugins/tableLogic.ts（resize 重写为全列写+setTableColumnWidthAt/readColumnWidthsAt）`
   - `src/renderer/src/components/workbench/markdown/plugins/tableLogic.test.ts（+columnWidths BN json 实证测试，共 15）`
 - lesson: prosemirror-tables 的 fixTables appendTransaction 按 TableMap canonical colwidth 归一列宽：单行写 colwidth 必然被回改——列宽操作必须一次事务写整列（跳过 rowspan 延续格）；TableMap.map 的 pos 相对 table 内容起点，文档绝对位置=tablePos+pos+1；CellSelection 的 anchorCell 位置在 cell 节点之前（深度链无 cell 祖先），cellPos 即锚点 pos；BN 0.57 表格自带 columnResizing(cellMinWidth 35)+tableEditing PM 插件，TableView 基类 NodeView 的 update 自动刷 colgroup
+
+### 17:00 | Codex
+
+- done: 修复 mindmap 文件图标混淆问题：.mindmap.md 文件在文件树、标签页、快捷打开、搜索、文件 chip 等界面统一改用导图图标 diagram_flow_horizontal（indigo），不再与 markdown 的蓝色文档图标混淆。判定以 category==='mindmap' 或文件名 .mindmap.md 后缀为准，优先于 markdown 分支（因后缀 ext 是 .md）。Agent 用户气泡内 onPrimary 场景用浅 indigo 变体防隐身。
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `src/renderer/src/components/workbench/FileTypeIcon.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileChip.tsx`
+  - `src/renderer/src/components/workbench/agent/AttachmentChips.tsx`
+
+### 16:56 | Codex
+
+- done: 为侧边 Agent 系统提示词加入保护未提交 git 修改的规则
+- context: 用户询问侧边 Agent 系统提示词是否有'工作区有大量未提交修改时只能修改当前任务相关文件'的规定；检查后确认 pi 内核、Miao preamble、shellEnvironmentPrompt、fileReadingGuidancePrompt 均无此规则，需要补充
+- decision: 将规则作为 MIAO_PREAMBLE Operating Principles 的一条加入（systemPromptTrim.ts），而非独立 appendSystemPrompt——该原则与已有的'Limit changes strictly to the task scope'同属稳定行为边界，preamble 是模型行为的核心人设区
+- modified:
+  - `src/main/extensions/systemPromptTrim.ts`
+
+### 16:54 | Codex
+
+- done: 将文件面板顶部门店标题改为工作区下拉，复用底部空间切换菜单内容并接入 pane 级切换
+- context: 用户要求文件面板红框标题做成与底部空间切换同逻辑、同菜单的下拉选择器
+- added:
+  - `src/renderer/src/components/workbench/WorkspaceMenuContent.tsx`
+  - `src/renderer/src/components/workbench/WorkspaceDropdownMenu.tsx`
+- modified:
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchVaultPopover.tsx`
+
+### 16:45 | Codex
+
+- done: 思维导图面板 UI 对齐二轮：①全局库物理并入默认知识库（canonicalDefaultWorkspacePath/mindmaps，迁移C幂等搬移 userData/mindmaps→默认库，复用迁移B冲突语义零销毁，listLibrary 同根去重+全局条目带vault上下文+载荷加defaultVaultRoot）②面板头部复刻文件面板结构（左区宽度=库宽+splitter净宽、库开关右端对齐、中段标题portal槽位 data-mindmap-title-slot、MindmapEditor 加 titleSlot prop）③标题显示态优先 MindmapTitleText（text-body font-medium 与其他面板一致、非编辑态纯文本不拦截拖拽、点击变输入框）④来源行统一（画布浮动chip取消，输入框上方一行：左生成来源合并chip普通样式不高亮+文档组头带工作区名，右来源chip；三宿主统一）⑤拖拽贯通（库工具行空白区转发onDragPointerDown、标题槽位非输入区可拖）⑥库列表全局组标签显示默认知识库名；lint 0 error+tsc双端0+build 72s 通过
+- modified:
+  - `src/main/noteManager.ts`
+  - `src/main/services/mindmapLibraryService.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/free/FreeMindmapPaneContent.tsx`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+- lesson(promoted): repo 内 TS 源文件行尾不统一（多数 LF、ConversationMindmapPanel.tsx 为 CRLF），python 精确编辑必须按文件探测主导行尾再写回，用 newline=None 默认模式读配合统一行尾写回，否则 CRLF 文件匹配必然失败；apply_patch 插入代码块时注意锚点位置，插在 export 关键字与声明之间会切断导出
 
 ### 16:42 | Codex
 
@@ -394,6 +797,16 @@
 - lesson(promoted): prosemirror NodeType.create 必须以成员调用保持 this 绑定——const createNode = schema.nodes[x].create 解构后调用会在 PM 内部读 this 崩溃（Cannot read properties of undefined reading 'isText'），styled inline 原子包裹/创建节点时尤甚
 - unresolved: 表格插入无表头行（facade insertBlocksAtCursor无includeHeaders对应）；块级公式段中拆分插入替代原版插到块后；toolbar混合块类型回显只跟锚点块（原版同款语义）
 
+### 15:27 | Codex
+
+- done: 思维导图面板 UI 对齐改造（6 项）：提取共享 MindmapComposer/MindmapSourceChip 组件；MindmapWorkspace 接入共享 composer + 药丸化来源选择 + icon toggle modify 选项；库侧边栏 h-10 工具行 + 文件面板同款拖拽分隔条（[260,480] 档位 + 面板宽度动态约束）+ 行紧凑度对齐文件树；三处画布接入来源 chip 并删除画布顶部 source 链接行；文件标签页新增 composer（generate 文档档、modify 走按 id 寻址、候选条/任务条齐备）；legacy ConversationMindmapPanel 迁移共享 composer（auth/折叠受控）
+- context: 用户亲自 UI 验收，本轮不用 dev/spec worker；文件标签页 composer 用户明确要求加上（交互一致）
+- added:
+  - `src/renderer/src/components/MindmapComposer.tsx;src/renderer/src/components/MindmapSourceChip.tsx;src/renderer/src/utils/mindmapDocumentMaterial.ts`
+- modified:
+  - `src/renderer/src/components/MindmapWorkspace.tsx;src/renderer/src/components/ConversationMindmapPanel.tsx;src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx;src/renderer/src/components/free/FreeMindmapPaneContent.tsx;src/renderer/src/store/freeWorkbenchStore.ts;docs/workbench/mindmap-decoupled-panel-design.md`
+- lesson(promoted): 共享 composer 抽取层次：状态机差异大时只共享 UI shell+扩展点（middleSlot/footerSlot/受控 collapsed/textareaRef），平台登录态查询这类通用行为可以自含在共享组件内；删除跨用途 helper（如 auth renderModelOption）前必须检索全部使用点——空态表单与 composer 可能共用同一渲染函数
+
 ### 15:18 | Codex
 
 - done: 冻结根因修复：codeHighlight 行号槽/容器类与 footnote missing/unreferenced 投影从 setAttribute DOM 直写迁移至 PM 原生 Decoration.node 通道（updateState 内 patchAttributes 应用，observer 停止态无回读）；实机 CDP 实证语料全开+键入+Enter 无冻结；footnoteStatusExtension 挂入 MarkdownEditor 扩展组并移除诊断开关
@@ -408,6 +821,52 @@
   - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
   - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
 - lesson(promoted): 【PM 编辑器 DOM 视图态投影铁律】在 plugin view update / editor.onChange 链路里对编辑器内 DOM setAttribute/classList 会触发 PM MutationObserver 回读（registerMutation attributes 分支无 ignoreMutation 豁免）→ parseBetween 标 Structure 损伤 → updateState 重渲染销毁属性 → 再写回 → 无限自激死循环（实机主线程完全卡死）。唯一认可通道：Decoration.node/inline 的属性由 PM patchAttributes 在 updateState 内应用（domObserver 停止态）。headless 不可测因无 DOM reconcile——此类 bug 必须实机 CDP 验证。诊断利器：cdp Input.dispatchMouseEvent/KeyEvent 全真输入管线 + localStorage 插件开关二分。
+
+### 15:06 | Antigravity
+
+- done: 修正 README.md 中任务分配模式无需 API Key 的描述，并将任务分配与辩论模式两张配图归位到对应折叠子节
+- modified:
+  - `README.md`
+
+### 15:02 | Antigravity
+
+- done: 重构 README.md 为 MultiDeck 产品定位，突出自由组合与知识库双模式，并将任务分配模式与辩论模式收敛为默认折叠说明
+- decision: 产品品牌定名为 MultiDeck，两大默认模式定名为自由组合与知识库；任务分配与辩论在 README 中以折叠区块标注默认隐藏、可按需开启
+- modified:
+  - `README.md`
+
+### 14:40 | Codex
+
+- done: 思维导图面板入口补齐：FreeTopPill 顶部条「+」添加面板菜单漏接 mindmap 类型（硬编码数组只有 ai/agent/file/web），用户实测发现；EmptyPaneBody 空面板初始化菜单此前已接入，本次补齐顶部条入口；lint 0 error + tsc-web 通过
+- modified:
+  - `src/renderer/src/components/free/FreeTopPill.tsx`
+- lesson(promoted): 面板类型接入必须审查全部创建入口（空面板初始化菜单、顶部条+菜单、伴读路由、布局预设），用户实际入口路径漏接是反复出现的缺陷模式——交付前自查清单应包含「每个入口路径逐一打开验证」
+
+### 14:35 | Codex
+
+- done: 思维导图收尾修复：WorkbenchMindmapFileEditor 的 onReload 改一步闭环——workbench.readFile 重读磁盘→pane 作用域 store 写 activeFileContent→lastSyncedRef 同步→setReloadKey 强制重挂载，消除「载入文件」采纳陈旧 props 的死循环（编辑态下 M3 刻意保持 props 陈旧，保存失败冲突路径的载入承诺不成立）；面板侧不动（props 经 notes:changed 驱动新鲜）；lint 0 error+tsc 双端 0+build 64s 通过
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+
+### 14:30 | Codex
+
+- done: 思维导图第三轮复验：4 返修项+3 回归抽查全部通过，报告追加第三轮章节
+- added:
+  - `.codex-attachments/mindmap-acceptance/round3-final.png`
+  - `.codex-attachments/mindmap-acceptance/round3-results.json`
+  - `.codex-attachments/mindmap-acceptance/round3-check.mjs`
+  - `.codex-attachments/mindmap-acceptance/round3-snapshot.mjs`
+- modified:
+  - `docs/workbench/mindmap-dev-acceptance-report.md`
+- lesson(promoted): CDP 验收导图标签重映射必须走 store 级 renameNode，IPC 直调会绕过渲染层标签重映射导致误判;Node24 内置 WebSocket 可免 ws 依赖驱动 CDP
+
+### 14:29 | Codex
+
+- done: 将 free_workbench 模式的界面名称从「多面板」更名为「自由组合」
+- context: 用户要求将多窗口模式改名为自由组合；free_workbench 是默认首发模式，内部 key 不变，仅改 UI 显示文案
+- modified:
+  - `src/renderer/src/components/Layout.tsx(模式切换器 label/title)`
+  - `src/renderer/src/pages/SettingsPage.tsx(MODE_META label)`
 
 ### 14:27 | Codex
 
@@ -431,6 +890,25 @@
 - lesson(promoted): vanilla harness schema(createMarkdownBnSchema)不含pendingInsert/pendingBar spec——容器块的编辑器级测试不可行，document JSON扫描语义直传JSON测(与nodes/pureLogic同口径)；测试import组件链会经WorkbenchTocRail/store拉入window副作用，沿用blockSpecs.test.ts的vi.mock store+workbenchPaneContext stub模式
 - unresolved: gutter零文本块(空段/图片/hr/空公式)无span不产生added/modified标记(报告主控)；SelectionMenuPlugin原版headingPath推导疑为死逻辑逐字保留未修
 
+### 14:25 | Codex
+
+- done: 思维导图第三轮复核（dev验收4项修复）完成：四项方向全对，MindmapEditor三处共用内核无新回归；遗留1 major——文件标签页载入文件在props滞后场景采纳陈旧内容（建议onReload改为readFile重读+setReloadKey一步闭环，约10行），报告落盘 mindmap-spec-audit-round3.md
+- added:
+  - `docs/workbench/mindmap-spec-audit-round3.md`
+
+### 14:19 | Codex
+
+- done: 思维导图第三轮返修：BUG-PANE-RELOAD 根因为 MindmapEditor 冲突分支对外部写（updatedAt 不推进）永不采纳——「载入文件」点击改为显式采纳语义（重置 current/baseline/initial/title 后再 onReload），面板侧与文件标签侧行为一致；BUG-FILE-1 根因为 useWorkbenchStore.getState()/setState 静态绑定 legacy store，改 useWorkbenchPaneStoreApi() 按 pane 路由（handler 注册+M3订阅两处）；BUG-LIB-STALE-UI MindmapWorkspace 订阅 vault fs-changed 500ms 去抖刷新库（导图自写已被 markWorkspaceSelfWrite 抑制不冲突）；OBS-TAB-DANGLE 级联导图改名纳入重映射链——rekeyMindmapSources 返回 renames→rekeyWorkbenchSource 返回对象→rename-node IPC data.mindmapRenames→renderer renameNode 级联 remap 标签/MRU/恢复栈/activeFilePath；move-external-paths 调用点适配新返回类型；清理过程文件 fix_minors.py；lint 0 error+tsc 双端 0+build 49s 通过
+- modified:
+  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/main/noteManager.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/store/workbenchStore.ts`
+- lesson(promoted): useWorkbenchStore.getState()/setState() 静态方法固定绑定 legacy pane 实例：凡组件内命令式读写 workbench store（注册 handler、setState）必须改用 useWorkbenchPaneStoreApi()，自由工作台文件面板里静态写法静默落到未使用的 legacy 实例上，hook 选择器有 Context 路由但静态方法没有
+
 ### 14:15 | Codex
 
 - done: 外壳重写：WorkbenchEditor.tsx 从 LexicalComposer 切换到 TipTap/BlockNote 内核（markdown/MarkdownEditor）——文件分类路由/模式切换/查找替换/滚动恢复/frontmatter桥接等外壳逻辑逐行保留；MarkdownEditor.tsx 接线 pasteHandler 粘贴链、代码高亮 _tiptapOptions、sideMenu 默认 UI、MarkdownUxPluginSet、门面装配缝；查找替换桥切到 revealRangeInMarkdownEditor；wysiwyg/source 模式切换以最小占位段落按钮承载（样式语义逐字对齐原工具栏）
@@ -439,6 +917,13 @@
 - modified:
   - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
   - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+
+### 14:06 | Codex
+
+- done: 思维导图解耦：dev 实例实证验收（最终代码全量）。12/16 通过，2 major 失败：BUG-PANE-RELOAD 导图面板载入文件无效（key 恒定+updatedAt 不推进导致同步效应误判）、BUG-FILE-1 mindmapSaveHandler 注册错路由 legacy store（返修遗漏）；1 minor stale UI 不刷新；迁移 A/B/归属规则/懒跟随/选区插入/收养/降级路径全部通过
+- added:
+  - `docs/workbench/mindmap-dev-acceptance-report.md;.codex-attachments/mindmap-acceptance/01-12 png+cdp.mjs`
+- lesson: CDP 验收 Electron 多窗口应用必须按 URL 精确选 target（type=page 会混入 webview 与 quick/toolbar 窗口），vite 裸 import() 拿幻影模块副本，必须用 window.__workbenchPaneStores 调试钩子拿真实 store 实例
 
 ### 14:04 | Codex
 
@@ -471,6 +956,49 @@
 - lesson(promoted): customImage等content:none原子块无内部可落光标位置，邻接判定必须沿resolve深度向上找首个前序兄弟blockContainer，nodeBefore行内探测不可达
 - unresolved: MarkdownEditor.tsx装配挂接(pasteHandler/_tiptapOptions/children/sideMenu/facade)待主控统一接线；工具栏链接编辑命令与INSERT_FOOTNOTE属工具栏波次；折叠联动registerCollapsedRevealHook待折叠插件波次消费；DOM交互(灯箱/菜单/悬停)需CDP端到端验收
 
+### 13:47 | Codex
+
+- done: 思维导图返修+归属规则批次第二轮 spec 复核完成：B1/B2/M1/M3/M5-M10 全部已修复，M2 修复方向正确（留 R1 良性瑕疵），归属矩阵 4 核查点全符合，captureMindmapSource 恢复逐字一致；结论通过可进运行时验收，报告落盘 mindmap-spec-audit-round2.md
+- added:
+  - `docs/workbench/mindmap-spec-audit-round2.md`
+
+### 13:41 | Codex
+
+- done: 验证完成：lint 0 error 14 warning（均为存量无关文件）、tsc 双端 0 error、pnpm build 52s/48s 两次通过；修复过程事故——删除 mindmaps:blank-source 块时误删夹在中间的 captureMindmapSource 函数定义，tsc 捕获后原位恢复
+- modified:
+  - `src/main/ipcHandlers.ts`
+  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
+- lesson(promoted): 按块删除 ipcMain.handle 时用「下一个 ipcMain.handle( 开头」做边界可能误吞夹在两个 handler 之间的独立函数定义；删前必须展开块内容确认边界，删后立即 tsc 验证
+
+### 13:35 | Codex
+
+- done: 思维导图归属规则批次2：item1选区插入建图跟随面板绑定（MindmapWorkspace vaultRoot三元）；item2 legacy选区流整链修复——receive目标清单改查库按source过滤（替代恒空的notesForSource.mindmaps）、addSelection无目标改mindmapLibraryCreate带内联选区节点markdown、移除mindmaps:blank-source IPC与preload；item3懒自动跟随——FreeMindmapPaneState加vaultManualOverride持久化标记、头部手动选择置位、未绑定面板跟随布局内首个file/agent工作区绑定一次；item4库分组标签已符合（工作区/全局）；设计文档3.3归属矩阵+6.2懒跟随+10节M4技术债
+- modified:
+  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/shared/types/freeWorkbench.ts`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/free/FreeMindmapPaneContent.tsx`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+
+### 13:35 | Codex
+
+- done: 思维导图解耦返修批次1：B1迁移数据销毁修复（rmdir非递归+(old)递增退避+COPYFILE_EXCL）；B2无来源导图降级为仅基于导图内容调整（loadContext空快照+run空快照context=undefined+vault文档缺失降级）；M1文档材料补relativePath/workspaceRoot+落库按工作区绑定判定source/platform；M2 modify sourcePane按host+会话键匹配排除休眠，不匹配降级快照+提示；M3 mindmap类别进reloadable白名单+文件编辑器订阅notes:changed非编辑态自动重载（lastSyncedRef区分编辑态/自写回声）；M6写盘补markWorkspaceSelfWrite抑制watcher回声；M7未绑定显式空数组；M8 vault激活竞态门槛（vaultReady）；M9文档清单fs-changed去抖刷新；M10移除mindmaps:add死契约；M11独立面板只收养无来源导图无则建空白；M4技术债记录入设计文档
+- modified:
+  - `src/main/noteManager.ts`
+  - `src/main/services/MindmapService.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/main/services/mindmapFileService.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/renderer/src/components/free/FreeMindmapPaneContent.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `src/renderer/src/components/StandaloneMindmapPanel.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+
 ### 13:30 | Codex
 
 - done: w6_api: 交付 markdown 内核运行时门面 markdown/api/（facadeTypes/editorFacade/markdownOffsetMap + 76 个行为实证测试），消费方迁移关键路径就绪
@@ -497,6 +1025,19 @@
 - lesson: apply_patch 相对路径按对话 cwd（主仓）解析而非 exec workdir：跨 worktree 作业必须始终用绝对路径，误落主仓文件用 .NET File.Delete 清理（Remove-Item 被策略拒）。Lexical 输入规则实证意外行为：块公式/裸链键入惰性不可达；脚注定义被引用抢先不可达；图片被链接 ) 键抢先不可达；- [ ] 交互为普通 bullet；行内公式 ^ 双重锚定整行才转换且 $ x$ 非对称可转。
 - unresolved: api/probe.test.ts textBetween lineBreak 失败属 w4/w6 在制品；输入规则 ENTER 的 triggerOnEnter 对 heading/quote/list 因正则要求尾随空白近乎死路径（需主控知悉是否要在 TipTap 侧保留此语义）
 
+### 13:12 | Codex
+
+- done: 面板最大化/还原常驻按钮落地(用户裁决常驻方案)：新增共享PaneMaximizeButton组件——常态center_focus_strong图标tooltip'最大化 Ctrl+Shift+M'，本面板最大化时翻转compress图标tooltip'还原 Esc'，onPointerDown stopPropagation防拖拽误触；五类面板header统一接入：通用PaneChromeHeader(空面板)、文件面板header右侧操作区、导图面板header、AI面板headerActions(WebviewCard)、Agent面板headerActions、网页面板headerActions(标签条右侧)；Esc/Ctrl+Shift+M/双击三条既有通道不动。CDP实证：3个面板按钮齐全，点击最大化maximizedPaneId正确置位，还原按钮翻转变体出现，点击还原后maximizedPaneId归零、按钮族恢复最大化态
+- context: 用户指出Zen最大化只有入口没有可见还原出口(纯鼠标用户死角)，经设计对齐后选定常驻按钮方案(否决hover显现与浮动提示条)
+- modified:
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+
+### 13:05 | Codex
+
+- done: 思维导图实现 spec 符合性审查完成：2 blocker（迁移B rm recursive销毁未搬移文件、无来源导图冷启动修改必失败）+4 major（文档材料source丢失、modify来源面板错配、文件标签页外部变更不刷新、双状态机分叉），报告落盘 docs/workbench/mindmap-spec-audit-report.md
+- added:
+  - `docs/workbench/mindmap-spec-audit-report.md`
+
 ### 13:01 | Codex
 
 - done: w4_asm 装配层交付：IR↔BlockNote 双向适配层 irBlockNote.ts（全部自定义 inline/块映射+mcLink/inlineCode 扩展件+assignBindingKeys+diffBnTopLevel）、headless 端到端 harness（五场景验收+lossy B 类+重复 id+适配层往返）、MarkdownEditor.tsx 生产装配骨架（w5 React spec 组合+250ms 防抖同步链+外部重载 replaceDocument+readonly 投影）。324 测试全绿，tsc/eslint 零错误零警告。inlineCode 裁定为原子 inline（字节精确+边界不合并）
@@ -509,6 +1050,19 @@
   - `src/renderer/src/components/workbench/markdown/harness/schemaParity.test.ts`
   - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
 - lesson(promoted): BlockNote 适配关键实证：1) inline 块 \n 折叠进 text 字符串而非 hardBreak 节点（initialContent 与程序化插入都是）；2) 默认 link 不支持自定义 propSchema，重名替换触发 tiptap 扩展冲突——行内链接需自定义类型名（mcLink）；3) 可选 prop 必须用 default:undefined+type 写法，默认 '' 会被回填进 JSON 破坏存在性语义（无标题链接误导出空 title 的实证 bug）；4) content:'table' 自定义块无法替换默认 table（initialContent 即报错），header 语义只能用原生 tableContent.headerRows 前缀计数；5) replaceDocument 正解是 transact+replaceWith(blockGroup)+setMeta addToHistory:false
+
+### 12:54 | Codex
+
+- done: 文件面板三项修复(CDP实证)：1)快速打开弹窗从窗口居中Modal改为锚定式弹层——store新增quickOpenAnchorRect,空态'打开文件'按钮传触发矩形,弹层水平居中于按钮贴下缘(+6px),键盘Ctrl+O无锚点时面板顶部居中,CDP实测锚点中心偏移0px顶部358=bottom352+6精确；2)侧栏自动收起失效根因修复——ResizeObserver effect依赖数组缺isInitialized导致根节点未渲染时观察者永不挂载(致命)、RO首次回调宏任务异步改为evaluate内同步getBoundingClientRect实测宽度、pendingDisposeTimers移globalThis防HMR跨代际取消失效、自动收起/恢复/回写链改用context路由活实例不再依赖注册表再查找(僵尸实例免疫),CDP实测双面板400px均正确自动收起+窄态手动展开被尊重；3)标签栏空白拖拽经CDP分析确认为最大化/单窗态禁用属正确语义,代码通道已通
+- context: 用户三连反馈:快速打开弹窗定位不对/标签栏空白不可拖/大窗手动展开侧栏后变小窗不自动收起;CDP实证诊断发现注册表只剩legacy的僵尸实例现场
+- modified:
+  - `src/renderer/src/components/free/file/FreeFilePaneContent.tsx;src/renderer/src/components/workbench/WorkbenchQuickOpenModal.tsx;src/renderer/src/components/workbench/WorkbenchEditor.tsx;src/renderer/src/store/workbenchStore.ts`
+- lesson(promoted): ResizeObserver首回调是宏任务异步:依赖元素几何的初始化求值链必须同步getBoundingClientRect实测,不能等RO投递;effect挂载观察者时若元素存在性受状态门控(未初始化渲染spinner),该状态必须入依赖数组否则观察者永不挂载。命令式store查询必须走context路由活实例(useWorkbenchPaneStoreApi)而非注册表再查找——注册表条目在HMR/StrictMode时序下可被摘除,再getOrCreate得到永不初始化的僵尸实例,本案自动收起全链静默失效即此根因
+
+### 12:50 | Codex
+
+- done: 思维导图解耦与独立面板实现完成：lint 0 error（14 存量 warning）、tsc node/web 双端通过、build 通过；对照设计文档第 9 节验收标准全量核对，legacy 迁移服务落盘目录随 MINDMAPS_DIR 常量自动切到 mindmaps/
+- lesson: 「迁移落盘目录」类需求改共享常量即可收敛多处写入点（legacyMigrationService/allocateMindmapFileName 共用 MINDMAPS_DIR），但要逐个 grep 确认没有硬编码第二处字面量路径
 
 ### 12:48 | Codex
 
@@ -540,6 +1094,15 @@
 - lesson(promoted): BlockNote 0.57 React 渲染机制实证：createReactBlockSpec 返回工厂函数而 createReactInlineContentSpec 直接返回 spec；render FC 的 contentRef 仅在 content inline/plain 时存在（类型层区分），styled inline 必须 ref={props.contentRef}；renderFrame 的 slotRef 是 content+children 挂载点；meta.hasPreview 的 sourceBlockWithPreview/sourceInlineContentWithPreview 扩展由编辑器默认注册（无需 spec 手动挂）；experimental_keyboard raw 声明保留在 spec.implementation 上，resolved keyboard 函数在 schema 装配期（addNodeAndExtensionsToSpec）落到 editor.schema.blockSpecs[t].implementation.keyboard；undefined-default props 未提供时 BN json 完全省略该键
 - unresolved: 灯箱/右键菜单/双击公式编辑/wikiLink 点击打开等交互属 w6 波次（data 钩子已留）；pendingBar 按钮派发 mc:pending-insert-confirm/cancel CustomEvent 待 w6 接线
 
+### 12:46 | Codex
+
+- done: 实现思维导图解耦与独立面板（阶段5-6收尾）：free mindmap 面板全链路（FreeMindmapPaneContent vault owner引用计数+MindmapWorkspace共享内芯+选区插入流+库列表重绑/解绑）、伴读加入导图free路由、hasMindmap防回归修复（查全局库替代恒空的conversation.mindmaps）、文档变体导图列表防空白、死链清理（notes:standalone/mindmaps:import-legacy/workbenchTrashImpact）、迁移B正则转义修复、mindmaps顶层目录图标
+- added:
+  - `src/renderer/src/components/free/FreeMindmapPaneContent.tsx`
+- modified:
+  - `src/main/ipcHandlers.ts src/main/noteManager.ts src/main/webviewManager.ts src/main/services/mindmapLibraryService.ts src/main/services/mindmapFileService.ts src/preload/index.ts src/renderer/src/components/MindmapWorkspace.tsx src/renderer/src/components/ConversationMindmapPanel.tsx src/renderer/src/components/CustomContextMenu.tsx src/renderer/src/components/free/FreeCompanionMenu.tsx src/renderer/src/components/free/FreePaneHost.tsx src/renderer/src/components/workbench/WorkbenchFileTree.tsx src/shared/utils/mindmapFile.ts`
+- lesson(promoted): apply_patch 的 Add File 每个内容行必须加 + 前缀（空行用单独 +），否则报 invalid hunk；PowerShell 管道/内联 python -c 处理含中文与引号的脚本极易失败，临时补丁脚本也用 apply_patch 写盘再执行最稳
+
 ### 12:34 | Codex
 
 - done: w2_ser: markdown IR 解析器+序列化器（irTypes/irParse/irSerialize）与三组 vitest 测试，236/236 通过，corpus 重组与 Lexical 实证全量重导出逐字一致
@@ -570,6 +1133,69 @@
   - `src/renderer/src/components/workbench/markdown/core/envelope.ts;src/renderer/src/components/workbench/markdown/core/fidelityEngine.ts;src/renderer/src/components/workbench/markdown/core/fidelity.test.ts`
 - lesson(promoted): apply_patch 传入 \\uFEFF 会被 JSON 解码成字面 BOM 字符（结果正确但不可读），要转义形态用 String.fromCharCode(0xfeff) 最稳；PowerShell 数组 Set-Content -NoNewline 会把整个文件单行化——绝不用 shell 重定向改代码文件
 
+### 11:47 | Codex
+
+- done: 阶段4完成：.mindmap.md原生渲染——getFileCategory识别、写管线分流（mindmapSaveHandler+拒写兜底+isDirty恒false）、WorkbenchMindmapFileEditor画布组件、workbench:mindmap-save就地保存IPC（保存即收养）、文件树删除确认移除导图警示；主/渲染两侧tsc全部通过
+- added:
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
+  - `src/main/services/mindmapFileService.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/shared/types/workbench.ts`
+  - `src/shared/types/notes.ts`
+  - `src/main/services/mindmapLibraryService.ts`
+
+### 11:43 | Codex
+
+- done: 文件面板header三项优化：1)标题显示当前工作区名称(workspaceName)，仅未打开工作区时显示'文件工作区'；2)未打开工作区状态下隐藏侧栏折叠按钮与标签插槽分隔线(空态header只剩图标+标题+关闭按钮)；3)标签栏空白区域开放pane拖拽——移除插槽整区data-no-pane-drag豁免，改为onPointerDown前置过滤[data-workbench-tab-path]pill区域(其原生HTML5拖拽重排与pane手势冲突需豁免)，空白区/标签间空隙均可拖拽移动面板，双击空白最大化同样放行
+- decision: 标签pill豁免用专属data-workbench-tab-path钩子而非恢复data-no-pane-drag：豁免粒度精确到pill本体，空白区保持可拖拽，与web标签条(空白区flex-1天然可拖)行为对齐
+- modified:
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+
+### 11:38 | Codex
+
+- done: 文件面板窄宽度自动收起侧栏：ResizeObserver监听面板容器宽度，低于540px阈值(FREE_FILE_SIDEBAR_AUTO_COLLAPSE_WIDTH)自动收起侧栏；窄态下用户手动展开则尊重用户操作不再自动收起，拉宽重置手动意图；若侧栏是被宽度自动收起的(非用户手动关闭)拉宽时自动还原展开保持往返连续性，用户手动关闭的永不自动展开；初始化preset恢复toggle标记为程序化开合避免误记手动意图，恢复结束统一重新求值收敛时序竞态
+- decision: 只自动收起不强迫展开：窄态是用户可调节的临时状态，自动收起让位编辑区；拉宽自动还原仅限自动收起的情形，手动关闭的侧栏尊重用户意愿；档位跨界才重判，档内resize不重判保持稳定
+- modified:
+  - `src/renderer/src/components/free/file/FreeFilePaneContent.tsx;src/renderer/src/components/free/freePaneConstants.ts`
+- lesson(promoted): 程序化状态变更与用户操作共用同一action时，意图识别用同步flag时窗(zustand set同步派发订阅,try/finally包裹可靠)区分;ResizeObserver驱动档位状态机只在跨界时重判,避免档内抖动反复对抗用户操作
+
+### 11:37 | Codex
+
+- done: 导图解耦阶段1-3完成：数据层（frontmatter platform+roundtrip、MINDMAPS_DIR改mindmaps、递归扫描、逐目录watcher、迁移B）、迁移A幂等清扫、IPC契约改造（mindmap-library族、update/delete按id寻址、start加target）、移除级联删除与mindmap-impact
+- added:
+  - `src/main/services/mindmapLibraryService.ts`
+- modified:
+  - `src/shared/utils/mindmapFile.ts`
+  - `src/shared/types/notes.ts`
+  - `src/main/services/mindmapFileService.ts`
+  - `src/main/noteManager.ts`
+  - `src/main/services/MindmapService.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+- lesson: apply_patch 的 Update File 若上下文匹配异常可能截断文件造成不可恢复损坏：notes.ts 被截到 218 行丢失一半类型。教训：patch 后立即 tsc 验证，损坏时用 git checkout 恢复再分批重打
+
+### 11:33 | Codex
+
+- done: 自由多面板模式：AI 面板顶栏去掉新建对话按钮；所有面板关闭按钮放大（w-7/15px -> w-8/18px）
+- context: 用户反馈：多面板模式下 WebAI 面板不需要新建对话按钮；面板关闭按钮太小
+- modified:
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+
+### 11:29 | Codex
+
+- done: 自由工作台三项UI修正：1)底部弹层定位bug修复——WorkbenchFooterPopover横向位置从硬编码视口左缘(left:4px)改为跟随触发器所在文件树底部栏(data-filetree-footer)的实际左缘，多面板并存时vault切换/Git/工作区设置三个弹层不再错投到第一个面板，legacy三栏布局行为零变化；2)顶部胶囊布局缩略图去除鼠标联动高亮(hoveredPaneId)，改为纯静态展示；3)统一发送栏勾选项条件显隐——预设菜单的勾选行仅在布局内网页AI面板>=2时出现(与FreeUnifiedBar显隐契约一致)，新建布局表单移除同款勾选(新布局槽位初始全为空面板该选项无意义)，新预设沿用当前unifiedBarVisible状态
+- context: 用户截图反馈：第二个文件面板点击底部管理功能弹层出现在第一个工作区面板内；经对齐确认非状态泄漏(pane store本身隔离)而是纯定位bug
+- decision: 历史工作区列表保持全局共享不动(用户确认A2)，仅修定位bug；缩略图仅去顶部胶囊联动高亮，布局管理浮层的双向联动保留
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFooterPopover.tsx;src/renderer/src/components/workbench/WorkbenchFileTree.tsx;src/renderer/src/components/free/FreeTopPill.tsx`
+- lesson(promoted): position:fixed浮层若按'侧栏=视口最左列'的legacy布局假设硬编码视口相对坐标，多面板并存时必然错投到第一个面板——定位基准必须沿触发器DOM链路取实际容器边缘(本项目用data-filetree-footer钩子)，同类缺陷要审计共享同一基座的全部弹层
+
 ### 11:22 | Codex
 
 - done: 建立 tiptap 迁移 worktree(codex/tiptap-migration)，安装 BlockNote 0.57 + TipTap 3.35 依赖，复制验收语料
@@ -577,6 +1203,14 @@
 - added:
   - `D:/Project/MultiChat-desk-tiptap(worktree)`
   - `scratch/markdown-inventory 语料副本`
+
+### 11:10 | Codex
+
+- done: 统一主页顶栏模式切换控件在工作台/非工作台模式下的左 padding 与间距，修复设置/历史按钮位置跳变；保留知识库空间不足时仅藏文字契约
+- context: 用户验收通过，禁止再以该模式切换顶栏跳动为由做额外 UI 验收。
+- modified:
+  - `src/renderer/src/components/Layout.tsx`
+- lesson(promoted): 主页顶栏稳定布局必须统一跨模式的左 padding/gap，并用 useLayoutEffect 在切换首帧前完成宽度阈值测量；工作台仅允许因空间不足隐藏设置/历史文字，不能改变模式分段控件的尺寸或位置。
 
 ### 11:06 | Codex
 
@@ -3997,6 +4631,85 @@
   - `src/renderer/src/components/workbench/agent/ToolFallback.tsx`
 - lesson(promoted): React 18 下组件可选 ref prop 类型应声明为 Ref<T>（而非 RefObject<T | null>），与 StrictNullChecks 兼容；JSX 注释 {/* ... */} 不能直接放在 createPortal(arg1, arg2) 的非标签位置
 
+### 13:09 | Antigravity
+
+- done: 完成工作台与 Agent 侧栏 UI 体系审计重构：清理 5 个零引用死组件，抽取 FormControls/WorkbenchPreviewChrome/WorkbenchSelectionMenu/formatFileSize，统一 DESIGN.md 字体阶梯、AppIcon 尺寸、Modal 弹窗壳、z-index 层级、暗色模式与 Tailwind v3 有效类名（不改变 UI 布局与元素顺序）
+- decision: 保留现有布局、组件顺序与视觉结构，只收敛重复 UI 壳与规范偏移；Tailwind v3 无 animate-in/shadow-xs/py-0.2/w-6.5/h-18 等类名，统一替换为 tailwind.config.js 与 DESIGN.md 约定 token
+- added:
+  - `src/renderer/src/components/ui/FormControls.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchPreviewChrome.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSelectionMenu.tsx`
+  - `src/renderer/src/utils/formatBytes.ts`
+- modified:
+  - `DESIGN.md`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+  - `src/renderer/src/components/ui/Modal.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAnnotationPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDocxCard.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDocxPreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDraggableBlockPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDropDown.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEquationEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEquationNode.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFindReplaceBar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFloatingToolbarPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFooterPopover.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlAnnotationPreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlColorPicker.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlEditLeaveDialog.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlEditToolbar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlVisualEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchImageNode.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchImagePreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchLinkHoverPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMarginNotes.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapPanel.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchPdfPreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchPdfViewer.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSearch.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSelectionMenuPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSendToAiButton.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSourceToolbar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchStatusPill.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTableActionMenuPlugin.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTitleBar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTocRail.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchToolbar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchUrlInputPopover.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchVaultPopover.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentAuthDialog.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentContextMeter.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentModelPicker.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentPopover.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentProviderSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentSettingsDialog.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentSkillsSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/ApprovalCard.tsx`
+  - `src/renderer/src/components/workbench/agent/AttachmentChips.tsx`
+  - `src/renderer/src/components/workbench/agent/ChangedFilesCard.tsx`
+  - `src/renderer/src/components/workbench/agent/MarkdownRenderer.tsx`
+  - `src/renderer/src/components/workbench/agent/ThinkingBlock.tsx`
+  - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
+  - `src/renderer/src/components/workbench/agent/WorkPhaseBlock.tsx`
+- removed:
+  - `src/renderer/src/components/workbench/agent/AgentThinkingPicker.tsx`
+  - `src/renderer/src/components/workbench/agent/BashToolUI.tsx`
+  - `src/renderer/src/components/workbench/agent/EditToolUI.tsx`
+  - `src/renderer/src/components/workbench/agent/ReadToolUI.tsx`
+  - `src/renderer/src/components/workbench/agent/ToolFallback.tsx`
+- lesson: React 18 下组件可选 ref prop 类型应声明为 Ref<T>（而非 RefObject<T | null>），与 StrictNullChecks 兼容；JSX 注释 {/* ... */} 不能直接放在 createPortal(arg1, arg2) 的非标签位置
+
 ### 12:47 | Codex
 
 - done: 提交当前工作区改动：按功能拆 5 个 commit（HTML 预览缩放、重命名/外部变更 URL 同步、Git 右键撤回/删除/忽略菜单、快捷窗口模态失焦保护、记忆文档）
@@ -5335,6 +6048,24 @@
 - lesson: Pi extension refreshModels 的返回值不是直接进 getModels，而是经 composer 的 applyExtension 投影后作为 extension.models 生效；同时必须 publish({persist}) 才能把目录写进 models-store.json 供离线阶段复用。anthropic-messages API 的 baseUrl 必须是不含 /v1 的网关根地址，Anthropic SDK 会自己拼 /v1/messages，带 /v1 会变成 /v1/v1/messages 404。magpie 网关 /v1/models 每条记录用 native_endpoints 标出原生协议，映射规则：/v1/messages→anthropic-messages、/v1/responses→openai-responses、其他→openai-completions；reasoning_levels 可精确转成 thinkingLevelMap（不支持的档位置 null，pi 自动 clamp），'none' 要映射到 off。
 - unresolved: trae-cn 部分模型上游本身报 502/429 是网关侧配额/路由问题，不是本项目模型目录问题
 
+### 11:22 | Codex
+
+- done: 按 impeccable skill 的 document 模式生成 DESIGN.md(frontmatter token + 8 canonical section),AGENTS.md 的 UI 设计规范小节收敛为一行指针做渐进式披露
+- decision: DESIGN.md 用 impeccable 官方 spec(YAML frontmatter + 固定 8 节顺序);AGENTS.md 不再承载具体 token 表,只声明'涉及前端 UI 时读 DESIGN.md'
+- added:
+  - `DESIGN.md`
+- modified:
+  - `AGENTS.md`
+
+### 11:15 | Codex
+
+- done: 全量收敛任意字号:text-[Npx] 119处批量映射到 tiny/caption/label/body/body-lg/title/title-lg,37文件;AppIcon 上 size 冗余的 text-[Npx] 类删除而非换名;顺手修 ConversationMindmapPanel 4处 buttonclassName 拼写错误导致样式从未生效的存量 bug
+- decision: text-[17-20px] 是 AppIcon 冗余类,size prop 已控尺寸,删除比换 text-title 名更正;text-[0.9em] 是 inline code 相对单位合法保留;text-[#hex] 是颜色值误报不动
+- modified:
+  - `37个 tsx 文件(components/、components/workbench/、pages/)含全部 text-[Npx] 处`
+  - `ConversationMindmapPanel.tsx buttonClassName 修复`
+- unresolved: text-xs/sm/base/lg 原生 Tailwind 刻度(66文件)未迁,合法但非语义 token,继续渐进收敛
+
 ### 11:11 | codex
 
 - done: 认证进行中的供应商卡片增加可点击入口，关闭认证弹窗后可重新打开同一操作
@@ -5353,6 +6084,13 @@
   - `docs/agent-provider-model-context-design.md`
   - `.memory/KNOWLEDGE.md`
   - `SESSION_LOG.md`
+
+### 11:10 | Codex
+
+- done: 将设计 token 规范与统一 Modal 用法写入 AGENTS.md 的 UI 设计规范小节,完成遗漏检查(剩余 z-[90-130] 与 text-[10/11px] 均为合规特例,不需收敛)
+- decision: z-[90]/[95]/[110]/[120]/[130] 及 ConversationMindmapPanel 内嵌 modal 属合规特例(需压在 modal 之上或有自定义焦点圈),不纳入统一 token;WorkspaceSettings 内 text-[10/11px] 即 tiny/caption 语义,合法保留
+- modified:
+  - `AGENTS.md`
 
 ### 11:06 | codex
 
@@ -5386,6 +6124,24 @@
 - removed:
   - `src/renderer/src/components/workbench/agent/AgentSettingsModal.tsx`
 - lesson(promoted): Pi 的 getContextUsage() 在 compaction 后返回 tokens/percent 为 null，UI 必须区分未知与 0；registerProvider 的可用性刷新是异步的，init 里要 await refresh 才能让首个快照正确
+
+### 11:03 | Codex
+
+- done: 建立设计 token 体系(fontSize/zIndex),新建统一 ui/Modal 组件并迁移全部 6 个对话框,ConfirmModal 字体收敛、WorkbenchWorkspaceSettings 升一档
+- decision: 字号 token 以已认可区域 SettingsDrawer 的 text-sm(14px)为 body 基准,新增 tiny/caption/label/body/body-lg/title/title-lg;图标保留 19px(FileTree 认可值);Modal 分 solid/glass 两变体覆盖现有两类弹窗
+- added:
+  - `src/renderer/src/components/ui/Modal.tsx`
+- modified:
+  - `tailwind.config.js`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/ConfirmModal.tsx`
+  - `src/renderer/src/components/ImportCacheConfirmModal.tsx`
+  - `src/renderer/src/components/RenameModal.tsx`
+  - `src/renderer/src/components/ModelOrderModal.tsx`
+  - `src/renderer/src/components/ProductModeOrderModal.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlEditLeaveDialog.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
+- unresolved: 其余组件任意字号/图标 size 渐进收敛,未全局替换;ConversationMindmapPanel/NoteCaptureModal/CliAgentHint 等定制浮层未迁 Modal;dark 色板未纳入本次
 
 ### 10:59 | Codex
 
@@ -5421,6 +6177,26 @@
 - modified:
   - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
 
+### 10:28 | Codex
+
+- done: 双开 AI 侧边栏时主栏'再开一个'按钮高亮，与快捷窗口 toggle 行为对齐
+- context: 用户要求双开时主侧边栏按钮显示激活态
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+
+### 10:27 | Codex
+
+- done: 修正左侧工作区栏展开按钮尺寸：WorkbenchEditor/WorkbenchToolbar/WorkbenchSourceToolbar 中 left_panel_open 从 16 改为 20；回退右侧 AI 栏图标误调
+- context: 用户要求调大左侧工作区栏展开图标，之前误改右侧 AI 栏
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx;src/renderer/src/components/workbench/WorkbenchToolbar.tsx;src/renderer/src/components/workbench/WorkbenchSourceToolbar.tsx;src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+
+### 10:26 | Codex
+
+- done: 主侧边栏'再开一个'图标从 20 调到 22
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+
 ### 10:24 | codex
 
 - done: 补充开发文档：核对 login 持久化路径与 models.json 刷新语义，修正设置抽屉现状与改动文件清单
@@ -5428,6 +6204,13 @@
 - decision: 自定义 provider 必须写 models.json 再 refresh；registerProvider 仅内存，不能作为持久化手段；设置抽屉已有入口应替换而非新增
 - modified:
   - `docs/agent-provider-model-context-design.md`
+
+### 10:24 | Codex
+
+- done: 调整 AI 侧边栏头部按钮：第二栏关闭改 X 图标，主栏'再开一个'改用更粗的 view_column_2 图标与其他 header 按钮对齐
+- context: 用户反馈第二栏关闭按钮应为叉，主栏打开按钮视觉偏小需与编辑栏图标一致
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
 
 ### 10:23 | codex
 
@@ -5441,12 +6224,38 @@
 - lesson: Pi 的 getContextUsage() 在 compaction 后可能返回 tokens:null，UI 必须区分未知与 0；context 占用用 usage.totalTokens，不要自行用 input+output 重算
 - unresolved: 方案尚未实施；自定义端点写入 models.json 列为第二阶段
 
+### 10:17 | Codex
+
+- done: 修复工作台空状态(未打开文档)下左栏收起后无展开入口的交互bug：在空状态页左上角补充与工具栏一致的'展开侧边栏'悬浮按钮，仅在 isLeftCollapsed 时显示
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+- lesson: WorkbenchEditor 在无活动文档时提前 return，导致 WorkbenchToolbar/SourceToolbar 中的展开侧边栏按钮不渲染；涉及多种渲染分支的组件中，布局恢复入口需在每个分支独立可用
+
+### 10:16 | Codex
+
+- done: 修正工作台顶部按钮语义：窗口顶栏按钮负责关闭整个 AI 侧边栏（含第二栏），侧边栏内部按钮负责再开一个；双栏时最大宽度翻倍
+- context: 用户反馈顶部按钮无法关闭侧边栏，且双栏需要更大宽度
+- decision: 顶栏按钮聚合控制两个 AI 栏的开关；getRightPaneMaxWidth 在 isAiSidebar2Open 时 tierMax*2，仍受窗口剩余空间约束
+- modified:
+  - `src/renderer/src/components/Layout.tsx;src/renderer/src/store/workbenchStore.ts`
+
 ### 10:15 | Codex
 
 - done: 设置抽屉新增'本地 Agent'入口，打开 AgentSettingsModal 集中管理：模型凭证、权限模式(default/auto/bypass)、全局 Skills 目录勾选+自定义路径、命令放行名单；弹窗改为可滚动 max-h-85vh
 - modified:
   - `src/renderer/src/components/SettingsDrawer.tsx`
   - `src/renderer/src/components/workbench/agent/AgentSettingsModal.tsx`
+
+### 10:11 | Codex
+
+- done: 工作台 AI 侧边栏支持双实例：顶部按钮改为再开一个侧边栏，支持在 A 栏选中内容右键到 B 栏提问
+- context: 用户要求把工作台 AI 侧边栏顶部按钮从收起改为再打开一个侧边栏，复用现有组件，实现跨栏选中提问
+- decision: 复用 WorkbenchAiSidebar 为实例化组件，用 wcId 注册表识别来源，通过 target 字段路由 insert-prompt 到指定栏
+- added:
+  - `无`
+- modified:
+  - `src/main/webviewManager.ts;src/preload/index.ts;src/renderer/src/components/Layout.tsx;src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx;src/renderer/src/components/workbench/workbenchAiEvents.ts;src/renderer/src/pages/MainPage.tsx;src/renderer/src/pages/QuickPage.tsx;src/renderer/src/pages/WorkbenchPage.tsx;src/renderer/src/store/workbenchStore.ts`
+- unresolved: 需在 pnpm run dev 中实际验证双栏并排、跨栏右键提问、关闭第二栏
 
 ### 10:03 | Codex
 
@@ -5512,102 +6321,6 @@
   - `package-lock.json`
 - lesson(promoted): pnpm install 迁移 npm 生成的 node_modules 前必须先关闭正在运行的 Electron dev 实例，否则重命名 node_modules/electron 会报 EPERM
 - unresolved: Agent 侧边栏与工作台的合并后 UI 交互仍需在桌面窗口中手动走查
-
-### 11:22 | Codex
-
-- done: 按 impeccable skill 的 document 模式生成 DESIGN.md(frontmatter token + 8 canonical section),AGENTS.md 的 UI 设计规范小节收敛为一行指针做渐进式披露
-- decision: DESIGN.md 用 impeccable 官方 spec(YAML frontmatter + 固定 8 节顺序);AGENTS.md 不再承载具体 token 表,只声明'涉及前端 UI 时读 DESIGN.md'
-- added:
-  - `DESIGN.md`
-- modified:
-  - `AGENTS.md`
-
-### 11:15 | Codex
-
-- done: 全量收敛任意字号:text-[Npx] 119处批量映射到 tiny/caption/label/body/body-lg/title/title-lg,37文件;AppIcon 上 size 冗余的 text-[Npx] 类删除而非换名;顺手修 ConversationMindmapPanel 4处 buttonclassName 拼写错误导致样式从未生效的存量 bug
-- decision: text-[17-20px] 是 AppIcon 冗余类,size prop 已控尺寸,删除比换 text-title 名更正;text-[0.9em] 是 inline code 相对单位合法保留;text-[#hex] 是颜色值误报不动
-- modified:
-  - `37个 tsx 文件(components/、components/workbench/、pages/)含全部 text-[Npx] 处`
-  - `ConversationMindmapPanel.tsx buttonClassName 修复`
-- unresolved: text-xs/sm/base/lg 原生 Tailwind 刻度(66文件)未迁,合法但非语义 token,继续渐进收敛
-
-### 11:10 | Codex
-
-- done: 将设计 token 规范与统一 Modal 用法写入 AGENTS.md 的 UI 设计规范小节,完成遗漏检查(剩余 z-[90-130] 与 text-[10/11px] 均为合规特例,不需收敛)
-- decision: z-[90]/[95]/[110]/[120]/[130] 及 ConversationMindmapPanel 内嵌 modal 属合规特例(需压在 modal 之上或有自定义焦点圈),不纳入统一 token;WorkspaceSettings 内 text-[10/11px] 即 tiny/caption 语义,合法保留
-- modified:
-  - `AGENTS.md`
-
-### 11:03 | Codex
-
-- done: 建立设计 token 体系(fontSize/zIndex),新建统一 ui/Modal 组件并迁移全部 6 个对话框,ConfirmModal 字体收敛、WorkbenchWorkspaceSettings 升一档
-- decision: 字号 token 以已认可区域 SettingsDrawer 的 text-sm(14px)为 body 基准,新增 tiny/caption/label/body/body-lg/title/title-lg;图标保留 19px(FileTree 认可值);Modal 分 solid/glass 两变体覆盖现有两类弹窗
-- added:
-  - `src/renderer/src/components/ui/Modal.tsx`
-- modified:
-  - `tailwind.config.js`
-  - `src/renderer/src/assets/index.css`
-  - `src/renderer/src/components/ConfirmModal.tsx`
-  - `src/renderer/src/components/ImportCacheConfirmModal.tsx`
-  - `src/renderer/src/components/RenameModal.tsx`
-  - `src/renderer/src/components/ModelOrderModal.tsx`
-  - `src/renderer/src/components/ProductModeOrderModal.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchHtmlEditLeaveDialog.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-- unresolved: 其余组件任意字号/图标 size 渐进收敛,未全局替换;ConversationMindmapPanel/NoteCaptureModal/CliAgentHint 等定制浮层未迁 Modal;dark 色板未纳入本次
-
-### 10:28 | Codex
-
-- done: 双开 AI 侧边栏时主栏'再开一个'按钮高亮，与快捷窗口 toggle 行为对齐
-- context: 用户要求双开时主侧边栏按钮显示激活态
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
-
-### 10:27 | Codex
-
-- done: 修正左侧工作区栏展开按钮尺寸：WorkbenchEditor/WorkbenchToolbar/WorkbenchSourceToolbar 中 left_panel_open 从 16 改为 20；回退右侧 AI 栏图标误调
-- context: 用户要求调大左侧工作区栏展开图标，之前误改右侧 AI 栏
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx;src/renderer/src/components/workbench/WorkbenchToolbar.tsx;src/renderer/src/components/workbench/WorkbenchSourceToolbar.tsx;src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
-
-### 10:26 | Codex
-
-- done: 主侧边栏'再开一个'图标从 20 调到 22
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
-
-### 10:24 | Codex
-
-- done: 调整 AI 侧边栏头部按钮：第二栏关闭改 X 图标，主栏'再开一个'改用更粗的 view_column_2 图标与其他 header 按钮对齐
-- context: 用户反馈第二栏关闭按钮应为叉，主栏打开按钮视觉偏小需与编辑栏图标一致
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
-
-### 10:17 | Codex
-
-- done: 修复工作台空状态(未打开文档)下左栏收起后无展开入口的交互bug：在空状态页左上角补充与工具栏一致的'展开侧边栏'悬浮按钮，仅在 isLeftCollapsed 时显示
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-- lesson: WorkbenchEditor 在无活动文档时提前 return，导致 WorkbenchToolbar/SourceToolbar 中的展开侧边栏按钮不渲染；涉及多种渲染分支的组件中，布局恢复入口需在每个分支独立可用
-
-### 10:16 | Codex
-
-- done: 修正工作台顶部按钮语义：窗口顶栏按钮负责关闭整个 AI 侧边栏（含第二栏），侧边栏内部按钮负责再开一个；双栏时最大宽度翻倍
-- context: 用户反馈顶部按钮无法关闭侧边栏，且双栏需要更大宽度
-- decision: 顶栏按钮聚合控制两个 AI 栏的开关；getRightPaneMaxWidth 在 isAiSidebar2Open 时 tierMax*2，仍受窗口剩余空间约束
-- modified:
-  - `src/renderer/src/components/Layout.tsx;src/renderer/src/store/workbenchStore.ts`
-
-### 10:11 | Codex
-
-- done: 工作台 AI 侧边栏支持双实例：顶部按钮改为再开一个侧边栏，支持在 A 栏选中内容右键到 B 栏提问
-- context: 用户要求把工作台 AI 侧边栏顶部按钮从收起改为再打开一个侧边栏，复用现有组件，实现跨栏选中提问
-- decision: 复用 WorkbenchAiSidebar 为实例化组件，用 wcId 注册表识别来源，通过 target 字段路由 insert-prompt 到指定栏
-- added:
-  - `无`
-- modified:
-  - `src/main/webviewManager.ts;src/preload/index.ts;src/renderer/src/components/Layout.tsx;src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx;src/renderer/src/components/workbench/workbenchAiEvents.ts;src/renderer/src/pages/MainPage.tsx;src/renderer/src/pages/QuickPage.tsx;src/renderer/src/pages/WorkbenchPage.tsx;src/renderer/src/store/workbenchStore.ts`
-- unresolved: 需在 pnpm run dev 中实际验证双栏并排、跨栏右键提问、关闭第二栏
 
 ### 09:36 | Codex
 
@@ -5689,4 +6402,3 @@
   - `package.json`
   - `package-lock.json`
 - lesson(promoted): When building with electron-vite CommonJS output, pure ESM packages must be loaded using dynamic import with Function constructor to prevent compiler converting import() to require()
-

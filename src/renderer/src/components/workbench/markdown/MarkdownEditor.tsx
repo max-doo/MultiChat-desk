@@ -24,9 +24,11 @@ import { BlockNoteEditor, BlockNoteSchema, blockToNode, defaultBlockSpecs, defau
 import { zh } from '@blocknote/core/locales'
 import {
   MarkdownUxPluginSet,
+  MarkdownSideMenuController,
   createMarkdownPasteHandler,
   footnoteStatusExtension,
   markdownCodeHighlightExtension,
+  markdownHeadingFoldExtension,
   markdownInputRulesExtension,
   MC_ANNOTATION_INTENT_EVENT,
   type HeadingFoldAdapterInternal,
@@ -251,7 +253,8 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
       _tiptapOptions: {
         // 代码高亮 + 脚注状态投影均为 Decoration 通道（冻结修复实证结论：
         // 编辑器内 DOM 的视图态投影必须走 PM 自身渲染，禁止 update/onChange 链路 setAttribute）
-        extensions: [markdownCodeHighlightExtension, footnoteStatusExtension, markdownInputRulesExtension, createAnnotationExtension()]
+        // F-1：标题折叠投影同通道（headingFoldPmPlugin——meta 投影 + docChanged 重建）
+        extensions: [markdownCodeHighlightExtension, footnoteStatusExtension, markdownInputRulesExtension, markdownHeadingFoldExtension, createAnnotationExtension()]
       } as never
     } as never,
     [activeFilePath]
@@ -495,14 +498,18 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
         formattingToolbar={false}
         // slash 菜单走 w7 中文化定制（MarkdownUxPluginSet 内 MarkdownSlashMenu），默认实现关闭
         slashMenu={false}
-        // 侧菜单启用 BN 默认（拖拽手柄 + 加号菜单），中文文案经 zh dictionary
-        sideMenu={true}
+        // 侧菜单：0.57 的 BN 默认 UI 依赖外部皮肤（ComponentsContext，@blocknote/mantine），
+        // 未提供时此布尔开关实际无效且默认组件渲染即崩溃——项目不引皮肤包，
+        // 侧菜单由 MarkdownSideMenuController 以原生 Controller + 自定义两按钮组件承载
+        // （拖拽手柄 + `+` 菜单，对齐原版 WorkbenchDraggableBlockPlugin 形态）
+        sideMenu={false}
         linkToolbar={false}
         filePanel={false}
         tableHandles={false}
         emojiPicker={false}
         comments={false}
       >
+        <MarkdownSideMenuController />
         <MarkdownUxPluginSet
           pasteContext={getPasteContext}
           anchorElem={anchorElem}

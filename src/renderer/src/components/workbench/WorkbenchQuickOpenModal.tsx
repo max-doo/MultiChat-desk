@@ -1,27 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { flattenSortedFiles, useWorkbenchStore } from '../../store/workbenchStore'
 import type { WorkbenchFileNode } from '../../../../shared/types/workbench'
-import Modal from '../ui/Modal'
 import { AppIcon } from '../icons/AppIcon'
 import { WorkbenchDocumentIcon } from './FileTypeIcon'
 import { filterWorkspaceFiles } from './workbenchWikiLinks'
+import { useFilePaneId } from '../../store/workbenchPaneContext'
+
+/** 弹层固定宽度（px）：与触发按钮宽度无关，宽列表便于扫读路径 */
+const QUICK_OPEN_WIDTH = 380
 
 function getParentRelativeDir(relativePath: string): string {
   const idx = relativePath.lastIndexOf('/')
   return idx === -1 ? '根目录' : relativePath.slice(0, idx)
 }
 
-export default function WorkbenchQuickOpenModal(): JSX.Element {
+export default function WorkbenchQuickOpenModal(): JSX.Element | null {
   const isQuickOpenOpen = useWorkbenchStore((s) => s.isQuickOpenOpen)
   const setQuickOpenOpen = useWorkbenchStore((s) => s.setQuickOpenOpen)
+  const anchorRect = useWorkbenchStore((s) => s.quickOpenAnchorRect)
   const fileTree = useWorkbenchStore((s) => s.fileTree)
   const fileSort = useWorkbenchStore((s) => s.fileSort)
   const openTabs = useWorkbenchStore((s) => s.openTabs)
   const openFile = useWorkbenchStore((s) => s.openFile)
   const createUntitledNote = useWorkbenchStore((s) => s.createUntitledNote)
+  const filePaneId = useFilePaneId()
 
   const inputRef = useRef<HTMLInputElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
+  const panelRef = useRef<HTMLDivElement | null>(null)
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
 
@@ -54,19 +61,64 @@ export default function WorkbenchQuickOpenModal(): JSX.Element {
     item?.scrollIntoView({ block: 'nearest' })
   }, [isQuickOpenOpen, selectedIndex])
 
+  // 弹层式关闭行为：Esc 与外部点击（原 Modal 居中弹窗同款语义）
+  useEffect(() => {
+    if (!isQuickOpenOpen) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      setQuickOpenOpen(false)
+    }
+    const onPointerDown = (event: MouseEvent): void => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (panelRef.current?.contains(target)) return
+      setQuickOpenOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    document.addEventListener('mousedown', onPointerDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('mousedown', onPointerDown)
+    }
+  }, [isQuickOpenOpen, setQuickOpenOpen])
+
   const handleOpenSelected = (file: WorkbenchFileNode | undefined) => {
     if (!file) return
     setQuickOpenOpen(false)
     void openFile(file.path, { forcePermanent: true })
   }
 
+  if (!isQuickOpenOpen) return null
+
+  // 定位（用户需求 2026-11-29）：弹层靠近触发来源而不是窗口居中——
+  // 鼠标点击触发：水平居中于触发按钮、贴按钮下缘；
+  // 键盘触发（无锚点）：面板内容区顶部居中（legacy 工作台退化为视口顶部居中）。
+  let posLeft: number
+  let posTop: number
+  if (anchorRect) {
+    posLeft = anchorRect.left + anchorRect.width / 2 - QUICK_OPEN_WIDTH / 2
+    posTop = anchorRect.bottom + 6
+  } else {
+    const host = filePaneId
+      ? document.querySelector(`[data-free-pane="${filePaneId}"]`)
+      : null
+    const hostRect = host?.getBoundingClientRect()
+    const centerX = hostRect ? hostRect.left + hostRect.width / 2 : window.innerWidth / 2
+    posLeft = centerX - QUICK_OPEN_WIDTH / 2
+    posTop = (hostRect ? hostRect.top : 0) + 46
+  }
+  posLeft = Math.max(8, Math.min(posLeft, window.innerWidth - QUICK_OPEN_WIDTH - 8))
+
   return (
-    <Modal
-      open={isQuickOpenOpen}
-      onClose={() => setQuickOpenOpen(false)}
-      size="md"
-      variant="glass"
-    >
+    createPortal(
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-label="快速打开文件"
+        style={{ left: posLeft, top: posTop, width: QUICK_OPEN_WIDTH }}
+        className="fixed z-modal flex flex-col overflow-hidden liquid-glass-modal rounded-2xl context-menu-animate"
+      >
       <div className="p-2.5 border-b border-black/5 dark:border-white/10">
         <div className="h-9 px-3 rounded-lg border border-black/10 dark:border-white/10 bg-white/75 dark:bg-gray-900/70 flex items-center gap-2 focus-within:border-primary/50">
           <AppIcon name="search" size={16} className="text-text-secondary shrink-0" />
@@ -162,6 +214,8 @@ export default function WorkbenchQuickOpenModal(): JSX.Element {
         <span>↑↓ 选择 · Enter 打开 · Esc 关闭</span>
         <span>共 {allFiles.length} 项</span>
       </div>
-    </Modal>
+      </div>,
+      document.body
+    )
   )
 }

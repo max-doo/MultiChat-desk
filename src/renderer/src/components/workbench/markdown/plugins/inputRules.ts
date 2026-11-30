@@ -2,12 +2,17 @@
  * Markdown 即时输入转换接线 —— inputRuleLogic（w2 纯逻辑层）→ ProseMirror/tiptap 桥。
  *
  * 通道决策（实证优先，对照 spike Q6）：
- * - 键入路径用 handleTextInput（pre-insertion）**接管全部可打印单字符**：
+ * - 键入路径用 handleTextInput（pre-insertion）**命中项目规则才接管**：
  *   先手动插入字符（tr.insertText，单事务第一步），再按插入后文本评估项目规则。
- *   全字符接管而非「命中才接管」的原因：tiptap 内置 mark 输入规则（bold/italic/
- *   strike/code）无法在不删除对应 mark 的前提下禁用（schema 需要这些 mark 渲染导入
- *   内容），接管是屏蔽原生规则、保证项目规则语义独占的唯一手段；未命中时手动插入
- *   与 PM 默认 insertText 等价，无行为差异。
+ *   命中即同事务完成转换并 dispatch（return true）；未命中则丢弃事务 return false
+ *   放行——字符经 PM 默认 insertText 落盘，语义与手动插入等价。
+ *   放行是硬需求而非可选优化：PM 插件按 priority 短路（本扩展 1000 在最前），
+ *   全字符接管曾让 `/`、`[[`、`@` 永远到不了 BN SuggestionMenu 的 handleTextInput
+ *   （其触发符捕获依赖同一通道），slash 菜单/双链 typeahead 全灭。
+ *   放行后活跃的 tiptap 原生 mark 输入规则（bold/italic/strike/code，实证于
+ *   probeNativeRules）语义与项目规则等价，且项目规则命中时优先评估先行消费，
+ *   原生规则只在项目规则未命中的边缘形态介入，残留差异可接受；
+ *   原生块级规则实证已全部失活（disableExtensions + spec override）。
  * - ENTER 路径用 handleKeyDown（key === 'Enter'、无修饰键、塌陷光标）：
  *   命中即 preventDefault 语义（返回 true 消费事件），在原文本上评估后转换。
  * - appendTransaction 方案被否决：matchLengthOk 的 caretLen 语义以「含键入字符的
@@ -631,10 +636,11 @@ export const mcInputRulesPluginKey = new PluginKey('mcInputRules')
  *
  * 配套的内置规则审计结论（详见交付报告审计表）：
  * - heading/quote/divider 的 BN 块级输入规则须禁用（`disableExtensions` 追加
- *   'heading-shortcuts','quote-block-shortcuts','divider-block-shortcuts','code'）；
+ *   'heading-shortcuts','quote-block-shortcuts','divider-block-shortcuts'）；
  *   列表三件套/代码块的 spec 已被项目 override，其内置规则天然不存在。
- * - mark 级原生规则（bold/italic/strike）不可禁用（schema mark 是导入渲染所必需），
- *   由本扩展的全字符 handleTextInput 接管屏蔽——项目规则先评估，未命中手动插入。
+ * - mark 级原生规则（bold/italic/strike/code）实证注册活跃（probeNativeRules 实测
+ *   `**b**`/`` `x` `` 在无接管链时经原生规则转换生效）；放行后它们与项目规则共存：
+ *   项目规则命中时永远先评估先消费，原生规则仅补漏未命中边缘。
  */
 export const markdownInputRulesExtension = Extension.create({
   name: 'mcInputRules',
@@ -653,13 +659,19 @@ export const markdownInputRulesExtension = Extension.create({
 
             const v = view as unknown as EditorViewLike
             const tr = v.state.tr
-            // 先插入字符（单事务第一步）
+            // 先插入字符（单事务第一步）。
+            // 注意：未命中项目规则时事务被丢弃——不 dispatch、return false 放行，
+            // 由后续插件（BN SuggestionMenu 捕获 / [ [ @ 触发符等）或 PM 默认插入接管。
+            // 全字符接管曾是屏蔽原生 mark 输入规则的防御手段，但实证（probeNativeRules）
+            // 原生块级规则已全部失活，仅 bold/italic/strike/code 的 mark 规则活跃，
+            // 且其语义与项目规则等价（项目规则在命中时先评估、永远优先）；
+            // 未命中边缘的差异（tiptap 宽松版 vs Lexical 严格版边界）属可接受残留。
             tr.insertText(text, from, to)
 
             const ctx = caretRuleContext(tr.doc, from + 1)
             if (!ctx) {
-              v.dispatch(tr.scrollIntoView().setMeta(MC_INPUT_RULE_META, 'plain') as never)
-              return true
+              // 光标不在文本节点（原子/空块边界）：无任何规则可评估，放行默认插入
+              return false
             }
 
             const action = matchInputRules(
@@ -673,10 +685,14 @@ export const markdownInputRulesExtension = Extension.create({
               }
             )
 
-            if (action) {
-              executeInputRuleAction(tr, ctx, action, v.state.schema, tr.doc)
+            if (!action) {
+              // 未命中项目规则：丢弃事务、放行——字符插入走 PM 默认路径，
+              // 触发符（/、[[、@）得以下行到 BN SuggestionMenu 的 handleTextInput
+              return false
             }
-            v.dispatch(tr.scrollIntoView().setMeta(MC_INPUT_RULE_META, action ? action.ruleId : 'plain') as never)
+
+            executeInputRuleAction(tr, ctx, action, v.state.schema, tr.doc)
+            v.dispatch(tr.scrollIntoView().setMeta(MC_INPUT_RULE_META, action.ruleId) as never)
             return true
           },
 

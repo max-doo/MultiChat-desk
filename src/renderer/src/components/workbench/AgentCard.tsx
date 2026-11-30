@@ -205,9 +205,10 @@ function describeActivity(part: PiContentPart): string {
   const command = typeof part.args === 'string'
     ? part.args
     : ((args as { command?: string; cmd?: string }).command || (args as { cmd?: string }).cmd || '')
-  const inline = (args as { query?: string; prompt?: string; pattern?: string }).query
+  const inline = (args as { query?: string; prompt?: string; pattern?: string; url?: string }).query
     || (args as { prompt?: string }).prompt
     || (args as { pattern?: string }).pattern
+    || (args as { url?: string }).url
     || ''
 
   if (name === 'read' || name === 'read_file') return fileName ? `正在读取 ${fileName}` : '正在读取文件'
@@ -218,6 +219,7 @@ function describeActivity(part: PiContentPart): string {
     return command ? `正在运行 ${command}` : '正在运行命令'
   }
   if (name === 'web_search') return inline ? `正在搜索 ${inline}` : '正在联网搜索'
+  if (name === 'web_fetch') return inline ? `正在抓取网页 ${inline}` : '正在抓取网页'
   if (name === 'grep' || name === 'find') return inline ? `正在查找 ${inline}` : '正在查找'
   if (name === 'ls') return fileName ? `正在列出 ${fileName}` : '正在列出目录'
   if (name === 'image_gen') return inline ? `正在生成图片 ${inline}` : '正在生成图片'
