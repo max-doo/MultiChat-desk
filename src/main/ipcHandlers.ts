@@ -43,6 +43,7 @@ import { authStateService } from './services/AuthStateService'
 import { checkForUpdate, getUpdateState } from './updater/checker'
 import { getSelectionToolbarEnabled, setSelectionToolbarEnabled } from './selectionToolbarManager'
 import { getCliStatus, dismissCliHint, addCliDirToPath, openCliLocation } from './cliIntegration'
+import { getCacheStats, clearWebviewCaches } from './services/cacheCleanerService'
 import {
     openOfficeEditFile,
     writeOfficeEditFile,
@@ -2192,6 +2193,24 @@ export async function registerIpcHandlers(
     ipcMain.handle('cli:dismiss-hint', async () => {
         await dismissCliHint(store)
         return { success: true }
+    })
+
+    ipcMain.handle('cache:get-stats', async () => {
+        try {
+            return { success: true, data: await getCacheStats() }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('cache:clear', async () => {
+        try {
+            return { success: true, data: await clearWebviewCaches() }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
     })
 
     ipcMain.handle('cli:open-location', async (_event, target: 'cli' | 'skill') => {

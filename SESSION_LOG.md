@@ -2,6 +2,29 @@
 
 ## 2026-11-30
 
+### 15:41 | Codex
+
+- done: 新增设置页-系统标签页清理缓存功能（首个区块）：cacheCleanerService 走 session.clearCache/clearCodeCaches/cachestorage 白名单清理 default+persist:shared 两套 session，保住 Cookies/LocalStorage/IndexedDB 登录态；UI 显示当前占用与释放量反馈；另删除 8 个 dev 实例目录回收约2.6GB
+- added:
+  - `src/main/services/cacheCleanerService.ts`
+  - `scripts/dev-checks/probe-cache-cleaner.cjs`
+- modified:
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+- lesson: PowerShell 5.1 按 ANSI 读无 BOM 的 UTF-8 ps1 会中文乱码致解析错误，ps1 脚本落盘必须带 BOM；Electron 清缓存保登录态的正确姿势是 session API 白名单（clearCache+clearCodeCaches+clearStorageData({storages:['cachestorage']})），手动删运行中的 Chromium 缓存文件有损坏风险，clearStorageData 无参调用会连登录态一起清
+
+### 14:51 | Codex
+
+- done: 移除打包代码混淆：删除 electron-vite 自定义 createObfuscationPlugin（main/preload/renderer 三端）、卸载 javascript-obfuscator 依赖（连带清理 66 个包）、同步删除 AGENTS.md 的 MM_OBFUSCATE 调试说明，开源项目无保密必要
+- decision: 作为 Apache-2.0 开源项目不做代码混淆，构建回归 vite 默认 minify
+- modified:
+  - `electron.vite.config.ts`
+  - `package.json`
+  - `pnpm-lock.yaml`
+  - `AGENTS.md`
+- lesson: javascript-obfuscator 的混淆在 generateBundle 阶段对全部 chunk 生效，大 chunk（renderer 17MB 单文件）会显著拉长构建；开源项目源码公开，混淆无保密收益反而拖慢打包、干扰堆栈定位
+
 ### 13:59 | Codex
 
 - done: MultiChat→MultiDeck 品牌更名实施完成：迁移模块（userData rename+vault 迁移+config 路径重写）、CLI/skill/打包/NSIS/UI 文案全链路改名、冻结面（appId/custom type/.multichat 数据目录/store key）原样保留；行为验收 probe-usermigration 7/7、CDP 品牌冒烟 PASS、CLI-daemon 连通、lint+tsc+build 全绿；独立 worker 规格审核无阻断项，5 个建议级偏差全部返修闭环

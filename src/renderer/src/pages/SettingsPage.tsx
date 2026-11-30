@@ -11,6 +11,7 @@ import {
   type ProductModeConfig
 } from '../store/appStore'
 import { useUpdateReminder, openUpdateRelease } from '../hooks/useUpdateState'
+import { formatFileSize } from '../utils/formatBytes'
 import logo from '../assets/logo.png'
 import ShortcutRecorder from '../components/ShortcutRecorder'
 import AboutSection from '../components/AboutSection'
@@ -668,6 +669,41 @@ export default function SettingsPage(): JSX.Element {
     raw: '',
     search: ''
   })
+
+  // 网页缓存清理状态
+  const [cacheBytes, setCacheBytes] = useState<number | null>(null)
+  const [cacheClearing, setCacheClearing] = useState(false)
+  const [cacheFeedback, setCacheFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null)
+
+  const refreshCacheStats = useCallback(() => {
+    if (!window.api?.cacheGetStats) return
+    window.api.cacheGetStats().then((res) => {
+      if (res.success && res.data) setCacheBytes(res.data.bytes)
+    })
+  }, [])
+
+  useEffect(() => {
+    if (activePage === 'system') refreshCacheStats()
+  }, [activePage, refreshCacheStats])
+
+  const handleClearCache = useCallback(async () => {
+    if (!window.api?.cacheClear || cacheClearing) return
+    setCacheClearing(true)
+    setCacheFeedback(null)
+    try {
+      const res = await window.api.cacheClear()
+      if (res.success && res.data) {
+        setCacheBytes(res.data.remainingBytes)
+        setCacheFeedback({ tone: 'success', message: `已释放 ${formatFileSize(res.data.freedBytes)}` })
+      } else {
+        setCacheFeedback({ tone: 'error', message: res.error || '清理失败' })
+      }
+    } catch {
+      setCacheFeedback({ tone: 'error', message: '清理失败' })
+    } finally {
+      setCacheClearing(false)
+    }
+  }, [cacheClearing])
   const [shortcutNotice, setShortcutNotice] = useState<string | null>(null)
 
   useEffect(() => {
@@ -1205,6 +1241,40 @@ export default function SettingsPage(): JSX.Element {
               className={`space-y-8 ${activePage === 'system' ? '' : 'hidden'}`}
               aria-hidden={activePage !== 'system'}
             >
+              {/* 缓存清理 */}
+              <section>
+                <SectionHeader icon="delete_sweep" title="缓存" />
+                <div className="space-y-3 rounded-xl glass-panel p-4">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="text-body font-medium text-text-primary">网页缓存</div>
+                      <div className="mt-0.5 text-caption text-text-secondary">
+                        仅清理缓存文件，不影响登录状态
+                        {cacheBytes !== null && ` · 当前占用 ${formatFileSize(cacheBytes)}`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={cacheClearing}
+                      onClick={() => {
+                        void handleClearCache()
+                      }}
+                      className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
+                    >
+                      <AppIcon name="delete_sweep" size={14} />
+                      <span>{cacheClearing ? '清理中…' : '清理缓存'}</span>
+                    </button>
+                  </div>
+                  {cacheFeedback && (
+                    <InlineFeedback
+                      tone={cacheFeedback.tone}
+                      message={cacheFeedback.message}
+                      onDismiss={() => setCacheFeedback(null)}
+                    />
+                  )}
+                </div>
+              </section>
+
               {/* 数据与备份 */}
               <section>
                 <SectionHeader icon="folder_special" title="数据与备份" />
