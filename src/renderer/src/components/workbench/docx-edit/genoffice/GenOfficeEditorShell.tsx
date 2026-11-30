@@ -93,8 +93,6 @@ import { linkTarget } from '../../../../../vendor/genoffice-docs/editor/link-act
 import { TOP_ANCHOR,
   anchorPos } from '../../../../../vendor/genoffice-docs/editor/link-targets'
 import { FieldDialog } from '../../../../../vendor/genoffice-docs/components/FieldDialog'
-import { createLabelSheet } from '../../../../../vendor/genoffice-docs/mail-merge/label-sheet'
-import { layoutSection } from '../../../../../vendor/genoffice-docs/mail-merge/layout'
 import { formatFieldNumber,
   formatFieldText } from '../../../../../vendor/genoffice-docs/editor/field-switches'
 import { markdownPasteHtml } from '../../../../../vendor/genoffice-docs/editor/markdown-paste'
@@ -187,15 +185,8 @@ import {
   type DrawingGrid,
   } from '@genoffice/docx-engine'
 import type {
-  MergeDataSource,
-  MergeOutputMode,
   OpenDocxResult,
   } from '../../../../../vendor/genoffice-docs/docs-shared/shared/ipc'
-import {
-  buildMailMergeFiles,
-  type MailMergeRequest,
-  type MailMergeResponse,
-  } from '../../../../../vendor/genoffice-docs/mail-merge/output'
 import {
   hfBlankPara } from '../../../../../vendor/genoffice-docs/editor/hf-text'
 import {
@@ -552,15 +543,12 @@ import { RevealFormattingDialog,
   revealedStyleName } from '../../../../../vendor/genoffice-docs/components/RevealFormattingDialog'
 import { AutoTextDialog } from '../../../../../vendor/genoffice-docs/components/AutoTextDialog'
 import { LanguageDialog } from '../../../../../vendor/genoffice-docs/components/LanguageDialog'
-import { mergePreviewPrompts,
-  setMergePreview } from '../../../../../vendor/genoffice-docs/editor/merge-preview'
 import { DEFAULT_CITATION_STYLE,
   nextFieldId } from '../../../../../vendor/genoffice-docs/editor/source-citations'
 import { closeFieldCodes,
   isFieldCodeOpen } from '../../../../../vendor/genoffice-docs/editor/field-chars'
 import { StyleArea } from '../../../../../vendor/genoffice-docs/components/StyleArea'
 import { useStyleAreaTwips } from '../../../../../vendor/genoffice-docs/use-measurement'
-import type { MergePrompt } from '../../../../../vendor/genoffice-docs/mail-merge/template'
 import { SelectionPane } from '../../../../../vendor/genoffice-docs/components/SelectionPane'
 import { CitationsPane } from '../../../../../vendor/genoffice-docs/components/CitationsPane'
 import { selectChartForData } from '../../../../../vendor/genoffice-docs/editor/page-objects'
@@ -632,9 +620,6 @@ import {
   FontSubstitutionDialog,
   sectionWithPageBorder,
   } from '../../../../../vendor/genoffice-docs/components/BordersShadingDialog'
-import { RULE_FIELD_INSTR,
-  ruleNeedsList,
-  type MergeRule } from '../../../../../vendor/genoffice-docs/mail-merge/rules'
 import { checkMissingFonts,
   collectDocFonts,
   docFontsCoveredBy } from '../../../../../vendor/genoffice-docs/font-check'
@@ -685,25 +670,10 @@ import {
 import { sortScope,
   sortSelection,
   type SortRefusal } from '../../../../../vendor/genoffice-docs/editor/sort-paragraphs'
-import {
-  FilterRecipientsDialog,
-  FindRecipientDialog,
-  RecipientsDialog,
-  RuleDialog,
-  } from '../../../../../vendor/genoffice-docs/components/RecipientDialogs'
-import {
-  EMPTY_RECIPIENT_QUERY,
-  activeRecords,
-  findRecipient,
-  type RecipientQuery,
-  } from '../../../../../vendor/genoffice-docs/mail-merge/recipients'
 import { setTranslationLanguage,
   translationLanguage } from '../../../../../vendor/genoffice-docs/translate-lang'
 import { parseTabStops,
   tabStopsAttr } from '../../../../../vendor/genoffice-docs/components/tab-stops'
-import { MailMergePanel } from '../../../../../vendor/genoffice-docs/components/MailMergePanel'
-import { MERGE_RANGE_ALL,
-  type MergeRange } from '../../../../../vendor/genoffice-docs/mail-merge/range'
 import { DropCapDialog,
   dropCapValueOf } from '../../../../../vendor/genoffice-docs/components/DropCapDialog'
 import { dropCapFontOf } from '../../../../../vendor/genoffice-docs/editor/drop-cap'
@@ -767,7 +737,6 @@ import {
   IconOutlineView,
   IconStoryView,
   IconPrintLayout,
-  IconReadMode,
   IconRedo,
   IconSave,
   IconUndo,
@@ -800,6 +769,12 @@ import {
   ParagraphDialog,
   type ContextMenuState,
 } from '../../../../../vendor/genoffice-docs/components/ContextMenu'
+import type { CtxRow } from '../../../../../vendor/genoffice-docs/components/context-menu-model'
+// [multichat-adaptation] 右键菜单 AI 条目走宿主选区通道：free 文件面板内收口为伴读注入，
+// legacy 工作台走 useWorkbenchStore.askAi（与 md 编辑器 SelectionMenuBridge 同一语义层）
+import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
+import { runCompanionQuickAction } from '../../../free/freeCompanion'
+import type { WorkbenchAiAction } from '../../../../store/workbenchStore'
 // [multichat-adaptation] redact（对 AI 隐藏）链路宿主侧不接线：本应用无读取文档的模型，
 // 该功能只剩误导性 UI。vendor 层 redaction mark/schema/docx 往返保留以保真既有文档。
 import {
@@ -1119,7 +1094,6 @@ function hashStr(str: string): number {
 }
 
 const EMPTY_BLOCKS: Block[] = []
-const NO_ANSWERS: ReadonlyMap<string, string> = new Map()
 const NO_SECT_ENDNOTES: SectionEndnoteGroup[] = []
 
 const SORT_REFUSALS: Record<SortRefusal, StringKey> = {
@@ -1347,6 +1321,10 @@ export interface GenOfficeEditorShellProps {
   onSaveConflict?: (conflict: { diskMtime: number; diskSize: number }) => void
   /** 每次保存链结果回流（宿主保存状态指示） */
   onSaveOutcome?: (outcome: GenOfficeShellSaveOutcome) => void
+  /** 宿主预览态：编辑器只读，一切修改入口置灰（统一 UI 的预览/编辑切换） */
+  readOnly?: boolean
+  /** 宿主注入 ribbon 标签行右侧的控件（预览/编辑切换 pills） */
+  trailingActions?: React.ReactNode
 }
 
 export interface GenOfficeShellSaveOutcome {
@@ -1364,9 +1342,13 @@ export interface GenOfficeEditorShellHandle {
 
 const GenOfficeEditorShellInner = forwardRef<GenOfficeEditorShellHandle, GenOfficeEditorShellProps>(
 function GenOfficeEditorShellInner(props, ref) {
-  const { workspaceRoot, relativePath, fileName, bytes, mtime, hash } = props
+  const { workspaceRoot, relativePath, fileName, bytes, mtime, hash, readOnly = false } = props
   // subscribe to language switches for re-render; strings all go through module-level t, so memoized callbacks never capture stale closures
   const { lang } = useI18n()
+  // [multichat-adaptation] 右键菜单 AI 条目的宿主路由：pane store 感知 workbench 归属，
+  // free 面板内伴读注入、legacy 走 askAi（对齐 useWorkbenchSelectionAi 双通道语义）
+  const wbPaneStoreApi = useWorkbenchPaneStoreApi()
+  const filePaneId = useFilePaneId()
   const [doc, setDoc] = useState<DocState | null>(null)
   const fileBlocks = doc?.parsed.blocks ?? EMPTY_BLOCKS
   useEffect(() => setGroupFileBlocks(fileBlocks), [fileBlocks])
@@ -1989,14 +1971,10 @@ function GenOfficeEditorShellInner(props, ref) {
   const [showEquationOptions, setShowEquationOptions] = useState(false)
   const [showFootnoteDialog, setShowFootnoteDialog] = useState(false)
   const [showRevealFormatting, setShowRevealFormatting] = useState(false)
-  const [showRecipients, setShowRecipients] = useState(false)
-  const [showFilterRecipients, setShowFilterRecipients] = useState(false)
-  const [showFindRecipient, setShowFindRecipient] = useState(false)
   const [showProperties, setShowProperties] = useState(false)
   const [showRename, setShowRename] = useState(false)
   const [showBordersShading, setShowBordersShading] = useState(false)
   const [showFontSubstitution, setShowFontSubstitution] = useState(false)
-  const [mergeRule, setMergeRule] = useState<MergeRule | null>(null)
   const [showNumber, setShowNumber] = useState(false)
   const [showSort, setShowSort] = useState(false)
   const [showTextDirection, setShowTextDirection] = useState(false)
@@ -2784,15 +2762,15 @@ function GenOfficeEditorShellInner(props, ref) {
   // StreamingTailGuardExtension; saves wait for the full content).
   useEffect(() => {
     if (!editor) return
-    setEditorEditable(editor, !readMode && (!bodyLocked || permRegionsActive))
-    setPermRegionsEnabled(editor, !readMode && permRegionsActive)
+    setEditorEditable(editor, !readOnly && !readMode && (!bodyLocked || permRegionsActive))
+    setPermRegionsEnabled(editor, !readOnly && !readMode && permRegionsActive)
     if (!readMode) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setReadMode(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [editor, readMode, bodyLocked, permRegionsActive])
+  }, [editor, readOnly, readMode, bodyLocked, permRegionsActive])
 
   // forms protection section by section: the guard refuses edits in the protected ones
   useEffect(() => {
@@ -3499,33 +3477,6 @@ function GenOfficeEditorShellInner(props, ref) {
     if (status) statusOutRef.current?.(status)
   }, [status])
 
-  // ---- Mailings: the data source and the merge ----
-
-  /** the recipient list the user picked; null until they pick one */
-  const [mergeSource, setMergeSource] = useState<MergeDataSource | null>(null)
-  const [mergePanel, setMergePanel] = useState<{ mode: MergeOutputMode; pick: number } | null>(null)
-  const [mergeRecordIndex, setMergeRecordIndex] = useState(0)
-  const [mergeRange, setMergeRange] = useState<MergeRange>(MERGE_RANGE_ALL)
-  /** rows of the list the user unticked, the conditions the rest must meet and their order */
-  const [mergeExcluded, setMergeExcluded] = useState<ReadonlySet<number>>(() => new Set())
-  const [mergeQuery, setMergeQuery] = useState<RecipientQuery>(EMPTY_RECIPIENT_QUERY)
-  // a new list starts whole, at its first record; the old index may be past its end
-  useEffect(() => {
-    setMergeRecordIndex(0)
-    setMergeRange(MERGE_RANGE_ALL)
-    setMergeExcluded(new Set())
-    setMergeQuery(EMPTY_RECIPIENT_QUERY)
-  }, [mergeSource])
-  /** the list as the preview and the merge take it */
-  const mergeRecipients = useMemo(
-    () =>
-      mergeSource && {
-        ...mergeSource,
-        records: activeRecords(mergeSource.records, mergeExcluded, mergeQuery),
-      },
-    [mergeSource, mergeExcluded, mergeQuery],
-  )
-  const mergeRecipientCount = mergeRecipients?.records.length ?? 0
   // Merge All Windows has a window to bring back only while one stands outside the tab strip
   const [windowsDetached, setWindowsDetached] = useState(false)
   useEffect(() => {
@@ -3537,119 +3488,6 @@ function GenOfficeEditorShellInner(props, ref) {
       off?.()
     }
   }, [])
-  /** Preview Results: the merge fields show the current recipient instead of their names */
-  const [mergePreview, setMergePreviewOn] = useState(false)
-  const previewRecords = mergeRecipients?.records
-  const previewRecord = (mergePreview && previewRecords?.[mergeRecordIndex]) || null
-  /** what the Ask and Fill-in fields were answered since Preview Results was turned on */
-  const [previewAnswers, setPreviewAnswers] = useState<ReadonlyMap<string, string>>(NO_ANSWERS)
-  useEffect(() => {
-    if (!mergePreview) setPreviewAnswers(NO_ANSWERS)
-  }, [mergePreview])
-  useEffect(() => {
-    if (editor && !editor.isDestroyed)
-      setMergePreview(editor, previewRecord, previewRecords, mergeRecordIndex, previewAnswers)
-  }, [editor, previewRecord, previewRecords, mergeRecordIndex, previewAnswers])
-  useEffect(
-    () => setMergeRecordIndex((index) => Math.max(Math.min(index, mergeRecipientCount - 1), 0)),
-    [mergeRecipientCount],
-  )
-
-  /** open the file dialog and read the recipient list the user chose */
-  const pickMergeDataSource = useCallback(async () => {
-    const result = await window.desktop.pickMergeDataSource()
-    if (!result) return
-    if (!result.ok) {
-      setStatus(result.error)
-      return
-    }
-    setMergeSource(result.source)
-    setStatus(
-      t('appMergeSourceLoaded', {
-        name: result.source.name,
-        n: result.source.records.length,
-      }),
-    )
-  }, [])
-
-  /** a question an Ask or Fill-in rule puts during the merge, and where its answer goes */
-  const [mergeQuestion, setMergeQuestion] = useState<{
-    prompt: MergePrompt
-    total: number
-    answer: (text: string) => void
-  } | null>(null)
-
-  // Preview Results puts the questions of the record it shows, each once while it stays on
-  useEffect(() => {
-    if (!editor || editor.isDestroyed || !previewRecord || !previewRecords) return
-    const prompts = mergePreviewPrompts(
-      editor.state,
-      previewRecords,
-      mergeRecordIndex,
-      previewAnswers,
-    )
-    if (prompts.length === 0) return
-    let live = true
-    let asking: { prompt: MergePrompt; total: number; answer: (text: string) => void } | null = null
-    void (async () => {
-      const answers = new Map(previewAnswers)
-      for (const prompt of prompts) {
-        const text = await new Promise<string>((answer) => {
-          asking = { prompt, total: previewRecords.length, answer }
-          setMergeQuestion(asking)
-        })
-        if (!live) return
-        answers.set(prompt.key, text)
-      }
-      setPreviewAnswers(answers)
-    })()
-    return () => {
-      live = false
-      // the preview went away or moved on under an open question: nobody is left to hear the answer
-      const stale = asking
-      setMergeQuestion((open) => (open === stale ? null : open))
-    }
-  }, [editor, previewRecord, previewRecords, mergeRecordIndex, previewAnswers])
-
-  /** build the merged documents and write them where the user says */
-  const mergeMailings = useCallback(
-    async (request: MailMergeRequest): Promise<MailMergeResponse> => {
-      try {
-        const files = await buildMailMergeFiles(
-          fileCtxRef.current,
-          request,
-          (prompt) =>
-            new Promise<string>((answer) =>
-              setMergeQuestion({
-                prompt,
-                total: (request.firstRecord ?? 1) + request.records.length - 1,
-                answer,
-              }),
-            ),
-        )
-        if (files.length === 0) return { ok: false, error: t('appMergeNothingToWrite') }
-        const written = await window.desktop.writeMergeOutput({
-          mode: request.mode,
-          files: files.map((file) => ({
-            name: file.name,
-            data: file.bytes.buffer.slice(
-              file.bytes.byteOffset,
-              file.bytes.byteOffset + file.bytes.byteLength,
-            ) as ArrayBuffer,
-          })),
-        })
-        if (written.ok) {
-          setStatus(t('appMergeWritten', { n: written.count ?? files.length }))
-        }
-        return written
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
-    [],
-  )
-
-
   // inserting a section break needs one save for the new section to take effect; the
   // flag is consumed in the render after state commit, guaranteeing the save closure
   // sees the latest sectionsDirty/trailingStartType
@@ -4138,7 +3976,9 @@ function GenOfficeEditorShellInner(props, ref) {
           marks: [
             {
               type: 'instrField',
-              attrs: RULE_FIELD_INSTR.test(instr)
+              // [multichat] 邮件合并功能已移除；规则域（NEXT/IF/ASK…）的插入语义作为往返
+              // 保真兼容保留——用户手动键入的域指令不降级。（上游 RULE_FIELD_INSTR 内联）
+              attrs: /^\s*(?:NEXT|NEXTIF|SKIPIF|MERGEREC|MERGESEQ|ASK|FILLIN|SET)(?=\s|$)/i.test(instr)
                 ? { instr, fieldId: nextFieldId(target.state.doc), fieldPart: 'single' }
                 : // the page in view stands in until the layout gives the field its own
                   { instr, ...(PAGE_FIELD_INSTR.test(instr) ? { dirty: true } : {}) },
@@ -4623,14 +4463,18 @@ function GenOfficeEditorShellInner(props, ref) {
   }
 
   const editNote = useCallback((kind: 'footnote' | 'endnote', id: string) => {
+    if (readOnly) return
     setNotePrompt({ kind, id })
-  }, [])
+  }, [readOnly])
 
   const submitNote = useCallback((text: string) => submitNoteImpl(reviewCtxRef.current, text), [])
 
   const deleteNote = useCallback(
-    (kind: 'footnote' | 'endnote', id: string) => deleteNoteImpl(reviewCtxRef.current, kind, id),
-    [],
+    (kind: 'footnote' | 'endnote', id: string) => {
+      if (readOnly) return
+      deleteNoteImpl(reviewCtxRef.current, kind, id)
+    },
+    [readOnly],
   )
 
   // Word: body shading of resolved threads is hidden
@@ -8415,10 +8259,6 @@ function GenOfficeEditorShellInner(props, ref) {
     checkSpelling: () => {
       setShowSpelling(true)
     },
-    pickMergeDataSource: () => void pickMergeDataSource(),
-    toggleMergePreview: () => setMergePreviewOn((on) => !on),
-    hasMergeSource: Boolean(mergeSource),
-    openRuleDialog: setMergeRule,
     onDisk: Boolean(doc?.filePath),
     // [multichat] 文档移动属 workbench 文件树操作
     moveFile: () => setStatus('文档的移动与重命名在左侧文件列表中进行'),
@@ -8455,9 +8295,6 @@ function GenOfficeEditorShellInner(props, ref) {
         equationOptions: setShowEquationOptions,
         footnote: setShowFootnoteDialog,
         revealFormatting: setShowRevealFormatting,
-        recipients: setShowRecipients,
-        filterRecipients: setShowFilterRecipients,
-        findRecipient: setShowFindRecipient,
         properties: setShowProperties,
         rename: setShowRename,
         bordersShading: setShowBordersShading,
@@ -8538,10 +8375,6 @@ function GenOfficeEditorShellInner(props, ref) {
       setStatus((shown) =>
         kind ? prompts[kind === 'to' ? 0 : 1] : prompts.includes(shown) ? '' : shown,
       )
-    },
-    showMergeFields: () => {
-      if (mergeSource?.fields.length)
-        setRibbonTabRequest({ tab: 'mailings', dropdown: 'mergefield', nonce: Date.now() })
     },
     setIndexSection: (nth, change, wrap) => {
       if (!editor || !doc) return
@@ -8667,8 +8500,6 @@ function GenOfficeEditorShellInner(props, ref) {
       setFindStep((s) => ({ dir, nonce: (s?.nonce ?? 0) + 1 }))
     },
     showLayoutTab: () => setRibbonTabRequest({ tab: 'layout', nonce: Date.now() }),
-    openMailMerge: (mode) => setMergePanel((open) => ({ mode, pick: (open?.pick ?? 0) + 1 })),
-    labelMainDocument: doc?.parsed.mailMergeMainType === 'mailingLabels',
     showTableDesignTab: () => setRibbonTabRequest({ tab: 'tableDesign', nonce: Date.now() }),
     defineTableStyle: (style) => {
       upsertStyleDef(
@@ -8984,14 +8815,23 @@ function GenOfficeEditorShellInner(props, ref) {
   /** Editor right-click menu, only inside the document body */
   const onDocContextMenu = useCallback(
     (e: ReactMouseEvent) => {
+      // [multichat-adaptation] 无条件掐断原生链：宿主 CustomContextMenu 有全局 DOM
+      // contextmenu 监听，凡未 preventDefault 的右键都会弹第二套「复制」菜单。
+      // 下方 .doc-page 守卫之外的区域（页间缝隙 .mp-slot 等）事件虽到得了本处理器、
+      // 却不会开 vendor 菜单——若不在守卫之前 preventDefault，缝隙右键就会漏出宿主菜单，
+      // 与已开着的 vendor 菜单叠加成「双菜单」。上游刻意不 preventDefault 是为了让 Blink
+      // 触发原生菜单事件供主进程回传拼写数据；本宿主拼写已改渲染层 nspell（无回传依赖），
+      // 原生链在此没有任何用途。
+      e.preventDefault()
+      // [multichat-adaptation] readOnly（宿主预览态）不再整体拦截：预览也需要统一右键菜单
+      // （复制/AI 选区条目），菜单内修改类条目由 editor.isEditable 自行置灰（上游本即如此）。
+      // 下面的选区移动类变更在 readOnly 下逐一跳过，只读态的右键纯粹是「菜单触发」。
       if (readMode || (bodyLocked && !commentsAllowed)) return
       const bubble = (e.target as HTMLElement).closest(
         '.comment-bubble, .comment-balloon, .doc-del-marker',
       ) as HTMLElement | null
       const noteRow = (e.target as HTMLElement).closest<HTMLElement>('[data-note-row]')
       if (!bubble && !noteRow && !(e.target as HTMLElement).closest('.doc-page')) return
-      // no preventDefault: Blink must still request a context menu so the main
-      // process receives the misspelling data it relays to this menu
       const seq = ++ctxSeq.current
       window.desktop.claimContextMenu?.(seq)
       // keyboard-invoked (Shift+F10 / menu key): no pointer, open at the caret
@@ -9006,7 +8846,7 @@ function GenOfficeEditorShellInner(props, ref) {
         y = c.bottom
       }
       let imageSrc: string | null = null
-      if (bubble && editor) {
+      if (bubble && editor && !readOnly) {
         // a balloon stands for its anchor: the menu acts on that change or thread
         const commentId = bubble.dataset.commentId ?? null
         const at = commentId
@@ -9053,49 +8893,58 @@ function GenOfficeEditorShellInner(props, ref) {
         const img = (e.target as HTMLElement).closest('img') ?? protectedEl?.querySelector('img')
         imageSrc = img?.getAttribute('src') || null
         let selectedNode = false
-        // a floating run picture is its own node, outside any .doc-protected block
-        const runPic =
-          !protectedEl && !fromKeyboard ? runPictureAtEvent(editor.view, e.target, x, y) : null
-        // a picture of a header, footer or text box is selected in the editor that holds it
-        if (!fromKeyboard && selectSubEditorPicture(editor, e.target)) {
-          selectedNode = true
-          // its text box becomes the object selected in the document, as a click on it makes it
-          protectedEl ??= (e.target as HTMLElement).closest<HTMLElement>('.doc-protected')
-        }
-        if (runPic) {
-          editor.view.dispatch(
-            editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, runPic.pos)),
-          )
-          imageSrc = runPic.img.getAttribute('src') || imageSrc
-          selectedNode = true
-        } else if (protectedEl) {
-          const dom = editor.view.nodeDOM.bind(editor.view)
-          let nodePos = -1
-          editor.state.doc.descendants((node, pos) => {
-            if (nodePos !== -1) return false
-            if (node.type.name === 'docProtected' && dom(pos) === protectedEl) nodePos = pos
-            return nodePos === -1
-          })
-          if (nodePos !== -1) {
-            const tr = editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, nodePos))
-            editor.view.dispatch(tr)
+        // [multichat-adaptation] readOnly 下跳过全部选区移动：预览态右键是纯菜单触发，
+        // 不改写编辑器状态（imageSrc 等纯计算在外层已完成）
+        if (!readOnly) {
+          // a floating run picture is its own node, outside any .doc-protected block
+          const runPic =
+            !protectedEl && !fromKeyboard ? runPictureAtEvent(editor.view, e.target, x, y) : null
+          // a picture of a header, footer or text box is selected in the editor that holds it
+          if (!fromKeyboard && selectSubEditorPicture(editor, e.target)) {
             selectedNode = true
+            // its text box becomes the object selected in the document, as a click on it makes it
+            protectedEl ??= (e.target as HTMLElement).closest<HTMLElement>('.doc-protected')
           }
-        }
-        if (!selectedNode && !fromKeyboard) {
-          const hit = editor.view.posAtCoords({ left: x, top: y })
-          if (hit) {
-            pos = hit.pos
-            // every range: a selection of cells is one range a cell, and stays when the press lands in any
-            const { selection } = editor.state
-            const inside = selection.ranges.some(
-              ({ $from, $to }) => hit.pos >= $from.pos && hit.pos <= $to.pos,
+          if (runPic) {
+            editor.view.dispatch(
+              editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, runPic.pos)),
             )
-            if (!inside) {
-              editor.commands.setTextSelection(hit.pos)
-              keepCaretAtPress(editor, editor.state.selection.head)
-            } else if (selection instanceof CellSelection) keepCellSelection(editor, selection)
+            imageSrc = runPic.img.getAttribute('src') || imageSrc
+            selectedNode = true
+          } else if (protectedEl) {
+            const dom = editor.view.nodeDOM.bind(editor.view)
+            let nodePos = -1
+            editor.state.doc.descendants((node, pos) => {
+              if (nodePos !== -1) return false
+              if (node.type.name === 'docProtected' && dom(pos) === protectedEl) nodePos = pos
+              return nodePos === -1
+            })
+            if (nodePos !== -1) {
+              const tr = editor.state.tr.setSelection(
+                NodeSelection.create(editor.state.doc, nodePos),
+              )
+              editor.view.dispatch(tr)
+              selectedNode = true
+            }
           }
+          if (!selectedNode && !fromKeyboard) {
+            const hit = editor.view.posAtCoords({ left: x, top: y })
+            if (hit) {
+              // every range: a selection of cells is one range a cell, and stays when the press lands in any
+              const { selection } = editor.state
+              const inside = selection.ranges.some(
+                ({ $from, $to }) => hit.pos >= $from.pos && hit.pos <= $to.pos,
+              )
+              if (!inside) {
+                editor.commands.setTextSelection(hit.pos)
+                keepCaretAtPress(editor, editor.state.selection.head)
+              } else if (selection instanceof CellSelection) keepCellSelection(editor, selection)
+            }
+          }
+        } else if (!fromKeyboard) {
+          // 只读：只做坐标换算供菜单定位，不动选区
+          const hit = editor.view.posAtCoords({ left: x, top: y })
+          if (hit) pos = hit.pos
         }
       }
       const anchorEl = (e.target as HTMLElement).closest('a[href]') as HTMLAnchorElement | null
@@ -9123,12 +8972,51 @@ function GenOfficeEditorShellInner(props, ref) {
           : null
       setCtxMenu({ x, y, seq, pos, imageSrc, link, note })
     },
-    [readMode, bodyLocked, commentsAllowed, editor],
+    [readOnly, readMode, bodyLocked, commentsAllowed, editor],
   )
+
+  // [multichat-adaptation] 右键菜单 AI 选区条目：与 md 编辑器同一动作清单（导图项除外），
+  // 文字统一经 vendor extraRows 注入同一个菜单——避免与原生菜单两套 UI「打架」。
+  // 文本来源：编辑态取 PM 选区；只读预览态 PM 不追踪 DOM 选区，回退 window.getSelection()。
+  const runSelectionAiAction = useCallback(
+    (text: string, action: WorkbenchAiAction) => {
+      const payload = text.trim()
+      if (!payload) return
+      if (filePaneId) {
+        // free 文件面板：伴读注入（不自动发送；多目标歧义时注入首个目标，见条目说明）
+        const mode = action === 'explain' ? 'explain' : action === 'summarize' ? 'summarize' : 'raw'
+        runCompanionQuickAction(payload, mode)
+        return
+      }
+      wbPaneStoreApi.getState().askAi(payload, action)
+    },
+    [filePaneId, wbPaneStoreApi],
+  )
+
+  const ctxMenuExtraRows = useMemo((): CtxRow[] | undefined => {
+    if (!ctxMenu || !editor || ctxMenu.balloon || ctxMenu.note) return undefined
+    let text = ''
+    const sel = editor.state.selection
+    if (!sel.empty) text = editor.state.doc.textBetween(sel.from, sel.to, '\n', ' ').trim()
+    if (!text) text = window.getSelection()?.toString().trim() ?? ''
+    if (!text) return undefined
+    const actions: Array<{ action: WorkbenchAiAction; label: string }> = [
+      { action: 'ask', label: '向 AI 提问' },
+      { action: 'explain', label: '解释此内容' },
+      { action: 'polish', label: '语言润色' },
+      { action: 'summarize', label: '提取关键要点' },
+    ]
+    return actions.map(({ action, label }) => ({
+      id: `ai-${action}`,
+      label,
+      sparkle: true,
+      onRun: () => runSelectionAiAction(text, action),
+    }))
+  }, [ctxMenu, editor, runSelectionAiAction])
 
   /** double-click on a page-gap strip: edit that page's header/footer in place */
   const startGapHfEdit = (el: HTMLElement) => {
-    if (readMode || isProtected || hfEditorRef.current) return
+    if (readOnly || readMode || isProtected || hfEditorRef.current) return
     const kind = el.dataset.hfKind as 'header' | 'footer' | undefined
     if (!kind) return
     const si = Number(el.dataset.hfSection ?? 0)
@@ -9239,7 +9127,7 @@ function GenOfficeEditorShellInner(props, ref) {
     return { bands, rect: r, zf }
   }
   const hfMarginHitOf = (e: { target: EventTarget | null; clientX: number; clientY: number }) => {
-    if (readMode || isProtected || viewMode !== 'print') return null
+    if (readOnly || readMode || isProtected || viewMode !== 'print') return null
     if (!(e.target instanceof Element) || e.target.closest(HF_MARGIN_SKIP)) return null
     if (e.target.closest('.page-hf')) return null
     const now = marginBandsNow()
@@ -9267,7 +9155,7 @@ function GenOfficeEditorShellInner(props, ref) {
   hfFloatEditRef.current = {
     open: openHfEditor,
     commit: commitHfPictureAt,
-    editable: !readMode && !isProtected,
+    editable: !readOnly && !readMode && !isProtected,
   }
   useEffect(() => {
     const root = scrollContainerRef.current
@@ -10534,7 +10422,6 @@ function GenOfficeEditorShellInner(props, ref) {
     editable: menuEditable,
     inTable: menuInTable,
     canMergeCells: menuCanMerge,
-    labelSheet: menuLabelSheet,
     hasSelection: menuHasSelection,
     imageSelected: menuPictureSelected,
     hasNotes: menuHasNotes,
@@ -10549,7 +10436,6 @@ function GenOfficeEditorShellInner(props, ref) {
   } = formatState
   const menuHasLinks = bodyHasLinks || hfLinkRows.length > 0
   const menuHasComments = comments.length > 0
-  const menuHasMergeSource = Boolean(mergeSource)
   const menuInTextBox = Boolean(formatState.sub)
   const menuCanRepeat = canRepeatCommand({ editor })
   useEffect(() => {
@@ -10576,7 +10462,6 @@ function GenOfficeEditorShellInner(props, ref) {
         reviewPane: showReviewPane,
       },
       cellsSelected: menuCanMerge,
-      labelSheet: menuLabelSheet,
       hasSelection: menuHasSelection,
       pictureSelected: menuPictureSelected,
       hasNotes: menuHasNotes,
@@ -10589,7 +10474,6 @@ function GenOfficeEditorShellInner(props, ref) {
       hasIndex: menuHasIndex,
       hasTableOfAuthorities: menuHasTableOfAuthorities,
       hasLinks: menuHasLinks,
-      hasMergeSource: menuHasMergeSource,
       windowsDetached,
       canUndo: histState.canUndo,
       canRedo: histState.canRedo,
@@ -10620,7 +10504,6 @@ function GenOfficeEditorShellInner(props, ref) {
     writeProtection?.recommended,
     showReviewPane,
     menuCanMerge,
-    menuLabelSheet,
     menuHasSelection,
     menuPictureSelected,
     menuHasNotes,
@@ -10633,7 +10516,6 @@ function GenOfficeEditorShellInner(props, ref) {
     menuHasIndex,
     menuHasTableOfAuthorities,
     menuHasLinks,
-    menuHasMergeSource,
     windowsDetached,
     histState.canUndo,
     histState.canRedo,
@@ -11109,14 +10991,9 @@ function GenOfficeEditorShellInner(props, ref) {
           actionsRef={ribbonActionsRef}
           onRibbonCollapsed={setRibbonCollapsed}
           readOnlyRecommended={Boolean(writeProtection?.recommended)}
-          mergePreview={mergePreview}
           windowsDetached={windowsDetached}
           quickActions={quickActions}
-          mergeSource={mergeRecipients}
-          mergeRecordIndex={mergeRecordIndex}
-          onMergeRecordIndex={setMergeRecordIndex}
-          mergeRange={mergeRange}
-          onMergeRange={setMergeRange}
+          trailingActions={props.trailingActions}
           editor={editor}
           formatState={formatState}
           hasDoc={!!doc}
@@ -11359,7 +11236,7 @@ function GenOfficeEditorShellInner(props, ref) {
                               value={shownHeader ?? { text: '' }}
                               blank={hfBlankPara('header', doc?.parsed.styles)}
                               images={hfImagesOf('header')}
-                              readOnly={isProtected || readMode}
+                              readOnly={readOnly || isProtected || readMode}
                               onCommit={(next) => {
                                 const target = edgeHfTarget('header', headerAreaView)
                                 commitHfAt(0, 'header', target.variant, next, target.owner)
@@ -11441,7 +11318,7 @@ function GenOfficeEditorShellInner(props, ref) {
                               value={shownFooter ?? { text: '' }}
                               blank={hfBlankPara('footer', doc?.parsed.styles)}
                               images={hfImagesOf('footer')}
-                              readOnly={isProtected || readMode}
+                              readOnly={readOnly || isProtected || readMode}
                               onCommit={(next) => {
                                 const target = edgeHfTarget('footer', footerAreaView)
                                 commitHfAt(
@@ -11745,14 +11622,6 @@ function GenOfficeEditorShellInner(props, ref) {
                     >
                       <IconStoryView size={14} />
                     </button>
-                    <button
-                      className={`status-view-btn${readMode ? ' on' : ''}`}
-                      data-tip={t('ribbonReadMode')}
-                      aria-label={t('ribbonReadMode')}
-                      onClick={() => setReadModeExclusive(!readMode)}
-                    >
-                      <IconReadMode size={14} />
-                    </button>
                   </div>
                 )}
                 <button className="zoom-btn" onClick={() => setZoom((z) => stepDocsZoom(z, -1))}>
@@ -11843,48 +11712,6 @@ function GenOfficeEditorShellInner(props, ref) {
             canApplyForward={canApplyForward}
             onApply={(value) => runCommand('columns-settings', JSON.stringify(value))}
             onClose={() => setShowColumnsDialog(false)}
-          />
-        )}
-        {editor && doc && mergePanel && (
-          <MailMergePanel
-            editor={editor}
-            source={mergeRecipients}
-            onPickSource={() => void pickMergeDataSource()}
-            onInsertField={insertField}
-            onMerge={mergeMailings}
-            recordIndex={mergeRecordIndex}
-            onRecordIndex={setMergeRecordIndex}
-            previewAnswers={mergePreview ? previewAnswers : undefined}
-            range={mergeRange}
-            initialMode={mergePanel.mode}
-            pick={mergePanel.pick}
-            onLabelSheet={(layout) => {
-              if (!createLabelSheet(editor, layout)) return
-              ribbonActions.onSection(layoutSection(layout, section))
-              setMergePanel(null)
-            }}
-            onClose={() => setMergePanel(null)}
-          />
-        )}
-        {mergeQuestion && (
-          <PromptModal
-            key={mergeQuestion.prompt.key}
-            title={
-              mergeQuestion.prompt.record === null
-                ? mergeQuestion.prompt.prompt
-                : `${mergeQuestion.prompt.prompt} (${t('ribbonMailingsRecord', {
-                    n: mergeQuestion.prompt.record,
-                    total: mergeQuestion.total,
-                  })})`
-            }
-            initial={mergeQuestion.prompt.fallback}
-            allowEmpty
-            onSubmit={mergeQuestion.answer}
-            onClose={() => {
-              // closing without an answer takes the field's default
-              mergeQuestion.answer(mergeQuestion.prompt.fallback)
-              setMergeQuestion((open) => (open === mergeQuestion ? null : open))
-            }}
           />
         )}
         {autoText && editor && (
@@ -12051,41 +11878,6 @@ function GenOfficeEditorShellInner(props, ref) {
               }
             }}
             onClose={() => setTabsTarget(null)}
-          />
-        )}
-        {mergeSource && showRecipients && (
-          <RecipientsDialog
-            source={mergeSource}
-            excluded={mergeExcluded}
-            onApply={setMergeExcluded}
-            onClose={() => setShowRecipients(false)}
-          />
-        )}
-        {mergeSource && showFilterRecipients && (
-          <FilterRecipientsDialog
-            fields={mergeSource.fields}
-            query={mergeQuery}
-            onApply={setMergeQuery}
-            onClose={() => setShowFilterRecipients(false)}
-          />
-        )}
-        {mergeRecipients && showFindRecipient && (
-          <FindRecipientDialog
-            fields={mergeRecipients.fields}
-            onFind={(text, field) => {
-              const found = findRecipient(mergeRecipients.records, mergeRecordIndex, text, field)
-              if (found >= 0) setMergeRecordIndex(found)
-              return found >= 0
-            }}
-            onClose={() => setShowFindRecipient(false)}
-          />
-        )}
-        {mergeRule && (mergeSource || !ruleNeedsList(mergeRule)) && (
-          <RuleDialog
-            rule={mergeRule}
-            fields={mergeSource?.fields ?? []}
-            onInsert={insertField}
-            onClose={() => setMergeRule(null)}
           />
         )}
         {doc && showFontSubstitution && (
@@ -12638,6 +12430,7 @@ function GenOfficeEditorShellInner(props, ref) {
             menu={ctxMenu}
             onClose={() => setCtxMenu(null)}
             onCommand={runCommand}
+            extraRows={ctxMenuExtraRows}
             onViewImage={setViewImage}
             onSaveImageAs={saveImageAs}
             onRestartNumbering={restartNumbering}

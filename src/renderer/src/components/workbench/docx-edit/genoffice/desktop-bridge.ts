@@ -256,21 +256,6 @@ export function installDesktopBridge(): void {
     },
     // 保存模板属 genoffice 应用语义（模板库），workbench 无此概念——死端但可诊断
     saveTemplate: async () => ({ ok: false, error: '模板库在 workbench 中不可用' }),
-    // ---- 邮件合并 ----
-    pickMergeDataSource: async () => {
-      try {
-        return (await api().genofficeMergeDataSource?.()) as never
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
-    writeMergeOutput: async (request: unknown) => {
-      try {
-        return (await api().genofficeMergeOutput?.(request)) as never
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
     // ---- 拼写支持（会话 spellchecker + 内存忽略表）----
     spellIgnoreWord: (word: string) => {
       try {

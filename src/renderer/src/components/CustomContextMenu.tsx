@@ -281,6 +281,10 @@ export default function CustomContextMenu(): JSX.Element | null {
       if (!target) return
       // 如果发生在 webview 标签内部，交给 webContents 的 context-menu 事件处理
       if (target.closest('webview')) return
+      // docx 编辑器（genoffice 内核）自带统一右键菜单，其容器内右键已在
+      // onDocContextMenu 无条件 preventDefault——此处是双保险：shell 覆盖不到的
+      // 剩余区域（异常态/加载态占位等）也不弹本菜单，避免两套菜单叠加。
+      if (target.closest('.docx-document-root')) return
       // 如果事件已经被组件阻止（如思维导图画布自定义右键），不显示全局菜单
       if (e.defaultPrevented) return
 

@@ -1658,7 +1658,7 @@ if os.path.isfile(ST):
     t = t.replace(":root {\n  --word-blue: #185abd;", ".app {\n  --word-blue: #185abd;", 1)
     t = t.replace(":root,\n.page-dark .doc-textbox-filled {", ".app,\n.page-dark .doc-textbox-filled {", 1)
     t = t.replace("* {\n  box-sizing: border-box;\n}", ".app,\n.app * {\n  box-sizing: border-box;\n}", 1)
-    t = t.replace(":root {\n  --ui-cjk: 'PingFang SC', 'Microsoft YaHei';\n}", ".app {\n  --ui-cjk: 'PingFang SC', 'Microsoft YaHei';\n}", 1)
+    t = t.replace("byte-identical */\n:root {\n  --ui-cjk: 'PingFang SC', 'Microsoft YaHei';\n}", "byte-identical\n * [multichat] :root 收敛为 .app：vendor 树嵌入 workbench 宿主，不污染全局 */\n.app {\n  --ui-cjk: 'PingFang SC', 'Microsoft YaHei';\n}", 1)
     t = t.replace(":root:lang(ja) {", ":root:lang(ja) .app, .app:lang(ja) {", 1)
     t = t.replace(":root:lang(ko) {", ":root:lang(ko) .app, .app:lang(ko) {", 1)
     t = t.replace(":root:lang(zh-TW) {", ":root:lang(zh-TW) .app, .app:lang(zh-TW) {", 1)
@@ -1837,3 +1837,730 @@ if os.path.isfile(RT):
     print("ribbon-tabs switch-windows chain excised (postprocess 43)")
 
 print("adaptation 43 added")
+
+# --- 44. 邮件合并整链删除（用户决策：邮件功能全部砍掉） ---
+# Mailings ribbon tab、MailMergePanel、RecipientDialogs、merge-preview extension、
+# mail-merge/ 目录（recipients/rules/range/layout/output/label-sheet/template）整链移除；
+# 连锁清理命令 id、menu-state 置灰输入、ribbon-controls、快捷键、ipc 类型。
+# labelTableIndex 判定逻辑内联进 file-actions：settings.xml 的 w:mailMerge 标签主文档类型
+# 仍需往返保真（与创建/更新标签的功能性 UI 无关）。
+PP44 = {
+    'commands/menu-commands.ts': [
+        ('updateLabels import', "import { updateLabels } from '../mail-merge/label-sheet'\n", ''),
+        ('recipients helper', "/** the recipient dialogs work on a list: without one, the list is asked for first */\nconst recipients =\n  (dialog: 'recipients' | 'filterRecipients' | 'findRecipient'): Handler =>\n  (host) => {\n    if (!host.hasDoc) return\n    if (host.hasMergeSource) host.openDialog(dialog)\n    else host.pickMergeDataSource()\n  }\n\n", ''),
+        ('insert-merge-field', "  'insert-merge-field': (host) => {\n    if (formatTarget(host)) host.showMergeFields()\n  },\n", ''),
+        ('mailings-update-labels', "  'mailings-update-labels': (host) => {\n    if (host.editor && host.hasDoc && host.editor.isEditable) updateLabels(host.editor)\n  },\n", ''),
+        ('mailings-rules', "  'mailings-rules': inserting((_, rule, host) => {\n    const plain = Object.entries(PLAIN_RULES).find(([name]) => name === rule)?.[1]\n    if (plain) return host.insertField(plain)\n    const asked = MERGE_RULES.find((r) => r === rule)\n    if (!asked) return\n    if (host.hasMergeSource || !ruleNeedsList(asked)) host.openRuleDialog(asked)\n    else host.pickMergeDataSource()\n  }),\n", ''),
+        ('mailings-select-recipients', "  'mailings-select-recipients': (host) => {\n    if (host.hasDoc) host.pickMergeDataSource()\n  },\n  'mailings-edit-recipients': recipients('recipients'),\n  // with no list yet there is nothing to preview: ask for one, as the other list commands do\n  'mailings-preview-results': (host) => {\n    if (!host.hasDoc) return\n    if (host.hasMergeSource) host.toggleMergePreview()\n    else host.pickMergeDataSource()\n  },\n  'mailings-filter-recipients': recipients('filterRecipients'),\n  'mailings-find-recipient': recipients('findRecipient'),\n", ''),
+        ('mailings-finish-merge', "  // the merge panel on one document of every record, Word's Edit Individual Documents\n  'mailings-finish-merge': (host) => {\n    if (host.hasDoc) host.openMailMerge(host.labelMainDocument ? 'labels' : 'single')\n  },\n", ''),
+        ('mailings-start+envelopes+labels', "  'mailings-start': (host) => {\n    if (host.hasDoc) host.openMailMerge(host.labelMainDocument ? 'labels' : 'perRecord')\n  },\n  'tools-envelopes': (host) => {\n    if (host.hasDoc) host.openMailMerge('envelopes')\n  },\n  'tools-labels': (host) => {\n    if (host.hasDoc) host.openMailMerge('labels')\n  },\n", ''),
+        ('iface pickMergeDataSource', "  /** opens the file dialog for the mail merge recipient list */\n  pickMergeDataSource(): void\n  /** the merge fields show the current recipient's values, or their names again */\n  toggleMergePreview(): void\n", ''),
+        ('iface openRuleDialog+hasMergeSource', '  /** asks for the condition of a Skip Record If or If…Then…Else rule */\n  openRuleDialog(rule: MergeRule): void\n  /** a recipient list has been picked */\n  hasMergeSource: boolean\n', ''),
+        ('iface showMergeFields', '  /** the Mailings tab with the list of merge fields open; nothing without a recipient list */\n  showMergeFields(): void\n', ''),
+        ('iface openMailMerge+labelMainDocument', '  /** the mail merge panel, on the kind of output asked for */\n  openMailMerge(mode: MergeOutputMode): void\n  /** the file says it is a labels main document (settings.xml w:mailMerge) */\n  labelMainDocument: boolean\n', ''),
+        ('merge rules import', "import { MERGE_RULES, PLAIN_RULES, ruleNeedsList, type MergeRule } from '../mail-merge/rules'\n", ''),
+        ('MergeOutputMode import', "import type { MergeOutputMode } from '../docs-shared/shared/ipc'\n", ''),
+        ('dialog recipients union', "      | 'recipients'\n      | 'filterRecipients'\n      | 'findRecipient'\n", ''),
+    ],
+    'docs-shared/shared/commands.ts': [
+        ('mailings ids', "  'mailings-start': {},\n  'mailings-select-recipients': {},\n  'mailings-edit-recipients': {},\n  'mailings-filter-recipients': {},\n  'mailings-rules': {},\n  'mailings-update-labels': {},\n  'mailings-preview-results': {},\n  'mailings-find-recipient': {},\n  'mailings-finish-merge': {},\n", ''),
+        ('insert-merge-field id', "  'insert-merge-field': {},\n", ''),
+        ('tools envelopes+labels ids', "  'tools-envelopes': { menuKey: 'menuEnvelopes' },\n  'tools-labels': { menuKey: 'menuLabels' },\n", ''),
+    ],
+    'commands/menu-state.ts': [
+        ('iface hasMergeSource', '  /** a mail-merge recipient list is attached */\n  hasMergeSource: boolean\n', ''),
+        ('iface labelSheet', '  /** the document is a sheet of mail-merge labels */\n  labelSheet: boolean\n', ''),
+        ('edits mailings 1', "  'mailings-start',\n  'mailings-select-recipients',\n  'mailings-edit-recipients',\n", ''),
+        ('edits mailings 2', "  'mailings-filter-recipients',\n  'mailings-find-recipient',\n", ''),
+        ('edits finish-merge', "  'mailings-finish-merge',\n", ''),
+        ('edits envelopes+labels', "  'tools-envelopes',\n  'tools-labels',\n", ''),
+        ('edits update-labels', "  'mailings-update-labels',\n", ''),
+        ('edits rules', "  'mailings-rules',\n", ''),
+        ('NEEDS_MERGE_SOURCE set', "/** work on the recipient list, so Word greys them until one is attached */\nconst NEEDS_MERGE_SOURCE: ReadonlySet<CommandId> = new Set([\n  'mailings-edit-recipients',\n  'mailings-filter-recipients',\n  'mailings-find-recipient',\n  'mailings-rules',\n  'mailings-preview-results',\n  'mailings-finish-merge',\n])\n\n", ''),
+        ('pick labelSheet', "  | 'labelSheet'\n", ''),
+        ('pick hasMergeSource', "  | 'hasMergeSource'\n", ''),
+        ('offByDocument labelSheet', "    (!input.labelSheet && id === 'mailings-update-labels') ||\n", ''),
+        ('offByDocument merge source', '    (!input.hasMergeSource && NEEDS_MERGE_SOURCE.has(id)) ||\n', ''),
+    ],
+    'commands/ribbon-controls.ts': [
+        ('envelopes+labels', "  'tools-envelopes': { tip: 'ribbonEnvelopes', caption: 'ribbonEnvelopes' },\n  'tools-labels': { tip: 'ribbonLabels', caption: 'ribbonLabels' },\n", ''),
+        ('mailings blocks', "  'mailings-select-recipients': {\n    tip: 'ribbonSelectRecipients',\n    caption: 'ribbonSelectRecipients',\n  },\n  'mailings-edit-recipients': {\n    tip: 'ribbonEditRecipientList',\n    caption: 'ribbonEditRecipientList',\n  },\n  'mailings-filter-recipients': {\n    tip: 'ribbonFilterRecipients',\n    caption: 'ribbonFilterRecipients',\n  },\n  'mailings-rules': { tip: 'ribbonRules', caption: 'ribbonRules' },\n  'mailings-update-labels': { tip: 'ribbonUpdateLabels', caption: 'ribbonUpdateLabels' },\n  'mailings-preview-results': { tip: 'ribbonPreviewResults', caption: 'ribbonPreviewResults' },\n  'mailings-find-recipient': { tip: 'ribbonFindRecipient', caption: 'ribbonFindRecipient' },\n  'mailings-finish-merge': { tip: 'ribbonFinishMerge', caption: 'ribbonFinishMerge' },\n", ''),
+        ('view mergePreview', '  mergePreview: boolean\n', ''),
+        ('view hasMergeSource', '  hasMergeSource: boolean\n', ''),
+        ('pressed case', "    case 'mailings-preview-results':\n      return view.mergePreview\n", ''),
+    ],
+    'components/Ribbon.tsx': [
+        ('MergeDataSource import', "import type { MergeDataSource } from '../docs-shared/shared/ipc'\n", ''),
+        ('MergeRange import', "import type { MergeRange } from '../mail-merge/range'\n", ''),
+        ('MailingsTab import', '  MailingsTab,\n', ''),
+        ('mergePreview prop', '  /** Mailings > Preview Results is on (its button shows pressed) */\n  mergePreview?: boolean\n', ''),
+        ('mergeSource props', '  /** Mailings: the data source the user picked, null when there is none yet */\n  mergeSource: MergeDataSource | null\n  /** Mailings: the record the preview shows */\n  mergeRecordIndex: number\n  onMergeRecordIndex: (index: number | ((index: number) => number)) => void\n  mergeRange: MergeRange\n  onMergeRange: (range: MergeRange) => void\n', ''),
+        ('mac tab list', "? ['home', 'insert', 'draw', 'design', 'layout', 'references', 'mailings', 'review', 'view']", "? ['home', 'insert', 'draw', 'design', 'layout', 'references', 'review', 'view']"),
+        ('win tab list', "        'references',\n        'mailings',\n        'review',", "        'references',\n        'review',"),
+        ('tab label', "  mailings: 'ribbonTabMailings',\n", ''),
+        ('destructure merge', '  mergeSource,\n  mergeRecordIndex,\n  onMergeRecordIndex,\n  mergeRange,\n  onMergeRange,\n', ''),
+        ('mailings branch', "        ) : tab === 'mailings' ? (\n          <MailingsTab\n            hasDoc={canEdit}\n            dropdown={dropdown}\n            setDropdown={setDropdown}\n            source={mergeSource}\n            recordIndex={mergeRecordIndex}\n            onRecordIndex={onMergeRecordIndex}\n            range={mergeRange}\n            onRange={onMergeRange}\n          />\n", ''),
+        ('rwc destructure mergePreview', '    mergePreview,\n', ''),
+        ('rwc destructure mergeSource', '    mergeSource,\n', ''),
+        ('rwc hasMergeSource const', '  const hasMergeSource = !!mergeSource\n', ''),
+        ('rwc view mergePreview', '        mergePreview: !!mergePreview,\n', ''),
+        ('rwc view hasMergeSource', '        hasMergeSource,\n', ''),
+        ('rwc dep mergePreview', '    mergePreview,\n', ''),
+        ('rwc dep hasMergeSource', '      hasMergeSource,\n', ''),
+    ],
+    'components/ribbon-tabs.tsx': [
+        ('MailingsTab re-export', "export { MailingsTab } from './ribbon-mailings-tab'\n", ''),
+    ],
+    'components/ribbon-command.tsx': [
+        ('labelSheet feed', '      labelSheet: format.labelSheet,\n', ''),
+        ('hasMergeSource feed', '      hasMergeSource: view.hasMergeSource,\n', ''),
+    ],
+    'components/ribbon-format-state.ts': [
+        ('hasLabelSheet import', "import { hasLabelSheet } from '../mail-merge/label-sheet'\n", ''),
+        ('iface labelSheet', '  /** the body holds a mail-merge label table (Update Labels has something to update) */\n  labelSheet: boolean\n', ''),
+        ('default labelSheet', '  labelSheet: false,\n', ''),
+        ('labelSheetOf cached', 'const labelSheetOf = cachedByDoc(hasLabelSheet)\n\n', ''),
+        ('compute labelSheet', '    labelSheet: labelSheetOf(editor.state.doc),\n', ''),
+    ],
+    'editor/extensions.ts': [
+        ('merge-preview import', "import { MergePreviewExtension } from './merge-preview'\n", ''),
+        ('merge-preview register', '  MergePreviewExtension,\n', ''),
+    ],
+    'shortcuts.ts': [
+        ('merge-field shortcut', "  word('merge-field', 'insert-merge-field', 'insert', 'ribbonMailingsInsertField', '⌃⇧F'),\n", ''),
+        ('edit-recipients shortcut', "  word('edit-recipients', 'mailings-edit-recipients', 'review', 'ribbonEditRecipientList', '⌃⇧E'),\n", ''),
+        ('finish-merge shortcut', "  word('finish-merge', 'mailings-finish-merge', 'review', 'ribbonFinishMerge', '⌃⇧N'),\n", ''),
+    ],
+    'docs-shared/shared/ipc.ts': [
+        ('MergeDataSource', 'export interface MergeDataSource {\n  path: string\n  name: string\n  fields: string[]\n  records: Record<string, string>[]\n}\n\n', ''),
+        ('MergeOutputMode', "export type MergeOutputMode = 'single' | 'perRecord' | 'labels' | 'envelopes'\n\n", ''),
+    ],
+    'file-actions.ts': [
+        ('labelTableIndex inline', "import { labelTableIndex } from './mail-merge/label-sheet'\n", "// [multichat-adaptation] 邮件合并已删；labelTableIndex 原在 mail-merge/label-sheet.ts，\n// 此处内联其判定逻辑——settings.xml 的 w:mailMerge 标签主文档类型仍需往返保真\nconst NEXT_RE = /^\\s*NEXT\\s*$/i\n\nconst isNext = (node: PmNode): boolean =>\n  node.type === 'text' &&\n  (node.marks ?? []).some(\n    (m) => m.type === 'instrField' && NEXT_RE.test(String(m.attrs?.instr ?? '')),\n  )\n\nconst hasNext = (node: PmNode): boolean => isNext(node) || (node.content ?? []).some(hasNext)\n\n/** the cells that carry labels: as wide as the first one (gutter cells and gutter rows are not) */\nfunction labelCells(table: PmNode): PmNode[] {\n  const cells = (table.content ?? []).flatMap((row) => row.content ?? [])\n  const width = (cell: PmNode) => (cell.attrs?.colwidth as number[] | null | undefined)?.[0] ?? null\n  const first = cells.find((cell) => Number(cell.attrs?.colspan ?? 1) === 1)\n  if (!first) return []\n  const w = width(first)\n  return cells.filter(\n    (cell) =>\n      Number(cell.attrs?.colspan ?? 1) === 1 &&\n      (w === null || width(cell) === null || Math.abs((width(cell) as number) - w) <= 2),\n  )\n}\n\n/** index of the body's label table: the first table with a NEXT field past its first label */\nfunction labelTableIndex(doc: PmNode): number {\n  return (doc.content ?? []).findIndex(\n    (block) => block.type === 'docTable' && labelCells(block).slice(1).some(hasNext),\n  )\n}\n"),
+    ],
+}
+for _rel, _subs in PP44.items():
+    _fp = os.path.join(OUT, *_rel.split('/'))
+    if not os.path.isfile(_fp):
+        print('WARN pp44 file missing:', _rel)
+        continue
+    _t = open(_fp, encoding='utf-8').read()
+    _missed = []
+    for _label, _old, _new in _subs:
+        if _old in _t:
+            _t = _t.replace(_old, _new, 1)
+        else:
+            _missed.append(_label)
+    if _missed:
+        print('WARN pp44 anchors missing:', _rel, _missed)
+    open(_fp, 'w', encoding='utf-8', newline='\n').write(_t)
+
+for _rel in ('components/ribbon-mailings-tab.tsx', 'components/MailMergePanel.tsx', 'components/RecipientDialogs.tsx', 'editor/merge-preview.ts'):
+    _fp = os.path.join(OUT, *_rel.split('/'))
+    if os.path.isfile(_fp):
+        os.remove(_fp)
+_mm = os.path.join(OUT, 'mail-merge')
+if os.path.isdir(_mm):
+    shutil.rmtree(_mm)
+print('mail merge chain excised (postprocess 44)')
+
+# --- 45. 重叠 UI 入口删除（统一 UI 语义裁决） ---
+# a. ribbon 右上角「编辑▾」三态 docMode 下拉：与宿主预览/编辑 pills 功能重叠；
+#    viewing 档位即只读切换（host readOnly 已覆盖），editing/reviewing 是修订开关
+#    （审阅 tab 的修订按钮仍在）；其 viewing 触达的 readMode 会改变页面渲染形态
+#    （隐藏页边距/编辑痕），与「统一表面」语义冲突——整链删除（postprocess 45a）。
+# b. 开始 tab 首位的「转换」组：与文件菜单的导出项逐项相同（同一 convertItems
+#    节点渲染两处）——删除 home 组，文件菜单导出入口保留（45b）。
+# c. 视图 tab「阅读模式」大按钮（45c）与状态栏阅读模式按钮（shell 宿主侧处理）：
+#    readMode 渲染形态与统一表面冲突。
+RB = os.path.join(OUT, "components", "Ribbon.tsx")
+if os.path.isfile(RB):
+    t = open(RB, encoding="utf-8").read()
+    t = t.replace("""          <div className="mode-menu-wrap">
+            <button
+              type="button"
+              className={`ribbon-mode-btn ${dropdown === 'docMode' ? 'open' : ''}`}
+              disabled={!hasDoc}
+              onClick={() => setDropdown((v) => (v === 'docMode' ? null : 'docMode'))}
+            >
+              <span className="ribbon-mode-text">{t(DOC_MODE_KEYS[docMode])}</span>
+              <span className="ribbon-mode-caret">▾</span>
+            </button>
+            {dropdown === 'docMode' && (
+              <div data-rb-panel="" className="file-menu mode-menu">
+                {(['editing', 'reviewing', 'viewing'] as const).map((m) => (
+                  <button
+                    key={m}
+                    // Editing needs the recorder off (impossible under forced track changes);
+                    // Reviewing records changes, so it needs an editable document
+                    disabled={
+                      m === 'editing'
+                        ? !fs.editable || trackChangesForced
+                        : m === 'reviewing'
+                          ? !fs.editable
+                          : false
+                    }
+                    onClick={() => {
+                      setDropdown(null)
+                      applyDocMode(m)
+                    }}
+                  >
+                    <span className="mode-menu-check">{docMode === m ? '✓' : ''}</span>
+                    {t(DOC_MODE_KEYS[m])}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+""", "", 1)
+    t = t.replace("""  const docMode = docModeOf(readMode, trackChanges)
+  const applyDocMode = (m: DocMode) => {
+    if (m === 'viewing') {
+      onReadMode(true)
+      return
+    }
+    if (readMode) onReadMode(false)
+    if (m === 'reviewing') {
+      if (!trackChanges) onTrackChanges(true)
+    } else if (trackChanges && !trackChangesForced) {
+      onTrackChanges(false)
+    }
+  }
+""", "", 1)
+    t = t.replace("""const DOC_MODE_KEYS = {
+  editing: 'ribbonModeEditing',
+  reviewing: 'ribbonModeReviewing',
+  viewing: 'ribbonModeViewing',
+} as const
+
+""", "", 1)
+    t = t.replace("""            <div className="ribbon-group" data-tight="1000">
+              <div className="ribbon-group-items">
+                <div className="rb-split-wrap">
+                  <button
+                    className={`rb-big${dropdown === 'convert' ? ' active' : ''}`}
+                    disabled={!hasDoc}
+                    data-tip={t('ribbonConvertTip')}
+                    aria-expanded={dropdown === 'convert'}
+                    onClick={() => setDropdown((v) => (v === 'convert' ? null : 'convert'))}
+                  >
+                    <span className="rb-big-icon">
+                      <IconConvert size={22} />
+                      <IconCaret />
+                    </span>
+                    <span>{t('ribbonConvert')}</span>
+                  </button>
+                  {dropdown === 'convert' && (
+                    <div data-rb-panel="" className="spacing-menu paste-menu" role="menu">
+                      {convertItems}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="ribbon-group-label">{t('ribbonConvert')}</div>
+            </div>
+
+            <div className="ribbon-sep" />
+
+""", "", 1)
+    open(RB, "w", encoding="utf-8", newline="\n").write(t)
+    print("Ribbon docMode dropdown + convert group excised (postprocess 45ab)")
+
+RT = os.path.join(OUT, "components", "ribbon-tabs.tsx")
+if os.path.isfile(RT):
+    t = open(RT, encoding="utf-8").read()
+    t = t.replace("""          <button
+            className={`rb-big ${readMode ? 'active' : ''}`}
+            disabled={!hasDoc}
+            data-tip={t('ribbonReadModeTip')}
+            onClick={() => runCommand('read-mode')}
+          >
+            <span className="rb-big-icon">
+              <IconReadMode size={BIG} />
+            </span>
+            <span>{t('ribbonReadMode')}</span>
+          </button>
+""", "", 1)
+    open(RT, "w", encoding="utf-8", newline="\n").write(t)
+    print("ribbon-tabs read-mode button excised (postprocess 45c)")
+
+print("adaptation 45 added")
+
+# --- 46. 标签行 UI 微调（用户标注截图裁决） ---
+# a. ribbon 标签行右上角「显示批注▾ + trailingActions」簇原被 .ribbon-tabs-spacer
+#    推到最右端：spacer 移到簇后，簇紧贴「视图」tab（末位 tab）。
+# b. 视图 tab 竖排三按钮列（标尺/网格线/导航窗格、整页/多页/页宽）溢出：
+#    宿主全局 line-height 24px 使 .rb-small 高达 30px，3×30+2×2=94px 超出 ribbon
+#    items 区（组标签隐藏后可用高恰为 68px）。压缩后 3×20+2×1=62px 内收。
+RB = os.path.join(OUT, "components", "Ribbon.tsx")
+if os.path.isfile(RB):
+    t = open(RB, encoding="utf-8").read()
+    old_cluster = """        <span className="ribbon-tabs-spacer" />
+        <div className="ribbon-mode-cluster">
+"""
+    new_cluster = """        <div className="ribbon-mode-cluster">
+"""
+    if old_cluster in t:
+        t = t.replace(old_cluster, new_cluster, 1)
+        old_tail = """        {trailingActions}
+      </div>
+
+      <div className="ribbon-body" data-ribbon-body="" ref={bodyRef}>
+"""
+        new_tail = """        {/* [multichat-adaptation] spacer 移到簇后：批注/模式簇紧贴「视图」tab，不再推到最右端 */}
+        {trailingActions}
+        <span className="ribbon-tabs-spacer" />
+      </div>
+
+      <div className="ribbon-body" data-ribbon-body="" ref={bodyRef}>
+"""
+        if old_tail in t:
+            t = t.replace(old_tail, new_tail, 1)
+        else:
+            print("WARN pp46a trailingActions anchor missing")
+    else:
+        print("WARN pp46a spacer-cluster anchor missing")
+    open(RB, "w", encoding="utf-8", newline="\n").write(t)
+    print("Ribbon tab-row cluster repositioned (postprocess 46a)")
+
+ST = os.path.join(OUT, "styles.css")
+if os.path.isfile(ST):
+    t = open(ST, encoding="utf-8").read()
+    rb_pair_anchor = """/* Word: two controls share the band's height where three would crowd it */
+.rb-col.rb-pair {
+  justify-content: center;
+  gap: 6px;
+}
+"""
+    rb_compact = rb_pair_anchor + """
+/* [multichat-adaptation] 竖排三按钮列压缩：宿主全局 line-height 24px 使 .rb-small
+   高达 30px，3×30+2×2=94px 溢出 ribbon items 区（组标签隐藏后可用高恰为 68px）。
+   压 line-height/纵向 padding/gap 后 3×20+2×1=62px 内收。 */
+.rb-col:not(.rb-pair):not(.rb-col-wide) {
+  gap: 1px;
+}
+
+.rb-col:not(.rb-pair):not(.rb-col-wide) > .rb-small {
+  padding: 1px 8px;
+  line-height: 18px;
+}
+"""
+    if rb_pair_anchor in t:
+        t = t.replace(rb_pair_anchor, rb_compact, 1)
+    else:
+        print("WARN pp46b rb-pair anchor missing")
+    cluster_anchor = """.ribbon-mode-cluster {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 6px;
+}
+"""
+    cluster_new = """.ribbon-mode-cluster {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  /* [multichat-adaptation] 簇紧贴末位 tab 后需拉开视觉分组间距（tab 行 gap 仅 2px） */
+  margin-left: 16px;
+  margin-right: 6px;
+}
+"""
+    if cluster_anchor in t:
+        t = t.replace(cluster_anchor, cluster_new, 1)
+    else:
+        print("WARN pp46c cluster anchor missing")
+    open(ST, "w", encoding="utf-8", newline="\n").write(t)
+    print("styles.css vertical 3-stack compacted (postprocess 46b)")
+
+print("adaptation 46 added")
+
+# --- 47. 统一右键菜单扩展 + 标签行重构 + 折叠按钮 + 窄面板布局（workbench 宿主适配） ---
+# 背景：宿主右键菜单统一为 vendor 菜单（AI 条目作为宿主注入区），标签行需要右侧控件
+# （批注簇/宿主 pills/折叠按钮）在任意窄面板下常驻可达。手工修改会随重跑脚本丢失，
+# 因此全部固化为下列变换。
+
+# 47a. context-menu-model.ts: CtxEntry 增加宿主注入通道（onRun 直调 + sparkle 徽章）
+CM = os.path.join(OUT, "components", "context-menu-model.ts")
+if os.path.isfile(CM):
+    t = open(CM, encoding="utf-8").read()
+    anchor = """  children?: CtxEntry[]
+}
+export type CtxRow = CtxEntry | 'sep'
+"""
+    repl = """  children?: CtxEntry[]
+  // [multichat-adaptation] 宿主注入条目的直接回调（command 表之外的宿主动作，如选区发 AI）
+  onRun?: () => void
+  // [multichat-adaptation] AI 类条目加闪烁徽章（沿用 vendor copilot-badge 视觉语言）
+  sparkle?: boolean
+}
+export type CtxRow = CtxEntry | 'sep'
+"""
+    if anchor in t and "onRun?: () => void" not in t:
+        t = t.replace(anchor, repl, 1)
+    else:
+        print("WARN pp47a CtxEntry anchor missing")
+    open(CM, "w", encoding="utf-8", newline="\n").write(t)
+    print("context-menu-model host rows extended (postprocess 47a)")
+
+# 47b. ContextMenu.tsx: extraRows prop + onRun/sparkle 渲染
+CX = os.path.join(OUT, "components", "ContextMenu.tsx")
+if os.path.isfile(CX):
+    t = open(CX, encoding="utf-8").read()
+    a_props = """  /** comment thread under the pointer (Word: Reply / Delete / Resolve stay listed, greyed off a comment) */
+  comment?: CommentTarget | null
+}
+"""
+    r_props = """  /** comment thread under the pointer (Word: Reply / Delete / Resolve stay listed, greyed off a comment) */
+  comment?: CommentTarget | null
+  // [multichat-adaptation] 宿主注入的附加条目区（如选区发 AI），渲染在剪贴板段之后；
+  // 宿主自行决定内容与置灰，传 undefined/空数组即完全不渲染
+  extraRows?: CtxRow[]
+}
+"""
+    if a_props in t and "extraRows?: CtxRow[]" not in t:
+        t = t.replace(a_props, r_props, 1)
+    else:
+        print("WARN pp47b props anchor missing")
+    a_destr = """  revisions,
+  comment,
+}: EditorContextMenuProps) {
+"""
+    r_destr = """  revisions,
+  comment,
+  extraRows,
+}: EditorContextMenuProps) {
+"""
+    if a_destr in t and "  extraRows,\n" not in t:
+        t = t.replace(a_destr, r_destr, 1)
+    else:
+        print("WARN pp47b destructure anchor missing")
+    a_click = """      onClick={row.command ? run(() => onCommand(row.command!, row.payload)) : undefined}
+    >
+      <span className="ctx-label">
+        {row.label ?? (row.labelKey ? t(row.labelKey) : '')}
+        {row.ellipsis ? '…' : ''}
+      </span>
+      {submenuKey && <span className="ctx-arrow">›</span>}
+"""
+    r_click = """      onClick={
+        row.onRun
+          ? run(row.onRun)
+          : row.command
+            ? run(() => onCommand(row.command!, row.payload))
+            : undefined
+      }
+    >
+      <span className="ctx-label">
+        {row.label ?? (row.labelKey ? t(row.labelKey) : '')}
+        {row.ellipsis ? '…' : ''}
+      </span>
+      {row.sparkle && (
+        <span className="copilot-badge copilot-badge-menu">
+          <IconSparkle size={10} />
+        </span>
+      )}
+      {submenuKey && <span className="ctx-arrow">›</span>}
+"""
+    if a_click in t and "row.onRun" not in t:
+        t = t.replace(a_click, r_click, 1)
+    else:
+        print("WARN pp47b entry-click anchor missing")
+    a_section = """        !headingFold &&
+        item(t('appPasteSpecial'), {
+          disabled: !canEdit,
+          onClick: run(() => onCommand('edit-paste-special')),
+        })}
+      {!onPicture && headingFold && (
+"""
+    r_section = """        !headingFold &&
+        item(t('appPasteSpecial'), {
+          disabled: !canEdit,
+          onClick: run(() => onCommand('edit-paste-special')),
+        })}
+      {/* [multichat-adaptation] 宿主附加条目区（选区发 AI 等），图片专属菜单不适用 */}
+      {!onPicture && extraRows && extraRows.length > 0 && (
+        <>
+          <div className="ctx-sep" />
+          {rows(extraRows)}
+        </>
+      )}
+      {!onPicture && headingFold && (
+"""
+    if a_section in t and "extraRows.length" not in t:
+        t = t.replace(a_section, r_section, 1)
+    else:
+        print("WARN pp47b extraRows section anchor missing")
+    open(CX, "w", encoding="utf-8", newline="\n").write(t)
+    print("ContextMenu host extra rows wired (postprocess 47b)")
+
+# 47c. Ribbon.tsx: 标签行重构（滚动条带 + 右固定区）+ 常驻折叠按钮
+RB2 = os.path.join(OUT, "components", "Ribbon.tsx")
+if os.path.isfile(RB2):
+    t = open(RB2, encoding="utf-8").read()
+    a_imp = """  useRibbonCollapse,
+  useScrollWindow,
+} from '@genoffice/ui'
+"""
+    r_imp = """  useRibbonCollapse,
+  useScrollWindow,
+  RIBBON_TOGGLE_SHORTCUT,
+} from '@genoffice/ui'
+"""
+    if a_imp in t and "RIBBON_TOGGLE_SHORTCUT" not in t:
+        t = t.replace(a_imp, r_imp, 1)
+    else:
+        print("WARN pp47c import anchor missing")
+    a_open = """      <div
+        className={`ribbon-tabs ${IN_TAB ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'}`}
+        onDoubleClick={collapse.onTabsDoubleClick}
+      >
+        {!IS_MAC && (
+"""
+    r_open = """      <div
+        className={`ribbon-tabs ${IN_TAB ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'}`}
+        onDoubleClick={collapse.onTabsDoubleClick}
+      >
+        {/* [multichat-adaptation] 滚动条带/固定区分区：宿主编辑器面板可任意窄，
+            右侧控件（批注簇/宿主 pills/折叠按钮）必须始终可达——它们钉在滚动区外，
+            溢出时只有 tab 区横向滚动。 */}
+        <div className="ribbon-tabs-strip">
+        {!IS_MAC && (
+"""
+    if a_open in t and "ribbon-tabs-strip" not in t:
+        t = t.replace(a_open, r_open, 1)
+    else:
+        print("WARN pp47c strip-open anchor missing")
+    # pp46a 已把 spacer 移到簇后；pp47c 再把 spacer 挪进条带末尾（tab 之后），
+    # trailingActions/折叠按钮钉在条带外，并在行尾插入常驻折叠按钮。
+    a_tail = """          ))}
+        <div className="ribbon-mode-cluster">
+"""
+    r_tail = """          ))}
+          <span className="ribbon-tabs-spacer" />
+        </div>
+        <div className="ribbon-mode-cluster">
+"""
+    if a_tail in t and "<span className=\"ribbon-tabs-spacer\" />\n        </div>\n        <div className=\"ribbon-mode-cluster\">" not in t:
+        t = t.replace(a_tail, r_tail, 1)
+    else:
+        print("WARN pp47c strip-close anchor missing")
+    a_end = """        {/* [multichat-adaptation] spacer 移到簇后：批注/模式簇紧贴「视图」tab，不再推到最右端 */}
+        {trailingActions}
+        <span className="ribbon-tabs-spacer" />
+      </div>
+
+      <div className="ribbon-body" data-ribbon-body="" ref={bodyRef}>
+"""
+    r_end = """        {/* [multichat-adaptation] 右侧固定区：批注簇/宿主 pills/折叠按钮钉在滚动条带外 */}
+        {trailingActions}
+        {/* [multichat-adaptation] Word 式折叠按钮：常驻标签行右端，折叠/展开双向可见。
+            内置 RibbonCollapseButton 只在展开态出现且锚定 band 角落，标签行布局下不可达。 */}
+        <button
+          type="button"
+          className="ribbon-collapse-btn ribbon-collapse-tabrow"
+          data-tip={`${collapse.collapsed ? t('ribbonExpand') : t('ribbonCollapse')} (${RIBBON_TOGGLE_SHORTCUT})`}
+          aria-label={collapse.collapsed ? t('ribbonExpand') : t('ribbonCollapse')}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={collapse.toggle}
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            {collapse.collapsed ? (
+              <path
+                d="M2.5 4.5 6 8l3.5-3.5"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : (
+              <path
+                d="M2.5 7.5 6 4l3.5 3.5"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+          </svg>
+        </button>
+      </div>
+
+      <div className="ribbon-body" data-ribbon-body="" ref={bodyRef}>
+"""
+    if a_end in t and "ribbon-collapse-tabrow" not in t:
+        t = t.replace(a_end, r_end, 1)
+    else:
+        print("WARN pp47c collapse-button anchor missing")
+    open(RB2, "w", encoding="utf-8", newline="\n").write(t)
+    print("Ribbon tab-strip restructure + collapse button (postprocess 47c)")
+
+# 47d. styles.css: 条带样式 + flex-shrink 规则 + 标签行 padding 0 + 折叠按钮流内覆盖
+ST2 = os.path.join(OUT, "styles.css")
+if os.path.isfile(ST2):
+    t = open(ST2, encoding="utf-8").read()
+    a_tabs = """.ribbon-tabs {
+  display: flex;
+  align-items: center;
+  /* same tab-row metrics as PowerPoint's ribbon (slides app): 5px top inset,
+     no bottom padding — the active tab's underline sits on the row's edge */
+  padding: 5px 10px 0;
+  gap: 2px;
+  /* the title-bar row was removed; the tab row doubles as the frameless-window drag area */
+  -webkit-app-region: drag;
+  user-select: none;
+}
+"""
+    r_tabs = """.ribbon-tabs {
+  display: flex;
+  align-items: center;
+  /* same tab-row metrics as PowerPoint's ribbon (slides app): 5px top inset,
+     no bottom padding — the active tab's underline sits on the row's edge */
+  padding: 5px 10px 0;
+  gap: 2px;
+  /* the title-bar row was removed; the tab row doubles as the frameless-window drag area */
+  -webkit-app-region: drag;
+  user-select: none;
+  /* [multichat-adaptation] 宿主编辑器面板可任意窄（自由工作台分栏）：tab 可被压缩到
+     min-content 宽度后 CJK 标签逐字换行，把行高撑成两行并溢出窗口。子项禁止压缩，
+     横向滚动兜在条带子容器上，spacer 最小 0 让折叠按钮始终可达。 */
+  flex-wrap: nowrap;
+}
+
+/* [multichat-adaptation] 滚动条带：只包 tab 区（文件/quickActions/各 tab），溢出时
+   横向滚动；右侧固定区（批注簇/宿主 pills/折叠按钮）在条带外常驻。 */
+.ribbon-tabs-strip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  align-self: stretch;
+}
+
+.ribbon-tabs-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.ribbon-tabs-strip > *:not(.ribbon-tabs-spacer),
+.ribbon-tabs > *:not(.ribbon-tabs-strip) {
+  flex-shrink: 0;
+}
+
+.ribbon-tabs-spacer {
+  min-width: 0;
+}
+"""
+    if a_tabs in t and ".ribbon-tabs-strip {" not in t:
+        t = t.replace(a_tabs, r_tabs, 1)
+    else:
+        print("WARN pp47d ribbon-tabs anchor missing")
+    a_win = """.ribbon-tabs-win {
+  padding-right: 150px; /* room for windows caption buttons overlay */
+}
+"""
+    r_win = """.ribbon-tabs-win {
+  /* [multichat-adaptation] 原为 Windows 标题栏按钮预留 150px——宿主是 workbench 嵌入表面，
+     窗口标题栏在外层，这 150px 纯浪费且窄面板下会把右侧控件挤出视野 */
+  padding-right: 0;
+}
+"""
+    if a_win in t:
+        t = t.replace(a_win, r_win, 1)
+    else:
+        print("WARN pp47d ribbon-tabs-win anchor missing")
+    a_spacer = """.ribbon-tabs-spacer {
+  flex: 1;
+}
+
+/* Word-style top-right cluster: Comments toggle + Editing/Reviewing/Viewing mode */
+"""
+    r_spacer = """.ribbon-tabs-spacer {
+  flex: 1;
+}
+
+/* [multichat-adaptation] 折叠按钮放在标签行右端（ribbon-collapse.css 的绝对定位是
+   band 角落锚定版，标签行内嵌套时覆盖为流内布局） */
+.ribbon-collapse-btn.ribbon-collapse-tabrow {
+  position: static;
+  flex: none;
+  align-self: center;
+  margin-inline-end: 6px;
+}
+
+/* Word-style top-right cluster: Comments toggle + Editing/Reviewing/Viewing mode */
+"""
+    if a_spacer in t and ".ribbon-collapse-btn.ribbon-collapse-tabrow" not in t:
+        t = t.replace(a_spacer, r_spacer, 1)
+    else:
+        print("WARN pp47d spacer anchor missing")
+    open(ST2, "w", encoding="utf-8", newline="\n").write(t)
+    print("styles.css tab-strip layout rules (postprocess 47d)")
+
+print("adaptation 47 added")
+
+# --- 48. AI 条目标识视觉瘦身：copilot-badge 渐变方块太重（像占位按钮），
+# 改为裸闪光图标（品牌紫 #6a5cff），悬停行蓝底时转白保持可读。 ---
+CX2 = os.path.join(OUT, "components", "ContextMenu.tsx")
+if os.path.isfile(CX2):
+    t = open(CX2, encoding="utf-8").read()
+    a_mark = """      {row.sparkle && (
+        <span className="copilot-badge copilot-badge-menu">
+          <IconSparkle size={10} />
+        </span>
+      )}
+"""
+    r_mark = """      {row.sparkle && (
+        <span className="ctx-ai-mark">
+          <IconSparkle size={12} />
+        </span>
+      )}
+"""
+    if a_mark in t and "ctx-ai-mark" not in t:
+        t = t.replace(a_mark, r_mark, 1)
+    else:
+        print("WARN pp48a ai-mark anchor missing")
+    open(CX2, "w", encoding="utf-8", newline="\n").write(t)
+    print("ContextMenu ai mark slimmed (postprocess 48a)")
+
+ST3 = os.path.join(OUT, "styles.css")
+if os.path.isfile(ST3):
+    t = open(ST3, encoding="utf-8").read()
+    a_key = """.ctx-key {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.ctx-arrow {
+"""
+    r_key = """.ctx-key {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+/* [multichat-adaptation] AI 条目标识：裸闪光图标（品牌紫），不套渐变方底——
+   copilot-badge 的 16px 渐变方块在行内太重、像占位按钮。悬停行蓝底时转白保持一致可读。 */
+.ctx-ai-mark {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  flex-shrink: 0;
+  color: #6a5cff;
+}
+
+.ctx-item:hover:not(:disabled) .ctx-ai-mark {
+  color: var(--docs-on-accent);
+}
+
+.ctx-arrow {
+"""
+    if a_key in t and ".ctx-ai-mark {" not in t:
+        t = t.replace(a_key, r_key, 1)
+    else:
+        print("WARN pp48b ctx-key anchor missing")
+    open(ST3, "w", encoding="utf-8", newline="\n").write(t)
+    print("styles.css ai mark rules (postprocess 48b)")
+
+print("adaptation 48 added")

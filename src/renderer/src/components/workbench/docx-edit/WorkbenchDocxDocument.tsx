@@ -1,19 +1,21 @@
 /**
- * .docx 文档容器：预览/编辑双 tab + 保存链 + 离开守卫 + 冲突裁决（字节契约版）。
+ * .docx 文档容器：统一编辑器表面 + 预览/编辑双 tab（仅切换只读态）+ 保存链 + 离开守卫 + 冲突裁决（字节契约版）。
  *
  * 新架构（genoffice TipTap 深移植）：
  * - 编辑内核为 vendored genoffice TipTap 全量编辑器（GenOfficeEditorShell），
  *   parse/装配（saveDocx 往返保真）全在渲染层完成；
  * - officeedit:open 只取字节+mtime 基线（不再预解析），officeedit:write 带 baseMtime 冲突检测；
- * - 编辑会话保活跨 tab：撤销栈/光标状态保留；预览切换回时若期间有落盘则重建；
+ * - 预览/编辑同一编辑器实例常驻：预览即只读态（ribbon 编辑控件随 isEditable=false 自动置灰），
+ *   撤销栈/光标跨模式保留；内容始终是内存版本，不再有磁盘版本对照语义；
  * - 离开守卫复用 HtmlEditLeaveDialog 三态语义；冲突为二进制简化裁决。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useWorkbenchStore } from '../../../store/workbenchStore'
 import { useWorkbenchPaneStoreApi } from '../../../store/workbenchPaneContext'
 import { AppIcon } from '../../icons/AppIcon'
+import FileTypeIcon from '../FileTypeIcon'
 import Modal from '../../ui/Modal'
-import WorkbenchDocxPreview from '../WorkbenchDocxPreview'
+import WorkbenchSendToAiButton from '../WorkbenchSendToAiButton'
 import WorkbenchHtmlEditLeaveDialog from '../WorkbenchHtmlEditLeaveDialog'
 import {
   GenOfficeEditorShell,
@@ -57,14 +59,13 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
 
   const [viewMode, setViewMode] = useState<ViewMode>('preview')
   const [opened, setOpened] = useState<OpenedFile | null>(null)
-  const [editorMounted, setEditorMounted] = useState(false)
-  const [previewEpoch, setPreviewEpoch] = useState(0)
-  const [appliedEpoch, setAppliedEpoch] = useState(0)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [conflict, setConflict] = useState<{ diskMtime: number; diskSize: number; baseMtime: number } | null>(null)
   const [leaveDialogOpen, setLeaveDialogOpen] = useState(false)
   const [leaveBusy, setLeaveBusy] = useState(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const [encryptedNotice, setEncryptedNotice] = useState(false)
+  const [editorDirty, setEditorDirty] = useState(false)
+  const [remountSerial, setRemountSerial] = useState(0)
 
   const editorRef = useRef<GenOfficeEditorShellHandle | null>(null)
   const leaveRequestRef = useRef<{
@@ -73,7 +74,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
   } | null>(null)
   const reopenSerialRef = useRef(0)
 
-  // —— 进入编辑时取字节：officeedit:open 只读字节+mtime 基线（parse 在编辑器内完成）——
+  // —— 取字节：officeedit:open 只读字节+mtime 基线（parse 在编辑器内完成）——
   const openBytes = useCallback(async (): Promise<OpenedFile | null> => {
     if (!workspacePath || !activeFilePath) return null
     const res = await window.api.officeEditOpen(workspacePath, activeFilePath)
@@ -87,27 +88,23 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
     }
   }, [workspacePath, activeFilePath])
 
-  const enterEdit = useCallback(() => {
-    if (editorMounted) {
-      setViewMode('edit')
-      return
-    }
+  // —— 打开即装载编辑器：统一表面的单实例（加密/失败时落 fallback） ——
+  useEffect(() => {
+    setOpened(null)
+    setLoadFailed(false)
+    setEditorDirty(false)
+    setSaveState('idle')
     const serial = ++reopenSerialRef.current
     void (async () => {
       const file = await openBytes()
-      if (!file || serial !== reopenSerialRef.current) return
-      // 加密 OOXML（密码保护的 docx）是 CFB 容器而非 zip，解析/回写双向都走不通——
-      // 不进入编辑（上游语义：不静默落成无路径空白文档让编辑内容丢失）
-      if (file.encrypted) {
-        setEncryptedNotice(true)
+      if (serial !== reopenSerialRef.current) return
+      if (!file) {
+        setLoadFailed(true)
         return
       }
-      setEncryptedNotice(false)
       setOpened(file)
-      setEditorMounted(true)
-      setViewMode('edit')
     })()
-  }, [editorMounted, openBytes])
+  }, [openBytes])
 
   // —— 会话生命周期：卸载/换文件时清基线 ——
   useEffect(() => {
@@ -118,22 +115,20 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
     }
   }, [workspacePath, activeFilePath])
 
-  // —— 浅色表面上报：编辑态恒浅色；预览态跟随主题 ——
-  const docxBackgroundTheme = useWorkbenchStore((s) => s.docxBackgroundTheme)
+  // —— 浅色表面上报：编辑器（含预览只读态）恒浅色 ——
   useEffect(() => {
     const store = wbStoreApi.getState()
-    store.setLightPreviewSurface(viewMode === 'edit' || docxBackgroundTheme !== 'dark')
+    store.setLightPreviewSurface(true)
     return () => {
       wbStoreApi.getState().setLightPreviewSurface(false)
     }
-  }, [viewMode, docxBackgroundTheme, wbStoreApi])
+  }, [wbStoreApi])
 
-  // —— 保存结果回流：成功后预览标记过期；冲突弹裁决 ——
+  // —— 保存结果回流：冲突弹裁决 ——
   const handleSaveOutcome = useCallback((outcome: GenOfficeShellSaveOutcome) => {
     if (outcome.saved) {
       setSaveState('saved')
       setConflict(null)
-      setPreviewEpoch((epoch) => epoch + 1)
       return
     }
     if (outcome.reason === 'conflict' && outcome.conflict) {
@@ -147,7 +142,6 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
 
   // —— store 保存链字节分叉：Ctrl+S / 关闭守卫 / 自动触发的保存全部落此 ——
   useEffect(() => {
-    if (!editorMounted) return
     const store = wbStoreApi.getState()
     // 实例身份：守卫/保存链是 store 级单槽位共享资源，同路径多实例或文件切换竞态下
     // 旧实例的 cleanup 不得清除新实例已注册的槽位（见 spec/cdp 验收发现）
@@ -168,7 +162,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
         current.setOfficeEditSaveHandler(null)
       }
     }
-  }, [editorMounted, wbStoreApi, handleSaveOutcome])
+  }, [wbStoreApi, handleSaveOutcome])
 
   // —— 离开守卫：编辑会话建立即注册（编辑内容跨 tab 保活，守卫不随 tab 切换卸载） ——
   const finishLeaveRequest = useCallback((decision: HtmlEditLeaveDecision) => {
@@ -193,7 +187,6 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
   }, [])
 
   useEffect(() => {
-    if (!editorMounted) return
     const store = wbStoreApi.getState()
     store.setHtmlEditLeaveGuard(requestLeaveEdit)
     return () => {
@@ -202,7 +195,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
         current.setHtmlEditLeaveGuard(null)
       }
     }
-  }, [editorMounted, requestLeaveEdit, wbStoreApi])
+  }, [requestLeaveEdit, wbStoreApi])
 
   useEffect(() => {
     return () => {
@@ -249,30 +242,19 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
 
   const handleConflictTakeDisk = useCallback(() => {
     setConflict(null)
-    // 放弃内存改动、重建会话：重新 open 解析最新磁盘字节
+    // 放弃内存改动、重建会话：重新 open 拿到磁盘最新字节后整体重挂载编辑器
     const serial = ++reopenSerialRef.current
     void (async () => {
       const file = await openBytes()
       if (!file || serial !== reopenSerialRef.current) return
-      editorRef.current?.discardAndReload()
       setOpened(file)
-      setEditorMounted(false)
-      // 下一拍重新挂载：editor key 依赖 opened 内容身份
-      requestAnimationFrame(() => setEditorMounted(true))
-      setPreviewEpoch((epoch) => epoch + 1)
-      setAppliedEpoch((epoch) => epoch + 1)
+      setEditorDirty(false)
+      setRemountSerial((n) => n + 1)
     })()
     const store = wbStoreApi.getState()
     store.unmarkActiveFileDirty()
     wbStoreApi.setState({ saveStatus: 'saved' })
   }, [openBytes, wbStoreApi])
-
-  const exitToPreview = useCallback(() => {
-    // 回到预览：若期间有落盘（或冲突裁决重载）则重建预览对齐磁盘版本；
-    // 未落盘的编辑内容在预览里不可见是既有语义（预览=磁盘已保存版本）
-    setAppliedEpoch(previewEpoch)
-    setViewMode('preview')
-  }, [previewEpoch])
 
   // —— Ctrl+S ——
   useEffect(() => {
@@ -280,99 +262,108 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey)) return
       if (event.key.toLowerCase() !== 's') return
-      if (!editorMounted) return
       event.preventDefault()
       void wbStoreApi.getState().saveActiveFile()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [props.isActive, editorMounted, wbStoreApi])
+  }, [props.isActive, wbStoreApi])
 
-  // —— 模式切换控件（两 tab 共用同一实现，分别插进各自顶栏） ——
-  const canEdit = !activeFileReadOnly
-  const switcher = canEdit ? (
-    <div className="flex items-center rounded-lg bg-black/[0.06] dark:bg-white/10 p-0.5 mr-1">
-      <button
-        type="button"
-        onClick={exitToPreview}
-        className={`px-2 py-0.5 rounded-md text-label transition-colors ${
-          viewMode === 'preview' ? 'bg-white shadow-sm font-medium text-text-primary' : 'text-text-secondary hover:text-text-primary'
-        }`}
-        title="文档渲染预览（磁盘已保存版本）"
-      >
-        预览
-      </button>
-      <button
-        type="button"
-        onClick={enterEdit}
-        className={`px-2 py-0.5 rounded-md text-label transition-colors ${
-          viewMode === 'edit' ? 'bg-white shadow-sm font-medium text-primary' : 'text-text-secondary hover:text-text-primary'
-        }`}
-        title="编辑模式（Ctrl+S 保存）"
-      >
-        编辑
-      </button>
+  // —— 预览/编辑切换：同一编辑器实例的只读态开关，插进 ribbon 标签行右侧（trailingActions） ——
+  const canEdit = !activeFileReadOnly && !(opened?.encrypted ?? false)
+  const switcher = (
+    <div className="flex items-center gap-1 mr-2 select-none">
+      {(saveState !== 'idle' || editorDirty) && (
+        <span className="flex items-center gap-1 text-label text-text-secondary">
+          {saveState === 'saving' ? (
+            <>
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
+              <span>保存中</span>
+            </>
+          ) : saveState === 'error' ? (
+            <>
+              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+              <span>保存失败</span>
+            </>
+          ) : editorDirty ? (
+            <>
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500/80" />
+              <span>未保存</span>
+            </>
+          ) : (
+            <>
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/80" />
+              <span>已保存</span>
+            </>
+          )}
+        </span>
+      )}
+      <div className="flex items-center rounded-lg bg-black/[0.08] p-0.5">
+        <button
+          type="button"
+          onClick={() => setViewMode('preview')}
+          className={`px-2 py-0.5 rounded-md text-label transition-colors ${
+            viewMode === 'preview' ? 'bg-white shadow-sm font-medium text-text-primary' : 'text-text-secondary hover:text-text-primary'
+          }`}
+        >
+          预览
+        </button>
+        <button
+          type="button"
+          disabled={!canEdit}
+          onClick={() => setViewMode('edit')}
+          className={`px-2 py-0.5 rounded-md text-label transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+            viewMode === 'edit' ? 'bg-white shadow-sm font-medium text-primary' : 'text-text-secondary hover:text-text-primary'
+          }`}
+          title={canEdit ? undefined : activeFileReadOnly ? '另一面板正在编辑此文件' : '文档受密码保护'}
+        >
+          编辑
+        </button>
+      </div>
     </div>
-  ) : null
-
-  const saveStateChip = editorMounted && viewMode === 'edit' ? (
-    <span className="flex items-center gap-1 mr-1 text-label text-text-secondary select-none">
-      {saveState === 'saving' ? (
-        <>
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
-          <span>保存中</span>
-        </>
-      ) : saveState === 'error' ? (
-        <>
-          <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-          <span>保存失败</span>
-        </>
-      ) : saveState === 'saved' ? (
-        <>
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/80" />
-          <span>已保存</span>
-        </>
-      ) : null}
-    </span>
-  ) : null
-
-  const headerExtra = (
-    <>
-      {saveStateChip}
-      {switcher}
-    </>
   )
 
+  const editorReadOnly = viewMode === 'preview' || activeFileReadOnly
+
   return (
-    <div className="docx-document-root">
-      {/* 预览：保活常驻（隐藏不重渲染）；有落盘后切回时重建对齐磁盘版本 */}
-      <div className={`flex-1 min-h-0 flex flex-col${viewMode === 'preview' ? '' : ' docx-mode-hidden'}`}>
-        {encryptedNotice && (
-          <div className="shrink-0 flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-label text-amber-700 dark:text-amber-300 select-none">
-            <AppIcon name="warning" size={14} />
-            <span>该文档受密码保护，不支持编辑；可先在 Word 中移除密码</span>
+    // select-text：宿主 workbench 内容容器带 select-none，编辑态 contenteditable 会覆盖，
+    // 但只读预览态被静默继承导致完全无法划选——在文档根上解除，vendor 自带 chrome
+    // （ribbon/菜单/按钮）均有自己的 user-select:none 不受影响。
+    <div className="docx-document-root select-text">
+      {opened?.encrypted || loadFailed ? (
+        // 加密 OOXML（密码保护的 docx）是 CFB 容器而非 zip，解析/回写双向都走不通——
+        // 不进入编辑（上游语义：不静默落成无路径空白文档让编辑内容丢失）
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 select-none bg-white">
+          <div className="w-14 h-14 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500">
+            <FileTypeIcon
+              node={{
+                id: activeFilePath || 'document.docx',
+                name: activeFilePath?.split(/[/\\]/).pop() || 'document.docx',
+                path: activeFilePath || 'document.docx',
+                fullPath: activeFilePath || 'document.docx',
+                isDirectory: false,
+                extension: '.docx'
+              }}
+              className="w-[26px] h-[26px]"
+            />
+          </div>
+          <p className="text-body text-text-secondary">
+            {opened?.encrypted ? '文档受密码保护，无法预览或编辑' : '无法打开这份文档'}
+          </p>
+          {activeFilePath && (
             <button
               type="button"
-              onClick={() => setEncryptedNotice(false)}
-              className="ml-auto text-amber-700/70 transition-colors hover:text-amber-700 dark:text-amber-300/70 dark:hover:text-amber-300"
-              title="关闭"
-              aria-label="关闭"
+              onClick={() => void openInSystem(activeFilePath)}
+              className="rounded-lg border border-black/10 px-3 py-1.5 text-body font-medium text-text-secondary transition-colors hover:bg-black/5"
             >
-              <AppIcon name="close" size={14} />
+              在本地打开
             </button>
-          </div>
-        )}
-        <WorkbenchDocxPreview key={appliedEpoch} headerExtra={headerExtra} />
-      </div>
-
-      {/* 编辑：保活常驻（撤销栈/编辑态保留） */}
-      {editorMounted && opened && workspacePath && activeFilePath && (
-        <div className={`flex-1 min-h-0 flex flex-col${viewMode === 'edit' ? '' : ' docx-mode-hidden'}`}>
-          <div className="h-9 px-3 flex items-center justify-end gap-1 bg-white/80 border-b border-black/5 shrink-0 select-none">
-            {saveStateChip}
-            {switcher}
-          </div>
+          )}
+        </div>
+      ) : opened && workspacePath && activeFilePath ? (
+        <>
           <GenOfficeEditorShell
+            key={`docx-editor-${remountSerial}`}
             ref={editorRef}
             workspaceRoot={workspacePath}
             relativePath={activeFilePath}
@@ -381,7 +372,10 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
             mtime={opened.mtime}
             hash={opened.hash}
             isActive={props.isActive}
+            readOnly={editorReadOnly}
+            trailingActions={switcher}
             onDirtyChange={(dirty) => {
+              setEditorDirty(dirty)
               const store = wbStoreApi.getState()
               if (dirty) store.markActiveFileDirty()
               else store.unmarkActiveFileDirty()
@@ -392,6 +386,14 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
               setConflict({ ...info, baseMtime })
             }}
           />
+          {/* 发送到 AI：浮于画布右下、状态栏上方（与旧预览一致的位置语义） */}
+          <div className="docx-ai-fab">
+            <WorkbenchSendToAiButton />
+          </div>
+        </>
+      ) : (
+        <div className="flex-1 min-h-0 flex items-center justify-center bg-white select-none">
+          <span className="text-body text-text-tertiary">正在打开…</span>
         </div>
       )}
 
@@ -476,6 +478,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
 
       <style>{`
         .docx-document-root {
+          position: relative;
           flex: 1 1 0%;
           height: 100%;
           min-height: 0;
@@ -483,7 +486,6 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
           flex-direction: column;
           overflow: hidden;
         }
-        .docx-mode-hidden { display: none !important; }
         .genoffice-doc-editor {
           flex: 1 1 0%;
           min-height: 0;
@@ -491,6 +493,12 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
           flex-direction: column;
           overflow: hidden;
           background: var(--canvas, #e8e8e8);
+        }
+        .docx-ai-fab {
+          position: absolute;
+          right: 12px;
+          bottom: 42px;
+          z-index: 30;
         }
         .genoffice-loading-hint {
           position: absolute;
