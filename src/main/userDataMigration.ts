@@ -197,7 +197,12 @@ export function migrateLegacyUserData(): void {
       migrateVaultDir()
       return
     }
-    if (legacyDirs.length === 0) return
+    if (legacyDirs.length === 0) {
+      // userData 无遗留也仍可能只剩 vault（如 userData 曾被删/迁移后降级再升回），
+      // vault 迁移独立于 userData 迁移执行。
+      migrateVaultDir()
+      return
+    }
 
     // 目标尚不存在：第一个候选直接 rename/copy 成目标；其余变体合并拷贝进目标后删除。
     // 变体并存只出现在大小写敏感文件系统，历史上 dev/打包混跑才可能产生。

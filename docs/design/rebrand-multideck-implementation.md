@@ -31,7 +31,7 @@
 ### 3.1 目标与范围
 
 - 安装版升级用户：`%APPDATA%\MultiChat`（及全部历史变体）整体迁移到 `%APPDATA%\MultiDeck`，包含登录态（Cookies/`Partitions/shared`）、config.json、history、notes、mindmaps、Agent 会话、daemon.token、cli.json。
-- 开发态：`%APPDATA%\multichat` → `%APPDATA%\multideck`，同套逻辑。
+- 开发态：**不迁移**（详见 §3.2 第 6 条——dev 数据目录被并行工作线共用，静默搬迁风险大于收益；开发者按需手动改名即可）。
 - 便携版：**不做迁移**（数据在 resources/data，随解压目录走，无更名问题）。
 - 迁移完成后 `cli.json`/`daemon.token` 由正常启动流程重写，无需特殊处理。
 

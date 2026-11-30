@@ -13,10 +13,10 @@ Drive the MultiDeck desktop app's AI-platform webview sessions from the command 
 
 Resolve the CLI entrypoint in this order:
 
-1. **`cli.json` manifest** (same dir as `daemon.token`; the running app rewrites it on startup) → `cliCmdPath`. One file read gives the definitive path — check it first. Location by platform (app dir name is `multideck` or `MultiDeck`, dev adds `-dev` — probe both; pre-rebrand installations used `multichat`/`MultiChat` — probe those as fallback):
-   - Windows: `%APPDATA%\MultiDeck\cli.json`
-   - macOS: `~/Library/Application Support/multideck/cli.json`
-   - Linux: `$XDG_CONFIG_HOME/multideck/cli.json` or `~/.config/multideck/cli.json`
+1. **`cli.json` manifest** (same dir as `daemon.token`; the running app rewrites it on startup) → `cliCmdPath`. One file read gives the definitive path — check it first. Packaged installs use the productName dir `MultiDeck`; dev builds use package name `multideck` (dev instances may add `-dev` or `instance-<id>` suffixes) — probe both, plus pre-rebrand `MultiChat`/`multichat` as fallback:
+   - Windows: `%APPDATA%\MultiDeck\cli.json` (packaged), `%APPDATA%\multideck\cli.json` (dev)
+   - macOS: `~/Library/Application Support/MultiDeck/cli.json` (packaged), `~/Library/Application Support/multideck/cli.json` (dev)
+   - Linux: `$XDG_CONFIG_HOME/MultiDeck/cli.json` or `~/.config/MultiDeck/cli.json` (packaged), lowercase `multideck` for dev
 2. `multideck` if already on `PATH` (the Windows installer offers "install multideck command and add to PATH" during setup). Note: a PATH added during install only reaches *new* processes — a long-running agent shell inherits its parent's stale PATH, so "command not found" here means stale environment, not a missing install. Do NOT conclude the CLI is absent; continue to step 3/4.
 3. Repo dev build: `node out/cli/index.js` (built by `npm run build:cli`, part of `npm run build`). Plain Node works — no `ELECTRON_RUN_AS_NODE` needed for the bundled file.
 4. Packaged install: `cli\multideck.cmd` under the Windows install dir, or `multideck.sh` at `MultiDeck.app/Contents/` (macOS); these set `ELECTRON_RUN_AS_NODE=1` internally. If a `.sh` entrypoint is not executable (`Permission denied`), invoke it through `sh`/`bash` instead of relying on the exec bit.
