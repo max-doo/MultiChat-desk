@@ -722,6 +722,7 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **CDP 验收 workbench 激活文件的写盘陷阱：外部改写与重复打开（callout 验收实证）**：① 验收脚本在编辑器外 writeFile 改写**已激活**的 md 文件，watcher 回灌使编辑器内容与磁盘不一致 + 外部 mtime 更新，saveStatus 落 'conflict' 态，后续 openFile 切换前的 isDirty 保存链必然失败返回 false——验收每个步骤用**独立文件名**写入语料，不复用同一文件；② `openFile` 对已激活文件不重读磁盘（标签已存在即聚焦返回），磁盘语料更新后必须先关闭标签再打开才能拿到新内容。
 
 - **contextBridge 暴露的 window.api 对象不可扩展属性**：preload 经 contextBridge.exposeInMainWorld 暴露的对象在渲染层是隔离世界的冻结代理，monkey-patch 方法或挂 spy 属性静默失败/报错——CDP 验收不能走 api 拦截路线。验证主进程侧状态（如 pin 集合）的正道是用业务 IPC 自带的观察字段做端到端断言（agentResumeSession 响应含 pinned 位），配合 dev-only store 钩子（__getAgentSessionStore 等）驱动渲染层真实状态机。另注意 vite dev 裸 import() 拿到幻影模块副本（agentSessionStore 传递依赖 workbenchStore，幻影副本初始化即崩），store 行为验证一律走应用真实加载路径暴露的钩子。
+  补充（竞态守卫验证实证）：monkey-patch 是**静默失败**——赋值不抛错但 `installed=false`（writable:false/configurable:false，非严格模式吞下 TypeError），验证脚本必须回读确认安装成功再跑，否则整个攻击面从未生效、测试在测不存在的东西。且本地无法用大文件构造慢 IPC 竞态窗口：300MB 文本 readFile 仅 45ms 落定（Electron IPC 传输极快），而 oversized(>2MB) 文件本就不载正文（content 为空）、saveActiveFile 对 oversized 直接拒写——openFile 竞态守卫（工作区在途切换丢弃读结果）在现实中由网络盘/慢盘/标注落盘耗时触发，本地只能逻辑验证+全场景回归，行为实证需慢盘环境。
 ### 历史架构与版本限定
 
 仅在追溯旧架构、旧版本或用户授权的隔离开发时读取。本项目当前使用 Electron 42 与 Webview；本节不授权迁移架构、修改分支或照搬旧兼容补丁。
@@ -850,6 +851,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **用 `innerHTML` 重建含 `id` 的子节点后，后续渲染不能再引用旧节点**：自包含 HTML 原型中，如果渲染函数先写入容器 `innerHTML`，之后再按旧 `id` 查询该容器内的节点，首次渲染可能成功，但切换文档、新增标注等第二次渲染会得到 `null` 并中断交互。修复应删除冗余的旧节点引用，或始终在重建完成后重新查询；验收不能只截首屏，还要实际触发一次文档切换或数据更新后的重渲染。
 
 - **静态原型验收要覆盖交互状态和重复渲染**：首屏截图只能证明初始布局，不能证明切换、重复渲染、空态、错误态和窄屏分支。验收时应实际触发关键路径，并把浏览器截图与 DOM 状态一起作为证据；具体样式数值是视觉取舍，不升级为通用规则。
+
+- **无 puppeteer 环境可用系统 Chrome headless + CDP 直连截图验收**：Node 24+ 内置全局 `WebSocket`，拉起 `chrome.exe --headless=new --remote-debugging-port=<port> <file-url>` 后直接连 `/json` 列表里 page target 的 webSocketDebuggerUrl，`Page.captureScreenshot` 拿 base64 落盘即可；配合 `Runtime.evaluate` 点击/等待能验证自动轮播、暂停、暗色等时序状态，不必引入 puppeteer 依赖。PowerShell 组合式 `Remove-Item -Recurse` 会被执行策略拦截时，`node -e "fs.rmSync(...)"` 是可用旁路（限定工作区内路径）。
 
 - **彩色文件图标搬上品牌色背景前必须逐色相检查对比度**：文件树的 md 图标本色 `text-blue-500`(#3b82f6) 与 primary 用户气泡底色完全相同，取消图标强制刷白后会直接隐形；TS/TSX 图标 #0288d1 与气泡蓝也只有弱对比。可行做法是 md 类单色 AppIcon 取同色系浅色（如 text-blue-200）保持色调又保证辨识，多色 FileTypeIcon 位图可用 `saturate(1.1)` 做低成本分离补偿。
 

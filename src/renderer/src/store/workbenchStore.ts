@@ -2147,6 +2147,9 @@ async function reconcileActiveFileWithTree(
 
     try {
       const res = await window.api.workbench.readFile(workspacePath, relativePath)
+      // 在途竞态守卫：readFile 期间工作区已被切换（setWorkspaceFolder 全程多个 await），
+      // 旧工作区的读结果不得写入新工作区状态（对齐 reconcileActiveFileWithTree 的同款守卫）。
+      if (get().workspacePath !== workspacePath) return false
       if (res.success && res.data) {
         const oversizedForWysiwyg = res.data.size > 2 * 1024 * 1024
         const synced = syncTabsOnOpen(
@@ -2218,6 +2221,7 @@ async function reconcileActiveFileWithTree(
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
+      if (get().workspacePath !== workspacePath) return false
       if (/\bENOENT\b/.test(msg)) {
         if (options?.keepActiveOnMissing) {
           set({ error: `文件不存在: ${relativePath}` })
