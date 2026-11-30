@@ -53,7 +53,15 @@
    - 候选名：`MultiChat`、`multichat`、`MultiChat-dev`、`multichat-dev`（大小写敏感文件系统上变体并存过，全部覆盖）
 4. 命中候选 → 首选 `fs.renameSync`（同卷瞬时元数据操作，`Partitions` 几百 MB 也是秒级）。
 5. rename 抛错 → 降级 `fs.cpSync` 递归拷贝，**排除纯缓存目录**（`Cache`、`GPUCache`、`Code Cache`、`Cache*`、`logs`）；拷贝成功后 `fs.rmSync` 删除源；拷贝或删除失败则在目标写 `.migration-incomplete` 标记并保留源目录。
-6. **开发态（未打包）不执行迁移**：开发机的 dev 数据目录被多条并行工作线共用，静默搬走会让仍在运行旧构建的实例面对空目录，风险大于收益。迁移逻辑只在打包版生效。
+6. **开发态（未打包）不执行迁移**：开发机的 dev 数据目录被多条并行工作线共用，静默搬走会让仍在运行旧构建的实例面对空目录，风险大于收益。迁移逻辑只在打包版生效。**同时 dev 数据根必须迁离打包版路径**（见 §3.5）：dev 的 `app.getName()` 是小写 package.json name，在 Windows/macOS 大小写不敏感文件系统下与打包版 productName 目录物理相同，dev 残留会让迁移误判"目标已存在"而静默跳过——本机 1.4.0 误装实测中真实发生。
+
+### 3.5 dev/打包数据目录隔离（实测事故后的强制约束）
+
+`src/main/index.ts` 在未打包时把 userData 重定向到 `<appData>/<name>-dev`（即 `%APPDATA%\multideck-dev`），与探测文档中历来假设的 `-dev` 后缀约定对齐，与打包版 `%APPDATA%\MultiDeck` 彻底分离。实例子目录 `instance-<id>` 继续挂在其下。本机既有 dev 数据在 `%APPDATA%\multichat`（旧名，不再被新版本读写），无需处理。
+
+### 3.6 安装路径归一化（升级嵌套修复）
+
+electron-builder 的目录记忆机制复读卸载注册表键的 `InstallLocation`，`assistedInstaller` 的 `instFilesPre` 又对不含 productName 子串的路径强制追加 `\MultiDeck`——从 1.3.x 自定义路径（如 `D:\Program Files\MultiChat`）升级会嵌套出 `MultiChat\MultiDeck`。修复在 `installer.nsh` `customInit`：安装器初始化时读取注册表 `InstallLocation`，若以 `\MultiChat` 结尾则改写为 `\MultiDeck`（在哪个 hive 读到写回哪个 hive），发生在 `setInstallMode*` 读注册表之前，页面模式与静默模式同样生效。
 7. **默认工作区目录迁移**：「文档/MultiChat Vault」存在且「文档/MultiDeck Vault」不存在时整体 rename，并把 userData 下 `config*.json` 中的旧绝对路径引用文本替换为新路径（store key `workbench_lastWorkspacePath` 等含绝对路径；替换覆盖 `\`、`\\`、`/` 三种分隔符形态）。Vault 改名失败时跳过重写，旧路径仍然有效（回退安全）。
 8. 全程 try/catch 包裹，失败只 `console.warn` 绝不 throw——迁移失败的最坏结果是用户重新登录，不能阻塞启动。
 9. 每次执行结果打一行日志（`[Migration] renamed/copied/skipped/failed: <src> -> <dst>`），便于售后排查。
