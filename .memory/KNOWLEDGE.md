@@ -280,6 +280,25 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **GenOffice docx-engine 字节保留编辑的关键事实（2026-11 P0 spike 实证）**：(1) saveDocx 无修改时短路返回原始字节，"打开-不编辑-保存字节一致"是空转测试，验证必须重解析输出做结构对比；(2) 每次保存用 jszip 全量 re-deflate 且无条件更新 docProps/core.xml（modified+revision），zip diff 只能按**解压后内容**比对，预期差异项为 word/document.xml + docProps/core.xml；(3) 已编辑块多轮保存必须持续作为 generated 提交，退回 original 会静默回滚之前的编辑（实证复现）；(4) PowerShell 操作 Word COM 后绑定缺陷：Close 后方法解析失效（RPC 失败/方法不存在），自动化验证必须每文件独立 New-Object 实例；(5) 性能：36-313KB 文件 parse 46-140ms/save 28-53ms，4500 块文档 parse 289-415ms——主线程不可承载，必须 worker_threads；(6) vendored 测试套件上游 HEAD 有 52 个断言漂移失败（runs/format 新增 effective 字段、测试未同步），非代码缺陷，vitest 须用 3.x（5.x 与 vite 5 不兼容）。
 
 - **新文件类别接入工作台时必须分流通用写盘管线**：saveActiveFile 默认把 ctiveFileContent 写回磁盘，只对 image/pdf/document/other 拒写；新的非 markdown 类别（如 mindmap 画布）若不分流，Ctrl+S/切标签会用陈旧快照覆盖文件。复用 setOfficeEditSaveHandler 同款类别级保存接管：组件注册 handler 让 saveActiveFile 委托进自己的保存管线，isDirty 恒 false，通用写盘链加拒写兜底。递归扫描目录的代价在 watcher 而非扫描：单层 s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延迟，指纹比对也要递归枚举。存量数据会打脸显式类型字段：设计新枚举字段前先查迁移服务已产出的数据形态，能从现有字段推导的信息不要新增字段。
+### genoffice Word 编辑器全量移植
+
+- **vendor 循环依赖 TDZ 陷阱（2026-11 实证）**：vendor 树 `extensions → table-formula → field-results → extensions` 构成 ESM 循环。循环求值按 DFS 发现顺序：只有 `extensions` 作为循环中首个被发现的模块时其模块体才最后执行（此刻 `TableFormulaExtension` 已初始化完毕）。上游 App.tsx 靠 `./control` 传递链**意外**保证这一顺序；剥离 AI 链后顺序翻转，`table-formula` 抢先求值即报 `Cannot access 'TableFormulaExtension' before initialization`（vite 变换行号定位到 `editorExtensions` 数组处）。修复姿势：宿主入口文件**首行**显式 `import 'vendor/.../editor/extensions'`（裸导入），并保证 renderer 侧无其他模块先于宿主入口触达循环成员——诊断要点是比对上游与剥离后的 import 顺序差异，而非循环本身是否存在（循环在上游一直存在且能跑）。
+
+- **Electron 42 Windows 原生拼写链完全失效的环境级根因（实测 8 组对照实验）**：`webFrame.getWordSuggestions/isWordMisspelled` 链路为 Chromium 拼写服务——Windows 优先走系统原生拼写 API（`MSFT_SpellCheckFactory` ProgID，本机缺失即静默失效）；hunspell 兜底需 Google CDN 词典，实测 CDN 可达、下载落盘正确、`.bdic` 版本格式正确（BDic magic），但 Chromium 仍不消费任何词典（预置/CDN 下载/`setSpellCheckerLanguages` 触发/`disable-features=WinUseBrowserSpellChecker` 强制 hunspell/默认 session 与 persist 分区/30 秒长等——全部无效，最小 repro 复现）。**此类环境下必须放弃原生链，上游 genoffice 同样受害**。替代：nspell 纯 JS 引擎 + dictionary-en 词典随包分发（vite `assetsInclude` 注册 `.aff/.dic`；`.aff` 小文件构建内联 data URL，`.dic` 独立资产；词典异步加载就绪前 isMisspelled 保守 false，就绪后派事件驱动全量重扫）。
+
+- **nspell 浏览器适配陷阱**：构造器用 Node `is-buffer` 判定 dic 参数——浏览器 `Uint8Array` 不是 Buffer，走 `{aff: undefined}` 分支静默建**空词典**（correct 全 false、构造不抛异常，极难定位）；dic 必须按**文本**传递（UTF-8 词典纯 ASCII 可逆），aff/dic 都传文本即可绕过。另外 compoundRules 正则只在 `dictionary()` 追加时编译，构造器一次性传 aff+dic 是必要姿势。
+
+- **vite 对非标准扩展名的资产处理**：`.aff/.dic` 不在 vite 默认资产类型内，`?url` 导入产出**原始字节而非 URL 模块**（dev 表现为 MIME 空模块加载失败），必须 `assetsInclude: ['**/*.aff', '**/*.dic']` 显式注册。诊断技巧：dev 下直接 HTTP 拉取变换后模块（`/src/.../file.aff?import&url`）看返回是 `export default "/path"`（正确）还是原始字节（错误）；`?url` 在浏览器 console 手动 import 永远失败属正常现象（缺少 vite 客户端重写），不是 bug。
+
+- **PowerShell 引号地狱根治姿势**：pwsh `-Command` 内联脚本里嵌套单双引号/正则必炸，且 exec 策略会拦截复杂嵌套引号命令——一律 here-string `@'...'@ | Set-Content scratch\xxx.ps1|py|cjs -Encoding UTF8` 写文件再执行；python 加 `-X utf8` + `$env:PYTHONIOENCODING='utf-8'`。
+
+- **window.desktop 桥必须同时覆盖 vendor 上游命名与宿主映射命名（2026-11 CDP 实证）**：`genoffice:printers` IPC 与 `window.desktop.printers()` 都能返回真实打印机，但 vendored `PrintDialog` 实际调用上游契约 `window.desktop.listPrinters()`；桥只装 `printers` 会在对话框 mount 时抛 `TypeError: window.desktop.listPrinters is not a function` 并让 React 卸载整个打印对话框。验收系统对话框/菜单链路必须验证 UI 真实挂载与控制台异常，不能只测底层 IPC/数据桥。适配层对接 window.desktop 类桥契约时，应对照 vendor 树全部非可选链调用点做一次性穷举扫描（而非按报错逐个迭代补），上游双名并存（printers/listPrinters）属常态。
+
+- **只读态改造必须穷举宿主侧交互通道，不能只靠 TipTap isEditable 兜底（2026-11 独立验收实证）**：预览/编辑统一 UI（预览=编辑器只读态）落地时，`setEditorEditable(false)` 只锁文档本体键入/粘贴/拖放；页眉页脚区（HeaderFooterArea readOnly prop）、页缝/页边距双击、浮动图片编辑、右键菜单、脚注尾注编辑/删除等宿主编排层通道各有独立进入编辑的入口，必须逐一显式接入宿主 readOnly 并同步 deps——独立 spec 审查首轮即检出 2 处漏接（页眉页脚区、脚注尾注链）。自检姿势：以 readMode 为参照系全文件检索其所有析取点，每一处都评估是否同样需要宿主 readOnly。
+- **CDP 键入探针的 leak 判定禁止 includes 正例匹配**：测试文档在反复验收中累积测试标记文本，后一轮 `includes('XYZZY')` 会因存档污染假阳性；必须比较 insertText 前后 textContent 长度 delta（delta=0 即未落地）。验收脚本断言文件状态前先确认当前打开的文件（encrypted fallback 无 .ProseMirror 会拿 no-pm 假阴性）。
+
+- **右键双菜单根因模式：守卫提前 return 跳过 preventDefault（2026-11 CDP 实证）**：vendor 菜单处理器带区域守卫（`.doc-page`）时，右键落在守卫之外（页间缝隙 `.mp-slot`/页缝 widget）处理器整体 return——`preventDefault` 一并被跳过，宿主 document 级全局 contextmenu 监听（`CustomContextMenu`）因先注册、执行时 `defaultPrevented` 仍为 false，于是弹出第二套「复制」菜单，与仍在显示的 vendor 菜单叠加成"双菜单"（用户截图同时呈现两菜单=先后两次右键的复合场景）。修复姿势：**在任何守卫之前无条件 `e.preventDefault()`**（事件能到得了处理器就必须掐断宿主链），并在宿主监听侧加 `.docx-document-root` 兜底 bail 双保险。取证姿势：CDP `Runtime.evaluate` 钩子 `Event.prototype.preventDefault` 记录调用栈 + 桥函数调用计数（`claimContextMenu`）定位处理器是否执行——比猜测事件时序快得多。事件顺序要点：React 18 合成事件监听挂在 root 容器节点，document 级原生监听在其之后执行（冒泡先到 root 再到 document）——因此 React 处理器里的 `preventDefault` 对宿主 document 监听有效，**前提是该处理器真的执行了**；任何提前 return 的守卫都会让这条链失效。
+
 ### 笔记、快照与导图
 
 - **物理合并/存储位置类重构收尾要优先扫用户可见文案**：代码内部 vocabulary（global scope、globalMindmapRoot）可以保留原义，但菜单/标签/按钮上的旧概念残留（如「仅全局库」与新默认知识库并存）会让用户以为有两个存储位置；`eslint-disable` 注释引用未配置插件的规则（本仓库未启用 react-hooks 插件）本身会报 `Definition for rule was not found` error，禁用前先确认插件存在于 eslint 配置。
@@ -554,6 +573,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 ### Git 与开发工作流
 
+- **merge 冲突中 append-only 日志类文件不要基于冲突标记文本做行级归并（2026-11 实证）**：SESSION_LOG.md 这类每日追加的日志在合并时冲突块嵌套多层，直接对冲突文本做字符串拼接极易引入换行错位（曾把整日条目吞并到前一天）。稳态姿势：`git show :2:<path>` / `:3:` 取两侧 stage 版本，按 `### HH:MM` 条目解析后去重、按时间戳倒序重排重写；验证条目数与各日分布后再提交。pnpm-lock.yaml 冲突解法：`git checkout --theirs` 取底 + `pnpm install --lockfile-only` 按合并后的 package.json 再生，随后全量 `pnpm install` 补齐 node_modules（只 lockfile-only 会让新依赖在 tsc 时报模块缺失）。
+
 - **永不使用 PowerShell 管道重写数据文件**：`Get-Content | -replace | Set-Content` 这条链有三个叠加的坑——`-replace` 塌缩换行、`Set-Content` 引入 BOM/CRLF、`Get-Content -TotalCount N` 或任何只读头部的用法都会把文件静默截断。SESSION_LOG.md 曾因此被截断到 100 行，靠 git blob 拼接才无损恢复。小范围行级编辑一律用 apply_patch（含 SESSION_LOG/KNOWLEDGE 这类记忆文件），shell 只用于读取和搜索。
  - **永不使用 PowerShell 管道重写数据文件**：`Get-Content | -replace | Set-Content` 这条链有三个叠加的坑——`-replace` 塌缩换行、`Set-Content` 引入 BOM/CRLF、`Get-Content -TotalCount N` 或任何只读头部的用法都会把文件静默截断。SESSION_LOG.md 曾因此被截断到 100 行，靠 git blob 拼接才无损恢复。对字符串数组加 `-NoNewline` 会把全部行直接拼接、整个文件压成一行（w3_fid 2026-11-29 实踩，靠 apply_patch 全量重写恢复）。小范围行级编辑一律用 apply_patch（含 SESSION_LOG/KNOWLEDGE 这类记忆文件），shell 只用于读取和搜索。另：apply_patch 参数 JSON 里写 `\uFEFF` 会被解码成字面 BOM 字符落盘（结果正确但源码不可读），源码中要转义形态时改写成 `String.fromCharCode(0xfeff)` 最稳。
 
@@ -612,6 +633,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **TypeScript 模板字符串内的行内代码反引号必须转义，esbuild 不报错但运行时静默产出 NaN**：`systemPromptTrim.ts` 曾在模板字面量里写裸 `` `.tmp/` ``，模板提前闭合后整段变成 `string.tmp / string.tmp / string` 除法链——语法合法、esbuild 静默通过、运行时 `MIAO_PREAMBLE` 求值为 `NaN`（`string.tmp` 是 `undefined`，`undefined/undefined` 为 `NaN`），只有 tsc 的类型检查（"Property 'tmp' does not exist on type string"）能暴露。构建链不跑 tsc 的项目这类 bug 会直进生产且表象离奇（替换注入的是字面量 "NaN"），这是"build 不等于类型检查"教训的实证强化版；在模板字面量正文里引用 Markdown 行内代码时统一写 `\`...\``。
 
 - **Electron CommonJS 主进程与纯 ESM 依赖的兼容**：在 `electron.vite.config.ts` 中开启 `build.externalizeDeps: true` 时，Vite 会将 `import ... from 'esm-pkg'` 转换为 CommonJS 的 `require('esm-pkg')`。若外部依赖（如 `@earendil-works/pi-coding-agent`）为纯 ESM 且 `package.json` 的 `exports` 仅定义了 `import` 而无 `require`/`default`，会导致 Node CJS 加载器抛出 `ERR_PACKAGE_PATH_NOT_EXPORTED`。解决方法：主进程中仅保留该包的 `import type` 静态类型导入，并在异步生命周期（如 `init()`）中使用 `new Function('s', 'return import(s)')('esm-pkg')` 动态加载运行时符号，既规避 Vite 编译期的 require 改写，又保证在 Node/Electron 运行时正确通过 ESM 解析器加载。
+
+- **electron-vite `externalizeDeps: true` 只外置 `dependencies` 白名单，`devDependencies` 会被 inline 进 main/preload bundle**：主进程需要的新 npm 库（如 pdf-lib）以 devDependency 安装即可打进 bundle、打包安全（jszip 是先例），不必移进 dependencies 也不必动 electron-builder 的 files 配置。配套教训：tsconfig 的 `exclude` 只决定初始文件集，被 import 的文件仍接受完整语义检查——vendor 树（`src/main/vendor`）一旦被 main 侧 import，其 ES2022 语法（如 `new Error(msg, {cause})`）会在项目 ES2020 lib 下报错，需按 vendor 纪律最小补丁修复并在 UPSTREAM.md 记录；`@genoffice/*` 裸导入在 main 侧必须同时在 `tsconfig.node.json` paths 与 `electron.vite.config.ts` main.resolve.alias 各配一份，缺前者 tsc TS2307、缺后者 vite build 失败。
 
 - **pnpm 接管 npm 安装的 `node_modules` 前必须关闭运行中的 Electron 实例**：`pnpm install` 会把旧包迁移到 `node_modules/.ignored`；若本 worktree 的 `node_modules/electron/dist/electron.exe` 仍被 dev 进程占用，重命名会报 `EPERM`。先按命令行中的 worktree 路径找到并关闭对应的 `npm run dev`/Electron 进程，再执行 `pnpm install`，安装后确认 `install-electron` 已下载二进制再重新启动。
 

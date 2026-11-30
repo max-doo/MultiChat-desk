@@ -7,7 +7,23 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "paths": {
-      "@renderer/*": ["./src/renderer/src/*"]
+      "@renderer/*": ["./src/renderer/src/*"],
+      "@genoffice/docx-engine": ["./src/main/vendor/genoffice/docx-engine/src/index.ts"],
+      "@genoffice/pptx-engine/custgeom": ["./src/main/vendor/genoffice/pptx-engine/custgeom.ts"],
+      "@genoffice/pptx-engine/chart-workbook": ["./src/main/vendor/genoffice/pptx-engine/chart-workbook.ts"],
+      "@genoffice/pptx-engine/dgm-hier": ["./src/main/vendor/genoffice/pptx-engine/dgm-hier.ts"],
+      "@genoffice/zip-gate": ["./src/main/vendor/genoffice/zip-gate/src/index.ts"],
+      "@genoffice/agent-core/redact-range": ["./src/main/vendor/genoffice/agent-core/redact-range.ts"],
+      "@genoffice/agent-core/redact-core": ["./src/renderer/vendor/genoffice-docs/pkgs/agent-core/redact-core.ts"],
+      "@genoffice/agent-core": ["./src/renderer/vendor/genoffice-docs/pkgs/agent-core/redact-range.ts"],
+      "@genoffice/i18n": ["./src/renderer/vendor/genoffice-docs/pkgs/i18n/index.ts"],
+      "@genoffice/font-metrics/word-faces.json": ["./src/renderer/vendor/genoffice-docs/pkgs/font-metrics/word-faces.json"],
+      "@genoffice/font-metrics/resolve": ["./src/renderer/vendor/genoffice-docs/pkgs/font-metrics/src/resolve.ts"],
+      "@genoffice/font-metrics": ["./src/renderer/vendor/genoffice-docs/pkgs/font-metrics/src/index.ts"],
+      "@genoffice/pptx-render/preset-geometry": ["./src/renderer/vendor/genoffice-docs/pkgs/pptx-render/preset-geometry.ts"],
+      "@genoffice/electron-utils/safe-external-url": ["./src/renderer/vendor/genoffice-docs/pkgs/electron-utils/safe-external-url.ts"],
+      "@genoffice/ui/measurement": ["./src/renderer/vendor/genoffice-docs/pkgs/ui/measurement.ts"],
+      "@genoffice/ui": ["./src/renderer/vendor/genoffice-docs/pkgs/ui/index.ts"]
     },
     "resolveJsonModule": true,
     "allowSyntheticDefaultImports": true,
@@ -22,6 +38,10 @@
     "src/renderer/src/**/*.tsx",
     "src/preload/index.d.ts",
     "src/shared/**/*"
+  ],
+  "exclude": [
+    "src/renderer/vendor/**",
+    "src/main/vendor/**"
   ]
 }
 

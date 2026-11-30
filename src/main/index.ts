@@ -7,7 +7,7 @@ import { readFile, readdir, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import Store from 'electron-store'
 import { initSummaryPrompts } from './summaryPrompts'
-import { registerIpcHandlers } from './ipcHandlers'
+import { registerIpcHandlers, teardownGenofficeRenderer } from './ipcHandlers'
 import { initShortcutManager } from './shortcutManager'
 import { createWindow, getMainWindow, openBrowserWindowInternal, setQuitting, createTray, destroyTray, createQuickWindow, createToolbarWindow, hideToolbarWindow, getNoteManager } from './webviewManager'
 import { startInputHook, stopInputHook } from './inputHookManager'
@@ -242,6 +242,7 @@ if (!gotTheLock) {
     app.on('web-contents-created', (_event, contents) => {
       contents.once('destroyed', () => {
         releaseWorkspaceOwnersForWebContents(contents.id)
+        teardownGenofficeRenderer(contents.id)
       })
     })
 

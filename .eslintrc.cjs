@@ -33,6 +33,7 @@ module.exports = {
         'dist/',
         '*.config.js',
         '*.config.ts',
-        'src/main/vendor/'
+        'src/main/vendor/',
+        'src/renderer/vendor/'
     ]
 }

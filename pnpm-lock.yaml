@@ -17,6 +17,9 @@ importers:
       '@mlightcad/emf-converter':
         specifier: 1.16.5
         version: 1.16.5
+      '@tiptap/extensions':
+        specifier: 3.35.1
+        version: 3.35.1(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)
       defuddle:
         specifier: ^0.19.13
         version: 0.19.13
@@ -26,6 +29,9 @@ importers:
       fast-xml-parser:
         specifier: ^5.12.1
         version: 5.12.1
+      hyphen:
+        specifier: ^1.14.1
+        version: 1.14.1
       iconv-lite:
         specifier: ^0.7.3
         version: 0.7.3
@@ -38,6 +44,9 @@ importers:
       node-pty:
         specifier: 1.1.0
         version: 1.1.0
+      nspell:
+        specifier: ^2.1.5
+        version: 2.1.5
       rehype-raw:
         specifier: ^7.0.0
         version: 7.0.0
@@ -93,15 +102,6 @@ importers:
       '@fontsource/roboto':
         specifier: ^5.2.10
         version: 5.2.10
-      '@lexical/history':
-        specifier: ^0.53.0
-        version: 0.53.0(typescript@5.9.3)
-      '@lexical/react':
-        specifier: ^0.53.0
-        version: 0.53.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.3)(yjs@13.6.33)
-      '@lexical/rich-text':
-        specifier: ^0.53.0
-        version: 0.53.0(typescript@5.9.3)
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
@@ -114,12 +114,18 @@ importers:
       '@tiptap/pm':
         specifier: 3.35.1
         version: 3.35.1
+      '@tiptap/react':
+        specifier: 3.35.1
+        version: 3.35.1(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@types/react-dom@18.3.7(@types/react@18.3.27))(@types/react@18.3.27)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@types/katex':
         specifier: ^0.16.8
         version: 0.16.8
       '@types/node':
         specifier: ^20.10.4
         version: 20.19.25
+      '@types/nspell':
+        specifier: ^2.1.6
+        version: 2.1.6
       '@types/react':
         specifier: ^18.2.45
         version: 18.3.27
@@ -144,9 +150,6 @@ importers:
       commander:
         specifier: ^15.0.0
         version: 15.0.0
-      docx-preview:
-        specifier: ^0.4.1
-        version: 0.4.1
       electron:
         specifier: ^42.5.1
         version: 42.5.1
@@ -171,12 +174,12 @@ importers:
       katex:
         specifier: ^0.19.1
         version: 0.19.1
-      lexical:
-        specifier: ^0.53.0
-        version: 0.53.0(typescript@5.9.3)
       lucide-react:
         specifier: ^1.76.0
         version: 1.76.0(@types/react@18.3.27)(react@18.3.1)
+      marked:
+        specifier: 17.0.6
+        version: 17.0.6
       markmap-common:
         specifier: ^0.18.9
         version: 0.18.9
@@ -186,6 +189,9 @@ importers:
       markmap-view:
         specifier: ^0.18.12
         version: 0.18.12(markmap-common@0.18.9)
+      pdf-lib:
+        specifier: ^1.17.1
+        version: 1.17.1
       pdfjs-dist:
         specifier: ^5.7.284
         version: 5.7.284
@@ -1195,198 +1201,6 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@lexical/a11y@0.53.0':
-    resolution: {integrity: sha512-Xmi6TDF7mkhxYMO7GNN1G5mgdNRN5mMKcvMk7zIWnteXIuBJ4li5LgYXDvnCfYU/qrkocIBQhlJNqaiXzvtktA==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/clipboard@0.53.0':
-    resolution: {integrity: sha512-QkSu7wiLtiNCoHBJzdcwmAD91Xz+Q29gPHcLwgk6NqTk255KBhqMEV2KHa87sJKHU4zBQMmhc52QkoaU3GkDxA==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/code-core@0.53.0':
-    resolution: {integrity: sha512-u684OEtS6lb5IQKeFFAPlNfWhdcnKi2ZctOEgK5o2rHd01FF0pG/J57gbTzcpwnyfw98s6c5SnBuxTAXA7EWsA==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/devtools-core@0.53.0':
-    resolution: {integrity: sha512-CBKNXTXz+k7csz5BfFS5SeeR8p5MdRAZZ/eSp5iPvmphBMujgnEz/U8+cmK60mglH4nofoUjhBZ5iVyY28uohA==}
-    peerDependencies:
-      react: '>=18.x'
-      react-dom: '>=18.x'
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/dragon@0.53.0':
-    resolution: {integrity: sha512-pulm9Nwg7Cl0tvrJesWGyRFVjUgs0C4gKJ/IBnssYAMP1Sk2Y4vVn5Bw0YJ75ChHa76VNPajUn7jDhLW9BWD2A==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/extension@0.53.0':
-    resolution: {integrity: sha512-+qjF79P6sBCggg/A5jmQRfQK8CEIXiUK7ndWcbm5m6y/ZOafakBhcjj2yfaxxnM+zPrvj7GZeyHbGpc6/lXENQ==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/hashtag@0.53.0':
-    resolution: {integrity: sha512-ZYw82Gj5pDFqhsqRhubiSV6Jv62Iib2pMC+Lu4oHhKox6azh+FtxLNdqoDTp9iCXGaz3YHMuIrZvtl5qYK/UYw==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/history@0.53.0':
-    resolution: {integrity: sha512-MyNM9jSVLlloKTrka+3X6tRtjAruzsSKkvezq/R/mvsjlXoxLW/6bi4QE0RZtba8Ma4ZwZs6/gpmN4O1P9T+EQ==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/html@0.53.0':
-    resolution: {integrity: sha512-QTA+r1+7UleNFb3puIBEp2ENL3Qw4VMayYKO0hoDpr+adyzUNZapIlVVkB4no4Bc4ei5wt9EJK7r4g0G1lfEAw==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/internal@0.53.0':
-    resolution: {integrity: sha512-ORSbMXwae0X1SeSsqywx9Lw0Bf8/rJNZzKdQp6uMVGGwgM6Ul+cCAjsKYlG7cnhJILJwYoi2a5+ZK4Y+KFAxlg==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/link@0.53.0':
-    resolution: {integrity: sha512-2oEeCTzwtN3EGPN+RcCdorWDn1WuC8GWKl1kWUdbUtJyEqjLtOj97dY1uSPFA+i6BxlDQoUjkl4H+UUfjgJfYw==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/list@0.53.0':
-    resolution: {integrity: sha512-wW+ufz4W40v+/fk2F98yxS8fXfmP1qOrEf5EPCmmV+lqxZ3FEPgN0JwPv8XUPF6/IaC8SyndT9eZgf4mJ1HCrQ==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/mark@0.53.0':
-    resolution: {integrity: sha512-b6CkBVl/bWa0ZP8P9FqDbRsi7HX0fWyfrLrvSSa/EOkiaydVZ5Npqac/fV8IqP5tUBwTohQms0H0nriJeBsnig==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/markdown@0.53.0':
-    resolution: {integrity: sha512-kQ/MlE/zaG2k5NtO+15QIOVPbDO9vwfW4JpNXads2fM2v4qQVjdvuEq+Elm6CjwVz/L7fDjT2JgUjg/Ozkpqkw==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/overflow@0.53.0':
-    resolution: {integrity: sha512-8MSMCVlYEqtEOEf+fF1dBmg3nFwRQRxikFOOcTOs4KgKb3hLSCs9hMWdSuO1+DNciLT2rin4b5jXJJZ2cYTcRw==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/plain-text@0.53.0':
-    resolution: {integrity: sha512-5I1scAnq5Wc6l9a/aFOXuEyw7QA5pFMawD1ATmghI7ybGNciM7iODJTCrZK96RueBs3odpzLtEX2mjwy/PhovQ==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/react@0.53.0':
-    resolution: {integrity: sha512-LiTwacTsFwWFqh2cS01U3Ffe15ypzaBwkVcdcD47wN0mauwbNsZoGPumWKgvI69trBfF1MUeRQxEyO9EzWGuhw==}
-    peerDependencies:
-      react: '>=18.x'
-      react-dom: '>=18.x'
-      typescript: '>=5.2'
-      yjs: '>=13.5.37'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-      yjs:
-        optional: true
-
-  '@lexical/rich-text@0.53.0':
-    resolution: {integrity: sha512-Hz7Ari2IbuY/BEO/Q4wMToPClvOCjEoKSNdhFCJePDfdnGUVSMOXLl4SGvKgC7aQB302Pc5hTysLPuS8XwxlSw==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/selection@0.53.0':
-    resolution: {integrity: sha512-K7yTg/7PRZTKZ8UzzTC1tme4WEAz39vg4MqteHqrspmXFM3OubTXcANdXZFvMyzTDJ7g3sIoDkjD73kroDvO2Q==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/table@0.53.0':
-    resolution: {integrity: sha512-He2dAALEW7yvAon0t56m0tMF/oDYX/llHPM+oRc/BvAzpRkkFuV/0oGkJNoEZ1TFvK7tT0OSme0kYW3TLI2FZw==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/text@0.53.0':
-    resolution: {integrity: sha512-s0zWuQZH7MMl0tNb9qs+GptTv1459lBzsYV7UrrsPVuvD1otHgw3qE9rCSkv2C5oXkTy8MR7t14dFIgqybJhBQ==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/utils@0.53.0':
-    resolution: {integrity: sha512-Uq+zEWPnX0eZqRw0gTe3NuPOduePHVmP0dQ3jyoi8JIN3HIQOIn5yTFGejX8j4M3RcYXwgsm89pNWflNWV/8tw==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  '@lexical/yjs@0.53.0':
-    resolution: {integrity: sha512-5q5vwK3YRv6cBEhF54ATC09RsfVDW8uhRjgD7jcOcbiPvy5oZCsUI04PJs/V7+Nozr3ivmmtfqgBn/orHfbQeQ==}
-    peerDependencies:
-      typescript: '>=5.2'
-      yjs: '>=13.5.37'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
   '@lezer/common@1.5.3':
     resolution: {integrity: sha512-H0iErY4e43LpXbYDyBci5W4v/RwTgGV3YzYOlJPiGZ8RY8w51kVE+xLn1tg3Z6UmSfyETvtsUK3r7YsgDQEI7Q==}
 
@@ -1523,6 +1337,12 @@ packages:
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
 
+  '@pdf-lib/standard-fonts@1.0.0':
+    resolution: {integrity: sha512-hU30BK9IUN/su0Mn9VdlVKsWBS6GyhVfqjwl1FjZN4TxP6cCw0jP2w7V3Hf5uX7M0AZJ16vey9yE0ny7Sa59ZA==}
+
+  '@pdf-lib/upng@1.0.1':
+    resolution: {integrity: sha512-dQK2FUMQtowVP00mtIksrlZhdFXQZPC+taih1q4CvPZ5vqdxR/LKBaFg0oAfzd1GlHZXXSPdQfzQnt+ViGvEIQ==}
+
   '@peculiar/asn1-schema@2.8.0':
     resolution: {integrity: sha512-7YT0U/ze0tF2QOBbE15gKZwy5tvgGyLRiRHLzhlbOpf7BT032oBSd0haZqXn5W6l26WLlu3dyxzjM+2638/z2Q==}
 
@@ -1536,9 +1356,6 @@ packages:
   '@peculiar/webcrypto@1.7.1':
     resolution: {integrity: sha512-ODOov0sGMJMf3jPonOkgGqPknTsu+DdQ7kD++gz8aI+aFMOMHFbWAA2taqXXVTdP+OTOQR/znGvSpmkeI0WTYQ==}
     engines: {node: '>=14.18.0'}
-
-  '@preact/signals-core@1.14.5':
-    resolution: {integrity: sha512-vcRv7Ityz5JVmeiVqIluLFzT/PDS/AlhHUpw3/aUWqcVUs6bDGIPXE/6RSC4evBNWYvnniozg5Syfj33al3gkg==}
 
   '@protobufjs/aspromise@1.1.2':
     resolution: {integrity: sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ==}
@@ -1878,6 +1695,9 @@ packages:
   '@types/node@24.13.2':
     resolution: {integrity: sha512-fRa09kZTgu8o71KFcDjUFuc7F+dEbZYZmkI0mg5YBTRs0yMKjYHsq/c0urDKeDb+D5qVgXOdFcuu+DZPKOITwA==}
 
+  '@types/nspell@2.1.6':
+    resolution: {integrity: sha512-PnWYqrBZhkKAreX2kIZDJcBeigZJzXC8VmSuNiXeILUNreczBZHLxGEv/pRT+zL8rsXLxT5bRbiIF9wuh6cGgg==}
+
   '@types/prop-types@15.7.15':
     resolution: {integrity: sha512-F6bEyamV9jKGAFBEmlQnesRPGOQqS2+Uwi0Em15xenOxHaf2hv6L8YCVn3rPdPJOiJfPiCnLIRyvwVaqMY3MIw==}
 
@@ -1900,9 +1720,6 @@ packages:
 
   '@types/shell-quote@1.7.5':
     resolution: {integrity: sha512-+UE8GAGRPbJVQDdxi16dgadcBfQ+KG2vgZhV1+3A1XmHbmwcdwhCUwIdy+d3pAGrbvgRoVSjeI9vOWyq376Yzw==}
-
-  '@types/trusted-types@2.0.7':
-    resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
 
   '@types/turndown@5.0.6':
     resolution: {integrity: sha512-ru00MoyeeouE5BX4gRL+6m/BsDfbRayOskWqUvh7CLGW+UXxHQItqALa38kKnOiZPqJrtzJUgAC2+F0rL1S4Pg==}
@@ -2685,9 +2502,6 @@ packages:
     resolution: {integrity: sha512-yS+Q5i3hBf7GBkd4KG8a7eBNNWNGLTaEwwYWUijIYM7zrlYDM0BFXHjjPWlWZ1Rg7UaddZeIDmi9jF3HmqiQ2w==}
     engines: {node: '>=6.0.0'}
 
-  docx-preview@0.4.1:
-    resolution: {integrity: sha512-Dv4g+LeE0swHpPvNC0lAT0YsR5Zq5pAxw7d3vHQ8EChBLgIrqqe9VPL5nVt2HBJap8bEZbXUI0TJob7kBeNU9w==}
-
   dom-serializer@2.0.0:
     resolution: {integrity: sha512-wIkAryiqt/nV5EQKqQpo3SToSOV9J0DnbJqwK7Wv/Trc92zIAYZ4FlMu+JPFW1DfGFt81ZTCGgDEabffXeLyJg==}
 
@@ -3250,6 +3064,9 @@ packages:
     resolution: {integrity: sha512-ag87y7cJJ9/3+GxFr8Oy4O5faDsGRGnBGsJj/YjOSsSx/5eadKLYTMPlzuR6obgoCDDm0abAAZitXXQkMOPSpA==}
     engines: {node: '>= 20'}
 
+  hyphen@1.14.1:
+    resolution: {integrity: sha512-kvL8xYl5QMTh+LwohVN72ciOxC0OEV79IPdJSTwEXok9y9QHebXGdFgrED4sWfiax/ODx++CAMk3hMy4XPJPOw==}
+
   iconv-lite@0.6.3:
     resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
     engines: {node: '>=0.10.0'}
@@ -3310,6 +3127,10 @@ packages:
 
   is-buffer@1.1.6:
     resolution: {integrity: sha512-NcdALwpXkTm5Zvvbk7owOUSvVvBKDgKP5/ewfXEznmQFfs4ZRmanOeKBTjRVjka3QFoN6XJ+9F3USqfHqTaU5w==}
+
+  is-buffer@2.0.5:
+    resolution: {integrity: sha512-i2R6zNFDwgEHJyQUtJEk0XFi1i0dPFn/oqjK3/vPCcDeJvW5NQ83V8QbicfF1SupOaB0h8ntgBC2YiE7dfyctQ==}
+    engines: {node: '>=4'}
 
   is-callable@1.2.7:
     resolution: {integrity: sha512-1BC0BVFhS/p0qtw6enp8e+8OD0UrK0oFLztSjNzhcKA3WDuJxxAPXzPuPtKkjEY9UUoEWlX/8fgKeu2S8i9JTA==}
@@ -3508,14 +3329,6 @@ packages:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
 
-  lexical@0.53.0:
-    resolution: {integrity: sha512-yAJJJsIkkfKVemlxC+akk1hJR+P7Zqzch+uTAJ1Wqq6H0o0TkjjaxCyaELd8M9OzWX07f9WOU6RJSyutcVewUw==}
-    peerDependencies:
-      typescript: '>=5.2'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
   lib0@0.2.120:
     resolution: {integrity: sha512-/a2eRImR8sZbmMVKe2we1/KukDQkuPyPf8yol6epvCu2PH6hurjcRI3mdGFFAi0uGoRJGyns99JquZgxwW1tQg==}
     engines: {node: '>=16'}
@@ -3633,6 +3446,11 @@ packages:
     engines: {node: '>=18'}
     peerDependencies:
       marked: '>=15.0.0'
+
+  marked@17.0.6:
+    resolution: {integrity: sha512-gB0gkNafnonOw0obSTEGZTT86IuhILt2Wfx0mWH/1Au83kybTayroZ/V6nS25mN7u8ASy+5fMhgB3XPNrOZdmA==}
+    engines: {node: '>= 20'}
+    hasBin: true
 
   marked@18.0.11:
     resolution: {integrity: sha512-HnslJfsZkRPBDJRHvVtAaWlZHEpSu7u8LgQuJCELjRKuWR+hpq4A7sLq3p8HaI9ypVoXDXxV34CsQJEe1+J5Aw==}
@@ -3984,6 +3802,9 @@ packages:
   npm2url@0.2.4:
     resolution: {integrity: sha512-arzGp/hQz0Ey+ZGhF64XVH7Xqwd+1Q/po5uGiBbzph8ebX6T0uvt3N7c1nBHQNsQVykQgHhqoRTX7JFcHecGuw==}
 
+  nspell@2.1.5:
+    resolution: {integrity: sha512-PSStyugKMiD9mHmqI/CR5xXrSIGejUXPlo88FBRq5Og1kO5QwQ5Ilu8D8O5I/SHpoS+mibpw6uKA8rd3vXd2Sg==}
+
   nth-check@2.1.1:
     resolution: {integrity: sha512-lqjrjmaOoAnWfMmBPL+XNnynZh2+swxiX3WUE0s4yEHI6m+AwrK2UZOimIRl3X/4QctVqS8AiZjFqyOGrMXb/w==}
 
@@ -4142,6 +3963,9 @@ packages:
   pathval@2.0.1:
     resolution: {integrity: sha512-//nshmD55c46FuFw26xV/xFAaB5HF9Xdap7HJBBnrKdAd6/GxDBaNA1870O79+9ueg61cZLSVc+OaFlfmObYVQ==}
     engines: {node: '>= 14.16'}
+
+  pdf-lib@1.17.1:
+    resolution: {integrity: sha512-V/mpyJAoTsN4cnP31vc0wfNA1+p20evqqnap0KLoRUN0Yk/p3wN52DOEsL4oBFcLdb76hlpKPtzJIgo67j/XLw==}
 
   pdfjs-dist@5.7.284:
     resolution: {integrity: sha512-h4EdYQczmGhbOlqc3PPZwxevn7ApdWPbovAuWXOB/DjIyigSnwfy2oze7c6mRcSr9XgLp3eN3EeL4DyySTPMFw==}
@@ -4810,6 +4634,9 @@ packages:
 
   ts-interface-checker@0.1.13:
     resolution: {integrity: sha512-Y/arvbn+rrz3JCKl9C4kVNfTfSm2/mEp5FSz5EsZSANGPSlQrpRI5M4PKF+mJnE52jOO90PnPSc3Ur3bTQw0gA==}
+
+  tslib@1.14.1:
+    resolution: {integrity: sha512-Xni35NKzjgMrwevysHTCArtLDpPvye8zV/0E4EyYn43P7/7qvQwPh9BGkHewbMulVntbigmcT7rdX3BNo9wRJg==}
 
   tslib@2.8.1:
     resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
@@ -6222,241 +6049,6 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  '@lexical/a11y@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/clipboard@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/html': 0.53.0(typescript@5.9.3)
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/list': 0.53.0(typescript@5.9.3)
-      '@lexical/selection': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      '@types/trusted-types': 2.0.7
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/code-core@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/html': 0.53.0(typescript@5.9.3)
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/devtools-core@0.53.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.3)':
-    dependencies:
-      '@lexical/html': 0.53.0(typescript@5.9.3)
-      '@lexical/link': 0.53.0(typescript@5.9.3)
-      '@lexical/mark': 0.53.0(typescript@5.9.3)
-      '@lexical/table': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-      react: 18.3.1
-      react-dom: 18.3.1(react@18.3.1)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/dragon@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/extension@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      '@preact/signals-core': 1.14.5
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/hashtag@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/text': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/history@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/html@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/selection': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/internal@0.53.0(typescript@5.9.3)':
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/link@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/a11y': 0.53.0(typescript@5.9.3)
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/html': 0.53.0(typescript@5.9.3)
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/list@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/html': 0.53.0(typescript@5.9.3)
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/mark@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/html': 0.53.0(typescript@5.9.3)
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/markdown@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/code-core': 0.53.0(typescript@5.9.3)
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/link': 0.53.0(typescript@5.9.3)
-      '@lexical/list': 0.53.0(typescript@5.9.3)
-      '@lexical/rich-text': 0.53.0(typescript@5.9.3)
-      '@lexical/selection': 0.53.0(typescript@5.9.3)
-      '@lexical/text': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/overflow@0.53.0(typescript@5.9.3)':
-    dependencies:
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/plain-text@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/clipboard': 0.53.0(typescript@5.9.3)
-      '@lexical/dragon': 0.53.0(typescript@5.9.3)
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/selection': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/react@0.53.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.3)(yjs@13.6.33)':
-    dependencies:
-      '@floating-ui/react': 0.27.20(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@lexical/a11y': 0.53.0(typescript@5.9.3)
-      '@lexical/devtools-core': 0.53.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.3)
-      '@lexical/dragon': 0.53.0(typescript@5.9.3)
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/hashtag': 0.53.0(typescript@5.9.3)
-      '@lexical/history': 0.53.0(typescript@5.9.3)
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/link': 0.53.0(typescript@5.9.3)
-      '@lexical/list': 0.53.0(typescript@5.9.3)
-      '@lexical/mark': 0.53.0(typescript@5.9.3)
-      '@lexical/markdown': 0.53.0(typescript@5.9.3)
-      '@lexical/overflow': 0.53.0(typescript@5.9.3)
-      '@lexical/plain-text': 0.53.0(typescript@5.9.3)
-      '@lexical/rich-text': 0.53.0(typescript@5.9.3)
-      '@lexical/table': 0.53.0(typescript@5.9.3)
-      '@lexical/text': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      '@lexical/yjs': 0.53.0(typescript@5.9.3)(yjs@13.6.33)
-      lexical: 0.53.0(typescript@5.9.3)
-      react: 18.3.1
-      react-dom: 18.3.1(react@18.3.1)
-    optionalDependencies:
-      typescript: 5.9.3
-      yjs: 13.6.33
-
-  '@lexical/rich-text@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/a11y': 0.53.0(typescript@5.9.3)
-      '@lexical/clipboard': 0.53.0(typescript@5.9.3)
-      '@lexical/dragon': 0.53.0(typescript@5.9.3)
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/html': 0.53.0(typescript@5.9.3)
-      '@lexical/selection': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/selection@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/table@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/clipboard': 0.53.0(typescript@5.9.3)
-      '@lexical/extension': 0.53.0(typescript@5.9.3)
-      '@lexical/html': 0.53.0(typescript@5.9.3)
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/utils': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/text@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/utils@0.53.0(typescript@5.9.3)':
-    dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/selection': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
-  '@lexical/yjs@0.53.0(typescript@5.9.3)(yjs@13.6.33)':
-    dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-      '@lexical/selection': 0.53.0(typescript@5.9.3)
-      lexical: 0.53.0(typescript@5.9.3)
-      yjs: 13.6.33
-    optionalDependencies:
-      typescript: 5.9.3
-
   '@lezer/common@1.5.3': {}
 
   '@lezer/css@1.3.8':
@@ -6575,6 +6167,14 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.19.1
 
+  '@pdf-lib/standard-fonts@1.0.0':
+    dependencies:
+      pako: 1.0.11
+
+  '@pdf-lib/upng@1.0.1':
+    dependencies:
+      pako: 1.0.11
+
   '@peculiar/asn1-schema@2.8.0':
     dependencies:
       '@peculiar/utils': 2.0.3
@@ -6596,8 +6196,6 @@ snapshots:
       '@peculiar/utils': 2.0.3
       tslib: 2.8.1
       webcrypto-core: 1.9.2
-
-  '@preact/signals-core@1.14.5': {}
 
   '@protobufjs/aspromise@1.1.2': {}
 
@@ -6875,7 +6473,7 @@ snapshots:
 
   '@types/fs-extra@9.0.13':
     dependencies:
-      '@types/node': 24.13.2
+      '@types/node': 20.19.25
 
   '@types/hast@3.0.4':
     dependencies:
@@ -6911,6 +6509,10 @@ snapshots:
     dependencies:
       undici-types: 7.18.2
 
+  '@types/nspell@2.1.6':
+    dependencies:
+      '@types/node': 20.19.25
+
   '@types/prop-types@15.7.15': {}
 
   '@types/react-dom@18.3.7(@types/react@18.3.27)':
@@ -6931,8 +6533,6 @@ snapshots:
   '@types/semver@7.7.1': {}
 
   '@types/shell-quote@1.7.5': {}
-
-  '@types/trusted-types@2.0.7': {}
 
   '@types/turndown@5.0.6': {}
 
@@ -7816,10 +7416,6 @@ snapshots:
     dependencies:
       esutils: 2.0.3
 
-  docx-preview@0.4.1:
-    dependencies:
-      jszip: 3.10.2
-
   dom-serializer@2.0.0:
     dependencies:
       domelementtype: 2.3.0
@@ -8627,6 +8223,8 @@ snapshots:
       - kerberos
       - supports-color
 
+  hyphen@1.14.1: {}
+
   iconv-lite@0.6.3:
     dependencies:
       safer-buffer: 2.1.2
@@ -8683,6 +8281,8 @@ snapshots:
       binary-extensions: 2.3.0
 
   is-buffer@1.1.6: {}
+
+  is-buffer@2.0.5: {}
 
   is-callable@1.2.7: {}
 
@@ -8748,7 +8348,8 @@ snapshots:
 
   isexe@4.0.0: {}
 
-  isomorphic.js@0.2.5: {}
+  isomorphic.js@0.2.5:
+    optional: true
 
   jake@10.9.4:
     dependencies:
@@ -8880,15 +8481,10 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
 
-  lexical@0.53.0(typescript@5.9.3):
-    dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.3)
-    optionalDependencies:
-      typescript: 5.9.3
-
   lib0@0.2.120:
     dependencies:
       isomorphic.js: 0.2.5
+    optional: true
 
   lib0@1.0.0-rc.36: {}
 
@@ -8983,6 +8579,8 @@ snapshots:
   marked-cjk-friendly@0.1.2(marked@18.0.11):
     dependencies:
       marked: 18.0.11
+
+  marked@17.0.6: {}
 
   marked@18.0.11: {}
 
@@ -9534,6 +9132,10 @@ snapshots:
 
   npm2url@0.2.4: {}
 
+  nspell@2.1.5:
+    dependencies:
+      is-buffer: 2.0.5
+
   nth-check@2.1.1:
     dependencies:
       boolbase: 1.0.0
@@ -9675,6 +9277,13 @@ snapshots:
   pathe@2.0.3: {}
 
   pathval@2.0.1: {}
+
+  pdf-lib@1.17.1:
+    dependencies:
+      '@pdf-lib/standard-fonts': 1.0.0
+      '@pdf-lib/upng': 1.0.1
+      pako: 1.0.11
+      tslib: 1.14.1
 
   pdfjs-dist@5.7.284:
     optionalDependencies:
@@ -10391,6 +10000,8 @@ snapshots:
 
   ts-interface-checker@0.1.13: {}
 
+  tslib@1.14.1: {}
+
   tslib@2.8.1: {}
 
   tsx@4.23.15:
@@ -10701,6 +10312,7 @@ snapshots:
   yjs@13.6.33:
     dependencies:
       lib0: 0.2.120
+    optional: true
 
   yocto-queue@0.1.0: {}
 

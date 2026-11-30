@@ -2,6 +2,33 @@
 
 ## 2026-11-30
 
+### 12:49 | Codex
+
+- done: 评估并撰写 MultiChat→MultiDeck 品牌更名实施方案：OTA兼容性分析（手写轮询+手动下载，与包名无关）、appId冻结决策依据（注册表实测升级检测键）、数据目录rename迁移设计、CLI/skill/NSIS全链路改造清单与发布验收门禁
+- decision: appId com.multichat.app 永久冻结（升级检测键=UUID v5(appId)，本机注册表实测 150ef91d-...）；GitHub仓库不改名；CLI只留新名multideck无兼容shim；skill目录改multideck-cli
+- added:
+  - `docs/design/rebrand-multideck-implementation.md`
+
+### 12:44 | Codex
+
+- done: 沉淀原型验收经验到 KNOWLEDGE.md
+- context: 本次 Chrome headless+CDP 直连截图技法（无 puppeteer 环境）已写入「原型与视觉验收」章节
+- modified:
+  - `.memory/KNOWLEDGE.md`
+
+### 12:42 | Codex
+
+- done: 制作新版本引导弹窗高保真原型：居中 liquid-glass 模态（替代右下角 CliAgentHint 的位置方案）、三页自动轮播（两种模式/模式选择建议/Skill 用法）、简约色块示意图，含明暗双色与暂停/手动/关闭状态验证
+- context: 用户要求新版本安装后显示引导弹窗，先出高保真原型再实现；现有右下角 CliAgentHint 是复用参照
+- added:
+  - `docs/prototypes/onboarding-modal.html`
+  - `docs/prototypes/onboarding-modal-01-modes.png`
+  - `docs/prototypes/onboarding-modal-02-fit.png`
+  - `docs/prototypes/onboarding-modal-03-skill.png`
+  - `docs/prototypes/onboarding-modal-04-dark.png`
+  - `docs/prototypes/onboarding-modal-05-narrow.png`
+- lesson(promoted): apply_patch 的删除行/上下文行必须是完整行（含缩进），不能是行内子串；子串匹配会导致 Expected lines not found。截图验收可用系统 Chrome headless + CDP（Node 24 自带 WebSocket 直连，无需 puppeteer）
+
 ### 12:31 | Codex
 
 - done: free工作台块菜单AI二级目标菜单交互重构:不再弹重复伴读菜单,>=2个AI面板时hover AI行右侧展开二级菜单选目标,单面板直接注入,底部提供填入统一发送栏;CompanionMode扩展polish模板
@@ -30,6 +57,24 @@
 - lesson(promoted): electron-vite dev 的主进程构建产物经 javascript-obfuscator 混淆，源码标识符/字符串搜不到不代表代码没进 bundle；判断 dev 实例是否跑到补丁代码要看 electron 主进程启动时间是否晚于补丁落盘时间，该实例不会因为 watch 重建自动重启
 - lesson(promoted): 重复导图根因：迁移 B/C 冲突退避按『文件字节相同』判重，frontmatter 元数据（source 重新绑定）不同即退避成 (old) 副本，同 id 双份触发所有写路径的 duplicate 保护，且库内无清理入口
 
+### 12:23 | Codex
+
+- done: 按用户要求提交全部修改（3 个模块提交：邮件合并裁剪+AI 徽章瘦身/统一 UI 改造+文档记忆）并合并 main 进 codex/word-editing：冲突 4 文件（SESSION_LOG/INDEX 按时间归并、package.json 依赖并集、pnpm-lock 以 main 为底 lockfile-only 再生）；pnpm install 补齐 linkedom/defuddle（node-pty rebuild 失败为既有环境问题无运行时影响）；验证 tsc node/web/vendor 全绿+lint 0 错+build 3m53s 成功
+- modified:
+  - `SESSION_LOG.md`
+  - `.memory/INDEX.md`
+  - `package.json`
+  - `pnpm-lock.yaml`
+- lesson(promoted): merge 冲突中 append-only 日志类文件不要基于冲突标记文本做行级归并（标记嵌套结构脆弱），直接 git show :2/:3 取两侧 stage 版本解析后按时间戳重排更稳；pnpm-lock 冲突解法：checkout --theirs 为底 + pnpm install --lockfile-only 再生，再全量 install 补 node_modules
+
+### 12:10 | Codex
+
+- done: 右键菜单 AI 标识视觉瘦身：copilot-badge 16px 渐变方底+阴影改为裸闪光图标（品牌紫 #6a5cff、12px、行右端对齐），悬停行蓝底时转白；CDP 截图验证常态效果；同步编码提取脚本 pp48 变换并哈希验证幂等
+- modified:
+  - `src/renderer/vendor/genoffice-docs/components/ContextMenu.tsx`
+  - `src/renderer/vendor/genoffice-docs/styles.css`
+  - `scripts/extract-genoffice-docs.py`
+
 ### 12:05 | Codex
 
 - done: markdown编辑器综合修复：块操作菜单接入AI功能区（向AI提问/解释/润色/要点/导图，legacy走askAi+mindmap面板、自由工作台走伴读注入菜单，条目平铺于复制/剪切/删除之前）；修复chip纵向定位坐标系回归（floating-ui offsetParent坐标系与视口坐标系混减导致chip飞出数百px，改为同系差值测量+contextElement优先通道）；菜单字号调整（slash/块菜单正文text-body 14px、转换网格text-label 12px+菜单宽288防折行）
@@ -41,6 +86,15 @@
   - `src/renderer/src/components/workbench/markdown/plugins/slashMenuAssembly.test.ts`
 - lesson(promoted): BlockNote floating-ui中间件坐标系陷阱：args.x/y是offsetParent坐标系、getClientRects/getBoundingClientRect是视口坐标系，编辑器容器滚动时两者相差scrollTop，跨系相减会丢块；凡需在中间件混用两者，只做同系差值测量（rect1.top-rect2.top得纯距离）再与args.y相加。BlockNote headingPath语义：markdown标题非嵌套树，标题栈须按扁平文档序+level回退维护（同级标题互不为祖先）。slashMenu等markdown插件模块严禁import store——headless单测Node环境模块加载期即触达window崩溃，store依赖必须经装配层（MarkdownEditor）注入wiring。
 - unresolved: 用户文档AI评测Rubric框架.md曾被slash菜单验证探针污染两处行尾'/'字符，已在磁盘修复（14894字符），编辑器若未自动重载需用户确认内容正确
+
+### 11:57 | Codex
+
+- done: 修复 docx 编辑器右键双菜单：根因是右键落在页间缝隙(.mp-slot/页缝 widget)时 shell 的 .doc-page 守卫提前 return、未 preventDefault，宿主全局 contextmenu 监听便弹出第二套复制菜单（与仍在显示的 vendor 菜单叠加）；修复为 onDocContextMenu 无条件 preventDefault + CustomContextMenu 对 .docx-document-root 兜底 bail；CDP 验证编辑态有/无选区、预览态选区、多页缝隙四种场景均只剩统一菜单且 AI 条目正常
+- modified:
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+  - `scripts/extract-genoffice-docs.py`
+- lesson: React 合成事件 preventDefault 只在处理器实际执行时生效：vendor 菜单处理器的区域守卫(.doc-page)提前 return 会跳过 preventDefault，宿主 document 级 contextmenu 监听因先注册、后于 React 根监听执行时读到的是 defaultPrevented=false——防双菜单必须在守卫之前无条件 preventDefault；另一教训：editor 事件链取证用 CDP Runtime.evaluate 钩子 Event.prototype.preventDefault + 桥函数调用计数(claimContextMenu)可定位处理器是否执行
 
 ### 11:54 | Codex
 
@@ -150,6 +204,17 @@
 - lesson(promoted): pin/挂载类生命周期必须做全出入口闭环审计：凡把会话标识置空或切换的路径（newSession/delete/dispose/resume/create/fork）都要经过统一的 reconcile 通道，漏任何一条都是 pinned 资源永久豁免淘汰的无界泄漏——本例 newSession 因惰性创建会话的早退优化而被漏掉
 - lesson(promoted): contextBridge 暴露的 window.api 对象不可扩展属性，CDP spy 不能 monkey-patch；验证 pin 类主进程状态的正道是用业务 IPC 自带的观察字段（agentResumeSession 返回 pinned）做端到端断言
 
+### 10:06 | Codex
+
+- done: 重叠 UI 入口清理：ribbon「编辑▾」docMode 三态下拉（与预览/编辑 pills 重叠）+ 开始 tab「转换」组（与文件菜单导出项重复）+ 视图 tab/状态栏阅读模式按钮（readMode 渲染形态与统一表面冲突）整链删除；vendor 侧固化 postprocess 45 并 byte-diff 验证同步
+- modified:
+  - `src/renderer/vendor/genoffice-docs/components/Ribbon.tsx`
+  - `src/renderer/vendor/genoffice-docs/components/ribbon-tabs.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
+  - `scripts/extract-genoffice-docs.py`
+  - `docs/workbench/workbench-word-editing-genoffice-port.md`
+- lesson: genoffice 上游的 readMode 不只是只读开关——它会改变文档渲染形态（隐藏页边距/编辑痕/换 print 布局），统一 UI 场景下与宿主 readOnly 语义不等价，不能互相替代；裁决重叠 UI 时先查清每个候选机制的全部副作用再选保留方。上游 convertItems 同一 React 节点渲染在 ribbon 和文件菜单两处，是上游自己就存在的重复设计
+
 ### 09:58 | codex
 
 - done: 自由组合面板性能/内存修复落地：3 个真泄漏修复（createSession pin 泄漏、agent 实例延迟销毁令牌、governor 隐藏态 visible 豁免失灵+回页自动唤醒）+ 渲染放大链治理（rectStyle 引用稳定缓存、退休样式模块常量、布尔派生选择器、rosterKey 内容比对、tab strip scrollIntoView 依赖收敛）+ draft 400ms 防抖（实时 store 比较，消除回声冗余 commit）+ sweep 重入保护；Worker 独立复核返修 B1（useRef 提升越过 early return）与 N1（draft 闭包旧值）后 lint/双侧 tsc/build/CDP 实测全通过
@@ -198,6 +263,33 @@
 - lesson(promoted): CDP 键入验收大坑：Input.insertText 与 execCommand('insertText') 在 Chromium 走 insertReplacementText 通道，绕过 prosemirror handleTextInput——输入规则验收必须走生产 view 的 state.plugins handleTextInput first-truthy 短路链（与 headless 同口径），否则假阴性
 - lesson(promoted): CDP 验收激活文件陷阱：外部 writeFile 改写激活文件会触发 saveStatus conflict 致 openFile 保存链失败返回 false，且 openFile 对已激活文件不重读磁盘——验收每步用独立文件名
 
+### 08:55 | Codex
+
+- done: genoffice Word 编辑器第二阶段改造：邮件合并整链删除 + 预览/编辑统一 UI（同实例只读态切换）+ 发送到 AI 悬浮按钮。CDP 实测 10/10 通过，双路独立 worker 验收（spec 静态+CDP 运行），2 项 readOnly 缝隙（页眉页脚区/脚注尾注编辑链）返修复核通过
+- decision: 预览=编辑器只读态（内存版本语义），不再有磁盘版本对照；编辑器打开即挂载，不再有编辑按钮门槛；预览/编辑 pills 走 ribbon trailingActions 插槽而非自定义 header；加密文档 fallback 居中提示页（预览也不可用）；邮件合并 IPC/桥/类型随功能整链拆除不留死通道
+- modified:
+  - `src/renderer/src/components/workbench/docx-edit/WorkbenchDocxDocument.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/desktop-bridge.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/shared/types/genofficeIpc.ts`
+  - `scripts/extract-genoffice-docs.py`
+  - `src/renderer/vendor/genoffice-docs (邮件链 12 文件修改+7 文件删除)`
+  - `docs/workbench/workbench-word-editing-genoffice-port.md`
+  - `package.json`
+  - `pnpm-lock.yaml`
+- removed:
+  - `src/renderer/src/components/workbench/WorkbenchDocxPreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDocxToc.tsx`
+  - `src/renderer/src/utils/docxMetafileImages.ts`
+  - `src/renderer/src/utils/docxPagination.ts`
+  - `src/renderer/vendor/genoffice-docs/mail-merge/ (整目录)`
+  - `src/renderer/vendor/genoffice-docs/components/MailMergePanel.tsx+RecipientDialogs.tsx+ribbon-mailings-tab.tsx`
+  - `src/renderer/vendor/genoffice-docs/editor/merge-preview.ts`
+  - `src/main/vendor/genoffice/ipc-support/merge-data-source.ts+merge-output.ts`
+- lesson: 统一 UI 只读态改造中，宿主侧交互通道（页眉页脚区/页边距双击/脚注尾注/右键菜单/浮动图片）不能依赖 TipTap isEditable 兜底——每条通道需显式接入宿主 readOnly；独立 spec 审查对该类缝隙的检出率明显高于自验。execCommand 键入探针的 leak 判定不能靠 includes 正例（存档污染假阳性），必须比较前后长度 delta
+
 ### 08:25 | Codex
 
 - done: 深度审查自由组合面板内存泄漏与性能问题，并经独立 Worker 复审交叉验证
@@ -213,6 +305,96 @@
   - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
   - `src/renderer/src/components/workbench/markdown/plugins/slashMenuAssembly.test.ts`
   - `src/renderer/src/components/icons/AppIcon.tsx`
+
+### 04:23 | Codex
+
+- done: 验收返修补尾：saveDocxAs/New/To 兜底文案改为如实描述（spec worker3 P2 建议），文档补充损坏 docx 回退边界语义；双路独立复核（spec-audit-report3 + cdp-accept-report3）均通过
+- modified:
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/desktop-bridge.ts`
+  - `docs/workbench/workbench-word-editing-genoffice-port.md`
+
+### 04:15 | Codex
+
+- done: genoffice Word 编辑器移植验收返修：打印桥 listPrinters 别名、加密 docx 检测拒绝链（main isEncryptedOoxml 标记+渲染层提示条+saveDocxAs/New/To 死端兜底）、redact 对 AI 隐藏误导入口宿主侧删除、openLinkSource 全链（IPC+preload+桥+linkSourcePath 移植）、视图 tab 多窗口死按钮清理（postprocess 43 固化）、提取脚本硬编码路径改相对定位
+- modified:
+  - `src/main/ipcHandlers.ts`
+  - `src/main/officeEdit/officeEditSessionService.ts`
+  - `src/shared/types/officeEdit.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/desktop-bridge.ts`
+  - `src/renderer/src/components/workbench/docx-edit/WorkbenchDocxDocument.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
+  - `src/renderer/vendor/genoffice-docs/components/ribbon-tabs.tsx`
+  - `scripts/extract-genoffice-docs.py`
+  - `docs/workbench/workbench-word-editing-genoffice-port.md`
+- lesson(promoted): vendor window.desktop 契约存在双名并存（printers/listPrinters），适配层应对照 vendor 全部非可选链调用点做穷举扫描而非按报错逐个补——一次扫描胜过迭代修复
+
+### 03:48 | Codex
+
+- done: CDP acceptance of genoffice Word editor full port: startup, save chain, spellcheck, export IPC, print chain, mail merge contract, result-tab, themes, organizer, image clipboard, file menu, guard/preview/conflict regressions; identified P0 PrintDialog listPrinters bridge mismatch
+- context: Independent CDP acceptance worker for genoffice Word editor full port; no src modifications; demo.docx restored byte-identical
+- added:
+  - `scratch/cdp-accept-report2.md; scratch/accept-v2-t1.cjs; scratch/accept-v2-t2.cjs; scratch/accept-v2-t3.cjs; scratch/accept-v2-t4.cjs; scratch/accept-v2-t5-t11.cjs; scratch/accept-v2-t5-debug.cjs; scratch/accept-v2-t6.cjs; scratch/accept-v2-t7.cjs; scratch/accept-v2-t8-t10.cjs; scratch/accept-v2-t12-preview.cjs; scratch/accept-v2-t12-guard.cjs; scratch/accept-v2-t12-conflict.cjs; scratch/accept-v2-final.cjs`
+- lesson(promoted): PrintDialog uses upstream window.desktop.listPrinters while desktop bridge exposes printers, causing a real runtime crash despite printer IPC working; CDP acceptance should verify UI dialog mount, not just bridge data.
+
+### 03:31 | Codex
+
+- done: genoffice 全量移植第二阶段：TDZ 循环依赖修复、桥全量补齐、IPC 链整合、nspell 拼写引擎
+- added:
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/spell-engine.ts`
+  - `src/renderer/src/assets/spellcheck/en-US.aff`
+  - `src/renderer/src/assets/spellcheck/en-US.dic`
+- modified:
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/desktop-bridge.ts`
+  - `electron.vite.config.ts`
+  - `package.json`
+  - `pnpm-lock.yaml`
+- lesson(promoted): vendor 循环依赖 TDZ：ESM 循环求值按 DFS 发现顺序，剥离上游 ai/control 传递链后必须显式置顶 extensions 导入；nspell 构造器 is-buffer 判定浏览器 Uint8Array 为 false 导致空词典静默失效，dic 须传文本
+
+### 02:55 | Codex
+
+- done: genoffice IPC 追加范围+CDP运行时验证：copy-image-to-clipboard(clipboard.write image+html双格式+data-image-meta)、list-themes/delete-theme(userData/Themes)、organizer-open/organizer-save(per-wcId授权集+zip校验+needsPassword)、save-merged-pdf(pdf-lib合并+内部链接)；经CDP对运行实例烟测12+3项：system-locale/spellLanguages/printers/spellIgnore+reset/spellAddWord/listThemes全部success，read-file-bytes未授权denied、organizer-save未授权拒绝、print-pdf-buffer非法几何拒绝+合法几何返回真实PDF字节、mergeOutput email返回不支持错误
+- added:
+  - `src/main/vendor/genoffice/ipc-support/copy-image-guard.ts`
+  - `src/main/vendor/genoffice/ipc-support/ooxml-encrypted.ts`
+- modified:
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/shared/types/genofficeIpc.ts`
+  - `src/main/vendor/genoffice/UPSTREAM.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+- unresolved: 渲染层桥接(window.desktop)由父agent并行接线，端到端（对话框类交互、打印、导出落盘）需其完成后桌面验证；dev 运行中观察到 MarkdownEditor/freeLayout 的 width undefined 报错，属渲染层并行改动范围，与本任务无关
+
+### 02:51 | Codex
+
+- done: genoffice Word编辑器主进程IPC全量实现：打印链(printers/print/print-pdf-buffer/export-pdf/save-merged-pdf)、导出(export-html/export-markdown图片落.assets)、图片导出管线(pick-export-images-target/take-export-pdf/write-export-image)、文件拾取(pick-docx/pick-theme/save-theme/pick-link-file/read-file-bytes/save-image-as)、主题库(list-themes/delete-theme)、样式管理器(organizer-open/organizer-save)、邮件合并(merge-data-source仅CSV/merge-output)、拼写(spell-ignore/reset-ignored/add-word/languages/set-languages)、复制图片剪贴板(copy-image-to-clipboard)、system-locale；preload桥24+6个方法含webFrame同步spellSuggestions；tsconfig.node加@genoffice paths别名+electron.vite.config main侧alias；pdf-lib@1.17.1 devDependency(devDep打进bundle先例jszip)
+- decision: merge-output 的 materializeLazyDocx 不移植：lazy-media 是上游 mainside 图片服务，MultiChat 移植图片恒嵌入，渲染层产物即完整 docx 字节直接写盘；markdown 图片目录按任务约定用 .assets（非上游 _files），images 兼容 {name,base64} 与 vendored 渲染层现状 {name,src:dataUrl} 两种形状；spellSuggestions 不走主进程IPC，preload webFrame.getWordSuggestions 同步实现
+- added:
+  - `src/shared/types/genofficeIpc.ts`
+  - `src/main/vendor/genoffice/ipc-support/print-args.ts`
+  - `src/main/vendor/genoffice/ipc-support/print-job.ts`
+  - `src/main/vendor/genoffice/ipc-support/pdf-links.ts`
+  - `src/main/vendor/genoffice/ipc-support/atomic-write.ts`
+  - `src/main/vendor/genoffice/ipc-support/merge-output.ts`
+  - `src/main/vendor/genoffice/ipc-support/merge-data-source.ts`
+  - `src/main/vendor/genoffice/ipc-support/csv-import.ts`
+  - `src/main/vendor/genoffice/ipc-support/save-image.ts`
+  - `src/main/vendor/genoffice/ipc-support/copy-image-guard.ts`
+  - `src/main/vendor/genoffice/ipc-support/ooxml-encrypted.ts`
+- modified:
+  - `src/main/ipcHandlers.ts`
+  - `src/main/index.ts`
+  - `src/preload/index.ts`
+  - `tsconfig.node.json`
+  - `electron.vite.config.ts`
+  - `package.json`
+  - `pnpm-lock.yaml`
+  - `src/main/vendor/genoffice/zip-gate/src/index.ts`
+  - `src/main/vendor/genoffice/UPSTREAM.md`
+- lesson(promoted): electron-vite externalizeDeps:true 只外置 dependencies 白名单，devDependencies 会被 inline 进 bundle——jszip 已是先例，pdf-lib 按同款以 devDependency 安装即可用于 main 进程且打包安全；tsconfig exclude 不抑制被 import 文件的语义检查，vendor 树被 main 侧 import 后其 ES2022 语法(Error cause)会在 ES2020 lib 下报错，需最小补丁修复并记录 UPSTREAM.md
+- unresolved: save-template 不实现（模板库属 genoffice 应用语义）；spell-replace 不实现（替换由渲染层直接改文档）；xlsx 数据源不支持（xlsx-gateway 工作簿读取链过重，返回明确错误引导用户另存 CSV）；mail-merge email 模式不支持（渲染层隐藏入口）；export/merge 链路未经 pnpm run dev 实测，需渲染层桥接完成后桌面验证
 
 ### 01:19 | Codex
 
@@ -241,6 +423,18 @@
   - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
   - `src/renderer/src/store/workbenchStore.ts`
 - lesson: 合并 verification：contextCompression引用未声明pi-ai依赖与node-pty缺Spectre库均为分叉点既有问题——判定既有vs合并引入的标准动作是git cat-file/diff回溯分叉点，不就地修复
+
+### 23:31 | root
+
+- done: genoffice Word 编辑器深移植 v1 完成：字节级打开/编辑/保存往返全通（阿拉伯文保留、表格插入落盘验证）；Ribbon 核心接线（字号步进/清除格式/样式/标题/列表编号/插图/插入表格对话框/分页符）；AI/文件/转换死入口隐藏
+- modified:
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeDocxEditor.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/desktop-bridge.ts`
+  - `src/renderer/src/components/workbench/docx-edit/WorkbenchDocxDocument.tsx`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+- lesson: 并行实例 dev 启动必须带 MULTICHAT_INSTANCE 环境变量（单实例锁按 userData 粒度）；Electron 静默退出 exit 0 几乎必然是单实例锁拦截
+- lesson: vendored 上游同名函数可能分散在多文件，导入前先确认真实导出位置（firstListNumId 在 menu-commands 而非 list-styles）
 
 ### 23:20 | Codex
 
@@ -350,6 +544,24 @@
 - lesson(promoted): CDP caret 落点必须用 facade.setSelection PM 原生通道——DOM range 选区会被 PM 内部陈旧 selection 覆写（wc-170 三项假 FAIL 教训）；ES module namespace 属性封闭不可 monkeypatch，诊断改用手动重演；vite dev 动态 import 项目源以 renderer 为根（/src/components/... 非 /src/renderer/src/...）；find 命中计数要直读查找栏 DOM 不可用 body 正则猜
 - unresolved: T5 折叠态跨文件记忆 FAIL 待修复（mount sync 在 replaceDocumentBlocks 前执行 restore 落空并擦除记忆，结构性必然失败）；GitGutter 换绑未实测（低优先）
 
+### 21:50 | Codex
+
+- done: officeedit IPC 重构为字节契约：删除引擎 worker 四文件，主进程只做字节IO+备份+冲突检测，preload/ipcHandlers/vite配置/tsconfig同步
+- context: genoffice编辑器核心移植到渲染层，ParsedDoc不可跨进程传递
+- modified:
+  - `src/shared/types/officeEdit.ts`
+  - `src/main/officeEdit/officeEditSessionService.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `electron.vite.config.ts`
+  - `tsconfig.node.json`
+- removed:
+  - `src/main/officeEdit/engineWorker.ts`
+  - `src/main/officeEdit/workerHost.ts`
+  - `src/main/officeEdit/docxEditCore.ts`
+  - `src/main/officeEdit/genoffice-engine.d.ts`
+- lesson: pi-ai依赖需手工符号链接tmp/pi-src，worktree复制node_modules时会丢失此链接导致main侧tsc报26个模块解析错误
+
 ### 21:35 | Codex
 
 - done: 新增headingFoldPm.test.ts 9用例：decoration落点/typing后保持/展开清空/删除块重建/undoDepth不变+undo不影响投影/嵌套语义；全量960/960绿、tsc web零错、eslint零警告、build通过
@@ -374,6 +586,21 @@
 - lesson: BN/PM架构视图态投影铁律再实证：标题折叠手工setAttribute投影在fold操作自身事务链（moveCaretOut setSelection）同帧即被React nodeview重绘替换载体抹除——MO时序流 gold standard 判定法：attr-write/connectedAtWrite + carrier-removed(hadHiddenAttr)+carrier-added(hasHiddenAttr=null) 三联签名即竞态实锤；修复方向必须是PM decoration通道（项目既有规约）
 - lesson: rAF唯一通道无timeout兜底是单点故障放大器：窗口失焦/occluded期rAF完全停发，scheduleMeasureButtons的measureRafRef闩锁后measureButtons永不执行，按钮状态冻结在陈旧文件key——验收长链测试期间窗口focus/unfocus交替会随机踩中
 - lesson: HMR对JSX结构变更补丁不可靠：BlockNoteViewRaw新增children挂接点（MarkdownSideMenuController）后HMR热载树里fiber缺席该组件，完整reload后一次通过——验收新增挂接点修复必须reload而非信HMR；fiber DFS挖组件挂载状态注意BN内部组件是压缩名（Gr/Ri/On/Fi）项目组件才是全名
+
+### 21:24 | Codex
+
+- done: genoffice-docs 编辑器核心 vendor 提取完成：471 文件落地 src/renderer/vendor/genoffice-docs（editor/convert/extensions 闭包 + components ribbon 全家桶 + ai 操作叶子 + pkgs 子集），i18n 裁 zh/en（3.5MB->270KB），AI agent 设施/zotero 裁除，mail-merge 保留；提取脚本 scratch/extract-genoffice-docs.py 可重复（全部适配固化后处理）；esbuild browser 打包通过（extensions 5.3MB/convert 5.6MB），tsc 类型检查 107->0 清零；TipTap 3.31->3.35.1 零 API 破坏（spike 结论）；新增依赖 @tiptap/extensions@3.35.1 + hyphen@1.14.1；vite alias 接入既有 @genoffice 体系（docx-engine 复用 main 侧单副本）
+- context: MultiChat-desk-word worktree，codex/word-editing 分支；用户要求最大化复用 genoffice word 编辑，Lexical 后续全面退役
+- added:
+  - `src/renderer/vendor/genoffice-docs/**`
+  - `scratch/extract-genoffice-docs.py`
+  - `tsconfig.vendor-docs.json`
+- modified:
+  - `electron.vite.config.ts`
+  - `package.json`
+  - `pnpm-lock.yaml`
+  - `src/main/vendor/genoffice/pptx-engine/types.ts`
+- lesson: 大规模 vendor 移植的正确顺序：先算 import 闭包定边界，再一次性复制+机械重写，类型错误按类消音（桥声明宽松化）而非逐个改代码；esbuild 打包验证先于 tsc，运行时 API 兼容才是真 spike
 
 ### 21:07 | Codex
 
@@ -413,6 +640,12 @@
   - `markdown/toolbar/WorkbenchToolbar.tsx`
   - `markdown/bnTheme.css`
 - lesson: BN官方样式不会自动加载：@blocknote/react/style.css必须显式import，否则序号/圆点/checklist划线/flex布局全缺；CSS扫描注意浏览器序列化会给属性选择器加引号
+
+### 20:33 | Codex
+
+- done: 创建 MultiChat-desk-word worktree（分支 codex/word-editing，基于 codex/tiptap-migration HEAD 61fb3a30），用于 word 编辑功能开发；pnpm install 完成（electron-builder install-app-deps 的 node-pty 源码重编译按已知问题失败但不影响——prebuilds/ 预编译二进制已就位）；pnpm run build 验证通过
+- context: 复用 vendored genoffice docx 引擎（src/main/vendor/genoffice + src/main/officeEdit，IPC 已接线）
+- decision: worktree 建在 tiptap-migration HEAD 而非新 spike 提交，word 编辑全部改动落在 codex/word-editing 分支
 
 ### 20:24 | Codex
 
@@ -1219,6 +1452,7 @@
 - added:
   - `D:/Project/MultiChat-desk-tiptap(worktree)`
   - `scratch/markdown-inventory 语料副本`
+
 ### 11:10 | Codex
 
 - done: 统一主页顶栏模式切换控件在工作台/非工作台模式下的左 padding 与间距，修复设置/历史按钮位置跳变；保留知识库空间不足时仅藏文字契约
@@ -5984,6 +6218,24 @@
 - lesson: Pi extension refreshModels 的返回值不是直接进 getModels，而是经 composer 的 applyExtension 投影后作为 extension.models 生效；同时必须 publish({persist}) 才能把目录写进 models-store.json 供离线阶段复用。anthropic-messages API 的 baseUrl 必须是不含 /v1 的网关根地址，Anthropic SDK 会自己拼 /v1/messages，带 /v1 会变成 /v1/v1/messages 404。magpie 网关 /v1/models 每条记录用 native_endpoints 标出原生协议，映射规则：/v1/messages→anthropic-messages、/v1/responses→openai-responses、其他→openai-completions；reasoning_levels 可精确转成 thinkingLevelMap（不支持的档位置 null，pi 自动 clamp），'none' 要映射到 off。
 - unresolved: trae-cn 部分模型上游本身报 502/429 是网关侧配额/路由问题，不是本项目模型目录问题
 
+### 11:22 | Codex
+
+- done: 按 impeccable skill 的 document 模式生成 DESIGN.md(frontmatter token + 8 canonical section),AGENTS.md 的 UI 设计规范小节收敛为一行指针做渐进式披露
+- decision: DESIGN.md 用 impeccable 官方 spec(YAML frontmatter + 固定 8 节顺序);AGENTS.md 不再承载具体 token 表,只声明'涉及前端 UI 时读 DESIGN.md'
+- added:
+  - `DESIGN.md`
+- modified:
+  - `AGENTS.md`
+
+### 11:15 | Codex
+
+- done: 全量收敛任意字号:text-[Npx] 119处批量映射到 tiny/caption/label/body/body-lg/title/title-lg,37文件;AppIcon 上 size 冗余的 text-[Npx] 类删除而非换名;顺手修 ConversationMindmapPanel 4处 buttonclassName 拼写错误导致样式从未生效的存量 bug
+- decision: text-[17-20px] 是 AppIcon 冗余类,size prop 已控尺寸,删除比换 text-title 名更正;text-[0.9em] 是 inline code 相对单位合法保留;text-[#hex] 是颜色值误报不动
+- modified:
+  - `37个 tsx 文件(components/、components/workbench/、pages/)含全部 text-[Npx] 处`
+  - `ConversationMindmapPanel.tsx buttonClassName 修复`
+- unresolved: text-xs/sm/base/lg 原生 Tailwind 刻度(66文件)未迁,合法但非语义 token,继续渐进收敛
+
 ### 11:11 | codex
 
 - done: 认证进行中的供应商卡片增加可点击入口，关闭认证弹窗后可重新打开同一操作
@@ -6002,6 +6254,13 @@
   - `docs/agent-provider-model-context-design.md`
   - `.memory/KNOWLEDGE.md`
   - `SESSION_LOG.md`
+
+### 11:10 | Codex
+
+- done: 将设计 token 规范与统一 Modal 用法写入 AGENTS.md 的 UI 设计规范小节,完成遗漏检查(剩余 z-[90-130] 与 text-[10/11px] 均为合规特例,不需收敛)
+- decision: z-[90]/[95]/[110]/[120]/[130] 及 ConversationMindmapPanel 内嵌 modal 属合规特例(需压在 modal 之上或有自定义焦点圈),不纳入统一 token;WorkspaceSettings 内 text-[10/11px] 即 tiny/caption 语义,合法保留
+- modified:
+  - `AGENTS.md`
 
 ### 11:06 | codex
 
@@ -6035,6 +6294,24 @@
 - removed:
   - `src/renderer/src/components/workbench/agent/AgentSettingsModal.tsx`
 - lesson(promoted): Pi 的 getContextUsage() 在 compaction 后返回 tokens/percent 为 null，UI 必须区分未知与 0；registerProvider 的可用性刷新是异步的，init 里要 await refresh 才能让首个快照正确
+
+### 11:03 | Codex
+
+- done: 建立设计 token 体系(fontSize/zIndex),新建统一 ui/Modal 组件并迁移全部 6 个对话框,ConfirmModal 字体收敛、WorkbenchWorkspaceSettings 升一档
+- decision: 字号 token 以已认可区域 SettingsDrawer 的 text-sm(14px)为 body 基准,新增 tiny/caption/label/body/body-lg/title/title-lg;图标保留 19px(FileTree 认可值);Modal 分 solid/glass 两变体覆盖现有两类弹窗
+- added:
+  - `src/renderer/src/components/ui/Modal.tsx`
+- modified:
+  - `tailwind.config.js`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/ConfirmModal.tsx`
+  - `src/renderer/src/components/ImportCacheConfirmModal.tsx`
+  - `src/renderer/src/components/RenameModal.tsx`
+  - `src/renderer/src/components/ModelOrderModal.tsx`
+  - `src/renderer/src/components/ProductModeOrderModal.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlEditLeaveDialog.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
+- unresolved: 其余组件任意字号/图标 size 渐进收敛,未全局替换;ConversationMindmapPanel/NoteCaptureModal/CliAgentHint 等定制浮层未迁 Modal;dark 色板未纳入本次
 
 ### 10:59 | Codex
 
@@ -6070,6 +6347,26 @@
 - modified:
   - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
 
+### 10:28 | Codex
+
+- done: 双开 AI 侧边栏时主栏'再开一个'按钮高亮，与快捷窗口 toggle 行为对齐
+- context: 用户要求双开时主侧边栏按钮显示激活态
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+
+### 10:27 | Codex
+
+- done: 修正左侧工作区栏展开按钮尺寸：WorkbenchEditor/WorkbenchToolbar/WorkbenchSourceToolbar 中 left_panel_open 从 16 改为 20；回退右侧 AI 栏图标误调
+- context: 用户要求调大左侧工作区栏展开图标，之前误改右侧 AI 栏
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx;src/renderer/src/components/workbench/WorkbenchToolbar.tsx;src/renderer/src/components/workbench/WorkbenchSourceToolbar.tsx;src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+
+### 10:26 | Codex
+
+- done: 主侧边栏'再开一个'图标从 20 调到 22
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+
 ### 10:24 | codex
 
 - done: 补充开发文档：核对 login 持久化路径与 models.json 刷新语义，修正设置抽屉现状与改动文件清单
@@ -6077,6 +6374,13 @@
 - decision: 自定义 provider 必须写 models.json 再 refresh；registerProvider 仅内存，不能作为持久化手段；设置抽屉已有入口应替换而非新增
 - modified:
   - `docs/agent-provider-model-context-design.md`
+
+### 10:24 | Codex
+
+- done: 调整 AI 侧边栏头部按钮：第二栏关闭改 X 图标，主栏'再开一个'改用更粗的 view_column_2 图标与其他 header 按钮对齐
+- context: 用户反馈第二栏关闭按钮应为叉，主栏打开按钮视觉偏小需与编辑栏图标一致
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
 
 ### 10:23 | codex
 
@@ -6090,12 +6394,38 @@
 - lesson: Pi 的 getContextUsage() 在 compaction 后可能返回 tokens:null，UI 必须区分未知与 0；context 占用用 usage.totalTokens，不要自行用 input+output 重算
 - unresolved: 方案尚未实施；自定义端点写入 models.json 列为第二阶段
 
+### 10:17 | Codex
+
+- done: 修复工作台空状态(未打开文档)下左栏收起后无展开入口的交互bug：在空状态页左上角补充与工具栏一致的'展开侧边栏'悬浮按钮，仅在 isLeftCollapsed 时显示
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+- lesson: WorkbenchEditor 在无活动文档时提前 return，导致 WorkbenchToolbar/SourceToolbar 中的展开侧边栏按钮不渲染；涉及多种渲染分支的组件中，布局恢复入口需在每个分支独立可用
+
+### 10:16 | Codex
+
+- done: 修正工作台顶部按钮语义：窗口顶栏按钮负责关闭整个 AI 侧边栏（含第二栏），侧边栏内部按钮负责再开一个；双栏时最大宽度翻倍
+- context: 用户反馈顶部按钮无法关闭侧边栏，且双栏需要更大宽度
+- decision: 顶栏按钮聚合控制两个 AI 栏的开关；getRightPaneMaxWidth 在 isAiSidebar2Open 时 tierMax*2，仍受窗口剩余空间约束
+- modified:
+  - `src/renderer/src/components/Layout.tsx;src/renderer/src/store/workbenchStore.ts`
+
 ### 10:15 | Codex
 
 - done: 设置抽屉新增'本地 Agent'入口，打开 AgentSettingsModal 集中管理：模型凭证、权限模式(default/auto/bypass)、全局 Skills 目录勾选+自定义路径、命令放行名单；弹窗改为可滚动 max-h-85vh
 - modified:
   - `src/renderer/src/components/SettingsDrawer.tsx`
   - `src/renderer/src/components/workbench/agent/AgentSettingsModal.tsx`
+
+### 10:11 | Codex
+
+- done: 工作台 AI 侧边栏支持双实例：顶部按钮改为再开一个侧边栏，支持在 A 栏选中内容右键到 B 栏提问
+- context: 用户要求把工作台 AI 侧边栏顶部按钮从收起改为再打开一个侧边栏，复用现有组件，实现跨栏选中提问
+- decision: 复用 WorkbenchAiSidebar 为实例化组件，用 wcId 注册表识别来源，通过 target 字段路由 insert-prompt 到指定栏
+- added:
+  - `无`
+- modified:
+  - `src/main/webviewManager.ts;src/preload/index.ts;src/renderer/src/components/Layout.tsx;src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx;src/renderer/src/components/workbench/workbenchAiEvents.ts;src/renderer/src/pages/MainPage.tsx;src/renderer/src/pages/QuickPage.tsx;src/renderer/src/pages/WorkbenchPage.tsx;src/renderer/src/store/workbenchStore.ts`
+- unresolved: 需在 pnpm run dev 中实际验证双栏并排、跨栏右键提问、关闭第二栏
 
 ### 10:03 | Codex
 
@@ -6161,102 +6491,6 @@
   - `package-lock.json`
 - lesson(promoted): pnpm install 迁移 npm 生成的 node_modules 前必须先关闭正在运行的 Electron dev 实例，否则重命名 node_modules/electron 会报 EPERM
 - unresolved: Agent 侧边栏与工作台的合并后 UI 交互仍需在桌面窗口中手动走查
-
-### 11:22 | Codex
-
-- done: 按 impeccable skill 的 document 模式生成 DESIGN.md(frontmatter token + 8 canonical section),AGENTS.md 的 UI 设计规范小节收敛为一行指针做渐进式披露
-- decision: DESIGN.md 用 impeccable 官方 spec(YAML frontmatter + 固定 8 节顺序);AGENTS.md 不再承载具体 token 表,只声明'涉及前端 UI 时读 DESIGN.md'
-- added:
-  - `DESIGN.md`
-- modified:
-  - `AGENTS.md`
-
-### 11:15 | Codex
-
-- done: 全量收敛任意字号:text-[Npx] 119处批量映射到 tiny/caption/label/body/body-lg/title/title-lg,37文件;AppIcon 上 size 冗余的 text-[Npx] 类删除而非换名;顺手修 ConversationMindmapPanel 4处 buttonclassName 拼写错误导致样式从未生效的存量 bug
-- decision: text-[17-20px] 是 AppIcon 冗余类,size prop 已控尺寸,删除比换 text-title 名更正;text-[0.9em] 是 inline code 相对单位合法保留;text-[#hex] 是颜色值误报不动
-- modified:
-  - `37个 tsx 文件(components/、components/workbench/、pages/)含全部 text-[Npx] 处`
-  - `ConversationMindmapPanel.tsx buttonClassName 修复`
-- unresolved: text-xs/sm/base/lg 原生 Tailwind 刻度(66文件)未迁,合法但非语义 token,继续渐进收敛
-
-### 11:10 | Codex
-
-- done: 将设计 token 规范与统一 Modal 用法写入 AGENTS.md 的 UI 设计规范小节,完成遗漏检查(剩余 z-[90-130] 与 text-[10/11px] 均为合规特例,不需收敛)
-- decision: z-[90]/[95]/[110]/[120]/[130] 及 ConversationMindmapPanel 内嵌 modal 属合规特例(需压在 modal 之上或有自定义焦点圈),不纳入统一 token;WorkspaceSettings 内 text-[10/11px] 即 tiny/caption 语义,合法保留
-- modified:
-  - `AGENTS.md`
-
-### 11:03 | Codex
-
-- done: 建立设计 token 体系(fontSize/zIndex),新建统一 ui/Modal 组件并迁移全部 6 个对话框,ConfirmModal 字体收敛、WorkbenchWorkspaceSettings 升一档
-- decision: 字号 token 以已认可区域 SettingsDrawer 的 text-sm(14px)为 body 基准,新增 tiny/caption/label/body/body-lg/title/title-lg;图标保留 19px(FileTree 认可值);Modal 分 solid/glass 两变体覆盖现有两类弹窗
-- added:
-  - `src/renderer/src/components/ui/Modal.tsx`
-- modified:
-  - `tailwind.config.js`
-  - `src/renderer/src/assets/index.css`
-  - `src/renderer/src/components/ConfirmModal.tsx`
-  - `src/renderer/src/components/ImportCacheConfirmModal.tsx`
-  - `src/renderer/src/components/RenameModal.tsx`
-  - `src/renderer/src/components/ModelOrderModal.tsx`
-  - `src/renderer/src/components/ProductModeOrderModal.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchHtmlEditLeaveDialog.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
-- unresolved: 其余组件任意字号/图标 size 渐进收敛,未全局替换;ConversationMindmapPanel/NoteCaptureModal/CliAgentHint 等定制浮层未迁 Modal;dark 色板未纳入本次
-
-### 10:28 | Codex
-
-- done: 双开 AI 侧边栏时主栏'再开一个'按钮高亮，与快捷窗口 toggle 行为对齐
-- context: 用户要求双开时主侧边栏按钮显示激活态
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
-
-### 10:27 | Codex
-
-- done: 修正左侧工作区栏展开按钮尺寸：WorkbenchEditor/WorkbenchToolbar/WorkbenchSourceToolbar 中 left_panel_open 从 16 改为 20；回退右侧 AI 栏图标误调
-- context: 用户要求调大左侧工作区栏展开图标，之前误改右侧 AI 栏
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx;src/renderer/src/components/workbench/WorkbenchToolbar.tsx;src/renderer/src/components/workbench/WorkbenchSourceToolbar.tsx;src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
-
-### 10:26 | Codex
-
-- done: 主侧边栏'再开一个'图标从 20 调到 22
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
-
-### 10:24 | Codex
-
-- done: 调整 AI 侧边栏头部按钮：第二栏关闭改 X 图标，主栏'再开一个'改用更粗的 view_column_2 图标与其他 header 按钮对齐
-- context: 用户反馈第二栏关闭按钮应为叉，主栏打开按钮视觉偏小需与编辑栏图标一致
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
-
-### 10:17 | Codex
-
-- done: 修复工作台空状态(未打开文档)下左栏收起后无展开入口的交互bug：在空状态页左上角补充与工具栏一致的'展开侧边栏'悬浮按钮，仅在 isLeftCollapsed 时显示
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-- lesson: WorkbenchEditor 在无活动文档时提前 return，导致 WorkbenchToolbar/SourceToolbar 中的展开侧边栏按钮不渲染；涉及多种渲染分支的组件中，布局恢复入口需在每个分支独立可用
-
-### 10:16 | Codex
-
-- done: 修正工作台顶部按钮语义：窗口顶栏按钮负责关闭整个 AI 侧边栏（含第二栏），侧边栏内部按钮负责再开一个；双栏时最大宽度翻倍
-- context: 用户反馈顶部按钮无法关闭侧边栏，且双栏需要更大宽度
-- decision: 顶栏按钮聚合控制两个 AI 栏的开关；getRightPaneMaxWidth 在 isAiSidebar2Open 时 tierMax*2，仍受窗口剩余空间约束
-- modified:
-  - `src/renderer/src/components/Layout.tsx;src/renderer/src/store/workbenchStore.ts`
-
-### 10:11 | Codex
-
-- done: 工作台 AI 侧边栏支持双实例：顶部按钮改为再开一个侧边栏，支持在 A 栏选中内容右键到 B 栏提问
-- context: 用户要求把工作台 AI 侧边栏顶部按钮从收起改为再打开一个侧边栏，复用现有组件，实现跨栏选中提问
-- decision: 复用 WorkbenchAiSidebar 为实例化组件，用 wcId 注册表识别来源，通过 target 字段路由 insert-prompt 到指定栏
-- added:
-  - `无`
-- modified:
-  - `src/main/webviewManager.ts;src/preload/index.ts;src/renderer/src/components/Layout.tsx;src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx;src/renderer/src/components/workbench/workbenchAiEvents.ts;src/renderer/src/pages/MainPage.tsx;src/renderer/src/pages/QuickPage.tsx;src/renderer/src/pages/WorkbenchPage.tsx;src/renderer/src/store/workbenchStore.ts`
-- unresolved: 需在 pnpm run dev 中实际验证双栏并排、跨栏右键提问、关闭第二栏
 
 ### 09:36 | Codex
 

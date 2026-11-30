@@ -12,6 +12,17 @@ vendor 时点：2026-11-28，用途见 docs/workbench/workbench-office-editing-i
 - `zip-gate/src` ← `packages/zip-gate/src`（完整复制）
 - `pptx-engine/` ← `packages/pptx-engine/src` 的子集：chart-workbook.ts / crc32.ts / custgeom.ts / xml-utils.ts / dgm-hier.ts / types.ts（按 import 闭包 + 类型依赖裁剪）
 - `agent-core/redact-range.ts` ← `packages/agent-core/src/redact-range.ts`（仅常量引用）
+- `ipc-support/` ← 主进程 IPC 辅助模块（2026-11-30 新增）：
+  - `print-args.ts` ← `apps/docs/src/main/print-args.ts`（含 printJobOptions 的 printScaleFactor 变体注释）
+  - `print-job.ts` ← `packages/electron-utils/src/print-job.ts`（printer-options 的两个 charset 校验内联；lpoptions 查询属 CUPS 链路不移植）
+  - `pdf-links.ts` ← `apps/docs/src/main/pdf-links.ts`（依赖 pdf-lib）
+  - `atomic-write.ts` ← `packages/electron-utils/src/atomic-write.ts` 的 atomicWriteFile 子集（rescue-copy/writeJsonAtomic 等自动保存语义未移植）
+  - `merge-output.ts` ← `apps/docs/src/main/merge-output.ts`
+  - `merge-data-source.ts` ← `apps/docs/src/main/merge-data-source.ts`（裁剪：xlsx 解析链重，仅支持 CSV 数据源）
+  - `csv-import.ts` ← `packages/xlsx-gateway/src/gateway/csv-import.ts` 的读取半边（decodeCsvBuffer/parseCsv 链；worksheet 写出半边未移植）
+  - `save-image.ts` ← `packages/electron-utils/src/save-image.ts` 的 data-URL 解码与文件名建议（net.fetch 远程抓取未移植）
+  - `copy-image-guard.ts` ← `apps/docs/src/main/copy-image-guard.ts`
+  - `ooxml-encrypted.ts` ← `packages/electron-utils/src/ooxml-encryption.ts` 的检测半边（isEncryptedOoxml/isCfbFile；officecrypto-tool 解密链未移植）
 
 ## 裁剪与死代码说明
 
@@ -24,7 +35,7 @@ vendor 内代码不做重命名/重构/顺手优化，一切改动以最小 diff
 
 ## 修改记录
 
-（暂无）
+- 2026-11-30 `zip-gate/src/index.ts`：`new Error(msg, { cause })` 改为先构造再挂 `cause` 属性——tsconfig.node 为 ES2020 lib，Error cause 选项属 ES2022；语义不变。
 
 ## 已知上游漂移（2026-11-28 记录）
 
