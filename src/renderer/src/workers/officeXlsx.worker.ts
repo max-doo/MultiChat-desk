@@ -21,6 +21,9 @@ import {
 } from '../../../main/vendor/genoffice/xlsx-gateway/src/gateway/xlsx-gateway'
 import { readSheetProtection } from '../../../main/vendor/genoffice/xlsx-gateway/src/gateway/xlsx-protection'
 import { decodeXmlText } from '../../../main/vendor/genoffice/xlsx-gateway/src/gateway/xlsx-escapes'
+import { parseStylesheetFormats } from '../../../main/vendor/genoffice/xlsx-gateway/src/gateway/xlsx-style-read'
+import { resolvedStyleEntries } from '../../../main/vendor/genoffice/xlsx-gateway/src/gateway/xlsx-style-entries'
+import { resolveStyleColor, DEFAULT_THEME_PALETTE } from '../../../main/vendor/genoffice/xlsx-gateway/src/domain/style-color'
 import type { StructuralOp } from '../../../main/vendor/genoffice/xlsx-gateway/src/gateway/xlsx-structure'
 
 export interface XlsxMergeRange {
@@ -60,6 +63,16 @@ export type OfficeXlsxWorkerRequest =
       edits: { r: number; c: number; text: string }[]
     }
   | { seq: number; type: 'sheetStructure'; sheetIndex: number }
+  | {
+      seq: number
+      type: 'applyStyle'
+      sheetIndex: number
+      /** 0 基闭区间矩形（选区矩形，UI 已按拖拽方向规整） */
+      range: { startRow: number; endRow: number; startColumn: number; endColumn: number }
+      style: XlsxStyleDelta
+    }
+  | { seq: number; type: 'undo' }
+  | { seq: number; type: 'redo' }
 
 export type OfficeXlsxWorkerResponse =
   | { seq: number; type: 'init'; ok: true; sheetNames: string[] }
@@ -104,6 +117,8 @@ export type OfficeXlsxWorkerResponse =
       display: string
       /** 推断终值的 meta 增量：渲染层同步复制通道用（与 typedSheet pending 叠加同源） */
       editMeta: { v: string | number | boolean; date?: boolean } | { cleared: true; date?: boolean }
+      canUndo: boolean
+      canRedo: boolean
     }
   | { seq: number; type: 'applyEdit'; ok: false; error: string; rejected?: boolean }
   | { seq: number; type: 'editCount'; ok: true; editCount: number }
@@ -118,6 +133,8 @@ export type OfficeXlsxWorkerResponse =
       ok: true
       /** 结构脏标记：烘焙成功后即有未保存内容 */
       structuralDirty: boolean
+      canUndo: boolean
+      canRedo: boolean
     }
   | { seq: number; type: 'applyStructural'; ok: false; error: string; rejected?: boolean }
   | {
@@ -131,6 +148,8 @@ export type OfficeXlsxWorkerResponse =
       skippedLocked: number
       skippedLimit: number
       editCount: number
+      canUndo: boolean
+      canRedo: boolean
     }
   | { seq: number; type: 'applyBatchEdits'; ok: false; error: string }
   | {
@@ -145,6 +164,58 @@ export type OfficeXlsxWorkerResponse =
       perms: XlsxStructurePerms
     }
   | { seq: number; type: 'sheetStructure'; ok: false; sheetIndex: number; error: string }
+  | {
+      seq: number
+      type: 'applyStyle'
+      ok: true
+      editCount: number
+      canUndo: boolean
+      canRedo: boolean
+    }
+  | { seq: number; type: 'applyStyle'; ok: false; error: string; rejected?: boolean }
+  | {
+      seq: number
+      type: 'undo'
+      ok: true
+      editCount: number
+      canUndo: boolean
+      canRedo: boolean
+    }
+  | { seq: number; type: 'undo'; ok: false; error: string }
+  | {
+      seq: number
+      type: 'redo'
+      ok: true
+      editCount: number
+      canUndo: boolean
+      canRedo: boolean
+    }
+  | { seq: number; type: 'redo'; ok: false; error: string }
+
+/** 样式编辑增量（v3）：仅出现的字段生效；颜色 null 表"清除回默认"。
+ *  字段集是引擎 WorkbookStyleEdit 的子集（v3 范围），键空间与 pendingEdits 相同。 */
+export interface XlsxStyleDelta {
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+  fontSize?: number
+  fontColor?: string | null
+  fillColor?: string | null
+  numberFormat?: string
+}
+
+/** typedSheet 回显的单元格样式快照（叠加 overlay 后的终态）；缺省值字段省略 */
+export interface XlsxCellStyleEcho {
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+  fontSize?: number
+  /** hex 大写；清除/默认/无法解析时省略 */
+  fontColor?: string
+  fillColor?: string
+  /** 有效数字格式码（overlay 优先于基线）；General/无格式时省略 */
+  formatCode?: string
+}
 
 /** 结构操作权限位：sheet 未受保护时全 true，受保护时按 sheetProtection 解析 */
 export interface XlsxStructurePerms {
@@ -172,6 +243,8 @@ export interface XlsxTypedCellMeta {
   locked?: boolean
   /** 合并覆盖格（非锚点）不可编辑 */
   covered?: boolean
+  /** 样式回显（v3）：含 overlay 叠加后的终态快照 */
+  style?: XlsxCellStyleEcho
 }
 
 const FULL_PERMS: XlsxStructurePerms = {
@@ -198,6 +271,8 @@ let sourceBytes: Uint8Array | null = null
 interface EditSessionXml {
   workbookXml: string
   stylesXml: string
+  /** xl/theme/theme1.xml（缺失为空串；样式回显调色板来源） */
+  themeXml: string
   /** sheet name → worksheet part path（xl/worksheets/sheetN.xml） */
   sheetPaths: string[]
   /** sheet name → worksheet XML（惰性） */
@@ -208,6 +283,19 @@ interface EditSessionXml {
   date1904: boolean
   /** sheetProtection 逐 sheet 探测结果（null=无保护元素） */
   sheetProtected: boolean[]
+  /** v3 样式回显的派生解析（惰性，随 epoch 失效——sessionXml 整体置 null） */
+  styleInfo?: EditSessionStyleInfo
+}
+
+interface EditSessionStyleInfo {
+  fonts: FontProps[]
+  xfNumFmtIds: number[]
+  customNumFmts: Map<number, string>
+  formats: ReturnType<typeof parseStylesheetFormats>
+  /** theme 索引序调色板：文档实际主题，解析失败回退引擎默认 */
+  palette: readonly string[]
+  /** HLS tint 换算逐格重复成本高（大表 typedSheet），按颜色身份缓存 */
+  colorCache: Map<string, string>
 }
 let sessionXml: EditSessionXml | null = null
 
@@ -220,16 +308,134 @@ interface PendingEdit {
 /** key `${sheetIndex}:${r}:${c}`；编辑与"改回原值"在此对冲，保存时净额导出 */
 const pendingEdits = new Map<string, PendingEdit>()
 
+/** 挂起样式编辑（v3，见 v3 实施文档 §2）：键空间与 pendingEdits 相同，
+ *  同格字段级 merge（后写覆盖前写同名字段），颜色 null 是"清除"终态。
+ *  不做与基线等价的净额对冲（显式同值仍记账，比较逻辑不可靠且代价可忽略）。 */
+const pendingStyleEdits = new Map<string, XlsxStyleDelta>()
+
 /** 结构脏标记：任一 epoch 烘焙（结构操作）成功后置位，rebase/init 复位。
  *  语义见 docs/workbench/workbench-xlsx-editing-v2-impl.md 2.3：烘焙过的会话
  *  save 不再走空编辑短路。 */
 let structuralDirty = false
 
-function resetEditSession(): void {
+// ---- 撤销/重做（v3，见 v3 实施文档 §3）：线性 checkpoint 日志 ----
+
+interface UndoCheckpoint {
+  /** 当前 epoch 字节（不可变，快照只存引用零拷贝） */
+  bytes: Uint8Array
+  edits: [string, PendingEdit][]
+  styleEdits: [string, XlsxStyleDelta][]
+  dirty: boolean
+}
+
+const UNDO_MAX_STEPS = 30
+const UNDO_MAX_BYTES = 64 * 1024 * 1024
+const undoStack: UndoCheckpoint[] = []
+const redoStack: UndoCheckpoint[] = []
+/** 字节预算按唯一 bytes 引用精确记账（规格审计 P1-3）：快照间共享引用是常态
+ *  （样式/值编辑零字节增量），全量累加会让 5MB 文件第 ~13 步就被逐出，
+ *  用户得不到规格承诺的 30 步。引用计数增减与入出栈严格配对。 */
+let undoBytes = 0
+const undoBytesRefs = new Map<Uint8Array, number>()
+
+function trackBytes(bytes: Uint8Array, delta: 1 | -1): void {
+  const count = (undoBytesRefs.get(bytes) ?? 0) + delta
+  if (count <= 0) {
+    undoBytesRefs.delete(bytes)
+    undoBytes -= bytes.length
+  } else {
+    if (!undoBytesRefs.has(bytes)) undoBytes += bytes.length
+    undoBytesRefs.set(bytes, count)
+  }
+}
+
+function snapshotState(): UndoCheckpoint {
+  if (!sourceBytes) throw new Error('编辑会话未初始化')
+  return {
+    bytes: sourceBytes,
+    edits: [...pendingEdits],
+    styleEdits: [...pendingStyleEdits],
+    dirty: structuralDirty
+  }
+}
+
+/** 浅层逐键状态等价判定（净变化记账，评审 I5）：引用相同或条目逐项相等 */
+function statesEqual(a: UndoCheckpoint, b: UndoCheckpoint): boolean {
+  if (a.bytes !== b.bytes || a.dirty !== b.dirty) return false
+  if (a.edits.length !== b.edits.length || a.styleEdits.length !== b.styleEdits.length) return false
+  const editMap = new Map(a.edits)
+  for (const [key, value] of b.edits) {
+    const other = editMap.get(key)
+    if (!other || other.value !== value.value || other.dateFmt !== value.dateFmt) return false
+  }
+  const styleMap = new Map(a.styleEdits)
+  for (const [key, value] of b.styleEdits) {
+    const other = styleMap.get(key)
+    if (!other) return false
+    if (
+      other.bold !== value.bold ||
+      other.italic !== value.italic ||
+      other.underline !== value.underline ||
+      other.fontSize !== value.fontSize ||
+      other.fontColor !== value.fontColor ||
+      other.fillColor !== value.fillColor ||
+      other.numberFormat !== value.numberFormat
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+/** mutation 成功后记账：执行前快照 pre 与当前状态有净变化才压栈，redo 随之清空 */
+function recordUndoCheckpoint(pre: UndoCheckpoint): void {
+  if (statesEqual(pre, snapshotState())) return
+  // redo 栈废弃 entries 的字节引用先去跟踪（新 mutation 清空 redo），
+  // 否则 undoBytes 只涨不跌且预算判断吃到幽灵字节
+  for (const entry of redoStack) trackBytes(entry.bytes, -1)
+  redoStack.length = 0
+  undoStack.push(pre)
+  trackBytes(pre.bytes, 1)
+  while (undoStack.length > UNDO_MAX_STEPS || undoBytes > UNDO_MAX_BYTES) {
+    const dropped = undoStack.shift()
+    if (!dropped) break
+    trackBytes(dropped.bytes, -1)
+  }
+}
+
+function clearUndoHistory(): void {
+  undoStack.length = 0
+  redoStack.length = 0
+  undoBytes = 0
+  undoBytesRefs.clear()
+}
+
+/**
+ * 快照恢复（undo/redo 共用）：替换四件套后按恢复字节重解析基线。
+ * 恢复不经权限校验（撤销的是本会话已校验过的操作）。
+ * 无条件置脏（评审 B1，Excel 语义）：恢复的快照可能恰为干净态
+ * （空 pending + dirty=false），按原值恢复会让"内存≠磁盘"不可落盘、
+ * 离开守卫静默丢失撤销意图——干净状态只凭 rebase/init 确立。
+ */
+async function restoreCheckpoint(target: UndoCheckpoint): Promise<void> {
+  workbook = XLSX.read(target.bytes, { type: 'array', cellNF: true })
+  sourceBytes = target.bytes
+  sessionXml = null
+  sheetXmlCache.clear()
+  pendingEdits.clear()
+  for (const [key, value] of target.edits) pendingEdits.set(key, value)
+  pendingStyleEdits.clear()
+  for (const [key, value] of target.styleEdits) pendingStyleEdits.set(key, value)
+  structuralDirty = true
+}
+
+function resetEditSession(clearHistory = true): void {
   sourceBytes = null
   sessionXml = null
   pendingEdits.clear()
+  pendingStyleEdits.clear()
   structuralDirty = false
+  if (clearHistory) clearUndoHistory()
 }
 
 // ---- OOXML 包内元数据解析（保护/样式索引/路径映射），只在编辑链路使用 ----
@@ -245,21 +451,117 @@ function decodeAttr(value: string): string {
 /** cellXfs 各 xf 的 locked 位：locked 默认 1，仅显式 locked="0"/"false" 解锁 */
 function parseUnlockedXfs(stylesXml: string): Set<number> {
   const unlocked = new Set<number>()
-  const cellXfs = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(stylesXml)?.[1] ?? ''
-  // xf 元素可能有子元素（alignment/protection）或自闭合；mc:AlternateContent 包装按整体条目计数
-  const entries: string[] = []
-  // xf 元素可含子元素（alignment/protection）或自闭合。不能写成
-  // <xf\b[^>]*(?:\/>|>...</xf>)——[^>]* 会先吃掉自闭合斜杠，自闭合 xf 退化为
-  // 开放形式匹配，向前吞并到下一个 </xf>，多个 xf 合并成一条。
-  const entryRe = /<xf\b(?:(?:[^>]*\/>)|(?:[^>]*>[\s\S]*?<\/xf>))/g
-  let match: RegExpExecArray | null
-  while ((match = entryRe.exec(cellXfs)) !== null) entries.push(match[0])
+  // mc-aware 条目计数（规格审计 P2-3 统一口径）：Hancom 的 mc:AlternateContent
+  // 包装算一个条目读 Fallback——朴素正则会让索引与样式回显解析互相错位。
+  const cellXfs = sectionInnerOf(stylesXml, 'cellXfs')
+  const entries = resolvedStyleEntries(cellXfs, 'xf')
   entries.forEach((xf, index) => {
     const prot = /<protection\b[^>]*\/>/.exec(xf)?.[0] ?? ''
     const locked = readAttr(prot, 'locked')
     if (locked === '0' || locked === 'false') unlocked.add(index)
   })
   return unlocked
+}
+
+// ---- v3 样式回显解析（typedSheet style 字段）----
+// 复用引擎设施：parseStylesheetFormats（xf→fillId/fontId、fill、字体色）+
+// resolvedStyleEntries（mc:AlternateContent 感知——Hancom 文件朴素正则会索引错位）。
+// font 的粗/斜/下划线/字号为增量补充解析（引擎未读取侧）。
+
+interface FontProps {
+  bold: boolean
+  italic: boolean
+  underline: boolean
+  size?: number
+}
+
+/** OOXML 布尔元素：<b/> 或 <b val="1"/> 为真；<b val="0"/false"/> 显式为假；缺席为假 */
+function boolElement(entry: string, tag: string): boolean {
+  const match = new RegExp(`<${tag}\\b[^>]*/?>`).exec(entry)
+  if (!match) return false
+  const val = /\bval="([^"]*)"/.exec(match[0])?.[1]
+  return val === undefined || val === '1' || val === 'true'
+}
+
+function sectionInnerOf(xml: string, tag: string): string {
+  return new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`).exec(xml)?.[1] ?? ''
+}
+
+function parseFontProps(stylesXml: string): FontProps[] {
+  return resolvedStyleEntries(sectionInnerOf(stylesXml, 'fonts'), 'font').map((font) => {
+    const sizeAttr = /<sz\b[^>]*\bval="([^"]*)"/.exec(font)?.[1]
+    const size = sizeAttr === undefined ? undefined : Number(sizeAttr)
+    return {
+      bold: boolElement(font, 'b'),
+      italic: boolElement(font, 'i'),
+      underline: boolElement(font, 'u'),
+      ...(size !== undefined && Number.isFinite(size) ? { size } : {})
+    }
+  })
+}
+
+/** cellXfs 各 xf 的 numFmtId（显示串/有效性求值不依赖——cell.z 已由 SheetJS 提供；
+ *  此处只为 formatCode 回显的空格兜底：空样式格无 cell.z 时以 xf numFmtId 映射） */
+function parseXfNumFmtIds(stylesXml: string): number[] {
+  return resolvedStyleEntries(sectionInnerOf(stylesXml, 'cellXfs'), 'xf').map((xf) =>
+    Number(/\bnumFmtId="([^"]*)"/.exec(xf)?.[1] ?? 0)
+  )
+}
+
+/** styles.xml numFmts 自定义格式表：numFmtId → formatCode（内置 id 不走此表） */
+function parseCustomNumFmts(stylesXml: string): Map<number, string> {
+  const map = new Map<number, string>()
+  for (const entry of resolvedStyleEntries(sectionInnerOf(stylesXml, 'numFmts'), 'numFmt')) {
+    const id = Number(/\bnumFmtId="([^"]*)"/.exec(entry)?.[1])
+    const code = /\bformatCode="([^"]*)"/.exec(entry)?.[1]
+    if (Number.isInteger(id) && code !== undefined) map.set(id, decodeXmlText(code))
+  }
+  return map
+}
+
+/** OOXML 内置数字格式表（v3 用到的子集；内置 id 不出现于 numFmts 表） */
+const BUILTIN_FORMAT_CODES = new Map<number, string>([
+  [0, 'General'],
+  [1, '0'],
+  [2, '0.00'],
+  [3, '#,##0'],
+  [4, '#,##0.00'],
+  [9, '0%'],
+  [10, '0.00%'],
+  [49, '@']
+])
+
+/** clrScheme XML 文档序 → theme 索引序的槽位映射（与引擎 xlsx-theme.ts SCHEME_SLOTS 一致；
+ *  OOXML 的 dk/lt 对与 theme 索引序互换，照搬错误顺序会让深/浅色互换） */
+const THEME_SCHEME_SLOTS: readonly (readonly [string, number])[] = [
+  ['dk1', 1],
+  ['lt1', 0],
+  ['dk2', 3],
+  ['lt2', 2],
+  ['accent1', 4],
+  ['accent2', 5],
+  ['accent3', 6],
+  ['accent4', 7],
+  ['accent5', 8],
+  ['accent6', 9],
+  ['hlink', 10],
+  ['folHlink', 11]
+]
+
+/** 文档实际主题调色板（theme 索引序 hex 数组）；缺失/解析失败返回 null 由调用方回退默认 */
+function parseThemePalette(themeXml: string): string[] | null {
+  const scheme = /<a:clrScheme\b[^>]*>([\s\S]*?)<\/a:clrScheme>/.exec(themeXml)?.[1]
+  if (!scheme) return null
+  const palette: string[] = new Array(12).fill('')
+  for (const [slot, index] of THEME_SCHEME_SLOTS) {
+    const slotXml = new RegExp(`<a:${slot}\\b[^>]*>([\\s\\S]*?)</a:${slot}>`).exec(scheme)?.[1] ?? ''
+    const hex =
+      /<a:srgbClr\b[^>]*\bval="([0-9A-Fa-f]{6})"/.exec(slotXml)?.[1] ??
+      /<a:sysClr\b[^>]*\blastClr="([0-9A-Fa-f]{6})"/.exec(slotXml)?.[1]
+    if (!hex) return null
+    palette[index] = `#${hex.toUpperCase()}`
+  }
+  return palette
 }
 
 /** sheet 名 → worksheet part 路径映射（workbook.xml + rels 两步解析） */
@@ -305,11 +607,14 @@ async function ensureEditSession(): Promise<EditSessionXml> {
   const relsXml = relsEntry ? await relsEntry.async('text') : ''
   const stylesEntry = zip.file('xl/styles.xml')
   const stylesXml = stylesEntry ? await stylesEntry.async('text') : ''
+  const themeEntry = zip.file('xl/theme/theme1.xml')
+  const themeXml = themeEntry ? await themeEntry.async('text') : ''
 
   const sheetPaths = parseSheetPaths(workbookXml, relsXml)
   const session: EditSessionXml = {
     workbookXml,
     stylesXml,
+    themeXml,
     sheetPaths,
     sheetXml: new Map(),
     unlockedXfs: parseUnlockedXfs(stylesXml),
@@ -319,6 +624,30 @@ async function ensureEditSession(): Promise<EditSessionXml> {
   }
   sessionXml = session
   return session
+}
+
+/** 样式回显派生解析（惰性缓存于会话；sessionXml 随 epoch 整体失效无需额外清理） */
+function styleInfoOf(session: EditSessionXml): EditSessionStyleInfo {
+  if (session.styleInfo) return session.styleInfo
+  const info: EditSessionStyleInfo = {
+    fonts: parseFontProps(session.stylesXml),
+    xfNumFmtIds: parseXfNumFmtIds(session.stylesXml),
+    customNumFmts: parseCustomNumFmts(session.stylesXml),
+    formats: parseStylesheetFormats(session.stylesXml),
+    palette: parseThemePalette(session.themeXml) ?? DEFAULT_THEME_PALETTE,
+    colorCache: new Map()
+  }
+  session.styleInfo = info
+  return info
+}
+
+function resolveColorCached(info: EditSessionStyleInfo, color: Parameters<typeof resolveStyleColor>[0]): string {
+  const key = typeof color === 'string' ? color : `t${color.theme}:${color.tint ?? 0}`
+  const cached = info.colorCache.get(key)
+  if (cached !== undefined) return cached
+  const resolved = resolveStyleColor(color, info.palette)
+  info.colorCache.set(key, resolved)
+  return resolved
 }
 
 /** worksheet XML 惰性读取（保护探测与 xf 映射用）；zip 每次重新解包代价高，缓存之 */
@@ -431,6 +760,22 @@ function a1Ref(r: number, c: number): string {
   return `${out}${r + 1}`
 }
 
+/** 单元格有效数字格式（v3 §2.3 单点求值）：overlay 显式格式最优先，
+ *  其次值编辑的机制性日期格式，最后基线 cell.z。undefined 表示常规。 */
+function effectiveNumberFormat(sheetIndex: number, r: number, c: number): string | undefined {
+  const key = cellKey(sheetIndex, r, c)
+  const overlay = pendingStyleEdits.get(key)
+  if (overlay?.numberFormat !== undefined) {
+    return overlay.numberFormat === 'General' ? undefined : overlay.numberFormat
+  }
+  const pending = pendingEdits.get(key)
+  if (pending?.dateFmt) {
+    return pending.dateFmt === 'datetime' ? 'yyyy-mm-dd hh:mm:ss' : 'yyyy-mm-dd'
+  }
+  const cell = baselineCell(sheetIndex, r, c)
+  return typeof cell?.z === 'string' && cell.z !== 'General' ? cell.z : undefined
+}
+
 /** 单元格当前基线（打开时值）。公式/错误值锁定的判定也走这里。 */
 function baselineCell(sheetIndex: number, r: number, c: number): XLSX.CellObject | null {
   if (!workbook) return null
@@ -440,7 +785,101 @@ function baselineCell(sheetIndex: number, r: number, c: number): XLSX.CellObject
   return (sheet[a1Ref(r, c)] as XLSX.CellObject | undefined) ?? null
 }
 
-function typedMetaFor(sheetIndex: number, r: number, c: number, xfLocked: Set<string>, merges: XlsxMergeRange[]): XlsxTypedCellMeta | null {
+/** 样式回显（v3 §4）：基线解析（xf→font/fill + cell.z）后按 overlay 覆盖。
+ *  颜色 theme 换算失败降级原色（忽略 tint），indexed/auto 省略字段。 */
+function echoStyleFor(
+  xfIndex: number,
+  info: EditSessionStyleInfo,
+  cell: XLSX.CellObject | null,
+  overlay: XlsxStyleDelta | undefined,
+  dateFmtFmt: string | undefined
+): XlsxCellStyleEcho | null {
+  const echo: XlsxCellStyleEcho = {}
+  let has = false
+
+  const xfEntry = info.formats.xfs[xfIndex]
+  const fontProps = xfEntry ? info.fonts[xfEntry.fontId] : undefined
+  let bold = fontProps?.bold === true
+  let italic = fontProps?.italic === true
+  let underline = fontProps?.underline === true
+  let fontSize = fontProps?.size
+  let fontColor: string | undefined
+  if (xfEntry) {
+    const color = info.formats.fontColors[xfEntry.fontId]
+    if (color !== undefined) fontColor = resolveColorCached(info, color)
+  }
+  let fillColor: string | undefined
+  if (xfEntry) {
+    const fill = info.formats.fills[xfEntry.fillId]
+    if (fill && 'pattern' in fill && fill.pattern === 'solid' && fill.fg !== undefined) {
+      fillColor = resolveColorCached(info, fill.fg)
+    }
+  }
+  // 有效 numFmt：overlay 显式 > dateFmt 机制性 > 基线 cell.z；
+  // 空样式格无 cell.z 时以 xf numFmtId 映射兜底
+  let formatCode: string | undefined
+  if (typeof cell?.z === 'string' && cell.z !== 'General') {
+    formatCode = cell.z
+  } else {
+    const numFmtId = info.xfNumFmtIds[xfIndex] ?? 0
+    if (numFmtId !== 0) {
+      formatCode = BUILTIN_FORMAT_CODES.get(numFmtId) ?? info.customNumFmts.get(numFmtId)
+    }
+  }
+  if (dateFmtFmt !== undefined) formatCode = dateFmtFmt
+
+  if (overlay) {
+    if (overlay.bold !== undefined) bold = overlay.bold
+    if (overlay.italic !== undefined) italic = overlay.italic
+    if (overlay.underline !== undefined) underline = overlay.underline
+    if (overlay.fontSize !== undefined) fontSize = overlay.fontSize
+    if (overlay.fontColor !== undefined) fontColor = overlay.fontColor === null ? undefined : overlay.fontColor
+    if (overlay.fillColor !== undefined) fillColor = overlay.fillColor === null ? undefined : overlay.fillColor
+    if (overlay.numberFormat !== undefined) {
+      formatCode = overlay.numberFormat === 'General' ? undefined : overlay.numberFormat
+    }
+  }
+
+  if (bold) {
+    echo.bold = true
+    has = true
+  }
+  if (italic) {
+    echo.italic = true
+    has = true
+  }
+  if (underline) {
+    echo.underline = true
+    has = true
+  }
+  if (fontSize !== undefined) {
+    echo.fontSize = fontSize
+    has = true
+  }
+  if (fontColor !== undefined) {
+    echo.fontColor = fontColor
+    has = true
+  }
+  if (fillColor !== undefined) {
+    echo.fillColor = fillColor
+    has = true
+  }
+  if (formatCode !== undefined) {
+    echo.formatCode = formatCode
+    has = true
+  }
+  return has ? echo : null
+}
+
+function typedMetaFor(
+  sheetIndex: number,
+  r: number,
+  c: number,
+  xfLocked: Set<string>,
+  merges: XlsxMergeRange[],
+  xfIndexes: Map<string, number>,
+  styleInfo: EditSessionStyleInfo | null
+): XlsxTypedCellMeta | null {
   const cell = baselineCell(sheetIndex, r, c)
   const covered = merges.some((m) => r >= m.s.r && r <= m.e.r && c >= m.s.c && c <= m.e.c && !(r === m.s.r && c === m.s.c))
   const meta: XlsxTypedCellMeta = {}
@@ -459,10 +898,6 @@ function typedMetaFor(sheetIndex: number, r: number, c: number, xfLocked: Set<st
       meta.t = cell.t
       has = true
     }
-    if (typeof cell.z === 'string' && isDateFormatCode(cell.z)) {
-      meta.date = true
-      has = true
-    }
   }
   if (xfLocked.has(a1Ref(r, c))) {
     meta.locked = true
@@ -470,6 +905,29 @@ function typedMetaFor(sheetIndex: number, r: number, c: number, xfLocked: Set<st
   }
   if (covered) {
     meta.covered = true
+    has = true
+  }
+  if (styleInfo) {
+    const key = cellKey(sheetIndex, r, c)
+    const overlay = pendingStyleEdits.get(key)
+    const pending = pendingEdits.get(key)
+    const dateFmtFmt = overlay?.numberFormat === undefined && pending?.dateFmt
+      ? pending.dateFmt === 'datetime'
+        ? 'yyyy-mm-dd hh:mm:ss'
+        : 'yyyy-mm-dd'
+      : undefined
+    const xfIndex = xfIndexes.get(a1Ref(r, c)) ?? 0
+    const style = echoStyleFor(xfIndex, styleInfo, cell, overlay, dateFmtFmt)
+    if (style) {
+      meta.style = style
+      has = true
+    }
+  }
+  // 日期判定按有效 numFmt（v3 §2.3，顺手修复遗留 R1：overlay 覆盖后不再残留）：
+  // overlay 显式格式 > dateFmt 机制性 > 基线 cell.z；@ 文本格式自然排除日期推断。
+  const effectiveFmt = effectiveNumberFormat(sheetIndex, r, c)
+  if (effectiveFmt !== undefined && isDateFormatCode(effectiveFmt)) {
+    meta.date = true
     has = true
   }
   return has ? meta : null
@@ -539,8 +997,9 @@ async function handleTypedSheet(seq: number, sheetIndex: number): Promise<Office
     // 保护锁定集合：sheetProtection 开启时，xf locked 位为 1（默认）的单元格全部锁定
     const xfLocked = new Set<string>()
     const protection = readSheetProtection(xml)
+    // xf 索引映射在保护判定外也需要（v3 样式回显的基线样式定位），无条件计算
+    const xfIndexes = parseCellXfIndexes(xml)
     if (protection?.protected === true) {
-      const xfIndexes = parseCellXfIndexes(xml)
       const ref = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : null
       if (ref) {
         for (let r = ref.s.r; r <= ref.e.r; r += 1) {
@@ -567,11 +1026,31 @@ async function handleTypedSheet(seq: number, sheetIndex: number): Promise<Office
 
     // 稀疏类型化元数据：只遍历实际存在的单元格 + 锁定/覆盖增补
     const cells: Record<string, XlsxTypedCellMeta> = {}
-    const ref = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : null
+    const styleInfo = styleInfoOf(session)
+    // 迭代边界 = !ref ∪ 挂起编辑键界（v3）：粘贴/样式记账可在 !ref 之外
+    // （网格行数同样被 parseSheet 叠加撑开），不并入会让新增区域的样式回显整体缺席
+    let ref = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : null
+    const extendRef = (key: string): void => {
+      const parts = key.split(':')
+      if (Number(parts[0]) !== sheetIndex) return
+      const r = Number(parts[1])
+      const c = Number(parts[2])
+      if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || c < 0) return
+      if (!ref) {
+        ref = { s: { r, c }, e: { r, c } }
+        return
+      }
+      if (r < ref.s.r) ref.s.r = r
+      if (c < ref.s.c) ref.s.c = c
+      if (r > ref.e.r) ref.e.r = r
+      if (c > ref.e.c) ref.e.c = c
+    }
+    for (const key of pendingEdits.keys()) extendRef(key)
+    for (const key of pendingStyleEdits.keys()) extendRef(key)
     if (ref) {
       for (let r = ref.s.r; r <= ref.e.r; r += 1) {
         for (let c = ref.s.c; c <= ref.e.c; c += 1) {
-          const meta = typedMetaFor(sheetIndex, r, c, xfLocked, merges)
+          const meta = typedMetaFor(sheetIndex, r, c, xfLocked, merges, xfIndexes, styleInfo)
           if (meta) cells[`${r}:${c}`] = meta
         }
       }
@@ -596,7 +1075,6 @@ async function handleTypedSheet(seq: number, sheetIndex: number): Promise<Office
       } else {
         meta.v = pending.value
       }
-      if (pending.dateFmt !== null) meta.date = true
       cells[addr] = meta
     }
 
@@ -609,11 +1087,20 @@ async function handleTypedSheet(seq: number, sheetIndex: number): Promise<Office
 
 /** 输入推断 + 机制性日期 numFmt 判定（单格/批量共用，依赖单元格样式上下文） */
 function resolveEditInference(
-  text: string,
-  cell: XLSX.CellObject | null
+  sheetIndex: number,
+  r: number,
+  c: number,
+  text: string
 ): { inferred: ReturnType<typeof inferTypedInput>; dateFmt: 'date' | 'datetime' | null; cellFmt: string | undefined } {
-  const inferred = inferTypedInput(text)
-  const cellFmt = typeof cell?.z === 'string' ? cell.z : undefined
+  // @ 文本格式具有输入推断语义（v3 §2.4）：有效格式为 @ 的单元格输入一律按文本，
+  // 禁用数字/日期/布尔推断（Excel 原生行为一致）
+  const isTextFmt = effectiveNumberFormat(sheetIndex, r, c) === '@'
+  // 空输入不豁免清空语义（规格审计 P1-1）：Delete/清空提交必须产出 null（真空单元格）
+  // 而非空串——空串会落成 inlineStr 空单元格，与 Excel 清空语义分叉
+  const inferred =
+    isTextFmt && text.trim() !== '' ? { value: text, dateTime: false, isDate: false } : inferTypedInput(text)
+  // 不回退 cell.z：effectiveNumberFormat 已含基线，显式 General overlay 必须压过基线格式
+  const cellFmt = effectiveNumberFormat(sheetIndex, r, c)
   const cellIsDate = cellFmt !== undefined && isDateFormatCode(cellFmt)
   let dateFmt: 'date' | 'datetime' | null = null
   if (inferred.isDate && typeof inferred.value === 'number' && !cellIsDate) {
@@ -631,35 +1118,46 @@ async function handleApplyEdit(
 ): Promise<OfficeXlsxWorkerResponse> {
   try {
     if (!workbook) throw new Error('workbook 尚未初始化')
+    // 撤销记账快照（v3 §3.3）：执行前取快照，成功后净变化才压栈
+    const pre = snapshotState()
     // 锁定判定与记录统一走 recordValueEdit（公式/错误值/保护/合并覆盖格拒绝）
     const deny = await recordValueEdit(sheetIndex, r, c, text)
     if (deny) {
       return { seq, type: 'applyEdit', ok: false, error: deny.message, rejected: true }
     }
+    recordUndoCheckpoint(pre)
 
     // 即时显示串：日期输入按单元格格式（或机制性格式）渲染序列值
-    const cell = baselineCell(sheetIndex, r, c)
-    const { inferred, dateFmt, cellFmt } = resolveEditInference(text, cell)
+    const { inferred, dateFmt, cellFmt } = resolveEditInference(sheetIndex, r, c, text)
     const effectiveFmt = dateFmt ? (dateFmt === 'datetime' ? 'yyyy-mm-dd hh:mm:ss' : 'yyyy-mm-dd') : cellFmt
     const display = formatEditedDisplay(inferred.value, effectiveFmt)
     // meta 增量与 typedSheet pending 叠加同源：复制通道依赖 cellMeta.v 产出的
     // 类型化原始值必须是编辑终值；null 编辑以 cleared 表达（复制回退显示串）；
     // dateFmt 置位或单元格本就日期样式时按日期格对待（序列值裸复制会退化成数字）。
-    const cellIsDate = typeof cell?.z === 'string' && isDateFormatCode(cell.z)
+    const cellIsDate = cellFmt !== undefined && isDateFormatCode(cellFmt)
     const editMeta =
       inferred.value === null
         ? { cleared: true as const, date: dateFmt !== null || cellIsDate || undefined }
         : { v: inferred.value, date: dateFmt !== null || cellIsDate || undefined }
-    return { seq, type: 'applyEdit', ok: true, editCount: effectiveEditCount(), display, editMeta }
+    return {
+      seq,
+      type: 'applyEdit',
+      ok: true,
+      editCount: effectiveEditCount(),
+      display,
+      editMeta,
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0
+    }
   } catch (err) {
     return { seq, type: 'applyEdit', ok: false, error: errorMessage(err) }
   }
 }
 
-/** editCount 语义 = 值编辑数 + 结构脏标记：烘焙过的会话即使值编辑全部对冲
- *  归零，仍有未保存的结构内容，离开守卫/Ctrl+S 脏判定依赖此计数。 */
+/** editCount 语义 = 值编辑数 + 样式编辑数（v3）+ 结构脏标记：烘焙过的会话即使
+ *  值编辑全部对冲归零，仍有未保存的结构内容，离开守卫/Ctrl+S 脏判定依赖此计数。 */
 function effectiveEditCount(): number {
-  return pendingEdits.size + (structuralDirty ? 1 : 0)
+  return pendingEdits.size + pendingStyleEdits.size + (structuralDirty ? 1 : 0)
 }
 
 function handleEditCount(seq: number): OfficeXlsxWorkerResponse {
@@ -668,6 +1166,10 @@ function handleEditCount(seq: number): OfficeXlsxWorkerResponse {
 
 function handleDiscardEdits(seq: number): OfficeXlsxWorkerResponse {
   pendingEdits.clear()
+  pendingStyleEdits.clear()
+  // 放弃编辑后历史失去意义（v3 §3.3）：discard 恢复的是新文件语义
+  clearUndoHistory()
+  structuralDirty = false
   return { seq, type: 'discardEdits', ok: true }
 }
 
@@ -678,7 +1180,8 @@ function handleDiscardEdits(seq: number): OfficeXlsxWorkerResponse {
 function handleRebase(seq: number, buffer: ArrayBuffer): OfficeXlsxWorkerResponse {
   try {
     workbook = XLSX.read(buffer, { type: 'array', cellNF: true })
-    resetEditSession()
+    // rebase 不清撤销日志（v3 §3.3：保存可穿越，撤销栈跨保存点保留）
+    resetEditSession(false)
     sheetXmlCache.clear()
     sourceBytes = new Uint8Array(buffer)
     return { seq, type: 'rebase', ok: true }
@@ -687,27 +1190,37 @@ function handleRebase(seq: number, buffer: ArrayBuffer): OfficeXlsxWorkerRespons
   }
 }
 
-/** 挂起编辑 → CellEdit[]（行/列 0 基，与引擎契约一致） */
+/** 挂起编辑 → CellEdit[]（行/列 0 基，与引擎契约一致）。
+ *  v3 §2.5 键合并：同键的值+样式合并为单条 writeValue:true 条目；
+ *  纯样式键产出 writeValue:false 条目；显式 overlay numFmt 优先于机制性 dateFmt。 */
 function buildCellEdits(wb: XLSX.WorkBook): CellEdit[] {
   const edits: CellEdit[] = []
-  for (const [key, pending] of pendingEdits) {
+  const keys = new Set<string>([...pendingEdits.keys(), ...pendingStyleEdits.keys()])
+  for (const key of keys) {
+    const pending = pendingEdits.get(key)
+    const styleDelta = pendingStyleEdits.get(key)
     const [sheetIndexText, rText, cText] = key.split(':')
     const sheetIndex = Number(sheetIndexText)
     const sheetName = wb.SheetNames[sheetIndex]
     if (!sheetName) continue
+    // 样式合成：dateFmt 机制性格式只在无显式 overlay numFmt 时生效（用户终态意图优先）
+    let style: CellEdit['style']
+    if (styleDelta) {
+      style = { ...styleDelta }
+    }
+    if (pending?.dateFmt && style?.numberFormat === undefined) {
+      style = {
+        ...(style ?? {}),
+        numberFormat: pending.dateFmt === 'datetime' ? 'yyyy-mm-dd hh:mm:ss' : 'yyyy-mm-dd'
+      }
+    }
     const edit: CellEdit = {
       sheetName,
       row: Number(rText),
       column: Number(cText),
-      writeValue: true,
-      cell: { value: pending.value },
-      ...(pending.dateFmt
-        ? {
-            style: {
-              numberFormat: pending.dateFmt === 'datetime' ? 'yyyy-mm-dd hh:mm:ss' : 'yyyy-mm-dd'
-            }
-          }
-        : {})
+      writeValue: pending !== undefined,
+      cell: { value: pending?.value ?? null },
+      ...(style ? { style } : {})
     }
     edits.push(edit)
   }
@@ -718,13 +1231,16 @@ function buildCellEdits(wb: XLSX.WorkBook): CellEdit[] {
  * 装配 + 完整验证链（zip 校验 / touched-entries 保真断言 /
  * fullCalcOnLoad / 重解析抽查）。save 与结构烘焙共用。
  * 纯结构操作装配（无编辑）时 spotKeys 为空跳过抽查。
+ * numFmt 抽查与值抽查同坐标系（v3）：仅当本段装配应用挂起编辑时开启——
+ * 结构烘焙 Pass B 在操作后坐标系，挂起样式尚未清空但坐标已失效，必须关闭。
  */
 async function assembleAndValidate(
   source: Uint8Array,
   edits: CellEdit[],
   structuralOpsList: { sheetName: string; ops: StructuralOp[] }[],
   wb: XLSX.WorkBook,
-  spotKeys: [string, PendingEdit][]
+  spotKeys: [string, PendingEdit][],
+  spotStyleEdits = true
 ): Promise<Uint8Array> {
   const mutation = await applyCellEditsToXlsx(source, edits, structuralOpsList)
   const output = mutation.buffer
@@ -739,7 +1255,8 @@ async function assembleAndValidate(
   if (!/<calcPr\b[^>]*\bfullCalcOnLoad="1"/.test(outWorkbookXml)) {
     throw new Error('输出验证失败：fullCalcOnLoad 未写入')
   }
-  if (spotKeys.length > 0) {
+  const hasNumFmtSpots = spotStyleEdits && [...pendingStyleEdits.values()].some((delta) => delta.numberFormat !== undefined)
+  if (spotKeys.length > 0 || hasNumFmtSpots) {
     const reparsed = XLSX.read(output, { type: 'array', cellNF: true })
     let checked = 0
     for (const [key, pending] of spotKeys) {
@@ -765,6 +1282,30 @@ async function assembleAndValidate(
       }
       checked += 1
     }
+    // numFmt 抽查（v3 §2.5）：挂起样式中显式写入 numberFormat 的格，
+    // 重解析后 cell.z 必须与写入格式一致（内置/自定义格式码 SheetJS 均回显字符串）
+    let fmtChecked = 0
+    for (const [key, styleDelta] of pendingStyleEdits) {
+      if (fmtChecked >= 8) break
+      if (styleDelta.numberFormat === undefined) continue
+      const [sheetIndexText, rText, cText] = key.split(':')
+      const sheetName = wb.SheetNames[Number(sheetIndexText)]
+      const sheet = sheetName ? reparsed.Sheets[sheetName] : undefined
+      if (!sheet) continue
+      const outCell = sheet[a1Ref(Number(rText), Number(cText))] as XLSX.CellObject | undefined
+      // SheetJS 不物化无值单元格（`<c s/>` 纯样式空格重解析后 undefined——
+      // 探针实证：XML 中 xf numFmtId=49 正确但 read 返回 undefined）。
+      // 该场景格式写入路径与有值格完全同构（同一 xf 机制），zip 断言已覆盖
+      // entry 完整性；对 undefined 格跳过而非误报，有值格的抽查效力不受影响。
+      if (!outCell) continue
+      const actualFmt = typeof outCell?.z === 'string' ? outCell.z : 'General'
+      if (actualFmt !== styleDelta.numberFormat) {
+        throw new Error(
+          `输出验证失败：${sheetName}!${a1Ref(Number(rText), Number(cText))} 格式期望 ${styleDelta.numberFormat} 实际 ${actualFmt}`
+        )
+      }
+      fmtChecked += 1
+    }
   }
   return output
 }
@@ -776,6 +1317,7 @@ async function adoptEpochBytes(bytes: Uint8Array): Promise<void> {
   sessionXml = null
   sheetXmlCache.clear()
   pendingEdits.clear()
+  pendingStyleEdits.clear()
 }
 
 async function handleSave(seq: number): Promise<OfficeXlsxWorkerResponse> {
@@ -784,11 +1326,11 @@ async function handleSave(seq: number): Promise<OfficeXlsxWorkerResponse> {
     // 空编辑短路（评审 I3）：planCellEditsToXlsx 无条件写 fullCalcOnLoad，
     // 0 编辑的输出也必然≠源字节；短路必须先于装配。结构脏时不适用：
     // workingBytes 已非源字节，保存必须落盘。
-    if (pendingEdits.size === 0 && !structuralDirty) {
+    if (pendingEdits.size === 0 && pendingStyleEdits.size === 0 && !structuralDirty) {
       return { seq, type: 'save', ok: true, bytes: new Uint8Array(0), noop: true }
     }
     // 结构脏但无挂起编辑：workingBytes 本身即产出（烘焙时已验证）
-    if (pendingEdits.size === 0) {
+    if (pendingEdits.size === 0 && pendingStyleEdits.size === 0) {
       return { seq, type: 'save', ok: true, bytes: sourceBytes, noop: false }
     }
 
@@ -906,7 +1448,7 @@ async function handleApplyStructural(
   try {
     if (!workbook || !sourceBytes) throw new Error('编辑会话未初始化')
     if (!ops || ops.length === 0) {
-      return { seq, type: 'applyStructural', ok: true, structuralDirty }
+      return { seq, type: 'applyStructural', ok: true, structuralDirty, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 }
     }
     const xml = await worksheetXmlOf(sheetIndex)
     const deny = structuralDenyReason(xml, ops)
@@ -919,20 +1461,29 @@ async function handleApplyStructural(
     const mergeDeny = validateMergeOps(workbook.Sheets[sheetName], ops)
     if (mergeDeny) return { seq, type: 'applyStructural', ok: false, error: mergeDeny, rejected: true }
 
+    const pre = snapshotState()
     // Pass A：烘焙挂起值编辑（无编辑时跳过装配，直接以 workingBytes 为源）
     let base = sourceBytes
     let wb = workbook
-    if (pendingEdits.size > 0) {
+    if (pendingEdits.size > 0 || pendingStyleEdits.size > 0) {
       const edits = buildCellEdits(workbook)
       base = await assembleAndValidate(sourceBytes, edits, [], workbook, [...pendingEdits])
       wb = XLSX.read(base, { type: 'array', cellNF: true })
     }
     // Pass B：应用结构操作（引擎 fail-closed：透视表引用/跨表引用被删直接抛错，
     // 此时 workingBytes 与挂起编辑保持原状——整体回退语义）
-    const finalBytes = await assembleAndValidate(base, [], [{ sheetName, ops }], wb, [])
+    const finalBytes = await assembleAndValidate(base, [], [{ sheetName, ops }], wb, [], false)
     await adoptEpochBytes(finalBytes)
     structuralDirty = true
-    return { seq, type: 'applyStructural', ok: true, structuralDirty }
+    recordUndoCheckpoint(pre)
+    return {
+      seq,
+      type: 'applyStructural',
+      ok: true,
+      structuralDirty,
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0
+    }
   } catch (err) {
     return { seq, type: 'applyStructural', ok: false, error: errorMessage(err) }
   }
@@ -970,7 +1521,7 @@ async function recordValueEdit(sheetIndex: number, r: number, c: number, text: s
     if (inside && !anchor) return { kind: 'covered', message: '合并区域被覆盖格不可编辑' }
   }
 
-  const { inferred, dateFmt } = resolveEditInference(text, cell)
+  const { inferred, dateFmt } = resolveEditInference(sheetIndex, r, c, text)
   let baselineValue: string | number | boolean | null = null
   if (cell && cell.v !== undefined && cell.f === undefined) {
     baselineValue =
@@ -1003,6 +1554,7 @@ async function handleApplyBatchEdits(
 ): Promise<OfficeXlsxWorkerResponse> {
   try {
     if (!workbook) throw new Error('编辑会话未初始化')
+    const pre = snapshotState()
     let applied = 0
     let skipped = 0
     let skippedCovered = 0
@@ -1032,6 +1584,7 @@ async function handleApplyBatchEdits(
         applied += 1
       }
     }
+    recordUndoCheckpoint(pre)
     return {
       seq,
       type: 'applyBatchEdits',
@@ -1041,10 +1594,114 @@ async function handleApplyBatchEdits(
       skippedCovered,
       skippedLocked,
       skippedLimit,
-      editCount: effectiveEditCount()
+      editCount: effectiveEditCount(),
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0
     }
   } catch (err) {
     return { seq, type: 'applyBatchEdits', ok: false, error: errorMessage(err) }
+  }
+}
+
+/** 样式编辑矩形规模闸门（v3 §6，对齐 BATCH_MAX_EDITS）：整列横扫涂色可产生百万格，
+ *  记账/装配双重爆炸——整体拒绝并返回用户可读原因 */
+const STYLE_MAX_CELLS = 50_000
+
+/** 样式编辑（v3）：纯记账无装配，选区矩形逐格字段级 merge。
+ *  与值写入的锁定语义不同——样式不改变内容，锁定格/公式格/合并覆盖格均可设样式，
+ *  保护语义只看 formatCells 权限位。 */
+async function handleApplyStyle(
+  seq: number,
+  sheetIndex: number,
+  range: { startRow: number; endRow: number; startColumn: number; endColumn: number },
+  style: XlsxStyleDelta
+): Promise<OfficeXlsxWorkerResponse> {
+  try {
+    if (!workbook) throw new Error('编辑会话未初始化')
+    if (!range || !style || typeof style !== 'object') {
+      return { seq, type: 'applyStyle', ok: false, error: '样式编辑参数无效', rejected: true }
+    }
+    const rowCount = range.endRow - range.startRow + 1
+    const colCount = range.endColumn - range.startColumn + 1
+    if (
+      !Number.isInteger(range.startRow) ||
+      !Number.isInteger(range.startColumn) ||
+      range.startRow < 0 ||
+      range.startColumn < 0 ||
+      rowCount <= 0 ||
+      colCount <= 0
+    ) {
+      return { seq, type: 'applyStyle', ok: false, error: '样式编辑范围无效', rejected: true }
+    }
+    if (rowCount * colCount > STYLE_MAX_CELLS) {
+      return { seq, type: 'applyStyle', ok: false, error: '选区过大，请缩小范围后重试', rejected: true }
+    }
+    const xml = await worksheetXmlOf(sheetIndex)
+    const protection = readSheetProtection(xml)
+    if (protection?.protected === true && !protection.allow.formatCells) {
+      return { seq, type: 'applyStyle', ok: false, error: '工作表受保护：不允许设置单元格格式', rejected: true }
+    }
+    const deltaKeys = Object.keys(style)
+    if (deltaKeys.length === 0) {
+      return { seq, type: 'applyStyle', ok: false, error: '样式编辑内容为空', rejected: true }
+    }
+
+    const pre = snapshotState()
+    for (let r = range.startRow; r <= range.endRow; r += 1) {
+      for (let c = range.startColumn; c <= range.endColumn; c += 1) {
+        const key = cellKey(sheetIndex, r, c)
+        const existing = pendingStyleEdits.get(key) ?? {}
+        const merged: XlsxStyleDelta = { ...existing }
+        // 字段级 merge：后写覆盖前写同名字段；null（清除色）是终态意图原样保留
+        if (style.bold !== undefined) merged.bold = style.bold
+        if (style.italic !== undefined) merged.italic = style.italic
+        if (style.underline !== undefined) merged.underline = style.underline
+        if (style.fontSize !== undefined) merged.fontSize = style.fontSize
+        if (style.fontColor !== undefined) merged.fontColor = style.fontColor
+        if (style.fillColor !== undefined) merged.fillColor = style.fillColor
+        if (style.numberFormat !== undefined) merged.numberFormat = style.numberFormat
+        pendingStyleEdits.set(key, merged)
+      }
+    }
+    recordUndoCheckpoint(pre)
+    return {
+      seq,
+      type: 'applyStyle',
+      ok: true,
+      editCount: effectiveEditCount(),
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0
+    }
+  } catch (err) {
+    return { seq, type: 'applyStyle', ok: false, error: errorMessage(err) }
+  }
+}
+
+/** 撤销/重做（v3 §3）：快照对换恢复。恢复不经权限校验；成功后无条件置脏（Excel 语义） */
+async function handleUndoRedo(seq: number, direction: 'undo' | 'redo'): Promise<OfficeXlsxWorkerResponse> {
+  try {
+    if (!workbook || !sourceBytes) throw new Error('编辑会话未初始化')
+    const popFrom = direction === 'undo' ? undoStack : redoStack
+    const pushTo = direction === 'undo' ? redoStack : undoStack
+    const target = popFrom.pop()
+    if (!target) {
+      return { seq, type: direction, ok: false, error: direction === 'undo' ? '没有可撤销的操作' : '没有可重做的操作' }
+    }
+    trackBytes(target.bytes, -1)
+    const current = snapshotState()
+    await restoreCheckpoint(target)
+    pushTo.push(current)
+    trackBytes(current.bytes, 1)
+    return {
+      seq,
+      type: direction,
+      ok: true,
+      editCount: effectiveEditCount(),
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0
+    }
+  } catch (err) {
+    return { seq, type: direction, ok: false, error: errorMessage(err) }
   }
 }
 
@@ -1140,7 +1797,15 @@ function handleParseSheet(seq: number, sheetIndex: number): OfficeXlsxWorkerResp
     // 用户看到的现实就是"粘贴成功但网格没变化"。坐标无需变换：epoch 烘焙清空
     // pending 时坐标系同步切换，现存条目相对当前 workbook 基线恒为绝对坐标。
     // 显示串与单格即时编辑共用同一推断链（formatEditedDisplay + dateFmt/单元格格式）。
-    for (const [key, pending] of pendingEdits) {
+    // v3 §2.3：numFmt 样式叠加并入同一循环（值编辑键 ∪ 带显式 numFmt 的样式键）——
+    // 纯样式格（无值编辑）按 overlay 格式重格式化既有基线值，与 Excel 打开即见一致。
+    const overlayKeys = new Set<string>()
+    for (const key of pendingEdits.keys()) overlayKeys.add(key)
+    for (const [key, styleDelta] of pendingStyleEdits) {
+      if (styleDelta.numberFormat !== undefined) overlayKeys.add(key)
+    }
+    for (const key of overlayKeys) {
+      const pending = pendingEdits.get(key)
       const parts = key.split(':')
       if (Number(parts[0]) !== sheetIndex) continue
       const r = Number(parts[1])
@@ -1150,13 +1815,18 @@ function handleParseSheet(seq: number, sheetIndex: number): OfficeXlsxWorkerResp
       const targetRow = rows[r]
       while (targetRow.length <= c) targetRow.push('')
       const cell = baselineCell(sheetIndex, r, c)
-      const cellFmt = typeof cell?.z === 'string' ? cell.z : undefined
-      const fmt = pending.dateFmt
-        ? pending.dateFmt === 'datetime'
-          ? 'yyyy-mm-dd hh:mm:ss'
-          : 'yyyy-mm-dd'
-        : cellFmt
-      targetRow[c] = formatEditedDisplay(pending.value, fmt)
+      const fmt = effectiveNumberFormat(sheetIndex, r, c)
+      // 值取 pending 优先、否则既有基线值（纯样式叠加格）；空格无值不重格式化
+      const hasPendingValue = pending !== undefined
+      const baselineValue =
+        cell && cell.v !== undefined
+          ? typeof cell.v === 'string' || typeof cell.v === 'number' || typeof cell.v === 'boolean'
+            ? cell.v
+            : String(cell.v)
+          : null
+      const value = hasPendingValue ? pending.value : baselineValue
+      if (!hasPendingValue && value === null && !cell) continue
+      targetRow[c] = formatEditedDisplay(value, fmt)
       if (c + 1 > colCount) colCount = c + 1
     }
 
@@ -1217,6 +1887,15 @@ async function dispatchRequest(request: OfficeXlsxWorkerRequest): Promise<Office
     }
     if (request.type === 'sheetStructure') {
       return await handleSheetStructure(request.seq, request.sheetIndex)
+    }
+    if (request.type === 'applyStyle') {
+      return await handleApplyStyle(request.seq, request.sheetIndex, request.range, request.style)
+    }
+    if (request.type === 'undo') {
+      return await handleUndoRedo(request.seq, 'undo')
+    }
+    if (request.type === 'redo') {
+      return await handleUndoRedo(request.seq, 'redo')
     }
     return null
   } catch (err) {
