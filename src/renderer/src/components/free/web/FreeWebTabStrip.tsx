@@ -244,6 +244,7 @@ function FreeWebTabStripInner({
   return (
     <>
       <div
+        data-pane-menu
         onPointerDown={onDragPointerDown}
         onDoubleClick={(e) => {
           const target = e.target as HTMLElement

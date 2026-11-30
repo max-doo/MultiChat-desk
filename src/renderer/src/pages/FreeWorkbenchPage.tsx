@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import ConfirmModal from '../components/ConfirmModal'
 import FreePanePool from '../components/free/FreePanePool'
 import FreeUnifiedBar from '../components/free/FreeUnifiedBar'
-import { getFreePaneTitle } from '../components/free/freePaneConstants'
+import { FREE_PANE_TYPE_META, getFreePaneTitle } from '../components/free/freePaneConstants'
 import { closeAgentPaneStore } from '../components/free/agent/FreeAgentPaneContent'
 import { touchWorkspaceOwnerAdapter } from '../components/free/file/workspaceOwnerAdapter'
 import { disposeFilePaneStore } from '../store/workbenchStore'
@@ -249,6 +249,34 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
             closeAgentPaneStore(pane.id)
           }
           useFreeWorkbenchStore.getState().closePane(confirmRequest.id)
+        }
+      }
+    }
+    if (confirmRequest.kind === 'changePaneType') {
+      // 更换类型（右键菜单）：原位内容置换，二次确认后走与关闭一致的清理链——
+      // 热区抢救（store 内数据层自救幂等）→ 类型化 store 冲刷销毁 → changePaneType 置换。
+      // 目标类型无面板时（并发关闭/已置换）安全落空，changePaneType 内部重读校验。
+      const pane = state.panes[confirmRequest.id]
+      const targetType = confirmRequest.targetType
+      if (!pane || !targetType || pane.type === targetType) return null
+      const isHot = pane.type === 'ai' && useAppStore.getState().isFreePaneHot(pane.id)
+      const targetLabel = FREE_PANE_TYPE_META[targetType].label
+      return {
+        title: '更换类型',
+        message: isHot
+          ? `「${getFreePaneTitle(pane)}」正在生成回复或同步会话地址。更换为${targetLabel}面板前会先把已生成的内容保存到历史记录，但当前窗口内的其他临时状态（对话页、标签、绑定等）将不会保留。`
+          : `确定把「${getFreePaneTitle(pane)}」更换为${targetLabel}面板吗？更换后当前窗口内的临时状态将不会保留。`,
+        confirmText: '确认更换',
+        onConfirm: async () => {
+          if (pane.type === 'ai') {
+            await useAppStore.getState().detachFreePane(pane.id).catch(() => undefined)
+          }
+          if (pane.type === 'file') {
+            disposeFilePaneStore(pane.id)
+          } else if (pane.type === 'agent') {
+            closeAgentPaneStore(pane.id)
+          }
+          void useFreeWorkbenchStore.getState().changePaneType(confirmRequest.id, targetType)
         }
       }
     }

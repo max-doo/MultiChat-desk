@@ -65,6 +65,7 @@ function FreeTopPillInner(): JSX.Element | null {
   const unifiedBarVisible = useFreeWorkbenchStore((s) => s.unifiedBarVisible)
   const presets = useFreeWorkbenchStore((s) => s.presets)
   const activePresetId = useFreeWorkbenchStore((s) => s.activePresetId)
+  const maximizedPaneId = useFreeWorkbenchStore((s) => s.maximizedPaneId)
 
   const [popover, setPopover] = useState<PillPopover>(null)
   const [managerPinned, setManagerPinned] = useState(false)
@@ -219,7 +220,11 @@ function FreeTopPillInner(): JSX.Element | null {
                 width: `${rect.w}%`,
                 height: `${rect.h}%`
               }}
-              className="absolute rounded-[2px] bg-white/95 border border-slate-500/60"
+              className={`absolute rounded-[2px] border ${
+                maximizedPaneId === rect.paneId
+                  ? 'bg-primary/75 border-primary'
+                  : 'bg-white/95 border-slate-500/60'
+              }`}
             />
           ))}
         </div>

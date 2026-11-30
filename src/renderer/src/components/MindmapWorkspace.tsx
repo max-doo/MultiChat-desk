@@ -854,6 +854,7 @@ export default function MindmapWorkspace({
       {libraryOpen && (
       <div className="h-full shrink-0 flex flex-col min-h-0 overflow-hidden bg-white/50 dark:bg-transparent" style={{ width: effectiveWidth }}>
         <div
+          {...(onDragPointerDown ? { 'data-pane-menu': true } : {})}
           className="h-10 shrink-0 flex items-center justify-between px-2.5 border-b border-black/5 dark:border-white/5 overflow-hidden cursor-grab active:cursor-grabbing select-none"
           onPointerDown={(event) => {
             const target = event.target as HTMLElement
