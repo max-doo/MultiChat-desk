@@ -2,6 +2,61 @@
 
 ## 2026-11-30
 
+### 12:10 | Codex
+
+- done: 右键菜单 AI 标识视觉瘦身：copilot-badge 16px 渐变方底+阴影改为裸闪光图标（品牌紫 #6a5cff、12px、行右端对齐），悬停行蓝底时转白；CDP 截图验证常态效果；同步编码提取脚本 pp48 变换并哈希验证幂等
+- modified:
+  - `src/renderer/vendor/genoffice-docs/components/ContextMenu.tsx`
+  - `src/renderer/vendor/genoffice-docs/styles.css`
+  - `scripts/extract-genoffice-docs.py`
+
+### 11:57 | Codex
+
+- done: 修复 docx 编辑器右键双菜单：根因是右键落在页间缝隙(.mp-slot/页缝 widget)时 shell 的 .doc-page 守卫提前 return、未 preventDefault，宿主全局 contextmenu 监听便弹出第二套复制菜单（与仍在显示的 vendor 菜单叠加）；修复为 onDocContextMenu 无条件 preventDefault + CustomContextMenu 对 .docx-document-root 兜底 bail；CDP 验证编辑态有/无选区、预览态选区、多页缝隙四种场景均只剩统一菜单且 AI 条目正常
+- modified:
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+  - `scripts/extract-genoffice-docs.py`
+- lesson: React 合成事件 preventDefault 只在处理器实际执行时生效：vendor 菜单处理器的区域守卫(.doc-page)提前 return 会跳过 preventDefault，宿主 document 级 contextmenu 监听因先注册、后于 React 根监听执行时读到的是 defaultPrevented=false——防双菜单必须在守卫之前无条件 preventDefault；另一教训：editor 事件链取证用 CDP Runtime.evaluate 钩子 Event.prototype.preventDefault + 桥函数调用计数(claimContextMenu)可定位处理器是否执行
+
+### 10:06 | Codex
+
+- done: 重叠 UI 入口清理：ribbon「编辑▾」docMode 三态下拉（与预览/编辑 pills 重叠）+ 开始 tab「转换」组（与文件菜单导出项重复）+ 视图 tab/状态栏阅读模式按钮（readMode 渲染形态与统一表面冲突）整链删除；vendor 侧固化 postprocess 45 并 byte-diff 验证同步
+- modified:
+  - `src/renderer/vendor/genoffice-docs/components/Ribbon.tsx`
+  - `src/renderer/vendor/genoffice-docs/components/ribbon-tabs.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
+  - `scripts/extract-genoffice-docs.py`
+  - `docs/workbench/workbench-word-editing-genoffice-port.md`
+- lesson: genoffice 上游的 readMode 不只是只读开关——它会改变文档渲染形态（隐藏页边距/编辑痕/换 print 布局），统一 UI 场景下与宿主 readOnly 语义不等价，不能互相替代；裁决重叠 UI 时先查清每个候选机制的全部副作用再选保留方。上游 convertItems 同一 React 节点渲染在 ribbon 和文件菜单两处，是上游自己就存在的重复设计
+
+### 08:55 | Codex
+
+- done: genoffice Word 编辑器第二阶段改造：邮件合并整链删除 + 预览/编辑统一 UI（同实例只读态切换）+ 发送到 AI 悬浮按钮。CDP 实测 10/10 通过，双路独立 worker 验收（spec 静态+CDP 运行），2 项 readOnly 缝隙（页眉页脚区/脚注尾注编辑链）返修复核通过
+- decision: 预览=编辑器只读态（内存版本语义），不再有磁盘版本对照；编辑器打开即挂载，不再有编辑按钮门槛；预览/编辑 pills 走 ribbon trailingActions 插槽而非自定义 header；加密文档 fallback 居中提示页（预览也不可用）；邮件合并 IPC/桥/类型随功能整链拆除不留死通道
+- modified:
+  - `src/renderer/src/components/workbench/docx-edit/WorkbenchDocxDocument.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/desktop-bridge.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/shared/types/genofficeIpc.ts`
+  - `scripts/extract-genoffice-docs.py`
+  - `src/renderer/vendor/genoffice-docs (邮件链 12 文件修改+7 文件删除)`
+  - `docs/workbench/workbench-word-editing-genoffice-port.md`
+  - `package.json`
+  - `pnpm-lock.yaml`
+- removed:
+  - `src/renderer/src/components/workbench/WorkbenchDocxPreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDocxToc.tsx`
+  - `src/renderer/src/utils/docxMetafileImages.ts`
+  - `src/renderer/src/utils/docxPagination.ts`
+  - `src/renderer/vendor/genoffice-docs/mail-merge/ (整目录)`
+  - `src/renderer/vendor/genoffice-docs/components/MailMergePanel.tsx+RecipientDialogs.tsx+ribbon-mailings-tab.tsx`
+  - `src/renderer/vendor/genoffice-docs/editor/merge-preview.ts`
+  - `src/main/vendor/genoffice/ipc-support/merge-data-source.ts+merge-output.ts`
+- lesson: 统一 UI 只读态改造中，宿主侧交互通道（页眉页脚区/页边距双击/脚注尾注/右键菜单/浮动图片）不能依赖 TipTap isEditable 兜底——每条通道需显式接入宿主 readOnly；独立 spec 审查对该类缝隙的检出率明显高于自验。execCommand 键入探针的 leak 判定不能靠 includes 正例（存档污染假阳性），必须比较前后长度 delta
+
 ### 04:23 | Codex
 
 - done: 验收返修补尾：saveDocxAs/New/To 兜底文案改为如实描述（spec worker3 P2 建议），文档补充损坏 docx 回退边界语义；双路独立复核（spec-audit-report3 + cdp-accept-report3）均通过
@@ -3940,7 +3995,7 @@
   - `src/renderer/src/components/workbench/agent/EditToolUI.tsx`
   - `src/renderer/src/components/workbench/agent/ReadToolUI.tsx`
   - `src/renderer/src/components/workbench/agent/ToolFallback.tsx`
-- lesson: React 18 下组件可选 ref prop 类型应声明为 Ref<T>（而非 RefObject<T | null>），与 StrictNullChecks 兼容；JSX 注释 {/* ... */} 不能直接放在 createPortal(arg1, arg2) 的非标签位置
+- lesson(promoted): React 18 下组件可选 ref prop 类型应声明为 Ref<T>（而非 RefObject<T | null>），与 StrictNullChecks 兼容；JSX 注释 {/* ... */} 不能直接放在 createPortal(arg1, arg2) 的非标签位置
 
 ### 12:47 | Codex
 

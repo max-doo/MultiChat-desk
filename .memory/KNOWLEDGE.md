@@ -271,6 +271,11 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **window.desktop 桥必须同时覆盖 vendor 上游命名与宿主映射命名（2026-11 CDP 实证）**：`genoffice:printers` IPC 与 `window.desktop.printers()` 都能返回真实打印机，但 vendored `PrintDialog` 实际调用上游契约 `window.desktop.listPrinters()`；桥只装 `printers` 会在对话框 mount 时抛 `TypeError: window.desktop.listPrinters is not a function` 并让 React 卸载整个打印对话框。验收系统对话框/菜单链路必须验证 UI 真实挂载与控制台异常，不能只测底层 IPC/数据桥。适配层对接 window.desktop 类桥契约时，应对照 vendor 树全部非可选链调用点做一次性穷举扫描（而非按报错逐个迭代补），上游双名并存（printers/listPrinters）属常态。
 
+- **只读态改造必须穷举宿主侧交互通道，不能只靠 TipTap isEditable 兜底（2026-11 独立验收实证）**：预览/编辑统一 UI（预览=编辑器只读态）落地时，`setEditorEditable(false)` 只锁文档本体键入/粘贴/拖放；页眉页脚区（HeaderFooterArea readOnly prop）、页缝/页边距双击、浮动图片编辑、右键菜单、脚注尾注编辑/删除等宿主编排层通道各有独立进入编辑的入口，必须逐一显式接入宿主 readOnly 并同步 deps——独立 spec 审查首轮即检出 2 处漏接（页眉页脚区、脚注尾注链）。自检姿势：以 readMode 为参照系全文件检索其所有析取点，每一处都评估是否同样需要宿主 readOnly。
+- **CDP 键入探针的 leak 判定禁止 includes 正例匹配**：测试文档在反复验收中累积测试标记文本，后一轮 `includes('XYZZY')` 会因存档污染假阳性；必须比较 insertText 前后 textContent 长度 delta（delta=0 即未落地）。验收脚本断言文件状态前先确认当前打开的文件（encrypted fallback 无 .ProseMirror 会拿 no-pm 假阴性）。
+
+- **右键双菜单根因模式：守卫提前 return 跳过 preventDefault（2026-11 CDP 实证）**：vendor 菜单处理器带区域守卫（`.doc-page`）时，右键落在守卫之外（页间缝隙 `.mp-slot`/页缝 widget）处理器整体 return——`preventDefault` 一并被跳过，宿主 document 级全局 contextmenu 监听（`CustomContextMenu`）因先注册、执行时 `defaultPrevented` 仍为 false，于是弹出第二套「复制」菜单，与仍在显示的 vendor 菜单叠加成"双菜单"（用户截图同时呈现两菜单=先后两次右键的复合场景）。修复姿势：**在任何守卫之前无条件 `e.preventDefault()`**（事件能到得了处理器就必须掐断宿主链），并在宿主监听侧加 `.docx-document-root` 兜底 bail 双保险。取证姿势：CDP `Runtime.evaluate` 钩子 `Event.prototype.preventDefault` 记录调用栈 + 桥函数调用计数（`claimContextMenu`）定位处理器是否执行——比猜测事件时序快得多。事件顺序要点：React 18 合成事件监听挂在 root 容器节点，document 级原生监听在其之后执行（冒泡先到 root 再到 document）——因此 React 处理器里的 `preventDefault` 对宿主 document 监听有效，**前提是该处理器真的执行了**；任何提前 return 的守卫都会让这条链失效。
+
 ### 笔记、快照与导图
 
 - **来源会话键保留完整规范化 URL 路径**：截取第一个 chat 片段会把 `chat/s/id1` 和 `chat/s/id2` 错误分到同一会话。来源会话入口的 UI 判定必须用 `isPlatformConversationPage` 的逐平台真实路径枚举，不能复用后台恢复用的宽松 `isConversationUrlForPlatform`，后者会命中同域名的设置页、搜索页和文档页。新增平台或路径时同步补 `scripts/agent-cli-acceptance.mjs` 的正负样例，负例至少覆盖同域名非会话页和非 AI 站点。

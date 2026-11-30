@@ -26,7 +26,7 @@ src/renderer/src/components/workbench/docx-edit/
      desktop-bridge.ts         window.desktop 系统能力桥（66+ 方法）
      boot.ts                   模块级一次性装配（样式/i18n/键位层）
      spell-engine.ts           nspell 拼写引擎（见第 5 节）
-src/main/ipcHandlers.ts         genoffice:* IPC（32 通道，打印/导出/合并/主题/拾取）
+src/main/ipcHandlers.ts         genoffice:* IPC（31 通道，打印/导出/主题/拾取）
 src/main/vendor/genoffice/      docx-engine 保存内核 + ipc-support 移植模块
 ```
 
@@ -48,7 +48,7 @@ vendor 内存在 `extensions → table-formula → field-results → extensions`
 
 上游 `:root`/`*`/`html,body` 全局规则会污染 workbench 宿主界面。提取脚本 postprocess 收敛：token 定义移入 `.app` 作用域、box-sizing 限定 `.app,.app *`、body 规则并入 `.app` 自身、`:lang()` 复合化。打印时隐藏宿主 chrome 的规则（`body *:not(:has(.app)):not(.app):not(.app *)`）随 print 媒体块注入。
 
-## 3. IPC 能力映射（33 通道）
+## 3. IPC 能力映射（31 通道）
 
 | 类别 | 通道 | 说明 |
 | --- | --- | --- |
@@ -56,12 +56,11 @@ vendor 内存在 `extensions → table-formula → field-results → extensions`
 | 导出 | `export-pdf` / `save-merged-pdf` / `export-html` / `export-markdown` / `pick-export-images-target` / `take-export-pdf` / `write-export-image` | pdf-lib 合并分页 buffer + GoTo 内部链接重写；图片落 `<文件名>.assets/` |
 | 主题 | `pick-theme` / `save-theme` / `list-themes` / `delete-theme` | userData/Themes 目录，.thmx 过滤 |
 | 样式管理器 | `organizer-open` / `organizer-save` | per-webContents 授权集 + zip 校验 |
-| 邮件合并 | `merge-data-source` / `merge-output` | 仅 CSV 数据源（xlsx 依赖链重，明确报错）；email 模式不支持 |
 | 剪贴板 | `copy-image-to-clipboard` | image+html 双格式（html flavor 携带尺寸/对齐元信息，粘贴回编辑器不丢版式） |
 | 文件拾取 | `pick-docx` / `pick-link-file` / `read-file-bytes` / `save-image-as` | pick 授权集校验 |
 | 链接源 | `open-link-source` | 链接编辑对话框「打开源」：Word 域链接指向的本地文件按白名单扩展名用系统默认应用打开，白名单外只在资源管理器定位；UNC/http 拒绝。相对路径按文档所在目录解析（`ipc-support/link-source.ts` 移植自上游 `main/link-source.ts`） |
 
-刻意不实现：`save-template`（模板库语义）、`spell-replace`（渲染层直接改文档）、xlsx 数据源、合并 email 模式、加密文档解密链（officecrypto-tool 依赖重，加密文档不开放编辑——L4 级锁定语义）。
+刻意不实现：`save-template`（模板库语义）、`spell-replace`（渲染层直接改文档）、加密文档解密链（officecrypto-tool 依赖重，加密文档不开放编辑——L4 级锁定语义）。邮件合并两通道已随功能整链拆除（见第 7 节）。
 
 ## 4. 拼写检查：nspell 引擎（重要独立决策）
 
@@ -80,19 +79,34 @@ vendor 内存在 `extensions → table-formula → field-results → extensions`
 
 | 项 | 状态 | 理由 |
 | --- | --- | --- |
-| 加密 .docx | 检测拒绝+明确提示 | `officeedit:open` 检测 CFB+EncryptedPackage 下发 `encrypted` 标记；编辑按钮点击后预览区顶部出现琥珀色提示条「该文档受密码保护，不支持编辑」，编辑器不挂载（不落成无路径空白文档让编辑内容丢失） |
+| 加密 .docx | 检测拒绝+居中提示 | `officeedit:open` 检测 CFB+EncryptedPackage 下发 `encrypted` 标记；编辑器不挂载，页面居中显示「文档受密码保护，无法预览或编辑」+「在本地打开」按钮（不落成无路径空白文档让编辑内容丢失） |
 | Save As/另存副本 | 桥返回诚实错误 | workbench 文档身份固定；`saveDocxAs/saveDocxNew/saveDocxTo` 返回中文错误由上游 toast 呈现，文案如实写明「编辑内容没有可写回的文件」（兜住打开失败回退的无路径文档保存一角，防 TypeError 静默吞错） |
 | 损坏 .docx 打开 | 回退空白文档（上游语义） | 解析失败时 vendor 管线落成无路径空白文档，编辑内容无法写回原文件（保存时被上一条拦截并如实报错）；加密文档已前置拦截，非加密的损坏文件未做前置解析探测（避免双重解析开销） |
-| xlsx 数据源 | 邮件合并仅 CSV | xlsx 解析依赖链重，CSV 覆盖主流场景 |
-| 合并 email 模式 | 不支持 | 需要 SMTP 基础设施，超出编辑器边界 |
 | Paste link 跨文档链接 | 安静降级 | 跨文档令牌交换依赖主进程剪贴板管线，无对应宿主概念 |
 | redact（对 AI 隐藏） | 入口已删除 | 本应用无读取文档的模型，功能只剩误导性 UI；宿主断开 onRedact/onUnredact 接线（vendor ContextMenu 可选回调驱动，不接线即自动隐藏）；redaction mark/schema/docx 往返层保留保真既有文档 |
 | 多窗口命令（新建标签/全部重排/合并所有窗口/切换窗口） | Ribbon 入口已删除 | workbench 无多窗口模型，桥 inert；「切换窗口」点开是空白菜单属静默死端。split view（拆分）是真实功能保留 |
 | 主题/快捷键偏好云同步 | inert | 单实例 workbench 无多窗口同步语义 |
 | 中文拼写 | 无词典 | hunspell 系无中文分词词典，诚实不报 |
 
-## 6. 验证基线
+## 6. 邮件合并整链删除 + 统一 UI（第二阶段改造）
+
+两项改造同批落地（2026-11-30）：
+
+**邮件功能全部砍掉**（用户决策）。Mailings ribbon tab、MailMergePanel、RecipientDialogs、merge-preview extension、mail-merge/ 目录（recipients/rules/range/layout/output/label-sheet/template）整链移除；连锁清理命令 id（mailings-*/insert-merge-field/tools-envelopes/tools-labels）、menu-state 置灰输入、ribbon-controls、快捷键、docs-shared ipc 类型、preload 桥、main 两条 IPC、ipc-support 两个移植模块、桌面桥两方法、shared 类型。保留：MERGEFIELD 域的静态显示（既有文档兼容）；`settings.xml` 的 `w:mailMerge` 主文档类型往返保真（file-actions 内联 labelTableIndex 判定逻辑）；规则域正则（域 id 保真语义）。vendor 侧全部删除固化于提取脚本 postprocess 44，已验证脚本输出与 vendor 树逐字节一致。
+
+**统一 UI：预览/编辑不再是两个页面**。打开即挂载编辑器（预览=只读态），`WorkbenchDocxPreview`/`WorkbenchDocxToc`/`docx-preview` 依赖及配套 utils 整体删除。语义变化：
+
+- 预览即 `editor.isEditable=false`：ribbon 编辑控件随 menu-state/EDITS 与 `canEdit` 自动置灰，粘贴/拖放/键入由 TipTap 层拦截；右键菜单、页眉页脚双击、浮动图片编辑等宿主交互通道同步锁定（shell `readOnly` prop 贯通）。
+- 内容始终是内存版本（不再有"预览=磁盘版本"的对照语义）；撤销栈/光标跨模式保留；未保存标记在预览态同样显示（保存状态 chip 纳入 dirty 态）。
+- 自定义 header 删除，ribbon 即页面顶部；预览/编辑 pills 与保存状态 chip 经 shell `trailingActions` 插在 ribbon 标签行右侧；「发送到 AI」浮于画布右下（`.docx-ai-fab`，bottom 42px 避让状态栏视图按钮区）。
+- 加密文档 fallback 改为居中提示页（编辑器不挂载，预览也不可用——内容本就无法解析）。
+- `Ctrl+S`/离开守卫/保存链不再有 editorMounted 门槛（编辑器常驻）；冲突裁决「重载磁盘版」以新字节整体重挂载编辑器（remountSerial key）。
+
+**重叠入口清理（postprocess 45）**：ribbon 右上角「编辑▾」三态 docMode 下拉与预览/编辑 pills 功能重叠（其 viewing 档即只读切换，editing/reviewing 是修订开关——审阅 tab 的修订按钮仍在），且其 viewing 触达的 readMode 会改变页面渲染形态（隐藏页边距与编辑痕迹），与统一表面语义冲突——整链删除；同理删除视图 tab 与状态栏的「阅读模式」按钮。开始 tab 首位「转换」组与文件菜单的导出项逐项相同（上游同一 convertItems 节点渲染两处）——删除 home 组，文件菜单的 保存/打印/四项导出 入口保留。模式切换因此收敛为预览/编辑 pills 单一控制点。
+
+## 7. 验证基线
 
 - `tsc vendor-docs/web/node` 三侧零错误；`pnpm run lint` 零 error（13 个 warning 均为迁移前遗留）；`pnpm run build` 通过（含混淆）
 - CDP 真实运行：编辑器挂载（Ribbon 10 tab/分页/状态栏）、键入+Ctrl+S 磁盘字节验证、拼写全链路、IPC 探针（printPdfBuffer 真实 PDF 字节/8 台打印机/合并输出校验/剪贴板双格式）
 - 独立 worker 验收报告：`scratch/spec-audit-report2.md` + `scratch/cdp-accept-report2.md`（首轮发现 4 项必修：打印桥 `listPrinters` 命名缺口、加密文档静默链、redact 误导入口、`openLinkSource` 桥缺失，全部已修复并 CDP 复测通过；另有视图 tab 多窗口死按钮清理、提取脚本硬编码路径改相对定位）
+- 第二阶段改造验证：CDP 实测统一 UI（ribbon 9 tab 无邮件/预览只读置灰/键入拦截/编辑-保存字节验证/撤销跨模式/加密 fallback/守卫三态）；独立 worker 双路验收报告 `scratch/spec-audit-unified.md` + `scratch/cdp-accept-unified.md`
