@@ -2,6 +2,43 @@
 
 ## 2026-11-30
 
+### 13:19 | Codex
+
+- done: 安装包体积优化：141MB->135.8MB——hyphen/nspell/rehype-raw/@tiptap/extensions 四个渲染层误置包从 dependencies 移到 devDependencies（main/preload 零引用实证，vite 打包 devDependencies 会内联进 bundle）；electron-builder files 排除 pi-coding-agent/docs（2.9MB 纯文档）+openai/anthropic/temml 的 src 源副本（7.2MB，dist 中 src 引用仅为注释 URL）+node-pty win-arm64 产物（项目仅分发 x64）；compression 拉满 maximum
+- modified:
+  - `package.json`
+  - `electron-builder.yml`
+  - `pnpm-lock.yaml`
+- lesson: electron-vite externalizeDeps 默认只外置 dependencies：渲染层专用依赖放在 dependencies 会让其 node_modules 原件原封进入 asar（渲染层 bundle 里还有一份内联副本=双重打包）；审计依赖分层要用字符串精确匹配 import 语句，子串匹配会被 XML 属性词汇（如 w:lang 的 hyphen 断字属性）骗过
+
+### 13:15 | Codex
+
+- done: 修复 openFile 竞态防护缺口（A线程遗留项的附带发现）：readFile 落定后与 catch 分支各加一处 workspacePath 再校验，工作区在途切换时丢弃读结果返回 false，对齐 reconcileActiveFileWithTree:1098 的同款守卫语义。隔离实例实证：legacy/自由面板全场景回归（同名/异名/竞态/恢复流/源码模式）全绿无回归；lint+tsc+build 全过。守卫的丢弃路径无法实证触发——深挖确认本地无法构造竞态窗口：contextBridge 冻结 API 对象（只读不可配置，monkeypatch 静默无效）；300MB 文件 readFile 45ms 落定（oversized 文件不载正文）；30MB 脏文件 saveActiveFile 因 oversized 拒写 14ms 返回。竞态在现实中由网络盘/慢盘/标注落盘耗时触发
+- added:
+  - `scripts/dev-checks/repro-editor-stale-free.mjs scripts/dev-checks/probe-t5-inflight-race.mjs scripts/dev-checks/probe-t6-source-mode.mjs`
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+- lesson(promoted): 验证竞态守卫类改动时先确认攻击面可控：contextBridge exposeInMainWorld 的对象是深拷贝且冻结，渲染层 monkeypatch window.api.* 静默无效（赋值不报错但 installed=false）；Electron IPC 传 300MB 文本仅 45ms，无法用文件大小在本地构造慢 IPC 竞态窗口——这类守卫只能逻辑验证+回归验证，行为实证需要慢盘/网络盘环境
+- unresolved: openFile 守卫丢弃路径（readFile 在工作区提交后落定）未经行为实证，仅逻辑验证+全场景回归；如需端到端证实需网络盘/慢盘环境
+
+### 13:09 | Codex
+
+- done: Skill 引导页加入复制安装命令/打开 Skill 目录双按钮：特性 chips 上移并入插图区腾出空间，复制按钮带已复制反馈态（变绿 2.2s），两个按钮点击均视为用户介入锁定自动轮播；修复菜单裁切与终端文本溢出
+- added:
+  - `docs/prototypes/onboarding-modal-06-skill-dark.png`
+- modified:
+  - `docs/prototypes/onboarding-modal.html`
+  - `docs/prototypes/onboarding-modal-03-skill.png`
+
+### 12:54 | Codex
+
+- done: 排查A线程报告的『切换工作区后编辑器不重导入』：隔离实例(probe)CDP实证 6 场景全部通过（legacy/自由面板×同名文件/异名文件/无await竞态/30ms竞态/标签恢复流/源码模式/在途openFile倒序竞态），编辑器内容与 store 始终一致，当前代码无法复现；判定为并发工作线 HMR 期的幻影模块态（store分裂/闭包跨代际，本仓已两次实证该机制），非真实缺陷。附带发现一个真实小缺口未修：openFile 入口捕获 workspacePath 后全程无再校验（reconcile 链路有同款守卫但它没有），保存慢/文件大时在途 openFile 会把旧工作区数据写入新工作区状态——后果是语义错误的自洽状态，不是报告的失配症状
+- context: 另一工作线在脚注修复期间发现工作台切换工作区后编辑器停留旧文档，记入遗留项请求排查
+- decision: 隔离实例 dev:instance probe(端口9636)+临时双工作区实证，避免触碰用户正在运行的两个 dev 实例；探针脚本保留在 scripts/dev-checks/ 供后续复用
+- added:
+  - `scripts/dev-checks/repro-editor-stale-on-switch.mjs scripts/dev-checks/repro-editor-stale-free.mjs scripts/dev-checks/probe-t5-inflight-race.mjs scripts/dev-checks/probe-t6-source-mode.mjs`
+- unresolved: openFile 竞态防护缺口（workspacePath 再校验）未修，属低频语义级问题；若用户日后在稳定环境再遇编辑器失配，可用 scripts/dev-checks/repro-editor-stale-on-switch.mjs 复验
+
 ### 12:49 | Codex
 
 - done: 评估并撰写 MultiChat→MultiDeck 品牌更名实施方案：OTA兼容性分析（手写轮询+手动下载，与包名无关）、appId冻结决策依据（注册表实测升级检测键）、数据目录rename迁移设计、CLI/skill/NSIS全链路改造清单与发布验收门禁
