@@ -4004,11 +4004,12 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('workbench:save-image', async (_event, payload: { workspaceRoot: string; documentRelativePath: string; dataUrl?: string; base64?: string; fileName?: string }) => {
+    ipcMain.handle('workbench:save-image', async (_event, payload: { workspaceRoot: string; documentRelativePath: string; dataUrl?: string; base64?: string; sourceUrl?: string; fileName?: string }) => {
         try {
             const data = await workbenchSaveImage(payload.workspaceRoot, payload.documentRelativePath, {
                 dataUrl: payload.dataUrl,
                 base64: payload.base64,
+                sourceUrl: payload.sourceUrl,
                 fileName: payload.fileName
             })
             return { success: true, data }

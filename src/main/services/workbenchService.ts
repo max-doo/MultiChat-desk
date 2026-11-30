@@ -2309,14 +2309,14 @@ export async function deleteNode(workspaceRoot: string, relativePath: string): P
 
 /**
  * 将图片数据（base64 PNG/JPEG 等）写入工作区 assets 目录
- * - 渲染层传入 dataUrl 或 base64 字符串
+ * - 渲染层传入 dataUrl / base64 字符串，或 sourceUrl（http(s) 远程图片，主进程代为拉取）
  * - 自动按文档相对路径归档到 文档同级/assets/<文档名>/ 下
  * - 返回可插入 Markdown 的相对路径与缩略图 dataUrl（用于编辑器内预览）
  */
 export async function saveImage(
   workspaceRoot: string,
   documentRelativePath: string,
-  payload: { dataUrl?: string; base64?: string; fileName?: string }
+  payload: { dataUrl?: string; base64?: string; sourceUrl?: string; fileName?: string }
 ): Promise<{ relativePath: string; thumbnailDataUrl: string }> {
   const safeDocPath = await assertSafePath(workspaceRoot, documentRelativePath)
   const docDir = path.dirname(safeDocPath)
@@ -2327,7 +2327,40 @@ export async function saveImage(
 
   let buffer: Buffer
   let ext = '.png'
-  if (payload.dataUrl) {
+  let sourceUrlName = ''
+  if (payload.sourceUrl) {
+    let parsed: URL
+    try {
+      parsed = new URL(payload.sourceUrl)
+    } catch {
+      throw new Error('非法的图片地址')
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('仅支持 http(s) 图片地址')
+    let response: Response
+    try {
+      response = await fetch(payload.sourceUrl, { signal: AbortSignal.timeout(30_000) })
+    } catch {
+      throw new Error('图片下载失败，请检查网络')
+    }
+    if (!response.ok) throw new Error(`图片下载失败: ${response.status}`)
+    buffer = Buffer.from(await response.arrayBuffer())
+    const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+    const mimeSubtype = contentType.startsWith('image/') ? contentType.slice('image/'.length) : ''
+    const mimeToExt: Record<string, string> = {
+      'png': '.png', 'jpeg': '.jpg', 'jpg': '.jpg', 'gif': '.gif',
+      'webp': '.webp', 'svg+xml': '.svg', 'x-icon': '.ico', 'bmp': '.bmp',
+      'avif': '.avif', 'tiff': '.tiff', 'tif': '.tif'
+    }
+    let base = ''
+    try {
+      base = decodeURIComponent(path.posix.basename(parsed.pathname) || '')
+    } catch {
+      base = path.posix.basename(parsed.pathname) || ''
+    }
+    const baseExt = path.extname(base).toLowerCase()
+    ext = mimeToExt[mimeSubtype] || (/^\.(png|jpe?g|gif|webp|svg|bmp|avif|ico|tiff?)$/.test(baseExt) ? baseExt : '.png')
+    sourceUrlName = base.replace(/\.[a-z0-9]+$/i, '')
+  } else if (payload.dataUrl) {
     const m = payload.dataUrl.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/)
     if (!m) throw new Error('非法的图片 dataUrl')
     const mime = m[1].toLowerCase()
@@ -2346,7 +2379,7 @@ export async function saveImage(
   if (!buffer.length) throw new Error('图片数据为空')
   if (buffer.length > 50 * 1024 * 1024) throw new Error('图片超过 50MB 上限')
 
-  const rawName = payload.fileName?.trim()
+  const rawName = payload.fileName?.trim() || sourceUrlName
   const isGenericPasteName = !rawName || /^(image|pasted|clipboard|unnamed)(\.|$)/i.test(rawName)
   const baseName = isGenericPasteName
     ? formatPastedImageName()

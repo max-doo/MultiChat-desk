@@ -132,13 +132,12 @@ export function MarkdownImageInteractions(): JSX.Element | null {
     setMenu(null)
   }, [activeFilePath, closeLightbox])
 
-  const removeImageBlock = useCallback(
-    (target: ImageTarget) => {
-      if (!target.blockId) return
+  const findImageBlock = useCallback(
+    (blockId: string): unknown | null => {
       const findById = (blocks: readonly unknown[]): unknown | null => {
         for (const raw of blocks) {
           const block = raw as { id: string; children?: unknown[] }
-          if (block.id === target.blockId) return block
+          if (block.id === blockId) return block
           if (Array.isArray(block.children)) {
             const hit = findById(block.children)
             if (hit) return hit
@@ -146,12 +145,72 @@ export function MarkdownImageInteractions(): JSX.Element | null {
         }
         return null
       }
-      const block = findById(editor.document as unknown as readonly unknown[])
+      return findById(editor.document as unknown as readonly unknown[])
+    },
+    [editor]
+  )
+
+  const removeImageBlock = useCallback(
+    (target: ImageTarget) => {
+      if (!target.blockId) return
+      const block = findImageBlock(target.blockId)
       if (block) {
         editor.removeBlocks([block as never])
       }
     },
-    [editor]
+    [editor, findImageBlock]
+  )
+
+  const [savingKey, setSavingKey] = useState<string | null>(null)
+  const [saveErrorKey, setSaveErrorKey] = useState<string | null>(null)
+  const saveErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const markSaveError = useCallback((key: string) => {
+    if (saveErrorTimerRef.current) clearTimeout(saveErrorTimerRef.current)
+    setSaveErrorKey(key)
+    saveErrorTimerRef.current = setTimeout(() => {
+      setSaveErrorKey(null)
+      saveErrorTimerRef.current = null
+    }, 2400)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (saveErrorTimerRef.current) clearTimeout(saveErrorTimerRef.current)
+    }
+  }, [])
+
+  // 远程图片一键落盘：主进程拉取写入 文档同级/assets/<文档名>/，
+  // 成功后把块引用改写为相对路径，文档随即可离线、随工作区迁移。
+  const saveRemoteToAssets = useCallback(
+    async (target: ImageTarget) => {
+      const key = target.blockId || target.src
+      if (!workspacePath || !activeFilePath) return
+      if (classifyImageSource(target.src) !== 'remote') return
+      setSavingKey(key)
+      try {
+        const res = await window.api.workbench.saveImage(workspacePath, activeFilePath, {
+          sourceUrl: target.src,
+          fileName: target.alt || undefined
+        })
+        if (!res.success || !res.data) {
+          console.warn('[Image] 远程图片保存失败:', res.error)
+          markSaveError(key)
+          return
+        }
+        const block = target.blockId ? findImageBlock(target.blockId) : null
+        if (block) {
+          editor.updateBlock(block as never, { props: { src: res.data.relativePath } } as never)
+        }
+        void useWorkbenchStore.getState().loadFileTree()
+      } catch (error) {
+        console.warn('[Image] 远程图片保存失败:', error)
+        markSaveError(key)
+      } finally {
+        setSavingKey((current) => (current === key ? null : current))
+      }
+    },
+    [workspacePath, activeFilePath, editor, findImageBlock, markSaveError]
   )
 
   const openExternal = useCallback(
@@ -424,6 +483,29 @@ export function MarkdownImageInteractions(): JSX.Element | null {
                 <AppIcon name="open_in_new" size={14} />
               </button>
             )}
+            {classifyImageSource(hover.target.src) === 'remote' &&
+              (() => {
+                const key = hover.target.blockId || hover.target.src
+                const saving = savingKey === key
+                const errored = saveErrorKey === key
+                return (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      void saveRemoteToAssets(hover.target)
+                    }}
+                    className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${
+                      errored ? 'text-red-300' : 'hover:bg-white/20'
+                    } ${saving ? 'opacity-70 cursor-wait' : ''}`}
+                    title={errored ? '保存失败，请稍后重试' : '保存到本地资产'}
+                    aria-label="保存到本地资产"
+                  >
+                    <AppIcon name={saving ? 'progress_activity' : errored ? 'error' : 'download'} size={14} className={saving ? 'animate-spin' : ''} />
+                  </button>
+                )
+              })()}
             <span className="px-1 font-mono text-caption max-w-[200px] truncate" title={hover.target.src}>
               {hoverLabel}
             </span>
@@ -467,6 +549,21 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               >
                 <AppIcon name="open_in_new" size={16} className="shrink-0 text-text-secondary" />
                 {menuSourceKind === 'remote' ? '在浏览器中打开' : '在系统程序中打开'}
+              </button>
+            )}
+            {menuSourceKind === 'remote' && (
+              <button
+                type="button"
+                role="menuitem"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                onClick={() => {
+                  const target = menuTarget
+                  setMenu(null)
+                  void saveRemoteToAssets(target)
+                }}
+              >
+                <AppIcon name="download" size={16} className="shrink-0 text-text-secondary" />
+                保存到本地资产
               </button>
             )}
             {menuSourceKind === 'local' && menuResolvedLocal && (
