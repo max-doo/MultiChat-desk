@@ -19,7 +19,8 @@ import type {
   OfficeXlsxWorkerResponse,
   XlsxMergeRange,
   XlsxStructurePerms,
-  XlsxTypedCellMeta
+  XlsxTypedCellMeta,
+  XlsxStyleDelta
 } from '../../workers/officeXlsx.worker'
 import type { StructuralOp } from '../../../../main/vendor/genoffice/xlsx-gateway/src/gateway/xlsx-structure'
 import { AppIcon } from '../icons/AppIcon'
@@ -141,6 +142,22 @@ class XlsxEditWorkerClient {
     return this.next({ type: 'sheetStructure', sheetIndex })
   }
 
+  applyStyle(
+    sheetIndex: number,
+    range: { startRow: number; endRow: number; startColumn: number; endColumn: number },
+    style: XlsxStyleDelta
+  ): Promise<OfficeXlsxWorkerResponse> {
+    return this.next({ type: 'applyStyle', sheetIndex, range, style })
+  }
+
+  undo(): Promise<OfficeXlsxWorkerResponse> {
+    return this.next({ type: 'undo' })
+  }
+
+  redo(): Promise<OfficeXlsxWorkerResponse> {
+    return this.next({ type: 'redo' })
+  }
+
   editCount(): Promise<OfficeXlsxWorkerResponse> {
     return this.next({ type: 'editCount' })
   }
@@ -197,6 +214,11 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
   const [remountSerial, setRemountSerial] = useState(0)
   // 结构操作/批量写入后的重取触发器（epoch 重建后行列坐标整体失效，必须全量重取）
   const [refreshSerial, setRefreshSerial] = useState(0)
+  // 撤销/重做按钮态（worker 最近响应驱动；初始无历史）
+  const [canUndo, setCanUndo] = useState(false)
+  const [canRedo, setCanRedo] = useState(false)
+  // 撤销/重做后的选区复位键（并入 DataTable resetKey——恢复后坐标系可能本质不同）
+  const [gridResetSerial, setGridResetSerial] = useState(0)
   // 批量写入结果计数反馈（瞬时 pill，自动消隐）
   const [batchNotice, setBatchNotice] = useState<string | null>(null)
   const batchNoticeTimerRef = useRef<number | null>(null)
@@ -256,6 +278,9 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
     setEditCount(0)
     editCountRef.current = 0
     setSaveState('idle')
+    setCanUndo(false)
+    setCanRedo(false)
+    setGridResetSerial(0)
 
     const client = new XlsxEditWorkerClient()
     clientRef.current = client
@@ -386,6 +411,8 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
       const response = await client.applyEdit(activeSheet, r, c, text)
       if (response.type === 'applyEdit' && response.ok) {
         reportEditCount(response.editCount)
+        setCanUndo(response.canUndo)
+        setCanRedo(response.canRedo)
         // 复制通道（评审 I6）读 cellMeta.v：单格编辑不走全量重取，meta 必须同步，
         // 否则用户看到新值复制出编辑前旧值（规格审计 P1 / 实机 D1）。worker 在
         // applyEdit 响应里携带推断终值（与 typedSheet pending 叠加完全同源），
@@ -469,6 +496,8 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
       if (response.type === 'applyStructural' && response.ok) {
         // 结构脏本身即未保存内容（editCount 语义是"值编辑数 + 结构脏标记"）
         reportEditCount(Math.max(editCountRef.current, 1))
+        setCanUndo(response.canUndo)
+        setCanRedo(response.canRedo)
         setRefreshSerial((n) => n + 1)
         return { ok: true }
       }
@@ -489,6 +518,8 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
       const response = await client.applyBatchEdits(activeSheet, edits)
       if (response.type === 'applyBatchEdits' && response.ok) {
         reportEditCount(response.editCount)
+        setCanUndo(response.canUndo)
+        setCanRedo(response.canRedo)
         if (response.applied > 0) {
           let notice = `已写入 ${response.applied} 格`
           if (response.skipped > 0) {
@@ -512,6 +543,72 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
     [activeSheet, reportEditCount, showBatchNotice]
   )
 
+  // —— 样式编辑（v3）：纯记账无装配。含 numFmt 时显示串变化需全量重取（与批量写入同路）；
+  //  纯字体类只重取 typedSheet（meta 增量同步行内样式，网格不重挂避免闪烁） ——
+  const handleApplyStyle = useCallback(
+    async (style: XlsxStyleDelta): Promise<{ ok: boolean; error?: string }> => {
+      const client = clientRef.current
+      const selection = gridSelectionRef.current
+      if (!client || !selection?.hasSelection) return { ok: false, error: '没有选区' }
+      const range = {
+        startRow: selection.rowSpan.start,
+        endRow: selection.rowSpan.end,
+        startColumn: selection.colSpan.start,
+        endColumn: selection.colSpan.end
+      }
+      const response = await client.applyStyle(activeSheet, range, style)
+      if (response.type === 'applyStyle' && response.ok) {
+        reportEditCount(response.editCount)
+        setCanUndo(response.canUndo)
+        setCanRedo(response.canRedo)
+        if (style.numberFormat !== undefined) {
+          setRefreshSerial((n) => n + 1)
+        } else {
+          const typedAfter = await client.typedSheet(activeSheet)
+          if (typedAfter.type === 'typedSheet' && typedAfter.ok) {
+            setCellMeta(typedAfter.cells)
+            setStructurePerms(typedAfter.structurePerms)
+          }
+        }
+        return { ok: true }
+      }
+      const error = response.type === 'applyStyle' && !response.ok ? response.error : '样式设置失败'
+      showBatchNotice(error)
+      return { ok: false, error }
+    },
+    [activeSheet, reportEditCount, showBatchNotice]
+  )
+
+  // —— 撤销/重做（v3 §3）：全量重取 + 选区复位（恢复后坐标系可能本质不同） ——
+  const handleUndoRedo = useCallback(
+    async (direction: 'undo' | 'redo'): Promise<{ ok: boolean }> => {
+      const client = clientRef.current
+      if (!client) return { ok: false }
+      const response = direction === 'undo' ? await client.undo() : await client.redo()
+      if (response.type === direction && response.ok) {
+        reportEditCount(response.editCount)
+        setCanUndo(response.canUndo)
+        setCanRedo(response.canRedo)
+        setRefreshSerial((n) => n + 1)
+        setGridResetSerial((n) => n + 1)
+        return { ok: true }
+      }
+      // 失败反馈（规格 §5.3）：按钮置灰管不住键盘通道，历史为空时给用户明确响应
+      const error =
+        response.type === direction && !response.ok
+          ? response.error
+          : direction === 'undo'
+            ? '没有可撤销的操作'
+            : '没有可重做的操作'
+      showBatchNotice(error)
+      return { ok: false }
+    },
+    [reportEditCount, showBatchNotice]
+  )
+
+  const handleUndo = useCallback(async (): Promise<{ ok: boolean }> => handleUndoRedo('undo'), [handleUndoRedo])
+  const handleRedo = useCallback(async (): Promise<{ ok: boolean }> => handleUndoRedo('redo'), [handleUndoRedo])
+
   // —— 保存链：worker 装配验证 → officeedit:write（baseMtime 冲突检测） ——
   const doSave = useCallback(
     async (force: boolean): Promise<{ saved: boolean; reason?: 'conflict' | 'error'; conflict?: { diskMtime: number; diskSize: number } }> => {
@@ -524,7 +621,9 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
       if (saveResponse.noop) {
         // 空编辑：无写入（mtime 不变），直接按已保存处理
         reportEditCount(0)
-        void client.discardEdits()
+        // 不可调用 discardEdits（规格审计 P0-1）：noop 路径本就无 pending 可清，
+        // 而 v3 的 discard 会清空撤销日志——重复 Ctrl+S 的肌肉记忆会把
+        // 跨保存点保留的撤销栈静默抹掉（规格 §3.3：撤销可穿越保存点）。
         return { saved: true }
       }
       const writeResult = await window.api.officeEditWrite({
@@ -687,6 +786,10 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
     wbStoreApi.setState({ saveStatus: 'saved' })
   }, [wbStoreApi])
 
+  // —— 编辑准入判定（前置到效果注册之前：键盘守卫等 effect 依赖此值） ——
+  const canEdit = !activeFileReadOnly && !(opened?.encrypted ?? false) && probe?.editable === true
+  const editEnabled = viewMode === 'edit' && canEdit
+
   // —— Ctrl+S ——
   useEffect(() => {
     if (!props.isActive) return
@@ -700,8 +803,31 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [props.isActive, wbStoreApi])
 
+  // —— Ctrl+Z/Y 撤销重做（v3，规格审计 P1-2）：文档级 window 监听 + isActive/editEnabled
+  //  双闸门——DataTable document 级监听在多 xlsx 标签并存时会跨文档同时触发撤销。
+  //  输入框/可编辑区内按键走浏览器原生文本撤销，不外溢到网格历史 ——
+  useEffect(() => {
+    if (!props.isActive || !editEnabled) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey)) return
+      const key = event.key.toLowerCase()
+      if (key !== 'z' && key !== 'y') return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return
+      event.preventDefault()
+      if (key === 'z' && event.shiftKey) {
+        void handleRedo()
+      } else if (key === 'z') {
+        void handleUndo()
+      } else {
+        void handleRedo()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [props.isActive, editEnabled, handleUndo, handleRedo])
+
   // —— 预览/编辑切换 ——
-  const canEdit = !activeFileReadOnly && !(opened?.encrypted ?? false) && probe?.editable === true
   const switcher = (
     <div className="flex items-center gap-1 mr-2 select-none">
       {(saveState !== 'idle' || editCount > 0) && (
@@ -764,8 +890,6 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
     </div>
   )
 
-  const editEnabled = viewMode === 'edit' && canEdit
-
   return (
     <div className="flex-1 h-full flex flex-col overflow-hidden bg-slate-100 dark:bg-gray-900 select-text">
       <PreviewHeader
@@ -812,6 +936,12 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
           dirty={editCount > 0}
           saving={saveState === 'saving'}
           gridRef={gridRef}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onApplyStyle={handleApplyStyle}
+          cellMeta={cellMeta}
         />
       )}
 
@@ -870,7 +1000,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
             rows={sheetData.rows}
             colCount={sheetData.colCount}
             merges={sheetData.merges}
-            resetKey={activeSheet}
+            resetKey={`${activeSheet}:${gridResetSerial}`}
             onSelectionInfoChange={handleSelectionInfoChange}
             editing={
               editEnabled

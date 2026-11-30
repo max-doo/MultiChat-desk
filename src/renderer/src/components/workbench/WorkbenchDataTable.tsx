@@ -91,7 +91,27 @@ export interface WorkbenchDataTableProps {
    */
   editing?: {
     /** 类型化元数据（"r:c" → meta）：锁定/公式/日期判定与编辑初始值 */
-    cellMeta?: Record<string, { v?: string | number | boolean; f?: boolean; err?: boolean; locked?: boolean; covered?: boolean; date?: boolean }>
+    cellMeta?: Record<
+      string,
+      {
+        v?: string | number | boolean
+        f?: boolean
+        err?: boolean
+        locked?: boolean
+        covered?: boolean
+        date?: boolean
+        /** v3 样式回显（worker typedSheet 叠加终态）：网格行内反射 */
+        style?: {
+          bold?: boolean
+          italic?: boolean
+          underline?: boolean
+          fontSize?: number
+          fontColor?: string
+          fillColor?: string
+          formatCode?: string
+        }
+      }
+    >
     /** 提交编辑：返回 null 表示被拒绝（锁定），否则为最新显示串 */
     onCommit: (r: number, c: number, text: string) => Promise<{ display: string } | null>
     /** 编辑落账后更新本地 rows（容器注入，保证数据模型一致性） */
@@ -114,6 +134,50 @@ export interface WorkbenchDataTableProps {
 
 function editingCellKey(r: number, c: number): string {
   return `${r}:${c}`
+}
+
+/** v3 样式回显 → 单元格行内样式：pt 近似 px 换算（Excel 11pt ≈ 网格 14-15px 体感），
+ *  不做 DPI 精确换算（预览近似已够用，落盘真值在文件里） */
+function cellInlineStyleOf(
+  style:
+    | {
+        bold?: boolean
+        italic?: boolean
+        underline?: boolean
+        fontSize?: number
+        fontColor?: string
+        fillColor?: string
+      }
+    | undefined
+): React.CSSProperties | undefined {
+  if (!style) return undefined
+  const out: React.CSSProperties = {}
+  let has = false
+  if (style.bold) {
+    out.fontWeight = 600
+    has = true
+  }
+  if (style.italic) {
+    out.fontStyle = 'italic'
+    has = true
+  }
+  if (style.underline) {
+    out.textDecoration = 'underline'
+    has = true
+  }
+  if (style.fontSize !== undefined) {
+    out.fontSize = `${Math.max(9, Math.round(style.fontSize * 1.33))}px`
+    has = true
+  }
+  if (style.fontColor !== undefined) {
+    out.color = style.fontColor
+    has = true
+  }
+  if (style.fillColor !== undefined) {
+    out.backgroundColor = style.fillColor
+    has = true
+  }
+  return has ? out : undefined
 }
 
 interface SelState {
@@ -1361,17 +1425,28 @@ function WorkbenchDataTable(props, ref): JSX.Element {
     'border border-black/10 dark:border-white/10 px-1 py-1 text-label text-center text-text-secondary font-normal select-none cursor-cell relative'
 
   const dataCellProps = useCallback(
-    (r: number, c: number): { rc: string; className: string; boxShadow?: string } => {
+    (r: number, c: number): { rc: string; className: string; boxShadow?: string; inline?: React.CSSProperties } => {
       const selected = inSelection(r, c)
       const anchor = isAnchorCell(r, c)
       const shadow = anchor ? 'inset 0 0 0 2px #107c41' : frameShadow(r, c)
       const locked = editing ? isCellLocked(r, c) : false
+      const inline = editing?.cellMeta ? cellInlineStyleOf(editing.cellMeta[`${r}:${c}`]?.style) : undefined
+      // 选区高亮优先于填充色（Excel 同样以选区渲染盖住填充），文字色/字重等保留
+      if (selected && inline && inline.backgroundColor !== undefined) {
+        delete inline.backgroundColor
+      }
+      // 锁定格灰显优先于字体色（规格审计 P2-4）：inline color 会盖掉 text-black/35
+      // 让锁定视觉提示失效；填充色保留（锁定语义在文字维度）
+      if (locked && inline && inline.color !== undefined) {
+        delete inline.color
+      }
       return {
         rc: `${r}:${c}`,
         className: `${cellBaseClass} ${
           selected && !anchor ? 'bg-[#e9e9e9] dark:bg-white/[0.14]' : 'bg-white dark:bg-gray-900'
         }${locked ? ' text-black/35 dark:text-white/35' : ''}`,
-        boxShadow: shadow || undefined
+        boxShadow: shadow || undefined,
+        inline
       }
     },
     [inSelection, isAnchorCell, frameShadow, cellBaseClass, editing, isCellLocked]
@@ -1509,7 +1584,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
                     key={c}
                     data-rc={cellProps.rc}
                     className={`${cellProps.className} relative`}
-                    style={{ width: columnWidths[c], boxShadow: cellProps.boxShadow }}
+                    style={{ width: columnWidths[c], boxShadow: cellProps.boxShadow, ...cellProps.inline }}
                     title={needsTitle(row[c] ?? '') ? row[c] : undefined}
                   >
                     {row[c] ?? ''}
@@ -1567,7 +1642,11 @@ function WorkbenchDataTable(props, ref): JSX.Element {
                         colSpan={span?.colSpan}
                         rowSpan={span?.rowSpan}
                         className={`${cellProps.className} relative`}
-                        style={cellProps.boxShadow ? { boxShadow: cellProps.boxShadow } : undefined}
+                        style={
+                          cellProps.boxShadow || cellProps.inline
+                            ? { boxShadow: cellProps.boxShadow, ...cellProps.inline }
+                            : undefined
+                        }
                         title={needsTitle(text) ? text : undefined}
                       >
                         {text}
