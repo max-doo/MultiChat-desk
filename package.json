@@ -33,6 +33,7 @@
     ]
   },
   "dependencies": {
+    "@earendil-works/pi-ai": "1.6.0",
     "@earendil-works/pi-coding-agent": "^1.6.0",
     "@mlightcad/emf-converter": "1.16.5",
     "defuddle": "^0.19.13",
