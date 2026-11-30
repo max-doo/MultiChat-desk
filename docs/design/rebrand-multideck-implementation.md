@@ -1,0 +1,172 @@
+> Created: 2026-11-30 12:45 (+08:00)
+
+# MultiChat → MultiDeck 品牌更名实施方案
+
+## 1. 背景与决策基线
+
+产品从 MultiChat 更名为 MultiDeck。本文档覆盖代码、打包、数据迁移与发布全链路；docs/ 下的历史设计稿、归档文档与 SESSION_LOG/CHANGELOG 的既有记录不改名。
+
+已确认的四个决策：
+
+1. **GitHub 仓库不改名**（`max-doo/MultiChat-desk` 保持）。OTA 检测链路零风险，老版本永远能发现新版本。
+2. **`appId` 冻结为 `com.multichat.app`，永久不动**。它是 electron-builder 升级检测的卸载注册表键（`HKLM/HKCU ...\Uninstall\150ef91d-2e36-5271-b3c1-8cfbdc80ffa3` = UUID v5 派生）与 macOS bundleId、Windows AppUserModelID 的来源，用户基本不可见。改动它会导致升级用户双版本并存、数据分裂，且需要在 NSIS 里手写高风险的老版本清理逻辑，收益仅为内部洁癖。
+3. **CLI 命令只留新名 `multideck`，不做 `multichat` 兼容 shim**。已复制到用户各项目里的旧 skill 副本中的 `multichat` 调用会失败，缓解靠 SKILL.md 内的迁移提示 + 应用内一键重装入口（见 §8）。
+4. **Agent skill 目录改名 `multideck-cli`**，与 `multichat-cli` 切割。
+
+## 2. 机制事实（实施前必读，均经代码/本机实证）
+
+- OTA 是纯轮询 + 手动下载：`src/main/updater/checker.ts` 只比较 GitHub release tag 版本号并打开 release 页面，**不下载包、不读 latest.yml、不看 artifact 文件名**。安装包命名完全自由。
+- NSIS 升级检测 = 按 appId 派生的卸载键是否已存在。存在 → 静默跑老卸载器再装。appId 冻结后此链路原样工作，包括老卸载器移除旧 `$INSTDIR\cli` PATH、新安装器补新 PATH。
+- 卸载注册表键本机实测：`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\150ef91d-2e36-5271-b3c1-8cfbdc80ffa3`（`UninstallString` 带 `/allusers`，即真实用户中每机器形态也存在，PATH 处理需兼容）。
+- 打包态 userData 根目录名 = productName（`%APPDATA%\MultiChat`）；开发态 = package.json `name`（`%APPDATA%\multichat`）；另有 `-dev` 后缀与大小写变体在历史上并存（`src/cli/client.ts` 候选列表证实）。便携版数据在 `<解压目录>\resources\data`，不在 `%APPDATA%`。
+- 持久化数据内部标识符（`multichat:workbench_context`、`multichat:fork_origin`、`multichat:user_raw_input` 等 pi-agent custom type，以及 config.json 全部 store key）是**数据格式的一部分，永远不改名**。改名会摧毁存量会话的 rewind/fork。
+- webview 的 User-Agent 由 Chromium 版本拼装（`webviewManager.ts:509`），不含产品名，无需处理。
+- electron-builder 的 `extends` 对数组是覆盖语义：`electron-builder-portable.yml` 的 `extraResources` 必须重复声明父配置条目（既有教训，本次改文件名时不得再踩）。
+- `extraResources` 按文件系统取文件：改名的文件必须确认已 git 跟踪，否则干净克隆打包静默缺文件。
+
+## 3. 数据目录迁移（核心新增模块）
+
+### 3.1 目标与范围
+
+- 安装版升级用户：`%APPDATA%\MultiChat`（及全部历史变体）整体迁移到 `%APPDATA%\MultiDeck`，包含登录态（Cookies/`Partitions/shared`）、config.json、history、notes、mindmaps、Agent 会话、daemon.token、cli.json。
+- 开发态：`%APPDATA%\multichat` → `%APPDATA%\multideck`，同套逻辑。
+- 便携版：**不做迁移**（数据在 resources/data，随解压目录走，无更名问题）。
+- 迁移完成后 `cli.json`/`daemon.token` 由正常启动流程重写，无需特殊处理。
+
+### 3.2 新模块 `src/main/userDataMigration.ts`
+
+导出 `migrateLegacyUserData(): void`，同步执行（`fs` 同步 API），契约：
+
+```
+输入：无（内部从 app.getPath('userData') 推导目标，从平台配置根推导候选源）
+时序约束：必须在 applyInstanceUserDataDir() 与 app.requestSingleInstanceLock() 之前调用
+```
+
+逻辑：
+
+1. 便携模式（`portable.txt` 存在）→ 直接返回。
+2. 目标目录 = `app.getPath('userData')`（此时未被实例重定向，天然跟随新名）。目标已存在 → 返回（迁移已完成或全新安装后运行过）。
+3. 候选源（按优先级排序，取第一个存在的目录）：
+   - Windows：`%APPDATA%`；macOS：`~/Library/Application Support`；Linux：`$XDG_CONFIG_HOME` 或 `~/.config`
+   - 候选名：`MultiChat`、`multichat`、`MultiChat-dev`、`multichat-dev`（大小写敏感文件系统上变体并存过，全部覆盖）
+4. 命中候选 → 首选 `fs.renameSync`（同卷瞬时元数据操作，`Partitions` 几百 MB 也是秒级）。
+5. rename 抛错 → 降级 `fs.cpSync` 递归拷贝，**排除纯缓存目录**（`Cache`、`GPUCache`、`Code Cache`、`Cache*`、`logs`）；拷贝成功后 `fs.rmSync` 删除源；拷贝或删除失败则在目标写 `.migration-incomplete` 标记并保留源目录。
+6. 全程 try/catch 包裹，失败只 `console.warn` 绝不 throw——迁移失败的最坏结果是用户重新登录，不能阻塞启动。
+7. 每次执行结果打一行日志（`[Migration] renamed/copied/skipped/failed: <src> -> <dst>`），便于售后排查。
+
+### 3.3 调用点与顺序（`src/main/index.ts`）
+
+```ts
+applyInstanceUserDataDir()      // dev 实例重定向（生产无操作）
+migrateLegacyUserData()         // 新增：迁移的是 userData 根，instance-* 子目录随树免费带走
+const gotTheLock = app.requestSingleInstanceLock()
+```
+
+顺序约束的理由：实例重定向只影响 dev，迁移目标必须是根目录；单实例锁的互斥键由 userData 派生，必须在迁移确定最终目录后再请求。
+
+### 3.4 已知边界（文档级说明，不做额外工程）
+
+- 极端情况旧版进程残留持锁导致 rename/cp 均失败 → 新版全新启动；`.migration-incomplete` 未写（目标都没建成），下次启动目标仍不存在会重试迁移。可接受。
+- 用户在迁移后又启动老版本（正常升级链路下老版已被卸载，理论上不存在）→ 老版本面对空目录重新初始化。此场景只出现在手工双装，不防御。
+- 降级场景（装回 1.3.5 老版本）：老版本读旧目录已空 → 全新状态。不支持降级数据回迁，release notes 声明。
+
+## 4. CLI 链路改造
+
+### 4.1 命令名与 shim 文件
+
+- `build/cli/multichat.cmd` → 重命名 `multideck.cmd`，内容 `"%~dp0..\MultiChat.exe"` → `"%~dp0..\MultiDeck.exe"`。
+- `build/cli/multichat.sh` → 重命名 `multideck.sh`，Darwin 分支 `"$DIR/MacOS/MultiChat"` → `"$DIR/MacOS/MultiDeck"`。
+- `electron-builder.yml` 的 `win.extraFiles` 与 `mac.extraFiles` 路径同步更新。
+- **不保留 multichat 兼容 shim**（决策 3）。
+
+### 4.2 CLI 客户端与守护进程（必须同版本原子生效）
+
+- `src/cli/index.ts`：`.name('multideck')`、描述文案。
+- `src/cli/commands.ts`：帮助文案；`.multichat` 默认 artifact 目录 → `.multideck`。
+- `src/cli/client.ts`：
+  - 管道名 `\\.\pipe\multichat-daemon` → `multideck-daemon`（POSIX socket 同改）；**必须与 `src/main/instanceContext.ts` 同步改**，两者同包发布、天然同版本，无跨版本兼容需求。
+  - `daemonTokenCandidates` 的 appNames 扩为 `['multideck', 'MultiDeck', 'multichat', 'MultiChat']`——保留旧名的理由：外部 agent 的 CLI 会在新版 App 完成迁移/首次写 token 之前探测，且降级用户仍在旧目录。
+  - 报错文案（"请先启动 MultiChat" 等）改新名。
+- 环境变量统一改前缀 `MULTIDECK_*`（`MULTICHAT_INSTANCE`/`MULTICHAT_DEBUG_PORT`/`MULTICHAT_CLI` → `MULTIDECK_INSTANCE`/`MULTIDECK_DEBUG_PORT`/`MULTIDECK_CLI`），涉及 `instanceContext.ts`、`client.ts`、`dev-instance.mjs`、`instanceId.ts` 注释、`run_task.ps1/sh`。读取侧只认新前缀；**不读旧变量**（决策 3 精神：干净切割，旧 skill 副本整体失效后引导重装）。
+- `src/main/services/agentRuntimeEnv.ts`：`MULTICHAT_AGENT_DIR`/`MULTICHAT_RUNTIME_DIR` → `MULTIDECK_AGENT_DIR`/`MULTIDECK_RUNTIME_DIR`；`AgentSessionService.ts` 注入 shell profile 的函数名 `multichat` → `multideck`（PowerShell/bash 两处），注意检查 skill 文档与 prompt 中对旧函数名的引用。
+
+### 4.3 Agent Skill 目录
+
+- `build/skills/multichat-cli/` → `build/skills/multideck-cli/`（git mv），SKILL.md 的 `name:` 字段同步。
+- SKILL.md 全文改写：`multichat` 命令 → `multideck`；`cli.json` 探测路径改为 `%APPDATA%\MultiDeck\cli.json`（保留旧路径作为 fallback 说明）；进程探测 `Get-Process MultiChat` → `Get-Process MultiDeck`；卸载键反推 `DisplayName -like 'MultiChat*'` → `'MultiDeck*'`；`MULTICHAT_CLI` → `MULTIDECK_CLI`。
+- SKILL.md 顶部新增迁移提示段：旧版复制的 `multichat-cli` skill 与 `multichat` 命令已失效，删除旧目录并重新复制本目录。
+- `src/main/cliIntegration.ts` `getSkillDir()`：`skill/multichat-cli` → `skill/multideck-cli`（打包与 dev 两路径）。
+- 内部 skills（`build/skills/internal/*`）的 package.json 里 multichat 字样的 name/description 字段顺手改，不影响功能。
+
+## 5. 打包与安装链路
+
+### 5.1 配置文件
+
+- `package.json`：`name: multideck`、`description`、`author: MultiDeck`、版本号升 **1.4.0**（品牌变更为里程碑）。`author` 影响 NSIS 注册表 Publisher 展示。
+- `electron-builder.yml`：`productName: MultiDeck`、`nsis.shortcutName: MultiDeck`；`appId` 加注释说明冻结原因（防后人误改）。连锁自动生效项：exe 名 `MultiDeck.exe`、默认安装目录、快捷方式、卸载条目 DisplayName、便携版 zip 文件名。
+- **安装包文件名自由改，与 OTA 无关**（检测只比 release tag）。当前 NSIS 未配置 `artifactName`，走 electron-builder 默认 `${productName} Setup ${version}.${ext}`，productName 改后自动产出 `MultiDeck Setup 1.4.0.exe`；便携版 zip 已是 `${productName}-Portable-${version}.${ext}` 参数化。若想进一步统一为连字符风格（如 `MultiDeck-Setup-1.4.0.exe`，避免空格在脚本/URL 中转义），在 yml 顶层加一行 `artifactName` 即可，无副作用。发布到 GitHub release 的资产名一致性只为用户识别与下载体验，不参与任何检测逻辑。
+- `electron-builder-portable.yml`：注释里的产品名；`extraResources`/`extraFiles` 数组覆盖语义复查（改文件名时逐条核对父配置条目齐全）。
+
+### 5.2 `build/installer.nsh`
+
+- 安装页文案：`multichat` 命令 → `multideck`，产品名文案更新。
+- `StartApp`/`PinToTaskbar` 两处 `$INSTDIR\MultiChat.exe` → `MultiDeck.exe`；pin 脚本内 `MultiChat-taskbar-pin.lnk` 临时文件名 → `MultiDeck-taskbar-pin.lnk`。
+- `customInstall` 的 `InstallLocation` 补写逻辑不变（键由 appId 派生，冻结后不动）。
+- `un.DeleteLocalCache`：`${APP_FILENAME}` 自动跟随 productName 覆盖新目录；**额外补删老 `%APPDATA%\MultiChat` 与 `%APPDATA%\multichat` 的缓存子目录**——迁移采用 rename 后老目录本不应存在，补删只兜底迁移失败/降级残留的死角，代价是四行 RMDir。
+- `customCheckAppRunning` 的 `${APP_EXECUTABLE_FILENAME}`/`${PRODUCT_NAME}` 由 electron-builder 注入自动跟随，无需手改，打包后验证一次实际值。
+
+### 5.3 更新器 `src/main/updater/checker.ts`
+
+- GitHub URL **不动**（决策 1）。
+- `User-Agent: MultiChat-Desk` → `MultiDeck`（cosmetic，GitHub API 不校验 UA 内容只要求非空）。
+
+## 6. UI 与文案层
+
+- `src/renderer/index.html` `<title>` → MultiDeck（决定窗口标题）。
+- `SettingsPage.tsx` 关于区 logo alt 与名称（:931-932）。
+- `cliGuide.ts`、`CliAgentHint.tsx`、`CliIntegrationSection.tsx` 的 CLI 引导文案（命令名、产品名）。
+- 其余 renderer 命中（约 67 处含注释）逐个核查：用户可见字符串改；代码注释顺手；`multiAi*` 等历史 store key 迁移逻辑**不动**（数据格式）。
+- 主进程用户可见字符串：托盘 tooltip、通知标题、`src/main/index.ts` 运行模式日志等，按同样原则过一遍（main 约 127 处命中，多为注释与内部标识）。
+- logo 图标图形本身（`assets/logo.png`/`logo.icns`/`dock-icon.png`）是独立设计任务，本次不换，文档声明。
+
+## 7. 测试与脚本配套
+
+- `scripts/` 下验收脚本（`accept-terminal-packaged.cjs`、`agent-cli-acceptance.mjs`、`probe-*.mjs` 等）中的进程名、exe 路径、管道名、环境变量同步改。这些脚本是打包验收的依赖，不改则验收链路全断。
+- `dev-instance.mjs` 用法提示与 env 传递更新。
+- `AGENTS.md` 同步（它是活跃工程约定不是历史文档）：数据目录名 `multichat`/`multichat-dev` → 新名、CLI 命令名、skill 分层路径、`clean:store` 说明、`MULTICHAT_INSTANCE` → `MULTIDECK_INSTANCE` 等条款。
+- 常青文档（`docs/BUILD_GUIDE.md`、`QUICK_BUILD_REFERENCE.md`、`PORTABLE_BUILD_GUIDE.md`、`USER_GUIDE.md` 等根级指南与 `DOCS_INDEX.md`）按当前有效内容更新产品名/命令名；`agent/`、`workbench/`、`mindmap/`、`archive/` 下历史设计稿不动。
+
+## 8. 发布与回滚
+
+### 8.1 发布检查单
+
+1. `pnpm run lint` → 定向 tsc（node/web 两侧）→ `pnpm run build`。
+2. 真打 NSIS 包 + zip 便携版（`pnpm run build:win:all`）。
+3. **覆盖安装实测（最关键验收）**：
+   - 准备：用 1.3.5 安装包装到自定义目录，启动并登录至少一个平台、产生历史/笔记、勾选 CLI 加 PATH，退出。
+   - 安装 1.4.0 → 断言：老目录文件清空、`应用和功能` 只有一条 MultiDeck、`%APPDATA%\MultiChat` 不存在且 `%APPDATA%\MultiDeck` 数据完整（history/notes/config 内容抽查）、PATH 无 `MultiChat` 残留段且含新 `cli`、首启登录态保留、`multideck daemon status` 通。
+   - 回归：便携版解压启动数据在 resources/data；卸载新版（勾选清缓存）无残留老目录。
+   - 在虚拟机/干净账号做，**不在开发机实测覆盖安装**（保护本机 1.3.5 真实数据）。
+4. OTA 验证：1.3.5 老版本 checker 能看到 1.4.0 release（先在 GitHub 发 prerelease/草稿验证 API 返回）。
+5. 独立 worker 验收：spec 符合性审核 + 真机功能验收两路（按项目惯例）。
+
+### 8.2 已知遗留（release notes 声明）
+
+- 用户手动固定到任务栏的老图标升级后失效，需重新固定（Windows 无 API 清理）。
+- 手工加过 PATH 的用户（未走安装器复选框）会留一段指向已删除旧目录的死 PATH（无害死重）。
+- 旧 skill 副本失效，需按新 SKILL.md 提示重拷。
+- 降级安装老版本不恢复数据。
+
+### 8.3 回滚预案
+
+代码层回滚 = revert 更名 PR。已发布回滚场景复杂（用户数据已迁移到新目录，回滚版读旧目录为空），因此 **1.4.0 发布前的覆盖安装实测是硬性门禁**，实测不过不发布。
+
+## 9. 实施顺序建议
+
+1. 冻结面确认：`appId`、持久化 custom type、store key 三类不改清单入评审。
+2. 迁移模块 + 调用点（独立可验）。
+3. 打包配置 + installer.nsh + CLI 四件套 + skill 目录（一批，编译期互相依赖）。
+4. 环境变量与管道名原子切换（main/cli/scripts 一批）。
+5. UI 文案层清扫。
+6. 文档同步（AGENTS.md、常青指南、DOCS_INDEX）。
+7. 验证链：lint/tsc/build → 打包 → 覆盖安装实测 → 独立 worker 验收。
