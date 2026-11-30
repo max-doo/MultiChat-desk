@@ -2,6 +2,7 @@
 > Revised: 2026-11-28 20:09 (+08:00) — 独立审查第一轮返修：B1 复制语义显式裁决、B2/B3 坐标系与数据源契约重写（fm/body 分离 diff）、B4 排除面补全至六点位（gutter 过滤 + 结构比较）、I1 hook 挂载层级、I2 debounce 统一 700ms、I3 大文档交互、I5 先例计数修正、S1 插件切分（纯展示投影 + 独立审阅交互层）、I7 快捷键裁决、S2 步骤顺序、S4 重复段删除、S5/S6/S7
 > Revised: 2026-11-28 20:27 (+08:00) — 第二轮审查返修：B1' 复制机制终裁（HTML flavor 复活路径经源码证实不成立——同编辑器粘贴优先消费 JSON flavor 原样重建幽灵节点；改为定制 COPY_COMMAND 归一化序列化，三 flavor 一致携带被删文本，text/plain 降级消失）、exportDOM 禁用 strikethrough 语义标签、I1' 信封保真契约（joinMarkdownEnvelope，消亡判定成败关键）、I2' 大文档审阅 pill 挂载源码分支消灭死端、I3' 原文档模块映射表、I4' flushActiveEditorSync 统一入口、I5' diff 模式大文档回落、S1' 重复段清除、S2' 词级校验简化（直接 getTextContent）、S3' fm hunk 面板强制展开、footnotes 交集核实结案
 > Revised: 2026-11-28 20:34 (+08:00) — 第三轮终审放行（可按阶段开工），顺手修掉五项一行级遗留：2.8 符号名勘误、CUT_COMMAND 同挂、归一化变换细节（块级幽灵须 paragraph 包裹）、大文档批量手术写盘通道点破、flush 入口跨功能标注
+> Revised: 2026-11-30 21:45 (+08:00) — v2 内核对齐返修：Markdown 编辑内核已迁移至 TipTap 3 / BlockNote 0.57（ProseMirror）。投影机制从"文档内节点体系"整体改写为"PM Decoration 视图态投影"（3.5 重写）；由此：COPY_COMMAND 归一化复制机制（2.2）整体取消但复制语义反转、写盘防线六点位表（3.5）整体消除、HISTORIC_TAG/选区保持/undo 排除纪律（2.7/2.8）由内核语义结构性豁免、patience 块对齐（3.4）退役为 facade spans 换算、版本对比"复制-粘贴复活"路径断裂需产品层补裁决。基线无关的分层架构（2.3）、坐标系契约（3.6）、操作语义、持久化与 IPC 设计不变。
 
 # Markdown Diff 能力统一实施文档（版本对比 + Agent Diff 批准）
 
@@ -47,20 +48,12 @@
 
 两份原文档在此直接冲突：版本对比文档 2.3 要求"复制-粘贴即复活"（幽灵文字复制粘贴回正文即成为真实内容，这是**唯一**的删除恢复路径）；Agent diff 文档 5.6 的目标行为是"复制内容不含被删文本（拒绝前它不属于文档）"。
 
-**裁决：复制出口归一化——选区中的 diff 节点在复制序列化时还原为普通文本，三个 flavor 一致携带被删文本**。理由与机制：
+**v2 内核裁决（TipTap 迁移后终裁，推翻此前全部 Lexical 复制机制裁决）**：Decoration 投影体系下，**剪贴板序列化从文档模型出发，widget/inline/node decoration 均不进剪贴板**——复制天然不含被删文本，也不需要任何定制 copy/cut 处理器。此前针对 Lexical 文档内节点体系的三轮裁决（COPY_COMMAND/CUT_COMMAND 归一化序列化、三 flavor 拼装、exportDOM 禁用 strikethrough 标签、幽灵节点 exportJSON 禁令、`getTextContent()` 空串契约）**全部作废**——它们处理的问题（文档内装饰节点的剪贴板泄漏）在新架构下不存在。词级校验的提取方式相应改为与 facade 可见文本比对（见 design 文档 5.6）。
 
-- 版本对比的复活路径是唯一性的，没有替代通道，不可牺牲。
-- Agent diff 的"排除删除内容"目标有替代通道满足：拒绝操作本就是一等公民按钮，用户不需要靠"复制出去的就是干净的"来间接获得干净文本。
+由此产生的语义反转与遗留裁决债：
 
-配套机制裁决（已经过两轮事实修正，本轮为终稿）：
-
-- `getTextContent()` 必须保持**文档事实语义**：`DiffDeletionNode`/`DiffGhostBlockNode` 的 `getTextContent()` 返回**空串**——幽灵文本不是文档内容。若返回被删文本，标注锚点偏移、块文本模型、空段落判定等一切 `getTextContent` 消费者都会被幽灵文本污染，爆炸半径远大于复制便利。
-- **HTML flavor 复活路径不成立，已否决**（第二轮审查证实）：Lexical 粘贴管道优先级为 `application/x-lexical-editor` JSON flavor 先于 `text/html`——同编辑器复制-粘贴必然命中 JSON flavor（namespace 匹配），幽灵节点会被 `$generateNodesFromSerializedNodes` **原样重建为野生 decorator 原子岛**，700ms 后投影重算把它当"既有 diff 节点"清掉，用户看到"粘贴闪现即消失"。复活在主场景完全断裂。且 `<s>`/`<del>`/line-through 内联样式会被 HTML 导入映射为 strikethrough format，markdown 序列化为 `~~文本~~` 落盘——复活即污染。两条独立死刑。
-- **终裁：定制 `COPY_COMMAND` 归一化序列化**。注册高优先级 copy 处理器（**同一处理器同时挂 `CUT_COMMAND`**——剪切走独立命令通道，不挂则跨幽灵选区的剪切同样产出未归一化的僵尸 JSON；实现要点：rich-text 默认处理器在最低优先级，自定义处理器不含 diff 节点时 `return false` 即正确落回默认行为）：选区**不含** diff 节点时放行默认行为（零干预，常规复制路径性能与行为不变）；含 diff 节点时，先将选区序列化 JSON 做归一化变换——行内 `DiffDeletionNode` 直接替换为携带其保存文本的 TextNode JSON、块级 `DiffGhostBlockNode` 替换为 **paragraph 包裹的** TextNode JSON（裸 TextNode 不是合法顶层节点）、`DiffMarkNode` 解包提升 children——再对归一化结果分别产出三个 flavor 写入 clipboardData（JSON flavor 用归一化 JSON、HTML flavor 由归一化节点经影子状态导出（`exportSingleTopLevelNode` 的 rootShell 模式为仓内既有先例）或 scratch 编辑器导出、text/plain 为归一化纯文本）。效果：同编辑器粘贴走 JSON flavor 得到**纯文本节点**（复活成立且无 strikethrough 语义）；外部粘贴 text/plain 同样包含被删文本——**第一轮声明的 text/plain 降级直接消失**，复制所见即所得全风味一致。
-- 否决项备查：**不得**让幽灵节点 `exportJSON` 输出 TextNode JSON 来"骗"粘贴管道——`exportJSON` 同时是写盘剥离与标注不变量校验的输入，在该层说谎会把防线爆炸半径扩大到所有 exportJSON 消费者。
-- 词级校验**直接使用 `block.getTextContent()`**，不做专门的"投影感知提取"：幽灵空串契约 + DiffMarkNode children 即正文原文，普通提取天然就是投影感知的，平行实现没有存在必要。
-
-Agent diff 文档 5.6 中"复制内容不含被删文本"的目标行为作废（复制所见即所得）；其"`getTextContent()` 定义为空串"的机制约定**保留**；原文遗留的"Ctrl+C 跨越 DiffDeletion 选区行为实测定性"验收项改为硬验收：同编辑器粘贴幽灵文本复活为普通正文（无 `~~` 污染）、外部纯文本编辑器粘贴含被删文本、无 diff 节点选区的常规复制行为零变化。
+- **Agent diff 侧**："复制内容不含被删文本"的目标行为重新成立且**结构性保证**（不再是需要工程防线维持的约定），与"拒绝前被删内容不属于文档"语义一致。该侧无遗留问题。
+- **版本对比侧**："复制-粘贴即复活"路径**断裂**——widget decoration 不进剪贴板，复制-粘贴复活删除内容在 Decoration 架构下根本不可行，且这是版本对比原文档声明的**唯一**删除恢复路径。本节不做最终裁决，列为**开工前必须补的产品层开放问题**（见第 6 章开放问题表），候选方向：① 幽灵块上加显式"恢复此段"操作（与 Agent diff 拒绝操作同语言，最简）；② 定制剪贴板拼接处理器（把 widget 内容缝合进 text/plain/HTML——高复杂度，与已作废的 Lexical 归一化方案同级的脆弱性）；③ 接受该场景退化（版本对比不承诺删除恢复，靠 git 工具链）。**实施版本对比功能前必须取得用户裁决。**
 
 ### 2.3 投影层与审阅交互层分离：纯展示投影插件 + 独立审阅交互层【修订两文档的插件划分】
 
