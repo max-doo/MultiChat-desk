@@ -33,6 +33,29 @@ vendor 时点：2026-11-28，用途见 docs/workbench/workbench-office-editing-i
 
 vendor 内代码不做重命名/重构/顺手优化，一切改动以最小 diff 为原则，方便对照上游同步修复。必须修改时在本文件追加记录。
 
+
+## xlsx-gateway vendor（2026-11-30 新增，Excel 编辑）
+
+- xlsx-gateway/src ← packages/xlsx-gateway/src（完整复制，67 文件）
+- xlsx-gateway/tests ← packages/xlsx-gateway/tests（完整复制，61 个测试文件，回归兜底）
+- 用途见 docs/workbench/workbench-xlsx-editing-impl.md；渲染层 web worker 内装配（与 docx 同架构），主进程只做字节 IO。
+- 死代码说明（保留原样不删，tree-shaking 排除）：csv-import-xlsx.ts / xlsx-package-io.ts / csv-import.ts / csv-limits.ts（CSV 导入链，上游 sheets app 用）；workbook-dsl/in-memory-workbook/chart-visual/pivot 等域 DSL（zod/numfmt 仅服务这些文件，仅经 import type 触达，不进生产 bundle）。zod/numfmt 作为 devDependencies 仅为 vendored 测试链存在。
+
+### 修改记录（xlsx-gateway，2026-11-30）
+
+渲染层 web worker 无 node 内建模块，四处最小适配：
+
+1. gateway/xlsx-gateway.ts 顶部 node:crypto/node:fs/node:fs/promises/node:path 四个 import 移除；
+   syncFileBestEffort/writeXlsxAtomically/mutateXlsxFile 三个文件级助手函数体改为 throw
+   （本项目死代码——原子写/备份在主进程既有链路，上游也只有孤儿文件 xlsx-package-io.ts 引用它们），签名保留。
+2. gateway/xlsx-gateway.ts 的 sha256 函数体改调 vendored 纯 TS 实现 gateway/sha256-pure.ts（sha256HexPure，新增单文件，
+   与 node:crypto 输出逐字节一致，同步签名零穿线，vitest 与 worker 两侧行为一致）。
+3. gateway/xlsx-gateway.ts 三处 nodebuffer → uint8array（JSZip 浏览器端不支持 nodebuffer）：
+   ssembleWithJsZip 的 generateAsync、inventoryXlsx 的 file.async、loadSafeZip 的规范化重打包；
+   Buffer 类型注解全部宽化为 Uint8Array（Node 的 Buffer 是其子类，vitest/Node 侧不受影响）。
+4. gateway/xlsx-sheet-clone.ts 的 import { randomUUID } from 'node:crypto' 移除，
+   调用点改用全局 crypto.randomUUID()（Node 19+ 与浏览器均可用）。
+
 ## 修改记录
 
 - 2026-11-30 `zip-gate/src/index.ts`：`new Error(msg, { cause })` 改为先构造再挂 `cause` 属性——tsconfig.node 为 ES2020 lib，Error cause 选项属 ES2022；语义不变。

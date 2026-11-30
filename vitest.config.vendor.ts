@@ -16,7 +16,7 @@ export default defineConfig({
     }
   },
   test: {
-    include: ['src/main/vendor/genoffice/**/*.test.ts'],
+    include: ['src/main/vendor/genoffice/**/*.test.ts', 'scratch/**/*.test.ts'],
     testTimeout: 30000
   }
 })
