@@ -6,6 +6,8 @@ interface WorkspaceDropdownMenuProps {
   onClose: () => void
   children: ReactNode
   menuWidth?: number
+  /** 菜单语义标签；缺省沿用「切换工作区」（该基座原本只服务 vault 下拉） */
+  ariaLabel?: string
 }
 
 /** 顶部 vault 下拉的浮层基座：固定定位到触发器下方，随面板移动和窗口缩放跟随。 */
@@ -13,7 +15,8 @@ export default function WorkspaceDropdownMenu({
   anchorRef,
   onClose,
   children,
-  menuWidth = 280
+  menuWidth = 280,
+  ariaLabel = '切换工作区'
 }: WorkspaceDropdownMenuProps): JSX.Element | null {
   const menuRef = useRef<HTMLDivElement | null>(null)
   const [position, setPosition] = useState<{ left: number; top: number; maxHeight: number } | null>(null)
@@ -69,7 +72,7 @@ export default function WorkspaceDropdownMenu({
       ref={menuRef}
       data-workspace-dropdown="true"
       role="menu"
-      aria-label="切换工作区"
+      aria-label={ariaLabel}
       style={{ left: position.left, top: position.top, width: menuWidth, maxHeight: position.maxHeight }}
       className="fixed z-popover flex flex-col overflow-hidden liquid-glass-menu rounded-xl text-body context-menu-animate"
     >

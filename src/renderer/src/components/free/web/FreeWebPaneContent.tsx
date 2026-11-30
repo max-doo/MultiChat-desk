@@ -24,6 +24,7 @@ import FreeWebTabView, {
   type FreeWebTabViewHandle
 } from './FreeWebTabView'
 import FreeWebTabStrip from './FreeWebTabStrip'
+import WebClipActions from './WebClipActions'
 import { useWebTabLRU } from './useWebTabLRU'
 import {
   DEFAULT_WEB_SEARCH_ENGINE,
@@ -486,6 +487,7 @@ function FreeWebPaneContentInner({
         >
           <AppIcon name={copied ? 'check' : 'content_copy'} size={16} />
         </button>
+        <WebClipActions activeTab={activeTab} />
         <button
           type="button"
           onClick={() => {

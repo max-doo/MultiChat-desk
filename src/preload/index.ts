@@ -102,6 +102,12 @@ import type {
   FrontmatterBackupSummary,
   FrontmatterBackupClearResult
 } from '../shared/types/workbench'
+import type {
+  WebClipCaptureData,
+  WebClipFolderEntry,
+  WebClipSaveNotePayload,
+  WebClipSaveNoteResult
+} from '../shared/types/webclip'
 
 interface FileData {
   filePath: string
@@ -713,6 +719,16 @@ const api = {
     // 图片右键"发送到 AI 侧边栏"：解析 workbench-file:// 拿到真实磁盘路径直接上传
     resolveFileUrl: (imageUrl: string): Promise<{ success: boolean; data?: { filePath: string }; error?: string }> =>
       ipcRenderer.invoke('workbench:resolve-file-url', imageUrl)
+  },
+  // 浏览器面板网页剪藏（自由模式 web 面板）：抓取正文（与 web_fetch 同一清洗引擎）、
+  // 保存笔记、列目标工作区文件夹。TXT 落盘在 webfetch 结果文件夹由主进程统一完成。
+  webclip: {
+    capture: (url: string): Promise<{ success: boolean; data?: WebClipCaptureData; error?: string }> =>
+      ipcRenderer.invoke('webclip:capture', { url }),
+    saveNote: (payload: WebClipSaveNotePayload): Promise<{ success: boolean; data?: WebClipSaveNoteResult; error?: string }> =>
+      ipcRenderer.invoke('webclip:save-note', payload),
+    listFolders: (targetWorkspaceRoot: string): Promise<{ success: boolean; data?: WebClipFolderEntry[]; error?: string }> =>
+      ipcRenderer.invoke('webclip:list-folders', { targetWorkspaceRoot })
   },
   workbenchSelectFolder: (): Promise<{ success: boolean; data?: WorkbenchSelectFolderResult | null; error?: string }> =>
     ipcRenderer.invoke('workbench:select-folder'),

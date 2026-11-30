@@ -21,6 +21,7 @@ import type { NoteConversation, NoteDraft, MindmapModifyRequest, MindmapMaterial
 import { noteConversationKey } from '../shared/utils/noteIdentity'
 import { generateNoteCaptureScript, generateMindmapPageStateScript, generateAppendMindmapQuestionScript } from '../shared/utils/webviewScripts'
 import { buildReplyExcerptFrontmatter } from '../shared/utils/conversationFrontmatter'
+import { captureWebPage, sha1Short, slugifyUrl } from './services/webClipCapture'
 import { MindmapService } from './services/MindmapService'
 import { MindmapLibraryService } from './services/mindmapLibraryService'
 import { saveMindmapFileInPlace } from './services/mindmapFileService'
@@ -3670,6 +3671,141 @@ export async function registerIpcHandlers(
                     activeRoot: workbenchGetActiveWorkspaceRoot()
                 }
             }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    // ── 浏览器面板 webclip 通道族（自由模式 web 面板「发送到 AI / 保存笔记」） ──
+    //
+    // webclip:capture 抓取当前网页正文（与 web_fetch 同一引擎 webClipCapture），
+    // 组成「网址 + 标题 + 正文」的 TXT 并落盘 agentDir/web-fetch/（webfetch 结果文件夹），
+    // 返回正文内容、元信息与 TXT 路径。发送到 AI/agent 走该路径；保存笔记不依赖 TXT，
+    // 用返回的 markdown 现场组 frontmatter 文档。
+    ipcMain.handle('webclip:capture', async (_event, payload: { url: string }) => {
+        try {
+            const url = typeof payload?.url === 'string' ? payload.url.trim() : ''
+            if (!/^https?:\/\//i.test(url)) return { success: false, error: '仅支持 http/https 页面' }
+            const captured = await captureWebPage(url)
+            if (captured.kind !== 'ok') return { success: false, error: captured.error }
+
+            const fetchedAt = new Date().toISOString()
+            const headerLines = [
+                `网址: ${captured.finalUrl}`,
+                captured.title ? `标题: ${captured.title}` : '',
+                `抓取时间: ${fetchedAt}`
+            ].filter((line) => line !== '')
+            const txtContent = headerLines.join('\n') + '\n\n' + captured.markdown + '\n'
+
+            // TXT 落到 webfetch 结果落盘文件夹（agentDir/web-fetch，与 web_fetch 存档同目录）。
+            // 命名沿用存档习惯：时间戳-URL slug-短哈希，扩展名按用户契约定为 .txt。
+            const archiveDir = join(dirname(store.path), 'agent', 'web-fetch')
+            await mkdir(archiveDir, { recursive: true })
+            const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)
+            const txtPath = join(archiveDir, `${stamp}-${slugifyUrl(captured.finalUrl)}-${sha1Short(captured.finalUrl)}.txt`)
+            await writeFile(txtPath, txtContent, 'utf-8')
+
+            return {
+                success: true,
+                data: {
+                    finalUrl: captured.finalUrl,
+                    title: captured.title,
+                    markdown: captured.markdown,
+                    warnings: captured.warnings,
+                    totalChars: captured.totalChars,
+                    txtPath,
+                    fileName: basename(txtPath)
+                }
+            }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    // webclip:save-note：把抓取的 markdown 正文作为笔记写进指定工作区（可指定子文件夹）。
+    // 安全模型与 workbench:save-reply-document 一致：目标必须属于用户已知工作区，
+    // 校验后登记授权再写盘，不要求它是当前激活工作区。
+    ipcMain.handle('webclip:save-note', async (_event, payload: {
+        targetWorkspaceRoot: string
+        folder?: string
+        title?: string
+        markdown: string
+        sourceUrl?: string
+    }) => {
+        try {
+            const targetRoot = typeof payload?.targetWorkspaceRoot === 'string' ? payload.targetWorkspaceRoot.trim() : ''
+            if (!targetRoot) return { success: false, error: '未选择目标工作区' }
+            const markdown = typeof payload?.markdown === 'string' ? payload.markdown.trim() : ''
+            if (!markdown) return { success: false, error: '正文内容为空' }
+            // 子文件夹只允许相对路径（空串=工作区根），assertSafePath 会兜底绝对路径/逃逸
+            const folder = typeof payload?.folder === 'string'
+                ? payload.folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+                : ''
+
+            const targetAllowed = await workbenchIsKnownWorkspaceRoot(store, targetRoot)
+            if (!targetAllowed) return { success: false, error: '目标不是已知工作区' }
+            authorizeWorkspaceRoot(targetRoot)
+
+            const title = typeof payload?.title === 'string' ? payload.title.trim() : ''
+            // 笔记是「整页网页摘录」：参照整段回复摘录契约，frontmatter 只留来源属性
+            // （不写 source_kind），正文 H1 用页面标题，回退最终 URL。
+            const heading = title || payload.sourceUrl || '网页笔记'
+            const content = `${buildReplyExcerptFrontmatter({
+                url: payload.sourceUrl
+            })}# ${heading}\n\n${markdown}\n`
+
+            let base = title.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim()
+            if (!base) {
+                const now = new Date()
+                const pad = (value: number): string => String(value).padStart(2, '0')
+                const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+                base = `web-note-${stamp}`
+            }
+            if (base.length > 60) base = base.slice(0, 60)
+
+            // 笔记索引（noteManager.workbench.relativePath）全库统一 POSIX 分隔符，
+            // 这里不能用 join 拼相对路径（Windows 会产出反斜杠，记录匹配失配）。
+            // 磁盘层 targetDir 才转系统分隔符。
+            const targetDir = folder ? join(targetRoot, ...folder.split('/')) : targetRoot
+            await mkdir(targetDir, { recursive: true })
+            const fileName = await workbenchAllocateFreeName(targetDir, `${base}.md`)
+            const relativePath = folder ? `${folder}/${fileName}` : fileName
+            const data = await workbenchWriteFile(targetRoot, relativePath, content)
+            await noteManager.refreshWorkbenchSource(targetRoot, relativePath, content, data)
+                .catch(error => console.warn('[WebClip] 笔记指纹更新失败:', error))
+            return { success: true, data: { fileName, relativePath } }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    // webclip:list-folders：列出目标工作区的文件夹树（扁平化 {path, depth}），
+    // 供保存笔记的子文件夹选择菜单使用。与 save-note 同一授权模型：
+    // 用户已知工作区在读文件夹清单时登记授权（选文件夹已是明确的落盘意图）。
+    ipcMain.handle('webclip:list-folders', async (_event, payload: { targetWorkspaceRoot: string }) => {
+        try {
+            const targetRoot = typeof payload?.targetWorkspaceRoot === 'string' ? payload.targetWorkspaceRoot.trim() : ''
+            if (!targetRoot) return { success: false, error: '未选择目标工作区' }
+            const targetAllowed = await workbenchIsKnownWorkspaceRoot(store, targetRoot)
+            if (!targetAllowed) return { success: false, error: '目标不是已知工作区' }
+            authorizeWorkspaceRoot(targetRoot)
+            const tree = await workbenchReadTree(targetRoot)
+            const folders: Array<{ path: string; depth: number; name: string }> = []
+            const walk = (nodes: typeof tree, prefix: string, depth: number): void => {
+                for (const node of nodes) {
+                    if (!node.isDirectory) continue
+                    const rel = prefix ? `${prefix}/${node.name}` : node.name
+                    folders.push({ path: rel, depth, name: node.name })
+                    if (Array.isArray(node.children) && node.children.length) {
+                        walk(node.children, rel, depth + 1)
+                    }
+                }
+            }
+            walk(tree, '', 0)
+            return { success: true, data: folders }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
             return { success: false, error }
