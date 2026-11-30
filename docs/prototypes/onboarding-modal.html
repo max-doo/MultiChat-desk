@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MultiChat 1.4.0 新版引导弹窗 · 高保真原型</title>
+<style>
+  /* ============================================================
+     设计 token 取自 DESIGN.md（MultiChat Desk 设计系统）
+     primary #3b82f6 / app-bg #fcfdff / text-primary #1f2937 /
+     text-secondary #6b7280 / text-title 19px / text-body 14px /
+     text-label 12px / text-caption 11px / text-tiny 10px
+     ============================================================ */
+  :root {
+    --primary: #3b82f6;
+    --primary-deep: #2563eb;
+    --app-bg: #fcfdff;
+    --text-1: #1f2937;
+    --text-2: #6b7280;
+    --text-3: #9ca3af;
+    --hairline: rgba(15, 23, 42, 0.08);
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --font: "Google Sans Flex", "Google Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    font-family: var(--font);
+    color: var(--text-1);
+    background: var(--app-bg);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ============================================================
+     场景层：模拟真实应用背景（自由工作台桌面 + 顶栏）
+     ============================================================ */
+  .scene {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+    filter: saturate(0.96);
+  }
+  .scene-titlebar {
+    height: 38px; flex: none;
+    display: flex; align-items: center; gap: 12px;
+    padding: 0 16px;
+    background: rgba(255,255,255,0.6);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .seg {
+    display: flex; gap: 2px; padding: 2px;
+    background: rgba(229,231,235,0.6);
+    border-radius: 8px;
+  }
+  .seg span {
+    font-size: 12px; line-height: 16px; font-weight: 500;
+    color: var(--text-2);
+    padding: 4px 10px; border-radius: 6px; white-space: nowrap;
+  }
+  .seg span.on {
+    background: #fff; color: var(--primary);
+    box-shadow: 0 1px 2px rgba(15,23,42,0.08);
+  }
+  .scene-body {
+    flex: 1; position: relative;
+    background:
+      radial-gradient(1200px 500px at 18% -10%, #FFF5D6 0%, transparent 55%),
+      radial-gradient(1000px 520px at 88% -12%, #FFC8DA 0%, transparent 50%),
+      radial-gradient(1300px 700px at 50% 8%, #D2E8FF 0%, transparent 62%),
+      var(--app-bg);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px; padding: 14px;
+  }
+  .scene-pane {
+    border-radius: 12px;
+    background: rgba(255,255,255,0.55);
+    border: 1px solid rgba(255,255,255,0.8);
+    box-shadow: 0 8px 30px rgba(59,130,246,0.06);
+    overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  .scene-pane-head {
+    height: 34px; flex: none;
+    display: flex; align-items: center; gap: 6px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .scene-pane-head i {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #cbd5e1; display: inline-block;
+  }
+  .scene-lines { padding: 14px; display: grid; gap: 9px; }
+  .scene-lines b {
+    display: block; height: 8px; border-radius: 4px;
+    background: rgba(148,163,184,0.28);
+  }
+  .scene-lines b:nth-child(1) { width: 72%; }
+  .scene-lines b:nth-child(2) { width: 92%; }
+  .scene-lines b:nth-child(3) { width: 58%; }
+  .scene-lines b:nth-child(4) { width: 80%; }
+  .scene-lines b:nth-child(5) { width: 44%; background: rgba(59,130,246,0.25); }
+  .scene-dim {
+    position: fixed; inset: 0; z-index: 5;
+    background: rgba(15, 23, 42, 0.30);
+    backdrop-filter: blur(3px) saturate(0.9);
+    -webkit-backdrop-filter: blur(3px) saturate(0.9);
+  }
+
+  /* ============================================================
+     弹窗壳：liquid-glass-modal 复刻
+     ============================================================ */
+  .ob-modal {
+    position: fixed; z-index: 100;
+    left: 50%; top: 50%;
+    width: 660px; max-width: calc(100vw - 48px);
+    transform: translate(-50%, -50%);
+    border-radius: 16px;
+    background: linear-gradient(168deg, rgba(255,255,255,0.92) 0%, rgba(248,251,255,0.86) 55%, rgba(240,246,255,0.88) 100%);
+    backdrop-filter: blur(8px) saturate(145%);
+    -webkit-backdrop-filter: blur(8px) saturate(145%);
+    border: 1px solid rgba(255,255,255,0.84);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.9),
+      0 24px 70px rgba(30, 64, 175, 0.16),
+      0 6px 22px rgba(15, 23, 42, 0.10);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    opacity: 0;
+    animation: modal-in 0.28s var(--ease-out) 0.08s forwards;
+  }
+  @keyframes modal-in {
+    from { opacity: 0; transform: translate(-50%, calc(-50% + 10px)) scale(0.985); }
+    to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  }
+  .ob-modal.closing { transition: opacity .18s ease, transform .18s ease; opacity: 0 !important; transform: translate(-50%, calc(-50% + 6px)) scale(0.99); }
+  .ob-modal.closed { display: none; }
+
+  /* ---------- header ---------- */
+  .ob-head {
+    flex: none;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 15px 18px 13px;
+    border-bottom: 1px solid rgba(15,23,42,0.05);
+  }
+  .ob-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .ob-logo {
+    width: 30px; height: 30px; flex: none;
+    border-radius: 9px;
+    display: grid; place-items: center;
+    background: linear-gradient(135deg, #60a5fa 0%, var(--primary) 55%, var(--primary-deep) 100%);
+    box-shadow: 0 4px 10px rgba(59,130,246,0.32), inset 0 1px 0 rgba(255,255,255,0.4);
+    color: #fff;
+  }
+  .ob-head h1 { font-size: 15px; line-height: 20px; font-weight: 600; letter-spacing: 0.01em; color: var(--text-1); }
+  .ob-ver {
+    margin-left: 8px;
+    font-size: 10px; line-height: 14px; font-weight: 600;
+    color: var(--primary);
+    background: rgba(59,130,246,0.1);
+    border: 1px solid rgba(59,130,246,0.2);
+    padding: 1px 7px; border-radius: 999px;
+    vertical-align: 2px;
+  }
+  .ob-close {
+    width: 30px; height: 30px; flex: none;
+    display: grid; place-items: center;
+    border: none; background: transparent; cursor: pointer;
+    border-radius: 50%;
+    color: var(--text-2);
+    transition: background .15s ease, color .15s ease;
+  }
+  .ob-close:hover { background: rgba(15,23,42,0.06); color: var(--text-1); }
+
+  /* ---------- 幻灯片区（等高叠放） ---------- */
+  .ob-stage { position: relative; display: grid; }
+  .ob-slide {
+    grid-area: 1 / 1;
+    padding: 22px 26px 18px;
+    display: flex; flex-direction: column; align-items: center;
+    transition: opacity .32s var(--ease-out), transform .32s var(--ease-out);
+  }
+  .ob-slide[aria-hidden="true"] { opacity: 0; pointer-events: none; transform: translateX(-14px); }
+  .ob-slide.enter-from-right { transform: translateX(14px); }
+  .ob-slide.active { opacity: 1; transform: translateX(0); }
+
+  .ob-slide h2 {
+    font-size: 19px; line-height: 28px; font-weight: 600;
+    letter-spacing: 0.01em;
+    text-align: center;
+  }
+  .ob-slide h2 { color: var(--text-1); }
+  .ob-slide .lede {
+    margin-top: 5px;
+    font-size: 13px; line-height: 20px;
+    color: var(--text-2);
+    text-align: center;
+    max-width: 470px;
+  }
+  .ob-illus {
+    margin-top: 18px;
+    width: 100%; height: 208px;
+    display: grid; place-items: center;
+  }
+  .ob-points {
+    margin-top: 15px;
+    display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+  }
+  .ob-point {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; line-height: 16px; font-weight: 500;
+    color: var(--text-2);
+    background: rgba(255,255,255,0.66);
+    border: 1px solid rgba(148,163,184,0.22);
+    border-radius: 999px;
+    padding: 4px 11px;
+  }
+  .ob-point svg { color: var(--primary); flex: none; }
+
+  /* 幻灯片内操作按钮行（第 3 页 Skill 安装引导） */
+  .ob-actions {
+    margin-top: 15px;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+  }
+  .ob-act {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 32px; padding: 0 15px;
+    border: none; cursor: pointer;
+    border-radius: 999px;
+    font-size: 12px; line-height: 16px; font-weight: 500; font-family: inherit;
+    transition: background .15s ease, box-shadow .15s ease, transform .1s ease, color .15s ease;
+  }
+  .ob-act.primary {
+    background: var(--primary); color: #fff;
+    box-shadow: 0 4px 12px rgba(59,130,246,0.3);
+  }
+  .ob-act.primary:hover { background: var(--primary-deep); }
+  .ob-act.primary.copied { background: #10b981; box-shadow: 0 4px 12px rgba(16,185,129,0.3); }
+  .ob-act.ghost {
+    background: rgba(255,255,255,0.66);
+    border: 1px solid rgba(148,163,184,0.28);
+    color: var(--text-1);
+  }
+  .ob-act.ghost:hover { color: var(--primary); border-color: rgba(59,130,246,0.4); background: rgba(239,246,255,0.7); }
+  .ob-act:active { transform: translateY(1px); }
+  .ob-act svg { flex: none; }
+
+  /* 三页插图视觉块统一为 184px 以内，保证页间切换时下方 chips 不跳动 */
+  .ob-illus .illus-modes, .ob-illus .illus-skill { max-height: 184px; }
+
+  /* ---------- footer ---------- */
+  .ob-foot {
+    flex: none;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 13px 18px 15px;
+    border-top: 1px solid rgba(15,23,42,0.05);
+  }
+  .ob-skip {
+    border: none; background: transparent; cursor: pointer;
+    font-size: 12px; line-height: 16px; font-family: inherit;
+    color: var(--text-2);
+    padding: 6px 8px; border-radius: 8px;
+    transition: color .15s ease, background .15s ease;
+  }
+  .ob-skip:hover { color: var(--text-1); background: rgba(15,23,42,0.05); }
+  .ob-foot-mid { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+
+  /* 进度点：与现有 CliAgentHint 同款的填充式胶囊 */
+  .ob-dots { display: flex; align-items: center; gap: 6px; }
+  .ob-dot {
+    border: none; background: transparent; cursor: pointer;
+    padding: 5px 0;
+  }
+  .ob-dot .track {
+    display: block; position: relative;
+    height: 4px; width: 6px;
+    border-radius: 999px; overflow: hidden;
+    background: rgba(148,163,184,0.45);
+    transition: width .3s var(--ease-out), background .2s ease;
+  }
+  .ob-dot:hover .track { background: rgba(100,116,139,0.55); }
+  .ob-dot.on .track { width: 22px; background: rgba(148,163,184,0.35); }
+  .ob-dot .fill {
+    position: absolute; inset: 0 auto 0 0;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--primary);
+  }
+  .ob-auto-state {
+    font-size: 10px; line-height: 14px;
+    color: var(--text-3);
+    display: flex; align-items: center; gap: 4px;
+    min-height: 14px;
+  }
+  .ob-auto-state .ico-pause { display: none; }
+  .ob-auto-state.paused .ico-pause { display: inline-block; }
+  .ob-auto-state.paused .ico-play { display: none; }
+
+  .ob-next {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 34px; padding: 0 18px;
+    border: none; cursor: pointer;
+    border-radius: 9px;
+    background: var(--primary);
+    color: #fff;
+    font-size: 13px; line-height: 16px; font-weight: 500; font-family: inherit;
+    box-shadow: 0 4px 12px rgba(59,130,246,0.32);
+    transition: background .15s ease, box-shadow .15s ease, transform .1s ease;
+  }
+  .ob-next:hover { background: var(--primary-deep); box-shadow: 0 6px 16px rgba(59,130,246,0.4); }
+  .ob-next:active { transform: translateY(1px); }
+
+  /* ============================================================
+     插图：两种模式（对称双子卡）
+     ============================================================ */
+  .illus-modes { display: flex; align-items: center; gap: 14px; }
+  .mode-card {
+    width: 224px; height: 172px;
+    border-radius: 14px;
+    background: rgba(255,255,255,0.78);
+    border: 1px solid rgba(255,255,255,0.9);
+    box-shadow: 0 10px 26px rgba(30,64,175,0.09), inset 0 1px 0 rgba(255,255,255,0.95);
+    padding: 13px 14px;
+    display: flex; flex-direction: column;
+    position: relative;
+    transition: transform .25s var(--ease-out), box-shadow .25s var(--ease-out);
+  }
+  .mode-card:hover { transform: translateY(-3px); box-shadow: 0 16px 34px rgba(30,64,175,0.13), inset 0 1px 0 rgba(255,255,255,0.95); }
+  .mode-card h3 {
+    font-size: 13px; line-height: 18px; font-weight: 600;
+    display: flex; align-items: center; gap: 6px;
+    color: var(--text-1);
+  }
+  .mode-card h3 svg { color: var(--primary); }
+  .mode-card .sub { font-size: 10px; line-height: 14px; color: var(--text-3); margin-top: 2px; }
+  .mode-canvas { flex: 1; margin-top: 9px; position: relative; }
+
+  /* 自由组合：不规则窗格拼排 */
+  .mc-free { display: grid; grid-template-columns: 5fr 4fr; grid-template-rows: 1fr 1fr; gap: 5px; height: 100%; }
+  .tile {
+    border-radius: 7px;
+    border: 1.5px solid rgba(59,130,246,0.32);
+    background: rgba(219,234,254,0.55);
+    display: grid; place-items: center;
+    position: relative;
+  }
+  .tile small {
+    font-size: 9px; line-height: 12px; font-weight: 600;
+    color: #3b82f6; letter-spacing: 0.02em;
+  }
+  .tile.t-web  { border-color: rgba(16,185,129,0.35); background: rgba(209,250,229,0.5); }
+  .tile.t-web small { color: #059669; }
+  .tile.t-file { border-color: rgba(245,158,11,0.35); background: rgba(254,243,199,0.55); }
+  .tile.t-file small { color: #d97706; }
+  .tile.t-mind { border-color: rgba(139,92,246,0.35); background: rgba(237,233,254,0.55); }
+  .tile.t-mind small { color: #7c3aed; }
+  .tile.t-add {
+    border-style: dashed; border-color: rgba(148,163,184,0.5);
+    background: rgba(248,250,252,0.6);
+    animation: addpulse 2.6s ease-in-out infinite;
+  }
+  .tile.t-add small { color: var(--text-3); }
+  @keyframes addpulse {
+    0%, 100% { border-color: rgba(148,163,184,0.5); }
+    50% { border-color: rgba(59,130,246,0.65); background: rgba(219,234,254,0.35); }
+  }
+
+  /* 知识库：固定三栏 */
+  .mc-vault { display: flex; gap: 5px; height: 100%; }
+  .lane {
+    border-radius: 7px;
+    border: 1.5px solid rgba(59,130,246,0.28);
+    background: rgba(219,234,254,0.4);
+    display: flex; flex-direction: column; align-items: center;
+    padding: 6px 4px; gap: 4px;
+    position: relative;
+  }
+  .lane small { font-size: 9px; line-height: 12px; font-weight: 600; color: #3b82f6; }
+  .lane .ln { width: 60%; height: 3px; border-radius: 2px; background: rgba(59,130,246,0.22); }
+  .lane.l-doc { flex: 1.7; border-color: rgba(148,163,184,0.4); background: rgba(248,250,252,0.75); }
+  .lane.l-doc small { color: var(--text-2); }
+  .lane.l-doc .ln { background: rgba(148,163,184,0.4); }
+  .lane.l-ai small { color: #7c3aed; }
+  .lane.l-ai { border-color: rgba(139,92,246,0.3); background: rgba(237,233,254,0.45); }
+  .lane.l-ai .ln { background: rgba(139,92,246,0.22); }
+
+  .modes-or {
+    flex: none;
+    width: 30px; height: 30px; border-radius: 50%;
+    display: grid; place-items: center;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
+    color: var(--text-3);
+    background: rgba(255,255,255,0.75);
+    border: 1px solid rgba(148,163,184,0.25);
+  }
+
+  /* 适合场景行 */
+  .fit-row { display: flex; align-items: center; gap: 7px; font-size: 11px; line-height: 15px; color: var(--text-2); }
+  .fit-row i { width: 5px; height: 5px; border-radius: 50%; flex: none; }
+  .fit-list { margin-top: 9px; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+
+  /* ============================================================
+     插图：Skill 的双向链路
+     ============================================================ */
+  .illus-skill { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 100%; }
+
+  .skill-cols { display: flex; gap: 14px; align-items: stretch; }
+  .sk-card {
+    width: 252px; height: 174px;
+    border-radius: 14px;
+    background: rgba(255,255,255,0.78);
+    border: 1px solid rgba(255,255,255,0.9);
+    box-shadow: 0 10px 26px rgba(30,64,175,0.09), inset 0 1px 0 rgba(255,255,255,0.95);
+    padding: 12px 13px;
+    display: flex; flex-direction: column;
+    transition: transform .25s var(--ease-out), box-shadow .25s var(--ease-out);
+  }
+  .sk-card:hover { transform: translateY(-3px); box-shadow: 0 16px 34px rgba(30,64,175,0.13), inset 0 1px 0 rgba(255,255,255,0.95); }
+  .sk-head { display: flex; align-items: center; gap: 7px; }
+  .sk-num {
+    width: 17px; height: 17px; border-radius: 50%;
+    display: grid; place-items: center;
+    font-size: 10px; font-weight: 700; color: #fff;
+    background: var(--primary);
+    flex: none;
+  }
+  .sk-num.violet { background: #7c3aed; }
+  .sk-name { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-1); }
+  .sk-visual { margin-top: 8px; display: grid; gap: 5px; align-content: start; height: 97px; }
+  .sk-foot {
+    margin-top: 8px;
+    font-size: 10px; line-height: 14px;
+    color: var(--text-3);
+    border-top: 1px dashed rgba(148,163,184,0.3);
+    padding-top: 6px;
+  }
+  .sk-foot kbd {
+    font-family: var(--mono);
+    background: rgba(15,23,42,0.06);
+    border: 1px solid rgba(15,23,42,0.1);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 0 4px;
+    font-size: 9px; color: var(--text-2);
+  }
+
+  /* 输入框 + 技能菜单微缩模型 */
+  .sk-composer {
+    display: flex; align-items: center;
+    height: 26px; padding: 0 9px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.9);
+    border: 1.5px solid rgba(59,130,246,0.4);
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.08);
+    font-size: 11px; color: var(--text-1);
+  }
+  .sk-slash { font-family: var(--mono); font-weight: 700; color: var(--primary); }
+  .sk-menu {
+    border-radius: 8px;
+    background: rgba(255,255,255,0.95);
+    border: 1px solid rgba(148,163,184,0.25);
+    box-shadow: 0 6px 16px rgba(15,23,42,0.1);
+    overflow: hidden;
+  }
+  .sk-menu-item {
+    display: flex; align-items: center; gap: 7px;
+    padding: 4px 9px;
+    font-size: 10px; line-height: 14px;
+  }
+  .sk-menu-item.on { background: rgba(59,130,246,0.09); }
+  .sk-menu-item i {
+    font-style: normal; font-family: var(--mono);
+    font-weight: 700; font-size: 9px;
+    color: var(--primary);
+    background: rgba(59,130,246,0.1);
+    border-radius: 4px;
+    padding: 1px 5px;
+    min-width: 32px; text-align: center;
+  }
+  .sk-menu-item em { font-style: normal; color: var(--text-2); }
+
+  .sk-platforms { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 1px; }
+
+  .sf-term {
+    border-radius: 8px;
+    background: #0f172a;
+    padding: 6px 10px;
+    font-family: var(--mono);
+    font-size: 9.5px; line-height: 15px;
+    color: #7dd3fc;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+    overflow: hidden; white-space: nowrap;
+  }
+  .sf-term.sub { color: #94a3b8; font-size: 9px; }
+  .sf-term .prompt { color: #64748b; }
+  .sf-term .caret {
+    display: inline-block; width: 6px; height: 11px;
+    background: #7dd3fc; vertical-align: -1px; margin-left: 1px;
+    animation: blink 1.1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .sf-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+  .sf-chip {
+    font-size: 9px; line-height: 12px; font-weight: 600;
+    padding: 2.5px 7px; border-radius: 999px;
+    background: rgba(219,234,254,0.7); color: #2563eb;
+    border: 1px solid rgba(59,130,246,0.22);
+  }
+  .sf-chip.violet { background: rgba(237,233,254,0.7); color: #6d28d9; border-color: rgba(139,92,246,0.25); }
+  .sf-mini {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 9px; line-height: 12px; color: var(--text-3);
+  }
+  .sf-mini kbd {
+    font-family: var(--mono);
+    background: rgba(15,23,42,0.06);
+    border: 1px solid rgba(15,23,42,0.1);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 1px 4px;
+    font-size: 9px; color: var(--text-2);
+  }
+
+  /* ============================================================
+     原型控制台（不属于产品 UI）
+     ============================================================ */
+  .proto-bar {
+    position: fixed; z-index: 200;
+    left: 50%; bottom: 18px;
+    transform: translateX(-50%);
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px;
+    border-radius: 999px;
+    background: rgba(15,23,42,0.82);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.28);
+  }
+  .proto-bar button {
+    border: none; cursor: pointer;
+    font-family: inherit; font-size: 11px; font-weight: 500;
+    color: #cbd5e1;
+    background: transparent;
+    padding: 6px 12px; border-radius: 999px;
+    transition: background .15s ease, color .15s ease;
+    white-space: nowrap;
+  }
+  .proto-bar button:hover { background: rgba(255,255,255,0.1); color: #fff; }
+  .proto-bar button.on { background: var(--primary); color: #fff; }
+  .proto-bar .sep { width: 1px; height: 16px; background: rgba(255,255,255,0.16); }
+  .proto-tag {
+    position: fixed; z-index: 200; top: 14px; left: 50%; transform: translateX(-50%);
+    font-size: 11px; color: var(--text-2);
+    background: rgba(255,255,255,0.85);
+    border: 1px solid rgba(148,163,184,0.3);
+    padding: 4px 12px; border-radius: 999px;
+    backdrop-filter: blur(6px);
+  }
+  .proto-tag b { color: var(--primary); font-weight: 600; }
+
+  .reopen-hint {
+    position: fixed; z-index: 90; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    display: none;
+    border: none; cursor: pointer;
+    font-family: inherit; font-size: 13px; font-weight: 500;
+    color: var(--text-1);
+    background: rgba(255,255,255,0.9);
+    border: 1px solid rgba(148,163,184,0.35);
+    padding: 10px 20px; border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(15,23,42,0.12);
+  }
+  .reopen-hint.show { display: block; }
+
+  /* ============================================================
+     深色模式
+     ============================================================ */
+  body.dark { background: #0b1220; color: #e5e7eb; }
+  body.dark .scene-titlebar { background: rgba(17,24,39,0.7); border-color: rgba(255,255,255,0.07); }
+  body.dark .seg { background: rgba(55,65,81,0.6); }
+  body.dark .seg span { color: #9ca3af; }
+  body.dark .seg span.on { background: #1f2937; color: #60a5fa; }
+  body.dark .scene-body {
+    background:
+      radial-gradient(1200px 500px at 18% -10%, rgba(59,130,246,0.12) 0%, transparent 55%),
+      radial-gradient(1000px 520px at 88% -12%, rgba(139,92,246,0.1) 0%, transparent 50%),
+      #0b1220;
+  }
+  body.dark .scene-pane { background: rgba(17,24,39,0.6); border-color: rgba(255,255,255,0.08); }
+  body.dark .scene-pane-head { border-color: rgba(255,255,255,0.07); }
+  body.dark .scene-lines b { background: rgba(100,116,139,0.35); }
+  body.dark .scene-dim { background: rgba(2,6,23,0.55); }
+  body.dark .ob-modal {
+    background: linear-gradient(168deg, rgba(31,41,55,0.92) 0%, rgba(17,24,39,0.88) 60%, rgba(24,32,48,0.9) 100%);
+    border-color: rgba(255,255,255,0.12);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 24px 70px rgba(0,0,0,0.5);
+  }
+  body.dark .ob-head, body.dark .ob-foot { border-color: rgba(255,255,255,0.08); }
+  body.dark .ob-head h1 { color: #f3f4f6; }
+  body.dark .ob-close { color: #9ca3af; }
+  body.dark .ob-close:hover { background: rgba(255,255,255,0.1); color: #f3f4f6; }
+  body.dark .ob-slide h2 { color: #f3f4f6; }
+  body.dark .ob-slide .lede { color: #9ca3af; }
+  body.dark .ob-point { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.12); color: #cbd5e1; }
+  body.dark .ob-skip { color: #9ca3af; }
+  body.dark .ob-skip:hover { color: #e5e7eb; background: rgba(255,255,255,0.08); }
+  body.dark .ob-dot .track { background: rgba(255,255,255,0.2); }
+  body.dark .ob-dot.on .track { background: rgba(255,255,255,0.14); }
+  body.dark .ob-auto-state { color: #64748b; }
+  body.dark .mode-card, body.dark .sf-node {
+    background: rgba(30,41,59,0.7);
+    border-color: rgba(255,255,255,0.1);
+    box-shadow: 0 8px 20px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06);
+  }
+  body.dark .sk-card {
+    background: rgba(30,41,59,0.7);
+    border-color: rgba(255,255,255,0.1);
+    box-shadow: 0 8px 20px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06);
+  }
+  body.dark .sk-name { color: #e5e7eb; }
+  body.dark .sk-foot { color: #64748b; border-color: rgba(255,255,255,0.14); }
+  body.dark .sk-foot kbd { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.14); color: #cbd5e1; }
+  body.dark .sk-composer { background: rgba(15,23,42,0.8); border-color: rgba(96,165,250,0.45); color: #e5e7eb; }
+  body.dark .sk-menu { background: rgba(15,23,42,0.92); border-color: rgba(255,255,255,0.12); }
+  body.dark .sk-menu-item.on { background: rgba(59,130,246,0.18); }
+  body.dark .sk-menu-item em { color: #94a3b8; }
+  body.dark .sk-menu-item i { background: rgba(59,130,246,0.2); color: #93c5fd; }
+  body.dark .mode-card h3 { color: #e5e7eb; }
+  body.dark .mode-card .sub { color: #64748b; }
+  body.dark .tile { background: rgba(59,130,246,0.12); }
+  body.dark .tile.t-web { background: rgba(16,185,129,0.1); }
+  body.dark .tile.t-file { background: rgba(245,158,11,0.1); }
+  body.dark .tile.t-mind { background: rgba(139,92,246,0.12); }
+  body.dark .tile.t-add { background: rgba(255,255,255,0.03); }
+  body.dark .lane { background: rgba(59,130,246,0.1); }
+  body.dark .lane.l-doc { background: rgba(255,255,255,0.04); }
+  body.dark .lane.l-ai { background: rgba(139,92,246,0.1); }
+  body.dark .tile small { color: #93c5fd; }
+  body.dark .tile.t-web small { color: #6ee7b7; }
+  body.dark .tile.t-file small { color: #fcd34d; }
+  body.dark .tile.t-mind small { color: #c4b5fd; }
+  body.dark .tile.t-add small { color: #64748b; }
+  body.dark .lane small { color: #93c5fd; }
+  body.dark .lane.l-doc small { color: #cbd5e1; }
+  body.dark .lane.l-ai small { color: #c4b5fd; }
+  body.dark .lane .ln { background: rgba(147,197,253,0.3); }
+  body.dark .lane.l-doc .ln { background: rgba(148,163,184,0.35); }
+  body.dark .lane.l-ai .ln { background: rgba(196,181,253,0.3); }
+  body.dark .sf-node .sf-title { color: #e5e7eb; }
+  body.dark .sf-link .cap { color: #64748b; }
+  body.dark .ob-auto-state { color: #6b7280; }
+  body.dark .modes-or { background: rgba(30,41,59,0.8); border-color: rgba(255,255,255,0.12); color: #64748b; }
+  body.dark .sf-node .sf-title { color: #e5e7eb; }
+  body.dark .sf-mini { color: #64748b; }
+  body.dark .sf-mini kbd { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.14); color: #cbd5e1; }
+  body.dark .sf-term { background: #020617; }
+  body.dark .sf-term.sub { color: #cbd5e1; }
+  body.dark .fit-row { color: #9ca3af; }
+  body.dark .ob-act.ghost {
+    background: rgba(255,255,255,0.06);
+    border-color: rgba(255,255,255,0.14);
+    color: #e5e7eb;
+  }
+  body.dark .ob-act.ghost:hover { color: #93c5fd; border-color: rgba(96,165,250,0.5); background: rgba(59,130,246,0.12); }
+  body.dark .proto-tag { background: rgba(17,24,39,0.85); border-color: rgba(255,255,255,0.12); color: #9ca3af; }
+  body.dark .reopen-hint { background: rgba(30,41,59,0.95); color: #e5e7eb; border-color: rgba(255,255,255,0.14); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.01s !important; transition-duration: 0.01s !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= 场景层：模拟应用背景 ================= -->
+<div class="scene" aria-hidden="true">
+  <div class="scene-titlebar">
+    <div class="seg">
+      <span>任务分配</span><span>辩论</span><span>知识库</span><span class="on">自由组合</span>
+    </div>
+  </div>
+  <div class="scene-body">
+    <div class="scene-pane"><div class="scene-pane-head"><i></i><i></i><i></i></div><div class="scene-lines"><b></b><b></b><b></b><b></b><b></b></div></div>
+    <div class="scene-pane"><div class="scene-pane-head"><i></i><i></i><i></i></div><div class="scene-lines"><b></b><b></b><b></b><b></b><b></b></div></div>
+    <div class="scene-pane"><div class="scene-pane-head"><i></i><i></i><i></i></div><div class="scene-lines"><b></b><b></b><b></b><b></b><b></b></div></div>
+  </div>
+</div>
+<div class="scene-dim" id="sceneDim"></div>
+
+<div class="proto-tag">高保真原型 · 新版引导弹窗 <b>v1.4.0</b> · 居中模态 + 自动轮播</div>
+
+<!-- ================= 引导弹窗 ================= -->
+<div class="ob-modal" id="obModal" role="dialog" aria-modal="true" aria-label="新版本功能引导">
+
+  <div class="ob-head">
+    <div class="ob-head-left">
+      <div class="ob-logo">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z" fill="currentColor" opacity="0.95"/></svg>
+      </div>
+      <h1>MultiChat 1.4.0<span class="ob-ver">NEW</span></h1>
+    </div>
+    <button class="ob-close" id="btnClose" aria-label="关闭">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+
+  <div class="ob-stage" id="obStage">
+
+    <!-- ========== 第 1 页：两种模式 ========== -->
+    <section class="ob-slide active" data-slide="0" aria-hidden="false">
+      <h2>两种工作模式，各取所需</h2>
+      <p class="lede">顶栏左侧随时切换：自由组合面向并行探索，知识库面向深耕一个文档工作区。</p>
+
+      <div class="ob-illus">
+        <div class="illus-modes">
+          <!-- 自由组合 -->
+          <div class="mode-card">
+            <h3>
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="5.4" height="5.4" rx="1.2" stroke="currentColor" stroke-width="1.3"/><rect x="7.6" y="1" width="5.4" height="5.4" rx="1.2" stroke="currentColor" stroke-width="1.3"/><rect x="1" y="7.6" width="5.4" height="5.4" rx="1.2" stroke="currentColor" stroke-width="1.3"/><path d="M10.3 8v4.6M8 10.3h4.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+              自由组合
+            </h3>
+            <div class="sub">窗格自由拼排 · 多线并行</div>
+            <div class="mode-canvas">
+              <div class="mc-free">
+                <div class="tile" style="grid-row: span 2;"><small>AI 对话</small></div>
+                <div class="tile t-web"><small>网页</small></div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 5px;">
+                  <div class="tile t-file"><small>文件</small></div>
+                  <div class="tile t-mind"><small>导图</small></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="modes-or">or</div>
+
+          <!-- 知识库 -->
+          <div class="mode-card">
+            <h3>
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 3.5A1.5 1.5 0 013.5 2H12v9H3.5A1.5 1.5 0 002 12.5v-9z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M2 12.5A1.5 1.5 0 013.5 11H12" stroke="currentColor" stroke-width="1.3"/><path d="M5 5h4M5 7h2.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
+              知识库
+            </h3>
+            <div class="sub">本地文档工作区 · AI 协同</div>
+            <div class="mode-canvas">
+              <div class="mc-vault">
+                <div class="lane" style="flex:0.9;"><small>文件</small><span class="ln"></span><span class="ln" style="width:46%"></span><span class="ln"></span><span class="ln" style="width:52%"></span><span class="ln" style="width:38%"></span></div>
+                <div class="lane l-doc"><small>文档</small><span class="ln" style="width:76%"></span><span class="ln" style="width:64%"></span><span class="ln" style="width:76%"></span><span class="ln" style="width:50%"></span></div>
+                <div class="lane l-ai" style="flex:0.95;"><small>AI</small><span class="ln" style="width:56%"></span><span class="ln" style="width:42%"></span><span class="ln" style="width:56%"></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ob-points">
+        <span class="ob-point">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><rect x="1" y="1" width="4.5" height="10" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="6.5" y="1" width="4.5" height="6" rx="1" stroke="currentColor" stroke-width="1.2"/></svg>
+          窗格随意拆分、拖拽、组合
+        </span>
+        <span class="ob-point">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1.5v9M3.5 4L6 1.5 8.5 4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          文档改动实时同步给 AI
+        </span>
+        <span class="ob-point">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 2.5h8v6H7l-2.5 2v-2H2v-6z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
+          划词即问、@ 引用文件
+        </span>
+      </div>
+    </section>
+
+    <!-- ========== 第 2 页：模式选择建议 ========== -->
+    <section class="ob-slide" data-slide="1" aria-hidden="true">
+      <h2>什么时候用哪个？</h2>
+      <p class="lede">两种模式共享同一份知识库数据，随时可以切换，不必二选一。</p>
+
+      <div class="ob-illus">
+        <div class="illus-modes">
+          <div class="mode-card">
+            <h3>
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1" y="1" width="5.4" height="5.4" rx="1.2" stroke="currentColor" stroke-width="1.3"/><rect x="7.6" y="1" width="5.4" height="5.4" rx="1.2" stroke="currentColor" stroke-width="1.3"/><rect x="1" y="7.6" width="5.4" height="5.4" rx="1.2" stroke="currentColor" stroke-width="1.3"/><path d="M10.3 8v4.6M8 10.3h4.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+              自由组合 · 适合
+            </h3>
+            <div class="sub">一对多的并行操作</div>
+            <div class="fit-list">
+              <div class="fit-row"><i style="background:#3b82f6"></i>同时问多个 AI，对比回答</div>
+              <div class="fit-row"><i style="background:#10b981"></i>一边查网页一边写文档</div>
+              <div class="fit-row"><i style="background:#f59e0b"></i>Agent 干活、你在旁边看</div>
+            </div>
+          </div>
+
+          <div class="modes-or">&amp;</div>
+
+          <div class="mode-card">
+            <h3>
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 3.5A1.5 1.5 0 013.5 2H12v9H3.5A1.5 1.5 0 002 12.5v-9z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M2 12.5A1.5 1.5 0 013.5 11H12" stroke="currentColor" stroke-width="1.3"/><path d="M5 5h4M5 7h2.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
+              知识库 · 适合
+            </h3>
+            <div class="sub">围绕一个项目的深耕</div>
+            <div class="fit-list">
+              <div class="fit-row"><i style="background:#3b82f6"></i>长期写作、论文、方案</div>
+              <div class="fit-row"><i style="background:#8b5cf6"></i>整理本地 Markdown 资料库</div>
+              <div class="fit-row"><i style="background:#10b981"></i>让 AI 基于你的文档回答</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ob-points">
+        <span class="ob-point">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 6h8M7 3l3 3-3 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          顶栏左侧一键切换
+        </span>
+        <span class="ob-point">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><ellipse cx="6" cy="3" rx="4" ry="1.6" stroke="currentColor" stroke-width="1.2"/><path d="M2 3v6c0 .9 1.8 1.6 4 1.6s4-.7 4-1.6V3" stroke="currentColor" stroke-width="1.2"/><path d="M2 6c0 .9 1.8 1.6 4 1.6s4-.7 4-1.6" stroke="currentColor" stroke-width="1.2"/></svg>
+          数据互通，无需迁移
+        </span>
+      </div>
+    </section>
+
+    <!-- ========== 第 3 页：Skill 用法 ========== -->
+    <section class="ob-slide" data-slide="2" aria-hidden="true">
+      <h2>Skill：让 Agent 互相协作</h2>
+      <p class="lede">内置 Agent 输入 <b>/</b> 唤起技能；外部 Agent 装上 multichat 命令行工具，即可调用你已登录的全网 AI。</p>
+
+      <div class="ob-illus">
+        <div class="illus-skill">
+          <div class="skill-cols">
+            <!-- 用法一：内置 Agent 用技能 -->
+            <div class="sk-card">
+              <div class="sk-head">
+                <span class="sk-num">1</span>
+                <span class="sk-name">内置 Agent 用技能</span>
+              </div>
+              <div class="sk-visual">
+                <div class="sk-composer">
+                  <span class="sk-slash">/</span><span class="caret"></span>
+                </div>
+                <div class="sk-menu">
+                  <div class="sk-menu-item on"><i>docx</i><em>生成 Word 文档</em></div>
+                  <div class="sk-menu-item"><i>xlsx</i><em>生成 Excel 表格</em></div>
+                  <div class="sk-menu-item"><i>pptx</i><em>生成演示文稿</em></div>
+                </div>
+              </div>
+              <div class="sk-foot">输入框敲 <kbd>/</kbd> 唤起 · 随包内置 8 个技能</div>
+            </div>
+
+            <!-- 用法二：外部 Agent 调本应用 -->
+            <div class="sk-card violet-card">
+              <div class="sk-head">
+                <span class="sk-num violet">2</span>
+                <span class="sk-name">外部 Agent 调本应用</span>
+              </div>
+              <div class="sk-visual">
+                <div class="sf-term"><span class="prompt">$</span> multichat task submit \<span class="caret"></span></div>
+                <div class="sf-term sub">&nbsp;&nbsp;--platform chatgpt --query "总结此稿"</div>
+                <div class="sk-platforms">
+                  <span class="sf-chip violet">ChatGPT</span>
+                  <span class="sf-chip violet">Gemini</span>
+                  <span class="sf-chip violet">Claude</span>
+                  <span class="sf-chip violet">+9</span>
+                </div>
+              </div>
+              <div class="sk-foot">装一次 multichat-cli 技能 · 13 个平台可调用</div>
+            </div>
+          </div>
+
+          <div class="ob-points" style="margin-top:0;">
+            <span class="ob-point">
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" stroke="currentColor" stroke-width="1.2"/><path d="M4 6.2l1.4 1.4L8.2 4.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              网页登录态直接复用，无需 API Key
+            </span>
+            <span class="ob-point">
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1.8a4.2 4.2 0 11-4.2 4.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M1.8 6l-.5 1.6L3 7.1" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              任务自动提交、轮询、回收结果
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="ob-actions">
+        <button type="button" class="ob-act primary" id="btnCopyInstall">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><rect x="4" y="4" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M9 4V2.5A1.5 1.5 0 007.5 1H2.5A1.5 1.5 0 001 2.5v5A1.5 1.5 0 002.5 9H4" stroke="currentColor" stroke-width="1.3"/></svg>
+          <span id="copyLabel">复制安装命令</span>
+        </button>
+        <button type="button" class="ob-act ghost" id="btnOpenSkillDir">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M1.5 3.5A1.5 1.5 0 013 2h2.6l1.2 1.5H10A1.5 1.5 0 0111.5 5v4.5A1.5 1.5 0 0110 11H3a1.5 1.5 0 01-1.5-1.5v-6z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+          打开 Skill 目录
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <div class="ob-foot">
+    <button class="ob-skip" id="btnSkip">跳过</button>
+
+    <div class="ob-foot-mid">
+      <div class="ob-dots" id="obDots">
+        <button class="ob-dot on" data-goto="0" aria-label="第 1 页：两种模式"><span class="track"><span class="fill"></span></span></button>
+        <button class="ob-dot" data-goto="1" aria-label="第 2 页：模式选择"><span class="track"><span class="fill"></span></span></button>
+        <button class="ob-dot" data-goto="2" aria-label="第 3 页：Skill 用法"><span class="track"><span class="fill"></span></span></button>
+      </div>
+      <div class="ob-auto-state" id="autoState">
+        <svg class="ico-play" width="9" height="9" viewBox="0 0 9 9" fill="none"><circle cx="4.5" cy="4.5" r="3.8" stroke="currentColor" stroke-width="1.1"/><path d="M3.8 3l2 1.5-2 1.5V3z" fill="currentColor"/></svg>
+        <svg class="ico-pause" width="9" height="9" viewBox="0 0 9 9" fill="none"><circle cx="4.5" cy="4.5" r="3.8" stroke="currentColor" stroke-width="1.1"/><path d="M3.6 3v3M5.4 3v3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
+        <span id="autoText">自动播放中</span>
+      </div>
+    </div>
+
+    <button class="ob-next" id="btnNext">
+      <span id="nextLabel">下一页</span>
+      <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M2.5 6.5h8M7.5 3.5l3 3-3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+</div>
+
+<button class="reopen-hint" id="reopenHint">弹窗已关闭 · 点击重新打开</button>
+
+<!-- ================= 原型控制台 ================= -->
+<div class="proto-bar">
+  <button id="ctlReplay">↻ 重播轮播</button>
+  <div class="sep"></div>
+  <button id="ctlDark">◐ 深色模式</button>
+  <button id="ctlWide" class="on">三栏桌面</button>
+  <button id="ctlNarrow">两栏窄窗</button>
+  <div class="sep"></div>
+  <button id="ctlHover">模拟悬停暂停</button>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var INTERVAL = 5200;              // 每页停留时长（与现有 CliAgentHint 的 5.5s 同量级）
+  var modal = document.getElementById('obModal');
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.ob-slide'));
+  var dots = Array.prototype.slice.call(document.querySelectorAll('.ob-dot'));
+  var fills = dots.map(function (d) { return d.querySelector('.fill'); });
+  var autoState = document.getElementById('autoState');
+  var autoText = document.getElementById('autoText');
+  var nextLabel = document.getElementById('nextLabel');
+  var reopenHint = document.getElementById('reopenHint');
+  var sceneDim = document.getElementById('sceneDim');
+
+  var current = 0;
+  var elapsed = 0;
+  var hovering = false;      // 悬停/聚焦：冻结进度，解冻后继续
+  var locked = false;        // 用户介入（点圆点/下一页/方向键）：彻底退出自动播放
+  var simHover = false;
+
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) locked = true;
+
+  function setSlide(next, byUser) {
+    if (byUser) locked = true;
+    if (next === current) { elapsed = 0; return; }
+    var dir = next > current ? 1 : -1;
+    slides.forEach(function (s, i) {
+      var active = i === next;
+      s.classList.toggle('active', active);
+      s.setAttribute('aria-hidden', active ? 'false' : 'true');
+      s.classList.remove('enter-from-right');
+      if (active && dir > 0) s.classList.add('enter-from-right');
+    });
+    dots.forEach(function (d, i) {
+      d.classList.toggle('on', i === next);
+      if (i !== next) fills[i].style.width = '0%';
+    });
+    current = next;
+    elapsed = 0;
+    nextLabel.textContent = current === slides.length - 1 ? '开始使用' : '下一页';
+    updateAutoText();
+  }
+
+  function updateAutoText() {
+    autoState.classList.toggle('paused', (hovering || simHover) && !locked);
+    if (locked) autoText.textContent = '手动浏览';
+    else if (hovering || simHover) autoText.textContent = '已暂停 · 移开继续';
+    else autoText.textContent = '自动播放中';
+  }
+
+  function closeModal() {
+    modal.classList.add('closing');
+    setTimeout(function () {
+      modal.classList.add('closed');
+      sceneDim.style.display = 'none';
+      reopenHint.classList.add('show');
+    }, 190);
+  }
+
+  function openModal() {
+    modal.classList.remove('closed');
+    modal.classList.remove('closing');
+    sceneDim.style.display = '';
+    reopenHint.classList.remove('show');
+    locked = false; elapsed = 0; hovering = false;
+    setSlide(0, false);
+    updateAutoText();
+  }
+
+  /* ------- 自动轮播主循环（rAF 直写进度条宽度，避免高频重渲染） ------- */
+  var last = performance.now();
+  function tick(now) {
+    var dt = Math.min(now - last, 100);
+    last = now;
+    if (!modal.classList.contains('closed')) {
+      if (!locked && !hovering && !simHover) {
+        elapsed += dt;
+        if (elapsed >= INTERVAL) {
+          if (current < slides.length - 1) {
+            setSlide(current + 1, false);
+          } else {
+            elapsed = INTERVAL; // 停在最后一页，不循环回放
+          }
+        }
+      }
+      var pct = Math.min(100, (elapsed / INTERVAL) * 100);
+      fills[current].style.width = pct + '%';
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  /* ------- 悬停/聚焦暂停 ------- */
+  modal.addEventListener('mouseenter', function () { hovering = true; updateAutoText(); });
+  modal.addEventListener('mouseleave', function () { hovering = false; updateAutoText(); });
+  modal.addEventListener('focusin', function () { hovering = true; updateAutoText(); });
+  modal.addEventListener('focusout', function (e) {
+    if (!modal.contains(e.relatedTarget)) { hovering = false; updateAutoText(); }
+  });
+
+  /* ------- 控件 ------- */
+  dots.forEach(function (d) {
+    d.addEventListener('click', function () {
+      setSlide(parseInt(d.getAttribute('data-goto'), 10), true);
+    });
+  });
+  document.getElementById('btnNext').addEventListener('click', function () {
+    if (current === slides.length - 1) { closeModal(); return; }
+    setSlide(current + 1, true);
+  });
+  document.getElementById('btnSkip').addEventListener('click', closeModal);
+  document.getElementById('btnClose').addEventListener('click', closeModal);
+  reopenHint.addEventListener('click', openModal);
+
+  /* ------- 第 3 页 Skill 安装引导按钮（点击即用户介入，锁定自动播放） ------- */
+  var copyTimer = null;
+  var INSTALL_CMD = [
+    '请安装 MultiChat 的 Agent Skill：将 "C:\\Users\\DMX\\AppData\\Local\\Programs\\multichat\\resources\\skill\\multichat-cli" 整个目录复制到当前项目的 skill 目录下。如需对所有项目生效，改为复制到全局skill目录下。',
+    '该 Skill 通过 multichat CLI 驱动 MultiChat 桌面应用，需保持应用运行。'
+  ].join('\n');
+  document.getElementById('btnCopyInstall').addEventListener('click', function () {
+    locked = true; updateAutoText();
+    var btn = this;
+    var label = document.getElementById('copyLabel');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(INSTALL_CMD).catch(function () {});
+    }
+    btn.classList.add('copied');
+    label.textContent = '已复制 · 粘贴给 Agent';
+    if (copyTimer) clearTimeout(copyTimer);
+    copyTimer = setTimeout(function () {
+      btn.classList.remove('copied');
+      label.textContent = '复制安装命令';
+    }, 2200);
+  });
+  document.getElementById('btnOpenSkillDir').addEventListener('click', function () {
+    locked = true; updateAutoText();
+    /* 原型演示：正式实现走 cliOpenLocation('skill') IPC 调 shell.openPath */
+    this.style.opacity = '0.6';
+    var btn = this;
+    setTimeout(function () { btn.style.opacity = ''; }, 300);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (modal.classList.contains('closed')) return;
+    if (e.key === 'Escape') closeModal();
+    if (e.key === 'ArrowRight' && current < slides.length - 1) setSlide(current + 1, true);
+    if (e.key === 'ArrowLeft' && current > 0) setSlide(current - 1, true);
+  });
+
+  /* ------- 原型控制台（非产品 UI） ------- */
+  document.getElementById('ctlReplay').addEventListener('click', openModal);
+  document.getElementById('ctlDark').addEventListener('click', function () {
+    document.body.classList.toggle('dark');
+    this.classList.toggle('on');
+  });
+  document.getElementById('ctlWide').addEventListener('click', function () {
+    document.querySelector('.scene-body').style.gridTemplateColumns = 'repeat(3, 1fr)';
+    this.classList.add('on');
+    document.getElementById('ctlNarrow').classList.remove('on');
+  });
+  document.getElementById('ctlNarrow').addEventListener('click', function () {
+    document.querySelector('.scene-body').style.gridTemplateColumns = 'repeat(2, 1fr)';
+    this.classList.add('on');
+    document.getElementById('ctlWide').classList.remove('on');
+  });
+  document.getElementById('ctlHover').addEventListener('click', function () {
+    simHover = !simHover;
+    this.classList.toggle('on', simHover);
+    updateAutoText();
+  });
+
+  updateAutoText();
+})();
+</script>
+</body>
+</html>
