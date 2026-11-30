@@ -2,6 +2,26 @@
 
 ## 2026-11-30
 
+### 13:59 | Codex
+
+- done: MultiChat→MultiDeck 品牌更名实施完成：迁移模块（userData rename+vault 迁移+config 路径重写）、CLI/skill/打包/NSIS/UI 文案全链路改名、冻结面（appId/custom type/.multichat 数据目录/store key）原样保留；行为验收 probe-usermigration 7/7、CDP 品牌冒烟 PASS、CLI-daemon 连通、lint+tsc+build 全绿；独立 worker 规格审核无阻断项，5 个建议级偏差全部返修闭环
+- added:
+  - `src/main/userDataMigration.ts`
+  - `scripts/dev-checks/probe-usermigration.cjs`
+  - `scripts/dev-checks/probe-rebrand-smoke.mjs`
+- modified:
+  - `src/cli/*`
+  - `src/main/instanceContext.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/main/services/*`
+  - `build/installer.nsh`
+  - `electron-builder*.yml`
+  - `package.json`
+  - `AGENTS.md`
+  - `docs/*`
+- lesson(promoted): 品牌更名类任务的三类标识符必须分层处置：冻结层（appId/持久化 custom type/store key/数据目录，改即断链）、同步切换层（管道名/环境变量/内部 MIME，同包原子生效无跨版本问题）、自由层（用户可见文案/包名/exe 名）；迁移逻辑用 esbuild+electron 打桩可在 node 里做全行为级验收，比装机实测先抓住逻辑 bug（本次 JSON 反斜杠转义守卫 bug 即此出）
+- unresolved: 1.3.5→1.4.0 NSIS 覆盖安装实测（PATH/静默卸载/迁移触发）需虚拟机或干净账号执行；GitHub prerelease OTA 检测验证未做
+
 ### 13:49 | Codex
 
 - done: 安装包优化追加：pi-coding-agent/dist/bundle 排除（上游 CLI 预打包产物 9.6MB 死代码，仅 bin.pi/rpc-entry 引用而本项目零使用，模块化 dist 0 文件反向引用实证）；完整 pi 链 bundle 化方案勘探后放弃——SDK 经动态 import(variable) 按供应商懒加载无法 tree-shake，jiti 运行时扩展/quickjs-wasi WASM/87 处 createRequire/89 处 __dirname 使该链为包管理器布局敏感；最终安装包 141MB->134.2MB（NSIS 压缩后）

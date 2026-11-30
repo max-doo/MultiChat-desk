@@ -625,6 +625,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 
 ### 构建、打包与验证
+- **品牌更名类任务的标识符三层处置法**：① 冻结层——appId（卸载键 UUID v5 派生/升级检测/bundleId/AppUserModelID）、持久化数据内部的 custom type 与 store key、用户磁盘上的数据目录名（如 .multichat），改名即断链，永不动；② 同步切换层——命名管道、环境变量、内部 MIME/highlight 名，同包原子生效无跨版本兼容问题，可改但全链必须逐字配对；③ 自由层——用户可见文案、productName、exe/安装包文件名，随意改（OTA 若只比 release tag 版本号则与包名完全无关）。迁移逻辑（userData/vault 目录搬迁）用 esbuild bundle + electron 打桩（onResolve 拦截 + live getter）可在纯 node 做全行为级验收，比装机实测先抓逻辑 bug；JSON 配置路径重写要注意转义形态独立性——C:\U 永不是 C:\\U 子串，不能用原始形态做转义替换的外层守卫。
+
 
 - **Electron `requestSingleInstanceLock` 的互斥键由 userData 目录派生**：并行开发实例的正确姿势不是绕过锁，而是在请求锁之前 `app.setPath('userData', <userData>/instance-<id>)` 重定向到实例子目录——锁语义保留（同 ID 重复启动走 second-instance 聚焦、防止 Chromium profile 并发竞争），隔离（登录态/配置/历史）随目录天然获得。本项目实现为 `MULTICHAT_INSTANCE` 环境变量 + `pnpm run dev:instance <id>`（`src/main/instanceContext.ts`），守护进程管道与 CDP 调试端口（哈希派生 9300-9799）需同步按实例派生。生产打包版必须忽略实例变量保持严格单实例。Windows Node spawn `.cmd` shim（如 pnpm.cmd）不经 shell 直接 EINVAL、加 `shell:true` 又触发 DEP0190 废弃告警；调用 bin 类 CLI 的干净姿势是 `spawn(process.execPath, [bin.js])` 直调其 JS 入口。
 
