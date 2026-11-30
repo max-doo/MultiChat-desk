@@ -928,8 +928,8 @@ export default function SettingsPage(): JSX.Element {
         </nav>
 
         <div className="mt-4 flex items-center gap-2 px-2 pt-2">
-          <img src={logo} alt="MultiChat" className="h-5 w-5 object-contain opacity-90" />
-          <span className="text-label font-medium text-text-secondary">MultiChat</span>
+          <img src={logo} alt="MultiDeck" className="h-5 w-5 object-contain opacity-90" />
+          <span className="text-label font-medium text-text-secondary">MultiDeck</span>
           {hasUpdate && (
             <button
               type="button"

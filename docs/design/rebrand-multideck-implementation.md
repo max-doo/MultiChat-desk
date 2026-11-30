@@ -20,6 +20,8 @@
 - 卸载注册表键本机实测：`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\150ef91d-2e36-5271-b3c1-8cfbdc80ffa3`（`UninstallString` 带 `/allusers`，即真实用户中每机器形态也存在，PATH 处理需兼容）。
 - 打包态 userData 根目录名 = productName（`%APPDATA%\MultiChat`）；开发态 = package.json `name`（`%APPDATA%\multichat`）；另有 `-dev` 后缀与大小写变体在历史上并存（`src/cli/client.ts` 候选列表证实）。便携版数据在 `<解压目录>\resources\data`，不在 `%APPDATA%`。
 - 持久化数据内部标识符（`multichat:workbench_context`、`multichat:fork_origin`、`multichat:user_raw_input` 等 pi-agent custom type，以及 config.json 全部 store key）是**数据格式的一部分，永远不改名**。改名会摧毁存量会话的 rewind/fork。
+- 持久化数据目录 `.multichat`（两处：工作区内 annotations/frontmatter-backup/office-backup/settings，与应用 dataPath 下 image/task-results）同样是数据格式，**不改名**——annotations 等按路径键控，改名即断链。同理不改的存量键：`multichat_local_mindmap_markdown`（localStorage 迁移键）、`multiAi*` store key、缓存导出文件 `_meta.app` 导入校验（新版导入同时接受 `MultiChat`/`MultiDeck`，导出写 `MultiDeck`）。
+- 纯运行时内部标识符（`application/x-multichat-workspace-files` MIME、`__multichatWorkbenchPaneRegistry` 全局键、vendor 的 `[multichat-adaptation]` 注释）不出现于任何持久化数据与用户界面，保留不改以控制 diff 面。
 - webview 的 User-Agent 由 Chromium 版本拼装（`webviewManager.ts:509`），不含产品名，无需处理。
 - electron-builder 的 `extends` 对数组是覆盖语义：`electron-builder-portable.yml` 的 `extraResources` 必须重复声明父配置条目（既有教训，本次改文件名时不得再踩）。
 - `extraResources` 按文件系统取文件：改名的文件必须确认已 git 跟踪，否则干净克隆打包静默缺文件。
@@ -51,8 +53,11 @@
    - 候选名：`MultiChat`、`multichat`、`MultiChat-dev`、`multichat-dev`（大小写敏感文件系统上变体并存过，全部覆盖）
 4. 命中候选 → 首选 `fs.renameSync`（同卷瞬时元数据操作，`Partitions` 几百 MB 也是秒级）。
 5. rename 抛错 → 降级 `fs.cpSync` 递归拷贝，**排除纯缓存目录**（`Cache`、`GPUCache`、`Code Cache`、`Cache*`、`logs`）；拷贝成功后 `fs.rmSync` 删除源；拷贝或删除失败则在目标写 `.migration-incomplete` 标记并保留源目录。
-6. 全程 try/catch 包裹，失败只 `console.warn` 绝不 throw——迁移失败的最坏结果是用户重新登录，不能阻塞启动。
-7. 每次执行结果打一行日志（`[Migration] renamed/copied/skipped/failed: <src> -> <dst>`），便于售后排查。
+6. **开发态（未打包）不执行迁移**：开发机的 dev 数据目录被多条并行工作线共用，静默搬走会让仍在运行旧构建的实例面对空目录，风险大于收益。迁移逻辑只在打包版生效。
+7. **默认工作区目录迁移**：「文档/MultiChat Vault」存在且「文档/MultiDeck Vault」不存在时整体 rename，并把 userData 下 `config*.json` 中的旧绝对路径引用文本替换为新路径（store key `workbench_lastWorkspacePath` 等含绝对路径；替换覆盖 `\`、`\\`、`/` 三种分隔符形态）。Vault 改名失败时跳过重写，旧路径仍然有效（回退安全）。
+8. 全程 try/catch 包裹，失败只 `console.warn` 绝不 throw——迁移失败的最坏结果是用户重新登录，不能阻塞启动。
+9. 每次执行结果打一行日志（`[Migration] renamed/copied/skipped/failed: <src> -> <dst>`），便于售后排查。
+10. 拷贝降级时源目录删除失败（占用/权限）→ 在目标写 `.migration-incomplete` 标记并保留源；下次启动目标已存在时按标记补删遗留源目录。
 
 ### 3.3 调用点与顺序（`src/main/index.ts`）
 

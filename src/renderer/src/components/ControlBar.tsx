@@ -279,7 +279,7 @@ const ControlBar = forwardRef<ControlBarRef, ControlBarProps>(
             showNotification('info', `${successCount} 个成功，${failCount} 个失败 (${failedModels})`)
           }
         } finally {
-          // 上传完成（成功或失败）后清理 paste 临时目录，避免 %TEMP% 堆积 multichat-paste-*
+          // 上传完成（成功或失败）后清理 paste 临时目录，避免 %TEMP% 堆积 multideck-paste-*
           const pasteFilePath = fileData.filePath
           if (pasteFilePath) window.api?.cleanupPasteTemp?.(pasteFilePath)
         }

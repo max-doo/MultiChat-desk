@@ -1,4 +1,4 @@
-# MultiChat 文档索引
+# MultiDeck 文档索引
 
 > Created: 2026-11-26 18:48 (+08:00)
 >

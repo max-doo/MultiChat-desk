@@ -14,7 +14,7 @@ description: Convert documents, markdown notes, and research data into magazine-
 本 skill 的脚本链走 Python 自举，不假设用户机器装了 Python；核心脚本只用标准库（无需安装第三方包）：
 
 ```powershell
-node "$env:MULTICHAT_RUNTIME_DIR/shared/ensure-python.mjs"
+node "$env:MULTIDECK_RUNTIME_DIR/shared/ensure-python.mjs"
 ```
 
 stdout 输出一行 JSON：`{"ok":true,"pythonExe":"C:\\...\\python.exe","reused":bool,...}`。**取出 `pythonExe` 的绝对路径**，后续所有 `python xxx` 调用都换成这个绝对路径（例如 `& "C:\...\python.exe" <skill目录>\scripts\scaffold.py ...`），shell PATH 不会被持久修改。脚本幂等：第二次执行秒回。若输出 `ok:false`，按其中 `hint` 字段引导用户手动安装 Python，**不要静默重试**。

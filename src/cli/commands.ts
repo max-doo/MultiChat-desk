@@ -144,7 +144,7 @@ export function registerCommands(program: Command): void {
 
   const daemonCmd = program
     .command('daemon')
-    .description('Manage MultiChat daemon')
+    .description('Manage MultiDeck daemon')
 
   daemonCmd
     .command('status')
@@ -202,7 +202,7 @@ export function registerCommands(program: Command): void {
     .option('--queue-timeout <sec>', 'Queue wait timeout in seconds (default = timeout)')
     .option('--wait <sec>', 'Block server-side up to N seconds waiting for terminal state')
     .option('--idempotency-key <key>', 'Reuse the live/finished task for the same key+platform instead of duplicating')
-    .option('--artifact-dir <path>', 'Artifact root directory for reply TXT and generated image (default: <cwd>/.multichat)')
+    .option('--artifact-dir <path>', 'Artifact root directory for reply TXT and generated image (default: <cwd>/.multideck)')
     .action(async (options: TaskSubmitOptions, cmd: Command) => {
       const jsonMode = isJsonMode(cmd)
       if (!options.platform) paramError('缺少必填参数 --platform', jsonMode)
@@ -237,7 +237,7 @@ export function registerCommands(program: Command): void {
       if ((!query || !query.trim()) && images.length === 0) paramError('缺少 query 与 --image（stdin / --query-file / --query / --image 至少一项）', jsonMode)
       if (query.length > QUERY_MAX_CHARS) paramError(`query 超过 ${QUERY_MAX_CHARS} 字符上限`, jsonMode)
 
-      const artifactDir = path.resolve(options.artifactDir || path.join(process.cwd(), '.multichat'))
+      const artifactDir = path.resolve(options.artifactDir || path.join(process.cwd(), '.multideck'))
 
       const timeoutSec = parseSeconds(options.timeout, '--timeout', jsonMode)
       const queueTimeoutSec = parseSeconds(options.queueTimeout, '--queue-timeout', jsonMode)

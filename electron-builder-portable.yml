@@ -10,7 +10,7 @@ extends: electron-builder.yml
 # 便携版额外资源：添加标记文件到 resources 目录
 # 运行时通过检测此文件来判断是否为便携模式
 # 注意：extends 的 extraResources 数组是覆盖语义不合并——父配置里的
-# cli/index.js 与 skill/multichat-cli 必须在此重复声明
+# cli/index.js 与 skill/multideck-cli 必须在此重复声明
 extraResources:
   - from: build/portable.txt
     to: portable.txt

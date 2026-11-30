@@ -506,7 +506,7 @@ export async function readConversationSourceFile(filePath: string): Promise<Sour
 }
 
 export function defaultConversationDir(): string {
-  return path.join(app.getPath('documents'), 'MultiChat Vault', 'conversations')
+  return path.join(app.getPath('documents'), 'MultiDeck Vault', 'conversations')
 }
 
 function sortWorkspaceGroupAnnotations(items: Annotation[]): Annotation[] {

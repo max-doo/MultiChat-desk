@@ -21,7 +21,7 @@ license: 主体 Apache-2.0 见 LICENSE.txt；references/ 下移植自 MiniMax �
 本 skill 的 Python 依赖链走自举，不假设用户机器装了 Python：
 
 ```powershell
-node "$env:MULTICHAT_RUNTIME_DIR/shared/ensure-python.mjs" --packages "defusedxml lxml markitdown[docx]"
+node "$env:MULTIDECK_RUNTIME_DIR/shared/ensure-python.mjs" --packages "defusedxml lxml markitdown[docx]"
 ```
 
 stdout 输出一行 JSON：`{"ok":true,"pythonExe":"C:\\...\\python.exe","reused":bool,"source":"managed|system-venv|bootstrapped",...}`。**取出 `pythonExe` 的绝对路径**，后续所有 `python xxx` 调用都换成这个绝对路径（例如 `& "C:\...\python.exe" scripts\unpack.py ...`），shell PATH 不会被持久修改。脚本幂等：第二次执行秒回，`reused:true`。若输出 `ok:false`，按其中 `hint` 字段引导用户手动安装 Python，**不要静默重试**。

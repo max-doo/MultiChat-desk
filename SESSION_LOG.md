@@ -2,6 +2,13 @@
 
 ## 2026-11-30
 
+### 13:49 | Codex
+
+- done: 安装包优化追加：pi-coding-agent/dist/bundle 排除（上游 CLI 预打包产物 9.6MB 死代码，仅 bin.pi/rpc-entry 引用而本项目零使用，模块化 dist 0 文件反向引用实证）；完整 pi 链 bundle 化方案勘探后放弃——SDK 经动态 import(variable) 按供应商懒加载无法 tree-shake，jiti 运行时扩展/quickjs-wasi WASM/87 处 createRequire/89 处 __dirname 使该链为包管理器布局敏感；最终安装包 141MB->134.2MB（NSIS 压缩后）
+- modified:
+  - `electron-builder.yml`
+- lesson: 勘探 npm 包死代码的关键证据链：package.json exports/bin 引用面 + 本仓使用点检索 + 模块化入口文件反向引用扫描三者皆空才可判死；pnpm workspace 下根 node_modules 直读会漏尺寸（隔离布局+符号链接），体积勘探必须在解包后的 asar 副本上做
+
 ### 13:19 | Codex
 
 - done: 安装包体积优化：141MB->135.8MB——hyphen/nspell/rehype-raw/@tiptap/extensions 四个渲染层误置包从 dependencies 移到 devDependencies（main/preload 零引用实证，vite 打包 devDependencies 会内联进 bundle）；electron-builder files 排除 pi-coding-agent/docs（2.9MB 纯文档）+openai/anthropic/temml 的 src 源副本（7.2MB，dist 中 src 引用仅为注释 URL）+node-pty win-arm64 产物（项目仅分发 x64）；compression 拉满 maximum

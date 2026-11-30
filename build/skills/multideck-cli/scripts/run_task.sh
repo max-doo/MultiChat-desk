@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Submit a MultiChat agent task and poll until a terminal phase.
+# Submit a MultiDeck agent task and poll until a terminal phase.
 # Prints the final task view JSON (contains `reply` when phase=done) to stdout.
 # The taskId is echoed to stderr as JSON immediately after submit, so a killed
-# wait still leaves the task recoverable via `multichat task list --all`.
+# wait still leaves the task recoverable via `multideck task list --all`.
 #
 # Usage:
 #   run_task.sh --platform <id> [--research] [--gen-image] [--timeout SEC] [--poll SEC] [--conversation URL]
 #               [--idempotency-key KEY] [--image FILE]... [--query TEXT | --query-file FILE | stdin]
 #
 # Env:
-#   MULTICHAT_CLI   CLI entrypoint override: either a single executable path
+#   MULTIDECK_CLI   CLI entrypoint override: either a single executable path
 #                   (may contain spaces) or a composite command like
-#                   "node out/cli/index.js". Default: `multichat` on PATH.
+#                   "node out/cli/index.js". Default: `multideck` on PATH.
 set -euo pipefail
 
 PLATFORM="" RESEARCH="" GEN_IMAGE="" TIMEOUT="" POLL=120 CONVERSATION="" QUERY="" QUERY_FILE="" IDEMPOTENCY_KEY=""
@@ -33,7 +33,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$PLATFORM" ] || { echo "missing --platform" >&2; exit 2; }
 
-CLI=${MULTICHAT_CLI:-multichat}
+CLI=${MULTIDECK_CLI:-multideck}
 
 # 单个已存在文件路径（可含空格）整串引用；否则按词切分以支持 "node out/cli/index.js" 复合命令
 if [ -f "$CLI" ]; then

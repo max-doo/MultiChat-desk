@@ -69,7 +69,7 @@ export async function createImageGenTool(workspaceCwd?: string) {
     if (!pick) {
       throw new Error(
         signedIn.length === 0
-          ? '没有已登录的可用平台，请先在 MultiChat 中登录至少一个 AI 平台'
+          ? '没有已登录的可用平台，请先在 MultiDeck 中登录至少一个 AI 平台'
           : '当前已登录平台均未适配 AI 生图下载链路（imageDownload 未配置），可用平台：chatgpt/gemini/grok/qwen/doubao/yiyan/yuanbao'
       )
     }
@@ -93,7 +93,7 @@ export async function createImageGenTool(workspaceCwd?: string) {
     name: 'image_gen',
     label: 'Image Generation',
     description:
-      '通过 MultiChat 已登录的 AI 平台调用其原生 AI 生图能力，生成图片并落盘到当前工作区的 .multichat/image/ 目录。' +
+      '通过 MultiDeck 已登录的 AI 平台调用其原生 AI 生图能力，生成图片并落盘到当前工作区的 .multichat/image/ 目录。' +
       '返回图片本地绝对路径列表（通常 1 张）与会话 URL。支持的平台：chatgpt/gemini/grok/qwen/doubao/yiyan/yuanbao；' +
       '默认 platform=auto 自动挑选已登录且生图下载链路已适配的平台。',
     promptSnippet: 'generate images via logged-in AI platforms, returns local file paths',

@@ -20,8 +20,8 @@ const SLIDE_META: Record<
   },
   skill: {
     icon: 'terminal',
-    title: '命令行工具 multichat 已就绪',
-    description: '让 AI Agent 通过 multichat 调用本应用：把安装命令交给 Agent 执行，或手动复制 Skill 目录。',
+    title: '命令行工具 multideck 已就绪',
+    description: '让 AI Agent 通过 multideck 调用本应用：把安装命令交给 Agent 执行，或手动复制 Skill 目录。',
     dotLabel: 'Skill 安装引导'
   }
 }

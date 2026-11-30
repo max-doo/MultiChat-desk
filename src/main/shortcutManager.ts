@@ -138,7 +138,7 @@ export async function getSelectedTextAsync(keepClipboard = true): Promise<string
  */
 function simulateCopyWin32VBS(): Promise<void> {
   return new Promise((resolve) => {
-    const tempVbsPath = join(tmpdir(), `multichat-copy-${Date.now()}.vbs`)
+    const tempVbsPath = join(tmpdir(), `multideck-copy-${Date.now()}.vbs`)
     try {
       writeFileSync(tempVbsPath, 'Set w = CreateObject("WScript.Shell")\nw.SendKeys "^c"\n')
 

@@ -3,7 +3,7 @@ name: xlsx
 description: "打开、创建、读取、分析、编辑或校验 Excel 电子表格文件（.xlsx/.xlsm/.csv/.tsv）时使用本技能。触发：任何提到'Excel'、'电子表格'、'表格文件'、'.xlsx'、'.csv'、数据透视表、财务模型、预算表、公式，或要求产出/修改 Excel 格式的表格数据。覆盖：从零创建新表、读取分析现有文件、零格式损失编辑存量文件、公式重算与校验、专业财务格式规范。Use for create/read/analyze/edit/validate Excel spreadsheets (.xlsx/.xlsm/.csv), financial models, pivot tables, formula validation, zero-loss XML editing. 不要用于 Word 文档（用 docx 技能）、PDF 或纯文本报告；简单的一次性 CSV 查看（几行数据）可直接读取不必动用完整流程。"
 license: MIT（见 LICENSE.txt，"Copyright (c) 2026 MiniMax"）
 metadata:
-  version: "1.0-multichat"
+  version: "1.0-multideck"
   category: productivity
   sources:
     - ECMA-376 Office Open XML File Formats
@@ -20,7 +20,7 @@ metadata:
 Python 依赖链走自举，不假设用户机器装了 Python：
 
 ```powershell
-node "$env:MULTICHAT_RUNTIME_DIR/shared/ensure-python.mjs" --packages "openpyxl pandas"
+node "$env:MULTIDECK_RUNTIME_DIR/shared/ensure-python.mjs" --packages "openpyxl pandas"
 ```
 
 stdout 输出一行 JSON：`{"ok":true,"pythonExe":"C:\\...\\python.exe","reused":bool,"source":"managed|system-venv|bootstrapped",...}`。**取出 `pythonExe` 绝对路径**，后续所有 `python xxx` 调用都换成绝对路径（`& "C:\...\python.exe" scripts\xlsx_reader.py ...`）。脚本幂等，二次执行秒回；`ok:false` 时按 `hint` 引导用户手动安装，不要静默重试。

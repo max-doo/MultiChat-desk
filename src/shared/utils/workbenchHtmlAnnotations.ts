@@ -7,12 +7,12 @@ export const WORKBENCH_HTML_ANNOTATION_STYLE_ID = '__mha_style'
 export const WORKBENCH_HTML_ANNOTATION_SCRIPT_ID = '__mha_runtime'
 
 export const WORKBENCH_HTML_ANNOTATION_STYLE = `
-::highlight(multichat-html-annotations) {
+::highlight(multideck-html-annotations) {
   background-color: rgba(251, 191, 36, 0.42);
   color: inherit;
   text-decoration: underline dashed rgba(217, 119, 6, 0.6);
 }
-::highlight(multichat-html-annotation-focus) {
+::highlight(multideck-html-annotation-focus) {
   background-color: rgba(251, 191, 36, 0.72);
   color: inherit;
   text-decoration: underline solid rgba(217, 119, 6, 0.9);
@@ -32,8 +32,8 @@ export const WORKBENCH_HTML_ANNOTATION_RUNTIME = String.raw`
   'use strict';
 
   var MESSAGE_SOURCE = ${JSON.stringify(WORKBENCH_HTML_ANNOTATION_MESSAGE_SOURCE)};
-  var HIGHLIGHT_NAME = 'multichat-html-annotations';
-  var FOCUS_NAME = 'multichat-html-annotation-focus';
+  var HIGHLIGHT_NAME = 'multideck-html-annotations';
+  var FOCUS_NAME = 'multideck-html-annotation-focus';
   var SKIP_SELECTOR =
     'script,style,noscript,template,textarea,input,select,option,button,' +
     '[contenteditable="true"],[hidden],[aria-hidden="true"]';

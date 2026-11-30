@@ -10,7 +10,7 @@ export const WORKBENCH_HTML_EDIT_QUERY = 'workbench-edit'
 export const WORKBENCH_HTML_EDIT_RUNTIME_QUERY = 'workbench-edit-runtime'
 export const WORKBENCH_HTML_EDIT_STYLE_QUERY = 'workbench-edit-style'
 
-export const WORKBENCH_HTML_EDIT_MESSAGE_SOURCE = 'multichat-workbench-html-edit'
+export const WORKBENCH_HTML_EDIT_MESSAGE_SOURCE = 'multideck-workbench-html-edit'
 export const WORKBENCH_HTML_EDIT_STYLE_ID = '__mve_style'
 export const WORKBENCH_HTML_EDIT_SCRIPT_ID = '__mve_runtime'
 
@@ -36,7 +36,7 @@ export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
   var HORIZ = '__mve_horiz';
   var STYLE_ID = '__mve_style';
   var SCRIPT_ID = '__mve_runtime';
-  var MESSAGE_SOURCE = 'multichat-workbench-html-edit';
+  var MESSAGE_SOURCE = 'multideck-workbench-html-edit';
 
   var selectedEl = null;
   var hoverEl = null;

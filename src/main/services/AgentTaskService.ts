@@ -187,7 +187,7 @@ export class AgentTaskService {
 
   public async submit(req: AgentTaskSubmitRequest): Promise<{ success: boolean; data?: { taskId: string; phase: AgentTaskPhase; queuedPosition?: number }; error?: string; code?: AgentTaskErrorCode }> {
     try {
-      if (this.shuttingDown) throw new TaskError('SESSION_LOST', 'MultiChat 正在退出')
+      if (this.shuttingDown) throw new TaskError('SESSION_LOST', 'MultiDeck 正在退出')
       const platform = typeof req.platform === 'string' ? req.platform.trim() : ''
       if (!platform) throw new TaskError('INVALID_PARAMS', '缺少必填参数 platform')
       if (req.query !== undefined && typeof req.query !== 'string') throw new TaskError('INVALID_PARAMS', 'query 非法')
@@ -474,7 +474,7 @@ export class AgentTaskService {
     this.idleTimers.clear()
     for (const task of this.tasks.values()) {
       if (isAgentTaskTerminal(task.phase)) continue
-      task.abortReason ??= { code: 'SESSION_LOST', message: 'MultiChat 正在退出' }
+      task.abortReason ??= { code: 'SESSION_LOST', message: 'MultiDeck 正在退出' }
       task.abort.abort()
       this.finalize(task, 'failed', task.abortReason)
     }

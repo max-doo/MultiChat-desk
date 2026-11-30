@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * MultiChat Agent CLI 验收测试（无 Electron 运行时部分）
+ * MultiDeck Agent CLI 验收测试（无 Electron 运行时部分）
  *
  * 覆盖：
  *  A. src/shared/utils/conversationUrl.ts 单元用例（esbuild 现编到 scripts/.tmp 再 import）
@@ -26,12 +26,12 @@ const CLI = path.join(ROOT, 'out', 'cli', 'index.js')
 const TMP = path.join(ROOT, 'scripts', '.tmp')
 const REAL_PIPE =
   process.platform === 'win32'
-    ? '\\\\.\\pipe\\multichat-daemon'
-    : path.join(os.tmpdir(), `multichat-daemon-${process.getuid?.() ?? 'user'}.sock`)
+    ? '\\\\.\\pipe\\multideck-daemon'
+    : path.join(os.tmpdir(), `multideck-daemon-${process.getuid?.() ?? 'user'}.sock`)
 const FAKE_PIPE =
   process.platform === 'win32'
-    ? `\\\\.\\pipe\\multichat-accept-${process.pid}`
-    : path.join(os.tmpdir(), `multichat-accept-${process.pid}.sock`)
+    ? `\\\\.\\pipe\\multideck-accept-${process.pid}`
+    : path.join(os.tmpdir(), `multideck-accept-${process.pid}.sock`)
 
 const results = []
 function record(name, status, detail = '') {
@@ -372,7 +372,7 @@ async function sectionCliLocal() {
       env: {
         NODE_OPTIONS: `--require "${SHIM}"`,
         MC_REAL_PIPE: REAL_PIPE,
-        MC_FAKE_PIPE: process.platform === 'win32' ? '\\\\.\\pipe\\multichat-accept-nonexist' : '/tmp/nonexist-mc.sock'
+        MC_FAKE_PIPE: process.platform === 'win32' ? '\\\\.\\pipe\\multideck-accept-nonexist' : '/tmp/nonexist-mc.sock'
       }
     })
     eq(r.code, 1, 'exit')
@@ -400,7 +400,7 @@ async function sectionCliLocal() {
       env: {
         NODE_OPTIONS: `--require "${SHIM}"`,
         MC_REAL_PIPE: REAL_PIPE,
-        MC_FAKE_PIPE: process.platform === 'win32' ? '\\\\.\\pipe\\multichat-accept-nonexist' : '/tmp/nonexist-mc.sock'
+        MC_FAKE_PIPE: process.platform === 'win32' ? '\\\\.\\pipe\\multideck-accept-nonexist' : '/tmp/nonexist-mc.sock'
       }
     })
     eq(r.code, 1, 'exit')
@@ -630,7 +630,7 @@ async function sectionMockDaemon() {
 // 新版 daemon 全平台强制 token：无 token 请求会得到 DAEMON_UNAVAILABLE 而非静默关闭。
 // 探测顺序：无 token status → 读候选目录 token → 带 token platforms 判新旧。
 function readRealDaemonToken() {
-  const appNames = ['multichat', 'MultiChat']
+  const appNames = ['multideck', 'MultiDeck', 'multichat', 'MultiChat']
   const bases = []
   if (process.platform === 'win32') {
     bases.push(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'))
@@ -668,7 +668,7 @@ async function sectionRealDaemon() {
     assert(true, `status 响应: ${JSON.stringify(noAuth).slice(0, 120)}`)
   })
   if (!alive) {
-    skip('D2-D6', protoAlive ? `daemon 响应无法归类: ${JSON.stringify(noAuth).slice(0, 120)}` : '本机无 daemon（或未启动 MultiChat）')
+    skip('D2-D6', protoAlive ? `daemon 响应无法归类: ${JSON.stringify(noAuth).slice(0, 120)}` : '本机无 daemon（或未启动 MultiDeck）')
     return
   }
   await test('D1b. status 带 token → Daemon is running', async () => {
@@ -748,7 +748,7 @@ async function sectionRealDaemon() {
 
 // ==================== main ====================
 async function main() {
-  console.log('MultiChat Agent CLI 验收测试')
+  console.log('MultiDeck Agent CLI 验收测试')
   console.log(`ROOT=${ROOT}`)
   console.log(`CLI=${CLI} ${fs.existsSync(CLI) ? '(存在)' : '(缺失)'}`)
   console.log(`REAL_PIPE=${REAL_PIPE}`)

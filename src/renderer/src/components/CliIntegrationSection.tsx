@@ -11,7 +11,7 @@ const iconActionClass =
 
 /**
  * 设置抽屉 - 命令行与 Agent 集成区块
- * 展示 multichat CLI 的 PATH 状态与 Agent Skill 安装入口
+ * 展示 multideck CLI 的 PATH 状态与 Agent Skill 安装入口
  */
 export default function CliIntegrationSection(): JSX.Element | null {
   const [status, setStatus] = useState<CliIntegrationStatus | null>(null)
@@ -75,7 +75,7 @@ export default function CliIntegrationSection(): JSX.Element | null {
     <div className="p-4 rounded-xl glass-panel space-y-3">
       <div className="flex items-center justify-between">
         <div>
-          <div className="text-body font-medium text-text-primary">multichat 命令行工具</div>
+          <div className="text-body font-medium text-text-primary">multideck 命令行工具</div>
           <div className="mt-0.5 text-caption text-text-secondary">{statusText}</div>
         </div>
         {status.supported && !status.onPath && (
@@ -126,7 +126,7 @@ export default function CliIntegrationSection(): JSX.Element | null {
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="text-body font-medium text-text-primary">Agent Skill</div>
-            <div className="mt-0.5 text-caption text-text-secondary">让 AI Agent 通过 multichat 调用本应用</div>
+            <div className="mt-0.5 text-caption text-text-secondary">让 AI Agent 通过 multideck 调用本应用</div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button

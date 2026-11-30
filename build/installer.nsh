@@ -33,14 +33,14 @@
       Abort
     ${EndIf}
 
-    ${NSD_CreateLabel} 0 0 100% 14u "命令行工具 multichat"
+    ${NSD_CreateLabel} 0 0 100% 14u "命令行工具 multideck"
     Pop $1
 
-    ${NSD_CreateCheckbox} 0 24u 100% 14u "安装 multichat 命令并加入 PATH（推荐）"
+    ${NSD_CreateCheckbox} 0 24u 100% 14u "安装 multideck 命令并加入 PATH（推荐）"
     Pop $CliPathCheckbox
     ${NSD_SetState} $CliPathCheckbox ${BST_CHECKED}
 
-    ${NSD_CreateLabel} 14u 46u 86% 34u "安装后可在任意终端及 AI Agent（Codex、Claude Code 等）中调用 multichat 驱动本应用；卸载时会自动从 PATH 移除。"
+    ${NSD_CreateLabel} 14u 46u 86% 34u "安装后可在任意终端及 AI Agent（Codex、Claude Code 等）中调用 multideck 驱动本应用；卸载时会自动从 PATH 移除。"
     Pop $1
 
     nsDialogs::Show
@@ -129,10 +129,10 @@
         ${If} $0 == "Admin"
           # 如果以管理员权限运行安装包，使用 ExecShellAsUser 降权启动
           # 这里改用直接的可执行文件路径，避免使用快捷方式链接 $launchLink 时由于 Shell 刷新延迟或 COM 降权通信超时导致安装程序卡死 1 分钟左右
-          ${StdUtils.ExecShellAsUser} $0 "$INSTDIR\MultiChat.exe" "open" "$1"
+          ${StdUtils.ExecShellAsUser} $0 "$INSTDIR\MultiDeck.exe" "open" "$1"
         ${Else}
           # 如果是普通用户权限运行，则直接使用普通 ExecShell 启动，不触发降权逻辑
-          ExecShell "open" "$INSTDIR\MultiChat.exe" "$1"
+          ExecShell "open" "$INSTDIR\MultiDeck.exe" "$1"
         ${EndIf}
       FunctionEnd
 
@@ -149,14 +149,14 @@
   !macroend
 
   Function PinToTaskbar
-    StrCpy $0 "$INSTDIR\MultiChat.exe"
+    StrCpy $0 "$INSTDIR\MultiDeck.exe"
     StrCpy $1 "$PLUGINSDIR\pin_to_taskbar.ps1"
 
     FileOpen $2 $1 w
     FileWrite $2 "param([string]$$ExePath)$\r$\n"
     FileWrite $2 "$$ErrorActionPreference = 'SilentlyContinue'$\r$\n"
     FileWrite $2 "if (-not (Test-Path -LiteralPath $$ExePath)) { exit 0 }$\r$\n"
-    FileWrite $2 "$$lnkPath = Join-Path $$env:TEMP 'MultiChat-taskbar-pin.lnk'$\r$\n"
+    FileWrite $2 "$$lnkPath = Join-Path $$env:TEMP 'MultiDeck-taskbar-pin.lnk'$\r$\n"
     FileWrite $2 "$$wsh = New-Object -ComObject WScript.Shell$\r$\n"
     FileWrite $2 "$$s = $$wsh.CreateShortcut($$lnkPath)$\r$\n"
     FileWrite $2 "$$s.TargetPath = $$ExePath$\r$\n"
@@ -169,7 +169,7 @@
     FileWrite $2 "Remove-Item -LiteralPath $$lnkPath -Force$\r$\n"
     FileClose $2
 
-    ExecWait '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\pin_to_taskbar.ps1" -ExePath "$INSTDIR\MultiChat.exe"'
+    ExecWait '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\pin_to_taskbar.ps1" -ExePath "$INSTDIR\MultiDeck.exe"'
   FunctionEnd
 !else
   !include nsDialogs.nsh
@@ -283,5 +283,18 @@
       RMDir /r "$1\Session"
       RMDir /r "$1\Partitions\shared"
     !endif
+    # 品牌更名兜底：迁移正常时老目录已不存在，仅覆盖迁移失败/降级残留的死角
+    StrCpy $2 "$APPDATA\MultiChat"
+    RMDir /r "$2\Cache"
+    RMDir /r "$2\GPUCache"
+    RMDir /r "$2\Code Cache"
+    RMDir /r "$2\Session"
+    RMDir /r "$2\Partitions\shared"
+    StrCpy $3 "$APPDATA\multichat"
+    RMDir /r "$3\Cache"
+    RMDir /r "$3\GPUCache"
+    RMDir /r "$3\Code Cache"
+    RMDir /r "$3\Session"
+    RMDir /r "$3\Partitions\shared"
   FunctionEnd
 !endif

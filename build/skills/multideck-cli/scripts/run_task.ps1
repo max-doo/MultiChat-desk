@@ -1,20 +1,20 @@
-# Submit a MultiChat agent task and poll until a terminal phase.
+# Submit a MultiDeck agent task and poll until a terminal phase.
 # Prints the final task view JSON (contains `reply` when phase=done) to stdout.
 # The taskId is echoed to stderr as JSON immediately after submit, so a killed
-# wait still leaves the task recoverable via `multichat task list --all`.
+# wait still leaves the task recoverable via `multideck task list --all`.
 #
 # Usage:
 #   run_task.ps1 -Platform <id> [-Research] [-Timeout SEC] [-Poll SEC] [-Conversation URL]
 #                [-GenImage] [-IdempotencyKey KEY] [-Image FILE...] [-Query TEXT | -QueryFile FILE | stdin]
 #
 # Env:
-#   MULTICHAT_CLI   CLI entrypoint override: either a single executable path
-#                   ("C:\Program Files\MultiChat\cli\multichat.cmd") or a
+#   MULTIDECK_CLI   CLI entrypoint override: either a single executable path
+#                   ("C:\Program Files\MultiDeck\cli\multideck.cmd") or a
 #                   composite command ("node out\cli\index.js").
-#                   Default: `multichat` on PATH, else resolved from the
+#                   Default: `multideck` on PATH, else resolved from the
 #                   uninstall registry (DisplayIcon/UninstallString).
 #                   Note: portable (zip) installs have no uninstall entry —
-#                   set MULTICHAT_CLI explicitly there.
+#                   set MULTIDECK_CLI explicitly there.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][string]$Platform,
@@ -30,38 +30,38 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-function Resolve-MultichatCli {
-  if ($env:MULTICHAT_CLI) {
-    if (Test-Path $env:MULTICHAT_CLI) { return @($env:MULTICHAT_CLI) }
-    return @($env:MULTICHAT_CLI -split '\s+')
+function Resolve-MultideckCli {
+  if ($env:MULTIDECK_CLI) {
+    if (Test-Path $env:MULTIDECK_CLI) { return @($env:MULTIDECK_CLI) }
+    return @($env:MULTIDECK_CLI -split '\s+')
   }
-  if (Get-Command multichat -ErrorAction SilentlyContinue) { return @('multichat') }
+  if (Get-Command multideck -ErrorAction SilentlyContinue) { return @('multideck') }
   # 已运行进程的 PATH 是父进程快照，装后新挂的 PATH 这里看不到 → 回退注册表定位安装目录
   $keys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
           'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
           'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
   # electron-builder 不写 InstallLocation，改用 DisplayIcon/UninstallString 反推安装目录
   $loc = Get-ItemProperty $keys -ErrorAction SilentlyContinue |
-    Where-Object { $_.DisplayName -like 'MultiChat*' } |
+    Where-Object { $_.DisplayName -like 'MultiDeck*' } |
     ForEach-Object {
       if ($_.DisplayIcon) { Split-Path (($_.DisplayIcon -split ',')[0].Trim('"')) }
       elseif ($_.UninstallString -match '^"([^"]+)"') { Split-Path $Matches[1] }
     } | Select-Object -First 1
   if ($loc) {
-    $cmd = Join-Path $loc 'cli\multichat.cmd'
+    $cmd = Join-Path $loc 'cli\multideck.cmd'
     if (Test-Path $cmd) { return @($cmd) }
   }
-  # 便携版无 Uninstall 键，兜底用正在运行的 MultiChat.exe 路径反推
-  $proc = Get-Process MultiChat -ErrorAction SilentlyContinue | Select-Object -First 1
+  # 便携版无 Uninstall 键，兜底用正在运行的 MultiDeck.exe 路径反推
+  $proc = Get-Process MultiDeck -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($proc -and $proc.Path) {
-    $cmd = Join-Path (Split-Path $proc.Path) 'cli\multichat.cmd'
+    $cmd = Join-Path (Split-Path $proc.Path) 'cli\multideck.cmd'
     if (Test-Path $cmd) { return @($cmd) }
   }
-  throw 'multichat CLI not found: not on PATH, no MultiChat uninstall entry, no running app; set MULTICHAT_CLI.'
+  throw 'multideck CLI not found: not on PATH, no MultiDeck uninstall entry, no running app; set MULTIDECK_CLI.'
 }
 
 # 必须 @(...) 保住数组形态：单元素返回值会被 PS 解包成标量，$x[0] 会取到首字符
-$cliParts = @(Resolve-MultichatCli)
+$cliParts = @(Resolve-MultideckCli)
 $cliCmd = $cliParts[0]
 $cliPrefix = if ($cliParts.Count -gt 1) { $cliParts[1..($cliParts.Count - 1)] } else { @() }
 
@@ -83,7 +83,7 @@ try {
       if ($stdinText.Trim()) { $queryText = $stdinText }
     }
     if ($queryText) {
-      $tmpQuery = Join-Path ([IO.Path]::GetTempPath()) ("multichat-query-{0}.txt" -f [guid]::NewGuid().ToString('N'))
+      $tmpQuery = Join-Path ([IO.Path]::GetTempPath()) ("multideck-query-{0}.txt" -f [guid]::NewGuid().ToString('N'))
       [IO.File]::WriteAllText($tmpQuery, $queryText, [Text.UTF8Encoding]::new($false))
       $QueryFile = $tmpQuery
     }
@@ -106,7 +106,7 @@ try {
   try { $res = $out | ConvertFrom-Json } catch { }
   # 已安装的旧 .cmd shim 会吞掉退出码（endlocal 复位 ERRORLEVEL）——必须看 JSON 的 success
   if ($LASTEXITCODE -ne 0 -or ($res -and $res.success -eq $false) -or -not $res) {
-    if ($out) { Write-Output $out } else { Write-Error 'multichat submit produced no output' }
+    if ($out) { Write-Output $out } else { Write-Error 'multideck submit produced no output' }
     exit 1
   }
   $taskId = $res.data.taskId; $phase = $res.data.phase

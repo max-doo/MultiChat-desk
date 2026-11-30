@@ -130,16 +130,16 @@ fs.mkdirSync(sharedDir, { recursive: true });
 fs.copyFileSync(path.join(repoRoot, "scripts", "shared", "ensure-python.mjs"), path.join(sharedDir, "ensure-python.mjs"));
 console.log("[prepare-runtime] shared/ensure-python.mjs copied");
 
-// 2. node shim（打包版安装布局：<root>/MultiChat.exe + <root>/resources/runtime/bin）
+// 2. node shim（打包版安装布局：<root>/MultiDeck.exe + <root>/resources/runtime/bin）
 //    resources/runtime/bin 上溯三级到应用根：bin → runtime → resources → <root>
 fs.mkdirSync(binDir, { recursive: true });
 const cmdShim = [
   "@echo off",
-  "rem MultiChat bundled node entry (ELECTRON_RUN_AS_NODE passthrough).",
+  "rem MultiDeck bundled node entry (ELECTRON_RUN_AS_NODE passthrough).",
   "rem top-level PowerShell node comes from the spawnHook-injected function;",
   "rem this shim only covers nested shells (cmd / powershell -Command inside scripts).",
   "set ELECTRON_RUN_AS_NODE=1",
-  '"%~dp0..\\..\\..\\MultiChat.exe" %*',
+  '"%~dp0..\\..\\..\\MultiDeck.exe" %*',
   "",
 ].join("\r\n");
 fs.writeFileSync(path.join(binDir, "node.cmd"), cmdShim, "utf8");
@@ -148,12 +148,12 @@ fs.writeFileSync(path.join(binDir, "node.cmd"), cmdShim, "utf8");
 // resources/runtime/bin 上溯三级：bin → runtime → resources → <root>
 const shShim = [
   "#!/bin/sh",
-  "# MultiChat bundled node entry (ELECTRON_RUN_AS_NODE passthrough).",
+  "# MultiDeck bundled node entry (ELECTRON_RUN_AS_NODE passthrough).",
   'ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"',
-  'if [ -x "$ROOT/MultiChat" ]; then EXE="$ROOT/MultiChat"',
-  'elif [ -x "$ROOT/MacOS/MultiChat" ]; then EXE="$ROOT/MacOS/MultiChat"',
-  'elif [ -x "$ROOT/../MacOS/MultiChat" ]; then EXE="$ROOT/../MacOS/MultiChat"',
-  'else echo "MultiChat executable not found" >&2; exit 1; fi',
+  'if [ -x "$ROOT/MultiDeck" ]; then EXE="$ROOT/MultiDeck"',
+  'elif [ -x "$ROOT/MacOS/MultiDeck" ]; then EXE="$ROOT/MacOS/MultiDeck"',
+  'elif [ -x "$ROOT/../MacOS/MultiDeck" ]; then EXE="$ROOT/../MacOS/MultiDeck"',
+  'else echo "MultiDeck executable not found" >&2; exit 1; fi',
   'ELECTRON_RUN_AS_NODE=1 exec "$EXE" "$@"',
   "",
 ].join("\n");
@@ -166,7 +166,7 @@ try {
 console.log("[prepare-runtime] bin/node.cmd + bin/node generated");
 
 // 3. skill npm 依赖预装（幂等：package.json mtime 未变且 node_modules 存在则跳过）。
-// 目录分层：internal/ 下是侧边 Agent 的挂载根，multichat-cli 在根部（外部 agent 专属），
+// 目录分层：internal/ 下是侧边 Agent 的挂载根，multideck-cli 在根部（外部 agent 专属），
 // 两者都是 skill——预装扫描必须递归一层找到所有含 package.json 的 skill 目录。
 function collectSkillDirs(root) {
   const out = [];

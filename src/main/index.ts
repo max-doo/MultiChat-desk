@@ -31,6 +31,7 @@ import { initWorkbenchDownloadService } from './services/workbenchDownloadServic
 import { initWebviewMemoryMonitor, stopWebviewMemoryMonitor } from './services/webviewMemoryMonitor'
 import { initAgentRuntimeEnv } from './services/agentRuntimeEnv'
 import { applyInstanceUserDataDir, getInstanceId, getDebugPort } from './instanceContext'
+import { migrateLegacyUserData } from './userDataMigration'
 import { pathToFileURL } from 'url'
 import {
   buildWorkbenchHtmlEditDocument,
@@ -109,11 +110,11 @@ async function cleanupTempUploadDirs(): Promise<void> {
     const tempRoot = tmpdir()
     const entries = await readdir(tempRoot, { withFileTypes: true })
 
-    const multichatDirs = entries
-      .filter(e => e.isDirectory() && (e.name.startsWith('multichat-uploads-') || e.name.startsWith('multichat-paste-')))
+    const multideckDirs = entries
+      .filter(e => e.isDirectory() && (e.name.startsWith('multideck-uploads-') || e.name.startsWith('multideck-paste-')))
       .map(e => join(tempRoot, e.name))
 
-    for (const dir of multichatDirs) {
+    for (const dir of multideckDirs) {
       try {
         await rm(dir, { recursive: true, force: true })
         console.log('[Main] 清理临时目录:', dir)
@@ -122,11 +123,11 @@ async function cleanupTempUploadDirs(): Promise<void> {
       }
     }
 
-    const multichatVbs = entries
-      .filter(e => e.isFile() && e.name.startsWith('multichat-copy-') && e.name.endsWith('.vbs'))
+    const multideckVbs = entries
+      .filter(e => e.isFile() && e.name.startsWith('multideck-copy-') && e.name.endsWith('.vbs'))
       .map(e => join(tempRoot, e.name))
 
-    for (const file of multichatVbs) {
+    for (const file of multideckVbs) {
       try {
         await rm(file, { force: true })
         console.log('[Main] 清理残留 VBS:', file)
@@ -139,9 +140,12 @@ async function cleanupTempUploadDirs(): Promise<void> {
   }
 }
 
-// 并行开发实例：声明 MULTICHAT_INSTANCE 时先把 userData 重定向到 instance-<id>，
+// 并行开发实例：声明 MULTIDECK_INSTANCE 时先把 userData 重定向到 instance-<id>，
 // 单实例锁按 userData 粒度生效，重定向后不同实例 ID 互不阻塞、相同 ID 仍聚焦已有窗口。
 applyInstanceUserDataDir()
+// 品牌更名迁移：打包版把遗留 MultiChat 数据目录整体搬到新 userData 根，
+// 必须赶在单实例锁（互斥键由 userData 派生）与任何读写数据目录的逻辑之前。
+migrateLegacyUserData()
 
 const gotTheLock = app.requestSingleInstanceLock()
 
@@ -176,7 +180,7 @@ if (!gotTheLock) {
     cwd: dataPath
   })
 
-  // Agent 运行时环境注入（MULTICHAT_AGENT_DIR / MULTICHAT_RUNTIME_DIR / shim PATH）。
+  // Agent 运行时环境注入（MULTIDECK_AGENT_DIR / MULTIDECK_RUNTIME_DIR / shim PATH）。
   // 必须在任何 Agent 会话创建之前完成；ELECTRON_RUN_AS_NODE 绝不在这里设置，
   // 见 agentRuntimeEnv.ts 头部说明。
   initAgentRuntimeEnv(store)

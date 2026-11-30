@@ -129,7 +129,7 @@ export async function createWebSearchTool() {
     name: 'web_search',
     label: 'Web Search',
     description:
-      '通过 MultiChat 已登录的 AI 平台执行联网搜索，返回带来源链接的答案。' +
+      '通过 MultiDeck 已登录的 AI 平台执行联网搜索，返回带来源链接的答案。' +
       '适用于需要最新/实时信息的查询；research=true 走深度研究模式（分钟级，产出长报告），' +
       'research=false 走普通联网问答（快，通常几十秒）。平台用 platform 参数指定，' +
       '默认 auto 按已登录平台顺序尝试，某个平台登录态失效会自动换下一个；' +
@@ -139,7 +139,7 @@ export async function createWebSearchTool() {
       'Use web_search when the user asks for current/recent information, facts that may have changed, or explicit web lookup.',
       'Prefer the default platform="auto"; only pin a platform when the user names one.',
       'research=true produces a long-form report (minutes); use it only when the user wants deep research, otherwise leave it off.',
-      'When platform is serp:duckduckgo or serp:bing, the result is raw search-engine output without AI synthesis: judge freshness/credibility yourself, use web_fetch on the original links for details, and mention to the user that signing in to an AI platform in MultiChat would give synthesized answers.',
+      'When platform is serp:duckduckgo or serp:bing, the result is raw search-engine output without AI synthesis: judge freshness/credibility yourself, use web_fetch on the original links for details, and mention to the user that signing in to an AI platform in MultiDeck would give synthesized answers.',
       'The full reply is archived to the replyFile path; if the visible answer is truncated or later compressed away, re-read that file with shell/read tools.'
     ],
     parameters: Type.Object({
@@ -179,7 +179,7 @@ export async function createWebSearchTool() {
       // 仅 auto + 普通问答走 SERP 兜底；research/指定平台保持明确报错。
       if (!candidates.length) {
         if (research) {
-          const msg = 'research=true 需要已登录的深度研究适配平台（如 chatgpt/gemini/claude），请在 MultiChat 中登录后重试'
+          const msg = 'research=true 需要已登录的深度研究适配平台（如 chatgpt/gemini/claude），请在 MultiDeck 中登录后重试'
           return {
             content: [{ type: 'text', text: `web_search 不可用: ${msg}` }],
             details: { error: msg, code: 'AUTH_REQUIRED' },
@@ -263,7 +263,7 @@ export async function createWebSearchTool() {
         return serpFallbackResult(params.query, reason)
       }
       const msg = isAuto
-        ? `${reason}，请在 MultiChat 中登录至少一个 AI 平台后重试`
+        ? `${reason}，请在 MultiDeck 中登录至少一个 AI 平台后重试`
         : reason
       return {
         content: [{ type: 'text', text: `web_search 不可用: ${msg}` }],

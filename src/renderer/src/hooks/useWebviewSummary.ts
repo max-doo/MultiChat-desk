@@ -93,7 +93,7 @@ export function useWebviewSummary({
     modelOutputs: string,
     instruction: string
   ): Promise<{ success: boolean; error?: string }> => {
-    const markdownContent = `# MultiChat 模型回答汇总\n\n${modelOutputs}`
+    const markdownContent = `# MultiDeck 模型回答汇总\n\n${modelOutputs}`
 
     let filePath: string
     try {

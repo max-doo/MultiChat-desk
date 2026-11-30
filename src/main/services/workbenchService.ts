@@ -873,7 +873,7 @@ export async function selectFolder(browserWindow?: BrowserWindow | null): Promis
 }
 
 const DEFAULT_WORKSPACE_STORE_KEY = 'workbench_defaultWorkspacePath'
-const DEFAULT_WORKSPACE_DIR_NAME = 'MultiChat Vault'
+const DEFAULT_WORKSPACE_DIR_NAME = 'MultiDeck Vault'
 const RECENT_WORKSPACES_STORE_KEY = 'workbench_recentWorkspaces'
 const WELCOME_NOTE_NAME = '欢迎使用.md'
 const WORKBENCH_LAST_WORKSPACE_KEY = 'workbench_lastWorkspacePath'
@@ -1056,7 +1056,7 @@ function buildWelcomeNoteContent(): string {
 title: 欢迎使用
 ---
 
-# 欢迎使用 MultiChat 工作台
+# 欢迎使用 MultiDeck 工作台
 
 这是你的默认工作区，位于系统「文档」目录下的 \`${DEFAULT_WORKSPACE_DIR_NAME}\` 文件夹。
 
@@ -3126,7 +3126,7 @@ export async function copyNodesToClipboard(
   const isImage = single !== '' && imageExts.has(path.extname(single).toLowerCase())
 
   if (process.platform === 'win32') {
-    const tmpDir = await mkdtemp(path.join(tmpdir(), 'multichat-clip-'))
+    const tmpDir = await mkdtemp(path.join(tmpdir(), 'multideck-clip-'))
     const scriptPath = path.join(tmpDir, 'copy-files.ps1')
     try {
       await fsWriteFile(scriptPath, WINDOWS_CLIPBOARD_SCRIPT, 'utf8')
@@ -3161,7 +3161,7 @@ export async function copyNodesToClipboard(
  */
 export async function readClipboardFileDrop(): Promise<{ paths: string[]; move: boolean }> {
   if (process.platform !== 'win32') return { paths: [], move: false }
-  const tmpDir = await mkdtemp(path.join(tmpdir(), 'multichat-clip-'))
+  const tmpDir = await mkdtemp(path.join(tmpdir(), 'multideck-clip-'))
   const scriptPath = path.join(tmpDir, 'read-clipboard.ps1')
   try {
     await fsWriteFile(scriptPath, WINDOWS_READ_CLIPBOARD_SCRIPT, 'utf8')
@@ -3196,7 +3196,7 @@ export async function clearClipboardFileDropIfMatches(expectedAbsPaths: string[]
     const normalize = (p: string) => path.resolve(p).toLowerCase()
     const current = new Set(paths.map(normalize))
     if (!expectedAbsPaths.every((p) => current.has(normalize(p)))) return
-    const tmpDir = await mkdtemp(path.join(tmpdir(), 'multichat-clip-'))
+    const tmpDir = await mkdtemp(path.join(tmpdir(), 'multideck-clip-'))
     const scriptPath = path.join(tmpDir, 'clear-clipboard.ps1')
     try {
       await fsWriteFile(scriptPath, WINDOWS_CLEAR_CLIPBOARD_SCRIPT, 'utf8')

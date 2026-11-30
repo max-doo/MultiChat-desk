@@ -4,15 +4,15 @@
  * 用途：多条工作线同时需要 pnpm run dev 时，用实例 ID 区分彼此。
  * 实例 ID 决定三件事（实现见 src/main/instanceContext.ts）：
  *   - userData 重定向到 <userData>/instance-<id>（登录态/配置/历史隔离）
- *   - 守护进程管道 multichat-daemon-<id>（CLI 任务不串台）
- *   - CDP 调试端口按 ID 哈希派生（9300-9799，可用 MULTICHAT_DEBUG_PORT 覆盖）
+ *   - 守护进程管道 multideck-daemon-<id>（CLI 任务不串台）
+ *   - CDP 调试端口按 ID 哈希派生（9300-9799，可用 MULTIDECK_DEBUG_PORT 覆盖）
  *
  * 用法：
  *   pnpm run dev            # 默认实例（原有行为）
  *   pnpm run dev:instance a # 实例 a
  *   pnpm run dev:instance b # 实例 b，可与 a 并存
  *
- * 对实例发 CLI 任务：$env:MULTICHAT_INSTANCE='a' 后执行 multichat 命令。
+ * 对实例发 CLI 任务：$env:MULTIDECK_INSTANCE='a' 后执行 multideck 命令。
  */
 import { spawn } from 'child_process'
 import { createRequire } from 'module'
@@ -24,7 +24,7 @@ if (!instanceId || !/^[a-zA-Z0-9._-]+$/.test(instanceId.trim())) {
   process.exit(1)
 }
 
-const env = { ...process.env, MULTICHAT_INSTANCE: instanceId.trim().toLowerCase() }
+const env = { ...process.env, MULTIDECK_INSTANCE: instanceId.trim().toLowerCase() }
 // 直接调 electron-vite 的 bin 入口而非 `pnpm run dev`：
 // Windows 上 .cmd shim 需要 shell:true 才能 spawn，会触发 Node 废弃告警且引入转义面。
 const require_ = createRequire(import.meta.url)

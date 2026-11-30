@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /*
- * ensure-python.mjs — MultiChat skill 共享的 Python 环境供给（幂等、并发安全）。
+ * ensure-python.mjs — MultiDeck skill 共享的 Python 环境供给（幂等、并发安全）。
  *
  * 用法:
  *   node ensure-python.mjs [--target-dir <dir>] [--packages "a b c"]
  *
  * 三级回退（前一级不可用才进入下一级）:
- *   1. managed:  $MULTICHAT_AGENT_DIR/python（embeddable）或 python-venv 已就绪 → 直接复用；
+ *   1. managed:  $MULTIDECK_AGENT_DIR/python（embeddable）或 python-venv 已就绪 → 直接复用；
  *   2. system-venv: 安全探测到系统 python ≥3.10 且有 pip → 一次性 python -m venv
  *      转化为 managed venv（python.org 安装器自带 ensurepip；venv 隔离，不污染系统环境，
  *      后续依赖解析与 tier3 完全一致）；
@@ -64,7 +64,7 @@ function report(obj) {
 }
 
 function agentDir() {
-  const dir = process.env.MULTICHAT_AGENT_DIR;
+  const dir = process.env.MULTIDECK_AGENT_DIR;
   return dir && dir.trim() ? dir.trim() : null;
 }
 
@@ -381,7 +381,7 @@ async function main() {
   if (!baseDir && !opts.targetDir) {
     fail({
       error: "missing-env",
-      hint: "环境变量 MULTICHAT_AGENT_DIR 未设置。可显式传 --target-dir <dir> 指定安装位置。",
+      hint: "环境变量 MULTIDECK_AGENT_DIR 未设置。可显式传 --target-dir <dir> 指定安装位置。",
     });
   }
   const embedDir = opts.targetDir ? path.resolve(opts.targetDir) : path.join(baseDir, "python");

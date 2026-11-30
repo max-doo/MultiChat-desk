@@ -587,7 +587,7 @@ export class AgentSessionService {
     const isDev = basename(store.path).includes('-dev')
     const baseDir = join(dirname(store.path), 'history', ...(isDev ? ['dev'] : []))
     this.sessionsDir = join(baseDir, 'agent-sessions')
-    // Agent config lives in the app's own data directory (multichat/agent/),
+    // Agent config lives in the app's own data directory (multideck/agent/),
     // not pi's default ~/.pi/agent — keeps credentials, models, settings and
     // global skills self-contained and portable-mode aware. `agentDir/skills`
     // is the global-skills root pi's loader scans automatically.
@@ -714,14 +714,14 @@ export class AgentSessionService {
     // 主进程 process.env（会被 Chromium 子进程继承导致应用退化）。
     // dev 用系统 node，不注入。
     const nodeHostExe = getBundledNodeHostExe()
-    // multichat CLI 入口注入：dev 与打包统一——host 是 process.execPath（dev 下即
+    // multideck CLI 入口注入：dev 与打包统一——host 是 process.execPath（dev 下即
     // electron 二进制，同为 ELECTRON_RUN_AS_NODE 宿主），bundle 是 resources/cli/index.js
     // 或 out/cli/index.js。CLI 是应用内部能力的命令行形态，multi-ai-review 的
-    // 扇出战法依赖 shell 里 multichat 可达；multichat-cli skill 文档不挂载给侧边
+    // 扇出战法依赖 shell 里 multideck 可达；multideck-cli skill 文档不挂载给侧边
     // Agent（外部 agent 专属），但入口接线与文档归属是两件事。
     const cliBundle = getCliBundlePath()
-    const multichatHostExe = cliBundle && existsSync(process.execPath) ? process.execPath : null
-    const needsHook = nodeHostExe !== null || (multichatHostExe !== null && cliBundle !== null)
+    const multideckHostExe = cliBundle && existsSync(process.execPath) ? process.execPath : null
+    const needsHook = nodeHostExe !== null || (multideckHostExe !== null && cliBundle !== null)
     const spawnHook = needsHook
       ? (context: { command: string; cwd: string; env: NodeJS.ProcessEnv }) => {
           const lines: string[] = []
@@ -730,20 +730,20 @@ export class AgentSessionService {
               const escapedExe = nodeHostExe.replace(/'/g, "''")
               lines.push(`function node { $env:ELECTRON_RUN_AS_NODE='1'; & '${escapedExe}' @args }`)
             }
-            if (multichatHostExe && cliBundle) {
-              const escapedExe = multichatHostExe.replace(/'/g, "''")
+            if (multideckHostExe && cliBundle) {
+              const escapedExe = multideckHostExe.replace(/'/g, "''")
               const escapedBundle = cliBundle.replace(/'/g, "''")
-              lines.push(`function multichat { $env:ELECTRON_RUN_AS_NODE='1'; & '${escapedExe}' '${escapedBundle}' @args }`)
+              lines.push(`function multideck { $env:ELECTRON_RUN_AS_NODE='1'; & '${escapedExe}' '${escapedBundle}' @args }`)
             }
           } else {
             if (nodeHostExe) {
               const escapedExe = nodeHostExe.replace(/'/g, `'\\''`)
               lines.push(`node() { ELECTRON_RUN_AS_NODE=1 '${escapedExe}' "$@"; }`)
             }
-            if (multichatHostExe && cliBundle) {
-              const escapedExe = multichatHostExe.replace(/'/g, `'\\''`)
+            if (multideckHostExe && cliBundle) {
+              const escapedExe = multideckHostExe.replace(/'/g, `'\\''`)
               const escapedBundle = cliBundle.replace(/'/g, `'\\''`)
-              lines.push(`multichat() { ELECTRON_RUN_AS_NODE=1 '${escapedExe}' '${escapedBundle}' "$@"; }`)
+              lines.push(`multideck() { ELECTRON_RUN_AS_NODE=1 '${escapedExe}' '${escapedBundle}' "$@"; }`)
             }
           }
           if (lines.length === 0) return context
@@ -1814,7 +1814,7 @@ export class AgentSessionService {
    */
   private async atomicWriteFile(absolutePath: string, content: Buffer): Promise<void> {
     await mkdir(dirname(absolutePath), { recursive: true })
-    const tmp = `${absolutePath}.multichat-revert-${process.pid}-${Date.now()}.tmp`
+    const tmp = `${absolutePath}.multideck-revert-${process.pid}-${Date.now()}.tmp`
     try {
       await writeFile(tmp, content)
       await rename(tmp, absolutePath)

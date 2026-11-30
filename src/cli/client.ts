@@ -5,16 +5,16 @@ import fs from 'fs'
 import { normalizeInstanceId } from '../shared/utils/instanceId'
 
 /**
- * 守护进程 IPC 端点。MULTICHAT_INSTANCE 指定目标实例时管道加对应后缀，
+ * 守护进程 IPC 端点。MULTIDECK_INSTANCE 指定目标实例时管道加对应后缀，
  * 与主进程 instanceContext.getDaemonPipePath() 的派生规则保持一致。
  */
 export function getPipePath(): string {
-  const instanceId = normalizeInstanceId(process.env.MULTICHAT_INSTANCE)
+  const instanceId = normalizeInstanceId(process.env.MULTIDECK_INSTANCE)
   const suffix = instanceId ? `-${instanceId}` : ''
   if (process.platform === 'win32') {
-    return `\\\\.\\pipe\\multichat-daemon${suffix}`
+    return `\\\\.\\pipe\\multideck-daemon${suffix}`
   }
-  return path.join(os.tmpdir(), `multichat-daemon-${process.getuid?.() ?? 'user'}${suffix}.sock`)
+  return path.join(os.tmpdir(), `multideck-daemon-${process.getuid?.() ?? 'user'}${suffix}.sock`)
 }
 
 /**
@@ -23,9 +23,11 @@ export function getPipePath(): string {
  * 便携版经 ELECTRON_RUN_AS_NODE 运行时 process.execPath 落在应用目录。
  */
 function daemonTokenCandidates(): string[] {
-  // 开发版 app 名取 package.json name（multichat），打包版取 electron-builder productName（MultiChat）；
+  // 开发版 app 名取 package.json name，打包版取 electron-builder productName；
   // 大小写敏感文件系统下两个目录可能并存，逐一探测。
-  const appNames = ['multichat', 'MultiChat']
+  // 保留更名前（MultiChat 时代）的目录名：外部 CLI 可能在新版 App 完成数据迁移或
+  // 首次写入 daemon.token 之前就启动探测，降级用户也仍在旧目录。
+  const appNames = ['multideck', 'MultiDeck', 'multichat', 'MultiChat']
   const bases: string[] = []
   if (process.platform === 'win32') {
     bases.push(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'))
@@ -44,7 +46,7 @@ function daemonTokenCandidates(): string[] {
   dirs.push(path.join(exeDir, 'resources', 'data'), path.join(exeDir, 'data'))
   // 并行开发实例的数据根位于 <appData>/instance-<id>，仅在显式声明实例时探测，
   // 避免默认 CLI 误读其他实例的 token 后打在错误的实例上。
-  const instanceId = normalizeInstanceId(process.env.MULTICHAT_INSTANCE)
+  const instanceId = normalizeInstanceId(process.env.MULTIDECK_INSTANCE)
   if (instanceId) {
     const instanced = [...dirs].map(dir => path.join(dir, `instance-${instanceId}`))
     return instanced.concat(dirs).map(dir => path.join(dir, 'daemon.token'))
@@ -108,12 +110,12 @@ export function sendDaemonRequest<T = unknown>(
     const waitMs = options?.waitMs && options.waitMs > 0 ? options.waitMs : 0
     socket.setTimeout(waitMs > 0 ? waitMs + 5000 : 10_000)
     socket.on('timeout', () => {
-      handleErrorExit('连接超时，请确认 MultiChat 正在运行')
+      handleErrorExit('连接超时，请确认 MultiDeck 正在运行')
     })
 
     socket.on('error', (err: NodeJS.ErrnoException) => {
       if (err.code === 'ENOENT' || err.code === 'ECONNREFUSED' || err.code === 'EPIPE') {
-        handleErrorExit('MultiChat 应用未运行，请先启动 MultiChat')
+        handleErrorExit('MultiDeck 应用未运行，请先启动 MultiDeck')
       } else {
         handleErrorExit(`连接 Daemon 失败: ${err.message}`)
       }

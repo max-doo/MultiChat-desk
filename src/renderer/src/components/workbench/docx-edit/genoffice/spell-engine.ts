@@ -34,8 +34,8 @@ interface SpellEngineState {
   ignoredWords: Set<string>
 }
 
-const PERSONAL_KEY = 'multichat.genoffice-spell-personal-words'
-const IGNORED_KEY = 'multichat.genoffice-spell-ignored-words'
+const PERSONAL_KEY = 'multideck.genoffice-spell-personal-words'
+const IGNORED_KEY = 'multideck.genoffice-spell-ignored-words'
 
 function loadWordSet(key: string): Set<string> {
   try {

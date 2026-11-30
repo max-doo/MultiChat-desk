@@ -131,7 +131,7 @@ function handleHelperFailure(failedChild: ChildProcess): void {
 export function startUiaHelper(): void {
   if (child) return
   try {
-    scriptPath = join(tmpdir(), `multichat-uia-${process.pid}.ps1`)
+    scriptPath = join(tmpdir(), `multideck-uia-${process.pid}.ps1`)
     writeFileSync(scriptPath, HELPER_PS1, 'utf8')
     const spawnedChild = spawn(
       'powershell.exe',

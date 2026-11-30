@@ -8,10 +8,10 @@ export interface CliIntegrationStatus {
   onPath: boolean
   /** 首启 Agent 集成提示是否已被用户关闭 */
   hintDismissed: boolean
-  /** multichat shim 所在目录（安装版为 $INSTDIR\cli） */
+  /** multideck shim 所在目录（安装版为 $INSTDIR\cli） */
   cliDir: string | null
-  /** multichat 入口文件完整路径 */
+  /** multideck 入口文件完整路径 */
   cliCmdPath: string | null
-  /** 随包分发的 Agent Skill 目录（resources/skill/multichat-cli 或仓库 build/skills） */
+  /** 随包分发的 Agent Skill 目录（resources/skill/multideck-cli 或仓库 build/skills） */
   skillDir: string | null
 }

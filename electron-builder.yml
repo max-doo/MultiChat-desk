@@ -1,5 +1,7 @@
+# appId 永久冻结为 com.multichat.app：卸载注册表键（UUID v5 派生）/升级检测/macOS bundleId/
+# Windows AppUserModelID 全部由此派生，改动会导致升级用户双版本并存。更名仅改 productName。
 appId: com.multichat.app
-productName: MultiChat
+productName: MultiDeck
 directories:
   output: dist
   buildResources: build
@@ -29,6 +31,9 @@ files:
   - "!**/*.map"
   # pi-coding-agent 的 docs/ 是纯用户文档（截图+markdown），运行时无引用，不进包
   - "!**/node_modules/@earendil-works/pi-coding-agent/docs/**"
+  # pi-coding-agent 的 dist/bundle/ 是上游 CLI 预打包产物（9.6MB）：仅被 bin.pi/rpc-entry 引用，
+  # 本项目经 dist/index.js 模块化库入口加载，全链无引用，不进包
+  - "!**/node_modules/@earendil-works/pi-coding-agent/dist/bundle/**"
   # openai/anthropic sdk 随包发行的 TypeScript 源码副本：运行时走编译后的 js（dist 中 src/ 引用仅为注释 URL）
   - "!**/node_modules/openai/src/**"
   - "!**/node_modules/@anthropic-ai/sdk/src/**"
@@ -64,8 +69,8 @@ win:
         - x64
   extraFiles:
     # CLI 入口 shim：安装版可选把 $INSTDIR\cli 加入 PATH（installer.nsh 复选框控制），便携版可手动调用
-    - from: build/cli/multichat.cmd
-      to: cli/multichat.cmd
+    - from: build/cli/multideck.cmd
+      to: cli/multideck.cmd
 
 # ============ NSIS 安装包配置 ============
 nsis:
@@ -75,7 +80,7 @@ nsis:
   deleteAppDataOnUninstall: false              # 卸载时不默认删除用户数据（由卸载流程勾选控制）
   createDesktopShortcut: true                  # 创建桌面快捷方式（安装时可选择）
   createStartMenuShortcut: true                # 创建开始菜单快捷方式
-  shortcutName: MultiChat                 # 快捷方式名称
+  shortcutName: MultiDeck                 # 快捷方式名称
   displayLanguageSelector: false               # 不显示语言选择
   include: build/installer.nsh
 
@@ -96,8 +101,8 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   darkModeSupport: true
   extraFiles:
-    - from: build/cli/multichat.sh
-      to: multichat.sh
+    - from: build/cli/multideck.sh
+      to: multideck.sh
     - from: build/MACOS_FIRST_OPEN.md
       to: FIRST_OPEN_ON_MACOS.md
 

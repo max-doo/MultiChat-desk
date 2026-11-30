@@ -16,12 +16,12 @@ license: Complete terms in LICENSE.txt
 
 ## 运行环境接线（先读这一节，再动手）
 
-本技能运行于 MultiChat 内嵌 Agent：**shell 是 Windows PowerShell**；`node` 命令可用（复用 Electron 本体），**但没有 npm/npx**——npm 依赖在打包期预装进本技能目录的 `node_modules`，运行时直接命中。**Python 不预装**，需要时按需引导。所有脚本路径相对于本技能目录。
+本技能运行于 MultiDeck 内嵌 Agent：**shell 是 Windows PowerShell**；`node` 命令可用（复用 Electron 本体），**但没有 npm/npx**——npm 依赖在打包期预装进本技能目录的 `node_modules`，运行时直接命中。**Python 不预装**，需要时按需引导。所有脚本路径相对于本技能目录。
 
 **Python 接线（幂等，每次会话只做一次）：**
 
 ```powershell
-node "$env:MULTICHAT_RUNTIME_DIR/shared/ensure-python.mjs" --packages "python-pptx defusedxml lxml Pillow pypdfium2"
+node "$env:MULTIDECK_RUNTIME_DIR/shared/ensure-python.mjs" --packages "python-pptx defusedxml lxml Pillow pypdfium2"
 ```
 
 stdout 输出一行 JSON：`{"ok":true,"pythonExe":"<绝对路径>","reused":bool,"source":"managed|system-venv|bootstrapped",...}`。**后续所有 Python 脚本都必须用这个 `pythonExe` 绝对路径显式调用**（下文用 `<python>` 指代），不要写 `python` 或 `python3`。`ok:false` 时 JSON 中的 `hint` 字段是给用户的手动安装指引，原样转达，不要静默重试。

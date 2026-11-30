@@ -261,14 +261,14 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
                 className="flex items-center gap-2 text-text-primary rounded-lg hover:bg-white/60 transition-colors"
                 title="发现新版本，打开发布页"
               >
-                <img src={logo} alt="MultiChat Logo" className="w-6 h-6 object-contain" />
-                <span className="font-semibold text-primary text-body tracking-wide">MultiChat</span>
+                <img src={logo} alt="MultiDeck Logo" className="w-6 h-6 object-contain" />
+                <span className="font-semibold text-primary text-body tracking-wide">MultiDeck</span>
                 <span className="text-tiny leading-none font-bold text-red-500 bg-red-50 border border-red-200 px-1.5 py-0.5 rounded-full">NEW</span>
               </button>
             ) : (
               <div className="flex items-center gap-2 text-text-primary">
-                <img src={logo} alt="MultiChat Logo" className="w-6 h-6 object-contain" />
-                <span className="font-semibold text-primary text-body tracking-wide">MultiChat</span>
+                <img src={logo} alt="MultiDeck Logo" className="w-6 h-6 object-contain" />
+                <span className="font-semibold text-primary text-body tracking-wide">MultiDeck</span>
               </div>
             )}
 

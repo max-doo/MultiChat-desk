@@ -263,7 +263,7 @@ export function createTray(
         catch { app.dock?.setIcon(nativeImage.createFromPath(iconPath)) }
     }
     tray = new Tray(image)
-    tray.setToolTip('MultiChat')
+    tray.setToolTip('MultiDeck')
 
     const contextMenu = Menu.buildFromTemplate([
         { label: '显示主界面', click: () => { showAndFocusWindow(mainWindow); getQuickWindow()?.hide() } },

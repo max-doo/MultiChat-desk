@@ -214,5 +214,5 @@ export interface NoteSelectionRect {
   bottom: number
 }
 
-export const NOTE_CLICK_PREFIX = '__MULTICHAT_NOTE_CLICK__:'
-export const NOTE_DISMISS_PREFIX = '__MULTICHAT_NOTE_DISMISS__:'
+export const NOTE_CLICK_PREFIX = '__MULTIDECK_NOTE_CLICK__:'
+export const NOTE_DISMISS_PREFIX = '__MULTIDECK_NOTE_DISMISS__:'

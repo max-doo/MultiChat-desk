@@ -171,14 +171,14 @@ interface LatestRelease {
 async function fetchLatestRelease(signal: AbortSignal): Promise<LatestRelease> {
   const headers = {
     Accept: 'application/vnd.github+json',
-    'User-Agent': 'MultiChat-Desk'
+    'User-Agent': 'MultiDeck'
   }
   const response = await fetch(GITHUB_API_URL, { headers, signal })
 
   if (response.status === 403) {
     // API 未认证限流时，使用 GitHub 的 latest 页面重定向获取同一正式 Release。
     const redirectResponse = await fetch(GITHUB_LATEST_URL, {
-      headers: { 'User-Agent': 'MultiChat-Desk' },
+      headers: { 'User-Agent': 'MultiDeck' },
       signal
     })
     if (!redirectResponse.ok) throw new Error('UPDATE_RATE_LIMITED')

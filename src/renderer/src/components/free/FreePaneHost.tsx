@@ -612,7 +612,7 @@ function MindmapPaneChromeHeader({
   }, [panes, defaultVaultPath])
   const vaultValue = effectiveVaultPath || ''
   const vaultName = (path: string): string => path.split(/[/\\]/).filter(Boolean).pop() || path
-  const defaultVaultName = defaultVaultPath ? vaultName(defaultVaultPath) : 'MultiChat Vault'
+  const defaultVaultName = defaultVaultPath ? vaultName(defaultVaultPath) : 'MultiDeck Vault'
   // 与文件面板头部同构：左区宽度 = 库列表宽度（+ splitter 净宽），
   // 库开关顶到左区右端，与下方库工具行右缘对齐；中段是导图标题 portal 槽位。
   const libraryWidth = pane.libraryWidth ?? 260

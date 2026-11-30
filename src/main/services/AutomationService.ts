@@ -263,7 +263,7 @@ export class AutomationService {
       const safeBase = baseName?.replace(/[\\/:*?"<>|\r\n]/g, '-').trim().slice(0, 80)
       const preferredName = `${safeBase || 'conversation'}${extension}`
       const { fileName, baseline } = await this.resolveAttachmentName(wc, selectors, preferredName, signal)
-      tempDir = await mkdtemp(join(tmpdir(), 'multichat-mindmap-context-'))
+      tempDir = await mkdtemp(join(tmpdir(), 'multideck-mindmap-context-'))
       const filePath = join(tempDir, fileName)
       await writeFile(filePath, content, 'utf8')
       if (signal.aborted) throw new Error('附件操作已中止')
@@ -327,7 +327,7 @@ export class AutomationService {
           if (!point || point.found === false) return { success: false, error: `未找到可接收附件「${fileName}」的输入区域` }
           let dropPath = filePath
           if (fileName !== originalName) {
-            const tempDir = await mkdtemp(join(tmpdir(), 'multichat-mindmap-attachment-'))
+            const tempDir = await mkdtemp(join(tmpdir(), 'multideck-mindmap-attachment-'))
             tempDirs.push(tempDir)
             dropPath = join(tempDir, fileName)
             await copyFile(filePath, dropPath)

@@ -1,6 +1,6 @@
 /**
- * 命令行工具（multichat）集成管理
- * - 查询 multichat shim 是否已加入用户 PATH（读注册表，进程 env 可能是旧值）
+ * 命令行工具（multideck）集成管理
+ * - 查询 multideck shim 是否已加入用户 PATH（读注册表，进程 env 可能是旧值）
  * - 支持应用内一键补挂 PATH（保持 REG_EXPAND_SZ 并广播 WM_SETTINGCHANGE）
  * - 定位随包分发的 Agent Skill 目录
  * PATH 注册由安装包 build/installer.nsh 的复选框负责首装，卸载时自动移除；
@@ -37,14 +37,14 @@ function getCliDir(): string | null {
 function getCliCmdPath(cliDir: string | null): string | null {
   if (process.platform === 'win32') {
     if (cliDir) {
-      const cmd = join(cliDir, 'multichat.cmd')
+      const cmd = join(cliDir, 'multideck.cmd')
       if (existsSync(cmd)) return cmd
     }
     const devBundle = join(app.getAppPath(), 'out', 'cli', 'index.js')
     return existsSync(devBundle) ? devBundle : null
   }
   if (process.platform === 'darwin' && app.isPackaged) {
-    const sh = join(dirname(process.execPath), '..', 'multichat.sh')
+    const sh = join(dirname(process.execPath), '..', 'multideck.sh')
     return existsSync(sh) ? sh : null
   }
   return null
@@ -52,8 +52,8 @@ function getCliCmdPath(cliDir: string | null): string | null {
 
 function getSkillDir(): string | null {
   const candidates = app.isPackaged
-    ? [join(process.resourcesPath, 'skill', 'multichat-cli')]
-    : [join(app.getAppPath(), 'build', 'skills', 'multichat-cli')]
+    ? [join(process.resourcesPath, 'skill', 'multideck-cli')]
+    : [join(app.getAppPath(), 'build', 'skills', 'multideck-cli')]
   for (const dir of candidates) {
     if (existsSync(dir)) return dir
   }
@@ -150,7 +150,7 @@ export async function addCliDirToPath(): Promise<void> {
     'exit 0'
   ].join('\r\n')
 
-  const tmpDir = await mkdtemp(join(tmpdir(), 'multichat-cli-path-'))
+  const tmpDir = await mkdtemp(join(tmpdir(), 'multideck-cli-path-'))
   const scriptPath = join(tmpDir, 'add-path.ps1')
   try {
     await writeFile(scriptPath, script, 'utf8')
@@ -172,7 +172,7 @@ export async function openCliLocation(target: 'cli' | 'skill'): Promise<void> {
       shell.showItemInFolder(cmdPath)
       return
     }
-    throw new Error('未找到 multichat 入口文件')
+    throw new Error('未找到 multideck 入口文件')
   }
   const skillDir = getSkillDir()
   if (!skillDir) throw new Error('未找到 Agent Skill 目录')

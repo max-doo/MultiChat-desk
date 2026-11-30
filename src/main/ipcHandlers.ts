@@ -838,7 +838,7 @@ export async function registerIpcHandlers(
             }
 
             const buffer = image.toPNG()
-            const tempDir = await mkdtemp(join(tmpdir(), 'multichat-paste-'))
+            const tempDir = await mkdtemp(join(tmpdir(), 'multideck-paste-'))
             const filePath = join(tempDir, 'pasted-image.png')
             await writeFile(filePath, buffer)
 
@@ -882,7 +882,7 @@ export async function registerIpcHandlers(
                 return { success: false, error: '文件内容无效' }
             }
 
-            const tempDir = await mkdtemp(join(tmpdir(), 'multichat-uploads-'))
+            const tempDir = await mkdtemp(join(tmpdir(), 'multideck-uploads-'))
             const filePath = join(tempDir, safeFileName)
             await writeFile(filePath, bytes)
 
@@ -908,9 +908,9 @@ export async function registerIpcHandlers(
         const tempRoot = resolve(tmpdir())
         const targetDir = resolve(dirname(filePath))
         const dirName = basename(targetDir)
-        const isAllowed = dirname(targetDir) === tempRoot && dirName.startsWith('multichat-uploads-')
+        const isAllowed = dirname(targetDir) === tempRoot && dirName.startsWith('multideck-uploads-')
         if (!isAllowed) {
-            return { success: false, error: 'path not under multichat upload temp root' }
+            return { success: false, error: 'path not under multideck upload temp root' }
         }
 
         try {
@@ -927,12 +927,12 @@ export async function registerIpcHandlers(
             return { success: false, error: 'invalid filePath' }
         }
         const targetDir = dirname(filePath)
-        // 仅允许清理本应用 tmpdir 下的 multichat-paste-* 目录，防止任意路径删除
+        // 仅允许清理本应用 tmpdir 下的 multideck-paste-* 目录，防止任意路径删除
         const tempRoot = tmpdir()
         const resolved = resolve(targetDir)
-        const base = resolve(join(tempRoot, 'multichat-paste-'))
+        const base = resolve(join(tempRoot, 'multideck-paste-'))
         if (!resolved.startsWith(base)) {
-            return { success: false, error: 'path not under multichat-paste temp root' }
+            return { success: false, error: 'path not under multideck-paste temp root' }
         }
         try {
             await rm(resolved, { recursive: true, force: true })
@@ -1408,7 +1408,7 @@ export async function registerIpcHandlers(
             if (!owner) return { success: false, error: '找不到当前窗口' }
             const result = await dialog.showSaveDialog(owner, {
                 title: '导出笔记',
-                defaultPath: 'multichat-notes.md',
+                defaultPath: 'multideck-notes.md',
                 filters: [{ name: 'Markdown', extensions: ['md'] }, { name: 'JSON', extensions: ['json'] }]
             })
             if (result.canceled || !result.filePath) return { success: true, data: false }
@@ -1516,7 +1516,7 @@ export async function registerIpcHandlers(
             }
 
             const meta = parsed._meta as { app?: string } | undefined
-            if (!meta || meta.app !== 'MultiChat') {
+            if (!meta || meta.app !== 'MultiDeck' && meta.app !== 'MultiChat') {
                 return { success: false, error: '非本应用缓存文件' }
             }
 
@@ -1632,7 +1632,7 @@ export async function registerIpcHandlers(
 
             const exportData: Record<string, unknown> = {
                 _meta: {
-                    app: 'MultiChat',
+                    app: 'MultiDeck',
                     exportedAt: new Date().toISOString(),
                     version: '2.0'
                 }
@@ -1666,7 +1666,7 @@ export async function registerIpcHandlers(
 
             const result = await dialog.showSaveDialog({
                 title: '导出缓存数据',
-                defaultPath: `multichat-cache-${new Date().toISOString().slice(0, 10)}.json`,
+                defaultPath: `multideck-cache-${new Date().toISOString().slice(0, 10)}.json`,
                 filters: [
                     { name: 'JSON 文件', extensions: ['json'] }
                 ]
@@ -2005,8 +2005,8 @@ export async function registerIpcHandlers(
         fileName?: string
     }) => {
         try {
-            const tempDir = await mkdtemp(join(tmpdir(), 'multichat-uploads-'))
-            const fileName = params.fileName || `multichat-summary-${Date.now()}.md`
+            const tempDir = await mkdtemp(join(tmpdir(), 'multideck-uploads-'))
+            const fileName = params.fileName || `multideck-summary-${Date.now()}.md`
             const filePath = join(tempDir, fileName)
             await writeFile(filePath, params.content, 'utf-8')
             return { success: true, filePath }
@@ -2978,7 +2978,7 @@ export async function registerIpcHandlers(
             const dir = result.canceled ? null : (result.filePaths[0] ?? null)
             if (!dir) return { success: true, data: null }
             const wcId = event.sender.id
-            const pdfPath = join(tmpdir(), `multichat-genoffice-images-${randomUUID()}.pdf`)
+            const pdfPath = join(tmpdir(), `multideck-genoffice-images-${randomUUID()}.pdf`)
             grantGenofficePath(genofficeExportGrants, wcId, pdfPath)
             grantGenofficePath(genofficeImageExportTemps, wcId, pdfPath)
             grantGenofficePath(genofficeImageExportDirs, wcId, dir)

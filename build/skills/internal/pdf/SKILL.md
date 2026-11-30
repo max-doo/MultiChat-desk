@@ -10,10 +10,10 @@ license: Complete terms in LICENSE.txt
 
 ## 运行环境接线（先读这一节，再动手）
 
-本技能运行于 MultiChat 内嵌 Agent：**shell 是 Windows PowerShell**；`node` 命令可用（复用 Electron 本体，无 npm/npx）；**Python 不预装**，按需引导。所有脚本路径相对于本技能目录。
+本技能运行于 MultiDeck 内嵌 Agent：**shell 是 Windows PowerShell**；`node` 命令可用（复用 Electron 本体，无 npm/npx）；**Python 不预装**，按需引导。所有脚本路径相对于本技能目录。
 
 ```powershell
-node "$env:MULTICHAT_RUNTIME_DIR/shared/ensure-python.mjs" --packages "pypdf reportlab pdfplumber pypdfium2 Pillow"
+node "$env:MULTIDECK_RUNTIME_DIR/shared/ensure-python.mjs" --packages "pypdf reportlab pdfplumber pypdfium2 Pillow"
 ```
 
 stdout 输出一行 JSON：`{"ok":true,"pythonExe":"<绝对路径>","reused":bool,"source":"managed|system-venv|bootstrapped",...}`。**后续所有 Python 脚本都必须用这个 `pythonExe` 绝对路径显式调用**（下文用 `<python>` 指代）。`ok:false` 时 JSON 的 `hint` 字段是给用户的手动安装指引，原样转达，不要静默重试。扫描件 OCR 还需要 `pytesseract pdf2image`（外加系统级 Tesseract——未安装时按降级原则提示用户，不要硬装）。

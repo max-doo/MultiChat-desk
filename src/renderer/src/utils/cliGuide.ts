@@ -4,7 +4,7 @@
  */
 export function buildSkillInstallCommand(skillDir: string): string {
   return [
-    `请安装 MultiChat 的 Agent Skill：将 "${skillDir}" 整个目录复制到当前项目的 skill 目录下。如需对所有项目生效，改为复制到全局skill目录下。`,
-    '该 Skill 通过 multichat CLI 驱动 MultiChat 桌面应用，需保持应用运行。'
+    `请安装 MultiDeck 的 Agent Skill：将 "${skillDir}" 整个目录复制到当前项目的 skill 目录下。如需对所有项目生效，改为复制到全局skill目录下。`,
+    '该 Skill 通过 multideck CLI 驱动 MultiDeck 桌面应用，需保持应用运行。'
   ].join('\n')
 }

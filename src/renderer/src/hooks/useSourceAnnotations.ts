@@ -5,8 +5,8 @@ import { generateNoteHighlightScript, NOTE_DISPOSE_CALL_SCRIPT } from '../utils/
 import { notePositionInWindow } from '../utils/noteInteractions'
 
 const HIGHLIGHT_CSS =
-  '::highlight(multichat-notes){background:rgba(251,191,36,.42);color:inherit;text-decoration:underline dashed rgba(217,119,6,.6)}' +
-  '::highlight(multichat-note-focus){background:rgba(251,191,36,.72);color:inherit;text-decoration:underline solid rgba(217,119,6,.9)}'
+  '::highlight(multideck-notes){background:rgba(251,191,36,.42);color:inherit;text-decoration:underline dashed rgba(217,119,6,.6)}' +
+  '::highlight(multideck-note-focus){background:rgba(251,191,36,.72);color:inherit;text-decoration:underline solid rgba(217,119,6,.9)}'
 
 export interface SourceHighlight {
   id: string

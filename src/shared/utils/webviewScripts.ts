@@ -2910,8 +2910,8 @@ export function generateNoteHighlightScript(
       const noteDisposeKey = Symbol.for('__mm_nd');
       window[noteDisposeKey]?.();
       if (!notes.length) {
-        CSS.highlights.delete('multichat-notes');
-        CSS.highlights.delete('multichat-note-focus');
+        CSS.highlights.delete('multideck-notes');
+        CSS.highlights.delete('multideck-note-focus');
         return { matched: 0, focusedMatched: false, supported: true };
       }
       const compact = value => (value || '').replace(/[\s\u200b-\u200d\ufeff]/g, '');
@@ -2987,10 +2987,10 @@ export function generateNoteHighlightScript(
         }
         targets = nextTargets;
         focused = nextFocused;
-        CSS.highlights.delete('multichat-notes');
-        CSS.highlights.delete('multichat-note-focus');
-        if (ranges.length) CSS.highlights.set('multichat-notes', new Highlight(...ranges));
-        if (focused) CSS.highlights.set('multichat-note-focus', new Highlight(focused));
+        CSS.highlights.delete('multideck-notes');
+        CSS.highlights.delete('multideck-note-focus');
+        if (ranges.length) CSS.highlights.set('multideck-notes', new Highlight(...ranges));
+        if (focused) CSS.highlights.set('multideck-note-focus', new Highlight(focused));
         return ranges.length;
       };
       const matched = render();
@@ -3048,8 +3048,8 @@ export function generateNoteHighlightScript(
         targets = [];
         focused = null;
         delete window[noteRefreshKey];
-        CSS.highlights.delete('multichat-notes');
-        CSS.highlights.delete('multichat-note-focus');
+        CSS.highlights.delete('multideck-notes');
+        CSS.highlights.delete('multideck-note-focus');
       };
       if (focused && ${JSON.stringify(scrollToFocus)}) focused.startContainer.parentElement?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return { matched, focusedMatched: !!focused, supported: true };

@@ -5,8 +5,8 @@ const { version } = require('../../package.json') as { version: string }
 const program = new Command()
 
 program
-  .name('multichat')
-  .description('MultiChat CLI Client')
+  .name('multideck')
+  .description('MultiDeck CLI Client')
   .version(version)
 
 // exitOverride 须在注册命令前调用：子命令创建时拷贝 _exitCallback。

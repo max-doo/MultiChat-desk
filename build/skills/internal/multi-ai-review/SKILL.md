@@ -1,21 +1,21 @@
 ---
 name: multi-ai-review
-description: 多模型评审合成。当用户要求对文档、方案、代码、设计稿做多平台/多模型评审、交叉评审、集思广益式审稿，或明确提到"让几个 AI 都看看""多模型评审""multi-AI review"时使用。流程：按评审视角拆分提示词 → multichat CLI 扇出到多个平台 → 收集意见按采纳/驳回/存疑归类 → 输出修订版与评审纪要。Use for multi-model/multi-platform review orchestration of documents, plans, designs or code via the multichat CLI fan-out. 不用于：单平台普通问答（直接本地回答或用 multichat 单发）、无评审对象的任务、深度研究报告编排。
+description: 多模型评审合成。当用户要求对文档、方案、代码、设计稿做多平台/多模型评审、交叉评审、集思广益式审稿，或明确提到"让几个 AI 都看看""多模型评审""multi-AI review"时使用。流程：按评审视角拆分提示词 → multideck CLI 扇出到多个平台 → 收集意见按采纳/驳回/存疑归类 → 输出修订版与评审纪要。Use for multi-model/multi-platform review orchestration of documents, plans, designs or code via the multideck CLI fan-out. 不用于：单平台普通问答（直接本地回答或用 multideck 单发）、无评审对象的任务、深度研究报告编排。
 ---
 
 # 多模型评审合成
 
-把一份待评审材料分发给多个 AI 平台的不同"评审视角"，把分散的意见合成为一份可执行的修订结论。底层通道是 `multichat` CLI——本 skill 教的是**战法与合成方法**，下面是够用的 CLI 契约全文，没有外部依赖。
+把一份待评审材料分发给多个 AI 平台的不同"评审视角"，把分散的意见合成为一份可执行的修订结论。底层通道是 `multideck` CLI——本 skill 教的是**战法与合成方法**，下面是够用的 CLI 契约全文，没有外部依赖。
 
-## multichat CLI 使用契约
+## multideck CLI 使用契约
 
-`multichat` 在当前 shell 中直接可用（宿主已注入入口），**不要**花时间解析安装路径或检查 PATH。CLI 是 MultiChat 应用内部能力的命令行形态：每个命令经本地 daemon 驾驶应用内已登录的 AI 平台网页会话。以下是评审场景需要的全部要点：
+`multideck` 在当前 shell 中直接可用（宿主已注入入口），**不要**花时间解析安装路径或检查 PATH。CLI 是 MultiDeck 应用内部能力的命令行形态：每个命令经本地 daemon 驾驶应用内已登录的 AI 平台网页会话。以下是评审场景需要的全部要点：
 
 **预检（每次评审流程开始时做一次）**：
 
 ```powershell
-multichat daemon status   # 应用未运行会报 DAEMON_UNAVAILABLE——让用户启动 MultiChat，不要重试循环
-multichat platforms       # 已适配平台与能力矩阵
+multideck daemon status   # 应用未运行会报 DAEMON_UNAVAILABLE——让用户启动 MultiDeck，不要重试循环
+multideck platforms       # 已适配平台与能力矩阵
 ```
 
 `platforms` 返回 `[{id, deepResearch, signedIn?, loginRequired, ...}]`：`loginRequired=true` 且 `signedIn=false` 的平台提交即失败（`AUTH_REQUIRED`），扇出前直接排除；`signedIn` 省略表示未知（页面未读），不视为未登录。
@@ -25,15 +25,15 @@ multichat platforms       # 已适配平台与能力矩阵
 ```powershell
 # 提交不带 --wait，一个往返拿到 taskId；
 # 中文提示词必须走 --query-file（命令行参数经 shim 转发会损坏引号/非 ASCII 字符）
-multichat task submit --platform gemini --query-file prompt.md --idempotency-key <稳定key> --json
+multideck task submit --platform gemini --query-file prompt.md --idempotency-key <稳定key> --json
 # 然后逐个后台轮询终态
-multichat task status <taskId> --wait 300 --json
+multideck task status <taskId> --wait 300 --json
 ```
 
 **判定完成的唯一依据是 `data.phase` 到达终态**（`done`/`failed`/`cancelled`）——`--wait` 超时返回的仍是 `success:true`，绝不能凭 success 或退出码判断。`phase=done` 时 `data.reply` 是完整 Markdown 回复、`data.conversationUrl` 可用于同会话追问、`data.replyFile` 是落盘的回复全文路径。
 
 **关键语义**：
-- 杀掉 CLI 调用不会取消 daemon 侧任务——恢复用 `multichat task list --all` 核对真实状态，`task cancel <id>` 停止；盲目重提会在同平台 FIFO 排队造成双倍等待，恢复时务必先核对或用相同 `--idempotency-key`（重提同 key 返回已有任务而非重复排队）
+- 杀掉 CLI 调用不会取消 daemon 侧任务——恢复用 `multideck task list --all` 核对真实状态，`task cancel <id>` 停止；盲目重提会在同平台 FIFO 排队造成双倍等待，恢复时务必先核对或用相同 `--idempotency-key`（重提同 key 返回已有任务而非重复排队）
 - 同平台任务串行（FIFO），跨平台并行
 - 提交上限 10 万字符（`--query`/`--query-file`/stdin 任一）；stdin 仅在两者都未给时读取
 - 错误处理：`AUTH_REQUIRED`/`AUTH_LOST` 让用户到应用里重新登录该平台；`PLATFORM_UNKNOWN` 换 `platforms` 里的其他 id；`TASK_TIMEOUT` 重提时加大 `--timeout`；其他错误重试一次仍失败则该平台按失败处理（评审不因单平台失败终止）
@@ -76,7 +76,7 @@ multichat task status <taskId> --wait 300 --json
 
 视角-平台分配原则：
 
-- 用 `multichat platforms` 看当前已登录平台，**选 3-4 家模型血统不同的**（如 chatgpt/claude/gemini/deepseek），同血统平台意见相关性高、价值递减。
+- 用 `multideck platforms` 看当前已登录平台，**选 3-4 家模型血统不同的**（如 chatgpt/claude/gemini/deepseek），同血统平台意见相关性高、价值递减。
 - 强推理平台（claude/chatgpt）分给逻辑、对抗视角；长文本平台（gemini）分给大材料的事实核查；中文平台（deepseek/qwen/kimi）分给中文表达视角。
 - `loginRequired=true` 的平台若 `signedIn=false` 直接排除，不要提交后才发现 AUTH_REQUIRED。
 
@@ -138,7 +138,7 @@ reviews/<YYYYMMDD>-<主题slug>/
 任何时候会话中断，恢复流程：
 
 1. 读 `reviews/<日期>-<主题>/brief.md` 的 taskId 清单；
-2. `multichat task list --all` 核对各任务真实状态（done 的任务 replyFile 还在磁盘上）；
+2. `multideck task list --all` 核对各任务真实状态（done 的任务 replyFile 还在磁盘上）；
 3. 已 done 未落盘的补落盘；未完成的继续轮询；failed 的视价值决定重提还是放弃；
 4. 全部回收后从第六步继续。
 
