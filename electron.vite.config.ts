@@ -99,6 +99,11 @@ export default defineConfig({
       port: 5300,
       host: '127.0.0.1'
     },
+    optimizeDeps: {
+      // @e965/xlsx 仅被 officeXlsx.worker 引用，入口扫描抓不到 worker 内部依赖；
+      // 不预打包则首次打开 xlsx 触发依赖发现 + 整页 reload，编辑器状态全部丢失。
+      include: ['@e965/xlsx']
+    },
     // hunspell 词典（nspell 拼写引擎）：.aff/.dic 非 vite 默认资产类型，显式纳入
     assetsInclude: ['**/*.aff', '**/*.dic'],
     resolve: {

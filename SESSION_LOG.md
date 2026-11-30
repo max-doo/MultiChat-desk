@@ -1,5 +1,6 @@
 # Session Log
 
+
 ## 2026-12-01
 
 ### 06:22 | Codex
@@ -95,6 +96,15 @@
   - `src/renderer/src/assets/index.css`
   - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
 
+### 05:18 | Codex
+
+- done: 合并 main 到 codex/excel-editing（merge 89bcbc07）：冲突 INDEX.md/SESSION_LOG.md 按并集+时间序解决；tsc 双侧/vitest 85/85/lint/build 全绿；dev 实例 CDP 9399 冒烟 5/5 PASS（工具栏控件齐全、编辑/撤销/重做/保存回路正常）；冒烟实例与数据目录已清理
+- context: main 并入 TipTap/BlockNote 迁移、块拖拽等 10 个提交，与 xlsx 无交集
+- modified:
+  - `.memory/INDEX.md`
+  - `SESSION_LOG.md`
+- lesson: node-pty 原生重建失败（MSB8040 Spectre 库缺失）是开发机预存环境问题，不影响 vite 构建，遇到时不必追查合并原因
+
 ### 05:09 | Codex
 
 - done: 补做 Agent Diff Review 原型视觉保真审计（此前验收均为功能级，未做系统视觉比对）：CDP 量化采集实现侧几何/样式对照原型，输出 va-evidence.json 与 5 张截图；坐实 pill 压住工具栏（重叠 47-79 vs 46.5-78.5）、hover 按钮锚定外层块元素导致在染色块外 54px 且多行块下溢出 22px 两处真实缺陷；并梳理出 modify 蓝色左边线/hunk 角标/pill 幽灵按钮/词级下划线/幽灵底色/跨块 hunk 强调/行区间强调七项未被设计文档裁决的原型级视觉偏差
@@ -182,6 +192,17 @@
   - `src/renderer/src/utils/diffLinesStructured.test.ts`
 - lesson: 端到端验收样本先行：先用真实中文写作样本探测 Myers op 形态再设计断言——空行经常被 Myers 对齐消费进变更 op 内部而非独立 keep，桥接路径的触发面比直觉窄
 
+### 02:26 | Codex
+
+- done: v3规格审计返修闭环：P0-1 noop保存不再discardEdits(撤销穿越保存点)、P1-1 @空输入清空语义、P1-2 Ctrl+Z/Y移文档级三重守卫、P1-3 undo字节Map引用计数精确记账、P2-1失败pill、P2-3 parseUnlockedXfs改mc-aware、P2-4锁定格灰显优先、numFmt抽查跳过SheetJS不物化的无值纯样式格;独立实机验收56/56 PASS,harness 85/85
+- modified:
+  - `src/renderer/src/workers/officeXlsx.worker.ts`
+  - `src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx`
+  - `docs/workbench/workbench-xlsx-editing-v3-impl.md`
+  - `scratch/xlsx-v3-harness.test.ts`
+- lesson(promoted): SheetJS重解析不物化无值单元格(c s/纯样式空格read返回undefined)——基于重解析的抽查对空格必须跳过或走XML验证否则会假阳性;撤销类checkpoint日志的字节预算必须按唯一引用Map计数(快照间共享引用是常态),全量累加会让大文件远达不到步数承诺
+
 ### 02:21 | Codex
 
 - done: w3 接缝修复：fm staleness 校验行级规范化（丢弃连续末尾空行），消除投影层无尾换行形态与规范化提取的系统性误 stale
@@ -223,6 +244,21 @@
   - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
   - `scripts/verify-diff-review-service.mjs`
 - lesson: 并行 worker 环境下 lint 警告总数会瞬态波动（其他 worker 编辑中），判断自己文件零警告应按文件名过滤而非总数对比
+
+### 01:39 | Codex
+
+- done: xlsx编辑v3(T3数字格式+字体样式/T4撤销重做)worker+UI实施完成：pendingStyleEdits挂起叠加(评审B2推翻烘焙方案)、checkpoint undo线性日志(评审B1撤销置脏)、typedSheet样式回显(引擎parseStylesheetFormats复用+theme换算)、@文本推断、工具栏五组控件+网格行内样式
+- decision: T3采用全量挂起样式叠加(方案C)而非样式即烘焙：键空间与pendingEdits相同继承epoch烘焙坐标正确性零变换,numFmt叠加复用dateFmt先例单点求值;T4撤销/重做无条件置脏(Excel语义)修复穿越保存点后无法落盘的语义矛盾
+- added:
+  - `scratch/xlsx-v3-harness.test.ts`
+  - `scratch/probe-style-bake.test.ts`
+- modified:
+  - `src/renderer/src/workers/officeXlsx.worker.ts`
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchXlsxToolbar.tsx`
+  - `docs/workbench/workbench-xlsx-editing-v3-impl.md`
+- lesson(promoted): epoch烘焙成本是文件规模函数不是选区规模函数(572KB~160ms/2.7MB~565ms)且requestChain串行化会阻塞打字——高频操作必须走挂起通道不能烘焙;numFmt抽查与值抽查同坐标系,结构烘焙PassB必须关闭样式抽查(挂起键在操作前坐标系)
 
 ### 01:32 | Codex
 
@@ -292,7 +328,48 @@
   - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
 - lesson: AGENTS.md 文档中的文件所有权描述可能与实际代码结构不符：beforeToolCall/pre-shell 基线捕获实际在 AgentSessionService.ts（5342行巨型服务），agentFileChangeTracker.ts 是纯工具函数库；跨文件钩子逻辑用纯函数导出集中实现可兼顾所有权与最小 diff
 
+### 00:14 | Codex
+
+- done: 提升 KNOWLEDGE 拖拽三连坑 + INDEX 路由 + 验收反馈四项修复（下拉点选关闭/worker 串行化/Esc 选区/列插入图标）
+- modified:
+  - `.memory/KNOWLEDGE.md .memory/INDEX.md src/renderer/src/components/workbench/WorkbenchDropDown.tsx src/renderer/src/workers/officeXlsx.worker.ts src/renderer/src/components/workbench/WorkbenchXlsxToolbar.tsx src/renderer/src/components/icons/AppIcon.tsx`
+
+### 00:14 | Codex
+
+- done: KNOWLEDGE 提升：表头拖拽热区/拖拽提交/CDP 坐标三连坑
+- modified:
+  - `.memory/KNOWLEDGE.md`
+
+### 00:13 | Codex
+
+- done: xlsx 编辑工具栏（对齐 markdown/docx 顶部工具栏形态）+ 行高列宽 Excel 式边缘拖拽 + 验收反馈四项修复
+- decision: 工具栏经 forwardRef/useImperativeHandle 转发到右键菜单/键盘共享的同一批 ref 回调，零逻辑分叉；拖拽换算 px→字符宽/磅两位小数保 round-trip 稳定；worker 全消息严格顺序队列消除 mutation 并发交错丢编辑（验收 P2-1）；WorkbenchDropDown 恢复点选即关闭的 lexical 原版语义（pre-existing 共享基建缺陷）
+- added:
+  - `src/renderer/src/components/workbench/WorkbenchXlsxToolbar.tsx`
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx src/renderer/src/components/workbench/WorkbenchDropDown.tsx src/renderer/src/components/icons/AppIcon.tsx src/renderer/src/workers/officeXlsx.worker.ts docs/workbench/workbench-xlsx-editing-v2-impl.md`
+- lesson(promoted): border-collapse 表格里相邻 sticky 表头是同层堆叠元素，溢出到邻格的绝对定位热区会被盖住吃不到命中——表头内嵌热区必须整体收在格内；拖拽提交终值必须同步记账在 drag ref 上，mouseup 可能先于 React render flush，经 state 读取会丢提交；CDP Input.dispatchMouseEvent 坐标不要 Math.round，elementFromPoint 是半开区间命中，取整会把边缘坐标推出窄热区
+
 ## 2026-11-30
+
+### 23:37 | Codex
+
+- done: xlsx 编辑工具栏独立验收：36 项 CDP 驱动 35/36 通过（唯一失败为下拉点击项后不关闭的共享基建缺陷），文件级字节验证通过，lint/tsc 零错误；结论为有条件通过（P1 下拉关闭语义、P2 worker 并发串行化建议随本批修复）
+- added:
+  - `scratch/xlsx-toolbar-acceptance-report.md`
+  - `scratch/cdp-accept-toolbar.mjs`
+  - `scratch/cdp-lib.mjs`
+  - `scratch/cdp-inspect.mjs`
+  - `scratch/cdp-cleanup-tabs.mjs`
+  - `scratch/cdp-probe-merge.mjs`
+  - `scratch/cdp-probe-savechain.mjs`
+  - `scratch/cdp-probe-fullchain.mjs`
+  - `scratch/cdp-probe-race.mjs`
+  - `scratch/cdp-probe-protected.mjs`
+  - `scratch/acceptance-evidence/acc-edit-mode-selection.png`
+  - `scratch/acceptance-evidence/acc-dropdown-insert-open.png`
+  - `scratch/acceptance-evidence/acc-preview-mode-toolbar.png`
+- lesson(promoted): 验收合成事件探测 fixed 定位元素时 offsetParent 恒为 null，必须用 getClientRects().length>0 判断可见性；apply_patch 相对路径落在 turn 级 cwd（主仓库）而非 shell 当前目录，跨 worktree 写文件后必须核对落点；HMR 污染会话会产生不可复现的偶发失败，先整页 reload 再复跑是区分真缺陷与陈旧模块的关键
 
 ### 23:14 | Codex
 
@@ -311,6 +388,75 @@
   - `docs/workbench/workbench-diff-unified-impl-plan.md`
 - lesson(promoted): apply_patch 处理以 - 开头的 markdown 列表行需叠加 - 标记；PowerShell 内嵌 python -c 含中文与反引号极易转义损坏，批量中文替换应用 python 脚本文件；Decoration.node 落点随锚定节点类型变化（blockContainer→.bn-block-outer、contentNode pos+1→.bn-block-content），不能笼统写 .bn-block-content
 - unresolved: 版本对比功能的复制-粘贴复活删除路径在 Decoration 架构下断裂，已列为实施版本对比前的用户裁决门槛（unified 2.2 三候选）；workbench-version-compare-design.md 原文档仍是 Lexical 语境未对齐（实施版本对比前需同类重写）
+
+### 22:00 | Codex
+
+- done: xlsx编辑v2缺陷修复独立复核：D1复制叠加+D2横扫原始选区全部PASS（单测60/60、驱动23/23、决定性探针4组全过），报告落盘scratch/fix-verify-report.md，残余R1窄边角+R2验收基建
+- added:
+  - `scratch/fix-verify-report.md`
+  - `scratch/accept/probe-d2-sweep.js`
+  - `scratch/accept/probe-d1-cleared.js`
+  - `scratch/accept/probe-d1-cleared2.js`
+  - `scratch/accept/probe-d1-date.js`
+  - `scratch/accept/probe-d1-edge.js`
+  - `scratch/accept/probe-copypair-diag.js`
+  - `scratch/accept/probe-discard-all.js`
+  - `scratch/accept/diag-raw.mjs`
+  - `scratch/accept/diag-raw2.mjs`
+  - `scratch/accept/diag-steps.mjs`
+  - `scratch/accept/diag-jam.mjs`
+  - `scratch/accept/diag-jam2.mjs`
+  - `scratch/accept/diag-wedged.js`
+  - `scratch/accept/diag-swf.js`
+- modified:
+  - `scratch/accept/prelude.js`
+- lesson: xlsx离开守卫弹窗会让裸await setWorkspaceFolder永久挂死：探针基建必须竞态启动+轮询消解放弃修改对话框；多行横扫相交合并区的决定性D2验证必须用merged.xlsx语料+shift表头横扫，单行横扫两实现不可区分
+
+### 21:13 | Codex
+
+- done: xlsx 编辑 v2（T1 行列结构操作 + T2 复制粘贴）开发完成并通过双独立验收+修复闭环：epoch 两段式烘焙模型落地（applyStructural/applyBatchEdits/sheetStructure），行列插入删除/行高列宽/合并取消合并/TSV 粘贴/Delete 清空全链路实机 CDP 23/23 全绿；验收中修复 4 个缺陷：parseSheet 非 A1 锚定错位（dimension 首行边界合法不锚 A1 导致网格整体错位）、pendingEdits 未叠加 parseSheet（粘贴后重取丢失显示）、typedSheet 未叠加 pendingEdits + 单格编辑不刷新 cellMeta（复制通道陈旧值，审计 P1/实机 D1 双重命中）、axisTarget 横扫判定误用合并扩张选区（结构操作范围被篡改，D2）；补透视表 fail-closed 回滚用例
+- decision: 复制通道新鲜度用 applyEdit 响应携带 editMeta（推断终值/cleared 标记）同步 cellMeta，拒绝 UI 本地重写类型推断（分叉风险）；结构操作目标横扫判定用未扩张原始选区（Excel 语义不做合并扩张）
+- added:
+  - `src/renderer/src/components/workbench/WorkbenchGridEditMenu.tsx`
+  - `src/renderer/src/utils/tsvPaste.ts`
+- modified:
+  - `src/renderer/src/workers/officeXlsx.worker.ts`
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
+  - `docs/workbench/workbench-xlsx-editing-v2-impl.md`
+- lesson(promoted): CDP 验收三个关键教训：free_workbench 模式必须 productMode 切换+trayShowMain 否则 pane 永不挂载（rAF 测量管线在隐藏页面饿死）；多 file pane 并存时全局选择器必投毒，一切查询必须 scoped 到目标 pane host；HMR 重载会制造孤儿守卫 promise（编辑计数残留但组件未挂载），验收环境只能用重载清场，不属于产品 bug
+- lesson(promoted): xlsx dimension 坐标陷阱：OOXML dimension 记录首非空格边界，insert-rows 后合法变为 A2:D5（Excel/openpyxl 同款）；sheet_to_json 以 !ref 左上角为原点，网格 parse 必须强制 (0,0) 锚定，否则显示坐标与编辑/合并/typedSheet 坐标系整体错位一行——此 bug 对任何首行空白的原生文件都存在
+
+### 20:44 | Codex
+
+- done: xlsx编辑v2独立实机验收：基线驱动23/23全绿；探索性验收10项（列操作/删除行合并收敛/行高列宽/复制/3x3粘贴/merged/protected/多sheet/大表/超限引用），node侧落盘重读44/44；发现阻断级缺陷D1（复制读取挂起编辑前基线旧值，typedSheet不叠加pendingEdits）与严重缺陷D2（扫选行列后合并区扩张篡改结构操作目标范围）；报告见scratch/live-acceptance-report.md
+- context: cwd=D:\Project\MultiChat-desk-excel;验收期间未改动src/;dev实例CDP 9371
+- decision: 大表语料缺失时用node侧@e965/xlsx生成5000x12文件替代实测;缺陷分级:复制陈旧值=阻断(静默错误数据),合并区扩张篡改结构操作范围=严重(有菜单计数提示但与用户预期严重不符)
+- added:
+  - `scratch/live-acceptance-report.md`
+  - `scratch/accept/acc-run.mjs`
+  - `scratch/accept/acc-verify-all.mjs`
+  - `scratch/accept/prelude.js`
+  - `scratch/accept/probe-a-cols.js`
+  - `scratch/accept/probe-b-merge.js`
+  - `scratch/accept/probe-b2-merge.js`
+  - `scratch/accept/probe-b3-insert.js`
+  - `scratch/accept/probe-c-sizes.js`
+  - `scratch/accept/probe-c2-colwidth.js`
+  - `scratch/accept/probe-e-copy.js`
+  - `scratch/accept/probe-e2-copy-stale.js`
+  - `scratch/accept/probe-f-paste.js`
+  - `scratch/accept/probe-g-merged.js`
+  - `scratch/accept/probe-h-protect.js`
+  - `scratch/accept/probe-i-sheets.js`
+  - `scratch/accept/probe-j-perf.js`
+  - `scratch/accept/probe-k-limits.js`
+  - `scratch/accept/probe-l-guard.js`
+  - `scratch/accept/probe-cleanup.js`
+  - `scratch/accept/probe-state-check.js`
+  - `scratch/accept/xml-dump.mjs`
+  - `scratch/acceptance-evidence/`
+- lesson(promoted): CDP验收探针必须hermetic：先关掉全部遗留tab（含放弃修改对话框的异步重试点击），否则陈旧会话会复活已被driver删除的run-unique文件并抢占openFile路径；弹窗输入探针在预填值上insertText前必须先select()，否则产生拼接伪影；瞬时通知pill只有3s窗口，证据采样必须轮询而非定点sleep
 
 ### 20:17 | Codex
 

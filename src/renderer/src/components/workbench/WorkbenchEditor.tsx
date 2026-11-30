@@ -15,7 +15,7 @@ import WorkbenchCodePreview from './WorkbenchCodePreview'
 import WorkbenchImagePreview from './WorkbenchImagePreview'
 import WorkbenchPdfPreview from './WorkbenchPdfPreview'
 import WorkbenchDocxDocument from './docx-edit/WorkbenchDocxDocument'
-import WorkbenchXlsxPreview from './WorkbenchXlsxPreview'
+import WorkbenchXlsxDocument from './WorkbenchXlsxDocument'
 import WorkbenchPptxPreview from './WorkbenchPptxPreview'
 import WorkbenchMindmapFileEditor from './WorkbenchMindmapFileEditor'
 import WorkbenchDocxCard from './WorkbenchDocxCard'
@@ -378,7 +378,14 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
     // xlsx 家族（xlsm/xltx 同为 zip 容器）走表格预览；pptx 家族走内容预览。
     // 老 OLE 格式（.doc/.xls/.ppt/.xlsb 等）不是 zip，jszip/xlsx 解析链不开放，落卡片。
     if (officeExt === '.xlsx' || officeExt === '.xlsm' || officeExt === '.xltx') {
-      return <WorkbenchXlsxPreview key={activeFilePath} />
+      return (
+        <div
+          className={`relative flex-1 h-full flex flex-col overflow-hidden ${lightPreviewSurface ? '' : 'dark'}`}
+          data-reader-theme={lightPreviewSurface ? undefined : 'dark'}
+        >
+          <WorkbenchXlsxDocument key={activeFilePath} isActive={isActive} />
+        </div>
+      )
     }
     if (officeExt === '.pptx' || officeExt === '.pptm' || officeExt === '.ppsx') {
       return <WorkbenchPptxPreview key={activeFilePath} />

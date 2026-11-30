@@ -38,6 +38,8 @@ interface BaselineRecord {
 const baselines = new Map<string, BaselineRecord>()
 
 const BACKUP_KEEP = 3
+/** officeedit 编辑链支持的扩展名（xlsm/xltx 与 xlsx 同为 zip 容器） */
+const OFFICE_EDIT_EXTENSIONS = new Set(['.docx', '.xlsx', '.xlsm', '.xltx'])
 /** FAT/网络盘 mtime 粒度容差，与文本编辑链同语义 */
 const MTIME_TOLERANCE_MS = 2
 
@@ -64,8 +66,8 @@ export async function openOfficeEditFile(
   relativePath: string
 ): Promise<OfficeEditOpenResult> {
   const absolutePath = await assertSafePath(workspaceRoot, relativePath)
-  if (path.extname(absolutePath).toLowerCase() !== '.docx') {
-    throw new Error('仅支持编辑 .docx 文件')
+  if (!OFFICE_EDIT_EXTENSIONS.has(path.extname(absolutePath).toLowerCase())) {
+    throw new Error('仅支持编辑 .docx/.xlsx/.xlsm/.xltx 文件')
   }
 
   const { bytes, mtime, size } = await readDocxBytesOrThrow(absolutePath)
@@ -110,11 +112,12 @@ async function backupOriginal(
     const stamp = new Date()
     const pad = (n: number) => String(n).padStart(2, '0')
     const stampText = `${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}`
-    const target = path.join(backupDir, `${safeName}.${stampText}.docx`)
+    const ext = path.extname(absolutePath).toLowerCase()
+    const target = path.join(backupDir, `${safeName}.${stampText}${ext}`)
 
     // 与最新备份字节一致则跳过（重复保存不产生重复备份）
     const existing = (await readdir(backupDir).catch(() => [] as string[]))
-      .filter((name) => name.startsWith(`${safeName}.`) && name.endsWith('.docx'))
+      .filter((name) => name.startsWith(`${safeName}.`) && name.endsWith(ext))
       .sort()
     if (existing.length > 0) {
       const newest = await readFile(path.join(backupDir, existing[existing.length - 1])).catch(() => null)
@@ -126,7 +129,7 @@ async function backupOriginal(
     await copyFile(absolutePath, target)
 
     const after = (await readdir(backupDir).catch(() => [] as string[]))
-      .filter((name) => name.startsWith(`${safeName}.`) && name.endsWith('.docx'))
+      .filter((name) => name.startsWith(`${safeName}.`) && name.endsWith(ext))
       .sort()
     for (const stale of after.slice(0, Math.max(0, after.length - BACKUP_KEEP))) {
       await rm(path.join(backupDir, stale), { force: true }).catch(() => undefined)
@@ -168,8 +171,8 @@ async function writeOfficeBytesAtomic(
  */
 export async function writeOfficeEditFile(input: OfficeEditWriteInput): Promise<OfficeEditWriteResult> {
   const absolutePath = await assertSafePath(input.workspaceRoot, input.relativePath)
-  if (path.extname(absolutePath).toLowerCase() !== '.docx') {
-    throw new Error('仅支持编辑 .docx 文件')
+  if (!OFFICE_EDIT_EXTENSIONS.has(path.extname(absolutePath).toLowerCase())) {
+    throw new Error('仅支持编辑 .docx/.xlsx/.xlsm/.xltx 文件')
   }
   if (input.bytes.byteLength > OFFICE_PREVIEW_MAX_BYTES) {
     throw new Error('输出超过 10MB 编辑上限')
