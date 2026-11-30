@@ -89,7 +89,6 @@ import {
 export { ChartInsertModal, InsertTab, LinkInsertModal, TableInsertModal } from './ribbon-insert-tab'
 export { DesignTab } from './ribbon-design-tab'
 export { LayoutTab } from './ribbon-layout-tab'
-export { MailingsTab } from './ribbon-mailings-tab'
 export { ReferencesTab } from './ribbon-references-tab'
 
 /** icon size for the big icon-over-label ribbon buttons (slides ribbon parity) */
@@ -1373,17 +1372,6 @@ export function ViewTab({
               <IconStoryView size={BIG} />
             </span>
             <span>{t('ribbonStoryView')}</span>
-          </button>
-          <button
-            className={`rb-big ${readMode ? 'active' : ''}`}
-            disabled={!hasDoc}
-            data-tip={t('ribbonReadModeTip')}
-            onClick={() => runCommand('read-mode')}
-          >
-            <span className="rb-big-icon">
-              <IconReadMode size={BIG} />
-            </span>
-            <span>{t('ribbonReadMode')}</span>
           </button>
           <button
             className="rb-big"

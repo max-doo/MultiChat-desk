@@ -141,9 +141,6 @@ importers:
       commander:
         specifier: ^15.0.0
         version: 15.0.0
-      docx-preview:
-        specifier: ^0.4.1
-        version: 0.4.1
       electron:
         specifier: ^42.5.1
         version: 42.5.1
@@ -2471,9 +2468,6 @@ packages:
   doctrine@3.0.0:
     resolution: {integrity: sha512-yS+Q5i3hBf7GBkd4KG8a7eBNNWNGLTaEwwYWUijIYM7zrlYDM0BFXHjjPWlWZ1Rg7UaddZeIDmi9jF3HmqiQ2w==}
     engines: {node: '>=6.0.0'}
-
-  docx-preview@0.4.1:
-    resolution: {integrity: sha512-Dv4g+LeE0swHpPvNC0lAT0YsR5Zq5pAxw7d3vHQ8EChBLgIrqqe9VPL5nVt2HBJap8bEZbXUI0TJob7kBeNU9w==}
 
   dom-serializer@2.0.0:
     resolution: {integrity: sha512-wIkAryiqt/nV5EQKqQpo3SToSOV9J0DnbJqwK7Wv/Trc92zIAYZ4FlMu+JPFW1DfGFt81ZTCGgDEabffXeLyJg==}
@@ -7308,10 +7302,6 @@ snapshots:
   doctrine@3.0.0:
     dependencies:
       esutils: 2.0.3
-
-  docx-preview@0.4.1:
-    dependencies:
-      jszip: 3.10.2
 
   dom-serializer@2.0.0:
     dependencies:

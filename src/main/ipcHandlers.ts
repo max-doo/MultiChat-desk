@@ -189,7 +189,6 @@ import {
 import { printJobOptions, printOutcome } from './vendor/genoffice/ipc-support/print-job'
 import { addPdfInternalLinks } from './vendor/genoffice/ipc-support/pdf-links'
 import { atomicWriteFile, looksLikeZip } from './vendor/genoffice/ipc-support/atomic-write'
-import { mergeOutputFileName, mergeOutputPath } from './vendor/genoffice/ipc-support/merge-output'
 import {
     isSavableImageUrl,
     decodeDataUrl,
@@ -197,13 +196,8 @@ import {
 } from './vendor/genoffice/ipc-support/save-image'
 import { validCopyImageDataUrl, copyImageDisplaySize } from './vendor/genoffice/ipc-support/copy-image-guard'
 import { isEncryptedOoxml } from './vendor/genoffice/ipc-support/ooxml-encrypted'
-import {
-    readMergeDataSource,
-    MERGE_DATA_SOURCE_EXTENSIONS
-} from './vendor/genoffice/ipc-support/merge-data-source'
 import { readThemeFileXml, buildThmx } from './vendor/genoffice/docx-engine/src/theme-file'
 import type {
-    GenOfficeMergeOutputRequest,
     GenOfficePrintJob,
     GenOfficePrintPaper
 } from '../shared/types/genofficeIpc'
@@ -215,7 +209,7 @@ const GENOFFICE_MAX_OPEN_BYTES = 256 * 1024 * 1024
 // ---- genoffice IPC 的 per-webContents 授权/临时状态（上游 docs-main.ts 同款内存模型，单窗口生命周期） ----
 /** 保存对话框授权过的导出目标路径：outPath 参数只接受集合内的路径 */
 const genofficeExportGrants = new Map<number, Set<string>>()
-/** pick-docx / pick-link-file / merge-data-source 授权过的可读路径（read-file-bytes 用） */
+/** pick-docx / pick-link-file 授权过的可读路径（read-file-bytes 用） */
 const genofficeReadGrants = new Map<number, Set<string>>()
 /** 图片导出管线：本会话发放过的临时 pdf 路径（写一次、读一次即失效） */
 const genofficeImageExportTemps = new Map<number, Set<string>>()
@@ -3130,81 +3124,6 @@ export async function registerIpcHandlers(
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
             return { success: false, error }
-        }
-    })
-
-    // ---- 邮件合并 ----
-
-    // 选择收件人列表并解析为合并数据源：文件在主进程读取，渲染层只见字段与记录。
-    // 本期仅支持 CSV；xlsx/xlsm 返回明确错误（xlsx 解析链过重，不引入重型依赖）。
-    ipcMain.handle('genoffice:merge-data-source', async (event) => {
-        try {
-            const owner = genofficeDialogOwner(event)
-            const options: Electron.OpenDialogOptions = {
-                title: '选择数据源',
-                filters: [{ name: '合并数据源', extensions: [...MERGE_DATA_SOURCE_EXTENSIONS] }],
-                properties: ['openFile'],
-            }
-            const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
-            if (result.canceled || result.filePaths.length === 0) return { success: true, data: null }
-            const filePath = result.filePaths[0]
-            try {
-                const source = await readMergeDataSource(filePath)
-                grantGenofficePath(genofficeReadGrants, event.sender.id, filePath)
-                return { success: true, data: { ok: true, source } }
-            } catch (err: unknown) {
-                const error = err instanceof Error ? err.message : String(err)
-                return { success: true, data: { ok: false, error } }
-            }
-        } catch (err: unknown) {
-            const error = err instanceof Error ? err.message : String(err)
-            return { success: false, error }
-        }
-    })
-
-    // 写合并产物：single/labels 为单文件（保存对话框）；perRecord/envelopes 为批量（选目录，
-    // 文件名唯一化）。渲染层产物为完整 docx 字节，直接写盘——上游 materializeLazyDocx
-    // 的 lazy-media 管线在 MultiChat 移植中不存在（图片恒嵌入）。
-    ipcMain.handle('genoffice:merge-output', async (event, request: GenOfficeMergeOutputRequest) => {
-        try {
-            if (request?.mode === 'email') {
-                return { success: true, data: { ok: false, error: '邮件合并到电子邮件暂不支持' } }
-            }
-            const files = Array.isArray(request?.files) ? request.files : []
-            if (files.length === 0) return { success: true, data: { ok: false, error: 'nothing to write' } }
-            const writeOne = async (filePath: string, data: ArrayBuffer | Uint8Array): Promise<void> => {
-                const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer)
-                if (!looksLikeZip(bytes)) throw new Error('not a document')
-                await atomicWriteFile(filePath, bytes)
-            }
-            const owner = genofficeDialogOwner(event)
-            if (request.mode === 'single' || request.mode === 'labels') {
-                const file = files[0]
-                const name = mergeOutputFileName(String(file?.name ?? ''))
-                const options: Electron.SaveDialogOptions = {
-                    title: '另存为',
-                    defaultPath: name,
-                    filters: [{ name: 'Word 文档', extensions: ['docx'] }],
-                }
-                const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
-                if (result.canceled || !result.filePath) return { success: true, data: { ok: false, canceled: true } }
-                await writeOne(result.filePath, file.data)
-                return { success: true, data: { ok: true, path: result.filePath, count: 1 } }
-            }
-            const dirOptions: Electron.OpenDialogOptions = {
-                title: '选择输出目录',
-                properties: ['openDirectory', 'createDirectory'],
-            }
-            const dirResult = owner ? await dialog.showOpenDialog(owner, dirOptions) : await dialog.showOpenDialog(dirOptions)
-            if (dirResult.canceled || dirResult.filePaths.length === 0) return { success: true, data: { ok: false, canceled: true } }
-            const folder = dirResult.filePaths[0]
-            for (const file of files) {
-                await writeOne(mergeOutputPath(folder, String(file?.name ?? '')), file.data)
-            }
-            return { success: true, data: { ok: true, folder, count: files.length } }
-        } catch (err: unknown) {
-            const error = err instanceof Error ? err.message : String(err)
-            return { success: true, data: { ok: false, error } }
         }
     })
 

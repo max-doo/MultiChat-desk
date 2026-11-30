@@ -292,7 +292,6 @@ import { GoBackExtension } from './word-keys'
 import { NumberRefsExtension } from './number-refs'
 import type { SeqRenumber } from './field-results'
 import { TableFormulaExtension } from './table-formula'
-import { MergePreviewExtension } from './merge-preview'
 import { FormattingMarksExtension } from './formatting-marks'
 import { CheckboxToggleExtension } from './checkbox-toggle'
 import { DoubleClickWordExtension } from './dblclick-word'
@@ -8334,7 +8333,6 @@ export const editorExtensions = [
   FieldCodesExtension,
   GoBackExtension,
   TableFormulaExtension,
-  MergePreviewExtension,
   NativeTableSupport,
   // after NativeTableSupport on purpose: its border drags (column resize,
   // row height) preventDefault on their mousedown, so the chain stops before

@@ -79,7 +79,6 @@
     "autoprefixer": "^10.4.16",
     "baseline-browser-mapping": "^2.10.40",
     "commander": "^15.0.0",
-    "docx-preview": "^0.4.1",
     "electron": "^42.5.1",
     "electron-builder": "^26.15.3",
     "electron-vite": "^5.0.0",

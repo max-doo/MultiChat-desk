@@ -27,15 +27,6 @@ export interface DocsTabInfo {
   focused: boolean
 }
 
-export interface MergeDataSource {
-  path: string
-  name: string
-  fields: string[]
-  records: Record<string, string>[]
-}
-
-export type MergeOutputMode = 'single' | 'perRecord' | 'labels' | 'envelopes'
-
 export interface SavedThemeEntry {
   name: string
   xml: string

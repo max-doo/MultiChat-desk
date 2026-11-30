@@ -34,12 +34,8 @@ export interface MenuStateInput {
   hasTableOfAuthorities: boolean
   /** the document has content linked to another file (see link-fields.ts) */
   hasLinks: boolean
-  /** a mail-merge recipient list is attached */
-  hasMergeSource: boolean
   /** a Docs window stands outside the tab strip */
   windowsDetached: boolean
-  /** the document is a sheet of mail-merge labels */
-  labelSheet: boolean
   canUndo: boolean
   canRedo: boolean
   /** the last command can run again on the selection (see repeat.ts) */
@@ -154,24 +150,16 @@ const EDITS: ReadonlySet<CommandId> = new Set([
   'insert-font-symbol',
   'insert-advanced-symbol',
   'insert-page-numbers',
-  'mailings-start',
-  'mailings-select-recipients',
-  'mailings-edit-recipients',
   'insert-number',
   'sort',
   'format-text-direction',
-  'mailings-filter-recipients',
-  'mailings-find-recipient',
   'view-footnotes',
   'mark-index-entry',
   'mark-toc-entry',
   'index-automark',
   'update-index',
   'file-always-read-only',
-  'mailings-finish-merge',
   'toc-add-text',
-  'tools-envelopes',
-  'tools-labels',
   'insert-bookmark',
   'insert-caption',
   'insert-cross-reference',
@@ -209,7 +197,6 @@ const EDITS: ReadonlySet<CommandId> = new Set([
   'insert-icons',
   'insert-icon',
   'insert-horizontal-line',
-  'mailings-update-labels',
   'insert-autotext-new',
   'toa-update',
   'tools-hyphenation',
@@ -223,7 +210,6 @@ const EDITS: ReadonlySet<CommandId> = new Set([
   'paragraph-shading',
   'paragraph-borders',
   'format-borders-shading',
-  'mailings-rules',
   'font-grow',
   'font-shrink',
   'change-case',
@@ -390,16 +376,6 @@ const NOT_IN_TEXT_BOX: ReadonlySet<CommandId> = new Set([
   'table-formula',
 ])
 
-/** work on the recipient list, so Word greys them until one is attached */
-const NEEDS_MERGE_SOURCE: ReadonlySet<CommandId> = new Set([
-  'mailings-edit-recipients',
-  'mailings-filter-recipients',
-  'mailings-find-recipient',
-  'mailings-rules',
-  'mailings-preview-results',
-  'mailings-finish-merge',
-])
-
 /** hold a place in the menu and are not built yet */
 const PLANNED: ReadonlySet<CommandId> = new Set(
   ALL.filter((id) => (COMMANDS[id] as CommandDef).planned),
@@ -413,7 +389,6 @@ export type DocumentStateInput = Pick<
   | 'inTable'
   | 'inTextBox'
   | 'cellsSelected'
-  | 'labelSheet'
   | 'hasSelection'
   | 'pictureSelected'
   | 'hasNotes'
@@ -426,7 +401,6 @@ export type DocumentStateInput = Pick<
   | 'hasIndex'
   | 'hasTableOfAuthorities'
   | 'hasLinks'
-  | 'hasMergeSource'
   | 'windowsDetached'
 >
 
@@ -439,7 +413,6 @@ export function offByDocument(id: CommandId, input: DocumentStateInput): boolean
     (input.inTable && NOT_IN_TABLE.has(id)) ||
     (input.inTextBox && NOT_IN_TEXT_BOX.has(id)) ||
     (!input.cellsSelected && id === 'table-merge-cells') ||
-    (!input.labelSheet && id === 'mailings-update-labels') ||
     (input.cellsSelected && NOT_ON_CELLS.has(id)) ||
     (input.pictureSelected && NOT_ON_PICTURE.has(id)) ||
     (!input.hasSelection && NEEDS_SELECTION.has(id)) ||
@@ -453,7 +426,6 @@ export function offByDocument(id: CommandId, input: DocumentStateInput): boolean
     (!input.hasIndex && id === 'update-index') ||
     (!input.hasTableOfAuthorities && id === 'toa-update') ||
     (!input.hasLinks && id === 'edit-links') ||
-    (!input.hasMergeSource && NEEDS_MERGE_SOURCE.has(id)) ||
     (!input.windowsDetached && id === 'view-merge-windows') ||
     // in body text a formula goes in at the caret, which a selected picture is not
     (!input.inTable && input.pictureSelected && id === 'table-formula')

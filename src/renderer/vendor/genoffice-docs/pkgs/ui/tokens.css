@@ -100,7 +100,7 @@
   color-scheme: light;
 }
 
-[data-theme='dark'] {
+.app[data-theme='dark'], [data-theme='dark'] .app {
   --surface: #1e1e1e;
   --surface-subtle: #2a2a2a;
   --chrome-bg: #252525;

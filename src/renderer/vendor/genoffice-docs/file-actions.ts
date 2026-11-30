@@ -72,7 +72,38 @@ import {
   type DrawingGrid,
 } from '@genoffice/docx-engine'
 import type { Dispatch, SetStateAction } from 'react'
-import { labelTableIndex } from './mail-merge/label-sheet'
+// [multichat-adaptation] 邮件合并已删；labelTableIndex 原在 mail-merge/label-sheet.ts，
+// 此处内联其判定逻辑——settings.xml 的 w:mailMerge 标签主文档类型仍需往返保真
+const NEXT_RE = /^\s*NEXT\s*$/i
+
+const isNext = (node: PmNode): boolean =>
+  node.type === 'text' &&
+  (node.marks ?? []).some(
+    (m) => m.type === 'instrField' && NEXT_RE.test(String(m.attrs?.instr ?? '')),
+  )
+
+const hasNext = (node: PmNode): boolean => isNext(node) || (node.content ?? []).some(hasNext)
+
+/** the cells that carry labels: as wide as the first one (gutter cells and gutter rows are not) */
+function labelCells(table: PmNode): PmNode[] {
+  const cells = (table.content ?? []).flatMap((row) => row.content ?? [])
+  const width = (cell: PmNode) => (cell.attrs?.colwidth as number[] | null | undefined)?.[0] ?? null
+  const first = cells.find((cell) => Number(cell.attrs?.colspan ?? 1) === 1)
+  if (!first) return []
+  const w = width(first)
+  return cells.filter(
+    (cell) =>
+      Number(cell.attrs?.colspan ?? 1) === 1 &&
+      (w === null || width(cell) === null || Math.abs((width(cell) as number) - w) <= 2),
+  )
+}
+
+/** index of the body's label table: the first table with a NEXT field past its first label */
+function labelTableIndex(doc: PmNode): number {
+  return (doc.content ?? []).findIndex(
+    (block) => block.type === 'docTable' && labelCells(block).slice(1).some(hasNext),
+  )
+}
 import type { AiDocContent, OpenDocxResult } from './docs-shared/shared/ipc'
 import { twipsToPx } from './units'
 import {

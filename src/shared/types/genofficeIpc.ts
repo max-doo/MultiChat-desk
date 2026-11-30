@@ -127,46 +127,6 @@ export interface GenOfficeWriteExportImageResult {
     error?: string
 }
 
-// ---------- 邮件合并 ----------
-
-/** genoffice:merge-data-source 返回的数据源 */
-export interface GenOfficeMergeDataSource {
-    path: string
-    name: string
-    fields: string[]
-    records: Array<Record<string, string>>
-}
-
-export type GenOfficeMergeDataSourceResult =
-    | { ok: true; source: GenOfficeMergeDataSource }
-    | { ok: false; error: string }
-
-/** genoffice:merge-output 的输入文件（data 为 docx 字节，ArrayBuffer 经 IPC 序列化为 Buffer/Uint8Array） */
-export interface GenOfficeMergeOutputFile {
-    name: string
-    data: ArrayBuffer | Uint8Array
-}
-
-/**
- * 输出模式沿用上游命名：single（单文件合并）/ labels（标签页）/ perRecord（每记录一文件）/
- * envelopes（信封批量）。'email' 不在上游模式内，但渲染层若传入则返回明确的不支持错误。
- */
-export type GenOfficeMergeOutputMode = 'single' | 'labels' | 'perRecord' | 'envelopes' | 'email'
-
-export interface GenOfficeMergeOutputRequest {
-    mode: GenOfficeMergeOutputMode
-    files: GenOfficeMergeOutputFile[]
-}
-
-export interface GenOfficeMergeOutputResult {
-    ok: boolean
-    canceled?: boolean
-    path?: string
-    folder?: string
-    count?: number
-    error?: string
-}
-
 // ---------- 拼写支持 ----------
 
 /** genoffice:spell-languages / spell-set-languages 返回 */

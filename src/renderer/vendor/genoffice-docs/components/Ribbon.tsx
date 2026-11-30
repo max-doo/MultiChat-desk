@@ -50,6 +50,7 @@ import {
   useDismissablePopover,
   useRibbonCollapse,
   useScrollWindow,
+  RIBBON_TOGGLE_SHORTCUT,
 } from '@genoffice/ui'
 import { HIGHLIGHT_CSS } from '../editor/extensions'
 import type { CaseMode } from '../editor/case-transform'
@@ -110,8 +111,6 @@ import type { ActionCommandId } from '../docs-shared/shared/commands'
 import type { EditTarget } from '../commands/edit-target'
 import { NONE, type ListPresetPayload } from '../commands/menu-commands'
 import { clipboardOff } from '../commands/menu-state'
-import type { MergeDataSource } from '../docs-shared/shared/ipc'
-import type { MergeRange } from '../mail-merge/range'
 import { pxToTwips, twipsToPx } from '../units'
 import { LengthInput } from './LengthInput'
 import {
@@ -140,7 +139,6 @@ import {
   DrawTab,
   InsertTab,
   LayoutTab,
-  MailingsTab,
   ReferencesTab,
   ReviewTab,
   ViewTab,
@@ -239,8 +237,6 @@ interface RibbonProps {
   onRibbonCollapsed?: (collapsed: boolean) => void
   /** the document asks to be opened read-only (Review > Always Open Read-Only shows pressed) */
   readOnlyRecommended?: boolean
-  /** Mailings > Preview Results is on (its button shows pressed) */
-  mergePreview?: boolean
   /** a Docs window stands outside the tab strip: Merge All Windows has one to bring back */
   windowsDetached?: boolean
   /** Quick-access area on the tab row's left (save/undo-redo/autosave), matching the WPS/Office QAT */
@@ -350,13 +346,6 @@ interface RibbonProps {
   trackChangesForced: boolean
   /** any protection is configured (highlights the Protect Document button) */
   protectActive: boolean
-  /** Mailings: the data source the user picked, null when there is none yet */
-  mergeSource: MergeDataSource | null
-  /** Mailings: the record the preview shows */
-  mergeRecordIndex: number
-  onMergeRecordIndex: (index: number | ((index: number) => number)) => void
-  mergeRange: MergeRange
-  onMergeRange: (range: MergeRange) => void
   viewMode: ViewMode
   readMode: boolean
   onReadMode: (v: boolean) => void
@@ -377,7 +366,7 @@ const IN_TAB = new URLSearchParams(window.location.search).get('mode') === 'tab'
 
 const TABS = (
   IS_MAC
-    ? ['home', 'insert', 'draw', 'design', 'layout', 'references', 'mailings', 'review', 'view']
+    ? ['home', 'insert', 'draw', 'design', 'layout', 'references', 'review', 'view']
     : [
         'file',
         'home',
@@ -386,7 +375,6 @@ const TABS = (
         'design',
         'layout',
         'references',
-        'mailings',
         'review',
         'view',
       ]
@@ -582,7 +570,6 @@ const TAB_LABEL_KEYS: Record<string, StringKey> = {
   design: 'ribbonTabDesign',
   layout: 'ribbonTabLayout',
   references: 'ribbonTabReferences',
-  mailings: 'ribbonTabMailings',
   review: 'ribbonTabReview',
   view: 'ribbonTabView',
   zotero: 'zoteroGroup',
@@ -603,12 +590,6 @@ export const clampPictureTwips = (twips: number) =>
 export type DocMode = 'editing' | 'reviewing' | 'viewing'
 export const docModeOf = (readMode: boolean, trackChanges: boolean): DocMode =>
   readMode ? 'viewing' : trackChanges ? 'reviewing' : 'editing'
-
-const DOC_MODE_KEYS = {
-  editing: 'ribbonModeEditing',
-  reviewing: 'ribbonModeReviewing',
-  viewing: 'ribbonModeViewing',
-} as const
 
 /** swallows every command when the document is read-only (protected / read mode) */
 const NOOP_CHAIN = new Proxy(
@@ -699,11 +680,6 @@ function RibbonInner({
   darkPage,
   tabRequest,
   header,
-  mergeSource,
-  mergeRecordIndex,
-  onMergeRecordIndex,
-  mergeRange,
-  onMergeRange,
   footer,
   hfEditing,
   showRuler,
@@ -840,19 +816,6 @@ function RibbonInner({
   const canEdit = hasDoc && fs.editable
   const stylesPane = useRibbonCommand('styles-pane')
   const runCommand = useRunCommand()
-  const docMode = docModeOf(readMode, trackChanges)
-  const applyDocMode = (m: DocMode) => {
-    if (m === 'viewing') {
-      onReadMode(true)
-      return
-    }
-    if (readMode) onReadMode(false)
-    if (m === 'reviewing') {
-      if (!trackChanges) onTrackChanges(true)
-    } else if (trackChanges && !trackChangesForced) {
-      onTrackChanges(false)
-    }
-  }
   const chain = () => (canEdit ? ed.chain().focus() : NOOP_CHAIN)
   const inTable = fs.inTable
 
@@ -1898,6 +1861,10 @@ function RibbonInner({
         className={`ribbon-tabs ${IN_TAB ? '' : IS_MAC ? 'ribbon-tabs-mac' : 'ribbon-tabs-win'}`}
         onDoubleClick={collapse.onTabsDoubleClick}
       >
+        {/* [multichat-adaptation] 滚动条带/固定区分区：宿主编辑器面板可任意窄，
+            右侧控件（批注簇/宿主 pills/折叠按钮）必须始终可达——它们钉在滚动区外，
+            溢出时只有 tab 区横向滚动。 */}
+        <div className="ribbon-tabs-strip">
         {!IS_MAC && (
           <div className="file-tab-wrap">
             <button
@@ -2004,7 +1971,8 @@ function RibbonInner({
               {t(TAB_LABEL_KEYS[hfTab])}
             </button>
           ))}
-        <span className="ribbon-tabs-spacer" />
+          <span className="ribbon-tabs-spacer" />
+        </div>
         <div className="ribbon-mode-cluster">
           <div className="ribbon-mode-split">
             <button
@@ -2050,44 +2018,39 @@ function RibbonInner({
               )}
             </div>
           </div>
-          <div className="mode-menu-wrap">
-            <button
-              type="button"
-              className={`ribbon-mode-btn ${dropdown === 'docMode' ? 'open' : ''}`}
-              disabled={!hasDoc}
-              onClick={() => setDropdown((v) => (v === 'docMode' ? null : 'docMode'))}
-            >
-              <span className="ribbon-mode-text">{t(DOC_MODE_KEYS[docMode])}</span>
-              <span className="ribbon-mode-caret">▾</span>
-            </button>
-            {dropdown === 'docMode' && (
-              <div data-rb-panel="" className="file-menu mode-menu">
-                {(['editing', 'reviewing', 'viewing'] as const).map((m) => (
-                  <button
-                    key={m}
-                    // Editing needs the recorder off (impossible under forced track changes);
-                    // Reviewing records changes, so it needs an editable document
-                    disabled={
-                      m === 'editing'
-                        ? !fs.editable || trackChangesForced
-                        : m === 'reviewing'
-                          ? !fs.editable
-                          : false
-                    }
-                    onClick={() => {
-                      setDropdown(null)
-                      applyDocMode(m)
-                    }}
-                  >
-                    <span className="mode-menu-check">{docMode === m ? '✓' : ''}</span>
-                    {t(DOC_MODE_KEYS[m])}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
+        {/* [multichat-adaptation] 右侧固定区：批注簇/宿主 pills/折叠按钮钉在滚动条带外 */}
         {trailingActions}
+        {/* [multichat-adaptation] Word 式折叠按钮：常驻标签行右端，折叠/展开双向可见。
+            内置 RibbonCollapseButton 只在展开态出现且锚定 band 角落，标签行布局下不可达。 */}
+        <button
+          type="button"
+          className="ribbon-collapse-btn ribbon-collapse-tabrow"
+          data-tip={`${collapse.collapsed ? t('ribbonExpand') : t('ribbonCollapse')} (${RIBBON_TOGGLE_SHORTCUT})`}
+          aria-label={collapse.collapsed ? t('ribbonExpand') : t('ribbonCollapse')}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={collapse.toggle}
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            {collapse.collapsed ? (
+              <path
+                d="M2.5 4.5 6 8l3.5-3.5"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : (
+              <path
+                d="M2.5 7.5 6 4l3.5 3.5"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+          </svg>
+        </button>
       </div>
 
       <div className="ribbon-body" data-ribbon-body="" ref={bodyRef}>
@@ -3028,34 +2991,6 @@ function RibbonInner({
           </div>
         ) : tab === 'home' ? (
           <>
-            <div className="ribbon-group" data-tight="1000">
-              <div className="ribbon-group-items">
-                <div className="rb-split-wrap">
-                  <button
-                    className={`rb-big${dropdown === 'convert' ? ' active' : ''}`}
-                    disabled={!hasDoc}
-                    data-tip={t('ribbonConvertTip')}
-                    aria-expanded={dropdown === 'convert'}
-                    onClick={() => setDropdown((v) => (v === 'convert' ? null : 'convert'))}
-                  >
-                    <span className="rb-big-icon">
-                      <IconConvert size={22} />
-                      <IconCaret />
-                    </span>
-                    <span>{t('ribbonConvert')}</span>
-                  </button>
-                  {dropdown === 'convert' && (
-                    <div data-rb-panel="" className="spacing-menu paste-menu" role="menu">
-                      {convertItems}
-                    </div>
-                  )}
-                </div>
-              </div>
-              <div className="ribbon-group-label">{t('ribbonConvert')}</div>
-            </div>
-
-            <div className="ribbon-sep" />
-
             {/* ---- Clipboard ---- */}
             <div className="ribbon-group" data-tight="1001">
               <div className="ribbon-group-items">
@@ -3980,17 +3915,6 @@ function RibbonInner({
             setDropdown={setDropdown}
             zoteroNoteFields={zoteroNoteFields}
           />
-        ) : tab === 'mailings' ? (
-          <MailingsTab
-            hasDoc={canEdit}
-            dropdown={dropdown}
-            setDropdown={setDropdown}
-            source={mergeSource}
-            recordIndex={mergeRecordIndex}
-            onRecordIndex={onMergeRecordIndex}
-            range={mergeRange}
-            onRange={onMergeRange}
-          />
         ) : tab === 'review' ? (
           <ReviewTab
             editor={editor}
@@ -4044,14 +3968,11 @@ function RibbonWithCommands(props: RibbonProps) {
     showMarks,
     showStylesPane,
     readOnlyRecommended,
-    mergePreview,
     commentCount,
-    mergeSource,
     windowsDetached,
     onCommand,
   } = props
   const hasComments = commentCount > 0
-  const hasMergeSource = !!mergeSource
   const source = useMemo<RibbonCommandSource>(
     () => ({
       hasDoc,
@@ -4060,9 +3981,7 @@ function RibbonWithCommands(props: RibbonProps) {
         showMarks,
         showStylesPane: !!showStylesPane,
         readOnlyRecommended: !!readOnlyRecommended,
-        mergePreview: !!mergePreview,
         hasComments,
-        hasMergeSource,
         windowsDetached: !!windowsDetached,
       },
       run: onCommand,
@@ -4073,9 +3992,7 @@ function RibbonWithCommands(props: RibbonProps) {
       showMarks,
       showStylesPane,
       readOnlyRecommended,
-      mergePreview,
-      hasComments,
-      hasMergeSource,
+        hasComments,
       windowsDetached,
       onCommand,
     ],

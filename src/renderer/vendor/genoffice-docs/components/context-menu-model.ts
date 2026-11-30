@@ -14,6 +14,10 @@ export interface CtxEntry {
   disabled?: boolean
   strong?: boolean
   children?: CtxEntry[]
+  // [multichat-adaptation] 宿主注入条目的直接回调（command 表之外的宿主动作，如选区发 AI）
+  onRun?: () => void
+  // [multichat-adaptation] AI 类条目加闪烁徽章（沿用 vendor copilot-badge 视觉语言）
+  sparkle?: boolean
 }
 export type CtxRow = CtxEntry | 'sep'
 

@@ -1,4 +1,3 @@
-import { hasLabelSheet } from '../mail-merge/label-sheet'
 import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
@@ -36,8 +35,6 @@ export interface RibbonFormatState {
   editable: boolean
   inTable: boolean
   canMergeCells: boolean
-  /** the body holds a mail-merge label table (Update Labels has something to update) */
-  labelSheet: boolean
   canSplitCell: boolean
   canSplitTable: boolean
   /** something is selected where the caret is: text, cells or an object */
@@ -141,7 +138,6 @@ export const EMPTY_FORMAT_STATE: RibbonFormatState = {
   editable: false,
   inTable: false,
   canMergeCells: false,
-  labelSheet: false,
   canSplitCell: false,
   canSplitTable: false,
   hasSelection: false,
@@ -215,8 +211,6 @@ export const EMPTY_FORMAT_STATE: RibbonFormatState = {
 }
 
 const NO_BLOCKS: Block[] = []
-
-const labelSheetOf = cachedByDoc(hasLabelSheet)
 
 // stops at the first character instead of building the whole document's text
 const docEmptyOf = cachedByDoc((doc: PmNode) => {
@@ -401,7 +395,6 @@ export function computeFormatState(
     editable: editor.isEditable,
     inTable,
     canMergeCells: inTable && !!mergeCells(tableState),
-    labelSheet: labelSheetOf(editor.state.doc),
     canSplitCell: inTable && !!splitCell(tableState),
     canSplitTable,
     hasSelection: !ed.state.selection.empty,

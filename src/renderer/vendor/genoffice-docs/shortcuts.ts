@@ -577,7 +577,6 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   word('field-page', 'insert-field', 'insert', 'ribbonFieldPage', '⌃⇧P', 'PAGE'),
   word('field-chars', 'field-insert-chars', 'insert', 'appScFieldChars', '⌘F9'),
   word('hf-link-previous', 'hf-link-previous', 'insert', 'ribbonHfLinkPrev', '⌃⇧R'),
-  word('merge-field', 'insert-merge-field', 'insert', 'ribbonMailingsInsertField', '⌃⇧F'),
   word('mark-toc-entry', 'mark-toc-entry', 'insert', 'appScMarkTocEntry', '⌥⇧⌘O'),
   // the keypad's Enter; the main block's is the page break above
   word('section-break', 'insert-section-break', 'insert', 'appScSectionBreak', '⌘⌤', 'nextPage'),
@@ -661,8 +660,6 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   word('field-unlink', 'field-unlink', 'review', 'appScUnlinkFields', '⇧⌘F9 / ⌘6'),
   word('field-next', 'field-go', 'review', 'appScNextField', 'F11', 'next'),
   word('field-prev', 'field-go', 'review', 'appScPrevField', '⇧F11', 'prev'),
-  word('edit-recipients', 'mailings-edit-recipients', 'review', 'ribbonEditRecipientList', '⌃⇧E'),
-  word('finish-merge', 'mailings-finish-merge', 'review', 'ribbonFinishMerge', '⌃⇧N'),
 
   // ---- View ----
   { id: 'zoom-in', cmd: 'zoom-in', group: 'view', labelKey: 'ribbonZoomIn', keys: '⌘=' },

@@ -71,25 +71,6 @@ const RIBBON_CONTROLS = {
   'toa-mark-citation': { tip: 'ribbonMarkCitation', caption: 'ribbonMarkCitation' },
   'toa-insert': { tip: 'ribbonInsertToa', caption: 'ribbonInsertToa' },
   'toa-update': { tip: 'ribbonTocUpdate', caption: 'ribbonTocUpdate' },
-  'tools-envelopes': { tip: 'ribbonEnvelopes', caption: 'ribbonEnvelopes' },
-  'tools-labels': { tip: 'ribbonLabels', caption: 'ribbonLabels' },
-  'mailings-select-recipients': {
-    tip: 'ribbonSelectRecipients',
-    caption: 'ribbonSelectRecipients',
-  },
-  'mailings-edit-recipients': {
-    tip: 'ribbonEditRecipientList',
-    caption: 'ribbonEditRecipientList',
-  },
-  'mailings-filter-recipients': {
-    tip: 'ribbonFilterRecipients',
-    caption: 'ribbonFilterRecipients',
-  },
-  'mailings-rules': { tip: 'ribbonRules', caption: 'ribbonRules' },
-  'mailings-update-labels': { tip: 'ribbonUpdateLabels', caption: 'ribbonUpdateLabels' },
-  'mailings-preview-results': { tip: 'ribbonPreviewResults', caption: 'ribbonPreviewResults' },
-  'mailings-find-recipient': { tip: 'ribbonFindRecipient', caption: 'ribbonFindRecipient' },
-  'mailings-finish-merge': { tip: 'ribbonFinishMerge', caption: 'ribbonFinishMerge' },
   bullets: { tip: 'ribbonBullets' },
   numbering: { tip: 'ribbonNumbering' },
   'direction-ltr': { tip: 'ribbonDirLtrTip' },
@@ -114,9 +95,7 @@ export interface RibbonViewState {
   showMarks: boolean
   showStylesPane: boolean
   readOnlyRecommended: boolean
-  mergePreview: boolean
   hasComments: boolean
-  hasMergeSource: boolean
   windowsDetached: boolean
 }
 
@@ -132,8 +111,6 @@ export function ribbonCommandPressed(
       return view.showStylesPane
     case 'file-always-read-only':
       return view.readOnlyRecommended
-    case 'mailings-preview-results':
-      return view.mergePreview
     case 'character-shading':
       return format.charShading
     case 'character-border':

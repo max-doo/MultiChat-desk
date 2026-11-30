@@ -51,9 +51,6 @@ import type { OfficeEditOpenResult, OfficeEditWriteInput, OfficeEditWriteResult 
 import type {
   GenOfficeExportImagesTarget,
   GenOfficeExportResult,
-  GenOfficeMergeDataSourceResult,
-  GenOfficeMergeOutputRequest,
-  GenOfficeMergeOutputResult,
   GenOfficeOrganizerOpenResult,
   GenOfficeOrganizerSaveResult,
   GenOfficePdfInternalLink,
@@ -1078,11 +1075,7 @@ const api = {
     ipcRenderer.invoke('genoffice:read-file-bytes', path),
   genofficeSaveImageAs: (src: string): Promise<{ success: boolean; data?: GenOfficeSaveFileResult; error?: string }> =>
     ipcRenderer.invoke('genoffice:save-image-as', src),
-  genofficeMergeDataSource: (): Promise<{ success: boolean; data?: GenOfficeMergeDataSourceResult | null; error?: string }> =>
-    ipcRenderer.invoke('genoffice:merge-data-source'),
-  genofficeMergeOutput: (request: GenOfficeMergeOutputRequest): Promise<{ success: boolean; data?: GenOfficeMergeOutputResult; error?: string }> =>
-    ipcRenderer.invoke('genoffice:merge-output', request),
-  genofficeSpellIgnore: (word: string): Promise<{ success: boolean; data?: boolean; error?: string }> =>
+      genofficeSpellIgnore: (word: string): Promise<{ success: boolean; data?: boolean; error?: string }> =>
     ipcRenderer.invoke('genoffice:spell-ignore', word),
   genofficeSpellResetIgnored: (): Promise<{ success: boolean; data?: boolean; error?: string }> =>
     ipcRenderer.invoke('genoffice:spell-reset-ignored'),

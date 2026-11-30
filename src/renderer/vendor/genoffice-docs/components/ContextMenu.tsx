@@ -105,6 +105,9 @@ interface EditorContextMenuProps {
   } | null
   /** comment thread under the pointer (Word: Reply / Delete / Resolve stay listed, greyed off a comment) */
   comment?: CommentTarget | null
+  // [multichat-adaptation] 宿主注入的附加条目区（如选区发 AI），渲染在剪贴板段之后；
+  // 宿主自行决定内容与置灰，传 undefined/空数组即完全不渲染
+  extraRows?: CtxRow[]
 }
 
 const MENU_WIDTH = 240
@@ -174,6 +177,7 @@ export function EditorContextMenu({
   onRespell,
   revisions,
   comment,
+  extraRows,
 }: EditorContextMenuProps) {
   const { t, lang } = useI18n()
   const ref = useRef<HTMLDivElement>(null)
@@ -409,12 +413,23 @@ export function EditorContextMenu({
       data-ctx={row.id}
       disabled={row.disabled}
       onMouseEnter={submenuKey === undefined ? undefined : () => setSubmenu(submenuKey)}
-      onClick={row.command ? run(() => onCommand(row.command!, row.payload)) : undefined}
+      onClick={
+        row.onRun
+          ? run(row.onRun)
+          : row.command
+            ? run(() => onCommand(row.command!, row.payload))
+            : undefined
+      }
     >
       <span className="ctx-label">
         {row.label ?? (row.labelKey ? t(row.labelKey) : '')}
         {row.ellipsis ? '…' : ''}
       </span>
+      {row.sparkle && (
+        <span className="ctx-ai-mark">
+          <IconSparkle size={12} />
+        </span>
+      )}
       {submenuKey && <span className="ctx-arrow">›</span>}
     </button>
   )
@@ -666,6 +681,13 @@ export function EditorContextMenu({
           disabled: !canEdit,
           onClick: run(() => onCommand('edit-paste-special')),
         })}
+      {/* [multichat-adaptation] 宿主附加条目区（选区发 AI 等），图片专属菜单不适用 */}
+      {!onPicture && extraRows && extraRows.length > 0 && (
+        <>
+          <div className="ctx-sep" />
+          {rows(extraRows)}
+        </>
+      )}
       {!onPicture && headingFold && (
         <>
           <div className="ctx-sep" />

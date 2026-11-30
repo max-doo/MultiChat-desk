@@ -1,4 +1,3 @@
-import { updateLabels } from '../mail-merge/label-sheet'
 import { insertHorizontalLine } from '../editor/horizontal-line'
 import type { Editor } from '@tiptap/core'
 import { clampDropCapLines, setDropCapFont } from '../editor/drop-cap'
@@ -22,7 +21,6 @@ import type { Command } from '@tiptap/pm/state'
 import { deleteRow, deleteTable, mergeCells } from '@tiptap/pm/tables'
 import { NONE, type ActionCommandId } from '../docs-shared/shared/commands'
 import { PARAGRAPH_SPACINGS } from './paragraph-spacing'
-import type { MergeOutputMode } from '../docs-shared/shared/ipc'
 import type {
   Block,
   CitationStyleId,
@@ -60,7 +58,6 @@ import {
 } from '../components/ribbon-tabs'
 import { paraAttrsOf } from '../components/ribbon-format-state'
 import { CHART_TYPES, type ChartType } from '../components/chart-types'
-import { MERGE_RULES, PLAIN_RULES, ruleNeedsList, type MergeRule } from '../mail-merge/rules'
 import type { ListDialogKind } from '../components/ListDialogs'
 import { marginsFitPage, type PageMargins } from '../components/MarginDialog'
 import { GRID_TYPES, MIN_LINE_PITCH_TWIPS, gutterMoved } from '../components/DocumentDialog'
@@ -253,18 +250,10 @@ export interface CommandHost {
   applyHeadingLevel(level: 0 | 1 | 2 | 3): void
   /** Word's Spelling dialog */
   checkSpelling(): void
-  /** opens the file dialog for the mail merge recipient list */
-  pickMergeDataSource(): void
-  /** the merge fields show the current recipient's values, or their names again */
-  toggleMergePreview(): void
   /** the document has a file of its own, which Rename and Move act on */
   onDisk: boolean
   /** asks for a folder and moves the document's file there */
   moveFile(): void
-  /** asks for the condition of a Skip Record If or If…Then…Else rule */
-  openRuleDialog(rule: MergeRule): void
-  /** a recipient list has been picked */
-  hasMergeSource: boolean
   /** flips whether the document asks to be opened read-only */
   toggleReadOnlyRecommended(): void
   openDialog(
@@ -304,9 +293,6 @@ export interface CommandHost {
       | 'saveStyleSet'
       | 'reduceFileSize'
       | 'sizePosition'
-      | 'recipients'
-      | 'filterRecipients'
-      | 'findRecipient'
       | 'properties'
       | 'field'
       | 'font'
@@ -339,8 +325,6 @@ export interface CommandHost {
   nextMisspelling(): void
   /** Copy Text's question in the status bar for as long as the mode is on; null takes it away */
   copyTextPrompt(kind: 'to' | 'from' | null): void
-  /** the Mailings tab with the list of merge fields open; nothing without a recipient list */
-  showMergeFields(): void
   /** asks for a concordance file and marks its entries as index entries */
   autoMarkIndex(): void
   /**
@@ -375,10 +359,6 @@ export interface CommandHost {
   /** the last pagination pass, which page and section moves read; null before the first one */
   pageLayout(): PageLayout | null
   showLayoutTab(): void
-  /** the mail merge panel, on the kind of output asked for */
-  openMailMerge(mode: MergeOutputMode): void
-  /** the file says it is a labels main document (settings.xml w:mailMerge) */
-  labelMainDocument: boolean
   /** a new table brings up its Table Design tab, as in Word */
   showTableDesignTab(): void
   /** adds a table style to the document's styles, written out by the next save */
@@ -1122,15 +1102,6 @@ const chartOf =
     if (host.editor && host.hasDoc) host.openChartDialog(type)
   }
 
-/** the recipient dialogs work on a list: without one, the list is asked for first */
-const recipients =
-  (dialog: 'recipients' | 'filterRecipients' | 'findRecipient'): Handler =>
-  (host) => {
-    if (!host.hasDoc) return
-    if (host.hasMergeSource) host.openDialog(dialog)
-    else host.pickMergeDataSource()
-  }
-
 const VIEW_MODES: readonly ViewMode[] = ['print', 'web', 'outline', 'draft', 'story']
 
 /** Print Layout also leaves Read Mode; the other layouts toggle against Print Layout */
@@ -1696,9 +1667,6 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'hf-link-previous': (host) => {
     if (formatTarget(host)) host.headerFooterAction({ type: 'toggleLinkToPrevious' })
   },
-  'insert-merge-field': (host) => {
-    if (formatTarget(host)) host.showMergeFields()
-  },
   'mark-toc-entry': inserting((_, __, host) => host.openMarkTocEntry()),
   'spell-next': (host) => {
     if (bodyTarget(host)) host.nextMisspelling()
@@ -1842,17 +1810,6 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     if (host.hasDoc) host.openDialog('fontSubstitution')
   },
   // payload: the rule; a rule with no argument goes in at once, a condition needs a list's fields
-  'mailings-update-labels': (host) => {
-    if (host.editor && host.hasDoc && host.editor.isEditable) updateLabels(host.editor)
-  },
-  'mailings-rules': inserting((_, rule, host) => {
-    const plain = Object.entries(PLAIN_RULES).find(([name]) => name === rule)?.[1]
-    if (plain) return host.insertField(plain)
-    const asked = MERGE_RULES.find((r) => r === rule)
-    if (!asked) return
-    if (host.hasMergeSource || !ruleNeedsList(asked)) host.openRuleDialog(asked)
-    else host.pickMergeDataSource()
-  }),
   'font-grow': (host) => {
     if (formatTarget(host)) host.stepFontSize(1)
   },
@@ -2084,18 +2041,6 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     if (host.hasDoc) host.openDialog('paragraph')
   },
   'page-setup': (host) => host.showLayoutTab(),
-  'mailings-select-recipients': (host) => {
-    if (host.hasDoc) host.pickMergeDataSource()
-  },
-  'mailings-edit-recipients': recipients('recipients'),
-  // with no list yet there is nothing to preview: ask for one, as the other list commands do
-  'mailings-preview-results': (host) => {
-    if (!host.hasDoc) return
-    if (host.hasMergeSource) host.toggleMergePreview()
-    else host.pickMergeDataSource()
-  },
-  'mailings-filter-recipients': recipients('filterRecipients'),
-  'mailings-find-recipient': recipients('findRecipient'),
   'file-rename': (host) => {
     if (host.hasDoc && host.onDisk) host.openDialog('rename')
   },
@@ -2131,10 +2076,6 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'file-always-read-only': (host) => {
     if (host.hasDoc) host.toggleReadOnlyRecommended()
   },
-  // the merge panel on one document of every record, Word's Edit Individual Documents
-  'mailings-finish-merge': (host) => {
-    if (host.hasDoc) host.openMailMerge(host.labelMainDocument ? 'labels' : 'single')
-  },
   // payload: where the check starts (the word a right-click asked about); else the caret
   'tools-spelling': (host, payload) => {
     if (!host.hasDoc) return
@@ -2152,15 +2093,6 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     const level = Number(payload)
     if (bodyTarget(host) && (level === 0 || level === 1 || level === 2 || level === 3))
       host.applyHeadingLevel(level)
-  },
-  'mailings-start': (host) => {
-    if (host.hasDoc) host.openMailMerge(host.labelMainDocument ? 'labels' : 'perRecord')
-  },
-  'tools-envelopes': (host) => {
-    if (host.hasDoc) host.openMailMerge('envelopes')
-  },
-  'tools-labels': (host) => {
-    if (host.hasDoc) host.openMailMerge('labels')
   },
   'tools-language': (host) => {
     const target = formatTarget(host)
