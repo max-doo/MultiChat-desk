@@ -2,6 +2,33 @@
 
 ## 2026-12-01
 
+### 06:22 | Codex
+
+- done: 修复 webview 加载遮罩误触发：子帧 iframe 加载会触发 did-start-loading 导致遮罩无征兆出现/卡死不消，30s 超时还会 stop 健康页面。改用 isLoadingMainFrame 过滤子帧噪声、计时器启动点迁移到代码控制的导航入口（loadURL 不发 did-start-loading）、加载反馈分两级（首屏 dom-ready 前保留居中转圈，之后降级为不拦截点击的悬浮 pill）
+- modified:
+  - `src/renderer/src/hooks/useWebviewLifecycle.ts`
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+- lesson(promoted): Electron webview 的 did-start-loading/did-stop-loading 是帧树级信号（浏览器转圈语义）：动态注入的 iframe 也会触发，且挂起子帧会让 did-stop-loading 永不到来；程序化 loadURL() 则完全不发出 did-start-loading。用加载事件驱动 UI 状态时必须以 isLoadingMainFrame() 过滤并在导航入口主动武装计时器。探针实证：慢速 iframe 注入后 did-start-loading 触发时 isLoadingMainFrame=false
+
+### 06:04 | Codex
+
+- done: Browser-use spike 复审补充：隐藏窗口动作/截图验证闭环、证据按 target 分文件落盘、按独立评审报告修订设计文档
+- decision: browser-use 窗口池独立于 SessionManager 池（避免任意导航踩掉 AI 平台会话）；权限骨架与动作内核合并为 M2 先于写动作落地
+- added:
+  - `scripts/spike-browser-use/probe-hidden-window.mjs`
+- modified:
+  - `docs/agent/browser-use-design.md`
+  - `scripts/spike-browser-use/extract-test.mjs`
+- lesson: 隐藏 BrowserWindow 的 Input 注入/截图/focus 全部可用且渲染完整桌面布局（visibilityState=hidden 不影响）；评审指出的 479x352 视口实为前台 webview pane 尺寸，归属分辨要先看 visibilityState+outerWidth
+
+### 06:01 | Codex
+
+- done: 知识库侧边栏 redesign 高保真交互原型：槽位与类型解耦（网页AI/Agent/浏览器/思维导图四类型保活切换、顶栏单一总开关、分栏 picker、双槽内部 splitter、自动入口路由四规则、允许类型重复含双导图），CDP 驱动 21/21 断言通过 + 14 张场景截图视觉验收
+- added:
+  - `docs/prototypes/kb-sidebar-redesign.html; docs/prototypes/kb-sidebar/capture.cjs; docs/prototypes/kb-sidebar/kb-*.png; docs/prototypes/kb-sidebar/report.json`
+- lesson(promoted): 原型内 JS 用 apply_patch 写入时极易把补丁行首 + 残留进代码：map 回调内 '+ return' 会变成 unary-plus 语句报 Unexpected token return，且真值错误（双 + 前缀会把字符串转 NaN）无声混入——写完必须用 node --check 抽取验证；导图画布类原型 HTML 节点与 SVG 边共用坐标系时，要用固定尺寸虚拟舞台 + CSS transform 整体缩放，只缩放 SVG 不缩放 HTML 节点会在窄容器错位
+
 ### 05:54 | Codex
 
 - done: 工作台 Markdown 编辑器远程图片一键保存：workbench:save-image 扩展 sourceUrl 主进程拉图落 assets，图片悬停工具条与右键菜单新增『保存到本地资产』，成功后把图片块引用改写为本地相对路径

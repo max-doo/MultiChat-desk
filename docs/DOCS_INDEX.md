@@ -58,6 +58,7 @@ docs/
 - [agent/agent-shell-encoding-design.md](agent/agent-shell-encoding-design.md) — Shell 编码处理
 - [agent/command-safety-ast-plan.md](agent/command-safety-ast-plan.md) — 命令安全 AST 化判定
 - [agent/web-ai-mode-design.md](agent/web-ai-mode-design.md) — Web AI 模式设计
+- [agent/browser-use-design.md](agent/browser-use-design.md) — Agent 浏览器操作（browser use）设计
 - [agent/task-split-web-backend-design.md](agent/task-split-web-backend-design.md) — 任务拆解改走后台 Web AI
 - [agent/pi-agent-ecosystem-research.md](agent/pi-agent-ecosystem-research.md) — π 系 Agent 生态调研
 
