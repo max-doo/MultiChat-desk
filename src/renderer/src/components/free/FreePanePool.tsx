@@ -6,7 +6,7 @@
 //   Zen 最大化时锁死滚动并以视口尺寸铺满。
 // - 拖拽遮罩：dragState 激活时挂全屏透明捕获遮罩，配合 body[data-free-pane-dragging]
 //   的 webview pointer-events 压制（见 useFreePaneDrag）。
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   computeLayoutRects,
   countPanes,
@@ -24,6 +24,27 @@ const STAGE_BLEED_X = 12
 const STAGE_BLEED_TOP = 12
 const STAGE_BLEED_BOTTOM = 8
 
+// 退休面板角位堆放样式：4 个角位的几何是静态常量（index % 4 取值），
+// 模块级复用保证引用稳定——FreePaneHost 的 memo 依赖 rectStyle 引用相等才生效。
+const RETIRED_RECT_STYLES: CSSProperties[] = [0, 1, 2, 3].map((corner) => ({
+  left: corner % 2 === 0 ? 0 : undefined,
+  right: corner % 2 === 1 ? 0 : undefined,
+  top: corner < 2 ? 0 : undefined,
+  bottom: corner >= 2 ? 0 : undefined,
+  width: 320,
+  height: 240,
+  opacity: 0.02,
+  pointerEvents: 'none'
+}))
+
+interface PaneRectStyleKey {
+  x: number
+  y: number
+  w: number
+  h: number
+  maximized: boolean
+}
+
 function FreePanePoolInner(): JSX.Element | null {
   const layout = useFreeWorkbenchStore((s) => s.layout)
   const panes = useFreeWorkbenchStore((s) => s.panes)
@@ -34,6 +55,14 @@ function FreePanePoolInner(): JSX.Element | null {
 
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 })
   const stageElRef = useRef<HTMLDivElement | null>(null)
+  // rectStyle 引用稳定缓存：FreePaneHost 是 memo 组件，但池内每次 render 都新建
+  // 几何对象字面量会击穿浅比较（panes 引用随 agent 草稿/标签回流高频变化）。
+  // 按「矩形数值 + 最大化态」缓存：几何未变的面板在任意 store 提交间复用同一对象。
+  // 注意：hook 必须位于下方 `if (!layout) return null` 提前返回之前（layout 经 IPC
+  // 异步恢复，首帧必为 null—— hook 置后会导致第二次渲染多调 hook 直接崩溃）。
+  const rectStyleCacheRef = useRef(
+    new Map<string, { key: PaneRectStyleKey; style: CSSProperties }>()
+  )
 
   // 舞台尺寸测量：弃用 ResizeObserver，改用「回调 ref + window resize + 轻量轮询」三通道。
   // 原因有二，均为实证而非推测——
@@ -154,6 +183,39 @@ function FreePanePoolInner(): JSX.Element | null {
     ])
   ].sort()
 
+  // 离场面板条目随渲染修剪（live+退休池之外的 paneId 不再保留缓存）
+  {
+    const cache = rectStyleCacheRef.current
+    const aliveKeys = new Set(unifiedKeys)
+    for (const key of cache.keys()) {
+      if (!aliveKeys.has(key)) cache.delete(key)
+    }
+  }
+  const stableRectStyle = (
+    paneId: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    maximized: boolean
+  ): CSSProperties => {
+    const cache = rectStyleCacheRef.current
+    const hit = cache.get(paneId)
+    if (
+      hit &&
+      hit.key.x === x &&
+      hit.key.y === y &&
+      hit.key.w === w &&
+      hit.key.h === h &&
+      hit.key.maximized === maximized
+    ) {
+      return hit.style
+    }
+    const style: CSSProperties = { left: x, top: y, width: w, height: h }
+    cache.set(paneId, { key: { x, y, w, h, maximized }, style })
+    return style
+  }
+
   return (
     <div
       ref={stageRef}
@@ -181,16 +243,7 @@ function FreePanePoolInner(): JSX.Element | null {
                 <FreePaneHost
                   key={paneId}
                   pane={retiredEntry.pane}
-                  rectStyle={{
-                    left: corner % 2 === 0 ? 0 : undefined,
-                    right: corner % 2 === 1 ? 0 : undefined,
-                    top: corner < 2 ? 0 : undefined,
-                    bottom: corner >= 2 ? 0 : undefined,
-                    width: 320,
-                    height: 240,
-                    opacity: 0.02,
-                    pointerEvents: 'none'
-                  }}
+                  rectStyle={RETIRED_RECT_STYLES[corner]}
                   canClose={false}
                   zIndex={0}
                   suppressTransition={true}
@@ -200,13 +253,15 @@ function FreePanePoolInner(): JSX.Element | null {
             if (!rect) return null
             const isMaximized = maximizedPaneId === rect.paneId
             const style = isMaximized
-              ? {
-                  left: STAGE_BLEED_X,
-                  top: STAGE_BLEED_TOP,
-                  width: geometry.innerW,
-                  height: geometry.innerH
-                }
-              : { left: rect.x, top: rect.y, width: rect.w, height: rect.h }
+              ? stableRectStyle(
+                  paneId,
+                  STAGE_BLEED_X,
+                  STAGE_BLEED_TOP,
+                  geometry.innerW,
+                  geometry.innerH,
+                  true
+                )
+              : stableRectStyle(paneId, rect.x, rect.y, rect.w, rect.h, false)
             return (
               <FreePaneHost
                 key={pane.id}

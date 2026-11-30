@@ -216,6 +216,31 @@ function FreeAgentPaneBody({
   useEffect(() => {
     if (!onPaneStatePatch) return
     const api = getAgentSessionStore(instanceKey)
+    // draft 回写防抖：composerInput 随击键变化，即时回写会让 panes 引用逐击键更新，
+    // 级联触发 FreePanePool/FreeTopPill 全量序列化与全宿主重渲染。
+    // sessionId/开关类低频字段保持即时；draft 延迟 400ms 聚合。
+    // 已知取舍：关闭面板/预设整体替换路径下，防抖尾窗（≤400ms）内的尾部输入不保证落盘——
+    // pane 从 store 移除后 updateAgentPane 天然 no-op；cleanup 冲刷只覆盖 pane 仍在 store 的
+    // HMR/StrictMode 重放场景。窗口极短且草稿非核心资产，接受该代价换取击键级联消除。
+    let draftTimer: ReturnType<typeof setTimeout> | null = null
+    // 比较必须读实时 store 而非闭包 pane.draft：effect 依赖含 pane.draft，
+    // 每次 draft 同步回声都会 resubscribe，用闭包旧值比较会在每次冲刷后多写一次
+    // 冗余 commit（值相同但 panes 引用变化，全宿主重渲染级联照样触发）。
+    const currentLiveDraft = (): string | undefined => {
+      const live = useFreeWorkbenchStore.getState().panes[pane.id]
+      return live && live.type === 'agent' ? live.draft : undefined
+    }
+    const flushDraft = (): void => {
+      if (draftTimer) {
+        clearTimeout(draftTimer)
+        draftTimer = null
+      }
+      const s = api.getState()
+      const liveDraft = currentLiveDraft()
+      if (liveDraft !== undefined && s.composerInput !== liveDraft) {
+        onPaneStatePatch(pane.id, { draft: s.composerInput })
+      }
+    }
     const report = (): void => {
       const s = api.getState()
       const patch: FreeAgentPanePatch = {}
@@ -228,13 +253,21 @@ function FreeAgentPaneBody({
       if (s.permissionMode !== pane.permissionMode) {
         patch.permissionMode = s.permissionMode
       }
-      if (s.composerInput !== pane.draft) {
-        patch.draft = s.composerInput
-      }
       if (Object.keys(patch).length > 0) onPaneStatePatch(pane.id, patch)
+      const liveDraft = currentLiveDraft()
+      if (liveDraft !== undefined && s.composerInput !== liveDraft && !draftTimer) {
+        draftTimer = setTimeout(() => {
+          draftTimer = null
+          flushDraft()
+        }, 400)
+      }
     }
     report()
-    return api.subscribe(report)
+    const unsubscribe = api.subscribe(report)
+    return () => {
+      unsubscribe()
+      flushDraft()
+    }
   }, [instanceKey, onPaneStatePatch, pane.id, pane.sessionId, pane.activeDocContextEnabled, pane.permissionMode, pane.draft])
 
   // ---- pin 生命周期：卸载时 unpin（实例保留供重挂载复用；关闭面板时由 closePaneAgentStore 销毁） ----
@@ -365,7 +398,37 @@ function useFilePaneStoreSubscription(
  * 注意：pane 关闭流程必须调用 closeAgentPaneStore(paneId) 完成实例销毁
  * （遗留接线清单之一，由主控接到 closePane 确认流）。
  */
+// 延迟销毁令牌：与 FreeFilePaneContent 同构——React 18 StrictMode 开发态的
+// 「setup → cleanup → setup」模拟卸载重放若在 cleanup 里同步 dispose，会把仍在使用的
+// 实例从注册表摘除（此后 getAgentSessionStore 返回新建僵尸实例，pin/vault 链路静默失效）。
+// 预设切换/删除/还原/历史还原时 agent 面板不经 closePane 确认流直接 unmount，
+// 此令牌是唯一覆盖这些路径的实例销毁通道；同帧重挂载（StrictMode 重放）取消销毁，
+// 真实离场经宏任务正常释放（mutation 反注册 + sessionOwnership 清理 + unpin）。
+// 令牌表必须挂 globalThis：vite HMR 跨代际重执行时旧代际定时器才能被新代际取消。
+const agentDisposeTimersHost = globalThis as {
+  __multichatAgentPaneDisposeTimers?: Map<string, ReturnType<typeof setTimeout>>
+}
+if (!agentDisposeTimersHost.__multichatAgentPaneDisposeTimers) {
+  agentDisposeTimersHost.__multichatAgentPaneDisposeTimers = new Map()
+}
+const pendingAgentDisposeTimers = agentDisposeTimersHost.__multichatAgentPaneDisposeTimers
+
 export function FreeAgentPaneContent(props: FreeAgentPaneContentProps): JSX.Element {
+  const paneId = props.pane.id
+  useEffect(() => {
+    const pending = pendingAgentDisposeTimers.get(paneId)
+    if (pending) {
+      clearTimeout(pending)
+      pendingAgentDisposeTimers.delete(paneId)
+    }
+    return () => {
+      const timer = setTimeout(() => {
+        pendingAgentDisposeTimers.delete(paneId)
+        disposeAgentSessionStore(paneId)
+      }, 0)
+      pendingAgentDisposeTimers.set(paneId, timer)
+    }
+  }, [paneId])
   return (
     <AgentSessionStoreProvider instanceKey={props.pane.id}>
       <FreeAgentPaneBody {...props} />

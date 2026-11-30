@@ -767,19 +767,19 @@ function FreePaneHostInner({
 }: FreePaneHostProps): JSX.Element {
   const startDrag = useFreePaneDrag('stage')
   const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
-  const hoveredPaneId = useFreeWorkbenchStore((s) => s.hoveredPaneId)
-  const activeFocusedPaneId = useFreeWorkbenchStore((s) => s.activeFocusedPaneId)
+  // 布尔派生选择器：订阅原始 hoveredPaneId/activeFocusedPaneId/dragState.paneId
+  // 会让任一面板的 hover/焦点变化重渲染全部宿主（且击穿 memo——rectStyle/headerActions
+  // 均非稳定引用）。派生布尔后，只有状态真正翻转的至多两个宿主会重渲染。
+  const isHovered = useFreeWorkbenchStore((s) => s.hoveredPaneId === pane.id)
+  const isFocused = useFreeWorkbenchStore((s) => s.activeFocusedPaneId === pane.id)
   const setFocusedPane = useFreeWorkbenchStore((s) => s.setFocusedPane)
   const setHoveredPane = useFreeWorkbenchStore((s) => s.setHoveredPane)
   const dragHit = useFreeWorkbenchStore((s) =>
     s.dragState && s.dragState.hitPaneId === pane.id ? s.dragState.hitEdge : null
   )
-  const dragSourceId = useFreeWorkbenchStore((s) => s.dragState?.paneId ?? null)
+  const isDragSource = useFreeWorkbenchStore((s) => s.dragState?.paneId === pane.id)
 
-  const isHovered = hoveredPaneId === pane.id
-  const isFocused = activeFocusedPaneId === pane.id
   const isDragTarget = dragHit !== null
-  const isDragSource = dragSourceId === pane.id
 
   const ringClass = isDragTarget
     ? 'ring-2 ring-primary shadow-float'

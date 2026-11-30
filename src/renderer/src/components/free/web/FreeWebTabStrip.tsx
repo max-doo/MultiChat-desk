@@ -125,17 +125,20 @@ function FreeWebTabStripInner({
   }, [updateScrollState])
 
   // 激活标签变化时自动滚入可见区（与工作台文件标签栏一致）
+  // 依赖必须是 activeTab?.id 而非对象引用：webUpdateTabMeta 每次标题/URL 回流都重建
+  // tab 对象，引用依赖会让本 effect 反复重跑，用户横滑标签条时被平滑滚动拽回激活标签。
+  const activeTabId = activeTab?.id
   useEffect(() => {
-    if (!activeTab) return
+    if (!activeTabId) return
     const raf = requestAnimationFrame(() => {
       const el = scrollerRef.current
       if (!el) return
-      const target = el.querySelector<HTMLElement>(`[data-web-tab-id="${activeTab.id}"]`)
+      const target = el.querySelector<HTMLElement>(`[data-web-tab-id="${activeTabId}"]`)
       target?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
       setTimeout(updateScrollState, 180)
     })
     return () => cancelAnimationFrame(raf)
-  }, [activeTab, updateScrollState])
+  }, [activeTabId, updateScrollState])
 
   // 滚轮垂直滚动映射为标签条横向滚动
   useEffect(() => {

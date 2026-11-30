@@ -716,6 +716,7 @@ function createAgentSessionStore(
     ) {
       return null
     }
+    const prevSessionId = state.currentSessionId
     set((s) => ({
       currentSessionId: null,
       currentCwd: targetCwd,
@@ -732,6 +733,11 @@ function createAgentSessionStore(
       isCompacting: false,
       snapshot: clearSnapshotUsage(s.snapshot)
     }))
+    // 进入草稿态即与旧会话脱离挂载关系：pin 必须同步释放，
+    // 否则 pinned 会话永久豁免主进程 idle 淘汰（豁免检查不看归属只看 pin 集合），
+    // 用户「新建会话后未发消息」每发生一次就泄漏一个完整会话实体。
+    // 下次 prompt 惰性 createSession 时会重新 pin 新会话，语义完整闭环。
+    reconcilePinnedSessions(instanceKey, null, prevSessionId)
     return null
   },
 
@@ -745,6 +751,7 @@ function createAgentSessionStore(
       })
       if (res.success && res.data?.sessionId) {
         const sessionId = res.data.sessionId
+        const prevSessionId = get().currentSessionId
         noteSessionOwnership(sessionId, instanceKey)
         set((s) => ({
           currentSessionId: sessionId,
@@ -762,7 +769,7 @@ function createAgentSessionStore(
           isCompacting: false,
           snapshot: clearSnapshotUsage(s.snapshot)
         }))
-        reconcilePinnedSessions(instanceKey, sessionId, null)
+        reconcilePinnedSessions(instanceKey, sessionId, prevSessionId)
         void get().fetchSessions()
         void get().fetchSnapshot(sessionId)
         void get().fetchSessionStatus(sessionId)
@@ -2516,6 +2523,17 @@ export function getAgentSessionStore(
     store = createAgentSessionStore(instanceKey, initOptions)
     instanceMutationDisposers.set(instanceKey, wireInstanceMutationHandlers(store))
     agentSessionStores.set(instanceKey, store)
+  } else if (initOptions?.pinSessions === true && !store.getState().pinSessions) {
+    // 合并语义：实例可能由伴读注入等非面板路径先行创建（不带 initOptions，pinSessions=false），
+    // 面板挂载时命中已存实例直接返回会导致 pin 语义永久丢失——其会话可被主进程
+    // 空闲淘汰，运行中的长任务被 evict 后 UI 表现为会话静默死掉。
+    // pinSessions 为运行时读取（创建/恢复会话时取 get().pinSessions），后置补写即时生效；
+    // 已有当前会话立即补 pin（不 unpin 反向降级：面板卸载路径有自己的 unpin 通道）。
+    store.setState({ pinSessions: true })
+    const currentId = store.getState().currentSessionId
+    if (currentId) {
+      reconcilePinnedSessions(instanceKey, currentId, null)
+    }
   }
   return store
 }
@@ -2538,6 +2556,15 @@ export function disposeAgentSessionStore(instanceKey: AgentInstanceKey): void {
   instanceMutationDisposers.get(instanceKey)?.()
   instanceMutationDisposers.delete(instanceKey)
   agentSessionStores.delete(instanceKey)
+}
+
+// 开发态调试/验收钩子：vite 下 CDP 裸 import() 会拿到幻影模块副本
+//（agentSessionStore 传递依赖 workbenchStore，幻影副本初始化即崩），
+// pin/实例生命周期行为验证必须经应用真实加载路径暴露的同一注册表。
+// import.meta.env.DEV 在生产构建被静态替换为 false，分支被 tree-shake 剔除。
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  (window as unknown as { __getAgentSessionStore?: typeof getAgentSessionStore }).__getAgentSessionStore =
+    getAgentSessionStore
 }
 
 /**

@@ -85,8 +85,14 @@ function isAiPaneHot(paneId: string): boolean {
 export function collectGovernorUnits(): GovernorUnit[] {
   const app = useAppStore.getState()
   const fw = useFreeWorkbenchStore.getState()
+  // 可见豁免必须要求自由工作台页面真实在屏：free 页面首次进入后常驻 display:none
+  // 保活（webview 零重载），若只按布局归属判定，切去其他模式后全部 free 面板仍豁免，
+  // enforceCapacity 与内存压力收敛对它们完全失效（live 面板对配额治理免疫）。
+  // 页面不可见时面板退回普通 LRU 单位：可被休眠（快照保 URL/草稿/滚动），
+  // 回切点击/自动唤醒即恢复，零重载体验不受损。
+  const freePageOnScreen = app.currentPage === 'main' && app.productMode === 'free_workbench'
   const visiblePaneIds = new Set(
-    fw.layout ? Object.keys(fw.panes).filter((id) => fw.panes[id]) : []
+    fw.layout && freePageOnScreen ? Object.keys(fw.panes).filter((id) => fw.panes[id]) : []
   )
   const units: GovernorUnit[] = []
 
@@ -208,6 +214,9 @@ let memoryPressureOff: (() => void) | null = null
 let processGoneOff: (() => void) | null = null
 let pressureInFlight = false
 let retiredSweepTimer: ReturnType<typeof setInterval> | null = null
+// 清扫重入保护：单枚 suspend 最长 2.5s 且多枚串行，整轮可超 3s 间隔，
+// 无保护时两轮并发清扫会并发撕同一批面板（叠加扩大竞态窗口）
+let sweepInFlight = false
 
 /**
  * 退休池清扫（7.1 切出预设 15s LRU 卸载）：
@@ -218,13 +227,20 @@ let retiredSweepTimer: ReturnType<typeof setInterval> | null = null
  * useWebviewLifecycle 的挂载即休眠自唤醒共同兜底。
  */
 async function sweepRetiredPanes(): Promise<void> {
+  if (sweepInFlight) return
+  sweepInFlight = true
+  try {
   const fw = useFreeWorkbenchStore.getState()
   const entries = Object.entries(fw.retiredPanes)
   if (entries.length === 0) return
   const now = Date.now()
   for (const [paneId, entry] of entries) {
-    // 已回归 live 布局的条目由 syncRetiredPool 摘除，这里只处理仍在池中的
-    if (fw.panes[paneId]) continue
+    // 复核必须重读实时状态而非函数开头快照：suspend 的 await 窗口（最长 2.5s）内
+    // 面板可能已被用户切回 live 布局，用旧快照会把在屏面板误撕成休眠态；
+    // 已摘出退休池的条目同理直接跳过。
+    const latest = useFreeWorkbenchStore.getState()
+    if (latest.panes[paneId]) continue
+    if (!latest.retiredPanes[paneId]) continue
     if (entry.pane.type === 'ai' && isAiPaneHot(paneId)) continue
     if (now - entry.retiredAt < RETIRED_PANE_TTL_MS) continue
     const ref = useAppStore.getState().webviewRefs.get(paneId)
@@ -266,6 +282,9 @@ async function sweepRetiredPanes(): Promise<void> {
     if (dropped) {
       console.log(`[Governor] 退休面板超期卸载: ${paneId}`)
     }
+  }
+  } finally {
+    sweepInFlight = false
   }
 }
 
@@ -350,6 +369,11 @@ export function registerWebTab(paneId: string, tabId: string, handle: FreeWebTab
 
 export function unregisterWebTab(paneId: string, tabId: string): void {
   tabRegistry.delete(`${paneId}::${tabId}`)
+}
+
+/** 读取已登记的 web 标签实例句柄（回页批量唤醒等治理入口用）；未登记返回 undefined */
+export function getWebTabHandle(paneId: string, tabId: string): FreeWebTabViewHandle | undefined {
+  return tabRegistry.get(`${paneId}::${tabId}`)?.handle
 }
 
 /**

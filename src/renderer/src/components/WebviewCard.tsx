@@ -688,7 +688,13 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                 <button
                   type="button"
                   onClick={(): void => {
-                    void methods.resume()
+                    // 手动唤醒即扩容一枚活跃 webview：resume 后补一轮容量裁决，
+                    // 与 MainPage/QuickPage 的唤醒后 enforce 姿势对齐——
+                    // 覆盖层按钮此前是绕过配额治理的旁路，连续手动唤醒可突破硬上限。
+                    // enforceCapacity 内部含活动任务护栏，采集/发送期间自动跳过。
+                    void methods.resume().finally(() => {
+                      void useAppStore.getState().enforceWebviewCapacity()
+                    })
                   }}
                   className="mt-2 px-4 py-2 bg-primary text-white rounded-lg hover:opacity-90 transition-opacity text-sm"
                 >

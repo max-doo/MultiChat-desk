@@ -10,6 +10,7 @@ import { touchWorkspaceOwnerAdapter } from '../components/free/file/workspaceOwn
 import { disposeFilePaneStore } from '../store/workbenchStore'
 import { useFreeWorkbenchStore } from '../store/freeWorkbenchStore'
 import { useAppStore } from '../store/appStore'
+import { consumeGovernorHibernatedTab, getWebTabHandle } from '../services/webviewResourceGovernor'
 
 interface FreeWorkbenchPageProps {
   isActive: boolean
@@ -23,6 +24,36 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
   useEffect(() => {
     void init()
   }, [init])
+
+  // 回页自动唤醒：页面隐藏期间被 Governor 休眠（内存压力/容量淘汰）的面板恢复活跃。
+  // 覆盖范围刻意收窄——ai 面板与 web 面板「当前活跃标签」：
+  // 温备标签/预休眠还原面板（forceSleepOnce 名单）不在其列，前者属内存收敛的既定取舍
+  // （LRU 救援链会在用户真正用到时唤醒），后者按设计必须等用户显式点击。
+  // resume 幂等（未休眠即返回），isActive 每次翻正跑一遍无副作用。
+  useEffect(() => {
+    if (!isActive) return
+    const fw = useFreeWorkbenchStore.getState()
+    for (const pane of Object.values(fw.panes)) {
+      if (pane.type === 'ai') {
+        if (fw.forceSleepOncePaneIds.includes(pane.id)) continue
+        const ref = useAppStore.getState().webviewRefs.get(pane.id)
+        if (ref && typeof ref.isHibernated === 'function' && ref.isHibernated()) {
+          void ref.resume()
+        }
+      } else if (pane.type === 'web' && pane.activeTabId) {
+        const handle = getWebTabHandle(pane.id, pane.activeTabId)
+        if (handle && handle.isHibernated()) {
+          // 活跃标签回页唤醒即用户意图：消费 Governor 强休标记，
+          // 避免后续 LRU 救援链因残留标记而持续拒绝救援该标签
+          consumeGovernorHibernatedTab(pane.id, pane.activeTabId)
+          void handle.resume()
+        }
+      }
+    }
+    // 批量唤醒可能使活跃数超上限，唤醒后补一轮容量裁决（可见面板豁免，
+    // 只淘汰其他非豁免单位；活动任务期间 enforce 内部自动跳过）
+    void useAppStore.getState().enforceWebviewCapacity()
+  }, [isActive])
 
   // 聚焦联动：file 面板获得焦点时刷新 vault owner 活跃时间（下载落盘路由依据，6.2）。
   // 经 zustand subscribe 监听 activeFocusedPaneId 变化，仅 file 类型且已绑定 vault 时触发。
@@ -54,11 +85,17 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
   // 面板增删随 panes 引用变化即刻同步；主进程在点击拦截/window.open 两条链路上
   // 依据名册决定"面板内新开标签"还是"系统浏览器"。
   useEffect(() => {
+    // 内容比对：panes 引用随草稿/标签元数据回流高频变化，但 web 面板名单极少变，
+    // 逐击键发 IPC 纯属浪费——集合未变时跳过。
+    let lastRosterKey = ''
     const sync = (): void => {
       const state = useFreeWorkbenchStore.getState()
       const paneIds = Object.entries(state.panes)
         .filter(([, pane]) => pane.type === 'web')
         .map(([id]) => id)
+      const rosterKey = [...paneIds].sort().join(',')
+      if (rosterKey === lastRosterKey) return
+      lastRosterKey = rosterKey
       window.api.syncFreeBrowserPanes(paneIds)
     }
     sync()
