@@ -553,6 +553,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 ### Git 与开发工作流
 
+- **merge 冲突中 append-only 日志类文件不要基于冲突标记文本做行级归并（2026-11 实证）**：SESSION_LOG.md 这类每日追加的日志在合并时冲突块嵌套多层，直接对冲突文本做字符串拼接极易引入换行错位（曾把整日条目吞并到前一天）。稳态姿势：`git show :2:<path>` / `:3:` 取两侧 stage 版本，按 `### HH:MM` 条目解析后去重、按时间戳倒序重排重写；验证条目数与各日分布后再提交。pnpm-lock.yaml 冲突解法：`git checkout --theirs` 取底 + `pnpm install --lockfile-only` 按合并后的 package.json 再生，随后全量 `pnpm install` 补齐 node_modules（只 lockfile-only 会让新依赖在 tsc 时报模块缺失）。
+
 - **永不使用 PowerShell 管道重写数据文件**：`Get-Content | -replace | Set-Content` 这条链有三个叠加的坑——`-replace` 塌缩换行、`Set-Content` 引入 BOM/CRLF、`Get-Content -TotalCount N` 或任何只读头部的用法都会把文件静默截断。SESSION_LOG.md 曾因此被截断到 100 行，靠 git blob 拼接才无损恢复。小范围行级编辑一律用 apply_patch（含 SESSION_LOG/KNOWLEDGE 这类记忆文件），shell 只用于读取和搜索。
  - **永不使用 PowerShell 管道重写数据文件**：`Get-Content | -replace | Set-Content` 这条链有三个叠加的坑——`-replace` 塌缩换行、`Set-Content` 引入 BOM/CRLF、`Get-Content -TotalCount N` 或任何只读头部的用法都会把文件静默截断。SESSION_LOG.md 曾因此被截断到 100 行，靠 git blob 拼接才无损恢复。对字符串数组加 `-NoNewline` 会把全部行直接拼接、整个文件压成一行（w3_fid 2026-11-29 实踩，靠 apply_patch 全量重写恢复）。小范围行级编辑一律用 apply_patch（含 SESSION_LOG/KNOWLEDGE 这类记忆文件），shell 只用于读取和搜索。另：apply_patch 参数 JSON 里写 `\uFEFF` 会被解码成字面 BOM 字符落盘（结果正确但源码不可读），源码中要转义形态时改写成 `String.fromCharCode(0xfeff)` 最稳。
 

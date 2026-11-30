@@ -2,6 +2,16 @@
 
 ## 2026-11-30
 
+### 12:23 | Codex
+
+- done: 按用户要求提交全部修改（3 个模块提交：邮件合并裁剪+AI 徽章瘦身/统一 UI 改造+文档记忆）并合并 main 进 codex/word-editing：冲突 4 文件（SESSION_LOG/INDEX 按时间归并、package.json 依赖并集、pnpm-lock 以 main 为底 lockfile-only 再生）；pnpm install 补齐 linkedom/defuddle（node-pty rebuild 失败为既有环境问题无运行时影响）；验证 tsc node/web/vendor 全绿+lint 0 错+build 3m53s 成功
+- modified:
+  - `SESSION_LOG.md`
+  - `.memory/INDEX.md`
+  - `package.json`
+  - `pnpm-lock.yaml`
+- lesson(promoted): merge 冲突中 append-only 日志类文件不要基于冲突标记文本做行级归并（标记嵌套结构脆弱），直接 git show :2/:3 取两侧 stage 版本解析后按时间戳重排更稳；pnpm-lock 冲突解法：checkout --theirs 为底 + pnpm install --lockfile-only 再生，再全量 install 补 node_modules
+
 ### 12:10 | Codex
 
 - done: 右键菜单 AI 标识视觉瘦身：copilot-badge 16px 渐变方底+阴影改为裸闪光图标（品牌紫 #6a5cff、12px、行右端对齐），悬停行蓝底时转白；CDP 截图验证常态效果；同步编码提取脚本 pp48 变换并哈希验证幂等
@@ -6402,3 +6412,4 @@
   - `package.json`
   - `package-lock.json`
 - lesson(promoted): When building with electron-vite CommonJS output, pure ESM packages must be loaded using dynamic import with Function constructor to prevent compiler converting import() to require()
+
