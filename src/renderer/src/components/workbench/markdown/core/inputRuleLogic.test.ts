@@ -88,6 +88,51 @@ describe('引用（quote）', () => {
   })
 })
 
+describe('高亮块（callout / GFM alert）', () => {
+  it('`[!note]` 尾随空格触发（引用块内 calloutEligible）', () => {
+    const action = type('callout', '[!note] ', ' ', { calloutEligible: true })
+    expect(action).toEqual({
+      type: 'convertBlock',
+      ruleId: 'callout',
+      remainderStart: 8,
+      spec: { type: 'callout', alertType: 'note' }
+    })
+  })
+  it('五种类型全部识别且大小写不敏感', () => {
+    for (const typeName of ['note', 'tip', 'important', 'warning', 'caution'] as const) {
+      const action = type('callout', `[!${typeName.toUpperCase()}] `, ' ', { calloutEligible: true })
+      expect(action?.type === 'convertBlock' && action.spec.type === 'callout' && action.spec.alertType).toBe(typeName)
+    }
+  })
+  it('ENTER 在 `[!WARNING]` 行触发', () => {
+    const action = enter('callout', '[!WARNING]', { calloutEligible: true })
+    expect(action?.type === 'convertBlock' && action.spec.type === 'callout' && action.spec.alertType).toBe('warning')
+    expect(action?.type === 'convertBlock' ? action.remainderStart : 0).toBe(10)
+  })
+  it('calloutEligible 缺省/false 不触发（正文段落里 `[!note]` 只是普通文本）', () => {
+    expect(type('callout', '[!note] ', ' ')).toBeNull()
+    expect(type('callout', '[!note] ', ' ', { calloutEligible: false })).toBeNull()
+  })
+  it('elementEligible=false 不影响 callout（引用块专属独立门槛）', () => {
+    expect(type('callout', '[!note] ', ' ', { elementEligible: false, calloutEligible: true })?.type).toBe('convertBlock')
+  })
+  it('`[!todo]` 非五种类型不触发', () => {
+    expect(type('callout', '[!todo] ', ' ', { calloutEligible: true })).toBeNull()
+  })
+  it('行内 `x [!note] ` 不触发（行首锚定）', () => {
+    expect(type('callout', 'x [!note] ', ' ', { calloutEligible: true })).toBeNull()
+  })
+  it('`[!note` 无收尾方括号不触发', () => {
+    expect(type('callout', '[!note ', ' ', { calloutEligible: true })).toBeNull()
+  })
+  it('全文派发链：type/enter 均优先于行内规则命中 callout', () => {
+    const typed = typeDispatch('[!tip] ', ' ', { elementEligible: false, calloutEligible: true })
+    expect(typed?.ruleId).toBe('callout')
+    const entered = enterDispatch('[!tip]', { elementEligible: false, calloutEligible: true })
+    expect(entered?.ruleId).toBe('callout')
+  })
+})
+
 describe('列表（bullet/ordered/checklist）', () => {
   it('`- ` 触发 bullet，markerChar 为 -', () => {
     const action = type('bulletList', '- ', ' ')

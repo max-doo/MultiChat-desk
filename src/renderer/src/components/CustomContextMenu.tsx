@@ -639,7 +639,7 @@ export default function CustomContextMenu(): JSX.Element | null {
           menuPosition.y < menuState.y - 8 ? 'context-menu-animate-up ' : ''
         }${
           menuState.workbenchStyle
-            ? 'min-w-[190px] py-1.5 liquid-glass-menu rounded-xl text-sm'
+            ? 'min-w-[190px] py-1.5 md-solid-menu rounded-xl text-sm'
             : 'w-52 rounded-2xl liquid-glass-menu p-1.5'
         }`}
         style={{ left: menuPosition.x, top: menuPosition.y }}

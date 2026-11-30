@@ -251,7 +251,7 @@ function TableActionMenuContent({ editor, contextRef, onClose, setIsMenuOpen }: 
   return createPortal(
     <div
       ref={dropDownRef}
-      className={`fixed z-popover w-56 py-1 liquid-glass-menu rounded-xl opacity-0 ${menuAnimClass}`}
+      className={`fixed z-popover w-56 py-1 md-solid-menu rounded-xl opacity-0 ${menuAnimClass}`}
       style={{ top: -10000, left: -10000 }}
       role="menu"
     >

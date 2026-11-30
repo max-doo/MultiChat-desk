@@ -33,7 +33,24 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { collectFootnoteStateFromBnDocument } from '../nodes/footnoteNumbering'
-import { closestInlineWrapper } from './domUtils'
+import { closestInlineWrapper, posAtDomElement } from './domUtils'
+import WorkbenchFootnoteRefPopover from '../../WorkbenchFootnoteRefPopover'
+import {
+  findFootnoteDefBlock,
+  findFootnoteRefPos,
+  removeInlineNodeAt,
+  setFootnoteDefPlainText
+} from '../toolbar/toolbarLogic'
+
+/** 引用编辑菜单的打开态（锚点取徽章矩形；定义内容保存时重扫） */
+interface FootnoteRefMenuState {
+  id: string
+  /** 被点击引用原子的 PM 位置（删除时精确定位，同 id 复用不误伤其他引用） */
+  refPos: number | null
+  anchorRect: DOMRect
+  content: string | null
+  hasDefinition: boolean
+}
 
 // —————————————————————————————— missing/unreferenced 投影（PM decoration 通道） ——————————————————————————————
 
@@ -194,8 +211,18 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
   const editor = useBlockNoteEditor()
   const editorDom = useEditorDOMElement(editor)
   const [tip, setTip] = useState<FootnoteTip | null>(null)
+  const [refMenu, setRefMenu] = useState<FootnoteRefMenuState | null>(null)
   const activeRefEl = useRef<HTMLElement | null>(null)
   const backCycleIndexRef = useRef<Map<string, number>>(new Map())
+
+  /** 跳转定义块并闪烁（原引用点击语义的显式化——经菜单的「定位定义」触发） */
+  const locateDefinition = (id: string): void => {
+    if (!editorDom) return
+    const defEl = findDefElementById(editorDom, id)
+    if (!defEl) return
+    defEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    flashElement(defEl)
+  }
 
   // 悬停浮层与点击定位
   useEffect(() => {
@@ -263,12 +290,24 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
       if (refWrap) {
         const id = refWrap.getAttribute('data-footnote-id') ?? ''
         if (!id) return
-        const defEl = findDefElementById(root, id)
-        if (!defEl) return
         event.preventDefault()
+        event.stopPropagation()
         hideTip()
-        defEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
-        flashElement(defEl)
+        // 点击引用打开编辑菜单（替代原跳转语义：阅读位置不被打断，
+        // 跳转动作显式收敛为菜单内的「定位定义」）
+        const refPos = posAtDomElement(
+          (editor as { prosemirrorView?: { posAtDOM: (node: Node, offset: number) => number } }).prosemirrorView ?? { posAtDOM: () => -1 },
+          refWrap
+        )
+        const snapshot = collectFootnoteStateFromBnDocument(editor.document as unknown)
+        const hasDef = snapshot.defIds.has(id)
+        setRefMenu({
+          id,
+          refPos,
+          anchorRect: refWrap.getBoundingClientRect(),
+          content: hasDef ? (snapshot.definitions.get(id) ?? '') : null,
+          hasDefinition: hasDef
+        })
         return
       }
 
@@ -301,43 +340,100 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
     }
   }, [editor, editorDom])
 
-  if (!tip) return null
+  const closeRefMenu = (): void => setRefMenu(null)
 
-  return createPortal(
-    <div
-      role="tooltip"
-      // z-[110] 压在普通浮层之上；实色白底避免正文透底（逐字移植原版样式）
-      className="pointer-events-none fixed z-[110] rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-caption text-text-primary shadow-lg dark:border-white/10 dark:bg-gray-800"
-      style={{
-        left: tip.left,
-        top: tip.top,
-        maxWidth: tip.width,
-        transform: tip.placement === 'above' ? 'translate(-50%, -100%)' : 'translate(-50%, 0)'
-      }}
-    >
-      <div className="flex items-start gap-2">
-        <span
-          className={`shrink-0 rounded px-1.5 py-0.5 text-tiny font-semibold leading-none ${
-            tip.missing
-              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-              : 'bg-primary/15 text-primary'
-          }`}
-        >
-          {tip.id}
-        </span>
-        <div className="min-w-0 flex-1 break-words leading-relaxed">
-          {tip.missing ? (
-            <span className="text-amber-700 dark:text-amber-300">
-              未找到 [^{tip.id}] 的脚注定义
-            </span>
-          ) : tip.content ? (
-            <span>{tip.content}</span>
-          ) : (
-            <span className="text-text-secondary">（空脚注内容，点击可跳转编辑）</span>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body
+  /** 菜单保存：定义存在则整体替换纯文本；缺失则在文末补全定义块 */
+  const handleSaveDefinition = (text: string): void => {
+    if (!refMenu) return
+    const defBlock = findFootnoteDefBlock(editor, refMenu.id)
+    if (defBlock) {
+      setFootnoteDefPlainText(editor, defBlock.id, text)
+    } else {
+      const lines = text.split('\n')
+      const inlines: unknown[] = []
+      lines.forEach((line, index) => {
+        if (index > 0) inlines.push({ type: 'lineBreak', props: {} })
+        if (line.length > 0) inlines.push({ type: 'text', text: line, styles: {} })
+      })
+      const defJson = {
+        type: 'footnoteDef',
+        props: { footnoteId: refMenu.id },
+        content: inlines
+      }
+      const doc = editor.document as Array<{ id?: string }>
+      const last = doc[doc.length - 1]
+      if (last?.id) {
+        editor.insertBlocks([defJson as never], last.id as never, 'after')
+      }
+    }
+  }
+
+  /** 菜单删除引用：只删当前引用原子（1 对多复用不误伤），定义块保留 */
+  const handleDeleteRef = (): void => {
+    if (!refMenu) return
+    let pos = refMenu.refPos
+    if (pos === null) {
+      // posAtDOM 失败兜底：按 id 找首个引用（单引用场景等价）
+      const state = (editor._tiptapEditor as unknown as { state: { doc: never } }).state
+      pos = findFootnoteRefPos(state.doc as never, refMenu.id)
+    }
+    if (pos === null) return
+    removeInlineNodeAt(editor, pos, 'footnoteRef')
+  }
+
+  return (
+    <>
+      {tip
+        ? createPortal(
+            <div
+              role="tooltip"
+              // z-[110] 压在普通浮层之上；实色白底避免正文透底（逐字移植原版样式）
+              className="pointer-events-none fixed z-[110] rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-caption text-text-primary shadow-lg dark:border-white/10 dark:bg-gray-800"
+              style={{
+                left: tip.left,
+                top: tip.top,
+                maxWidth: tip.width,
+                transform: tip.placement === 'above' ? 'translate(-50%, -100%)' : 'translate(-50%, 0)'
+              }}
+            >
+              <div className="flex items-start gap-2">
+                <span
+                  className={`shrink-0 rounded px-1.5 py-0.5 text-tiny font-semibold leading-none ${
+                    tip.missing
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : 'bg-primary/15 text-primary'
+                  }`}
+                >
+                  {tip.id}
+                </span>
+                <div className="min-w-0 flex-1 break-words leading-relaxed">
+                  {tip.missing ? (
+                    <span className="text-amber-700 dark:text-amber-300">
+                      未找到 [^{tip.id}] 的脚注定义
+                    </span>
+                  ) : tip.content ? (
+                    <span>{tip.content}</span>
+                  ) : (
+                    <span className="text-text-secondary">（空脚注内容）</span>
+                  )}
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
+      {refMenu ? (
+        <WorkbenchFootnoteRefPopover
+          anchorRect={refMenu.anchorRect}
+          footnoteId={refMenu.id}
+          initialContent={refMenu.content}
+          hasDefinition={refMenu.hasDefinition}
+          onSave={handleSaveDefinition}
+          onLocate={() => locateDefinition(refMenu.id)}
+          onDeleteRef={handleDeleteRef}
+          onClose={closeRefMenu}
+        />
+      ) : null}
+    </>
   )
 }

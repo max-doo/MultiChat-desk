@@ -53,6 +53,7 @@ const BLOCK_TYPE_LABELS: Record<ToolbarBlockType, string> = {
   number: '有序列表',
   check: '待办清单',
   quote: '引用区块',
+  callout: '高亮块',
   code: '代码区块'
 }
 
@@ -159,6 +160,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
 
   const formatParagraph = useCallback(() => applyBlockTypeTarget('paragraph'), [applyBlockTypeTarget])
   const formatQuote = useCallback(() => applyBlockTypeTarget('quote'), [applyBlockTypeTarget])
+  const formatCallout = useCallback(() => applyBlockTypeTarget('callout'), [applyBlockTypeTarget])
   const formatCodeBlock = useCallback(() => applyBlockTypeTarget('code'), [applyBlockTypeTarget])
   const formatBulletList = useCallback(() => applyBlockTypeTarget('bullet'), [applyBlockTypeTarget])
   const formatNumberedList = useCallback(() => applyBlockTypeTarget('number'), [applyBlockTypeTarget])
@@ -406,6 +408,10 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
             <AppIcon name="format_quote" size={19} className="text-text-secondary" />
             <span>引用区块</span>
           </WorkbenchDropDownItem>
+          <WorkbenchDropDownItem className={itemClass(blockType === 'callout')} onClick={formatCallout}>
+            <AppIcon name="info" size={19} className="text-text-secondary" />
+            <span>高亮块</span>
+          </WorkbenchDropDownItem>
           <WorkbenchDropDownItem className={itemClass(blockType === 'code')} onClick={formatCodeBlock}>
             <AppIcon name="terminal" size={19} className="text-text-secondary" />
             <span>代码区块</span>
@@ -536,6 +542,14 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           title="引用区块"
         >
           <AppIcon name="format_quote" size={20} />
+        </button>
+        <button
+          type="button"
+          onClick={formatCallout}
+          className={iconBtnClass(blockType === 'callout')}
+          title="高亮块"
+        >
+          <AppIcon name="info" size={20} />
         </button>
 
         <div className="w-[1px] h-4 bg-black/10 dark:bg-white/10 mx-1 shrink-0" />

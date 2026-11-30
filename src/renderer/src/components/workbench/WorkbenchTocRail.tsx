@@ -195,14 +195,14 @@ export default function WorkbenchTocRail({
       {/* 固定占位槽：悬停时平滑浮现双联微胶囊，避免整列大纲横线上下跳动 */}
       {foldControls && foldControls.foldableCount > 0 && (
         <div
-          className={`h-[30px] mb-1 flex items-center shrink-0 origin-bottom-left transition-all duration-150 ease-out ${
+          className={`w-0 overflow-visible h-[30px] mb-1 flex items-center shrink-0 origin-bottom-left transition-all duration-150 ease-out ${
             isHoveringRail
               ? 'opacity-100 pointer-events-auto translate-y-0 scale-100'
               : 'opacity-0 pointer-events-none translate-y-1 scale-95'
           }`}
         >
           <div
-            className={`inline-flex items-center rounded-full p-0.5 gap-0.5 bg-white/95 dark:bg-gray-800/95 ${
+            className={`inline-flex items-center shrink-0 whitespace-nowrap rounded-full p-0.5 gap-0.5 bg-white/95 dark:bg-gray-800/95 ${
               isHoveringRail ? 'backdrop-blur-sm' : ''
             } shadow-[0_4px_20px_-2px_rgba(0,0,0,0.05),0_1px_4px_rgba(0,0,0,0.02)] dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.4),0_2px_6px_-1px_rgba(0,0,0,0.2)] border border-black/[0.06] dark:border-white/10 text-caption font-medium text-text-primary dark:text-gray-100`}
           >

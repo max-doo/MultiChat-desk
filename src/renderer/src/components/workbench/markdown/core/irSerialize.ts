@@ -408,6 +408,13 @@ export function serializeIrBlock(block: IrBlock): string {
       return lines.map((line) => '> ' + line).join('\n')
     }
 
+    case 'callout': {
+      // GFM alert 形态：`> [!TYPE]` 独占首行 + 逐行 `> ` 前缀（类型归一为大写）。
+      // 首行独占是 GitHub 警报块的唯一合法形态，同行写法会被 GitHub 当普通引用。
+      const lines = serializeIrInline(block.content).split('\n')
+      return [`> [!${block.alertType.toUpperCase()}]`, ...lines.map((line) => '> ' + line)].join('\n')
+    }
+
     case 'codeBlock': {
       let fence = block.fence ?? '```'
       if (block.codeText.indexOf(fence) > -1) {

@@ -918,6 +918,8 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
         return { type: 'heading', props: { level: conversion.level } }
       case 'quote':
         return { type: 'quote' }
+      case 'callout':
+        return { type: 'callout' }
       case 'codeBlock':
         return { type: 'codeBlock' }
       case 'listItem':

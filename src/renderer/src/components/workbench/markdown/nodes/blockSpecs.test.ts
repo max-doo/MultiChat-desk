@@ -1,6 +1,6 @@
 /**
  * 自定义块 spec 的 headless schema 级测试：
- * 7 个契约块（footnoteDef/htmlTable/hr/customImage/equationBlock/pendingInsert/pendingBar）
+ * 契约块（footnoteDef/htmlTable/hr/customImage/equationBlock/callout/pendingInsert/pendingBar）
  * 的 JSON 往返（BN json ↔ PM doc）、props 完整性、experimental_keyboard 声明存在性。
  * React 渲染组件不测 DOM（留给 CDP 实机验收）。
  */
@@ -167,6 +167,88 @@ describe('customImage 块', () => {
     expect(looseDoc(editor2)[0].props.title).toBe('t')
     expect(looseDoc(editor2)[0].props.attrs).toBe('{w=50}')
     expect(looseDoc(editor2)[0].props.angleSrc).toBe(true)
+  })
+})
+
+describe('callout 块（GFM alert/飞书高亮块）', () => {
+  it('content inline + alertType props 逐字往返', () => {
+    const editor = makeEditor([
+      { type: 'callout', props: { alertType: 'warning' }, content: 'watch out' }
+    ])
+    const block = looseDoc(editor)[0]
+    expect(block.type).toBe('callout')
+    expect(block.props.alertType).toBe('warning')
+    expect(Array.isArray(block.content)).toBe(true)
+    const containers = pmContainers(editor)
+    expect(containers[0].content?.[0].type).toBe('callout')
+    expect(containers[0].content?.[0].attrs?.alertType).toBe('warning')
+    const editor2 = roundTrip(editor)
+    expect(looseDoc(editor2)[0].props.alertType).toBe('warning')
+    expect((looseDoc(editor2)[0].content as Array<{ text?: string }>)[0].text).toBe('watch out')
+  })
+
+  it('五种类型均为合法 values（BN json 直建）', () => {
+    const editor = makeEditor(
+      (['note', 'tip', 'important', 'warning', 'caution'] as const).map((alertType) => ({
+        type: 'callout',
+        props: { alertType },
+        content: 'x'
+      }))
+    )
+    expect(looseDoc(editor).map((b) => b.props.alertType)).toEqual(['note', 'tip', 'important', 'warning', 'caution'])
+  })
+
+  it('键盘语义：enter 为块内换行（飞书多行合并），空块 Enter 复位为段落', () => {
+    const editor = makeEditor([{ type: 'paragraph', content: 'x' }])
+    const specs = editor.schema.blockSpecs as Record<string, {
+      implementation: { keyboard: (block: unknown) => Record<string, unknown> }
+    }>
+    const callout = specs.callout.implementation.keyboard({ type: 'callout', props: {} })
+    expect(callout.enter).toBe('line-break')
+    expect(callout.emptyEnterResets).toBe(true)
+    expect(callout.splitKeepsType).toBe(false)
+    expect((callout.resetsTo as { type?: string }).type).toBe('paragraph')
+  })
+
+  it('Enter 行为实证：非空高亮块 Enter 块内换行不分裂，空块 Enter 复位为段落', () => {
+    /** 全真 keymap 模拟：遍历 state.plugins 的 handleKeyDown 做 first-truthy 短路（与 PM 分发同构） */
+    const simulateEnter = (editor: ReturnType<typeof makeEditor>): boolean => {
+      const view = (editor as unknown as { _tiptapEditor: { view: unknown } })._tiptapEditor.view as {
+        state: { plugins: Array<{ props?: { handleKeyDown?: (v: unknown, e: unknown) => boolean } }> }
+      }
+      const event = { key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }
+      for (const plugin of view.state.plugins) {
+        const handler = plugin.props?.handleKeyDown
+        if (handler && handler(view, event)) return true
+      }
+      return false
+    }
+
+    // 非空块：Enter 插入换行（hardBreak 或折叠 \n），块数不变、类型不变
+    const editor = makeEditor([{ type: 'callout', props: { alertType: 'note' }, content: '第一行' }])
+    editor.setTextCursorPosition(editor.document[0].id as string, 'end')
+    const before = editor.document.length
+    const handled = simulateEnter(editor)
+    expect(handled).toBe(true)
+    expect(editor.document.length).toBe(before)
+    expect(editor.document[0].type).toBe('callout')
+    // 换行落进内容（BN json 中 hardBreak 节点或 text 内 \n 二态皆可）
+    const json = JSON.stringify(editor.document[0].content)
+    expect(json.includes('hardBreak') || json.includes('\\n')).toBe(true)
+
+    // 空块：Enter 复位为段落（emptyEnterResets 先于 line-break 判定）
+    const editor2 = makeEditor([{ type: 'callout', props: { alertType: 'note' } }])
+    editor2.setTextCursorPosition(editor2.document[0].id as string, 'start')
+    const handled2 = simulateEnter(editor2)
+    expect(handled2).toBe(true)
+    expect(editor2.document[0].type).toBe('paragraph')
+  })
+
+  it('updateBlock 修改 alertType 不动内容（类型切换弹层的执行原语）', () => {
+    const editor = makeEditor([{ type: 'callout', props: { alertType: 'note' }, content: 'keep me' }])
+    editor.updateBlock(editor.document[0], { props: { alertType: 'caution' } } as never)
+    expect(looseDoc(editor)[0].props.alertType).toBe('caution')
+    expect((looseDoc(editor)[0].content as Array<{ text?: string }>)[0].text).toBe('keep me')
   })
 })
 

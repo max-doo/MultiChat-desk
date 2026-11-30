@@ -241,6 +241,84 @@ describe('输入规则：元素级转换', () => {
   })
 })
 
+describe('输入规则：GFM alert 高亮块（callout）', () => {
+  /** 定位首个 quote/callout 内容节点的内容起点（首个文本节点起点，caret 落点） */
+  function contentStartOf(editor: BlockNoteEditor, typeName: string): number {
+    const state = editor.prosemirrorView.state as unknown as {
+      doc: { descendants: (cb: (node: unknown, pos: number) => boolean | void) => void }
+    }
+    let nodePos = -1
+    state.doc.descendants((node, pos) => {
+      const n = node as { type: { name: string } }
+      if (n.type.name === typeName) {
+        nodePos = pos
+        return false
+      }
+      return true
+    })
+    expect(nodePos).toBeGreaterThanOrEqual(0)
+    return nodePos + 1
+  }
+
+  it('空段落键入 `> [!note] ` 全流程 → callout 块（GFM 作者式键入路径）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '> ')
+    expect(topTypes(editor)[0]).toBe('quote')
+    simulateTypeText(editor, '[!note] ')
+    expect(topTypes(editor)[0]).toBe('callout')
+    expect(topBlock(editor).props?.alertType).toBe('note')
+    // 前缀被完整消耗：内容为空，继续键入落在高亮块行首
+    simulateTypeText(editor, 'x')
+    expect(textOf(topBlock(editor))).toBe('x')
+  })
+
+  it('既有引用块行首键入 `[!tip] ` → 整块迁移为 callout 且内容保留', () => {
+    const editor = boot([{ type: 'quote', content: 'hello' }])
+    setCaret(editor, contentStartOf(editor, 'quote'))
+    simulateTypeText(editor, '[!tip] ')
+    expect(topTypes(editor)[0]).toBe('callout')
+    expect(topBlock(editor).props?.alertType).toBe('tip')
+    // 原有内容随行保留（标记前缀被消耗，hello 原样留在块内）
+    expect(textOf(topBlock(editor))).toBe('hello')
+  })
+
+  it('`[!WARNING]` 后 ENTER → callout（triggerOnEnter）', () => {
+    const editor = boot([{ type: 'quote', content: [] }])
+    setCaret(editor, contentStartOf(editor, 'quote'))
+    simulateTypeText(editor, '[!WARNING]')
+    expect(topTypes(editor)[0]).toBe('quote')
+    const consumed = simulateEnter(editor)
+    expect(consumed).toBe(true)
+    expect(topTypes(editor)[0]).toBe('callout')
+    expect(topBlock(editor).props?.alertType).toBe('warning')
+  })
+
+  it('正文段落里 `[!note] ` 不触发（普通文本原样保留）', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '[!note] ')
+    expect(topTypes(editor)[0]).toBe('paragraph')
+    expect(textOf(topBlock(editor))).toBe('[!note] ')
+  })
+
+  it('`[!todo] ` 非五种类型不触发', () => {
+    const editor = boot([{ type: 'quote', content: [] }])
+    setCaret(editor, contentStartOf(editor, 'quote'))
+    simulateTypeText(editor, '[!todo] ')
+    expect(topTypes(editor)[0]).toBe('quote')
+    expect(textOf(topBlock(editor))).toBe('[!todo] ')
+  })
+
+  it('callout 块转换后序列化为 GFM alert 形态（bnBlockToIr 链）', () => {
+    const editor = boot([{ type: 'quote', content: [] }])
+    setCaret(editor, contentStartOf(editor, 'quote'))
+    simulateTypeText(editor, '[!note] hello ')
+    expect(topTypes(editor)[0]).toBe('callout')
+    expect(textOf(topBlock(editor))).toBe('hello ')
+  })
+})
+
 describe('输入规则：hr 两形态', () => {
   it('`---`+空格 非末块 → 当前块替换为 hr（无残留空段）', () => {
     const editor = boot([

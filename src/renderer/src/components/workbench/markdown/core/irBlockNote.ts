@@ -35,6 +35,7 @@ import {
 } from '@blocknote/core'
 import { createNumberedIndexingPlugin } from './numberedIndexing'
 import type {
+  IrAlertType,
   IrBlock,
   IrInline,
   IrListItemBlock,
@@ -381,6 +382,8 @@ export function irBlockToBnJson(block: IrBlock): BnJsonBlock {
       return { type: 'heading', props: { level: block.level }, content: irInlinesToBn(block.content) }
     case 'quote':
       return { type: 'quote', content: irInlinesToBn(block.content) }
+    case 'callout':
+      return { type: 'callout', props: { alertType: block.alertType }, content: irInlinesToBn(block.content) }
     case 'codeBlock':
       return {
         type: 'codeBlock',
@@ -754,6 +757,18 @@ export function bnBlockToIr(block: BnJsonBlock): IrBlock {
     }
     case 'quote':
       return { kind: 'quote', content: bnInlinesToIr(block.content), ...base }
+    case 'callout': {
+      const rawAlertType = str(props.alertType).toLowerCase()
+      const alertType: IrAlertType = (
+        rawAlertType === 'tip' ||
+        rawAlertType === 'important' ||
+        rawAlertType === 'warning' ||
+        rawAlertType === 'caution'
+          ? rawAlertType
+          : 'note'
+      ) as IrAlertType
+      return { kind: 'callout', alertType, content: bnInlinesToIr(block.content), ...base }
+    }
     case 'codeBlock': {
       const language = str(props.language)
       const meta = str(props.meta)
@@ -1010,6 +1025,7 @@ export function createMarkdownBnExtensions() {
  * 契约命名表（第八节修正案）的 vanilla 占位实现——仅 harness 使用。
  * 键名与 propSchema 逐一对齐 w5 交付的 markdown/nodes/；
  * 生产环境由 MarkdownEditor.tsx 以 w5 的 createReact*Spec 同键名替换渲染层。
+ * callout（GFM alert/飞书高亮块）为迁移完成后新增的第八个自定义块，同表收纳。
  */
 export function createVanillaFreezeTableSpecs() {
   return {
@@ -1108,6 +1124,22 @@ export function createVanillaFreezeTableSpecs() {
           content: 'plain'
         },
         { render: makeEditableStubRender('div') as never }
+      )(),
+      callout: createBlockSpec(
+        {
+          type: 'callout',
+          propSchema: {
+            alertType: {
+              default: 'note',
+              values: ['note', 'tip', 'important', 'warning', 'caution'] as const
+            }
+          },
+          content: 'inline'
+        },
+        // 键盘语义与 BN 默认 quote 逐键对齐（default 不声明键盘即全默认）：
+        // Enter 分裂出段落（第一行末尾 Enter 可退出高亮块）、行首 Backspace 复位为段落、
+        // Shift+Enter 块内换行；meta.isolating 与默认 quote 一致为 false。
+        { render: makeEditableStubRender('div') as never, meta: { isolating: false } as never }
       )()
     }
   }

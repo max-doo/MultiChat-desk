@@ -18,6 +18,7 @@ export { htmlTableBlockSpec, htmlTableConfig, HtmlTableRender } from './htmlTabl
 export { hrBlockSpec, hrConfig, HrRender } from './hrBlock'
 export { customImageBlockSpec, customImageConfig, CustomImageRender } from './customImageBlock'
 export { equationBlockSpec, equationBlockConfig, EquationBlockRender } from './equationBlock'
+export { calloutBlockSpec, calloutConfig, CalloutRender, CALLOUT_TYPE_META, CALLOUT_TYPES } from './calloutBlock'
 export {
   pendingInsertBlockSpec,
   pendingInsertConfig,
@@ -48,6 +49,7 @@ import { htmlTableBlockSpec } from './htmlTableBlock'
 import { hrBlockSpec } from './hrBlock'
 import { customImageBlockSpec } from './customImageBlock'
 import { equationBlockSpec } from './equationBlock'
+import { calloutBlockSpec } from './calloutBlock'
 import { pendingBarBlockSpec, pendingInsertBlockSpec } from './pendingBlocks'
 import { footnoteRefInlineSpec } from './footnoteRefInline'
 import { wikiLinkInlineSpec } from './wikiLinkInline'
@@ -68,6 +70,7 @@ export function createCustomBlockSpecs() {
     hr: hrBlockSpec(),
     customImage: customImageBlockSpec(),
     equationBlock: equationBlockSpec(),
+    callout: calloutBlockSpec(),
     pendingInsert: pendingInsertBlockSpec(),
     pendingBar: pendingBarBlockSpec()
   }

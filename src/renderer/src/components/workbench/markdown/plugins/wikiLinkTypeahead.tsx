@@ -229,7 +229,7 @@ function WikiMenuBody(props: {
   }, [props.items, props.lastQueryRef, suggestionMenu])
 
   return (
-    <div className="workbench-wiki-typeahead min-w-[280px] max-w-[360px] max-h-[300px] overflow-y-auto rounded-xl border border-black/10 dark:border-white/15 bg-white/95 dark:bg-gray-900/95 shadow-float backdrop-blur-xl p-1.5 space-y-0.5 select-none context-menu-animate">
+    <div className="md-solid-menu workbench-wiki-typeahead min-w-[280px] max-w-[360px] max-h-[300px] overflow-y-auto rounded-xl p-1.5 space-y-0.5 select-none context-menu-animate">
       {props.items.length === 0 ? (
         <div className="py-6 text-center text-label text-text-secondary">未找到匹配文件</div>
       ) : (

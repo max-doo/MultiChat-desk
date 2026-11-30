@@ -25,6 +25,8 @@ import { zh } from '@blocknote/core/locales'
 import {
   MarkdownUxPluginSet,
   MarkdownSideMenuController,
+  MarkdownSideMenuAiWiringProvider,
+  headingPathForBlock,
   createMarkdownPasteHandler,
   footnoteStatusExtension,
   markdownCodeHighlightExtension,
@@ -32,6 +34,7 @@ import {
   markdownInputRulesExtension,
   MC_ANNOTATION_INTENT_EVENT,
   type HeadingFoldAdapterInternal,
+  type MarkdownSideMenuAiWiring,
   type PasteHostContext
 } from './plugins'
 import {
@@ -54,8 +57,18 @@ import {
 } from './core/irBlockNote'
 import { createCustomBlockSpecs, createCustomInlineContentSpecs } from './nodes'
 import { useWorkbenchStore } from '../../../store/workbenchStore'
-import { useWorkbenchPaneStoreApi } from '../../../store/workbenchPaneContext'
+import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../../store/workbenchPaneContext'
 import { useAnnotationStore } from '../../../store/annotationStore'
+import { WORKBENCH_AI_SELECTION_ACTIONS } from '../WorkbenchSelectionMenu'
+import {
+  collectCompanionTargets,
+  injectIntoPane,
+  injectIntoUnifiedBar,
+  runCompanionQuickAction,
+  type CompanionMode
+} from '../../free/freeCompanion'
+import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
+import type { WorkbenchAiAction } from '../../../store/workbenchStore'
 import {
   AnnotationUiHost,
   createAnnotationBridge,
@@ -230,6 +243,14 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
 
   const pasteHandler = useMemo(() => createMarkdownPasteHandler(getPasteContext), [getPasteContext])
 
+  // —— 块操作菜单 AI 功能区接线（对齐划词右键菜单 WORKBENCH_AI_SELECTION_ACTIONS，输入为整块内容） ——
+  // legacy 工作台：askAi 注入侧边 AI 输入框（仅写草稿不自动发送）；
+  // 导图走 pendingMindmapSelection+右侧栏（生成动作仍由用户确认）；
+  // 自由工作台文件面板：与选区菜单同一契约——伴读注入菜单选目标（绝不自动发送），
+  // 注入文本预套用与 legacy askAi 一致的提问模板；无导图表面故隐藏「生成思维导图」。
+  // 伴读菜单渲染在本层（编辑器组件常驻）而非侧菜单——侧菜单随悬停隐藏卸载不影响其存活。
+  const filePaneId = useFilePaneId()
+
   // 文件切换即重建编辑器（history 自然清空，等价 Lexical 的 CLEAR_HISTORY_COMMAND）
   const editor = useCreateBlockNote(
     {
@@ -237,6 +258,10 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
       dictionary: markdownDictionary as never,
       animations: false,
       defaultStyles: true,
+      // 侧菜单悬停感应带：fold 箭头在编辑器内容左缘外 gutter（article 的 px-[84px] 内），
+      // 默认 hoverMargin 0 时指针一离开编辑器盒（哪怕去点同一行的折叠箭头）菜单即隐。
+      // 64px 覆盖 gutter 全宽——箭头/chip 悬停意图链路上菜单保持附着于原块。
+      sideMenu: { hoverMargin: 64 } as never,
       // 粘贴链：修正案 §8.4 单函数内顺序分支（图片 > $$公式 > 脚注/引文/注释 > 裸链 > 默认管线兜底）
       pasteHandler: pasteHandler as never,
       // 输入规则接线（w7）：BN 原生块级输入规则与 Lexical 语义不符且干扰接管链——
@@ -259,6 +284,56 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
     } as never,
     [activeFilePath]
   ) as unknown as BlockNoteEditor
+
+  // AI 接线在编辑器创建之后（导图 headingPath 推导需要 editor.document）。
+  // 条目两态同表（对齐划词右键菜单），仅自由工作台隐藏「生成思维导图」（无导图表面）。
+  // 伴读动作 → 注入模式：ask 走 raw 引用形态（草稿由用户在面板内补问句），
+  // explain/polish/summarize 各有模板；其他（含未来扩展）回落 raw。
+  const companionModeOf = (action: string): CompanionMode =>
+    action === 'explain' || action === 'polish' || action === 'summarize' ? action : 'raw'
+  const sideMenuAiWiring = useMemo<MarkdownSideMenuAiWiring>(
+    () => ({
+      entries: filePaneId
+        ? WORKBENCH_AI_SELECTION_ACTIONS.filter((item) => item.action !== 'mindmap')
+        : WORKBENCH_AI_SELECTION_ACTIONS,
+      onSelect: (action, text, anchorRect, blockId) => {
+        if (filePaneId) return
+        const state = wbStoreApi.getState()
+        if (action === 'mindmap') {
+          const headingPath = blockId ? headingPathForBlock(editor.document as never, blockId) : []
+          state.setPendingMindmapSelection({ text, headingPath })
+          state.openRightPane('mindmap')
+          return
+        }
+        state.askAi(text, action as WorkbenchAiAction)
+      },
+      // 自由工作台伴读注入接线（与选区右键菜单同一契约：只注入输入框/草稿，绝不自动发送）。
+      // 目标选择内嵌块菜单二级菜单——≥2 目标时 hover AI 行展开；单/零目标点击直接执行
+      // （零目标=新建 AI 面板并注入）。文本模板统一走 formatCompanionQuote（含 polish 扩展），
+      // 不得在装配层预包装——injectIntoPane 内部会再套一次，预包装会双重引号。
+      companion: filePaneId
+        ? {
+            getTargets: () => collectCompanionTargets(useFreeWorkbenchStore.getState().panes),
+            resolveAction: (action, text) => {
+              const mode = companionModeOf(action)
+              const targets = collectCompanionTargets(useFreeWorkbenchStore.getState().panes)
+              if (targets.length >= 2) return false
+              return runCompanionQuickAction(text, mode) !== 'ambiguous'
+            },
+            injectTo: (paneId, action, text) => {
+              void injectIntoPane(paneId, text, companionModeOf(action)).then((result) => {
+                if (!result.success) console.warn('[block-menu-ai] 注入失败:', result.error)
+              })
+            },
+            hoverPane: (paneId) => useFreeWorkbenchStore.getState().setHoveredPane(paneId),
+            fillUnified: (action, text) => {
+              injectIntoUnifiedBar(text, companionModeOf(action))
+            }
+          }
+        : undefined
+    }),
+    [filePaneId, wbStoreApi, editor]
+  )
 
   const syncStateRef = useRef<SyncState | null>(null)
   const annotationBridgeRef = useRef<AnnotationBridge | null>(null)
@@ -509,7 +584,9 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
         emojiPicker={false}
         comments={false}
       >
-        <MarkdownSideMenuController />
+        <MarkdownSideMenuAiWiringProvider wiring={sideMenuAiWiring}>
+          <MarkdownSideMenuController />
+        </MarkdownSideMenuAiWiringProvider>
         <MarkdownUxPluginSet
           pasteContext={getPasteContext}
           anchorElem={anchorElem}

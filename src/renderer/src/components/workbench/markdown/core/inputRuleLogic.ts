@@ -36,7 +36,7 @@
  * - 表格尾随空格即时转换但 `|` 键不参与，多列表格交互键入实际畸形
  *   （首个完整行 `| a |`+空格转换后，后续输入落入单元格文本）。
  */
-import type { IrInline, IrListType } from './irTypes'
+import type { IrAlertType, IrInline, IrListType } from './irTypes'
 import { getLinkLabelOpener, isEscaped, scanCodeSpans, unescapeText, parseInlineSegment } from './irParse'
 import { normalizeWorkbenchLocalFileLink } from '../../workbenchLinks'
 import { isCitationInner } from '../../workbenchCitations'
@@ -51,6 +51,13 @@ export interface InputRuleEnv {
   context?: InputRuleContext
   /** 光标所在块是否为根级直接子块且光标位于块内首个文本节点（元素级规则门槛，默认 true） */
   elementEligible?: boolean
+  /**
+   * 光标是否位于引用块（quote）内首个文本节点——callout 规则的专属门槛。
+   * 引用块在 Lexical shadow root 语义下整体不做元素级转换（elementEligible=false），
+   * 但 GFM alert 的 `[!TYPE]` 标记合法载体恰恰就是引用块首行，
+   * 故 callout 规则独立于元素门槛单独求值。
+   */
+  calloutEligible?: boolean
   /** 光标后一个字符（intraword 关闭规则需要判断词内位置；行尾缺省为 undefined 即放行） */
   charAfterCaret?: string
   /** 当前块之后是否存在兄弟块（HR 替换 vs 段前插入决策） */
@@ -79,6 +86,7 @@ export interface FormatInstruction {
 export type ConvertBlockSpec =
   | { type: 'heading'; level: number }
   | { type: 'quote' }
+  | { type: 'callout'; alertType: IrAlertType }
   | { type: 'listItem'; listType: IrListType; checked?: boolean; indent: number; markerChar?: string; startNumber?: number }
   | { type: 'hr'; insertBeforeInsteadOfReplace: boolean }
   | { type: 'image'; alt: string; src: string; title?: string; attrs?: string; angleSrc: boolean }
@@ -114,6 +122,7 @@ export type InputRuleId =
   | 'bareLink'
   | 'heading'
   | 'quote'
+  | 'callout'
   | 'bulletList'
   | 'orderedList'
   | 'codeFence'
@@ -161,6 +170,7 @@ export const INPUT_RULE_REGISTRY: readonly InputRuleSpec[] = [
   { id: 'bareLink', category: 'textMatch', trigger: null, fireOnEnter: false, inert: true },
   { id: 'heading', category: 'element', trigger: ' ', fireOnEnter: true },
   { id: 'quote', category: 'element', trigger: ' ', fireOnEnter: true },
+  { id: 'callout', category: 'element', trigger: ' ', fireOnEnter: true },
   { id: 'bulletList', category: 'element', trigger: ' ', fireOnEnter: true },
   { id: 'orderedList', category: 'element', trigger: ' ', fireOnEnter: true },
   { id: 'codeFence', category: 'multiline', trigger: ' ', fireOnEnter: true },
@@ -185,6 +195,12 @@ const UNORDERED_LIST_REGEX = /^(\s*)[-*+]\s/
 const CHECK_LIST_REGEX = /^(\s*)(?:[-*+]\s)?\s?(\[(\s|x)?\])\s/i
 const HEADING_REGEX = /^(#{1,6})\s/
 const QUOTE_REGEX = /^>\s/
+/**
+ * GFM alert 键入标记：`[!TYPE]` 行内前缀 + 至多一个尾随空格（大小写不敏感）。
+ * 尾随空格归入被消耗前缀——键入路径的空格是规则触发符本身（与 quote 的 `> ` 同构），
+ * 不残留为行首内容空格；ENTER 路径无尾随空格，`\s?` 可选分支命中裸标记。
+ */
+const ALERT_INPUT_REGEX = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s?/i
 const CODE_START_REGEX = /^([ \t]*`{3,})([\w-]+)?[ \t]?/
 const HR_REGEX = /^(---|\*\*\*|___)\s?$/
 const IMAGE_BLOCK_REGEX =
@@ -270,6 +286,20 @@ function matchQuoteInputRule(text: string, enter: boolean): InputRuleAction | nu
   const match = text.match(QUOTE_REGEX)
   if (!match || !matchLengthOk(match[0], text.length, enter)) return null
   return convertBlock('quote', match[0].length, { type: 'quote' })
+}
+
+/**
+ * GFM alert 键入转换：引用块首行键入 `[!TYPE]` + 空格/ENTER → 整块迁移为 callout。
+ * 只在引用块内求值（calloutEligible 专属门槛），与 quote 元素规则互斥——
+ * 正文段落里键入 `[!note]` 不会凭空产生高亮块（必须先有引用块载体）。
+ */
+function matchCalloutInputRule(text: string, enter: boolean): InputRuleAction | null {
+  const match = text.match(ALERT_INPUT_REGEX)
+  if (!match || !matchLengthOk(match[0], text.length, enter)) return null
+  return convertBlock('callout', match[0].length, {
+    type: 'callout',
+    alertType: match[1].toLowerCase() as IrAlertType
+  })
 }
 
 function matchBulletListInputRule(text: string, enter: boolean): InputRuleAction | null {
@@ -812,6 +842,12 @@ export function matchInputRules(
   const enter = input.trigger === 'enter'
 
   if (enter) {
+    // callout 专属门槛：引用块内元素规则整体关闭，但 `[!TYPE]` 恰是引用块内的
+    // 合法键入转换（GFM alert 载体即引用块），独立于 elementEligible 先行求值。
+    if ((env.calloutEligible ?? false) === true) {
+      const callout = matchCalloutInputRule(text, true)
+      if (callout) return callout
+    }
     if (!(env.elementEligible ?? true)) return matchInlineTail(text, env)
     const element = matchElementInputRules(text, { enter: true, env })
     if (element) return element
@@ -822,6 +858,12 @@ export function matchInputRules(
 
   const typedChar = input.typedChar
   if (!typedChar) return null
+
+  // callout 键入路径（空格触发）同样走专属门槛
+  if (typedChar === ' ' && (env.calloutEligible ?? false) === true) {
+    const callout = matchCalloutInputRule(text, false)
+    if (callout) return callout
+  }
 
   // element + multiline：仅空格键入可触发，且需元素门槛
   if (typedChar === ' ' && (env.elementEligible ?? true)) {
@@ -888,7 +930,12 @@ export function matchInputRule(
 
   switch (spec.category) {
     case 'element': {
-      if (!(env.elementEligible ?? true)) return null
+      // callout 走专属门槛（引用块内合法），其余元素规则走 elementEligible
+      if (ruleId === 'callout') {
+        if (!(env.calloutEligible ?? false)) return null
+      } else if (!(env.elementEligible ?? true)) {
+        return null
+      }
       if (enter) {
         if (!spec.fireOnEnter) return null
       } else if (input.typedChar !== ' ') {
@@ -909,6 +956,8 @@ export function matchInputRule(
           return matchHeadingInputRule(text, enter)
         case 'quote':
           return matchQuoteInputRule(text, enter)
+        case 'callout':
+          return matchCalloutInputRule(text, enter)
         case 'bulletList':
           return matchBulletListInputRule(text, enter)
         case 'orderedList':

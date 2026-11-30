@@ -25,6 +25,8 @@ import {
   blockConvertible,
   blockTypeGlyph,
   convertBlockToType,
+  blockTextForAi,
+  headingPathForBlock,
   serializeBlockToMarkdown
 } from './slashMenu'
 
@@ -58,6 +60,7 @@ describe('slash 菜单项集（原版 `+` 菜单对齐）', () => {
       '标题 2',
       '标题 3',
       '引用',
+      '高亮块',
       '有序列表',
       '无序列表',
       '待办清单',
@@ -118,6 +121,21 @@ describe('slash 菜单项集（原版 `+` 菜单对齐）', () => {
     expect((tableBlock?.content?.rows?.[0] as { cells?: unknown[] })?.cells?.length).toBe(3)
     expect(tableBlock?.content?.headerRows).toBe(1)
   })
+
+  it('高亮块项：紧随引用插入，点击产生 callout 块（默认 note 类型）', () => {
+    const editor = boot()
+    const items = buildSlashMenuItems(editor, () => {})
+    const titles = items.map((item) => item.key)
+    expect(titles.indexOf('callout')).toBe(titles.indexOf('quote') + 1)
+    const callout = items.find((item) => item.key === 'callout')
+    expect(callout).toBeDefined()
+    setCaret(editor, 2)
+    callout?.onItemClick()
+    const doc = editor.document as Array<{ type: string; props?: { alertType?: string } }>
+    const calloutBlock = doc.find((block) => block.type === 'callout')
+    expect(calloutBlock).toBeDefined()
+    expect(calloutBlock?.props?.alertType).toBe('note')
+  })
 })
 
 describe('装配形态断言（0.57 知识钉死）', () => {
@@ -177,6 +195,7 @@ describe('飞书式块操作菜单（侧菜单逻辑）', () => {
     expect(blockConvertible({ type: 'paragraph' })).toBe(true)
     expect(blockConvertible({ type: 'heading' })).toBe(true)
     expect(blockConvertible({ type: 'quote' })).toBe(true)
+    expect(blockConvertible({ type: 'callout' })).toBe(true)
     expect(blockConvertible({ type: 'codeBlock' })).toBe(true)
     expect(blockConvertible({ type: 'table' })).toBe(false)
     expect(blockConvertible({ type: 'equationBlock' })).toBe(false)
@@ -184,19 +203,23 @@ describe('飞书式块操作菜单（侧菜单逻辑）', () => {
     expect(blockConvertible({ type: 'customImage' })).toBe(false)
   })
 
-  it('blockTypeGlyph：正文 T、标题 H+N、列表/引用/代码图标，未知类型 null', () => {
-    expect(blockTypeGlyph({ type: 'paragraph' })).toEqual({ kind: 'text', text: 'T' })
-    expect(blockTypeGlyph({ type: 'heading', props: { level: 2 } })).toEqual({ kind: 'text', text: 'H2' })
-    expect(blockTypeGlyph({ type: 'heading', props: { level: 5 } })).toEqual({ kind: 'text', text: 'H5' })
-    expect(blockTypeGlyph({ type: 'bulletListItem' })).toEqual({ kind: 'icon', icon: 'format_list_bulleted' })
-    expect(blockTypeGlyph({ type: 'quote' })).toEqual({ kind: 'icon', icon: 'format_quote' })
+  it('blockTypeGlyph：正文/标题/列表/引用全部图标键（弃用文字字形），未知类型 null', () => {
+    expect(blockTypeGlyph({ type: 'paragraph' })).toBe('text_fields')
+    expect(blockTypeGlyph({ type: 'heading', props: { level: 1 } })).toBe('format_h1')
+    expect(blockTypeGlyph({ type: 'heading', props: { level: 2 } })).toBe('format_h2')
+    expect(blockTypeGlyph({ type: 'heading', props: { level: 5 } })).toBe('format_h5')
+    expect(blockTypeGlyph({ type: 'bulletListItem' })).toBe('format_list_bulleted')
+    expect(blockTypeGlyph({ type: 'quote' })).toBe('format_quote')
+    expect(blockTypeGlyph({ type: 'callout', props: { alertType: 'note' } })).toBe('info')
+    expect(blockTypeGlyph({ type: 'callout', props: { alertType: 'warning' } })).toBe('info')
+    expect(blockTypeGlyph({ type: 'callout', props: { alertType: 'tip' } })).toBe('info')
     expect(blockTypeGlyph({ type: 'customImage' })).toBeNull()
   })
 
-  it('转换目录只收 inline 内容系 9 项（表格/公式块/分割线等无转换入口）且 key 唯一', () => {
-    expect(BLOCK_CONVERSIONS.length).toBe(9)
+  it('转换目录只收 inline 内容系 10 项（表格/公式块/分割线等无转换入口）且 key 唯一', () => {
+    expect(BLOCK_CONVERSIONS.length).toBe(10)
     const keys = BLOCK_CONVERSIONS.map((item) => item.key)
-    expect(new Set(keys).size).toBe(9)
+    expect(new Set(keys).size).toBe(10)
     // 用户验收裁定：文字不可能无损变成公式块/分割线/表格——目录内不得出现这些 key
     expect(keys).not.toContain('table')
     expect(keys).not.toContain('equationBlock')
@@ -225,6 +248,16 @@ describe('飞书式块操作菜单（侧菜单逻辑）', () => {
     expect(after[0].type).toBe('checkListItem')
   })
 
+  it('inline 转换：段落 → 高亮块保留文本，序列化出 GFM alert 形态', () => {
+    const editor = bootWithContent()
+    const doc = editor.document as Array<{ id: string; type: string }>
+    convertBlockToType(editor, doc[0] as never, 'callout')
+    const after = editor.document as Array<{ type: string; props?: { alertType?: string } }>
+    expect(after[0].type).toBe('callout')
+    expect(after[0].props?.alertType).toBe('note')
+    expect(serializeBlockToMarkdown(editor.document[0] as never)).toBe('> [!NOTE]\n> hello')
+  })
+
   it('同类型转换为 no-op（文档结构不变）', () => {
     const editor = bootWithContent()
     const before = JSON.stringify(editor.document)
@@ -238,5 +271,54 @@ describe('飞书式块操作菜单（侧菜单逻辑）', () => {
     const doc = editor.document as Array<{ type: string }>
     expect(serializeBlockToMarkdown(doc[0])).toBe('hello')
     expect(() => serializeBlockToMarkdown({ type: 'hr' })).not.toThrow()
+  })
+
+  it('blockTextForAi：段落出 markdown 文本，空串回退 inline 纯文本', () => {
+    const editor = bootWithContent()
+    const doc = editor.document as Array<{ type: string; content?: unknown }>
+    expect(blockTextForAi(doc[0] as never)).toBe('hello')
+    // 空段落（空串 markdown）回退 inline 纯文本仍为空串——AI 区对该块不渲染
+    expect(blockTextForAi({ type: 'paragraph', content: [] } as never)).toBe('')
+    // 序列化失败的畸形对象回退 inline 纯文本提取
+    expect(blockTextForAi({ content: [{ type: 'text', text: 'fallback文本' }] } as never)).toBe('fallback文本')
+  })
+
+  it('headingPathForBlock：DFS 标题栈——目标块上级标题链按层级收集', () => {
+    const documentBlocks = [
+      { id: 'h1', type: 'heading', props: { level: 1 }, content: [{ type: 'text', text: '第一章' }], children: [] },
+      { id: 'p1', type: 'paragraph', content: [{ type: 'text', text: '正文' }], children: [] },
+      {
+        id: 'h2',
+        type: 'heading',
+        props: { level: 2 },
+        content: [{ type: 'text', text: '小节' }],
+        children: [{ id: 'p2', type: 'paragraph', content: [{ type: 'text', text: '嵌套' }], children: [] }]
+      }
+    ]
+    expect(headingPathForBlock(documentBlocks as never, 'p1')).toEqual(['第一章'])
+    expect(headingPathForBlock(documentBlocks as never, 'p2')).toEqual(['第一章', '小节'])
+    // 目标本身是标题：自身不入链（与选区「所在位置之前」语义一致）
+    expect(headingPathForBlock(documentBlocks as never, 'h2')).toEqual(['第一章'])
+    expect(headingPathForBlock(documentBlocks as never, 'missing')).toEqual([])
+  })
+
+  it('headingPathForBlock：同级/更高级标题回退——第二章之后的块不携带第一章', () => {
+    const documentBlocks = [
+      { id: 'h1', type: 'heading', props: { level: 1 }, content: [{ type: 'text', text: '第一章' }], children: [] },
+      {
+        id: 'h2',
+        type: 'heading',
+        props: { level: 2 },
+        content: [{ type: 'text', text: '小节' }],
+        children: [{ id: 'p2', type: 'paragraph', content: [{ type: 'text', text: '嵌套' }], children: [] }]
+      },
+      { id: 'h1b', type: 'heading', props: { level: 1 }, content: [{ type: 'text', text: '第二章' }], children: [] },
+      { id: 'p3', type: 'paragraph', content: [{ type: 'text', text: '新章正文' }], children: [] }
+    ]
+    expect(headingPathForBlock(documentBlocks as never, 'p2')).toEqual(['第一章', '小节'])
+    expect(headingPathForBlock(documentBlocks as never, 'p3')).toEqual(['第二章'])
+    // 目标是标题本身：它终结的同级/更深小节不入链（第二章的上下文不含第一章——平级兄弟）
+    expect(headingPathForBlock(documentBlocks as never, 'h1b')).toEqual([])
+    expect(headingPathForBlock(documentBlocks as never, 'h2')).toEqual(['第一章'])
   })
 })

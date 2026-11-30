@@ -14,13 +14,15 @@ import {
 } from '../../store/freeWorkbenchStore'
 import { FREE_MAX_PANES, type FreePaneState } from '../../../../shared/types/freeWorkbench'
 
-export type CompanionMode = 'raw' | 'explain' | 'summarize'
+export type CompanionMode = 'raw' | 'explain' | 'summarize' | 'polish'
 
 /** 伴读文本包装：与原型 formatCompanionQuote 语义一致（不自动发送的提问草稿） */
 export function formatCompanionQuote(text: string, mode: CompanionMode = 'raw'): string {
   const clean = text.trim()
   if (mode === 'explain') return `请结合上下文，通俗清晰地解释以下内容：\n\n「${clean}」`
   if (mode === 'summarize') return `请提取以下内容的核心要点：\n\n「${clean}」`
+  // polish 为块菜单 AI 区扩展项（选区伴读无此入口）：与 legacy 润色指令同语义、引号形态统一为「」
+  if (mode === 'polish') return `请对以下内容进行润色，优化行文逻辑：\n\n「${clean}」`
   return `「${clean}」\n`
 }
 

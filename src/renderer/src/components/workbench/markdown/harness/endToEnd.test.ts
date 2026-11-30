@@ -406,6 +406,53 @@ describe('e2e S4 补充: 有损语料 B 类块编辑（清单 §2.4 步骤 4）'
   })
 })
 
+describe('GFM alert（高亮块/callout）端到端', () => {
+  const ALERT_DOC = '前置段落。\n\n> [!TIP]\n> 技巧内容第一行\n> 技巧内容第二行\n\n后续段落。\n'
+
+  it('导入即识别为 callout 块（alertType 保留小写原文类型）', () => {
+    const session = boot(ALERT_DOC)
+    const types = session.editor.document.map((b) => b.type)
+    expect(types).toEqual(['paragraph', 'callout', 'paragraph'])
+    expect((session.editor.document[1].props as { alertType?: string }).alertType).toBe('tip')
+  })
+
+  it('无编辑 flush 逐字节恒等（fidelity 透传底线）', () => {
+    const session = boot(ALERT_DOC)
+    expect(session.flush()).toBe(ALERT_DOC)
+  })
+
+  it('IR→BN→IR 语义往返序列化逐字一致', () => {
+    const session = boot(ALERT_DOC)
+    const bnBlock = JSON.parse(JSON.stringify(session.editor.document[1])) as BnJsonBlock
+    expect(serializeIrBlock(bnBlockToIr(bnBlock))).toBe('> [!TIP]\n> 技巧内容第一行\n> 技巧内容第二行')
+  })
+
+  it('编辑内容行 → 仅该块归一输出 GFM alert 形态，其余块逐字节不动', () => {
+    const session = boot(ALERT_DOC)
+    const blockId = session.editor.document[1].id as string
+    session.editor.setTextCursorPosition(blockId, 'end')
+    session.editor.transact((tr) => {
+      tr.insertText('编辑追加')
+    })
+    sync(session)
+    const output = session.flush()
+    expect(output).toContain('> [!TIP]\n')
+    expect(output).toContain('编辑追加')
+    expect(output.startsWith('前置段落。')).toBe(true)
+    expect(output.endsWith('后续段落。\n')).toBe(true)
+    expect(output).not.toContain('> [!TIP] 技巧内容')
+  })
+
+  it('alertType props 修改（类型切换）→ 标记行随类型改写', () => {
+    const session = boot(ALERT_DOC)
+    session.editor.updateBlock(session.editor.document[1], { props: { alertType: 'caution' } } as never)
+    sync(session)
+    const output = session.flush()
+    expect(output).toContain('> [!CAUTION]\n')
+    expect(output).toContain('技巧内容第一行')
+  })
+})
+
 describe('inlineCode 裁定实证（修正案遗留）', () => {
   it('原子 inline：相邻 inlineCode 边界保持（mark 方案会合并）', () => {
     const editor = BlockNoteEditor.create({

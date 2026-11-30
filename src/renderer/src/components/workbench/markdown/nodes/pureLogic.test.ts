@@ -114,6 +114,36 @@ describe('collectFootnoteStateFromBnDocument —— BN document JSON 遍历', ()
     expect(state.refIds.has('incell')).toBe(true)
   })
 
+  // 回归（实机取证）：BN 0.57 document JSON 中原生表格单元格是 tableCell 对象
+  // 形态（{type:'tableCell', props, content}），非裸 inline 数组——旧扫描按
+  // inline 数组 for..of 直接抛 TypeError: content is not iterable，使点击引用
+  // 打开菜单与工具栏插入脚注的两处 collectFootnoteState 调用点双双崩溃
+  it('tableCell 对象形态单元格（BN 0.57 真实结构）不崩溃且计入引用', () => {
+    const doc = [
+      {
+        type: 'table',
+        content: {
+          rows: [
+            {
+              cells: [
+                {
+                  type: 'tableCell',
+                  props: { backgroundColor: 'default', textColor: 'default', textAlignment: 'left' },
+                  content: [
+                    { type: 'text', text: '见注', styles: {} },
+                    { type: 'footnoteRef', props: { footnoteId: 'cellref' } }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+    const state = collectFootnoteStateFromBnDocument(doc)
+    expect(state.refIds.has('cellref')).toBe(true)
+  })
+
   it('footnoteDef 内容内的引用递归计入', () => {
     const doc = [
       {

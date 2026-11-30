@@ -13,6 +13,7 @@
  * - 识别失败的形态一律不产生特殊节点，其无损完全靠 rawText 透传
  */
 import type {
+  IrAlertType,
   IrBlock,
   IrInline,
   IrListItemBlock,
@@ -40,6 +41,13 @@ const BLOCK_EQUATION_START_REGEX = /^\$\$/
 const BLOCK_EQUATION_END_REGEX = /^\$\$\s*$/
 const FOOTNOTE_DEF_LINE_RE = /^[ \t]{0,3}\[\^([^\]\s:]+)\]:[ \t]*(.*)$/
 const FENCE_SCAN_RE = /^\s{0,3}(`{3,}|~{3,})/
+/**
+ * GFM alert 标记行：`[!TYPE]` 独占一行（允许尾随空白），大小写不敏感。
+ * GitHub/Obsidian 警报块契约——只有「去掉 `> ` 前缀后的第一内容行」整行
+ * 恰为该标记时，整个 quote 段才升级为 callout 块；`> [!NOTE] 内容` 同行
+ * 写法不是 alert 形态，按普通引用保留 `[!NOTE]` 字面文本（与 GitHub 一致）。
+ */
+const ALERT_MARKER_LINE_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*$/i
 
 // —————————————————————————————— 行模型 ——————————————————————————————
 
@@ -1589,6 +1597,21 @@ export function parseMarkdownToIr(body: string): IrParseResult {
             for (let i = span.startLine; i <= span.endLine; i++) {
               const qm = lines[i].text.match(QUOTE_REGEX)
               contentLines.push(qm ? lines[i].text.slice(qm[0].length) : lines[i].text)
+            }
+            // GFM alert：首个内容行整行恰为 `[!TYPE]` → 整个 quote 段升级为
+            // callout 块，标记行从内容中剔除（独占首行语义，序列化时还原）。
+            // 同行写法 `> [!NOTE] 内容` 不匹配独占行正则，按普通引用原样保留。
+            const alertMatch = contentLines.length > 0 ? contentLines[0].match(ALERT_MARKER_LINE_RE) : null
+            if (alertMatch) {
+              return {
+                kind: 'callout',
+                alertType: alertMatch[1].toLowerCase() as IrAlertType,
+                content: parseInlineLines(contentLines.slice(1)),
+                byteStart: 0,
+                byteEnd: 0,
+                rawText: '',
+                gapBefore: ''
+              }
             }
             return {
               kind: 'quote',

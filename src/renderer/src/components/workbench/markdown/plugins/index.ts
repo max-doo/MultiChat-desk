@@ -27,7 +27,16 @@ export { MarkdownEquationInteractions, MarkdownEquationEditor } from './equation
 export { MarkdownFootnoteInteractions } from './footnoteInteractions'
 export { footnoteStatusExtension, buildFootnoteStatusDecorations } from './footnoteInteractions'
 export { MarkdownWikiLinkInteractions, insertWikiLinkAtCursor } from './wikiLinkTypeahead'
-export { MarkdownSlashMenu, MarkdownSideMenuController, SlashMenuBody, buildSlashMenuItems, type SlashItem } from './slashMenu'
+export {
+  MarkdownSlashMenu,
+  MarkdownSideMenuController,
+  MarkdownSideMenuAiWiringProvider,
+  headingPathForBlock,
+  SlashMenuBody,
+  buildSlashMenuItems,
+  type MarkdownSideMenuAiWiring,
+  type SlashItem
+} from './slashMenu'
 export { MarkdownUxPluginSet, MarkdownFindProviderMount } from './pluginSet'
 export {
   analyzeDrop,

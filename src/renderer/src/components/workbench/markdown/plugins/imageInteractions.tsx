@@ -433,7 +433,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
             ref={menuRef}
             key={`${menu.x}-${menu.y}`}
             role="menu"
-            className="liquid-glass-menu fixed z-popover min-w-[192px] select-none rounded-xl py-1.5 text-body context-menu-animate"
+            className="md-solid-menu fixed z-popover min-w-[192px] select-none rounded-xl py-1.5 text-body context-menu-animate"
             style={{ left: menu.x, top: menu.y }}
             onContextMenu={(event) => event.preventDefault()}
           >

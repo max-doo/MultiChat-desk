@@ -193,7 +193,13 @@ function irBlocksHaveEquation(blocks: IrBlock[]): boolean {
   const scanInlines = (inlines: IrInline[]): boolean => irInlineHasEquation(inlines)
   for (const block of blocks) {
     if (block.kind === 'equationBlock') return true
-    if (block.kind === 'paragraph' || block.kind === 'heading' || block.kind === 'quote' || block.kind === 'footnoteDef') {
+    if (
+      block.kind === 'paragraph' ||
+      block.kind === 'heading' ||
+      block.kind === 'quote' ||
+      block.kind === 'callout' ||
+      block.kind === 'footnoteDef'
+    ) {
       if (scanInlines(block.content)) return true
     }
     if (block.kind === 'listItem') {
@@ -301,7 +307,7 @@ function irBlocksContainFootnote(blocks: IrBlock[]): boolean {
     inlines.some((inline) => inline.kind === 'footnoteRef' || (inline.kind === 'link' && scanInlines(inline.text)))
   for (const block of blocks) {
     if (block.kind === 'footnoteDef') return true
-    if (block.kind === 'paragraph' || block.kind === 'heading' || block.kind === 'quote') {
+    if (block.kind === 'paragraph' || block.kind === 'heading' || block.kind === 'quote' || block.kind === 'callout') {
       if (scanInlines(block.content)) return true
     }
     if (block.kind === 'listItem') {
@@ -323,7 +329,13 @@ function irBlocksContainInlineMarkup(blocks: IrBlock[]): boolean {
         inline.kind === 'citation' || inline.kind === 'comment' || (inline.kind === 'link' && scanInlines(inline.text))
     )
   for (const block of blocks) {
-    if (block.kind === 'footnoteDef' || block.kind === 'paragraph' || block.kind === 'heading' || block.kind === 'quote') {
+    if (
+      block.kind === 'footnoteDef' ||
+      block.kind === 'paragraph' ||
+      block.kind === 'heading' ||
+      block.kind === 'quote' ||
+      block.kind === 'callout'
+    ) {
       if (scanInlines(block.content)) return true
     }
     if (block.kind === 'listItem') {

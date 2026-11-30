@@ -23,6 +23,7 @@ export type MarkdownBlockKind =
   | 'paragraph'
   | 'heading'
   | 'quote'
+  | 'callout'
   | 'codeBlock'
   | 'listItem'
   | 'table'
@@ -133,6 +134,7 @@ export type BlockTypeConversion =
   | { kind: 'paragraph' }
   | { kind: 'heading'; level: number }
   | { kind: 'quote' }
+  | { kind: 'callout' }
   | { kind: 'codeBlock' }
   | { kind: 'listItem'; listType: FacadeListType }
 

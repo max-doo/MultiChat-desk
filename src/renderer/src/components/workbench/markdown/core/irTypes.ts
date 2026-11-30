@@ -142,6 +142,19 @@ export interface IrQuoteBlock extends IrBlockBase {
   content: IrInline[]
 }
 
+/** GFM alert / 飞书高亮块类型（逐字对齐 GitHub 五种；序列化统一大写） */
+export type IrAlertType = 'note' | 'tip' | 'important' | 'warning' | 'caution'
+
+export interface IrCalloutBlock extends IrBlockBase {
+  kind: 'callout'
+  alertType: IrAlertType
+  /**
+   * 与 quote 同构的扁平行内容；行间用 hardBreak inline 分隔；
+   * 导出归一为 `> [!TYPE]` 独占首行 + 逐行 `> ` 前缀（GFM alert 形态）
+   */
+  content: IrInline[]
+}
+
 export interface IrCodeBlock extends IrBlockBase {
   kind: 'codeBlock'
   /** 语言（info 串第一个词）；无语言时为 undefined */
@@ -216,6 +229,7 @@ export type IrBlock =
   | IrParagraphBlock
   | IrHeadingBlock
   | IrQuoteBlock
+  | IrCalloutBlock
   | IrCodeBlock
   | IrListItemBlock
   | IrTableBlock

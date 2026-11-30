@@ -9,6 +9,7 @@ import { serializeIrBlock, serializeIrInline } from './irSerialize'
 import { reassemble } from './irTestUtils'
 import type {
   IrBlock,
+  IrCalloutBlock,
   IrCodeBlock,
   IrFootnoteDefBlock,
   IrHeadingBlock,
@@ -224,6 +225,69 @@ describe('§1.1 引用块', () => {
   it('引用内列表标记按字面文本保留', () => {
     const quote = single('> - 引用内列表') as IrQuoteBlock
     expect(serializeIrBlock(quote)).toBe('> - 引用内列表')
+  })
+})
+
+describe('§1.1 GFM alert（高亮块/callout）', () => {
+  it('> [!NOTE] 独占首行升级为 callout，标记行从内容剔除', () => {
+    const block = single('> [!NOTE]\n> 提示内容') as IrCalloutBlock
+    expect(block.kind).toBe('callout')
+    expect(block.alertType).toBe('note')
+    expect(serializeIrInline(block.content)).toBe('提示内容')
+  })
+
+  it('五种类型全部识别（大小写不敏感）', () => {
+    for (const type of ['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION'] as const) {
+      const block = single(`> [!${type}]\n> x`) as IrCalloutBlock
+      expect(block.kind).toBe('callout')
+      expect(block.alertType).toBe(type.toLowerCase())
+    }
+    const lower = single('> [!tip]\n> x') as IrCalloutBlock
+    expect(lower.alertType).toBe('tip')
+  })
+
+  it('多行内容聚合为单块，行间 hardBreak', () => {
+    const blocks = parse('> [!WARNING]\n> 第一行\n> 第二行')
+    expect(blocks).toHaveLength(1)
+    const block = blocks[0] as IrCalloutBlock
+    expect(block.content.some((i) => i.kind === 'hardBreak')).toBe(true)
+    expect(serializeIrBlock(block)).toBe('> [!WARNING]\n> 第一行\n> 第二行')
+  })
+
+  it('序列化归一为大写标记独占首行', () => {
+    const block = single('> [!tip]\n> 技巧内容') as IrCalloutBlock
+    expect(serializeIrBlock(block)).toBe('> [!TIP]\n> 技巧内容')
+  })
+
+  it('同行写法 > [!NOTE] 内容 不是 alert（GitHub 同语义，按普通引用保留）', () => {
+    const block = single('> [!NOTE] 同行内容') as IrQuoteBlock
+    expect(block.kind).toBe('quote')
+    // 方括号文本在语义序列化中按既有规则转义为 &#91;&#93;（防链接语法歧义，
+    // 与语料库其他方括号断言同口径；未编辑块的字节透传由 fidelity 层负责，不受此影响）
+    expect(serializeIrInline(block.content)).toBe('&#91;!NOTE&#93; 同行内容')
+    expect(serializeIrBlock(block)).toBe('> &#91;!NOTE&#93; 同行内容')
+  })
+
+  it('标记行不在首行不是 alert', () => {
+    const blocks = parse('> 先说话\n> [!NOTE]\n> 后说话')
+    expect(blocks[0].kind).toBe('quote')
+  })
+
+  it('非五种类型（如 [!todo]）不是 alert', () => {
+    expect(single('> [!TODO]\n> x').kind).toBe('quote')
+  })
+
+  it('标记后无内容的空高亮块', () => {
+    const block = single('> [!IMPORTANT]') as IrCalloutBlock
+    expect(block.kind).toBe('callout')
+    expect(block.content).toHaveLength(0)
+    expect(serializeIrBlock(block)).toBe('> [!IMPORTANT]\n> ')
+  })
+
+  it('标记行尾随空白仍识别（独占行语义允许 trailing spaces）', () => {
+    const block = single('> [!CAUTION]  \n> x') as IrCalloutBlock
+    expect(block.kind).toBe('callout')
+    expect(block.alertType).toBe('caution')
   })
 })
 

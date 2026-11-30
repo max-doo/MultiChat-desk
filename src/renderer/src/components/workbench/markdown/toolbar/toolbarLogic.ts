@@ -218,6 +218,79 @@ export function insertFootnoteAtSelection(
   return true
 }
 
+// —————————————————————————————— 脚注引用菜单的支撑原语（纯 PM 事务层） ——————————————————————————————
+
+/** 文档内首个指定 id 的 footnoteRef 原子位置（nodesBetween 直扫，缺省 null） */
+export function findFootnoteRefPos(doc: PmDocLike, id: string): number | null {
+  let found: number | null = null
+  doc.nodesBetween(0, doc.content.size, (node, pos) => {
+    if (found !== null) return false
+    if (node.type.name === 'footnoteRef' && node.attrs.footnoteId === id) {
+      found = pos
+      return false
+    }
+    return true
+  })
+  return found
+}
+
+/** 文档内首个指定 id 的 footnoteRef 原子节点与位置（尺寸精确删除用） */
+export function findFootnoteRefNode(doc: PmDocLike, id: string): { pos: number; node: PmNodeLike } | null {
+  let found: { pos: number; node: PmNodeLike } | null = null
+  doc.nodesBetween(0, doc.content.size, (node, pos) => {
+    if (found !== null) return false
+    if (node.type.name === 'footnoteRef' && node.attrs.footnoteId === id) {
+      found = { pos, node }
+      return false
+    }
+    return true
+  })
+  return found
+}
+
+/** 删除指定位置的原子节点（replaceWith 空 fragment 语义）；pos 越界/节点不符返回 false */
+export function removeInlineNodeAt(editor: BlockNoteEditor, pos: number, typeName: string): boolean {
+  const state = readPmState(editor)
+  const node = (state.doc as unknown as { nodeAt: (p: number) => PmNodeLike | null }).nodeAt(pos)
+  if (!node || node.type.name !== typeName) return false
+  editor.transact((tr) => {
+    (tr as unknown as { delete: (from: number, to: number) => void }).delete(pos, pos + node.nodeSize)
+  })
+  return true
+}
+
+/** 文档顶层 footnoteDef 块扫描（BN document JSON 口径）；未命中返回 null */
+export function findFootnoteDefBlock(
+  editor: BlockNoteEditor,
+  id: string
+): { id: string; content: unknown[] } | null {
+  for (const block of editor.document as Array<{ type: string; id?: string; props?: Record<string, unknown>; content?: unknown }>) {
+    if (block.type === 'footnoteDef' && block.props?.footnoteId === id) {
+      return { id: block.id as string, content: Array.isArray(block.content) ? (block.content as unknown[]) : [] }
+    }
+  }
+  return null
+}
+
+/**
+ * 把 footnoteDef 块内容整体替换为纯文本（多行以 hardBreak 的 lineBreak 原子承载——
+ * BN 文档模型里 \n 折叠进 text 字符串，行内换行原语是 lineBreak，见 w4_asm 实证）。
+ * 空文本落为空内容（导出 `[^id]:` 裸定义形态）。
+ */
+export function setFootnoteDefPlainText(editor: BlockNoteEditor, blockId: string, text: string): void {
+  const inlines: unknown[] = []
+  const lines = text.split('\n')
+  lines.forEach((line, index) => {
+    if (index > 0) {
+      inlines.push({ type: 'lineBreak', props: {} })
+    }
+    if (line.length > 0) {
+      inlines.push({ type: 'text', text: line, styles: {} })
+    }
+  })
+  editor.updateBlock(blockId as never, { content: inlines as never })
+}
+
 // —————————————————————————————— 块类型决策（对照原版 toolbar 回显 + toggle 回原） ——————————————————————————————
 
 export type ToolbarBlockType =
@@ -232,6 +305,7 @@ export type ToolbarBlockType =
   | 'number'
   | 'check'
   | 'quote'
+  | 'callout'
   | 'code'
 
 /**
@@ -252,6 +326,7 @@ export function mapBlockTypeInfo(info: FacadeBlockTypeInfo | null): ToolbarBlock
   }
   if (info.kind === 'paragraph') return 'paragraph'
   if (info.kind === 'quote') return 'quote'
+  if (info.kind === 'callout') return 'callout'
   if (info.kind === 'codeBlock') return 'code'
   return null
 }
@@ -274,6 +349,7 @@ export function decideBlockConversion(
   if (target === 'number') return { kind: 'listItem', listType: 'ordered' }
   if (target === 'check') return { kind: 'listItem', listType: 'check' }
   if (target === 'quote') return { kind: 'quote' }
+  if (target === 'callout') return { kind: 'callout' }
   if (target === 'code') return { kind: 'codeBlock' }
   return { kind: 'paragraph' }
 }

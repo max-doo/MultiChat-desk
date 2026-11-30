@@ -144,6 +144,14 @@ interface BnInlineLike {
   content?: BnInlineLike[] | string
 }
 
+/** 表格单元格三形态：inline 数组 / tableCell 对象（content 数组）/ 纯字符串，
+ * 与 irBlockNote.bnCellToIrInline 的兼容口径一致（BN 0.57 document JSON 中
+ * 原生表格单元格是 tableCell 对象形态，非裸 inline 数组）。 */
+type BnTableCellLike =
+  | BnInlineLike[]
+  | string
+  | { type?: string; props?: Record<string, unknown>; content?: BnInlineLike[] | string }
+
 interface BnBlockLike {
   type: string
   props?: Record<string, unknown>
@@ -168,7 +176,7 @@ function inlineContentToPlainText(content: BnInlineLike[] | string | undefined):
 
 /** 扫描行内内容里的脚注引用与「未转换定义行」回退 */
 function scanInlineContent(
-  content: BnInlineLike[] | string | undefined,
+  content: BnInlineLike[] | string | { content?: BnInlineLike[] | string } | undefined,
   refIds: Set<string>,
   usedIds: Set<string>,
   defIds: Set<string>,
@@ -178,6 +186,14 @@ function scanInlineContent(
   if (!content) return
   if (typeof content === 'string') {
     scanRefTokens(content, refIds, usedIds)
+    return
+  }
+  if (!Array.isArray(content)) {
+    // tableCell 对象形态（{type:'tableCell', content:[...]}）：下钻取行内数组；
+    // 其余非数组形态视为空，绝不可 for..of 裸对象（TypeError: content is not iterable）
+    const nested = (content as { content?: BnInlineLike[] | string }).content
+    if (!nested) return
+    scanInlineContent(nested, refIds, usedIds, defIds, definitions, scanDefLines)
     return
   }
   for (const item of content) {
@@ -247,7 +263,7 @@ export function collectFootnoteStateFromBnDocument(document: unknown): FootnoteU
       const content = block.content as { rows?: Array<{ cells?: unknown[] }> } | undefined
       for (const row of content?.rows ?? []) {
         for (const cell of row.cells ?? []) {
-          scanInlineContent(cell as BnInlineLike[], refIds, usedIds, defIds, definitions, false)
+          scanInlineContent(cell as BnTableCellLike, refIds, usedIds, defIds, definitions, false)
         }
       }
     } else {

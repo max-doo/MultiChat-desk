@@ -132,6 +132,8 @@ export interface CaretRuleContext {
   charAfterCaret?: string
   context: InputRuleContext
   elementEligible: boolean
+  /** 引用块内首个文本节点门槛（GFM alert `[!TYPE]` 键入转换的专属判定，见采集函数注释） */
+  calloutEligible: boolean
   hasNextBlock: boolean
 }
 
@@ -229,6 +231,15 @@ export function caretRuleContext(doc: PmNode, from: number): CaretRuleContext | 
     elementEligible = firstChild !== null && firstChild.isText === true && hostPos === contentPos + 1
   }
 
+  // calloutEligible：引用块 + 宿主是块内首个文本节点——GFM alert 标记的合法载体。
+  // 引用块被 shadow root 语义排除在元素级转换之外，但 `[!TYPE]` 键入转换是
+  // 引用块内的专属例外（独立于 elementEligible 单独求值）。
+  let calloutEligible = false
+  if (containerParentIsGroup && !hasAncestorContainer && contentNode.type.name === 'quote') {
+    const firstChild = contentNode.childCount > 0 ? contentNode.child(0) : null
+    calloutEligible = firstChild !== null && firstChild.isText === true && hostPos === contentPos + 1
+  }
+
   // hasNextBlock：容器在 blockGroup 内是否还有后继兄弟
   let hasNextBlock = false
   if (containerParentIsGroup) {
@@ -249,6 +260,7 @@ export function caretRuleContext(doc: PmNode, from: number): CaretRuleContext | 
     charAfterCaret,
     context,
     elementEligible,
+    calloutEligible,
     hasNextBlock
   }
 }
@@ -302,6 +314,8 @@ function contentMigratedAttrs(
       return { type: 'heading', attrs: { level: spec.level } }
     case 'quote':
       return { type: 'quote', attrs: {} }
+    case 'callout':
+      return { type: 'callout', attrs: { alertType: spec.alertType } }
     case 'listItem': {
       if (spec.listType === 'bullet') {
         return {
@@ -679,6 +693,7 @@ export const markdownInputRulesExtension = Extension.create({
               {
                 context: ctx.context,
                 elementEligible: ctx.elementEligible,
+                calloutEligible: ctx.calloutEligible,
                 charAfterCaret: ctx.charAfterCaret,
                 hasNextBlock: ctx.hasNextBlock,
                 existingFootnoteDefIds: collectFootnoteDefIds(tr.doc)
@@ -710,6 +725,7 @@ export const markdownInputRulesExtension = Extension.create({
               {
                 context: ctx.context,
                 elementEligible: ctx.elementEligible,
+                calloutEligible: ctx.calloutEligible,
                 charAfterCaret: ctx.charAfterCaret,
                 hasNextBlock: ctx.hasNextBlock,
                 existingFootnoteDefIds: collectFootnoteDefIds(v.state.doc)
