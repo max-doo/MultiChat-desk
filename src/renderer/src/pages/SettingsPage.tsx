@@ -675,6 +675,12 @@ export default function SettingsPage(): JSX.Element {
   const [cacheClearing, setCacheClearing] = useState(false)
   const [cacheFeedback, setCacheFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null)
 
+  // 旧版数据（品牌更名前目录）清理状态
+  const [legacyBytes, setLegacyBytes] = useState<number | null>(null)
+  const [legacyConfirming, setLegacyConfirming] = useState(false)
+  const [legacyClearing, setLegacyClearing] = useState(false)
+  const [legacyFeedback, setLegacyFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(null)
+
   const refreshCacheStats = useCallback(() => {
     if (!window.api?.cacheGetStats) return
     window.api.cacheGetStats().then((res) => {
@@ -682,9 +688,49 @@ export default function SettingsPage(): JSX.Element {
     })
   }, [])
 
+  const refreshLegacyStats = useCallback(() => {
+    if (!window.api?.migrationGetLegacyInfo) return
+    window.api.migrationGetLegacyInfo().then((res) => {
+      if (res.success && res.data) {
+        setLegacyBytes(res.data.exists ? res.data.bytes : null)
+      }
+    })
+  }, [])
+
   useEffect(() => {
-    if (activePage === 'system') refreshCacheStats()
-  }, [activePage, refreshCacheStats])
+    if (activePage === 'system') {
+      refreshCacheStats()
+      refreshLegacyStats()
+    }
+  }, [activePage, refreshCacheStats, refreshLegacyStats])
+
+  const handleClearLegacyData = useCallback(async () => {
+    if (!window.api?.migrationCleanupLegacy || legacyClearing) return
+    setLegacyClearing(true)
+    setLegacyFeedback(null)
+    try {
+      const res = await window.api.migrationCleanupLegacy()
+      if (res.success) {
+        // 清理后重新探测：删干净则入口消失，残留（文件占用）则显示剩余体积
+        const info = await window.api.migrationGetLegacyInfo()
+        const remaining = info.success && info.data?.exists ? info.data.bytes : 0
+        if (remaining > 0) {
+          setLegacyBytes(remaining)
+          setLegacyFeedback({ tone: 'error', message: '部分文件被占用未能清除，可关闭占用程序后重试' })
+        } else {
+          setLegacyBytes(null)
+          setLegacyFeedback({ tone: 'success', message: '旧版数据已清除' })
+        }
+      } else {
+        setLegacyFeedback({ tone: 'error', message: res.error || '清除失败' })
+      }
+    } catch {
+      setLegacyFeedback({ tone: 'error', message: '清除失败' })
+    } finally {
+      setLegacyClearing(false)
+      setLegacyConfirming(false)
+    }
+  }, [legacyClearing])
 
   const handleClearCache = useCallback(async () => {
     if (!window.api?.cacheClear || cacheClearing) return
@@ -1250,20 +1296,26 @@ export default function SettingsPage(): JSX.Element {
                       <div className="text-body font-medium text-text-primary">网页缓存</div>
                       <div className="mt-0.5 text-caption text-text-secondary">
                         仅清理缓存文件，不影响登录状态
-                        {cacheBytes !== null && ` · 当前占用 ${formatFileSize(cacheBytes)}`}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      disabled={cacheClearing}
-                      onClick={() => {
-                        void handleClearCache()
-                      }}
-                      className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
-                    >
-                      <AppIcon name="delete_sweep" size={14} />
-                      <span>{cacheClearing ? '清理中…' : '清理缓存'}</span>
-                    </button>
+                    <div className="flex shrink-0 items-center gap-3">
+                      {cacheBytes !== null && (
+                        <span className="text-body-lg font-semibold tabular-nums text-text-primary">
+                          {formatFileSize(cacheBytes)}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        disabled={cacheClearing}
+                        onClick={() => {
+                          void handleClearCache()
+                        }}
+                        className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
+                      >
+                        <AppIcon name="delete_sweep" size={14} />
+                        <span>{cacheClearing ? '清理中…' : '清理缓存'}</span>
+                      </button>
+                    </div>
                   </div>
                   {cacheFeedback && (
                     <InlineFeedback
@@ -1271,6 +1323,64 @@ export default function SettingsPage(): JSX.Element {
                       message={cacheFeedback.message}
                       onDismiss={() => setCacheFeedback(null)}
                     />
+                  )}
+
+                  {legacyBytes !== null && (
+                    <>
+                      <div className="border-t border-black/5 dark:border-white/5" />
+                      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0">
+                          <div className="text-body font-medium text-text-primary">旧版数据</div>
+                          <div className="mt-0.5 text-caption text-text-secondary">
+                            更名前 MultiChat 的数据目录，数据已迁入新版；清除不影响当前使用，装回旧版时不再显示原有数据
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3">
+                          <span className="text-body-lg font-semibold tabular-nums text-text-primary">
+                            {formatFileSize(legacyBytes)}
+                          </span>
+                          {legacyConfirming ? (
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-caption text-rose-600">确认清除？</span>
+                              <button
+                                type="button"
+                                disabled={legacyClearing}
+                                onClick={() => {
+                                  void handleClearLegacyData()
+                                }}
+                                className="rounded-lg bg-red-600 px-2.5 py-1.5 text-label font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                              >
+                                {legacyClearing ? '清除中…' : '确认'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={legacyClearing}
+                                onClick={() => setLegacyConfirming(false)}
+                                className="rounded-lg border border-gray-200 bg-sidebar px-2.5 py-1.5 text-label text-text-secondary transition-colors hover:bg-gray-100 dark:border-white/10 dark:bg-white/5"
+                              >
+                                取消
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setLegacyConfirming(true)}
+                              className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/5"
+                            >
+                              <AppIcon name="delete" size={14} />
+                              <span>清除</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {legacyFeedback && (
+                        <InlineFeedback
+                          tone={legacyFeedback.tone}
+                          message={legacyFeedback.message}
+                          onDismiss={() => setLegacyFeedback(null)}
+                        />
+                      )}
+                    </>
                   )}
                 </div>
               </section>
