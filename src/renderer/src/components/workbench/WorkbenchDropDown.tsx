@@ -22,6 +22,7 @@ import { createPortal } from 'react-dom'
 
 type WorkbenchDropDownContextType = {
   registerItem: (ref: React.RefObject<HTMLButtonElement | null>) => void
+  closeMenu: () => void
 }
 
 const WorkbenchDropDownContext = React.createContext<WorkbenchDropDownContextType | null>(null)
@@ -33,12 +34,14 @@ export function WorkbenchDropDownItem({
   children,
   className,
   onClick,
-  title
+  title,
+  disabled = false
 }: {
   children: ReactNode
   className?: string
   onClick: (event: MouseEvent<HTMLButtonElement>) => void
   title?: string
+  disabled?: boolean
 }): JSX.Element {
   const ref = useRef<HTMLButtonElement | null>(null)
   const context = React.useContext(WorkbenchDropDownContext)
@@ -47,7 +50,7 @@ export function WorkbenchDropDownItem({
     throw new Error('WorkbenchDropDownItem must be used within a WorkbenchDropDown')
   }
 
-  const { registerItem } = context
+  const { registerItem, closeMenu } = context
 
   useEffect(() => {
     if (ref.current) {
@@ -56,7 +59,19 @@ export function WorkbenchDropDownItem({
   }, [registerItem])
 
   return (
-    <button ref={ref} className={className} onClick={onClick} title={title} type="button">
+    <button
+      ref={ref}
+      className={className}
+      onClick={(event) => {
+        // 点选即执行并关闭（lexical-playground 原版语义）：外部点击监听对菜单
+        // 内部 click 有 contains 短路，不经此通道菜单永远不会因选项而关闭
+        onClick(event)
+        if (!event.defaultPrevented) closeMenu()
+      }}
+      title={title}
+      type="button"
+      disabled={disabled}
+    >
       {children}
     </button>
   )
@@ -96,6 +111,9 @@ function DropDownItems({
     }
 
     if (key === 'Escape' || key === 'Tab') {
+      // Esc 的第一语义是关闭菜单本身；不拦冒泡会让宿主的 document 级 Esc
+      // 监听器（如网格"清空选区"）同键触发，一次按键两层状态同时变化
+      event.stopPropagation()
       onClose()
       return
     }
@@ -115,7 +133,7 @@ function DropDownItems({
     }
   }
 
-  const contextValue = useMemo(() => ({ registerItem }), [registerItem])
+  const contextValue = useMemo(() => ({ registerItem, closeMenu: onClose }), [registerItem, onClose])
 
   useEffect(() => {
     if (items && !highlightedItem) {
