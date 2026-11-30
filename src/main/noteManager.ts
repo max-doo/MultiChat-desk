@@ -11,7 +11,7 @@ import { noteConversationKey } from '../shared/utils/noteIdentity'
 import { normalizeNoteTranscriptMarkdown, mergeTranscriptSnapshots } from '../shared/utils/noteTranscript'
 import { scanMindmapFiles, readMindmapFile, writeMindmapFile, removeMindmapFile, allocateMindmapFileName, renameMindmapFile, rewriteMindmapFileSource, validateImportedBody, mindmapNestedPathOf, type MindmapScanResult, type ScannedMindmapFile } from './services/mindmapFileService'
 import { authorizeWorkspaceRoot, canonicalDefaultWorkspacePath } from './services/workbenchService'
-import { MINDMAPS_DIR, MINDMAP_FILE_SUFFIX, isMindmapId } from '../shared/utils/mindmapFile'
+import { MINDMAPS_DIR, MINDMAP_FILE_SUFFIX, isMindmapId, parseMindmapFile } from '../shared/utils/mindmapFile'
 import { normalizeMindmapNewlines } from '../shared/utils/mindmapEdits'
 type LegacyNote = ConversationNote & { snapshot?: string }
 type StoredConversation = Omit<Partial<NoteConversation>, 'notes'> & { id: string; notes: LegacyNote[] }
@@ -443,6 +443,19 @@ export class NoteManager {
         if (fromBody === targetBody) {
           await rm(fromPath, { force: true })
           return
+        }
+        // 正文相同、仅 frontmatter 元数据不同（典型：搬入的遗留副本绑着旧式 conversations/ 来源，
+        // 目标侧已重新绑定会话 URL）——导图正文没有信息差异，若退避成 (old) 会留下两份同 id 文件，
+        // 之后所有写操作都被 duplicate 保护卡死。目标侧保留现行元数据，丢弃搬入副本。
+        try {
+          const [fromParsed, targetParsed] = [parseMindmapFile(fromBody), parseMindmapFile(targetBody)]
+          const sameBody = normalizeMindmapNewlines(fromParsed.body).replace(/\n+$/, '') === normalizeMindmapNewlines(targetParsed.body).replace(/\n+$/, '')
+          if (isMindmapId(fromParsed.frontmatter.id) && fromParsed.frontmatter.id === targetParsed.frontmatter.id && sameBody) {
+            await rm(fromPath, { force: true })
+            return
+          }
+        } catch {
+          // 解析失败按内容不同处理，走冲突裁决
         }
       } catch {
         // 读取失败按内容不同处理，走冲突裁决
@@ -1662,10 +1675,32 @@ export class NoteManager {
    */
   createMindmapFile(workspaceRoot: string, seed: { title?: string; source?: string; platform?: string; markdown?: string }): Promise<WorkbenchMindmapIndexEntry> {
     return this.serial(async () => {
-      const markdown = seed.markdown?.trim() ? seed.markdown : '# 思维导图\n'
+      const isDefaultBlank = !seed.markdown?.trim()
+      let markdown = seed.markdown?.trim() ? seed.markdown : '# 思维导图\n'
       if (markdown.length > 200_000) throw new Error('导图内容过大')
       const id = randomUUID()
-      const title = seed.title?.trim() || markdown.match(/^#\s+(.+)$/m)?.[1] || '未命名导图'
+      let title = seed.title?.trim() || markdown.match(/^#\s+(.+)$/m)?.[1] || '未命名导图'
+      // 默认空白导图全部叫「思维导图」时，库列表无法区分多张图。
+      // 仅对纯默认内容（未指定标题、未提供正文）自动编号，标题与 H1 同步改写；
+      // isBlankMindmapContent 只校验行格式，编号后仍按真空白处理，不影响生成接管判定。
+      if (isDefaultBlank && !seed.title?.trim()) {
+        const scan = await this.mindmapScan(workspaceRoot)
+        const taken = new Set(scan.files.map(file => file.title || '未命名导图'))
+        // 编号同时避开根层占用中的文件名：编号前创建的导图文件名可能已带 (n) 而标题未同步，
+        // 只看标题会把新文件落进 `思维导图 (2) (2).mindmap.md` 这类嵌套名。
+        const occupiedNames = new Set(
+          scan.files
+            .map(file => file.relativePath.slice(MINDMAPS_DIR.length + 1))
+            .filter(nested => !nested.includes('/'))
+        )
+        const isTaken = (candidate: string): boolean => taken.has(candidate) || occupiedNames.has(`${candidate}${MINDMAP_FILE_SUFFIX}`)
+        if (isTaken(title)) {
+          let counter = 2
+          while (isTaken(`${title} (${counter})`)) counter++
+          title = `${title} (${counter})`
+          markdown = markdown.replace(/^#\s+.+$/m, `# ${title}`)
+        }
+      }
       const updatedAt = Date.now()
       const relativePath = await this.materializeMindmap(workspaceRoot, {
         id,
