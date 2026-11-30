@@ -2,6 +2,218 @@
 
 ## 2026-11-30
 
+### 12:31 | Codex
+
+- done: free工作台块菜单AI二级目标菜单交互重构:不再弹重复伴读菜单,>=2个AI面板时hover AI行右侧展开二级菜单选目标,单面板直接注入,底部提供填入统一发送栏;CompanionMode扩展polish模板
+- context: CDP实证(9223):4面板临时布局下chevron/二级菜单/注入路由pane-mx1somdu-l5myd-1/统一发送栏全过,临时面板closePane恢复3面板,输入框清理无残留;lint0error+tsc双端0+vitest1008/1008+build成功
+- decision: slashMenu.tsx保持零store依赖,目标收集/注入行为经SideMenuAiWiringContext由装配层注入
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/free/freeCompanion.ts`
+
+### 12:28 | Codex
+
+- done: 根因修复脚注族全部失效：collectFootnoteStateFromBnDocument 按裸 inline 数组迭代表格单元格，但 BN 0.57 document JSON 中单元格是 tableCell 对象形态({type,props,content})，for..of 裸对象抛 TypeError: content is not iterable——文档含表格时悬停浮层/点击菜单/工具栏插入的采集调用点全部崩溃（用户文档含 16 个表格故全灭）；scanInlineContent 增加非数组对象下钻 content 的兼容（与 irBlockNote.bnCellToIrInline 三形态口径一致），pureLogic 回归测试改为真实 tableCell 对象形态；CDP 实机验收含表格文档端到端全绿（点击菜单/编辑保存/定位/删除/工具栏插入落地/悬停浮层/定义同行）
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/footnoteNumbering.ts src/renderer/src/components/workbench/markdown/nodes/pureLogic.test.ts`
+- lesson(promoted): BN 0.57 document JSON 的表格单元格是 tableCell 对象（type/props/content），不是裸 inline 数组——遍历 content 前必须判形态或下钻 .content，纯逻辑层的 for..of 迭代假设一旦在真实表格上翻车，所有依赖该采集的交互会静默全灭（异常被全局兜底吞掉，UI 表现为点击无反应）；测试夹具必须用真实 document JSON 形态而非推断形态
+- unresolved: 工作台切换工作区后编辑器不重导入新文件内容（探针实证 openFile 后 store 内容正确但编辑器停留旧文档），疑似多工作线改动期的导入链竞争，与本次脚注修复无关；word 仓实例属另一分支无脚注修复
+
+### 12:23 | Codex
+
+- done: 排查并修复导图库同 id 报错与空白导图同名问题：清理 18 份迁移残留 (old) 文件；迁移冲突裁决新增同 id 同正文去重；新建空白导图自动唯一编号
+- context: 用户截图报错『导图库中有多份同 id 导图文件，请先清理』并反馈新建导图可建多份同名
+- decision: 删除 18 份 (old) 迁移残留前逐对核验正文逐字节一致（仅 source 绑定不同，旧式 conversations/ 绑定已被会话 URL 取代）；编号只对纯默认空白内容生效，标题与 H1 同步改写且避开根层占用文件名，不影响 isBlankMindmapContent 的接管判定
+- modified:
+  - `src/main/noteManager.ts`
+- lesson(promoted): electron-vite dev 的主进程构建产物经 javascript-obfuscator 混淆，源码标识符/字符串搜不到不代表代码没进 bundle；判断 dev 实例是否跑到补丁代码要看 electron 主进程启动时间是否晚于补丁落盘时间，该实例不会因为 watch 重建自动重启
+- lesson(promoted): 重复导图根因：迁移 B/C 冲突退避按『文件字节相同』判重，frontmatter 元数据（source 重新绑定）不同即退避成 (old) 副本，同 id 双份触发所有写路径的 duplicate 保护，且库内无清理入口
+
+### 12:05 | Codex
+
+- done: markdown编辑器综合修复：块操作菜单接入AI功能区（向AI提问/解释/润色/要点/导图，legacy走askAi+mindmap面板、自由工作台走伴读注入菜单，条目平铺于复制/剪切/删除之前）；修复chip纵向定位坐标系回归（floating-ui offsetParent坐标系与视口坐标系混减导致chip飞出数百px，改为同系差值测量+contextElement优先通道）；菜单字号调整（slash/块菜单正文text-body 14px、转换网格text-label 12px+菜单宽288防折行）
+- decision: AI功能接线走React Context注入（MarkdownSideMenuAiWiring），slashMenu保持零store依赖；自由工作台复用划词伴读契约（不自动发送、隐藏导图项），legacy复用askAi提问模板；伴读菜单宿主在MarkdownEditor层渲染避免侧菜单卸载闪没
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenuAssembly.test.ts`
+- lesson(promoted): BlockNote floating-ui中间件坐标系陷阱：args.x/y是offsetParent坐标系、getClientRects/getBoundingClientRect是视口坐标系，编辑器容器滚动时两者相差scrollTop，跨系相减会丢块；凡需在中间件混用两者，只做同系差值测量（rect1.top-rect2.top得纯距离）再与args.y相加。BlockNote headingPath语义：markdown标题非嵌套树，标题栈须按扁平文档序+level回退维护（同级标题互不为祖先）。slashMenu等markdown插件模块严禁import store——headless单测Node环境模块加载期即触达window崩溃，store依赖必须经装配层（MarkdownEditor）注入wiring。
+- unresolved: 用户文档AI评测Rubric框架.md曾被slash菜单验证探针污染两处行尾'/'字符，已在磁盘修复（14894字符），编辑器若未自动重载需用户确认内容正确
+
+### 11:54 | Codex
+
+- done: 修复 markdown 编辑器脚注族缺陷：脚注定义块徽章与内容两行分离（BN nodeview 内容容器是块级 div 破坏原版行内流契约，bnTheme.css 补偿 display:inline 恢复同行）；点击脚注引用从直接跳转改为弹出编辑菜单（WorkbenchFootnoteRefPopover：就地编辑定义纯文本/Ctrl+Enter 保存/Esc 取消，定位定义与删除引用两个显式动作），定义缺失时保存自动在文末补全；定位按钮用 location_on(MapPin) 图标（AppIcon 新增映射）
+- context: tiptap 迁移后脚注交互对齐验收；用户报告插入失效+[^1]转义+点击行为重构
+- added:
+  - `src/renderer/src/components/workbench/WorkbenchFootnoteRefPopover.tsx`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css src/renderer/src/components/workbench/markdown/plugins/footnoteInteractions.tsx src/renderer/src/components/workbench/markdown/toolbar/toolbarLogic.ts src/renderer/src/components/icons/AppIcon.tsx`
+- lesson(promoted): vite import() 裸路径拿到的是幻影模块副本，CDP 验收必须经 window.__markdownKernel/__workbenchStore 这类 DEV 钩子拿真实实例；驱动工作台编辑器要用 window.__workbenchStore（legacy 路径）而非 free pane store——两者可并存，拿错 store 会把探针操作落到用户真实文档里
+
+### 11:30 | Codex
+
+- done: 修复上一轮 TOC 热区修复引入的回归：w-0 槽位把全折/全展胶囊压到最小内容宽度导致中文逐字竖排，给胶囊加 shrink-0 whitespace-nowrap 保持自然宽度溢出显示
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchTocRail.tsx`
+- lesson(promoted): flex 容器内 w-0/宽度收缩的槽位中，溢出显示的子元素必须显式 shrink-0（CJK 文本默认可按字符断行，min-content 宽度塌缩成单字宽）
+
+### 11:26 | Codex
+
+- done: md 编辑区菜单统一实色白底：新增 .md-solid-menu 全局类（bnTheme.css，明实白/暗实 gray-800、无 backdrop 模糊、保留描边与浮起投影），替换右键菜单 workbench 变体、slash 菜单、块操作菜单、callout 类型选择器、wiki 链接补全、表格操作菜单、图片右键菜单、链接编辑弹层、公式编辑弹层（编辑器内联版+共享版）、脚注弹层、URL 输入弹层、工具栏下拉共 12 处菜单面；图片悬停深底 pill 与拖拽手柄 chip 非菜单未动；CDP 探针实证计算样式 rgb(255,255,255)/rgb(31,41,55) 且 backdrop-filter none
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/wikiLinkTypeahead.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/tableActions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/imageInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/linkInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/equationInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/nodes/calloutBlock.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDropDown.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEquationEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFootnotePopover.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchUrlInputPopover.tsx`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+
+### 11:23 | Codex
+
+- done: 修复 TOC 大纲导轨误触发：折叠控件胶囊隐藏时仍撑宽 aside 热区至约140px，改为 w-0 overflow-visible 不参与宽度计算，悬停/点击热区收回到横线列宽（约50px）
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchTocRail.tsx`
+- lesson(promoted): flex 容器内 hidden-by-opacity 的浮动控件仍参与宽度计算，会静默撑大父级 pointer-events 热区；定位 overlay 误触发问题时先排查不可见元素的几何贡献
+
+### 11:14 | Codex
+
+- done: md预览模式 h1 标题字号从 1.6em 提至 1.8em（28.8px），拉开 h1/h2 层级差（原 1.07 倍过平）；对照 GitHub/Tailwind Typography/Notion 业界基准后折中取值；正文与拖拽预览两条规则链及注释同步
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- lesson(promoted): bnTheme.css 标题字号体系源自 Lexical Playground 复刻（h1 1.6em），其本身是扁平的；DESIGN.md text-title-xl 注释按 h1 2em 定档，说明设计预期与实现长期不一致；改字号须同步 .bn-drag-preview 克隆链（脱离 .mc-bn-root 祖先）
+
+### 11:00 | Codex
+
+- done: 修复 pi-ai 未声明依赖问题：package.json 按锁文件已固定版本声明 @earendil-works/pi-ai@1.6.0，移除本机 tmp/pi-src junction 后 pnpm install 重建正规 pnpm 软链，tsc 双侧/lint/build 全通过，与 pi-coding-agent 共享同一 peer 上下文单实例
+- modified:
+  - `package.json`
+  - `pnpm-lock.yaml`
+- lesson: pi-coding-agent 的 pi-ai 依赖是精确版本锁定（peer 上下文后缀完全一致），项目侧也按精确 1.6.0 声明可保证 .pnpm store 单实例；pi-ai 1.6.0 的包根和 /models 子路径均不再导出 MODELS 常量（dist/models.generated.js 存在但未进 exports map），modelCatalogEnricher 的 pi 内置目录补全链路自 1.6.0 起实质失效、只剩 models.dev 兜底
+- unresolved: MODELS 导出缺失导致 modelCatalogEnricher pi 内置模型目录补全失效（早于本次修复就存在，需单独决策：跟进上游 createModels API 或放弃内置目录）
+
+### 10:59 | Codex
+
+- done: markdown 编辑器四项缺陷修复：正文与标题栏左缘对齐（.bn-editor padding-inline 清零）、拖拽手柄恢复可用（删除 chip mousedown preventDefault——Chromium 会抑制 HTML5 拖拽启动）、侧菜单 chip 间距按块类型区分（标题留 24px 折叠箭头带/非标题 4px）、拖拽预览字体复刻正文样式（.bn-drag-preview 脱离 .mc-bn-root 需独立样式块）+ hoverMargin 64 修复悬停折叠箭头时 chip 消失 + 编辑器字族继承应用字体（.bn-default-styles 写死 Inter 的继承断点）
+- context: 用户反馈 markdown 编辑模式：正文未与标题/frontmatter 对齐、块拖拽失效、标题拖拽预览字体变大、chip 与折叠箭头重叠/非标题 chip 离内容过远、悬停箭头 chip 消失
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+- lesson: CDP Input.dispatchMouseEvent 模拟的 HTML5 拖拽会话有固有缺陷：dragstart 会发但 dataTransfer 不持跨事件身份（types 恒空），无法端到端验证 drop；验证 React 处理器链路要用 JS 合成 DragEvent（new DragEvent+new DataTransfer）派发。Chromium 对 draggable 元素 mousedown preventDefault 会完全抑制拖拽启动（dragstart 不发）。floating-ui v1 positionReference 是虚拟包装对象，middleware 里 args.elements.reference instanceof HTMLElement 恒 false——块信息须走 floating 侧 data 属性通道。HMR 反复刷新会导致 markdown 编辑器实例真空（store 数据无损，切一次 editorMode 即恢复），验收探针需带自愈逻辑
+
+### 10:43 | Codex
+
+- done: MD 编辑器侧菜单拖拽 chip（类型指示+拖拽手柄复合控件）静止态加背景描边：白底/细边/轻影/backdrop 模糊，hover 底色转实描边加深，菜单打开态深底深边，含 dark 变体；同步修订 chip 注释
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+
+### 10:42 | Codex
+
+- done: 关闭 markdown 编辑器嵌套列表左侧灰色缩进参考线（BN 默认皮肤装饰线）
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- lesson: BN 0.57 嵌套块缩进参考线由 @blocknote/react 皮肤给 .bn-block-group 内层 .bn-block-outer::before 画 border-left 1px，纯装饰无交互；覆盖需 (0,7,1) 特异性，不能只写简版选择器
+
+### 10:18 | Codex
+
+- done: 高亮块三轮用户验收修订：① Enter 改为块内换行（enter:line-break + emptyEnterResets:true）——多行合并在同一高亮卡内不再分裂新块，空块 Enter 复位段落为唯一键盘退出通道；② 卡片样式对齐飞书图二：flex:1 通栏修复（bn-block-content 是 flex 容器，子元素默认收缩到内容宽度）+ 同色 0.22 透明度细描边 + padding 12px/16px；③ 图标裁决最终版：各类型 emoji（note ℹ️ / tip 💡 / important ❗ / warning ⚠️ / caution 🛑），emoji 自带色彩故 picker/icon 着色 CSS 规则整体删除
+- context: 用户两轮截图反馈驱动：图一多行被拆多卡、样式不符；图二飞书参照（通栏+细描边+宽松内边距+左槽图标列）；用户手动验收通过
+- decision: emoji 选型按语义对齐 GitHub alert 五色语义；侧菜单 chip 无 emoji 字形位保持 info 线性图标；BN 键盘链 emptyEnterResets 判定先于 line-break（dist 实证），两配置可共存无冲突
+- added:
+  - `scripts/probe-callout-light.mjs`
+  - `scripts/probe-callout-reload.mjs`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/calloutBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenuAssembly.test.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/blockSpecs.test.ts`
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+  - `scripts/accept-callout.mjs`
+- lesson(promoted): bn-block-content 是 flex 容器（width:100%+display:flex）：自定义块渲染根元素不显式 flex:1 会收缩到内容宽度——凡卡片/通栏形态的自定义块必须在根元素声明 flex:1+min-width:0
+- lesson(promoted): 混合 HMR 代际会产生诡异假阴性（输入规则失灵/DOM 结构错乱），tsc 全绿但运行时报 HMR 模块错误时一律整页 reload 复验再下结论
+
+### 10:15 | codex
+
+- done: 修复 newSession pin 泄漏：用户点新建会话/切工作区进入草稿态时未 unpin 旧会话，pinned 会话永久豁免主进程 idle 淘汰构成无界泄漏；补 reconcilePinnedSessions(instanceKey, null, prevSessionId) 闭环，另按既有范式补 dev-only __getAgentSessionStore 调试钩子（裸 import 幻影副本问题）；CDP 端到端实证 pinned=true -> newSession -> pinned=false
+- modified:
+  - `src/renderer/src/store/agentSessionStore.ts`
+- lesson(promoted): pin/挂载类生命周期必须做全出入口闭环审计：凡把会话标识置空或切换的路径（newSession/delete/dispose/resume/create/fork）都要经过统一的 reconcile 通道，漏任何一条都是 pinned 资源永久豁免淘汰的无界泄漏——本例 newSession 因惰性创建会话的早退优化而被漏掉
+- lesson(promoted): contextBridge 暴露的 window.api 对象不可扩展属性，CDP spy 不能 monkey-patch；验证 pin 类主进程状态的正道是用业务 IPC 自带的观察字段（agentResumeSession 返回 pinned）做端到端断言
+
+### 09:58 | codex
+
+- done: 自由组合面板性能/内存修复落地：3 个真泄漏修复（createSession pin 泄漏、agent 实例延迟销毁令牌、governor 隐藏态 visible 豁免失灵+回页自动唤醒）+ 渲染放大链治理（rectStyle 引用稳定缓存、退休样式模块常量、布尔派生选择器、rosterKey 内容比对、tab strip scrollIntoView 依赖收敛）+ draft 400ms 防抖（实时 store 比较，消除回声冗余 commit）+ sweep 重入保护；Worker 独立复核返修 B1（useRef 提升越过 early return）与 N1（draft 闭包旧值）后 lint/双侧 tsc/build/CDP 实测全通过
+- modified:
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/free/agent/FreeAgentPaneContent.tsx`
+  - `src/renderer/src/services/webviewResourceGovernor.ts`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/free/FreePanePool.tsx`
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+- lesson(promoted): useRef 等 hook 严禁放在 early return 之后：layout 经 IPC 异步恢复首帧必为 null，hook 置后会导致第二次渲染多调 hook 直接崩溃（Rendered more hooks）；且本项目 ESLint 未配 eslint-plugin-react-hooks，lint 通过不能覆盖 hooks 类缺陷，需人工/复核兜底
+- lesson(promoted): zustand store 高频回声链：draft 防抖的比较必须读实时 getState() 而非闭包 props——effect 依赖含该字段时闭包值永远滞后一轮，会让每次冲刷多写一次值相同的冗余 commit，级联重渲染照样触发
+- unresolved: agentSessionStore.newSession 存在与 createSession 同型的 pin 泄漏预存问题，未在本次范围内修复，可另行立项
+- unresolved: 主进程 teardownWorkspaceRegistration 2s 宽限期优化未做（优先级低）
+
+### 09:36 | Codex
+
+- done: md 编辑器 GFM 高亮块(callout)功能：支持 > [!NOTE]/TIP/IMPORTANT/WARNING/CAUTION 五类语法解析与序列化，飞书式高亮色背景卡片渲染，输入规则(引用块内键入 [!type]+空格/Enter 转换)、slash 菜单/块转换网格/工具栏三入口插入与切换，点击图标弹层切换类型；CDP 实机验收 8/8 PASS，vitest 1003 全过、lint/tsc-web/build 全绿
+- context: 参照飞书文档高亮块设计：图标+高亮色背景卡片；暗色模式提亮配色；验收证据在 docs/prototypes/callout-acceptance/
+- decision: callout 复用 markdown 引用块语法升级路径（IR 层识别独占 [!TYPE] 标记行），键盘语义与 BN 默认 quote 逐键对齐（不声明 experimental_keyboard），最小侵入
+- added:
+  - `src/renderer/src/components/workbench/markdown/nodes/calloutBlock.tsx`
+  - `scripts/accept-callout.mjs`
+  - `scripts/probe-callout-input.mjs`
+  - `scripts/probe-callout-switch.mjs`
+  - `scripts/probe-callout-dark.mjs`
+  - `docs/prototypes/callout-acceptance/`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irTypes.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irParse.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irSerialize.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/markdown/core/inputRuleLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/toolbar/WorkbenchToolbar.tsx`
+  - `src/renderer/src/components/workbench/markdown/toolbar/toolbarLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/api/facadeTypes.ts`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.ts`
+  - `src/renderer/src/components/workbench/markdown/core/pasteLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/index.ts`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+- lesson(promoted): CDP 键入验收大坑：Input.insertText 与 execCommand('insertText') 在 Chromium 走 insertReplacementText 通道，绕过 prosemirror handleTextInput——输入规则验收必须走生产 view 的 state.plugins handleTextInput first-truthy 短路链（与 headless 同口径），否则假阴性
+- lesson(promoted): CDP 验收激活文件陷阱：外部 writeFile 改写激活文件会触发 saveStatus conflict 致 openFile 保存链失败返回 false，且 openFile 对已激活文件不重读磁盘——验收每步用独立文件名
+
+### 08:25 | Codex
+
+- done: 深度审查自由组合面板内存泄漏与性能问题，并经独立 Worker 复审交叉验证
+- context: 渲染层/主进程/Governor 三层链路全量源码审查；Worker 独立复审逐条核实主审查结论并新挖 8 项
+- decision: 审查结论按严重度分层：真泄漏(createSession pin 泄漏/agent 实例泄漏/隐藏态豁免失灵)优先修，渲染粒度问题次之，有界增长不修
+- unresolved: 优化方案待用户确认后实施
+
+### 08:22 | Codex
+
+- done: md 编辑器侧菜单视觉优化：chip 静止态去高亮（透明底，hover/开菜单才显底；类型指示去 primary 底块仅留主色图标）；块操作菜单转换网格 3x3 改 5 列两行（宽 232→264）；正文/标题文字字形 T/H1-H3 换成 lucide 图标（Type/Heading1-3）；插入选项箭头换 ArrowUpToLine/ArrowDownToLine；slash 菜单同级类型图标同步对齐
+- context: 用户验收反馈：静止高亮太显眼、网格三行太散、文字字形不像图标、插入箭头不贴切；对齐结论：保留全部 9 个属性项、图标+文字组合、类型指示保留且图标色不改
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenuAssembly.test.ts`
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+
 ### 01:19 | Codex
 
 - done: 将 codex/tiptap-migration 分支快进合并回 main（17 个提交：Lexical→TipTap/BlockNote 迁移全量+main 增量回合+飞书式侧菜单修复）。主仓验证：vitest 968/968 通过、pnpm run build 通过。node-pty install 重建失败为既有环境问题（缺 Spectre 库），运行时走 prebuilds 无影响
