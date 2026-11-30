@@ -221,6 +221,7 @@ export default function AnnotationUiHost({ getBridge, anchorRef }: Props): JSX.E
         createPortal(
           <div data-annotation-popover="">
             <AnnotationCommentCard
+              surface="solid"
               className="absolute z-popover"
               style={{ left: popover.left, top: popover.top }}
               clampBounds="parent"

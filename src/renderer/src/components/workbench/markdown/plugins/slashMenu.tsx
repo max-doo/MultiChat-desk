@@ -58,6 +58,8 @@ import { AppIcon } from '../../../icons/AppIcon'
 import { MarkdownEquationEditor } from './equationInteractions'
 import { bnBlockToIr } from '../core/irBlockNote'
 import { serializeIrBlock } from '../core/irSerialize'
+import { MC_MARKDOWN_BLOCK_MIME, endMarkdownBlockDrag, startMarkdownBlockDrag } from '../blockDragState'
+import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
 
 /**
  * 侧菜单块操作菜单的 AI 功能接线契约（装配层注入，本文件不依赖 store/companion 模块——
@@ -201,8 +203,10 @@ export function buildSlashMenuItems(
  * 模块级稳定引用：React 按组件类型复用，避免每渲染重建组件树。
  */
 export function SlashMenuBody({ items, selectedIndex, onItemClick }: SuggestionMenuProps<SlashItem>): JSX.Element {
+  // slash 面板 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
   return (
-    <div className="md-solid-menu min-w-[220px] max-w-[300px] max-h-[320px] overflow-y-auto rounded-xl p-1.5 select-none context-menu-animate">
+    <div className={`md-solid-menu min-w-[220px] max-w-[300px] max-h-[320px] overflow-y-auto rounded-xl p-1.5 select-none context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}>
       {items.length === 0 ? (
         <div className="py-6 text-center text-label text-text-secondary">未找到匹配项</div>
       ) : (
@@ -603,6 +607,8 @@ function BlockActionMenu({
   const position = useMemo(() => computeMenuPosition(anchorRect), [anchorRect])
   const currentKey = blockConversionKey(block)
   const convertible = blockConvertible(block)
+  // 菜单 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent): void => {
@@ -656,7 +662,7 @@ function BlockActionMenu({
         ref={menuRef}
         role="menu"
         style={{ left: position.left, top: position.top, width: MENU_WIDTH }}
-        className="md-solid-menu fixed z-[95] rounded-xl p-1.5 select-none context-menu-animate"
+        className={`md-solid-menu fixed z-[95] rounded-xl p-1.5 select-none context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}
         // 菜单内按下不抢编辑器焦点（命令自身驱动编辑器语义）
         onMouseDown={(event) => event.preventDefault()}
       >
@@ -761,7 +767,7 @@ function BlockActionMenu({
           ref={submenuRef}
           role="menu"
           style={{ left: submenuLeft, top: Math.max(VIEWPORT_MARGIN, Math.min(aiSubmenu.top - 4, window.innerHeight - (aiSubmenu.targets.length * 44 + 60))) }}
-          className="md-solid-menu fixed z-[96] rounded-xl p-1.5 select-none context-menu-animate"
+          className={`md-solid-menu fixed z-[96] rounded-xl p-1.5 select-none context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}
           onMouseDown={(event) => event.preventDefault()}
         >
           <div style={{ width: SUBMENU_WIDTH }}>
@@ -979,8 +985,22 @@ function MarkdownSideMenu(): JSX.Element | null {
         onDragStart={(event) => {
           closeMenu()
           sideMenuExt.blockDragStart({ dataTransfer: event.dataTransfer, clientY: event.clientY }, block)
+          // 块拖拽 → AI/Agent 输入框注入（w-dragdrop）：
+          // BN 自己的 text/plain 来自 turndown（html→md），对项目自定义块
+          // （callout/footnote/wikiLink/公式…）会退化丢标记；这里用项目 IR 通道
+          // 重新序列化覆写，与块菜单复制/剪切同源同输出。
+          // text/html / blocknote/html 不动——编辑器内块重排仍依赖 BN 原生数据。
+          const markdown = serializeBlockToMarkdown(block)
+          if (markdown) {
+            event.dataTransfer.setData('text/plain', markdown)
+            event.dataTransfer.setData(MC_MARKDOWN_BLOCK_MIME, '1')
+            startMarkdownBlockDrag({ text: markdown, blockType: block.type ?? '' })
+          }
         }}
-        onDragEnd={() => sideMenuExt.blockDragEnd()}
+        onDragEnd={() => {
+          endMarkdownBlockDrag()
+          sideMenuExt.blockDragEnd()
+        }}
       >
         {glyph && (
           <span className="h-6 pl-1.5 pr-0.5 flex items-center justify-center">

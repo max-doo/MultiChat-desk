@@ -37,6 +37,7 @@ import {
   setTableColumnWidthAt,
   type TableAction
 } from './tableLogic'
+import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
 
 // —————————————————————————————— 通用小件 ——————————————————————————————
 
@@ -188,6 +189,8 @@ interface MenuProps {
 /** 操作菜单本体（portal 到 body，fixed 定位+边缘翻转——逐字对照原版几何逻辑） */
 function TableActionMenuContent({ editor, contextRef, onClose, setIsMenuOpen }: MenuProps): ReactPortal {
   const dropDownRef = useRef<HTMLDivElement | null>(null)
+  // 菜单 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
   const [menuAnimClass, setMenuAnimClass] = useState('')
   const [counts] = useState(() => computeSelectionCounts(editor))
 
@@ -251,7 +254,7 @@ function TableActionMenuContent({ editor, contextRef, onClose, setIsMenuOpen }: 
   return createPortal(
     <div
       ref={dropDownRef}
-      className={`fixed z-popover w-56 py-1 md-solid-menu rounded-xl opacity-0 ${menuAnimClass}`}
+      className={`fixed z-popover w-56 py-1 md-solid-menu rounded-xl opacity-0 ${menuAnimClass} ${isDarkCanvas ? 'dark' : ''}`}
       style={{ top: -10000, left: -10000 }}
       role="menu"
     >

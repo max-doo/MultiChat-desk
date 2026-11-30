@@ -148,6 +148,8 @@ interface BuiltTable {
   /** 全文最后一个可锚定位置（末段命中结尾；无段时为 bodyStart） */
   tailPos: number
   bodyStart: number
+  /** 所有可见字符在原文中的位置全集（切片扩展判定用；\n 片段也计入） */
+  visiblePositions: Set<number>
 }
 
 function buildTable(fullMarkdown: string, blocks: OffsetMapBlockInput[]): BuiltTable {
@@ -156,6 +158,7 @@ function buildTable(fullMarkdown: string, blocks: OffsetMapBlockInput[]): BuiltT
   const segments: AnchorSegment[] = []
   const blockRanges = new Map<string, { segStart: number; segEnd: number }>()
   const blockSpans: { key: string; mdStart: number; mdEnd: number }[] = []
+  const visiblePositions = new Set<number>()
   let scanPos = bodyStart
 
   for (const block of blocks) {
@@ -166,6 +169,9 @@ function buildTable(fullMarkdown: string, blocks: OffsetMapBlockInput[]): BuiltT
       if (unit.text.length === 0) continue
       const hit = flexibleIndexOf(fullMarkdown, unit.text, scanPos)
       if (!hit) continue
+      for (const position of hit.positions) {
+        visiblePositions.add(position)
+      }
       segments.push({
         mdStart: hit.start,
         mdLength: hit.end - hit.start,
@@ -191,6 +197,7 @@ function buildTable(fullMarkdown: string, blocks: OffsetMapBlockInput[]): BuiltT
     segments,
     blockRanges,
     blockSpans,
+    visiblePositions,
     tailPos: last ? last.mdStart + last.mdLength : bodyStart,
     bodyStart
   }
@@ -264,6 +271,54 @@ function reverseInTable(table: BuiltTable, cursor: BlockCursor): number | null {
 }
 
 // —————————————————————————————— 公共入口 ——————————————————————————————
+
+/**
+ * 选区游标区间 → markdown 原文切片（「复制 Markdown / 发送 Markdown」的提取原语）。
+ *
+ * 边界规则（语法整组吞噬，不做语义分析）：
+ * - 区间主体 = 锚/焦游标经反向映射后的逐字符精确原文区间——
+ *   选区完整覆盖的行内语法（`**`、链接 `]`、`(url)` 等）天然落在区间内被保留；
+ * - 起点前向扩展：连续吞噬紧邻的非可见字符（语法字符），
+ *   直到撞上可见字符或 `\n`/`\r`（块首 `- `/`## ` 前缀因此被完整带出）；
+ * - 终点后向扩展同理（行内尾语法 `**`、`](url)`、紧贴的零宽原子 `[^1]` 被带出）；
+ * - 不跨 `\n`：块级包裹语法（代码围栏、表格续行）不属于选中内容本身，不吞噬。
+ *
+ * @param fullMarkdown 完整文件内容（store.activeFileContent 口径）
+ * @param blocks 按文档序的块可见文本单元
+ * @param anchor/focus 选区两端游标（可反向，内部归一化）
+ * @returns 原文切片；选区或映射不可用时返回 null
+ */
+export function markdownSliceForSelection(
+  fullMarkdown: string,
+  blocks: OffsetMapBlockInput[],
+  anchor: BlockCursor,
+  focus: BlockCursor
+): string | null {
+  const table = buildTable(fullMarkdown, blocks)
+  if (table.segments.length === 0) return null
+  const startRaw = reverseInTable(table, anchor)
+  const endRaw = reverseInTable(table, focus)
+  if (startRaw === null || endRaw === null) return null
+  let start = Math.min(startRaw, endRaw)
+  let end = Math.max(startRaw, endRaw)
+  if (start === end) return null
+
+  // 前向扩展：吞噬紧邻的非可见语法字符，撞可见字符/换行即停
+  while (start > 0) {
+    const ch = fullMarkdown[start - 1]
+    if (ch === '\n' || ch === '\r') break
+    if (table.visiblePositions.has(start - 1)) break
+    start -= 1
+  }
+  // 后向扩展同理
+  while (end < fullMarkdown.length) {
+    const ch = fullMarkdown[end]
+    if (ch === '\n' || ch === '\r') break
+    if (table.visiblePositions.has(end)) break
+    end += 1
+  }
+  return fullMarkdown.slice(start, end)
+}
 
 /**
  * 构建 markdown 偏移映射表（一次性快照；任何编辑后必须重建）。

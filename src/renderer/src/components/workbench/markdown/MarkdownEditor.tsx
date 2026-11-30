@@ -42,6 +42,7 @@ import {
   type MarkdownEditorFacade
 } from './api/editorFacade'
 import { extractMarkdownEnvelope, joinMarkdownEnvelope, type MarkdownEnvelope } from './core/envelope'
+import { installDropForwardBlocker } from './blockDragState'
 import { filterPendingInsertBlocks } from './plugins/insertReplyLogic'
 import { registerMarkdownSyncBridge } from './plugins/insertReply'
 import { createFidelitySession, assembleIncrementalMarkdown, type FidelitySession } from './core/fidelityEngine'
@@ -506,6 +507,15 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
   useEffect(() => {
     editor.isEditable = !activeFileReadOnly
   }, [editor, activeFileReadOnly])
+
+  // —— BN dragEvents 合成转发拦截（w-dragdrop）：拖到编辑器外目标（AI/Agent
+  // 输入框、统一发送栏等）时，BN 会把 drop 合成重派回编辑器造成文末复制污染
+  // 并吞掉原生文本插入；拦截器按编辑器实例随生命周期挂摘（实现见 blockDragState）。
+  useEffect(() => {
+    const dom = (editor as unknown as { prosemirrorView?: { dom?: HTMLElement } }).prosemirrorView?.dom
+    if (!dom) return
+    return installDropForwardBlocker(dom)
+  }, [editor])
 
   // —— 装配缝：门面（memo 共享——装配缝与 UX 插件族共用同一实例，pane store 惰性取值） ——
   const facade = useMemo<MarkdownEditorFacade>(

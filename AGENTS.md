@@ -30,7 +30,6 @@ MultiDeck（原 MultiChat Desk）是基于 Electron 的桌面应用，通过多�
 - `pnpm run build:win:nsis` / `build:win:portable` / `build:win:all`：Windows 安装包 / 便携版 / 全部。
 - `pnpm run build:mac` / `build:linux`:对应平台打包，需在该 OS 上执行。
 - `pnpm run clean:store`：清理本地配置（路径按 `package.json` 的 `productName || name` 计算，当前目录名为 `multideck` / `multideck-dev`，删除 `config.json` / `config-dev.json`），用于重置开发态。
-- PowerShell 调试可读 bundle：`$env:MM_OBFUSCATE='0'` 后执行 `pnpm run build`；完成后 `Remove-Item Env:MM_OBFUSCATE` 恢复默认混淆。
 - 定向类型检查：`npx tsc --noEmit -p tsconfig.node.json --composite false --incremental false` / `npx tsc --noEmit -p tsconfig.web.json --composite false --incremental false`；根配置仅含 references，不用根目录的 `npx tsc --noEmit` 代替两侧检查。
 - 项目未配置测试运行器；验证 = `pnpm run lint` + `pnpm run build` + `pnpm run dev` 中手动验证。
 

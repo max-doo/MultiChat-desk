@@ -115,6 +115,29 @@ export default function CustomContextMenu(): JSX.Element | null {
     setFreeMenu(null)
   }, [])
 
+  // dev-only 验收探针：CDP 合成右键无法触发 Electron 的 context-menu 主进程事件
+  // （仅真实输入才产生），验收时经 window.__showCompanionMenuForTest 直驱伴读菜单渲染，
+  // 走与 IPC 入口完全相同的 freeMenu 渲染与动作链路。生产构建不暴露。
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    ;(window as unknown as Record<string, unknown>).__showCompanionMenuForTest = (opts: {
+      x?: number
+      y?: number
+      text?: string
+    }) => {
+      setFreeMenu({
+        x: opts.x ?? 200,
+        y: opts.y ?? 200,
+        wcId: 0,
+        text: opts.text ?? '划词验收测试文本',
+        entries: []
+      })
+    }
+    return () => {
+      delete (window as unknown as Record<string, unknown>).__showCompanionMenuForTest
+    }
+  }, [])
+
   // 1. 监听来自 WebView 的 IPC 上下文菜单事件
   useEffect(() => {
     if (!window.api?.onWebviewContextMenu) return

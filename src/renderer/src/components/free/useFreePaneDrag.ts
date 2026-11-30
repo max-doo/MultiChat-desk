@@ -19,6 +19,16 @@ import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
 
 const DRAG_THRESHOLD_PX = 6
 
+/**
+ * 拖拽手势事件的最小结构契约：同时兼容 React 合成事件与原生 DOM 事件。
+ * 头部含 portal 内容（标签栏/导图标题）时事件按 fiber 树冒泡、绕过 header 的
+ * React 监听，这些 header 改挂原生监听——两种来源的事件对象都必须可用。
+ */
+export type FreePaneDragPointerEvent = Pick<
+  PointerEvent,
+  'button' | 'target' | 'clientX' | 'clientY' | 'preventDefault'
+>
+
 interface HitResult {
   paneId: string
   edge: LayoutEdge
@@ -64,7 +74,7 @@ function setWebviewSuppress(active: boolean): void {
  */
 export function useFreePaneDrag(
   source: 'stage' | 'manager'
-): (paneId: string) => (event: React.PointerEvent) => void {
+): (paneId: string) => (event: FreePaneDragPointerEvent) => void {
   const cleanupRef = useRef<(() => void) | null>(null)
 
   // 卸载兜底：极端情况下（如拖拽中切页）恢复 webview 交互与拖拽态
@@ -76,7 +86,7 @@ export function useFreePaneDrag(
   }, [])
 
   return useCallback(
-    (paneId: string) => (event: React.PointerEvent) => {
+    (paneId: string) => (event: FreePaneDragPointerEvent) => {
       if (event.button !== 0) return
       // 交互控件（按钮/输入/链接）不作为拖拽起点；Zen 最大化态禁止重排
       const target = event.target as HTMLElement | null

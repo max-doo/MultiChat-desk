@@ -140,6 +140,14 @@ async function cleanupTempUploadDirs(): Promise<void> {
   }
 }
 
+// 开发版数据根与打包版隔离：dev 的 app.getName() 取 package.json name（multideck，小写），
+// Windows/macOS 大小写不敏感文件系统下与打包版 productName（MultiDeck）指向同一目录，
+// dev 实例的运行残留会让打包版迁移误判"目标已存在"而静默跳过（实测发生过一次）。
+// dev 统一落到 <appData>/multideck-dev，与探测文档中的 -dev 约定对齐。
+if (!app.isPackaged) {
+  app.setPath('userData', join(app.getPath('appData'), `${app.getName()}-dev`))
+}
+
 // 并行开发实例：声明 MULTIDECK_INSTANCE 时先把 userData 重定向到 instance-<id>，
 // 单实例锁按 userData 粒度生效，重定向后不同实例 ID 互不阻塞、相同 ID 仍聚焦已有窗口。
 applyInstanceUserDataDir()

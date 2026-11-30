@@ -12,6 +12,10 @@
  *   handleMindmap 的 headingPath 推导从编辑器根元素向上走 previousElementSibling，
  *   与「选区所在位置」无关——Lexical 版同样如此（大概率一直产出空数组或无关标题），
  *   属原有问题，迁移版逐字保留，不在本波次修复。
+ *
+ * 迁移后新增（非移植项）：选区捕获点同步提取 markdown 原文切片（facade.getSelectedMarkdown，
+ * 边界吞噬紧邻行内语法）；AI 动作/导图/伴读注入一律发送 markdown 形态，
+ * 「复制选中文本」保持纯文本原语义，「复制 Markdown」为新增菜单项（切片提取失败时不显示）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BlockNoteEditor } from '@blocknote/core'
@@ -21,11 +25,14 @@ import WorkbenchSelectionMenu, { WORKBENCH_AI_SELECTION_ACTIONS } from '../../Wo
 import FreeCompanionMenu from '../../../free/FreeCompanionMenu'
 import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { createBlockElementResolver } from './domResolver'
+import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
 
 interface MenuPosition {
   x: number
   y: number
   selectedText: string
+  /** 选区对应的 markdown 原文切片（facade.getSelectedMarkdown）；提取失败/降级链时为 null */
+  selectedMarkdown: string | null
 }
 
 interface Props {
@@ -51,6 +58,7 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
   const setPendingMindmapSelection = useWorkbenchStore((s) => s.setPendingMindmapSelection)
   const [menuPosition, setMenuPosition] = useState<MenuPosition | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   // resolver 必须跟随 editor/facade 身份换绑（文件切换即重建编辑器）——
   // useRef 一次性捕获会让 contextmenu 监听挂到首个编辑器已 detached 的 DOM 上。
@@ -59,8 +67,9 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
 
   const handleAction = useCallback(
     (action: WorkbenchAiAction) => {
-      if (menuPosition?.selectedText) {
-        askAi(menuPosition.selectedText, action)
+      const text = menuPosition?.selectedMarkdown ?? menuPosition?.selectedText
+      if (text) {
+        askAi(text, action)
       }
       setMenuPosition(null)
     },
@@ -74,9 +83,16 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
     setMenuPosition(null)
   }, [menuPosition])
 
+  const handleCopyMarkdown = useCallback(async () => {
+    if (menuPosition?.selectedMarkdown) {
+      await navigator.clipboard.writeText(menuPosition.selectedMarkdown)
+    }
+    setMenuPosition(null)
+  }, [menuPosition])
+
   // 只记录选区并切到导图面板，不自动发送；生成动作仍由用户确认。
   const handleMindmap = useCallback(() => {
-    const text = menuPosition?.selectedText
+    const text = menuPosition?.selectedMarkdown ?? menuPosition?.selectedText
     if (!text) return
     const root = resolver.rootDom()
     const headingPath: string[] = []
@@ -120,10 +136,16 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
       // 约束边界避免溢出视口
       const clamped = clampMenuPosition(e.clientX, e.clientY, window.innerWidth, window.innerHeight)
 
+      // markdown 原文切片与纯文本在同一捕获点提取（选区折叠前）；
+      // 降级链（window.getSelection）拿到的文本没有门面选区坐标，切片必为 null，
+      // 此时 AI 注入/复制 Markdown 回退为纯文本，行为与改动前一致。
+      const selectedMarkdown = facade.getSelectedMarkdown()
+
       setMenuPosition({
         x: clamped.x,
         y: clamped.y,
-        selectedText
+        selectedText,
+        selectedMarkdown
       })
     }
 
@@ -164,7 +186,9 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
       <FreeCompanionMenu
         x={menuPosition.x}
         y={menuPosition.y}
-        text={menuPosition.selectedText}
+        text={menuPosition.selectedMarkdown ?? menuPosition.selectedText}
+        plainText={menuPosition.selectedText}
+        markdownText={menuPosition.selectedMarkdown ?? undefined}
         onClose={() => setMenuPosition(null)}
       />
     )
@@ -183,6 +207,9 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
       items={items}
       onSelectAction={(action) => (action === 'mindmap' ? handleMindmap() : handleAction(action))}
       onCopy={() => void handleCopy()}
+      onCopyMarkdown={menuPosition.selectedMarkdown ? () => void handleCopyMarkdown() : undefined}
+      surface="solid"
+      dark={isDarkCanvas}
     />
   )
 }

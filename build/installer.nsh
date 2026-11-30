@@ -12,9 +12,46 @@
   Var CliPathCheckbox
   Var CliAddToPath
 
+  # 品牌更名升级路径归一化：1.3.x 老版本在卸载注册表键里存的 InstallLocation 以 \MultiChat 结尾。
+  # electron-builder 的目录记忆直接复读该值，而 assistedInstaller 的 instFilesPre 会对
+  # 不含 "MultiDeck" 子串的路径再追加一层 \MultiDeck，形成 MultiChat\MultiDeck 嵌套安装。
+  # 这里在 setInstallMode*（页面阶段才读注册表）之前把注册表里的尾巴改掉，
+  # 对页面模式与静默模式同样生效。仅处理升级遗留：全新安装无此键不触发。
+  !macro MbNormalizeLegacyInstallLocation
+    StrCpy $R2 ""
+    StrCpy $R6 ""
+    ReadRegStr $R2 HKLM "${UNINSTALL_REGISTRY_KEY}" "InstallLocation"
+    ${If} $R2 != ""
+      StrCpy $R6 "HKLM"
+    ${EndIf}
+    ${If} $R2 == ""
+      ReadRegStr $R2 HKCU "${UNINSTALL_REGISTRY_KEY}" "InstallLocation"
+      ${If} $R2 != ""
+        StrCpy $R6 "HKCU"
+      ${EndIf}
+    ${EndIf}
+    ${If} $R2 != ""
+      StrLen $R3 $R2
+      IntOp $R3 $R3 - 10
+      StrCpy $R4 $R2 10 $R3
+      ${If} $R4 == "\MultiChat"
+        StrLen $R3 $R2
+        IntOp $R3 $R3 - 10
+        StrCpy $R5 $R2 $R3
+        StrCpy $R5 "$R5\MultiDeck"
+        ${If} $R6 == "HKLM"
+          WriteRegStr HKLM "${UNINSTALL_REGISTRY_KEY}" "InstallLocation" "$R5"
+        ${Else}
+          WriteRegStr HKCU "${UNINSTALL_REGISTRY_KEY}" "InstallLocation" "$R5"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  !macroend
+
   # 静默安装 / 更新流程跳过自定义页时的默认值：1 = 安装 CLI 并加入 PATH
   !macro customInit
     StrCpy $CliAddToPath "1"
+    !insertmacro MbNormalizeLegacyInstallLocation
   !macroend
 
   !macro customPageAfterChangeDir

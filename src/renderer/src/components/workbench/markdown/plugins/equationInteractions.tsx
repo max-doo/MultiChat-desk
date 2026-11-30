@@ -21,6 +21,7 @@ import { useBlockNoteEditor, useEditorDOMElement } from '@blocknote/react'
 import katex from 'katex'
 import { AppIcon } from '../../../icons/AppIcon'
 import { closestInlineWrapper, posAtDomElement, readInlineProp } from './domUtils'
+import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
 
 const POPOVER_WIDTH = 420
 const VIEWPORT_MARGIN = 8
@@ -224,6 +225,8 @@ export function MarkdownEquationEditor({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const previewRef = useRef<HTMLDivElement | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
+  // 弹层 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   const trimmed = draft.trim()
 
@@ -316,7 +319,7 @@ export function MarkdownEquationEditor({
       aria-label="公式"
       className={`fixed z-[120] md-solid-menu rounded-xl p-2.5 context-menu-animate ${
         position.top < anchorRect.top ? 'context-menu-animate-up' : ''
-      }`}
+      } ${isDarkCanvas ? 'dark' : ''}`}
       style={{ width: position.width, left: position.left, top: position.top }}
     >
       <div

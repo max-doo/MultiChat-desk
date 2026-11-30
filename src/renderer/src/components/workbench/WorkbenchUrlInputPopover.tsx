@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../icons/AppIcon'
 import { normalizeWorkbenchLocalFileLink } from './workbenchLinks'
+import { useIsMarkdownDarkCanvas } from './markdown/darkCanvasContext'
 
 const POPOVER_WIDTH = 340
 const VIEWPORT_MARGIN = 8
@@ -77,6 +78,8 @@ export default function WorkbenchUrlInputPopover({
   const [url, setUrl] = useState(initialUrl ?? '')
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  // 弹层 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下手动补挂
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
   const normalizedUrl = normalizeLinkUrl(url)
 
   const position = useMemo(() => {
@@ -139,7 +142,7 @@ export default function WorkbenchUrlInputPopover({
         aria-label="链接"
         className={`fixed z-[120] flex items-center gap-1 md-solid-menu rounded-xl p-1.5 context-menu-animate ${
           position.top < anchorRect.top ? 'context-menu-animate-up' : ''
-        }`}
+        } ${isDarkCanvas ? 'dark' : ''}`}
         style={{ width: position.width, left: position.left, top: position.top }}
       >
         <AppIcon name="link" size={16} className="ml-1 shrink-0 text-text-secondary" />

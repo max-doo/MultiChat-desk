@@ -1376,6 +1376,176 @@ export function generateSendMessageScript(
   `
 }
 
+/**
+ * 「拖拽注入」专用：把 text 插入平台输入框的当前 caret（或 drop 点），不覆盖既有草稿。
+ * 与 generateInsertTextScript 的差异：
+ * - 后者是「整框替换」语义（统一发送/伴读注入场景，输入框视为草稿容器）；
+ * - 这里是「插入」语义（拖拽投递，用户可能已在输入框写了内容）。
+ * caret 定位策略（contenteditable）：
+ *   1. caretRangeFromPoint(clientX, clientY) 命中输入框内 → 精确插到落点；
+ *   2. 否则看 window.getSelection() 是否已锚定在输入框内（保持原光标）；
+ *   3. 兜底追加到输入框末尾。
+ * 多行内容优先走合成 paste 事件（Slate/Lexical 等富文本编辑器按行拆块，
+ * 这是 generateInsertTextScript 的 Slate 分支实证过的可靠路径）；
+ * paste 未被接管时回退 execCommand('insertText')（单行与 ProseMirror 场景可用）。
+ * textarea/input：在 selectionStart/End 处做字符串拼接 + 完整受控组件事件握手
+ * （与 buildTextareaInputScript 同一套 beforeinput/native setter/input/change 协议）。
+ * 返回 { success, method?, error? }。
+ */
+export function generateInsertTextAtPointScript(
+  message: string,
+  modelId: string,
+  selectors: ModelSelector,
+  point?: { x: number; y: number }
+): string {
+  const findTextarea = buildFindTextareaScript(selectors)
+  const pointJson = point ? JSON.stringify({ x: Math.round(point.x), y: Math.round(point.y) }) : 'null'
+  const needsHandshake = modelId === 'doubao' || modelId === 'qwen' || modelId === 'deepseek'
+
+  return `
+    (async function() {
+      try {
+        const messageText = ${JSON.stringify(message)};
+        const dropPoint = ${pointJson};
+
+        ${findTextarea}
+
+        textarea.focus();
+        await new Promise(resolve => setTimeout(resolve, 60));
+
+        // 追加模式（落点在末尾/输入框为空自动定位到末尾）时分隔开既有内容：
+        // 块是一个内容单元，不应与草稿残文粘连成一行。
+        function separatorForAppend(existingText) {
+          if (!existingText || !existingText.trim()) return '';
+          if (/\\n\\n\\s*$/.test(existingText)) return '';
+          if (/\\n\\s*$/.test(existingText)) return '\\n';
+          return '\\n\\n';
+        }
+
+        if (textarea.contentEditable === 'true' || textarea.getAttribute('contenteditable') === 'true') {
+          // —— contenteditable：caret 定位 ——
+          let positioned = false;
+          let appendingAtEnd = false;
+          if (dropPoint && (document.caretRangeFromPoint || document.caretPositionFromPoint)) {
+            try {
+              let range = null;
+              if (document.caretRangeFromPoint) {
+                range = document.caretRangeFromPoint(dropPoint.x, dropPoint.y);
+              } else {
+                const pos = document.caretPositionFromPoint(dropPoint.x, dropPoint.y);
+                if (pos) {
+                  range = document.createRange();
+                  range.setStart(pos.offsetNode, pos.offset);
+                  range.collapse(true);
+                }
+              }
+              if (range && textarea.contains(range.startContainer)) {
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+                positioned = true;
+              }
+            } catch (e) {}
+          }
+          if (!positioned) {
+            // 现有光标不在输入框内（或未聚焦出光标）→ 追加到末尾
+            const sel = window.getSelection();
+            let caretInside = false;
+            if (sel && sel.rangeCount > 0) {
+              const node = sel.getRangeAt(0).startContainer;
+              caretInside = node === textarea || textarea.contains(node);
+            }
+            if (!caretInside) {
+              appendingAtEnd = true;
+              try {
+                const range = document.createRange();
+                range.selectNodeContents(textarea);
+                range.collapse(false);
+                sel.removeAllRanges();
+                sel.addRange(range);
+              } catch (e) {}
+            }
+          }
+
+          const insertPayload = appendingAtEnd
+            ? separatorForAppend(textarea.innerText || textarea.textContent || '') + messageText
+            : messageText;
+
+          // —— 插入：paste 优先（富文本框架按行拆块），execCommand 兜底 ——
+          let pasteHandled = false;
+          try {
+            const dt = new DataTransfer();
+            dt.setData('text/plain', insertPayload);
+            const pasteEvent = new ClipboardEvent('paste', {
+              bubbles: true,
+              cancelable: true,
+              clipboardData: dt
+            });
+            pasteHandled = !textarea.dispatchEvent(pasteEvent);
+          } catch (e) {}
+
+          if (!pasteHandled && document.execCommand) {
+            try {
+              document.execCommand('insertText', false, insertPayload);
+            } catch (e) {}
+          }
+          textarea.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+          textarea.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+          return { success: true, method: pasteHandled ? 'paste' : 'execCommand' };
+        }
+
+        if (textarea.tagName === 'TEXTAREA' || textarea.tagName === 'INPUT') {
+          // —— textarea/input：selection 处拼接（坐标→字符索引无可靠映射，保持原光标位置） ——
+          const start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : (textarea.value || '').length;
+          const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : start;
+          const oldValue = textarea.value || '';
+          const atEnd = start === oldValue.length && end === oldValue.length;
+          const insertPayload = atEnd ? separatorForAppend(oldValue) + messageText : messageText;
+          const nextValue = oldValue.slice(0, start) + insertPayload + oldValue.slice(end);
+          const nextCaret = start + insertPayload.length;
+
+          if (${JSON.stringify(needsHandshake)}) {
+            // 受控组件握手链（对齐 buildTextareaInputScript：beforeinput → native setter → input/change）
+            textarea.dispatchEvent(new InputEvent('beforeinput', {
+              bubbles: true,
+              cancelable: true,
+              data: insertPayload,
+              inputType: 'insertText'
+            }));
+            const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
+              window.HTMLTextAreaElement.prototype, 'value'
+            )?.set;
+            if (nativeInputValueSetter) {
+              nativeInputValueSetter.call(textarea, nextValue);
+            } else {
+              textarea.value = nextValue;
+            }
+            textarea.dispatchEvent(new InputEvent('input', {
+              bubbles: true,
+              cancelable: false,
+              data: insertPayload,
+              inputType: 'insertText'
+            }));
+            textarea.dispatchEvent(new Event('change', { bubbles: true }));
+          } else {
+            textarea.value = nextValue;
+            textarea.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+            textarea.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+          }
+          try {
+            textarea.setSelectionRange(nextCaret, nextCaret);
+          } catch (e) {}
+          return { success: true, method: 'textarea' };
+        }
+
+        return { success: false, error: '输入框元素类型不支持插入' };
+      } catch (error) {
+        return { success: false, error: error.message };
+      }
+    })();
+  `
+}
+
 export function generateInsertTextScript(
   message: string,
   modelId: string,

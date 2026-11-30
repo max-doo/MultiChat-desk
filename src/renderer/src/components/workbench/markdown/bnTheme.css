@@ -70,6 +70,18 @@
     0 20px 44px -10px rgba(0, 0, 0, 0.62);
 }
 
+/* 弹层内文字色：text-text-primary/secondary 是固定色 token，暗黑菜单内
+   需显式反转（取值与 [data-reader-theme='dark'] 体系一致）。
+   弹层 portal 到 body 时 .dark 由弹层根元素自挂，故选择器同时覆盖两种上下文。 */
+.md-solid-menu.dark .text-text-primary,
+.dark .md-solid-menu .text-text-primary {
+  color: #e4e4e7;
+}
+.md-solid-menu.dark .text-text-secondary,
+.dark .md-solid-menu .text-text-secondary {
+  color: #a1a1aa;
+}
+
 /* BN 默认 .bn-editor padding-inline 54px 是给原生侧栏/宽边距观感预留的；
    本外壳 article 容器已有 px-[84px]  gutter（侧菜单 chip/折叠箭头/批注定位全部按
    「块左缘 = article 内容左缘」计算，箭头占 blockStart-24~-4 与内容宽度无关），

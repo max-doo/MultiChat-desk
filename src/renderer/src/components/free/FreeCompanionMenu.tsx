@@ -3,11 +3,12 @@
 // 共享组件：webview 右键（CustomContextMenu free 分支）、文件面板编辑器选区
 // （WorkbenchSelectionMenuPlugin）、文档预览选区（useWorkbenchSelectionAi）三处入口复用。
 //
-// 行为契约：
+// 行为契约（2026-11-30 用户裁决改版）：
 // - 0 个 AI/Agent 窗口：提示 + 「+ 新建 AI 面板并注入」；
-// - 1 个：一级扁平菜单（注入到 [目标名]/解释此选中内容/提取关键要点/复制），无二级菜单；
-// - ≥2 个：必须二级菜单（注入到指定 AI ▸ / 解释此内容 ▸ / 提取关键要点 ▸），
-//   悬停联动高亮目标主窗口，子菜单底部提供「填入底部统一发送栏」（≥2 网页 AI 时）；
+// - 一级菜单直接平铺全部 AI/Agent 面板行（每个面板一行，点击即注入该面板，
+//   悬停联动高亮目标面板），不再单设「注入到指定 AI」汇总入口；
+// - 「解释此选中内容/提取关键要点」：1 个目标点击直注，≥2 个目标经二级菜单选具体面板，
+//   子菜单底部提供「填入底部统一发送栏」（≥2 网页 AI 时）；
 // - 全链路严禁自动发送：一切注入只写输入框/草稿并聚焦；
 // - 子菜单视口防溢出自动向左翻转。
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -48,10 +49,12 @@ export interface FreeCompanionMenuProps {
   onMindmap?: () => void
   /** 复制选中文本；未提供时走 navigator.clipboard 写 plainText */
   onCopy?: () => void
+  /** markdown 原文切片（仅 markdown 编辑器等有能力提取原文的入口提供）；存在时显示「复制 Markdown」 */
+  markdownText?: string
   onClose: () => void
 }
 
-type SubmenuKey = 'raw' | 'explain' | 'summarize' | null
+type SubmenuKey = 'explain' | 'summarize' | null
 
 const MENU_WIDTH = 238
 const SUBMENU_WIDTH = 224
@@ -79,6 +82,7 @@ function FreeCompanionMenu({
   extraEntries,
   onMindmap,
   onCopy,
+  markdownText,
   onClose
 }: FreeCompanionMenuProps): JSX.Element | null {
   const panes = useFreeWorkbenchStore((s) => s.panes)
@@ -92,7 +96,8 @@ function FreeCompanionMenu({
   const displayText = plainText ?? text
   const snippet = displayText.replace(/\s+/g, ' ').slice(0, 26) + (displayText.length > 26 ? '…' : '')
 
-  const estHeight = targets.length === 0 ? 150 : targets.length === 1 ? 215 : 260
+  // 一级菜单直接平铺面板行（每行约 42px），边界钳位按实际行数估算
+  const estHeight = targets.length === 0 ? 150 : 170 + targets.length * 42
   const left = Math.max(10, Math.min(x, window.innerWidth - MENU_WIDTH - 10))
   const top = Math.max(10, Math.min(y, window.innerHeight - estHeight - 10))
   const subLeft =
@@ -265,55 +270,35 @@ function FreeCompanionMenu({
             </>
           )}
 
-          {targets.length === 1 && (
+          {targets.length >= 1 && (
             <>
-              <button
-                type="button"
-                onClick={() => runInject(targets[0].paneId, 'raw')}
-                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-blue-50/90 hover:text-primary flex items-center justify-between gap-2 text-left text-gray-700 transition-colors"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <TargetIcon target={targets[0]} />
-                  <span className="font-medium truncate">注入到 {targets[0].label}</span>
-                </span>
-                <span className="text-[10px] text-gray-400 shrink-0">待发送</span>
-              </button>
-              <div className="my-1 border-t border-black/[0.06]" />
-              <button
-                type="button"
-                onClick={() => runInject(targets[0].paneId, 'explain')}
-                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left text-gray-700 transition-colors"
-              >
-                <AppIcon name="psychology" size={15} className="text-purple-500" />
-                <span className="font-medium">解释此选中内容</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => runInject(targets[0].paneId, 'summarize')}
-                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left text-gray-700 transition-colors"
-              >
-                <AppIcon name="format_list_bulleted" size={15} className="text-cyan-500" />
-                <span className="font-medium">提取关键要点</span>
-              </button>
-            </>
-          )}
-
-          {targets.length >= 2 && (
-            <>
-              <button
-                type="button"
-                onMouseEnter={() => setSubmenu('raw')}
-                onClick={() => setSubmenu('raw')}
-                className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors ${
-                  submenu === 'raw' ? 'bg-blue-50/90 text-primary' : 'text-gray-700 hover:bg-black/[0.05]'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <AppIcon name="chat" size={15} className="text-primary" />
-                  <span className="font-medium">注入到指定 AI</span>
-                </span>
-                <AppIcon name="chevron_right" size={13} className="text-gray-400 shrink-0" />
-              </button>
+              {/* 面板行平铺：一行一面板，点击即注入（raw 引用模式），悬停联动高亮面板 */}
+              {targets.map((target, idx) => (
+                <button
+                  key={target.paneId}
+                  type="button"
+                  onMouseEnter={() => {
+                    setSubmenu(null)
+                    setHoveredPane(target.paneId)
+                  }}
+                  onMouseLeave={() => setHoveredPane(null)}
+                  onClick={() => runInject(target.paneId, 'raw')}
+                  className="w-full px-2.5 py-1.5 rounded-xl hover:bg-blue-50/90 hover:text-primary flex items-center justify-between gap-2 text-left text-gray-700 transition-colors"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <TargetIcon target={target} />
+                    <span className="min-w-0">
+                      <span className="block font-medium truncate leading-tight">注入到 {target.label}</span>
+                      {targets.length > 1 && (
+                        <span className="block text-[10px] text-gray-400 truncate leading-tight">{target.sublabel}</span>
+                      )}
+                    </span>
+                  </span>
+                  {idx === 0 && targets.length === 1 && (
+                    <span className="text-[10px] text-gray-400 shrink-0">待发送</span>
+                  )}
+                </button>
+              ))}
 
               {hasUnifiedTarget && (
                 <div onMouseEnter={() => setSubmenu(null)}>{unifiedFillRow('raw', false)}</div>
@@ -321,35 +306,59 @@ function FreeCompanionMenu({
 
               <div className="my-1 border-t border-black/[0.06]" />
 
-              <button
-                type="button"
-                onMouseEnter={() => setSubmenu('explain')}
-                onClick={() => setSubmenu('explain')}
-                className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors ${
-                  submenu === 'explain' ? 'bg-purple-50/90 text-purple-700' : 'text-gray-700 hover:bg-black/[0.05]'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <AppIcon name="psychology" size={15} className="text-purple-500" />
-                  <span className="font-medium">解释此内容</span>
-                </span>
-                <AppIcon name="chevron_right" size={13} className="text-gray-400 shrink-0" />
-              </button>
+              {/* 解释/提取：单目标点击直注，多目标经二级菜单选具体面板 */}
+              {targets.length === 1 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => runInject(targets[0].paneId, 'explain')}
+                    className="w-full px-2.5 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left text-gray-700 transition-colors"
+                  >
+                    <AppIcon name="psychology" size={15} className="text-purple-500" />
+                    <span className="font-medium">解释此选中内容</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runInject(targets[0].paneId, 'summarize')}
+                    className="w-full px-2.5 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left text-gray-700 transition-colors"
+                  >
+                    <AppIcon name="format_list_bulleted" size={15} className="text-cyan-500" />
+                    <span className="font-medium">提取关键要点</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onMouseEnter={() => setSubmenu('explain')}
+                    onClick={() => setSubmenu('explain')}
+                    className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors ${
+                      submenu === 'explain' ? 'bg-purple-50/90 text-purple-700' : 'text-gray-700 hover:bg-black/[0.05]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <AppIcon name="psychology" size={15} className="text-purple-500" />
+                      <span className="font-medium">解释此选中内容</span>
+                    </span>
+                    <AppIcon name="chevron_right" size={13} className="text-gray-400 shrink-0" />
+                  </button>
 
-              <button
-                type="button"
-                onMouseEnter={() => setSubmenu('summarize')}
-                onClick={() => setSubmenu('summarize')}
-                className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors ${
-                  submenu === 'summarize' ? 'bg-cyan-50/90 text-cyan-700' : 'text-gray-700 hover:bg-black/[0.05]'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <AppIcon name="format_list_bulleted" size={15} className="text-cyan-500" />
-                  <span className="font-medium">提取关键要点</span>
-                </span>
-                <AppIcon name="chevron_right" size={13} className="text-gray-400 shrink-0" />
-              </button>
+                  <button
+                    type="button"
+                    onMouseEnter={() => setSubmenu('summarize')}
+                    onClick={() => setSubmenu('summarize')}
+                    className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors ${
+                      submenu === 'summarize' ? 'bg-cyan-50/90 text-cyan-700' : 'text-gray-700 hover:bg-black/[0.05]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <AppIcon name="format_list_bulleted" size={15} className="text-cyan-500" />
+                      <span className="font-medium">提取关键要点</span>
+                    </span>
+                    <AppIcon name="chevron_right" size={13} className="text-gray-400 shrink-0" />
+                  </button>
+                </>
+              )}
             </>
           )}
         </div>
@@ -400,6 +409,20 @@ function FreeCompanionMenu({
           <AppIcon name="content_copy" size={15} />
           <span className="font-medium">复制选中文本</span>
         </button>
+        {markdownText && (
+          <button
+            type="button"
+            onMouseEnter={() => setSubmenu(null)}
+            onClick={() => {
+              close()
+              void navigator.clipboard.writeText(markdownText).catch(() => undefined)
+            }}
+            className="w-full px-2.5 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left text-gray-600 transition-colors"
+          >
+            <AppIcon name="code" size={15} />
+            <span className="font-medium">复制 Markdown</span>
+          </button>
+        )}
       </div>
 
       {/* 二级菜单：≥2 目标时强制走子菜单，视口防溢出自动向左翻转 */}
@@ -413,7 +436,7 @@ function FreeCompanionMenu({
           role="menu"
         >
           <div className="px-2 py-1 text-[10.5px] font-semibold text-gray-400">
-            {submenu === 'raw' ? '选择注入目标 AI' : submenu === 'explain' ? '选择 AI 解释此内容' : '选择 AI 提取要点'}
+            {submenu === 'explain' ? '选择 AI 解释此内容' : '选择 AI 提取要点'}
           </div>
           {renderTargetRows(submenu)}
           {hasUnifiedTarget && (

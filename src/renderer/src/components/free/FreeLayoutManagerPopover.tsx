@@ -43,6 +43,7 @@ function FreeLayoutManagerPopover({
   const layout = useFreeWorkbenchStore((s) => s.layout)
   const panes = useFreeWorkbenchStore((s) => s.panes)
   const hoveredPaneId = useFreeWorkbenchStore((s) => s.hoveredPaneId)
+  const maximizedPaneId = useFreeWorkbenchStore((s) => s.maximizedPaneId)
   const setHoveredPane = useFreeWorkbenchStore((s) => s.setHoveredPane)
   const setConfirmRequest = useFreeWorkbenchStore((s) => s.setConfirmRequest)
   const dragState = useFreeWorkbenchStore((s) => s.dragState)
@@ -56,6 +57,22 @@ function FreeLayoutManagerPopover({
     const el = document.querySelector(`[data-free-pane="${paneId}"]`)
     el?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' })
   }, [])
+  // 最大化态下点击缩略块 = 快速切换最大化目标（用户需求 2026-11-30）。
+  // 此时 pane 拖拽重排本就禁用（useFreePaneDrag 对 maximizedPaneId 短路），
+  // 点击语义独家可用；非常态保持原有「平滑滚动定位」行为。
+  const handleTileClick = useCallback(
+    (paneId: string): void => {
+      const state = useFreeWorkbenchStore.getState()
+      if (state.maximizedPaneId) {
+        // 点击当前最大化面板自身是无操作（不还原——避免双击/误触意外退出全屏，
+        // 还原出口有 Esc、Ctrl+Shift+M 与面板内常驻还原按钮）
+        if (state.maximizedPaneId !== paneId) state.toggleMaximize(paneId)
+        return
+      }
+      scrollPaneIntoView(paneId)
+    },
+    [scrollPaneIntoView]
+  )
   if (!anchorRect) return <></>
   const width = 308
   const left = Math.min(window.innerWidth - width - 14, Math.max(12, anchorRect.left - 90))
@@ -75,6 +92,7 @@ function FreeLayoutManagerPopover({
           if (!pane) return null
           const meta = FREE_PANE_TYPE_META[pane.type]
           const isHov = hoveredPaneId === rect.paneId
+          const isMaximized = maximizedPaneId === rect.paneId
           const dropEdge =
             dragState && dragState.hitPaneId === rect.paneId ? dragState.hitEdge : null
           return (
@@ -86,7 +104,7 @@ function FreeLayoutManagerPopover({
                 if (target.closest('button')) return
                 startMgrDrag(rect.paneId)(e)
               }}
-              onClick={() => scrollPaneIntoView(rect.paneId)}
+              onClick={() => handleTileClick(rect.paneId)}
               onMouseEnter={() => setHoveredPane(rect.paneId)}
               onMouseLeave={() => setHoveredPane(null)}
               style={{
@@ -95,10 +113,14 @@ function FreeLayoutManagerPopover({
                 width: `${rect.w}%`,
                 height: `${rect.h}%`
               }}
-              className={`group absolute rounded-xl bg-white/95 border transition-all cursor-grab active:cursor-grabbing flex flex-col justify-between p-2 overflow-hidden ${
-                isHov
-                  ? 'border-primary ring-1 ring-primary/40 shadow-sm'
-                  : 'border-black/10 hover:border-blue-300'
+              className={`group absolute rounded-xl bg-white/95 border transition-all flex flex-col justify-between p-2 overflow-hidden ${
+                maximizedPaneId ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+              } ${
+                isMaximized
+                  ? 'border-primary ring-1 ring-primary/60 shadow-sm'
+                  : isHov
+                    ? 'border-primary ring-1 ring-primary/40 shadow-sm'
+                    : 'border-black/10 hover:border-blue-300'
               }`}
             >
               <div className="flex items-center justify-between gap-1">

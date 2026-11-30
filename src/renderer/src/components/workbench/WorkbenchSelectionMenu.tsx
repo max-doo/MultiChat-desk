@@ -24,17 +24,26 @@ interface WorkbenchSelectionMenuProps {
   items: SelectionMenuActionItem[]
   onSelectAction: (action: WorkbenchAiAction | 'mindmap') => void
   onCopy: () => void
+  /** 复制 markdown 原文切片（仅 markdown 编辑器等有能力提取原文的入口提供） */
+  onCopyMarkdown?: () => void
+  /**
+   * 菜单表面材质：glass（默认，毛玻璃）/ solid（md-solid-menu 实色白底——
+   * md 编辑区菜单统一规范）。solid 时需配合 dark 标记：菜单 portal 到 body，
+   * 脱离编辑器 .dark DOM 上下文，由调用方按画布主题补挂。
+   */
+  surface?: 'glass' | 'solid'
+  dark?: boolean
 }
 
 /** Markdown / PDF / Word 文本选区共用的 AI 快捷右键菜单。 */
 const WorkbenchSelectionMenu = forwardRef<HTMLDivElement, WorkbenchSelectionMenuProps>(
-  function WorkbenchSelectionMenu({ x, y, items, onSelectAction, onCopy }, ref) {
+  function WorkbenchSelectionMenu({ x, y, items, onSelectAction, onCopy, onCopyMarkdown, surface = 'glass', dark = false }, ref) {
     // 挂到 document.body：x/y 本就是视口坐标，渲染在面板内部会被 overflow 裁剪或 transform 破坏 fixed 定位。
     return createPortal(
       <div
         ref={ref}
         key={`${x}-${y}`}
-        className="fixed z-popover min-w-[190px] py-1.5 liquid-glass-menu rounded-xl text-body context-menu-animate"
+        className={`fixed z-popover min-w-[190px] py-1.5 ${surface === 'solid' ? 'md-solid-menu' : 'liquid-glass-menu'} rounded-xl text-body context-menu-animate ${dark ? 'dark' : ''}`}
         style={{ left: x, top: y }}
       >
         {items.map((item) => (
@@ -57,6 +66,16 @@ const WorkbenchSelectionMenu = forwardRef<HTMLDivElement, WorkbenchSelectionMenu
           <AppIcon name="content_copy" size={19} />
           <span>复制选中文本</span>
         </button>
+        {onCopyMarkdown && (
+          <button
+            type="button"
+            onClick={onCopyMarkdown}
+            className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+          >
+            <AppIcon name="code" size={19} />
+            <span>复制 Markdown</span>
+          </button>
+        )}
       </div>,
       document.body
     )

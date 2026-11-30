@@ -460,6 +460,15 @@ const api = {
   cliDismissHint: (): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('cli:dismiss-hint'),
   cliOpenLocation: (target: 'cli' | 'skill'): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('cli:open-location', target),
 
+  cacheGetStats: (): Promise<{ success: boolean; data?: { bytes: number }; error?: string }> =>
+    ipcRenderer.invoke('cache:get-stats'),
+  cacheClear: (): Promise<{ success: boolean; data?: { remainingBytes: number; freedBytes: number }; error?: string }> =>
+    ipcRenderer.invoke('cache:clear'),
+  migrationGetLegacyInfo: (): Promise<{ success: boolean; data?: { exists: boolean; bytes: number; paths: string[] }; error?: string }> =>
+    ipcRenderer.invoke('migration:get-legacy-info'),
+  migrationCleanupLegacy: (): Promise<{ success: boolean; data?: { removed: number }; error?: string }> =>
+    ipcRenderer.invoke('migration:cleanup-legacy'),
+
   toolbarAction: (action: 'quick' | 'summarize' | 'translate' | 'copy' | 'search'): void => {
     ipcRenderer.send('toolbar:trigger-action', { action })
   },

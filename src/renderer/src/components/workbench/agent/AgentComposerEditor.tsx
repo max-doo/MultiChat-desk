@@ -29,6 +29,12 @@ import { mentionTokenMatchesPath, normalizePath, resolveAbsolute, toMentionToken
 
 export interface AgentComposerEditorHandle {
   focus: (caretOffset?: number) => void
+  /**
+   * 拖拽注入：在 (clientX, clientY) 命中处插入文本；落点不在编辑器内时追加到末尾。
+   * execCommand('insertText') 走原生 beforeinput/input 管道，与粘贴分支同路径，
+   * syncFromDom 会随 input 事件把多行文本同步进文本模型。
+   */
+  insertTextAtPoint: (text: string, clientX?: number, clientY?: number) => void
 }
 
 interface AgentComposerEditorProps {
@@ -339,6 +345,39 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
           el.focus()
         }
         restoreCaretOffset(el, Math.min(caretOffset, serializeDom(el).text.length))
+      },
+      insertTextAtPoint: (text: string, clientX?: number, clientY?: number) => {
+        const el = editorRef.current
+        if (!el || disabled || !text) return
+        el.focus()
+        // caret 定位：caretRangeFromPoint 命中编辑器内则精确到落点，否则追加末尾
+        let positioned = false
+        if (typeof clientX === 'number' && typeof clientY === 'number') {
+          try {
+            let range: Range | null = null
+            if (document.caretRangeFromPoint) {
+              range = document.caretRangeFromPoint(clientX, clientY)
+            }
+            if (range && el.contains(range.startContainer)) {
+              const selection = window.getSelection()
+              selection?.removeAllRanges()
+              selection?.addRange(range)
+              positioned = true
+            }
+          } catch {
+            // 定位失败走末尾追加
+          }
+        }
+        let payload = text
+        if (!positioned) {
+          placeCaretAtEnd(el)
+          // 末尾追加时分隔开既有内容：块是一个内容单元，不与草稿残文粘连
+          const existing = serializeDom(el).text
+          if (existing.trim() && !/\n\n\s*$/.test(existing)) {
+            payload = `${/\n\s*$/.test(existing) ? '\n' : '\n\n'}${payload}`
+          }
+        }
+        document.execCommand('insertText', false, payload)
       }
     }))
 

@@ -22,7 +22,8 @@ import WebviewCard, { type WebviewCardRef } from '../WebviewCard'
 import type { WebviewHibernationStore } from '../../hooks/useWebviewLifecycle'
 import { admitAutoResume } from '../../services/webviewResourceGovernor'
 import { FREE_PANE_TYPE_META } from './freePaneConstants'
-import { useFreePaneDrag } from './useFreePaneDrag'
+import { useFreePaneDrag, type FreePaneDragPointerEvent } from './useFreePaneDrag'
+import FreePaneContextMenu from './FreePaneContextMenu'
 import FreeFilePaneContent from './file/FreeFilePaneContent'
 import FreeAgentPaneContent from './agent/FreeAgentPaneContent'
 import FreeWebPaneContent from './web/FreeWebPaneContent'
@@ -34,6 +35,7 @@ import { useStore } from 'zustand'
 import { FREE_FILE_SPLITTER_NET_WIDTH } from './freePaneConstants'
 import WorkspaceDropdownMenu from '../workbench/WorkspaceDropdownMenu'
 import WorkspaceMenuContent from '../workbench/WorkspaceMenuContent'
+import { useMarkdownBlockDrag, peekMarkdownBlockDrag } from '../workbench/markdown/blockDragState'
 
 /** 拖拽中落点预览盒的几何（与原型一致的半区/中心区提示） */
 function dropOverlayStyle(edge: LayoutEdge): CSSProperties {
@@ -68,6 +70,44 @@ function PaneCloseButton({ paneId }: PaneCloseButtonProps): JSX.Element {
       <AppIcon name="close" size={18} />
     </button>
   )
+}
+
+/**
+ * 把 header 的 pointerdown/dblclick 手势挂成原生 DOM 监听（非 React 合成事件）。
+ * 必要性：文件面板标签栏与导图标题输入组经 createPortal 注入 header 插槽，
+ * React 合成事件按 fiber 树冒泡——portal 内容的事件沿内容侧的 fiber 链上溯，
+ * 绕过 header 节点，header 的 React onPointerDown/onDoubleClick 收不到，
+ * 插槽整区变成拖拽/双击死区。原生 DOM 事件严格按真实 DOM 树冒泡，
+ * portal 内容（DOM 上是 slot 的子节点）的事件照常冒泡到 header。
+ */
+function useNativeHeaderGestures<T extends HTMLElement>(handlers: {
+  onPointerDown: (event: PointerEvent) => void
+  onDoubleClick: (event: MouseEvent) => void
+}): React.RefObject<T> {
+  const ref = useRef<T>(null)
+  // 处理器经 ref 取最新版本：调用侧每次渲染都是内联闭包，
+  // 直接作依赖会让 effect 每次渲染重挂监听，毫无意义。
+  const handlersRef = useRef(handlers)
+  useEffect(() => {
+    handlersRef.current = handlers
+  })
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const handlePointerDown = (event: PointerEvent): void => {
+      handlersRef.current.onPointerDown(event)
+    }
+    const handleDoubleClick = (event: MouseEvent): void => {
+      handlersRef.current.onDoubleClick(event)
+    }
+    element.addEventListener('pointerdown', handlePointerDown)
+    element.addEventListener('dblclick', handleDoubleClick)
+    return () => {
+      element.removeEventListener('pointerdown', handlePointerDown)
+      element.removeEventListener('dblclick', handleDoubleClick)
+    }
+  }, [])
+  return ref
 }
 
 /**
@@ -116,6 +156,7 @@ function PaneChromeHeader({
   const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
   return (
     <div
+      data-pane-menu
       onPointerDown={onDragPointerDown}
       onDoubleClick={(e) => {
         const target = e.target as HTMLElement
@@ -226,6 +267,56 @@ function FreeAiPane({ pane, canClose, onDragPointerDown }: FreeAiPaneProps): JSX
   const models = useAppStore((s) => s.models)
   const setAiModel = useFreeWorkbenchStore((s) => s.setAiModel)
   const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
+  const markdownBlockDrag = useMarkdownBlockDrag()
+  const [dropError, setDropError] = useState<string | null>(null)
+  const dropErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const showDropError = useCallback((message: string): void => {
+    if (dropErrorTimerRef.current) clearTimeout(dropErrorTimerRef.current)
+    setDropError(message)
+    dropErrorTimerRef.current = setTimeout(() => {
+      setDropError(null)
+      dropErrorTimerRef.current = null
+    }, 4000)
+  }, [])
+
+  // markdown 块拖拽（编辑器侧菜单 chip）：覆盖层拦截 drop，
+  // caret 感知注入该面板 AI 输入框（不覆盖既有草稿，绝不自动发送）。
+  const handleMarkdownDrop = useCallback(
+    async (event: React.DragEvent): Promise<void> => {
+      event.preventDefault()
+      event.stopPropagation()
+      const drag = peekMarkdownBlockDrag()
+      if (!drag?.text) return
+      const ref = useAppStore.getState().webviewRefs.get(pane.id)
+      if (!ref) {
+        showDropError('该面板尚未加载完成')
+        return
+      }
+      const webview = ref.getWebview()
+      let point: { x: number; y: number } | undefined
+      if (webview) {
+        const rect = webview.getBoundingClientRect()
+        let zoom = 1
+        try { zoom = webview.getZoomFactor() || 1 } catch { zoom = 1 }
+        point = {
+          x: (event.clientX - rect.left) / zoom,
+          y: (event.clientY - rect.top) / zoom
+        }
+      }
+      try {
+        const result = await ref.insertTextAtPoint(drag.text, point)
+        if (!result.success) {
+          showDropError(result.error ? `注入失败：${result.error}` : '注入输入框失败，请确认已登录且页面已加载完成')
+        }
+      } catch (error) {
+        showDropError('注入输入框失败，请稍后重试')
+        console.warn('[markdown-block-drop] 注入异常:', error)
+      }
+    },
+    [pane.id, showDropError]
+  )
+
   const updateAiSnapshot = useCallback(
     (snapshot: { url: string; draft: string } | null): void => {
       const state = useFreeWorkbenchStore.getState()
@@ -246,14 +337,12 @@ function FreeAiPane({ pane, canClose, onDragPointerDown }: FreeAiPaneProps): JSX
 
   // 按 paneId 注册 webview ref（与 MainPage 壳的 slot-N 键空间隔离）：
   // 统一发送、轮询寻址、伴读注入全部经 appStore.webviewRefs[paneId] 取到本卡片。
+  // 回调 ref 负责全量注册/注销（detach 回调拿到旧对象引用，无读取顺序问题）；
+  // 本 effect 只补首挂载竞态：effect 运行在回调 ref 之后时 ref 已就绪，重复注册幂等。
   useEffect(() => {
     const store = useAppStore.getState()
     const ref = cardRef.current
     if (ref) store.registerWebviewRef(pane.id, ref)
-    return () => {
-      const current = cardRef.current
-      if (current) useAppStore.getState().unregisterWebviewRef(pane.id, current)
-    }
   }, [pane.id])
 
   // 休眠快照上提适配器（7.2(1) ai 侧）：读写直落 FreeAiPaneState.hibernatedSnapshot，
@@ -323,6 +412,34 @@ function FreeAiPane({ pane, canClose, onDragPointerDown }: FreeAiPaneProps): JSX
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
+      {/* markdown 块拖拽接滴层：拖拽激活时覆盖整块面板（webview 收不到宿主
+          HTML5 拖拽事件，必须由宿主捕获后脚本注入——CDP 实证）。全透明保持无感。 */}
+      {markdownBlockDrag && (
+        <div
+          onDragEnter={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+          }}
+          onDragOver={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            if (e.dataTransfer) {
+              try {
+                e.dataTransfer.dropEffect = 'copy'
+              } catch {
+                // ignore
+              }
+            }
+          }}
+          onDrop={handleMarkdownDrop}
+          className="absolute inset-0 z-30 cursor-copy"
+        />
+      )}
+      {dropError && (
+        <div className="absolute left-1/2 top-12 -translate-x-1/2 z-40 max-w-[calc(100%-2rem)] px-3 py-2 rounded-xl bg-white/95 border border-red-200 text-red-600 text-caption shadow-float dark:bg-gray-800/95 dark:border-rose-500/30 dark:text-rose-300">
+          {dropError}
+        </div>
+      )}
       <WebviewCard
         key={pane.id}
         id={model.id}
@@ -338,6 +455,15 @@ function FreeAiPane({ pane, canClose, onDragPointerDown }: FreeAiPaneProps): JSX
         hibernation={hibernation}
         onModelChange={handleModelChange}
         ref={(ref) => {
+          // detach 回调（null）在卸载链上先于 effect cleanup 执行且携带旧对象引用：
+          // 注销必须在这里做。若依赖 effect cleanup 读 cardRef.current，
+          // 此时 ref 已被本回调清空，陈旧 ref 永久泄漏在 webviewRefs（实测可复现）。
+          const previous = cardRef.current
+          if (ref === null && previous) {
+            cardRef.current = null
+            useAppStore.getState().unregisterWebviewRef(pane.id, previous)
+            return
+          }
           cardRef.current = ref
           // ref 对象在回调到达时已就绪：立即登记，覆盖卸载前的最后窗口期
           if (ref) useAppStore.getState().registerWebviewRef(pane.id, ref)
@@ -451,7 +577,7 @@ function FilePaneChromeHeader({
 }: {
   paneId: string
   canClose: boolean
-  onDragPointerDown: (event: React.PointerEvent) => void
+  onDragPointerDown: (event: FreePaneDragPointerEvent) => void
 }): JSX.Element {
   const meta = FREE_PANE_TYPE_META.file
   const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
@@ -470,20 +596,27 @@ function FilePaneChromeHeader({
   const switchWorkspace = useCallback((path: string, name: string) => {
     void storeApi.getState().setWorkspaceFolder(path, name)
   }, [storeApi])
+  // 原生手势监听（见 useNativeHeaderGestures）：portal 注入的 WorkbenchTabBar
+  // 事件按 fiber 树冒泡、绕过 header 的 React 监听——标签栏整区（含空白拖拽区）
+  // 曾因此成为面板拖拽/双击最大化死区。
+  const headerRef = useNativeHeaderGestures<HTMLDivElement>({
+    onPointerDown: (event) => {
+      // 标签 pill 区域不作为 pane 拖拽起点：其原生 HTML5 拖拽重排与 pane 拖拽手势冲突
+      // （pointerdown 被 preventDefault 后 dragstart 永不触发）；空白区放行拖拽。
+      const target = event.target as HTMLElement
+      if (target.closest('[data-workbench-tab-path], [data-workspace-dropdown]')) return
+      onDragPointerDown(event)
+    },
+    onDoubleClick: (event) => {
+      const target = event.target as HTMLElement
+      if (target.closest('button, input, textarea, [data-no-pane-drag], [data-workbench-tab-path], [data-workspace-dropdown]')) return
+      toggleMaximize(paneId)
+    }
+  })
   return (
     <div
-      onPointerDown={(e) => {
-        // 标签 pill 区域不作为 pane 拖拽起点：其原生 HTML5 拖拽重排与 pane 拖拽手势冲突
-        // （pointerdown 被 preventDefault 后 dragstart 永不触发）；空白区放行拖拽。
-        const target = e.target as HTMLElement
-        if (target.closest('[data-workbench-tab-path], [data-workspace-dropdown]')) return
-        onDragPointerDown(e)
-      }}
-      onDoubleClick={(e) => {
-        const target = e.target as HTMLElement
-        if (target.closest('button, input, textarea, [data-no-pane-drag], [data-workbench-tab-path], [data-workspace-dropdown]')) return
-        toggleMaximize(paneId)
-      }}
+      data-pane-menu
+      ref={headerRef}
       className="h-10 border-b border-white/40 bg-white/55 flex items-stretch shrink-0 cursor-grab active:cursor-grabbing select-none"
     >
       {/* 左列：宽 = 侧栏列宽 + splitter 净占位，使标签插槽左缘与编辑器列 border-l 严格对齐 */}
@@ -580,7 +713,7 @@ function MindmapPaneChromeHeader({
 }: {
   pane: FreeMindmapPaneState
   canClose: boolean
-  onDragPointerDown: (event: React.PointerEvent) => void
+  onDragPointerDown: (event: FreePaneDragPointerEvent) => void
 }): JSX.Element {
   const meta = FREE_PANE_TYPE_META.mindmap
   const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
@@ -654,19 +787,26 @@ function MindmapPaneChromeHeader({
       </button>
     )
   }
+  // 原生手势监听（见 useNativeHeaderGestures）：portal 注入的导图标题输入组
+  // 事件按 fiber 树冒泡、绕过 header 的 React 监听——标题槽位整区曾因此
+  // 成为面板拖拽/双击最大化死区。
+  const headerRef = useNativeHeaderGestures<HTMLDivElement>({
+    onPointerDown: (event) => {
+      const target = event.target as HTMLElement
+      // 标题输入组内允许文本编辑（不启动 pane 拖拽）；槽位空白区仍是拖拽把手
+      if (target.closest('[data-mindmap-title-slot]') && target.closest('input, button')) return
+      onDragPointerDown(event)
+    },
+    onDoubleClick: (event) => {
+      const target = event.target as HTMLElement
+      if (target.closest('button, input, textarea, select, [data-no-pane-drag]')) return
+      toggleMaximize(pane.id)
+    }
+  })
   return (
     <div
-      onPointerDown={(e) => {
-        const target = e.target as HTMLElement
-        // 标题输入组内允许文本编辑（不启动 pane 拖拽）；槽位空白区仍是拖拽把手
-        if (target.closest('[data-mindmap-title-slot]') && target.closest('input, button')) return
-        onDragPointerDown(e)
-      }}
-      onDoubleClick={(e) => {
-        const target = e.target as HTMLElement
-        if (target.closest('button, input, textarea, select, [data-no-pane-drag]')) return
-        toggleMaximize(pane.id)
-      }}
+      data-pane-menu
+      ref={headerRef}
       className="h-10 border-b border-white/40 bg-white/55 flex items-stretch shrink-0 cursor-grab active:cursor-grabbing select-none"
     >
       {/* 左区：图标 + vault 下拉 + 库开关；宽度与库列表一致，开关右端对齐库工具行右缘 */}
@@ -677,7 +817,9 @@ function MindmapPaneChromeHeader({
         <span className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 pointer-events-none ${meta.iconClass}`}>
           <AppIcon name={meta.icon} size={14} />
         </span>
-        <div className="min-w-0 flex-1" data-no-pane-drag>
+        {/* vault 下拉按钮自身是 button（拖拽判定的交互豁免集已覆盖），
+            不再在外层套 data-no-pane-drag——否则 flex-1 占位空白也变成拖拽死区 */}
+        <div className="min-w-0 flex-1">
           <button
             ref={vaultButtonRef}
             type="button"
@@ -790,10 +932,34 @@ function FreePaneHostInner({
         : 'ring-1 ring-black/5 shadow-md'
 
   const onDragPointerDown = useCallback(
-    (event: React.PointerEvent): void => {
+    (event: FreePaneDragPointerEvent): void => {
       startDrag(pane.id)(event)
     },
     [startDrag, pane.id]
+  )
+
+  // ── 面板右键菜单（用户裁决 2026-11-30）：拖拽把手热区右键弹出 ──
+  // 热区由 header 元素的 data-pane-menu 标记声明（各 header 自带拖拽把手语义，
+  // 与拖拽把手区域天然重合）；交互控件（按钮/输入/下拉/data-no-pane-drag）豁免，
+  // 与双击最大化的豁免集合对齐。stopPropagation 阻止 CustomContextMenu 文档级
+  // 监听重复弹菜单；preventDefault 抑制浏览器默认行为。
+  const [menuState, setMenuState] = useState<{ x: number; y: number } | null>(null)
+  const onPaneContextMenu = useCallback(
+    (event: React.MouseEvent): void => {
+      const target = event.target as HTMLElement
+      if (!target.closest('[data-pane-menu]')) return
+      if (
+        target.closest(
+          'button, input, select, textarea, a, [contenteditable="true"], [data-no-pane-drag], [data-workspace-dropdown], [data-workbench-tab-path]'
+        )
+      ) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      setMenuState({ x: event.clientX, y: event.clientY })
+    },
+    []
   )
 
   return (
@@ -806,6 +972,7 @@ function FreePaneHostInner({
         transition: suppressTransition ? 'none' : 'left 160ms ease, top 160ms ease'
       }}
       onPointerDownCapture={() => setFocusedPane(pane.id)}
+      onContextMenu={onPaneContextMenu}
       onMouseEnter={() => setHoveredPane(pane.id)}
       onMouseLeave={() => setHoveredPane(null)}
     >
@@ -880,6 +1047,15 @@ function FreePaneHostInner({
           </div>
         )}
       </div>
+      {menuState && (
+        <FreePaneContextMenu
+          pane={pane}
+          x={menuState.x}
+          y={menuState.y}
+          canClose={canClose}
+          onClose={() => setMenuState(null)}
+        />
+      )}
     </div>
   )
 }

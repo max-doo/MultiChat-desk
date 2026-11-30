@@ -253,12 +253,15 @@ export interface SelectorsConfig {
  * 如需调整请选择器配置，直接修改本文件后重启应用生效
  */
 export const defaultSelectors: SelectorsConfig = {
-  version: 20,
-  lastUpdated: '2026-11-18',
+  version: 21,
+  lastUpdated: '2026-11-30',
   models: {
     chatgpt: {
       textarea: [
         'div.ProseMirror[contenteditable="true"]',
+        // 2026-11 实测：未登录态 ChatGPT 整站改用移动网页版 composer（真实 Chrome 一致复现，
+        // 与视口宽度无关），输入区是原生 textarea，无 contenteditable/ProseMirror。
+        '#mobile-composer-prompt',
         '[contenteditable="true"][role="textbox"]',
         '[contenteditable="true"]'
       ],
@@ -266,6 +269,9 @@ export const defaultSelectors: SelectorsConfig = {
         'button[aria-label="发送"]',
         'button[aria-label="Send"]',
         'button[aria-label*="Send"]',
+        // 移动网页版 composer（未登录态）的发送按钮
+        'button[aria-label="发送消息"]',
+        'button[aria-label="Send message"]',
         '[data-testid="send-button"]'
       ],
       messageContainer: [

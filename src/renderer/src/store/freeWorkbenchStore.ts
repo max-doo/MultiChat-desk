@@ -44,6 +44,8 @@ import { hostOfUrl } from '../../../shared/utils/webZoom'
 const STORE_KEY_PRESETS = 'freeWorkbenchPresets'
 const STORE_KEY_ACTIVE_PRESET = 'freeWorkbenchActivePresetId'
 const STORE_KEY_LIVE = 'freeWorkbenchLive'
+/** 用户已主动删除的内置预设 id 清单：删除的内置预设不再自动补回 */
+const STORE_KEY_DELETED_BUILTINS = 'freeWorkbenchDeletedBuiltinPresetIds'
 /** 网页面板搜索引擎偏好（全局共享，独立于布局预设持久化） */
 const STORE_KEY_WEB_SEARCH_ENGINE = 'freeWorkbenchWebSearchEngine'
 const PERSIST_DEBOUNCE_MS = 400
@@ -65,8 +67,10 @@ interface LiveSnapshot {
 
 /** 关闭类操作的二次确认请求（运行态，复用 ConfirmModal 集中渲染） */
 export interface FreeConfirmRequest {
-  kind: 'closePane' | 'deletePreset'
+  kind: 'closePane' | 'deletePreset' | 'changePaneType'
   id: string
+  /** kind === 'changePaneType' 时的目标类型（更换类型确认后原位置换面板内容） */
+  targetType?: Exclude<FreePaneType, 'empty'>
 }
 
 /** 退休面板（切出布局但未销毁）：15s 温存期内可零重载回切；超期由 Governor 休眠后摘除 */
@@ -79,6 +83,8 @@ interface FreeWorkbenchStoreState {
   initialized: boolean
   presets: FreeLayoutPreset[]
   activePresetId: string | null
+  /** 用户主动删除过的内置预设 id（持久化）：种子补齐时跳过，尊重用户删除意图 */
+  deletedBuiltinPresetIds: string[]
   // 实时编辑态
   layout: FreeLayoutNode | null
   panes: Record<string, FreePaneState>
@@ -121,6 +127,13 @@ interface FreeWorkbenchStoreState {
   /** 关闭面板；命中采集热区时先抢救脱钩再销毁（异步，UI 层通常无需 await） */
   closePane: (paneId: string) => Promise<void>
   initPaneType: (paneId: string, type: Exclude<FreePaneType, 'empty'>) => void
+  /**
+   * 非空面板的类型更换（右键菜单「更换类型」确认后的数据层落地）：
+   * 原位替换为指定类型的新面板实例，pane.id 与布局拓扑保持不变。
+   * 类型化 store 冲刷/热区抢救属 UI 编排职责，本动作只做状态置换；
+   * 与 initPaneType 共用构造器，保证初始形态一致（含 vault 继承）。
+   */
+  changePaneType: (paneId: string, type: Exclude<FreePaneType, 'empty'>) => Promise<void>
   /** 切换 AI 模型；命中采集热区时先抢救脱钩再提交变更（异步） */
   setAiModel: (paneId: string, modelId: string) => Promise<void>
   setAiDraft: (paneId: string, draft: string) => void
@@ -399,11 +412,55 @@ function schedulePersist(get: () => FreeWorkbenchStoreState): void {
     void window.api.storeSet(STORE_KEY_PRESETS, state.presets)
     void window.api.storeSet(STORE_KEY_ACTIVE_PRESET, state.activePresetId)
     void window.api.storeSet(STORE_KEY_LIVE, live)
+    void window.api.storeSet(STORE_KEY_DELETED_BUILTINS, state.deletedBuiltinPresetIds)
   }, PERSIST_DEBOUNCE_MS)
 }
 
-/** 历史兼容路径：读取已下线 multi_ai 模式遗留的 multiAiSlots + multiAiDisplayMode 持久化数据，迁移为初始预设「多 AI 并排」 */
-async function migrateFromMultiAi(): Promise<FreeLayoutPreset | null> {
+// ── 内置布局预设（三条固定种子，见 docs/workbench/free-workbench-design-and-dev-plan.md 2.1） ──
+// 1. 多 AI 并排：3 个 AI 面板并排 + 底部统一发送栏，承接已下线 multi_ai 模式的核心用法；
+// 2. 写作 + 咨询：左文档工作区、右上 AI 问答、右下本地 Agent，3 窗写作流；
+// 3. 调研 + 导图：四宫格 = 网页浏览 + 导图梳理 + 笔记摘录 + AI 解读，4 窗调研流。
+export const BUILTIN_PRESET_IDS = {
+  compare: 'builtin-compare',
+  writing: 'builtin-writing',
+  research: 'builtin-research'
+} as const
+
+type BuiltinPresetId = (typeof BUILTIN_PRESET_IDS)[keyof typeof BUILTIN_PRESET_IDS]
+
+function buildAiCompareLayout(modelIds: string[]): {
+  layout: FreeLayoutNode
+  panes: Record<string, FreePaneState>
+} {
+  const panes: Record<string, FreePaneState> = {}
+  const ids: string[] = []
+  const count = Math.max(1, Math.min(FREE_MAX_PANES, modelIds.length))
+  for (let i = 0; i < count; i += 1) {
+    const pane = createAiPane(nextFreeId('pane'), modelIds[i])
+    panes[pane.id] = pane
+    ids.push(pane.id)
+  }
+  let layout: FreeLayoutNode
+  if (count === 1) {
+    layout = leaf(ids[0])
+  } else if (count === 2) {
+    layout = splitNode('row', 50, leaf(ids[0]), leaf(ids[1]))
+  } else if (count === 3) {
+    // 与原型三栏一致：root row 33.3 | 内部 row 50/50
+    layout = splitNode('row', 33.3, leaf(ids[0]), splitNode('row', 50, leaf(ids[1]), leaf(ids[2])))
+  } else {
+    layout = splitNode(
+      'row',
+      50,
+      splitNode('col', 50, leaf(ids[0]), leaf(ids[2])),
+      splitNode('col', 50, leaf(ids[1]), leaf(ids[3]))
+    )
+  }
+  return { layout, panes }
+}
+
+/** 历史兼容路径：读取已下线 multi_ai 模式遗留的 multiAiSlots + multiAiDisplayMode，转换为「多 AI 并排」的面板模型序列（保持用户槽位数） */
+async function readMultiAiMigrationModelIds(): Promise<string[] | null> {
   try {
     const slotsRaw = (await window.api.storeGet('multiAiSlots')) as string[] | undefined
     const displayModeRaw = (await window.api.storeGet('multiAiDisplayMode')) as
@@ -416,50 +473,122 @@ async function migrateFromMultiAi(): Promise<FreeLayoutPreset | null> {
     const knownIds = new Set(useAppStore.getState().models.map((m) => m.id))
     const validSlots = slotsRaw.filter((id) => typeof id === 'string' && id && knownIds.has(id))
     if (validSlots.length === 0) return null
-
     const displayMode = displayModeRaw || 'three'
     const wanted =
       displayMode === 'one' ? 1 : displayMode === 'two' ? 2 : displayMode === 'three' ? 3 : 4
     const count = Math.max(1, Math.min(FREE_MAX_PANES, wanted, validSlots.length))
-
-    const panes: Record<string, FreePaneState> = {}
-    const ids: string[] = []
-    for (let i = 0; i < count; i += 1) {
-      const pane = createAiPane(nextFreeId('pane'), validSlots[i])
-      panes[pane.id] = pane
-      ids.push(pane.id)
-    }
-
-    let layout: FreeLayoutNode
-    if (count === 1) {
-      layout = leaf(ids[0])
-    } else if (count === 2) {
-      layout = splitNode('row', 50, leaf(ids[0]), leaf(ids[1]))
-    } else if (count === 3) {
-      // 与原型三栏一致：root row 33.3 | 内部 row 50/50
-      layout = splitNode('row', 33.3, leaf(ids[0]), splitNode('row', 50, leaf(ids[1]), leaf(ids[2])))
-    } else {
-      layout = splitNode(
-        'row',
-        50,
-        splitNode('col', 50, leaf(ids[0]), leaf(ids[2])),
-        splitNode('col', 50, leaf(ids[1]), leaf(ids[3]))
-      )
-    }
-
-    return {
-      id: nextFreeId('preset'),
-      name: '多 AI 并排',
-      showUnifiedBar: true,
-      layout,
-      panes,
-      updatedAt: Date.now()
-    }
+    return validSlots.slice(0, count)
   } catch {
     return null
   }
 }
 
+/** 取前 n 个可见且启用的平台模型；不足时循环复用兜底，保证固定 3 窗 */
+function pickDefaultModelIds(n: number): string[] {
+  const models = useAppStore.getState().models
+  const enabled = models.filter((m) => !m.hidden && m.enabled).map((m) => m.id)
+  const pool = enabled.length > 0 ? enabled : [models[0]?.id || 'chatgpt']
+  const out: string[] = []
+  for (let i = 0; i < n; i += 1) {
+    out.push(pool[i % pool.length])
+  }
+  return out
+}
+
+function buildBuiltinPreset(id: BuiltinPresetId, migrationModelIds?: string[] | null): FreeLayoutPreset {
+  const now = Date.now()
+  if (id === BUILTIN_PRESET_IDS.compare) {
+    const modelIds =
+      migrationModelIds && migrationModelIds.length > 0 ? migrationModelIds : pickDefaultModelIds(3)
+    const built = buildAiCompareLayout(modelIds)
+    return {
+      id,
+      name: '多 AI 并排',
+      showUnifiedBar: true,
+      layout: built.layout,
+      panes: built.panes,
+      updatedAt: now
+    }
+  }
+  const panes: Record<string, FreePaneState> = {}
+  const add = (pane: FreePaneState): string => {
+    panes[pane.id] = pane
+    return pane.id
+  }
+  if (id === BUILTIN_PRESET_IDS.writing) {
+    // 左：文档工作区；右上：AI 问答；右下：本地 Agent
+    const fileId = add(createFilePane(nextFreeId('pane')))
+    const aiId = add(createAiPane(nextFreeId('pane'), fallbackModelId()))
+    const agentId = add(createAgentPane(nextFreeId('pane'), null))
+    return {
+      id,
+      name: '写作 + 咨询',
+      showUnifiedBar: true,
+      layout: splitNode(
+        'row',
+        50,
+        leaf(fileId),
+        splitNode('col', 50, leaf(aiId), leaf(agentId))
+      ),
+      panes,
+      updatedAt: now
+    }
+  }
+  // research：四宫格——左上网页浏览、右上导图梳理、左下笔记摘录、右下 AI 解读
+  const webId = add(createWebPane(nextFreeId('pane')))
+  const mindmapId = add(createMindmapPane(nextFreeId('pane'), null))
+  const fileId = add(createFilePane(nextFreeId('pane')))
+  const aiId = add(createAiPane(nextFreeId('pane'), fallbackModelId()))
+  return {
+    id: BUILTIN_PRESET_IDS.research,
+    name: '调研 + 导图',
+    showUnifiedBar: true,
+    layout: splitNode(
+      'row',
+      50,
+      splitNode('col', 50, leaf(webId), leaf(fileId)),
+      splitNode('col', 50, leaf(mindmapId), leaf(aiId))
+    ),
+    panes,
+    updatedAt: now
+  }
+}
+
+/**
+ * 种子补齐缺失的内置预设（幂等、不动用户自定义预设）：
+ * - 用户主动删除过的内置预设不补回；
+ * - 若当前已存在一条「全部 ai 面板」的预设（如老版本迁移产物或用户自建），
+ *   视为已承接「多 AI 并排」能力，跳过 builtin-compare 并记入删除清单，避免重复。
+ */
+async function seedBuiltinPresets(
+  presets: FreeLayoutPreset[],
+  deletedIds: string[]
+): Promise<{ presets: FreeLayoutPreset[]; deletedIds: string[] }> {
+  const orderedIds: BuiltinPresetId[] = [
+    BUILTIN_PRESET_IDS.compare,
+    BUILTIN_PRESET_IDS.writing,
+    BUILTIN_PRESET_IDS.research
+  ]
+  const result = [...presets]
+  const deleted = new Set(deletedIds)
+  const hasAiOnlyPreset = result.some((p) =>
+    Object.values(p.panes).length > 0 && Object.values(p.panes).every((pane) => pane.type === 'ai')
+  )
+  let migrationModelIds: string[] | null | undefined
+  const seeds: FreeLayoutPreset[] = []
+  for (const id of orderedIds) {
+    if (result.some((p) => p.id === id) || deleted.has(id)) continue
+    if (id === BUILTIN_PRESET_IDS.compare && hasAiOnlyPreset) {
+      deleted.add(id)
+      continue
+    }
+    if (id === BUILTIN_PRESET_IDS.compare && migrationModelIds === undefined) {
+      migrationModelIds = await readMultiAiMigrationModelIds()
+    }
+    seeds.push(buildBuiltinPreset(id, id === BUILTIN_PRESET_IDS.compare ? migrationModelIds : null))
+  }
+  return { presets: [...seeds, ...result], deletedIds: [...deleted] }
+}
 function normalizePresets(raw: unknown): FreeLayoutPreset[] {
   if (!Array.isArray(raw)) return []
   const out: FreeLayoutPreset[] = []
@@ -504,6 +633,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
     initialized: false,
     presets: [],
     activePresetId: null,
+    deletedBuiltinPresetIds: [],
     layout: null,
     panes: {},
     unifiedBarVisible: true,
@@ -524,35 +654,39 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
     init: async () => {
       if (initPromise) return initPromise
       initPromise = (async () => {
-        const [presetsRaw, activePresetRaw, liveRaw, searchEngineRaw] = await Promise.all([
+        const [presetsRaw, activePresetRaw, liveRaw, searchEngineRaw, deletedBuiltinsRaw] =
+          await Promise.all([
           window.api.storeGet(STORE_KEY_PRESETS),
           window.api.storeGet(STORE_KEY_ACTIVE_PRESET),
           window.api.storeGet(STORE_KEY_LIVE),
-          window.api.storeGet(STORE_KEY_WEB_SEARCH_ENGINE)
+          window.api.storeGet(STORE_KEY_WEB_SEARCH_ENGINE),
+          window.api.storeGet(STORE_KEY_DELETED_BUILTINS)
         ])
 
         let presets = normalizePresets(presetsRaw)
         let activePresetId = typeof activePresetRaw === 'string' ? activePresetRaw : null
 
-        // 首次进入：没有任何预设时，将已下线 multi_ai 模式遗留的槽位数据迁移为初始预设
+        // 内置预设种子补齐：首次进入创建全部三条；老用户升级只补缺失项，
+        // 主动删除过的内置预设不补回（deletedBuiltinPresetIds 跟踪）。
+        const deletedIds = Array.isArray(deletedBuiltinsRaw)
+          ? (deletedBuiltinsRaw as unknown[]).filter((id): id is string => typeof id === 'string')
+          : []
+        const seeded = await seedBuiltinPresets(presets, deletedIds)
+        presets = seeded.presets
+        const deletedBuiltinPresetIds = seeded.deletedIds
+
+        // 兜底：存储损坏导致一个预设都没有时，仍保证有可用布局
         if (presets.length === 0) {
-          const migrated = await migrateFromMultiAi()
-          if (migrated) {
-            presets = [migrated]
-            activePresetId = migrated.id
-          } else {
-            const fallback = buildTemplateLayout('two_cols')
-            const preset: FreeLayoutPreset = {
-              id: nextFreeId('preset'),
-              name: '自由布局',
-              showUnifiedBar: true,
-              layout: fallback.layout,
-              panes: fallback.panes,
-              updatedAt: Date.now()
-            }
-            presets = [preset]
-            activePresetId = preset.id
+          const fallback = buildTemplateLayout('two_cols')
+          const preset: FreeLayoutPreset = {
+            id: nextFreeId('preset'),
+            name: '自由布局',
+            showUnifiedBar: true,
+            layout: fallback.layout,
+            panes: fallback.panes,
+            updatedAt: Date.now()
           }
+          presets = [preset]
         }
         if (!activePresetId || !presets.some((p) => p.id === activePresetId)) {
           activePresetId = presets[0].id
@@ -582,6 +716,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
           initialized: true,
           presets,
           activePresetId,
+          deletedBuiltinPresetIds,
           layout: liveLayout,
           panes: livePanes,
           unifiedBarVisible: liveUnifiedBar,
@@ -636,8 +771,14 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       const state = get()
       if (state.presets.length <= 1) return
       const nextPresets = state.presets.filter((p) => p.id !== presetId)
+      // 内置预设被主动删除后记入清单，种子补齐不再恢复
+      const isBuiltin = (Object.values(BUILTIN_PRESET_IDS) as string[]).includes(presetId)
+      const deletedBuiltinPresetIds =
+        isBuiltin && !state.deletedBuiltinPresetIds.includes(presetId)
+          ? [...state.deletedBuiltinPresetIds, presetId]
+          : state.deletedBuiltinPresetIds
       if (state.activePresetId !== presetId) {
-        commit({ presets: nextPresets })
+        commit({ presets: nextPresets, deletedBuiltinPresetIds })
         return
       }
       // 删除当前预设：切换到剩余第一个预设快照
@@ -645,6 +786,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       const next = nextPresets[0]
       commit({
         presets: nextPresets,
+        deletedBuiltinPresetIds,
         activePresetId: next.id,
         layout: cloneState(next.layout),
         panes: cloneState(next.panes),
@@ -769,6 +911,37 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       else if (type === 'mindmap') pane = { ...createMindmapPane(paneId, findPreferredVaultPath(state.panes)) }
       else pane = { ...createWebPane(paneId) }
       commit({ panes: { ...state.panes, [paneId]: pane } })
+    },
+
+    changePaneType: async (paneId, type) => {
+      const state = get()
+      const old = state.panes[paneId]
+      if (!old || old.type === 'empty' || old.type === type) return
+      // 数据层自救（与 closePane/setAiModel 同一前置）：热区 ai 面板在内容置换前
+      // 必须先抢救脱钩落盘，不能只靠 UI 守卫拦菜单点击路径。
+      if (old.type === 'ai' && useAppStore.getState().isFreePaneHot(paneId)) {
+        await useAppStore.getState().detachFreePane(paneId).catch(() => undefined)
+      }
+      // 抢救期间面板可能已被关闭/置换，重读校验
+      const fresh = get()
+      const freshOld = fresh.panes[paneId]
+      if (!freshOld || freshOld.type === 'empty' || freshOld.type === type) return
+      let pane: FreePaneState
+      if (type === 'ai') pane = { ...createAiPane(paneId, fallbackModelId()) }
+      else if (type === 'agent') {
+        pane = { ...createAgentPane(paneId, findPreferredVaultPath(fresh.panes)) }
+      } else if (type === 'file') pane = { ...createFilePane(paneId) }
+      else if (type === 'mindmap') pane = { ...createMindmapPane(paneId, findPreferredVaultPath(fresh.panes)) }
+      else pane = { ...createWebPane(paneId) }
+      // 运行时引用随内容置换一并复位：最大化态不跨类型继承（最大化的是旧内容），
+      // 焦点保留以便新面板立即接管键盘路由；统一发送排除清单按 paneId 记账——
+      // 排除关系绑定的是旧 ai 面板实例，类型置换即实例消亡，残留记账会导致
+      // 日后换回 ai 时被静默排除（与 closePane 的清理语义一致）。
+      commit({
+        panes: { ...fresh.panes, [paneId]: pane },
+        ...(fresh.maximizedPaneId === paneId ? { maximizedPaneId: null } : {}),
+        syncExcludedPaneIds: fresh.syncExcludedPaneIds.filter((id) => id !== paneId)
+      })
     },
 
     setAiModel: async (paneId, modelId) => {

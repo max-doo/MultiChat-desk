@@ -3,44 +3,6 @@ import { join, normalize, resolve, sep } from 'path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
-import JavaScriptObfuscator from 'javascript-obfuscator'
-
-const shouldObfuscate = process.env.MM_OBFUSCATE !== '0'
-
-function createObfuscationPlugin(target: 'browser' | 'node'): Plugin {
-  return {
-    name: `multichat:obfuscate:${target}`,
-    apply: 'build',
-    enforce: 'post',
-    generateBundle(_options, bundle) {
-      if (!shouldObfuscate) return
-
-      for (const output of Object.values(bundle)) {
-        if (output.type !== 'chunk') continue
-
-        const result = JavaScriptObfuscator.obfuscate(output.code, {
-          target,
-          log: false,
-          compact: true,
-          simplify: true,
-          renameGlobals: false,
-          stringArray: true,
-          stringArrayThreshold: 0.75,
-          unicodeEscapeSequence: true,
-          numbersToExpressions: true,
-          controlFlowFlattening: false,
-          deadCodeInjection: false,
-          debugProtection: false,
-          selfDefending: false,
-          splitStrings: false,
-          sourceMap: false
-        })
-
-        output.code = result.getObfuscatedCode()
-      }
-    }
-  }
-}
 
 /**
  * PDF.js 运行时资源（cMap / 标准字体 / wasm）不属于 import 图，
@@ -125,14 +87,12 @@ export default defineConfig({
         '@genoffice/pptx-engine/chart-workbook': resolve('src/main/vendor/genoffice/pptx-engine/chart-workbook.ts'),
         '@genoffice/agent-core/redact-range': resolve('src/main/vendor/genoffice/agent-core/redact-range.ts')
       }
-    },
-    plugins: [createObfuscationPlugin('node')]
+    }
   },
   preload: {
     build: {
       externalizeDeps: true
-    },
-    plugins: [createObfuscationPlugin('node')]
+    }
   },
   renderer: {
     server: {
@@ -171,6 +131,6 @@ export default defineConfig({
         '@genoffice/ui': resolve('src/renderer/vendor/genoffice-docs/pkgs/ui/index.ts')
       }
     },
-    plugins: [react(), createPdfjsAssetsPlugin(), createObfuscationPlugin('browser')]
+    plugins: [react(), createPdfjsAssetsPlugin()]
   }
 })

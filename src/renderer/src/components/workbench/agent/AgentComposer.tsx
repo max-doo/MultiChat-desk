@@ -16,6 +16,7 @@ import { AgentPopover } from './AgentPopover'
 import { AgentWorkspaceCapsule } from './AgentWorkspaceCapsule'
 import { isFileMentioned } from './filePathUtils'
 import WorkbenchImageLightbox, { type LightboxImageItem } from '../WorkbenchImageLightbox'
+import { MC_MARKDOWN_BLOCK_MIME } from '../markdown/blockDragState'
 
 interface AtMention {
   query: string
@@ -363,6 +364,18 @@ export function AgentComposer(): JSX.Element {
 
   const handleComposerDrop = useCallback(
     (e: React.DragEvent): void => {
+      // markdown 块拖拽（编辑器侧菜单 chip）最优先：向输入框插入原文，
+      // 避免落入下方 text/plain 文件路径识别分支（markdown 里可能含类路径文本）。
+      const markdownText = e.dataTransfer?.getData(MC_MARKDOWN_BLOCK_MIME)
+        ? e.dataTransfer.getData('text/plain')
+        : ''
+      if (markdownText) {
+        e.preventDefault()
+        e.stopPropagation()
+        editorRef.current?.insertTextAtPoint(markdownText, e.clientX, e.clientY)
+        return
+      }
+
       e.preventDefault()
       e.stopPropagation()
       setAtMention(null)
