@@ -24,6 +24,7 @@ import { createPortal } from 'react-dom'
 import type { ReactCustomBlockRenderProps } from '@blocknote/react'
 import { createReactBlockSpec } from '@blocknote/react'
 import type { IrAlertType } from '../core/irTypes'
+import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
 
 export const calloutConfig = {
   type: 'callout' as const,
@@ -62,6 +63,8 @@ interface TypePickerProps {
  */
 function CalloutTypePicker({ anchorRect, current, onPick, onClose }: TypePickerProps): JSX.Element {
   const menuRef = useRef<HTMLDivElement | null>(null)
+  // 弹层 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent): void => {
@@ -95,7 +98,7 @@ function CalloutTypePicker({ anchorRect, current, onPick, onClose }: TypePickerP
       ref={menuRef}
       role="menu"
       style={{ left, top, width }}
-      className="md-solid-menu fixed z-[95] rounded-xl p-1.5 select-none context-menu-animate"
+      className={`md-solid-menu fixed z-[95] rounded-xl p-1.5 select-none context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}
       onMouseDown={(event) => event.preventDefault()}
     >
       {CALLOUT_TYPES.map((type) => {

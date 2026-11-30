@@ -23,7 +23,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import { bnBlockToIr, generateBnBlockId, irBlocksToBnJson, type BnJsonBlock } from '../core/irBlockNote'
 import { parseMarkdownToIr } from '../core/irParse'
 import type { IrInline } from '../core/irTypes'
-import { buildMarkdownOffsetMap, type OffsetMapBlockInput } from './markdownOffsetMap'
+import { buildMarkdownOffsetMap, markdownSliceForSelection, type OffsetMapBlockInput } from './markdownOffsetMap'
 import type {
   BlockCursor,
   BlockTypeConversion,
@@ -120,6 +120,12 @@ export interface MarkdownEditorFacade {
   getSelectedText(): string
   /** 指定区间的可见文本（跨块以 \n 连接） */
   getTextInRange(range: TextRange): string
+  /**
+   * 当前选区对应的 markdown 原文切片（「复制 Markdown / 发送 Markdown」）。
+   * 边界吞噬紧邻的行内语法（`**`/`## `/` ](url)`/`[^1]` 等），不跨行；
+   * 依赖 getMarkdownSource，无原文、无选区或映射失败时返回 null。
+   */
+  getSelectedMarkdown(): string | null
 
   // —— 格式化命令 ——
   toggleInlineFormat(mark: InlineFormatMark): void
@@ -783,6 +789,16 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
     const from = Math.min(anchorPos, focusPos)
     const to = Math.max(anchorPos, focusPos)
     return extractTextInRange(this.walk(), from, to)
+  }
+
+  getSelectedMarkdown(): string | null {
+    const sel = this.getSelection()
+    if (!sel || sel.empty) return null
+    const source = this.options.getMarkdownSource?.()
+    if (source === undefined) return null
+    const slice = markdownSliceForSelection(source, this.offsetMapInput(), sel.anchor, sel.focus)
+    if (slice === null || slice.length === 0) return null
+    return slice
   }
 
   // —— 格式化命令 ——

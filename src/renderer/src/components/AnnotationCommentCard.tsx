@@ -23,6 +23,13 @@ interface Props {
   showInput?: boolean
   autoFocus?: boolean
   footerStart?: ReactNode
+  /**
+   * 卡片表面材质：
+   * - glass（默认）：liquid-glass-menu 毛玻璃，沿用旧观感（原文采集/非 md 场景）；
+   * - solid：md-solid-menu 实色白底——md 编辑区菜单统一规范（暗黑画布经容器
+   *   .dark 上下文自动反转）。
+   */
+  surface?: 'glass' | 'solid'
   className?: string
   style?: CSSProperties
   clampBounds?: 'viewport' | 'parent'
@@ -46,6 +53,7 @@ const AnnotationCommentCard = forwardRef<HTMLDivElement, Props>(function Annotat
     showInput = true,
     autoFocus = true,
     footerStart,
+    surface = 'glass',
     className = '',
     style,
     clampBounds,
@@ -111,7 +119,7 @@ const AnnotationCommentCard = forwardRef<HTMLDivElement, Props>(function Annotat
     <div
       ref={setRef}
       data-annotation-popover="true"
-      className={`w-[360px] max-w-[calc(100vw-16px)] liquid-glass-menu rounded-xl border-amber-500/70 p-4 text-text-primary no-drag dark:border-amber-400/70 ${className}`}
+      className={`w-[360px] max-w-[calc(100vw-16px)] ${surface === 'solid' ? 'md-solid-menu' : 'liquid-glass-menu'} rounded-xl border-amber-500/70 p-4 text-text-primary no-drag dark:border-amber-400/70 ${className}`}
       style={mergedStyle}
     >
       <div className="flex items-center justify-between gap-2">

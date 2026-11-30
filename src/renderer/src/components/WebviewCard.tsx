@@ -71,6 +71,8 @@ export interface WebviewCardRef {
   getConversationIdentity: () => Promise<{ url: string; title: string } | null>
   sendMessage: (message: string, twoPhase?: boolean) => Promise<{ success: boolean; error?: string }>
   insertText: (message: string) => Promise<{ success: boolean; error?: string }>
+  /** 拖拽注入：在 caret/落点（guest 视口坐标）插入文本，不覆盖既有草稿 */
+  insertTextAtPoint: (message: string, point?: { x: number; y: number }) => Promise<{ success: boolean; error?: string }>
   clearInput: () => Promise<{ success: boolean; error?: string }>
   getInputText: () => Promise<{ success: boolean; text?: string; error?: string }>
   uploadFile: (fileData: FileUploadData) => Promise<{ success: boolean; error?: string }>
@@ -426,6 +428,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
       >
         {!hideHeader && (
           <div
+            {...(onHeaderPointerDown ? { 'data-pane-menu': true } : {})}
             className={`p-3 border-b ${flat ? 'border-gray-200/60 bg-white' : 'border-white/40 p-4'} flex justify-between items-center ${draggableHeader ? 'drag-region select-none' : ''} ${
               onHeaderPointerDown ? 'cursor-grab active:cursor-grabbing select-none' : ''
             }`}

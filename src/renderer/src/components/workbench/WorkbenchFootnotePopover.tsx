@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../icons/AppIcon'
 import { isValidFootnoteId } from './markdown/consumers/footnoteState'
+import { useIsMarkdownDarkCanvas } from './markdown/darkCanvasContext'
 
 const POPOVER_WIDTH = 380
 const VIEWPORT_MARGIN = 8
@@ -53,6 +54,8 @@ export default function WorkbenchFootnotePopover({
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const idInputRef = useRef<HTMLInputElement | null>(null)
   const contentRef = useRef<HTMLTextAreaElement | null>(null)
+  // 弹层 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下手动补挂
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   const trimmedId = id.trim()
   const trimmedContent = content.trim()
@@ -134,7 +137,7 @@ export default function WorkbenchFootnotePopover({
       /* z-[120] 压在编辑器工具栏与普通 popover 之上，确保不透明遮挡 */
       className={`fixed z-[120] md-solid-menu rounded-xl p-3 context-menu-animate ${
         position.top < anchorRect.top ? 'context-menu-animate-up' : ''
-      }`}
+      } ${isDarkCanvas ? 'dark' : ''}`}
       style={{ width: position.width, left: position.left, top: position.top }}
     >
       <div className="flex items-center gap-2">
@@ -151,7 +154,7 @@ export default function WorkbenchFootnotePopover({
           placeholder="编号"
           aria-label="脚注编号"
           spellCheck={false}
-          className={`h-8 w-24 shrink-0 rounded-lg border bg-white px-2 text-body text-text-primary outline-none transition-colors ${
+          className={`h-8 w-24 shrink-0 rounded-lg border bg-transparent px-2 text-body text-text-primary outline-none transition-colors ${
             hasInvalidChars || hasOverwriteConflict
               ? 'border-red-500/70 focus:border-red-500'
               : 'border-black/10 focus:border-primary/50 dark:border-white/10'
@@ -219,7 +222,7 @@ export default function WorkbenchFootnotePopover({
         aria-label="脚注内容"
         spellCheck={false}
         rows={2}
-        className="mt-2 w-full resize-none rounded-lg border border-black/10 bg-white px-2.5 py-2 text-body text-text-primary outline-none focus:border-primary/50 dark:border-white/10"
+        className="mt-2 w-full resize-none rounded-lg border border-black/10 bg-transparent px-2.5 py-2 text-body text-text-primary outline-none focus:border-primary/50 dark:border-white/10"
       />
 
       {hasInvalidChars && (

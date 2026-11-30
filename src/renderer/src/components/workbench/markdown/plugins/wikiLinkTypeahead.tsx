@@ -28,6 +28,7 @@ import {
 } from '../nodes/wikiLinkResolution'
 import { closestInlineWrapper, readInlineProp } from './domUtils'
 import { analyzeDrop, saveAndInsertImages, type PasteHostContext } from './pasteWiring'
+import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
 
 const TYPEAHEAD_LIMIT = 30
 
@@ -220,6 +221,8 @@ function WikiMenuBody(props: {
   lastQueryRef: { current: string }
 }): JSX.Element {
   const suggestionMenu = useExtension(SuggestionMenu as never) as { closeMenu?: () => void } | null
+  // 面板 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   // 空白字符结束会话（原版语义；BN 默认把空白计入查询）
   useEffect(() => {
@@ -229,7 +232,7 @@ function WikiMenuBody(props: {
   }, [props.items, props.lastQueryRef, suggestionMenu])
 
   return (
-    <div className="md-solid-menu workbench-wiki-typeahead min-w-[280px] max-w-[360px] max-h-[300px] overflow-y-auto rounded-xl p-1.5 space-y-0.5 select-none context-menu-animate">
+    <div className={`md-solid-menu workbench-wiki-typeahead min-w-[280px] max-w-[360px] max-h-[300px] overflow-y-auto rounded-xl p-1.5 space-y-0.5 select-none context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}>
       {props.items.length === 0 ? (
         <div className="py-6 text-center text-label text-text-secondary">未找到匹配文件</div>
       ) : (

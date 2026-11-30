@@ -18,6 +18,7 @@ import { useBlockNoteEditor, useEditorDOMElement } from '@blocknote/react'
 import { useWorkbenchStore } from '../../../../store/workbenchStore'
 import { AppIcon } from '../../../icons/AppIcon'
 import WorkbenchImageLightbox, { type LightboxImageItem } from '../../WorkbenchImageLightbox'
+import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
 import { classifyImageSource, resolveDocRelativePath, resolveWorkbenchImageSource } from '../../workbenchImageUtils'
 
 interface ImageTarget {
@@ -72,6 +73,8 @@ export function MarkdownImageInteractions(): JSX.Element | null {
   const hoverPillRef = useRef<HTMLDivElement | null>(null)
   const hoverRafRef = useRef(0)
   const open = activeIndex >= 0 && activeIndex < items.length
+  // 右键菜单 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   const collectImages = useCallback((): LightboxImageItem[] => {
     const result: LightboxImageItem[] = []
@@ -433,7 +436,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
             ref={menuRef}
             key={`${menu.x}-${menu.y}`}
             role="menu"
-            className="md-solid-menu fixed z-popover min-w-[192px] select-none rounded-xl py-1.5 text-body context-menu-animate"
+            className={`md-solid-menu fixed z-popover min-w-[192px] select-none rounded-xl py-1.5 text-body context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}
             style={{ left: menu.x, top: menu.y }}
             onContextMenu={(event) => event.preventDefault()}
           >

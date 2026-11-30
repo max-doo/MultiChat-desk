@@ -6,6 +6,7 @@ import type { WebviewCardRef } from '../components/WebviewCard'
 import {
   generateSendMessageScript,
   generateInsertTextScript,
+  generateInsertTextAtPointScript,
   generateSendOnlyScript,
   generateClearInputScript,
   generateGetInputTextScript,
@@ -78,6 +79,7 @@ type WebviewActions = Pick<WebviewCardRef,
   | 'getConversationIdentity'
   | 'sendMessage'
   | 'insertText'
+  | 'insertTextAtPoint'
   | 'clearInput'
   | 'getInputText'
   | 'uploadFile'
@@ -197,6 +199,40 @@ export function useWebviewActions({
         return { success: result.success, error: result.error }
       } catch (error) {
         console.error(`[${name}] insertText 异常:`, error)
+        return { success: false, error: String(error) }
+      }
+    },
+
+    /**
+     * 拖拽注入：在 caret/落点处插入文本，不覆盖既有草稿（markdown 块拖入场景）。
+     * point 为 guest 视口坐标（宿主坐标减去 webview 元素偏移后除以 zoomFactor），
+     * 缺省时按「当前光标或末尾」处理。
+     */
+    insertTextAtPoint: async (
+      message: string,
+      point?: { x: number; y: number }
+    ): Promise<{ success: boolean; error?: string }> => {
+      const webview = webviewRef.current
+      if (!webview) {
+        return { success: false, error: 'Webview ref 为空' }
+      }
+      if (!isReady) {
+        return { success: false, error: 'Webview 未就绪，请等待页面加载完成' }
+      }
+      if (!selectors) {
+        return { success: false, error: '选择器配置不存在' }
+      }
+
+      try {
+        const code = generateInsertTextAtPointScript(message, id, selectors, point)
+        const result = await withTimeout(
+          webview.executeJavaScript(code) as Promise<{ success?: boolean; error?: string }>,
+          UPLOAD_SCRIPT_TIMEOUT_MS,
+          '注入超时，页面可能正在重载'
+        )
+        return { success: !!result?.success, error: result?.error }
+      } catch (error) {
+        console.error(`[${name}] insertTextAtPoint 异常:`, error)
         return { success: false, error: String(error) }
       }
     },

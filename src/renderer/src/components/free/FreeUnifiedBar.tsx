@@ -18,6 +18,7 @@ import {
   useFreeWorkbenchStore,
   selectOrderedPanes
 } from '../../store/freeWorkbenchStore'
+import { useMarkdownBlockDrag, peekMarkdownBlockDrag } from '../workbench/markdown/blockDragState'
 import { useAppStore, IMAGE_GENERATION_SUPPORTED_MODEL_IDS, DEEP_RESEARCH_SUPPORTED_MODEL_IDS } from '../../store/appStore'
 import type { FreeAiPaneState } from '../../../../shared/types/freeWorkbench'
 import { computeFreeDisplayLabels } from '../../../../shared/utils/freeUnifiedHistory'
@@ -95,6 +96,12 @@ function FreeUnifiedBar(): JSX.Element | null {
   const [isTogglingMode, setIsTogglingMode] = useState<'research' | 'image' | null>(null)
   const dragCounterRef = useRef(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  // markdown 块拖拽激活态（编辑器侧菜单 chip 起拖）：dragover 阶段
+  // dataTransfer.types 在 protected mode 下不可靠（实证出现过空数组），
+  // 模块级共享内存是唯一同步可信的判别通道。
+  const markdownBlockDrag = useMarkdownBlockDrag()
+  const markdownBlockDragRef = useRef(markdownBlockDrag)
+  markdownBlockDragRef.current = markdownBlockDrag
   const isComposingRef = useRef(false)
   const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -415,12 +422,15 @@ function FreeUnifiedBar(): JSX.Element | null {
 
   const handleFileDrop = useCallback(
     async (event: DragEvent): Promise<void> => {
+      // 无文件的 drop（纯文本/编辑器块拖拽）不得拦截：preventDefault 会连
+      // 原生文本插入一并取消，textarea 的浏览器默认拖放行为才是正确语义；
+      // markdown 块拖拽在 onDrop 分叉中先行消费，不会到达这里。
+      const files = Array.from(event.dataTransfer?.files || [])
+      if (files.length === 0) return
       event.preventDefault()
       event.stopPropagation()
       dragCounterRef.current = 0
       setIsFileDragOver(false)
-      const files = Array.from(event.dataTransfer?.files || [])
-      if (files.length === 0) return
       if (!window.api?.createTempUploadFile || !window.api?.cleanupUploadTemp) {
         showNotification('error', 'API 不可用')
         return
@@ -619,7 +629,23 @@ function FreeUnifiedBar(): JSX.Element | null {
           setIsFileDragOver(true)
         }}
         onDragOver={(event) => {
-          if (!hasFileInDragEvent(event)) return
+          // markdown 块拖拽：显式接受 copy。从 contenteditable 源拖出的 drag 默认
+          // dropEffect 是 'move'，跨控件 move 在 Chromium 下被视为无效操作，
+          // drop 根本不会派发（最小复现实证）；preventDefault + copy 是 drop
+          // 能到达的必要条件。判别用模块级共享内存而非 dataTransfer.types——
+          // protected mode 下 types 实证不可靠。纯文本拖拽不走此分支：
+          // textarea 原生插入不需要任何干预，preventDefault 反而会取消它。
+          if (!hasFileInDragEvent(event)) {
+            if (markdownBlockDragRef.current) {
+              event.preventDefault()
+              try {
+                event.dataTransfer.dropEffect = 'copy'
+              } catch {
+                // dataTransfer 只读时降级
+              }
+            }
+            return
+          }
           event.preventDefault()
           event.stopPropagation()
           setIsFileDragOver(true)
@@ -634,7 +660,23 @@ function FreeUnifiedBar(): JSX.Element | null {
             setIsFileDragOver(false)
           }
         }}
-        onDrop={(event) => void handleFileDrop(event)}
+        onDrop={(event) => {
+          // markdown 块拖拽分叉：确定性注入草稿末尾（不覆盖既有内容，
+          // 语义与 AI/Agent 注入一致——只填入不发送）。不依赖浏览器原生
+          // textarea 插入——其对 effectAllowed=copyMove 的 contenteditable
+          // 源拖拽在 Chromium 下派发行为不可靠（实证系列见 blockDragState）。
+          const drag = markdownBlockDragRef.current ?? peekMarkdownBlockDrag()
+          if (drag?.text) {
+            event.preventDefault()
+            event.stopPropagation()
+            const current = useFreeWorkbenchStore.getState().unifiedDraft
+            const sep = !current ? '' : current.endsWith('\n\n') ? '' : current.endsWith('\n') ? '\n' : '\n\n'
+            setUnifiedDraft(current + sep + drag.text)
+            textareaRef.current?.focus()
+            return
+          }
+          void handleFileDrop(event)
+        }}
       >
         {/* 通知弹层：输入胶囊上方居中 */}
         {notification && (

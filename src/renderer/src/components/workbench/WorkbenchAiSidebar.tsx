@@ -33,6 +33,7 @@ import {
 } from './workbenchAiEvents'
 import { getFileCategory, type WorkbenchFileNode } from '../../../../shared/types/workbench'
 import { dedupeByKey } from './agent/filePathUtils'
+import { useMarkdownBlockDrag, peekMarkdownBlockDrag } from './markdown/blockDragState'
 import {
   dataUrlToBlob,
   getImageExtFromMime,
@@ -307,6 +308,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
   const closeAiSidebar2 = useWorkbenchStore((s) => s.closeAiSidebar2)
   const draggingNodes = useWorkbenchStore((s) => s.draggingNodes)
   const setDraggingNodes = useWorkbenchStore((s) => s.setDraggingNodes)
+  const markdownBlockDrag = useMarkdownBlockDrag()
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const isDirty = useWorkbenchStore((s) => s.isDirty)
   const saveActiveFile = useWorkbenchStore((s) => s.saveActiveFile)
@@ -1685,6 +1687,36 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
       e.preventDefault()
       e.stopPropagation()
       setIsExternalFileDragging(false)
+
+      // markdown 块拖拽（编辑器侧菜单 chip）优先于文件上传分支：
+      // 载荷不是文件，走 caret 感知文本注入（不覆盖输入框既有草稿）。
+      const markdownDrag = peekMarkdownBlockDrag()
+      if (markdownDrag?.text) {
+        const modelId = currentModelIdRef.current
+        if (!modelId || modelId === 'local-agent') return
+        const ref = sidebarRefs.current.get(modelId)
+        if (!ref) {
+          showToast('error', 'AI 面板尚未就绪，请稍后重试')
+          return
+        }
+        const webview = ref.getWebview()
+        let point: { x: number; y: number } | undefined
+        if (webview) {
+          const rect = webview.getBoundingClientRect()
+          let zoom = 1
+          try { zoom = webview.getZoomFactor() || 1 } catch { zoom = 1 }
+          point = {
+            x: (e.clientX - rect.left) / zoom,
+            y: (e.clientY - rect.top) / zoom
+          }
+        }
+        const result = await ref.insertTextAtPoint(markdownDrag.text, point)
+        if (!result.success) {
+          showToast('error', result.error ? `注入失败：${result.error}` : '注入输入框失败，请确认已登录且页面已加载完成')
+        }
+        return
+      }
+
       const activeLock = uploadingRef.current
       if (activeLock && Date.now() - activeLock.startedAt < UPLOAD_LOCK_STALE_MS) {
         showToast('info', '正在上传上一批文件，请稍候')
@@ -1814,7 +1846,13 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
     }
   }, [instanceKey, isSecondary, openAiSidebar2, openRightPane, setDraggingNodes, showToast, uploadFilesToCurrentModel])
 
-  const isDraggingActive = Boolean(draggingNodes && draggingNodes.length > 0) || isExternalFileDragging
+  // 覆盖层激活：文件拖拽（工作区文件树/系统文件）或 markdown 块拖拽。
+  // local-agent 模式下不激活——composer 在宿主 DOM 内，原生 drop 即可到达，
+  // 覆盖层反而会挡住 AgentComposer 自己的 onDrop 插入分支。
+  const isDraggingActive =
+    Boolean(draggingNodes && draggingNodes.length > 0) ||
+    isExternalFileDragging ||
+    Boolean(markdownBlockDrag && currentModel?.id !== 'local-agent')
 
   const splitHeaderAction = useMemo(
     () => (

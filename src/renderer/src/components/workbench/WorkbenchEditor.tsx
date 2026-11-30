@@ -32,6 +32,7 @@ import {
 } from './markdown/MarkdownEditor'
 import { WorkbenchToolbar } from './markdown/toolbar'
 import { GitGutter, MarginNotes, MinimalToc, SelectionMenuBridge } from './markdown/consumers'
+import { MarkdownDarkCanvasProvider } from './markdown/darkCanvasContext'
 import {
   readEditorScroll,
   rememberEditorScroll
@@ -433,19 +434,21 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
         data-workbench-editor="true"
         data-reader-theme={isMarkdownDark ? 'dark' : undefined}
       >
-        <WorkbenchSourceToolbar editorRef={sourceEditorRef} />
-        <WorkbenchSourceEditor ref={sourceEditorRef} />
-        <WorkbenchFindReplaceBar
-          open={findOpen}
-          replaceFocus={findReplaceFocus}
-          onClose={() => setFindOpen(false)}
-          canReplace={true}
-          onRevealMatch={(start, end) => {
-            sourceEditorRef.current?.setSelection(start, end)
-            return true
-          }}
-        />
-        <WorkbenchStatusPill />
+        <MarkdownDarkCanvasProvider dark={isMarkdownDark}>
+          <WorkbenchSourceToolbar editorRef={sourceEditorRef} />
+          <WorkbenchSourceEditor ref={sourceEditorRef} />
+          <WorkbenchFindReplaceBar
+            open={findOpen}
+            replaceFocus={findReplaceFocus}
+            onClose={() => setFindOpen(false)}
+            canReplace={true}
+            onRevealMatch={(start, end) => {
+              sourceEditorRef.current?.setSelection(start, end)
+              return true
+            }}
+          />
+          <WorkbenchStatusPill />
+        </MarkdownDarkCanvasProvider>
       </div>
     )
   }
@@ -458,70 +461,72 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
     >
       {/* 完整工具栏（w8 第三阶段重写件）：预览/源码切换含在其右侧——原占位已并入。
           内核未挂载的首帧不渲染，编辑器创建后自动出现（订阅换绑）。 */}
-      {markdownKernel && <WorkbenchToolbar editor={markdownKernel.editor} facade={markdownKernel.facade} />}
+      <MarkdownDarkCanvasProvider dark={isMarkdownDark}>
+        {markdownKernel && <WorkbenchToolbar editor={markdownKernel.editor} facade={markdownKernel.facade} />}
 
-      <div
-        ref={wysiwygScrollRef}
-        className="flex-1 overflow-y-auto relative wb-reader-canvas transition-colors duration-150"
-        data-reader-canvas={markdownBackgroundTheme}
-        onScroll={handleWysiwygScroll}
-      >
         <div
-          ref={stageRef}
-          className="relative w-full min-h-full px-6 pt-6 pb-20"
+          ref={wysiwygScrollRef}
+          className="flex-1 overflow-y-auto relative wb-reader-canvas transition-colors duration-150"
+          data-reader-canvas={markdownBackgroundTheme}
+          onScroll={handleWysiwygScroll}
         >
-          {/* stageRef：GitGutter 定位锚在用；MarginNotes 迁移波次沿用 */}
           <div
-            ref={setFloatingAnchorElem}
-            data-workbench-article="true"
-            className={`relative mx-auto w-full min-w-0 px-[84px] ${
-              contentWidth === 'narrow'
-                ? 'max-w-[808px]'
-                : contentWidth === 'wide'
-                  ? 'max-w-[1048px]'
-                  : 'max-w-[888px]'
-            }`}
+            ref={stageRef}
+            className="relative w-full min-h-full px-6 pt-6 pb-20"
           >
-            <WorkbenchTitleBar />
+            {/* stageRef：GitGutter 定位锚在用；MarginNotes 迁移波次沿用 */}
+            <div
+              ref={setFloatingAnchorElem}
+              data-workbench-article="true"
+              className={`relative mx-auto w-full min-w-0 px-[84px] ${
+                contentWidth === 'narrow'
+                  ? 'max-w-[808px]'
+                  : contentWidth === 'wide'
+                    ? 'max-w-[1048px]'
+                    : 'max-w-[888px]'
+              }`}
+            >
+              <WorkbenchTitleBar />
 
-            {/* Obsidian 式笔记属性面板：frontmatter 与正文分离，不进入编辑内核 */}
-            <WorkbenchFrontmatterSection activeFilePath={activeFilePath} />
+              {/* Obsidian 式笔记属性面板：frontmatter 与正文分离，不进入编辑内核 */}
+              <WorkbenchFrontmatterSection activeFilePath={activeFilePath} />
 
-            {/* 链接关系（出链/反链）：纯计算元数据，不可编辑，不属于 frontmatter */}
-            <WorkbenchLinkRelationsPanel />
+              {/* 链接关系（出链/反链）：纯计算元数据，不可编辑，不属于 frontmatter */}
+              <WorkbenchLinkRelationsPanel />
 
-            {/* markdown 富文本内核（BlockNote/TipTap）：载入/同步/保真链全在内部，
-                占位提示由内核块级 placeholder 承载 */}
-            <MarkdownEditor anchorElem={floatingAnchorElem} foldAdapter={headingFoldAdapter} />
+              {/* markdown 富文本内核（BlockNote/TipTap）：载入/同步/保真链全在内部，
+                  占位提示由内核块级 placeholder 承载 */}
+              <MarkdownEditor anchorElem={floatingAnchorElem} foldAdapter={headingFoldAdapter} />
+            </div>
+
+            {/* MarginNotes 旁注栏（TipTap 迁移版）：stageRef 传参模式照 GitGutter；
+                bridge 经 kernel 快照透传（w8 装配链），折叠联动共享 per-pane foldAdapter */}
+            {markdownKernel && (
+              <MarginNotes
+                stageRef={stageRef}
+                editor={markdownKernel.editor}
+                bridge={markdownKernel.bridge ?? null}
+                foldAdapter={headingFoldAdapter}
+              />
+            )}
+            {markdownKernel && (
+              <GitGutter stageRef={stageRef} editor={markdownKernel.editor} facade={markdownKernel.facade} />
+            )}
+            {markdownKernel && (
+              <SelectionMenuBridge editor={markdownKernel.editor} facade={markdownKernel.facade} />
+            )}
           </div>
-
-          {/* MarginNotes 旁注栏（TipTap 迁移版）：stageRef 传参模式照 GitGutter；
-              bridge 经 kernel 快照透传（w8 装配链），折叠联动共享 per-pane foldAdapter */}
-          {markdownKernel && (
-            <MarginNotes
-              stageRef={stageRef}
-              editor={markdownKernel.editor}
-              bridge={markdownKernel.bridge ?? null}
-              foldAdapter={headingFoldAdapter}
-            />
-          )}
-          {markdownKernel && (
-            <GitGutter stageRef={stageRef} editor={markdownKernel.editor} facade={markdownKernel.facade} />
-          )}
-          {markdownKernel && (
-            <SelectionMenuBridge editor={markdownKernel.editor} facade={markdownKernel.facade} />
-          )}
         </div>
-      </div>
 
-      {markdownKernel && (
-        <MinimalToc
-          scrollContainerRef={wysiwygScrollRef}
-          editor={markdownKernel.editor}
-          facade={markdownKernel.facade}
-          foldAdapter={headingFoldAdapter}
-        />
-      )}
+        {markdownKernel && (
+          <MinimalToc
+            scrollContainerRef={wysiwygScrollRef}
+            editor={markdownKernel.editor}
+            facade={markdownKernel.facade}
+            foldAdapter={headingFoldAdapter}
+          />
+        )}
+      </MarkdownDarkCanvasProvider>
 
       <WorkbenchFindReplaceBar
         open={findOpen}

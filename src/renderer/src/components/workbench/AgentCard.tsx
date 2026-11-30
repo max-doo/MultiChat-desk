@@ -23,6 +23,7 @@ import { MarkdownRenderer } from './agent/MarkdownRenderer'
 import { WorkPhaseBlock } from './agent/WorkPhaseBlock'
 import { InlineMentionText } from './agent/AttachmentChips'
 import WorkbenchImageLightbox, { type LightboxImageItem } from './WorkbenchImageLightbox'
+import { MC_MARKDOWN_BLOCK_MIME } from './markdown/blockDragState'
 import type { AgentMessage, PiContentPart } from '../../types/agent'
 import type { AgentTurnFileChanges } from '../../../../shared/types/agentRuntime'
 
@@ -1304,8 +1305,34 @@ function AgentCard({
   )
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-gray-900 overflow-hidden">
+    <div
+      className="flex flex-col h-full bg-white dark:bg-gray-900 overflow-hidden"
+      onDragOver={(e) => {
+        // markdown 块拖拽放行（其余拖拽不干预，保持各子区域原有行为）。
+        if (e.dataTransfer && Array.from(e.dataTransfer.types).includes(MC_MARKDOWN_BLOCK_MIME)) {
+          e.preventDefault()
+          try {
+            e.dataTransfer.dropEffect = 'copy'
+          } catch {
+            // ignore
+          }
+        }
+      }}
+      onDrop={(e) => {
+        // 落在 composer 之外的区域（会话流/空白区）：markdown 块追加到草稿末尾。
+        // composer 内部的落点由 AgentComposer 自己的 drop 分支做 caret 精确插入，
+        // 其 stopPropagation 保证不会走到这里。
+        if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes(MC_MARKDOWN_BLOCK_MIME)) return
+        const markdownText = e.dataTransfer.getData('text/plain')
+        if (!markdownText) return
+        e.preventDefault()
+        const state = agentApi.getState()
+        const before = state.composerInput
+        state.setComposerInput(before ? `${before.replace(/\s+$/, '')}\n\n${markdownText}` : markdownText)
+      }}
+    >
       <div
+        {...(onHeaderPointerDown ? { 'data-pane-menu': true } : {})}
         onPointerDown={onHeaderPointerDown}
         onDoubleClick={
           onHeaderDoubleClick

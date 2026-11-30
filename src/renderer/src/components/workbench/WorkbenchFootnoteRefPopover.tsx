@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../icons/AppIcon'
+import { useIsMarkdownDarkCanvas } from './markdown/darkCanvasContext'
 
 const POPOVER_WIDTH = 320
 const VIEWPORT_MARGIN = 8
@@ -41,6 +42,8 @@ export default function WorkbenchFootnoteRefPopover({
   const [content, setContent] = useState(initialContent ?? '')
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  // 弹层 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下手动补挂
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   const position = useMemo(() => {
     const width = Math.min(POPOVER_WIDTH, window.innerWidth - VIEWPORT_MARGIN * 2)
@@ -90,9 +93,9 @@ export default function WorkbenchFootnoteRefPopover({
       ref={popoverRef}
       role="dialog"
       aria-label="编辑脚注"
-      className={`fixed z-[120] liquid-glass-menu rounded-xl p-2.5 context-menu-animate ${
+      className={`fixed z-[120] md-solid-menu rounded-xl p-2.5 context-menu-animate ${
         position.top < anchorRect.top ? 'context-menu-animate-up' : ''
-      }`}
+      } ${isDarkCanvas ? 'dark' : ''}`}
       style={{ width: position.width, left: position.left, top: position.top }}
     >
       <div className="flex items-center gap-1.5 px-0.5 pb-1.5">
@@ -142,7 +145,7 @@ export default function WorkbenchFootnoteRefPopover({
         aria-label="脚注内容"
         spellCheck={false}
         rows={3}
-        className="w-full resize-none rounded-lg border border-black/10 bg-white px-2.5 py-2 text-body text-text-primary outline-none focus:border-primary/50 dark:border-white/10"
+        className="w-full resize-none rounded-lg border border-black/10 bg-transparent px-2.5 py-2 text-body text-text-primary outline-none focus:border-primary/50 dark:border-white/10"
       />
 
       <div className="mt-2 flex items-center justify-end gap-2">
