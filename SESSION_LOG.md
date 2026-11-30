@@ -2,6 +2,32 @@
 
 ## 2026-12-01
 
+### 02:26 | Codex
+
+- done: v3规格审计返修闭环：P0-1 noop保存不再discardEdits(撤销穿越保存点)、P1-1 @空输入清空语义、P1-2 Ctrl+Z/Y移文档级三重守卫、P1-3 undo字节Map引用计数精确记账、P2-1失败pill、P2-3 parseUnlockedXfs改mc-aware、P2-4锁定格灰显优先、numFmt抽查跳过SheetJS不物化的无值纯样式格;独立实机验收56/56 PASS,harness 85/85
+- modified:
+  - `src/renderer/src/workers/officeXlsx.worker.ts`
+  - `src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx`
+  - `docs/workbench/workbench-xlsx-editing-v3-impl.md`
+  - `scratch/xlsx-v3-harness.test.ts`
+- lesson(promoted): SheetJS重解析不物化无值单元格(c s/纯样式空格read返回undefined)——基于重解析的抽查对空格必须跳过或走XML验证否则会假阳性;撤销类checkpoint日志的字节预算必须按唯一引用Map计数(快照间共享引用是常态),全量累加会让大文件远达不到步数承诺
+
+### 01:39 | Codex
+
+- done: xlsx编辑v3(T3数字格式+字体样式/T4撤销重做)worker+UI实施完成：pendingStyleEdits挂起叠加(评审B2推翻烘焙方案)、checkpoint undo线性日志(评审B1撤销置脏)、typedSheet样式回显(引擎parseStylesheetFormats复用+theme换算)、@文本推断、工具栏五组控件+网格行内样式
+- decision: T3采用全量挂起样式叠加(方案C)而非样式即烘焙：键空间与pendingEdits相同继承epoch烘焙坐标正确性零变换,numFmt叠加复用dateFmt先例单点求值;T4撤销/重做无条件置脏(Excel语义)修复穿越保存点后无法落盘的语义矛盾
+- added:
+  - `scratch/xlsx-v3-harness.test.ts`
+  - `scratch/probe-style-bake.test.ts`
+- modified:
+  - `src/renderer/src/workers/officeXlsx.worker.ts`
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchXlsxToolbar.tsx`
+  - `docs/workbench/workbench-xlsx-editing-v3-impl.md`
+- lesson(promoted): epoch烘焙成本是文件规模函数不是选区规模函数(572KB~160ms/2.7MB~565ms)且requestChain串行化会阻塞打字——高频操作必须走挂起通道不能烘焙;numFmt抽查与值抽查同坐标系,结构烘焙PassB必须关闭样式抽查(挂起键在操作前坐标系)
+
 ### 00:14 | Codex
 
 - done: 提升 KNOWLEDGE 拖拽三连坑 + INDEX 路由 + 验收反馈四项修复（下拉点选关闭/worker 串行化/Esc 选区/列插入图标）
