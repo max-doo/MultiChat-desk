@@ -33,9 +33,9 @@ import type { FreeTerminalPaneState, FreeTerminalTab } from '../../../../../shar
 import type { TerminalSessionInfo, TerminalShellId } from '../../../../../shared/types/terminal'
 import { nextFreeId } from '../../../../../shared/utils/freeLayout'
 import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
-import { findPreferredVaultPath } from '../../../store/freeWorkbenchStore'
 import { AppIcon } from '../../icons/AppIcon'
 import WorkspaceDropdownMenu from '../../workbench/WorkspaceDropdownMenu'
+import { useTerminalHost } from './terminalHostContext'
 
 export interface FreeTerminalPaneContentProps {
   pane: FreeTerminalPaneState
@@ -45,6 +45,12 @@ export interface FreeTerminalPaneContentProps {
   onDragPointerDown?: (event: React.PointerEvent) => void
   /** 双击 header 空白处的 Zen 最大化切换 */
   onHeaderDoubleClick?: () => void
+  /** 槽位 chrome 注入：类型徽章（标签条最左侧）；自由工作台不传 */
+  headerLeading?: React.ReactNode
+  /** 槽位 chrome 注入：分栏/关闭按钮（标签条最右侧）；自由工作台不传 */
+  headerActions?: React.ReactNode
+  /** 知识库紧凑头部：标签条行高对齐 42px chrome */
+  kbCompactHeader?: boolean
 }
 
 /**
@@ -147,6 +153,7 @@ function useTerminalSession(
   containerRef: React.RefObject<HTMLDivElement | null>,
   onOscTitle: ((title: string | null) => void) | null
 ): TerminalTabController {
+  const host = useTerminalHost()
   const [state, setState] = useState<TerminalTabController['state']>('spawning')
   const [exitCode, setExitCode] = useState<number | null>(null)
   const termRef = useRef<Terminal | null>(null)
@@ -177,8 +184,7 @@ function useTerminalSession(
     term.reset()
     const fit = fitRef.current
     const dims = fit?.proposeDimensions()
-    const panes = useFreeWorkbenchStore.getState().panes
-    const cwd = tab.cwd ?? findPreferredVaultPath(panes) ?? undefined
+    const cwd = tab.cwd ?? host.preferredVaultPath() ?? undefined
     let result: { success: boolean; data?: TerminalSessionInfo; error?: string }
     try {
       result = await window.api.terminal.create({
@@ -214,7 +220,7 @@ function useTerminalSession(
     if (bootCommand) {
       void window.api.terminal.write(result.data.id, `${bootCommand}\r`).catch(() => undefined)
     }
-  }, [tab.shell, tab.cwd, bootCommand])
+  }, [tab.shell, tab.cwd, bootCommand, host])
 
   const respawn = useCallback((): void => {
     void spawn()
@@ -263,13 +269,13 @@ function useTerminalSession(
       }
       // Ctrl+Shift+M / Esc：xterm 的 textarea 让全局快捷键的 inEditable 判定失效，在此补位
       if (event.ctrlKey && event.shiftKey && (event.key === 'M' || event.key === 'm')) {
-        useFreeWorkbenchStore.getState().toggleMaximize(paneId)
+        host.toggleMaximize(paneId)
         return false
       }
       if (event.key === 'Escape') {
-        const store = useFreeWorkbenchStore.getState()
-        if (store.maximizedPaneId) store.clearMaximize()
-        return false
+        // 仅在确有最大化被清空时才消费按键；否则放行给 shell（vim/less 需要 Esc）
+        if (host.clearMaximizeIfActive()) return false
+        return true
       }
       return true
     })
@@ -414,7 +420,7 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
   // 探测结果是"主进程 PATH 下命令可解析"这一个比特。
   const [availability, setAvailability] = useState<Record<string, string | false>>({})
   const [defaultVault, setDefaultVault] = useState<string | null>(null)
-  const panes = useFreeWorkbenchStore((s) => s.panes)
+  const host = useTerminalHost()
   // 工作区行的 Agent 二级菜单：悬停展开、移出延迟关闭（140ms 与 FreePaneContextMenu 一致）
   const [agentSubmenu, setAgentSubmenu] = useState<{ cwd: string; rect: DOMRect } | null>(null)
   const submenuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -469,11 +475,10 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
   const normalizeKey = (value: string | null | undefined): string =>
     (value ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
-  // 布局内已绑定的工作区（file/agent/mindmap 面板的 vaultPath），去重去默认库
+  // 宿主提供的候选工作区（free=布局内各面板 vault，知识库=当前工作区），去重去默认库
   const layoutVaults: string[] = []
-  for (const item of Object.values(panes)) {
-    const path = 'vaultPath' in item ? item.vaultPath : null
-    if (path && normalizeKey(path) !== normalizeKey(defaultVault) && !layoutVaults.some((v) => normalizeKey(v) === normalizeKey(path))) {
+  for (const path of host.workspaceCwds()) {
+    if (normalizeKey(path) !== normalizeKey(defaultVault) && !layoutVaults.some((v) => normalizeKey(v) === normalizeKey(path))) {
       layoutVaults.push(path)
     }
   }
@@ -783,12 +788,17 @@ function FreeTerminalPaneContentInner({
   pane,
   canClose,
   onDragPointerDown,
-  onHeaderDoubleClick
+  onHeaderDoubleClick,
+  headerLeading,
+  headerActions,
+  kbCompactHeader = false
 }: FreeTerminalPaneContentProps): JSX.Element {
-  const updateTerminalPane = useFreeWorkbenchStore((s) => s.updateTerminalPane)
-  const setConfirmRequest = useFreeWorkbenchStore((s) => s.setConfirmRequest)
-  const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
-  const isMaximized = useFreeWorkbenchStore((s) => s.maximizedPaneId === pane.id)
+  const host = useTerminalHost()
+  const updateTerminalPane = host.updateTerminalPane
+  const supportsMaximize = host.supportsMaximize && !kbCompactHeader
+  const supportsPaneClose = host.supportsPaneClose && !kbCompactHeader
+  // Zen 最大化是 free 专属状态；宿主不支持时按钮隐藏，订阅惰性返回 false
+  const isMaximized = useFreeWorkbenchStore((s) => supportsMaximize && s.maximizedPaneId === pane.id)
   const { tabs, activeTabId } = normalizeTabs(pane)
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0]
   // 标签启动命令内存表：Agent 新标签创建时写入，标签关闭时删除。
@@ -828,7 +838,7 @@ function FreeTerminalPaneContentInner({
     (tabId: string): void => {
       // 最后一个标签关闭即整个会话结束——与 Windows Terminal 同语义，关闭面板
       if (tabs.length <= 1) {
-        if (canClose) void useFreeWorkbenchStore.getState().closePane(pane.id)
+        if (canClose) host.closePane(pane.id)
         return
       }
       const index = tabs.findIndex((tab) => tab.id === tabId)
@@ -846,7 +856,7 @@ function FreeTerminalPaneContentInner({
       // 标签组件卸载即 kill PTY——无需手动操作会话
       updateTerminalPane(pane.id, { tabs: nextTabs, activeTabId: nextActive })
     },
-    [tabs, activeTabId, updateTerminalPane, pane.id, canClose]
+    [tabs, activeTabId, updateTerminalPane, pane.id, canClose, host]
   )
 
   const activateTab = useCallback(
@@ -935,28 +945,34 @@ function FreeTerminalPaneContentInner({
           : ''
 
   // Ctrl+T 新建同配置标签 / Ctrl+W 关闭当前标签（Windows Terminal 惯例）：
-  // 挂 window 级监听，仅在焦点位于本面板的 xterm textarea 时生效
+  // 挂 window 捕获阶段监听：xterm 会吞掉 ctrl 键的冒泡（stopPropagation），
+  // 冒泡监听永远收不到——必须在捕获阶段拦截；命中后消费传播，避免 ^T/^W
+  // 控制字符泄漏进 shell。仅在焦点位于本面板的 xterm textarea 时生效。
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!event.ctrlKey || event.shiftKey || event.altKey) return
       const target = event.target as HTMLElement | null
       if (!(target instanceof Element) || !target.classList?.contains('xterm-helper-textarea')) return
-      const paneRoot = target.closest('[data-free-pane]')
-      if (!paneRoot || paneRoot.getAttribute('data-free-pane') !== pane.id) return
+      // 宿主无关的归属判定：终端根节点自带 data-terminal-pane 标记，
+      // 自由面板与知识库槽位共用同一套快捷键路由。
+      const paneRoot = target.closest('[data-terminal-pane]')
+      if (!paneRoot || paneRoot.getAttribute('data-terminal-pane') !== pane.id) return
       if (event.key === 't' || event.key === 'T') {
         event.preventDefault()
+        event.stopPropagation()
         newTab({ shell: activeTab.shell, cwd: activeTab.cwd })
       } else if (event.key === 'w' || event.key === 'W') {
         event.preventDefault()
+        event.stopPropagation()
         closeTab(activeTabId)
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [pane.id, newTab, closeTab, activeTab, activeTabId])
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
+    <div className="flex-1 min-h-0 flex flex-col" data-terminal-pane={pane.id}>
       {/* 标签条即顶栏（Windows Terminal 风格）：常显暗色条，承载拖拽把手、
           右键菜单、双击最大化。选中标签与终端区域同色、顶角圆角、直抵条底，
           与下方终端融为一体；标签溢出时横向收缩滚动 + 边缘淡出，
@@ -969,8 +985,11 @@ function FreeTerminalPaneContentInner({
           if (target.closest('button, input, textarea, [data-no-pane-drag]')) return
           onHeaderDoubleClick?.()
         }}
-        className="h-9 pl-1.5 pr-1 bg-[#24262b] flex items-stretch gap-1 shrink-0 cursor-grab active:cursor-grabbing select-none"
+        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} pl-1.5 pr-1 bg-[#24262b] flex items-stretch gap-1 shrink-0 select-none ${
+          onDragPointerDown ? 'cursor-grab active:cursor-grabbing' : ''
+        }`}
       >
+        {headerLeading && <div className="flex items-center shrink-0 self-center">{headerLeading}</div>}
         {/* 标签滚动区：flex: 0 1 auto 让溢出时自然收缩，未溢出时右侧留白仍属拖拽把手 */}
         <div
           ref={scrollerRef}
@@ -986,7 +1005,7 @@ function FreeTerminalPaneContentInner({
             const agentLabel = tab.label && AGENT_LAUNCHERS.some((launcher) => launcher.label === tab.label) ? tab.label : null
             const typeText = agentLabel ? `${agentLabel} · ${shellLabel(tab.shell)}` : shellLabel(tab.shell)
             // 生效启动位置：显式工作区 > spawn 同款回退（布局内首选工作区）
-            const effectiveCwd = tab.cwd ?? findPreferredVaultPath(useFreeWorkbenchStore.getState().panes)
+            const effectiveCwd = tab.cwd ?? host.preferredVaultPath()
             const tooltip = effectiveCwd ? `${typeText}\n${effectiveCwd}` : typeText
             return (
               <div
@@ -1046,21 +1065,23 @@ function FreeTerminalPaneContentInner({
               onClose={closeTab}
             />
           )}
-          <button
-            type="button"
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={() => toggleMaximize(pane.id)}
-            title={isMaximized ? '还原' : '最大化'}
-            aria-label={isMaximized ? '还原' : '最大化'}
-            className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/10 transition-colors shrink-0"
-          >
-            <AppIcon name={isMaximized ? 'compress' : 'center_focus_strong'} size={15} />
-          </button>
-          {canClose && (
+          {supportsMaximize && (
             <button
               type="button"
               onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => setConfirmRequest({ kind: 'closePane', id: pane.id })}
+              onClick={() => host.toggleMaximize(pane.id)}
+              title={isMaximized ? '还原' : '最大化'}
+              aria-label={isMaximized ? '还原' : '最大化'}
+              className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/10 transition-colors shrink-0"
+            >
+              <AppIcon name={isMaximized ? 'compress' : 'center_focus_strong'} size={15} />
+            </button>
+          )}
+          {canClose && supportsPaneClose && (
+            <button
+              type="button"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => host.requestCloseConfirm(pane.id)}
               title="关闭"
               aria-label="关闭"
               className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-zinc-400 hover:text-white hover:bg-rose-600 transition-colors shrink-0"
@@ -1068,6 +1089,7 @@ function FreeTerminalPaneContentInner({
               <AppIcon name="close" size={16} />
             </button>
           )}
+          {headerActions}
         </div>
       </div>
       <div className="flex-1 min-h-0 relative">

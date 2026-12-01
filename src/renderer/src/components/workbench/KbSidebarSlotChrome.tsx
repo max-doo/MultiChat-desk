@@ -46,13 +46,20 @@ const KB_SLOT_TYPE_META: Record<KbSlotType, KbSlotTypeMeta> = {
     icon: 'diagram_flow_horizontal',
     iconClass: 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300',
     desc: '导图编辑，绑定当前文档'
+  },
+  terminal: {
+    label: '终端',
+    icon: 'terminal',
+    iconClass: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300',
+    desc: '命令行与 Agent TUI 会话'
   }
 }
 
-const KB_SLOT_TYPE_ORDER: KbSlotType[] = ['ai', 'agent', 'browser', 'mindmap']
+const KB_SLOT_TYPE_ORDER: KbSlotType[] = ['ai', 'agent', 'browser', 'mindmap', 'terminal']
 
-/** 类型徽章按钮：彩色底+图标作类型指示，点击弹出四类型菜单 */
-export function KbTypeBadge({ slotId, type }: { slotId: KbSlotId; type: KbSlotType }): JSX.Element {
+/** 类型徽章按钮：彩色底+图标作类型指示，点击弹出类型菜单。
+ * darkChrome：终端槽位的暗色标签条（#24262b）场景——hover 底色与文字色随暗底适配 */
+export function KbTypeBadge({ slotId, type, darkChrome = false }: { slotId: KbSlotId; type: KbSlotType; darkChrome?: boolean }): JSX.Element {
   const setSlotType = useWorkbenchStore((s) => s.setSlotType)
   const meta = KB_SLOT_TYPE_META[type]
   const renderTypeRow = useCallback(
@@ -90,7 +97,9 @@ export function KbTypeBadge({ slotId, type }: { slotId: KbSlotId; type: KbSlotTy
       className="relative shrink-0"
       dropdownWidth="w-56"
       hideArrow
-      buttonClassName="flex items-center justify-center w-7 h-7 rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+      buttonClassName={`flex items-center justify-center w-7 h-7 rounded-lg transition-colors ${
+        darkChrome ? 'hover:bg-white/10' : 'hover:bg-black/5 dark:hover:bg-white/10'
+      }`}
       renderButton={() => (
         <span
           className={`w-[18px] h-[18px] rounded-[5px] flex items-center justify-center ${meta.iconClass}`}
@@ -108,8 +117,9 @@ export function KbTypeBadge({ slotId, type }: { slotId: KbSlotId; type: KbSlotTy
   )
 }
 
-/** 分栏 / 关闭按钮组：单槽时分栏按钮弹 2×2 类型网格直接定型创建第二槽位 */
-export function KbSlotActions({ slotId }: { slotId: KbSlotId }): JSX.Element {
+/** 分栏 / 关闭按钮组：单槽时分栏按钮弹类型网格直接定型创建第二槽位。
+ * darkChrome：终端槽位的暗色标签条场景——图标色与 hover 态随暗底适配 */
+export function KbSlotActions({ slotId, darkChrome = false }: { slotId: KbSlotId; darkChrome?: boolean }): JSX.Element {
   const slotCount = useWorkbenchStore((s) => s.sidebarSlots.length)
   const addSidebarSlot = useWorkbenchStore((s) => s.addSidebarSlot)
   const closeSidebarSlot = useWorkbenchStore((s) => s.closeSidebarSlot)
@@ -124,7 +134,11 @@ export function KbSlotActions({ slotId }: { slotId: KbSlotId }): JSX.Element {
           className="relative shrink-0"
           dropdownWidth="w-60"
           hideArrow
-          buttonClassName="w-7 h-7 rounded-full flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-all duration-200"
+          buttonClassName={`w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 ${
+            darkChrome
+              ? 'text-zinc-400 hover:text-zinc-100 hover:bg-white/10'
+              : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+          }`}
           renderButton={() => <AppIcon name="view_column_2" size={20} />}
           renderContent={(close) => (
             <div className="py-1">
@@ -159,7 +173,11 @@ export function KbSlotActions({ slotId }: { slotId: KbSlotId }): JSX.Element {
       <button
         type="button"
         onClick={() => closeSidebarSlot(slotId)}
-        className="w-7 h-7 rounded-full flex items-center justify-center text-text-secondary hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-all duration-200"
+        className={`w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 ${
+          darkChrome
+            ? 'text-zinc-400 hover:text-white hover:bg-rose-600'
+            : 'text-text-secondary hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10'
+        }`}
         title={slotCount === 1 ? '收起侧边栏' : '关闭该侧边栏'}
         aria-label={slotCount === 1 ? '收起侧边栏' : '关闭该侧边栏'}
       >

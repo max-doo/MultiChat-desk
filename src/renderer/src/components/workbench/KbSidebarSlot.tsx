@@ -11,6 +11,7 @@ import { useWorkbenchStore, type KbSlotId, type KbSlotType } from '../../store/w
 import WorkbenchAiSidebar from './WorkbenchAiSidebar'
 import KbAgentSlotContent from './KbAgentSlotContent'
 import KbBrowserSlotContent from './KbBrowserSlotContent'
+import KbTerminalSlotContent from './KbTerminalSlotContent'
 import WorkbenchMindmapPanel from './WorkbenchMindmapPanel'
 import { KbTypeBadge, KbSlotActions } from './KbSidebarSlotChrome'
 
@@ -22,7 +23,7 @@ interface KbSidebarSlotProps {
   sidebarVisible: boolean
 }
 
-const ALL_TYPES: KbSlotType[] = ['ai', 'agent', 'browser', 'mindmap']
+const ALL_TYPES: KbSlotType[] = ['ai', 'agent', 'browser', 'mindmap', 'terminal']
 
 function KbSidebarSlotInner({ slotId, type, isActive = true, sidebarVisible }: KbSidebarSlotProps): JSX.Element {
   // 该槽位历史用过的类型集合：切换只增不减，是保活的实现基础
@@ -38,8 +39,8 @@ function KbSidebarSlotInner({ slotId, type, isActive = true, sidebarVisible }: K
     })
   }
 
-  const badge = useMemo(() => <KbTypeBadge slotId={slotId} type={type} />, [slotId, type])
-  const actions = useMemo(() => <KbSlotActions slotId={slotId} />, [slotId])
+  const badge = useMemo(() => <KbTypeBadge slotId={slotId} type={type} darkChrome={type === 'terminal'} />, [slotId, type])
+  const actions = useMemo(() => <KbSlotActions slotId={slotId} darkChrome={type === 'terminal'} />, [slotId, type])
 
   // focusSlotType 规则 1 的聚焦反馈：命中打点为一圈短暂 ring 高亮后淡出。
   // 消费的是「本槽位最新一次打点」，反复触发可重新点亮。
@@ -104,6 +105,13 @@ function KbSidebarSlotInner({ slotId, type, isActive = true, sidebarVisible }: K
             {t === 'mindmap' && (
               <WorkbenchMindmapPanel
                 isVisible={visible}
+                headerLeading={badge}
+                headerActions={actions}
+              />
+            )}
+            {t === 'terminal' && (
+              <KbTerminalSlotContent
+                slotId={slotId}
                 headerLeading={badge}
                 headerActions={actions}
               />

@@ -74,7 +74,7 @@ export type WorkbenchAiAction = 'ask' | 'explain' | 'polish' | 'summarize'
 export type WorkbenchRightPane = 'ai' | 'mindmap' | null
 
 /** 知识库侧边栏槽位类型（redesign：槽位与类型解耦，详见 docs/workbench/kb-sidebar-slots-redesign-impl-plan.md） */
-export type KbSlotType = 'ai' | 'agent' | 'browser' | 'mindmap'
+export type KbSlotType = 'ai' | 'agent' | 'browser' | 'mindmap' | 'terminal'
 /** 槽位稳定 id：与位置无关，创建后不再变更；会话内不回收（复用既有'ai'/'ai2'记忆语义）。 */
 export type KbSlotId = 'slot1' | 'slot2'
 export interface KbSidebarSlot {
@@ -92,6 +92,12 @@ export interface KbBrowserTabSnapshot {
   zoomFactor?: number
 }
 
+/** 终端槽位的持久化标签快照（对齐 FreeTerminalTab：shell/cwd/label 位置与类型语义） */
+export interface KbTerminalSlotSnapshot {
+  tabs: import('../../../shared/types/freeWorkbench').FreeTerminalTab[]
+  activeTabId: string
+}
+
 /** 侧边栏槽位配置的持久化快照：一次原子读写，避免多键交错。
  * 宽度不在快照内（高频拖拽解耦，独立键 workbench_rightPaneWidth 恢复）。 */
 export interface KbSidebarSlotsSnapshot {
@@ -101,6 +107,7 @@ export interface KbSidebarSlotsSnapshot {
   slots: KbSidebarSlot[]
   aiModel: Partial<Record<KbSlotId, string>>
   browser: Partial<Record<KbSlotId, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }>>
+  terminal?: Partial<Record<KbSlotId, KbTerminalSlotSnapshot>>
 }
 export type WorkbenchSortKey = 'name' | 'mtime' | 'size'
 export type WorkbenchSortOrder = 'asc' | 'desc'
@@ -345,6 +352,8 @@ interface WorkbenchStoreState {
   slotAiModel: Partial<Record<KbSlotId, string>>
   /** 槽位级浏览器标签快照（持久化恢复用；运行期权威在浏览器组件内） */
   slotBrowser: Partial<Record<KbSlotId, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }>>
+  /** 槽位级终端标签快照（持久化恢复用；PTY 会话本身随应用重启终结，只恢复位置/类型语义） */
+  slotTerminal: Partial<Record<KbSlotId, KbTerminalSlotSnapshot>>
   /** 最近一次交互的导图槽位：双导图并存时 saveActiveFile 路由依据 */
   lastMindmapSlot: KbSlotId | null
   /** focusSlotType 规则 1 命中已有槽位时的聚焦闪烁标记（临时态不持久化，UI 消费后淡出） */
@@ -516,6 +525,7 @@ interface WorkbenchStoreActions {
   setSidebarRatio: (ratio: number, persist?: boolean) => void
   setSlotAiModel: (slotId: KbSlotId, modelId: string) => void
   setSlotBrowser: (slotId: KbSlotId, snapshot: { tabs: KbBrowserTabSnapshot[]; activeTabId: string }, persist?: boolean) => void
+  setSlotTerminal: (slotId: KbSlotId, snapshot: KbTerminalSlotSnapshot, persist?: boolean) => void
   setLastMindmapSlot: (slotId: KbSlotId | null) => void
   consumeConversationOpen: (token: number) => void
   setEditorMode: (mode: EditorMode) => void
@@ -683,7 +693,8 @@ function persistSidebarSlots(
     ratio: state.sidebarRatio,
     slots: state.sidebarSlots,
     aiModel: state.slotAiModel,
-    browser: state.slotBrowser
+    browser: state.slotBrowser,
+    terminal: state.slotTerminal
   }
   void storeSetPref('workbench_sidebarSlots', snapshot)
 }
@@ -1434,6 +1445,7 @@ async function reconcileActiveFileWithTree(
   sidebarRatio: 0.5,
   slotAiModel: {},
   slotBrowser: {},
+  slotTerminal: {},
   lastMindmapSlot: null,
   focusFlash: null,
   showMarginNotes: false,
@@ -1546,7 +1558,7 @@ async function reconcileActiveFileWithTree(
           .filter((s): s is KbSidebarSlot =>
             !!s &&
             (s.id === 'slot1' || s.id === 'slot2') &&
-            (s.type === 'ai' || s.type === 'agent' || s.type === 'browser' || s.type === 'mindmap')
+            (s.type === 'ai' || s.type === 'agent' || s.type === 'browser' || s.type === 'mindmap' || s.type === 'terminal')
           )
           .slice(0, 2)
         if (slots.length > 0) {
@@ -1558,6 +1570,7 @@ async function reconcileActiveFileWithTree(
               : 0.5
           updates.slotAiModel = savedSidebarSlots.aiModel ?? {}
           updates.slotBrowser = savedSidebarSlots.browser ?? {}
+          updates.slotTerminal = savedSidebarSlots.terminal ?? {}
         }
       } else {
         // 旧模型等价构造：rightPane 决定槽位 1 类型与开合；isAiSidebar2Open 追加第二槽位
@@ -4358,6 +4371,11 @@ async function reconcileActiveFileWithTree(
 
   setSlotBrowser: (slotId, snapshot, persist = true) => {
     set((state) => ({ slotBrowser: { ...state.slotBrowser, [slotId]: snapshot } }))
+    if (persist) persistSidebarSlotsDebounced(get, storeSetPref)
+  },
+
+  setSlotTerminal: (slotId, snapshot, persist = true) => {
+    set((state) => ({ slotTerminal: { ...state.slotTerminal, [slotId]: snapshot } }))
     if (persist) persistSidebarSlotsDebounced(get, storeSetPref)
   },
 
