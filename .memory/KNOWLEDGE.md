@@ -450,6 +450,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **级联子菜单（悬停二级菜单）的成熟模式在 FreePaneContextMenu**：父菜单 portal 到 body 时，子菜单也 portal 并带上父基座的豁免标记（如 data-workspace-dropdown）即可复用外部点击关闭的豁免——判定用 closest() 天然跨 portal 边界，无需父子菜单间的事件协调。悬停桥接用 140ms 防抖（移出 schedule 关闭、移回 cancel），跨行切换直接重置锚点。右缘溢出视口时翻转左侧、下缘溢出 clamp top。CDP 验收不必用 Input 域真实鼠标移动——React 合成 onMouseEnter/Leave 经 mouseover/mouseout 委托实现，直接派发 new MouseEvent('mouseover', { bubbles: true }) 即可触发。
 
+- **工作台根容器 select-none 会被全部后代继承，纯文本展示元素必须显式 select-text 解除**：`WorkbenchPage` 根容器（`src/renderer/src/pages/WorkbenchPage.tsx`）带 `select-none`，user-select 是继承属性，整个工作台三栏内的文本默认都不可划选。Agent 会话时间线的用户气泡、Markdown 正文、工具输出面板、审批卡命令详情均已显式补 `select-text`；新增任何纯文本展示元素（错误框、状态说明、结果摘要）时同样要补，漏一处就会出现"正文能选中、该段选不中"的割裂体验。排查同类问题先对照 ToolGroup/ApprovalCard 的既有模式，而不是怀疑全局事件拦截。
+
 ### 窗口、划词与快捷键
 
 - **快捷窗口保持可聚焦，被动弹出不要抢焦点**：避免同时使用 `focusable: false` 和依赖完整 `click` 事件；用 `showInactive` 控制被动弹出时不抢焦点，让窗口保持可聚焦，并在 `pointerdown` 派发一次性动作。快捷窗口初始配置应为 `alwaysOnTop: false`、`skipTaskbar: false`，让用户通过 pin 按钮决定是否置顶；`skipTaskbar: true` 会让窗口被其他窗口遮挡后无法从任务栏找回。`isPinned` 由前端 toggle 驱动，通过 `quick:get-always-on-top` / `quick:set-always-on-top` IPC 控制。
@@ -801,6 +803,7 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 ### 本地 Agent 与 AI 侧边栏
 
+- **skill description 是 system prompt 常驻的唯一路由广告位**：pi 内核启动时只注入 skill 的 name+description+路径，正文按需才读，因此 description 决定触发命中率。写作纪律：砍掉无收益的中英双语重复（每次都付双份 token）；正向触发要锚定用户真实会说的动词（记下来/整理成笔记/做成导图/存档/找找上次），抽象意图表述命中率低；负向排除价值有限且模型难以精确执行，压缩到一句即可——SKILL.md 正文里的行为约束只在触发后才被读到，无法防止误触发，只能防止触发后做错事。
 - **审批文案类改动的验收审查必须固定包含"文案与数据一致性"维度**：面向白领的审批 narration 中，伤害最大的 bug 不是 UI 偏差而是事实性文案错误——facts 过滤池为空时回退到全部路径会把"读取来源"谎报成"修改目标"、敏感类别不过滤 `p.sensitive` 会把普通文件标成密钥文件，两者都直接瓦解用户对审批卡的信任。文案/数据映射函数（collectFacts 类）的设计纪律：过滤池为空就空着，headline 退化为不含文件名的通用模板比错误的具体内容好。另外 shell 命令参数提取必须复用分析器的 shell 感知 tokenizer（`commandTokens`），`split(/\s+/)` 天真切分会在带引号路径、`git -C` 前置选项等白领高频形态上产出错乱文案。
 
 - **pi-coding-agent v1.6 fork 内核自带 MCP 与标准 Skills，无需外部适配器**：内核 `dist/core/mcp-servers.js` 已实现 `mcp.json` 配置校验与工具暴露分档（direct/deferred/codemode/hidden，deferred/codemode 是控制上下文成本的默认正确档位），OAuth 也在内核；`pi-mcp-adapter` 是内置支持落地前的过渡产物，已过时勿用。Skills 加载（`dist/core/skills.ts`）遵循 Anthropic Agent Skills 开放标准（name 小写连字符不超过 64 字符、description 不超过 1024 字符），anthropics/skills（文档类 Apache-2.0，各子目录自带 LICENSE）、vercel-labs/skills 等公开仓库的 Skill 目录拷进扫描根即可用。MultiChat 侧 Skills 链路（`agentDir/skills` + `agent_extra_skill_dirs` + AgentSkillsSettings UI）已完整存在，加 Skill 不需要架构改动，只需要内容与 extraResources 分发（照抄 multichat-cli 模式）；MCP 则需在会话创建路径上接 `mcp.json` 加载，属集成缺口而非能力缺失。
@@ -829,6 +832,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **AgentCard 的 cwd/workspacePath 同步 effect 是跨工作区会话"点击无反应"的根因**：`agentSessionStore.resumeSession` 恢复一条 `cwd` ≠ 当前 `workspacePath` 的会话后，`AgentCard` 顶部两个 effect 检测到分叉会 `newSession()` 把刚恢复的消息清空，表现为历史 popover 点了没反应。跨工作区恢复的正确顺序必须是「先 `setWorkspaceFolder` → 等 effect 把会话重置到新工作区 draft → 再 `resumeSession`」，且工作区切换与 `resumeSession` 的 `set({messages})` 之间存在 React 调度竞态——需用 ref 标记「本次切换是为了 resume 该 cwd 的会话」让 effect1 跳过 draft 重置。回看失效工作区会话的豁免标志（`foreignReview`）必须放 `agentSessionStore` 共享，不能放组件 state：两个 AI 侧栏实例各自挂 `AgentCard` 时，组件内标志会导致一侧进入回看后被另一侧的同步 effect 清空共享 `messages`。
 
 - **主/副 AI 侧边栏的 Agent 会话已实例隔离（2026-11-28 改造，取代单例时代的共享约定）**：`agentSessionStore` 不再是全局单例，而是 `createAgentSessionStore()` 工厂 + `getAgentSessionStore('ai'|'ai2')` 实例注册表，两个侧边栏各持完整副本（会话绑定/消息时间线/输入框/附件/审批队列互不串扰）。要点：① 簿记类模块级变量（ipcListenerRefs/skillsFetchInFlight/resumeAfterSwitchCwd 等）必须移入工厂闭包，否则一侧 unmount 会拆掉另一侧的 IPC 通道；② React 侧用 `AgentSessionStoreContext` + `useStore(store, selector)`（zustand v4 的 `useStore` 与 `create()` 内部同语义，`Object.is` 比较，无行为迁移成本），命令式场景用 `getAgentSessionStore(instanceKey).getState()`；③ 全局数据（会话列表/供应商/配置）各实例自缓存，写操作后必须用模块级失效总线 `emitAgentMutation` 广播（session-deleted/session-renamed/approval-resolved/approvals-cancelled/providers-changed/config-changed），回放均幂等；④ 审批请求双实例都入库（保证永不因无人值守丢失）但渲染按 `currentSessionId` 过滤——这比"路由分发到单一实例"更有韧性；⑤ `foreignReview` 等原刻意共享的标志已随实例化各归各实例，旧条目"必须共享"的说法不再适用。
+
+- **scoped 偏好（session>pane>legacy 分层键）改造必须核对读写两侧解析对称**：`writeConfigPref` 靠调用方传入的 ownerId 把 modelId/providerId 写进面板级 `agent_pane_prefs.<owner>`，但读取侧 `getActiveModelInfo` 原只能从会话归属表反查 owner——草稿态（新建会话未发消息、无 sessionId）下归属表必然无记录，写入的面板键读不回来，回落到旧全局键导致模型 Picker 显示从不变化（用户视角"切换不了"，回归自 ce9f40e9）。凡新增此类分层键，先用"写入后读回"的最小 CDP 探针验证闭环（草稿态+有会话态两条路径），读取链路 IPC 必须能接受 ownerId 参数——`agent:get-runtime-snapshot`/`agent:get-session-status` 已补，store 传 instanceKey。
 
 - **pi 消息自带 `timestamp`/`durationMs`，直接透传不要自己计时**：`AssistantMessage`/`UserMessage` 都有 `timestamp`（请求/创建时间，毫秒）和 `durationMs`（该轮响应耗时，monotonic clock 测量）。`message_start`/`message_update`/`message_end` 事件的 `event.message` 以及 `resumeSession` 返回的 `rawData.messages` 都携带这两个字段，渲染层只需要在 `PiRawMessage`/`AgentMessage` 上加透传字段即可，不需要自己在 `turn_start`/`turn_end` 上打点。
 

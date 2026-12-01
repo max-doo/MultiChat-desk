@@ -2,6 +2,55 @@
 
 ## 2026-12-01
 
+### 13:09 | Codex
+
+- done: 重构数据表格编辑输入为统一捕获输入框模式：网格内唯一持久 input 始终聚焦捕获键入，IME 组合从首键起有可编辑宿主，修复拼音首字母落为裸英文；Enter 提交后下移一行（Excel 竖排录入语义）；Ctrl+Z/Y 在捕获态让位网格历史
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx;src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
+
+### 13:03 | Codex
+
+- done: html-report 确认为自创 skill，description 按批准方案改：主体从英文改为中文锚点（网页报告/单页图文报告/白皮书/研究简报），删除 zero-card/inline SVG 等设计规范泄漏（556->128 字符），保留 CRLF 行尾
+- modified:
+  - `build/skills/internal/html-report/SKILL.md`
+
+### 13:01 | Codex
+
+- done: 按用户裁决只改自创 skill 的 description：multi-ai-review 砍掉英文重复句与四步流程泄漏（354->108 字符），vendored 移植的 docx/xlsx/pptx/pdf/html-report/skill-creator 保持原样不动
+- decision: vendored 移植 skill 的 description 不改：保持与上游可比对性，中英重复等问题的 token 成本可接受；自创 skill（workbench-assets/multi-ai-review）按广告位纪律优化
+- modified:
+  - `build/skills/internal/multi-ai-review/SKILL.md`
+
+### 12:51 | Codex
+
+- done: 重写 workbench-assets skill 正文：从命令式约束改为描述工作区事实+整理建议的定位；修正事实错误（.multideck 不是导图位置而是应用运行时数据目录、补全局/工作区双层导图库说明）；删除过度约束（UTF-8/LF 编码条款、新增目录最多一层与最多两层的自相矛盾、语气强硬的禁令式表达）
+- decision: skill 定位按用户要求调整为：描述工作区是什么样子、数据如何治理，让 Agent 整理产出时顺着布局落盘，而非约束 Agent 能力；导图文件格式保留为硬契约（应用画布依赖），行为约束全部软化为建议语气
+- modified:
+  - `build/skills/internal/workbench-assets/SKILL.md`
+
+### 12:51 | Codex
+
+- done: 修复 Agent 模型切换间歇性失效：草稿态（新建会话未发消息）下切换模型，writeConfigPref 写入面板级 agent_pane_prefs，但 get-runtime-snapshot/get-session-status 读取链无法解析 ownerId，回落到旧全局键导致界面显示从未变化——用户视角即'切换不了'，回归自 ce9f40e9 面板归属隔离改造。修复=IPC/preload/service 全链路补 ownerId 参数，store 传 instanceKey；CDP 独立实例实证草稿态读写闭环与双 owner 隔离
+- modified:
+  - `src/main/services/AgentSessionService.ts;src/main/ipcHandlers.ts;src/preload/index.ts;src/renderer/src/types/agent.ts;src/renderer/src/store/agentSessionStore.ts`
+- lesson(promoted): scoped 偏好改造必须核对读写两侧解析对称：writeConfigPref 靠调用方 ownerId 落面板级，读取侧若只能从会话归属表反查 owner，草稿态（无 sessionId）必然读不到自己刚写的值——凡新增 session>pane>legacy 分层键，先用写入后读回的最小探针验证闭环
+
+### 12:46 | Codex
+
+- done: 撰写子 Agent（Worker）功能开发方案 docs/agent/agent-subagent-dev-plan.md（选型：自研精简内核+复刻 gotgenes 协议；含派发/通信协议、权限/文件变更集成、WorkerCard/TranscriptDrawer/FleetBar 三件套 UI、IPC 契约、验收标准），并启动独立评审 worker
+- context: 用户认可调研结论后要求产出详尽开发文档，产品名已改为 MultiDeck，重点要求设计 Worker 可见性 UI
+- added:
+  - `docs/agent/agent-subagent-dev-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+
+### 12:44 | Codex
+
+- done: 优化 workbench-assets skill 的 description：删除中英文重复句，正向触发锚定用户高频动词（记下来/整理成笔记/做成导图/存档/检索历史会话），负向约束压缩为一句
+- modified:
+  - `build/skills/internal/workbench-assets/SKILL.md`
+- lesson(promoted): skill description 是 system prompt 常驻的广告位：删掉无收益的双语重复、写入用户真实会说的触发动词比写抽象意图更利于模型路由
+
 ### 12:37 | Codex
 
 - done: 将 worktree 残留清理脚本补全为覆盖 kbsidebar 在内四个残留目录并提交；确认四个残留 worktree 均被运行中 dev 实例硬链接锁死无法当场删除
@@ -13,7 +62,7 @@
 - done: 修复 Agent 报错信息无法选中：错误红框补 select-text 解除 WorkbenchPage 根容器 select-none 继承，复制按钮在无正文时回退复制错误内容
 - modified:
   - `src/renderer/src/components/workbench/AgentCard.tsx`
-- lesson: WorkbenchPage 根容器带 select-none 会继承给所有后代；Agent 会话时间线内的纯文本展示元素（错误框、中间过渡文本、Markdown 正文、工具输出）必须显式 select-text，排查同类问题时可对照 ToolGroup/ApprovalCard 既有模式
+- lesson(promoted): WorkbenchPage 根容器带 select-none 会继承给所有后代；Agent 会话时间线内的纯文本展示元素（错误框、中间过渡文本、Markdown 正文、工具输出）必须显式 select-text，排查同类问题时可对照 ToolGroup/ApprovalCard 既有模式
 
 ### 12:37 | Codex
 
