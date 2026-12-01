@@ -94,10 +94,9 @@ function FreeCompanionMenu({
   const webTargets = useMemo(() => targets.filter((t) => t.kind === 'ai'), [targets])
   const hasUnifiedTarget = webTargets.length >= 2
   const displayText = plainText ?? text
-  const snippet = displayText.replace(/\s+/g, ' ').slice(0, 26) + (displayText.length > 26 ? '…' : '')
 
   // 一级菜单直接平铺面板行（每行约 42px），边界钳位按实际行数估算
-  const estHeight = targets.length === 0 ? 150 : 170 + targets.length * 42
+  const estHeight = targets.length === 0 ? 120 : 140 + targets.length * 42
   const left = Math.max(10, Math.min(x, window.innerWidth - MENU_WIDTH - 10))
   const top = Math.max(10, Math.min(y, window.innerHeight - estHeight - 10))
   const subLeft =
@@ -248,11 +247,6 @@ function FreeCompanionMenu({
         style={{ left, top }}
         role="menu"
       >
-        <div className="px-2.5 py-1 mb-1 rounded-lg bg-slate-100/75 text-[10.5px] text-gray-500 flex items-center justify-between gap-2">
-          <span className="truncate">“{snippet}”</span>
-          <span className="shrink-0 tabular-nums text-gray-400">{displayText.length} 字</span>
-        </div>
-
         <div className="space-y-0.5">
           {targets.length === 0 && (
             <>
