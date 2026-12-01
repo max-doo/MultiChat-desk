@@ -286,7 +286,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **GenOffice docx-engine 字节保留编辑的关键事实（2026-11 P0 spike 实证）**：(1) saveDocx 无修改时短路返回原始字节，"打开-不编辑-保存字节一致"是空转测试，验证必须重解析输出做结构对比；(2) 每次保存用 jszip 全量 re-deflate 且无条件更新 docProps/core.xml（modified+revision），zip diff 只能按**解压后内容**比对，预期差异项为 word/document.xml + docProps/core.xml；(3) 已编辑块多轮保存必须持续作为 generated 提交，退回 original 会静默回滚之前的编辑（实证复现）；(4) PowerShell 操作 Word COM 后绑定缺陷：Close 后方法解析失效（RPC 失败/方法不存在），自动化验证必须每文件独立 New-Object 实例；(5) 性能：36-313KB 文件 parse 46-140ms/save 28-53ms，4500 块文档 parse 289-415ms——主线程不可承载，必须 worker_threads；(6) vendored 测试套件上游 HEAD 有 52 个断言漂移失败（runs/format 新增 effective 字段、测试未同步），非代码缺陷，vitest 须用 3.x（5.x 与 vite 5 不兼容）。
 
-- **新文件类别接入工作台时必须分流通用写盘管线**：saveActiveFile 默认把 ctiveFileContent 写回磁盘，只对 image/pdf/document/other 拒写；新的非 markdown 类别（如 mindmap 画布）若不分流，Ctrl+S/切标签会用陈旧快照覆盖文件。复用 setOfficeEditSaveHandler 同款类别级保存接管：组件注册 handler 让 saveActiveFile 委托进自己的保存管线，isDirty 恒 false，通用写盘链加拒写兜底。递归扫描目录的代价在 watcher 而非扫描：单层 s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延迟，指纹比对也要递归枚举。存量数据会打脸显式类型字段：设计新枚举字段前先查迁移服务已产出的数据形态，能从现有字段推导的信息不要新增字段。
+- **新文件类别接入工作台时必须分流通用写盘管线**：saveActiveFile 默认把 ctiveFileContent 写回磁盘，只对 image/pdf/document/other 拒写；新的非 markdown 类别（如 mindmap 画布）若不分流，Ctrl+S/切标签会用陈旧快照覆盖文件。复用 setOfficeEditSaveHandler 同款类别级保存接管：组件注册 handler 让 saveActiveFile 委托进自己的保存管线，isDirty 恒 false，通用写盘链加拒写兜底。递归扫描目录的代价在 watcher 而非扫描：单层 
+s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延迟，指纹比对也要递归枚举。存量数据会打脸显式类型字段：设计新枚举字段前先查迁移服务已产出的数据形态，能从现有字段推导的信息不要新增字段。
 ### genoffice Word 编辑器全量移植
 
 - **vendor 循环依赖 TDZ 陷阱（2026-11 实证）**：vendor 树 `extensions → table-formula → field-results → extensions` 构成 ESM 循环。循环求值按 DFS 发现顺序：只有 `extensions` 作为循环中首个被发现的模块时其模块体才最后执行（此刻 `TableFormulaExtension` 已初始化完毕）。上游 App.tsx 靠 `./control` 传递链**意外**保证这一顺序；剥离 AI 链后顺序翻转，`table-formula` 抢先求值即报 `Cannot access 'TableFormulaExtension' before initialization`（vite 变换行号定位到 `editorExtensions` 数组处）。修复姿势：宿主入口文件**首行**显式 `import 'vendor/.../editor/extensions'`（裸导入），并保证 renderer 侧无其他模块先于宿主入口触达循环成员——诊断要点是比对上游与剥离后的 import 顺序差异，而非循环本身是否存在（循环在上游一直存在且能跑）。
@@ -749,6 +750,12 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **「行为证据替代」原则：LLM 在验收链路中只是触发器，语义验证可用确定性 harness 替代不降格**：端到端验收中 LLM 驱动的环节若因额度/限流不可复跑，失败语义、竞态时序、状态判定这类服务层行为可以直接用受控 Electron harness（自起隐藏 BrowserWindow + 真实服务实例 + fixture HTTP 服务器）确定性驱动验证，证据效力不降格——LLM 只负责"决定调用哪个工具"，不承载被测语义本身。反面教训：验收脚本的工具结果提取要基于真实事件形状（`tool_execution_end` 顶层事件的 `result.content[].text`），凭空假设嵌套结构会导致"行为已成功但断言全 FAIL"的假阴性；OpenRouter 免费模型日额度（free-models-per-day）在多轮采样验收中很容易打满，采样设计要控制 LLM 调用次数。（browser-use 复核轮实证）
 
+
+- **Electron 键盘拦截的输入通道分离实证（browser-use 键盘封锁验收，kbblock harness）**：CDP `Input.insertText`/`Input.dispatchKeyEvent` 走合成输入通道、**不经过** `before-input-event`（故 Agent 的自动化键盘输入不受用户输入拦截影响）；`webContents.sendInputEvent` 与真实用户键盘同走 `before-input-event` 可被拦截。推论两条：①外层 DOM 遮罩只能拦鼠标，webview 聚焦时用户键盘直达 guest，键盘拦截必须在主进程 `before-input-event` 做，且拦截判断要放在 `keyDown` 类型过滤**之前**——可打印字符以 `char` 事件类型到达，只拦 keyDown 会漏掉实际文本输入；②验证用户键盘链路不能用外部CDP（注入即旁路），需 dev-only 诊断 IPC 从主进程 `sendInputEvent` 注入，guest 侧 keydown 监听做真值——`insertText` 不产生 keydown、`dispatchKeyEvent` 产生 keydown，可用按键内容区分注入来源（实证：控制期 agent 的 a/Delete 畅通而用户 x 被吞）。
+
+- **接管（takeover）类 UI 的释放语义必须双进程闭环（browser-use overlay-released 实证）**：渲染层隐藏遮罩只是表演层释放；若 main 侧控制会话状态不结束，主进程级副作用（键盘封锁判定）仍在生效——用户鼠标已自由、键盘仍被吞，接管不完整。释放路径必须回报 main 结束会话窗口（Esc/按钮 → `browseruse:overlay-released` invoke → 清除会话心跳并广播 active:false），Agent 的下一个动作自然开启新会话、演出恢复，与渲染层「下一批 active:true 重新点亮遮罩」语义对称。
+
+- **验收 harness 判分要区分设计内自愈错误、环境噪声与真失败（accept-realweb 实证）**：模型猜错 wcId 但错误消息含正确提示、同场景后续调用成功，属设计内可恢复路径，不计 hard fail；`web_fetch`/`read` 等通用工具的失败（目标站 429 限流）是外部环境噪声，browser-use 特性判分应只看`browser_*` 工具。不分层会把全绿证据误报成 FAIL 噪声淹没真信号。
 ### 历史架构与版本限定
 
 仅在追溯旧架构、旧版本或用户授权的隔离开发时读取。本项目当前使用 Electron 42 与 Webview；本节不授权迁移架构、修改分支或照搬旧兼容补丁。

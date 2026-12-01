@@ -2,6 +2,20 @@
 
 ## 2026-12-01
 
+### 11:29 | Codex
+
+- done: browser-use 验收收尾：键盘泄漏修复（before-input-event 拦截+Escape 接管转发）、接管回报链路补全（browseruse:overlay-released 结束控制会话，修复接管后键盘仍被吞的语义缺陷）、敏感域名审批叙事修复（auto 模式不再丢失敏感性）、wcId 工具描述与自愈错误提示；真实网页 9 场景全量回归 37/37 通过（devin/swe-2-1），Escape 接管探针全链路 PASS
+- context: worktree D:\Project\MultiChat-desk-browseruse，dev 实例 buaccept（MULTIDECK_DEBUG_PORT=9224），测试模型 devin/swe-2-1，验收证据在 scripts/spike-browser-use/output/accept-realweb.json 与 probe-escape-takeover.json
+- added:
+  - `scripts/spike-browser-use/probe-escape-takeover.mjs scripts/spike-browser-use/accept-realweb.mjs`
+- modified:
+  - `src/main/webviewManager.ts src/main/services/PermissionEngine.ts src/main/services/approvalNarrator.ts src/main/services/browserUse/BrowserUseService.ts src/main/services/browserUse/browserUseTools.ts src/main/ipcHandlers.ts src/preload/index.ts src/renderer/src/components/free/web/FreeWebTabView.tsx docs/agent/browser-use-impl-contract.md scripts/spike-browser-use/accept-realweb.mjs`
+- lesson(promoted): Electron 键盘拦截的输入通道分离实证：CDP Input.insertText/dispatchKeyEvent 走合成输入通道、不经过 before-input-event（故 agent 自动化输入不受拦截影响），而 webContents.sendInputEvent 与真实用户键盘同走 before-input-event（可拦截）。外层遮罩只能拦鼠标，键盘拦截必须在主进程 before-input-event 做，且要放在 keyDown 类型过滤之前——可打印字符以 char 事件类型到达
+- lesson(promoted): 接管（takeover）类 UI 的释放语义必须双进程闭环：渲染层隐藏遮罩只是表演层释放，若 main 侧控制会话不结束，键盘封锁等主进程级副作用仍在——用户鼠标已自由、键盘仍被吞。释放事件必须回报 main 结束会话窗口（browseruse:overlay-released 模式），Agent 后续动作自然开启新会话恢复演出
+- lesson(promoted): 验证用户键盘链路不能用外部 CDP（Input.* 绕过 before-input-event）：需要 dev-only 诊断 IPC 从主进程 sendInputEvent 注入，guest 侧以 keydown 监听做真值——insertText 不产生 keydown、agent 的 dispatchKeyEvent 产生 keydown，可用按键内容区分注入来源
+- lesson(promoted): 验收 harness 判分要区分设计内自愈错误与真失败：模型猜错 wcId 后错误消息含正确提示、后续调用成功，属可恢复噪声不计 hard fail；web_fetch 等通用工具的站外失败（429 限流）是环境噪声，browser-use 判分应只看 browser_* 工具
+- unresolved: CDP Input.dispatchMouseEvent 在重负载页面导航边缘偶发 5s 超时（错误如实上报，el.click 降级兜底通常能救回）——接受为 CDP 固有竞态；模型仍偶发猜 wcId（0/1/59）但自愈机制工作正常
+
 ### 09:49 | Codex
 
 - done: browser-use 独立复核两轮返修闭环：N1 about:blank安定早退门控/N2 releaseDebugger顺序/N3 navigateTo race超时+同url短路安定化/N4 指纹补aria-checked+aria-pressed+data-state/N5 下载窗口收尾续期/chrome-error did-fail-load事件+URL双判定；新增navfail(11/11)与fingerprint(7/7)确定性harness，create-pane仲裁LLM端到端3例正例面板自建+导航+注册一致
