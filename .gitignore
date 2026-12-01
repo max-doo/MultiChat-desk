@@ -64,3 +64,8 @@ __pycache__/
 # Local scratch & verification fixtures
 scratch/
 
+
+# 应用生成物
+.multideck/annotations/
+.multideck/frontmatter-backup/
+
