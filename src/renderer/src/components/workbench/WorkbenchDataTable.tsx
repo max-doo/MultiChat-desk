@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { TableVirtuoso } from 'react-virtuoso'
 import {
   buildSelectionMarkdown,
@@ -188,16 +188,6 @@ interface SelState {
   focus: CellPoint
 }
 
-/** 单元格编辑态：overwrite=false（双击/F2）初始值为类型化原始值并全选；
- *  overwrite=true（直接键入，Excel 覆盖语义）初始值替换为键入的首字符（seed），
- *  光标落末尾；IME 首键为 'Process' 无 seed——输入框同步聚焦后组合事件直接落入编辑器。 */
-interface EditingCellState {
-  r: number
-  c: number
-  overwrite: boolean
-  seed: string
-}
-
 /** Excel 列字母：0→A, 25→Z, 26→AA */
 export function columnLetter(index: number): string {
   let n = index + 1
@@ -337,9 +327,25 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   }, [])
 
   // ---- 编辑态：同一时刻只有一个单元格在编辑 ----
-  const [editingCell, setEditingCell] = useState<EditingCellState | null>(null)
-  const editingCellRef = useRef<EditingCellState | null>(null)
+  // 编辑器是网格内唯一持久的 <input>（统一捕获输入框模式，与主流 web 表格同构）：
+  // 选中单元格时该输入框保持聚焦且不可见（捕获态），任何键入自然落入其中——中文 IME
+  // 组合从首个按键起就有可编辑宿主，不存在"先聚焦 body 再切焦点"导致的拼音首字母
+  // 落为裸英文的问题；翻转编辑态只是同元素换定位与样式，焦点零移动、组合零中断。
+  // 覆盖语义因此免费获得：捕获态值恒为空，键入的第一个字符就是覆盖后的完整内容。
+  const [editingCell, setEditingCell] = useState<{ r: number; c: number } | null>(null)
+  const editingCellRef = useRef<{ r: number; c: number } | null>(null)
   editingCellRef.current = editingCell
+  const gridInputRef = useRef<HTMLInputElement | null>(null)
+
+  /** 复位捕获输入框为空捕获态（提交/取消/切 sheet 后必须调用，否则残留内容会污染下次键入） */
+  const resetGridInput = useCallback(() => {
+    const input = gridInputRef.current
+    if (input) {
+      input.value = ''
+      input.setSelectionRange(0, 0)
+    }
+  }, [])
+
   // rows 高频读取用 ref，编辑提交回调不因 rows 引用变化而失效
   const rowsRef = useRef(rows)
   rowsRef.current = rows
@@ -357,43 +363,69 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   const cancelEditing = useCallback(() => {
     editingCellRef.current = null
     setEditingCell(null)
-  }, [])
+    resetGridInput()
+  }, [resetGridInput])
 
   const commitEditing = useCallback(
-    async (r: number, c: number, text: string, moveNext: boolean) => {
+    async (r: number, c: number, text: string, move?: 'right' | 'down') => {
       if (!editing) return
       cancelEditing()
       const result = await editing.onCommit(r, c, text)
       if (result) {
         editing.onDisplayUpdate(r, c, result.display)
       }
-      if (moveNext) {
+      if (move === 'right') {
         // Tab 语义：右移到下一个非锁定格；遇锁定格继续右移（同行内），行尾回车列
         let nc = c + 1
         while (nc < colCount && isCellLocked(r, nc)) nc += 1
         if (nc < colCount) {
           applySelection({ anchor: { r, c: nc }, focus: { r, c: nc } })
         }
+      } else if (move === 'down') {
+        // Enter 语义：下移一行（Excel 工作流——竖排连续录入的默认方向），行底不动
+        const nr = r + 1
+        if (nr < rowsRef.current.length) {
+          applySelection({ anchor: { r: nr, c }, focus: { r: nr, c } })
+        }
       }
     },
     [editing, cancelEditing, colCount, isCellLocked, applySelection]
   )
 
+  // 编辑初始值：类型化原始值优先（数字/布尔/日期序列精确回显），无类型化条目用显示串
+  const editInitialValue = useCallback(
+    (r: number, c: number): string => {
+      const meta = editing?.cellMeta?.[editingCellKey(r, c)]
+      if (meta?.v !== undefined) return String(meta.v)
+      return rowsRef.current[r]?.[c] ?? ''
+    },
+    [editing]
+  )
+
   const startEditing = useCallback(
-    (r: number, c: number, opts?: { overwrite?: boolean; seed?: string }) => {
+    (r: number, c: number, mode: 'overwrite' | 'edit') => {
       if (!editing) return
       if (isCellLocked(r, c)) return
       applySelection({ anchor: { r, c }, focus: { r, c } })
-      const next: EditingCellState = {
-        r,
-        c,
-        overwrite: opts?.overwrite === true,
-        seed: opts?.seed ?? ''
+      editingCellRef.current = { r, c }
+      setEditingCell({ r, c })
+      const input = gridInputRef.current
+      if (input) {
+        // 焦点兜底：捕获链被外部焦点操作打断后（如点击工具栏按钮再按 F2），
+        // 输入框可能不在焦点上——select 选区与后续键入都依赖聚焦
+        if (document.activeElement !== input) input.focus()
+        if (mode === 'edit') {
+          // 双击/F2：灌入原始值并全选——沿用既有"输入即整体替换"的表面行为；
+          // 覆盖（直接键入）路径的值就是输入框里正在积累的键入内容，绝不改写
+          input.value = editInitialValue(r, c)
+          input.select()
+        } else {
+          const len = input.value.length
+          input.setSelectionRange(len, len)
+        }
       }
-      editingCellRef.current = next
-      setEditingCell(next)
     },
-    [editing, isCellLocked, applySelection]
+    [editing, isCellLocked, applySelection, editInitialValue]
   )
 
   const startEditingRef = useRef(startEditing)
@@ -1172,14 +1204,49 @@ function WorkbenchDataTable(props, ref): JSX.Element {
     }
   }, [])
 
-  // 键盘通道：Ctrl+C 复制选区 TSV；编辑模式下追加 Ctrl+V 粘贴 / Delete 清空。
+  /** 捕获态活动单元格导航：Enter 下移 / Tab 右移（锁定格顺延），Shift 反向，出界不动 */
+  const moveActiveCell = useCallback(
+    (dir: 'right' | 'down', reverse: boolean) => {
+      const state = selRef.current
+      if (!state) return
+      const anchor = state.anchor
+      const rowCount = rowsRef.current.length
+      let nr = anchor.r
+      let nc = anchor.c
+      if (dir === 'right') {
+        nc += reverse ? -1 : 1
+        while (nc >= 0 && nc < colCount && isCellLocked(nr, nc)) nc += reverse ? -1 : 1
+      } else {
+        nr += reverse ? -1 : 1
+        while (nr >= 0 && nr < rowCount && isCellLocked(nr, nc)) nr += reverse ? -1 : 1
+      }
+      if (nr >= 0 && nr < rowCount && nc >= 0 && nc < colCount) {
+        applySelection({ anchor: { r: nr, c: nc }, focus: { r: nr, c: nc } })
+      }
+    },
+    [colCount, isCellLocked, applySelection]
+  )
+
+  // 键盘通道：Ctrl+C 复制选区 TSV；编辑模式下追加 Ctrl+V 粘贴 / Delete 清空 /
+  // 直接键入覆盖编辑 / 捕获态 Enter·Tab 导航。
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
       // 焦点闸口：多 xlsx/网格面板并存时，非焦点面板的 document 级监听不得响应按键
       if (!isActiveRef.current) return
+      const target = event.target as HTMLElement | null
+      // 网格捕获输入框在捕获态（非编辑进行中）视为网格键盘上下文而非输入框：
+      // 此时它只负责承接焦点与键入，Delete/Ctrl+C/键入翻转等网格语义必须照常生效；
+      // 编辑进行中（edit 态）它回到输入框语义，按键由自身 React onKeyDown 全权处理
+      const onGridCaptureInput = target === gridInputRef.current && !editingCellRef.current
+      const inField =
+        !!target &&
+        !onGridCaptureInput &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       // Escape 清空选区高亮：hook 同键收起气泡/菜单，两层状态必须同步，
       // 否则气泡消失后高亮残留，视觉与动作语义脱节
       if (event.key === 'Escape' && selRef.current) {
+        // 输入框/可编辑区内的 Escape 属于编辑场景（含 IME 组合取消），不动选区
+        if (inField) return
         // 按键落在菜单（WorkbenchDropDown 的 role=menu 容器）内时第一语义是关菜单，
         // 网格不动选区——React 合成事件的 stopPropagation 对同节点早注册的原生
         // document 监听来不及生效，靠目标上下文判定（验收 P2-2）
@@ -1188,9 +1255,6 @@ function WorkbenchDataTable(props, ref): JSX.Element {
         applySelection(null)
         return
       }
-      // 焦点在可编辑元素时全部按键还给编辑场景（单元格编辑器/尺寸输入框）
-      const target = event.target as HTMLElement | null
-      const inField = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       // Delete/Backspace 清空选区（编辑模式；批量通道内锁定格自动跳过）
       if ((event.key === 'Delete' || event.key === 'Backspace') && editing?.onBatchEdit) {
         if (inField) return
@@ -1205,13 +1269,31 @@ function WorkbenchDataTable(props, ref): JSX.Element {
         const state = selRef.current
         if (!state) return
         event.preventDefault()
-        startEditingRef.current(state.anchor.r, state.anchor.c)
+        startEditingRef.current(state.anchor.r, state.anchor.c, 'edit')
         return
       }
-      // 直接键入进入覆盖编辑（Excel 语义）：可打印字符 preventDefault 后以 seed 进
-      // 编辑态（交给浏览器默认插入在聚焦时序上不可靠，重字符/丢首字符都发生过）。
-      // 'Process'（IME 组合首键）不 preventDefault——输入法会话要原生地延续进编辑器；
-      // 编辑态聚焦发生在 keydown 处理内，组合事件会落到刚聚焦的输入框。
+      // 捕获态导航：Enter 下移 / Tab 右移（Shift 反向），编辑进行中不拦截。
+      // body 上的 Tab 保留浏览器焦点循环语义不劫持；Enter 无默认行为可安全导航。
+      if (
+        !editingCellRef.current &&
+        (event.key === 'Enter' || event.key === 'Tab') &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        const allowNav = onGridCaptureInput || (target === document.body && event.key === 'Enter')
+        if (allowNav && selRef.current) {
+          event.preventDefault()
+          moveActiveCell(event.key === 'Tab' ? 'right' : 'down', event.shiftKey)
+          return
+        }
+      }
+      // 直接键入进入覆盖编辑（Excel 语义）：两条入口——
+      // ① 捕获输入框持有焦点（主路径）：不 preventDefault、不写值，字符插入/IME 组合
+      //    自然落进输入框，覆盖语义由"捕获态值恒空"天然保证；
+      // ② body 持有焦点（兜底：捕获链被外部焦点操作打断后）：preventDefault 阻止
+      //    浏览器默认插入，翻转后显式写入首字符，保证确定性不依赖聚焦时序。
+      // 'Process'（IME 组合首键）永不 preventDefault——组合会话必须原生延续。
       // Alt 组合全放行（系统菜单/快捷键语义），AltGr 变体是边缘取舍。
       if (editing && !inField && !editingCellRef.current && !event.ctrlKey && !event.metaKey && !event.altKey) {
         const printable = event.key.length === 1
@@ -1220,12 +1302,26 @@ function WorkbenchDataTable(props, ref): JSX.Element {
           const state = selRef.current
           if (!state) return
           const { r, c } = state.anchor
-          if (isCellLocked(r, c)) return
+          if (isCellLocked(r, c)) {
+            // 锁定格拒绝编辑：可打印键吞掉防止落进捕获框变成残留垃圾；
+            // IME 无法拦截，组合残留由 input 的 onInput 清空兜底
+            if (printable) event.preventDefault()
+            return
+          }
           // 按键焦点落在按钮/菜单等交互元素上时不劫持（工具栏操作后焦点残留在按钮上）
           const interactive = target?.closest?.('button, a[href], select, [role="button"], [role="menu"], [contenteditable="true"]')
           if (interactive) return
-          if (printable) event.preventDefault()
-          startEditingRef.current(r, c, { overwrite: true, seed: printable ? event.key : '' })
+          if (!onGridCaptureInput) {
+            // 兜底路径：捕获输入框重新接回焦点；可打印键种入首字符并 preventDefault
+            // 拦截浏览器默认插入（聚焦时序竞争不可依赖），IME 首键不拦截不种入
+            const input = gridInputRef.current
+            if (input) {
+              if (printable) input.value = event.key
+              input.focus()
+            }
+            if (printable) event.preventDefault()
+          }
+          startEditingRef.current(r, c, 'overwrite')
           return
         }
       }
@@ -1248,12 +1344,44 @@ function WorkbenchDataTable(props, ref): JSX.Element {
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [applySelection, editing, isCellLocked])
+  }, [applySelection, editing, isCellLocked, moveActiveCell])
 
   // resetKey 变化（切 sheet）时编辑态一并取消
   useEffect(() => {
     cancelEditingRef.current()
   }, [resetKey])
+
+  // 编辑器定位：编辑态翻转时按目标单元格 rect 换算 contentRef 相对坐标。
+  // useLayoutEffect 保证同帧绘制前落位，无闪烁；编辑中途选区不变，无需跟随重测。
+  useLayoutEffect(() => {
+    if (!editingCell) return
+    const container = contentRef.current
+    const input = gridInputRef.current
+    if (!container || !input) return
+    const td = container.querySelector<HTMLElement>(`[data-rc="${editingCell.r}:${editingCell.c}"]`)
+    if (!td) return
+    const hostRect = container.getBoundingClientRect()
+    const cellRect = td.getBoundingClientRect()
+    input.style.left = `${cellRect.left - hostRect.left}px`
+    input.style.top = `${cellRect.top - hostRect.top}px`
+    input.style.width = `${cellRect.width}px`
+    input.style.height = `${cellRect.height}px`
+  }, [editingCell])
+
+  // 滚动即提交：编辑输入框定位在容器坐标系，不随滚动内容移动；虚拟滚动（大表）
+  // 会把宿主行卸载、滚动条拖动又绕开 mousedown 提交链，重定位在两条渲染路径上都
+  // 不可靠——任何滚动发生时按当前值提交（数据不丢失），与失焦提交同语义。
+  useEffect(() => {
+    const scroller = scrollElRef.current
+    if (!scroller) return
+    const onScroll = (): void => {
+      if (!editingCellRef.current) return
+      const cur = editingCellRef.current
+      void commitEditingRef.current(cur.r, cur.c, gridInputRef.current?.value ?? '')
+    }
+    scroller.addEventListener('scroll', onScroll)
+    return () => scroller.removeEventListener('scroll', onScroll)
+  }, [isLargeTable, resetKey])
 
   // ---- 点选/拖选/扩选入口：容器级事件委托，按命中元素角色分发 ----
   const handleGridMouseDown = useCallback(
@@ -1262,13 +1390,23 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       const target = event.target as HTMLElement
       // 编辑中的输入框内部交互不触发选区机器
       if (target.closest('[data-cell-editor]')) return
-      // 点击编辑格外的位置：提交当前编辑（失焦语义，输入框自身 blur 也会触发，去重由编辑态已空保证）
-      if (editingCellRef.current) {
-        const input = contentRef.current?.querySelector<HTMLInputElement>('[data-cell-editor] input')
-        if (input) {
-          const cur = editingCellRef.current
-          void commitEditingRef.current(cur.r, cur.c, input.value, false)
-        }
+      // 点击非交互元素时夺取浏览器默认焦点行为：网格内容不可聚焦，
+      // 默认会把焦点丢到 body，捕获输入框的键入承接就此失效——preventDefault 后
+      // 焦点原地不动，再由我们显式交给捕获输入框（编辑模式下才需要键入承接，
+      // 只读网格保持原行为不动焦点）
+      const interactive = target.closest('input, textarea, select, button, a[href], [role="button"], [contenteditable="true"]')
+      const captureFocus = editing && !interactive
+      if (captureFocus) {
+        event.preventDefault()
+        gridInputRef.current?.focus()
+      }
+      // 焦点未移走的点击在这里提交编辑；落在交互元素（按钮/输入框）上的点击浏览器
+      // 会自然触发 blur，由 blur 通道负责提交——两条通道以 editingCellRef 去重，
+      // 同时走会重复入账撤销历史
+      if (editingCellRef.current && captureFocus) {
+        const input = gridInputRef.current
+        const cur = editingCellRef.current
+        void commitEditingRef.current(cur.r, cur.c, input?.value ?? '')
       }
 
       const corner = target.closest('[data-corner]')
@@ -1336,7 +1474,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       const cell = target.closest('[data-rc]') as HTMLElement | null
       if (!cell) return
       const point = parseCellKey(cell.getAttribute('data-rc'))
-      if (point) startEditing(point.r, point.c)
+      if (point) startEditing(point.r, point.c, 'edit')
     },
     [editing, startEditing]
   )
@@ -1497,63 +1635,6 @@ function WorkbenchDataTable(props, ref): JSX.Element {
     [inSelection, isAnchorCell, frameShadow, cellBaseClass, editing, isCellLocked]
   )
 
-  // 编辑初始值：类型化原始值优先（数字/布尔/日期序列精确回显），无类型化条目用显示串
-  const editInitialValue = useCallback(
-    (r: number, c: number): string => {
-      const meta = editing?.cellMeta?.[editingCellKey(r, c)]
-      if (meta?.v !== undefined) return String(meta.v)
-      return rowsRef.current[r]?.[c] ?? ''
-    },
-    [editing]
-  )
-
-  /** 单元格内嵌编辑器：Enter/失焦提交、Esc 取消、Tab 提交并右移 */
-  const renderCellEditor = useCallback(
-    (r: number, c: number): JSX.Element | null => {
-      if (!editing || !editingCell || editingCell.r !== r || editingCell.c !== c) return null
-      return (
-        <div data-cell-editor="true" className="absolute inset-0 z-20">
-          <input
-            autoFocus
-            defaultValue={editingCell.overwrite ? editingCell.seed : editInitialValue(r, c)}
-            className="w-full h-full px-1.5 py-0.5 text-body bg-white dark:bg-gray-900 outline-none border-2 border-[#107c41] box-border"
-            onFocus={(event) => {
-              // 覆盖模式（直接键入）：首字符已在 seed，光标落末尾继续输入；
-              // 编辑模式（双击/F2）：全选原始值，输入任意字符即整体替换
-              if (editingCell.overwrite) {
-                const len = event.target.value.length
-                event.target.setSelectionRange(len, len)
-              } else {
-                event.target.select()
-              }
-            }}
-            onKeyDown={(event) => {
-              event.stopPropagation()
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                void commitEditingRef.current(r, c, event.currentTarget.value, false)
-              } else if (event.key === 'Tab') {
-                event.preventDefault()
-                void commitEditingRef.current(r, c, event.currentTarget.value, true)
-              } else if (event.key === 'Escape') {
-                event.preventDefault()
-                cancelEditingRef.current()
-              }
-            }}
-            onBlur={(event) => {
-              // Enter/Esc 先行走完编辑态清理后 blur 不再重复提交
-              if (editingCellRef.current) {
-                void commitEditingRef.current(r, c, event.currentTarget.value, false)
-              }
-            }}
-            onMouseDown={(event) => event.stopPropagation()}
-          />
-        </div>
-      )
-    },
-    [editing, editingCell, editInitialValue]
-  )
-
   const colHeaderClass = useCallback(
     (c: number): string =>
       `${chromeBaseClass} sticky top-0 z-10 ${
@@ -1599,7 +1680,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   return (
     <div
       ref={contentRef}
-      className="w-full h-full select-none bg-white dark:bg-gray-900"
+      className="w-full h-full select-none bg-white dark:bg-gray-900 relative"
       data-workbench-editor="true"
       onMouseDown={handleGridMouseDown}
       onMouseUp={selectionAi.onMouseUp}
@@ -1642,7 +1723,6 @@ function WorkbenchDataTable(props, ref): JSX.Element {
                     title={needsTitle(row[c] ?? '') ? row[c] : undefined}
                   >
                     {row[c] ?? ''}
-                    {renderCellEditor(index, c)}
                   </td>
                 )
               })}
@@ -1704,7 +1784,6 @@ function WorkbenchDataTable(props, ref): JSX.Element {
                         title={needsTitle(text) ? text : undefined}
                       >
                         {text}
-                        {renderCellEditor(r, c)}
                       </td>
                     )
                   })}
@@ -1715,6 +1794,64 @@ function WorkbenchDataTable(props, ref): JSX.Element {
         </div>
       )}
       {selectionAi.overlay}
+
+      {/* 统一捕获输入框（web 表格行业通行模式，Google Sheets/ag-Grid 同构）：
+          捕获态——编辑模式下点击单元格即聚焦于此，透明悬于左上角，键入/IME 组合
+          天然落入其中；编辑态——同元素原位放大覆盖目标单元格成为编辑器，焦点零移动。
+          覆盖语义由"捕获态值恒为空"保证：直接键入的第一个字符就是覆盖后的完整内容。
+          IME 组合中途的 Enter/Tab/Esc 归输入法（isComposing 守卫），不触发提交/取消。 */}
+      {editing && (
+        <div className="absolute inset-0 overflow-hidden pointer-events-none z-10">
+          <input
+            ref={gridInputRef}
+            {...(editingCell ? {} : { 'data-grid-input': '' })}
+            data-cell-editor="true"
+            className={
+              editingCell
+                ? 'absolute text-body px-1.5 py-0.5 bg-white dark:bg-gray-900 outline-none border-2 border-[#107c41] box-border pointer-events-auto z-20'
+                : 'absolute opacity-0 pointer-events-none left-0 top-0 h-px w-px p-0 border-0'
+            }
+            onInput={() => {
+              // 捕获态残留清空：IME 对锁定格的组合无法被 keydown 拦截（Process 不
+              // preventDefault），组合结束后以 input 事件形式落字——捕获态任何内容
+              // 都是非法残留，立即清掉防止污染下一次键入
+              if (!editingCellRef.current && gridInputRef.current) {
+                gridInputRef.current.value = ''
+              }
+            }}
+            onKeyDown={(event) => {
+              // 编辑态专属：Enter 提交并下移、Tab 提交并右移、Esc 取消。
+              // IME 组合期间的按键归输入法处理（isComposing），不触发网格语义。
+              // 捕获态按键一概不拦截：冒泡到 document 统一处理（含键入翻转/导航）。
+              const cur = editingCellRef.current
+              if (!cur) return
+              if (event.key === 'Enter' || event.key === 'Tab' || event.key === 'Escape') {
+                event.stopPropagation()
+              }
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                void commitEditingRef.current(cur.r, cur.c, event.currentTarget.value, 'down')
+              } else if (event.key === 'Tab') {
+                event.preventDefault()
+                void commitEditingRef.current(cur.r, cur.c, event.currentTarget.value, 'right')
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                cancelEditingRef.current()
+              }
+            }}
+            onBlur={(event) => {
+              // 焦点真正离开网格（点击其他面板/窗口失焦）时按失焦语义提交；
+              // 网格内部点击已被 mousedown preventDefault 拦截焦点迁移，不会走到这里
+              if (editingCellRef.current) {
+                const cur = editingCellRef.current
+                void commitEditingRef.current(cur.r, cur.c, event.currentTarget.value)
+              }
+            }}
+            onMouseDown={(event) => event.stopPropagation()}
+          />
+        </div>
+      )}
 
       {editing && editMenu && <WorkbenchGridEditMenu x={editMenu.x} y={editMenu.y} items={editMenu.items} onClose={closeEditMenu} />}
 

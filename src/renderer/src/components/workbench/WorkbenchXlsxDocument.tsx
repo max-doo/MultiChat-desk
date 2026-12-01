@@ -813,6 +813,9 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
       const key = event.key.toLowerCase()
       if (key !== 'z' && key !== 'y') return
       const target = event.target as HTMLElement | null
+      // 网格捕获输入框在捕获态（非编辑进行中）属于网格上下文：Ctrl+Z/Y 是网格历史
+      // 语义而非文本撤销——此时框内无内容，原生文本撤销本就是 no-op
+      if (target?.hasAttribute?.('data-grid-input')) return
       if (target?.closest('input, textarea, [contenteditable="true"]')) return
       event.preventDefault()
       if (key === 'z' && event.shiftKey) {
