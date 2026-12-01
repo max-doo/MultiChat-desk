@@ -2,6 +2,190 @@
 
 ## 2026-12-01
 
+### 20:19 | worker_ui
+
+- done: 修复 worker abort 后审批幽灵死卡：abortWorker 成功后按 workerId 归因本地过滤 pendingApprovals + emitAgentMutation approvals-cancelled(workerId) 跨实例广播（与 abort 同模式）；approvals-cancelled 事件扩展 workerId 字段且 handler 优先按 workerId 精确过滤——绝不按 sessionId（worker 审批挂父会话 id 会误伤父会话自身待审批）；handleWorkerChanged 终态广播兜底清理覆盖 error/turn 耗尽等非用户停止终局路径；方案文档 5.2 补 shell 写入归因边界说明
+- decision: 清理分两层：abortWorker 内即时清理+广播保用户操作即时反馈；handleWorkerChanged 终态广播兜底覆盖所有实例与所有终局路径，两者幂等互补不需额外同步
+- modified:
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `docs/agent/agent-subagent-dev-plan.md`
+
+### 20:08 | Codex
+
+- done: 子Agent(Worker)功能全链路开发+端到端验收完成：内核/集成/UI三worker并行开发，独立审核+返修闭环（P1压缩防线/files_changed时序/配置化，P2审批清理/resume防迂回等），端到端验收全覆盖（前台/后台/并行/转向/预算/只读scout/冻结态/级联删除/undo-redo/审批镜像/续跑），并行写者归因污染P0修复并复验
+- added:
+  - `src/main/services/SubagentService.ts`
+  - `src/main/services/subagentLifecycle.ts`
+  - `src/main/services/subagentNotification.ts`
+  - `src/main/services/subagentTools.ts`
+  - `src/main/services/subagentTypes.ts`
+  - `src/shared/types/subagent.ts`
+  - `src/renderer/src/components/workbench/agent/WorkerCard.tsx`
+  - `src/renderer/src/components/workbench/agent/WorkerTranscriptDrawer.tsx`
+  - `src/renderer/src/components/workbench/agent/WorkerFleetIndicator.tsx`
+  - `src/renderer/src/components/workbench/agent/SubagentWorkerCard.tsx`
+  - `src/renderer/src/components/workbench/agent/workerShared.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentWorkerOverlays.tsx`
+  - `src/renderer/src/components/workbench/agent/useWorkerTranscript.ts`
+  - `src/renderer/src/components/workbench/agent/piMessageConvert.ts`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/PermissionEngine.ts`
+  - `src/main/services/permissionPolicy.ts`
+  - `src/main/services/agentGuidancePrompt.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/agent/ChangedFilesCard.tsx`
+  - `src/renderer/src/components/workbench/agent/ApprovalCard.tsx`
+  - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `docs/agent/agent-subagent-dev-plan.md`
+- lesson: scan-diff归因在并行agent场景必须做异写者排除否则跨会话污染撤销基线；终局快照必须等待finalize异步链沉淀；抽屉fixed覆盖需为审批留可达通道(镜像复用同源决议天然幂等)
+
+### 20:01 | worker_ui
+
+- done: 修复抽屉遮挡审批卡 UX 回归：候选②镜像渲染——抽屉底部钉住审批镜像区（max-h-45% 可滚），渲染与父会话同源的 pendingApprovals（按 AgentCard.visibleApprovals 同口径过滤 sessionId/parentSessionId 归属）；审批决议经 approval-resolved 广播双边同时消失，重复渲染无双写问题；playground 补 workerMeta 归因+无归因两条 mock 审批，外层包 AgentSessionStoreProvider 供 ApprovalCard 取实例 store
+- decision: 候选②优于①③：自动收起/偏移打断用户与抽屉的交互上下文（高频开态下抽动比遮挡更糟），锚定改为只覆盖 workbench 与归属语义冲突且宽度倒退；同源镜像利用审批幂等语义（requestId 幂等+approval-resolved 广播），是改动最小且无状态一致性风险的方案
+- modified:
+  - `src/renderer/src/components/workbench/agent/WorkerTranscriptDrawer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentWorkerOverlays.tsx`
+  - `src/renderer/src/components/workbench/agent/__dev__/WorkerUiPlayground.tsx`
+- lesson: fixed/portal overlay 的遮挡验收必须把'被覆盖区域的高频交互元素'列入清单逐一核对：抽屉覆盖审批卡这类跨组件遮挡，单组件视角的正确性检查发现不了，需要真实场景链路验收
+
+### 19:40 | Codex
+
+- done: P1-2计数竞态修复：finishRun异步化，终局快照改走waitWorkerFilesChanged（先await pendingFileChangePersist链1500ms race两遍沉淀再读数），装配失败无会话run跳过等待；通知/事件/commit决议全部排在快照之后。冒烟新增内核场景11（通知等待快照+异步值优先）与集成8（链沉淀时序+无账会话不悬挂）
+- modified:
+  - `src/main/services/SubagentService.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `scratch/subagent-smoke.driver.ts`
+  - `scratch/subagent-smoke-integration.driver.mjs`
+- lesson(promoted): 跨进程异步账本的终局快照陷阱：agent_end同步排链但finalize本身是await链，turn循环resolve时账本未沉淀——终局快照必须async并显式等待pendingFileChangePersist链（两遍读取防链引用重置竞态）；run状态翻转（markCompleted）先于finishRun，所以'completed状态可见'不等于'终局副作用完成'，测试断言要盯效果物（通知/快照字段）而非状态位
+
+### 19:23 | Codex
+
+- done: 重构 worker-test-ws/orders.js 的 summarizeOrders 为现代 JS 写法并验证
+- modified:
+  - `scratch/worker-test-ws/orders.js`
+
+### 19:03 | Codex
+
+- done: P0修复：并行worker场景shell scan-diff异写者归因污染——新增toolFileWrites写入登记簿（edit/write成功落盘时登记sessionId+时间戳），scan-diff归因added/modified时排除窗口内其他会话工具写入的文件，deleted不受排除；filesChangedPaths经同一漏斗自然正确。集成冒烟新增并行归因隔离场景6断言
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `scratch/subagent-smoke-integration.driver.mjs`
+- lesson(promoted): shell scan-diff归因的单一写者前提在多agent并行时结构性失效：扫描窗口从首个shell命令延续到回合收尾（写锁只串行单个工具执行不覆盖窗口），必须按写入登记簿+时间戳窗口做异写者排除；排除方向宁漏勿错（漏归因安全，错归因的安全撤销会回滚他人成果）
+
+### 18:28 | Codex
+
+- done: 子Agent内核返修：P1-1通知闸门压缩防线直投路径（内核已完成）+P1-2完成通知files_changed计数接线（PermissionEngine workerId归因、finalizeAndPersistFileChanges累计、workerFilesChangedCount）+P1-3并发上限config读取已接线+P2-1删除transcript custom死代码+P2-5闸门惰性清理+P2-6 resumeSession拒绝迂回恢复worker会话+P2-2/P2-3方案文档dispose与前台进度事实修订
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/PermissionEngine.ts`
+  - `src/main/services/subagentNotification.ts`
+  - `docs/agent/agent-subagent-dev-plan.md`
+
+### 18:26 | worker_ui
+
+- done: Worker UI 返修四件套：1) WorkerCard 窄面板统计串 shrink+min-w-0+truncate（flex-basis 0 的 description 不再被压零）2) formatWorkerStats 终态省略预算分母对齐方案7.1（运行/排队保留）3) WorkerTranscriptDrawer 接入 ChangedFilesCard——useWorkerTranscript 扩展 workerSessionId 直读 agent:get-file-changes，undo/redo 经 onRefreshRecord 专用通道防污染父会话切片 4) 抽屉改 portal+fixed 锚定面板右缘：逃逸 overflow-hidden 裁剪，窄侧边栏下可拖宽向左覆盖 workbench 区域，rAF 轮询锚点跟随分栏拖拽/窗口变化
+- decision: 抽屉定位判定：面板内裁剪不是预期行为——transcript 核心用途是舒适阅读长内容，230px 窄栏裁满等于功能残废，方案7.2 的 480px+可拖拽调宽在窄栏自相矛盾；按 IDE transient overlay 改 portal+fixed 锚定面板右缘，与本仓库 AgentPopover/WorkbenchDropDown 的 overflow 逃逸模式一致
+- modified:
+  - `src/renderer/src/components/workbench/agent/WorkerCard.tsx`
+  - `src/renderer/src/components/workbench/agent/workerShared.tsx`
+  - `src/renderer/src/components/workbench/agent/WorkerTranscriptDrawer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentWorkerOverlays.tsx`
+  - `src/renderer/src/components/workbench/agent/useWorkerTranscript.ts`
+  - `src/renderer/src/components/workbench/agent/ChangedFilesCard.tsx`
+  - `src/renderer/src/components/workbench/agent/__dev__/WorkerUiPlayground.tsx`
+- lesson: flex 行内 flex-1 min-w-0 truncate 元素（basis:0）在超宽时是收缩算法的唯一受害者：同级非 shrink-0 元素必须显式 shrink+min-w-0+truncate 才能分担收缩，否则 basis 0 的元素先被压零——窄容器布局验收必须实测最窄档位
+- lesson: ChangedFilesCard 的 undo/redo 刷新缺省写实例 store 父会话切片：跨会话复用（worker 会话 id）时必须注入 onRefreshRecord 直读通道，否则操作一次就把 worker 变更记录污染进主会话展示
+
+### 17:25 | Codex
+
+- done: SubagentService 集成接线后半段：assembleChild 真实装配（严格allowlist/worker_origin/淘汰豁免）、ParentHandle 通知汇点、事件与审批归因、父会话事件喂养、销毁级联、系统提示词委派引导；集成冒烟 43/43 + 内核冒烟 59/59 全绿，双 tsc 零错误
+- decision: 级联删除从 spec 的'会话文件'扩展为 sessionsDir/<workerSessionId>/ 整目录（含 file-changes/event-timeline），与父会话目录语义对齐
+- added:
+  - `scratch/subagent-smoke-integration.driver.mjs`
+  - `scratch/subagent-smoke-electron.mjs`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/PermissionEngine.ts`
+  - `src/main/services/agentGuidancePrompt.ts`
+  - `src/preload/index.ts`
+  - `scratch/subagent-smoke.mjs`
+- lesson: pi SessionManager 的 _hasConversation 门：首次落盘要等真实 user/assistant 消息——worker 在模型校验失败路径下 prompt throw，会话文件永远不创建，级联删除语义里 outputFile 可能指向不存在的文件
+- lesson: esbuild ESM 直跑 Electron main 服务栈的三件套：alias electron=无头 mock + banner createRequire（CJS dep 的 dynamic require）+ 实例属性遮蔽原型方法（init 网络步骤打桩）
+- unresolved: 内核 spawnWorker 未把 SpawnWorkerParams.modelId 传给 assembleChild（model 覆盖参数无效），需 worker A 修复
+
+### 17:08 | worker_ui
+
+- done: Worker UI 三件套接入真实数据流：subagent 工具 part 分流渲染 WorkerCard（toolCallId/结果details/文本正则三级 workerId 回退关联）；WorkerTranscriptDrawer 挂 AgentCard 面板级，transcript 经 convertPiMessages 管线装配+workerLiveEvents/record 心跳双触发源 500ms 节流重取；WorkerFleetIndicator 挂 composer 上方过滤后台 active worker；ApprovalCard 增加 workerMeta 归因头且 dispatcher/visibleApprovals 按 parentSessionId 兼容路由；fetchWorkers 随 resumeSession 触发
+- decision: ToolGroup 内 subagent part 分流到折叠组外渲染 WorkerCard，hooks 全部无条件置顶修复 rules-of-hooks 违规
+- added:
+  - `src/renderer/src/components/workbench/agent/piMessageConvert.ts`
+  - `src/renderer/src/components/workbench/agent/useWorkerTranscript.ts`
+  - `src/renderer/src/components/workbench/agent/AgentWorkerOverlays.tsx`
+  - `src/renderer/src/components/workbench/agent/SubagentWorkerCard.tsx`
+- modified:
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
+  - `src/renderer/src/components/workbench/agent/ApprovalCard.tsx`
+  - `src/renderer/src/components/workbench/agent/WorkerTranscriptDrawer.tsx`
+  - `src/renderer/src/components/workbench/agent/__dev__/WorkerUiPlayground.tsx`
+  - `src/renderer/src/types/agent.ts`
+- lesson: SubagentService.toRecord 未输出 toolCallId（WorkerEntry 有该字段）——前台 worker 运行中卡片无法实时关联，需内核补一行输出
+- unresolved: 主进程侧缺口：SubagentService 未实现 SubagentHostApi 的 getWorkerTranscript/resumeWorker 方法，worker-transcript/worker-resume IPC 链路待集成层补齐；审批事件 workerMeta/parentSessionId 归因字段待主进程发射
+
+### 16:27 | Codex
+
+- done: 子Agent内核第一批：五类Worker类型资产+五个协议工具定义+SubagentService内核（注册表/并发FIFO/turn预算/通知闸门含压缩防线/steer/resume/retention/provider错误检测），冒烟59/59全绿，tsc+lint零错误
+- context: worktree D:\Project\MultiChat-desk-subagent，worker B并行做AgentSessionService集成
+- added:
+  - `src/shared/types/subagent.ts`
+  - `src/main/services/subagentTypes.ts`
+  - `src/main/services/subagentLifecycle.ts`
+  - `src/main/services/subagentNotification.ts`
+  - `src/main/services/SubagentService.ts`
+  - `src/main/services/subagentTools.ts`
+  - `scratch/subagent-smoke.mjs`
+  - `scratch/subagent-smoke.driver.ts`
+- lesson: 通知闸门的父run-active状态必须在onParentAgentStart经懒创建落位（gates.get只在闸门已存在时有效，否则首个完成通知穿透父run直投）；父会话销毁与异步装配竞态会产生永不进sweep的泄漏会话，装配完成后必须复查注册表与abort杠杆
+
+### 15:57 | Codex
+
+- done: 派发三 worker 并行开发子 Agent 功能（worktree codex/subagent-workers）：B 集成前半段（权限登记/IPC脚手架/store切片）与 C UI 三件套（WorkerCard/TranscriptDrawer/FleetIndicator）已完成且双 tsc 全绿；A 内核翻译进行中；用户追加 Worker 中文短标题命名契约（2-8字引导+12字硬截断）
+- context: worker 模型统一 devin/swe-2-1；验收实例 wsub 鉴权已备（CDP 9669）
+- modified:
+  - `docs/agent/agent-subagent-dev-plan.md`
+
+### 14:59 | Codex
+
+- done: worker C（UI）：实现 Worker 可见性三件套纯展示层——WorkerCard（会话流内联卡片，紧凑/展开双态，状态视觉+类型徽章+操作按钮）、WorkerTranscriptDrawer（右侧抽屉 480px 可拖拽调宽，复用 ToolGroup/ThinkingBlock/MarkdownRenderer，滚动跟随+转向输入框+归档态）、WorkerFleetIndicator（composer 区单行后台活动指示+展开列表）；另有共享视觉模块 workerShared.tsx 与类型契约 src/shared/types/subagent.ts、mock 验收场 WorkerUiPlayground（dev hash #dev-worker-ui 挂载）
+- context: 子 Agent 功能开发第三批 UI 前置轮：纯展示层+props 契约注入，不接 store/IPC；其他 worker 并行开发内核与集成层
+- added:
+  - `src/shared/types/subagent.ts`
+  - `src/renderer/src/components/workbench/agent/WorkerCard.tsx`
+  - `WorkerTranscriptDrawer.tsx`
+  - `WorkerFleetIndicator.tsx`
+  - `workerShared.tsx`
+  - `__dev__/WorkerUiPlayground.tsx`
+- modified:
+  - `src/renderer/src/main.tsx`
+
+### 14:57 | Codex
+
+- done: worker B 集成前半段：五个 worker 工具权限登记（subagent/worker_steer=control、worker_result/notify_parent/ask_parent=read）；worker_origin 自定义条目标记 + listSessions 过滤开关（默认关闭待接线）；IPC 五通道 + worker-changed 事件脚手架（占位 error）；渲染层 worker store 切片（workers/workerLiveEvents + 中央 dispatcher 分流）
+- context: 子 Agent 功能 worktree 开发，与内核 worker A 并行；src/shared/types/subagent.ts 由 worker A 先行创建，直接复用未改写
+- modified:
+  - `src/main/services/permissionPolicy.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+- unresolved: SubagentHostApi 结构化接口待与内核 worker A 的 SubagentService 实际 API 对齐（listWorkers/getWorkerTranscript/steerWorker/abortWorker/resumeWorker）；接线任务尚未开始
+
 ### 14:18 | Codex
 
 - done: browser-use 分支合回 main（merge 8d015c9e）+ worktree 清理：5 个冲突文件全部解决（SESSION_LOG 时间交错并集/INDEX 关键词级并集/KNOWLEDGE 条目级并集/permissionPolicy 取分支结构保留 multideck 更名/FreeWebTabView import 并集）；并行会话 8 个脏文件经备份-stash-pop 无损还原；worktree 注册与 feat/browser-use 分支已删除，根目录经诊断系 3 个 notepad.exe 持 CWD 句柄阻塞（温和关闭后清除）
