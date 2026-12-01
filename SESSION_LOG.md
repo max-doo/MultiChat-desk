@@ -2,6 +2,33 @@
 
 ## 2026-12-01
 
+### 14:18 | Codex
+
+- done: browser-use 分支合回 main（merge 8d015c9e）+ worktree 清理：5 个冲突文件全部解决（SESSION_LOG 时间交错并集/INDEX 关键词级并集/KNOWLEDGE 条目级并集/permissionPolicy 取分支结构保留 multideck 更名/FreeWebTabView import 并集）；并行会话 8 个脏文件经备份-stash-pop 无损还原；worktree 注册与 feat/browser-use 分支已删除，根目录经诊断系 3 个 notepad.exe 持 CWD 句柄阻塞（温和关闭后清除）
+- modified:
+  - `scripts/cleanup-worktree-residue.cmd`
+- unresolved: scratch/wr-browseruse-nodemodules 残留 4 个二进制（esbuild x2/rollup/monio）被运行中的 dev 实例 inode 共享锁定，已并入 cleanup-worktree-residue.cmd 目录清单，关闭全部 dev 会话后执行该脚本即可清理解
+- lesson(promoted): Windows 空目录 rmdir errno 13/32 且 dirwalk 无任何文件锁时，阻塞源常是进程 CWD 句柄而非文件锁——Win11 后台化 notepad.exe 会长期持有打开过文件所在目录的 CWD；诊断法：NtQueryInformationProcess 读 PEB+0x20 ProcessParameters+0x38 批量扫描全进程 CurrentDirectory，比 handle.exe 全盘扫（分钟级）快两个数量级；resolve 只需温和关闭持有者（taskkill 不带 /F）
+
+### 13:43 | Codex
+
+- done: office-backup 加入默认 gitignore 与工作区回填，防文件树误操作备份文件
+- modified:
+  - `src/main/services/gitignoreService.ts`
+  - `src/main/services/workbenchService.ts`
+
+
+### 13:26 | Codex
+
+- done: xlsx 网格 Excel 式键入编辑：选中单元格直接键入进入覆盖编辑（统一捕获输入框架构——编辑态点击即聚焦隐藏输入框，键入/IME 组合天然落入其中，翻转编辑仅换定位样式、焦点零移动；覆盖语义由捕获态值恒空天然保证）。Enter 提交下移、Tab 提交右移、捕获态 Enter/Tab 导航选区；滚动即提交（虚拟滚动行卸载/滚动条拖拽绕开提交链）；修复 mousedown 闭包陈旧 editing 引用致捕获聚焦失效；修复 Ctrl+Z 捕获态被 input 守卫误拦截；多面板键盘串扰加 isActive 闸口
+- context: 用户要求 xlsx 选中单元格直接键入可编辑且为覆盖语义（Excel 行为）
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+- lesson(promoted): web 表格中文 IME 键入必须统一捕获输入框架构：body 焦点时 Windows IME 不上屏（拼音首字母会落为裸英文），编辑态翻转时新建/聚焦输入框在组合中途必丢内容——主流 web 表格（Google Sheets/ag-Grid）都是隐藏输入框常驻焦点、键入时同元素原位变编辑器。mousedown 夺取焦点必须 event.preventDefault()+显式 focus 双管齐下，单 focus() 会被浏览器默认 focus-shift 撤销。useCallback 新增对 props 的引用必须同步查依赖数组——handleGridMouseDown 捕获首渲染 editing=undefined 闭包致捕获聚焦分支永久失活（预览态首发是常态）。CDP Input.dispatchKeyEvent 验收键入语义可信（键事件trusted、默认插入真实发生），modifiers:2=Ctrl
+
+
 ### 13:21 | Codex
 
 - done: web_fetch 权限修复+SSRF 防护：登记为 read 效果（auto/readonly 直通、UNKNOWN 兜底逐次审批属登记遗漏）、webClipCapture 增加私网/保留地址段结构性阻断（字面量 WHATWG 变形、IPv6 各形态、DNS 解析、手动逐跳重定向每跳校验）、webclip 用户主动抓取豁免、webfetch-ssrf-verify.mjs 34/34 全绿
@@ -12,6 +39,24 @@
 - lesson(promoted): 审批闸门只对用户看得懂的可见副作用有效：URL 字面量用户看不懂，SSRF 类结构性风险必须代码阻断；风险等级倒挂自检（匿名 GET 的 web_fetch 不应比带登录态的 browser_navigate 更严）能暴露登记遗漏——逐次审批未必是设计决策
 - lesson(promoted): SSRF 防护最小充分实现实证：WHATWG 已归一化整数/十六进制/八进制 IP 变形与 IPv6 压缩，字面量检查只需匹配归一化串；dns.lookup all:true 任一私网即阻断、解析失败放行（split-horizon 误伤不可接受）；重定向必须手动逐跳每跳重校验（公网开放重定向是绕过单点检查的标准路径），且 scheme 校验与私网豁免解耦
 - lesson(promoted): esbuild bundle 测试动态 import 依赖（new Function 逃逸 bundler）的产物必须放仓库目录内（node_modules 就近解析），tmpdir 会断链；pi write 工具真实参数名是 path，审批 harness 参数面错配会走 unknown 兜底失真——对照组语义要先实证再断言
+
+
+### 13:19 | Codex
+
+- done: 知识提炼：隐形四契约（权限 unknown 档/内核并行执行/空闲淘汰/fork 血统占用）写入 KNOWLEDGE.md 新章节'本地 Agent 新能力集成的隐形契约'并更新 INDEX.md 路由
+- modified:
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+  - `SESSION_LOG.md`
+
+
+### 13:17 | Codex
+
+- done: 完成子 Agent 开发方案评审修订：独立评审 worker 发现 5 个 P0 级契约冲突（parentSession 与 fork 血统冲突、五个自定义工具落 unknown 权限档次次审批、Worker 会话被空闲淘汰、pi 内核默认并行执行推翻前台串行论证、turn 预算硬停会砍掉正常收尾），22 处修订全部落入 docs/agent/agent-subagent-dev-plan.md
+- context: 评审修订轮：gotgenes 协议复刻范围明确为八文件对照翻译（subagent/subagent-manager/subagent-session/turn-limits/concurrency-limiter/usage/notification/record-observer），inherit_context 与模糊模型匹配移出首版
+- modified:
+  - `docs/agent/agent-subagent-dev-plan.md`
+- lesson(promoted): MultiDeck 集成新能力前必须核查的隐形契约：permissionPolicy 未登记工具默认 unknown 最高危档（auto 模式也次次审批）；pi 内核 toolExecution 默认 parallel 而非串行；activeSessions 空闲淘汰池（上限4）会 dispose 一切入池的非 busy 会话，长生命周期会话须显式豁免；pi header.parentSession 已被 fork 血统占用，新的会话分类须用 appendCustomEntry 自定义条目
 
 
 ### 13:09 | Codex

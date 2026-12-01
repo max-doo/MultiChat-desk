@@ -247,6 +247,7 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **React 回调 ref 卸载时序：detach 回调先于 effect cleanup，且 ref.current 已被清空**：卸载链上 React 先以 `null` 调用回调 ref（此时能拿到旧对象引用作参数对比），再执行 effect cleanup——在 cleanup 里读 `ref.current` 做注销必然落空（已为 null），资源永久泄漏（FreeAiPane 的 webviewRefs 泄漏实测可复现）。凡注册进外部 Map、卸载需注销的场景，注销逻辑必须放进回调 ref 的 `null` 分支（利用闭包里的 previous 引用），effect 侧只做幂等补注册。
 - **Virtuoso 在 HMR 热替换后可能不渲染行但计数正常**：应用层状态（已加载/共 N 条）与虚拟列表渲染可能脱节，属热替换树的陈旧状态伪影而非功能 bug；验收列表类改动前先整页 reload 再判定，且可经 window.api.historyCreate/historyRemove 注入合成记录做真实 UI 点击链路验收，验后即删。
 
+- **useCallback 新增对 props/state 的引用必须同步审计依赖数组，"后来添加"是闭包陈旧的高发源头**：handleGridMouseDown 原本不引用 editing，后续功能扩展加入 `editing && !interactive` 分支却未补依赖——捕获的是首渲染时的 undefined（预览→编辑切换后 props 才出现，闭包永远陈旧），分支静默永久失活且零报错。此类缺陷特征是主路径看似可用（兜底路径掩盖）、只有边缘交互暴露；审计手法是对 useCallback 的 props 引用与依赖数组做差集核对，不希望反复重建的热路径回调用 ref 镜像读取代替直接捕获（本项目既有模式：`xxRef.current = xx` 逐渲染赋值）。
 ### 工作台文件与上传
 - **文件树剪切（Ctrl+X）与系统剪贴板互操作**：剪切语义靠 Windows 剪贴板 `Preferred DropEffect` 位掩码 `DROPEFFECT_MOVE=2`（PowerShell `DataObject.SetFileDropList` + `SetData('Preferred DropEffect', MemoryStream(int32))` 写入，读取时 `BinaryReader.ReadInt32() -band 2`）。**PowerShell 5.1 的 `ConvertFrom-Json` 会把 JSON 数组作为单个 Object[] 元素返回**，`@()` 包裹后元素被空格拼接成整串（多文件复制因此被拼成单路径的存量 bug），必须用 `[string[]]($json | ConvertFrom-Json)` 强转逐元素展开；ps1 脚本传数组参数都要走这个模式。粘贴完成后要清空剪贴板剪切态，但仅在文件列表与预期完全一致时清，避免误清用户随后复制的内容；清空时机统一在 store 层全部移动成功零失败时，不在 main handler 分叉。**移动语义的跨盘 cp 绝不能带 `isBlockedImportName` 排除过滤**——那是复制/导入的规则（跳过 .git/node_modules 等），移动时源会被整体删除，被排除内容直接数据丢失。内部剪切粘贴走 `moveNode→renameNode` 联动链（assets 目录/导图绑定/标注/标签页重映射全保留）；外部源走 `moveExternalPaths`（同盘 rename、跨盘复制后删除回滚），store 按小写归一化分流内外路径。原地剪切粘贴为无操作（Explorer 语义，不产生 -n 副本）；原地判定与防自我包含比较在 Windows 必须 `toLowerCase()` 归一（Explorer 剪贴板路径大小写不保证与工作区一致）。剪切项用 opacity-50 半透明（只作用图标与名称，不影响选中高亮），Esc 取消剪切态；paste 事件必须有 input/textarea 守卫——移动不可撤销，重命名输入框内的 Ctrl+V 不能接管。CDP 行为验收文件树可用 `window.__workbenchStore` 钩子 + dispatchEvent 合成 KeyboardEvent（React 合成事件不校验 isTrusted），但 paste 事件的 clipboardData 无法合成，外部粘贴链需直接驱动 store 动作验证。
 
@@ -300,8 +301,12 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **GenOffice docx-engine 字节保留编辑的关键事实（2026-11 P0 spike 实证）**：(1) saveDocx 无修改时短路返回原始字节，"打开-不编辑-保存字节一致"是空转测试，验证必须重解析输出做结构对比；(2) 每次保存用 jszip 全量 re-deflate 且无条件更新 docProps/core.xml（modified+revision），zip diff 只能按**解压后内容**比对，预期差异项为 word/document.xml + docProps/core.xml；(3) 已编辑块多轮保存必须持续作为 generated 提交，退回 original 会静默回滚之前的编辑（实证复现）；(4) PowerShell 操作 Word COM 后绑定缺陷：Close 后方法解析失效（RPC 失败/方法不存在），自动化验证必须每文件独立 New-Object 实例；(5) 性能：36-313KB 文件 parse 46-140ms/save 28-53ms，4500 块文档 parse 289-415ms——主线程不可承载，必须 worker_threads；(6) vendored 测试套件上游 HEAD 有 52 个断言漂移失败（runs/format 新增 effective 字段、测试未同步），非代码缺陷，vitest 须用 3.x（5.x 与 vite 5 不兼容）。
 
+
+- **xlsx 键入编辑的统一捕获输入框架构（2026-12 Excel 式键入落地实证）**：中文 IME 用户场景下，"键入时新建/聚焦输入框"路线必然错误——body 焦点时 Windows IME 不上屏（TSF 不路由按键），拼音首字母会以裸英文落进单元格；在 IME 组合中途移动焦点，组合内容全丢。正确架构是主流 web 表格通用的**统一捕获输入框**：网格内唯一持久 `<input>`，编辑模式下点击单元格即聚焦（透明不可见捕获态），键入/IME 组合从首键起就落入可编辑宿主；翻转编辑态只是同元素换定位（按目标 td 的 getBoundingClientRect 相对 contentRef 换算，useLayoutEffect 同帧落位）与样式，焦点零移动、值零搬运——覆盖语义由"捕获态值恒空"天然免费获得（键入第一字符即覆盖后完整内容，无 seed/防重复时序问题）。配套不变量链：(1) 网格 mousedown 必须 `preventDefault()+显式 focus` 双管齐下——非聚焦元素上的 mousedown 默认把焦点丢给 body，仅 focus() 会被随后的浏览器默认 focus-shift 撤销；(2) 捕获态下该 input 不算 inField（Delete/Ctrl+C/键入翻转等网格语义要照常），文档级 input 守卫（含撤销重做的 closest('input')）必须以 `data-grid-input` 属性豁免捕获态、放行编辑态；(3) IME 组合期 Enter/Tab/Esc 归输入法（nativeEvent.isComposing 守卫），'Process' 键永不 preventDefault；(4) 锁定格吞可打印键防残留，IME 组合漏网内容由 input 事件在捕获态清空兜底；(5) 虚拟滚动路径编辑中任何 scroll 即提交（宿主行卸载后无法重定位，滚动条拖拽又绕开 mousedown 提交链）；(6) Enter 提交下移/Tab 右移锁定格顺延。CDP 验收键入语义可信：`Input.dispatchKeyEvent` type:'keyDown' 带 text 是 trusted 事件、默认插入真实发生（比合成 KeyboardEvent 更接近真实键入），modifiers:2=Ctrl；WorkbenchDataTable 导出 columnLetter 非组件致 Fast Refresh 失效——HMR 后整树重挂载、内存真值回磁盘态，断言前先确认时序。
+
 - **新文件类别接入工作台时必须分流通用写盘管线**：saveActiveFile 默认把 ctiveFileContent 写回磁盘，只对 image/pdf/document/other 拒写；新的非 markdown 类别（如 mindmap 画布）若不分流，Ctrl+S/切标签会用陈旧快照覆盖文件。复用 setOfficeEditSaveHandler 同款类别级保存接管：组件注册 handler 让 saveActiveFile 委托进自己的保存管线，isDirty 恒 false，通用写盘链加拒写兜底。递归扫描目录的代价在 watcher 而非扫描：单层 
 s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延迟，指纹比对也要递归枚举。存量数据会打脸显式类型字段：设计新枚举字段前先查迁移服务已产出的数据形态，能从现有字段推导的信息不要新增字段。
+
 ### genoffice Word 编辑器全量移植
 
 - **vendor 循环依赖 TDZ 陷阱（2026-11 实证）**：vendor 树 `extensions → table-formula → field-results → extensions` 构成 ESM 循环。循环求值按 DFS 发现顺序：只有 `extensions` 作为循环中首个被发现的模块时其模块体才最后执行（此刻 `TableFormulaExtension` 已初始化完毕）。上游 App.tsx 靠 `./control` 传递链**意外**保证这一顺序；剥离 AI 链后顺序翻转，`table-formula` 抢先求值即报 `Cannot access 'TableFormulaExtension' before initialization`（vite 变换行号定位到 `editorExtensions` 数组处）。修复姿势：宿主入口文件**首行**显式 `import 'vendor/.../editor/extensions'`（裸导入），并保证 renderer 侧无其他模块先于宿主入口触达循环成员——诊断要点是比对上游与剥离后的 import 顺序差异，而非循环本身是否存在（循环在上游一直存在且能跑）。
@@ -810,6 +815,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **esbuild bundle 测试动态 import 依赖的产物必须落在仓库目录内（webfetch-ssrf 验收实证）**：`new Function('s','return import(s)')` 逃逸 bundler 静态解析的依赖（linkedom/defuddle）在运行时按 bundle 文件所在路径就近解析 node_modules——产物放 os.tmpdir() 会报 Cannot find package，放仓库 output/ 目录（scripts 级验收惯例）则正常。配套教训：审批类 harness 的对照组断言要先实证语义再写——pi write 工具真实参数名是 `path` 不是 `file_path`，参数面错配走 unknown 兜底（读形直通/写形 ask），会产出与真实链路完全无关的假对照；且工作区内写入 auto 放行是既有设计语义，对照写审批必须用工作区外路径。
 
 
+- **Windows 空目录删除被拒（errno 13/32）且逐文件无锁时，阻塞源是进程 CWD 句柄（worktree 清理实证）**：Win11 的 notepad.exe 后台化后会长期持有「打开过文件所在目录」的 CWD 句柄——曾在 browseruse worktree 打开过文件的 3 个 notepad 实例把整棵树删除卡住，而 dirwalk 层面没有任何被锁文件。诊断法：NtQueryInformationProcess 读 PEB（+0x20 ProcessParameters，+0x38 CurrentDirectory UNICODE_STRING）批量扫全进程 CWD，532 进程秒级完成，比 handle.exe 全盘句柄扫描（分钟级跑不完）快两个数量级；解决只需温和关闭持有者（	askkill /PID 不带 /F）。pnpm 硬链接二进制锁（esbuild/rollup/.node）是另一类残留，只能等 dev 实例全关后删，扫尾用 scripts/cleanup-worktree-residue.cmd 的目录清单承接。
+
 ### 历史架构与版本限定
 
 仅在追溯旧架构、旧版本或用户授权的隔离开发时读取。本项目当前使用 Electron 42 与 Webview；本节不授权迁移架构、修改分支或照搬旧兼容补丁。
@@ -936,6 +943,15 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **clearQueue 与 drain 都是同步段、无交错窗口**，host 侧"clearQueue + 按序 re-steer"是逐条撤回/暂存队列的唯一安全实现（内核无逐条删除 API）；re-steer 用公开 `steer()`/`followUp()`，已展开的 `<skill` 文本不会被二次展开（`_expandSkillCommand` 只认 `/skill:` 前缀）。**内核队列只存文本不存图片**：clearQueue 返回 `string[]`，携带图片附件的排队消息必须靠 host 侧影子队列按位镜像（queue_update 数组长度差分驱动对齐，drain 总是头部消费），否则 abort 恢复时图片静默丢失。
 - **中断类操作必须串行化**：abort→settled→重发窗口内 isStreaming 经历 true→false→true 翻转，并发的第二条输入若裸奔会按过期相位分派（踩掉刚重启的 run 或撞 "Agent is already processing"）。per-session promise 链串行所有 prompt/cancel，且链项必须覆盖派生的 async 段（fire-and-forget 的 `void(async()=>{})()` 游离在链外，串行保证只覆盖一半）。`session.isCompacting` 与 `isStreaming` 是两个独立维度，压缩执行期 prompt 被硬拒绝，链上等待的消息必须在执行点复查两个状态。
 - **steering/followUp 队列默认 one-at-a-time**（`PendingMessageQueue` 每回合 drain 一条），避免多指令一次性灌入； MultiChat 未改写默认值。`steer()`/`followUp()` 对 isStreaming 无校验——空闲态入队的消息会等到下一次 run 启动被初始 drain 消费，不会丢，但 UI 上的"排队中"提示可能在 run 结束后残留（内核语义，非 bug）。
+
+### 本地 Agent 新能力集成的隐形契约
+
+为 Agent 会话接入任何新能力（新自定义工具、新会话类型、子会话/派生会话）前必须核对本节四条契约（2026-12-01 子 Agent 方案评审实证，pi-coding-agent v1.6 + permissionPolicy 现状）：
+
+- **permissionPolicy 未登记工具默认 unknown 最高危档**：`getToolEffect` 查不到的工具名返回 UNKNOWN_EFFECT（kind unknown、rank 8），且 args 不含读语义键（query/path/limit 类）时判 opaque——interactive 模式下一律 ask，**auto 模式也会次次弹审批卡**。任何新自定义工具（含纯控制面工具如派发/通知类）必须在 BUILTIN_TOOL_EFFECTS 或等价登记点注册 effect，否则功能验收第一步就撞墙。控制面工具的正确姿势是登记专用 control/read 类 effect 并在描述中说明"实际副作用由被执行方自己的工具调用独立审批承担"。
+- **pi 内核工具默认并行执行**：`toolExecution` 默认 `"parallel"`（agent.js），同一 assistant 消息内的多个工具调用经 executeToolCallsParallel 并发执行。任何"同一消息内工具串行"的论证前提都不成立；并发上限、排队语义、进度节流的设计必须按并行建模。前台阻塞型工具不能走 FIFO 排队——调用方（父 agent loop）在等工具结果，排队即死等，要么独立计数上限、要么超限直接返回错误。
+- **activeSessions 空闲淘汰池会 dispose 一切入池的非 busy 非 pinned 会话**（MAX_IDLE_ACTIVE_SESSIONS=4，evictIdleSessions 直接 entry.session.dispose()）：长生命周期但常态 idle 的会话（等待 resume 的子会话、后台任务会话）入池即成为首选淘汰对象，其上层承诺的 retention 窗口形同虚设。此类会话必须显式淘汰豁免或独立生命周期管理；且 dispose 前必须先 emit 会话的 session_shutdown（dispose 后 extension runner 失效，压缩等扩展失去收尾机会），顺序不可颠倒。
+- **pi header.parentSession 已被 fork 血统占用**：listSessions 把 header.parentSession 解析为 fork（isFork 会话在 HistoryDrawer 合法可见）。新的会话分类（子会话、内部会话）不能复用该字段做标记，否则过滤逻辑与 fork 必然互伤；正确先例是 `appendCustomEntry` 写非上下文自定义条目（FORK_ORIGIN_CUSTOM_TYPE 同款），列表过滤按自定义标记。
 
 ### 终端 PTY 与 ConPTY
 - **xterm.js 吞 ctrl 键冒泡——window 级快捷键必须挂捕获阶段（2026-12-01 终端槽位接入实证）**：xterm 的 keydown 处理会 stopPropagation ctrl 组合键，window/document 冒泡监听永远收不到 Ctrl+T/W；正确姿势是 window.addEventListener(keydown, fn, true) 捕获阶段拦截，命中后 preventDefault + stopPropagation 双重消费，否则控制字符会泄漏进 shell。CDP 真实键盘验收用 Input.dispatchKeyEvent（modifiers: 2=Ctrl）；合成 KeyboardEvent 的 target 是只读属性无法伪造，xterm 吞键场景必须用真实输入链路验收。
