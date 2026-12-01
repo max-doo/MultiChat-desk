@@ -86,7 +86,8 @@ export interface WorkbenchDataTableProps {
   resetKey?: string | number
   /**
    * 编辑模式（xlsx 编辑表面）：双击/F2 进入单元格编辑态，Enter/失焦提交、Esc 取消、
-   * Tab 提交并右移到下一个可编辑格。锁定格（公式/错误值/保护/合并覆盖）拒绝进入编辑态。
+   * Tab 提交并右移到下一个可编辑格；选中后直接键入字符进入覆盖编辑（Excel 语义）。
+   * 锁定格（公式/错误值/保护/合并覆盖）拒绝进入编辑态。
    * 未传时表格保持纯只读预览（CSV 等消费方零行为变化）。
    */
   editing?: {
@@ -130,6 +131,8 @@ export interface WorkbenchDataTableProps {
   }
   /** 选区合并态变化上报（xlsx 工具栏置灰依据；null = 选区清空）。浅比较由消费方负责 */
   onSelectionInfoChange?: (info: GridSelectionInfo | null) => void
+  /** 面板焦点态：多 xlsx/网格面板并存时键盘通道闸口，缺省 true */
+  isActive?: boolean
 }
 
 function editingCellKey(r: number, c: number): string {
@@ -183,6 +186,16 @@ function cellInlineStyleOf(
 interface SelState {
   anchor: CellPoint
   focus: CellPoint
+}
+
+/** 单元格编辑态：overwrite=false（双击/F2）初始值为类型化原始值并全选；
+ *  overwrite=true（直接键入，Excel 覆盖语义）初始值替换为键入的首字符（seed），
+ *  光标落末尾；IME 首键为 'Process' 无 seed——输入框同步聚焦后组合事件直接落入编辑器。 */
+interface EditingCellState {
+  r: number
+  c: number
+  overwrite: boolean
+  seed: string
 }
 
 /** Excel 列字母：0→A, 25→Z, 26→AA */
@@ -308,9 +321,12 @@ async function writeClipboardText(text: string): Promise<void> {
  */
 const WorkbenchDataTable = forwardRef<WorkbenchDataTableHandle | null, WorkbenchDataTableProps>(
 function WorkbenchDataTable(props, ref): JSX.Element {
-  const { rows, colCount, merges, resetKey, editing, onSelectionInfoChange } = props
+  const { rows, colCount, merges, resetKey, editing, onSelectionInfoChange, isActive = true } = props
   const contentRef = useRef<HTMLDivElement | null>(null)
   const scrollElRef = useRef<HTMLElement | null>(null)
+  // 面板焦点闸口镜像：键盘 effect 注册期不变、闸口随 props 翻转而要求同步读取
+  const isActiveRef = useRef(isActive)
+  isActiveRef.current = isActive
 
   const [sel, setSel] = useState<SelState | null>(null)
   // 高频路径（rAF 拖动帧、captureOverride）必须同步读最新选区，不走异步 state
@@ -320,9 +336,9 @@ function WorkbenchDataTable(props, ref): JSX.Element {
     setSel(next)
   }, [])
 
-  // ---- 编辑态：同一时刻只有一个单元格在编辑；初始值取类型化原始值（raw） ----
-  const [editingCell, setEditingCell] = useState<{ r: number; c: number } | null>(null)
-  const editingCellRef = useRef<{ r: number; c: number } | null>(null)
+  // ---- 编辑态：同一时刻只有一个单元格在编辑 ----
+  const [editingCell, setEditingCell] = useState<EditingCellState | null>(null)
+  const editingCellRef = useRef<EditingCellState | null>(null)
   editingCellRef.current = editingCell
   // rows 高频读取用 ref，编辑提交回调不因 rows 引用变化而失效
   const rowsRef = useRef(rows)
@@ -364,12 +380,18 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   )
 
   const startEditing = useCallback(
-    (r: number, c: number) => {
+    (r: number, c: number, opts?: { overwrite?: boolean; seed?: string }) => {
       if (!editing) return
       if (isCellLocked(r, c)) return
       applySelection({ anchor: { r, c }, focus: { r, c } })
-      editingCellRef.current = { r, c }
-      setEditingCell({ r, c })
+      const next: EditingCellState = {
+        r,
+        c,
+        overwrite: opts?.overwrite === true,
+        seed: opts?.seed ?? ''
+      }
+      editingCellRef.current = next
+      setEditingCell(next)
     },
     [editing, isCellLocked, applySelection]
   )
@@ -1153,6 +1175,8 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   // 键盘通道：Ctrl+C 复制选区 TSV；编辑模式下追加 Ctrl+V 粘贴 / Delete 清空。
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
+      // 焦点闸口：多 xlsx/网格面板并存时，非焦点面板的 document 级监听不得响应按键
+      if (!isActiveRef.current) return
       // Escape 清空选区高亮：hook 同键收起气泡/菜单，两层状态必须同步，
       // 否则气泡消失后高亮残留，视觉与动作语义脱节
       if (event.key === 'Escape' && selRef.current) {
@@ -1184,6 +1208,27 @@ function WorkbenchDataTable(props, ref): JSX.Element {
         startEditingRef.current(state.anchor.r, state.anchor.c)
         return
       }
+      // 直接键入进入覆盖编辑（Excel 语义）：可打印字符 preventDefault 后以 seed 进
+      // 编辑态（交给浏览器默认插入在聚焦时序上不可靠，重字符/丢首字符都发生过）。
+      // 'Process'（IME 组合首键）不 preventDefault——输入法会话要原生地延续进编辑器；
+      // 编辑态聚焦发生在 keydown 处理内，组合事件会落到刚聚焦的输入框。
+      // Alt 组合全放行（系统菜单/快捷键语义），AltGr 变体是边缘取舍。
+      if (editing && !inField && !editingCellRef.current && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const printable = event.key.length === 1
+        const imeStart = event.key === 'Process'
+        if (printable || imeStart) {
+          const state = selRef.current
+          if (!state) return
+          const { r, c } = state.anchor
+          if (isCellLocked(r, c)) return
+          // 按键焦点落在按钮/菜单等交互元素上时不劫持（工具栏操作后焦点残留在按钮上）
+          const interactive = target?.closest?.('button, a[href], select, [role="button"], [role="menu"], [contenteditable="true"]')
+          if (interactive) return
+          if (printable) event.preventDefault()
+          startEditingRef.current(r, c, { overwrite: true, seed: printable ? event.key : '' })
+          return
+        }
+      }
       if (!(event.ctrlKey || event.metaKey)) return
       const key = event.key.toLowerCase()
       // Ctrl+V：编辑模式下拦截走批量写入；剪贴板为空/无文本时静默（网格本不可输入）
@@ -1203,7 +1248,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [applySelection, editing])
+  }, [applySelection, editing, isCellLocked])
 
   // resetKey 变化（切 sheet）时编辑态一并取消
   useEffect(() => {
@@ -1470,9 +1515,18 @@ function WorkbenchDataTable(props, ref): JSX.Element {
         <div data-cell-editor="true" className="absolute inset-0 z-20">
           <input
             autoFocus
-            defaultValue={editInitialValue(r, c)}
+            defaultValue={editingCell.overwrite ? editingCell.seed : editInitialValue(r, c)}
             className="w-full h-full px-1.5 py-0.5 text-body bg-white dark:bg-gray-900 outline-none border-2 border-[#107c41] box-border"
-            onFocus={(event) => event.target.select()}
+            onFocus={(event) => {
+              // 覆盖模式（直接键入）：首字符已在 seed，光标落末尾继续输入；
+              // 编辑模式（双击/F2）：全选原始值，输入任意字符即整体替换
+              if (editingCell.overwrite) {
+                const len = event.target.value.length
+                event.target.setSelectionRange(len, len)
+              } else {
+                event.target.select()
+              }
+            }}
             onKeyDown={(event) => {
               event.stopPropagation()
               if (event.key === 'Enter') {

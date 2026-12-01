@@ -1002,6 +1002,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
             merges={sheetData.merges}
             resetKey={`${activeSheet}:${gridResetSerial}`}
             onSelectionInfoChange={handleSelectionInfoChange}
+            isActive={props.isActive}
             editing={
               editEnabled
                 ? {

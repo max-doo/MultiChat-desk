@@ -72,7 +72,7 @@ const LARGE_FILE_HIGHLIGHT_BYTES = 1024 * 1024
  * CSV/TSV 表格视图：解析只在文本真正变化时重跑（useMemo 按引用），
  * 网格化与渲染全部复用 WorkbenchDataTable（与 xlsx 预览同源的两档渲染与划词链路）。
  */
-function CsvTableView(): JSX.Element {
+function CsvTableView({ isActive = true }: { isActive?: boolean }): JSX.Element {
   const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
   const grid = useMemo(() => parseCsvText(activeFileContent ?? ''), [activeFileContent])
   if (grid.rows.length === 0) {
@@ -84,7 +84,7 @@ function CsvTableView(): JSX.Element {
   }
   return (
     <div className="flex-1 h-full relative overflow-hidden">
-      <WorkbenchDataTable rows={grid.rows} colCount={grid.colCount} />
+      <WorkbenchDataTable rows={grid.rows} colCount={grid.colCount} isActive={isActive} />
     </div>
   )
 }
@@ -1419,7 +1419,7 @@ export default function WorkbenchCodePreview({
         ) : isCsvFile && viewMode === 'table' ? (
           /* CSV 表格预览：activeFileContent 已是 debounce 同步后的最新文本；
              切换瞬间 handleModeClick 先 flush 掉 pending 同步，网格即用户当下编辑态 */
-          <CsvTableView key={activeFilePath || 'csv'} />
+          <CsvTableView key={activeFilePath || 'csv'} isActive={isActive} />
         ) : activeFileOversized ? (
           <PreviewFallbackState
             theme="dark"
