@@ -2,6 +2,36 @@
 
 ## 2026-12-01
 
+### 12:37 | Codex
+
+- done: 补充两笔提交：xlsx 键入覆盖编辑+面板焦点闸口（feat(xlsx)）与 diff-review 两个可复用文件级验证脚本入版本库（test(diff-review)）
+
+### 12:35 | Codex
+
+- done: 按功能模块分组提交 5 笔（模式更名/顶部胶囊微交互/思维导图早退态头部/网页标签融合对齐/终端图标 zinc 改色）+ 文档批次；清理 diff-review 验收临时产物：删除 .tmp-dr-accept(或-orig) 测试 vault、scripts/dev-checks 下 70 余个一次性 dr-* 探针/调试/验收脚本（含 dr-cdp-lib）、append-knowledge.cjs、merge-session-log-conflict.cjs、11.8MB 截图产出目录 dev-checks/out、scripts/_tmp_build esbuild 产物目录
+- removed:
+  - `.tmp-dr-accept/;.tmp-dr-accept-orig/;scripts/dev-checks/dr-*.mjs;scripts/dev-checks/append-knowledge.cjs;scripts/dev-checks/merge-session-log-conflict.cjs;scripts/dev-checks/out/;scripts/_tmp_build/`
+- unresolved: kbsidebar/excel.trash/word/tiptap 四个已废弃 worktree 残留各 4 个 pnpm 硬链接二进制（各 22.7MB），因 browseruse/main dev 实例运行中共享 inode 锁死无法删除，需全部 dev 实例关闭后执行 scripts/cleanup-worktree-residue.cmd（该脚本未含 kbsidebar 路径，届时可手动 rmdir）
+
+### 12:24 | Codex
+
+- done: 终端图标进一步调深：浅色图标改为 zinc-900，深色模式改为 zinc-50，底色保持 zinc-200/80 与 dark zinc-500/20
+- modified:
+  - `src/renderer/src/components/workbench/KbSidebarSlotChrome.tsx`
+
+### 12:19 | Codex
+
+- done: 修复浏览器标签条加号与标签不对齐：标签条容器 items-center 改 items-end，按钮与标签共享底边线（标签融合需底部对齐，按钮居中导致中心线错位）
+- modified:
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+
+### 12:18 | Codex
+
+- done: 将知识库侧栏终端类型图标由 emerald 绿色改为 zinc 石墨灰，与思维导图 teal 绿色区分，并统一自由工作台终端图标色系
+- lesson(promoted): 语义相近的彩色类型图标应在同一套配色里拉开色相；终端采用 zinc 石墨灰既匹配暗色终端 chrome，也与思维导图 teal 明确区分
+- modified:
+  - `src/renderer/src/components/workbench/KbSidebarSlotChrome.tsx`
+
 ### 12:16 | Codex
 
 - done: 自由组合模式顶部胶囊按钮微交互：预设箭头随菜单开合旋转 180 度、按压缩放、打开态背景保持、浮层动画起点对齐按钮

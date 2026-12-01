@@ -374,6 +374,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 ### 工作台 UI 与图标
 
+- **语义相近的彩色类型图标必须拉开色相**：知识库侧栏的类型徽章靠底色和图标色快速区分上下文，思维导图用 teal 时，终端不应再沿用 emerald，否则两个绿色在列表里容易被读成同一组。终端适合采用 `zinc` 石墨灰：既匹配终端面板自身的暗色 chrome，也与自由工作台已有的终端图标色系一致；同类徽章换色时要同时核对浅色、dark 变体和所有菜单入口是否共用同一份 `iconClass`。
+
 - **overlay 热区会被 hidden-by-opacity 的浮动控件静默撑大**：flex 容器内一个 `opacity-0`（而非 `hidden`/`absolute` 脱离）的子元素仍参与布局宽度计算，会把它撑出来的宽度一并计入父级 `pointer-events: auto` 的悬停/点击热区——WorkbenchTocRail 的「全折/全展」胶囊槽位曾因此把大纲 aside 热区从横线列宽约 50px 撑到约 140px，鼠标掠过编辑器左缘空白即误触发展开。修法是给槽位 `w-0 overflow-visible`，让胶囊只随 hover 原位浮现、不参与父级宽度。配套必坑：`w-0` 槽位中溢出显示的子元素必须显式 `shrink-0 whitespace-nowrap`，否则 flex 压缩把子元素压到最小内容宽度——CJK 文本默认可按字符断行，min-content 塌缩成单字宽，「全折」会竖排叠字。排查「悬停/点击误触发、点穿不到编辑器」类问题时，第一步先核对热区实际几何（DevTools 量 aside 盒宽）与每个不可见子元素的布局贡献，不要先怀疑事件冒泡。
 
 - **多宿主共享 composer/工具条类组件的抽取层次**：宿主状态机形状差异大（legacy 会话面板候选裁决、free 面板来源选择、文件标签页按 id 寻址）时不要强行合并状态机——共享组件只做 UI shell + 扩展点注入（受控值、回调、middleSlot/footerSlot 插槽、受控 collapsed、textareaRef 透传），宿主保留各自状态机。真正可共享下沉的是与宿主无关的通用行为（平台登录态查询、下拉项渲染），导出 hook/纯函数（如 useMindmapPlatformAuth/renderMindmapPlatformOption）供空态表单等旁支复用。删除「看似只属于被替换代码」的 helper 前必须检索全部使用点：legacy 空态生成表单与 pill composer 曾共用同一 renderModelOption，按 composer 区块删除会连带打断空态表单。
