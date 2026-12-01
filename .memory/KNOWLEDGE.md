@@ -785,6 +785,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **依赖数组 effect 的首次挂载陷阱**（kb-sidebar D1 P0 实证）：useEffect(() => cleanup(), [x]) 在组件每次挂载（含首次）都执行——意图为「x 变化时才清理」的语义必须用 ref 比较真实变化（prevRef.current === x 则 return），否则「写入状态 → 触发路由 → 目标组件首次挂载」的主流用户路径会在同一秒内把刚写入的状态清掉。这类缺陷的对照实验特征：组件已可见时一切正常，首次创建时 100% 丢失，边界精确锁定为挂载时序。
 
+- **pnpm 硬链接导致跨 worktree 共享 node_modules inode，废弃 worktree 清理受阻**（kb-sidebar worktree 清理实证）：pnpm 全局 store 硬链接意味着同一包文件在所有 worktree 是同一 inode——任一 dev 实例运行中（esbuild.exe 子进程、Electron 内存映射 rollup/monio .node），其他已废弃 worktree 的同名二进制全部 `Access is denied` 无法删除，与文件是否只读无关（attrib/del /f 均无效）。Windows 打开未带 FILE_SHARE_DELETE 的文件会锁死其全部硬链接。清理 worktree 的顺序应为：先停掉所有 dev 实例（含其他 worktree 的）→ `git worktree remove` → 删目录；若必须保留实例运行，接受残留（仅剩锁死的少量二进制），待实例全部关闭后再 `rmdir /s /q` 收尾，`git worktree prune` 只清注册不管文件。
+
 ### 历史架构与版本限定
 
 仅在追溯旧架构、旧版本或用户授权的隔离开发时读取。本项目当前使用 Electron 42 与 Webview；本节不授权迁移架构、修改分支或照搬旧兼容补丁。

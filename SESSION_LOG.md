@@ -2,6 +2,38 @@
 
 ## 2026-12-01
 
+### 12:16 | Codex
+
+- done: 自由组合模式顶部胶囊按钮微交互：预设箭头随菜单开合旋转 180 度、按压缩放、打开态背景保持、浮层动画起点对齐按钮
+- modified:
+  - `src/renderer/src/components/free/FreeTopPill.tsx`
+
+### 12:15 | Codex
+
+- done: 修复思维导图侧栏在格式不支持/未开文档/载入中状态下头部缺失导致无法切换面板类型的 bug
+- context: 文档工作台侧边栏 mindmap 槽位：早退态直接返回纯文本，注入的徽章与分栏/关闭按钮未渲染
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchMindmapPanel.tsx`
+
+### 12:15 | Codex
+
+- done: 清理 kb-sidebar-slots 收尾：删除已合并分支 feat/kb-sidebar-slots，移除 worktree 注册及目录（残留 4 个被运行中 dev 实例经 pnpm 硬链接锁死的二进制，约 22.7MB，待实例关闭后可删）
+- context: main 分支 kb 侧边栏槽位化+终端接入全部完成后的环境清理
+- removed:
+  - `D:/Project/MultiChat-desk-kbsidebar worktree（git 注册+大部分文件）、feat/kb-sidebar-slots 分支`
+- lesson(promoted): pnpm 硬链接导致多 worktree 共享 node_modules inode：任一 dev 实例运行中，其他已废弃 worktree 的同名二进制无法删除；清理 worktree 前先停掉所有 dev 实例
+- unresolved: kbsidebar worktree 残留 4 个锁死二进制（esbuild x2、rollup/monio .node），因 pnpm 硬链接共享 inode 被 browseruse/main dev 实例进程锁定，需全部 dev 实例关闭后手动 rmdir
+
+### 12:05 | Antigravity
+
+- done: 将 workbench 模式由「知识库」更名为「文档工作台」，并在自由组合中以「Agent 工作站」（左 Agent 45% + 右上文件/右下浏览器 55%）替换「写作 + 咨询」，将「调研 + 导图」更名为「调研工作台」
+- decision: 保留底层默认知识库（Vault）资产术语，仅将顶层交互模式命名为文档工作台；将 Agent 面板置于左侧以对齐主流 Agent 工作台左驱动右预览交互动线
+- modified:
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/components/CliAgentHint.tsx`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+
 ### 11:58 | Codex
 
 - done: 知识库分栏 picker 改为垂直列表形式：复用自由面板更换类型菜单的视觉语言（图标 chip 20px+文字行+py-1.5 行距+text-[12.5px]），取代原 2x2 图标网格；CDP 实测 5 行垂直排列含终端类型
