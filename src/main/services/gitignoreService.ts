@@ -80,6 +80,7 @@ const APP_STATE_PATTERNS = [
   '.multideck/annotations/',
   '.multideck/diff-review/',
   '.multideck/frontmatter-backup/',
+  '.multideck/office-backup/',
   '.multideck/image/',
   '.multideck/task-results/',
   '.multideck/cache/',
