@@ -756,6 +756,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **接管（takeover）类 UI 的释放语义必须双进程闭环（browser-use overlay-released 实证）**：渲染层隐藏遮罩只是表演层释放；若 main 侧控制会话状态不结束，主进程级副作用（键盘封锁判定）仍在生效——用户鼠标已自由、键盘仍被吞，接管不完整。释放路径必须回报 main 结束会话窗口（Esc/按钮 → `browseruse:overlay-released` invoke → 清除会话心跳并广播 active:false），Agent 的下一个动作自然开启新会话、演出恢复，与渲染层「下一批 active:true 重新点亮遮罩」语义对称。
 
 - **验收 harness 判分要区分设计内自愈错误、环境噪声与真失败（accept-realweb 实证）**：模型猜错 wcId 但错误消息含正确提示、同场景后续调用成功，属设计内可恢复路径，不计 hard fail；`web_fetch`/`read` 等通用工具的失败（目标站 429 限流）是外部环境噪声，browser-use 特性判分应只看`browser_*` 工具。不分层会把全绿证据误报成 FAIL 噪声淹没真信号。
+- **esbuild bundle 验收 harness 的模块单例陷阱（conseq harness 实证）**：`registerBrowserPermissionHooks` 这类模块级单例，service 与 engine 若分开打成两个 bundle，各自产生一份模块实例——hook 注册在 A 实例、读取在 B 实例，链静默断裂且无任何报错。解法：写一个 entry shim（`conseq-entry.ts`）在**同一模块图**中同时导出两侧类，esbuild 只打一个 bundle。推广：凡验收 harness 要测跨模块单例协作（注册表/事件总线/hook 链），被测双方必须进同一 bundle。
+
 ### 历史架构与版本限定
 
 仅在追溯旧架构、旧版本或用户授权的隔离开发时读取。本项目当前使用 Electron 42 与 Webview；本节不授权迁移架构、修改分支或照搬旧兼容补丁。
@@ -850,6 +852,10 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **WorkBuddy 计费接口（/billing/meter/*）与对话共用 OAuth token 和 endpoint**（企业 cloud-hosted 域名自动路由）：`get-user-resource-summary` 的 `CreditGroups` 按 `Kind=plan_base` 分桶，套餐基础与额外积分（bonus/addon/benefit）是**独立账户**——套餐耗尽额外继续服务，合并展示会在月初撑满卡片，必须拆行（套餐/额外/总）；周期重置不在 summary 要查 `get-user-resource-paid/free-packages` 明细（**必须显式传 PackageCodes 否则 10001**），付费账号取订阅包 CycleEndTime、免费账号订阅代码为空取 CapacityType 4 日切片包周期末（=下月回补时间）；时间串全是 UTC+8 无 zone 后缀（"2026-10-13 00:39:27"）必须显式 +08:00 解析。实证：国际版免费账号可能四类积分全零、无任何积分包，但 x0.00 定价模型（hy4flash-free）照常可用——空额度≠不可用，UI 需一行说明而非空卡片。企业账号 summary 无包走 `get-enterprise-user-usage` 兜底（个人账号调它固定 10001 属预期）。额度链路只读 auth.json 绝不触发 refresh（refresh token 单次使用）。另：electron-vite dev 杀掉 electron 后 vite/pnpm 会变孤儿且不自动重拉，重启要 electron/electron-vite/pnpm 三层清干净再 `pnpm run dev`；手动起 electron 必须经 electron-vite（否则缺 ELECTRON_RENDERER_URL 走 file:// 生产模式）。
 
 - **pin/挂载类资源生命周期必须做全出入口闭环审计**：渲染层 pin 语义（pinSessions）经 agentPinSession IPC 驱动主进程 pinnedSessions 集合，pinned 会话完全豁免 MAX_IDLE 空闲淘汰——凡把 currentSessionId 置空或切换的路径（newSession/delete/dispose/resume/create/fork/跨实例删除广播）都必须经过统一的 reconcilePinnedSessions 通道，漏任何一条就是 pinned 资源永久豁免淘汰的无界泄漏（每次泄漏一个完整 pi-agent 会话实体）。典型漏网路径：newSession 因「惰性创建会话+早退优化」的设计而被遗漏——它只清空 UI 状态不调 reconcile，用户点新建会话/切工作区后未立刻发消息，旧会话即永久钉住（2026-11-30 实证修复）。审计方法：grep 所有 currentSessionId 置空/赋值点逐一对照。
+- **browser-use 权限模型的粒度是三维度：域名×动作类型×动作语义（consequential 词表实证）**：域名维度解决审批疲劳（allow 记会话/always 记永久，敏感域名与普通域名同规则记忆）；动作语义维度解决真实风险——支付/发布/删除/授权/交易类决定性动作命中词表即逐次确认（ask），**豁免域名记忆与 bypass 模式**（bypass 只豁免常规操作，不可逆动作永远要用户点头）。两者互补不可替代：只对敏感域名强制逐次确认会把知乎/微博等日常站点变成骚扰源（审批疲劳让所有确认失效），而对发布/支付按钮的语义级确认才是用户真正需要看的审批。设计依据：OpenAI Operator 用第二模型做动作意图审查，静态词表是确定性等价物。词表不入 llmText 不计 token——序列化器另挂 meta.text（元素可见文本截断 40 字符，button 用 innerText、input 用 value/placeholder），检测面为 text+ariaLabel 拼接。配套交互：consequential 命中时审批卡不显示「总是允许」（逐次确认语义），且 browser_click 的 promptGuidelines 要求 Agent 点击不可逆动作前在可见回复中预告（词表兜底漏网之鱼）。
+
+- **中英混合词表匹配的精度差异（consequential 词表实证）**：中文按子串匹配即可（CJK 无词边界，「立即支付」命中「支付」）；英文短词必须 word boundary——`pay` 裸子串会误命中 `payment`/`PayPal`/`repay`（实测反例），`buy/sell/send` 裸词误报面更大，必须要求复合形态（buy now / place order / send message）。弱后果社交动作（关注/点赞/收藏/Like/Subscribe）**不入词表**——可撤销且危害低，拦了审批疲劳就回来。登录/搜索/翻页（登录/sign in/搜索/下一页）同样不拦。
+
 ### 本地 Agent 压缩时序（pi 内核契约）
 
 改动任何压缩触发、排队或与 run 生命周期交互的代码前必须核对本节内核事实（pi-coding-agent v1.6 fork，`dist/core/agent-session.js`）：

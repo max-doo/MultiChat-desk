@@ -2,6 +2,19 @@
 
 ## 2026-12-01
 
+### 12:28 | Codex
+
+- done: browser-use 权限审批机制重构：敏感域名纳入域名授权记忆（不再强制逐次确认）+ 决定性动作词表按动作语义拦截（支付/发布/删除/授权/交易，中英双语）豁免域名记忆与 bypass；bypass 模式非决定性操作零审批
+- context: 用户拍板两决策：①发布/支付类动作豁免域名记忆与 bypass 逐次确认 ②词表中英双语。调研依据：OpenAI Operator 用第二模型做动作意图审查，词表是确定性等价物
+- added:
+  - `src/main/services/browserUse/consequentialActions.ts scripts/spike-browser-use/consequential-verify.mjs scripts/spike-browser-use/lib/conseq-harness-main.cjs scripts/spike-browser-use/lib/conseq-entry.ts scripts/spike-browser-use/probe-approval-memory.mjs scripts/spike-browser-use/probe-zhihu-text.mjs`
+- modified:
+  - `src/main/services/browserUse/domainGrants.ts src/main/services/browserUse/BrowserUseService.ts src/main/services/browserUse/domSerializer.ts src/main/services/browserUse/serializerTypes.ts src/main/services/browserUse/browserUseTools.ts src/main/services/PermissionEngine.ts src/main/services/approvalNarrator.ts src/main/services/permissionPolicy.ts src/shared/types/agentRuntime.ts docs/agent/browser-use-impl-contract.md scripts/spike-browser-use/w2-verify.mjs`
+- lesson(promoted): 权限模型的粒度三维度：域名×动作类型×动作语义。域名维度解决审批疲劳（记忆），动作语义维度解决真实风险（词表豁免记忆与bypass逐次确认），两者互补不可替代——只对敏感域名强制逐次确认会把知乎/微博等日常站点变成骚扰源，而对发布/支付按钮的语义级确认才是用户真正需要看的审批
+- lesson(promoted): 词表匹配的中英精度差异：中文按子串匹配即可（CJK无词边界），英文短词必须 word boundary（payment 误命中 pay、PayPal 误命中 pay 是实测反例），buy/sell/send 裸词误报面太大必须要求复合形态（buy now/send message）；弱后果社交动作（关注/点赞/收藏）不入词表，否则审批疲劳让所有确认失效
+- lesson(promoted): esbuild bundle 验收 harness 的模块单例陷阱：registerBrowserPermissionHooks 这类模块级单例，service 与 engine 分开打包会产生两份模块实例导致 hook 链断裂——需要单一 entry shim 同图导出两侧类
+- unresolved: web_fetch 等附加工具在 auto 模式每次审批（无记忆机制）——属通用权限体系范畴，非 browser-use 本次范围
+
 ### 11:29 | Codex
 
 - done: browser-use 验收收尾：键盘泄漏修复（before-input-event 拦截+Escape 接管转发）、接管回报链路补全（browseruse:overlay-released 结束控制会话，修复接管后键盘仍被吞的语义缺陷）、敏感域名审批叙事修复（auto 模式不再丢失敏感性）、wcId 工具描述与自愈错误提示；真实网页 9 场景全量回归 37/37 通过（devin/swe-2-1），Escape 接管探针全链路 PASS
