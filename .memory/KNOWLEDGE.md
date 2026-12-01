@@ -634,6 +634,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 
 ### 构建、打包与验证
+- **CDP 验收探针的三条实测规则（2026-12-01 知识库侧边栏验收沉淀）**：① 选按钮必须过滤 getBoundingClientRect().width > 0，否则误中 LRU 缓存的隐藏实例拿到 rect=0 的假锚点；② 合成 lement.click() / ody.click() 不能关闭 CustomDropdown 弹层——捕获监听器只认 pointerdown/mousedown，且 overlay 与被点元素不在同一 React 冒泡链上；关闭弹层须 document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))；残留弹层会导致后续探针点击变成 toggle-close，出现菜单不开的假阴性；③ 向 zustand store 直接注入非法枚举值（如错误的 slot 类型字符串）会让 meta 查找崩溃白屏——持久化迁移层已过滤非法值所以只影响内存态，但验收脚本必须用合法类型值。
+
 - **品牌更名类任务的标识符三层处置法**：① 冻结层——appId（卸载键 UUID v5 派生/升级检测/bundleId/AppUserModelID）、持久化数据内部的 custom type 与 store key、用户磁盘上的数据目录名（如 .multichat），改名即断链，永不动；② 同步切换层——命名管道、环境变量、内部 MIME/highlight 名，同包原子生效无跨版本兼容问题，可改但全链必须逐字配对；③ 自由层——用户可见文案、productName、exe/安装包文件名，随意改（OTA 若只比 release tag 版本号则与包名完全无关）。迁移逻辑（userData/vault 目录搬迁）用 esbuild bundle + electron 打桩（onResolve 拦截 + live getter）可在纯 node 做全行为级验收，比装机实测先抓逻辑 bug；JSON 配置路径重写要注意转义形态独立性——C:\U 永不是 C:\\U 子串，不能用原始形态做转义替换的外层守卫。
 
 - **更名数据迁移的三条生产事故教训（2026-11-30 实证）**：① **打包版 Electron 的 userData 路径由 Chromium 经 SHGetKnownFolderPath 解析，APPDATA 环境变量重定向对它无效**；但主进程 Node 侧 `process.env.APPDATA` 读取的仍是被重定向的值——迁移模块若用 env 定位 legacy 目录而 Chromium 用真实 Roaming，两侧路径分裂，沙箱测试会静默污染真实生产目录（已发生：fixture 拷进真实 userData 并覆盖生产 config）。沙箱化测试打包版必须用 `--user-data-dir` + 真实子目录结构，且意识到 `app.getPath('documents')` 等 OS 目录不受其影响（vault 迁移会在沙箱里动真实文档目录）。② **迁移自愈/填充绝不能覆盖目标已有文件（fill-only）**：目标里同路径文件要么是自己拷全的、要么是运行态更新的，"大小不一致就以旧数据为准覆盖"会把用户现状回退成迁移时点快照（生产 config 被覆盖事故根因）；配合 `.migtmp`+rename 原子写入使"存在即完整"成立，大小不一致必然意味运行态修改。墓碑 `.migration-done` 一次性语义防止填充流程与用户主动删除行为（config-reset）反复对抗。③ **GB 级目录递归删除必须用异步 `fs/promises.rm`，rmSync 会冻结主进程连同全部 UI**。
@@ -742,6 +744,14 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **contextBridge 暴露的 window.api 对象不可扩展属性**：preload 经 contextBridge.exposeInMainWorld 暴露的对象在渲染层是隔离世界的冻结代理，monkey-patch 方法或挂 spy 属性静默失败/报错——CDP 验收不能走 api 拦截路线。验证主进程侧状态（如 pin 集合）的正道是用业务 IPC 自带的观察字段做端到端断言（agentResumeSession 响应含 pinned 位），配合 dev-only store 钩子（__getAgentSessionStore 等）驱动渲染层真实状态机。另注意 vite dev 裸 import() 拿到幻影模块副本（agentSessionStore 传递依赖 workbenchStore，幻影副本初始化即崩），store 行为验证一律走应用真实加载路径暴露的钩子。
   补充（竞态守卫验证实证）：monkey-patch 是**静默失败**——赋值不抛错但 `installed=false`（writable:false/configurable:false，非严格模式吞下 TypeError），验证脚本必须回读确认安装成功再跑，否则整个攻击面从未生效、测试在测不存在的东西。且本地无法用大文件构造慢 IPC 竞态窗口：300MB 文本 readFile 仅 45ms 落定（Electron IPC 传输极快），而 oversized(>2MB) 文件本就不载正文（content 为空）、saveActiveFile 对 oversized 直接拒写——openFile 竞态守卫（工作区在途切换丢弃读结果）在现实中由网络盘/慢盘/标注落盘耗时触发，本地只能逻辑验证+全场景回归，行为实证需慢盘环境。
+- **共享 dev 数据目录跨基线前向不兼容会白屏，先查类型表缺失而非怀疑本次改动**（kb-sidebar 验收实证）：main 分支新增的 free pane 类型（terminal）数据写进共享 config-dev.json 的 freeWorkbenchLive.panes 后，旧基线渲染层 treeMinWidth 因 FREE_PANE_MIN_SIZE 查表 undefined 整个 React 树崩溃；sanitizeLayout 只校验 paneId 存在性不校验类型合法性，拦不住。排查顺序：读 config-dev.json 的 freeWorkbenchLive.panes 类型值对照本基线 FreePaneType 枚举，确认是前向兼容问题后用 MULTIDECK_INSTANCE 隔离实例验收，绝不清用户共享数据。
+
+- **CDP 验收持久化迁移必须区分活态与持久态，且收起保活 ≠ display:none**（kb-sidebar 迁移验收实证）：zustand 迁移逻辑只在 initWorkbench 执行一次，新键快照靠用户交互动作触发落盘——重载后立刻 storeGet 读到 null 是设计语义不是 bug，断言要分两层：活态走 __workbenchStore.getState() 验证迁移正确性，持久态需先模拟一次交互（toggleSidebar 双连）再读。另：侧边栏/面板收起若为「零宽容器保活」实现，槽位 DOM 因内容溢出仍可报非零 getBoundingClientRect，可见性探针必须沿父链检查任一级 clientWidth===0 的裁剪祖先，不能只查 display 或自身几何。
+
+- **注入式 hook 与同层 Provider 的结构性盲区**（kb-sidebar LRU 审核实证）：React context 只向下传播——hook 在提供 Provider 的组件函数体内调用时永远解析到 fallback（createContext 默认值/缺省实现），注入值不可达。依赖注入型 hook（本项目的 WebTabStoreBinding 模式）必须支持显式参数覆盖（bindingOverride），宿主在 Provider 外消费时显式传入。此类失效零报错零异常（fallback 往往也是合法实现只是查不到数据），审核必须实证链路终点行为（驱逐/休眠/写盘真实发生），不能只看挂载无崩溃。
+
+- **依赖数组 effect 的首次挂载陷阱**（kb-sidebar D1 P0 实证）：useEffect(() => cleanup(), [x]) 在组件每次挂载（含首次）都执行——意图为「x 变化时才清理」的语义必须用 ref 比较真实变化（prevRef.current === x 则 return），否则「写入状态 → 触发路由 → 目标组件首次挂载」的主流用户路径会在同一秒内把刚写入的状态清掉。这类缺陷的对照实验特征：组件已可见时一切正常，首次创建时 100% 丢失，边界精确锁定为挂载时序。
+
 ### 历史架构与版本限定
 
 仅在追溯旧架构、旧版本或用户授权的隔离开发时读取。本项目当前使用 Electron 42 与 Webview；本节不授权迁移架构、修改分支或照搬旧兼容补丁。
