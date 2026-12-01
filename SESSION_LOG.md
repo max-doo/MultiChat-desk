@@ -1,7 +1,138 @@
 # Session Log
 
-
 ## 2026-12-01
+
+### 10:59 | Codex
+
+- done: 按功能模块拆分提交当日全部改动（9 个提交）：终端面板/.multichat→.multideck 更名/diff review/浏览器修复/起始页样式/历史抽屉合并/气泡精简/原型/AGENTS.md/会话簿记；过程产物（.tmp-dr-accept、dr-*.mjs 探针套件、cleanup-worktree-residue.cmd、merge-session-log-conflict.cjs 等 73 个未跟踪文件）按要求不提交；hunk 级拆分用 scratch/commit-split/stage-hunks.cjs 按 hunk 编号从工作区 diff 再生补丁暂存
+- decision: gitignoreService 与 agentFileChangeTracker 的 .multideck 改名 hunk 并入 diff-review 提交而非 amend 更名提交（diff-review sidecar 存储本身在 .multideck/diff-review/，语义耦合可接受，避免重写已落地提交）
+- lesson: 按 hunk 拆分大型脏工作区的稳妥路径：hunk 编号必须从当前工作区 diff 现数现用（部分暂存后位置即漂移），混合行用整文件归属主导流法处理，避免行级补丁编辑（上下文行无行号概念，patch 手工编辑极易损坏）
+
+### 10:37 | Codex
+
+- done: 历史抽屉重构：对话历史与总结历史合并为 Web AI 对话标签页，按类型标签区分（多模型/任务分发/双主辩论/自由工作台/工作台/总结）；Agent 会话更名 Agent 对话；移除随之失效的 initialTab 机制；搜索/分页/批量删除跨两类合并并在 UI 层路由回各自存储
+- modified:
+  - `src/renderer/src/components/HistoryDrawer.tsx`
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/store/appStore.ts`
+  - `docs/USER_GUIDE.md`
+- lesson(promoted): Virtuoso 列表在 HMR 热替换后可能不渲染行但计数正常，属陈旧状态；验收前整页 reload 一次再判定，勿据此误判为功能 bug。CDP 验收 UI 合并列表时可经 window.api.historyCreate/historyRemove 注入合成记录、验后即删
+
+### 10:27 | Codex
+
+- done: 终端 Agent 启动链路重构：删除「+」菜单中的「启动 Agent」快捷区（会静默落到用户主目录），Agent 启动入口收敛为工作区行的悬停二级菜单——悬停 MultiDeck Vault/布局工作区行时右侧级联浮层列出 Codex/Claude Code/Pi/Antigravity（含未安装 badge），点击即在该工作区 cwd 启动对应 Agent 标签；子菜单交互对齐 FreePaneContextMenu 更换类型子菜单（140ms 防抖、右缘溢出翻转左侧、portal + data-workspace-dropdown 豁免外部点击关闭）；工作区行加 chevron_right 可见性提示
+- context: 用户反馈：Agent 默认在用户文件夹启动不对，应先定位工作区再启动；有子菜单后菜单里的启动 Agent 区冗余删除
+- modified:
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+- lesson(promoted): 级联子菜单做 portal 到 body 时，父菜单基座的外部点击关闭豁免（closest data-workspace-dropdown）对子菜单同样有效——豁免标记用 closest 判定即可跨 portal 复用，无需额外协调；React 合成 onMouseEnter/Leave 经 mouseover/mouseout 委托实现，CDP 验收派发 MouseEvent mouseover bubbles:true 即可触发，不必用 Input 域真实鼠标移动
+
+### 10:15 | Codex
+
+- done: 终端面板改造为 Windows Terminal 风格暗色标签条：删除浅色独立 header，标签条常显即为顶栏（拖拽/右键/双击最大化均保留）；标签标题按业界惯例动态解析——显式 label > OSC 0/2 运行时标题（ConPTY 会转发控制台标题，实测 powershell.exe 路径标题确实上报）> 目录名 > shell 类型，控制台默认 exe 路径标题被过滤回退；hover tooltip 显示终端类型与启动位置；标签溢出参照文件面板标签栏收缩滚动+边缘淡出+全部标签计数下拉；选中标签与终端区域同色直抵条底融为一体；中键关闭、最后标签关闭即关面板；最大化/关闭按钮改暗色本地实现（canClose 契约替换 headerActions）
+- context: 用户需求：终端 UI 参照 Windows Terminal 简约暗色风格+动态标签标题+溢出下拉管理+选中融合
+- modified:
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+- lesson(promoted): ConPTY 会把控制台初始标题（shell exe 完整路径如 powershell.exe）作为 OSC 0/2 标题转发——xterm onTitleChange 能收到，但必须过滤裸 exe 路径形态的标题，否则标签标题被无信息量的路径覆盖；CDP 分次 evaluate 读 DOM 会因 React 重渲染拿到陈旧分离节点导致误判，测试脚本应在同一 evaluate 闭包内完成变更+断言
+
+### 10:00 | Codex
+
+- done: 浏览器面板保真度与内存修复：历史栈休眠残留 about:blank 自动跳过；activeWebviewTimes/governorHibernatedTabs/favicons/wcIdToTabRef 四类累积器随关闭清理；图片另存为 will-download 监听器加超时与 destroyed 自清；Ctrl+click 同源/外链统一新标签语义；webview plugins 属性修复 PDF 内嵌渲染（探针实证：不带属性全空白，带属性完整 Chromium PDF Viewer）
+- added:
+  - `scratch/pdf-probe/probe.js`
+- modified:
+  - `src/renderer/src/hooks/useWebviewLifecycle.ts`
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/services/webviewResourceGovernor.ts`
+  - `src/main/webviewManager.ts`
+- lesson(promoted): Electron webview tag 不暴露 navigationHistory 条目列表（仅 WebContents 有），渲染层修复历史污染只能靠 did-navigate 落定后链式跳过；PDF 在 webview 的渲染由 webview plugins 属性决定，宿主窗口 webPreferences.plugins 不是充分条件，实证以像素级截图为据（DOM 在 plugin document 上恒为空不可靠）
+
+### 09:52 | Codex
+
+- done: 整体移除自由布局选中文本气泡的引文头部块
+- context: 用户反馈选中内容本身一目了然，不需要菜单复述
+- modified:
+  - `src/renderer/src/components/free/FreeCompanionMenu.tsx`
+
+### 09:49 | Codex
+
+- done: 移除自由布局选中文本气泡头部的字数统计
+- context: 用户反馈选中文字旁的字数标识作用不大
+- modified:
+  - `src/renderer/src/components/free/FreeCompanionMenu.tsx`
+
+### 09:29 | Codex
+
+- done: 审计并重写 AGENTS.md：修正编辑器栈（Lexical→BlockNote/TipTap+CodeMirror）、补 vitest 三套配置与 vendor 类型检查盲区、补 vendor/genoffice 与 api/daemon/officeEdit/platform 结构、澄清导图服务分层、压缩可检索细节
+- modified:
+  - `AGENTS.md`
+- lesson(promoted): AGENTS.md 健康信号：编辑器/测试/BUG 级约束失真是高危（直接误导改动决策），路径枚举类细节失真危害低——压缩细节枚举、只留约束级事实可降低腐化速度
+
+### 09:25 | Codex
+
+- done: 按用户要求删除 tiptap-worktree-SESSION_LOG-backup.md（其中 2 条独有日志条目随之放弃：飞书式侧菜单验收条目与一条纯簿记条目，功能本体已合入 main 无损）
+- removed:
+  - `.memory/sessions/tiptap-worktree-SESSION_LOG-backup.md`
+
+### 09:01 | Codex
+
+- done: 终端面板多标签与工作区快速进入：tab=shell+cwd+label 持久化结构、非活动标签保活挂载、Ctrl+T/W 标签快捷键、+菜单三段式（Shell/Agent/工作区）、新标签继承当前标签 cwd 的组合链路（先进工作区再点 Agent 即在该工作区启动）、Agent 启动命令不持久化（重启后恢复为同位置普通 shell）
+- context: 验证期间发现强杀 dev 实例会丢失最后一次防抖写入的布局（终端面板标签结构在 electron-store live snapshot 中持久化，正常退出才落盘）
+- modified:
+  - `src/shared/types/freeWorkbench.ts;src/renderer/src/store/freeWorkbenchStore.ts;src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+- lesson(promoted): 多标签终端的正确保活模式是非活动标签 display:none 保活挂载（会话输出后台累积、切换零成本），绝不能按活动标签条件渲染（unmount 即杀 PTY）；CDP Input.dispatchKeyEvent 的修饰键必须用 modifiers 位掩码（Ctrl=2）而非 ctrlKey 布尔字段——布尔字段被静默忽略，事件以无修饰态到达页面
+
+### 08:57 | Codex
+
+- done: 移除三个已合并 worktree（excel/word/tiptap）：git 注册已全部解除，tiptap 独有的 2 条 SESSION_LOG 条目已备份到 .memory/sessions/tiptap-worktree-SESSION_LOG-backup.md；因 pnpm 全局硬链接机制，node_modules 内 esbuild.exe/rollup/monio 二进制与 browseruse/kbsidebar/主仓运行中 dev 会话共享 inode，跨链接删除被 Windows 拒绝，三目录各剩 4 个二进制残留（共约 40MB），已写 scripts/cleanup-worktree-residue.cmd 待 dev 会话关闭后一键清理
+- added:
+  - `.memory/sessions/tiptap-worktree-SESSION_LOG-backup.md`
+- modified:
+  - `scripts/cleanup-worktree-residue.cmd`
+- lesson(promoted): pnpm 硬链接=inode 共享：删 worktree 前必须先停掉所有同 store 的 dev/esbuild/electron 进程，否则 Windows 下二进制硬链接拒绝删除（rename 可以、delete 不行）；git worktree remove 遇到含 node_modules 的目录必报 Directory not empty，正确顺序是 worktree remove --force 解除注册后手动清目录
+- unresolved: 三个 worktree 残留目录（各 4 个二进制硬链接）待 dev 会话关闭后执行 scripts/cleanup-worktree-residue.cmd 清理；分支 codex/excel-editing/codex/word-editing/codex/tiptap-migration/codex/agent-sidebar 尚未删除，等用户确认
+
+### 08:42 | Codex
+
+- done: 终端面板 Agent 快捷启动扩展：新增 Pi 与 Antigravity(agy) 启动项，菜单打开时经 terminal:detect-commands IPC(where.exe 按 PATHEXT 探测)标注未安装；修复 TERM 后 Pi/agy TUI 均实测交互渲染正常
+- modified:
+  - `src/main/services/TerminalService.ts;src/main/ipcHandlers.ts;src/preload/index.ts;src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+- lesson(promoted): Windows CLI shim 形态决定 shell 兼容性：npm 安装的 ps1/cmd shim(pi.ps1/codex.ps1)在 CMD 下不可执行，原生 exe shim(claude.exe/agy.exe)全 shell 通用；命令可用性探测用 where.exe（按 PATHEXT 匹配，与 shell 解析语义一致），pty 服务应暴露探测 IPC 而不是让 UI 静态猜安装状态——respawn 后才发现命令不存在是最差 UX（会话已被杀掉）
+
+### 06:53 | Codex
+
+- done: 新增自由工作台终端面板类型：xterm.js + 既有 node-pty 基建接线，支持 shell 选择/重启与 Codex/Claude TUI 快捷启动；修复 TERM=dumb 阻断 TUI 的环境继承问题
+- context: dev 实例曾因 pnpm install 触发 vite 依赖缓存重优化产生 prosemirror Selection.jsonID 重复注册崩溃（缓存工件，干净重启后消失）；验收期间用户 dev 实例被重启两次
+- added:
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+- modified:
+  - `src/shared/types/freeWorkbench.ts;src/renderer/src/store/freeWorkbenchStore.ts;src/renderer/src/components/free/FreePaneHost.tsx;src/renderer/src/components/free/freePaneConstants.ts;src/renderer/src/components/free/FreePaneContextMenu.tsx;src/renderer/src/components/free/FreeTopPill.tsx;src/main/services/TerminalService.ts;package.json;pnpm-lock.yaml`
+- lesson(promoted): node-pty 直通 process.env 环境变量：宿主终端的 TERM=dumb 会让 Codex 等 TUI 判定为非交互终端拒绝运行，PTY 服务层必须强制 TERM=xterm-256color（渲染层固定是 xterm）；TERM/COLORTERM 允许显式注入覆盖。electron-vite dev 对 apply_patch 的 src/main 改动不会自动热重启主进程，需手动重启 dev 验证主进程修复。
+
+### 06:43 | Codex
+
+- done: 将 codex/excel-editing 合并进 main（merge 4f585aba）：先 stash 脏工作区（diff-review WIP），合并后 SESSION_LOG.md 冲突用脚本按时间交错归并（91 条），修复 .memory/sessions/2026-11-24.md 归档重复内容（整份粘贴两遍），再 stash apply 恢复全部 56 个修改文件 + 139 个未跟踪文件（git archive+tar 绕过 untracked 恢复冲突）
+- context: 用户要求将 Excel 编辑分支合进主分支并处理合并冲突
+- decision: SESSION_LOG 合并冲突统一按时间交错归并（同日按时间倒序、同日同刻 head 优先）；pnpm-lock 冲突不可信时直接以合并后 package.json 跑 pnpm install 再生；branch 归档文件整份重复是缺陷，合并时顺手去重取 (promoted) 标记更全的副本
+- added:
+  - `scripts/dev-checks/merge-session-log-conflict.cjs`
+- modified:
+  - `SESSION_LOG.md;.memory/sessions/2026-11-24.md;package.json;pnpm-lock.yaml`
+- lesson(promoted): git stash -u 在 Windows 有运行中 Electron 实例时可能 unlink 失败留下脏树，需 git checkout HEAD -- . 补齐还原；stash apply 恢复 untracked 会因既有文件冲突整体中止，此时用 git archive <stash^3> | tar 解包绕开；PowerShell 中 stash@{0} 的大括号会被吞必须改用 SHA
+
+### 06:31 | Codex
+
+- done: 工作区元数据目录 .multichat 全仓更名 .multideck（用户决策反转冻结层规则：1.3.1 无生产数据需兼容）+ Diff Review UI 缺陷修复与原型视觉还原双轨并行。更名线：src/main 12 文件+renderer/shared/scripts/docs 全链扫净，mindmaps/results 迁移源保留历史字面量，rebrand 文档加 SUPERSEDED 批注，gitignore 补 diff-review 条目。UI 线三轮返修：pill 动态定位（callback ref 绑定元素生命周期，实证 hook 实例级 effect 在 portal 条件渲染下永久失效）、hover 按钮锚定 .bn-block-content 染色层（实证 resolver 解析的 .bn-block 外层宽 54px）、modify 蓝边无底色/类型角标（同 hunk 仅首块）/pill 幽灵按钮+分隔线/词级去下划线/幽灵圆角与截断内移、delete 锚定块不再误打 modify 标识、跨块 hunk 联动强调改走 Decoration 通道（实证 classList 直写触发 PM MutationObserver 自激死循环每 17ms 销毁重建）。端到端验收：几何量化 8/11→修正后全过、交互回归 8/8、跨块强调 6/7（唯一失败项复核为探针轨迹问题非缺陷）、真实 Agent 9/10（记录在 .multideck 正确出生）、源码降级 pill 2/2、vitest 1163 全绿
+- decision: 冻结层规则适用前提是有真实生产数据：功能上线前/无数据窗口期的目录名仍属可变层，.multichat 更名 .multideck 不做兼容；行区间级强调降级不做（单块多 hunk 极少见，投入产出不匹配）；delete hunk 不向锚定邻居块投射块级标识（信息失实修正）
+- added:
+  - `src/renderer/src/components/workbench/markdown/diff/useDiffPillAnchorTop.ts scripts/dev-checks/dr-visual-audit.mjs scripts/dev-checks/dr-verify-round2.mjs scripts/dev-checks/dr-verify-round3.mjs scripts/dev-checks/dr-verify-interactions.mjs scripts/dev-checks/dr-verify-real-agent.mjs scripts/dev-checks/dr-probe-pill.mjs scripts/dev-checks/dr-probe-pill-timing.mjs scripts/dev-checks/dr-probe-pill-resize.mjs scripts/dev-checks/dr-probe-stray.mjs scripts/dev-checks/dr-probe-ghosttest.mjs scripts/dev-checks/dr-probe-newfile.mjs scripts/dev-checks/dr-probe-emphasis.mjs scripts/dev-checks/dr-probe-cross-hover.mjs scripts/dev-checks/dr-probe-leave.mjs scripts/dev-checks/dr-probe-sourcepill.mjs scripts/dev-checks/dr-probe-walking.mjs`
+- modified:
+  - `src/main/services/diffReviewService.ts src/main/services/annotationService.ts src/main/services/agentFileChangeTracker.ts src/main/services/AgentTaskService.ts src/main/services/gitignoreService.ts src/main/services/frontmatterBackupService.ts src/main/services/conversationFrontmatterRepair.ts src/main/services/workbenchService.ts src/main/services/permissionPolicy.ts src/main/services/imageGenTool.ts src/main/services/ImageDownloadService.ts src/main/officeEdit/officeEditSessionService.ts src/main/ipcHandlers.ts src/main/noteManager.ts src/shared/types/agentTask.ts src/shared/types/notes.ts src/renderer/src/components/workbench/markdown/diff/DiffReviewLayer.tsx src/renderer/src/components/workbench/markdown/diff/diffProjection.css src/renderer/src/components/workbench/markdown/diff/diffProjectionDecorations.ts src/renderer/src/components/workbench/markdown/diff/diffProjectionMath.ts src/renderer/src/components/workbench/markdown/diff/DiffReviewSourcePill.tsx docs/workbench/agent-diff-review-design.md docs/design/rebrand-multideck-implementation.md build/skills/internal/workbench-assets/SKILL.md .gitignore .memory/KNOWLEDGE.md`
+- lesson(promoted): PM/BlockNote 视图态投影必须走 Decoration 通道：classList 直写触发 MutationObserver 回读自激死循环（每 17ms 销毁重建），已录入 KNOWLEDGE；portal 条件渲染元素的测量生命周期必须用 callback ref 绑定元素而非 hook 实例；CDP 合成鼠标水平跳跃轨迹不触发 mouseover，hover 验收必须垂直细腻轨迹
+- unresolved: web tsc 有 2 个 terminal pane 相关错误，属并行进行的终端面板工作线在制状态（freeWorkbench.ts/package.json 等非本任务文件），与本任务无关；fm 面板旁孤立数字 2 来源未查明（未能复现）
 
 ### 06:22 | Codex
 
@@ -5902,7 +6033,7 @@
   - `src/main/services/commandAnalyzer/powershellAstHelper.ts;src/main/services/commandAnalyzer/psAstAnalyzer.ts;src/main/services/commandAnalyzer/bashAnalyzer.ts`
 - modified:
   - `src/main/services/permissionPolicy.ts;src/main/services/PermissionEngine.ts;src/main/services/AgentSessionService.ts`
-- lesson: PowerShell AST [type]::method 调用节点是 InvokeMemberExpressionAst 不是 TypeExpressionAst;[System.Predicate[T]] 不能带变量类型参数,scriptblock 直接传 FindAll 即可;bash 合并 flag -lc/-ic 会绕过独立 -c 匹配,必须正则识别
+- lesson(promoted): PowerShell AST [type]::method 调用节点是 InvokeMemberExpressionAst 不是 TypeExpressionAst;[System.Predicate[T]] 不能带变量类型参数,scriptblock 直接传 FindAll 即可;bash 合并 flag -lc/-ic 会绕过独立 -c 匹配,必须正则识别
 - unresolved: scripts/_tmp_build 目录壳子还在（Remove-Item 被拦）；真实 Electron dev 环境手动验收矩阵还没跑——文档 §7 用例需要在 pnpm dev 里实际走一遍
 
 ### 00:28 | Codex
