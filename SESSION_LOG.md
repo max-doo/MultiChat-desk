@@ -2,6 +2,13 @@
 
 ## 2026-12-01
 
+### 15:24 | Codex
+
+- done: 按功能模块分 9 个提交收尾当日全部改动：subagent 内核服务、.multideck 扫描层硬隐藏、xlsx 划词右键链、xlsx 名称框+fx 编辑栏、终端标签 + 按钮迁移与关闭确认、浏览器起始页搜索放大、面板命名统一（网页AI/浏览器面板）、引导弹窗原型、会话日志与知识库
+- modified:
+  - `SESSION_LOG.md`
+- lesson: 编辑器/脚本批量替换 tsx 头部注释会引入 UTF-8 BOM（git diff 不显式提示，只显示首行变更），提交前需按字节检查并剥离——PowerShell UTF8Encoding($false) 重写即可
+
 ### 15:07 | Codex
 
 - done: xlsx 网格新增 Excel 风格名称框+fx 编辑栏（显示单元格引用/原始值/公式原文，编辑模式下可直接在栏内编辑提交）；sheet 切换标签从顶部移至底部 footer；发送到 AI、批量计数、文件大小 pill 统一收进底部 footer 右侧
