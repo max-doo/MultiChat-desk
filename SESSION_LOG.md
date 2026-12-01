@@ -4,6 +4,19 @@
 
 ### 12:37 | Codex
 
+- done: 将 worktree 残留清理脚本补全为覆盖 kbsidebar 在内四个残留目录并提交；确认四个残留 worktree 均被运行中 dev 实例硬链接锁死无法当场删除
+- modified:
+  - `scripts/cleanup-worktree-residue.cmd`
+
+### 12:37 | Codex
+
+- done: 修复 Agent 报错信息无法选中：错误红框补 select-text 解除 WorkbenchPage 根容器 select-none 继承，复制按钮在无正文时回退复制错误内容
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+- lesson: WorkbenchPage 根容器带 select-none 会继承给所有后代；Agent 会话时间线内的纯文本展示元素（错误框、中间过渡文本、Markdown 正文、工具输出）必须显式 select-text，排查同类问题时可对照 ToolGroup/ApprovalCard 既有模式
+
+### 12:37 | Codex
+
 - done: 补充两笔提交：xlsx 键入覆盖编辑+面板焦点闸口（feat(xlsx)）与 diff-review 两个可复用文件级验证脚本入版本库（test(diff-review)）
 
 ### 12:35 | Codex
