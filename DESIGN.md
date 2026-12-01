@@ -184,7 +184,7 @@ MultiChat Desk 是一个 Electron 多模型聊天工作台，UI 属于 **Operate
 - `closeOnBackdrop`/`closeOnEscape` 默认 `true`；有 `busy` 状态的对话框传 `false`
 - `ModalFooter` 默认 `justify-end`，需要左右分布传 `className="justify-between"`
 
-**不要走 Modal 的场景**：右键菜单、`WorkbenchFooterPopover`（底部锚定弹出层）、tooltip、`CliAgentHint`/`NoteCaptureModal` 这类定制浮层——它们各自有定位/层级逻辑，用对应语义 `z-*` 即可。
+**不要走 Modal 的场景**：右键菜单、`WorkbenchFooterPopover`（底部锚定弹出层）、tooltip、`NoteCaptureModal` 这类定制浮层——它们各自有定位/层级逻辑，用对应语义 `z-*` 即可。
 
 ### Button（无原子组件，样式约定）
 

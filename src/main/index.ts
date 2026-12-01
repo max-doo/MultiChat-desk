@@ -222,7 +222,12 @@ if (!gotTheLock) {
       optimizer.watchWindowShortcuts(window)
     })
 
-    await registerIpcHandlers(store, getMainWindow, openBrowserWindowInternal)
+    await registerIpcHandlers(store, getMainWindow, openBrowserWindowInternal, () => {
+      // 备份恢复后的引导重启：用户已在恢复结果页明确确认，跳过退出确认对话。
+      quitConfirmed = true
+      app.relaunch()
+      app.quit()
+    })
 
     ipcMain.on('app:quit-guard-ready', (event) => {
       if (event.sender === getMainWindow()?.webContents) quitGuardReady = true

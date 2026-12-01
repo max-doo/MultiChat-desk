@@ -55,6 +55,7 @@ const CATEGORY_LABELS: Record<ApprovalReasonCode, string> = {
   'missing-command': '内容不明的操作',
   'unknown-tool-readonly': '附加工具',
   'unknown-tool-opaque': '附加工具',
+  'memory-rules-write': '修改全局规则',
   'shell-generic': '运行系统命令',
   'browser-write': '浏览器操作',
   'browser-write-sensitive': '敏感网站操作',
@@ -67,6 +68,7 @@ const NO_ALWAYS_ALLOW = new Set<ApprovalReasonCode>([
   'sensitive-write',
   'persistence-write',
   'privilege-escalation',
+  'memory-rules-write',
   'browser-consequential'
 ])
 
@@ -322,6 +324,10 @@ export function narrateApproval(input: NarrationInput): ApprovalNarration {
     case 'unknown-tool-opaque':
       headline = `使用附加工具「${input.toolName}」执行操作`
       consequence = '这个工具不是内置功能，系统无法判断它会做什么'
+      break
+    case 'memory-rules-write':
+      headline = '修改全局用户规则（对所有项目生效）'
+      consequence = '这段规则会写进 AGENTS.md，影响此后所有项目的每一次会话；属于长期行为约束，需要你逐次确认'
       break
     case 'browser-write': {
       const browser = input.browser

@@ -191,7 +191,7 @@ const EMPTY_TYPE_OPTIONS: Array<{
 }> = [
   {
     type: 'ai',
-    title: 'AI 对话面板',
+    title: '网页 AI',
     subtitle: '网页大模型 · 支持统一群发',
     hoverBorder: 'hover:border-blue-300'
   },
@@ -209,7 +209,7 @@ const EMPTY_TYPE_OPTIONS: Array<{
   },
   {
     type: 'web',
-    title: '网页面板',
+    title: '浏览器面板',
     subtitle: '内置浏览与选中伴读',
     hoverBorder: 'hover:border-violet-300'
   },

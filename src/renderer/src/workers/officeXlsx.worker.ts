@@ -235,6 +235,8 @@ export interface XlsxTypedCellMeta {
   t?: string
   /** 公式存在即锁定 */
   f?: boolean
+  /** 公式文本（不含前导 =，SheetJS cell.f 原样；fx 展示层自补前缀） */
+  fx?: string
   /** 错误值（#DIV/0! 等）锁定 */
   err?: boolean
   /** 日期样式单元格（输入日期按序列值回写） */
@@ -887,6 +889,7 @@ function typedMetaFor(
   if (cell) {
     if (cell.f !== undefined) {
       meta.f = true
+      meta.fx = cell.f
       has = true
     }
     if (cell.t === 'e') {

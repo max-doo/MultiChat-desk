@@ -27,10 +27,10 @@ const SUBMENU_HEIGHT_EST = 190
 
 const TYPE_OPTIONS: Array<Exclude<FreePaneType, 'empty'>> = ['ai', 'agent', 'file', 'web', 'mindmap', 'terminal']
 const TYPE_LABELS: Record<Exclude<FreePaneType, 'empty'>, string> = {
-  ai: 'AI 对话',
+  ai: '网页 AI',
   agent: '本地 Agent',
   file: '文件面板',
-  web: '网页面板',
+  web: '浏览器面板',
   mindmap: '思维导图',
   terminal: '终端'
 }

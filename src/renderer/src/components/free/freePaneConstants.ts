@@ -57,7 +57,7 @@ export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
     badgeClass: 'bg-amber-50 text-amber-700'
   },
   web: {
-    label: '网页',
+    label: '浏览器',
     icon: 'public',
     iconClass: 'bg-violet-50 text-violet-600',
     badgeClass: 'bg-violet-50 text-violet-700'
@@ -87,5 +87,5 @@ export function getFreePaneTitle(pane: FreePaneState): string {
   if (pane.type === 'file') return '文件工作区'
   if (pane.type === 'mindmap') return '思维导图'
   if (pane.type === 'terminal') return '终端'
-  return '网页面板'
+  return '浏览器面板'
 }

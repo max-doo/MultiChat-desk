@@ -21,7 +21,7 @@ MultiDeck（原 MultiChat Desk）是基于 Electron 的桌面应用，通过多�
 - `src/cli/`：CLI 命令与客户端。CLI 随包分发，对外命令名 `multideck`（入口 shim 为 `build/cli/multideck.cmd|sh`，安装器可选加入 PATH）。
 - `build/skills/`：Agent 随包 skill 源，经 electron-builder `extraResources` 整目录落到安装目录 `resources/skill/`。目录分两层：`internal/`（docx/xlsx/pptx/pdf 等）是侧边 Agent 的扫描根；根部的 `multideck-cli` 是外部 agent 专属 skill，不挂载给侧边 Agent——内核扫描是递归的，分层目录是唯一的隔离手段。skill 源不得放在 `.agents/skills`——那是 agent 生态的自动扫描约定目录，会污染本仓库的开发上下文。
 - `docs/`：常青指南在根（BUILD/USER/API 等），活跃设计稿按主题归档于子目录，索引见 `DOCS_INDEX.md`。
-- `out/`、`dist/`：构建产物，禁止手改；`scripts/`、`build/`：构建辅助脚本与资源；`scratch/`：本地验证区（gitignored）。
+- `out/`、`dist/`：构建产物，禁止手改；`scripts/`、`build/`：构建辅助脚本与资源；`scratch/`：本地验证区（gitignored），一次性探针、验收脚本、截图与报告等过程产物只放这里，不提交到仓库。
 
 ## Build, Test, and Development Commands
 

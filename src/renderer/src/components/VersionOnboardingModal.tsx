@@ -1,0 +1,530 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import Modal from './ui/Modal'
+import { AppIcon } from './icons/AppIcon'
+import { useAppStore } from '../store/appStore'
+import { buildSkillInstallCommand } from '../utils/cliGuide'
+import type { CliIntegrationStatus } from '../../../shared/types/cli'
+import './VersionOnboardingModal.css'
+
+const TOTAL_STEPS = 3
+
+const STEP_LABELS = [
+  '第 1 页：自由组合模式',
+  '第 2 页：文档工作台',
+  '第 3 页：multideck CLI'
+] as const
+
+function FreeWorkbenchIllustration(): JSX.Element {
+  return (
+    <svg viewBox="0 0 520 280" className="w-full h-auto block select-none" aria-label="自由组合模式动画">
+      {/* 顶部极简胶囊：缩略图同步体现 左右双栏 → 左一右二 → 四宫格 */}
+      <g transform="translate(194, 16)">
+        <rect x="0" y="0" width="132" height="18" rx="9" className="vo-svg-card-bg" strokeWidth="1" />
+        <rect x="9" y="5" width="5" height="8" rx="1" fill="#3b82f6" fillOpacity="0.75" />
+        <rect x="15.5" y="5" width="5" height="8" rx="1" fill="#3b82f6" fillOpacity="0.45" />
+        <line x1="9" y1="9" x2="14" y2="9" stroke="#ffffff" strokeWidth="1.2" className="vo-free-pill-left" />
+        <line x1="15.5" y1="9" x2="20.5" y2="9" stroke="#ffffff" strokeWidth="1.2" className="vo-free-pill-right" />
+        <text x="29" y="12" fontSize="8.5" className="vo-svg-ink" fontWeight="600">自由布局</text>
+        <text x="115" y="12.5" fontSize="11" fill="#3b82f6" fontWeight="700">+</text>
+      </g>
+
+      {/* 左侧主列：V1=176（双栏）→ V2=222（左一右二全高）→ V3=106（四宫格左上） */}
+      <g transform="translate(30, 42)">
+        <rect x="0" y="0" width="224" height="176" rx="8" className="vo-svg-ai-bg vo-free-pane-tl" strokeWidth="1.2" />
+        <circle cx="14" cy="14" r="4.5" fill="#3b82f6" />
+        <text x="24" y="17" fontSize="9.5" fill="#1d4ed8" fontWeight="600">AI 对话 / Agent</text>
+        <g className="vo-free-reply-multi">
+          <rect x="13" y="34" width="128" height="6" rx="3" fill="#93c5fd" fillOpacity="0.55" />
+          <rect x="13" y="48" width="178" height="6" rx="3" fill="#3b82f6" fillOpacity="0.82" />
+          <rect x="13" y="62" width="146" height="6" rx="3" fill="#3b82f6" fillOpacity="0.55" />
+          <rect x="13" y="76" width="162" height="6" rx="3" fill="#3b82f6" fillOpacity="0.38" />
+        </g>
+        <g className="vo-free-v2-reply">
+          <rect x="13" y="34" width="148" height="6" rx="3" fill="#3b82f6" fillOpacity="0.72" />
+          <rect x="13" y="48" width="184" height="6" rx="3" fill="#3b82f6" fillOpacity="0.45" />
+          <rect x="13" y="66" width="196" height="58" rx="6" className="vo-svg-card-bg" strokeWidth="1" />
+          <rect x="22" y="78" width="118" height="5" rx="2.5" fill="#10b981" fillOpacity="0.72" />
+          <rect x="22" y="90" width="154" height="5" rx="2.5" fill="#3b82f6" fillOpacity="0.48" />
+          <rect x="22" y="102" width="132" height="5" rx="2.5" fill="#3b82f6" fillOpacity="0.35" />
+          <rect x="13" y="138" width="168" height="6" rx="3" fill="#3b82f6" fillOpacity="0.65" />
+          <rect x="13" y="152" width="140" height="6" rx="3" fill="#3b82f6" fillOpacity="0.42" />
+          <rect x="13" y="166" width="188" height="6" rx="3" fill="#3b82f6" fillOpacity="0.30" />
+        </g>
+        <g className="vo-free-reply-single">
+          <rect x="13" y="34" width="114" height="6" rx="3" fill="#f59e0b" fillOpacity="0.45" />
+          <rect x="13" y="48" width="176" height="6" rx="3" fill="#3b82f6" fillOpacity="0.82" />
+          <rect x="13" y="62" width="136" height="6" rx="3" fill="#3b82f6" fillOpacity="0.52" />
+        </g>
+      </g>
+
+      {/* 右上窗格：V1=Claude（高176，配底栏）→ V2/V3=网页/资料（高106，无底栏） */}
+      <g transform="translate(266, 42)">
+        <g className="vo-free-ai2-wrap">
+          <rect x="0" y="0" width="224" height="176" rx="8" className="vo-svg-ai-bg vo-free-ai2-rect" strokeWidth="1.2" />
+          <circle cx="14" cy="14" r="4.5" fill="#6366f1" />
+          <text x="24" y="17" fontSize="9.5" fill="#4338ca" fontWeight="600">Claude</text>
+          <g className="vo-free-reply-multi">
+            <rect x="13" y="34" width="116" height="6" rx="3" fill="#a5b4fc" fillOpacity="0.55" />
+            <rect x="13" y="48" width="184" height="6" rx="3" fill="#6366f1" fillOpacity="0.80" />
+            <rect x="13" y="62" width="132" height="6" rx="3" fill="#6366f1" fillOpacity="0.52" />
+            <rect x="13" y="76" width="150" height="6" rx="3" fill="#6366f1" fillOpacity="0.36" />
+          </g>
+        </g>
+
+        <g className="vo-free-pane-web">
+          <rect x="0" y="0" width="224" height="106" rx="8" className="vo-svg-teal-bg" strokeWidth="1.2" />
+          <circle cx="14" cy="14" r="4.5" fill="#0d9488" />
+          <text x="24" y="17" fontSize="9.5" fill="#0f766e" fontWeight="600">网页 / 资料</text>
+          <rect x="13" y="30" width="196" height="12" rx="4" fill="#14b8a6" fillOpacity="0.14" />
+          <rect x="13" y="50" width="166" height="5.5" rx="2.5" fill="#0d9488" fillOpacity="0.35" />
+          <rect x="13" y="62" width="184" height="5.5" rx="2.5" fill="#0d9488" fillOpacity="0.25" />
+          <rect x="13" y="74" width="140" height="5.5" rx="2.5" fill="#0d9488" fillOpacity="0.25" />
+        </g>
+      </g>
+
+      {/* 右下窗格（V2 左一右二期间为「终端」：外层定位与内层动效分离） */}
+      <g transform="translate(266, 158)">
+        <g className="vo-free-pane-term">
+          <rect x="0" y="0" width="224" height="106" rx="8" fill="#0f172a" stroke="#334155" strokeWidth="1.2" />
+          <circle cx="14" cy="14" r="4.5" fill="#64748b" />
+          <text x="24" y="17" fontSize="9.5" fill="#cbd5e1" fontWeight="600">终端</text>
+          <text x="14" y="39" fontSize="8.5" fill="#94a3b8" fontFamily="monospace">$ pnpm run build</text>
+          <text x="14" y="55" fontSize="8.5" fill="#38bdf8" fontFamily="monospace">building renderer...</text>
+          <rect x="14" y="67" width="128" height="18" rx="4" fill="#10b981" fillOpacity="0.16" />
+          <text x="22" y="79" fontSize="8.5" fill="#34d399" fontFamily="monospace">✓ 3 targets ready</text>
+        </g>
+      </g>
+
+      {/* 下排异构窗格（V3 四宫格：左下导图 + 右下文件，铺满到底部） */}
+      <g className="vo-free-quad-row">
+        <g transform="translate(30, 158)">
+          <rect x="0" y="0" width="224" height="106" rx="8" className="vo-svg-teal-bg" strokeWidth="1.2" />
+          <circle cx="14" cy="14" r="4.5" fill="#0d9488" />
+          <text x="24" y="17" fontSize="9.5" fill="#0f766e" fontWeight="600">思维导图</text>
+          <rect x="16" y="48" width="44" height="15" rx="4" fill="#14b8a6" fillOpacity="0.22" stroke="#0d9488" strokeWidth="1" />
+          <path d="M 60 55.5 C 76 55.5, 76 41, 94 41 M 60 55.5 C 76 55.5, 76 70, 94 70" fill="none" stroke="#0d9488" strokeWidth="1.2" />
+          <rect x="94" y="35" width="62" height="12" rx="3" fill="#14b8a6" fillOpacity="0.18" />
+          <rect x="94" y="64" width="76" height="12" rx="3" fill="#14b8a6" fillOpacity="0.18" />
+        </g>
+
+        <g transform="translate(266, 158)">
+          <rect x="0" y="0" width="224" height="106" rx="8" className="vo-svg-doc-bg" strokeWidth="1.2" />
+          <rect x="10" y="10" width="9" height="11" rx="2" fill="#e2e8f0" stroke="#64748b" strokeWidth="1" />
+          <text x="24" y="17" fontSize="9.5" className="vo-svg-ink" fontWeight="600">文件</text>
+          <rect x="13" y="32" width="136" height="5.5" rx="2.5" className="vo-svg-line" />
+          <rect x="13" y="45" width="108" height="9" rx="3" fill="#f59e0b" fillOpacity="0.32" stroke="#f59e0b" strokeWidth="0.9" className="vo-free-clip-box" />
+          <rect x="13" y="62" width="160" height="5.5" rx="2.5" className="vo-svg-line" />
+          <rect x="13" y="75" width="122" height="5.5" rx="2.5" className="vo-svg-line" />
+        </g>
+      </g>
+
+      {/* 伴读选区注入连线 */}
+      <path d="M 340 206 C 316 168, 286 134, 236 112" fill="none" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" className="vo-free-clip-path" />
+      <circle r="3.8" fill="#f59e0b" className="vo-free-clip-pulse" />
+
+      {/* 底部统一发送栏：仅在多 AI 同时对比（AI≥2）时出现 */}
+      <g className="vo-free-unified-wrap">
+        <g transform="translate(120, 240)">
+          <rect x="0" y="0" width="280" height="22" rx="11" className="vo-svg-card-bg vo-free-unified-rect" />
+          <text x="14" y="14" fontSize="9" className="vo-svg-muted">同时发送至多个 AI…</text>
+          <circle cx="265" cy="11" r="7" fill="#3b82f6" />
+          <path d="M 262.8 11.5 L 265 8.8 L 267.2 11.5 M 265 8.8 L 265 13.8" fill="none" stroke="#ffffff" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+        <path d="M 232 240 C 204 216, 166 196, 142 174" fill="none" stroke="#3b82f6" strokeWidth="1.8" strokeLinecap="round" className="vo-free-beam" />
+        <path d="M 288 240 C 318 216, 354 196, 378 174" fill="none" stroke="#6366f1" strokeWidth="1.8" strokeLinecap="round" className="vo-free-beam" />
+      </g>
+    </svg>
+  )
+}
+
+function WorkbenchIllustration(): JSX.Element {
+  return (
+    <svg viewBox="0 0 520 280" className="w-full h-auto block select-none" aria-label="文档工作台动画">
+      {/* 左栏：文件树 */}
+      <g transform="translate(26, 22)">
+        <rect x="0" y="0" width="84" height="236" rx="8" className="vo-svg-card-bg" strokeWidth="1.1" />
+        <text x="10" y="18" fontSize="8.5" className="vo-svg-muted" fontWeight="600">目录</text>
+        <rect x="6" y="28" width="72" height="19" rx="4" fill="#3b82f6" fillOpacity="0.15" className="vo-wb-active-item" />
+        <rect x="12" y="34.5" width="48" height="5.5" rx="2.5" fill="#2563eb" />
+        <rect x="12" y="57" width="54" height="5.5" rx="2.5" className="vo-svg-line" />
+        <rect x="18" y="70" width="44" height="5.5" rx="2.5" className="vo-svg-line" />
+        <rect x="18" y="83" width="50" height="5.5" rx="2.5" className="vo-svg-line" />
+        <rect x="12" y="99" width="42" height="5.5" rx="2.5" className="vo-svg-line" />
+        <rect x="12" y="114" width="56" height="5.5" rx="2.5" className="vo-svg-line" />
+        <rect x="8" y="206" width="68" height="20" rx="5" fill="#94a3b8" fillOpacity="0.12" />
+        <circle cx="18" cy="216" r="3" fill="#10b981" />
+        <text x="25" y="219" fontSize="8" className="vo-svg-muted">Git</text>
+      </g>
+
+      {/* 中栏：核心主文档 */}
+      <g transform="translate(118, 22)">
+        <rect x="0" y="0" width="242" height="236" rx="8" className="vo-svg-doc-bg" strokeWidth="1.4" />
+        <rect x="10" y="45" width="2.5" height="26" rx="1" fill="#10b981" fillOpacity="0.7" />
+        <rect x="10" y="78" width="2.5" height="22" rx="1" fill="#3b82f6" fillOpacity="0.7" />
+
+        <g className="vo-wb-doc-body">
+          <text x="20" y="26" fontSize="11.5" className="vo-svg-ink" fontWeight="700">核心文档</text>
+          <rect x="20" y="35" width="202" height="1" fill="#e2e8f0" />
+
+          <rect x="20" y="46" width="186" height="6" rx="3" className="vo-svg-line" />
+          <rect x="20" y="58" width="166" height="6" rx="3" className="vo-svg-line" />
+
+          <rect x="20" y="71" width="154" height="11" rx="3" fill="#f59e0b" fillOpacity="0.28" stroke="#f59e0b" strokeWidth="0.9" className="vo-wb-sel-bar" />
+          <rect x="24" y="74.5" width="120" height="4" rx="2" fill="#d97706" fillOpacity="0.75" className="vo-wb-sel-bar" />
+
+          <rect x="20" y="90" width="192" height="6" rx="3" className="vo-svg-line" />
+          <rect x="20" y="102" width="144" height="6" rx="3" className="vo-svg-line" />
+
+          <g className="vo-wb-diff-card">
+            <rect x="20" y="120" width="202" height="94" rx="6" fill="#ecfdf5" stroke="#34d399" strokeWidth="1.1" />
+            <rect x="28" y="132" width="142" height="6" rx="3" fill="#10b981" fillOpacity="0.75" />
+            <rect x="28" y="145" width="170" height="6" rx="3" fill="#10b981" fillOpacity="0.50" />
+            <rect x="28" y="158" width="126" height="6" rx="3" fill="#10b981" fillOpacity="0.38" />
+            <g className="vo-wb-accept-pill">
+              <rect x="156" y="182" width="58" height="18" rx="9" fill="#10b981" />
+              <text x="185" y="194" textAnchor="middle" fontSize="8.5" fill="#ffffff" fontWeight="600">✓ 采纳</text>
+            </g>
+          </g>
+        </g>
+      </g>
+
+      {/* 右栏：AI 侧栏 */}
+      <g transform="translate(368, 22)">
+        <rect x="0" y="0" width="126" height="236" rx="8" className="vo-svg-ai-bg" strokeWidth="1.2" />
+        <circle cx="13" cy="14" r="4.5" fill="#3b82f6" />
+        <text x="22" y="17" fontSize="9" fill="#1d4ed8" fontWeight="600">AI 侧栏</text>
+
+        <g className="vo-wb-ai-card">
+          <rect x="10" y="30" width="106" height="32" rx="5" fill="#fffbeb" stroke="#fcd34d" strokeWidth="0.9" />
+          <text x="16" y="42" fontSize="8" fill="#b45309" fontWeight="600">划词引用</text>
+          <rect x="16" y="49" width="76" height="4.5" rx="2" fill="#f59e0b" fillOpacity="0.55" />
+
+          <rect x="10" y="70" width="106" height="118" rx="6" className="vo-svg-card-bg" strokeWidth="1" />
+          <rect x="17" y="83" width="84" height="5.5" rx="2.5" fill="#3b82f6" fillOpacity="0.72" />
+          <rect x="17" y="95" width="92" height="5.5" rx="2.5" fill="#3b82f6" fillOpacity="0.48" />
+          <rect x="17" y="107" width="72" height="5.5" rx="2.5" fill="#3b82f6" fillOpacity="0.48" />
+          <rect x="17" y="119" width="86" height="5.5" rx="2.5" fill="#3b82f6" fillOpacity="0.34" />
+          <rect x="17" y="160" width="54" height="16" rx="8" fill="#3b82f6" fillOpacity="0.14" />
+          <text x="44" y="171" textAnchor="middle" fontSize="8" fill="#2563eb" fontWeight="600">插入 ←</text>
+        </g>
+
+        <rect x="10" y="202" width="106" height="22" rx="11" className="vo-svg-card-bg" strokeWidth="1" />
+        <text x="19" y="216" fontSize="8" className="vo-svg-muted">提问…</text>
+      </g>
+
+      {/* 划词直问飞线 */}
+      <path d="M 284 98 C 318 76, 342 66, 376 68" fill="none" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" className="vo-wb-ask-line" />
+      <circle r="3.8" fill="#f59e0b" className="vo-wb-ask-pulse" />
+    </svg>
+  )
+}
+
+function CliSkillIllustration(): JSX.Element {
+  return (
+    <svg viewBox="0 0 520 228" className="w-full h-auto block select-none" aria-label="multideck CLI Skill 动画">
+      {/* 左：外部 Coding Agent */}
+      <g transform="translate(26, 34)">
+        <rect x="0" y="0" width="180" height="158" rx="10" fill="#0f172a" stroke="#334155" strokeWidth="1.3" />
+        <circle cx="14" cy="14" r="3.5" fill="#ef4444" fillOpacity="0.85" />
+        <circle cx="25" cy="14" r="3.5" fill="#f59e0b" fillOpacity="0.85" />
+        <circle cx="36" cy="14" r="3.5" fill="#10b981" fillOpacity="0.85" />
+        <text x="48" y="17" fontSize="8.5" fill="#94a3b8" fontWeight="600">外部 AI Agent</text>
+
+        <rect x="12" y="30" width="156" height="22" rx="6" fill="#1e293b" stroke="#334155" strokeWidth="1" />
+        <text x="20" y="44" fontSize="8.5" fill="#38bdf8" fontFamily="monospace">SKILL: multideck-cli</text>
+
+        <text x="14" y="74" fontSize="8.2" fill="#94a3b8" fontFamily="monospace">$ multideck task submit</text>
+        <text x="18" y="88" fontSize="8.2" fill="#e2e8f0" fontFamily="monospace">  --research / --gen-image</text>
+        <text x="14" y="110" fontSize="8.2" fill="#94a3b8" fontFamily="monospace">$ multideck task status</text>
+        <rect x="136" y="102" width="5" height="10" fill="#38bdf8" className="vo-cli-cursor" />
+
+        <rect x="12" y="125" width="156" height="21" rx="5" fill="#10b981" fillOpacity="0.14" />
+        <text x="20" y="139" fontSize="8.5" fill="#34d399" fontFamily="monospace">← 网页 AI 搜索 / 生图结果</text>
+      </g>
+
+      {/* 中：双向通信脉冲 */}
+      <path d="M 206 102 L 314 102" fill="none" stroke="#3b82f6" strokeWidth="1.5" strokeDasharray="4 4" strokeOpacity="0.55" />
+      <path d="M 314 126 L 206 126" fill="none" stroke="#10b981" strokeWidth="1.5" strokeDasharray="4 4" strokeOpacity="0.55" />
+      <circle r="4" fill="#3b82f6" className="vo-cli-dot-out" />
+      <circle r="4" fill="#10b981" className="vo-cli-dot-back" />
+
+      <g transform="translate(222, 102)">
+        <rect x="0" y="-10" width="76" height="20" rx="10" className="vo-svg-card-bg" strokeWidth="1.1" />
+        <text x="38" y="3" textAnchor="middle" fontSize="8.5" fill="#2563eb" fontFamily="monospace" fontWeight="700">multideck</text>
+      </g>
+
+      {/* 右：MultiDeck 桌面端 */}
+      <g transform="translate(314, 34)">
+        <rect x="0" y="0" width="180" height="158" rx="10" className="vo-svg-card-bg vo-cli-desk-frame" strokeWidth="1.4" />
+        <text x="13" y="18" fontSize="9" className="vo-svg-ink" fontWeight="600">MultiDeck</text>
+
+        <rect x="12" y="28" width="74" height="86" rx="7" className="vo-svg-ai-bg" strokeWidth="1.1" />
+        <text x="19" y="42" fontSize="8" fill="#1d4ed8" fontWeight="600">Gemini</text>
+        <rect x="19" y="52" width="58" height="4.5" rx="2" fill="#3b82f6" fillOpacity="0.7" />
+        <rect x="19" y="62" width="46" height="4.5" rx="2" fill="#3b82f6" fillOpacity="0.45" />
+        <rect x="19" y="72" width="52" height="4.5" rx="2" fill="#3b82f6" fillOpacity="0.45" />
+
+        <rect x="94" y="28" width="74" height="86" rx="7" className="vo-svg-ai-bg" strokeWidth="1.1" />
+        <text x="101" y="42" fontSize="8" fill="#4338ca" fontWeight="600">Claude</text>
+        <rect x="101" y="52" width="58" height="4.5" rx="2" fill="#6366f1" fillOpacity="0.7" />
+        <rect x="101" y="62" width="50" height="4.5" rx="2" fill="#6366f1" fillOpacity="0.45" />
+        <rect x="101" y="72" width="42" height="4.5" rx="2" fill="#6366f1" fillOpacity="0.45" />
+
+        <rect x="12" y="124" width="156" height="22" rx="6" className="vo-svg-doc-bg" strokeWidth="1" />
+        <circle cx="23" cy="135" r="3" fill="#10b981" />
+        <text x="31" y="138" fontSize="8" className="vo-svg-muted">Daemon 运行中</text>
+      </g>
+    </svg>
+  )
+}
+
+/**
+ * 新版本功能引导弹窗：在安装或更新版本后首次打开首页时居中展示；
+ * 含自由组合模式、文档工作台与 multideck CLI Skill 三页引导。
+ * 用户关闭后记录版本号与安装标记，后续重启不再弹出，直至下次安装或更新。
+ */
+export default function VersionOnboardingModal(): JSX.Element | null {
+  const [status, setStatus] = useState<CliIntegrationStatus | null>(null)
+  const [dismissed, setDismissed] = useState(false)
+  const [step, setStep] = useState(0)
+  const [copied, setCopied] = useState(false)
+  const [addingPath, setAddingPath] = useState(false)
+  const [pathError, setPathError] = useState<string | null>(null)
+
+  const currentPage = useAppStore((s) => s.currentPage)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    void window.api.cliGetStatus().then((res) => {
+      if (res.success && res.data) {
+        setStatus(res.data)
+      }
+    })
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
+
+  const shouldRender =
+    currentPage === 'main' &&
+    status !== null &&
+    status.isPackaged &&
+    !status.hintDismissed &&
+    !dismissed
+
+  const dismiss = useCallback((): void => {
+    setDismissed(true)
+    void window.api.cliDismissHint()
+  }, [])
+
+  useEffect(() => {
+    if (!shouldRender) return
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return
+      if (event.key === 'ArrowRight') {
+        setStep((prev) => Math.min(TOTAL_STEPS - 1, prev + 1))
+      } else if (event.key === 'ArrowLeft') {
+        setStep((prev) => Math.max(0, prev - 1))
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [shouldRender])
+
+  const handleCopyInstallCmd = async (): Promise<void> => {
+    if (!status?.skillDir) return
+    const text = buildSkillInstallCommand(status.skillDir)
+    let ok = false
+    if (window.api.writeClipboardText) {
+      const res = await window.api.writeClipboardText(text)
+      ok = res.success
+    }
+    if (!ok && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      ok = true
+    }
+    if (!ok) return
+    setCopied(true)
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
+  }
+
+  const handleOpenSkillDir = (): void => {
+    if (!status?.skillDir) return
+    void window.api.cliOpenLocation('skill')
+  }
+
+  const handleAddToPath = async (): Promise<void> => {
+    setAddingPath(true)
+    setPathError(null)
+    try {
+      const res = await window.api.cliAddToPath()
+      if (!res.success) {
+        setPathError(res.error || '加入 PATH 失败')
+      }
+      const next = await window.api.cliGetStatus()
+      if (next.success && next.data) setStatus(next.data)
+    } finally {
+      setAddingPath(false)
+    }
+  }
+
+  if (!shouldRender || !status) return null
+
+  const needsAddToPath = status.supported && !status.onPath
+
+  return (
+    <Modal open={shouldRender} onClose={dismiss} size="lg" variant="glass" backdrop="dim">
+      <button
+        type="button"
+        onClick={dismiss}
+        aria-label="关闭"
+        className="absolute right-3 top-3 z-20 flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+      >
+        <AppIcon name="close" size={16} />
+      </button>
+
+      {/* 等高叠放容器：前两页 SVG 280px 与第 3 页按钮行等高，锁定三页高度一致 */}
+      <div className="grid">
+        {/* 第 1 页：自由组合模式 */}
+        <div
+          aria-hidden={step !== 0}
+          className={`col-start-1 row-start-1 flex flex-col transition-opacity duration-200 ${
+            step === 0 ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="vo-hero-stage vo-anim-free flex w-full flex-1 items-center">
+            <FreeWorkbenchIllustration />
+          </div>
+          <div className="px-6 pt-5 pb-4">
+            <h2 className="text-title font-semibold text-text-primary dark:text-white">
+              自由组合：自定义你的工作流
+            </h2>
+            <p className="mt-1.5 text-body leading-relaxed text-text-secondary dark:text-slate-300">
+              按习惯自由拼装 AI、Agent、网页、文件、导图与终端并保存为预设。适合编程联调、边看网页边伴读、多模型评审等场景。
+            </p>
+          </div>
+        </div>
+
+        {/* 第 2 页：文档工作台 */}
+        <div
+          aria-hidden={step !== 1}
+          className={`col-start-1 row-start-1 flex flex-col transition-opacity duration-200 ${
+            step === 1 ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="vo-hero-stage vo-anim-wb flex w-full flex-1 items-center">
+            <WorkbenchIllustration />
+          </div>
+          <div className="px-6 pt-5 pb-4">
+            <h2 className="text-title font-semibold text-text-primary dark:text-white">
+              文档工作台：围绕产物深度创作
+            </h2>
+            <p className="mt-1.5 text-body leading-relaxed text-text-secondary dark:text-slate-300">
+              聚焦工作区内的内容与知识创作，以 Markdown / Office 等交付物为核心，AI 围绕当前文档协助编写、划词直问与 Diff 审阅。
+            </p>
+          </div>
+        </div>
+
+        {/* 第 3 页：multideck CLI Skill */}
+        <div
+          aria-hidden={step !== 2}
+          className={`col-start-1 row-start-1 flex flex-col transition-opacity duration-200 ${
+            step === 2 ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="vo-hero-stage vo-anim-cli flex w-full flex-1 items-center">
+            <CliSkillIllustration />
+          </div>
+          <div className="px-6 pt-5 pb-4">
+            <h2 className="text-title font-semibold text-text-primary dark:text-white">
+              命令行工具 multideck 已就绪
+            </h2>
+            <p className="mt-1.5 text-body leading-relaxed text-text-secondary dark:text-slate-300">
+              让外部 AI Agent 调用网页 AI 的搜索、生图与 Deep Research 等能力：把安装命令交给 Agent 执行，或手动复制 Skill 目录。
+            </p>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                tabIndex={step === 2 ? 0 : -1}
+                disabled={!status.skillDir}
+                onClick={() => { void handleCopyInstallCmd() }}
+                className="h-9 rounded-lg bg-primary px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {copied ? '已复制' : '复制安装命令'}
+              </button>
+              <button
+                type="button"
+                tabIndex={step === 2 ? 0 : -1}
+                disabled={!status.skillDir}
+                onClick={handleOpenSkillDir}
+                className="h-9 rounded-lg border border-gray-200 bg-sidebar px-4 text-body text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+              >
+                打开 Skill 目录
+              </button>
+              {needsAddToPath && (
+                <button
+                  type="button"
+                  tabIndex={step === 2 ? 0 : -1}
+                  disabled={addingPath}
+                  onClick={() => { void handleAddToPath() }}
+                  className="h-9 rounded-lg border border-amber-300 bg-amber-50 px-3.5 text-label font-medium text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300"
+                >
+                  {addingPath ? '处理中…' : '加入 PATH'}
+                </button>
+              )}
+            </div>
+            {pathError && (
+              <p className="mt-2 text-caption text-rose-600 dark:text-rose-400">{pathError}</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 极简底栏 */}
+      <div className="flex items-center justify-between px-6 pb-5 pt-2">
+        <div className="flex items-center gap-1.5" role="tablist" aria-label="引导页码">
+          {STEP_LABELS.map((label, idx) => (
+            <button
+              key={label}
+              type="button"
+              role="tab"
+              aria-selected={step === idx}
+              aria-label={label}
+              onClick={() => setStep(idx)}
+              className={`h-1.5 rounded-full transition-all duration-200 ${
+                step === idx ? 'w-5 bg-primary' : 'w-1.5 bg-slate-300 dark:bg-white/25'
+              }`}
+            />
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {step > 0 && (
+            <button
+              type="button"
+              onClick={() => setStep((prev) => Math.max(0, prev - 1))}
+              className="h-8 rounded-lg px-3 text-label text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              上一步
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (step < TOTAL_STEPS - 1) {
+                setStep((prev) => prev + 1)
+              } else {
+                dismiss()
+              }
+            }}
+            className="h-8 rounded-lg bg-primary px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
+          >
+            {step === TOTAL_STEPS - 1 ? '完成' : '下一步'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
+}

@@ -143,8 +143,9 @@ export function AgentComposer(): JSX.Element {
   // (pi expands `/skill:name args` on submit; non-leading tokens are hoisted in main).
   const skillSuggestions = useMemo(() => {
     if (!skillMention || !skills.length) return []
+    const invocable = skills.filter((s) => s.enabled !== false)
     const q = skillMention.query.toLowerCase()
-    return q ? skills.filter((s) => s.name.toLowerCase().includes(q)) : skills
+    return q ? invocable.filter((s) => s.name.toLowerCase().includes(q)) : invocable
   }, [skillMention, skills])
   const skillMenuOpen = skillMention !== null && skillSuggestions.length > 0
 

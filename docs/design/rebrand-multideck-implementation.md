@@ -187,6 +187,7 @@ const gotTheLock = app.requestSingleInstanceLock()
 ### 8.2 已知遗留（release notes 声明）
 
 - 用户手动固定到任务栏的老图标升级后失效，需重新固定（Windows 无 API 清理）。
+- **[2026-12-01 补遗·已修复] 用户级开始菜单的 `MultiChat.lnk` 在升级中幸存**：electron-builder 卸载旧版时按注册表 ShortcutName 删快捷方式，但删除动作随卸载器 SHELL_CONTEXT 走单一视图——allusers 卸载流程只清理共享开始菜单，用户级（`%APPDATA%\...\Start Menu\Programs`）残留的 lnk 成为死角。该 lnk 内嵌 `System.AppUserModel.ID`（com.multichat.app，与冻结 appId 一致）却指向已删除的 `MultiChat.exe`，Windows 任务栏按 AUMID 反向匹配优先命中它，导致升级用户跳转列表显示旧名 "MultiChat"、任务栏图标因目标缺失而空白。本项在当初实施清单中完全盲区（只考虑了任务栏固定图标）。修复：1.3.6 尚未发布，修复直接合入 1.3.6 安装包——`customInstall` 执行 `MbRemoveLegacyShortcuts`，按字面路径删除用户级与共享两级开始菜单/桌面的 `MultiChat.lnk` 及其目录。已升级用户手工删除残留 lnk 后重启应用即恢复。
 - 手工加过 PATH 的用户（未走安装器复选框）会留一段指向已删除旧目录的死 PATH（无害死重）。
 - 旧 skill 副本失效，需按新 SKILL.md 提示重拷。
 - 降级安装老版本不恢复数据。

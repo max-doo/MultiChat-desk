@@ -1,0 +1,284 @@
+.vo-hero-stage {
+  background:
+    radial-gradient(80% 90% at 20% 15%, rgba(59, 130, 246, 0.08) 0%, rgba(59, 130, 246, 0) 65%),
+    radial-gradient(75% 85% at 85% 85%, rgba(20, 184, 166, 0.06) 0%, rgba(20, 184, 166, 0) 65%),
+    rgba(241, 245, 249, 0.65);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.dark .vo-hero-stage {
+  background:
+    radial-gradient(80% 90% at 20% 15%, rgba(59, 130, 246, 0.14) 0%, rgba(59, 130, 246, 0) 65%),
+    radial-gradient(75% 85% at 85% 85%, rgba(20, 184, 166, 0.10) 0%, rgba(20, 184, 166, 0) 65%),
+    rgba(15, 23, 42, 0.48);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* ============================================================
+   P1: 自由组合模式 SVG 动画（10.5s 循环，三变体：左右双栏 → 左一右二 → 四宫格）
+   ============================================================ */
+@keyframes vo-free-tl-resize {
+  0%, 30% { height: 176px; }
+  36%, 62% { height: 222px; }
+  69%, 92% { height: 106px; }
+  99%, 100% { height: 176px; }
+}
+@keyframes vo-free-ai2-fade {
+  0%, 29% { opacity: 1; }
+  35%, 94% { opacity: 0; }
+  99%, 100% { opacity: 1; }
+}
+@keyframes vo-free-ai2-resize {
+  0%, 30% { height: 176px; }
+  36%, 94% { height: 106px; }
+  99%, 100% { height: 176px; }
+}
+@keyframes vo-free-web-show {
+  0%, 32% { opacity: 0; }
+  38%, 90% { opacity: 1; }
+  96%, 100% { opacity: 0; }
+}
+@keyframes vo-free-term-show {
+  0%, 33% { opacity: 0; transform: translateY(6px); }
+  39%, 61% { opacity: 1; transform: translateY(0); }
+  67%, 100% { opacity: 0; transform: translateY(4px); }
+}
+@keyframes vo-free-v2-agent {
+  0%, 37% { opacity: 0; transform: scaleX(0.35); }
+  43%, 60% { opacity: 1; transform: scaleX(1); }
+  65%, 100% { opacity: 0; transform: scaleX(0.35); }
+}
+@keyframes vo-free-quad-panes {
+  0%, 64% { opacity: 0; transform: translateY(6px) scale(0.97); }
+  71%, 90% { opacity: 1; transform: translateY(0) scale(1); }
+  96%, 100% { opacity: 0; transform: translateY(4px) scale(0.98); }
+}
+@keyframes vo-free-unified-visibility {
+  0%, 28% { opacity: 1; transform: translateY(0); }
+  34%, 93% { opacity: 0; transform: translateY(14px); }
+  99%, 100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes vo-free-pill-right {
+  0%, 33% { opacity: 0; }
+  38%, 91% { opacity: 1; }
+  96%, 100% { opacity: 0; }
+}
+@keyframes vo-free-pill-left {
+  0%, 65% { opacity: 0; }
+  70%, 91% { opacity: 1; }
+  96%, 100% { opacity: 0; }
+}
+@keyframes vo-free-bar-glow {
+  0%, 4% { stroke: #cbd5e1; stroke-width: 1; }
+  9%, 22% { stroke: #3b82f6; stroke-width: 1.8; }
+  27%, 100% { stroke: #cbd5e1; stroke-width: 1; }
+}
+@keyframes vo-free-send-beam {
+  0%, 5% { opacity: 0; stroke-dashoffset: 140; }
+  12% { opacity: 1; stroke-dashoffset: 0; }
+  22% { opacity: 0; stroke-dashoffset: -60; }
+  100% { opacity: 0; stroke-dashoffset: -60; }
+}
+@keyframes vo-free-multi-reply {
+  0%, 10% { opacity: 0; transform: scaleX(0.3); }
+  17%, 28% { opacity: 1; transform: scaleX(1); }
+  34%, 100% { opacity: 0; transform: scaleX(0.3); }
+}
+@keyframes vo-free-single-reply {
+  0%, 74% { opacity: 0; transform: scaleX(0.3); }
+  80%, 90% { opacity: 1; transform: scaleX(1); }
+  95%, 100% { opacity: 0; transform: scaleX(0.3); }
+}
+@keyframes vo-free-clip-highlight {
+  0%, 68% { opacity: 0; }
+  73%, 89% { opacity: 1; }
+  94%, 100% { opacity: 0; }
+}
+@keyframes vo-free-clip-arc {
+  0%, 70% { opacity: 0; stroke-dashoffset: 180; }
+  76% { opacity: 1; stroke-dashoffset: 0; }
+  88% { opacity: 0.75; stroke-dashoffset: 0; }
+  93%, 100% { opacity: 0; stroke-dashoffset: 0; }
+}
+@keyframes vo-free-clip-dot {
+  0%, 70% { opacity: 0; offset-distance: 0%; }
+  72% { opacity: 1; }
+  81% { opacity: 1; offset-distance: 100%; }
+  84%, 100% { opacity: 0; offset-distance: 100%; }
+}
+
+.vo-anim-free .vo-free-pane-tl { animation: vo-free-tl-resize 10.5s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.vo-anim-free .vo-free-ai2-wrap { animation: vo-free-ai2-fade 10.5s ease-in-out infinite; }
+.vo-anim-free .vo-free-ai2-rect { animation: vo-free-ai2-resize 10.5s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.vo-anim-free .vo-free-pane-web { animation: vo-free-web-show 10.5s ease-in-out infinite; }
+.vo-anim-free .vo-free-pane-term {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vo-free-term-show 10.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.vo-anim-free .vo-free-v2-reply {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: vo-free-v2-agent 10.5s ease-out infinite;
+}
+.vo-anim-free .vo-free-quad-row {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vo-free-quad-panes 10.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.vo-anim-free .vo-free-unified-wrap {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vo-free-unified-visibility 10.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.vo-anim-free .vo-free-pill-right { animation: vo-free-pill-right 10.5s ease-in-out infinite; }
+.vo-anim-free .vo-free-pill-left { animation: vo-free-pill-left 10.5s ease-in-out infinite; }
+.vo-anim-free .vo-free-unified-rect { animation: vo-free-bar-glow 10.5s ease-in-out infinite; }
+.vo-anim-free .vo-free-beam {
+  stroke-dasharray: 140;
+  animation: vo-free-send-beam 10.5s ease-out infinite;
+}
+.vo-anim-free .vo-free-reply-multi {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: vo-free-multi-reply 10.5s ease-out infinite;
+}
+.vo-anim-free .vo-free-reply-single {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: vo-free-single-reply 10.5s ease-out infinite;
+}
+.vo-anim-free .vo-free-clip-box { animation: vo-free-clip-highlight 10.5s ease-in-out infinite; }
+.vo-anim-free .vo-free-clip-path {
+  stroke-dasharray: 180;
+  animation: vo-free-clip-arc 10.5s ease-out infinite;
+}
+.vo-anim-free .vo-free-clip-pulse {
+  offset-path: path("M 340 206 C 316 168, 286 134, 236 112");
+  animation: vo-free-clip-dot 10.5s ease-in-out infinite;
+}
+
+/* ============================================================
+   P2: 文档工作台 SVG 动画（7.2s 循环）
+   ============================================================ */
+@keyframes vo-wb-file-active {
+  0%, 10% { fill-opacity: 0.25; }
+  18%, 88% { fill-opacity: 1; }
+  96%, 100% { fill-opacity: 0.25; }
+}
+@keyframes vo-wb-doc-lines {
+  0%, 12% { opacity: 0.35; transform: translateY(4px); }
+  22%, 88% { opacity: 1; transform: translateY(0); }
+  96%, 100% { opacity: 0.35; transform: translateY(4px); }
+}
+@keyframes vo-wb-selection {
+  0%, 24% { opacity: 0; transform: scaleX(0.2); }
+  32%, 78% { opacity: 1; transform: scaleX(1); }
+  88%, 100% { opacity: 0; transform: scaleX(1); }
+}
+@keyframes vo-wb-ask-arc {
+  0%, 30% { opacity: 0; stroke-dashoffset: 160; }
+  40% { opacity: 1; stroke-dashoffset: 0; }
+  56% { opacity: 0.85; stroke-dashoffset: 0; }
+  66%, 100% { opacity: 0; stroke-dashoffset: 0; }
+}
+@keyframes vo-wb-ask-dot {
+  0%, 30% { opacity: 0; offset-distance: 0%; }
+  33% { opacity: 1; }
+  45% { opacity: 1; offset-distance: 100%; }
+  50%, 100% { opacity: 0; offset-distance: 100%; }
+}
+@keyframes vo-wb-ai-bubble {
+  0%, 40% { opacity: 0; transform: translateY(6px); }
+  48%, 88% { opacity: 1; transform: translateY(0); }
+  96%, 100% { opacity: 0; transform: translateY(4px); }
+}
+@keyframes vo-wb-diff-block {
+  0%, 56% { opacity: 0; transform: translateX(10px) scale(0.97); }
+  65%, 88% { opacity: 1; transform: translateX(0) scale(1); }
+  96%, 100% { opacity: 0; transform: translateX(6px) scale(0.98); }
+}
+@keyframes vo-wb-accept-badge {
+  0%, 70% { opacity: 0; transform: scale(0.7); }
+  76%, 88% { opacity: 1; transform: scale(1); }
+  96%, 100% { opacity: 0; transform: scale(0.8); }
+}
+
+.vo-anim-wb .vo-wb-active-item { animation: vo-wb-file-active 7.2s ease-in-out infinite; }
+.vo-anim-wb .vo-wb-doc-body { animation: vo-wb-doc-lines 7.2s ease-out infinite; }
+.vo-anim-wb .vo-wb-sel-bar {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: vo-wb-selection 7.2s ease-out infinite;
+}
+.vo-anim-wb .vo-wb-ask-line {
+  stroke-dasharray: 160;
+  animation: vo-wb-ask-arc 7.2s ease-out infinite;
+}
+.vo-anim-wb .vo-wb-ask-pulse {
+  offset-path: path("M 284 98 C 318 76, 342 66, 376 68");
+  animation: vo-wb-ask-dot 7.2s ease-in-out infinite;
+}
+.vo-anim-wb .vo-wb-ai-card { animation: vo-wb-ai-bubble 7.2s ease-out infinite; }
+.vo-anim-wb .vo-wb-diff-card {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vo-wb-diff-block 7.2s ease-out infinite;
+}
+.vo-anim-wb .vo-wb-accept-pill {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vo-wb-accept-badge 7.2s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+
+/* ============================================================
+   P3: multideck CLI Skill SVG 动画（6s 循环）
+   ============================================================ */
+@keyframes vo-cli-packet-out {
+  0%, 10% { opacity: 0; offset-distance: 0%; }
+  16% { opacity: 1; }
+  44% { opacity: 1; offset-distance: 100%; }
+  50%, 100% { opacity: 0; offset-distance: 100%; }
+}
+@keyframes vo-cli-packet-back {
+  0%, 52% { opacity: 0; offset-distance: 0%; }
+  58% { opacity: 1; }
+  84% { opacity: 1; offset-distance: 100%; }
+  90%, 100% { opacity: 0; offset-distance: 100%; }
+}
+@keyframes vo-cli-desk-glow {
+  0%, 38% { stroke: #cbd5e1; }
+  46%, 68% { stroke: #3b82f6; }
+  78%, 100% { stroke: #cbd5e1; }
+}
+@keyframes vo-cli-cursor-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.vo-anim-cli .vo-cli-dot-out {
+  offset-path: path("M 206 102 L 314 102");
+  animation: vo-cli-packet-out 6s ease-in-out infinite;
+}
+.vo-anim-cli .vo-cli-dot-back {
+  offset-path: path("M 314 126 L 206 126");
+  animation: vo-cli-packet-back 6s ease-in-out infinite;
+}
+.vo-anim-cli .vo-cli-desk-frame { animation: vo-cli-desk-glow 6s ease-in-out infinite; }
+.vo-anim-cli .vo-cli-cursor { animation: vo-cli-cursor-blink 1s step-end infinite; }
+
+/* SVG adaptive colors */
+.vo-svg-card-bg { fill: #ffffff; stroke: #e2e8f0; }
+.dark .vo-svg-card-bg { fill: #1e293b; stroke: #334155; }
+.vo-svg-ink { fill: #1f2937; }
+.dark .vo-svg-ink { fill: #f1f5f9; }
+.vo-svg-muted { fill: #94a3b8; }
+.dark .vo-svg-muted { fill: #64748b; }
+.vo-svg-line { fill: #cbd5e1; }
+.dark .vo-svg-line { fill: #475569; }
+.vo-svg-ai-bg { fill: #eff6ff; stroke: #93c5fd; }
+.dark .vo-svg-ai-bg { fill: rgba(59, 130, 246, 0.16); stroke: rgba(96, 165, 250, 0.55); }
+.vo-svg-doc-bg { fill: #ffffff; stroke: #cbd5e1; }
+.dark .vo-svg-doc-bg { fill: #1e293b; stroke: #475569; }
+.vo-svg-teal-bg { fill: #f0fdfa; stroke: #5eead4; }
+.dark .vo-svg-teal-bg { fill: rgba(20, 184, 166, 0.14); stroke: rgba(45, 212, 191, 0.45); }

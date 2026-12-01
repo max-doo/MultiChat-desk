@@ -32,6 +32,13 @@ export function ensureKbTerminalSeeded(slotId: KbSlotId): void {
  * 返回对象在调用处用 useMemo 固定引用（render 期新建会让下层 effect 反复重跑）。
  */
 export function createKbTerminalHost(slotId: KbSlotId): TerminalPaneHost {
+  // 最后一个标签关闭 = 会话终结：知识库槽位是用户不动产布局，不能像 free 那样
+  // 摧毁面板/槽位本身；映射为重置回一个全新默认标签——PTY 会话终结语义保留，
+  // 不动产布局不动（Ctrl+W 收尾与点 × 行为一致）。
+  const resetToFreshTab = (): void => {
+    const tab: FreeTerminalTab = { id: nextFreeId('term-tab'), shell: null, cwd: null }
+    useWorkbenchStore.getState().setSlotTerminal(slotId, { tabs: [tab], activeTabId: tab.id })
+  }
   return {
     updateTerminalPane: (_paneId, patch) => {
       const current = readSnapshot(slotId)
@@ -41,18 +48,15 @@ export function createKbTerminalHost(slotId: KbSlotId): TerminalPaneHost {
         activeTabId: patch.activeTabId ?? current.activeTabId
       })
     },
-    // 最后一个标签关闭 = 会话终结：知识库槽位是用户不动产布局，不能像 free 那样
-    // 摧毁面板/槽位本身；映射为重置回一个全新默认标签——PTY 会话终结语义保留，
-    // 不动产布局不动（Ctrl+W 收尾与点 × 行为一致）。
-    closePane: () => {
-      const tab: FreeTerminalTab = { id: nextFreeId('term-tab'), shell: null, cwd: null }
-      useWorkbenchStore.getState().setSlotTerminal(slotId, { tabs: [tab], activeTabId: tab.id })
-    },
+    closePane: resetToFreshTab,
     supportsMaximize: false,
     toggleMaximize: () => undefined,
     clearMaximizeIfActive: () => false,
     supportsPaneClose: false,
-    requestCloseConfirm: () => undefined,
+    // 槽位无面板摧毁语义，下层最后标签关闭改走本入口后，退化为原重置行为——
+    // 不会静默失效；槽位重置不动布局，确认收益低，与槽位 chrome 关闭按钮
+    // （同样无确认）保持一致。
+    requestCloseConfirm: resetToFreshTab,
     preferredVaultPath: () => useWorkbenchStore.getState().workspacePath,
     workspaceCwds: () => {
       const workspacePath = useWorkbenchStore.getState().workspacePath

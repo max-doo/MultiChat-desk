@@ -1,4 +1,4 @@
-// 网页面板 store 参数化上下文（知识库槽位化 redesign）
+// 浏览器面板 store 参数化上下文（知识库槽位化 redesign）
 //
 // FreeWebTabStrip / FreeWebTabView / useWebTabLRU 原本硬编码 useFreeWorkbenchStore。
 // 知识库侧边栏的浏览器槽位复用同一套下层件，但状态落在 workbenchStore 的槽位切片：
@@ -8,7 +8,7 @@ import { createContext, useContext, useMemo } from 'react'
 import type { FreeWebTab } from '../../../../../shared/types/freeWorkbench'
 import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 
-/** 网页面板标签操作接口：方法签名与 freeWorkbenchStore 的 web* 通道一致（paneId 由各实现绑定） */
+/** 浏览器面板标签操作接口：方法签名与 freeWorkbenchStore 的 web* 通道一致（paneId 由各实现绑定） */
 export interface WebTabActions {
   webAddTab: (url?: string) => void
   webCloseTab: (tabId: string) => void

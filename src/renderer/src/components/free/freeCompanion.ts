@@ -73,7 +73,7 @@ export function collectCompanionTargets(panes: Record<string, FreePaneState>): C
       paneId: pane.id,
       kind: 'ai' as const,
       label,
-      sublabel: '网页对话 AI',
+      sublabel: '网页 AI',
       modelId,
       logo: model?.logo
     }

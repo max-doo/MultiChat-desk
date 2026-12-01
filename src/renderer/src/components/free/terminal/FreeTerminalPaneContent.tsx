@@ -836,9 +836,11 @@ function FreeTerminalPaneContentInner({
 
   const closeTab = useCallback(
     (tabId: string): void => {
-      // 最后一个标签关闭即整个会话结束——与 Windows Terminal 同语义，关闭面板
+      // 最后一个标签关闭即整个会话结束——与 Windows Terminal 同语义，但关闭面板
+      // 是不可逆操作，先经宿主确认弹层（free=关闭面板确认；知识库槽位无面板摧毁，
+      // 其 requestCloseConfirm 退化为原重置语义，槽位布局不动）。
       if (tabs.length <= 1) {
-        if (canClose) host.closePane(pane.id)
+        if (canClose) host.requestCloseConfirm(pane.id)
         return
       }
       const index = tabs.findIndex((tab) => tab.id === tabId)
@@ -976,7 +978,7 @@ function FreeTerminalPaneContentInner({
       {/* 标签条即顶栏（Windows Terminal 风格）：常显暗色条，承载拖拽把手、
           右键菜单、双击最大化。选中标签与终端区域同色、顶角圆角、直抵条底，
           与下方终端融为一体；标签溢出时横向收缩滚动 + 边缘淡出，
-          「全部标签」下拉提供完整列表管理。 */}
+          「全部标签」下拉提供完整列表管理。「+」紧随末个标签（对齐文件/网页标签栏）。 */}
       <div
         data-pane-menu
         onPointerDown={onDragPointerDown}
@@ -1051,10 +1053,14 @@ function FreeTerminalPaneContentInner({
             )
           })}
         </div>
+        {/* 「+」紧随末个标签（对齐文件/网页标签栏），点击弹出 Shell/工作区/Agent 启动菜单；
+            容器 items-end 与标签同底缘对齐（h-7 按钮与 h-7 标签同高同心） */}
+        <div className="flex items-end shrink-0" data-no-pane-drag>
+          <TerminalLaunchMenu onNewTab={newTab} currentCwd={activeTab.cwd} />
+        </div>
         {/* 未溢出时的拖拽留白：弹性占位，溢出时自动缩至 0 */}
         <div className="flex-1 min-w-0" />
         <div className="flex items-center gap-0.5 shrink-0" data-no-pane-drag>
-          <TerminalLaunchMenu onNewTab={newTab} currentCwd={activeTab.cwd} />
           {tabs.length > 1 && (
             <TerminalTabsMenu
               tabs={tabs}

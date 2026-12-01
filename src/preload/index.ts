@@ -76,6 +76,7 @@ import type {
   WorkbenchWorkspaceRegistrationInfo
 } from '../shared/types/workspaceScope'
 import type { SystemMemoryPressureEvent, SystemRenderProcessGoneEvent } from '../shared/types/systemEvents'
+import type { BackupExportResult, BackupPreview, BackupRestoreOptions, BackupRestoreResult } from '../shared/types/backup'
 import type {
   TerminalCreateOptions,
   TerminalDataEvent,
@@ -386,21 +387,16 @@ const api = {
     return () => ipcRenderer.removeListener('tasksplit:task-changed', handler)
   },
 
-  exportCache: (): Promise<{ success: boolean; filePath?: string; error?: string }> =>
-    ipcRenderer.invoke('export-cache'),
-
-  // 导入缓存数据（返回预览，不直接写入）
-  importCache: (): Promise<{
-    success: boolean
-    data?: {
-      keys: string[]
-      conflicts: string[]
-      file: string
-      values: Record<string, unknown>
-      businessCounts?: Record<string, DataImportResult>
-    }
-    error?: string
-  }> => ipcRenderer.invoke('import-cache'),
+  backupExport: (): Promise<{ success: boolean; data?: BackupExportResult; error?: string }> =>
+    ipcRenderer.invoke('backup:export'),
+  backupPick: (): Promise<{ success: boolean; data?: string; error?: string }> =>
+    ipcRenderer.invoke('backup:pick'),
+  backupPreview: (filePath: string): Promise<{ success: boolean; data?: BackupPreview; error?: string }> =>
+    ipcRenderer.invoke('backup:preview', filePath),
+  backupRestore: (filePath: string, options: BackupRestoreOptions): Promise<{ success: boolean; data?: BackupRestoreResult; error?: string }> =>
+    ipcRenderer.invoke('backup:restore', filePath, options),
+  backupRestart: (): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('backup:restart'),
 
   writeTempMarkdown: (params: {
     content: string
@@ -988,8 +984,14 @@ const api = {
     ipcRenderer.invoke('agent:delete-credential', { providerId }),
   agentGetActiveModel: (): Promise<{ success: boolean; data?: { providerId: string; modelId: string; baseUrl?: string }; error?: string }> =>
     ipcRenderer.invoke('agent:get-active-model'),
-  agentListSkills: (cwd?: string): Promise<{ success: boolean; data?: Array<{ name: string; description: string; filePath: string; disableModelInvocation: boolean }>; error?: string }> =>
+  agentListSkills: (cwd?: string): Promise<{ success: boolean; data?: Array<{ name: string; description: string; filePath: string; baseDir: string; disableModelInvocation: boolean; source: 'bundled' | 'default' | 'extra' | 'project' | 'other'; enabled: boolean }>; error?: string }> =>
     ipcRenderer.invoke('agent:list-skills', { cwd }),
+  agentSetSkillEnabled: (name: string, enabled: boolean): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:set-skill-enabled', { name, enabled }),
+  agentGetGlobalRules: (): Promise<{ success: boolean; data?: { path: string; content: string }; error?: string }> =>
+    ipcRenderer.invoke('agent:get-global-rules'),
+  agentSetGlobalRules: (content: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:set-global-rules', { content }),
   agentGetConfig: (): Promise<{
     success: boolean
     data?: {

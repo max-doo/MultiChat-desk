@@ -62,6 +62,21 @@ import { LEGACY_WORKBENCH_OWNER } from '../../shared/types/workspaceScope'
 // 应用与版本库内部目录：无论是否被 Git 忽略，都不参与文件树展示
 const INTERNAL_DIR_NAMES = new Set(['.git', '.trash'])
 
+// .multideck 根目录对用户透明可见（settings 等用户可理解的配置），
+// 但其数据子目录是机器管理的内部状态（与 .git 内部文件同性质）：
+// 无条件硬隐藏、不依赖用户可编辑的 .gitignore——编辑 office 备份会摧毁
+// 唯一的恢复副本，diff-review blob 进搜索结果会像重复文档一样误导打开。
+const MULTIDECK_HIDDEN_SUBDIRS = new Set([
+  'annotations',
+  'diff-review',
+  'frontmatter-backup',
+  'office-backup',
+  'image',
+  'task-results',
+  'cache',
+  'logs'
+])
+
 const BLOCKED_IMPORT_NAMES = new Set(['.git', '.multideck', '.trash'])
 
 const GIT_META_FILE_NAMES = new Set(['.gitignore', '.gitattributes', '.gitmodules'])
@@ -246,12 +261,19 @@ function isInternalPath(relativePosix: string): boolean {
   return INTERNAL_DIR_NAMES.has(relativePosix.split('/')[0])
 }
 
+function isMultideckInternalPath(relativePosix: string): boolean {
+  const segments = relativePosix.split('/')
+  if (segments[0] !== '.multideck' || segments.length < 2) return false
+  return MULTIDECK_HIDDEN_SUBDIRS.has(segments[1])
+}
+
 function createEntryFilter(
   ignoredPaths: Set<string> | null,
   gitignoreMatcher?: (relativePosix: string, isDirectory: boolean) => boolean
 ) {
   return (relativePosix: string, name: string, isDirectory: boolean = false): boolean => {
     if (isInternalPath(relativePosix)) return true
+    if (isMultideckInternalPath(relativePosix)) return true
     if (GIT_META_FILE_NAMES.has(name)) return true
     if (ALWAYS_HIDDEN_NAMES.has(name) || name.endsWith('.egg-info')) return true
     if (ignoredPaths) {
@@ -957,7 +979,7 @@ export function isWorkspaceAccessible(workspaceRoot: string): boolean {
 async function ensureAnnotationGitignore(workspaceRoot: string): Promise<void> {
   await appendGitignorePatterns(
     workspaceRoot,
-    ['.multideck/annotations/', '.multideck/frontmatter-backup/'],
+    ['.multideck/annotations/', '.multideck/frontmatter-backup/', '.multideck/office-backup/'],
     '# 应用生成物'
   )
     .catch(() => undefined)
@@ -1254,7 +1276,8 @@ export async function isKnownWorkspaceRoot(
 
 /**
  * 递归扫描工作区文件树
- * - 只隐藏 Git/.gitignore 忽略的路径与 .git/.trash 内部目录；未被忽略的点号目录（如 .multideck/.agents/.claude）正常显示
+ * - 隐藏 Git/.gitignore 忽略的路径与 .git/.trash 内部目录；.multideck 数据子目录与 .git 同性质无条件隐藏，
+ *   .multideck 根目录本身与其余未被忽略的点号目录（如 .agents/.claude）正常显示
  * - 文件夹在前，同级按自然语言顺序排序
  * - 安全跳过符号链接越界节点
  */

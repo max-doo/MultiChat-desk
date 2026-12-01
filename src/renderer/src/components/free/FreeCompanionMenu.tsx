@@ -259,7 +259,7 @@ function FreeCompanionMenu({
                 <span className="w-4 h-4 rounded bg-blue-50 text-primary flex items-center justify-center text-[12px] font-bold">
                   +
                 </span>
-                <span>新建 AI 面板并注入</span>
+                <span>新建网页 AI 面板并注入</span>
               </button>
             </>
           )}

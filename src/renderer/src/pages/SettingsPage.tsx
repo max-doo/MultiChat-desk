@@ -5,7 +5,6 @@ import {
   DEEP_RESEARCH_SUPPORTED_MODEL_IDS,
   IMAGE_GENERATION_SUPPORTED_MODEL_IDS,
   type SummaryPrompt,
-  type ApiConfig,
   type ModelConfig,
   type ProductMode,
   type ProductModeConfig
@@ -23,8 +22,9 @@ import {
 } from '../components/workbench/agent/AgentProviderSettings'
 import { AgentSkillsSettings } from '../components/workbench/agent/AgentSkillsSettings'
 import { AppIcon, type AppIconName } from '../components/icons/AppIcon'
+import type { BackupAssetGroup, BackupPreview, BackupRestoreResult } from '../../../shared/types/backup'
 
-type SettingsPageId = 'interface' | 'agent' | 'efficiency' | 'system'
+type SettingsPageId = 'interface' | 'models' | 'agent' | 'efficiency' | 'system'
 
 interface NavPageItem {
   id: SettingsPageId
@@ -34,6 +34,7 @@ interface NavPageItem {
 
 const NAV_PAGES: NavPageItem[] = [
   { id: 'interface', label: '界面与模式', icon: 'web_asset' },
+  { id: 'models', label: '模型和供应商', icon: 'hub' },
   { id: 'agent', label: 'Agent 配置', icon: 'smart_toy' },
   { id: 'efficiency', label: '效率', icon: 'speed' },
   { id: 'system', label: '系统', icon: 'settings' }
@@ -66,16 +67,16 @@ const SHORTCUT_ITEMS = [
   { key: 'search', label: '划词召唤 - 搜索', placeholder: 'CommandOrControl+Shift+F' }
 ] as const
 
-const CACHE_KEY_LABELS: Record<string, string> = {
-  displayMode: '显示模式',
-  models: '主界面模型列表',
-  apiConfig: '总结与任务分配配置',
-  summaryModels: '任务分配可用模型（已废弃，导入忽略）',
-  history: '主界面对话历史',
-  summaryHistory: '总结历史记录',
-  notes: '笔记、共享快照与思维导图',
-  geminiAccountUrl: 'Gemini 账户 URL'
-}
+const BACKUP_GROUP_ROWS: Array<{ key: BackupAssetGroup; label: string }> = [
+  { key: 'history', label: '对话与总结历史' },
+  { key: 'notes', label: '笔记与批注' },
+  { key: 'vault', label: '知识库文件与导图' },
+  { key: 'prompts', label: '总结提示词' },
+  { key: 'agentSessions', label: 'Agent 会话' },
+  { key: 'agentTasks', label: 'Agent 任务' },
+  { key: 'agentFiles', label: 'Agent 任务产出' },
+  { key: 'agentSettings', label: 'Agent 设置与技能' }
+]
 
 function uniqueById<T extends { id: string }>(items: T[]): T[] {
   const seen = new Set<string>()
@@ -573,8 +574,8 @@ function ModelOrderCard(): JSX.Element {
   )
 }
 
-/** Agent 配置分页：标题与供应商工具栏固定在顶部，内容区独立滚动 */
-function AgentSettingsPageSection({ active }: { active: boolean }): JSX.Element {
+/** 模型和供应商分页：标题与供应商工具栏固定在顶部，内容区独立滚动 */
+function ModelProviderSettingsPageSection({ active }: { active: boolean }): JSX.Element {
   const agentState = useAgentProviderSettingsState({ inlineAuth: true })
   return (
     <div
@@ -584,9 +585,9 @@ function AgentSettingsPageSection({ active }: { active: boolean }): JSX.Element 
       <div className="shrink-0 px-6 pb-4 pt-3">
         <div className="max-w-6xl space-y-4">
           <SectionHeader
-            icon="smart_toy"
-            title="Agent 配置"
-            description="内置 Agent 模型、Skills 与命令权限"
+            icon="hub"
+            title="模型和供应商"
+            description="内置 Agent 的模型目录、凭据与自定义网关"
           />
           <AgentProviderToolbar state={agentState} />
         </div>
@@ -596,8 +597,31 @@ function AgentSettingsPageSection({ active }: { active: boolean }): JSX.Element 
           <div className="rounded-xl glass-panel p-4">
             <AgentProviderContent state={agentState} />
           </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Agent 配置分页：Skills 管理、命令权限与全局规则 */
+function AgentSettingsPageSection({ active }: { active: boolean }): JSX.Element {
+  return (
+    <div
+      className={`h-full min-h-0 flex-col ${active ? 'flex' : 'hidden'}`}
+      aria-hidden={!active}
+    >
+      <div className="shrink-0 px-6 pb-4 pt-3">
+        <div className="max-w-6xl">
+          <SectionHeader
+            icon="smart_toy"
+            title="Agent 配置"
+            description="Skills、命令权限与全局规则"
+          />
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-1">
+        <div className="max-w-6xl space-y-4 pb-10">
           <div className="rounded-xl glass-panel p-4">
-            <div className="mb-3 text-body font-medium text-text-primary">技能目录与命令权限</div>
             <AgentSkillsSettings />
           </div>
         </div>
@@ -826,144 +850,97 @@ export default function SettingsPage(): JSX.Element {
     }
   }
 
-  // 备份与内联恢复预览状态
+  // 数据备份与跨机迁移状态
   const [storageFeedback, setStorageFeedback] = useState<{
     tone: 'error' | 'success' | 'info'
     message: string
   } | null>(null)
-  const [importPreview, setImportPreview] = useState<{
-    file: string
-    keys: string[]
-    conflicts: string[]
-    values: Record<string, unknown>
-    businessCounts?: Record<string, { added: number; unchanged: number; conflicts: number }>
-  } | null>(null)
-  const [overwriteBusiness, setOverwriteBusiness] = useState(false)
-  const [importingCache, setImportingCache] = useState(false)
+  const [backupBusy, setBackupBusy] = useState<'export' | 'preview' | 'restore' | null>(null)
+  const [backupPreview, setBackupPreview] = useState<BackupPreview | null>(null)
+  const [restoreResult, setRestoreResult] = useState<BackupRestoreResult | null>(null)
+  const [backupOverwrite, setBackupOverwrite] = useState({
+    records: false,
+    vault: false,
+    agentSessions: false,
+    agentFiles: false
+  })
+  const [backupSafety, setBackupSafety] = useState(true)
 
-  const handleExportCache = async (): Promise<void> => {
+  const handleExportBackup = async (): Promise<void> => {
     setStorageFeedback(null)
-    if (!window.api?.exportCache) {
-      setStorageFeedback({ tone: 'error', message: 'exportCache API 不可用' })
-      return
-    }
+    if (!window.api?.backupExport || backupBusy) return
     await useAppStore.getState().retryHistorySave()
     const saveError = useAppStore.getState().historySaveError
     if (saveError) {
       setStorageFeedback({ tone: 'error', message: `历史尚未保存，备份未开始：${saveError}` })
       return
     }
-    const result = await window.api.exportCache()
-    if (result.success) {
-      setStorageFeedback({
-        tone: 'success',
-        message: result.filePath ? `配置与业务数据已导出至 ${result.filePath}` : '备份导出成功'
-      })
-    } else if (result.error !== '用户取消') {
-      setStorageFeedback({ tone: 'error', message: `导出失败: ${result.error}` })
+    setBackupBusy('export')
+    try {
+      const result = await window.api.backupExport()
+      if (result.success && result.data) {
+        setStorageFeedback({ tone: 'success', message: `备份已导出至 ${result.data.filePath}` })
+      } else if (result.error !== '用户取消') {
+        setStorageFeedback({ tone: 'error', message: `导出失败: ${result.error}` })
+      }
+    } finally {
+      setBackupBusy(null)
     }
   }
 
-  const handleImportCache = async (): Promise<void> => {
+  const handlePickBackup = async (): Promise<void> => {
     setStorageFeedback(null)
-    if (!window.api?.importCache) {
-      setStorageFeedback({ tone: 'error', message: 'importCache API 不可用' })
-      return
-    }
-    if (window.api.exportCache) {
-      try {
-        await window.api.exportCache()
-      } catch (e) {
-        console.warn('导入前自动备份失败:', e)
+    if (!window.api?.backupPick || !window.api.backupPreview || backupBusy) return
+    setBackupBusy('preview')
+    try {
+      const picked = await window.api.backupPick()
+      if (!picked.success || !picked.data) {
+        if (picked.error && picked.error !== '用户取消') {
+          setStorageFeedback({ tone: 'error', message: `导入失败: ${picked.error}` })
+        }
+        return
       }
-    }
-
-    const result = await window.api.importCache()
-    if (!result.success) {
-      if (result.error !== '用户取消') {
-        setStorageFeedback({ tone: 'error', message: `导入失败: ${result.error}` })
+      const preview = await window.api.backupPreview(picked.data)
+      if (!preview.success || !preview.data) {
+        setStorageFeedback({ tone: 'error', message: `备份预检失败: ${preview.error || '未知错误'}` })
+        return
       }
-      return
+      setBackupOverwrite({ records: false, vault: false, agentSessions: false, agentFiles: false })
+      setBackupSafety(true)
+      setRestoreResult(null)
+      setBackupPreview(preview.data)
+    } finally {
+      setBackupBusy(null)
     }
-    const data = result.data
-    if (!data) return
-
-    setOverwriteBusiness(false)
-    setImportPreview({
-      file: data.file,
-      keys: data.keys,
-      conflicts: data.conflicts,
-      values: data.values,
-      businessCounts: data.businessCounts
-    })
   }
 
-  const handleConfirmImportCache = async (): Promise<void> => {
-    if (!importPreview || !window.api?.storeSet || importingCache) return
-    const { keys, values } = importPreview
-    setImportingCache(true)
+  const handleConfirmRestore = async (): Promise<void> => {
+    if (!backupPreview || !window.api?.backupRestore || backupBusy) return
+    setBackupBusy('restore')
     setStorageFeedback(null)
-
     try {
-      for (const k of keys) {
-        if (k === 'history' || k === 'summaryHistory' || k === 'notes') {
-          const result =
-            k === 'notes'
-              ? await window.api.notesImport(values[k], overwriteBusiness)
-              : await window.api.historyImport(
-                  k === 'history' ? 'conversation' : 'summary',
-                  values[k],
-                  overwriteBusiness
-                )
-          if (!result.success) throw new Error(result.error || '恢复业务数据失败')
-          continue
-        }
-        const value = values[k]
-        if (k === 'apiConfig' && value && typeof value === 'object') {
-          const {
-            providers: _p,
-            activeProviderId: _a,
-            lastSelectedAgentId: _l,
-            apiKey: _k,
-            baseUrl: _b,
-            ...rest
-          } = value as Record<string, unknown>
-          await window.api.storeSet(k, { ...rest, summaryPrompts: rest.summaryPrompts })
-          continue
-        }
-        if (k === 'summaryModels') continue
-        await window.api.storeSet(k, value)
-      }
-    } catch (error) {
-      setStorageFeedback({
-        tone: 'error',
-        message: error instanceof Error ? error.message : '恢复失败，已完成的数据保留，可安全重试'
+      const result = await window.api.backupRestore(backupPreview.file, {
+        overwriteRecords: backupOverwrite.records,
+        overwriteVault: backupOverwrite.vault,
+        overwriteAgentSessions: backupOverwrite.agentSessions,
+        overwriteAgentFiles: backupOverwrite.agentFiles,
+        overwriteAgentSettings: backupOverwrite.agentFiles,
+        preRestoreBackup: backupSafety
       })
-      setImportingCache(false)
-      return
+      if (!result.success || !result.data) {
+        setStorageFeedback({ tone: 'error', message: `恢复失败: ${result.error || '未知错误'}` })
+        return
+      }
+      setRestoreResult(result.data)
+      setBackupPreview(null)
+    } finally {
+      setBackupBusy(null)
     }
+  }
 
-    await useAppStore.getState().refreshHistoryLists()
-
-    try {
-      const [apiConfigVal, modelsVal] = await Promise.all([
-        window.api.storeGet('apiConfig') as Promise<ApiConfig | undefined>,
-        window.api.storeGet('models') as Promise<ModelConfig[] | undefined>
-      ])
-      const patch: Record<string, unknown> = {}
-      if (apiConfigVal) patch.apiConfig = apiConfigVal
-      if (Array.isArray(modelsVal) && modelsVal.length > 0) patch.models = modelsVal
-      if (Object.keys(patch).length > 0) useAppStore.setState(patch)
-    } catch (e) {
-      console.warn('导入后刷新内存态失败，建议重启应用:', e)
-    }
-
-    setImportPreview(null)
-    setImportingCache(false)
-    setStorageFeedback({
-      tone: 'success',
-      message: '数据恢复完成。历史、笔记和导图已刷新；其他配置建议重启后使用。'
-    })
+  const handleRestartApp = async (): Promise<void> => {
+    if (!window.api?.backupRestart) return
+    await window.api.backupRestart()
   }
 
   const renderNavItem = (item: NavPageItem): JSX.Element => {
@@ -1026,11 +1003,12 @@ export default function SettingsPage(): JSX.Element {
 
       {/* 右侧分页配置内容区 */}
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        <ModelProviderSettingsPageSection active={activePage === 'models'} />
         <AgentSettingsPageSection active={activePage === 'agent'} />
         <div
           ref={scrollContainerRef}
           className={`min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3 ${
-            activePage === 'agent' ? 'hidden' : ''
+            activePage === 'agent' || activePage === 'models' ? 'hidden' : ''
           }`}
         >
         <div className="max-w-6xl pb-10">
@@ -1391,31 +1369,33 @@ export default function SettingsPage(): JSX.Element {
                 <div className="space-y-3 rounded-xl glass-panel p-4">
                   <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                      <div className="text-body font-medium text-text-primary">应用缓存与业务数据</div>
+                      <div className="text-body font-medium text-text-primary">跨机迁移备份</div>
                       <div className="mt-0.5 text-caption text-text-secondary">
-                        导出或恢复 JSON 备份（恢复前自动尝试备份）
+                        历史、笔记、知识库、提示词与布局配置
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        disabled={backupBusy !== null}
                         onClick={() => {
-                          void handleExportCache()
+                          void handleExportBackup()
                         }}
-                        className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/5"
+                        className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
                       >
                         <AppIcon name="download" size={14} />
-                        <span>备份数据</span>
+                        <span>{backupBusy === 'export' ? '导出中…' : '备份数据'}</span>
                       </button>
                       <button
                         type="button"
+                        disabled={backupBusy !== null}
                         onClick={() => {
-                          void handleImportCache()
+                          void handlePickBackup()
                         }}
-                        className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/5"
+                        className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
                       >
                         <AppIcon name="upload" size={14} />
-                        <span>恢复数据</span>
+                        <span>{backupBusy === 'preview' ? '预检中…' : '恢复数据'}</span>
                       </button>
                     </div>
                   </div>
@@ -1428,76 +1408,179 @@ export default function SettingsPage(): JSX.Element {
                     />
                   )}
 
-                  {importPreview && (
+                  {backupPreview && (
                     <div className="space-y-3 rounded-lg border border-primary/25 bg-white/80 p-3.5 dark:border-white/15 dark:bg-white/5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-body font-medium text-text-primary">确认恢复数据</span>
                         <button
                           type="button"
-                          onClick={() => setImportPreview(null)}
+                          onClick={() => setBackupPreview(null)}
                           className="text-caption text-text-secondary hover:text-text-primary"
                         >
                           取消
                         </button>
                       </div>
-                      <p className="text-label text-text-secondary">
-                        将从文件导入以下数据，<span className="font-medium text-amber-600">覆盖</span>
-                        现有同名配置；历史、笔记和导图按 ID 合并：
-                      </p>
-                      <div className="truncate text-caption text-text-secondary" title={importPreview.file}>
-                        来源：{importPreview.file}
+                      <div className="truncate text-caption text-text-secondary" title={backupPreview.file}>
+                        {backupPreview.file}
                       </div>
                       <div className="space-y-1">
-                        {importPreview.keys.map((k) => {
-                          const isConflict = importPreview.conflicts.includes(k)
-                          const label = CACHE_KEY_LABELS[k] || k
-                          const counts = importPreview.businessCounts?.[k]
+                        {BACKUP_GROUP_ROWS.filter((row) => {
+                          const counts = backupPreview.groups[row.key]
+                          return counts.added + counts.unchanged + counts.conflicts > 0
+                        }).map((row) => {
+                          const counts = backupPreview.groups[row.key]
                           return (
                             <div
-                              key={k}
+                              key={row.key}
                               className="flex items-center justify-between rounded-lg bg-sidebar/60 px-3 py-1.5 text-label dark:bg-white/5"
                             >
-                              <span className="text-text-primary">{label}</span>
-                              <span className={`text-caption ${isConflict ? 'text-amber-600' : 'text-text-secondary'}`}>
-                                {counts
-                                  ? `新增 ${counts.added} · 相同 ${counts.unchanged} · 冲突 ${counts.conflicts}`
-                                  : isConflict
-                                    ? '将覆盖现有配置'
-                                    : '新增'}
+                              <span className="text-text-primary">{row.label}</span>
+                              <span className={`text-caption ${counts.conflicts > 0 ? 'text-amber-600' : 'text-text-secondary'}`}>
+                                新增 {counts.added} · 相同 {counts.unchanged} · 冲突 {counts.conflicts}
                               </span>
                             </div>
                           )
                         })}
+                        {backupPreview.configKeys > 0 && (
+                          <div className="flex items-center justify-between rounded-lg bg-sidebar/60 px-3 py-1.5 text-label dark:bg-white/5">
+                            <span className="text-text-primary">界面与布局配置</span>
+                            <span className="text-caption text-text-secondary">{backupPreview.configKeys} 项恢复为备份值</span>
+                          </div>
+                        )}
                       </div>
-                      {importPreview.businessCounts && (
+                      <div className="space-y-1.5">
+                        {(backupPreview.groups.history.conflicts > 0 || backupPreview.groups.notes.conflicts > 0) && (
+                          <label className="flex items-center gap-2 text-label text-text-secondary">
+                            <input
+                              type="checkbox"
+                              checked={backupOverwrite.records}
+                              onChange={(e) => setBackupOverwrite((prev) => ({ ...prev, records: e.target.checked }))}
+                              className="rounded accent-primary"
+                            />
+                            <span>以备份覆盖同 ID 冲突的历史与笔记</span>
+                          </label>
+                        )}
+                        {backupPreview.groups.vault.conflicts > 0 && (
+                          <label className="flex items-center gap-2 text-label text-text-secondary">
+                            <input
+                              type="checkbox"
+                              checked={backupOverwrite.vault}
+                              onChange={(e) => setBackupOverwrite((prev) => ({ ...prev, vault: e.target.checked }))}
+                              className="rounded accent-primary"
+                            />
+                            <span>以备份覆盖知识库冲突文件</span>
+                          </label>
+                        )}
+                        {backupPreview.groups.agentSessions.conflicts > 0 && (
+                          <label className="flex items-center gap-2 text-label text-text-secondary">
+                            <input
+                              type="checkbox"
+                              checked={backupOverwrite.agentSessions}
+                              onChange={(e) => setBackupOverwrite((prev) => ({ ...prev, agentSessions: e.target.checked }))}
+                              className="rounded accent-primary"
+                            />
+                            <span>以备份覆盖冲突的 Agent 会话</span>
+                          </label>
+                        )}
+                        {(backupPreview.groups.agentTasks.conflicts > 0 ||
+                          backupPreview.groups.agentFiles.conflicts > 0 ||
+                          backupPreview.groups.agentSettings.conflicts > 0) && (
+                          <label className="flex items-center gap-2 text-label text-text-secondary">
+                            <input
+                              type="checkbox"
+                              checked={backupOverwrite.agentFiles}
+                              onChange={(e) => setBackupOverwrite((prev) => ({ ...prev, agentFiles: e.target.checked }))}
+                              className="rounded accent-primary"
+                            />
+                            <span>以备份覆盖冲突的 Agent 任务与产出</span>
+                          </label>
+                        )}
                         <label className="flex items-center gap-2 text-label text-text-secondary">
                           <input
                             type="checkbox"
-                            checked={overwriteBusiness}
-                            onChange={(e) => setOverwriteBusiness(e.target.checked)}
+                            checked={backupSafety}
+                            onChange={(e) => setBackupSafety(e.target.checked)}
                             className="rounded accent-primary"
                           />
-                          <span>覆盖同 ID 的冲突业务记录（默认保留本地）</span>
+                          <span>恢复前备份将被覆盖的数据</span>
                         </label>
+                        {!backupSafety && (
+                          <p className="text-caption text-amber-600">已取消恢复前备份：覆盖与改名操作将无安全网。</p>
+                        )}
+                      </div>
+                      {backupBusy === 'restore' && (
+                        <p className="text-label font-medium text-amber-600">恢复进行中，请勿发送消息或进行对话</p>
                       )}
-                      <div className="flex justify-end gap-2 pt-1">
+                      <div className="flex justify-end gap-2">
                         <button
                           type="button"
-                          disabled={importingCache}
-                          onClick={() => setImportPreview(null)}
-                          className="h-9 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
+                          disabled={backupBusy !== null}
+                          onClick={() => setBackupPreview(null)}
+                          className="rounded-lg border border-gray-200 bg-sidebar px-3 py-1.5 text-label text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
                         >
                           取消
                         </button>
                         <button
                           type="button"
-                          disabled={importingCache}
+                          disabled={backupBusy !== null}
                           onClick={() => {
-                            void handleConfirmImportCache()
+                            void handleConfirmRestore()
                           }}
-                          className="h-9 rounded-lg bg-primary px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                          className="rounded-lg bg-primary px-3 py-1.5 text-label font-medium text-white transition-colors hover:bg-primary/90 disabled:opacity-50"
                         >
-                          {importingCache ? '导入中…' : '确认导入'}
+                          {backupBusy === 'restore' ? '恢复中…' : '确认恢复'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {restoreResult && (
+                    <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3.5 dark:border-emerald-500/25 dark:bg-emerald-500/5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-body font-medium text-text-primary">恢复完成，重启后生效</span>
+                        <button
+                          type="button"
+                          onClick={() => setRestoreResult(null)}
+                          className="text-caption text-text-secondary hover:text-text-primary"
+                        >
+                          关闭
+                        </button>
+                      </div>
+                      {restoreResult.renamedCopies.length > 0 && (
+                        <p className="text-caption text-text-secondary">
+                          {restoreResult.renamedCopies.length} 个冲突文件已保留双方，副本文件名含「导入-」
+                        </p>
+                      )}
+                      {restoreResult.annotationFallbacks.length > 0 && (
+                        <p className="text-caption text-amber-600">
+                          {restoreResult.annotationFallbacks.length} 个批注文件超过合并上限，已保留本机
+                        </p>
+                      )}
+                      {restoreResult.warnings.length > 0 && (
+                        <div className="space-y-0.5">
+                          {restoreResult.warnings.slice(0, 5).map((warning, index) => (
+                            <p key={index} className="text-caption text-amber-600">{warning}</p>
+                          ))}
+                          {restoreResult.warnings.length > 5 && (
+                            <p className="text-caption text-text-secondary">另有 {restoreResult.warnings.length - 5} 条警告</p>
+                          )}
+                        </div>
+                      )}
+                      {restoreResult.preRestoreBackupPath && (
+                        <p className="truncate text-caption text-text-secondary" title={restoreResult.preRestoreBackupPath}>
+                          恢复前备份：{restoreResult.preRestoreBackupPath}
+                        </p>
+                      )}
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleRestartApp()
+                          }}
+                          className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-label font-medium text-white transition-colors hover:bg-primary/90"
+                        >
+                          <AppIcon name="restart_alt" size={14} />
+                          <span>立即重启</span>
                         </button>
                       </div>
                     </div>

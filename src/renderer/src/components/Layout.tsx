@@ -18,7 +18,7 @@ import {
 } from '../store/workbenchStore'
 import { useUpdateReminder } from '../hooks/useUpdateState'
 import CustomContextMenu from './CustomContextMenu'
-import CliAgentHint from './CliAgentHint'
+import VersionOnboardingModal from './VersionOnboardingModal'
 import FreeTopPill from './free/FreeTopPill'
 import { AgentSettingsDialog } from './workbench/agent/AgentSettingsDialog'
 import { useAgentSettingsDialogStore } from '../store/agentSettingsDialogStore'
@@ -619,7 +619,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
         {children}
       </main>
       <CustomContextMenu />
-      <CliAgentHint />
+      <VersionOnboardingModal />
       <AgentSettingsDialog isOpen={agentSettingsOpen} onClose={closeAgentSettings} />
     </div>
   )
