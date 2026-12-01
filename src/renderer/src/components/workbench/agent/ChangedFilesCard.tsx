@@ -16,6 +16,13 @@ interface ChangedFilesCardProps {
   record: AgentTurnFileChanges
   /** When true, render the undo/redo controls. */
   interactive?: boolean
+  /**
+   * undo/redo 后的记录刷新通道。缺省走实例 store 的 fetchFileChanges（写回父会话
+   * fileChangesRecord 切片，供主会话卡消费）。worker 抽屉场景必须注入直读通道——
+   * 该卡片 sessionId 是 worker 会话 id，缺省路径会把 worker 变更记录写进父会话切片，
+   * 导致主会话卡错误展示 worker 的改动。
+   */
+  onRefreshRecord?: () => Promise<void> | void
 }
 
 interface FileRowState {
@@ -36,7 +43,8 @@ export function ChangedFilesCard({
   sessionId,
   cwd,
   record,
-  interactive = true
+  interactive = true,
+  onRefreshRecord
 }: ChangedFilesCardProps): JSX.Element | null {
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const openFile = useWorkbenchStore((s) => s.openFile)
@@ -148,9 +156,13 @@ export function ChangedFilesCard({
   const canRedo = interactive && undoneRows.length > 0 && staleUndoneCount === 0
 
   const refreshAfterOp = useCallback(async (): Promise<void> => {
-    await fetchFileChanges(sessionId)
+    if (onRefreshRecord) {
+      await onRefreshRecord()
+    } else {
+      await fetchFileChanges(sessionId)
+    }
     void checkStale()
-  }, [fetchFileChanges, sessionId, checkStale])
+  }, [onRefreshRecord, fetchFileChanges, sessionId, checkStale])
 
   const handleUndo = async (): Promise<void> => {
     setConfirming(false)

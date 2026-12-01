@@ -5,6 +5,7 @@ import { AppIcon } from '../../icons/AppIcon'
 import type { PiContentPart } from '../../../types/agent'
 import { useWorkbenchStore } from '../../../store/workbenchStore'
 import { agentChipOpenOptions, resolveAbsolute, toWorkspaceRelative } from './filePathUtils'
+import { SubagentWorkerCard } from './SubagentWorkerCard'
 
 interface ToolGroupProps {
   parts: PiContentPart[]
@@ -439,7 +440,21 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
 export function ToolGroup({ parts, isRunning = false, cwd }: ToolGroupProps): JSX.Element | null {
   const [groupExpanded, setGroupExpanded] = useState(false)
 
-  if (parts.length === 0) return null
+  // subagent 工具调用渲染为全宽 WorkerCard（方案 7.1：不渲染为普通工具行），
+  // 位置保持在消息流调用时点。子会话 excludeTools 不含 subagent，TranscriptDrawer
+  // 复用本组件时该分支天然不触发。其余 part 走现有折叠组逻辑。
+  // 约束：hooks（useMemo/useState）必须出现在任何条件 return 之前——
+  // 同一实例的 parts 组成会随运行态变化（subagent 结果到达前后混入普通工具），
+  // 条件调用 hooks 是 React 致命违规。
+  const subagentParts: PiContentPart[] = []
+  const normalParts: PiContentPart[] = []
+  for (const p of parts) {
+    if ((p.toolName || '').toLowerCase() === 'subagent') {
+      subagentParts.push(p)
+    } else {
+      normalParts.push(p)
+    }
+  }
 
   // 生成聚合摘要文本，例如：
   // 1个命令："运行了命令"
@@ -451,7 +466,7 @@ export function ToolGroup({ parts, isRunning = false, cwd }: ToolGroupProps): JS
     let readCount = 0
     let otherCount = 0
 
-    for (const p of parts) {
+    for (const p of normalParts) {
       const name = (p.toolName || '').toLowerCase()
       if (name === 'bash' || name === 'powershell' || name === 'cmd' || name === 'terminal' || name === 'shell') {
         bashCount++
@@ -471,71 +486,89 @@ export function ToolGroup({ parts, isRunning = false, cwd }: ToolGroupProps): JS
     if (otherCount > 0) segments.push(`调用了 ${otherCount} 个工具`)
 
     return segments.length > 0 ? segments.join('') : '工具操作'
-  }, [parts])
+  }, [normalParts])
 
-  const hasRunning = isRunning && parts.some((p) => p.result === undefined && !p.isError)
-  const hasError = parts.some((p) => p.isError)
+  const hasRunning = isRunning && normalParts.some((p) => p.result === undefined && !p.isError)
+  const hasError = normalParts.some((p) => p.isError)
 
   const mainIconName = useMemo(() => {
-    const hasEdit = parts.some((p) => {
+    const hasEdit = normalParts.some((p) => {
       const name = (p.toolName || '').toLowerCase()
       return EDIT_TOOL_NAMES.has(name)
     })
     if (hasEdit) return 'file_edit'
-    const hasBash = parts.some((p) => {
+    const hasBash = normalParts.some((p) => {
       const name = (p.toolName || '').toLowerCase()
       return name === 'bash' || name === 'powershell' || name === 'cmd' || name === 'terminal'
     })
     if (hasBash) return 'terminal'
-    const hasRead = parts.some((p) => {
+    const hasRead = normalParts.some((p) => {
       const name = (p.toolName || '').toLowerCase()
       return name === 'read' || name === 'read_file'
     })
     if (hasRead) return 'description'
     return 'build'
-  }, [parts])
+  }, [normalParts])
+
+  const subagentCards = subagentParts.map((part, idx) => (
+    <SubagentWorkerCard
+      key={part.toolCallId ?? `subagent-${idx}`}
+      part={part}
+      isRunning={isRunning}
+      cwd={cwd}
+    />
+  ))
+
+  if (parts.length === 0) return null
+  // 组内全是 subagent 工具：只渲染 WorkerCard，不出折叠组壳。
+  if (normalParts.length === 0) {
+    return <>{subagentCards}</>
+  }
 
   // 如果只有 1 个工具调用，也包装进极简折叠组，保持全链路风格 100% 统一
   return (
-    <div className="my-2 select-none">
-      <button
-        type="button"
-        tabIndex={0}
-        onClick={() => setGroupExpanded(!groupExpanded)}
-        className="flex items-center gap-2 py-1 px-1.5 rounded-md hover:bg-slate-100/70 dark:hover:bg-white/5 transition-colors text-left cursor-pointer group text-body text-slate-700 dark:text-gray-300"
-      >
-        {hasError ? (
-          <AppIcon name="error" size={16} className="text-rose-500 shrink-0" />
-        ) : (
-          <AppIcon name={mainIconName} size={16} className="text-slate-600 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition-colors shrink-0" />
+    <>
+      {subagentCards}
+      <div className="my-2 select-none">
+        <button
+          type="button"
+          tabIndex={0}
+          onClick={() => setGroupExpanded(!groupExpanded)}
+          className="flex items-center gap-2 py-1 px-1.5 rounded-md hover:bg-slate-100/70 dark:hover:bg-white/5 transition-colors text-left cursor-pointer group text-body text-slate-700 dark:text-gray-300"
+        >
+          {hasError ? (
+            <AppIcon name="error" size={16} className="text-rose-500 shrink-0" />
+          ) : (
+            <AppIcon name={mainIconName} size={16} className="text-slate-600 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition-colors shrink-0" />
+          )}
+
+          <span className={`font-medium text-body ${hasRunning ? 'text-shimmer' : 'text-slate-800 dark:text-gray-200'}`}>
+            {summaryTitle}
+          </span>
+
+          <AppIcon
+            name="expand_more"
+            size={14}
+            className={`text-slate-400 transition-transform duration-200 shrink-0 ${
+              groupExpanded ? 'rotate-180 text-slate-700 dark:text-gray-200' : 'group-hover:text-slate-600 dark:group-hover:text-gray-300'
+            }`}
+          />
+        </button>
+
+        {groupExpanded && (
+          <div className="mt-1 pl-3.5 border-l-2 border-slate-200/80 dark:border-white/10 space-y-0.5 py-0.5">
+            {normalParts.map((part, idx) => (
+              <ToolItem
+                key={part.toolCallId || idx}
+                part={part}
+                isRunning={isRunning}
+                defaultExpanded={normalParts.length === 1}
+                cwd={cwd}
+              />
+            ))}
+          </div>
         )}
-
-        <span className={`font-medium text-body ${hasRunning ? 'text-shimmer' : 'text-slate-800 dark:text-gray-200'}`}>
-          {summaryTitle}
-        </span>
-
-        <AppIcon
-          name="expand_more"
-          size={14}
-          className={`text-slate-400 transition-transform duration-200 shrink-0 ${
-            groupExpanded ? 'rotate-180 text-slate-700 dark:text-gray-200' : 'group-hover:text-slate-600 dark:group-hover:text-gray-300'
-          }`}
-        />
-      </button>
-
-      {groupExpanded && (
-        <div className="mt-1 pl-3.5 border-l-2 border-slate-200/80 dark:border-white/10 space-y-0.5 py-0.5">
-          {parts.map((part, idx) => (
-            <ToolItem
-              key={part.toolCallId || idx}
-              part={part}
-              isRunning={isRunning}
-              defaultExpanded={parts.length === 1}
-              cwd={cwd}
-            />
-          ))}
-        </div>
-      )}
-    </div>
+      </div>
+    </>
   )
 }

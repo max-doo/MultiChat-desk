@@ -110,6 +110,9 @@ export interface AgentApprovalRequest {
   args: unknown
   reason: string
   narration?: import('../../../shared/types/agentRuntime').AgentApprovalNarration
+  /** Worker 发起的审批：归因字段（方案 7.4）。主会话审批缺省，UI 无归因头。 */
+  workerId?: string
+  workerMeta?: import('../../../shared/types/subagent').WorkerMeta
 }
 
 export interface AgentProviderInfo {

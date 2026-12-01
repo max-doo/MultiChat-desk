@@ -40,45 +40,15 @@ import type {
   AgentWorkspaceLeaseEvent
 } from '../types/agent'
 import type { WorkbenchFileNode } from '../../../shared/types/workbench'
-
-interface PiRawPart {
-  type: string
-  text?: string
-  thinking?: string
-  data?: string
-  mimeType?: string
-  id?: string
-  name?: string
-  arguments?: Record<string, unknown> | string
-  args?: Record<string, unknown> | string
-  result?: unknown
-  isError?: boolean
-}
-
-interface PiRawMessage {
-  id?: string
-  role?: string
-  content?: string | PiRawPart[]
-  timestamp?: number
-  durationMs?: number
-  /** pi AssistantMessage 终止原因：stop/length/toolUse/error/aborted 等 */
-  stopReason?: string
-  /** stopReason 为 error 时的失败描述（如 ECONNREFUSED） */
-  errorMessage?: string
-}
-
-/** 连接类错误提炼为可读提示，其余原样展示。 */
-function describeAgentError(errorMessage?: string): string {
-  if (!errorMessage) return '请求失败，请检查供应商连接后重试'
-  if (/ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ECONNRESET|fetch failed|Connection error/i.test(errorMessage)) {
-    const detail = errorMessage.replace(/^Connection error\.?:\s*/i, '')
-    return `无法连接到供应商服务（${detail}），请检查供应商配置或网络后重试`
-  }
-  // 多行错误（如 pi 的 No API key 提示附带的 /login 用法指引与文档链接）只保留首行，
-  // 完整细节在磁盘 transcript；单行 HTTP 错误体不受影响。
-  const firstLine = errorMessage.split('\n', 1)[0].trim()
-  return firstLine || errorMessage
-}
+import { isWorkerActive } from '../../../shared/types/subagent'
+import type { WorkerRecord, WorkerChangedPayload, WorkerEventAttribution } from '../../../shared/types/subagent'
+import {
+  convertPiContentParts,
+  convertPiMessages,
+  describeAgentError,
+  hasUnresolvedToolCalls
+} from '../components/workbench/agent/piMessageConvert'
+import type { PiRawMessage } from '../components/workbench/agent/piMessageConvert'
 
 interface PiEventPayload {
   type: string
@@ -124,35 +94,6 @@ function sanitizeSnapshotForSession(
   return currentSessionId === null ? { ...snapshot, context: null, stats: null } : snapshot
 }
 
-function convertPiContentParts(rawContent?: string | PiRawPart[]): PiContentPart[] {
-  if (!rawContent) return []
-  if (typeof rawContent === 'string') {
-    return [{ type: 'text', text: rawContent }]
-  }
-  const parts: PiContentPart[] = []
-  for (const p of rawContent) {
-    if (p.type === 'text' && typeof p.text === 'string') {
-      parts.push({ type: 'text', text: p.text })
-    } else if (p.type === 'thinking' && typeof p.thinking === 'string') {
-      parts.push({ type: 'reasoning', reasoning: p.thinking })
-    } else if (p.type === 'toolCall' || p.type === 'tool-call') {
-      parts.push({
-        type: 'tool-call',
-        toolCallId: p.id || '',
-        toolName: p.name || '',
-        args: p.arguments || p.args || {}
-      })
-    } else if (p.type === 'image' && typeof p.data === 'string') {
-      // 会话恢复时 pi 存的 data 是纯 base64；本地新发送的是 dataUrl。
-      // 统一为 dataUrl 供 <img src> 使用。
-      const mime = p.mimeType || 'image/png'
-      const data = p.data.startsWith('data:') ? p.data : `data:${mime};base64,${p.data}`
-      parts.push({ type: 'image', data, mimeType: mime })
-    }
-  }
-  return parts
-}
-
 /**
  * 用 incoming（pi 推送的消息内容快照）替换当前消息 parts，
  * 但保留本地已有的 tool-call 运行信息（result/isError/durationMs）。
@@ -189,11 +130,6 @@ function mergeMessageParts(incoming: PiContentPart[], existing: PiContentPart[])
     merged.push(orphan)
   }
   return merged
-}
-
-/** 消息内是否还有未出结果（也未报错）的 tool-call。 */
-function hasUnresolvedToolCalls(content: PiContentPart[]): boolean {
-  return content.some((p) => p.type === 'tool-call' && p.result === undefined && !p.isError)
 }
 
 /** 待发送图片附件：dataUrl 用于缩略图渲染与上传，name 仅为展示兜底。 */
@@ -280,6 +216,12 @@ interface AgentSessionState {
    */
   foreignReview: boolean
 
+  // ---- Worker（子 Agent）状态切片 ----
+  /** 本实例父会话名下的 Worker 记录，workerId → record。worker-changed 事件驱动更新。 */
+  workers: Record<string, WorkerRecord>
+  /** Worker 事件镜像缓冲：workerId → 事件流副本（TranscriptDrawer 实时渲染用）。 */
+  workerLiveEvents: Record<string, Array<PiEventPayload & WorkerEventAttribution>>
+
   // Actions
   setBoundWorkspacePath: (path: string | null) => void
   unbindWorkspace: () => void
@@ -355,6 +297,17 @@ interface AgentSessionState {
   removeAllowlist: (id: string) => Promise<boolean>
 
   handleAgentEvent: (sessionId: string, event: PiEventPayload) => void
+  handleWorkerChanged: (payload: WorkerChangedPayload) => void
+  handleWorkerEvent: (workerId: string, event: PiEventPayload & WorkerEventAttribution) => void
+  fetchWorkers: (sessionId?: string) => Promise<void>
+  steerWorker: (workerId: string, message: string) => Promise<boolean>
+  abortWorker: (workerId: string) => Promise<boolean>
+  resumeWorker: (workerId: string, prompt: string) => Promise<boolean>
+  fetchWorkerTranscript: (workerId: string) => Promise<unknown[] | null>
+  /** Worker 过程抽屉：当前打开的 workerId（null 关闭）。面板级单例。 */
+  workerDrawerId: string | null
+  openWorkerDrawer: (workerId: string) => void
+  closeWorkerDrawer: () => void
   handleApprovalRequest: (request: AgentApprovalRequest) => void
   handleWorkspaceLease: (payload: AgentWorkspaceLeaseEvent) => void
 }
@@ -416,6 +369,8 @@ function createAgentSessionStore(
   fileChangesRecord: null,
   forkOrigin: null,
   foreignReview: false,
+  workers: {},
+  workerLiveEvents: {},
 
   setBoundWorkspacePath: (path) => {
     set({ boundWorkspacePath: path, workspaceExplicitlyBound: true })
@@ -804,96 +759,12 @@ function createAgentSessionStore(
         // 还在主进程里跑；此时恢复的 assistant 消息若有未出结果的 tool-call，
         // 必须还原为 running，而不是 complete，否则 UI 出现假成功/停止闪烁。
         const backendRunning = rawData?.isRunning === true
-        const restoredMessages: AgentMessage[] = []
-
-        if (rawData?.messages && Array.isArray(rawData.messages)) {
-          // 1. 建立 toolCallId -> result 映射表
-          const toolResultsMap = new Map<string, unknown>()
-          for (const m of rawData.messages) {
-            const mRole = String(m.role || '').toLowerCase()
-            if (mRole === 'toolresult' || mRole === 'tool') {
-              const tcId = (m as { toolCallId?: string }).toolCallId
-              if (tcId) {
-                // 归一为 tool_execution_end 事件里 result 的形状（{content, details, isError}），
-                // 否则恢复出来的会话里 extractToolResultText 无法区分空结果与结构缺失。
-                const details = (m as { details?: unknown }).details
-                toolResultsMap.set(tcId, {
-                  content: m.content,
-                  ...(details !== undefined ? { details } : {}),
-                  isError: Boolean((m as { isError?: boolean }).isError)
-                })
-              }
-            }
-          }
-
-          // 2. 仅恢复 user 和 assistant 消息，并将 toolResult 注入对应 tool-call
-          for (let i = 0; i < rawData.messages.length; i++) {
-            const m = rawData.messages[i]
-            const mRole = String(m.role || '').toLowerCase()
-            // 阻断 toolResult 与内部 custom 注入消息（如 workbench_context）流出到渲染列表
-            if (mRole !== 'user' && mRole !== 'assistant') {
-              continue
-            }
-
-            const role = (m.role || 'assistant') as AgentMessage['role']
-            const parts = convertPiContentParts(m.content)
-
-            // 注入匹配的 toolResult
-            const enrichedParts = parts.map((p) => {
-              if (p.type === 'tool-call' && p.toolCallId && toolResultsMap.has(p.toolCallId)) {
-                return {
-                  ...p,
-                  result: p.result ?? toolResultsMap.get(p.toolCallId)
-                }
-              }
-              return p
-            })
-
-            // 落盘的 stopReason 必须还原到 status：错误消息重载后若标 complete，
-            // 用户回看历史时失败轮次与成功轮次无法区分（内容为空且无错误提示）。
-            const restoredStatus: AgentMessage['status'] =
-              role === 'assistant' && m.stopReason === 'error'
-                ? 'error'
-                : role === 'assistant' && m.stopReason === 'aborted'
-                  ? 'aborted'
-                  : backendRunning && role === 'assistant' && hasUnresolvedToolCalls(enrichedParts)
-                    ? 'running'
-                    : 'complete'
-
-            restoredMessages.push({
-              id: m.id || `msg_restored_${i}`,
-              role,
-              content: enrichedParts,
-              status: restoredStatus,
-              ...(restoredStatus === 'error'
-                ? { error: describeAgentError(m.errorMessage) }
-                : {}),
-              createdAt: m.timestamp ?? Date.now(),
-              timestamp: m.timestamp,
-              durationMs: m.durationMs
-            })
-          }
-
-          // 给每轮最后一条 assistant 消息补上「query → 该轮结束」的耗时：
-          // 最近一条 user.timestamp → 该 assistant.timestamp + durationMs
-          for (let i = restoredMessages.length - 1; i >= 0; i--) {
-            const msg = restoredMessages[i]
-            if (msg.role !== 'assistant') continue
-            const next = restoredMessages[i + 1]
-            if (next && next.role === 'assistant') continue
-            if (msg.timestamp === undefined || msg.durationMs === undefined) continue
-            let userTs: number | undefined
-            for (let j = i - 1; j >= 0; j--) {
-              if (restoredMessages[j].role === 'user' && restoredMessages[j].timestamp) {
-                userTs = restoredMessages[j].timestamp
-                break
-              }
-            }
-            if (userTs !== undefined) {
-              msg.turnDurationMs = msg.timestamp + msg.durationMs - userTs
-            }
-          }
-        }
+        // pi 原始消息 → 渲染序列的归一化管线与 worker transcript 装配共用
+        // piMessageConvert 单一实现，口径漂移即全部漂移、修复即全部修复。
+        const restoredMessages: AgentMessage[] =
+          rawData?.messages && Array.isArray(rawData.messages)
+            ? convertPiMessages(rawData.messages, backendRunning)
+            : []
 
         const previousSessionId = get().currentSessionId
         noteSessionOwnership(sessionId, instanceKey)
@@ -922,6 +793,8 @@ function createAgentSessionStore(
         void get().fetchSnapshot(sessionId)
         void get().fetchSessionStatus(sessionId)
         void get().fetchFileChanges(sessionId)
+        // 会话名下的 Worker 注册表随会话恢复同步（跨重启冻结态基线 + 心跳遗漏兜底）。
+        void get().fetchWorkers(sessionId)
         return true
       }
     } catch (err) {
@@ -2204,6 +2077,158 @@ function createAgentSessionStore(
     }
   },
 
+  // ---- Worker（子 Agent）动作实现 ----
+
+  handleWorkerChanged: (payload) => {
+    // 归属在 dispatcher 已按 parentSessionId 路由；这里只做记录合并。
+    const worker = payload.worker
+    if (!worker || !worker.id) return
+    set((s) => {
+      if (payload.kind === 'removed') {
+        if (!(worker.id in s.workers)) return s
+        const next = { ...s.workers }
+        delete next[worker.id]
+        const events = { ...s.workerLiveEvents }
+        delete events[worker.id]
+        return { workers: next, workerLiveEvents: events }
+      }
+      return { workers: { ...s.workers, [worker.id]: worker } }
+    })
+    // 终态幽灵审批兜底清理：用户主动停止以外的终局路径（error/turn 耗尽/系统 abort）
+    // 服务端解挂审批同样无推送——借 worker-changed 终态广播收敛本地副本。
+    // 与用户停止路径（abortWorker 内的即时清理+跨实例广播）互补：这里是
+    // 广播驱动的兜底，自然覆盖所有实例，无需重复 emit。
+    const terminal = !isWorkerActive(worker)
+    if (terminal && payload.kind !== 'removed') {
+      set((s) => {
+        const next = s.pendingApprovals.filter((r) => r.workerId !== worker.id)
+        return next.length === s.pendingApprovals.length ? s : { pendingApprovals: next }
+      })
+    }
+  },
+
+  handleWorkerEvent: (workerId, event) => {
+    // 事件镜像缓冲：供 TranscriptDrawer 实时渲染。运行在父会话名下的
+    // worker 事件不影响父会话自身消息流，故在 dispatcher 处分流到这里。
+    // 缓冲 cap 防长会话内存膨胀——超出后丢弃中段（保留头尾，UI 可重新拉全量）。
+    const CAP = 500
+    set((s) => {
+      const prev = s.workerLiveEvents[workerId]
+      const next = prev ? [...prev, event] : [event]
+      const trimmed =
+        next.length > CAP
+          ? [...next.slice(0, 50), ...next.slice(-(CAP - 50))]
+          : next
+      return { workerLiveEvents: { ...s.workerLiveEvents, [workerId]: trimmed } }
+    })
+    // 事件驱动 currentActivity 的即时更新（worker-changed 心跳有 1s 节流，
+    // 卡片当前活动行需要更快的反馈）。tool_execution_start 更新为工具活动。
+    const rec = get().workers[workerId]
+    if (rec && event.type === 'tool_execution_start' && typeof event.toolName === 'string') {
+      set((s) => {
+        const cur = s.workers[workerId]
+        if (!cur) return s
+        return {
+          workers: {
+            ...s.workers,
+            [workerId]: { ...cur, currentActivity: `${event.toolName} 执行中`, status: 'running' }
+          }
+        }
+      })
+    }
+  },
+
+  fetchWorkers: async (sessionId) => {
+    const targetId = sessionId ?? get().currentSessionId
+    if (!targetId) return
+    const api = getAgentApi() as unknown as {
+      agentWorkerList?: (sid: string) => Promise<{ success: boolean; data?: WorkerRecord[]; error?: string }>
+    }
+    if (typeof api.agentWorkerList !== 'function') return
+    try {
+      const res = await api.agentWorkerList(targetId)
+      if (!res.success || !res.data) return
+      const byId: Record<string, WorkerRecord> = {}
+      for (const rec of res.data) {
+        if (rec && rec.id) byId[rec.id] = rec
+      }
+      set({ workers: byId })
+    } catch {
+      // 内核未接线（'worker service not wired'）等失败静默——worker 是增强能力，
+      // 不应因缺少内核而干扰父会话正常使用。
+    }
+  },
+
+  steerWorker: async (workerId, message) => {
+    const api = getAgentApi() as unknown as {
+      agentWorkerSteer?: (id: string, msg: string) => Promise<{ success: boolean; error?: string }>
+    }
+    if (typeof api.agentWorkerSteer !== 'function') return false
+    try {
+      const res = await api.agentWorkerSteer(workerId, message)
+      return res.success === true
+    } catch {
+      return false
+    }
+  },
+
+  abortWorker: async (workerId) => {
+    const api = getAgentApi() as unknown as {
+      agentWorkerAbort?: (id: string) => Promise<{ success: boolean; error?: string }>
+    }
+    if (typeof api.agentWorkerAbort !== 'function') return false
+    try {
+      const res = await api.agentWorkerAbort(workerId)
+      if (res.success === true) {
+        // 服务端 cancelPendingApprovalsForWorker 解挂无推送：本地按 workerId
+        // 归因清掉该 worker 的幽灵审批卡（主流与抽屉镜像同源驱动，双边同步消失）。
+        // 与 abort 的 approvals-cancelled 同模式，跨实例广播防对侧栏残留死卡。
+        set((s) => {
+          const next = s.pendingApprovals.filter((r) => r.workerId !== workerId)
+          return next.length === s.pendingApprovals.length ? s : { pendingApprovals: next }
+        })
+        emitAgentMutation({ kind: 'approvals-cancelled', workerId })
+      }
+      return res.success === true
+    } catch {
+      return false
+    }
+  },
+
+  resumeWorker: async (workerId, prompt) => {
+    const api = getAgentApi() as unknown as {
+      agentWorkerResume?: (id: string, p: string) => Promise<{ success: boolean; error?: string }>
+    }
+    if (typeof api.agentWorkerResume !== 'function') return false
+    try {
+      const res = await api.agentWorkerResume(workerId, prompt)
+      return res.success === true
+    } catch {
+      return false
+    }
+  },
+
+  fetchWorkerTranscript: async (workerId) => {
+    const api = getAgentApi() as unknown as {
+      agentWorkerTranscript?: (id: string) => Promise<{ success: boolean; data?: unknown[]; error?: string }>
+    }
+    if (typeof api.agentWorkerTranscript !== 'function') return null
+    try {
+      const res = await api.agentWorkerTranscript(workerId)
+      return res.success && res.data ? res.data : null
+    } catch {
+      return null
+    }
+  },
+
+  workerDrawerId: null,
+  openWorkerDrawer: (workerId) => {
+    set({ workerDrawerId: workerId })
+  },
+  closeWorkerDrawer: () => {
+    set({ workerDrawerId: null })
+  },
+
   handleApprovalRequest: (request) => {
     set((s) => {
       if (s.pendingApprovals.some((r) => r.requestId === request.requestId)) {
@@ -2239,7 +2264,9 @@ type AgentMutationEvent =
   | { kind: 'session-deleted'; sessionId: string }
   | { kind: 'session-renamed'; sessionId: string; title: string; name: string }
   | { kind: 'approval-resolved'; requestId: string; sessionId?: string }
-  | { kind: 'approvals-cancelled'; sessionId?: string }
+  /** workerId 归因：worker abort/终结时只清该 worker 的审批卡——
+      worker 审批的 sessionId 是父会话 id，按会话过滤会误伤父会话自身待审批。 */
+  | { kind: 'approvals-cancelled'; sessionId?: string; workerId?: string }
   | { kind: 'providers-changed' }
   | { kind: 'config-changed' }
 
@@ -2340,8 +2367,32 @@ function ensureAgentDispatcher(): void {
   if (typeof api.onAgentEvent === 'function') {
     cleanups.push(
       api.onAgentEvent(({ sessionId, event }) => {
+        // Worker 事件分流：归因字段存在的负载属于子会话活动，路由到父会话
+        // 归属实例的 worker 切片，不进父会话自身消息流处理管道。
+        const attribution = event as PiEventPayload & WorkerEventAttribution
+        if (attribution && typeof attribution.workerId === 'string' && attribution.workerId) {
+          for (const store of routeSessionStores(sessionId)) {
+            store.getState().handleWorkerEvent(attribution.workerId, attribution)
+          }
+          return
+        }
         for (const store of routeSessionStores(sessionId)) {
           store.getState().handleAgentEvent(sessionId, event as PiEventPayload)
+        }
+      })
+    )
+  }
+
+  // Worker 注册表变更广播：按 parentSessionId 路由到父会话归属实例。
+  const apiWithWorker = api as unknown as {
+    onAgentWorkerChanged?: (cb: (payload: WorkerChangedPayload) => void) => () => void
+  }
+  if (typeof apiWithWorker.onAgentWorkerChanged === 'function') {
+    cleanups.push(
+      apiWithWorker.onAgentWorkerChanged((payload) => {
+        if (!payload || typeof payload.parentSessionId !== 'string') return
+        for (const store of routeSessionStores(payload.parentSessionId)) {
+          store.getState().handleWorkerChanged(payload)
         }
       })
     )
@@ -2351,7 +2402,12 @@ function ensureAgentDispatcher(): void {
   if (typeof api.onAgentApprovalRequest === 'function') {
     cleanups.push(
       api.onAgentApprovalRequest((request) => {
-        for (const store of routeSessionStores(request.sessionId)) {
+        // Worker 审批按父会话归属（方案 5.1）：主进程传输形 sessionId 应为父会话 id；
+        // 若传输形保留 worker 子会话 id 并另带 parentSessionId，优先按后者路由，
+        // 避免审批到达不了任何面板而 Worker 永久悬挂在 checkOrRequestApproval。
+        const routeKey =
+          (request as unknown as { parentSessionId?: string }).parentSessionId ?? request.sessionId
+        for (const store of routeSessionStores(routeKey)) {
           store.getState().handleApprovalRequest(request)
         }
       })
@@ -2486,6 +2542,11 @@ function wireInstanceMutationHandlers(store: StoreApi<AgentSessionState>): () =>
       case 'approvals-cancelled':
         setState((s) => {
           if (s.pendingApprovals.length === 0) return s
+          // worker 归因清理：只按 workerId 精确过滤，绝不碰父会话自身的待审批。
+          if (event.workerId) {
+            const next = s.pendingApprovals.filter((r) => r.workerId !== event.workerId)
+            return next.length === s.pendingApprovals.length ? s : { pendingApprovals: next }
+          }
           // 修复旧版全局清空：带 sessionId 时只清该会话的审批卡，
           // 其他实例/其他会话的待审批不受影响。
           if (event.sessionId) {

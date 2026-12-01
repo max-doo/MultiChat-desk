@@ -15,9 +15,11 @@ import RenameModal from '../RenameModal'
 import Modal from '../ui/Modal'
 import { AgentPopover } from './agent/AgentPopover'
 import { ToolGroup } from './agent/ToolGroup'
+import { SubagentWorkerCard } from './agent/SubagentWorkerCard'
 import { ApprovalCard } from './agent/ApprovalCard'
 import { ThinkingBlock } from './agent/ThinkingBlock'
 import { AgentComposer } from './agent/AgentComposer'
+import { AgentWorkerOverlays } from './agent/AgentWorkerOverlays'
 import ChangedFilesCard from './agent/ChangedFilesCard'
 import { MarkdownRenderer } from './agent/MarkdownRenderer'
 import { WorkPhaseBlock } from './agent/WorkPhaseBlock'
@@ -465,6 +467,11 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
 
   // 折叠区内容：组内所有 reasoning + tool-group + 非 final 的 text
   const workBlocks: { key: string; node: JSX.Element }[] = []
+  // subagent 工具调用不折叠进 WorkPhaseBlock：WorkerCard 是用户观察/操作 worker
+  // 的主入口，若随折叠收起，运行进度、转向与停止全部不可见（方案 7.1 要求卡片
+  // 位于消息流中直接可见）。分流策略：subagent part 从所在 tool-group 拆出，
+  // 按调用顺序独立渲染在折叠区与 final answer 之间；同组其余普通工具不受影响。
+  const workerBlocks: { key: string; node: JSX.Element }[] = []
   const textBlocks: { key: string; node: JSX.Element }[] = []
   let activityPart: PiContentPart | null = null
   for (const m of groupMsgs) {
@@ -489,13 +496,26 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
         // 下消息的 allToolsDone 会被误判/误翻转；长任务（image_gen 60-90s）期间
         // 若只信消息级 running，工具行会提前停止闪烁并显示"成功"。
         const toolGroupRunning = isGroupRunning || block.isRunning
+        const subagentParts = block.parts.filter(
+          (p) => (p.toolName || '').toLowerCase() === 'subagent'
+        )
+        const normalParts = block.parts.filter(
+          (p) => (p.toolName || '').toLowerCase() !== 'subagent'
+        )
+        subagentParts.forEach((part, saIdx) => {
+          workerBlocks.push({
+            key: `${key}:sa${saIdx}`,
+            node: <SubagentWorkerCard part={part} isRunning={toolGroupRunning} cwd={cwd ?? undefined} />
+          })
+        })
+        if (normalParts.length === 0) return
         const running = block.parts.find(
           (p) => toolGroupRunning && p.result === undefined && !p.isError
         )
         if (running) activityPart = running
         workBlocks.push({
           key,
-          node: <ToolGroup parts={block.parts} isRunning={toolGroupRunning} cwd={cwd ?? undefined} />
+          node: <ToolGroup parts={normalParts} isRunning={toolGroupRunning} cwd={cwd ?? undefined} />
         })
       } else if (block.type === 'text') {
         if (block.part === lastTextPart) {
@@ -550,6 +570,10 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
           ))}
         </WorkPhaseBlock>
       )}
+
+      {workerBlocks.map((b) => (
+        <div key={b.key}>{b.node}</div>
+      ))}
 
       {textBlocks.map((b) => (
         <div key={b.key}>{b.node}</div>
@@ -967,13 +991,26 @@ function AgentCard({
     return null
   }, [messages])
   const hasPendingApproval = useMemo(
-    () => pendingApprovals.some((r) => !currentSessionId || r.sessionId === currentSessionId),
+    () =>
+      pendingApprovals.some(
+        (r) =>
+          !currentSessionId ||
+          r.sessionId === currentSessionId ||
+          (r as unknown as { parentSessionId?: string }).parentSessionId === currentSessionId
+      ),
     [pendingApprovals, currentSessionId]
   )
   // 审批请求在双实例下两侧都会入库（确保任何时刻都能被看到），
   // 渲染必须按当前会话过滤，否则对侧栏的审批卡会镜像到本栏。
   const visibleApprovals = useMemo(
-    () => pendingApprovals.filter((r) => !currentSessionId || r.sessionId === currentSessionId),
+    () =>
+      pendingApprovals.filter(
+        (r) =>
+          !currentSessionId ||
+          r.sessionId === currentSessionId ||
+          // Worker 审批兼容形态：传输形保留 worker 子会话 id 时按 parentSessionId 归属呈现。
+          (r as unknown as { parentSessionId?: string }).parentSessionId === currentSessionId
+      ),
     [pendingApprovals, currentSessionId]
   )
 
@@ -2115,6 +2152,8 @@ function AgentCard({
               </div>
             )}
 
+            {/* Worker 覆盖层：后台活动指示（composer 上方流内）+ 过程抽屉（absolute 覆盖右缘） */}
+            <AgentWorkerOverlays />
             <AgentComposer />
           </div>
         </div>

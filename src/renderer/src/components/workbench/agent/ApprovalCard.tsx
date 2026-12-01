@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AppIcon } from '../../icons/AppIcon'
 import type { AgentApprovalRequest } from '../../../types/agent'
 import { useAgentSessionStore } from '../../../store/agentSessionStore'
+import { WorkerTypeBadge } from './workerShared'
 
 interface ApprovalCardProps {
   request: AgentApprovalRequest
@@ -47,6 +48,13 @@ export function ApprovalCard({ request }: ApprovalCardProps): JSX.Element {
           <AppIcon name="shield_alert" size={16} />
         </div>
         <div className="min-w-0 flex-1">
+          {/* Worker 归因头（方案 7.4）：审批来自子会话时显著标注，主会话审批无此行 */}
+          {request.workerMeta && (
+            <div className="mb-1 flex items-center gap-1.5 text-caption text-text-secondary">
+              <WorkerTypeBadge type={request.workerMeta.type} />
+              <span className="min-w-0 truncate">来自 {request.workerMeta.description}</span>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-text-primary">
               需要你的确认
