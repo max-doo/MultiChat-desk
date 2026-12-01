@@ -14,9 +14,9 @@ const SLIDE_META: Record<
 > = {
   workbench: {
     icon: 'view_column_2',
-    title: '全新「知识库」模式已上线',
-    description: '本地 Markdown 知识库与 AI 侧栏深度协同，支持双模编辑、划词直问与拖拽传文件。',
-    dotLabel: '知识库引导'
+    title: '全新「文档工作台」已上线',
+    description: '本地文档与 AI 侧栏深度协同，支持双模编辑、划词直问与拖拽传文件。',
+    dotLabel: '文档工作台引导'
   },
   skill: {
     icon: 'terminal',

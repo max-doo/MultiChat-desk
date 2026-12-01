@@ -434,11 +434,11 @@ function schedulePersist(get: () => FreeWorkbenchStoreState): void {
 
 // ── 内置布局预设（三条固定种子，见 docs/workbench/free-workbench-design-and-dev-plan.md 2.1） ──
 // 1. 多 AI 并排：3 个 AI 面板并排 + 底部统一发送栏，承接已下线 multi_ai 模式的核心用法；
-// 2. 写作 + 咨询：左文档工作区、右上 AI 问答、右下本地 Agent，3 窗写作流；
-// 3. 调研 + 导图：四宫格 = 网页浏览 + 导图梳理 + 笔记摘录 + AI 解读，4 窗调研流。
+// 2. Agent 工作站：左本地 Agent、右上文件工作区、右下网页浏览，3 窗 Agent 协同流；
+// 3. 调研工作台：四宫格 = 网页浏览 + 导图梳理 + 笔记摘录 + AI 解读，4 窗调研流。
 export const BUILTIN_PRESET_IDS = {
   compare: 'builtin-compare',
-  writing: 'builtin-writing',
+  agent: 'builtin-agent',
   research: 'builtin-research'
 } as const
 
@@ -531,20 +531,20 @@ function buildBuiltinPreset(id: BuiltinPresetId, migrationModelIds?: string[] | 
     panes[pane.id] = pane
     return pane.id
   }
-  if (id === BUILTIN_PRESET_IDS.writing) {
-    // 左：文档工作区；右上：AI 问答；右下：本地 Agent
-    const fileId = add(createFilePane(nextFreeId('pane')))
-    const aiId = add(createAiPane(nextFreeId('pane'), fallbackModelId()))
+  if (id === BUILTIN_PRESET_IDS.agent) {
+    // 左：本地 Agent（45%）；右上：文件工作区、右下：网页浏览（55%）
     const agentId = add(createAgentPane(nextFreeId('pane'), null))
+    const fileId = add(createFilePane(nextFreeId('pane')))
+    const webId = add(createWebPane(nextFreeId('pane')))
     return {
       id,
-      name: '写作 + 咨询',
+      name: 'Agent 工作站',
       showUnifiedBar: true,
       layout: splitNode(
         'row',
-        50,
-        leaf(fileId),
-        splitNode('col', 50, leaf(aiId), leaf(agentId))
+        45,
+        leaf(agentId),
+        splitNode('col', 50, leaf(fileId), leaf(webId))
       ),
       panes,
       updatedAt: now
@@ -557,7 +557,7 @@ function buildBuiltinPreset(id: BuiltinPresetId, migrationModelIds?: string[] | 
   const aiId = add(createAiPane(nextFreeId('pane'), fallbackModelId()))
   return {
     id: BUILTIN_PRESET_IDS.research,
-    name: '调研 + 导图',
+    name: '调研工作台',
     showUnifiedBar: true,
     layout: splitNode(
       'row',
@@ -582,7 +582,7 @@ async function seedBuiltinPresets(
 ): Promise<{ presets: FreeLayoutPreset[]; deletedIds: string[] }> {
   const orderedIds: BuiltinPresetId[] = [
     BUILTIN_PRESET_IDS.compare,
-    BUILTIN_PRESET_IDS.writing,
+    BUILTIN_PRESET_IDS.agent,
     BUILTIN_PRESET_IDS.research
   ]
   const result = [...presets]
