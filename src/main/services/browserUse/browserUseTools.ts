@@ -99,7 +99,8 @@ export async function createBrowserUseTools(screenshotDir: string) {
     promptSnippet: 'list the browser panes available for automation',
     promptGuidelines: [
       'Call browser_tabs when unsure which pane to operate, or when a tool reports multiple panes exist.',
-      'The wcId values returned here are the target handles for all other browser_* tools.'
+      'The wcId values returned here are the target handles for all other browser_* tools.',
+      'NEVER guess or invent a wcId value: wcId is only valid when copied from browser_tabs output or a previous browser_* result. When in doubt, omit wcId entirely — target resolution is automatic for the only/last-used pane.'
     ],
     parameters: Type.Object({}),
     outputSchema: Type.Object({
@@ -211,7 +212,7 @@ export async function createBrowserUseTools(screenshotDir: string) {
       'Pass the snapshotId to browser_click so the action verifies it is acting on the same page generation.'
     ],
     parameters: Type.Object({
-      wcId: Type.Optional(Type.Number({ description: '目标面板 wcId' })),
+      wcId: Type.Optional(Type.Number({ description: '目标面板 wcId；只能从 browser_tabs 输出或之前的工具结果中复制，禁止猜测编造。缺省自动解析（上次目标/唯一面板），通常不传' })),
       page: Type.Optional(Type.Number({ description: '分页页码（1 起），长页面分页时翻阅用', minimum: 1 }))
     }),
     outputSchema: Type.Object({
@@ -260,7 +261,7 @@ export async function createBrowserUseTools(screenshotDir: string) {
     parameters: Type.Object({
       index: Type.Number({ description: '快照中的元素序号 [N]', minimum: 0 }),
       snapshotId: Type.Optional(Type.Number({ description: '快照代际；与当前代际不符时拒绝执行' })),
-      wcId: Type.Optional(Type.Number({ description: '目标面板 wcId' }))
+      wcId: Type.Optional(Type.Number({ description: '目标面板 wcId；只能从 browser_tabs 输出或之前的工具结果中复制，禁止猜测编造。缺省自动解析（上次目标/唯一面板），通常不传' }))
     }),
     outputSchema: Type.Object({
       success: Type.Boolean(),
@@ -328,7 +329,7 @@ export async function createBrowserUseTools(screenshotDir: string) {
       text: Type.String({ description: '要输入的文本' }),
       clear: Type.Optional(Type.Boolean({ description: '输入前清空已有内容，默认 true' })),
       snapshotId: Type.Optional(Type.Number({ description: '快照代际' })),
-      wcId: Type.Optional(Type.Number({ description: '目标面板 wcId' }))
+      wcId: Type.Optional(Type.Number({ description: '目标面板 wcId；只能从 browser_tabs 输出或之前的工具结果中复制，禁止猜测编造。缺省自动解析（上次目标/唯一面板），通常不传' }))
     }),
     outputSchema: Type.Object({
       success: Type.Boolean(),
@@ -386,7 +387,7 @@ export async function createBrowserUseTools(screenshotDir: string) {
     parameters: Type.Object({
       direction: Type.String({ description: '滚动方向: up/down/left/right' }),
       amount: Type.Optional(Type.Number({ description: '滚动量（像素），默认 600', minimum: 60, maximum: 2000 })),
-      wcId: Type.Optional(Type.Number({ description: '目标面板 wcId' }))
+      wcId: Type.Optional(Type.Number({ description: '目标面板 wcId；只能从 browser_tabs 输出或之前的工具结果中复制，禁止猜测编造。缺省自动解析（上次目标/唯一面板），通常不传' }))
     }),
     outputSchema: Type.Object({
       success: Type.Boolean(),
@@ -435,7 +436,7 @@ export async function createBrowserUseTools(screenshotDir: string) {
       'The screenshot is saved to a local file — read it with the read tool if you need to inspect it visually.'
     ],
     parameters: Type.Object({
-      wcId: Type.Optional(Type.Number({ description: '目标面板 wcId' }))
+      wcId: Type.Optional(Type.Number({ description: '目标面板 wcId；只能从 browser_tabs 输出或之前的工具结果中复制，禁止猜测编造。缺省自动解析（上次目标/唯一面板），通常不传' }))
     }),
     outputSchema: Type.Object({
       file: Type.String()

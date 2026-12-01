@@ -332,7 +332,8 @@ export function narrateApproval(input: NarrationInput): ApprovalNarration {
     }
     case 'browser-write-sensitive': {
       const browser = input.browser
-      const action = browser?.toolName === 'browser_type' ? '输入文字' : '点击操作'
+      const action =
+        browser?.toolName === 'browser_type' ? '输入文字' : browser?.toolName === 'browser_navigate' ? '打开网页' : '点击操作'
       const element = browser?.elementLabel ? `，目标是${browser.elementLabel}` : ''
       headline = `在${browser?.sensitiveCategory ?? '敏感'}类网站「${browser?.domain ?? ''}」上${action}${element}`
       consequence = '这类网站的操作直接关联资金或对外发布，每次都需要你确认，无法记住允许'

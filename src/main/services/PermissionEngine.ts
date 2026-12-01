@@ -857,12 +857,11 @@ export class PermissionEngine {
         ) {
           return { allowed: true, readOnlyCommand }
         }
-        if (
-          result.decision === 'allow' &&
-          browserVerdict.sensitiveCategory &&
-          isWriteLike &&
-          modeId !== 'readonly'
-        ) {
+        // 敏感类目写操作：逐次确认 + 敏感语义文案。bypass 下原本会 allow，
+        // 强制回到 ask；auto 下本来就是 ask，只需改写 reason 让用户知道
+        // 这不是普通的站点操作（此前 auto 模式下敏感 navigate 的审批理由是
+        // 通用的「Mode auto 对 write 副作用要求用户确认」，丢失敏感性信息）
+        if (browserVerdict.sensitiveCategory && isWriteLike && modeId !== 'readonly') {
           // bypass 下的敏感类目写入强制回到审批（逐次确认不可豁免）。
           result = {
             ...result,
@@ -910,10 +909,10 @@ export class PermissionEngine {
       const browserReasonCode =
         browserVerdict &&
         (normTool === 'browser_click' || normTool === 'browser_type' || normTool === 'browser_navigate')
-          ? normTool === 'browser_navigate'
-            ? ('browser-navigate' as const)
-            : browserVerdict.sensitiveCategory
-              ? ('browser-write-sensitive' as const)
+          ? browserVerdict.sensitiveCategory
+            ? ('browser-write-sensitive' as const)
+            : normTool === 'browser_navigate'
+              ? ('browser-navigate' as const)
               : ('browser-write' as const)
           : undefined
       narration = narrateApproval({
