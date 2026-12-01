@@ -565,7 +565,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
       )}
 
       {finalMsg.error && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-body font-medium dark:bg-rose-500/10 dark:border-rose-500/30 dark:text-rose-300">
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-body font-medium select-text whitespace-pre-wrap break-words dark:bg-rose-500/10 dark:border-rose-500/30 dark:text-rose-300">
           {finalMsg.error}
         </div>
       )}
@@ -606,7 +606,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
           </AgentPopover>
           <button
             type="button"
-            onClick={() => onCopy(finalMsg.id, assistantText)}
+            onClick={() => onCopy(finalMsg.id, assistantText || finalMsg.error || '')}
             className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-body text-text-secondary transition-colors hover:bg-gray-100 hover:text-text-primary dark:hover:bg-white/10"
             title="复制本轮回复文本"
           >
