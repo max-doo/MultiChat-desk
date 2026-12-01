@@ -50,7 +50,7 @@ const KB_SLOT_TYPE_META: Record<KbSlotType, KbSlotTypeMeta> = {
   terminal: {
     label: '终端',
     icon: 'terminal',
-    iconClass: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300',
+    iconClass: 'bg-zinc-200/80 text-zinc-900 dark:bg-zinc-500/20 dark:text-zinc-50',
     desc: '命令行与 Agent TUI 会话'
   }
 }
