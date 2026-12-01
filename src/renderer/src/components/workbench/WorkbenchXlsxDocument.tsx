@@ -31,6 +31,7 @@ import WorkbenchDataTable, {
   type WorkbenchDataTableHandle
 } from './WorkbenchDataTable'
 import WorkbenchXlsxToolbar from './WorkbenchXlsxToolbar'
+import WorkbenchXlsxFormulaBar from './WorkbenchXlsxFormulaBar'
 import WorkbenchSendToAiButton from './WorkbenchSendToAiButton'
 import WorkbenchHtmlEditLeaveDialog from './WorkbenchHtmlEditLeaveDialog'
 import { PreviewFallbackState, PreviewHeader, PreviewMetaPill } from './WorkbenchPreviewChrome'
@@ -452,6 +453,16 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
     })
   }, [])
 
+  // 编辑栏提交通道：与网格编辑共用 worker 提交，成功后同步本地 rows 显示串
+  const handleFormulaBarCommit = useCallback(
+    async (r: number, c: number, text: string): Promise<{ display: string } | null> => {
+      const result = await handleCellCommit(r, c, text)
+      if (result) handleDisplayUpdate(r, c, result.display)
+      return result
+    },
+    [handleCellCommit, handleDisplayUpdate]
+  )
+
   // —— 批量结果计数反馈：瞬时 pill（3s 消隐），无新增常驻 UI ——
   const showBatchNotice = useCallback((text: string) => {
     if (batchNoticeTimerRef.current !== null) window.clearTimeout(batchNoticeTimerRef.current)
@@ -478,6 +489,8 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
         prev.hasSelection === info.hasSelection &&
         prev.canMerge === info.canMerge &&
         prev.canUnmerge === info.canUnmerge &&
+        prev.anchor.r === info.anchor.r &&
+        prev.anchor.c === info.anchor.c &&
         prev.rowSpan.start === info.rowSpan.start &&
         prev.rowSpan.end === info.rowSpan.end &&
         prev.colSpan.start === info.colSpan.start &&
@@ -814,9 +827,9 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
       if (key !== 'z' && key !== 'y') return
       const target = event.target as HTMLElement | null
       // 网格捕获输入框在捕获态（非编辑进行中）属于网格上下文：Ctrl+Z/Y 是网格历史
-      // 语义而非文本撤销——此时框内无内容，原生文本撤销本就是 no-op
-      if (target?.hasAttribute?.('data-grid-input')) return
-      if (target?.closest('input, textarea, [contenteditable="true"]')) return
+      // 语义而非文本撤销（框内无内容，原生文本撤销本就是 no-op）——豁免其不被
+      // input 守卫拦截；编辑态输入框无该属性，走原生文本撤销不变
+      if (!target?.hasAttribute?.('data-grid-input') && target?.closest('input, textarea, [contenteditable="true"]')) return
       event.preventDefault()
       if (key === 'z' && event.shiftKey) {
         void handleRedo()
@@ -948,23 +961,15 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
         />
       )}
 
-      {sheetNames.length > 1 && (
-        <div className="h-9 px-3 flex items-center gap-1 shrink-0 overflow-x-auto bg-white/60 dark:bg-gray-800/60 border-b border-black/5 dark:border-white/5 select-none">
-          {sheetNames.map((name, index) => (
-            <button
-              key={`${index}:${name}`}
-              type="button"
-              onClick={() => setActiveSheet(index)}
-              className={`px-2.5 py-1 rounded-md text-label whitespace-nowrap transition-colors ${
-                index === activeSheet
-                  ? 'bg-primary/10 text-primary font-medium'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
+      {sheetData && (
+        <WorkbenchXlsxFormulaBar
+          anchor={gridSelection?.hasSelection ? gridSelection.anchor : null}
+          merges={sheetData.merges}
+          rows={sheetData.rows}
+          cellMeta={cellMeta}
+          editingEnabled={editEnabled}
+          onCommit={handleFormulaBarCommit}
+        />
       )}
 
       <div className="flex-1 w-full h-full relative overflow-hidden">
@@ -1028,10 +1033,31 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
           </div>
         )}
 
-        <div className="absolute bottom-3 right-3 z-dropdown flex items-center gap-2">
-          <WorkbenchSendToAiButton />
+      </div>
+
+      {/* 底部 footer：sheet 切换（左）+ 发送到 AI / 批量计数 / 文件大小（右），对齐 Excel 底栏习惯 */}
+      <div className="h-9 px-3 flex items-center gap-1 shrink-0 bg-white/60 dark:bg-gray-800/60 border-t border-black/5 dark:border-white/5 select-none">
+        <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar">
+          {sheetNames.length > 1 &&
+          sheetNames.map((name, index) => (
+            <button
+              key={`${index}:${name}`}
+              type="button"
+              onClick={() => setActiveSheet(index)}
+              className={`px-2.5 py-1 rounded-md text-label whitespace-nowrap transition-colors ${
+                index === activeSheet
+                  ? 'bg-primary/10 text-primary font-medium'
+                  : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <WorkbenchSendToAiButton size="sm" />
           {batchNotice && (
-            <span className="flex items-center rounded-full border border-black/5 bg-white/95 px-3 py-1.5 text-label text-text-secondary shadow-float backdrop-blur-md dark:border-white/10 dark:bg-gray-900/90">
+            <span className="flex items-center rounded-full border border-black/5 bg-white/95 px-3 py-1 text-label text-text-secondary dark:border-white/10 dark:bg-gray-900/90">
               <span className="whitespace-nowrap">{batchNotice}</span>
             </span>
           )}
