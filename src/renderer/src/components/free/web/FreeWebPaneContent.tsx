@@ -546,9 +546,9 @@ function FreeWebPaneContentInner({
         })}
 
         {showStartPage && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 bg-white/95">
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 web-start-bg">
             <div className="w-full max-w-[340px]">
-              <div className="flex items-center h-9 rounded-full bg-slate-100 border border-slate-200 px-3.5 gap-2 focus-within:border-primary focus-within:bg-white transition-all">
+              <div className="flex items-center h-10 rounded-full bg-white/85 border border-white px-4 gap-2 shadow-[0_1px_2px_rgba(15,23,42,0.06),0_6px_20px_-6px_rgba(59,130,246,0.22)] hover:bg-white hover:shadow-[0_1px_2px_rgba(15,23,42,0.08),0_10px_28px_-8px_rgba(59,130,246,0.3)] focus-within:bg-white focus-within:border-primary/70 focus-within:ring-4 focus-within:ring-primary/15 focus-within:shadow-[0_10px_28px_-8px_rgba(59,130,246,0.32)] transition-all">
                 <AppIcon name="search" size={14} className="text-gray-400 shrink-0" />
                 <input
                   type="text"

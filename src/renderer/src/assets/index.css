@@ -22,6 +22,17 @@ body {
   background: linear-gradient(135deg, #FFF5D6 0%, #FFC8DA 35%, #D2E8FF 65%, #3b82f6 100%);
 }
 
+/* 浏览器起始页背景：MultiChat-LP 首页光晕色系的静态版，
+   大尺度径向渐变叠在线性底色上形成连续过渡，不做位移动画 */
+.web-start-bg {
+  background-color: #f7faff;
+  background-image:
+    radial-gradient(120% 90% at 85% 0%, rgba(255, 200, 218, 0.42) 0%, rgba(255, 200, 218, 0) 60%),
+    radial-gradient(110% 90% at 0% 10%, rgba(147, 190, 255, 0.4) 0%, rgba(147, 190, 255, 0) 62%),
+    radial-gradient(130% 80% at 50% 105%, rgba(255, 245, 214, 0.75) 0%, rgba(255, 245, 214, 0) 60%),
+    linear-gradient(160deg, #eef5ff 0%, #fbf4f8 50%, #fffbf0 100%);
+}
+
 .shadow-soft {
   box-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.15), 0 4px 12px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.05);
 }
