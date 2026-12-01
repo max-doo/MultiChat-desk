@@ -165,6 +165,35 @@ export interface VisibleTextMap {
   blocks: { key: string; start: number; length: number }[]
 }
 
+/**
+ * 块内「可见文本偏移 ↔ PM 位置」映射单元（diff 词级投影等消费方）。
+ * 每个单元对应一段连续可见文本（普通文本或 lineBreak/hardBreak 贡献的单个 `\n`）：
+ * - PM 位置域为 [posStart, posEnd]（文本叶子无 +1；换行原子叶子占 1 个位置）；
+ * - visibleStart 为该单元首字符在块内可见文本中的偏移；
+ * - 零宽原子（footnoteRef/wikiLink/citation/comment/inlineEquation）不贡献单元。
+ * 线性换算规则：pos = posStart + (visibleOffset - visibleStart)，与 w6_api 实证
+ * 的选区坐标系规则一致；单元表只读快照，编辑后需重新获取。
+ */
+export interface BlockPosUnit {
+  text: string
+  posStart: number
+  posEnd: number
+  visibleStart: number
+}
+
+/**
+ * 块在 PM 文档中的几何位置（只读快照；diff decoration 投影、幽灵块锚定等消费方）。
+ * - containerPos/blockSize 覆盖完整 blockContainer；
+ * - contentPos/contentSize 覆盖内容节点本体（无内容节点时为 -1/0）；
+ * - 嵌套子块位于 blockGroup 内，不包含在内容节点尺寸中。
+ */
+export interface BlockGeometry {
+  containerPos: number
+  blockSize: number
+  contentPos: number
+  contentSize: number
+}
+
 // —————————————————————————————— markdown 偏移映射 ——————————————————————————————
 
 /**

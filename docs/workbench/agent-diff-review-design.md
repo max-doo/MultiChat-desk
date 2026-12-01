@@ -3,6 +3,9 @@
 > Revised: 2026-11-28 16:02 (+08:00) — 第二轮复核返修：撤回栈自相矛盾修复（N1）、格式边界扩展规则（N2）、undo 栈交互如实化（N3）、重载成本与口径遗漏补齐（N4/N5）
 > Revised: 2026-11-28 17:12 (+08:00) — v2 重大简化（用户决策 + 高保真原型验证通过）：操作粒度从"精确到字"降为"行/块级"，坐标转换层与格式边界规则整体取消；交互改为 hover 块右侧按钮（单行垂直居中/多行右下角，共享单一浮动元素）。高保真原型见 docs/prototypes/agent-diff-review-prototype.html
 > Revised: 2026-11-30 21:41 (+08:00) — v3 内核对齐：Markdown 编辑内核已从 Lexical 迁移至 TipTap 3 / BlockNote 0.57（ProseMirror），本文档逐节重写对齐。核心变化：投影从"文档内节点 + 写盘剥离防线"改为"ProseMirror Decoration 视图态投影"——视图投影不进文档模型，写盘污染防线、undo 排除纪律、序列化排除面审计等一整层复杂度随之消除；块对齐从 patience 锚点机器退役为加载期 1:1 绑定的 `getBlockMarkdownSpans()`；删除了复制-粘贴复活幽灵内容的能力（Decoration 不进剪贴板）。状态模型、基线捕获、操作语义、撤回栈等与编辑器内核无关的设计保持不变。
+> Revised: 2026-11-30 22:38 (+08:00) — v3.1 独立评审返修：Decoration.node 落点按锚定节点分层修正（B1）；facade 单元级 pos 映射从无到有的硬依赖开发项化（B2）；前置 flush 改引 flushActiveEditorSync + 只读/冲突操作闸（H1/H4）；post-state 口径按 isSyncingFromExternalRef 抑制链如实化（H2）；B 侧纯文本提取收敛共享纯函数 + 块边界扩展规则（H3）；widget side 语义规则（H6）；decoration 密度成本护栏（H5）；markdown/diff/ 模块禁 store 纪律（O2）
+> Revised: 2026-11-30 23:07 (+08:00) — v3.2 现状对齐核查返修（对照仓库实证）：5.1 散列 key 表述修正（annotationService 实为 sha1(relativePath)，工作区根不参与输入）；5.6 widget side 取值按 prosemirror-view 1.44 文档定稿为负值（新插入内容出现在幽灵之后 = 既定规则）；3.2 文件删除语义修正——原"diff 视为全部删除"表述无消费者且会导致僵尸 badge 与同名新文件错误继承基线，统一为文件缺失即清理记录
+> Revised: 2026-12-01 04:18 (+08:00) — v3.3 端到端验收返修：3.2 记录创建语义修正为 deferred-birth（验收实证结构性竞态）；isError 工具调用回滚规则补齐；5.1 接线点表述同步
 
 # Agent Markdown 变更内嵌审阅（Diff Review）设计文档
 
@@ -43,7 +46,7 @@ Workbench 内嵌 Agent 已经具备完整的文件编辑能力：用户可以让
 | 机制 | 粒度 | 回答的问题 | 时效 |
 |---|---|---|---|
 | per-turn 文件变更卡片（`agentFileChangeTracker`） | 文件 | Agent 这一轮碰了哪些文件 | 回合级，跟随会话 |
-| Git gutter（`WorkbenchGitGutterPlugin`） | 行 | 与 git index 相比哪些行变了 | 持续，与版本控制绑定 |
+| Git gutter（`markdown/consumers/GitGutter`） | 行 | 与 git index 相比哪些行变了 | 持续，与版本控制绑定 |
 | **本功能（Diff Review）** | **行/块级操作 + 词级高亮** | **Agent 把文档内容改成了什么样** | **持续，跨会话跨轮次** |
 
 三者共用"D（当前内容）是唯一事实源"的哲学，通过 diff 重算自然解耦，不需要硬绑定。
@@ -122,12 +125,12 @@ DiffReviewRecord {
 
 ### 3.2 生命周期
 
-- **创建**：Agent 的文件变更追踪器在捕获某 markdown 文件的**首个** per-turn 基线时，若该文件尚无审阅记录，则以同一时刻的内容建立审阅基线。
+- **创建（deferred-birth）**：审阅记录的持久化必须发生在**变更确认落盘之后**（文件工具为 `tool_execution_end`；shell 路径的 post-shell 处理天然在执行完毕后）。基线内容的捕获仍在 beforeToolCall/pre-shell 扫描时刻（与 per-turn 基线同一时刻快照），但只暂存内存——若在捕获时刻就持久化并广播 created，渲染层 badge 轮询的惰性消亡比对会在编辑落盘之前读到"原文 == 基线"并把记录误杀（端到端验收实证：baselineCapturedAt 到落盘可差数秒，竞态必然命中）。isError 的工具调用经 pi-agent 源码查证为"未落盘"（overlap 等校验 throw 早于唯一一次 writeFile），此时必须回滚 per-turn 追踪状态（fileChangeKeyMap/baseline/files），使修正参数后的重试重新捕获基线并出生记录；否则 first-error-then-succeed 的高频模型行为序列会让整个文件的审阅永久失明。已知边界：abort 恰好发生在写盘后且 `tool_execution_end` 缺席时，该次变更不进审阅（false negative，优于误杀）。
 - **更新**：批准/拒绝操作重写基线文本，落盘持久化。
 - **消亡**：当 `diff(B, D)` 为空（B 与 D 内容一致）时，记录自动删除。全部接受、全部拒绝、per-turn 整文件撤销恰好回到初始态、用户手动改回原文，都会自然消亡。消亡不需要任何显式协调逻辑。**消亡判定仅在 diff 未熔断且为空时成立**——熔断返回的空标记不得被误读为"无差异"，否则 1–10 MiB 区间文件（超过 diff 熔断 1 MiB 上限但未超基线捕获 10 MiB 上限）的基线会被错误销毁。实施时考虑将基线捕获上限与 diff 熔断上限对齐，从源头消除该灰色区间。
 - **消亡检测时机**：打开中的文件在编辑器内实时检测（diff 重算为空即消亡）。未打开的文件由主进程惰性检测：`diffReview:list` 刷新时对每条记录比对当前文件与基线 blob——**判据为 LF 归一化（CRLF→LF）后逐字节相等**，与 diff 引擎的归一化口径一致；若用原始字节严格相等，EOL 差异会造成"投影为空但记录永不消亡"的僵尸 badge。相等即删记录并发 `diffReview:changed`。
 - **手动编辑吸收**：用户在审阅期间的编辑直接改变 D，被 diff 吸收，不需要任何特殊处理。
-- **文件删除**：D 不存在时 diff 视为"全部删除"（若 B 非空）。v1 对"Agent 删除文件"场景只保留文件级 per-turn 撤销通道，不做内嵌审阅（无编辑器载体）；用户手动删除文件则记录清理。
+- **文件删除**：D 不存在时统一清理审阅记录，不区分删除方。原表述"D 不存在时 diff 视为全部删除"没有消费者——文件已删除则无编辑器载体承载投影，审阅记录若留存将永久成为文件树僵尸 badge，且日后同名新文件会错误继承旧基线。文件级 per-turn 撤销通道不受影响，仍然是"Agent 删除文件"的唯一恢复路径；消亡清理由 `diffReview:list` 惰性检测承担（文件缺失即删记录并发 `diffReview:changed`）。
 - **基线捕获失败的降级**：pre-shell 扫描受 32MiB 总字节 / 10k 文件 / 300ms 三重预算限制，超限时快照内容为 undefined（fail-closed）。此时**不创建审阅记录**——与 `noBaselineBlob` 同哲学：宁可没有审阅，绝不建立错误基线。该文件的 per-turn 文件级撤销仍然可用。
 - **脏文件基线污染（已声明的已知边界）**：若被 Agent 修改的文件当前处于打开且有未落盘编辑的状态，基线捕获的是磁盘旧文，用户未落盘编辑会被算进 diff。语义上与"用户编辑被吸收"一致，不视为数据错误；且打开中的文件被外部写入时本就走 `saveStatus: 'conflict'` 冲突通道。v1 不做"Agent 写盘前强制 flush 编辑器"的联动优化。
 
@@ -171,7 +174,7 @@ main
   DiffReviewService
    ├─ 基线捕获钩子：复用 agentFileChangeTracker 的
    │   beforeToolCall / pre-shell 扫描时刻
-   ├─ 持久化：.multichat/diff-review/ (blob + index.json)
+   ├─ 持久化：.multideck/diff-review/ (blob + index.json)
    ├─ 原子写 + 串行锁（复用 annotationService 模式）
    └─ 消亡检测：记录加载与操作时校验 diff 是否为空
 ```
@@ -186,15 +189,15 @@ main
 
 ### 5.1 数据契约与持久化
 
-**存储位置**：`.multichat/diff-review/`（文档所在工作区下），与 annotations 旁路存储同构：
+**存储位置**：`.multideck/diff-review/`（文档所在工作区下），与 annotations 旁路存储同构：
 
 ```
-.multichat/diff-review/
+.multideck/diff-review/
   index.json                    # { version, records: { [key]: { filePath, blobFile|null, baselineCapturedAt, createdBySessionId, updatedAt, isNewFile } } }
   blobs/<sha1-key>.baseline.md  # 基线原文（独立 blob；isNewFile 时无 blob）
 ```
 
-- key = `sha1(工作区根绝对路径 + filePath)` 前 32 位，与 annotationService 同模式。
+- key = `sha1(filePath)` 前 32 位，与 annotationService 同模式（`sha1(relativePath)`，同样以 32 位截断）。存储目录本身按工作区隔离，工作区根不参与散列输入。
 - 所有写入 temp + rename 原子化；read-modify-write 走 per-key 串行 promise 链（复用 `annotationService` 的 `serial()` 模式）。
 - 基线大小上限复用 `MAX_BASELINE_BLOB_BYTES`（10 MiB），超限不进入审阅。
 - `index.json` 的读取不进锁，写入必须原子。
@@ -240,8 +243,8 @@ deleteReviewRecord(workspaceRoot, filePath)
 
 **词级展示的实现（降级友好、错误代价低）**：
 
-1. modified 块的词级 diff 在**纯文本空间**进行，双侧纯文本各自由对应侧的 markdown 转换产出。**v3 对齐**：D 侧转换复用 facade 的单元遍历提取管道（`getVisibleTextMap` 底层 walker），与编辑器所见天然同源，不再需要独立的 scratch 转换实现；B 侧经 `irParse` + 同规则简版提取产出。输出错误的最坏后果是**高亮错位**，不是手术错误，降级成本低。
-2. D 侧提取结果与 facade `getVisibleTextMap().text` 的块段比对校验，不一致则该块放弃词级高亮、仅保留块级标识（整块淡色）。宁缺不错。
+1. modified 块的词级 diff 在**纯文本空间**进行，双侧纯文本各自由对应侧的 markdown 转换产出。**v3 对齐**：D 侧转换复用 facade 的单元遍历提取管道（`getVisibleTextMap` 底层 walker），与编辑器所见天然同源，不再需要独立的 scratch 转换实现；B 侧经 `irParse` 后走**与 walker 同一规则的共享纯函数**提取（`irInlineToVisibleText`/`bnInlineToVisibleText` 收敛单一事实源——零宽原子不贡献字符、lineBreak/hardBreak 记 `\n`、mcLink/inlineCode/sup/sub 递归内部文本的规则已在 `pmTextModel.ts` 法典化，B 侧严禁独立再实现导致规则漂移）；B 侧输入为 hunk 行片段时，解析单位向上扩展到完整块边界（行内语法跨行未闭合时片段级解析行为未定义）。输出错误的最坏后果是**高亮错位**，不是手术错误，降级成本低。
+2. 词级对齐校验：D 侧提取与 facade 可见文本天然同源，校验的实际对象是 **B 侧提取质量**——词级 diff 的双侧输入一致性自查（B 侧基线行提取结果与 D 侧逐段对照），任一异常即放弃该块词级高亮、仅保留块级标识（整块淡色）。宁缺不错。
 3. 词级高亮的 PM 位置投影是块内可见文本偏移的逐字符换算（facade 单元遍历产物携带 `posStart/posEnd` 与 `visibleStart`，w6_api 已实证往返逐字符恒等），且 decoration 投影与标注系统 `annotationDecorations.ts` 同款架构已在仓内投产，不属于新风险。
 
 **格式变更的呈现规则不变**：块内纯文本 diff 为空但源码 diff 非空时，该块标记为"格式修改块"（琥珀色块级标识），操作为整块粒度。格式变更本来就是整段语义单元。
@@ -268,7 +271,7 @@ deleteReviewRecord(workspaceRoot, filePath)
 1. **坐标系**：diff 行号是 body（LF 归一化、frontmatter 分离后）坐标；块 spans 是完整文件字节坐标。两套坐标的换算在 `gitGutterMapping.ts` 内收敛，diff review 不另建坐标机器。
 2. **零文本块不产出 span**：空段落、hr、未填 caption 的图片、空公式块没有可见文本，`getBlockMarkdownSpans` 不产出其覆盖区间（gutter 已声明的同性质边界）。发生在这些块内的纯插入行无法精确归属——降级为就近锚定相邻有文本块呈现 hover 操作入口，或仅参与文件级批量操作。块级**删除**不受此限（幽灵锚定在邻近有文本块上）。
 3. **嵌套块并入顶层祖先区间**：与 gutter 语义对齐——列表/引用的子块不独立归属 hunk，操作以顶层块为单位。
-4. **1:N 复合段**（多段引用被适配层拆成相邻 quote 块）：同一原始块拆出的块组在 fidelity 绑定层记为 composite group，diff 归属按组整体处理、整块标识，不做组内行内展开。
+4. **1:N 复合段**（多段引用被适配层拆成相邻 quote 块）：同一原始块拆出的块组在 fidelity 绑定层记为 composite group，diff 归属按组整体处理、整块标识，不做组内行内展开。该绑定是加载期静态结构——编辑拆分/合并块后组成员变化，归属按 700ms 重算时刻的当前 spans 求交自愈，不追踪动态变迁。
 
 ### 5.5 操作执行路径：源码文本手术 + 同步通道整组重载
 
@@ -279,7 +282,8 @@ deleteReviewRecord(workspaceRoot, filePath)
 
 **统一路径**：
 
-0. **前置强制 flush**：先触发一次编辑器 `flushSync`（不等 250ms 防抖自然到期），确保 D 与编辑器内存状态一致——防抖窗口内的 D 是 stale 的，直接手术会在错误内容上动刀。
+0. **前置强制 flush**：先调用 store 层 `flushActiveEditorSync`（同时冲刷 markdown 与 source 两条 sync 通道——统一实施文档 5.2 的既有裁决；单边调用 markdown flusher 在源码模式下会空转，不得在 stale D 上动刀），确保 D 与编辑器内存状态一致——防抖窗口内的 D 是 stale 的。
+   **前置操作闸**：`activeFileReadOnly`（自由工作台租约跟随者面板）或 `saveStatus: 'conflict'` 未决时，全部审阅操作入口禁用——`updateActiveContent` 对只读跟随者静默 return，不设闸会产生"点击有响应、staleness 校验通过、但什么都没发生"的静默失效；冲突态禁用与统一实施文档 5.2 裁决一致。
 1. 取编辑器当前同步出的 markdown 源码 D（与投影同源，保证"所见即所审"）。
 2. **统一在 LF 归一化空间工作**：diff 计算、坐标系、文本手术全部作用于 CRLF→LF 归一化后的文本（与 `gitDiff.ts` 的既有口径一致）；手术输出写回时按文件原有 EOL 风格转换（复用 `convertEol`）。坐标系永远不接触原始 CRLF 字节，否则偏移会系统性错位。
 3. 在字符串上按**行号区间**执行文本手术（行级粒度下不存在字符级偏移问题）：
@@ -328,9 +332,9 @@ deleteReviewRecord(workspaceRoot, filePath)
 **Decoration 类型分工**：
 
 1. **行内词级高亮（inline decoration）**：modified 块内的新增/修改文本区间，`Decoration.inline(from, to, { class })` 绿色底色。PM 位置由块内可见文本偏移逐字符换算（见下）。key 稳定化复用 DOM（`{ key }` spec，标注系统已实证该机制减少重排闪烁）。
-2. **行内删除片段（widget decoration）**：被删文本在文档中**不存在**，而 inline decoration 的空区间会被 `InlineType.map` 丢弃（标注系统实证）——必须用 `Decoration.widget(pos, render, { side })` 在删除点挂载只读原子岛，渲染红色删除线文本。
+2. **行内删除片段（widget decoration）**：被删文本在文档中**不存在**，而 inline decoration 的空区间会被 `InlineType.map` 丢弃（标注系统实证）——必须用 `Decoration.widget(pos, render, { side })` 在删除点挂载只读原子岛，渲染红色删除线文本。**side 语义规则**：side 决定"恰在 widget 位置插入的内容出现在幽灵之前还是之后"——删除点正是用户接着写作的最高频位置，规则为**新插入内容应出现在幽灵之后**（幽灵保持在删除位置的文本流原位）。prosemirror-view 1.44 文档口径已定稿：side 为负时恰在该位置插入的内容出现在 widget 之后、为零或正时出现在之前，因此 side 取负值（-1）；方向错误会导致 700ms 重算窗口内幽灵与新文本顺序颠倒，headless 测试覆盖该场景。
 3. **块级删除幽灵（widget decoration）**：整块删除渲染为 widget 挂载的块级只读元素（灰底红字删除线，spec 数据保存被删块原始 markdown 源码），锚定在删除发生的块间位置。块级插入不需要 widget——被插入的块本身是正文，仅用 node decoration 加底色类。
-4. **块级标识（node decoration）**：修改块/插入块/格式修改块的块级底色与左边线。实证要点：`Decoration.node` 落在节点自身 nodeDOM（BN 块为 `.bn-block-content`），原本写在子级渲染元素上的 CSS 选择器要用后代选择器补写；格式修改块为琥珀色。
+4. **块级标识（node decoration）**：修改块/插入块/格式修改块的块级底色与左边线。实证要点：`Decoration.node` 的落点**由锚定节点类型决定**——锚定 blockContainer 时 attr 落在 `.bn-block-outer`，锚定内容节点（pos+1）时落在 `.bn-block-content`（仓内 `numberedIndexing.ts`/`headingFoldPmPlugin.ts` 两处实证对照）。块级衬底的视觉目标（整块衬底 vs 仅内容区衬底）直接取决于锚定层级，实施时先定视觉目标再选锚定节点；原本写在子级渲染元素上的 CSS 选择器要用后代选择器补写。格式修改块为琥珀色。验收含块级底色落点目检。
 
 **行内投影是纯展示语义**（v2 粒度模型在渲染层的投影）：词级红绿高亮与幽灵只负责"看清楚改了什么"，不携带任何操作含义，不参与 hunk 定位与操作——操作永远以行区间为单位，由块级 hover 按钮触发。
 
@@ -342,9 +346,9 @@ deleteReviewRecord(workspaceRoot, filePath)
 
 **纯文本提取与词级高亮校验**：
 
-- modified 块双侧纯文本：D 侧经 facade 单元遍历管道提取（`getVisibleTextMap` 底层 walker）——自定义原子 inline（lineBreak/footnoteRef/wikiLink 等）没有 leafText，`textBetween`/`getSelectedText` 对它们输出为空，**禁止使用 BN 内置文本提取**（w6_api 实证）；B 侧经 `irParse` + 同规则简版提取产出。
+- modified 块双侧纯文本：D 侧经 facade 单元遍历管道提取（`getVisibleTextMap` 底层 walker）——自定义原子 inline（lineBreak/footnoteRef/wikiLink 等）没有 leafText，`textBetween`/`getSelectedText` 对它们输出为空，**禁止使用 BN 内置文本提取**（w6_api 实证）；B 侧经 `irParse` + 与 walker 同一规则的共享纯函数提取（见 5.3，单一事实源，解析单位向上扩展到块边界）。
 - D 侧提取结果与 `getVisibleTextMap().text` 块段比对校验，不一致即放弃该块词级高亮、仅保留块级标识。词级高亮是纯展示层，校验失败的最坏后果是少一层展示，不产生任何操作错误。
-- 可见文本偏移 → PM 位置换算：逐单元线性映射 `pos = unit.posStart + (offset - unit.visibleStart)`；零宽原子（footnoteRef/wikiLink 等）不占可见偏移，天然跳过；lineBreak/`\n` 占 1 个可见偏移。该映射规则已实证往返逐字符恒等。
+- 可见文本偏移 → PM 位置换算：逐单元线性映射 `pos = unit.posStart + (offset - unit.visibleStart)`；零宽原子（footnoteRef/wikiLink 等）不占可见偏移，天然跳过；lineBreak/`\n` 占 1 个可见偏移。**注意**：w6_api 实证的是选区坐标系的零宽原子/lineBreak mapping 规则，而本功能所需的"单元级 pos/visible 映射"在 facade 公开 API 上**目前不存在**（`VisibleUnit` 是内部 walker 的私有产物，`walkBlocks()`/`getVisibleTextMap()` 均不暴露单元级位置）——该接口是硬依赖而非可选项，必须作为明确开发项新增只读接口（建议 `getBlockPosUnits(key)`），其正确性由本功能自身的 headless vitest 验证负责（见 5.11 与第 7 章）。
 
 **降级规则**（注意：降级只影响**展示方式**；操作始终作用于 hunk 行区间，但跨块 modify 等无法干净归属单块的 hunk 不参与逐 hunk 交互，只能走批量操作——见 5.3）：
 
@@ -366,11 +370,15 @@ deleteReviewRecord(workspaceRoot, filePath)
 **实现要点**：
 
 - **共享单一浮动元素**：全编辑器只有一个按钮组实例——不进文档 DOM、不是 PM 节点也不是 widget decoration，而是与 GitGutter 同款的 DOM 覆盖层（portal + 绝对坐标，经 `domResolver` 同款机制解析块元素位置）。这天然免疫一切文档模型生命周期问题，也没有任何投影清理成本。
-- **定位参照**：目标块（多元素共享同一 hunk 时取首元素）的 `getBoundingClientRect` 相对编辑器滚动容器换算；右缘内缩 8px，单行阈值按块高判定（原型验证值 42px）。
-- **显隐规则**：mouseover/mouseout 事件委托——进入 hunk 块或按钮区保持显示，移出两者即隐藏；编辑器滚动时立即隐藏（滚动中坐标失效，避免悬浮错位）。hover 中的 hunk 加强底色与左边线给"操作目标"一个明确预告——**强调范围按 hunk 行区间覆盖的 DOM 行计算而非整块**（多行块内含多个独立 hunk 时整块亮起会错误预告操作范围）；单行段落场景两者等价。
+- **定位参照（v3.4 实证修正）**：锚定元素必须是 **node decoration attr 落点的 `.bn-block-content`（视觉染色层，即 `data-diff-hunk` 所在元素本身）**，幽灵块 widget 自身即锚。严禁解析到 `.bn-block` 外层元素——它含 gutter 槽位等，比染色层宽（实测约 54px），按钮会漂到用户感知的块边界之外。坐标换算：目标元素 `getBoundingClientRect` 相对 stage 换算；右缘内缩 8px，单行块（高 ≤42px，原型验证值）垂直居中、多行块右下角距底 6px。覆盖层常态 `visibility:hidden`（保持可测量，不能用 `display:none`——首帧命中时兜底尺寸与真实尺寸的偏差会超出定位容差）。
+- **显隐规则**：mouseover/mouseout 事件委托——进入 hunk 块或按钮区保持显示，移出两者即隐藏；编辑器滚动时立即隐藏（滚动中坐标失效，避免悬浮错位）。hover 中的 hunk 其**全部投影元素**（含跨块 hunk 的相邻块与幽灵 widget）同步点亮给"操作目标"一个明确预告（原型 `.hovered` 语义）。**强调必须走 Decoration 通道（v3.4 实证）**：直写 classList 会触发 PM MutationObserver 回读→重渲染销毁元素→再补写的自激死循环（实测 hover 期间每 17ms 一次销毁重建），强调 class 由插件状态 `emphasisHunkId` 经 meta-only 事务写进 node decoration attrs/幽灵 widget 工厂 DOM。行区间级（非整块）强调降级不做：单块多 hunk 场景极少见，行区间→DOM 行换算机器的投入产出不成比例；若未来整块亮起的错误预告成为实际问题，再按失败证据补。
 - **选择该方案的理由**（对照 v1 的"点击 diff 区域弹出浮动条"）：点击方案中"点击文本想编辑"与"点击 diff 想审批"两个意图冲突，需要额外的判定规则；hover 方案零点击成本、意图无歧义，且不常驻占用视觉空间——与"审阅是 pull 式"的功能定位一致。代价是触屏/键盘可达性较弱：键盘可达性在 v1 没有逐 hunk 等价物（hunk 导航快捷键排入 v1.1），文档写作场景以鼠标交互为主、此取舍可接受。
 
 **文件级批量操作**：编辑器顶部非阻塞 pill（仅在当前文件有待审阅 diff 时）：`N 处变更 · ✓ 全部接受 · ✗ 全部拒绝 · ↶`。pill 采用 pointer-events 分层浮动模式。全部拒绝有二次确认（会修改正文），全部接受无需确认（不改正文，只收敛基线）。hunk 导航 ‹ › 不进 v1。
+
+**pill 定位与视觉（v3.4 实证补充）**：pill 悬浮于**文档滚动区顶部**而非编辑器文档流顶部——宿主是编辑器根容器时固定 `top` 会压住格式工具栏（实测重叠 47–79px 与 46.5–78.5px），因此 top 按滚动画布 `.wb-reader-canvas` 实际顶缘动态计算（`useDiffPillAnchorTop`），工具栏高度变化经 ResizeObserver 自动跟随。**测量生命周期必须绑定 pill 元素而非 hook 实例**（callback ref）：pill 是 diff 计算完成后才条件渲染的 portal，hook 实例级 effect 执行时元素尚不存在，测量与 observer 挂载会永久落空（实证 inline top 恒 null）。pill 内按钮为幽灵样式（透明底、hover 淡色着色，原型 `.pill button` 语义——5.12 的 pendingBar 实心裁决只覆盖 hover ✓/✗ 按钮，不及 pill）；↶ 前有 1px 竖分隔线。
+
+**块级视觉规格（v3.4 原型对齐补充）**：modify 块为**蓝色左边线、无底色**（`inset 2px 0 0 rgba(59,130,246,0.55)`，与插入块绿系/格式块琥珀系形成三态区分）；插入块与格式块右上角渲染类型角标（`新增`/`格式修改`，幽灵块为`已删除`）——10px 白字实色胶囊、`top:-7px right:6px` 半浮出、pointer-events 穿透，**同一 hunk 仅文档序首个覆盖块渲染角标**（跨块 hunk 每块一个角标是重复噪音）。幽灵块截断职责（max-height + overflow）在内层文本元素而非外层块——否则半浮出角标被裁剪。删除 hunk **不向就近锚定的邻居块投射任何块级标识**：锚定块文本与变更无关，打 modify 标识是信息失实（实测"文本完全相同的段落被标为已修改"），幽灵 widget 自身即 hover 操作锚。词级插入高亮无下划线（淡绿底 + 圆角）。块级圆角 `0 6px 6px 0`（左边线贴边）。
 
 **文件树 badge**（v1 范围）：有待审阅 diff 的 markdown 文件在文件树中显示圆点 badge，提供跨会话发现性（3.4 节的结论）。数据源为 `diffReview:list`，工作区加载时拉取 + `diffReview:changed` 事件增量刷新。
 
@@ -381,7 +389,7 @@ deleteReviewRecord(workspaceRoot, filePath)
 **方案：`(B, D)` 对快照栈 + staleness 防护**（评审纠正后的版本）。
 
 - 每次批准/拒绝操作执行前，快照 `(baselineText, 编辑器当前 markdown)` 全对，压入该文件的审阅撤销栈（内存态，上限 20 步，undo-only，不做 redo——评审确认的复杂度裁剪）。
-- **post-state 的捕获时点（关键定义）**：每步快照同时存 post-state，但 post-state **不是手术输出的字符串**，而是操作引发的整组重载稳定后、从同步管道实际回读的内容（store `activeFileContent`）。理由：手术区域的块经重新解析载入，其序列化输出以重载后为准——若存手术输出串，round-trip 归一化一旦存在，当前 D 将永远 ≠ post-state，严格相等闸会永远拒绝撤回。
+- **post-state 的捕获时点（关键定义，v3 内核事实修正）**：每步快照同时存 post-state，定义为操作引发的整组重载稳定后、从同步管道实际回读的内容（store `activeFileContent`）。**如实声明当前内核的真实数据流**：`replaceDocumentBlocks` 重载期间 `isSyncingFromExternalRef=true` 抑制 onChange——重载后的文档不经同步链回读，`activeFileContent` 实践上恒等于手术输出串，即"round-trip 归一化"在该路径上根本不会发生。这并不危险反而更保守：保留"从 activeFileContent 回读"的形式定义而非直接存手术串，是因为若未来内核改变抑制策略（允许重载后回读归一化结果），post-state 会自动收紧为真实落地内容，staleness 闸随之变严而不是漏放。实施时不需要主动构造额外的回读通道。
 - **撤回前的 staleness 闸（懒惰失效，不设主动清空）**：撤回 = 用快照恢复 (B, D)。但"接受 hunk → 用户手打三段话 → 点撤回"的场景下，盲目恢复会静默吞掉用户手动编辑。因此撤回前校验**当前编辑器内容与该步 post-state 严格相等**——不等即拒绝撤回并提示"文档在审阅操作后有新编辑，无法安全撤回"，用户仍可使用编辑器自身 Ctrl+Z 或 per-turn 文件级撤销。**不在任何 reload 时刻主动清空撤销栈**：审阅操作本身就走重载，清栈规则会在操作瞬间清空自己的栈；且严格相等校验已经能在撤回时刻懒惰地消化一切失效场景（外部重载、冲突解决、手动编辑都会使当前 D ≠ post-state），主动清空既有害又多余。
 - 校验通过的撤回：基线经 `rewriteBaseline` 落盘 + 正文经 `updateActiveContent` 同步通道整体替换重载。注意撤回"全部接受"或"全部拒绝"时记录已消亡，`rewriteBaseline` 的语义定义为**幂等重建**：记录不存在时按给定基线重建记录，存在时覆盖——保证撤回链在记录消亡后仍可完整回溯。
 - **撤回"新建文件拒绝"的特殊路径**：该操作的 D 侧效果是删除文件，撤回时需要**先重建已删除的文件**（写入快照中的完整内容）再触发编辑器重载——与常规 `updateActiveContent` 文本替换不同，实现时单独处理此分支，不能复用通用重载路径而假设文件存在。
@@ -428,6 +436,8 @@ src/renderer/src/
 ```
 
 模块路径说明：diff 计算三件套（diffCore/diffLinesStructured/diffWords）保持 `utils/` 内核无关；投影与交互层与 PM/BlockNote 内核耦合，按迁移架构的目录收拢原则落位 `markdown/diff/`。统一实施文档 2.3 的「纯展示投影层 + 独立审阅交互层」两层划分在文件级落地：`DiffProjectionPlugin` 不含任何操作语义，`DiffReviewLayer` 消费其发布的结构化 diff 数据。
+
+模块纪律（仓内既有教训，slashMenuAssembly 测试实证）：markdown/diff/ 目录内的 plugin 层文件**严禁 import store**——workbenchStore 模块加载期即触达 window，headless 测试会整文件崩。store/facade/编辑器实例等装配依赖一律经装配层（MarkdownEditor.tsx 或外层 React 组件）注入，diffProjectionDecorations.ts 保持纯 prosemirror-state 层可 headless 测试。
 
 既有文件改动清单：`gitDiff.ts`（内核提取 + 改为结构化派生，gutter 行为字节级回归）、`MarkdownEditor.tsx`（投影插件装配注册 + tiptap 扩展注入）、`editorFacade.ts`（如需暴露单元级 pos/visible 映射则扩展只读接口）、`WorkbenchFileTree.tsx`（badge）。`gitGutterMapping.ts` 的行区间换算函数直接复用不改动。
 
@@ -493,6 +503,7 @@ v3 内核迁移的风险重估：**原最高风险项（投影节点在增量拼
 | 零文本块内 hunk 投影缺失（hr/空段落等无 span 块） | 已声明边界 | 就近归属降级 + 文件级批量操作兜底；验收覆盖 |
 | 标注与 diff decoration 视觉交叠 | 低 | CSS 层叠裁决（diff 高亮优先），深浅色双主题验收 |
 | 词级 diff 在超长段落性能劣化 | 低 | 2000 token 熔断降级为纯块级标识（仅损失展示精细度） |
+| 高密度词级 decoration 的事务映射成本 | 中 | 标注系统"DecorationSet 全量重建便宜"的实证基于十条量级标注；审阅 diff 的词级 inline decoration 可达数千条，PM 每笔事务（每次击键）都要 `DecorationSet.map` 全量映射，O(N) per keystroke 在大文档高密度 diff 下输入延迟可感。护栏：词级 decoration 总数超阈值时降级为块级标识（阈值实施期实测定稿），无 diff 区域不生成 decoration；验收加入"大文档 + 高密度 diff 下连续击键延迟实测" |
 | 基线重写与 per-turn 写盘竞争 | 低 | mtime 冲突通道 + 串行锁 |
 | 整组重载的光标/滚动丢失 | 中 | 操作前锚点记录 + 重载后恢复 |
 | 逐 hunk 操作的整文重载成本被低估的风险 | 中 | 如实认知：每次操作触发全文档 PM 重建（图片/公式重渲染闪烁）、`workbench:markdown-imported` 事件连带标注系统全量重锚定、fidelity 会话重建。低频点击操作可接受，但验收必须含大文档（约 200KB）单次操作耗时与闪烁实测；若实测不可接受，v1.1 做块级局部重载优化 |

@@ -2,6 +2,8 @@ import { createHash } from 'crypto'
 import { readFile, readdir, stat } from 'fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'path'
 import type { AgentFileSnapshot } from '../../shared/types/agentRuntime'
+import { getFileCategory } from '../../shared/types/workbench'
+import { ensureBaseline } from './diffReviewService'
 
 export const FILE_MUTATION_TOOLS = new Set([
   'edit',
@@ -33,7 +35,7 @@ export const UNKNOWN_SHELL_BASELINE_SHA1 = '__shell_unknown_baseline__'
 const SKIP_SCAN_DIRS = new Set([
   '.git',
   'node_modules',
-  '.multichat',
+  '.multideck',
   'dist',
   'out',
   'build',
@@ -53,6 +55,33 @@ export interface NormalizedTrackedPath {
   displayPath: string
   absPath: string
   name: string
+}
+
+/**
+ * Diff Review 审阅基线捕获钩子（fire-and-forget，零额外 IO，复用调用方同一时刻的快照）。
+ * per-turn 基线与审阅基线是两个独立数据，存储分离，此处只把同一时刻的内容快照
+ * 旁路一份给 diffReviewService.ensureBaseline（幂等，首写者胜出）。
+ *
+ * 捕获条件（与设计 5.1 接线点约定一致）：
+ * - 文件类别为 markdown（getFileCategory 判定）；
+ * - 文件在工作区内（displayPath 被成功相对化；相对化失败说明在工作区外或特殊路径）；
+ * - content 为 Buffer（既有文件）或 null（新建文件）；undefined 表示快照缺失
+ *   （扫描预算熔断/超限，fail-closed 不创建记录）。
+ */
+export function notifyDiffReviewBaselineCapture(
+  workspaceRoot: string,
+  norm: Pick<NormalizedTrackedPath, 'displayPath' | 'absPath'>,
+  content: Buffer | null | undefined,
+  sessionId: string
+): void {
+  try {
+    if (norm.displayPath === norm.absPath) return
+    if (isAbsolute(norm.displayPath)) return
+    if (getFileCategory(norm.displayPath) !== 'markdown') return
+    void ensureBaseline(workspaceRoot, norm.displayPath, content, sessionId).catch(() => undefined)
+  } catch {
+    // 审阅基线失败绝不阻断 per-turn 文件变更追踪主链路
+  }
 }
 
 export interface WorkspaceFileMeta {

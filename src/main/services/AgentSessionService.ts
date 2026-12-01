@@ -76,6 +76,7 @@ import {
   captureBaselineWithContent,
   computeLineDiffCounts,
   diffWorkspaceMetadata,
+  notifyDiffReviewBaselineCapture,
   normalizeTrackedFilePath,
   resolveTrackedAbsolutePath,
   scanWorkspaceMetadata,
@@ -113,6 +114,15 @@ export interface ActiveSessionEntry {
   /** toolCallId → canonical displayPath, populated in beforeToolCall so
    * tool_execution_end (which lacks `args`) can resolve the touched path. */
   pendingToolFiles?: Map<string, string>
+  /** toolCallId → diff-review 审阅基线暂存（beforeToolCall 捕获的同一时刻快照）。
+   * 结构性竞态防线：审阅记录绝不能在 beforeToolCall 阶段持久化/广播——惰性消亡
+   * 检测会把"尚未落盘的原文 == 基线"误判为无差异并在编辑落地前误杀记录。
+   * 持久化推迟到 tool_execution_end（变更确认落盘后）执行。 */
+  pendingReviewCapture?: Map<string, { displayPath: string; absPath: string; content: Buffer | null }>
+  /** 本回合已有成功 toolCall 的文件集合（同步置位）。
+   * tfc.target 是异步 capture 完成后才写入的；并行工具调用时仅靠 target 判定
+   * "是否已有成功落盘"会把尚未 resolve 的成功者误判为无成功，回滚会误删其基线。 */
+  successfulMutationPaths?: Set<string>
   pendingCaptures?: Promise<unknown>[]
   /** Lightweight workspace metadata snapshot taken before the first non-read-only shell command in this user turn.
    * `undefined` = no non-read-only shell command yet; `null` = scan hit circuit breaker and was skipped. */
@@ -1424,6 +1434,8 @@ export class AgentSessionService {
     active.baselineContents = new Map()
     active.baselineCapturedAt = new Map()
     active.pendingToolFiles = new Map()
+    active.pendingReviewCapture = new Map()
+    active.successfulMutationPaths = new Set()
     active.pendingCaptures = []
     active.preShellWorkspaceSnapshot = undefined
     active.preShellScanStartedAt = undefined
@@ -1462,6 +1474,8 @@ export class AgentSessionService {
     active.baselineContents = undefined
     active.baselineCapturedAt = undefined
     active.pendingToolFiles = undefined
+    active.pendingReviewCapture = undefined
+    active.successfulMutationPaths = undefined
     active.pendingCaptures = undefined
     active.preShellWorkspaceSnapshot = undefined
     active.preShellScanStartedAt = undefined
@@ -1607,6 +1621,8 @@ export class AgentSessionService {
             }
             baselineContents.set(norm.displayPath, null)
             tfc.target[norm.displayPath] = await this.captureFileSnapshot(norm.absPath)
+            // Diff Review 审阅基线：shell 新建文件按创建型审阅捕获（null 基线）。
+            notifyDiffReviewBaselineCapture(resolvedCwd, norm, null, sessionId)
             tfc.files.push({
               path: norm.displayPath,
               name: norm.name,
@@ -1640,6 +1656,10 @@ export class AgentSessionService {
             tfc.baseline[norm.displayPath] = fromScan.snapshot
             baselineContents.set(norm.displayPath, fromScan.content)
             tfc.target[norm.displayPath] = snap
+            // Diff Review 审阅基线：shell 修改的 markdown 旁路捕获 pre-shell 扫描快照。
+            // content 为 undefined（扫描预算熔断）时不创建记录（fail-closed）；
+            // deleted 分支不捕获——文件已删除无审阅载体，记录由 list 惰性消亡清理。
+            notifyDiffReviewBaselineCapture(resolvedCwd, norm, fromScan.content, sessionId)
             tfc.files.push({
               path: norm.displayPath,
               name: norm.name,
@@ -2349,6 +2369,18 @@ export class AgentSessionService {
               active.baselineContents.set(displayPath, captured.content)
               active.baselineCapturedAt ??= new Map()
               active.baselineCapturedAt.set(displayPath, Date.now())
+              // Diff Review 审阅基线：同一时刻快照只暂存内存，绝不在此持久化/广播——
+              // 此刻编辑尚未落盘，惰性消亡检测会把"原文 == 基线"误判为无差异并误杀记录。
+              // 持久化推迟到 tool_execution_end（变更确认落盘后）；undefined（快照缺失/超限）
+              // 不暂存（fail-closed，notify 侧同样跳过）。与 per-turn 基线存储分离，幂等首写者胜出。
+              if (captured.content !== undefined && context.toolCall.id) {
+                active.pendingReviewCapture ??= new Map()
+                active.pendingReviewCapture.set(context.toolCall.id, {
+                  displayPath: norm.displayPath,
+                  absPath: norm.absPath,
+                  content: captured.content
+                })
+              }
               tfc.files.push({
                 path: displayPath,
                 name: norm.name,
@@ -2520,7 +2552,27 @@ export class AgentSessionService {
               ? active.pendingToolFiles?.get(event.toolCallId)
               : undefined
             if (event.toolCallId) active.pendingToolFiles?.delete(event.toolCallId)
+            // Diff Review 审阅基线落盘后出生：tool_execution_end 意味着编辑已写入磁盘，
+            // 此刻持久化记录后任何 list 惰性比对面对的都是 mutation 后状态，竞态结构性消除。
+            // isError（写入失败/无变更）不创建记录；暂存无论成败都清理防泄漏。
+            // 已知边界：abort 恰好发生在写盘之后且 tool_execution_end 缺席时，该次变更不进审阅
+            // （false negative，比编辑落地前误杀记录的 false positive 消亡安全）。
+            if (event.toolCallId && active.pendingReviewCapture?.has(event.toolCallId)) {
+              const stash = active.pendingReviewCapture.get(event.toolCallId)
+              active.pendingReviewCapture.delete(event.toolCallId)
+              if (!event.isError && stash) {
+                notifyDiffReviewBaselineCapture(
+                  active.cwd,
+                  { displayPath: stash.displayPath, absPath: stash.absPath },
+                  stash.content,
+                  sessionId
+                )
+              }
+            }
             if (!event.isError && displayPath && active.turnFileChanges.baseline[displayPath]) {
+              // 成功落盘同步置位（先于异步 capture）：isError 回滚据此判定"已有成功者"。
+              active.successfulMutationPaths ??= new Set()
+              active.successfulMutationPaths.add(displayPath)
               // Capture the tfc reference *now* — the async .then must not re-read
               // active.turnFileChanges, which may be detached on agent_end/abort.
               const tfc = active.turnFileChanges
@@ -2532,6 +2584,24 @@ export class AgentSessionService {
                 .catch(() => undefined)
               active.pendingCaptures = active.pendingCaptures ?? []
               active.pendingCaptures.push(capture)
+            }
+            // isError 回滚本回合该文件的追踪状态：pi-agent edit/write 工具在写入前完成全部
+            // 校验与内存计算（overlap 校验 throw 早于唯一一次 writeFile），isError 即未落盘。
+            // 若该文件本回合尚无成功落盘（successfulMutationPaths 同步标记未命中），完整回滚捕获路径——
+            // 否则首次调用失败后 keyMap 命中会跳过再捕获，后续成功调用没有暂存可消费，
+            // 整个文件的审阅记录永久失明（多 edit overlap 是模型高频错误模式，实证复现）。
+            // 成功调用后的失败（标记已置位）不回滚：审阅基线已由成功者正确出生，
+            // 即使失败者存在假设性部分写入，finalize 的 target 快照与逐字节比对也会如实吸收。
+            if (event.isError && displayPath && active.turnFileChanges) {
+              const tfc = active.turnFileChanges
+              if (!active.successfulMutationPaths?.has(displayPath)) {
+                const norm = normalizeTrackedFilePath(active.cwd, displayPath)
+                active.fileChangeKeyMap?.delete(norm.key)
+                tfc.files = tfc.files.filter((entry) => entry.path !== displayPath)
+                delete tfc.baseline[displayPath]
+                active.baselineContents?.delete(displayPath)
+                active.baselineCapturedAt?.delete(displayPath)
+              }
             }
           }
         }

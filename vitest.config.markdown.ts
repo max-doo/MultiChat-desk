@@ -3,7 +3,10 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    include: ['src/renderer/src/components/workbench/markdown/**/*.test.ts'],
+    include: [
+      'src/renderer/src/components/workbench/markdown/**/*.test.ts',
+      'src/renderer/src/utils/diff*.test.ts'
+    ],
     environment: 'node',
     testTimeout: 30000
   }

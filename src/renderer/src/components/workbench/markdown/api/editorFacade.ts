@@ -25,6 +25,8 @@ import { parseMarkdownToIr } from '../core/irParse'
 import type { IrInline } from '../core/irTypes'
 import { buildMarkdownOffsetMap, markdownSliceForSelection, type OffsetMapBlockInput } from './markdownOffsetMap'
 import type {
+  BlockPosUnit,
+  BlockGeometry,
   BlockCursor,
   BlockTypeConversion,
   FacadeBlockInfo,
@@ -102,6 +104,14 @@ export interface MarkdownEditorFacade {
   getBlockInlines(key: string): IrInline[] | null
   /** 每块的 markdown 覆盖区间（git gutter 对齐）；依赖 getMarkdownSource，不可得时返回 null */
   getBlockMarkdownSpans(): { key: string; mdStart: number; mdEnd: number }[] | null
+  /**
+   * 单块的单元级「可见文本偏移 ↔ PM 位置」只读映射（diff 词级高亮等消费方）。
+   * 零宽原子不产出单元，lineBreak/hardBreak 产出占 1 个可见偏移的 `\n` 单元；
+   * 块不存在或无可见文本时返回 null/空数组语义见实现。
+   */
+  getBlockPosUnits(key: string): BlockPosUnit[] | null
+  /** 单块 PM 几何位置（diff decoration 锚定等消费方）；块不存在时返回 null */
+  getBlockGeometry(key: string): BlockGeometry | null
 
   // —— 选区服务 ——
   /** 读取当前文本选区；非文本选区（块级多选/节点选区）或无选区时返回 null */
@@ -659,6 +669,41 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
     if (source === undefined) return null
     const map = buildMarkdownOffsetMap(source, this.offsetMapInput())
     return map.blockSpans
+  }
+
+  getBlockPosUnits(key: string): BlockPosUnit[] | null {
+    const block = this.findBlock(key)
+    if (!block) return null
+    // 只读快照语义：复制单元对象，避免消费方意外改写内部 walk 缓存
+    return block.units.map((unit) => ({
+      text: unit.text,
+      posStart: unit.posStart,
+      posEnd: unit.posEnd,
+      visibleStart: unit.visibleStart
+    }))
+  }
+
+  getBlockGeometry(key: string): BlockGeometry | null {
+    const block = this.findBlock(key)
+    if (!block) return null
+    const doc = internals(this.editor).state.doc
+    let blockSize = 0
+    doc.descendants((node, pos) => {
+      if (pos === block.containerPos && node.type.name === 'blockContainer') {
+        blockSize = node.nodeSize
+        return false
+      }
+      return true
+    })
+    if (blockSize <= 0) return null
+    const contentPos = block.contentStart >= 0 ? block.contentStart - 1 : -1
+    const contentSize = block.contentStart >= 0 ? block.contentEnd - block.contentStart + 2 : 0
+    return {
+      containerPos: block.containerPos,
+      blockSize,
+      contentPos,
+      contentSize
+    }
   }
 
   private offsetMapInput(): OffsetMapBlockInput[] {

@@ -75,14 +75,15 @@ const BUILD_PATTERNS = [
 ]
 const EDITOR_PATTERNS = ['*.swp', '*.swo', '.history/']
 const IDE_PATTERNS = ['.idea/', '.vscode/']
-// 应用生成物：保留 .multichat 下的配置与导图，只忽略可再生成的产物
+// 应用生成物：保留 .multideck 下的配置与审阅记录，只忽略可再生成的产物
 const APP_STATE_PATTERNS = [
-  '.multichat/annotations/',
-  '.multichat/frontmatter-backup/',
-  '.multichat/image/',
-  '.multichat/task-results/',
-  '.multichat/cache/',
-  '.multichat/logs/'
+  '.multideck/annotations/',
+  '.multideck/diff-review/',
+  '.multideck/frontmatter-backup/',
+  '.multideck/image/',
+  '.multideck/task-results/',
+  '.multideck/cache/',
+  '.multideck/logs/'
 ]
 // Obsidian 的设备本地状态：窗口布局、缓存会随设备变化，不适合进版本控制
 const OBSIDIAN_STATE_PATTERNS = [
@@ -178,7 +179,7 @@ export const GITIGNORE_CATEGORIES: GitignoreCategory[] = [
   {
     id: 'app-state',
     label: '应用生成物',
-    description: '保留 .multichat 配置与导图，只忽略产物',
+    description: '保留 .multideck 配置与审阅记录，只忽略产物',
     recommended: true,
     patterns: APP_STATE_PATTERNS
   },

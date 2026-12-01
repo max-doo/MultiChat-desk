@@ -1,0 +1,307 @@
+/**
+ * Agent Diff Review 投影与交互层视觉（Decoration 体系）。
+ * 色板遵循 DESIGN.md token 语义的既有 workbench 色系（git gutter/annotations 同族色阶），
+ * 深浅色双主题均可读；界面零说明文字。
+ */
+
+/* —— 行内词级高亮（Decoration.inline） —— */
+.mc-diff-word-ins {
+  background: rgba(34, 197, 94, 0.18);
+  border-radius: 2px;
+}
+[data-reader-theme='dark'] .mc-diff-word-ins {
+  background: rgba(34, 197, 94, 0.26);
+}
+
+/* —— 行内删除片段（widget） —— */
+.mc-diff-word-del {
+  background: rgba(239, 68, 68, 0.12);
+  color: rgba(220, 38, 38, 0.85);
+  text-decoration: line-through;
+  text-decoration-color: rgba(220, 38, 38, 0.7);
+  border-radius: 2px;
+  padding: 0 1px;
+  user-select: none;
+  pointer-events: none;
+  white-space: pre-wrap;
+}
+[data-reader-theme='dark'] .mc-diff-word-del {
+  background: rgba(239, 68, 68, 0.2);
+  color: rgba(252, 165, 165, 0.9);
+}
+
+/* —— 块级删除幽灵（widget） —— */
+.mc-diff-ghost-block {
+  position: relative;
+  margin: 4px 0;
+  padding: 1px 10px;
+  border-radius: 0 6px 6px 0;
+  background: rgba(107, 114, 128, 0.08);
+  box-shadow: inset 2px 0 0 rgba(239, 68, 68, 0.5);
+  color: rgba(220, 38, 38, 0.75);
+  font-size: 0.92em;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  user-select: none;
+  cursor: default;
+}
+.mc-diff-ghost-text {
+  display: block;
+  padding: 3px 0;
+  text-decoration: line-through;
+  text-decoration-color: rgba(220, 38, 38, 0.45);
+  opacity: 0.85;
+  /* 长删除块截断职责在内层：外层块不 overflow:hidden，
+     否则半浮出的「已删除」角标（top:-7px）上半被裁 */
+  max-height: 9.5em;
+  overflow: hidden;
+}
+[data-reader-theme='dark'] .mc-diff-ghost-block {
+  background: rgba(156, 163, 175, 0.1);
+  color: rgba(252, 165, 165, 0.75);
+}
+
+/* —— hunk 类型角标（原型 .hunk-tag：10px 胶囊，右上角半浮出，pointer-events 穿透） ——
+   一个 hunk 一个角标：只对文档序首个覆盖块（.mc-diff-block-tag-anchor）渲染，
+   跨块 hunk 的后续覆盖块不重复胶囊 */
+.mc-diff-ghost-block::after,
+.bn-block-content.mc-diff-block-insert.mc-diff-block-tag-anchor::after,
+.bn-block-content.mc-diff-block-format.mc-diff-block-tag-anchor::after {
+  position: absolute;
+  top: -7px;
+  right: 6px;
+  z-index: 2;
+  font-size: 10px;
+  line-height: 14px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-weight: 600;
+  color: #fff;
+  pointer-events: none;
+}
+.mc-diff-ghost-block::after {
+  content: '已删除';
+  background: rgb(239, 68, 68);
+}
+.bn-block-content.mc-diff-block-insert.mc-diff-block-tag-anchor::after {
+  content: '新增';
+  background: rgb(34, 197, 94);
+}
+.bn-block-content.mc-diff-block-format.mc-diff-block-tag-anchor::after {
+  content: '格式修改';
+  background: rgb(245, 158, 11);
+}
+
+/* —— 块级标识（Decoration.node，attr 落在 .bn-block-content） —— */
+.bn-block-content.mc-diff-block {
+  border-radius: 0 6px 6px 0;
+  transition: background-color 0.15s ease;
+}
+.bn-block-content.mc-diff-block-insert {
+  position: relative;
+  background: rgba(34, 197, 94, 0.07);
+  box-shadow: inset 2px 0 0 rgba(34, 197, 94, 0.55);
+}
+.bn-block-content.mc-diff-block-modify {
+  box-shadow: inset 2px 0 0 rgba(59, 130, 246, 0.55);
+}
+.bn-block-content.mc-diff-block-format {
+  position: relative;
+  background: rgba(245, 158, 11, 0.08);
+  box-shadow: inset 2px 0 0 rgba(245, 158, 11, 0.55);
+}
+[data-reader-theme='dark'] .bn-block-content.mc-diff-block-insert {
+  background: rgba(34, 197, 94, 0.12);
+}
+[data-reader-theme='dark'] .bn-block-content.mc-diff-block-format {
+  background: rgba(245, 158, 11, 0.14);
+}
+
+/* hover 联动强调（操作预告）：交互层在 hover 状态变化时给同一 hunkId 的全部
+   投影元素（含幽灵 widget）同步加类——跨块 hunk 的多块投影形态下预告真实操作范围。
+   蓝色左边线 + 浅蓝描边光晕对齐原型 .hk.hovered；插入块底色加深对齐 hk-ins.hovered。 */
+.bn-block-content.mc-diff-block.mc-diff-block-hover-emphasis,
+.mc-diff-ghost-block.mc-diff-block-hover-emphasis {
+  box-shadow:
+    inset 2px 0 0 rgba(59, 130, 246, 0.85),
+    0 0 0 1px rgba(59, 130, 246, 0.25);
+}
+.bn-block-content.mc-diff-block-insert.mc-diff-block-hover-emphasis {
+  background: rgba(34, 197, 94, 0.14);
+}
+[data-reader-theme='dark'] .bn-block-content.mc-diff-block.mc-diff-block-hover-emphasis,
+[data-reader-theme='dark'] .mc-diff-ghost-block.mc-diff-block-hover-emphasis,
+.dark .bn-block-content.mc-diff-block.mc-diff-block-hover-emphasis,
+.dark .mc-diff-ghost-block.mc-diff-block-hover-emphasis {
+  box-shadow:
+    inset 2px 0 0 rgba(59, 130, 246, 0.9),
+    0 0 0 1px rgba(59, 130, 246, 0.4);
+}
+[data-reader-theme='dark'] .bn-block-content.mc-diff-block-insert.mc-diff-block-hover-emphasis,
+.dark .bn-block-content.mc-diff-block-insert.mc-diff-block-hover-emphasis {
+  background: rgba(34, 197, 94, 0.2);
+}
+
+/* —— hover ✓/✗ 浮动按钮组（共享单一覆盖层） —— */
+.mc-diff-hunk-actions {
+  position: absolute;
+  z-index: 30;
+  display: inline-flex;
+  visibility: hidden;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.12),
+    0 4px 12px rgba(0, 0, 0, 0.1);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  pointer-events: auto;
+}
+.mc-diff-hunk-actions.visible {
+  visibility: visible;
+}
+[data-reader-theme='dark'] .mc-diff-hunk-actions,
+.dark .mc-diff-hunk-actions {
+  background: rgba(31, 41, 55, 0.97);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+/* —— 顶部审阅 pill —— */
+.mc-diff-review-pill {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.08),
+    0 6px 18px rgba(0, 0, 0, 0.1);
+  font-size: 12px;
+  line-height: 16px;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.dark .mc-diff-review-pill,
+[data-reader-theme='dark'] .mc-diff-review-pill {
+  background: rgba(31, 41, 55, 0.97);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #e5e7eb;
+}
+.mc-diff-pill-count {
+  color: #4b5563;
+  font-weight: 500;
+}
+[data-reader-theme='dark'] .mc-diff-pill-count,
+.dark .mc-diff-pill-count {
+  color: #d1d5db;
+}
+.mc-diff-pill-notice {
+  color: #b45309;
+  font-weight: 500;
+}
+[data-reader-theme='dark'] .mc-diff-pill-notice,
+.dark .mc-diff-pill-notice {
+  color: #fbbf24;
+}
+.mc-diff-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: none;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+  transition: opacity 0.15s;
+  background: transparent;
+  color: #4b5563;
+}
+.mc-diff-pill-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+[data-reader-theme='dark'] .mc-diff-pill-btn,
+.dark .mc-diff-pill-btn {
+  color: #d1d5db;
+}
+/* pill 内按钮为幽灵样式（原型 .pill button）：透明底、hover 淡色着色——
+   接受绿系、拒绝红系；实心 ✓/✗ 语言只属于 pendingBar/hover 按钮（设计 5.12 裁决范围外） */
+.mc-diff-pill-accept:not(:disabled):hover {
+  color: #047857;
+  background: rgba(34, 197, 94, 0.13);
+}
+.mc-diff-pill-reject:not(:disabled):hover {
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.12);
+}
+[data-reader-theme='dark'] .mc-diff-pill-accept:not(:disabled):hover,
+.dark .mc-diff-pill-accept:not(:disabled):hover {
+  color: #6ee7b7;
+  background: rgba(34, 197, 94, 0.2);
+}
+[data-reader-theme='dark'] .mc-diff-pill-reject:not(:disabled):hover,
+.dark .mc-diff-pill-reject:not(:disabled):hover {
+  color: #fda4af;
+  background: rgba(239, 68, 68, 0.18);
+}
+.mc-diff-pill-sep {
+  width: 1px;
+  height: 15px;
+  background: rgba(0, 0, 0, 0.12);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+[data-reader-theme='dark'] .mc-diff-pill-sep,
+.dark .mc-diff-pill-sep {
+  background: rgba(255, 255, 255, 0.16);
+}
+.mc-diff-pill-undo {
+  color: #6b7280;
+  padding: 3px 7px;
+  font-size: 14px;
+}
+.mc-diff-pill-undo:not(:disabled):hover {
+  color: #1f2937;
+  background: rgba(59, 130, 246, 0.09);
+}
+[data-reader-theme='dark'] .mc-diff-pill-undo,
+.dark .mc-diff-pill-undo {
+  color: #9ca3af;
+}
+[data-reader-theme='dark'] .mc-diff-pill-undo:not(:disabled):hover,
+.dark .mc-diff-pill-undo:not(:disabled):hover {
+  color: #e5e7eb;
+  background: rgba(59, 130, 246, 0.14);
+}
+
+/* —— frontmatter hunk 操作条 —— */
+.mc-diff-fm-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 2px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.08);
+  border-left: 3px solid rgba(245, 158, 11, 0.55);
+}
+.mc-diff-fm-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: #b45309;
+  letter-spacing: 0.02em;
+  margin-right: auto;
+}
+[data-reader-theme='dark'] .mc-diff-fm-strip {
+  background: rgba(245, 158, 11, 0.14);
+}

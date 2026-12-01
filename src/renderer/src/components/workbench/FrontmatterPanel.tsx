@@ -24,6 +24,8 @@ interface Props {
   onChange: (nextFrontmatter: string | null) => void
   /** frontmatter 相对 Git Index 是否有改动；true 时左侧显示修改色条 */
   gitModified?: boolean
+  /** 外部强制展开（如 Agent diff 审阅的 fm hunk 存在时），折叠态不生效 */
+  forceExpanded?: boolean
 }
 
 interface Field {
@@ -260,7 +262,7 @@ function displayKey(key: string): string {
 
 // 对齐 Obsidian「笔记属性」：点击 key 重命名、值行内编辑、tags 可增删 chip、
 // hover 出行尾删除按钮、底部"添加属性"；无属性时同样露出"添加属性"入口
-export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitModified }: Props): JSX.Element {
+export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitModified, forceExpanded }: Props): JSX.Element {
   const wbStoreApi = useWorkbenchPaneStoreApi()
   const parsed = useMemo(() => parseFrontmatter(frontmatter), [frontmatter])
   const fields = parsed.fields
@@ -284,7 +286,8 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
     [fields, models, ownership.kind]
   )
   // 折叠态放在 store：出链/反链属于笔记属性，需跟随同一折叠联动显隐
-  const collapsed = useWorkbenchStore((s) => s.frontmatterPanelCollapsed)
+  const storeCollapsed = useWorkbenchStore((s) => s.frontmatterPanelCollapsed)
+  const collapsed = storeCollapsed && !forceExpanded
   // 会话系统字段默认锁定；解锁只影响当前文件，切换文件后恢复锁定。
   const [systemUnlocked, setSystemUnlocked] = useState(false)
   const [convertConfirmOpen, setConvertConfirmOpen] = useState(false)

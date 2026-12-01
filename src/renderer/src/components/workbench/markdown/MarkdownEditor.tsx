@@ -77,7 +77,9 @@ import {
   emitAnnotationUiIntent,
   type AnnotationBridge
 } from './annotations'
+import { createDiffProjectionExtension } from './diff/diffProjectionDecorations'
 import './annotations/annotations.css'
+import './diff/diffProjection.css'
 import './bnTheme.css'
 
 const SYNC_DEBOUNCE_MS = 250
@@ -280,7 +282,7 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
         // 代码高亮 + 脚注状态投影均为 Decoration 通道（冻结修复实证结论：
         // 编辑器内 DOM 的视图态投影必须走 PM 自身渲染，禁止 update/onChange 链路 setAttribute）
         // F-1：标题折叠投影同通道（headingFoldPmPlugin——meta 投影 + docChanged 重建）
-        extensions: [markdownCodeHighlightExtension, footnoteStatusExtension, markdownInputRulesExtension, markdownHeadingFoldExtension, createAnnotationExtension()]
+        extensions: [markdownCodeHighlightExtension, footnoteStatusExtension, markdownInputRulesExtension, markdownHeadingFoldExtension, createAnnotationExtension(), createDiffProjectionExtension()]
       } as never
     } as never,
     [activeFilePath]

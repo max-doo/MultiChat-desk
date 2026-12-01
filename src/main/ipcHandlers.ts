@@ -137,6 +137,19 @@ import {
     captureExcerptDocument,
     listWorkspaceAnnotations
 } from './services/conversationDocumentService'
+import {
+    getReviewRecord,
+    listReviewRecords,
+    rewriteBaseline,
+    deleteReviewRecord,
+    setDiffReviewEventEmitter
+} from './services/diffReviewService'
+import type {
+    DiffReviewGetRecordRequest,
+    DiffReviewListRequest,
+    DiffReviewRewriteBaselineRequest,
+    DiffReviewDeleteRecordRequest
+} from '../shared/types/diffReview'
 import { AgentSessionService } from './services/AgentSessionService'
 import { TerminalService } from './services/TerminalService'
 import type { AgentEditorContext } from '../shared/types/agentRuntime'
@@ -2579,6 +2592,49 @@ export async function registerIpcHandlers(
             return { success: true }
         }
         catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
+    })
+
+    // ---- Diff Review（diffReview:*；基线旁路存储在 .multideck/diff-review/）----
+    setDiffReviewEventEmitter((payload) => {
+        BrowserWindow.getAllWindows().forEach(window => {
+            try {
+                if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+                    window.webContents.send('diffReview:changed', payload)
+                }
+            } catch {
+                // 某个窗口关闭或通知失败不能阻断审阅状态持久化
+            }
+        })
+    })
+
+    ipcMain.handle('diffReview:getRecord', async (_event, payload: DiffReviewGetRecordRequest) => {
+        try {
+            assertWorkspaceAccessible(payload.workspaceRoot)
+            return { success: true, data: await getReviewRecord(payload.workspaceRoot, payload.filePath) }
+        } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
+    })
+
+    ipcMain.handle('diffReview:list', async (_event, payload: DiffReviewListRequest) => {
+        try {
+            assertWorkspaceAccessible(payload.workspaceRoot)
+            return { success: true, data: await listReviewRecords(payload.workspaceRoot) }
+        } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
+    })
+
+    ipcMain.handle('diffReview:rewriteBaseline', async (_event, payload: DiffReviewRewriteBaselineRequest) => {
+        try {
+            assertWorkspaceAccessible(payload.workspaceRoot)
+            await rewriteBaseline(payload.workspaceRoot, payload.filePath, payload.newBaselineText)
+            return { success: true }
+        } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
+    })
+
+    ipcMain.handle('diffReview:deleteRecord', async (_event, payload: DiffReviewDeleteRecordRequest) => {
+        try {
+            assertWorkspaceAccessible(payload.workspaceRoot)
+            await deleteReviewRecord(payload.workspaceRoot, payload.filePath)
+            return { success: true }
+        } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
     })
 
     ipcMain.handle('notes:migration-pending', async () => {

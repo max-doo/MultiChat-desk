@@ -20,6 +20,7 @@ import Modal from '../ui/Modal'
 import { Button } from '../ui/FormControls'
 import { requestUploadNodesToAi } from './workbenchAiEvents'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
+import { useDiffReviewBadges } from '../../hooks/useDiffReviewBadges'
 
 /**
  * 基于已加载文件树判断 Markdown 文档是否存在托管附件（`<同级>/assets/<文档名>/` 下至少有 1 个文件）。
@@ -234,20 +235,20 @@ export function FileTreeToolbar({
   )
 }
 
-function resolveMultichatFolderVisual(
+function resolveMultideckFolderVisual(
   nodePath: string
 ): { icon: AppIconName; colorClass: string } | null {
   const normalized = nodePath.replace(/\\/g, '/').toLowerCase()
-  if (normalized === '.multichat') {
+  if (normalized === '.multideck') {
     return { icon: 'folder_managed', colorClass: 'text-slate-500 dark:text-slate-400' }
   }
-  if (normalized === '.multichat/image' || normalized === '.multichat/images') {
+  if (normalized === '.multideck/image' || normalized === '.multideck/images') {
     return { icon: 'image', colorClass: 'text-sky-500' }
   }
-  if (normalized === 'mindmaps' || normalized === '.multichat/mindmap' || normalized === '.multichat/mindmaps') {
+  if (normalized === 'mindmaps' || normalized === '.multideck/mindmap' || normalized === '.multideck/mindmaps') {
     return { icon: 'diagram_flow_horizontal', colorClass: 'text-indigo-500' }
   }
-  if (normalized === '.multichat/annotation' || normalized === '.multichat/annotations') {
+  if (normalized === '.multideck/annotation' || normalized === '.multideck/annotations') {
     return { icon: 'annotation', colorClass: 'text-emerald-500' }
   }
   return null
@@ -550,6 +551,7 @@ interface FileTreeRowProps {
   isDropTarget: boolean
   isCut: boolean
   gitBadge: GitBadge | null
+  hasDiffReview: boolean
   onNodeClick: (e: React.MouseEvent, node: WorkbenchFileNode) => void
   onNodeDoubleClick: (node: WorkbenchFileNode) => void
   onContextMenu: (e: React.MouseEvent, node: WorkbenchFileNode) => void
@@ -575,6 +577,7 @@ const FileTreeRow = memo(function FileTreeRow({
   isDropTarget,
   isCut,
   gitBadge,
+  hasDiffReview,
   onNodeClick,
   onNodeDoubleClick,
   onContextMenu,
@@ -606,11 +609,11 @@ const FileTreeRow = memo(function FileTreeRow({
     // assets/ 目录受管：不可拖拽（避免与文档附件目录联动逻辑冲突）
     const isManagedAssetsDir = node.path.split('/').includes('assets')
     const isAssetsDirRoot = node.path.split('/').pop() === 'assets'
-    const multichatVisual = resolveMultichatFolderVisual(node.path)
+    const multideckVisual = resolveMultideckFolderVisual(node.path)
 
     return (
       <div
-        draggable={!isManagedAssetsDir && !multichatVisual && !isRenaming}
+        draggable={!isManagedAssetsDir && !multideckVisual && !isRenaming}
         data-folder-node={node.path}
         onDragStart={(e) => onDragStart(e, node)}
         onDragEnd={onDragEnd}
@@ -628,7 +631,7 @@ const FileTreeRow = memo(function FileTreeRow({
         title={
           isManagedAssetsDir
             ? '附件目录：文档图片等资产由应用自动管理'
-            : multichatVisual
+            : multideckVisual
             ? '应用数据目录：标注等数据由应用自动管理'
             : undefined
         }
@@ -656,11 +659,11 @@ const FileTreeRow = memo(function FileTreeRow({
           />
         ) : (
           <>
-            {multichatVisual && (
+            {multideckVisual && (
               <AppIcon
-                name={multichatVisual.icon}
+                name={multideckVisual.icon}
                 size={15}
-                className={`shrink-0 ${multichatVisual.colorClass}`}
+                className={`shrink-0 ${multideckVisual.colorClass}`}
               />
             )}
             {isAssetsDirRoot && (
@@ -668,7 +671,7 @@ const FileTreeRow = memo(function FileTreeRow({
             )}
             <span
               className={`truncate min-w-0 font-medium ${cutDimClass} ${
-                multichatVisual ? 'text-text-secondary/70' : ''
+                multideckVisual ? 'text-text-secondary/70' : ''
               }`}
             >
               {node.name}
@@ -735,6 +738,9 @@ const FileTreeRow = memo(function FileTreeRow({
           {isActive && isDirty && (
             <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" title="未保存的修改" />
           )}
+          {hasDiffReview && (
+            <span className="w-1.5 h-1.5 rounded-full bg-violet-500 shrink-0" />
+          )}
           {gitBadgeElement}
         </>
       )}
@@ -776,6 +782,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   const leftPaneWidth = useWorkbenchStore((s) => s.leftPaneWidth)
   const isCompactFooter = leftPaneWidth < COMPACT_FOOTER_WIDTH_THRESHOLD
   const gitChanges = useWorkbenchStore((s) => (s.gitStatus?.isRepository ? s.gitStatus.changes : null))
+  const diffReviewBadges = useDiffReviewBadges(workspacePath)
 
   const toggleFolder = useWorkbenchStore((s) => s.toggleFolder)
   const openFile = useWorkbenchStore((s) => s.openFile)
@@ -1886,6 +1893,11 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               const gitBadge = node.isDirectory
                 ? gitDirBadges.get(node.path) ?? null
                 : gitFileBadges.get(node.path) ?? null
+              const nodeExt = `.${node.name.split('.').pop()?.toLowerCase() ?? ''}`
+              const hasDiffReview =
+                !node.isDirectory &&
+                MARKDOWN_EXTENSIONS.has(nodeExt) &&
+                diffReviewBadges.has(node.path)
               return (
                 <FileTreeRow
                   key={node.id}
@@ -1899,6 +1911,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   isDropTarget={node.isDirectory && dropTargetDir === node.path}
                   isCut={treeClipboard?.mode === 'cut' && treeClipboard.paths.includes(node.path)}
                   gitBadge={gitBadge}
+                  hasDiffReview={hasDiffReview}
                   onNodeClick={handleNodeClick}
                   onNodeDoubleClick={handleNodeDoubleClick}
                   onContextMenu={handleContextMenu}

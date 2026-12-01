@@ -82,6 +82,11 @@ import type {
   TerminalSessionInfo
 } from '../shared/types/terminal'
 import type {
+  DiffReviewChangedPayload,
+  DiffReviewRecord,
+  DiffReviewRecordSummary
+} from '../shared/types/diffReview'
+import type {
   WorkbenchFileNode,
   WorkbenchSearchResult,
   WorkbenchFileInfo,
@@ -856,6 +861,22 @@ const api = {
       const handler = (_event: Electron.IpcRendererEvent, payload: AnnotationChangedEvent): void => cb(payload)
       ipcRenderer.on('annotations:changed', handler)
       return () => { ipcRenderer.removeListener('annotations:changed', handler) }
+    }
+  },
+
+  diffReview: {
+    getRecord: (workspaceRoot: string, filePath: string): Promise<{ success: boolean; data?: DiffReviewRecord | null; error?: string }> =>
+      ipcRenderer.invoke('diffReview:getRecord', { workspaceRoot, filePath }),
+    list: (workspaceRoot: string): Promise<{ success: boolean; data?: DiffReviewRecordSummary[]; error?: string }> =>
+      ipcRenderer.invoke('diffReview:list', { workspaceRoot }),
+    rewriteBaseline: (workspaceRoot: string, filePath: string, newBaselineText: string | null): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('diffReview:rewriteBaseline', { workspaceRoot, filePath, newBaselineText }),
+    deleteRecord: (workspaceRoot: string, filePath: string): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('diffReview:deleteRecord', { workspaceRoot, filePath }),
+    onChanged: (cb: (payload: DiffReviewChangedPayload) => void): (() => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: DiffReviewChangedPayload): void => cb(payload)
+      ipcRenderer.on('diffReview:changed', handler)
+      return () => { ipcRenderer.removeListener('diffReview:changed', handler) }
     }
   },
 

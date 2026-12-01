@@ -32,6 +32,12 @@ import {
 } from './markdown/MarkdownEditor'
 import { WorkbenchToolbar } from './markdown/toolbar'
 import { GitGutter, MarginNotes, MinimalToc, SelectionMenuBridge } from './markdown/consumers'
+import DiffProjectionPlugin from './markdown/diff/DiffProjectionPlugin'
+import { normalizeDiffReviewAbsolutePath } from './markdown/diff/DiffProjectionPlugin'
+import DiffReviewSourcePill from './markdown/diff/DiffReviewSourcePill'
+import { useDiffReviewComputation } from './markdown/diff/useDiffReviewComputation'
+import { useDiffReviewStore } from '../../store/diffReviewStore'
+import { splitSectionsLf } from '../../utils/diffSurgery'
 import { MarkdownDarkCanvasProvider } from './markdown/darkCanvasContext'
 import {
   readEditorScroll,
@@ -72,6 +78,29 @@ const WorkbenchFrontmatterSection = memo(function WorkbenchFrontmatterSection({
   const gitBaselineContent = useWorkbenchStore((s) => s.gitBaselineContent)
   const gitBaselineStatus = useWorkbenchStore((s) => s.gitBaselineStatus)
   const gitBaselinePath = useWorkbenchStore((s) => s.gitBaselinePath)
+  const workspacePath = useWorkbenchStore((s) => s.workspacePath)
+
+  // Agent diff 审阅的 fm hunk 存在时面板强制展开（设计 5.7）：
+  // 与投影层同口径的纯文本比对（LF 归一化两侧 frontmatter 块），
+  // 比消费 fm hunk 更准——截断（unknown）场景下直比结果依然正确
+  const diffReviewAbsoluteKey = useMemo(
+    () => (workspacePath && activeFilePath ? normalizeDiffReviewAbsolutePath(workspacePath, activeFilePath) : null),
+    [workspacePath, activeFilePath]
+  )
+  const diffReviewBaseline = useDiffReviewStore((s) =>
+    diffReviewAbsoluteKey ? (s.records[diffReviewAbsoluteKey]?.baselineText ?? null) : null
+  )
+  const diffReviewRecordPresent = useDiffReviewStore((s) =>
+    diffReviewAbsoluteKey ? s.records[diffReviewAbsoluteKey] != null : false
+  )
+  const fmHasReviewDiff = useMemo(() => {
+    if (!diffReviewRecordPresent) return false
+    // 与投影层同口径：splitSectionsLf（w3 手术 staleness 校验同源）——
+    // 定界行之间的纯内容、LF 归一、恒单尾换行规范化。
+    // parsedFrontmatter 本身就是以 --- 起始的 fm 整块，单独喂给 splitSectionsLf
+    // 的 fm 提取结果与整文件输入一致（body 不参与 fm 提取）——无需订阅全文。
+    return splitSectionsLf(diffReviewBaseline ?? '').fm !== splitSectionsLf(parsedFrontmatter ?? '').fm
+  }, [diffReviewRecordPresent, diffReviewBaseline, parsedFrontmatter])
 
   const frontmatterGitModified = useMemo(() => {
     if (
@@ -112,6 +141,84 @@ const WorkbenchFrontmatterSection = memo(function WorkbenchFrontmatterSection({
       filePath={activeFilePath}
       onChange={handleFrontmatterChange}
       gitModified={frontmatterGitModified}
+      forceExpanded={fmHasReviewDiff}
+    />
+  )
+})
+
+/**
+ * 大文档（>2MB 固定源码模式）审阅降级通道的 pill 宿主（统一实施文档 5.2）：
+ * 大文档无预览编辑器实例即无逐 hunk 投影与操作，审阅 pill 挂载到源码编辑器分支，
+ * 提供文件级批量操作（全部接受/全部拒绝/撤回）消灭 badge 死端。
+ * hunk 计数尽力而为——diff 熔断（1MiB 上限，大文档几乎必然命中）时计数不可得，
+ * 但批量手术是文本行区间操作、不依赖编辑器投影，pill 照常提供操作入口。
+ * 本宿主是唯一允许触碰 diffReviewStore 的源码分支装配点。
+ */
+const DiffReviewSourcePillHost = memo(function DiffReviewSourcePillHost({
+  activeFilePath
+}: {
+  activeFilePath: string
+}): JSX.Element | null {
+  const workspacePath = useWorkbenchStore((s) => s.workspacePath)
+  const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
+  const saveStatus = useWorkbenchStore((s) => s.saveStatus)
+  const activeFileReadOnly = useWorkbenchStore((s) => s.activeFileReadOnly)
+
+  const absoluteKey = useMemo(
+    () => (workspacePath ? normalizeDiffReviewAbsolutePath(workspacePath, activeFilePath) : null),
+    [workspacePath, activeFilePath]
+  )
+
+  const ensureRecord = useDiffReviewStore((s) => s.ensureRecord)
+  const record = useDiffReviewStore((s) => (absoluteKey ? (s.records[absoluteKey] ?? undefined) : undefined))
+  const undoDepth = useDiffReviewStore((s) => (absoluteKey ? (s.undoDepths[absoluteKey] ?? 0) : 0))
+  const acceptHunk = useDiffReviewStore((s) => s.acceptHunk)
+  const rejectHunk = useDiffReviewStore((s) => s.rejectHunk)
+  const acceptAll = useDiffReviewStore((s) => s.acceptAll)
+  const rejectAll = useDiffReviewStore((s) => s.rejectAll)
+  const undoLastOperation = useDiffReviewStore((s) => s.undoLastOperation)
+
+  const actions = useMemo(
+    () => ({ acceptHunk, rejectHunk, acceptAll, rejectAll, undoLastOperation }),
+    [acceptHunk, rejectHunk, acceptAll, rejectAll, undoLastOperation]
+  )
+
+  useEffect(() => {
+    if (!absoluteKey || !workspacePath) return
+    ensureRecord(absoluteKey, workspacePath)
+  }, [absoluteKey, workspacePath, ensureRecord])
+
+  useEffect(() => {
+    return () => {
+      if (!absoluteKey) return
+      useDiffReviewStore.getState().releaseFile(absoluteKey)
+    }
+  }, [absoluteKey])
+
+  // 大文档降级通道不做消亡信号回写（5.2：truncated 产物严禁驱动消亡判定，
+  // 大文档几乎必然熔断；消亡清理由主进程惰性检测承担）
+  const sections = useDiffReviewComputation({
+    activeFileContent,
+    baselineText: record ? record.baselineText : undefined,
+    paused: saveStatus === 'conflict'
+  })
+
+  if (!absoluteKey || !record) return null
+
+  const totalHunks =
+    sections && !sections.truncated
+      ? sections.bodyHunks.length + (sections.frontmatterHunk ? 1 : 0)
+      : null
+
+  return (
+    <DiffReviewSourcePill
+      filePath={absoluteKey}
+      totalHunks={totalHunks}
+      isNewFile={record.isNewFile}
+      undoDepth={undoDepth}
+      conflicted={saveStatus === 'conflict'}
+      readOnly={activeFileReadOnly}
+      actions={actions}
     />
   )
 })
@@ -150,6 +257,8 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
   // 浮动锚元素（article 容器）——对齐 Lexical 原版 floatingAnchorElem 契约：
   // 浮动工具栏/表格菜单/标题折叠按钮的定位参照与 portal 锚，回调 ref state 化捕获
   const [floatingAnchorElem, setFloatingAnchorElem] = useState<HTMLDivElement | null>(null)
+  // 审阅 pill 的宿主（编辑器根容器：不随正文滚动）
+  const [editorRootElem, setEditorRootElem] = useState<HTMLDivElement | null>(null)
   // 标题折叠适配器 per-pane 实例：MarkdownHeadingFoldInteractions 挂载后接管，
   // MinimalToc 经同一实例联动（模块单例会在多 pane 并存时跨 pane 串绑）
   const headingFoldAdapter = useMemo(
@@ -444,6 +553,11 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
         <MarkdownDarkCanvasProvider dark={isMarkdownDark}>
           <WorkbenchSourceToolbar editorRef={sourceEditorRef} />
           <WorkbenchSourceEditor ref={sourceEditorRef} />
+          {/* 大文档审阅降级通道（5.2）：>2MB 固定源码模式无预览投影，
+              审阅 pill 提供文件级批量操作消灭 badge 死端；常规文件不挂载 */}
+          {(activeFileSize ?? 0) > 2 * 1024 * 1024 && activeFilePath && (
+            <DiffReviewSourcePillHost activeFilePath={activeFilePath} />
+          )}
           <WorkbenchFindReplaceBar
             open={findOpen}
             replaceFocus={findReplaceFocus}
@@ -462,6 +576,7 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
 
   return (
     <div
+      ref={setEditorRootElem}
       className={`relative flex-1 h-full flex flex-col overflow-hidden bg-white ${isMarkdownDark ? 'dark' : ''}`}
       data-workbench-editor="true"
       data-reader-theme={isMarkdownDark ? 'dark' : undefined}
@@ -494,6 +609,18 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
               }`}
             >
               <WorkbenchTitleBar />
+
+              {/* Agent Diff Review 投影编排宿主：fm hunk 操作条内联于 frontmatter 面板之前；
+                  hover 按钮与顶部 pill 经 portal 挂载（stage/编辑器根） */}
+              {markdownKernel && activeFilePath && (
+                <DiffProjectionPlugin
+                  filePath={activeFilePath}
+                  editor={markdownKernel.editor}
+                  facade={markdownKernel.facade}
+                  pillHost={editorRootElem}
+                  stageRef={stageRef}
+                />
+              )}
 
               {/* Obsidian 式笔记属性面板：frontmatter 与正文分离，不进入编辑内核 */}
               <WorkbenchFrontmatterSection activeFilePath={activeFilePath} />
