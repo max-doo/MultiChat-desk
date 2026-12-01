@@ -315,7 +315,7 @@ function KbBrowserSlotContentInner({
         />
 
         {/* 地址栏 */}
-        <div className="h-9 px-2.5 bg-white/80 dark:bg-gray-900 border-b border-black/[0.06] dark:border-white/5 flex items-center gap-1.5 shrink-0">
+        <div className="h-9 px-2.5 bg-white dark:bg-gray-900 border-b border-black/[0.06] dark:border-white/5 flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => activeHandle?.goBack()}

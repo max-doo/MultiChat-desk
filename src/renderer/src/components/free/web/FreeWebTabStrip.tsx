@@ -1,5 +1,7 @@
-﻿// 网页面板标签条：复刻工作台文件标签栏（WorkbenchTabBar）的行为模型与视觉语言——
+// 网页面板标签条：行为模型复刻工作台文件标签栏（WorkbenchTabBar）——
 // 横向滚动 + 滚轮映射横滑 + 两端滚动按钮 + 加号新建 + 带计数/搜索的溢出下拉。
+// 视觉语言对齐终端面板（FreeTerminalPaneContent）：顶栏整体浅灰、无底边分隔线，
+// 选中标签白色、仅顶角圆角、直抵条底，与下方白色地址栏融为一体。
 // 数据语义差异（favicon/url/休眠态/无 pin 概念）由本组件内部适配，
 // 标签实体操作统一回落 freeWorkbenchStore 的 web* 通道。
 import {
@@ -216,10 +218,10 @@ function FreeWebTabStripInner({
         }}
         title={tab.title || webDomainOf(tab.url) || '新标签页'}
         style={{ minWidth: '88px', maxWidth: '176px' }}
-        className={`group relative h-[28px] shrink-0 flex items-center gap-1.5 px-2 rounded-lg cursor-pointer text-label transition-all duration-150 select-none border ${
+        className={`group relative h-[28px] shrink-0 flex items-center gap-1.5 px-2 cursor-pointer text-label transition-all duration-150 select-none ${
           isActive
-            ? 'bg-white dark:bg-gray-800 text-gray-800 font-medium shadow-xs border-black/[0.06]'
-            : 'text-gray-500 border-transparent hover:bg-white/55 hover:text-gray-700'
+            ? 'bg-white dark:bg-gray-800 text-gray-800 font-medium rounded-t-md'
+            : 'text-gray-500 rounded-md hover:bg-white/60 dark:hover:bg-white/10 hover:text-gray-700 dark:hover:text-gray-300'
         }`}
       >
         {renderTabFaviconContent(tab, favicons, onTabFaviconError)}
@@ -258,7 +260,7 @@ function FreeWebTabStripInner({
           if (target.closest('button, input, [data-no-pane-drag]')) return
           onHeaderDoubleClick?.()
         }}
-        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} px-1.5 border-b border-black/[0.06] bg-white/45 flex items-center gap-1 shrink-0 select-none ${
+        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} px-1.5 bg-gray-100 dark:bg-gray-800 flex items-end gap-1 shrink-0 select-none ${
           onDragPointerDown ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
       >
@@ -283,7 +285,7 @@ function FreeWebTabStripInner({
           ref={scrollerRef}
           onScroll={updateScrollState}
           data-no-pane-drag
-          className="min-w-0 h-full flex items-center gap-1 overflow-x-auto no-scrollbar"
+        className="min-w-0 h-full flex items-end gap-1 overflow-x-auto no-scrollbar"
           style={{ flex: '0 1 auto' }}
         >
           {pane.tabs.map(renderTabPill)}
