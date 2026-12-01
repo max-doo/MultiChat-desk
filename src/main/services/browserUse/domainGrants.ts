@@ -8,8 +8,9 @@
  *   持久化拒绝会让用户在不知情的情况下被持续拒绝，与安全记忆的设计初衷相反）
  *
  * 授权粒度为 eTLD+1（简单实现，无 psl 依赖；常见二级公共后缀内置清单）。
- * 敏感类目（支付/银行/邮箱/社交发布）强制逐次确认：任何命中站点的写入类
- * 动作都必须弹审批，allow-session/allow-always 对该域名不产生记忆。
+ * 敏感类目（支付/银行/邮箱/社交发布）同样纳入授权记忆：用户对敏感域名的
+ * 首次写入批准即按同一语义记忆（allow 会话内放行 / always 永久放行），
+ * 避免知乎、微博等常用站点的反复审批打扰；审批叙事保留敏感性提示。
  * 敏感匹配按主机后缀（mail.qq.com 敏感不等于 qq.com 全站敏感），
  * 授权存储按 eTLD+1，两套键互不混淆。
  */
@@ -153,7 +154,7 @@ export interface DomainGrantDecision {
   /** eTLD+1 授权键；URL 无法解析时为空串。 */
   key: string
   sensitiveCategory: string | null
-  /** 现有授权；敏感域名下忽略 allow-session/allow-always（强制逐次确认）。 */
+  /** 现有授权（敏感域名与普通域名同规则记忆）。 */
   level: DomainGrantLevel | null
 }
 
@@ -184,9 +185,6 @@ export class DomainGrantRegistry {
     }
     const key = extractEtldPlusOne(host)
     const sensitiveCategory = sensitiveCategoryOfHost(host)
-    if (sensitiveCategory) {
-      return { key, sensitiveCategory, level: this.sessionDenies.get(key) ? 'deny' : null }
-    }
     if (this.sessionDenies.get(key)) {
       return { key, sensitiveCategory, level: 'deny' }
     }
@@ -200,7 +198,7 @@ export class DomainGrantRegistry {
   }
 
   /**
-   * 记录用户审批结果。敏感类目域名的放行一律不落记忆（强制逐次确认）。
+   * 记录用户审批结果。敏感类目域名与普通域名同规则记忆。
    * - 'allow' → allow-session（内存）
    * - 'always' → allow-always（electron-store）
    * - 'deny' → 会话内存拒绝
@@ -212,7 +210,6 @@ export class DomainGrantRegistry {
       this.sessionDenies.set(verdict.key, true)
       return
     }
-    if (verdict.sensitiveCategory) return
     this.sessionDenies.delete(verdict.key)
     if (decision === 'always') {
       this.persisted[verdict.key] = {

@@ -26,6 +26,7 @@ const electronWebContents = electron.webContents
 import { buildSerializerExpression, SCOPE_RESOLVER_SCRIPT } from './domSerializer'
 import type { DomSnapshot, SerializedElement } from './serializerTypes'
 import { DomainGrantRegistry } from './domainGrants'
+import { detectConsequentialAction } from './consequentialActions'
 import { registerBrowserPermissionHooks } from '../PermissionEngine'
 
 export interface BrowserPaneInfo {
@@ -1203,10 +1204,19 @@ export class BrowserUseService {
     const element = this.snapshots.get(wcId)?.elements[index]
     if (!element) return undefined
     const parts: string[] = []
+    if (element.text) parts.push(`「${element.text.slice(0, 40)}」`)
     if (element.ariaLabel) parts.push(`「${element.ariaLabel.slice(0, 40)}」`)
     if (element.href) parts.push(element.href.slice(0, 60))
     if (parts.length === 0) parts.push(`<${element.tag}> 第 ${index} 号元素`)
     return parts.join(' ')
+  }
+
+  /** 决定性动作词表的检测输入：元素可见文本 + aria-label 拼接。 */
+  private detectionTextForElement(wcId: number, index: number): string | undefined {
+    const element = this.snapshots.get(wcId)?.elements[index]
+    if (!element) return undefined
+    const parts = [element.text, element.ariaLabel].filter((s): s is string => typeof s === 'string' && s.length > 0)
+    return parts.length ? parts.join(' ') : undefined
   }
 
   private resolveUrlForToolArgs(args: Record<string, unknown>): string {
@@ -1231,6 +1241,7 @@ export class BrowserUseService {
   ): {
     domain: string
     sensitiveCategory: string | null
+    consequential: { category: string; matched: string; label: string } | null
     verdict: 'allow' | 'ask' | 'deny'
     reason?: string
     elementLabel?: string
@@ -1243,35 +1254,51 @@ export class BrowserUseService {
       typeof args.index === 'number' && typeof wcId === 'number'
         ? this.describeElementForNarration(wcId, args.index)
         : undefined
+    // 决定性动作词表：仅 click/type 有动作目标元素。命中后该动作豁免域名记忆与
+    // bypass 直通（逐次确认），语义优先级高于域名维度。
+    const consequential =
+      (toolName === 'browser_click' || toolName === 'browser_type') &&
+      typeof args.index === 'number' &&
+      typeof wcId === 'number'
+        ? detectConsequentialAction(this.detectionTextForElement(wcId, args.index))
+        : null
     const isWriteLike = toolName === 'browser_click' || toolName === 'browser_type' || toolName === 'browser_navigate'
     if (decision.level === 'deny') {
       return {
         domain: decision.key,
         sensitiveCategory: decision.sensitiveCategory,
+        consequential,
         verdict: 'deny',
         reason: `你已拒绝过对 ${decision.key} 的浏览器操作（本次会话内有效）。如需重新允许，请在下次审批中选择允许。`,
         elementLabel
       }
     }
-    if (decision.sensitiveCategory) {
+    // 决定性动作命中：豁免一切记忆放行，逐次确认。语义精确到元素文本，
+    // 该确认不可豁免——否则「总是允许 zhihu.com」会连「发布」按钮一起放行。
+    if (consequential && (toolName === 'browser_click' || toolName === 'browser_type')) {
       return {
         domain: decision.key,
         sensitiveCategory: decision.sensitiveCategory,
+        consequential,
         verdict: 'ask',
         elementLabel
       }
     }
+    // 授权记忆先于敏感类目判定：用户对敏感域名批准过（会话/永久）同样直接放行，
+    // 敏感类目只影响首次审批的叙事文案，不再强制逐次确认。
     if (isWriteLike && (decision.level === 'allow-session' || decision.level === 'allow-always')) {
       return {
         domain: decision.key,
-        sensitiveCategory: null,
+        sensitiveCategory: decision.sensitiveCategory,
+        consequential,
         verdict: 'allow',
         elementLabel
       }
     }
     return {
       domain: decision.key,
-      sensitiveCategory: null,
+      sensitiveCategory: decision.sensitiveCategory,
+      consequential,
       verdict: 'ask',
       elementLabel
     }

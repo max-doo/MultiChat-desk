@@ -38,6 +38,7 @@ export type ApprovalNarrationCategory =
   | 'shell-generic'
   | 'browser-write'
   | 'browser-write-sensitive'
+  | 'browser-consequential'
   | 'browser-navigate'
 
 /** 白领可读的审批叙事（主进程规则生成，经 IPC 传到渲染层）。 */

@@ -245,6 +245,16 @@ function serializeDomForBrowserUse(opts) {
         }
         var ariaLabel = el.getAttribute('aria-label')
         if (ariaLabel) meta.ariaLabel = ariaLabel.slice(0, 120)
+        // 元素可见文本（不入 llmText，不计 token）：审批语义分类的事实输入——
+        // 中文站点的「支付/发布/删除」几乎都写在按钮文本而非 aria-label。
+        // input/textarea 类元素用 value/placeholder，其余用直接文本内容。
+        var rawText = ''
+        if (tag === 'input' || tag === 'textarea') {
+          rawText = el.getAttribute('value') || el.getAttribute('placeholder') || ''
+        } else {
+          rawText = (el.innerText || el.textContent || '').replace(/\s+/g, ' ')
+        }
+        if (rawText) meta.text = rawText.trim().slice(0, 40)
         if (tag === 'a') {
           var href = el.getAttribute('href')
           if (href) meta.href = href.slice(0, 200)

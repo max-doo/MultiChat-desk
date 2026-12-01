@@ -34,6 +34,7 @@ import { narrateApproval, type ApprovalNarration } from './approvalNarrator'
 export interface BrowserPermissionVerdict {
   domain: string
   sensitiveCategory: string | null
+  consequential?: { category: string; matched: string; label: string } | null
   verdict: 'allow' | 'ask' | 'deny'
   reason?: string
   elementLabel?: string
@@ -849,24 +850,31 @@ export class PermissionEngine {
         }
         const isWriteLike =
           normTool === 'browser_click' || normTool === 'browser_type' || normTool === 'browser_navigate'
+        // 授权记忆放行不再区分敏感与否：敏感域名同样纳入记忆（domainGrants 改造），
+        // 用户对该域名的批准应完整生效。
         if (
           browserVerdict.verdict === 'allow' &&
           isWriteLike &&
-          !browserVerdict.sensitiveCategory &&
           result.decision !== 'deny'
         ) {
           return { allowed: true, readOnlyCommand }
         }
-        // 敏感类目写操作：逐次确认 + 敏感语义文案。bypass 下原本会 allow，
-        // 强制回到 ask；auto 下本来就是 ask，只需改写 reason 让用户知道
-        // 这不是普通的站点操作（此前 auto 模式下敏感 navigate 的审批理由是
-        // 通用的「Mode auto 对 write 副作用要求用户确认」，丢失敏感性信息）
-        if (browserVerdict.sensitiveCategory && isWriteLike && modeId !== 'readonly') {
-          // bypass 下的敏感类目写入强制回到审批（逐次确认不可豁免）。
+        // 决定性动作（发布/支付/删除等词表命中）：豁免域名记忆与 bypass 直通，
+        // 逐次确认不可豁免——语义精确到元素文本，是安全性与审批疲劳的用户拍板取舍点。
+        // bypass 下原本会 allow，必须强制回到 ask。
+        if (browserVerdict.consequential && isWriteLike && modeId !== 'readonly') {
           result = {
             ...result,
             decision: 'ask',
-            reason: `目标属于${browserVerdict.sensitiveCategory}类敏感站点（${browserVerdict.domain}），每次操作都需要确认。`
+            reason: `「${browserVerdict.consequential.matched}」属于${browserVerdict.consequential.label}类不可逆操作，每次都需要你确认。`
+          }
+        } else if (browserVerdict.sensitiveCategory && isWriteLike && modeId !== 'readonly') {
+          // 敏感类目写操作：改写审批文案保留敏感性提示，但不再强制逐次确认——
+          // 授权记忆对敏感域名同样生效（点「允许」会话内不再打扰，「总是允许」永久放行，
+          // bypass 模式直接放行），避免知乎/微博等常用站点每次点击都弹审批。
+          result = {
+            ...result,
+            reason: `目标属于${browserVerdict.sensitiveCategory}类敏感站点（${browserVerdict.domain}），首次操作需要确认。`
           }
         }
       }
@@ -909,7 +917,9 @@ export class PermissionEngine {
       const browserReasonCode =
         browserVerdict &&
         (normTool === 'browser_click' || normTool === 'browser_type' || normTool === 'browser_navigate')
-          ? browserVerdict.sensitiveCategory
+          ? browserVerdict.consequential
+            ? ('browser-consequential' as const)
+            : browserVerdict.sensitiveCategory
             ? ('browser-write-sensitive' as const)
             : normTool === 'browser_navigate'
               ? ('browser-navigate' as const)
@@ -927,6 +937,7 @@ export class PermissionEngine {
               browser: {
                 domain: browserVerdict.domain,
                 sensitiveCategory: browserVerdict.sensitiveCategory,
+                consequential: browserVerdict.consequential ?? undefined,
                 elementLabel: browserVerdict.elementLabel,
                 toolName: normTool
               }

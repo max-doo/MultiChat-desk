@@ -54,6 +54,8 @@ export interface SerializedElement {
   /** 不进入 llmText 的辅助语义（不计 token 预算），供审批叙事使用。 */
   ariaLabel?: string
   href?: string
+  /** 元素可见文本（截断 40 字符，不入 llmText）：决定性动作词表分类的事实输入。 */
+  text?: string
 }
 
 export interface SerializerStats {

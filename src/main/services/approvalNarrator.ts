@@ -24,6 +24,7 @@ export interface NarrationInput {
   browser?: {
     domain: string
     sensitiveCategory: string | null
+    consequential?: { category: string; matched: string; label: string }
     elementLabel?: string
     toolName: string
   }
@@ -57,6 +58,7 @@ const CATEGORY_LABELS: Record<ApprovalReasonCode, string> = {
   'shell-generic': '运行系统命令',
   'browser-write': '浏览器操作',
   'browser-write-sensitive': '敏感网站操作',
+  'browser-consequential': '不可逆操作',
   'browser-navigate': '打开网页'
 }
 
@@ -65,7 +67,7 @@ const NO_ALWAYS_ALLOW = new Set<ApprovalReasonCode>([
   'sensitive-write',
   'persistence-write',
   'privilege-escalation',
-  'browser-write-sensitive'
+  'browser-consequential'
 ])
 
 function fileNameOf(p: PathInspection): string {
@@ -336,7 +338,16 @@ export function narrateApproval(input: NarrationInput): ApprovalNarration {
         browser?.toolName === 'browser_type' ? '输入文字' : browser?.toolName === 'browser_navigate' ? '打开网页' : '点击操作'
       const element = browser?.elementLabel ? `，目标是${browser.elementLabel}` : ''
       headline = `在${browser?.sensitiveCategory ?? '敏感'}类网站「${browser?.domain ?? ''}」上${action}${element}`
-      consequence = '这类网站的操作直接关联资金或对外发布，每次都需要你确认，无法记住允许'
+      consequence = '这类网站的操作直接关联资金或对外发布，确认前请留意操作目标。允许后本次会话内同站点操作不再询问'
+      if (browser?.elementLabel) facts = [browser.elementLabel]
+      break
+    }
+    case 'browser-consequential': {
+      const browser = input.browser
+      const action = browser?.toolName === 'browser_type' ? '输入文字' : '点击操作'
+      const element = browser?.elementLabel ? `，目标是${browser.elementLabel}` : ''
+      headline = `在「${browser?.domain ?? '当前网页'}」上${action}${element}`
+      consequence = `「${browser?.consequential?.label ?? '该操作'}」类动作执行后不可逆或会对外产生后果，每次操作都需要你确认`
       if (browser?.elementLabel) facts = [browser.elementLabel]
       break
     }

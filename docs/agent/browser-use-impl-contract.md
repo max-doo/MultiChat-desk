@@ -76,7 +76,13 @@
 
 目标解析顺序：显式 wcId → 上次操作目标 → 唯一现存面板 → 多面板时报错要求指定（`browser_tabs` 引导）→ 无面板时自动创建。
 
-**权限**：`click`/`type`/`navigate`（写与导航类）登记进 `permissionPolicy` 的 `BUILTIN_TOOL_EFFECTS`，走既有审批流；域名维度授权存储于 electron-store（`browseruse_domain_grants`）；敏感类目（支付/银行/邮箱/社交发布域名清单）强制逐次确认；审批叙事须含「站点 + 元素语义」；`browser_type` 文本在日志/叙事中脱敏（超过 12 字符只留首尾各 2）。
+**权限**：`click`/`type`/`navigate`（写与导航类）登记进 `permissionPolicy` 的 `BUILTIN_TOOL_EFFECTS`，走既有审批流；域名维度授权存储于 electron-store（`browseruse_domain_grants`）；审批叙事须含「站点 + 元素语义」；`browser_type` 文本在日志/叙事中脱敏（超过 12 字符只留首尾各 2）。
+
+**动作语义分级（2026-12 用户拍板调整，取代原「敏感域名强制逐次确认」）**：
+
+1. 域名授权记忆对敏感域名同样生效——「允许」会话内放行、「总是允许」永久放行、bypass 模式直通；解决知乎/微博等常用站点反复审批的打扰问题。
+2. 决定性动作词表（`consequentialActions.ts`，中英双语）按动作语义而非域名拦截：click/type 目标元素文本/aria-label 命中「支付/发布/删除/授权/交易」类词汇时，**豁免域名记忆与 bypass 直通**，逐次确认不可豁免（审批卡不显示「总是允许」）。语义精确到元素文本——用户在 zhihu.com 点「关注」畅通，点「发布」必确认。
+3. 弱后果社交动作（关注/点赞/收藏/Like/Follow）不入词表，防止审批疲劳稀释真确认的注意力。
 
 **下载**：Agent 控制期间（overlay active）目标 pane 的 `will-download` 拦截并向 Agent 返回结构化说明；非控制期间不干预用户正常下载。
 

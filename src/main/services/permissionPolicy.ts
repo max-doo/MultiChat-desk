@@ -324,6 +324,7 @@ export type ApprovalReasonCode =
   | 'shell-generic'
   | 'browser-write'
   | 'browser-write-sensitive'
+  | 'browser-consequential'
   | 'browser-navigate'
 
 /**

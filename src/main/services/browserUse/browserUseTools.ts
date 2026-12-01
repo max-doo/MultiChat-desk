@@ -256,7 +256,8 @@ export async function createBrowserUseTools(screenshotDir: string) {
       'The index must come from a recent browser_snapshot/browser_navigate output.',
       'Pass snapshotId when you have it: if the page changed since your snapshot, the click is refused instead of hitting the wrong element.',
       'Check domChanged in the result: when true the indexes changed and you must call browser_snapshot before further actions.',
-      'If the click triggered a blocked download, the result explains it — downloads are not performed during automation.'
+      'If the click triggered a blocked download, the result explains it — downloads are not performed during automation.',
+      'Before clicking irreversible-action buttons (publish/pay/delete/transfer/send — e.g. 发布/支付/删除/转账), tell the user in your visible reply what exactly you are about to click and what will happen, so the approval prompt never arrives as a surprise.'
     ],
     parameters: Type.Object({
       index: Type.Number({ description: '快照中的元素序号 [N]', minimum: 0 }),
