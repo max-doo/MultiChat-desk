@@ -2,6 +2,49 @@
 
 ## 2026-12-01
 
+### 09:49 | Codex
+
+- done: browser-use 独立复核两轮返修闭环：N1 about:blank安定早退门控/N2 releaseDebugger顺序/N3 navigateTo race超时+同url短路安定化/N4 指纹补aria-checked+aria-pressed+data-state/N5 下载窗口收尾续期/chrome-error did-fail-load事件+URL双判定；新增navfail(11/11)与fingerprint(7/7)确定性harness，create-pane仲裁LLM端到端3例正例面板自建+导航+注册一致
+- added:
+  - `scripts/spike-browser-use/navfail-verify.mjs;scripts/spike-browser-use/fingerprint-verify.mjs;scripts/spike-browser-use/lib/navfail-harness-main.cjs;scripts/spike-browser-use/lib/fingerprint-harness-main.cjs;scripts/spike-browser-use/accept-createpane-arbitration.mjs`
+- modified:
+  - `src/main/services/browserUse/BrowserUseService.ts;src/renderer/src/components/free/web/AgentControlOverlay.tsx`
+- lesson(promoted): Chromium导航失败页getURL()不可靠：失败提交后既可能停chrome-error://也可能仍返回目标URL，唯一定性信号是did-fail-load主框架事件（须排除ERR_ABORTED -3）；Electron调试验收中'行为证据替代'原则——LLM只是链路触发器，失败语义可用确定性harness直接驱动服务层替代且不降格
+- unresolved: create-pane仲裁正例端到端工件待OpenRouter额度重置(10:27 UTC+8)后用修复后的提取器重跑落盘
+
+### 07:31 | Codex
+
+- done: W2 browser-use 主进程服务与 Agent 工具集：BrowserUseService（注册表/面板仲裁/快照代际/CDP动作/演出广播/下载拦截）、7个browser_*工具、域名授权三级存储、PermissionEngine hooks最小侵入集成、审批叙事browser分支
+- added:
+  - `src/main/services/browserUse/BrowserUseService.ts;src/main/services/browserUse/browserUseTools.ts;src/main/services/browserUse/domainGrants.ts;src/main/services/browserUse/index.ts;scripts/spike-browser-use/w2-verify.mjs;scripts/spike-browser-use/lib/w2-harness-main.cjs`
+- modified:
+  - `src/main/services/permissionPolicy.ts;src/main/services/PermissionEngine.ts;src/main/services/approvalNarrator.ts;src/main/ipcHandlers.ts;src/main/services/AgentSessionService.ts;src/shared/types/agentRuntime.ts`
+- lesson: Electron webContents.debugger 的 sendCommand/executeJavaScript 在页面导航边缘可能永不 resolve，必须 Promise.race 硬超时防御；隐藏窗口截图需 backgroundThrottling:false，完全 show:false 的窗口新版 Chromium 不产合成帧
+
+### 07:18 | Codex
+
+- done: W3 browser-use 渲染层桥接：preload browseruse:* API 七成员、browserUseBridge 渲染层登记簿记模块、FreeWebTabView 注册/注销接线与 AgentControlOverlay 挂载（含坐标换算与接管释放语义）、FreeWorkbenchPage create-pane 监听与回执链路；CDP 行为验证 8/8 通过
+- context: feat/browser-use worktree 多 worker 并行，W3 负责渲染层桥（契约 docs/agent/browser-use-impl-contract.md 五、W3）
+- decision: type='browser' 实为 web 面板（FreePaneType 无 browser 成员）；create-pane 无 url 载荷时保持起始页并立即回执仅含 paneId；接管释放为渲染层本地状态，下一轮 overlay-state 上升沿重新激活
+- added:
+  - `src/renderer/src/services/browserUseBridge.ts`
+  - `scripts/verify-w3-browseruse.mjs`
+- modified:
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+- unresolved: Esc 在 webview 聚焦竞态下偶发不可达（接管按钮兜底）；main 侧 browseruse:* 通道待 W2 实现，IPC 真实往返未验
+
+### 06:52 | Codex
+
+- done: W1 browser-use 感知内核：domSerializer.ts + serializerTypes.ts 实现（xpath 双索引、shadow/同源iframe穿透、坐标顶层视口换算、token三道闸+分页、data-browseruse-idx打标），w1-verify.mjs 38/38 断言通过
+- added:
+  - `src/main/services/browserUse/domSerializer.ts`
+  - `src/main/services/browserUse/serializerTypes.ts`
+  - `scripts/spike-browser-use/w1-verify.mjs`
+  - `scripts/spike-browser-use/lib/w1-harness-main.cjs`
+- lesson(promoted): Electron 调试端口的 Target.createTarget 返回 Not supported，fixture 验证需自起独立 electron harness（9224）隔离；esbuild 转译 domSerializer.ts 后动态 import 在 Windows 必须用 pathToFileURL
+
 ### 06:22 | Codex
 
 - done: 修复 webview 加载遮罩误触发：子帧 iframe 加载会触发 did-start-loading 导致遮罩无征兆出现/卡死不消，30s 超时还会 stop 健康页面。改用 isLoadingMainFrame 过滤子帧噪声、计时器启动点迁移到代码控制的导航入口（loadURL 不发 did-start-loading）、加载反馈分两级（首屏 dom-ready 前保留居中转圈，之后降级为不拦截点击的悬浮 pill）

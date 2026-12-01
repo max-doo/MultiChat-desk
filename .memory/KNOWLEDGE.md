@@ -742,6 +742,13 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **contextBridge 暴露的 window.api 对象不可扩展属性**：preload 经 contextBridge.exposeInMainWorld 暴露的对象在渲染层是隔离世界的冻结代理，monkey-patch 方法或挂 spy 属性静默失败/报错——CDP 验收不能走 api 拦截路线。验证主进程侧状态（如 pin 集合）的正道是用业务 IPC 自带的观察字段做端到端断言（agentResumeSession 响应含 pinned 位），配合 dev-only store 钩子（__getAgentSessionStore 等）驱动渲染层真实状态机。另注意 vite dev 裸 import() 拿到幻影模块副本（agentSessionStore 传递依赖 workbenchStore，幻影副本初始化即崩），store 行为验证一律走应用真实加载路径暴露的钩子。
   补充（竞态守卫验证实证）：monkey-patch 是**静默失败**——赋值不抛错但 `installed=false`（writable:false/configurable:false，非严格模式吞下 TypeError），验证脚本必须回读确认安装成功再跑，否则整个攻击面从未生效、测试在测不存在的东西。且本地无法用大文件构造慢 IPC 竞态窗口：300MB 文本 readFile 仅 45ms 落定（Electron IPC 传输极快），而 oversized(>2MB) 文件本就不载正文（content 为空）、saveActiveFile 对 oversized 直接拒写——openFile 竞态守卫（工作区在途切换丢弃读结果）在现实中由网络盘/慢盘/标注落盘耗时触发，本地只能逻辑验证+全场景回归，行为实证需慢盘环境。
+
+- **Electron 调试端口的 `Target.createTarget` 不可用，页面级验证要自起隔离 harness 实例**：`/json/new` 返回 500 之外，browser 级 WebSocket 的 `Target.createTarget` 也返回 `Not supported`（Electron 42 实测）——无法用 CDP 在运行实例上凭空创建干净的 fixture target。需要在页面内做有副作用的注入验证（写 fixture DOM、导航测试页）时，正确姿势是用仓库 `node_modules/electron` 自起一个隐藏 BrowserWindow 的独立实例（`app.commandLine.appendSwitch('remote-debugging-port', <独立端口>)`，windowsHide + stdio ignore 派生），验证完整体 kill，与用户 dev 实例零接触；只读注入（DOM 序列化类）可以直接打 dev 实例的现存 target。配套两个 Windows 坑：esbuild 转译产物在 Node ESM 动态 `import()` 时必须过 `pathToFileURL` 转 file:// URL（`d:` 协议报错）；`execFile` 直调 `node_modules/.bin/*.cmd` 会 EINVAL，用 esbuild JS API（`createRequire` + `buildSync`）绕开 shell 层。（browser-use W1 实证，scripts/spike-browser-use/w1-verify.mjs 为可复用范式）
+
+- **Chromium 导航失败页的 `getURL()` 不可靠，失败定性只能信 `did-fail-load` 主框架事件**（browser-use 返修实证，navfail harness）：导航失败后 `webContents.getURL()` 既可能停在 `chrome-error://chromewebdata/`（dev 实例 webview 实测），也可能仍返回目标 URL（harness 实测）——取决于错误页 commit 时序，URL 嗅探单独判定会双向失真。可靠做法：等待窗口内监听 `did-fail-load`（须 `isMainFrame` 过滤且排除 `errorCode === -3` 的 ERR_ABORTED，后者是导航被新导航打断的正常现象）+ `chrome-error://` 嗅探兜底覆盖失败发生在监听窗口之前的残留态，双判互补。配套两条：① 挂死页面 `wc.loadURL()` 的 promise 永不落定，超时机制必须与 loadURL 做 `Promise.race`，裸 await 会让超时失效且慢页面加载成功后反被已写入的 failReason 误报失败；② "等待既有导航安定"类循环退出条件必须排除 `about:blank`——webview 附着完成即触发 dom-ready，注册回执可能先于渲染层真实导航发起，把 about:blank 当落定会误报导航失败（N1 竞态）。
+
+- **「行为证据替代」原则：LLM 在验收链路中只是触发器，语义验证可用确定性 harness 替代不降格**：端到端验收中 LLM 驱动的环节若因额度/限流不可复跑，失败语义、竞态时序、状态判定这类服务层行为可以直接用受控 Electron harness（自起隐藏 BrowserWindow + 真实服务实例 + fixture HTTP 服务器）确定性驱动验证，证据效力不降格——LLM 只负责"决定调用哪个工具"，不承载被测语义本身。反面教训：验收脚本的工具结果提取要基于真实事件形状（`tool_execution_end` 顶层事件的 `result.content[].text`），凭空假设嵌套结构会导致"行为已成功但断言全 FAIL"的假阴性；OpenRouter 免费模型日额度（free-models-per-day）在多轮采样验收中很容易打满，采样设计要控制 LLM 调用次数。（browser-use 复核轮实证）
+
 ### 历史架构与版本限定
 
 仅在追溯旧架构、旧版本或用户授权的隔离开发时读取。本项目当前使用 Electron 42 与 Webview；本节不授权迁移架构、修改分支或照搬旧兼容补丁。
