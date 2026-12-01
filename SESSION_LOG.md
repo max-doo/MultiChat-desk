@@ -2,6 +2,76 @@
 
 ## 2026-12-01
 
+### 16:03 | Codex
+
+- done: 按功能模块分 3 个提交收尾当日改动：版本引导弹窗、xlsx fx 栏公式格只读提示、Agent 记忆系统设计文档
+- context: 用户要求提交修改并构建安装包
+- modified:
+  - `SESSION_LOG.md`
+
+### 16:02 | Codex
+
+- done: 记忆系统设计文档修订：补充 write_memory 相对纯 edit 的增量收益论证、项目 AGENTS.md 与项目记忆的权责边界（按常驻资格×权威性分层+迁移规则）、纪律 prompt 补 AGENTS.md 迁移指引
+- context: 用户质疑 write_memory 增量收益及与项目已有 AGENTS.md 的重叠风险
+- decision: 保留 write_memory 专用工具而非纯 edit：权限分档（rules必批/global免批）、容量硬约束、索引原子同步、秘密过滤四项硬保证无法由纯文件工具提供
+- modified:
+  - `docs/agent/agent-memory-design.md`
+
+### 15:59 | Antigravity
+
+- done: 将 CliAgentHint 重命名为 VersionOnboardingModal 并改造为居中三页版本引导弹窗，强化安装标记与版本关闭持久态
+- added:
+  - `src/renderer/src/components/VersionOnboardingModal.tsx`
+  - `src/renderer/src/components/VersionOnboardingModal.css`
+- modified:
+  - `src/main/cliIntegration.ts`
+  - `src/renderer/src/components/Layout.tsx`
+  - `DESIGN.md`
+- removed:
+  - `src/renderer/src/components/CliAgentHint.tsx`
+
+### 15:54 | Codex
+
+- done: Agent 记忆系统设计方案：调研 pi 生态 memory 插件（pi-memory/pi-memory-lite 等），经独立 worker 评审后修订，落盘 docs/agent/agent-memory-design.md 并登记 DOCS_INDEX
+- context: 用户要求极简记忆系统：索引常驻+详情按需的渐进披露，项目记忆放项目目录，不做 heartbeat 后台蒸馏
+- decision: 用户规则层复用 pi 原生 AGENTS.md 加载链；动态记忆内容走 hidden custom message 注入（复用 workbenchContext 模式）而非 system prompt 冻结快照；write_memory 三动作 upsert/remove/rewrite，rewrite 解决容量精简死循环
+- added:
+  - `docs/agent/agent-memory-design.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- lesson(promoted): pi resource loader 原生加载 agentDir/AGENTS.md + cwd 祖先链 AGENTS.md/CLAUDE.md 进 system prompt——为 pi-agent 设计功能前先核查 resource-loader.js 已有机制，避免重复建设
+
+### 15:50 | Antigravity
+
+- done: 修复 SVG 终端窗格错位：分离外层 translate(266,158) 与内层 CSS transform 动画，防止 CSS transform 覆盖 SVG 坐标属性
+- modified:
+  - `docs/prototypes/version-onboarding-prototype.html`
+- lesson: SVG 元素同时设置 transform='translate(...)' 与 CSS animation transform 时，CSS transform 会直接覆盖 SVG 定位属性导致飞回 (0,0)；应将定位 <g transform='...'> 与动效 <g class='...'> 分成内外两层
+
+### 15:49 | Antigravity
+
+- done: 为首页自由组合 SVG 动画增加第三种布局变体（左一右二：全高 AI/Agent + 网页 + 终端），完整轮播左右双栏、左一右二与四宫格三种拓扑
+- modified:
+  - `docs/prototypes/version-onboarding-prototype.html`
+
+### 15:46 | Antigravity
+
+- done: 修正自由组合模式 SVG 动画：仅在多 AI 对比阶段出现底部统一发送栏，切换单 AI 混排工作流后底栏收起且窗格铺满画布
+- modified:
+  - `docs/prototypes/version-onboarding-prototype.html`
+
+### 15:42 | Codex
+
+- done: fx 编辑栏选中公式格时右侧显示小字提示「公式格只读，可在 Excel/WPS 中编辑」，普通格/可编辑格不出现；CDP 实机验证出现/消失行为正确
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchXlsxFormulaBar.tsx`
+
+### 15:35 | Antigravity
+
+- done: 重写引导弹窗三页定位文案与 P3 终端指令示例，明确各自解决的问题与适用场景
+- modified:
+  - `docs/prototypes/version-onboarding-prototype.html`
+
 ### 15:24 | Codex
 
 - done: 按功能模块分 9 个提交收尾当日全部改动：subagent 内核服务、.multideck 扫描层硬隐藏、xlsx 划词右键链、xlsx 名称框+fx 编辑栏、终端标签 + 按钮迁移与关闭确认、浏览器起始页搜索放大、面板命名统一（网页AI/浏览器面板）、引导弹窗原型、会话日志与知识库
