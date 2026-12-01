@@ -28,6 +28,7 @@ import FreeFilePaneContent from './file/FreeFilePaneContent'
 import FreeAgentPaneContent from './agent/FreeAgentPaneContent'
 import FreeWebPaneContent from './web/FreeWebPaneContent'
 import FreeMindmapPaneContent from './FreeMindmapPaneContent'
+import FreeTerminalPaneContent from './terminal/FreeTerminalPaneContent'
 import ConfirmModal from '../ConfirmModal'
 import { getOrCreateFilePaneStore } from '../../store/workbenchStore'
 import { WorkbenchFilePaneProvider } from '../../store/workbenchPaneContext'
@@ -217,6 +218,12 @@ const EMPTY_TYPE_OPTIONS: Array<{
     title: '思维导图',
     subtitle: '导图库 · 画布与 AI 生成调整',
     hoverBorder: 'hover:border-teal-300'
+  },
+  {
+    type: 'terminal',
+    title: '终端',
+    subtitle: '命令行 · 可启动 Codex/Claude TUI',
+    hoverBorder: 'hover:border-zinc-400'
   }
 ]
 
@@ -1035,6 +1042,14 @@ function FreePaneHostInner({
               }
             />
           </div>
+        )}
+        {pane.type === 'terminal' && (
+          <FreeTerminalPaneContent
+            pane={pane}
+            canClose={canClose}
+            onDragPointerDown={onDragPointerDown}
+            onHeaderDoubleClick={() => toggleMaximize(pane.id)}
+          />
         )}
 
         {/* 落点预览线/半区高亮（pointer-events 穿透，不影响交互） */}

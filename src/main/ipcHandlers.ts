@@ -4974,6 +4974,17 @@ export async function registerIpcHandlers(
         }
     })
 
+    ipcMain.handle('terminal:detect-commands', async (_event, payload: { names?: unknown }) => {
+        try {
+            const names = Array.isArray(payload?.names) ? (payload.names as string[]).slice(0, 30) : []
+            const data = await terminalService.detectCommands(names)
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
     ipcMain.handle('agent:set-thinking-level', async (_event, payload: { sessionId: string; level: string; ownerId?: string }) => {
         try {
             const data = agentSessionService.setThinkingLevel(

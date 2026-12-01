@@ -1,7 +1,9 @@
 // 自由工作台（Free Workbench）核心共享契约
 // 设计来源：docs/workbench/free-workbench-design-and-dev-plan.md 第 8.1 节
 
-export type FreePaneType = 'empty' | 'ai' | 'agent' | 'file' | 'web' | 'mindmap'
+import type { TerminalShellId } from './terminal'
+
+export type FreePaneType = 'empty' | 'ai' | 'agent' | 'file' | 'web' | 'mindmap' | 'terminal'
 
 export type FreeLayoutNode =
   | { kind: 'leaf'; paneId: string }
@@ -76,6 +78,26 @@ export interface FreeMindmapPaneState {
   libraryWidth: number
 }
 
+export interface FreeTerminalTab {
+  id: string
+  /** 预设 shell；null/缺省为系统默认（Windows=powershell）。持久化以保留用户的选择。 */
+  shell: TerminalShellId | null
+  /**
+   * 创建时的工作目录；null=未显式指定（spawn 时回退布局工作区或主目录）。
+   * 注意这不是"当前目录"：用户在 shell 里 cd 过不会被追踪，仅表达初始位置语义。
+   */
+  cwd: string | null
+  /** 用户可辨的自定义标签（Agent 启动时写入，如 "Codex"）；未设置时按 shell + 目录推导 */
+  label?: string
+}
+
+export interface FreeTerminalPaneState {
+  id: string
+  type: 'terminal'
+  tabs: FreeTerminalTab[]
+  activeTabId: string
+}
+
 export interface FreeEmptyPaneState {
   id: string
   type: 'empty'
@@ -88,6 +110,7 @@ export type FreePaneState =
   | FreeFilePaneState
   | FreeWebPaneState
   | FreeMindmapPaneState
+  | FreeTerminalPaneState
 
 export interface FreeLayoutPreset {
   id: string
@@ -106,6 +129,7 @@ export const FREE_PANE_MIN_SIZE: Record<FreePaneType, { width: number; height: n
   web: { width: 320, height: 240 },
   // 按库展开态取一档，不做动态档位。
   mindmap: { width: 420, height: 300 },
+  terminal: { width: 360, height: 240 },
   empty: { width: 240, height: 220 }
 }
 

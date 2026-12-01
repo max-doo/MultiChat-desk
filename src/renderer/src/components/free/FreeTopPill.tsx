@@ -10,7 +10,7 @@ import {
   countPanes,
   FREE_MAX_PANES
 } from '../../../../shared/utils/freeLayout'
-import type { FreeLayoutTemplate } from '../../../../shared/types/freeWorkbench'
+import type { FreeLayoutTemplate, FreePaneType } from '../../../../shared/types/freeWorkbench'
 import {
   computePresetDirty,
   selectOrderedPanes,
@@ -21,6 +21,15 @@ import { FREE_PANE_TYPE_META, FREE_THUMB_GAP } from './freePaneConstants'
 import FreeLayoutManagerPopover from './FreeLayoutManagerPopover'
 
 type PillPopover = 'manager' | 'presets' | 'add' | null
+
+const ADD_PANE_TYPE_LABELS: Record<Exclude<FreePaneType, 'empty'>, string> = {
+  ai: 'AI 对话面板',
+  agent: '本地 Agent',
+  file: '文件面板',
+  web: '网页面板',
+  mindmap: '思维导图',
+  terminal: '终端'
+}
 
 const LAYOUT_TEMPLATES: Array<{
   id: FreeLayoutTemplate
@@ -533,18 +542,9 @@ function FreeTopPillInner(): JSX.Element | null {
               left: Math.min(window.innerWidth - 190, Math.max(12, addRect.left - 64))
             }}
           >
-            {(['ai', 'agent', 'file', 'web', 'mindmap'] as const).map((type) => {
+            {(Object.keys(ADD_PANE_TYPE_LABELS) as Array<Exclude<FreePaneType, 'empty'>>).map((type) => {
               const meta = FREE_PANE_TYPE_META[type]
-              const label =
-                type === 'ai'
-                  ? 'AI 对话面板'
-                  : type === 'agent'
-                    ? '本地 Agent'
-                    : type === 'file'
-                      ? '文件面板'
-                      : type === 'web'
-                        ? '网页面板'
-                        : '思维导图'
+              const label = ADD_PANE_TYPE_LABELS[type]
               return (
                 <button
                   key={type}

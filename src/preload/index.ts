@@ -1148,6 +1148,9 @@ const api = {
     /** 列出当前渲染进程名下仍存活的会话（页面刷新后可重连） */
     list: (): Promise<{ success: boolean; data?: TerminalSessionInfo[]; error?: string }> =>
       ipcRenderer.invoke('terminal:list'),
+    /** 按主进程 PATH 探测命令可用性（与 PTY 子进程同环境）；输入限字母数字与 . _ - */
+    detectCommands: (names: string[]): Promise<{ success: boolean; data?: Record<string, boolean>; error?: string }> =>
+      ipcRenderer.invoke('terminal:detect-commands', { names }),
     onData: (cb: (payload: TerminalDataEvent) => void): (() => void) => {
       const handler = (_event: Electron.IpcRendererEvent, payload: TerminalDataEvent): void => cb(payload)
       ipcRenderer.on('terminal:data', handler)

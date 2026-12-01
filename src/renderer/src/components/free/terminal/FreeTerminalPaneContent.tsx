@@ -1,0 +1,1090 @@
+// 自由工作台终端面板：多标签 xterm.js 渲染层 + 主进程 TerminalService(node-pty) PTY 会话。
+//
+// 架构与生命周期：
+// - 面板持有多标签（tab = shell + cwd + 可选标签名），每个标签一个独立 PTY 会话
+//   与一个常驻 xterm 实例；非活动标签保持挂载仅隐藏（display:none），会话不被
+//   打断、输出后台累积——切换是零成本视觉切换。关闭标签/面板才 kill 会话。
+// - 顶栏即标签条（Windows Terminal 风格暗色条）：取消独立 header，标签条常显。
+//   标签标题按业界终端惯例动态解析：显式 label（启动 Agent 时写入）优先，
+//   其次 PTY 内进程经 OSC 0/2（Windows 下 ConPTY 会把控制台标题 API 转成 OSC）
+//   上报的运行时标题（如 cmd 的 title 命令、部分 TUI 的标题），最后回退目录名/shell。
+//   运行时标题不持久化，随会话存活。hover tooltip 展示终端类型与启动位置。
+// - 启动命令不持久化：Agent 标签的启动命令保存在父组件的内存表（bootCommandRef），
+//   应用重启后标签恢复为普通 shell（不会偷偷自动执行命令——持久化的 shell/cwd
+//   只是位置与类型语义）。
+// - 位置（cwd）语义：显式工作区选择写入 tab.cwd 并持久化；未显式选择时 spawn
+//   回退布局内首个工作区或主目录。Shell 新标签继承当前活动标签的 cwd（Windows
+//   Terminal 惯例）；Agent 不经继承——启动入口本身携带目标工作区（见下）。
+// - Agent 启动入口收敛在工作区行的二级菜单（悬停展开，交互对齐 FreePaneContextMenu
+//   的 140ms 防抖级联浮层）：先定位工作区、再启动 Agent，cwd 恒为该行的工作区——
+//   不设脱离工作区的全局 Agent 快捷入口，杜绝静默落到用户主目录。
+// - 标签溢出管理参照文件面板标签栏（WorkbenchTabBar）：收缩滚动 + 滚轮横滑 +
+//   边缘淡出 +「全部标签」计数下拉，活动标签滚出视野时下拉按钮高亮。
+// - 快捷键：Ctrl+C/V 按 Windows 终端惯例（有选区复制、无选区放行 ^C 中断）；
+//   Ctrl+Shift+M/Esc 补位 Zen 最大化（xterm 的 textarea 使全局快捷键的
+//   inEditable 判定失效）；Ctrl+T 新建同配置标签、Ctrl+W 关闭当前标签
+//   （Windows Terminal 惯例）；中键点击标签关闭。
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import '@xterm/xterm/css/xterm.css'
+import type { FreeTerminalPaneState, FreeTerminalTab } from '../../../../../shared/types/freeWorkbench'
+import type { TerminalSessionInfo, TerminalShellId } from '../../../../../shared/types/terminal'
+import { nextFreeId } from '../../../../../shared/utils/freeLayout'
+import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
+import { findPreferredVaultPath } from '../../../store/freeWorkbenchStore'
+import { AppIcon } from '../../icons/AppIcon'
+import WorkspaceDropdownMenu from '../../workbench/WorkspaceDropdownMenu'
+
+export interface FreeTerminalPaneContentProps {
+  pane: FreeTerminalPaneState
+  /** 是否允许关闭面板（最后一个面板不可关） */
+  canClose: boolean
+  /** header 拖拽把手 pointerdown（PaneHost 的 useFreePaneDrag 注入） */
+  onDragPointerDown?: (event: React.PointerEvent) => void
+  /** 双击 header 空白处的 Zen 最大化切换 */
+  onHeaderDoubleClick?: () => void
+}
+
+/**
+ * Agent TUI 启动项目录：经工作区行的二级菜单在指定工作区内启动
+ * （先定位工作区、再启动 Agent——不设脱离工作区的全局快捷入口）。
+ * candidates 是同一 CLI 的多个可能命令名（agy/antigravity 这类发行名差异），
+ * 菜单打开时经 terminal:detect-commands 探测，命中者优先展示。
+ */
+const AGENT_LAUNCHERS: Array<{ id: string; label: string; candidates: string[] }> = [
+  { id: 'codex', label: 'Codex', candidates: ['codex'] },
+  { id: 'claude', label: 'Claude Code', candidates: ['claude'] },
+  { id: 'pi', label: 'Pi', candidates: ['pi'] },
+  { id: 'antigravity', label: 'Antigravity', candidates: ['agy', 'antigravity'] }
+]
+
+const SHELL_OPTIONS: Array<{ id: TerminalShellId; label: string }> = [
+  { id: 'powershell', label: 'PowerShell' },
+  { id: 'pwsh', label: 'PowerShell 7' },
+  { id: 'cmd', label: 'CMD' },
+  { id: 'bash', label: 'Bash' }
+]
+
+const TERMINAL_THEME = {
+  background: '#101418',
+  foreground: '#d6dbe1',
+  cursor: '#d6dbe1',
+  cursorAccent: '#101418',
+  selectionBackground: 'rgba(96, 140, 220, 0.35)',
+  black: '#101418',
+  red: '#e06c75',
+  green: '#98c379',
+  yellow: '#d19a66',
+  blue: '#61afef',
+  magenta: '#c678dd',
+  cyan: '#56b6c2',
+  white: '#abb2bf',
+  brightBlack: '#5c6370',
+  brightRed: '#e06c75',
+  brightGreen: '#98c379',
+  brightYellow: '#d19a66',
+  brightBlue: '#61afef',
+  brightMagenta: '#c678dd',
+  brightCyan: '#56b6c2',
+  brightWhite: '#ffffff'
+}
+
+export interface TerminalTabController {
+  /** 杀当前 PTY 并按本标签的 shell/cwd/启动命令重开 */
+  respawn: () => void
+  state: 'spawning' | 'running' | 'exited' | 'error'
+  exitCode: number | null
+}
+
+function shellLabel(shell: TerminalShellId | null | undefined): string {
+  const hit = SHELL_OPTIONS.find((option) => option.id === shell)
+  return hit ? hit.label : 'PowerShell'
+}
+
+function cwdFolderName(cwd: string | null): string | null {
+  if (!cwd) return null
+  const parts = cwd.replace(/\\/g, '/').split('/').filter(Boolean)
+  return parts[parts.length - 1] || null
+}
+
+function tabDisplayLabel(tab: FreeTerminalTab): string {
+  if (tab.label) return tab.label
+  const folder = cwdFolderName(tab.cwd)
+  return folder ?? shellLabel(tab.shell)
+}
+
+/**
+ * 控制台默认标题过滤：ConPTY 会把控制台初始标题（shell exe 的完整路径，
+ * 如 C:\WINDOWS\System32\...\powershell.exe）也作为 OSC 标题转发——它没有
+ * 信息增量，Windows Terminal 同样不把它当标签标题。判定为完整 exe 路径或
+ * 裸 exe 文件名时视为非真实标题，回退到目录/shell 语义；而 pwsh 启动时设的
+ * "PowerShell"、cmd 的 title 命令、TUI 上报的标题（无路径形态）照常生效。
+ */
+function isConsoleDefaultTitle(title: string): boolean {
+  if (/\.exe$/i.test(title) && (title.includes('\\') || title.includes('/'))) return true
+  return /^(powershell|pwsh|cmd|bash|sh)\.exe$/i.test(title)
+}
+
+/** 显式 label（Agent 启动写入）> OSC 运行时标题 > 目录名 > shell 类型 */
+function resolveTabTitle(tab: FreeTerminalTab, oscTitle: string | undefined): string {
+  if (tab.label) return tab.label
+  if (oscTitle && !isConsoleDefaultTitle(oscTitle)) return oscTitle
+  return tabDisplayLabel(tab)
+}
+
+/**
+ * 单个标签的会话与 xterm 装配器：一个标签一个 hook 实例。
+ * 会话生命周期与标签组件实例绑定（挂载 spawn、卸载 kill）。
+ * StrictMode 双挂载下第一次 spawn 会被卸载 cleanup 取消/回收，
+ * gen 代际计数保证最终只有一个活会话。
+ */
+function useTerminalSession(
+  paneId: string,
+  tab: FreeTerminalTab,
+  bootCommand: string | null,
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  onOscTitle: ((title: string | null) => void) | null
+): TerminalTabController {
+  const [state, setState] = useState<TerminalTabController['state']>('spawning')
+  const [exitCode, setExitCode] = useState<number | null>(null)
+  const termRef = useRef<Terminal | null>(null)
+  const fitRef = useRef<FitAddon | null>(null)
+  const sessionIdRef = useRef<string | null>(null)
+  const spawnGenRef = useRef(0)
+  const onOscTitleRef = useRef(onOscTitle)
+  useEffect(() => {
+    onOscTitleRef.current = onOscTitle
+  }, [onOscTitle])
+
+  const spawn = useCallback(async (): Promise<void> => {
+    const gen = ++spawnGenRef.current
+
+    // 先杀旧会话（respawn 路径）；首挂载时无旧会话，no-op
+    const oldSessionId = sessionIdRef.current
+    sessionIdRef.current = null
+    if (oldSessionId) {
+      void window.api.terminal.kill(oldSessionId).catch(() => undefined)
+    }
+
+    setState('spawning')
+    setExitCode(null)
+    // 重开会话时清掉上一轮进程上报的运行时标题，回到类型/目录兜底
+    onOscTitleRef.current?.(null)
+    const term = termRef.current
+    if (!term) return
+    term.reset()
+    const fit = fitRef.current
+    const dims = fit?.proposeDimensions()
+    const panes = useFreeWorkbenchStore.getState().panes
+    const cwd = tab.cwd ?? findPreferredVaultPath(panes) ?? undefined
+    let result: { success: boolean; data?: TerminalSessionInfo; error?: string }
+    try {
+      result = await window.api.terminal.create({
+        shell: tab.shell ?? undefined,
+        cwd,
+        cols: dims?.cols,
+        rows: dims?.rows
+      })
+    } catch (error) {
+      result = { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+
+    // 代际校验：此期间发生了 respawn 或卸载，本次结果作废并立即回收会话
+    if (gen !== spawnGenRef.current) {
+      if (result.success && result.data) {
+        void window.api.terminal.kill(result.data.id).catch(() => undefined)
+      }
+      return
+    }
+    if (!result.success || !result.data) {
+      term.writeln(`\x1b[31m终端启动失败：${result.error || '未知错误'}\x1b[0m`)
+      setState('error')
+      return
+    }
+    sessionIdRef.current = result.data.id
+    setState('running')
+    if (dims) {
+      void window.api.terminal.resize(result.data.id, dims.cols, dims.rows).catch(() => undefined)
+    }
+    term.focus()
+    // 启动命令与手动键入等价：写一行 + 回车。
+    // 首帧 shell 还没进入输入循环也无妨——ConPTY 输入管道有缓冲。
+    if (bootCommand) {
+      void window.api.terminal.write(result.data.id, `${bootCommand}\r`).catch(() => undefined)
+    }
+  }, [tab.shell, tab.cwd, bootCommand])
+
+  const respawn = useCallback((): void => {
+    void spawn()
+  }, [spawn])
+
+  // xterm 实例装配（一次性）：构造 + 打开 + 输入输出/快捷键/尺寸联动
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const term = new Terminal({
+      fontFamily: '"JetBrains Mono", Menlo, Consolas, monospace',
+      fontSize: 13,
+      lineHeight: 1.25,
+      scrollback: 5000,
+      cursorBlink: true,
+      theme: TERMINAL_THEME
+    })
+    const fit = new FitAddon()
+    term.loadAddon(fit)
+    termRef.current = term
+    fitRef.current = fit
+
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== 'keydown') return true
+      // Ctrl+C：有选区时复制，无选区放行（^C 中断语义）
+      if (event.ctrlKey && !event.shiftKey && !event.altKey && (event.key === 'c' || event.key === 'C')) {
+        const selection = term.getSelection()
+        if (selection) {
+          void navigator.clipboard.writeText(selection).catch(() => undefined)
+          term.clearSelection()
+          return false
+        }
+        return true
+      }
+      // Ctrl+V：粘贴（Windows 终端惯例）
+      if (event.ctrlKey && !event.shiftKey && !event.altKey && (event.key === 'v' || event.key === 'V')) {
+        void navigator.clipboard
+          .readText()
+          .then((text) => {
+            if (!text) return
+            const sessionId = sessionIdRef.current
+            if (sessionId) void window.api.terminal.write(sessionId, text).catch(() => undefined)
+          })
+          .catch(() => undefined)
+        return false
+      }
+      // Ctrl+Shift+M / Esc：xterm 的 textarea 让全局快捷键的 inEditable 判定失效，在此补位
+      if (event.ctrlKey && event.shiftKey && (event.key === 'M' || event.key === 'm')) {
+        useFreeWorkbenchStore.getState().toggleMaximize(paneId)
+        return false
+      }
+      if (event.key === 'Escape') {
+        const store = useFreeWorkbenchStore.getState()
+        if (store.maximizedPaneId) store.clearMaximize()
+        return false
+      }
+      return true
+    })
+
+    const inputDisposable = term.onData((data) => {
+      const sessionId = sessionIdRef.current
+      if (sessionId) void window.api.terminal.write(sessionId, data).catch(() => undefined)
+    })
+
+    // OSC 0/2 运行时标题 → 父级标签条（Windows 下 cmd title / 控制台标题 API
+    // 会经 ConPTY 转译为 OSC 序列，TUI 应用也可直接上报）
+    const titleDisposable = term.onTitleChange((title) => {
+      const trimmed = title.trim()
+      if (!trimmed) return
+      onOscTitleRef.current?.(trimmed)
+    })
+
+    term.open(container)
+    // open 后容器才有真实尺寸；此刻 fit 一次，后续交给 ResizeObserver。
+    // 非活动标签容器 display:none（尺寸为 0）时跳过 fit——恢复可见时 RO 触发。
+    const fitSafely = (): void => {
+      if (!fitRef.current || !termRef.current) return
+      if (container.clientWidth < 8 || container.clientHeight < 8) return
+      try {
+        fit.fit()
+      } catch {
+        // xterm 在尺寸临界态偶发抛错——忽略本轮，下一轮 RO 回调会重试
+        return
+      }
+      const sessionId = sessionIdRef.current
+      if (sessionId) {
+        void window.api.terminal.resize(sessionId, term.cols, term.rows).catch(() => undefined)
+      }
+    }
+    fitSafely()
+
+    let resizeRaf = 0
+    const observer = new ResizeObserver(() => {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf)
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0
+        fitSafely()
+      })
+    })
+    observer.observe(container)
+
+    // PTY 输出 → xterm；退出 → 状态置 exited + 终态提示
+    const offData = window.api.terminal.onData((payload) => {
+      if (sessionIdRef.current === payload.sessionId) {
+        termRef.current?.write(payload.data)
+      }
+    })
+    const offExit = window.api.terminal.onExit((payload) => {
+      if (sessionIdRef.current !== payload.sessionId) return
+      sessionIdRef.current = null
+      setState('exited')
+      setExitCode(payload.exitCode)
+      termRef.current?.writeln(`\r\n\x1b[90m—— 进程已退出 (code ${payload.exitCode}) ——\x1b[0m`)
+    })
+
+    void spawn()
+
+    return () => {
+      spawnGenRef.current += 1
+      observer.disconnect()
+      if (resizeRaf) cancelAnimationFrame(resizeRaf)
+      inputDisposable.dispose()
+      titleDisposable.dispose()
+      offData()
+      offExit()
+      const sessionId = sessionIdRef.current
+      sessionIdRef.current = null
+      if (sessionId) {
+        void window.api.terminal.kill(sessionId).catch(() => undefined)
+      }
+      term.dispose()
+      termRef.current = null
+      fitRef.current = null
+    }
+    // xterm/会话生命周期与标签组件实例绑定，只随挂载装配一次；
+    // 标签 id 永不变化，依赖安全
+  }, [])
+
+  return { respawn, state, exitCode }
+}
+
+interface TerminalTabSessionProps {
+  paneId: string
+  tab: FreeTerminalTab
+  bootCommand: string | null
+  visible: boolean
+  onOscTitle: (tabId: string, title: string | null) => void
+}
+
+/** 单个标签页：xterm 容器 + 退出态重开浮层。非活动时 display:none 保活挂载。 */
+function TerminalTabSession({
+  paneId,
+  tab,
+  bootCommand,
+  visible,
+  onOscTitle
+}: TerminalTabSessionProps): JSX.Element {
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const handleOscTitle = useCallback(
+    (title: string | null): void => {
+      onOscTitle(tab.id, title)
+    },
+    [onOscTitle, tab.id]
+  )
+  const controller = useTerminalSession(paneId, tab, bootCommand, containerRef, handleOscTitle)
+
+  return (
+    <div className="absolute inset-0 bg-[#101418]" style={{ display: visible ? undefined : 'none' }}>
+      <div ref={containerRef} className="absolute inset-0 px-2 py-1.5 overflow-hidden" />
+      {visible && controller.state === 'exited' && (
+        <div className="absolute inset-x-0 bottom-3 flex justify-center pointer-events-none">
+          <button
+            type="button"
+            onClick={() => controller.respawn()}
+            className="pointer-events-auto px-3 py-1.5 rounded-lg bg-white/10 backdrop-blur-sm text-zinc-200 text-body hover:bg-white/20 transition-colors"
+          >
+            重开终端
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+interface TerminalLaunchMenuProps {
+  onNewTab: (config: { shell?: TerminalShellId | null; cwd?: string | null; bootCommand?: string; label?: string }) => void
+  /** 当前活动标签的 cwd（新 shell/agent 标签继承位置） */
+  currentCwd: string | null
+}
+
+/** header 的「+」菜单：新标签（Shell/Agent/工作区三段式，工作区行悬停展开 Agent 二级菜单） */
+function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const anchorRef = useRef<HTMLButtonElement | null>(null)
+  const close = useCallback(() => setOpen(false), [])
+  // 安装探测：菜单首次打开时查一次（where.exe 并行 ~100ms）；
+  // 探测结果是"主进程 PATH 下命令可解析"这一个比特。
+  const [availability, setAvailability] = useState<Record<string, string | false>>({})
+  const [defaultVault, setDefaultVault] = useState<string | null>(null)
+  const panes = useFreeWorkbenchStore((s) => s.panes)
+  // 工作区行的 Agent 二级菜单：悬停展开、移出延迟关闭（140ms 与 FreePaneContextMenu 一致）
+  const [agentSubmenu, setAgentSubmenu] = useState<{ cwd: string; rect: DOMRect } | null>(null)
+  const submenuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const cancelSubmenuCloseTimer = useCallback((): void => {
+    if (submenuCloseTimerRef.current) {
+      clearTimeout(submenuCloseTimerRef.current)
+      submenuCloseTimerRef.current = null
+    }
+  }, [])
+
+  const scheduleCloseSubmenu = useCallback((): void => {
+    cancelSubmenuCloseTimer()
+    submenuCloseTimerRef.current = setTimeout(() => setAgentSubmenu(null), 140)
+  }, [cancelSubmenuCloseTimer])
+
+  useEffect(() => cancelSubmenuCloseTimer, [cancelSubmenuCloseTimer])
+  // 菜单整体关闭时子菜单一并收起
+  useEffect(() => {
+    if (!open) {
+      cancelSubmenuCloseTimer()
+      setAgentSubmenu(null)
+    }
+  }, [open, cancelSubmenuCloseTimer])
+
+  useEffect(() => {
+    if (!open) return
+    const allCandidates = AGENT_LAUNCHERS.flatMap((launcher) => launcher.candidates)
+    let alive = true
+    void window.api.terminal
+      .detectCommands(allCandidates)
+      .then((result) => {
+        if (!alive || !result.success || !result.data) return
+        const next: Record<string, string | false> = {}
+        for (const launcher of AGENT_LAUNCHERS) {
+          next[launcher.id] = launcher.candidates.find((candidate) => result.data?.[candidate]) ?? false
+        }
+        setAvailability(next)
+      })
+      .catch(() => undefined)
+    void window.api.workbench
+      .getDefaultWorkspace()
+      .then((result) => {
+        if (alive && result.success && result.data?.path) setDefaultVault(result.data.path)
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [open])
+
+  const normalizeKey = (value: string | null | undefined): string =>
+    (value ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+  // 布局内已绑定的工作区（file/agent/mindmap 面板的 vaultPath），去重去默认库
+  const layoutVaults: string[] = []
+  for (const item of Object.values(panes)) {
+    const path = 'vaultPath' in item ? item.vaultPath : null
+    if (path && normalizeKey(path) !== normalizeKey(defaultVault) && !layoutVaults.some((v) => normalizeKey(v) === normalizeKey(path))) {
+      layoutVaults.push(path)
+    }
+  }
+
+  const vaultName = (path: string): string => path.split(/[/\\]/).filter(Boolean).pop() || path
+
+  const newShellTab = useCallback(
+    (shell: TerminalShellId) => {
+      close()
+      onNewTab({ shell, cwd: currentCwd })
+    },
+    [close, onNewTab, currentCwd]
+  )
+
+  const newAgentTab = useCallback(
+    (launcher: (typeof AGENT_LAUNCHERS)[number], cwd: string) => {
+      close()
+      const command = availability[launcher.id] || launcher.candidates[0]
+      onNewTab({ cwd, bootCommand: command, label: launcher.label })
+    },
+    [close, onNewTab, availability]
+  )
+
+  const newWorkspaceTab = useCallback(
+    (cwd: string | null) => {
+      close()
+      onNewTab({ cwd })
+    },
+    [close, onNewTab]
+  )
+
+  const pickFolder = useCallback(() => {
+    close()
+    void window.api.workbench.selectFolder().then((result) => {
+      if (result.success && result.data?.path) onNewTab({ cwd: result.data.path })
+    })
+  }, [close, onNewTab])
+
+  /** 进入工作区开 shell；悬停时右侧展开「在此工作区启动 Agent」二级菜单 */
+  const openAgentSubmenu = useCallback(
+    (cwd: string, event: React.MouseEvent<HTMLElement>): void => {
+      cancelSubmenuCloseTimer()
+      const rect = event.currentTarget.getBoundingClientRect()
+      setAgentSubmenu({ cwd, rect })
+    },
+    [cancelSubmenuCloseTimer]
+  )
+
+  const workspaceRow = (cwd: string, label: string, icon: string): JSX.Element => (
+    <div
+      key={cwd}
+      role="button"
+      tabIndex={0}
+      onClick={() => newWorkspaceTab(cwd)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') newWorkspaceTab(cwd)
+      }}
+      onMouseEnter={(event) => openAgentSubmenu(cwd, event)}
+      onMouseLeave={scheduleCloseSubmenu}
+      className="group/ws w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
+      title={`${cwd}\n悬停可在此工作区启动 Agent`}
+    >
+      <AppIcon name={icon} size={15} className="shrink-0 text-amber-500" />
+      <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">{label}</span>
+      <AppIcon
+        name="chevron_right"
+        size={13}
+        className={`shrink-0 transition-colors ${
+          agentSubmenu?.cwd === cwd ? 'text-gray-500' : 'text-gray-300 group-hover/ws:text-gray-400'
+        }`}
+      />
+    </div>
+  )
+
+  const homeRow = (): JSX.Element => (
+    <button
+      key="__home__"
+      type="button"
+      onClick={() => newWorkspaceTab(null)}
+      onMouseEnter={() => {
+        cancelSubmenuCloseTimer()
+        setAgentSubmenu(null)
+      }}
+      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
+    >
+      <AppIcon name="folder_open" size={15} className="shrink-0 text-amber-500" />
+      <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">主目录</span>
+    </button>
+  )
+
+  return (
+    <>
+      <button
+        ref={anchorRef}
+        type="button"
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={() => setOpen((value) => !value)}
+        title="新建标签"
+        aria-label="新建标签"
+        className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/10 transition-colors shrink-0"
+      >
+        <AppIcon name="add" size={16} />
+      </button>
+      {open && (
+        <WorkspaceDropdownMenu anchorRef={anchorRef} onClose={close} menuWidth={220}>
+          <div
+            className="px-2.5 py-1.5 text-caption font-medium text-text-secondary"
+            onMouseEnter={() => {
+              cancelSubmenuCloseTimer()
+              setAgentSubmenu(null)
+            }}
+          >
+            Shell
+          </div>
+          <div className="px-1 pb-1">
+            {SHELL_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => newShellTab(option.id)}
+                onMouseEnter={() => {
+                  cancelSubmenuCloseTimer()
+                  setAgentSubmenu(null)
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <AppIcon name="terminal" size={15} className="shrink-0 text-gray-400" />
+                <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">{option.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="border-t border-black/5 px-2.5 py-1.5 text-caption font-medium text-text-secondary dark:border-white/5">
+            工作区
+          </div>
+          <div className="px-1 pb-1">
+            {defaultVault && workspaceRow(defaultVault, vaultName(defaultVault), 'home')}
+            {layoutVaults.map((path) => workspaceRow(path, vaultName(path), 'folder'))}
+            {homeRow()}
+            <button
+              type="button"
+              onClick={pickFolder}
+              onMouseEnter={() => {
+                cancelSubmenuCloseTimer()
+                setAgentSubmenu(null)
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
+            >
+              <AppIcon name="folder_open" size={15} className="shrink-0 text-gray-400" />
+              <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">选择文件夹…</span>
+            </button>
+          </div>
+        </WorkspaceDropdownMenu>
+      )}
+      {/* 工作区行的 Agent 二级菜单：portal 到 body（父菜单经 data-workspace-dropdown
+          豁免外部点击关闭，不会误关父菜单）；右缘溢出视口时翻转到左侧 */}
+      {open && agentSubmenu &&
+        createPortal(
+          <div
+            data-workspace-dropdown="true"
+            onMouseEnter={cancelSubmenuCloseTimer}
+            onMouseLeave={scheduleCloseSubmenu}
+            style={{
+              left:
+                agentSubmenu.rect.right + 216 > window.innerWidth - 8
+                  ? Math.max(8, agentSubmenu.rect.left - 218)
+                  : agentSubmenu.rect.right - 2,
+              top: Math.max(
+                8,
+                Math.min(agentSubmenu.rect.top - 6, window.innerHeight - AGENT_LAUNCHERS.length * 32 - 24)
+              ),
+              width: 216
+            }}
+            className="fixed z-popover liquid-glass-menu rounded-xl p-1.5 select-none context-menu-animate"
+          >
+            {AGENT_LAUNCHERS.map((launcher) => (
+              <button
+                key={launcher.id}
+                type="button"
+                onClick={() => newAgentTab(launcher, agentSubmenu.cwd)}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <AppIcon name="smart_toy" size={15} className="shrink-0 text-indigo-500" />
+                <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">
+                  {launcher.label}
+                </span>
+                {availability[launcher.id] === false && (
+                  <span className="text-[10px] text-gray-400 shrink-0">未安装</span>
+                )}
+              </button>
+            ))}
+          </div>,
+          document.body
+        )}
+    </>
+  )
+}
+
+/** 兼容迁移：旧版持久化只有顶层 shell 字段，无 tabs */
+function normalizeTabs(pane: FreeTerminalPaneState): { tabs: FreeTerminalTab[]; activeTabId: string } {
+  if (Array.isArray(pane.tabs) && pane.tabs.length > 0) {
+    const activeTabId = pane.tabs.some((tab) => tab.id === pane.activeTabId) ? pane.activeTabId : pane.tabs[0].id
+    return { tabs: pane.tabs, activeTabId }
+  }
+  const legacyShell = (pane as unknown as { shell?: TerminalShellId | null }).shell ?? null
+  const tab: FreeTerminalTab = { id: 'legacy-tab', shell: legacyShell, cwd: null }
+  return { tabs: [tab], activeTabId: tab.id }
+}
+
+interface TerminalTabsMenuProps {
+  tabs: FreeTerminalTab[]
+  activeTabId: string
+  oscTitles: Record<string, string>
+  /** 活动标签滚出可视区时高亮按钮（参照文件面板标签栏） */
+  activeHidden: boolean
+  onActivate: (tabId: string) => void
+  onClose: (tabId: string) => void
+}
+
+/** 「全部标签」下拉：标签溢出时的完整列表管理入口（参照文件面板标签栏） */
+function TerminalTabsMenu({
+  tabs,
+  activeTabId,
+  oscTitles,
+  activeHidden,
+  onActivate,
+  onClose
+}: TerminalTabsMenuProps): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const anchorRef = useRef<HTMLButtonElement | null>(null)
+  const close = useCallback(() => setOpen(false), [])
+
+  return (
+    <>
+      <button
+        ref={anchorRef}
+        type="button"
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={() => setOpen((value) => !value)}
+        title="全部标签"
+        aria-label="全部标签"
+        className={`h-7 px-1 rounded-md cursor-default flex items-center gap-0.5 transition-colors shrink-0 ${
+          open || activeHidden
+            ? 'text-zinc-100 bg-white/15'
+            : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/10'
+        }`}
+      >
+        <AppIcon name="keyboard_arrow_down" size={15} />
+        <span className="px-1 min-w-[16px] h-[15px] rounded-full text-tiny leading-[15px] text-center font-semibold bg-white/10">
+          {tabs.length}
+        </span>
+      </button>
+      {open && (
+        <WorkspaceDropdownMenu anchorRef={anchorRef} onClose={close} menuWidth={250} ariaLabel="全部标签">
+          <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
+            {tabs.map((tab) => {
+              const isActive = tab.id === activeTabId
+              const title = resolveTabTitle(tab, oscTitles[tab.id])
+              const agentLabel =
+                tab.label && AGENT_LAUNCHERS.some((launcher) => launcher.label === tab.label) ? tab.label : null
+              const typeText = agentLabel ? `${agentLabel} · ${shellLabel(tab.shell)}` : shellLabel(tab.shell)
+              return (
+                <div
+                  key={tab.id}
+                  onClick={() => {
+                    close()
+                    onActivate(tab.id)
+                  }}
+                  className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-label transition-colors ${
+                    isActive
+                      ? 'bg-primary/10 text-primary font-medium'
+                      : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <AppIcon
+                    name={agentLabel ? 'smart_toy' : 'terminal'}
+                    size={15}
+                    className={`shrink-0 ${isActive ? 'text-primary' : 'text-text-secondary'}`}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="truncate">{title}</div>
+                    <div className="text-caption text-text-secondary truncate">{typeText}</div>
+                  </div>
+                  {(tabs.length > 1 || true) && (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onClose(tab.id)
+                      }}
+                      className="w-5 h-5 rounded-md flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/15 text-text-secondary"
+                      aria-label="关闭标签"
+                    >
+                      <AppIcon name="close" size={12} />
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </WorkspaceDropdownMenu>
+      )}
+    </>
+  )
+}
+
+function FreeTerminalPaneContentInner({
+  pane,
+  canClose,
+  onDragPointerDown,
+  onHeaderDoubleClick
+}: FreeTerminalPaneContentProps): JSX.Element {
+  const updateTerminalPane = useFreeWorkbenchStore((s) => s.updateTerminalPane)
+  const setConfirmRequest = useFreeWorkbenchStore((s) => s.setConfirmRequest)
+  const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
+  const isMaximized = useFreeWorkbenchStore((s) => s.maximizedPaneId === pane.id)
+  const { tabs, activeTabId } = normalizeTabs(pane)
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0]
+  // 标签启动命令内存表：Agent 新标签创建时写入，标签关闭时删除。
+  // 不持久化——重启后标签恢复为同位置的普通 shell，不偷偷自动执行命令。
+  const bootCommandsRef = useRef(new Map<string, string>())
+  // 各标签的运行时标题（OSC 0/2 上报，内存态不持久化）：
+  // cmd 的 title 命令、$Host.UI.RawUI.WindowTitle、支持标题上报的 TUI 都会触发。
+  const [oscTitles, setOscTitles] = useState<Record<string, string>>({})
+  const handleOscTitle = useCallback((tabId: string, title: string | null): void => {
+    setOscTitles((prev) => {
+      if (title) {
+        if (prev[tabId] === title) return prev
+        return { ...prev, [tabId]: title }
+      }
+      if (!(tabId in prev)) return prev
+      const next = { ...prev }
+      delete next[tabId]
+      return next
+    })
+  }, [])
+
+  const newTab = useCallback(
+    (config: { shell?: TerminalShellId | null; cwd?: string | null; bootCommand?: string; label?: string }): void => {
+      const tab: FreeTerminalTab = {
+        id: nextFreeId('term-tab'),
+        shell: config.shell ?? null,
+        cwd: config.cwd ?? null,
+        ...(config.label ? { label: config.label } : {})
+      }
+      if (config.bootCommand) bootCommandsRef.current.set(tab.id, config.bootCommand)
+      updateTerminalPane(pane.id, { tabs: [...tabs, tab], activeTabId: tab.id })
+    },
+    [updateTerminalPane, pane.id, tabs]
+  )
+
+  const closeTab = useCallback(
+    (tabId: string): void => {
+      // 最后一个标签关闭即整个会话结束——与 Windows Terminal 同语义，关闭面板
+      if (tabs.length <= 1) {
+        if (canClose) void useFreeWorkbenchStore.getState().closePane(pane.id)
+        return
+      }
+      const index = tabs.findIndex((tab) => tab.id === tabId)
+      if (index < 0) return
+      const nextTabs = tabs.filter((tab) => tab.id !== tabId)
+      const nextActive =
+        activeTabId === tabId ? nextTabs[Math.min(index, nextTabs.length - 1)].id : activeTabId
+      bootCommandsRef.current.delete(tabId)
+      setOscTitles((prev) => {
+        if (!(tabId in prev)) return prev
+        const next = { ...prev }
+        delete next[tabId]
+        return next
+      })
+      // 标签组件卸载即 kill PTY——无需手动操作会话
+      updateTerminalPane(pane.id, { tabs: nextTabs, activeTabId: nextActive })
+    },
+    [tabs, activeTabId, updateTerminalPane, pane.id, canClose]
+  )
+
+  const activateTab = useCallback(
+    (tabId: string): void => {
+      if (tabId === activeTabId) return
+      updateTerminalPane(pane.id, { activeTabId: tabId })
+    },
+    [activeTabId, updateTerminalPane, pane.id]
+  )
+
+  // ── 标签溢出管理（参照文件面板标签栏）：收缩滚动 + 边缘淡出 + 全部标签下拉 ──
+  const scrollerRef = useRef<HTMLDivElement | null>(null)
+  const [scrollEdge, setScrollEdge] = useState<{ canLeft: boolean; canRight: boolean; activeHidden: boolean }>({
+    canLeft: false,
+    canRight: false,
+    activeHidden: false
+  })
+
+  const updateScrollState = useCallback((): void => {
+    const el = scrollerRef.current
+    if (!el) return
+    const hasOverflow = el.scrollWidth > el.clientWidth + 2
+    const canLeft = hasOverflow && el.scrollLeft > 4
+    const canRight = hasOverflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+    let activeHidden = false
+    if (hasOverflow) {
+      const activeEl = el.querySelector<HTMLElement>('[data-term-tab-active="true"]')
+      if (activeEl) {
+        const scrollerRect = el.getBoundingClientRect()
+        const tabRect = activeEl.getBoundingClientRect()
+        activeHidden = tabRect.right < scrollerRect.left + 8 || tabRect.left > scrollerRect.right - 8
+      }
+    }
+    setScrollEdge((prev) =>
+      prev.canLeft === canLeft && prev.canRight === canRight && prev.activeHidden === activeHidden
+        ? prev
+        : { canLeft, canRight, activeHidden }
+    )
+  }, [])
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(updateScrollState)
+    return () => cancelAnimationFrame(raf)
+  }, [tabs, activeTabId, updateScrollState, oscTitles])
+
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => updateScrollState())
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [updateScrollState])
+
+  // 激活标签变化时自动滚入可见区；滚轮纵滑映射为横向滚动
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      const el = scrollerRef.current
+      if (!el) return
+      el.querySelector<HTMLElement>('[data-term-tab-active="true"]')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+      setTimeout(updateScrollState, 180)
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [activeTabId, updateScrollState])
+
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    const handleWheel = (event: WheelEvent): void => {
+      if (el.scrollWidth <= el.clientWidth + 1) return
+      event.preventDefault()
+      el.scrollLeft += Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX
+      updateScrollState()
+    }
+    el.addEventListener('wheel', handleWheel, { passive: false })
+    return () => el.removeEventListener('wheel', handleWheel)
+  }, [updateScrollState])
+
+  const scrollMaskClass =
+    scrollEdge.canLeft && scrollEdge.canRight
+      ? 'tab-fade-both'
+      : scrollEdge.canLeft
+        ? 'tab-fade-left'
+        : scrollEdge.canRight
+          ? 'tab-fade-right'
+          : ''
+
+  // Ctrl+T 新建同配置标签 / Ctrl+W 关闭当前标签（Windows Terminal 惯例）：
+  // 挂 window 级监听，仅在焦点位于本面板的 xterm textarea 时生效
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!event.ctrlKey || event.shiftKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (!(target instanceof Element) || !target.classList?.contains('xterm-helper-textarea')) return
+      const paneRoot = target.closest('[data-free-pane]')
+      if (!paneRoot || paneRoot.getAttribute('data-free-pane') !== pane.id) return
+      if (event.key === 't' || event.key === 'T') {
+        event.preventDefault()
+        newTab({ shell: activeTab.shell, cwd: activeTab.cwd })
+      } else if (event.key === 'w' || event.key === 'W') {
+        event.preventDefault()
+        closeTab(activeTabId)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [pane.id, newTab, closeTab, activeTab, activeTabId])
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col">
+      {/* 标签条即顶栏（Windows Terminal 风格）：常显暗色条，承载拖拽把手、
+          右键菜单、双击最大化。选中标签与终端区域同色、顶角圆角、直抵条底，
+          与下方终端融为一体；标签溢出时横向收缩滚动 + 边缘淡出，
+          「全部标签」下拉提供完整列表管理。 */}
+      <div
+        data-pane-menu
+        onPointerDown={onDragPointerDown}
+        onDoubleClick={(event) => {
+          const target = event.target as HTMLElement
+          if (target.closest('button, input, textarea, [data-no-pane-drag]')) return
+          onHeaderDoubleClick?.()
+        }}
+        className="h-9 pl-1.5 pr-1 bg-[#24262b] flex items-stretch gap-1 shrink-0 cursor-grab active:cursor-grabbing select-none"
+      >
+        {/* 标签滚动区：flex: 0 1 auto 让溢出时自然收缩，未溢出时右侧留白仍属拖拽把手 */}
+        <div
+          ref={scrollerRef}
+          onScroll={updateScrollState}
+          onPointerDown={(event) => event.stopPropagation()}
+          className={`min-w-0 flex items-end gap-0.5 overflow-x-auto no-scrollbar ${scrollMaskClass}`}
+          style={{ flex: '0 1 auto' }}
+        >
+          {tabs.map((tab) => {
+            const isActive = tab.id === activeTabId
+            const oscTitle = oscTitles[tab.id]
+            const title = resolveTabTitle(tab, oscTitle)
+            const agentLabel = tab.label && AGENT_LAUNCHERS.some((launcher) => launcher.label === tab.label) ? tab.label : null
+            const typeText = agentLabel ? `${agentLabel} · ${shellLabel(tab.shell)}` : shellLabel(tab.shell)
+            // 生效启动位置：显式工作区 > spawn 同款回退（布局内首选工作区）
+            const effectiveCwd = tab.cwd ?? findPreferredVaultPath(useFreeWorkbenchStore.getState().panes)
+            const tooltip = effectiveCwd ? `${typeText}\n${effectiveCwd}` : typeText
+            return (
+              <div
+                key={tab.id}
+                data-term-tab-active={isActive ? 'true' : undefined}
+                className={`group flex items-center gap-1.5 h-7 pl-2 pr-1 text-caption cursor-default shrink-0 max-w-[150px] ${
+                  isActive
+                    ? 'bg-[#101418] text-zinc-100 rounded-t-md'
+                    : 'text-zinc-400 rounded-md hover:bg-white/[0.07] hover:text-zinc-200'
+                }`}
+                onClick={() => activateTab(tab.id)}
+                onAuxClick={(event) => {
+                  if (event.button !== 1) return
+                  event.preventDefault()
+                  closeTab(tab.id)
+                }}
+                title={tooltip}
+              >
+                {agentLabel && (
+                  <AppIcon
+                    name="smart_toy"
+                    size={13}
+                    className={`shrink-0 ${isActive ? 'text-zinc-300' : 'text-zinc-500 group-hover:text-zinc-400'}`}
+                  />
+                )}
+                <span className="truncate">{title}</span>
+                {(tabs.length > 1 || canClose) && (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      closeTab(tab.id)
+                    }}
+                    className={`w-4 h-4 rounded flex items-center justify-center shrink-0 transition-colors hover:bg-white/15 hover:text-zinc-100 ${
+                      isActive ? 'text-zinc-400' : 'text-zinc-500 opacity-0 group-hover:opacity-100'
+                    }`}
+                    aria-label="关闭标签"
+                  >
+                    <AppIcon name="close" size={11} />
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        {/* 未溢出时的拖拽留白：弹性占位，溢出时自动缩至 0 */}
+        <div className="flex-1 min-w-0" />
+        <div className="flex items-center gap-0.5 shrink-0" data-no-pane-drag>
+          <TerminalLaunchMenu onNewTab={newTab} currentCwd={activeTab.cwd} />
+          {tabs.length > 1 && (
+            <TerminalTabsMenu
+              tabs={tabs}
+              activeTabId={activeTabId}
+              oscTitles={oscTitles}
+              activeHidden={scrollEdge.activeHidden}
+              onActivate={activateTab}
+              onClose={closeTab}
+            />
+          )}
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => toggleMaximize(pane.id)}
+            title={isMaximized ? '还原' : '最大化'}
+            aria-label={isMaximized ? '还原' : '最大化'}
+            className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/10 transition-colors shrink-0"
+          >
+            <AppIcon name={isMaximized ? 'compress' : 'center_focus_strong'} size={15} />
+          </button>
+          {canClose && (
+            <button
+              type="button"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => setConfirmRequest({ kind: 'closePane', id: pane.id })}
+              title="关闭"
+              aria-label="关闭"
+              className="w-7 h-7 rounded-md cursor-default flex items-center justify-center text-zinc-400 hover:text-white hover:bg-rose-600 transition-colors shrink-0"
+            >
+              <AppIcon name="close" size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="flex-1 min-h-0 relative">
+        {tabs.map((tab) => (
+          <TerminalTabSession
+            key={tab.id}
+            paneId={pane.id}
+            tab={tab}
+            bootCommand={bootCommandsRef.current.get(tab.id) ?? null}
+            visible={tab.id === activeTabId}
+            onOscTitle={handleOscTitle}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+const FreeTerminalPaneContent = memo(FreeTerminalPaneContentInner)
+export default FreeTerminalPaneContent

@@ -171,6 +171,16 @@ export class TerminalService {
       if (typeof value !== 'string') continue
       base[key] = value
     }
+    // 渲染层固定是 xterm：TERM 语义必须与真实渲染能力一致。
+    // 宿主环境（开发终端/启动器）常带 TERM=dumb 或不带 TERM，直通会让
+    // Codex 等 TUI 判定为非交互终端而降级/拒绝运行。未显式注入时强制纠正；
+    // 显式注入（options.env.TERM）优先，合并逻辑天然覆盖。
+    if (!base.TERM || base.TERM === 'dumb') {
+      base.TERM = 'xterm-256color'
+    }
+    if (!base.COLORTERM) {
+      base.COLORTERM = 'truecolor'
+    }
     if (!extraEnv) return base
     if (process.platform === 'win32') {
       for (const injectedKey of Object.keys(extraEnv)) {
@@ -339,6 +349,40 @@ export class TerminalService {
     const all = [...this.sessions.values()].map((s) => ({ ...s.info }))
     if (ownerWebContentsId === undefined) return all
     return all.filter((info) => info.ownerWebContentsId === ownerWebContentsId)
+  }
+
+  /**
+   * 命令可用性探测：按主进程 PATH 解析候选命令（与 PTY 子进程继承同一环境）。
+   * 仅返回存在性，不返回路径——面板只需要"能否启动"这一个比特。
+   * 全部探测并行执行，单次 ~100ms（where.exe 启动成本），结果不做缓存：
+   * 面板打开菜单时才调用，频率天然受限；缓存反而引入 PATH 变更后的陈旧窗口。
+   */
+  async detectCommands(names: string[]): Promise<Record<string, boolean>> {
+    const unique = [...new Set(names.filter((n) => typeof n === 'string' && /^[a-zA-Z0-9._-]+$/.test(n)))]
+    if (process.platform !== 'win32') {
+      const entries = await Promise.all(
+        unique.map(async (name) => {
+          const found = await new Promise<boolean>((resolve) => {
+            execFile('/bin/sh', ['-c', `command -v ${name}`], { timeout: 3000 }, (err) => resolve(!err))
+          })
+          return [name, found] as const
+        })
+      )
+      return Object.fromEntries(entries)
+    }
+    const entries = await Promise.all(
+      unique.map(async (name) => {
+        const found = await new Promise<boolean>((resolve) => {
+          // where.exe 按 PATHEXT 匹配可执行扩展名（.exe/.cmd/.ps1 等），
+          // 与 shell 的命令解析语义一致
+          execFile('where.exe', [name], { timeout: 3000 }, (err, stdout) => {
+            resolve(!err && stdout.trim().length > 0)
+          })
+        })
+        return [name, found] as const
+      })
+    )
+    return Object.fromEntries(entries)
   }
 
   disposeOwnedBy(ownerWebContentsId: number): void {

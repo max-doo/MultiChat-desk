@@ -21,6 +21,7 @@ import {
   type FreePaneType,
   type FreeWebPaneState,
   type FreeMindmapPaneState,
+  type FreeTerminalPaneState,
   type FreeWebTab
 } from '../../../shared/types/freeWorkbench'
 import {
@@ -152,6 +153,10 @@ interface FreeWorkbenchStoreState {
     paneId: string,
     patch: Partial<Omit<FreeMindmapPaneState, 'id' | 'type'>>
   ) => void
+  updateTerminalPane: (
+    paneId: string,
+    patch: Partial<Omit<FreeTerminalPaneState, 'id' | 'type'>>
+  ) => void
 
   // ── web 面板多标签操作（web 面板领地最小新增；通用面板操作见上方） ──
   webAddTab: (paneId: string, url?: string) => void
@@ -266,8 +271,18 @@ function createMindmapPane(id: string, vaultPath: string | null): FreeMindmapPan
   }
 }
 
+function createTerminalPane(id: string): FreeTerminalPaneState {
+  const tabId = nextFreeId('term-tab')
+  return {
+    id,
+    type: 'terminal',
+    tabs: [{ id: tabId, shell: null, cwd: null }],
+    activeTabId: tabId
+  }
+}
+
 /** 新建 Agent 面板时继承当前布局已打开文件面板的工作区（无则回退 null，由 Phase 2 落定默认空间） */
-function findPreferredVaultPath(panes: Record<string, FreePaneState>): string | null {
+export function findPreferredVaultPath(panes: Record<string, FreePaneState>): string | null {
   for (const pane of Object.values(panes)) {
     if (pane.type === 'file' && pane.vaultPath) return pane.vaultPath
   }
@@ -284,6 +299,7 @@ export function createPaneOfType(
   if (type === 'agent') return createAgentPane(id, findPreferredVaultPath(panes))
   if (type === 'file') return createFilePane(id)
   if (type === 'mindmap') return createMindmapPane(id, findPreferredVaultPath(panes))
+  if (type === 'terminal') return createTerminalPane(id)
   return createWebPane(id)
 }
 
@@ -909,6 +925,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
         pane = { ...createAgentPane(paneId, findPreferredVaultPath(state.panes)) }
       } else if (type === 'file') pane = { ...createFilePane(paneId) }
       else if (type === 'mindmap') pane = { ...createMindmapPane(paneId, findPreferredVaultPath(state.panes)) }
+      else if (type === 'terminal') pane = { ...createTerminalPane(paneId) }
       else pane = { ...createWebPane(paneId) }
       commit({ panes: { ...state.panes, [paneId]: pane } })
     },
@@ -932,6 +949,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
         pane = { ...createAgentPane(paneId, findPreferredVaultPath(fresh.panes)) }
       } else if (type === 'file') pane = { ...createFilePane(paneId) }
       else if (type === 'mindmap') pane = { ...createMindmapPane(paneId, findPreferredVaultPath(fresh.panes)) }
+      else if (type === 'terminal') pane = { ...createTerminalPane(paneId) }
       else pane = { ...createWebPane(paneId) }
       // 运行时引用随内容置换一并复位：最大化态不跨类型继承（最大化的是旧内容），
       // 焦点保留以便新面板立即接管键盘路由；统一发送排除清单按 paneId 记账——
@@ -1028,6 +1046,13 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       const state = get()
       const pane = state.panes[paneId]
       if (!pane || pane.type !== 'mindmap' || Object.keys(patch).length === 0) return
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, ...patch } } })
+    },
+
+    updateTerminalPane: (paneId, patch) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'terminal' || Object.keys(patch).length === 0) return
       commit({ panes: { ...state.panes, [paneId]: { ...pane, ...patch } } })
     },
 

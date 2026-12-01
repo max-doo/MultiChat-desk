@@ -67,6 +67,12 @@ export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
     icon: 'diagram_flow_horizontal',
     iconClass: 'bg-teal-50 text-teal-600',
     badgeClass: 'bg-teal-50 text-teal-700'
+  },
+  terminal: {
+    label: '终端',
+    icon: 'terminal',
+    iconClass: 'bg-zinc-200/80 text-zinc-700',
+    badgeClass: 'bg-zinc-200/80 text-zinc-800'
   }
 }
 
@@ -80,5 +86,6 @@ export function getFreePaneTitle(pane: FreePaneState): string {
   if (pane.type === 'agent') return '本地 Agent'
   if (pane.type === 'file') return '文件工作区'
   if (pane.type === 'mindmap') return '思维导图'
+  if (pane.type === 'terminal') return '终端'
   return '网页面板'
 }
