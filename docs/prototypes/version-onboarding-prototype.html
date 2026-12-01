@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<!-- Created: 2026-12-01 14:58 (+08:00) -->
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MultiDeck 新版本引导弹窗原型（等高极简版）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            primary: '#3b82f6',
+            app: '#fcfdff',
+            'text-primary': '#1f2937',
+            'text-secondary': '#6b7280'
+          },
+          fontSize: {
+            caption: ['11px', { lineHeight: '16px' }],
+            label: ['12px', { lineHeight: '16px' }],
+            body: ['14px', { lineHeight: '21px' }],
+            title: ['19px', { lineHeight: '28px' }]
+          },
+          fontFamily: {
+            sans: ['"Google Sans Flex"', '"Google Sans"', '"Noto Sans SC"', '"Microsoft YaHei"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'Menlo', 'Consolas', 'monospace']
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --app-bg: radial-gradient(ellipse at bottom, #FFFEF5 0%, #FFF2F5 30%, #F5F9FF 65%, #EBF4FF 100%);
+    }
+
+    body {
+      font-family: "Google Sans Flex", "Google Sans", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+      background: var(--app-bg);
+      color: #1f2937;
+    }
+
+    .dark body {
+      background: radial-gradient(ellipse at top, #182132 0%, #0f172a 55%, #090d16 100%);
+      color: #f3f4f6;
+    }
+
+    .liquid-glass-modal {
+      background:
+        radial-gradient(125% 70% at 22% 0%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 255, 0.90) 100%);
+      backdrop-filter: blur(8px) saturate(145%);
+      -webkit-backdrop-filter: blur(8px) saturate(145%);
+      border: 1px solid rgba(255, 255, 255, 0.86);
+      box-shadow:
+        inset 0 1.5px 0 0 rgba(255, 255, 255, 0.98),
+        0 0 0 1px rgba(15, 23, 42, 0.07),
+        0 22px 48px -12px rgba(15, 23, 42, 0.18);
+    }
+
+    .dark .liquid-glass-modal {
+      background:
+        radial-gradient(125% 70% at 22% 0%, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 58%),
+        linear-gradient(160deg, rgba(32, 39, 51, 0.92) 0%, rgba(22, 27, 37, 0.90) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow:
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
+        0 0 0 1px rgba(0, 0, 0, 0.45),
+        0 24px 52px -12px rgba(0, 0, 0, 0.64);
+    }
+
+    .hero-stage {
+      background:
+        radial-gradient(80% 90% at 20% 15%, rgba(59, 130, 246, 0.08) 0%, rgba(59, 130, 246, 0) 65%),
+        radial-gradient(75% 85% at 85% 85%, rgba(20, 184, 166, 0.06) 0%, rgba(20, 184, 166, 0) 65%),
+        rgba(241, 245, 249, 0.65);
+      border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+    }
+
+    .dark .hero-stage {
+      background:
+        radial-gradient(80% 90% at 20% 15%, rgba(59, 130, 246, 0.14) 0%, rgba(59, 130, 246, 0) 65%),
+        radial-gradient(75% 85% at 85% 85%, rgba(20, 184, 166, 0.10) 0%, rgba(20, 184, 166, 0) 65%),
+        rgba(15, 23, 42, 0.48);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    /* ============================================================
+       P1: 自由组合模式 SVG 动画（viewBox 520x280，7.2s 循环）
+       ============================================================ */
+    @keyframes free-layout-left {
+      0%, 16% { width: 224px; height: 194px; }
+      26%, 90% { width: 224px; height: 92px; }
+      100% { width: 224px; height: 194px; }
+    }
+    @keyframes free-layout-right {
+      0%, 16% { width: 224px; height: 194px; }
+      26%, 90% { width: 224px; height: 92px; }
+      100% { width: 224px; height: 194px; }
+    }
+    @keyframes free-bottom-panes {
+      0%, 18% { opacity: 0; transform: translateY(8px) scale(0.96); }
+      28%, 88% { opacity: 1; transform: translateY(0) scale(1); }
+      98%, 100% { opacity: 0; transform: translateY(4px) scale(0.98); }
+    }
+    @keyframes free-pill-split {
+      0%, 16% { opacity: 0.4; }
+      26%, 88% { opacity: 1; }
+      100% { opacity: 0.4; }
+    }
+    @keyframes free-bar-glow {
+      0%, 32% { stroke: #cbd5e1; stroke-width: 1; }
+      38%, 52% { stroke: #3b82f6; stroke-width: 1.8; }
+      60%, 100% { stroke: #cbd5e1; stroke-width: 1; }
+    }
+    @keyframes free-send-beam {
+      0%, 35% { opacity: 0; stroke-dashoffset: 150; }
+      42% { opacity: 1; stroke-dashoffset: 0; }
+      54% { opacity: 0; stroke-dashoffset: -60; }
+      100% { opacity: 0; stroke-dashoffset: -60; }
+    }
+    @keyframes free-ai-reply {
+      0%, 40% { opacity: 0; transform: scaleX(0.35); }
+      48%, 86% { opacity: 1; transform: scaleX(1); }
+      96%, 100% { opacity: 0; transform: scaleX(0.35); }
+    }
+    @keyframes free-clip-highlight {
+      0%, 56% { opacity: 0; }
+      62%, 82% { opacity: 1; }
+      90%, 100% { opacity: 0; }
+    }
+    @keyframes free-clip-arc {
+      0%, 60% { opacity: 0; stroke-dashoffset: 180; }
+      68% { opacity: 1; stroke-dashoffset: 0; }
+      82% { opacity: 0.75; stroke-dashoffset: 0; }
+      90%, 100% { opacity: 0; stroke-dashoffset: 0; }
+    }
+    @keyframes free-clip-dot {
+      0%, 60% { opacity: 0; offset-distance: 0%; }
+      63% { opacity: 1; }
+      74% { opacity: 1; offset-distance: 100%; }
+      79%, 100% { opacity: 0; offset-distance: 100%; }
+    }
+
+    .anim-free .free-pane-tl { animation: free-layout-left 7.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .anim-free .free-pane-tr { animation: free-layout-right 7.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .anim-free .free-bottom-row {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: free-bottom-panes 7.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+    .anim-free .free-pill-quad { animation: free-pill-split 7.2s ease-in-out infinite; }
+    .anim-free .free-unified-rect { animation: free-bar-glow 7.2s ease-in-out infinite; }
+    .anim-free .free-beam {
+      stroke-dasharray: 150;
+      animation: free-send-beam 7.2s ease-out infinite;
+    }
+    .anim-free .free-reply-line {
+      transform-box: fill-box;
+      transform-origin: left center;
+      animation: free-ai-reply 7.2s ease-out infinite;
+    }
+    .anim-free .free-clip-box { animation: free-clip-highlight 7.2s ease-in-out infinite; }
+    .anim-free .free-clip-path {
+      stroke-dasharray: 180;
+      animation: free-clip-arc 7.2s ease-out infinite;
+    }
+    .anim-free .free-clip-pulse {
+      offset-path: path("M 340 192 C 316 156, 286 128, 236 108");
+      animation: free-clip-dot 7.2s ease-in-out infinite;
+    }
+
+    /* ============================================================
+       P2: 文档工作台 SVG 动画（viewBox 520x280，7.2s 循环）
+       ============================================================ */
+    @keyframes wb-file-active {
+      0%, 10% { fill-opacity: 0.25; }
+      18%, 88% { fill-opacity: 1; }
+      96%, 100% { fill-opacity: 0.25; }
+    }
+    @keyframes wb-doc-lines {
+      0%, 12% { opacity: 0.35; transform: translateY(4px); }
+      22%, 88% { opacity: 1; transform: translateY(0); }
+      96%, 100% { opacity: 0.35; transform: translateY(4px); }
+    }
+    @keyframes wb-selection {
+      0%, 24% { opacity: 0; transform: scaleX(0.2); }
+      32%, 78% { opacity: 1; transform: scaleX(1); }
+      88%, 100% { opacity: 0; transform: scaleX(1); }
+    }
+    @keyframes wb-ask-arc {
+      0%, 30% { opacity: 0; stroke-dashoffset: 160; }
+      40% { opacity: 1; stroke-dashoffset: 0; }
+      56% { opacity: 0.85; stroke-dashoffset: 0; }
+      66%, 100% { opacity: 0; stroke-dashoffset: 0; }
+    }
+    @keyframes wb-ask-dot {
+      0%, 30% { opacity: 0; offset-distance: 0%; }
+      33% { opacity: 1; }
+      45% { opacity: 1; offset-distance: 100%; }
+      50%, 100% { opacity: 0; offset-distance: 100%; }
+    }
+    @keyframes wb-ai-bubble {
+      0%, 40% { opacity: 0; transform: translateY(6px); }
+      48%, 88% { opacity: 1; transform: translateY(0); }
+      96%, 100% { opacity: 0; transform: translateY(4px); }
+    }
+    @keyframes wb-diff-block {
+      0%, 56% { opacity: 0; transform: translateX(10px) scale(0.97); }
+      65%, 88% { opacity: 1; transform: translateX(0) scale(1); }
+      96%, 100% { opacity: 0; transform: translateX(6px) scale(0.98); }
+    }
+    @keyframes wb-accept-badge {
+      0%, 70% { opacity: 0; transform: scale(0.7); }
+      76%, 88% { opacity: 1; transform: scale(1); }
+      96%, 100% { opacity: 0; transform: scale(0.8); }
+    }
+
+    .anim-wb .wb-active-item { animation: wb-file-active 7.2s ease-in-out infinite; }
+    .anim-wb .wb-doc-body { animation: wb-doc-lines 7.2s ease-out infinite; }
+    .anim-wb .wb-sel-bar {
+      transform-box: fill-box;
+      transform-origin: left center;
+      animation: wb-selection 7.2s ease-out infinite;
+    }
+    .anim-wb .wb-ask-line {
+      stroke-dasharray: 160;
+      animation: wb-ask-arc 7.2s ease-out infinite;
+    }
+    .anim-wb .wb-ask-pulse {
+      offset-path: path("M 284 98 C 318 76, 342 66, 376 68");
+      animation: wb-ask-dot 7.2s ease-in-out infinite;
+    }
+    .anim-wb .wb-ai-card { animation: wb-ai-bubble 7.2s ease-out infinite; }
+    .anim-wb .wb-diff-card {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: wb-diff-block 7.2s ease-out infinite;
+    }
+    .anim-wb .wb-accept-pill {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: wb-accept-badge 7.2s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+    }
+
+    /* ============================================================
+       P3: multideck CLI Skill 动画（viewBox 520x228，6s 循环）
+       ============================================================ */
+    @keyframes cli-packet-out {
+      0%, 10% { opacity: 0; offset-distance: 0%; }
+      16% { opacity: 1; }
+      44% { opacity: 1; offset-distance: 100%; }
+      50%, 100% { opacity: 0; offset-distance: 100%; }
+    }
+    @keyframes cli-packet-back {
+      0%, 52% { opacity: 0; offset-distance: 0%; }
+      58% { opacity: 1; }
+      84% { opacity: 1; offset-distance: 100%; }
+      90%, 100% { opacity: 0; offset-distance: 100%; }
+    }
+    @keyframes cli-desk-glow {
+      0%, 38% { stroke: #cbd5e1; }
+      46%, 68% { stroke: #3b82f6; }
+      78%, 100% { stroke: #cbd5e1; }
+    }
+    @keyframes cli-cursor-blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+
+    .anim-cli .cli-dot-out {
+      offset-path: path("M 206 102 L 314 102");
+      animation: cli-packet-out 6s ease-in-out infinite;
+    }
+    .anim-cli .cli-dot-back {
+      offset-path: path("M 314 126 L 206 126");
+      animation: cli-packet-back 6s ease-in-out infinite;
+    }
+    .anim-cli .cli-desk-frame { animation: cli-desk-glow 6s ease-in-out infinite; }
+    .anim-cli .cli-cursor { animation: cli-cursor-blink 1s step-end infinite; }
+
+    /* SVG adaptive colors */
+    .svg-card-bg { fill: #ffffff; stroke: #e2e8f0; }
+    .dark .svg-card-bg { fill: #1e293b; stroke: #334155; }
+    .svg-ink { fill: #1f2937; }
+    .dark .svg-ink { fill: #f1f5f9; }
+    .svg-muted { fill: #94a3b8; }
+    .dark .svg-muted { fill: #64748b; }
+    .svg-line { fill: #cbd5e1; }
+    .dark .svg-line { fill: #475569; }
+    .svg-ai-bg { fill: #eff6ff; stroke: #93c5fd; }
+    .dark .svg-ai-bg { fill: rgba(59, 130, 246, 0.16); stroke: rgba(96, 165, 250, 0.55); }
+    .svg-doc-bg { fill: #ffffff; stroke: #cbd5e1; }
+    .dark .svg-doc-bg { fill: #1e293b; stroke: #475569; }
+    .svg-teal-bg { fill: #f0fdfa; stroke: #5eead4; }
+    .dark .svg-teal-bg { fill: rgba(20, 184, 166, 0.14); stroke: rgba(45, 212, 191, 0.45); }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased transition-colors duration-200">
+
+  <!-- 极简外部调试条（仅原型预览用） -->
+  <div class="px-5 py-2 flex items-center justify-between text-label text-text-secondary dark:text-slate-400">
+    <span>原型预览 · <strong class="text-text-primary dark:text-slate-200 font-medium">520px 等高极简引导弹窗</strong>（可点底部圆点或键盘 ← → 切换）</span>
+    <div class="flex items-center gap-2">
+      <button onclick="togglePathSim()" id="btnPathSim" class="px-2.5 py-1 rounded-md bg-white/70 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 hover:text-primary transition-colors">
+        P3 状态：PATH 已就绪
+      </button>
+      <button onclick="toggleTheme()" id="btnTheme" class="px-2.5 py-1 rounded-md bg-white/70 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 hover:text-primary transition-colors">
+        深色模式
+      </button>
+      <button onclick="reopenModal()" id="btnReopen" class="hidden px-2.5 py-1 rounded-md bg-primary text-white">
+        重新打开
+      </button>
+    </div>
+  </div>
+
+  <!-- 模拟应用主窗口底图 -->
+  <div class="relative flex-1 flex flex-col overflow-hidden">
+    <div class="h-10 px-4 flex items-center justify-between border-b border-slate-200/50 dark:border-white/5 opacity-60 select-none pointer-events-none">
+      <div class="flex items-center gap-1 bg-slate-200/60 dark:bg-slate-800/70 p-0.5 rounded-lg text-label">
+        <span class="px-2.5 py-0.5 rounded-md bg-white dark:bg-slate-700 text-primary font-medium shadow-sm">自由组合</span>
+        <span class="px-2.5 py-0.5 text-text-secondary dark:text-slate-400">文档工作台</span>
+        <span class="px-2.5 py-0.5 text-text-secondary dark:text-slate-400">任务分配</span>
+        <span class="px-2.5 py-0.5 text-text-secondary dark:text-slate-400">辩论</span>
+      </div>
+    </div>
+
+    <div class="flex-1 p-5 grid grid-cols-2 gap-3 opacity-30 select-none pointer-events-none">
+      <div class="rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/50 dark:bg-slate-900/40"></div>
+      <div class="rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/50 dark:bg-slate-900/40"></div>
+    </div>
+
+    <!-- 轻量遮罩 -->
+    <div id="modalBackdrop" class="absolute inset-0 z-40 bg-black/25 flex items-center justify-center p-4">
+      <!-- 弹窗本体：max-w-lg (520px)，三页使用等高 Grid 叠放锁定高度，杜绝翻页高度跳动 -->
+      <div
+        role="dialog"
+        aria-modal="true"
+        class="liquid-glass-modal rounded-2xl w-full max-w-[520px] overflow-hidden flex flex-col relative"
+      >
+        <!-- 悬浮右上角关闭按钮 -->
+        <button
+          type="button"
+          onclick="closeModal()"
+          class="absolute top-3 right-3 z-20 h-7 w-7 flex items-center justify-center rounded-full text-text-secondary/80 hover:text-text-primary hover:bg-black/5 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10 transition-colors"
+          aria-label="关闭"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+
+        <!-- 等高叠放容器：前两页 SVG 加高至 280px（匹配第 3 页按钮行高度），且 Grid 叠放保证像素级零跳变 -->
+        <div class="grid">
+
+          <!-- ======================== SLIDE 1: 自由组合模式 ======================== -->
+          <div id="slide-0" class="slide-panel col-start-1 row-start-1 flex flex-col transition-opacity duration-200">
+            <div class="hero-stage w-full flex-1 flex items-center anim-free">
+              <svg viewBox="0 0 520 280" class="w-full h-auto block select-none" aria-label="自由组合模式动画">
+                <!-- 顶部极简胶囊 -->
+                <g transform="translate(194, 16)">
+                  <rect x="0" y="0" width="132" height="18" rx="9" class="svg-card-bg" stroke-width="1" />
+                  <rect x="9" y="5" width="5" height="8" rx="1" fill="#3b82f6" fill-opacity="0.75" />
+                  <rect x="15.5" y="5" width="5" height="8" rx="1" fill="#3b82f6" fill-opacity="0.4" />
+                  <line x1="9" y1="9" x2="20.5" y2="9" stroke="#ffffff" stroke-width="1.2" class="free-pill-quad" />
+                  <text x="29" y="12" font-size="8.5" class="svg-ink" font-weight="600">自由布局</text>
+                  <text x="115" y="12.5" font-size="11" fill="#3b82f6" font-weight="700">+</text>
+                </g>
+
+                <!-- 上排双 AI -->
+                <g transform="translate(30, 44)">
+                  <rect x="0" y="0" width="224" height="92" rx="8" class="svg-ai-bg free-pane-tl" stroke-width="1.2" />
+                  <circle cx="14" cy="14" r="4.5" fill="#3b82f6" />
+                  <text x="24" y="17" font-size="9.5" fill="#1d4ed8" font-weight="600">Gemini</text>
+                  <rect x="13" y="30" width="124" height="6" rx="3" fill="#93c5fd" fill-opacity="0.55" />
+                  <rect x="13" y="43" width="178" height="6" rx="3" fill="#3b82f6" fill-opacity="0.82" class="free-reply-line" />
+                  <rect x="13" y="56" width="138" height="6" rx="3" fill="#3b82f6" fill-opacity="0.52" class="free-reply-line" />
+                  <rect x="13" y="69" width="96" height="6" rx="3" fill="#3b82f6" fill-opacity="0.35" class="free-reply-line" />
+                </g>
+
+                <g transform="translate(266, 44)">
+                  <rect x="0" y="0" width="224" height="92" rx="8" class="svg-ai-bg free-pane-tr" stroke-width="1.2" />
+                  <circle cx="14" cy="14" r="4.5" fill="#6366f1" />
+                  <text x="24" y="17" font-size="9.5" fill="#4338ca" font-weight="600">Claude / Agent</text>
+                  <rect x="13" y="30" width="112" height="6" rx="3" fill="#a5b4fc" fill-opacity="0.55" />
+                  <rect x="13" y="43" width="184" height="6" rx="3" fill="#6366f1" fill-opacity="0.80" class="free-reply-line" />
+                  <rect x="13" y="56" width="128" height="6" rx="3" fill="#6366f1" fill-opacity="0.52" class="free-reply-line" />
+                  <rect x="13" y="69" width="146" height="6" rx="3" fill="#6366f1" fill-opacity="0.35" class="free-reply-line" />
+                </g>
+
+                <!-- 下排异构窗格 -->
+                <g class="free-bottom-row">
+                  <g transform="translate(30, 146)">
+                    <rect x="0" y="0" width="224" height="92" rx="8" class="svg-teal-bg" stroke-width="1.2" />
+                    <circle cx="14" cy="14" r="4.5" fill="#0d9488" />
+                    <text x="24" y="17" font-size="9.5" fill="#0f766e" font-weight="600">导图 / 网页</text>
+                    <rect x="16" y="44" width="44" height="15" rx="4" fill="#14b8a6" fill-opacity="0.22" stroke="#0d9488" stroke-width="1" />
+                    <path d="M 60 51.5 C 76 51.5, 76 37, 94 37 M 60 51.5 C 76 51.5, 76 66, 94 66" fill="none" stroke="#0d9488" stroke-width="1.2" />
+                    <rect x="94" y="31" width="62" height="12" rx="3" fill="#14b8a6" fill-opacity="0.18" />
+                    <rect x="94" y="60" width="76" height="12" rx="3" fill="#14b8a6" fill-opacity="0.18" />
+                  </g>
+
+                  <g transform="translate(266, 146)">
+                    <rect x="0" y="0" width="224" height="92" rx="8" class="svg-doc-bg" stroke-width="1.2" />
+                    <rect x="10" y="10" width="9" height="11" rx="2" fill="#e2e8f0" stroke="#64748b" stroke-width="1" />
+                    <text x="24" y="17" font-size="9.5" class="svg-ink" font-weight="600">文件</text>
+                    <rect x="13" y="30" width="136" height="5.5" rx="2.5" class="svg-line" />
+                    <rect x="13" y="42" width="108" height="9" rx="3" fill="#f59e0b" fill-opacity="0.32" stroke="#f59e0b" stroke-width="0.9" class="free-clip-box" />
+                    <rect x="13" y="58" width="160" height="5.5" rx="2.5" class="svg-line" />
+                    <rect x="13" y="70" width="122" height="5.5" rx="2.5" class="svg-line" />
+                  </g>
+                </g>
+
+                <!-- 伴读选区注入连线 -->
+                <path d="M 340 192 C 316 156, 286 128, 236 108" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" class="free-clip-path" />
+                <circle r="3.8" fill="#f59e0b" class="free-clip-pulse" />
+
+                <!-- 底部统一发送栏 -->
+                <g transform="translate(120, 248)">
+                  <rect x="0" y="0" width="280" height="22" rx="11" class="svg-card-bg free-unified-rect" />
+                  <text x="14" y="14" font-size="9" class="svg-muted">统一发送至全部 AI…</text>
+                  <circle cx="265" cy="11" r="7" fill="#3b82f6" />
+                  <path d="M 262.8 11.5 L 265 8.8 L 267.2 11.5 M 265 8.8 L 265 13.8" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+                </g>
+
+                <!-- 群发波束 -->
+                <path d="M 232 248 C 204 206, 166 172, 142 136" fill="none" stroke="#3b82f6" stroke-width="1.8" stroke-linecap="round" class="free-beam" />
+                <path d="M 288 248 C 318 206, 354 172, 378 136" fill="none" stroke="#6366f1" stroke-width="1.8" stroke-linecap="round" class="free-beam" />
+              </svg>
+            </div>
+
+            <div class="px-6 pt-5 pb-4">
+              <h2 class="text-title font-semibold text-text-primary dark:text-white">自由组合模式</h2>
+              <p class="mt-1.5 text-body text-text-secondary dark:text-slate-300 leading-relaxed">
+                最多 4 个窗格自由混排 AI、文件、网页与导图，无固定主次。适合多 AI 并行对比，由底部统一发送栏一键群发。
+              </p>
+            </div>
+          </div>
+
+          <!-- ======================== SLIDE 2: 文档工作台 ======================== -->
+          <div id="slide-1" class="slide-panel col-start-1 row-start-1 flex flex-col opacity-0 pointer-events-none transition-opacity duration-200">
+            <div class="hero-stage w-full flex-1 flex items-center anim-wb">
+              <svg viewBox="0 0 520 280" class="w-full h-auto block select-none" aria-label="文档工作台动画">
+                <!-- 左栏：文件树 -->
+                <g transform="translate(26, 22)">
+                  <rect x="0" y="0" width="84" height="236" rx="8" class="svg-card-bg" stroke-width="1.1" />
+                  <text x="10" y="18" font-size="8.5" class="svg-muted" font-weight="600">目录</text>
+                  <rect x="6" y="28" width="72" height="19" rx="4" fill="#3b82f6" fill-opacity="0.15" class="wb-active-item" />
+                  <rect x="12" y="34.5" width="48" height="5.5" rx="2.5" fill="#2563eb" />
+                  <rect x="12" y="57" width="54" height="5.5" rx="2.5" class="svg-line" />
+                  <rect x="18" y="70" width="44" height="5.5" rx="2.5" class="svg-line" />
+                  <rect x="18" y="83" width="50" height="5.5" rx="2.5" class="svg-line" />
+                  <rect x="12" y="99" width="42" height="5.5" rx="2.5" class="svg-line" />
+                  <rect x="12" y="114" width="56" height="5.5" rx="2.5" class="svg-line" />
+                  <rect x="8" y="206" width="68" height="20" rx="5" fill="#94a3b8" fill-opacity="0.12" />
+                  <circle cx="18" cy="216" r="3" fill="#10b981" />
+                  <text x="25" y="219" font-size="8" class="svg-muted">Git</text>
+                </g>
+
+                <!-- 中栏：核心主文档 -->
+                <g transform="translate(118, 22)">
+                  <rect x="0" y="0" width="242" height="236" rx="8" class="svg-doc-bg" stroke-width="1.4" />
+                  <rect x="10" y="45" width="2.5" height="26" rx="1" fill="#10b981" fill-opacity="0.7" />
+                  <rect x="10" y="78" width="2.5" height="22" rx="1" fill="#3b82f6" fill-opacity="0.7" />
+
+                  <g class="wb-doc-body">
+                    <text x="20" y="26" font-size="11.5" class="svg-ink" font-weight="700">核心文档</text>
+                    <rect x="20" y="35" width="202" height="1" fill="#e2e8f0" />
+
+                    <rect x="20" y="46" width="186" height="6" rx="3" class="svg-line" />
+                    <rect x="20" y="58" width="166" height="6" rx="3" class="svg-line" />
+
+                    <!-- 划词高亮 -->
+                    <rect x="20" y="71" width="154" height="11" rx="3" fill="#f59e0b" fill-opacity="0.28" stroke="#f59e0b" stroke-width="0.9" class="wb-sel-bar" />
+                    <rect x="24" y="74.5" width="120" height="4" rx="2" fill="#d97706" fill-opacity="0.75" class="wb-sel-bar" />
+
+                    <rect x="20" y="90" width="192" height="6" rx="3" class="svg-line" />
+                    <rect x="20" y="102" width="144" height="6" rx="3" class="svg-line" />
+
+                    <!-- Diff 审阅卡 -->
+                    <g class="wb-diff-card">
+                      <rect x="20" y="120" width="202" height="94" rx="6" fill="#ecfdf5" stroke="#34d399" stroke-width="1.1" />
+                      <rect x="28" y="132" width="142" height="6" rx="3" fill="#10b981" fill-opacity="0.75" />
+                      <rect x="28" y="145" width="170" height="6" rx="3" fill="#10b981" fill-opacity="0.50" />
+                      <rect x="28" y="158" width="126" height="6" rx="3" fill="#10b981" fill-opacity="0.38" />
+                      <g class="wb-accept-pill">
+                        <rect x="156" y="182" width="58" height="18" rx="9" fill="#10b981" />
+                        <text x="185" y="194" text-anchor="middle" font-size="8.5" fill="#ffffff" font-weight="600">✓ 采纳</text>
+                      </g>
+                    </g>
+                  </g>
+                </g>
+
+                <!-- 右栏：AI 侧栏 -->
+                <g transform="translate(368, 22)">
+                  <rect x="0" y="0" width="126" height="236" rx="8" class="svg-ai-bg" stroke-width="1.2" />
+                  <circle cx="13" cy="14" r="4.5" fill="#3b82f6" />
+                  <text x="22" y="17" font-size="9" fill="#1d4ed8" font-weight="600">AI 侧栏</text>
+
+                  <g class="wb-ai-card">
+                    <rect x="10" y="30" width="106" height="32" rx="5" fill="#fffbeb" stroke="#fcd34d" stroke-width="0.9" />
+                    <text x="16" y="42" font-size="8" fill="#b45309" font-weight="600">划词引用</text>
+                    <rect x="16" y="49" width="76" height="4.5" rx="2" fill="#f59e0b" fill-opacity="0.55" />
+
+                    <rect x="10" y="70" width="106" height="118" rx="6" class="svg-card-bg" stroke-width="1" />
+                    <rect x="17" y="83" width="84" height="5.5" rx="2.5" fill="#3b82f6" fill-opacity="0.72" />
+                    <rect x="17" y="95" width="92" height="5.5" rx="2.5" fill="#3b82f6" fill-opacity="0.48" />
+                    <rect x="17" y="107" width="72" height="5.5" rx="2.5" fill="#3b82f6" fill-opacity="0.48" />
+                    <rect x="17" y="119" width="86" height="5.5" rx="2.5" fill="#3b82f6" fill-opacity="0.34" />
+                    <rect x="17" y="160" width="54" height="16" rx="8" fill="#3b82f6" fill-opacity="0.14" />
+                    <text x="44" y="171" text-anchor="middle" font-size="8" fill="#2563eb" font-weight="600">插入 ←</text>
+                  </g>
+
+                  <rect x="10" y="202" width="106" height="22" rx="11" class="svg-card-bg" stroke-width="1" />
+                  <text x="19" y="216" font-size="8" class="svg-muted">提问…</text>
+                </g>
+
+                <!-- 划词直问飞线 -->
+                <path d="M 284 98 C 318 76, 342 66, 376 68" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" class="wb-ask-line" />
+                <circle r="3.8" fill="#f59e0b" class="wb-ask-pulse" />
+              </svg>
+            </div>
+
+            <div class="px-6 pt-5 pb-4">
+              <h2 class="text-title font-semibold text-text-primary dark:text-white">文档工作台</h2>
+              <p class="mt-1.5 text-body text-text-secondary dark:text-slate-300 leading-relaxed">
+                以本地文档为中心的固定三栏：左栏管目录，中栏沉浸读写，右栏 AI 支持划词直问与 Diff 审阅。
+              </p>
+            </div>
+          </div>
+
+          <!-- ======================== SLIDE 3: multideck CLI Skill ======================== -->
+          <div id="slide-2" class="slide-panel col-start-1 row-start-1 flex flex-col opacity-0 pointer-events-none transition-opacity duration-200">
+            <div class="hero-stage w-full flex-1 flex items-center anim-cli">
+              <svg viewBox="0 0 520 228" class="w-full h-auto block select-none" aria-label="multideck CLI Skill 动画">
+                <!-- 左：外部 Coding Agent -->
+                <g transform="translate(26, 34)">
+                  <rect x="0" y="0" width="180" height="158" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1.3" />
+                  <circle cx="14" cy="14" r="3.5" fill="#ef4444" fill-opacity="0.85" />
+                  <circle cx="25" cy="14" r="3.5" fill="#f59e0b" fill-opacity="0.85" />
+                  <circle cx="36" cy="14" r="3.5" fill="#10b981" fill-opacity="0.85" />
+                  <text x="48" y="17" font-size="8.5" fill="#94a3b8" font-weight="600">外部 AI Agent</text>
+
+                  <rect x="12" y="30" width="156" height="22" rx="6" fill="#1e293b" stroke="#334155" stroke-width="1" />
+                  <text x="20" y="44" font-size="8.5" fill="#38bdf8" font-family="monospace">SKILL: multideck-cli</text>
+
+                  <text x="14" y="74" font-size="8.8" fill="#94a3b8" font-family="monospace">$ multideck send \</text>
+                  <text x="22" y="88" font-size="8.8" fill="#e2e8f0" font-family="monospace">  --models gemini,claude</text>
+                  <text x="14" y="110" font-size="8.8" fill="#94a3b8" font-family="monospace">$ multideck read</text>
+                  <rect x="114" y="102" width="5" height="10" fill="#38bdf8" class="cli-cursor" />
+
+                  <rect x="12" y="125" width="156" height="21" rx="5" fill="#10b981" fill-opacity="0.14" />
+                  <text x="20" y="139" font-size="8.5" fill="#34d399" font-family="monospace">← 已收集多路回复</text>
+                </g>
+
+                <!-- 中：双向通信脉冲 -->
+                <path d="M 206 102 L 314 102" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="4 4" stroke-opacity="0.55" />
+                <path d="M 314 126 L 206 126" fill="none" stroke="#10b981" stroke-width="1.5" stroke-dasharray="4 4" stroke-opacity="0.55" />
+                <circle r="4" fill="#3b82f6" class="cli-dot-out" />
+                <circle r="4" fill="#10b981" class="cli-dot-back" />
+
+                <g transform="translate(222, 102)">
+                  <rect x="0" y="-10" width="76" height="20" rx="10" class="svg-card-bg" stroke-width="1.1" />
+                  <text x="38" y="3" text-anchor="middle" font-size="8.5" fill="#2563eb" font-family="monospace" font-weight="700">multideck</text>
+                </g>
+
+                <!-- 右：MultiDeck 桌面端 -->
+                <g transform="translate(314, 34)">
+                  <rect x="0" y="0" width="180" height="158" rx="10" class="svg-card-bg cli-desk-frame" stroke-width="1.4" />
+                  <text x="13" y="18" font-size="9" class="svg-ink" font-weight="600">MultiDeck</text>
+
+                  <rect x="12" y="28" width="74" height="86" rx="7" class="svg-ai-bg" stroke-width="1.1" />
+                  <text x="19" y="42" font-size="8" fill="#1d4ed8" font-weight="600">Gemini</text>
+                  <rect x="19" y="52" width="58" height="4.5" rx="2" fill="#3b82f6" fill-opacity="0.7" />
+                  <rect x="19" y="62" width="46" height="4.5" rx="2" fill="#3b82f6" fill-opacity="0.45" />
+                  <rect x="19" y="72" width="52" height="4.5" rx="2" fill="#3b82f6" fill-opacity="0.45" />
+
+                  <rect x="94" y="28" width="74" height="86" rx="7" class="svg-ai-bg" stroke-width="1.1" />
+                  <text x="101" y="42" font-size="8" fill="#4338ca" font-weight="600">Claude</text>
+                  <rect x="101" y="52" width="58" height="4.5" rx="2" fill="#6366f1" fill-opacity="0.7" />
+                  <rect x="101" y="62" width="50" height="4.5" rx="2" fill="#6366f1" fill-opacity="0.45" />
+                  <rect x="101" y="72" width="42" height="4.5" rx="2" fill="#6366f1" fill-opacity="0.45" />
+
+                  <rect x="12" y="124" width="156" height="22" rx="6" class="svg-doc-bg" stroke-width="1" />
+                  <circle cx="23" cy="135" r="3" fill="#10b981" />
+                  <text x="31" y="138" font-size="8" class="svg-muted">Daemon 运行中</text>
+                </g>
+              </svg>
+            </div>
+
+            <!-- 第 3 页：沿用当前弹窗文案值与 CTA 按钮 -->
+            <div class="px-6 pt-5 pb-4">
+              <h2 class="text-title font-semibold text-text-primary dark:text-white">命令行工具 multideck 已就绪</h2>
+              <p class="mt-1.5 text-body text-text-secondary dark:text-slate-300 leading-relaxed">
+                让 AI Agent 通过 multideck 调用本应用：把安装命令交给 Agent 执行，或手动复制 Skill 目录。
+              </p>
+
+              <div class="mt-4 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onclick="handleCopyInstallCmd()"
+                  class="h-9 px-4 rounded-lg bg-primary text-body font-medium text-white hover:opacity-90 transition-opacity"
+                >
+                  <span id="copyBtnText">复制安装命令</span>
+                </button>
+                <button
+                  type="button"
+                  onclick="handleOpenSkillDir()"
+                  class="h-9 px-4 rounded-lg border border-gray-200 bg-white/80 text-body text-text-primary hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/5 dark:text-slate-200 transition-colors"
+                >
+                  打开 Skill 目录
+                </button>
+                <button
+                  id="btnInlineAddPath"
+                  type="button"
+                  onclick="simulateAddToPath()"
+                  class="hidden h-9 px-3.5 rounded-lg border border-amber-300 bg-amber-50 text-label font-medium text-amber-700 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300 transition-colors"
+                >
+                  加入 PATH
+                </button>
+                <span id="protoToast" class="text-caption text-emerald-600 dark:text-emerald-400 opacity-0 transition-opacity ml-1"></span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- 极简底栏：左圆点分页，右步进按钮 -->
+        <div class="px-6 pb-5 pt-2 flex items-center justify-between">
+          <div class="flex items-center gap-1.5" role="tablist" aria-label="引导页码">
+            <button type="button" onclick="goToStep(0)" aria-label="第 1 页：自由组合模式" class="step-dot h-1.5 rounded-full transition-all duration-200"></button>
+            <button type="button" onclick="goToStep(1)" aria-label="第 2 页：文档工作台" class="step-dot h-1.5 rounded-full transition-all duration-200"></button>
+            <button type="button" onclick="goToStep(2)" aria-label="第 3 页：multideck CLI" class="step-dot h-1.5 rounded-full transition-all duration-200"></button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button
+              id="btnPrev"
+              type="button"
+              onclick="prevStep()"
+              class="hidden h-8 px-3 rounded-lg text-label text-text-secondary hover:text-text-primary hover:bg-black/5 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10 transition-colors"
+            >
+              上一步
+            </button>
+            <button
+              id="btnNext"
+              type="button"
+              onclick="nextStep()"
+              class="h-8 px-4 rounded-lg bg-primary text-label font-medium text-white hover:opacity-90 transition-opacity"
+            >
+              下一步
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentStep = 0
+    let pathReady = true
+    let copyTimer = null
+    let toastTimer = null
+
+    function renderStep() {
+      document.querySelectorAll('.slide-panel').forEach((el, i) => {
+        const active = i === currentStep
+        el.classList.toggle('opacity-100', active)
+        el.classList.toggle('pointer-events-auto', active)
+        el.classList.toggle('opacity-0', !active)
+        el.classList.toggle('pointer-events-none', !active)
+        el.setAttribute('aria-hidden', active ? 'false' : 'true')
+      })
+
+      document.querySelectorAll('.step-dot').forEach((dot, i) => {
+        if (i === currentStep) {
+          dot.classList.add('w-5', 'bg-primary')
+          dot.classList.remove('w-1.5', 'bg-slate-300', 'dark:bg-white/25')
+        } else {
+          dot.classList.remove('w-5', 'bg-primary')
+          dot.classList.add('w-1.5', 'bg-slate-300', 'dark:bg-white/25')
+        }
+      })
+
+      document.getElementById('btnPrev').classList.toggle('hidden', currentStep === 0)
+      document.getElementById('btnNext').textContent = currentStep === 2 ? '完成' : '下一步'
+    }
+
+    function goToStep(step) {
+      currentStep = Math.max(0, Math.min(2, step))
+      renderStep()
+    }
+
+    function nextStep() {
+      if (currentStep < 2) goToStep(currentStep + 1)
+      else closeModal()
+    }
+
+    function prevStep() {
+      if (currentStep > 0) goToStep(currentStep - 1)
+    }
+
+    function togglePathSim() {
+      pathReady = !pathReady
+      document.getElementById('btnPathSim').textContent = pathReady ? 'P3 状态：PATH 已就绪' : 'P3 状态：未加入 PATH'
+      document.getElementById('btnInlineAddPath').classList.toggle('hidden', pathReady)
+    }
+
+    function simulateAddToPath() {
+      pathReady = true
+      document.getElementById('btnPathSim').textContent = 'P3 状态：PATH 已就绪'
+      document.getElementById('btnInlineAddPath').classList.add('hidden')
+      showToast('已加入 PATH')
+    }
+
+    function handleCopyInstallCmd() {
+      const sampleSkillDir = 'C:\\Program Files\\MultiDeck\\resources\\skill\\multideck-cli'
+      const cmd = [
+        `请安装 MultiDeck 的 Agent Skill：将 "${sampleSkillDir}" 整个目录复制到当前项目的 skill 目录下。如需对所有项目生效，改为复制到全局skill目录下。`,
+        '该 Skill 通过 multideck CLI 驱动 MultiDeck 桌面应用，需保持应用运行。'
+      ].join('\n')
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(cmd).catch(() => {})
+      }
+      document.getElementById('copyBtnText').textContent = '已复制'
+      showToast('已复制安装命令')
+      if (copyTimer) clearTimeout(copyTimer)
+      copyTimer = setTimeout(() => {
+        document.getElementById('copyBtnText').textContent = '复制安装命令'
+      }, 2000)
+    }
+
+    function handleOpenSkillDir() {
+      showToast('已打开 Skill 目录')
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('protoToast')
+      el.textContent = msg
+      el.classList.remove('opacity-0')
+      el.classList.add('opacity-100')
+      if (toastTimer) clearTimeout(toastTimer)
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100')
+        el.classList.add('opacity-0')
+      }, 2000)
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark')
+      document.getElementById('btnTheme').textContent = isDark ? '浅色模式' : '深色模式'
+    }
+
+    function closeModal() {
+      document.getElementById('modalBackdrop').classList.add('hidden')
+      document.getElementById('btnReopen').classList.remove('hidden')
+    }
+
+    function reopenModal() {
+      document.getElementById('modalBackdrop').classList.remove('hidden')
+      document.getElementById('btnReopen').classList.add('hidden')
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal()
+      if (e.key === 'ArrowRight' && currentStep < 2) nextStep()
+      if (e.key === 'ArrowLeft' && currentStep > 0) prevStep()
+    })
+
+    renderStep()
+  </script>
+</body>
+</html>
