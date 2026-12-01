@@ -2,6 +2,12 @@
 
 ## 2026-12-01
 
+### 11:58 | Codex
+
+- done: 知识库分栏 picker 改为垂直列表形式：复用自由面板更换类型菜单的视觉语言（图标 chip 20px+文字行+py-1.5 行距+text-[12.5px]），取代原 2x2 图标网格；CDP 实测 5 行垂直排列含终端类型
+- modified:
+  - `src/renderer/src/components/workbench/KbSidebarSlotChrome.tsx`
+
 ### 11:38 | Codex
 
 - done: 终端面板接入知识库侧边栏槽位：复用 free 终端组件经 TerminalHostProvider 宿主适配（terminalHostContext.ts 抽取 freeWorkbenchStore 直连点），标签状态落 workbenchStore.slotTerminal 持久化进 sidebarSlots 快照；kbTerminalSlotStore 适配器（cwd 回退绑知识库工作区、无 Zen/面板关闭、末标签关闭映射为重置新会话）；类型徽章/操作组支持 darkChrome 暗色变体适配终端标签条；顺手修复三处 free 终端既有缺陷——xterm 吞 ctrl 键冒泡导致 Ctrl+T/W 死快捷键（改捕获阶段监听+消费传播）、Esc 无条件吞键（vim/less 需要，改为仅清空最大化时消费）、快捷键归属判定改 data-terminal-pane 宿主无关标记；CDP 验收 8/8 通过（会话保活/reload 恢复/重置/双标签/free 回归/42px 行高/菜单五类型）
