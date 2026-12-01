@@ -1,4 +1,4 @@
-// 网页面板单标签 webview 实体
+// 浏览器面板单标签 webview 实体
 //
 // 职责：
 // - 持有一个 <webview>（persist:shared 共享登录态），经 useWebviewLifecycle 管理加载/错误/休眠；

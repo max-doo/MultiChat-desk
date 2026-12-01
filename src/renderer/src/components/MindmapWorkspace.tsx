@@ -516,10 +516,10 @@ export default function MindmapWorkspace({
         if (effectiveSource === '__conversation__') {
           // 沿用当前导图的会话来源：匹配布局内同会话的 live AI 面板抓取最新内容
           const pane = await findLiveSourcePane(activeEntry!.source)
-          if (!pane) throw new Error('未找到来源会话的 AI 面板，请先在布局中打开该会话')
+          if (!pane) throw new Error('未找到来源会话的网页 AI 面板，请先在布局中打开该会话')
           const ref = useAppStore.getState().webviewRefs.get(pane.paneId)
           const webContentsId = ref?.getWebContentsId()
-          if (!webContentsId) throw new Error('来源 AI 面板未就绪，请先唤醒后重试')
+          if (!webContentsId) throw new Error('来源网页 AI 面板未就绪，请先唤醒后重试')
           const captured = await window.api.notesCaptureSource(webContentsId, pane.modelId, pane.modelName)
           if (!captured.success || !captured.data) throw new Error(captured.error || '读取对话失败')
           conversationId = captured.data.id
@@ -535,7 +535,7 @@ export default function MindmapWorkspace({
           const ref = useAppStore.getState().webviewRefs.get(paneId)
           const webContentsId = ref?.getWebContentsId()
           const meta = aiSources.find(item => item.paneId === paneId)
-          if (!webContentsId || !meta) throw new Error('来源 AI 面板未就绪，请先唤醒后重试')
+          if (!webContentsId || !meta) throw new Error('来源网页 AI 面板未就绪，请先唤醒后重试')
           const captured = await window.api.notesCaptureSource(webContentsId, meta.modelId, meta.modelName)
           if (!captured.success || !captured.data) throw new Error(captured.error || '读取对话失败')
           conversationId = captured.data.id
@@ -751,7 +751,7 @@ export default function MindmapWorkspace({
             <div className="py-1">
               {sourceChoices.ais.length > 0 && (
                 <>
-                  <div className="px-3 pt-1 pb-0.5 text-caption text-gray-400">AI 对话</div>
+                  <div className="px-3 pt-1 pb-0.5 text-caption text-gray-400">网页 AI</div>
                   {sourceChoices.ais.map(item => (
                     item.disabled ? (
                       <span key={item.value} className="w-full flex items-center gap-2 px-3 py-1.5 opacity-45 cursor-not-allowed select-none" title="面板休眠中，先唤醒">

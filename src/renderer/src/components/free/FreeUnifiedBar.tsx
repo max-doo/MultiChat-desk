@@ -259,7 +259,7 @@ function FreeUnifiedBar(): JSX.Element | null {
         setUnifiedDraft('')
       }
       if (failCount === 0) {
-        showNotification('success', `消息已发送到 ${successCount} 个 AI 面板`)
+        showNotification('success', `消息已发送到 ${successCount} 个网页 AI 面板`)
       } else if (successCount === 0) {
         showNotification('error', '所有面板发送失败')
       } else {
@@ -712,7 +712,7 @@ function FreeUnifiedBar(): JSX.Element | null {
                 onMouseEnter={() => setHoveredPane(target.paneId)}
                 onMouseLeave={() => setHoveredPane(null)}
                 onClick={() => toggleSyncTarget(target.paneId)}
-                title={locked ? '统一发送至少需选中 2 个 AI 面板' : target.checked ? '点击取消该面板的统一发送' : '点击恢复该面板的统一发送'}
+                title={locked ? '统一发送至少需选中 2 个网页 AI 面板' : target.checked ? '点击取消该面板的统一发送' : '点击恢复该面板的统一发送'}
                 className={`h-5 pl-1 pr-2 rounded-full flex items-center gap-1 text-[11px] font-medium border transition-all ${
                   target.checked
                     ? `bg-blue-50/90 border-blue-200 text-primary ${locked ? 'cursor-default' : ''}`
@@ -755,14 +755,14 @@ function FreeUnifiedBar(): JSX.Element | null {
             onCompositionEnd={() => {
               isComposingRef.current = false
             }}
-            placeholder={`向已选 ${activeCount} 个 AI 面板统一发送消息...`}
+            placeholder={`向已选 ${activeCount} 个网页 AI 面板统一发送消息...`}
             className="flex-1 min-w-0 max-h-24 resize-none bg-transparent text-[13.5px] leading-[1.45] py-1 text-gray-800 placeholder:text-gray-400 focus:outline-none overflow-y-auto"
           />
           <button
             type="button"
             onClick={() => void handleSend()}
             disabled={!canSend || !unifiedDraft.trim() || isSending}
-            title={canSend ? '发送到已选面板' : '至少选中 2 个 AI 面板'}
+            title={canSend ? '发送到已选面板' : '至少选中 2 个网页 AI 面板'}
             className="w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center hover:opacity-90 disabled:opacity-35 transition-opacity shrink-0"
           >
             <AppIcon name={isSending ? 'hourglass_empty' : 'arrow_upward'} size={16} />
@@ -785,7 +785,7 @@ function FreeUnifiedBar(): JSX.Element | null {
         <ConfirmModal
           isOpen={true}
           title="开启新对话"
-          message={`确定结束当前统一会话并为已选 ${activeCount} 个 AI 面板开启新对话吗？进行中的回复会先保存到历史记录。`}
+          message={`确定结束当前统一会话并为已选 ${activeCount} 个网页 AI 面板开启新对话吗？进行中的回复会先保存到历史记录。`}
           confirmText="确认开启"
           onCancel={() => setConfirmNewChat(false)}
           onConfirm={() => {

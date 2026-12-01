@@ -1504,7 +1504,7 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
         if (!modelId) return
         const ref = sidebarRefs.current.get(modelId)
         if (!ref) {
-          showToast('error', 'AI 面板尚未就绪，请稍后重试')
+          showToast('error', '网页 AI 面板尚未就绪，请稍后重试')
           return
         }
         const webview = ref.getWebview()

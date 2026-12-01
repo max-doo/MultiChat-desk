@@ -47,7 +47,7 @@ const STORE_KEY_ACTIVE_PRESET = 'freeWorkbenchActivePresetId'
 const STORE_KEY_LIVE = 'freeWorkbenchLive'
 /** 用户已主动删除的内置预设 id 清单：删除的内置预设不再自动补回 */
 const STORE_KEY_DELETED_BUILTINS = 'freeWorkbenchDeletedBuiltinPresetIds'
-/** 网页面板搜索引擎偏好（全局共享，独立于布局预设持久化） */
+/** 浏览器面板搜索引擎偏好（全局共享，独立于布局预设持久化） */
 const STORE_KEY_WEB_SEARCH_ENGINE = 'freeWorkbenchWebSearchEngine'
 const PERSIST_DEBOUNCE_MS = 400
 
@@ -120,7 +120,7 @@ interface FreeWorkbenchStoreState {
   savePresetUpdate: () => void
   revertPreset: () => void
   setUnifiedBarVisible: (visible: boolean) => void
-  /** 网页面板地址栏/起始页非 URL 输入的搜索引擎（'bing' 默认 / 'google'），全局持久化 */
+  /** 浏览器面板地址栏/起始页非 URL 输入的搜索引擎（'bing' 默认 / 'google'），全局持久化 */
   webSearchEngine: string
   setWebSearchEngine: (engine: string) => void
 

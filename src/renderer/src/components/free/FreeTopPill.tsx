@@ -23,10 +23,10 @@ import FreeLayoutManagerPopover from './FreeLayoutManagerPopover'
 type PillPopover = 'manager' | 'presets' | 'add' | null
 
 const ADD_PANE_TYPE_LABELS: Record<Exclude<FreePaneType, 'empty'>, string> = {
-  ai: 'AI 对话面板',
+  ai: '网页 AI',
   agent: '本地 Agent',
   file: '文件面板',
-  web: '网页面板',
+  web: '浏览器面板',
   mindmap: '思维导图',
   terminal: '终端'
 }

@@ -1,4 +1,4 @@
-// 网页面板输入与展示辅助（纯函数，无依赖）
+// 浏览器面板输入与展示辅助（纯函数，无依赖）
 
 /** 可选搜索引擎（起始页切换 + 全局持久化）：bing 默认，google 备选 */
 export const WEB_SEARCH_ENGINES: Record<string, { label: string; urlPrefix: string }> = {
