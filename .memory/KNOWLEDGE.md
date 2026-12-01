@@ -307,6 +307,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **新文件类别接入工作台时必须分流通用写盘管线**：saveActiveFile 默认把 ctiveFileContent 写回磁盘，只对 image/pdf/document/other 拒写；新的非 markdown 类别（如 mindmap 画布）若不分流，Ctrl+S/切标签会用陈旧快照覆盖文件。复用 setOfficeEditSaveHandler 同款类别级保存接管：组件注册 handler 让 saveActiveFile 委托进自己的保存管线，isDirty 恒 false，通用写盘链加拒写兜底。递归扫描目录的代价在 watcher 而非扫描：单层 
 s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延迟，指纹比对也要递归枚举。存量数据会打脸显式类型字段：设计新枚举字段前先查迁移服务已产出的数据形态，能从现有字段推导的信息不要新增字段。
 
+- **UI 可见性控制不能依赖用户可编辑的 .gitignore（2026-12 实证）**：文件树/快速打开/搜索的过滤曾仅靠 gitignore 命中隐藏 .multideck 数据子目录，但 gitignore 会被回填缺口（ensureAnnotationGitignore 只覆盖 annotations/frontmatter-backup，diff-review/office-backup 漏网）和用户手动编辑绕过——office 备份与 diff-review index.json 堂而皇之出现在快速打开默认列表头部。版本控制规则与 UI 可见性是两种职责：机器管理的内部状态（office 备份是唯一恢复副本、diff blob 会在全文搜索里伪装成重复文档）必须与 .git/.trash 同机制在扫描层硬隐藏（workbenchService MULTIDECK_HIDDEN_SUBDIRS + isMultideckInternalPath，第二段路径命中即整棵子树过滤），gitignore 只做版本控制本职。.multideck 根目录保持可见（settings 用户可理解），消费端共用一个 createEntryFilter 咽喉所以一处规则三端一致生效；Agent 附件芯片本就有"树外磁盘存在兜底"通道，隐藏不影响专用入口。
+
 ### genoffice Word 编辑器全量移植
 
 - **vendor 循环依赖 TDZ 陷阱（2026-11 实证）**：vendor 树 `extensions → table-formula → field-results → extensions` 构成 ESM 循环。循环求值按 DFS 发现顺序：只有 `extensions` 作为循环中首个被发现的模块时其模块体才最后执行（此刻 `TableFormulaExtension` 已初始化完毕）。上游 App.tsx 靠 `./control` 传递链**意外**保证这一顺序；剥离 AI 链后顺序翻转，`table-formula` 抢先求值即报 `Cannot access 'TableFormulaExtension' before initialization`（vite 变换行号定位到 `editorExtensions` 数组处）。修复姿势：宿主入口文件**首行**显式 `import 'vendor/.../editor/extensions'`（裸导入），并保证 renderer 侧无其他模块先于宿主入口触达循环成员——诊断要点是比对上游与剥离后的 import 顺序差异，而非循环本身是否存在（循环在上游一直存在且能跑）。

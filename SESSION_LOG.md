@@ -2,6 +2,94 @@
 
 ## 2026-12-01
 
+### 15:07 | Codex
+
+- done: xlsx 网格新增 Excel 风格名称框+fx 编辑栏（显示单元格引用/原始值/公式原文，编辑模式下可直接在栏内编辑提交）；sheet 切换标签从顶部移至底部 footer；发送到 AI、批量计数、文件大小 pill 统一收进底部 footer 右侧
+- added:
+  - `src/renderer/src/components/workbench/WorkbenchXlsxFormulaBar.tsx`
+- modified:
+  - `src/renderer/src/workers/officeXlsx.worker.ts`
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
+- lesson: free_workbench 验收收尾 closeTab 会级联清掉 pane 全部标签且 schedulePersist 会把空态落盘；恢复手段是经 window.api.storeGet/storeSet 修补 freeWorkbenchLive.panes[filePane].tabs/activeTabPath 再 location.reload()（electron-store 有主进程缓存，直接改 config-dev.json 无效）；恢复后 DOM 挂载是异步的，裸 import 拿 store 需等 initialized 且 paneHosts 出现再断言
+- unresolved: xlsx 引擎边界缺陷：无缓存值的公式格（openpyxl 直存文件）被 SheetJS 整体跳过，网格和 fx 栏都不显示公式——真实 Excel 文件必有缓存值，优先级低
+
+### 15:06 | Antigravity
+
+- done: 加高前两页 SVG 舞台（280px）并采用等高 Grid 叠放，锁定三页弹窗总高度一致
+- modified:
+  - `docs/prototypes/version-onboarding-prototype.html`
+
+### 15:04 | Antigravity
+
+- done: 精简版本引导弹窗原型：去除嵌套卡片与冗余文案，改为 520px 全出血极简三页弹窗
+- modified:
+  - `docs/prototypes/version-onboarding-prototype.html`
+
+### 15:00 | Antigravity
+
+- done: 新建新版本 3 页同构对照引导弹窗 HTML 原型
+- decision: 采用 3 页同构对照结构（自由组合 / 文档工作台 / multideck CLI Skill），保留原有 CLI 文案与 CTA 按钮，并补充未加入 PATH 状态时的兜底提示预览
+- added:
+  - `docs/prototypes/version-onboarding-prototype.html`
+
+### 14:42 | Codex
+
+- done: 统一面板类型文案：AI 对话/AI 面板 -> 网页 AI
+- modified:
+  - `src/renderer/src/components/free/FreePaneContextMenu.tsx`
+  - `src/renderer/src/components/free/FreeTopPill.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/free/freeCompanion.ts`
+  - `src/renderer/src/components/free/FreeCompanionMenu.tsx`
+  - `src/renderer/src/components/free/FreeUnifiedBar.tsx`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+
+### 14:39 | Codex
+
+- done: 浏览器面板起始页搜索区放大：搜索框 max-w 340→560px、高 40→56px、字号 body→body-lg，搜索引擎切换 chip 等比放大
+- modified:
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+
+### 14:37 | Codex
+
+- done: 终端标签栏「+」移至末个标签之后（对齐文件/网页标签栏），样式保持暗色不变；最后一个标签关闭改经宿主确认弹层，free 面板关闭前弹确认，知识库槽位退化为原重置语义
+- modified:
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+  - `src/renderer/src/components/workbench/kbTerminalSlotStore.ts`
+
+### 14:35 | Codex
+
+- done: 自由工作台面板命名统一：网页面板→浏览器面板（标题/右键菜单/顶部 pill/徽章及源码注释同步）
+- modified:
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/components/free/freePaneConstants.ts`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/free/FreeTopPill.tsx`
+  - `src/renderer/src/components/free/FreePaneContextMenu.tsx`
+  - `src/renderer/src/components/free/web/webTabUtils.ts`
+  - `src/renderer/src/components/free/web/webTabStoreContext.ts`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/components/free/web/useWebTabLRU.ts`
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+
+### 14:33 | Codex
+
+- done: .multideck 数据子目录改为扫描层无条件硬隐藏，文件树/快速打开/搜索一致生效，脱离对用户可编辑 gitignore 的依赖
+- modified:
+  - `src/main/services/workbenchService.ts`
+- lesson(promoted): UI 可见性控制不能依赖用户可编辑的 .gitignore——它是版本控制规则，会被回填缺口和用户编辑绕过；机器管理的内部状态目录应与 .git 同机制在扫描层硬隐藏，gitignore 回归版本控制本职
+
+### 14:26 | Codex
+
+- done: 表格划词链路改造：删除底部已选气泡工具条，xlsx 编辑模式单元格右键菜单接入 AI 动作（向 AI 提问/解释/润色/要点），选区发送 AI 走既有 buildSelectionMarkdown 捕获链自动转 Markdown 表格并捕获文件首行表头
+- context: 用户反馈表格需支持右键 AI 且底部已选工具条多余；验证后确认 buildSelectionMarkdown 已实现表头自动捕获（文件首行在选区列范围的切片，不含表头行则回退选区首行），无需改动
+- modified:
+  - `src/renderer/src/components/workbench/useWorkbenchSelectionAi.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx`
+
 ### 14:18 | Codex
 
 - done: browser-use 分支合回 main（merge 8d015c9e）+ worktree 清理：5 个冲突文件全部解决（SESSION_LOG 时间交错并集/INDEX 关键词级并集/KNOWLEDGE 条目级并集/permissionPolicy 取分支结构保留 multideck 更名/FreeWebTabView import 并集）；并行会话 8 个脏文件经备份-stash-pop 无损还原；worktree 注册与 feat/browser-use 分支已删除，根目录经诊断系 3 个 notepad.exe 持 CWD 句柄阻塞（温和关闭后清除）
