@@ -7,15 +7,16 @@ import { app, ipcMain, dialog, clipboard, nativeImage, BrowserWindow, shell, scr
 import { is } from '@electron-toolkit/utils'
 import { basename, extname, join, dirname, resolve } from 'path'
 import { pathToFileURL } from 'url'
-import { stat, readFile, writeFile, mkdtemp, mkdir, readdir, unlink, rm, rename } from 'fs/promises'
+import { stat, readFile, writeFile, mkdtemp, mkdir, readdir, unlink, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { randomUUID } from 'crypto'
 import type Store from 'electron-store'
 import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText, openDiagnosticsWindow, registerQuickPrimaryWebview, setQuickSidebarExpanded, setMainWindowDualAiMinWidth, handleWebviewContextMenuAction, setNoteManager, registerWebviewKind, unregisterWebviewKind, syncFreeBrowserPanes, type WebviewKind } from './webviewManager'
 import type { WebviewContextMenuActionRequest } from '../shared/types/contextMenu'
 import { broadcastStateChange } from './stateBus'
-import { HistoryManager, normalizeHistory } from './api/historyManager'
-import { isDeepStrictEqual } from 'util'
+import { HistoryManager } from './api/historyManager'
+import { BackupService, defaultBackupFileName, BACKUP_DIALOG_FILTER } from './services/backupService'
+import type { BackupRestoreOptions } from '../shared/types/backup'
 import { MindmapFileChangedError, NoteManager, workbenchBinaryHash } from './noteManager'
 import type { NoteConversation, NoteDraft, MindmapModifyRequest, MindmapMaterial } from '../shared/types/notes'
 import { noteConversationKey } from '../shared/utils/noteIdentity'
@@ -300,7 +301,8 @@ const pendingRunResearchRequests = new Map<string, { resolve: (v: unknown) => vo
 export async function registerIpcHandlers(
     store: Store<Record<string, unknown>>,
     getMainWindow: () => BrowserWindow | null,
-    openBrowserWindowInternal: (url: string) => void
+    openBrowserWindowInternal: (url: string) => void,
+    restartApp: () => void
 ): Promise<void> {
     const historyManager = new HistoryManager(store)
     await historyManager.ready
@@ -1557,95 +1559,6 @@ export async function registerIpcHandlers(
         await shell.openPath(getSummaryPromptsDir())
     })
 
-    // 导入缓存数据：读取用户选择的 JSON → 校验 _meta.app → 返回预览数据（不直接写入）
-    ipcMain.handle('import-cache', async () => {
-        try {
-            const { readFile } = await import('fs/promises')
-
-            const result = await dialog.showOpenDialog({
-                title: '导入缓存数据',
-                properties: ['openFile'],
-                filters: [{ name: 'JSON 文件', extensions: ['json'] }]
-            })
-            if (result.canceled || result.filePaths.length === 0) {
-                return { success: false, error: '用户取消' }
-            }
-
-            const raw = await readFile(result.filePaths[0], 'utf-8')
-            let parsed: Record<string, unknown>
-            try {
-                parsed = JSON.parse(raw)
-            } catch {
-                return { success: false, error: '文件不是合法的 JSON' }
-            }
-
-            const meta = parsed._meta as { app?: string } | undefined
-            if (!meta || meta.app !== 'MultiDeck' && meta.app !== 'MultiChat') {
-                return { success: false, error: '非本应用缓存文件' }
-            }
-
-            const knownKeys = [
-                'displayMode', 'models', 'apiConfig', 'summaryModels',
-                'history', 'summaryHistory', 'notes', 'geminiAccountUrl'
-            ]
-            const keys = knownKeys.filter(k => parsed[k] !== undefined)
-            for (const [key, kind] of [['history', 'conversation'], ['summaryHistory', 'summary']] as const) {
-                if (parsed[key] !== undefined) {
-                    if (!Array.isArray(parsed[key])) throw new Error('备份历史必须为数组')
-                    const items = (parsed[key] as unknown[]).map((value, index) => normalizeHistory(value, kind, index))
-                    if (new Set(items.map(item => item.id)).size !== items.length) throw new Error('备份存在重复历史 ID')
-                    parsed[key] = items
-                }
-            }
-            if (parsed.notes !== undefined) parsed.notes = noteManager.validateImport(parsed.notes)
-            const businessCounts: Record<string, { added: number; unchanged: number; conflicts: number }> = {}
-            for (const [key, kind] of [['history', 'conversation'], ['summaryHistory', 'summary']] as const) {
-                if (!Array.isArray(parsed[key])) continue
-                const local = await historyManager.all(kind)
-                const counts = { added: 0, unchanged: 0, conflicts: 0 }
-                for (const incoming of parsed[key] as { id: string }[]) {
-                    const saved = local.find(item => item.id === incoming.id)
-                    if (!saved) counts.added++
-                    else if (isDeepStrictEqual(saved, incoming)) counts.unchanged++
-                    else counts.conflicts++
-                }
-                businessCounts[key] = counts
-            }
-            if (Array.isArray(parsed.notes)) {
-                const local = await noteManager.exportAll()
-                const counts = { added: 0, unchanged: 0, conflicts: 0 }
-                for (const incoming of parsed.notes as NoteConversation[]) {
-                    const saved = local.find(item => item.id === incoming.id || item.sourceKey === incoming.sourceKey)
-                    if (!saved) counts.added++
-                    else if (isDeepStrictEqual(saved, incoming)) counts.unchanged++
-                    else counts.conflicts++
-                }
-                businessCounts.notes = counts
-            }
-
-            const conflicts = keys.filter(k => {
-                if (businessCounts[k]) return businessCounts[k].conflicts > 0
-                const local = store.get(k)
-                if (local === undefined) return false
-                if (typeof local === 'string') return local.length > 0
-                if (Array.isArray(local)) return local.length > 0
-                return true
-            })
-
-            const data: Record<string, unknown> = {}
-            for (const k of keys) {
-                data[k] = parsed[k]
-            }
-
-            return {
-                success: true,
-                data: { keys, conflicts, file: result.filePaths[0], values: data, businessCounts }
-            }
-        } catch (error) {
-            return { success: false, error: String(error) }
-        }
-    })
-
     const broadcastTaskSplit = (task: unknown): void => {
         BrowserWindow.getAllWindows().forEach(window => {
             try {
@@ -1679,82 +1592,68 @@ export async function registerIpcHandlers(
         catch (error) { return { success: false, error: String(error) } }
     })
 
-    ipcMain.handle('export-cache', async () => {
+    // ---- 数据备份与跨机迁移（backup:*；替代旧 export-cache/import-cache）----
+    const backupService = new BackupService(store, historyManager, noteManager)
+
+    ipcMain.handle('backup:export', async (event) => {
         try {
-            const { writeFile } = await import('fs/promises')
-
-            const keys = [
-                'displayMode',
-                'models',
-                'apiConfig',
-                'summaryModels',
-                'history',
-                'summaryHistory',
-                'notes',
-                'geminiAccountUrl'
-            ]
-
-            const exportData: Record<string, unknown> = {
-                _meta: {
-                    app: 'MultiDeck',
-                    exportedAt: new Date().toISOString(),
-                    version: '2.0'
-                }
-            }
-
-            for (const key of keys) {
-                const value = key === 'history' ? await historyManager.all('conversation') : key === 'summaryHistory' ? await historyManager.all('summary') : key === 'notes' ? await noteManager.exportAll() : store.get(key)
-                if (value !== undefined) {
-                    exportData[key] = value
-                }
-            }
-
-            // 安全处理：将 apiConfig 中的 API Key 替换为 REDACTED
-            if (exportData.apiConfig && typeof exportData.apiConfig === 'object') {
-                const apiConfig = structuredClone(exportData.apiConfig) as Record<string, unknown>
-                exportData.apiConfig = apiConfig
-                if (typeof apiConfig.apiKey === 'string' && apiConfig.apiKey) apiConfig.apiKey = '<REDACTED>'
-                if (Array.isArray(apiConfig.providers)) {
-                    apiConfig.providers = apiConfig.providers.map((provider: unknown) => {
-                        if (provider && typeof provider === 'object') {
-                            const p = { ...provider as Record<string, unknown> }
-                            if (p.apiKey && typeof p.apiKey === 'string' && p.apiKey.length > 0) {
-                                p.apiKey = '<REDACTED>'
-                            }
-                            return p
-                        }
-                        return provider
-                    })
-                }
-            }
-
-            const result = await dialog.showSaveDialog({
-                title: '导出缓存数据',
-                defaultPath: `multideck-cache-${new Date().toISOString().slice(0, 10)}.json`,
-                filters: [
-                    { name: 'JSON 文件', extensions: ['json'] }
-                ]
+            const owner = BrowserWindow.fromWebContents(event.sender)
+            if (!owner) return { success: false, error: '找不到当前窗口' }
+            const result = await dialog.showSaveDialog(owner, {
+                title: '导出数据备份',
+                defaultPath: defaultBackupFileName(),
+                filters: [BACKUP_DIALOG_FILTER]
             })
-
-            if (result.canceled || !result.filePath) {
-                return { success: false, error: '用户取消' }
-            }
-
-            const temporary = `${result.filePath}.${randomUUID()}.tmp`
-            try {
-                await writeFile(temporary, JSON.stringify(exportData, null, 2), 'utf-8')
-                await rename(temporary, result.filePath)
-            } finally { await rm(temporary, { force: true }).catch(() => undefined) }
-
-            return {
-                success: true,
-                filePath: result.filePath
-            }
+            if (result.canceled || !result.filePath) return { success: false, error: '用户取消' }
+            const data = await backupService.exportBackup(result.filePath)
+            return { success: true, data }
         } catch (error) {
-            return {
-                success: false,
-                error: String(error)
-            }
+            return { success: false, error: error instanceof Error ? error.message : String(error) }
+        }
+    })
+
+    ipcMain.handle('backup:pick', async (event) => {
+        try {
+            const owner = BrowserWindow.fromWebContents(event.sender)
+            if (!owner) return { success: false, error: '找不到当前窗口' }
+            const result = await dialog.showOpenDialog(owner, {
+                title: '选择备份文件',
+                properties: ['openFile'],
+                filters: [BACKUP_DIALOG_FILTER]
+            })
+            if (result.canceled || result.filePaths.length === 0) return { success: false, error: '用户取消' }
+            return { success: true, data: result.filePaths[0] }
+        } catch (error) {
+            return { success: false, error: error instanceof Error ? error.message : String(error) }
+        }
+    })
+
+    ipcMain.handle('backup:preview', async (_event, filePath: string) => {
+        try {
+            if (typeof filePath !== 'string' || !filePath) throw new Error('备份路径无效')
+            return { success: true, data: await backupService.previewBackup(filePath) }
+        } catch (error) {
+            return { success: false, error: error instanceof Error ? error.message : String(error) }
+        }
+    })
+
+    ipcMain.handle('backup:restore', async (_event, filePath: string, options: BackupRestoreOptions) => {
+        try {
+            if (typeof filePath !== 'string' || !filePath) throw new Error('备份路径无效')
+            if (!options || typeof options !== 'object') throw new Error('恢复选项无效')
+            const data = await backupService.restoreBackup(filePath, options)
+            return { success: true, data }
+        } catch (error) {
+            return { success: false, error: error instanceof Error ? error.message : String(error) }
+        }
+    })
+
+    ipcMain.handle('backup:restart', () => {
+        try {
+            restartApp()
+            return { success: true }
+        } catch (error) {
+            return { success: false, error: error instanceof Error ? error.message : String(error) }
         }
     })
 
