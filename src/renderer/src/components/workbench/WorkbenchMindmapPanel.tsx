@@ -3,6 +3,7 @@ import type { NoteConversation } from '../../../../shared/types/notes'
 import { MARKDOWN_EXTENSIONS } from '../../../../shared/types/workbench'
 import { mindmapFileKindOfPath } from '../../../../shared/utils/mindmap'
 import { useWorkbenchStore } from '../../store/workbenchStore'
+import { AppIcon } from '../icons/AppIcon'
 import ConversationMindmapPanel, { type MindmapMaterialRequest, type MindmapSource, type MindmapFileSyncHooks, type MindmapSelectionPreview } from '../ConversationMindmapPanel'
 import { MindmapVisibilityContext } from '../LocalMindmapPanel'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
@@ -189,15 +190,32 @@ function WorkbenchMindmapPanel({ isVisible = true, headerLeading, headerActions 
     setPendingSelection(null)
   }, [activeFilePath, setPendingSelection])
 
-  if (!workspacePath || !activeFilePath) {
-    return <div className="w-full h-full flex items-center justify-center p-6 text-body text-text-secondary">打开一篇文档后即可生成思维导图</div>
-  }
-  if (!supported) {
-    return <div className="w-full h-full flex items-center justify-center p-6 text-body text-text-secondary">该格式暂不支持生成思维导图</div>
-  }
-  // 文件来源没有可编辑正文；有选区时按文本片段生成，没有选区才上传原文件。
-  if (loading && !record) {
-    return <div className="w-full h-full flex items-center justify-center text-body text-text-secondary">正在载入…</div>
+  // 三个早退态（未开文档 / 格式不支持 / 载入中）同样渲染头部：
+  // 头部承载着注入的徽章（类型切换）与分栏/关闭按钮，缺了它用户就
+  // 被困死在一个空白面板里，无法切走也关不掉。
+  const fallbackMessage = !workspacePath || !activeFilePath
+    ? '打开一篇文档后即可生成思维导图'
+    : !supported
+      ? '该格式暂不支持生成思维导图'
+      : loading && !record
+        ? '正在载入…'
+        : null
+  if (fallbackMessage) {
+    return (
+      <div className="w-full min-w-0 h-full flex flex-col min-h-0 bg-white">
+        <div className="h-[42px] px-1.5 border-b border-gray-200/70 bg-white flex items-center justify-between gap-1.5 select-none shrink-0">
+          {headerLeading}
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            {!headerLeading && <AppIcon name="diagram_flow_horizontal" size={20} className="text-primary shrink-0" />}
+            <span className="text-sm font-medium text-text-primary truncate">思维导图</span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {headerActions}
+          </div>
+        </div>
+        <div className="flex-1 min-h-0 flex items-center justify-center p-6 text-body text-text-secondary">{fallbackMessage}</div>
+      </div>
+    )
   }
 
   // 隐藏态切到新文档时，不新建或挂载新的导图子面板，避免子组件被动触发 create=true 建档。
