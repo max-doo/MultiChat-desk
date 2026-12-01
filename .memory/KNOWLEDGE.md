@@ -758,6 +758,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **验收 harness 判分要区分设计内自愈错误、环境噪声与真失败（accept-realweb 实证）**：模型猜错 wcId 但错误消息含正确提示、同场景后续调用成功，属设计内可恢复路径，不计 hard fail；`web_fetch`/`read` 等通用工具的失败（目标站 429 限流）是外部环境噪声，browser-use 特性判分应只看`browser_*` 工具。不分层会把全绿证据误报成 FAIL 噪声淹没真信号。
 - **esbuild bundle 验收 harness 的模块单例陷阱（conseq harness 实证）**：`registerBrowserPermissionHooks` 这类模块级单例，service 与 engine 若分开打成两个 bundle，各自产生一份模块实例——hook 注册在 A 实例、读取在 B 实例，链静默断裂且无任何报错。解法：写一个 entry shim（`conseq-entry.ts`）在**同一模块图**中同时导出两侧类，esbuild 只打一个 bundle。推广：凡验收 harness 要测跨模块单例协作（注册表/事件总线/hook 链），被测双方必须进同一 bundle。
 
+- **esbuild bundle 测试动态 import 依赖的产物必须落在仓库目录内（webfetch-ssrf 验收实证）**：`new Function('s','return import(s)')` 逃逸 bundler 静态解析的依赖（linkedom/defuddle）在运行时按 bundle 文件所在路径就近解析 node_modules——产物放 os.tmpdir() 会报 Cannot find package，放仓库 output/ 目录（scripts 级验收惯例）则正常。配套教训：审批类 harness 的对照组断言要先实证语义再写——pi write 工具真实参数名是 `path` 不是 `file_path`，参数面错配走 unknown 兜底（读形直通/写形 ask），会产出与真实链路完全无关的假对照；且工作区内写入 auto 放行是既有设计语义，对照写审批必须用工作区外路径。
+
 ### 历史架构与版本限定
 
 仅在追溯旧架构、旧版本或用户授权的隔离开发时读取。本项目当前使用 Electron 42 与 Webview；本节不授权迁移架构、修改分支或照搬旧兼容补丁。
@@ -855,6 +857,10 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **browser-use 权限模型的粒度是三维度：域名×动作类型×动作语义（consequential 词表实证）**：域名维度解决审批疲劳（allow 记会话/always 记永久，敏感域名与普通域名同规则记忆）；动作语义维度解决真实风险——支付/发布/删除/授权/交易类决定性动作命中词表即逐次确认（ask），**豁免域名记忆与 bypass 模式**（bypass 只豁免常规操作，不可逆动作永远要用户点头）。两者互补不可替代：只对敏感域名强制逐次确认会把知乎/微博等日常站点变成骚扰源（审批疲劳让所有确认失效），而对发布/支付按钮的语义级确认才是用户真正需要看的审批。设计依据：OpenAI Operator 用第二模型做动作意图审查，静态词表是确定性等价物。词表不入 llmText 不计 token——序列化器另挂 meta.text（元素可见文本截断 40 字符，button 用 innerText、input 用 value/placeholder），检测面为 text+ariaLabel 拼接。配套交互：consequential 命中时审批卡不显示「总是允许」（逐次确认语义），且 browser_click 的 promptGuidelines 要求 Agent 点击不可逆动作前在可见回复中预告（词表兜底漏网之鱼）。
 
 - **中英混合词表匹配的精度差异（consequential 词表实证）**：中文按子串匹配即可（CJK 无词边界，「立即支付」命中「支付」）；英文短词必须 word boundary——`pay` 裸子串会误命中 `payment`/`PayPal`/`repay`（实测反例），`buy/sell/send` 裸词误报面更大，必须要求复合形态（buy now / place order / send message）。弱后果社交动作（关注/点赞/收藏/Like/Subscribe）**不入词表**——可撤销且危害低，拦了审批疲劳就回来。登录/搜索/翻页（登录/sign in/搜索/下一页）同样不拦。
+
+- **审批闸门只对用户看得懂的可见副作用有效；URL/地址字面量用户看不懂，结构性风险必须代码阻断（web_fetch 权限修复实证）**：`web_fetch` 是匿名 GET（不带 `persist:shared` Cookie、无写副作用、产物落 agentDir），风险低于已放行的 `browser_navigate`（带完整登录态），却逐次审批而 navigate 有域名记忆——风险等级倒挂说明逐次审批并非设计决策而是登记遗漏（未注册进 BUILTIN_TOOL_EFFECTS 落入 UNKNOWN 兜底）。自检方法：同族工具对比审批严格度与真实风险是否匹配。修复为登记 `kind:'read'`（auto/readonly 直通，对齐 `git fetch` network-read 先例）；残留风险各自归位——SSRF 用结构化阻断、注入靠下游写审批+consequential 词表、外渗前半段靠 credential 层。审批疲劳本身是安全退化，第一百次肌肉记忆放行会盖掉真正该看的审批。
+
+- **SSRF 防护最小充分实现（webClipCapture 实证）**：① WHATWG URL 解析器已归一化整数（2130706433）/十六进制（0x7f000001）/八进制（0177.0.0.1）IPv4 变形与 IPv6 压缩/嵌套写法，字面量检查只需匹配归一化串，不用自己防编码变形；② 阻断面：IPv4 的 0/8、127/8、10/8、169.254/16（含云元数据 169.254.169.254）、172.16/12、192.168/16、100.64/10 CGNAT、>=224、192.0.0/24、198.18-19，IPv6 的 ::1/::、fc00::/7、fe80::/10、ff00::/8、::ffff:v4-mapped（递归按 v4 规则）、2002::/16 6to4、2001::/32 Teredo；③ 非字面量主机做 dns.lookup all:true，任一解析结果私网即阻断，**解析失败放行**（split-horizon 内网环境误伤不可接受，且失败时 fetch 自身也失败）；④ 重定向必须手动逐跳（redirect:'manual'）每跳重新校验——公网开放重定向跳内网是绕过单点检查的标准路径，且 scheme 校验（http/https）要与私网豁免解耦（豁免只豁免地址段不豁免 scheme 逃逸），上限 8 跳防循环；⑤ 不防御 DNS rebinding/TOCTOU——对手控制权威 DNS 的成本超出桌面端威胁模型；⑥ 用户主动抓取（webclip 发送到 AI/保存笔记）与 Agent 自主抓取要分流：前者豁免私网阻断（抓内网 wiki 是合法用例），后者默认阻断。
 
 ### 本地 Agent 压缩时序（pi 内核契约）
 

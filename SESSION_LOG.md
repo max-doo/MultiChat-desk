@@ -2,6 +2,17 @@
 
 ## 2026-12-01
 
+### 13:21 | Codex
+
+- done: web_fetch 权限修复+SSRF 防护：登记为 read 效果（auto/readonly 直通、UNKNOWN 兜底逐次审批属登记遗漏）、webClipCapture 增加私网/保留地址段结构性阻断（字面量 WHATWG 变形、IPv6 各形态、DNS 解析、手动逐跳重定向每跳校验）、webclip 用户主动抓取豁免、webfetch-ssrf-verify.mjs 34/34 全绿
+- added:
+  - `scripts/spike-browser-use/webfetch-ssrf-verify.mjs`
+- modified:
+  - `src/main/services/permissionPolicy.ts src/main/services/webClipCapture.ts src/main/services/webFetchTool.ts src/main/ipcHandlers.ts`
+- lesson(promoted): 审批闸门只对用户看得懂的可见副作用有效：URL 字面量用户看不懂，SSRF 类结构性风险必须代码阻断；风险等级倒挂自检（匿名 GET 的 web_fetch 不应比带登录态的 browser_navigate 更严）能暴露登记遗漏——逐次审批未必是设计决策
+- lesson(promoted): SSRF 防护最小充分实现实证：WHATWG 已归一化整数/十六进制/八进制 IP 变形与 IPv6 压缩，字面量检查只需匹配归一化串；dns.lookup all:true 任一私网即阻断、解析失败放行（split-horizon 误伤不可接受）；重定向必须手动逐跳每跳重校验（公网开放重定向是绕过单点检查的标准路径），且 scheme 校验与私网豁免解耦
+- lesson(promoted): esbuild bundle 测试动态 import 依赖（new Function 逃逸 bundler）的产物必须放仓库目录内（node_modules 就近解析），tmpdir 会断链；pi write 工具真实参数名是 path，审批 harness 参数面错配会走 unknown 兜底失真——对照组语义要先实证再断言
+
 ### 12:28 | Codex
 
 - done: browser-use 权限审批机制重构：敏感域名纳入域名授权记忆（不再强制逐次确认）+ 决定性动作词表按动作语义拦截（支付/发布/删除/授权/交易，中英双语）豁免域名记忆与 bypass；bypass 模式非决定性操作零审批
