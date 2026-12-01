@@ -246,12 +246,12 @@ export interface AgentIpcApi {
     pattern: string
   ) => Promise<{ success: boolean; data?: AgentAllowlistEntry; error?: string }>
   agentAllowlistRemove: (id: string) => Promise<{ success: boolean; error?: string }>
-  agentGetRuntimeSnapshot: (sessionId?: string) => Promise<{
+  agentGetRuntimeSnapshot: (sessionId?: string, ownerId?: string) => Promise<{
     success: boolean
     data?: AgentRuntimeSnapshot
     error?: string
   }>
-  agentGetSessionStatus: (sessionId?: string) => Promise<{
+  agentGetSessionStatus: (sessionId?: string, ownerId?: string) => Promise<{
     success: boolean
     data?: AgentSessionStatus | null
     error?: string

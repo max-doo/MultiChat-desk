@@ -4882,9 +4882,9 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('agent:get-runtime-snapshot', async (_event, payload?: { sessionId?: string }) => {
+    ipcMain.handle('agent:get-runtime-snapshot', async (_event, payload?: { sessionId?: string; ownerId?: string }) => {
         try {
-            const data = agentSessionService.getRuntimeSnapshot(payload?.sessionId)
+            const data = agentSessionService.getRuntimeSnapshot(payload?.sessionId, payload?.ownerId)
             return { success: true, data }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
@@ -4892,9 +4892,9 @@ export async function registerIpcHandlers(
         }
     })
 
-    ipcMain.handle('agent:get-session-status', async (_event, payload?: { sessionId?: string }) => {
+    ipcMain.handle('agent:get-session-status', async (_event, payload?: { sessionId?: string; ownerId?: string }) => {
         try {
-            const data = agentSessionService.getSessionStatus(payload?.sessionId)
+            const data = agentSessionService.getSessionStatus(payload?.sessionId, payload?.ownerId)
             return { success: true, data }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)

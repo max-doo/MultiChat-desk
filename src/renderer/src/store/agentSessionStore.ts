@@ -1414,7 +1414,7 @@ function createAgentSessionStore(
     set({ snapshotLoading: true })
     const requestedSessionId = sessionId ?? get().currentSessionId ?? ''
     try {
-      const res = await getAgentApi().agentGetRuntimeSnapshot(requestedSessionId)
+      const res = await getAgentApi().agentGetRuntimeSnapshot(requestedSessionId, instanceKey)
       if (res.success && res.data) {
         const snapshotData = res.data
         set((s) => {
@@ -1449,7 +1449,7 @@ function createAgentSessionStore(
       return
     }
     try {
-      const res = await getAgentApi().agentGetSessionStatus(requestedSessionId)
+      const res = await getAgentApi().agentGetSessionStatus(requestedSessionId, instanceKey)
       if (res.success && get().currentSessionId === requestedSessionId) {
         set({ sessionStatus: res.data ?? null })
       }

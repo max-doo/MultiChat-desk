@@ -4492,10 +4492,10 @@ export class AgentSessionService {
     this.sendRuntimeChanged('model')
   }
 
-  public getRuntimeSnapshot(sessionId?: string): AgentRuntimeSnapshot {
+  public getRuntimeSnapshot(sessionId?: string, ownerId?: string): AgentRuntimeSnapshot {
     const providers = this.buildProviders()
-    const active = this.getActiveModelInfo(sessionId)
-    const status = this.getSessionStatus(sessionId)
+    const active = this.getActiveModelInfo(sessionId, ownerId)
+    const status = this.getSessionStatus(sessionId, ownerId)
     return {
       providers,
       active,
@@ -4506,8 +4506,8 @@ export class AgentSessionService {
     }
   }
 
-  public getSessionStatus(sessionId?: string): AgentSessionStatus | null {
-    const active = this.getActiveModelInfo(sessionId)
+  public getSessionStatus(sessionId?: string, ownerId?: string): AgentSessionStatus | null {
+    const active = this.getActiveModelInfo(sessionId, ownerId)
     const session = this.resolveSession(sessionId)
     if (!session) {
       return { active, context: null, stats: null, compaction: null }
@@ -4953,19 +4953,21 @@ export class AgentSessionService {
     return this.activeSessions.values().next().value?.session ?? null
   }
 
-  private getActiveModelInfo(sessionId?: string): AgentActiveModel {
+  private getActiveModelInfo(sessionId?: string, ownerId?: string): AgentActiveModel {
     const session = this.resolveSession(sessionId)
-    const ownerId = this.ownerOfSession(sessionId)
+    // ownerId 缺失时回落到会话归属表：草稿态（尚无 sessionId）下调用方必须
+    // 显式传入，否则面板级偏好像写进黑洞——写入与读取解析不对称。
+    const resolvedOwner = ownerId ?? this.ownerOfSession(sessionId)
     let storedProvider =
-      this.readScoped<string>('providerId', sessionId, ownerId) || (this.store.get('agent_active_provider') as string) || ''
+      this.readScoped<string>('providerId', sessionId, resolvedOwner) || (this.store.get('agent_active_provider') as string) || ''
     let storedModel =
-      this.readScoped<string>('modelId', sessionId, ownerId) || (this.store.get('agent_active_model') as string) || ''
+      this.readScoped<string>('modelId', sessionId, resolvedOwner) || (this.store.get('agent_active_model') as string) || ''
     if (!storedProvider || !storedModel || this.isProviderDisabled(storedProvider)) {
       const fallback = this.firstEnabledModel()
       if (fallback) {
         storedProvider = fallback.providerId
         storedModel = fallback.modelId
-        if (!sessionId && !ownerId) {
+        if (!sessionId && !resolvedOwner) {
           this.store.set('agent_active_provider', storedProvider)
           this.store.set('agent_active_model', storedModel)
         }
@@ -4978,7 +4980,7 @@ export class AgentSessionService {
 
     let availableThinkingLevels: AgentThinkingLevel[] = []
     let supportsThinking = false
-    let thinkingLevel: AgentThinkingLevel = this.resolveThinkingLevel(sessionId, ownerId) as AgentThinkingLevel
+    let thinkingLevel: AgentThinkingLevel = this.resolveThinkingLevel(sessionId, resolvedOwner) as AgentThinkingLevel
     if (session) {
       try {
         availableThinkingLevels = session.getAvailableThinkingLevels() as AgentThinkingLevel[]

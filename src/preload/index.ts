@@ -958,10 +958,10 @@ const api = {
     ipcRenderer.invoke('agent:allowlist-add', { tool, pattern }),
   agentAllowlistRemove: (id: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:allowlist-remove', { id }),
-  agentGetRuntimeSnapshot: (sessionId?: string): Promise<{ success: boolean; data?: AgentRuntimeSnapshot; error?: string }> =>
-    ipcRenderer.invoke('agent:get-runtime-snapshot', { sessionId }),
-  agentGetSessionStatus: (sessionId?: string): Promise<{ success: boolean; data?: AgentSessionStatus | null; error?: string }> =>
-    ipcRenderer.invoke('agent:get-session-status', { sessionId }),
+  agentGetRuntimeSnapshot: (sessionId?: string, ownerId?: string): Promise<{ success: boolean; data?: AgentRuntimeSnapshot; error?: string }> =>
+    ipcRenderer.invoke('agent:get-runtime-snapshot', { sessionId, ownerId }),
+  agentGetSessionStatus: (sessionId?: string, ownerId?: string): Promise<{ success: boolean; data?: AgentSessionStatus | null; error?: string }> =>
+    ipcRenderer.invoke('agent:get-session-status', { sessionId, ownerId }),
   agentSetThinkingLevel: (sessionId: string, level: AgentThinkingLevel, ownerId?: string): Promise<{ success: boolean; data?: AgentActiveModel; error?: string }> =>
     ipcRenderer.invoke('agent:set-thinking-level', { sessionId, level, ownerId }),
   agentCompact: (sessionId: string, instructions?: string): Promise<{ success: boolean; data?: AgentCompactResult; error?: string }> =>
