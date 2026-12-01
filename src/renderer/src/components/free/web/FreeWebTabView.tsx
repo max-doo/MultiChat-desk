@@ -11,16 +11,20 @@ import {
   useEffect,
   useImperativeHandle,
   useMemo,
-  useRef
+  useRef,
+  useState
 } from 'react'
 import type { FreeWebTab } from '../../../../../shared/types/freeWorkbench'
 import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
+import { registerBrowserUsePane, unregisterBrowserUsePane } from '../../../services/browserUseBridge'
 import {
   useWebviewLifecycle,
   type WebviewHibernationStore
 } from '../../../hooks/useWebviewLifecycle'
 import { AppIcon } from '../../icons/AppIcon'
 import WebviewFindBar from '../../WebviewFindBar'
+import AgentControlOverlay, { type AgentControlCursorState } from './AgentControlOverlay'
+import type { AgentCursorKind } from './agentCursorSvg'
 
 export interface FreeWebTabNavState {
   canGoBack: boolean
@@ -78,6 +82,24 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
         registry.clear()
       }
     }, [])
+
+    // ── browser-use 目标注册表（契约第三节）──
+    // 与 registerWebviewType 共生的第二套登记：registerWebviewType 决定外链路由语义，
+    // browseruse 注册表决定 Agent 可感知/操作的目标清单，两套独立互不干扰。
+    // 登记时机与去重：dom-ready 链上 wcId 不变时只登记一次；渲染进程崩溃重建后
+    // wcId 变化，此时换绑登记（旧 wcId 随之失效，注销由 main 侧/卸载兜底）。
+    const browserUseWcIdRef = useRef<number | null>(null)
+    useEffect(() => {
+      return () => {
+        // webview 元素销毁（含 LRU 真卸载、标签关闭、面板关闭）即注销注册表目标；
+        // 休眠导航 about:blank 不注销——guest webContents 仍存活，目标保持有效。
+        const wcId = browserUseWcIdRef.current
+        if (wcId !== null) {
+          unregisterBrowserUsePane(paneId, wcId)
+          browserUseWcIdRef.current = null
+        }
+      }
+    }, [paneId])
 
     // 休眠快照适配器：读写直落 store 的 FreeWebTab（7.2(1) 快照上提的唯一事实源）。
     // read/write 内一律 getState() 取最新，避免闭包缓存陈旧数据。
@@ -137,6 +159,21 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       onWebviewReady: (wcId: number) => {
         registeredWcIdsRef.current.add(wcId)
         void window.api.registerWebviewType(wcId, 'browser').catch(() => undefined)
+        // browser-use 登记：wcId 不变则幂等跳过（dom-ready 每次导航都触发 report）；
+        // wcId 变化（崩溃重建）则先注销旧绑定再登记新目标。
+        const prevWcId = browserUseWcIdRef.current
+        if (prevWcId !== wcId) {
+          if (prevWcId !== null) {
+            unregisterBrowserUsePane(paneId, prevWcId)
+          }
+          browserUseWcIdRef.current = wcId
+          // 契约最小实现：注册时携带当前 url（后续导航 main 侧可从 webContents 实时读取）。
+          // url 取 store 最新值而非闭包 tab.url——回流可能领先于渲染提交。
+          const state = useFreeWorkbenchStore.getState()
+          const pane = state.panes[paneId]
+          const liveTab = pane?.type === 'web' ? pane.tabs.find((t) => t.id === tab.id) : undefined
+          registerBrowserUsePane(paneId, wcId, liveTab?.url || tab.url || '')
+        }
         handleWebviewReady(wcId)
       }
     })
@@ -291,6 +328,56 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       }
     }, [tab.id, onFaviconChange])
 
+    // ── Agent 控制遮罩（browser-use 演出层，AgentControlOverlay 集成）──
+    // 事件均为 wcId 寻址：仅本标签 webview 的 wcId 匹配才驱动演出。
+    // - overlay-state active 上升沿开启演出并复位「用户接管」标记（新一轮控制会话）；
+    // - 用户点接管按钮/Esc 只是本地隐藏遮罩（released 置位），main 不感知也不受影响，
+    //   同一控制会话内的后续 cursor-move 不再重新点亮遮罩——这正是「退出接管」的语义；
+    // - control 结束（active:false）时复位 released 并清指针。
+    const [overlayActive, setOverlayActive] = useState(false)
+    const [overlayCursor, setOverlayCursor] = useState<AgentControlCursorState | null>(null)
+    const overlayReleasedRef = useRef(false)
+    // 最近一次 overlay-state 的 active 值：用于识别控制会话上升沿（false→true）。
+    // 用户接管后 main 侧 active 仍为 true，同会话内重复 true 不算上升沿；
+    // 若 main 在批次间广播过 false，下一批 true 重新点亮遮罩（「下次动作重新激活」）。
+    const overlayWasActiveRef = useRef(false)
+
+    useEffect(() => {
+      const unsubscribe = window.api.onBrowserUseOverlayState(({ wcId, active }) => {
+        if (browserUseWcIdRef.current === null || wcId !== browserUseWcIdRef.current) return
+        if (active && !overlayWasActiveRef.current) {
+          // 新控制会话上升沿：复位接管标记，演出重新对用户可见
+          overlayReleasedRef.current = false
+        }
+        overlayWasActiveRef.current = active
+        setOverlayActive(active)
+        if (!active) setOverlayCursor(null)
+      })
+      return unsubscribe
+    }, [])
+
+    useEffect(() => {
+      const unsubscribe = window.api.onBrowserUseCursorMove(({ wcId, x, y, vw, kind }) => {
+        if (browserUseWcIdRef.current === null || wcId !== browserUseWcIdRef.current) return
+        if (overlayReleasedRef.current) return
+        // 契约换算：scale = webview 元素 CSS 宽度 / vw（x/y 为页面视口 CSS 像素）。
+        // vh 按同一 scale 推导纵向（main 侧 vw/vh 等比实测，单 scale 即契约约定）。
+        const webview = webviewRef.current
+        if (!webview || vw <= 0) return
+        const elementWidth = webview.clientWidth
+        if (elementWidth <= 0) return // 隐藏/未排布时不产出坐标
+        const scale = elementWidth / vw
+        setOverlayCursor({ x: x * scale, y: y * scale, kind: kind as AgentCursorKind })
+      })
+      return unsubscribe
+    }, [])
+
+    const handleOverlayRelease = useCallback((): void => {
+      overlayReleasedRef.current = true
+      setOverlayActive(false)
+      setOverlayCursor(null)
+    }, [])
+
     return (
       <div
         className="absolute inset-0"
@@ -350,6 +437,16 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
           className={`w-full h-full bg-white ${isHibernated ? 'invisible pointer-events-none' : ''}`}
           allowpopups
           tabIndex={-1}
+        />
+        {/* Agent 控制遮罩：DOM 顺序在 webview 之后叠 z-20，仅 active 时渲染（见组件头说明）。
+            Esc 可达性说明（W4 未决问题 2）：webview 聚焦时按键由 guest 进程消费，
+            宿主的 capture 监听收不到 Esc。遮罩激活瞬间会把焦点收进宿主根节点（组件内部
+            实现），此后 Esc 正常生效；若焦点竞态导致 Esc 偶发不可达，右上角「接管」
+            按钮在全量拦截链上始终可点，作为兜底出口——按任务约定接受此现状。 */}
+        <AgentControlOverlay
+          active={overlayActive}
+          cursor={overlayCursor}
+          onRelease={handleOverlayRelease}
         />
       </div>
     )

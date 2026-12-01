@@ -1,6 +1,6 @@
 // 自由工作台页面：零重载渲染池 + Zen 快捷键 + 关闭确认收口
 // 顶部胶囊在 Layout.tsx 标题栏中央挂载（free_workbench 模式），本页只承载主画布。
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import ConfirmModal from '../components/ConfirmModal'
 import FreePanePool from '../components/free/FreePanePool'
 import FreeUnifiedBar from '../components/free/FreeUnifiedBar'
@@ -11,6 +11,7 @@ import { disposeFilePaneStore } from '../store/workbenchStore'
 import { useFreeWorkbenchStore } from '../store/freeWorkbenchStore'
 import { useAppStore } from '../store/appStore'
 import { consumeGovernorHibernatedTab, getWebTabHandle } from '../services/webviewResourceGovernor'
+import { waitForBrowserUsePaneWcId } from '../services/browserUseBridge'
 
 interface FreeWorkbenchPageProps {
   isActive: boolean
@@ -24,6 +25,60 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
   useEffect(() => {
     void init()
   }, [init])
+
+  // browseruse:create-pane 仲裁应答（契约第三节）：main 侧面板创建请求在自由工作台落地。
+  // 语义决策：
+  // - 仅自由工作台处于前台（isActive）时受理；非自由模式/后台立即回执错误，
+  //   让 main 快速失败而非空等 8s 超时（browser 工具在非自由模式退化为不可用）。
+  // - 创建走最小路径：diff 识别 addPane('web') 产生的新面板 id（store 无回返值的既有形态）。
+  //   契约措辞 type='browser' 即 web 面板——FreePaneType 无 browser 成员，
+  //   browser/ai 的区分在 webview 登记层（registerWebviewType/browseruse 注册表）。
+  // - 初始 url：载荷携带时导航首标签（tab 有 url 才会挂载实体 webview，随后产生 wcId）；
+  //   未携带则面板保持默认起始页（无 webview 可等），立即回执仅含 paneId（契约允许 wcId 可选）。
+  // - wcId 等待超时（6s，小于 main 侧 8s 仲裁上限）回执 error 并附 paneId，main 可决定清理。
+  // 监听全程挂载（页面隐藏期间也应答），不随 isActive 卸载——后台创建请求同样需要明确答复。
+  const isActiveRef = useRef(isActive)
+  isActiveRef.current = isActive
+  useEffect(() => {
+    const unsubscribe = window.api.onBrowserUseCreatePane(({ requestId, url }) => {
+      const reply = (payload: { paneId?: string; wcId?: number; error?: string }): void => {
+        void window.api
+          .browserUsePaneCreated({ requestId, ...payload })
+          .catch(() => undefined)
+      }
+      if (!isActiveRef.current) {
+        reply({ error: '自由工作台未处于前台，browser 面板创建不可用' })
+        return
+      }
+      const state = useFreeWorkbenchStore.getState()
+      const beforeIds = new Set(Object.keys(state.panes))
+      state.addPane('web')
+      const after = useFreeWorkbenchStore.getState()
+      const newPaneId = Object.keys(after.panes).find((id) => !beforeIds.has(id))
+      if (!newPaneId) {
+        reply({ error: '面板创建失败：布局不可用或已达面板数量上限' })
+        return
+      }
+      const pane = after.panes[newPaneId]
+      const initialUrl = typeof url === 'string' ? url.trim() : ''
+      if (!initialUrl) {
+        // 起始页形态：无实体 webview，无 wcId 可等，直接回执面板身份
+        reply({ paneId: newPaneId })
+        return
+      }
+      if (pane?.type === 'web' && pane.tabs[0]) {
+        after.webNavigateTab(newPaneId, pane.tabs[0].id, initialUrl)
+      }
+      void waitForBrowserUsePaneWcId(newPaneId, 6000).then((wcId) => {
+        if (wcId === null) {
+          reply({ paneId: newPaneId, error: 'webview 就绪超时' })
+        } else {
+          reply({ paneId: newPaneId, wcId })
+        }
+      })
+    })
+    return unsubscribe
+  }, [])
 
   // 回页自动唤醒：页面隐藏期间被 Governor 休眠（内存压力/容量淘汰）的面板恢复活跃。
   // 覆盖范围刻意收窄——ai 面板与 web 面板「当前活跃标签」：
