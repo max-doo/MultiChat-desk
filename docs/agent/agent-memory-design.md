@@ -74,7 +74,7 @@
 
 ### 2.2 注入通道：静态指令与规则走原生链，动态记忆走隐藏消息
 
-pi 在**会话创建时**一次性读取 AGENTS.md 冻结进 system prompt（`resource-loader` 的 `loadProjectContextFiles`），会话内不重读。system prompt 的组装顺序固定为 preamble → tools → rules → docs → addendum（appendSystemPrompt）→ project_context（AGENTS.md）→ skills——**AGENTS.md 天然落在 prompt 尾部**，仅 skills 更靠后，这个位置对前缀缓存友好：头部高复用内容不受尾部内容影响。pi 内核其实支持 `diffSystemPromptSections` 对单个 section 做中途补丁更新，但现有 `systemPromptTrim` 扩展以 forceSystemPrompt 方式返回整串，会把结构化 sections 压平、该机制随之失效；因此本方案不以"中途更新 system prompt"作为任何内容的新鲜度手段。
+pi 在**会话创建时**一次性读取 AGENTS.md 冻结进 system prompt（`resource-loader` 的 `loadProjectContextFiles`），会话内不重读。system prompt 的组装顺序固定为 preamble → tools → rules → docs → addendum（appendSystemPrompt）→ project_context（AGENTS.md）→ skills——**AGENTS.md 天然落在 prompt 尾部**，仅 skills 与 cwd 更靠后，这个位置对前缀缓存友好：头部高复用内容不受尾部内容影响。pi 内核其实支持 `diffSystemPromptSections` 对单个 section 做中途补丁更新，但现有 `systemPromptTrim` 扩展以 forceSystemPrompt 方式返回整串，会把结构化 sections 压平、该机制随之失效；因此本方案不以"中途更新 system prompt"作为任何内容的新鲜度手段。
 
 KV 缓存成本模型需要精确理解：缓存失效不是全有或全无，而是从**第一个变化的字节往后**全部重算。因此正确策略是"头部冻结 + 尾部 append-only"——system prompt 整体在会话内冻结（任何中途改写都会让其后整段对话历史重算，代价极大），需要新鲜度的内容一律以追加消息形式落在消息流尾部，失效范围仅限追加点之后。这个特性对两类内容影响不同，因此注入分三个通道：
 
@@ -229,3 +229,23 @@ AGENTS.md 的根本风险是"知识落后于代码"：重构后旧约束残留�
 - **权限实现**：`write_memory` 登记 kind=write/paths=declared；`decidePermission` 特判——rules 任何模式弹审批（bypass 不豁免、白名单因无 path 参数结构性无法命中、NO_ALWAYS_ALLOW 隐藏"总是允许"按钮），global/project 在 auto/bypass 直通、readonly 拒绝；memory-rules-write 新增理由码同步五个登记点（policy 枚举、shared 类型、CATEGORY_LABELS、NO_ALWAYS_ALLOW、narrator switch）。
 - **已知偏差**：`write_memory` 对 AGENTS.md 索引区的修改**不会**出现在 diff 审阅（file change tracker 依赖工具 args 的 path 参数，write_memory 无此参数）——记忆操作本身作为工具调用在会话 UI 可见，设计稿"符合预期"一句按此修正理解；项目记忆绑定 cwd（即会话工作区根），祖先目录 AGENTS.md 中的索引区不参与注入（边界决策）。
 - **冒烟验证**：`scratch/memory-smoke/` 三组脚本共 87 项断言全过（存储编排、工具编排、权限裁决、真实 pi DefaultResourceLoader 剥离、注入状态机）；tsconfig.node/web 类型检查与 eslint 全清，pnpm run build 通过。运行时端到端验收（真实会话写入-召回-压缩重注）以独立 worker 验收为准。
+
+### 7.1 独立审查返修（2026-12-01 第二轮）
+
+规格审查 worker 实证发现两类硬违约与一批腐蚀型缺陷，已全部修复并固化进冒烟回归（smoke4）：
+
+- **C1 容量半写**：upsert 原顺序为先详情后索引，容量拒绝时详情页已落盘成孤儿。修复：容量预检在合并条目集上先行（agentsPath 锁内），通过后详情页与索引在同一锁内顺序落盘。
+- **C2 字节腐蚀**：`spliceIndexRegion` 原实现归一化换行导致标记区外 CRLF 被改写为 LF。修复：索引区定位与拼接全程在原始字节上进行（`findIndexRegionRaw` + `readRawTextIfExists`），标记外内容逐字节透传，索引区内部按文件主导换行符重写。rules 小节同理重写为行区间外科手术——代码围栏内的 `## ` 不再被当作小节标题，小节间空行与行尾空白原样保留。
+- **M2 幽灵小节**：MEMORY.md 条目标题改为日期强制（`## key · YYYY-MM-DD`），正文里不带日期的二级标题永远算条目内容，replace/remove 语义恢复正确。
+- **M3/Mi1 注入状态机**：压缩与 rewind 后统一置 `force` 哨兵——下一回合无论哈希是否巧合相同都按当前真实状态强制重注一次（快照或空墓碑），覆盖"残留旧快照"全部剧本；代价上限一条 20 token 小消息，换取状态机简单且全剧本正确。
+- **M4 跨会话写竞态**：`write_memory` 纳入工作区写锁判定（不入 FILE_MUTATION_TOOLS——该集合驱动依赖 args.path 的基线捕获），与 pi 普通 write/edit 对 AGENTS.md 的编辑互斥。
+- **M5 git 提示**：首次创建项目记忆目录且检测到 `.git` 时，upsert 结果附提交决策提示。
+- **Mi2/Mi3**：rebuild-index 对详情页摘要做秘密形状扫描（命中跳过并报告）；rules 单条正文超 100 行拒绝写入（全局规则注入每个会话 system prompt，属成本承诺范围）。
+
+### 7.2 运行时验收返修（2026-12-01 第三轮）
+
+运行时验收 worker 在真实模型回合下验证通过验收项 1-5 与容量预检、围栏保护回归，并发现两处残余缺陷，已修复：
+
+- **P1 索引区定位正则跨行吞字节**：`findIndexRegionRaw` 初版用 `\s*`（含 `\r\n`）匹配标记行，会吞掉标记前后的空行并把 `\r` 孤悬在区外，CRLF 文件经一次写入即出现标记粘连与混合换行。修复：弃用正则，改为字面定位 + 行边界手工展开，`region.end` 定义为 end 标记行内容末尾（行尾换行字节归外部保留）。smoke4 新增 C2b/C2c 字节级断言精确复刻验收实证场景。
+- **P3 rules 正文裸 `## ` 标题**：会被小节解析器当作新小节边界，upsert/remove 后残留孤儿。修复：写入期护栏——围栏外裸二级标题拒绝写入并引导改用 `###` 或代码围栏。
+- **验收项 6 的已知行为记录**：`newSession` 的 cwd 缺省 fallback 到 `process.cwd()`（dev 下即仓库根），`cwdIsValidWorkspace` 只检查目录存在——无工作区保护分支在 dev 实例结构性不可达，project 写入会落进仓库根的 `.multideck/`。v1 接受该行为并记录于此；后续如需收紧，语义选项是"cwd 等于 process.cwd 回退值时拒绝 project 写入"。

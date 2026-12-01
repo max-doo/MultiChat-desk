@@ -46,7 +46,7 @@ import { safeError, redactCredential } from './redact'
 import { createContextCompressionExtension, DEFAULT_COMPRESSION_CONFIG, type CompressionConfig } from '../extensions/contextCompression'
 import { createSystemPromptTrimExtension } from '../extensions/systemPromptTrim'
 import { createWorkbenchContextExtension } from '../extensions/workbenchContext'
-import { createMemorySnapshotExtension } from '../extensions/memorySnapshot'
+import { createMemorySnapshotExtension, MEMORY_SNAPSHOT_FORCE_REINJECT } from '../extensions/memorySnapshot'
 import { memorySystemPrompt } from './memoryPrompt'
 import { createMemoryTool } from './memoryTool'
 import { fileReadingGuidancePrompt } from './agentGuidancePrompt'
@@ -2344,7 +2344,14 @@ export class AgentSessionService {
       // 同工作区写锁：修改型工具/非只读 Shell 在基线捕获前取锁，
       // 同 cwd 其他会话的修改操作自动排队（前端经 agent:workspace-lease 获提示）。
       // 锁在 tool_execution_end 释放；abort/agent_end/淘汰有兜底释放。
-      const needsWriteLease = FILE_MUTATION_TOOLS.has(toolName) || (SHELL_TOOLS.has(toolName) && !check.readOnlyCommand)
+      // write_memory 显式入列：它改写 AGENTS.md 索引区，与普通 write/edit 对同一文件
+      // 的编辑存在跨会话写竞态——进程内 fileLock 只串行 write_memory 自身，
+      // 必须经工作区写锁与 pi 的 edit 工具互斥。不入 FILE_MUTATION_TOOLS：
+      // 该集合还驱动基线捕获（依赖 args.path，write_memory 没有）。
+      const needsWriteLease =
+        FILE_MUTATION_TOOLS.has(toolName) ||
+        toolName === 'write_memory' ||
+        (SHELL_TOOLS.has(toolName) && !check.readOnlyCommand)
       if (needsWriteLease) {
         try {
           await this.acquireWriteLease(sessionId, cwd, context.toolCall.name)
@@ -3129,8 +3136,9 @@ export class AgentSessionService {
    * 设计要点：
    * - abort 在 LLM 生成期是安全的：未持久化的部分内容不进 transcript 也不进
    *   内存 state（pi 仅在 message_end 入库），不会留下截断的 toolCall。
-   * - 打捞文本包装进用户消息而非自定义消息：custom message 不进 LLM 上下文，
-   *   只有 user 消息能让模型看到"被打断前写到哪"。
+   * - 打捞文本包装进用户消息而非自定义消息：custom message 虽会进 LLM 上下文
+   *   （convertToLlm 把 custom_message 投影为 user 消息），但以独立消息形态追加，
+   *   与"接着断点继续写"所需的输出前缀语义不符。
    * - 打捞文本不进 UI 显示：pendingRawUserInputs 机制让气泡只显示用户实际
    *   输入，包装部分仅存在于发给模型的 payload 与磁盘 transcript。
    */
@@ -3564,9 +3572,10 @@ export class AgentSessionService {
       throw new Error('撤回被取消')
     }
     active.lastInjectedEditorContext = undefined
-    // rewind 改写历史后 append-only 假设失效，记忆快照注入状态一并重置，
-    // 下一回合在新历史基础上按当前记忆内容重新注入。
-    active.lastInjectedMemoryHash = undefined
+    // rewind 改写历史后 append-only 假设失效，记忆快照注入状态置为 force：
+    // 下一回合无论内容是否变化都按当前真实状态强制重注一次，
+    // 覆盖"残留旧快照但哈希巧合相同/记忆已清空"的全部剧本。
+    active.lastInjectedMemoryHash = MEMORY_SNAPSHOT_FORCE_REINJECT
     // rewind 改写历史后，压缩语义已变化：丢掉运行中排队的手动压缩意图，
     // 由用户在新历史基础上重新决定。
     if (active.pendingManualCompact) {

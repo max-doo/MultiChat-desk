@@ -14,11 +14,14 @@
 import type { AgentToolResult } from '@earendil-works/pi-coding-agent'
 import { join } from 'path'
 import { stat } from 'fs/promises'
+import { existsSync } from 'fs'
 import {
   MemoryError,
   MEMORY_LINE_CAP,
   globalMemoryOps,
+  memoryDirPathOf,
   projectMemoryOps,
+  rejectBareRuleHeadings,
   rejectIfSecret,
   requireSlug,
   rulesOps
@@ -157,6 +160,7 @@ export async function createMemoryTool(cwd: string, agentDir: string) {
         }
 
         if (target === 'rules') {
+          if (action === 'upsert') rejectBareRuleHeadings(params.content!)
           const ops = rulesOps(globalAgentsPath)
           if (action === 'upsert') {
             const result = await ops.upsert(key!, params.content!)
@@ -185,10 +189,17 @@ export async function createMemoryTool(cwd: string, agentDir: string) {
           if (!params.title || params.title.trim() === '') {
             return errorResult(`project upsert 必须提供 title（一行索引摘要，含触发词）`)
           }
+          // 首次创建记忆目录且项目在 git 管理下时，附带一次提交决策提示：
+          // 项目记忆随仓库迁移，误提交秘密即泄露，这句提示是该风险条款的落地手段。
+          const firstCreation = !existsSync(memoryDirPathOf(cwd))
           const result = await ops.upsert(key!, params.title, params.content!)
+          const gitHint =
+            firstCreation && existsSync(join(cwd, '.git'))
+              ? ' 注意：该项目受 git 管理，记忆文件会随仓库迁移，请自行决定是否提交 .multideck/memory/（涉敏内容建议 gitignore）。'
+              : ''
           return okResult(
-            `已写入项目记忆「${key}」（详情页 .multideck/memory/${key}.md，索引区现 ${result.entries} 条）。`,
-            { target, action, key, entries: result.entries, lines: result.lines }
+            `已写入项目记忆「${key}」（详情页 .multideck/memory/${key}.md，索引区现 ${result.entries} 条）。${gitHint}`,
+            { target, action, key, entries: result.entries, lines: result.lines, ...(gitHint ? { gitDetected: true } : {}) }
           )
         }
         if (action === 'remove') {

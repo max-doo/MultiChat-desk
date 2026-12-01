@@ -2,6 +2,29 @@
 
 ## 2026-12-01
 
+### 19:32 | Codex
+
+- done: 记忆系统运行时验收三轮闭环：验收项1-5全过、项6记录为已知行为（cwd fallback 语义）；P1 索引区定位正则跨行吞字节修复（字面定位+行边界手工展开，region.end 定义到 end 标记行内容末尾），P3 rules 裸二级标题写入期护栏；运行时 worker 定向复验字节保真与拒绝链路均通过，测试数据已清理
+- modified:
+  - `src/main/services/memoryStore.ts`
+  - `src/main/services/memoryTool.ts`
+  - `scratch/memory-smoke/smoke4.js`
+  - `docs/agent/agent-memory-design.md`
+- lesson(promoted): multiline 模式下 \s 含 \r\n 会跨行吞字节，正则匹配行内空白必须用 [ \t]；涉及字节保真的文本定位一律用字面定位+行边界手工展开，不用边界语义隐式的正则简写
+
+### 19:04 | Codex
+
+- done: 记忆系统独立审查返修（spec worker 报告 C1/C2/M1-M5/Mi2/Mi3 全修）：容量预检防半写孤儿、索引区与 rules 小节改为原始字节外科手术（CRLF/行尾空白/空行保真、代码围栏跳过）、MEMORY.md 条目标题日期强制防幽灵小节、注入状态机改 force 哨兵（compact/rewind 后强制重注）、write_memory 纳入工作区写锁、rebuild-index 秘密扫描、rules 单条 100 行护栏、git 首次提示；smoke4 回归断言固化，全部冒烟通过
+- modified:
+  - `src/main/services/memoryStore.ts`
+  - `src/main/services/memoryTool.ts`
+  - `src/main/extensions/memorySnapshot.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `docs/agent/agent-memory-design.md`
+  - `scratch/memory-smoke/`
+- lesson(promoted): 对用户主权文件（AGENTS.md/MEMORY.md）做程序化编辑时，任何'读-解析-重序列化'方案都会腐蚀无关字节（换行符/空行/行尾空白/围栏内容）；唯一正确姿势是按行区间外科手术：原始字节读取+偏移量切片替换，剥离-归还边界空行
+- lesson(promoted): markdown 二级标题做条目定界符必然与正文内容碰撞，定界符必须带内容不可能自然产生的结构要素（如强制日期戳 ## key · YYYY-MM-DD）
+
 ### 18:02 | Codex
 
 - done: 完成 Agent MCP 接入设计文档：选型 pi 内核内置 createMcpExtension（否决 pi-mcp-adapter 与自研），明确三阶段实施。经三轮独立评审修订，实证关键坑位：dispose() 不发射 session_shutdown 需 createTransport 注册表自建关闭路径；深导入被 exports 拦死需 file URL 绕行（import.meta.resolve 或 require.resolve.paths 探测）；project trust 默认 true 必须 loadConfig 硬编码 false；exposure 内核默认 codemode 需写盘强制显式；bindExtensions bindings(uiContext+mode:print) 是通知桥接正解；mcp.log 只记服务器主动通知不含连接错误
