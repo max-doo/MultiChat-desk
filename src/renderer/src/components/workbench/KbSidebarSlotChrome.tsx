@@ -132,7 +132,7 @@ export function KbSlotActions({ slotId, darkChrome = false }: { slotId: KbSlotId
           value={null}
           onChange={() => undefined}
           className="relative shrink-0"
-          dropdownWidth="w-60"
+          dropdownWidth="w-52"
           hideArrow
           buttonClassName={`w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 ${
             darkChrome
@@ -141,11 +141,11 @@ export function KbSlotActions({ slotId, darkChrome = false }: { slotId: KbSlotId
           }`}
           renderButton={() => <AppIcon name="view_column_2" size={20} />}
           renderContent={(close) => (
-            <div className="py-1">
-              <div className="px-3 pt-1.5 pb-1 text-caption font-medium text-text-secondary/80 select-none">
+            <div className="py-1 text-[12.5px]">
+              <div className="px-2.5 pt-1 pb-1.5 text-caption font-medium text-text-secondary/80 select-none">
                 第二个侧边栏打开什么？
               </div>
-              <div className="grid grid-cols-2 gap-0.5 px-2 pb-1.5">
+              <div className="px-1 pb-1">
                 {KB_SLOT_TYPE_ORDER.map((t) => {
                   const m = KB_SLOT_TYPE_META[t]
                   return (
@@ -156,12 +156,12 @@ export function KbSlotActions({ slotId, darkChrome = false }: { slotId: KbSlotId
                         addSidebarSlot(t)
                         close()
                       }}
-                      className="flex flex-col items-center gap-1.5 px-2 py-3 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors text-gray-700 dark:text-gray-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
                     >
-                      <span className={`w-9 h-9 rounded-xl flex items-center justify-center ${m.iconClass}`}>
-                        <AppIcon name={m.icon} size={18} />
+                      <span className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${m.iconClass}`}>
+                        <AppIcon name={m.icon} size={13} />
                       </span>
-                      <span className="text-caption font-medium text-text-primary">{m.label}</span>
+                      <span className="flex-1 font-medium">{m.label}</span>
                     </button>
                   )
                 })}
