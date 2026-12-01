@@ -130,6 +130,11 @@ export default function WorkbenchXlsxFormulaBar(props: WorkbenchXlsxFormulaBarPr
         spellCheck={false}
         className="flex-1 min-w-0 h-6 px-1 rounded bg-transparent text-body text-text-primary outline-none focus:bg-black/[0.03] dark:focus:bg-white/[0.04] read-only:cursor-default"
       />
+      {meta?.f === true && (
+        <span className="shrink-0 text-label text-text-secondary whitespace-nowrap select-none">
+          公式格只读，可在 Excel/WPS 中编辑
+        </span>
+      )}
     </div>
   )
 }
