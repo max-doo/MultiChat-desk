@@ -93,7 +93,7 @@
 ### W1 感知内核（wave 1）
 
 - 拥有：`src/main/services/browserUse/domSerializer.ts`（注入脚本源码，模板字符串导出）、`src/main/services/browserUse/serializerTypes.ts`
-- 参照 `scripts/spike-browser-use/lib/extract-dom-injected.js` 进化：xpath 双索引、shadow DOM 穿透（参考 `src/shared/utils/webviewScripts.ts` TreeWalker 经验）、同源 iframe 穿透（含 frame 偏移坐标记录 frameX/frameY）、token 三道闸（视口优先/80 字符截断/分页）、`data-browseruse-idx` 标记
+- 在 spike 阶段验证过的 DOM 提取脚本基础上进化：xpath 双索引、shadow DOM 穿透（参考 `src/shared/utils/webviewScripts.ts` TreeWalker 经验）、同源 iframe 穿透（含 frame 偏移坐标记录 frameX/frameY）、token 三道闸（视口优先/80 字符截断/分页）、`data-browseruse-idx` 标记
 - 验收：worktree 内 spike 脚本对 dev 实例 browser 面板实测，chatgpt.com 与一个密集页面提取指标不劣于 spike 基线（104 tokens/12 元素）
 
 ### W4 遮罩 UI（wave 1，与 W1 并行）

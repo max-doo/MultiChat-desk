@@ -1,7 +1,7 @@
 /**
  * Browser-use 感知内核：DOM 序列化注入脚本。
  *
- * 以 scripts/spike-browser-use/lib/extract-dom-injected.js（实测验证过的 spike 基线）
+ * 以 spike 阶段实测验证过的 DOM 提取脚本为基线
  * 进化而来，输出 llmText 格式与 spike 兼容（[N]<tag ...>），相对 spike 的增量：
  * - xpath 双索引：每个可交互元素记录 index + xpath + scopePath（iframe/shadow 嵌套链），
  *   供动作层在元素 detach 后按 xpath 逐级重定位（browser-use-design.md 4.3-4）。

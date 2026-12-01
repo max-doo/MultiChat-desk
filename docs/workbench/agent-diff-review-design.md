@@ -469,7 +469,7 @@ src/renderer/src/
 
 验证 = lint + build + vitest 内核单测 + 桌面实测 + CDP 行为验收。TipTap 迁移后 `markdown/` 内核已有 vitest 无头测试基础设施（`vitest.config.markdown.ts`），diff 引擎与 decoration 投影逻辑的验证以 headless 测试为主，CDP 验收聚焦 DOM 依赖交互。
 
-1. **服务层无头测试**：仿照 `scripts/verify-agent-file-revert.mjs` 的 esbuild + electron stub 模式，对 `DiffReviewService` 做真实文件级测试：基线捕获幂等、原子写、消亡检测、并发串行锁、预熔断降级。
+1. **服务层无头测试**：采用 esbuild 打包 + stub electron 的模式，对 `DiffReviewService` 做真实文件级测试：基线捕获幂等、原子写、消亡检测、并发串行锁、预熔断降级。
 2. **词级展示与 diff 算法单元验证（vitest headless）**：
    - `diffWords`：中文措辞修改、跨行改写、空白标点边界样本，断言展示高亮分组；2000 token 熔断样本验证降级为块级标识。
    - `diffLinesStructured`：双侧行区间与删除行原文的结构断言（keep/insert/delete/modify 全型）。

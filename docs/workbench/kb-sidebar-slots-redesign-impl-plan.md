@@ -6,7 +6,7 @@
 
 知识库模式当前右侧栏存在三个结构性问题：思维导图与 AI 是两个并列却互斥的顶栏开关（开导图会把 AI 顶掉）；第二侧边栏只能是 AI 系（`isAiSidebar2Open` + `sidebar2ModelId` 硬编码），摆不出 AI+导图的组合；Agent 混在网页 AI 的平台下拉里，类型与平台两个层级被压在同一控件。
 
-目标方案（原型 `docs/prototypes/kb-sidebar-redesign.html` 已获用户确认）：**右侧只有"侧边栏"这一个概念，它是容纳 1~2 个槽位的容器；类型是每个槽位的可切换属性**，类型 ∈ {网页 AI, Agent, 浏览器, 思维导图}，允许重复（含双导图，用户裁决）。原型验收记录见 `docs/prototypes/kb-sidebar/report.json`（21/21 断言）。
+目标方案（原型 `docs/prototypes/kb-sidebar-redesign.html` 已获用户确认）：**右侧只有"侧边栏"这一个概念，它是容纳 1~2 个槽位的容器；类型是每个槽位的可切换属性**，类型 ∈ {网页 AI, Agent, 浏览器, 思维导图}，允许重复（含双导图，用户裁决）。
 
 ## 核心概念模型
 

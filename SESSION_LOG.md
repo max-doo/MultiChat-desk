@@ -2,6 +2,31 @@
 
 ## 2026-12-01
 
+### 20:04 | codex
+
+- done: 清理未推送历史中的过程脚本与验收证据：filter-repo 仅改写 origin/main 之后的提交，摘除 416 个探针/验收脚本/截图/报告并剪除 6 个纯过程提交；另以普通提交删除早期已推送的 26 个验证脚本与原型截图，修正文档悬空引用
+- decision: 保留 dev-instance/prepare-runtime/extract-genoffice-docs 等构建与维护工具；一次性验证产物统一放 scratch/ 并写入 AGENTS.md
+- modified:
+  - `AGENTS.md`
+  - `.memory/KNOWLEDGE.md`
+  - `docs/agent/browser-use-design.md`
+  - `docs/agent/browser-use-impl-contract.md`
+  - `docs/workbench/agent-diff-review-design.md`
+  - `docs/workbench/kb-sidebar-slots-redesign-impl-plan.md`
+  - `docs/workbench/workbench-office-editing-impl-plan.md`
+  - `docs/workbench/workbench-version-compare-design.md`
+  - `src/main/services/browserUse/domSerializer.ts`
+- removed:
+  - `scripts/agent-cli-acceptance.mjs`
+  - `scripts/debug_gutter_width.cjs`
+  - `scripts/test-tags-obsidian-parity.ts`
+  - `scripts/verify-titlebar-drag-contract.js`
+  - `scripts/verify_*.py`
+  - `scripts/verify_margin_notes.js`
+  - `docs/prototypes/*.png`
+- lesson(promoted): 改写未推送历史时用 git filter-repo --refs <分支...> ^origin/main 限定范围，并同步改写所有以旧提交为基的本地分支，否则后续合并会把已摘除文件带回；被其他 worktree 检出的分支改写后需在该 worktree 执行 mixed reset 同步 index
+- unresolved: 备份引用 refs/backup/pre-history-cleanup/* 确认无误后可删除；旧 stash@{0} 仍引用清理前对象
+
 ### 19:46 | Codex
 
 - done: 新增 Agent MCP 接入设计文档：选定 pi 内核内置 createMcpExtension 路径（不引入第三方适配器），核实三处会话创建点接线、自定义 loadConfig、exposure 写盘显式化三个关键路径，分三阶段实施

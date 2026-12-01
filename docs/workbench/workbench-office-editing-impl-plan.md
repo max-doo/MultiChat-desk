@@ -242,7 +242,7 @@ P1/P2 顺序可互换，但都依赖 P0（xlsx-gateway 与 docx-engine 共享 zi
 
 vendor 落地：src/main/vendor/genoffice/（docx-engine 88 文件 + tests 818 文件 + zip-gate + pptx-engine 6 文件子集 + agent-core/redact-range），上游 commit 2c17f6a；vite alias / eslint 排除 / tsconfig 排除（vendor 原样原则）已配置；新增依赖 fast-xml-parser、utif2（生产）+ vitest@3、saxes、tsx（dev）。
 
-语料：7 份特征各异 docx（修订+域+超链接 / 表格+多级列表 / 书签 / 页眉页脚 / 真实复杂文档 313KB 等），scratch/office-edit-spike/corpus；harness 在 scripts/spike-office-edit/。
+语料：7 份特征各异 docx（修订+域+超链接 / 表格+多级列表 / 书签 / 页眉页脚 / 真实复杂文档 313KB 等），scratch/office-edit-spike/corpus。
 
 **出口 1（重解析结构一致）：PASS**——7/7 文件不编辑保存后重解析，块结构（type/hidden/text）逐块零差异；无修改时引擎短路返回原字节（byte identical true）。
 

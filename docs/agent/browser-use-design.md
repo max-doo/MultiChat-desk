@@ -22,21 +22,21 @@
 
 ---
 
-## 二、Spike 验证结果（2026-12-01，证据可复现）
+## 二、Spike 验证结果（2026-12-01）
 
-验证脚本在 `scripts/spike-browser-use/`（`extract-test.mjs` / `action-test.mjs` / 探针若干），针对正在运行的 dev 实例（`--remote-debugging-port=9223`）执行，全部产物在 `scripts/spike-browser-use/output/`。
+验证针对正在运行的 dev 实例（`--remote-debugging-port=9223`）执行，覆盖 DOM 提取、输入注入、截图与后台隐藏窗口四类链路。
 
 ### 2.1 已证实（支撑方案可行）
 
 | # | 结论 | 证据 |
 |---|---|---|
 | 1 | **webview guest 在调试端口以独立 target 出现**（`type: "webview"`），可直接 WebSocket attach，无需任何应用侧改动 | `/json/list` 枚举出 chatgpt.com、example.com webview |
-| 2 | **DOM 序列化管线端到端可用**：walker 过滤不可见元素、给可交互元素编序号、输出缩进文本树。chatgpt.com 登录页（前台 webview）序列化后仅 363 字符（约 104 tokens）即覆盖全部 12 个关键控件；后台隐藏窗口同站点 633 字符覆盖 22 个交互元素（含完整侧边栏）；MultiDeck 主界面（密集真实 SPA）1999 字符覆盖 56 个可交互元素 | `output/extract-chatgpt-com--4A286B70.json`、`output/extract-chatgpt-com--D35866F2.json`（按 target 分文件落盘，可复验） |
+| 2 | **DOM 序列化管线端到端可用**：walker 过滤不可见元素、给可交互元素编序号、输出缩进文本树。chatgpt.com 登录页（前台 webview）序列化后仅 363 字符（约 104 tokens）即覆盖全部 12 个关键控件；后台隐藏窗口同站点 633 字符覆盖 22 个交互元素（含完整侧边栏）；MultiDeck 主界面（密集真实 SPA）1999 字符覆盖 56 个可交互元素 | 前台与后台两个 chatgpt.com target 的提取结果 |
 | 3 | **提取成本极低**：单页提取端到端 4–11ms，无任何性能顾虑 | stats.elapsedMs |
-| 4 | **输入注入完整链路可用**：按提取坐标 `Input.dispatchMouseEvent` 点击成功聚焦 chatgpt composer（activeElement 验证），`Input.insertText` 注入文本成功读回，可完整清空还原不留痕迹 | `output/action-test.json` 5/5 PASS |
+| 4 | **输入注入完整链路可用**：按提取坐标 `Input.dispatchMouseEvent` 点击成功聚焦 chatgpt composer（activeElement 验证），`Input.insertText` 注入文本成功读回，可完整清空还原不留痕迹 | 动作链路测试 5/5 通过 |
 | 5 | **截图可用**：`Page.captureScreenshot` 直接返回 JPEG，是视觉 fallback 与「操作结果确认」的现成手段 | 8.8KB 截图产物 |
-| 6 | **`display: contents` 陷阱已识别并修复**：chatgpt 用 `display:contents` 做布局容器，几何尺寸 0x0，天真的可见性检查会剪掉整棵子树（修复前 1087 个元素只提取出 1 个）。放行后恢复正常。这是 browser-use/nanobrowser 共同的已知坑，已在 spike 阶段踩掉 | `probe-walk.mjs` 逐层链条证据 |
-| 7 | **后台隐藏窗口上动作链路同样可用**（方案默认路径的关键验证）：对已确认的隐藏会话窗口（`visibilityState: hidden`、outer 1007x727）执行截图（26KB，完整渲染桌面版布局含侧边栏）、坐标点击聚焦 composer，全部成功 | `output/hidden-window-probe.json`、`output/shot-D35866F2.jpg` |
+| 6 | **`display: contents` 陷阱已识别并修复**：chatgpt 用 `display:contents` 做布局容器，几何尺寸 0x0，天真的可见性检查会剪掉整棵子树（修复前 1087 个元素只提取出 1 个）。放行后恢复正常。这是 browser-use/nanobrowser 共同的已知坑，已在 spike 阶段踩掉 | 逐层可见性排查 |
+| 7 | **后台隐藏窗口上动作链路同样可用**（方案默认路径的关键验证）：对已确认的隐藏会话窗口（`visibilityState: hidden`、outer 1007x727）执行截图（26KB，完整渲染桌面版布局含侧边栏）、坐标点击聚焦 composer，全部成功 | 隐藏窗口截图与点击探测 |
 
 ### 2.2 已证实的约束（影响设计，不是阻断项）
 
@@ -173,7 +173,7 @@ Agent (pi-coding-agent)
 ### 验收标准
 
 1. `pnpm run lint` + `pnpm run build` 通过；按 `webFetchTool` 模式注册 customTools，两侧 tsconfig 类型检查干净。
-2. CDP 行为级验收脚本（参照 `scripts/accept-*.mjs` 与 spike 模式）：对后台窗口执行「导航到测试页 → snapshot 提取 → 点击 → 输入 → 读回验证」全链路自动化断言，且包含**隐藏窗口截图非空白**断言（spike 已产出对照证据 `output/shot-D35866F2.jpg`）。
+2. CDP 行为级验收脚本：对后台窗口执行「导航到测试页 → snapshot 提取 → 点击 → 输入 → 读回验证」全链路自动化断言，且包含**隐藏窗口截图非空白**断言。
 3. 真实场景手动验收：至少一个登录态站点（chatgpt.com 已登录会话内导航）+ 一个普通站点（新闻/文档站阅读提取）+ 一个表单站点（输入提交）。
 4. 权限链路验收：写入动作触发审批（审批文案含站点+元素语义）、拒绝后 Agent 收到明确错误、域名授权记忆生效、非 http/https scheme 导航被拒、browser-use 窗口下载被拦截并返回结构化说明。
 5. 负向用例验收：页面导航后持旧索引执行动作返回「快照过期」错误而非误点；DOM 漂移后 xpath 重定位生效；连续操作同站点时 snapshotId 代际递增正确。
