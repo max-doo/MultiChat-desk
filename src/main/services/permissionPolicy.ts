@@ -112,6 +112,8 @@ const BUILTIN_TOOL_EFFECTS: Readonly<Record<string, ToolEffect>> = {
   ,
   web_search: { kind: 'read', paths: 'none', reversible: true, description: '通过已登录平台联网搜索，无本地副作用。' }
   ,
+  web_fetch: { kind: 'read', paths: 'none', reversible: true, description: '匿名 GET 抓取网页正文（不带登录态 Cookie），提取为 Markdown；内部私网地址被结构性阻断。' }
+  ,
   image_gen: { kind: 'read', paths: 'none', reversible: true, description: '通过已登录平台调用 AI 生图，产物落盘到会话工作区的 .multichat/image/。' }
   ,
   browser_tabs: { kind: 'read', paths: 'none', reversible: true, description: '列出已注册的浏览器面板，无页面副作用。' }

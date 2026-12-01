@@ -3735,7 +3735,10 @@ export async function registerIpcHandlers(
         try {
             const url = typeof payload?.url === 'string' ? payload.url.trim() : ''
             if (!/^https?:\/\//i.test(url)) return { success: false, error: '仅支持 http/https 页面' }
-            const captured = await captureWebPage(url)
+            // 用户主动抓取（面板「发送到 AI / 保存笔记」）豁免 SSRF 私网阻断——
+            // 抓取内网 wiki/内部系统是合法用例，且内容去向由用户自己决定；
+            // Agent 自主发起的 web_fetch 仍走默认阻断。
+            const captured = await captureWebPage(url, { allowPrivateNetwork: true })
             if (captured.kind !== 'ok') return { success: false, error: captured.error }
 
             const fetchedAt = new Date().toISOString()
