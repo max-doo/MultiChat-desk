@@ -88,88 +88,150 @@
     }
 
     /* ============================================================
-       P1: 自由组合模式 SVG 动画（viewBox 520x280，7.2s 循环）
+       P1: 自由组合模式 SVG 动画（viewBox 520x280，10.5s 循环，三变体演示自由度）
+       0-30%:  变体1 左右双栏（2 AI 对比，底部出现统一发送栏）
+       34-62%: 变体2 左一右二（全高 AI/Agent + 网页 + 终端，无底栏）
+       66-92%: 变体3 四宫格（AI + 导图 + 网页 + 文件伴读，无底栏）
        ============================================================ */
-    @keyframes free-layout-left {
-      0%, 16% { width: 224px; height: 194px; }
-      26%, 90% { width: 224px; height: 92px; }
-      100% { width: 224px; height: 194px; }
+    @keyframes free-tl-resize {
+      0%, 30% { height: 176px; }
+      36%, 62% { height: 222px; }
+      69%, 92% { height: 106px; }
+      99%, 100% { height: 176px; }
     }
-    @keyframes free-layout-right {
-      0%, 16% { width: 224px; height: 194px; }
-      26%, 90% { width: 224px; height: 92px; }
-      100% { width: 224px; height: 194px; }
+    @keyframes free-ai2-fade {
+      0%, 29% { opacity: 1; }
+      35%, 94% { opacity: 0; }
+      99%, 100% { opacity: 1; }
     }
-    @keyframes free-bottom-panes {
-      0%, 18% { opacity: 0; transform: translateY(8px) scale(0.96); }
-      28%, 88% { opacity: 1; transform: translateY(0) scale(1); }
-      98%, 100% { opacity: 0; transform: translateY(4px) scale(0.98); }
+    @keyframes free-ai2-resize {
+      0%, 30% { height: 176px; }
+      36%, 94% { height: 106px; }
+      99%, 100% { height: 176px; }
     }
-    @keyframes free-pill-split {
-      0%, 16% { opacity: 0.4; }
-      26%, 88% { opacity: 1; }
-      100% { opacity: 0.4; }
+    @keyframes free-web-show {
+      0%, 32% { opacity: 0; }
+      38%, 90% { opacity: 1; }
+      96%, 100% { opacity: 0; }
+    }
+    @keyframes free-term-show {
+      0%, 33% { opacity: 0; transform: translateY(6px); }
+      39%, 61% { opacity: 1; transform: translateY(0); }
+      67%, 100% { opacity: 0; transform: translateY(4px); }
+    }
+    @keyframes free-v2-agent {
+      0%, 37% { opacity: 0; transform: scaleX(0.35); }
+      43%, 60% { opacity: 1; transform: scaleX(1); }
+      65%, 100% { opacity: 0; transform: scaleX(0.35); }
+    }
+    @keyframes free-quad-panes {
+      0%, 64% { opacity: 0; transform: translateY(6px) scale(0.97); }
+      71%, 90% { opacity: 1; transform: translateY(0) scale(1); }
+      96%, 100% { opacity: 0; transform: translateY(4px) scale(0.98); }
+    }
+    @keyframes free-unified-visibility {
+      0%, 28% { opacity: 1; transform: translateY(0); }
+      34%, 93% { opacity: 0; transform: translateY(14px); }
+      99%, 100% { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes free-pill-right {
+      0%, 33% { opacity: 0; }
+      38%, 91% { opacity: 1; }
+      96%, 100% { opacity: 0; }
+    }
+    @keyframes free-pill-left {
+      0%, 65% { opacity: 0; }
+      70%, 91% { opacity: 1; }
+      96%, 100% { opacity: 0; }
     }
     @keyframes free-bar-glow {
-      0%, 32% { stroke: #cbd5e1; stroke-width: 1; }
-      38%, 52% { stroke: #3b82f6; stroke-width: 1.8; }
-      60%, 100% { stroke: #cbd5e1; stroke-width: 1; }
+      0%, 4% { stroke: #cbd5e1; stroke-width: 1; }
+      9%, 22% { stroke: #3b82f6; stroke-width: 1.8; }
+      27%, 100% { stroke: #cbd5e1; stroke-width: 1; }
     }
     @keyframes free-send-beam {
-      0%, 35% { opacity: 0; stroke-dashoffset: 150; }
-      42% { opacity: 1; stroke-dashoffset: 0; }
-      54% { opacity: 0; stroke-dashoffset: -60; }
+      0%, 5% { opacity: 0; stroke-dashoffset: 140; }
+      12% { opacity: 1; stroke-dashoffset: 0; }
+      22% { opacity: 0; stroke-dashoffset: -60; }
       100% { opacity: 0; stroke-dashoffset: -60; }
     }
-    @keyframes free-ai-reply {
-      0%, 40% { opacity: 0; transform: scaleX(0.35); }
-      48%, 86% { opacity: 1; transform: scaleX(1); }
-      96%, 100% { opacity: 0; transform: scaleX(0.35); }
+    @keyframes free-multi-reply {
+      0%, 10% { opacity: 0; transform: scaleX(0.3); }
+      17%, 28% { opacity: 1; transform: scaleX(1); }
+      34%, 100% { opacity: 0; transform: scaleX(0.3); }
+    }
+    @keyframes free-single-reply {
+      0%, 74% { opacity: 0; transform: scaleX(0.3); }
+      80%, 90% { opacity: 1; transform: scaleX(1); }
+      95%, 100% { opacity: 0; transform: scaleX(0.3); }
     }
     @keyframes free-clip-highlight {
-      0%, 56% { opacity: 0; }
-      62%, 82% { opacity: 1; }
-      90%, 100% { opacity: 0; }
+      0%, 68% { opacity: 0; }
+      73%, 89% { opacity: 1; }
+      94%, 100% { opacity: 0; }
     }
     @keyframes free-clip-arc {
-      0%, 60% { opacity: 0; stroke-dashoffset: 180; }
-      68% { opacity: 1; stroke-dashoffset: 0; }
-      82% { opacity: 0.75; stroke-dashoffset: 0; }
-      90%, 100% { opacity: 0; stroke-dashoffset: 0; }
+      0%, 70% { opacity: 0; stroke-dashoffset: 180; }
+      76% { opacity: 1; stroke-dashoffset: 0; }
+      88% { opacity: 0.75; stroke-dashoffset: 0; }
+      93%, 100% { opacity: 0; stroke-dashoffset: 0; }
     }
     @keyframes free-clip-dot {
-      0%, 60% { opacity: 0; offset-distance: 0%; }
-      63% { opacity: 1; }
-      74% { opacity: 1; offset-distance: 100%; }
-      79%, 100% { opacity: 0; offset-distance: 100%; }
+      0%, 70% { opacity: 0; offset-distance: 0%; }
+      72% { opacity: 1; }
+      81% { opacity: 1; offset-distance: 100%; }
+      84%, 100% { opacity: 0; offset-distance: 100%; }
     }
 
-    .anim-free .free-pane-tl { animation: free-layout-left 7.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
-    .anim-free .free-pane-tr { animation: free-layout-right 7.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
-    .anim-free .free-bottom-row {
+    .anim-free .free-pane-tl { animation: free-tl-resize 10.5s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .anim-free .free-ai2-wrap { animation: free-ai2-fade 10.5s ease-in-out infinite; }
+    .anim-free .free-ai2-rect { animation: free-ai2-resize 10.5s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .anim-free .free-pane-web { animation: free-web-show 10.5s ease-in-out infinite; }
+    .anim-free .free-pane-term {
       transform-box: fill-box;
       transform-origin: center;
-      animation: free-bottom-panes 7.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      animation: free-term-show 10.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
-    .anim-free .free-pill-quad { animation: free-pill-split 7.2s ease-in-out infinite; }
-    .anim-free .free-unified-rect { animation: free-bar-glow 7.2s ease-in-out infinite; }
-    .anim-free .free-beam {
-      stroke-dasharray: 150;
-      animation: free-send-beam 7.2s ease-out infinite;
-    }
-    .anim-free .free-reply-line {
+    .anim-free .free-v2-reply {
       transform-box: fill-box;
       transform-origin: left center;
-      animation: free-ai-reply 7.2s ease-out infinite;
+      animation: free-v2-agent 10.5s ease-out infinite;
     }
-    .anim-free .free-clip-box { animation: free-clip-highlight 7.2s ease-in-out infinite; }
+    .anim-free .free-quad-row {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: free-quad-panes 10.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+    .anim-free .free-unified-wrap {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: free-unified-visibility 10.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+    .anim-free .free-pill-right { animation: free-pill-right 10.5s ease-in-out infinite; }
+    .anim-free .free-pill-left { animation: free-pill-left 10.5s ease-in-out infinite; }
+    .anim-free .free-unified-rect { animation: free-bar-glow 10.5s ease-in-out infinite; }
+    .anim-free .free-beam {
+      stroke-dasharray: 140;
+      animation: free-send-beam 10.5s ease-out infinite;
+    }
+    .anim-free .free-reply-multi {
+      transform-box: fill-box;
+      transform-origin: left center;
+      animation: free-multi-reply 10.5s ease-out infinite;
+    }
+    .anim-free .free-reply-single {
+      transform-box: fill-box;
+      transform-origin: left center;
+      animation: free-single-reply 10.5s ease-out infinite;
+    }
+    .anim-free .free-clip-box { animation: free-clip-highlight 10.5s ease-in-out infinite; }
     .anim-free .free-clip-path {
       stroke-dasharray: 180;
-      animation: free-clip-arc 7.2s ease-out infinite;
+      animation: free-clip-arc 10.5s ease-out infinite;
     }
     .anim-free .free-clip-pulse {
-      offset-path: path("M 340 192 C 316 156, 286 128, 236 108");
-      animation: free-clip-dot 7.2s ease-in-out infinite;
+      offset-path: path("M 340 206 C 316 168, 286 134, 236 112");
+      animation: free-clip-dot 10.5s ease-in-out infinite;
     }
 
     /* ============================================================
@@ -357,82 +419,132 @@
           <div id="slide-0" class="slide-panel col-start-1 row-start-1 flex flex-col transition-opacity duration-200">
             <div class="hero-stage w-full flex-1 flex items-center anim-free">
               <svg viewBox="0 0 520 280" class="w-full h-auto block select-none" aria-label="自由组合模式动画">
-                <!-- 顶部极简胶囊 -->
+                <!-- 顶部极简胶囊：缩略图同步体现 左右双栏 → 左一右二 → 四宫格 -->
                 <g transform="translate(194, 16)">
                   <rect x="0" y="0" width="132" height="18" rx="9" class="svg-card-bg" stroke-width="1" />
                   <rect x="9" y="5" width="5" height="8" rx="1" fill="#3b82f6" fill-opacity="0.75" />
-                  <rect x="15.5" y="5" width="5" height="8" rx="1" fill="#3b82f6" fill-opacity="0.4" />
-                  <line x1="9" y1="9" x2="20.5" y2="9" stroke="#ffffff" stroke-width="1.2" class="free-pill-quad" />
+                  <rect x="15.5" y="5" width="5" height="8" rx="1" fill="#3b82f6" fill-opacity="0.45" />
+                  <line x1="9" y1="9" x2="14" y2="9" stroke="#ffffff" stroke-width="1.2" class="free-pill-left" />
+                  <line x1="15.5" y1="9" x2="20.5" y2="9" stroke="#ffffff" stroke-width="1.2" class="free-pill-right" />
                   <text x="29" y="12" font-size="8.5" class="svg-ink" font-weight="600">自由布局</text>
                   <text x="115" y="12.5" font-size="11" fill="#3b82f6" font-weight="700">+</text>
                 </g>
 
-                <!-- 上排双 AI -->
-                <g transform="translate(30, 44)">
-                  <rect x="0" y="0" width="224" height="92" rx="8" class="svg-ai-bg free-pane-tl" stroke-width="1.2" />
+                <!-- 左侧主列：V1=176（双栏）→ V2=222（左一右二全高）→ V3=106（四宫格左上） -->
+                <g transform="translate(30, 42)">
+                  <rect x="0" y="0" width="224" height="176" rx="8" class="svg-ai-bg free-pane-tl" stroke-width="1.2" />
                   <circle cx="14" cy="14" r="4.5" fill="#3b82f6" />
-                  <text x="24" y="17" font-size="9.5" fill="#1d4ed8" font-weight="600">Gemini</text>
-                  <rect x="13" y="30" width="124" height="6" rx="3" fill="#93c5fd" fill-opacity="0.55" />
-                  <rect x="13" y="43" width="178" height="6" rx="3" fill="#3b82f6" fill-opacity="0.82" class="free-reply-line" />
-                  <rect x="13" y="56" width="138" height="6" rx="3" fill="#3b82f6" fill-opacity="0.52" class="free-reply-line" />
-                  <rect x="13" y="69" width="96" height="6" rx="3" fill="#3b82f6" fill-opacity="0.35" class="free-reply-line" />
+                  <text x="24" y="17" font-size="9.5" fill="#1d4ed8" font-weight="600">AI 对话 / Agent</text>
+                  <!-- V1 多 AI 对比回复 -->
+                  <g class="free-reply-multi">
+                    <rect x="13" y="34" width="128" height="6" rx="3" fill="#93c5fd" fill-opacity="0.55" />
+                    <rect x="13" y="48" width="178" height="6" rx="3" fill="#3b82f6" fill-opacity="0.82" />
+                    <rect x="13" y="62" width="146" height="6" rx="3" fill="#3b82f6" fill-opacity="0.55" />
+                    <rect x="13" y="76" width="162" height="6" rx="3" fill="#3b82f6" fill-opacity="0.38" />
+                  </g>
+                  <!-- V2 左一右二全高工作流内容（Agent 推理 + 代码/命令输出） -->
+                  <g class="free-v2-reply">
+                    <rect x="13" y="34" width="148" height="6" rx="3" fill="#3b82f6" fill-opacity="0.72" />
+                    <rect x="13" y="48" width="184" height="6" rx="3" fill="#3b82f6" fill-opacity="0.45" />
+                    <rect x="13" y="66" width="196" height="58" rx="6" class="svg-card-bg" stroke-width="1" />
+                    <rect x="22" y="78" width="118" height="5" rx="2.5" fill="#10b981" fill-opacity="0.72" />
+                    <rect x="22" y="90" width="154" height="5" rx="2.5" fill="#3b82f6" fill-opacity="0.48" />
+                    <rect x="22" y="102" width="132" height="5" rx="2.5" fill="#3b82f6" fill-opacity="0.35" />
+                    <rect x="13" y="138" width="168" height="6" rx="3" fill="#3b82f6" fill-opacity="0.65" />
+                    <rect x="13" y="152" width="140" height="6" rx="3" fill="#3b82f6" fill-opacity="0.42" />
+                    <rect x="13" y="166" width="188" height="6" rx="3" fill="#3b82f6" fill-opacity="0.30" />
+                  </g>
+                  <!-- V3 四宫格伴读回复 -->
+                  <g class="free-reply-single">
+                    <rect x="13" y="34" width="114" height="6" rx="3" fill="#f59e0b" fill-opacity="0.45" />
+                    <rect x="13" y="48" width="176" height="6" rx="3" fill="#3b82f6" fill-opacity="0.82" />
+                    <rect x="13" y="62" width="136" height="6" rx="3" fill="#3b82f6" fill-opacity="0.52" />
+                  </g>
                 </g>
 
-                <g transform="translate(266, 44)">
-                  <rect x="0" y="0" width="224" height="92" rx="8" class="svg-ai-bg free-pane-tr" stroke-width="1.2" />
-                  <circle cx="14" cy="14" r="4.5" fill="#6366f1" />
-                  <text x="24" y="17" font-size="9.5" fill="#4338ca" font-weight="600">Claude / Agent</text>
-                  <rect x="13" y="30" width="112" height="6" rx="3" fill="#a5b4fc" fill-opacity="0.55" />
-                  <rect x="13" y="43" width="184" height="6" rx="3" fill="#6366f1" fill-opacity="0.80" class="free-reply-line" />
-                  <rect x="13" y="56" width="128" height="6" rx="3" fill="#6366f1" fill-opacity="0.52" class="free-reply-line" />
-                  <rect x="13" y="69" width="146" height="6" rx="3" fill="#6366f1" fill-opacity="0.35" class="free-reply-line" />
-                </g>
-
-                <!-- 下排异构窗格 -->
-                <g class="free-bottom-row">
-                  <g transform="translate(30, 146)">
-                    <rect x="0" y="0" width="224" height="92" rx="8" class="svg-teal-bg" stroke-width="1.2" />
-                    <circle cx="14" cy="14" r="4.5" fill="#0d9488" />
-                    <text x="24" y="17" font-size="9.5" fill="#0f766e" font-weight="600">导图 / 网页</text>
-                    <rect x="16" y="44" width="44" height="15" rx="4" fill="#14b8a6" fill-opacity="0.22" stroke="#0d9488" stroke-width="1" />
-                    <path d="M 60 51.5 C 76 51.5, 76 37, 94 37 M 60 51.5 C 76 51.5, 76 66, 94 66" fill="none" stroke="#0d9488" stroke-width="1.2" />
-                    <rect x="94" y="31" width="62" height="12" rx="3" fill="#14b8a6" fill-opacity="0.18" />
-                    <rect x="94" y="60" width="76" height="12" rx="3" fill="#14b8a6" fill-opacity="0.18" />
+                <!-- 右上窗格：V1=Claude（高176，配底栏）→ V2/V3=网页/资料（高106，无底栏） -->
+                <g transform="translate(266, 42)">
+                  <g class="free-ai2-wrap">
+                    <rect x="0" y="0" width="224" height="176" rx="8" class="svg-ai-bg free-ai2-rect" stroke-width="1.2" />
+                    <circle cx="14" cy="14" r="4.5" fill="#6366f1" />
+                    <text x="24" y="17" font-size="9.5" fill="#4338ca" font-weight="600">Claude</text>
+                    <g class="free-reply-multi">
+                      <rect x="13" y="34" width="116" height="6" rx="3" fill="#a5b4fc" fill-opacity="0.55" />
+                      <rect x="13" y="48" width="184" height="6" rx="3" fill="#6366f1" fill-opacity="0.80" />
+                      <rect x="13" y="62" width="132" height="6" rx="3" fill="#6366f1" fill-opacity="0.52" />
+                      <rect x="13" y="76" width="150" height="6" rx="3" fill="#6366f1" fill-opacity="0.36" />
+                    </g>
                   </g>
 
-                  <g transform="translate(266, 146)">
-                    <rect x="0" y="0" width="224" height="92" rx="8" class="svg-doc-bg" stroke-width="1.2" />
+                  <g class="free-pane-web">
+                    <rect x="0" y="0" width="224" height="106" rx="8" class="svg-teal-bg" stroke-width="1.2" />
+                    <circle cx="14" cy="14" r="4.5" fill="#0d9488" />
+                    <text x="24" y="17" font-size="9.5" fill="#0f766e" font-weight="600">网页 / 资料</text>
+                    <rect x="13" y="30" width="196" height="12" rx="4" fill="#14b8a6" fill-opacity="0.14" />
+                    <rect x="13" y="50" width="166" height="5.5" rx="2.5" fill="#0d9488" fill-opacity="0.35" />
+                    <rect x="13" y="62" width="184" height="5.5" rx="2.5" fill="#0d9488" fill-opacity="0.25" />
+                    <rect x="13" y="74" width="140" height="5.5" rx="2.5" fill="#0d9488" fill-opacity="0.25" />
+                  </g>
+                </g>
+
+                <!-- 右下窗格（V2 左一右二期间为「终端」：外层定位与内层动效分离，避免 CSS transform 覆盖 SVG translate） -->
+                <g transform="translate(266, 158)">
+                  <g class="free-pane-term">
+                    <rect x="0" y="0" width="224" height="106" rx="8" fill="#0f172a" stroke="#334155" stroke-width="1.2" />
+                    <circle cx="14" cy="14" r="4.5" fill="#64748b" />
+                    <text x="24" y="17" font-size="9.5" fill="#cbd5e1" font-weight="600">终端</text>
+                    <text x="14" y="39" font-size="8.5" fill="#94a3b8" font-family="monospace">$ pnpm run build</text>
+                    <text x="14" y="55" font-size="8.5" fill="#38bdf8" font-family="monospace">building renderer...</text>
+                    <rect x="14" y="67" width="128" height="18" rx="4" fill="#10b981" fill-opacity="0.16" />
+                    <text x="22" y="79" font-size="8.5" fill="#34d399" font-family="monospace">✓ 3 targets ready</text>
+                  </g>
+                </g>
+
+                <!-- 下排异构窗格（V3 四宫格：左下导图 + 右下文件，铺满到底部 y=264） -->
+                <g class="free-quad-row">
+                  <g transform="translate(30, 158)">
+                    <rect x="0" y="0" width="224" height="106" rx="8" class="svg-teal-bg" stroke-width="1.2" />
+                    <circle cx="14" cy="14" r="4.5" fill="#0d9488" />
+                    <text x="24" y="17" font-size="9.5" fill="#0f766e" font-weight="600">思维导图</text>
+                    <rect x="16" y="48" width="44" height="15" rx="4" fill="#14b8a6" fill-opacity="0.22" stroke="#0d9488" stroke-width="1" />
+                    <path d="M 60 55.5 C 76 55.5, 76 41, 94 41 M 60 55.5 C 76 55.5, 76 70, 94 70" fill="none" stroke="#0d9488" stroke-width="1.2" />
+                    <rect x="94" y="35" width="62" height="12" rx="3" fill="#14b8a6" fill-opacity="0.18" />
+                    <rect x="94" y="64" width="76" height="12" rx="3" fill="#14b8a6" fill-opacity="0.18" />
+                  </g>
+
+                  <g transform="translate(266, 158)">
+                    <rect x="0" y="0" width="224" height="106" rx="8" class="svg-doc-bg" stroke-width="1.2" />
                     <rect x="10" y="10" width="9" height="11" rx="2" fill="#e2e8f0" stroke="#64748b" stroke-width="1" />
                     <text x="24" y="17" font-size="9.5" class="svg-ink" font-weight="600">文件</text>
-                    <rect x="13" y="30" width="136" height="5.5" rx="2.5" class="svg-line" />
-                    <rect x="13" y="42" width="108" height="9" rx="3" fill="#f59e0b" fill-opacity="0.32" stroke="#f59e0b" stroke-width="0.9" class="free-clip-box" />
-                    <rect x="13" y="58" width="160" height="5.5" rx="2.5" class="svg-line" />
-                    <rect x="13" y="70" width="122" height="5.5" rx="2.5" class="svg-line" />
+                    <rect x="13" y="32" width="136" height="5.5" rx="2.5" class="svg-line" />
+                    <rect x="13" y="45" width="108" height="9" rx="3" fill="#f59e0b" fill-opacity="0.32" stroke="#f59e0b" stroke-width="0.9" class="free-clip-box" />
+                    <rect x="13" y="62" width="160" height="5.5" rx="2.5" class="svg-line" />
+                    <rect x="13" y="75" width="122" height="5.5" rx="2.5" class="svg-line" />
                   </g>
                 </g>
 
                 <!-- 伴读选区注入连线 -->
-                <path d="M 340 192 C 316 156, 286 128, 236 108" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" class="free-clip-path" />
+                <path d="M 340 206 C 316 168, 286 134, 236 112" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" class="free-clip-path" />
                 <circle r="3.8" fill="#f59e0b" class="free-clip-pulse" />
 
-                <!-- 底部统一发送栏 -->
-                <g transform="translate(120, 248)">
-                  <rect x="0" y="0" width="280" height="22" rx="11" class="svg-card-bg free-unified-rect" />
-                  <text x="14" y="14" font-size="9" class="svg-muted">统一发送至全部 AI…</text>
-                  <circle cx="265" cy="11" r="7" fill="#3b82f6" />
-                  <path d="M 262.8 11.5 L 265 8.8 L 267.2 11.5 M 265 8.8 L 265 13.8" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+                <!-- 底部统一发送栏：仅在多 AI 同时对比（AI≥2）时出现 -->
+                <g class="free-unified-wrap">
+                  <g transform="translate(120, 240)">
+                    <rect x="0" y="0" width="280" height="22" rx="11" class="svg-card-bg free-unified-rect" />
+                    <text x="14" y="14" font-size="9" class="svg-muted">同时发送至多个 AI…</text>
+                    <circle cx="265" cy="11" r="7" fill="#3b82f6" />
+                    <path d="M 262.8 11.5 L 265 8.8 L 267.2 11.5 M 265 8.8 L 265 13.8" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+                  </g>
+                  <path d="M 232 240 C 204 216, 166 196, 142 174" fill="none" stroke="#3b82f6" stroke-width="1.8" stroke-linecap="round" class="free-beam" />
+                  <path d="M 288 240 C 318 216, 354 196, 378 174" fill="none" stroke="#6366f1" stroke-width="1.8" stroke-linecap="round" class="free-beam" />
                 </g>
-
-                <!-- 群发波束 -->
-                <path d="M 232 248 C 204 206, 166 172, 142 136" fill="none" stroke="#3b82f6" stroke-width="1.8" stroke-linecap="round" class="free-beam" />
-                <path d="M 288 248 C 318 206, 354 172, 378 136" fill="none" stroke="#6366f1" stroke-width="1.8" stroke-linecap="round" class="free-beam" />
               </svg>
             </div>
 
             <div class="px-6 pt-5 pb-4">
-              <h2 class="text-title font-semibold text-text-primary dark:text-white">自由组合模式</h2>
+              <h2 class="text-title font-semibold text-text-primary dark:text-white">自由组合：自定义你的工作流</h2>
               <p class="mt-1.5 text-body text-text-secondary dark:text-slate-300 leading-relaxed">
-                最多 4 个窗格自由混排 AI、文件、网页与导图，无固定主次。适合多 AI 并行对比，由底部统一发送栏一键群发。
+                按习惯自由拼装 AI、Agent、网页、文件、导图与终端并保存为预设。适合编程联调、边看网页边伴读、多模型评审等场景。
               </p>
             </div>
           </div>
@@ -522,9 +634,9 @@
             </div>
 
             <div class="px-6 pt-5 pb-4">
-              <h2 class="text-title font-semibold text-text-primary dark:text-white">文档工作台</h2>
+              <h2 class="text-title font-semibold text-text-primary dark:text-white">文档工作台：围绕产物深度创作</h2>
               <p class="mt-1.5 text-body text-text-secondary dark:text-slate-300 leading-relaxed">
-                以本地文档为中心的固定三栏：左栏管目录，中栏沉浸读写，右栏 AI 支持划词直问与 Diff 审阅。
+                聚焦工作区内的内容与知识创作，以 Markdown / Office 等交付物为核心，AI 围绕当前文档协助编写、划词直问与 Diff 审阅。
               </p>
             </div>
           </div>
@@ -544,13 +656,13 @@
                   <rect x="12" y="30" width="156" height="22" rx="6" fill="#1e293b" stroke="#334155" stroke-width="1" />
                   <text x="20" y="44" font-size="8.5" fill="#38bdf8" font-family="monospace">SKILL: multideck-cli</text>
 
-                  <text x="14" y="74" font-size="8.8" fill="#94a3b8" font-family="monospace">$ multideck send \</text>
-                  <text x="22" y="88" font-size="8.8" fill="#e2e8f0" font-family="monospace">  --models gemini,claude</text>
-                  <text x="14" y="110" font-size="8.8" fill="#94a3b8" font-family="monospace">$ multideck read</text>
-                  <rect x="114" y="102" width="5" height="10" fill="#38bdf8" class="cli-cursor" />
+                  <text x="14" y="74" font-size="8.2" fill="#94a3b8" font-family="monospace">$ multideck task submit</text>
+                  <text x="18" y="88" font-size="8.2" fill="#e2e8f0" font-family="monospace">  --research / --gen-image</text>
+                  <text x="14" y="110" font-size="8.2" fill="#94a3b8" font-family="monospace">$ multideck task status</text>
+                  <rect x="136" y="102" width="5" height="10" fill="#38bdf8" class="cli-cursor" />
 
                   <rect x="12" y="125" width="156" height="21" rx="5" fill="#10b981" fill-opacity="0.14" />
-                  <text x="20" y="139" font-size="8.5" fill="#34d399" font-family="monospace">← 已收集多路回复</text>
+                  <text x="20" y="139" font-size="8.5" fill="#34d399" font-family="monospace">← 网页 AI 搜索 / 生图结果</text>
                 </g>
 
                 <!-- 中：双向通信脉冲 -->
@@ -588,11 +700,11 @@
               </svg>
             </div>
 
-            <!-- 第 3 页：沿用当前弹窗文案值与 CTA 按钮 -->
+            <!-- 第 3 页：聚焦 Web AI 能力调用，沿用当前弹窗 CTA 按钮 -->
             <div class="px-6 pt-5 pb-4">
               <h2 class="text-title font-semibold text-text-primary dark:text-white">命令行工具 multideck 已就绪</h2>
               <p class="mt-1.5 text-body text-text-secondary dark:text-slate-300 leading-relaxed">
-                让 AI Agent 通过 multideck 调用本应用：把安装命令交给 Agent 执行，或手动复制 Skill 目录。
+                让外部 AI Agent 调用网页 AI 的搜索、生图与 Deep Research 等能力：把安装命令交给 Agent 执行，或手动复制 Skill 目录。
               </p>
 
               <div class="mt-4 flex flex-wrap items-center gap-2">

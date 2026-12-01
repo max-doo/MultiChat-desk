@@ -10,7 +10,7 @@
 import { app, shell } from 'electron'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
-import { existsSync } from 'fs'
+import { existsSync, statSync } from 'fs'
 import { mkdtemp, writeFile, rm } from 'fs/promises'
 import { dirname, join } from 'path'
 import { tmpdir } from 'os'
@@ -21,11 +21,26 @@ const execFileAsync = promisify(execFile)
 
 const HINT_DISMISSED_KEY = 'cliAgentHintDismissed'
 const HINT_DISMISSED_VERSION_KEY = 'cliAgentHintDismissedVersion'
+const HINT_DISMISSED_STAMP_KEY = 'cliAgentHintDismissedStamp'
 const INSTALL_STAMP_FILE = '.install-stamp'
 
-function hasInstallStamp(): boolean {
+function readInstallStampToken(): number | null {
   const cliDir = getCliDir()
-  return cliDir !== null && existsSync(join(cliDir, INSTALL_STAMP_FILE))
+  if (!cliDir) return null
+  const stampPath = join(cliDir, INSTALL_STAMP_FILE)
+  if (!existsSync(stampPath)) return null
+  try {
+    return statSync(stampPath).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
+function hasPendingInstallStamp(store: Store<Record<string, unknown>>): boolean {
+  const token = readInstallStampToken()
+  if (token === null) return false
+  // 兼容应用安装在 Program Files 等非管理员不可写目录的场景：即使 rm() 失败，mtimeMs 未变也视为已关闭
+  return store.get(HINT_DISMISSED_STAMP_KEY) !== token
 }
 
 function getCliDir(): string | null {
@@ -89,7 +104,7 @@ export async function getCliStatus(store: Store<Record<string, unknown>>): Promi
     platform: process.platform,
     isPackaged: app.isPackaged,
     onPath,
-    hintDismissed: store.get(HINT_DISMISSED_KEY, false) === true && dismissedForVersion && !hasInstallStamp(),
+    hintDismissed: store.get(HINT_DISMISSED_KEY, false) === true && dismissedForVersion && !hasPendingInstallStamp(store),
     cliDir,
     cliCmdPath,
     skillDir: getSkillDir()
@@ -97,6 +112,10 @@ export async function getCliStatus(store: Store<Record<string, unknown>>): Promi
 }
 
 export async function dismissCliHint(store: Store<Record<string, unknown>>): Promise<void> {
+  const token = readInstallStampToken()
+  if (token !== null) {
+    store.set(HINT_DISMISSED_STAMP_KEY, token)
+  }
   store.set(HINT_DISMISSED_KEY, true)
   store.set(HINT_DISMISSED_VERSION_KEY, app.getVersion())
   const cliDir = getCliDir()
