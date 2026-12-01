@@ -1,6 +1,6 @@
 ---
 name: html-report
-description: Convert documents, markdown notes, and research data into magazine-grade static HTML reports, or design, scaffold, validate, and build HTML data briefs and market research deliverables from scratch. Use when asked to turn a document into an HTML report, generate visual HTML reports, executive summaries, industry whitepapers, research briefings, or audit documents following strict editorial design standards, zero-card open layout, handcrafted inline SVG charts, and 100% self-contained single-file HTML specifications (文档转HTML、网页报告、单页图文报告).
+description: 把文档、笔记或研究数据转成杂志级静态 HTML 报告时使用——用户要求生成网页报告、单页图文报告、行业白皮书、研究简报、审计文档等可视化 HTML 交付物，或要求把既有文档转成 HTML 报告时触发。产出为自包含单文件 HTML。
 ---
 
 # HTML Report: 杂志级静态 HTML 可视化报告工作流规范

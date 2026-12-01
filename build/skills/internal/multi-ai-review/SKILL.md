@@ -1,6 +1,6 @@
 ---
 name: multi-ai-review
-description: 多模型评审合成。当用户要求对文档、方案、代码、设计稿做多平台/多模型评审、交叉评审、集思广益式审稿，或明确提到"让几个 AI 都看看""多模型评审""multi-AI review"时使用。流程：按评审视角拆分提示词 → multideck CLI 扇出到多个平台 → 收集意见按采纳/驳回/存疑归类 → 输出修订版与评审纪要。Use for multi-model/multi-platform review orchestration of documents, plans, designs or code via the multideck CLI fan-out. 不用于：单平台普通问答（直接本地回答或用 multideck 单发）、无评审对象的任务、深度研究报告编排。
+description: 多模型评审合成。用户要求对文档、方案、代码、设计稿做多平台/多模型评审、交叉审稿，或说"让几个 AI 都看看""多模型评审"时使用。单平台普通问答直接本地回答或用 multideck 单发。
 ---
 
 # 多模型评审合成
