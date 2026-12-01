@@ -20,7 +20,7 @@
 8. **标注可以跨多个 block。** MarkNode 是 inline 节点，不能跨段落；跨 block 的标注在每个 block 内各自包一段同一 id 的 MarkNode，投影解析把只隔着文本模型分隔符的连续片段合并还原为完整范围。2MB 以上文档默认源码模式，不进入 WYSIWYG。
 9. **原文回显跨工作区，但只认默认会话库。** 所有入口的 `source` 高亮都从默认工作区的 `annotations/sources/` 读取；切换工作区不会让原文高亮消失，也不会在当前仓库生成第二份 `source` 标注。默认工作区不可用时明确报错，不回退到当前工作区。
 10. **会话文档按捕捉上下文路由。** 工作台内捕捉写入当前工作区；工作台外（主界面、Quick 窗口等）捕捉写入默认工作区。两个目标目录都默认 `conversations/`，可通过各自工作区的 `conversationDir` 改为工作区内相对路径。
-11. **默认工作区就是会话库，不另建会话工作区。** 复用现有默认 MultiChat 工作区；v1 的默认路径固定在系统「文档」目录下的 `MultiChat Vault`，其 `conversations/` 专门存放会话文档，`.multichat/annotations/sources/` 存放全局原文标注。
+11. **默认工作区就是会话库，不另建会话工作区。** 复用现有默认 MultiChat 工作区；v1 的默认路径固定在系统「文档」目录下的 `MultiChat Vault`，其 `conversations/` 专门存放会话文档，`.multideck/annotations/sources/` 存放全局原文标注。
 12. **工作台内允许一次性的目标切换。** 默认保存到当前工作区；如果用户不想让这段会话进入当前仓库，可在评论框选择“保存到默认会话库”，只影响本次捕捉，不形成全局偏好。这样既保留工作台内的当前仓库心智，也避免用户为了不污染仓库而退出工作台。
 
 这套模型保留了用户“所有东西最后都是本地 Markdown”的心智，同时承认一个事实：第三方会话页面不是我们的编辑器，它的 DOM 会重绘、会翻页、会换路由，不能和 Lexical 共用同一套高亮实现。
@@ -46,7 +46,7 @@
 | `src/renderer/src/store/workbenchStore.ts` | 右栏类型是 `'ai' \| 'mindmap' \| null`；`upsertFrontmatterSource` 会把 source 写成 URL | 增加 `'annotations'`；frontmatter 语义要拆开，避免和新字段冲突 |
 | `src/main/services/workbenchService.ts` | 文本文件超过 5MB 时返回空 `content` 和 `isOversized` | 会话文档落盘前必须做 5MB 上限检查，否则打开是空文档 |
 | `src/main/services/MindmapService.ts` | 工作台/会话导图仍从 `conversation.snapshot` 取上下文 | 停写工作台 snapshot 前，必须先把导图来源切到 Markdown 文件 |
-| `src/shared/utils/mindmapFile.ts` | 已有 `.multichat/mindmaps` 的文件化模式 | 标注沿用“文件是权威、索引可重建”的做法 |
+| `src/shared/utils/mindmapFile.ts` | 已有 `mindmaps` 的文件化模式 | 标注沿用“文件是权威、索引可重建”的做法 |
 
 ### 2.2 需要尊重的边界
 
@@ -256,10 +256,10 @@ export interface Annotation {
 ### 5.2 两个旁路文件区
 
 ```text
-<default-workspace>/.multichat/annotations/
+<default-workspace>/.multideck/annotations/
   sources/<source-hash>.json      # source 标注，跟会话身份，全局只有一份
 
-<document-workspace>/.multichat/annotations/
+<document-workspace>/.multideck/annotations/
   documents/<path-hash>.json      # document 标注，跟文档生命周期
 ```
 
@@ -398,7 +398,7 @@ export interface Annotation {
 - 删除文档**不删除** `sources/` 下的原文标注；原文页面上的高亮仍然存在。要清除原文高亮，使用原文侧栏或设置里的“清理该会话标注”。
 - `source` 标注属于默认工作区，不属于某个仓库。切换工作区不会隐藏原文高亮；清理一条 `source` 标注会同时影响所有工作区，因此确认框必须写明“所有工作区的原文高亮都会消失”。
 - 外部删除文档时，`documents` 旁路文件保留一个版本，便于恢复文档后找回；不自动删。
-- 两个根的 `.multichat/annotations/` 都默认加入所在工作区 `.gitignore` 的“应用生成物”分类。`gitignoreService` 必须对已有 `.gitignore` 追加缺失模式，不能重写用户内容；工作区激活或首次写标注时补齐，不能只在空目录初始化时生效。原因是评论属于用户输入，可能包含敏感内容；JSON 数组在 Git 合并时也容易产生不可解析冲突。需要跨设备同步的用户可以在 `.gitignore` 里手动取消忽略，或使用后续的“导出标注”能力。
+- 两个根的 `.multideck/annotations/` 都默认加入所在工作区 `.gitignore` 的“应用生成物”分类。`gitignoreService` 必须对已有 `.gitignore` 追加缺失模式，不能重写用户内容；工作区激活或首次写标注时补齐，不能只在空目录初始化时生效。原因是评论属于用户输入，可能包含敏感内容；JSON 数组在 Git 合并时也容易产生不可解析冲突。需要跨设备同步的用户可以在 `.gitignore` 里手动取消忽略，或使用后续的“导出标注”能力。
 - `document` 标注随文档所在工作区复制、移动、换盘；只复制单篇 `.md` 不会带上旁路标注。`source` 标注在默认工作区，复制单篇会话文档也不会复制它；因为 `source` 与按需保留的 `source_key` 仍在 frontmatter 里，换到另一个工作区后原文投影仍能通过默认库找到。这是本地文件方案的已知边界，需要在导出/分享入口说明。
 - 隐私边界不同：`document` 评论可能随仓库进入 Git；`source` 评论在默认工作区，只有默认工作区被同步或备份时才离开本机。界面不需要解释这套机制，但删除、导出和 Git 提示必须说清影响范围。
 
@@ -424,11 +424,11 @@ AI 网页选区
 `source` 标注文件本身就以 `sourceKey` 命名，所以不需要 `sources.json` 或“URL → 文档”的索引：
 
 1. 用 `noteConversationKey(url, title)` 计算 `sourceKey`。
-2. 主进程解析默认工作区，在 `<default-workspace>/.multichat/annotations/sources/` 下按 hash 找文件。
+2. 主进程解析默认工作区，在 `<default-workspace>/.multideck/annotations/sources/` 下按 hash 找文件。
 3. 找不到就不画高亮；不查当前工作区，也不把当前工作区的 `sources/` 当作备用。
 4. 不扫描文档、不依赖文档是否存在；文档只是查看入口。
 
-`source` 的读取、写入、删除都只认默认工作区，渲染层不传 `workspaceRoot`。这样同一个会话无论从哪个仓库、哪个窗口打开，看到的都是同一份原文标注；不存在“从当前工作区读到、却往默认工作区写”的分叉。默认工作区不可用时返回可操作错误并停止绘制，不回退到当前仓库的 `.multichat/annotations`。
+`source` 的读取、写入、删除都只认默认工作区，渲染层不传 `workspaceRoot`。这样同一个会话无论从哪个仓库、哪个窗口打开，看到的都是同一份原文标注；不存在“从当前工作区读到、却往默认工作区写”的分叉。默认工作区不可用时返回可操作错误并停止绘制，不回退到当前仓库的 `.multideck/annotations`。
 
 同一会话在多个工作区各有一篇会话文档时，`source` 文件仍然只有一份；每篇文档通过 frontmatter 的来源地址与归一化身份做投影。文档是查看入口，不是标注的所有者。
 
@@ -623,13 +623,13 @@ Lexical 0.53.0 已经带 `@lexical/mark` 的 `MarkNode`：
 
 流程：
 
-1. **先解析默认会话库。** 调用 `resolveDefaultWorkspace` / `ensureDefaultWorkspace` 取得默认工作区，校验目录存在、已授权、可写，并确保 `.multichat/annotations/sources/` 可创建。失败时返回 `CONVERSATION_LIBRARY_UNAVAILABLE`，不写任何 `source` 标注，也不在目标工作区创建半套文档。
+1. **先解析默认会话库。** 调用 `resolveDefaultWorkspace` / `ensureDefaultWorkspace` 取得默认工作区，校验目录存在、已授权、可写，并确保 `.multideck/annotations/sources/` 可创建。失败时返回 `CONVERSATION_LIBRARY_UNAVAILABLE`，不写任何 `source` 标注，也不在目标工作区创建半套文档。
 2. 用 `noteConversationKey(url, title)` 计算 `sourceKey`。
-3. **把 `source` 标注写入默认工作区。** 目标固定为 `<default-workspace>/.multichat/annotations/sources/<source-hash>.json`。按 `annotationId` 做 upsert：同一 id 重试时更新 `comment/anchor/updatedAt`，不追加第二条；同一 id 若对应不同 `sourceKey` 直接拒绝。这一步是本次捕捉的提交点；写入失败就直接返回错误，不继续创建文档。
+3. **把 `source` 标注写入默认工作区。** 目标固定为 `<default-workspace>/.multideck/annotations/sources/<source-hash>.json`。按 `annotationId` 做 upsert：同一 id 重试时更新 `comment/anchor/updatedAt`，不追加第二条；同一 id 若对应不同 `sourceKey` 直接拒绝。这一步是本次捕捉的提交点；写入失败就直接返回错误，不继续创建文档。
 4. **解析文档目标工作区 `T`。**
    - `captureContext: 'workbench'`：`T` 必须是主进程的 `activeWorkspaceRoot`；如果请求带了 `workspaceRoot`，它只能用于一致性校验，不能覆盖 active root。没有 active root 时返回 `success: true`、已保存的 `source` 标注和 `documentError: NO_ACTIVE_WORKSPACE`，由界面提供“保存到默认会话库”；active root 存在但目录不可达时返回 `documentError: WORKSPACE_UNAVAILABLE`，不静默改存默认库。
    - `captureContext: 'global'`：`T` 就是默认工作区；不需要当前工作区，也不接受渲染层指定其他根。
-5. 读取 `T/.multichat/settings.json` 的 `conversationDir`，默认 `conversations/`；校验为工作区内相对路径，非法历史值回落到 `conversations/`。目标目录不存在时创建。
+5. 读取 `T/.multideck/settings.json` 的 `conversationDir`，默认 `conversations/`；校验为工作区内相对路径，非法历史值回落到 `conversations/`。目标目录不存在时创建。
 6. 扫描 `T` 的 `.md` frontmatter，读取 `source`、`source_url` 或 `source_key`，按 URL 与当前 `sourceKey` 等价比较。扫描整个 `T`，不只 `conversations/`，否则用户把文档移走后会重复建第二篇。复用筛选的扫描器，带 3 秒 / 2000 文件上限；扫描结果必须返回 `complete: boolean`，超时或达到 2000 文件都视为不完整。多个候选时优先 `conversationDir` 下最新修改的一篇，并在界面提示“存在多篇同源文档”；没有候选才新建。扫描不完整时只保留已写入的 `source` 标注，不新建或复用文档，避免无法确认时制造重复。
 7. 新建文档时正文用 `snapshotToDocumentMarkdown`，frontmatter 用 `source_kind: conversation/source/platform/captured_at`；仅当归一化来源身份与地址不同时追加 `source_key`。已有文档不覆盖正文。文件名冲突时追加 ` (2)`、` (3)`，不覆盖已有文档。
 8. 广播 `annotations:changed`：`source` 事件指向默认工作区，`document` 事件指向 `T` 和 `relativePath`。返回 `{ annotation, document?: { workspaceRoot: T, relativePath }, documentError? }`。
@@ -643,7 +643,7 @@ Lexical 0.53.0 已经带 `@lexical/mark` 的 `MarkNode`：
 
 - **默认会话库**：默认工作区，固定用于 `source` 标注和工作台外会话文档。v1 的产品约束是系统「文档」目录下的 `MultiChat Vault`；现有 `ensureDefaultWorkspace` 和 `workbench_defaultWorkspacePath` 继续负责定位与缓存，但不新增用户可见的“修改默认会话库”入口。
 - **文档目标工作区**：工作台内是当前活动工作区，工作台外是默认会话库。它只决定会话文档落在哪个文件树，不改变 `source` 标注的根。
-- **会话归档目录**：由目标工作区自己的 `.multichat/settings.json` 的 `conversationDir` 决定，默认 `conversations/`。工作台内读当前工作区的设置；工作台外读默认工作区的设置。
+- **会话归档目录**：由目标工作区自己的 `.multideck/settings.json` 的 `conversationDir` 决定，默认 `conversations/`。工作台内读当前工作区的设置；工作台外读默认工作区的设置。
 
 `workbench_defaultWorkspacePath` 只作为已解析路径缓存，不是可编辑配置。`ensureDefaultWorkspace` 必须把缓存路径与规范路径 `path.join(app.getPath('documents'), 'MultiChat Vault')` 的 `path.resolve` / `realpath` 结果比较；不一致时忽略并清理旧缓存键（不删除旧目录内容），按规范路径重新创建/授权，并在设置里提示旧目录位置，供用户手动迁移。缓存路径不可达、不是目录或不可写时同样重新解析。不能因为缓存存在就绕过规范路径检查和可写检查，也不能把 source 静默写到旧缓存。
 
@@ -653,8 +653,8 @@ Lexical 0.53.0 已经带 `@lexical/mark` 的 `MarkNode`：
 |---|---|---|---|
 | 默认会话库 | `ensureDefaultWorkspace` 解析出的默认工作区；`workbench_defaultWorkspacePath` 仅作已解析路径缓存 | `source` 标注根 + 工作台外会话文档根 | 由主进程解析，不接受渲染层任意指定 |
 | 当前工作区 | `activeWorkspaceRoot`（主进程内存）+ `workbench_lastWorkspacePath`（electron-store，重启恢复） | 工作台内会话文档目标；切换工作区即切换文档目标 | 是，但必须是已授权的工作区根 |
-| 当前工作区归档目录 | 当前工作区 `.multichat/settings.json` 的 `conversationDir` | 工作台内会话文档子目录，默认 `conversations/` | 否；必须落在工作区内 |
-| 默认会话库归档目录 | 默认工作区 `.multichat/settings.json` 的 `conversationDir` | 工作台外会话文档子目录，默认 `conversations/` | 否；必须落在工作区内 |
+| 当前工作区归档目录 | 当前工作区 `.multideck/settings.json` 的 `conversationDir` | 工作台内会话文档子目录，默认 `conversations/` | 否；必须落在工作区内 |
+| 默认会话库归档目录 | 默认工作区 `.multideck/settings.json` 的 `conversationDir` | 工作台外会话文档子目录，默认 `conversations/` | 否；必须落在工作区内 |
 
 工作台内的解析顺序：
 
@@ -675,15 +675,15 @@ Lexical 0.53.0 已经带 `@lexical/mark` 的 `MarkNode`：
 
 需要把会话资料集中到默认库时，使用工作台评论框的一次性“保存到默认会话库”；需要放进某个仓库时，在工作台内捕捉或事后移动文档。两者都不产生新的全局配置。需要单独保存一篇会话时，使用“保存整段会话”或“保存单条答复”，它们仍然走同一套目标路由和同一个 `conversationDir`，不是第二套导出系统。
 
-`.multichat/settings.json` 只保存工作区级偏好，不进入 frontmatter，也不和标注文件混合。写入时 `setSettings` 对非法值直接拒绝；读取历史非法值时回落到 `conversations/` 并在工作区设置里提示一次。非法值包括绝对路径、盘符、`..`、符号链接逃逸，以及指向 `.multichat`、`.git`、已有普通文件或非目录路径。修改归档目录只影响后续新建文档；已有文档不会被自动搬动，仍通过 `source` / `source_key` 或旧 `source:` URL 扫描复用。该文件作为工作区配置默认进入 Git；`annotations/` 仍然默认忽略。
+`.multideck/settings.json` 只保存工作区级偏好，不进入 frontmatter，也不和标注文件混合。写入时 `setSettings` 对非法值直接拒绝；读取历史非法值时回落到 `conversations/` 并在工作区设置里提示一次。非法值包括绝对路径、盘符、`..`、符号链接逃逸，以及指向 `.multideck`、`.git`、已有普通文件或非目录路径。修改归档目录只影响后续新建文档；已有文档不会被自动搬动，仍通过 `source` / `source_key` 或旧 `source:` URL 扫描复用。该文件作为工作区配置默认进入 Git；`annotations/` 仍然默认忽略。
 
-默认会话库本身也是一个普通工作区，可以像其他工作区一样打开、筛选和编辑；它的 `conversations/` 与 `.multichat/` 在首次捕捉或迁移时按需创建。v1 不提供“设为默认工作区”：默认会话库的路径规则固定，用户通过工作台内/外的捕捉上下文和各自工作区的 `conversationDir` 决定文档落在哪里。后续如果需要更换默认库位置，再单独设计迁移和授权，不把它混进本次实现。
+默认会话库本身也是一个普通工作区，可以像其他工作区一样打开、筛选和编辑；它的 `conversations/` 与 `.multideck/` 在首次捕捉或迁移时按需创建。v1 不提供“设为默认工作区”：默认会话库的路径规则固定，用户通过工作台内/外的捕捉上下文和各自工作区的 `conversationDir` 决定文档落在哪里。后续如果需要更换默认库位置，再单独设计迁移和授权，不把它混进本次实现。
 
 ### 8.3 大小限制和来源更新
 
 - 转换后的 Markdown（包含 frontmatter，按 UTF-8 文件字节计算）超过 5MB：拒绝创建文档，保留旧笔记 JSON（如果存在），迁移场景标记 `migrationBlocked: 'oversize'`，提示“会话过大，无法在工作台打开；可继续使用原文/旧笔记查看”。不要生成空文档。自动捕捉场景下，默认会话库里的 `source` 标注仍然保留，原文高亮可用；界面只报告文档未生成。
 - 转换后的 Markdown（同一口径）在 2MB 到 5MB：允许创建，但固定源码模式打开，不进入 WYSIWYG。
-- 文档已存在而新快照更长或内容不同：不自动覆盖正文；标题栏提示“来源有新内容”，提供“追加 / 覆盖 / 忽略”；覆盖前备份到 `.multichat/backups/`。
+- 文档已存在而新快照更长或内容不同：不自动覆盖正文；标题栏提示“来源有新内容”，提供“追加 / 覆盖 / 忽略”；覆盖前备份到 `.multideck/backups/`。
 
 ### 8.4 旧笔记迁移
 
@@ -714,7 +714,7 @@ Lexical 0.53.0 已经带 `@lexical/mark` 的 `MarkNode`：
 2. 计算 `sourceKey`：优先 `noteConversationKey(url, title)`；URL 缺失或非法时使用旧记录的 `sourceKey`；两者都不可用则标记为 `unlocatable-source`，不写 `sources/`。
 3. 写 `sources` 前先计算目标文件：按标注 id 去重后的条数不超过 500，序列化后的 UTF-8 字节不超过 2MB。超过任一上限时不部分写入，保留旧 JSON，标记 `migrationBlocked: 'annotation-overflow'`，报告中给出条数和字节数。未超限时把 `notes[]` 逐条写成默认工作区里的 `scope: 'source'` 标注，`source` 字段来自记录的 `sourceKey/url/platform`；标注 id 直接复用旧 `ConversationNote.id`，缺失时用“旧记录 id + 原 note 序号”生成确定性 id。按 id 去重，不能按 `quote` 去重；同一句的两个不同评论必须都保留。
 4. `sourceKey` 可用时，扫描**默认工作区**的 `.md` frontmatter 找或建文档，同时识别旧格式 `source: https://...`；已有同源文档不覆盖正文，`sources/` 标注已在第 3 步合并，导图按第 5 步处理，没有文档才在默认工作区的 `conversationDir` 下新建。`sourceKey` 不可用时不做来源扫描，只按标题在默认工作区新建普通会话文档，frontmatter 仍写 `source_kind: conversation` 但不写来源地址。正文走 `snapshotToDocumentMarkdown`；有 `sourceKey` 时 frontmatter 必须写 `source_kind: conversation/source/platform/captured_at`，身份与地址不同时再写 `source_key`，否则迁移后的文档无法被 `source` 投影关联。
-5. 旧会话导图按来源分开迁移。普通会话的导图写默认工作区的 `.multichat/mindmaps/*.mindmap.md`，`source` 指向第 4 步的默认库文档；`workbench` 记录的导图写它自己的 `workbench.workspaceRoot/.multichat/mindmaps`，`source` 指向该工作台文档，不搬到默认库。校验同 id、正文、文件存在后再标记。已有同 id 文件时，正文相同则跳过；正文不同不追加第二份同 id 文件，保留旧 JSON 并标记 `migrationBlocked: 'mindmap-conflict'`，交给用户选择保留哪一份。
+5. 旧会话导图按来源分开迁移。普通会话的导图写默认工作区的 `mindmaps/*.mindmap.md`，`source` 指向第 4 步的默认库文档；`workbench` 记录的导图写它自己的 `workbench.workspaceRoot/mindmaps`，`source` 指向该工作台文档，不搬到默认库。校验同 id、正文、文件存在后再标记。已有同 id 文件时，正文相同则跳过；正文不同不追加第二份同 id 文件，保留旧 JSON 并标记 `migrationBlocked: 'mindmap-conflict'`，交给用户选择保留哪一份。
 6. 校验并标记：普通会话验证默认工作区里的文档、对应 `sources/` 旁路和导图文件；`workbench` 记录验证其工作区里的文档、`documents/` 旁路和导图文件。三项都通过才写 `migratedAt` 和 `migratedTo`。来源扫描不完整（超时或达到 2000 文件）不算成功，保留旧 JSON，报告为可重试失败。任一项失败保留旧 JSON，记录失败原因；下次只重试未完成的记录。
 
 #### 8.4.3 迁移标记与旧页并行期
@@ -781,7 +781,7 @@ export type WorkbenchRightPane = 'ai' | 'annotations' | 'mindmap' | null
 - 标注面板显示当前文档的 `document` 标注和 `source` 投影：引文两行截断、评论、时间、来源图标。`document` 从当前文档所在工作区读取，`source` 从默认会话库读取。点击卡片定位正文；正文点击 MarkNode 时选中卡片，并在文字旁展示评论与编辑入口。
 - 面板支持“全部 / 文档 / 原文 / 未定位”筛选，不增加新的页面。
 - 切换到标注面板时，AI Webview 按现有休眠策略挂起，避免后台占资源。
-- 导图面板保持现状；会话文档和普通文档都可以生成导图，导图仍然落在 `.multichat/mindmaps`。
+- 导图面板保持现状；会话文档和普通文档都可以生成导图，导图仍然落在 `mindmaps`。
 
 ### 9.3 原文侧栏
 
@@ -907,7 +907,7 @@ notes.abandonMigration({ jobId })
 - `reconcileDocument` 只更新 document 标注，不能碰 source 标注；载荷、状态、`baseAnchorRevision` 和 `applied/stale/skipped` 返回以增量设计为准。
 - `captureSource` 文档创建失败时仍返回 `success: true` 和已保存的 `annotation`；`document` 为空，`documentError` 说明是“无活动工作区 / 工作区不可用 / 扫描不完整 / 超限 / 写入失败”中的一种，界面提示“未生成文档”并可重试。
 - `workbench.getDefaultWorkspace` 只读，返回默认会话库的实际路径和可写状态；修改默认库路径不是 v1 的 API。
-- `workbench.getSettings / setSettings` 只操作当前 `activeWorkspaceRoot` 的 `.multichat/settings.json`；默认会话库作为普通工作区打开后，同样通过这套接口读写自己的 `conversationDir`。全局捕捉在主进程内部读取默认库设置，不经过渲染层的跨根写接口。`conversationDir` 必须是工作区内相对路径，非法值直接拒绝，不能悄悄写到根目录。`legacyMigrationJob` 运行或暂停时，默认库的 `conversationDir` 修改被拒绝，任务按 `targetConversationDir` 继续。
+- `workbench.getSettings / setSettings` 只操作当前 `activeWorkspaceRoot` 的 `.multideck/settings.json`；默认会话库作为普通工作区打开后，同样通过这套接口读写自己的 `conversationDir`。全局捕捉在主进程内部读取默认库设置，不经过渲染层的跨根写接口。`conversationDir` 必须是工作区内相对路径，非法值直接拒绝，不能悄悄写到根目录。`legacyMigrationJob` 运行或暂停时，默认库的 `conversationDir` 修改被拒绝，任务按 `targetConversationDir` 继续。
 - `workbench.activateWorkspace` 原子完成“校验路径 → 授权 → 设置 active root → 写 last path → 启动 watcher → 返回 generation”。渲染层必须等它完成后再发起捕捉；`captureSource` 只使用 active root，传入的 `workspaceRoot` 只做一致性校验。
 - `workbench.closeWorkspace` 只接受当前 active root 和 generation。它先确认默认工作区可用，再原子停止旧 watcher、激活默认工作区、写入 last path、启动默认 watcher；默认库不可用时返回错误并保留当前 active root，不能先把旧工作区停掉再失败。默认工作区不可关闭；过期 generation 直接拒绝，不能把已经切走的工作区关掉。
 - `notes.migrateLegacy` 首次调用创建 `legacyMigrationJob`，目标固定为当前规范默认工作区；后续调用必须带同一个 `jobId`，且 `targetRootKey` / `targetConversationDir` 不能变。恢复时发现规范默认库路径不一致，暂停任务并报告，不写旧目标。迁移过程中通过事件上报进度；取消只暂停，不回滚已完成的记录；`abandonMigration` 才清除任务，且必须提示“已完成记录会留在其实际目标（普通会话默认库，`workbench` 记录原工作区）”。
@@ -924,13 +924,13 @@ notes.abandonMigration({ jobId })
 - `captureSource` 的 `annotationId` 必须是 UUID；同一 id 重复提交时 `sourceKey` 必须一致，不一致直接拒绝，不能借 upsert 改掉已有标注的归属。
 - `quote/comment` 长度、标注条数、文件大小都设上限。
 - `source.url` 只接受 `https://`；`sourceKey` 必须由 `noteConversationKey` 归一化，实际文件名仍用 hash，不能拿任意字符串当路径。
-- `conversationDir` 必须是工作区内相对目录；拒绝绝对路径、盘符、`..`、符号链接逃逸、`.multichat`、`.git`、已有普通文件和非目录路径。
+- `conversationDir` 必须是工作区内相对目录；拒绝绝对路径、盘符、`..`、符号链接逃逸、`.multideck`、`.git`、已有普通文件和非目录路径。
 
 ### 10.3 事件
 
 - `annotations:changed` 分两种载荷：`{ scope: 'document', workspaceRoot, relativePath }` 用于刷新当前文档侧栏；`{ scope: 'source', sourceKey }` 用于刷新所有打开同一会话的 Webview 和原文侧栏。不要用当前工作区过滤 source 事件。
 - `notes:migration-progress`：携带 `jobId, targetWorkspaceRoot`（普通会话固定为默认工作区）、`targetConversationDir, total, completed, currentTitle, blocked, failed`；`workbench` 记录的实际目标在其记录/报告里单独列出。迁移结束后发一次终态，渲染层据此刷新工作台和旧页状态。
-- 外部文件 watcher 同时监听默认工作区的 `.multichat/annotations/sources` 和当前文档工作区的 `.multichat/annotations/documents`；不要因为旁路文件变化触发整树重扫。
+- 外部文件 watcher 同时监听默认工作区的 `.multideck/annotations/sources` 和当前文档工作区的 `.multideck/annotations/documents`；不要因为旁路文件变化触发整树重扫。
 - 工作区切换或 `closeWorkspace` 回退时清空当前文档标注缓存和当前文档选中项，但保留按 `sourceKey` 缓存的全局 source 标注；切换后重新向默认工作区校验一次，避免把上一个工作区的文档标注显示到新文档。
 - `workbench:rename-node`、`delete-node`、`delete-nodes` 在完成文件操作后只调用 annotation service 的 `rekey/removeDocument`；source 标注不受文档改名或删除影响。失败时给出可见状态，不能只 warn。
 - 所有会写 `NoteConversation` 的 IPC 都要加校验：`notes:save/update/delete/standalone/import`，以及 `mindmaps:add/start/modify/delete/update/apply/blank-source/import-legacy`。`legacyMigrationJob` 运行或暂停时全部拒绝；任务结束后，`migratedAt` / `migrationBlocked` 非空记录继续拒绝。旧页只读必须由主进程保证，不能只隐藏 UI 按钮。
@@ -964,7 +964,7 @@ notes.abandonMigration({ jobId })
 | 自动捕捉时当前工作区路径失效 | 保留 `activeWorkspaceRoot`；source 标注仍写入默认库，文档返回“工作区暂不可用”；不静默改存默认库，用户可重试或显式切换目标 |
 | 默认会话库不可用 | `captureSource` 直接失败，返回 `CONVERSATION_LIBRARY_UNAVAILABLE`；不写 source，不在当前仓库创建半套文档，不回退到 active root |
 | 默认库缓存指向非规范路径 | `ensureDefaultWorkspace` 用 resolve/realpath 比较后忽略并清理旧缓存键，保留旧目录内容并提示；迁移任务 `targetRootKey` 不一致时暂停，不写旧目标 |
-| `conversationDir` 非法 | 写入时直接拒绝；读取历史值时回落到 `conversations/`；拒绝 `.multichat`、`.git`、普通文件和非目录路径 |
+| `conversationDir` 非法 | 写入时直接拒绝；读取历史值时回落到 `conversations/`；拒绝 `.multideck`、`.git`、普通文件和非目录路径 |
 | 来源扫描不完整 | 超时或达到 2000 文件时只保存 `source` 标注，不新建或复用文档；报告为可重试失败，不写半套状态 |
 | 迁移中途失败 | 保留旧 JSON，旧页面可继续读；迁移可重跑，按标注 id 去重；`migratedAt` 非空即跳过；`migrationBlocked` 记录不自动重试 |
 | 迁移中切换工作区 | 普通会话的 `legacyMigrationJob` 锁定默认工作区；`workbench` 记录锁定其原工作区；切换当前工作区不改变任何目标，也不影响迁移进度；v1 不允许换目标 |
@@ -972,7 +972,7 @@ notes.abandonMigration({ jobId })
 | 旧 `workbench` 记录带 `notes` | 按其 `workspaceRoot/relativePath` 写成该文档的 `document` 旁路；工作区/文档不可达标记 `workbench-unresolved`，不写默认库 `sources/`、不新建默认库会话文档 |
 | 旧记录批注超过旁路上限 | 不部分写入；保留旧 JSON，标记 `annotation-overflow`，报告条数与字节数，提供导出或拆分 |
 | 旧导图同 id 冲突 | 不写第二份同 id 文件；保留旧 JSON，标记 `mindmap-conflict`，让用户选择保留哪一份 |
-| 旧会话导图 | 单独迁移到默认工作区的 `.multichat/mindmaps` 并绑定默认库里的会话文档；未迁移成功不标记旧 JSON |
+| 旧会话导图 | 单独迁移到默认工作区的 `mindmaps` 并绑定默认库里的会话文档；未迁移成功不标记旧 JSON |
 | 旧页并行期写导图 | 对 `migratedAt` 或 `migrationBlocked` 非空记录，主进程拒绝 `mindmaps:*` 和 `notes:*` 写入，避免旧页新建的导图丢失 |
 | Git 合并冲突 | 标注默认忽略；用户自行纳入版本管理时，按记录 id 手工合并，不承诺自动解决 JSON 数组冲突 |
 
@@ -1034,9 +1034,9 @@ notes.abandonMigration({ jobId })
 ### 会话与原文回显
 
 11. 在工作台的 AI 侧栏选中文字点“标注”：默认工作区的 `sources/` 下出现会话标注文件；会话文档创建或复用在当前工作区的 `conversations/`；文档侧栏出现投影；原文页面出现高亮。
-12. 在主界面 AI 页面（工作台外）选中文字点“标注”：`source` 写入默认工作区，会话文档也写入默认工作区的 `conversations/`；当前仓库不新增文档或 `.multichat/annotations/sources`。
+12. 在主界面 AI 页面（工作台外）选中文字点“标注”：`source` 写入默认工作区，会话文档也写入默认工作区的 `conversations/`；当前仓库不新增文档或 `.multideck/annotations/sources`。
 13. 刷新原文页面、切换同一会话的 SPA 路由、重启应用后，高亮仍在；点击高亮弹出评论，编辑后若存在对应会话文档，文档侧栏同步。
-14. 从工作区 A 切到 B：原文高亮仍从默认库显示；当前文档的 `document` 标注随当前文档切换；B 的 `.multichat/annotations` 不出现 A 的 source 副本。
+14. 从工作区 A 切到 B：原文高亮仍从默认库显示；当前文档的 `document` 标注随当前文档切换；B 的 `.multideck/annotations` 不出现 A 的 source 副本。
 15. 删除当前仓库里带标注的会话文档：`document` 标注一起删除；默认库的 `source` 标注和原文高亮仍然存在；界面没有把两者混为一谈。
 16. 在文档里修改 `source` 标注的引文：文档投影变成未定位，但原文高亮仍在；评论仍可编辑。
 17. 同一会话在工作区 A 和 B 各捕捉一次：两个工作区各有一篇会话文档；默认库只有一份 `sources` 文件；两篇文档都投影同一组 source 标注；不按 quote 合并不同 id。
@@ -1044,11 +1044,11 @@ notes.abandonMigration({ jobId })
 19. 原文页面点击高亮的网络/console 消息里不包含评论正文，只包含 id 和坐标。
 20. 文档和 `sources/` 两路异步加载、编辑器 update、粘贴、撤销重做之后，`source` 投影仍然存在；不会因为“目标文档的 `documents` 文件里没有这个 id”被清理掉。
 21. 从仓库里的会话文档在 AI 右栏打开原文：高亮和评论来自默认库；在原文高亮评论卡中删除一条 source 标注时，确认框说明会影响所有工作区的原文高亮。
-22. 默认会话库不可用：原文不画新高亮，界面给出“会话库暂不可用”；当前仓库即使有旧 `.multichat/annotations/sources` 也不被当作回退数据。
+22. 默认会话库不可用：原文不画新高亮，界面给出“会话库暂不可用”；当前仓库即使有旧 `.multideck/annotations/sources` 也不被当作回退数据。
 
 ### 迁移与导航
 
-23. 旧 `NoteConversation` 有 3 条标注、1 张导图：迁移后文档正文是标准 Markdown，落在默认会话库的 `conversations/`；frontmatter 有 `source_kind: conversation/source/platform/captured_at`，身份与地址不同时再有 `source_key`；3 条标注在默认库的 `sources/`；导图落在默认库 `.multichat/mindmaps` 并能从右栏打开；正文没有 `<user>/<assistant>`。
+23. 旧 `NoteConversation` 有 3 条标注、1 张导图：迁移后文档正文是标准 Markdown，落在默认会话库的 `conversations/`；frontmatter 有 `source_kind: conversation/source/platform/captured_at`，身份与地址不同时再有 `source_key`；3 条标注在默认库的 `sources/`；导图落在默认库 `mindmaps` 并能从右栏打开；正文没有 `<user>/<assistant>`。
 24. 迁移执行两次：不产生重复文档、不产生重复标注、不产生重复导图文件；删除一条新标注后再次迁移，已删除的标注不会复活。
 25. 迁移中途杀掉应用：旧 JSON 仍可读；重启后重跑迁移成功；旧页只读期间不会写入旧 JSON；尝试在旧页生成、调整、删除导图被主进程拒绝。
 26. 顶部不再有独立“笔记”入口；`NotesPage` 路由与组件已删除，打开历史笔记统一进入工作台文件树，不出现空白页。
@@ -1061,12 +1061,12 @@ notes.abandonMigration({ jobId })
 30. 从工作区 A 切换到 B 后立刻在工作台捕捉：渲染层等待 `activate-workspace` 返回新的 generation；会话文档落在 B 的 `conversations/`，`source` 标注落在默认库；B 不产生 `annotations/sources` 副本，也不会因为 watcher 异步而写进 A。
 31. 当前工作区为 A，在工作台自动捕捉同一会话两次：文档复用在 A 的 `conversations/`；默认库只有一份 `sources` 文件；第二次不新建重复文档。
 32. 切换到工作区 B 后在工作台捕捉同一会话：B 下新建或复用自己的一篇会话文档；默认库的 source 标注仍只有一份；A 的文档仍投影同一组 source 标注，不按 quote 合并不同 id。
-33. 在主界面（工作台外）捕捉同一会话：文档写入默认工作区的 `conversations/`；当前仓库不新增文档，也不新增 `.multichat/annotations/sources`。
+33. 在主界面（工作台外）捕捉同一会话：文档写入默认工作区的 `conversations/`；当前仓库不新增文档，也不新增 `.multideck/annotations/sources`。
 34. 工作台内评论框选择“保存到默认会话库”：本次文档写入默认库，当前仓库不产生文件；下一次捕捉仍默认写当前工作区，不形成持久偏好。
 35. 关闭自定义工作区并回落到默认工作区后捕捉：文档进入默认工作区的 `conversationDir`；不会写入刚关闭的工作区。
 36. 把当前工作区的 `conversationDir` 改为 `资料/会话`：后续工作台内新文档进入该目录；已有文档仍按来源地址/身份复用，不会被搬到新目录，也不会重复创建。
 37. 通过“打开会话库”激活默认工作区后，把它的 `conversationDir` 改为 `inbox/conversations`：后续工作台外新文档进入该目录；已有默认库文档仍按来源身份复用；当前仓库的设置不受影响。
-38. `conversationDir` 填绝对路径、`../`、盘符、符号链接逃逸、`.multichat`、`.git`、普通文件路径：`setSettings` 直接拒绝；历史非法值读取时回落到 `conversations/`，界面提示一次，捕捉仍能完成。
+38. `conversationDir` 填绝对路径、`../`、盘符、符号链接逃逸、`.multideck`、`.git`、普通文件路径：`setSettings` 直接拒绝；历史非法值读取时回落到 `conversations/`，界面提示一次，捕捉仍能完成。
 39. 已有文档 frontmatter 是旧格式 `source: https://...`：再次捕捉同一会话时按 URL 等价命中，复用该文档，不新建第二篇。
 40. 目标工作区有超过 2000 篇 `.md` 或扫描超时：扫描返回 `complete: false`；默认库的 `source` 标注仍然保存，不新建文档，不把已有文档误判为不存在。
 41. 工作台捕捉时当前工作区是已断开的网络盘：默认库的 source 标注写入成功；文档返回“工作区暂不可用”，不静默改存默认库；重新连接后可以重试，或由用户显式选择“保存到默认会话库”。
@@ -1096,7 +1096,7 @@ notes.abandonMigration({ jobId })
 59. 两个窗口同时编辑同一文档的标注：不同 id 的记录都保留；同 id 以较新 `updatedAt` 为准；不出现整文件被覆盖。
 60. 200 条标注、1MB 文档：打开和定位无明显卡顿；DOM/节点树只遍历一次，文本匹配按标注数线性扫描。
 61. 损坏一个旁路 JSON：该文档正文正常打开，标注面板提示读取失败，其他文档不受影响；损坏的 source 文件只影响对应会话的原文高亮。
-62. 文档工作区没有 `.multichat` 目录：首次写 `document` 标注时在文档所在工作区创建；默认库没有 `.multichat` 时首次写 `source` 标注在默认工作区创建。任一根目录创建失败时给出明确错误，不静默丢标注，也不把数据写到另一个根。
+62. 文档工作区没有 `.multideck` 目录：首次写 `document` 标注时在文档所在工作区创建；默认库没有 `.multideck` 时首次写 `source` 标注在默认工作区创建。任一根目录创建失败时给出明确错误，不静默丢标注，也不把数据写到另一个根。
 63. `annotation-sync` 应用标注后，同一导入状态下的正文序列化结果与应用前一致；粗体、链接、表格、代码块内的标注不会改变原格式。不要拿磁盘原文件字节做基准。
 
 ### 回归与边界
@@ -1105,7 +1105,7 @@ notes.abandonMigration({ jobId })
 65. 文档创建失败后用同一个 `annotationId` 重试，或调用 `ensureDocumentForSource`，或改为“保存到默认会话库”：默认库的 `source` 始终只有一条，原文高亮不重复；补文档成功后才出现新的会话文档。
 66. 关闭自定义工作区：`closeWorkspace` 原子回到默认库，随后工作台内捕捉的文档进默认库 `conversationDir`，不进入刚关闭的工作区；默认工作区不可关闭；关闭期间没有可观察的“无 active root”中间态；默认库不可用时关闭失败且当前工作区仍可用。
 67. 预置一个有效的旧 `workbench_defaultWorkspacePath` 指向非规范目录：`ensureDefaultWorkspace` 忽略并清理旧缓存键，旧目录内容保留并提示，source 和迁移都写规范默认库；旧任务 `targetRootKey` 不一致时暂停，不写旧目标。
-68. 已有仓库的 `.gitignore` 不含标注规则：首次激活或首次标注后追加 `.multichat/annotations/`，用户原有规则不丢；`git status` 不显示 `sources/` 或 `documents/` 旁路文件。
+68. 已有仓库的 `.gitignore` 不含标注规则：首次激活或首次标注后追加 `.multideck/annotations/`，用户原有规则不丢；`git status` 不显示 `sources/` 或 `documents/` 旁路文件。
 69. 迁移运行或暂停时修改默认库 `conversationDir`：`setSettings` 拒绝；迁移固定使用 `targetConversationDir`，新文档不会分散到两个目录；任务结束后才允许修改。
 
 ## 14. 非目标
@@ -1116,7 +1116,7 @@ notes.abandonMigration({ jobId })
 - 不把 `==` 升级成带 id 的标注语法，也不要求外部 Markdown 软件理解标注。
 - 不做基于 AI 的语义重定位；只做确定性的文本锚点匹配。
 - 不在第一版支持跨 block 或部分重叠标注；数据模型保留 occurrence，交互先保持单 block、单点击目标。
-- 不把导图改成文档的 frontmatter 字段；导图继续走 `.multichat/mindmaps` 文件化方案。
+- 不把导图改成文档的 frontmatter 字段；导图继续走 `mindmaps` 文件化方案。
 - 不把 `source` 标注复制到每个工作区；默认会话库只保留一份，原文高亮跨工作区共用。
 - 不把 `document` 标注搬到默认会话库；它始终跟随文档所在工作区，跨工作区移动单篇 `.md` 时不会自动跟随。
 - 不提供每个会话单独的绝对保存路径，也不单独建会话工作区；只有默认会话库、当前工作区和各自工作区的 `conversationDir`。
@@ -1124,7 +1124,7 @@ notes.abandonMigration({ jobId })
 - 不做迁移任务的目标切换或跨工作区自动接续；普通会话始终迁移到默认会话库，带 `workbench` 的记录按原文档工作区分流，放弃任务不会搬走已完成记录。
 - 不做每条标注的自定义颜色；v1 只使用 `source`/`document`/激活/未定位的固定语义样式。
 - 不在第一版支持 2MB 以上文档进入 WYSIWYG；这些文档固定使用源码模式。
-- 第一版不做标注的独立导出/导入；复制整个工作区文件夹会带上该工作区的 `.multichat/annotations`，只复制单篇 `.md` 不包含 document 标注，也不会复制默认库的 source 标注。
+- 第一版不做标注的独立导出/导入；复制整个工作区文件夹会带上该工作区的 `.multideck/annotations`，只复制单篇 `.md` 不包含 document 标注，也不会复制默认库的 source 标注。
 
 ## 15. 风险与取舍
 
@@ -1158,7 +1158,7 @@ notes.abandonMigration({ jobId })
 | 来源扫描不完整 | 已有文档被当成不存在，重复新建 | 扫描返回 `complete`；超时或达到 2000 文件只写标注，不建文档 |
 | 旧页并行期仍能写导图 | 新导图留在旧 JSON，删页后丢失 | 主进程拒绝已迁移或已阻塞记录的 `notes:* / mindmaps:*` 写入，不只隐藏按钮 |
 | 清理旧页时删掉未完成迁移的记录 | 超大或无法定位的旧会话永久丢失 | 清理前列出 `migratedAt` 为空或 `migrationBlocked` 非空的记录；有残留时保留旧页入口；已迁移/阻塞记录只读，未迁移记录仍可读写；实际目标里的文档、`sources/`、`documents/` 不随旧 JSON 删除 |
-| 评论进入 Git | 隐私泄露、JSON 合并冲突 | document 评论可能随仓库进 Git，source 评论在默认库；两个根的 `.multichat/annotations/` 都默认忽略；需要同步时用户显式取消忽略 |
+| 评论进入 Git | 隐私泄露、JSON 合并冲突 | document 评论可能随仓库进 Git，source 评论在默认库；两个根的 `.multideck/annotations/` 都默认忽略；需要同步时用户显式取消忽略 |
 | MarkNode 未来升级行为变化 | 标注进入 Markdown 或丢失 | 固定 Lexical 版本；加“导出后不含标注标记”的回归检查 |
 
 ### 最小充分版本
@@ -1179,11 +1179,11 @@ notes.abandonMigration({ jobId })
 | 锚点纯函数 | 新增 `src/shared/utils/annotationAnchors.ts`，承接旧 `NotesSourcePane.snapshotRanges` 的匹配逻辑 |
 | 会话正文转换 | `src/shared/utils/noteTranscript.ts` 新增 `snapshotToDocumentMarkdown` |
 | 旁路存储 | 新增 `src/main/services/annotationService.ts`：`document` 写文档所在工作区，`source` 固定写默认工作区 |
-| 忽略规则 | `src/main/services/gitignoreService.ts` 增加 `.multichat/annotations/`；对已有 `.gitignore` 追加缺失模式，工作区激活或首次标注时补齐 |
+| 忽略规则 | `src/main/services/gitignoreService.ts` 增加 `.multideck/annotations/`；对已有 `.gitignore` 追加缺失模式，工作区激活或首次标注时补齐 |
 | IPC | `src/main/ipcHandlers.ts`、`src/preload/index.ts`、`src/preload/index.d.ts` |
 | 会话文档创建 | 新增 `src/main/services/conversationDocumentService.ts`：按 `captureContext` 解析目标工作区，扫描来源地址/身份，创建或复用会话文档；提供 `ensureDocumentForSource` 供失败重试/切换目标，不重复写 source |
 | 保存位置 | `src/main/services/workbenchService.ts` 新增原子 `activateWorkspace` / `closeWorkspace`，维护 `activeWorkspaceRoot` + generation，读取 `workbench_lastWorkspacePath`；`closeWorkspace` 关闭自定义工作区时原子回落到默认库；`ensureDefaultWorkspace` 用 resolve/realpath 校验规范路径并清理旧缓存；`getDefaultWorkspace` 只读返回路径 |
-| 归档目录设置 | 当前工作区和默认工作区各自新增 `.multichat/settings.json` 的 `conversationDir` 读写与路径校验；`WorkbenchWorkspaceSettings.tsx` 增加相对目录选择；写入拒绝非法值，读取回落 `conversations/` |
+| 归档目录设置 | 当前工作区和默认工作区各自新增 `.multideck/settings.json` 的 `conversationDir` 读写与路径校验；`WorkbenchWorkspaceSettings.tsx` 增加相对目录选择；写入拒绝非法值，读取回落 `conversations/` |
 | 迁移标记 | `src/shared/types/notes.ts` 增加 `migratedAt` / `migratedTo` / `migrationBlocked`，`noteManager.convert()` 保留这三个字段 |
 | 迁移枚举器 | `src/main/noteManager.ts` 新增独立原始 JSON 枚举器和只读快照，不调用 `list()` / `cachedValues()`；迁移期旧读接口走快照；`listUnlocked()` 不再自动 `rm` 旧 JSON，已迁移/阻塞记录跳过合并与 quote 去重；`workbench` 记录按纯导图/带 notes 分流 |
 | 迁移任务 | electron-store 增加 `legacyMigrationJob`，记录 `targetWorkspaceRoot` / `targetRootKey` / `targetConversationDir`；`ipcHandlers.ts` 暴露迁移、暂停/恢复/放弃、进度；普通会话目标固定默认会话库，`workbench` 记录固定原工作区，切换当前工作区不改变目标 |

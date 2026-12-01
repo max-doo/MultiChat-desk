@@ -58,7 +58,7 @@ export interface AgentTask {
   sessionKey: string             // `__agent_${platform}`
   conversationUrl?: string       // 生成期间持续捕获
   followUpUrl?: string           // 入参 --conversation（已校验平台归属）
-  artifactDir?: string           // 产物根目录（绝对路径）；未传用应用数据目录 .multichat/
+  artifactDir?: string           // 产物根目录（绝对路径）；未传用应用数据目录 .multideck/
   phase: AgentTaskPhase
   reply: string                  // 当前已采集正文（generating 时为 partial）
   baseline: string               // 发送前页面最新回复，作差分基线
@@ -128,7 +128,7 @@ export interface AgentTaskSubmitRequest {
   images?: string[]
   /** 开启平台 AI 生图模式并在生成完成后触发原生下载落盘（与 deep_research 互斥）。 */
   genImage?: boolean
-  /** 产物根目录（绝对路径）：图片落盘 `<dir>/image/`、回复 TXT 落盘 `<dir>/task-results/`。未传时回退应用数据目录 `.multichat/`。 */
+  /** 产物根目录（绝对路径）：图片落盘 `<dir>/image/`、回复 TXT 落盘 `<dir>/task-results/`。未传时回退应用数据目录 `.multideck/`。 */
   artifactDir?: string
   model?: string
   mode?: AgentTaskMode

@@ -1,7 +1,7 @@
 /**
  * 标注旁路存储。
- * - source：固定默认工作区 `.multichat/annotations/sources/<hash>.json`
- * - document：文档所在工作区 `.multichat/annotations/documents/<hash>.json`
+ * - source：固定默认工作区 `.multideck/annotations/sources/<hash>.json`
+ * - document：文档所在工作区 `.multideck/annotations/documents/<hash>.json`
  * 标注不进正文；所有写入按 scope + root + key 串行，按 id 合并。
  */
 
@@ -27,7 +27,7 @@ import {
 } from '../../shared/utils/annotationAnchors'
 import { getFileCategory } from '../../shared/types/workbench'
 
-const ANNOTATION_DIR = '.multichat/annotations'
+const ANNOTATION_DIR = '.multideck/annotations'
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const MAX_ANNOTATION_TEXT_BYTES = 5 * 1024 * 1024
 

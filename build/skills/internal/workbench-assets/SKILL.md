@@ -18,7 +18,7 @@ MultiDeck 的工作台是用户的本地 Markdown 知识库（工作区 = 用户
 | 资产 | 位置 | 形式 |
 | --- | --- | --- |
 | 知识笔记 | 工作区内的 `.md` 文件（按用户既有目录习惯归档） | Markdown + frontmatter |
-| 思维导图 | `<工作区>/.multideck/mindmaps/<名称>.mindmap.md` | 特殊 Markdown 大纲（契约见下） |
+| 思维导图 | `<工作区>/mindmaps/<名称>.mindmap.md` | 特殊 Markdown 大纲（契约见下） |
 | 会话历史（只读检索） | `<MULTIDECK_AGENT_DIR>/../history/conversations/*.json`（dev 版在 `history/dev/conversations/`） | 应用自己的 JSON，**只读，绝不写入** |
 
 环境变量 `MULTIDECK_AGENT_DIR` 指向应用数据下的 `agent` 目录，历史/笔记目录都是它的邻居；变量缺失时 Windows 正式版 fallback 为 `%APPDATA%\multideck\`、dev 版为 `%APPDATA%\multideck-dev\` 或 `multideck` 下的 dev 子目录。
@@ -51,7 +51,7 @@ captured_at: 2026-11-27T17:00:00+08:00   # 可选：采集/整理时间
 
 **文件契约**（违反则工作台画布打不开）：
 
-- 位置：`<工作区>/.multideck/mindmaps/` 根层，文件名以 `.mindmap.md` 结尾；
+- 位置：`<工作区>/mindmaps/` 根层，文件名以 `.mindmap.md` 结尾；
 - frontmatter 必须有合法 `id`（UUID 格式）与 `title`、`source`：
 
 ```markdown

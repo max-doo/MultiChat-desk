@@ -93,7 +93,7 @@ export async function createImageGenTool(workspaceCwd?: string) {
     name: 'image_gen',
     label: 'Image Generation',
     description:
-      '通过 MultiDeck 已登录的 AI 平台调用其原生 AI 生图能力，生成图片并落盘到当前工作区的 .multichat/image/ 目录。' +
+      '通过 MultiDeck 已登录的 AI 平台调用其原生 AI 生图能力，生成图片并落盘到当前工作区的 .multideck/image/ 目录。' +
       '返回图片本地绝对路径列表（通常 1 张）与会话 URL。支持的平台：chatgpt/gemini/grok/qwen/doubao/yiyan/yuanbao；' +
       '默认 platform=auto 自动挑选已登录且生图下载链路已适配的平台。',
     promptSnippet: 'generate images via logged-in AI platforms, returns local file paths',
@@ -101,7 +101,7 @@ export async function createImageGenTool(workspaceCwd?: string) {
       'Use image_gen when the user asks to generate, draw, or create an image/illustration/artwork.',
       'Pass images (absolute file paths) to do image-to-image / reference-based generation. Omit images for pure text-to-image.',
       'Prefer the default platform="auto"; only pin a platform when the user names one.',
-      'The returned paths point into the workspace .multichat/image/ directory. Read/copy the file from there if the user wants it elsewhere.',
+      'The returned paths point into the workspace .multideck/image/ directory. Read/copy the file from there if the user wants it elsewhere.',
       'In your final response, mention each generated image path inline using backticks (e.g. `C:\\path\\to\\image.png`).'
     ],
     parameters: Type.Object({
@@ -135,7 +135,7 @@ export async function createImageGenTool(workspaceCwd?: string) {
       const images = Array.isArray(params.images) ? params.images.filter((v) => typeof v === 'string' && v.trim().length > 0) : []
 
       // 生图落盘到 Agent 会话工作区；cwd 缺失（非工作台会话）时回退应用数据目录。
-      const artifactDir = workspaceCwd && workspaceCwd.trim() ? join(resolve(workspaceCwd.trim()), '.multichat') : undefined
+      const artifactDir = workspaceCwd && workspaceCwd.trim() ? join(resolve(workspaceCwd.trim()), '.multideck') : undefined
 
       const submit = await agentTaskService.submit({
         platform,

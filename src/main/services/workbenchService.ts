@@ -62,7 +62,7 @@ import { LEGACY_WORKBENCH_OWNER } from '../../shared/types/workspaceScope'
 // 应用与版本库内部目录：无论是否被 Git 忽略，都不参与文件树展示
 const INTERNAL_DIR_NAMES = new Set(['.git', '.trash'])
 
-const BLOCKED_IMPORT_NAMES = new Set(['.git', '.multichat', '.trash'])
+const BLOCKED_IMPORT_NAMES = new Set(['.git', '.multideck', '.trash'])
 
 const GIT_META_FILE_NAMES = new Set(['.gitignore', '.gitattributes', '.gitmodules'])
 
@@ -710,7 +710,7 @@ function normalizeWatchKey(workspaceRoot: string): string {
 
 /**
  * 判断 fs.watch 事件路径是否属于工作区高噪/隐藏目录：
- * 与 readTree 无条件隐藏规则对齐（.git、.trash、.multichat、依赖与虚拟环境目录等），
+ * 与 readTree 无条件隐藏规则对齐（.git、.trash、.multideck、依赖与虚拟环境目录等），
  * 保留 .gitignore 等配置文件变化以便及时刷新过滤结果。
  */
 function isWatchIgnoredPath(relativeOrName: string): boolean {
@@ -718,7 +718,7 @@ function isWatchIgnoredPath(relativeOrName: string): boolean {
   if (!normalized) return false
   const segments = normalized.split('/')
   const first = segments[0]
-  if (INTERNAL_DIR_NAMES.has(first) || first === '.multichat') return true
+  if (INTERNAL_DIR_NAMES.has(first) || first === '.multideck') return true
   for (const segment of segments) {
     if (ALWAYS_HIDDEN_NAMES.has(segment) || segment.endsWith('.egg-info')) {
       return true
@@ -748,7 +748,7 @@ export function watchWorkspace(workspaceRoot: string): void {
     // recursive: Windows/macOS 原生递归；Linux (Electron ≥30, inotify) 亦支持。
     // 目录不存在或被删时 fs.watch 直接抛错，交给外层兜底
     watcher = fs.watch(resolvedRoot, { recursive: true, persistent: false }, (_eventType, fileName) => {
-      // .git / .multichat / node_modules / .venv / __pycache__ 等内部或高噪目录不触发整树重扫与 Git 刷新
+      // .git / .multideck / node_modules / .venv / __pycache__ 等内部或高噪目录不触发整树重扫与 Git 刷新
       if (fileName && isWatchIgnoredPath(String(fileName))) return
       const state = workbenchWatchers.get(key)
       if (!state) return
@@ -877,7 +877,7 @@ const DEFAULT_WORKSPACE_DIR_NAME = 'MultiDeck Vault'
 const RECENT_WORKSPACES_STORE_KEY = 'workbench_recentWorkspaces'
 const WELCOME_NOTE_NAME = '欢迎使用.md'
 const WORKBENCH_LAST_WORKSPACE_KEY = 'workbench_lastWorkspacePath'
-const WORKSPACE_SETTINGS_DIR = '.multichat'
+const WORKSPACE_SETTINGS_DIR = '.multideck'
 const WORKSPACE_SETTINGS_FILE = 'settings.json'
 const DEFAULT_CONVERSATION_DIR = 'conversations'
 
@@ -912,7 +912,7 @@ async function samePhysicalPath(a: string, b: string): Promise<boolean> {
 }
 
 async function directoryWritable(dir: string): Promise<boolean> {
-  const probe = path.join(dir, `.multichat-write-probe-${randomUUID()}`)
+  const probe = path.join(dir, `.multideck-write-probe-${randomUUID()}`)
   try {
     await fsWriteFile(probe, 'probe', 'utf-8')
     await rm(probe, { force: true })
@@ -957,7 +957,7 @@ export function isWorkspaceAccessible(workspaceRoot: string): boolean {
 async function ensureAnnotationGitignore(workspaceRoot: string): Promise<void> {
   await appendGitignorePatterns(
     workspaceRoot,
-    ['.multichat/annotations/', '.multichat/frontmatter-backup/'],
+    ['.multideck/annotations/', '.multideck/frontmatter-backup/'],
     '# 应用生成物'
   )
     .catch(() => undefined)
@@ -975,8 +975,8 @@ function normalizeConversationDir(value: unknown): string | null {
   if (/^[a-zA-Z]:/.test(trimmed) || trimmed.startsWith('/') || path.isAbsolute(trimmed)) return null
   const segments = trimmed.split('/')
   if (segments.some(segment => !segment || segment === '.' || segment === '..')) return null
-  // 任何层级的 .multichat/.git 都会把会话文档写进应用内部或版本库元数据，直接拒绝。
-  if (segments.some(segment => segment === '.multichat' || segment === '.git')) return null
+  // 任何层级的 .multideck/.git 都会把会话文档写进应用内部或版本库元数据，直接拒绝。
+  if (segments.some(segment => segment === '.multideck' || segment === '.git')) return null
   return segments.join('/')
 }
 
@@ -1254,7 +1254,7 @@ export async function isKnownWorkspaceRoot(
 
 /**
  * 递归扫描工作区文件树
- * - 只隐藏 Git/.gitignore 忽略的路径与 .git/.trash 内部目录；未被忽略的点号目录（如 .multichat/.agents/.claude）正常显示
+ * - 只隐藏 Git/.gitignore 忽略的路径与 .git/.trash 内部目录；未被忽略的点号目录（如 .multideck/.agents/.claude）正常显示
  * - 文件夹在前，同级按自然语言顺序排序
  * - 安全跳过符号链接越界节点
  */

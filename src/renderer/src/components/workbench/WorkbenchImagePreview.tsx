@@ -106,7 +106,7 @@ export default function WorkbenchImagePreview(): JSX.Element {
     setBgTheme(cycleImageBackgroundTheme(bgTheme))
   }
 
-  /** 「移动到」候选目录：排除当前所在目录与 `.multichat` 内部目录 */
+  /** 「移动到」候选目录：排除当前所在目录与 `.multideck` 内部目录 */
   const moveTargets = useMemo(
     () => collectMoveFolderTargets(fileTree, activeFilePath),
     [fileTree, activeFilePath]

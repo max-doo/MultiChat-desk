@@ -225,7 +225,7 @@ HEAD 基线 B（useHeadDiff 缓存）
 | 撤销栈保护模式 | `HISTORIC_TAG` + `SKIP_SELECTION_FOCUS_TAG` + `discrete` + sync 跳过名单登记 | `'diff-projection'` tag | `'diff-projection'` 或其子 tag，名单登记制兼容 |
 | 基线/D 侧同源原则 | D 永远取编辑器当前内容而非磁盘 | HEAD vs 编辑器 | 审阅基线 vs 编辑器 |
 
-两边不共享的部分也划清楚，避免统一审查时误合并：基线来源（Git HEAD vs 审阅记录 sidecar）、操作语义（编辑+提交 vs 接受/拒绝）、持久化（无 vs `.multichat/diff-review/`）。
+两边不共享的部分也划清楚，避免统一审查时误合并：基线来源（Git HEAD vs 审阅记录 sidecar）、操作语义（编辑+提交 vs 接受/拒绝）、持久化（无 vs `.multideck/diff-review/`）。
 
 ---
 

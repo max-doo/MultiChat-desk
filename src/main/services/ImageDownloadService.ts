@@ -2,7 +2,7 @@
  * 网页原生"下载"按钮 → Electron will-download 拦截 → 指定目录落盘 的共享框架。
  * 服务对象：
  *   - UI 批量下载（ipcHandlers.ts image:download-via-native:*，dir 来自用户选择的对话框）
- *   - Agent 任务生图落盘（AgentTaskService --gen-image，dir 固定 <data>/.multichat/image）
+ *   - Agent 任务生图落盘（AgentTaskService --gen-image，dir 固定 <data>/.multideck/image）
  *
  * 设计：维护 per-WebContents 的活动下载上下文（nativeCtxByWcId）。
  * 调用方先注册 ctx（填 dir/filePrefix/expectedFromClick），再注入页面点击脚本；

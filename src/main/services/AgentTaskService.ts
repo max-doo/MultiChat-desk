@@ -141,13 +141,15 @@ export class AgentTaskService {
 
   public init(dataPath: string): void {
     this.persistDir = join(dataPath, 'agent-tasks')
-    this.imageDir = join(dataPath, '.multichat', 'image')
-    this.resultsDir = join(dataPath, '.multichat', 'task-results')
+    this.imageDir = join(dataPath, '.multideck', 'image')
+    this.resultsDir = join(dataPath, '.multideck', 'task-results')
     void this.migrateLegacyResultsDir(dataPath).catch(err => console.warn('[AgentTask] 旧产物目录迁移失败:', err))
     void this.sweepPersisted().catch(err => console.warn('[AgentTask] 持久化目录清理失败:', err))
   }
 
   private async migrateLegacyResultsDir(dataPath: string): Promise<void> {
+    // 源路径保持历史字面量：`.multichat/results` 是 1.3.x 时代的真实落盘位置，
+    // 迁移目标（this.resultsDir）才是现行 `.multideck/task-results`。
     const legacyDir = join(dataPath, '.multichat', 'results')
     if (legacyDir === this.resultsDir) return
     const legacyPrefix = legacyDir + sep

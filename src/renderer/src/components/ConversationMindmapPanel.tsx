@@ -1116,7 +1116,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
     )}
     {fileSyncHooks && scanOverflow && (
       <div role="status" className="px-3 py-1.5 text-xs bg-amber-50 text-amber-800">
-        导图目录文件过多，暂时无法列出导图，请先清理 .multichat/mindmaps
+        导图目录文件过多，暂时无法列出导图，请先清理 mindmaps/
       </div>
     )}
     {fileSyncHooks && activeMap && fileStates[activeMap.id] && fileStates[activeMap.id].state === 'invalid' && (() => {

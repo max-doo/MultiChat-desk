@@ -4,7 +4,7 @@ import { normalizePath } from './filePathUtils'
 /**
  * Agent 行内 chip 的磁盘存在性缓存。
  *
- * 背景：文件树刻意隐藏 .multichat/.git 等内部目录，工作区外的文件也不在树中，
+ * 背景：文件树刻意隐藏 .multideck/.git 等内部目录，工作区外的文件也不在树中，
  * 仅靠 findTreePathByAbs 无法支撑"能点必能开"的校验。这里用磁盘 stat 作为兜底，
  * 并通过模块级缓存保证性能：
  * - 同一路径整个会话生命周期最多一次 IPC；

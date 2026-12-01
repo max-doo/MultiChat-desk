@@ -21,6 +21,7 @@
 - 打包态 userData 根目录名 = productName（`%APPDATA%\MultiChat`）；开发态 = package.json `name`（`%APPDATA%\multichat`）；另有 `-dev` 后缀与大小写变体在历史上并存（`src/cli/client.ts` 候选列表证实）。便携版数据在 `<解压目录>\resources\data`，不在 `%APPDATA%`。
 - 持久化数据内部标识符（`multichat:workbench_context`、`multichat:fork_origin`、`multichat:user_raw_input` 等 pi-agent custom type，以及 config.json 全部 store key）是**数据格式的一部分，永远不改名**。改名会摧毁存量会话的 rewind/fork。
 - 持久化数据目录 `.multichat`（两处：工作区内 annotations/frontmatter-backup/office-backup/settings，与应用 dataPath 下 image/task-results）同样是数据格式，**不改名**——annotations 等按路径键控，改名即断链。同理不改的存量键：`multichat_local_mindmap_markdown`（localStorage 迁移键）、`multiAi*` store key、缓存导出文件 `_meta.app` 导入校验（新版导入同时接受 `MultiChat`/`MultiDeck`，导出写 `MultiDeck`）。
+  > **[SUPERSEDED — 2026-12-01 用户决策反转]** 此条中关于目录 `.multichat` 不改名的决策已被用户推翻并执行：工作区级应用元数据目录已全面更名为 `.multideck`（含 annotations/frontmatter-backup/office-backup/settings/diff-review 与 dataPath 下的 image/task-results）。依据：MultiChat 1.3.1 无注释/图片落盘功能，不存在需要兼容的生产数据，直接更名、不做双读兼容。导图迁移源 `.multichat/mindmaps` 与 `.multichat/results` 作为历史事实保留读取路径。本条其余部分（localStorage 迁移键、store key、`_meta.app` 导入校验）不受影响，仍然有效。
 - 纯运行时内部标识符（`application/x-multichat-workspace-files` MIME、`__multichatWorkbenchPaneRegistry` 全局键、vendor 的 `[multichat-adaptation]` 注释）不出现于任何持久化数据与用户界面，保留不改以控制 diff 面。
 - webview 的 User-Agent 由 Chromium 版本拼装（`webviewManager.ts:509`），不含产品名，无需处理。
 - electron-builder 的 `extends` 对数组是覆盖语义：`electron-builder-portable.yml` 的 `extraResources` 必须重复声明父配置条目（既有教训，本次改文件名时不得再踩）。

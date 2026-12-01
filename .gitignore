@@ -58,8 +58,8 @@ __pycache__/
 # Superpowers local artifacts
 .superpowers/
 
-# MultiChat CLI task artifacts (generated images + reply TXT)
-.multichat/
+# MultiDeck CLI task artifacts (generated images + reply TXT)
+.multideck/
 
 # Local scratch & verification fixtures
 scratch/

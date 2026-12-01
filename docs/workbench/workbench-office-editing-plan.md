@@ -196,7 +196,7 @@ renderer（全部动态 import，不进首屏主 chunk）
 ### A.1 编辑保真度三种模式
 
 - **有损重写**：导入保留语义结构与尽力而为的直出格式，保存时用生成库重造文件。**必然损失**（不是"可能"）：docx 的页眉页脚/分节/页码/目录域/批注/修订/样式表；xlsx 的图表/图片/条件格式/数据验证/冻结窗格/打印设置。正文视觉层（字体/字号/颜色/对齐/表格/图片）能否保住取决于导入链对具名样式级联的解算能力。
-- **闭环生成**：本应用内创建的文档，源 JSON 内嵌文件（pptx 用 jszip 后处理注入 customXml part，不用 sidecar——`.multichat/office/` 无重命名迁移挂钩，sidecar 会孤儿化），编辑零损失。
+- **闭环生成**：本应用内创建的文档，源 JSON 内嵌文件（pptx 用 jszip 后处理注入 customXml part，不用 sidecar——`.multideck/office/` 无重命名迁移挂钩，sidecar 会孤儿化），编辑零损失。
 - **保真 patch**：不经编辑器，jszip 直接 XML 级修改（批量替换/占位符填充），格式 100% 保留，是 Agent 批量处理通道。
 
 ### A.2 库调研实测结论（2026-11-27）
@@ -210,7 +210,7 @@ renderer（全部动态 import，不进首屏主 chunk）
 
 - **双 tab 模型**：预览/编辑分离对齐 HTML viewMode；预览↔编辑切换不销毁编辑会话（用户编辑中切去看排版是高频需求）；离开守卫只拦截离开文件/关闭 tab。
 - **保存链**：离开守卫复用的是交互与状态机（promise 化决策、六处调用点模式），save-and-leave 路径必须实现字节版 flusher 分叉（`editFlusher: () => bytes | string`）；写入沿用 temp+rename 原子模式 + `markWorkspaceSelfWrite` 抑制 watcher 自激；二进制冲突 UI 无 diff 可展示，简化为双方时间/大小 + 系统应用查看入口。
-- **保存前备份**：首次保存某文件前复制原件到 `.multichat/office-backup/`（每文件留最近 3 份）——有损重写唯一的后悔药。
+- **保存前备份**：首次保存某文件前复制原件到 `.multideck/office-backup/`（每文件留最近 3 份）——有损重写唯一的后悔药。
 - **Word 导入 spike 候选四路线**：A. mammoth+transformDocument（只救直出格式）；B. 自研 OOXML 定向解析（400–600 行，唯一能完整解算样式级联）；C. docx-preview 渲染产物直喂 `$generateNodesFromDOM`（级联样式已被解算成 inline style、保真最高、体积零增量，但列表语义丢失）；D. hybrid 注入式保存——不重造 zip，只把 `docx` 库生成的新 document.xml 注回原文件 zip，页眉页脚/样式表/编号定义全保留，还能绕开具名样式级联问题，代价是关系管理（media/rels）复杂度中等偏上。**D 是显著降低有损重写损失的关键候选**。
 - **Word 编辑内核**：复用 Lexical（playground 有现成字体/字号/颜色控件可搬），行高/段距需自定义 paragraph node 扩展。
 - **Excel spike 对比项**：FortuneSheet（luckyexcel 导入 + `@e965/xlsx` 重建导出）vs 自研 virtuoso 数据网格降级方案；`xlsx-js-style` 列入对比可把基础样式保留从零拉到及格线；公式重算不做。

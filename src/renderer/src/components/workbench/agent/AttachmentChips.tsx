@@ -253,7 +253,7 @@ interface InlineFileCodeProps {
 /**
  * 行内文件 chip 的统一渲染（inline-code 与正文裸路径共用）：
  * - 文件树命中 → openFile 预览/常驻语义；
- * - 树外但磁盘存在（.multichat 隐藏目录、工作区外）→ openFile（区外失败自动回退）或 agentRevealFile；
+ * - 树外但磁盘存在（.multideck 隐藏目录、工作区外）→ openFile（区外失败自动回退）或 agentRevealFile；
  * - 磁盘也不存在 → 退化为普通文本/代码，不引入假交互。
  */
 export function InlineFileChip({ abs, fallback }: { abs: string; fallback: ReactNode }): JSX.Element {
@@ -270,7 +270,7 @@ export function InlineFileChip({ abs, fallback }: { abs: string; fallback: React
     if (treeRel) {
       return { abs, name: abs.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || abs, treeRel }
     }
-    // 文件树未命中：.multichat 等隐藏目录 / 工作区外路径走磁盘存在性兜底。
+    // 文件树未命中：.multideck 等隐藏目录 / 工作区外路径走磁盘存在性兜底。
     const existence = peekFileExistence(abs)
     if (existence !== 'exists') return null
     const name = abs.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || abs

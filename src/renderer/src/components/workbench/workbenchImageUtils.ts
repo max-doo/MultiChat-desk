@@ -140,7 +140,7 @@ const MOVE_TARGET_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensi
 /**
  * 收集图片右键「移动到」子菜单的目标目录：
  * - 根目录始终作为 depth 0 的第一项；子目录按名称排序、先序扁平化；
- * - 排除 `.multichat` 内部目录整棵子树与文件当前所在目录（原地移动无意义）。
+ * - 排除 `.multideck` 内部目录整棵子树与文件当前所在目录（原地移动无意义）。
  */
 export function collectMoveFolderTargets(
   fileTree: WorkbenchFileNode[],
@@ -158,7 +158,7 @@ export function collectMoveFolderTargets(
 
   const walk = (nodes: WorkbenchFileNode[], depth: number): void => {
     const dirs = nodes
-      .filter((node) => node.isDirectory && node.path !== '.multichat' && !node.path.startsWith('.multichat/'))
+      .filter((node) => node.isDirectory && node.path !== '.multideck' && !node.path.startsWith('.multideck/'))
       .sort((a, b) => MOVE_TARGET_COLLATOR.compare(a.name, b.name))
     for (const dir of dirs) {
       if (dir.path !== parentDir) {

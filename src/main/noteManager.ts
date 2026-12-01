@@ -513,6 +513,8 @@ export class NoteManager {
     const key = workbenchRootKey(workspaceRoot)
     if (this.legacyMindmapDirMigrated.has(key)) return
     this.legacyMindmapDirMigrated.add(key)
+    // 源路径保持历史字面量：`.multichat/mindmaps` 是 rebrand 前的真实旧位置；
+    // 迁入目标是现行的 `mindmaps/`（原样保留 `.multichat` 才能接住升级用户的存量数据）。
     const legacyDir = join(workspaceRoot, '.multichat', 'mindmaps')
     let entries: string[] = []
     try {
@@ -1465,7 +1467,7 @@ export class NoteManager {
   /**
    * notes:get 专用读路径：工作台记录的导图不持久化在 JSON 里，
    * 只在这条只读路径按索引组装返回；写路径仍用 read()，避免文件导图被
-   * 重新塞进 JSON 持久化（导图的唯一权威是 .multichat/mindmaps 文件）。
+   * 重新塞进 JSON 持久化（导图的唯一权威是 mindmaps/ 下的 .mindmap.md 文件）。
    */
   private async readWithMindmaps(id: string): Promise<NoteConversation> {
     const conversation = await this.read(id)

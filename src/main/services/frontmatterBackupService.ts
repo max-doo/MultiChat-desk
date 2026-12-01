@@ -2,7 +2,7 @@
  * 迁移前 frontmatter 备份的扫描与清理。
  *
  * 备份由 conversationFrontmatterRepair 写在
- * `<工作区>/.multichat/frontmatter-backup/<原相对路径>.bak`，只在迁移真正改写
+ * `<工作区>/.multideck/frontmatter-backup/<原相对路径>.bak`，只在迁移真正改写
  * 文档时产生。这里只处理这一个目录，且仅当原文档仍存在时才删除备份：
  * 原文档消失后，备份就是唯一副本，不能一起清掉。
  */
@@ -15,8 +15,8 @@ import type {
   FrontmatterBackupSummary
 } from '../../shared/types/workbench'
 
-const BACKUP_DIR = path.join('.multichat', 'frontmatter-backup')
-const BACKUP_DIR_POSIX = '.multichat/frontmatter-backup'
+const BACKUP_DIR = path.join('.multideck', 'frontmatter-backup')
+const BACKUP_DIR_POSIX = '.multideck/frontmatter-backup'
 const BACKUP_SUFFIX = '.bak'
 
 const rootKey = (root: string): string => {
@@ -124,7 +124,7 @@ export async function clearFrontmatterBackups(
     const key = rootKey(root)
     if (seen.has(key)) continue
     seen.add(key)
-    // 真实路径校验：备份目录必须是该工作区自己的 .multichat 目录。
+    // 真实路径校验：备份目录必须是该工作区自己的 .multideck 目录。
     const backupRoot = path.join(root, BACKUP_DIR)
     const realRoot = await realpath(root).catch(() => path.resolve(root))
     const realBackup = await realpath(backupRoot).catch(() => null)

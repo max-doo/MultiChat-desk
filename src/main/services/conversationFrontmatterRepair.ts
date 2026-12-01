@@ -2,7 +2,7 @@
  * 已迁移会话文档的一次性字段收敛。
  *
  * 只处理带 `source_kind: conversation` 的 Markdown，且必须由旧迁移记录指向；
- * 正文逐字保留。写前在同目录 `.multichat/frontmatter-backup/` 留一份原文，
+ * 正文逐字保留。写前在同目录 `.multideck/frontmatter-backup/` 留一份原文，
  * 不触碰旧笔记 JSON 和 `.migration-backup`。
  */
 
@@ -135,7 +135,7 @@ async function repairFile(
         return
       }
       const backupRelativePath = path.posix.join(
-        '.multichat',
+        '.multideck',
         'frontmatter-backup',
         `${relativePath.replace(/\\/g, '/')}.bak`
       )

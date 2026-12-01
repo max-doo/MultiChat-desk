@@ -61,7 +61,7 @@ export interface ConversationMindmap {
   workbenchScope?: WorkbenchMindmapScope
   /** 仅工作台导图：上次确认绑定的文档相对路径。 */
   source?: string
-  /** 仅工作台导图：导出文件在工作区内的相对路径（位于 .multichat/mindmaps）。 */
+  /** 仅工作台导图：导出文件在工作区内的相对路径（位于 mindmaps/）。 */
   fileSync?: MindmapFileSync
 }
 

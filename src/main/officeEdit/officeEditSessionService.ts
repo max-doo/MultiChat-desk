@@ -98,7 +98,7 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return true
 }
 
-/** .multichat/office-backup/：每文件保留最近 3 份（保存前的原件）。 */
+/** .multideck/office-backup/：每文件保留最近 3 份（保存前的原件）。 */
 async function backupOriginal(
   workspaceRoot: string,
   relativePath: string,
@@ -106,7 +106,7 @@ async function backupOriginal(
   diskBytes: Uint8Array
 ): Promise<void> {
   try {
-    const backupDir = path.join(workspaceRoot, '.multichat', 'office-backup')
+    const backupDir = path.join(workspaceRoot, '.multideck', 'office-backup')
     await mkdir(backupDir, { recursive: true })
     const safeName = relativePath.replace(/[\\/:*?"<>|]/g, '__')
     const stamp = new Date()
