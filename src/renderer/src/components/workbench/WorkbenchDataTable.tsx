@@ -12,8 +12,9 @@ import {
   type MergeRangeLike
 } from '../../utils/workbenchTableSelection'
 import { parseTsvClipboard, tsvToBatchEdits } from '../../utils/tsvPaste'
-import { useWorkbenchSelectionAi } from './useWorkbenchSelectionAi'
+import { useWorkbenchSelectionAi, WORKBENCH_SELECTION_AI_ACTIONS } from './useWorkbenchSelectionAi'
 import WorkbenchGridEditMenu, { type GridEditMenuItem } from './WorkbenchGridEditMenu'
+import type { WorkbenchAiAction } from '../../store/workbenchStore'
 import Modal from '../ui/Modal'
 
 /** 网格可发起的结构操作（引擎 StructuralOp 的 UI 子集，结构化兼容直传 worker） */
@@ -38,6 +39,8 @@ export interface GridSelectionInfo {
   hasSelection: boolean
   canMerge: boolean
   canUnmerge: boolean
+  /** 活动单元格（选区锚点，0 基）：名称框/编辑栏的显示目标 */
+  anchor: { r: number; c: number }
   rowSpan: { start: number; end: number }
   colSpan: { start: number; end: number }
 }
@@ -303,8 +306,8 @@ async function writeClipboardText(text: string): Promise<void> {
  * - chrome：列字母表头 + 行号 + 左上角全选格，全部 sticky 冻结；
  * - 选中：点选/拖选单元格矩形、行列头整行整列（可拖动横扫）、Shift+点击扩选、
  *   合并单元格触及即整体选中、拖到视口边缘自动滚动；
- * - 动作链：选中后浮出"已选 N 字"气泡与右键菜单（发送 AI 为 Markdown 表格，
- *   复制为 TSV 可直接粘贴进 Excel）；Ctrl+C 直接复制当前选区。
+ * - 动作链：右键菜单统一承载（AI 动作发送选区为 Markdown 表格、表头自动捕获文件首行，
+ *   复制为 TSV 可直接粘贴进 Excel；编辑模式下追加结构编辑操作）；Ctrl+C 直接复制当前选区。
  * 编辑模式下通过 ref 暴露命令式操作（WorkbenchDataTableHandle），供 xlsx 工具栏接线；
  * 只读模式（未传 editing）下复制仍可用，其余编辑类调用为空操作。
  * 容器本身撑满父级，外层需要 relative 定位供气泡锚定。
@@ -432,6 +435,10 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   startEditingRef.current = startEditing
   const cancelEditingRef = useRef(cancelEditing)
   cancelEditingRef.current = cancelEditing
+  // editing 配置镜像：mousedown 等低依赖回调内同步读取（editing 初始为 undefined，
+  // 预览→编辑切换后才出现，闭包直捕会让捕获聚焦分支永久失活）
+  const editingRef = useRef(editing)
+  editingRef.current = editing
 
   // ---- 编辑表面：右键菜单与行高/列宽输入弹窗 ----
   const [editMenu, setEditMenu] = useState<{ x: number; y: number; items: GridEditMenuItem[] } | null>(null)
@@ -529,10 +536,11 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       hasSelection: true,
       canMerge: mergeActionMemo.canMerge,
       canUnmerge: mergeActionMemo.canUnmerge,
+      anchor: { r: sel?.anchor.r ?? raw.minR, c: sel?.anchor.c ?? raw.minC },
       rowSpan: { start: raw.minR, end: raw.maxR },
       colSpan: { start: raw.minC, end: raw.maxC }
     })
-  }, [onSelectionInfoChange, mergeActionMemo, rawSelectionRange])
+  }, [onSelectionInfoChange, mergeActionMemo, rawSelectionRange, sel])
 
   // 编辑模式下复制用类型化原始值替换显示串（评审 I6：千分位/百分比等格式化串
   // 粘贴回去会退化成文本；日期格例外——显示串是 ISO 形态，类型推断能还原日期类型）。
@@ -852,10 +860,20 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       // 合并判定与工具栏按钮共用同一判定器（菜单展开时按最新选区重算）
       const action = computeMergeAction(state, rowsRef.current.length, colCount, mergesRef.current ?? [])
       const items: GridEditMenuItem[] = [
+        // AI 动作置顶：与只读表格右键菜单同一捕获链（选区 → Markdown 表格，
+        // 表头自动取文件首行在选区列范围内的切片），编辑菜单不复制实现、
+        // 直接复用 useWorkbenchSelectionAi 的程序化入口
+        ...WORKBENCH_SELECTION_AI_ACTIONS.map((item) => ({
+          key: `ai-${item.action}`,
+          label: item.label,
+          icon: item.icon,
+          onClick: () => selectionAiRef.current.captureAndRun(item.action as WorkbenchAiAction, { x, y })
+        })),
         {
           key: 'copy',
           label: '复制',
           icon: 'content_copy',
+          dividerBefore: true,
           onClick: () => copySelectionRef.current()
         },
         {
@@ -1395,7 +1413,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       // 焦点原地不动，再由我们显式交给捕获输入框（编辑模式下才需要键入承接，
       // 只读网格保持原行为不动焦点）
       const interactive = target.closest('input, textarea, select, button, a[href], [role="button"], [contenteditable="true"]')
-      const captureFocus = editing && !interactive
+      const captureFocus = !!editingRef.current && !interactive
       if (captureFocus) {
         event.preventDefault()
         gridInputRef.current?.focus()
