@@ -31,6 +31,10 @@ interface AgentCardProps {
   isVisible?: boolean
   onModelChange?: (modelId: string) => void
   headerActions?: React.ReactNode
+  /** 头部最左侧注入区（知识库槽位化 redesign：类型徽章注入位） */
+  headerLeading?: React.ReactNode
+  /** 知识库槽位紧凑头部（redesign 统一行高）：固定 42px + 贴徽章左距 */
+  kbCompactHeader?: boolean
   /** 隐藏顶栏模型切换下拉（自由工作台 agent 面板与网页 AI 已按类型分离，禁止跨类切换） */
   hideModelSwitcher?: boolean
   /** 顶栏空白区 pointerdown 钩子（自由工作台拖拽排布热区）；按钮等交互元素由拖拽引擎自行排除 */
@@ -679,6 +683,8 @@ function AgentCard({
   isVisible = true,
   onModelChange,
   headerActions,
+  headerLeading,
+  kbCompactHeader = false,
   hideModelSwitcher = false,
   onHeaderPointerDown,
   onHeaderDoubleClick
@@ -693,7 +699,6 @@ function AgentCard({
     normalizePath(workspaceSnapshot.workspacePath) === normalizePath(workspacePath)
       ? workspaceSnapshot.activeFilePath
       : null
-  const closeRightPane = useWorkbenchStore((s) => s.closeRightPane)
   const setWorkspaceFolder = useWorkbenchStore((s) => s.setWorkspaceFolder)
   const workspaceExplicitlyBound = useAgentSessionStore((s) => s.workspaceExplicitlyBound)
 
@@ -1343,13 +1348,14 @@ function AgentCard({
               }
             : undefined
         }
-        className={`relative p-3 border-b border-gray-200/60 dark:border-white/10 bg-white dark:bg-gray-900 flex justify-between items-center shrink-0 ${
+        className={`relative ${kbCompactHeader ? 'h-[42px] pl-1.5 pr-1.5 py-0' : 'p-3'} border-b border-gray-200/60 dark:border-white/10 bg-white dark:bg-gray-900 flex justify-between items-center gap-1.5 shrink-0 ${
           onHeaderPointerDown ? 'cursor-grab active:cursor-grabbing select-none' : ''
         }`}
       >
-        <div>
+        {headerLeading}
+        <div className="min-w-0 flex-1">
           {hideModelSwitcher ? (
-            <div className="flex items-center gap-2 px-2 py-1 -ml-2 pointer-events-none">
+            <div className={`flex items-center gap-2 px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} pointer-events-none`}>
               <img src={agentAvatar} alt="Agent" className="w-6 h-6 shrink-0" />
               <h2 className="text-body-lg font-semibold text-text-primary">Agent</h2>
             </div>
@@ -1365,7 +1371,7 @@ function AgentCard({
             placeholder="Agent"
             className="relative"
             dropdownWidth="w-48"
-            buttonClassName={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 -ml-2 transition-colors ${isRunning ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}
+            buttonClassName={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} transition-colors ${isRunning ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}
             renderButton={(): JSX.Element => (
               <div className="flex items-center gap-2">
                 <img src={agentAvatar} alt="Agent" className="w-6 h-6 shrink-0" />
@@ -1882,17 +1888,7 @@ function AgentCard({
               </div>
             )}
 
-            {headerActions || (
-              <button
-                type="button"
-                onClick={closeRightPane}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-all duration-200"
-                title="折叠 AI 侧边栏"
-                aria-label="折叠 AI 侧边栏"
-              >
-                <AppIcon name="right_panel_close" size={20} />
-              </button>
-            )}
+            {headerActions}
           </div>
         </div>
 

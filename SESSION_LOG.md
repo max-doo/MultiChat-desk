@@ -27,6 +27,33 @@
   - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
 - lesson(promoted): 级联子菜单做 portal 到 body 时，父菜单基座的外部点击关闭豁免（closest data-workspace-dropdown）对子菜单同样有效——豁免标记用 closest 判定即可跨 portal 复用，无需额外协调；React 合成 onMouseEnter/Leave 经 mouseover/mouseout 委托实现，CDP 验收派发 MouseEvent mouseover bubbles:true 即可触发，不必用 Input 域真实鼠标移动
 
+### 10:20 | Codex
+
+- done: 知识库侧边栏头部UI三项优化完成：双槽间1px常视分隔线、四类型头部行高统一42px（kbCompactHeader prop）、标题/平台下拉紧随类型徽章左靠（WebviewCard下拉容器补flex-1消除justify-between均分）；D2弹层翻转+平台选择器回归验证2/2通过；lint/tsc/build全绿
+- added:
+  - `scripts/verify-kbsidebar/shot-webai.cjs`
+  - `scripts/verify-kbsidebar/shot-only.cjs`
+  - `scripts/verify-kbsidebar/dbg-menu.cjs`
+  - `scripts/verify-kbsidebar/dbg-menu2.cjs`
+  - `scripts/verify-kbsidebar/dbg-close.cjs`
+  - `scripts/verify-kbsidebar/diag-blank.cjs`
+  - `scripts/verify-kbsidebar/diag-reload.cjs`
+  - `scripts/verify-kbsidebar/diag-persist.cjs`
+  - `scripts/verify-kbsidebar/list-pages.cjs`
+- modified:
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+  - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
+  - `src/renderer/src/components/workbench/KbAgentSlotContent.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/renderer/src/components/CustomDropdown.tsx`
+  - `docs/workbench/kb-sidebar-slots-redesign-impl-plan.md`
+  - `scripts/verify-kbsidebar/verify-d2-flip.cjs`
+- lesson: CDP探针两坑：1)选择按钮必须过滤getBoundingClientRect().width>0，否则误中LRU缓存的隐藏实例拿到rect=0的假锚点；2)合成body.click()不能关闭CustomDropdown弹层（捕获监听器只认pointerdown/mousedown且overlay不在React冒泡链上），关闭须dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))；另外向store注入非法slot类型会让KbTypeBadge的meta查找崩溃白屏——脚本必须用合法类型值（ai/agent/browser/mindmap），持久化迁移层已过滤非法值所以只影响内存态
+
 ### 10:15 | Codex
 
 - done: 终端面板改造为 Windows Terminal 风格暗色标签条：删除浅色独立 header，标签条常显即为顶栏（拖拽/右键/双击最大化均保留）；标签标题按业界惯例动态解析——显式 label > OSC 0/2 运行时标题（ConPTY 会转发控制台标题，实测 powershell.exe 路径标题确实上报）> 目录名 > shell 类型，控制台默认 exe 路径标题被过滤回退；hover tooltip 显示终端类型与启动位置；标签溢出参照文件面板标签栏收缩滚动+边缘淡出+全部标签计数下拉；选中标签与终端区域同色直抵条底融为一体；中键关闭、最后标签关闭即关面板；最大化/关闭按钮改暗色本地实现（canClose 契约替换 headerActions）
@@ -77,6 +104,29 @@
 - removed:
   - `.memory/sessions/tiptap-worktree-SESSION_LOG-backup.md`
 
+### 09:17 | Codex
+
+- done: 独立审核+真机验收返修完成：P1x3+D1(P0)+D2(P1)+P2x7 全部修复并验证（verify-fixes 6/6、d1-chip 2/2、主套件回归 14/14、build 绿）
+- context: 独立 worker 审核（spec_audit）+真机验收（machine_acceptance）双报告驱动返修；dev 实例曾无声退出两次无法归因本功能，记录在案；文档已更新偏差记录+验收记录+双导图限制声明
+- added:
+  - `scripts/verify-kbsidebar/verify-fixes.cjs`
+  - `scripts/verify-kbsidebar/verify-d1d2.cjs`
+  - `scripts/verify-kbsidebar/verify-d1-chip.cjs`
+- modified:
+  - `src/renderer/src/components/free/web/useWebTabLRU.ts`
+  - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+  - `src/renderer/src/components/workbench/workbenchAiEvents.ts`
+  - `src/renderer/src/components/workbench/KbSidebarSlot.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapPanel.tsx`
+  - `src/renderer/src/components/CustomDropdown.tsx`
+  - `docs/workbench/kb-sidebar-slots-redesign-impl-plan.md`
+- lesson(promoted): React context 只向下传播——hook 与 Provider 同层（hook 在提供 Provider 的组件函数体内）永远解析到 fallback，依赖注入型 hook 必须支持显式参数覆盖否则在非自由宿主静默失效；这类失效无任何报错，审核必须实证驱逐/休眠链路终点
+- lesson(promoted): 依赖数组 effect 在组件每次挂载（含首次挂载）都会执行——意图为'X 变化时才清理'的 effect 必须用 ref 比较真实变化，否则'写入后紧接着创建挂载'的用户路径必然丢失刚写入的状态；这是首次挂载时序类缺陷的通用形态
+- unresolved: 返修复审（worker 二次确认）待执行；未获授权不 commit
+
 ### 09:01 | Codex
 
 - done: 终端面板多标签与工作区快速进入：tab=shell+cwd+label 持久化结构、非活动标签保活挂载、Ctrl+T/W 标签快捷键、+菜单三段式（Shell/Agent/工作区）、新标签继承当前标签 cwd 的组合链路（先进工作区再点 Agent 即在该工作区启动）、Agent 启动命令不持久化（重启后恢复为同位置普通 shell）
@@ -102,6 +152,40 @@
   - `src/main/services/TerminalService.ts;src/main/ipcHandlers.ts;src/preload/index.ts;src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
 - lesson(promoted): Windows CLI shim 形态决定 shell 兼容性：npm 安装的 ps1/cmd shim(pi.ps1/codex.ps1)在 CMD 下不可执行，原生 exe shim(claude.exe/agy.exe)全 shell 通用；命令可用性探测用 where.exe（按 PATHEXT 匹配，与 shell 解析语义一致），pty 服务应暴露探测 IPC 而不是让 UI 静态猜安装状态——respawn 后才发现命令不存在是最差 UX（会话已被杀掉）
 
+### 07:46 | Codex
+
+- done: 知识库侧边栏槽位化 redesign 实现完成：槽位容器+四类型保活切换+双槽比例+迁移+CDP 三轮验收全绿（14+13+9）
+- context: worktree D:\Project\MultiChat-desk-kbsidebar 分支 feat/kb-sidebar-slots，基线 06454413；main 已前进未 rebase；dev 实例 MULTIDECK_INSTANCE=kbsidebar CDP 9223 仍在后台运行
+- added:
+  - `src/renderer/src/components/workbench/KbSidebarSlot.tsx`
+  - `src/renderer/src/components/workbench/KbSidebarSlotChrome.tsx`
+  - `src/renderer/src/components/workbench/KbAgentSlotContent.tsx`
+  - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
+  - `src/renderer/src/store/kbBrowserSlotStore.ts`
+  - `scripts/verify-kbsidebar/verify.cjs`
+  - `scripts/verify-kbsidebar/verify-migration.cjs`
+  - `scripts/verify-kbsidebar/verify-free-regression.cjs`
+  - `scripts/verify-kbsidebar/start-dev.cmd`
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/utils/workbenchAiEvents.ts`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/components/free/web/useWebTabLRU.ts`
+  - `src/renderer/src/components/free/web/webTabStoreContext.ts`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapPanel.tsx`
+  - `docs/workbench/kb-sidebar-slots-redesign-impl-plan.md`
+- lesson(promoted): 共享 dev 数据目录跨基线前向不兼容会白屏：main 分支新增的 pane 类型数据会让旧基线 freeWorkbench treeMinWidth 崩溃且 sanitize 不拦（存在即合法，类型未知才炸）；排查先查 config-dev.json 的 freeWorkbenchLive.panes 类型值，验收用 MULTIDECK_INSTANCE 隔离实例而非清数据
+- lesson(promoted): zustand 迁移逻辑只在初始化时执行一次，新键持久化靠交互触发——CDP 验收迁移路径必须区分活态（__workbenchStore.getState）与持久态（storeGet），否则把设计语义误报为 bug；侧边栏收起是零宽容器保活不是 display:none，可见性探针要沿父链查零宽裁剪
+- unresolved: 独立 worker 全面审核（spec 符合性+真机验收）待执行；未获授权不 commit
 ### 06:53 | Codex
 
 - done: 新增自由工作台终端面板类型：xterm.js + 既有 node-pty 基建接线，支持 shell 选择/重启与 Codex/Claude TUI 快捷启动；修复 TERM=dumb 阻断 TUI 的环境继承问题
@@ -3131,7 +3215,7 @@
 
 - done: HTML预览卡顿修复后的端到端验收：wheel监听生命周期验证（passive常驻+Ctrl期间按需挂载+keyup/blur/普通滚轮自清理卸载）、Ctrl+滚轮缩放回归PASS（缩放往返恢复1.0、按住Ctrl期间滚动完全归零）、真实OS输入下主线程阻塞A/B实验证明修复机制——修复前形态(non-passive监听)在3.5s主线程阻塞中滚动仅推进2221px且事件被合并，修复后形态滚动完整推进10000px(合成器线程滚动不依赖主线程)；正常负载下两组无差异符合预期(主线程空闲时两条路径都快)
 - context: 用户报告workbench HTML渲染预览卡顿，文件为masters-thesis制造业产品平台研究综述可视化.html；本机环境下无法复现卡顿(空闲态管线满帧)，修复消除的是输入阻塞反模式，真实改善取决于用户机器负载
-- lesson: CDP合成wheel输入与真实OS输入在OOPIF场景下表现可能不一致：验证合成器线程滚动(compositor fast-path)必须用真实OS输入(mouse_event)+主线程阻塞实验；screencast帧计数在本环境持续满帧不能作为滚动变化指标(宿主UI动画导致持续产出)；non-passive wheel监听的代价是事件排队+合并(wheel coalescing)导致滚动冻结后跳跃，而非单纯延迟
+- lesson(promoted): CDP合成wheel输入与真实OS输入在OOPIF场景下表现可能不一致：验证合成器线程滚动(compositor fast-path)必须用真实OS输入(mouse_event)+主线程阻塞实验；screencast帧计数在本环境持续满帧不能作为滚动变化指标(宿主UI动画导致持续产出)；non-passive wheel监听的代价是事件排队+合并(wheel coalescing)导致滚动冻结后跳跃，而非单纯延迟
 - unresolved: 卡顿是否消失需用户主观确认；若仍在，排查方向为真实输入设备形态/系统级负载
 
 ### 10:59 | Codex

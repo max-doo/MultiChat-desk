@@ -168,6 +168,8 @@ export function MindmapEditor({
   bottomLeftContent,
   titleSlot,
   onClose,
+  headerLeading,
+  headerActions,
   draggableHeader,
   onDragStart,
   editorRef,
@@ -191,6 +193,10 @@ export function MindmapEditor({
   /** 提供时标题行不内嵌渲染，标题输入组 portal 到该宿主元素（free 面板头部中段） */
   titleSlot?: HTMLElement | null
   onClose?: () => void
+  /** 头部最左侧注入区（知识库槽位化 redesign：类型徽章注入位） */
+  headerLeading?: ReactNode
+  /** 头部右侧操作注入区（知识库槽位化 redesign：分栏/关闭按钮注入位，位于导图操作菜单之后） */
+  headerActions?: ReactNode
   draggableHeader?: boolean
   onDragStart?: (e: React.PointerEvent<HTMLDivElement>) => void
   editorRef?: React.MutableRefObject<MindmapEditorRef | null>
@@ -341,7 +347,7 @@ export function MindmapEditor({
   const fileChanged = drafts.get(map.id)?.conflict === 'file-changed'
   const titleInputGroup = (
     <>
-      <AppIcon name="diagram_flow_horizontal" size={20} className="text-primary shrink-0" />
+      {!headerLeading && <AppIcon name="diagram_flow_horizontal" size={20} className="text-primary shrink-0" />}
       <MindmapTitleText
         title={title}
         disabled={previewMarkdown !== undefined}
@@ -362,7 +368,7 @@ export function MindmapEditor({
       titleSlot
     )}
     {!titleSlot && <div
-      className={`px-3 py-2.5 border-b border-gray-200/70 bg-white flex items-center justify-between gap-2 ${
+      className={`h-[42px] px-1.5 border-b border-gray-200/70 bg-white flex items-center justify-between gap-1.5 ${
         draggableHeader ? 'drag-region' : ''
       }`}
       onPointerDown={draggableHeader ? (e) => {
@@ -377,11 +383,13 @@ export function MindmapEditor({
         }
       } : undefined}
     >
+      {headerLeading}
       <div className="flex items-center gap-2 min-w-0 flex-1">
         {titleInputGroup}
       </div>
       <div className="flex items-center gap-1 shrink-0">
         {controls}
+        {headerActions}
         {onClose && (
           <button
             type="button"
@@ -451,13 +459,17 @@ export interface MindmapFileSyncHooks {
   revealFile: (mindmapId: string) => Promise<boolean>
 }
 
-export default function ConversationMindmapPanel({ source, conversation: fixedConversation, initialMapId, onOpenMubu, onClose, draggableHeader, onDragStart, onViewSource, materialProvider, variant = 'conversation', fileSyncHooks, selectionPreview, onSelectionGenerated }: {
+export default function ConversationMindmapPanel({ source, conversation: fixedConversation, initialMapId, onOpenMubu, onClose, draggableHeader, onDragStart, onViewSource, materialProvider, variant = 'conversation', fileSyncHooks, selectionPreview, onSelectionGenerated, headerLeading, headerActions }: {
   source?: MindmapSource
   conversation?: NoteConversation
   initialMapId?: string
   onOpenMubu?: () => void
   onViewSource?: (text: string) => void
   onClose?: () => void
+  /** 头部最左侧注入区（知识库槽位化 redesign：类型徽章注入位） */
+  headerLeading?: ReactNode
+  /** 头部右侧操作注入区（知识库槽位化 redesign：分栏/关闭按钮注入位） */
+  headerActions?: ReactNode
   draggableHeader?: boolean
   onDragStart?: (e: React.PointerEvent<HTMLDivElement>) => void
   /** 存在时走文档生成链路：不使用对话快照，改用返回的材料与范围。 */
@@ -1199,9 +1211,9 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
   </div>, document.body)
   return <div className="h-full flex flex-col min-h-0 bg-white">
     <div className="flex-1 min-h-0 relative">
-      {activeMap && conversation ? <MindmapEditor key={`${activeMap.id}:${editorRevision}`} conversationId={conversation.id} resolveConversationId={source?.resolveId} map={activeMap} onReload={() => void reload()} controls={controls} notice={notice} panelRef={panelRef} editorRef={editorRef} onClose={onClose} draggableHeader={draggableHeader} onDragStart={onDragStart} previewMarkdown={candidatePreview?.markdown} changedLines={diff?.changedLines} onAskNode={source && conversation.url && variant !== 'document' ? ask : undefined} onViewSource={onViewSource} selectionPreview={selectionPreview} onEdit={clearMarks} /> : <div className="h-full flex flex-col">
+      {activeMap && conversation ? <MindmapEditor key={`${activeMap.id}:${editorRevision}`} conversationId={conversation.id} resolveConversationId={source?.resolveId} map={activeMap} onReload={() => void reload()} controls={controls} notice={notice} panelRef={panelRef} editorRef={editorRef} onClose={onClose} draggableHeader={draggableHeader} onDragStart={onDragStart} previewMarkdown={candidatePreview?.markdown} changedLines={diff?.changedLines} onAskNode={source && conversation.url && variant !== 'document' ? ask : undefined} onViewSource={onViewSource} selectionPreview={selectionPreview} onEdit={clearMarks} headerLeading={headerLeading} headerActions={headerActions} /> : <div className="h-full flex flex-col">
         <div
-          className={`px-3 py-2.5 border-b border-gray-200/70 bg-white flex items-center justify-between gap-2 select-none ${
+          className={`h-[42px] px-1.5 border-b border-gray-200/70 bg-white flex items-center justify-between gap-1.5 select-none ${
             draggableHeader ? 'drag-region' : ''
           }`}
           onPointerDown={draggableHeader ? (e) => {
@@ -1216,12 +1228,14 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
             }
           } : undefined}
         >
-      <div className="flex items-center gap-2 min-w-0">
-        <AppIcon name="diagram_flow_horizontal" size={20} className="text-primary shrink-0" />
+      {headerLeading}
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        {!headerLeading && <AppIcon name="diagram_flow_horizontal" size={20} className="text-primary shrink-0" />}
             <span className="text-sm font-medium text-text-primary truncate">思维导图</span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {onOpenMubu && controls}
+            {headerActions}
             {onClose && (
               <button
                 type="button"

@@ -70,8 +70,38 @@ export type HtmlEditLeaveDecision = 'saved' | 'discarded' | 'cancelled'
 export type EditorMode = 'wysiwyg' | 'source'
 export type WorkbenchContentWidth = 'narrow' | 'medium' | 'wide'
 export type WorkbenchAiAction = 'ask' | 'explain' | 'polish' | 'summarize'
-/** 右侧栏与快捷窗口一致：AI 对话和思维导图同一时刻只显示一个（注释改为在编辑器右侧边距原位展示）。 */
+/** @deprecated 槽位化 redesign 后仅作迁移读取的旧类型，勿在新代码使用。 */
 export type WorkbenchRightPane = 'ai' | 'mindmap' | null
+
+/** 知识库侧边栏槽位类型（redesign：槽位与类型解耦，详见 docs/workbench/kb-sidebar-slots-redesign-impl-plan.md） */
+export type KbSlotType = 'ai' | 'agent' | 'browser' | 'mindmap'
+/** 槽位稳定 id：与位置无关，创建后不再变更；会话内不回收（复用既有'ai'/'ai2'记忆语义）。 */
+export type KbSlotId = 'slot1' | 'slot2'
+export interface KbSidebarSlot {
+  id: KbSlotId
+  type: KbSlotType
+}
+
+/** 浏览器槽位的持久化标签快照（对齐 FreeWebTab 契约的子集） */
+export interface KbBrowserTabSnapshot {
+  id: string
+  url: string
+  title: string
+  isHibernated?: boolean
+  hibernatedSnapshot?: { url: string; scrollY?: number } | null
+  zoomFactor?: number
+}
+
+/** 侧边栏槽位配置的持久化快照：一次原子读写，避免多键交错。
+ * 宽度不在快照内（高频拖拽解耦，独立键 workbench_rightPaneWidth 恢复）。 */
+export interface KbSidebarSlotsSnapshot {
+  version: 1
+  open: boolean
+  ratio: number
+  slots: KbSidebarSlot[]
+  aiModel: Partial<Record<KbSlotId, string>>
+  browser: Partial<Record<KbSlotId, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }>>
+}
 export type WorkbenchSortKey = 'name' | 'mtime' | 'size'
 export type WorkbenchSortOrder = 'asc' | 'desc'
 export type ImageBackgroundTheme = 'checkerboard' | 'light' | 'dark'
@@ -133,7 +163,7 @@ export function getRightPaneMaxWidth(
   const collapsed = isLeftCollapsed ?? state?.isLeftCollapsed ?? false
   const leftW = collapsed ? 0 : (leftWidth ?? state?.leftPaneWidth ?? WORKBENCH_BASE_MIN_LEFT_WIDTH)
   const splitters = collapsed ? 5 : 10
-  const dualAi = isDualAi ?? state?.isAiSidebar2Open ?? false
+  const dualAi = isDualAi ?? (state ? state.sidebarSlots.length === 2 : false)
   const minPane = dualAi ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN
 
   // 窗口剩余空间计算：确保留足左栏、中栏保底和分割条，避免小窗下三栏硬性尺寸之和溢出被 overflow 截断
@@ -211,7 +241,7 @@ function clampRightPaneWidth(
   isDualAi?: boolean
 ): number {
   const state = typeof useWorkbenchStore !== 'undefined' ? useWorkbenchStore.getState() : null
-  const dualAi = isDualAi ?? state?.isAiSidebar2Open ?? false
+  const dualAi = isDualAi ?? (state ? state.sidebarSlots.length === 2 : false)
   const maxAllowed = getRightPaneMaxWidth(windowWidth, leftWidth, isLeftCollapsed, dualAi)
   const minAllowed = Math.min(dualAi ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN, maxAllowed)
   return Math.max(minAllowed, Math.min(maxAllowed, width))
@@ -304,7 +334,21 @@ interface WorkbenchStoreState {
   leftPaneMinWidth: number
   rightPaneWidth: number
   isLeftCollapsed: boolean
-  rightPane: WorkbenchRightPane
+  /** 侧边栏容器开合（redesign：右侧只有"侧边栏"一个概念，思维导图独立开关已移除） */
+  sidebarOpen: boolean
+  /** 槽位数组：位置 = 数组顺序；槽位 id 稳定，关闭任一槽位时另一槽位保持 id 与位置不动 */
+  sidebarSlots: KbSidebarSlot[]
+  /** 双槽内部比例（slot1 占比），仅 slots.length === 2 时有意义 */
+  sidebarRatio: number
+  /** 会话内槽位 id 分配序列（1/2 循环外的防撞计数，实际只需两个 id 位） */
+  /** 槽位级网页 AI 平台记忆（继承旧 sidebarModelId/sidebar2ModelId 语义） */
+  slotAiModel: Partial<Record<KbSlotId, string>>
+  /** 槽位级浏览器标签快照（持久化恢复用；运行期权威在浏览器组件内） */
+  slotBrowser: Partial<Record<KbSlotId, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }>>
+  /** 最近一次交互的导图槽位：双导图并存时 saveActiveFile 路由依据 */
+  lastMindmapSlot: KbSlotId | null
+  /** focusSlotType 规则 1 命中已有槽位时的聚焦闪烁标记（临时态不持久化，UI 消费后淡出） */
+  focusFlash: { slotId: KbSlotId; at: number } | null
   /** 是否在文档右侧展示原位旁注便签 */
   showMarginNotes: boolean
   /** 图片预览画布背景，全局持久化，切换图片后保持一致 */
@@ -318,10 +362,7 @@ interface WorkbenchStoreState {
   /** 待生成的选区范围；由编辑器划词菜单写入，导图面板消费后清空。 */
   pendingMindmapSelection: { text: string; headingPath: string[] } | null
   /** 待打开的来源会话；笔记属性里的会话图标写入，AI 侧边栏消费后清空。 */
-  pendingConversationOpen: { platformId: string; url: string; token: number; target?: 'ai' | 'ai2' } | null
-  sidebarModelId: string
-  sidebar2ModelId: string
-  isAiSidebar2Open: boolean
+  pendingConversationOpen: { platformId: string; url: string; token: number; target?: KbSlotId } | null
   editorMode: EditorMode
   /** 笔记属性面板折叠态；出链/反链元数据属于笔记属性，跟随同一折叠 */
   frontmatterPanelCollapsed: boolean
@@ -459,16 +500,24 @@ interface WorkbenchStoreActions {
   setRightPaneWidth: (width: number, persist?: boolean) => number
   toggleLeftCollapse: () => void
   toggleMarginNotes: () => void
-  openRightPane: (pane: Exclude<WorkbenchRightPane, null>) => void
-  closeRightPane: () => void
   setPendingMindmapSelection: (selection: { text: string; headingPath: string[] } | null) => void
   openConversationInAiSidebar: (platformId: string, url: string) => void
   openConversationInAiSidebar2: (platformId: string, url: string) => void
-  openAiSidebar2: () => void
-  closeAiSidebar2: () => void
+  /** 侧边栏总开关（唯一入口；思维导图等类型不再有自己的顶栏开关） */
+  toggleSidebar: (open?: boolean) => void
+  /** 自动入口路由：聚焦某类型槽位，按四规则——已有聚焦/单槽旁开/关闭则创建/双满替换槽位1 */
+  focusSlotType: (type: KbSlotType) => KbSlotId
+  /** 槽位类型切换（保活语义由 UI 层的类型实例缓存实现，store 只记录当前类型） */
+  setSlotType: (slotId: KbSlotId, type: KbSlotType) => void
+  /** 新增第二槽位（类型自选）；已双槽时忽略 */
+  addSidebarSlot: (type: KbSlotType) => KbSlotId | null
+  /** 关闭槽位：最后一个 = 收起侧边栏（配置保留）；双槽关闭其一时另一槽位保持 id 与位置不动 */
+  closeSidebarSlot: (slotId: KbSlotId) => void
+  setSidebarRatio: (ratio: number, persist?: boolean) => void
+  setSlotAiModel: (slotId: KbSlotId, modelId: string) => void
+  setSlotBrowser: (slotId: KbSlotId, snapshot: { tabs: KbBrowserTabSnapshot[]; activeTabId: string }, persist?: boolean) => void
+  setLastMindmapSlot: (slotId: KbSlotId | null) => void
   consumeConversationOpen: (token: number) => void
-  setSidebarModelId: (modelId: string) => void
-  setSidebar2ModelId: (modelId: string) => void
   setEditorMode: (mode: EditorMode) => void
   setContentWidth: (width: WorkbenchContentWidth) => void
   setImageBackgroundTheme: (theme: ImageBackgroundTheme) => void
@@ -476,7 +525,7 @@ interface WorkbenchStoreActions {
   setPdfBackgroundTheme: (theme: ReaderBackgroundTheme) => void
   setDocxBackgroundTheme: (theme: ReaderBackgroundTheme) => void
   setPptxBackgroundTheme: (theme: ReaderBackgroundTheme) => void
-  askAi: (text: string, actionType: WorkbenchAiAction, target?: 'ai' | 'ai2') => void
+  askAi: (text: string, actionType: WorkbenchAiAction, target?: KbSlotId) => void
   clearError: () => void
   showNotice: (message: string) => void
   clearNotice: () => void
@@ -615,8 +664,46 @@ const LEGACY_ONLY_PREF_KEYS = new Set([
   'workbench_sidebarModelId',
   'workbench_sidebar2ModelId',
   'workbench_isAiSidebar2Open',
+  'workbench_sidebarSlots',
   'workbench_lastActiveFilePath'
 ])
+
+/**
+ * 槽位配置原子持久化：slots/比例/宽度/开合与各槽位类型记忆一次快照写入，
+ * 避免多键交错写导致恢复时状态组合错位。宽度变化走独立键（高频拖拽解耦）。
+ */
+function persistSidebarSlots(
+  getState: () => WorkbenchStore,
+  storeSetPref: (key: string, value: unknown) => Promise<unknown>
+): void {
+  const state = getState()
+  const snapshot: KbSidebarSlotsSnapshot = {
+    version: 1,
+    open: state.sidebarOpen,
+    ratio: state.sidebarRatio,
+    slots: state.sidebarSlots,
+    aiModel: state.slotAiModel,
+    browser: state.slotBrowser
+  }
+  void storeSetPref('workbench_sidebarSlots', snapshot)
+}
+
+// 槽位快照防抖持久化：浏览器标签标题/导航逐次回流是高频路径，若每次同步写盘，
+// 导航密集场景磁盘写放大数倍；结构性操作（建/删/切型/开合/比例）仍走直写，
+// 内容态回流（setSlotBrowser/setSlotAiModel）走防抖合并。
+// 快照在 flush 时刻生成，合并窗口内的全部中间态天然收敛为最终态。
+let sidebarSlotsPersistTimer: ReturnType<typeof setTimeout> | null = null
+
+function persistSidebarSlotsDebounced(
+  getState: () => WorkbenchStore,
+  storeSetPref: (key: string, value: unknown) => Promise<unknown>
+): void {
+  if (sidebarSlotsPersistTimer) clearTimeout(sidebarSlotsPersistTimer)
+  sidebarSlotsPersistTimer = setTimeout(() => {
+    sidebarSlotsPersistTimer = null
+    persistSidebarSlots(getState, storeSetPref)
+  }, 400)
+}
 
 export type WorkbenchPaneKind = 'legacy' | 'free'
 
@@ -1342,7 +1429,13 @@ async function reconcileActiveFileWithTree(
   leftPaneMinWidth: WORKBENCH_BASE_MIN_LEFT_WIDTH,
   rightPaneWidth: 420,
   isLeftCollapsed: false,
-  rightPane: 'ai',
+  sidebarOpen: true,
+  sidebarSlots: [{ id: 'slot1', type: 'ai' }],
+  sidebarRatio: 0.5,
+  slotAiModel: {},
+  slotBrowser: {},
+  lastMindmapSlot: null,
+  focusFlash: null,
   showMarginNotes: false,
   imageBackgroundTheme: 'checkerboard',
   markdownBackgroundTheme: 'light',
@@ -1351,9 +1444,6 @@ async function reconcileActiveFileWithTree(
   pptxBackgroundTheme: 'light',
   pendingMindmapSelection: null,
   pendingConversationOpen: null,
-  sidebarModelId: 'chatgpt',
-  sidebar2ModelId: 'gemini',
-  isAiSidebar2Open: false,
   editorMode: 'wysiwyg',
   frontmatterPanelCollapsed: false,
   contentWidth: 'medium',
@@ -1397,6 +1487,7 @@ async function reconcileActiveFileWithTree(
         savedDocxBgTheme,
         savedPptxBgTheme,
         savedContentWidth,
+        savedSidebarSlots,
         savedWorkspaceTabs
       ] = await Promise.all([
         window.api.storeGet('workbench_lastWorkspacePath') as Promise<string | null>,
@@ -1418,6 +1509,7 @@ async function reconcileActiveFileWithTree(
         window.api.storeGet('workbench_docxBgTheme') as Promise<ReaderBackgroundTheme | null>,
         window.api.storeGet('workbench_pptxBgTheme') as Promise<ReaderBackgroundTheme | null>,
         window.api.storeGet('workbench_contentWidth') as Promise<WorkbenchContentWidth | null>,
+        window.api.storeGet('workbench_sidebarSlots') as Promise<KbSidebarSlotsSnapshot | null>,
         window.api.storeGet(WORKSPACE_TABS_STORE_KEY) as Promise<unknown>
       ])
       workspaceTabsCache = sanitizePersistedTabs(savedWorkspaceTabs)
@@ -1439,24 +1531,62 @@ async function reconcileActiveFileWithTree(
           updates.leftPaneWidth = maxLeft
         }
       }
-      // 新键优先；老版本只有布尔折叠状态，迁移成「AI 展开 / 全部收起」。
-      // 注释已从右侧独立抽屉迁移为文档原位边距流，历史保存的 annotations 回退为 null。
+      // ── 侧边栏槽位恢复（redesign 迁移） ──
+      // 新键 workbench_sidebarSlots 优先；缺失时从旧四键（rightPane/isAiSidebar2Open/sidebarModelId×2）等价构造。
+      // 旧键冻结不再写入，仅作首次迁移读取；值里的 local-agent 迁移为 agent 类型槽位。
+      const legacyModelToType = (modelId: string | null | undefined): KbSlotType =>
+        modelId === 'local-agent' ? 'agent' : 'ai'
       if (
-        savedRightPane === 'ai' ||
-        savedRightPane === 'mindmap' ||
-        savedRightPane === null
+        savedSidebarSlots &&
+        savedSidebarSlots.version === 1 &&
+        Array.isArray(savedSidebarSlots.slots) &&
+        savedSidebarSlots.slots.length > 0
       ) {
-        updates.rightPane = savedRightPane
-      } else if (savedRightPane === 'annotations') {
-        updates.rightPane = null
-      } else if (typeof savedRightCollapsed === 'boolean') {
-        updates.rightPane = savedRightCollapsed ? null : 'ai'
-      }
-      if (typeof savedSidebarModel === 'string' && savedSidebarModel) {
-        updates.sidebarModelId = savedSidebarModel
-      }
-      if (typeof savedSidebar2Model === 'string' && savedSidebar2Model) {
-        updates.sidebar2ModelId = savedSidebar2Model
+        const slots = savedSidebarSlots.slots
+          .filter((s): s is KbSidebarSlot =>
+            !!s &&
+            (s.id === 'slot1' || s.id === 'slot2') &&
+            (s.type === 'ai' || s.type === 'agent' || s.type === 'browser' || s.type === 'mindmap')
+          )
+          .slice(0, 2)
+        if (slots.length > 0) {
+          updates.sidebarSlots = slots
+          updates.sidebarOpen = savedSidebarSlots.open !== false
+          updates.sidebarRatio =
+            typeof savedSidebarSlots.ratio === 'number'
+              ? Math.min(0.8, Math.max(0.2, savedSidebarSlots.ratio))
+              : 0.5
+          updates.slotAiModel = savedSidebarSlots.aiModel ?? {}
+          updates.slotBrowser = savedSidebarSlots.browser ?? {}
+        }
+      } else {
+        // 旧模型等价构造：rightPane 决定槽位 1 类型与开合；isAiSidebar2Open 追加第二槽位
+        const legacySlots: KbSidebarSlot[] = []
+        const legacyAiModel: Partial<Record<KbSlotId, string>> = {}
+        const primaryModel = typeof savedSidebarModel === 'string' && savedSidebarModel ? savedSidebarModel : null
+        const secondaryModel = typeof savedSidebar2Model === 'string' && savedSidebar2Model ? savedSidebar2Model : null
+        const primaryOpen =
+          savedRightPane === 'ai' || savedRightPane === 'mindmap'
+            ? true
+            : savedRightPane === 'annotations'
+              ? false
+              : typeof savedRightCollapsed === 'boolean'
+                ? !savedRightCollapsed
+                : savedRightPane !== null
+        if (savedRightPane === 'mindmap') {
+          legacySlots.push({ id: 'slot1', type: 'mindmap' })
+        } else {
+          legacySlots.push({ id: 'slot1', type: legacyModelToType(primaryModel) })
+        }
+        if (primaryModel && legacySlots[0].type === 'ai') legacyAiModel.slot1 = primaryModel
+        if (resolvedDualAi) {
+          const secondaryType = legacyModelToType(secondaryModel)
+          legacySlots.push({ id: 'slot2', type: secondaryType })
+          if (secondaryModel && secondaryType === 'ai') legacyAiModel.slot2 = secondaryModel
+        }
+        updates.sidebarSlots = legacySlots
+        updates.sidebarOpen = primaryOpen || resolvedDualAi
+        updates.slotAiModel = legacyAiModel
       }
       if (typeof savedRightWidth === 'number' && savedRightWidth >= RIGHT_PANE_MIN) {
         updates.rightPaneWidth = clampRightPaneWidth(
@@ -1464,15 +1594,17 @@ async function reconcileActiveFileWithTree(
           winW,
           updates.leftPaneWidth ?? currentMinLeft,
           resolvedLeftCollapsed,
-          resolvedDualAi
+          (updates.sidebarSlots ?? get().sidebarSlots).length === 2
         )
       }
-      if (typeof savedAiSidebar2Open === 'boolean') {
-        updates.isAiSidebar2Open = savedAiSidebar2Open
-        // 恢复的持久化状态不会经过 store-set，主动同步一次主窗口最小宽度
-        void window.api.setWindowDualAiMinWidth(savedAiSidebar2Open)
-        // 恢复为双栏时，右栏容器持久化宽度可能仍是单栏值（如 300），抬到双栏下限保证两栏可读。
-        if (savedAiSidebar2Open && (updates.rightPaneWidth ?? 0) < RIGHT_PANE_DUAL_MIN) {
+      // 恢复的持久化状态不会经过 store-set，主动同步一次主窗口最小宽度。
+      // 与旧键是否存在无关——新快照路径恢复出双槽时同样需要抬升下限，
+      // 否则重启后窗口可被拖到两槽挤压不可读。
+      {
+        const restoredDual = (updates.sidebarSlots ?? get().sidebarSlots).length === 2
+        void window.api.setWindowDualAiMinWidth(restoredDual)
+        // 恢复为双槽时，右栏容器持久化宽度可能仍是单槽值（如 300），抬到双槽下限保证两栏可读。
+        if (restoredDual && (updates.rightPaneWidth ?? 0) < RIGHT_PANE_DUAL_MIN) {
           updates.rightPaneWidth = RIGHT_PANE_DUAL_MIN
         }
       }
@@ -3971,15 +4103,15 @@ async function reconcileActiveFileWithTree(
     const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
     const state = get()
     const minLeft = state.leftPaneMinWidth
-    const hasRight = !!state.rightPane || state.isAiSidebar2Open
+    const hasRight = (state.sidebarOpen && state.sidebarSlots.length > 0)
     const rightReserve = hasRight
-      ? (state.isAiSidebar2Open ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
+      ? (state.sidebarSlots.length === 2 ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
       : 0
     const maxLeftAllowed = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - rightReserve - 10)
     const clamped = Math.max(minLeft, Math.min(480, Math.min(maxLeftAllowed, width)))
     const nextState: Partial<WorkbenchStoreState> = { leftPaneWidth: clamped }
     if (hasRight) {
-      const clampedRight = clampRightPaneWidth(state.rightPaneWidth, winW, clamped, state.isLeftCollapsed, state.isAiSidebar2Open)
+      const clampedRight = clampRightPaneWidth(state.rightPaneWidth, winW, clamped, state.isLeftCollapsed, state.sidebarSlots.length === 2)
       if (clampedRight !== state.rightPaneWidth) {
         nextState.rightPaneWidth = clampedRight
         if (persist) {
@@ -4006,9 +4138,9 @@ async function reconcileActiveFileWithTree(
     const nextState: Partial<WorkbenchStoreState> = { leftPaneMinWidth: resolvedMin }
     if (state.leftPaneWidth < resolvedMin) {
       const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
-      const hasRight = !!state.rightPane || state.isAiSidebar2Open
+      const hasRight = (state.sidebarOpen && state.sidebarSlots.length > 0)
       const rightReserve = hasRight
-        ? (state.isAiSidebar2Open ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
+        ? (state.sidebarSlots.length === 2 ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
         : 0
       const maxLeftAllowed = Math.max(
         resolvedMin,
@@ -4022,7 +4154,7 @@ async function reconcileActiveFileWithTree(
           winW,
           bumpedLeft,
           false,
-          state.isAiSidebar2Open
+          state.sidebarSlots.length === 2
         )
         if (clampedRight !== state.rightPaneWidth) {
           nextState.rightPaneWidth = clampedRight
@@ -4048,9 +4180,9 @@ async function reconcileActiveFileWithTree(
     if (!next) {
       const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
       const minLeft = state.leftPaneMinWidth
-      const hasRight = !!state.rightPane || state.isAiSidebar2Open
+      const hasRight = (state.sidebarOpen && state.sidebarSlots.length > 0)
       const rightReserve = hasRight
-        ? (state.isAiSidebar2Open ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
+        ? (state.sidebarSlots.length === 2 ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
         : 0
       const maxLeftAllowed = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - rightReserve - 10)
       const clampedLeft = Math.max(minLeft, Math.min(480, Math.min(maxLeftAllowed, state.leftPaneWidth)))
@@ -4059,7 +4191,7 @@ async function reconcileActiveFileWithTree(
         void storeSetPref('workbench_leftPaneWidth', clampedLeft)
       }
       if (hasRight) {
-        const clampedRight = clampRightPaneWidth(state.rightPaneWidth, winW, clampedLeft, false, state.isAiSidebar2Open)
+        const clampedRight = clampRightPaneWidth(state.rightPaneWidth, winW, clampedLeft, false, state.sidebarSlots.length === 2)
         if (clampedRight !== state.rightPaneWidth) {
           nextState.rightPaneWidth = clampedRight
           void storeSetPref('workbench_rightPaneWidth', clampedRight)
@@ -4074,28 +4206,111 @@ async function reconcileActiveFileWithTree(
     set(state => ({ showMarginNotes: !state.showMarginNotes }))
   },
 
-  openRightPane: (pane) => {
-    set({ rightPane: pane })
-    void storeSetPref('workbench_rightPane', pane)
-  },
-
-  closeRightPane: () => {
-    set({ rightPane: null })
-    void storeSetPref('workbench_rightPane', null)
-  },
-
   setPendingMindmapSelection: (selection) => set({ pendingMindmapSelection: selection }),
 
   openConversationInAiSidebar: (platformId, url) => {
-    get().openRightPane('ai')
-    set({ pendingConversationOpen: { platformId, url, token: Date.now(), target: 'ai' } })
+    const target = get().focusSlotType('ai')
+    set({ pendingConversationOpen: { platformId, url, token: Date.now(), target } })
   },
 
   openConversationInAiSidebar2: (platformId, url) => {
+    // 第二会话入口语义保持「与主槽位并列的另一槽位」：有则聚焦，无则旁开
     const state = get()
+    const existing = state.sidebarSlots[1] && state.sidebarSlots[1].type === 'ai'
+      ? state.sidebarSlots[1].id
+      : null
+    const target = existing ?? get().addSidebarSlot('ai') ?? get().focusSlotType('ai')
+    set({ pendingConversationOpen: { platformId, url, token: Date.now(), target } })
+  },
+
+  toggleSidebar: (open) => {
+    const next = typeof open === 'boolean' ? open : !get().sidebarOpen
+    // 空槽位时打开侧边栏需播种默认槽位（网页 AI），否则用户面对空白容器
+    if (next && get().sidebarSlots.length === 0) {
+      set({ sidebarSlots: [{ id: 'slot1', type: 'ai' }], sidebarOpen: true, sidebarRatio: 0.5 })
+      persistSidebarSlots(get, storeSetPref)
+      return
+    }
+    set({ sidebarOpen: next })
+    persistSidebarSlots(get, storeSetPref)
+  },
+
+  focusSlotType: (type) => {
+    const state = get()
+    // 同类型多开（用户裁决允许重复）：思维导图优先落在最近交互过的槽位，
+    // 其余类型取首个命中槽位；命中即展开侧边栏并聚焦。
+    const hits = state.sidebarSlots.filter((s) => s.type === type)
+    let hit: KbSidebarSlot | undefined
+    if (type === 'mindmap' && hits.length > 1 && state.lastMindmapSlot) {
+      hit = hits.find((s) => s.id === state.lastMindmapSlot) ?? hits[0]
+    } else {
+      hit = hits[0]
+    }
+    if (hit && type === 'mindmap') {
+      set({ lastMindmapSlot: hit.id })
+    }
+    if (hit) {
+      // 规则 1 的聚焦反馈：已有该类型槽位被复用时用户无从感知路由落点，
+      // 打点由槽位容器消费为一圈短暂高亮（spec「展开侧边栏并聚焦（闪烁提示）」）
+      set({ focusFlash: { slotId: hit.id, at: Date.now() } })
+      if (!state.sidebarOpen) {
+        set({ sidebarOpen: true })
+        persistSidebarSlots(get, storeSetPref)
+      }
+      return hit.id
+    }
+    if (state.sidebarSlots.length === 0 || !state.sidebarOpen) {
+      // 侧边栏关闭或无槽位：打开侧边栏，槽位 1 直接以目标类型创建/切换（空槽恢复语义）
+      if (state.sidebarSlots.length === 0) {
+        set({ sidebarSlots: [{ id: 'slot1', type }], sidebarOpen: true, sidebarRatio: 0.5 })
+      } else {
+        set({
+          sidebarSlots: [{ ...state.sidebarSlots[0], type }, ...state.sidebarSlots.slice(1)],
+          sidebarOpen: true
+        })
+      }
+      persistSidebarSlots(get, storeSetPref)
+      const createdId = state.sidebarSlots[0]?.id ?? 'slot1'
+      // 创建/旁开/替换分支同样打点最近导图槽位（真机验收 D1 关联项）：
+      // 只有命中分支打点会导致「创建后立刻再路由一次」落点语义不一致
+      if (type === 'mindmap') set({ lastMindmapSlot: createdId })
+      return createdId
+    }
+    if (state.sidebarSlots.length === 1) {
+      // 单槽且已有其他类型内容：在旁边新开第二槽位，不顶掉当前内容（redesign 核心规则 2）
+      const added = get().addSidebarSlot(type)
+      if (added) {
+        if (type === 'mindmap') set({ lastMindmapSlot: added })
+        return added
+      }
+    }
+    // 双槽已满且无该类型：替换槽位 1 类型（保活由 UI 层缓存保证，可切回）
+    get().setSlotType(state.sidebarSlots[0].id, type)
+    if (type === 'mindmap') set({ lastMindmapSlot: state.sidebarSlots[0].id })
+    return state.sidebarSlots[0].id
+  },
+
+  setSlotType: (slotId, type) => {
+    set((state) => ({
+      sidebarSlots: state.sidebarSlots.map((s) => (s.id === slotId ? { ...s, type } : s))
+    }))
+    persistSidebarSlots(get, storeSetPref)
+  },
+
+  addSidebarSlot: (type) => {
+    const state = get()
+    if (state.sidebarSlots.length >= 2) return null
+    const usedIds = new Set(state.sidebarSlots.map((s) => s.id))
+    const id: KbSlotId = usedIds.has('slot1') ? 'slot2' : 'slot1'
     const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
     const width = Math.max(state.rightPaneWidth, RIGHT_PANE_DUAL_MIN)
-    const nextState: Partial<WorkbenchStoreState> = { isAiSidebar2Open: true, rightPaneWidth: width }
+    const nextState: Partial<WorkbenchStoreState> = {
+      sidebarSlots: [...state.sidebarSlots, { id, type }],
+      sidebarRatio: 0.5,
+      rightPaneWidth: width,
+      sidebarOpen: true
+    }
+    // 开启第二槽位时把整个右栏抬到双栏下限，并按需压缩左栏（沿用旧 openAiSidebar2 的宽度规则）
     const minLeft = state.leftPaneMinWidth
     if (!state.isLeftCollapsed && winW >= minLeft + WORKBENCH_MIN_EDITOR_WIDTH + RIGHT_PANE_DUAL_MIN + 10) {
       const maxLeft = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - RIGHT_PANE_DUAL_MIN - 10)
@@ -4105,55 +4320,55 @@ async function reconcileActiveFileWithTree(
       }
     }
     set(nextState)
-    void storeSetPref('workbench_isAiSidebar2Open', true)
     void storeSetPref('workbench_rightPaneWidth', width)
-    set({ pendingConversationOpen: { platformId, url, token: Date.now(), target: 'ai2' } })
+    void window.api.setWindowDualAiMinWidth(true)
+    persistSidebarSlots(get, storeSetPref)
+    return id
   },
 
-  openAiSidebar2: () => {
-    // 开启第二侧栏时把整个右栏容器抬到双栏下限（不低于当前值），否则两栏挤在原单栏宽度里各 ~150px。
+  closeSidebarSlot: (slotId) => {
     const state = get()
-    const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
-    const width = Math.max(state.rightPaneWidth, RIGHT_PANE_DUAL_MIN)
-    const nextState: Partial<WorkbenchStoreState> = { isAiSidebar2Open: true, rightPaneWidth: width }
-    const minLeft = state.leftPaneMinWidth
-    if (!state.isLeftCollapsed && winW >= minLeft + WORKBENCH_MIN_EDITOR_WIDTH + RIGHT_PANE_DUAL_MIN + 10) {
-      const maxLeft = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - RIGHT_PANE_DUAL_MIN - 10)
-      if (state.leftPaneWidth > maxLeft) {
-        nextState.leftPaneWidth = maxLeft
-        void storeSetPref('workbench_leftPaneWidth', maxLeft)
-      }
+    if (!state.sidebarSlots.some((s) => s.id === slotId)) return
+    if (state.sidebarSlots.length === 1) {
+      // 关闭最后一个槽位 = 侧边栏整体收起；配置保留，再开原样恢复
+      get().toggleSidebar(false)
+      return
     }
-    set(nextState)
-    void storeSetPref('workbench_isAiSidebar2Open', true)
-    void storeSetPref('workbench_rightPaneWidth', width)
-  },
-
-  closeAiSidebar2: () => {
-    // 关闭第二侧栏后，右栏回到单栏：宽度若超出单栏上限则收回，避免留下空荡的宽栏。
-    // 必须先置 false 再算单栏上限——getRightPaneMaxWidth 内部读 isAiSidebar2Open 决定是否翻倍。
-    set({ isAiSidebar2Open: false })
+    const nextSlots = state.sidebarSlots.filter((s) => s.id !== slotId)
+    // 回到单槽：宽度若超出单栏上限则收回，避免留下空荡的宽栏（沿用旧 closeAiSidebar2 规则）
+    set({ sidebarSlots: nextSlots, sidebarRatio: 0.5 })
     const singleMax = getRightPaneMaxWidth()
     const width = Math.min(get().rightPaneWidth, singleMax)
     set({ rightPaneWidth: width })
-    void storeSetPref('workbench_isAiSidebar2Open', false)
     void storeSetPref('workbench_rightPaneWidth', width)
+    void window.api.setWindowDualAiMinWidth(false)
+    persistSidebarSlots(get, storeSetPref)
+  },
+
+  setSidebarRatio: (ratio, persist = true) => {
+    const clamped = Math.min(0.8, Math.max(0.2, ratio))
+    set({ sidebarRatio: clamped })
+    if (persist) persistSidebarSlots(get, storeSetPref)
+  },
+
+  setSlotAiModel: (slotId, modelId) => {
+    set((state) => ({ slotAiModel: { ...state.slotAiModel, [slotId]: modelId } }))
+    persistSidebarSlotsDebounced(get, storeSetPref)
+  },
+
+  setSlotBrowser: (slotId, snapshot, persist = true) => {
+    set((state) => ({ slotBrowser: { ...state.slotBrowser, [slotId]: snapshot } }))
+    if (persist) persistSidebarSlotsDebounced(get, storeSetPref)
+  },
+
+  setLastMindmapSlot: (slotId) => {
+    set({ lastMindmapSlot: slotId })
   },
 
   consumeConversationOpen: (token) =>
     set((state) =>
       state.pendingConversationOpen?.token === token ? { pendingConversationOpen: null } : state
     ),
-
-  setSidebarModelId: (modelId: string) => {
-    set({ sidebarModelId: modelId })
-    void storeSetPref('workbench_sidebarModelId', modelId)
-  },
-
-  setSidebar2ModelId: (modelId: string) => {
-    set({ sidebar2ModelId: modelId })
-    void storeSetPref('workbench_sidebar2ModelId', modelId)
-  },
 
   setEditorMode: (mode: EditorMode) => {
     if (get().editorMode !== mode) {
@@ -4208,7 +4423,7 @@ async function reconcileActiveFileWithTree(
     void storeSetPref('workbench_pptxBgTheme', theme)
   },
 
-  askAi: (text: string, actionType: WorkbenchAiAction, target: 'ai' | 'ai2' = 'ai') => {
+  askAi: (text: string, actionType: WorkbenchAiAction, target?: KbSlotId) => {
     const trimmed = text.trim()
     if (!trimmed) return
 
@@ -4229,21 +4444,25 @@ async function reconcileActiveFileWithTree(
         break
     }
 
-    // 若目标右侧栏处于折叠状态，先自动展开
-    if (target === 'ai2') {
-      if (!get().isAiSidebar2Open) {
-        get().openAiSidebar2()
-      }
-    } else if (get().rightPane !== 'ai') {
-      get().openRightPane('ai')
+    // 目标槽位当前不是网页 AI 或侧边栏折叠时，经 focusSlotType 路由定位 AI 槽位
+    //（不顶掉单槽场景的另一类型内容）；缺省目标也走同一路由——选中既有 AI 槽位
+    // 或按规则旁开/创建，注入事件携带的是槽位 id。
+    let resolvedTarget = target
+    const state = get()
+    const targetSlot = resolvedTarget ? state.sidebarSlots.find((s) => s.id === resolvedTarget) : undefined
+    if (!targetSlot || targetSlot.type !== 'ai' || !state.sidebarOpen) {
+      resolvedTarget = get().focusSlotType('ai')
     }
 
-    // 通过 CustomEvent 通知 WorkbenchAiSidebar 注入文本
-    window.dispatchEvent(
-      new CustomEvent('workbench:insert-prompt', {
-        detail: { prompt: formattedPrompt, target }
-      })
-    )
+    // 通过 CustomEvent 通知 WorkbenchAiSidebar 注入文本；
+    // 让出一个宏任务，等刚创建/切换的槽位实例挂载并绑定监听后再派发。
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent('workbench:insert-prompt', {
+          detail: { prompt: formattedPrompt, target: resolvedTarget }
+        })
+      )
+    }, 0)
   },
 
   clearError: () => set({ error: null }),
@@ -5250,11 +5469,11 @@ if (typeof window !== 'undefined') {
     resizeRafId = window.requestAnimationFrame(() => {
       resizeRafId = null
       const current = useWorkbenchStore.getState()
-      if (!current.rightPane && !current.isAiSidebar2Open) return
+      if (!(current.sidebarOpen && current.sidebarSlots.length > 0)) return
       const winW = window.innerWidth
       const nextState: Partial<WorkbenchStoreState> = {}
       let leftW = current.leftPaneWidth
-      if (current.isAiSidebar2Open && !current.isLeftCollapsed) {
+      if (current.sidebarSlots.length === 2 && !current.isLeftCollapsed) {
         const minLeft = current.leftPaneMinWidth
         const maxLeft = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - RIGHT_PANE_DUAL_MIN - 10)
         if (leftW > maxLeft) {
@@ -5262,7 +5481,7 @@ if (typeof window !== 'undefined') {
           nextState.leftPaneWidth = leftW
         }
       }
-      const clampedRight = clampRightPaneWidth(current.rightPaneWidth, winW, leftW, current.isLeftCollapsed, current.isAiSidebar2Open)
+      const clampedRight = clampRightPaneWidth(current.rightPaneWidth, winW, leftW, current.isLeftCollapsed, current.sidebarSlots.length === 2)
       if (clampedRight !== current.rightPaneWidth) {
         nextState.rightPaneWidth = clampedRight
       }

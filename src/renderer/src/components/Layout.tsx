@@ -79,15 +79,13 @@ interface LayoutProps {
 }
 
 /**
- * 工作台的右侧面板切换：思维导图与 AI 对话互斥，与快捷窗口的侧边栏规则一致。
+ * 工作台侧边栏总开关（redesign：右侧只有"侧边栏"一个概念，
+ * 思维导图独立开关移除——导图是槽位类型而非并列面板）。
  * 统一采用与顶栏其他功能按钮一致的尺寸（w-7 h-7）和图标规范（size=16）。
  */
 function WorkbenchPaneToggles(): JSX.Element {
-  const rightPane = useWorkbenchStore((s) => s.rightPane)
-  const openRightPane = useWorkbenchStore((s) => s.openRightPane)
-  const closeRightPane = useWorkbenchStore((s) => s.closeRightPane)
-  const isAiSidebar2Open = useWorkbenchStore((s) => s.isAiSidebar2Open)
-  const closeAiSidebar2 = useWorkbenchStore((s) => s.closeAiSidebar2)
+  const sidebarOpen = useWorkbenchStore((s) => s.sidebarOpen)
+  const toggleSidebar = useWorkbenchStore((s) => s.toggleSidebar)
   const tone = (active: boolean): string =>
     `w-7 h-7 flex items-center justify-center rounded-lg transition-all duration-200 no-drag ${
       active
@@ -95,33 +93,15 @@ function WorkbenchPaneToggles(): JSX.Element {
         : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
     }`
   return (
-    <>
-      <button
-        type="button"
-        aria-label={rightPane === 'ai' || isAiSidebar2Open ? '收起 AI 侧边栏' : '打开 AI 侧边栏'}
-        title={rightPane === 'ai' || isAiSidebar2Open ? '收起 AI 侧边栏' : '打开 AI 侧边栏'}
-        onClick={() => {
-          if (rightPane !== 'ai' && !isAiSidebar2Open) {
-            openRightPane('ai')
-            return
-          }
-          if (isAiSidebar2Open) closeAiSidebar2()
-          if (rightPane === 'ai') closeRightPane()
-        }}
-        className={tone(rightPane === 'ai' || isAiSidebar2Open)}
-      >
-        <AppIcon name={rightPane === 'ai' || isAiSidebar2Open ? 'right_panel_close' : 'right_panel_open'} size={16} />
-      </button>
-      <button
-        type="button"
-        aria-label={rightPane === 'mindmap' ? '收起思维导图' : '打开思维导图'}
-        title={rightPane === 'mindmap' ? '收起思维导图' : '打开思维导图'}
-        onClick={() => rightPane === 'mindmap' ? closeRightPane() : openRightPane('mindmap')}
-        className={tone(rightPane === 'mindmap')}
-      >
-        <AppIcon name="diagram_flow_horizontal" size={16} />
-      </button>
-    </>
+    <button
+      type="button"
+      aria-label={sidebarOpen ? '收起侧边栏' : '打开侧边栏'}
+      title={sidebarOpen ? '收起侧边栏' : '打开侧边栏'}
+      onClick={() => toggleSidebar()}
+      className={tone(sidebarOpen)}
+    >
+      <AppIcon name={sidebarOpen ? 'right_panel_close' : 'right_panel_open'} size={16} />
+    </button>
   )
 }
 
@@ -141,8 +121,8 @@ function Layout({ children }: LayoutProps): JSX.Element {
   const leftPaneWidth = useWorkbenchStore((s) => s.leftPaneWidth)
   const rightPaneWidth = useWorkbenchStore((s) => s.rightPaneWidth)
   const isLeftCollapsed = useWorkbenchStore((s) => s.isLeftCollapsed)
-  const rightPane = useWorkbenchStore((s) => s.rightPane)
-  const isAiSidebar2Open = useWorkbenchStore((s) => s.isAiSidebar2Open)
+  const sidebarOpen = useWorkbenchStore((s) => s.sidebarOpen)
+  const sidebarSlots = useWorkbenchStore((s) => s.sidebarSlots)
   const toggleLeftCollapse = useWorkbenchStore((s) => s.toggleLeftCollapse)
   const setLeftPaneWidth = useWorkbenchStore((s) => s.setLeftPaneWidth)
   const setLeftPaneMinWidth = useWorkbenchStore((s) => s.setLeftPaneMinWidth)
@@ -158,7 +138,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
   const productModeSwitchRef = useRef(false)
 
   const isWorkbenchView = currentPage === 'main' && productMode === 'workbench'
-  const hasWorkbenchRightPane = Boolean(rightPane || isAiSidebar2Open)
+  const hasWorkbenchRightPane = sidebarOpen && sidebarSlots.length > 0
 
   // 根据模式切换胶囊宽度 + 3 个操作按钮（设置、历史、收起左栏）动态计算左侧栏最小宽度与文字展开阈值。
   // useLayoutEffect 保证模式切换后首帧前完成测量，避免先按旧阈值闪一帧纯图标。

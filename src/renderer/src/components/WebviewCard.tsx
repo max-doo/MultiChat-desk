@@ -33,6 +33,10 @@ interface WebviewCardProps {
   onModelChange?: (modelId: string) => void // 自定义平台切换回调，覆盖默认的 swapModelInSlot
   isolated?: boolean // 隔离模式：不受主界面对话状态（会话锁定、模型阵容锁定）的影响
   headerActions?: React.ReactNode // 自定义头部操作区按钮
+  /** 头部最左侧注入区（知识库槽位化 redesign：类型徽章注入位，位于平台切换下拉之前） */
+  headerLeading?: React.ReactNode
+  /** 知识库槽位紧凑头部（redesign 统一行高）：固定 42px + 贴徽章左距，与导图/浏览器头部行高一致 */
+  kbCompactHeader?: boolean
   onNewConversation?: () => void // 自定义「新对话」点击回调（如总结页接 handleResetChat 重开总结 session）；未传则 fallback 到默认 loadURL(newConversationUrl) 行为
   draggableHeader?: boolean // 是否允许头部拖拽窗口
   /** 头部空白区 pointerdown 钩子（自由工作台拖拽排布热区）；按钮等交互元素由拖拽引擎自行排除，与 draggableHeader 的窗口拖拽互不干扰 */
@@ -122,6 +126,8 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
       onModelChange,
       isolated,
       headerActions,
+      headerLeading,
+      kbCompactHeader,
       onNewConversation,
       draggableHeader,
       flat,
@@ -430,7 +436,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
         {!hideHeader && (
           <div
             {...(onHeaderPointerDown ? { 'data-pane-menu': true } : {})}
-            className={`p-3 border-b ${flat ? 'border-gray-200/60 bg-white' : 'border-white/40 p-4'} flex justify-between items-center ${draggableHeader ? 'drag-region select-none' : ''} ${
+            className={`${kbCompactHeader ? 'h-[42px] pl-1.5 pr-1.5 py-0' : 'p-3'} border-b ${flat ? 'border-gray-200/60 bg-white' : 'border-white/40 p-4'} flex justify-between items-center gap-1.5 ${draggableHeader ? 'drag-region select-none' : ''} ${
               onHeaderPointerDown ? 'cursor-grab active:cursor-grabbing select-none' : ''
             }`}
             onPointerDown={
@@ -466,8 +472,9 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                 : undefined
             }
           >
+            {headerLeading}
             <div
-              className={draggableHeader ? 'no-drag' : ''}
+              className={`flex-1 min-w-0 ${draggableHeader ? 'no-drag' : ''}`}
               title={isSessionActive ? '当前对话进行中，需开启新对话才可更换模型' : ''}
             >
               <CustomDropdown
@@ -485,7 +492,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                 placeholder={name}
                 className="relative"
                 dropdownWidth="w-48"
-                buttonClassName={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 -ml-2 transition-colors ${isSessionActive ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100'}`}
+                buttonClassName={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} transition-colors ${isSessionActive ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100'}`}
                 renderButton={(): JSX.Element => (
                   <div className="flex items-center gap-2">
                     <img alt={`${name} logo`} className="w-6 h-6" src={logo} />
@@ -541,7 +548,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
               />
             </div>
 
-            <div className={`flex items-center gap-3 group ${draggableHeader ? 'no-drag' : ''}`}>
+            <div className={`flex items-center ${kbCompactHeader ? 'gap-1.5' : 'gap-3'} group ${draggableHeader ? 'no-drag' : ''}`}>
               <button
                 type="button"
                 onClick={handleGoBack}

@@ -305,7 +305,7 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
         if (action === 'mindmap') {
           const headingPath = blockId ? headingPathForBlock(editor.document as never, blockId) : []
           state.setPendingMindmapSelection({ text, headingPath })
-          state.openRightPane('mindmap')
+          state.focusSlotType('mindmap')
           return
         }
         state.askAi(text, action as WorkbenchAiAction)

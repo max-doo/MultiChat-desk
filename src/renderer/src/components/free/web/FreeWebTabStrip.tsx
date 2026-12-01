@@ -1,4 +1,4 @@
-// 网页面板标签条：复刻工作台文件标签栏（WorkbenchTabBar）的行为模型与视觉语言——
+﻿// 网页面板标签条：复刻工作台文件标签栏（WorkbenchTabBar）的行为模型与视觉语言——
 // 横向滚动 + 滚轮映射横滑 + 两端滚动按钮 + 加号新建 + 带计数/搜索的溢出下拉。
 // 数据语义差异（favicon/url/休眠态/无 pin 概念）由本组件内部适配，
 // 标签实体操作统一回落 freeWorkbenchStore 的 web* 通道。
@@ -12,15 +12,19 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import type { FreeWebPaneState, FreeWebTab } from '../../../../../shared/types/freeWorkbench'
-import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 import { AppIcon } from '../../icons/AppIcon'
 import { webDomainOf } from './webTabUtils'
+import { useWebTabStoreBinding } from './webTabStoreContext'
 
 export interface FreeWebTabStripProps {
   paneId: string
   pane: FreeWebPaneState
   favicons: Record<string, string>
   onTabFaviconError: (tabId: string) => void
+  /** 标签条最左侧注入区（知识库槽位化 redesign：类型徽章注入位） */
+  headerLeading?: React.ReactNode
+  /** 知识库槽位紧凑头部（redesign 统一行高）：42px 对齐其他槽位类型头部 */
+  kbCompactHeader?: boolean
   /** 拖拽把手 pointerdown（整条标签行与文件面板顶行一样是面板拖拽热区） */
   onDragPointerDown?: (event: React.PointerEvent) => void
   /** 双击标签条空白处（Zen 最大化切换） */
@@ -66,13 +70,16 @@ function FreeWebTabStripInner({
   pane,
   favicons,
   onTabFaviconError,
+  headerLeading,
+  kbCompactHeader = false,
   onDragPointerDown,
   onHeaderDoubleClick,
   headerActions
 }: FreeWebTabStripProps): JSX.Element {
-  const webAddTab = useFreeWorkbenchStore((s) => s.webAddTab)
-  const webCloseTab = useFreeWorkbenchStore((s) => s.webCloseTab)
-  const webActivateTab = useFreeWorkbenchStore((s) => s.webActivateTab)
+  const { actions } = useWebTabStoreBinding(paneId)
+  const webAddTab = actions.webAddTab
+  const webCloseTab = actions.webCloseTab
+  const webActivateTab = actions.webActivateTab
 
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const overflowBtnRef = useRef<HTMLButtonElement | null>(null)
@@ -95,7 +102,7 @@ function FreeWebTabStripInner({
   const requestCloseTab = useCallback(
     (tab: FreeWebTab): void => {
       if (pane.tabs.length <= 1) return
-      webCloseTab(paneId, tab.id)
+      webCloseTab(tab.id)
     },
     [pane.tabs.length, paneId, webCloseTab]
   )
@@ -200,11 +207,11 @@ function FreeWebTabStripInner({
         role="button"
         tabIndex={0}
         data-web-tab-id={tab.id}
-        onClick={() => webActivateTab(paneId, tab.id)}
+        onClick={() => webActivateTab(tab.id)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
-            webActivateTab(paneId, tab.id)
+            webActivateTab(tab.id)
           }
         }}
         title={tab.title || webDomainOf(tab.url) || '新标签页'}
@@ -251,8 +258,15 @@ function FreeWebTabStripInner({
           if (target.closest('button, input, [data-no-pane-drag]')) return
           onHeaderDoubleClick?.()
         }}
-        className="h-9 px-1.5 border-b border-black/[0.06] bg-white/45 flex items-center gap-1 shrink-0 cursor-grab active:cursor-grabbing select-none"
+        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} px-1.5 border-b border-black/[0.06] bg-white/45 flex items-center gap-1 shrink-0 select-none ${
+          onDragPointerDown ? 'cursor-grab active:cursor-grabbing' : ''
+        }`}
       >
+        {headerLeading && (
+          <div className="flex items-center shrink-0" data-no-pane-drag>
+            {headerLeading}
+          </div>
+        )}
         {scrollEdge.canLeft && (
           <button
             type="button"
@@ -288,7 +302,7 @@ function FreeWebTabStripInner({
 
         <button
           type="button"
-          onClick={() => webAddTab(paneId)}
+          onClick={() => webAddTab()}
           title="新建标签页"
           data-no-pane-drag
           className="no-drag w-7 h-7 shrink-0 rounded-lg flex items-center justify-center text-gray-500 hover:text-gray-800 hover:bg-black/[0.06] transition-colors"
@@ -363,7 +377,7 @@ function FreeWebTabStripInner({
                       key={tab.id}
                       onClick={() => {
                         setOverflowOpen(false)
-                        webActivateTab(paneId, tab.id)
+                        webActivateTab(tab.id)
                       }}
                       className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-label transition-colors ${
                         isItemActive

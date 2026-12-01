@@ -11,7 +11,6 @@
 // 防抖意义：快速来回切换时避免刚回到标签又被进行中的 suspend 撕毁页面。
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FreeWebPaneState } from '../../../../../shared/types/freeWorkbench'
-import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 import {
   isGovernorHibernatedTab,
   registerWebTab,
@@ -19,6 +18,7 @@ import {
 } from '../../../services/webviewResourceGovernor'
 import { useAppStore } from '../../../store/appStore'
 import type { FreeWebTabViewHandle } from './FreeWebTabView'
+import { useWebTabStoreBinding, type WebTabStoreBinding } from './webTabStoreContext'
 
 const EVICT_DELAY_MS = 1200
 
@@ -33,7 +33,14 @@ export interface WebTabLruResult {
   getTabHandle: (tabId: string) => FreeWebTabViewHandle | undefined
 }
 
-export function useWebTabLRU(pane: FreeWebPaneState): WebTabLruResult {
+/**
+ * bindingOverride：知识库槽位等宿主在 Provider 之外消费本 hook 时显式传入。
+ * （React context 只向下传播——hook 与 Provider 同层时永远解析到 fallback，
+ * 驱逐复核读不到 pane 即 abort，LRU 静默失效。）
+ */
+export function useWebTabLRU(pane: FreeWebPaneState, bindingOverride?: WebTabStoreBinding): WebTabLruResult {
+  const contextBinding = useWebTabStoreBinding(pane.id)
+  const binding = bindingOverride ?? contextBinding
   const handlesRef = useRef(new Map<string, FreeWebTabViewHandle>())
   const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
 
@@ -88,9 +95,8 @@ export function useWebTabLRU(pane: FreeWebPaneState): WebTabLruResult {
       if (timersRef.current.has(tab.id)) continue
       const timer = setTimeout(() => {
         timersRef.current.delete(tab.id)
-        const state = useFreeWorkbenchStore.getState()
-        const latestPane = state.panes[pane.id]
-        if (!latestPane || latestPane.type !== 'web') return
+        const latestPane = binding.reader.getPane()
+        if (!latestPane) return
         const latestTab = latestPane.tabs.find((t) => t.id === tab.id)
         if (!latestTab || latestTab.isHibernated || !latestTab.url) return
         // 复核实驻集合：活跃或前一个活跃（温备）均豁免
@@ -100,7 +106,7 @@ export function useWebTabLRU(pane: FreeWebPaneState): WebTabLruResult {
         const handle = handlesRef.current.get(tab.id)
         if (!handle) {
           // 实例不在（异常情况），直接落元数据保证可恢复
-          state.webSetTabHibernation(pane.id, tab.id, true, {
+          binding.actions.webSetTabHibernation(tab.id, true, {
             url: latestTab.url,
             scrollY: latestTab.hibernatedSnapshot?.scrollY
           })
@@ -115,14 +121,13 @@ export function useWebTabLRU(pane: FreeWebPaneState): WebTabLruResult {
           )
         ])
         void suspendWithTimeout.then((result) => {
-          const after = useFreeWorkbenchStore.getState()
-          const afterPane = after.panes[pane.id]
-          if (!afterPane || afterPane.type !== 'web') return
+          const afterPane = binding.reader.getPane()
+          if (!afterPane) return
           const afterTab = afterPane.tabs.find((t) => t.id === tab.id)
           if (!afterTab || afterTab.isHibernated) return
           if (result?.success) return
           // suspend 失败（如渲染进程已崩）：保底落快照，宁可丢滚动也不丢页面入口
-          after.webSetTabHibernation(pane.id, tab.id, true, {
+          binding.actions.webSetTabHibernation(tab.id, true, {
             url: afterTab.url || latestTab.url,
             scrollY: afterTab.hibernatedSnapshot?.scrollY
           })
@@ -139,7 +144,7 @@ export function useWebTabLRU(pane: FreeWebPaneState): WebTabLruResult {
         timersRef.current.delete(tabId)
       }
     }
-  }, [liveIds, pane.id, pane.activeTabId, pane.tabs])
+  }, [liveIds, pane.id, pane.activeTabId, pane.tabs, binding])
 
   // 面板卸载/关闭时清理全部待决定时器
   useEffect(() => {

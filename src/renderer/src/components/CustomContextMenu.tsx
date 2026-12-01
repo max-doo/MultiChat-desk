@@ -352,7 +352,9 @@ export default function CustomContextMenu(): JSX.Element | null {
           icon: 'chat',
           color: 'text-blue-500',
           action: () => {
-            requestAskWebview({ text: selectionText, target: agentInstance === 'ai' ? 'ai2' : 'ai' })
+            // 目标解析收敛为路由：有 AI 槽位投首个，没有则旁开/创建（旁开不顶掉原则）。
+            const targetSlot = useWorkbenchStore.getState().focusSlotType('ai')
+            requestAskWebview({ text: selectionText, target: targetSlot })
           }
         })
         items.push({ type: 'separator' })
@@ -462,8 +464,7 @@ export default function CustomContextMenu(): JSX.Element | null {
             action: () => {
               const mimeMatch = imgEl.src.match(/^data:([^;]+);/i)
               const hostInstance = imgEl.closest('[data-agent-instance]') as HTMLElement | null
-              const instanceKey: AgentInstanceKey =
-                hostInstance?.dataset.agentInstance === 'ai2' ? 'ai2' : 'ai'
+              const instanceKey: AgentInstanceKey = hostInstance?.dataset.agentInstance || 'ai'
               getAgentSessionStore(instanceKey).getState().addImageAttachment({
                 dataUrl: imgEl.src,
                 mimeType: mimeMatch?.[1] || 'image/png',

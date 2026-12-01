@@ -140,9 +140,22 @@ function CustomDropdown<T = string>({
       const top = direction === 'up'
         ? anchorRect.top - margin - menuRect.height
         : anchorRect.bottom + margin
-      const left = dropdownWidth.includes('right-0')
+      const rawLeft = dropdownWidth.includes('right-0')
         ? anchorRect.right - menuRect.width
         : anchorRect.left
+      // 视口钳制：锚点贴右缘的触发器（侧边栏槽位 chrome 等）默认左对齐会把
+      // 菜单右半推出视口、右列按钮不可点（真机验收 D2 实证溢出 176px）；
+      // 溢出时优先翻转右对齐锚点右缘（菜单保持贴锚），仍溢出才硬钳进视口，
+      // 8px 出血边距与 KbBrowserSlotContent 缩放弹层一致。
+      const gutter = 8
+      const maxLeft = Math.max(gutter, window.innerWidth - menuRect.width - gutter)
+      const overflowRight = rawLeft + menuRect.width > window.innerWidth - gutter
+      const flippedLeft = anchorRect.right - menuRect.width
+      const preferred =
+        overflowRight && !dropdownWidth.includes('right-0') && flippedLeft >= gutter
+          ? flippedLeft
+          : rawLeft
+      const left = Math.min(Math.max(gutter, preferred), maxLeft)
       menu.style.top = `${Math.round(top)}px`
       menu.style.left = `${Math.round(left)}px`
       setMenuPositioned(true)
