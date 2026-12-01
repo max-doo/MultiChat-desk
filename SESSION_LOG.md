@@ -2,6 +2,15 @@
 
 ## 2026-12-01
 
+### 21:03 | Codex
+
+- done: 合并 main 到 codex/subagent-workers：main 侧 4105c8f7 竟是分叉前的早期 subagent 内核截影（无返修标记、无 UI 接线），与用户提示的'过程文件清理'重写混杂；内核六件取我方完整返修版、AgentSessionService 四处冲突均为并集型（memorySystemPrompt+workerDelegationGuidancePrompt 共存、import 并集）、SESSION_LOG 按时间排序拼接 47 条、plan 文档取修订版；合并后 buildCompressionExtensions 新签名适配 + 端到端派发冒烟复验通过
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `SESSION_LOG.md`
+  - `docs/agent/agent-subagent-dev-plan.md`
+- lesson: git merge-file 冲突模拟必须按仓库归一规则提取内容（hash-object -w 入 blob 再 cat-file），working copy 直接对比会被 CRLF/LF 差异污染成全文件冲突；history rewrite 后合并前先用 git merge-base 验证共同祖先是否保留，并用返修标记 grep 判断平行实现的代际新旧
+
 ### 14:26 | Codex
 
 - done: 表格划词链路改造：删除底部已选气泡工具条，xlsx 编辑模式单元格右键菜单接入 AI 动作（向 AI 提问/解释/润色/要点），选区发送 AI 走既有 buildSelectionMarkdown 捕获链自动转 Markdown 表格并捕获文件首行表头

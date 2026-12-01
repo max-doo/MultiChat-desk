@@ -524,7 +524,7 @@ export class AgentSessionService {
       agentDir: this.agentDir,
       appendSystemPrompt: workerSystemEntries,
       extraSkillDirs: this.resolveSkillDirs(),
-      extensionFactories: this.buildCompressionExtensions(workerSessionId)
+      extensionFactories: this.buildCompressionExtensions(workerSessionId, cwd)
     })
     await resourceLoader.reload()
 
