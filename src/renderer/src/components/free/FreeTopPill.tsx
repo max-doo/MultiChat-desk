@@ -217,7 +217,9 @@ function FreeTopPillInner(): JSX.Element | null {
         }}
         onMouseLeave={scheduleHoverClose}
         onClick={handleThumbClick}
-        className="h-6 px-2 rounded-full flex items-center justify-center hover:bg-white/80 transition-colors"
+        className={`h-6 px-2 rounded-full flex items-center justify-center transition-all duration-150 active:scale-95 ${
+          popover === 'manager' ? 'bg-white/90' : 'hover:bg-white/80'
+        }`}
       >
         <div className="relative w-[26px] h-4">
           {thumbRects.map((rect) => (
@@ -253,11 +255,19 @@ function FreeTopPillInner(): JSX.Element | null {
           setCreatingLayout(false)
           setPopover('presets')
         }}
-        className="h-6 pl-2.5 pr-2 rounded-full flex items-center gap-1.5 text-label font-medium text-gray-700 hover:bg-white/80 transition-colors max-w-[160px]"
+        className={`h-6 pl-2.5 pr-2 rounded-full flex items-center gap-1.5 text-label font-medium transition-all duration-150 active:scale-95 max-w-[160px] ${
+          popover === 'presets' ? 'bg-white/90 text-gray-900' : 'text-gray-700 hover:bg-white/80'
+        }`}
       >
         <span className="truncate">{activePreset?.name || '未命名'}</span>
         {isDirty && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
-        <AppIcon name="expand_more" size={12} className="text-gray-400 shrink-0" />
+        <AppIcon
+          name="expand_more"
+          size={12}
+          className={`shrink-0 transition-transform duration-200 ${
+            popover === 'presets' ? 'rotate-180 text-gray-600' : 'text-gray-400'
+          }`}
+        />
       </button>
 
       <div className="w-px h-3.5 bg-black/10 shrink-0" />
@@ -269,7 +279,9 @@ function FreeTopPillInner(): JSX.Element | null {
         disabled={paneCount >= FREE_MAX_PANES}
         title={paneCount >= FREE_MAX_PANES ? '最多 4 个窗口' : '新增面板'}
         onClick={() => setPopover(popover === 'add' ? null : 'add')}
-        className="w-6 h-6 rounded-full flex items-center justify-center text-gray-500 hover:text-primary hover:bg-white/80 transition-colors disabled:text-gray-300 disabled:cursor-not-allowed"
+        className={`w-6 h-6 rounded-full flex items-center justify-center transition-all duration-150 active:scale-90 disabled:text-gray-300 disabled:cursor-not-allowed ${
+          popover === 'add' ? 'bg-white/90 text-primary' : 'text-gray-500 hover:text-primary hover:bg-white/80'
+        }`}
       >
         <AppIcon name="add" size={14} />
       </button>
@@ -291,7 +303,7 @@ function FreeTopPillInner(): JSX.Element | null {
         createPortal(
           <div
             data-free-popover="presets"
-            className="fixed w-[280px] rounded-2xl liquid-glass-menu p-2 z-popover context-menu-animate text-label"
+            className="fixed w-[280px] rounded-2xl liquid-glass-menu p-2 z-popover context-menu-animate context-menu-origin-top-center text-label"
             style={{
               top: presetRect.bottom + 8,
               left: Math.min(window.innerWidth - 296, Math.max(12, presetRect.left - 40))
@@ -536,7 +548,7 @@ function FreeTopPillInner(): JSX.Element | null {
         createPortal(
           <div
             data-free-popover="add"
-            className="fixed w-44 rounded-2xl liquid-glass-menu p-1.5 z-popover context-menu-animate text-label text-gray-700"
+            className="fixed w-44 rounded-2xl liquid-glass-menu p-1.5 z-popover context-menu-animate context-menu-origin-top-center text-label text-gray-700"
             style={{
               top: addRect.bottom + 8,
               left: Math.min(window.innerWidth - 190, Math.max(12, addRect.left - 64))
