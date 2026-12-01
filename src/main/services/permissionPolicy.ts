@@ -113,6 +113,20 @@ const BUILTIN_TOOL_EFFECTS: Readonly<Record<string, ToolEffect>> = {
   web_search: { kind: 'read', paths: 'none', reversible: true, description: '通过已登录平台联网搜索，无本地副作用。' }
   ,
   image_gen: { kind: 'read', paths: 'none', reversible: true, description: '通过已登录平台调用 AI 生图，产物落盘到会话工作区的 .multichat/image/。' }
+  ,
+  browser_tabs: { kind: 'read', paths: 'none', reversible: true, description: '列出已注册的浏览器面板，无页面副作用。' }
+  ,
+  browser_snapshot: { kind: 'read', paths: 'none', reversible: true, description: '读取浏览器面板页面结构，无写入副作用。' }
+  ,
+  browser_screenshot: { kind: 'read', paths: 'none', reversible: true, description: '对浏览器面板视口截图并落盘应用数据目录。' }
+  ,
+  browser_scroll: { kind: 'read', paths: 'none', reversible: true, description: '滚动浏览器面板页面视口，不修改页面状态。' }
+  ,
+  browser_click: { kind: 'write', paths: 'none', reversible: false, description: '以用户登录态点击页面元素，可能触发提交、发布、支付等不可逆操作。' }
+  ,
+  browser_type: { kind: 'write', paths: 'none', reversible: false, description: '以用户登录态向页面输入文本，内容可能进入表单或消息。' }
+  ,
+  browser_navigate: { kind: 'write', paths: 'none', reversible: true, description: '在浏览器面板打开 URL；GET 型导航可能触发服务端副作用，且是后续写入动作的前提。' }
 }
 
 function effectKinds(effect: ToolEffect): ToolEffectKind[] {
@@ -308,6 +322,9 @@ export type ApprovalReasonCode =
   | 'unknown-tool-readonly'
   | 'unknown-tool-opaque'
   | 'shell-generic'
+  | 'browser-write'
+  | 'browser-write-sensitive'
+  | 'browser-navigate'
 
 /**
  * Map an analyzer rejectReason string to its narration category. Text is

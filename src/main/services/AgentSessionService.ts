@@ -25,6 +25,7 @@ import { excludedShellTools, shellEnvironmentPrompt, shellToolForPlatform, shell
 import { createWebSearchTool } from './webSearchTool'
 import { createWebFetchTool } from './webFetchTool'
 import { createImageGenTool } from './imageGenTool'
+import { createBrowserUseTools } from './browserUse'
 import { ShellTool } from './ShellTool'
 import { CustomGatewayProvider, MAGPIE_PROVIDER, classifyGatewayFetchError } from './customGatewayProvider'
 import {
@@ -2650,6 +2651,7 @@ export class AgentSessionService {
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
       customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(resolvedCwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
     })
 
     this.wireSession(sessionId, session, resolvedCwd, this.resolvePermissionMode(sessionId, options?.ownerId))
@@ -2735,6 +2737,7 @@ export class AgentSessionService {
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
       customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
     })
 
     const entry = this.wireSession(sessionId, session, cwd, this.resolvePermissionMode(sessionId, options?.ownerId))
@@ -3590,6 +3593,7 @@ export class AgentSessionService {
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
       customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
     })
 
     const forkedEntry = this.wireSession(newSessionId, forkedSession, cwd, active.permissionMode)

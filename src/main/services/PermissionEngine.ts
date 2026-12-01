@@ -25,6 +25,32 @@ import {
 import { narrateApproval, type ApprovalNarration } from './approvalNarrator'
 
 /**
+ * Browser-use 权限集成钩子（模块级注册，最小侵入）。
+ * BrowserUseService 实例化时注册 resolve/record：
+ * - resolve：按工具调用参数推导目标域名授权判定（allow/ask/deny + 敏感类目 + 元素语义）；
+ * - record：审批结论回写域名授权记忆（allow→会话放行，always→永久放行，deny→会话拒绝）。
+ * 未注册时 browser_* 工具退化为普通 BUILTIN_TOOL_EFFECTS 行为（write 类逐次询问）。
+ */
+export interface BrowserPermissionVerdict {
+  domain: string
+  sensitiveCategory: string | null
+  verdict: 'allow' | 'ask' | 'deny'
+  reason?: string
+  elementLabel?: string
+}
+
+export interface BrowserPermissionHooks {
+  resolve: (toolName: string, args: Record<string, unknown>) => BrowserPermissionVerdict | null
+  record: (toolName: string, args: Record<string, unknown>, decision: 'allow' | 'always' | 'deny') => void
+}
+
+let browserPermissionHooks: BrowserPermissionHooks | null = null
+
+export function registerBrowserPermissionHooks(hooks: BrowserPermissionHooks): void {
+  browserPermissionHooks = hooks
+}
+
+/**
  * Permission modes as accepted at the boundary. Canonical modes are
  * `auto`/`bypass`; legacy values are still accepted everywhere a mode
  * string flows in and mapped to the closest canonical mode by
@@ -189,6 +215,8 @@ export class PermissionEngine {
     string,
     {
       sessionId: string
+      toolName: string
+      args: Record<string, unknown>
       resolve: (allowed: boolean) => void
       reject: (err: Error) => void
       timer: NodeJS.Timeout
@@ -801,6 +829,50 @@ export class PermissionEngine {
 
     const readOnlyCommand = analyzerVerdict?.readOnly === true
 
+    // Browser-use 域名授权集成：write 类（click/type/navigate）按 eTLD+1 授权记忆放行；
+    // 敏感类目（支付/银行/邮箱/社交发布）强制逐次确认，无视 bypass 与授权记忆；
+    // deny 记忆直接拒绝。硬拒绝（readonly/受保护目标）不被授权记忆覆盖。
+    let browserVerdict: BrowserPermissionVerdict | null = null
+    if (normTool.startsWith('browser_') && browserPermissionHooks) {
+      try {
+        browserVerdict = browserPermissionHooks.resolve(normTool, args)
+      } catch {
+        browserVerdict = null
+      }
+      if (browserVerdict) {
+        if (browserVerdict.verdict === 'deny') {
+          return {
+            allowed: false,
+            reason: browserVerdict.reason || `你已拒绝过对 ${browserVerdict.domain} 的浏览器操作。`,
+            readOnlyCommand
+          }
+        }
+        const isWriteLike =
+          normTool === 'browser_click' || normTool === 'browser_type' || normTool === 'browser_navigate'
+        if (
+          browserVerdict.verdict === 'allow' &&
+          isWriteLike &&
+          !browserVerdict.sensitiveCategory &&
+          result.decision !== 'deny'
+        ) {
+          return { allowed: true, readOnlyCommand }
+        }
+        if (
+          result.decision === 'allow' &&
+          browserVerdict.sensitiveCategory &&
+          isWriteLike &&
+          modeId !== 'readonly'
+        ) {
+          // bypass 下的敏感类目写入强制回到审批（逐次确认不可豁免）。
+          result = {
+            ...result,
+            decision: 'ask',
+            reason: `目标属于${browserVerdict.sensitiveCategory}类敏感站点（${browserVerdict.domain}），每次操作都需要确认。`
+          }
+        }
+      }
+    }
+
     // User allowlist may promote an `ask` (except protected or sensitive targets),
     // never override a hard/readonly `deny`.
     if (
@@ -835,13 +907,32 @@ export class PermissionEngine {
     let narration: ApprovalNarration | undefined
     try {
       const shellTokens = result.command?.normalized ? tokenizeCommand(result.command.normalized) : []
+      const browserReasonCode =
+        browserVerdict &&
+        (normTool === 'browser_click' || normTool === 'browser_type' || normTool === 'browser_navigate')
+          ? normTool === 'browser_navigate'
+            ? ('browser-navigate' as const)
+            : browserVerdict.sensitiveCategory
+              ? ('browser-write-sensitive' as const)
+              : ('browser-write' as const)
+          : undefined
       narration = narrateApproval({
-        reasonCode: result.reasonCode,
+        reasonCode: browserReasonCode ?? result.reasonCode,
         toolName: normTool,
         paths: result.paths,
         executable: result.command?.executable,
         commandArgs: shellTokens.slice(1),
-        cwd
+        cwd,
+        ...(browserVerdict
+          ? {
+              browser: {
+                domain: browserVerdict.domain,
+                sensitiveCategory: browserVerdict.sensitiveCategory,
+                elementLabel: browserVerdict.elementLabel,
+                toolName: normTool
+              }
+            }
+          : {})
       })
     } catch {
       narration = undefined
@@ -895,6 +986,8 @@ export class PermissionEngine {
       this.requestToolNames.set(requestId, toolName.toLowerCase())
       this.pendingApprovals.set(requestId, {
         sessionId,
+        toolName: toolName.toLowerCase(),
+        args,
         resolve: (allowed: boolean) => {
           clearTimeout(timer)
           this.requestToolNames.delete(requestId)
@@ -931,8 +1024,19 @@ export class PermissionEngine {
     this.pendingApprovals.delete(requestId)
     clearTimeout(pending.timer)
 
+    // browser-use 域名授权记忆：审批结论经 hooks 回写（allow→会话放行、
+    // always→永久放行、deny→会话拒绝）；敏感类目在 record 内部不落记忆。
+    // browser 工具不走 allowlist（按路径/命令匹配的模型对 URL 参数无意义）。
+    if (pending.toolName.startsWith('browser_') && browserPermissionHooks) {
+      try {
+        browserPermissionHooks.record(pending.toolName, pending.args, decision)
+      } catch {
+        /* 授权记忆失败不影响本次审批结论 */
+      }
+    }
+
     if (decision === 'always') {
-      if (pattern && pattern.trim()) {
+      if (pattern && pattern.trim() && !pending.toolName.startsWith('browser_')) {
         // Scope the remembered permission to the tool that was approved —
         // a wildcard-tool entry would let one approval on `powershell`
         // silently bless the same target under `bash` or any future tool.

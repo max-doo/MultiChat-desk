@@ -20,6 +20,13 @@ export interface NarrationInput {
   executable?: string
   commandArgs?: readonly string[]
   cwd: string
+  /** browser-use 工具审批上下文：站点 + 元素语义，由 PermissionEngine 从授权 hook 透传。 */
+  browser?: {
+    domain: string
+    sensitiveCategory: string | null
+    elementLabel?: string
+    toolName: string
+  }
 }
 
 const CATEGORY_LABELS: Record<ApprovalReasonCode, string> = {
@@ -47,14 +54,18 @@ const CATEGORY_LABELS: Record<ApprovalReasonCode, string> = {
   'missing-command': '内容不明的操作',
   'unknown-tool-readonly': '附加工具',
   'unknown-tool-opaque': '附加工具',
-  'shell-generic': '运行系统命令'
+  'shell-generic': '运行系统命令',
+  'browser-write': '浏览器操作',
+  'browser-write-sensitive': '敏感网站操作',
+  'browser-navigate': '打开网页'
 }
 
 const NO_ALWAYS_ALLOW = new Set<ApprovalReasonCode>([
   'sensitive-read',
   'sensitive-write',
   'persistence-write',
-  'privilege-escalation'
+  'privilege-escalation',
+  'browser-write-sensitive'
 ])
 
 function fileNameOf(p: PathInspection): string {
@@ -310,6 +321,30 @@ export function narrateApproval(input: NarrationInput): ApprovalNarration {
       headline = `使用附加工具「${input.toolName}」执行操作`
       consequence = '这个工具不是内置功能，系统无法判断它会做什么'
       break
+    case 'browser-write': {
+      const browser = input.browser
+      const action = browser?.toolName === 'browser_type' ? '输入文字' : '点击操作'
+      const element = browser?.elementLabel ? `，目标是${browser.elementLabel}` : ''
+      headline = `在「${browser?.domain ?? '当前网页'}」上${action}${element}`
+      consequence = '操作使用你已登录的账号身份，可能真实发出消息、提交表单或修改数据。允许后本次会话内同站点操作不再询问'
+      if (browser?.elementLabel) facts = [browser.elementLabel]
+      break
+    }
+    case 'browser-write-sensitive': {
+      const browser = input.browser
+      const action = browser?.toolName === 'browser_type' ? '输入文字' : '点击操作'
+      const element = browser?.elementLabel ? `，目标是${browser.elementLabel}` : ''
+      headline = `在${browser?.sensitiveCategory ?? '敏感'}类网站「${browser?.domain ?? ''}」上${action}${element}`
+      consequence = '这类网站的操作直接关联资金或对外发布，每次都需要你确认，无法记住允许'
+      if (browser?.elementLabel) facts = [browser.elementLabel]
+      break
+    }
+    case 'browser-navigate': {
+      const browser = input.browser
+      headline = `在浏览器面板中打开「${browser?.domain ?? '网页'}」`
+      consequence = '打开网页会以其登录态访问该站点，有些链接打开即触发服务端操作。允许后本次会话内同站点操作不再询问'
+      break
+    }
     case 'shell-generic':
     default:
       headline = intent ?? `运行系统命令「${head}」`

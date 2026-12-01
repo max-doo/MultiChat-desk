@@ -36,6 +36,9 @@ export type ApprovalNarrationCategory =
   | 'unknown-tool-readonly'
   | 'unknown-tool-opaque'
   | 'shell-generic'
+  | 'browser-write'
+  | 'browser-write-sensitive'
+  | 'browser-navigate'
 
 /** 白领可读的审批叙事（主进程规则生成，经 IPC 传到渲染层）。 */
 export interface AgentApprovalNarration {
