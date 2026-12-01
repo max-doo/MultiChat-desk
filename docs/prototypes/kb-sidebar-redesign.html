@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>知识库侧边栏 Redesign · 高保真交互原型</title>
+<script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    background: #eef2f9;
+    color: #1f2937;
+    overflow: hidden;
+    user-select: none;
+  }
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.12); border-radius: 9999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,0.22); }
+
+  .glass { background: rgba(255,255,255,0.82); backdrop-filter: blur(14px) saturate(1.4); }
+
+  /* 编辑器正文可被真实选中 */
+  #doc-body, #doc-body * { user-select: text; }
+
+  /* 槽位聚焦脉冲（自动入口路由的可视化） */
+  @keyframes slotFlash {
+    0%   { box-shadow: inset 0 0 0 2px rgba(59,130,246,0); }
+    25%  { box-shadow: inset 0 0 0 2px rgba(59,130,246,0.85); }
+    100% { box-shadow: inset 0 0 0 2px rgba(59,130,246,0); }
+  }
+  .slot-flash { animation: slotFlash 1.5s ease-out 2; }
+
+  /* 划词联动浮泡 */
+  #sel-bubble {
+    position: fixed; z-index: 90; display: none;
+    background: #fff; border: 1px solid #e5e7eb; border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(15,23,42,.14), 0 2px 6px rgba(15,23,42,.06);
+    padding: 4px; gap: 2px; align-items: center;
+  }
+  #sel-bubble button {
+    display: flex; align-items: center; gap: 4px; border: none; cursor: pointer;
+    font-size: 12px; font-weight: 500; color: #374151; padding: 4px 8px;
+    border-radius: 7px; background: transparent; white-space: nowrap;
+  }
+  #sel-bubble button:hover { background: #f3f4f6; }
+
+  /* 浮层菜单（liquid-glass 风格） */
+  .glass-menu {
+    background: rgba(255,255,255,0.94);
+    backdrop-filter: blur(8px) saturate(145%);
+    border: 1px solid rgba(226,232,240,0.9);
+    border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(15,23,42,.16), 0 2px 8px rgba(15,23,42,.07),
+                inset 0 1px 0 rgba(255,255,255,.9);
+  }
+  .menu-row { transition: background .12s; }
+  .menu-row:hover { background: rgba(243,244,246,.85); }
+  .menu-row.disabled { opacity: .42; pointer-events: none; }
+
+  /* 导图节点 */
+  .mm-node {
+    position: absolute; transform: translate(-50%, -50%);
+    font-size: 11px; line-height: 1.35; color: #374151;
+    background: #fff; border: 1px solid #e2e8f0; border-radius: 8px;
+    padding: 4px 8px; white-space: nowrap; box-shadow: 0 1px 3px rgba(15,23,42,.06);
+  }
+  .mm-branch {
+    font-weight: 600; color: #fff; border: none; border-radius: 9px;
+    box-shadow: 0 2px 6px rgba(15,23,42,.12);
+  }
+  .mm-root {
+    font-size: 13px; font-weight: 700; color: #fff; border: none;
+    background: linear-gradient(135deg, #3b82f6, #6366f1);
+    border-radius: 12px; padding: 8px 14px;
+    box-shadow: 0 4px 14px rgba(59,130,246,.35);
+  }
+
+  /* meta（原型说明层，非产品 UI） */
+  #meta-guide {
+    position: fixed; left: 14px; bottom: 14px; z-index: 200; width: 308px;
+    border-radius: 14px; padding: 12px 14px;
+    background: rgba(250,250,255,.94); border: 1.5px dashed #a78bfa;
+    box-shadow: 0 10px 34px rgba(76,29,149,.14);
+    backdrop-filter: blur(10px);
+  }
+  #meta-guide .scenario-btn {
+    display: flex; width: 100%; text-align: left; align-items: center; gap: 7px;
+    border: 1px solid #ede9fe; background: #fff; color: #4c1d95;
+    font-size: 12px; border-radius: 8px; padding: 5px 9px; margin-top: 5px; cursor: pointer;
+  }
+  #meta-guide .scenario-btn:hover { background: #f5f3ff; border-color: #c4b5fd; }
+  #meta-guide .scenario-btn .num {
+    width: 15px; height: 15px; border-radius: 99px; background: #ede9fe; color: #6d28d9;
+    font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  #meta-state {
+    margin-top: 8px; font-family: Consolas, monospace; font-size: 10px; line-height: 1.5;
+    color: #7c3aed; background: #f5f3ff; border-radius: 7px; padding: 5px 8px;
+    white-space: pre-wrap; word-break: break-all;
+  }
+
+  input, textarea { user-select: text; }
+  input:focus, textarea:focus { outline: none; }
+
+  .dragging-cover { position: fixed; inset: 0; z-index: 150; cursor: col-resize; }
+
+  .icon-host { display: inline-block; flex-shrink: 0; }
+  .icon-host svg { display: block; width: 100%; height: 100%; }
+
+  .hbtn {
+    width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
+    border-radius: 7px; color: #9ca3af; transition: all .15s; cursor: pointer; border: none; background: transparent;
+  }
+  .hbtn:hover { color: #4b5563; background: rgba(0,0,0,0.05); }
+  .hbtn.active { color: #2563eb; background: rgba(59,130,246,0.12); }
+
+  .picker-btn {
+    display: flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 8px;
+    font-size: 13px; font-weight: 600; color: #1f2937; cursor: pointer;
+    border: none; background: transparent; transition: background .12s; max-width: 100%;
+  }
+  .picker-btn:hover { background: rgba(0,0,0,0.05); }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════ 应用窗口 ═══════════════ -->
+<div id="app" class="w-screen h-screen flex flex-col overflow-hidden">
+
+  <!-- 标题栏 -->
+  <div id="titlebar" class="glass relative z-[60] flex items-center h-[42px] shrink-0 border-b border-black/[0.06] select-none">
+    <div class="flex items-center pl-4 gap-3">
+      <div class="flex items-center rounded-[9px] bg-black/[0.045] p-[3px] gap-[2px]">
+        <button class="px-2.5 h-[22px] rounded-[7px] text-[12px] text-gray-500 hover:text-gray-700 transition-colors">自由组合</button>
+        <button class="px-2.5 h-[22px] rounded-[7px] text-[12px] font-medium text-[#2563eb] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.12)]">知识库</button>
+        <button class="px-2.5 h-[22px] rounded-[7px] text-[12px] text-gray-500 hover:text-gray-700 transition-colors">任务分配</button>
+        <button class="px-2.5 h-[22px] rounded-[7px] text-[12px] text-gray-500 hover:text-gray-700 transition-colors">辩论</button>
+      </div>
+      <button class="flex items-center gap-1 text-[12px] text-gray-500 hover:text-gray-700 transition-colors">
+        <span data-icon="settings" class="w-3.5 h-3.5 icon-host"></span>设置
+      </button>
+      <button class="flex items-center gap-1 text-[12px] text-gray-500 hover:text-gray-700 transition-colors">
+        <span data-icon="history" class="w-3.5 h-3.5 icon-host"></span>历史
+      </button>
+    </div>
+
+    <!-- 中央：文档标签条 -->
+    <div class="absolute left-1/2 -translate-x-1/2 flex items-center gap-1 max-w-[46%]">
+      <div class="flex items-center gap-1.5 pl-2 pr-1 h-[26px] rounded-lg bg-white border border-black/[0.07] shadow-sm">
+        <span class="w-3 h-3 icon-host text-emerald-600" data-icon="file-text"></span>
+        <span class="text-[12px] text-gray-700 whitespace-nowrap">表格 agent benchmark 调研笔记.md</span>
+        <button class="w-4 h-4 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-black/5">
+          <span class="w-2.5 h-2.5 icon-host" data-icon="x"></span>
+        </button>
+      </div>
+      <div class="flex items-center gap-1.5 pl-2 pr-1 h-[26px] rounded-lg text-gray-500 hover:bg-black/[0.04] transition-colors">
+        <span class="w-3 h-3 icon-host text-rose-500" data-icon="file-text"></span>
+        <span class="text-[12px] whitespace-nowrap">产品设计原则读书笔记.pdf</span>
+        <button class="w-4 h-4 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-black/5">
+          <span class="w-2.5 h-2.5 icon-host" data-icon="x"></span>
+        </button>
+      </div>
+      <button class="w-[22px] h-[26px] flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 hover:bg-black/[0.04]">
+        <span class="w-3 h-3 icon-host" data-icon="plus"></span>
+      </button>
+    </div>
+
+    <!-- 右侧：思维导图独立开关已移除 —— 只剩这一个侧边栏总开关（redesign 核心点 1） -->
+    <div class="ml-auto flex items-center gap-0.5 pr-2">
+      <button id="sidebar-master-btn" title="打开侧边栏" aria-label="打开侧边栏"
+        class="w-7 h-7 flex items-center justify-center rounded-lg transition-all text-gray-500 hover:text-gray-800 hover:bg-black/5">
+        <span class="w-4 h-4 icon-host" data-icon="panel-right-open"></span>
+      </button>
+      <div class="w-px h-4 bg-black/10 mx-1.5"></div>
+      <button class="w-8 h-7 flex items-center justify-center text-gray-400 hover:bg-black/5">
+        <span class="w-3.5 h-3.5 icon-host" data-icon="minus"></span>
+      </button>
+      <button class="w-8 h-7 flex items-center justify-center text-gray-400 hover:bg-black/5">
+        <span class="w-3 h-3 icon-host" data-icon="square"></span>
+      </button>
+      <button class="w-8 h-7 flex items-center justify-center rounded-tr-none text-gray-400 hover:bg-rose-500 hover:text-white">
+        <span class="w-3.5 h-3.5 icon-host" data-icon="x"></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 三栏主体 -->
+  <div id="workspace" class="flex flex-1 min-h-0 relative">
+
+    <!-- 左栏：文件树 -->
+    <div id="filetree" class="w-[230px] shrink-0 flex flex-col glass border-r border-black/[0.05] relative">
+      <div class="flex items-center gap-0.5 px-2.5 pt-2 pb-1.5">
+        <button class="w-6 h-6 flex items-center justify-center rounded-md text-gray-500 hover:bg-black/[0.05] hover:text-gray-700"><span class="w-4 h-4 icon-host" data-icon="search"></span></button>
+        <button class="w-6 h-6 flex items-center justify-center rounded-md text-gray-500 hover:bg-black/[0.05] hover:text-gray-700"><span class="w-4 h-4 icon-host" data-icon="file-plus-2"></span></button>
+        <button class="w-6 h-6 flex items-center justify-center rounded-md text-gray-500 hover:bg-black/[0.05] hover:text-gray-700"><span class="w-4 h-4 icon-host" data-icon="folder-open"></span></button>
+        <button class="w-6 h-6 flex items-center justify-center rounded-md text-gray-500 hover:bg-black/[0.05] hover:text-gray-700"><span class="w-4 h-4 icon-host" data-icon="arrow-up"></span></button>
+        <button class="w-6 h-6 flex items-center justify-center rounded-md text-gray-500 hover:bg-black/[0.05] hover:text-gray-700"><span class="w-4 h-4 icon-host" data-icon="x"></span></button>
+        <button class="w-6 h-6 flex items-center justify-center rounded-md text-gray-500 hover:bg-black/[0.05] hover:text-gray-700"><span class="w-4 h-4 icon-host" data-icon="refresh-ccw"></span></button>
+      </div>
+      <div class="flex-1 overflow-y-auto px-1.5 pb-2" id="tree-list"></div>
+      <div class="border-t border-black/[0.06] px-3 py-2 flex items-center justify-between" data-filetree-footer>
+        <button class="flex items-center gap-1.5 text-[12px] text-gray-600 hover:text-gray-800">
+          <span class="w-3.5 h-3.5 icon-host text-amber-500" data-icon="folder-open"></span>
+          DMX-Vault
+          <span class="w-3 h-3 icon-host text-gray-400" data-icon="chevron-down"></span>
+        </button>
+        <div class="flex items-center gap-2 text-gray-400">
+          <span class="flex items-center gap-1 text-[11px]"><span class="w-3 h-3 icon-host" data-icon="git-branch"></span>master</span>
+          <span class="w-3.5 h-3.5 icon-host" data-icon="sliders-horizontal"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中栏：文档编辑器 -->
+    <div id="editor-col" class="flex-1 min-w-[380px] flex flex-col bg-white border-t border-l border-black/[0.05] rounded-tl-xl relative overflow-hidden">
+      <div class="flex-1 overflow-y-auto" id="editor-scroll">
+        <div class="max-w-[660px] mx-auto px-8 pt-10 pb-32" id="doc-body" contenteditable="true" spellcheck="false">
+          <h1 class="text-[26px] leading-[1.35] font-bold text-gray-900 mb-1 outline-none">表格 Agent Benchmark 调研笔记</h1>
+          <p class="text-[11px] text-gray-400 mb-6">2026-11-30 · AI产品评测</p>
+          <p class="text-[15px] leading-[1.85] text-gray-800 mb-4">截至 2026 年底，主流表格 Benchmark 不再只考单表问答。电子表格类基准直接检验最终生成的 .xlsx 或在线 Google Sheets 工作簿状态，并引入 VLM 与智能体裁判验证图表和动态公式；TableQA 类基准则从字面匹配转向结构化抽取与语义裁判。</p>
+          <h2 class="text-[19px] font-bold text-gray-900 mt-7 mb-3">评测对象与判定方式分化为两大阵营</h2>
+          <p class="text-[15px] leading-[1.85] text-gray-800 mb-4" id="demo-para">评估大模型处理表格的能力，核心分歧在于"评什么产出物"与"用什么方式打分"。过去两年间，学术界与工业界逐步形成了两条截然不同的评测路线：一条面向真实电子表格操作与端到端建模工作流，另一条面向结构化表格问答与数据分析推理。</p>
+          <h3 class="text-[16px] font-bold text-gray-900 mt-6 mb-2">电子表格操作阵营</h3>
+          <p class="text-[15px] leading-[1.85] text-gray-800 mb-4">以 SpreadsheetBench、SheetBench-50 为代表。它们允许模型自由选择 Python、Excel 公式或软件 API，最终评价对象是落地后的 .xlsx 文件或浏览器 Google Sheets 状态。评分方式正从确定性单元格 Exact Match，演进为结合执行结果与格式规范的混合判定。</p>
+          <h3 class="text-[16px] font-bold text-gray-900 mt-6 mb-2">表格问答阵营</h3>
+          <p class="text-[15px] leading-[1.85] text-gray-800 mb-4">以 TableBench、TableEval、MMTU 和 DataBench 为代表。表格通常以 Markdown、HTML 或 CSV 序列化输入，评价对象是提取后的文本、数值、结构化字段或绘图代码执行结果。面对自由文本回答，传统 ROUGE-L 与 F1 正被 SEAT 等结构化 LLM-as-a-Judge 框架取代。</p>
+          <h2 class="text-[19px] font-bold text-gray-900 mt-7 mb-3">对产品的启示</h2>
+          <p class="text-[15px] leading-[1.85] text-gray-800 mb-4">端到端阵营的 34.89% 最高闭源模型准确率说明：表格远未饱和，工作簿级的真实任务才是下一个差异化战场。对知识库产品而言，把 AI 产出直接落进用户文档的能力，会比"答得对"更接近用户真正的工作流。</p>
+        </div>
+      </div>
+      <div class="h-6 shrink-0 border-t border-black/[0.05] flex items-center justify-between px-3 text-[10px] text-gray-400 bg-white/60">
+        <span>body &gt; article &gt; p.deck</span>
+        <span class="flex items-center gap-3"><span>Markdown · 1,248 字</span><span>Ctrl+S 保存</span></span>
+      </div>
+    </div>
+
+    <!-- 外层 splitter -->
+    <div id="outer-splitter" class="group relative w-[10px] -mr-[5px] h-full cursor-col-resize z-30 select-none shrink-0 hidden" title="拖拽调整侧边栏宽度">
+      <div class="absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-blue-500/40"></div>
+    </div>
+
+    <!-- ═══ 右栏：侧边栏容器（redesign 主体） ═══ -->
+    <div id="sidebar" class="h-full shrink-0 overflow-hidden rounded-tl-xl bg-white border-t border-black/[0.05] hidden" style="width: 420px;">
+      <div id="slots-row" class="flex h-full w-full"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 划词联动浮泡 -->
+<div id="sel-bubble">
+  <button id="sel-ask-ai"><span class="w-3.5 h-3.5 icon-host text-blue-500" data-icon="sparkles"></span>问 AI</button>
+  <button id="sel-gen-mindmap"><span class="w-3.5 h-3.5 icon-host text-teal-600" data-icon="diagram_flow_horizontal"></span>生成思维导图</button>
+</div>
+
+<script>
+// lucide 图标图形（自 lucide-react ISC 提取，内联进原型保持自包含）
+const ICONS = {
+  "sparkles": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/><path d=\"M20 2v4\"/><path d=\"M22 4h-4\"/><circle cx=\"4\" cy=\"20\" r=\"2\"/>",
+  "bot": "<path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/>",
+  "globe": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>",
+  "panel-right-close": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M15 3v18\"/><path d=\"m8 9 3 3-3 3\"/>",
+  "panel-right-open": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M15 3v18\"/><path d=\"m10 15-3-3 3-3\"/>",
+  "columns-2": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M12 3v18\"/>",
+  "x": "<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>",
+  "check": "<path d=\"M20 6 9 17l-5-5\"/>",
+  "plus": "<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>",
+  "rotate-ccw": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/>",
+  "arrow-up": "<path d=\"m5 12 7-7 7 7\"/><path d=\"M12 19V5\"/>",
+  "paperclip": "<path d=\"m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551\"/>",
+  "send": "<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"/><path d=\"m21.854 2.147-10.94 10.939\"/>",
+  "square-pen": "<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\"/><path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\"/>",
+  "undo-2": "<path d=\"M9 14 4 9l5-5\"/><path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11\"/>",
+  "redo-2": "<path d=\"m15 14 5-5-5-5\"/><path d=\"M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13\"/>",
+  "search": "<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>",
+  "file-plus-2": "<path d=\"M11.35 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v5.35\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M14 19h6\"/><path d=\"M17 16v6\"/>",
+  "folder-open": "<path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/>",
+  "refresh-ccw": "<path d=\"M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16\"/><path d=\"M16 16h5v5\"/>",
+  "arrow-left": "<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>",
+  "arrow-right": "<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>",
+  "lock": "<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>",
+  "chevron-down": "<path d=\"m6 9 6 6 6-6\"/>",
+  "chevron-right": "<path d=\"m9 18 6-6-6-6\"/>",
+  "copy": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>",
+  "save": "<path d=\"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\"/><path d=\"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7\"/><path d=\"M7 3v4a1 1 0 0 0 1 1h7\"/>",
+  "file-text": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>",
+  "folder": "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\"/>",
+  "loader-circle": "<path d=\"M21 12a9 9 0 1 1-6.219-8.56\"/>",
+  "history": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>",
+  "settings": "<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
+  "home": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>",
+  "star": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/>",
+  "more-horizontal": "<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>",
+  "network": "<rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"2\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"9\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\"/><path d=\"M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3\"/><path d=\"M12 12V8\"/>",
+  "zoom-in": "<circle cx=\"11\" cy=\"11\" r=\"8\"/><line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\"/><line x1=\"11\" x2=\"11\" y1=\"8\" y2=\"14\"/><line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\"/>",
+  "zoom-out": "<circle cx=\"11\" cy=\"11\" r=\"8\"/><line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\"/><line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\"/>",
+  "message-square-plus": "<path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\"/><path d=\"M12 8v6\"/><path d=\"M9 11h6\"/>",
+  "sliders-horizontal": "<path d=\"M10 5H3\"/><path d=\"M12 19H3\"/><path d=\"M14 3v4\"/><path d=\"M16 17v4\"/><path d=\"M21 12h-9\"/><path d=\"M21 19h-5\"/><path d=\"M21 5h-7\"/><path d=\"M8 10v4\"/><path d=\"M8 12H3\"/>",
+  "image": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/>",
+  "lightbulb": "<path d=\"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5\"/><path d=\"M9 18h6\"/><path d=\"M10 22h4\"/>",
+  "external-link": "<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>",
+  "corner-down-left": "<path d=\"M20 4v7a4 4 0 0 1-4 4H4\"/><path d=\"m9 10-5 5 5 5\"/>",
+  "panel-left": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/>",
+  "terminal": "<path d=\"M12 19h8\"/><path d=\"m4 17 6-6-6-6\"/>",
+  "maximize": "<path d=\"M8 3H5a2 2 0 0 0-2 2v3\"/><path d=\"M21 8V5a2 2 0 0 0-2-2h-3\"/><path d=\"M3 16v3a2 2 0 0 0 2 2h3\"/><path d=\"M16 21h3a2 2 0 0 0 2-2v-3\"/>",
+  "minimize": "<path d=\"M8 3v3a2 2 0 0 1-2 2H3\"/><path d=\"M21 8h-3a2 2 0 0 1-2-2V3\"/><path d=\"M3 16h3a2 2 0 0 1 2 2v3\"/><path d=\"M16 21v-3a2 2 0 0 1 2-2h3\"/>",
+  "menu": "<path d=\"M4 5h16\"/><path d=\"M4 12h16\"/><path d=\"M4 19h16\"/>",
+  "diagram_flow_horizontal": "<path d=\"M8 12h.5a3.5 3.5 0 013.5 3.5 3.5 3.5 0 003.5 3.5h.5\"/><path d=\"M8.5 12A3.5 3.5 0 0012 8.5 3.5 3.5 0 0115.5 5h.5\"/><rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"16\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"2\" y=\"9\" width=\"6\" height=\"6\" rx=\"1\"/>",
+  "file_plus": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M9 15h6\"/><path d=\"M12 18v-6\"/>",
+  "brain": "<path d=\"M12 18V5\"/><path d=\"M15 13a4.17 4.17 0 01-3-4 4.17 4.17 0 01-3 4\"/><path d=\"M17.707 6.294A3 3 0 1012 5a3 3 0 10-5.707 1.294\"/><path d=\"M17.996 5.125a4 4 0 012.526 5.77\"/><path d=\"M18 18a4 4 0 002-7.465\"/><path d=\"M19.967 17.482a4 4 0 11-7.967.517 4 4 0 11-7.967-.517\"/><path d=\"M6 18a4 4 0 01-2-7.465\"/><path d=\"M6.004 5.125a4 4 0 00-2.526 5.77\"/>",
+  "git_branch": "<path d=\"M15 6a9 9 0 0 0-9 9V3\"/><circle cx=\"18\" cy=\"6\" r=\"3\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/>",
+  "layout_template": "<rect width=\"18\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"9\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/><rect width=\"5\" height=\"7\" x=\"16\" y=\"14\" rx=\"1\"/>",
+  "waypoints": "<path d=\"m10.586 5.414-5.172 5.172\"/><path d=\"m18.586 13.414-5.172 5.172\"/><path d=\"M6 12h12\"/><circle cx=\"12\" cy=\"20\" r=\"2\"/><circle cx=\"12\" cy=\"4\" r=\"2\"/><circle cx=\"20\" cy=\"12\" r=\"2\"/><circle cx=\"4\" cy=\"12\" r=\"2\"/>",
+  "copy_plus": "<line x1=\"15\" x2=\"15\" y1=\"12\" y2=\"18\"/><line x1=\"12\" x2=\"18\" y1=\"15\" y2=\"15\"/><rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>",
+  "circle_check": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16 9-5.5 5.5L8 12\"/>",
+  "circle_dot": "<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"12\" r=\"10\"/>",
+  "grip": "<circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"19\" cy=\"5\" r=\"1\"/><circle cx=\"5\" cy=\"5\" r=\"1\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"19\" r=\"1\"/><circle cx=\"19\" cy=\"19\" r=\"1\"/><circle cx=\"5\" cy=\"19\" r=\"1\"/>",
+  "book-open": "<path d=\"M12 5v16\"/><path d=\"M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z\"/>"
+};
+
+/* 产品语义名 → lucide 文件名映射（与 AppIcon 的语义映射同构） */
+ICONS['auto_awesome'] = ICONS['sparkles'];
+ICONS['smart_toy'] = ICONS['bot'];
+ICONS['public'] = ICONS['globe'];
+ICONS['view_column_2'] = ICONS['columns-2'];
+ICONS['minus'] = '<path d="M5 12h14"/>';
+
+/* 图标骨架：lucide 图形本体由下方内联数据注入 */
+function svgWrap(inner, cls) {
+  return '<svg class="' + (cls || 'w-full h-full') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
+}
+function hydrateIcons(root) {
+  (root || document).querySelectorAll('[data-icon]').forEach(function (host) {
+    var key = host.getAttribute('data-icon');
+    if (ICONS[key]) host.innerHTML = svgWrap(ICONS[key]);
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════
+ * redesign 核心模型：槽位（slot）与类型（type）解耦
+ *
+ *   侧边栏（容器，总开关 + 总宽度）
+ *    ├─ 槽位 1 { type, 各类型内容状态保活 }
+ *    └─ 槽位 2 { 同上，可选 }
+ *
+ * 类型切换 = 保活切换：四种类型的 DOM 一次性构建后只切换 display，
+ * 滚动位置、草稿、标签页、导图缩放全部原位保留（演示与自由组合
+ * "更换类型=置换"的本质区别）。
+ * ═══════════════════════════════════════════════════════════════ */
+
+var TYPE_META = {
+  ai:      { label: '网页 AI',  icon: 'auto_awesome',            iconCls: 'bg-blue-50 text-blue-600',     desc: '网页版 AI 平台对话，可切换平台' },
+  agent:   { label: 'Agent',    icon: 'smart_toy',               iconCls: 'bg-indigo-50 text-indigo-600', desc: '本地智能体，读写知识库文件' },
+  browser: { label: '浏览器',   icon: 'public',                  iconCls: 'bg-violet-50 text-violet-600', desc: '通用网页浏览与资料查阅' },
+  mindmap: { label: '思维导图', icon: 'diagram_flow_horizontal', iconCls: 'bg-teal-50 text-teal-600',     desc: '导图编辑，可绑定当前文档' }
+};
+var TYPE_ORDER = ['ai', 'agent', 'browser', 'mindmap'];
+
+var state = {
+  sidebarOpen: true,
+  width: 420,          // 侧边栏总宽度
+  ratio: 0.5,          // 双槽位比例（slot1 占比）
+  slots: [],           // [{ id, type, els }]
+  nextSlotId: 1
+};
+
+/* ── 通用小件 ── */
+function el(html) {
+  var t = document.createElement('template');
+  t.innerHTML = html.trim();
+  return t.content.firstElementChild;
+}
+function iconHtml(name, cls) {
+  return '<span class="icon-host ' + (cls || '') + '">' + svgWrap(ICONS[name]) + '</span>';
+}
+
+/* ── 文件树 mock ── */
+var TREE_ROWS = [
+  { type: 'folder', name: '.obsidian', depth: 0, badge: 'U' },
+  { type: 'folder', name: '产品调研', depth: 0, badge: 'U' },
+  { type: 'folder', name: '产品方法论', depth: 0, open: true },
+  { type: 'folder', name: '归档', depth: 0 },
+  { type: 'folder', name: '视频笔记', depth: 0 },
+  { type: 'folder', name: '思考', depth: 0 },
+  { type: 'folder', name: '提示词与技能', depth: 0 },
+  { type: 'folder', name: '项目与复盘', depth: 0 },
+  { type: 'folder', name: 'AI Coding', depth: 0 },
+  { type: 'folder', name: 'AI产品评测', depth: 0, open: true },
+  { type: 'folder', name: 'conversations', depth: 1 },
+  { type: 'file',  name: '表格 agent benchmark 调研笔记.md', depth: 1, active: true, ext: 'md' },
+  { type: 'file',  name: '端到端表格任务评测综述.html', depth: 1, ext: 'html' },
+  { type: 'file',  name: '社媒需求调研_SOP.md', depth: 1, ext: 'md' },
+  { type: 'file',  name: '新建 XLSX 工作表.xlsx', depth: 1, ext: 'xlsx' },
+  { type: 'file',  name: 'AI评测Rubric框架.md', depth: 1, ext: 'md' }
+];
+var FILE_ICON_CLS = { md: 'text-blue-500', html: 'text-orange-500', xlsx: 'text-emerald-600', pdf: 'text-rose-500' };
+function renderTree() {
+  var list = document.getElementById('tree-list');
+  list.innerHTML = TREE_ROWS.map(function (r) {
+    var pad = 8 + r.depth * 14;
+    if (r.type === 'folder') {
+      return '<div class="flex items-center gap-1 h-[26px] rounded-md px-1.5 text-[12px] text-gray-600 hover:bg-black/[0.04] cursor-default" style="padding-left:' + pad + 'px">'
+        + '<span class="w-3 h-3 icon-host text-gray-400">' + svgWrap(ICONS[r.open ? 'chevron-down' : 'chevron-right']) + '</span>'
+        + '<span class="truncate flex-1">' + r.name + '</span>'
+        + (r.badge ? '<span class="text-[9px] text-gray-300 font-medium">' + r.badge + '</span>' : '')
+        + '</div>';
+    }
+    var iconCls = FILE_ICON_CLS[r.ext] || 'text-gray-400';
+    var active = r.active ? ' bg-blue-50/80 text-blue-700 font-medium' : ' text-gray-600 hover:bg-black/[0.04]';
+    return '<div class="flex items-center gap-1.5 h-[26px] rounded-md px-1.5 text-[12px] cursor-default' + active + '" style="padding-left:' + pad + 'px">'
+      + '<span class="w-3.5 h-3.5 icon-host ' + iconCls + ' shrink-0">' + svgWrap(ICONS['file-text']) + '</span>'
+      + '<span class="truncate flex-1">' + r.name + '</span></div>';
+  }).join('');
+}
+
+/* ═══════════════════════ 类型内容模板 ═══════════════════════
+ * 每个类型返回 { header, body }：header 嵌入槽位头部"类型专属区"，
+ * body 占满槽位主体。DOM 一次性构建、切类型只切 display —— 保活的实现基础。
+ * ═══════════════════════════════════════════════════════════ */
+
+var PLATFORMS = [
+  { id: 'doubao',   name: '豆包',   color: '#3d6bff', letter: '豆' },
+  { id: 'chatgpt',  name: 'ChatGPT', color: '#10a37f', letter: 'G' },
+  { id: 'deepseek', name: 'DeepSeek', color: '#4d6bfe', letter: 'D' },
+  { id: 'gemini',   name: 'Gemini', color: '#1c7ed6', letter: 'Ge' },
+  { id: 'qwen',     name: '通义千问', color: '#7c3aed', letter: '千' }
+];
+
+/* ── 网页 AI ── */
+function buildTypeAi(slot) {
+  var platform = PLATFORMS[0];
+
+  /* header：平台 picker（不含 Agent —— redesign 把 Agent 提升为独立类型，层级归位） */
+  var header = el('<div class="flex items-center min-w-0 flex-1">'
+    + '<button class="picker-btn min-w-0" data-ai-picker>'
+    +   '<span class="w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold text-white shrink-0" data-ai-logo style="background:' + platform.color + '">' + platform.letter + '</span>'
+    +   '<span class="truncate" data-ai-name>' + platform.name + '</span>'
+    +   '<span class="w-3 h-3 icon-host text-gray-400 shrink-0">' + svgWrap(ICONS['chevron-down']) + '</span>'
+    + '</button></div>');
+  header.querySelector('[data-ai-picker]').addEventListener('click', function (ev) {
+    var rows = PLATFORMS.map(function (p) {
+      return '<button class="menu-row w-full flex items-center gap-2.5 px-3 py-[7px] text-left" data-pid="' + p.id + '">'
+        + '<span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white" style="background:' + p.color + '">' + p.letter + '</span>'
+        + '<span class="text-[13px] text-gray-700 flex-1">' + p.name + '</span>'
+        + (p.id === platform.id ? '<span class="w-3.5 h-3.5 icon-host text-blue-600">' + svgWrap(ICONS['check']) + '</span>' : '')
+        + '</button>';
+    }).join('');
+    openPopover(ev.currentTarget, rows, 200, function (menuEl) {
+      menuEl.querySelectorAll('[data-pid]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          platform = PLATFORMS.find(function (p) { return p.id === btn.getAttribute('data-pid'); });
+          header.querySelector('[data-ai-name]').textContent = platform.name;
+          header.querySelector('[data-ai-logo]').style.background = platform.color;
+          header.querySelector('[data-ai-logo]').textContent = platform.letter;
+          body.querySelector('[data-ai-hello]').textContent = platform.name;
+          body.querySelector('[data-ai-input]').setAttribute('placeholder', '向 ' + platform.name + ' 发送消息…');
+          closePopover();
+        });
+      });
+    });
+  });
+
+  /* body：平台会话 mock */
+  var body = el('<div class="h-full flex flex-col bg-white">'
+    + '<div class="flex-1 overflow-y-auto px-3 py-3" data-ai-chat>'
+    +   '<div class="flex flex-col items-center pt-6 pb-4">'
+    +     '<span class="w-9 h-9 rounded-full flex items-center justify-center text-[15px] font-bold text-white mb-2" style="background:' + platform.color + '">' + platform.letter + '</span>'
+    +     '<div class="text-[14px] font-semibold text-gray-700" data-ai-hello>' + platform.name + '</div>'
+    +     '<div class="text-[11px] text-gray-400 mt-0.5">网页版会话 · 与浏览器登录态共享</div>'
+    +   '</div>'
+    +   '<div class="flex justify-end mb-3"><div class="max-w-[85%] bg-blue-500 text-white text-[13px] leading-relaxed rounded-2xl rounded-br-md px-3 py-2 shadow-sm">帮我把这份表格 benchmark 调研笔记整理成评测维度对比表</div></div>'
+    +   '<div class="flex mb-3"><div class="max-w-[92%] bg-gray-100 text-[13px] leading-relaxed rounded-2xl rounded-bl-md px-3 py-2 text-gray-800">可以。从笔记内容看，建议按 <b>评测对象</b>（端到端工作簿 / 结构化问答）、<b>输入形态</b>、<b>评分方式</b>、<b>代表基准</b>、<b>SOTA 准确率</b> 五个维度对比。其中端到端阵营目前最高准确率仅 34.89%……'
+    +     '<div class="mt-2 rounded-lg border border-black/[0.06] overflow-hidden">'
+    +       '<div class="grid grid-cols-2 text-[11px] bg-white"><div class="px-2 py-1.5 font-semibold border-b border-black/[0.06] bg-gray-50">维度</div><div class="px-2 py-1.5 font-semibold border-b border-black/[0.06] bg-gray-50">操作阵营 vs 问答阵营</div>'
+    +       '<div class="px-2 py-1.5 border-b border-black/[0.04] text-gray-500">产出物</div><div class="px-2 py-1.5 border-b border-black/[0.04]">.xlsx 落地 vs 文本/数值</div>'
+    +       '<div class="px-2 py-1.5 text-gray-500">评分</div><div class="px-2 py-1.5">混合判定 vs LLM-as-a-Judge</div></div>'
+    +     '</div>'
+    +     '<div class="flex items-center gap-1 mt-2">'
+    +       '<button class="flex items-center gap-1 text-[11px] text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-md px-2 py-1 transition-colors">' + iconHtml('square-pen', 'w-3 h-3') + '插入当前文档</button>'
+    +       '<button class="flex items-center gap-1 text-[11px] text-gray-500 bg-gray-100 hover:bg-gray-200 rounded-md px-2 py-1 transition-colors">' + iconHtml('save', 'w-3 h-3') + '存为新笔记</button>'
+    +     '</div>'
+    +   '</div></div>'
+    + '</div>'
+    + '<div class="shrink-0 p-2.5 pt-1">'
+    +   '<div class="rounded-2xl border border-black/[0.08] bg-white shadow-sm px-3 pt-2 pb-1.5">'
+    +     '<textarea data-ai-input rows="2" placeholder="向 ' + platform.name + ' 发送消息…" class="w-full text-[13px] resize-none placeholder:text-gray-400 bg-transparent" style="line-height:1.5"></textarea>'
+    +     '<div class="flex items-center justify-between">'
+    +       '<div class="flex items-center gap-1 text-gray-400">'
+    +         '<button class="hbtn">' + iconHtml('plus', 'w-4 h-4') + '</button>'
+    +         '<button class="hbtn">' + iconHtml('image', 'w-4 h-4') + '</button>'
+    +       '</div>'
+    +       '<button class="w-7 h-7 rounded-full bg-blue-500 hover:bg-blue-600 flex items-center justify-center text-white shadow-sm transition-colors">' + iconHtml('arrow-up', 'w-4 h-4') + '</button>'
+    +     '</div>'
+    +   '</div>'
+    + '</div>'
+  );
+  return { header: header, body: body };
+}
+
+/* ── 浏览器 ── */
+function buildTypeBrowser(slot) {
+  /* header：前进/后退/刷新 + 地址输入 + 新标签 */
+  var header = el('<div class="flex items-center gap-0.5 min-w-0 flex-1">'
+    + '<button class="hbtn shrink-0" title="后退">' + iconHtml('arrow-left', 'w-3.5 h-3.5') + '</button>'
+    + '<button class="hbtn shrink-0" title="前进">' + iconHtml('arrow-right', 'w-3.5 h-3.5') + '</button>'
+    + '<button class="hbtn shrink-0" title="刷新">' + iconHtml('rotate-ccw', 'w-3.5 h-3.5') + '</button>'
+    + '<div class="flex items-center gap-1 flex-1 min-w-0 h-[24px] rounded-lg bg-black/[0.045] px-2 ml-0.5">'
+    +   '<span class="w-3 h-3 icon-host text-gray-400 shrink-0">' + svgWrap(ICONS['lock']) + '</span>'
+    +   '<input data-web-url value="github.com/electron/electron" class="flex-1 min-w-0 bg-transparent text-[11px] text-gray-600" spellcheck="false">'
+    + '</div></div>');
+
+  /* body：标签条 + 网页内容 mock（GitHub 仓库页） */
+  var commits = [
+    ['chore: bump chromium to 134.0', '2 hours ago', false],
+    ['docs/api/webview-tag.md', 'Docs', true],
+    ['shell/browser/web_contents', 'Session fix', true],
+    ['README.md', 'Release notes', true],
+    ['fix: crash on tray click under Wayland', '5 hours ago', false],
+    ['build: upgrade node-gyp for VS 2026', 'yesterday', false],
+    ['spec: migrate off deprecated remote module', 'yesterday', false]
+  ];
+  var body = el('<div class="h-full flex flex-col bg-white">'
+    + '<div class="flex items-center h-[30px] shrink-0 px-1.5 gap-0.5 border-b border-black/[0.05] bg-black/[0.015]">'
+    +   '<div class="flex items-center gap-1.5 h-[24px] pl-1.5 pr-1 rounded-t-md bg-white border border-b-0 border-black/[0.08] max-w-[130px] shadow-sm">'
+    +     '<span class="w-3 h-3 rounded-sm bg-gray-800 flex items-center justify-center text-[7px] font-bold text-white shrink-0">GH</span>'
+    +     '<span class="text-[10.5px] text-gray-600 truncate">electron/electron · …</span>'
+    +     '<button class="w-3.5 h-3.5 flex items-center justify-center rounded text-gray-300 hover:text-gray-500 hover:bg-black/5 shrink-0">' + iconHtml('x', 'w-2.5 h-2.5') + '</button>'
+    +   '</div>'
+    +   '<button class="w-5 h-5 flex items-center justify-center rounded text-gray-400 hover:bg-black/5 hover:text-gray-600">' + iconHtml('plus', 'w-3 h-3') + '</button>'
+    + '</div>'
+    + '<div class="flex-1 overflow-y-auto" data-web-content>'
+    +   '<div class="px-3.5 pt-3 pb-2 flex items-start justify-between">'
+    +     '<div>'
+    +       '<div class="flex items-center gap-1.5"><span class="w-4.5 h-4.5 icon-host w-[18px] h-[18px] text-gray-700">' + svgWrap(ICONS['copy']) + '</span><span class="text-[14px] font-semibold text-blue-600">electron / electron</span></div>'
+    +       '<div class="text-[11px] text-gray-500 mt-0.5">Build cross-platform desktop apps with JavaScript, HTML, and CSS</div>'
+    +     '</div>'
+    +     '<span class="text-[11px] text-gray-500 flex items-center gap-0.5 shrink-0">' + iconHtml('star', 'w-3 h-3') + '116k</span>'
+    +   '</div>'
+    +   '<div class="mx-3 rounded-lg border border-black/[0.07] overflow-hidden">'
+    +     commits.map(function (c) {
+    return '<div class="flex items-center justify-between px-2.5 py-[7px] text-[11.5px] border-b border-black/[0.04] last:border-0 hover:bg-blue-50/40">'
+    +         '<span class="' + (c[2] ? 'text-blue-600' : 'text-gray-700') + ' truncate">' + c[0] + '</span>'
+    +         '<span class="text-[10px] text-gray-400 shrink-0 ml-2">' + c[1] + '</span>'
+    +       '</div>';
+    }).join('')
+    +   '</div>'
+    +   '<div class="px-3.5 py-3">'
+    +     '<div class="text-[12px] font-semibold text-gray-700 mb-1.5 flex items-center gap-1.5"><span class="w-3.5 h-3.5 icon-host text-gray-400">' + svgWrap(ICONS['book-open']) + '</span>README</div>'
+    +     '<p class="text-[11px] leading-relaxed text-gray-500">Electron lets you write cross-platform desktop applications using JavaScript, HTML and CSS. It is based on Node.js and Chromium and is used by the Atom editor and many other apps.</p>'
+    +   '</div>'
+    + '</div>'
+  );
+  return { header: header, body: body };
+}
+
+/* ── 思维导图 ── */
+function mindmapMarkup(topic) {
+  /* 固定 760×560 虚拟舞台：HTML 节点与 SVG 边共用同一坐标系，
+     外层按槽位宽度用 CSS transform 整体缩放（窄槽位不错位的关键）。 */
+  var cx = 380, cy = 250;
+  var branches = [
+    { label: '操作阵营', color: '#3b82f6', bx: 220, by: 140, items: [['落地 .xlsx 状态', 92, 82], ['混合评分判定', 92, 140], ['SOTA 仅 34.89%', 92, 198]] },
+    { label: '问答阵营', color: '#8b5cf6', bx: 220, by: 360, items: [['结构化文本提取', 92, 336], ['LLM-as-a-Judge', 92, 394]] },
+    { label: '产品启示', color: '#0d9488', bx: 540, by: 140, items: [['产出落进用户文档', 668, 96], ['工作簿级任务未饱和', 668, 154]] },
+    { label: '代表基准', color: '#f59e0b', bx: 540, by: 360, items: [['SpreadsheetBench', 668, 330], ['TableBench / MMTU', 668, 388]] }
+  ];
+  var edges = '';
+  var nodes = '<div class="mm-node mm-root" style="left:' + cx + 'px;top:' + cy + 'px">' + topic + '</div>';
+  branches.forEach(function (b) {
+    var rootEdgeX = cx + (b.bx > cx ? 62 : -62);
+    edges += '<path d="M ' + rootEdgeX + ' ' + cy + ' C ' + (rootEdgeX + (b.bx - rootEdgeX) * 0.55) + ' ' + cy + ', ' + (b.bx - (b.bx - rootEdgeX) * 0.3) + ' ' + b.by + ', ' + b.bx + ' ' + b.by + '" fill="none" stroke="' + b.color + '" stroke-width="2" opacity="0.55"/>';
+    nodes += '<div class="mm-node mm-branch" style="left:' + b.bx + 'px;top:' + b.by + 'px;background:' + b.color + '">' + b.label + '</div>';
+    b.items.forEach(function (it) {
+      var ix = it[1], iy = it[2];
+      var edgeX = b.bx + (ix > b.bx ? 40 : -40);
+      edges += '<path d="M ' + edgeX + ' ' + b.by + ' Q ' + ((edgeX + ix) / 2) + ' ' + b.by + ', ' + ix + ' ' + iy + '" fill="none" stroke="' + b.color + '" stroke-width="1.2" opacity="0.35"/>';
+      nodes += '<div class="mm-node" style="left:' + ix + 'px;top:' + iy + 'px">' + it[0] + '</div>';
+    });
+  });
+  return '<svg width="760" height="560" class="absolute left-0 top-0" viewBox="0 0 760 560"><g>' + edges + '</g></svg>' + nodes;
+}
+
+/* 舞台缩放：虚拟 760×560 画布按容器尺寸整体缩放居中 */
+function layoutMindmapStage(canvas) {
+  var stage = canvas.querySelector('[data-mm-stage]');
+  if (!stage) return;
+  var w = canvas.clientWidth, h = canvas.clientHeight;
+  var scale = Math.min(w / 760, h / 560) * 0.96;
+  stage.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
+}
+function mountMindmap(canvas, topic) {
+  canvas.innerHTML = '<div data-mm-stage style="position:absolute;width:760px;height:560px;left:50%;top:50%;transform-origin:center;">' + mindmapMarkup(topic) + '</div>';
+  layoutMindmapStage(canvas);
+}
+
+function buildTypeMindmap(slot) {
+  /* header：导图标题 + 库开关 */
+  var header = el('<div class="flex items-center gap-1.5 min-w-0 flex-1">'
+    + '<input data-mm-title value="表格 benchmark 调研" spellcheck="false" class="min-w-0 flex-1 text-[13px] font-semibold text-gray-800 bg-transparent border-b border-transparent hover:border-black/10 focus:border-blue-400 transition-colors px-0.5">'
+    + '<button class="hbtn shrink-0" data-mm-lib title="导图库">' + iconHtml('network', 'w-4 h-4') + '</button>'
+  + '</div>');
+
+  var body = el('<div class="h-full flex flex-col bg-white relative">'
+    + '<div class="flex-1 relative overflow-hidden bg-[linear-gradient(to_right,rgba(15,23,42,0.025)_1px,transparent_1px),linear-gradient(to_bottom,rgba(15,23,42,0.025)_1px,transparent_1px)] bg-[size:22px_22px]" data-mm-canvas></div>'
+    + '<div class="absolute right-2 bottom-2 flex flex-col rounded-lg border border-black/[0.07] bg-white/95 shadow-sm overflow-hidden">'
+    +   '<button class="w-6 h-6 flex items-center justify-center text-gray-500 hover:bg-black/5">' + iconHtml('zoom-in', 'w-3.5 h-3.5') + '</button>'
+    +   '<button class="w-6 h-6 flex items-center justify-center text-gray-500 hover:bg-black/5 border-t border-black/[0.05]">' + iconHtml('zoom-out', 'w-3.5 h-3.5') + '</button>'
+    +   '<button class="w-6 h-6 flex items-center justify-center text-gray-500 hover:bg-black/5 border-t border-black/[0.05]">' + iconHtml('maximize', 'w-3.5 h-3.5') + '</button>'
+    + '</div>'
+    + '<div class="absolute left-2 bottom-2 flex items-center gap-1 text-[10px] text-teal-700 bg-teal-50/90 border border-teal-100 rounded-full px-2 py-0.5">'
+    +   iconHtml('check', 'w-2.5 h-2.5') + '已绑定当前文档'
+    + '</div>'
+  );
+  var mmCanvas = body.querySelector('[data-mm-canvas]');
+  mountMindmap(mmCanvas, '表格 Benchmark 评测');
+  new ResizeObserver(function () { layoutMindmapStage(mmCanvas); }).observe(mmCanvas);
+  return { header: header, body: body };
+}
+
+var TYPE_BUILDERS = { ai: buildTypeAi, agent: buildTypeAgent, browser: buildTypeBrowser, mindmap: buildTypeMindmap };
+
+/* ═══════════════════════ 浮层基座 ═══════════════════════
+ * 统一小浮层：fixed 定位 + 外部点击/Esc 关闭，避免 portal 判定坑。
+ * rowsHtml 由调用方生成；afterOpen 用于绑定行内事件。
+ */
+var popoverEl = null;
+var popoverBackdrop = null;
+function closePopover() {
+  if (popoverEl) { popoverEl.remove(); popoverEl = null; }
+  if (popoverBackdrop) { popoverBackdrop.remove(); popoverBackdrop = null; }
+  document.removeEventListener('keydown', popoverKeyHandler, true);
+}
+function popoverKeyHandler(ev) {
+  if (ev.key === 'Escape') { ev.stopPropagation(); closePopover(); }
+}
+function openPopover(anchor, rowsHtml, width, afterOpen) {
+  closePopover();
+  popoverBackdrop = document.createElement('div');
+  popoverBackdrop.className = 'fixed inset-0 z-[80]';
+  popoverBackdrop.addEventListener('pointerdown', closePopover);
+  document.body.appendChild(popoverBackdrop);
+
+  var rect = anchor.getBoundingClientRect();
+  popoverEl = document.createElement('div');
+  popoverEl.className = 'glass-menu fixed z-[85] py-1';
+  popoverEl.style.width = width + 'px';
+  popoverEl.innerHTML = rowsHtml;
+  document.body.appendChild(popoverEl);
+  var mw = popoverEl.offsetWidth, mh = popoverEl.offsetHeight;
+  var left = Math.min(rect.left, window.innerWidth - mw - 10);
+  var top = rect.bottom + 5;
+  if (top + mh > window.innerHeight - 10) top = Math.max(10, rect.top - mh - 5);
+  popoverEl.style.left = left + 'px';
+  popoverEl.style.top = top + 'px';
+  document.addEventListener('keydown', popoverKeyHandler, true);
+  if (afterOpen) afterOpen(popoverEl);
+}
+
+/* ═══════════════════════ 槽位系统 ═══════════════════════ */
+
+function slotsRow() { return document.getElementById('slots-row'); }
+
+function typeInUse(type, exceptSlot) {
+  return state.slots.some(function (s) { return s !== exceptSlot && s.type === type; });
+}
+
+/* 槽位外壳：header（类型图标按钮 + 类型专属区 + 分栏/关闭）+ 四类型内容区 */
+function createSlot(type) {
+  var slot = { id: 'slot' + state.nextSlotId++, type: type, typeEls: {}, frag: {} };
+
+  TYPE_ORDER.forEach(function (t) {
+    var built = TYPE_BUILDERS[t](slot);
+    slot.frag[t] = built;
+  });
+
+  var rootEl = el('<div class="h-full min-w-0 flex flex-col flex-1 bg-white overflow-hidden relative" data-slot-shell>'
+    + '<div class="flex items-center gap-1 h-[42px] shrink-0 pl-1.5 pr-1.5 border-b border-black/[0.06] relative z-20 bg-white" data-slot-header>'
+    +   '<button class="hbtn !w-[26px] !h-[26px] shrink-0 relative" data-type-btn title="切换侧边栏类型">'
+    +     '<span class="w-[18px] h-[18px] rounded-[5px] flex items-center justify-center" data-type-badge></span>'
+    +   '</button>'
+    +   '<div class="flex items-center min-w-0 flex-1" data-frag-header></div>'
+    +   '<div class="flex items-center gap-0.5 shrink-0" data-slot-actions></div>'
+    + '</div>'
+    + '<div class="flex-1 min-h-0 relative" data-slot-body></div>'
+    + '</div>');
+  slot.shell = rootEl;
+
+  /* 分栏 / 关闭按钮 */
+  slot.splitBtn = el('<button class="hbtn" title="再打开一个侧边栏">' + iconHtml('view_column_2', 'w-4 h-4') + '</button>');
+  slot.splitBtn.addEventListener('click', function (ev) { openSplitPicker(ev.currentTarget); });
+  slot.closeBtn = el('<button class="hbtn hover:!text-rose-600 hover:!bg-rose-50" title="关闭该侧边栏">' + iconHtml('x', 'w-4 h-4') + '</button>');
+  slot.closeBtn.addEventListener('click', function () { closeSlot(slot); });
+
+  /* 类型切换菜单 */
+  rootEl.querySelector('[data-type-btn]').addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    openTypeMenu(slot, ev.currentTarget);
+  });
+
+  /* 四类型内容一次性挂载，display 切换（保活） */
+  var bodyHost = rootEl.querySelector('[data-slot-body]');
+  var fragHeaderHost = rootEl.querySelector('[data-frag-header]');
+  TYPE_ORDER.forEach(function (t) {
+    var hWrap = document.createElement('div');
+    hWrap.className = 'flex items-center min-w-0 flex-1';
+    hWrap.style.display = 'none';
+    hWrap.appendChild(slot.frag[t].header);
+    fragHeaderHost.appendChild(hWrap);
+    var bWrap = document.createElement('div');
+    bWrap.className = 'h-full w-full';
+    bWrap.style.display = 'none';
+    bWrap.appendChild(slot.frag[t].body);
+    bodyHost.appendChild(bWrap);
+    slot.typeEls[t] = { headerWrap: hWrap, bodyWrap: bWrap };
+  });
+
+  applySlotType(slot, type);
+  return slot;
+}
+
+/* 类型切换 = 保活切换：只切 display，原内容（滚动/草稿/标签/导图）原位保留 */
+function applySlotType(slot, type) {
+  slot.type = type;
+  TYPE_ORDER.forEach(function (t) {
+    var on = t === type;
+    slot.typeEls[t].headerWrap.style.display = on ? 'flex' : 'none';
+    slot.typeEls[t].bodyWrap.style.display = on ? 'block' : 'none';
+  });
+  var meta = TYPE_META[type];
+  var badge = slot.shell.querySelector('[data-type-badge]');
+  badge.className = 'w-[18px] h-[18px] rounded-[5px] flex items-center justify-center ' + meta.iconCls;
+  badge.innerHTML = '<span class="w-3 h-3 icon-host">' + svgWrap(ICONS[meta.icon]) + '</span>';
+  slot.shell.querySelector('[data-type-btn]').title = meta.label + ' · 点击切换侧边栏类型';
+  updateMetaState();
+}
+
+function openTypeMenu(slot, anchor) {
+  var rows = TYPE_ORDER.map(function (t) {
+    var meta = TYPE_META[t];
+    var isCurrent = slot.type === t;
+    return '<button class="menu-row w-full flex items-center gap-2.5 px-2.5 py-[7px] text-left" data-type-opt="' + t + '">'
+      + '<span class="w-6 h-6 rounded-[7px] flex items-center justify-center shrink-0 ' + meta.iconCls + '">'
+      +   '<span class="w-3.5 h-3.5 icon-host">' + svgWrap(ICONS[meta.icon]) + '</span></span>'
+      + '<span class="flex-1 min-w-0"><span class="block text-[12.5px] font-medium text-gray-700 leading-tight">' + meta.label + '</span>'
+      +   '<span class="block text-[10.5px] text-gray-400 leading-tight mt-0.5">' + meta.desc + '</span></span>'
+      + (isCurrent ? '<span class="w-3.5 h-3.5 icon-host text-blue-600 shrink-0">' + svgWrap(ICONS['check']) + '</span>' : '')
+      + '</button>';
+  }).join('');
+  openPopover(anchor, rows, 224, function (menuEl) {
+    menuEl.querySelectorAll('[data-type-opt]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        applySlotType(slot, btn.getAttribute('data-type-opt'));
+        closePopover();
+      });
+    });
+  });
+}
+
+/* 新增第二个侧边栏：先问类型（2×2 网格 picker），点选即定型创建 */
+function openSplitPicker(anchor) {
+  if (state.slots.length >= 2) return;
+  var cells = TYPE_ORDER.map(function (t) {
+    var meta = TYPE_META[t];
+    return '<button class="menu-row flex flex-col items-center gap-1.5 px-2 py-3 rounded-xl" data-pick="' + t + '">'
+      + '<span class="w-9 h-9 rounded-xl flex items-center justify-center ' + meta.iconCls + '">'
+      +   '<span class="w-[18px] h-[18px] icon-host">' + svgWrap(ICONS[meta.icon]) + '</span></span>'
+      + '<span class="text-[11.5px] font-medium text-gray-700">' + meta.label + '</span>'
+      + '</button>';
+  }).join('');
+  var html = '<div class="px-3 pt-2.5 pb-1 text-[11px] font-medium text-gray-400">第二个侧边栏打开什么？</div>'
+    + '<div class="grid grid-cols-2 gap-0.5 px-2 pb-2">' + cells + '</div>';
+  openPopover(anchor, html, 236, function (menuEl) {
+    menuEl.querySelectorAll('[data-pick]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        addSlot(btn.getAttribute('data-pick'));
+        closePopover();
+      });
+    });
+  });
+}
+
+function addSlot(type) {
+  if (state.slots.length >= 2) return;
+  var slot = createSlot(type);
+  state.slots.push(slot);
+  mountSlots();
+  if (!state.sidebarOpen) toggleSidebar(true);
+  if (state.width < 640) setSidebarWidth(640);
+  flashSlot(slot);
+}
+
+function closeSlot(slot) {
+  var idx = state.slots.indexOf(slot);
+  if (idx === -1) return;
+  if (state.slots.length === 1) {
+    /* 关闭最后一个槽位 = 侧边栏整体收起；槽位配置保留，再开原样恢复 */
+    toggleSidebar(false);
+    return;
+  }
+  slot.shell.remove();
+  state.slots.splice(idx, 1);
+  state.ratio = 0.5;
+  mountSlots();
+}
+
+/* 按 slots 数组重排 DOM 并刷新比例/按钮显隐（不重建设定内容，仅搬移节点） */
+function mountSlots() {
+  var row = slotsRow();
+  /* 移除旧 splitter 节点 */
+  row.querySelectorAll('[data-inner-splitter]').forEach(function (n) { n.remove(); });
+  state.slots.forEach(function (slot, i) {
+    row.appendChild(slot.shell);
+    slot.shell.style.flex = '';
+    slot.shell.style.width = '';
+    slot.shell.classList.toggle('border-l', i > 0);
+    slot.shell.classList.toggle('border-black/[0.06]', i > 0);
+    var actions = slot.shell.querySelector('[data-slot-actions]');
+    actions.innerHTML = '';
+    if (state.slots.length === 1) {
+      actions.appendChild(slot.splitBtn);
+      actions.appendChild(slot.closeBtn);
+    } else {
+      actions.appendChild(slot.closeBtn);
+    }
+  });
+  if (state.slots.length === 2) {
+    var splitter = el('<div data-inner-splitter class="group relative w-[9px] -mx-[4.5px] z-20 h-full cursor-col-resize select-none shrink-0" title="拖拽调整两侧边栏比例">'
+      + '<div class="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[3px] rounded-full transition-colors bg-black/[0.04] group-hover:bg-blue-500/50"></div>'
+      + '<div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[3px] h-7 rounded-full bg-black/[0.12] group-hover:bg-blue-500/70 transition-colors"></div>'
+      + '</div>');
+    splitter.addEventListener('pointerdown', startInnerSplitDrag);
+    state.slots[0].shell.after(splitter);
+    applyRatio();
+  } else {
+    state.slots.forEach(function (slot) {
+      slot.shell.style.flex = '1 1 0%';
+    });
+  }
+  updateMetaState();
+}
+
+function applyRatio() {
+  if (state.slots.length !== 2) return;
+  var MIN = 220;
+  var usable = state.width - 9;
+  var r = Math.min(Math.max(state.ratio, MIN / usable), 1 - MIN / usable);
+  state.slots[0].shell.style.flex = '0 0 ' + Math.round(usable * r) + 'px';
+  state.slots[1].shell.style.flex = '1 1 0%';
+}
+
+function startInnerSplitDrag(ev) {
+  ev.preventDefault();
+  var cover = document.createElement('div');
+  cover.className = 'dragging-cover';
+  document.body.appendChild(cover);
+  var onMove = function (e) {
+    var rect = slotsRow().getBoundingClientRect();
+    state.ratio = (e.clientX - rect.left) / rect.width;
+    applyRatio();
+    updateMetaState();
+  };
+  var onUp = function () {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    cover.remove();
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+}
+
+function flashSlot(slot) {
+  slot.shell.classList.remove('slot-flash');
+  void slot.shell.offsetWidth;
+  slot.shell.classList.add('slot-flash');
+}
+
+/* ═══════════════════════ 侧边栏容器：总开关与宽度 ═══════════════════════ */
+
+function toggleSidebar(force) {
+  var open = typeof force === 'boolean' ? force : !state.sidebarOpen;
+  state.sidebarOpen = open;
+  var sidebar = document.getElementById('sidebar');
+  var splitter = document.getElementById('outer-splitter');
+  var masterBtn = document.getElementById('sidebar-master-btn');
+  sidebar.classList.toggle('hidden', !open);
+  splitter.classList.toggle('hidden', !open);
+  masterBtn.classList.toggle('!text-blue-600', open);
+  masterBtn.classList.toggle('bg-blue-500/10', open);
+  masterBtn.querySelector('.icon-host').innerHTML = svgWrap(ICONS[open ? 'panel-right-close' : 'panel-right-open']);
+  masterBtn.title = open ? '收起侧边栏' : '打开侧边栏';
+  updateMetaState();
+}
+
+function setSidebarWidth(px) {
+  state.width = Math.max(320, Math.min(px, Math.round(window.innerWidth * 0.72)));
+  document.getElementById('sidebar').style.width = state.width + 'px';
+  applyRatio();
+  updateMetaState();
+}
+
+document.getElementById('sidebar-master-btn').addEventListener('click', function () { toggleSidebar(); });
+document.getElementById('outer-splitter').addEventListener('pointerdown', function (ev) {
+  ev.preventDefault();
+  var cover = document.createElement('div');
+  cover.className = 'dragging-cover';
+  document.body.appendChild(cover);
+  var onMove = function (e) { setSidebarWidth(window.innerWidth - e.clientX); };
+  var onUp = function () {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    cover.remove();
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+});
+
+/* ═══════════════════════ 自动入口路由（redesign 核心点 2）═══════════════════════
+ * 业务动作（问 AI / 生成导图 / 发送文件）不再"打开 AI/导图开关"，
+ * 而是"聚焦类型 X"：
+ *   1. 槽位中已有 X → 展开侧边栏并聚焦它
+ *   2. 无 X 且只有单槽 → 在旁边新开第二槽位放 X（不顶掉当前内容！）
+ *   3. 无 X 且侧边栏关闭 → 打开侧边栏，槽位 1 直接以 X 创建
+ *   4. 双槽已满且无 X → 替换槽位 1 的类型（保活，可切回）
+ */
+function focusType(type) {
+  var hit = state.slots.find(function (s) { return s.type === type; });
+  if (hit) {
+    if (!state.sidebarOpen) toggleSidebar(true);
+    flashSlot(hit);
+    return hit;
+  }
+  if (state.slots.length === 0) {
+    addSlot(type);
+    return state.slots[0];
+  }
+  if (!state.sidebarOpen) {
+    toggleSidebar(true);
+    applySlotType(state.slots[0], type);
+    flashSlot(state.slots[0]);
+    return state.slots[0];
+  }
+  if (state.slots.length === 1) {
+    addSlot(type);
+    return state.slots[state.slots.length - 1];
+  }
+  applySlotType(state.slots[0], type);
+  flashSlot(state.slots[0]);
+  return state.slots[0];
+}
+
+/* ═══════════════════════ 划词联动（文档耦合演示） ═══════════════════════ */
+
+var bubble = document.getElementById('sel-bubble');
+var lastSelectionText = '';
+
+function updateBubble() {
+  var sel = window.getSelection();
+  var text = sel ? sel.toString().trim() : '';
+  if (!text || text.length < 4 || !sel.rangeCount) {
+    bubble.style.display = 'none';
+    return;
+  }
+  var range = sel.getRangeAt(0);
+  if (!document.getElementById('doc-body').contains(range.commonAncestorContainer)) {
+    bubble.style.display = 'none';
+    return;
+  }
+  lastSelectionText = text.slice(0, 40);
+  var rect = range.getBoundingClientRect();
+  bubble.style.display = 'flex';
+  var bw = bubble.offsetWidth;
+  bubble.style.left = Math.max(8, Math.min(rect.left + rect.width / 2 - bw / 2, window.innerWidth - bw - 8)) + 'px';
+  bubble.style.top = Math.max(46, rect.top - 44) + 'px';
+}
+document.addEventListener('selectionchange', function () {
+  window.requestAnimationFrame(updateBubble);
+});
+document.getElementById('doc-body').addEventListener('pointerdown', function () {
+  bubble.style.display = 'none';
+});
+
+/* 问 AI：聚焦网页 AI 槽位 */
+document.getElementById('sel-ask-ai').addEventListener('click', function () {
+  bubble.style.display = 'none';
+  focusType('ai');
+});
+
+/* 生成思维导图：聚焦导图槽位，并把导图中心主题替换为选中主题（生成感） */
+document.getElementById('sel-gen-mindmap').addEventListener('click', function () {
+  bubble.style.display = 'none';
+  var topic = lastSelectionText.length > 16 ? '表格评测路线梳理' : '表格评测路线梳理';
+  var slot = focusType('mindmap');
+  var canvas = slot.typeEls.mindmap.bodyWrap.querySelector('[data-mm-canvas]');
+  mountMindmap(canvas, topic);
+  var titleInput = slot.frag.mindmap.header.querySelector('[data-mm-title]');
+  if (titleInput) titleInput.value = topic;
+});
+
+/* ═══════════════════════ meta：场景导引（非产品 UI） ═══════════════════════ */
+
+function updateMetaState() {
+  var host = document.getElementById('meta-state');
+  if (!host) return;
+  var slotsDesc = state.slots.map(function (s) { return TYPE_META[s.type].label; }).join(' + ') || '（空）';
+  host.textContent = '侧边栏: ' + (state.sidebarOpen ? '开' : '关')
+    + ' | 宽度 ' + state.width + 'px'
+    + ' | 槽位: ' + slotsDesc
+    + (state.slots.length === 2 ? ' | 比例 ' + Math.round(state.ratio * 100) + ':' + Math.round((1 - state.ratio) * 100) : '');
+}
+
+function buildMetaGuide() {
+  var host = el('<div id="meta-guide">'
+    + '<div class="flex items-center justify-between">'
+    +   '<span class="text-[11px] font-bold text-violet-700 tracking-wide">原型场景导引（非产品 UI）</span>'
+    +   '<button id="meta-collapse" class="w-4.5 h-4.5 w-[18px] h-[18px] flex items-center justify-center rounded text-violet-400 hover:bg-violet-100">' + iconHtml('x', 'w-3 h-3') + '</button>'
+    + '</div>'
+    + '<button class="scenario-btn" data-scn="1"><span class="num">1</span>顶栏只有一个侧边栏总开关</button>'
+    + '<button class="scenario-btn" data-scn="2"><span class="num">2</span>类型切换保活：草稿与滚动不丢</button>'
+    + '<button class="scenario-btn" data-scn="3"><span class="num">3</span>点分栏按钮，新增第二个侧边栏</button>'
+    + '<button class="scenario-btn" data-scn="4"><span class="num">4</span>选中正文 → 生成导图：旁边新开不顶掉</button>'
+    + '<button class="scenario-btn" data-scn="5"><span class="num">5</span>拖内部 splitter 调双槽比例</button>'
+    + '<button class="scenario-btn" data-scn="6"><span class="num">6</span>全关再开：状态原样恢复</button>'
+    + '<div id="meta-state"></div>'
+    + '<div class="mt-1.5 text-[10px] leading-relaxed text-violet-400">提示：槽位 header 最左侧的彩色图标就是类型切换入口（悬停可见当前类型名）。</div>'
+    + '</div>');
+  document.body.appendChild(host);
+  host.querySelector('#meta-collapse').addEventListener('click', function () { host.remove(); });
+  host.querySelectorAll('[data-scn]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var scn = btn.getAttribute('data-scn');
+      if (scn === '1') toggleSidebar();
+      if (scn === '2') {
+        /* 自动演示：在当前槽位的 AI 输入框写入草稿，然后切走再切回 */
+        var slot = state.slots[0];
+        if (!slot) return;
+        applySlotType(slot, 'ai');
+        var input = slot.typeEls.ai.bodyWrap.querySelector('[data-ai-input]');
+        if (input && !input.value) input.value = '把两大阵营的差异再压缩成三行结论（这段草稿切走再切回应保留）';
+        if (input) input.value = input.value || '把两大阵营的差异再压缩成三行结论（这段草稿切走再切回应保留）';
+        applySlotType(slot, 'mindmap');
+        setTimeout(function () { applySlotType(slot, 'ai'); }, 900);
+      }
+      if (scn === '3') {
+        if (state.slots.length === 1) openSplitPicker(state.slots[0].splitBtn);
+      }
+      if (scn === '4') {
+        /* 程序化选中正文第二段的一部分，真实走 selection → bubble → 生成链路 */
+        var para = document.getElementById('demo-para');
+        var range = document.createRange();
+        var textNode = para.firstChild;
+        range.setStart(textNode, 0);
+        range.setEnd(textNode, Math.min(60, textNode.textContent.length));
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        setTimeout(function () {
+          var btnEl = document.getElementById('sel-gen-mindmap');
+          btnEl.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 600 });
+        }, 350);
+      }
+      if (scn === '5') {
+        if (state.slots.length === 2) {
+          state.ratio = state.ratio > 0.55 ? 0.42 : 0.62;
+          applyRatio();
+          updateMetaState();
+        } else if (state.slots.length === 1) {
+          openSplitPicker(state.slots[0].splitBtn);
+        }
+      }
+      if (scn === '6') {
+        toggleSidebar(false);
+        setTimeout(function () { toggleSidebar(true); }, 900);
+      }
+    });
+  });
+  updateMetaState();
+}
+
+/* ═══════════════════════ 启动 ═══════════════════════ */
+
+hydrateIcons(document);
+renderTree();
+state.slots.push(createSlot('ai'));
+mountSlots();
+toggleSidebar(true);
+buildMetaGuide();
+window.addEventListener('resize', function () { applyRatio(); });
+
+/* ── Agent ── */
+function buildTypeAgent(slot) {
+  /* header：Agent 只有会话名，无平台概念（与网页 AI 的层级差异在 redesign 后被理顺） */
+  var header = el('<div class="flex items-center gap-1.5 min-w-0 flex-1">'
+    + '<button class="picker-btn min-w-0">'
+    +   '<span class="truncate text-[13px]">新会话</span>'
+    +   '<span class="w-3 h-3 icon-host text-gray-400 shrink-0">' + svgWrap(ICONS['chevron-down']) + '</span>'
+    + '</button></div>');
+
+  var body = el('<div class="h-full flex flex-col bg-white relative">'
+    + '<div class="flex-1 overflow-y-auto px-3 py-3 flex flex-col">'
+    +   '<div class="flex-1 flex flex-col items-center justify-center pb-4">'
+    +     '<div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-100 to-blue-50 border border-indigo-100 flex items-center justify-center mb-3 shadow-sm">'
+    +       '<span class="w-7 h-7 icon-host text-indigo-500">' + svgWrap(ICONS['smart_toy']) + '</span>'
+    +     '</div>'
+    +     '<div class="text-[14px] font-semibold text-gray-700">今天想梳理或写点什么？</div>'
+    +     '<div class="mt-1.5 flex items-center gap-1 text-[11px] text-gray-400"><span class="w-3 h-3 icon-host">' + svgWrap(ICONS['folder-open']) + '</span>DMX-Vault</div>'
+    +     '<div class="grid grid-cols-2 gap-2 mt-4 w-full max-w-[280px]">'
+    +       ['方案大纲起草', '润色当前文档', '提炼要点与待办', '知识库脉络梳理'].map(function (t) {
+    return '<button class="flex flex-col items-start gap-1.5 rounded-xl border border-black/[0.06] bg-white px-2.5 py-2 text-left hover:border-indigo-200 hover:bg-indigo-50/40 transition-colors shadow-sm">'
+              + '<span class="w-4 h-4 icon-host text-indigo-400">' + svgWrap(ICONS['square-pen']) + '</span>'
+              + '<span class="text-[12px] text-gray-600">' + t + '</span></button>';
+    }).join('')
+    +     '</div>'
+    +   '</div>'
+    + '</div>'
+    + '<div class="shrink-0 p-2.5 pt-1">'
+    +   '<div class="rounded-2xl border border-black/[0.08] bg-white shadow-sm px-3 pt-2 pb-1.5">'
+    +     '<textarea rows="2" placeholder="和 Agent 一起工作（Enter 发送，@ 引用文件）" class="w-full text-[13px] resize-none placeholder:text-gray-400 bg-transparent" style="line-height:1.5"></textarea>'
+    +     '<div class="flex items-center justify-between">'
+    +       '<div class="flex items-center gap-1 text-gray-400">'
+    +         '<button class="hbtn">' + iconHtml('plus', 'w-4 h-4') + '</button>'
+    +       '</div>'
+    +       '<div class="flex items-center gap-1.5">'
+    +         '<button class="flex items-center gap-0.5 text-[11px] text-gray-500 hover:text-gray-700 px-1">GPT-6 Luna<span class="w-2.5 h-2.5 icon-host">' + svgWrap(ICONS['chevron-down']) + '</span></button>'
+    +         '<button class="w-7 h-7 rounded-full bg-indigo-500 hover:bg-indigo-600 flex items-center justify-center text-white shadow-sm transition-colors">' + iconHtml('arrow-up', 'w-4 h-4') + '</button>'
+    +       '</div>'
+    +     '</div>'
+    +   '</div>'
+    + '</div>'
+  );
+  return { header: header, body: body };
+}
+</script>
+</body>
+</html>
