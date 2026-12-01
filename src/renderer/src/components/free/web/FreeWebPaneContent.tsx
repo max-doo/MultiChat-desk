@@ -78,6 +78,13 @@ function FreeWebPaneContentInner({
   // wcId 映射仅本面板内部使用；事件订阅挂全局监听器，命中本面板的 wcId 才处理。
   const wcIdToTabRef = useRef(new Map<number, string>())
   const handleTabWebviewReady = useCallback((tabId: string, wcId: number): void => {
+    // 同一标签反复休眠/重挂载会产生新 wcId：旧键已随旧 webContents 销毁成为死键，
+    // 登记新键时按 tabId 反向清理，配合下方关闭标签清理保证映射表只进不膨胀
+    for (const [existingWcId, existingTabId] of wcIdToTabRef.current) {
+      if (existingTabId === tabId && existingWcId !== wcId) {
+        wcIdToTabRef.current.delete(existingWcId)
+      }
+    }
     wcIdToTabRef.current.set(wcId, tabId)
   }, [])
 
@@ -158,6 +165,19 @@ function FreeWebPaneContentInner({
       return next
     })
   }, [])
+
+  // favicon 缓存同步修剪：标签关闭后其图标键再无消费者，
+  // 不清理会让该表随开关标签长期累积（favicon URL 含 data: 时单键可达数十 KB）
+  useEffect(() => {
+    const alive = new Set(pane.tabs.map((t) => t.id))
+    setFavicons((prev) => {
+      const staleKeys = Object.keys(prev).filter((key) => !alive.has(key))
+      if (staleKeys.length === 0) return prev
+      const next = { ...prev }
+      for (const key of staleKeys) delete next[key]
+      return next
+    })
+  }, [pane.tabs])
 
   // 复制链接按钮的短暂勾选反馈（视觉语义足够，不上 toast 文案）
   const [copied, setCopied] = useState(false)

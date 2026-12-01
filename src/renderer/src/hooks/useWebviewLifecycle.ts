@@ -132,6 +132,12 @@ export function useWebviewLifecycle({
   const [canGoForward, setCanGoForward] = useState(false)
   // 跟踪已加载的 URL，避免重复 loadURL
   const loadedUrlRef = useRef<string | null>(null)
+  // 用户主动后退/前进的方向标记：用于识别「休眠残留 about:blank 历史条目」并自动跳过。
+  // suspend() 的 loadURL('about:blank') 会在 webview 实例存活（Governor 强休/救援链未卸载）
+  // 的场景下把 about:blank 压入 session history——唤醒后按后退会先落在空白页，
+  // 真实浏览器不存在这种条目。渲染层拿不到 navigationHistory 条目列表（webview tag
+  // 无该 API），只能在 did-navigate 落定后识别并链式再跳一步。
+  const pendingNavSkipRef = useRef<'back' | 'forward' | null>(null)
 
   // ── 加载诊断状态 / refs ──
   // elapsedSeconds：用于在 spinner 下方动态显示 "已等待 Ns..."
@@ -142,6 +148,10 @@ export function useWebviewLifecycle({
   const elapsedIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   // 是否处于首次加载（dom-ready 后置 false；resetToInitial 重新置 true）
   const isFirstLoadRef = useRef<boolean>(true)
+  // 首个真实文档 dom-ready 后置 true 且不回退：此后加载反馈降级为不拦截点击的轻量指示，
+  // 页面内容始终保持可见可交互（浏览器语义：导航期间旧内容不被遮挡）。
+  // 单向锁存、无回调读取需求，普通 state 即可。
+  const [hasShownContent, setHasShownContent] = useState(false)
 
   // 休眠 URL、输入草稿与恢复互斥标记。
   // hibernation 适配器存在时以 store 快照为唯一事实源（挂载即按快照初始化休眠态）；
@@ -288,6 +298,28 @@ export function useWebviewLifecycle({
     }, LOAD_TIMEOUT_MS)
   }
 
+  // 主帧加载的统一入口：点亮加载态并武装计时器。
+  // 必须在代码控制的导航处（loadURL/reload/goBack 等）主动调用——
+  // Electron 明确规定程序化 loadURL() 不发出 did-start-loading，
+  // 若只靠事件，首次加载/休眠唤醒/刷新都不会启动超时保护，elapsedSeconds 永远停在 0。
+  const beginLoad = (): void => {
+    setIsLoading(true)
+    startLoadTimers()
+  }
+
+  // did-start-loading 是帧树级信号（浏览器转圈语义）：页面内任何 iframe
+  // （广告/反爬探测/埋点/登录探针）开始加载都会触发，且在页面加载完成后仍会随时点亮。
+  // 仅在主帧确实在加载时才采纳该事件，子帧噪声一律忽略——
+  // 否则子帧挂起会让 did-stop-loading 永不到来，表现为"页面已好但遮罩不消"，
+  // 30s 后超时兜底还会 stop() 一个健康页面并误报"页面加载超时"。
+  const isMainFrameLoading = (): boolean => {
+    try {
+      return webviewRef.current?.isLoadingMainFrame() === true
+    } catch {
+      return false
+    }
+  }
+
   useEffect(() => {
     const webview = webviewRef.current
     if (!webview || !enabled) return
@@ -322,6 +354,10 @@ export function useWebviewLifecycle({
       setIsLoading(false)
       setIsReady(true)
       setLoadError(null)
+      // 首个真实文档就绪后永久降级加载反馈为轻量指示（about:blank 附着不算内容）。
+      if (currentUrl && currentUrl !== 'about:blank') {
+        setHasShownContent(true)
+      }
       // 不在此处 checkUrlMismatch()：dom-ready 时 SPA 可能仍处于中间重定向 URL，
       // 此刻比较会先误报「URL 与历史不符」、加载完成后再消失，造成覆盖层闪烁。
       // 最终判定交给 handleLoadStop（页面稳定、URL 已落定）。
@@ -338,6 +374,9 @@ export function useWebviewLifecycle({
 
     const handleLoadStart = (): void => {
       // 不在这里清空 setLoadError(null)，防止 did-fail-load 报网络错误后 Chromium 内部尝试跳转错误页时触发 start-loading 导致错误弹窗消失
+      // 子帧 iframe 加载触发的转圈不是用户可感知的"页面导航"，直接忽略；
+      // 竞态残余（子帧转圈覆盖期间主帧开始导航但没再发事件）仅导致轻量指示缺失，无副作用。
+      if (!isMainFrameLoading()) return
       setIsLoading(true)
       startLoadTimers()
     }
@@ -443,6 +482,30 @@ export function useWebviewLifecycle({
       // 中间跳的 URL 与历史 expectedUrl 必然不一致，会触发覆盖层闪烁；
       // 最终 URL 的判定由 handleLoadStop 负责。
       syncNavigatedUrl()
+      // 休眠残留的 about:blank 历史条目自动跳过：仅在用户后退/前进落定到空白页时触发，
+      // 休眠自身的 about:blank 导航被 isHibernatedRef 门禁排除，唤醒 loadURL 导航非空白不受影响。
+      // 链式再跳一步后 did-navigate 再次触发，要么落真页要么继续跳过连续残留。
+      if (!isHibernatedRef.current) {
+        try {
+          if ((webview.getURL() || '') === 'about:blank') {
+            const direction = pendingNavSkipRef.current
+            if (direction === 'back' && webview.canGoBack()) {
+              webview.goBack()
+              return
+            }
+            if (direction === 'forward' && webview.canGoForward()) {
+              webview.goForward()
+              return
+            }
+            // 跳到尽头仍是空白：历史已无可跳真页，停在空白呈现唤醒入口即可
+            pendingNavSkipRef.current = null
+          } else {
+            pendingNavSkipRef.current = null
+          }
+        } catch {
+          pendingNavSkipRef.current = null
+        }
+      }
     }
 
     const handleDidNavigateInPage = (): void => {
@@ -496,7 +559,7 @@ export function useWebviewLifecycle({
       try {
         console.log(`[${name}] loadURL: ${url}`)
         loadedUrlRef.current = url
-        setIsLoading(true)
+        beginLoad()
         setLoadError(null)
         // loadURL 的加载失败通过 Promise 拒绝返回，外层 try 只捕获同步异常。
         // 错误界面由 did-fail-load 统一处理，避免再触发全局 unhandledrejection。
@@ -545,8 +608,7 @@ export function useWebviewLifecycle({
       }
 
       setLoadError(null)
-      setIsLoading(true)
-      setElapsedSeconds(0)
+      beginLoad()
       isFirstLoadRef.current = true // resetToInitial 视为首次加载，复用超时逻辑
       clearNavigationState()
       loadedUrlRef.current = url // 同步 ref，防止 F3 effect 重复导航
@@ -596,7 +658,7 @@ export function useWebviewLifecycle({
     loadURL: (targetUrl: string): void => {
       if (webviewRef.current) {
         loadedUrlRef.current = targetUrl // 同步 ref
-        setIsLoading(true)
+        beginLoad()
         webviewRef.current.loadURL(targetUrl)
       }
     },
@@ -715,7 +777,7 @@ export function useWebviewLifecycle({
       try {
         isHibernatedRef.current = false
         setIsHibernated(false)
-        setIsLoading(true)
+        beginLoad()
         setIsReady(false)
         // 唤醒视同首次加载：复用 30s 超时保护与 -3 中断的错误展示，避免唤醒失败时静默无提示
         isFirstLoadRef.current = true
@@ -819,8 +881,7 @@ export function useWebviewLifecycle({
     clearLoadTimers()
     setLoadError(null)
     setUrlMismatch(false)
-    setIsLoading(true)
-    setElapsedSeconds(0)
+    beginLoad()
     webviewRef.current?.reload()
   }
 
@@ -829,8 +890,7 @@ export function useWebviewLifecycle({
     clearLoadTimers()
     setLoadError(null)
     setUrlMismatch(false)
-    setIsLoading(true)
-    setElapsedSeconds(0)
+    beginLoad()
     isFirstLoadRef.current = true
     webviewRef.current?.reload()
   }
@@ -845,7 +905,8 @@ export function useWebviewLifecycle({
     if (!webview) return
     setLoadError(null)
     if (webview.canGoBack()) {
-      setIsLoading(true)
+      pendingNavSkipRef.current = 'back'
+      beginLoad()
       webview.goBack()
     }
   }
@@ -855,7 +916,8 @@ export function useWebviewLifecycle({
     if (!webview) return
     setLoadError(null)
     if (webview.canGoForward()) {
-      setIsLoading(true)
+      pendingNavSkipRef.current = 'forward'
+      beginLoad()
       webview.goForward()
     }
   }
@@ -866,13 +928,13 @@ export function useWebviewLifecycle({
     const newUrl = selectors?.newConversationUrl
     if (!newUrl) return
     setLoadError(null)
-    setIsLoading(true)
+    beginLoad()
     webview.loadURL(newUrl)
   }
 
   return {
     isLoading, isReady, loadError, urlMismatch, canGoBack, canGoForward,
-    elapsedSeconds, isHibernated, methods,
+    elapsedSeconds, isHibernated, hasShownContent, methods,
     handleRefresh, handleRetry, handleCancelLoad, handleGoBack, handleGoForward,
     startNewConversation,
     /** 挂载即休眠态时，首个 dom-ready 自动唤醒是否仍在等待中（区分新旧实例，供上层救援逻辑用） */

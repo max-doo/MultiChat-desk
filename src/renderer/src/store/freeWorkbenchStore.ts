@@ -39,7 +39,7 @@ import {
 } from '../../../shared/utils/freeLayout'
 import { useAppStore } from './appStore'
 import { registerFreePaneLiveApi } from './freeStoreBridge'
-import { consumeGovernorHibernatedTab, planRestoreAdmission } from '../services/webviewResourceGovernor'
+import { consumeGovernorHibernatedTab, dropGovernorHibernatedMark, planRestoreAdmission } from '../services/webviewResourceGovernor'
 import { hostOfUrl } from '../../../shared/utils/webZoom'
 
 const STORE_KEY_PRESETS = 'freeWorkbenchPresets'
@@ -904,6 +904,15 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       if (countPanes(fresh.layout) <= 1) return
       const nextLayout = removePane(fresh.layout, paneId)
       if (!nextLayout || nextLayout === fresh.layout) return
+      // 运行时键同步清理：web 面板全部标签的 LRU 打点与强休标记随实例消亡，
+      // ai 面板的 paneId 级打点一并回收，防止 activeWebviewTimes/governorHibernatedTabs 只进不出
+      const times = useAppStore.getState().activeWebviewTimes
+      times.delete(paneId)
+      const tabKeyPrefix = `${paneId}::`
+      for (const key of times.keys()) {
+        if (key.startsWith(tabKeyPrefix)) times.delete(key)
+      }
+      dropGovernorHibernatedMark(paneId)
       const nextPanes = { ...fresh.panes }
       delete nextPanes[paneId]
       commit({
@@ -1089,6 +1098,10 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
         // 激活相邻标签：优先右侧，右侧不存在则左侧
         nextActive = (nextTabs[index] || nextTabs[index - 1] || nextTabs[0]).id
       }
+      // 运行时键同步清理：实例消亡后 LRU 打点与 Governor 强休标记均无意义，
+      // 只进不出会让这两个内存表随开关标签长期累积
+      useAppStore.getState().activeWebviewTimes.delete(`${paneId}::${tabId}`)
+      dropGovernorHibernatedMark(paneId, tabId)
       commit({
         panes: {
           ...state.panes,
@@ -1313,6 +1326,14 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       const state = get()
       const entry = state.retiredPanes[paneId]
       if (!entry) return null
+      // 与 closePane 同语义：退休面板超期真卸载后实例不复存在，运行时键同步回收
+      const times = useAppStore.getState().activeWebviewTimes
+      times.delete(paneId)
+      const tabKeyPrefix = `${paneId}::`
+      for (const key of times.keys()) {
+        if (key.startsWith(tabKeyPrefix)) times.delete(key)
+      }
+      dropGovernorHibernatedMark(paneId)
       const next = { ...state.retiredPanes }
       delete next[paneId]
       set({ retiredPanes: next })

@@ -166,6 +166,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
       canGoForward,
       elapsedSeconds,
       isHibernated,
+      hasShownContent,
       methods,
       handleRefresh,
       handleRetry,
@@ -594,6 +595,16 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
             disabled={!isReady || isHibernated || Boolean((loadError || urlMismatch) && readonlySnapshot)}
           />
           {isLoading && !loadError && (
+            hasShownContent ? (
+              // 已有内容后的加载反馈降级为不拦截点击的悬浮指示：
+              // 导航期间旧内容保持可见可交互（浏览器语义），不再全屏遮挡。
+              <div className="absolute top-2 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/90 border border-gray-200 shadow-sm">
+                <div className="w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+                {elapsedSeconds >= 10 && (
+                  <span className="text-xs text-text-secondary">{elapsedSeconds}s</span>
+                )}
+              </div>
+            ) : (
             <div className="absolute inset-0 flex items-center justify-center bg-app/50 z-10">
               <div className="flex flex-col items-center gap-3 p-4">
                 <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
@@ -613,6 +624,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                 )}
               </div>
             </div>
+            )
           )}
 
           {(urlMismatch || loadError) && readonlySnapshot && (

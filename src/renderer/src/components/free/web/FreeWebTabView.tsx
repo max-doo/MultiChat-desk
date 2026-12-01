@@ -118,6 +118,7 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       canGoForward,
       elapsedSeconds,
       isHibernated,
+      hasShownContent,
       methods,
       isAutoResumePending,
       handleRefresh,
@@ -304,6 +305,16 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
           />
         )}
         {isLoading && !loadError && !isHibernated && (
+          hasShownContent ? (
+            // 已有内容后的加载反馈降级为不拦截点击的悬浮指示：
+            // 导航期间旧内容保持可见可交互（浏览器语义），不再全屏遮挡。
+            <div className="absolute top-2 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex items-center gap-1.5 px-2 py-1 rounded-full bg-white/90 border border-gray-200 shadow-sm">
+              <div className="w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+              {elapsedSeconds >= 10 && (
+                <span className="text-caption text-text-secondary">{elapsedSeconds}s</span>
+              )}
+            </div>
+          ) : (
           <div className="absolute inset-0 flex items-center justify-center bg-white/70 z-10">
             <div className="flex flex-col items-center gap-2">
               <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -312,6 +323,7 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
               </span>
             </div>
           </div>
+          )
         )}
 
         {loadError && (
@@ -349,6 +361,9 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
           partition="persist:shared"
           className={`w-full h-full bg-white ${isHibernated ? 'invisible pointer-events-none' : ''}`}
           allowpopups
+          // plugins 启用 Chromium PDF Viewer，PDF 链接在面板内直接渲染而非落下载；
+          // 仅浏览器型面板开启——AI 平台面板无 PDF 浏览诉求，保持最小权限面
+          plugins
           tabIndex={-1}
         />
       </div>

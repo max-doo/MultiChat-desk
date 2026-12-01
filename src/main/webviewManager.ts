@@ -449,7 +449,9 @@ export function getWebviewClickInterceptorScript(): string {
             if (externalUrl) {
               e.preventDefault();
               e.stopPropagation();
-              openUrl(externalUrl, link.target === '_blank');
+              // Ctrl/Cmd+click 对齐 Chrome 新标签语义（面板内新开标签），
+              // 与 target=_blank 走同一 newTab 路由
+              openUrl(externalUrl, link.target === '_blank' || e.ctrlKey || e.metaKey);
             }
           }
         }
@@ -1659,16 +1661,27 @@ async function saveWebviewImage(wc: Electron.WebContents, owner: BrowserWindow, 
     }
 
     const sharedSession = wc.session
+    // 监听器挂在共享 session 上，必须保证所有出口都摘除——
+    // 目标下载永不触发（链接失效/会话被覆盖/webContents 先销毁）时，
+    // 无兜底的监听器会永久残留并闭包持有 wc 引用。
     const onDownload = (_event: Electron.Event, item: Electron.DownloadItem, source: Electron.WebContents): void => {
         if (source?.id !== wc.id || item.getURL() !== url) return
-        sharedSession.removeListener('will-download', onDownload)
+        cleanup()
         item.setSavePath(result.filePath!)
     }
+    const cleanup = (): void => {
+        sharedSession.removeListener('will-download', onDownload)
+        clearTimeout(downloadWatchdog)
+        wc.removeListener('destroyed', cleanup)
+    }
+    // 下载通常数秒内发起；超时仍未命中视为流程中断，摘除监听
+    const downloadWatchdog = setTimeout(cleanup, 15_000)
+    wc.once('destroyed', cleanup)
     sharedSession.on('will-download', onDownload)
     try {
         wc.downloadURL(url)
     } catch (error) {
-        sharedSession.removeListener('will-download', onDownload)
+        cleanup()
         throw error
     }
 }

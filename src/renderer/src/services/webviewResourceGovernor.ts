@@ -64,6 +64,19 @@ export function consumeGovernorHibernatedTab(paneId: string, tabId: string): boo
   return governorHibernatedTabs.delete(`${paneId}::${tabId}`)
 }
 
+/** 标签关闭/面板销毁时清除强休标记：键随实例消亡失去意义，
+ *  只进不出会让 Set 随开关标签长期累积。tabId 缺省时清除该面板全部标记。 */
+export function dropGovernorHibernatedMark(paneId: string, tabId?: string): void {
+  if (tabId) {
+    governorHibernatedTabs.delete(`${paneId}::${tabId}`)
+    return
+  }
+  const prefix = `${paneId}::`
+  for (const key of governorHibernatedTabs) {
+    if (key.startsWith(prefix)) governorHibernatedTabs.delete(key)
+  }
+}
+
 /** 退休温存期：切出布局的非豁免面板超过该时长后真卸载（先休眠快照再摘除挂载） */
 export const RETIRED_PANE_TTL_MS = 15_000
 const RETIRED_SWEEP_INTERVAL_MS = 3_000
