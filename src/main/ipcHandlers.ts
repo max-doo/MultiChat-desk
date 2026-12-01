@@ -27,6 +27,7 @@ import { MindmapLibraryService } from './services/mindmapLibraryService'
 import { saveMindmapFileInPlace } from './services/mindmapFileService'
 import { isMindmapFileMaterial, mindmapFileKindOfPath } from '../shared/utils/mindmap'
 import { TaskSplitService } from './services/TaskSplitService'
+import { initBrowserUseService } from './services/browserUse'
 import { normalizeNoteTranscriptMarkdown } from '../shared/utils/noteTranscript'
 import { getShortcuts, updateShortcuts, type ShortcutConfig } from './shortcutManager'
 import { readPlatformSelection, getAccessibilityPermissionStatus, requestAccessibilityPermission } from './platform/selectionReader'
@@ -306,6 +307,53 @@ export async function registerIpcHandlers(
     const agentSessionService = new AgentSessionService(store, () => getMainWindow()?.webContents ?? null)
     await agentSessionService.init()
     app.once('will-quit', () => agentSessionService.dispose())
+    // browser-use 服务单例：目标注册表 + 面板创建仲裁 + 动作/感知内核。
+    // 注册即装配 PermissionEngine 域名授权 hooks，须在 Agent 会话创建工具前完成。
+    const browserUseService = initBrowserUseService({
+        store,
+        getMainWindowWebContents: () => getMainWindow()?.webContents ?? null
+    })
+    ipcMain.handle('browseruse:register-pane', (_event, payload: { paneId?: string; wcId?: number; url?: string }) => {
+        if (typeof payload?.paneId !== 'string' || typeof payload?.wcId !== 'number') {
+            return { success: false, error: 'paneId/wcId 参数缺失' }
+        }
+        const result = browserUseService.registerPane(payload.paneId, payload.wcId, typeof payload.url === 'string' ? payload.url : '')
+        return result.ok ? { success: true } : { success: false, error: result.error }
+    })
+    ipcMain.handle('browseruse:unregister-pane', (_event, payload: { wcId?: number }) => {
+        if (typeof payload?.wcId !== 'number') return { success: false, error: 'wcId 参数缺失' }
+        browserUseService.unregisterPane(payload.wcId)
+        return { success: true }
+    })
+    ipcMain.handle('browseruse:pane-created', (_event, payload: { requestId?: string; paneId?: string; wcId?: number; error?: string }) => {
+        if (typeof payload?.requestId !== 'string') return { success: false, error: 'requestId 参数缺失' }
+        browserUseService.handlePaneCreated(payload as { requestId: string; paneId?: string; wcId?: number; error?: string })
+        return { success: true }
+    })
+    ipcMain.handle('browseruse:list-panes', () => {
+        return { success: true, data: browserUseService.listPanes() }
+    })
+    ipcMain.handle('browseruse:overlay-released', (_event, payload: { wcId?: number }) => {
+        if (typeof payload?.wcId !== 'number') return { success: false, error: 'wcId 参数缺失' }
+        browserUseService.handleUserRelease(payload.wcId)
+        return { success: true }
+    })
+    // dev-only 诊断通道：向指定 webContents 注入 sendInputEvent 键盘事件。
+    // 用途：接管链路回归验证（probe-escape-takeover.mjs）——sendInputEvent 与真实用户键盘
+    // 同走 before-input-event，而外部 CDP Input.* 走合成输入通道绕过该拦截，
+    // 键盘封锁/接管类行为离开本通道无法端到端验证。生产构建 is.dev 为 false 恒不可达。
+    ipcMain.handle('browseruse:debug-send-key', (_event, payload: { wcId?: number; keyCode?: string }) => {
+        if (!is.dev) return { success: false, error: 'dev-only' }
+        if (typeof payload?.wcId !== 'number' || typeof payload?.keyCode !== 'string') {
+            return { success: false, error: 'wcId/keyCode 参数缺失' }
+        }
+        const target = webContents.fromId(payload.wcId)
+        if (!target || target.isDestroyed()) return { success: false, error: 'webContents 不存在' }
+        target.focus()
+        target.sendInputEvent({ type: 'keyDown', keyCode: payload.keyCode })
+        target.sendInputEvent({ type: 'keyUp', keyCode: payload.keyCode })
+        return { success: true }
+    })
     const terminalService = new TerminalService()
     app.once('will-quit', () => terminalService.dispose())
     let customMaximizeState: {
@@ -3743,7 +3791,10 @@ export async function registerIpcHandlers(
         try {
             const url = typeof payload?.url === 'string' ? payload.url.trim() : ''
             if (!/^https?:\/\//i.test(url)) return { success: false, error: '仅支持 http/https 页面' }
-            const captured = await captureWebPage(url)
+            // 用户主动抓取（面板「发送到 AI / 保存笔记」）豁免 SSRF 私网阻断——
+            // 抓取内网 wiki/内部系统是合法用例，且内容去向由用户自己决定；
+            // Agent 自主发起的 web_fetch 仍走默认阻断。
+            const captured = await captureWebPage(url, { allowPrivateNetwork: true })
             if (captured.kind !== 'ok') return { success: false, error: captured.error }
 
             const fetchedAt = new Date().toISOString()

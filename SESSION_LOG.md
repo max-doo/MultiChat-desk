@@ -2,17 +2,31 @@
 
 ## 2026-12-01
 
+### 13:21 | Codex
+
+- done: web_fetch 权限修复+SSRF 防护：登记为 read 效果（auto/readonly 直通、UNKNOWN 兜底逐次审批属登记遗漏）、webClipCapture 增加私网/保留地址段结构性阻断（字面量 WHATWG 变形、IPv6 各形态、DNS 解析、手动逐跳重定向每跳校验）、webclip 用户主动抓取豁免、webfetch-ssrf-verify.mjs 34/34 全绿
+- added:
+  - `scripts/spike-browser-use/webfetch-ssrf-verify.mjs`
+- modified:
+  - `src/main/services/permissionPolicy.ts src/main/services/webClipCapture.ts src/main/services/webFetchTool.ts src/main/ipcHandlers.ts`
+- lesson(promoted): 审批闸门只对用户看得懂的可见副作用有效：URL 字面量用户看不懂，SSRF 类结构性风险必须代码阻断；风险等级倒挂自检（匿名 GET 的 web_fetch 不应比带登录态的 browser_navigate 更严）能暴露登记遗漏——逐次审批未必是设计决策
+- lesson(promoted): SSRF 防护最小充分实现实证：WHATWG 已归一化整数/十六进制/八进制 IP 变形与 IPv6 压缩，字面量检查只需匹配归一化串；dns.lookup all:true 任一私网即阻断、解析失败放行（split-horizon 误伤不可接受）；重定向必须手动逐跳每跳重校验（公网开放重定向是绕过单点检查的标准路径），且 scheme 校验与私网豁免解耦
+- lesson(promoted): esbuild bundle 测试动态 import 依赖（new Function 逃逸 bundler）的产物必须放仓库目录内（node_modules 就近解析），tmpdir 会断链；pi write 工具真实参数名是 path，审批 harness 参数面错配会走 unknown 兜底失真——对照组语义要先实证再断言
+
+
 ### 13:09 | Codex
 
 - done: 重构数据表格编辑输入为统一捕获输入框模式：网格内唯一持久 input 始终聚焦捕获键入，IME 组合从首键起有可编辑宿主，修复拼音首字母落为裸英文；Enter 提交后下移一行（Excel 竖排录入语义）；Ctrl+Z/Y 在捕获态让位网格历史
 - modified:
   - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx;src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
 
+
 ### 13:03 | Codex
 
 - done: html-report 确认为自创 skill，description 按批准方案改：主体从英文改为中文锚点（网页报告/单页图文报告/白皮书/研究简报），删除 zero-card/inline SVG 等设计规范泄漏（556->128 字符），保留 CRLF 行尾
 - modified:
   - `build/skills/internal/html-report/SKILL.md`
+
 
 ### 13:01 | Codex
 
@@ -21,6 +35,7 @@
 - modified:
   - `build/skills/internal/multi-ai-review/SKILL.md`
 
+
 ### 12:51 | Codex
 
 - done: 重写 workbench-assets skill 正文：从命令式约束改为描述工作区事实+整理建议的定位；修正事实错误（.multideck 不是导图位置而是应用运行时数据目录、补全局/工作区双层导图库说明）；删除过度约束（UTF-8/LF 编码条款、新增目录最多一层与最多两层的自相矛盾、语气强硬的禁令式表达）
@@ -28,12 +43,6 @@
 - modified:
   - `build/skills/internal/workbench-assets/SKILL.md`
 
-### 12:51 | Codex
-
-- done: 修复 Agent 模型切换间歇性失效：草稿态（新建会话未发消息）下切换模型，writeConfigPref 写入面板级 agent_pane_prefs，但 get-runtime-snapshot/get-session-status 读取链无法解析 ownerId，回落到旧全局键导致界面显示从未变化——用户视角即'切换不了'，回归自 ce9f40e9 面板归属隔离改造。修复=IPC/preload/service 全链路补 ownerId 参数，store 传 instanceKey；CDP 独立实例实证草稿态读写闭环与双 owner 隔离
-- modified:
-  - `src/main/services/AgentSessionService.ts;src/main/ipcHandlers.ts;src/preload/index.ts;src/renderer/src/types/agent.ts;src/renderer/src/store/agentSessionStore.ts`
-- lesson(promoted): scoped 偏好改造必须核对读写两侧解析对称：writeConfigPref 靠调用方 ownerId 落面板级，读取侧若只能从会话归属表反查 owner，草稿态（无 sessionId）必然读不到自己刚写的值——凡新增 session>pane>legacy 分层键，先用写入后读回的最小探针验证闭环
 
 ### 12:46 | Codex
 
@@ -44,6 +53,7 @@
 - modified:
   - `docs/DOCS_INDEX.md`
 
+
 ### 12:44 | Codex
 
 - done: 优化 workbench-assets skill 的 description：删除中英文重复句，正向触发锚定用户高频动词（记下来/整理成笔记/做成导图/存档/检索历史会话），负向约束压缩为一句
@@ -51,22 +61,13 @@
   - `build/skills/internal/workbench-assets/SKILL.md`
 - lesson(promoted): skill description 是 system prompt 常驻的广告位：删掉无收益的双语重复、写入用户真实会说的触发动词比写抽象意图更利于模型路由
 
+
 ### 12:37 | Codex
 
 - done: 将 worktree 残留清理脚本补全为覆盖 kbsidebar 在内四个残留目录并提交；确认四个残留 worktree 均被运行中 dev 实例硬链接锁死无法当场删除
 - modified:
   - `scripts/cleanup-worktree-residue.cmd`
 
-### 12:37 | Codex
-
-- done: 修复 Agent 报错信息无法选中：错误红框补 select-text 解除 WorkbenchPage 根容器 select-none 继承，复制按钮在无正文时回退复制错误内容
-- modified:
-  - `src/renderer/src/components/workbench/AgentCard.tsx`
-- lesson(promoted): WorkbenchPage 根容器带 select-none 会继承给所有后代；Agent 会话时间线内的纯文本展示元素（错误框、中间过渡文本、Markdown 正文、工具输出）必须显式 select-text，排查同类问题时可对照 ToolGroup/ApprovalCard 既有模式
-
-### 12:37 | Codex
-
-- done: 补充两笔提交：xlsx 键入覆盖编辑+面板焦点闸口（feat(xlsx)）与 diff-review 两个可复用文件级验证脚本入版本库（test(diff-review)）
 
 ### 12:35 | Codex
 
@@ -75,17 +76,34 @@
   - `.tmp-dr-accept/;.tmp-dr-accept-orig/;scripts/dev-checks/dr-*.mjs;scripts/dev-checks/append-knowledge.cjs;scripts/dev-checks/merge-session-log-conflict.cjs;scripts/dev-checks/out/;scripts/_tmp_build/`
 - unresolved: kbsidebar/excel.trash/word/tiptap 四个已废弃 worktree 残留各 4 个 pnpm 硬链接二进制（各 22.7MB），因 browseruse/main dev 实例运行中共享 inode 锁死无法删除，需全部 dev 实例关闭后执行 scripts/cleanup-worktree-residue.cmd（该脚本未含 kbsidebar 路径，届时可手动 rmdir）
 
+
+### 12:28 | Codex
+
+- done: browser-use 权限审批机制重构：敏感域名纳入域名授权记忆（不再强制逐次确认）+ 决定性动作词表按动作语义拦截（支付/发布/删除/授权/交易，中英双语）豁免域名记忆与 bypass；bypass 模式非决定性操作零审批
+- context: 用户拍板两决策：①发布/支付类动作豁免域名记忆与 bypass 逐次确认 ②词表中英双语。调研依据：OpenAI Operator 用第二模型做动作意图审查，词表是确定性等价物
+- added:
+  - `src/main/services/browserUse/consequentialActions.ts scripts/spike-browser-use/consequential-verify.mjs scripts/spike-browser-use/lib/conseq-harness-main.cjs scripts/spike-browser-use/lib/conseq-entry.ts scripts/spike-browser-use/probe-approval-memory.mjs scripts/spike-browser-use/probe-zhihu-text.mjs`
+- modified:
+  - `src/main/services/browserUse/domainGrants.ts src/main/services/browserUse/BrowserUseService.ts src/main/services/browserUse/domSerializer.ts src/main/services/browserUse/serializerTypes.ts src/main/services/browserUse/browserUseTools.ts src/main/services/PermissionEngine.ts src/main/services/approvalNarrator.ts src/main/services/permissionPolicy.ts src/shared/types/agentRuntime.ts docs/agent/browser-use-impl-contract.md scripts/spike-browser-use/w2-verify.mjs`
+- lesson(promoted): 权限模型的粒度三维度：域名×动作类型×动作语义。域名维度解决审批疲劳（记忆），动作语义维度解决真实风险（词表豁免记忆与bypass逐次确认），两者互补不可替代——只对敏感域名强制逐次确认会把知乎/微博等日常站点变成骚扰源，而对发布/支付按钮的语义级确认才是用户真正需要看的审批
+- lesson(promoted): 词表匹配的中英精度差异：中文按子串匹配即可（CJK无词边界），英文短词必须 word boundary（payment 误命中 pay、PayPal 误命中 pay 是实测反例），buy/sell/send 裸词误报面太大必须要求复合形态（buy now/send message）；弱后果社交动作（关注/点赞/收藏）不入词表，否则审批疲劳让所有确认失效
+- lesson(promoted): esbuild bundle 验收 harness 的模块单例陷阱：registerBrowserPermissionHooks 这类模块级单例，service 与 engine 分开打包会产生两份模块实例导致 hook 链断裂——需要单一 entry shim 同图导出两侧类
+- unresolved: web_fetch 等附加工具在 auto 模式每次审批（无记忆机制）——属通用权限体系范畴，非 browser-use 本次范围
+
+
 ### 12:24 | Codex
 
 - done: 终端图标进一步调深：浅色图标改为 zinc-900，深色模式改为 zinc-50，底色保持 zinc-200/80 与 dark zinc-500/20
 - modified:
   - `src/renderer/src/components/workbench/KbSidebarSlotChrome.tsx`
 
+
 ### 12:19 | Codex
 
 - done: 修复浏览器标签条加号与标签不对齐：标签条容器 items-center 改 items-end，按钮与标签共享底边线（标签融合需底部对齐，按钮居中导致中心线错位）
 - modified:
   - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+
 
 ### 12:18 | Codex
 
@@ -94,11 +112,13 @@
 - modified:
   - `src/renderer/src/components/workbench/KbSidebarSlotChrome.tsx`
 
+
 ### 12:16 | Codex
 
 - done: 自由组合模式顶部胶囊按钮微交互：预设箭头随菜单开合旋转 180 度、按压缩放、打开态背景保持、浮层动画起点对齐按钮
 - modified:
   - `src/renderer/src/components/free/FreeTopPill.tsx`
+
 
 ### 12:15 | Codex
 
@@ -107,14 +127,6 @@
 - modified:
   - `src/renderer/src/components/workbench/WorkbenchMindmapPanel.tsx`
 
-### 12:15 | Codex
-
-- done: 清理 kb-sidebar-slots 收尾：删除已合并分支 feat/kb-sidebar-slots，移除 worktree 注册及目录（残留 4 个被运行中 dev 实例经 pnpm 硬链接锁死的二进制，约 22.7MB，待实例关闭后可删）
-- context: main 分支 kb 侧边栏槽位化+终端接入全部完成后的环境清理
-- removed:
-  - `D:/Project/MultiChat-desk-kbsidebar worktree（git 注册+大部分文件）、feat/kb-sidebar-slots 分支`
-- lesson(promoted): pnpm 硬链接导致多 worktree 共享 node_modules inode：任一 dev 实例运行中，其他已废弃 worktree 的同名二进制无法删除；清理 worktree 前先停掉所有 dev 实例
-- unresolved: kbsidebar worktree 残留 4 个锁死二进制（esbuild x2、rollup/monio .node），因 pnpm 硬链接共享 inode 被 browseruse/main dev 实例进程锁定，需全部 dev 实例关闭后手动 rmdir
 
 ### 12:05 | Antigravity
 
@@ -126,11 +138,13 @@
   - `src/renderer/src/components/CliAgentHint.tsx`
   - `src/renderer/src/store/freeWorkbenchStore.ts`
 
+
 ### 11:58 | Codex
 
 - done: 知识库分栏 picker 改为垂直列表形式：复用自由面板更换类型菜单的视觉语言（图标 chip 20px+文字行+py-1.5 行距+text-[12.5px]），取代原 2x2 图标网格；CDP 实测 5 行垂直排列含终端类型
 - modified:
   - `src/renderer/src/components/workbench/KbSidebarSlotChrome.tsx`
+
 
 ### 11:38 | Codex
 
@@ -157,6 +171,7 @@
 - lesson(promoted): xterm.js 会吞掉 ctrl 键组合的冒泡传播（stopPropagation），window 级 keydown 监听必须挂捕获阶段才能拦截 Ctrl+T/W 类快捷键，命中后须 stopPropagation 防止控制字符泄漏进 shell；CDP 真实键盘验收用 Input.dispatchKeyEvent（modifiers:2=Ctrl），合成 KeyboardEvent 的 target 是只读属性无法伪造；powershell 内嵌 python/JS 多行脚本必踩引号转义坑，写文件用 here-string+Set-Content 后 node 执行最稳
 - unresolved: reload 后孤儿 PTY 会话泄漏（ownerWebContentsId 在页面 reload 后存活，会话句柄丢失但进程残留）属 main 既有缺陷 free 同样存在；feat/kb-sidebar-slots 分支与 worktree 待用户确认后清理
 
+
 ### 11:36 | Codex
 
 - done: 调研 pi 生态可复用的子 Agent 方案：官方 example（子进程）、@tintinweb/pi-subagents（进程内）、nicobailon/pi-subagents（前台进程内+后台独立 runner）、@gotgenes/pi-subagents（进程内最小核心+typed service，核心层零 TUI 耦合）
@@ -164,11 +179,28 @@
 - added:
   - `scratch/subagent-research/（npm pack 的调研样本，gitignored）`
 
+
+### 11:29 | Codex
+
+- done: browser-use 验收收尾：键盘泄漏修复（before-input-event 拦截+Escape 接管转发）、接管回报链路补全（browseruse:overlay-released 结束控制会话，修复接管后键盘仍被吞的语义缺陷）、敏感域名审批叙事修复（auto 模式不再丢失敏感性）、wcId 工具描述与自愈错误提示；真实网页 9 场景全量回归 37/37 通过（devin/swe-2-1），Escape 接管探针全链路 PASS
+- context: worktree D:\Project\MultiChat-desk-browseruse，dev 实例 buaccept（MULTIDECK_DEBUG_PORT=9224），测试模型 devin/swe-2-1，验收证据在 scripts/spike-browser-use/output/accept-realweb.json 与 probe-escape-takeover.json
+- added:
+  - `scripts/spike-browser-use/probe-escape-takeover.mjs scripts/spike-browser-use/accept-realweb.mjs`
+- modified:
+  - `src/main/webviewManager.ts src/main/services/PermissionEngine.ts src/main/services/approvalNarrator.ts src/main/services/browserUse/BrowserUseService.ts src/main/services/browserUse/browserUseTools.ts src/main/ipcHandlers.ts src/preload/index.ts src/renderer/src/components/free/web/FreeWebTabView.tsx docs/agent/browser-use-impl-contract.md scripts/spike-browser-use/accept-realweb.mjs`
+- lesson(promoted): Electron 键盘拦截的输入通道分离实证：CDP Input.insertText/dispatchKeyEvent 走合成输入通道、不经过 before-input-event（故 agent 自动化输入不受拦截影响），而 webContents.sendInputEvent 与真实用户键盘同走 before-input-event（可拦截）。外层遮罩只能拦鼠标，键盘拦截必须在主进程 before-input-event 做，且要放在 keyDown 类型过滤之前——可打印字符以 char 事件类型到达
+- lesson(promoted): 接管（takeover）类 UI 的释放语义必须双进程闭环：渲染层隐藏遮罩只是表演层释放，若 main 侧控制会话不结束，键盘封锁等主进程级副作用仍在——用户鼠标已自由、键盘仍被吞。释放事件必须回报 main 结束会话窗口（browseruse:overlay-released 模式），Agent 后续动作自然开启新会话恢复演出
+- lesson(promoted): 验证用户键盘链路不能用外部 CDP（Input.* 绕过 before-input-event）：需要 dev-only 诊断 IPC 从主进程 sendInputEvent 注入，guest 侧以 keydown 监听做真值——insertText 不产生 keydown、agent 的 dispatchKeyEvent 产生 keydown，可用按键内容区分注入来源
+- lesson(promoted): 验收 harness 判分要区分设计内自愈错误与真失败：模型猜错 wcId 后错误消息含正确提示、后续调用成功，属可恢复噪声不计 hard fail；web_fetch 等通用工具的站外失败（429 限流）是环境噪声，browser-use 判分应只看 browser_* 工具
+- unresolved: CDP Input.dispatchMouseEvent 在重负载页面导航边缘偶发 5s 超时（错误如实上报，el.click 降级兜底通常能救回）——接受为 CDP 固有竞态；模型仍偶发猜 wcId（0/1/59）但自愈机制工作正常
+
+
 ### 11:15 | Codex
 
 - done: 浏览器标签融合样式收尾：非选中标签 rounded-md、选中标签 rounded-t-md 对齐终端；CDP 验收 dev 服务器编译产物已含新样式（items-end/bg-gray-100/去 border-b/去阴影边框）
 - modified:
   - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+
 
 ### 11:11 | Codex
 
@@ -179,11 +211,13 @@
   - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
 - lesson: apply_patch 对 UTF-8 BOM+CRLF 文件中的非 ASCII 行匹配失败，先规范化为 LF 无 BOM 再补丁（git autocrlf 已规范化存储，不产生无关 diff）
 
+
 ### 10:59 | Codex
 
 - done: 按功能模块拆分提交当日全部改动（9 个提交）：终端面板/.multichat→.multideck 更名/diff review/浏览器修复/起始页样式/历史抽屉合并/气泡精简/原型/AGENTS.md/会话簿记；过程产物（.tmp-dr-accept、dr-*.mjs 探针套件、cleanup-worktree-residue.cmd、merge-session-log-conflict.cjs 等 73 个未跟踪文件）按要求不提交；hunk 级拆分用 scratch/commit-split/stage-hunks.cjs 按 hunk 编号从工作区 diff 再生补丁暂存
 - decision: gitignoreService 与 agentFileChangeTracker 的 .multideck 改名 hunk 并入 diff-review 提交而非 amend 更名提交（diff-review sidecar 存储本身在 .multideck/diff-review/，语义耦合可接受，避免重写已落地提交）
 - lesson: 按 hunk 拆分大型脏工作区的稳妥路径：hunk 编号必须从当前工作区 diff 现数现用（部分暂存后位置即漂移），混合行用整文件归属主导流法处理，避免行级补丁编辑（上下文行无行号概念，patch 手工编辑极易损坏）
+
 
 ### 10:37 | Codex
 
@@ -196,6 +230,7 @@
   - `docs/USER_GUIDE.md`
 - lesson(promoted): Virtuoso 列表在 HMR 热替换后可能不渲染行但计数正常，属陈旧状态；验收前整页 reload 一次再判定，勿据此误判为功能 bug。CDP 验收 UI 合并列表时可经 window.api.historyCreate/historyRemove 注入合成记录、验后即删
 
+
 ### 10:27 | Codex
 
 - done: 终端 Agent 启动链路重构：删除「+」菜单中的「启动 Agent」快捷区（会静默落到用户主目录），Agent 启动入口收敛为工作区行的悬停二级菜单——悬停 MultiDeck Vault/布局工作区行时右侧级联浮层列出 Codex/Claude Code/Pi/Antigravity（含未安装 badge），点击即在该工作区 cwd 启动对应 Agent 标签；子菜单交互对齐 FreePaneContextMenu 更换类型子菜单（140ms 防抖、右缘溢出翻转左侧、portal + data-workspace-dropdown 豁免外部点击关闭）；工作区行加 chevron_right 可见性提示
@@ -203,6 +238,7 @@
 - modified:
   - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
 - lesson(promoted): 级联子菜单做 portal 到 body 时，父菜单基座的外部点击关闭豁免（closest data-workspace-dropdown）对子菜单同样有效——豁免标记用 closest 判定即可跨 portal 复用，无需额外协调；React 合成 onMouseEnter/Leave 经 mouseover/mouseout 委托实现，CDP 验收派发 MouseEvent mouseover bubbles:true 即可触发，不必用 Input 域真实鼠标移动
+
 
 ### 10:20 | Codex
 
@@ -231,6 +267,7 @@
   - `scripts/verify-kbsidebar/verify-d2-flip.cjs`
 - lesson: CDP探针两坑：1)选择按钮必须过滤getBoundingClientRect().width>0，否则误中LRU缓存的隐藏实例拿到rect=0的假锚点；2)合成body.click()不能关闭CustomDropdown弹层（捕获监听器只认pointerdown/mousedown且overlay不在React冒泡链上），关闭须dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))；另外向store注入非法slot类型会让KbTypeBadge的meta查找崩溃白屏——脚本必须用合法类型值（ai/agent/browser/mindmap），持久化迁移层已过滤非法值所以只影响内存态
 
+
 ### 10:15 | Codex
 
 - done: 终端面板改造为 Windows Terminal 风格暗色标签条：删除浅色独立 header，标签条常显即为顶栏（拖拽/右键/双击最大化均保留）；标签标题按业界惯例动态解析——显式 label > OSC 0/2 运行时标题（ConPTY 会转发控制台标题，实测 powershell.exe 路径标题确实上报）> 目录名 > shell 类型，控制台默认 exe 路径标题被过滤回退；hover tooltip 显示终端类型与启动位置；标签溢出参照文件面板标签栏收缩滚动+边缘淡出+全部标签计数下拉；选中标签与终端区域同色直抵条底融为一体；中键关闭、最后标签关闭即关面板；最大化/关闭按钮改暗色本地实现（canClose 契约替换 headerActions）
@@ -239,6 +276,7 @@
   - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
   - `src/renderer/src/components/free/FreePaneHost.tsx`
 - lesson(promoted): ConPTY 会把控制台初始标题（shell exe 完整路径如 powershell.exe）作为 OSC 0/2 标题转发——xterm onTitleChange 能收到，但必须过滤裸 exe 路径形态的标题，否则标签标题被无信息量的路径覆盖；CDP 分次 evaluate 读 DOM 会因 React 重渲染拿到陈旧分离节点导致误判，测试脚本应在同一 evaluate 闭包内完成变更+断言
+
 
 ### 10:00 | Codex
 
@@ -254,12 +292,14 @@
   - `src/main/webviewManager.ts`
 - lesson(promoted): Electron webview tag 不暴露 navigationHistory 条目列表（仅 WebContents 有），渲染层修复历史污染只能靠 did-navigate 落定后链式跳过；PDF 在 webview 的渲染由 webview plugins 属性决定，宿主窗口 webPreferences.plugins 不是充分条件，实证以像素级截图为据（DOM 在 plugin document 上恒为空不可靠）
 
+
 ### 09:52 | Codex
 
 - done: 整体移除自由布局选中文本气泡的引文头部块
 - context: 用户反馈选中内容本身一目了然，不需要菜单复述
 - modified:
   - `src/renderer/src/components/free/FreeCompanionMenu.tsx`
+
 
 ### 09:49 | Codex
 
@@ -268,6 +308,7 @@
 - modified:
   - `src/renderer/src/components/free/FreeCompanionMenu.tsx`
 
+
 ### 09:29 | Codex
 
 - done: 审计并重写 AGENTS.md：修正编辑器栈（Lexical→BlockNote/TipTap+CodeMirror）、补 vitest 三套配置与 vendor 类型检查盲区、补 vendor/genoffice 与 api/daemon/officeEdit/platform 结构、澄清导图服务分层、压缩可检索细节
@@ -275,11 +316,13 @@
   - `AGENTS.md`
 - lesson(promoted): AGENTS.md 健康信号：编辑器/测试/BUG 级约束失真是高危（直接误导改动决策），路径枚举类细节失真危害低——压缩细节枚举、只留约束级事实可降低腐化速度
 
+
 ### 09:25 | Codex
 
 - done: 按用户要求删除 tiptap-worktree-SESSION_LOG-backup.md（其中 2 条独有日志条目随之放弃：飞书式侧菜单验收条目与一条纯簿记条目，功能本体已合入 main 无损）
 - removed:
   - `.memory/sessions/tiptap-worktree-SESSION_LOG-backup.md`
+
 
 ### 09:17 | Codex
 
@@ -304,6 +347,7 @@
 - lesson(promoted): 依赖数组 effect 在组件每次挂载（含首次挂载）都会执行——意图为'X 变化时才清理'的 effect 必须用 ref 比较真实变化，否则'写入后紧接着创建挂载'的用户路径必然丢失刚写入的状态；这是首次挂载时序类缺陷的通用形态
 - unresolved: 返修复审（worker 二次确认）待执行；未获授权不 commit
 
+
 ### 09:01 | Codex
 
 - done: 终端面板多标签与工作区快速进入：tab=shell+cwd+label 持久化结构、非活动标签保活挂载、Ctrl+T/W 标签快捷键、+菜单三段式（Shell/Agent/工作区）、新标签继承当前标签 cwd 的组合链路（先进工作区再点 Agent 即在该工作区启动）、Agent 启动命令不持久化（重启后恢复为同位置普通 shell）
@@ -311,6 +355,7 @@
 - modified:
   - `src/shared/types/freeWorkbench.ts;src/renderer/src/store/freeWorkbenchStore.ts;src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
 - lesson(promoted): 多标签终端的正确保活模式是非活动标签 display:none 保活挂载（会话输出后台累积、切换零成本），绝不能按活动标签条件渲染（unmount 即杀 PTY）；CDP Input.dispatchKeyEvent 的修饰键必须用 modifiers 位掩码（Ctrl=2）而非 ctrlKey 布尔字段——布尔字段被静默忽略，事件以无修饰态到达页面
+
 
 ### 08:57 | Codex
 
@@ -322,12 +367,14 @@
 - lesson(promoted): pnpm 硬链接=inode 共享：删 worktree 前必须先停掉所有同 store 的 dev/esbuild/electron 进程，否则 Windows 下二进制硬链接拒绝删除（rename 可以、delete 不行）；git worktree remove 遇到含 node_modules 的目录必报 Directory not empty，正确顺序是 worktree remove --force 解除注册后手动清目录
 - unresolved: 三个 worktree 残留目录（各 4 个二进制硬链接）待 dev 会话关闭后执行 scripts/cleanup-worktree-residue.cmd 清理；分支 codex/excel-editing/codex/word-editing/codex/tiptap-migration/codex/agent-sidebar 尚未删除，等用户确认
 
+
 ### 08:42 | Codex
 
 - done: 终端面板 Agent 快捷启动扩展：新增 Pi 与 Antigravity(agy) 启动项，菜单打开时经 terminal:detect-commands IPC(where.exe 按 PATHEXT 探测)标注未安装；修复 TERM 后 Pi/agy TUI 均实测交互渲染正常
 - modified:
   - `src/main/services/TerminalService.ts;src/main/ipcHandlers.ts;src/preload/index.ts;src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
 - lesson(promoted): Windows CLI shim 形态决定 shell 兼容性：npm 安装的 ps1/cmd shim(pi.ps1/codex.ps1)在 CMD 下不可执行，原生 exe shim(claude.exe/agy.exe)全 shell 通用；命令可用性探测用 where.exe（按 PATHEXT 匹配，与 shell 解析语义一致），pty 服务应暴露探测 IPC 而不是让 UI 静态猜安装状态——respawn 后才发现命令不存在是最差 UX（会话已被杀掉）
+
 
 ### 07:46 | Codex
 
@@ -363,6 +410,32 @@
 - lesson(promoted): 共享 dev 数据目录跨基线前向不兼容会白屏：main 分支新增的 pane 类型数据会让旧基线 freeWorkbench treeMinWidth 崩溃且 sanitize 不拦（存在即合法，类型未知才炸）；排查先查 config-dev.json 的 freeWorkbenchLive.panes 类型值，验收用 MULTIDECK_INSTANCE 隔离实例而非清数据
 - lesson(promoted): zustand 迁移逻辑只在初始化时执行一次，新键持久化靠交互触发——CDP 验收迁移路径必须区分活态（__workbenchStore.getState）与持久态（storeGet），否则把设计语义误报为 bug；侧边栏收起是零宽容器保活不是 display:none，可见性探针要沿父链查零宽裁剪
 - unresolved: 独立 worker 全面审核（spec 符合性+真机验收）待执行；未获授权不 commit
+
+### 07:31 | Codex
+
+- done: W2 browser-use 主进程服务与 Agent 工具集：BrowserUseService（注册表/面板仲裁/快照代际/CDP动作/演出广播/下载拦截）、7个browser_*工具、域名授权三级存储、PermissionEngine hooks最小侵入集成、审批叙事browser分支
+- added:
+  - `src/main/services/browserUse/BrowserUseService.ts;src/main/services/browserUse/browserUseTools.ts;src/main/services/browserUse/domainGrants.ts;src/main/services/browserUse/index.ts;scripts/spike-browser-use/w2-verify.mjs;scripts/spike-browser-use/lib/w2-harness-main.cjs`
+- modified:
+  - `src/main/services/permissionPolicy.ts;src/main/services/PermissionEngine.ts;src/main/services/approvalNarrator.ts;src/main/ipcHandlers.ts;src/main/services/AgentSessionService.ts;src/shared/types/agentRuntime.ts`
+- lesson: Electron webContents.debugger 的 sendCommand/executeJavaScript 在页面导航边缘可能永不 resolve，必须 Promise.race 硬超时防御；隐藏窗口截图需 backgroundThrottling:false，完全 show:false 的窗口新版 Chromium 不产合成帧
+
+
+### 07:18 | Codex
+
+- done: W3 browser-use 渲染层桥接：preload browseruse:* API 七成员、browserUseBridge 渲染层登记簿记模块、FreeWebTabView 注册/注销接线与 AgentControlOverlay 挂载（含坐标换算与接管释放语义）、FreeWorkbenchPage create-pane 监听与回执链路；CDP 行为验证 8/8 通过
+- context: feat/browser-use worktree 多 worker 并行，W3 负责渲染层桥（契约 docs/agent/browser-use-impl-contract.md 五、W3）
+- decision: type='browser' 实为 web 面板（FreePaneType 无 browser 成员）；create-pane 无 url 载荷时保持起始页并立即回执仅含 paneId；接管释放为渲染层本地状态，下一轮 overlay-state 上升沿重新激活
+- added:
+  - `src/renderer/src/services/browserUseBridge.ts`
+  - `scripts/verify-w3-browseruse.mjs`
+- modified:
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+- unresolved: Esc 在 webview 聚焦竞态下偶发不可达（接管按钮兜底）；main 侧 browseruse:* 通道待 W2 实现，IPC 真实往返未验
+
+
 ### 06:53 | Codex
 
 - done: 新增自由工作台终端面板类型：xterm.js + 既有 node-pty 基建接线，支持 shell 选择/重启与 Codex/Claude TUI 快捷启动；修复 TERM=dumb 阻断 TUI 的环境继承问题
@@ -372,6 +445,17 @@
 - modified:
   - `src/shared/types/freeWorkbench.ts;src/renderer/src/store/freeWorkbenchStore.ts;src/renderer/src/components/free/FreePaneHost.tsx;src/renderer/src/components/free/freePaneConstants.ts;src/renderer/src/components/free/FreePaneContextMenu.tsx;src/renderer/src/components/free/FreeTopPill.tsx;src/main/services/TerminalService.ts;package.json;pnpm-lock.yaml`
 - lesson(promoted): node-pty 直通 process.env 环境变量：宿主终端的 TERM=dumb 会让 Codex 等 TUI 判定为非交互终端拒绝运行，PTY 服务层必须强制 TERM=xterm-256color（渲染层固定是 xterm）；TERM/COLORTERM 允许显式注入覆盖。electron-vite dev 对 apply_patch 的 src/main 改动不会自动热重启主进程，需手动重启 dev 验证主进程修复。
+
+
+### 06:52 | Codex
+
+- done: W1 browser-use 感知内核：domSerializer.ts + serializerTypes.ts 实现（xpath 双索引、shadow/同源iframe穿透、坐标顶层视口换算、token三道闸+分页、data-browseruse-idx打标），w1-verify.mjs 38/38 断言通过
+- added:
+  - `src/main/services/browserUse/domSerializer.ts`
+  - `src/main/services/browserUse/serializerTypes.ts`
+  - `scripts/spike-browser-use/w1-verify.mjs`
+  - `scripts/spike-browser-use/lib/w1-harness-main.cjs`
+- lesson(promoted): Electron 调试端口的 Target.createTarget 返回 Not supported，fixture 验证需自起独立 electron harness（9224）隔离；esbuild 转译 domSerializer.ts 后动态 import 在 Windows 必须用 pathToFileURL
 
 ### 06:43 | Codex
 
@@ -384,6 +468,7 @@
   - `SESSION_LOG.md;.memory/sessions/2026-11-24.md;package.json;pnpm-lock.yaml`
 - lesson(promoted): git stash -u 在 Windows 有运行中 Electron 实例时可能 unlink 失败留下脏树，需 git checkout HEAD -- . 补齐还原；stash apply 恢复 untracked 会因既有文件冲突整体中止，此时用 git archive <stash^3> | tar 解包绕开；PowerShell 中 stash@{0} 的大括号会被吞必须改用 SHA
 
+
 ### 06:31 | Codex
 
 - done: 工作区元数据目录 .multichat 全仓更名 .multideck（用户决策反转冻结层规则：1.3.1 无生产数据需兼容）+ Diff Review UI 缺陷修复与原型视觉还原双轨并行。更名线：src/main 12 文件+renderer/shared/scripts/docs 全链扫净，mindmaps/results 迁移源保留历史字面量，rebrand 文档加 SUPERSEDED 批注，gitignore 补 diff-review 条目。UI 线三轮返修：pill 动态定位（callback ref 绑定元素生命周期，实证 hook 实例级 effect 在 portal 条件渲染下永久失效）、hover 按钮锚定 .bn-block-content 染色层（实证 resolver 解析的 .bn-block 外层宽 54px）、modify 蓝边无底色/类型角标（同 hunk 仅首块）/pill 幽灵按钮+分隔线/词级去下划线/幽灵圆角与截断内移、delete 锚定块不再误打 modify 标识、跨块 hunk 联动强调改走 Decoration 通道（实证 classList 直写触发 PM MutationObserver 自激死循环每 17ms 销毁重建）。端到端验收：几何量化 8/11→修正后全过、交互回归 8/8、跨块强调 6/7（唯一失败项复核为探针轨迹问题非缺陷）、真实 Agent 9/10（记录在 .multideck 正确出生）、源码降级 pill 2/2、vitest 1163 全绿
@@ -394,6 +479,7 @@
   - `src/main/services/diffReviewService.ts src/main/services/annotationService.ts src/main/services/agentFileChangeTracker.ts src/main/services/AgentTaskService.ts src/main/services/gitignoreService.ts src/main/services/frontmatterBackupService.ts src/main/services/conversationFrontmatterRepair.ts src/main/services/workbenchService.ts src/main/services/permissionPolicy.ts src/main/services/imageGenTool.ts src/main/services/ImageDownloadService.ts src/main/officeEdit/officeEditSessionService.ts src/main/ipcHandlers.ts src/main/noteManager.ts src/shared/types/agentTask.ts src/shared/types/notes.ts src/renderer/src/components/workbench/markdown/diff/DiffReviewLayer.tsx src/renderer/src/components/workbench/markdown/diff/diffProjection.css src/renderer/src/components/workbench/markdown/diff/diffProjectionDecorations.ts src/renderer/src/components/workbench/markdown/diff/diffProjectionMath.ts src/renderer/src/components/workbench/markdown/diff/DiffReviewSourcePill.tsx docs/workbench/agent-diff-review-design.md docs/design/rebrand-multideck-implementation.md build/skills/internal/workbench-assets/SKILL.md .gitignore .memory/KNOWLEDGE.md`
 - lesson(promoted): PM/BlockNote 视图态投影必须走 Decoration 通道：classList 直写触发 MutationObserver 回读自激死循环（每 17ms 销毁重建），已录入 KNOWLEDGE；portal 条件渲染元素的测量生命周期必须用 callback ref 绑定元素而非 hook 实例；CDP 合成鼠标水平跳跃轨迹不触发 mouseover，hover 验收必须垂直细腻轨迹
 - unresolved: web tsc 有 2 个 terminal pane 相关错误，属并行进行的终端面板工作线在制状态（freeWorkbench.ts/package.json 等非本任务文件），与本任务无关；fm 面板旁孤立数字 2 来源未查明（未能复现）
+
 
 ### 06:22 | Codex
 

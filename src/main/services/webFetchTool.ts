@@ -43,7 +43,8 @@ export async function createWebFetchTool(archiveDir: string) {
       'Use web_search instead when you only have a topic/keyword and need to discover sources.',
       'When the output shows truncation ("chars X-Y of Z"), call again with offset=Y to continue reading.',
       'If the result warns about extraction quality or JS-rendered pages, do not trust partial content silently; consider web_search as a fallback for that source.',
-      'The full content is archived to the archiveFile path; re-read that file with read/shell tools if you need to grep or re-inspect it.'
+      'The full content is archived to the archiveFile path; re-read that file with read/shell tools if you need to grep or re-inspect it.',
+      'Private/loopback/reserved network addresses (localhost, 192.168.x, 169.254.169.254, etc.) are blocked by SSRF protection; do not retry them or try to bypass the block.'
     ],
     parameters: Type.Object({
       url: Type.String({ description: '要抓取的完整 URL（http/https）' }),

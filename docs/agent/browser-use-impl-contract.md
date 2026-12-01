@@ -1,0 +1,126 @@
+> Created: 2026-12-01 06:20 (UTC+8)
+
+# Browser Use 实施契约（worker 协作边界）
+
+本文档是 `feat/browser-use` 分支多 worker 并行开发的**唯一契约权威**。总体设计与选型见 `docs/agent/browser-use-design.md`，本文只定义模块边界、IPC 通道、数据形状与文件所有权。所有开发在 worktree `D:\Project\MultiChat-desk-browseruse` 进行，**禁止触碰主仓 `D:\Project\MultiChat-desk`**。
+
+## 一、本期范围（相对设计文档的调整）
+
+用户明确要求的形态：**自由组合（free_workbench）模式下 Agent 与浏览器面板协同**——
+
+1. Agent 感知当前布局中的 browser 面板后，直接在其中操作；
+2. 没有 browser 面板时，Agent 通过工具自己创建一个；
+3. Agent 操作期间，被操作的浏览器面板覆盖**边缘渐变遮罩**（中间透明），显示**专门设计的 Agent 鼠标指针**，遮罩拦截用户输入避免干扰；用户有明确的退出接管通道。
+
+因此设计文档中「browser-use 专用后台隐藏窗口池」**不在本期范围**：操作目标就是用户可见的浏览器面板。非自由组合模式下 browser 工具退化为「不可用」错误说明。下载拦截、权限分级、scheme 白名单、审批叙事等安全要求**不变**。
+
+## 二、架构与数据流
+
+```
+[Renderer 自由工作台]
+  FreeWebPaneContent/FreeWebTabView
+    ├─ webview 就绪 → invoke browseruse:register-pane {paneId, wcId, url}
+    ├─ webview 销毁/LRU → invoke browseruse:unregister-pane {wcId}
+    ├─ 监听 on browseruse:overlay-state → 渲染 AgentControlOverlay（W4）
+    ├─ 监听 on browseruse:cursor-move → 更新指针位置
+    └─ 监听 on browseruse:create-pane {requestId} → 创建 browser 面板
+         → invoke browseruse:pane-created {requestId, paneId, wcId | error}
+
+[Main]
+  BrowserUseService（单例）
+    ├─ 目标注册表：wcId → {paneId, url, WebContents 引用}
+    ├─ 面板创建仲裁：发 browseruse:create-pane，等待 pane-created（超时 8s）
+    ├─ 感知：注入 domSerializer → snapshot
+    ├─ 动作：webContents.debugger CDP（Input/Runtime/Page）
+    ├─ 演出：动作时广播 overlay-state / cursor-move
+    └─ 权限：browser 工具登记 permissionPolicy，域名授权存储
+
+  browserUseTools.ts → defineTool ×7 → customTools 注入 Agent 会话
+```
+
+## 三、IPC 契约（`browseruse:*` 通道族）
+
+返回结构统一 `{ success, data?, error? }`（项目惯例）。
+
+### Renderer → Main（invoke）
+
+| 通道 | 参数 | 说明 |
+|---|---|---|
+| `browseruse:register-pane` | `{ paneId: string, wcId: number, url: string }` | browser 面板 webview 就绪登记 |
+| `browseruse:unregister-pane` | `{ wcId: number }` | 面板销毁/LRU 注销 |
+| `browseruse:pane-created` | `{ requestId: string, paneId?: string, wcId?: number, error?: string }` | 创建结果回执 |
+| `browseruse:list-panes` | 无 | 调试用：返回注册表快照 |
+| `browseruse:overlay-released` | `{ wcId: number }` | 用户接管回报（Esc/接管按钮）：main 立即结束控制会话窗口，键盘封锁与遮罩演出同步解除 |
+
+### Main → Renderer（send/on）
+
+| 通道 | 负载 | 说明 |
+|---|---|---|
+| `browseruse:create-pane` | `{ requestId: string }` | 请求自由工作台创建 browser 面板 |
+| `browseruse:overlay-state` | `{ wcId: number, active: boolean }` | 控制开始/结束（渲染遮罩） |
+| `browseruse:cursor-move` | `{ wcId: number, x: number, y: number, vw: number, vh: number, kind: 'move' \| 'click' \| 'type' }` | 指针演出。x/y 为页面视口 CSS 坐标，vw/vh 为当时视口尺寸；渲染层按 webview 元素尺寸换算缩放 |
+
+坐标换算契约：渲染层 `scale = webview元素CSS宽度 / vw`，元素内偏移 `(x*scale, y*scale)`。vw/vh 由 main 在动作时实测（`window.innerWidth/innerHeight`）。
+
+## 四、工具集（customTools，注入 Agent 会话）
+
+| 工具 | 参数 | 关键行为 |
+|---|---|---|
+| `browser_tabs` | — | 列出已注册 browser 面板（paneId/wcId/url/title/视口尺寸） |
+| `browser_navigate` | `{ url, wcId? }` | 仅 http/https；无目标时先创建面板；返回标题+快照摘要 |
+| `browser_snapshot` | `{ wcId?, mode? }` | 返回序列化 DOM + snapshotId + stats |
+| `browser_click` | `{ index, snapshotId?, wcId? }` | scrollIntoView→重取坐标→CDP 鼠标事件；无响应降级 el.click() |
+| `browser_type` | `{ index, text, clear?, wcId? }` | 分层输入 + 读回验证 |
+| `browser_scroll` | `{ direction, amount?, wcId? }` | mouseWheel，索引失效重编 |
+| `browser_screenshot` | `{ wcId? }` | JPEG 落盘应用数据目录，返回路径 |
+
+目标解析顺序：显式 wcId → 上次操作目标 → 唯一现存面板 → 多面板时报错要求指定（`browser_tabs` 引导）→ 无面板时自动创建。
+
+**权限**：`click`/`type`/`navigate`（写与导航类）登记进 `permissionPolicy` 的 `BUILTIN_TOOL_EFFECTS`，走既有审批流；域名维度授权存储于 electron-store（`browseruse_domain_grants`）；审批叙事须含「站点 + 元素语义」；`browser_type` 文本在日志/叙事中脱敏（超过 12 字符只留首尾各 2）。
+
+**动作语义分级（2026-12 用户拍板调整，取代原「敏感域名强制逐次确认」）**：
+
+1. 域名授权记忆对敏感域名同样生效——「允许」会话内放行、「总是允许」永久放行、bypass 模式直通；解决知乎/微博等常用站点反复审批的打扰问题。
+2. 决定性动作词表（`consequentialActions.ts`，中英双语）按动作语义而非域名拦截：click/type 目标元素文本/aria-label 命中「支付/发布/删除/授权/交易」类词汇时，**豁免域名记忆与 bypass 直通**，逐次确认不可豁免（审批卡不显示「总是允许」）。语义精确到元素文本——用户在 zhihu.com 点「关注」畅通，点「发布」必确认。
+3. 弱后果社交动作（关注/点赞/收藏/Like/Follow）不入词表，防止审批疲劳稀释真确认的注意力。
+
+**下载**：Agent 控制期间（overlay active）目标 pane 的 `will-download` 拦截并向 Agent 返回结构化说明；非控制期间不干预用户正常下载。
+
+**快照代际**：每次 snapshot 或动作后重索引递增 snapshotId；动作工具携带过期 snapshotId 拒绝执行。索引定位：序号 + xpath 双备，detach 后按 xpath 重找。
+
+## 五、Worker 分工与文件所有权
+
+### W1 感知内核（wave 1）
+
+- 拥有：`src/main/services/browserUse/domSerializer.ts`（注入脚本源码，模板字符串导出）、`src/main/services/browserUse/serializerTypes.ts`
+- 参照 `scripts/spike-browser-use/lib/extract-dom-injected.js` 进化：xpath 双索引、shadow DOM 穿透（参考 `src/shared/utils/webviewScripts.ts` TreeWalker 经验）、同源 iframe 穿透（含 frame 偏移坐标记录 frameX/frameY）、token 三道闸（视口优先/80 字符截断/分页）、`data-browseruse-idx` 标记
+- 验收：worktree 内 spike 脚本对 dev 实例 browser 面板实测，chatgpt.com 与一个密集页面提取指标不劣于 spike 基线（104 tokens/12 元素）
+
+### W4 遮罩 UI（wave 1，与 W1 并行）
+
+- 拥有：`src/renderer/src/components/free/web/AgentControlOverlay.tsx`、`src/renderer/src/components/free/web/agentCursorSvg.ts`（或内联）
+- 专门设计 Agent 指针图标：SVG，风格遵循 DESIGN.md token，视觉上与普通鼠标明确区分（建议机器人/星芒徽章+箭头组合），深色浅色底都可辨
+- 遮罩：四边缘渐变（中间透明）、全量拦截 pointer/keyboard 事件、右上角或顶边的「退出接管」小控件（点击或 Esc 释放）。释放语义：停止当前控制会话的演出与输入封锁、不中止 Agent 任务本身（中止走既有 agent abort）；Agent 的下一个动作会开启新的控制会话，演出自动恢复。接管实现要点：键盘封锁发生在 main 侧 `before-input-event`（webview 聚焦时按键到不了宿主遮罩），故释放必须经 `browseruse:overlay-released` 回报 main 结束会话窗口，否则接管后鼠标已自由、键盘仍被吞。
+- 指针动画：监听 `browseruse:cursor-move`，平滑移动（CSS transition），click 时有点击反馈动画，type 时图标微变
+- 纯展示组件：props 驱动；可先以 dev 实例手动验证。**不碰** FreeWebPaneContent 的挂载点（集成由 W3 完成），但需给出挂载说明（组件 props/使用方式写文件头注释）
+
+### W2 服务与工具（wave 2，依赖 W1）
+
+- 拥有：`src/main/services/browserUse/BrowserUseService.ts`、`browserUseTools.ts`、`domainGrants.ts`、`src/main/services/browserUse/index.ts`；修改 `src/main/ipcHandlers.ts`（注册通道）、`src/main/services/permissionPolicy.ts`（登记工具效果）
+- customTools 接入点：参照 `webFetchTool.ts` 模式，在 `AgentSessionService` customTools 数组追加（三个注册点）——**该文件修改幅度控制在最小**，追加数组元素即可
+- 审批叙事扩展：`narrateApproval` 增加 browser 工具分支（站点+元素语义）
+- 验收：CDP 行为级脚本全链路（navigate→snapshot→click→type→读回）
+
+### W3 渲染层桥接（wave 2，与 W2 并行）
+
+- 拥有：`src/preload/index.ts` + `src/preload/index.d.ts`（API 类型派生）、renderer 侧注册逻辑（`FreeWebTabView.tsx`/`FreeWebPaneContent.tsx` 的 register/unregister 接线）、`browseruse:create-pane` 监听与面板创建（复用 `freeWorkbenchStore.addPane('browser')` 路径）、overlay-state/cursor-move 事件订阅分发、AgentControlOverlay 挂载（W4 产出）
+- 注意 preload 的 API 类型契约：`src/preload/index.d.ts` 与 `src/renderer/src/env.d.ts` 均从 preload 导出类型派生，不维护重复接口
+- 创建面板时的初始 URL：tool 指定的 url 直接导航，未指定则保持面板默认起始页
+
+## 六、共同约束
+
+- TypeScript strict，禁 any；eslint 零警告（按文件过滤自查）
+- 定向类型检查：`npx tsc --noEmit -p tsconfig.node.json --composite false --incremental false` 与 `tsconfig.web.json` 同理
+- 不改无关文件；worker 间交叉文件（ipcHandlers/preload）按所有权划分，冲突留给主控集成
+- 每个 worker 完成时：报告改动文件清单、验证证据（命令输出）、未决问题
+- 提交规范：worker 不自行 git commit，主控统一验收后提交

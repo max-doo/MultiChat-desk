@@ -549,6 +549,55 @@ const api = {
     return () => { ipcRenderer.removeListener('webview:open-browser-pane', handler) }
   },
 
+  // ── browseruse:* 通道族（契约 docs/agent/browser-use-impl-contract.md 第三节）──
+  // 自由工作台 browser（web）面板与 BrowserUseService 的桥：目标注册表登记/注销、
+  // 面板创建请求与回执、控制演出状态与指针坐标转发。
+  browserUseRegisterPane: (payload: { paneId: string; wcId: number; url: string }): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('browseruse:register-pane', payload),
+
+  browserUseUnregisterPane: (payload: { wcId: number }): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('browseruse:unregister-pane', payload),
+
+  browserUsePaneCreated: (payload: { requestId: string; paneId?: string; wcId?: number; error?: string }): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('browseruse:pane-created', payload),
+
+  browserUseListPanes: (): Promise<{ success: boolean; data?: unknown; error?: string }> =>
+    ipcRenderer.invoke('browseruse:list-panes'),
+
+  /** 用户接管回报（Esc/接管按钮）：main 结束控制会话窗口，键盘封锁与遮罩同步解除 */
+  browserUseOverlayReleased: (payload: { wcId: number }): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('browseruse:overlay-released', payload),
+
+  /** dev-only 诊断通道：向 webContents 注入键盘事件，接管链路回归验证用（probe-escape-takeover.mjs） */
+  browserUseDebugSendKey: (payload: { wcId: number; keyCode: string }): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('browseruse:debug-send-key', payload),
+
+  /** 主进程请求自由工作台创建 browser 面板（url 可选，由渲染层导航到初始地址） */
+  onBrowserUseCreatePane: (cb: (data: { requestId: string; url?: string }) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: { requestId: string; url?: string }): void => cb(data)
+    ipcRenderer.on('browseruse:create-pane', handler)
+    return () => { ipcRenderer.removeListener('browseruse:create-pane', handler) }
+  },
+
+  /** Agent 控制开始/结束（wcId 匹配的面板渲染/隐藏接管遮罩） */
+  onBrowserUseOverlayState: (cb: (data: { wcId: number; active: boolean }) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number; active: boolean }): void => cb(data)
+    ipcRenderer.on('browseruse:overlay-state', handler)
+    return () => { ipcRenderer.removeListener('browseruse:overlay-state', handler) }
+  },
+  onBrowserUseOverlayRelease: (cb: (data: { wcId: number }) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number }): void => cb(data)
+    ipcRenderer.on('browseruse:overlay-release', handler)
+    return () => { ipcRenderer.removeListener('browseruse:overlay-release', handler) }
+  },
+
+  /** 指针演出坐标（页面视口 CSS 像素 + 当时视口尺寸），渲染层按 webview 元素尺寸换算缩放 */
+  onBrowserUseCursorMove: (cb: (data: { wcId: number; x: number; y: number; vw: number; vh: number; kind: 'move' | 'click' | 'type' }) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number; x: number; y: number; vw: number; vh: number; kind: 'move' | 'click' | 'type' }): void => cb(data)
+    ipcRenderer.on('browseruse:cursor-move', handler)
+    return () => { ipcRenderer.removeListener('browseruse:cursor-move', handler) }
+  },
+
   /** 在系统默认浏览器中打开 http/https 链接 */
   openExternal: (url: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('shell:open-external', { url }),

@@ -1,0 +1,1333 @@
+/**
+ * BrowserUseService — browser-use 主进程单例。
+ *
+ * 职责（契约 docs/agent/browser-use-impl-contract.md 第二节）：
+ * - 目标注册表：wcId → { paneId, url, webContents }，由渲染层 browser 面板登记/注销；
+ * - 面板创建仲裁：向主窗口发 browseruse:create-pane，等待 browseruse:pane-created 回执（8s 超时）；
+ * - 感知：webContents.executeJavaScript 注入 domSerializer，管理 snapshotId 代际与元素元数据缓存；
+ * - 动作：webContents.debugger CDP（Input domain），attach/detach 防御沿用 AutomationService 模式；
+ * - 演出：动作期间向主窗口广播 overlay-state / cursor-move；
+ * - 下载拦截：overlay active 期间目标 pane 的 will-download 取消并回传结构化说明；
+ * - 域名授权：DomainGrantRegistry，经 PermissionEngine 的 browser hooks 集成审批流。
+ *
+ * 快照代际语义（契约第四节）：
+ * - browser_snapshot / navigate / scroll 后重索引并递增 snapshotId；
+ * - click/type 后做序列化哈希对比，DOM 变化才递增并刷新缓存；无变化保持原代际，
+ *   允许 Agent 持同一 snapshotId 连续动作（先输入后提交等链式操作）。
+ * - 动作携带过期 snapshotId 一律拒绝。
+ */
+
+import electron from 'electron'
+import type { WebContents } from 'electron'
+
+// electron 是 CJS 模块：esbuild 打包（验证 harness）下命名导入不可用，
+// 经默认导入解构兼容两种加载形态。
+const electronWebContents = electron.webContents
+import { buildSerializerExpression, SCOPE_RESOLVER_SCRIPT } from './domSerializer'
+import type { DomSnapshot, SerializedElement } from './serializerTypes'
+import { DomainGrantRegistry } from './domainGrants'
+import { detectConsequentialAction } from './consequentialActions'
+import { registerBrowserPermissionHooks } from '../PermissionEngine'
+
+export interface BrowserPaneInfo {
+  paneId: string
+  wcId: number
+  url: string
+}
+
+interface PaneEntry {
+  paneId: string
+  wcId: number
+  url: string
+  wc: WebContents
+}
+
+interface SnapshotCacheEntry {
+  snapshotId: number
+  url: string
+  hash: string
+  elements: SerializedElement[]
+  page: number
+  totalPages: number
+}
+
+export interface BrowserActionTarget {
+  wcId: number
+  paneId: string
+  wc: WebContents
+}
+
+export type TargetResolution =
+  | { ok: true; target: BrowserActionTarget; created: boolean }
+  | { ok: false; error: string }
+
+export interface BrowserUseServiceDeps {
+  /** electron-store 兼容存储（域名授权持久化）。 */
+  store: { get(key: string): unknown; set(key: string, value: unknown): void }
+  /** 主窗口 webContents 访问器（演出广播与面板创建仲裁的唯一通道）。 */
+  getMainWindowWebContents: () => WebContents | null
+}
+
+const PANE_CREATE_TIMEOUT_MS = 8000
+const NAVIGATE_TIMEOUT_MS = 15000
+const OVERLAY_IDLE_MS = 500
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/**
+ * CDP 命令与页面求值的硬超时防御：目标页面在导航/崩溃/卡死边缘时，
+ * debugger.sendCommand 与 executeJavaScript 都可能永不 resolve（w2-verify 实测
+ * 长链操作后的 mouseWheel 即属此类）。任何一步超时按失败处理并走降级路径，
+ * 绝不能让单个动作无限悬挂 Agent 的工具调用。
+ */
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} 超时（${ms}ms）`)), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
+}
+
+// FNV-1a 64 位（BigInt 实现，长度参与输出）：DOM 变化判据的哈希强度升级，djb2 32 位理论可碰撞。
+function hashText(text: string): string {
+  let hash = 0xcbf29ce484222325n
+  const prime = 0x100000001b3n
+  const mask = 0xffffffffffffffffn
+  for (let i = 0; i < text.length; i++) {
+    hash ^= BigInt(text.charCodeAt(i))
+    hash = (hash * prime) & mask
+  }
+  return hash.toString(36) + ':' + text.length
+}
+
+/** 页面内坐标测量：把元素 rect 换算到顶层视口坐标系（同源 iframe 链逐层累加）。 */
+const MEASURE_HELPER_SCRIPT = String.raw`
+function browserUseMeasureInTopViewport(el) {
+  var rect = el.getBoundingClientRect()
+  var x = rect.left
+  var y = rect.top
+  var win = el.ownerDocument && el.ownerDocument.defaultView
+  var depth = 0
+  while (win && win.frameElement && depth < 10) {
+    try {
+      var fr = win.frameElement.getBoundingClientRect()
+      x += fr.left + (win.frameElement.clientLeft || 0)
+      y += fr.top + (win.frameElement.clientTop || 0)
+    } catch (e) { break }
+    win = win.parent
+    depth++
+  }
+  return { x: x, y: y, width: rect.width, height: rect.height }
+}
+`
+
+/** 定位 + scrollIntoView + 顶层视口坐标重测量。 */
+function buildLocateExpression(meta: SerializedElement): string {
+  return (
+    '(function(){' +
+    SCOPE_RESOLVER_SCRIPT +
+    MEASURE_HELPER_SCRIPT +
+    'var meta=' + JSON.stringify(meta) + ';' +
+    'var el=resolveBrowserUseElement(meta);' +
+    'if(!el||!el.isConnected)return{found:false};' +
+    'try{el.scrollIntoView({block:"center",inline:"center",behavior:"instant"})}catch(e){try{el.scrollIntoView()}catch(e2){}}' +
+    'var m=browserUseMeasureInTopViewport(el);' +
+    'var tag=el.tagName?el.tagName.toLowerCase():"";' +
+    'var fp=["checked"in el?String(el.checked):"","value"in el?String(el.value).slice(0,80):"",el.getAttribute("aria-expanded")||"",el.getAttribute("aria-selected")||"",String(el.className).slice(0,120)].join("|");' +
+    'fp+="|"+(el.getAttribute("aria-checked")||"")+"|"+(el.getAttribute("aria-pressed")||"")+"|"+(el.getAttribute("data-state")||"");' +
+    'return{' +
+    'found:true,' +
+    'cx:m.x+m.width/2,cy:m.y+m.height/2,' +
+    'x:m.x,y:m.y,width:m.width,height:m.height,' +
+    'vw:window.innerWidth,vh:window.innerHeight,' +
+    'tag:tag,' +
+    'stateFp:fp,' +
+    'isInput:tag==="input"||tag==="textarea",' +
+    'isContentEditable:el.isContentEditable===true' +
+    '};})()'
+  )
+}
+
+/** 动作后元素状态指纹复测（与 locate 内同一配方），供「文本未变但状态已变」判定。 */
+function buildStateFingerprintExpression(meta: SerializedElement): string {
+  return (
+    '(function(){' +
+    SCOPE_RESOLVER_SCRIPT +
+    'var meta=' + JSON.stringify(meta) + ';' +
+    'var el=resolveBrowserUseElement(meta);' +
+    'if(!el||!el.isConnected)return{fp:null};' +
+    'var fp=["checked"in el?String(el.checked):"","value"in el?String(el.value).slice(0,80):"",el.getAttribute("aria-expanded")||"",el.getAttribute("aria-selected")||"",String(el.className).slice(0,120)].join("|");' +
+    'fp+="|"+(el.getAttribute("aria-checked")||"")+"|"+(el.getAttribute("aria-pressed")||"")+"|"+(el.getAttribute("data-state")||"");' +
+    'return{fp:fp};' +
+    '})()'
+  )
+}
+
+interface LocateResult {
+  found: boolean
+  cx?: number
+  cy?: number
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  vw?: number
+  vh?: number
+  tag?: string
+  stateFp?: string
+  isInput?: boolean
+  isContentEditable?: boolean
+}
+
+/** 读回元素当前文本值（input/textarea 取 value，其余取 innerText/textContent）。 */
+function buildReadbackExpression(meta: SerializedElement): string {
+  return (
+    '(function(){' +
+    SCOPE_RESOLVER_SCRIPT +
+    'var meta=' + JSON.stringify(meta) + ';' +
+    'var el=resolveBrowserUseElement(meta);' +
+    'if(!el||!el.isConnected)return{found:false,value:""};' +
+    'var v="";' +
+    'try{if(el.value!==undefined&&el.value!==null)v=String(el.value);else v=el.innerText||el.textContent||""}catch(e){}' +
+    'return{found:true,value:v};})()'
+  )
+}
+
+/**
+ * 输入降级层二的页面内脚本：execCommand 链。
+ * 受控框架（ProseMirror 等）能感知 execCommand 输入，是 Input.insertText 失败后的首选降级。
+ */
+function buildExecCommandTypeExpression(meta: SerializedElement, text: string, clear: boolean): string {
+  return (
+    '(function(){' +
+    SCOPE_RESOLVER_SCRIPT +
+    'var meta=' + JSON.stringify(meta) + ';' +
+    'var text=' + JSON.stringify(text) + ';' +
+    'var el=resolveBrowserUseElement(meta);' +
+    'if(!el||!el.isConnected)return{done:false,step:"resolve"};' +
+    'try{el.focus()}catch(e){}' +
+    (clear
+      ? 'try{if(el.select)el.select();else if(document.execCommand)document.execCommand("selectAll",false,null)}catch(e){}' +
+        'try{if(document.execCommand)document.execCommand("delete",false,null)}catch(e){}'
+      : '') +
+    'var ok=false;' +
+    'try{ok=document.execCommand?document.execCommand("insertText",false,text):false}catch(e){ok=false}' +
+    'return{done:ok,step:"execCommand"};})()'
+  )
+}
+
+/**
+ * 输入降级层三：值注入 + InputEvent 受控组件握手链。
+ * 与 webviewScripts.ts buildTextareaInputScript 的 doubao/qwen/deepseek 分支同源：
+ * beforeinput → 原生 setter → input/change → compositionend，供 React/Semi/AntD 同步内部状态。
+ * clear=false 时在光标位置（selectionStart/End）插入而非整体替换。
+ */
+function buildValueInjectionTypeExpression(meta: SerializedElement, text: string, clear: boolean): string {
+  return (
+    '(function(){' +
+    SCOPE_RESOLVER_SCRIPT +
+    'var meta=' + JSON.stringify(meta) + ';' +
+    'var text=' + JSON.stringify(text) + ';' +
+    'var el=resolveBrowserUseElement(meta);' +
+    'if(!el||!el.isConnected)return{done:false,step:"resolve"};' +
+    'try{el.focus()}catch(e){}' +
+    'var tag=el.tagName?el.tagName.toLowerCase():"";' +
+    'if(tag==="input"||tag==="textarea"){' +
+    'var proto=tag==="textarea"?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;' +
+    'var setter=Object.getOwnPropertyDescriptor(proto,"value");' +
+    'var finalText=text;' +
+    (clear
+      ? ''
+      : 'try{' +
+        'var cur=String(el.value||"");' +
+        'var s=typeof el.selectionStart==="number"?el.selectionStart:cur.length;' +
+        'var e2=typeof el.selectionEnd==="number"?el.selectionEnd:cur.length;' +
+        'finalText=cur.slice(0,s)+text+cur.slice(e2);' +
+        '}catch(e){}' +
+        'try{el.select()}catch(e){}') +
+    'try{el.dispatchEvent(new InputEvent("beforeinput",{bubbles:true,cancelable:true,data:text,inputType:"insertText"}))}catch(e){}' +
+    'try{' +
+    'if(setter&&setter.set)setter.set.call(el,finalText);else el.value=finalText;' +
+    '}catch(e){try{el.value=finalText}catch(e2){}}' +
+    'try{el.dispatchEvent(new InputEvent("input",{bubbles:true,cancelable:false,data:text,inputType:"insertText"}))}catch(e){try{el.dispatchEvent(new Event("input",{bubbles:true}))}catch(e2){}}' +
+    'try{el.dispatchEvent(new Event("change",{bubbles:true}))}catch(e){}' +
+    'try{el.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true,data:text}))}catch(e){}' +
+    'return{done:true,step:"value-injection"};' +
+    '}' +
+    'if(el.isContentEditable){' +
+    'try{' +
+    (clear ? 'el.textContent=""' : '') +
+    'el.textContent=' + (clear ? 'text' : '(el.textContent||"")+text') + ';' +
+    'el.dispatchEvent(new InputEvent("beforeinput",{bubbles:true,cancelable:true,data:text,inputType:"insertText"}));' +
+    'el.dispatchEvent(new InputEvent("input",{bubbles:true,cancelable:false,data:text,inputType:"insertText"}));' +
+    'el.dispatchEvent(new Event("change",{bubbles:true}));' +
+    '}catch(e){}' +
+    'return{done:true,step:"value-injection"};' +
+    '}' +
+    'return{done:false,step:"unsupported-element"};})()'
+  )
+}
+
+/** el.click() 兜底（坐标注入无 DOM 响应时的降级路径）。 */
+function buildElementClickExpression(meta: SerializedElement): string {
+  return (
+    '(function(){' +
+    SCOPE_RESOLVER_SCRIPT +
+    'var meta=' + JSON.stringify(meta) + ';' +
+    'var el=resolveBrowserUseElement(meta);' +
+    'if(!el||!el.isConnected)return{done:false};' +
+    'try{el.click();return{done:true}}catch(e){return{done:false,error:String(e&&e.message||e)}}' +
+    '})()'
+  )
+}
+
+function normalizeForCompare(value: string): string {
+  return (value || '').replace(/\u200B/g, '').replace(/\s+/g, ' ').trim()
+}
+
+export class BrowserUseService {
+  private panes = new Map<number, PaneEntry>()
+  private snapshots = new Map<number, SnapshotCacheEntry>()
+  private lastTargetWcId: number | null = null
+  private pendingPaneCreates = new Map<
+    string,
+    { resolve: (value: { paneId: string; wcId: number }) => void; timer: NodeJS.Timeout }
+  >()
+  /** wcId → overlay 活跃截止时间戳；动作演出心跳。 */
+  private overlayUntil = new Map<number, number>()
+  private overlayTimers = new Map<number, NodeJS.Timeout>()
+  /** 下载拦截缓冲：wcId → 结构化说明列表，动作返回时读取并清空。 */
+  private downloadNotices = new Map<number, Array<{ fileName: string; url: string; totalBytes: number }>>()
+  private downloadHookInstalled = false
+  private grants: DomainGrantRegistry
+
+  constructor(private readonly deps: BrowserUseServiceDeps) {
+    this.grants = new DomainGrantRegistry({
+      get: (key) => deps.store.get(key) as never,
+      set: (key, value) => deps.store.set(key, value)
+    })
+    registerBrowserPermissionHooks({
+      resolve: (toolName, args) => this.buildPermissionVerdict(toolName, args),
+      record: (toolName, args, decision) => this.recordGrantDecision(toolName, args, decision)
+    })
+  }
+
+  // ───────────────────────────── 目标注册表 ─────────────────────────────
+
+  public registerPane(paneId: string, wcId: number, url: string): { ok: boolean; error?: string } {
+    const wc = electronWebContents.fromId(wcId)
+    if (!wc || wc.isDestroyed()) {
+      return { ok: false, error: `webContents ${wcId} 不存在或已销毁` }
+    }
+    const existing = this.panes.get(wcId)
+    if (existing) {
+      existing.paneId = paneId
+      existing.url = url || existing.url
+      // D6：宿主重建重挂载场景重播当前 overlay 状态，避免「无遮罩幽灵指针」撕裂态。
+      // 首次注册不广播（初始必为 inactive，无信息增量）。
+      this.sendToMainWindow('browseruse:overlay-state', { wcId, active: this.isOverlayActive(wcId) })
+      return { ok: true }
+    }
+    const entry: PaneEntry = { paneId, wcId, url, wc }
+    this.panes.set(wcId, entry)
+    wc.on('destroyed', () => this.unregisterPane(wcId))
+    const syncUrl = (): void => {
+      const current = this.panes.get(wcId)
+      if (!current || wc.isDestroyed()) return
+      try {
+        const next = wc.getURL()
+        if (next) current.url = next
+      } catch {
+        /* destroyed race */
+      }
+    }
+    wc.on('did-navigate', syncUrl)
+    wc.on('did-navigate-in-page', syncUrl)
+    this.ensureDownloadHook(wc)
+    return { ok: true }
+  }
+
+  public unregisterPane(wcId: number): void {
+    // 先释放 debugger：releaseDebugger 依赖 panes 表查 wc，先删会使 detach 成为死代码
+    this.releaseDebugger(wcId)
+    this.panes.delete(wcId)
+    this.snapshots.delete(wcId)
+    this.downloadNotices.delete(wcId)
+    if (this.lastTargetWcId === wcId) this.lastTargetWcId = null
+    const timer = this.overlayTimers.get(wcId)
+    if (timer) clearTimeout(timer)
+    this.overlayTimers.delete(wcId)
+    this.overlayUntil.delete(wcId)
+  }
+
+  public listPanes(): BrowserPaneInfo[] {
+    return [...this.panes.values()].map((entry) => ({
+      paneId: entry.paneId,
+      wcId: entry.wcId,
+      url: entry.url
+    }))
+  }
+
+  /** 面板实时元数据（browser_tabs 用）：标题 + 视口尺寸。读取失败降级为空值。 */
+  public async describePane(wcId: number): Promise<{ title: string; viewport: string }> {
+    const entry = this.panes.get(wcId)
+    if (!entry || entry.wc.isDestroyed()) return { title: '', viewport: '' }
+    let title = ''
+    try {
+      title = entry.wc.getTitle() || ''
+    } catch {
+      /* destroyed race */
+    }
+    const size = await this.evaluateInPage<{ vw?: number; vh?: number }>(
+      entry.wc,
+      '(function(){return{vw:window.innerWidth,vh:window.innerHeight}})()'
+    )
+    const viewport = size?.vw && size?.vh ? `${size.vw}x${size.vh}` : ''
+    return { title, viewport }
+  }
+
+  // ───────────────────────────── 面板创建仲裁 ─────────────────────────────
+
+  /** pane-created 回执（ipcHandlers 通道转调）。 */
+  public handlePaneCreated(payload: { requestId: string; paneId?: string; wcId?: number; error?: string }): void {
+    const pending = this.pendingPaneCreates.get(payload.requestId)
+    if (!pending) return
+    this.pendingPaneCreates.delete(payload.requestId)
+    clearTimeout(pending.timer)
+    if (payload.error || typeof payload.wcId !== 'number') {
+      pending.resolve({ paneId: '', wcId: -1 })
+      return
+    }
+    pending.resolve({ paneId: payload.paneId ?? '', wcId: payload.wcId })
+  }
+
+  private requestCreatePane(initialUrl?: string): Promise<{ paneId: string; wcId: number } | null> {
+    const mainWc = this.deps.getMainWindowWebContents()
+    if (!mainWc || mainWc.isDestroyed()) return Promise.resolve(null)
+    const requestId = `bu-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingPaneCreates.delete(requestId)
+        resolve(null)
+      }, PANE_CREATE_TIMEOUT_MS)
+      this.pendingPaneCreates.set(requestId, {
+        resolve: (value) => resolve(value.wcId > 0 ? value : null),
+        timer
+      })
+      try {
+        mainWc.send('browseruse:create-pane', { requestId, url: initialUrl })
+      } catch {
+        clearTimeout(timer)
+        this.pendingPaneCreates.delete(requestId)
+        resolve(null)
+      }
+    })
+  }
+
+  /**
+   * 目标解析顺序（契约第四节）：
+   * 显式 wcId → 上次操作目标 → 唯一现存面板 → 多面板报错 → 无面板自动创建。
+   */
+  public async resolveTarget(explicitWcId: number | undefined, allowCreate: boolean, initialUrl?: string): Promise<TargetResolution> {
+    const wrap = (entry: PaneEntry, created: boolean): TargetResolution => ({
+      ok: true,
+      created,
+      target: { wcId: entry.wcId, paneId: entry.paneId, wc: entry.wc }
+    })
+    if (typeof explicitWcId === 'number') {
+      const entry = this.panes.get(explicitWcId)
+      if (!entry) {
+        const hint = this.lastTargetWcId !== null && this.panes.has(this.lastTargetWcId)
+          ? `正确的当前目标可能是 wcId=${this.lastTargetWcId}；`
+          : this.panes.size === 1
+            ? `当前唯一面板的 wcId=${[...this.panes.keys()][0]}；`
+            : ''
+        return {
+          ok: false,
+          error: `指定的 wcId ${explicitWcId} 不在已注册浏览器面板中。${hint}最稳妥的做法是省略 wcId 参数（自动使用上次/唯一面板），或用 browser_tabs 查看可用面板后复制真实 wcId`
+        }
+      }
+      return wrap(entry, false)
+    }
+    if (this.lastTargetWcId !== null) {
+      const entry = this.panes.get(this.lastTargetWcId)
+      if (entry && !entry.wc.isDestroyed()) return wrap(entry, false)
+    }
+    const alive = [...this.panes.values()].filter((entry) => !entry.wc.isDestroyed())
+    if (alive.length === 1) return wrap(alive[0], false)
+    if (alive.length > 1) {
+      const listing = alive.map((entry) => `wcId=${entry.wcId} pane=${entry.paneId} ${entry.url}`).join('；')
+      return {
+        ok: false,
+        error: `存在 ${alive.length} 个浏览器面板，请用 wcId 参数明确指定目标（${listing}）；不确定时先调用 browser_tabs`
+      }
+    }
+    if (!allowCreate) {
+      return { ok: false, error: '当前没有可用的浏览器面板' }
+    }
+    const created = await this.requestCreatePane(initialUrl)
+    if (!created) {
+      return {
+        ok: false,
+        error:
+          '无法自动创建浏览器面板：当前工作台不在自由组合模式，或主窗口未就绪。' +
+          '请切换到自由组合模式后重试，或手动添加一个浏览器面板。'
+      }
+    }
+    // 等待渲染层 register-pane 到达（pane-created 先于 register-pane 属正常时序）。
+    const deadline = Date.now() + 4000
+    while (Date.now() < deadline) {
+      const entry = this.panes.get(created.wcId)
+      if (entry) return wrap(entry, true)
+      await sleep(120)
+    }
+    return { ok: false, error: '浏览器面板已创建但注册超时，请重试' }
+  }
+
+  public noteTargetUsed(wcId: number): void {
+    this.lastTargetWcId = wcId
+  }
+
+  // ───────────────────────────── 演出广播 ─────────────────────────────
+
+  private sendToMainWindow(channel: string, payload: unknown): void {
+    try {
+      const mainWc = this.deps.getMainWindowWebContents()
+      if (mainWc && !mainWc.isDestroyed()) mainWc.send(channel, payload)
+    } catch {
+      /* 窗口销毁竞态 */
+    }
+  }
+
+  /** 动作心跳：500ms 无活动自动结束 overlay（契约：简单计数器或无活动自动结束）。 */
+  public noteOverlayActivity(wcId: number): void {
+    const now = Date.now()
+    const wasActive = (this.overlayUntil.get(wcId) ?? 0) > now
+    this.overlayUntil.set(wcId, now + OVERLAY_IDLE_MS)
+    if (!wasActive) {
+      this.sendToMainWindow('browseruse:overlay-state', { wcId, active: true })
+    }
+    const existing = this.overlayTimers.get(wcId)
+    if (existing) clearTimeout(existing)
+    const timer = setTimeout(() => {
+      this.overlayTimers.delete(wcId)
+      if ((this.overlayUntil.get(wcId) ?? 0) <= Date.now()) {
+        this.overlayUntil.delete(wcId)
+        this.sendToMainWindow('browseruse:overlay-state', { wcId, active: false })
+      }
+    }, OVERLAY_IDLE_MS + 30)
+    this.overlayTimers.set(wcId, timer)
+  }
+
+  public isOverlayActive(wcId: number): boolean {
+    return (this.overlayUntil.get(wcId) ?? 0) > Date.now()
+  }
+
+  /**
+   * webviewManager 的 before-input-event 键盘拦截查询：
+   * Agent 控制期间用户键盘输入直达聚焦的 webview（遮罩只能拦鼠标），
+   * 实测会把用户的输入泄漏进表单字段（验收 s4 证据），必须主进程拦截。
+   */
+  public isKeyboardBlocked(wcId: number): boolean {
+    return this.isOverlayActive(wcId)
+  }
+
+  /** 接管释放转发：控制期按下的 Escape 不吞掉，转发渲染层触发本地接管（隐藏遮罩）。 */
+  public forwardEscapeAsRelease(wcId: number): void {
+    this.sendToMainWindow('browseruse:overlay-release', { wcId })
+  }
+
+  /**
+   * 渲染层用户接管回报（Esc/接管按钮）：立即结束该面板的控制会话窗口，
+   * 键盘封锁与遮罩演出同步解除。契约语义是「释放仅停止演出不中止 Agent 任务」，
+   * Agent 的下一个动作会经 noteOverlayActivity 开启新的控制会话，演出自然恢复——
+   * 与渲染层「下一批 active:true 重新点亮遮罩」的语义对称。
+   */
+  public handleUserRelease(wcId: number): void {
+    const timer = this.overlayTimers.get(wcId)
+    if (timer) clearTimeout(timer)
+    this.overlayTimers.delete(wcId)
+    const wasActive = this.isOverlayActive(wcId)
+    this.overlayUntil.delete(wcId)
+    if (wasActive) {
+      this.sendToMainWindow('browseruse:overlay-state', { wcId, active: false })
+    }
+  }
+
+  public broadcastCursor(wcId: number, x: number, y: number, vw: number, vh: number, kind: 'move' | 'click' | 'type'): void {
+    this.sendToMainWindow('browseruse:cursor-move', {
+      wcId,
+      x: Math.round(x),
+      y: Math.round(y),
+      vw,
+      vh,
+      kind
+    })
+  }
+
+  // ───────────────────────────── 下载拦截 ─────────────────────────────
+
+  private ensureDownloadHook(wc: WebContents): void {
+    if (this.downloadHookInstalled) return
+    this.downloadHookInstalled = true
+    const session = wc.session
+    session.on('will-download', (event, item, source) => {
+      try {
+        const sourceWcId = source && !source.isDestroyed() ? source.id : undefined
+        if (typeof sourceWcId !== 'number') return
+        if (!this.panes.has(sourceWcId)) return
+        // 归属窗口按写动作心跳而非演出心跳：点击→页面响应→异步发起下载常超 500ms（D5）。
+        if (!this.isDownloadWatchActive(sourceWcId)) return
+        event.preventDefault()
+        try {
+          item.cancel()
+        } catch {
+          /* preventDefault 已足够 */
+        }
+        const notices = this.downloadNotices.get(sourceWcId) ?? []
+        notices.push({
+          fileName: item.getFilename() || 'unknown',
+          url: item.getURL() || '',
+          totalBytes: item.getTotalBytes()
+        })
+        this.downloadNotices.set(sourceWcId, notices)
+      } catch {
+        /* 拦截失败不阻断用户下载 */
+      }
+    })
+  }
+
+  /** 写动作心跳：下载归属窗口（点击后异步发起下载的覆盖窗口，宽于演出心跳）。 */
+  private downloadWatchUntil = new Map<number, number>()
+
+  private noteWriteAction(wcId: number): void {
+    this.downloadWatchUntil.set(wcId, Date.now() + 4000)
+  }
+
+  private isDownloadWatchActive(wcId: number): boolean {
+    return (this.downloadWatchUntil.get(wcId) ?? 0) > Date.now()
+  }
+
+  private drainDownloadNotices(wcId: number): Array<{ fileName: string; url: string; totalBytes: number }> {
+    const notices = this.downloadNotices.get(wcId) ?? []
+    if (notices.length > 0) this.downloadNotices.delete(wcId)
+    return notices
+  }
+
+  // ───────────────────────────── 感知：快照与代际 ─────────────────────────────
+
+  private async evaluateInPage<T>(wc: WebContents, expression: string): Promise<T | null> {
+    try {
+      const value: unknown = await withTimeout(wc.executeJavaScript(expression, true), 5000, '页面脚本求值')
+      return (value ?? null) as T | null
+    } catch {
+      return null
+    }
+  }
+
+  /** 执行序列化并更新缓存。返回值带分配的 snapshotId。 */
+  public async takeSnapshot(wcId: number, options: { page?: number; forceReindex?: boolean } = {}): Promise<DomSnapshot | null> {
+    const entry = this.panes.get(wcId)
+    if (!entry || entry.wc.isDestroyed()) return null
+    const snapshot = await this.evaluateInPage<DomSnapshot>(entry.wc, buildSerializerExpression({ page: options.page }))
+    if (!snapshot) return null
+    const previous = this.snapshots.get(wcId)
+    const hash = hashText(snapshot.llmText)
+    const unchanged =
+      !options.forceReindex &&
+      previous !== undefined &&
+      previous.hash === hash &&
+      previous.url === snapshot.url &&
+      previous.page === snapshot.page
+    const snapshotId = unchanged ? previous.snapshotId : (previous?.snapshotId ?? 0) + 1
+    snapshot.snapshotId = snapshotId
+    this.snapshots.set(wcId, {
+      snapshotId,
+      url: snapshot.url,
+      hash,
+      elements: snapshot.elements,
+      page: snapshot.page,
+      totalPages: snapshot.totalPages
+    })
+    return snapshot
+  }
+
+  public getSnapshotCache(wcId: number): SnapshotCacheEntry | undefined {
+    return this.snapshots.get(wcId)
+  }
+
+  /**
+   * 动作前的代际与元素校验。
+   * 返回元素元数据，或中文错误文案。
+   */
+  public resolveElementForAction(
+    wcId: number,
+    index: number,
+    snapshotId: number | undefined
+  ): { ok: true; element: SerializedElement; cache: SnapshotCacheEntry } | { ok: false; error: string } {
+    const cache = this.snapshots.get(wcId)
+    if (!cache) {
+      return { ok: false, error: '该面板还没有快照，请先调用 browser_snapshot 获取页面结构和元素序号' }
+    }
+    if (typeof snapshotId === 'number' && snapshotId !== cache.snapshotId) {
+      return {
+        ok: false,
+        error: `快照已过期（你持有的是第 ${snapshotId} 代，当前是第 ${cache.snapshotId} 代）。页面在你上次快照后已变化，请重新调用 browser_snapshot`
+      }
+    }
+    const element = cache.elements[index]
+    if (!element) {
+      return {
+        ok: false,
+        error: `序号 ${index} 不存在于当前快照（共 ${cache.elements.length} 个可交互元素），请检查 browser_snapshot 输出`
+      }
+    }
+    return { ok: true, element, cache }
+  }
+
+  // ───────────────────────────── CDP 通道 ─────────────────────────────
+
+  /**
+   * debugger 生命周期：常驻 attach + 归属簿记。
+   * - 我们自己 attach 的（attachedByUs），在 unregister/destroy 时 detach 释放——
+   *   常驻 attach 改变 webview 行为（debugger 附着期间 beforeunload 拦截语义变化），不能无限持有；
+   * - 复用其他内部消费者（AutomationService 拖拽等）的 attach 时，绝不替对方 detach，
+   *   反向亦然：我们不主动 detach 非自有 attach，对方用后即拆导致的通道中断由下次动作时
+   *   ensure 重挂恢复（行为抖动可自愈）。
+   * 不复用 dispatchFileDrop 的"每次操作 attach/detach"模式：browser-use 动作是高频密集的
+   * 连续调用，w2-verify 实测反复 attach/detach 竞态会随机卡死后续 CDP 命令；
+   * CDP 会话本身支持并发 sendCommand 多路复用。
+   */
+  private attachedByUs = new Set<number>()
+  private attachedBorrowed = new Set<number>()
+
+  private ensureDebuggerAttached(wc: WebContents): void {
+    if (wc.isDestroyed()) return
+    if (wc.debugger.isAttached()) {
+      // 既有 attach：区分自有与借用；自有无需动作，借用只记账不夺权
+      if (!this.attachedByUs.has(wc.id)) this.attachedBorrowed.add(wc.id)
+      return
+    }
+    // 未附着但簿记声称自持：通道被其他消费者（用后即拆模式）连带拆掉，簿记作废重挂
+    this.attachedByUs.delete(wc.id)
+    this.attachedBorrowed.delete(wc.id)
+    try {
+      wc.debugger.attach('1.3')
+      this.attachedByUs.add(wc.id)
+    } catch {
+      /* attach 失败由后续 sendCommand 报错体现 */
+    }
+  }
+
+  /** 只拆除我们自己挂上的 debugger；借用的通道所有权归原消费者，不动。 */
+  private releaseDebugger(wcId: number): void {
+    this.attachedBorrowed.delete(wcId)
+    if (!this.attachedByUs.delete(wcId)) return
+    const entry = this.panes.get(wcId)
+    const wc = entry?.wc
+    if (!wc || wc.isDestroyed()) return
+    try {
+      if (wc.debugger.isAttached()) wc.debugger.detach()
+    } catch {
+      /* guest 销毁竞态下 detach 抛错无害 */
+    }
+  }
+
+  private async withDebugger<T>(wc: WebContents, fn: (send: (method: string, params?: object) => Promise<unknown>) => Promise<T>): Promise<T> {
+    this.ensureDebuggerAttached(wc)
+    const send = (method: string, params?: object): Promise<unknown> =>
+      withTimeout(wc.debugger.sendCommand(method, params ?? {}) as Promise<unknown>, 5000, `CDP ${method}`)
+    return await fn(send)
+  }
+
+  // ───────────────────────────── 动作层 ─────────────────────────────
+
+  /**
+   * 动作后重快照并对比哈希（domChanged 判定与索引刷新）。
+   * 变化时代际递增、缓存刷新；不变化保持原代际（链式动作可复用 snapshotId）。
+   */
+  private async resnapshotAfterAction(wcId: number): Promise<{ domChanged: boolean; snapshot: DomSnapshot | null }> {
+    const before = this.snapshots.get(wcId)
+    const snapshot = await this.takeSnapshot(wcId)
+    if (!snapshot) return { domChanged: false, snapshot: null }
+    const domChanged = !before || before.hash !== hashText(snapshot.llmText) || before.url !== snapshot.url
+    return { domChanged, snapshot }
+  }
+
+  public async clickElement(
+    target: BrowserActionTarget,
+    element: SerializedElement
+  ): Promise<{
+    success: boolean
+    error?: string
+    method?: 'cdp' | 'element-click'
+    domChanged?: boolean
+    navigated?: boolean
+    newUrl?: string
+    snapshotId?: number
+    interactiveCount?: number
+    downloads?: Array<{ fileName: string; url: string; totalBytes: number }>
+  }> {
+    const { wc, wcId } = target
+    this.noteOverlayActivity(wcId)
+    this.noteWriteAction(wcId)
+
+    const located = await this.evaluateInPage<LocateResult>(wc, buildLocateExpression(element))
+    if (!located || !located.found) {
+      return {
+        success: false,
+        error: '元素已从页面中消失（DOM 漂移），请重新调用 browser_snapshot 获取最新序号'
+      }
+    }
+    const cx = located.cx ?? 0
+    const cy = located.cy ?? 0
+    const vw = located.vw ?? 0
+    const vh = located.vh ?? 0
+    const urlBefore = (() => {
+      try {
+        return wc.getURL()
+      } catch {
+        return ''
+      }
+    })()
+    const hashBefore = this.snapshots.get(wcId)?.hash
+
+    this.broadcastCursor(wcId, cx, cy, vw, vh, 'move')
+    await sleep(120)
+
+    let method: 'cdp' | 'element-click' = 'cdp'
+    try {
+      await this.withDebugger(wc, async (send) => {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy })
+        await send('Input.dispatchMouseEvent', {
+          type: 'mousePressed',
+          x: cx,
+          y: cy,
+          button: 'left',
+          clickCount: 1
+        })
+        await sleep(40)
+        await send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased',
+          x: cx,
+          y: cy,
+          button: 'left',
+          clickCount: 1
+        })
+      })
+    } catch (error) {
+      return { success: false, error: `CDP 点击注入失败: ${error instanceof Error ? error.message : String(error)}` }
+    }
+    this.broadcastCursor(wcId, cx, cy, vw, vh, 'click')
+    this.noteOverlayActivity(wcId)
+
+    // 等待页面响应后对比序列化哈希；无响应降级 el.click()
+    await sleep(350)
+    const urlAfterCdp = (() => {
+      try {
+        return wc.getURL()
+      } catch {
+        return ''
+      }
+    })()
+    let probe = await this.takeSnapshot(wcId)
+    // llmText 不含状态指纹（checked/value/aria-expanded/className），
+    // 勾选类元素「状态变了文本没变」会被误判无响应从而二次点击反转状态（D4）——补状态指纹对比。
+    const fingerprintAfter = await this.evaluateInPage<{ fp?: string }>(wc, buildStateFingerprintExpression(element))
+    const cdpResponded =
+      urlAfterCdp !== urlBefore ||
+      (probe !== null && hashText(probe.llmText) !== hashBefore) ||
+      Boolean(fingerprintAfter?.fp && located.stateFp && fingerprintAfter.fp !== located.stateFp)
+
+    if (!cdpResponded) {
+      // 坐标注入无 DOM 响应（动画位移/遮挡等 miss）→ 降级 el.click()
+      const fallback = await this.evaluateInPage<{ done: boolean; error?: string }>(wc, buildElementClickExpression(element))
+      if (!fallback?.done) {
+        return {
+          success: false,
+          method,
+          error: `点击未产生任何页面响应，且 el.click() 兜底失败${fallback?.error ? `: ${fallback.error}` : '（元素不可点击或已失效）'}。请重新快照确认元素状态`,
+          downloads: this.drainDownloadNotices(wcId)
+        }
+      }
+      method = 'element-click'
+      await sleep(350)
+      probe = await this.takeSnapshot(wcId)
+    }
+
+    const finalUrl = (() => {
+      try {
+        return wc.getURL()
+      } catch {
+        return ''
+      }
+    })()
+    const navigated = finalUrl !== urlBefore
+    const cache = this.snapshots.get(wcId)
+    // 下载窗口续期：窗口从动作开始起算会被动作自身耗时（聚焦+快照+指纹求值 1-2.5s）侵蚀，
+    // 收尾时续期保证动作结束后异步发起的下载仍在归属窗内（N5）
+    this.noteWriteAction(wcId)
+    return {
+      success: true,
+      method,
+      domChanged: probe ? navigated || hashText(probe.llmText) !== hashBefore : undefined,
+      navigated,
+      ...(navigated ? { newUrl: finalUrl } : {}),
+      snapshotId: cache?.snapshotId,
+      interactiveCount: cache?.elements.length,
+      downloads: this.drainDownloadNotices(wcId)
+    }
+  }
+
+  public async typeIntoElement(
+    target: BrowserActionTarget,
+    element: SerializedElement,
+    text: string,
+    clear: boolean
+  ): Promise<{
+    success: boolean
+    error?: string
+    method?: 'insertText' | 'execCommand' | 'value-injection'
+    readbackMatched?: boolean
+    snapshotId?: number
+    downloads?: Array<{ fileName: string; url: string; totalBytes: number }>
+  }> {
+    const { wc, wcId } = target
+    this.noteOverlayActivity(wcId)
+    this.noteWriteAction(wcId)
+
+    const located = await this.evaluateInPage<LocateResult>(wc, buildLocateExpression(element))
+    if (!located || !located.found) {
+      return { success: false, error: '输入目标元素已从页面中消失，请重新调用 browser_snapshot' }
+    }
+    // 追加模式下降级重试前的恢复基准：层间失败会把元素值恢复到输入前的原始值，
+    // 避免 insertText 部分写入与后续层级叠加产生重复文本（S2）；
+    // 同时绝不破坏用户输入前已有的内容（不用清空做清理）。
+    const originalReadback = await this.evaluateInPage<{ found: boolean; value: string }>(wc, buildReadbackExpression(element))
+    const originalValue = originalReadback?.found ? originalReadback.value : ''
+    const cx = located.cx ?? 0
+    const cy = located.cy ?? 0
+    const vw = located.vw ?? 0
+    const vh = located.vh ?? 0
+
+    // 点击聚焦（坐标注入，与 click 同路径但不做响应降级——聚焦本身不改变 DOM）
+    this.broadcastCursor(wcId, cx, cy, vw, vh, 'move')
+    await sleep(100)
+    try {
+      await this.withDebugger(wc, async (send) => {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy })
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', clickCount: 1 })
+        await sleep(30)
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy, button: 'left', clickCount: 1 })
+      })
+    } catch {
+      /* 聚焦失败不立即放弃，页面内 focus() 仍可能生效 */
+    }
+    await sleep(120)
+    this.broadcastCursor(wcId, cx, cy, vw, vh, 'type')
+    this.noteOverlayActivity(wcId)
+
+    const expectedNorm = normalizeForCompare(text)
+    const readbackMatches = async (): Promise<boolean> => {
+      const readback = await this.evaluateInPage<{ found: boolean; value: string }>(wc, buildReadbackExpression(element))
+      if (!readback || !readback.found) return false
+      const got = normalizeForCompare(readback.value)
+      if (!got && !expectedNorm) return true
+      if (clear) return got === expectedNorm
+      return got.includes(expectedNorm)
+    }
+
+    let method: 'insertText' | 'execCommand' | 'value-injection' | undefined
+
+    // 层一：CDP Input.insertText（isTrusted 级输入，原生 input/textarea 已验证）
+    try {
+      await this.withDebugger(wc, async (send) => {
+        if (clear) {
+          const modifiers = process.platform === 'darwin' ? 4 : 2 // meta / ctrl
+          await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers })
+          await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers })
+          await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete' })
+          await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Delete', code: 'Delete' })
+        }
+        await send('Input.insertText', { text })
+      })
+      await sleep(100)
+      if (await readbackMatches()) {
+        method = 'insertText'
+      }
+    } catch {
+      /* 降级到层二 */
+    }
+
+    // 层二：execCommand insertText（contenteditable/ProseMirror 框架感知）。
+    // 层一部分写入但读回不匹配时先恢复到输入前原值再降级（保留用户已有内容）（S2）。
+    if (!method) {
+      if (!clear) {
+        await this.evaluateInPage<{ done: boolean }>(wc, buildValueInjectionTypeExpression(element, originalValue, true))
+      }
+      await this.evaluateInPage<{ done: boolean }>(wc, buildExecCommandTypeExpression(element, text, clear))
+      await sleep(100)
+      if (await readbackMatches()) {
+        method = 'execCommand'
+      }
+    }
+
+    // 层三：值注入 + InputEvent 受控组件握手链
+    if (!method) {
+      if (!clear) {
+        await this.evaluateInPage<{ done: boolean }>(wc, buildValueInjectionTypeExpression(element, originalValue, true))
+      }
+      const injected = await this.evaluateInPage<{ done: boolean }>(wc, buildValueInjectionTypeExpression(element, text, clear))
+      await sleep(100)
+      if (injected?.done && (await readbackMatches())) {
+        method = 'value-injection'
+      }
+    }
+
+    this.noteOverlayActivity(wcId)
+    const cache = this.snapshots.get(wcId)
+    if (!method) {
+      return {
+        success: false,
+        error: '三层输入策略（insertText / execCommand / 值注入）读回验证均失败，文本未能进入目标元素',
+        downloads: this.drainDownloadNotices(wcId)
+      }
+    }
+    // 输入后刷新索引（值变化通常不改变 llmText 结构，代际按哈希自然处理）
+    await this.takeSnapshot(wcId)
+    const refreshed = this.snapshots.get(wcId)
+    this.noteWriteAction(wcId)
+    return {
+      success: true,
+      method,
+      readbackMatched: true,
+      snapshotId: refreshed?.snapshotId ?? cache?.snapshotId,
+      downloads: this.drainDownloadNotices(wcId)
+    }
+  }
+
+  public async scrollPage(
+    target: BrowserActionTarget,
+    direction: 'up' | 'down' | 'left' | 'right',
+    amount: number
+  ): Promise<{ success: boolean; error?: string; snapshotId?: number; page?: number; totalPages?: number }> {
+    const { wc, wcId } = target
+    this.noteOverlayActivity(wcId)
+    const viewport = await this.evaluateInPage<{ vw: number; vh: number }>(
+      wc,
+      '({vw: window.innerWidth, vh: window.innerHeight})'
+    )
+    const vw = viewport?.vw ?? 800
+    const vh = viewport?.vh ?? 600
+    const cx = vw / 2
+    const cy = vh / 2
+    const delta = Math.max(60, Math.min(amount, 2000))
+    const deltaX = direction === 'left' ? -delta : direction === 'right' ? delta : 0
+    const deltaY = direction === 'up' ? -delta : direction === 'down' ? delta : 0
+
+    try {
+      await this.withDebugger(wc, async (send) => {
+        await send('Input.dispatchMouseEvent', {
+          type: 'mouseWheel',
+          x: cx,
+          y: cy,
+          deltaX,
+          deltaY
+        })
+      })
+    } catch {
+      // CDP 失败时 JS 兜底
+      await this.evaluateInPage(
+        wc,
+        `window.scrollBy(${deltaX}, ${deltaY}); true`
+      )
+    }
+    this.broadcastCursor(wcId, cx, cy, vw, vh, 'move')
+    this.noteOverlayActivity(wcId)
+    await sleep(250)
+
+    // 滚动后强制重索引（契约：索引失效重编）
+    const snapshot = await this.takeSnapshot(wcId, { forceReindex: true })
+    if (!snapshot) {
+      return { success: false, error: '滚动后快照失败，页面可能已销毁' }
+    }
+    return {
+      success: true,
+      snapshotId: snapshot.snapshotId,
+      page: snapshot.page,
+      totalPages: snapshot.totalPages
+    }
+  }
+
+  public async navigateTo(
+    target: BrowserActionTarget,
+    url: string
+  ): Promise<{ success: boolean; error?: string; finalUrl?: string; title?: string }> {
+    const { wc, wcId } = target
+    this.noteOverlayActivity(wcId)
+    // 创建面板路径下渲染层已按目标 url 发起过导航（D1 修复），重复 loadURL 造成双重加载。
+    // 页面已在目标 url 或正在加载它时直接复用现状，仅等待安定。
+    try {
+      const current = wc.getURL()
+      if (current === url) {
+        // 同 url 但仍在加载中：等安定后再报成功，避免快照落在半渲染页面上
+        if (wc.isLoading()) {
+          return await this.waitNavigationSettled(target, url)
+        }
+        await sleep(400)
+        const entry = this.panes.get(wcId)
+        if (entry) entry.url = current
+        return { success: true, finalUrl: current, title: wc.getTitle() || '' }
+      }
+    } catch {
+      /* destroyed race，走正常导航报错路径 */
+    }
+    // loadURL 自身等待 did-finish-load/did-fail-load 落定并以 reject 上报错误（含错误码），
+    // 无需再叠事件监听；但必须与超时竞速——挂死的页面 loadURL 永不落定，裸 await 会让超时失效
+    let timeoutId: NodeJS.Timeout | null = null
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timeoutId = setTimeout(() => reject(new Error('导航超时（15 秒未完成加载）')), NAVIGATE_TIMEOUT_MS)
+    })
+    try {
+      await Promise.race([wc.loadURL(url), timeoutPromise])
+    } catch (error) {
+      return { success: false, error: `导航失败: ${error instanceof Error ? error.message : String(error)}` }
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId)
+    }
+    // SPA 渲染缓冲
+    await sleep(400)
+    const entry = this.panes.get(wcId)
+    let finalUrl = url
+    let title = ''
+    try {
+      finalUrl = wc.getURL() || url
+      title = wc.getTitle() || ''
+      if (entry) entry.url = finalUrl
+    } catch {
+      /* destroyed race */
+    }
+    return { success: true, finalUrl, title }
+  }
+
+  /**
+   * 等待既有导航安定（不发起新 loadURL）：创建面板路径的渲染层导航已在途中，
+   * 二次 loadURL 会触发 ERR_ABORTED 竞态。等待加载完成/超时后读最终状态。
+   */
+  public async waitNavigationSettled(
+    target: BrowserActionTarget,
+    expectedUrl: string
+  ): Promise<{ success: boolean; error?: string; finalUrl?: string; title?: string }> {
+    const { wc, wcId } = target
+    this.noteOverlayActivity(wcId)
+    const deadline = Date.now() + NAVIGATE_TIMEOUT_MS
+    // 主框架导航失败的可靠信号是 did-fail-load，而非 URL 嗅探：
+    // 实测 Chromium 失败页 getURL() 既可能停在 chrome-error://，也可能仍返回目标 URL
+    // （取决于 commit 时序），URL 判定不可靠。ERR_ABORTED(-3) 是导航被新导航打断，不算失败。
+    let mainFrameFailReason: string | null = null
+    const onFailLoad = (_event: unknown, errorCode: number, errorDescription: string, _validatedURL: string, isMainFrame: boolean): void => {
+      if (isMainFrame && errorCode !== -3) mainFrameFailReason = `${errorDescription} (${errorCode})`
+    }
+    wc.on('did-fail-load', onFailLoad)
+    let finalUrl = ''
+    try {
+      while (Date.now() < deadline) {
+        try {
+          if (wc.isDestroyed()) return { success: false, error: '页面在加载过程中被销毁' }
+          finalUrl = wc.getURL()
+          // about:blank 不能视为落定：webview 恒以 about:blank 挂载并在附着完成时就触发
+          // dom-ready 注册，真实导航由渲染层 effect 异步发起。若此时误认为落定，会提前退出
+          // 并把「导航尚未开始」误报为导航失败（N1 竞态）
+          if (finalUrl && finalUrl !== 'about:blank' && !wc.isLoading()) break
+        } catch {
+          return { success: false, error: '页面在加载过程中被销毁' }
+        }
+        await sleep(250)
+      }
+    } finally {
+      wc.removeListener('did-fail-load', onFailLoad)
+    }
+    if (!finalUrl || finalUrl === 'about:blank') {
+      return { success: false, error: `导航超时或失败：页面未能加载 ${expectedUrl}` }
+    }
+    // chrome-error:// 是 Chromium 错误页（DNS 失败/拒绝连接等），不能当作导航成功——
+    // 行为验收证实无此判定时负例域名会被误报「已打开 chrome-error 页」。
+    // 双判：getURL 嗅探覆盖失败发生在监听窗口之前的残留态，事件监听覆盖等待期间发生的失败。
+    if (finalUrl.startsWith('chrome-error://')) {
+      return { success: false, error: `导航失败：无法加载 ${expectedUrl}（网络错误或域名不可达）` }
+    }
+    if (mainFrameFailReason) {
+      return { success: false, error: `导航失败：${mainFrameFailReason}`, finalUrl }
+    }
+    await sleep(400)
+    const entry = this.panes.get(wcId)
+    if (entry) entry.url = finalUrl
+    let title = ''
+    try {
+      title = wc.getTitle() || ''
+    } catch {
+      /* destroyed race */
+    }
+    return { success: true, finalUrl, title }
+  }
+
+  /** 截图：CDP Page.captureScreenshot（spike 已验证路径），返回 JPEG Buffer。 */
+  public async captureScreenshot(target: BrowserActionTarget): Promise<{ success: boolean; jpeg?: Buffer; error?: string }> {
+    const { wc, wcId } = target
+    this.noteOverlayActivity(wcId)
+    try {
+      const result = await this.withDebugger(wc, async (send) => {
+        const shot = (await send('Page.captureScreenshot', { format: 'jpeg', quality: 82 })) as { data?: string } | undefined
+        return shot?.data ? Buffer.from(shot.data, 'base64') : null
+      })
+      if (!result) return { success: false, error: '截图返回为空' }
+      return { success: true, jpeg: result }
+    } catch (error) {
+      return { success: false, error: `截图失败: ${error instanceof Error ? error.message : String(error)}` }
+    }
+  }
+
+  // ───────────────────────────── 权限集成 ─────────────────────────────
+
+  /** 元素语义摘要，供审批叙事使用（站点 + 元素语义）。 */
+  public describeElementForNarration(wcId: number, index: number): string | undefined {
+    const element = this.snapshots.get(wcId)?.elements[index]
+    if (!element) return undefined
+    const parts: string[] = []
+    if (element.text) parts.push(`「${element.text.slice(0, 40)}」`)
+    if (element.ariaLabel) parts.push(`「${element.ariaLabel.slice(0, 40)}」`)
+    if (element.href) parts.push(element.href.slice(0, 60))
+    if (parts.length === 0) parts.push(`<${element.tag}> 第 ${index} 号元素`)
+    return parts.join(' ')
+  }
+
+  /** 决定性动作词表的检测输入：元素可见文本 + aria-label 拼接。 */
+  private detectionTextForElement(wcId: number, index: number): string | undefined {
+    const element = this.snapshots.get(wcId)?.elements[index]
+    if (!element) return undefined
+    const parts = [element.text, element.ariaLabel].filter((s): s is string => typeof s === 'string' && s.length > 0)
+    return parts.length ? parts.join(' ') : undefined
+  }
+
+  private resolveUrlForToolArgs(args: Record<string, unknown>): string {
+    if (typeof args.url === 'string' && args.url) return args.url
+    const wcId = typeof args.wcId === 'number' ? args.wcId : this.lastTargetWcId
+    if (typeof wcId === 'number') {
+      const entry = this.panes.get(wcId)
+      if (entry) return entry.url
+    }
+    const alive = [...this.panes.values()]
+    if (alive.length === 1) return alive[0].url
+    return ''
+  }
+
+  /**
+   * PermissionEngine 集成 hook：按工具调用参数推导目标域名授权判定。
+   * navigate 用目标 URL；click/type/scroll 用面板当前 URL。
+   */
+  private buildPermissionVerdict(
+    toolName: string,
+    args: Record<string, unknown>
+  ): {
+    domain: string
+    sensitiveCategory: string | null
+    consequential: { category: string; matched: string; label: string } | null
+    verdict: 'allow' | 'ask' | 'deny'
+    reason?: string
+    elementLabel?: string
+  } | null {
+    const url = this.resolveUrlForToolArgs(args)
+    if (!url || !/^https?:\/\//i.test(url)) return null
+    const decision = this.grants.decide(url)
+    const wcId = typeof args.wcId === 'number' ? args.wcId : this.lastTargetWcId
+    const elementLabel =
+      typeof args.index === 'number' && typeof wcId === 'number'
+        ? this.describeElementForNarration(wcId, args.index)
+        : undefined
+    // 决定性动作词表：仅 click/type 有动作目标元素。命中后该动作豁免域名记忆与
+    // bypass 直通（逐次确认），语义优先级高于域名维度。
+    const consequential =
+      (toolName === 'browser_click' || toolName === 'browser_type') &&
+      typeof args.index === 'number' &&
+      typeof wcId === 'number'
+        ? detectConsequentialAction(this.detectionTextForElement(wcId, args.index))
+        : null
+    const isWriteLike = toolName === 'browser_click' || toolName === 'browser_type' || toolName === 'browser_navigate'
+    if (decision.level === 'deny') {
+      return {
+        domain: decision.key,
+        sensitiveCategory: decision.sensitiveCategory,
+        consequential,
+        verdict: 'deny',
+        reason: `你已拒绝过对 ${decision.key} 的浏览器操作（本次会话内有效）。如需重新允许，请在下次审批中选择允许。`,
+        elementLabel
+      }
+    }
+    // 决定性动作命中：豁免一切记忆放行，逐次确认。语义精确到元素文本，
+    // 该确认不可豁免——否则「总是允许 zhihu.com」会连「发布」按钮一起放行。
+    if (consequential && (toolName === 'browser_click' || toolName === 'browser_type')) {
+      return {
+        domain: decision.key,
+        sensitiveCategory: decision.sensitiveCategory,
+        consequential,
+        verdict: 'ask',
+        elementLabel
+      }
+    }
+    // 授权记忆先于敏感类目判定：用户对敏感域名批准过（会话/永久）同样直接放行，
+    // 敏感类目只影响首次审批的叙事文案，不再强制逐次确认。
+    if (isWriteLike && (decision.level === 'allow-session' || decision.level === 'allow-always')) {
+      return {
+        domain: decision.key,
+        sensitiveCategory: decision.sensitiveCategory,
+        consequential,
+        verdict: 'allow',
+        elementLabel
+      }
+    }
+    return {
+      domain: decision.key,
+      sensitiveCategory: decision.sensitiveCategory,
+      consequential,
+      verdict: 'ask',
+      elementLabel
+    }
+  }
+
+  /** 审批结果回写：allow → 会话放行，always → 永久放行，deny → 会话拒绝。 */
+  private recordGrantDecision(toolName: string, args: Record<string, unknown>, decision: 'allow' | 'always' | 'deny'): void {
+    if (!toolName.startsWith('browser_')) return
+    const url = this.resolveUrlForToolArgs(args)
+    if (!url || !/^https?:\/\//i.test(url)) return
+    this.grants.record(url, decision)
+  }
+
+  public grantSnapshotForDebug(): ReturnType<DomainGrantRegistry['snapshot']> {
+    return this.grants.snapshot()
+  }
+}
+
+// ───────────────────────────── 单例 ─────────────────────────────
+
+let serviceInstance: BrowserUseService | null = null
+
+export function initBrowserUseService(deps: BrowserUseServiceDeps): BrowserUseService {
+  if (!serviceInstance) {
+    serviceInstance = new BrowserUseService(deps)
+  }
+  return serviceInstance
+}
+
+export function getBrowserUseService(): BrowserUseService | null {
+  return serviceInstance
+}
