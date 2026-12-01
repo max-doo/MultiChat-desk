@@ -4782,6 +4782,36 @@ export async function registerIpcHandlers(
         }
     })
 
+    ipcMain.handle('agent:set-skill-enabled', async (_event, payload: { name: string; enabled: boolean }) => {
+        try {
+            agentSessionService.setSkillDisabled(payload.name ?? '', !payload.enabled)
+            return { success: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('agent:get-global-rules', async () => {
+        try {
+            const data = await agentSessionService.readGlobalRules()
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('agent:set-global-rules', async (_event, payload: { content: string }) => {
+        try {
+            await agentSessionService.writeGlobalRules(typeof payload?.content === 'string' ? payload.content : '')
+            return { success: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
     ipcMain.handle('agent:allowlist-add', async (_event, payload: { tool: string; pattern: string }) => {
         try {
             const data = agentSessionService.addAllowlistEntry(payload.tool ?? '*', payload.pattern ?? '')

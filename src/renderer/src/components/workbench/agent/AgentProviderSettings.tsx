@@ -97,7 +97,9 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
   const [editingGateway, setEditingGateway] = useState<AgentProvider | null>(null)
   const [customIds, setCustomIds] = useState<Set<string>>(new Set())
   const [favBusy, setFavBusy] = useState<string | null>(null)
-  const [availableExpanded, setAvailableExpanded] = useState(false)
+  // 可连接列表默认展开：供应商目录是这一页的主体内容，
+  // 折叠会让用户误以为只有已连接项；需要更紧凑视图时可手动收起。
+  const [availableExpanded, setAvailableExpanded] = useState(true)
 
   const favoriteKeys = useMemo(
     () => new Set((snapshot?.favorites ?? []).map((f) => `${f.providerId}:${f.modelId}`)),
@@ -386,7 +388,6 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                       <span className={`truncate text-body font-medium ${provider.disabled ? 'text-text-secondary' : 'text-text-primary'}`}>
                         {provider.name}
                       </span>
-                      <code className="truncate font-mono text-caption text-text-secondary">{provider.id}</code>
                       {provider.isSubscription && (
                         <span className="rounded bg-primary/10 px-1.5 py-0.5 text-tiny text-primary">
                           订阅

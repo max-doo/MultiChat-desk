@@ -983,8 +983,14 @@ const api = {
     ipcRenderer.invoke('agent:delete-credential', { providerId }),
   agentGetActiveModel: (): Promise<{ success: boolean; data?: { providerId: string; modelId: string; baseUrl?: string }; error?: string }> =>
     ipcRenderer.invoke('agent:get-active-model'),
-  agentListSkills: (cwd?: string): Promise<{ success: boolean; data?: Array<{ name: string; description: string; filePath: string; disableModelInvocation: boolean }>; error?: string }> =>
+  agentListSkills: (cwd?: string): Promise<{ success: boolean; data?: Array<{ name: string; description: string; filePath: string; baseDir: string; disableModelInvocation: boolean; source: 'bundled' | 'default' | 'extra' | 'project' | 'other'; enabled: boolean }>; error?: string }> =>
     ipcRenderer.invoke('agent:list-skills', { cwd }),
+  agentSetSkillEnabled: (name: string, enabled: boolean): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:set-skill-enabled', { name, enabled }),
+  agentGetGlobalRules: (): Promise<{ success: boolean; data?: { path: string; content: string }; error?: string }> =>
+    ipcRenderer.invoke('agent:get-global-rules'),
+  agentSetGlobalRules: (content: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:set-global-rules', { content }),
   agentGetConfig: (): Promise<{
     success: boolean
     data?: {

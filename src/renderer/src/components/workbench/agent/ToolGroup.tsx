@@ -152,6 +152,14 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     return obj.query || obj.prompt || obj.pattern || obj.url || ''
   }, [part.args])
 
+  // write_memory 的展示摘要：target/action/key 三要素，比展开全部参数更扫读友好。
+  const memoryArg = useMemo(() => {
+    if (toolName !== 'write_memory' || typeof part.args !== 'object' || part.args === null) return ''
+    const obj = part.args as { target?: unknown; action?: unknown; key?: unknown }
+    const parts = [obj.target, obj.action, obj.key].filter((v): v is string => typeof v === 'string' && !!v)
+    return parts.join(' · ')
+  }, [toolName, part.args])
+
   const writeDiff = useMemo(() => {
     if (toolName !== 'write' || typeof part.args !== 'object' || part.args === null) return ''
     const content = (part.args as { content?: unknown }).content
@@ -271,6 +279,18 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
           <span className="text-body text-slate-800 dark:text-gray-200 font-medium shrink-0">抓取网页</span>
           {inlineArg && (
             <span className="text-body text-slate-600 dark:text-gray-400 truncate">{inlineArg}</span>
+          )}
+        </div>
+      )
+    }
+
+    if (toolName === 'write_memory') {
+      return (
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <AppIcon name="bookmark" size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
+          <span className="text-body text-slate-800 dark:text-gray-200 font-medium shrink-0">写入记忆</span>
+          {memoryArg && (
+            <span className="font-mono text-body text-slate-600 dark:text-gray-400 truncate">{memoryArg}</span>
           )}
         </div>
       )

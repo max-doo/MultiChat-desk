@@ -35,6 +35,7 @@ export type ApprovalNarrationCategory =
   | 'missing-command'
   | 'unknown-tool-readonly'
   | 'unknown-tool-opaque'
+  | 'memory-rules-write'
   | 'shell-generic'
   | 'browser-write'
   | 'browser-write-sensitive'

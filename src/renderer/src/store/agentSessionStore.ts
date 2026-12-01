@@ -351,6 +351,7 @@ interface AgentSessionState {
   openAgentSettings: () => void
   fetchConfig: () => Promise<void>
   setSkillDirs: (dirs: string[]) => Promise<boolean>
+  setSkillEnabled: (name: string, enabled: boolean) => Promise<boolean>
   addAllowlist: (tool: string, pattern: string) => Promise<boolean>
   removeAllowlist: (id: string) => Promise<boolean>
 
@@ -1722,6 +1723,23 @@ function createAgentSessionStore(
       }
     } catch (err) {
       console.error('[agentSessionStore] addAllowlist error:', err)
+    }
+    return false
+  },
+
+  setSkillEnabled: async (name, enabled) => {
+    try {
+      const res = await getAgentApi().agentSetSkillEnabled(name, enabled)
+      if (res.success) {
+        lastSkillsKey = undefined
+        await get().fetchConfig()
+        const ws = get().getWorkspacePath()
+        if (ws) await get().fetchSkills(ws, true)
+        emitAgentMutation({ kind: 'config-changed' })
+        return true
+      }
+    } catch (err) {
+      console.error('[agentSessionStore] setSkillEnabled error:', err)
     }
     return false
   },

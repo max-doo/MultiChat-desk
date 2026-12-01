@@ -124,7 +124,10 @@ export interface AgentSkill {
   name: string
   description: string
   filePath: string
+  baseDir: string
   disableModelInvocation: boolean
+  source: 'bundled' | 'default' | 'extra' | 'project' | 'other'
+  enabled: boolean
 }
 
 export interface AgentSkillDirCandidate {
@@ -239,6 +242,13 @@ export interface AgentIpcApi {
     data?: AgentSkill[]
     error?: string
   }>
+  agentSetSkillEnabled: (name: string, enabled: boolean) => Promise<{ success: boolean; error?: string }>
+  agentGetGlobalRules: () => Promise<{
+    success: boolean
+    data?: { path: string; content: string }
+    error?: string
+  }>
+  agentSetGlobalRules: (content: string) => Promise<{ success: boolean; error?: string }>
   agentGetConfig: () => Promise<{ success: boolean; data?: AgentConfig; error?: string }>
   agentSetSkillDirs: (dirs: string[]) => Promise<{ success: boolean; error?: string }>
   agentAllowlistAdd: (

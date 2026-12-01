@@ -46,6 +46,9 @@ import { safeError, redactCredential } from './redact'
 import { createContextCompressionExtension, DEFAULT_COMPRESSION_CONFIG, type CompressionConfig } from '../extensions/contextCompression'
 import { createSystemPromptTrimExtension } from '../extensions/systemPromptTrim'
 import { createWorkbenchContextExtension } from '../extensions/workbenchContext'
+import { createMemorySnapshotExtension } from '../extensions/memorySnapshot'
+import { memorySystemPrompt } from './memoryPrompt'
+import { createMemoryTool } from './memoryTool'
 import { fileReadingGuidancePrompt } from './agentGuidancePrompt'
 import type {
   AgentActiveModel,
@@ -140,6 +143,8 @@ export interface ActiveSessionEntry {
   pendingEditorContext?: AgentEditorContext | null
   /** Last workbench context injected into this session's LLM transcript (for diff-only append). */
   lastInjectedEditorContext?: AgentEditorContext | null
+  /** Last memory snapshot hash injected into this session's transcript (content-addressed re-injection). */
+  lastInjectedMemoryHash?: string | null
   /** Pending skill-expanded prompts awaiting delivery/persistence, used to restore exact raw user text. */
   pendingRawUserInputs?: PendingRawUserInput[]
   /** User message entryId -> original raw prompt text before skill expansion. */
@@ -609,8 +614,7 @@ export class AgentSessionService {
       join(this.agentDir, 'skills'),
       join(homedir(), '.agents', 'skills'),
       join(homedir(), '.claude', 'skills'),
-      join(homedir(), '.pi', 'agent', 'skills'),
-      join(homedir(), '.mu', 'skills')
+      join(homedir(), '.pi', 'agent', 'skills')
     ]
 
     this.permissionEngine = new PermissionEngine(
@@ -679,7 +683,7 @@ export class AgentSessionService {
     return join(this.agentDir, 'compression')
   }
 
-  private buildCompressionExtensions(sessionId: string) {
+  private buildCompressionExtensions(sessionId: string, cwd: string) {
     const cfg = this.getCompressionConfig()
     return [
       createContextCompressionExtension(cfg, this.compressionDir()),
@@ -696,6 +700,15 @@ export class AgentSessionService {
         setLastInjected: (ctx) => {
           const entry = this.activeSessions.get(sessionId)
           if (entry) entry.lastInjectedEditorContext = ctx
+        }
+      }),
+      // 记忆快照动态注入（docs/agent/agent-memory-design.md 通道三）：
+      // 隐藏 custom message，内容寻址哈希刷新，压缩后重注。
+      createMemorySnapshotExtension(this.agentDir, cwd, {
+        getLastHash: () => this.activeSessions.get(sessionId)?.lastInjectedMemoryHash,
+        setLastHash: (hash) => {
+          const entry = this.activeSessions.get(sessionId)
+          if (entry) entry.lastInjectedMemoryHash = hash
         }
       })
     ]
@@ -2701,9 +2714,11 @@ export class AgentSessionService {
     const resourceLoader = new AgentResourceLoader({
       cwd: resolvedCwd,
       agentDir: this.agentDir,
-      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt()],
+      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt(), memorySystemPrompt()],
       extraSkillDirs: this.resolveSkillDirs(),
-      extensionFactories: this.buildCompressionExtensions(sessionId)
+      disabledSkillNames: this.getDisabledSkills(),
+      stripMemoryIndex: true,
+      extensionFactories: this.buildCompressionExtensions(sessionId, resolvedCwd)
     })
     await resourceLoader.reload()
 
@@ -2720,7 +2735,7 @@ export class AgentSessionService {
       settingsManager: (await this.getPi()).SettingsManager.create(resolvedCwd, this.agentDir),
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
-      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(resolvedCwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(resolvedCwd), await createMemoryTool(resolvedCwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
         .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
     })
 
@@ -2785,9 +2800,11 @@ export class AgentSessionService {
     const resourceLoader = new AgentResourceLoader({
       cwd,
       agentDir: this.agentDir,
-      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt()],
+      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt(), memorySystemPrompt()],
       extraSkillDirs: this.resolveSkillDirs(),
-      extensionFactories: this.buildCompressionExtensions(sessionId)
+      disabledSkillNames: this.getDisabledSkills(),
+      stripMemoryIndex: true,
+      extensionFactories: this.buildCompressionExtensions(sessionId, cwd)
     })
     await resourceLoader.reload()
 
@@ -2806,7 +2823,7 @@ export class AgentSessionService {
       settingsManager: (await this.getPi()).SettingsManager.create(cwd, this.agentDir),
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
-      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await createMemoryTool(cwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
         .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
     })
 
@@ -3547,6 +3564,9 @@ export class AgentSessionService {
       throw new Error('撤回被取消')
     }
     active.lastInjectedEditorContext = undefined
+    // rewind 改写历史后 append-only 假设失效，记忆快照注入状态一并重置，
+    // 下一回合在新历史基础上按当前记忆内容重新注入。
+    active.lastInjectedMemoryHash = undefined
     // rewind 改写历史后，压缩语义已变化：丢掉运行中排队的手动压缩意图，
     // 由用户在新历史基础上重新决定。
     if (active.pendingManualCompact) {
@@ -3642,9 +3662,11 @@ export class AgentSessionService {
     const resourceLoader = new AgentResourceLoader({
       cwd,
       agentDir: this.agentDir,
-      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt()],
+      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt(), memorySystemPrompt()],
       extraSkillDirs: this.resolveSkillDirs(),
-      extensionFactories: this.buildCompressionExtensions(newSessionId)
+      disabledSkillNames: this.getDisabledSkills(),
+      stripMemoryIndex: true,
+      extensionFactories: this.buildCompressionExtensions(newSessionId, cwd)
     })
     await resourceLoader.reload()
 
@@ -3662,7 +3684,7 @@ export class AgentSessionService {
       settingsManager: (await this.getPi()).SettingsManager.create(cwd, this.agentDir),
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
-      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
+      customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await createMemoryTool(cwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
         .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
     })
 
@@ -5282,18 +5304,98 @@ export class AgentSessionService {
    */
   public async listSkills(cwd?: string): Promise<Array<{ name: string; description: string; filePath: string; disableModelInvocation: boolean }>> {
     const resolvedCwd = cwd && cwd.trim() ? cwd.trim() : this.activeSessions.values().next().value?.cwd ?? process.cwd()
-    const loader = new AgentResourceLoader({ cwd: resolvedCwd, agentDir: this.agentDir, extraSkillDirs: this.resolveSkillDirs() })
+    // 管理视图需要看到被禁用的条目，因此这里不过滤 disabledSkillNames；
+    // 启用状态由返回结构里的 enabled 字段表达。
+    const loader = new AgentResourceLoader({
+      cwd: resolvedCwd,
+      agentDir: this.agentDir,
+      extraSkillDirs: this.resolveSkillDirs()
+    })
     try {
       await loader.reload()
     } catch {
       return []
     }
+    const disabled = new Set(this.getDisabledSkills())
+    const bundledRoot = getBundledSkillsRoot()
     return loader.getSkills().skills.map((s) => ({
       name: s.name,
       description: s.description,
       filePath: s.filePath,
-      disableModelInvocation: s.disableModelInvocation
+      baseDir: s.baseDir,
+      disableModelInvocation: s.disableModelInvocation,
+      source: this.classifySkillSource(s.filePath, bundledRoot),
+      enabled: !disabled.has(s.name)
     }))
+  }
+
+  /**
+   * skill 来源归类，供设置页分组展示。优先按已知根目录前缀判断：
+   * 随包内置 > 默认用户目录 > 用户勾选的附加目录 > 项目内（cwd 之下）> 其他。
+   * Windows 下路径比较忽略大小写。
+   */
+  private classifySkillSource(
+    filePath: string,
+    bundledRoot: string | null
+  ): 'bundled' | 'default' | 'extra' | 'project' | 'other' {
+    const within = (root: string): boolean => {
+      const normRoot = resolve(root).replace(/[/\\]+$/, '').toLowerCase() + '\\'
+      const normPath = resolve(filePath).toLowerCase()
+      return normPath.startsWith(normRoot)
+    }
+    if (bundledRoot && within(bundledRoot)) return 'bundled'
+    if (within(join(this.agentDir, 'skills'))) return 'default'
+    if (this.getExtraSkillDirs().some((dir) => within(dir))) return 'extra'
+    const activeCwd = this.activeSessions.values().next().value?.cwd ?? process.cwd()
+    if (within(activeCwd)) return 'project'
+    return 'other'
+  }
+
+  public getDisabledSkills(): string[] {
+    const list = this.store.get('agent_disabled_skills')
+    return Array.isArray(list) ? (list as string[]) : []
+  }
+
+  public setSkillDisabled(name: string, disabled: boolean): void {
+    const skillName = name.trim()
+    if (!skillName) return
+    const current = new Set(this.getDisabledSkills())
+    if (disabled) current.add(skillName)
+    else current.delete(skillName)
+    this.store.set('agent_disabled_skills', Array.from(current))
+  }
+
+  /** 全局规则文件路径：pi 内核按 agentDir 加载 AGENTS.md 注入所有会话 */
+  public getGlobalRulesPath(): string {
+    return join(this.agentDir, 'AGENTS.md')
+  }
+
+  public async readGlobalRules(): Promise<{ path: string; content: string }> {
+    const path = this.getGlobalRulesPath()
+    try {
+      return { path, content: await readFile(path, 'utf8') }
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return { path, content: '' }
+      throw err
+    }
+  }
+
+  public async writeGlobalRules(content: string): Promise<void> {
+    const path = this.getGlobalRulesPath()
+    await mkdir(dirname(path), { recursive: true })
+    if (!content.trim()) {
+      // 内容清空时删除文件而不是写空文件，保持目录语义干净；
+      // 文件本身不存在时 unlink 失败可忽略。
+      try {
+        await unlink(path)
+      } catch (err: unknown) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
+      }
+      return
+    }
+    const tmpPath = `${path}.tmp-${process.pid}`
+    await writeFile(tmpPath, content.replace(/\r\n/g, '\n'), 'utf8')
+    await rename(tmpPath, path)
   }
 
   public async setCredential(

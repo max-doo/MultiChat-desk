@@ -107,6 +107,13 @@ const BUILTIN_TOOL_EFFECTS: Readonly<Record<string, ToolEffect>> = {
   ls: { kind: 'read', paths: 'declared', reversible: true, description: '列出目录内容。' },
   write: { kind: 'write', paths: 'declared', reversible: false, description: '创建或覆盖文件。' },
   edit: { kind: 'write', paths: 'declared', reversible: true, description: '精确修改文件。' },
+  write_memory: {
+    kind: 'write',
+    paths: 'declared',
+    reversible: true,
+    description: '写入持久记忆文件（MEMORY.md / .multideck/memory/ / 项目 AGENTS.md 索引区 / 全局 AGENTS.md 规则小节）。'
+  }
+  ,
   bash: { kind: 'execute', paths: 'arbitrary', reversible: false, description: '执行 Bash 命令或进程。' },
   powershell: { kind: 'execute', paths: 'arbitrary', reversible: false, description: '执行 PowerShell 命令或进程。' }
   ,
@@ -323,6 +330,7 @@ export type ApprovalReasonCode =
   | 'missing-command'
   | 'unknown-tool-readonly'
   | 'unknown-tool-opaque'
+  | 'memory-rules-write'
   | 'shell-generic'
   | 'browser-write'
   | 'browser-write-sensitive'
@@ -1066,6 +1074,46 @@ export function decidePermission(
   analyzerVerdict?: CommandAnalyzerVerdict | null
 ): PermissionDecisionResult {
   const effect = getToolEffect(context.toolName)
+
+  // write_memory 特判：副作用被工具实现结构性地收敛在记忆文件与索引标记区内，
+  // 通用"工作区边界"语义不适用（无 path 参数），按 target 分档裁决。
+  // - rules（改写全局 agentDir/AGENTS.md 用户规则）：任何模式都弹用户批准，
+  //   bypass 也不例外——改写全局行为规则的爆炸半径超出单会话，必须由人拍板；
+  //   该工具无 path 参数，用户白名单（按 path 匹配）无法绕过此审批。
+  // - global/project：低风险可逆写入，auto/bypass 直通；readonly 模式拒绝。
+  if (context.toolName === 'write_memory') {
+    const targetValue =
+      context.args && typeof context.args === 'object'
+        ? (context.args as Record<string, unknown>).target
+        : undefined
+    const memoryTarget = typeof targetValue === 'string' ? targetValue : ''
+    const base = {
+      effect,
+      risk: 'write' as ToolEffectKind,
+      paths: [] as PathInspection[],
+      target: `write_memory target=${memoryTarget || '(missing)'}`
+    }
+    if (memoryTarget === 'rules') {
+      return {
+        ...base,
+        decision: context.modeId === 'readonly' ? 'deny' : context.interactive ? 'ask' : 'deny',
+        reasonCode: context.interactive ? ('memory-rules-write' as const) : undefined,
+        reason:
+          context.modeId === 'readonly'
+            ? 'readonly 模式拒绝一切写入，包括改写全局用户规则。'
+            : '改写全局用户规则（agentDir/AGENTS.md）影响所有项目的后续会话，每次都需要你确认。'
+      }
+    }
+    if (context.modeId === 'readonly') {
+      return { ...base, decision: 'deny', reason: 'readonly 模式拒绝一切写入，包括记忆写入。' }
+    }
+    return {
+      ...base,
+      decision: 'allow',
+      reason: '记忆写入副作用收敛在专用记忆文件与索引标记区内，低风险可逆，按登记副作用放行。'
+    }
+  }
+
   const toolPaths = [...pathArguments(context.toolName, context.args)]
   const commandValue = commandArgument(context.args)
   const command =

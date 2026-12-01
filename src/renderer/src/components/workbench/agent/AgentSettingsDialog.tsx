@@ -27,7 +27,7 @@ export function AgentSettingsDialog({ isOpen, onClose }: AgentSettingsDialogProp
           }`}
         >
           <AppIcon name="key" size={14} />
-          供应商
+          模型和供应商
         </button>
         <button
           type="button"
@@ -39,7 +39,7 @@ export function AgentSettingsDialog({ isOpen, onClose }: AgentSettingsDialogProp
           }`}
         >
           <AppIcon name="tune" size={14} />
-          技能与权限
+          Agent 配置
         </button>
       </div>
 

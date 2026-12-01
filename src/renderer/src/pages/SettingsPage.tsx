@@ -34,6 +34,7 @@ interface NavPageItem {
 
 const NAV_PAGES: NavPageItem[] = [
   { id: 'interface', label: '界面与模式', icon: 'web_asset' },
+  { id: 'models', label: '模型和供应商', icon: 'hub' },
   { id: 'agent', label: 'Agent 配置', icon: 'smart_toy' },
   { id: 'efficiency', label: '效率', icon: 'speed' },
   { id: 'system', label: '系统', icon: 'settings' }
@@ -573,8 +574,8 @@ function ModelOrderCard(): JSX.Element {
   )
 }
 
-/** Agent 配置分页：标题与供应商工具栏固定在顶部，内容区独立滚动 */
-function AgentSettingsPageSection({ active }: { active: boolean }): JSX.Element {
+/** 模型和供应商分页：标题与供应商工具栏固定在顶部，内容区独立滚动 */
+function ModelProviderSettingsPageSection({ active }: { active: boolean }): JSX.Element {
   const agentState = useAgentProviderSettingsState({ inlineAuth: true })
   return (
     <div
@@ -584,9 +585,9 @@ function AgentSettingsPageSection({ active }: { active: boolean }): JSX.Element 
       <div className="shrink-0 px-6 pb-4 pt-3">
         <div className="max-w-6xl space-y-4">
           <SectionHeader
-            icon="smart_toy"
-            title="Agent 配置"
-            description="内置 Agent 模型、Skills 与命令权限"
+            icon="hub"
+            title="模型和供应商"
+            description="内置 Agent 的模型目录、凭据与自定义网关"
           />
           <AgentProviderToolbar state={agentState} />
         </div>
@@ -596,8 +597,31 @@ function AgentSettingsPageSection({ active }: { active: boolean }): JSX.Element 
           <div className="rounded-xl glass-panel p-4">
             <AgentProviderContent state={agentState} />
           </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Agent 配置分页：Skills 管理、命令权限与全局规则 */
+function AgentSettingsPageSection({ active }: { active: boolean }): JSX.Element {
+  return (
+    <div
+      className={`h-full min-h-0 flex-col ${active ? 'flex' : 'hidden'}`}
+      aria-hidden={!active}
+    >
+      <div className="shrink-0 px-6 pb-4 pt-3">
+        <div className="max-w-6xl">
+          <SectionHeader
+            icon="smart_toy"
+            title="Agent 配置"
+            description="Skills、命令权限与全局规则"
+          />
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-1">
+        <div className="max-w-6xl space-y-4 pb-10">
           <div className="rounded-xl glass-panel p-4">
-            <div className="mb-3 text-body font-medium text-text-primary">技能目录与命令权限</div>
             <AgentSkillsSettings />
           </div>
         </div>
@@ -979,11 +1003,12 @@ export default function SettingsPage(): JSX.Element {
 
       {/* 右侧分页配置内容区 */}
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        <ModelProviderSettingsPageSection active={activePage === 'models'} />
         <AgentSettingsPageSection active={activePage === 'agent'} />
         <div
           ref={scrollContainerRef}
           className={`min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3 ${
-            activePage === 'agent' ? 'hidden' : ''
+            activePage === 'agent' || activePage === 'models' ? 'hidden' : ''
           }`}
         >
         <div className="max-w-6xl pb-10">
