@@ -48,6 +48,34 @@
     ${EndIf}
   !macroend
 
+  # 品牌更名遗留快捷方式清理：electron-builder 卸载旧版时只按注册表 ShortcutName 删除旧快捷方式，
+  # 且该删除随卸载器的 SHELL_CONTEXT 走单一视图——allusers 卸载器只删共享开始菜单，
+  # 用户级残留的 MultiChat.lnk 会成为死角。残留的 lnk 内嵌 System.AppUserModel.ID
+  # (com.multichat.app) 与新程序一致但指向已删除的 MultiChat.exe，Windows 任务栏按 AUMID
+  # 反向匹配到它，导致跳转列表显示旧名 "MultiChat"、任务栏图标因目标缺失而空白。
+  # 安装侧按字面路径补删（幂等，文件不存在即无操作），覆盖用户级与共享两级开始菜单及桌面。
+  # 放在 customInstall（安装成功路径）而非 customInit：用户在目录页取消安装时，
+  # 旧版本仍在使用，其快捷方式不应被预先清理。
+  !macro MbRemoveLegacyShortcuts
+    SetShellVarContext current
+    Delete "$SMPROGRAMS\MultiChat.lnk"
+    Delete "$SMPROGRAMS\MultiChat\MultiChat.lnk"
+    Delete "$DESKTOP\MultiChat.lnk"
+    RMDir "$SMPROGRAMS\MultiChat"
+    SetShellVarContext all
+    Delete "$SMPROGRAMS\MultiChat.lnk"
+    Delete "$SMPROGRAMS\MultiChat\MultiChat.lnk"
+    Delete "$DESKTOP\MultiChat.lnk"
+    RMDir "$SMPROGRAMS\MultiChat"
+    ${If} $installMode == "all"
+      SetShellVarContext all
+    ${Else}
+      SetShellVarContext current
+    ${EndIf}
+    # 刷新桌面/开始菜单图标缓存视图
+    System::Call 'shell32::SHChangeNotify(i, i, i, i) v (0x08000000, 0, 0, 0)'
+  !macroend
+
   # 静默安装 / 更新流程跳过自定义页时的默认值：1 = 安装 CLI 并加入 PATH
   !macro customInit
     StrCpy $CliAddToPath "1"
@@ -140,6 +168,7 @@
   FunctionEnd
 
   !macro customInstall
+    !insertmacro MbRemoveLegacyShortcuts
     ${If} $CliAddToPath == "1"
       Call AddCliDirToPath
     ${EndIf}

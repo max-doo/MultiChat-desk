@@ -2,6 +2,14 @@
 
 ## 2026-12-01
 
+### 19:46 | Codex
+
+- done: 修复品牌更名遗留的用户级开始菜单 MultiChat.lnk 死角：customInstall 新增 MbRemoveLegacyShortcuts 按字面路径清理两级开始菜单/桌面残留快捷方式并刷新图标缓存；补遗 rebrand 实施文档已知遗留清单
+- context: electron-builder 卸载器按 SHELL_CONTEXT 单一视图删除旧快捷方式，用户级开始菜单残留 lnk 内嵌相同 AUMID 导致任务栏跳转列表显示旧名、图标空白
+- modified:
+  - `build/installer.nsh`
+  - `docs/design/rebrand-multideck-implementation.md`
+
 ### 19:32 | Codex
 
 - done: 记忆系统运行时验收三轮闭环：验收项1-5全过、项6记录为已知行为（cwd fallback 语义）；P1 索引区定位正则跨行吞字节修复（字面定位+行边界手工展开，region.end 定义到 end 标记行内容末尾），P3 rules 裸二级标题写入期护栏；运行时 worker 定向复验字节保真与拒绝链路均通过，测试数据已清理
