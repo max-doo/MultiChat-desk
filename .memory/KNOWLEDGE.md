@@ -662,6 +662,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **AGENTS.md/仓库指南的健康维护：按失真危害分级，压缩细节枚举（2026-12-01 实证）**：审计发现编辑器栈（Lexical→TipTap 迁移后未更新）和"未配置测试运行器"（实际已有 3 套 vitest 配置约 400 个测试文件）两处失真属高危——直接误导后续改动的决策（用错库、漏跑测试）；而路径枚举、目录清单类细节失真危害低，agent 改代码前反正会检索。维护原则：只把约束级事实（禁改边界、同步链路、验证命令）写进 AGENTS.md，文件清单类细节压缩为一行概括，既缩短注入长度又降低腐化速度。audit 方法：逐条对照 package.json/tsconfig/目录结构实证，不凭文档间互相引用。
 
 ### 构建、打包与验证
+
+- **apply_patch 对 UTF-8 BOM 文件的非 ASCII 行匹配会静默失配**：仓库个别 .tsx 是 UTF-8 BOM（git 索引 BOM-less，工作树被编辑器加了 BOM），apply_patch 对纯 ASCII 上下文行能命中，但只要匹配行含中文等非 ASCII 字符就报 "Failed to find expected lines"（CRLF 本身不影响，因 git autocrlf 归一化）。处置：先用 PowerShell 按 UTF8 读入、去 BOM 写回（索引本就是无 BOM LF，diff 无噪声），再打补丁。注意 KNOWLEDGE.md 等文件含字面控制字符的长行同样无法用 apply_patch 匹配，需用 ASCII 锚点行定位插入。
 - **CDP 验收探针的三条实测规则（2026-12-01 知识库侧边栏验收沉淀）**：① 选按钮必须过滤 getBoundingClientRect().width > 0，否则误中 LRU 缓存的隐藏实例拿到 rect=0 的假锚点；② 合成 lement.click() / ody.click() 不能关闭 CustomDropdown 弹层——捕获监听器只认 pointerdown/mousedown，且 overlay 与被点元素不在同一 React 冒泡链上；关闭弹层须 document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))；残留弹层会导致后续探针点击变成 toggle-close，出现菜单不开的假阴性；③ 向 zustand store 直接注入非法枚举值（如错误的 slot 类型字符串）会让 meta 查找崩溃白屏——持久化迁移层已过滤非法值所以只影响内存态，但验收脚本必须用合法类型值。
 
 - **品牌更名类任务的标识符三层处置法**：① 冻结层——appId（卸载键 UUID v5 派生/升级检测/bundleId/AppUserModelID）、持久化数据内部的 custom type 与 store key、用户磁盘上的数据目录名（如 .multichat），改名即断链，永不动；② 同步切换层——命名管道、环境变量、内部 MIME/highlight 名，同包原子生效无跨版本兼容问题，可改但全链必须逐字配对；③ 自由层——用户可见文案、productName、exe/安装包文件名，随意改（OTA 若只比 release tag 版本号则与包名完全无关）。迁移逻辑（userData/vault 目录搬迁）用 esbuild bundle + electron 打桩（onResolve 拦截 + live getter）可在纯 node 做全行为级验收，比装机实测先抓逻辑 bug；JSON 配置路径重写要注意转义形态独立性——C:\U 永不是 C:\\U 子串，不能用原始形态做转义替换的外层守卫。
@@ -900,6 +902,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **steering/followUp 队列默认 one-at-a-time**（`PendingMessageQueue` 每回合 drain 一条），避免多指令一次性灌入； MultiChat 未改写默认值。`steer()`/`followUp()` 对 isStreaming 无校验——空闲态入队的消息会等到下一次 run 启动被初始 drain 消费，不会丢，但 UI 上的"排队中"提示可能在 run 结束后残留（内核语义，非 bug）。
 
 ### 终端 PTY 与 ConPTY
+- **xterm.js 吞 ctrl 键冒泡——window 级快捷键必须挂捕获阶段（2026-12-01 终端槽位接入实证）**：xterm 的 keydown 处理会 stopPropagation ctrl 组合键，window/document 冒泡监听永远收不到 Ctrl+T/W；正确姿势是 window.addEventListener(keydown, fn, true) 捕获阶段拦截，命中后 preventDefault + stopPropagation 双重消费，否则控制字符会泄漏进 shell。CDP 真实键盘验收用 Input.dispatchKeyEvent（modifiers: 2=Ctrl）；合成 KeyboardEvent 的 target 是只读属性无法伪造，xterm 吞键场景必须用真实输入链路验收。
+- **终端槽位宿主适配模式（webTabStoreContext 同款）**：复用 free 面板组件进知识库槽位时，把 store 直连点（updateXxxPane/closePane/toggleMaximize/cwd 回退/工作区清单）抽取为注入式 host context，缺省实现即 free 现状——free 调用点零改动；槽位侧提供 adapter（状态落 workbenchStore 槽位切片+持久化快照）。末标签关闭等 destructive 语义在槽位要映射为非摧毁形式（重置新会话而非关槽位——槽位是用户不动产布局）。
 - **ConPTY 会把控制台初始标题（shell exe 完整路径）作为 OSC 0/2 标题转发**：xterm `onTitleChange` 能收到标题事件，但 PowerShell 5.1 这类 shell 的初始控制台标题是 exe 全路径（`C:\WINDOWS\System32\...\powershell.exe`）——直接用作标签标题会得到无信息量的长路径。Windows Terminal 同样不把它当标签标题。正确做法是过滤"完整 exe 路径 / 裸 exe 文件名"形态的标题，回退到目录名/shell 类型兜底；而 pwsh 启动时设的 `PowerShell`、cmd 的 `title` 命令、TUI 上报的标题（无路径形态）照常生效。标题优先级：显式 label > OSC 运行时标题 > 目录名 > shell 类型，运行时标题不持久化。
 - **CDP 分次 evaluate 读 DOM 会因 React 重渲染拿到陈旧分离节点**：在 evaluate A 里通过 DOM 变更触发 React 重渲染，再在 evaluate B 里重新 querySelector 读类名/状态是安全的；但同一个 evaluate 里先拿节点引用、异步等待后再读其属性，若期间发生重渲染，读到的是已从文档分离的旧节点（React 复用 DOM 节点时除外）——测试脚本应在同一闭包内完成"变更+断言"，或每步重新查询。
 - **多标签终端的保活模式**：非活动标签必须 display:none 保活挂载（会话输出后台累积、切换零成本），绝不能按活动标签条件渲染——unmount 即杀 PTY；标签隐藏时 ResizeObserver 触发但 clientWidth=0 需跳过 fit，恢复可见时 RO 再触发。CDP Input.dispatchKeyEvent 的修饰键必须用 modifiers 位掩码（Alt=1/Ctrl=2/Meta=4/Shift=8）而非 ctrlKey 布尔字段——布尔字段被静默忽略。

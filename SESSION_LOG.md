@@ -2,6 +2,53 @@
 
 ## 2026-12-01
 
+### 11:38 | Codex
+
+- done: 终端面板接入知识库侧边栏槽位：复用 free 终端组件经 TerminalHostProvider 宿主适配（terminalHostContext.ts 抽取 freeWorkbenchStore 直连点），标签状态落 workbenchStore.slotTerminal 持久化进 sidebarSlots 快照；kbTerminalSlotStore 适配器（cwd 回退绑知识库工作区、无 Zen/面板关闭、末标签关闭映射为重置新会话）；类型徽章/操作组支持 darkChrome 暗色变体适配终端标签条；顺手修复三处 free 终端既有缺陷——xterm 吞 ctrl 键冒泡导致 Ctrl+T/W 死快捷键（改捕获阶段监听+消费传播）、Esc 无条件吞键（vim/less 需要，改为仅清空最大化时消费）、快捷键归属判定改 data-terminal-pane 宿主无关标记；CDP 验收 8/8 通过（会话保活/reload 恢复/重置/双标签/free 回归/42px 行高/菜单五类型）
+- context: feat/kb-sidebar-slots 已合入 main（3528e78f），终端面板是 main 上 c7104590 新开发能力，本次接入为知识库侧边栏第五种槽位类型
+- added:
+  - `src/renderer/src/components/free/terminal/terminalHostContext.ts`
+  - `src/renderer/src/components/workbench/KbTerminalSlotContent.tsx`
+  - `src/renderer/src/components/workbench/kbTerminalSlotStore.ts`
+  - `scratch/acc-term1.cjs`
+  - `scratch/acc-term2.cjs`
+  - `scratch/acc-term3.cjs`
+  - `scratch/acc-term4.cjs`
+  - `scratch/acc-term5.cjs`
+  - `scratch/acc-term6.cjs`
+  - `scratch/acc-term7.cjs`
+  - `scratch/acc-term-final.cjs`
+  - `scratch/start-kbterm.cmd`
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+  - `src/renderer/src/components/workbench/KbSidebarSlot.tsx`
+  - `src/renderer/src/components/workbench/KbSidebarSlotChrome.tsx`
+- lesson(promoted): xterm.js 会吞掉 ctrl 键组合的冒泡传播（stopPropagation），window 级 keydown 监听必须挂捕获阶段才能拦截 Ctrl+T/W 类快捷键，命中后须 stopPropagation 防止控制字符泄漏进 shell；CDP 真实键盘验收用 Input.dispatchKeyEvent（modifiers:2=Ctrl），合成 KeyboardEvent 的 target 是只读属性无法伪造；powershell 内嵌 python/JS 多行脚本必踩引号转义坑，写文件用 here-string+Set-Content 后 node 执行最稳
+- unresolved: reload 后孤儿 PTY 会话泄漏（ownerWebContentsId 在页面 reload 后存活，会话句柄丢失但进程残留）属 main 既有缺陷 free 同样存在；feat/kb-sidebar-slots 分支与 worktree 待用户确认后清理
+
+### 11:36 | Codex
+
+- done: 调研 pi 生态可复用的子 Agent 方案：官方 example（子进程）、@tintinweb/pi-subagents（进程内）、nicobailon/pi-subagents（前台进程内+后台独立 runner）、@gotgenes/pi-subagents（进程内最小核心+typed service，核心层零 TUI 耦合）
+- context: 用户想为 MultiChat 引入子 Agent 功能，先调研生态复用可能性，未做实现决策
+- added:
+  - `scratch/subagent-research/（npm pack 的调研样本，gitignored）`
+
+### 11:15 | Codex
+
+- done: 浏览器标签融合样式收尾：非选中标签 rounded-md、选中标签 rounded-t-md 对齐终端；CDP 验收 dev 服务器编译产物已含新样式（items-end/bg-gray-100/去 border-b/去阴影边框）
+- modified:
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+
+### 11:11 | Codex
+
+- done: 浏览器面板标签条对齐终端融合样式：顶栏浅灰无底边分隔、选中标签白色顶角圆角直抵条底与白色地址栏融为一体、地址栏实色白
+- modified:
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
+- lesson: apply_patch 对 UTF-8 BOM+CRLF 文件中的非 ASCII 行匹配失败，先规范化为 LF 无 BOM 再补丁（git autocrlf 已规范化存储，不产生无关 diff）
+
 ### 10:59 | Codex
 
 - done: 按功能模块拆分提交当日全部改动（9 个提交）：终端面板/.multichat→.multideck 更名/diff review/浏览器修复/起始页样式/历史抽屉合并/气泡精简/原型/AGENTS.md/会话簿记；过程产物（.tmp-dr-accept、dr-*.mjs 探针套件、cleanup-worktree-residue.cmd、merge-session-log-conflict.cjs 等 73 个未跟踪文件）按要求不提交；hunk 级拆分用 scratch/commit-split/stage-hunks.cjs 按 hunk 编号从工作区 diff 再生补丁暂存
