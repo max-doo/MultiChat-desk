@@ -469,10 +469,11 @@ function MainApp(): JSX.Element {
           setCurrentPage('main')
           setProductMode('workbench')
           const workbench = useWorkbenchStore.getState()
-          workbench.openRightPane('ai')
-          // 全局历史入口固定走主侧边栏实例：副栏是否打开取决于用户布局，
-          // 历史跳转语义绑定主栏，不随副栏状态漂移。
-          const agent = getAgentSessionStore('ai').getState()
+          const agentSlot = workbench.focusSlotType('agent')
+          // 历史跳转语义落在 focusSlotType 命中的槽位实例上：
+          // 已有 Agent 槽位则聚焦复用，没有则旁开/创建（会话键与槽位 id 绑定）。
+          const instanceKey = agentSlot === 'slot2' ? 'ai2' : 'ai'
+          const agent = getAgentSessionStore(instanceKey).getState()
           void agent.initListeners()
           const session = agent.sessions.find((s) => s.id === sessionId)
           const normalize = (p?: string | null) =>

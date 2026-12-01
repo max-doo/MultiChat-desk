@@ -1,13 +1,16 @@
-import { useEffect, useState, useCallback } from 'react'
+import { Fragment, useEffect, useState, useCallback } from 'react'
 import { useWorkbenchStore, WORKBENCH_MIN_EDITOR_WIDTH } from '../store/workbenchStore'
+import { useAppStore } from '../store/appStore'
 import WorkbenchFileTree from '../components/workbench/WorkbenchFileTree'
 import WorkbenchEditor from '../components/workbench/WorkbenchEditor'
-import WorkbenchAiSidebar from '../components/workbench/WorkbenchAiSidebar'
-import WorkbenchMindmapPanel from '../components/workbench/WorkbenchMindmapPanel'
+import KbSidebarSlot from '../components/workbench/KbSidebarSlot'
 import WorkbenchQuickOpenModal from '../components/workbench/WorkbenchQuickOpenModal'
-import { requestUploadNodesToAi } from '../components/workbench/workbenchAiEvents'
+import { requestUploadNodesToAi, routeAskSidebarToSlot } from '../components/workbench/workbenchAiEvents'
 import { AppIcon } from '../components/icons/AppIcon'
 import { StatusBanner } from '../components/ui/FormControls'
+
+/** 双槽时单槽最小宽度（px），与槽位内容可读性下限对应 */
+const KB_SLOT_MIN_WIDTH = 220
 
 interface WorkbenchPageProps {
   isActive?: boolean
@@ -19,8 +22,10 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
   const leftPaneWidth = useWorkbenchStore((s) => s.leftPaneWidth)
   const rightPaneWidth = useWorkbenchStore((s) => s.rightPaneWidth)
   const isLeftCollapsed = useWorkbenchStore((s) => s.isLeftCollapsed)
-  const rightPane = useWorkbenchStore((s) => s.rightPane)
-  const isAiSidebar2Open = useWorkbenchStore((s) => s.isAiSidebar2Open)
+  const sidebarOpen = useWorkbenchStore((s) => s.sidebarOpen)
+  const sidebarSlots = useWorkbenchStore((s) => s.sidebarSlots)
+  const sidebarRatio = useWorkbenchStore((s) => s.sidebarRatio)
+  const setSidebarRatio = useWorkbenchStore((s) => s.setSidebarRatio)
   const setLeftPaneWidth = useWorkbenchStore((s) => s.setLeftPaneWidth)
   const setRightPaneWidth = useWorkbenchStore((s) => s.setRightPaneWidth)
   const error = useWorkbenchStore((s) => s.error)
@@ -28,31 +33,44 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
   const notice = useWorkbenchStore((s) => s.notice)
   const clearNotice = useWorkbenchStore((s) => s.clearNotice)
   const draggingNodes = useWorkbenchStore((s) => s.draggingNodes)
-  const openRightPane = useWorkbenchStore((s) => s.openRightPane)
   const pendingMindmapDeletions = useWorkbenchStore((s) => s.pendingMindmapDeletions)
   const confirmMindmapDeletions = useWorkbenchStore((s) => s.confirmMindmapDeletions)
 
   const [isDraggingLeft, setIsDraggingLeft] = useState(false)
   const [isDraggingRight, setIsDraggingRight] = useState(false)
-  const [mountedRightPanes, setMountedRightPanes] = useState<Set<'mindmap'>>(() => {
-    return new Set(rightPane === 'mindmap' ? ['mindmap'] : [])
-  })
+  const [isDraggingRatio, setIsDraggingRatio] = useState(false)
+  // 侧边栏折叠后内容保活挂载：配合类型内容的 collapse grace 生命周期
+  //（AI 挂起/卸载前保存草稿与 URL），短时反复开合不重载网页。
+  const [slotsMounted, setSlotsMounted] = useState<boolean>(() => sidebarOpen && sidebarSlots.length > 0)
 
   // 初始化加载上次偏好与工作区
   useEffect(() => {
     void initWorkbench()
   }, [initWorkbench])
 
-  // AI 侧栏必须常驻以接收同步 CustomEvent；导图首次打开后保持挂载，兼顾内存与编辑态。
+  // 「在侧边栏中提问」workbench 模式路由单例：必须在页面级订阅而非 AI 实例内——
+  // 槽位从未使用 ai 类型时实例不存在，实例级订阅形成无监听者死路（独立审核 P1-3）。
+  // productMode 守卫与 MainPage 的消费互斥（那边对 workbench 模式提前 return）。
   useEffect(() => {
-    if (rightPane !== 'mindmap') return
-    setMountedRightPanes((previous) => {
-      if (previous.has(rightPane)) return previous
-      const next = new Set(previous)
-      next.add(rightPane)
-      return next
+    const unsubscribe = window.api.onMainAskSidebar?.(({ text, wcId }) => {
+      if (useAppStore.getState().productMode !== 'workbench') return
+      routeAskSidebarToSlot({ text, wcId })
     })
-  }, [rightPane])
+    return () => unsubscribe?.()
+  }, [])
+
+  // 槽位挂载的进入/退出：有槽位且展开（或曾展开过）即保持挂载；
+  // 全部槽位关闭（数组清空）才真正卸载——重开为空态重新播种。
+  useEffect(() => {
+    if (sidebarSlots.length === 0) {
+      setSlotsMounted(false)
+      return
+    }
+    if (sidebarOpen) setSlotsMounted(true)
+  }, [sidebarOpen, sidebarSlots.length])
+
+  const sidebarVisible = sidebarOpen && sidebarSlots.length > 0
+  const isDualSlots = sidebarSlots.length === 2
 
   const startPaneDrag = useCallback(
     (
@@ -121,7 +139,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
       style={{ display: isActive ? 'flex' : 'none' }}
     >
       {/* 调整窗格宽度时的透明事件保护遮罩 */}
-      {(isDraggingLeft || isDraggingRight) && (
+      {(isDraggingLeft || isDraggingRight || isDraggingRatio) && (
         <div className="fixed inset-0 z-popover cursor-col-resize select-none bg-transparent" />
       )}
 
@@ -191,7 +209,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
 
         {/* 中栏：Meta Lexical 编辑器（侧栏折叠时对应角贴齐窗口边缘，不再圆角） */}
         <div
-          className={`flex-1 h-full overflow-hidden flex flex-col bg-white dark:bg-gray-900 border-l border-t border-r border-black/5 dark:border-white/5 ${isLeftCollapsed ? '' : 'rounded-tl-xl'} ${rightPane || isAiSidebar2Open ? 'rounded-tr-xl' : ''}`}
+          className={`flex-1 h-full overflow-hidden flex flex-col bg-white dark:bg-gray-900 border-l border-t border-r border-black/5 dark:border-white/5 ${isLeftCollapsed ? '' : 'rounded-tl-xl'} ${sidebarVisible ? 'rounded-tr-xl' : ''}`}
           style={{ minWidth: WORKBENCH_MIN_EDITOR_WIDTH }}
         >
           <WorkbenchEditor isActive={isActive} />
@@ -199,7 +217,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         <WorkbenchQuickOpenModal />
 
         {/* 右栏可拖拽 Splitter */}
-        {(rightPane || isAiSidebar2Open) && (
+        {sidebarVisible && (
           <div
             onPointerDown={handleRightSplitterPointerDown}
             className={`group relative w-[10px] -mr-[5px] h-full cursor-col-resize z-dropdown select-none shrink-0 ${
@@ -215,35 +233,92 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
           </div>
         )}
 
-        {/* 右栏：AI Webview / 思维导图 侧边栏 */}
+        {/* 右栏：侧边栏槽位容器（1~2 个槽位，类型按槽位可切换，保活挂载） */}
         <div
           className="h-full shrink-0 overflow-hidden rounded-tl-xl bg-white dark:bg-gray-900 border-t border-black/5 dark:border-white/5"
           style={{
-            width: rightPane || isAiSidebar2Open ? `${rightPaneWidth}px` : 0,
-            maxWidth: rightPane || isAiSidebar2Open
+            width: sidebarVisible ? `${rightPaneWidth}px` : 0,
+            maxWidth: sidebarVisible
               ? `calc(100% - ${!isLeftCollapsed ? `${leftPaneWidth}px - 10px` : '5px'} - ${WORKBENCH_MIN_EDITOR_WIDTH}px)`
               : undefined,
-            display: rightPane || isAiSidebar2Open ? 'flex' : 'none'
+            display: slotsMounted ? 'flex' : 'none'
           }}
         >
-          {/* AI 常驻；第二 AI 侧边栏按需挂载，导图首次打开后保持挂载。 */}
-          <div className="h-full min-w-0" style={{ display: rightPane === 'ai' ? 'flex' : 'none', flex: 1 }}>
-            <WorkbenchAiSidebar isActive={isActive} />
-          </div>
-          {isAiSidebar2Open && (
-            <div className="h-full min-w-0 border-l border-black/5 dark:border-white/5 flex flex-1">
-              <WorkbenchAiSidebar isActive={isActive} instanceId="secondary" />
-            </div>
-          )}
-          {mountedRightPanes.has('mindmap') && (
-            <div className="h-full min-w-0 border-l border-black/5 dark:border-white/5" style={{ display: rightPane === 'mindmap' ? 'flex' : 'none', flex: 1 }}>
-              <WorkbenchMindmapPanel isVisible={rightPane === 'mindmap' && isActive} />
-            </div>
-          )}
+          {slotsMounted && sidebarSlots.map((slot, index) => (
+            <Fragment key={slot.id}>
+              {isDualSlots && index === 1 && (
+                <div
+                  onPointerDown={(e) => {
+                    e.preventDefault()
+                    const splitter = e.currentTarget
+                    const pointerId = e.pointerId
+                    splitter.setPointerCapture(pointerId)
+                    setIsDraggingRatio(true)
+                    // splitter 与槽位包装同为右栏容器直接子级（Fragment 无 DOM），
+                    // parentElement 即容器本身；多上一层会取到页面根行（近窗口宽），
+                    // 比例与最小宽保护全部被稀释失效
+                    const container = splitter.parentElement
+                    const containerWidth = container?.clientWidth ?? rightPaneWidth
+                    let currentRatio = useWorkbenchStore.getState().sidebarRatio
+                    const handlePointerMove = (moveEvent: PointerEvent): void => {
+                      if (!container) return
+                      const rect = container.getBoundingClientRect()
+                      const raw = (moveEvent.clientX - rect.left) / Math.max(1, rect.width)
+                      const minRatio = KB_SLOT_MIN_WIDTH / Math.max(1, containerWidth)
+                      const clamped = Math.min(1 - minRatio, Math.max(minRatio, raw))
+                      currentRatio = clamped
+                      setSidebarRatio(clamped, false)
+                    }
+                    const handlePointerUp = (): void => {
+                      setIsDraggingRatio(false)
+                      try {
+                        splitter.releasePointerCapture(pointerId)
+                      } catch {
+                        // ignore
+                      }
+                      window.removeEventListener('pointermove', handlePointerMove)
+                      window.removeEventListener('pointerup', handlePointerUp)
+                      setSidebarRatio(currentRatio, true)
+                    }
+                    window.addEventListener('pointermove', handlePointerMove)
+                    window.addEventListener('pointerup', handlePointerUp)
+                  }}
+                  className={`group relative w-[10px] -mx-[5px] h-full cursor-col-resize z-dropdown select-none shrink-0 ${
+                    isDraggingRatio ? 'bg-primary/60' : 'bg-transparent'
+                  }`}
+                  title="拖拽调整两侧边栏比例"
+                >
+                  <div
+                    className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-px transition-colors group-hover:bg-blue-500/40 ${
+                      isDraggingRatio ? 'bg-primary/60' : 'bg-black/[0.12] dark:bg-white/[0.14]'
+                    }`}
+                  />
+                </div>
+              )}
+              <div
+                className="h-full min-w-0 flex"
+                style={{
+                  flex: isDualSlots
+                    ? index === 0
+                      ? sidebarRatio
+                      : 1 - sidebarRatio
+                    : 1,
+                  minWidth: isDualSlots ? KB_SLOT_MIN_WIDTH : 0
+                }}
+              >
+                <KbSidebarSlot
+                  slotId={slot.id}
+                  type={slot.type}
+                  isActive={isActive}
+                  sidebarVisible={sidebarVisible}
+                />
+              </div>
+            </Fragment>
+          ))}
         </div>
 
-        {/* 当拖拽工作区文件且 AI 侧边栏未展开时，右侧显示展开停靠感应区（绝对浮层，避免挤压中间编辑器导致抖动） */}
-        {draggingNodes && rightPane !== 'ai' && !isAiSidebar2Open && (
+        {/* 当拖拽工作区文件且视野内没有 AI 槽位时，右侧显示展开停靠感应区（绝对浮层，避免挤压中间编辑器导致抖动） */}
+        {draggingNodes && !(sidebarVisible && sidebarSlots.some((s) => s.type === 'ai')) && (
           <div
             onDragOver={(e) => {
               e.preventDefault()
@@ -251,7 +326,6 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
             }}
             onDrop={(e) => {
               e.preventDefault()
-              openRightPane('ai')
               const dragTypes = e.dataTransfer ? Array.from(e.dataTransfer.types) : []
               if (dragTypes.includes('Files') && !dragTypes.includes('application/x-multichat-workspace-files')) {
                 return

@@ -1141,7 +1141,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                   onClick={() => {
                     const node = buildSyntheticFileNode(contextMenu.tab.path, workspacePath)
                     setContextMenu(null)
-                    requestUploadNodesToAi({ nodes: [node], target: 'ai' })
+                    requestUploadNodesToAi({ nodes: [node] })
                   }}
                   className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-primary font-medium hover:bg-black/5 dark:hover:bg-white/10"
                 >

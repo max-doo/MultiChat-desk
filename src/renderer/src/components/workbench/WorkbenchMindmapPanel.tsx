@@ -16,14 +16,21 @@ function documentText(content: string): string {
     .trim()
 }
 
-function WorkbenchMindmapPanel({ isVisible = true }: { isVisible?: boolean }): JSX.Element {
+interface WorkbenchMindmapPanelProps {
+  isVisible?: boolean
+  /** 头部最左侧注入区（槽位化 redesign：类型徽章注入位） */
+  headerLeading?: React.ReactNode
+  /** 头部右侧操作注入区（槽位化 redesign：分栏/关闭按钮注入位） */
+  headerActions?: React.ReactNode
+}
+
+function WorkbenchMindmapPanel({ isVisible = true, headerLeading, headerActions }: WorkbenchMindmapPanelProps): JSX.Element {
   const wbStoreApi = useWorkbenchPaneStoreApi()
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileCategory = useWorkbenchStore((s) => s.activeFileCategory)
   const pendingSelection = useWorkbenchStore((s) => s.pendingMindmapSelection)
   const setPendingSelection = useWorkbenchStore((s) => s.setPendingMindmapSelection)
-  const closeRightPane = useWorkbenchStore((s) => s.closeRightPane)
 
   const [recordState, setRecordState] = useState<{ path: string; record: NoteConversation | null }>({ path: '', record: null })
   const [loading, setLoading] = useState(false)
@@ -171,7 +178,14 @@ function WorkbenchMindmapPanel({ isVisible = true }: { isVisible?: boolean }): J
   }, [workspacePath, activeFilePath])
 
   // 切换文档时丢弃旧选区，避免把上一段的选中内容带到下一篇。
+  // 必须用 ref 比较真实变化而非依赖数组语义：依赖 effect 在组件每次挂载（含
+  // 首次挂载）都会执行，而主流路径「划词 → focusSlotType 旁开 → 首次挂载」
+  // 会在选区写入的同一秒把它清掉（真机验收 D1 实证）；首次挂载时
+  // ref 初值即当前 activeFilePath，差值为假不清空，语义与「变化才丢弃」一致。
+  const prevFilePathRef = useRef(activeFilePath)
   useEffect(() => {
+    if (prevFilePathRef.current === activeFilePath) return
+    prevFilePathRef.current = activeFilePath
     setPendingSelection(null)
   }, [activeFilePath, setPendingSelection])
 
@@ -201,7 +215,8 @@ function WorkbenchMindmapPanel({ isVisible = true }: { isVisible?: boolean }): J
             conversation={record ?? undefined}
             variant="document"
             materialProvider={materialProvider}
-            onClose={closeRightPane}
+            headerLeading={headerLeading}
+            headerActions={headerActions}
             fileSyncHooks={fileSyncHooks}
             selectionPreview={selectionPreview}
             onSelectionGenerated={clearSelection}

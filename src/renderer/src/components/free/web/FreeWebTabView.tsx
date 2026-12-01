@@ -14,13 +14,13 @@ import {
   useRef
 } from 'react'
 import type { FreeWebTab } from '../../../../../shared/types/freeWorkbench'
-import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 import {
   useWebviewLifecycle,
   type WebviewHibernationStore
 } from '../../../hooks/useWebviewLifecycle'
 import { AppIcon } from '../../icons/AppIcon'
 import WebviewFindBar from '../../WebviewFindBar'
+import { useWebTabStoreBinding } from './webTabStoreContext'
 
 export interface FreeWebTabNavState {
   canGoBack: boolean
@@ -54,6 +54,7 @@ interface FreeWebTabViewProps {
 
 const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
   ({ paneId, tab, visible, onNavStateChange, onFaviconChange, onWebviewReady }, ref) => {
+    const binding = useWebTabStoreBinding(paneId)
     const webviewRef = useRef<Electron.WebviewTag>(null)
     const findBarApiRef = useRef<{ open: () => void; close: () => void } | null>(null)
 
@@ -79,14 +80,13 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       }
     }, [])
 
-    // 休眠快照适配器：读写直落 store 的 FreeWebTab（7.2(1) 快照上提的唯一事实源）。
+    // 休眠快照适配器：读写直落面板绑定的 store（7.2(1) 快照上提的唯一事实源）。
     // read/write 内一律 getState() 取最新，避免闭包缓存陈旧数据。
     const hibernation = useMemo<WebviewHibernationStore>(
       () => ({
         read: () => {
-          const state = useFreeWorkbenchStore.getState()
-          const pane = state.panes[paneId]
-          if (!pane || pane.type !== 'web') return null
+          const pane = binding.reader.getPane()
+          if (!pane) return null
           const current = pane.tabs.find((t) => t.id === tab.id)
           if (!current) return null
           return {
@@ -97,18 +97,16 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
           }
         },
         write: (snapshot) => {
-          useFreeWorkbenchStore
-            .getState()
-            .webSetTabHibernation(paneId, tab.id, true, {
-              url: snapshot.url,
-              scrollY: snapshot.scrollY
-            })
+          binding.actions.webSetTabHibernation(tab.id, true, {
+            url: snapshot.url,
+            scrollY: snapshot.scrollY
+          })
         },
         clear: () => {
-          useFreeWorkbenchStore.getState().webSetTabHibernation(paneId, tab.id, false, null)
+          binding.actions.webSetTabHibernation(tab.id, false, null)
         }
       }),
-      [paneId, tab.id]
+      [binding, tab.id]
     )
 
     const {
@@ -220,7 +218,7 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
           } catch {
             title = ''
           }
-          useFreeWorkbenchStore.getState().webUpdateTabMeta(paneId, tab.id, {
+          binding.actions.webUpdateTabMeta(tab.id, {
             url: currentUrl,
             title
           })
@@ -239,7 +237,7 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
         webview.removeEventListener('page-title-updated', sync)
         webview.removeEventListener('dom-ready', sync)
       }
-    }, [paneId, tab.id])
+    }, [paneId, tab.id, binding])
 
     // favicon 采集（尽力而为）：运行时状态，不入持久化契约
     useEffect(() => {

@@ -413,7 +413,7 @@ export default function WorkbenchPdfViewer({
   const filePaneId = useFilePaneId()
   const askAi = useWorkbenchStore((s) => s.askAi)
   const setPendingMindmapSelection = useWorkbenchStore((s) => s.setPendingMindmapSelection)
-  const openRightPane = useWorkbenchStore((s) => s.openRightPane)
+  const focusSlotType = useWorkbenchStore((s) => s.focusSlotType)
 
   useEffect(() => {
     const element = containerRef.current
@@ -737,7 +737,7 @@ export default function WorkbenchPdfViewer({
     const text = menu?.selectedText
     if (!text) return
     setPendingMindmapSelection({ text, headingPath: [] })
-    openRightPane('mindmap')
+    focusSlotType('mindmap')
     setMenu(null)
   }
 

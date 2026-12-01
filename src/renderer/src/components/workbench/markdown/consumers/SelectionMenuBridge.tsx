@@ -54,7 +54,7 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
   // 全链路只写输入框不自动发送；free 无导图表面，不暴露导图入口。legacy 工作台零改动。
   const filePaneId = useFilePaneId()
   const askAi = useWorkbenchStore((s) => s.askAi)
-  const openRightPane = useWorkbenchStore((s) => s.openRightPane)
+  const focusSlotType = useWorkbenchStore((s) => s.focusSlotType)
   const setPendingMindmapSelection = useWorkbenchStore((s) => s.setPendingMindmapSelection)
   const [menuPosition, setMenuPosition] = useState<MenuPosition | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -107,9 +107,9 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
       }
     }
     setPendingMindmapSelection({ text, headingPath })
-    openRightPane('mindmap')
+    focusSlotType('mindmap')
     setMenuPosition(null)
-  }, [menuPosition, openRightPane, resolver, setPendingMindmapSelection])
+  }, [menuPosition, focusSlotType, resolver, setPendingMindmapSelection])
 
   useEffect(() => {
     const rootElement = resolver.rootDom()

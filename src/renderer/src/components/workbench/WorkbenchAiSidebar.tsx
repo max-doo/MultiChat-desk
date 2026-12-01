@@ -2,11 +2,8 @@ import { memo, useRef, useEffect, useState, useMemo, useCallback } from 'react'
 import TurndownService from 'turndown'
 import { gfm } from 'turndown-plugin-gfm'
 import { useAppStore } from '../../store/appStore'
-import { useWorkbenchStore } from '../../store/workbenchStore'
+import { useWorkbenchStore, type KbSlotId } from '../../store/workbenchStore'
 import WebviewCard, { type WebviewCardRef } from '../WebviewCard'
-import AgentCard from './AgentCard'
-import { getAgentSessionStore, AgentSessionStoreProvider } from '../../store/agentSessionStore'
-import type { DropdownOption } from '../CustomDropdown'
 import { assistantReplyConfigs } from '../../../../shared/config/selectors'
 import {
   generateInsertReplyButtonScript,
@@ -23,7 +20,6 @@ import {
   WORKBENCH_SEND_IMAGE_EVENT,
   WORKBENCH_UPLOAD_NODES_EVENT,
   WORKBENCH_ASK_WEBVIEW_EVENT,
-  getSidebarTargetByWcId,
   registerSidebarWcId,
   unregisterSidebarWcId,
   type WorkbenchSendFileDetail,
@@ -201,21 +197,6 @@ function waitForSidebarCommit(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string' && reader.result) {
-        resolve(reader.result)
-      } else {
-        reject(new Error('读取图片数据失败'))
-      }
-    }
-    reader.onerror = () => reject(reader.error ?? new Error('读取图片数据失败'))
-    reader.readAsDataURL(blob)
-  })
-}
-
 /** 提示条只展示结论，超长错误详情放进控制台，避免撑满侧边栏。 */
 function truncateToastMessage(message: string): string {
   const normalized = message.replace(/\s+/g, ' ').trim()
@@ -293,79 +274,49 @@ function attachWorkbenchReplyButtons(
 
 interface WorkbenchAiSidebarProps {
   isActive?: boolean
-  instanceId?: 'primary' | 'secondary'
+  /** 所在槽位 id：模型记忆、事件路由目标、webviewInstanceId 命名全部按槽位归属 */
+  slotId?: KbSlotId
+  /** 槽位 chrome 注入：类型徽章（头部最左侧） */
+  headerLeading?: React.ReactNode
+  /** 槽位 chrome 注入：分栏/关闭按钮（头部右侧操作位） */
+  headerActions?: React.ReactNode
 }
 
-function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: WorkbenchAiSidebarProps): JSX.Element | null {
+function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, headerActions }: WorkbenchAiSidebarProps): JSX.Element | null {
   const models = useAppStore((s) => s.models)
-  const isSecondary = instanceId === 'secondary'
-  const sidebarModelId = useWorkbenchStore((s) => (isSecondary ? s.sidebar2ModelId : s.sidebarModelId))
-  const setSidebarModelId = useWorkbenchStore((s) => (isSecondary ? s.setSidebar2ModelId : s.setSidebarModelId))
-  const rightPane = useWorkbenchStore((s) => s.rightPane)
-  const openRightPane = useWorkbenchStore((s) => s.openRightPane)
-  const isAiSidebar2Open = useWorkbenchStore((s) => s.isAiSidebar2Open)
-  const openAiSidebar2 = useWorkbenchStore((s) => s.openAiSidebar2)
-  const closeAiSidebar2 = useWorkbenchStore((s) => s.closeAiSidebar2)
+  const sidebarOpen = useWorkbenchStore((s) => s.sidebarOpen)
+  const slotType = useWorkbenchStore((s) => s.sidebarSlots.find((slot) => slot.id === slotId)?.type)
+  const slotModelId = useWorkbenchStore((s) => s.slotAiModel[slotId])
+  const setSlotAiModel = useWorkbenchStore((s) => s.setSlotAiModel)
   const draggingNodes = useWorkbenchStore((s) => s.draggingNodes)
   const setDraggingNodes = useWorkbenchStore((s) => s.setDraggingNodes)
   const markdownBlockDrag = useMarkdownBlockDrag()
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const isDirty = useWorkbenchStore((s) => s.isDirty)
   const saveActiveFile = useWorkbenchStore((s) => s.saveActiveFile)
-  const instanceKey = isSecondary ? 'ai2' : 'ai'
-  const visible = isSecondary ? isAiSidebar2Open : rightPane === 'ai'
-
-  const localAgentModel = useMemo(
-    () => ({
-      id: 'local-agent',
-      name: 'Agent',
-      url: '',
-      logo: '',
-      enabled: true
-    }),
-    []
-  )
-
-  const extraModelOptions = useMemo<DropdownOption<string>[]>(
-    () => [
-      {
-        value: 'local-agent',
-        label: 'Agent',
-        description: '基于 Pi 的开发智能体'
-      }
-    ],
-    []
-  )
-
+  const visible = sidebarOpen && slotType === 'ai'
   // 侧边栏为隔离场景（isolated），切换目标与下拉选项一致使用全量模型；
   // 若按主界面阵容的 enabled 过滤，选中未启用模型时无法挂载对应 webview，导致"切换不了"
   const availableModels = models
-  const availableModelsWithAgent = useMemo(() => {
-    return [localAgentModel, ...models]
-  }, [localAgentModel, models])
 
   const currentModel = useMemo(() => {
     return (
-      availableModelsWithAgent.find((m) => m.id === sidebarModelId) ||
+      availableModels.find((m) => m.id === slotModelId) ||
       availableModels[0] ||
       models[0]
     )
-  }, [availableModelsWithAgent, availableModels, models, sidebarModelId])
+  }, [availableModels, models, slotModelId])
 
-  // 已挂载的模型集合，保证切换平台不丢失已有页面状态（local-agent 为非 webview，不挂载）
+  // 已挂载的模型集合，保证切换平台不丢失已有页面状态
   const [mountedSidebarModels, setMountedSidebarModels] = useState<Set<string>>(() => {
-    return new Set(currentModel && currentModel.id !== 'local-agent' ? [currentModel.id] : [])
+    return new Set(currentModel ? [currentModel.id] : [])
   })
   // 侧栏主体是否挂载：折叠后先保留宽限期，超时再卸载以防短时切换反复重载。
   const [shouldMountBody, setShouldMountBody] = useState<boolean>(() => visible)
-  // 本地 Agent 懒挂载：纯网页 AI 用户不挂载 <AgentCard>，首次使用后再保留其局部状态。
-  const [hasUsedAgent, setHasUsedAgent] = useState<boolean>(
-    () => visible && currentModel?.id === 'local-agent'
-  )
 
-  // 保证 currentModel 始终加入 mountedSidebarModels（排除 local-agent）
+  // 保证 currentModel 始终加入 mountedSidebarModels
   useEffect(() => {
-    if (currentModel?.id && currentModel.id !== 'local-agent') {
+    if (currentModel?.id) {
       setMountedSidebarModels((prev) => {
         if (prev.has(currentModel.id)) return prev
         const next = new Set(prev)
@@ -374,12 +325,6 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
       })
     }
   }, [currentModel?.id])
-
-  useEffect(() => {
-    if (visible && currentModel?.id === 'local-agent') {
-      setHasUsedAgent(true)
-    }
-  }, [visible, currentModel?.id])
 
   const sidebarRefs = useRef<Map<string, WebviewCardRef>>(new Map())
   const registeredWcIdsRef = useRef<Map<string, number>>(new Map())
@@ -392,7 +337,6 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
   const isActiveRef = useRef(isActive)
   const visibleRef = useRef(visible)
   const windowVisibleRef = useRef(true)
-  const rightPaneRef = useRef(rightPane)
   const currentModelIdRef = useRef(currentModel?.id ?? null)
   const conversationPlatformRef = useRef<string | null>(null)
   const disposedRef = useRef(false)
@@ -400,7 +344,6 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
   mountedSidebarModelsRef.current = mountedSidebarModels
   isActiveRef.current = isActive
   visibleRef.current = visible
-  rightPaneRef.current = rightPane
   currentModelIdRef.current = currentModel?.id ?? null
 
   // 待定位的会话；卡片可能尚未挂载/仍在加载，交给下方轮询落实导航。
@@ -514,10 +457,10 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
     return (
       windowVisibleRef.current &&
       isActiveRef.current &&
-      (isSecondary ? isAiSidebar2Open : rightPaneRef.current === 'ai') &&
+      visibleRef.current &&
       currentModelIdRef.current === modelId
     )
-  }, [isAiSidebar2Open, isSecondary])
+  }, [])
 
   const ensureSidebarLive = useCallback(
     async (modelId: string): Promise<WebviewCardRef | null> => {
@@ -796,8 +739,11 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
     [ensureSidebarLive, isSidebarSurfaceActive, scheduleSidebarSuspend]
   )
 
+  // 保活边界（redesign）：类型切走 ≠ 卸载——React 子树始终保活，
+  // 非当前平台经 hibernate 控成本（reconcile 按 visible 判定，含类型维度）；
+  // 只有侧边栏整体关闭才走「宽限期后卸载主体」的资源回收路径。
   useEffect(() => {
-    if (visible) {
+    if (sidebarOpen) {
       if (collapseTimerRef.current) {
         clearTimeout(collapseTimerRef.current)
         collapseTimerRef.current = null
@@ -812,17 +758,17 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
       collapseTimerRef.current = setTimeout(() => {
         collapseTimerRef.current = null
         void (async () => {
-          if (disposedRef.current || visibleRef.current) return
+          if (disposedRef.current || useWorkbenchStore.getState().sidebarOpen) return
           const activeId = currentModelIdRef.current
-          if (activeId && activeId !== 'local-agent' && mountedSidebarModelsRef.current.has(activeId)) {
+          if (activeId && mountedSidebarModelsRef.current.has(activeId)) {
             if (await isSidebarPageBusy(activeId)) {
-              if (!disposedRef.current && !visibleRef.current) {
+              if (!disposedRef.current && !useWorkbenchStore.getState().sidebarOpen) {
                 scheduleCollapseCleanup()
               }
               return
             }
           }
-          if (disposedRef.current || visibleRef.current) return
+          if (disposedRef.current || useWorkbenchStore.getState().sidebarOpen) return
 
           // 卸载前为未休眠的当前/后台平台保存 URL 与输入草稿
           for (const modelId of mountedSidebarModelsRef.current) {
@@ -841,7 +787,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
               }
             }
           }
-          if (disposedRef.current || visibleRef.current) return
+          if (disposedRef.current || useWorkbenchStore.getState().sidebarOpen) return
 
           for (const entry of lifecycleEntriesRef.current.values()) {
             if (entry.timer) clearTimeout(entry.timer)
@@ -855,15 +801,12 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
           // 收缩为仅保留当前选中模型，展开时不再并发重载全部历史平台
           setMountedSidebarModels((prev) => {
             const cur = currentModelIdRef.current
-            if (cur && cur !== 'local-agent') {
+            if (cur) {
               if (prev.size === 1 && prev.has(cur)) return prev
               return new Set([cur])
             }
             return prev.size === 0 ? prev : new Set()
           })
-          if (currentModelIdRef.current !== 'local-agent') {
-            setHasUsedAgent(false)
-          }
           setShouldMountBody(false)
         })()
       }, SIDEBAR_COLLAPSE_GRACE_MS)
@@ -876,7 +819,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
         collapseTimerRef.current = null
       }
     }
-  }, [visible, shouldMountBody, isSidebarPageBusy])
+  }, [sidebarOpen, shouldMountBody, isSidebarPageBusy])
 
   useEffect(() => {
     mountedSidebarModelsRef.current = mountedSidebarModels
@@ -885,7 +828,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
 
   useEffect(() => {
     reconcileSidebarLifecycles()
-  }, [isActive, rightPane, isAiSidebar2Open, currentModel?.id, reconcileSidebarLifecycles])
+  }, [isActive, visible, currentModel?.id, reconcileSidebarLifecycles])
 
   useEffect(() => {
     const off = window.api.onWindowVisibility((visible) => {
@@ -989,34 +932,24 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
       const last = lastInsertRef.current.get(p.platformId)
       if (last && last.hash === p.replyHash && Date.now() - last.at < 1500) return // 双击防抖
       lastInsertRef.current.set(p.platformId, { hash: p.replyHash, at: Date.now() })
-      if (isSecondary) {
-        if (!isAiSidebar2Open) openAiSidebar2()
-      } else if (rightPane !== 'ai') {
-        openRightPane('ai')
-      }
       await insertReplyIntoActiveMarkdown(p.replyMd, {
         conversationUrl: p.conversationUrl,
         platformId: p.platformId
       })
     },
-    [insertReplyIntoActiveMarkdown, isAiSidebar2Open, isSecondary, rightPane, openAiSidebar2, openRightPane]
+    [insertReplyIntoActiveMarkdown]
   )
 
   const handleSaveReply = useCallback(
     async (p: ReplyPayload): Promise<void> => {
       if (!p?.replyMd) return
-      if (isSecondary) {
-        if (!isAiSidebar2Open) openAiSidebar2()
-      } else if (rightPane !== 'ai') {
-        openRightPane('ai')
-      }
       await saveReplyAsNewMarkdown(p.replyMd, {
         platformId: p.platformId,
         title: p.title,
         conversationUrl: p.conversationUrl
       })
     },
-    [saveReplyAsNewMarkdown, isAiSidebar2Open, isSecondary, rightPane, openAiSidebar2, openRightPane]
+    [saveReplyAsNewMarkdown]
   )
 
   /**
@@ -1049,18 +982,13 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
         }
       }
       if (!md) return
-      if (isSecondary) {
-        if (!isAiSidebar2Open) openAiSidebar2()
-      } else if (rightPane !== 'ai') {
-        openRightPane('ai')
-      }
       await saveReplyAsNewMarkdown(md, {
         platformId: modelId,
         title: p.title || document.title || '',
         conversationUrl: webview.getURL?.() || ''
       })
     },
-    [isAiSidebar2Open, isSecondary, rightPane, openAiSidebar2, openRightPane, saveReplyAsNewMarkdown]
+    [saveReplyAsNewMarkdown]
   )
 
   useEffect(() => {
@@ -1084,30 +1012,26 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
     return () => cleanups.forEach((fn) => fn())
   }, [shouldMountBody, mountedSidebarModels, handleInsertReply, handleSaveReply, handleCanvasSave])
 
-  // 切换平台（local-agent 为纯 React 卡片，不加入 mountedSidebarModels）
+  // 切换平台：模型记忆按槽位归属，切到未挂载过的平台时加入挂载集合
   const handleModelChange = useCallback(
     (modelId: string) => {
-      setSidebarModelId(modelId)
-      if (modelId === 'local-agent') {
-        setHasUsedAgent(true)
-      } else {
-        setMountedSidebarModels((prev) => new Set(prev).add(modelId))
-      }
+      setSlotAiModel(slotId, modelId)
+      setMountedSidebarModels((prev) => new Set(prev).add(modelId))
     },
-    [setSidebarModelId]
+    [setSlotAiModel, slotId]
   )
 
   // 笔记属性里的来源会话：切到对应平台并直接加载该会话地址
   useEffect(() => {
     if (!pendingConversationOpen) return
     const { platformId, url, token, target } = pendingConversationOpen
-    if ((target ?? 'ai') !== instanceKey) return
+    if (target !== slotId) return
     consumeConversationOpen(token)
     if (!availableModels.some((model) => model.id === platformId)) return
-    setSidebarModelId(platformId)
+    setSlotAiModel(slotId, platformId)
     setMountedSidebarModels((prev) => new Set(prev).add(platformId))
     setConversationTarget({ platformId, url })
-  }, [pendingConversationOpen, availableModels, consumeConversationOpen, setSidebarModelId])
+  }, [pendingConversationOpen, availableModels, consumeConversationOpen, setSlotAiModel, slotId])
 
   // 等卡片挂载完成后加载目标会话：侧边栏可能已停在该平台但开着别的会话，
   // 仅改 url prop 不会触发导航，这里显式比对并 loadURL。
@@ -1186,26 +1110,13 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
 
   useEffect(() => {
     const handleInsertPrompt = (e: Event) => {
-      const customEvent = e as CustomEvent<{ prompt: string; target?: 'ai' | 'ai2' }>
+      const customEvent = e as CustomEvent<{ prompt: string; target?: KbSlotId }>
       const prompt = customEvent.detail?.prompt
       if (!prompt) return
-      const target = customEvent.detail?.target ?? 'ai'
-      if (target !== instanceKey) return
-      if (isSecondary) {
-        if (!isAiSidebar2Open) openAiSidebar2()
-      } else if (rightPane !== 'ai') {
-        openRightPane('ai')
-      }
+      if (customEvent.detail?.target !== slotId) return
 
       if (!currentModel) {
         showToast('error', '未选择 AI 模型')
-        return
-      }
-
-      // 如果当前是 Agent，直接注入到 Agent Composer
-      if (currentModel.id === 'local-agent') {
-        setHasUsedAgent(true)
-        getAgentSessionStore(instanceKey).getState().appendPromptText(prompt)
         return
       }
 
@@ -1218,54 +1129,26 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
     }
   }, [
     currentModel,
-    rightPane,
-    isAiSidebar2Open,
-    isSecondary,
-    instanceKey,
-    openRightPane,
-    openAiSidebar2,
+    slotId,
     insertPromptIntoWebview,
     showToast
   ])
 
-  // 监听 Agent 消息区右键「在侧边聊天中提问」：目标侧边栏必须是网页平台，
-  // 若目标栏停在 Agent 模式则切回网页平台（优先沿用另一栏的网页平台）再注入。
+  // 监听 Agent 消息区右键「在侧边聊天中提问」：目标槽位必为网页 AI 类型，
+  // 路由（focusSlotType）已在事件派发前完成，这里只负责注入到当前平台。
   useEffect(() => {
     const handleAskWebview = (e: Event) => {
       const customEvent = e as CustomEvent<WorkbenchAskWebviewDetail>
       const text = customEvent.detail?.text?.trim()
       if (!text) return
-      const target = customEvent.detail?.target
-      if (!target || target !== instanceKey) return
-      if (isSecondary) {
-        if (!isAiSidebar2Open) openAiSidebar2()
-      } else if (rightPane !== 'ai') {
-        openRightPane('ai')
+      if (customEvent.detail?.target !== slotId) return
+
+      if (!currentModel) {
+        showToast('error', '未选择 AI 模型')
+        return
       }
 
-      let model = availableModels.find((m) => m.id === sidebarModelId)
-      if (!model || model.id === 'local-agent') {
-        const workbench = useWorkbenchStore.getState()
-        const otherSidebarModelId = isSecondary ? workbench.sidebarModelId : workbench.sidebar2ModelId
-        const otherModel =
-          otherSidebarModelId !== 'local-agent'
-            ? availableModels.find((m) => m.id === otherSidebarModelId)
-            : undefined
-        // 与 currentModel 的回退保持一致：sidebarModelId 失效时取列表首个平台
-        const fallback =
-          otherModel ??
-          availableModels.find((m) => m.id !== 'local-agent') ??
-          availableModels[0]
-        if (!fallback || fallback.id === 'local-agent') {
-          showToast('error', '未选择 AI 模型')
-          return
-        }
-        setSidebarModelId(fallback.id)
-        setMountedSidebarModels((prev) => new Set(prev).add(fallback.id))
-        model = fallback
-      }
-
-      void insertPromptIntoWebview(model.id, text)
+      void insertPromptIntoWebview(currentModel.id, text)
     }
 
     window.addEventListener(WORKBENCH_ASK_WEBVIEW_EVENT, handleAskWebview)
@@ -1273,48 +1156,14 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
       window.removeEventListener(WORKBENCH_ASK_WEBVIEW_EVENT, handleAskWebview)
     }
   }, [
-    availableModels,
-    isAiSidebar2Open,
-    isSecondary,
-    instanceKey,
-    rightPane,
-    openRightPane,
-    openAiSidebar2,
-    setSidebarModelId,
-    sidebarModelId,
+    currentModel,
+    slotId,
     insertPromptIntoWebview,
     showToast
   ])
 
-  // 监听 webview 右键「在侧边栏中提问」：来源若为另一个 AI 侧边栏，则投到本栏，否则投到目标栏
-  useEffect(() => {
-    const handleAskSidebar = ({ text, wcId }: { text: string; wcId: number }) => {
-      if (!text.trim()) return
-      const workbench = useWorkbenchStore.getState()
-      const sourceTarget = getSidebarTargetByWcId(wcId)
-
-      // 仅由“选中来源所在实例”或“外部来源时的主实例”负责转发，避免双实例重复注入
-      if (isSecondary) {
-        if (sourceTarget !== 'ai2') return
-      } else if (sourceTarget === 'ai2') {
-        return
-      }
-
-      const target = sourceTarget === 'ai2' ? 'ai' : 'ai2'
-      if (target === 'ai2') {
-        if (!workbench.isAiSidebar2Open) openAiSidebar2()
-      } else if (workbench.rightPane !== 'ai') {
-        openRightPane('ai')
-      }
-
-      window.dispatchEvent(new CustomEvent('workbench:insert-prompt', {
-        detail: { prompt: text, target }
-      }))
-    }
-
-    const unsubscribe = window.api.onMainAskSidebar?.(handleAskSidebar)
-    return () => unsubscribe?.()
-  }, [currentModel, isSecondary, openAiSidebar2, openRightPane])
+  // 「在侧边栏中提问」的路由已提升为 WorkbenchPage 级单例（routeAskSidebarToSlot）：
+  // 实例级订阅会在槽位从未使用 ai 类型的窗口期形成无监听者死路（独立审核 P1-3）。
 
   const uploadFilesToCurrentModel = useCallback(
     async (rawFiles: FileUploadData[], skippedFolders: string[] = []): Promise<void> => {
@@ -1367,19 +1216,6 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
 
         if (!currentModel) {
           showToast('error', '未选择 AI 模型')
-          return
-        }
-
-        // Agent 直接走附件通道注入 @path
-        if (currentModel.id === 'local-agent') {
-          setHasUsedAgent(true)
-          const store = getAgentSessionStore(instanceKey).getState()
-          // mentionFile 自身已按"附件 + 输入框 @token"双重判重，
-          // 同一事件回声 / 用户手动删附件后的合法重发都交给它处理；
-          // 这里不再叠加额外的"已发送"登记，避免撤销附件后被永久拦截。
-          for (const f of filesToUpload) {
-            store.mentionFile(f.filePath)
-          }
           return
         }
 
@@ -1502,7 +1338,6 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
       activeFilePath,
       currentModel,
       isDirty,
-      instanceKey,
       saveActiveFile,
       showToast,
       ensureSidebarLive,
@@ -1529,13 +1364,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
     const handleSendFile = (event: Event) => {
       const detail = (event as CustomEvent<WorkbenchSendFileDetail>).detail
       if (!detail?.filePath || !detail.fileName) return
-      const target = detail.target ?? 'ai'
-      if (target !== instanceKey) return
-      if (isSecondary) {
-        if (!useWorkbenchStore.getState().isAiSidebar2Open) openAiSidebar2()
-      } else if (useWorkbenchStore.getState().rightPane !== 'ai') {
-        openRightPane('ai')
-      }
+      if (detail.target !== slotId) return
       runAfterPanePaint(() => {
         void uploadFilesToCurrentModel([
           {
@@ -1553,13 +1382,12 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
 
     window.addEventListener(WORKBENCH_SEND_FILE_EVENT, handleSendFile)
     return () => window.removeEventListener(WORKBENCH_SEND_FILE_EVENT, handleSendFile)
-  }, [instanceKey, isSecondary, openAiSidebar2, openRightPane, uploadFilesToCurrentModel])
+  }, [slotId, uploadFilesToCurrentModel])
 
   /**
    * 图片右键「发送到 AI 侧边栏」：
    * - workbench-file:// 直接解析真实磁盘路径上传，不复制临时文件；
    * - blob:/data:/http(s):
-   *   - 本地 Agent 模式直接转为 dataUrl 写入图片附件通道（与粘贴图片一致，避免临时文件被清理）；
    *   - 网页平台走 create-temp-upload-file 落临时目录，上传完即清理。
    */
   useEffect(() => {
@@ -1567,13 +1395,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
       const detail = (event as CustomEvent<WorkbenchSendImageDetail>).detail
       const srcURL = detail?.srcURL?.trim()
       if (!srcURL) return
-      const target = detail.target ?? 'ai'
-      if (target !== instanceKey) return
-      if (isSecondary) {
-        if (!useWorkbenchStore.getState().isAiSidebar2Open) openAiSidebar2()
-      } else if (useWorkbenchStore.getState().rightPane !== 'ai') {
-        openRightPane('ai')
-      }
+      if (detail.target !== slotId) return
 
       runAfterPanePaint(() => {
         void (async (): Promise<void> => {
@@ -1636,20 +1458,6 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
               ? nameFromUrl
               : `${nameFromUrl}${extFromMime}`
 
-            if (currentModel?.id === 'local-agent') {
-              const rawDataUrl = await blobToDataUrl(blob)
-              const dataUrl = rawDataUrl.startsWith('data:application/octet-stream;')
-                ? `data:${mimeType};${rawDataUrl.slice('data:application/octet-stream;'.length)}`
-                : rawDataUrl
-              setHasUsedAgent(true)
-              getAgentSessionStore(instanceKey).getState().addImageAttachment({
-                dataUrl,
-                mimeType,
-                name: fileName
-              })
-              return
-            }
-
             const temp = await window.api.createTempUploadFile({
               fileName,
               mimeType,
@@ -1680,7 +1488,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
 
     window.addEventListener(WORKBENCH_SEND_IMAGE_EVENT, handleSendImage)
     return () => window.removeEventListener(WORKBENCH_SEND_IMAGE_EVENT, handleSendImage)
-  }, [currentModel, instanceKey, isSecondary, openAiSidebar2, openRightPane, showToast, uploadFilesToCurrentModel])
+  }, [slotId, showToast, uploadFilesToCurrentModel])
 
   const handleDrop = useCallback(
     async (e: React.DragEvent) => {
@@ -1693,7 +1501,7 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
       const markdownDrag = peekMarkdownBlockDrag()
       if (markdownDrag?.text) {
         const modelId = currentModelIdRef.current
-        if (!modelId || modelId === 'local-agent') return
+        if (!modelId) return
         const ref = sidebarRefs.current.get(modelId)
         if (!ref) {
           showToast('error', 'AI 面板尚未就绪，请稍后重试')
@@ -1816,19 +1624,13 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
     [setDraggingNodes, showToast, uploadFilesToCurrentModel]
   )
 
-  // AI 侧边栏折叠或切到导图时，右侧条带把拖拽节点转交给这里；
-  // 侧边栏始终挂载，所以展开与上传可以在一次拖拽内完成。
+  // 侧边栏折叠或 AI 未在视野中时，右侧停靠条把拖拽节点转交给这里；
+  // 目标解析已在派发端完成（focusSlotType 路由），这里只做严格匹配消费。
   useEffect(() => {
     const handleUploadNodes = (event: Event) => {
       const detail = (event as CustomEvent<WorkbenchUploadNodesDetail>).detail
       if (!detail?.nodes?.length) return
-      const target = detail.target ?? 'ai'
-      if (target !== instanceKey) return
-      if (isSecondary) {
-        if (!useWorkbenchStore.getState().isAiSidebar2Open) openAiSidebar2()
-      } else if (useWorkbenchStore.getState().rightPane !== 'ai') {
-        openRightPane('ai')
-      }
+      if (detail.target !== slotId) return
       const mapped = mapNodesToUploads(detail.nodes)
       setDraggingNodes(null)
       if (mapped.files.length === 0) {
@@ -1844,34 +1646,13 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
     return () => {
       window.removeEventListener(WORKBENCH_UPLOAD_NODES_EVENT, handleUploadNodes)
     }
-  }, [instanceKey, isSecondary, openAiSidebar2, openRightPane, setDraggingNodes, showToast, uploadFilesToCurrentModel])
+  }, [slotId, setDraggingNodes, showToast, uploadFilesToCurrentModel])
 
   // 覆盖层激活：文件拖拽（工作区文件树/系统文件）或 markdown 块拖拽。
-  // local-agent 模式下不激活——composer 在宿主 DOM 内，原生 drop 即可到达，
-  // 覆盖层反而会挡住 AgentComposer 自己的 onDrop 插入分支。
   const isDraggingActive =
     Boolean(draggingNodes && draggingNodes.length > 0) ||
     isExternalFileDragging ||
-    Boolean(markdownBlockDrag && currentModel?.id !== 'local-agent')
-
-  const splitHeaderAction = useMemo(
-    () => (
-      <button
-        type="button"
-        onClick={isSecondary ? closeAiSidebar2 : isAiSidebar2Open ? closeAiSidebar2 : openAiSidebar2}
-        className={`w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 ${
-          !isSecondary && isAiSidebar2Open
-            ? 'text-primary bg-blue-50 hover:bg-blue-100 dark:bg-primary/20 dark:hover:bg-primary/25'
-            : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
-        }`}
-        title={isSecondary || isAiSidebar2Open ? '关闭 AI 侧边栏' : '再打开一个 AI 侧边栏'}
-        aria-label={isSecondary || isAiSidebar2Open ? '关闭 AI 侧边栏' : '再打开一个 AI 侧边栏'}
-      >
-        <AppIcon name={isSecondary ? 'close' : 'view_column_2'} size={20} />
-      </button>
-    ),
-    [isSecondary, isAiSidebar2Open, closeAiSidebar2, openAiSidebar2]
-  )
+    Boolean(markdownBlockDrag)
 
   if (!shouldMountBody) return null
 
@@ -1950,23 +1731,6 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
           />
         )}
 
-        {/* Agent 界面卡片：首次使用后懒挂载，切回网页 AI 时隐藏保活局部滚动/折叠状态 */}
-        {hasUsedAgent && (
-          <div
-            data-agent-instance={instanceKey}
-            className="h-full w-full"
-            style={{ display: currentModel?.id === 'local-agent' ? 'block' : 'none' }}
-          >
-            <AgentSessionStoreProvider instanceKey={instanceKey}>
-              <AgentCard
-                isVisible={visible && isActive && currentModel?.id === 'local-agent'}
-                onModelChange={handleModelChange}
-                headerActions={splitHeaderAction}
-              />
-            </AgentSessionStoreProvider>
-          </div>
-        )}
-
         {availableModels.map((model) => {
           if (!mountedSidebarModels.has(model.id)) return null
           const isCurrent = model.id === currentModel?.id
@@ -1986,18 +1750,23 @@ function WorkbenchAiSidebar({ isActive = true, instanceId = 'primary' }: Workben
                 compact={true}
                 isolated={true}
                 flat={true}
+                kbCompactHeader={true}
                 captureContext="workbench"
-                extraModelOptions={extraModelOptions}
-                webviewInstanceId={isSecondary ? `workbench-sidebar2-${model.id}` : `workbench-sidebar-${model.id}`}
+                webviewInstanceId={
+                  slotId === 'slot2'
+                    ? `workbench-sidebar2-${model.id}`
+                    : `workbench-sidebar-${model.id}`
+                }
                 onWebviewReady={(wcId) => {
                   const oldWcId = registeredWcIdsRef.current.get(model.id)
                   if (oldWcId && oldWcId !== wcId) unregisterSidebarWcId(oldWcId)
                   registeredWcIdsRef.current.set(model.id, wcId)
-                  registerSidebarWcId(wcId, instanceKey)
+                  registerSidebarWcId(wcId, slotId)
                   void restorePreservedState(model.id)
                 }}
                 onModelChange={handleModelChange}
-                headerActions={splitHeaderAction}
+                headerLeading={headerLeading}
+                headerActions={headerActions}
                 ref={(ref) => {
                   if (ref) sidebarRefs.current.set(model.id, ref)
                   else {
