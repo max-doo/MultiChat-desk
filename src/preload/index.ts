@@ -559,6 +559,14 @@ const api = {
   browserUseListPanes: (): Promise<{ success: boolean; data?: unknown; error?: string }> =>
     ipcRenderer.invoke('browseruse:list-panes'),
 
+  /** 用户接管回报（Esc/接管按钮）：main 结束控制会话窗口，键盘封锁与遮罩同步解除 */
+  browserUseOverlayReleased: (payload: { wcId: number }): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('browseruse:overlay-released', payload),
+
+  /** dev-only 诊断通道：向 webContents 注入键盘事件，接管链路回归验证用（probe-escape-takeover.mjs） */
+  browserUseDebugSendKey: (payload: { wcId: number; keyCode: string }): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('browseruse:debug-send-key', payload),
+
   /** 主进程请求自由工作台创建 browser 面板（url 可选，由渲染层导航到初始地址） */
   onBrowserUseCreatePane: (cb: (data: { requestId: string; url?: string }) => void): (() => void) => {
     const handler = (_e: Electron.IpcRendererEvent, data: { requestId: string; url?: string }): void => cb(data)
@@ -571,6 +579,11 @@ const api = {
     const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number; active: boolean }): void => cb(data)
     ipcRenderer.on('browseruse:overlay-state', handler)
     return () => { ipcRenderer.removeListener('browseruse:overlay-state', handler) }
+  },
+  onBrowserUseOverlayRelease: (cb: (data: { wcId: number }) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number }): void => cb(data)
+    ipcRenderer.on('browseruse:overlay-release', handler)
+    return () => { ipcRenderer.removeListener('browseruse:overlay-release', handler) }
   },
 
   /** 指针演出坐标（页面视口 CSS 像素 + 当时视口尺寸），渲染层按 webview 元素尺寸换算缩放 */

@@ -376,7 +376,23 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       overlayReleasedRef.current = true
       setOverlayActive(false)
       setOverlayCursor(null)
+      // 回报 main 结束控制会话窗口：键盘封锁（main 侧 isKeyboardBlocked 判定）
+      // 随遮罩同步解除，否则接管后用户鼠标自由但键盘仍被吞，接管不完整。
+      const wcId = browserUseWcIdRef.current
+      if (wcId !== null) {
+        void window.api.browserUseOverlayReleased({ wcId }).catch(() => undefined)
+      }
     }, [])
+
+    // 控制期键盘封锁下的接管通道：webview 聚焦时用户按键到不了宿主，
+    // main 侧拦截 Escape 并经 browseruse:overlay-release 转发，效果等同遮罩上的 Esc 键
+    useEffect(() => {
+      const unsubscribe = window.api.onBrowserUseOverlayRelease(({ wcId }) => {
+        if (browserUseWcIdRef.current === null || wcId !== browserUseWcIdRef.current) return
+        handleOverlayRelease()
+      })
+      return unsubscribe
+    }, [handleOverlayRelease])
 
     return (
       <div

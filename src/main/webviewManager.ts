@@ -17,6 +17,7 @@ import type { AnnotationCaptureRequest } from '../shared/types/annotations'
 import type { ContextMenuEntry } from '../shared/types/contextMenu'
 import { WORKBENCH_FILE_SCHEME } from './services/workbenchService'
 import { authStateService } from './services/AuthStateService'
+import { getBrowserUseService } from './services/browserUse'
 import { platformAuthStorage } from '../shared/config/selectors'
 import type { NoteManager } from './noteManager'
 
@@ -748,6 +749,17 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
     // 页面内查找快捷键转发：Webview 内部聚焦时，渲染层 window.onkeydown 收不到按键，
     // 由主进程 before-input-event 识别 wcId 并通知所属宿主窗口弹出/关闭对应卡片的查找框
     webContents.on('before-input-event', (event, input) => {
+        // Agent 控制期键盘封锁：CDP Input.insertText 不经过 before-input-event（合成输入），
+        // 此拦截只影响真实用户键盘。必须在 keyDown 过滤前执行——可打印字符以 char 事件
+        // 类型到达，只拦 keyDown 会漏掉实际文本输入。Escape 不吞——转发为接管释放。
+        const browserUse = getBrowserUseService()
+        if (browserUse?.isKeyboardBlocked(webContents.id)) {
+            event.preventDefault()
+            if (input.type === 'keyDown' && !input.control && !input.meta && !input.alt && !input.shift && input.key === 'Escape') {
+                browserUse.forwardEscapeAsRelease(webContents.id)
+            }
+            return
+        }
         if (input.type !== 'keyDown') return
         const owner = BrowserWindow.fromWebContents(webContents.hostWebContents ?? webContents) || mainWindow
         if (!owner || owner.isDestroyed() || webContents.isDestroyed()) return

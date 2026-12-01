@@ -50,6 +50,7 @@
 | `browseruse:unregister-pane` | `{ wcId: number }` | 面板销毁/LRU 注销 |
 | `browseruse:pane-created` | `{ requestId: string, paneId?: string, wcId?: number, error?: string }` | 创建结果回执 |
 | `browseruse:list-panes` | 无 | 调试用：返回注册表快照 |
+| `browseruse:overlay-released` | `{ wcId: number }` | 用户接管回报（Esc/接管按钮）：main 立即结束控制会话窗口，键盘封锁与遮罩演出同步解除 |
 
 ### Main → Renderer（send/on）
 
@@ -93,7 +94,7 @@
 
 - 拥有：`src/renderer/src/components/free/web/AgentControlOverlay.tsx`、`src/renderer/src/components/free/web/agentCursorSvg.ts`（或内联）
 - 专门设计 Agent 指针图标：SVG，风格遵循 DESIGN.md token，视觉上与普通鼠标明确区分（建议机器人/星芒徽章+箭头组合），深色浅色底都可辨
-- 遮罩：四边缘渐变（中间透明）、全量拦截 pointer/keyboard 事件、右上角或顶边的「退出接管」小控件（点击或 Esc 释放，释放仅停止演出不中止 Agent 任务本身——中止走既有 agent abort）
+- 遮罩：四边缘渐变（中间透明）、全量拦截 pointer/keyboard 事件、右上角或顶边的「退出接管」小控件（点击或 Esc 释放）。释放语义：停止当前控制会话的演出与输入封锁、不中止 Agent 任务本身（中止走既有 agent abort）；Agent 的下一个动作会开启新的控制会话，演出自动恢复。接管实现要点：键盘封锁发生在 main 侧 `before-input-event`（webview 聚焦时按键到不了宿主遮罩），故释放必须经 `browseruse:overlay-released` 回报 main 结束会话窗口，否则接管后鼠标已自由、键盘仍被吞。
 - 指针动画：监听 `browseruse:cursor-move`，平滑移动（CSS transition），click 时有点击反馈动画，type 时图标微变
 - 纯展示组件：props 驱动；可先以 dev 实例手动验证。**不碰** FreeWebPaneContent 的挂载点（集成由 W3 完成），但需给出挂载说明（组件 props/使用方式写文件头注释）
 

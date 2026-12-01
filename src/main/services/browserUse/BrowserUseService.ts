@@ -446,7 +446,15 @@ export class BrowserUseService {
     if (typeof explicitWcId === 'number') {
       const entry = this.panes.get(explicitWcId)
       if (!entry) {
-        return { ok: false, error: `指定的 wcId ${explicitWcId} 不在已注册浏览器面板中，请用 browser_tabs 查看可用面板` }
+        const hint = this.lastTargetWcId !== null && this.panes.has(this.lastTargetWcId)
+          ? `正确的当前目标可能是 wcId=${this.lastTargetWcId}；`
+          : this.panes.size === 1
+            ? `当前唯一面板的 wcId=${[...this.panes.keys()][0]}；`
+            : ''
+        return {
+          ok: false,
+          error: `指定的 wcId ${explicitWcId} 不在已注册浏览器面板中。${hint}最稳妥的做法是省略 wcId 参数（自动使用上次/唯一面板），或用 browser_tabs 查看可用面板后复制真实 wcId`
+        }
       }
       return wrap(entry, false)
     }
@@ -522,6 +530,37 @@ export class BrowserUseService {
 
   public isOverlayActive(wcId: number): boolean {
     return (this.overlayUntil.get(wcId) ?? 0) > Date.now()
+  }
+
+  /**
+   * webviewManager 的 before-input-event 键盘拦截查询：
+   * Agent 控制期间用户键盘输入直达聚焦的 webview（遮罩只能拦鼠标），
+   * 实测会把用户的输入泄漏进表单字段（验收 s4 证据），必须主进程拦截。
+   */
+  public isKeyboardBlocked(wcId: number): boolean {
+    return this.isOverlayActive(wcId)
+  }
+
+  /** 接管释放转发：控制期按下的 Escape 不吞掉，转发渲染层触发本地接管（隐藏遮罩）。 */
+  public forwardEscapeAsRelease(wcId: number): void {
+    this.sendToMainWindow('browseruse:overlay-release', { wcId })
+  }
+
+  /**
+   * 渲染层用户接管回报（Esc/接管按钮）：立即结束该面板的控制会话窗口，
+   * 键盘封锁与遮罩演出同步解除。契约语义是「释放仅停止演出不中止 Agent 任务」，
+   * Agent 的下一个动作会经 noteOverlayActivity 开启新的控制会话，演出自然恢复——
+   * 与渲染层「下一批 active:true 重新点亮遮罩」的语义对称。
+   */
+  public handleUserRelease(wcId: number): void {
+    const timer = this.overlayTimers.get(wcId)
+    if (timer) clearTimeout(timer)
+    this.overlayTimers.delete(wcId)
+    const wasActive = this.isOverlayActive(wcId)
+    this.overlayUntil.delete(wcId)
+    if (wasActive) {
+      this.sendToMainWindow('browseruse:overlay-state', { wcId, active: false })
+    }
   }
 
   public broadcastCursor(wcId: number, x: number, y: number, vw: number, vh: number, kind: 'move' | 'click' | 'type'): void {

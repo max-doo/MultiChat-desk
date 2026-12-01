@@ -320,6 +320,27 @@ export async function registerIpcHandlers(
     ipcMain.handle('browseruse:list-panes', () => {
         return { success: true, data: browserUseService.listPanes() }
     })
+    ipcMain.handle('browseruse:overlay-released', (_event, payload: { wcId?: number }) => {
+        if (typeof payload?.wcId !== 'number') return { success: false, error: 'wcId 参数缺失' }
+        browserUseService.handleUserRelease(payload.wcId)
+        return { success: true }
+    })
+    // dev-only 诊断通道：向指定 webContents 注入 sendInputEvent 键盘事件。
+    // 用途：接管链路回归验证（probe-escape-takeover.mjs）——sendInputEvent 与真实用户键盘
+    // 同走 before-input-event，而外部 CDP Input.* 走合成输入通道绕过该拦截，
+    // 键盘封锁/接管类行为离开本通道无法端到端验证。生产构建 is.dev 为 false 恒不可达。
+    ipcMain.handle('browseruse:debug-send-key', (_event, payload: { wcId?: number; keyCode?: string }) => {
+        if (!is.dev) return { success: false, error: 'dev-only' }
+        if (typeof payload?.wcId !== 'number' || typeof payload?.keyCode !== 'string') {
+            return { success: false, error: 'wcId/keyCode 参数缺失' }
+        }
+        const target = webContents.fromId(payload.wcId)
+        if (!target || target.isDestroyed()) return { success: false, error: 'webContents 不存在' }
+        target.focus()
+        target.sendInputEvent({ type: 'keyDown', keyCode: payload.keyCode })
+        target.sendInputEvent({ type: 'keyUp', keyCode: payload.keyCode })
+        return { success: true }
+    })
     const terminalService = new TerminalService()
     app.once('will-quit', () => terminalService.dispose())
     let customMaximizeState: {
