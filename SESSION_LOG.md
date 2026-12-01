@@ -4,6 +4,12 @@
 
 ### 19:46 | Codex
 
+- done: 新增 Agent MCP 接入设计文档：选定 pi 内核内置 createMcpExtension 路径（不引入第三方适配器），核实三处会话创建点接线、自定义 loadConfig、exposure 写盘显式化三个关键路径，分三阶段实施
+- added:
+  - `docs/agent/agent-mcp-integration-design.md`
+
+### 19:46 | Codex
+
 - done: 修复品牌更名遗留的用户级开始菜单 MultiChat.lnk 死角：customInstall 新增 MbRemoveLegacyShortcuts 按字面路径清理两级开始菜单/桌面残留快捷方式并刷新图标缓存；补遗 rebrand 实施文档已知遗留清单
 - context: electron-builder 卸载器按 SHELL_CONTEXT 单一视图删除旧快捷方式，用户级开始菜单残留 lnk 内嵌相同 AUMID 导致任务栏跳转列表显示旧名、图标空白
 - modified:
