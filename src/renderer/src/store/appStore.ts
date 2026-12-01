@@ -501,9 +501,6 @@ interface AppState {
   // UI 抽屉状态
   isHistoryOpen: boolean
   setHistoryOpen: (open: boolean) => void
-  /** 打开历史抽屉时期望激活的初始 Tab */
-  historyInitialTab: 'conversation' | 'summary' | 'agent'
-  setHistoryInitialTab: (tab: 'conversation' | 'summary' | 'agent') => void
 
   // 一次性导航数据：从历史抽屉选中对话历史时，跨页传递给 MainPage 消费
   pendingHistoryRestore: HistoryItem | null
@@ -1759,8 +1756,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   isHistoryOpen: false,
   setHistoryOpen: (open: boolean) => set({ isHistoryOpen: open }),
-  historyInitialTab: 'conversation' as 'conversation' | 'summary' | 'agent',
-  setHistoryInitialTab: (tab: 'conversation' | 'summary' | 'agent') => set({ historyInitialTab: tab }),
 
   pendingHistoryRestore: null,
   setPendingHistoryRestore: (item: HistoryItem | null) => set({ pendingHistoryRestore: item }),

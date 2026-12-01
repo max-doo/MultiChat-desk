@@ -107,7 +107,6 @@ function MainApp(): JSX.Element {
   const { currentPage, setCurrentPage, productMode } = useAppStore()
   const isHistoryOpen = useAppStore((s) => s.isHistoryOpen)
   const setHistoryOpen = useAppStore((s) => s.setHistoryOpen)
-  const historyInitialTab = useAppStore((s) => s.historyInitialTab)
   const setPendingHistoryRestore = useAppStore((s) => s.setPendingHistoryRestore)
   const setProductMode = useAppStore((s) => s.setProductMode)
   const [isInitialized, setIsInitialized] = useState(false)
@@ -437,7 +436,6 @@ function MainApp(): JSX.Element {
       <HistoryDrawer
         isOpen={isHistoryOpen}
         onClose={() => setHistoryOpen(false)}
-        initialTab={historyInitialTab}
         onSelectHistory={(item) => {
           // free_workbench 历史与存量 multi_ai 历史（productMode 为空视为旧多 AI 记录）一律
           // 还原为自由工作台布局，不再依赖当前所处模式；task_assignment/debate 保持 MainPage 槽位链路。

@@ -132,7 +132,7 @@ function WorkbenchPaneToggles(): JSX.Element {
 function Layout({ children }: LayoutProps): JSX.Element {
   const [isWindowMaximized, setIsWindowMaximized] = useState(false)
 
-  const { displayMode, setDisplayMode, resetPaneRatios, openSettings, closeSettings, settingsReturnPage, setHistoryOpen, setHistoryInitialTab, productMode, setProductMode, currentPage, isNewSession, textInserted, activeModels, debateState } = useAppStore()
+  const { displayMode, setDisplayMode, resetPaneRatios, openSettings, closeSettings, settingsReturnPage, setHistoryOpen, productMode, setProductMode, currentPage, isNewSession, textInserted, activeModels, debateState } = useAppStore()
   const productModeConfig = useAppStore((s) => s.productModeConfig)
   const visibleProductModes = productModeConfig.order.filter(m => !productModeConfig.hidden.includes(m))
   const { hasUpdate } = useUpdateReminder()
@@ -351,11 +351,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
       </button>
       <button
         type="button"
-        onClick={() => {
-          // 总结页打开历史时自动定位到"总结历史" Tab
-          setHistoryInitialTab(currentPage === 'summary' ? 'summary' : 'conversation')
-          setHistoryOpen(true)
-        }}
+        onClick={() => setHistoryOpen(true)}
         className={`h-7 ${compact ? 'w-7 px-0' : 'px-2 gap-1'} flex items-center justify-center text-text-secondary hover:text-primary hover:bg-white/60 dark:hover:bg-white/10 rounded-lg transition-all duration-200`}
         title="历史记录"
         aria-label="历史记录"
