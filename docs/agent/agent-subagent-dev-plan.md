@@ -118,7 +118,7 @@ Worker 系统提示词按四层装配，任务指令不进系统提示词：
 | --- | --- | --- | --- |
 | `worker_type` | string | 是 | `scout` / `worker` / `reviewer` / `oracle` / `general`，未知类型回退 `general` 并在结果中注明 |
 | `prompt` | string | 是 | 任务书，作为 Worker 第一条用户消息 |
-| `description` | string | 否 | 一句话标题，UI 展示用，缺省取 prompt 前 48 字符 |
+| `description` | string | 否 | 任务短标题，UI 展示用。参数提示语引导模型用 2-8 个汉字概括（如"审查认证模块"）；内核硬截断至 12 字兜底；缺省取任务书前 12 字。命名无唯一性要求，程序引用一律走 worker ID |
 | `model` | string | 否 | 模型覆盖，须为完整模型 ID（ worker 是程序内委派，不做面向人输入的模糊匹配），缺省继承父会话模型；类型级默认值可在 `subagentTypes.ts` 配置 |
 | `max_turns` | number | 否 | turn 硬上限，0 为不限；缺省按类型（scout 15 / oracle 10 / worker 30 / reviewer 20 / general 30） |
 | `run_in_background` | boolean | 否 | 缺省 false（前台） |
@@ -127,6 +127,8 @@ Worker 系统提示词按四层装配，任务指令不进系统提示词：
 **`worker_result`** — 查询后台 Worker 状态/结果，参数 `worker_id`；返回状态、结果全文（前台结果已在工具返回中给出，此工具主要服务后台 Worker）。
 
 **`worker_steer`** — 向运行中的 Worker 注入转向消息，参数 `worker_id` + `message`。
+
+**命名机制**：worker 有两层标识——程序 ID（`wk-` 前缀随机分配， steer/result/resume 的引用句柄）与显示名（description 参数，主 Agent 派发时现场撰写，纯 UI 元数据）。显示名采用中文短标题：工具参数提示语引导"2-8 个汉字"（中文动宾结构 8 字内可完整表达，优于英文 3-5 词实践），内核硬截断 12 字兜底（卡片单行布局中不挤压统计信息的宽度上限）。
 
 **防递归**：Worker 子会话的 `excludeTools` 中加入上述三个工具名，Worker 默认不能再派生孙 Worker。首版不提供嵌套开关。
 
