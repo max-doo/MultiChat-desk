@@ -16,7 +16,7 @@ import type {
   ProviderModelConfig
 } from '@earendil-works/pi-coding-agent'
 import type { AnyModel, Model, Api, ThinkingLevel, OAuthCredentials } from '@earendil-works/pi-ai'
-import { PermissionEngine, type PermissionMode, type ApprovalRequest } from './PermissionEngine'
+import { PermissionEngine, type PermissionMode, type ApprovalRequest, type ApprovalAttribution } from './PermissionEngine'
 import { parseMode } from './permissionPolicy'
 import { AgentResourceLoader } from './AgentResourceLoader'
 import { getBundledSkillsRoot } from './bundledSkills'
@@ -46,7 +46,10 @@ import { safeError, redactCredential } from './redact'
 import { createContextCompressionExtension, DEFAULT_COMPRESSION_CONFIG, type CompressionConfig } from '../extensions/contextCompression'
 import { createSystemPromptTrimExtension } from '../extensions/systemPromptTrim'
 import { createWorkbenchContextExtension } from '../extensions/workbenchContext'
-import { fileReadingGuidancePrompt } from './agentGuidancePrompt'
+import { fileReadingGuidancePrompt, workerDelegationGuidancePrompt } from './agentGuidancePrompt'
+import { SubagentService, type ChildAssemblyParams, type ChildSessionHandle, type ParentHandle } from './SubagentService'
+import { createParentWorkerTools } from './subagentTools'
+import type { WorkerChangedPayload, WorkerMeta } from '../../shared/types/subagent'
 import type {
   AgentActiveModel,
   AgentAuthOperation,
@@ -107,6 +110,10 @@ export interface ActiveSessionEntry {
   pendingApprovalCount?: number
   unsubscribe: () => void
   turnFileChanges?: AgentTurnFileChanges
+  /** 会话生命周期内累计变更过的文件路径集合（跨回合去重并集）。
+   *  Worker 完成通知的 <files_changed> 计数来源；shell 写入经
+   *  finalizeAndPersistFileChanges 同一漏斗合并，天然覆盖。 */
+  filesChangedPaths?: Set<string>
   fileChangeKeyMap?: Map<string, string>
   baselineContents?: Map<string, Buffer | null | undefined>
   /** Canonical displayPath → capture timestamp (ms) of the corresponding baseline,
@@ -168,6 +175,16 @@ export interface ActiveSessionEntry {
   /** 运行中追加输入的串行化链：中断式 steer 内含 abort→settle→重发窗口，
    *  并发提交必须排队，否则两条消息会各自 abort 互相踩踏。 */
   interruptChain?: Promise<void>
+  /** Worker（子 Agent）会话标记：淘汰豁免 + 不作为父会话喂养 subagentService 事件。
+   *  独立于 pinnedSessions（那是 UI 挂载语义），retention/销毁由内核统一驱动。 */
+  workerOwned?: { workerId: string }
+}
+
+/** wireSession 的 Worker 接线上下文：审批/事件归因路由所需的绑定参数。 */
+interface WorkerWireContext {
+  workerId: string
+  parentSessionId: string
+  workerMeta: WorkerMeta
 }
 
 interface QueuedShadowMessage {
@@ -230,6 +247,7 @@ const MESSAGE_UPDATE_THROTTLE_MS = 36
 const SESSION_HEADER_PEEK_BYTES = 8192
 const FORK_ORIGIN_CUSTOM_TYPE = 'multichat:fork_origin'
 const USER_RAW_INPUT_CUSTOM_TYPE = 'multichat:user_raw_input'
+const WORKER_ORIGIN_CUSTOM_TYPE = 'multichat:worker_origin'
 
 const SKILL_BLOCK_HEAD_RE =
   /^<skill name="([^"\r\n]+)" location="([^"\r\n]+)">\r?\nReferences are relative to [^\r\n]*\r?\n\r?\n/
@@ -299,6 +317,19 @@ interface ForkOriginCustomData {
   forkedAt?: number
 }
 
+/**
+ * Worker（子 Agent）会话的身份标记条目，由 SubagentService 装配子会话后
+ * 经 sessionManager.appendCustomEntry 写入（复用 fork 的非上下文自定义条目先例）。
+ * 不写 pi header.parentSession——该字段是 fork 血统，worker 借用会让
+ * HistoryDrawer 的过滤与 fork 展示互伤（见 docs/agent/agent-subagent-dev-plan.md 5.4）。
+ */
+export interface WorkerOriginCustomData {
+  workerId?: string
+  parentSessionId?: string
+  workerType?: string
+  description?: string
+}
+
 interface DiskSessionMeta {
   id: string
   filePath: string
@@ -308,6 +339,8 @@ interface DiskSessionMeta {
   parentSessionPath?: string
   forkParentId?: string
   forkParentTitle?: string
+  /** 该磁盘会话是子 Agent（Worker）的内部会话：命中时从用户会话列表过滤。 */
+  isWorker?: boolean
   firstBranchMessage?: string
   messageCount: number
   createdAt: number
@@ -319,6 +352,20 @@ interface SessionMetaCacheEntry {
   size: number
   mtimeMs: number
   meta: DiskSessionMeta | null
+}
+
+/**
+ * SubagentService 宿主接口（结构化约定，避免主进程服务间循环依赖）。
+ * 内核 worker 实现 SubagentService 时对齐本接口；接线层 setSubagentHost 注入。
+ * listWorkers/getWorkerTranscript 的返回元素是 WorkerRecord/消息对象，
+ * 此处用 unknown[] 保持解耦——类型契约见 src/shared/types/subagent.ts。
+ */
+export interface SubagentHostApi {
+  listWorkers(parentSessionId: string): Promise<unknown[]>
+  getWorkerTranscript(workerId: string): Promise<unknown[]>
+  steerWorker(workerId: string, message: string, source: 'user' | 'agent'): Promise<void>
+  abortWorker(workerId: string): Promise<void>
+  resumeWorker(workerId: string, prompt: string): Promise<unknown>
 }
 
 export type CustomGatewaySpec = AgentCustomGatewaySpec
@@ -340,10 +387,437 @@ export class AgentSessionService {
   private sessionFilePathCache = new Map<string, string>()
   private pendingMessageUpdates = new Map<
     string,
-    { event: AgentSessionEvent | LocalAgentEvent; timer: ReturnType<typeof setTimeout> }
+    {
+      event: AgentSessionEvent | LocalAgentEvent
+      timer: ReturnType<typeof setTimeout>
+      routing?: { emitSessionId: string; attribution: { workerId: string; workerSessionId: string; workerMeta: WorkerMeta } }
+    }
   >()
   /** UI 挂载中（pinned）的会话：不被 MAX_IDLE_ACTIVE_SESSIONS 空闲淘汰。 */
   private pinnedSessions = new Set<string>()
+
+  /**
+   * Worker（子 Agent）会话列表过滤开关。默认 false 保持现状行为；
+   * SubagentService 接线后由集成层置 true——此后 listSessions 不再把
+   * 带 worker_origin 标记的内部会话暴露给 HistoryDrawer。
+   */
+  private workerSessionsHidden = false
+
+  /** 启用/停用 Worker 会话的列表过滤（接线层调用）。 */
+  public setWorkerSessionsHidden(hidden: boolean): void {
+    this.workerSessionsHidden = hidden
+  }
+
+  /** Worker（子 Agent）内核。构造时创建——deps 全部闭包引用 this，
+   *  实际装配在派发时才发生，与 modelRuntime 初始化时序解耦。 */
+  private readonly subagentService: SubagentService
+  /** workerId → worker 自己的 pi 会话 id：内核释放会话后补记集成侧条目的反向索引。 */
+  private readonly workerIdToSessionId = new Map<string, string>()
+
+  /**
+   * 文件写入登记簿（跨会话共享）：edit/write 工具成功落盘时登记
+   * normalizeTrackedFilePath.key → [{sessionId, timestamp}]。
+   * 并行 worker 时代 shell scan-diff 归因的"单一写者"前提不再成立：
+   * 扫描窗口内由其他会话经 edit/write 工具写入的文件必须排除归因，
+   * 否则会把他人成果记到本会话名下（错误展示、files_changed 计数污染、
+   * 以及最危险的——安全撤销把他人文件回滚到错误基线）。
+   * 注意 shell 自身写入不登记（无从归属），残余窗口是"两个会话的 shell
+   * 互相扫到对方 shell 写入"的重复归因，方向相对良性且由
+   * recordWorkspaceWrites 的跨会话撤销阻断兜底。
+   */
+  private readonly toolFileWrites = new Map<string, Array<{ sessionId: string; timestamp: number }>>()
+
+  // ------------------------------------------------------------------
+  // Worker（子 Agent）宿主占位：内核 SubagentService 接线时注入。
+  // IPC handler 经 getter 探测，未接线返回 'worker service not wired'。
+  // ------------------------------------------------------------------
+  private subagentHost: SubagentHostApi | null = null
+
+  /** 由集成层接线调用：注入 SubagentService 实例（结构化类型，避免内核循环依赖）。 */
+  public setSubagentHost(host: SubagentHostApi): void {
+    this.subagentHost = host
+  }
+
+  /** Worker 内核是否已接线。 */
+  public hasSubagentHost(): boolean {
+    return this.subagentHost != null
+  }
+
+  private requireSubagentHost(): SubagentHostApi {
+    if (!this.subagentHost) {
+      throw new Error('worker service not wired')
+    }
+    return this.subagentHost
+  }
+
+  /** IPC 委托：列出父会话名下的 Worker 记录。 */
+  public async workerList(parentSessionId: string): Promise<unknown[]> {
+    return this.requireSubagentHost().listWorkers(parentSessionId)
+  }
+
+  /** IPC 委托：加载 Worker 完整 transcript（与 sanitizeMessagesForDisplay 同构）。 */
+  public async workerTranscript(workerId: string): Promise<unknown[]> {
+    return this.requireSubagentHost().getWorkerTranscript(workerId)
+  }
+
+  /** IPC 委托：用户直达转向（主 Agent 的 steer 在进程内直连内核，不经此路径）。 */
+  public async workerSteer(workerId: string, message: string): Promise<void> {
+    await this.requireSubagentHost().steerWorker(workerId, message, 'user')
+  }
+
+  /** IPC 委托：停止运行中/排队中的 Worker。 */
+  public async workerAbort(workerId: string): Promise<void> {
+    await this.requireSubagentHost().abortWorker(workerId)
+  }
+
+  /** IPC 委托：用户经 UI 触发的续跑（主要用于回答 ask_parent 挂起）。 */
+  public async workerResume(workerId: string, prompt: string): Promise<unknown> {
+    return this.requireSubagentHost().resumeWorker(workerId, prompt)
+  }
+
+  // ------------------------------------------------------------------
+  // SubagentService 集成：deps 实现与宿主适配（方案文档第 5/8 章）
+  // ------------------------------------------------------------------
+
+  /** Worker 会话查询入口（集成侧其他方法需要注册表视图时使用）。 */
+  public getSubagentService(): SubagentService {
+    return this.subagentService
+  }
+
+  /**
+   * ChildSessionAssembler——Worker 子会话装配（方案 5.1/5.3/5.4，内核集成契约）：
+   * 进程内 createAgentSession，复用父会话 modelRuntime/settingsManager 形态，
+   * 会话文件落同一 sessionsDir，wireSession 同款接线（审批归因/事件归因）。
+   */
+  private async assembleWorkerChild(params: ChildAssemblyParams): Promise<ChildSessionHandle> {
+    if (!this.modelRegistry || !this.modelRuntime) {
+      await this.init()
+    }
+    const { SessionManager, createAgentSession } = await this.getPi()
+
+    const cwd = params.cwd
+    const sessionManager = SessionManager.create(cwd, this.sessionsDir)
+    const workerSessionId = sessionManager.getSessionId()
+
+    await this.resolveShellConfigForPrompt()
+    const shellTool = shellToolForPlatform()
+    const envPrompt = shellEnvironmentPrompt(cwd, [shellTool], () => this.resolveShellExecutable() ?? '')
+
+    // 系统提示词四层装配（方案 4.2）：身份层 = pi 基座 + appendSystemPrompt 环境指引
+    // （与父会话同款前缀，推理引擎前缀缓存复用——前缀一致要求 envPrompt/阅读指引
+    // 与父会话装配逐项相同且靠前）；元信息层 = active_agent 标签；角色层 =
+    // <agent_instructions> 包裹的类型角色片段。上下文层省略（首版 cwd 恒等于父会话）。
+    const workerSystemEntries = [
+      envPrompt,
+      fileReadingGuidancePrompt(),
+      '<active_agent name="worker"/>',
+      `<agent_instructions>\n${params.roleInstructions}\n</agent_instructions>`
+    ]
+
+    const resourceLoader = new AgentResourceLoader({
+      cwd,
+      agentDir: this.agentDir,
+      appendSystemPrompt: workerSystemEntries,
+      extraSkillDirs: this.resolveSkillDirs(),
+      extensionFactories: this.buildCompressionExtensions(workerSessionId)
+    })
+    await resourceLoader.reload()
+
+    const modelObj = this.resolveWorkerModelObject(params)
+
+    // customTools：父会话同款工厂产物 + 内核预构的子侧协议工具（notify/ask）。
+    // 严格 allowlist 语义下 customTools 同样被 tools 过滤，这里先自行过滤——
+    // 防御 pi 语义漂移的显式边界（幂等：正确实现下过滤是 no-op）。
+    const shellToolDef = await this.shellCustomTool(cwd)
+    const factoryTools = [
+      await createWebSearchTool(),
+      await createWebFetchTool(join(this.agentDir, 'web-fetch')),
+      await createImageGenTool(cwd),
+      shellToolDef as unknown,
+      ...(await createBrowserUseTools(join(this.agentDir, 'browser-shots'))) as unknown[]
+    ]
+    const allCustom = [...factoryTools, ...(params.childToolDefinitions as unknown[])]
+    const customTools = params.tools === null
+      ? allCustom
+      : allCustom.filter((tool) => {
+          const name = (tool as { name?: string }).name
+          return typeof name === 'string' && (params.tools as readonly string[]).includes(name)
+        })
+
+    const { session } = await createAgentSession({
+      cwd,
+      agentDir: this.agentDir,
+      modelRuntime: this.modelRuntime ?? undefined,
+      model: modelObj,
+      thinkingLevel: this.resolveThinkingLevel(params.parentSessionId, this.ownerOfSession(params.parentSessionId)),
+      sessionManager,
+      resourceLoader: resourceLoader.getRawLoader(),
+      settingsManager: (await this.getPi()).SettingsManager.create(cwd, this.agentDir),
+      excludeTools: [...excludedShellTools(), ...params.excludeTools],
+      tools: params.tools === null ? shellToolModifiers() : [...params.tools],
+      customTools: customTools as never[]
+    })
+
+    // permissionMode 快照：派发时父会话的模式，不随父会话后续切换变化（方案 5.1）。
+    const parentEntry = this.activeSessions.get(params.parentSessionId)
+    const parentMode = parentEntry?.permissionMode ?? this.resolvePermissionMode(params.parentSessionId, undefined)
+
+    this.wireSession(workerSessionId, session, cwd, parentMode, {
+      workerId: params.workerId,
+      parentSessionId: params.parentSessionId,
+      workerMeta: {
+        type: params.workerType.id,
+        description: params.description,
+        parentSessionId: params.parentSessionId
+      }
+    })
+    this.workerIdToSessionId.set(params.workerId, workerSessionId)
+
+    // worker_origin 身份条目（方案 5.4）：不写 pi header.parentSession——
+    // 那是 fork 血统；自定义条目是 HistoryDrawer 过滤与级联清理的唯一事实源。
+    try {
+      session.sessionManager.appendCustomEntry(WORKER_ORIGIN_CUSTOM_TYPE, {
+        workerId: params.workerId,
+        parentSessionId: params.parentSessionId,
+        workerType: params.workerType.id,
+        description: params.description
+      } satisfies WorkerOriginCustomData)
+    } catch {
+      // Best-effort：过滤失效最坏是 worker 会话出现在列表，装配本身不失败。
+    }
+
+    return {
+      session,
+      workerSessionId,
+      outputFile: sessionManager.getSessionFile()
+    }
+  }
+
+  /** Worker 模型解析：完整 "provider/model" 覆盖优先，查不到或不合法回退继承父会话模型。 */
+  private resolveWorkerModelObject(params: ChildAssemblyParams): Model<Api> | undefined {
+    const raw = params.modelId?.trim()
+    if (raw) {
+      const slashIdx = raw.indexOf('/')
+      if (slashIdx > 0 && slashIdx < raw.length - 1) {
+        const providerId = raw.slice(0, slashIdx)
+        const modelId = raw.slice(slashIdx + 1)
+        const hit = this.modelRegistry?.find(providerId, modelId)
+        if (hit) return hit as unknown as Model<Api>
+      }
+    }
+    const parentOwner = this.ownerOfSession(params.parentSessionId)
+    return this.getActiveModelObject(undefined, undefined, params.parentSessionId, parentOwner) as unknown as Model<Api> | undefined
+  }
+
+  /**
+   * ParentHandle：通知汇点 + 压缩状态查询。惰性解析——父会话不在内存
+   * （被淘汰/未恢复）返回 undefined，内核据此拒绝派发并放弃通知投递。
+   */
+  private buildParentHandle(parentSessionId: string): ParentHandle | undefined {
+    const active = this.activeSessions.get(parentSessionId)
+    if (!active) return undefined
+    const cwd = active.cwd
+    return {
+      sessionId: parentSessionId,
+      cwd,
+      sendCustomMessage: (message, options) => {
+        // 句柄生成后父会话可能已被淘汰：逐次复查。followUp 投递不可召回，
+        // 向已销毁会话投递不如丢失（丢失可在 resume 后由后续通知覆盖）。
+        const entry = this.activeSessions.get(parentSessionId)
+        if (!entry) return
+        void entry.session.sendCustomMessage(message, options).catch((err) => {
+          console.error('[subagent] parent sendCustomMessage failed:', err)
+        })
+      },
+      isCompacting: () => this.activeSessions.get(parentSessionId)?.session.isCompacting ?? true,
+      hasPendingCompactionWork: () => {
+        const entry = this.activeSessions.get(parentSessionId)
+        if (!entry) return true
+        return Boolean(
+          entry.pendingManualCompact ||
+          (entry.pendingCompactionPrompts?.length ?? 0) > 0 ||
+          entry.compactionPromptsDraining
+        )
+      }
+    }
+  }
+
+  /**
+   * worker-changed 广播 + 集成侧维护钩子：
+   * ① 内核释放 worker 会话（retention sweep / 销毁级联）后，集成侧条目补记清理——
+   *    pi 会话 dispose 内核已做，这里只摘 activeSessions/索引；
+   * ② 渲染层按 parentSessionId 路由订阅。
+   * usage 心跳内核侧已 1s 节流（emitUsageThrottled），此处直接转发不再叠加节流。
+   */
+  private handleWorkerChanged(payload: WorkerChangedPayload): void {
+    if (payload.worker.sessionReleased || payload.kind === 'removed') {
+      this.cleanupWorkerSessionEntry(payload.worker.id, payload.worker.workerSessionId)
+    }
+    const wc = this.getWebContents()
+    if (wc && !wc.isDestroyed()) {
+      wc.send('agent:worker-changed', payload)
+    }
+  }
+
+  /** 摘除 worker 会话的集成侧簿记（不重复 dispose——pi 会话生命周期归内核）。
+   *  定位顺序：① payload 快照里的 workerSessionId（'removed' 时会话仍挂在记录上）；
+   *  ② workerIdToSessionId 反查（retention sweep 释放后快照已丢 session 引用）；
+   *  ③ activeSessions 按 workerOwned 扫描兜底（前两者的时序竞争安全网）。 */
+  private cleanupWorkerSessionEntry(workerId: string, workerSessionIdHint?: string): void {
+    const candidates = new Set<string>()
+    if (workerSessionIdHint) candidates.add(workerSessionIdHint)
+    const mapped = this.workerIdToSessionId.get(workerId)
+    if (mapped) candidates.add(mapped)
+    for (const [id, entry] of this.activeSessions.entries()) {
+      if (entry.workerOwned?.workerId === workerId) candidates.add(id)
+    }
+    this.workerIdToSessionId.delete(workerId)
+    for (const workerSessionId of candidates) {
+      const entry = this.activeSessions.get(workerSessionId)
+      if (!entry) continue
+      this.clearPendingMessageUpdate(workerSessionId)
+      this.releaseAllWriteLeasesForSession(workerSessionId)
+      try {
+        entry.unsubscribe()
+      } catch {
+        // intentionally ignored
+      }
+      this.activeSessions.delete(workerSessionId)
+    }
+  }
+
+  /**
+   * SubagentHostApi 适配：内核接口（同步 abort/spawn 形态 resume、无 transcript）
+   * 与占位契约（async/独立 resume/含 transcript）之间的桥。失败语义统一 throw——
+   * IPC handler 的 try/catch 转成 { success:false, error } 呈现给用户。
+   */
+  private createSubagentHostAdapter(): SubagentHostApi {
+    const service = this.subagentService
+    return {
+      listWorkers: (parentSessionId) =>
+        Promise.resolve(service.listByParent(parentSessionId).map((entry) => service.toRecord(entry))),
+      getWorkerTranscript: (workerId) => this.loadWorkerTranscript(workerId),
+      steerWorker: async (workerId, message, source) => {
+        const result = await service.steerWorker(workerId, message, source)
+        if (!result.ok) throw new Error(result.text)
+      },
+      abortWorker: (workerId) => {
+        if (!service.getWorker(workerId)) throw new Error(`找不到 Worker：${workerId}`)
+        service.abortWorker(workerId)
+        return Promise.resolve()
+      },
+      resumeWorker: (workerId, prompt) => {
+        const entry = service.getWorker(workerId)
+        if (!entry) throw new Error(`找不到 Worker：${workerId}`)
+        // 用户经 UI 续跑（回答 ask_parent 等）按后台语义执行：
+        // 完成时父会话收到通知并整合答案——用户不是收集载体。
+        const outcome = service.spawnWorker({
+          parentSessionId: entry.parentSessionId,
+          workerType: entry.type,
+          prompt,
+          resumeWorkerId: workerId,
+          runInBackground: true
+        })
+        if (outcome.error) throw new Error(outcome.error)
+        return Promise.resolve({ workerId: outcome.workerId, status: outcome.status, notes: outcome.notes })
+      }
+    }
+  }
+
+  /**
+   * Worker 生命周期累计变更文件数（跨回合去重并集大小）。
+   * 内核在 finishRun 时快照；仅活会话有账（文件变更簿记本就只挂在内存条目上，
+   * 释放/淘汰后不再增长，快照值已在此前固化）。
+   */
+  private workerFilesChangedCount(workerId: string): number | undefined {
+    const candidates = new Set<string>()
+    const mapped = this.workerIdToSessionId.get(workerId)
+    if (mapped) candidates.add(mapped)
+    for (const [id, entry] of this.activeSessions.entries()) {
+      if (entry.workerOwned?.workerId === workerId) candidates.add(id)
+    }
+    let count: number | undefined
+    for (const id of candidates) {
+      const size = this.activeSessions.get(id)?.filesChangedPaths?.size
+      if (size !== undefined && (count === undefined || size > count)) count = size
+    }
+    return count
+  }
+
+  /**
+   * 终局快照的异步变体（时序竞态修复，方案 5.2 完成通知计数）：
+   * filesChangedPaths 的填充发生在 pendingFileChangePersist 异步链里——
+   * agent_end 同步触发排链，但 scan/postShell/落盘都是 await，turn 循环
+   * resolve 时链根本未执行。同步快照必然跑在 finalize 落账之前，跑得快的
+   * worker（终结于首个窗口期内）末轮账永远缺席。这里先沉淀当前链再读数。
+   * 两遍读取防链引用在 await 期间被下一回合重置的窄竞态；超时兜底对齐
+   * pendingCaptures 的 1500ms race 模式——计数缺位优于终局悬挂。
+   */
+  private async waitWorkerFilesChanged(workerId: string): Promise<number | undefined> {
+    const candidates = new Set<string>()
+    const mapped = this.workerIdToSessionId.get(workerId)
+    if (mapped) candidates.add(mapped)
+    for (const [id, entry] of this.activeSessions.entries()) {
+      if (entry.workerOwned?.workerId === workerId) candidates.add(id)
+    }
+    const settle = async (sessionId: string): Promise<void> => {
+      for (let pass = 0; pass < 2; pass++) {
+        const pending = this.activeSessions.get(sessionId)?.pendingFileChangePersist
+        if (!pending) return
+        await Promise.race([pending.catch(() => undefined), new Promise<void>((r) => setTimeout(r, 1500))])
+      }
+    }
+    await Promise.all([...candidates].map((id) => settle(id)))
+    return this.workerFilesChangedCount(workerId)
+  }
+
+  /**
+   * Worker transcript 加载（方案 8 章：与 sanitizeMessagesForDisplay 同构）。
+   * 活会话走内存（agent.state.messages）；已释放会话从 outputFile 磁盘只读解析。
+   * 内核不做跨重启映射持久化——注册表丢失即 404，UI 隐藏查看入口。
+   */
+  private async loadWorkerTranscript(workerId: string): Promise<unknown[]> {
+    const workerEntry = this.subagentService.getWorker(workerId)
+    if (!workerEntry) throw new Error(`找不到 Worker：${workerId}`)
+
+    const liveHandle = workerEntry.session
+    if (liveHandle && !workerEntry.sessionReleased) {
+      const active = this.activeSessions.get(liveHandle.workerSessionId)
+      if (active) return this.sanitizeMessagesForDisplay(active)
+    }
+
+    const outputFile = workerEntry.outputFile
+    if (!outputFile || !existsSync(outputFile)) {
+      throw new Error(`Worker ${workerId} 的过程记录不可用（会话未落盘或已清理）`)
+    }
+    const { SessionManager } = await this.getPi()
+    const manager = SessionManager.open(outputFile, this.sessionsDir)
+    const entries = manager.buildContextEntries()
+    // 只取 message 条目。磁盘 custom_message（worker 通报/预算警告等）不重建——
+    // 渲染层 convertPiMessages 硬过滤非 user/assistant 角色，role:'custom' 永远
+    // 到不了渲染层，重建是死代码。
+    return entries
+      .filter((entry) => entry.type === 'message')
+      .map((entry) => {
+        return (entry as { message: unknown }).message
+      })
+  }
+
+  /**
+   * 父会话三工具（subagent/worker_result/worker_steer）工厂：
+   * 按 sessionId 闭包绑定派发委托——工具 execute 在 pi 并行工具管线内运行，
+   * 前台收集的 AbortSignal 直接透传内核（父 turn 中止只中断等待，不取消 Worker 本体）。
+   */
+  private async createParentWorkerToolSet(parentSessionId: string): Promise<unknown[]> {
+    const service = this.subagentService
+    const tools = await createParentWorkerTools({
+      spawn: (params) => service.spawnWorker({ ...params, parentSessionId }),
+      waitForResult: (workerId, signal) => service.waitForResult(workerId, signal),
+      getResult: (workerId) => service.getResult(workerId),
+      steer: (workerId, message) => service.steerWorker(workerId, message, 'agent')
+    })
+    return tools as unknown[]
+  }
 
   // ------------------------------------------------------------------
   // 会话/面板级配置持久化（替代全局键互相覆盖）
@@ -657,6 +1131,29 @@ export class AgentSessionService {
       () => this.modelRuntime,
       (quota) => this.sendProviderQuotaUpdated(quota)
     )
+
+    // ---- SubagentService（Worker 内核）接线 ----
+    // deps 全部闭包懒取 this 状态：构造时 modelRuntime 尚未初始化，
+    // 派发路径（assembleChild）触发时 init 必然已完成（newSession 前置保证）。
+    this.subagentService = new SubagentService({
+      assembleChild: (params) => this.assembleWorkerChild(params),
+      getParentHandle: (parentSessionId) => this.buildParentHandle(parentSessionId),
+      emitChanged: (payload) => this.handleWorkerChanged(payload),
+      // 全局后台并发上限（方案 4.8 可配置）：config 键 agent_worker_max_concurrent，
+      // 不设 UI；非法值回落默认 4，并夹紧到 1-16 的合理区间。
+      maxBackgroundConcurrent: (() => {
+        const raw = Number(this.store.get('agent_worker_max_concurrent'))
+        if (!Number.isFinite(raw) || raw < 1) return undefined
+        return Math.min(16, Math.max(1, Math.floor(raw)))
+      })(),
+      getWorkerFilesChanged: (workerId) => this.workerFilesChangedCount(workerId),
+      waitWorkerFilesChanged: (workerId) => this.waitWorkerFilesChanged(workerId),
+      cancelWorkerApprovals: (workerId) => this.permissionEngine.cancelPendingApprovalsForWorker(workerId)
+    })
+    this.setSubagentHost(this.createSubagentHostAdapter())
+    // 接线完成即启用 Worker 会话的列表过滤（方案 5.4）——此后 worker_origin
+    // 会话不再出现在 HistoryDrawer。
+    this.setWorkerSessionsHidden(true)
   }
 
   private async getPi(): Promise<PiModule> {
@@ -1067,11 +1564,23 @@ export class AgentSessionService {
     }
   }
 
-  private emitEventImmediate(sessionId: string, event: AgentSessionEvent | LocalAgentEvent): void {
+  /** Worker 事件的路由参数：emit 顶层 sessionId 用父会话 id（渲染层路由键），
+   *  归因字段并入 event 对象（渲染层 dispatcher 据此分流到 worker 切片）。 */
+  private emitEventImmediate(
+    sessionId: string,
+    event: AgentSessionEvent | LocalAgentEvent,
+    routing?: { emitSessionId: string; attribution: { workerId: string; workerSessionId: string; workerMeta: WorkerMeta } }
+  ): void {
     const wc = this.getWebContents()
     if (wc && !wc.isDestroyed()) {
-      wc.send('agent:event', { sessionId, event })
-      if (typeof event.type === 'string' && STATUS_EVENTS.has(event.type)) {
+      const emitSessionId = routing?.emitSessionId ?? sessionId
+      const wireEvent = routing
+        ? ({ ...(event as object), ...routing.attribution } as unknown as AgentSessionEvent | LocalAgentEvent)
+        : event
+      wc.send('agent:event', { sessionId: emitSessionId, event: wireEvent })
+      // worker 事件不触发父会话的 session-status 推送——状态语义属于会话本体，
+      // worker 的状态由 worker-changed 通道承担。
+      if (!routing && typeof event.type === 'string' && STATUS_EVENTS.has(event.type)) {
         const status = this.getSessionStatus(sessionId)
         if (status) {
           wc.send('agent:session-status', { sessionId, status })
@@ -1085,7 +1594,7 @@ export class AgentSessionService {
     if (!pending) return
     clearTimeout(pending.timer)
     this.pendingMessageUpdates.delete(sessionId)
-    this.emitEventImmediate(sessionId, pending.event)
+    this.emitEventImmediate(sessionId, pending.event, pending.routing)
   }
 
   private clearPendingMessageUpdate(sessionId: string): void {
@@ -1095,7 +1604,11 @@ export class AgentSessionService {
     this.pendingMessageUpdates.delete(sessionId)
   }
 
-  private forwardEvent(sessionId: string, event: AgentSessionEvent | LocalAgentEvent): void {
+  private forwardEvent(
+    sessionId: string,
+    event: AgentSessionEvent | LocalAgentEvent,
+    routing?: { emitSessionId: string; attribution: { workerId: string; workerSessionId: string; workerMeta: WorkerMeta } }
+  ): void {
     this.writeEventTimeline(sessionId, event)
     if (event.type === 'queue_update') {
       const active = this.activeSessions.get(sessionId)
@@ -1118,7 +1631,7 @@ export class AgentSessionService {
         followUp: (qEvent.followUp ?? []).map((t) => this.resolveQueuedText(active, t, false))
       }
       this.flushPendingMessageUpdate(sessionId)
-      this.emitEventImmediate(sessionId, sanitized as AgentSessionEvent)
+      this.emitEventImmediate(sessionId, sanitized as AgentSessionEvent, routing)
       return
     }
     if (event.type === 'message_update') {
@@ -1129,11 +1642,12 @@ export class AgentSessionService {
       }
       const buffered = {
         event,
+        routing,
         timer: setTimeout(() => {
           const current = this.pendingMessageUpdates.get(sessionId)
           if (current !== buffered) return
           this.pendingMessageUpdates.delete(sessionId)
-          this.emitEventImmediate(sessionId, buffered.event)
+          this.emitEventImmediate(sessionId, buffered.event, buffered.routing)
         }, MESSAGE_UPDATE_THROTTLE_MS)
       }
       this.pendingMessageUpdates.set(sessionId, buffered)
@@ -1141,7 +1655,7 @@ export class AgentSessionService {
     }
 
     this.flushPendingMessageUpdate(sessionId)
-    this.emitEventImmediate(sessionId, event)
+    this.emitEventImmediate(sessionId, event, routing)
   }
 
   /**
@@ -1520,6 +2034,36 @@ export class AgentSessionService {
       .catch(() => undefined)
   }
 
+  /** 登记一次 edit/write 工具的成功落盘（时间戳取事件处理时刻，紧随真实写盘之后）。 */
+  private registerToolFileWrite(sessionId: string, key: string): void {
+    const list = this.toolFileWrites.get(key) ?? []
+    list.push({ sessionId, timestamp: Date.now() })
+    // 有界簿记：每键保留最近 8 次；30 分钟前的写入对秒级扫描窗口无意义，顺手裁剪。
+    const cutoff = Date.now() - 30 * 60 * 1000
+    const pruned = list.filter((w) => w.timestamp >= cutoff).slice(-8)
+    this.toolFileWrites.set(key, pruned)
+    // 全局规模兜底（每键仅覆盖被 edit/write 动过的文件，正常远达不到）。
+    if (this.toolFileWrites.size > 8192) {
+      for (const [k, entries] of this.toolFileWrites) {
+        const alive = entries.filter((w) => w.timestamp >= cutoff)
+        if (alive.length === 0) this.toolFileWrites.delete(k)
+        else this.toolFileWrites.set(k, alive)
+      }
+    }
+  }
+
+  /**
+   * 扫描窗口 [scanStart, now] 内该文件是否被其他会话经 edit/write 工具写入过。
+   * 窗口右端开放到 now：登记时间戳必然 ≤ now 恒真；晚于扫描结束但早于归因检查
+   * 的写入一并排除——方向是漏归因（更安全），宁可漏不可错。
+   */
+  private hasForeignWriteInWindow(key: string, scanStart: number | undefined, selfSessionId: string): boolean {
+    if (scanStart === undefined) return false
+    const writes = this.toolFileWrites.get(key)
+    if (!writes) return false
+    return writes.some((w) => w.sessionId !== selfSessionId && w.timestamp >= scanStart)
+  }
+
   private async finalizeAndPersistFileChanges(
     sessionId: string,
     cwd: string,
@@ -1582,6 +2126,14 @@ export class AgentSessionService {
           kind: 'added' | 'modified' | 'deleted'
         ): Promise<void> => {
           const norm = normalizeTrackedFilePath(resolvedCwd, relPath)
+          // 并行写者污染排除（P0）：扫描窗口内该文件被其他会话经 edit/write
+          // 工具写入过，则变更归真正写者（其工具追踪已独立捕获），本会话跳过归因。
+          // 跳过整条归因（含本 shell 可能确实写过的情形）——漏归因是更安全的失败
+          // 方向，错归因会让安全撤销把他人成果回滚到不属于它的基线。
+          // 排除仅限 added/modified：删除型没有写者登记可言。
+          // 本会话 edit/write 已在 keyMap 中的文件（existingDisplay 分支）不受影响——
+          // 那是我方写者身份本身，归因本就正确。
+          if (kind !== 'deleted' && this.hasForeignWriteInWindow(norm.key, preShellScanStartedAt, sessionId)) return
           const existingDisplay = keyMap.get(norm.key)
           if (existingDisplay) {
             // Already tracked by an explicit file tool in this turn — refresh target snapshot
@@ -1724,6 +2276,14 @@ export class AgentSessionService {
     }
 
     if (finalFiles.length === 0) return
+
+    // 生命周期累计（跨回合去重）：完成通知的 files_changed 计数只反映
+    // "动过哪些文件"，不随安全撤销/反向覆盖增减。
+    const activeForCount = this.activeSessions.get(sessionId)
+    if (activeForCount) {
+      if (!activeForCount.filesChangedPaths) activeForCount.filesChangedPaths = new Set()
+      for (const file of finalFiles) activeForCount.filesChangedPaths.add(file.path)
+    }
 
     const finalRecord: AgentTurnFileChanges = {
       turnIndex: turnIndex ?? tfc.turnIndex,
@@ -2289,8 +2849,15 @@ export class AgentSessionService {
     sessionId: string,
     session: AgentSession,
     cwd: string,
-    permissionMode: PermissionMode = 'auto'
+    permissionMode: PermissionMode = 'auto',
+    worker?: WorkerWireContext
   ): ActiveSessionEntry {
+    // Worker 会话的审批按父会话路由（渲染层按父会话实例呈现归因头），
+    // 归因字段让审批卡片能标明"来自 Worker xxx"；父会话的审批无归因字段。
+    const approvalSessionId = worker?.parentSessionId ?? sessionId
+    const approvalAttribution: ApprovalAttribution | undefined = worker
+      ? { workerId: worker.workerId, workerSessionId: sessionId, workerMeta: { ...worker.workerMeta } }
+      : undefined
     session.agent.beforeToolCall = async (context) => {
       const active = this.activeSessions.get(sessionId)
       const currentMode = active?.permissionMode ?? 'auto'
@@ -2306,12 +2873,13 @@ export class AgentSessionService {
       let check: Awaited<ReturnType<PermissionEngine['checkOrRequestApproval']>>
       try {
         check = await this.permissionEngine.checkOrRequestApproval({
-          sessionId,
+          sessionId: approvalSessionId,
           mode: currentMode,
           toolCallId: context.toolCall.id,
           toolName: context.toolCall.name,
           args: (context.args as Record<string, unknown>) ?? {},
-          cwd
+          cwd,
+          attribution: approvalAttribution
         })
       } finally {
         const activeAfter = this.activeSessions.get(sessionId)
@@ -2574,6 +3142,9 @@ export class AgentSessionService {
               // 成功落盘同步置位（先于异步 capture）：isError 回滚据此判定"已有成功者"。
               active.successfulMutationPaths ??= new Set()
               active.successfulMutationPaths.add(displayPath)
+              // 异写者排除登记（P0）：扫描窗口归因时据此跳过其他会话写入的文件。
+              // displayPath 已是 canonical 形态，再归一化只为取出与 scan-diff 同源的 key。
+              this.registerToolFileWrite(sessionId, normalizeTrackedFilePath(active.cwd, displayPath).key)
               // Capture the tfc reference *now* — the async .then must not re-read
               // active.turnFileChanges, which may be detached on agent_end/abort.
               const tfc = active.turnFileChanges
@@ -2607,7 +3178,32 @@ export class AgentSessionService {
           }
         }
       }
-      this.forwardEvent(sessionId, event)
+
+      // ---- 父会话生命周期喂养（方案 5.1/4.6）：通知闸门的时序与压缩防线依赖
+      // 这些信号；按 sessionId 精确路由（多父会话并存互不干扰）。
+      // Worker 会话不喂养——它们不是任何 Worker 的父（首版禁止嵌套派发）。
+      if (!worker) {
+        if (event.type === 'agent_start') {
+          this.subagentService.onParentAgentStart(sessionId)
+        } else if (event.type === 'agent_settled') {
+          this.subagentService.onParentAgentSettled(sessionId)
+        } else if (event.type === 'compaction_end') {
+          this.subagentService.onParentCompactionEnd(sessionId)
+        }
+      }
+
+      if (worker) {
+        this.forwardEvent(sessionId, event, {
+          emitSessionId: worker.parentSessionId,
+          attribution: {
+            workerId: worker.workerId,
+            workerSessionId: sessionId,
+            workerMeta: { ...worker.workerMeta }
+          }
+        })
+      } else {
+        this.forwardEvent(sessionId, event)
+      }
     })
 
     const entry: ActiveSessionEntry = {
@@ -2620,6 +3216,9 @@ export class AgentSessionService {
       updatedAt: Date.now(),
       unsubscribe,
       rawUserInputByEntryId: this.loadRawUserInputsFromSession(session.sessionManager)
+    }
+    if (worker) {
+      entry.workerOwned = { workerId: worker.workerId }
     }
 
     this.activeSessions.delete(sessionId)
@@ -2638,8 +3237,15 @@ export class AgentSessionService {
   }
 
   /** 忙碌会话不可被淘汰：正在运行、有待审批、正在执行压缩（会写会话文件）、
-   *  有暂存待补发的用户消息，或正处于 prompt 入站管线中。 */
-  private isSessionBusyEntry(entry: ActiveSessionEntry): boolean {
+   *  有暂存待补发的用户消息，或正处于 prompt 入站管线中。
+   *  名下有活跃 Worker 的父会话同样不可淘汰：完成通知靠内存中的父会话投递——
+   *  会话对象被 dispose 后 followUp 注入永久丢失（磁盘可恢复但注入时机已过）。 */
+  private isSessionBusyEntry(entry: ActiveSessionEntry, sessionId?: string): boolean {
+    if (!entry.workerOwned) {
+      for (const worker of this.subagentService.listByParent(sessionId ?? '')) {
+        if (worker.currentRun.active) return true
+      }
+    }
     return (
       !!entry.isRunning ||
       (entry.pendingApprovalCount ?? 0) > 0 ||
@@ -2653,9 +3259,11 @@ export class AgentSessionService {
   private evictIdleSessions(protectSessionId?: string): void {
     let idleCount = 0
     for (const [id, entry] of this.activeSessions.entries()) {
-      const busy = this.isSessionBusyEntry(entry)
-      // pinned（UI 挂载中）会话不占空闲额度也不被淘汰
-      if (!busy && !this.pinnedSessions.has(id)) idleCount++
+      const busy = this.isSessionBusyEntry(entry, id)
+      // pinned（UI 挂载中）与 worker 会话不占空闲额度也不被淘汰：
+      // worker 常态 idle 等 resume，入池即成首选淘汰对象，retention 承诺形同虚设；
+      // 其生命周期由内核 retention sweep / 父会话销毁级联统一管理。
+      if (!busy && !this.pinnedSessions.has(id) && !entry.workerOwned) idleCount++
     }
     if (idleCount <= MAX_IDLE_ACTIVE_SESSIONS) return
 
@@ -2663,7 +3271,8 @@ export class AgentSessionService {
       if (idleCount <= MAX_IDLE_ACTIVE_SESSIONS) break
       if (id === protectSessionId) continue
       if (this.pinnedSessions.has(id)) continue
-      const busy = this.isSessionBusyEntry(entry)
+      if (entry.workerOwned) continue
+      const busy = this.isSessionBusyEntry(entry, id)
       if (busy) continue
       this.clearPendingMessageUpdate(id)
       this.releaseAllWriteLeasesForSession(id)
@@ -2701,7 +3310,7 @@ export class AgentSessionService {
     const resourceLoader = new AgentResourceLoader({
       cwd: resolvedCwd,
       agentDir: this.agentDir,
-      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt()],
+      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt(), workerDelegationGuidancePrompt()],
       extraSkillDirs: this.resolveSkillDirs(),
       extensionFactories: this.buildCompressionExtensions(sessionId)
     })
@@ -2722,6 +3331,7 @@ export class AgentSessionService {
       tools: shellToolModifiers(),
       customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(resolvedCwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
         .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
+        .concat(await this.createParentWorkerToolSet(sessionId) as never[])
     })
 
     this.wireSession(sessionId, session, resolvedCwd, this.resolvePermissionMode(sessionId, options?.ownerId))
@@ -2748,6 +3358,11 @@ export class AgentSessionService {
 
     const existing = this.touchActiveSession(sessionId)
     if (existing) {
+      // Worker 会话由内核统一管理生命周期（resume 语义是 spawnWorker 续跑），
+      // 普通 resume 一旦接线会装配父侧三工具且无 worker 上下文——突破防递归边界。
+      if (existing.workerOwned) {
+        throw new Error('该会话是 Worker（子 Agent）内部会话，不支持直接恢复；请通过 Worker 继续运行入口操作')
+      }
       const forkOrigin = await this.resolveForkOrigin(existing.session.sessionManager)
       this.writeCurrentSession(sessionId, options?.ownerId)
       return {
@@ -2778,6 +3393,12 @@ export class AgentSessionService {
     const sessionManager = SessionManager.open(sessionFile, this.sessionsDir)
     const cwd = sessionManager.getCwd() || process.cwd()
 
+    // 同上防线的磁盘分支：经会话文件路径迂回恢复 worker 会话时，
+    // wireSession 没有 worker 上下文，会装上父侧派发工具形成嵌套派发。
+    if (this.inspectWorkerOriginState(sessionManager)) {
+      throw new Error('该会话是 Worker（子 Agent）内部会话，不支持直接恢复；请通过 Worker 继续运行入口操作')
+    }
+
     await this.resolveShellConfigForPrompt()
     const shellTool = shellToolForPlatform()
     const envPrompt = shellEnvironmentPrompt(cwd, [shellTool], () => this.resolveShellExecutable() ?? '')
@@ -2785,7 +3406,7 @@ export class AgentSessionService {
     const resourceLoader = new AgentResourceLoader({
       cwd,
       agentDir: this.agentDir,
-      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt()],
+      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt(), workerDelegationGuidancePrompt()],
       extraSkillDirs: this.resolveSkillDirs(),
       extensionFactories: this.buildCompressionExtensions(sessionId)
     })
@@ -2808,6 +3429,7 @@ export class AgentSessionService {
       tools: shellToolModifiers(),
       customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
         .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
+        .concat(await this.createParentWorkerToolSet(sessionId) as never[])
     })
 
     const entry = this.wireSession(sessionId, session, cwd, this.resolvePermissionMode(sessionId, options?.ownerId))
@@ -3642,7 +4264,7 @@ export class AgentSessionService {
     const resourceLoader = new AgentResourceLoader({
       cwd,
       agentDir: this.agentDir,
-      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt()],
+      appendSystemPrompt: [envPrompt, fileReadingGuidancePrompt(), workerDelegationGuidancePrompt()],
       extraSkillDirs: this.resolveSkillDirs(),
       extensionFactories: this.buildCompressionExtensions(newSessionId)
     })
@@ -3664,6 +4286,7 @@ export class AgentSessionService {
       tools: shellToolModifiers(),
       customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
         .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
+        .concat(await this.createParentWorkerToolSet(newSessionId) as never[])
     })
 
     const forkedEntry = this.wireSession(newSessionId, forkedSession, cwd, active.permissionMode)
@@ -3741,6 +4364,19 @@ export class AgentSessionService {
     this.releaseAllWriteLeasesForSession(sessionId)
     this.pinnedSessions.delete(sessionId)
     this.sessionOwners.delete(sessionId)
+
+    // ---- Worker 级联（方案 5.4）：先收集名下 worker 的会话文件位置（注册表
+    // 随后即被内核清空），onParentDestroyed 级联 abort + 释放会话，
+    // 最后连同 worker 会话文件一并删除——孤儿文件永久占盘没有独立 GC。 ----
+    const ownedWorkers = this.subagentService.listByParent(sessionId)
+    const workerFiles = ownedWorkers
+      .map((worker) => worker.outputFile)
+      .filter((file): file is string => typeof file === 'string' && file.length > 0)
+    const workerSessionIds = ownedWorkers
+      .map((worker) => worker.session?.workerSessionId ?? this.workerIdToSessionId.get(worker.id))
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    await this.subagentService.onParentDestroyed(sessionId)
+
     const active = this.activeSessions.get(sessionId)
     if (active) {
       try {
@@ -3763,6 +4399,19 @@ export class AgentSessionService {
       await rm(sessionFile, { force: true }).catch(() => undefined)
     }
     this.sessionFilePathCache.delete(sessionId)
+
+    // worker 会话文件级联删除（best-effort，找不到/占用不阻塞父会话删除）。
+    for (const workerFile of workerFiles) {
+      if (!workerFile || workerFile === sessionFile) continue
+      this.sessionMetaCache.delete(workerFile)
+      await rm(workerFile, { force: true }).catch(() => undefined)
+    }
+    // worker 的会话级目录（file-changes 撤销数据 / event-timeline 调试日志）：
+    // 磁盘无独立 GC，生命周期跟随父会话——文件已删目录犹存同样是孤儿占盘。
+    for (const workerSessionId of workerSessionIds) {
+      this.sessionFilePathCache.delete(workerSessionId)
+      await rm(join(this.sessionsDir, workerSessionId), { recursive: true, force: true }).catch(() => undefined)
+    }
 
     const current = this.store.get('agent_current_session')
     if (current === sessionId) {
@@ -4068,6 +4717,20 @@ export class AgentSessionService {
     return { forkOriginEntryId, forkData, firstBranchMessage }
   }
 
+  /** 扫描分支自定义条目判定该会话是否为 Worker（子 Agent）内部会话。 */
+  private inspectWorkerOriginState(sessionManager: SessionManagerType): boolean {
+    try {
+      for (const entry of sessionManager.getBranch()) {
+        if (entry.type === 'custom' && entry.customType === WORKER_ORIGIN_CUSTOM_TYPE) {
+          return true
+        }
+      }
+    } catch {
+      // branch 读取失败按非 worker 处理，不误伤正常会话
+    }
+    return false
+  }
+
   private async resolveForkOrigin(sessionManager: SessionManagerType): Promise<AgentForkOrigin | undefined> {
     const header = sessionManager.getHeader()
     const parentSessionPath = header?.parentSession
@@ -4165,6 +4828,7 @@ export class AgentSessionService {
     let firstBranchMessage = ''
     let firstBranchEntryId: string | undefined
     let lastActivityTime = 0
+    let isWorkerSession = false
 
     try {
       for await (const line of rl) {
@@ -4201,6 +4865,10 @@ export class AgentSessionService {
           // first prompt after the latest fork boundary.
           firstBranchMessage = ''
           firstBranchEntryId = undefined
+          continue
+        }
+        if (entry.type === 'custom' && entry.customType === WORKER_ORIGIN_CUSTOM_TYPE) {
+          isWorkerSession = true
           continue
         }
         if (entry.type === 'custom' && entry.customType === USER_RAW_INPUT_CUSTOM_TYPE) {
@@ -4277,7 +4945,8 @@ export class AgentSessionService {
       messageCount,
       createdAt,
       updatedAt,
-      model
+      model,
+      isWorker: isWorkerSession || undefined
     }
   }
 
@@ -4361,6 +5030,9 @@ export class AgentSessionService {
     for (const [id, active] of this.activeSessions.entries()) {
       const messageCount = active.session.agent.state.messages?.length ?? 0
       if (messageCount === 0) continue
+      if (this.workerSessionsHidden) {
+        if (diskMetaById.get(id)?.isWorker || this.inspectWorkerOriginState(active.session.sessionManager)) continue
+      }
       const liveName = (() => {
         try {
           return active.session.sessionManager.getSessionName()
@@ -4404,6 +5076,7 @@ export class AgentSessionService {
     for (const item of diskSessions) {
       if (!seen.has(item.id)) {
         if (item.messageCount === 0) continue
+        if (this.workerSessionsHidden && item.isWorker) continue
         const resolvedParentId =
           item.forkParentId ??
           (item.parentSessionPath ? pathToId.get(this.normalizeSessionPath(item.parentSessionPath)) : undefined)
@@ -4921,6 +5594,11 @@ export class AgentSessionService {
   }
 
   public dispose(): void {
+    // Worker 内核先关闭（abort 全部运行中 Worker + dispose 子会话）：
+    // 顺序不可逆——下方循环会 dispose 全部 activeSessions，内核再碰已销毁
+    // 的 pi 会话会产生噪音错误。dispose() 是进程退出路径，shutdown 的
+    // await 在这里 fire-and-forget（内核 teardown 幂等，进程退出兜底）。
+    void this.subagentService.shutdown().catch(() => undefined)
     for (const timer of this.pendingMessageUpdates.values()) {
       clearTimeout(timer.timer)
     }

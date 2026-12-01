@@ -28,6 +28,7 @@ import type {
   WebviewContextMenuActionRequest,
   WorkbenchHtmlContextMenuData
 } from '../shared/types/contextMenu'
+import type { WorkerRecord, WorkerChangedPayload, WorkerMeta } from '../shared/types/subagent'
 import type { CliIntegrationStatus } from '../shared/types/cli'
 import type { TaskSplitTask } from '../shared/types/taskSplit'
 import type {
@@ -1078,8 +1079,24 @@ const api = {
     ipcRenderer.on('agent:event', handler)
     return () => { ipcRenderer.removeListener('agent:event', handler) }
   },
-  onAgentApprovalRequest: (cb: (payload: { requestId: string; sessionId: string; toolCallId: string; toolName: string; args: Record<string, unknown>; reason: string; narration?: import('../shared/types/agentRuntime').AgentApprovalNarration }) => void): (() => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, payload: { requestId: string; sessionId: string; toolCallId: string; toolName: string; args: Record<string, unknown>; reason: string; narration?: import('../shared/types/agentRuntime').AgentApprovalNarration }): void => cb(payload)
+  // ---- Worker（子 Agent）通道族：未接线时 invoke 返回 error 'worker service not wired' ----
+  agentWorkerList: (sessionId: string): Promise<{ success: boolean; data?: WorkerRecord[]; error?: string }> =>
+    ipcRenderer.invoke('agent:worker-list', { sessionId }),
+  agentWorkerTranscript: (workerId: string): Promise<{ success: boolean; data?: unknown[]; error?: string }> =>
+    ipcRenderer.invoke('agent:worker-transcript', { workerId }),
+  agentWorkerSteer: (workerId: string, message: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:worker-steer', { workerId, message, source: 'user' }),
+  agentWorkerAbort: (workerId: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:worker-abort', { workerId }),
+  agentWorkerResume: (workerId: string, prompt: string): Promise<{ success: boolean; data?: unknown; error?: string }> =>
+    ipcRenderer.invoke('agent:worker-resume', { workerId, prompt }),
+  onAgentWorkerChanged: (cb: (payload: WorkerChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: WorkerChangedPayload): void => cb(payload)
+    ipcRenderer.on('agent:worker-changed', handler)
+    return () => { ipcRenderer.removeListener('agent:worker-changed', handler) }
+  },
+  onAgentApprovalRequest: (cb: (payload: { requestId: string; sessionId: string; toolCallId: string; toolName: string; args: Record<string, unknown>; reason: string; narration?: import('../shared/types/agentRuntime').AgentApprovalNarration; workerId?: string; workerSessionId?: string; workerMeta?: WorkerMeta }) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: { requestId: string; sessionId: string; toolCallId: string; toolName: string; args: Record<string, unknown>; reason: string; narration?: import('../shared/types/agentRuntime').AgentApprovalNarration; workerId?: string; workerSessionId?: string; workerMeta?: WorkerMeta }): void => cb(payload)
     ipcRenderer.on('agent:approval-request', handler)
     return () => { ipcRenderer.removeListener('agent:approval-request', handler) }
   },

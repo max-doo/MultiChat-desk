@@ -76,6 +76,18 @@ export interface ApprovalRequest {
   reason: string
   /** 白领可读的人话审批叙事；由主进程规则生成，不含模型输出。 */
   narration?: ApprovalNarration
+  /** Worker（子 Agent）归因：审批来自子会话时携带。sessionId 已是父会话 id（路由键），
+   *  渲染层据此把审批归入父会话实例并按 workerMeta 渲染"来自 Worker xxx"归因头。 */
+  workerId?: string
+  workerSessionId?: string
+  workerMeta?: { type: string; description: string; parentSessionId: string }
+}
+
+/** checkOrRequestApproval 的 Worker 归因参数：装配层在 wireSession 时绑定注入。 */
+export interface ApprovalAttribution {
+  workerId: string
+  workerSessionId: string
+  workerMeta: { type: string; description: string; parentSessionId: string }
 }
 
 export interface ToolCheckResult {
@@ -218,6 +230,7 @@ export class PermissionEngine {
       sessionId: string
       toolName: string
       args: Record<string, unknown>
+      workerId?: string
       resolve: (allowed: boolean) => void
       reject: (err: Error) => void
       timer: NodeJS.Timeout
@@ -963,8 +976,9 @@ export class PermissionEngine {
     toolName: string
     args: Record<string, unknown>
     cwd: string
+    attribution?: ApprovalAttribution
   }): Promise<{ allowed: boolean; reason?: string; readOnlyCommand?: boolean }> {
-    const { sessionId, mode, toolCallId, toolName, args, cwd } = params
+    const { sessionId, mode, toolCallId, toolName, args, cwd, attribution } = params
     const check = await this.checkToolPermissionAsync(mode, toolName, args, cwd, this.resolveShell)
 
     if (check.allowed) {
@@ -983,7 +997,14 @@ export class PermissionEngine {
       toolName,
       args,
       reason: check.reason || `Tool execution requires confirmation: ${toolName}`,
-      narration: check.narration
+      narration: check.narration,
+      ...(attribution
+        ? {
+            workerId: attribution.workerId,
+            workerSessionId: attribution.workerSessionId,
+            workerMeta: { ...attribution.workerMeta }
+          }
+        : {})
     }
 
     return new Promise<{ allowed: boolean; reason?: string; readOnlyCommand?: boolean }>((resolve, reject) => {
@@ -998,6 +1019,7 @@ export class PermissionEngine {
         sessionId,
         toolName: toolName.toLowerCase(),
         args,
+        ...(attribution ? { workerId: attribution.workerId } : {}),
         resolve: (allowed: boolean) => {
           clearTimeout(timer)
           this.requestToolNames.delete(requestId)
@@ -1071,6 +1093,19 @@ export class PermissionEngine {
   public cancelPendingApprovalsForSession(sessionId: string): void {
     for (const [id, item] of this.pendingApprovals.entries()) {
       if (item.sessionId === sessionId) {
+        clearTimeout(item.timer)
+        item.resolve(false)
+        this.pendingApprovals.delete(id)
+        this.requestToolNames.delete(id)
+      }
+    }
+  }
+
+  /** 按 Worker 归因维度清理悬挂审批（worker abort/销毁级联时调用）。
+   *  sessionId 维度匹配不到——审批按父会话 id 挂载路由，workerId 才是归因键。 */
+  public cancelPendingApprovalsForWorker(workerId: string): void {
+    for (const [id, item] of this.pendingApprovals.entries()) {
+      if (item.workerId === workerId) {
         clearTimeout(item.timer)
         item.resolve(false)
         this.pendingApprovals.delete(id)

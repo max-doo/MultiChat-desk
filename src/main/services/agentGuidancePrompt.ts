@@ -24,3 +24,21 @@ export function fileReadingGuidancePrompt(): string {
     '</file-reading-strategy>'
   )
 }
+
+/**
+ * 子 Agent（Worker）委派引导：追加到父会话系统提示词（newSession/resumeSession/
+ * forkSession 装配路径）。措辞精炼、每句指向行为——这是派发行为质量的关键约束，
+ * 依据 docs/agent/agent-subagent-dev-plan.md 7.5。Worker 子会话自身的角色引导
+ * 在 subagentTypes.ts 的角色片段中，不在此。
+ */
+export function workerDelegationGuidancePrompt(): string {
+  return (
+    '<worker-delegation>\n' +
+    '你可以用 subagent 工具派发子 Agent（Worker）在隔离的上下文中执行任务。' +
+    '适合委派的工作：大范围代码侦察、独立审查、可并行的子任务、工具输出量大而你自己不需要过程细节的工作。\n' +
+    'Worker 看不到本次对话——prompt 任务书必须写足背景：目标、相关文件路径、约束、验收标准，让它能独立开工。\n' +
+    '需要它的结果才能继续时前台派发；互不依赖的多项工作用 run_in_background 并行派发。' +
+    '后台 Worker 完成时你会收到 <worker-notification>：届时必须用 worker_result 收集完整结果并整合进你的回答，不得派发后遗忘。\n' +
+    '</worker-delegation>'
+  )
+}

@@ -129,6 +129,16 @@ const BUILTIN_TOOL_EFFECTS: Readonly<Record<string, ToolEffect>> = {
   browser_type: { kind: 'write', paths: 'none', reversible: false, description: '以用户登录态向页面输入文本，内容可能进入表单或消息。' }
   ,
   browser_navigate: { kind: 'write', paths: 'none', reversible: true, description: '在浏览器面板打开 URL；GET 型导航可能触发服务端副作用，且是后续写入动作的前提。' }
+  ,
+  subagent: { kind: 'control', paths: 'none', reversible: true, description: '派发子代理执行任务；子代理产生的文件/命令副作用由其会话内的工具调用独立审批承担。' }
+  ,
+  worker_result: { kind: 'read', paths: 'none', reversible: true, description: '查询子代理运行状态与结果，无本地副作用。' }
+  ,
+  worker_steer: { kind: 'control', paths: 'none', reversible: true, description: '向运行中的子代理注入转向消息，改变其后续行为但不直接产生本地副作用。' }
+  ,
+  notify_parent: { kind: 'read', paths: 'none', reversible: true, description: '子代理向父会话发送单向通报，无本地副作用。' }
+  ,
+  ask_parent: { kind: 'read', paths: 'none', reversible: true, description: '子代理向父会话记录提问并暂停，无本地副作用。' }
 }
 
 function effectKinds(effect: ToolEffect): ToolEffectKind[] {

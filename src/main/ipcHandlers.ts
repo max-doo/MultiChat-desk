@@ -4787,6 +4787,60 @@ export async function registerIpcHandlers(
         }
     })
 
+    // ---------------------------------------------------------------
+    // Worker（子 Agent）通道族：handler 委托 AgentSessionService 的宿主占位方法，
+    // 内核未接线时统一返回 'worker service not wired'（接线后自动生效）。
+    // ---------------------------------------------------------------
+    ipcMain.handle('agent:worker-list', async (_event, payload: { sessionId: string }) => {
+        try {
+            const data = await agentSessionService.workerList(payload.sessionId)
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('agent:worker-transcript', async (_event, payload: { workerId: string }) => {
+        try {
+            const data = await agentSessionService.workerTranscript(payload.workerId)
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('agent:worker-steer', async (_event, payload: { workerId: string; message: string; source?: 'user' }) => {
+        try {
+            await agentSessionService.workerSteer(payload.workerId, payload.message)
+            return { success: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('agent:worker-abort', async (_event, payload: { workerId: string }) => {
+        try {
+            await agentSessionService.workerAbort(payload.workerId)
+            return { success: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('agent:worker-resume', async (_event, payload: { workerId: string; prompt: string }) => {
+        try {
+            const data = await agentSessionService.workerResume(payload.workerId, payload.prompt)
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
     ipcMain.handle('agent:resolve-approval', async (_event, payload: { requestId: string; decision: 'allow' | 'always' | 'deny'; pattern?: string }) => {
         try {
             const resolved = agentSessionService.resolveApproval(payload.requestId, payload.decision, payload.pattern)
