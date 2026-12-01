@@ -63,6 +63,7 @@ docs/
 - [agent/agent-memory-design.md](agent/agent-memory-design.md) — Agent 跨会话记忆系统（两层存储、渐进披露、write_memory 工具）
 - [agent/agent-subagent-dev-plan.md](agent/agent-subagent-dev-plan.md) — 子 Agent（Worker）功能开发方案：派发/通信协议、权限集成、Worker 可见性 UI
 - [agent/pi-agent-ecosystem-research.md](agent/pi-agent-ecosystem-research.md) — π 系 Agent 生态调研
+- [agent/agent-mcp-integration-design.md](agent/agent-mcp-integration-design.md) — Agent 接入 MCP：内置扩展选型、嵌入适配与分阶段实施
 
 ### workbench/ — 工作台
 

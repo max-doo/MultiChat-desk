@@ -10,116 +10,138 @@
 
 - 上下文成本固定且可控，不随记忆总量增长。
 - 用户可以直接阅读、编辑、迁移所有记忆文件（纯 Markdown）。
-- 复用 Agent 已有的文件读写能力完成检索，不引入新依赖。
+- 项目记忆是跨工具资产：任何读取该仓库的编码 Agent（Codex、Claude Code、pi）都能获得记忆路由。
 - 复用 pi 内核与仓库已有的机制（原生 AGENTS.md 加载链、隐藏消息注入、权限引擎），不重复造轮子。
 
 架构参照 Claude Code auto memory 的成熟实践（用户规则与机器记忆分层、索引常驻加详情按需），并结合本仓库自身 `.memory/INDEX.md` 路由索引的验证经验。
 
 ## 二、总体架构
 
-### 2.1 两层存储
+### 2.1 存储布局
 
 ```
 <agentDir>/
 ├── AGENTS.md          # 全局用户规则（用户主权，Agent 经批准可改）
 └── MEMORY.md          # 全局通用记忆（Agent 主权）
 
-<工作空间>/.multideck/memory/
-├── INDEX.md           # 项目记忆索引：一行一条（触发词 → 详情文件）
-├── <topic>.md         # 项目记忆详情页，一个主题一个文件
-└── ...
+<工作空间>/
+├── AGENTS.md          # 项目规则 + 记忆索引（同一个文件，分区管理）
+└── .multideck/memory/
+    ├── <topic>.md     # 项目记忆详情页，一个主题一个文件
+    └── ...
 ```
 
-| 文件 | 内容 | 写入方 | 加载方式 |
+项目的 `AGENTS.md` 内部用标记划分为两个区域：
+
+```markdown
+# AGENTS.md
+（用户规则区——用户与 Agent 共同维护的自然语言规则，
+ 重构后须同步校对，Agent 发现与现状矛盾时立即修正）
+
+<!-- multideck:memory-index:start -->
+## Memory Index
+（机器管理区：一行一条索引，格式 `- [触发词](.multideck/memory/<topic>.md) — 一行摘要`。
+ 此区域由工具维护，手工编辑会被覆盖；详情见各文件。）
+<!-- multideck:memory-index:end -->
+```
+
+| 文件/区域 | 性质 | 写入方 | 加载方式 |
 | --- | --- | --- | --- |
-| `AGENTS.md` | 用户写给 Agent 的规则、偏好、禁忌 | 用户为主；Agent 可修改但每次修改必须经用户批准 | pi 原生加载链自动注入 system prompt，本系统不重复建设 |
-| `MEMORY.md` | Agent 学到的跨项目通用事实：用户身份、习惯、设备环境 | 仅 Agent | 隐藏消息注入（见 2.2），上限 100 行 |
-| 项目 `INDEX.md` | 项目记忆索引 | 仅 Agent | 隐藏消息注入，上限 100 行（约 2K 字符） |
-| 项目详情页 | 决策、踩坑、架构约束、环境怪癖的完整内容 | 仅 Agent | 永不自动注入，按需 `read`/`grep` |
+| 全局 `agentDir/AGENTS.md` | 用户对所有项目的规则 | 用户为主；Agent 修改**必须经用户批准** | pi 原生链注入 system prompt |
+| 全局 `MEMORY.md` | Agent 学到的跨项目通用事实 | 仅 Agent | 隐藏消息注入，上限 100 行 |
+| 项目 `AGENTS.md` 用户规则区 | 本项目的常驻行为规则 | 用户与 Agent 共同维护（见 3.5 防陈旧机制） | pi 原生链注入 system prompt（祖先链全量） |
+| 项目 `AGENTS.md` 记忆索引区 | 机器维护的路由索引 | 仅 `write_memory` 工具，且**结构上只能改写标记区内** | 隐藏消息注入（从原生注入中剥离，见 2.2），上限 100 行 |
+| `.multideck/memory/<topic>.md` | 长尾经验的完整内容 | 仅 Agent | 永不自动注入，按需 `read`/`grep` |
 
-两点架构决策的说明：
+关键架构决策的说明：
 
-- 用户规则层**复用 pi 原生机制**。pi 的 resource loader 自动把 `agentDir/AGENTS.md`（以及 cwd 祖先链上的 AGENTS.md/CLAUDE.md）注入 system prompt，无需自写注入代码。由此带来的语义代价需要接受：该文件会被生态内其他 pi/Claude Code 系工具共同读取，它承载的是"用户对所有编码助手"的规则。我们不做产品私有文件名（私有文件名无法被原生链加载），文档和 UI 中如实向用户说明这一共享语义。
-- 项目记忆**放在项目目录内**。项目记忆是资产，跟随仓库迁移、备份、多设备同步；写入时不执行任何 git 操作，是否提交由用户决定。`.multideck/` 在工作台文件树中是隐藏目录，用户在应用内无法直接查看记忆文件，v1 接受这一现状（文件本身纯文本，可用外部编辑器打开；应用内记忆管理界面属后续迭代）。
+- **索引放进项目 AGENTS.md 而不是独立 INDEX.md**。三个理由：互操作性——索引随 pi 原生链注入**任何**读取该仓库的 agent，记忆成为跨工具资产而非 MultiDeck 私有物；注入链路收敛——不必为索引单独维护注入通道；防陈旧——AGENTS.md 成为机器也在维护的活文件，Agent 每次写记忆都会接触它，发现规则区矛盾的机会大增。代价是索引区占据每个读取该仓库的 agent 的常驻上下文（上限 100 行，与本方案原来的 INDEX 成本相同，不外溢）。
+- **索引是可重建的派生缓存，详情页才是事实源**。每个详情页首行（或 frontmatter）自带一行摘要。索引区被其他 agent 重写、被用户手工编辑冲掉、甚至整段丢失时，扫描详情页即可再生索引——这也是对"多工具共享文件必然互相踩踏"这一现实的结构性防御。
+- **全局 MEMORY.md 不进全局 AGENTS.md**：全局规则文件被生态内所有工具读取，塞机器索引会污染用户对"规则文件"的认知；且全局记忆规模小、条目少，全文注入已足够，无需索引层。
+- **项目记忆放在项目目录内**：记忆是资产，跟随仓库迁移、备份、多设备同步；写入时不执行任何 git 操作。`.multideck/` 在工作台文件树中是隐藏目录，用户在应用内无法直接查看记忆文件，v1 接受（纯文本可外部编辑；应用内记忆管理界面属后续迭代）。
 
-### 2.1.1 项目级 AGENTS.md 与项目记忆的权责边界
+### 2.1.1 项目 AGENTS.md 规则区与项目记忆的权责边界
 
-pi 原生链会同时加载工作区内的 AGENTS.md，它与项目记忆同为项目级知识，边界必须明确，否则两边越写越重。**边界不按内容分，按"常驻资格 × 权威性"分**：
+两者同处一个文件更需要切开边界。边界不按内容分，按"常驻资格 × 权威性"分：
 
-| | 项目 AGENTS.md | 项目记忆 |
+| | AGENTS.md 用户规则区 | 项目记忆（索引+详情页） |
 | --- | --- | --- |
-| 性质 | 用户颁布的**指令**，权威约束 | Agent 的**经验笔记**，自我召回 |
-| 作者 | 用户（Agent 仅在用户授意时代笔） | Agent |
-| 加载 | 全文常驻注入（pi 原生链） | 索引常驻 + 详情按需 |
-| 准入门槛 | 高频、普遍适用的行为规则——值得每回合占上下文 | 长尾经验——十次任务用到一次也值得留，但不配常驻 |
+| 性质 | 对 Agent 的**指令**，权威约束 | Agent 的**经验笔记**，自我召回 |
+| 作者 | 用户与 Agent 共同维护 | Agent 自主维护 |
+| 准入门槛 | 高频、普遍适用——值得每回合占上下文 | 长尾经验——十次任务用到一次也值得留，但不配常驻正文 |
 
-迁移规则：用户纠正若属于长期行为规则（"以后都这样做"），Agent 不应写记忆，而应**提议写进项目 AGENTS.md**（用普通文件工具经工作区审批编辑，不走 write_memory 的 rules 目标——rules 仅指全局 agentDir/AGENTS.md）。反向不成立：AGENTS.md 的内容 Agent 不复制进记忆。防重叠由写入纪律的第二道闸门兜底："AGENTS.md 已写明的不记入记忆"——AGENTS.md 本身在上下文里，模型可直接查证。
+迁移规则：用户纠正若属于长期行为规则（"以后都这样做"），不写记忆，而是直接更新 AGENTS.md 规则区；记忆详情中反复被命中、已成为普遍约束的经验，可在征得用户同意后提炼升入规则区。反向不成立：规则区已有内容不复制进记忆（写入纪律的"不可推导"闸门兜底——规则区本身在上下文里，模型可直接查证）。
 
-### 2.2 注入通道：静态指令走 system prompt，动态内容走隐藏消息
+### 2.2 注入通道：静态指令与规则走原生链，动态记忆走隐藏消息
 
-注入分两个通道，这是与本仓库 `workbenchContext.ts` 既有先例同构的设计：
+pi 在**会话创建时**一次性读取 AGENTS.md 冻结进 system prompt（`resource-loader` 的 `loadProjectContextFiles`），会话内不重读。system prompt 的组装顺序固定为 preamble → tools → rules → docs → addendum（appendSystemPrompt）→ project_context（AGENTS.md）→ skills——**AGENTS.md 天然落在 prompt 尾部**，仅 skills 更靠后，这个位置对前缀缓存友好：头部高复用内容不受尾部内容影响。pi 内核其实支持 `diffSystemPromptSections` 对单个 section 做中途补丁更新，但现有 `systemPromptTrim` 扩展以 forceSystemPrompt 方式返回整串，会把结构化 sections 压平、该机制随之失效；因此本方案不以"中途更新 system prompt"作为任何内容的新鲜度手段。
 
-通道一 `appendSystemPrompt`（会话级冻结）：只放**静态规则文本**——记忆系统在哪里、什么时候写、什么时候查（见 3.3）。它在会话创建时拼入，天然冻结，不受压缩影响，也不与 `systemPromptTrim` 的逐回合强制覆写产生顺序竞争。
+KV 缓存成本模型需要精确理解：缓存失效不是全有或全无，而是从**第一个变化的字节往后**全部重算。因此正确策略是"头部冻结 + 尾部 append-only"——system prompt 整体在会话内冻结（任何中途改写都会让其后整段对话历史重算，代价极大），需要新鲜度的内容一律以追加消息形式落在消息流尾部，失效范围仅限追加点之后。这个特性对两类内容影响不同，因此注入分三个通道：
 
-通道二 `before_agent_start` 隐藏 custom message（内容寻址刷新）：放**动态内容**——`MEMORY.md` 全文 + 当前工作区 `INDEX.md` 全文。机制复用 `workbenchContext` 模式：
+通道一 pi 原生链：全局 AGENTS.md + 项目 AGENTS.md **用户规则区**。规则变化低频，创建期冻结是**有意接受**而非妥协——会话内编辑的规则下会话生效，与生态内所有工具行为一致；且编辑规则的回合通常就是用户主动发起的回合，当回合的对话历史尚短，即使考虑缓存代价也很小。实现上用 `DefaultResourceLoader` 的 `agentsFilesOverride` 在注入前**剥离记忆索引区**——否则索引被冻结后就失去意义。
+
+通道二 `appendSystemPrompt`（会话级冻结）：**静态记忆指令**（3.3 全文）。创建期拼入，天然冻结，不参与 `before_agent_start` 的 systemPrompt 覆写竞争。
+
+通道三 `before_agent_start` 隐藏 custom message（内容寻址刷新）：**动态记忆内容**——`MEMORY.md` 全文 + 项目 AGENTS.md 的记忆索引区。机制复用 `workbenchContext.ts` 模式：
 
 - 首回合注入完整快照（`display: false`，用户不可见）。
-- 之后每回合对两个文件内容求哈希，仅在内容变化时重新注入最新完整快照作为追加消息。消息流 append-only，前缀缓存失效范围仅限变化点之后的部分；记忆写入是低频事件，实际成本可忽略。
-- `session_compact` 后重置注入状态，下一回合无条件重新注入——保证压缩丢弃消息历史后记忆内容依然在位。
+- 之后每回合对源内容求哈希，仅在变化时重新注入最新完整快照作为追加消息；消息流 append-only，前缀缓存失效仅限变化点之后，写入低频故成本可忽略。
+- `session_compact` 后重置注入状态，下一回合无条件重注——压缩丢弃消息历史后记忆依然在位。
 
-这个设计同时解决三个场景：会话内新写入的记忆立即可见（写工具刚执行完，下回合哈希即变化）；同工作区并行会话互见（对方写入导致文件内容变化）；用户手工编辑文件会话内生效。
+由此会话内新写入的记忆下回合即可见、同工作区并行会话互见、用户或其他工具手改文件也会生效。
 
 ### 2.3 权限与写入边界
 
-`write_memory` 是本系统唯一的记忆写入口，必须在权限引擎中登记，否则未登记工具按 `UNKNOWN_EFFECT` 处理，每次调用都弹审批卡。登记为**专用记忆写入**（kind: write，声明副作用仅限记忆目录），分两档处理：
+`write_memory` 是本系统唯一的记忆写入口，必须在权限引擎登记，否则未登记工具按 `UNKNOWN_EFFECT` 处理每次调用都弹审批卡。登记为**专用记忆写入**（kind: write，声明副作用仅限记忆目录与索引标记区），分档处理：
 
 - `target: 'global'` 与 `target: 'project'`：低风险写入，auto 模式下不弹审批。
-- `target: 'rules'`（即改写 `AGENTS.md`）：规则变更是高影响操作，**始终要求用户批准**，不受 auto 模式豁免——这是"Agent 可改但需用户批准"的实现点，批准交互复用现有权限审批链路。
+- `target: 'rules'`（改写**全局** `agentDir/AGENTS.md`）：**始终要求用户批准**，不受 auto 模式豁免。项目 AGENTS.md 的规则区不走此通道——它在工作区内，用普通文件工具经工作区自身审批语义编辑。
 
-`agentDir` 与项目记忆根目录都登记为 `write_memory` 的合法写路径；Agent 的普通 `write`/`edit` 工具无权写入 `agentDir`（在工作区之外），记忆写入被强制收敛到 `write_memory` 单一入口，格式与索引一致性由此得到硬保证。
+普通 `write`/`edit` 工具无权写入 `agentDir`（在工作区之外），记忆写入被强制收敛到 `write_memory` 单一入口。项目侧，`write_memory` 的工具实现**只允许改写索引标记区与 `.multideck/memory/` 目录**——即使 Agent 行为异常也无法通过此工具触碰规则区，这是"索引与用户规则同处一个文件"必须配的结构保证。
 
 ## 三、运作机制
 
 ### 3.1 召回：文件系统即搜索引擎
 
-不注册任何检索工具。Agent 已有的 `read`/`grep` 就是记忆检索层：`INDEX.md` 的触发词负责路由，`grep` 负责全文兜底，`read` 负责加载详情页。静态指令（见 3.3）告诉模型何时该查。
+不注册任何检索工具。Agent 已有的 `read`/`grep` 就是记忆检索层：索引行的触发词负责路由，`grep` 负责全文兜底，`read` 负责加载详情页。其他编码 agent 读取仓库时同样通过 AGENTS.md 里的索引行获得路由——这是索引放在 AGENTS.md 的核心红利。
 
 ### 3.2 写入：`write_memory` 工具协议
 
-为什么不直接用普通 `write`/`edit` 工具编辑记忆文件？`write_memory` 的增量收益在五个纯文件工具无法提供的硬保证：
+为什么不直接用普通 `write`/`edit` 工具编辑记忆文件？`write_memory` 的增量收益在纯文件工具无法提供的硬保证：
 
-- **权限分层**：权限引擎对工作区外路径一律弹审批（`MEMORY.md`/全局 AGENTS.md 在 agentDir）。没有专用工具，要么每次写全局记忆都弹卡（摩擦致死），要么把记忆目录整个加进写白名单（规则文件也一并放开，用户批准的语义落空）。专用工具才能精确实现"global/project 免审批、rules 必批"的分档。
-- **容量硬约束**：100 行上限是"上下文成本固定可控"承诺的支柱，纯 edit 没有任何机制强制；而索引原子同步（upsert 详情与索引行同进退）、秘密过滤同理——这些恰是整个系统"固定成本"价值主张的承重墙，都不是装饰。
-- **写入 ergonomics**：upsert 按 key 直接替换条目，无需"先读全文再精确匹配编辑"，每次写入省一次文件读取的 token，也消除匹配失败的格式漂移。
+- **权限分层**：权限引擎对工作区外路径一律弹审批。没有专用工具，要么每次写全局记忆都弹卡，要么把 agentDir 加进写白名单（AGENTS.md 一并放开，rules 必批的语义落空）。专用工具才能精确实现"global/project 免审批、rules 必批"。
+- **容量硬约束**：100 行上限是"上下文成本固定可控"承诺的支柱，纯 edit 没有任何机制强制。索引区与详情页的**原子同步**、秘密过滤同理——这些都是系统固定成本价值主张的承重墙。
+- **写入 ergonomics**：upsert 按 key 直改，省去"先读全文再编辑"的一次读取 token，消除匹配失败的格式漂移。
 - **并发互斥**：进程内按文件路径的互斥锁只能托管在工具内部。
-- **行为可见性**：独立的 `write_memory` 工具调用让记忆操作在会话 UI 中显式可见，用户能看出"Agent 记了什么"；淹没在普通 edit 里则无法区分。
+- **行为可见性**：独立的 `write_memory` 调用让记忆操作在会话 UI 中显式可见，用户能看出 Agent 记了什么。
 
-对应的纪律分工：内容的该写不该写是 prompt 契约（3.3），结构与格式是工具强制——模型不守纪律的部分（写流水账）靠 prompt，模型无法自律的部分（并发、容量、索引一致）靠工具。
+纪律分工：内容该不该写是 prompt 契约（3.3），结构与格式是工具强制——模型不守纪律的部分靠 prompt，模型无法自律的部分（并发、容量、索引一致）靠工具。
 
 ```
 write_memory({
   target: 'global' | 'project' | 'rules',
-  action: 'upsert' | 'remove' | 'rewrite',
+  action: 'upsert' | 'remove' | 'rewrite' | 'rebuild-index',
   key?: string,        // 条目寻址键。global：MEMORY.md 内条目键；project：详情页 slug；rules：规则条目键
   title?: string,      // 一行索引摘要（含触发词），project upsert 时必填
   content?: string     // 正文；rewrite 时为目标文件完整新内容
 })
 ```
 
-三个动作的职责：
+四个动作的职责：
 
-- `upsert`：按 key 定位条目，存在则替换、不存在则新增。全局与项目统一用 key 寻址——没有寻址键就无法支持"纠正已有记忆"这一核心场景。
-- `remove`：按 key 删除条目；项目记忆同时删除索引行（详情页文件保留为孤儿，成本可忽略，重新启用时由后续 upsert 复活）。
-- `rewrite`：原子替换目标文件全文。它是容量管理的闭环关键——`MEMORY.md`/`INDEX.md` 写满时，Agent 读取全文、合并精简、单次 `rewrite` 写回，避免逐条 upsert 在超限状态下无法收敛的死循环。
+- `upsert`：按 key 定位条目，存在则替换、不存在则新增。项目 upsert 在同一原子操作中写详情页并同步索引区。
+- `remove`：按 key 删除条目；项目记忆删除索引行（详情页文件保留为孤儿，成本可忽略，后续 upsert 可复活）。
+- `rewrite`：原子替换目标内容全文（MEMORY.md 整体，或索引区整体）。它是容量管理的闭环关键——写满时 Agent 读取全文、合并精简、单次 rewrite 写回，避免逐条 upsert 在超限状态下无法收敛的死循环。
+- `rebuild-index`：扫描 `.multideck/memory/` 详情页首行摘要，重建索引区。用于索引被其他 agent 或用户手工编辑冲掉后的自愈——因为详情页才是事实源，索引永远可重建。
 
 工具内部硬保证：
 
-- 索引同步：项目 upsert/remove/rewrite 在同一个原子操作中同步 `INDEX.md` 与详情页，不存在只写一边的中间态。
-- 容量管控（写入前校验）：写入结果会导致 `MEMORY.md`/`INDEX.md` 超过 100 行时**拒绝写入**，返回当前行数与超限行数，引导 Agent 用 `rewrite` 精简后重试。不做"写入成功但报错"——那会让精简本身陷入无法写入的死循环。
-- 冲突取代：upsert 语义天然要求同 key 覆盖；写入纪律（3.3）进一步要求新事实取代旧条目而非并列共存——矛盾记忆并存比没有记忆更糟。
-- 并发安全：所有 Agent 会话同处 Electron 主进程，写入走进程内按文件路径的互斥锁 + 临时文件 rename 原子落盘，同工作区并行会话不会产生索引半写状态。
-- 秘密过滤：拒绝写入匹配常见密钥格式（API key、token、`password=` 等）的内容。注意边界：这只挡工具路径，用户手工粘贴进记忆文件的秘密不在防护范围，且项目记忆随仓库迁移时误提交即泄露——首次在项目内创建记忆目录时，若检测到 git 管理，在回复中提示用户可自行决定是否提交。
-- 无工作区保护：会话 cwd 未绑定有效工作区时，`target: 'project'` 直接报错引导改用 global，防止把项目记忆写进应用安装目录等错误位置。
+- 索引区边界：`write_memory` 对项目 AGENTS.md 的全部修改限定在 `<!-- multideck:memory-index:start/end -->` 标记内；标记不存在时自动追加创建，标记外内容只读。
+- 容量管控（写入前校验）：写入结果导致 `MEMORY.md` 或索引区超过 100 行时**拒绝写入**，返回行数统计，引导用 `rewrite` 精简后重试。不做"写入成功但报错"的死循环设计。
+- 冲突取代：upsert 语义天然要求同 key 覆盖；写入纪律进一步要求新事实取代旧条目而非并列共存——矛盾记忆并存比没有记忆更糟。
+- 并发安全：所有 Agent 会话同处 Electron 主进程，写入走进程内按文件路径的互斥锁 + 临时文件 rename 原子落盘。
+- 秘密过滤：拒绝写入匹配常见密钥格式的内容。注意边界：用户手工粘贴进记忆文件的秘密不在防护范围；项目记忆随仓库迁移，误提交即泄露——首次在项目内创建记忆目录时若检测到 git 管理，在回复中提示用户可自行决定是否提交。
+- 无工作区保护：会话 cwd 未绑定有效工作区时，`target: 'project'` 直接报错引导改用 global。
 - 可追溯：条目带日期戳。
 
 ### 3.3 写入与召回纪律（静态指令全文）
@@ -128,25 +150,26 @@ write_memory({
 
 ```
 <memory_system>
-你有跨会话持久记忆。全局通用事实在 MEMORY.md（已注入上方上下文）；
-当前项目的记忆索引在 .multideck/memory/INDEX.md（已注入），详情页在同目录下按需 read。
+你有跨会话持久记忆。全局通用事实在 MEMORY.md（已注入上下文）；
+当前项目的记忆索引在 AGENTS.md 的 Memory Index 区（已注入），详情页在 .multideck/memory/ 下按需 read。
 
 【何时写记忆】写入前必须同时通过三道闸门，任一不满足则不写：
 1. 高价值：能改变未来行为——避免重犯错误、节省重新推导、或是用户的稳定偏好。
    一次性任务细节、临时状态、寒暄信息不属于此类。
 2. 不可推导：无法从代码、git 历史、AGENTS.md 或记忆已有条目中推出。
 3. 跨会话有效：换一个会话、过几天再看仍然成立。
-典型该写：用户明确纠正你（"不对，应该用 pnpm"——这是最有价值的记忆）；
-用户说"记住"；已验证的环境怪癖与绕行方案；项目决策及其原因。
+典型该写：用户明确纠正你（这是最有价值的记忆）；用户说"记住"；
+已验证的环境怪癖与绕行方案；项目决策及其原因。
 拿不准就不写。记忆噪音的代价高于漏记。
 
-【何时更新记忆】用户纠正了已记录的事实、发现条目过时、或新事实与旧记忆冲突时，
+【何时更新记忆与规则】用户纠正了已记录的事实、发现条目过时、或新事实与旧记忆冲突时，
 立即用 write_memory 更新或删除旧条目——取代而非并列。
-用户的纠正若是长期行为规则（"以后都这样做"），不要记进记忆，
-而是提议写进项目的 AGENTS.md。
-写入用 write_memory（global/project/rules 三档），不要直接编辑记忆文件。
+用户的纠正若是长期行为规则（"以后都这样做"），不要记进记忆，直接更新 AGENTS.md 规则区。
+重构、迁移、目录调整后，必须核对 AGENTS.md 规则区是否仍然成立，过时的约束同批修正；
+发现 AGENTS.md 与现状矛盾时立即修复，不等用户指出。
+写入用 write_memory（global/project/rules 三档），不要直接编辑记忆文件与索引区。
 
-【何时查记忆】任务涉及本项目特定模块、历史决策或环境问题时，先对照 INDEX.md
+【何时查记忆】任务涉及本项目特定模块、历史决策或环境问题时，先对照 Memory Index
 判断有无相关详情页再动手；用户提到"上次""之前""老问题"时先查记忆再回答；
 索引未命中但怀疑有记录时，用 grep 扫 .multideck/memory/。
 </memory_system>
@@ -155,30 +178,54 @@ write_memory({
 ### 3.4 维护
 
 - 删除是维护主力：用户纠正已存事实或记忆不再成立时，upsert/remove 立即处理。
-- 容量满时的精简：`rewrite` 闭环（见 3.2），由 Agent 在前台会话内完成——这消耗当次会话的模型调用，但属于用户会话的正当工作，不产生后台线程；"零额外模型调用"的口径指无线程化/后台化调用。
-- 用户兜底：所有文件纯文本，用户可随时手工编辑；删除 `.multideck/memory/` 即重置项目记忆，删除 `MEMORY.md` 即重置全局记忆。
+- 容量满时的精简：`rewrite` 闭环，由 Agent 在前台会话内完成——消耗当次会话的模型调用，但属正当工作，不产生后台线程；"零额外模型调用"指无线程化/后台化调用。
+- 索引自愈：`rebuild-index` 从详情页再生索引，应对多工具共享文件的踩踏。
+- 用户兜底：所有文件纯文本，可手工编辑（索引区会被工具重写，详情页与 MEMORY.md 的手工编辑完全生效）；删除 `.multideck/memory/` 或 `MEMORY.md` 即重置对应记忆。
+
+### 3.5 AGENTS.md 防陈旧机制
+
+AGENTS.md 的根本风险是"知识落后于代码"：重构后旧约束残留，比没有约束更糟。本系统的对策分三层，按成本递增：
+
+1. **纪律层（v1 主力，零成本）**：3.3 指令中的两条——重构类任务必须把 AGENTS.md 校对纳入同批工作；发现矛盾立即修复。这把"文档随代码腐烂"变成"文档随代码演进"的实时维护。它依赖模型自觉，但因为规则区就在上下文里，矛盾的暴露机会天然很高。
+2. **结构层（v1 已含）**：索引区由机器高频维护，AGENTS.md 不再是写一次就没人碰的死文件——Agent 每次写记忆都在接触它，连同规则区一起被"看见"的频率大幅提高。
+3. **检测层（明确不做，留作扩展点）**：不做后台定时审计、不做 git diff 触发的自动漂移检测——属于投机复杂度。若日后纪律层被实践证明不够，优先考虑的最小增量是"大型重构任务完成时，由用户在审批环节看到一条 AGENTS.md 校对提醒"，而非自动化检测。
 
 ## 四、明确不做
 
 - 不做 heartbeat / 后台蒸馏 Agent。事后蒸馏在信息最贫瘠的时刻做最重要的判断，且每会话叠加固定 token 税；纠正发生的当下由前台 Agent 即时写入，质量和成本都更优。若日后出现"同一纠正反复跨会话重现"的真实漏记证据，再考虑会话结束时单次蒸馏的简化版。
 - 不做向量检索 / embedding / qmd 索引。几十到几百条记忆的规模下，`grep` + 索引路由完全够用；原生模块依赖在 Electron 里是明确的构建负担。
 - 不引入后台进程。系统全生命周期只有前台 Agent 的工具调用产生读写。
-- 子 Agent 会话（SubagentService）v1 不装配记忆：不注入、不注册 `write_memory`。子 Agent 任务聚焦、生命周期短，漏记代价低；它仍可通过工作区内文件工具直接读 `.multideck/memory/`。此为明确的范围决策，后续按需开放。
+- 子 Agent 会话（SubagentService）v1 不装配记忆：不注入动态记忆内容、不注册 `write_memory`。但注意：子会话经同一 resource loader 仍会加载 AGENTS.md（含索引区，原生链无法按会话类型剥离）——子 Agent 因而天然能看到索引并自行 read 详情页，这不算缺口而是免费红利；缺的是它不能写记忆，此为明确的范围决策，后续按需开放。
 
 ## 五、实现接入点（概要）
 
 以 pi 扩展形式落地，接入 `AgentSessionService.buildCompressionExtensions` 的 `extensionFactories` 链路（`SubagentService` 不接入）：
 
-- 静态指令：加入 `AgentResourceLoader` 的 `appendSystemPrompt` 数组（与 envPrompt 并列），创建期拼入、天然冻结，不参与 `before_agent_start` 的 systemPrompt 覆写竞争。
+- 索引区剥离：`AgentResourceLoader` 利用 `agentsFilesOverride` 在原生注入前剥掉 `<!-- multideck:memory-index -->` 标记区（仅 Agent 会话的 loader；子会话保持原样也无所谓）。
+- 静态指令：加入 `AgentResourceLoader` 的 `appendSystemPrompt` 数组，创建期拼入、天然冻结。
 - 动态注入：`before_agent_start` 返回隐藏 custom message（`customType: 'multideck:memory_snapshot'`，`display: false`），按 2.2 的哈希刷新 + compact 重置机制实现；渲染层按既有 hidden custom type 惯例不展示。
 - `write_memory` 工具：按 3.2 协议实现；在 `permissionPolicy`/`PermissionEngine` 登记专用 effect 与合法写路径，`target: 'rules'` 始终要求用户批准。
-- 不改动 pi 内核，不新增 IPC。记忆文件属用户数据，不进日志、不进遥测；`agentFileChangeTracker` 已忽略 `.multideck`，记忆写入不出现在 diff 审阅中（符合预期，避免噪音）。
+- 不改动 pi 内核，不新增 IPC。记忆文件属用户数据，不进日志、不进遥测；`agentFileChangeTracker` 已忽略 `.multideck`（但注意：对 AGENTS.md 索引区的修改发生在 AGENTS.md 文件上，会正常出现在 diff 审阅中——符合预期，用户可见记忆索引的演化）。
 
 ## 六、验收标准
 
-- 新会话上下文中包含 AGENTS.md（pi 原生链）、MEMORY.md 与当前工作区 INDEX（隐藏消息），且不含任何详情页正文；同会话内写入记忆后下一回合新索引行可见，压缩后依然可见。
-- 用户说"记住：这个仓库只用 pnpm"后，记忆正确落入对应层（项目→详情页+索引行；通用→MEMORY.md），新会话可经索引路由召回细节。
-- 纠正已存事实时旧条目被取代而非并列；写入超上限时工具拒绝并返回行数统计，`rewrite` 精简闭环可完成。
-- auto 权限模式下 `target: global/project` 连续写入不弹审批；`target: rules` 每次都弹审批。
+- 新会话上下文包含：pi 原生链注入的 AGENTS.md 规则区（不含索引区）、隐藏消息注入的 MEMORY.md 与索引区；详情页正文不自动出现。同会话内写入记忆后下一回合新索引行可见，压缩后依然可见。
+- 用户说"记住：这个仓库只用 pnpm"后，记忆正确落入对应层（项目→详情页+索引行；通用→MEMORY.md），新会话可经索引路由召回细节；用 Codex CLI 等其他 agent 打开同一仓库，也能从 AGENTS.md 看到索引行。
+- 纠正已存事实时旧条目被取代而非并列；写入超上限时工具拒绝并返回行数统计，`rewrite` 精简闭环可完成；手工抹掉索引区后 `rebuild-index` 能从详情页完整再生。
+- auto 权限模式下 `target: global/project` 连续写入不弹审批；`target: rules` 每次都弹审批；`write_memory` 无法改写索引标记区外的任何字节。
 - 无工作区会话写 project 报错；同工作区两个并行会话写入后彼此下一回合互见，索引无半写损坏。
-- 全程无后台进程；删除 `.multideck/memory/` 后项目记忆完全消失，不影响其他功能。
+- 全程无后台进程；删除 `.multideck/memory/` 后详情消失但项目其余功能不受影响。
+
+## 七、实施说明（2026-12-01 17:25 实现定稿）
+
+已实现，实现相对设计稿的具体化与偏差记录如下：
+
+- **落地文件**：`src/main/services/memoryStore.ts`（存储编排层）、`memoryTool.ts`（write_memory 工具）、`memoryPrompt.ts`（纪律指令）、`src/main/extensions/memorySnapshot.ts`（动态注入扩展）；接线在 `AgentSessionService` 三个会话创建点（new/resume/fork）。
+- **纪律指令改为英文**（用户拍板），且引用精确的注入位置标签：规则在 system prompt 的 `<project_instructions>`，记忆在隐藏消息 `<memory_snapshot>` 内的 `<global_memory>` / `<project_memory_index>`——消除"文件已注入"措辞与实际注入形态的歧义。
+- **写入工具注册通道**：`write_memory` 走 `customTools`（沿用 web_search/image_gen 既有模式）而非扩展注册，效果等价。
+- **rules upsert 的 key 格式**：与详情页 slug 同规则（1-64 位小写字母/数字/连字符），作为 `## <key>` 小节标题写入全局 AGENTS.md——放弃自然语言标题匹配（标题 editdistance 匹配是格式漂移重灾区），小节级精确替换、其余内容逐字节保留。
+- **空记忆墓碑**：记忆从有到无时注入一次 `<memory_snapshot empty="true" />` 纠正消息流中的旧快照；从未注入过或压缩重置后为空时不注入（零成本承诺优先）。
+- **注入状态存放**：lastHash 存服务层会话条目（`ActiveSessionEntry.lastInjectedMemoryHash`）而非扩展闭包，防止资源加载器 reload 重注册工厂导致状态丢失与双重注入；`navigateTree` rewind 改写历史后同步重置。
+- **权限实现**：`write_memory` 登记 kind=write/paths=declared；`decidePermission` 特判——rules 任何模式弹审批（bypass 不豁免、白名单因无 path 参数结构性无法命中、NO_ALWAYS_ALLOW 隐藏"总是允许"按钮），global/project 在 auto/bypass 直通、readonly 拒绝；memory-rules-write 新增理由码同步五个登记点（policy 枚举、shared 类型、CATEGORY_LABELS、NO_ALWAYS_ALLOW、narrator switch）。
+- **已知偏差**：`write_memory` 对 AGENTS.md 索引区的修改**不会**出现在 diff 审阅（file change tracker 依赖工具 args 的 path 参数，write_memory 无此参数）——记忆操作本身作为工具调用在会话 UI 可见，设计稿"符合预期"一句按此修正理解；项目记忆绑定 cwd（即会话工作区根），祖先目录 AGENTS.md 中的索引区不参与注入（边界决策）。
+- **冒烟验证**：`scratch/memory-smoke/` 三组脚本共 87 项断言全过（存储编排、工具编排、权限裁决、真实 pi DefaultResourceLoader 剥离、注入状态机）；tsconfig.node/web 类型检查与 eslint 全清，pnpm run build 通过。运行时端到端验收（真实会话写入-召回-压缩重注）以独立 worker 验收为准。

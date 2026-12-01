@@ -2,6 +2,102 @@
 
 ## 2026-12-01
 
+### 18:02 | Codex
+
+- done: 完成 Agent MCP 接入设计文档：选型 pi 内核内置 createMcpExtension（否决 pi-mcp-adapter 与自研），明确三阶段实施。经三轮独立评审修订，实证关键坑位：dispose() 不发射 session_shutdown 需 createTransport 注册表自建关闭路径；深导入被 exports 拦死需 file URL 绕行（import.meta.resolve 或 require.resolve.paths 探测）；project trust 默认 true 必须 loadConfig 硬编码 false；exposure 内核默认 codemode 需写盘强制显式；bindExtensions bindings(uiContext+mode:print) 是通知桥接正解；mcp.log 只记服务器主动通知不含连接错误
+- decision: MCP 选型内核内置扩展而非 pi-mcp-adapter：后者为 CLI/TUI 串行会话形态设计，SDK 嵌入三假设全不成立；分三阶段（direct/deferred/hidden → codemode → OAuth），exposure 写盘强制显式默认 direct
+- added:
+  - `docs/agent/agent-mcp-integration-design.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- lesson(promoted): pi-coding-agent@1.6.0 嵌入硬事实：session.dispose() 不发射 session_shutdown（仅 reload/AgentSessionRuntime 发射），扩展连接的关闭必须宿主自建；包 exports 仅暴露包根且无 require 条件，createRequire.resolve 与裸深导入均抛 ERR_PACKAGE_PATH_NOT_EXPORTED，file URL 动态导入是唯一绕行且内部裸导入沿 pnpm 真实路径可解析；getAgentDir() 只看 PI_AGENT_DIR/~/.pi/agent 不感知 createAgentSession 的 agentDir；SettingsManager projectTrusted 默认 true
+
+### 17:37 | Codex
+
+- done: 实现数据备份与跨机迁移：backupService 归档/预检/差异/恢复全链路，backup:* IPC 替代 export-cache/import-cache，设置页分组差异预览+按组覆盖开关+恢复前备份+重启引导
+- context: 独立评审定稿方案 docs/design/data-backup-migration-plan.md；离线冒烟 436 文件+冲突+幂等全绿，双实例端到端通过
+- added:
+  - `src/shared/types/backup.ts`
+  - `src/main/services/backupService.ts`
+- modified:
+  - `src/main/ipcHandlers.ts`
+  - `src/main/index.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+- lesson(promoted): 方案文档与代码事实冲突时以代码为准：批注旁路现行 .multideck/annotations/（非 .multichat）、agent 产物现行 userData/.multideck/{image,task-results}；workbench_defaultWorkspacePath 是遗留迁移键会被 ensureDefaultWorkspace 清零，vault 恒为 documents/MultiDeck Vault，备份服务用 peekDefaultWorkspacePath 正好正确
+- lesson(promoted): jszip zip.file(stream) 会立即打开 fd，数百文件导出必然 EMFILE：用惰性 Readable（首次 _read 才 createReadStream）；sha256 流式分片+setImmediate 让出事件循环
+- lesson(promoted): electron browser 级 CDP websocket 不支持 Runtime.evaluate，对话框无法远程打桩；端到端验收可用实例 IPC 种子+离线归档+另一实例 IPC 恢复的迂回链路，junction 替换 vault 实现多实例共享路径隔离
+
+### 17:21 | Codex
+
+- done: 实现 Agent 记忆系统（docs/agent/agent-memory-design.md）：memoryStore 存储编排层、write_memory 工具、memorySnapshot 隐藏消息注入扩展、英文纪律 prompt、AGENTS.md 索引区剥离、权限引擎 write_memory 登记与 rules 必批特判、渲染层工具行展示；87 项冒烟测试全过（scratch/memory-smoke）
+- decision: write_memory 走 customTools 注册（沿用 web_search/image_gen 既有模式）而非扩展注册；readonly 模式下 rules 写入按拒绝处理而非弹审批，与 readonly 拒绝一切变异的语义一致
+- added:
+  - `src/main/services/memoryStore.ts`
+  - `src/main/services/memoryTool.ts`
+  - `src/main/services/memoryPrompt.ts`
+  - `src/main/extensions/memorySnapshot.ts`
+  - `scratch/memory-smoke/`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/AgentResourceLoader.ts`
+  - `src/main/services/permissionPolicy.ts`
+  - `src/main/services/approvalNarrator.ts`
+  - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
+  - `src/shared/types/agentRuntime.ts`
+- lesson(promoted): pi 的 before_agent_start 多 handler 的 message 是累积合并而非覆盖（runner.js emitBeforeAgentStart: messages.push），多个扩展可各自返回 custom message 并存；systemPrompt 字段才是后者覆盖前者
+- lesson(promoted): ApprovalReasonCode 有两份枚举需要同步：permissionPolicy.ts 的 ApprovalReasonCode 与 shared/types/agentRuntime.ts 的 ApprovalNarrationCategory，新增类别漏一处会在 tsconfig.node 检查报 TS2322
+
+### 17:00 | Codex
+
+- done: 删除供应商列表标题旁冗余的 provider.id 小字
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentProviderSettings.tsx`
+
+### 16:55 | Codex
+
+- done: 拆分设置页为模型和供应商/Agent 配置两页：skill 明细数据链路(baseDir/source/enabled)+启停管理+全局规则(AGENTS.md)编辑，移除 .mu 候选目录，可连接供应商列表默认展开
+- context: skill 管理数据补充：pi 内核 Skill 自带 baseDir/sourceInfo；启用状态存 agent_disabled_skills，会话创建时经 skillsOverride 过滤；全局规则即 agentDir/AGENTS.md（pi 内核 loadProjectContextFiles 注入）
+- added:
+  - `src/renderer/src/components/workbench/agent/AgentGlobalRulesSettings.tsx`
+- modified:
+  - `src/main/services/AgentResourceLoader.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentSkillsSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentSettingsDialog.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentProviderSettings.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+- lesson: pi 内核固定扫描 ~/.agents/skills 与 ~/.pi/agent/skills（默认 agentDir 时），候选目录 checkbox 里的这两项只是语义冗余的显式入口；agentDir 自定义后 ~/.pi 项才是真正有效的 opt-in
+
+### 16:51 | Codex
+
+- done: 更正品牌更名文档补遗中的版本表述：1.3.6 尚未发布，快捷方式清理修复直接归属 1.3.6 安装包而非 1.3.7
+- modified:
+  - `docs/design/rebrand-multideck-implementation.md`
+
+### 16:46 | Codex
+
+- done: 定位并修复品牌更名升级后任务栏图标空白+跳转列表显示旧名 MultiChat 的问题：根因为用户级开始菜单残留的 MultiChat.lnk 内嵌 AUMID com.multichat.app 与冻结 appId 一致但指向已删除的 MultiChat.exe，Windows 任务栏按 AUMID 反向匹配优先命中该失效快捷方式；installer.nsh 新增 MbRemoveLegacyShortcuts 于 customInstall 中按字面路径清理用户级+共享两级开始菜单/桌面残留；清理本机残留 lnk 与空目录 D:\Program Files\MultiChat
+- added:
+  - `scratch/cleanup-legacy-multichat-shortcut.ps1`
+- modified:
+  - `build/installer.nsh`
+  - `docs/design/rebrand-multideck-implementation.md`
+- lesson(promoted): Windows 任务栏跳转列表的显示名与图标按 AppUserModelID 反向匹配快捷方式：lnk 内嵌 System.AppUserModel.ID 与运行程序一致即被采用，即使 lnk 目标已删除（此时图标空白、名称取 lnk 文件名）；用户级开始菜单先于共享级命中。品牌更名/重装排查时 lnk 可用二进制扫描 UTF-16 'com.<appId>' 验证 AUMID 嵌入。electron-builder 卸载旧版按注册表 ShortcutName 删快捷方式且随卸载器 SHELL_CONTEXT 走单一视图，跨用户级/共享级场景必有死角，更名类升级安装侧必须按字面路径双视图补删。
+
+### 16:24 | Codex
+
+- done: 核实 pi system prompt 组装顺序与 KV 缓存语义：sections 按 preamble/tools/rules/docs/addendum/project_context/skills 顺序拼接，project_context（AGENTS.md）确实位于尾部；pi 支持 sections 中途补丁更新但 systemPromptTrim 的 forceSystemPrompt 会将其压平为整串
+- context: 用户确认 AGENTS.md 在 system prompt 尾部的设计假设
+- modified:
+  - `docs/agent/agent-memory-design.md`
+- lesson(promoted): pi system prompt 是结构化 sections（preamble→tools→rules→docs→addendum→project_context→skills 顺序拼接），内核支持 diffSystemPromptSections 中途补丁更新；但任何 forceSystemPrompt 返回会把 sections 压平为单一 content 文本，结构化能力随之丧失
+
 ### 16:03 | Codex
 
 - done: 按功能模块分 3 个提交收尾当日改动：版本引导弹窗、xlsx fx 栏公式格只读提示、Agent 记忆系统设计文档
