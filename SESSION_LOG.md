@@ -2,6 +2,150 @@
 
 ## 2026-12-02
 
+### 11:08 | Antigravity
+
+- done: 缩小浏览器起始页常用访问、添加按钮与书签图标尺寸并同步调整悬浮角标位置
+- modified:
+  - `src/renderer/src/components/free/web/bookmarks/BrowserStartPage.tsx`
+
+### 11:03 | Codex
+
+- done: 文档工作台外链内开：Markdown、Word、笔记属性与旁注外链优先复用浏览器槽位或旁开空槽，双槽已满且无浏览器面板时才回退系统浏览器；运行时探针验证三种槽位路径并恢复原状态。
+- context: 保留工作区既有未提交改动；未切分支、未提交；使用现有 CDP 9223 实例做 store 级行为探针。
+- decision: 外链路由收敛到 workbenchStore.openExternalInBrowserSlot；legacy 文档工作台实例启用，自由工作台文件 pane 复用同一 store 形状但返回 false，避免误劫持。
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/linkInteractions.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
+  - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
+  - `src/renderer/src/components/workbench/markdown/consumers/MarginNotes.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+- lesson: Workbench store 被自由文件 pane 复用，新增侧边栏行为必须用 paneKind=legacy 门控；开发态实测可临时改写隐藏 store 并恢复持久化键，但 window.api 是冻结对象，不能靠替换写接口阻断落盘。
+
+### 10:56 | codex
+
+- done: 思维导图生成来源支持浏览器面板已打开网页：来源菜单按标题/URL/模型名/文档路径搜索，网页经 webclip.capture 抓取为 TXT 并作为 .txt 附件交给后台 AI；复用 SearchInput、CustomDropdown 与既有网页抓取链路。
+- context: 用户要求来源覆盖浏览器面板网页，并在来源菜单顶部提供关键词搜索；沿用现有网页抓取而非新增抓取实现。
+- decision: 网页材料新增 kind=webpage，生成时上传 .txt；不把网页 URL 写入导图 frontmatter，避免现有会话来源判定误走 AI 链路。
+- modified:
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/renderer/src/components/free/FreeMindmapPaneContent.tsx`
+  - `src/shared/types/notes.ts`
+  - `src/shared/types/webclip.ts`
+  - `src/shared/utils/mindmap.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/main/services/MindmapService.ts`
+  - `src/main/services/AutomationService.ts`
+- lesson: CustomDropdown 菜单首帧为 invisible，自动聚焦搜索框需在下一拍执行；CDP 验收用 dev:instance + MULTIDECK_DEBUG_PORT 隔离，避免干扰现有窗口。
+- unresolved: 实际后台 AI 生成未端到端完成：当前 ChatGPT 网页未登录；已验证网页材料 IPC 接受、来源抓取与 TXT 落盘，生成任务随后取消。
+
+### 10:49 | Antigravity
+
+- done: 优化浏览器起始页常用访问与书签图标背景及内边距，并修复添加常用访问弹窗输入框缺少 w-full 的问题
+- modified:
+  - `src/renderer/src/components/free/web/bookmarks/BrowserStartPage.tsx`
+  - `src/renderer/src/components/free/web/bookmarks/BrowserBookmarkDialogs.tsx`
+
+### 10:41 | Codex
+
+- done: 将浏览器书签导入、来源替换与 favicon 多级回退经验沉淀到长期知识库，并补充索引路由。
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+
+### 10:40 | Codex
+
+- done: 完成浏览器面板书签与常用访问功能：独立持久化、Chrome/Edge/HTML 导入、首页圆形 favicon 展示、文件夹折叠、常用访问固定、地址栏收藏、图标右键菜单，以及 favicon 多级回退；最终 tsc/lint/build 与隔离实例 CDP 交互验收通过。
+- context: MULTIDECK_INSTANCE=bookmarktest、CDP 9555；导入真实 Chrome/Edge 数据；保留工作区原有未提交改动，不提交不切分支。
+- decision: 书签独立保存到 userData/browser/bookmarks.json；同一浏览器 Profile 重复导入按来源整体替换；首页使用深色圆形图标与单行名称，常用访问行居中且不设标题，导入入口收口到书签面板；已加载 favicon 后隐藏首字占位。
+- added:
+  - `src/main/services/BrowserBookmarkService.ts`
+  - `src/renderer/src/components/free/web/bookmarks/BrowserBookmarkControl.tsx`
+  - `src/renderer/src/components/free/web/bookmarks/BrowserBookmarkDialogs.tsx`
+  - `src/renderer/src/components/free/web/bookmarks/BrowserBookmarkPanel.tsx`
+  - `src/renderer/src/components/free/web/bookmarks/BrowserStartPage.tsx`
+  - `src/renderer/src/components/free/web/bookmarks/FaviconImage.tsx`
+  - `src/renderer/src/components/free/web/bookmarks/bookmarkUtils.ts`
+  - `src/renderer/src/store/browserBookmarksStore.ts`
+  - `src/shared/types/browserBookmarks.ts`
+- modified:
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
+- lesson(promoted): Chromium Bookmarks 与 Netscape HTML 导入要兼容 p 包裹、大写 HREF 和嵌套 DL；第三方 favicon 加载需逐源超时回退，图片 onLoad 后立即隐藏首字占位，否则透明图标会与占位字重叠。
+
+### 10:17 | Codex
+
+- done: 删除 README 三种预设对比表中的布局一行
+- modified:
+  - `README.md`
+
+### 10:16 | Codex
+
+- done: 把 README 三种预设改为三张截图横向并排的对比表
+- context: 用户要求以图片为主体进行对比，而不是以文字列为主搭建表格
+- decision: 使用按预览、布局、面板组成、适合四行组织的三列对比表，三张截图位于同一行
+- modified:
+  - `README.md`
+
+### 10:14 | Codex
+
+- done: 将 README 自由组合章节改成三种内置预设对比表，并移除封面图下方说明
+- context: 三种预设与代码内置种子保持一致：调研工作台、Agent 工作站、多 AI 并排
+- decision: 表格按预设模式、布局、面板组成、适合的工作流四列展开；每行预览图可打开原图，三张截图分别对应一条预设
+- modified:
+  - `README.md`
+
+### 10:11 | Codex
+
+- done: 统一 README 自由组合截图的 alt 文案，明确截图对应本地 Agent、文件编辑与内置浏览器
+- modified:
+  - `README.md`
+
+### 10:11 | Codex
+
+- done: 重排 README 自由组合章节的三张截图：封面图标注四窗格组合，Agent、文件与浏览器同屏及多 AI 并排各自跟随对应功能说明
+- context: 用户反馈截图与功能说明的对应关系不清晰
+- decision: 使用独立四级标题绑定截图与功能说明，并用图注明确截图中的面板组成，避免截图挂在多类面板列表后指代不明
+- modified:
+  - `README.md`
+
+### 10:09 | Codex
+
+- done: 浏览器面板标签休眠策略调整：温备 1 扩到 2（A→B→C 来回切不重载）；audio 播放中豁免驱逐（播放结束下一轮复核自动回收）；webActivateTab 激活后补 enforceWebviewCapacity 封堵逐标签激活绕过硬上限漏洞；tsconfig.web 类型检查、eslint、build 全通过
+- decision: 温备扩到 2 个而非延长 1.2s 防抖：两格 LRU 下延长计时器只堆内存峰值不换体验；EVICT_DELAY_MS 维持 1200 作为纯防抖语义；memory pressure governor 仍是唯一内存裁决权威
+- modified:
+  - `src/renderer/src/components/free/web/useWebTabLRU.ts`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+- unresolved: Governor 强休路径（内存压力）对音频标签无豁免——强休语义下刻意保留；WebRTC/PiP 场景无法可靠检测，明确不做
+
+### 10:07 | Codex
+
+- done: 修正 README 图片布局：将用户提供的第一张截图替换为 README 顶部产品封面，自由组合章节保留其余两张
+- context: 用户澄清封面图指 README 第一张展示图，而非自由组合章节内的首图
+- decision: 复用 docs/readme/landing-cover.png 路径承载新封面，移除重复的 free-compose-cover.png 与章节内重复展示
+- modified:
+  - `README.md`
+  - `docs/readme/landing-cover.png`
+- removed:
+  - `docs/readme/free-compose-cover.png`
+
+### 09:58 | Codex
+
+- done: 在 README 的自由组合章节加入三张界面截图，并将第一张作为章节封面
+- context: 沿用 docs/readme 图片目录和居中大图排版；用户提供三张 2560×1400 PNG 截图
+- decision: 按内容语义分布：章节封面放总览图，六类核心面板后放 Agent 协同图，联动闭环后放多 AI 并排图
+- added:
+  - `docs/readme/free-compose-cover.png`
+  - `docs/readme/free-compose-multi-ai.png`
+  - `docs/readme/free-compose-agent.png`
+- modified:
+  - `README.md`
+
 ### 09:51 | Codex
 
 - done: 提交当前改动：按 Agent/MCP、自由布局、文档与记忆三个批次整理提交，过程文件不纳入版本库

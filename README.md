@@ -33,7 +33,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/readme/landing-cover.png" alt="MultiDeck 产品封面" width="100%" />
+  <img src="docs/readme/landing-cover.png" alt="MultiDeck 产品封面：自由组合工作台中的网页研究、思维导图、文档编辑与 ChatGPT 同屏协作" width="100%" />
 </p>
 
 > MultiDeck 是面向深度 AI 工作流的桌面工作台（前身为 MultiChat Desk）。它不再只是把多个聊天框摆在一起，而是围绕**本地文件资产与 Agent 执行力**，将网页 AI、本地 Agent、文档工作台与内置浏览器整合为可自由切分的面板空间，配合全局快捷窗口，打通从阅读、伴读、思考到文档产出的完整链路。
@@ -64,10 +64,19 @@
 - **思维导图面板**：直接在画布一侧查看与编辑工作区导图或大纲，方便边阅读对话或资料边梳理结构。
 - **终端面板**：内嵌本地桌面终端，配合本地 Agent 与文件面板完成编码、构建与命令执行联调。
 
-### 面板间的联动闭环
+### 三种内置预设
 
-- **跨面板划词伴读**：在网页面板或网页 AI 面板中选中任意文字，右键即可直接向指定 AI / Agent 面板**注入提问**，或一键**标注**、**摘录为文档**落盘到文件工作区。
-- **多 AI 并排对比（≥ 2 个网页 AI 时出现）**：当布局中包含 2 个及以上网页 AI 面板时，底部自动出现统一发送栏（不涉及多 AI 对比时不占位），支持多平台同时提问、横向对比回答，并进入总结页选用预设模板整理综合结论（长文本自动转为 Markdown 附件填入，手动确认后发送）。
+内置三条预设覆盖调研、执行与横向对比三种典型工作流；切换后仍可继续拖动分栏、替换面板或另存为自定义布局。
+
+| | **调研工作台** | **Agent 工作站** | **多 AI 并排** |
+| :--- | :---: | :---: | :---: |
+| **预览** | <a href="docs/readme/landing-cover.png"><img src="docs/readme/landing-cover.png" alt="调研工作台预设：网页、思维导图、文件与网页 AI 四宫格" width="250" /></a> | <a href="docs/readme/free-compose-agent.png"><img src="docs/readme/free-compose-agent.png" alt="Agent 工作站预设：本地 Agent、文件与内置浏览器" width="250" /></a> | <a href="docs/readme/free-compose-multi-ai.png"><img src="docs/readme/free-compose-multi-ai.png" alt="多 AI 并排预设：ChatGPT、Gemini 与 Grok 三栏" width="250" /></a> |
+| **面板组成** | 网页 + 思维导图 + 文件 + 网页 AI | 本地 Agent + 文件 + 内置浏览器 | 3 个网页 AI + 底部统一发送栏 |
+| **适合** | 边查资料边梳理结构、摘录成文，再让 AI 解读 | Agent 直接读写工作区，边查边写、随时执行任务 | 同一问题群发多个模型，横向比较后汇总结论 |
+
+### 跨面板划词伴读
+
+在网页面板或网页 AI 面板中选中任意文字，右键即可直接向指定 AI / Agent 面板**注入提问**，或一键**标注**、**摘录为文档**落盘到文件工作区。
 
 <a id="workbench"></a>
 ## 📂 文档工作台：围绕产物专注创作

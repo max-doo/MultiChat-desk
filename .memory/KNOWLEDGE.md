@@ -40,6 +40,8 @@ Long-term reusable lessons, durable decisions, and recurring project gotchas. Do
 
 - **webview 运行时采集态（favicon/title 等）的清理不能绑在 effect cleanup**：LRU 卸载、休眠换人、StrictMode 重放都会触发 cleanup，但都不是语义上的导航——cleanup 里清空共享状态（如页级 favicons map）会导致标签重挂载后永久退回兜底占位图标。清理时机的正确锚点是 webview 的 `did-navigate` 事件（语义导航才作废旧图标）；effect cleanup 只负责 removeEventListener，不做状态清理。
 
+- **浏览器书签导入与 favicon 展示要把结构兼容和加载回退分开处理**：Chromium `Bookmarks` 按 `bookmark_bar` / `other` / `synced` 根解析；Netscape HTML 在 linkedom 下常出现 `<p>` 包裹、大写 `HREF` 与嵌套 `<DL>`，应遍历实际 `dt/h3/dl` 结构，不能依赖固定兄弟节点。同一来源按规范化文件路径哈希后整体替换，避免重复导入。手动收藏优先保存 webview 当前 favicon；导入书签没有 Chromium 图标库时按“已保存 favicon → 站点 favicon.ico → 第三方图标服务 → 首字块”逐级回退，每个网络来源必须设置超时，否则挂起请求会阻断后续回退。透明 favicon 加载成功后必须立即隐藏首字占位，否则占位字会从图标下方透出；验收以 `img.complete && naturalWidth > 0` 且占位文本为空为准。
+
 - **提取正文前要清理 DOM 伴生噪点**：ChatGPT `h4.sr-only` 的“你说 / ChatGPT 说”、Gemini 的“Gemini 说”、`aria-hidden`、actionBar、`button`、`.mc-*` 都会污染 Markdown。`elementToMarkdown` 前先 `cloneNode(true)` 删除这些节点，再转换；不要只靠 XML 标签隔离。
 
 - **图片下载优先语义 hook，不绑 CSS Modules 哈希类**：`aria-label`、`data-testid`、`data-icon-button`、`data-image-resource-id`、语义标签优先；中文 UI 补中文 label，同时加英文兜底。ChatGPT 预览下载按钮 aria-label 已从“保存”改为“下载”，语义标签可用 `download-generated-image-button`；豆包从 hover 浮层改为点 `[data-testid=mdbox_image]` 再点 `[data-testid=edit_image_download_button]`；文心用 `i.cos-icon-download`；Grok 生图旁按钮可直接下载；千问 `popMenuItem` 默认 invisible，必须 hover，下载项无 aria-label，只能靠 `popMenuItem:has(svg[class*="downloadIcon"])` 或 `:nth-of-type(2)`；元宝 aria-label 是小写 `download`，预览组件为 `hyc-photo-view-chrome-v2`。
