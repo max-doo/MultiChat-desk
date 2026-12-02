@@ -66,12 +66,19 @@ const AGENT_LAUNCHERS: Array<{ id: string; label: string; candidates: string[] }
   { id: 'antigravity', label: 'Antigravity', candidates: ['agy', 'antigravity'] }
 ]
 
-const SHELL_OPTIONS: Array<{ id: TerminalShellId; label: string }> = [
-  { id: 'powershell', label: 'PowerShell' },
-  { id: 'pwsh', label: 'PowerShell 7' },
-  { id: 'cmd', label: 'CMD' },
-  { id: 'bash', label: 'Bash' }
-]
+// shell 菜单按平台给出：Windows 是 PowerShell 家族，POSIX 是 zsh/bash/sh。
+const IS_WINDOWS = window.api.platform === 'win32'
+const SHELL_OPTIONS: Array<{ id: TerminalShellId; label: string }> = IS_WINDOWS
+  ? [
+      { id: 'powershell', label: 'PowerShell' },
+      { id: 'pwsh', label: 'PowerShell 7' },
+      { id: 'cmd', label: 'CMD' }
+    ]
+  : [
+      { id: 'zsh', label: 'zsh' },
+      { id: 'bash', label: 'Bash' },
+      { id: 'sh', label: 'sh' }
+    ]
 
 const TERMINAL_THEME = {
   background: '#101418',
@@ -106,7 +113,15 @@ export interface TerminalTabController {
 
 function shellLabel(shell: TerminalShellId | null | undefined): string {
   const hit = SHELL_OPTIONS.find((option) => option.id === shell)
-  return hit ? hit.label : 'PowerShell'
+  if (hit) return hit.label
+  // 兼容 windows 专属 id 在 POSIX 侧的持久化残留（或反向），按名直译
+  if (shell === 'powershell') return 'PowerShell'
+  if (shell === 'pwsh') return 'PowerShell 7'
+  if (shell === 'cmd') return 'CMD'
+  if (shell === 'zsh') return 'zsh'
+  if (shell === 'sh') return 'sh'
+  if (shell === 'bash') return 'Bash'
+  return 'Shell'
 }
 
 function cwdFolderName(cwd: string | null): string | null {
@@ -130,7 +145,7 @@ function tabDisplayLabel(tab: FreeTerminalTab): string {
  */
 function isConsoleDefaultTitle(title: string): boolean {
   if (/\.exe$/i.test(title) && (title.includes('\\') || title.includes('/'))) return true
-  return /^(powershell|pwsh|cmd|bash|sh)\.exe$/i.test(title)
+  return /^(powershell|pwsh|cmd|bash|zsh|sh)\.exe$/i.test(title)
 }
 
 /** 显式 label（Agent 启动写入）> OSC 运行时标题 > 目录名 > shell 类型 */

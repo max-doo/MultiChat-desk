@@ -1,9 +1,9 @@
 import { randomUUID } from 'crypto'
 import { existsSync, statSync } from 'fs'
-import { homedir } from 'os'
+import { homedir, userInfo } from 'os'
 import { join } from 'path'
 import { execFile, execFileSync } from 'child_process'
-import { webContents } from 'electron'
+import { app, webContents } from 'electron'
 import type { IPty } from 'node-pty'
 import type {
   TerminalCreateOptions,
@@ -94,6 +94,34 @@ interface ShellLaunch {
   shell: TerminalShellId | null
 }
 
+/**
+ * POSIX 登录 shell 探测：GUI 启动的 mac 应用通常没有 SHELL 环境变量，
+ * 优先用 os.userInfo() 读 passwd 数据库（macOS 默认 zsh），逐级回退。
+ */
+function posixLoginShell(): string {
+  try {
+    const shell = userInfo().shell
+    if (shell && existsSync(shell)) return shell
+  } catch {
+    // userInfo 在异常环境可能抛错，继续走回退链
+  }
+  if (process.env.SHELL && existsSync(process.env.SHELL)) return process.env.SHELL
+  const candidates = process.platform === 'darwin'
+    ? ['/bin/zsh', '/bin/bash', '/bin/sh']
+    : ['/bin/bash', '/bin/sh']
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate
+  }
+  return '/bin/sh'
+}
+
+function posixShellId(executable: string): TerminalShellId {
+  const base = executable.split('/').pop() ?? ''
+  if (base.startsWith('zsh')) return 'zsh'
+  if (base.startsWith('sh')) return 'sh'
+  return 'bash'
+}
+
 export class TerminalService {
   private sessions = new Map<string, TerminalSession>()
   /** 已挂接 destroyed 回收监听的 webContents id，避免每个会话重复注册 */
@@ -128,11 +156,20 @@ export class TerminalService {
       return { executable: windowsPowerShellPath(), args: options.args ?? ['-NoLogo'], shell: 'powershell' }
     }
 
-    // POSIX：bash 优先，缺省 sh
-    if (requested === 'bash' || !requested) {
-      return { executable: '/bin/bash', args: options.args ?? [], shell: 'bash' }
+    // POSIX：显式请求按名解析；缺省用用户登录 shell（mac 默认 zsh）。
+    // 统一以 -l 启动登录 shell，确保 .zprofile/.bash_profile 中的 PATH
+    // （homebrew、nvm 等）在 GUI 启动的应用里也能拿到。
+    if (requested === 'zsh') {
+      return { executable: '/bin/zsh', args: options.args ?? ['-l'], shell: 'zsh' }
     }
-    return { executable: '/bin/sh', args: options.args ?? [], shell: 'bash' }
+    if (requested === 'bash') {
+      return { executable: '/bin/bash', args: options.args ?? ['-l'], shell: 'bash' }
+    }
+    if (requested === 'sh') {
+      return { executable: '/bin/sh', args: options.args ?? ['-l'], shell: 'sh' }
+    }
+    const loginShell = posixLoginShell()
+    return { executable: loginShell, args: options.args ?? ['-l'], shell: posixShellId(loginShell) }
   }
 
   private resolveCwd(cwd: unknown): string {
@@ -180,6 +217,16 @@ export class TerminalService {
     }
     if (!base.COLORTERM) {
       base.COLORTERM = 'truecolor'
+    }
+    // GUI 启动的 mac/Linux 应用不带 locale 环境变量：bash 3.2 等老 shell 的
+    // readline 在非 UTF-8 locale 下会把多字节输入的高位字节剥掉（中文变 ASCII
+    // 乱码）。缺省时按系统 locale 合成 UTF-8 默认值；显式注入优先。
+    if (process.platform !== 'win32' && !base.LANG && !base.LC_ALL && !base.LC_CTYPE) {
+      const raw = app.getLocale() // 形如 zh-CN / en-US / en
+      const parts = raw.split('-')
+      const region = parts.length > 1 ? parts[parts.length - 1] : ''
+      const locale = region.length === 2 ? `${parts[0]}_${region.toUpperCase()}` : 'en_US'
+      base.LANG = `${locale}.UTF-8`
     }
     if (!extraEnv) return base
     if (process.platform === 'win32') {

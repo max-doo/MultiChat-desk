@@ -6,7 +6,7 @@
  * `terminal:data` / `terminal:exit` 推送。当前暂未接入 UI，能力面先行。
  */
 
-export type TerminalShellId = 'powershell' | 'pwsh' | 'cmd' | 'bash'
+export type TerminalShellId = 'powershell' | 'pwsh' | 'cmd' | 'bash' | 'zsh' | 'sh'
 
 export interface TerminalCreateOptions {
   /** 预设 shell；与 executable 二选一，executable 优先 */
