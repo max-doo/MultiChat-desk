@@ -7,6 +7,9 @@ import { NOTE_CLICK_PREFIX, NOTE_DISMISS_PREFIX } from '../types/notes'
 
 const IS_DEV = process.env.NODE_ENV !== 'production'
 
+type ResearchModeConfig = NonNullable<ModelSelector['researchMode']>
+type ImageGenerationConfig = NonNullable<ModelSelector['imageGeneration']>
+
 export interface FileUploadData {
   filePath: string
   fileName: string
@@ -1728,7 +1731,7 @@ export function generateAppendMindmapQuestionScript(question: string, expectedUr
   })();`
 }
 
-export function generateEnableDeepResearchScript(config: any): string {
+export function generateEnableDeepResearchScript(config: ResearchModeConfig): string {
   const helpers = buildDeepResearchHelperFunctions()
   const steps = buildDeepResearchStepsScript(config.steps || [])
 
@@ -1759,7 +1762,7 @@ export function generateEnableDeepResearchScript(config: any): string {
   `
 }
 
-export function generateDisableDeepResearchScript(config: any): string {
+export function generateDisableDeepResearchScript(config: ResearchModeConfig): string {
   const helpers = buildDeepResearchHelperFunctions()
 
   return `
@@ -1820,7 +1823,7 @@ export function generateDisableDeepResearchScript(config: any): string {
   `
 }
 
-export function generateEnableImageGenerationScript(config: any): string {
+export function generateEnableImageGenerationScript(config: ImageGenerationConfig): string {
   const helpers = buildDeepResearchHelperFunctions()
   const steps = buildDeepResearchStepsScript(config.steps || [])
 
@@ -1840,7 +1843,7 @@ export function generateEnableImageGenerationScript(config: any): string {
   `
 }
 
-export function generateDisableImageGenerationScript(config: any): string {
+export function generateDisableImageGenerationScript(config: ImageGenerationConfig): string {
   const helpers = buildDeepResearchHelperFunctions()
 
   return `

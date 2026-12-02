@@ -129,7 +129,7 @@ function parseSummaryPromptMarkdown(fileName: string, raw: string): SummaryPromp
         if (yamlMatch) {
             body = body.slice(yamlMatch[0].length).trimStart()
             const lines = yamlMatch[1].split(/\r?\n/)
-            const metaObj: Record<string, any> = {}
+            const metaObj: Record<string, string | boolean | number> = {}
             for (const line of lines) {
                 const colonIndex = line.indexOf(':')
                 if (colonIndex > 0) {

@@ -11,7 +11,7 @@
 import TurndownService from 'turndown'
 
 interface WebviewAPI {
-  executeJavaScript: (script: string) => Promise<any>
+  executeJavaScript: (script: string) => Promise<unknown>
   getWebContentsId: () => number
 }
 

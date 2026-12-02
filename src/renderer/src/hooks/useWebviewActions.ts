@@ -372,12 +372,13 @@ export function useWebviewActions({
         return { success: false, error: 'Webview 未就绪' }
       }
 
-      if (!selectors.researchMode?.button && !selectors.researchMode?.steps) {
+      const researchMode = selectors.researchMode
+      if (!researchMode || (!researchMode.button && !researchMode.steps)) {
         return { success: false, error: '此模型不支持 Deep Research' }
       }
 
       try {
-        const code = generateEnableDeepResearchScript(selectors.researchMode)
+        const code = generateEnableDeepResearchScript(researchMode)
         const result = await webview.executeJavaScript(code)
         return { success: result.success, error: result.error }
       } catch (error) {
@@ -391,12 +392,13 @@ export function useWebviewActions({
         return { success: false, error: 'Webview 未就绪' }
       }
 
-      if (!selectors.researchMode?.cancelSteps) {
+      const researchMode = selectors.researchMode
+      if (!researchMode || !researchMode.cancelSteps) {
         return { success: false, error: '此模型不支持取消 Deep Research' }
       }
 
       try {
-        const code = generateDisableDeepResearchScript(selectors.researchMode)
+        const code = generateDisableDeepResearchScript(researchMode)
         const result = await webview.executeJavaScript(code)
         return { success: result.success, error: result.error }
       } catch (error) {
@@ -410,12 +412,13 @@ export function useWebviewActions({
         return { success: false, error: 'Webview 未就绪' }
       }
 
-      if (!selectors.imageGeneration?.steps) {
+      const imageGeneration = selectors.imageGeneration
+      if (!imageGeneration || !imageGeneration.steps) {
         return { success: false, error: '此模型不支持 AI 生图' }
       }
 
       try {
-        const code = generateEnableImageGenerationScript(selectors.imageGeneration)
+        const code = generateEnableImageGenerationScript(imageGeneration)
         const result = await webview.executeJavaScript(code)
         return { success: result.success, error: result.error }
       } catch (error) {
@@ -429,12 +432,13 @@ export function useWebviewActions({
         return { success: false, error: 'Webview 未就绪' }
       }
 
-      if (!selectors.imageGeneration?.cancelSteps) {
+      const imageGeneration = selectors.imageGeneration
+      if (!imageGeneration || !imageGeneration.cancelSteps) {
         return { success: false, error: '此模型不支持取消 AI 生图' }
       }
 
       try {
-        const code = generateDisableImageGenerationScript(selectors.imageGeneration)
+        const code = generateDisableImageGenerationScript(imageGeneration)
         const result = await webview.executeJavaScript(code)
         return { success: result.success, error: result.error }
       } catch (error) {

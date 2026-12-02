@@ -31,8 +31,12 @@ interface ReferenceLink {
   title: string
 }
 
+interface CopyToastResult {
+  success?: boolean
+}
+
 interface WebviewAPI {
-  executeJavaScript: (script: string) => Promise<any>
+  executeJavaScript: (script: string) => Promise<unknown>
   getWebContentsId: () => number
 }
 
@@ -246,7 +250,7 @@ async function findAndClickCopyButton(
 
 async function waitForCopyToast(webview: WebviewAPI): Promise<boolean> {
   try {
-    const result = await webview.executeJavaScript(WAIT_FOR_COPY_TOAST_SCRIPT)
+    const result = await webview.executeJavaScript(WAIT_FOR_COPY_TOAST_SCRIPT) as CopyToastResult
     console.log('[GeminiCanvasExtractor] 等待复制结果:', result)
     return result?.success === true
   } catch (error) {

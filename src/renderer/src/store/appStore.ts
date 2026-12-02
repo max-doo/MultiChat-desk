@@ -83,6 +83,8 @@ export interface ApiConfig {
   taskSplitPlatform?: string
 }
 
+type StoredApiConfig = Partial<ApiConfig> & Record<string, unknown>
+
 /** 从主界面导航到总结页时携带的一次性初始化数据 */
 export interface SummarySessionInit {
   modelResponses: Record<string, string>
@@ -906,7 +908,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (window.api?.storeSet) window.api.storeSet('taskAssignmentSlots', newSlots)
     return { taskAssignmentSlots: newSlots }
   }),
-  setTaskAssignmentSlots: (slots) => set((state) => {
+  setTaskAssignmentSlots: (slots) => set(() => {
     if (window.api?.storeSet) window.api.storeSet('taskAssignmentSlots', slots)
     return { taskAssignmentSlots: slots }
   }),
@@ -1127,7 +1129,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setApiConfig: (config) => {
     set({ apiConfig: config })
     if (window.api?.storeSet) {
-      const { summaryPrompts: _summaryPrompts, ...persisted } = (config || {}) as any
+      const { summaryPrompts: _summaryPrompts, ...persisted } = config ?? {}
       window.api.storeSet('apiConfig', persisted)
     }
   },
@@ -2549,21 +2551,21 @@ export async function initializeStore(): Promise<void> {
       useAppStore.setState({ debateSlots: storedDebateSlots as [string, string] })
     }
 
-    const storedApiConfig = await window.api.storeGet('apiConfig') as any
+    const storedApiConfig = await window.api.storeGet('apiConfig') as StoredApiConfig | undefined
     const seedSummaryPrompts = (storedApiConfig?.summaryPrompts && Array.isArray(storedApiConfig.summaryPrompts) && storedApiConfig.summaryPrompts.length > 0)
       ? storedApiConfig.summaryPrompts
       : defaultSummaryPrompts
     if (storedApiConfig) {
       // API 供应商/模型模式已移除：剥掉旧字段，只保留模板相关配置。
-      const { providers: _p, activeProviderId: _a, lastSelectedAgentId: _l, apiKey: _k, baseUrl: _b, ...rest } = storedApiConfig as Record<string, unknown>
+      const { providers: _p, activeProviderId: _a, lastSelectedAgentId: _l, apiKey: _k, baseUrl: _b, ...rest } = storedApiConfig
       const migratedConfig: ApiConfig = {
         ...rest,
         summaryPrompts: defaultSummaryPrompts,
-        systemPrompt: (rest.systemPrompt as string | undefined) ?? (storedApiConfig.systemPrompt as string | undefined)
+        systemPrompt: (rest.systemPrompt as string | undefined) ?? storedApiConfig.systemPrompt
       }
       useAppStore.setState({ apiConfig: migratedConfig })
       if (window.api?.storeSet) {
-        const { summaryPrompts: _summaryPrompts, ...persisted } = migratedConfig as any
+        const { summaryPrompts: _summaryPrompts, ...persisted } = migratedConfig
         window.api.storeSet('apiConfig', persisted)
       }
     }
