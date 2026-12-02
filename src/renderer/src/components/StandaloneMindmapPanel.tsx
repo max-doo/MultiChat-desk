@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ConversationMindmap } from '../../../shared/types/notes'
 import { MindmapEditor } from './ConversationMindmapPanel'
+import MindmapActionsMenu from './MindmapActionsMenu'
+import type { LocalMindmapPanelRef } from './LocalMindmapPanel'
+import { downloadMindmapMarkdown, exportMindmapFreemind } from '../utils/mindmapExport'
 
 export default function StandaloneMindmapPanel({ onOpenMubu }: { onOpenMubu: () => void }): JSX.Element {
   const [map, setMap] = useState<ConversationMindmap | null>(null)
   const [error, setError] = useState('')
+  const panelRef = useRef<LocalMindmapPanelRef | null>(null)
   // 独立导图在全局库（= 默认知识库 mindmaps/）：取第一张无来源导图；
   // 一张都没有时首次打开创建空白图。不再依附 local-mindmap-legacy 伪会话记录。
   const reload = useCallback(async () => {
@@ -45,6 +49,15 @@ export default function StandaloneMindmapPanel({ onOpenMubu }: { onOpenMubu: () 
   }, [reload])
   if (!map) return <div className="p-4 text-sm text-text-secondary">{error || '正在载入本地导图…'}</div>
   return <MindmapEditor key={map.id} conversationId="" map={map} onReload={() => void reload()}
-    controls={<button className="px-2 py-1 text-sm text-text-secondary hover:text-primary" onClick={onOpenMubu}>打开幕布</button>}
+    panelRef={panelRef}
+    controls={<>
+      <MindmapActionsMenu
+        onExportMarkdown={() => downloadMindmapMarkdown(panelRef.current?.getMarkdown() || map.markdown, map.title)}
+        onExportPng={() => panelRef.current?.exportPng()}
+        onExportSvg={() => panelRef.current?.exportSvg()}
+        onExportFreemind={() => exportMindmapFreemind(panelRef.current?.getMarkdown() || map.markdown, map.title)}
+      />
+      <button className="px-2 py-1 text-sm text-text-secondary hover:text-primary" onClick={onOpenMubu}>打开幕布</button>
+    </>}
     notice={error && <span className="text-sm text-red-600">{error}</span>} />
 }

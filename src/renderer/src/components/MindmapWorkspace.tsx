@@ -10,9 +10,11 @@ import { useAppStore } from '../store/appStore'
 import { consumeMindmapSelection, subscribeMindmapSelection, type PendingMindmapSelection } from '../utils/mindmapSelection'
 import { noteConversationKey } from '../../../shared/utils/noteIdentity'
 import MindmapComposer from './MindmapComposer'
+import MindmapActionsMenu from './MindmapActionsMenu'
 import { DOCUMENT_MATERIAL_EXTENSIONS, resolveVaultDocumentMaterial } from '../utils/mindmapDocumentMaterial'
 import MindmapSourceChip from './MindmapSourceChip'
 import CustomDropdown from './CustomDropdown'
+import { downloadMindmapMarkdown, exportMindmapFreemind } from '../utils/mindmapExport'
 import type { WorkbenchFileNode } from '../../../shared/types/workbench'
 import { SearchInput } from './ui/FormControls'
 
@@ -1018,6 +1020,32 @@ export default function MindmapWorkspace({
     </>
   ) : null
 
+  // 「更多」菜单：迁入文件库后曾被整体丢失（本组件从未实现过），导出/新建/删除在此补回。
+  // 菜单经 MindmapEditor 的 titleSlot portal 进入面板头部标题行右侧。
+  const actionsMenu = (
+    <MindmapActionsMenu
+      disabled={busy || preparing}
+      onNewBlank={() => void createBlank()}
+      {...(activeMap && activeEntry ? {
+        onExportMarkdown: () => {
+          downloadMindmapMarkdown(
+            panelRef.current?.getMarkdown() || activeMap.markdown,
+            activeMap.title
+          )
+        },
+        onExportPng: () => panelRef.current?.exportPng(),
+        onExportSvg: () => panelRef.current?.exportSvg(),
+        onExportFreemind: () => showHint(exportMindmapFreemind(panelRef.current?.getMarkdown() || activeMap.markdown, activeMap.title)),
+        onRevealInFolder: () => {
+          const root = activeEntry.location === 'vault' && activeEntry.vaultRoot ? activeEntry.vaultRoot : defaultVaultRoot
+          if (!root || !activeEntry.relativePath) return
+          void window.api.workbench.revealFile(root, activeEntry.relativePath)
+        },
+        onDelete: () => void deleteMap(activeEntry)
+      } : {})}
+    />
+  )
+
   return (
     <div ref={workspaceRootRef} data-mindmap-workspace className="flex-1 min-h-0 flex overflow-hidden relative">
       {sidebarDragging && (
@@ -1092,7 +1120,7 @@ export default function MindmapWorkspace({
             conversationId=""
             map={activeMap}
             onReload={() => void refresh()}
-            controls={null}
+            controls={actionsMenu}
             notice={null}
             editorRef={editorRef}
             panelRef={panelRef}

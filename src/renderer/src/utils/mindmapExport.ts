@@ -1,5 +1,6 @@
 import { globalCSS } from 'markmap-view'
 import mindmapCSS from '../styles/localMindmap.css?inline'
+import { mindmapMarkdownToFreemindXml } from './mindmapFreemind'
 
 interface PreparedMindmapSvg {
   svgString: string
@@ -87,6 +88,26 @@ export function exportMindmapSvg(svgEl: SVGSVGElement | null, title: string): st
     return 'SVG 已导出'
   } catch {
     return '导出 SVG 失败'
+  }
+}
+
+export function downloadMindmapMarkdown(markdown: string, title: string): void {
+  const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${title.replace(/[<>:"/\\|?*]/g, '_') || 'mindmap'}.md`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+export function exportMindmapFreemind(markdown: string, title: string): string {
+  try {
+    const xml = mindmapMarkdownToFreemindXml(markdown)
+    const filename = `${title.replace(/[<>:"/\\|?*]/g, '_').trim() || 'mindmap'}.mm`
+    downloadBlob(new Blob([xml], { type: 'application/x-freemind;charset=utf-8' }), filename)
+    return 'Freemind 文件已导出'
+  } catch {
+    return '导出 Freemind 失败'
   }
 }
 

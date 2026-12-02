@@ -6,6 +6,7 @@ import { consumeMindmapSelection, subscribeMindmapSelection, type PendingMindmap
 import { noteConversationKey } from '../../../shared/utils/noteIdentity'
 import { stripMindmapInlineFormat } from '../utils/mindmapInlineFormat'
 import LocalMindmapPanel, { type LocalMindmapPanelRef } from './LocalMindmapPanel'
+import { downloadMindmapMarkdown, exportMindmapFreemind } from '../utils/mindmapExport'
 import type { WebviewCardRef } from './WebviewCard'
 import { useAppStore } from '../store/appStore'
 import CustomDropdown from './CustomDropdown'
@@ -77,14 +78,6 @@ function SelectionPreview({
 // 保存失败/切换画布时保留编辑稿，回到该图后可以恢复，不复制对话快照。
 const drafts = new Map<string, Draft>()
 const saveQueues = new Map<string, Promise<void>>()
-function downloadMarkdown(markdown: string, title: string): void {
-  const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `${title.replace(/[<>:"/\\|?*]/g, '_') || 'mindmap'}.md`
-  link.click()
-  URL.revokeObjectURL(url)
-}
 
 function extractRootTitle(markdown: string): string | null {
   const match = markdown.match(/^#\s+([^\r\n]+)/m)
@@ -364,7 +357,10 @@ export function MindmapEditor({
   )
   return <div className="h-full flex flex-col min-h-0 bg-white select-none">
     {titleSlot && createPortal(
-      <div className="flex items-center gap-2 min-w-0 w-full h-full px-1">{titleInputGroup}</div>,
+      <div className="flex items-center gap-2 min-w-0 w-full h-full px-1">
+        {titleInputGroup}
+        {controls && <div data-no-pane-drag className="flex items-center gap-1 shrink-0 ml-auto">{controls}</div>}
+      </div>,
       titleSlot
     )}
     {!titleSlot && <div
@@ -1034,7 +1030,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
                   label: '导出 Markdown',
                   onClick: () => {
                     close()
-                    downloadMarkdown(
+                    downloadMindmapMarkdown(
                       drafts.get(activeMap.id)?.markdown || activeMap.markdown,
                       drafts.get(activeMap.id)?.title || activeMap.title
                     )
@@ -1054,6 +1050,18 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
                   onClick: () => {
                     close()
                     panelRef.current?.exportSvg()
+                  }
+                })}
+                {renderItem({
+                  icon: 'account_tree',
+                  label: '导出 Freemind（.mm）',
+                  title: '可导入幕布和 XMind',
+                  onClick: () => {
+                    close()
+                    exportMindmapFreemind(
+                      drafts.get(activeMap.id)?.markdown || activeMap.markdown,
+                      drafts.get(activeMap.id)?.title || activeMap.title
+                    )
                   }
                 })}
 
