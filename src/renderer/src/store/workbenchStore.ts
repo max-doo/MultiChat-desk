@@ -4234,11 +4234,15 @@ async function reconcileActiveFileWithTree(
   setPendingMindmapSelection: (selection) => set({ pendingMindmapSelection: selection }),
 
   openConversationInAiSidebar: (platformId, url) => {
+    // 会话槽位只在 legacy（文档工作台）渲染；free 面板复用组件族时会取到本 store，
+    // 必须拒绝路由——否则静默改写 legacy 槽位配置且用户看不到任何落点。
+    if (!isLegacy) return
     const target = get().focusSlotType('ai')
     set({ pendingConversationOpen: { platformId, url, token: Date.now(), target } })
   },
 
   openConversationInAiSidebar2: (platformId, url) => {
+    if (!isLegacy) return
     // 第二会话入口语义保持「与主槽位并列的另一槽位」：有则聚焦，无则旁开
     const state = get()
     const existing = state.sidebarSlots[1] && state.sidebarSlots[1].type === 'ai'

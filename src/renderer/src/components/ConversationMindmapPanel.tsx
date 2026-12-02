@@ -455,7 +455,7 @@ export interface MindmapFileSyncHooks {
   revealFile: (mindmapId: string) => Promise<boolean>
 }
 
-export default function ConversationMindmapPanel({ source, conversation: fixedConversation, initialMapId, onOpenMubu, onClose, draggableHeader, onDragStart, onViewSource, materialProvider, variant = 'conversation', fileSyncHooks, selectionPreview, onSelectionGenerated, headerLeading, headerActions }: {
+export default function ConversationMindmapPanel({ source, conversation: fixedConversation, initialMapId, onOpenMubu, onClose, draggableHeader, onDragStart, onViewSource, materialProvider, variant = 'conversation', fileSyncHooks, selectionPreview, onSelectionGenerated, headerLeading, headerActions, onOpenSourceUrl }: {
   source?: MindmapSource
   conversation?: NoteConversation
   initialMapId?: string
@@ -476,6 +476,8 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
   selectionPreview?: MindmapSelectionPreview
   /** 选区导图任务进入终态后调用，用于清除一次性选区。 */
   onSelectionGenerated?: () => void
+  /** 会话来源 chip 的打开路由（按宿主注入）；未注入时 document 变体不可点击、其余退化外链。 */
+  onOpenSourceUrl?: (url: string) => void
 }): JSX.Element {
   const models = useAppStore(state => state.models)
   const savedPlatform = useAppStore(state => state.mindmapPlatformId)
@@ -1351,7 +1353,18 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
       {/* 来源 chip 悬浮于画布右下角（输入条上方）：脱离文档流不占白色横带，与 free 面板/文件标签页一致 */}
       {activeMap?.source ? (
         <div className="absolute right-3 bottom-1.5 z-30">
-          <MindmapSourceChip source={activeMap.source || ''} onOpenSource={variant !== 'document' && /^https?:\/\//.test(activeMap.source || '') ? () => void window.api.openExternal(activeMap.source || '') : undefined} />
+          <MindmapSourceChip
+            source={activeMap.source || ''}
+            onOpenSource={
+              /^https?:\/\//.test(activeMap.source || '')
+                ? onOpenSourceUrl
+                  ? () => onOpenSourceUrl(activeMap.source || '')
+                  : variant !== 'document'
+                    ? () => void window.api.openExternal(activeMap.source || '')
+                    : undefined
+                : undefined
+            }
+          />
         </div>
       ) : null}
     </div>

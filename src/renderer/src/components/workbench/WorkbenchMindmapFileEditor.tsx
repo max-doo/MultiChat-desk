@@ -5,15 +5,19 @@ import { mergeMindmapCandidate, normalizeMindmapNewlines } from '../../../../sha
 import { isBlankMindmapContent } from '../../../../shared/utils/mindmap'
 import { MindmapEditor } from '../ConversationMindmapPanel'
 import type { MindmapEditorRef } from '../ConversationMindmapPanel'
+import type { LocalMindmapPanelRef } from '../LocalMindmapPanel'
 import MindmapComposer from '../MindmapComposer'
+import MindmapActionsMenu from '../MindmapActionsMenu'
 import MindmapSourceChip from '../MindmapSourceChip'
 import CustomDropdown from '../CustomDropdown'
 import { AppIcon } from '../icons/AppIcon'
+import { downloadMindmapMarkdown, exportMindmapFreemind } from '../../utils/mindmapExport'
 import { useWorkbenchStore } from '../../store/workbenchStore'
 import type { SaveActiveFileResult } from '../../store/workbenchStore'
-import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
+import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { useAppStore } from '../../store/appStore'
 import { openConversationInLayout } from '../free/openConversationInLayout'
+import { resolveSourceConversation } from '../../utils/noteSourceConversation'
 import { resolveVaultDocumentMaterial, DOCUMENT_MATERIAL_EXTENSIONS } from '../../utils/mindmapDocumentMaterial'
 import type { WorkbenchFileNode } from '../../../../shared/types/workbench'
 
@@ -34,7 +38,11 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
   // 命令式调用必须走 pane 作用域实例：useWorkbenchStore.getState()/setState 静态绑定 legacy store，
   // 自由工作台文件面板里写 handler/activeFileContent 会落到未使用的实例上。
   const wbStoreApi = useWorkbenchPaneStoreApi()
+  // 自由工作台文件面板内为 paneId，legacy（文档工作台）为 null：
+  // 会话来源的打开路由按宿主分流——legacy 没有 free 布局，openConversationInLayout 恒不命中。
+  const filePaneId = useFilePaneId()
   const editorRef = useRef<MindmapEditorRef | null>(null)
+  const panelRef = useRef<LocalMindmapPanelRef | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   /** 画布最近一次与磁盘同步的内容：外部变更重载时用它区分「自己的回声」与真实外部改动。 */
   const lastSyncedRef = useRef<{ markdown: string; updatedAt?: number } | null>(null)
@@ -438,6 +446,26 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
 
   if (!activeFilePath) return <div className="flex-1" />
 
+  // 「更多」菜单：与库面板同源缺陷——迁入文件库后文件标签页编辑器从未有过导图操作菜单。
+  // 新建/删除属文件树范畴不在此重复，这里只提供导出与在文件夹中显示。
+  const actionsMenu = (
+    <MindmapActionsMenu
+      disabled={busy || preparing}
+      onExportMarkdown={() => {
+        downloadMindmapMarkdown(
+          panelRef.current?.getMarkdown() || map.markdown,
+          map.title
+        )
+      }}
+      onExportPng={() => panelRef.current?.exportPng()}
+      onExportSvg={() => panelRef.current?.exportSvg()}
+      onExportFreemind={() => exportMindmapFreemind(panelRef.current?.getMarkdown() || map.markdown, map.title)}
+      onRevealInFolder={workspacePath && activeFilePath ? () => {
+        void window.api.workbench.revealFile(workspacePath, activeFilePath)
+      } : undefined}
+    />
+  )
+
   return (
     <div className="flex-1 h-full flex flex-col overflow-hidden">
       <div className="flex-1 min-h-0 relative">
@@ -446,9 +474,10 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
           conversationId=""
           map={map}
           onReload={onReload}
-          controls={null}
+          controls={actionsMenu}
           notice={null}
           editorRef={editorRef}
+          panelRef={panelRef}
           saveOverride={saveOverride}
           previewMarkdown={candidatePreview?.markdown}
         />
@@ -468,9 +497,18 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
                       ? undefined
                       : /^https?:\/\//.test(map.source || '')
                         ? () => {
-                          // 自由工作台上下文里在布局内打开（匹配/新建 ai 面板），
-                          // 布局未初始化（legacy 窗口）时改走文档工作台浏览器槽位，
-                          // 槽位不可用才退化为系统浏览器。
+                          // legacy（文档工作台）：会话页链接路由到侧边 ai 槽位（可采集/追问）；
+                          // 自由工作台文件面板：在布局内打开（匹配/新建 ai 面板），
+                          // 未命中时改走文档工作台浏览器槽位，槽位不可用才退化为系统浏览器。
+                          if (!filePaneId) {
+                            const target = resolveSourceConversation(map.source || '', models)
+                            if (target) {
+                              wbStoreApi.getState().openConversationInAiSidebar(target.platformId, target.url)
+                            } else if (!wbStoreApi.getState().openExternalInBrowserSlot(map.source || '')) {
+                              void window.api.openExternal(map.source || '')
+                            }
+                            return
+                          }
                           const result = openConversationInLayout(map.source || '')
                           if (
                             result !== 'opened' &&

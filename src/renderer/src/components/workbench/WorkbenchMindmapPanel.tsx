@@ -7,6 +7,8 @@ import { AppIcon } from '../icons/AppIcon'
 import ConversationMindmapPanel, { type MindmapMaterialRequest, type MindmapSource, type MindmapFileSyncHooks, type MindmapSelectionPreview } from '../ConversationMindmapPanel'
 import { MindmapVisibilityContext } from '../LocalMindmapPanel'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
+import { useAppStore } from '../../store/appStore'
+import { resolveSourceConversation } from '../../utils/noteSourceConversation'
 
 /** 去掉 frontmatter 与图片语法：导图只关心文字结构，图片地址会干扰模型判断。 */
 function documentText(content: string): string {
@@ -27,6 +29,7 @@ interface WorkbenchMindmapPanelProps {
 
 function WorkbenchMindmapPanel({ isVisible = true, headerLeading, headerActions }: WorkbenchMindmapPanelProps): JSX.Element {
   const wbStoreApi = useWorkbenchPaneStoreApi()
+  const models = useAppStore((s) => s.models)
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileCategory = useWorkbenchStore((s) => s.activeFileCategory)
@@ -56,6 +59,17 @@ function WorkbenchMindmapPanel({ isVisible = true, headerLeading, headerActions 
   const clearSelection = useCallback(() => {
     setPendingSelection(null)
   }, [setPendingSelection])
+
+  // 会话来源 chip：链接确认为已配置平台的会话页时路由到侧边 ai 槽位（可采集/追问），
+  // 非会话页链接走通用浏览器槽位，槽位不可用才退化系统浏览器。
+  const openSourceUrl = useCallback((url: string): void => {
+    const target = resolveSourceConversation(url, models)
+    if (target) {
+      wbStoreApi.getState().openConversationInAiSidebar(target.platformId, target.url)
+    } else if (!wbStoreApi.getState().openExternalInBrowserSlot(url)) {
+      void window.api.openExternal(url)
+    }
+  }, [models, wbStoreApi])
 
   // 打开面板 / 切换文档即建档：用户主动点开思维导图侧栏即视为有生成意图，
   // 这里建一条空记录，让 ConversationMindmapPanel 的草稿键从一开始就稳定。
@@ -238,6 +252,7 @@ function WorkbenchMindmapPanel({ isVisible = true, headerLeading, headerActions 
             fileSyncHooks={fileSyncHooks}
             selectionPreview={selectionPreview}
             onSelectionGenerated={clearSelection}
+            onOpenSourceUrl={openSourceUrl}
           />
         </div>
       </div>
