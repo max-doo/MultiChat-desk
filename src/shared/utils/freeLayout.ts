@@ -270,9 +270,10 @@ export function clampRatioRange(
   const minA = isRow ? treeMinWidth(split.a, gap, minSizeOf) : treeMinHeight(split.a, gap, minSizeOf)
   const minB = isRow ? treeMinWidth(split.b, gap, minSizeOf) : treeMinHeight(split.b, gap, minSizeOf)
   if (minA + minB > usable) return null
-  const minRatio = (minA / usable) * 100
-  const maxRatio = 100 - (minB / usable) * 100
-  if (minRatio >= maxRatio) return null
+  // minA + minB === usable 时 minRatio === maxRatio（窄窗触底态）：仍返回唯一合法区间以锁死拖拽，
+  // 避免返回 null 后退化为 [5, 95] 导致面板被拖碎。Math.max 兜底浮点舍入误差。
+  const minRatio = clamp((minA / usable) * 100, 0, 100)
+  const maxRatio = clamp(Math.max(minRatio, 100 - (minB / usable) * 100), minRatio, 100)
   return { minRatio, maxRatio }
 }
 
@@ -284,12 +285,15 @@ export function clamp(value: number, min: number, max: number): number {
  * 几何投影：将二叉树投影为一组 paneId 矩形与分割条矩形。
  * 单位无关（px 或 % 均可），x/y/w/h 与 containerW/H 同单位；gap 按同单位计。
  * 分割条以分割方向中线居中，宽/高各 gap。
+ * 传入 minSizeOf 时在可用空间充足的前提下按子树最小尺寸钳制各分支像素，
+ * 防止缩窗、切换面板类型、新增列或嵌套分栏把面板压低于最小尺寸。
  */
 export function computeLayoutRects(
   node: FreeLayoutNode | null,
   containerW: number,
   containerH: number,
-  gap: number
+  gap: number,
+  minSizeOf?: PaneMinSizeResolver
 ): LayoutGeometry {
   const panes: PaneRect[] = []
   const handles: SplitHandleRect[] = []
@@ -303,13 +307,27 @@ export function computeLayoutRects(
     const ratio = clamp(n.ratio, 5, 95) / 100
     if (n.direction === 'row') {
       const usable = Math.max(0, w - gap)
-      const aW = usable * ratio
+      let aW = usable * ratio
+      if (minSizeOf && usable > 0) {
+        const minA = treeMinWidth(n.a, gap, minSizeOf)
+        const minB = treeMinWidth(n.b, gap, minSizeOf)
+        if (minA + minB <= usable) {
+          aW = clamp(aW, minA, usable - minB)
+        }
+      }
       walk(n.a, x, y, aW, h)
       handles.push({ splitId: n.id, direction: 'row', x: x + aW, y, w: gap, h, regionW: w, regionH: h })
       walk(n.b, x + aW + gap, y, usable - aW, h)
     } else {
       const usable = Math.max(0, h - gap)
-      const aH = usable * ratio
+      let aH = usable * ratio
+      if (minSizeOf && usable > 0) {
+        const minA = treeMinHeight(n.a, gap, minSizeOf)
+        const minB = treeMinHeight(n.b, gap, minSizeOf)
+        if (minA + minB <= usable) {
+          aH = clamp(aH, minA, usable - minB)
+        }
+      }
       walk(n.a, x, y, w, aH)
       handles.push({ splitId: n.id, direction: 'col', x, y: y + aH, w, h: gap, regionW: w, regionH: h })
       walk(n.b, x, y + aH + gap, w, usable - aH)

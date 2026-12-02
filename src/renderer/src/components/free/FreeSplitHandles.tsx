@@ -53,7 +53,6 @@ function SplitHandle({ handle }: SplitHandleProps): JSX.Element {
       const isRow = split.direction === 'row'
       const totalPx = isRow ? handle.regionW : handle.regionH
       const startPos = isRow ? event.clientX : event.clientY
-      const startRatio = split.ratio
       const range = clampRatioRange(
         split,
         totalPx,
@@ -63,6 +62,8 @@ function SplitHandle({ handle }: SplitHandleProps): JSX.Element {
           return pane ? defaultPaneMinSize(pane.type) : { width: 240, height: 220 }
         }
       )
+      // 从渲染侧实际钳制后的比例起算，避免存储比例超界时拖拽初段出现死区
+      const startRatio = range ? clamp(split.ratio, range.minRatio, range.maxRatio) : clamp(split.ratio, 5, 95)
 
       setIsActive(true)
       setIsResizingSplit(true)

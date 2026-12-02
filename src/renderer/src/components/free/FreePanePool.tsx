@@ -144,7 +144,7 @@ function FreePanePoolInner(): JSX.Element | null {
     const treeMinW = treeMinWidth(layout, FREE_LAYOUT_GAP, minSizeOf)
     const contentW = maximizedPaneId ? innerW : Math.max(innerW, treeMinW)
     const canvasW = contentW + STAGE_BLEED_X * 2
-    const raw = computeLayoutRects(layout, contentW, innerH, FREE_LAYOUT_GAP)
+    const raw = computeLayoutRects(layout, contentW, innerH, FREE_LAYOUT_GAP, minSizeOf)
     return {
       innerW,
       innerH,

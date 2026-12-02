@@ -59,11 +59,19 @@ export interface FreePaneDragState {
   source: 'stage' | 'manager'
 }
 
+interface FreeLayoutWorkingState {
+  layout: FreeLayoutNode
+  panes: Record<string, FreePaneState>
+  unifiedBarVisible: boolean
+}
+
 interface LiveSnapshot {
   presetId: string | null
   layout: FreeLayoutNode | null
   panes: Record<string, FreePaneState>
   unifiedBarVisible: boolean
+  /** 各预设最近一次工作现场（自动保留，与预设基线分离） */
+  presetWorkingStates?: Record<string, FreeLayoutWorkingState>
 }
 
 /** 关闭类操作的二次确认请求（运行态，复用 ConfirmModal 集中渲染） */
@@ -90,6 +98,8 @@ interface FreeWorkbenchStoreState {
   layout: FreeLayoutNode | null
   panes: Record<string, FreePaneState>
   unifiedBarVisible: boolean
+  /** 每个预设各自的工作现场：切换布局时恢复，不要求用户先「保存更新」 */
+  presetWorkingStates: Record<string, FreeLayoutWorkingState>
   /** 切出布局但仍在温存期的面板（运行态，不持久化；FreePanePool 隐藏层挂载保活） */
   retiredPanes: Record<string, RetiredPaneEntry>
   // 运行态（不持久化）
@@ -357,6 +367,56 @@ function cloneState<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
+/** 冻结当前实时态，作为该预设下次切回时恢复的工作现场 */
+function captureWorkingState(state: {
+  layout: FreeLayoutNode | null
+  panes: Record<string, FreePaneState>
+  unifiedBarVisible: boolean
+}): FreeLayoutWorkingState | null {
+  if (!state.layout) return null
+  return {
+    layout: cloneState(state.layout),
+    panes: cloneState(state.panes),
+    unifiedBarVisible: state.unifiedBarVisible
+  }
+}
+
+function normalizePresetWorkingStates(
+  raw: unknown,
+  presets: FreeLayoutPreset[]
+): Record<string, FreeLayoutWorkingState> {
+  if (!raw || typeof raw !== 'object') return {}
+  const presetIds = new Set(presets.map((preset) => preset.id))
+  const out: Record<string, FreeLayoutWorkingState> = {}
+  for (const [presetId, value] of Object.entries(raw)) {
+    if (!presetIds.has(presetId) || !value || typeof value !== 'object') continue
+    const state = value as Partial<FreeLayoutWorkingState>
+    const panes = state.panes
+    if (!state.layout || !panes || typeof panes !== 'object') continue
+    const layout = sanitizeLayout(state.layout, (paneId) => Boolean(panes[paneId]))
+    if (!layout) continue
+    out[presetId] = {
+      layout,
+      panes,
+      unifiedBarVisible: state.unifiedBarVisible !== false
+    }
+  }
+  return out
+}
+
+function resolvePresetWorkingState(
+  preset: FreeLayoutPreset,
+  workingStates: Record<string, FreeLayoutWorkingState>
+): FreeLayoutWorkingState {
+  return (
+    workingStates[preset.id] ?? {
+      layout: preset.layout,
+      panes: preset.panes,
+      unifiedBarVisible: preset.showUnifiedBar
+    }
+  )
+}
+
 /** 递归键序规范化：保证 dirty 对比不受对象键序影响 */
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize)
@@ -419,11 +479,21 @@ function schedulePersist(get: () => FreeWorkbenchStoreState): void {
     persistTimer = null
     const state = get()
     if (!state.initialized || !window.api?.storeSet) return
+    const presetWorkingStates = { ...state.presetWorkingStates }
+    if (state.activePresetId && state.layout) {
+      // 活跃布局的现场以实时态为准；其余布局保留各自最近一次切出时的快照。
+      presetWorkingStates[state.activePresetId] = {
+        layout: state.layout,
+        panes: state.panes,
+        unifiedBarVisible: state.unifiedBarVisible
+      }
+    }
     const live: LiveSnapshot = {
       presetId: state.activePresetId,
       layout: state.layout,
       panes: state.panes,
-      unifiedBarVisible: state.unifiedBarVisible
+      unifiedBarVisible: state.unifiedBarVisible,
+      presetWorkingStates
     }
     void window.api.storeSet(STORE_KEY_PRESETS, state.presets)
     void window.api.storeSet(STORE_KEY_ACTIVE_PRESET, state.activePresetId)
@@ -653,6 +723,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
     layout: null,
     panes: {},
     unifiedBarVisible: true,
+    presetWorkingStates: {},
     retiredPanes: {},
     maximizedPaneId: null,
     activeFocusedPaneId: null,
@@ -713,6 +784,10 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
         let livePanes: Record<string, FreePaneState> = {}
         let liveUnifiedBar = true
         const live = liveRaw as LiveSnapshot | undefined
+        const presetWorkingStates = normalizePresetWorkingStates(
+          live?.presetWorkingStates,
+          presets
+        )
         if (live && live.layout && live.panes && typeof live.panes === 'object') {
           const sanitized = sanitizeLayout(live.layout, (paneId) => Boolean(live.panes[paneId]))
           if (sanitized) {
@@ -727,6 +802,14 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
           livePanes = cloneState(preset.panes)
           liveUnifiedBar = preset.showUnifiedBar
         }
+        if (activePresetId && liveLayout) {
+          // 活跃布局的持久化现场是唯一权威：旧版本没有 presetWorkingStates 时也借此补齐。
+          presetWorkingStates[activePresetId] = {
+            layout: liveLayout,
+            panes: livePanes,
+            unifiedBarVisible: liveUnifiedBar
+          }
+        }
 
         set({
           initialized: true,
@@ -736,6 +819,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
           layout: liveLayout,
           panes: livePanes,
           unifiedBarVisible: liveUnifiedBar,
+          presetWorkingStates,
           webSearchEngine:
             typeof searchEngineRaw === 'string' && searchEngineRaw ? searchEngineRaw : 'bing'
         })
@@ -748,22 +832,34 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
     },
 
     createPresetFromTemplate: (name, template, showUnifiedBar) => {
-      const prevPanes = get().panes
+      const state = get()
+      const prevPanes = state.panes
+      const presetWorkingStates = { ...state.presetWorkingStates }
+      if (state.activePresetId) {
+        const current = captureWorkingState(state)
+        if (current) presetWorkingStates[state.activePresetId] = current
+      }
       const built = buildTemplateLayout(template)
       const preset: FreeLayoutPreset = {
         id: nextFreeId('preset'),
-        name: name.trim() || `新布局 ${get().presets.length + 1}`,
+        name: name.trim() || `新布局 ${state.presets.length + 1}`,
         showUnifiedBar,
         layout: built.layout,
         panes: built.panes,
         updatedAt: Date.now()
       }
+      presetWorkingStates[preset.id] = {
+        layout: cloneState(built.layout),
+        panes: cloneState(built.panes),
+        unifiedBarVisible: showUnifiedBar
+      }
       commit({
-        presets: [preset, ...get().presets],
+        presets: [preset, ...state.presets],
         activePresetId: preset.id,
         layout: cloneState(built.layout),
         panes: cloneState(built.panes),
         unifiedBarVisible: showUnifiedBar,
+        presetWorkingStates,
         maximizedPaneId: null,
         activeFocusedPaneId: null,
         hoveredPaneId: null,
@@ -793,20 +889,24 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
         isBuiltin && !state.deletedBuiltinPresetIds.includes(presetId)
           ? [...state.deletedBuiltinPresetIds, presetId]
           : state.deletedBuiltinPresetIds
+      const presetWorkingStates = { ...state.presetWorkingStates }
+      delete presetWorkingStates[presetId]
       if (state.activePresetId !== presetId) {
-        commit({ presets: nextPresets, deletedBuiltinPresetIds })
+        commit({ presets: nextPresets, deletedBuiltinPresetIds, presetWorkingStates })
         return
       }
-      // 删除当前预设：切换到剩余第一个预设快照
+      // 删除当前预设：落到剩余第一个预设自己的最近工作现场
       const prevPanes = state.panes
       const next = nextPresets[0]
+      const target = resolvePresetWorkingState(next, presetWorkingStates)
       commit({
         presets: nextPresets,
         deletedBuiltinPresetIds,
+        presetWorkingStates,
         activePresetId: next.id,
-        layout: cloneState(next.layout),
-        panes: cloneState(next.panes),
-        unifiedBarVisible: next.showUnifiedBar,
+        layout: cloneState(target.layout),
+        panes: cloneState(target.panes),
+        unifiedBarVisible: target.unifiedBarVisible,
         maximizedPaneId: null,
         activeFocusedPaneId: null,
         hoveredPaneId: null,
@@ -819,12 +919,21 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       const state = get()
       const preset = state.presets.find((p) => p.id === presetId)
       if (!preset) return
+      // 点当前预设不应把实时现场重置回模板基线
+      if (state.activePresetId === preset.id) return
+      const presetWorkingStates = { ...state.presetWorkingStates }
+      if (state.activePresetId) {
+        const current = captureWorkingState(state)
+        if (current) presetWorkingStates[state.activePresetId] = current
+      }
+      const target = resolvePresetWorkingState(preset, presetWorkingStates)
       const prevPanes = state.panes
       commit({
         activePresetId: preset.id,
-        layout: cloneState(preset.layout),
-        panes: cloneState(preset.panes),
-        unifiedBarVisible: preset.showUnifiedBar,
+        presetWorkingStates,
+        layout: cloneState(target.layout),
+        panes: cloneState(target.panes),
+        unifiedBarVisible: target.unifiedBarVisible,
         maximizedPaneId: null,
         activeFocusedPaneId: null,
         hoveredPaneId: null,
@@ -837,6 +946,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       const state = get()
       const preset = state.presets.find((p) => p.id === state.activePresetId)
       if (!preset || !state.layout) return
+      const current = captureWorkingState(state)
       commit({
         presets: state.presets.map((p) =>
           p.id === preset.id
@@ -848,7 +958,10 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
                 updatedAt: Date.now()
               }
             : p
-        )
+        ),
+        ...(current
+          ? { presetWorkingStates: { ...state.presetWorkingStates, [preset.id]: current } }
+          : {})
       })
     },
 
@@ -856,10 +969,16 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       const state = get()
       const preset = state.presets.find((p) => p.id === state.activePresetId)
       if (!preset) return
-      commit({
+      const baseline: FreeLayoutWorkingState = {
         layout: cloneState(preset.layout),
         panes: cloneState(preset.panes),
-        unifiedBarVisible: preset.showUnifiedBar,
+        unifiedBarVisible: preset.showUnifiedBar
+      }
+      commit({
+        layout: cloneState(baseline.layout),
+        panes: cloneState(baseline.panes),
+        unifiedBarVisible: baseline.unifiedBarVisible,
+        presetWorkingStates: { ...state.presetWorkingStates, [preset.id]: baseline },
         maximizedPaneId: null,
         dragState: null
       })
