@@ -9,14 +9,16 @@ import {
   type ProductMode,
   type ProductModeConfig
 } from '../store/appStore'
-import { useUpdateReminder, openUpdateRelease } from '../hooks/useUpdateState'
+import { useUpdateReminder } from '../hooks/useUpdateState'
 import { formatFileSize } from '../utils/formatBytes'
 import logo from '../assets/logo.png'
 import ShortcutRecorder from '../components/ShortcutRecorder'
 import AboutSection from '../components/AboutSection'
 import CliIntegrationSection from '../components/CliIntegrationSection'
+import FeedbackSection from '../components/FeedbackSection'
 import SessionAuthSection from '../components/SessionAuthSection'
 import SummaryPromptSettings from '../components/SummaryPromptSettings'
+import { FEEDBACK_SURVEY_URL, openFeedbackInBrowser } from '../config/feedback'
 import {
   useAgentProviderSettingsState,
   AgentProviderToolbar,
@@ -38,7 +40,7 @@ type SettingsPageId =
   | 'agent'
   | 'shortcuts'
   | 'data'
-  | 'app'
+  | 'about'
 
 interface NavPageItem {
   id: SettingsPageId
@@ -53,7 +55,7 @@ const NAV_PAGES: NavPageItem[] = [
   { id: 'agent', label: 'Skill和MCP', icon: 'blocks' },
   { id: 'shortcuts', label: '快捷操作', icon: 'keyboard' },
   { id: 'data', label: '数据与登录', icon: 'dns' },
-  { id: 'app', label: '应用与集成', icon: 'settings_2' }
+  { id: 'about', label: '关于', icon: 'info' }
 ]
 
 // multi_ai 已下线：仅为存量历史数据保留在 ProductMode 类型里，normalize 会把它
@@ -591,7 +593,7 @@ function PersonalizationSettingsPageSection({ active }: { active: boolean }): JS
  * 所有配置项均在当前页内完成，无二级弹窗；左侧导航切换右侧分页，各分区块常驻 DOM，切换不丢失编辑状态
  */
 export default function SettingsPage(): JSX.Element {
-  const { hasUpdate, releaseUrl } = useUpdateReminder()
+  const { hasUpdate } = useUpdateReminder()
 
   const [activePage, setActivePage] = useState<SettingsPageId>('interface')
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -847,6 +849,32 @@ export default function SettingsPage(): JSX.Element {
     await window.api.backupRestart()
   }
 
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null)
+  const feedbackNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (feedbackNoticeTimerRef.current) {
+        clearTimeout(feedbackNoticeTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleOpenFeedbackSidebar = useCallback(async () => {
+    setFeedbackNotice(null)
+    const result = await openFeedbackInBrowser()
+    if (!result.success) {
+      setFeedbackNotice(result.error || '无法打开反馈页面')
+      if (feedbackNoticeTimerRef.current) {
+        clearTimeout(feedbackNoticeTimerRef.current)
+      }
+      feedbackNoticeTimerRef.current = setTimeout(() => {
+        setFeedbackNotice(null)
+        feedbackNoticeTimerRef.current = null
+      }, 3000)
+    }
+  }, [])
+
   const renderNavItem = (item: NavPageItem): JSX.Element => {
     const isActive = activePage === item.id
     return (
@@ -869,7 +897,7 @@ export default function SettingsPage(): JSX.Element {
           />
           <span className="truncate">{item.label}</span>
         </span>
-        {item.id === 'app' && hasUpdate && (
+        {item.id === 'about' && hasUpdate && (
           <span className="shrink-0 rounded-full border border-red-200 bg-red-50 px-1.5 py-0.5 text-tiny font-bold leading-none text-red-500">
             NEW
           </span>
@@ -890,18 +918,29 @@ export default function SettingsPage(): JSX.Element {
           <div className="space-y-1">{NAV_PAGES.map(renderNavItem)}</div>
         </nav>
 
-        <div className="mt-4 flex items-center gap-2 px-2 pt-2">
-          <img src={logo} alt="MultiDeck" className="h-5 w-5 object-contain opacity-90" />
-          <span className="text-label font-medium text-text-secondary">MultiDeck</span>
-          {hasUpdate && (
+        <div className="mt-4 space-y-1.5 pt-2">
+          {feedbackNotice && (
+            <div className="px-2 text-caption text-amber-600 dark:text-amber-400">
+              {feedbackNotice}
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-2 px-1.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <img src={logo} alt="MultiDeck" className="h-6 w-6 shrink-0 object-contain opacity-95" />
+              <span className="truncate text-body font-semibold text-text-primary">MultiDeck</span>
+            </div>
             <button
               type="button"
-              onClick={() => openUpdateRelease(releaseUrl)}
-              className="ml-auto text-caption font-medium text-primary hover:underline"
+              onClick={() => {
+                void handleOpenFeedbackSidebar()
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-body text-text-secondary transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/10"
+              title={FEEDBACK_SURVEY_URL.trim() ? '在浏览器中打开飞书反馈问卷' : '反馈问卷链接待配置'}
             >
-              发现新版
+              <span>问题反馈</span>
+              <AppIcon name="open_in_new" size={14} />
             </button>
-          )}
+          </div>
         </div>
       </aside>
 
@@ -1042,6 +1081,12 @@ export default function SettingsPage(): JSX.Element {
                     />
                   )}
                 </div>
+              </section>
+
+              {/* 命令行集成 */}
+              <section>
+                <SectionHeader icon="terminal" title="命令行集成" />
+                <CliIntegrationSection />
               </section>
 
             </div>
@@ -1392,15 +1437,9 @@ export default function SettingsPage(): JSX.Element {
             </div>
 
             <div
-              className={`space-y-8 ${activePage === 'app' ? '' : 'hidden'}`}
-              aria-hidden={activePage !== 'app'}
+              className={`space-y-8 ${activePage === 'about' ? '' : 'hidden'}`}
+              aria-hidden={activePage !== 'about'}
             >
-              {/* 命令行集成 */}
-              <section>
-                <SectionHeader icon="terminal" title="命令行集成" />
-                <CliIntegrationSection />
-              </section>
-
               {/* 关于与更新 */}
               <section>
                 <SectionHeader icon="info" title="关于与更新" />
@@ -1428,6 +1467,12 @@ export default function SettingsPage(): JSX.Element {
                   </a>
                   <AboutSection />
                 </div>
+              </section>
+
+              {/* 问题反馈 */}
+              <section>
+                <SectionHeader icon="add_comment" title="问题反馈" />
+                <FeedbackSection active={activePage === 'about'} />
               </section>
 
               {/* Dev-only 诊断入口 */}
