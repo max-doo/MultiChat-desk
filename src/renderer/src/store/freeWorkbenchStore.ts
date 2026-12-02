@@ -176,7 +176,7 @@ interface FreeWorkbenchStoreState {
   webUpdateTabMeta: (
     paneId: string,
     tabId: string,
-    meta: { url?: string; title?: string }
+    meta: { url?: string; title?: string; favicon?: string | null }
   ) => void
   /** 页面缩放倍率（Chrome 阶梯档）；写入即按 commit 持久化链落盘 */
   webSetTabZoom: (paneId: string, tabId: string, zoomFactor: number) => void
@@ -1264,7 +1264,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
           url: trimmed,
           isHibernated: false,
           hibernatedSnapshot: null,
-          ...(hostChanged ? { zoomFactor: 1 } : {})
+          ...(hostChanged ? { zoomFactor: 1, favicon: undefined } : {})
         }
       })
       commit({ panes: { ...state.panes, [paneId]: { ...pane, tabs: nextTabs } } })
@@ -1279,14 +1279,29 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
         if (t.id !== tabId) return t
         const url = typeof meta.url === 'string' ? meta.url : t.url
         const title = typeof meta.title === 'string' ? meta.title : t.title
+        const favicon =
+          meta.favicon === null
+            ? undefined
+            : typeof meta.favicon === 'string'
+              ? meta.favicon
+              : t.favicon
         // 重定向落定跨 host 同样重置缩放（与 webNavigateTab 语义一致）
-        const zoomReset =
+        const hostChanged =
           typeof meta.url === 'string' &&
           meta.url !== t.url &&
           hostOfUrl(meta.url) !== hostOfUrl(t.url)
-        if (url === t.url && title === t.title && !zoomReset) return t
+        const nextFavicon = hostChanged ? undefined : favicon
+        if (url === t.url && title === t.title && nextFavicon === t.favicon && !hostChanged) {
+          return t
+        }
         changed = true
-        return { ...t, url, title, ...(zoomReset ? { zoomFactor: 1 } : {}) }
+        return {
+          ...t,
+          url,
+          title,
+          favicon: nextFavicon,
+          ...(hostChanged ? { zoomFactor: 1 } : {})
+        }
       })
       if (!changed) return
       commit({ panes: { ...state.panes, [paneId]: { ...pane, tabs: nextTabs } } })

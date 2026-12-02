@@ -290,7 +290,7 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       }
     }, [paneId, tab.id, binding])
 
-    // favicon 采集（尽力而为）：运行时状态，不入持久化契约
+    // favicon 采集：写回标签元数据并随面板快照持久化，重启/休眠标签可直接展示
     useEffect(() => {
       const webview = webviewRef.current
       if (!webview) return
@@ -301,7 +301,7 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
         }
       }
       // page-favicon-updated 在部分站点/SPA 上不触发或仅给低分辨率图标，
-      // dom-ready 后用 DOM 查询兜底（<link> 元素本身未跨域，.href 读取不受限）。
+      // dom-ready / did-stop-loading 后用 DOM 查询兜底（<link> 元素本身未跨域，.href 读取不受限）。
       const queryFaviconFromDom = (): void => {
         try {
           void webview
@@ -325,18 +325,14 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
         }
       }
       webview.addEventListener('dom-ready', queryFaviconFromDom)
+      webview.addEventListener('did-stop-loading', queryFaviconFromDom)
       webview.addEventListener('did-navigate-in-page', queryFaviconFromDom)
       webview.addEventListener('page-favicon-updated', onFavicon)
-      // 跨站导航时先清掉旧 favicon（避免新站未出图标前沿用上一站的）；
-      // 注意不要在 effect cleanup 中清理——LRU 卸载/重挂载不是语义上的导航，
-      // cleanup 清空会导致休眠恢复或重挂载后永久退回字母徽章。
-      const clearOnNavigate = (): void => onFaviconChange(tab.id, null)
-      webview.addEventListener('did-navigate', clearOnNavigate)
       return () => {
         webview.removeEventListener('dom-ready', queryFaviconFromDom)
+        webview.removeEventListener('did-stop-loading', queryFaviconFromDom)
         webview.removeEventListener('did-navigate-in-page', queryFaviconFromDom)
         webview.removeEventListener('page-favicon-updated', onFavicon)
-        webview.removeEventListener('did-navigate', clearOnNavigate)
       }
     }, [tab.id, onFaviconChange])
 

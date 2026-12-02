@@ -60,6 +60,7 @@ function FreeWebPaneContentInner({
 }: FreeWebPaneContentProps): JSX.Element {
   const webCloseTab = useFreeWorkbenchStore((s) => s.webCloseTab)
   const webNavigateTab = useFreeWorkbenchStore((s) => s.webNavigateTab)
+  const webUpdateTabMeta = useFreeWorkbenchStore((s) => s.webUpdateTabMeta)
 
   const lru = useWebTabLRU(pane)
 
@@ -143,33 +144,20 @@ function FreeWebPaneContentInner({
     }
   }, [pane.activeTabId, pane.tabs])
 
-  // favicon 为运行时状态（不进持久化契约），重启后随首个 page-favicon-updated 重新采集
-  const [favicons, setFavicons] = useState<Record<string, string>>({})
-  const handleFaviconChange = useCallback((tabId: string, favicon: string | null): void => {
-    setFavicons((prev) => {
-      if (favicon) {
-        if (prev[tabId] === favicon) return prev
-        return { ...prev, [tabId]: favicon }
-      }
-      if (!(tabId in prev)) return prev
-      const next = { ...prev }
-      delete next[tabId]
-      return next
-    })
-  }, [])
-
-  // favicon 缓存同步修剪：标签关闭后其图标键再无消费者，
-  // 不清理会让该表随开关标签长期累积（favicon URL 含 data: 时单键可达数十 KB）
-  useEffect(() => {
-    const alive = new Set(pane.tabs.map((t) => t.id))
-    setFavicons((prev) => {
-      const staleKeys = Object.keys(prev).filter((key) => !alive.has(key))
-      if (staleKeys.length === 0) return prev
-      const next = { ...prev }
-      for (const key of staleKeys) delete next[key]
-      return next
-    })
+  // favicon 跟随标签快照持久化；这里仅投影成标签条消费的 map
+  const favicons = useMemo(() => {
+    const next: Record<string, string> = {}
+    for (const tab of pane.tabs) {
+      if (tab.favicon) next[tab.id] = tab.favicon
+    }
+    return next
   }, [pane.tabs])
+  const handleFaviconChange = useCallback(
+    (tabId: string, favicon: string | null): void => {
+      webUpdateTabMeta(paneId, tabId, { favicon })
+    },
+    [paneId, webUpdateTabMeta]
+  )
 
   // 复制链接按钮的短暂勾选反馈（视觉语义足够，不上 toast 文案）
   const [copied, setCopied] = useState(false)
@@ -440,7 +428,7 @@ function FreeWebPaneContentInner({
           <AppIcon name="refresh" size={18} />
         </button>
 
-        <div className="flex-1 min-w-0 h-8 rounded-full bg-slate-100 border border-transparent focus-within:border-primary focus-within:bg-white flex items-center px-3 gap-1.5 transition-all">
+        <div className="group flex-1 min-w-0 h-8 rounded-full bg-slate-100 border border-transparent focus-within:border-primary focus-within:bg-white flex items-center px-3 gap-1.5 transition-all">
           <input
             type="text"
             value={urlInput}
@@ -466,6 +454,33 @@ function FreeWebPaneContentInner({
             }}
             className="flex-1 min-w-0 bg-transparent text-body font-mono text-gray-700 focus:outline-none"
           />
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const url = activeTab?.url
+              if (!url) return
+              // 走主进程剪贴板：webview 交互后宿主 document 常处失焦态，
+              // 此时 navigator.clipboard.writeText 必然拒绝（复制静默失败）。
+              void window.api.writeClipboardText(url).then((result) => {
+                if (!result?.success) return
+                setCopied(true)
+                if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
+                copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1200)
+              }).catch(() => undefined)
+            }}
+            disabled={!activeTab?.url}
+            title={copied ? '已复制' : '复制链接'}
+            className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 invisible group-focus-within:visible ${
+              activeTab?.url
+                ? copied
+                  ? 'text-emerald-500'
+                  : 'text-gray-500 hover:text-gray-700 hover:bg-black/5'
+                : 'text-gray-300 cursor-not-allowed'
+            }`}
+          >
+            <AppIcon name={copied ? 'check' : 'content_copy'} size={15} />
+          </button>
           {/* 缩放指示入口（Chrome 对齐）：仅当缩放 ≠ 100% 时出现，点击展开倍数调节弹层 */}
           {activeZoomFactor !== 1 && (
             <button
@@ -491,32 +506,6 @@ function FreeWebPaneContentInner({
           onNavigate={openBrowserUrl}
         />
 
-        <button
-          type="button"
-          onClick={() => {
-            const url = activeTab?.url
-            if (!url) return
-            // 走主进程剪贴板：webview 交互后宿主 document 常处失焦态，
-            // 此时 navigator.clipboard.writeText 必然拒绝（复制静默失败）。
-            void window.api.writeClipboardText(url).then((result) => {
-              if (!result?.success) return
-              setCopied(true)
-              if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
-              copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1200)
-            }).catch(() => undefined)
-          }}
-          disabled={!activeTab?.url}
-          title={copied ? '已复制' : '复制链接'}
-          className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
-            activeTab?.url
-              ? copied
-                ? 'text-emerald-500'
-                : 'text-gray-600 hover:bg-black/5'
-              : 'text-gray-300 cursor-not-allowed'
-          }`}
-        >
-          <AppIcon name={copied ? 'check' : 'content_copy'} size={16} />
-        </button>
         <WebClipActions activeTab={activeTab} />
         <button
           type="button"

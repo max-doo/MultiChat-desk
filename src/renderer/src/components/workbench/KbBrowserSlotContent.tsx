@@ -143,19 +143,20 @@ function KbBrowserSlotContentInner({
     }
   }, [pane.activeTabId, pane.tabs])
 
-  const [favicons, setFavicons] = useState<Record<string, string>>({})
-  const handleFaviconChange = useCallback((tabId: string, favicon: string | null): void => {
-    setFavicons((prev) => {
-      if (favicon) {
-        if (prev[tabId] === favicon) return prev
-        return { ...prev, [tabId]: favicon }
-      }
-      if (!(tabId in prev)) return prev
-      const next = { ...prev }
-      delete next[tabId]
-      return next
-    })
-  }, [])
+  // favicon 跟随槽位标签快照持久化；这里仅投影成标签条消费的 map
+  const favicons = useMemo(() => {
+    const next: Record<string, string> = {}
+    for (const tab of pane.tabs) {
+      if (tab.favicon) next[tab.id] = tab.favicon
+    }
+    return next
+  }, [pane.tabs])
+  const handleFaviconChange = useCallback(
+    (tabId: string, favicon: string | null): void => {
+      binding.actions.webUpdateTabMeta(tabId, { favicon })
+    },
+    [binding]
+  )
 
   const [copied, setCopied] = useState(false)
   const copiedTimerRef = useRef<number | null>(null)
@@ -360,7 +361,7 @@ function KbBrowserSlotContentInner({
             <AppIcon name="refresh" size={18} />
           </button>
 
-          <div className="flex-1 min-w-0 h-8 rounded-full bg-slate-100 dark:bg-white/[0.06] border border-transparent focus-within:border-primary focus-within:bg-white dark:focus-within:bg-gray-800 flex items-center px-3 gap-1.5 transition-all">
+          <div className="group flex-1 min-w-0 h-8 rounded-full bg-slate-100 dark:bg-white/[0.06] border border-transparent focus-within:border-primary focus-within:bg-white dark:focus-within:bg-gray-800 flex items-center px-3 gap-1.5 transition-all">
             <input
               type="text"
               value={urlInput}
@@ -386,6 +387,31 @@ function KbBrowserSlotContentInner({
               }}
               className="flex-1 min-w-0 bg-transparent text-body font-mono text-gray-700 dark:text-gray-200 focus:outline-none"
             />
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const url = activeTab?.url
+                if (!url) return
+                void window.api.writeClipboardText(url).then((result) => {
+                  if (!result?.success) return
+                  setCopied(true)
+                  if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
+                  copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1200)
+                }).catch(() => undefined)
+              }}
+              disabled={!activeTab?.url}
+              title={copied ? '已复制' : '复制链接'}
+              className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 invisible group-focus-within:visible ${
+                activeTab?.url
+                  ? copied
+                    ? 'text-emerald-500'
+                    : 'text-gray-500 hover:text-gray-700 hover:bg-black/5 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-white/10'
+                  : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+              }`}
+            >
+              <AppIcon name={copied ? 'check' : 'content_copy'} size={15} />
+            </button>
             {activeZoomFactor !== 1 && (
               <button
                 ref={zoomBtnRef}
@@ -410,30 +436,6 @@ function KbBrowserSlotContentInner({
             onNavigate={openBrowserUrl}
           />
 
-          <button
-            type="button"
-            onClick={() => {
-              const url = activeTab?.url
-              if (!url) return
-              void window.api.writeClipboardText(url).then((result) => {
-                if (!result?.success) return
-                setCopied(true)
-                if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
-                copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1200)
-              }).catch(() => undefined)
-            }}
-            disabled={!activeTab?.url}
-            title={copied ? '已复制' : '复制链接'}
-            className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
-              activeTab?.url
-                ? copied
-                  ? 'text-emerald-500'
-                  : 'text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10'
-                : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
-            }`}
-          >
-            <AppIcon name={copied ? 'check' : 'content_copy'} size={16} />
-          </button>
           <button
             type="button"
             onClick={() => {

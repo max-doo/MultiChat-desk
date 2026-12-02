@@ -88,6 +88,8 @@ export interface KbBrowserTabSnapshot {
   id: string
   url: string
   title: string
+  /** 最近一次采集的页面图标；随槽位快照持久化 */
+  favicon?: string
   isHibernated?: boolean
   hibernatedSnapshot?: { url: string; scrollY?: number } | null
   zoomFactor?: number

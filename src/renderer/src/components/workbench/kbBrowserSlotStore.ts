@@ -105,7 +105,7 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
               url: trimmed,
               isHibernated: false,
               hibernatedSnapshot: null,
-              ...(hostChanged ? { zoomFactor: 1 } : {})
+              ...(hostChanged ? { zoomFactor: 1, favicon: undefined } : {})
             }
           })
           return { ...current, tabs: nextTabs }
@@ -118,14 +118,34 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
             if (t.id !== tabId) return t
             const nextUrl = typeof meta.url === 'string' ? meta.url : t.url
             const title = typeof meta.title === 'string' ? meta.title : t.title
+            const favicon =
+              meta.favicon === null
+                ? undefined
+                : typeof meta.favicon === 'string'
+                  ? meta.favicon
+                  : t.favicon
             // 重定向落定跨 host 同样重置缩放（对齐 free.webUpdateTabMeta）
-            const zoomReset =
+            const hostChanged =
               typeof meta.url === 'string' &&
               meta.url !== t.url &&
               hostOfUrl(meta.url) !== hostOfUrl(t.url)
-            if (nextUrl === t.url && title === t.title && !zoomReset) return t
+            const nextFavicon = hostChanged ? undefined : favicon
+            if (
+              nextUrl === t.url &&
+              title === t.title &&
+              nextFavicon === t.favicon &&
+              !hostChanged
+            ) {
+              return t
+            }
             changed = true
-            return { ...t, url: nextUrl, title, ...(zoomReset ? { zoomFactor: 1 } : {}) }
+            return {
+              ...t,
+              url: nextUrl,
+              title,
+              favicon: nextFavicon,
+              ...(hostChanged ? { zoomFactor: 1 } : {})
+            }
           })
           return changed ? { ...current, tabs: nextTabs } : current
         })

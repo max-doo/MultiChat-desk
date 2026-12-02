@@ -14,7 +14,10 @@ export interface WebTabActions {
   webCloseTab: (tabId: string) => void
   webActivateTab: (tabId: string) => void
   webNavigateTab: (tabId: string, url: string) => void
-  webUpdateTabMeta: (tabId: string, meta: { url?: string; title?: string }) => void
+  webUpdateTabMeta: (
+    tabId: string,
+    meta: { url?: string; title?: string; favicon?: string | null }
+  ) => void
   webSetTabZoom: (tabId: string, zoomFactor: number) => void
   webSetTabHibernation: (
     tabId: string,

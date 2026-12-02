@@ -52,6 +52,8 @@ export interface FreeWebTab {
   id: string
   url: string
   title: string
+  /** 最近一次采集的页面图标；持久化供重启和休眠标签直接展示 */
+  favicon?: string
   isHibernated?: boolean
   hibernatedSnapshot?: { url: string; scrollY?: number } | null
   /** 页面缩放倍率（1 = 100%）；缺省视为 1。跨 host 导航自动重置——对齐 Chrome 按站点记忆缩放的简化版 */
