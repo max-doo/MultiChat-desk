@@ -7,15 +7,15 @@ import { app, ipcMain, dialog, clipboard, nativeImage, BrowserWindow, webContent
 import { registerWindowShellIpc } from './ipc/windowShell'
 import type { IpcContext } from './ipc/context'
 import { registerGenofficeIpc } from './ipc/genoffice'
+import { registerBrowserIpc } from './ipc/browser'
+import { registerMiscIpc } from './ipc/misc'
 
 // 兼容层：index.ts 原有的具名 import 保持不变（拆分方案 §4）。
 export { teardownGenofficeRenderer } from './ipc/genofficeGrants'
-import { is } from '@electron-toolkit/utils'
 import { basename, extname, join, dirname, resolve } from 'path'
 import { stat, readFile, writeFile, mkdir } from 'fs/promises'
 import type Store from 'electron-store'
-import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText, openDiagnosticsWindow, openCleanGoogleAuthWindow, registerQuickPrimaryWebview, setQuickSidebarExpanded, handleWebviewContextMenuAction, setNoteManager, registerWebviewKind, unregisterWebviewKind, syncFreeBrowserPanes, type WebviewKind } from './webviewManager'
-import type { WebviewContextMenuActionRequest } from '../shared/types/contextMenu'
+import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText, openCleanGoogleAuthWindow, setNoteManager } from './webviewManager'
 import { broadcastStateChange } from './stateBus'
 import { HistoryManager } from './api/historyManager'
 import { BackupService, defaultBackupFileName, BACKUP_DIALOG_FILTER } from './services/backupService'
@@ -30,12 +30,6 @@ import { MindmapService } from './services/MindmapService'
 import { MindmapLibraryService } from './services/mindmapLibraryService'
 import { saveMindmapFileInPlace } from './services/mindmapFileService'
 import { BrowserBookmarkService } from './services/BrowserBookmarkService'
-import type {
-    BrowserBookmarkAddLinkInput,
-    BrowserBookmarkAddShortcutInput,
-    BrowserBookmarkCreateFolderInput,
-    BrowserBookmarkRenameInput
-} from '../shared/types/browserBookmarks'
 import { isMindmapFileMaterial, mindmapFileKindOfPath } from '../shared/utils/mindmap'
 import { TaskSplitService } from './services/TaskSplitService'
 import { initBrowserUseService } from './services/browserUse'
@@ -197,8 +191,6 @@ import {
     writeGitignoreText as writeWorkspaceGitignoreText,
     GITIGNORE_CATEGORIES
 } from './services/gitignoreService'
-const pendingProbeRequests = new Map<string, { resolve: (v: unknown) => void; timer: ReturnType<typeof setTimeout> }>()
-const pendingRunResearchRequests = new Map<string, { resolve: (v: unknown) => void; timer: ReturnType<typeof setTimeout> }>()
 
 /**
  * 注册所有 IPC 处理器
@@ -236,136 +228,6 @@ export async function registerIpcHandlers(
     })
     const browserBookmarkService = new BrowserBookmarkService(dirname(store.path))
     await browserBookmarkService.init()
-    const browserBookmarkFailure = (error: unknown): { success: false; error: string } => ({
-        success: false,
-        error: error instanceof Error ? error.message : String(error)
-    })
-    ipcMain.handle('bookmarks:get-document', () => {
-        try {
-            return { success: true, data: browserBookmarkService.getDocument() }
-        } catch (error: unknown) {
-            return browserBookmarkFailure(error)
-        }
-    })
-    ipcMain.handle('bookmarks:add-link', async (_event, input: BrowserBookmarkAddLinkInput) => {
-        try {
-            return { success: true, data: await browserBookmarkService.addLink(input) }
-        } catch (error: unknown) {
-            return browserBookmarkFailure(error)
-        }
-    })
-    ipcMain.handle('bookmarks:create-folder', async (_event, input: BrowserBookmarkCreateFolderInput) => {
-        try {
-            return { success: true, data: await browserBookmarkService.createFolder(input) }
-        } catch (error: unknown) {
-            return browserBookmarkFailure(error)
-        }
-    })
-    ipcMain.handle('bookmarks:rename-node', async (_event, input: BrowserBookmarkRenameInput) => {
-        try {
-            return { success: true, data: await browserBookmarkService.renameNode(input) }
-        } catch (error: unknown) {
-            return browserBookmarkFailure(error)
-        }
-    })
-    ipcMain.handle('bookmarks:remove-node', async (_event, id: string) => {
-        try {
-            return { success: true, data: await browserBookmarkService.removeNode(id) }
-        } catch (error: unknown) {
-            return browserBookmarkFailure(error)
-        }
-    })
-    ipcMain.handle('bookmarks:add-shortcut', async (_event, input: BrowserBookmarkAddShortcutInput) => {
-        try {
-            return { success: true, data: await browserBookmarkService.addShortcut(input) }
-        } catch (error: unknown) {
-            return browserBookmarkFailure(error)
-        }
-    })
-    ipcMain.handle('bookmarks:remove-shortcut', async (_event, id: string) => {
-        try {
-            return { success: true, data: await browserBookmarkService.removeShortcut(id) }
-        } catch (error: unknown) {
-            return browserBookmarkFailure(error)
-        }
-    })
-    ipcMain.handle('bookmarks:discover-sources', async () => {
-        try {
-            return { success: true, data: await browserBookmarkService.discoverSources() }
-        } catch (error: unknown) {
-            return browserBookmarkFailure(error)
-        }
-    })
-    ipcMain.handle('bookmarks:import-source', async (_event, sourceId: string) => {
-        try {
-            return { success: true, data: await browserBookmarkService.importSource(sourceId) }
-        } catch (error: unknown) {
-            return browserBookmarkFailure(error)
-        }
-    })
-    ipcMain.handle('bookmarks:import-html', async (event) => {
-        try {
-            const owner = BrowserWindow.fromWebContents(event.sender)
-            const options: Electron.OpenDialogOptions = {
-                title: '导入 HTML 书签',
-                properties: ['openFile'],
-                filters: [{ name: 'HTML 书签', extensions: ['html', 'htm'] }]
-            }
-            const result = owner
-                ? await dialog.showOpenDialog(owner, options)
-                : await dialog.showOpenDialog(options)
-            if (result.canceled || !result.filePaths[0]) {
-                return { success: true, data: null }
-            }
-            return {
-                success: true,
-                data: await browserBookmarkService.importHtml(result.filePaths[0])
-            }
-        } catch (error: unknown) {
-            return browserBookmarkFailure(error)
-        }
-    })
-    ipcMain.handle('browseruse:register-pane', (_event, payload: { paneId?: string; wcId?: number; url?: string }) => {
-        if (typeof payload?.paneId !== 'string' || typeof payload?.wcId !== 'number') {
-            return { success: false, error: 'paneId/wcId 参数缺失' }
-        }
-        const result = browserUseService.registerPane(payload.paneId, payload.wcId, typeof payload.url === 'string' ? payload.url : '')
-        return result.ok ? { success: true } : { success: false, error: result.error }
-    })
-    ipcMain.handle('browseruse:unregister-pane', (_event, payload: { wcId?: number }) => {
-        if (typeof payload?.wcId !== 'number') return { success: false, error: 'wcId 参数缺失' }
-        browserUseService.unregisterPane(payload.wcId)
-        return { success: true }
-    })
-    ipcMain.handle('browseruse:pane-created', (_event, payload: { requestId?: string; paneId?: string; wcId?: number; error?: string }) => {
-        if (typeof payload?.requestId !== 'string') return { success: false, error: 'requestId 参数缺失' }
-        browserUseService.handlePaneCreated(payload as { requestId: string; paneId?: string; wcId?: number; error?: string })
-        return { success: true }
-    })
-    ipcMain.handle('browseruse:list-panes', () => {
-        return { success: true, data: browserUseService.listPanes() }
-    })
-    ipcMain.handle('browseruse:overlay-released', (_event, payload: { wcId?: number }) => {
-        if (typeof payload?.wcId !== 'number') return { success: false, error: 'wcId 参数缺失' }
-        browserUseService.handleUserRelease(payload.wcId)
-        return { success: true }
-    })
-    // dev-only 诊断通道：向指定 webContents 注入 sendInputEvent 键盘事件。
-    // 用途：接管链路回归验证（probe-escape-takeover.mjs）——sendInputEvent 与真实用户键盘
-    // 同走 before-input-event，而外部 CDP Input.* 走合成输入通道绕过该拦截，
-    // 键盘封锁/接管类行为离开本通道无法端到端验证。生产构建 is.dev 为 false 恒不可达。
-    ipcMain.handle('browseruse:debug-send-key', (_event, payload: { wcId?: number; keyCode?: string }) => {
-        if (!is.dev) return { success: false, error: 'dev-only' }
-        if (typeof payload?.wcId !== 'number' || typeof payload?.keyCode !== 'string') {
-            return { success: false, error: 'wcId/keyCode 参数缺失' }
-        }
-        const target = webContents.fromId(payload.wcId)
-        if (!target || target.isDestroyed()) return { success: false, error: 'webContents 不存在' }
-        target.focus()
-        target.sendInputEvent({ type: 'keyDown', keyCode: payload.keyCode })
-        target.sendInputEvent({ type: 'keyUp', keyCode: payload.keyCode })
-        return { success: true }
-    })
     const terminalService = new TerminalService()
     app.once('will-quit', () => terminalService.dispose())
 
@@ -375,115 +237,14 @@ export async function registerIpcHandlers(
       store,
       getMainWindow,
       openBrowserWindowInternal,
-      restartApp
+      restartApp,
+      browserUseService,
+      browserBookmarkService
     }
     registerWindowShellIpc(ipcContext)
     registerGenofficeIpc(ipcContext)
-
-    ipcMain.handle('tray:show-main', () => {
-        const w = getMainWindow()
-        if (w) showAndFocusWindow(w)
-        getQuickWindow()?.hide()
-        return { success: true }
-    })
-    ipcMain.handle('tray:hide-main', () => {
-        getMainWindow()?.hide()
-        return { success: true }
-    })
-    ipcMain.handle('tray:quit-app', () => {
-        app.quit()
-        return { success: true }
-    })
-    ipcMain.handle('quick:show', (_e, opts?: { focus?: boolean }) => {
-        const qw = getQuickWindow()
-        if (!qw) return { success: false, error: 'Quick Window not initialized' }
-        if (opts?.focus === false) {
-            qw.show()
-        } else {
-            showAndFocusWindow(qw)
-        }
-        return { success: true }
-    })
-    ipcMain.handle('quick:hide', () => {
-        getQuickWindow()?.hide()
-        return { success: true }
-    })
-    ipcMain.handle('quick:register-primary-webview', (event, id: number) => {
-        if (event.sender !== getQuickWindow()?.webContents || !Number.isInteger(id)) return { success: false }
-        return { success: registerQuickPrimaryWebview(id) }
-    })
-    ipcMain.handle('quick:set-sidebar-expanded', (event, expanded: boolean, panelWidth: number) => {
-        if (event.sender !== getQuickWindow()?.webContents || typeof expanded !== 'boolean' || !Number.isFinite(panelWidth) || panelWidth < 0 || panelWidth > 1400) return { success: false }
-        return { success: true, data: setQuickSidebarExpanded(expanded, panelWidth) }
-    })
-    ipcMain.handle('quick:get-always-on-top', () => {
-        const qw = getQuickWindow()
-        return qw ? qw.isAlwaysOnTop() : false
-    })
-    ipcMain.handle('quick:set-always-on-top', (_e, flag: boolean) => {
-        const qw = getQuickWindow()
-        if (qw) {
-            qw.setAlwaysOnTop(flag)
-        }
-        return { success: true }
-    })
-
-    ipcMain.handle('diagnostics:open-window', () => {
-        if (!is.dev) return { success: false, error: 'dev-only' }
-        openDiagnosticsWindow()
-        return { success: true }
-    })
-
-    ipcMain.handle('diagnostics:probe', async (_e, payload: { modelId: string; type: 'message' | 'research' | 'pick'; options?: { ancestorDepth?: number; childDepth?: number } }) => {
-        if (!is.dev) return { success: false, error: 'dev-only' }
-        const mainWin = getMainWindow()
-        if (!mainWin || mainWin.isDestroyed()) {
-            return { success: false, error: '主窗口未就绪' }
-        }
-        const reqId = `probe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-        const timeoutMs = payload.type === 'pick' ? 60000 : 5000
-        return new Promise((resolve) => {
-            const timer = setTimeout(() => {
-                pendingProbeRequests.delete(reqId)
-                resolve({ success: false, error: '主窗口响应超时' })
-            }, timeoutMs)
-            pendingProbeRequests.set(reqId, { resolve, timer })
-            mainWin.webContents.send('diagnostics:probe-request', { reqId, ...payload })
-        })
-    })
-
-    ipcMain.on('diagnostics:probe-response', (_e, payload: { reqId: string; result: unknown }) => {
-        const pending = pendingProbeRequests.get(payload.reqId)
-        if (!pending) return
-        clearTimeout(pending.timer)
-        pendingProbeRequests.delete(payload.reqId)
-        pending.resolve({ success: true, data: payload.result })
-    })
-
-    ipcMain.handle('diagnostics:run-research', async (_e, payload: { modelId: string }) => {
-        if (!is.dev) return { success: false, error: 'dev-only' }
-        const mainWin = getMainWindow()
-        if (!mainWin || mainWin.isDestroyed()) {
-            return { success: false, error: '主窗口未就绪' }
-        }
-        const reqId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-        return new Promise((resolve) => {
-            const timer = setTimeout(() => {
-                pendingRunResearchRequests.delete(reqId)
-                resolve({ success: false, error: '主窗口响应超时' })
-            }, 15000)
-            pendingRunResearchRequests.set(reqId, { resolve, timer })
-            mainWin.webContents.send('diagnostics:run-research-request', { reqId, ...payload })
-        })
-    })
-
-    ipcMain.on('diagnostics:run-research-response', (_e, payload: { reqId: string; result: { success: boolean; error?: string } }) => {
-        const pending = pendingRunResearchRequests.get(payload.reqId)
-        if (!pending) return
-        clearTimeout(pending.timer)
-        pendingRunResearchRequests.delete(payload.reqId)
-        pending.resolve({ success: true, data: payload.result })
-    })
+    registerBrowserIpc(ipcContext)
+    registerMiscIpc(ipcContext)
 
     ipcMain.on('state:sync', (event, partialState: Record<string, unknown>) => {
         broadcastStateChange(event.sender.id, partialState)
@@ -493,47 +254,6 @@ export async function registerIpcHandlers(
     })
     ipcMain.handle('shortcut:set', (_event, config: Partial<ShortcutConfig>) => {
         return updateShortcuts(config)
-    })
-
-    ipcMain.handle('webview:execute-contextmenu-action', async (_event, args: WebviewContextMenuActionRequest) => {
-        return await handleWebviewContextMenuAction(args.wcId, args.actionKey, args.data)
-    })
-
-    // 浏览器型 webview 登记：自由工作台 web 面板在拿到 webContentsId 后声明类型，
-    // 主进程按类型路由外链（ai=系统浏览器；browser=面板内导航/新开标签）。
-    // 仅允许登记为 browser 或回退 ai，webContents 销毁时 webviewManager 侧自动清理注册表。
-    ipcMain.handle('webview:register-type', async (_event, args: { wcId: number; kind: WebviewKind }) => {
-        if (!args || typeof args.wcId !== 'number' || args.wcId <= 0) {
-            return { success: false, error: 'invalid wcId' }
-        }
-        if (args.kind !== 'ai' && args.kind !== 'browser') {
-            return { success: false, error: 'invalid kind' }
-        }
-        if (args.kind === 'browser') {
-            registerWebviewKind(args.wcId, 'browser')
-            // 锁定合成器视觉缩放（Chromium 的 ctrl+wheel/pinch 默认走模糊的视觉缩放），
-            // 页面缩放统一由渲染层按 Chrome 阶梯驱动 setZoomFactor 实现，避免双重缩放。
-            try {
-                const wc = webContents.fromId(args.wcId)
-                if (wc && !wc.isDestroyed()) {
-                    void wc.setVisualZoomLevelLimits(1, 1).catch(() => undefined)
-                }
-            } catch {
-                // webContents 竞态销毁时静默降级
-            }
-        } else {
-            unregisterWebviewKind(args.wcId)
-        }
-        return { success: true }
-    })
-
-    // 自由工作台浏览器面板名册同步（渲染层 → 主进程，ipcMain.on 单向）：
-    // 名册仅作 AI 面板外链的路由判据（存在面板 → 面板内开标签；无 → 系统浏览器）。
-    ipcMain.on('free:sync-browser-panes', (_event, args: { paneIds?: unknown }) => {
-        const ids = Array.isArray(args?.paneIds)
-            ? (args.paneIds as unknown[]).filter((id): id is string => typeof id === 'string' && id.length > 0)
-            : []
-        syncFreeBrowserPanes(ids)
     })
 
     const noteManager = new NoteManager(store)
@@ -1262,11 +982,6 @@ export async function registerIpcHandlers(
       } catch (error) {
         return { success: false, error: String(error) }
       }
-    })
-
-    ipcMain.handle('open-browser-window', (_event, url: string) => {
-        console.log('[Main] Request to open new window:', url)
-        openBrowserWindowInternal(url)
     })
 
     ipcMain.handle('selection-toolbar:get', () => {
