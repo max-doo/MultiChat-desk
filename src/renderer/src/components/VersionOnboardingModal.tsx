@@ -6,12 +6,13 @@ import { buildSkillInstallCommand } from '../utils/cliGuide'
 import type { CliIntegrationStatus } from '../../../shared/types/cli'
 import './VersionOnboardingModal.css'
 
-const TOTAL_STEPS = 3
+const TOTAL_STEPS = 4
 
 const STEP_LABELS = [
   '第 1 页：自由组合模式',
   '第 2 页：文档工作台',
-  '第 3 页：multideck CLI'
+  '第 3 页：快捷窗口',
+  '第 4 页：multideck CLI'
 ] as const
 
 function FreeWorkbenchIllustration(): JSX.Element {
@@ -219,6 +220,200 @@ function WorkbenchIllustration(): JSX.Element {
   )
 }
 
+function QuickWindowIllustration(): JSX.Element {
+  return (
+    <svg viewBox="0 0 520 280" className="w-full h-auto block select-none" aria-label="快捷窗口快捷键唤出动画">
+      <defs>
+        <linearGradient id="voQkDesktopLight" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#e0edff" />
+          <stop offset="55%" stopColor="#eef4ff" />
+          <stop offset="100%" stopColor="#e6faf8" />
+        </linearGradient>
+        <linearGradient id="voQkDesktopDark" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#0f172a" />
+          <stop offset="55%" stopColor="#172338" />
+          <stop offset="100%" stopColor="#0d2129" />
+        </linearGradient>
+        <clipPath id="voQkDesktopClip">
+          <rect x="24" y="38" width="472" height="226" rx="12" />
+        </clipPath>
+      </defs>
+
+      {/* 电脑桌面屏幕壳（顶部留出弹窗关闭按钮安全区） */}
+      <rect x="24" y="38" width="472" height="226" rx="12" className="vo-svg-desktop-bg" strokeWidth="1.2" />
+
+      <g clipPath="url(#voQkDesktopClip)">
+        {/* 桌面顶部状态栏 */}
+        <rect x="24" y="38" width="472" height="17" className="vo-svg-desktop-bar" />
+        <circle cx="38" cy="46.5" r="2.5" fill="#3b82f6" />
+        <text x="46" y="49.2" fontSize="7.5" className="vo-svg-muted" fontWeight="600">我的电脑桌面</text>
+        <text x="480" y="49.2" textAnchor="end" fontSize="7.5" className="vo-svg-muted" fontFamily="monospace">21:00</text>
+
+        {/* 桌面左侧应用图标 */}
+        <g transform="translate(36, 66)">
+          <rect x="0" y="0" width="22" height="22" rx="5.5" fill="#3b82f6" fillOpacity="0.18" stroke="#3b82f6" strokeOpacity="0.35" strokeWidth="0.9" />
+          <rect x="5" y="6" width="12" height="9" rx="1.8" fill="#3b82f6" fillOpacity="0.7" />
+          <rect x="2" y="26" width="18" height="3.2" rx="1.5" className="vo-svg-muted" fillOpacity="0.55" />
+
+          <rect x="0" y="36" width="22" height="22" rx="5.5" fill="#f59e0b" fillOpacity="0.18" stroke="#f59e0b" strokeOpacity="0.35" strokeWidth="0.9" />
+          <rect x="6" y="41" width="10" height="12" rx="1.5" fill="#f59e0b" fillOpacity="0.7" />
+          <rect x="2" y="62" width="18" height="3.2" rx="1.5" className="vo-svg-muted" fillOpacity="0.55" />
+        </g>
+
+        {/* 桌面左侧应用窗口：浏览器（划词选中） */}
+        <g transform="translate(70, 64)">
+          <rect x="0" y="0" width="176" height="130" rx="8" className="vo-svg-doc-bg" strokeWidth="1.1" />
+          <circle cx="12" cy="12" r="2.5" fill="#cbd5e1" />
+          <circle cx="21" cy="12" r="2.5" fill="#cbd5e1" />
+          <circle cx="30" cy="12" r="2.5" fill="#cbd5e1" />
+          <text x="40" y="14.5" fontSize="8" className="vo-svg-muted" fontWeight="600">浏览器</text>
+          <rect x="0" y="23" width="176" height="1" className="vo-svg-divider-fill" />
+
+          <rect x="12" y="36" width="52" height="5" rx="2.5" className="vo-svg-line" />
+          <rect x="12" y="51" width="56" height="12" rx="3" fill="#f59e0b" fillOpacity="0.28" stroke="#f59e0b" strokeWidth="0.9" className="vo-qk-sel-bar" />
+          <rect x="16" y="55" width="44" height="4" rx="2" fill="#d97706" fillOpacity="0.78" className="vo-qk-sel-bar" />
+          <rect x="12" y="72" width="58" height="5" rx="2.5" className="vo-svg-line" />
+          <rect x="12" y="85" width="46" height="5" rx="2.5" className="vo-svg-line" />
+          <rect x="12" y="98" width="52" height="5" rx="2.5" className="vo-svg-line" />
+        </g>
+
+        {/* 桌面右侧应用窗口：办公文档（结果回填） */}
+        <g transform="translate(270, 70)">
+          <rect x="0" y="0" width="210" height="128" rx="8" className="vo-svg-doc-bg" strokeWidth="1.1" />
+          <circle cx="12" cy="12" r="2.5" fill="#cbd5e1" />
+          <circle cx="21" cy="12" r="2.5" fill="#cbd5e1" />
+          <circle cx="30" cy="12" r="2.5" fill="#cbd5e1" />
+          <text x="150" y="14.5" fontSize="8" className="vo-svg-muted" fontWeight="600">办公文档</text>
+          <rect x="0" y="23" width="210" height="1" className="vo-svg-divider-fill" />
+
+          <rect x="120" y="36" width="76" height="5" rx="2.5" className="vo-svg-line" />
+          <rect x="120" y="49" width="64" height="5" rx="2.5" className="vo-svg-line" />
+          <rect x="120" y="62" width="72" height="5" rx="2.5" className="vo-svg-line" />
+
+          <g transform="translate(120, 75)">
+            <g className="vo-qk-paste-bar">
+              <rect x="0" y="0" width="78" height="23" rx="4.5" fill="#10b981" fillOpacity="0.16" stroke="#10b981" strokeWidth="0.9" />
+              <rect x="6" y="5.5" width="50" height="4.5" rx="2" fill="#10b981" fillOpacity="0.78" />
+              <rect x="6" y="13.5" width="62" height="4.5" rx="2" fill="#10b981" fillOpacity="0.52" />
+            </g>
+          </g>
+
+          <rect x="120" y="108" width="66" height="5" rx="2.5" className="vo-svg-line" />
+        </g>
+
+        {/* 桌面底部 Dock / 任务栏 */}
+        <g transform="translate(172, 236)">
+          <rect x="0" y="0" width="176" height="22" rx="11" className="vo-svg-card-bg" strokeWidth="1" />
+          <rect x="16" y="4.5" width="13" height="13" rx="3.5" fill="#94a3b8" fillOpacity="0.28" />
+          <rect x="44" y="4.5" width="13" height="13" rx="3.5" fill="#94a3b8" fillOpacity="0.28" />
+          <rect x="72" y="4.5" width="13" height="13" rx="3.5" fill="#3b82f6" />
+          <circle cx="78.5" cy="19.5" r="1.2" fill="#3b82f6" />
+          <rect x="100" y="4.5" width="13" height="13" rx="3.5" fill="#94a3b8" fillOpacity="0.28" />
+          <rect x="128" y="4.5" width="13" height="13" rx="3.5" fill="#94a3b8" fillOpacity="0.28" />
+          <rect x="150" y="6" width="12" height="10" rx="2.5" fill="#10b981" fillOpacity="0.28" />
+        </g>
+      </g>
+
+      {/* 角落录屏按键记录提示（柔和半透明风格，显示后自动消失） */}
+      <g transform="translate(34, 184)">
+        <g className="vo-qk-hud-pop">
+          <rect x="0" y="0" width="154" height="46" rx="8" className="vo-svg-card-bg vo-qk-hud-rect" fillOpacity="0.94" strokeWidth="1" />
+
+          {/* Windows */}
+          <rect x="8" y="7" width="24" height="14" rx="3.5" fill="#3b82f6" fillOpacity="0.12" />
+          <text x="20" y="16.5" textAnchor="middle" fontSize="7" className="vo-svg-blue-ink" fontWeight="600">Win</text>
+          <rect x="37" y="7" width="23" height="14" rx="3.5" className="vo-svg-keycap" strokeWidth="0.8" />
+          <text x="48.5" y="16.5" textAnchor="middle" fontSize="6.8" className="vo-svg-ink" fontFamily="monospace" fontWeight="600">Ctrl</text>
+          <text x="64" y="16.5" textAnchor="middle" fontSize="7" className="vo-svg-muted">+</text>
+          <rect x="68" y="7" width="27" height="14" rx="3.5" className="vo-svg-keycap" strokeWidth="0.8" />
+          <text x="81.5" y="16.5" textAnchor="middle" fontSize="6.6" className="vo-svg-ink" fontFamily="monospace" fontWeight="600">Shift</text>
+          <text x="99" y="16.5" textAnchor="middle" fontSize="7" className="vo-svg-muted">+</text>
+          <rect x="103" y="7" width="42" height="14" rx="3.5" className="vo-svg-keycap" strokeWidth="0.8" />
+          <text x="124" y="16.5" textAnchor="middle" fontSize="6.6" className="vo-svg-ink" fontFamily="monospace" fontWeight="600">Space</text>
+
+          {/* macOS */}
+          <rect x="8" y="25" width="24" height="14" rx="3.5" fill="#64748b" fillOpacity="0.14" />
+          <text x="20" y="34.5" textAnchor="middle" fontSize="7" className="vo-svg-ink" fontWeight="600">Mac</text>
+          <rect x="37" y="25" width="23" height="14" rx="3.5" className="vo-svg-keycap" strokeWidth="0.8" />
+          <text x="48.5" y="35" textAnchor="middle" fontSize="8" className="vo-svg-ink" fontWeight="600">⌘</text>
+          <text x="64" y="34.5" textAnchor="middle" fontSize="7" className="vo-svg-muted">+</text>
+          <rect x="68" y="25" width="27" height="14" rx="3.5" className="vo-svg-keycap" strokeWidth="0.8" />
+          <text x="81.5" y="34.5" textAnchor="middle" fontSize="6.6" className="vo-svg-ink" fontFamily="monospace" fontWeight="600">Shift</text>
+          <text x="99" y="34.5" textAnchor="middle" fontSize="7" className="vo-svg-muted">+</text>
+          <rect x="103" y="25" width="42" height="14" rx="3.5" className="vo-svg-keycap" strokeWidth="0.8" />
+          <text x="124" y="34.5" textAnchor="middle" fontSize="6.6" className="vo-svg-ink" fontFamily="monospace" fontWeight="600">Space</text>
+        </g>
+      </g>
+
+      {/* 居中唤出的快捷窗口（外层定位、内层动效分离） */}
+      <g transform="translate(144, 58)">
+        <g className="vo-qk-win-pop">
+          <rect x="0" y="0" width="232" height="170" rx="10" className="vo-svg-card-bg" strokeWidth="1.4" />
+          <rect x="0" y="27.5" width="232" height="1" className="vo-svg-divider-fill" />
+
+          {/* 顶栏：模型切换 + 置顶 / 主界面 / 侧栏 */}
+          <g transform="translate(10, 6)">
+            <rect x="0" y="0" width="64" height="16" rx="8" className="vo-svg-ai-bg" strokeWidth="0.9" />
+            <circle cx="9" cy="8" r="3" fill="#3b82f6" />
+            <text x="16" y="10.8" fontSize="8" className="vo-svg-blue-ink" fontWeight="600">Gemini ▾</text>
+          </g>
+
+          <g transform="translate(140, 6)">
+            <rect x="0" y="0" width="18" height="16" rx="5" fill="#94a3b8" fillOpacity="0.14" />
+            <path d="M 9 3.8 L 11.4 6.2 L 10.2 7.4 L 11 9.5 L 7 9.5 L 7.8 7.4 L 6.6 6.2 Z M 9 9.5 L 9 12.6" fill="none" stroke="#64748b" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" />
+
+            <rect x="22" y="0" width="34" height="16" rx="5" fill="#94a3b8" fillOpacity="0.14" />
+            <text x="39" y="10.8" textAnchor="middle" fontSize="7.2" className="vo-svg-muted" fontWeight="600">主界面</text>
+
+            <rect x="60" y="0" width="22" height="16" rx="5" fill="#94a3b8" fillOpacity="0.14" />
+            <g fill="none" stroke="#64748b" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="66.5" y="4" width="9" height="8" rx="1.5" />
+              <line x1="72" y1="4" x2="72" y2="12" />
+            </g>
+          </g>
+
+          {/* 划词带入提问气泡（外层定位、内层动效） */}
+          <g transform="translate(12, 36)">
+            <g className="vo-qk-msg-in">
+              <rect x="0" y="0" width="208" height="22" rx="6" fill="#f59e0b" fillOpacity="0.14" stroke="#f59e0b" strokeOpacity="0.45" strokeWidth="0.9" />
+              <rect x="7" y="4.5" width="26" height="13" rx="3.5" fill="#f59e0b" fillOpacity="0.22" />
+              <text x="20" y="13.5" textAnchor="middle" fontSize="7.5" className="vo-svg-amber-ink" fontWeight="600">划词</text>
+              <rect x="39" y="8.5" width="118" height="5" rx="2.5" fill="#d97706" fillOpacity="0.55" />
+            </g>
+          </g>
+
+          {/* AI 回答区（外层定位、内层动效） */}
+          <g transform="translate(12, 65)">
+            <g className="vo-qk-reply-in">
+              <rect x="0" y="0" width="208" height="63" rx="7" className="vo-svg-ai-bg" strokeWidth="1" />
+              <circle cx="12" cy="13" r="3.2" fill="#3b82f6" />
+              <text x="20" y="15.8" fontSize="8" className="vo-svg-blue-ink" fontWeight="600">快捷窗口</text>
+              <rect x="11" y="25" width="166" height="5.5" rx="2.5" fill="#3b82f6" fillOpacity="0.72" />
+              <rect x="11" y="37" width="136" height="5.5" rx="2.5" fill="#3b82f6" fillOpacity="0.48" />
+              <rect x="11" y="49" width="108" height="5.5" rx="2.5" fill="#3b82f6" fillOpacity="0.34" />
+            </g>
+          </g>
+
+          {/* 底部输入框 */}
+          <g transform="translate(12, 136)">
+            <rect x="0" y="0" width="208" height="26" rx="8" className="vo-svg-doc-bg" strokeWidth="1" />
+            <text x="11" y="16" fontSize="8" className="vo-svg-muted">随时输入提问…</text>
+            <circle cx="193" cy="13" r="7" fill="#3b82f6" />
+            <path d="M 190.8 13.5 L 193 10.8 L 195.2 13.5 M 193 10.8 L 193 15.8" fill="none" stroke="#ffffff" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+          </g>
+        </g>
+      </g>
+
+      {/* 跨应用互动连线：左划词带入 → 居中快捷窗 → 右回填原应用 */}
+      <path d="M 134 122 C 142 122, 146 105, 162 105" fill="none" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" className="vo-qk-beam-in-line" />
+      <circle r="3.6" fill="#f59e0b" className="vo-qk-beam-in-dot" />
+
+      <path d="M 358 154 C 372 154, 378 154, 392 154" fill="none" stroke="#10b981" strokeWidth="1.8" strokeLinecap="round" className="vo-qk-beam-out-line" />
+      <circle r="3.6" fill="#10b981" className="vo-qk-beam-out-dot" />
+    </svg>
+  )
+}
+
 function CliSkillIllustration(): JSX.Element {
   return (
     <svg viewBox="0 0 520 228" className="w-full h-auto block select-none" aria-label="multideck CLI Skill 动画">
@@ -280,7 +475,7 @@ function CliSkillIllustration(): JSX.Element {
 
 /**
  * 新版本功能引导弹窗：在安装或更新版本后首次打开首页时居中展示；
- * 含自由组合模式、文档工作台与 multideck CLI Skill 三页引导。
+ * 含自由组合模式、文档工作台、快捷窗口与 multideck CLI Skill 四页引导。
  * 用户关闭后记录版本号与安装标记，后续重启不再弹出，直至下次安装或更新。
  */
 export default function VersionOnboardingModal(): JSX.Element | null {
@@ -384,7 +579,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
         <AppIcon name="close" size={16} />
       </button>
 
-      {/* 等高叠放容器：前两页 SVG 280px 与第 3 页按钮行等高，锁定三页高度一致 */}
+      {/* 等高叠放容器：前三页 SVG 280px 与第 4 页按钮行等高，锁定四页高度一致 */}
       <div className="grid">
         {/* 第 1 页：自由组合模式 */}
         <div
@@ -426,11 +621,31 @@ export default function VersionOnboardingModal(): JSX.Element | null {
           </div>
         </div>
 
-        {/* 第 3 页：multideck CLI Skill */}
+        {/* 第 3 页：快捷窗口 */}
         <div
           aria-hidden={step !== 2}
           className={`col-start-1 row-start-1 flex flex-col transition-opacity duration-200 ${
             step === 2 ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="vo-hero-stage vo-anim-quick flex w-full flex-1 items-center">
+            <QuickWindowIllustration />
+          </div>
+          <div className="px-6 pt-5 pb-4">
+            <h2 className="text-title font-semibold text-text-primary dark:text-white">
+              快捷窗口：快捷键唤出，跨应用互动
+            </h2>
+            <p className="mt-1.5 text-body leading-relaxed text-text-secondary dark:text-slate-300">
+              在任意应用中按下快捷键即可居中呼出（Windows：Ctrl + Shift + Space / macOS：⌘ + Shift + Space），划词带入提问并将结果回填。
+            </p>
+          </div>
+        </div>
+
+        {/* 第 4 页：multideck CLI Skill */}
+        <div
+          aria-hidden={step !== 3}
+          className={`col-start-1 row-start-1 flex flex-col transition-opacity duration-200 ${
+            step === 3 ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
         >
           <div className="vo-hero-stage vo-anim-cli flex w-full flex-1 items-center">
@@ -447,7 +662,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                tabIndex={step === 2 ? 0 : -1}
+                tabIndex={step === 3 ? 0 : -1}
                 disabled={!status.skillDir}
                 onClick={() => { void handleCopyInstallCmd() }}
                 className="h-9 rounded-lg bg-primary px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
@@ -456,7 +671,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
               </button>
               <button
                 type="button"
-                tabIndex={step === 2 ? 0 : -1}
+                tabIndex={step === 3 ? 0 : -1}
                 disabled={!status.skillDir}
                 onClick={handleOpenSkillDir}
                 className="h-9 rounded-lg border border-gray-200 bg-sidebar px-4 text-body text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
@@ -466,7 +681,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
               {needsAddToPath && (
                 <button
                   type="button"
-                  tabIndex={step === 2 ? 0 : -1}
+                  tabIndex={step === 3 ? 0 : -1}
                   disabled={addingPath}
                   onClick={() => { void handleAddToPath() }}
                   className="h-9 rounded-lg border border-amber-300 bg-amber-50 px-3.5 text-label font-medium text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300"

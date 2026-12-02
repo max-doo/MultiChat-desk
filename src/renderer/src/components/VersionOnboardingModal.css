@@ -232,7 +232,111 @@
 }
 
 /* ============================================================
-   P3: multideck CLI Skill SVG 动画（6s 循环）
+   P3: 快捷窗口 SVG 动画（7.6s 循环）
+   模拟用户电脑桌面：左下角轻量化按键记录浮层（显示后消失）→ 快捷窗口居中呼出并与桌面应用互动
+   ============================================================ */
+@keyframes vo-qk-sel-sweep {
+  0%, 2% { opacity: 0; transform: scaleX(0.15); }
+  10%, 84% { opacity: 1; transform: scaleX(1); }
+  92%, 100% { opacity: 0; transform: scaleX(0.15); }
+}
+@keyframes vo-qk-hud-lifecycle {
+  0%, 5% { opacity: 0; transform: translateY(6px) scale(0.96); }
+  12%, 25% { opacity: 1; transform: translateY(0) scale(1); }
+  32%, 100% { opacity: 0; transform: translateY(-2px) scale(0.97); }
+}
+@keyframes vo-qk-hud-glow {
+  0%, 9% { stroke: #cbd5e1; }
+  15%, 26% { stroke: #3b82f6; }
+  32%, 100% { stroke: #cbd5e1; }
+}
+@keyframes vo-qk-win-pop {
+  0%, 31% { opacity: 0; transform: translateY(8px) scale(0.92); }
+  40%, 88% { opacity: 1; transform: translateY(0) scale(1); }
+  95%, 100% { opacity: 0; transform: translateY(6px) scale(0.95); }
+}
+@keyframes vo-qk-beam-in-line {
+  0%, 36% { opacity: 0; stroke-dashoffset: 60; }
+  44% { opacity: 1; stroke-dashoffset: 0; }
+  56% { opacity: 0.55; stroke-dashoffset: 0; }
+  64%, 100% { opacity: 0; stroke-dashoffset: 0; }
+}
+@keyframes vo-qk-beam-in-dot {
+  0%, 36% { opacity: 0; offset-distance: 0%; }
+  38% { opacity: 1; }
+  48% { opacity: 1; offset-distance: 100%; }
+  52%, 100% { opacity: 0; offset-distance: 100%; }
+}
+@keyframes vo-qk-msg-in {
+  0%, 42% { opacity: 0; transform: translateY(4px); }
+  49%, 88% { opacity: 1; transform: translateY(0); }
+  95%, 100% { opacity: 0; transform: translateY(4px); }
+}
+@keyframes vo-qk-reply-in {
+  0%, 49% { opacity: 0; transform: translateY(5px); }
+  57%, 88% { opacity: 1; transform: translateY(0); }
+  95%, 100% { opacity: 0; transform: translateY(4px); }
+}
+@keyframes vo-qk-beam-out-line {
+  0%, 60% { opacity: 0; stroke-dashoffset: 60; }
+  68% { opacity: 1; stroke-dashoffset: 0; }
+  82% { opacity: 0.55; stroke-dashoffset: 0; }
+  89%, 100% { opacity: 0; stroke-dashoffset: 0; }
+}
+@keyframes vo-qk-beam-out-dot {
+  0%, 60% { opacity: 0; offset-distance: 0%; }
+  62% { opacity: 1; }
+  72% { opacity: 1; offset-distance: 100%; }
+  76%, 100% { opacity: 0; offset-distance: 100%; }
+}
+@keyframes vo-qk-paste-in {
+  0%, 67% { opacity: 0; transform: scaleX(0.2); }
+  74%, 88% { opacity: 1; transform: scaleX(1); }
+  95%, 100% { opacity: 0; transform: scaleX(0.2); }
+}
+
+.vo-anim-quick .vo-qk-sel-bar {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: vo-qk-sel-sweep 7.6s ease-out infinite;
+}
+.vo-anim-quick .vo-qk-hud-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vo-qk-hud-lifecycle 7.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.vo-anim-quick .vo-qk-hud-rect { animation: vo-qk-hud-glow 7.6s ease-in-out infinite; }
+.vo-anim-quick .vo-qk-win-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vo-qk-win-pop 7.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.vo-anim-quick .vo-qk-beam-in-line {
+  stroke-dasharray: 60;
+  animation: vo-qk-beam-in-line 7.6s ease-out infinite;
+}
+.vo-anim-quick .vo-qk-beam-in-dot {
+  offset-path: path("M 134 122 C 142 122, 146 105, 162 105");
+  animation: vo-qk-beam-in-dot 7.6s ease-in-out infinite;
+}
+.vo-anim-quick .vo-qk-msg-in { animation: vo-qk-msg-in 7.6s ease-out infinite; }
+.vo-anim-quick .vo-qk-reply-in { animation: vo-qk-reply-in 7.6s ease-out infinite; }
+.vo-anim-quick .vo-qk-beam-out-line {
+  stroke-dasharray: 60;
+  animation: vo-qk-beam-out-line 7.6s ease-out infinite;
+}
+.vo-anim-quick .vo-qk-beam-out-dot {
+  offset-path: path("M 358 154 C 372 154, 378 154, 392 154");
+  animation: vo-qk-beam-out-dot 7.6s ease-in-out infinite;
+}
+.vo-anim-quick .vo-qk-paste-bar {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: vo-qk-paste-in 7.6s ease-out infinite;
+}
+
+/* ============================================================
+   P4: multideck CLI Skill SVG 动画（6s 循环）
    ============================================================ */
 @keyframes vo-cli-packet-out {
   0%, 10% { opacity: 0; offset-distance: 0%; }
@@ -282,3 +386,15 @@
 .dark .vo-svg-doc-bg { fill: #1e293b; stroke: #475569; }
 .vo-svg-teal-bg { fill: #f0fdfa; stroke: #5eead4; }
 .dark .vo-svg-teal-bg { fill: rgba(20, 184, 166, 0.14); stroke: rgba(45, 212, 191, 0.45); }
+.vo-svg-desktop-bg { fill: url(#voQkDesktopLight); stroke: #cbd5e1; }
+.dark .vo-svg-desktop-bg { fill: url(#voQkDesktopDark); stroke: #334155; }
+.vo-svg-desktop-bar { fill: rgba(255, 255, 255, 0.72); }
+.dark .vo-svg-desktop-bar { fill: rgba(15, 23, 42, 0.65); }
+.vo-svg-blue-ink { fill: #1d4ed8; }
+.dark .vo-svg-blue-ink { fill: #93c5fd; }
+.vo-svg-amber-ink { fill: #b45309; }
+.dark .vo-svg-amber-ink { fill: #fcd34d; }
+.vo-svg-keycap { fill: #f8fafc; stroke: #cbd5e1; }
+.dark .vo-svg-keycap { fill: #0f172a; stroke: #475569; }
+.vo-svg-divider-fill { fill: #e2e8f0; }
+.dark .vo-svg-divider-fill { fill: #334155; }
