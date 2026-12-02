@@ -139,10 +139,9 @@ export function useDebateRunner() {
             : { opponent: { modelId, speech, timestamp: Date.now() } }),
         }
         useAppStore.getState().appendDebateTurnToHistory(cid, record)
-        await store.recordConversationTurn(cid, {
-          turnId: key, userMessage: prompt, timestamp: record.proponent?.timestamp ?? record.opponent!.timestamp,
-          responses: { [`slot-${slotIndex}`]: speech, [modelId]: speech }
-        })
+        // 发言正文只由 debateTurns 承载：历史快照、辩论回放、裁判总结全部读 debateTurns，
+        // 曾同时写入 turns.responses 的 slot-N 与 modelId 两份同文副本，无任何读取方，纯冗余。
+        // turns 的 userMessage 已在发送前落盘，保留供标题兜底与导出使用。
         const ref = useAppStore.getState().webviewRefs.get(`slot-${slotIndex}`)
         if (ref?.getWebContentsId() === pending.webContentsId) {
           const item = useAppStore.getState().history.find(item => item.id === cid)
