@@ -2,6 +2,13 @@ import type { BrowserWindow } from 'electron'
 import type Store from 'electron-store'
 import type { BrowserBookmarkService } from '../services/BrowserBookmarkService'
 import type { BrowserUseService } from '../services/browserUse'
+import type { NoteManager } from '../noteManager'
+import type { MindmapService } from '../services/MindmapService'
+import type { MindmapLibraryService } from '../services/mindmapLibraryService'
+import type { LegacyMigrationService } from '../services/legacyMigrationService'
+import type { HistoryManager } from '../api/historyManager'
+import type { BackupService } from '../services/backupService'
+import type { AnnotationChangedEvent } from '../../shared/types/annotations'
 
 /**
  * IPC 域注册上下文：编排器（ipcHandlers.ts）一次性构建，注入各域注册函数。
@@ -21,4 +28,19 @@ export interface IpcContext {
     // ---- 服务实例（批次三引入：browser 域消费） ----
     browserUseService: BrowserUseService
     browserBookmarkService: BrowserBookmarkService
+
+    // ---- 服务实例（批次四引入：notesMindmap/historyBackup 域消费） ----
+    noteManager: NoteManager
+    mindmapService: MindmapService
+    mindmapLibrary: MindmapLibraryService
+    legacyMigration: LegacyMigrationService
+    historyManager: HistoryManager
+    backupService: BackupService
+
+    // ---- 跨域广播与写入门控（批次四引入） ----
+    // notesChanged：workbench 域约 10 处 handler 也消费（批次五），故进 context 而非随域私藏
+    notesChanged: () => void
+    broadcastNotes: (channel: 'notes:changed' | 'mindmaps:task-changed', data?: unknown) => void
+    broadcastAnnotations: (event: AnnotationChangedEvent) => void
+    assertLegacyWritable: (id?: string) => Promise<void>
 }
