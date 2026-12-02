@@ -1239,6 +1239,9 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       // 用户显式激活即消费 Governor 强休标记：后续唤醒属用户意图，LRU 救援链放行
       consumeGovernorHibernatedTab(paneId, tabId)
       commit({ panes: { ...state.panes, [paneId]: { ...pane, activeTabId: tabId } } })
+      // 激活冷标签/休眠标签会新增一枚活跃 webview，补一轮容量裁决，
+      // 防止逐标签激活绕过硬上限（此前仅页面级批量唤醒才补裁决）
+      void useAppStore.getState().enforceWebviewCapacity()
     },
 
     webNavigateTab: (paneId, tabId, url) => {

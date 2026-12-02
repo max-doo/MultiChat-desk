@@ -40,6 +40,8 @@ export interface FreeWebTabViewHandle {
   suspend: () => Promise<{ success: boolean; error?: string }>
   resume: () => Promise<{ success: boolean; error?: string }>
   isHibernated: () => boolean
+  /** 页面当前是否在发声（休眠豁免判定）；webview 未附着/已销毁时返回 false */
+  isAudible: () => boolean
   /** 首个 dom-ready 自动唤醒是否仍在等待（true 表示新挂载实例，救援逻辑不得重复介入） */
   isAutoResumePending: () => boolean
   getCurrentUrl: () => string
@@ -189,6 +191,13 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
         suspend: async () => methods.suspend(),
         resume: async () => methods.resume(),
         isHibernated: () => methods.isHibernated(),
+        isAudible: () => {
+          try {
+            return webviewRef.current?.isCurrentlyAudible() === true
+          } catch {
+            return false
+          }
+        },
         isAutoResumePending: () => isAutoResumePending(),
         getCurrentUrl: () => methods.getCurrentUrl(),
         openFindBar: () => {
