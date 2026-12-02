@@ -44,6 +44,45 @@ export function validateMindmapMarkdown(markdown: string): string {
   return root
 }
 
+/**
+ * 良性格式漂移修复：列表缩进宽度整倍于统一单位（如每层 4/6/8 空格）时，
+ * 层级语义是唯一确定的（markmap 渲染按此语义正常显示），可无损折半到每层两空格。
+ * 仅当严格校验失败且缩放后能通过校验才返回缩放稿，其余情形原样返回——
+ * 混宽缩进、非法行等真实歧义不做猜测，交给校验报错。
+ */
+export function normalizeMindmapIndentation(markdown: string): string {
+  const text = normalizeMindmapNewlines(markdown)
+  try {
+    validateMindmapMarkdown(text)
+    return text
+  } catch {
+    // 未通过严格校验才尝试缩进缩放
+  }
+  const lines = text.split('\n')
+  const indents: number[] = []
+  for (const line of lines) {
+    if (!line.trim()) continue
+    if (/^#{1,3} \S/.test(line)) continue
+    const item = line.match(/^( *)[-*] \S/)
+    if (!item || item[1].length % 2) return text
+    if (item[1].length > 0) indents.push(item[1].length)
+  }
+  const unit = indents.length ? Math.min(...indents) : 0
+  if (unit <= 2) return text
+  for (const indent of indents) if (indent % unit) return text
+  const rescaled = lines.map(line => {
+    const item = line.match(/^( +)([-*] .*)$/)
+    if (!item) return line
+    return `${' '.repeat((item[1].length / unit) * 2)}${item[2]}`
+  }).join('\n')
+  try {
+    validateMindmapMarkdown(rescaled)
+    return rescaled
+  } catch {
+    return text
+  }
+}
+
 export function parseMindmapModifyResponse(text: string): MindmapModifyResponse {
   if (text.length > 200_000) throw new Error('修改回复超过 200000 字符')
   // Normalize protocol lines only; indentation and whitespace inside edits are data.

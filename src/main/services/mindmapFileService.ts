@@ -3,7 +3,7 @@ import path from 'path'
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promises'
 import { randomUUID } from 'crypto'
 import { assertSafePath, markWorkspaceSelfWrite } from './workbenchService'
-import { validateMindmapMarkdown } from '../../shared/utils/mindmapEdits'
+import { normalizeMindmapIndentation, normalizeMindmapNewlines, validateMindmapMarkdown } from '../../shared/utils/mindmapEdits'
 import {
   MINDMAPS_DIR,
   MINDMAP_FILE_LIMIT,
@@ -17,7 +17,6 @@ import {
   serializeMindmapFile,
   sanitizeMindmapFileName
 } from '../../shared/utils/mindmapFile'
-import { normalizeMindmapNewlines } from '../../shared/utils/mindmapEdits'
 
 export interface ScannedMindmapFile {
   relativePath: string
@@ -90,7 +89,7 @@ export async function readMindmapFile(root: string, relativePath: string): Promi
   const title = parsed.frontmatter.title ?? ''
   const platform = parsed.frontmatter.platform
   const updatedAt = parsed.frontmatter.updatedAt
-  const body = normalizeMindmapNewlines(parsed.body)
+  const body = normalizeMindmapIndentation(parsed.body)
   return { relativePath: toPosix(path.relative(root, abs)), id, source, title, platform, updatedAt, mtimeMs: info.mtimeMs, body, extras: parsed.frontmatter.extras }
 }
 
@@ -160,7 +159,7 @@ export async function scanMindmapFiles(root: string): Promise<MindmapScanResult>
         platform: parsed.frontmatter.platform,
         updatedAt: parsed.frontmatter.updatedAt,
         mtimeMs: info.mtimeMs,
-        body: normalizeMindmapNewlines(parsed.body),
+        body: normalizeMindmapIndentation(parsed.body),
         extras: parsed.frontmatter.extras
       })
     } catch {
@@ -283,7 +282,9 @@ export async function saveMindmapFileInPlace(
   if (!info?.isFile()) throw new Error('导图文件不存在')
   const raw = (await readFile(abs)).toString('utf8').replace(/^\uFEFF/, '')
   const parsed = parseMindmapFile(raw)
-  const diskBody = normalizeMindmapNewlines(parsed.body)
+  // 冲突比对按规范化后的语义正文：外部编辑器按通用 Markdown 习惯用每层 4 空格时，
+  // 与面板内的两空格规范稿是同一棵树，不能据此误判「外部修改」。
+  const diskBody = normalizeMindmapIndentation(parsed.body)
   const fm = parsed.frontmatter
   if (!next.force) {
     // 版本戳冲突：文件被其他窗口/面板保存过。
@@ -297,7 +298,8 @@ export async function saveMindmapFileInPlace(
       throw error
     }
   }
-  validateImportedBody(next.body)
+  const body = normalizeMindmapIndentation(next.body)
+  validateImportedBody(body)
   const id = isMindmapId(fm.id) ? fm.id! : randomUUID()
   const updatedAt = Math.max(Date.now(), (fm.updatedAt ?? 0) + 1)
   const title = next.title.trim() || fm.title || '未命名导图'
@@ -312,7 +314,7 @@ export async function saveMindmapFileInPlace(
   const tmp = `${abs}.${randomUUID()}.tmp`
   markWorkspaceSelfWrite(root)
   try {
-    await writeFile(tmp, serializeMindmapFile(fields, next.body), 'utf8')
+    await writeFile(tmp, serializeMindmapFile(fields, body), 'utf8')
     await rename(tmp, abs)
   } finally {
     await rm(tmp, { force: true }).catch(() => undefined)

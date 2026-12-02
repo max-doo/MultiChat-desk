@@ -12,7 +12,7 @@ import { normalizeNoteTranscriptMarkdown, mergeTranscriptSnapshots } from '../sh
 import { scanMindmapFiles, readMindmapFile, writeMindmapFile, removeMindmapFile, allocateMindmapFileName, renameMindmapFile, rewriteMindmapFileSource, validateImportedBody, mindmapNestedPathOf, type MindmapScanResult, type ScannedMindmapFile } from './services/mindmapFileService'
 import { authorizeWorkspaceRoot, canonicalDefaultWorkspacePath } from './services/workbenchService'
 import { MINDMAPS_DIR, MINDMAP_FILE_SUFFIX, isMindmapId, parseMindmapFile } from '../shared/utils/mindmapFile'
-import { normalizeMindmapNewlines } from '../shared/utils/mindmapEdits'
+import { normalizeMindmapIndentation, normalizeMindmapNewlines } from '../shared/utils/mindmapEdits'
 type LegacyNote = ConversationNote & { snapshot?: string }
 type StoredConversation = Omit<Partial<NoteConversation>, 'notes'> & { id: string; notes: LegacyNote[] }
 
@@ -446,7 +446,7 @@ export class NoteManager {
         // 之后所有写操作都被 duplicate 保护卡死。目标侧保留现行元数据，丢弃搬入副本。
         try {
           const [fromParsed, targetParsed] = [parseMindmapFile(fromBody), parseMindmapFile(targetBody)]
-          const sameBody = normalizeMindmapNewlines(fromParsed.body).replace(/\n+$/, '') === normalizeMindmapNewlines(targetParsed.body).replace(/\n+$/, '')
+          const sameBody = normalizeMindmapIndentation(fromParsed.body).replace(/\n+$/, '') === normalizeMindmapIndentation(targetParsed.body).replace(/\n+$/, '')
           if (isMindmapId(fromParsed.frontmatter.id) && fromParsed.frontmatter.id === targetParsed.frontmatter.id && sameBody) {
             await rm(fromPath, { force: true })
             return
