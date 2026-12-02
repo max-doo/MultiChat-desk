@@ -1268,11 +1268,15 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
         // 同 host（含回到起始页）保留用户当前缩放。
         const hostChanged =
           trimmed.length > 0 && hostOfUrl(trimmed) !== hostOfUrl(t.url)
+        // 回到起始页（空地址）：清空标题与图标。起始页没有实体 webview，
+        // 元数据回流通道无人覆写，不清空则标签条残留关闭前的名称和 favicon。
+        const isResetToStart = trimmed.length === 0
         return {
           ...t,
           url: trimmed,
           isHibernated: false,
           hibernatedSnapshot: null,
+          ...(isResetToStart ? { title: '', favicon: undefined } : {}),
           ...(hostChanged ? { zoomFactor: 1, favicon: undefined } : {})
         }
       })

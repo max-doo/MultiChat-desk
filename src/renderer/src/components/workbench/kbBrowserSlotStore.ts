@@ -103,11 +103,15 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
             if (sameUrl && !t.isHibernated) return t
             // 显式导航弃休眠快照；跨 host 重置缩放（对齐 free.webNavigateTab）
             const hostChanged = trimmed.length > 0 && hostOfUrl(trimmed) !== hostOfUrl(t.url)
+            // 回到起始页同步清空标题与图标（对齐 free.webNavigateTab：
+            // 起始页无 webview 元数据回流，不清则标签残留旧名称/favicon）
+            const isResetToStart = trimmed.length === 0
             return {
               ...t,
               url: trimmed,
               isHibernated: false,
               hibernatedSnapshot: null,
+              ...(isResetToStart ? { title: '', favicon: undefined } : {}),
               ...(hostChanged ? { zoomFactor: 1, favicon: undefined } : {})
             }
           })
