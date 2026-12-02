@@ -1,0 +1,10 @@
+# electron-builder 分架构打包需要全部平台预编译二进制随包；
+# pnpm 默认只装宿主架构的 optionalDependencies，显式放宽
+supportedArchitectures:
+  os:
+    - darwin
+    - win32
+    - linux
+  cpu:
+    - x64
+    - arm64

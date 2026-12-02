@@ -117,5 +117,11 @@
     "vitest": "^3.2.7",
     "zod": "^4.6.7",
     "zustand": "^4.4.7"
+  },
+  "optionalDependencies": {
+    "monio-napi-darwin-arm64": "1.0.13",
+    "monio-napi-darwin-x64": "1.0.13",
+    "monio-napi-linux-x64-gnu": "1.0.13",
+    "monio-napi-win32-x64-msvc": "1.0.13"
   }
 }
