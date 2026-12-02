@@ -16,7 +16,7 @@ import {
   WORKBENCH_BASE_MIN_LEFT_WIDTH,
   WORKBENCH_MIN_EDITOR_WIDTH
 } from '../store/workbenchStore'
-import { useUpdateReminder } from '../hooks/useUpdateState'
+import { openUpdateRelease, useUpdateReminder } from '../hooks/useUpdateState'
 import CustomContextMenu from './CustomContextMenu'
 import VersionOnboardingModal from './VersionOnboardingModal'
 import FreeTopPill from './free/FreeTopPill'
@@ -105,6 +105,24 @@ function WorkbenchPaneToggles(): JSX.Element {
   )
 }
 
+function UpdateBadge({ className = '' }: { className?: string }): JSX.Element | null {
+  const { hasUpdate, releaseUrl } = useUpdateReminder()
+  if (!hasUpdate) return null
+
+  return (
+    <button
+      type="button"
+      title="发现新版本，打开下载页面"
+      aria-label="发现新版本，打开下载页面"
+      onClick={() => openUpdateRelease(releaseUrl)}
+      className={`no-drag flex h-5 shrink-0 items-center gap-0.5 rounded-full border border-red-200 bg-red-50 px-1.5 text-tiny font-semibold text-red-500 transition-colors hover:bg-red-100 dark:border-white/10 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25 ${className}`}
+    >
+      <AppIcon name="arrow_upward" size={12} />
+      <span>更新</span>
+    </button>
+  )
+}
+
 /**
  * 主布局组件
  * 包含主内容区域
@@ -115,7 +133,6 @@ function Layout({ children }: LayoutProps): JSX.Element {
   const { displayMode, setDisplayMode, resetPaneRatios, openSettings, closeSettings, settingsReturnPage, setHistoryOpen, productMode, setProductMode, currentPage, isNewSession, textInserted, activeModels, debateState } = useAppStore()
   const productModeConfig = useAppStore((s) => s.productModeConfig)
   const visibleProductModes = productModeConfig.order.filter(m => !productModeConfig.hidden.includes(m))
-  const { hasUpdate } = useUpdateReminder()
   const agentSettingsOpen = useAgentSettingsDialogStore((s) => s.isOpen)
   const closeAgentSettings = useAgentSettingsDialogStore((s) => s.close)
   const leftPaneWidth = useWorkbenchStore((s) => s.leftPaneWidth)
@@ -327,7 +344,6 @@ function Layout({ children }: LayoutProps): JSX.Element {
       >
         <AppIcon name="settings" size={16} />
         {!compact && <span className="text-xs font-normal whitespace-nowrap">设置</span>}
-        {hasUpdate && <span className="absolute right-0.5 top-0.5 w-1.5 h-1.5 rounded-full bg-red-500 ring-2 ring-white/80" />}
       </button>
       <button
         type="button"
@@ -389,7 +405,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
         aria-label="最小化窗口"
         title="最小化"
         onClick={() => window.api.minimizeWindow()}
-        className="flex w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06]"
+        className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06]"
       >
         <WindowsCaptionIcon name="minimize" />
       </button>
@@ -398,7 +414,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
         aria-label={isWindowMaximized ? '还原窗口' : '最大化窗口'}
         title={isWindowMaximized ? '还原' : '最大化'}
         onClick={() => window.api.maximizeWindow()}
-        className="flex w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06]"
+        className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06]"
       >
         <WindowsCaptionIcon name={isWindowMaximized ? 'restore' : 'maximize'} />
       </button>
@@ -407,7 +423,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
         aria-label="关闭窗口"
         title="关闭"
         onClick={() => window.api.closeWindow()}
-        className="flex w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-[#c42b1c] hover:text-white active:bg-[#a52a1e] dark:text-[#e5e5e5]"
+        className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-[#c42b1c] hover:text-white active:bg-[#a52a1e] dark:text-[#e5e5e5]"
       >
         <WindowsCaptionIcon name="close" />
       </button>
@@ -525,6 +541,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
                 >
                   <div className="flex-1 min-w-[4px] h-full drag-region" />
                   <div className="flex items-center gap-1 shrink-0 no-drag">
+                    <UpdateBadge />
                     <WorkbenchPaneToggles />
                     {window.api.platform === 'darwin' && renderEntryButtons(rightPaneWidth < 360)}
                   </div>
@@ -538,6 +555,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
                 }`}
               >
                 <div className="flex items-center gap-1 shrink-0 no-drag">
+                  <UpdateBadge />
                   <WorkbenchPaneToggles />
                   {window.api.platform === 'darwin' && renderEntryButtons(!isWideWindow)}
                 </div>
@@ -605,10 +623,12 @@ function Layout({ children }: LayoutProps): JSX.Element {
 
             {window.api.platform === 'win32' ? (
               <div className="relative z-20 -mr-4 flex h-full min-w-[138px] items-center justify-end drag-region">
+                <UpdateBadge className="mr-2" />
                 {windowsCaptionButtons}
               </div>
             ) : (
               <div className="relative z-10 min-w-[120px] drag-region h-full flex items-center justify-end gap-1">
+                <UpdateBadge />
                 {currentPage !== 'settings' && renderEntryButtons(false)}
               </div>
             )}
