@@ -38,7 +38,7 @@ Long-term reusable lessons, durable decisions, and recurring project gotchas. Do
 
 - **渲染层文本剪贴板在 webview 交互后必然写入失败**：`navigator.clipboard.writeText` 在 `document.hasFocus()===false` 时一律拒绝（Chrome 安全模型），而用户点击 webview 内任意位置后宿主 document 即失焦——浏览器面板类 UI 的"复制链接"按钮在此场景静默失败。统一走主进程 `clipboard.writeText` 的 IPC（本项目为 `write-clipboard-text`）。另外 electron-vite dev 的多文件批改动中，main/preload 触发的整进程重启与渲染 HMR 存在时序竞态，组件实例可能停留在旧逻辑（DOM 视觉正确但 handler 是 stale 闭包），验证前必须整页 reload 或干净重启，否则会测出假阴性。
 
-- **webview 运行时采集态（favicon/title 等）的清理不能绑在 effect cleanup**：LRU 卸载、休眠换人、StrictMode 重放都会触发 cleanup，但都不是语义上的导航——cleanup 里清空共享状态（如页级 favicons map）会导致标签重挂载后永久退回兜底占位图标。清理时机的正确锚点是 webview 的 `did-navigate` 事件（语义导航才作废旧图标）；effect cleanup 只负责 removeEventListener，不做状态清理。
+- **favicon 是标签恢复态，不是瞬时 UI 状态**：浏览器标签在重启后只挂载活跃/温备项，其余休眠标签没有实体 webview；若图标只存在页级 `favicons` map，休眠标签会长期显示占位，冷启动则全部丢失。正确做法是把 `favicon` 并入 `FreeWebTab` / `KbBrowserTabSnapshot` 随标签元数据持久化，由 `page-favicon-updated` 写入、`did-stop-loading` 对 SPA/非标准站点兜底补采；跨 host 导航在 store 元数据层清空旧图标，`about:blank` 恢复和 LRU 重挂载不得清空。effect cleanup 只负责 removeEventListener，不清理状态。
 
 - **浏览器书签导入与 favicon 展示要把结构兼容和加载回退分开处理**：Chromium `Bookmarks` 按 `bookmark_bar` / `other` / `synced` 根解析；Netscape HTML 在 linkedom 下常出现 `<p>` 包裹、大写 `HREF` 与嵌套 `<DL>`，应遍历实际 `dt/h3/dl` 结构，不能依赖固定兄弟节点。同一来源按规范化文件路径哈希后整体替换，避免重复导入。手动收藏优先保存 webview 当前 favicon；导入书签没有 Chromium 图标库时按“已保存 favicon → 站点 favicon.ico → 第三方图标服务 → 首字块”逐级回退，每个网络来源必须设置超时，否则挂起请求会阻断后续回退。透明 favicon 加载成功后必须立即隐藏首字占位，否则占位字会从图标下方透出；验收以 `img.complete && naturalWidth > 0` 且占位文本为空为准。
 
@@ -657,6 +657,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **执行旧计划前重新核对代码锚点**：行号、Find/Replace 块和函数签名可能随代码演进漂移。修改前用 `rg` 和文件读取核对实际入口；在原授权范围内调整实施细节，只有目标、范围或风险发生实质变化时才重新确认。不能盲套旧计划，也不为每次锚点漂移增设计划文件。
 
 - **暂停后被恢复的任务必须以新 git 事实为准**：并行协作期间其他 worker 或用户会持续提交，恢复时旧基线统计、旧文件内容、旧工作区假设全部失效。先重新 `git status`/`git diff` 核对他人未提交改动（这些文件只允许最小范围叠加自己的职责内修改，绝不能回退），重新读取当前文件内容再动手，不沿用暂停前的任何内容记忆。
+
+- **巨型文件拆分/搬迁方案的完整性核验必须机器化且用多重集比对（2026-12 ipcHandlers 拆分审查实证）**：人工清点通道/符号清单必然漏——`ipcMain.handle` 用模板字符串在 `for` 循环里动态注册的通道不进正则提取结果（ipcHandlers.ts 的 `history`/`summary-history` 分页 4 通道全靠人工登记）；module-level 区间边界不能按行号整段划（diagnostics 的 pending Map 嵌在 genoffice 状态区中间）。验证搬迁完整性时，"去重排序后的文本 diff"有三个系统性盲区：中间态下新旧并存时两边都漏 diff 也为空、`sort -u` 恰好抹掉重复注册（Electron 重复 `ipcMain.handle` 启动即崩）、动态注册不进清单。正确做法：搬迁前生成带每通道出现次数的基准多重集清单（字面+人工登记动态项），每批后全量重新生成并做多重集 diff，计数 1→0 为漏搬、1→2 为重复注册。同理，退出钩子（`will-quit`/`before-quit` 多处分散注册）和注入式接线（`setXxx`/`registerXxxHook`/fire-and-forget 清扫）必须在方案阶段全部列出归属，漏搬不崩只泄漏，是最难发现的回归。
 
 - **杀 dev 进程要杀 Electron 主进程而不是 npm 壳**：`kill_shell` 或 Ctrl+C 只终止 `npm run dev` 的 node 包装进程，`electron.exe` 主进程会变孤儿继续持有 Named Pipe 和端口，导致“新实例”实际仍是旧代码在响应。Windows 下用 `taskkill //PID <electron主进程PID> //T` 杀整棵树；在 git-bash 里，`node -e` 内联串和 heredoc 中的 `\\.\pipe\` 反斜杠会被 MSYS 二次坍缩，写管道测试应落盘为 `.mjs` 文件或用 `String.fromCharCode(92)` 构造路径。
 

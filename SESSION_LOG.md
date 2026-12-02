@@ -2,6 +2,120 @@
 
 ## 2026-12-02
 
+### 16:52 | Codex
+
+- done: 完成 ipcHandlers.ts（5590 行/363 通道）按域拆分：9 个域文件 + 纯编排器，分 5 批提交；独立 worker 全程验收 PASS——通道多重集 363/363 无漏搬、12 组高风险 handler 语义级 IDENTICAL、架构纪律全合规；dev 冒烟 CDP 实测 9 个域只读 IPC 全部返回；AGENTS.md 同步新结构，方案归档
+- decision: 直接执行而非派发 worker：批次间强依赖（同一文件接力手术），并行会冲突；收尾后另派独立 worker 做验收
+- added:
+  - `src/main/ipc/windowShell.ts`
+  - `src/main/ipc/genoffice.ts`
+  - `src/main/ipc/genofficeGrants.ts`
+  - `src/main/ipc/browser.ts`
+  - `src/main/ipc/misc.ts`
+  - `src/main/ipc/notesMindmap.ts`
+  - `src/main/ipc/historyBackup.ts`
+  - `src/main/ipc/workbench.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/main/ipc/automationSession.ts`
+  - `src/main/ipc/context.ts`
+  - `docs/archive/2026-12/ipc-handlers-split-plan.md`
+- modified:
+  - `src/main/ipcHandlers.ts`
+- lesson: 搬迁深层次文件时动态 import() 的相对路径不会报在搬迁源上而是运行时才炸——必须全文扫 ../shared/ 浅层路径；通道完备性验证要用带计数的多重集 diff（sort -u 会抹掉重复注册）并人工登记模板字符串动态注册通道
+
+### 16:52 | Codex
+
+- done: 清理项目 ESLint warning 至 0
+- context: 用户要求处理现有 13 条 warning；标准 lint 命令实际报告 13 条而非 15 条。
+- decision: 只做类型收口，不添加 eslint-disable，不改变成功执行路径；脚本配置复用 ModelSelector 派生类型，webview 返回值改用 unknown。
+- modified:
+  - `src/main/summaryPrompts.ts`
+  - `src/main/services/AgentTaskService.ts`
+  - `src/renderer/src/components/HistoryDrawer.tsx`
+  - `src/renderer/src/hooks/useWebviewActions.ts`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/utils/geminiCanvasExtractor.ts`
+  - `src/renderer/src/utils/qwenReportExtractor.ts`
+  - `src/shared/utils/webviewScripts.ts`
+
+### 15:10 | root
+
+- done: 新增浏览器面板历史记录与自动淘汰方案，覆盖标题展示、有界 favicon 缓存、用户导航采集、SPA 元数据归属、历史面板、设置入口和实施验收；完成三轮独立复核并收口表述。
+- context: 自由工作台 web 面板与知识库浏览器共用 webview 栈，目前只有临时后退/前进栈；工作区存在大量与本任务无关的未提交改动。
+- decision: 默认保留 90 天并设 10,000 条上限，提供 7/30/90/180 天档位；历史与 favicon 分文件存储，favicon 按 origin/source 去重并以 512 个 origin、4 MB 总预算和引用回收控制膨胀；历史行以标题为主、域名为辅。
+- added:
+  - `docs/workbench/browser-history-retention-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+
+### 14:23 | root
+
+- done: 校正浏览器历史方案文档的最终修订时间戳
+- context: 方案正文与独立复核结论不变；仅将文档头部修订时间改为系统当前时间
+- modified:
+  - `docs/workbench/browser-history-retention-plan.md`
+
+### 14:23 | root
+
+- done: 完成浏览器面板历史记录与自动淘汰方案，并通过独立 worker 的三轮聚焦复核
+- context: 覆盖自由工作台 web 面板与知识库侧栏浏览器；方案文档为 docs/workbench/browser-history-retention-plan.md；本次仅出方案，不实施功能
+- decision: 采用主进程 BrowserHistoryService + 页面级 URL 合并；默认保留 90 天、最多 10000 条、写入预算 16MB/加载上限 20MB；历史入口复用书签下拉的双页弹层；通过用户导航意图桥隔离休眠恢复与 Agent 自动导航
+- added:
+  - `docs/workbench/browser-history-retention-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+
+### 14:21 | Codex
+
+- done: 撰写插件系统设计文档：预置办公插件（飞书/钉钉/Notion/邮箱/网盘/搜索）注册表、一键授权三形态（粘贴/OAuth/API key）、设置页 Skill和插件 双 tab 改造方案；调研确认钉钉有官方 MCP 生态、Google/企微放弃接入
+- context: 用户要求基于 MCP/插件生态调研产出详细开发文档，设置页改为 Skill和插件 双 tab，MCP 服务器设置并入插件 tab
+- decision: 插件=预置打包单元（MCP配置模板+skill+鉴权描述），不做新运行时；skill模板放build/plugin-assets而非build/skills避免未安装即被扫描；Google因OAuth验证成本、企微因生态缺失明确不做；钉钉修正为可接入（官方MCP网关+OAuth 2.0）
+- added:
+  - `docs/agent/agent-plugin-system-design.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+
+### 14:06 | Codex
+
+- done: 浏览器地址栏复制链接入口移入输入框末端，仅在地址栏聚焦时显示；复制入口置于缩放入口之前，避免缩放态尾部空位。自由工作台 Web 面板与知识库浏览器槽位同步。
+- context: 截图对应自由工作台浏览器面板；知识库浏览器槽位与自由工作台共用标签条/webview/LRU，但地址栏 UI 各自内联实现，本次同步保持一致性。已通过 ESLint（0 error）、web tsc 与 pnpm run build。
+- decision: 复制按钮置于缩放按钮之前，使用 group-focus-within 控制可见性；不抽离共享地址栏组件，避免为单次小改动扩大重构范围。
+- modified:
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx;src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
+
+### 13:58 | Codex
+
+- done: 修复浏览器面板 favicon 冷启动丢失与延迟：favicon 纳入 FreeWebTab/KbBrowserTabSnapshot 持久化，自由布局与知识库侧栏统一从标签元数据渲染，跨 host 导航清空，did-stop-loading 补采。
+- context: 隔离实例 faviconcheck（CDP 9660）实测：Bing 图标写入 config-dev.json，重启后 DOM img.complete=true/12x12；lint 0 errors、双端 tsc、build 通过。未提交、未切分支。
+- decision: 图标以标签元数据为唯一事实源；保留原始 URL / data URL，不新增远程 favicon 服务或额外缓存基础设施。
+- modified:
+  - `src/shared/types/freeWorkbench.ts`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/free/web/webTabStoreContext.ts`
+  - `src/renderer/src/components/workbench/kbBrowserSlotStore.ts`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
+- lesson(promoted): favicon 是标签恢复态而非瞬时 UI 状态：只有活跃/温备标签挂载 webview，未持久化会让休眠标签在重启后长期退回占位；导航清空应在 store 元数据层处理，才能区分初次恢复与真实跨站导航。
+
+### 13:45 | Codex
+
+- done: 评估 ipcHandlers.ts 拆分必要性并产出完整拆分方案（docs/design/ipc-handlers-split-plan.md），经独立 worker 审查后修订：修正通道统计（359→363 含 4 个动态注册）、genoffice 搬迁范围边界、补齐 4 个退出钩子与 5 条注入式接线清单、annotations 归属判定归 workbench、验证方法改为多重集全量 diff、明确时序语义差异与 context 增量纪律
+- context: src/main/ipcHandlers.ts 5590 行、363 个运行时通道、近两天 15 个提交触及，拆分方向经独立审查确认成立
+- added:
+  - `scratch/ipc-split-review.md`
+- modified:
+  - `docs/design/ipc-handlers-split-plan.md`
+- lesson(promoted): 巨型文件拆分的方案审查必须机器核对通道/闭包清单：动态注册通道（模板字符串 for 循环）正则是抓不到的；简单文本 diff 验证法在中间态恒为空且会抹掉重复注册，必须用带计数的多重集全量比对
+
+### 13:40 | Codex
+
+- done: 撰写 1.3.6 CHANGELOG：对比 v1.3.5 以来 211 个提交，归纳品牌更名 MultiDeck、自由组合多面板、Office 原生编辑、Agent 子代理/MCP/记忆/浏览器控制等九大主题写入 CHANGELOG.md
+- decision: 不逐条罗列提交，按用户可见价值重组为 9 个主题段落，延续 1.3.5 条目的 Added/Fixed/Removed 结构与'概括：解释'句式
+- modified:
+  - `CHANGELOG.md`
+
 ### 13:08 | Antigravity
 
 - done: Implement persistent Chrome auth profile (Plan A) for Google multi-account coexistence and in-app Google OAuth reuse for third-party sites
