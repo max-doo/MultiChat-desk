@@ -475,7 +475,9 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
           >
             {headerLeading}
             <div
-              className={`flex-1 min-w-0 ${draggableHeader ? 'no-drag' : ''}`}
+              // flex-1 撑满后的空白区属于头部拖拽热区；交互已由 button/input/select 精确排除，
+              // 再套 no-drag 会把整条中段变成拖拽死区。
+              className="flex-1 min-w-0"
               title={isSessionActive ? '当前对话进行中，需开启新对话才可更换模型' : ''}
             >
               <CustomDropdown
