@@ -2,6 +2,212 @@
 
 ## 2026-12-02
 
+### 23:27 | Codex
+
+- done: 修复末标签关闭复位后残留旧标题/favicon：导航到空地址（回到起始页）时同步清空 title 与 favicon（freeWorkbenchStore.webNavigateTab + kbBrowserSlotStore 适配层对齐）
+- modified:
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/renderer/src/components/workbench/kbBrowserSlotStore.ts`
+- lesson(promoted): 起始页形态没有实体 webview，元数据回流通道（webUpdateTabMeta）无人覆写——任何『复位回起始页/清空页面』的通道必须同步清空展示元数据（title/favicon），否则 UI 残留上一页的陈旧投影
+
+### 23:15 | Codex
+
+- done: 工具结果图片直铺对话流 + lightbox 查看；browser_screenshot 结果文字精简（去 URL/体积/冗余句）
+- context: 用户反馈截图结果里的 URL 多余、图片不要再套卡片；评估后确认 URL 压缩后无实际用途（回看读落盘文件、看现状重截）
+- added:
+  - `scratch/toolimg-verify/cdp-toolimg-verify.cjs`
+  - `scratch/toolimg-verify/cdp-scan.cjs`
+  - `scratch/toolimg-verify/cdp-scan2.cjs`
+- modified:
+  - `src/main/services/browserUse/browserUseTools.ts`
+  - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
+  - `.memory/KNOWLEDGE.md`
+- lesson: dev 实例 electron-vite renderer 模块路径以 src/renderer 为根（/src/components/... 而非 /src/renderer/src/...），错路径会被 SPA fallback 成 index.html 静默 200
+
+### 23:09 | Codex
+
+- done: 修复浏览器面板末标签无法关闭：仅剩一个非起始页标签时允许关闭，关闭语义为复位回起始页（面板保留、无确认弹窗，用户裁决）；起始页末标签不渲染关闭按钮；Ctrl+W 关闭语义收口进共享 FreeWebTabStrip，知识库侧栏浏览器槽位同步受益
+- decision: 末标签关闭=复位起始页而非销毁面板（面板是工作区布局成员），复位损失与多标签关闭同级（URL经历史可找回）故不做确认弹窗；关闭语义单点持有于共享标签条避免双通道漂移
+- modified:
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `docs/workbench/free-workbench-design-and-dev-plan.md`
+
+### 23:00 | Codex
+
+- done: 排查并修复 tsc 报 @tiptap/pm 导出缺失的假性错误：node_modules 中 14 个包文件的 ACL 在 2026-05 目录迁移拷贝中损坏（缺 CodexSandboxUsers/Users 读权限），沙箱内读取 EPERM 导致 export * 解析为空模块级联出上千条 TS2305/TS7006；对受损包目录执行 icacls /reset /T 恢复继承 ACL 后，全量扫描清零、web/node 两侧类型检查均零错误通过
+- modified:
+  - `node_modules ACL（gitignored，非仓库文件）：prosemirror-state/keymap/gapcursor/orderedmap/rope-sequence/tslib@1.14.1/node-addon-api 整包 + prosemirror-commands/history/model/transform/view/fast-equals/linkedom 部分文件`
+- lesson(promoted): Codex 沙箱内 tsc/构建报大面积'模块无导出成员'类错误时先验证是否 ACL/EPERM 假象：沙箱进程以 CodexSandboxUsers 组读取文件，若 node_modules 经跨机拷贝/备份还原继承了源机 ACL（仅 Administrators/SYSTEM/原用户），沙箱内 readFile 会 EPERM 而 stat 正常，tsc 对 export * 静默降级为空模块。判别法：沙箱外跑同一命令零错误即证实；修复用 icacls /reset /T 恢复继承，勿重装依赖
+
+### 22:45 | Codex
+
+- done: browser_screenshot 截图内联回传模型，旧截图并入统一上下文压缩（阈值触发、保留最近 N 个工具调用、窗口外批量替换为带路径占位符），补齐落盘失败兜底与占位文字截断
+- context: 用户提出 browser_screenshot 先落盘再读图低效，并要求截图压缩跟随上下文压缩机制而非固定最近几轮
+- modified:
+  - `src/main/services/browserUse/browserUseTools.ts`
+  - `src/main/extensions/contextCompression.ts`
+  - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
+  - `docs/agent/browser-use-impl-contract.md`
+  - `docs/agent/browser-use-design.md`
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+- lesson(promoted): 截图图片在 tool_result 钩子之后才被内核归一化；L1 含图片必须整条跳过，旧图清理必须复用 L2 阈值+keep 窗口批量替换，避免每回合改前缀摧毁 prompt cache
+
+### 22:11 | codex
+
+- done: 为 browser-use 新增 PDF 读取能力：同 Session 取字节、pdfjs 内存按页抽文本/目录，browser_snapshot 对 PDF 只返回转接提示，长文档分段读取，扫描件明确提示无文本层。
+- context: 用户要求解决 Agent browser use 无法阅读 PDF；已确认不新增依赖，验收由用户执行。
+- decision: 不落盘、不 OCR、不让模型凭记忆补全；单文件 40MB 上限，默认前 3 页/12000 字符，pages 续读，mode=outline 先看目录；新增 browser_read_pdf 为 deferred 工具。
+- added:
+  - `src/main/services/browserUse/pdfContent.ts`
+  - `src/main/extensions/deferredToolsCatalog.ts`
+- modified:
+  - `src/main/services/browserUse/BrowserUseService.ts`
+  - `src/main/services/browserUse/browserUseTools.ts`
+  - `src/main/services/browserUse/serializerTypes.ts`
+  - `src/main/services/permissionPolicy.ts`
+  - `src/main/ipc/browser.ts`
+  - `src/preload/index.ts`
+  - `docs/agent/browser-use-design.md`
+  - `docs/agent/browser-use-impl-contract.md`
+- lesson: Chromium PDF 正文在 PDFium/OOPIF 中，DOM 序列化不可用；从同一 Session.fetch 取字节并用项目已有 pdfjs-dist 解析是无需落盘的最小方案。
+- unresolved: dev 实例 CDP 端到端验收由用户执行，需重启 dev 载入 main/preload 新代码。
+
+### 22:05 | Codex
+
+- done: 去掉辩论模式的 3 倍回复冗余：不再向 turns.responses 重复写入 slot-N/modelId 两份同文副本，发言正文仅由 debateTurns 承载
+- decision: debateTurns 是辩论唯一读取源（历史快照/辩论回放/裁判评析均读它）；turns.responses 的 slot-N 与 modelId 两键同文且无读取方
+- modified:
+  - `src/renderer/src/hooks/useDebateRunner.ts`
+- lesson: 删除写入前必须先确认读取侧事实源：MainPage 辩论分支 for..of 全轮 Object.assign 只服务于已被 debateTurns 覆盖的 slot 键，属可删冗余
+
+### 21:46 | Codex
+
+- done: 按 kind 拆分历史磁盘上限：会话 1000→5000，总结维持 1000
+- decision: 总结历史为 webview 衍生数据且单条体积达百 KB，单独维持 1000；会话体积小、检索价值高，放宽到 5000
+- modified:
+  - `src/main/api/historyManager.ts`
+
+### 21:39 | Codex
+
+- done: 文档工作台浏览器面板（compact）同步使用 10vh 顶部留白
+- modified:
+  - `src/renderer/src/components/free/web/bookmarks/BrowserStartPage.tsx`
+
+### 21:36 | Codex
+
+- done: browser-use 懒加载+死信修复 dev 实例端到端实测 13/13 通过：bypass 权限下 browser_navigate 真实加载 example.com（标题 Example Domain）；次回合 system patch 中 deferred_tools null 补丁自消除确认；browser 工具激活跨回合保持；mcp_servers 按服务器配置 exposure 列出（内核设计，激活后不消失）；清理 mock MCP 配置与测试会话
+- context: browser-use 工具 deferred 懒加载 + MCP sections 死信修复的实例验收
+- added:
+  - `scratch/browser-lazy-probe/probe-live2.py`
+  - `scratch/browser-lazy-probe/scan-sysmsg.py`
+- modified:
+  - `docs/agent/browser-use-impl-contract.md`
+- lesson(promoted): 实测 agent 会话生命周期陷阱：run 未结束时发送的 prompt 以 steer 并入当前 run，before_agent_start 不重触发、sections 不重算——验证 before_agent_start 相关行为必须等 agent_end 后再发下一条，否则测试被混淆；另 auto 权限模式下无人值守会话的写类浏览器工具会挂审批（10 分钟 PermissionEngine 超时），自动化驱动须先置 bypass
+
+### 21:29 | Antigravity
+
+- done: 在 VersionOnboardingModal 中补全快捷窗口引导页（第 3 页）及 SVG 动画样式，并通过 tsc/lint/build
+- modified:
+  - `src/renderer/src/components/VersionOnboardingModal.tsx`
+  - `src/renderer/src/components/VersionOnboardingModal.css`
+
+### 21:27 | Codex
+
+- done: 调整浏览器起始页全屏模式顶部留白为 10vh，缓解搜索区头重脚轻
+- modified:
+  - `src/renderer/src/components/free/web/bookmarks/BrowserStartPage.tsx`
+
+### 21:25 | Codex
+
+- done: 自由布局顶部胶囊的预设菜单支持 hover 唤出、点击钉住、再次点击关闭
+- modified:
+  - `src/renderer/src/components/free/FreeTopPill.tsx`
+- lesson: 悬停菜单需要同时给触发器和浮层接管 mouseenter/mouseleave，否则从按钮移入浮层时会被 hover-intent 定时器误关
+
+### 21:23 | Codex
+
+- done: 修复浏览器起始页书签展开导致搜索框位置上移：内容由垂直居中改为顶部锚定
+- modified:
+  - `src/renderer/src/components/free/web/bookmarks/BrowserStartPage.tsx`
+
+### 21:23 | Antigravity
+
+- done: 调整快捷窗口引导页：恢复原桌面背景布局，改用角落轻量化按键记录浮层并保留居中呼出与跨应用互动
+- modified:
+  - `docs/prototypes/version-onboarding-prototype.html`
+
+### 21:17 | Codex
+
+- done: 分析 1.3.1->1.3.6 变更与平台分支代码，输出 macOS 验收重点清单
+- context: 用户对 1.3.6 vs 1.3.1 在 macOS 上的验收点提问
+
+### 21:13 | Codex
+
+- done: 浏览器起始页书签分组移除标题前文件夹图标，分组默认折叠
+- modified:
+  - `src/renderer/src/components/free/web/bookmarks/BrowserStartPage.tsx`
+
+### 21:12 | Antigravity
+
+- done: 重构快捷窗口引导页 SVG 动画：桌面录屏风格快捷键浮层、居中呼出快捷窗口与跨应用划词/回填互动
+- modified:
+  - `docs/prototypes/version-onboarding-prototype.html`
+
+### 21:01 | Antigravity
+
+- done: 在版本引导弹窗原型中新增快捷窗口引导页及 SVG 动画
+- modified:
+  - `docs/prototypes/version-onboarding-prototype.html`
+
+### 20:32 | Codex
+
+- done: browser-use 文档工作台槽位落地：create-pane 仲裁按 productMode 路由，kb 侧边浏览器槽位自动打开/复用；工作面隔离修复静默接管漏洞；多标签注册歧义修复（可见性门控）；dev-only 仲裁验收通道
+- context: 用户提问文档工作台 Agent 进行 browser use 时能否自动打开浏览器槽位；KbSlotType 已含 browser 类型且 KbBrowserSlotContent 复用 FreeWebTabView，落地成本远低于切模式方案
+- modified:
+  - `src/main/services/browserUse/BrowserUseService.ts`
+  - `src/main/ipc/browser.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+  - `src/renderer/src/services/browserUseBridge.ts`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `docs/agent/browser-use-impl-contract.md`
+- lesson(promoted): browseruse 注册表按 wcId 登记但同一 paneId 多温备标签会重复登记导致目标解析歧义——登记必须跟随可见性而非挂载时机；CDP 裸 import('/src/...') 是幻影模块，验收必须经 window.__workbenchStore 等真实实例；electron-vite dev 的 main/preload 改动不重载，跨进程验收需 dev 实例重启
+
+### 20:31 | Codex
+
+- done: 修复 MCP <mcp_servers> 死信：buildSessionExtensions 重构为三段显式组装（pre-trim sections 写入者 → trim → hidden-message 扩展），createMcpExtension/createToolSearchExtension 移至 systemPromptTrim 之前注册——deferred 档 MCP 服务器的发现通道从永久隐形变为真实可达，与 browser 懒加载共用 tool_search 检索路径；探针 5/5 验证顺序语义（修复前死信复现+修复后可见）
+- added:
+  - `scratch/browser-lazy-probe/probe-mcp-order.mjs`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+
+### 20:12 | Codex
+
+- done: 修复快捷窗口头部空白区无法拖拽的回归：44854fec 为平台下拉容器加 flex-1 后，no-drag 随容器撑满整条中段，拖拽起始被 closest(.no-drag) 否决；去掉该容器上的 no-drag（button/input/select 精确排除已足够），CDP 命中取证定位 + 用户手动验收通过
+- context: quickWindow 拖拽走 WebviewCard draggableHeader + window-drag-* IPC（windowShell 域按 event.sender 定位窗口），IPC 拆分逐字搬迁无回归；pnpm run build 因 pdf-lib/tslib 依赖解析失败（预先存在与本改动无关），lint 通过
+- modified:
+  - `src/renderer/src/components/WebviewCard.tsx`
+- lesson(promoted): draggable 容器内给 flex-1 撑满容器套 no-drag 等于把整条空白区变成拖拽死区；交互排除必须靠 button/input/select 等精确元素判断，no-drag 只能落在不随内容伸缩的固定尺寸交互元素上。排查拖拽类回归先用 CDP elementFromPoint 多点命中链取证比读代码猜快得多；真实窗口拖拽 IPC 以物理光标重定基线，CDP Input.dispatchMouseEvent 无法驱动 window-drag-move，合成拖拽验收对这类链路无效
+
+### 20:12 | Codex
+
+- done: browser-use 工具懒加载（deferred 曝光）：7 个 browser_* 工具改为 exposure:'deferred' 注册，schema 不再常驻系统提示词（省约 1k+ tokens/轮）；shellToolModifiers 追加 +tool_search 激活内核检索工具；新增 extensions/deferredToolsCatalog.ts 注入自消除的英文工具目录（排在 system-prompt-trim 之前）；permissionPolicy 登记 tool_search 为 control 级；契约文档同步
+- added:
+  - `src/main/extensions/deferredToolsCatalog.ts`
+- modified:
+  - `src/main/services/browserUse/browserUseTools.ts`
+  - `src/main/services/shell.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/permissionPolicy.ts`
+  - `docs/agent/browser-use-impl-contract.md`
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+- lesson(promoted): pi 内核 systemPromptTrim 等返回 systemPrompt 字段的扩展会把提示词冻结为 forceSystemPrompt——任何在其后注册的 sections 写入（如 MCP 的 mcp_servers 小节）永远不会被模型看到；写 sections 的扩展必须注册在冻结扩展之前。tool_search 的 BM25 用 Intl.Segmenter 分词，中文描述可被中文查询命中，但目录里应给出精确的拉丁字母搜索词（browser）保证整组一次加载。PowerShell (Get-Content) -replace | Set-Content 批量改文件会塌缩全部换行——SESSION_LOG 这类大文件被一次性摧毁，文件编辑只用 apply_patch 或字节安全的 python 读写
+
 ### 19:44 | Codex
 
 - done: 在用户真实 dev 实例（CDP 9223）用 magpie/workbuddy/hy4flash 完成真实 Agent browser-use 历史抑制验收：事件流显示 browser_navigate 打开 example.com、两次 browser_click 页内跳转至 iana.org、browser_snapshot 取证，全程 5 轮工具调用正常结束（agent_end）；验收后 history.json/favicons.json 均未生成——直连 loadURL 抑制、will-navigate overlay 守卫、晚到元数据抑制全链路无泄漏

@@ -40,6 +40,8 @@ Long-term reusable lessons, durable decisions, and recurring project gotchas. Do
 
 - **favicon 是标签恢复态，不是瞬时 UI 状态**：浏览器标签在重启后只挂载活跃/温备项，其余休眠标签没有实体 webview；若图标只存在页级 `favicons` map，休眠标签会长期显示占位，冷启动则全部丢失。正确做法是把 `favicon` 并入 `FreeWebTab` / `KbBrowserTabSnapshot` 随标签元数据持久化，由 `page-favicon-updated` 写入、`did-stop-loading` 对 SPA/非标准站点兜底补采；跨 host 导航在 store 元数据层清空旧图标，`about:blank` 恢复和 LRU 重挂载不得清空。effect cleanup 只负责 removeEventListener，不清理状态。
 
+- **复位回起始页必须同步清空展示元数据（title/favicon）**：起始页形态（`tab.url` 为空）没有实体 webview，`webUpdateTabMeta` 的元数据回流通道无人覆写——`webNavigateTab` 导航到空地址（末标签关闭复位的落地通道）若只清 `url` 不清 `title`/`favicon`，标签条会永久残留关闭前页面的名称与图标。凡"清空页面/复位起始页"语义的通道都要在 store 层同步清空投影元数据；`freeWorkbenchStore.webNavigateTab` 与 `kbBrowserSlotStore` 适配层需保持对齐。
+
 - **浏览器书签导入与 favicon 展示要把结构兼容和加载回退分开处理**：Chromium `Bookmarks` 按 `bookmark_bar` / `other` / `synced` 根解析；Netscape HTML 在 linkedom 下常出现 `<p>` 包裹、大写 `HREF` 与嵌套 `<DL>`，应遍历实际 `dt/h3/dl` 结构，不能依赖固定兄弟节点。同一来源按规范化文件路径哈希后整体替换，避免重复导入。手动收藏优先保存 webview 当前 favicon；导入书签没有 Chromium 图标库时按“已保存 favicon → 站点 favicon.ico → 第三方图标服务 → 首字块”逐级回退，每个网络来源必须设置超时，否则挂起请求会阻断后续回退。透明 favicon 加载成功后必须立即隐藏首字占位，否则占位字会从图标下方透出；验收以 `img.complete && naturalWidth > 0` 且占位文本为空为准。
 
 - **提取正文前要清理 DOM 伴生噪点**：ChatGPT `h4.sr-only` 的“你说 / ChatGPT 说”、Gemini 的“Gemini 说”、`aria-hidden`、actionBar、`button`、`.mc-*` 都会污染 Markdown。`elementToMarkdown` 前先 `cloneNode(true)` 删除这些节点，再转换；不要只靠 XML 标签隔离。
@@ -525,6 +527,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **CDP 合成右键不触发 Electron 主进程 `context-menu` 事件**：`Input.dispatchMouseEvent` 的 right button 会在 webview 页面内正常派发 DOM `contextmenu` 事件，但主进程 `webContents.on('context-menu')` 完全不触发——该事件由 Chromium 原生输入管线产生，CDP 注入输入不走该路径。端到端验收右键菜单链路时合成输入走不通：要么 dev-only 探针直驱渲染层菜单状态（如 `__showCompanionMenuForTest`），要么真实鼠标输入；判断"菜单没弹"前必须先用页面内 DOM listener 区分"输入没生效"和"转发链断裂"。
 
+- **draggable 容器内的 no-drag 只能落在固定尺寸交互元素上，撑满容器上的 no-drag 等于拖拽死区（quickWindow 回归实证）**：拖拽排除判定链是 closest('button/.no-drag/input/select')，给 flex-1 撑满中段的容器套 no-drag 会把整条头部空白区全部否决（表现：窗口完全拖不动但无任何报错）。交互排除靠 button/input/select 精确元素命中已足够，no-drag 只应出现在不随内容伸缩的按钮/输入框本体。排查拖拽类回归先用 CDP elementFromPoint 多点命中链取证（几分钟定位根因），比读代码猜快得多；另注意 window-drag-move IPC 以 screen.getCursorScreenPoint 物理光标重定基线，CDP Input.dispatchMouseEvent 不驱动物理光标，合成拖拽验收对窗口拖动链路无效。
+
 ### 历史、会话与运行时
 
 - **Webview 加载失败有三个静默漏洞**：Chromium 对连接、DNS、SSL 错误会渲染 `chrome-error://` 错误页，并正常走完 `dom-ready` 到 `did-stop-loading`，主帧 `did-fail-load` 可能不再发出；`handleDomReady` 检测到 `chrome-error://` 或 `data:text/html` 时必须 `clearLoadTimers()`、`setIsLoading(false)` 并设置 `loadError`，不能裸 `return`。`handleLoadStop` 第一行 `clearLoadTimers()` 会清掉慢速失败的 30s 兜底；如果 `loadError` 已存在或 `getURL()` 仍是 `chrome-error://` 残留态，应短路并只同步导航状态。`resume()` 重载 URL 后遇到 `-3`（TUN 或路由切换常见）时，`isFirstLoadRef.current` 若为 false 不会设置 `loadError`；应在 `setIsHibernated(false)` 后立即置 `true`。判别：连接类失败无覆盖层、慢速失败无超时兜底、唤醒失败静默。
@@ -840,6 +844,10 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **Windows 空目录删除被拒（errno 13/32）且逐文件无锁时，阻塞源是进程 CWD 句柄（worktree 清理实证）**：Win11 的 notepad.exe 后台化后会长期持有「打开过文件所在目录」的 CWD 句柄——曾在 browseruse worktree 打开过文件的 3 个 notepad 实例把整棵树删除卡住，而 dirwalk 层面没有任何被锁文件。诊断法：NtQueryInformationProcess 读 PEB（+0x20 ProcessParameters，+0x38 CurrentDirectory UNICODE_STRING）批量扫全进程 CWD，532 进程秒级完成，比 handle.exe 全盘句柄扫描（分钟级跑不完）快两个数量级；解决只需温和关闭持有者（	askkill /PID 不带 /F）。pnpm 硬链接二进制锁（esbuild/rollup/.node）是另一类残留，只能等 dev 实例全关后删，扫尾用 scripts/cleanup-worktree-residue.cmd 的目录清单承接。
 
+- **browseruse 类注册表的登记必须跟随可见性而非挂载时机（kb 槽位落地验收实证）**：同一 paneId 下活跃+温备标签各自持有实体 webview（LRU 温备设计），若按 dom-ready/挂载登记，main 注册表出现同 paneId 多个 wcId——目标解析必然报「多面板歧义」，甚至把 Agent 引导到用户不可见的非活跃标签页。正确姿势：登记/注销由 visible prop 驱动的 effect 控制（visible 且 wcId 已就绪才登记，失活即注销，回切重新登记），挂载时机的 cleanup 只兜底真销毁。配套教训两条：① 跨实例 store 读取（freeWorkbenchStore 查 kb paneId）永远落空但不会报错，注册 URL 这类易变数据要经 binding.reader 抽象读取，天然兼容多种宿主；② 复用槽位场景「等下一次登记」的 waiter 必须跳过 fast-path——paneWcIds 里可能还指向旧标签的 wcId，waiter 若先吃快取会把调用方引导到错误页面。
+
+- **electron-vite dev 的 main/preload 改动不重载，跨进程验收链路要分层设计**：renderer 改动走 HMR 即时生效，但 main 进程（ipc 通道）与 preload 改动在已运行的 dev 实例中完全不存在——验收脚本探测 `window.api.xxx` 缺失时要能降级为 renderer 链路验收（store 原语 + 既有通道组合），而不是直接判失败；端到端 IPC 仲裁类验收必须等 dev 实例重启。preload 改动后即使 HMR 也会触发整页 reload（vite 对 preload 无热更新），中途 reload 会清空 zustand 活态——验收脚本断言前要意识到「HMR 整页 reload 后 slotBrowser/sidebarSlots 回到持久态」这一干扰源。给跨进程链路补 dev-only 诊断通道（`is.dev` 守卫，对齐 `browseruse:debug-send-key` 先例）是低成本杠杆：把「外部无法模拟的 ipcRenderer 事件」变成可 invoke 的端点，端到端仲裁即可确定性验收。
+- **沙箱内大面积“模块无导出成员”类型错误是 ACL 假象而非依赖问题（2026-12-02 tiptap 千条 TS2305 实证）**：node_modules 经跨机拷贝/备份还原后，部分包文件继承源机 ACL（仅 Administrators/SYSTEM/原用户，缺 Users 与 CodexSandboxUsers 条目）——沙箱进程以 CodexSandboxUsers 组读文件 EPERM，但 stat/readdir 正常，文件“存在却读不出”；tsc 对 export * from 不可读模块静默降级为空模块，每个具名导入各报一条 TS2305 并级联成片 TS7006（pnpm 硬链接使同一 inode 在虚拟商店多处实例集体发病，且同包可仅个别文件损坏）。判别法：沙箱外跑同一命令零错误即证实为权限假象，项目本身健康。修复用 icacls <dir> /reset /T /C 恢复继承 ACL（目录树根 ACL 已含 CodexSandboxUsers，reset 后自动继承），修后以逐文件 open 测试全扫 node_modules 验证清零——勿重装依赖。形态识别线索：损坏文件 birthtime 集中于迁移时点、nlink=1（实为同一 inode 经 junction 复用）与正常包的 store 硬链接时间戳不同。
 ### 历史架构与版本限定
 
 仅在追溯旧架构、旧版本或用户授权的隔离开发时读取。本项目当前使用 Electron 42 与 Webview；本节不授权迁移架构、修改分支或照搬旧兼容补丁。
@@ -958,6 +966,17 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **压缩执行期间 `prompt()` 被硬拒绝**（"Cannot submit a prompt while compaction is in progress"）：压缩的摘要调用长达数秒到几十秒且常发生在 run 刚结束的高频输入窗口，宿主必须在 `compaction_end` 后补发用户消息；补发多条时运行中一律按 followUp 语义投递（空闲时内核忽略该参数、启动正常 run），不用原始 steer（会打断前条消息的回合）；且 `followUp()` 在空闲态只入队不自举 run（已知内核限制，窗口极小）。
 - pi/pi-agent-core **无任何循环检测与重复工具调用轮次上限**（已穷尽检索验证）；业界参考：Gemini CLI 连续相同失败工具调用熔断阈值 5 次，Claude Code 无硬上限靠模型自纠，Codex CLI 曾有无界循环 bug 报告。宿主侧做循环检测的正确姿势是 inline extension 复用 `tool_call`/`tool_result` 钩子：指纹=工具名+规范化参数+失败结果仅连续计数，成功/不同调用即重置，第 N 次相同失败用 `tool_call` 的 `{block:true,reason}` 拦截并把"换方法"的反馈留给模型（拦截即反馈，优于硬终止会话）。
 
+### 工具结果内联图片与旧图清理（pi 内核契约）
+
+截图类工具把图片直接放进工具结果 `content` 时，必须按下列内核事实设计，否则会掉图或让缓存失效：
+
+- **图片归一化发生在 `tool_result` 钩子之后**：内核 `_afterToolCall` 先 emit `tool_result` 再调用 `normalizeToolResultImages`，因此扩展在钩子里注入/替换的图片也会按模型 `inputLimits.images.resize` 与 `getImageAutoResize()` 压缩；超大图不会让 provider 拒绝整段会话。代价是 L1 的字符截断对图片无意义——`content` 含 image 块时按字符截断会把图片整个丢掉，必须在 L1 显式跳过，并自行对同结果里的超长文字做行边界截断。
+- **上下文占用估算把图片按约 4800 字符计入**（`ESTIMATED_IMAGE_CHARS`，compaction.js），所以 `getContextUsage().percent` 能正常反映截图增长，基于阈值的压缩不会被图片绕过。`getContextUsage()` 依赖 `buildSessionProjection()`，`context_edit` 生效后估算随之下降，这就是 L2 能"清一次就停"的前提。
+- **旧图清理不要另立"最近 N 轮"生命周期**：正确形态是与普通旧工具结果共用 L2——阈值触发、保留最近 `keepRecentToolCalls` 个工具对、窗口外一次性批量替换为文本占位符。每回合只删一张会让前缀逐回合变化，prompt cache 全失效；批量清理与 Anthropic `clear_tool_uses` 的 `clear_at_least` 思路一致，用一次性前缀变更换取长期缓存命中。
+- **占位符必须自带回看线索**：替换后图片块消失，只剩文本；因此截图结果本身要写入页面标题与落盘路径，占位符再提示"读文件或重新截图"。`read` 工具原生支持 jpg/png 等图片并按模型限制处理，所以"按需回看"是真实可行的恢复路径，不是空话。URL 不要放——压缩后几乎不会用它再导航（回看读文件、看现状重新截图），长 query URL（amazon 搜索页等）只会让每次未压缩的结果白白变长变丑；截图结果文字已按"页面: 标题 + 截图已保存: 路径"两行收敛。
+- **`context_edit` 只改投影不改磁盘**：原始 base64 仍在会话文件里，磁盘占用不会因清理下降；落盘文件同样是长期产物。若未来要控制磁盘，需要单独的会话文件/截图目录保留策略，不能指望上下文压缩。
+- **L2 必须遍历 `buildSessionProjection().entries` 而不是原始 entries**：否则已替换的结果每回合都会被再次替换，append-only 的 `context_edit` 无限增长并持续扰动前缀。
+
 ### 本地 Agent steering 与消息队列（pi 内核契约）
 
 改动追加输入、中断、排队消息生命周期前必须核对本节内核事实（pi-coding-agent v1.6 fork + pi-agent-core `dist/agent-loop.js`/`agent.js`）：
@@ -980,6 +999,10 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **pi resource loader 原生加载 AGENTS.md/CLAUDE.md 进 system prompt**：`loadProjectContextFiles`（resource-loader.js）自动加载 `agentDir/AGENTS.md` 及 cwd 逐层祖先目录的候选文件（AGENTS.override.md > AGENTS.md > AGENTS.MD > CLAUDE.md > CLAUDE.MD），worktree 遮蔽逻辑也在内核处理——为 pi-agent 设计"用户规则/项目指令注入"类功能前先核查这层已有机制，避免重复建设与双重注入（2026-12-01 记忆系统方案评审实证）。私有文件名不在候选链中，无法被原生加载。
 - **pi system prompt 是结构化 sections，forceSystemPrompt 会将其压平**：组装顺序固定为 preamble → tools → rules → docs → addendum(appendSystemPrompt) → project_context(AGENTS.md 等) → skills（system-prompt.js `buildSystemPromptSections`），即 AGENTS.md 天然落在 prompt 尾部（仅 skills 更靠后），位置对前缀缓存友好。内核原生支持 `diffSystemPromptSections` 中途补丁更新单个 section（渲染为 `Updated system prompt section "name"` 的后续 system message）；但一旦扩展在 `before_agent_start` 返回 `systemPrompt`（forceSystemPrompt 语义），结构化 sections 被压平成单一 content 文本，补丁机制整体失效——现有 systemPromptTrim 就是这个形态。设计注入内容新鲜度策略时以此为准：需要会话内更新的内容不要放 system prompt，走 hidden custom message 追加（workbenchContext 先例）。
 - **pi before_agent_start 多 handler 的 message 是累积合并，systemPrompt 才是后者覆盖前者**（2026-12-01 记忆系统实施实证，runner.js `emitBeforeAgentStart`）：每个 handler 返回的 `result.message` 一律 `messages.push` 进同一数组，多个扩展可各自注入 custom message 并存（workbenchContext 与 memorySnapshot 同回合各注一条），无需协调顺序；但 `result.systemPrompt` 是赋值覆盖语义，后注册者观察并覆盖前注册者。设计多扩展注入时以此区分通道语义。
+- **forceSystemPrompt 是"冻结渲染快照"——sections 写入必须注册在冻结扩展之前**（2026-12-02 browser-use 懒加载实施实证，runner.js `emitBeforeAgentStart`）：`before_agent_start` 里写 `systemPromptOptions.sections` 的扩展若注册在返回 `systemPrompt` 的扩展（systemPromptTrim）之后，其 section 不进入冻结文本，模型永远看不到——MCP 扩展的 `<mcp_servers>` 小节曾因此是死信（deferred 档服务器的唯一发现通道完全隐形），已通过 buildSessionExtensions 三段显式组装（pre-trim sections 写入者 → trim → hidden-message 扩展）修复；deferredToolsCatalog 与 createMcpExtension/createToolSearchExtension 都在 trim 之前。冻结是"每 run 重渲染"的：下个用户回合 trim 重新读取当前 sections 渲染冻结，所以 per-turn 刷新的 sections 注入（如 deferredToolsCatalog 自消除目录）在"回合粒度"上是新鲜的，只是回合中途不更新。注入通道选型以此为准：需要回合中途可见的内容走 hidden custom message；只需要回合粒度新鲜的 prompt 内容可以走 sections，但必须排在 trim 之前。
+
+- **steer 并入的消息不重触发 before_agent_start，sections 冻结不刷新**（2026-12-02 browser-use 实例实证）：pi 的 run 生命周期以 agent_end 为界——run 未结束时发送的 prompt 以 steer 方式并入当前 run 在回合边界注入，`before_agent_start` 不会重跑， systemPromptOptions.sections 不重算，trim 的冻结快照也不重渲染。因此"激活后自消除"类 sections 注入只在「回合完全结束后的下一个 run 开头」生效，steer 链全程沿用 run 开头的冻结文本（dev 实测：首轮 steer 链三个用户问题共用同一份含 deferred_tools 目录的冻结快照，独立第二回合开头才出现 null 删除补丁）。验证 before_agent_start 相关行为时，测试驱动必须等 agent_end 后再发下一条 prompt，否则测量被 steer 语义污染。同一实证中的权限事实：auto 模式下 browser_navigate 等写类工具按设计逐次审批，无人值守（API 驱动无 UI）会话的审批卡无处可点，PermissionEngine 10 分钟超时后拒绝并报错——自动化测试/脚本化驱动涉及写类工具时必须先把会话置 bypass，或挂 onAgentEvent 审批应答器。
+- **pi 工具懒加载完整链路（exposure: 'deferred' + tool_search）的宿主接线五要素**（2026-12-02 browser-use 实施实证）：其一，`exposure: 'deferred'` 的 customTools 常驻注册不进 active 集，schema/description/guidelines 全部不进系统提示词，但仍可被 ctx.executeTool 调用；其二，pi 自带 createToolSearchExtension 注册 defaultActive=false 的 tool_search，宿主必须经 tools 修饰符 `+tool_search` 激活（`+name` 修饰符对 defaultActive=false 的工具有效，进 initialActiveToolNames）；其三，deferred 工具在系统提示词完全隐形，需要宿主自写目录 section（名称+用途+搜索词，激活后自消除）让模型能自主发现——裸靠 tool_search 默认描述不可靠；其四，tool_search 的 BM25 用 Intl.Segmenter 分词，中文 description 可被中文查询命中，但单关键词命中率不齐（"浏览器" 命中 5/7 个工具），目录应给出命中整组的拉丁字母搜索词（工具名公共前缀如 "browser"），一次激活全组；其五，激活是 setActiveTools 语义——记录进 transcript 的 toolsAdded，resume/fork 后回放保持 active，当轮即可调用（不需要等下一轮）。权限侧别忘了给 tool_search 本身登记 effect（control 级，只改会话工具声明集）。
 - **ApprovalReasonCode 有两份枚举必须同步**：`permissionPolicy.ts` 的 `ApprovalReasonCode`（裁决侧）与 `shared/types/agentRuntime.ts` 的 `ApprovalNarrationCategory`（IPC 叙事侧）一一对应，新增类别漏掉任何一处都会在 tsconfig.node 检查报 TS2322；同时 `approvalNarrator.ts` 的 `CATEGORY_LABELS`（Record 全键映射）、`NO_ALWAYS_ALLOW`（决定是否允许"总是允许"白名单豁免）与 switch 叙事分支三处也要同步——理由码驱动的审批文案链路共有五个登记点。
 - **程序化编辑用户主权文件必须按行区间外科手术，禁止"读-解析-重序列化"**（2026-12-01 记忆系统返修实证）：对 AGENTS.md/MEMORY.md 这类用户可读可改的 markdown，任何全文件解析后重新序列化的方案都会腐蚀无关字节——CRLF 变 LF、小节间空行数归一化、行尾空白被 trim、代码围栏内的示例标题被切成伪小节。唯一正确姿势：原始字节读取（不做换行归一化）+ 行数组（含偏移量）定位目标区间 + 切片拼接，只重写目标区间内部；区间边界上的空行归属被替换区间，需剥离-归还。markdown 二级标题做条目定界符必然与正文碰撞——定界符必须带正文不可能自然产生的结构要素（记忆条目用强制日期戳 `## key · YYYY-MM-DD`，正文标题永远算内容）。
 - **multiline 正则的 `\s` 含 `\r\n` 会跨行吞字节，字节保真定位禁用边界语义隐式的正则简写**（2026-12-01 记忆系统运行时验收实证）：`/^\\s*marker\\s*$/m` 这类写法里 `\\s*` 会吞掉标记前后的空行与换行符，CRLF 文件一次 splice 即粘连+混合换行。行内横向空白必须用 `[ \\t]`；涉及字节保真的定位一律字面定位（`indexOf`）+ 行边界手工展开（`lastIndexOf` 找行首、显式定义 region.end 是否含行尾换行），字节语义完全显式可断言。
