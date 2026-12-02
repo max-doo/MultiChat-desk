@@ -112,8 +112,8 @@ export interface WorkbenchMindmapScope {
   headingPath?: string[]
 }
 
-/** 思维导图材料：对话/文本使用 text，PDF、Word、演示文稿使用工作区文件。 */
-export type MindmapMaterialKind = 'conversation' | 'document' | 'selection' | 'pdf' | 'word' | 'presentation' | 'html'
+/** 思维导图材料：对话/文本/网页使用 text，PDF、Word、演示文稿使用工作区文件。 */
+export type MindmapMaterialKind = 'conversation' | 'document' | 'selection' | 'webpage' | 'pdf' | 'word' | 'presentation' | 'html'
 
 export interface MindmapMaterial {
   kind: MindmapMaterialKind

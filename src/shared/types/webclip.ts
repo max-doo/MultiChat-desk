@@ -13,6 +13,8 @@ export interface WebClipCaptureData {
   totalChars: number
   /** 「网址+标题+正文」TXT 的落盘绝对路径（webfetch 结果文件夹内） */
   txtPath: string
+  /** 与 txtPath 文件内容一致的 TXT 文本，可直接转交其他生成链路。 */
+  txtContent: string
   fileName: string
 }
 

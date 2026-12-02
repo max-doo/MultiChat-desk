@@ -1397,7 +1397,7 @@ export async function registerIpcHandlers(
                     const kind = mindmapFileKindOfPath(material.relativePath)
                     if (!kind) throw new Error('该格式暂不支持生成思维导图')
                     material = { ...material, kind, filePath: await assertSafePath(material.workspaceRoot, material.relativePath) }
-                } else if (material.kind !== 'document' && material.kind !== 'selection') {
+                } else if (material.kind !== 'document' && material.kind !== 'selection' && material.kind !== 'webpage') {
                     throw new Error('生成材料无效')
                 } else if (typeof material.text !== 'string') {
                     throw new Error('生成材料无效')
@@ -3818,6 +3818,7 @@ export async function registerIpcHandlers(
                     warnings: captured.warnings,
                     totalChars: captured.totalChars,
                     txtPath,
+                    txtContent,
                     fileName: basename(txtPath)
                 }
             }

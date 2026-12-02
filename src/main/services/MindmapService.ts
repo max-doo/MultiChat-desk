@@ -119,7 +119,11 @@ export class MindmapService {
     } else {
       const input = material ? material.text || '' : conversation?.snapshot || ''
       if (input.length > MINDMAP_INPUT_LIMIT) {
-        throw new Error(material ? '文档超过 60000 字符，请选中其中一段生成；内容未截断' : '对话超过 60000 字符，暂不支持直接生成；内容未截断')
+        throw new Error(material
+          ? material.kind === 'webpage'
+            ? '网页正文超过 60000 字符，请选择内容更短的网页；内容未截断'
+            : '文档超过 60000 字符，请选中其中一段生成；内容未截断'
+          : '对话超过 60000 字符，暂不支持直接生成；内容未截断')
       }
       if (!input.trim()) throw new Error(material ? '没有可整理的内容' : '没有可整理的对话内容')
     }
@@ -468,7 +472,9 @@ export class MindmapService {
             }
             : source ? { snapshot: source.snapshot, origin: 'snapshot' as const, fileName: conversationAttachmentName(source) } : undefined
         if (uploadContext) {
-          stage = material ? '上传文档附件' : '上传完整主会话附件'
+          stage = material
+            ? material.kind === 'webpage' ? '上传网页正文附件' : '上传文档附件'
+            : '上传完整主会话附件'
           if (this.idle?.key === key) this.idle.pendingAttachment = true
           // 修改对话时附件内容是本轮采集的上下文，文件名也应按这份内容生成，避免沿用旧快照的提问。
           const name = 'fileName' in uploadContext && uploadContext.fileName
@@ -477,10 +483,15 @@ export class MindmapService {
           // 选区来自 PDF/Word/PPT 时，文件名仍带原扩展名；先去掉再统一加 .md，避免 `x.pdf.md`。
           // 对话附件名已按内容生成，不能按任意点号截断（例如标题里含版本号）。
           const base = material || source?.workbench ? attachmentBaseName(name) : name.replace(/\.md$/i, '')
-          // 文本材料一律以 Markdown 附件发送；PDF/Word/PPT 的选区也是文本片段，不能沿用原扩展名。
-          const uploaded = await automationService.uploadMarkdownContext(task.platform, uploadContext.snapshot, key, signal, base, '.md')
+          // 网页正文以 TXT 附件发送，其余文本材料以 Markdown 附件发送；PDF/Word/PPT 的选区也是文本片段，不能沿用原扩展名。
+          const extension = material?.kind === 'webpage' ? '.txt' : '.md'
+          const uploaded = await automationService.uploadMarkdownContext(task.platform, uploadContext.snapshot, key, signal, base, extension)
           if (signal.aborted || this.task?.id !== task.id) return
-          if (!uploaded.success || !uploaded.data) throw new Error(uploaded.error || (material ? '文档附件上传失败，未发送请求' : '主会话附件上传失败，未发送请求'))
+          if (!uploaded.success || !uploaded.data) {
+            throw new Error(uploaded.error || (material
+              ? material.kind === 'webpage' ? '网页正文附件上传失败，未发送请求' : '文档附件上传失败，未发送请求'
+              : '主会话附件上传失败，未发送请求'))
+          }
           attachment = { ...uploaded.data, origin: uploadContext.origin }
           if (edit) await this.checkBase(edit.base)
         }

@@ -91,9 +91,11 @@ export function buildDocumentMindmapPrompt(sourceFileName: string, kind: Mindmap
         ? '本次上传的演示文稿（PPT）'
         : kind === 'html'
           ? '本次上传的 HTML 文档'
-        : isSelection
-          ? '本次上传的文本片段（由一篇长文档中选出的部分内容）'
-          : '本次上传的完整文档'
+          : kind === 'webpage'
+            ? '本次上传的网页正文（TXT）'
+            : isSelection
+              ? '本次上传的文本片段（由一篇长文档中选出的部分内容）'
+              : '本次上传的完整文档'
   const focus = kind === 'pdf'
     ? 'PDF 可能包含目录、页眉页脚、页码和重复版式元素；忽略这些噪声，按正文主题组织。'
     : kind === 'word'
@@ -102,9 +104,11 @@ export function buildDocumentMindmapPrompt(sourceFileName: string, kind: Mindmap
         ? '按页面主题与论证顺序组织，不逐页复述；合并重复页和纯装饰页。'
       : kind === 'html'
         ? 'HTML 可能包含导航、脚本、样式、页眉页脚和重复模板；忽略这些噪声，按正文标题层级与段落组织。'
-        : isSelection
-          ? '这份片段通常不能独立成篇，理解时应结合片段内给出的上下文，不要补写片段之外的内容；片段未交代的背景不作推测。'
-          : '文档可能有多个主题，先判断它主要在论述、说明、比较或规划什么，再据此组织结构。'
+        : kind === 'webpage'
+          ? '网页正文可能包含导航、广告、页眉页脚、评论和重复模板；忽略这些噪声，按正文主题组织。'
+          : isSelection
+            ? '这份片段通常不能独立成篇，理解时应结合片段内给出的上下文，不要补写片段之外的内容；片段未交代的背景不作推测。'
+            : '文档可能有多个主题，先判断它主要在论述、说明、比较或规划什么，再据此组织结构。'
   const attachmentRule = isMindmapFileMaterial(kind)
     ? '附件不是 Markdown 时，不要假设存在 Markdown 结构，按实际内容归纳。'
     : ''

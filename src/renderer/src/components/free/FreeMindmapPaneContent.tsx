@@ -7,10 +7,11 @@
 //   会被 isAuthorizedWorkspaceRoot 拒绝（未授权 vault 的直接读写 IPC 拿不到扫描结果）；
 // - 生成来源采集：AI 面板来源经 appStore.webviewRefs[paneId] 取引用（与 MainPage 抢占队列同键），
 //   休眠面板（hibernatedSnapshot 存在）不提供来源选择——内芯侧按 hibernated 标记置灰；
+//   浏览器面板的已打开标签按 store 元数据汇总，生成时复用 webclip 抓取为 TXT；
 // - 打开来源：文档优先同 vault 的 file 面板打开（无匹配面板时给瞬态提示）；
 //   会话 URL 优先加载进平台匹配的 ai 面板，否则系统浏览器兜底。
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import MindmapWorkspace from '../MindmapWorkspace'
+import MindmapWorkspace, { type MindmapWebSource } from '../MindmapWorkspace'
 import type { FreeMindmapPaneState } from '../../../../shared/types/freeWorkbench'
 import { useFreeWorkbenchStore, selectOrderedPanes } from '../../store/freeWorkbenchStore'
 import { useAppStore } from '../../store/appStore'
@@ -72,6 +73,23 @@ function FreeMindmapPaneContent({ pane, onPaneStatePatch, onDragPointerDown }: F
         hibernated: Boolean(item.hibernatedSnapshot)
       }))
   }, [panes, models])
+  const webSources = useMemo<MindmapWebSource[]>(() => {
+    const sources: MindmapWebSource[] = []
+    for (const item of Object.values(panes)) {
+      if (item.type !== 'web') continue
+      for (const tab of item.tabs) {
+        if (!/^https?:\/\//i.test(tab.url)) continue
+        sources.push({
+          paneId: item.id,
+          tabId: tab.id,
+          title: tab.title,
+          url: tab.url,
+          hibernated: tab.isHibernated
+        })
+      }
+    }
+    return sources
+  }, [panes])
 
   // ── 布局内全部工作区根：导图内芯的文档来源枚举覆盖这些 vault（任一工作区的文档均可选） ──
   const extraVaultRoots = useMemo(() => {
@@ -135,6 +153,7 @@ function FreeMindmapPaneContent({ pane, onPaneStatePatch, onDragPointerDown }: F
         onDragPointerDown={onDragPointerDown}
         vaultRoot={vaultReady}
         aiSources={aiSources}
+        webSources={webSources}
         extraVaultRoots={extraVaultRoots}
         onOpenConversationUrl={onOpenConversationUrl}
         onOpenDocument={onOpenDocument}

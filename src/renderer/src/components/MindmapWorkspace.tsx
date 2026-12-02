@@ -14,6 +14,7 @@ import { DOCUMENT_MATERIAL_EXTENSIONS, resolveVaultDocumentMaterial } from '../u
 import MindmapSourceChip from './MindmapSourceChip'
 import CustomDropdown from './CustomDropdown'
 import type { WorkbenchFileNode } from '../../../shared/types/workbench'
+import { SearchInput } from './ui/FormControls'
 
 /**
  * 导图工作台共享内芯：库列表 + 画布 + 生成/调整输入条。
@@ -22,11 +23,12 @@ import type { WorkbenchFileNode } from '../../../shared/types/workbench'
  *
  * 归属规则（材料来源天然决定）：
  * - AI 对话来源 → 全局库（source 为会话 URL）
+ * - 浏览器网页来源 → 抓取为 TXT 材料直达生成（无独立来源记录）
  * - vault 文档来源 → 文档所在 vault 的 mindmaps/（source 为文档相对路径）
  * - 空白/独立 → 按所在库（默认全局）
  *
- * 生成来源的可选范围是「全部已授权工作区」的文档（绑定 vault + 布局内其他
- * 工作区经 extraVaultRoots 注入 + 默认知识库），按 vault 分组列出；
+ * 生成来源包括布局内 AI 面板、浏览器网页标签，以及「全部已授权工作区」的文档
+ * （绑定 vault + 布局内其他工作区经 extraVaultRoots 注入 + 默认知识库）；
  * 生成产物落文档所在 vault，与绑定 vault 无关。
  */
 export interface MindmapWorkspaceProps {
@@ -34,6 +36,8 @@ export interface MindmapWorkspaceProps {
   vaultRoot?: string | null
   /** 布局内可作为生成来源的 AI 面板（free 模式经 webviewRefs 注入）。 */
   aiSources?: Array<{ paneId: string; modelId: string; modelName: string; hibernated?: boolean }>
+  /** 布局内浏览器面板已打开的网页标签。 */
+  webSources?: MindmapWebSource[]
   /** 布局内其他已授权工作区根（free 模式由布局注入）；文档来源枚举覆盖这些 vault。 */
   extraVaultRoots?: string[]
   /** 会话 URL 在 ai 面板/浏览器打开。 */
@@ -52,6 +56,14 @@ export interface MindmapWorkspaceProps {
   paneId?: string
   /** pane 拖拽把手转发：库工具行空白区可拖动整个面板。 */
   onDragPointerDown?: (event: React.PointerEvent) => void
+}
+
+export interface MindmapWebSource {
+  paneId: string
+  tabId: string
+  title: string
+  url: string
+  hibernated?: boolean
 }
 
 const composerDrafts = new Map<string, { generate: string; modify: string }>()
@@ -105,9 +117,171 @@ function decodeDocKey(key: string): { vaultRoot: string; relativePath: string } 
   return { vaultRoot: body.slice(0, sep), relativePath: body.slice(sep + 1) }
 }
 
+function encodeWebKey(paneId: string, tabId: string): string {
+  return 'web:' + paneId + '\x01' + tabId
+}
+
+interface SourcePickerItem {
+  value: string
+  label: string
+  detail?: string
+  searchText: string
+  disabled?: boolean
+  disabledTitle?: string
+}
+
+interface SourcePickerDocGroup {
+  root: string
+  label: string
+  items: SourcePickerItem[]
+}
+
+function SourcePickerItemRow({
+  item,
+  selected,
+  icon,
+  onSelect
+}: {
+  item: SourcePickerItem
+  selected: boolean
+  icon?: string
+  onSelect: () => void
+}): JSX.Element {
+  if (item.disabled) {
+    return (
+      <span
+        className="flex w-full cursor-not-allowed select-none items-center gap-2 px-3 py-1.5 opacity-45"
+        title={item.disabledTitle}
+      >
+        {icon && <AppIcon name={icon} size={14} className="shrink-0 text-gray-400" />}
+        <span className="min-w-0 flex-1 truncate text-sm text-text-secondary">{item.label}</span>
+      </span>
+    )
+  }
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+    >
+      {icon && <AppIcon name={icon} size={14} className="shrink-0 text-gray-400" />}
+      <span className="min-w-0 flex-1">
+        <span className={`block truncate text-sm ${selected ? 'text-primary' : 'text-text-secondary'}`}>
+          {item.label}
+        </span>
+        {item.detail && <span className="block truncate text-caption text-gray-400">{item.detail}</span>}
+      </span>
+      {selected && <AppIcon name="check" size={14} className="ml-auto shrink-0 text-primary" />}
+    </button>
+  )
+}
+
+function MindmapSourcePicker({
+  aiItems,
+  webItems,
+  docGroups,
+  value,
+  onSelect
+}: {
+  aiItems: SourcePickerItem[]
+  webItems: SourcePickerItem[]
+  docGroups: SourcePickerDocGroup[]
+  value: string
+  onSelect: (value: string) => void
+}): JSX.Element {
+  const [query, setQuery] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    // 菜单首帧带 invisible（等待 CustomDropdown 定位），此时无法聚焦；下一拍再取焦点。
+    const timer = window.setTimeout(() => searchRef.current?.focus(), 0)
+    return () => window.clearTimeout(timer)
+  }, [])
+  const normalizedQuery = query.trim().toLocaleLowerCase()
+  const matches = (item: SourcePickerItem): boolean =>
+    !normalizedQuery || item.searchText.toLocaleLowerCase().includes(normalizedQuery)
+  const filteredAis = aiItems.filter(matches)
+  const filteredWebs = webItems.filter(matches)
+  const filteredDocGroups = docGroups
+    .map(group => ({ ...group, items: group.items.filter(matches) }))
+    .filter(group => group.items.length > 0)
+  const firstEnabled =
+    filteredAis.find(item => !item.disabled) ||
+    filteredWebs.find(item => !item.disabled) ||
+    filteredDocGroups.flatMap(group => group.items).find(item => !item.disabled)
+  const total = filteredAis.length + filteredWebs.length + filteredDocGroups.reduce((sum, group) => sum + group.items.length, 0)
+
+  return (
+    <div className="pb-1">
+      <div className="sticky top-0 z-10 bg-white/95 px-2 pb-1.5 pt-1 backdrop-blur-sm dark:bg-[#202124]/95">
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          inputRef={searchRef}
+          placeholder="搜索来源"
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || !firstEnabled) return
+            event.preventDefault()
+            onSelect(firstEnabled.value)
+          }}
+        />
+      </div>
+      <div className="py-0.5">
+        {filteredAis.length > 0 && (
+          <>
+            <div className="px-3 pb-0.5 pt-1 text-caption text-gray-400">网页 AI</div>
+            {filteredAis.map(item => (
+              <SourcePickerItemRow
+                key={item.value}
+                item={item}
+                selected={value === item.value}
+                icon="forum"
+                onSelect={() => onSelect(item.value)}
+              />
+            ))}
+          </>
+        )}
+        {filteredWebs.length > 0 && (
+          <>
+            <div className="px-3 pb-0.5 pt-1 text-caption text-gray-400">浏览器网页</div>
+            {filteredWebs.map(item => (
+              <SourcePickerItemRow
+                key={item.value}
+                item={item}
+                selected={value === item.value}
+                icon="public"
+                onSelect={() => onSelect(item.value)}
+              />
+            ))}
+          </>
+        )}
+        {filteredDocGroups.map(group => (
+          <div key={group.root}>
+            <div className="flex items-center gap-1 px-3 pb-0.5 pt-1 text-caption text-gray-400" title={group.root}>
+              <AppIcon name="folder" size={12} className="shrink-0" />
+              <span className="truncate">{group.label}</span>
+            </div>
+            {group.items.map(item => (
+              <SourcePickerItemRow
+                key={item.value}
+                item={item}
+                selected={value === item.value}
+                onSelect={() => onSelect(item.value)}
+              />
+            ))}
+          </div>
+        ))}
+        {total === 0 && (
+          <div className="px-3 py-5 text-center text-caption text-gray-400">没有匹配的来源</div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function MindmapWorkspace({
   vaultRoot = null,
   aiSources = [],
+  webSources = [],
   extraVaultRoots = [],
   onOpenConversationUrl,
   onOpenDocument,
@@ -539,6 +713,20 @@ export default function MindmapWorkspace({
           const captured = await window.api.notesCaptureSource(webContentsId, meta.modelId, meta.modelName)
           if (!captured.success || !captured.data) throw new Error(captured.error || '读取对话失败')
           conversationId = captured.data.id
+        } else if (effectiveSource.startsWith('web:')) {
+          const webSource = webSources.find(item => encodeWebKey(item.paneId, item.tabId) === effectiveSource)
+          if (!webSource) throw new Error('网页来源已关闭，请重新选择')
+          const captured = await window.api.webclip.capture(webSource.url)
+          if (!captured.success || !captured.data) throw new Error(captured.error || '抓取网页失败')
+          if (!captured.data.txtContent.trim()) {
+            throw new Error(captured.data.warnings[0] || '未提取到网页正文')
+          }
+          if (captured.data.warnings.length > 0) showHint(`网页正文已抓取：${captured.data.warnings[0]}`)
+          material = {
+            kind: 'webpage',
+            fileName: captured.data.fileName,
+            text: captured.data.txtContent
+          }
         } else {
           const doc = decodeDocKey(effectiveSource)
           if (!doc) throw new Error('请选择生成来源')
@@ -691,48 +879,67 @@ export default function MindmapWorkspace({
     ...(activeMap ? [{ value: 'modify' as const, label: '调整当前图' }] : []),
     { value: 'generate' as const, label: '生成新图' }
   ]
-  // 来源选择合并为单个 chip（工作区文档/AI 面板在同一菜单里分组列出），普通样式不高亮，
-  // 悬浮于画布右上方输入条之上，仅生成模式出现。
+  // 来源选择合并为单个 chip（AI 面板/浏览器网页/工作区文档在同一菜单里分组列出），
+  // 普通样式不高亮，悬浮于画布右上方输入条之上，仅生成模式出现。
   // 文档来源覆盖全部候选 vault（布局内任一工作区 + 默认知识库），按 vault 分组；
-  // 值编码：ai:<paneId> / doc:<vaultRoot>\x01<相对路径>（SOH 分隔符不可出现在合法路径中）。
+  // 值编码：ai:<paneId> / web:<paneId>\x01<tabId> / doc:<vaultRoot>\x01<相对路径>。
   const sourceChoices = useMemo(() => {
-    const ais = aiSources.map(item => ({
+    const ais: SourcePickerItem[] = aiSources.map(item => ({
       value: `ai:${item.paneId}`,
-      label: item.modelName,
-      group: 'ai' as const,
-      disabled: !!item.hibernated
+      label: item.hibernated ? `${item.modelName}（休眠）` : item.modelName,
+      searchText: `${item.modelName} ${item.modelId}`,
+      disabled: !!item.hibernated,
+      disabledTitle: '面板休眠中，先唤醒'
     }))
-    const docs = docChoices.map(choice => ({
+    const webs: SourcePickerItem[] = webSources.map(item => {
+      let detail = item.url
+      let host = item.url
+      try {
+        const parsed = new URL(item.url)
+        host = parsed.host.replace(/^www\./, '')
+        detail = `${host}${parsed.pathname === '/' ? '' : parsed.pathname}`
+      } catch {
+        // URL 无法解析时保留原始地址作为搜索与展示文本
+      }
+      const label = item.title.trim() || host
+      return {
+        value: encodeWebKey(item.paneId, item.tabId),
+        label,
+        detail,
+        searchText: `${label} ${item.url}`
+      }
+    })
+    const docs: SourcePickerItem[] = docChoices.map(choice => ({
       value: choice.key,
       label: choice.label,
-      group: 'doc' as const,
-      disabled: false
+      searchText: `${choice.label} ${choice.relativePath} ${choice.vaultName}`
     }))
-    return { ais, docs }
-  }, [aiSources, docChoices])
+    return { ais, webs, docs }
+  }, [aiSources, webSources, docChoices])
   // 文档组按 vault 候选顺序分组（绑定 vault 在前、默认知识库最后），组头显示工作区名
-  const docGroups = useMemo(() => {
+  const docSourceGroups = useMemo<SourcePickerDocGroup[]>(() => {
     return vaultCandidates
       .map(root => ({
         root,
-        name: vaultDisplayName(root),
-        docs: sourceChoices.docs.filter(doc => {
+        label: vaultDisplayName(root),
+        items: sourceChoices.docs.filter(doc => {
           const decoded = decodeDocKey(doc.value)
           return decoded ? normalizeRootKey(decoded.vaultRoot) === normalizeRootKey(root) : false
         })
       }))
-      .filter(group => group.docs.length > 0)
+      .filter(group => group.items.length > 0)
   }, [vaultCandidates, sourceChoices])
   const genSourceLabel = useMemo(() => {
     if (genSource === 'blank') return ''
-    const hit = [...sourceChoices.ais, ...sourceChoices.docs].find(item => item.value === genSource)
+    const hit = [...sourceChoices.ais, ...sourceChoices.webs, ...sourceChoices.docs].find(item => item.value === genSource)
     return hit?.label || ''
   }, [genSource, sourceChoices])
   // 来源行：悬浮于画布右下角（输入条上方），左端是生成来源选择 chip，右端是当前导图来源 chip。
   // 脱离文档流绝对定位，画布在 chip 下方连续渲染，不再出现白色横带。
   // 选择控件只在「全新创建」（无打开导图或打开的导图无来源）时出现——
   // 已有来源的导图生成新图固定沿用原来源，不提供改选（语义见 submit）。
-  const showSourceSelector = mode === 'generate' && !activeEntry?.source && (sourceChoices.ais.length > 0 || sourceChoices.docs.length > 0)
+  const showSourceSelector = mode === 'generate' && !activeEntry?.source &&
+    (sourceChoices.ais.length > 0 || sourceChoices.webs.length > 0 || sourceChoices.docs.length > 0)
   const sourceSelectRow = (showSourceSelector || activeEntry?.source) ? (
     <div className="absolute left-3 right-3 bottom-1.5 z-30 flex items-center gap-2 pointer-events-none">
       {showSourceSelector ? (
@@ -741,56 +948,22 @@ export default function MindmapWorkspace({
           value={genSource === 'blank' ? null : genSource}
           disabled={preparing || busy}
           onChange={value => setGenSource(value)}
-          options={[...sourceChoices.ais, ...sourceChoices.docs]}
           placeholder="选择来源"
           direction="up"
-          dropdownWidth="w-56"
+          dropdownWidth="w-64"
           className="shrink-0"
           buttonClassName="h-7 px-2.5 rounded-full border border-black/[0.1] dark:border-white/[0.12] text-xs text-gray-500 hover:bg-black/[0.04] flex items-center gap-1 max-w-[180px] truncate disabled:opacity-50"
           renderContent={(onClose) => (
-            <div className="py-1">
-              {sourceChoices.ais.length > 0 && (
-                <>
-                  <div className="px-3 pt-1 pb-0.5 text-caption text-gray-400">网页 AI</div>
-                  {sourceChoices.ais.map(item => (
-                    item.disabled ? (
-                      <span key={item.value} className="w-full flex items-center gap-2 px-3 py-1.5 opacity-45 cursor-not-allowed select-none" title="面板休眠中，先唤醒">
-                        <span className="text-sm text-text-secondary truncate min-w-0 flex-1">{item.label}（休眠）</span>
-                      </span>
-                    ) : (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => { setGenSource(item.value); onClose() }}
-                        className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors text-left"
-                      >
-                        <span className={`text-sm truncate min-w-0 flex-1 ${genSource === item.value ? 'text-primary' : 'text-text-secondary'}`}>{item.label}</span>
-                        {genSource === item.value && <AppIcon name="check" size={14} className="text-primary ml-auto shrink-0" />}
-                      </button>
-                    )
-                  ))}
-                </>
-              )}
-              {docGroups.map(group => (
-                <div key={group.root}>
-                  <div className="px-3 pt-1 pb-0.5 text-caption text-gray-400 flex items-center gap-1" title={group.root}>
-                    <AppIcon name="folder" size={12} className="shrink-0" />
-                    <span className="truncate">{group.name}</span>
-                  </div>
-                  {group.docs.map(item => (
-                    <button
-                      key={item.value}
-                      type="button"
-                      onClick={() => { setGenSource(item.value); onClose() }}
-                      className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors text-left"
-                    >
-                      <span className={`text-sm truncate min-w-0 flex-1 ${genSource === item.value ? 'text-primary' : 'text-text-secondary'}`} title={decodeDocKey(item.value)?.relativePath || item.label}>{item.label}</span>
-                      {genSource === item.value && <AppIcon name="check" size={14} className="text-primary ml-auto shrink-0" />}
-                    </button>
-                  ))}
-                </div>
-              ))}
-            </div>
+            <MindmapSourcePicker
+              aiItems={sourceChoices.ais}
+              webItems={sourceChoices.webs}
+              docGroups={docSourceGroups}
+              value={genSource}
+              onSelect={value => {
+                setGenSource(value)
+                onClose()
+              }}
+            />
           )}
           displayText={genSourceLabel || undefined}
         />

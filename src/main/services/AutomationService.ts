@@ -244,7 +244,7 @@ export class AutomationService {
   }
 
   /**
-   * 完整来源会话写入临时 Markdown，附件状态确认后才允许发送。
+   * 完整来源内容写入临时文本文件（默认 Markdown，网页正文用 TXT），附件状态确认后才允许发送。
    * baseName 用于工作台文档场景，让附件名体现来源文档；省略时沿用对话快照的默认命名。
    */
   public async uploadMarkdownContext(platformId: string, content: string, sessionKey: string, cancelSignal: AbortSignal, baseName?: string, extension = '.md'): Promise<AutomationResponse<{ fileName: string }>> {
