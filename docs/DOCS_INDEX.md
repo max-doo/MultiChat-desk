@@ -22,7 +22,8 @@ docs/
 └── archive/                  # 已落地或被取代的历史文档
     ├── 2026-08/              # 早期文档 + superpowers 计划/规格全集
     ├── 2026-10/              # 导图重写与数据治理（随 v1.3.0 落地）
-    └── 2026-11/              # 已完成迁移（Lucide 图标等）
+    ├── 2026-11/              # 已完成迁移（Lucide 图标等）
+    └── 2026-12/              # 已完成迁移（IPC 拆分等）
 ```
 
 ---
@@ -122,5 +123,6 @@ docs/
 - **archive/2026-08/** — 项目早期文档：`superpowers/` 全套计划与规格（2026-03 ~ 2026-10）、早期 DOM 笔记（已被 selectors/ 取代）、`ModelMashPRD 3 simple.md`、早期评估报告（CLI 可行性、WebContentsView 迁移）、`settings-config-design.md`（旧版设置设计）等
 - **archive/2026-10/** — 导图重写与数据治理系列（随 v1.3.0 落地）：`mindmap-rewrite-design.md`、`single-conversation-mindmap-design/mvp-design.md`、`conversation-mindmap-prompt-optimization.md`、`data-governance-optimization-plan.md`
 - **archive/2026-11/** — 已完成的一次性迁移：`lucide-migration-plan.md`
+- **archive/2026-12/** — 已完成的一次性迁移：`ipc-handlers-split-plan.md`（ipcHandlers 按域拆分为 `src/main/ipc/`，含独立审查修正记录）
 
 归档规则：设计稿对应功能落地并稳定后移入 `archive/<落地年月>/`；被新文档取代时移入 `archive/<取代年月>/`。归档文档不再维护，内容以代码事实为准。

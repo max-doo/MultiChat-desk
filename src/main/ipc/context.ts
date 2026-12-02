@@ -32,7 +32,8 @@ export interface IpcContext {
     browserUseService: BrowserUseService
     browserBookmarkService: BrowserBookmarkService
 
-    // ---- 服务实例（批次四引入：notesMindmap/historyBackup 域消费） ----
+    // ---- 服务实例（批次四引入：notesMindmap/historyBackup 域消费；
+    // noteManager/legacyMigration 亦被 workbench 域按 baseline 既有调用消费） ----
     noteManager: NoteManager
     mindmapService: MindmapService
     mindmapLibrary: MindmapLibraryService

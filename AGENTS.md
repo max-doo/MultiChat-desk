@@ -14,7 +14,7 @@ MultiDeck（原 MultiChat Desk）是基于 Electron 的桌面应用，通过多�
 
 ## Project Structure & Module Organization
 
-- `src/main/`：Electron 主进程。关键入口：`index.ts`、`webviewManager.ts`、`ipcHandlers.ts`；`services/` 为领域服务层（Agent 会话/权限、Web AI 自动化、导图、任务拆解、workbench 文件与 Git、供应商鉴权等），`extensions/` 为 pi-agent 扩展，`api/` 存放 HistoryManager，`daemon/` 支撑 CLI 通信，`officeEdit/`、`platform/` 分别为 Office 编辑会话与平台能力，`vendor/genoffice/` 为 vendored Office 引擎（docx/xlsx/pptx），`updater/` 处理自动更新。
+- `src/main/`：Electron 主进程。关键入口：`index.ts`、`webviewManager.ts`、`ipcHandlers.ts`（IPC 编排器：服务实例化、退出钩子与注入式接线）；`ipc/` 为 IPC 域注册层（按域拆分：windowShell/genoffice/browser/misc/notesMindmap/historyBackup/workbench/agent/automationSession，依赖经 `ipc/context.ts` 的 IpcContext 注入，域文件之间禁止互相 import）；`services/` 为领域服务层（Agent 会话/权限、Web AI 自动化、导图、任务拆解、workbench 文件与 Git、供应商鉴权等），`extensions/` 为 pi-agent 扩展，`api/` 存放 HistoryManager，`daemon/` 支撑 CLI 通信，`officeEdit/`、`platform/` 分别为 Office 编辑会话与平台能力，`vendor/genoffice/` 为 vendored Office 引擎（docx/xlsx/pptx），`updater/` 处理自动更新。
 - `src/preload/`：仅做安全桥接，向渲染层暴露 `window.api`。`index.d.ts` 是 IPC 契约文件。
 - `src/renderer/src/`：React UI、状态、页面逻辑与 Webview 交互。`components/workbench/` 与 `components/workbench/agent/` 为两大子系统；`config/selectors.ts` 与 `utils/webviewScripts.ts` 只从 `src/shared/` 重导出。`src/renderer/vendor/genoffice-docs/` 为渲染侧 vendored 文档组件。
 - `src/shared/`：跨进程复用的选择器配置、Webview 注入脚本、导图/快照/笔记工具与类型契约（`types/`）。
@@ -50,7 +50,7 @@ MultiDeck（原 MultiChat Desk）是基于 Electron 的桌面应用，通过多�
 ## Architecture Constraints
 
 - **分层边界**：`src/main` 主进程能力 / 窗口 / Session / IPC / 数据 / 总结链路；`src/preload` 仅做安全桥接；`src/renderer` 仅做 UI / 状态 / 页面逻辑 / Webview 交互。禁止跨层塞逻辑。
-- **IPC 约束**：新增或修改 IPC 必须同步 `src/main/ipcHandlers.ts`、`src/preload/index.ts` 及渲染层调用点，并核对 `src/preload/index.d.ts`、`src/renderer/src/env.d.ts`。两处全局声明均从 preload 导出的 `API` 类型派生，不维护重复接口；返回结构统一为 `{ success, data?, error? }`。
+- **IPC 约束**：新增或修改 IPC 必须同步对应域文件 `src/main/ipc/*.ts`、`src/preload/index.ts` 及渲染层调用点，并核对 `src/preload/index.d.ts`、`src/renderer/src/env.d.ts`。两处全局声明均从 preload 导出的 `API` 类型派生，不维护重复接口；返回结构统一为 `{ success, data?, error? }`。新增通道归入与通道族对应的域文件；跨域所需实例或回调经 `ipc/context.ts` 的 `IpcContext` 传递，域文件之间禁止互相 import。
 - **Webview 自动化约束**：站点选择器统一维护在 `src/shared/config/selectors.ts`，注入脚本统一在 `src/shared/utils/webviewScripts.ts`；渲染层对应路径只重导出。优先多候选选择器与可见性判断，避免脆弱 DOM 依赖。
 - **总结与任务拆解约束**：当前总结走 `SummaryPanel` / `useWebviewSummary` 的网页注入与长文本附件，不自动发送。任务拆解走后台 Web AI 会话：`services/TaskSplitService.ts`（XML 标签输出契约，见 `src/shared/utils/taskSplit.ts`），IPC 为 `tasksplit:*` 通道族；旧的 API 拆解路径已删除，不要恢复。导图后台生成由 `services/MindmapService.ts` 管理（同一套后台 Web AI 会话模式）。
 - **Agent 模式约束**：workbench 内嵌 Agent 以 `@earendil-works/pi-coding-agent` 为运行时内核，主进程侧为 `services/AgentSessionService.ts`（会话生命周期/rewind/fork）+ `PermissionEngine`/`permissionPolicy.ts`（权限判定）+ `commandAnalyzer/`（Shell 命令安全分析）+ `agentFileChangeTracker.ts`（按用户回合聚合文件变更与安全撤销），IPC 统一走 `agent:*` 通道族；供应商鉴权与额度走 `ProviderAuthController` / `ProviderQuotaService` / `customGatewayProvider.ts`。涉及 Shell 执行、文件写入、权限模式的改动必须回归安全判定链路。
