@@ -5,7 +5,8 @@ import { isDeepStrictEqual } from 'util'
 import type Store from 'electron-store'
 import type { HistoryItem, SummaryHistoryItem, HistoryKind, HistoryRecord, HistoryListItem, SummaryHistoryListItem, DataImportResult } from '../../shared/types/history'
 
-export const DISK_LIMIT = 1000
+// 会话单条体积小（KB 级）、检索价值高，放宽到 5000；总结单条可达百 KB 且属衍生数据，维持 1000。
+export const DISK_LIMITS: Record<HistoryKind, number> = { conversation: 5000, summary: 1000 }
 const STORAGE_VERSION = 1
 export const TITLE_MAX_LENGTH = 48
 const truncateTitle = (value: string): string => value.slice(0, TITLE_MAX_LENGTH)
@@ -189,7 +190,7 @@ export class HistoryManager {
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
       await this.atomic(this.file(kind, item.id), { version: STORAGE_VERSION, data: item })
       this.remember(kind, item)
-      for (const older of this.sorted(kind).slice(DISK_LIMIT)) { await rm(this.file(kind, older.id)); this.lists[kind].delete(older.id); this.searchText.delete(`${kind}:${older.id}`) }
+      for (const older of this.sorted(kind).slice(DISK_LIMITS[kind])) { await rm(this.file(kind, older.id)); this.lists[kind].delete(older.id); this.searchText.delete(`${kind}:${older.id}`) }
       return item
     }, true)
   }
