@@ -77,7 +77,7 @@ function FreeTopPillInner(): JSX.Element | null {
   const maximizedPaneId = useFreeWorkbenchStore((s) => s.maximizedPaneId)
 
   const [popover, setPopover] = useState<PillPopover>(null)
-  const [managerPinned, setManagerPinned] = useState(false)
+  const [popoverPinned, setPopoverPinned] = useState(false)
   const [creatingLayout, setCreatingLayout] = useState(false)
   const [newLayoutName, setNewLayoutName] = useState('')
   const [newLayoutTemplate, setNewLayoutTemplate] = useState<FreeLayoutTemplate>('two_cols')
@@ -85,9 +85,9 @@ function FreeTopPillInner(): JSX.Element | null {
   const [renameDraft, setRenameDraft] = useState('')
 
   const popoverRef = useRef<PillPopover>(null)
-  const managerPinnedRef = useRef(false)
+  const popoverPinnedRef = useRef(false)
   popoverRef.current = popover
-  managerPinnedRef.current = managerPinned
+  popoverPinnedRef.current = popoverPinned
 
   const thumbBtnRef = useRef<HTMLButtonElement | null>(null)
   const presetBtnRef = useRef<HTMLButtonElement | null>(null)
@@ -128,7 +128,7 @@ function FreeTopPillInner(): JSX.Element | null {
 
   const closePopover = useCallback((): void => {
     setPopover(null)
-    setManagerPinned(false)
+    setPopoverPinned(false)
     setCreatingLayout(false)
     setRenamingPresetId(null)
   }, [])
@@ -157,8 +157,9 @@ function FreeTopPillInner(): JSX.Element | null {
     clearHoverTimer()
     hoverCloseTimerRef.current = setTimeout(() => {
       hoverCloseTimerRef.current = null
-      // 仅收回 hover 唤出且未钉住的管理浮层；预设/新增菜单不受缩略图移出影响
-      if (popoverRef.current === 'manager' && !managerPinnedRef.current) {
+      // 仅收回 hover 唤出且未钉住的布局/预设菜单；新增菜单始终由点击开关管理
+      const current = popoverRef.current
+      if ((current === 'manager' || current === 'presets') && !popoverPinnedRef.current) {
         setPopover(null)
         setCreatingLayout(false)
       }
@@ -168,20 +169,39 @@ function FreeTopPillInner(): JSX.Element | null {
   const openManager = useCallback(
     (pinned: boolean): void => {
       clearHoverTimer()
-      setManagerPinned(pinned)
+      setPopoverPinned(pinned)
       setPopover('manager')
+    },
+    [clearHoverTimer]
+  )
+
+  const openPresets = useCallback(
+    (pinned: boolean): void => {
+      clearHoverTimer()
+      setPopoverPinned(pinned)
+      setPopover('presets')
     },
     [clearHoverTimer]
   )
 
   const handleThumbClick = useCallback((): void => {
     if (popover === 'manager') {
-      if (managerPinned) closePopover()
-      else setManagerPinned(true)
+      if (popoverPinned) closePopover()
+      else setPopoverPinned(true)
       return
     }
     openManager(true)
-  }, [popover, managerPinned, closePopover, openManager])
+  }, [popover, popoverPinned, closePopover, openManager])
+
+  const handlePresetClick = useCallback((): void => {
+    if (popover === 'presets') {
+      if (popoverPinned) closePopover()
+      else setPopoverPinned(true)
+      return
+    }
+    setCreatingLayout(false)
+    openPresets(true)
+  }, [popover, popoverPinned, closePopover, openPresets])
 
   const commitRename = useCallback((): void => {
     if (!renamingPresetId) return
@@ -247,14 +267,16 @@ function FreeTopPillInner(): JSX.Element | null {
       <button
         ref={presetBtnRef}
         type="button"
-        onClick={() => {
+        onMouseEnter={() => {
           if (popover === 'presets') {
-            closePopover()
+            clearHoverTimer()
             return
           }
           setCreatingLayout(false)
-          setPopover('presets')
+          openPresets(false)
         }}
+        onMouseLeave={scheduleHoverClose}
+        onClick={handlePresetClick}
         className={`h-6 pl-2.5 pr-2 rounded-full flex items-center gap-1.5 text-label font-medium transition-all duration-150 active:scale-95 max-w-[160px] ${
           popover === 'presets' ? 'bg-white/90 text-gray-900' : 'text-gray-700 hover:bg-white/80'
         }`}
@@ -293,7 +315,7 @@ function FreeTopPillInner(): JSX.Element | null {
             anchorRect={thumbRect}
             onMouseEnter={clearHoverTimer}
             onMouseLeave={scheduleHoverClose}
-            onPin={() => setManagerPinned(true)}
+            onPin={() => setPopoverPinned(true)}
           />,
           document.body
         )}
@@ -303,6 +325,8 @@ function FreeTopPillInner(): JSX.Element | null {
         createPortal(
           <div
             data-free-popover="presets"
+            onMouseEnter={clearHoverTimer}
+            onMouseLeave={scheduleHoverClose}
             className="fixed w-[280px] rounded-2xl liquid-glass-menu p-2 z-popover context-menu-animate context-menu-origin-top-center text-label"
             style={{
               top: presetRect.bottom + 8,
