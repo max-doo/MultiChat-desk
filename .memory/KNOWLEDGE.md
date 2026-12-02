@@ -60,6 +60,12 @@ Long-term reusable lessons, durable decisions, and recurring project gotchas. Do
 
 - **平台选择器必须为登录/未登录双形态各备候选**：ChatGPT 未登录态（2026-11 起实测，真实 Chrome 一致、与视口宽度无关）整站服务移动网页版 composer——输入区是原生 textarea `#mobile-composer-prompt`、发送按钮 `aria-label=发送消息/Send message`，无任何 contenteditable/ProseMirror；仅按桌面登录态 DOM 配置的选择器会在未登录时全链路落空报"未找到输入框"静默失效。textarea 候选需双形态并列，注入与发送的 input/click 链路实测两者均可用。改动选择器后升级 `defaultSelectors.version` 才能让存量本地配置失效。
 
+- **SPA 同文档导航的用户手势判定只能靠注入手势时间戳**：`did-navigate-in-page` 事件不带 user gesture 字段，`pushState`/`replaceState` 无法与 hydration 程序化改写区分。在 webview `dom-ready` 注入捕获阶段 `pointerdown`/`keydown`/`submit` 时间戳（页面 `performance.now()` 时钟），导航到达后在同一 `executeJavaScript` 里读 gestureAt 与页面时钟比对 2 秒窗口；查询是异步的，resolve 后必须复核 epoch+URL 双锚点，期间再导航就丢弃。确认用户导航时记录的是当时的 URL 快照：落定后若页面无手势地 `replaceState`（如 hydration 补 hash），既不新增历史行也不覆盖快照 URL。
+
+- **退出 flush 验收要用"记录已产生但防抖未触发"的时间窗**：防抖落盘类持久化（如历史 1s 防抖、900ms 落定）如果只等防抖期满再退出，测到的只是常规写盘；正确做法是导航后约 1.2–1.6s（落定已完成、防抖未触发）关闭应用，再用文件 mtime/内容确认退出屏障 flush。退出超时类问题先做"新鲜会话 vs 脏会话"对照实验再归因，长生命周期页面/工作台状态会放大 Agent dispose 等存量清理耗时，与新增 flush 无关。
+
+- **判定 Agent 完成度必须订阅事件流而不是读转录导出**：`agentGetSessionExport` 的 `<conversation>` 文本存在延迟且不完整——stats 已显示 token 消耗、assistant 实际已回复时导出仍可能只有 user_query。CDP/自动化验收时用 `onAgentEvent` 订阅，等 `agent_end`（其后还有 `agent_settled`），工具链从 `tool_execution_start/end`（带 `toolName`、`isError`）取证；`stopReason` 在 `message_end` 的 message 上。
+
 ### 工作台编辑器
 
 - **受控与非受控混用时不要监听内部 markdown 反向同步**：组件同时接受 `initialMarkdown` 和内部编辑状态时，如果把内部 `markdown` 放进 effect 依赖，任何内部更新都会被判定为与外部不同并触发强制回滚。同步只应由外部显式变更触发；hover 操作按钮还要避免父子之间出现事件空隙导致 hover 闪退。

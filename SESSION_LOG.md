@@ -2,6 +2,84 @@
 
 ## 2026-12-02
 
+### 19:44 | Codex
+
+- done: 在用户真实 dev 实例（CDP 9223）用 magpie/workbuddy/hy4flash 完成真实 Agent browser-use 历史抑制验收：事件流显示 browser_navigate 打开 example.com、两次 browser_click 页内跳转至 iana.org、browser_snapshot 取证，全程 5 轮工具调用正常结束（agent_end）；验收后 history.json/favicons.json 均未生成——直连 loadURL 抑制、will-navigate overlay 守卫、晚到元数据抑制全链路无泄漏
+- context: 用户质疑为何要验 browser-use：验收对象是历史记录的 Agent 排除规则而非 browser-use 本身；首次冒烟发现 agentGetSessionExport 转录不实时，改用 onAgentEvent 事件流判定 agent_end 才拿到真实执行证据
+- decision: 面板恢复用 webNavigateTab source:'agent' 回写原 URL，避免恢复动作本身污染历史；验收中被借用的 google 搜索页已复原
+- lesson(promoted): agentGetSessionExport 转录导出存在延迟/不完整（tokens 消耗可见但 assistant 消息缺失），判定 Agent 完成度必须订阅 onAgentEvent 事件流看 agent_end，不能靠导出文本长度
+- unresolved: webview:open-link-internal 的 target=_blank Agent 继承路径因用户实例不便清空既有面板未实测（直连 loadURL 主路径已实测通过）
+
+### 19:17 | Codex
+
+- done: 修复浏览器收藏星标无法取消收藏：点击已收藏页面的星标现在直接移除书签，失败时打开书签面板展示错误；tooltip 同步改为取消收藏
+- modified:
+  - `src/renderer/src/components/free/web/bookmarks/BrowserBookmarkControl.tsx`
+
+### 19:05 | Codex
+
+- done: 实现浏览器面板历史记录功能：主进程 BrowserHistoryService（页面级去重/敏感 URL 拒收/90 天默认+4 档保留期+10000 条上限+16MB 写预算+原子落盘+退出 flush+24h 定时淘汰+list 实时裁剪）、独立有界 favicon 缓存（origin 映射+source 去重+引用回收+512 origin/4MB 上限）、browserHistoryBridge 用户导航意图、导航代次 epoch 元数据归属、SPA 手势判定与快照 URL 落定（hydration replaceState 不覆盖已记录 URL）、Agent 抑制（overlay+navigation-intent+open-link source 继承）、书签/历史双页弹层与设置页保留时长/清空入口；方案文档与实现语义对齐；lint+两侧 tsc+build 全绿，CDP 桌面验收覆盖重启持久化、恢复/休眠不污染、退出防抖前 flush、data-URI 图标渲染与跨 origin 去重、字母回退、删除/清空的 favicon 引用回收、搜索、重排、320/360px 窄面板、KB 槽位共享历史
+- context: 用户要求引入历史记录、业界式淘汰机制（90 天默认）并复用有界 favicon 缓存；开发中发现 list 未按保留期过滤与 24h 定时淘汰缺失，已补齐；http fixture 图标被 dev CSP img-src 拦截导致字母回退，属环境限制非缺陷
+- decision: 退出超时经对照实验确认由 Agent dispose 侧会话状态差异引起且存在于本功能之前，不改动共享退出屏障；深色主题验收不适用——应用无暗色机制，dark: 为休眠样式
+- added:
+  - `src/shared/types/browserHistory.ts`
+  - `src/main/services/BrowserHistoryService.ts`
+  - `src/renderer/src/services/browserHistoryBridge.ts`
+  - `src/renderer/src/components/free/web/history/BrowserHistoryPanel.tsx`
+  - `src/renderer/src/components/free/web/history/BrowserHistorySettings.tsx`
+- modified:
+  - `docs/workbench/browser-history-retention-plan.md`
+  - `src/main/ipc/browser.ts`
+  - `src/main/ipc/context.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/main/services/browserUse/BrowserUseService.ts`
+  - `src/main/webviewManager.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/components/free/web/bookmarks/BrowserBookmarkControl.tsx`
+  - `src/renderer/src/components/free/web/bookmarks/BrowserBookmarkPanel.tsx`
+  - `src/renderer/src/components/free/web/bookmarks/FaviconImage.tsx`
+  - `src/renderer/src/components/free/web/webTabStoreContext.ts`
+  - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
+  - `src/renderer/src/components/workbench/kbBrowserSlotStore.ts`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/store/freeWorkbenchStore.ts`
+  - `src/shared/utils/webviewScripts.ts`
+- lesson(promoted): Electron webview 事件没有 user gesture 字段：SPA 手势判定须注入捕获阶段 pointerdown/keydown/submit 时间戳并用页面时钟比对，且异步查询返回后必须复核 epoch+URL 双锚点，否则 hydration replaceState 会污染历史
+- lesson(promoted): 验收记录型功能时 quit flush 要用『记录已产生但防抖未触发』的时间窗（导航后约 1.2-1.6s）才能区分防抖落盘与退出 flush
+- unresolved: browseruse 直连 loadURL/target=_blank 的 Agent 抑制链路只完成静态接线审查与单元语义验证，未做真实 Agent 运行验收（dev 实例无可用供应商配置）
+- unresolved: 退出清理 3s 超时为存量问题（Agent dispose 随会话状态变化），与本次功能无关但值得单独排查
+
+### 18:08 | Codex
+
+- done: 设置页数据与登录分页的浏览历史分节标题改名为浏览器历史，同步修正设计文档区块名。
+- modified:
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `docs/workbench/browser-history-retention-plan.md`
+
+### 17:57 | Codex
+
+- done: 插件系统设计文档经独立 worker 评审+复核两轮迭代定稿：修正飞书/钉钉 endpoint 事实（每服务独立URL）、build/skills 扫描根论证、测试连接探针成本评估；补齐状态一致性设计（mcp.json 唯一事实源、子能力勾选控 enabled 保凭证、卸载清理禁用残留、安装冲突检查）；OAuth 合并第三阶段含资源工具定型与 Sentry 先行验证
+- decision: 评审复核后五处补丁全部采纳：子能力语义、IPC 改名 plugin:set-capability、归属判定机制写明、凭证时间戳边缘文档化
+- modified:
+  - `docs/agent/agent-plugin-system-design.md`
+- lesson: 评审驱动修订的关键范式：multi-server 插件的子能力勾选必须控 enabled 标志而非 server 存在性——用户手动粘贴的凭证是劳动成果，取消勾选销毁凭证是损毁式交互；状态设计优先实时推导（mcp.json 为唯一事实源）而非双写记录，authCompletedAt/enabledServers 这类副本必然分叉
+
+### 17:52 | Codex
+
+- done: 设置页重组为 7 个导航分页：快捷操作、数据与登录、应用与集成，并将总结提示词管理迁入个性化；同步修正相关设计文档中的旧分页引用。
+- context: 用户确认按 7 页结构实施，并要求总结提示词放入个性化。
+- decision: 把总结提示词编辑/刷新/删除逻辑抽成 SummaryPromptSettings 组件，避免在 SettingsPage 中通过 props 传递整套编辑状态；数据页保留缓存、浏览历史、站点登录辅助与备份，应用页承载命令行、关于与开发工具。
+- added:
+  - `src/renderer/src/components/SummaryPromptSettings.tsx`
+- modified:
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `docs/design/rebrand-multideck-implementation.md`
+  - `docs/workbench/browser-history-retention-plan.md`
+- lesson: 设置页一级导航拆分需同时核对内容体量与任务语义；2-4 个区块通常比单区块页面更稳，关于/更新适合作为区块而非独立页。
+
 ### 16:52 | Codex
 
 - done: 完成 ipcHandlers.ts（5590 行/363 通道）按域拆分：9 个域文件 + 纯编排器，分 5 批提交；独立 worker 全程验收 PASS——通道多重集 363/363 无漏搬、12 组高风险 handler 语义级 IDENTICAL、架构纪律全合规；dev 冒烟 CDP 实测 9 个域只读 IPC 全部返回；AGENTS.md 同步新结构，方案归档
