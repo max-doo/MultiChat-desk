@@ -6,6 +6,7 @@ import type { PiContentPart } from '../../../types/agent'
 import { useWorkbenchStore } from '../../../store/workbenchStore'
 import { agentChipOpenOptions, resolveAbsolute, toWorkspaceRelative } from './filePathUtils'
 import { SubagentWorkerCard } from './SubagentWorkerCard'
+import WorkbenchImageLightbox, { type LightboxImageItem } from '../WorkbenchImageLightbox'
 
 interface ToolGroupProps {
   parts: PiContentPart[]
@@ -39,6 +40,20 @@ function buildWriteDiff(filePath: string, content: string): string {
   const name = filePath || 'file'
   const body = lines.map((line) => `+${line}`).join('\n')
   return `--- /dev/null\n+++ b/${name}\n@@ -0,0 +1,${lines.length} @@\n${body}`
+}
+
+/** 提取工具结果内联图片（browser_screenshot 等工具会直接把图片放进 content）。 */
+function extractToolResultImages(result: unknown): Array<{ src: string; mimeType: string }> {
+  const obj = result as { content?: unknown } | null | undefined
+  const content = obj && typeof obj === 'object' && Array.isArray(obj.content) ? obj.content : Array.isArray(result) ? result : []
+  return content
+    .filter((item): item is { type: 'image'; data: string; mimeType?: string } =>
+      !!item && typeof item === 'object' && (item as { type?: unknown }).type === 'image' &&
+      typeof (item as { data?: unknown }).data === 'string')
+    .map((item) => ({
+      src: item.data.startsWith('data:') ? item.data : `data:${item.mimeType || 'image/png'};base64,${item.data}`,
+      mimeType: item.mimeType || 'image/png'
+    }))
 }
 
 // 深度提取与格式化工具调用输出文本（支持 pi-agent-core 的 content 数组及各种结构）
@@ -459,6 +474,7 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
 
 export function ToolGroup({ parts, isRunning = false, cwd }: ToolGroupProps): JSX.Element | null {
   const [groupExpanded, setGroupExpanded] = useState(false)
+  const [lightboxIndex, setLightboxIndex] = useState(-1)
 
   // subagent 工具调用渲染为全宽 WorkerCard（方案 7.1：不渲染为普通工具行），
   // 位置保持在消息流调用时点。子会话 excludeTools 不含 subagent，TranscriptDrawer
@@ -539,10 +555,31 @@ export function ToolGroup({ parts, isRunning = false, cwd }: ToolGroupProps): JS
     />
   ))
 
+  // 工具结果里的图片（browser_screenshot、read 读图片等）不进展开卡片，
+  // 直接平铺在对话流中：图片本身就是结果，再套一层卡片只是噪音。
+  // 不随折叠组收起——收起只折叠文本细节，图片保持可见。
+  const groupImages = normalParts.flatMap((part) => extractToolResultImages(part.result).map((img) => img.src))
+  const lightboxItems: LightboxImageItem[] = groupImages.map((src, idx) => ({
+    nodeKey: `toolimg-${idx}`,
+    src,
+    altText: '',
+    hideTitle: true
+  }))
+  const imageLightbox = (
+    <WorkbenchImageLightbox
+      open={lightboxIndex >= 0 && lightboxIndex < lightboxItems.length}
+      items={lightboxItems}
+      activeIndex={lightboxIndex}
+      onSelectIndex={setLightboxIndex}
+      onClose={() => setLightboxIndex(-1)}
+      hideSendToAi
+    />
+  )
+
   if (parts.length === 0) return null
   // 组内全是 subagent 工具：只渲染 WorkerCard，不出折叠组壳。
   if (normalParts.length === 0) {
-    return <>{subagentCards}</>
+    return <>{subagentCards}{imageLightbox}</>
   }
 
   // 如果只有 1 个工具调用，也包装进极简折叠组，保持全链路风格 100% 统一
@@ -575,6 +612,26 @@ export function ToolGroup({ parts, isRunning = false, cwd }: ToolGroupProps): JS
           />
         </button>
 
+        {groupImages.length > 0 && (
+          <div className="mb-1 mt-1 flex flex-wrap gap-2 pl-[30px]">
+            {groupImages.map((src, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setLightboxIndex(idx)}
+                aria-label="查看图片"
+                className="block cursor-zoom-in"
+              >
+                <img
+                  src={src}
+                  alt=""
+                  className="max-h-72 max-w-full rounded-md object-contain ring-1 ring-slate-200 transition-opacity hover:opacity-90 dark:ring-white/10"
+                />
+              </button>
+            ))}
+          </div>
+        )}
+
         {groupExpanded && (
           <div className="mt-1 pl-3.5 border-l-2 border-slate-200/80 dark:border-white/10 space-y-0.5 py-0.5">
             {normalParts.map((part, idx) => (
@@ -589,6 +646,7 @@ export function ToolGroup({ parts, isRunning = false, cwd }: ToolGroupProps): JS
           </div>
         )}
       </div>
+      {imageLightbox}
     </>
   )
 }

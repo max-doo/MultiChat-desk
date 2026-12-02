@@ -1,6 +1,6 @@
 // 自由工作台页面：零重载渲染池 + Zen 快捷键 + 关闭确认收口
 // 顶部胶囊在 Layout.tsx 标题栏中央挂载（free_workbench 模式），本页只承载主画布。
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import ConfirmModal from '../components/ConfirmModal'
 import FreePanePool from '../components/free/FreePanePool'
 import FreeUnifiedBar from '../components/free/FreeUnifiedBar'
@@ -28,17 +28,16 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
 
   // browseruse:create-pane 仲裁应答（契约第三节）：main 侧面板创建请求在自由工作台落地。
   // 语义决策：
-  // - 仅自由工作台处于前台（isActive）时受理；非自由模式/后台立即回执错误，
-  //   让 main 快速失败而非空等 8s 超时（browser 工具在非自由模式退化为不可用）。
+  // - 仅 productMode === 'free_workbench' 时受理（其他模式静默不答）。
+  //   仲裁只能有一方应答：文档工作台模式下由 WorkbenchPage 落地到侧边浏览器槽位，
+  //   两边同时应答时先到者生效，错误应答会抢占成功路径。
   // - 创建走最小路径：diff 识别 addPane('web') 产生的新面板 id（store 无回返值的既有形态）。
   //   契约措辞 type='browser' 即 web 面板——FreePaneType 无 browser 成员，
   //   browser/ai 的区分在 webview 登记层（registerWebviewType/browseruse 注册表）。
   // - 初始 url：载荷携带时导航首标签（tab 有 url 才会挂载实体 webview，随后产生 wcId）；
   //   未携带则面板保持默认起始页（无 webview 可等），立即回执仅含 paneId（契约允许 wcId 可选）。
   // - wcId 等待超时（6s，小于 main 侧 8s 仲裁上限）回执 error 并附 paneId，main 可决定清理。
-  // 监听全程挂载（页面隐藏期间也应答），不随 isActive 卸载——后台创建请求同样需要明确答复。
-  const isActiveRef = useRef(isActive)
-  isActiveRef.current = isActive
+  // 监听全程挂载（页面隐藏期间也应答），不随 isActive 卸载——按 productMode 路由而非前台态。
   useEffect(() => {
     const unsubscribe = window.api.onBrowserUseCreatePane(({ requestId, url }) => {
       const reply = (payload: { paneId?: string; wcId?: number; error?: string }): void => {
@@ -46,10 +45,7 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
           .browserUsePaneCreated({ requestId, ...payload })
           .catch(() => undefined)
       }
-      if (!isActiveRef.current) {
-        reply({ error: '自由工作台未处于前台，browser 面板创建不可用' })
-        return
-      }
+      if (useAppStore.getState().productMode !== 'free_workbench') return
       const state = useFreeWorkbenchStore.getState()
       const beforeIds = new Set(Object.keys(state.panes))
       state.addPane('web')

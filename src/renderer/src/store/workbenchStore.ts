@@ -531,6 +531,13 @@ interface WorkbenchStoreActions {
   setSlotTerminal: (slotId: KbSlotId, snapshot: KbTerminalSlotSnapshot, persist?: boolean) => void
   /** 文档工作台外链内开：已有浏览器槽位则新开标签，否则占用空位；无可用槽位时返回 false */
   openExternalInBrowserSlot: (url: string) => boolean
+  /**
+   * 确保存在一个可见的浏览器槽位并返回其 id：已有复用/空槽创建/单槽旁开；双槽已满返回 null。
+   * allowConvert=true（Agent browser-use 自动开槽）时双槽已满也无浏览器槽位则转换一个槽位
+   * 的类型——类型切换是保活的（内容实例原位保留可切回，对齐 focusSlotType 规则 4 先例），
+   * 优先转换非 agent 槽位避免藏起正在对话的 Agent 会话；外链内开等保守路径不传该参数。
+   */
+  ensureBrowserSlot: (options?: { allowConvert?: boolean }) => KbSlotId | null
   setLastMindmapSlot: (slotId: KbSlotId | null) => void
   consumeConversationOpen: (token: number) => void
   setEditorMode: (mode: EditorMode) => void
@@ -4393,27 +4400,10 @@ async function reconcileActiveFileWithTree(
       return false
     }
 
-    const state = get()
-    const browserSlot = state.sidebarSlots.find((slot) => slot.type === 'browser')
-    let slotId: KbSlotId
-
-    if (browserSlot) {
-      slotId = browserSlot.id
-    } else if (state.sidebarSlots.length >= 2) {
+    const slotId = get().ensureBrowserSlot()
+    if (!slotId) {
       // 侧边栏双槽已满且没有浏览器面板，保留外链的系统浏览器语义。
       return false
-    } else if (state.sidebarSlots.length === 0) {
-      slotId = 'slot1'
-      set({
-        sidebarSlots: [{ id: slotId, type: 'browser' }],
-        sidebarOpen: true,
-        sidebarRatio: 0.5
-      })
-    } else {
-      // 单槽还有空位：旁开浏览器槽位，不顶掉当前内容。
-      const added = get().addSidebarSlot('browser')
-      if (!added) return false
-      slotId = added
     }
 
     const tab: KbBrowserTabSnapshot = {
@@ -4436,6 +4426,54 @@ async function reconcileActiveFileWithTree(
     }))
     persistSidebarSlots(get, storeSetPref)
     return true
+  },
+
+  ensureBrowserSlot: (options) => {
+    // 自由工作台文件面板复用同一 store 形状，但没有右侧槽位容器；
+    // 仅 legacy（文档工作台）实例提供槽位创建（与 openExternalInBrowserSlot 同守卫）。
+    if (!isLegacy) return null
+    const state = get()
+    const browserSlot = state.sidebarSlots.find((slot) => slot.type === 'browser')
+
+    if (browserSlot) {
+      // 复用已有槽位：展开侧边栏让路由落点可见（browser-use 自动打开语义），
+      // 已展开时无状态变化，照常持久化等价无-op。
+      if (!state.sidebarOpen) {
+        set({ sidebarOpen: true })
+        persistSidebarSlots(get, storeSetPref)
+      }
+      return browserSlot.id
+    }
+    if (state.sidebarSlots.length >= 2) {
+      // 侧边栏双槽已满且没有浏览器槽位。
+      // 默认（外链等保守路径）返回 null 由调用方决定降级；
+      // allowConvert（Agent browser-use 自动开槽）转换一个槽位类型——类型切换保活，
+      // 内容实例原位保留可切回（对齐 focusSlotType 规则 4 先例）。
+      // 转换选择：优先非 agent 槽位（避免藏起正在对话的 Agent 会话），
+      // 双 agent 或非 agent 组合按槽位顺序取首个；转换后打点聚焦闪烁提示落点。
+      if (options?.allowConvert) {
+        const target =
+          state.sidebarSlots.find((slot) => slot.type !== 'agent') ?? state.sidebarSlots[0]
+        get().setSlotType(target.id, 'browser')
+        if (!state.sidebarOpen) set({ sidebarOpen: true })
+        set({ focusFlash: { slotId: target.id, at: Date.now() } })
+        persistSidebarSlots(get, storeSetPref)
+        return target.id
+      }
+      return null
+    }
+    if (state.sidebarSlots.length === 0) {
+      const slotId: KbSlotId = 'slot1'
+      set({
+        sidebarSlots: [{ id: slotId, type: 'browser' }],
+        sidebarOpen: true,
+        sidebarRatio: 0.5
+      })
+      persistSidebarSlots(get, storeSetPref)
+      return slotId
+    }
+    // 单槽还有空位：旁开浏览器槽位，不顶掉当前内容（addSidebarSlot 自带持久化）
+    return get().addSidebarSlot('browser')
   },
 
   setSlotTerminal: (slotId, snapshot, persist = true) => {

@@ -13,9 +13,13 @@ export function excludedShellTools(platform: NodeJS.Platform = process.platform)
  * activated on top of pi's default set (read/bash/edit/write). The pi default
  * list never includes `powershell`, so on Windows it must be added explicitly;
  * the other shell tool is removed via `excludeTools`.
+ *
+ * `+tool_search` 同理：pi 的 tool-search 扩展注册时 defaultActive=false，
+ * 必须显式激活才可用。它是 deferred 工具（browser_* 等）的唯一发现入口，
+ * 目录提示见 extensions/deferredToolsCatalog.ts。
  */
 export function shellToolModifiers(platform: NodeJS.Platform = process.platform): string[] {
-  return [`+${shellToolForPlatform(platform)}`]
+  return [`+${shellToolForPlatform(platform)}`, '+tool_search']
 }
 
 /**

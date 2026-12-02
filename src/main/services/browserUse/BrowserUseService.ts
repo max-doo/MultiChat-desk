@@ -15,10 +15,23 @@ import type { WebContents } from 'electron'
 // 经默认导入解构兼容两种加载形态。
 const electronWebContents = electron.webContents
 import { buildSerializerExpression, SCOPE_RESOLVER_SCRIPT } from './domSerializer'
-import type { DomSnapshot, SerializedElement } from './serializerTypes'
+import type { DomSnapshot, PdfSnapshotInfo, SerializedElement } from './serializerTypes'
 import { DomainGrantRegistry } from './domainGrants'
 import { detectConsequentialAction } from './consequentialActions'
 import { registerBrowserPermissionHooks } from '../PermissionEngine'
+import {
+  PDF_FETCH_TIMEOUT_MS,
+  PDF_PAGE_PROBE_SCRIPT,
+  PdfNotPdfError,
+  extractPdfUrlFromViewer,
+  fetchPdfBytes,
+  inspectPdf,
+  isLikelyPdfUrl,
+  readPdfOutline,
+  readPdfPages,
+  type PdfInspection,
+  type PdfOutlineEntry
+} from './pdfContent'
 
 export interface BrowserPaneInfo {
   paneId: string
@@ -40,7 +53,54 @@ interface SnapshotCacheEntry {
   elements: SerializedElement[]
   page: number
   totalPages: number
+  pdf?: PdfSnapshotInfo
 }
+
+interface PdfCacheEntry {
+  /** 首次解析使用的 URL（重定向前的原始地址）。 */
+  url: string
+  /** 实际响应地址；同一 PDF 的两种地址都命中缓存。 */
+  finalUrl: string
+  bytes: Uint8Array
+  inspection: PdfInspection
+  pageTexts: Map<number, string>
+  outline?: PdfOutlineEntry[]
+  outlineLoaded: boolean
+}
+
+interface PdfUrlResolution {
+  url: string
+  /** 顶层页面本身是 PDF；false 表示 HTML 页面里内嵌的 PDF。 */
+  topLevel: boolean
+  /** viewer/embed 等强信号；弱 URL 信号在响应不是 PDF 时回退 DOM 快照。 */
+  strong: boolean
+  source: 'viewer' | 'url' | 'title' | 'probe' | 'embed'
+}
+
+export interface BrowserPdfReadOptions {
+  pages?: string
+  maxChars?: number
+  mode?: 'text' | 'outline'
+}
+
+export interface BrowserPdfReadData {
+  mode: 'text' | 'outline'
+  title: string
+  url: string
+  numPages: number
+  hasTextLayer: boolean
+  pages: Array<{ page: number; text: string; truncated?: boolean }>
+  chars: number
+  truncated: boolean
+  nextPage: number | null
+  outline: PdfOutlineEntry[]
+  outlineAvailable: boolean
+  cached: boolean
+}
+
+export type BrowserPdfReadOutcome =
+  | { success: true; data: BrowserPdfReadData }
+  | { success: false; error: string }
 
 export interface BrowserActionTarget {
   wcId: number
@@ -62,6 +122,18 @@ export interface BrowserUseServiceDeps {
 const PANE_CREATE_TIMEOUT_MS = 8000
 const NAVIGATE_TIMEOUT_MS = 15000
 const OVERLAY_IDLE_MS = 500
+
+/**
+ * 浏览器面板归属面判定。paneId 是跨进程契约：
+ * 文档工作台槽位固定 `kb-browser-{slotId}`（渲染层 kbBrowserSlotStore），其余为自由工作台面板。
+ * 浏览器操作必须落在用户可见的工作面上——静默接管非前台模式的后台面板
+ * 违背契约「可见操作 + 遮罩接管」的核心意图，目标解析按活动面过滤。
+ */
+type BrowserSurface = 'workbench' | 'free'
+
+function surfaceOfPane(paneId: string): BrowserSurface {
+  return paneId.startsWith('kb-browser-') ? 'workbench' : 'free'
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -289,6 +361,8 @@ function normalizeForCompare(value: string): string {
 export class BrowserUseService {
   private panes = new Map<number, PaneEntry>()
   private snapshots = new Map<number, SnapshotCacheEntry>()
+  /** wcId → 当前 PDF 字节/文本缓存；导航或面板销毁时清理。 */
+  private pdfCache = new Map<number, PdfCacheEntry>()
   private lastTargetWcId: number | null = null
   private pendingPaneCreates = new Map<
     string,
@@ -337,7 +411,10 @@ export class BrowserUseService {
       if (!current || wc.isDestroyed()) return
       try {
         const next = wc.getURL()
-        if (next) current.url = next
+        if (next) {
+          if (next !== current.url) this.pdfCache.delete(wcId)
+          current.url = next
+        }
       } catch {
         /* destroyed race */
       }
@@ -353,6 +430,7 @@ export class BrowserUseService {
     this.releaseDebugger(wcId)
     this.panes.delete(wcId)
     this.snapshots.delete(wcId)
+    this.pdfCache.delete(wcId)
     this.downloadNotices.delete(wcId)
     if (this.lastTargetWcId === wcId) this.lastTargetWcId = null
     const timer = this.overlayTimers.get(wcId)
@@ -361,12 +439,24 @@ export class BrowserUseService {
     this.overlayUntil.delete(wcId)
   }
 
-  public listPanes(): BrowserPaneInfo[] {
-    return [...this.panes.values()].map((entry) => ({
-      paneId: entry.paneId,
-      wcId: entry.wcId,
-      url: entry.url
-    }))
+  /** 当前活动工作面（persisted productMode）。非两种工作台形态时返回 null（browser 工具不可用）。 */
+  private activeSurface(): BrowserSurface | null {
+    const mode = this.deps.store.get('productMode')
+    if (mode === 'workbench') return 'workbench'
+    if (mode === 'free_workbench') return 'free'
+    return null
+  }
+
+  /** 过滤到活动工作面的面板清单（browser_tabs 用）。传 false 返回全部（调试用）。 */
+  public listPanes(activeSurfaceOnly = true): BrowserPaneInfo[] {
+    const surface = this.activeSurface()
+    return [...this.panes.values()]
+      .filter((entry) => !activeSurfaceOnly || surfaceOfPane(entry.paneId) === surface)
+      .map((entry) => ({
+        paneId: entry.paneId,
+        wcId: entry.wcId,
+        url: entry.url
+      }))
   }
 
   /** 面板实时元数据（browser_tabs 用）：标题 + 视口尺寸。读取失败降级为空值。 */
@@ -428,6 +518,10 @@ export class BrowserUseService {
   /**
    * 目标解析顺序：
    * 显式 wcId → 上次操作目标 → 唯一现存面板 → 多面板报错 → 无面板自动创建。
+   *
+   * 全程按活动工作面过滤：文档工作台（kb-browser-* 槽位）与自由工作台面板互不可见。
+   * 非前台模式的后台面板物理上仍存活，但对 Agent 不可见、不可操作——
+   * 否则用户切到文档工作台时，Agent 会静默接管其看不见的自由面板。
    */
   public async resolveTarget(explicitWcId: number | undefined, allowCreate: boolean, initialUrl?: string): Promise<TargetResolution> {
     const wrap = (entry: PaneEntry, created: boolean): TargetResolution => ({
@@ -435,26 +529,38 @@ export class BrowserUseService {
       created,
       target: { wcId: entry.wcId, paneId: entry.paneId, wc: entry.wc }
     })
+    const surface = this.activeSurface()
+    const surfaceEntries = [...this.panes.values()].filter(
+      (entry) => surfaceOfPane(entry.paneId) === surface
+    )
     if (typeof explicitWcId === 'number') {
       const entry = this.panes.get(explicitWcId)
       if (!entry) {
-        const hint = this.lastTargetWcId !== null && this.panes.has(this.lastTargetWcId)
+        const hint = this.lastTargetWcId !== null && surfaceEntries.some((item) => item.wcId === this.lastTargetWcId)
           ? `正确的当前目标可能是 wcId=${this.lastTargetWcId}；`
-          : this.panes.size === 1
-            ? `当前唯一面板的 wcId=${[...this.panes.keys()][0]}；`
+          : surfaceEntries.length === 1
+            ? `当前唯一面板的 wcId=${surfaceEntries[0].wcId}；`
             : ''
         return {
           ok: false,
           error: `指定的 wcId ${explicitWcId} 不在已注册浏览器面板中。${hint}最稳妥的做法是省略 wcId 参数（自动使用上次/唯一面板），或用 browser_tabs 查看可用面板后复制真实 wcId`
         }
       }
+      if (surfaceOfPane(entry.paneId) !== surface) {
+        return {
+          ok: false,
+          error:
+            `wcId ${explicitWcId} 属于另一个工作台工作面的浏览器面板（当前不在前台），不可操作。` +
+            '请省略 wcId 自动解析当前工作面的面板，或用 browser_tabs 查看可用面板'
+        }
+      }
       return wrap(entry, false)
     }
     if (this.lastTargetWcId !== null) {
       const entry = this.panes.get(this.lastTargetWcId)
-      if (entry && !entry.wc.isDestroyed()) return wrap(entry, false)
+      if (entry && !entry.wc.isDestroyed() && surfaceOfPane(entry.paneId) === surface) return wrap(entry, false)
     }
-    const alive = [...this.panes.values()].filter((entry) => !entry.wc.isDestroyed())
+    const alive = surfaceEntries.filter((entry) => !entry.wc.isDestroyed())
     if (alive.length === 1) return wrap(alive[0], false)
     if (alive.length > 1) {
       const listing = alive.map((entry) => `wcId=${entry.wcId} pane=${entry.paneId} ${entry.url}`).join('；')
@@ -471,8 +577,8 @@ export class BrowserUseService {
       return {
         ok: false,
         error:
-          '无法自动创建浏览器面板：当前工作台不在自由组合模式，或主窗口未就绪。' +
-          '请切换到自由组合模式后重试，或手动添加一个浏览器面板。'
+          '无法自动创建浏览器面板：当前不在文档工作台/自由组合模式，或侧边栏双槽已满且无浏览器槽位，或主窗口未就绪。' +
+          '文档工作台请手动把一个槽位切为浏览器类型或腾出槽位后重试。'
       }
     }
     // 等待渲染层 register-pane 到达（pane-created 先于 register-pane 属正常时序）。
@@ -631,12 +737,28 @@ export class BrowserUseService {
     }
   }
 
-  /** 执行序列化并更新缓存。返回值带分配的 snapshotId。 */
-  public async takeSnapshot(wcId: number, options: { page?: number; forceReindex?: boolean } = {}): Promise<DomSnapshot | null> {
-    const entry = this.panes.get(wcId)
-    if (!entry || entry.wc.isDestroyed()) return null
-    const snapshot = await this.evaluateInPage<DomSnapshot>(entry.wc, buildSerializerExpression({ page: options.page }))
-    if (!snapshot) return null
+  private paneUrl(entry: PaneEntry): string {
+    try {
+      return entry.wc.getURL() || entry.url
+    } catch {
+      return entry.url
+    }
+  }
+
+  private paneTitle(entry: PaneEntry): string {
+    try {
+      return entry.wc.getTitle() || ''
+    } catch {
+      return ''
+    }
+  }
+
+  /** 把快照写入缓存并分配代际；DOM 与 PDF 两条感知路径共用。 */
+  private storeSnapshot(
+    wcId: number,
+    snapshot: DomSnapshot,
+    options: { page?: number; forceReindex?: boolean } = {}
+  ): DomSnapshot {
     const previous = this.snapshots.get(wcId)
     const hash = hashText(snapshot.llmText)
     const unchanged =
@@ -653,13 +775,226 @@ export class BrowserUseService {
       hash,
       elements: snapshot.elements,
       page: snapshot.page,
-      totalPages: snapshot.totalPages
+      totalPages: snapshot.totalPages,
+      pdf: snapshot.pdf
     })
     return snapshot
   }
 
+  private makePdfSnapshot(entry: PaneEntry, info: PdfSnapshotInfo, pdfUrl: string): DomSnapshot {
+    const title = info.title || this.paneTitle(entry) || pdfUrl
+    const llmText = info.error
+      ? `该页面是 PDF，但正文无法读取：${info.error}。不要根据文件名或已有知识编造内容；` +
+        '可尝试 browser_screenshot 查看当前页，或检查登录态/链接是否有效。'
+      : '该页面是 PDF 文档，DOM 快照不包含正文。请调用 browser_read_pdf 读取文本（默认前 3 页，可用 pages 参数翻页）。'
+    return {
+      url: pdfUrl,
+      title,
+      page: 1,
+      totalPages: 1,
+      viewport: { width: 0, height: 0, scrollY: 0, docHeight: 0 },
+      stats: {
+        nodesVisited: 0,
+        interactiveCount: 0,
+        outOfBandInteractiveCount: 0,
+        llmTextChars: llmText.length,
+        approxTokens: Math.ceil(llmText.length / 4),
+        truncated: false,
+        paginated: false,
+        overThreshold: false,
+        elapsedMs: 0
+      },
+      llmText,
+      elements: [],
+      pdf: info
+    }
+  }
+
+  private async resolvePdfUrl(entry: PaneEntry, includeEmbedded: boolean): Promise<PdfUrlResolution | null> {
+    const rawUrl = this.paneUrl(entry)
+    if (!rawUrl) return null
+    const viewerUrl = extractPdfUrlFromViewer(rawUrl)
+    if (viewerUrl) return { url: viewerUrl, topLevel: true, strong: true, source: 'viewer' }
+    if (isLikelyPdfUrl(rawUrl)) return { url: rawUrl, topLevel: true, strong: false, source: 'url' }
+    if (/\.pdf$/i.test(this.paneTitle(entry).trim())) {
+      return { url: rawUrl, topLevel: true, strong: false, source: 'title' }
+    }
+    const probe = await this.evaluateInPage<{
+      contentType?: string
+      topPdfUrl?: string
+      embeddedPdfUrl?: string
+    }>(entry.wc, PDF_PAGE_PROBE_SCRIPT)
+    if (!probe) return null
+    if (probe.topPdfUrl && /^https?:\/\//i.test(probe.topPdfUrl)) {
+      return { url: probe.topPdfUrl, topLevel: true, strong: true, source: 'probe' }
+    }
+    if (
+      includeEmbedded &&
+      probe.embeddedPdfUrl &&
+      /^https?:\/\//i.test(probe.embeddedPdfUrl)
+    ) {
+      return { url: probe.embeddedPdfUrl, topLevel: false, strong: true, source: 'embed' }
+    }
+    return null
+  }
+
+  /** 取 PDF 缓存；未命中时从同一 Session 下载并在内存中解析。 */
+  private async loadPdfCache(
+    entry: PaneEntry,
+    resolution: PdfUrlResolution
+  ): Promise<{ cache: PdfCacheEntry; cached: boolean }> {
+    const existing = this.pdfCache.get(entry.wcId)
+    if (existing && (existing.url === resolution.url || existing.finalUrl === resolution.url)) {
+      return { cache: existing, cached: true }
+    }
+    const fetched = await withTimeout(
+      fetchPdfBytes(entry.wc.session, resolution.url, this.paneUrl(entry)),
+      PDF_FETCH_TIMEOUT_MS + 5000,
+      'PDF 下载'
+    )
+    const inspection = await withTimeout(inspectPdf(fetched.bytes), 30_000, 'PDF 解析')
+    const cache: PdfCacheEntry = {
+      url: resolution.url,
+      finalUrl: fetched.finalUrl,
+      bytes: fetched.bytes,
+      inspection,
+      pageTexts: new Map(),
+      outlineLoaded: false
+    }
+    this.pdfCache.set(entry.wcId, cache)
+    return { cache, cached: false }
+  }
+
+  /**
+   * PDF 页面在 takeSnapshot 中只返回短提示，不自动倾倒正文：
+   * 正文由 browser_read_pdf 按页读取，避免导航结果 token 膨胀。
+   */
+  private async inspectPdfForSnapshot(entry: PaneEntry): Promise<DomSnapshot | null> {
+    const resolution = await this.resolvePdfUrl(entry, false)
+    if (!resolution || !resolution.topLevel) return null
+    try {
+      const { cache } = await this.loadPdfCache(entry, resolution)
+      return this.makePdfSnapshot(
+        entry,
+        {
+          numPages: cache.inspection.numPages,
+          title: cache.inspection.title,
+          hasTextLayer: cache.inspection.hasTextLayer
+        },
+        resolution.url
+      )
+    } catch (error) {
+      // 弱 URL 信号但响应不是 PDF（例如 .pdf 链接被重定向到登录 HTML）：回退普通 DOM 快照。
+      if (error instanceof PdfNotPdfError && !resolution.strong) return null
+      return this.makePdfSnapshot(
+        entry,
+        {
+          numPages: 0,
+          title: this.paneTitle(entry),
+          hasTextLayer: false,
+          error: error instanceof Error ? error.message : String(error)
+        },
+        resolution.url
+      )
+    }
+  }
+
+  /** 执行序列化并更新缓存。返回值带分配的 snapshotId。 */
+  public async takeSnapshot(wcId: number, options: { page?: number; forceReindex?: boolean } = {}): Promise<DomSnapshot | null> {
+    const entry = this.panes.get(wcId)
+    if (!entry || entry.wc.isDestroyed()) return null
+    const pdfSnapshot = await this.inspectPdfForSnapshot(entry)
+    if (pdfSnapshot) return this.storeSnapshot(wcId, pdfSnapshot, options)
+    const snapshot = await this.evaluateInPage<DomSnapshot>(entry.wc, buildSerializerExpression({ page: options.page }))
+    if (!snapshot) return null
+    return this.storeSnapshot(wcId, snapshot, options)
+  }
+
   public getSnapshotCache(wcId: number): SnapshotCacheEntry | undefined {
     return this.snapshots.get(wcId)
+  }
+
+  /**
+   * browser_read_pdf 的服务实现：解析当前目标 PDF，按页返回文本或目录。
+   * 不落盘；字节/页文本在内存 LRU 中，导航或面板销毁时清理。
+   */
+  public async readPdf(wcId: number, options: BrowserPdfReadOptions = {}): Promise<BrowserPdfReadOutcome> {
+    const entry = this.panes.get(wcId)
+    if (!entry || entry.wc.isDestroyed()) {
+      return { success: false, error: '目标浏览器面板不存在或已销毁' }
+    }
+    const resolution = await this.resolvePdfUrl(entry, true)
+    if (!resolution) {
+      return {
+        success: false,
+        error:
+          '当前页面不是 PDF。请先用 browser_navigate 打开 PDF，或确认当前面板停留在 PDF 页面；' +
+          '内嵌 PDF 的 iframe/object 也会被识别。'
+      }
+    }
+    try {
+      const { cache, cached } = await this.loadPdfCache(entry, resolution)
+      const mode = options.mode === 'outline' ? 'outline' : 'text'
+      if (mode === 'outline') {
+        if (!cache.outlineLoaded) {
+          const outline = await withTimeout(readPdfOutline(cache.bytes), 30_000, 'PDF 目录解析')
+          cache.outline = outline.outline
+          cache.outlineLoaded = true
+        }
+        return {
+          success: true,
+          data: {
+            mode,
+            title: cache.inspection.title || this.paneTitle(entry),
+            url: resolution.url,
+            numPages: cache.inspection.numPages,
+            hasTextLayer: cache.inspection.hasTextLayer,
+            pages: [],
+            chars: 0,
+            truncated: false,
+            nextPage: null,
+            outline: cache.outline ?? [],
+            outlineAvailable: (cache.outline ?? []).length > 0,
+            cached
+          }
+        }
+      }
+
+      const read = await withTimeout(
+        readPdfPages(cache.bytes, {
+          pages: options.pages,
+          maxChars: options.maxChars,
+          cachedPages: cache.pageTexts
+        }),
+        30_000,
+        'PDF 文本读取'
+      )
+      for (const page of read.pages) {
+        if (!page.truncated) cache.pageTexts.set(page.page, page.text)
+      }
+      return {
+        success: true,
+        data: {
+          mode,
+          title: read.title || cache.inspection.title || this.paneTitle(entry),
+          url: resolution.url,
+          numPages: read.numPages,
+          hasTextLayer: cache.inspection.hasTextLayer,
+          pages: read.pages,
+          chars: read.chars,
+          truncated: read.truncated,
+          nextPage: read.nextPage,
+          outline: [],
+          outlineAvailable: read.outlineAvailable,
+          cached
+        }
+      }
+    } catch (error) {
+      return {
+        success: false,
+        error: `PDF 读取失败：${error instanceof Error ? error.message : String(error)}`
+      }
+    }
   }
 
   /**
@@ -1088,6 +1423,8 @@ export class BrowserUseService {
     } catch {
       /* destroyed race，走正常导航报错路径 */
     }
+    // 实际导航前清理旧 PDF 缓存，避免同一面板换页后仍读到上一篇文档。
+    this.pdfCache.delete(wcId)
     // loadURL 自身等待 did-finish-load/did-fail-load 落定并以 reject 上报错误（含错误码），
     // 无需再叠事件监听；但必须与超时竞速——挂死的页面 loadURL 永不落定，裸 await 会让超时失效
     let timeoutId: NodeJS.Timeout | null = null
@@ -1168,7 +1505,11 @@ export class BrowserUseService {
     }
     await sleep(400)
     const entry = this.panes.get(wcId)
-    if (entry) entry.url = finalUrl
+    if (entry) {
+      const cached = this.pdfCache.get(wcId)
+      if (cached && cached.url !== finalUrl && cached.finalUrl !== finalUrl) this.pdfCache.delete(wcId)
+      entry.url = finalUrl
+    }
     let title = ''
     try {
       title = wc.getTitle() || ''
@@ -1218,12 +1559,15 @@ export class BrowserUseService {
 
   private resolveUrlForToolArgs(args: Record<string, unknown>): string {
     if (typeof args.url === 'string' && args.url) return args.url
+    const surface = this.activeSurface()
     const wcId = typeof args.wcId === 'number' ? args.wcId : this.lastTargetWcId
     if (typeof wcId === 'number') {
       const entry = this.panes.get(wcId)
-      if (entry) return entry.url
+      // 非活动工作面的面板对 Agent 不可见（resolveTarget 同过滤），
+      // 域名授权不应依据一个终将被拒绝的目标推导
+      if (entry && surfaceOfPane(entry.paneId) === surface) return entry.url
     }
-    const alive = [...this.panes.values()]
+    const alive = [...this.panes.values()].filter((entry) => surfaceOfPane(entry.paneId) === surface)
     if (alive.length === 1) return alive[0].url
     return ''
   }

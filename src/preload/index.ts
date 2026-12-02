@@ -658,6 +658,18 @@ const api = {
   browserUseDebugSendKey: (payload: { wcId: number; keyCode: string }): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('browseruse:debug-send-key', payload),
 
+  /** dev-only 诊断通道：端到端触发 create-pane 仲裁（resolveTarget 自动创建路径），槽位落地链路验收用 */
+  browserUseDebugCreatePane: (payload?: { url?: string }): Promise<{ success: boolean; data?: { wcId: number; paneId: string; created: boolean }; error?: string }> =>
+    ipcRenderer.invoke('browseruse:debug-create-pane', payload ?? {}),
+
+  /** dev-only 诊断通道：直接走 browser-use 的 PDF 感知快照路径，CDP 验收用 */
+  browserUseDebugSnapshot: (payload: { wcId: number; page?: number }): Promise<{ success: boolean; data?: unknown; error?: string }> =>
+    ipcRenderer.invoke('browseruse:debug-snapshot', payload),
+
+  /** dev-only 诊断通道：直接走 browser_read_pdf 的服务路径，CDP 验收用 */
+  browserUseDebugReadPdf: (payload: { wcId: number; pages?: string; maxChars?: number; mode?: 'text' | 'outline' }): Promise<{ success: boolean; data?: unknown; error?: string }> =>
+    ipcRenderer.invoke('browseruse:debug-read-pdf', payload),
+
   /** 主进程请求自由工作台创建 browser 面板（url 可选，由渲染层导航到初始地址） */
   onBrowserUseCreatePane: (cb: (data: { requestId: string; url?: string }) => void): (() => void) => {
     const handler = (_e: Electron.IpcRendererEvent, data: { requestId: string; url?: string }): void => cb(data)

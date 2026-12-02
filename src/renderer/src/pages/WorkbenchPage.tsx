@@ -8,6 +8,8 @@ import WorkbenchQuickOpenModal from '../components/workbench/WorkbenchQuickOpenM
 import { requestUploadNodesToAi, routeAskSidebarToSlot } from '../components/workbench/workbenchAiEvents'
 import { AppIcon } from '../components/icons/AppIcon'
 import { StatusBanner } from '../components/ui/FormControls'
+import { waitForNextBrowserUsePaneWcId } from '../services/browserUseBridge'
+import { createKbBrowserBinding, ensureKbBrowserSeeded, kbBrowserPaneKey } from '../components/workbench/kbBrowserSlotStore'
 
 /** 双槽时单槽最小宽度（px），与槽位内容可读性下限对应 */
 const KB_SLOT_MIN_WIDTH = 220
@@ -57,6 +59,65 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
       routeAskSidebarToSlot({ text, wcId })
     })
     return () => unsubscribe?.()
+  }, [])
+
+  // browseruse:create-pane 仲裁应答（文档工作台落地）：Agent browser 工具需要面板时，
+  // 落到侧边槽位——已有浏览器槽位复用，无槽位/单槽时创建或旁开，
+  // 双槽已满且无浏览器槽位时转换一个非 agent 槽位（类型切换保活，内容可切回，
+  // 对齐 focusSlotType 规则 4 先例；聚焦闪烁提示落点）。
+  // 仲裁路由唯一性：仅 productMode === 'workbench' 时应答，自由工作台模式由
+  // FreeWorkbenchPage 落地，两边同时应答时先到者生效，错误应答会抢占成功路径。
+  // 与 free 侧的差异：kb 槽位 id 确定性（slot1/slot2），无需 diff 识别；
+  // 标签导航语义与外链内开对齐：首标签是空白起始页则原地导航，其余情况新开标签，
+  // 不覆盖用户已有页面。
+  useEffect(() => {
+    const unsubscribe = window.api.onBrowserUseCreatePane(({ requestId, url }) => {
+      const reply = (payload: { paneId?: string; wcId?: number; error?: string }): void => {
+        void window.api
+          .browserUsePaneCreated({ requestId, ...payload })
+          .catch(() => undefined)
+      }
+      if (useAppStore.getState().productMode !== 'workbench') return
+      const state = useWorkbenchStore.getState()
+      const slotId = state.ensureBrowserSlot({ allowConvert: true })
+      if (!slotId) {
+        reply({ error: '无法创建浏览器槽位：侧边栏不可用' })
+        return
+      }
+      const paneId = kbBrowserPaneKey(slotId)
+      const initialUrl = typeof url === 'string' ? url.trim() : ''
+      if (!initialUrl) {
+        // 起始页形态：无实体 webview，无 wcId 可等，直接回执面板身份（与 free 侧同语义）
+        reply({ paneId })
+        return
+      }
+      // 同步播种 + 直接导航首个标签：渲染后 FreeWebTabView 就绪即登记 wcId
+      ensureKbBrowserSeeded(slotId)
+      const seeded = useWorkbenchStore.getState().slotBrowser[slotId]
+      if (!seeded?.tabs[0]) {
+        reply({ paneId, error: '浏览器槽位播种失败' })
+        return
+      }
+      const binding = createKbBrowserBinding(slotId).actions
+      const firstTab = seeded.tabs[0]
+      if (!firstTab.url && seeded.tabs.length === 1) {
+        // 空白起始页原地导航（对齐 free 侧新面板行为）
+        binding.webNavigateTab(firstTab.id, initialUrl, 'agent')
+      } else {
+        // 复用已有槽位：新开标签，不覆盖用户当前页面（对齐外链内开语义）
+        binding.webAddTab(initialUrl, 'agent')
+      }
+      // waiter-only 等待：复用槽位时 fast-path 会命中旧标签的 wcId，
+      // 必须把本次导航新挂载的 webview 交给 main（契约差异见 browserUseBridge）
+      void waitForNextBrowserUsePaneWcId(paneId, 6000).then((wcId) => {
+        if (wcId === null) {
+          reply({ paneId, error: 'webview 就绪超时' })
+        } else {
+          reply({ paneId, wcId })
+        }
+      })
+    })
+    return unsubscribe
   }, [])
 
   // 槽位挂载的进入/退出：有槽位且展开（或曾展开过）即保持挂载；

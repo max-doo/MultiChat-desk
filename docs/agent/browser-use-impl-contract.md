@@ -4,6 +4,28 @@
 
 本文档是 `feat/browser-use` 分支多 worker 并行开发的**唯一契约权威**。总体设计与选型见 `docs/agent/browser-use-design.md`，本文只定义模块边界、IPC 通道、数据形状与文件所有权。所有开发在 worktree `D:\Project\MultiChat-desk-browseruse` 进行，**禁止触碰主仓 `D:\Project\MultiChat-desk`**。
 
+## 0. 行为变更补记（2026-12-02）：文档工作台槽位落地与工作面隔离
+
+契约第一章「非自由组合模式下 browser 工具退化为『不可用』」已被以下行为取代（用户裁决，2026-12-02）：
+
+1. **文档工作台支持自动开槽**：Agent 在文档工作台（productMode=`workbench`）触发 browser 工具且无可用目标时，`browseruse:create-pane` 仲裁由 `WorkbenchPage` 应答，按 `openExternalInBrowserSlot` 同款保守语义落地侧边槽位——已有浏览器槽位复用（空白起始页原地导航，其余情况追加新标签，不覆盖用户页面）、无槽位/单槽时创建或旁开、双槽已满且无浏览器槽位时明确报错（不顶掉用户内容）。自由工作台模式下仲裁仍由 `FreeWorkbenchPage` 应答；两侧按 productMode 路由互斥，同时只能一方应答。
+2. **工作面隔离**：目标解析（含 `browser_tabs` 列表与域名授权推导）按活动 productMode 过滤——文档工作台只看见 `kb-browser-*` 槽位面板，自由工作台只看见自由面板；显式指定跨工作面 wcId 会被明确拒绝。这修复了「文档工作台模式下 Agent 静默接管后台不可见的自由面板」的契约违背。
+3. **多标签歧义修复**：`browseruse` 注册表只登记标签的**活跃可见** webview；温备/隐藏标签失活即注销，回切重新登记。此前同一 paneId 的多个温备标签会全部登记，导致目标解析必然报多面板歧义，甚至把 Agent 引导到用户不可见的标签页。
+
+IPC 通道面新增 dev-only 诊断通道 `browseruse:debug-create-pane`（端到端触发仲裁，`is.dev` 守卫，与 `debug-send-key` 同模式），用于槽位落地链路验收。
+
+### 0.1 PDF 读取补记（2026-12-02 22:03）
+
+Chromium 的 PDF 由 PDFium 绘制在插件/OOPIF 中，页面 DOM 只有查看器外壳；`browser_snapshot` 的 DOM 序列化无法读取正文。为此新增 `browser_read_pdf`，并在 `browser_navigate` / `browser_snapshot` 命中 PDF 时返回明确的转接提示，避免 Agent 用预训练记忆补全 PDF 内容。
+
+实现约束：
+
+1. PDF 字节经同一 `Session.fetch` 获取，共享 `persist:shared` Cookie 与 HTTP 缓存；默认在内存中解析，不落盘。单文件上限 40 MB。
+2. 文本抽取复用项目已有的 `pdfjs-dist`（与 `WorkbenchPdfViewer` 同源），按页返回 `[第 N 页]` 文本；默认前 3 页 / 约 1.2 万字符，`pages` 支持 `1-3`、`4`、`10-`，`mode="outline"` 返回目录与页码。
+3. 文本层为空时返回 `hasTextLayer=false`，提示改用 `browser_screenshot` + 视觉读取；不静默编造。
+4. PDF 字节与页文本按 wcId 缓存，导航/面板销毁时清理；扫描件不做默认 OCR。
+5. dev-only 诊断通道 `browseruse:debug-snapshot` / `browseruse:debug-read-pdf` 用于 CDP 端到端验收，生产构建不可达。
+
 ## 一、本期范围（相对设计文档的调整）
 
 用户明确要求的形态：**自由组合（free_workbench）模式下 Agent 与浏览器面板协同**——
@@ -64,17 +86,33 @@
 
 ## 四、工具集（customTools，注入 Agent 会话）
 
+**注册形态（2026-12-02 起：deferred 懒加载）**：8 个工具统一以 `exposure: 'deferred'` 注册——常驻注册但不声明进系统提示词，避免约 1k+ tokens 的 schema 固定开销。发现与激活链路：`shellToolModifiers()` 追加 `+tool_search` 激活 pi 内核的 tool-search 扩展；`extensions/deferredToolsCatalog.ts`（注册顺序必须在 system-prompt-trim 之前）向系统提示词写入 `<deferred_tools>` 英文目录（名称+用途+搜索词），模型经 `tool_search("browser")` 一次激活整组（BM25 名称权重最高，中文查询亦可靠命中），激活当轮即可调用，激活记录进 transcript、resume/fork 后保持。目录在工具激活后自消除。worker 显式 allowlist 会话未注册 browser 工具时目录不出现。`tool_search` 本身在 `permissionPolicy` 登记为 control 级（只改变会话工具声明集）。
+
+未来陷阱：deferred 工具**不能**通过 worker 类型定义的显式 allowlist（`allowedTools` 数组）直接激活——内核 `_isDeclarable` 只对 direct/model-only 曝光放行。若未来某类 worker 需要开箱即用的浏览器能力，正确姿势是在会话装配后调 `session.setActiveToolsByName()` 追加，或让其走 tool_search 自助检索（`tools: null` 的 worker 自动具备此路径）。
+
+**实测确认（2026-12-02，dev 实例 CDP 端到端）**：dev 实例上以真实 LLM 会话验证通过——首轮 prompt 中模型主动 `tool_search("browser")` 激活整组并当轮调用 `browser_navigate`，webview 真实加载 example.com（标题 Example Domain）；下一回合开头的 system patch 中 `deferred_tools` 以 null 补丁自消除，且 browser 工具激活跨回合保持、无需重新声明。两点行为备忘：
+
+1. **auto 权限模式下无人值守会话的写类浏览器操作会挂起审批**（PermissionEngine 10 分钟超时后报错拒绝），这是设计行为——`browser_navigate` 等写类操作按契约走逐次审批，bypass 模式直通。自动化测试/脚本化驱动会话须先置 bypass，或接受审批挂起。
+2. **排队消息不重触发 before_agent_start**：在 run 未结束时发送的 prompt 会以 steer 方式并入当前 run，`<deferred_tools>` 目录等 sections 不会重算——catalog 自消除只在「回合完全结束后的下一个 run 开头」发生，这是内核语义而非缺陷。
+
 | 工具 | 参数 | 关键行为 |
 |---|---|---|
 | `browser_tabs` | — | 列出已注册 browser 面板（paneId/wcId/url/title/视口尺寸） |
 | `browser_navigate` | `{ url, wcId? }` | 仅 http/https；无目标时先创建面板；返回标题+快照摘要 |
-| `browser_snapshot` | `{ wcId?, mode? }` | 返回序列化 DOM + snapshotId + stats |
+| `browser_snapshot` | `{ wcId?, mode? }` | 返回序列化 DOM + snapshotId + stats；PDF 返回短提示，正文转 `browser_read_pdf` |
+| `browser_read_pdf` | `{ wcId?, pages?, maxChars?, mode? }` | 同 Session 取 PDF 字节，`pdfjs` 按页抽文本；支持目录；扫描件返回 `hasTextLayer=false` |
 | `browser_click` | `{ index, snapshotId?, wcId? }` | scrollIntoView→重取坐标→CDP 鼠标事件；无响应降级 el.click() |
 | `browser_type` | `{ index, text, clear?, wcId? }` | 分层输入 + 读回验证 |
 | `browser_scroll` | `{ direction, amount?, wcId? }` | mouseWheel，索引失效重编 |
-| `browser_screenshot` | `{ wcId? }` | JPEG 落盘应用数据目录，返回路径 |
+| `browser_screenshot` | `{ wcId? }` | JPEG 内联随结果返回（模型支持图片时）；同时落盘，路径供用户引用 |
 
 目标解析顺序：显式 wcId → 上次操作目标 → 唯一现存面板 → 多面板时报错要求指定（`browser_tabs` 引导）→ 无面板时自动创建。
+
+**截图语义**：`browser_screenshot` 在 CDP 截图后直接把 JPEG 作为 image block 附在工具结果里，Agent 无需再 `read` 落盘文件，少一次工具往返。是否内联取决于当前模型的输入模态（`ctx.model.input` 含 `image`）；不支持图片的模型只返回文字与路径。落盘仍保留，作为用户可引用的产物，落盘失败不影响已捕获图片的返回。
+
+旧截图不设独立的清理策略，与普通工具结果共用上下文压缩的 L2 链路：上下文占用达到 `triggerPercent` 时，在 `turn_end` 一次性把 `keepRecentToolCalls` 窗口之外的图片结果替换为「保留文字 + 落盘路径 + 回看提示」的文本占位符。批量清理而非每回合只留最近几张，是为了避免每回合改写上下文前缀导致 prompt cache 反复失效。`context_edit` 只改模型投影，原始 base64 仍留在会话文件中，磁盘占用不会因此减少。
+
+**PDF 工具语义**：`browser_read_pdf` 不自动创建面板（无目标时要求先 `browser_navigate`）；默认只读前 3 页，长文档由 Agent 用 `pages` 分段读取，或先 `mode="outline"` 定位章节。返回内容包裹不可信内容边界；扫描件只返回文本层缺失提示，不猜测正文。
 
 **权限**：`click`/`type`/`navigate`（写与导航类）登记进 `permissionPolicy` 的 `BUILTIN_TOOL_EFFECTS`，走既有审批流；域名维度授权存储于 electron-store（`browseruse_domain_grants`）；审批叙事须含「站点 + 元素语义」；`browser_type` 文本在日志/叙事中脱敏（超过 12 字符只留首尾各 2）。
 

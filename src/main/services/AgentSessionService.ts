@@ -9,6 +9,7 @@ import type {
   createAgentSession as createAgentSessionFn,
   createMcpExtension as createMcpExtensionFn,
   createToolSearchExtension as createToolSearchExtensionFn,
+  InlineExtension,
   ModelRegistry as ModelRegistryType,
   ModelRuntime as ModelRuntimeType,
   SessionManager as SessionManagerType,
@@ -46,6 +47,7 @@ import { ProviderQuotaService, type QuotaTargetProvider } from './ProviderQuotaS
 import { ProviderAuthController } from './ProviderAuthController'
 import { safeError, redactCredential } from './redact'
 import { createContextCompressionExtension, DEFAULT_COMPRESSION_CONFIG, type CompressionConfig } from '../extensions/contextCompression'
+import { createDeferredToolsCatalogExtension } from '../extensions/deferredToolsCatalog'
 import { createSystemPromptTrimExtension } from '../extensions/systemPromptTrim'
 import { createWorkbenchContextExtension } from '../extensions/workbenchContext'
 import { fileReadingGuidancePrompt, workerDelegationGuidancePrompt } from './agentGuidancePrompt'
@@ -1239,8 +1241,53 @@ export class AgentSessionService {
   /** 单点构建会话扩展；MCP 未就绪时仅跳过 MCP，其余扩展照常工作。 */
   private async buildSessionExtensions(sessionId: string, cwd: string) {
     const cfg = this.getCompressionConfig()
+
+    // MCP/tool-search 工厂（可选，桥接失败时为空数组）。
+    // 顺序约束：写 systemPromptOptions.sections 的扩展（MCP 的 <mcp_servers>、
+    // deferredToolsCatalog 的 <deferred_tools>）必须全部排在 system-prompt-trim
+    // 之前——trim 把渲染结果冻结为 forceSystemPrompt，排在它之后的 sections
+    // 写入永远不会进入模型可见的提示词（死信）。因此数组按三段显式组装：
+    // [pre-trim sections 写入者] + [trim] + [其余 hidden-message 扩展]。
+    let mcpFactories: InlineExtension[] = []
+    if (!this.mcpBridgeError) {
+      try {
+        const [bridge, pi] = await Promise.all([ensureMcpKernelBridge(), this.getPi()])
+        const agentDir = this.agentDir
+        const mcpService = this.mcpConfigService
+        mcpFactories = [
+          pi.createMcpExtension({
+            // 归一化配置并回报快照；安全边界见 loadNormalizedMcpConfig。
+            loadConfig: () => {
+              const normalized = loadNormalizedMcpConfig(bridge, agentDir, cwd)
+              mcpService.recordSnapshot({
+                serverNames: normalized.servers.map((entry) => entry.name),
+                adjustedServers: normalized.adjustedServers,
+                errors: normalized.errors
+              })
+              // 桥接层的手工收窄类型与内核完整类型在 auth.provider 可空上有差异，
+              // 运行时对象完全一致——深导入边界按设计以 never 收窄。
+              return normalized as never
+            },
+            logPath: mcpLogPath(agentDir),
+            // transport 登记到会话，dispose 前统一关闭。
+            createTransport: createRegisteredTransportFactory(bridge, sessionId) as never,
+            openUrl: (url: string) => {
+              void shell.openExternal(url)
+            }
+          }) as InlineExtension,
+          pi.createToolSearchExtension() as InlineExtension
+        ]
+      } catch (err) {
+        console.error('[mcp] session extension build failed, MCP disabled for this session:', err)
+      }
+    }
+
     const factories = [
       createContextCompressionExtension(cfg, this.compressionDir()),
+      // 目录必须在 trim 之前注册：trim 将渲染结果冻结为 forceSystemPrompt，
+      // 排在 trim 之后的 sections 写入永远不会进入模型可见的提示词。
+      createDeferredToolsCatalogExtension(),
+      ...mcpFactories,
       createSystemPromptTrimExtension(),
       createWorkbenchContextExtension({
         consumePending: () => {
@@ -1266,39 +1313,6 @@ export class AgentSessionService {
         }
       })
     ]
-
-    if (!this.mcpBridgeError) {
-      try {
-        const [bridge, pi] = await Promise.all([ensureMcpKernelBridge(), this.getPi()])
-        const agentDir = this.agentDir
-        const mcpService = this.mcpConfigService
-        factories.push(
-          pi.createMcpExtension({
-            // 归一化配置并回报快照；安全边界见 loadNormalizedMcpConfig。
-            loadConfig: () => {
-              const normalized = loadNormalizedMcpConfig(bridge, agentDir, cwd)
-              mcpService.recordSnapshot({
-                serverNames: normalized.servers.map((entry) => entry.name),
-                adjustedServers: normalized.adjustedServers,
-                errors: normalized.errors
-              })
-              // 桥接层的手工收窄类型与内核完整类型在 auth.provider 可空上有差异，
-              // 运行时对象完全一致——深导入边界按设计以 never 收窄。
-              return normalized as never
-            },
-            logPath: mcpLogPath(agentDir),
-            // transport 登记到会话，dispose 前统一关闭。
-            createTransport: createRegisteredTransportFactory(bridge, sessionId) as never,
-            openUrl: (url: string) => {
-              void shell.openExternal(url)
-            }
-          }) as never,
-          pi.createToolSearchExtension() as never
-        )
-      } catch (err) {
-        console.error('[mcp] session extension build failed, MCP disabled for this session:', err)
-      }
-    }
 
     return factories
   }

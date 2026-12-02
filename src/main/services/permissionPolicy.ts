@@ -127,6 +127,8 @@ const BUILTIN_TOOL_EFFECTS: Readonly<Record<string, ToolEffect>> = {
   ,
   browser_snapshot: { kind: 'read', paths: 'none', reversible: true, description: '读取浏览器面板页面结构，无写入副作用。' }
   ,
+  browser_read_pdf: { kind: 'read', paths: 'none', reversible: true, description: '从浏览器面板读取 PDF 文本（同 Session 取字节并在内存解析），无写入副作用。' }
+  ,
   browser_screenshot: { kind: 'read', paths: 'none', reversible: true, description: '对浏览器面板视口截图并落盘应用数据目录。' }
   ,
   browser_scroll: { kind: 'read', paths: 'none', reversible: true, description: '滚动浏览器面板页面视口，不修改页面状态。' }
@@ -136,6 +138,8 @@ const BUILTIN_TOOL_EFFECTS: Readonly<Record<string, ToolEffect>> = {
   browser_type: { kind: 'write', paths: 'none', reversible: false, description: '以用户登录态向页面输入文本，内容可能进入表单或消息。' }
   ,
   browser_navigate: { kind: 'write', paths: 'none', reversible: true, description: '在浏览器面板打开 URL；GET 型导航可能触发服务端副作用，且是后续写入动作的前提。' }
+  ,
+  tool_search: { kind: 'control', paths: 'none', reversible: true, description: '搜索并激活未加载的 deferred 工具（如 browser_* 组），只改变本会话的工具声明集，不直接产生副作用。' }
   ,
   subagent: { kind: 'control', paths: 'none', reversible: true, description: '派发子代理执行任务；子代理产生的文件/命令副作用由其会话内的工具调用独立审批承担。' }
   ,

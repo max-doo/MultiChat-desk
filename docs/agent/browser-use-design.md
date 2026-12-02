@@ -89,8 +89,9 @@
 
 ```
 Agent (pi-coding-agent)
-  └─ customTools: browser_navigate / browser_snapshot / browser_click /
-                  browser_type / browser_scroll / browser_screenshot / browser_tabs
+  └─ customTools: browser_navigate / browser_snapshot / browser_read_pdf /
+                  browser_click / browser_type / browser_scroll /
+                  browser_screenshot / browser_tabs
         └─ BrowserUseService（主进程新服务）
               ├─ 目标管理：WebContents 引用池（可见 webview / 隐藏后台窗口）
               ├─ 感知层：注入序列化脚本（进化自 spike extract-dom-injected.js）
@@ -110,10 +111,11 @@ Agent (pi-coding-agent)
 |---|---|---|---|
 | `browser_navigate` | url, target? | 标题+URL+快照摘要 | 默认后台窗口；**仅允许 http/https scheme**；`loadURL` + 等待 load/idle |
 | `browser_snapshot` | target?, mode? | 序列化 DOM 文本 + stats + snapshotId | 核心感知工具；mode 支持 full/viewport/interactive-only；snapshotId 标识快照代际 |
+| `browser_read_pdf` | pages?, maxChars?, mode? | PDF 页文本/目录 + 页数 + 文本层状态 | PDF 正文不经 DOM；同 Session 取字节，pdfjs 按页抽取，长文档分段读 |
 | `browser_click` | index / ref | 动作结果 + DOM 变化摘要 | 按序号定位元素 → scrollIntoView → 重取坐标 → CDP 鼠标事件 |
 | `browser_type` | index, text, clear? | 读回校验结果 | 分层输入策略 + 读回验证 |
 | `browser_scroll` | direction / index, amount | 新视口快照摘要 | 滚动后自动重索引 |
-| `browser_screenshot` | target? | 图片（存盘+回显） | 视觉确认与 fallback 感知 |
+| `browser_screenshot` | target? | 图片（内联回传 + 存盘） | 视觉确认与 fallback 感知；旧图随上下文压缩清理 |
 | `browser_tabs` | — | 当前可操作目标列表 | 让 Agent 感知有哪些可用目标 |
 
 命名与返回格式对齐 playwright-mcp 的风格（该风格已被大量模型训练语料覆盖，模型零提示即会用）。
@@ -129,6 +131,8 @@ Agent (pi-coding-agent)
 3. **token 控制三道闸**：视口内元素优先全量、视口外只列交互元素一行摘要；单节点文本 80 字符截断（已有）；总量超阈值（默认约 4000 tokens）时按区域分页，`browser_snapshot` 返回「第 N/M 屏」供翻页。
 4. **稳定性索引**：每个可交互元素同时记录序号与 xpath。动作执行时先按序号取，若元素已 detach 则按 xpath 重找，找不到再要求 Agent 重新 snapshot——这是 nanobrowser 验证过的抗 DOM 漂移策略。
 5. **Shadow DOM / iframe**：Shadow 穿透复用 `webviewScripts.ts` 的 TreeWalker 经验；iframe 第一期只做同源穿透 + 跨域占位标注，OOPIF 留到第二期。
+6. **PDF**：Chromium PDF 由 PDFium 绘制在插件/OOPIF 中，DOM 只有查看器外壳；`browser_snapshot` 只返回 PDF 元信息与转接提示，正文由 `browser_read_pdf` 按页读取，扫描件返回文本层缺失提示。
+7. **截图**：图片直接随工具结果返回，模型支持图片输入时无需再读落盘文件；旧截图跟随统一上下文压缩（阈值触发、保留最近 N 个工具调用、窗口外批量替换为带路径的文本占位符），不单独维护「最近几轮图片」的第二套生命周期。
 
 ### 4.4 动作层
 

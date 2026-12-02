@@ -207,7 +207,8 @@ ipcMain.handle('browseruse:pane-created', (_event, payload: { requestId?: string
 })
 
 ipcMain.handle('browseruse:list-panes', () => {
-    return { success: true, data: browserUseService.listPanes() }
+    // 调试通道返回全量注册表（跨工作面）；Agent 工具侧 listPanes 默认按活动面过滤
+    return { success: true, data: browserUseService.listPanes(false) }
 })
 
 ipcMain.handle('browseruse:overlay-released', (_event, payload: { wcId?: number }) => {
@@ -232,6 +233,56 @@ ipcMain.handle('browseruse:debug-send-key', (_event, payload: { wcId?: number; k
     target.sendInputEvent({ type: 'keyUp', keyCode: payload.keyCode })
     return { success: true }
 })
+
+// dev-only 诊断通道：端到端触发 browser-use 面板创建仲裁（resolveTarget 自动创建路径）。
+// 用途：create-pane 仲裁链路验收——仲裁应答在渲染层按 productMode 路由，
+// 外部 CDP 无法模拟 ipcRenderer 事件，不经本通道无法验证槽位落地全链路。
+// 生产构建 is.dev 为 false 恒不可达。
+ipcMain.handle('browseruse:debug-create-pane', async (_event, payload: { url?: string }) => {
+    if (!is.dev) return { success: false, error: 'dev-only' }
+    const url = typeof payload?.url === 'string' ? payload.url : undefined
+    const resolution = await browserUseService.resolveTarget(undefined, true, url)
+    if (!resolution.ok) return { success: false, error: resolution.error }
+    return {
+        success: true,
+        data: {
+            wcId: resolution.target.wcId,
+            paneId: resolution.target.paneId,
+            created: resolution.created
+        }
+    }
+})
+
+// dev-only 诊断通道：直接调用 browser-use 的 PDF 感知路径。
+// 用途：CDP 验收真实 webview + 真实 Session.fetch + Electron 主进程 pdfjs，
+// 不依赖 Agent LLM 是否恰好调用工具。生产构建 is.dev 为 false 恒不可达。
+ipcMain.handle('browseruse:debug-snapshot', async (_event, payload: { wcId?: number; page?: number }) => {
+    if (!is.dev) return { success: false, error: 'dev-only' }
+    if (typeof payload?.wcId !== 'number') return { success: false, error: 'wcId 参数缺失' }
+    const snapshot = await browserUseService.takeSnapshot(payload.wcId, {
+        page: typeof payload.page === 'number' ? payload.page : undefined
+    })
+    return snapshot ? { success: true, data: snapshot } : { success: false, error: '快照提取失败' }
+})
+
+ipcMain.handle(
+    'browseruse:debug-read-pdf',
+    async (
+        _event,
+        payload: { wcId?: number; pages?: string; maxChars?: number; mode?: 'text' | 'outline' }
+    ) => {
+        if (!is.dev) return { success: false, error: 'dev-only' }
+        if (typeof payload?.wcId !== 'number') return { success: false, error: 'wcId 参数缺失' }
+        const result = await browserUseService.readPdf(payload.wcId, {
+            pages: typeof payload.pages === 'string' ? payload.pages : undefined,
+            maxChars: typeof payload.maxChars === 'number' ? payload.maxChars : undefined,
+            mode: payload.mode === 'outline' ? 'outline' : 'text'
+        })
+        return result.success
+            ? { success: true, data: result.data }
+            : { success: false, error: result.error }
+    }
+)
 
 ipcMain.handle('webview:execute-contextmenu-action', async (_event, args: WebviewContextMenuActionRequest) => {
     return await handleWebviewContextMenuAction(args.wcId, args.actionKey, args.data)

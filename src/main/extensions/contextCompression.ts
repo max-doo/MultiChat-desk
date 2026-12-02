@@ -112,6 +112,11 @@ function contentText(content: unknown): string {
     .join('\n')
 }
 
+function countImageBlocks(content: unknown): number {
+  if (!Array.isArray(content)) return 0
+  return (content as Array<{ type?: string }>).filter((c) => c?.type === 'image').length
+}
+
 function isToolResultMessage(m: AgentMessage): m is ToolResultMessage {
   return !!m && typeof m === 'object' && (m as { role?: string }).role === 'toolResult'
 }
@@ -207,6 +212,8 @@ export function createContextCompressionExtension(
       pi.on('tool_result', async (event: ToolResultEvent): Promise<ToolResultEventResult | undefined> => {
         if (exclude.has(event.toolName)) return undefined
         if (NATIVELY_PAGINATED_TOOLS.has(event.toolName)) return undefined
+        // 图片块已经由内核按模型限制压缩过；这里按字符截断会把图片整个丢掉。
+        if (event.content.some((c) => c?.type === 'image')) return undefined
         const rawText = contentText(event.content)
         if (rawText.length <= config.toolResultHardCap) return undefined
 
@@ -236,10 +243,13 @@ export function createContextCompressionExtension(
       // The `keep` window (fresh tool calls) is preserved verbatim. This mirrors
       // Anthropic's `clear_tool_uses`: a one-time transcript edit, not a
       // per-request projection rewrite.
+      //
+      // browser_screenshot 的内联图片也走这条批次：一旦上下文超过阈值，窗口外的
+      // 旧截图和普通旧工具结果在同一回合一起清掉，而不是另设“攒够 N 张再清”的
+      // 第二套生命周期。截图被替换为保留文字与落盘路径的占位符，需要回看时再
+      // 读文件或重新截图；这样既避免每回合改前缀导致 prompt cache 反复失效，
+      // 也保证压缩后旧图不会无限重传。
       pi.on('turn_end', async (event: TurnEndEvent, ctx): Promise<BoundaryResult | undefined> => {
-        const percent = ctx.getContextUsage?.()?.percent
-        if (percent === null || percent === undefined || percent < config.triggerPercent) return undefined
-
         const messages = ctx.sessionManager
           .getEntries()
           .filter((e): e is SessionMessageEntry => e.type === 'message')
@@ -250,62 +260,92 @@ export function createContextCompressionExtension(
         const drafts: ContextEditEntryDraft[] = []
         const resultMasks: Array<{ targetId: string; summarize: () => Promise<string> }> = []
 
-        for (const entry of ctx.sessionManager.getEntries()) {
-          if (entry.type !== 'message') continue
-          const m = (entry as SessionMessageEntry).message
-          const targetId = entry.id
+        const percent = ctx.getContextUsage?.()?.percent
+        if (percent === null || percent === undefined || percent < config.triggerPercent) return undefined
 
-          // Old tool-call arguments → replacement assistant content with masked args.
-          if (isAssistantMessage(m)) {
-            const newContent = m.content.map((block) => {
-              if (block?.type !== 'toolCall' || !block.id || keepIds.has(block.id)) return block
-              if (exclude.has(block.name)) return block
-              const fields = INPUT_LONG_FIELDS[block.name]
-              if (!fields) return block
-              const args = { ...(block.arguments as Record<string, unknown>) }
-              let argChanged = false
-              for (const field of fields) {
-                if (field === 'edits') {
-                  const edits = args.edits
-                  if (Array.isArray(edits)) {
-                    args.edits = edits.map((e) => {
-                      if (!e || typeof e !== 'object') return e
-                      const rec = { ...(e as Record<string, unknown>) }
-                      for (const k of ['oldText', 'newText']) {
-                        const v = rec[k]
-                        if (typeof v === 'string' && v.length > config.toolCallMaxChars && !isPlaceholder(v)) {
-                          const path = dumpPathFor(compressionDir, block.id, `input-${block.name}-${k}`)
-                          void dumpText(compressionDir, block.id, `input-${block.name}-${k}`, v, { tool: block.name, field: k })
-                          rec[k] = `${PLACEHOLDER_PREFIX} ${v.length} chars, original saved to ${path}]`
-                          argChanged = true
+        // Iterate the projected context, not raw entries: an already-masked result
+        // must not be masked again every turn (append-only edits would otherwise
+        // grow without bound and churn the prompt-cache prefix).
+        for (const projected of ctx.sessionManager.buildSessionProjection().entries) {
+          const source = projected.sourceEntry
+          if (source.type !== 'message') continue
+          const targetId = source.id
+
+          for (const m of projected.messages) {
+            // Old tool-call arguments → replacement assistant content with masked args.
+            if (isAssistantMessage(m)) {
+              const newContent = m.content.map((block) => {
+                if (block?.type !== 'toolCall' || !block.id || keepIds.has(block.id)) return block
+                if (exclude.has(block.name)) return block
+                const fields = INPUT_LONG_FIELDS[block.name]
+                if (!fields) return block
+                const args = { ...(block.arguments as Record<string, unknown>) }
+                let argChanged = false
+                for (const field of fields) {
+                  if (field === 'edits') {
+                    const edits = args.edits
+                    if (Array.isArray(edits)) {
+                      args.edits = edits.map((e) => {
+                        if (!e || typeof e !== 'object') return e
+                        const rec = { ...(e as Record<string, unknown>) }
+                        for (const k of ['oldText', 'newText']) {
+                          const v = rec[k]
+                          if (typeof v === 'string' && v.length > config.toolCallMaxChars && !isPlaceholder(v)) {
+                            const path = dumpPathFor(compressionDir, block.id, `input-${block.name}-${k}`)
+                            void dumpText(compressionDir, block.id, `input-${block.name}-${k}`, v, { tool: block.name, field: k })
+                            rec[k] = `${PLACEHOLDER_PREFIX} ${v.length} chars, original saved to ${path}]`
+                            argChanged = true
+                          }
                         }
-                      }
-                      return rec
-                    })
-                  }
-                } else {
-                  const v = args[field]
-                  if (typeof v === 'string' && v.length > config.toolCallMaxChars && !isPlaceholder(v)) {
-                    const path = dumpPathFor(compressionDir, block.id, `input-${block.name}-${field}`)
-                    void dumpText(compressionDir, block.id, `input-${block.name}-${field}`, v, { tool: block.name, field })
-                    args[field] = `${PLACEHOLDER_PREFIX} ${v.length} chars, original saved to ${path}]`
-                    argChanged = true
+                        return rec
+                      })
+                    }
+                  } else {
+                    const v = args[field]
+                    if (typeof v === 'string' && v.length > config.toolCallMaxChars && !isPlaceholder(v)) {
+                      const path = dumpPathFor(compressionDir, block.id, `input-${block.name}-${field}`)
+                      void dumpText(compressionDir, block.id, `input-${block.name}-${field}`, v, { tool: block.name, field })
+                      args[field] = `${PLACEHOLDER_PREFIX} ${v.length} chars, original saved to ${path}]`
+                      argChanged = true
+                    }
                   }
                 }
+                return argChanged ? { ...block, arguments: args } : block
+              })
+              const changed = newContent.some((b, i) => b !== m.content[i])
+              if (changed) {
+                drafts.push({ type: 'context_edit', targetId, replacement: { content: newContent as ContextEditableContent } })
               }
-              return argChanged ? { ...block, arguments: args } : block
-            })
-            const changed = newContent.some((b, i) => b !== m.content[i])
-            if (changed) {
-              drafts.push({ type: 'context_edit', targetId, replacement: { content: newContent as ContextEditableContent } })
+              continue
             }
-            continue
-          }
 
-          // Old tool results → replacement result content with a mask placeholder.
-          if (isToolResultMessage(m) && m.toolCallId && !keepIds.has(m.toolCallId)) {
+            // Old tool results → replacement result content with a mask placeholder.
+            if (!isToolResultMessage(m) || !m.toolCallId || keepIds.has(m.toolCallId)) continue
             if (exclude.has(m.toolName)) continue
             const rawText = contentText(m.content)
+
+            // 带图片的结果（browser_screenshot 等）：图片体积远大于文字，且文字通常很短，
+            // 不能走下面的字符阈值分支。替换为「原文 + 提示」占位，图片本身不再随每次请求重传。
+            if (countImageBlocks(m.content) > 0) {
+              // L1 遇到图片会整条跳过，所以这里必须自己兜底截断，避免超长文字图片结果
+              // 把占位符本身变成新的上下文负担。
+              const keptText = headAtLineBoundary(rawText.trim(), config.maskResultChars)
+              drafts.push({
+                type: 'context_edit',
+                targetId,
+                replacement: {
+                  content: [{
+                    type: 'text',
+                    text: `${keptText || `[${m.toolName}]`}\n\n${PLACEHOLDER_PREFIX} image removed from context to save tokens` +
+                      `${rawText.trim().length > keptText.length ? ` (text truncated from ${rawText.trim().length} chars)` : ''}; ` +
+                      `the original tool call and any saved file path above remain valid. Read that file only if you need to see this exact frame again, ` +
+                      `or call the tool again for the current page state.]`
+                  } as TextContent]
+                }
+              })
+              continue
+            }
+
             if (rawText.length <= config.maskResultChars || isPlaceholder(rawText.trim())) continue
             const path = dumpPathFor(compressionDir, m.toolCallId, 'result')
             void dumpText(compressionDir, m.toolCallId, 'result', rawText, { tool: m.toolName, isError: m.isError, chars: rawText.length })
@@ -340,7 +380,6 @@ export function createContextCompressionExtension(
           })
         }
 
-        return drafts.length > 0 ? { entries: drafts } : undefined
         return drafts.length > 0 ? { entries: drafts } : undefined
       })
 

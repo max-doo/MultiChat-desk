@@ -70,6 +70,34 @@ export function waitForBrowserUsePaneWcId(paneId: string, timeoutMs: number): Pr
   })
 }
 
+/**
+ * 等待 paneId 的「下一次」登记（复用槽位场景专用）。
+ * 与 waitForBrowserUsePaneWcId 的差异：跳过 fast-path——复用已有浏览器槽位时
+ * paneWcIds 可能还指向旧标签的 wcId，而 create-pane 回执必须是本次导航
+ * 新产生/唤醒的那个 webview；否则 main 侧会把 Agent 引导到用户正在看的旧页面。
+ * 空白起始页原地导航也是新挂载 webview（起始页无实体 webview），同样适用。
+ */
+export function waitForNextBrowserUsePaneWcId(paneId: string, timeoutMs: number): Promise<number | null> {
+  return new Promise<number | null>((resolve) => {
+    const entry = (wcId: number): void => {
+      clearTimeout(timer)
+      resolve(wcId)
+    }
+    const waiters = wcIdWaiters.get(paneId) ?? []
+    waiters.push(entry)
+    wcIdWaiters.set(paneId, waiters)
+    const timer = setTimeout(() => {
+      const list = wcIdWaiters.get(paneId)
+      if (list) {
+        const index = list.indexOf(entry)
+        if (index >= 0) list.splice(index, 1)
+        if (list.length === 0) wcIdWaiters.delete(paneId)
+      }
+      resolve(null)
+    }, timeoutMs)
+  })
+}
+
 // 开发态调试/验收钩子：与 __freeWorkbenchStore 同款——CDP 裸 import() 拿到的是幻影模块副本，
 // 行为验证必须经应用真实加载路径的同一实例。import.meta.env.DEV 在生产构建被静态替换剔除。
 if (import.meta.env.DEV && typeof window !== 'undefined') {
@@ -78,6 +106,7 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
     registerBrowserUsePane,
     unregisterBrowserUsePane,
     getBrowserUsePaneWcId,
-    waitForBrowserUsePaneWcId
+    waitForBrowserUsePaneWcId,
+    waitForNextBrowserUsePaneWcId
   }
 }

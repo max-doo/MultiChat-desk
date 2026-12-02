@@ -75,6 +75,15 @@ export interface SerializerStats {
   elapsedMs: number
 }
 
+/** PDF 页面在 DOM 快照中的替代信息：正文不在 DOM，需走 browser_read_pdf。 */
+export interface PdfSnapshotInfo {
+  numPages: number
+  title: string
+  hasTextLayer: boolean
+  /** PDF 已确认但字节获取/解析失败时的原因。 */
+  error?: string
+}
+
 /**
  * 序列化快照。snapshotId 为预留字段：序列化器本身纯函数、无状态，
  * 代际编号由 BrowserUseService 在每次快照/动作重索引时分配后填入。
@@ -94,6 +103,8 @@ export interface DomSnapshot {
   llmText: string
   /** 序号 → 元素元数据，供动作层定位；数组下标即 index。 */
   elements: SerializedElement[]
+  /** PDF 页面专用：存在时表示当前页面是 PDF，正文需调用 browser_read_pdf。 */
+  pdf?: PdfSnapshotInfo
 }
 
 /** 注入脚本接受的选项。 */
