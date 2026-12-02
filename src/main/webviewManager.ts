@@ -17,6 +17,8 @@ import type { AnnotationCaptureRequest } from '../shared/types/annotations'
 import type { ContextMenuEntry } from '../shared/types/contextMenu'
 import { WORKBENCH_FILE_SCHEME } from './services/workbenchService'
 import { authStateService } from './services/AuthStateService'
+import { hasGoogleLoginCookie, reloadMatchingWebviews, unwrapSigninRedirectUrl } from './services/sessionCookieService'
+import { detectSystemBrowser, externalBrowserAuthService } from './services/externalBrowserAuthService'
 import { getBrowserUseService } from './services/browserUse'
 import { platformAuthStorage } from '../shared/config/selectors'
 import type { NoteManager } from './noteManager'
@@ -157,6 +159,7 @@ export function setQuitting(v: boolean): void { isQuitting = v }
 export function getIsQuitting(): boolean { return isQuitting }
 
 export function getMainWindow(): BrowserWindow | null {
+    if (!mainWindow || mainWindow.isDestroyed()) return null
     return mainWindow
 }
 
@@ -322,6 +325,74 @@ function isGoogleAuthUrl(value: string, includeSignin = false): boolean {
     return url.pathname.startsWith('/accounts') || (includeSignin && url.pathname.startsWith('/signin'))
 }
 
+function isGoogleAuthPage(value: string): boolean {
+    const url = parseHttpUrl(value)
+    if (!url) return false
+    const host = url.hostname.toLowerCase()
+    if (host === 'accounts.google.com' || host === 'accounts.youtube.com' || host === 'myaccount.google.com') {
+        return true
+    }
+    if (!host.endsWith('.google.com')) return false
+    return (
+        url.pathname.startsWith('/accounts') ||
+        url.pathname.startsWith('/signin') ||
+        url.pathname.startsWith('/ServiceLogin') ||
+        url.pathname.startsWith('/v3/signin')
+    )
+}
+
+function isInteractiveGoogleSignInUrl(value: string): boolean {
+    const url = parseHttpUrl(value)
+    if (!url || url.hostname.toLowerCase() !== 'accounts.google.com') return false
+    if (url.searchParams.get('passive') === 'true') return false
+    const lowerPath = url.pathname.toLowerCase()
+    if (
+        lowerPath.startsWith('/checkcookie') ||
+        lowerPath.startsWith('/rotatecookies') ||
+        lowerPath.startsWith('/listaccounts') ||
+        lowerPath.startsWith('/logout') ||
+        lowerPath.startsWith('/signout')
+    ) {
+        return false
+    }
+    return (
+        lowerPath.startsWith('/v3/signin') ||
+        lowerPath.startsWith('/servicelogin') ||
+        lowerPath.startsWith('/accountchooser') ||
+        lowerPath.startsWith('/addsession') ||
+        lowerPath.startsWith('/interactivelogin') ||
+        lowerPath.startsWith('/o/oauth2') ||
+        lowerPath.startsWith('/signin')
+    )
+}
+
+function isGoogleAddSessionUrl(value: string): boolean {
+    const url = parseHttpUrl(value)
+    if (!url || url.hostname.toLowerCase() !== 'accounts.google.com') return false
+    return url.pathname.toLowerCase().startsWith('/addsession')
+}
+
+function resolveFallbackReturnUrl(wc: Electron.WebContents): string | undefined {
+    const currentRaw = unwrapSigninRedirectUrl(wc.getURL())
+    const current = parseHttpUrl(currentRaw)
+    if (current && current.protocol === 'https:' && current.hostname.toLowerCase() !== 'accounts.google.com') {
+        return current.href
+    }
+    try {
+        const entries = wc.navigationHistory.getAllEntries()
+        for (let i = entries.length - 1; i >= 0; i -= 1) {
+            const unwrapped = unwrapSigninRedirectUrl(entries[i]?.url ?? '')
+            const entry = parseHttpUrl(unwrapped)
+            if (entry && entry.protocol === 'https:' && entry.hostname.toLowerCase() !== 'accounts.google.com') {
+                return entry.href
+            }
+        }
+    } catch {
+        // ignore navigationHistory error
+    }
+    return undefined
+}
+
 function isGeminiUrl(value: string): boolean {
     return parseHttpUrl(value)?.hostname === 'gemini.google.com'
 }
@@ -437,12 +508,8 @@ export function getWebviewClickInterceptorScript(): string {
           const link = e.target && e.target.closest ? e.target.closest('a') : null;
           if (link && link.href) {
             const isGoogleAuth = isGoogleAuthUrl(link.href, true);
-            
             if (isGoogleAuth) {
-              e.preventDefault();
-              e.stopPropagation();
-              mmLog('Google Auth link clicked, navigating in webview');
-              location.href = link.href;
+              // 保留原生点击激活状态、referrer 与弹窗链路，不在页面内劫持 Google 登录链接
               return;
             }
             
@@ -576,10 +643,98 @@ export function setupSharedSessionUserAgent(): void {
     })
 }
 
+let googleAuthWindow: BrowserWindow | null = null
+
+function createGoogleAuthWindowOptions(): Electron.BrowserWindowConstructorOptions {
+    return {
+        width: 520,
+        height: 700,
+        autoHideMenuBar: true,
+        icon: getWindowIcon(),
+        webPreferences: {
+            partition: SHARED_PARTITION,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true
+        }
+    }
+}
+
+export function openCleanGoogleAuthWindow(
+    targetUrl = 'https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgemini.google.com%2Fapp',
+    openerWc?: Electron.WebContents
+): void {
+    const parsedTarget = parseHttpUrl(targetUrl)
+    if (!parsedTarget) return
+
+    setupSharedSessionUserAgent()
+
+    if (googleAuthWindow && !googleAuthWindow.isDestroyed()) {
+        showAndFocusWindow(googleAuthWindow)
+        return
+    }
+
+    const win = new BrowserWindow({
+        ...createGoogleAuthWindowOptions(),
+        title: 'Google 登录'
+    })
+    googleAuthWindow = win
+    browserWindows.add(win)
+    win.setMenuBarVisibility(false)
+
+    // 不注册任何脚本注入处理器，确保 Google 登录页保持零注入的纯净上下文
+    win.webContents.setWindowOpenHandler((d) => {
+        if (d.url === 'about:blank' || isGoogleAuthUrl(d.url, true)) {
+            return { action: 'allow', overrideBrowserWindowOptions: createGoogleAuthWindowOptions() }
+        }
+        openBrowserWindowInternal(d.url)
+        return { action: 'deny' }
+    })
+
+    let completed = false
+    const handleAuthComplete = (url: string): void => {
+        if (completed || !isGeminiUrl(url)) return
+        completed = true
+        if (!win.isDestroyed()) {
+            win.close()
+        }
+        reloadMatchingWebviews(['google.com'], 'import', url, openerWc)
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('gemini-account-switched', url)
+        }
+    }
+
+    win.webContents.on('did-navigate', (_event, url) => {
+        handleAuthComplete(url)
+    })
+    win.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+        if (isMainFrame) handleAuthComplete(url)
+    })
+
+    win.on('closed', () => {
+        browserWindows.delete(win)
+        if (googleAuthWindow === win) {
+            googleAuthWindow = null
+        }
+        if (!completed) {
+            void hasGoogleLoginCookie().then((signedIn) => {
+                if (signedIn) {
+                    reloadMatchingWebviews(['google.com'], 'import', undefined, openerWc)
+                }
+            }).catch(() => {})
+        }
+    })
+
+    void win.loadURL(parsedTarget.href).catch((err) => {
+        console.error('[Main] Failed to load clean Google auth window:', err)
+    })
+    showAndFocusWindow(win)
+}
+
 export function createWindow(): void {
     setupSharedSessionUserAgent()
 
-    mainWindow = new BrowserWindow({
+    const createdWindow = new BrowserWindow({
         width: 1400,
         height: 900,
         // 工作台三栏（文件树260 + 编辑器~460 + AI侧边栏300）+ 分割条 ≈ 1100，
@@ -627,6 +782,11 @@ export function createWindow(): void {
             partition: 'persist:shared',
             plugins: true
         }
+    })
+    mainWindow = createdWindow
+
+    createdWindow.on('closed', () => {
+        if (mainWindow === createdWindow) mainWindow = null
     })
 
     startSummaryPromptsWatcher(mainWindow)
@@ -812,8 +972,33 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
     let authFlowStartTime = 0 // 进入认证流程的时间戳
     const AUTH_MIN_DURATION = 800 // 最少停留 800ms 才认为是真正的账号切换（立即重定向约 500ms）
 
-    webContents.on('will-navigate', (_e, url) => {
+    webContents.on('will-navigate', (e, url) => {
         console.log('[Main][DEBUG] will-navigate:', logUrlHost(url), '| isInAuthFlow:', isInGoogleAuthFlow)
+        if (webContents.getType() === 'webview' && isGoogleAddSessionUrl(url)) {
+            e.preventDefault()
+            console.log('[Main] Intercepting Google AddSession, launching external browser, wcId:', webContents.id)
+            void externalBrowserAuthService.start({
+                targetUrl: url,
+                targetWcId: webContents.id,
+                fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
+                addAccount: true
+            })
+            return
+        }
+        if (
+            webContents.getType() === 'webview' &&
+            isInteractiveGoogleSignInUrl(url) &&
+            externalBrowserAuthService.canAutoTrigger(webContents.id)
+        ) {
+            e.preventDefault()
+            console.log('[Main] Intercepting Google interactive sign-in, launching external browser, wcId:', webContents.id)
+            void externalBrowserAuthService.start({
+                targetUrl: url,
+                targetWcId: webContents.id,
+                fallbackReturnUrl: resolveFallbackReturnUrl(webContents)
+            })
+            return
+        }
         if (parseHttpUrl(url)?.hostname === 'accounts.google.com') {
             isInGoogleAuthFlow = true
             authFlowStartTime = Date.now()
@@ -823,6 +1008,20 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
 
     webContents.on('did-navigate', (_e, url) => {
         console.log('[Main][DEBUG] did-navigate:', logUrlHost(url), '| isInAuthFlow:', isInGoogleAuthFlow)
+        if (!isGoogleAuthPage(url)) {
+            externalBrowserAuthService.clearDismissedWebContents(webContents.id)
+        } else if (
+            webContents.getType() === 'webview' &&
+            isInteractiveGoogleSignInUrl(url) &&
+            externalBrowserAuthService.canAutoTrigger(webContents.id)
+        ) {
+            console.log('[Main] Google interactive sign-in landed in webview, launching external browser, wcId:', webContents.id)
+            void externalBrowserAuthService.start({
+                targetUrl: url,
+                targetWcId: webContents.id,
+                fallbackReturnUrl: resolveFallbackReturnUrl(webContents)
+            })
+        }
         if (isInGoogleAuthFlow && isGeminiUrl(url)) {
             const duration = Date.now() - authFlowStartTime
             console.log('[Main][DEBUG] Auth flow duration:', duration, 'ms')
@@ -917,7 +1116,8 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             return
         }
         if (webContents.isDestroyed()) return
-        if (!webContents.getURL().startsWith('http')) return
+        const currentUrl = webContents.getURL()
+        if (!currentUrl.startsWith('http') || isGoogleAuthPage(currentUrl)) return
         if (!webContents.mainFrame) return
         const generation = documentGeneration
         injectInFlight = true
@@ -957,6 +1157,7 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
     webContents.once('destroyed', () => {
         clearTimeout(attachTimer)
         unregisterWebviewKind(webContents.id)
+        externalBrowserAuthService.clearDismissedWebContents(webContents.id)
         if (authCaptureTimer) {
             clearTimeout(authCaptureTimer)
             authCaptureTimer = null
@@ -996,10 +1197,22 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             const url = sepIdx > 0 ? payload.substring(sepIdx + 1) : payload
             console.log('[Webview]', webContents.id, 'open link:', logUrlHost(url))
 
-            // 登录/认证 URL 应留在 webview 内，确保 persist:shared session 共享
+            // 登录/认证 URL 优先拉起独立系统浏览器登录并自动同步 Cookie；无可用浏览器时退回内置纯净登录窗
             if (isGoogleAuthUrl(url, true)) {
-                console.log('[Main] Auth URL detected, navigating webview internally:', logUrlHost(url))
-                void webContents.loadURL(url)
+                if (detectSystemBrowser() !== null) {
+                    if (webContents.getType() === 'webview') {
+                        console.log('[Main] Auth URL detected, launching external browser auth:', logUrlHost(url))
+                        void externalBrowserAuthService.start({
+                            targetUrl: url,
+                            targetWcId: webContents.id,
+                            fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
+                            addAccount: isGoogleAddSessionUrl(url)
+                        })
+                    }
+                } else {
+                    console.log('[Main] Auth URL detected, opening clean Google auth window:', logUrlHost(url))
+                    openCleanGoogleAuthWindow(url, webContents)
+                }
             } else if (getWebviewKind(webContents.id) === 'browser') {
                 // 浏览器型面板：外链不再送系统浏览器，转发给渲染层按面板内标签语义处理
                 // （target=_blank → 面板内新开标签；普通链接 → 当前标签内导航）。
@@ -1023,25 +1236,48 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
     webContents.on('did-create-window', (childWindow, details) => {
         console.log('[Main] webview did-create-window:', logUrlHost(details?.url || ''))
         browserWindows.add(childWindow)
-        childWindow.on('closed', () => {
-            browserWindows.delete(childWindow)
-        })
         childWindow.setMenuBarVisibility(false)
         showAndFocusWindow(childWindow)
 
-        const handleNavigation = (e: Electron.Event, url: string): void => {
-            if (isGoogleAuthUrl(url)) {
-                console.log('[Main] Intercepting Google Auth navigation in child window:', logUrlHost(url))
-                e.preventDefault()
-                void webContents.loadURL(url)
-                childWindow.close()
+        let enteredGoogleAuth = isGoogleAuthUrl(details?.url || '', true)
+        let completed = false
+
+        const inspectChildUrl = (url: string): void => {
+            if (isGoogleAuthUrl(url, true)) {
+                enteredGoogleAuth = true
+                return
+            }
+            if (enteredGoogleAuth && isGeminiUrl(url) && !completed) {
+                completed = true
+                if (!childWindow.isDestroyed()) {
+                    childWindow.close()
+                }
+                reloadMatchingWebviews(['google.com'], 'import', url, webContents)
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('gemini-account-switched', url)
+                }
             }
         }
 
-        childWindow.webContents.on('will-navigate', handleNavigation)
-        childWindow.webContents.on('will-redirect', handleNavigation)
+        childWindow.webContents.on('will-navigate', (_e, url) => inspectChildUrl(url))
+        childWindow.webContents.on('will-redirect', (_e, url) => inspectChildUrl(url))
+        childWindow.webContents.on('did-navigate', (_e, url) => inspectChildUrl(url))
+
+        childWindow.on('closed', () => {
+            browserWindows.delete(childWindow)
+            if (enteredGoogleAuth && !completed) {
+                void hasGoogleLoginCookie().then((signedIn) => {
+                    if (signedIn) {
+                        reloadMatchingWebviews(['google.com'], 'import', undefined, webContents)
+                    }
+                }).catch(() => {})
+            }
+        })
 
         childWindow.webContents.setWindowOpenHandler((d) => {
+            if (d.url === 'about:blank' || isGoogleAuthUrl(d.url, true)) {
+                return { action: 'allow', overrideBrowserWindowOptions: createGoogleAuthWindowOptions() }
+            }
             openBrowserWindowInternal(d.url)
             return { action: 'deny' }
         })
@@ -1072,29 +1308,71 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             return { action: 'deny' }
         }
 
+        // Gemini 多账号切换链接（如 /u/1/app 或 ?authuser=1）改为当前 Webview 原地切换
+        let isGeminiAccountSwitch = false
+        try {
+            const source = new URL(webContents.getURL())
+            const target = new URL(details.url)
+            isGeminiAccountSwitch =
+                source.origin === 'https://gemini.google.com' &&
+                target.origin === 'https://gemini.google.com' &&
+                (/^\/u\/\d+(\/|$)/.test(target.pathname) || target.searchParams.has('authuser'))
+        } catch {
+            // 非 HTTP 页面或无效 URL 不作为 Gemini 账号切换处理
+        }
+
+        if (isGeminiAccountSwitch) {
+            const switchedUrl = details.url
+            setImmediate(() => {
+                if (!webContents.isDestroyed()) {
+                    void webContents.loadURL(switchedUrl).catch((error) => {
+                        console.error('[Main] Failed to switch Gemini account:', error)
+                    })
+                }
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('gemini-account-switched', switchedUrl)
+                }
+            })
+            return { action: 'deny' }
+        }
+
         if (details.url === 'about:blank') {
             const currentUrl = webContents.getURL()
             const sourceHost = parseHttpUrl(currentUrl)?.hostname ?? ''
             const isCurrentGoogle = sourceHost === 'google.com' || sourceHost.endsWith('.google.com')
             if (isCurrentGoogle) {
-                console.log('[Main] Blocking about:blank popup, will navigate to Google account page in webview')
-                const continueUrl = encodeURIComponent(currentUrl || 'https://gemini.google.com/app')
-                const accountUrl = `https://accounts.google.com/AccountChooser?continue=${continueUrl}`
-                setImmediate(() => {
-                    if (!webContents.isDestroyed()) {
-                        void webContents.loadURL(accountUrl)
+                if (detectSystemBrowser() !== null) {
+                    if (webContents.getType() === 'webview') {
+                        console.log('[Main] Launching external browser for Google about:blank auth')
+                        void externalBrowserAuthService.start({
+                            targetWcId: webContents.id,
+                            fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
+                            addAccount: true
+                        })
                     }
-                })
+                    return { action: 'deny' }
+                }
+                console.log('[Main] Allowing clean popup window for Google about:blank auth')
+                return { action: 'allow', overrideBrowserWindowOptions: createGoogleAuthWindowOptions() }
             }
             return { action: 'deny' }
         }
 
-        if (isGoogleAuthUrl(details.url)) {
-            console.log('[Main] Intercepting Google Auth URL, navigating in webview:', logUrlHost(details.url))
-            setImmediate(() => {
-                void webContents.loadURL(details.url)
-            })
-            return { action: 'deny' }
+        if (isGoogleAuthUrl(details.url, true)) {
+            if (detectSystemBrowser() !== null) {
+                if (webContents.getType() === 'webview') {
+                    console.log('[Main] Launching external browser for Google Auth popup:', logUrlHost(details.url))
+                    void externalBrowserAuthService.start({
+                        targetUrl: details.url,
+                        targetWcId: webContents.id,
+                        fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
+                        addAccount: isGoogleAddSessionUrl(details.url)
+                    })
+                }
+                return { action: 'deny' }
+            }
+            console.log('[Main] Allowing clean popup window for Google Auth:', logUrlHost(details.url))
+            return { action: 'allow', overrideBrowserWindowOptions: createGoogleAuthWindowOptions() }
         }
 
         // 浏览器型面板：window.open / target=_blank 弹窗转面板内新开标签（渲染层路由），

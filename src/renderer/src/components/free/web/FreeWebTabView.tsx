@@ -23,6 +23,7 @@ import {
 } from '../../../hooks/useWebviewLifecycle'
 import { AppIcon } from '../../icons/AppIcon'
 import WebviewFindBar from '../../WebviewFindBar'
+import ExternalAuthOverlay from '../../ExternalAuthOverlay'
 import { useWebTabStoreBinding } from './webTabStoreContext'
 import AgentControlOverlay, { type AgentControlCursorState } from './AgentControlOverlay'
 import type { AgentCursorKind } from './agentCursorSvg'
@@ -473,7 +474,9 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
           src="about:blank"
           partition="persist:shared"
           className={`w-full h-full bg-white ${isHibernated ? 'invisible pointer-events-none' : ''}`}
-          allowpopups
+          // React 18 会丢弃自定义元素上的布尔属性 allowpopups={true}，必须传字符串确保挂出真实 DOM 属性，
+          // 否则跨域 iframe（如 Gemini 账号菜单 ogs.google.com）内的 target="_blank" 无法触发 setWindowOpenHandler。
+          allowpopups={'true' as unknown as boolean}
           // plugins 启用 Chromium PDF Viewer，PDF 链接在面板内直接渲染而非落下载；
           // 仅浏览器型面板开启——AI 平台面板无 PDF 浏览诉求，保持最小权限面
           plugins
@@ -484,6 +487,7 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
             宿主的 capture 监听收不到 Esc。遮罩激活瞬间会把焦点收进宿主根节点（组件内部
             实现），此后 Esc 正常生效；若焦点竞态导致 Esc 偶发不可达，右上角「接管」
             按钮在全量拦截链上始终可点，作为兜底出口——按任务约定接受此现状。 */}
+        <ExternalAuthOverlay webviewRef={webviewRef} />
         <AgentControlOverlay
           active={overlayActive}
           cursor={overlayCursor}

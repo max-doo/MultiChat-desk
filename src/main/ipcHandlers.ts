@@ -11,7 +11,7 @@ import { stat, readFile, writeFile, mkdtemp, mkdir, readdir, unlink, rm } from '
 import { tmpdir } from 'os'
 import { randomUUID } from 'crypto'
 import type Store from 'electron-store'
-import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText, openDiagnosticsWindow, registerQuickPrimaryWebview, setQuickSidebarExpanded, setMainWindowDualAiMinWidth, handleWebviewContextMenuAction, setNoteManager, registerWebviewKind, unregisterWebviewKind, syncFreeBrowserPanes, type WebviewKind } from './webviewManager'
+import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText, openDiagnosticsWindow, openCleanGoogleAuthWindow, registerQuickPrimaryWebview, setQuickSidebarExpanded, setMainWindowDualAiMinWidth, handleWebviewContextMenuAction, setNoteManager, registerWebviewKind, unregisterWebviewKind, syncFreeBrowserPanes, type WebviewKind } from './webviewManager'
 import type { WebviewContextMenuActionRequest } from '../shared/types/contextMenu'
 import { broadcastStateChange } from './stateBus'
 import { HistoryManager } from './api/historyManager'
@@ -54,6 +54,9 @@ import { checkForUpdate, getUpdateState } from './updater/checker'
 import { getSelectionToolbarEnabled, setSelectionToolbarEnabled } from './selectionToolbarManager'
 import { getCliStatus, dismissCliHint, addCliDirToPath, openCliLocation } from './cliIntegration'
 import { getCacheStats, clearWebviewCaches } from './services/cacheCleanerService'
+import { clearGoogleAuthCookies, importCookiesFromJson } from './services/sessionCookieService'
+import { externalBrowserAuthService } from './services/externalBrowserAuthService'
+import type { ExternalGoogleLoginRequest } from '../shared/types/sessionCookies'
 import { getLegacyDataInfo, cleanupLegacyData } from './userDataMigration'
 import {
     openOfficeEditFile,
@@ -317,7 +320,15 @@ export async function registerIpcHandlers(
     await agentSessionService.init()
     app.once('will-quit', (event) => {
       event.preventDefault()
-      void agentSessionService.dispose().finally(() => app.quit())
+      // 退出时等待 MCP transport 关闭，但清理卡死不能无限阻塞进程退出：
+      // 超时后强制结束，否则 Electron 会停在 will-quit，electron-vite 也会一直驻留。
+      setTimeout(() => {
+        console.warn('[App] Quit cleanup timed out; forcing exit')
+        app.exit(0)
+      }, 3000)
+      void agentSessionService.dispose().finally(() => {
+        app.quit()
+      })
     })
     // browser-use 服务单例：目标注册表 + 面板创建仲裁 + 动作/感知内核。
     // 注册即装配 PermissionEngine 域名授权 hooks，须在 Agent 会话创建工具前完成。
@@ -2270,6 +2281,82 @@ export async function registerIpcHandlers(
     ipcMain.handle('cache:clear', async () => {
         try {
             return { success: true, data: await clearWebviewCaches() }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('session:open-google-auth-window', async () => {
+        try {
+            openCleanGoogleAuthWindow()
+            return { success: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('session:clear-google-cookies', async () => {
+        try {
+            return { success: true, data: await clearGoogleAuthCookies() }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('session:import-cookies-json', async (_event, rawJson: unknown) => {
+        try {
+            if (typeof rawJson !== 'string') {
+                return { success: false, error: 'Cookie JSON 参数格式无效' }
+            }
+            return { success: true, data: await importCookiesFromJson(rawJson) }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('session:start-external-google-login', async (_event, req?: unknown) => {
+        try {
+            let parsedReq: ExternalGoogleLoginRequest | undefined
+            if (req && typeof req === 'object' && !Array.isArray(req)) {
+                const raw = req as Record<string, unknown>
+                parsedReq = {
+                    ...(typeof raw.targetUrl === 'string' ? { targetUrl: raw.targetUrl } : {}),
+                    ...(typeof raw.targetWcId === 'number' && Number.isFinite(raw.targetWcId) ? { targetWcId: raw.targetWcId } : {}),
+                    ...(typeof raw.fallbackReturnUrl === 'string' ? { fallbackReturnUrl: raw.fallbackReturnUrl } : {})
+                }
+            }
+            return await externalBrowserAuthService.start(parsedReq)
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('session:finish-external-google-login', async () => {
+        try {
+            return externalBrowserAuthService.finish()
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('session:cancel-external-google-login', async () => {
+        try {
+            return externalBrowserAuthService.cancel()
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('session:get-external-auth-status', async () => {
+        try {
+            return { success: true, data: externalBrowserAuthService.getStatus() }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
             return { success: false, error }

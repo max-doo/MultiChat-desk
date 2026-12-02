@@ -127,6 +127,12 @@ import type {
   WebClipSaveNotePayload,
   WebClipSaveNoteResult
 } from '../shared/types/webclip'
+import type {
+  CookieImportResult,
+  ExternalAuthStatus,
+  ExternalGoogleLoginRequest,
+  GoogleCookieClearResult
+} from '../shared/types/sessionCookies'
 
 interface FileData {
   filePath: string
@@ -484,6 +490,25 @@ const api = {
     ipcRenderer.invoke('cache:get-stats'),
   cacheClear: (): Promise<{ success: boolean; data?: { remainingBytes: number; freedBytes: number }; error?: string }> =>
     ipcRenderer.invoke('cache:clear'),
+  sessionOpenGoogleAuthWindow: (): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('session:open-google-auth-window'),
+  sessionClearGoogleCookies: (): Promise<{ success: boolean; data?: GoogleCookieClearResult; error?: string }> =>
+    ipcRenderer.invoke('session:clear-google-cookies'),
+  sessionImportCookiesJson: (rawJson: string): Promise<{ success: boolean; data?: CookieImportResult; error?: string }> =>
+    ipcRenderer.invoke('session:import-cookies-json', rawJson),
+  sessionStartExternalGoogleLogin: (req?: ExternalGoogleLoginRequest): Promise<{ success: boolean; data?: ExternalAuthStatus; error?: string }> =>
+    ipcRenderer.invoke('session:start-external-google-login', req),
+  sessionFinishExternalGoogleLogin: (): Promise<{ success: boolean; data?: ExternalAuthStatus; error?: string }> =>
+    ipcRenderer.invoke('session:finish-external-google-login'),
+  sessionCancelExternalGoogleLogin: (): Promise<{ success: boolean; data?: ExternalAuthStatus; error?: string }> =>
+    ipcRenderer.invoke('session:cancel-external-google-login'),
+  sessionGetExternalAuthStatus: (): Promise<{ success: boolean; data?: ExternalAuthStatus; error?: string }> =>
+    ipcRenderer.invoke('session:get-external-auth-status'),
+  onExternalAuthStatus: (cb: (status: ExternalAuthStatus) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, status: ExternalAuthStatus): void => cb(status)
+    ipcRenderer.on('session:external-auth-status', handler)
+    return () => { ipcRenderer.removeListener('session:external-auth-status', handler) }
+  },
   migrationGetLegacyInfo: (): Promise<{ success: boolean; data?: { exists: boolean; bytes: number; paths: string[] }; error?: string }> =>
     ipcRenderer.invoke('migration:get-legacy-info'),
   migrationCleanupLegacy: (): Promise<{ success: boolean; data?: { removed: number }; error?: string }> =>

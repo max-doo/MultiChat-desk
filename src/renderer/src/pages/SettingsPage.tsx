@@ -16,6 +16,7 @@ import logo from '../assets/logo.png'
 import ShortcutRecorder from '../components/ShortcutRecorder'
 import AboutSection from '../components/AboutSection'
 import CliIntegrationSection from '../components/CliIntegrationSection'
+import SessionAuthSection from '../components/SessionAuthSection'
 import {
   useAgentProviderSettingsState,
   AgentProviderToolbar,
@@ -1447,6 +1448,16 @@ export default function SettingsPage(): JSX.Element {
                     </>
                   )}
                 </div>
+              </section>
+
+              {/* 站点登录辅助 */}
+              <section>
+                <SectionHeader
+                  icon="verified_user"
+                  title="站点登录辅助"
+                  description="应对 Google 等平台的嵌入式浏览器风控拦截"
+                />
+                <SessionAuthSection />
               </section>
 
               {/* 数据与备份 */}

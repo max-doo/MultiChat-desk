@@ -17,6 +17,7 @@ import { useWebviewActions } from '../hooks/useWebviewActions'
 import { useSourceAnnotations } from '../hooks/useSourceAnnotations'
 import WebviewFindBar from './WebviewFindBar'
 import AnnotationCommentCard from './AnnotationCommentCard'
+import ExternalAuthOverlay from './ExternalAuthOverlay'
 import { clampPopoverPosition } from '../utils/noteInteractions'
 import { AppIcon } from './icons/AppIcon'
 import agentAvatar from '../assets/logos/agent.png'
@@ -732,9 +733,12 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
             src="about:blank"
             partition="persist:shared"
             className={`w-full h-full ${((loadError || urlMismatch) && readonlySnapshot) || isHibernated ? 'invisible pointer-events-none' : ''}`}
-            allowpopups
+            // React 18 会丢弃自定义元素上的布尔属性 allowpopups={true}，必须传字符串确保挂出真实 DOM 属性，
+            // 否则跨域 iframe（如 Gemini 账号菜单 ogs.google.com）内的 target="_blank" 无法触发 setWindowOpenHandler。
+            allowpopups={'true' as unknown as boolean}
             tabIndex={-1}
           />
+          <ExternalAuthOverlay webviewRef={webviewRef} />
 
           {/* 原文高亮点击后的评论卡片：评论只在渲染层读取，不进入第三方页面上下文。
               用 body 级 fixed 浮层，避免被 WebviewCard 的 overflow-hidden 裁切。 */}

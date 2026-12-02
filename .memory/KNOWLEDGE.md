@@ -511,6 +511,10 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **托盘退出要经过渲染层未保存守卫时不能提前置 quitting**：主窗口关闭是本应用“隐藏到托盘”的正常路径，只有真正退出才应 `setQuitting(true)`。托盘和 `tray:quit-app` 统一调用 `app.quit()`，主进程在 `before-quit` 中先 `preventDefault()`，显示主窗口并通过 `app:quit-guard-ready` 确认渲染层已注册监听，再发送退出请求；渲染层复用编辑离开守卫后回传 allow/cancel，确认后才置 quitting 并再次 `app.quit()`。若在托盘入口提前置 quitting，用户取消后窗口关闭将不再隐藏，状态也会污染后续生命周期。
 
+- **`will-quit` 中异步清理必须设硬超时兜底**：托盘退出如果监听 `will-quit` 并 `preventDefault()` 等待 `AgentSessionService.dispose()`（例如关闭 MCP transport），清理一旦卡住，Electron 会永久停在退出流程，`electron-vite` 也因等待子进程而不退出。异步清理完成后重试 `app.quit()`，同时用短计时器（3 秒）调用 `app.exit(0)` 兜底；不要只写无超时的 `finally(() => app.quit())`。
+
+- **主窗口引用必须在销毁后失效，事件入口不能直接信任它**：应用会以隐藏窗口或后台进程继续存活，`BrowserWindow` 可能在全局引用仍存在时被销毁。`getMainWindow()` 应把 `isDestroyed()` 的实例视为 `null`，主窗口 `closed` 时清空引用；`second-instance` 等事件回调仍要显式判断 `mainWindow.isDestroyed()`，失效时重建窗口。否则再次启动 dev 会触发 `mainWindow.isMinimized()/show()/focus()` 并抛出 `TypeError: Object has been destroyed`，错误栈通常只显示在 `EventEmitter.<anonymous>`。这类崩溃也常说明旧 dev 进程仍在后台，修复后需彻底结束旧进程再重启。
+
 - **webview 内 Ctrl+滚轮宿主完全收不到，浏览器式缩放需 guest 注入+console-message 桥双通道**：`before-input-event` 只能捕获键盘输入，滚轮事件根本不走该通道——在 `<webview>` 内 Ctrl+滚轮必须由 guest 注入脚本（点击拦截脚本内）捕获、preventDefault 后经 `console.log` 哨兵前缀（如 `__MM_ZOOM_WHEEL__`）桥回主进程 `console-message` 处理器，再转发渲染层；高频滚轮用 60ms 空闲窗合并、100px 累计步进一档。键盘缩放键（Ctrl+=/-/0，含 Numpad 与 Ctrl+Shift+= 的 shift 变体）则可直接在 `before-input-event` 转发。另外 Chromium 对 ctrl+wheel/pinch 默认走合成器级视觉缩放（模糊位图拉伸而非重排版），必须在 webview 注册时用 `webContents.setVisualZoomLevelLimits(1, 1)` 锁死，再用 `setZoomFactor` 自行实现清晰缩放；`setZoomFactor` 是 webContents 级、跨导航保留，但面板 LRU 卸载重建后必须重放，缩放记忆按 host 归属、跨 host 导航自动重置为 1 才符合 Chrome 语义。
 
 - **CDP 合成右键不触发 Electron 主进程 `context-menu` 事件**：`Input.dispatchMouseEvent` 的 right button 会在 webview 页面内正常派发 DOM `contextmenu` 事件，但主进程 `webContents.on('context-menu')` 完全不触发——该事件由 Chromium 原生输入管线产生，CDP 注入输入不走该路径。端到端验收右键菜单链路时合成输入走不通：要么 dev-only 探针直驱渲染层菜单状态（如 `__showCompanionMenuForTest`），要么真实鼠标输入；判断"菜单没弹"前必须先用页面内 DOM listener 区分"输入没生效"和"转发链断裂"。

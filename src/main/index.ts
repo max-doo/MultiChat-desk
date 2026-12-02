@@ -12,6 +12,7 @@ import { initShortcutManager } from './shortcutManager'
 import { createWindow, getMainWindow, openBrowserWindowInternal, setQuitting, createTray, destroyTray, createQuickWindow, createToolbarWindow, hideToolbarWindow, getNoteManager } from './webviewManager'
 import { startInputHook, stopInputHook } from './inputHookManager'
 import { sessionManager } from './services/SessionManager'
+import { externalBrowserAuthService } from './services/externalBrowserAuthService'
 import { automationService } from './services/AutomationService'
 import { authStateService } from './services/AuthStateService'
 import { agentTaskService } from './services/AgentTaskService'
@@ -166,7 +167,7 @@ if (!gotTheLock) {
 
   app.on('second-instance', () => {
     const mainWindow = getMainWindow()
-    if (mainWindow) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.show()
       mainWindow.focus()
@@ -470,6 +471,7 @@ if (!gotTheLock) {
     stopInputHook()
     stopWebviewMemoryMonitor()
     sessionManager.destroyAllSessions()
+    externalBrowserAuthService.dispose()
     unwatchAllWorkspaces()
     getNoteManager()?.shutdownMindmapWatchers()
     globalShortcut.unregisterAll()

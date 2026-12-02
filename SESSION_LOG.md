@@ -2,6 +2,102 @@
 
 ## 2026-12-02
 
+### 12:42 | Codex
+
+- done: 修复托盘退出后 electron-vite 开发服务器不结束的回归：will-quit 异步清理增加 3 秒强制退出兜底
+- modified:
+  - `src/main/ipcHandlers.ts`
+- lesson(promoted): Electron will-quit 中 preventDefault 等待异步清理必须有硬超时兜底，否则清理卡住会导致 Electron 与 electron-vite 永久驻留。
+
+### 12:42 | Antigravity
+
+- done: 修复 React 18 丢弃 <webview allowpopups /> 布尔属性导致跨域 iframe（如 Gemini 账号菜单 ogs.google.com）内 target=_blank 链接无法触发 setWindowOpenHandler 的问题：在 WebviewCard 与 FreeWebTabView 改为传入字符串 'true' 确保挂出真实 DOM 属性；tsc(web)/lint/build 全通过。
+- modified:
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+- lesson: React 18 会丢弃自定义元素 <webview> 上的布尔 prop allowpopups={true}（实测 DOM 上 hasAttribute('allowpopups') 为 false），导致跨域 iframe 内 target=_blank 弹窗全部被 Chromium 静默拦截、根本不到达主进程 setWindowOpenHandler；必须传字符串 allowpopups={'true' as unknown as boolean} 并确保在 webview 挂载时挂出属性。
+- unresolved: 需刷新主页面或重启 pnpm run dev（让 <webview> 重新挂载读取 allowpopups='true'）后，实测 Gemini 账号菜单点击「添加其他账号」与切换账号。
+
+### 12:34 | Antigravity
+
+- done: 打通 Gemini 多账号添加（+ 添加其他账号）与切号：取消显式点击弹窗的 30s 冷却拦截、补齐 AddSession 识别与原地 /u/<n>/?authuser= 切换路由、新增 Stage 0 无头 Chrome Storage.setCookies 预置当前账号 Cookie 后再拉起 AddSession 保留原有登录态；assertions/tsc/lint/build 全通过。
+- modified:
+  - `src/shared/types/sessionCookies.ts`
+  - `src/main/services/sessionCookieService.ts`
+  - `src/main/services/externalBrowserAuthService.ts`
+  - `src/main/webviewManager.ts`
+  - `src/renderer/src/components/ExternalAuthOverlay.tsx`
+- lesson: Google 多账号添加（AddSession）在空临时 profile 上会覆盖已有账号，必须在 Stage 1 前通过 Stage 0 headless CDP Storage.setCookies 把 persist:shared 的现有 Google Cookie 预置进临时目录（hostOnly/__Host-* 仅传 url 不传 domain），才能让 AddSession 合并多账号并保留 /u/0 /u/1 切换能力；同时同步后 30s 冷却只能约束自动重定向拦截，不能拦截用户显式触发的弹窗/AddSession 点击。
+- unresolved: 需重启 pnpm run dev 后在 Gemini 头像菜单中实测「添加其他账号」与多账号切换是否正常合并并原地切换。
+
+### 12:17 | Antigravity
+
+- done: 修复 Chrome 共享用户目录单例锁（lockfile）导致的阶段2 CDP 读取失败：每次登录改为创建独立临时目录并在阶段1退出后等待锁释放再读取 Cookie，读取完成后自动清理临时目录并清扫历史已解锁旧目录；assertions/tsc/lint/build 全通过。
+- modified:
+  - `src/main/services/externalBrowserAuthService.ts`
+- lesson: Chrome 若同一 --user-data-dir 上仍有残留进程持有 lockfile，后续启动都会把命令转交给旧进程后在 100ms 内退出，导致阶段1过早触发 exit 且阶段2无法开启调试端口；登录采集用独立临时 profileDir + waitForProfileUnlock + 阶段2后清理可彻底隔离单例锁冲突。
+- unresolved: 需在关闭残留 Chrome 测试窗口（或直接重启 pnpm run dev 后点重新登录）实测完整流程。
+
+### 12:09 | Antigravity
+
+- done: 修复系统浏览器 Cookie 同步后重复弹窗与「已退出账号」状态：解包 /signin 嵌套重定向目标并清洗 accountchooser 跳转、直接校验 Chrome 原始登录 Cookie 后先清理旧 Google 域 Cookie 再写入、跳过第三方 CHIPS partitionKey Cookie、为同步后跳转增加 30s 冷却防重入并限制仅对 webview 类型触发。
+- modified:
+  - `src/main/services/sessionCookieService.ts`
+  - `src/main/services/externalBrowserAuthService.ts`
+  - `src/main/webviewManager.ts`
+- lesson: Gemini 登录后重定向 URL 常包裹 gemini.google.com/signin?continue=...，回填前必须先解包否则重载继续跳回登录页；同时必须在校验 Chrome 新 Cookie 有效后先清理 persist:shared 中已吊销的旧 Google Cookie，再写入新 Cookie 并开启同步后冷却窗口。
+- unresolved: 需在桌面端重启 pnpm run dev 后实测：若旧版 Chrome 登录窗仍在运行，需先关闭该窗口再点击同步或重新登录，验证同步后不再重复弹窗且直接进入已登录 Gemini。
+
+### 11:57 | Codex
+
+- done: 沉淀主窗口失效引用经验并补充 second-instance 路由。
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+
+### 11:57 | Codex
+
+- done: 修复开发态再次启动时 second-instance 回调访问已销毁主窗口导致的 Object has been destroyed：getMainWindow 过滤失效窗口、closed 时清空引用，second-instance 兜底重建窗口；lint、tsc、完整 build 通过，实际重启 dev 与二次启动验证通过。
+- context: 用户截图错误位于旧构建 out/main/index.js:74850:23；旧 dev 进程已无主窗口但仍在后台，再次启动触发 second-instance。当前补丁行号与旧栈位置对应。
+- modified:
+  - `src/main/index.ts`
+  - `src/main/webviewManager.ts`
+- lesson(promoted): Electron 主进程持有 BrowserWindow 引用时，不能在对象销毁后继续作为仍有效的窗口使用；getter 与事件入口都应校验 isDestroyed，并在 closed 时清理全局引用。
+
+### 11:51 | Antigravity
+
+- done: 实现 Google 登录自动拦截 + 两阶段系统浏览器（Chrome/Edge 独立目录）登录与 Cookie 自动同步回填，并在 WebviewCard / FreeWebTabView 内置卡片覆盖层及设置页接入；类型检查、Lint、断言单测与生产构建全部通过。
+- added:
+  - `src/main/services/externalBrowserAuthService.ts`
+  - `src/renderer/src/components/ExternalAuthOverlay.tsx`
+- modified:
+  - `src/shared/types/sessionCookies.ts`
+  - `src/main/services/sessionCookieService.ts`
+  - `src/main/webviewManager.ts`
+  - `src/main/index.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/components/SessionAuthSection.tsx`
+- lesson: Windows Chrome 127+ App-Bound Cookie 必须由同款浏览器进程自身解密；两阶段方案（阶段1无调试端口纯登录且严禁 taskkill /F 强杀、必须温和关闭等待 SQLite 落盘；阶段2同可执行文件+同独立 user-data-dir 带 --headless=new --remote-debugging-port 调 CDP Storage.getCookies）可合法解密并零插件自动回填。
+- unresolved: 需在桌面端（pnpm run dev / 打包版）实测从 Gemini 卡片点击登录触发系统 Chrome/Edge、完成 Google 登录后关窗自动同步并刷新页面。
+
+### 11:26 | Antigravity
+
+- done: 实现 Google 登录隔离与外部浏览器 Cookie JSON 导入兜底方案：豁免 Google 认证页脚本注入与点击拦截、放行无注入独立登录窗口、新增 Google 域 Cookie 定向清理及设置页站点登录辅助区块；tsc/lint/build 与 parseCookieJson 断言通过。
+- added:
+  - `src/shared/types/sessionCookies.ts`
+  - `src/main/services/sessionCookieService.ts`
+  - `src/renderer/src/components/SessionAuthSection.tsx`
+- modified:
+  - `src/main/webviewManager.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+- lesson: Electron session.cookies.set 传入 domain 时会自动补前导点，导入 __Host-* 或 hostOnly Cookie 必须省略 domain；clearStorageData 必须限定 origin，避免误清其他平台登录态。
+- unresolved: 需在 pnpm run dev / 打包桌面版中手动实测 Google 独立登录窗与 Cookie-Editor JSON 导入对 gemini.google.com 的实际恢复效果。
+
 ### 11:08 | Antigravity
 
 - done: 缩小浏览器起始页常用访问、添加按钮与书签图标尺寸并同步调整悬浮角标位置
