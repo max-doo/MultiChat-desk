@@ -32,6 +32,16 @@ import type { WorkerRecord, WorkerChangedPayload, WorkerMeta } from '../shared/t
 import type { CliIntegrationStatus } from '../shared/types/cli'
 import type { TaskSplitTask } from '../shared/types/taskSplit'
 import type {
+  BrowserBookmarkAddLinkInput,
+  BrowserBookmarkAddShortcutInput,
+  BrowserBookmarkCreateFolderInput,
+  BrowserBookmarkImportResult,
+  BrowserBookmarkMutationResult,
+  BrowserBookmarksDocument,
+  BrowserBookmarkRenameInput,
+  BrowserBookmarkSource
+} from '../shared/types/browserBookmarks'
+import type {
   AgentActiveModel,
   AgentAuthOperation,
   AgentAuthType,
@@ -546,6 +556,31 @@ const api = {
     const handler = (_e: Electron.IpcRendererEvent, data: { url: string }): void => cb(data)
     ipcRenderer.on('webview:open-browser-pane', handler)
     return () => { ipcRenderer.removeListener('webview:open-browser-pane', handler) }
+  },
+
+  // ── bookmarks:* 通道族：浏览器面板书签与常用访问 ──
+  // 数据由主进程独立持久化；渲染层只消费快照并提交 mutation。
+  browserBookmarks: {
+    getDocument: (): Promise<{ success: boolean; data?: BrowserBookmarksDocument; error?: string }> =>
+      ipcRenderer.invoke('bookmarks:get-document'),
+    addLink: (input: BrowserBookmarkAddLinkInput): Promise<{ success: boolean; data?: BrowserBookmarkMutationResult; error?: string }> =>
+      ipcRenderer.invoke('bookmarks:add-link', input),
+    createFolder: (input: BrowserBookmarkCreateFolderInput): Promise<{ success: boolean; data?: BrowserBookmarkMutationResult; error?: string }> =>
+      ipcRenderer.invoke('bookmarks:create-folder', input),
+    renameNode: (input: BrowserBookmarkRenameInput): Promise<{ success: boolean; data?: BrowserBookmarkMutationResult; error?: string }> =>
+      ipcRenderer.invoke('bookmarks:rename-node', input),
+    removeNode: (id: string): Promise<{ success: boolean; data?: BrowserBookmarkMutationResult; error?: string }> =>
+      ipcRenderer.invoke('bookmarks:remove-node', id),
+    addShortcut: (input: BrowserBookmarkAddShortcutInput): Promise<{ success: boolean; data?: BrowserBookmarkMutationResult; error?: string }> =>
+      ipcRenderer.invoke('bookmarks:add-shortcut', input),
+    removeShortcut: (id: string): Promise<{ success: boolean; data?: BrowserBookmarkMutationResult; error?: string }> =>
+      ipcRenderer.invoke('bookmarks:remove-shortcut', id),
+    discoverSources: (): Promise<{ success: boolean; data?: BrowserBookmarkSource[]; error?: string }> =>
+      ipcRenderer.invoke('bookmarks:discover-sources'),
+    importSource: (sourceId: string): Promise<{ success: boolean; data?: BrowserBookmarkImportResult; error?: string }> =>
+      ipcRenderer.invoke('bookmarks:import-source', sourceId),
+    importHtml: (): Promise<{ success: boolean; data?: BrowserBookmarkImportResult | null; error?: string }> =>
+      ipcRenderer.invoke('bookmarks:import-html')
   },
 
   // ── browseruse:* 通道族（契约 docs/agent/browser-use-impl-contract.md 第三节）──

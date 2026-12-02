@@ -26,6 +26,13 @@ import { captureWebPage, sha1Short, slugifyUrl } from './services/webClipCapture
 import { MindmapService } from './services/MindmapService'
 import { MindmapLibraryService } from './services/mindmapLibraryService'
 import { saveMindmapFileInPlace } from './services/mindmapFileService'
+import { BrowserBookmarkService } from './services/BrowserBookmarkService'
+import type {
+    BrowserBookmarkAddLinkInput,
+    BrowserBookmarkAddShortcutInput,
+    BrowserBookmarkCreateFolderInput,
+    BrowserBookmarkRenameInput
+} from '../shared/types/browserBookmarks'
 import { isMindmapFileMaterial, mindmapFileKindOfPath } from '../shared/utils/mindmap'
 import { TaskSplitService } from './services/TaskSplitService'
 import { initBrowserUseService } from './services/browserUse'
@@ -317,6 +324,97 @@ export async function registerIpcHandlers(
     const browserUseService = initBrowserUseService({
         store,
         getMainWindowWebContents: () => getMainWindow()?.webContents ?? null
+    })
+    const browserBookmarkService = new BrowserBookmarkService(dirname(store.path))
+    await browserBookmarkService.init()
+    const browserBookmarkFailure = (error: unknown): { success: false; error: string } => ({
+        success: false,
+        error: error instanceof Error ? error.message : String(error)
+    })
+    ipcMain.handle('bookmarks:get-document', () => {
+        try {
+            return { success: true, data: browserBookmarkService.getDocument() }
+        } catch (error: unknown) {
+            return browserBookmarkFailure(error)
+        }
+    })
+    ipcMain.handle('bookmarks:add-link', async (_event, input: BrowserBookmarkAddLinkInput) => {
+        try {
+            return { success: true, data: await browserBookmarkService.addLink(input) }
+        } catch (error: unknown) {
+            return browserBookmarkFailure(error)
+        }
+    })
+    ipcMain.handle('bookmarks:create-folder', async (_event, input: BrowserBookmarkCreateFolderInput) => {
+        try {
+            return { success: true, data: await browserBookmarkService.createFolder(input) }
+        } catch (error: unknown) {
+            return browserBookmarkFailure(error)
+        }
+    })
+    ipcMain.handle('bookmarks:rename-node', async (_event, input: BrowserBookmarkRenameInput) => {
+        try {
+            return { success: true, data: await browserBookmarkService.renameNode(input) }
+        } catch (error: unknown) {
+            return browserBookmarkFailure(error)
+        }
+    })
+    ipcMain.handle('bookmarks:remove-node', async (_event, id: string) => {
+        try {
+            return { success: true, data: await browserBookmarkService.removeNode(id) }
+        } catch (error: unknown) {
+            return browserBookmarkFailure(error)
+        }
+    })
+    ipcMain.handle('bookmarks:add-shortcut', async (_event, input: BrowserBookmarkAddShortcutInput) => {
+        try {
+            return { success: true, data: await browserBookmarkService.addShortcut(input) }
+        } catch (error: unknown) {
+            return browserBookmarkFailure(error)
+        }
+    })
+    ipcMain.handle('bookmarks:remove-shortcut', async (_event, id: string) => {
+        try {
+            return { success: true, data: await browserBookmarkService.removeShortcut(id) }
+        } catch (error: unknown) {
+            return browserBookmarkFailure(error)
+        }
+    })
+    ipcMain.handle('bookmarks:discover-sources', async () => {
+        try {
+            return { success: true, data: await browserBookmarkService.discoverSources() }
+        } catch (error: unknown) {
+            return browserBookmarkFailure(error)
+        }
+    })
+    ipcMain.handle('bookmarks:import-source', async (_event, sourceId: string) => {
+        try {
+            return { success: true, data: await browserBookmarkService.importSource(sourceId) }
+        } catch (error: unknown) {
+            return browserBookmarkFailure(error)
+        }
+    })
+    ipcMain.handle('bookmarks:import-html', async (event) => {
+        try {
+            const owner = BrowserWindow.fromWebContents(event.sender)
+            const options: Electron.OpenDialogOptions = {
+                title: '导入 HTML 书签',
+                properties: ['openFile'],
+                filters: [{ name: 'HTML 书签', extensions: ['html', 'htm'] }]
+            }
+            const result = owner
+                ? await dialog.showOpenDialog(owner, options)
+                : await dialog.showOpenDialog(options)
+            if (result.canceled || !result.filePaths[0]) {
+                return { success: true, data: null }
+            }
+            return {
+                success: true,
+                data: await browserBookmarkService.importHtml(result.filePaths[0])
+            }
+        } catch (error: unknown) {
+            return browserBookmarkFailure(error)
+        }
     })
     ipcMain.handle('browseruse:register-pane', (_event, payload: { paneId?: string; wcId?: number; url?: string }) => {
         if (typeof payload?.paneId !== 'string' || typeof payload?.wcId !== 'number') {

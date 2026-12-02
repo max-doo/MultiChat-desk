@@ -5,7 +5,7 @@
 //   地址栏（后退/前进/刷新 + URL 输入，Enter 导航，自动补协议/搜索回落）
 //   内容区（活跃标签 webview / 新标签起始页）
 //
-// 内存治理（文档 7.1）：仅活跃 + 最近 1 个温备标签持有实体 <webview>，
+// 内存治理（文档 7.1）：仅活跃 + 最近 2 个温备标签持有实体 <webview>，
 // 其余真卸载，切回按 store 快照（url/scrollY）恢复——见 useWebTabLRU 与 FreeWebTabView。
 import {
   memo,
@@ -27,20 +27,12 @@ import FreeWebTabStrip from './FreeWebTabStrip'
 import WebClipActions from './WebClipActions'
 import { useWebTabLRU } from './useWebTabLRU'
 import {
-  DEFAULT_WEB_SEARCH_ENGINE,
-  WEB_SEARCH_ENGINES,
   displayUrl,
   normalizeWebInput
 } from './webTabUtils'
+import { BrowserBookmarkControl } from './bookmarks/BrowserBookmarkControl'
+import { BrowserStartPage } from './bookmarks/BrowserStartPage'
 import { stepZoomFactor, zoomFactorToPercent } from '../../../../../shared/utils/webZoom'
-import bingLogo from '../../../assets/logos/bing.ico'
-import googleLogo from '../../../assets/logos/google.ico'
-
-/** 搜索引擎品牌 logo（本地打包资源，不依赖网络） */
-const SEARCH_ENGINE_LOGOS: Record<string, string> = {
-  bing: bingLogo,
-  google: googleLogo
-}
 
 export interface FreeWebPaneContentProps {
   paneId: string
@@ -212,6 +204,17 @@ function FreeWebPaneContentInner({
       webNavigateTab(paneId, activeTab.id, target)
     },
     [activeTab, lru, webNavigateTab, paneId]
+  )
+
+  const openBrowserUrl = useCallback(
+    (url: string, disposition: 'current' | 'new-tab'): void => {
+      if (!activeTab || disposition === 'new-tab') {
+        useFreeWorkbenchStore.getState().webAddTab(paneId, url)
+        return
+      }
+      webNavigateTab(paneId, activeTab.id, url)
+    },
+    [activeTab, paneId, webNavigateTab]
   )
 
   // 标签关闭无二次确认（用户裁决 2026-11-29：确认弹窗只保留在关闭整个面板层级，
@@ -481,6 +484,13 @@ function FreeWebPaneContentInner({
           )}
         </div>
 
+        <BrowserBookmarkControl
+          url={activeTab?.url}
+          title={activeTab?.title}
+          favicon={activeTab ? favicons[activeTab.id] : undefined}
+          onNavigate={openBrowserUrl}
+        />
+
         <button
           type="button"
           onClick={() => {
@@ -546,27 +556,10 @@ function FreeWebPaneContentInner({
         })}
 
         {showStartPage && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 web-start-bg">
-            <div className="w-full max-w-[560px]">
-              <div className="flex items-center h-14 rounded-full bg-white/85 border border-white px-6 gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.06),0_6px_20px_-6px_rgba(59,130,246,0.22)] hover:bg-white hover:shadow-[0_1px_2px_rgba(15,23,42,0.08),0_10px_28px_-8px_rgba(59,130,246,0.3)] focus-within:bg-white focus-within:border-primary/70 focus-within:ring-4 focus-within:ring-primary/15 focus-within:shadow-[0_10px_28px_-8px_rgba(59,130,246,0.32)] transition-all">
-                <AppIcon name="search" size={20} className="text-gray-400 shrink-0" />
-                <input
-                  type="text"
-                  placeholder="输入网址或搜索"
-                  spellCheck={false}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && e.currentTarget.value.trim()) {
-                      e.preventDefault()
-                      navigateActiveTab(e.currentTarget.value)
-                    }
-                  }}
-                  className="flex-1 min-w-0 bg-transparent text-body-lg text-gray-800 focus:outline-none"
-                />
-              </div>
-              {/* 搜索引擎切换：纯图标入口（必应/谷歌），偏好全局持久化 */}
-              <SearchEngineSwitch />
-            </div>
-          </div>
+          <BrowserStartPage
+            onNavigate={navigateActiveTab}
+            onOpen={(url, newTab) => openBrowserUrl(url, newTab ? 'new-tab' : 'current')}
+          />
         )}
       </div>
 
@@ -626,41 +619,6 @@ function FreeWebPaneContentInner({
           document.body
         )}
 
-    </div>
-  )
-}
-
-/** 起始页搜索引擎切换：品牌 logo + 名称并列成组（必应默认），选中项用主色 chip 表达 */
-function SearchEngineSwitch(): JSX.Element {
-  const engine = useFreeWorkbenchStore((s) => s.webSearchEngine) || DEFAULT_WEB_SEARCH_ENGINE
-  const setWebSearchEngine = useFreeWorkbenchStore((s) => s.setWebSearchEngine)
-  return (
-    <div className="mt-3.5 flex items-center justify-center gap-2">
-      {Object.entries(WEB_SEARCH_ENGINES).map(([key, meta]) => {
-        const selected = engine === key
-        return (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setWebSearchEngine(key)}
-            className={`h-8 pl-2 pr-3.5 rounded-full text-label font-medium flex items-center gap-2 transition-colors ${
-              selected
-                ? 'bg-primary/10 text-primary'
-                : 'text-gray-400 hover:text-gray-600 hover:bg-black/[0.04]'
-            }`}
-          >
-            {SEARCH_ENGINE_LOGOS[key] && (
-              <img
-                src={SEARCH_ENGINE_LOGOS[key]}
-                alt=""
-                className="w-[18px] h-[18px] rounded-[4px] object-contain shrink-0"
-                draggable={false}
-              />
-            )}
-            {meta.label}
-          </button>
-        )
-      })}
     </div>
   )
 }

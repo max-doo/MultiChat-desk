@@ -33,6 +33,15 @@ body {
     linear-gradient(160deg, #eef5ff 0%, #fbf4f8 50%, #fffbf0 100%);
 }
 
+.dark .web-start-bg {
+  background-color: #0f172a;
+  background-image:
+    radial-gradient(120% 90% at 85% 0%, rgba(147, 197, 253, 0.12) 0%, rgba(147, 197, 253, 0) 60%),
+    radial-gradient(110% 90% at 0% 10%, rgba(59, 130, 246, 0.14) 0%, rgba(59, 130, 246, 0) 62%),
+    radial-gradient(130% 80% at 50% 105%, rgba(244, 114, 182, 0.08) 0%, rgba(244, 114, 182, 0) 60%),
+    linear-gradient(160deg, #0f172a 0%, #111827 50%, #0b1220 100%);
+}
+
 .shadow-soft {
   box-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.15), 0 4px 12px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.05);
 }

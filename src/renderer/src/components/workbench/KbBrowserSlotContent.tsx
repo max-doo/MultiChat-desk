@@ -26,21 +26,14 @@ import FreeWebTabStrip from '../free/web/FreeWebTabStrip'
 import { useWebTabLRU } from '../free/web/useWebTabLRU'
 import { WebTabStoreProvider } from '../free/web/webTabStoreContext'
 import {
-  DEFAULT_WEB_SEARCH_ENGINE,
-  WEB_SEARCH_ENGINES,
   displayUrl,
   normalizeWebInput
 } from '../free/web/webTabUtils'
+import { BrowserBookmarkControl } from '../free/web/bookmarks/BrowserBookmarkControl'
+import { BrowserStartPage } from '../free/web/bookmarks/BrowserStartPage'
 import { stepZoomFactor, zoomFactorToPercent } from '../../../../shared/utils/webZoom'
 import { createKbBrowserBinding, ensureKbBrowserSeeded, kbBrowserPaneKey } from './kbBrowserSlotStore'
 import { createPortal } from 'react-dom'
-import bingLogo from '../../assets/logos/bing.ico'
-import googleLogo from '../../assets/logos/google.ico'
-
-const SEARCH_ENGINE_LOGOS: Record<string, string> = {
-  bing: bingLogo,
-  google: googleLogo
-}
 
 const EMPTY_NAV_STATE: FreeWebTabNavState = {
   canGoBack: false,
@@ -195,6 +188,17 @@ function KbBrowserSlotContentInner({
       binding.actions.webNavigateTab(activeTab.id, target)
     },
     [activeTab, lru, binding]
+  )
+
+  const openBrowserUrl = useCallback(
+    (url: string, disposition: 'current' | 'new-tab'): void => {
+      if (!activeTab || disposition === 'new-tab') {
+        binding.actions.webAddTab(url)
+        return
+      }
+      binding.actions.webNavigateTab(activeTab.id, url)
+    },
+    [activeTab, binding]
   )
 
   const activeHandle = activeTab ? lru.getTabHandle(activeTab.id) : undefined
@@ -399,6 +403,13 @@ function KbBrowserSlotContentInner({
             )}
           </div>
 
+          <BrowserBookmarkControl
+            url={activeTab?.url}
+            title={activeTab?.title}
+            favicon={activeTab ? favicons[activeTab.id] : undefined}
+            onNavigate={openBrowserUrl}
+          />
+
           <button
             type="button"
             onClick={() => {
@@ -461,26 +472,11 @@ function KbBrowserSlotContentInner({
           })}
 
           {showStartPage && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 bg-white/95 dark:bg-gray-900/95">
-              <div className="w-full max-w-[340px]">
-                <div className="flex items-center h-9 rounded-full bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 px-3.5 gap-2 focus-within:border-primary focus-within:bg-white dark:focus-within:bg-gray-800 transition-all">
-                  <AppIcon name="search" size={14} className="text-gray-400 shrink-0" />
-                  <input
-                    type="text"
-                    placeholder="输入网址或搜索"
-                    spellCheck={false}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && e.currentTarget.value.trim()) {
-                        e.preventDefault()
-                        navigateActiveTab(e.currentTarget.value)
-                      }
-                    }}
-                    className="flex-1 min-w-0 bg-transparent text-body text-gray-800 dark:text-gray-200 focus:outline-none"
-                  />
-                </div>
-                <SearchEngineSwitch />
-              </div>
-            </div>
+            <BrowserStartPage
+              compact
+              onNavigate={navigateActiveTab}
+              onOpen={(url, newTab) => openBrowserUrl(url, newTab ? 'new-tab' : 'current')}
+            />
           )}
         </div>
 
@@ -521,41 +517,6 @@ function KbBrowserSlotContentInner({
           )}
       </div>
     </WebTabStoreProvider>
-  )
-}
-
-/** 起始页搜索引擎切换（与自由工作台共享用户级偏好） */
-function SearchEngineSwitch(): JSX.Element {
-  const engine = useFreeWorkbenchStore((s) => s.webSearchEngine) || DEFAULT_WEB_SEARCH_ENGINE
-  const setWebSearchEngine = useFreeWorkbenchStore((s) => s.setWebSearchEngine)
-  return (
-    <div className="mt-2.5 flex items-center justify-center gap-1.5">
-      {Object.entries(WEB_SEARCH_ENGINES).map(([key, meta]) => {
-        const selected = engine === key
-        return (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setWebSearchEngine(key)}
-            className={`h-6 pl-1.5 pr-2.5 rounded-full text-caption font-medium flex items-center gap-1.5 transition-colors ${
-              selected
-                ? 'bg-primary/10 text-primary'
-                : 'text-gray-400 hover:text-gray-600 hover:bg-black/[0.04]'
-            }`}
-          >
-            {SEARCH_ENGINE_LOGOS[key] && (
-              <img
-                src={SEARCH_ENGINE_LOGOS[key]}
-                alt=""
-                className="w-3.5 h-3.5 rounded-[3px] object-contain shrink-0"
-                draggable={false}
-              />
-            )}
-            {meta.label}
-          </button>
-        )
-      })}
-    </div>
   )
 }
 
