@@ -469,9 +469,15 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
                       : /^https?:\/\//.test(map.source || '')
                         ? () => {
                           // 自由工作台上下文里在布局内打开（匹配/新建 ai 面板），
-                          // 布局未初始化（legacy 窗口）时 helper 返回 browser 退化外链。
+                          // 布局未初始化（legacy 窗口）时改走文档工作台浏览器槽位，
+                          // 槽位不可用才退化为系统浏览器。
                           const result = openConversationInLayout(map.source || '')
-                          if (result !== 'opened') void window.api.openExternal(map.source || '')
+                          if (
+                            result !== 'opened' &&
+                            !wbStoreApi.getState().openExternalInBrowserSlot(map.source || '')
+                          ) {
+                            void window.api.openExternal(map.source || '')
+                          }
                         }
                         : map.source && workspacePath
                           ? () => void wbStoreApi.getState().openFile(map.source || '')

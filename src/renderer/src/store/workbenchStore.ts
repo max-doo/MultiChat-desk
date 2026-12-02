@@ -56,6 +56,7 @@ import {
   activateWorkspaceOwnerAdapter,
   releaseWorkspaceOwnerAdapter
 } from '../components/free/file/workspaceOwnerAdapter'
+import { nextFreeId } from '../../../shared/utils/freeLayout'
 
 export type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict'
 export interface SaveActiveFileResult {
@@ -526,6 +527,8 @@ interface WorkbenchStoreActions {
   setSlotAiModel: (slotId: KbSlotId, modelId: string) => void
   setSlotBrowser: (slotId: KbSlotId, snapshot: { tabs: KbBrowserTabSnapshot[]; activeTabId: string }, persist?: boolean) => void
   setSlotTerminal: (slotId: KbSlotId, snapshot: KbTerminalSlotSnapshot, persist?: boolean) => void
+  /** 文档工作台外链内开：已有浏览器槽位则新开标签，否则占用空位；无可用槽位时返回 false */
+  openExternalInBrowserSlot: (url: string) => boolean
   setLastMindmapSlot: (slotId: KbSlotId | null) => void
   consumeConversationOpen: (token: number) => void
   setEditorMode: (mode: EditorMode) => void
@@ -4372,6 +4375,65 @@ async function reconcileActiveFileWithTree(
   setSlotBrowser: (slotId, snapshot, persist = true) => {
     set((state) => ({ slotBrowser: { ...state.slotBrowser, [slotId]: snapshot } }))
     if (persist) persistSidebarSlotsDebounced(get, storeSetPref)
+  },
+
+  openExternalInBrowserSlot: (url) => {
+    // 自由工作台文件面板复用同一 store 形状，但没有右侧槽位容器；
+    // 仅 legacy（文档工作台）实例参与外链内开，避免劫持 free 面板。
+    if (!isLegacy) return false
+
+    let href: string
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+      href = parsed.href
+    } catch {
+      return false
+    }
+
+    const state = get()
+    const browserSlot = state.sidebarSlots.find((slot) => slot.type === 'browser')
+    let slotId: KbSlotId
+
+    if (browserSlot) {
+      slotId = browserSlot.id
+    } else if (state.sidebarSlots.length >= 2) {
+      // 侧边栏双槽已满且没有浏览器面板，保留外链的系统浏览器语义。
+      return false
+    } else if (state.sidebarSlots.length === 0) {
+      slotId = 'slot1'
+      set({
+        sidebarSlots: [{ id: slotId, type: 'browser' }],
+        sidebarOpen: true,
+        sidebarRatio: 0.5
+      })
+    } else {
+      // 单槽还有空位：旁开浏览器槽位，不顶掉当前内容。
+      const added = get().addSidebarSlot('browser')
+      if (!added) return false
+      slotId = added
+    }
+
+    const tab: KbBrowserTabSnapshot = {
+      id: nextFreeId('tab'),
+      url: href,
+      title: '',
+      isHibernated: false,
+      hibernatedSnapshot: null
+    }
+    set((latest) => ({
+      sidebarOpen: true,
+      slotBrowser: {
+        ...latest.slotBrowser,
+        [slotId]: {
+          tabs: [...(latest.slotBrowser[slotId]?.tabs ?? []), tab],
+          activeTabId: tab.id
+        }
+      },
+      focusFlash: { slotId, at: Date.now() }
+    }))
+    persistSidebarSlots(get, storeSetPref)
+    return true
   },
 
   setSlotTerminal: (slotId, snapshot, persist = true) => {

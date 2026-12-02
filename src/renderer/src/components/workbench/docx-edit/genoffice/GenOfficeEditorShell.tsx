@@ -8753,16 +8753,18 @@ function GenOfficeEditorShellInner(props, ref) {
     [doc, editor],
   )
 
-  /** ⌘-click / Open Hyperlink: browser or mail program (main-process openExternal), in-document jump for #bookmark */
+  /** ⌘-click / Open Hyperlink: 文档工作台优先在侧边栏浏览器打开，其余交给系统；#bookmark 仍为文内跳转 */
   const openLink = useCallback(
     (href: string, tocTitle = '') => {
       const target = linkTarget(href)
-      if (target?.kind === 'external') window.open(target.url)
+      if (target?.kind === 'external') {
+        if (!wbPaneStoreApi.getState().openExternalInBrowserSlot(target.url)) window.open(target.url)
+      }
       else if (target?.kind === 'anchor' || tocTitle) {
         jumpToAnchor(target?.kind === 'anchor' ? target.name : '', tocTitle)
       }
     },
-    [jumpToAnchor],
+    [jumpToAnchor, wbPaneStoreApi],
   )
 
   // Word: links and TOC entries jump on ⌘/Ctrl+click only; a plain click just

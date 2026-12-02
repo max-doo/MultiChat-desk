@@ -6,7 +6,8 @@
  * 不是原生 `<a>`。裸链样式不再靠事后启发式扫描——schema 的 bare prop 直接输出
  * `data-prop-bare`（见 uxStyles.ts）；悬停浮层显真实地址、点击按类型打开的语义不变：
  * - 可编辑态：普通点击定位光标，Ctrl/Cmd+点击与中键打开；只读态直接打开；
- * - http(s) 经 window.api.openExternal 外部打开；本地文件经 normalize/resolve 后 openFile；
+ * - http(s) 优先在文档工作台浏览器槽位打开，无可用槽位时回退系统浏览器；
+ *   本地文件经 normalize/resolve 后 openFile；
  *   无效链接不打开也不页面内导航。
  *
  * 弹层触发：浮动工具栏属后续波次（不在 w7 范围）。本组件响应 editor DOM 上的
@@ -165,6 +166,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
       try {
         const url = new URL(href, window.location.href)
         if (url.protocol !== 'http:' && url.protocol !== 'https:') return
+        if (wbStoreApi.getState().openExternalInBrowserSlot(url.href)) return
         void window.api.openExternal(url.href).catch(() => {
           window.open(url.href, '_blank', 'noopener')
         })

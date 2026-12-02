@@ -950,6 +950,11 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                                   target="_blank"
                                   rel="noreferrer"
                                   title={item}
+                                  onClick={(event) => {
+                                    if (wbStoreApi.getState().openExternalInBrowserSlot(item)) {
+                                      event.preventDefault()
+                                    }
+                                  }}
                                   className="min-w-0 truncate text-body text-primary hover:underline"
                                 >
                                   {item}
@@ -998,9 +1003,14 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                               : 'Ctrl/Cmd+点击在浏览器打开'
                           }
                           onClick={(e) => {
-                            // 普通点击进入编辑；带修饰键时放行，交给主窗口的
-                            // setWindowOpenHandler → shell.openExternal 打开本地浏览器
-                            if (e.ctrlKey || e.metaKey) return
+                            // 普通点击进入编辑；带修饰键时优先在侧边栏浏览器打开，
+                            // 无可用槽位才交给主窗口的 setWindowOpenHandler。
+                            if (e.ctrlKey || e.metaKey) {
+                              if (wbStoreApi.getState().openExternalInBrowserSlot(f.value)) {
+                                e.preventDefault()
+                              }
+                              return
+                            }
                             e.preventDefault()
                             if (canEditValue) startUrlEdit(idx, f.value)
                           }}
@@ -1032,6 +1042,11 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                             rel="noreferrer"
                             title="在浏览器中打开"
                             aria-label="在浏览器中打开"
+                            onClick={(event) => {
+                              if (wbStoreApi.getState().openExternalInBrowserSlot(f.value)) {
+                                event.preventDefault()
+                              }
+                            }}
                             className="shrink-0 text-gray-400 hover:text-primary transition-colors"
                           >
                             <AppIcon name="open_in_new" size={15} />

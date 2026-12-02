@@ -22,6 +22,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom'
 import type { BlockNoteEditor } from '@blocknote/core'
 import { useWorkbenchStore } from '../../../../store/workbenchStore'
+import { useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { useAnnotationStore } from '../../../../store/annotationStore'
 import type { Annotation } from '../../../../../../shared/types/annotations'
 import { isUnresolvedAnchorState } from '../../../../../../shared/utils/annotationAnchors'
@@ -88,6 +89,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
   const activeFileContent = useWorkbenchStore(s => (showExportModal ? s.activeFileContent : ''))
   const showMarginNotes = useWorkbenchStore(s => s.showMarginNotes)
   const toggleMarginNotes = useWorkbenchStore(s => s.toggleMarginNotes)
+  const wbStoreApi = useWorkbenchPaneStoreApi()
 
   const documentAnnotations = useAnnotationStore(s => s.documentAnnotations)
   const sourceAnnotations = useAnnotationStore(s => s.sourceAnnotations)
@@ -836,7 +838,9 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                       if (sourceTarget) {
                         openConversationInAiSidebar(sourceTarget.platformId, sourceTarget.url)
                       } else if (item.source?.url) {
-                        window.open(item.source.url, '_blank', 'noopener,noreferrer')
+                        if (!wbStoreApi.getState().openExternalInBrowserSlot(item.source.url)) {
+                          window.open(item.source.url, '_blank', 'noopener,noreferrer')
+                        }
                       }
                     }}
                     className="rounded px-1.5 py-0.5 text-caption text-primary hover:bg-primary/10"
