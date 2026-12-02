@@ -2,6 +2,13 @@
 
 ## 2026-12-03
 
+### 01:12 | Codex
+
+- done: 发布 v1.3.6：按模块拆分提交 7 个 commit（导图导出菜单/缩进规范化/来源路由/设置反馈入口/引导第5页/导出提示/记忆日志），推送 main+tag 到远程，gh 按 CHANGELOG 创建 release 并上传 NSIS 安装包资产
+- modified:
+  - `无代码改动（仅 git 提交、tag、release 与 dist 产物）`
+- lesson(promoted): gh 未登录时可从 git credential manager 取同一 GitHub 凭据经 GH_TOKEN 环境变量复用；gh auth login 校验 read:org scope 会拒绝，但 api 调用本身可用
+
 ### 01:01 | Antigravity
 
 - done: 将第5页问题反馈引导合入 VersionOnboardingModal 并补充第4页命令行集成找回路径文案

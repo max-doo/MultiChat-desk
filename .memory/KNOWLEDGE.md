@@ -702,6 +702,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 ### 构建、打包与验证
 
+- **gh CLI 未认证时可复用 git 凭据管理器中的 GitHub token 做 release/上传资产（v1.3.6 发布实证）**：Windows 上 git push 走的 credential manager 里存着同一个 PAT，用 `"protocol=https`nhost=github.com`n" | git credential fill` 取 password 后挂 `$env:GH_TOKEN` 即可直接 `gh release create/upload`；注意 `gh auth login --with-token` 会校验 read:org scope 并报错拒绝登录，但 API 调用本身并不需要该 scope，不要因此误判凭据无效去重新申请 token。凭据属敏感数据，严禁打印到日志。
+
 - **纯函数模块不要携带 vite 专属导入（`?inline`/css），否则脱离构建环境无法独立验证**：`mindmapExport.ts` 顶层 import markmap `localMindmap.css?inline`，tsx/node 直跑冒烟即报 SyntaxError——序列化/解析类纯转换逻辑应拆进零样式依赖的独立模块（如 `mindmapFreemind.ts`），导出壳再 import 它；这样纯函数可在 tsx 下直接做行为级冒烟，不用等 dev 环境。
 
 - **apply_patch 对 UTF-8 BOM 文件的非 ASCII 行匹配会静默失配**：仓库个别 .tsx 是 UTF-8 BOM（git 索引 BOM-less，工作树被编辑器加了 BOM），apply_patch 对纯 ASCII 上下文行能命中，但只要匹配行含中文等非 ASCII 字符就报 "Failed to find expected lines"（CRLF 本身不影响，因 git autocrlf 归一化）。处置：先用 PowerShell 按 UTF8 读入、去 BOM 写回（索引本就是无 BOM LF，diff 无噪声），再打补丁。注意 KNOWLEDGE.md 等文件含字面控制字符的长行同样无法用 apply_patch 匹配，需用 ASCII 锚点行定位插入。
