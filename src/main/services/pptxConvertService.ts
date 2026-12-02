@@ -2,7 +2,7 @@
  * PPTX 高保真转换服务：本机 Office（MS Office / WPS）COM 自动化把演示文稿
  * 转成 PDF，供渲染层用 WorkbenchPdfViewer 做像素级还原预览。
  *
- * 方案要点（docs/workbench/pptx-preview-fidelity-analysis.md 方案 B）：
+ * 设计取舍见 docs/workbench/pptx-preview-fidelity-analysis.md：
  * - 降级链：COM（PowerPoint.Application → Kwpp.Application，脚本内自探测）
  *   → LibreOffice soffice --headless；都不可用则明确失败，渲染层回落内容预览。
  * - 缓存键 = sha1(绝对路径) + 文件指纹(size + mtime)，指纹变化自动产出新缓存，

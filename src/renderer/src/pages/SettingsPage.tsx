@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
+import type { ReactNode } from 'react'
 import {
   useAppStore,
   DEFAULT_PRODUCT_MODE_CONFIG,
@@ -21,10 +22,14 @@ import {
   AgentProviderContent
 } from '../components/workbench/agent/AgentProviderSettings'
 import { AgentSkillsSettings } from '../components/workbench/agent/AgentSkillsSettings'
+import { AgentMcpSettings } from '../components/workbench/agent/AgentMcpSettings'
+import { AgentGlobalRulesSettings } from '../components/workbench/agent/AgentGlobalRulesSettings'
+import { AgentGlobalMemorySettings } from '../components/workbench/agent/AgentGlobalMemorySettings'
+import { AgentCommandAllowlistSettings } from '../components/workbench/agent/AgentCommandAllowlistSettings'
 import { AppIcon, type AppIconName } from '../components/icons/AppIcon'
 import type { BackupAssetGroup, BackupPreview, BackupRestoreResult } from '../../../shared/types/backup'
 
-type SettingsPageId = 'interface' | 'models' | 'agent' | 'efficiency' | 'system'
+type SettingsPageId = 'interface' | 'models' | 'personalization' | 'agent' | 'efficiency' | 'system'
 
 interface NavPageItem {
   id: SettingsPageId
@@ -35,7 +40,8 @@ interface NavPageItem {
 const NAV_PAGES: NavPageItem[] = [
   { id: 'interface', label: '界面与模式', icon: 'web_asset' },
   { id: 'models', label: '模型和供应商', icon: 'hub' },
-  { id: 'agent', label: 'Agent 配置', icon: 'smart_toy' },
+  { id: 'personalization', label: '个性化', icon: 'psychology' },
+  { id: 'agent', label: 'Skill和MCP', icon: 'blocks' },
   { id: 'efficiency', label: '效率', icon: 'speed' },
   { id: 'system', label: '系统', icon: 'settings' }
 ]
@@ -91,20 +97,79 @@ interface SectionHeaderProps {
   icon: AppIconName
   title: string
   description?: string
+  action?: ReactNode
 }
 
-function SectionHeader({ icon, title, description }: SectionHeaderProps): JSX.Element {
+function SectionHeader({ icon, title, description, action }: SectionHeaderProps): JSX.Element {
   return (
-    <div className="mb-3 flex items-start gap-2.5">
-      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-        <AppIcon name={icon} size={16} />
+    <div className="mb-3 flex items-start justify-between gap-3">
+      <div className="flex min-w-0 items-start gap-2.5">
+        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <AppIcon name={icon} size={16} />
+        </div>
+        <div className="min-w-0">
+          <h2 className="text-title font-semibold text-text-primary">{title}</h2>
+          {description && <p className="mt-0.5 text-caption text-text-secondary">{description}</p>}
+        </div>
       </div>
-      <div className="min-w-0">
-        <h2 className="text-title font-semibold text-text-primary">{title}</h2>
-        {description && <p className="mt-0.5 text-caption text-text-secondary">{description}</p>}
-      </div>
+      {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
     </div>
   )
+}
+
+interface SectionActionProps {
+  onClick: () => void
+}
+
+function SectionAddButton({ onClick }: SectionActionProps): JSX.Element {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex shrink-0 items-center gap-1 rounded-lg border border-gray-200 bg-sidebar px-2.5 py-1 text-label font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/5"
+    >
+      <AppIcon name="add" size={13} />
+      <span>添加</span>
+    </button>
+  )
+}
+
+function SectionResetButton({ onClick }: SectionActionProps): JSX.Element {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-label font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/10"
+    >
+      <AppIcon name="restart_alt" size={14} />
+      <span>恢复默认</span>
+    </button>
+  )
+}
+
+interface SectionMetaProps {
+  children: ReactNode
+}
+
+function SectionMeta({ children }: SectionMetaProps): JSX.Element {
+  return <span className="inline-flex items-center gap-1 text-caption text-text-secondary">{children}</span>
+}
+
+interface SectionCountProps {
+  count: number
+  total: number
+}
+
+function SectionCount({ count, total }: SectionCountProps): JSX.Element {
+  return (
+    <span className="inline-flex items-center rounded-full border border-white/70 bg-white/55 px-2 py-0.5 text-tiny text-text-secondary dark:border-white/10 dark:bg-white/5">
+      {count} / {total} 可见
+    </span>
+  )
+}
+
+interface ProductModeOrderCardProps {
+  onReset: (handleReset: () => void) => ReactNode
 }
 
 interface InlineFeedbackProps {
@@ -240,7 +305,7 @@ function InlinePromptEditor({
 }
 
 /** 内联：主页模式顺序与显隐管理 */
-function ProductModeOrderCard(): JSX.Element {
+function ProductModeOrderCard({ onReset }: ProductModeOrderCardProps): JSX.Element {
   const productModeConfig = useAppStore((state) => state.productModeConfig)
   const setProductModeConfig = useAppStore((state) => state.setProductModeConfig)
 
@@ -291,24 +356,9 @@ function ProductModeOrderCard(): JSX.Element {
   const visibleCount = orderedList.length - hiddenList.length
 
   return (
-    <div className="rounded-xl glass-panel p-4">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-baseline gap-2.5">
-          <div className="shrink-0 text-body font-medium text-text-primary">主页模式入口</div>
-          <div className="truncate text-caption text-text-secondary">
-            拖拽排序 · 至少保留 2 个
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={handleResetDefault}
-          className="flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-label font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/10"
-        >
-          <AppIcon name="restart_alt" size={14} />
-          <span>恢复默认</span>
-        </button>
-      </div>
-
+    <>
+      {onReset(handleResetDefault)}
+      <div className="rounded-xl glass-panel p-4">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 select-none">
         {orderedList.map((mode, index) => {
           const meta = MODE_META[mode]
@@ -396,12 +446,16 @@ function ProductModeOrderCard(): JSX.Element {
           )
         })}
       </div>
-    </div>
+      </div>
+    </>
   )
 }
 
-/** 内联：模型下拉列表排序与显隐管理 */
-function ModelOrderCard(): JSX.Element {
+interface ModelOrderCardProps {
+  onHeaderAction: (action: { reset: () => void; visibleCount: number; totalCount: number }) => ReactNode
+}
+
+function ModelOrderCard({ onHeaderAction }: ModelOrderCardProps): JSX.Element {
   const models = useAppStore((state) => state.models)
   const reorderModels = useAppStore((state) => state.reorderModels)
   const toggleModelVisibility = useAppStore((state) => state.toggleModelVisibility)
@@ -433,40 +487,8 @@ function ModelOrderCard(): JSX.Element {
   const visibleCount = orderedList.filter((m) => !m.hidden).length
 
   return (
-    <div className="rounded-xl glass-panel p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-2.5">
-          <div className="shrink-0 text-body font-medium text-text-primary">模型下拉列表</div>
-          <div className="text-caption text-text-secondary">
-            拖拽排序 · 显隐联动选择器
-          </div>
-          <span className="inline-flex items-center rounded-full border border-white/70 bg-white/55 px-2 py-0.5 text-tiny text-text-secondary dark:border-white/10 dark:bg-white/5">
-            {visibleCount} / {orderedList.length} 可见
-          </span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-3">
-          <div className="hidden items-center gap-3 text-caption text-text-secondary sm:flex">
-            <span className="inline-flex items-center gap-1">
-              <AppIcon name="biotech" size={14} className="text-gray-400" />
-              <span>深度研究</span>
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <AppIcon name="image" size={14} className="text-gray-400" />
-              <span>AI 生图</span>
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={resetModelsConfig}
-            className="flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-label font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/10"
-          >
-            <AppIcon name="restart_alt" size={14} />
-            <span>恢复默认</span>
-          </button>
-        </div>
-      </div>
-
+    <>
+      {onHeaderAction({ reset: resetModelsConfig, visibleCount, totalCount: orderedList.length })}
       <div className="overflow-hidden rounded-lg border border-white/70 bg-white/55 divide-y divide-black/[0.05] dark:border-white/10 dark:bg-white/5 dark:divide-white/10 select-none">
         {orderedList.map((model, index) => {
           const isDragging = draggedIndex === index
@@ -570,7 +592,7 @@ function ModelOrderCard(): JSX.Element {
           )
         })}
       </div>
-    </div>
+    </>
   )
 }
 
@@ -603,28 +625,59 @@ function ModelProviderSettingsPageSection({ active }: { active: boolean }): JSX.
   )
 }
 
-/** Agent 配置分页：Skills 管理、命令权限与全局规则 */
-function AgentSettingsPageSection({ active }: { active: boolean }): JSX.Element {
+/** Skill和MCP分页：每个配置项使用独立分节 */
+function SkillMcpSettingsPageSection({ active }: { active: boolean }): JSX.Element {
   return (
     <div
-      className={`h-full min-h-0 flex-col ${active ? 'flex' : 'hidden'}`}
+      className={`h-full min-h-0 overflow-y-auto px-6 pb-6 pt-3 ${active ? 'block' : 'hidden'}`}
       aria-hidden={!active}
     >
-      <div className="shrink-0 px-6 pb-4 pt-3">
-        <div className="max-w-6xl">
-          <SectionHeader
-            icon="smart_toy"
-            title="Agent 配置"
-            description="Skills、命令权限与全局规则"
+      <div className="max-w-6xl space-y-8 pb-10">
+        <section>
+          <SectionHeader icon="bolt" title="Skill管理" />
+          <AgentSkillsSettings />
+        </section>
+        <section>
+          <AgentMcpSettings
+            renderHeader={({ canAdd, openAddForm }) => (
+              <SectionHeader
+                icon="mcp"
+                title="MCP 服务器"
+                action={canAdd ? <SectionAddButton onClick={openAddForm} /> : undefined}
+              />
+            )}
           />
-        </div>
+        </section>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-1">
-        <div className="max-w-6xl space-y-4 pb-10">
+    </div>
+  )
+}
+
+function PersonalizationSettingsPageSection({ active }: { active: boolean }): JSX.Element {
+  return (
+    <div
+      className={`h-full min-h-0 overflow-y-auto px-6 pb-6 pt-3 ${active ? 'block' : 'hidden'}`}
+      aria-hidden={!active}
+    >
+      <div className="max-w-6xl space-y-8 pb-10">
+        <section>
+          <SectionHeader icon="edit_note" title="全局规则" />
           <div className="rounded-xl glass-panel p-4">
-            <AgentSkillsSettings />
+            <AgentGlobalRulesSettings />
           </div>
-        </div>
+        </section>
+        <section>
+          <SectionHeader icon="psychology" title="全局记忆" />
+          <div className="rounded-xl glass-panel p-4">
+            <AgentGlobalMemorySettings />
+          </div>
+        </section>
+        <section>
+          <SectionHeader icon="checklist" title="命令放行名单" />
+          <div className="rounded-xl glass-panel p-4">
+            <AgentCommandAllowlistSettings />
+          </div>
+        </section>
       </div>
     </div>
   )
@@ -1004,11 +1057,12 @@ export default function SettingsPage(): JSX.Element {
       {/* 右侧分页配置内容区 */}
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
         <ModelProviderSettingsPageSection active={activePage === 'models'} />
-        <AgentSettingsPageSection active={activePage === 'agent'} />
+        <PersonalizationSettingsPageSection active={activePage === 'personalization'} />
+        <SkillMcpSettingsPageSection active={activePage === 'agent'} />
         <div
           ref={scrollContainerRef}
           className={`min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3 ${
-            activePage === 'agent' || activePage === 'models' ? 'hidden' : ''
+            activePage === 'agent' || activePage === 'models' || activePage === 'personalization' ? 'hidden' : ''
           }`}
         >
         <div className="max-w-6xl pb-10">
@@ -1018,11 +1072,43 @@ export default function SettingsPage(): JSX.Element {
             >
               {/* 界面与模式 */}
               <section>
-                <SectionHeader icon="web_asset" title="界面与模式" />
-                <div className="space-y-4">
-                  <ProductModeOrderCard />
-                  <ModelOrderCard />
-                </div>
+                <ProductModeOrderCard
+                  onReset={(reset) => (
+                    <SectionHeader
+                      icon="apps"
+                      title="主页模式入口"
+                      description="拖拽排序 · 至少保留 2 个"
+                      action={<SectionResetButton onClick={reset} />}
+                    />
+                  )}
+                />
+              </section>
+              <section>
+                <ModelOrderCard
+                  onHeaderAction={({ reset, visibleCount, totalCount }) => (
+                    <SectionHeader
+                      icon="format_list_bulleted"
+                      title="网页 AI 下拉列表"
+                      description="拖拽排序 · 显隐联动选择器"
+                      action={(
+                        <>
+                          <div className="hidden items-center gap-3 sm:flex">
+                            <SectionMeta>
+                              <AppIcon name="biotech" size={14} className="text-gray-400" />
+                              <span>深度研究</span>
+                            </SectionMeta>
+                            <SectionMeta>
+                              <AppIcon name="image" size={14} className="text-gray-400" />
+                              <span>AI 生图</span>
+                            </SectionMeta>
+                          </div>
+                          <SectionCount count={visibleCount} total={totalCount} />
+                          <SectionResetButton onClick={reset} />
+                        </>
+                      )}
+                    />
+                  )}
+                />
               </section>
             </div>
 
@@ -1030,6 +1116,83 @@ export default function SettingsPage(): JSX.Element {
               className={`space-y-8 ${activePage === 'efficiency' ? '' : 'hidden'}`}
               aria-hidden={activePage !== 'efficiency'}
             >
+              {/* 划词工具条 */}
+              <section>
+                <SectionHeader icon="text_select_start" title="划词工具条" />
+                <div className="space-y-3 rounded-xl glass-panel p-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="text-body font-medium text-text-primary">启用划词悬浮工具条</div>
+                      <div className="mt-0.5 text-caption text-text-secondary">
+                        选中文本自动弹出快捷操作栏
+                      </div>
+                      {window.api.platform === 'darwin' && (
+                        <button
+                          type="button"
+                          className="mt-2 text-label text-primary hover:underline"
+                          onClick={async () => {
+                            const res = await window.api.selectionPermissionRequest()
+                            if (res.success && res.data) setSelectionPermission(res.data)
+                          }}
+                        >
+                          macOS 辅助功能权限：{selectionPermission}（点击请求；首次读取时可能还会请求“自动化”权限）
+                        </button>
+                      )}
+                    </div>
+                    <label className="relative inline-flex shrink-0 cursor-pointer items-center">
+                      <input
+                        type="checkbox"
+                        aria-label="启用划词悬浮工具条"
+                        checked={selectionToolbarEnabled}
+                        onChange={(e) => {
+                          void handleSelectionToolbarChange(e.target.checked)
+                        }}
+                        className="peer sr-only"
+                      />
+                      <div className="h-5 w-9 rounded-full bg-gray-200 transition-all after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus:outline-none dark:bg-gray-700" />
+                    </label>
+                  </div>
+                  {selectionError && (
+                    <InlineFeedback
+                      tone="error"
+                      message={selectionError}
+                      onDismiss={() => setSelectionError(null)}
+                    />
+                  )}
+                </div>
+              </section>
+
+              {/* 全局快捷键 */}
+              <section>
+                <SectionHeader
+                  icon="keyboard"
+                  title="全局快捷键"
+                  description="点击录制框按下组合键，Esc 取消"
+                />
+                <div className="space-y-3 rounded-xl glass-panel p-4">
+                  {SHORTCUT_ITEMS.map(({ key, label, placeholder }) => (
+                    <div key={key} className="flex items-center justify-between gap-4 py-0.5">
+                      <label className="text-body text-text-primary">{label}</label>
+                      <ShortcutRecorder
+                        value={shortcuts[key] || ''}
+                        onChange={(val) => {
+                          void handleShortcutChange(key, val)
+                        }}
+                        placeholder={placeholder}
+                        defaultShortcut={key === 'summon' ? 'CommandOrControl+Shift+Space' : ''}
+                      />
+                    </div>
+                  ))}
+                  {shortcutNotice && (
+                    <InlineFeedback
+                      tone="error"
+                      message={shortcutNotice}
+                      onDismiss={() => setShortcutNotice(null)}
+                    />
+                  )}
+                </div>
+              </section>
+
               {/* 任务与总结 */}
               <section>
                 <SectionHeader icon="account_tree" title="任务与总结" />
@@ -1180,83 +1343,6 @@ export default function SettingsPage(): JSX.Element {
                       )
                     })}
                   </div>
-                </div>
-              </section>
-
-              {/* 划词工具条 */}
-              <section>
-                <SectionHeader icon="text_select_start" title="划词工具条" />
-                <div className="space-y-3 rounded-xl glass-panel p-4">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <div className="text-body font-medium text-text-primary">启用划词悬浮工具条</div>
-                      <div className="mt-0.5 text-caption text-text-secondary">
-                        选中文本自动弹出快捷操作栏
-                      </div>
-                      {window.api.platform === 'darwin' && (
-                        <button
-                          type="button"
-                          className="mt-2 text-label text-primary hover:underline"
-                          onClick={async () => {
-                            const res = await window.api.selectionPermissionRequest()
-                            if (res.success && res.data) setSelectionPermission(res.data)
-                          }}
-                        >
-                          macOS 辅助功能权限：{selectionPermission}（点击请求；首次读取时可能还会请求“自动化”权限）
-                        </button>
-                      )}
-                    </div>
-                    <label className="relative inline-flex shrink-0 cursor-pointer items-center">
-                      <input
-                        type="checkbox"
-                        aria-label="启用划词悬浮工具条"
-                        checked={selectionToolbarEnabled}
-                        onChange={(e) => {
-                          void handleSelectionToolbarChange(e.target.checked)
-                        }}
-                        className="peer sr-only"
-                      />
-                      <div className="h-5 w-9 rounded-full bg-gray-200 transition-all after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus:outline-none dark:bg-gray-700" />
-                    </label>
-                  </div>
-                  {selectionError && (
-                    <InlineFeedback
-                      tone="error"
-                      message={selectionError}
-                      onDismiss={() => setSelectionError(null)}
-                    />
-                  )}
-                </div>
-              </section>
-
-              {/* 全局快捷键 */}
-              <section>
-                <SectionHeader
-                  icon="keyboard"
-                  title="全局快捷键"
-                  description="点击录制框按下组合键，Esc 取消"
-                />
-                <div className="space-y-3 rounded-xl glass-panel p-4">
-                  {SHORTCUT_ITEMS.map(({ key, label, placeholder }) => (
-                    <div key={key} className="flex items-center justify-between gap-4 py-0.5">
-                      <label className="text-body text-text-primary">{label}</label>
-                      <ShortcutRecorder
-                        value={shortcuts[key] || ''}
-                        onChange={(val) => {
-                          void handleShortcutChange(key, val)
-                        }}
-                        placeholder={placeholder}
-                        defaultShortcut={key === 'summon' ? 'CommandOrControl+Shift+Space' : ''}
-                      />
-                    </div>
-                  ))}
-                  {shortcutNotice && (
-                    <InlineFeedback
-                      tone="error"
-                      message={shortcutNotice}
-                      onDismiss={() => setShortcutNotice(null)}
-                    />
-                  )}
                 </div>
               </section>
             </div>

@@ -1,19 +1,10 @@
 /**
- * 五个 Worker 协议工具的定义工厂。
+ * Worker 协议工具定义工厂：父侧 subagent/worker_result/worker_steer，
+ * 子侧 notify_parent/ask_parent。execute 只转发给 SubagentService，本文件
+ * 仅包含 schema、文案与结果格式化。
  *
- * 父侧（注入父会话 customTools）：
- * - subagent：派发/续跑 Worker（前台 await 收集 / 后台立即返回 worker_id）
- * - worker_result：查询后台 Worker 状态与完整结果
- * - worker_steer：向运行中的 Worker 注入转向消息
- *
- * 子侧（注入 Worker 子会话）：
- * - notify_parent：单向通报（不等回复，继续工作）
- * - ask_parent：提问挂起（记录问题，引导结束 turn）
- *
- * 工具的 execute 回调全部经注入的委托接口转发给 SubagentService——
- * 本文件只有参数 schema、文案与结果格式化，没有业务逻辑。
- * 权限登记要求（隐形契约）：五个工具必须在 permissionPolicy 的
- * BUILTIN_TOOL_EFFECTS 登记，否则 auto 模式次次弹审批卡——worker B 集成义务。
+ * 新增 Worker 工具时必须同步登记 permissionPolicy 的 BUILTIN_TOOL_EFFECTS，
+ * 否则 auto 模式会逐次弹出审批。
  */
 
 import type {
@@ -50,14 +41,9 @@ function textResult(text: string, details?: unknown, isError?: boolean): ToolRes
   }
 }
 
-// ---------------------------------------------------------------------------
 // 委托接口
-// ---------------------------------------------------------------------------
 
-/**
- * 父侧工具的服务委托。集成层（worker B）在装配父会话 customTools 时，
- * 用该父会话的 sessionId 绑定出一个实例。
- */
+/** 父侧工具的服务委托；集成层按父会话 sessionId 绑定实例。 */
 export interface ParentWorkerToolDelegate {
   /** 派发/续跑登记（sync）；错误文本在 outcome.error。 */
   spawn: (params: Omit<SpawnWorkerParams, 'parentSessionId'>) => SpawnOutcome
@@ -75,9 +61,7 @@ export interface ChildWorkerToolCallbacks {
   announceUpdate: (message: string) => void
 }
 
-// ---------------------------------------------------------------------------
 // 参数类型
-// ---------------------------------------------------------------------------
 
 interface SubagentParams {
   worker_type?: string
@@ -89,9 +73,7 @@ interface SubagentParams {
   resume?: string
 }
 
-// ---------------------------------------------------------------------------
 // 父侧工具工厂
-// ---------------------------------------------------------------------------
 
 /** 构造注入父会话的三个 Worker 工具（subagent / worker_result / worker_steer）。 */
 export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate): Promise<ToolDefinitionLike[]> {
@@ -314,9 +296,7 @@ function formatDuration(ms: number): string {
   return `${minutes}m${Math.round(seconds - minutes * 60)}s`
 }
 
-// ---------------------------------------------------------------------------
 // 子侧工具工厂
-// ---------------------------------------------------------------------------
 
 const NOTIFY_RESULT_TEXT =
   '通报已发送给派发方。继续完成你的工作；如果派发方需要纠正方向，它会通过转向消息告诉你。'

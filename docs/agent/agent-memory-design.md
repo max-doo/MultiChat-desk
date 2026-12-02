@@ -195,13 +195,13 @@ AGENTS.md 的根本风险是"知识落后于代码"：重构后旧约束残留�
 - 不做 heartbeat / 后台蒸馏 Agent。事后蒸馏在信息最贫瘠的时刻做最重要的判断，且每会话叠加固定 token 税；纠正发生的当下由前台 Agent 即时写入，质量和成本都更优。若日后出现"同一纠正反复跨会话重现"的真实漏记证据，再考虑会话结束时单次蒸馏的简化版。
 - 不做向量检索 / embedding / qmd 索引。几十到几百条记忆的规模下，`grep` + 索引路由完全够用；原生模块依赖在 Electron 里是明确的构建负担。
 - 不引入后台进程。系统全生命周期只有前台 Agent 的工具调用产生读写。
-- 子 Agent 会话（SubagentService）v1 不装配记忆：不注入动态记忆内容、不注册 `write_memory`。但注意：子会话经同一 resource loader 仍会加载 AGENTS.md（含索引区，原生链无法按会话类型剥离）——子 Agent 因而天然能看到索引并自行 read 详情页，这不算缺口而是免费红利；缺的是它不能写记忆，此为明确的范围决策，后续按需开放。
+- 子 Agent 会话不注册 `write_memory`，记忆对子 Agent 是只读的（原 v1 决策"不装配记忆"已在 7.3 修订为只读共享语义，原因见该节）。
 
 ## 五、实现接入点（概要）
 
-以 pi 扩展形式落地，接入 `AgentSessionService.buildCompressionExtensions` 的 `extensionFactories` 链路（`SubagentService` 不接入）：
+以 pi 扩展形式落地，接入 `AgentSessionService.buildCompressionExtensions` 的 `extensionFactories` 链路（该链路主会话与 Worker 子会话共享，子会话的差异化处理见 7.3）：
 
-- 索引区剥离：`AgentResourceLoader` 利用 `agentsFilesOverride` 在原生注入前剥掉 `<!-- multideck:memory-index -->` 标记区（仅 Agent 会话的 loader；子会话保持原样也无所谓）。
+- 索引区剥离：`AgentResourceLoader` 利用 `agentsFilesOverride` 在原生注入前剥掉 `<!-- multideck:memory-index -->` 标记区（主会话与 Worker 子会话均开启，见 7.3）。
 - 静态指令：加入 `AgentResourceLoader` 的 `appendSystemPrompt` 数组，创建期拼入、天然冻结。
 - 动态注入：`before_agent_start` 返回隐藏 custom message（`customType: 'multideck:memory_snapshot'`，`display: false`），按 2.2 的哈希刷新 + compact 重置机制实现；渲染层按既有 hidden custom type 惯例不展示。
 - `write_memory` 工具：按 3.2 协议实现；在 `permissionPolicy`/`PermissionEngine` 登记专用 effect 与合法写路径，`target: 'rules'` 始终要求用户批准。
@@ -249,3 +249,12 @@ AGENTS.md 的根本风险是"知识落后于代码"：重构后旧约束残留�
 - **P1 索引区定位正则跨行吞字节**：`findIndexRegionRaw` 初版用 `\s*`（含 `\r\n`）匹配标记行，会吞掉标记前后的空行并把 `\r` 孤悬在区外，CRLF 文件经一次写入即出现标记粘连与混合换行。修复：弃用正则，改为字面定位 + 行边界手工展开，`region.end` 定义为 end 标记行内容末尾（行尾换行字节归外部保留）。smoke4 新增 C2b/C2c 字节级断言精确复刻验收实证场景。
 - **P3 rules 正文裸 `## ` 标题**：会被小节解析器当作新小节边界，upsert/remove 后残留孤儿。修复：写入期护栏——围栏外裸二级标题拒绝写入并引导改用 `###` 或代码围栏。
 - **验收项 6 的已知行为记录**：`newSession` 的 cwd 缺省 fallback 到 `process.cwd()`（dev 下即仓库根），`cwdIsValidWorkspace` 只检查目录存在——无工作区保护分支在 dev 实例结构性不可达，project 写入会落进仓库根的 `.multideck/`。v1 接受该行为并记录于此；后续如需收紧，语义选项是"cwd 等于 process.cwd 回退值时拒绝 project 写入"。
+
+### 7.3 子代理记忆语义修订（2026-12-01 第四轮，业界实践对照后）
+
+对照业界实践（Claude Code 子代理冻结快照、Letta 多代理共享记忆块）审查后发现：原 v1 决策"子会话不装配记忆"与实现事实不符且语义不自洽——子会话经共享 `buildCompressionExtensions` 实际收到 `<memory_snapshot>` 动态注入，却没有解释该内容的纪律指令，构成"有内容、无说明"的中间态；同时索引区在原生链冻结一份、隐藏消息又新鲜注入一份，双倍占上下文。本轮将子代理语义定稿为**只读共享**，而非设计稿原述的零装配：
+
+- **保留快照注入**：Worker 子会话继续经共享扩展链路接收 `<memory_snapshot>`——子代理读取项目经验本身有价值，且剥离成本高于补齐说明。
+- **专用只读指引**：子会话拼入 `workerMemoryGuidancePrompt()`（`memoryPrompt.ts`），刻意不复用主版本 `memorySystemPrompt()`——主版本声明了 write_memory / rules 审批等写入路径，原样注入等于向 worker 宣称一套它不具备的能力。worker 版本只解释快照语义、详情页按需 read/grep、记忆写入归属父代理，并建立产出回流约定：worker 发现的持久价值事实写进交付报告，由父代理裁决是否落记忆。
+- **剥离索引区**：子会话 loader 同样开启 `stripMemoryIndex`，消除"冻结副本 + 新鲜快照"双份索引的重复注入。
+- **不注册 write_memory 不变**：记忆写入仍收敛于主会话单一入口，多 writer 竞态问题在结构上不存在。

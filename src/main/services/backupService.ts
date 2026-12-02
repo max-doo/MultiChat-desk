@@ -9,7 +9,7 @@
  * - sha256 全部走流式分片 + setImmediate 让出事件循环，禁止主进程串行同步哈希；
  * - 写入一律临时文件 + rename 原子替换。
  *
- * 与方案文档字面差异（以当前代码事实为准）：
+ * 当前实现约定：
  * - 批注旁路在 vault 的 `.multideck/annotations/`（非 .multichat）；
  * - Agent 任务产物在 `userData/.multideck/{image,task-results}`，归档键统一用现行路径，
  *   导出时兼容扫描遗留 `.multichat/` 两份位置（避免 rebrand 迁移间隙丢数据）；
@@ -296,9 +296,7 @@ export class BackupService {
     return peekDefaultWorkspacePath(this.store)
   }
 
-  // ------------------------------------------------------------------
   // 导出
-  // ------------------------------------------------------------------
 
   async exportBackup(targetFile: string): Promise<BackupExportResult> {
     const zip = new JSZip()
@@ -429,9 +427,7 @@ export class BackupService {
     return { filePath: targetFile, entryCount: Object.keys(manifestFiles).length, totalBytes }
   }
 
-  // ------------------------------------------------------------------
   // 归档读取
-  // ------------------------------------------------------------------
 
   private async loadArchive(filePath: string): Promise<ArchiveData> {
     const buffer = await readFile(filePath)
@@ -465,9 +461,7 @@ export class BackupService {
     return Buffer.from(await entry.async('uint8array'))
   }
 
-  // ------------------------------------------------------------------
   // 差异预览
-  // ------------------------------------------------------------------
 
   async previewBackup(filePath: string): Promise<BackupPreview> {
     const { zip, manifest } = await this.loadArchive(filePath)
@@ -615,9 +609,7 @@ export class BackupService {
     }
   }
 
-  // ------------------------------------------------------------------
   // 恢复
-  // ------------------------------------------------------------------
 
   async restoreBackup(filePath: string, options: BackupRestoreOptions): Promise<BackupRestoreResult> {
     const { zip, manifest } = await this.loadArchive(filePath)

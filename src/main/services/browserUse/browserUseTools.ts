@@ -4,8 +4,7 @@
  * 模式与 webFetchTool.ts 一致：importEsm 逃逸 bundler 静态解析，
  * typebox 参数 schema，中文 description + promptSnippet/promptGuidelines。
  *
- * 目标解析顺序（契约第四节）：显式 wcId → 上次目标 → 唯一面板 →
- * 多面板报错引导 browser_tabs → 无面板自动创建。
+ * 目标解析统一委托 BrowserUseService.resolveTarget，工具层只做参数/返回适配。
  * 命名与返回风格对齐 playwright-mcp（该风格已被大量训练语料覆盖）。
  *
  * 提示注入防护：snapshot 文本进入上下文时包裹边界标记，

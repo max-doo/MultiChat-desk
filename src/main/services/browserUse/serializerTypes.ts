@@ -2,10 +2,10 @@
  * Browser-use 感知内核的输出契约。
  * 序列化注入脚本（domSerializer.ts）在页面内执行，返回 DomSnapshot；
  * 结构与契约见 docs/agent/browser-use-impl-contract.md 与
- * docs/agent/browser-use-design.md 第 4.3 节。
+ * docs/agent/browser-use-design.md。
  */
 
-/** 交互性判定来源，与 spike 提取器的 interactiveness() 分类一一对应。 */
+/** 交互性判定来源，与提取器的 interactiveness() 分类一一对应。 */
 export type SerializerInteractiveKind =
   | 'tag'
   | 'role'
@@ -15,7 +15,7 @@ export type SerializerInteractiveKind =
 
 /**
  * 元素从顶层文档到其所在位置的嵌套链：每一跳是一个同源 iframe 或一个 shadow host。
- * W2 重定位解析方式（与 buildXpath 生成规则互逆）：
+ * 重定位解析方式（与 buildXpath 生成规则互逆）：
  * - 顶层文档中按 hops[0].xpath 求值，命中 iframe 元素或 shadow host 元素；
  * - iframe 跳：进入其 contentDocument 继续求值下一跳；
  * - shadow 跳：进入 host 的 shadowRoot 继续求值下一跳；
@@ -77,7 +77,7 @@ export interface SerializerStats {
 
 /**
  * 序列化快照。snapshotId 为预留字段：序列化器本身纯函数、无状态，
- * 代际编号由 BrowserUseService（W2）在每次快照/动作重索引时分配后填入。
+ * 代际编号由 BrowserUseService 在每次快照/动作重索引时分配后填入。
  */
 export interface DomSnapshot {
   url: string
@@ -90,7 +90,7 @@ export interface DomSnapshot {
   totalPages: number
   viewport: { width: number; height: number; scrollY: number; docHeight: number }
   stats: SerializerStats
-  /** 供 LLM 消费的缩进文本树，格式与 spike 基线兼容：[N]<tag ...> 标记可交互元素。 */
+  /** 供 LLM 消费的缩进文本树，格式与既有基线兼容：[N]<tag ...> 标记可交互元素。 */
   llmText: string
   /** 序号 → 元素元数据，供动作层定位；数组下标即 index。 */
   elements: SerializedElement[]

@@ -660,10 +660,9 @@ export function createWindow(): void {
         }
     })
 
-    // 主窗口 hide/show 事件广播给渲染层（片段 B'，决策 R4）：
-    // 渲染层在窗口隐藏后对显示中的模型启动 15min 休眠倒计时，重新显示时立即唤醒。
-    // 监听 BrowserWindow 的 hide/show 事件可覆盖所有路径（close 按钮→hide、tray:hide-main、
-    // tray:show-main、托盘切换、ready-to-show），无需在每个 IPC handler 内分别广播。
+    // 主窗口 hide/show 事件广播给渲染层：隐藏后对显示中的模型启动 15min
+    // 休眠倒计时，重新显示时立即唤醒。监听 BrowserWindow 事件可覆盖 close、
+    // 托盘、ready-to-show 等全部路径，无需在每个 IPC handler 内广播。
     mainWindow.on('hide', () => {
         mainWindow?.webContents.send('window-visibility', false)
     })
@@ -1566,8 +1565,8 @@ export async function handleWebviewContextMenuAction(
         pendingContextMenus.delete(wcId)
         return { success: false, error: '目标窗口已销毁' }
     }
-    // 自由工作台伴读路由（Phase 2a 透传底座）：渲染层可随菜单动作传入目标 paneId，
-    // 主进程只做形态校验并随事件透传给宿主渲染层；缺省（未传/非法）保持旧单槽路由。
+    // 自由工作台伴读路由：菜单动作可传目标 paneId，主进程只做形态校验并
+    // 透传；缺省或非法值保持旧单槽路由。
     const targetPaneId =
         data && typeof data === 'object' && typeof (data as { targetPaneId?: unknown }).targetPaneId === 'string'
             ? ((data as { targetPaneId: string }).targetPaneId.trim() || undefined)

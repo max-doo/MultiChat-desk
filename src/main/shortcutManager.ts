@@ -94,16 +94,9 @@ export function registerAllShortcuts(): void {
 
 /**
  * 异步获取当前活动窗口选中的文本（仅限 Windows）。
+ * 备份/清空剪贴板后发送 Ctrl+C，等待写入再读取；无新内容则还原原剪贴板。
  *
- * 执行策略：
- * 1. 备份当前剪贴板
- * 2. 清空剪贴板，以便精确侦测是否有新内容写入
- * 3. 运行轻量级 VBScript 发送 Ctrl+C 按键
- * 4. 等待 150ms 允许外部应用向剪贴板写入内容
- * 5. 读取剪贴板：有新内容则直接返回；否则还原剪贴板并兜底
- *
- * @param keepClipboard 若为 true（默认），获取成功后保持新内容在剪贴板；
- *                      若为 false，获取成功后还原原本的剪贴板内容。
+ * @param keepClipboard 获取成功后是否保留新内容；false 时还原原剪贴板。
  */
 export async function getSelectedTextAsync(keepClipboard = true): Promise<string> {
   if (process.platform !== 'win32') {

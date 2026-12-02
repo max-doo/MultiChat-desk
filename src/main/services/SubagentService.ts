@@ -1,18 +1,9 @@
 /**
  * SubagentService —— 子 Agent（Worker）内核。
  *
- * 职责（docs/agent/agent-subagent-dev-plan.md 第 3/4/5 章）：
- * WorkerRecord 注册表（按父会话分组隔离）、前台/后台派发、并发限制、
- * turn 循环驱动、steer/resume/abort、retention 清理、provider 错误检测与
- * lifetime 用量累计、通知闸门。
- *
- * 边界（worker B 集成契约）：本服务不认识 createAgentSession/PermissionEngine/
- * wireSession——子会话装配经注入的 ChildSessionAssembler 委托集成层；父会话状态
- * 经注入的 ParentHandle 查询。接口注释标注了集成层的实现义务。
- *
- * 对照翻译对象：scratch/subagent-research/gotgenes/src/lifecycle/{subagent,
- * subagent-run,subagent-manager,concurrency-limiter}.ts。裁剪掉 workspace provider/
- * pi host/widget 集成（MultiDeck 首版无工作区隔离），保留测试烧出来的隐契约。
+ * 负责 Worker 注册表、派发与并发、turn 循环、steer/resume/abort、retention、
+ * provider 错误检测与通知闸门。子会话装配及 PermissionEngine 接线由集成层注入；
+ * 本服务只持有 Worker 生命周期与协议状态。
  */
 
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
@@ -43,32 +34,22 @@ import {
 } from './subagentNotification'
 import { PARENT_SIDE_TOOL_NAMES, resolveWorkerType, toolAllowlist, type WorkerTypeDef } from './subagentTypes'
 
-// ---------------------------------------------------------------------------
-// 集成层注入接口（worker B 在 AgentSessionService 侧实现）
-// ---------------------------------------------------------------------------
+// 集成层注入接口
 
 /** 父会话句柄：通知汇点 + 压缩状态查询 + cwd 继承源。 */
 export interface ParentHandle extends ParentNotificationSink {
   readonly sessionId: string
-  /** 父会话工作目录——Worker cwd 继承源（首版同 cwd，不做 workspace 隔离）。 */
+  /** 父会话工作目录——Worker cwd 继承源（当前同 cwd，不做 workspace 隔离）。 */
   readonly cwd: string
 }
 
 /**
- * 子会话装配参数。集成层义务（worker B，见方案文档第 5 章）：
- * - 进程内 createAgentSession，复用父会话 modelRuntime（凭证/鉴权继承）与
- *   settingsManager；会话文件落同一 sessionsDir；PermissionEngine 审批、写锁、
- *   文件变更捕获、事件转发按 wireSession 同款逻辑接线，事件负载携带
- *   workerId/parentSessionId/workerMeta 归因字段。
- * - excludeTools 加入防递归 denylist；allowlist 语义见 subagentTypes.ts 头注释
- *   （严格 allowlist 下 customTools 同样被过滤，notify_parent/ask_parent
- *   已在 allowlist 内）。
- * - Worker 会话不得进入 evictIdleSessions 空闲淘汰池（常态 idle 等 resume，
- *   入池即成首选淘汰对象，retention 承诺形同虚设）。
- * - sessionManager.appendCustomEntry 写入 worker_origin 身份条目（data 含
- *   workerId/parentSessionId/workerType/description）——不写 pi
- *   header.parentSession（那是 fork 血统）。
- * - permissionMode 继承派发时父会话模式（快照，不随后续切换变化）。
+ * 子会话装配参数。集成层负责 createAgentSession、父会话运行时复用、审批/写锁/
+ * 文件捕获接线，以及 workerId/parentSessionId/workerMeta 事件归因。
+ *
+ * 关键边界：严格 allowlist 下 customTools 也会被 tools 过滤，协议工具必须显式
+ * 列入；Worker 会话不得进入空闲淘汰池；身份写 worker_origin 自定义条目，不写
+ * pi header.parentSession；permissionMode 采用派发时快照。
  */
 export interface ChildAssemblyParams {
   workerId: string
@@ -83,7 +64,7 @@ export interface ChildAssemblyParams {
   tools: readonly string[] | null
   /** 防递归 denylist。 */
   excludeTools: readonly string[]
-  /** 角色层提示词文本——集成层按方案 4.2 四层装配包进系统提示词。 */
+  /** 角色层提示词文本；集成层负责包装进系统提示词。 */
   roleInstructions: string
   /** 子会话协议工具定义（notify_parent/ask_parent，subagentTools 工厂构造）。 */
   childToolDefinitions: unknown[]
@@ -100,7 +81,7 @@ export interface ChildSessionHandle {
   outputFile?: string
 }
 
-/** 子会话装配工厂——由集成层实现（worker B）。 */
+/** 子会话装配工厂，由集成层实现。 */
 export type ChildSessionAssembler = (params: ChildAssemblyParams) => Promise<ChildSessionHandle>
 
 export interface SubagentServiceDeps {
@@ -111,7 +92,7 @@ export interface SubagentServiceDeps {
   /**
    * 读取该 Worker 名下累计变更文件数（distinct 路径，含已完成的全部 turn）。
    * 集成层义务：turnFileChanges 是 per-turn 快照会被清空，必须在 finalize 时
-   * 累计 distinct 文件路径——finishRun/通知/卡片摘要共用此口径（方案 5.2）。
+   * 累计 distinct 文件路径——finishRun、通知和卡片摘要共用此口径。
    */
   getWorkerFilesChanged?: (workerId: string) => number | undefined
   /**
@@ -140,9 +121,7 @@ export interface SubagentServiceDeps {
   sweepIntervalMs?: number
 }
 
-// ---------------------------------------------------------------------------
-// 常量（方案文档 4.5/4.7 节）
-// ---------------------------------------------------------------------------
+// 常量
 
 const DEFAULT_MAX_BACKGROUND_CONCURRENT = 4
 const DEFAULT_MAX_BACKGROUND_PER_PARENT = 3
@@ -158,9 +137,7 @@ const DEFAULT_SWEEP_INTERVAL_MS = 5 * 60_000
 /** description 硬截断长度（命名契约：中文短标题，模型引导 2-8 字，兜底 12 字）。 */
 export const WORKER_DESCRIPTION_MAX_CHARS = 12
 
-// ---------------------------------------------------------------------------
 // 内部对象
-// ---------------------------------------------------------------------------
 
 interface WorkerRunUpdate {
   message: string
@@ -170,8 +147,7 @@ interface WorkerRunUpdate {
 
 /**
  * 一个 run（初始派发或一次 resume）：结局与句柄。
- * 语义对照 gotgenes subagent-run.ts；裁剪掉 workspaceNotice/CarrierClaim 多载体
- * 机制（MultiDeck 前台只有一个调用方载体，布尔 claimed 足够）。
+ * 前台只有一个调用方载体，布尔 claimed 足够，无需多载体通知机制。
  */
 export class WorkerRun implements NotificationRunView {
   private readonly controller = new AbortController()
@@ -409,9 +385,7 @@ class ConcurrencyGate {
   }
 }
 
-// ---------------------------------------------------------------------------
 // 派发参数与结果
-// ---------------------------------------------------------------------------
 
 export interface SpawnWorkerParams {
   parentSessionId: string
@@ -461,9 +435,7 @@ export interface ForegroundOutcome {
   outputFile?: string
 }
 
-// ---------------------------------------------------------------------------
 // SubagentService
-// ---------------------------------------------------------------------------
 
 export class SubagentService {
   private readonly workers = new Map<string, WorkerEntry>()
@@ -495,9 +467,7 @@ export class SubagentService {
     this.sweepTimer.unref?.()
   }
 
-  // ------------------------------------------------------------------
   // 查询
-  // ------------------------------------------------------------------
 
   getWorker(workerId: string): WorkerEntry | undefined {
     return this.workers.get(workerId)
@@ -537,9 +507,7 @@ export class SubagentService {
     }
   }
 
-  // ------------------------------------------------------------------
   // 派发（父侧 subagent 工具的服务后端）
-  // ------------------------------------------------------------------
 
   /**
    * 解析并登记一次派发（前台/后台）或续跑（resume），立即返回登记结果。
@@ -744,9 +712,8 @@ export class SubagentService {
 
   /**
    * run 终局：文件计数快照沉淀（异步）→ 事件 → 后台完成通知入闸门。
-   * 异步化的原因：集成层 filesChangedPaths 在 pendingFileChangePersist 异步链
-   * 里落账，同步快照必然跑在 finalize 之前（E2E 实证：跑得快、单窗口期内终结的
-   * worker 计数缺位）。通知必须在快照之后发送才有时序意义。
+   * 文件计数在 pendingFileChangePersist 异步链里落账，同步快照会漏掉
+   * 快速结束 worker 的末轮变更；通知必须在快照之后发送。
    */
   private async finishRun(entry: WorkerEntry, run: WorkerRun): Promise<void> {
     // 快照只对有会话的 run 有意义：装配失败/开始前中止的路径无账可等。
@@ -779,9 +746,7 @@ export class SubagentService {
     this.gates.delete(parentSessionId)
   }
 
-  // ------------------------------------------------------------------
   // 前台收集 / 结果查询 / steer / abort / resume
-  // ------------------------------------------------------------------
 
   /**
    * 前台派发的收集：等待 run 终结并返回结局。
@@ -884,9 +849,7 @@ export class SubagentService {
     run.abortLever()
     run.markStopped()
     void entry.session?.session.abort().catch(() => undefined)
-    // 悬挂审批按 workerId 归因维度清理：审批挂的是 worker 自己的 pi 会话，
-    // 按父会话取消匹配不到——不清会残留僵尸审批卡，事后"允许"在僵尸会话
-    // 上执行写操作。
+    // 审批挂在 worker 自己的 pi 会话上，必须按 workerId 清理，否则残留僵尸审批。
     this.deps.cancelWorkerApprovals?.(entry.id)
     this.emit(entry, 'status')
     return { ok: true, text: `Worker ${workerId} 已停止。` }
@@ -964,9 +927,7 @@ export class SubagentService {
     return { workerId: entry.id, notes, status: run.status }
   }
 
-  // ------------------------------------------------------------------
   // 子侧工具回调（notify_parent / ask_parent 的服务后端）
-  // ------------------------------------------------------------------
 
   /** notify_parent：记入 run 台账与卡片时间线 + 经闸门注入父会话。 */
   announceUpdate(workerId: string, message: string): void {
@@ -988,9 +949,7 @@ export class SubagentService {
     this.emit(entry, 'status')
   }
 
-  // ------------------------------------------------------------------
   // 父会话生命周期喂养（集成层义务：从 wireSession 事件流转发）
-  // ------------------------------------------------------------------
 
   /** 父 run 开始：通知暂存 + 重置单 run 派生计数。 */
   onParentAgentStart(parentSessionId: string): void {
@@ -1013,7 +972,7 @@ export class SubagentService {
 
   /**
    * 父会话销毁/删除：名下运行中 Worker 全部 abort，通知闸门 dispose，
-   * 注册表清空；Worker 会话文件按级联规则由集成层处理（方案 5.4）。
+   * 注册表清空；Worker 会话文件按级联规则由集成层处理。
    * "切换查看"不等于销毁——多实例并存下绝不经此路径。
    */
   async onParentDestroyed(parentSessionId: string): Promise<void> {
@@ -1038,12 +997,10 @@ export class SubagentService {
     await Promise.allSettled(teardowns)
   }
 
-  // ------------------------------------------------------------------
   // retention 清理
-  // ------------------------------------------------------------------
 
   /**
-   * 释放窗口（方案 4.7）：
+   * 释放窗口：
    * - 已收集且无未答问题：max(completedAt, consumedAt) + 10 分钟——迟到阅读仍拿满窗口；
    * - 未收集：completedAt + 12 小时（安全上限）；
    * - 未答问题不适用短窗口——答案是靠 resume 同一个会话送达的。
@@ -1071,8 +1028,9 @@ export class SubagentService {
 
   /**
    * 释放重会话：捕获 transcript 指针 → 清订阅 → dispose → 标记释放。
-   * pi 的 AgentSession.dispose() 不发 session_shutdown（仅 reload 路径发），
-   * MultiDeck 扩展无 shutdown 监听者，直接 dispose 即可。释放是终态：
+   * pi 的 AgentSession.dispose() 不发 session_shutdown（仅 reload 路径发）。
+   * MCP transport 不走 shutdown 事件，而由本处状态广播触发
+   * AgentSessionService 的 worker 条目清理并统一关闭。释放是终态：
    * 之后 resume 一律拒绝（session-released），磁盘文件不重新水合。
    */
   private async releaseWorkerSession(worker: WorkerEntry): Promise<void> {
@@ -1091,9 +1049,7 @@ export class SubagentService {
     this.emit(worker, 'status')
   }
 
-  // ------------------------------------------------------------------
-  // 计量订阅（对照 record-observer.ts + usage.ts 口径）
-  // ------------------------------------------------------------------
+  // 计量订阅
 
   /**
    * 订阅子会话事件累计 lifetime 指标：
@@ -1150,9 +1106,7 @@ export class SubagentService {
     })
   }
 
-  // ------------------------------------------------------------------
   // 内部工具
-  // ------------------------------------------------------------------
 
   /** 子会话协议工具定义：经 subagentTools 工厂构造（运行时 importEsm 装配）。 */
   private async buildChildProtocolTools(entry: WorkerEntry): Promise<unknown[]> {
@@ -1225,7 +1179,7 @@ function resumeRefusalText(refusal: string, workerId: string): string {
 }
 
 /**
- * description 规范化（命名契约，方案 4.3）：模型被引导给 2-8 个汉字短标题，
+ * description 规范化：模型被引导给 2-8 个汉字短标题，
  * 服务侧 12 字硬截断兜底；缺省取任务书（空白折叠后）前 12 字。
  * 按 Unicode 码点切，避免 emoji/增补平面字符被截半。
  */

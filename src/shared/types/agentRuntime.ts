@@ -7,6 +7,18 @@ export type AgentThinkingLevel =
   | 'xhigh'
   | 'max'
 
+export interface AgentGlobalMemoryEntry {
+  key: string
+  date: string
+  content: string
+}
+
+export interface AgentGlobalMemoryFile {
+  path: string
+  preamble: string
+  entries: AgentGlobalMemoryEntry[]
+}
+
 export type AgentAuthType = 'api_key' | 'oauth'
 
 /** 审批人话叙事的类别键，与 permissionPolicy 的 ApprovalReasonCode 一一对应。 */
@@ -41,6 +53,8 @@ export type ApprovalNarrationCategory =
   | 'browser-write-sensitive'
   | 'browser-consequential'
   | 'browser-navigate'
+  | 'mcp-write-untrusted'
+  | 'mcp-destructive'
 
 /** 白领可读的审批叙事（主进程规则生成，经 IPC 传到渲染层）。 */
 export interface AgentApprovalNarration {

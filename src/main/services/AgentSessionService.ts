@@ -7,6 +7,8 @@ import { shell, type WebContents } from 'electron'
 import type Store from 'electron-store'
 import type {
   createAgentSession as createAgentSessionFn,
+  createMcpExtension as createMcpExtensionFn,
+  createToolSearchExtension as createToolSearchExtensionFn,
   ModelRegistry as ModelRegistryType,
   ModelRuntime as ModelRuntimeType,
   SessionManager as SessionManagerType,
@@ -17,7 +19,7 @@ import type {
 } from '@earendil-works/pi-coding-agent'
 import type { AnyModel, Model, Api, ThinkingLevel, OAuthCredentials } from '@earendil-works/pi-ai'
 import { PermissionEngine, type PermissionMode, type ApprovalRequest, type ApprovalAttribution } from './PermissionEngine'
-import { parseMode } from './permissionPolicy'
+import { parseMode, registerMcpToolResolver } from './permissionPolicy'
 import { AgentResourceLoader } from './AgentResourceLoader'
 import { getBundledSkillsRoot } from './bundledSkills'
 import { getBundledNodeHostExe, getCliBundlePath } from './agentRuntimeEnv'
@@ -51,8 +53,26 @@ import { SubagentService, type ChildAssemblyParams, type ChildSessionHandle, typ
 import { createParentWorkerTools } from './subagentTools'
 import type { WorkerChangedPayload, WorkerMeta } from '../../shared/types/subagent'
 import { createMemorySnapshotExtension, MEMORY_SNAPSHOT_FORCE_REINJECT } from '../extensions/memorySnapshot'
-import { memorySystemPrompt } from './memoryPrompt'
+import { memorySystemPrompt, workerMemoryGuidancePrompt } from './memoryPrompt'
 import { createMemoryTool } from './memoryTool'
+import {
+  globalMemoryOps,
+  parseGlobalMemory,
+  renderGlobalMemory,
+  rejectIfSecret,
+  requireSlug
+} from './memoryStore'
+import { McpConfigService } from './McpConfigService'
+import { ensureMcpKernelBridge } from './mcpKernelBridge'
+import {
+  closeMcpTransports,
+  createRegisteredTransportFactory,
+  drainPendingMcpCloses,
+  isMcpNotification,
+  loadNormalizedMcpConfig,
+  mcpLogPath,
+  normalizeMcpNotification
+} from './mcpSupport'
 import type {
   AgentActiveModel,
   AgentAuthOperation,
@@ -62,6 +82,7 @@ import type {
   AgentEditorContext,
   AgentForkOrigin,
   AgentGatewayTestResult,
+  AgentGlobalMemoryEntry,
   AgentProvider,
   AgentProviderModel,
   AgentProviderQuota,
@@ -75,7 +96,7 @@ import type {
   AgentTurnFileChanges
 } from '../../shared/types/agentRuntime'
 import type { AgentFavoriteModel } from '../../shared/types/agentRuntime'
-import { createHash } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import {
   FILE_MUTATION_TOOLS,
   SHELL_TOOLS,
@@ -94,6 +115,8 @@ const importEsm = new Function('s', 'return import(s)') as <T>(s: string) => Pro
 
 interface PiModule {
   createAgentSession: typeof createAgentSessionFn
+  createMcpExtension: typeof createMcpExtensionFn
+  createToolSearchExtension: typeof createToolSearchExtensionFn
   ModelRegistry: typeof ModelRegistryType
   ModelRuntime: typeof ModelRuntimeType
   SessionManager: typeof SessionManagerType
@@ -383,6 +406,8 @@ export class AgentSessionService {
   private authController: ProviderAuthController
   private catalogEnricher: ModelCatalogEnricher
   private quotaService: ProviderQuotaService
+  private mcpConfigService: McpConfigService
+  private mcpBridgeError: string | null = null
   private defaultBaseUrls = new Map<string, string>()
   private pi: PiModule | null = null
   private modelRuntime: ModelRuntimeType | null = null
@@ -420,22 +445,16 @@ export class AgentSessionService {
   private readonly workerIdToSessionId = new Map<string, string>()
 
   /**
-   * 文件写入登记簿（跨会话共享）：edit/write 工具成功落盘时登记
+   * 文件写入登记簿（跨会话共享）：edit/write 成功落盘时登记
    * normalizeTrackedFilePath.key → [{sessionId, timestamp}]。
-   * 并行 worker 时代 shell scan-diff 归因的"单一写者"前提不再成立：
-   * 扫描窗口内由其他会话经 edit/write 工具写入的文件必须排除归因，
-   * 否则会把他人成果记到本会话名下（错误展示、files_changed 计数污染、
-   * 以及最危险的——安全撤销把他人文件回滚到错误基线）。
-   * 注意 shell 自身写入不登记（无从归属），残余窗口是"两个会话的 shell
-   * 互相扫到对方 shell 写入"的重复归因，方向相对良性且由
-   * recordWorkspaceWrites 的跨会话撤销阻断兜底。
+   * 并行 worker 下 shell scan-diff 的“单一写者”前提不成立：扫描窗口内
+   * 其他会话写入的文件必须排除归因，否则会把他人成果记到本会话名下，
+   * 甚至让安全撤销回滚到错误基线。shell 自身写入无法归属，保留残余窗口，
+   * 由 recordWorkspaceWrites 的跨会话撤销阻断兜底。
    */
   private readonly toolFileWrites = new Map<string, Array<{ sessionId: string; timestamp: number }>>()
 
-  // ------------------------------------------------------------------
-  // Worker（子 Agent）宿主占位：内核 SubagentService 接线时注入。
-  // IPC handler 经 getter 探测，未接线返回 'worker service not wired'。
-  // ------------------------------------------------------------------
+  // Worker（子 Agent）宿主占位：SubagentService 接线时注入。
   private subagentHost: SubagentHostApi | null = null
 
   /** 由集成层接线调用：注入 SubagentService 实例（结构化类型，避免内核循环依赖）。 */
@@ -480,9 +499,7 @@ export class AgentSessionService {
     return this.requireSubagentHost().resumeWorker(workerId, prompt)
   }
 
-  // ------------------------------------------------------------------
-  // SubagentService 集成：deps 实现与宿主适配（方案文档第 5/8 章）
-  // ------------------------------------------------------------------
+  // SubagentService 集成：deps 实现与宿主适配
 
   /** Worker 会话查询入口（集成侧其他方法需要注册表视图时使用）。 */
   public getSubagentService(): SubagentService {
@@ -490,7 +507,7 @@ export class AgentSessionService {
   }
 
   /**
-   * ChildSessionAssembler——Worker 子会话装配（方案 5.1/5.3/5.4，内核集成契约）：
+   * Worker 子会话装配：
    * 进程内 createAgentSession，复用父会话 modelRuntime/settingsManager 形态，
    * 会话文件落同一 sessionsDir，wireSession 同款接线（审批归因/事件归因）。
    */
@@ -508,13 +525,13 @@ export class AgentSessionService {
     const shellTool = shellToolForPlatform()
     const envPrompt = shellEnvironmentPrompt(cwd, [shellTool], () => this.resolveShellExecutable() ?? '')
 
-    // 系统提示词四层装配（方案 4.2）：身份层 = pi 基座 + appendSystemPrompt 环境指引
-    // （与父会话同款前缀，推理引擎前缀缓存复用——前缀一致要求 envPrompt/阅读指引
-    // 与父会话装配逐项相同且靠前）；元信息层 = active_agent 标签；角色层 =
-    // <agent_instructions> 包裹的类型角色片段。上下文层省略（首版 cwd 恒等于父会话）。
+    // 系统提示词装配：身份层 = pi 基座 + env/阅读/记忆指引（与父会话同款
+    // 前缀，复用推理引擎前缀缓存）；元信息层 = active_agent；角色层 =
+    // <agent_instructions>。上下文层省略（cwd 恒等于父会话）。
     const workerSystemEntries = [
       envPrompt,
       fileReadingGuidancePrompt(),
+      workerMemoryGuidancePrompt(),
       '<active_agent name="worker"/>',
       `<agent_instructions>\n${params.roleInstructions}\n</agent_instructions>`
     ]
@@ -524,7 +541,10 @@ export class AgentSessionService {
       agentDir: this.agentDir,
       appendSystemPrompt: workerSystemEntries,
       extraSkillDirs: this.resolveSkillDirs(),
-      extensionFactories: this.buildCompressionExtensions(workerSessionId, cwd)
+      // 与主会话同款剥离：worker 经共享 buildCompressionExtensions 同样收到
+      // 新鲜的 <memory_snapshot> 索引区，原生链再冻结一份就是双倍上下文。
+      stripMemoryIndex: true,
+      extensionFactories: await this.buildSessionExtensions(workerSessionId, cwd)
     })
     await resourceLoader.reload()
 
@@ -563,7 +583,9 @@ export class AgentSessionService {
       customTools: customTools as never[]
     })
 
-    // permissionMode 快照：派发时父会话的模式，不随父会话后续切换变化（方案 5.1）。
+    await this.bindMcpExtensions(workerSessionId, session)
+
+    // permissionMode 快照：派发时父会话的模式，不随父会话后续切换变化。
     const parentEntry = this.activeSessions.get(params.parentSessionId)
     const parentMode = parentEntry?.permissionMode ?? this.resolvePermissionMode(params.parentSessionId, undefined)
 
@@ -578,7 +600,7 @@ export class AgentSessionService {
     })
     this.workerIdToSessionId.set(params.workerId, workerSessionId)
 
-    // worker_origin 身份条目（方案 5.4）：不写 pi header.parentSession——
+    // worker_origin 身份条目：不写 pi header.parentSession——
     // 那是 fork 血统；自定义条目是 HistoryDrawer 过滤与级联清理的唯一事实源。
     try {
       session.sessionManager.appendCustomEntry(WORKER_ORIGIN_CUSTOM_TYPE, {
@@ -682,6 +704,8 @@ export class AgentSessionService {
       if (!entry) continue
       this.clearPendingMessageUpdate(workerSessionId)
       this.releaseAllWriteLeasesForSession(workerSessionId)
+      // pi dispose 不会关闭 MCP transport，需在释放 worker 前显式关闭。
+      void closeMcpTransports(workerSessionId)
       try {
         entry.unsubscribe()
       } catch {
@@ -750,13 +774,9 @@ export class AgentSessionService {
   }
 
   /**
-   * 终局快照的异步变体（时序竞态修复，方案 5.2 完成通知计数）：
-   * filesChangedPaths 的填充发生在 pendingFileChangePersist 异步链里——
-   * agent_end 同步触发排链，但 scan/postShell/落盘都是 await，turn 循环
-   * resolve 时链根本未执行。同步快照必然跑在 finalize 落账之前，跑得快的
-   * worker（终结于首个窗口期内）末轮账永远缺席。这里先沉淀当前链再读数。
-   * 两遍读取防链引用在 await 期间被下一回合重置的窄竞态；超时兜底对齐
-   * pendingCaptures 的 1500ms race 模式——计数缺位优于终局悬挂。
+   * 终局文件计数必须等 pendingFileChangePersist 落账；同步读取会漏掉
+   * 快速结束 worker 的末轮变更。两遍读取防链在 await 期间被重置，
+   * 1500ms 超时兜底，计数缺位优于终局悬挂。
    */
   private async waitWorkerFilesChanged(workerId: string): Promise<number | undefined> {
     const candidates = new Set<string>()
@@ -777,7 +797,7 @@ export class AgentSessionService {
   }
 
   /**
-   * Worker transcript 加载（方案 8 章：与 sanitizeMessagesForDisplay 同构）。
+   * Worker transcript 加载，与 sanitizeMessagesForDisplay 同构。
    * 活会话走内存（agent.state.messages）；已释放会话从 outputFile 磁盘只读解析。
    * 内核不做跨重启映射持久化——注册表丢失即 404，UI 隐藏查看入口。
    */
@@ -824,12 +844,8 @@ export class AgentSessionService {
     return tools as unknown[]
   }
 
-  // ------------------------------------------------------------------
-  // 会话/面板级配置持久化（替代全局键互相覆盖）
-  // 键结构：agent_session_prefs.<sessionId> 与 agent_pane_prefs.<ownerId>，
-  // 旧全局键（agent_current_session 等）仅在"未声明 ownerId 的调用"下继续写入，
-  // 读取统一按 会话级 → 面板级 → 旧全局 优先级回落，保证迁移期老会话可恢复。
-  // ------------------------------------------------------------------
+  // 会话/面板级配置持久化：按 会话级 → 面板级 → 旧全局 回落，
+  // 迁移期仍写入旧全局键，保证老会话可恢复。
   private readScoped<T>(
     key: 'currentSessionId' | 'permissionMode' | 'providerId' | 'modelId' | 'thinkingLevel',
     sessionId?: string,
@@ -898,11 +914,8 @@ export class AgentSessionService {
     return parseMode(stored)
   }
 
-  // ------------------------------------------------------------------
-  // 同工作区写锁（Workspace Write Lease）
-  // 同一 normalizePath(cwd) 同一时刻至多一个会话执行写入/Shell 修改型工具。
-  // 实现按 (cwdKey -> holders/queue) 管理：同会话可重入（计数），跨会话排队。
-  // ------------------------------------------------------------------
+  // 同工作区写锁：同一 cwd 同一时刻至多一个会话执行修改型工具；
+  // 同会话可重入（计数），跨会话排队。
   private writeLeases = new Map<string, {
     cwd: string
     holders: Map<string, number>
@@ -1001,11 +1014,8 @@ export class AgentSessionService {
     }
   }
 
-  // ------------------------------------------------------------------
-  // 跨会话文件写入时间线（回滚阻断用）
-  // 每次写入（工具/Shell diff/revert/reapply）按 absKey 记录环形最近写入者；
-  // 内存级、有界（2000 键 × 32 条），重启丢失后仍由内容校验兜底。
-  // ------------------------------------------------------------------
+  // 跨会话文件写入时间线（回滚阻断用）：按 absKey 记录最近写入者；
+  // 内存级、有界（2000 键 × 32 条），重启丢失后由内容校验兜底。
   private workspaceWriteTimeline = new Map<string, Array<{ sessionId: string; at: number; sha1: string | null }>>()
 
   private recordWorkspaceWrites(sessionId: string, cwd: string, paths: Array<{ path: string; sha1: string | null }>): void {
@@ -1135,6 +1145,7 @@ export class AgentSessionService {
       () => this.modelRuntime,
       (quota) => this.sendProviderQuotaUpdated(quota)
     )
+    this.mcpConfigService = new McpConfigService(this.agentDir, store)
 
     // ---- SubagentService（Worker 内核）接线 ----
     // deps 全部闭包懒取 this 状态：构造时 modelRuntime 尚未初始化，
@@ -1143,7 +1154,7 @@ export class AgentSessionService {
       assembleChild: (params) => this.assembleWorkerChild(params),
       getParentHandle: (parentSessionId) => this.buildParentHandle(parentSessionId),
       emitChanged: (payload) => this.handleWorkerChanged(payload),
-      // 全局后台并发上限（方案 4.8 可配置）：config 键 agent_worker_max_concurrent，
+      // 全局后台并发上限：config 键 agent_worker_max_concurrent，
       // 不设 UI；非法值回落默认 4，并夹紧到 1-16 的合理区间。
       maxBackgroundConcurrent: (() => {
         const raw = Number(this.store.get('agent_worker_max_concurrent'))
@@ -1155,7 +1166,7 @@ export class AgentSessionService {
       cancelWorkerApprovals: (workerId) => this.permissionEngine.cancelPendingApprovalsForWorker(workerId)
     })
     this.setSubagentHost(this.createSubagentHostAdapter())
-    // 接线完成即启用 Worker 会话的列表过滤（方案 5.4）——此后 worker_origin
+    // 接线完成即启用 Worker 会话的列表过滤——此后 worker_origin
     // 会话不再出现在 HistoryDrawer。
     this.setWorkerSessionsHidden(true)
   }
@@ -1167,6 +1178,8 @@ export class AgentSessionService {
       )
       this.pi = {
         createAgentSession: mod.createAgentSession,
+        createMcpExtension: mod.createMcpExtension,
+        createToolSearchExtension: mod.createToolSearchExtension,
         ModelRegistry: mod.ModelRegistry,
         ModelRuntime: mod.ModelRuntime,
         SessionManager: mod.SessionManager,
@@ -1180,9 +1193,53 @@ export class AgentSessionService {
     return join(this.agentDir, 'compression')
   }
 
-  private buildCompressionExtensions(sessionId: string, cwd: string) {
+  /**
+   * 绑定 MCP 扩展。print 模式把内核启动/重连诊断转成可桥接的 notify；
+   * 绑定失败只禁用本会话的 MCP，不阻断会话创建。
+   */
+  private async bindMcpExtensions(sessionId: string, session: AgentSession): Promise<void> {
+    try {
+      const mcpService = this.mcpConfigService
+      const uiContext = {
+        select: async () => undefined,
+        confirm: async () => false,
+        input: async () => undefined,
+        notify: (message: string, type?: 'info' | 'warning' | 'error') => {
+          if (!isMcpNotification(message)) {
+            console.log(`[ext-notify] ${type ?? 'info'}: ${message}`)
+            return
+          }
+          mcpService.recordNotification(normalizeMcpNotification(message, type ?? 'info', sessionId))
+        },
+        onTerminalInput: () => () => undefined,
+        setStatus: () => undefined,
+        setWorkingMessage: () => undefined,
+        setWorkingVisible: () => undefined,
+        setWorkingIndicator: () => undefined,
+        setHiddenThinkingLabel: () => undefined,
+        setWidget: () => undefined,
+        setFooter: () => undefined,
+        setHeader: () => undefined,
+        setTitle: () => undefined,
+        custom: async () => undefined,
+        pasteToEditor: () => undefined,
+        setEditorText: () => undefined,
+        getEditorText: () => '',
+        editor: async () => undefined,
+        addAutocompleteProvider: () => undefined,
+        setEditorComponent: () => undefined,
+        getEditorComponent: () => undefined
+      }
+      await session.bindExtensions({ uiContext: uiContext as never, mode: 'print' })
+    } catch (err) {
+      console.error('[mcp] bindExtensions failed, MCP disabled for this session:', err)
+    }
+  }
+
+  /** 单点构建会话扩展；MCP 未就绪时仅跳过 MCP，其余扩展照常工作。 */
+  private async buildSessionExtensions(sessionId: string, cwd: string) {
     const cfg = this.getCompressionConfig()
-    return [
+    const factories = [
       createContextCompressionExtension(cfg, this.compressionDir()),
       createSystemPromptTrimExtension(),
       createWorkbenchContextExtension({
@@ -1209,6 +1266,41 @@ export class AgentSessionService {
         }
       })
     ]
+
+    if (!this.mcpBridgeError) {
+      try {
+        const [bridge, pi] = await Promise.all([ensureMcpKernelBridge(), this.getPi()])
+        const agentDir = this.agentDir
+        const mcpService = this.mcpConfigService
+        factories.push(
+          pi.createMcpExtension({
+            // 归一化配置并回报快照；安全边界见 loadNormalizedMcpConfig。
+            loadConfig: () => {
+              const normalized = loadNormalizedMcpConfig(bridge, agentDir, cwd)
+              mcpService.recordSnapshot({
+                serverNames: normalized.servers.map((entry) => entry.name),
+                adjustedServers: normalized.adjustedServers,
+                errors: normalized.errors
+              })
+              // 桥接层的手工收窄类型与内核完整类型在 auth.provider 可空上有差异，
+              // 运行时对象完全一致——深导入边界按设计以 never 收窄。
+              return normalized as never
+            },
+            logPath: mcpLogPath(agentDir),
+            // transport 登记到会话，dispose 前统一关闭。
+            createTransport: createRegisteredTransportFactory(bridge, sessionId) as never,
+            openUrl: (url: string) => {
+              void shell.openExternal(url)
+            }
+          }) as never,
+          pi.createToolSearchExtension() as never
+        )
+      } catch (err) {
+        console.error('[mcp] session extension build failed, MCP disabled for this session:', err)
+      }
+    }
+
+    return factories
   }
 
   private piShellConfig: { shell: string; args?: string[] } | null = null
@@ -1303,6 +1395,37 @@ export class AgentSessionService {
     await mkdir(this.sessionsDir, { recursive: true })
 
     this.seedDefaultDisabledProviders()
+
+    // MCP 桥接失败只禁用 MCP，不阻断 Agent 服务；错误留给设置页诊断。
+    try {
+      await this.mcpConfigService.init()
+    } catch (err) {
+      this.mcpBridgeError = err instanceof Error ? err.message : String(err)
+      console.error('[mcp] kernel bridge init failed:', err)
+    }
+
+    // 权限注解从任一活跃会话的同名工具读取，信任状态取配置服务。
+    registerMcpToolResolver((server, tool) => {
+      const needle = `mcp__${server}__${tool}`.toLowerCase()
+      for (const entry of this.activeSessions.values()) {
+        try {
+          const hit = entry.session.getAllTools().find((t) => t.name.toLowerCase() === needle)
+          if (hit) {
+            const annotations = hit.annotations as
+              | { readOnlyHint?: boolean; destructiveHint?: boolean }
+              | undefined
+            return {
+              readOnly: annotations?.readOnlyHint === true,
+              destructive: annotations?.destructiveHint === true,
+              trusted: this.mcpConfigService.isServerTrusted(server)
+            }
+          }
+        } catch {
+          // 会话已销毁等竞态：跳过该会话继续找
+        }
+      }
+      return null
+    })
 
     const { ModelRuntime, ModelRegistry } = await this.getPi()
 
@@ -2139,7 +2262,7 @@ export class AgentSessionService {
           kind: 'added' | 'modified' | 'deleted'
         ): Promise<void> => {
           const norm = normalizeTrackedFilePath(resolvedCwd, relPath)
-          // 并行写者污染排除（P0）：扫描窗口内该文件被其他会话经 edit/write
+          // 并行写者污染排除：扫描窗口内该文件被其他会话经 edit/write
           // 工具写入过，则变更归真正写者（其工具追踪已独立捕获），本会话跳过归因。
           // 跳过整条归因（含本 shell 可能确实写过的情形）——漏归因是更安全的失败
           // 方向，错归因会让安全撤销把他人成果回滚到不属于它的基线。
@@ -2426,14 +2549,10 @@ export class AgentSessionService {
   }
 
   /**
-   * Per-session promise chain serializing every read-modify-write of the
-   * file-changes record (revert/reapply/rewind). The renderer can mount two
-   * sidebar instances sharing one record, and row-level busy flags cannot
-   * coordinate across instances — without this lock two concurrent reverts
-   * each load the pre-write meta, apply disjoint fileStatus updates, and the
-   * later write silently clobbers the earlier one (verified by adversarial
-   * test A1). Chained promises make the last writer see the first writer's
-   * meta, so updates compose instead of being lost.
+   * 串行化 file-changes 记录的所有读改写（revert/reapply/rewind）。
+   * 两个侧栏实例可能共享同一记录，row-level busy 无法跨实例协调；
+   * 无锁时并发 revert 会各自读到旧 meta，后写者静默覆盖前写者。
+   * promise 链保证后者看到前者的写入，更新可组合。
    */
   private fileOpsChains = new Map<string, Promise<unknown>>()
 
@@ -2541,14 +2660,9 @@ export class AgentSessionService {
   }
 
   /**
-   * Revert the turn's file changes — either all of them, or only the files
-   * given in `paths` (per-file undo). Files already undone are treated as
-   * satisfied no-ops (their post-undo content is the user's own edit and is
-   * never clobbered), which keeps partial-failure retries idempotent.
-   *
-   * Must only be invoked through the public `revertFileChanges` wrapper (or
-   * inside another `withFileOpsLock` scope): the meta read-modify-write is
-   * not safe against concurrent invocation.
+   * 回滚本回合文件修改（全部或指定 paths）。已撤销文件视为幂等 no-op，
+   * 其撤销后内容是用户自己的编辑，绝不能再覆盖。
+   * 必须经 `revertFileChanges` 包装器或已持有 `withFileOpsLock` 时调用。
    */
   private async revertFileChangesCore(sessionId: string, paths?: string[]): Promise<string | null> {
     const active = this.activeSessions.get(sessionId)
@@ -3162,7 +3276,7 @@ export class AgentSessionService {
               // 成功落盘同步置位（先于异步 capture）：isError 回滚据此判定"已有成功者"。
               active.successfulMutationPaths ??= new Set()
               active.successfulMutationPaths.add(displayPath)
-              // 异写者排除登记（P0）：扫描窗口归因时据此跳过其他会话写入的文件。
+              // 异写者排除登记：扫描窗口归因时据此跳过其他会话写入的文件。
               // displayPath 已是 canonical 形态，再归一化只为取出与 scan-diff 同源的 key。
               this.registerToolFileWrite(sessionId, normalizeTrackedFilePath(active.cwd, displayPath).key)
               // Capture the tfc reference *now* — the async .then must not re-read
@@ -3181,7 +3295,7 @@ export class AgentSessionService {
             // 校验与内存计算（overlap 校验 throw 早于唯一一次 writeFile），isError 即未落盘。
             // 若该文件本回合尚无成功落盘（successfulMutationPaths 同步标记未命中），完整回滚捕获路径——
             // 否则首次调用失败后 keyMap 命中会跳过再捕获，后续成功调用没有暂存可消费，
-            // 整个文件的审阅记录永久失明（多 edit overlap 是模型高频错误模式，实证复现）。
+            // 整个文件的审阅记录永久失明（多 edit overlap 是模型高频错误模式）。
             // 成功调用后的失败（标记已置位）不回滚：审阅基线已由成功者正确出生，
             // 即使失败者存在假设性部分写入，finalize 的 target 快照与逐字节比对也会如实吸收。
             if (event.isError && displayPath && active.turnFileChanges) {
@@ -3199,9 +3313,8 @@ export class AgentSessionService {
         }
       }
 
-      // ---- 父会话生命周期喂养（方案 5.1/4.6）：通知闸门的时序与压缩防线依赖
-      // 这些信号；按 sessionId 精确路由（多父会话并存互不干扰）。
-      // Worker 会话不喂养——它们不是任何 Worker 的父（首版禁止嵌套派发）。
+      // 父会话生命周期喂养：通知闸门的时序与压缩防线依赖这些信号；
+      // 按 sessionId 精确路由。Worker 会话不喂养——当前不支持嵌套派发。
       if (!worker) {
         if (event.type === 'agent_start') {
           this.subagentService.onParentAgentStart(sessionId)
@@ -3301,6 +3414,8 @@ export class AgentSessionService {
       } catch {
         // intentionally ignored
       }
+      // dispose 不会关闭 MCP transport。
+      void closeMcpTransports(id)
       try {
         entry.session.dispose()
       } catch {
@@ -3334,7 +3449,7 @@ export class AgentSessionService {
       extraSkillDirs: this.resolveSkillDirs(),
       disabledSkillNames: this.getDisabledSkills(),
       stripMemoryIndex: true,
-      extensionFactories: this.buildCompressionExtensions(sessionId, resolvedCwd)
+      extensionFactories: await this.buildSessionExtensions(sessionId, resolvedCwd)
     })
     await resourceLoader.reload()
 
@@ -3355,6 +3470,8 @@ export class AgentSessionService {
         .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
         .concat(await this.createParentWorkerToolSet(sessionId) as never[])
     })
+
+    await this.bindMcpExtensions(sessionId, session)
 
     this.wireSession(sessionId, session, resolvedCwd, this.resolvePermissionMode(sessionId, options?.ownerId))
     this.bindSessionOwner(sessionId, options?.ownerId)
@@ -3432,7 +3549,7 @@ export class AgentSessionService {
       extraSkillDirs: this.resolveSkillDirs(),
       disabledSkillNames: this.getDisabledSkills(),
       stripMemoryIndex: true,
-      extensionFactories: this.buildCompressionExtensions(sessionId, cwd)
+      extensionFactories: await this.buildSessionExtensions(sessionId, cwd)
     })
     await resourceLoader.reload()
 
@@ -3455,6 +3572,8 @@ export class AgentSessionService {
         .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
         .concat(await this.createParentWorkerToolSet(sessionId) as never[])
     })
+
+    await this.bindMcpExtensions(sessionId, session)
 
     const entry = this.wireSession(sessionId, session, cwd, this.resolvePermissionMode(sessionId, options?.ownerId))
     this.bindSessionOwner(sessionId, options?.ownerId)
@@ -3750,19 +3869,12 @@ export class AgentSessionService {
   private static readonly INTERRUPT_SALVAGE_CAP = 4000
 
   /**
-   * 中断式 steer：abort 当前正在流式生成的 run，把已产出的部分内容打捞进
-   * 用户新指令的上下文后重新发起一轮。返回 true 表示已接管（调用方不再走
-   * 常规分派）；false 表示条件已变化（run 恰好结束/进入工具相位），调用方
-   * 回退到内核边界注入路径。
+   * 中断式 steer：abort 当前流式生成，把已产出内容作为用户新指令的前缀
+   * 重新发起一轮。返回 true 表示已接管；false 表示条件已变化，调用方回退
+   * 到内核边界注入。
    *
-   * 设计要点：
-   * - abort 在 LLM 生成期是安全的：未持久化的部分内容不进 transcript 也不进
-   *   内存 state（pi 仅在 message_end 入库），不会留下截断的 toolCall。
-   * - 打捞文本包装进用户消息而非自定义消息：custom message 虽会进 LLM 上下文
-   *   （convertToLlm 把 custom_message 投影为 user 消息），但以独立消息形态追加，
-   *   与"接着断点继续写"所需的输出前缀语义不符。
-   * - 打捞文本不进 UI 显示：pendingRawUserInputs 机制让气泡只显示用户实际
-   *   输入，包装部分仅存在于发给模型的 payload 与磁盘 transcript。
+   * abort 只发生在 LLM 生成期，未入库内容不会留下截断 toolCall；打捞文本
+   * 必须包装进用户消息以保留“接着写”的前缀语义，但不进入 UI 气泡。
    */
   private async tryInterruptSteer(
     sessionId: string,
@@ -3955,10 +4067,9 @@ export class AgentSessionService {
 
   /**
    * 撤回单条排队消息（尚未投递的 kernel steering/followUp）。
-   * 内核没有逐条删除 API，实现为 clearQueue + 按序重新入队其余条目；
-   * clearQueue 与内核 drain 都是同步段，不存在交错窗口。
-   * 走与 prompt 相同的串行链：否则其 clearQueue/re-steer 循环会与中断式
-    * steer 内部的队列操作交错，产生双写错乱。
+   * 内核无逐条删除 API，实现为 clearQueue + 按序重新入队；clearQueue 与
+   * drain 都是同步段。必须走 prompt 串行链，避免与中断式 steer 的队列
+   * 操作交错。
    */
   public async cancelQueuedMessage(sessionId: string, kind: 'steer' | 'followUp', index: number): Promise<boolean> {
     const active0 = this.activeSessions.get(sessionId)
@@ -4081,22 +4192,13 @@ export class AgentSessionService {
   }
 
   /**
-   * Rewind the conversation to just before the given user-message entry and
-   * hand its text back to the composer. Pi stores the session as an append-only
-   * tree, so this only moves the leaf pointer — unless the caller explicitly
-   * opts in via `revertFiles`, file edits already applied to the workspace
-   * stay as they are. The abandoned branch stays in the session file and is
-   * still reachable via the tree.
+   * 撤回指定用户消息之前的对话，并把原文交回输入框。pi 会话是 append-only
+   * 树，默认只移动 leaf；只有 `revertFiles` 才回滚已落盘文件，废弃分支仍
+   * 保留在会话文件中。
    *
-   * Only the most recent user message on the current branch is accepted, which
-   * limits the operation to a single step back and keeps the behaviour
-   * predictable while this feature settles.
-   *
-   * When the abandoned turn produced file changes, the caller chooses via
-   * `revertFiles` whether those changes are rolled back first (reusing the
-   * same validated revert path as the changed-files card). The rewind is
-   * aborted when a requested revert fails, so the conversation state never
-   * claims files were rolled back when they were not.
+   * 只允许撤回当前分支最近一条用户消息，确保一次只退一步。请求回滚文件
+   * 时复用 changed-files 卡片的校验路径；回滚失败则中止撤回，避免会话状态
+   * 与工作区不一致。
    */
   public async rewindToUserMessage(
     sessionId: string,
@@ -4112,9 +4214,7 @@ export class AgentSessionService {
     const session = active.session
     const sessionManager = session.sessionManager
 
-    // Resolve the target entry: explicit id, else the last user message on the
-    // active branch. Restricting to the last user message enforces the
-    // "one-step rewind only" contract.
+    // 目标：显式 entryId，否则当前分支最后一条用户消息（仅支持退一步）。
     let targetId = options?.entryId
     let targetEntry = targetId ? sessionManager.getEntry(targetId) : undefined
     if (!targetEntry) {
@@ -4132,8 +4232,7 @@ export class AgentSessionService {
       throw new Error('没有可撤回的用户消息')
     }
 
-    // Guard: never rewind past an earlier user turn — only the latest user
-    // message on the branch may be rewound.
+    // 只允许最近一条用户消息，禁止越过更早回合。
     const branch = sessionManager.getBranch()
     const lastUserEntry = [...branch]
       .reverse()
@@ -4142,21 +4241,15 @@ export class AgentSessionService {
       throw new Error('当前版本仅支持撤回最近一条用户消息')
     }
 
-    // The abandoned turn is the latest user turn: the count of user messages
-    // on the branch up to and including the target equals the turn index that
-    // the file-change tracker assigns to it. A new turn sent after the rewind
-    // reuses the same index, so the abandoned turn's record must be retired
-    // here — otherwise its card would resurface attached to the wrong turn.
+    // 目标用户消息在分支上的序号即 file-change tracker 的 turn index；
+    // rewind 后的新回合会复用同一序号，因此必须在撤回时 retire 旧记录，
+    // 否则旧卡片会挂到错误回合。
     const abandonedTurnIndex = branch
       .slice(0, branch.indexOf(lastUserEntry) + 1)
       .filter((e) => e.type === 'message' && e.message.role === 'user').length
 
-    // The record read, the optional revert and the end-state decision all
-    // happen inside the per-session file-ops lock: a concurrent row-level
-    // revert must never make this rewind act on a stale snapshot of the
-    // record. `waitForFileChangePersist` covers the async flush of the
-    // just-finished turn; the lock then serializes against any user-driven
-    // revert/reapply in flight.
+    // 记录读取、可选回滚和最终判定都在 file-ops 锁内完成：既等待刚结束
+    // 回合的异步落账，也避免与用户触发的 row-level revert 交叉。
     const recordMatchesAbandonedTurn = await this.withFileOpsLock(sessionId, async () => {
       await this.waitForFileChangePersist(sessionId)
       const record = await this.loadFileChanges(sessionId)
@@ -4168,13 +4261,8 @@ export class AgentSessionService {
       if (!options?.revertFiles || !matches) {
         return matches
       }
-      // The user explicitly asked for a file rollback. Batch-revert reverts
-      // exactly the files still in the applied state; files already undone —
-      // whether by the row-level undo or by a previous rewind attempt — are
-      // satisfied no-ops, because any content written after an undo is the
-      // user's own edit and must never be clobbered. A turn whose files are
-      // entirely undone therefore needs no validation at all: the desired end
-      // state "agent changes rolled back" already holds.
+      // 已撤销文件是满足态 no-op：撤销后写入属于用户编辑，不能再覆盖；
+      // 整轮都已撤销时无需校验，目标状态已经成立。
       const revertError = await this.revertFileChangesCore(sessionId)
       if (revertError && revertError !== '本次修改已被撤销') {
         throw new Error(`文件回滚失败，已取消撤回：${revertError}`)
@@ -4183,9 +4271,8 @@ export class AgentSessionService {
     })
 
     if (options?.revertFiles && !recordMatchesAbandonedTurn) {
-      // The caller explicitly asked for a file rollback — silently skipping it
-      // would leave the workspace in a state the user did not choose. Fail the
-      // rewind instead so they can pick conversation-only deliberately.
+      // 明确请求回滚却无记录时不能静默跳过，否则工作区状态与用户选择不符；
+      // 直接失败，让用户显式选择“只撤回对话”。
       throw new Error('本轮没有可回滚的文件修改记录，已取消撤回')
     }
 
@@ -4206,18 +4293,9 @@ export class AgentSessionService {
     }
 
     if (recordMatchesAbandonedTurn) {
-      // The abandoned turn is no longer part of the visible timeline, and a
-      // resent prompt would reuse its turn index — retire the record whether
-      // or not files were reverted, so its card can never attach itself to an
-      // unrelated future turn. Revert already restored the files when the
-      // user asked for it; when files were kept, the user accepted losing the
-      // undo record as part of abandoning the turn.
-      // Retire the directory *through* the file-ops chain: any row-level
-      // revert the user started while the navigate confirmation was open is
-      // ahead of us in the queue and completes first; anything enqueued
-      // afterwards simply finds no record and errors gracefully. This closes
-      // the race where a concurrent revert's meta write hit ENOENT after the
-      // directory was already removed.
+      // 旧回合已离开可见时间线，新回合会复用 turn index，因此无论是否回滚
+      // 文件都要 retire 记录。通过 file-ops 链删除目录，保证在排队的
+      // row-level revert 之后执行，避免并发 meta 写入命中 ENOENT。
       await this.withFileOpsLock(sessionId, async () => {
         await rm(this.fileChangesDir(sessionId), { recursive: true, force: true }).catch(() => undefined)
       })
@@ -4237,16 +4315,11 @@ export class AgentSessionService {
   }
 
   /**
-   * Fork the current session at a specific leaf entry (or at the current leaf
-   * when leafId is omitted). The new session contains the full history up to
-   * that point — the selected turn's assistant reply stays inside the branch,
-   * unlike rewind which rewinds to *before* a user prompt.
+   * 在指定 leaf（缺省当前 leaf）处分叉会话；新会话包含该点之前的完整历史，
+   * 所选回合的 assistant 回复保留在分支内，这一点与 rewind 不同。
    *
-   * createBranchedSession() mutates the manager it is called on (it rewrites
-   * fileEntries / sessionFile / sessionId in place), so it must never run on
-   * the live session manager. We open a throwaway manager on the current
-   * session file first, mirroring pi's own /fork flow
-   * (agent-session-runtime.js does SessionManager.open(...).createBranchedSession).
+   * `createBranchedSession()` 会原地改写 manager，不能跑在活动会话上；
+   * 先对当前会话文件开临时 manager，再执行分叉。
    */
   public async forkSessionAtLeaf(
     sessionId: string,
@@ -4297,7 +4370,7 @@ export class AgentSessionService {
       extraSkillDirs: this.resolveSkillDirs(),
       disabledSkillNames: this.getDisabledSkills(),
       stripMemoryIndex: true,
-      extensionFactories: this.buildCompressionExtensions(newSessionId, cwd)
+      extensionFactories: await this.buildSessionExtensions(newSessionId, cwd)
     })
     await resourceLoader.reload()
 
@@ -4319,6 +4392,8 @@ export class AgentSessionService {
         .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
         .concat(await this.createParentWorkerToolSet(newSessionId) as never[])
     })
+
+    await this.bindMcpExtensions(newSessionId, forkedSession)
 
     const forkedEntry = this.wireSession(newSessionId, forkedSession, cwd, active.permissionMode)
     // 分支会话继承父会话的面板归属与 pinned 状态
@@ -4396,9 +4471,9 @@ export class AgentSessionService {
     this.pinnedSessions.delete(sessionId)
     this.sessionOwners.delete(sessionId)
 
-    // ---- Worker 级联（方案 5.4）：先收集名下 worker 的会话文件位置（注册表
-    // 随后即被内核清空），onParentDestroyed 级联 abort + 释放会话，
-    // 最后连同 worker 会话文件一并删除——孤儿文件永久占盘没有独立 GC。 ----
+    // Worker 级联：先收集名下 worker 的会话文件位置（注册表随后即被内核清空），
+    // onParentDestroyed 级联 abort + 释放会话，最后连同会话文件一并删除——
+    // 孤儿文件永久占盘，没有独立 GC。
     const ownedWorkers = this.subagentService.listByParent(sessionId)
     const workerFiles = ownedWorkers
       .map((worker) => worker.outputFile)
@@ -4416,6 +4491,8 @@ export class AgentSessionService {
         // intentionally ignored
       }
       active.unsubscribe()
+      // dispose 不会关闭 MCP transport。
+      void closeMcpTransports(sessionId)
       try {
         active.session.dispose()
       } catch {
@@ -5624,22 +5701,38 @@ export class AgentSessionService {
     await writeFile(path, JSON.stringify(doc, null, 2), 'utf8')
   }
 
-  public dispose(): void {
+  public async dispose(): Promise<void> {
     // Worker 内核先关闭（abort 全部运行中 Worker + dispose 子会话）：
     // 顺序不可逆——下方循环会 dispose 全部 activeSessions，内核再碰已销毁
-    // 的 pi 会话会产生噪音错误。dispose() 是进程退出路径，shutdown 的
-    // await 在这里 fire-and-forget（内核 teardown 幂等，进程退出兜底）。
-    void this.subagentService.shutdown().catch(() => undefined)
+    // 的 pi 会话会产生噪音错误。退出路径给 worker 与 transport 清理各 5s
+    // 上限，避免正常退出被个别僵死进程无限拖住。
+    const withTimeout = (task: Promise<unknown>): Promise<void> =>
+      Promise.race([
+        task.then(() => undefined),
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 5000)
+          if (typeof timer.unref === 'function') timer.unref()
+        })
+      ])
+    await withTimeout(this.subagentService.shutdown().catch(() => undefined))
     for (const timer of this.pendingMessageUpdates.values()) {
       clearTimeout(timer.timer)
     }
     this.pendingMessageUpdates.clear()
+    const transportCloses = [...this.activeSessions.keys()].map((sessionId) =>
+      closeMcpTransports(sessionId).catch(() => undefined)
+    )
+    await withTimeout(Promise.all(transportCloses))
+    // worker 级联清理的 close 是 fire-and-forget 且条目已摘除，不在上方批量
+    // 收集范围内；经 pendingCloses 登记统一收拢，否则 stdio 子进程随退出泄漏。
+    await withTimeout(drainPendingMcpCloses())
     for (const entry of this.activeSessions.values()) {
       try {
         entry.unsubscribe()
       } catch {
         // intentionally ignored
       }
+      // MCP transport 已在上方统一等待关闭；此处只销毁会话本体。
       try {
         entry.session.dispose()
       } catch {
@@ -6085,6 +6178,45 @@ export class AgentSessionService {
     await rename(tmpPath, path)
   }
 
+  public async readGlobalMemory(): Promise<{
+    path: string
+    preamble: string
+    entries: AgentGlobalMemoryEntry[]
+  }> {
+    const path = join(this.agentDir, 'MEMORY.md')
+    const content = await globalMemoryOps(path).read()
+    return { path, ...parseGlobalMemory(content) }
+  }
+
+  public async writeGlobalMemory(input: {
+    preamble: string
+    entries: AgentGlobalMemoryEntry[]
+  }): Promise<{ lines: number }> {
+    const path = join(this.agentDir, 'MEMORY.md')
+    const now = new Date()
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    const preamble = input.preamble.trim()
+    const entries = input.entries.map((entry) => ({
+      ...entry,
+      key: entry.key.trim() || `user-${randomUUID()}`,
+      date: entry.date.trim() || today,
+      content: entry.content.trim()
+    }))
+    const keys = new Set<string>()
+    for (const entry of entries) {
+      requireSlug(entry.key, '全局记忆条目 Key')
+      if (keys.has(entry.key)) throw new Error(`全局记忆条目 Key 重复：${entry.key}`)
+      keys.add(entry.key)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date) || Number.isNaN(new Date(`${entry.date}T00:00:00`).getTime())) {
+        throw new Error(`全局记忆条目「${entry.key}」的日期格式必须是 YYYY-MM-DD。`)
+      }
+      rejectIfSecret(entry.content, `全局记忆条目「${entry.key}」`)
+    }
+    rejectIfSecret(preamble, '全局记忆开头内容')
+    const content = renderGlobalMemory(preamble, entries)
+    return globalMemoryOps(path).rewrite(content)
+  }
+
   public async setCredential(
     providerId: string,
     cred: { type: 'api_key'; key: string; env?: string }
@@ -6185,5 +6317,76 @@ export class AgentSessionService {
 
   public removeAllowlistEntry(id: string): void {
     this.permissionEngine.removeAllowlistEntry(id)
+  }
+
+  public getMcpConfigService(): McpConfigService {
+    return this.mcpConfigService
+  }
+
+  public getMcpBridgeError(): string | null {
+    return this.mcpBridgeError
+  }
+
+  /** 归并“工具当前可用”而非“连接实时在线”的服务器统计。 */
+  public getMcpServerUsage(): Record<string, { toolCount: number; sessionCount: number }> {
+    const usageByServer = new Map<string, { tools: Set<string>; sessions: Set<string> }>()
+    // 先用已配置服务器名匹配命名空间，避免把含单下划线的名字按 __ 切错；
+    // 已删除配置的运行中会话退化为最后一个 __ 前的部分。
+    let namespaces: string[] = []
+    try {
+      namespaces = this.mcpConfigService
+        .listServers()
+        .map((server) => server.name.replace(/-/g, '_').toLowerCase())
+        .sort((a, b) => b.length - a.length)
+    } catch {
+      // 桥接未就绪时仅退化切分，可用性统计不因此整体失败。
+    }
+    const attributeServer = (name: string): string | null => {
+      const rest = name.slice('mcp__'.length)
+      for (const namespace of namespaces) {
+        if (rest.startsWith(`${namespace}__`)) return namespace
+      }
+      const sep = rest.lastIndexOf('__')
+      return sep > 0 ? rest.slice(0, sep) : null
+    }
+    for (const [sessionId, entry] of this.activeSessions.entries()) {
+      try {
+        for (const tool of entry.session.getAllTools()) {
+          const name = tool.name.toLowerCase()
+          if (!name.startsWith('mcp__')) continue
+          // hidden 档位的工具同样注册在册但不可达（内核 registerTool 语义），
+          // 统计口径是"工具可用"而非"工具存在"，必须按 exposure 过滤。
+          if ((tool as { exposure?: string }).exposure === 'hidden') continue
+          const server = attributeServer(name)
+          if (!server) continue
+          const stats = usageByServer.get(server) ?? { tools: new Set<string>(), sessions: new Set<string>() }
+          usageByServer.set(server, stats)
+          stats.tools.add(name)
+          stats.sessions.add(sessionId)
+        }
+      } catch {
+        // 会话销毁竞态：跳过
+      }
+    }
+    const usage: Record<string, { toolCount: number; sessionCount: number }> = {}
+    for (const [server, stats] of usageByServer) {
+      usage[server] = { toolCount: stats.tools.size, sessionCount: stats.sessions.size }
+    }
+    return usage
+  }
+
+  public listMcpServers(): Array<Record<string, unknown>> {
+    const usage = this.getMcpServerUsage()
+    return this.mcpConfigService.listServers().map((view) => {
+      const key = view.name.toLowerCase().replace(/[^a-z0-9_]/g, '_')
+      const stats = usage[key]
+      // 任一活跃会话工具可用即覆盖历史 notify 失败，避免修复后错误一直粘滞。
+      return {
+        ...view,
+        ...(stats && stats.toolCount > 0 ? { lastError: undefined } : {}),
+        toolCount: stats?.toolCount ?? 0,
+        sessionCount: stats?.sessionCount ?? 0
+      }
+    })
   }
 }

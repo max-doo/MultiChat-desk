@@ -5,7 +5,7 @@
  * - 所有写入 temp + rename 原子化；read-modify-write 走 per-key 串行 promise 链；index.json 读取不进锁
  * - 消亡检测（惰性）：listReviewRecords 比对当前文件与基线 blob，CRLF→LF 归一化后逐字节相等或文件缺失即删记录
  *
- * 设计依据：docs/workbench/agent-diff-review-design.md 3.1/3.2/3.3/5.1/5.10。
+ * 设计见 docs/workbench/agent-diff-review-design.md。
  * 本服务不 import electron，事件通过注入的 emitter 广播，保证 esbuild 无头测试可加载。
  */
 

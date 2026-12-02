@@ -90,7 +90,7 @@ export function workBuddySite(providerId: string): WorkBuddySite | undefined {
   return WORKBUDDY_SITES.find((site) => site.id === providerId)
 }
 
-// ---- 授权与续期 ----------------------------------------------------------
+// 授权与续期
 
 const POLL_MS = 1000
 const SIGN_IN_MS = 5 * 60 * 1000
@@ -673,17 +673,13 @@ function isChatCompletionsRequest(url: string): boolean {
   }
 }
 
-// ---- 会话归属头（X-Conversation-* 系列） ------------------------------------
+// 会话归属头（X-Conversation-* 系列）
 //
-// 实证（2026-11-28 运行态验收）：国际站免费模型（hy4flash-free）把
-// X-Conversation-ID/Request-ID/Message-ID 三头当作渠道校验要件，缺失直接
-// 400 code 11128 "request illegal"；三头齐全（内容派生或随机 hex）即恢复 200。
-// 设计文档原来按"仅影响后台用量归组"裁剪，该假设已被证伪，必须注入。
-// ID 语义与插件/官方客户端一致：message/request 每个请求一个新 hex 且两者同值；
-// turn 由"用户本轮发送的最后一条本人消息"的内容签名派生，同一次发送的多步
-// （工具调用往返、重试）共享同一 turn id；conversation 由第一条用户消息派生，
-// 整段对话共享。派生键不含会话标识（pi 的 streamSimple 拿不到 session），
-// 用首条用户消息代替是插件本就支持的无 session 路径。
+// 国际站免费模型把 X-Conversation-ID/Request-ID/Message-ID 三头当作渠道校验
+// 要件，缺失返回 400 code 11128；三头齐全即恢复 200。message/request 每请求
+// 一个新 hex 且同值；turn 按本轮最后一条用户消息派生，同一次发送的多步共享；
+// conversation 按首条用户消息派生。pi 的 streamSimple 拿不到 session，用首条
+// 用户消息代替是插件支持的无 session 路径。
 
 const ATTRIBUTION_SALT = randomBytes(16).toString('hex')
 
@@ -1102,10 +1098,10 @@ export function buildProviderConfig(
   }
 }
 
-// ---- 额度/积分查询 ----------------------------------------------------------
+// 额度/积分查询
 
-// 移植 magpie 插件 usage() 的核心契约（设计文档 v1 曾排除，后实证可行）：
-// 计费接口与对话同 endpoint（企业 cloud-hosted 域名自动路由），POST /billing/meter/*，
+// 额度查询：计费接口与对话同 endpoint（企业 cloud-hosted 域名自动路由），
+// POST /billing/meter/*，
 // 包头与 meterAsked 一致：Bearer token + X-User-Id + X-Domain + X-Product: SaaS + WorkBuddy/<app> UA。
 
 export interface WorkBuddyQuotaPackage {

@@ -180,11 +180,8 @@ export class NoteManager {
         const value = JSON.parse(await readFile(filePath, 'utf8')) as StoredConversation
         if (!value?.id || !Array.isArray(value.notes)) continue
         const conversation = this.convert(value)
-        // 新版工作台会创建 version:2、无正文/批注/导图的记录（例如打开文档时对账）。
-        // 这类记录没有可迁移内容，不能算进“旧笔记待迁移”，否则任务永远无法收敛。
-        // 工作台记录的正文以 Markdown 文件为准，snapshot 只是 Phase 2 之前留下的
-        // 第二份副本，不能算作迁移资产；否则只剩副本、没有批注/导图的记录会一直
-        // 显示为“待迁移”，而实际没有任何东西可迁。
+        // 新版工作台可能创建无正文/批注/导图的记录；工作台正文以 Markdown
+        // 为准，旧 snapshot 只是遗留副本，不能算作迁移资产，否则任务无法收敛。
         const hasContent = conversation.workbench
           ? conversation.notes.length > 0 || conversation.mindmaps.length > 0
           : conversation.snapshot.trim().length > 0 ||
@@ -976,7 +973,7 @@ export class NoteManager {
         await this.findWorkbenchByPathUnlocked(workspaceRoot, relativePath, hash)
       if (existing) {
         const previous = existing.workbench!
-        // Phase 2 起工作台记录不再保存第二份正文；正文以 Markdown 文件为准。
+        // 工作台记录不再保存第二份正文；正文以 Markdown 文件为准。
         const contentChanged = previous.contentHash !== hash
         const titleChanged = existing.title !== title
         // 工作台导图以文件为唯一权威；持久化 mindmaps 只可能来自从未发布版本的
@@ -988,8 +985,8 @@ export class NoteManager {
           workbenchRootKey(previous.workspaceRoot) !== workbenchRootKey(workspaceRoot) ||
           previous.relativePath !== relativePath ||
           (fingerprint !== undefined && (previous.size !== fingerprint.size || previous.mtime !== fingerprint.mtime))
-        // Phase 2 起工作台记录不再保存第二份正文：即使这次没有变化，
-        // 也要把历史遗留的 snapshot 清掉后再返回。
+        // 工作台记录不再保存第二份正文：即使没有变化，也要清掉历史遗留
+        // snapshot 后再返回。
         const hadSnapshot = Boolean(existing.snapshot)
         existing.snapshot = ''
         if (!contentChanged && !metaChanged && !titleChanged) {

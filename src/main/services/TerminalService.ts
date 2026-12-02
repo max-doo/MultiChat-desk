@@ -275,7 +275,7 @@ export class TerminalService {
 
   /**
    * 归属校验：会话只允许被创建它的渲染进程操纵。
-   * list 已按 sender 过滤，写路径不做校验就是矛盾设计（独立验收 F2）。
+   * list 已按 sender 过滤，写路径不做校验就是矛盾设计。
    */
   private assertOwned(session: TerminalSession, callerWebContentsId: number): void {
     if (session.info.ownerWebContentsId !== callerWebContentsId) {

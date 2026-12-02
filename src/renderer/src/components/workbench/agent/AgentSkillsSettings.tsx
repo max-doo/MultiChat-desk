@@ -3,20 +3,10 @@ import { useAgentSessionStore } from '../../../store/agentSessionStore'
 import type { AgentIpcApi, AgentSkill } from '../../../types/agent'
 import { AppIcon } from '../../icons/AppIcon'
 import { Button, WORKBENCH_INPUT_CLASS } from '../../ui/FormControls'
-import { AgentGlobalRulesSettings } from './AgentGlobalRulesSettings'
 
 function getAgentApi(): AgentIpcApi {
   return window.api as unknown as AgentIpcApi
 }
-
-const TOOL_OPTIONS = [
-  { value: '*', label: '所有工具' },
-  { value: 'bash', label: 'bash' },
-  { value: 'powershell', label: 'powershell' },
-  { value: 'read', label: 'read' },
-  { value: 'write', label: 'write' },
-  { value: 'edit', label: 'edit' }
-]
 
 const INPUT_CLASS = `${WORKBENCH_INPUT_CLASS} text-label`
 
@@ -28,18 +18,18 @@ const SOURCE_GROUP_ORDER: Array<{ source: AgentSkill['source']; label: string }>
   { source: 'other', label: '其他' }
 ]
 
-export function AgentSkillsSettings({ compact = false }: { compact?: boolean } = {}): JSX.Element {
+interface AgentSkillsSettingsProps {
+  compact?: boolean
+}
+
+export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProps): JSX.Element {
   const agentConfig = useAgentSessionStore((s) => s.agentConfig)
   const fetchConfig = useAgentSessionStore((s) => s.fetchConfig)
   const setSkillDirs = useAgentSessionStore((s) => s.setSkillDirs)
   const setSkillEnabled = useAgentSessionStore((s) => s.setSkillEnabled)
-  const addAllowlist = useAgentSessionStore((s) => s.addAllowlist)
-  const removeAllowlist = useAgentSessionStore((s) => s.removeAllowlist)
 
   const [extraDirs, setExtraDirs] = useState<string[]>([])
   const [newDir, setNewDir] = useState('')
-  const [newTool, setNewTool] = useState('*')
-  const [newPattern, setNewPattern] = useState('')
   const [savingDirs, setSavingDirs] = useState(false)
   const [globalSkills, setGlobalSkills] = useState<AgentSkill[]>([])
   const [skillsLoading, setSkillsLoading] = useState(true)
@@ -97,7 +87,6 @@ export function AgentSkillsSettings({ compact = false }: { compact?: boolean } =
   })).filter((group) => group.skills.length > 0)
 
   const candidates = agentConfig?.skillDirCandidates ?? []
-  const allowlist = agentConfig?.allowlist ?? []
   const customDirs = extraDirs.filter((dir) => !candidates.some((candidate) => candidate.path === dir))
   const dirty =
     agentConfig !== null &&
@@ -111,11 +100,11 @@ export function AgentSkillsSettings({ compact = false }: { compact?: boolean } =
   }
 
   return (
-    <div className="space-y-5 text-label">
+    <div className="space-y-4 rounded-xl glass-panel p-4 text-label">
       <div>
         <div className="mb-2 flex items-center gap-2 text-body font-medium text-text-primary">
           <AppIcon name="folder_open" size={16} className="text-primary" />
-          <span>全局 Skills 目录</span>
+          <span>目录</span>
         </div>
         <div
           className={`overflow-hidden rounded-lg border border-white/70 bg-white/55 divide-y divide-black/[0.05] dark:border-white/10 dark:bg-white/5 dark:divide-white/10 ${
@@ -228,7 +217,7 @@ export function AgentSkillsSettings({ compact = false }: { compact?: boolean } =
       <div className="border-t border-black/[0.05] pt-4 dark:border-white/10">
         <div className="mb-2 flex items-center gap-2 text-body font-medium text-text-primary">
           <AppIcon name="checklist" size={16} className="text-primary" />
-          <span>Skills</span>
+          <span>Skill 列表</span>
         </div>
         {skillsLoading ? (
           <div className="px-1 py-2 text-caption text-text-secondary">加载中…</div>
@@ -287,74 +276,6 @@ export function AgentSkillsSettings({ compact = false }: { compact?: boolean } =
         <div className="mt-1.5 px-1 text-caption text-text-secondary/80">
           停用后新会话不再加载该 skill，进行中的会话不受影响
         </div>
-      </div>
-
-      <div className="border-t border-black/[0.05] pt-4 dark:border-white/10">
-        <div className="mb-2 text-body font-medium text-text-primary">命令放行名单</div>
-        {allowlist.length > 0 && (
-          <div
-            className={`mb-2 overflow-hidden rounded-lg border border-white/70 bg-white/55 divide-y divide-black/[0.05] dark:border-white/10 dark:bg-white/5 dark:divide-white/10 ${
-              compact ? 'max-h-32 overflow-y-auto' : ''
-            }`}
-          >
-            {allowlist.map((entry) => (
-              <div key={entry.id} className="flex items-center gap-2.5 px-3 py-2">
-                <span className="shrink-0 rounded bg-black/5 px-1.5 py-0.5 font-mono text-caption text-text-secondary dark:bg-white/10">
-                  {entry.tool}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-mono text-label text-text-primary" title={entry.pattern}>
-                  {entry.pattern}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void removeAllowlist(entry.id)}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-500"
-                  title="移除"
-                >
-                  <AppIcon name="delete" size={14} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="flex items-center gap-2">
-          <select
-            value={newTool}
-            onChange={(e) => setNewTool(e.target.value)}
-            className={`w-28 shrink-0 ${INPUT_CLASS}`}
-          >
-            {TOOL_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <input
-            type="text"
-            value={newPattern}
-            onChange={(e) => setNewPattern(e.target.value)}
-            placeholder="输入命令前缀（如 git status）"
-            className={`min-w-0 flex-1 font-mono ${INPUT_CLASS}`}
-          />
-          <button
-            type="button"
-            onClick={() => {
-              const pattern = newPattern.trim()
-              if (!pattern) return
-              void addAllowlist(newTool.trim() || '*', pattern)
-              setNewPattern('')
-            }}
-            disabled={!newPattern.trim()}
-            className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-40 dark:border-white/10 dark:bg-white/5"
-          >
-            <AppIcon name="add" size={14} />
-            <span>添加</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="border-t border-black/[0.05] pt-4 dark:border-white/10">
-        <AgentGlobalRulesSettings compact={compact} />
       </div>
     </div>
   )

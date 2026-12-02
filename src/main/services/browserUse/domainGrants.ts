@@ -1,7 +1,7 @@
 /**
  * Browser-use 域名授权存储。
  *
- * 三级授权（契约第四节）：
+ * 三级授权：
  * - allow-session：本次应用运行期内放行（内存，不落盘）
  * - allow-always：永久放行（electron-store `browseruse_domain_grants`）
  * - deny：会话内拒绝（内存，不落盘——用户的"拒绝"是一次性表态，

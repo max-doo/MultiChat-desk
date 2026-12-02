@@ -747,7 +747,7 @@ export class ProviderQuotaService {
             resetsAt: w.resetsAt
           }
     )
-    // 零积分账号（实证：国际版免费账号四类积分组全 0、无积分包，但 x0.00 定价的
+    // 零积分账号（实测：国际版免费账号四类积分组全 0、无积分包，但 x0.00 定价的
     // 免费模型照常可用）不能渲染成空白卡片——空窗无信息。目录缓存里有零成本模型时
     // 说明"免费模型不耗积分"，否则只陈述无积分。
     let sourceLabel: string | undefined

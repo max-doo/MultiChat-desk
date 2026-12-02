@@ -10,6 +10,8 @@ import type {
   AgentForkOrigin,
   AgentGatewayApiType,
   AgentGatewayTestResult,
+  AgentGlobalMemoryEntry,
+  AgentGlobalMemoryFile,
   AgentProvider,
   AgentProviderModel,
   AgentProviderQuota,
@@ -121,6 +123,38 @@ export interface AgentProviderInfo {
   configured: boolean
   authStatus?: { ok: boolean; error?: string }
   models: string[]
+}
+
+/** MCP 服务器编辑表单输入（第一期只开放 direct/deferred/hidden 三档）。 */
+export interface McpServerInput {
+  name: string
+  type: 'stdio' | 'http'
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+  cwd?: string
+  url?: string
+  headers?: Record<string, string>
+  exposure: 'direct' | 'deferred' | 'hidden'
+  toolExposure?: Record<string, string>
+  enabled?: boolean
+  description?: string
+}
+
+/** MCP 服务器状态视图（主进程归并：配置 + 信任 + notify 失败明细 + 会话可用性）。 */
+export interface McpServerView {
+  name: string
+  type: 'stdio' | 'http'
+  config: Record<string, unknown>
+  enabled: boolean
+  exposure: string
+  exposureAdjusted: boolean
+  trusted: boolean
+  lastError?: string
+  configErrors: string[]
+  /** 跨会话归并的工具可用性（"工具可用"语义而非实时连接，方案 3.5）。 */
+  toolCount: number
+  sessionCount: number
 }
 
 export interface AgentSkill {
@@ -252,6 +286,15 @@ export interface AgentIpcApi {
     error?: string
   }>
   agentSetGlobalRules: (content: string) => Promise<{ success: boolean; error?: string }>
+  agentGetGlobalMemory: () => Promise<{
+    success: boolean
+    data?: AgentGlobalMemoryFile
+    error?: string
+  }>
+  agentSetGlobalMemory: (input: {
+    preamble: string
+    entries: AgentGlobalMemoryEntry[]
+  }) => Promise<{ success: boolean; data?: { lines: number }; error?: string }>
   agentGetConfig: () => Promise<{ success: boolean; data?: AgentConfig; error?: string }>
   agentSetSkillDirs: (dirs: string[]) => Promise<{ success: boolean; error?: string }>
   agentAllowlistAdd: (
@@ -259,6 +302,17 @@ export interface AgentIpcApi {
     pattern: string
   ) => Promise<{ success: boolean; data?: AgentAllowlistEntry; error?: string }>
   agentAllowlistRemove: (id: string) => Promise<{ success: boolean; error?: string }>
+  // MCP 服务器配置（docs/agent/agent-mcp-integration-design.md）
+  mcpListServers: () => Promise<{
+    success: boolean
+    data?: { servers: McpServerView[]; configErrors: string[]; bridgeError: string | null }
+    error?: string
+  }>
+  mcpUpsertServer: (input: McpServerInput) => Promise<{ success: boolean; data?: { replaced: boolean }; error?: string }>
+  mcpRemoveServer: (name: string) => Promise<{ success: boolean; error?: string }>
+  mcpSetServerEnabled: (name: string, enabled: boolean) => Promise<{ success: boolean; error?: string }>
+  mcpSetServerTrusted: (name: string, trusted: boolean) => Promise<{ success: boolean; error?: string }>
+  mcpGetServerLog: (name?: string, maxLines?: number) => Promise<{ success: boolean; data?: string[]; error?: string }>
   agentGetRuntimeSnapshot: (sessionId?: string, ownerId?: string) => Promise<{
     success: boolean
     data?: AgentRuntimeSnapshot

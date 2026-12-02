@@ -1,19 +1,11 @@
 /**
- * 内置 Worker 类型注册表：角色 prompt 文本、工具 allowlist、默认 max_turns。
+ * 内置 Worker 类型注册表：角色提示词、工具 allowlist 与默认 max_turns。
+ * 类型是产品内置行为，用户自定义类型不在当前范围。
  *
- * 角色资产按 docs/agent/agent-subagent-dev-plan.md 第 6 章定制（借鉴 gotgenes
- * 与 nicobailon/pi-subagents 的角色设计，按 MultiDeck 语境用中文重写）。
- * 类型是产品内置行为，内嵌为代码常量而非外置 md 文件；用户自定义类型不在首版范围。
- *
- * 工具限制语义（pi SDK v1.6 契约，装配时必须逐字遵守）：
- * - allowlist 是严格语义：只有显式列出的工具存在，漏列即静默缺失——
- *   customTools 同样被 `tools` 过滤，所以 notify_parent/ask_parent 必须显式列入。
- * - 返回 null 表示该类型不限工具，装配层退化用 `+shell` 修饰器形态（与父会话同款），
- *   此时 pi 默认集（read/bash|powershell/edit/write）+ 全部 customTools 可用。
- * - shell 指平台 shell 工具（Windows 为 powershell，其余 bash），与父会话
- *   `shellToolForPlatform()` 同源，由装配层代入，本表用占位符表达。
- * - 严格 allowlist 形态下 MCP 工具默认仍注册（空名单才禁用 MCP）；
- *   MultiDeck 首版不启用 MCP，此语义仅为记录，装配代码无需额外处理。
+ * allowlist 是严格语义：未显式列出的工具会静默缺失，customTools 同样受 tools
+ * 过滤，因此 notify_parent/ask_parent 必须显式列入。null 表示不限工具；shell
+ * 由装配层替换为平台工具名。MCP 工具在严格 allowlist 下仍默认注册（空名单才
+ * 禁用），需要隔离时用 excludeTools 的 mcp__* 通配。
  */
 
 import type { WorkerType } from '../../shared/types/subagent'
@@ -22,7 +14,7 @@ import { shellToolForPlatform } from './shell'
 /** Worker 子会话必备的协议工具（上行通道），严格 allowlist 时必须显式列入。 */
 export const CHILD_PROTOCOL_TOOL_NAMES = ['notify_parent', 'ask_parent'] as const
 
-/** 父侧三个派发工具名——进 Worker 会话 excludeTools 防递归（首版不支持嵌套派发）。 */
+/** 父侧三个派发工具名——进 Worker 会话 excludeTools 防递归（当前不支持嵌套派发）。 */
 export const PARENT_SIDE_TOOL_NAMES = ['subagent', 'worker_result', 'worker_steer'] as const
 
 /** 工具名占位符：装配层替换为平台 shell 工具名（powershell | bash）。 */

@@ -38,6 +38,8 @@ import type {
   AgentCompactResult,
   AgentCustomGatewaySpec,
   AgentEditorContext,
+  AgentGlobalMemoryEntry,
+  AgentGlobalMemoryFile,
   AgentFavoriteModel,
   AgentForkOrigin,
   AgentGatewayTestResult,
@@ -992,6 +994,13 @@ const api = {
     ipcRenderer.invoke('agent:get-global-rules'),
   agentSetGlobalRules: (content: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:set-global-rules', { content }),
+  agentGetGlobalMemory: (): Promise<{ success: boolean; data?: AgentGlobalMemoryFile; error?: string }> =>
+    ipcRenderer.invoke('agent:get-global-memory'),
+  agentSetGlobalMemory: (input: {
+    preamble: string
+    entries: AgentGlobalMemoryEntry[]
+  }): Promise<{ success: boolean; data?: { lines: number }; error?: string }> =>
+    ipcRenderer.invoke('agent:set-global-memory', input),
   agentGetConfig: (): Promise<{
     success: boolean
     data?: {
@@ -1010,6 +1019,19 @@ const api = {
     ipcRenderer.invoke('agent:allowlist-add', { tool, pattern }),
   agentAllowlistRemove: (id: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:allowlist-remove', { id }),
+  // MCP 服务器配置（docs/agent/agent-mcp-integration-design.md）
+  mcpListServers: (): Promise<{ success: boolean; data?: { servers: Array<Record<string, unknown>>; configErrors: string[]; bridgeError: string | null }; error?: string }> =>
+    ipcRenderer.invoke('mcp:list-servers'),
+  mcpUpsertServer: (input: Record<string, unknown>): Promise<{ success: boolean; data?: { replaced: boolean }; error?: string }> =>
+    ipcRenderer.invoke('mcp:upsert-server', input),
+  mcpRemoveServer: (name: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('mcp:remove-server', { name }),
+  mcpSetServerEnabled: (name: string, enabled: boolean): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('mcp:set-server-enabled', { name, enabled }),
+  mcpSetServerTrusted: (name: string, trusted: boolean): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('mcp:set-server-trusted', { name, trusted }),
+  mcpGetServerLog: (name?: string, maxLines?: number): Promise<{ success: boolean; data?: string[]; error?: string }> =>
+    ipcRenderer.invoke('mcp:get-server-log', { name, maxLines }),
   agentGetRuntimeSnapshot: (sessionId?: string, ownerId?: string): Promise<{ success: boolean; data?: AgentRuntimeSnapshot; error?: string }> =>
     ipcRenderer.invoke('agent:get-runtime-snapshot', { sessionId, ownerId }),
   agentGetSessionStatus: (sessionId?: string, ownerId?: string): Promise<{ success: boolean; data?: AgentSessionStatus | null; error?: string }> =>

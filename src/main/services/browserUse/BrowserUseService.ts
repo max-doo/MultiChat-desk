@@ -1,20 +1,11 @@
 /**
  * BrowserUseService — browser-use 主进程单例。
  *
- * 职责（契约 docs/agent/browser-use-impl-contract.md 第二节）：
- * - 目标注册表：wcId → { paneId, url, webContents }，由渲染层 browser 面板登记/注销；
- * - 面板创建仲裁：向主窗口发 browseruse:create-pane，等待 browseruse:pane-created 回执（8s 超时）；
- * - 感知：webContents.executeJavaScript 注入 domSerializer，管理 snapshotId 代际与元素元数据缓存；
- * - 动作：webContents.debugger CDP（Input domain），attach/detach 防御沿用 AutomationService 模式；
- * - 演出：动作期间向主窗口广播 overlay-state / cursor-move；
- * - 下载拦截：overlay active 期间目标 pane 的 will-download 取消并回传结构化说明；
- * - 域名授权：DomainGrantRegistry，经 PermissionEngine 的 browser hooks 集成审批流。
+ * 管理目标 pane、面板创建仲裁、DOM 快照与动作、overlay 演出、下载拦截和域名授权。
+ * snapshot/navigate/scroll 后重索引；click/type 仅在 DOM 哈希变化时递增
+ * snapshotId，同一代际内允许连续动作；过期 snapshotId 一律拒绝。
  *
- * 快照代际语义（契约第四节）：
- * - browser_snapshot / navigate / scroll 后重索引并递增 snapshotId；
- * - click/type 后做序列化哈希对比，DOM 变化才递增并刷新缓存；无变化保持原代际，
- *   允许 Agent 持同一 snapshotId 连续动作（先输入后提交等链式操作）。
- * - 动作携带过期 snapshotId 一律拒绝。
+ * 详细契约见 docs/agent/browser-use-impl-contract.md。
  */
 
 import electron from 'electron'
@@ -78,7 +69,7 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * CDP 命令与页面求值的硬超时防御：目标页面在导航/崩溃/卡死边缘时，
- * debugger.sendCommand 与 executeJavaScript 都可能永不 resolve（w2-verify 实测
+ * debugger.sendCommand 与 executeJavaScript 都可能永不 resolve（长链操作后的
  * 长链操作后的 mouseWheel 即属此类）。任何一步超时按失败处理并走降级路径，
  * 绝不能让单个动作无限悬挂 Agent 的工具调用。
  */
@@ -435,7 +426,7 @@ export class BrowserUseService {
   }
 
   /**
-   * 目标解析顺序（契约第四节）：
+   * 目标解析顺序：
    * 显式 wcId → 上次操作目标 → 唯一现存面板 → 多面板报错 → 无面板自动创建。
    */
   public async resolveTarget(explicitWcId: number | undefined, allowCreate: boolean, initialUrl?: string): Promise<TargetResolution> {
@@ -536,7 +527,7 @@ export class BrowserUseService {
   /**
    * webviewManager 的 before-input-event 键盘拦截查询：
    * Agent 控制期间用户键盘输入直达聚焦的 webview（遮罩只能拦鼠标），
-   * 实测会把用户的输入泄漏进表单字段（验收 s4 证据），必须主进程拦截。
+   * 实测会把用户的输入泄漏进表单字段，必须主进程拦截。
    */
   public isKeyboardBlocked(wcId: number): boolean {
     return this.isOverlayActive(wcId)
@@ -705,7 +696,7 @@ export class BrowserUseService {
    *   反向亦然：我们不主动 detach 非自有 attach，对方用后即拆导致的通道中断由下次动作时
    *   ensure 重挂恢复（行为抖动可自愈）。
    * 不复用 dispatchFileDrop 的"每次操作 attach/detach"模式：browser-use 动作是高频密集的
-   * 连续调用，w2-verify 实测反复 attach/detach 竞态会随机卡死后续 CDP 命令；
+   * 连续调用，实测反复 attach/detach 竞态会随机卡死后续 CDP 命令；
    * CDP 会话本身支持并发 sendCommand 多路复用。
    */
   private attachedByUs = new Set<number>()
@@ -911,7 +902,7 @@ export class BrowserUseService {
       return { success: false, error: '输入目标元素已从页面中消失，请重新调用 browser_snapshot' }
     }
     // 追加模式下降级重试前的恢复基准：层间失败会把元素值恢复到输入前的原始值，
-    // 避免 insertText 部分写入与后续层级叠加产生重复文本（S2）；
+    // 避免 insertText 部分写入与后续层级叠加产生重复文本；
     // 同时绝不破坏用户输入前已有的内容（不用清空做清理）。
     const originalReadback = await this.evaluateInPage<{ found: boolean; value: string }>(wc, buildReadbackExpression(element))
     const originalValue = originalReadback?.found ? originalReadback.value : ''
@@ -970,7 +961,7 @@ export class BrowserUseService {
     }
 
     // 层二：execCommand insertText（contenteditable/ProseMirror 框架感知）。
-    // 层一部分写入但读回不匹配时先恢复到输入前原值再降级（保留用户已有内容）（S2）。
+    // 层一部分写入但读回不匹配时先恢复到输入前原值再降级（保留用户已有内容）。
     if (!method) {
       if (!clear) {
         await this.evaluateInPage<{ done: boolean }>(wc, buildValueInjectionTypeExpression(element, originalValue, true))
@@ -1161,7 +1152,7 @@ export class BrowserUseService {
       return { success: false, error: `导航超时或失败：页面未能加载 ${expectedUrl}` }
     }
     // chrome-error:// 是 Chromium 错误页（DNS 失败/拒绝连接等），不能当作导航成功——
-    // 行为验收证实无此判定时负例域名会被误报「已打开 chrome-error 页」。
+    // 实测无此判定时负例域名会被误报「已打开 chrome-error 页」。
     // 双判：getURL 嗅探覆盖失败发生在监听窗口之前的残留态，事件监听覆盖等待期间发生的失败。
     if (finalUrl.startsWith('chrome-error://')) {
       return { success: false, error: `导航失败：无法加载 ${expectedUrl}（网络错误或域名不可达）` }
@@ -1181,7 +1172,7 @@ export class BrowserUseService {
     return { success: true, finalUrl, title }
   }
 
-  /** 截图：CDP Page.captureScreenshot（spike 已验证路径），返回 JPEG Buffer。 */
+  /** 截图：CDP Page.captureScreenshot，返回 JPEG Buffer。 */
   public async captureScreenshot(target: BrowserActionTarget): Promise<{ success: boolean; jpeg?: Buffer; error?: string }> {
     const { wc, wcId } = target
     this.noteOverlayActivity(wcId)

@@ -21,22 +21,17 @@ interface StoredPlatformAuthEntry {
 }
 
 /**
- * 双通道判断登录态，与 UI 共用 persist:shared 分区，读到的就是当前真实状态：
- * ① cookie 名单（chatgpt/gemini/doubao/grok/yuanbao/qwen/chatglm/yiyan/arena）；
- * ② 页面 localStorage（deepseek 的 userToken、kimi 的 refresh_token）。
+ * 双通道判断登录态，与 UI 共用 persist:shared 分区：
+ * - cookie 通道（含需按值校验的 chatglm/yuanbao）；
+ * - localStorage 通道覆盖 deepseek/kimi 等凭证不在 cookie 的平台。
  *
- * 两个通道都要看，不能只看 cookie：deepseek 的 cookie 只有设备标识，kimi 完全不用 cookie
- * 存凭证，只看 cookie 会把已登录误判成游客。判定顺序是
- * "cookie 命中 → 已登录；否则 localStorage 给出结论 → 采用；都没有 → 未知"。
- * 反过来，名字命中也不等于已登录：chatglm/yuanbao 游客态会写同名 cookie，须再按值否决
- * （platformAuthCookieRules）。
+ * 判定顺序：cookie 命中 → 已登录；否则看 localStorage；都没有 → 未知。
+ * 不能只看 cookie：deepseek 的 cookie 只有设备标识，kimi 完全不用 cookie；
+ * 名字命中也不等于登录，chatglm/yuanbao 游客态会写同名 cookie，须按值否决。
  *
- * cookie 通道直读分区、不加载页面；localStorage 通道优先复用已打开的 WebContents，
- * 需要时（`allowPageLoad`）才临时加载一次目标站点——只有这样做才能读到 Kimi 这类
- * 凭证完全不在 cookie 里的平台，且读到的是站点自己恢复出来的真实登录态。
- *
- * 只按平台名单精确匹配：通用"名字像凭证"的启发式会把 __Host-id-token-nonce（grok 游客态
- * 一次性 nonce）、sid 类统计 cookie 误判成登录，实测已证伪，因此不采用。
+ * cookie 直读分区、不加载页面；localStorage 优先复用已打开 WebContents，
+ * 仅在 allowPageLoad 时临时加载站点。只按平台名单精确匹配，通用启发式会把
+ * grok 游客 nonce、统计 sid 等误判为登录。
  */
 export class AuthStateService {
   private static readonly STORAGE_LOAD_TIMEOUT_MS = 12_000

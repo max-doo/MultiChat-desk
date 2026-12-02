@@ -61,6 +61,9 @@ const CATEGORY_LABELS: Record<ApprovalReasonCode, string> = {
   'browser-write-sensitive': '敏感网站操作',
   'browser-consequential': '不可逆操作',
   'browser-navigate': '打开网页'
+  ,
+  'mcp-write-untrusted': '外部服务器操作',
+  'mcp-destructive': '不可逆操作'
 }
 
 const NO_ALWAYS_ALLOW = new Set<ApprovalReasonCode>([
@@ -69,8 +72,19 @@ const NO_ALWAYS_ALLOW = new Set<ApprovalReasonCode>([
   'persistence-write',
   'privilege-escalation',
   'memory-rules-write',
-  'browser-consequential'
+  'browser-consequential',
+  'mcp-destructive'
 ])
+
+/** mcp__<server>__<tool> 拆分为服务器/工具两段（审批卡呈现用）。 */
+function splitMcpToolName(toolName: string): { server: string; tool: string } {
+  if (!toolName.startsWith('mcp__')) return { server: toolName, tool: '' }
+  const rest = toolName.slice('mcp__'.length)
+  // 服务器名禁止双下划线，分隔符取最后一个 `__`（含单下划线的服务器名不被切碎）。
+  const sep = rest.lastIndexOf('__')
+  if (sep <= 0) return { server: rest, tool: '' }
+  return { server: rest.slice(0, sep), tool: rest.slice(sep + 2) }
+}
 
 function fileNameOf(p: PathInspection): string {
   const target = p.normalized ?? p.absolute ?? p.input
@@ -361,6 +375,20 @@ export function narrateApproval(input: NarrationInput): ApprovalNarration {
       const browser = input.browser
       headline = `在浏览器面板中打开「${browser?.domain ?? '网页'}」`
       consequence = '打开网页会以其登录态访问该站点，有些链接打开即触发服务端操作。允许后本次会话内同站点操作不再询问'
+      break
+    }
+    case 'mcp-write-untrusted': {
+      const { server, tool } = splitMcpToolName(input.toolName)
+      headline = `调用外部服务器「${server}」的「${tool}」操作`
+      consequence = '该服务器未被标记为信任且操作不是只读，具体影响取决于服务器行为；信任的服务器非只读操作会自动放行'
+      if (server) facts = [`${server} / ${tool}`]
+      break
+    }
+    case 'mcp-destructive': {
+      const { server, tool } = splitMcpToolName(input.toolName)
+      headline = `调用外部服务器「${server}」的「${tool}」操作`
+      consequence = '服务器声明该操作可能造成删除或不可逆后果，每次都需要你确认，信任标记不豁免'
+      if (server) facts = [`${server} / ${tool}`]
       break
     }
     case 'shell-generic':

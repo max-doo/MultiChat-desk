@@ -1,5 +1,5 @@
 /**
- * 渲染进程内存压力监控（Phase 2a 防 OOM 底座）。
+ * 渲染进程内存压力监控。
  *
  * 工作方式：
  * - 定时读取 app.getAppMetrics()（memoryKB 跨平台统一按 KB 处理，折算 MB）；

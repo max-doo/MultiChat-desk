@@ -385,14 +385,9 @@ function deauthorizeWorkspaceRoot(workspaceRoot: string): void {
   authorizedWorkspaceRoots.delete(path.resolve(workspaceRoot))
 }
 
-// ---------------------------------------------------------------------------
-// 多工作区注册池（引用计数模型）
-//
-// owners 由前端按 paneId 登记；旧三栏工作台不传 ownerId，统一归入
-// LEGACY_WORKBENCH_OWNER。计数归零才执行完整回收（unwatch/缓存/noteManager/
-// 解除协议授权）。owner 归属按发起 IPC 的 webContents 记账，渲染进程销毁时
-// 兜底清理其名下全部 owner 引用。
-// ---------------------------------------------------------------------------
+// 多工作区注册池（引用计数）：owners 由前端按 paneId 登记，旧三栏归入
+// LEGACY_WORKBENCH_OWNER；计数归零才回收（unwatch/缓存/noteManager/授权）。
+// owner 按 IPC webContents 记账，渲染进程销毁时兜底清理。
 
 export interface WorkspaceRegistration {
   root: string

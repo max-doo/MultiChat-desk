@@ -16,14 +16,9 @@ let summaryPromptsWatcher: import('fs').FSWatcher | null = null
 let summaryPromptsChangeTimer: NodeJS.Timeout | null = null
 
 /**
- * 初始化模块，设置数据目录，并完成旧目录迁移
- *
- * 迁移规则（迁移在 bootstrap 之前执行）：
- * 1. 新目录 summary-prompts 已存在 → 直接用，不动旧目录。
- * 2. 新目录不存在、旧目录 agent-prompts 存在 → rename 旧→新；rename 失败（跨卷/占用）回退递归 copy + rm。
- * 3. 两者都不存在 → ensureSummaryPromptsDir 创建空目录，由 bootstrap 种子预设。
- *
- * 同步实现：在 app whenReady 之前、模块加载期同步执行，确保后续 watcher / bootstrap 看到的是迁移后的状态。
+ * 初始化数据目录，并在 bootstrap 前同步完成旧目录迁移。
+ * 新目录存在则不动旧目录；否则 rename agent-prompts，失败回退 copy + rm；
+ * 两者都不存在时创建空目录，由 bootstrap 种子预设。
  */
 export function initSummaryPrompts(dataPath: string): void {
     summaryPromptsDir = join(dataPath, 'summary-prompts')

@@ -154,7 +154,7 @@ import type {
 } from '../shared/types/diffReview'
 import { AgentSessionService } from './services/AgentSessionService'
 import { TerminalService } from './services/TerminalService'
-import type { AgentEditorContext } from '../shared/types/agentRuntime'
+import type { AgentEditorContext, AgentGlobalMemoryEntry } from '../shared/types/agentRuntime'
 import type { TerminalCreateOptions } from '../shared/types/terminal'
 import { convertPptx as convertPptxDocument, readConvertedPdfRange } from './services/pptxConvertService'
 import { getBundledSkillsRoot } from './services/bundledSkills'
@@ -308,7 +308,10 @@ export async function registerIpcHandlers(
     await historyManager.ready
     const agentSessionService = new AgentSessionService(store, () => getMainWindow()?.webContents ?? null)
     await agentSessionService.init()
-    app.once('will-quit', () => agentSessionService.dispose())
+    app.once('will-quit', (event) => {
+      event.preventDefault()
+      void agentSessionService.dispose().finally(() => app.quit())
+    })
     // browser-use 服务单例：目标注册表 + 面板创建仲裁 + 动作/感知内核。
     // 注册即装配 PermissionEngine 域名授权 hooks，须在 Agent 会话创建工具前完成。
     const browserUseService = initBrowserUseService({
@@ -2267,11 +2270,8 @@ export async function registerIpcHandlers(
         catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
     })
 
-    // ------------------------------------------------------------------
-    // 多工作区注册池 IPC（Phase 2a）
-    // ownerId 由前端按 paneId 传入；不传时归入 legacy owner（单工作区语义）。
-    // webContentsId 从 event.sender 取得——渲染层无法伪造，销毁时按它兜底清理。
-    // ------------------------------------------------------------------
+    // 多工作区注册池 IPC：ownerId 由前端按 paneId 传入，缺省归入 legacy owner；
+    // webContentsId 从 event.sender 取得，销毁时按它兜底清理。
     const resolveOwnerId = (value: unknown): string =>
         typeof value === 'string' && value.trim() ? value.trim() : LEGACY_WORKBENCH_OWNER
 
@@ -2298,7 +2298,7 @@ export async function registerIpcHandlers(
         } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
     })
 
-    // 聚焦/活跃时间刷新：下载落盘按"最近活跃工作区"推断，Phase 2b 面板聚焦时调用。
+    // 聚焦/活跃时间刷新：下载落盘按"最近活跃工作区"推断，面板聚焦时调用。
     ipcMain.handle('workbench:workspace-touch', (_event, payload: { workspaceRoot: string; ownerId?: string }) => {
         try {
             workbenchTouchWorkspaceOwner(payload?.workspaceRoot, payload?.ownerId ? resolveOwnerId(payload.ownerId) : undefined)
@@ -2791,9 +2791,8 @@ export async function registerIpcHandlers(
         }
     })
 
-    // ==================== genoffice 编辑器系统能力桥（打印 / 导出 / 拾取 / 邮件合并 / 拼写） ====================
-    // 语义移植自上游 genoffice docs-main.ts；授权模型为 per-webContents 内存集合，
-    // 窗口/渲染进程销毁时经 webContents 'destroyed' 回收（注册点见本函数末尾附近）。
+    // genoffice 编辑器系统能力桥（打印 / 导出 / 拾取 / 邮件合并 / 拼写）：
+    // 授权模型为 per-webContents 内存集合，窗口销毁时经 'destroyed' 回收。
 
     // ---- 打印链 ----
 
@@ -2896,7 +2895,7 @@ export async function registerIpcHandlers(
                 if (!genofficeImageExportTemps.get(wcId)?.has(filePath)) shell.showItemInFolder(filePath)
                 return { success: true, data: { ok: true, path: filePath } }
             } catch (err: unknown) {
-                // 路径已授权，渲染层可按上游语义重试同一目标
+                // 路径已授权，渲染层可按原语义重试同一目标
                 const error = err instanceof Error ? err.message : String(err)
                 return { success: true, data: { ok: false, error, path: filePath } }
             }
@@ -2906,7 +2905,7 @@ export async function registerIpcHandlers(
         }
     })
 
-    // 导出 HTML：保存对话框 + 原子写。图片恒嵌入（MultiChat 移植无 lazy-media），html 原样落盘。
+    // 导出 HTML：保存对话框 + 原子写；图片恒嵌入，html 原样落盘。
     ipcMain.handle('genoffice:export-html', async (event, defaultName: string, html: string, outPath?: string) => {
         try {
             if (typeof html !== 'string' || !html) return { success: true, data: { ok: false, error: 'empty document' } }
@@ -3213,7 +3212,7 @@ export async function registerIpcHandlers(
         }
     })
 
-    // 图片另存为：编辑器图片在 MultiChat 移植中恒为 data: URL（全嵌入）；保存对话框 + 写盘
+    // 图片另存为：编辑器图片恒为 data: URL；保存对话框 + 写盘。
     ipcMain.handle('genoffice:save-image-as', async (event, src: unknown) => {
         try {
             if (typeof src !== 'string' || !isSavableImageUrl(src) || !/^data:/i.test(src)) {
@@ -3287,7 +3286,7 @@ export async function registerIpcHandlers(
 
     // ---- 复制嵌入图片到剪贴板：image + html 双格式（外部应用拿真位图，跨文档粘贴拿 <img>）。
     // html 携带显示尺寸与 data-image-meta（尺寸/对齐），in-app 粘贴按 meta 还原而非回退位图像素。
-    // 非 data:image 输入（上游 lazy-media 分支）在本移植中不存在，直接拒绝。
+    // 非 data:image 输入直接拒绝。
     ipcMain.handle('genoffice:copy-image-to-clipboard', async (_event, dataUrl: unknown, meta: unknown) => {
         try {
             // 渲染层位图：base64 解码 + 栅格化前先校验（巨大 data URL 会 OOM 主进程）
@@ -4686,10 +4685,8 @@ export async function registerIpcHandlers(
         }
     })
 
-    // ---------------------------------------------------------------
-    // Worker（子 Agent）通道族：handler 委托 AgentSessionService 的宿主占位方法，
-    // 内核未接线时统一返回 'worker service not wired'（接线后自动生效）。
-    // ---------------------------------------------------------------
+    // Worker（子 Agent）通道族：委托 AgentSessionService 宿主方法，
+    // 未接线时统一返回 'worker service not wired'。
     ipcMain.handle('agent:worker-list', async (_event, payload: { sessionId: string }) => {
         try {
             const data = await agentSessionService.workerList(payload.sessionId)
@@ -4866,9 +4863,103 @@ export async function registerIpcHandlers(
         }
     })
 
+    ipcMain.handle('agent:get-global-memory', async () => {
+        try {
+            const data = await agentSessionService.readGlobalMemory()
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('agent:set-global-memory', async (_event, payload: {
+        preamble: string
+        entries: AgentGlobalMemoryEntry[]
+    }) => {
+        try {
+            const data = await agentSessionService.writeGlobalMemory({
+                preamble: typeof payload?.preamble === 'string' ? payload.preamble : '',
+                entries: Array.isArray(payload?.entries) ? payload.entries : []
+            })
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
     ipcMain.handle('agent:allowlist-add', async (_event, payload: { tool: string; pattern: string }) => {
         try {
             const data = agentSessionService.addAllowlistEntry(payload.tool ?? '*', payload.pattern ?? '')
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    // MCP 配置归 McpConfigService；变更只对新会话生效，运行中会话保持不变。
+    ipcMain.handle('mcp:list-servers', async () => {
+        try {
+            const data = {
+                servers: agentSessionService.listMcpServers(),
+                configErrors: agentSessionService.getMcpConfigService().getGlobalConfigErrors(),
+                bridgeError: agentSessionService.getMcpBridgeError()
+            }
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('mcp:upsert-server', async (_event, payload: Record<string, unknown>) => {
+        try {
+            if (!payload || typeof payload.name !== 'string') {
+                return { success: false, error: 'name 参数缺失' }
+            }
+            const data = agentSessionService.getMcpConfigService().upsertServer(payload as never)
+            return { success: true, data }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('mcp:remove-server', async (_event, payload: { name: string }) => {
+        try {
+            agentSessionService.getMcpConfigService().removeServer(payload?.name ?? '')
+            return { success: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('mcp:set-server-enabled', async (_event, payload: { name: string; enabled: boolean }) => {
+        try {
+            agentSessionService.getMcpConfigService().setServerEnabled(payload?.name ?? '', payload?.enabled !== false)
+            return { success: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('mcp:set-server-trusted', async (_event, payload: { name: string; trusted: boolean }) => {
+        try {
+            agentSessionService.getMcpConfigService().setServerTrusted(payload?.name ?? '', payload?.trusted === true)
+            return { success: true }
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err)
+            return { success: false, error }
+        }
+    })
+
+    ipcMain.handle('mcp:get-server-log', async (_event, payload: { name?: string; maxLines?: number }) => {
+        try {
+            const data = await agentSessionService.getMcpConfigService().readLogTail(payload?.name, payload?.maxLines)
             return { success: true, data }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)

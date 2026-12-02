@@ -1,7 +1,7 @@
 /**
  * memoryPrompt.ts — 记忆系统的静态纪律指令（英文，注入 <addendum> 区段）。
  *
- * 设计依据 docs/agent/agent-memory-design.md 3.3，经两轮修订：
+ * 设计依据 docs/agent/agent-memory-design.md：
  * - 英文撰写（用户明确偏好，与 Miao preamble 一致）；
  * - 引用精确的注入位置标签（<project_instructions> / <memory_snapshot> 等），
  *   不让模型对"内容在哪里"产生歧义；
@@ -37,5 +37,21 @@ Always write memory with the write_memory tool (targets: global / project / rule
 Before working on project-specific modules, historical decisions, or environment issues, scan the Memory Index for relevant detail pages first.
 When the user says "last time", "before", "as we agreed", check memory before answering.
 If the index has no match but you suspect a record exists, grep .multideck/memory/.
+</memory_system>`
+}
+
+/**
+ * Worker 的只读记忆指引。worker 没有 write_memory，不能复用主代理提示词，
+ * 否则会向它宣告不存在的能力。这里只说明记忆快照、详情页按需读取和写入归属父代理。
+ */
+export function workerMemoryGuidancePrompt(): string {
+  return `<memory_system access="read-only">
+You may see a hidden <memory_snapshot> message in the conversation. It is persistent memory maintained by the parent agent of the main session:
+
+- <global_memory>: cross-project facts, always current as of the latest snapshot.
+- <project_memory_index>: one-line index routing to detail pages under .multideck/memory/ (see the detail_dir attribute). Detail pages are never injected in full — read them on demand when the index suggests relevance; grep that directory if the index has no match but you suspect a record exists.
+
+Memory is read-only for you. You have no write_memory tool, so never attempt to create or edit memory files or the Memory Index region in AGENTS.md — the parent agent owns all memory writes.
+If you uncover a fact of durable value (a verified environment quirk, a non-obvious project decision and its rationale), include it in your final report to the parent agent; the parent decides whether it belongs in memory.
 </memory_system>`
 }

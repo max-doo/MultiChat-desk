@@ -1,7 +1,7 @@
 /**
  * memoryTool.ts — write_memory 自定义工具：记忆系统的唯一写入口。
  *
- * 设计依据 docs/agent/agent-memory-design.md 3.2。相对纯 write/edit 的硬保证：
+ * 设计依据 docs/agent/agent-memory-design.md。相对纯 write/edit 的硬保证：
  * - 权限分档：global/project 在 auto 模式免审批；rules（全局 AGENTS.md）始终
  *   弹用户批准（permissionPolicy 特判，无 path 参数故白名单无法绕过）。
  * - 容量硬约束：MEMORY.md / 索引区写入前校验 100 行上限，超限拒绝并返回行数。

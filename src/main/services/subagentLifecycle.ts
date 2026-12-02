@@ -1,33 +1,18 @@
 /**
  * Worker turn 预算策略与 turn 循环驱动。
  *
- * 语义逐行对照 scratch/subagent-research/gotgenes/src/lifecycle/turn-limits.ts
- * 与 lifecycle/subagent-session.ts（方案文档第 4.5/4.6 节要求的测试烧出来的隐契约）：
- *
- * ① 预算预警只在 warnAt（= maxTurns − wrapUpTurns，下界 0）边界【一次性】发出，
- *    剩余 N 轮时一条，不是每轮重复——重复警告挤占 Worker 上下文且稀释注意力；
- *    经 sendCustomMessage（triggerTurn: false）纯上下文注入，不用 steer——
- *    steer 会强制 agent loop 再走一轮，把最终答案替换为对警告的回应。
- * ② 警告只在【调用过工具的 turn】之后发出——纯文本 turn 之后警告永远不会被
- *    模型读到（那就是最终答案 turn，循环已结束）。
- * ③ 没有工具调用的收尾 turn 是自然终结的最终答案，【不予打断】——Worker 恰好在
- *    第 max_turns 轮直接作答、未调工具时 run 正常完成；只有调用了工具的 ceiling
- *    turn 才触发硬停（abort）；turn_start 越界的（steer 强续导致的）在开始即停。
- * ④ 失败/中止的 turn 不消耗预算。
- *
- * provider 错误检测（隐契约，pi 不对 provider 失败抛异常）：run 会以"安静的成功
- * 空结果"结束——必须订阅 message_end 事件实时记录 stopReason==='error'，且不能
- * 事后扫 session.messages（overflow 恢复会把证据抹掉）。
- *
- * usage 口径（issue 同款教训）：lifetime 累计逐轮累加 input/output/cacheWrite；
- * cacheRead 不累计——它是每轮重读累计前缀的瞬时值，求和会 N 倍虚增。
+ * - 预算预警只在 warnAt（maxTurns − wrapUpTurns）边界发一次，且只在调用过工具的
+ *   turn 之后发；纯文本最终答案不打断。
+ * - 未调用工具的 ceiling turn 正常完成；调用工具的 ceiling turn 或越界 turn_start
+ *   才硬停。失败/中止的 turn 不消耗预算。
+ * - provider 错误不抛异常，run 可能以空结果“成功”结束；必须实时监听 message_end
+ *   记录 stopReason==='error'，不能事后扫描历史。
+ * - usage 逐轮累计 input/output/cacheWrite；cacheRead 是瞬时值，不累计。
  */
 
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent'
 
-// ---------------------------------------------------------------------------
-// turn 预算（对照 turn-limits.ts）
-// ---------------------------------------------------------------------------
+// turn 预算
 
 export type TurnBudgetPhase = 'within' | 'warned' | 'exhausted'
 
@@ -130,9 +115,7 @@ export function wrappedUpAtTurnLimit(outcome: { status: string; turnBudget?: Wor
   return outcome.status === 'completed' && outcome.turnBudget?.phase === 'warned'
 }
 
-// ---------------------------------------------------------------------------
-// turn 循环驱动（对照 subagent-session.ts）
-// ---------------------------------------------------------------------------
+// turn 循环驱动
 
 /** 一次 turn 循环的结果。 */
 export interface TurnLoopResult {

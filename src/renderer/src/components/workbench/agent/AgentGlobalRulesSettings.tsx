@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AgentIpcApi } from '../../../types/agent'
-import { AppIcon } from '../../icons/AppIcon'
 import { Button } from '../../ui/FormControls'
 
 function getAgentApi(): AgentIpcApi {
@@ -76,10 +75,6 @@ export function AgentGlobalRulesSettings({ compact = false }: { compact?: boolea
 
   return (
     <div>
-      <div className="mb-2 flex items-center gap-2 text-body font-medium text-text-primary">
-        <AppIcon name="edit_note" size={16} className="text-primary" />
-        <span>全局规则</span>
-      </div>
       {state === 'loading' ? (
         <div className="px-1 py-2 text-caption text-text-secondary">加载中…</div>
       ) : state === 'error' ? (

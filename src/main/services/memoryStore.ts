@@ -1,14 +1,8 @@
 /**
- * memoryStore.ts — Agent 记忆系统的文件存储与编排层。
- *
- * 设计依据 docs/agent/agent-memory-design.md：
- * - 全局记忆 <agentDir>/MEMORY.md（上限 100 行，全文注入隐藏消息）
- * - 全局规则 <agentDir>/AGENTS.md（用户主权，write_memory 仅能 upsert/remove ## 小节）
- * - 项目记忆 <cwd>/.multideck/memory/<slug>.md（详情页，frontmatter summary 是事实源）
- * - 项目索引 <cwd>/AGENTS.md 的 multideck:memory-index 标记区（可重建派生缓存）
- *
- * 全部写入：进程内按路径互斥锁 + 临时文件 rename 原子落盘。
- * 容量校验在写入前完成，超限拒绝并返回行数统计（不做半写状态）。
+ * Agent 记忆文件存储与编排层（设计见 docs/agent/agent-memory-design.md）。
+ * 管理全局 MEMORY.md、全局规则 agentDir/AGENTS.md、项目记忆 .multideck/memory/
+ * 以及 cwd/AGENTS.md 的可重建索引区。所有写入按路径互斥并使用临时文件 rename；
+ * 容量校验在写入前完成。
  */
 
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promises'
@@ -47,9 +41,7 @@ export interface ProjectIndexEntry {
   summary: string
 }
 
-// ---------------------------------------------------------------------------
 // 通用工具
-// ---------------------------------------------------------------------------
 
 /** 行数统计：空串 0 行；其余按换行符计数（结尾换行不产生额外空行）。 */
 export function countLines(text: string): number {
@@ -172,9 +164,7 @@ export function rejectIfSecret(text: string, where: string): void {
   }
 }
 
-// ---------------------------------------------------------------------------
 // AGENTS.md 记忆索引区：提取 / 剥离 / 重建
-// ---------------------------------------------------------------------------
 
 interface IndexRegionSlice {
   start: number
@@ -186,7 +176,7 @@ interface IndexRegionSlice {
  * 在原始字节（不归一化）上定位索引区：标记必须是整行内容（允许行内横向空白）。
  *
  * 不用正则 \\s 匹配——\\s 含 \r\n 会跨行吞掉标记前后的空行与换行符
- * （运行时验收实证：CRLF 文件经一次 splice 后标记行与正文粘连、文件出现混合换行）。
+ * （CRLF 文件经一次 splice 后标记行与正文粘连、文件出现混合换行）。
  * 改为字面定位 + 行边界手工展开，字节语义完全显式：
  * - region.start = start 标记行的行首
  * - region.end = end 标记行内容末尾（**不含**该行的换行符——行尾换行属外部内容，
@@ -288,7 +278,7 @@ export function renderIndexRegion(entries: ProjectIndexEntry[]): string {
 
 /**
  * 在 AGENTS.md 全文中替换（或追加创建）索引区，返回新全文。
- * 字节保真是硬契约（验收标准）：标记区外内容——包括换行符风格、行尾空白、
+ * 字节保真是硬契约：标记区外内容——包括换行符风格、行尾空白、
  * 小节间空行——逐字节透传；只有索引区内部按文件主导换行符重写。
  */
 export function spliceIndexRegion(content: string | null, regionInner: string): string {
@@ -309,9 +299,7 @@ export function spliceIndexRegion(content: string | null, regionInner: string): 
   return raw + block + eol
 }
 
-// ---------------------------------------------------------------------------
 // 详情页 frontmatter
-// ---------------------------------------------------------------------------
 
 export function parseDetailSummary(content: string): string | null {
   const normalized = normalizeNewlines(content)
@@ -329,9 +317,7 @@ export function renderDetailPage(summary: string, body: string): string {
   return `---\nsummary: ${summary.replace(/\s+/g, ' ').trim()}\nupdated: ${todayStamp()}\n---\n\n${cleanBody}\n`
 }
 
-// ---------------------------------------------------------------------------
-// 全局 MEMORY.md 条目编排（## key · 日期 小节，外科手术式替换保序保原文）
-// ---------------------------------------------------------------------------
+// 全局 MEMORY.md 条目编排：按 ## key · 日期 小节替换，保序保原文
 
 interface MemorySection {
   key: string
@@ -381,6 +367,38 @@ export interface GlobalMemoryOps {
   read(): Promise<string | null>
 }
 
+export interface GlobalMemoryEntry {
+  key: string
+  date: string
+  content: string
+}
+
+export function parseGlobalMemory(content: string | null): { preamble: string; entries: GlobalMemoryEntry[] } {
+  const { preamble, sections } = splitMemorySections(content ?? '')
+  return {
+    preamble: preamble.join('\n').trim(),
+    entries: sections.map((section) => {
+      const heading = section.lines[0].match(MEMORY_HEADING_PATTERN)
+      return {
+        key: section.key,
+        date: heading?.[2] ?? '',
+        content: section.lines.slice(1).join('\n').replace(/^\n+/, '').replace(/\n+$/, '')
+      }
+    })
+  }
+}
+
+export function renderGlobalMemory(preamble: string, entries: GlobalMemoryEntry[]): string {
+  const parts: string[] = []
+  const cleanPreamble = normalizeNewlines(preamble).trim()
+  if (cleanPreamble) parts.push(cleanPreamble)
+  for (const entry of entries) {
+    const cleanContent = normalizeNewlines(entry.content).replace(/^\n+/, '').replace(/\n+$/, '')
+    parts.push([`## ${entry.key} · ${entry.date}`, ...cleanContent.split('\n')].join('\n'))
+  }
+  return parts.length > 0 ? parts.join('\n\n') + '\n' : ''
+}
+
 export function globalMemoryOps(memoryPath: string): GlobalMemoryOps {
   return {
     async read() {
@@ -425,7 +443,12 @@ export function globalMemoryOps(memoryPath: string): GlobalMemoryOps {
     },
     async rewrite(content) {
       return withFileLock(memoryPath, async () => {
-        const next = normalizeNewlines(content).trimEnd() + '\n'
+        const normalized = normalizeNewlines(content).trimEnd()
+        if (!normalized) {
+          await rm(memoryPath, { force: true })
+          return { lines: 0 }
+        }
+        const next = normalized + '\n'
         const lines = countLines(next)
         if (lines > MEMORY_LINE_CAP) {
           throw new MemoryError(`rewrite 内容为 ${lines} 行，超过 ${MEMORY_LINE_CAP} 行上限。`, 'capacity', {
@@ -440,9 +463,7 @@ export function globalMemoryOps(memoryPath: string): GlobalMemoryOps {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 项目记忆编排（详情页 + 索引区同步；先详情后索引，中断可 rebuild-index 自愈）
-// ---------------------------------------------------------------------------
+// 项目记忆编排：先详情后索引，中断可由 rebuild-index 自愈
 
 async function readIndexEntries(agentsPath: string): Promise<ProjectIndexEntry[]> {
   const content = await readTextIfExists(agentsPath)
@@ -563,9 +584,7 @@ export function projectMemoryOps(cwd: string): ProjectMemoryOps {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 全局 AGENTS.md 规则小节（## key）编排：按行区间外科手术，其余字节原样透传
-// ---------------------------------------------------------------------------
+// 全局 AGENTS.md 规则小节编排：按行区间替换，其余字节原样透传
 
 interface RawLine {
   start: number
@@ -745,9 +764,7 @@ export function rulesOps(agentsPath: string): RulesOps {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 记忆快照（动态注入内容组装）
-// ---------------------------------------------------------------------------
+// 记忆快照
 
 function escapeXmlAttr(value: string): string {
   return value

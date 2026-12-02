@@ -1,28 +1,11 @@
 /**
  * Worker 通知闸门：完成通知与通报注入父会话的时机控制与格式化。
  *
- * 逐行对照 scratch/subagent-research/gotgenes/src/observation/notification.ts
- * 的关键设计（方案文档 4.6 节要求的隐契约）：
- *
- * - 投递方式：deliverAs 'followUp' + triggerTurn true。triggerTurn false 时只落盘
- *   不触发 run，"完成通知被主 Agent 阅读并整合"永远不会发生——这是二值命门。
- *   pi 内核时序事实（已核对 dist/core/agent-session.js）：空闲态 triggerTurn 走
- *   _startRun 同步置忙，同 tick 的后续投递自然落 followUp 队列进同一个 run；
- *   agent_settled 发射期间投递会被 pi 自己 defer 到 settled 段尾，不会穿透。
- * - 时机闸门：父 run 进行中暂存不投递（onParentAgentStart/Settled 控制），settle
- *   后 flush——半途注入会打断父的推理流。pi 的 followUp 是不可召回的（父 run 中途
- *   拉取了结果会重复收到），所以暂存在这里——消费状态仍可查阅的地方。
- * - flush 时重读：每条暂存通知在真正发出时重新检查 claimed/consumed/replaced
- *   （排队期间可能已 resume/steer/被拉取，不能投递过期快照）。completion 通知可被
- *   该 Worker 后续 resume 取代（新事实覆盖旧事实，原位替换保持顺序）；update 是
- *   两两不同的独立事实，互不取代。
- * - update 通道送达即记账：markUpdateAnnounced 后结果载体不再重复渲染该条通报。
- *
- * MultiDeck 特有增量——压缩防线（gotgenes 无此问题，pi 宿主语义见
- * .memory/KNOWLEDGE.md「本地 Agent 压缩时序」）：sendCustomMessage 的 triggerTurn
- * 分支直进 _startRun 无压缩守卫，而 agent_settled 恰好也是手动压缩 flush 的触发
- * 点——通知点燃的 run 可能与压缩真并发。emit 前必须复查父会话压缩状态，压缩中
- * 重新入闸门，compaction_end 后（经 setImmediate 归一时序）再 flush。
+ * - 通知以 followUp + triggerTurn 投递；父 run 进行中先暂存，settled 后 flush，
+ *   避免中途打断推理。flush 时重读 claimed/consumed/replaced，不投递过期快照。
+ * - 完成通知可被后续 resume 取代；update 是独立事实，送达后立即记账。
+ * - 父会话压缩中重新入闸门，compaction_end 后再 flush，避免通知点燃的 run
+ *   与手动压缩并发。
  */
 
 import type { WorkerStatus } from '../../shared/types/subagent'
@@ -35,13 +18,11 @@ export const WORKER_RESULT_MAX_CHARS = 20_000
 /** notify_parent 通报的字符上限。 */
 export const UPDATE_MESSAGE_MAX_LENGTH = 2000
 
-/** 自定义消息 customType：完成通知与通报（渲染层可据此特殊渲染，首版按文本展示）。 */
+/** 自定义消息 customType：完成通知与通报（渲染层可据此特殊渲染，当前按文本展示）。 */
 export const WORKER_NOTIFICATION_CUSTOM_TYPE = 'worker-notification'
 export const WORKER_UPDATE_CUSTOM_TYPE = 'worker-update'
 
-// ---------------------------------------------------------------------------
 // 纯函数：XML 转义与格式化
-// ---------------------------------------------------------------------------
 
 /** XML 特殊字符转义（含引号，属性位也安全）。 */
 export function escapeXml(s: string): string {
@@ -129,9 +110,7 @@ export function renderQuestionAffordance(workerId: string, question: string | un
   )
 }
 
-// ---------------------------------------------------------------------------
-// 闸门依赖的结构化视图（由 SubagentService 的内部对象实现）
-// ---------------------------------------------------------------------------
+// 闸门依赖的结构化视图
 
 /** Worker 级身份与累计指标（跨 run 累计）。 */
 export interface NotificationWorkerView {
@@ -141,7 +120,7 @@ export interface NotificationWorkerView {
   toolUses: number
   tokensTotal: number
   compactionCount: number
-  /** Worker 名下累计变更文件数（distinct 路径，方案 5.2 完成通知摘要）。 */
+  /** Worker 名下累计变更文件数（distinct 路径）。 */
   filesChanged?: number
   /** 当前 resume 拒绝原因；undefined = 可续跑。 */
   resumeRefusal?: string
@@ -184,9 +163,7 @@ export interface ParentNotificationSink {
   hasPendingCompactionWork(): boolean
 }
 
-// ---------------------------------------------------------------------------
-// 格式化：通知文本
-// ---------------------------------------------------------------------------
+// 通知文本格式化
 
 function joinNotificationLines(lines: Array<string | null>): string {
   return lines.filter((line): line is string => line != null).join('\n')
@@ -252,9 +229,7 @@ function buildPointerLines(worker: NotificationWorkerView, run: NotificationRunV
   )
 }
 
-// ---------------------------------------------------------------------------
 // 通知闸门
-// ---------------------------------------------------------------------------
 
 type PendingAnnouncement =
   | { kind: 'completion'; worker: NotificationWorkerView; run: NotificationRunView }

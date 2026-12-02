@@ -62,7 +62,7 @@ export interface NormalizedTrackedPath {
  * per-turn 基线与审阅基线是两个独立数据，存储分离，此处只把同一时刻的内容快照
  * 旁路一份给 diffReviewService.ensureBaseline（幂等，首写者胜出）。
  *
- * 捕获条件（与设计 5.1 接线点约定一致）：
+ * 捕获条件：
  * - 文件类别为 markdown（getFileCategory 判定）；
  * - 文件在工作区内（displayPath 被成功相对化；相对化失败说明在工作区外或特殊路径）；
  * - content 为 Buffer（既有文件）或 null（新建文件）；undefined 表示快照缺失

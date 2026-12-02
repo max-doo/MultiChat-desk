@@ -679,7 +679,7 @@ export class AgentTaskService {
 
   private async captureGeneratedImage(task: TaskEntry, wc: WebContents, selectors: Awaited<ReturnType<typeof automationService.getPlatformSelectors>>, signal: AbortSignal): Promise<void> {
     try {
-      // 图片 DOM 常晚于文本稳定数十秒才挂载（豆包实测 30-90s）。
+      // 图片 DOM 常晚于文本稳定数十秒才挂载（实测 30-90s）。
       // 探针用 generateExtractImagesScript(genImageOnly=true)：只认生图专用容器内 img/canvas/a[download]/blob，
       // 返回真实图片数量——比"下载按钮存在"更可靠（yiyan 的 cos-icon-download 恒在会误判）。
       // genImageOnly 避免把用户上传附件的回显缩略图当成"已生成"产物。

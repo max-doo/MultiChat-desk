@@ -1,21 +1,12 @@
 /**
- * Browser-use 感知内核：DOM 序列化注入脚本。
+ * Browser-use DOM 序列化注入脚本。
  *
- * 以 spike 阶段实测验证过的 DOM 提取脚本为基线
- * 进化而来，输出 llmText 格式与 spike 兼容（[N]<tag ...>），相对 spike 的增量：
- * - xpath 双索引：每个可交互元素记录 index + xpath + scopePath（iframe/shadow 嵌套链），
- *   供动作层在元素 detach 后按 xpath 逐级重定位（browser-use-design.md 4.3-4）。
- * - shadow DOM 穿透：递归进入 shadowRoot（延续 webviewScripts.ts 的穿透经验）。
- * - 同源 iframe 穿透：递归时按 frame 相对顶层视口的偏移累加坐标，
- *   元素 x/y 统一输出为顶层视口 CSS 坐标系；跨域 iframe 输出占位标注。
- * - token 三道闸：视口（当前页带）内元素全量输出、页带外只列交互元素一行摘要、
- *   单节点文本 80 字符截断；总量超 MAX_TOTAL_CHARS 且文档可分页时按视口高分页，
- *   返回 page/totalPages，调用方以 opts.page 翻页。
- * - 可交互元素打标 data-browseruse-idx（每次提取开头清理旧标记）。
+ * 输出 [N]<tag ...> 的 llmText；元素带 index + xpath + scopePath，供 detach 后
+ * 重定位。支持 shadow DOM 与同源 iframe（坐标统一到顶层视口；跨域 iframe 输出
+ * 占位），通过视口分档与总量上限控制 token，并用 data-browseruse-idx 标记元素。
  *
- * 脚本本体是页面内纯 JS，与宿主仓库版本无关；以字符串导出，
- * 由 BrowserUseService 通过 webContents.executeJavaScript / debugger evaluate 注入。
- * 注意：模板串使用 String.raw，内部代码不得出现反引号与 ${ 序列。
+ * 脚本以字符串导出，经 executeJavaScript/debugger 注入；String.raw 模板内禁止
+ * 出现反引号和 ${ 序列。
  */
 
 import type { SerializerOptions } from './serializerTypes'
@@ -359,8 +350,7 @@ function serializeDomForBrowserUse(opts) {
  * 不依赖 document.evaluate 对 shadowRoot/绝对路径的实现差异）。
  * 返回命中元素或 null。该函数体不独立 evaluate——DOM 节点无法跨进程回传；
  * 消费方式是把 SCOPE_RESOLVER_SCRIPT 内联进更大的动作脚本
- * （如 click/type 的注入脚本中先解析再操作），W2 动作层在元素 detach 后用它重定位。
- * w1-verify.mjs 用它做全元素 round-trip 断言。
+ * （如 click/type 的注入脚本中先解析再操作），动作层在元素 detach 后用它重定位。
  */
 export const SCOPE_RESOLVER_SCRIPT = String.raw`
 function resolveBrowserUseElement(meta) {

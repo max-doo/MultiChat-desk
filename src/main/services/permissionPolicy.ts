@@ -160,6 +160,51 @@ function getToolEffect(toolName: string): ToolEffect {
   return BUILTIN_TOOL_EFFECTS[toolName] ?? UNKNOWN_EFFECT
 }
 
+// MCP 工具按 destructive、信任状态与只读注解分层；注解和信任状态在运行时
+// 经宿主注册的解析器查询，不写入静态 effect 表。
+
+export interface McpToolPermissionInfo {
+  /** 服务器声明 readOnlyHint === true（未声明视为非只读）。 */
+  readOnly: boolean
+  /** 服务器声明 destructiveHint === true。 */
+  destructive: boolean
+  /** 用户在设置 UI 标记的服务器级信任。 */
+  trusted: boolean
+}
+
+export interface McpToolResolution {
+  server: string
+  tool: string
+  info: McpToolPermissionInfo
+}
+
+export type McpToolResolver = (server: string, tool: string) => McpToolPermissionInfo | null
+
+let mcpToolResolver: McpToolResolver | null = null
+
+/** 宿主（AgentSessionService）启动时注入；null 表示 MCP 权限分层未启用。 */
+export function registerMcpToolResolver(resolver: McpToolResolver | null): void {
+  mcpToolResolver = resolver
+}
+
+/** 解析 mcp__<server>__<tool> 工具名；非 MCP 工具返回 null。 */
+export function parseMcpToolName(toolName: string): { server: string; tool: string } | null {
+  const normalized = toolName.toLowerCase()
+  if (!normalized.startsWith('mcp__')) return null
+  const rest = normalized.slice('mcp__'.length)
+  // 服务器名禁止双下划线，因此按最后一个 __ 切分。
+  const sep = rest.lastIndexOf('__')
+  if (sep <= 0) return null
+  return { server: rest.slice(0, sep), tool: rest.slice(sep + 2) }
+}
+
+/** MCP 资源工具（内核 resources.ts）：读操作，跨服务器，无 mcp__ 前缀。 */
+export const MCP_RESOURCE_TOOL_NAMES = new Set([
+  'list_mcp_resources',
+  'list_mcp_resource_templates',
+  'read_mcp_resource'
+])
+
 
 export interface PermissionContext {
   modeId: ExtendedModeId
@@ -346,6 +391,8 @@ export type ApprovalReasonCode =
   | 'browser-write-sensitive'
   | 'browser-consequential'
   | 'browser-navigate'
+  | 'mcp-write-untrusted'
+  | 'mcp-destructive'
 
 /**
  * Map an analyzer rejectReason string to its narration category. Text is
@@ -1084,6 +1131,64 @@ export function decidePermission(
   analyzerVerdict?: CommandAnalyzerVerdict | null
 ): PermissionDecisionResult {
   const effect = getToolEffect(context.toolName)
+
+  // MCP 权限按注解与信任状态动态决议；解析失败按未信任非只读保守处理。
+  const mcpName = parseMcpToolName(context.toolName)
+  if (mcpName) {
+    const info = mcpToolResolver?.(mcpName.server, mcpName.tool) ?? {
+      readOnly: false,
+      destructive: false,
+      trusted: false
+    }
+    const base = {
+      effect,
+      risk: (info.destructive ? 'delete' : info.readOnly ? 'read' : 'write') as ToolEffectKind,
+      paths: [] as PathInspection[],
+      target: `mcp ${mcpName.server}/${mcpName.tool}`
+    }
+    if (context.modeId === 'readonly') {
+      return { ...base, decision: 'deny', reason: 'readonly 模式拒绝一切外部服务调用。' }
+    }
+    if (info.destructive) {
+      return {
+        ...base,
+        decision: context.interactive ? 'ask' : 'deny',
+        reasonCode: context.interactive ? ('mcp-destructive' as const) : undefined,
+        reason: '服务器声明该工具可能造成删除或不可逆后果，信任标记不豁免，每次都需要你确认。'
+      }
+    }
+    if (info.readOnly) {
+      return { ...base, decision: 'allow', reason: '服务器声明该工具为只读，无本地副作用。' }
+    }
+    if (info.trusted) {
+      return { ...base, decision: 'allow', reason: '该服务器已被你标记为信任，非只读工具自动放行。' }
+    }
+    return {
+      ...base,
+      decision: context.interactive ? 'ask' : 'deny',
+      reasonCode: context.interactive ? ('mcp-write-untrusted' as const) : undefined,
+      reason: '该外部服务器未标记信任且工具非只读，具体影响取决于服务器行为。'
+    }
+  }
+
+  // 内核资源工具没有 mcp__ 前缀，按只读处理；归属服务器仅用于展示。
+  if (MCP_RESOURCE_TOOL_NAMES.has(context.toolName)) {
+    const serverArg =
+      context.args && typeof context.args === 'object'
+        ? (context.args as Record<string, unknown>).server
+        : undefined
+    const server = typeof serverArg === 'string' ? serverArg.trim() : ''
+    const base = {
+      effect,
+      risk: 'read' as ToolEffectKind,
+      paths: [] as PathInspection[],
+      target: server ? `mcp ${server}/${context.toolName}` : `mcp ${context.toolName}`
+    }
+    if (context.modeId === 'readonly') {
+      return { ...base, decision: 'deny', reason: 'readonly 模式拒绝一切外部服务调用。' }
+    }
+    return { ...base, decision: 'allow', reason: '内核声明该资源工具为只读，无本地副作用。' }
+  }
 
   // write_memory 特判：副作用被工具实现结构性地收敛在记忆文件与索引标记区内，
   // 通用"工作区边界"语义不适用（无 path 参数），按 target 分档裁决。
