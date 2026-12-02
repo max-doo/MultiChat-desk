@@ -17,8 +17,8 @@ import type { AnnotationCaptureRequest } from '../shared/types/annotations'
 import type { ContextMenuEntry } from '../shared/types/contextMenu'
 import { WORKBENCH_FILE_SCHEME } from './services/workbenchService'
 import { authStateService } from './services/AuthStateService'
-import { hasGoogleLoginCookie, reloadMatchingWebviews, unwrapSigninRedirectUrl } from './services/sessionCookieService'
-import { detectSystemBrowser, externalBrowserAuthService } from './services/externalBrowserAuthService'
+import { hasGoogleLoginCookie, initGoogleAuthCookieTracker, isGoogleCookieDomain, isGoogleSignedInCached, reloadMatchingWebviews, unwrapSigninRedirectUrl } from './services/sessionCookieService'
+import { detectSystemBrowser, externalBrowserAuthService, isThirdPartyGoogleOAuthUrl } from './services/externalBrowserAuthService'
 import { getBrowserUseService } from './services/browserUse'
 import { platformAuthStorage } from '../shared/config/selectors'
 import type { NoteManager } from './noteManager'
@@ -372,6 +372,41 @@ function isGoogleAddSessionUrl(value: string): boolean {
     return url.pathname.toLowerCase().startsWith('/addsession')
 }
 
+function isGoogleHardRejectedUrl(value: string): boolean {
+    const url = parseHttpUrl(value)
+    if (!url || url.hostname.toLowerCase() !== 'accounts.google.com') return false
+    const lowerPath = url.pathname.toLowerCase()
+    return lowerPath.includes('/rejected') || lowerPath.includes('/deniedsigninrejected')
+}
+
+function isGoogleNeedsExternalFallbackUrl(value: string): boolean {
+    const url = parseHttpUrl(value)
+    if (!url || url.hostname.toLowerCase() !== 'accounts.google.com') return false
+    const lowerPath = url.pathname.toLowerCase()
+    return (
+        lowerPath.startsWith('/v3/signin/identifier') ||
+        lowerPath.startsWith('/v3/signin/pwd') ||
+        lowerPath.startsWith('/v3/signin/rejected') ||
+        lowerPath.startsWith('/deniedsigninrejected')
+    )
+}
+
+function isGooglePassiveOrAuthUserSwitchUrl(value: string): boolean {
+    const url = parseHttpUrl(value)
+    if (!url || url.hostname.toLowerCase() !== 'accounts.google.com') return false
+    if (url.searchParams.get('passive') === 'true') return true
+    if (url.searchParams.has('authuser')) {
+        const continueParam = url.searchParams.get('continue')
+        if (continueParam) {
+            const cont = parseHttpUrl(unwrapSigninRedirectUrl(continueParam))
+            if (cont && cont.hostname.toLowerCase() === 'gemini.google.com') {
+                return true
+            }
+        }
+    }
+    return false
+}
+
 function resolveFallbackReturnUrl(wc: Electron.WebContents): string | undefined {
     const currentRaw = unwrapSigninRedirectUrl(wc.getURL())
     const current = parseHttpUrl(currentRaw)
@@ -603,6 +638,7 @@ let sharedSessionHardened = false
  * 判定当前为非标准浏览器环境。幂等：多次调用只生效一次。
  */
 export function setupSharedSessionUserAgent(): void {
+    initGoogleAuthCookieTracker()
     const sharedSession = session.fromPartition(SHARED_PARTITION)
     const { userAgent, chromeMajor, platform } = buildStandardChromeUserAgent()
     sharedSession.setUserAgent(userAgent)
@@ -985,19 +1021,27 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             })
             return
         }
-        if (
-            webContents.getType() === 'webview' &&
-            isInteractiveGoogleSignInUrl(url) &&
-            externalBrowserAuthService.canAutoTrigger(webContents.id)
-        ) {
-            e.preventDefault()
-            console.log('[Main] Intercepting Google interactive sign-in, launching external browser, wcId:', webContents.id)
-            void externalBrowserAuthService.start({
-                targetUrl: url,
-                targetWcId: webContents.id,
-                fallbackReturnUrl: resolveFallbackReturnUrl(webContents)
-            })
-            return
+        if (webContents.getType() === 'webview' && isInteractiveGoogleSignInUrl(url)) {
+            const currentUrl = webContents.getURL()
+            const isThirdPartyOAuth = isThirdPartyGoogleOAuthUrl(url, currentUrl)
+            const needsExternalFallback = isGoogleNeedsExternalFallbackUrl(url)
+            const hardRejected = isGoogleHardRejectedUrl(url)
+
+            if (isThirdPartyOAuth && isGoogleSignedInCached() && !needsExternalFallback) {
+                // 第三方 OAuth 且应用内已登录 Google：不拦截，直接复用已有 Google 会话
+            } else if (externalBrowserAuthService.canAutoTrigger(webContents.id) || hardRejected) {
+                e.preventDefault()
+                console.log('[Main] Intercepting Google interactive sign-in, launching external browser, wcId:', webContents.id)
+                const currentIsGoogleProduct = isGoogleCookieDomain(parseHttpUrl(currentUrl)?.hostname ?? '')
+                void externalBrowserAuthService.start({
+                    targetUrl: url,
+                    targetWcId: webContents.id,
+                    fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
+                    ...(isThirdPartyOAuth && !needsExternalFallback ? { resumeOAuthUrl: url } : {}),
+                    ...(!isThirdPartyOAuth && currentIsGoogleProduct && isGoogleSignedInCached() ? { addAccount: true } : {})
+                })
+                return
+            }
         }
         if (parseHttpUrl(url)?.hostname === 'accounts.google.com') {
             isInGoogleAuthFlow = true
@@ -1010,17 +1054,32 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
         console.log('[Main][DEBUG] did-navigate:', logUrlHost(url), '| isInAuthFlow:', isInGoogleAuthFlow)
         if (!isGoogleAuthPage(url)) {
             externalBrowserAuthService.clearDismissedWebContents(webContents.id)
-        } else if (
-            webContents.getType() === 'webview' &&
-            isInteractiveGoogleSignInUrl(url) &&
-            externalBrowserAuthService.canAutoTrigger(webContents.id)
-        ) {
-            console.log('[Main] Google interactive sign-in landed in webview, launching external browser, wcId:', webContents.id)
-            void externalBrowserAuthService.start({
-                targetUrl: url,
-                targetWcId: webContents.id,
-                fallbackReturnUrl: resolveFallbackReturnUrl(webContents)
-            })
+        } else if (webContents.getType() === 'webview') {
+            const fallbackReturnUrl = resolveFallbackReturnUrl(webContents)
+            const isThirdPartyOAuth = isThirdPartyGoogleOAuthUrl(url, fallbackReturnUrl)
+            const hardRejected = isGoogleHardRejectedUrl(url)
+            const needsExternalFallback = isGoogleNeedsExternalFallbackUrl(url)
+            const currentAuthStatus = externalBrowserAuthService.getStatus()
+            const authBusy = currentAuthStatus.phase === 'waiting_browser' || currentAuthStatus.phase === 'extracting'
+
+            if (isThirdPartyOAuth && isGoogleSignedInCached() && !needsExternalFallback) {
+                // 第三方 OAuth 在已登录 Google 时直连，不拉起外部浏览器
+            } else if (
+                (!authBusy && hardRejected && detectSystemBrowser() !== null) ||
+                (needsExternalFallback && externalBrowserAuthService.canAutoTrigger(webContents.id)) ||
+                (!isThirdPartyOAuth && isInteractiveGoogleSignInUrl(url) && externalBrowserAuthService.canAutoTrigger(webContents.id))
+            ) {
+                console.log('[Main] Google interactive sign-in landed in webview, launching external browser, wcId:', webContents.id)
+                const currentIsGoogleProduct = isGoogleCookieDomain(parseHttpUrl(fallbackReturnUrl ?? '')?.hostname ?? '')
+                void externalBrowserAuthService.start({
+                    targetUrl: url,
+                    targetWcId: webContents.id,
+                    fallbackReturnUrl,
+                    ...(isGoogleAddSessionUrl(url) || (!isThirdPartyOAuth && currentIsGoogleProduct && isGoogleSignedInCached())
+                        ? { addAccount: true }
+                        : {})
+                })
+            }
         }
         if (isInGoogleAuthFlow && isGeminiUrl(url)) {
             const duration = Date.now() - authFlowStartTime
@@ -1197,16 +1256,21 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             const url = sepIdx > 0 ? payload.substring(sepIdx + 1) : payload
             console.log('[Webview]', webContents.id, 'open link:', logUrlHost(url))
 
-            // 登录/认证 URL 优先拉起独立系统浏览器登录并自动同步 Cookie；无可用浏览器时退回内置纯净登录窗
+            // 登录/认证 URL：第三方 OAuth 在已登录 Google 时直接在应用内窗口复用登录态；
+            // Google 自有产品或未登录场景下优先拉起独立系统浏览器登录并自动同步 Cookie
             if (isGoogleAuthUrl(url, true)) {
-                if (detectSystemBrowser() !== null) {
+                const isThirdPartyOAuth = isThirdPartyGoogleOAuthUrl(url, webContents.getURL())
+                if (isThirdPartyOAuth && !isGoogleAddSessionUrl(url) && isGoogleSignedInCached()) {
+                    console.log('[Main] Reusing signed-in Google account in clean auth window:', logUrlHost(url))
+                    openCleanGoogleAuthWindow(url, webContents)
+                } else if (detectSystemBrowser() !== null) {
                     if (webContents.getType() === 'webview') {
                         console.log('[Main] Auth URL detected, launching external browser auth:', logUrlHost(url))
                         void externalBrowserAuthService.start({
                             targetUrl: url,
                             targetWcId: webContents.id,
                             fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
-                            addAccount: isGoogleAddSessionUrl(url)
+                            addAccount: isGoogleAddSessionUrl(url) || (!isThirdPartyOAuth && isGoogleSignedInCached())
                         })
                     }
                 } else {
@@ -1239,10 +1303,29 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
         childWindow.setMenuBarVisibility(false)
         showAndFocusWindow(childWindow)
 
+        const openerIsGoogle = isGoogleCookieDomain(parseHttpUrl(webContents.getURL())?.hostname ?? '')
         let enteredGoogleAuth = isGoogleAuthUrl(details?.url || '', true)
         let completed = false
 
         const inspectChildUrl = (url: string): void => {
+            if (
+                detectSystemBrowser() !== null &&
+                !completed &&
+                (isGoogleHardRejectedUrl(url) || isGoogleAddSessionUrl(url) || isGoogleNeedsExternalFallbackUrl(url))
+            ) {
+                completed = true
+                if (!childWindow.isDestroyed()) {
+                    childWindow.close()
+                }
+                if (webContents.getType() === 'webview') {
+                    void externalBrowserAuthService.start({
+                        targetWcId: webContents.id,
+                        fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
+                        addAccount: isGoogleAddSessionUrl(url)
+                    })
+                }
+                return
+            }
             if (isGoogleAuthUrl(url, true)) {
                 enteredGoogleAuth = true
                 return
@@ -1265,7 +1348,7 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
 
         childWindow.on('closed', () => {
             browserWindows.delete(childWindow)
-            if (enteredGoogleAuth && !completed) {
+            if (openerIsGoogle && enteredGoogleAuth && !completed) {
                 void hasGoogleLoginCookie().then((signedIn) => {
                     if (signedIn) {
                         reloadMatchingWebviews(['google.com'], 'import', undefined, webContents)
@@ -1336,6 +1419,18 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             return { action: 'deny' }
         }
 
+        if (isGooglePassiveOrAuthUserSwitchUrl(details.url)) {
+            const switchedUrl = details.url
+            setImmediate(() => {
+                if (!webContents.isDestroyed()) {
+                    void webContents.loadURL(switchedUrl).catch((error) => {
+                        console.error('[Main] Failed to load Google passive/authuser switch:', error)
+                    })
+                }
+            })
+            return { action: 'deny' }
+        }
+
         if (details.url === 'about:blank') {
             const currentUrl = webContents.getURL()
             const sourceHost = parseHttpUrl(currentUrl)?.hostname ?? ''
@@ -1359,14 +1454,31 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
         }
 
         if (isGoogleAuthUrl(details.url, true)) {
-            if (detectSystemBrowser() !== null) {
+            const isThirdPartyOAuth = isThirdPartyGoogleOAuthUrl(details.url, webContents.getURL())
+            if (isThirdPartyOAuth && !isGoogleAddSessionUrl(details.url)) {
+                if (isGoogleSignedInCached()) {
+                    console.log('[Main] Reusing signed-in Google account in OAuth popup:', logUrlHost(details.url))
+                    return { action: 'allow', overrideBrowserWindowOptions: createGoogleAuthWindowOptions() }
+                }
+                if (detectSystemBrowser() !== null) {
+                    if (webContents.getType() === 'webview') {
+                        console.log('[Main] Google not signed in, launching external browser for third-party OAuth:', logUrlHost(details.url))
+                        void externalBrowserAuthService.start({
+                            targetUrl: details.url,
+                            targetWcId: webContents.id,
+                            fallbackReturnUrl: resolveFallbackReturnUrl(webContents)
+                        })
+                    }
+                    return { action: 'deny' }
+                }
+            } else if (detectSystemBrowser() !== null) {
                 if (webContents.getType() === 'webview') {
                     console.log('[Main] Launching external browser for Google Auth popup:', logUrlHost(details.url))
                     void externalBrowserAuthService.start({
                         targetUrl: details.url,
                         targetWcId: webContents.id,
                         fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
-                        addAccount: isGoogleAddSessionUrl(details.url)
+                        addAccount: isGoogleAddSessionUrl(details.url) || isGoogleSignedInCached()
                     })
                 }
                 return { action: 'deny' }

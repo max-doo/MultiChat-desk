@@ -29,5 +29,6 @@ export interface ExternalGoogleLoginRequest {
   targetWcId?: number
   fallbackReturnUrl?: string
   addAccount?: boolean
+  resumeOAuthUrl?: string
 }
 

@@ -157,7 +157,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
             <div className="space-y-1">
               <div className="text-body font-medium text-text-primary">登录态已同步</div>
               <p className="text-caption text-text-secondary">
-                已导入 {status.importedCount ?? 0} 条 Cookie，正在刷新页面…
+                {status.message || `已导入 ${status.importedCount ?? 0} 条 Cookie，正在刷新页面…`}
               </p>
             </div>
           </>

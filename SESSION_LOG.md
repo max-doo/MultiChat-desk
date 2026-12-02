@@ -2,6 +2,19 @@
 
 ## 2026-12-02
 
+### 13:08 | Antigravity
+
+- done: Implement persistent Chrome auth profile (Plan A) for Google multi-account coexistence and in-app Google OAuth reuse for third-party sites
+- decision: Persist dedicated userData/auth-browser-profile/<browser>-persistent profile to preserve Chrome DBSC/LSID state across AddSession logins, and exempt third-party OAuth (ChatGPT/Grok/Claude) from external browser launch while Google cookies exist in persist:shared
+- modified:
+  - `src/shared/types/sessionCookies.ts`
+  - `src/main/services/sessionCookieService.ts`
+  - `src/main/services/externalBrowserAuthService.ts`
+  - `src/main/webviewManager.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/renderer/src/components/ExternalAuthOverlay.tsx`
+- lesson: Chrome DBSC binds LSID/1PSIDTS to the profile directory, so AddSession in a fresh temp profile downgrades prior accounts to signed-out; reusing a single dedicated profile with strict profile-dir process lock cleanup solves coexistence while isolating daily Chrome
+
 ### 12:42 | Codex
 
 - done: 修复托盘退出后 electron-vite 开发服务器不结束的回归：will-quit 异步清理增加 3 秒强制退出兜底

@@ -6,6 +6,35 @@ const MAX_IMPORT_BYTES = 2 * 1024 * 1024
 const MAX_IMPORT_COOKIES = 2000
 const GOOGLE_AUTH_COOKIE_NAMES = new Set(['__Secure-1PSID', '__Secure-3PSID', 'SID', 'SAPISID'])
 
+let googleSignedInCache = false
+let googleAuthTrackerInitialized = false
+
+export function isGoogleSignedInCached(): boolean {
+  return googleSignedInCache
+}
+
+export function initGoogleAuthCookieTracker(): void {
+  if (googleAuthTrackerInitialized) return
+  googleAuthTrackerInitialized = true
+
+  void hasGoogleLoginCookie().catch(() => {})
+
+  const sharedSession = session.fromPartition(SHARED_PARTITION)
+  sharedSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
+    if (!GOOGLE_AUTH_COOKIE_NAMES.has(cookie.name) || !isGoogleCookieDomain(cookie.domain || '')) {
+      return
+    }
+    const nowSec = Math.floor(Date.now() / 1000)
+    if (!removed && cookie.value && (typeof cookie.expirationDate !== 'number' || cookie.expirationDate > nowSec)) {
+      googleSignedInCache = true
+      return
+    }
+    if (removed) {
+      void hasGoogleLoginCookie().catch(() => {})
+    }
+  })
+}
+
 export interface ParsedCookieEntry {
   details: Electron.CookiesSetDetails
   baseDomain: string
@@ -288,11 +317,27 @@ export function reloadMatchingWebviews(
   targetBaseDomains: string[],
   mode: 'import' | 'clear',
   preferredUrl?: string,
-  openerWc?: Electron.WebContents
+  openerWc?: Electron.WebContents,
+  resumeUrl?: string
 ): number {
-  if (targetBaseDomains.length === 0) return 0
+  const canResumeOpener = Boolean(
+    mode === 'import' &&
+      resumeUrl &&
+      resumeUrl.startsWith('https://') &&
+      openerWc &&
+      !openerWc.isDestroyed()
+  )
+  if (targetBaseDomains.length === 0 && !canResumeOpener) return 0
   const seenIds = new Set<number>()
   let count = 0
+
+  if (canResumeOpener && openerWc && resumeUrl) {
+    seenIds.add(openerWc.id)
+    void openerWc.loadURL(resumeUrl).catch(() => {})
+    count += 1
+  }
+
+  if (targetBaseDomains.length === 0) return count
 
   for (const wc of webContents.getAllWebContents()) {
     if (wc.isDestroyed() || seenIds.has(wc.id)) continue
@@ -363,11 +408,13 @@ export async function hasGoogleLoginCookie(): Promise<boolean> {
   const sharedSession = session.fromPartition(SHARED_PARTITION)
   const cookies = await sharedSession.cookies.get({ url: 'https://gemini.google.com' })
   const nowSec = Math.floor(Date.now() / 1000)
-  return cookies.some((cookie) => {
+  const signedIn = cookies.some((cookie) => {
     if (!GOOGLE_AUTH_COOKIE_NAMES.has(cookie.name) || !cookie.value) return false
     if (typeof cookie.expirationDate === 'number' && cookie.expirationDate <= nowSec) return false
     return true
   })
+  googleSignedInCache = signedIn
+  return signedIn
 }
 
 export async function clearGoogleAuthCookiesOnly(): Promise<number> {
@@ -395,6 +442,7 @@ export async function clearGoogleAuthCookiesOnly(): Promise<number> {
     storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage']
   })
   await sharedSession.cookies.flushStore()
+  googleSignedInCache = false
   return removed
 }
 
@@ -410,6 +458,7 @@ async function importParsedBatch(
     preferredUrl?: string
     openerWc?: Electron.WebContents
     extraReloadDomains?: string[]
+    resumeUrl?: string
   }
 ): Promise<CookieImportResult> {
   const sharedSession = session.fromPartition(SHARED_PARTITION)
@@ -428,12 +477,21 @@ async function importParsedBatch(
   }
 
   await sharedSession.cookies.flushStore()
+  if (domainSet.has('google.com')) {
+    await hasGoogleLoginCookie().catch(() => {})
+  }
 
   const domains = Array.from(domainSet).sort()
   const reloadTargets = Array.from(new Set([...domains, ...(options?.extraReloadDomains ?? [])]))
   const reloadedWebviews =
     imported > 0
-      ? reloadMatchingWebviews(reloadTargets, 'import', options?.preferredUrl, options?.openerWc)
+      ? reloadMatchingWebviews(
+          reloadTargets,
+          'import',
+          options?.preferredUrl,
+          options?.openerWc,
+          options?.resumeUrl
+        )
       : 0
 
   return {
@@ -451,6 +509,7 @@ export async function importCookieObjects(
     preferredUrl?: string
     openerWc?: Electron.WebContents
     extraReloadDomains?: string[]
+    resumeUrl?: string
   }
 ): Promise<CookieImportResult> {
   const batch = normalizeCookieItems(rawItems)
@@ -500,7 +559,9 @@ export async function exportGoogleCookiesForCdp(): Promise<Record<string, unknow
     }
 
     if (cookie.sameSite === 'no_restriction') {
-      param.sameSite = 'None'
+      if (secure) {
+        param.sameSite = 'None'
+      }
     } else if (cookie.sameSite === 'lax') {
       param.sameSite = 'Lax'
     } else if (cookie.sameSite === 'strict') {

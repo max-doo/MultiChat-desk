@@ -2299,6 +2299,7 @@ export async function registerIpcHandlers(
 
     ipcMain.handle('session:clear-google-cookies', async () => {
         try {
+            await externalBrowserAuthService.resetPersistentProfiles()
             return { success: true, data: await clearGoogleAuthCookies() }
         } catch (err: unknown) {
             const error = err instanceof Error ? err.message : String(err)
@@ -2326,7 +2327,8 @@ export async function registerIpcHandlers(
                 parsedReq = {
                     ...(typeof raw.targetUrl === 'string' ? { targetUrl: raw.targetUrl } : {}),
                     ...(typeof raw.targetWcId === 'number' && Number.isFinite(raw.targetWcId) ? { targetWcId: raw.targetWcId } : {}),
-                    ...(typeof raw.fallbackReturnUrl === 'string' ? { fallbackReturnUrl: raw.fallbackReturnUrl } : {})
+                    ...(typeof raw.fallbackReturnUrl === 'string' ? { fallbackReturnUrl: raw.fallbackReturnUrl } : {}),
+                    ...(typeof raw.addAccount === 'boolean' ? { addAccount: raw.addAccount } : {})
                 }
             }
             return await externalBrowserAuthService.start(parsedReq)
