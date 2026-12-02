@@ -79,6 +79,25 @@
 
 ## 2026-12-02
 
+### 15:51 | agent
+
+- done: 提交三个 P0 修复并准备推送；重打 mac 包
+- modified:
+  - `SESSION_LOG.md`
+
+### 15:11 | agent
+
+- done: 修复 1.3.6 验收三个 P0：终端 POSIX 登录 shell+locale、输入监控权限检测引导
+- modified:
+  - `src/main/services/TerminalService.ts`
+  - `src/shared/types/terminal.ts`
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+  - `src/main/inputHookManager.ts`
+  - `src/main/ipc/workbench.ts`
+  - `src/main/selectionToolbarManager.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+
 ### 23:59 | Codex
 
 - done: 导图导出新增 Freemind(.mm) 格式：markdown 转 Freemind XML 纯函数 + 四个导图宿主菜单接入，tooltip 注明可导入幕布和 XMind
