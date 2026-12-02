@@ -8,6 +8,9 @@ import type { MindmapLibraryService } from '../services/mindmapLibraryService'
 import type { LegacyMigrationService } from '../services/legacyMigrationService'
 import type { HistoryManager } from '../api/historyManager'
 import type { BackupService } from '../services/backupService'
+import type { AgentSessionService } from '../services/AgentSessionService'
+import type { TerminalService } from '../services/TerminalService'
+import type { TaskSplitService } from '../services/TaskSplitService'
 import type { AnnotationChangedEvent } from '../../shared/types/annotations'
 
 /**
@@ -43,4 +46,9 @@ export interface IpcContext {
     broadcastNotes: (channel: 'notes:changed' | 'mindmaps:task-changed', data?: unknown) => void
     broadcastAnnotations: (event: AnnotationChangedEvent) => void
     assertLegacyWritable: (id?: string) => Promise<void>
+
+    // ---- 服务实例（批次五引入：agent/automationSession 域消费） ----
+    agentSessionService: AgentSessionService
+    terminalService: TerminalService
+    taskSplitService: TaskSplitService
 }
