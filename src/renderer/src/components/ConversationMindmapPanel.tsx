@@ -1030,6 +1030,7 @@ export default function ConversationMindmapPanel({ source, conversation: fixedCo
                 {renderItem({
                   icon: 'description',
                   label: '导出 Markdown',
+                  title: '可导入幕布和 XMind',
                   onClick: () => {
                     close()
                     downloadMindmapMarkdown(
