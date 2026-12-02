@@ -379,6 +379,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **frontmatter 的 platform 记的是生成平台，不是来源平台；会话来源的平台事实唯一可靠来源是 URL 的 host**：导图可以在元宝里生成而来源是 Gemini，chip 拿 platform 当来源平台显示必然错误且随生成路径分叉。涉及来源展示的场合一律去 www 前缀后按 host 与模型目录匹配推导；存储字段只在其语义边界内使用。会话来源点击应在应用内打开（openConversationInLayout）：匹配 ai 面板导航/休眠面板更新快照唤醒/无匹配新建对应平台 ai 面板（休眠快照通道把目标会话作为初始页面，dom-ready 自动唤醒），不用 web 面板——采集/追问能力只在 ai 面板成立；commitAiHibernatedSnapshot 写 store 与同 tick 的 resume() 顺序可依赖（zustand setState 同步，resume 经 hibernation.read() 同步读快照）。
 
+- **跨宿主复用组件的打开路由必须按宿主分流，`openConversationInLayout` 只认自由工作台布局**（2026-12-03 文档工作台会话来源跳系统浏览器实证）：`useFilePaneId()` 在 free 文件面板内返回 paneId、legacy（文档工作台）为 null，是组件内区分宿主的标准手段。legacy 里调 `openConversationInLayout` 恒因 `state.layout` 为空返回 browser，再叠加浏览器槽位双满即静默退化系统浏览器——正确路由是 `resolveSourceConversation`（严格会话页判定）+ `openConversationInAiSidebar` 落到侧边 ai 槽位，非会话页链接才走 `openExternalInBrowserSlot`→系统浏览器回退链。侧栏槽位动作（`openConversationInAiSidebar`/`openExternalInBrowserSlot` 等）是 legacy 专属：free 面板复用组件族取到的 pane store 不是 legacy 实例，动作内必须 `isLegacy` 守卫，否则静默改写 legacy 持久化槽位配置且用户看不到任何落点。
+
 ### 导图渲染与交互
 
 - **Markmap 中文文本会坍塌成单字竖排**：Markmap 首次向 SVG 插入 `<foreignObject>` 时尚未计算 width，Chromium 会把可断行中文压缩到最小内容宽度，随后 `_relayout()` 把宽度永久固定为约 16px。外层 `.markmap-foreign`、内部嵌套 div、`.mm-node-item` 和 `.mm-node-title` 必须统一声明 `white-space: nowrap !important` 与 `width: max-content !important`，不能只改其中一个节点。
@@ -392,6 +394,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **编辑状态不能重建节点 DOM**：`selectedNodeId`/`editingNodeId` 的纯 UI 变化不要触发 `setData`，避免销毁正在编辑的 DOM、Range 和焦点；树数据变化才 `setData`，选中或编辑态通过 DOM class/属性同步，`setData` 后恢复高亮。`fit/centerNode` 依赖完整 D3 transition 接口，不能把 transition 替换为原始 selection；当前采用 `duration: 0`，保留接口。避免在 `setTree` 更新函数里再次调用触发 `setTree` 的提交函数，基于 `treeRef` 的最新树执行编辑，保持持久化与 React 状态一致。
 
 - **foreignObject 画布中的 focus 和命中区要显式处理**：包含 SVG foreignObject 和 D3 zoom 的画布中，DOM `focus()` 必须显式传入 `{ preventScroll: true }`，否则 Chromium 会滚动最近祖先容器导致视口突变。为浮动在节点边缘的操作按钮配置扩大命中范围的伪元素时，按钮自身必须具备独立定位层级（`relative + z-index`），防止父级绝对定位的伪元素遮挡真实按钮。
+
+- **`MindmapEditor` 激活 `titleSlot` portal 时整个内置头部（含 `controls`）被跳过**：传 `titleSlot` 的宿主（MindmapWorkspace/free 导图面板）里，操作菜单必须随 portal 一起渲染，否则宿主传入的 `controls` 永远无法到达 UI。排查菜单类入口消失时，先看宿主是否走了 portal 分支、再看菜单项自身的显隐条件；「导出 PNG 消失」这类回归的根因往往不在菜单项而在宿主层（迁入文件库后 MindmapWorkspace 直接 `controls={null}`，菜单从未被实现过）。
 
 ### 工作台 UI 与图标
 
@@ -697,6 +701,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **清理未推送历史中的过程文件：限定改写范围并同步所有派生分支（2026-12-01 实证）**：用 `git filter-repo --invert-paths --paths-from-file <清单> --refs <当前分支与所有基于旧提交的本地分支> ^origin/main` 只改写未推送区间，已推送提交哈希不变；只列当前分支会让其他本地分支和 worktree 分支仍挂在旧提交上，之后合并会把摘除的文件重新带回。被其他 worktree 检出的分支改写后，该 worktree 的 index 仍是旧树（表现为大量 `A ` 暂存新增），确认无真实暂存后执行 mixed `git reset` 同步，未暂存修改不受影响。改写前用 `git update-ref refs/backup/...` 留备份；摘除后只剩无关改动的提交要用 `--message-callback` 修正标题，已推送的旧过程文件只能用普通删除提交处理。
 
 ### 构建、打包与验证
+
+- **纯函数模块不要携带 vite 专属导入（`?inline`/css），否则脱离构建环境无法独立验证**：`mindmapExport.ts` 顶层 import markmap `localMindmap.css?inline`，tsx/node 直跑冒烟即报 SyntaxError——序列化/解析类纯转换逻辑应拆进零样式依赖的独立模块（如 `mindmapFreemind.ts`），导出壳再 import 它；这样纯函数可在 tsx 下直接做行为级冒烟，不用等 dev 环境。
 
 - **apply_patch 对 UTF-8 BOM 文件的非 ASCII 行匹配会静默失配**：仓库个别 .tsx 是 UTF-8 BOM（git 索引 BOM-less，工作树被编辑器加了 BOM），apply_patch 对纯 ASCII 上下文行能命中，但只要匹配行含中文等非 ASCII 字符就报 "Failed to find expected lines"（CRLF 本身不影响，因 git autocrlf 归一化）。处置：先用 PowerShell 按 UTF8 读入、去 BOM 写回（索引本就是无 BOM LF，diff 无噪声），再打补丁。注意 KNOWLEDGE.md 等文件含字面控制字符的长行同样无法用 apply_patch 匹配，需用 ASCII 锚点行定位插入。
 - **CDP 验收探针的三条实测规则（2026-12-01 知识库侧边栏验收沉淀）**：① 选按钮必须过滤 getBoundingClientRect().width > 0，否则误中 LRU 缓存的隐藏实例拿到 rect=0 的假锚点；② 合成 lement.click() / ody.click() 不能关闭 CustomDropdown 弹层——捕获监听器只认 pointerdown/mousedown，且 overlay 与被点元素不在同一 React 冒泡链上；关闭弹层须 document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))；残留弹层会导致后续探针点击变成 toggle-close，出现菜单不开的假阴性；③ 向 zustand store 直接注入非法枚举值（如错误的 slot 类型字符串）会让 meta 查找崩溃白屏——持久化迁移层已过滤非法值所以只影响内存态，但验收脚本必须用合法类型值。
