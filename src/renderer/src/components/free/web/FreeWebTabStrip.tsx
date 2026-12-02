@@ -78,10 +78,12 @@ function FreeWebTabStripInner({
   onHeaderDoubleClick,
   headerActions
 }: FreeWebTabStripProps): JSX.Element {
-  const { actions } = useWebTabStoreBinding(paneId)
+  const binding = useWebTabStoreBinding(paneId)
+  const { actions } = binding
   const webAddTab = actions.webAddTab
   const webCloseTab = actions.webCloseTab
   const webActivateTab = actions.webActivateTab
+  const webNavigateTab = actions.webNavigateTab
 
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const overflowBtnRef = useRef<HTMLButtonElement | null>(null)
@@ -100,14 +102,40 @@ function FreeWebTabStripInner({
     [pane.tabs, pane.activeTabId]
   )
 
-  // 关闭单个标签无确认（2026-11-29 裁决：仅关闭整个面板才有确认）
+  // 关闭语义（2026-12-02 用户裁决）：
+  // - 多标签：直接关闭，无确认（与常规浏览器一致，URL 经历史可找回）；
+  // - 仅剩一个非起始页标签：允许关闭，同样无确认——关闭只是复位回起始页，
+  //   面板保留、URL 经历史可找回，与多标签关闭损失同级，不值得打断；
+  // - 起始页形态的末标签没有可关闭的内容，不渲染关闭按钮。
   const requestCloseTab = useCallback(
     (tab: FreeWebTab): void => {
-      if (pane.tabs.length <= 1) return
+      if (pane.tabs.length <= 1) {
+        if (!tab.url) return
+        // 复位而非删除：导航到空地址走 webNavigateTab 既有通道
+        // （弃休眠快照/清空 URL/起始页回归），浏览栈随 webview 重挂载自然消亡。
+        webNavigateTab(tab.id, '', 'user')
+        return
+      }
       webCloseTab(tab.id)
     },
-    [pane.tabs.length, paneId, webCloseTab]
+    [pane.tabs.length, paneId, webCloseTab, webNavigateTab]
   )
+
+  // Ctrl+W 与标签上的关闭按钮语义一致：末标签同样走复位路径。
+  // 事件由 FreeWorkbenchPage 按焦点面板分发（知识库槽位无焦点路由基建，收不到该事件）。
+  // 复核经 binding.reader 读最新快照，避免闭包缓存陈旧 pane。
+  useEffect(() => {
+    const onCloseTab = (event: Event): void => {
+      const detail = (event as CustomEvent<{ paneId: string }>).detail
+      if (!detail || detail.paneId !== paneId) return
+      const paneNow = binding.reader.getPane()
+      if (!paneNow) return
+      const tab = paneNow.tabs.find((t) => t.id === paneNow.activeTabId)
+      if (tab) requestCloseTab(tab)
+    }
+    window.addEventListener('free-web-close-tab', onCloseTab)
+    return () => window.removeEventListener('free-web-close-tab', onCloseTab)
+  }, [paneId, requestCloseTab, binding])
 
   const updateScrollState = useCallback((): void => {
     const el = scrollerRef.current
@@ -231,7 +259,7 @@ function FreeWebTabStripInner({
         {tab.isHibernated && (
           <AppIcon name="bedtime" size={12} className="text-gray-300 shrink-0" />
         )}
-        {pane.tabs.length > 1 && (
+        {(pane.tabs.length > 1 || Boolean(tab.url)) && (
           <button
             type="button"
             onClick={(e) => {
@@ -401,7 +429,7 @@ function FreeWebTabStripInner({
                       {tab.isHibernated && (
                         <AppIcon name="bedtime" size={12} className="text-gray-300 shrink-0" />
                       )}
-                      {pane.tabs.length > 1 && (
+                      {(pane.tabs.length > 1 || Boolean(tab.url)) && (
                         <button
                           type="button"
                           onClick={(e) => {

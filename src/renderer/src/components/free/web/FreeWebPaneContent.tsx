@@ -16,7 +16,7 @@ import {
   useState
 } from 'react'
 import { createPortal } from 'react-dom'
-import type { FreeWebPaneState, FreeWebTab } from '../../../../../shared/types/freeWorkbench'
+import type { FreeWebPaneState } from '../../../../../shared/types/freeWorkbench'
 import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 import { AppIcon } from '../../icons/AppIcon'
 import FreeWebTabView, {
@@ -59,7 +59,6 @@ function FreeWebPaneContentInner({
   onHeaderDoubleClick,
   headerActions
 }: FreeWebPaneContentProps): JSX.Element {
-  const webCloseTab = useFreeWorkbenchStore((s) => s.webCloseTab)
   const webNavigateTab = useFreeWorkbenchStore((s) => s.webNavigateTab)
   const webUpdateTabMeta = useFreeWorkbenchStore((s) => s.webUpdateTabMeta)
 
@@ -206,28 +205,12 @@ function FreeWebPaneContentInner({
     [activeTab, paneId, webNavigateTab]
   )
 
-  // 标签关闭无二次确认（用户裁决 2026-11-29：确认弹窗只保留在关闭整个面板层级，
-  // 关闭单个标签与常规浏览器语义一致，直接关闭；标签 URL 本身有持久化可找回）
-  const requestCloseTab = useCallback(
-    (tab: FreeWebTab): void => {
-      if (pane.tabs.length <= 1) return
-      webCloseTab(paneId, tab.id)
-    },
-    [pane.tabs.length, paneId, webCloseTab]
-  )
-
-  // 焦点快捷键路由（第五章 Layer 2）：Ctrl+W 关活跃标签 / Ctrl+F 页内查找。
+  // 焦点快捷键路由（第五章 Layer 2）：Ctrl+F 页内查找。
+  // Ctrl+W 的关闭语义由 FreeWebTabStrip 统一持有（末标签复位起始页亦无确认），
+  // 本层不再消费 free-web-close-tab，避免双通道语义漂移。
   // 事件由 FreeWorkbenchPage 的 capture 阶段监听器按 activeFocusedPaneId 分发，
-  // 仅当本面板为最后聚焦面板时才会收到——多开 web 面板不会误关误查。
+  // 仅当本面板为最后聚焦面板时才会收到——多开 web 面板不会误查。
   useEffect(() => {
-    const onCloseTab = (event: Event): void => {
-      const detail = (event as CustomEvent<{ paneId: string }>).detail
-      if (!detail || detail.paneId !== paneId) return
-      const current = useFreeWorkbenchStore.getState().panes[paneId]
-      if (!current || current.type !== 'web') return
-      const tab = current.tabs.find((t) => t.id === current.activeTabId)
-      if (tab) requestCloseTab(tab)
-    }
     const onOpenFind = (event: Event): void => {
       const detail = (event as CustomEvent<{ paneId: string }>).detail
       if (!detail || detail.paneId !== paneId) return
@@ -236,13 +219,11 @@ function FreeWebPaneContentInner({
       const handle = lru.getTabHandle(current.activeTabId)
       handle?.openFindBar()
     }
-    window.addEventListener('free-web-close-tab', onCloseTab)
     window.addEventListener('free-web-open-find', onOpenFind)
     return () => {
-      window.removeEventListener('free-web-close-tab', onCloseTab)
       window.removeEventListener('free-web-open-find', onOpenFind)
     }
-  }, [paneId, lru, requestCloseTab])
+  }, [paneId, lru])
 
   const activeHandle = activeTab ? lru.getTabHandle(activeTab.id) : undefined
   const canUseNavButtons = Boolean(activeTab?.url) && !activeTab?.isHibernated

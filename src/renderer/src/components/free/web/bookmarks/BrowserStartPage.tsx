@@ -361,7 +361,7 @@ function BookmarkGroupCard({
 }): JSX.Element {
   const shortcuts = useBrowserBookmarksStore((state) => state.document?.shortcuts ?? [])
   const addShortcut = useBrowserBookmarksStore((state) => state.addShortcut)
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(true)
   const [expanded, setExpanded] = useState(false)
   const visibleLinks = expanded ? group.links : group.links.slice(0, 6)
   const pathLabel = group.path.slice(1, -1).join(' / ')
@@ -373,9 +373,6 @@ function BookmarkGroupCard({
         onClick={() => setCollapsed((value) => !value)}
         className="flex w-full items-center gap-2 px-0.5 py-1.5 text-left"
       >
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-500/10 text-amber-600">
-          <AppIcon name="folder_special" size={15} />
-        </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body font-medium text-text-primary">
             {group.title}
@@ -531,8 +528,12 @@ export function BrowserStartPage({
 
   return (
     <div className="absolute inset-0 z-10 overflow-y-auto web-start-bg">
-      <div className={`flex min-h-full flex-col items-center ${compact ? 'px-4 py-6' : 'px-6 py-12'}`}>
-        <div className={`my-auto w-full ${compact ? 'max-w-lg' : 'max-w-3xl'}`}>
+      <div
+        className={`flex min-h-full flex-col items-center ${
+          compact ? 'px-4 pb-6 pt-[10vh]' : 'px-6 pb-12 pt-[10vh]'
+        }`}
+      >
+        <div className={`w-full ${compact ? 'max-w-lg' : 'max-w-3xl'}`}>
           <SearchEngineSwitch compact={compact} />
 
           <div
