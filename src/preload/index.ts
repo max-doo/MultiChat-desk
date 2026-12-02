@@ -42,6 +42,15 @@ import type {
   BrowserBookmarkSource
 } from '../shared/types/browserBookmarks'
 import type {
+  BrowserHistoryListInput,
+  BrowserHistoryListResult,
+  BrowserHistoryNavigationSource,
+  BrowserHistoryRecordInput,
+  BrowserHistoryRetentionDays,
+  BrowserHistorySettings,
+  BrowserHistoryUpdateMetaInput
+} from '../shared/types/browserHistory'
+import type {
   AgentActiveModel,
   AgentAuthOperation,
   AgentAuthType,
@@ -565,8 +574,8 @@ const api = {
     ipcRenderer.invoke('webview:register-type', { wcId, kind }),
 
   /** 浏览器型面板外链事件：主进程路由转发，渲染层按面板内标签语义处理 */
-  onWebviewOpenLinkInternal: (cb: (data: { wcId: number; url: string; newTab: boolean }) => void): (() => void) => {
-    const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number; url: string; newTab: boolean }): void => cb(data)
+  onWebviewOpenLinkInternal: (cb: (data: { wcId: number; url: string; newTab: boolean; source: BrowserHistoryNavigationSource }) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number; url: string; newTab: boolean; source: BrowserHistoryNavigationSource }): void => cb(data)
     ipcRenderer.on('webview:open-link-internal', handler)
     return () => { ipcRenderer.removeListener('webview:open-link-internal', handler) }
   },
@@ -608,6 +617,24 @@ const api = {
       ipcRenderer.invoke('bookmarks:import-html')
   },
 
+  // ── browser-history:* 通道族：浏览器面板历史与站点图标缓存 ──
+  browserHistory: {
+    record: (input: BrowserHistoryRecordInput): Promise<{ success: boolean; data?: { recorded: boolean }; error?: string }> =>
+      ipcRenderer.invoke('browser-history:record', input),
+    updateMeta: (input: BrowserHistoryUpdateMetaInput): Promise<{ success: boolean; data?: { updated: boolean }; error?: string }> =>
+      ipcRenderer.invoke('browser-history:update-meta', input),
+    list: (input: BrowserHistoryListInput): Promise<{ success: boolean; data?: BrowserHistoryListResult; error?: string }> =>
+      ipcRenderer.invoke('browser-history:list', input),
+    remove: (id: string): Promise<{ success: boolean; data?: boolean; error?: string }> =>
+      ipcRenderer.invoke('browser-history:remove', id),
+    clear: (): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('browser-history:clear'),
+    getSettings: (): Promise<{ success: boolean; data?: BrowserHistorySettings; error?: string }> =>
+      ipcRenderer.invoke('browser-history:get-settings'),
+    updateSettings: (retentionDays: BrowserHistoryRetentionDays): Promise<{ success: boolean; data?: BrowserHistorySettings; error?: string }> =>
+      ipcRenderer.invoke('browser-history:update-settings', retentionDays)
+  },
+
   // ── browseruse:* 通道族（契约 docs/agent/browser-use-impl-contract.md 第三节）──
   // 自由工作台 browser（web）面板与 BrowserUseService 的桥：目标注册表登记/注销、
   // 面板创建请求与回执、控制演出状态与指针坐标转发。
@@ -643,6 +670,12 @@ const api = {
     const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number; active: boolean }): void => cb(data)
     ipcRenderer.on('browseruse:overlay-state', handler)
     return () => { ipcRenderer.removeListener('browseruse:overlay-state', handler) }
+  },
+  /** Agent 即将直接导航既有面板：渲染层在 did-navigate 之前锁存历史抑制。 */
+  onBrowserUseNavigationIntent: (cb: (data: { wcId: number }) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number }): void => cb(data)
+    ipcRenderer.on('browseruse:navigation-intent', handler)
+    return () => { ipcRenderer.removeListener('browseruse:navigation-intent', handler) }
   },
   onBrowserUseOverlayRelease: (cb: (data: { wcId: number }) => void): (() => void) => {
     const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number }): void => cb(data)

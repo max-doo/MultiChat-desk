@@ -7,6 +7,32 @@ import { NOTE_CLICK_PREFIX, NOTE_DISMISS_PREFIX } from '../types/notes'
 
 const IS_DEV = process.env.NODE_ENV !== 'production'
 
+/** 浏览器历史 SPA 判定：在当前文档捕获最近一次用户手势时间。 */
+export const BROWSER_HISTORY_GESTURE_INSTALL_SCRIPT = String.raw`
+  (() => {
+    if (window.__multideckBrowserHistoryGesture) return
+    const state = { lastAt: 0 }
+    Object.defineProperty(window, '__multideckBrowserHistoryGesture', {
+      value: state,
+      configurable: true
+    })
+    const mark = () => { state.lastAt = performance.now() }
+    for (const type of ['pointerdown', 'keydown', 'submit']) {
+      window.addEventListener(type, mark, { capture: true, passive: true })
+    }
+  })()
+`
+
+export const BROWSER_HISTORY_GESTURE_QUERY_SCRIPT = String.raw`
+  (() => {
+    const state = window.__multideckBrowserHistoryGesture
+    return {
+      gestureAt: state && typeof state.lastAt === 'number' ? state.lastAt : 0,
+      now: performance.now()
+    }
+  })()
+`
+
 type ResearchModeConfig = NonNullable<ModelSelector['researchMode']>
 type ImageGenerationConfig = NonNullable<ModelSelector['imageGeneration']>
 

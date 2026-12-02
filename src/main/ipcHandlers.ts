@@ -26,6 +26,7 @@ import { NoteManager } from './noteManager'
 import { MindmapService } from './services/MindmapService'
 import { MindmapLibraryService } from './services/mindmapLibraryService'
 import { BrowserBookmarkService } from './services/BrowserBookmarkService'
+import { BrowserHistoryService } from './services/BrowserHistoryService'
 import { TaskSplitService } from './services/TaskSplitService'
 import { initBrowserUseService } from './services/browserUse'
 import { registerWorkspaceTeardownHook } from './services/workbenchService'
@@ -53,15 +54,20 @@ export async function registerIpcHandlers(
     await historyManager.ready
     const agentSessionService = new AgentSessionService(store, () => getMainWindow()?.webContents ?? null)
     await agentSessionService.init()
+    const browserHistoryService = new BrowserHistoryService(dirname(store.path))
+    await browserHistoryService.init()
     app.once('will-quit', (event) => {
       event.preventDefault()
-      // 退出时等待 MCP transport 关闭，但清理卡死不能无限阻塞进程退出：
-      // 超时后强制结束，否则 Electron 会停在 will-quit，electron-vite 也会一直驻留。
+      // Agent 清理与历史落盘共用一个退出屏障：两路都结束或共享超时后再退出，
+      // 避免任一较快的清理先 app.quit() 截断另一路。
       setTimeout(() => {
         console.warn('[App] Quit cleanup timed out; forcing exit')
         app.exit(0)
       }, 3000)
-      void agentSessionService.dispose().finally(() => {
+      void Promise.allSettled([
+        agentSessionService.dispose(),
+        browserHistoryService.flush()
+      ]).finally(() => {
         app.quit()
       })
     })
@@ -149,6 +155,7 @@ export async function registerIpcHandlers(
       restartApp,
       browserUseService,
       browserBookmarkService,
+      browserHistoryService,
       noteManager,
       mindmapService,
       mindmapLibrary,

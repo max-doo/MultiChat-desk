@@ -34,6 +34,7 @@ import { BrowserStartPage } from '../free/web/bookmarks/BrowserStartPage'
 import { stepZoomFactor, zoomFactorToPercent } from '../../../../shared/utils/webZoom'
 import { createKbBrowserBinding, ensureKbBrowserSeeded, kbBrowserPaneKey } from './kbBrowserSlotStore'
 import { createPortal } from 'react-dom'
+import { markBrowserNavigation } from '../../services/browserHistoryBridge'
 
 const EMPTY_NAV_STATE: FreeWebTabNavState = {
   canGoBack: false,
@@ -95,9 +96,9 @@ function KbBrowserSlotContentInner({
       if (!paneNow) return
       if (!paneNow.tabs.some((t) => t.id === tabId)) return
       if (data.newTab) {
-        binding.actions.webAddTab(url)
+        binding.actions.webAddTab(url, data.source)
       } else {
-        binding.actions.webNavigateTab(tabId, url)
+        binding.actions.webNavigateTab(tabId, url, data.source)
       }
     })
     return unsubscribe
@@ -186,7 +187,7 @@ function KbBrowserSlotContentInner({
         handle.reload()
         return
       }
-      binding.actions.webNavigateTab(activeTab.id, target)
+      binding.actions.webNavigateTab(activeTab.id, target, 'user')
     },
     [activeTab, lru, binding]
   )
@@ -194,10 +195,10 @@ function KbBrowserSlotContentInner({
   const openBrowserUrl = useCallback(
     (url: string, disposition: 'current' | 'new-tab'): void => {
       if (!activeTab || disposition === 'new-tab') {
-        binding.actions.webAddTab(url)
+        binding.actions.webAddTab(url, 'user')
         return
       }
-      binding.actions.webNavigateTab(activeTab.id, url)
+      binding.actions.webNavigateTab(activeTab.id, url, 'user')
     },
     [activeTab, binding]
   )
@@ -323,7 +324,11 @@ function KbBrowserSlotContentInner({
         <div className="h-9 px-2.5 bg-white dark:bg-gray-900 border-b border-black/[0.06] dark:border-white/5 flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => activeHandle?.goBack()}
+            onClick={() => {
+              if (!activeTab) return
+              markBrowserNavigation(paneId, activeTab.id, 'user')
+              activeHandle?.goBack()
+            }}
             disabled={!canUseNavButtons || !activeNav.canGoBack}
             title="后退"
             className={`w-7 h-7 rounded-md flex items-center justify-center ${
@@ -336,7 +341,11 @@ function KbBrowserSlotContentInner({
           </button>
           <button
             type="button"
-            onClick={() => activeHandle?.goForward()}
+            onClick={() => {
+              if (!activeTab) return
+              markBrowserNavigation(paneId, activeTab.id, 'user')
+              activeHandle?.goForward()
+            }}
             disabled={!canUseNavButtons || !activeNav.canGoForward}
             title="前进"
             className={`w-7 h-7 rounded-md flex items-center justify-center ${

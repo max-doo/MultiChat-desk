@@ -27,6 +27,14 @@ import ExternalAuthOverlay from '../../ExternalAuthOverlay'
 import { useWebTabStoreBinding } from './webTabStoreContext'
 import AgentControlOverlay, { type AgentControlCursorState } from './AgentControlOverlay'
 import type { AgentCursorKind } from './agentCursorSvg'
+import {
+  consumeBrowserNavigation,
+  markBrowserNavigation
+} from '../../../services/browserHistoryBridge'
+import {
+  BROWSER_HISTORY_GESTURE_INSTALL_SCRIPT,
+  BROWSER_HISTORY_GESTURE_QUERY_SCRIPT
+} from '../../../../../shared/utils/webviewScripts'
 
 export interface FreeWebTabNavState {
   canGoBack: boolean
@@ -245,6 +253,18 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       }
     }, [tab.id, tab.zoomFactor])
 
+    // 浏览器历史：导航代次用于把晚到标题/favicon 绑定到正确页面；
+    // Agent 抑制标记只在确认的用户导航后解除。
+    const historyEpochRef = useRef(0)
+    const historyRecordedEpochRef = useRef(-1)
+    const historyRecordedUrlRef = useRef('')
+    const historyRecordedPageUrlRef = useRef('')
+    const historyTimerRef = useRef<number | null>(null)
+    const historyPendingRef = useRef<{ epoch: number; url: string } | null>(null)
+    const agentHistorySuppressedRef = useRef(false)
+    const historyFaviconMetaRef = useRef<((favicon: string) => void) | null>(null)
+    const historyFaviconHintRef = useRef<{ origin: string; source: string } | null>(null)
+
     // 页面元数据回流 store：url/title 以真实落定页为准，about:blank（休眠导航）与
     // chrome-error 内部错误页不写回，避免污染可恢复 URL。
     useEffect(() => {
@@ -298,12 +318,15 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
         const favicons = (event as { favicons?: string[] }).favicons
         if (Array.isArray(favicons) && favicons.length > 0) {
           onFaviconChange(tab.id, favicons[0])
+          historyFaviconMetaRef.current?.(favicons[0])
         }
       }
       // page-favicon-updated 在部分站点/SPA 上不触发或仅给低分辨率图标，
       // dom-ready / did-stop-loading 后用 DOM 查询兜底（<link> 元素本身未跨域，.href 读取不受限）。
       const queryFaviconFromDom = (): void => {
         try {
+          const epochAtQuery = historyEpochRef.current
+          const urlAtQuery = webview.getURL() || ''
           void webview
             .executeJavaScript(
               `(() => {
@@ -315,8 +338,14 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
               true
             )
             .then((href: unknown) => {
-              if (typeof href === 'string' && href) {
+              if (
+                typeof href === 'string' &&
+                href &&
+                historyEpochRef.current === epochAtQuery &&
+                (webview.getURL() || '') === urlAtQuery
+              ) {
                 onFaviconChange(tab.id, href)
+                historyFaviconMetaRef.current?.(href)
               }
             })
             .catch(() => undefined)
@@ -357,12 +386,22 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
           // 新控制会话上升沿：复位接管标记，演出重新对用户可见
           overlayReleasedRef.current = false
         }
+        if (active) agentHistorySuppressedRef.current = true
         overlayWasActiveRef.current = active
         setOverlayActive(active)
         if (!active) setOverlayCursor(null)
       })
       return unsubscribe
     }, [])
+
+    useEffect(() => {
+      const unsubscribe = window.api.onBrowserUseNavigationIntent(({ wcId }) => {
+        if (browserUseWcIdRef.current === null || wcId !== browserUseWcIdRef.current) return
+        agentHistorySuppressedRef.current = true
+        markBrowserNavigation(paneId, tab.id, 'agent')
+      })
+      return unsubscribe
+    }, [paneId, tab.id])
 
     useEffect(() => {
       const unsubscribe = window.api.onBrowserUseCursorMove(({ wcId, x, y, vw, kind }) => {
@@ -401,6 +440,245 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       })
       return unsubscribe
     }, [handleOverlayRelease])
+
+    // 浏览器历史采集：只记录确认的用户导航；恢复、休眠和 Agent 操作均不落历史。
+    useEffect(() => {
+      const webview = webviewRef.current
+      if (!webview) return
+      let disposed = false
+
+      const readPage = (): { url: string; title: string } => {
+        try {
+          return {
+            url: webview.getURL() || '',
+            title: webview.getTitle() || ''
+          }
+        } catch {
+          return { url: '', title: '' }
+        }
+      }
+      const isHttpUrl = (url: string): boolean => /^https?:\/\//i.test(url)
+      const clearTimer = (): void => {
+        if (historyTimerRef.current !== null) {
+          window.clearTimeout(historyTimerRef.current)
+          historyTimerRef.current = null
+        }
+      }
+      const faviconHintForPage = (url: string): string | undefined => {
+        const hint = historyFaviconHintRef.current
+        if (!hint) return undefined
+        try {
+          return new URL(url).origin === hint.origin ? hint.source : undefined
+        } catch {
+          return undefined
+        }
+      }
+      const scheduleRecord = (epoch: number, snapshotUrl: string): void => {
+        if (disposed || agentHistorySuppressedRef.current) return
+        if (!isHttpUrl(snapshotUrl)) return
+        clearTimer()
+        historyTimerRef.current = window.setTimeout(() => {
+          historyTimerRef.current = null
+          const pending = historyPendingRef.current
+          if (
+            disposed ||
+            agentHistorySuppressedRef.current ||
+            historyEpochRef.current !== epoch ||
+            !pending ||
+            pending.epoch !== epoch ||
+            pending.url !== snapshotUrl
+          ) {
+            return
+          }
+          const page = readPage()
+          if (!isHttpUrl(page.url)) return
+          historyPendingRef.current = null
+          historyRecordedEpochRef.current = epoch
+          historyRecordedUrlRef.current = snapshotUrl
+          historyRecordedPageUrlRef.current = page.url
+          void window.api.browserHistory
+            .record({
+              url: snapshotUrl,
+              title: page.title,
+              favicon: faviconHintForPage(page.url)
+            })
+            .catch(() => undefined)
+        }, 900)
+      }
+      const syncTitleMeta = (): void => {
+        if (agentHistorySuppressedRef.current) return
+        const page = readPage()
+        if (
+          !isHttpUrl(page.url) ||
+          historyRecordedEpochRef.current !== historyEpochRef.current ||
+          historyRecordedPageUrlRef.current !== page.url
+        ) {
+          return
+        }
+        void window.api.browserHistory
+          .updateMeta({ url: historyRecordedUrlRef.current, title: page.title })
+          .catch(() => undefined)
+      }
+      const syncFaviconMeta = (favicon: string): void => {
+        const page = readPage()
+        if (!isHttpUrl(page.url)) return
+        try {
+          historyFaviconHintRef.current = {
+            origin: new URL(page.url).origin,
+            source: favicon
+          }
+        } catch {
+          return
+        }
+        if (
+          agentHistorySuppressedRef.current ||
+          historyRecordedEpochRef.current !== historyEpochRef.current ||
+          historyRecordedPageUrlRef.current !== page.url
+        ) {
+          return
+        }
+        void window.api.browserHistory
+          .updateMeta({
+            url: historyRecordedUrlRef.current,
+            title: page.title,
+            favicon
+          })
+          .catch(() => undefined)
+      }
+      historyFaviconMetaRef.current = syncFaviconMeta
+
+      const installGestureScript = (): void => {
+        try {
+          void webview
+            .executeJavaScript(BROWSER_HISTORY_GESTURE_INSTALL_SCRIPT, true)
+            .catch(() => undefined)
+        } catch {
+          // webview 尚未附着时忽略。
+        }
+      }
+
+      const onWillNavigate = (event: Event): void => {
+        const targetUrl = (event as Event & { url?: string }).url ?? ''
+        if (!isHttpUrl(targetUrl)) return
+        if (overlayWasActiveRef.current && !overlayReleasedRef.current) return
+        markBrowserNavigation(paneId, tab.id, 'user')
+      }
+
+      const onDidStartNavigation = (event: Event): void => {
+        const details = event as Event & { isMainFrame?: boolean; isInPlace?: boolean }
+        if (details.isMainFrame === false || details.isInPlace) return
+        clearTimer()
+        historyEpochRef.current += 1
+        historyPendingRef.current = null
+      }
+
+      const onDidNavigate = (): void => {
+        clearTimer()
+        historyEpochRef.current += 1
+        historyPendingRef.current = null
+        const epoch = historyEpochRef.current
+        const page = readPage()
+        if (!isHttpUrl(page.url)) return
+        const intent = consumeBrowserNavigation(paneId, tab.id)
+        if (intent === 'agent') {
+          agentHistorySuppressedRef.current = true
+          return
+        }
+        if (intent === 'user') {
+          agentHistorySuppressedRef.current = false
+          historyPendingRef.current = { epoch, url: page.url }
+          scheduleRecord(epoch, page.url)
+        }
+      }
+
+      const onDidNavigateInPage = (): void => {
+        const epochAtQuery = historyEpochRef.current
+        const urlAtQuery = readPage().url
+        if (!isHttpUrl(urlAtQuery)) return
+        const intent = consumeBrowserNavigation(paneId, tab.id)
+        if (intent === 'agent') {
+          clearTimer()
+          historyEpochRef.current += 1
+          historyPendingRef.current = null
+          agentHistorySuppressedRef.current = true
+          return
+        }
+        if (intent === 'user') {
+          clearTimer()
+          historyEpochRef.current += 1
+          const epoch = historyEpochRef.current
+          agentHistorySuppressedRef.current = false
+          historyPendingRef.current = { epoch, url: urlAtQuery }
+          scheduleRecord(epoch, urlAtQuery)
+          return
+        }
+        if (overlayWasActiveRef.current && !overlayReleasedRef.current) return
+        try {
+          void webview
+            .executeJavaScript(BROWSER_HISTORY_GESTURE_QUERY_SCRIPT)
+            .then((result: unknown) => {
+              if (disposed || historyEpochRef.current !== epochAtQuery) return
+              if (readPage().url !== urlAtQuery) return
+              const gesture = result as { gestureAt?: unknown; now?: unknown } | null
+              const gestureAt = typeof gesture?.gestureAt === 'number' ? gesture.gestureAt : 0
+              const pageNow = typeof gesture?.now === 'number' ? gesture.now : 0
+              if (gestureAt <= 0 || pageNow < gestureAt || pageNow - gestureAt > 2000) return
+              clearTimer()
+              historyEpochRef.current += 1
+              const epoch = historyEpochRef.current
+              agentHistorySuppressedRef.current = false
+              historyPendingRef.current = { epoch, url: urlAtQuery }
+              scheduleRecord(epoch, urlAtQuery)
+            })
+            .catch(() => undefined)
+        } catch {
+          // webview 未附着时忽略。
+        }
+      }
+
+      const onDidStopLoading = (): void => {
+        const pending = historyPendingRef.current
+        if (
+          !agentHistorySuppressedRef.current &&
+          pending &&
+          pending.epoch === historyEpochRef.current
+        ) {
+          scheduleRecord(pending.epoch, pending.url)
+        }
+      }
+      const onDidFailLoad = (event: Event): void => {
+        const details = event as Event & { errorCode?: number; isMainFrame?: boolean }
+        if (details.isMainFrame === false) return
+        clearTimer()
+        if (details.errorCode !== -3) historyPendingRef.current = null
+      }
+
+      webview.addEventListener('dom-ready', installGestureScript)
+      webview.addEventListener('will-navigate', onWillNavigate)
+      webview.addEventListener('did-start-navigation', onDidStartNavigation)
+      webview.addEventListener('did-navigate', onDidNavigate)
+      webview.addEventListener('did-navigate-in-page', onDidNavigateInPage)
+      webview.addEventListener('did-stop-loading', onDidStopLoading)
+      webview.addEventListener('did-fail-load', onDidFailLoad)
+      webview.addEventListener('page-title-updated', syncTitleMeta)
+      installGestureScript()
+
+      return () => {
+        disposed = true
+        clearTimer()
+        if (historyFaviconMetaRef.current === syncFaviconMeta) {
+          historyFaviconMetaRef.current = null
+        }
+        webview.removeEventListener('dom-ready', installGestureScript)
+        webview.removeEventListener('will-navigate', onWillNavigate)
+        webview.removeEventListener('did-start-navigation', onDidStartNavigation)
+        webview.removeEventListener('did-navigate', onDidNavigate)
+        webview.removeEventListener('did-navigate-in-page', onDidNavigateInPage)
+        webview.removeEventListener('did-stop-loading', onDidStopLoading)
+        webview.removeEventListener('did-fail-load', onDidFailLoad)
+        webview.removeEventListener('page-title-updated', syncTitleMeta)
+      }
+    }, [paneId, tab.id, binding])
 
     return (
       <div

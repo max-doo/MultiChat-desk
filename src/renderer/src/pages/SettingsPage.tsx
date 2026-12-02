@@ -1,11 +1,10 @@
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import {
   useAppStore,
   DEFAULT_PRODUCT_MODE_CONFIG,
   DEEP_RESEARCH_SUPPORTED_MODEL_IDS,
   IMAGE_GENERATION_SUPPORTED_MODEL_IDS,
-  type SummaryPrompt,
   type ModelConfig,
   type ProductMode,
   type ProductModeConfig
@@ -17,6 +16,7 @@ import ShortcutRecorder from '../components/ShortcutRecorder'
 import AboutSection from '../components/AboutSection'
 import CliIntegrationSection from '../components/CliIntegrationSection'
 import SessionAuthSection from '../components/SessionAuthSection'
+import SummaryPromptSettings from '../components/SummaryPromptSettings'
 import {
   useAgentProviderSettingsState,
   AgentProviderToolbar,
@@ -27,10 +27,18 @@ import { AgentMcpSettings } from '../components/workbench/agent/AgentMcpSettings
 import { AgentGlobalRulesSettings } from '../components/workbench/agent/AgentGlobalRulesSettings'
 import { AgentGlobalMemorySettings } from '../components/workbench/agent/AgentGlobalMemorySettings'
 import { AgentCommandAllowlistSettings } from '../components/workbench/agent/AgentCommandAllowlistSettings'
+import { BrowserHistorySettings } from '../components/free/web/history/BrowserHistorySettings'
 import { AppIcon, type AppIconName } from '../components/icons/AppIcon'
 import type { BackupAssetGroup, BackupPreview, BackupRestoreResult } from '../../../shared/types/backup'
 
-type SettingsPageId = 'interface' | 'models' | 'personalization' | 'agent' | 'efficiency' | 'system'
+type SettingsPageId =
+  | 'interface'
+  | 'models'
+  | 'personalization'
+  | 'agent'
+  | 'shortcuts'
+  | 'data'
+  | 'app'
 
 interface NavPageItem {
   id: SettingsPageId
@@ -43,8 +51,9 @@ const NAV_PAGES: NavPageItem[] = [
   { id: 'models', label: '模型和供应商', icon: 'hub' },
   { id: 'personalization', label: '个性化', icon: 'psychology' },
   { id: 'agent', label: 'Skill和MCP', icon: 'blocks' },
-  { id: 'efficiency', label: '效率', icon: 'speed' },
-  { id: 'system', label: '系统', icon: 'settings' }
+  { id: 'shortcuts', label: '快捷操作', icon: 'keyboard' },
+  { id: 'data', label: '数据与登录', icon: 'dns' },
+  { id: 'app', label: '应用与集成', icon: 'settings_2' }
 ]
 
 // multi_ai 已下线：仅为存量历史数据保留在 ProductMode 类型里，normalize 会把它
@@ -84,15 +93,6 @@ const BACKUP_GROUP_ROWS: Array<{ key: BackupAssetGroup; label: string }> = [
   { key: 'agentFiles', label: 'Agent 任务产出' },
   { key: 'agentSettings', label: 'Agent 设置与技能' }
 ]
-
-function uniqueById<T extends { id: string }>(items: T[]): T[] {
-  const seen = new Set<string>()
-  return items.filter((item) => {
-    if (seen.has(item.id)) return false
-    seen.add(item.id)
-    return true
-  })
-}
 
 interface SectionHeaderProps {
   icon: AppIconName
@@ -199,108 +199,6 @@ function InlineFeedback({ tone, message, onDismiss }: InlineFeedbackProps): JSX.
           <AppIcon name="close" size={14} />
         </button>
       )}
-    </div>
-  )
-}
-
-interface InlinePromptEditorProps {
-  prompt: SummaryPrompt | null
-  isNew?: boolean
-  onSave: (prompt: SummaryPrompt) => Promise<void>
-  onCancel: () => void
-}
-
-function InlinePromptEditor({
-  prompt,
-  isNew,
-  onSave,
-  onCancel
-}: InlinePromptEditorProps): JSX.Element {
-  const [name, setName] = useState(prompt?.name ?? '')
-  const [description, setDescription] = useState(prompt?.description ?? '')
-  const [promptText, setPromptText] = useState(prompt?.prompt ?? '')
-  const [isSaving, setIsSaving] = useState(false)
-
-  useEffect(() => {
-    setName(prompt?.name ?? '')
-    setDescription(prompt?.description ?? '')
-    setPromptText(prompt?.prompt ?? '')
-  }, [prompt])
-
-  const handleSubmit = async (): Promise<void> => {
-    if (!name.trim() || isSaving) return
-    setIsSaving(true)
-    try {
-      await onSave({
-        id: prompt?.id || String(Date.now()),
-        name: name.trim(),
-        description: description.trim() ? description.trim() : undefined,
-        prompt: promptText.trim(),
-        isDefault: prompt?.isDefault || false
-      })
-      onCancel()
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  return (
-    <div className="space-y-3 rounded-lg border border-primary/25 bg-white/80 p-3.5 dark:border-white/15 dark:bg-white/5">
-      <div className="flex items-center justify-between">
-        <span className="text-body font-medium text-text-primary">
-          {isNew ? '新增总结提示词' : `编辑提示词：${prompt?.name || ''}`}
-        </span>
-      </div>
-      <div>
-        <label className="mb-1 block text-label font-medium text-text-primary">名称</label>
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="输入提示词名称"
-          className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/80 px-3 text-body text-text-primary placeholder:text-gray-400 focus:border-primary focus:bg-white focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/50 dark:focus:bg-slate-800"
-        />
-      </div>
-      <div>
-        <label className="mb-1 block text-label font-medium text-text-primary">描述</label>
-        <input
-          type="text"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="一句话描述这个提示词的用途（可选）"
-          className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/80 px-3 text-body text-text-primary placeholder:text-gray-400 focus:border-primary focus:bg-white focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/50 dark:focus:bg-slate-800"
-        />
-      </div>
-      <div>
-        <label className="mb-1 block text-label font-medium text-text-primary">提示词内容</label>
-        <textarea
-          value={promptText}
-          onChange={(e) => setPromptText(e.target.value)}
-          placeholder="输入提示词内容..."
-          rows={7}
-          className="w-full resize-y rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2 font-mono text-body text-text-primary placeholder:text-gray-400 focus:border-primary focus:bg-white focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/50 dark:focus:bg-slate-800"
-        />
-      </div>
-      <div className="flex justify-end gap-2 pt-1">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={isSaving}
-          className="h-9 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
-        >
-          取消
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            void handleSubmit()
-          }}
-          disabled={!name.trim() || isSaving}
-          className="h-9 rounded-lg bg-primary px-4 text-body font-medium text-white shadow-soft transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {isSaving ? '保存中…' : '保存'}
-        </button>
-      </div>
     </div>
   )
 }
@@ -674,6 +572,10 @@ function PersonalizationSettingsPageSection({ active }: { active: boolean }): JS
           </div>
         </section>
         <section>
+          <SectionHeader icon="summarize" title="总结提示词" />
+          <SummaryPromptSettings />
+        </section>
+        <section>
           <SectionHeader icon="checklist" title="命令放行名单" />
           <div className="rounded-xl glass-panel p-4">
             <AgentCommandAllowlistSettings />
@@ -689,7 +591,6 @@ function PersonalizationSettingsPageSection({ active }: { active: boolean }): JS
  * 所有配置项均在当前页内完成，无二级弹窗；左侧导航切换右侧分页，各分区块常驻 DOM，切换不丢失编辑状态
  */
 export default function SettingsPage(): JSX.Element {
-  const { apiConfig, setApiConfig } = useAppStore()
   const { hasUpdate, releaseUrl } = useUpdateReminder()
 
   const [activePage, setActivePage] = useState<SettingsPageId>('interface')
@@ -699,12 +600,6 @@ export default function SettingsPage(): JSX.Element {
     setActivePage(id)
     scrollContainerRef.current?.scrollTo({ top: 0 })
   }, [])
-
-  // 总结提示词内联编辑 / 删除确认状态
-  const [addingPrompt, setAddingPrompt] = useState(false)
-  const [editingPromptId, setEditingPromptId] = useState<string | null>(null)
-  const [deletingPromptId, setDeletingPromptId] = useState<string | null>(null)
-  const [deletingPromptBusy, setDeletingPromptBusy] = useState(false)
 
   // 划词悬浮工具条状态与内联反馈
   const [selectionToolbarEnabled, setSelectionToolbarEnabled] = useState<boolean>(false)
@@ -776,7 +671,7 @@ export default function SettingsPage(): JSX.Element {
   }, [])
 
   useEffect(() => {
-    if (activePage === 'system') {
+    if (activePage === 'data') {
       refreshCacheStats()
       refreshLegacyStats()
     }
@@ -856,51 +751,6 @@ export default function SettingsPage(): JSX.Element {
     setShortcuts(updated)
     if (window.api?.shortcutSet) {
       await window.api.shortcutSet({ [key]: val })
-    }
-  }
-
-  // 总结提示词列表与管理
-  const summaryPrompts = apiConfig.summaryPrompts || []
-  const sortedSummaryPrompts = useMemo(
-    () =>
-      [...uniqueById(summaryPrompts)].sort((a, b) => {
-        const aNum = /^\d+$/.test(a.id)
-        const bNum = /^\d+$/.test(b.id)
-        if (aNum && bNum) return Number(a.id) - Number(b.id)
-        if (aNum !== bNum) return aNum ? -1 : 1
-        return a.name.localeCompare(b.name, 'zh-Hans-CN')
-      }),
-    [summaryPrompts]
-  )
-
-  const refreshSummaryPrompts = useCallback(async (): Promise<void> => {
-    if (!window.api?.summaryPromptsList) return
-    const prompts = (await window.api.summaryPromptsList()) as SummaryPrompt[]
-    const currentApiConfig = useAppStore.getState().apiConfig
-    setApiConfig({ ...currentApiConfig, summaryPrompts: prompts })
-  }, [setApiConfig])
-
-  useEffect(() => {
-    refreshSummaryPrompts().catch(() => {})
-  }, [refreshSummaryPrompts])
-
-  const handleSavePrompt = async (prompt: SummaryPrompt): Promise<void> => {
-    if (!window.api?.summaryPromptsWrite) return
-    await window.api.summaryPromptsWrite(prompt)
-    await refreshSummaryPrompts()
-  }
-
-  const handleConfirmDeletePrompt = async (id: string): Promise<void> => {
-    if (deletingPromptBusy) return
-    setDeletingPromptBusy(true)
-    try {
-      if (window.api?.summaryPromptsDelete) {
-        await window.api.summaryPromptsDelete(id)
-        await refreshSummaryPrompts()
-      }
-      setDeletingPromptId(null)
-    } finally {
-      setDeletingPromptBusy(false)
     }
   }
 
@@ -1019,7 +869,7 @@ export default function SettingsPage(): JSX.Element {
           />
           <span className="truncate">{item.label}</span>
         </span>
-        {item.id === 'system' && hasUpdate && (
+        {item.id === 'app' && hasUpdate && (
           <span className="shrink-0 rounded-full border border-red-200 bg-red-50 px-1.5 py-0.5 text-tiny font-bold leading-none text-red-500">
             NEW
           </span>
@@ -1114,8 +964,8 @@ export default function SettingsPage(): JSX.Element {
             </div>
 
             <div
-              className={`space-y-8 ${activePage === 'efficiency' ? '' : 'hidden'}`}
-              aria-hidden={activePage !== 'efficiency'}
+              className={`space-y-8 ${activePage === 'shortcuts' ? '' : 'hidden'}`}
+              aria-hidden={activePage !== 'shortcuts'}
             >
               {/* 划词工具条 */}
               <section>
@@ -1194,163 +1044,11 @@ export default function SettingsPage(): JSX.Element {
                 </div>
               </section>
 
-              {/* 任务与总结 */}
-              <section>
-                <SectionHeader icon="account_tree" title="任务与总结" />
-                <div className="rounded-xl glass-panel p-4">
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-baseline gap-2.5">
-                      <div className="shrink-0 text-body font-medium text-text-primary">总结提示词模板</div>
-                      <div className="truncate text-caption text-text-secondary">
-                        共 {sortedSummaryPrompts.length} 个模板
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => window.api?.summaryPromptsOpenFolder?.()}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
-                        title="打开模板文件夹"
-                        aria-label="打开模板文件夹"
-                      >
-                        <AppIcon name="folder_open" size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void refreshSummaryPrompts().catch(() => {})
-                        }}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
-                        title="刷新模板"
-                        aria-label="刷新模板"
-                      >
-                        <AppIcon name="refresh" size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingPromptId(null)
-                          setDeletingPromptId(null)
-                          setAddingPrompt((prev) => !prev)
-                        }}
-                        className="flex h-8 items-center gap-1 rounded-lg bg-primary/10 px-2.5 text-label font-medium text-primary transition-colors hover:bg-primary/15"
-                      >
-                        <AppIcon name={addingPrompt ? 'close' : 'add'} size={14} />
-                        <span>{addingPrompt ? '收起' : '新增'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    {addingPrompt && (
-                      <InlinePromptEditor
-                        prompt={null}
-                        isNew
-                        onSave={handleSavePrompt}
-                        onCancel={() => setAddingPrompt(false)}
-                      />
-                    )}
-
-                    {sortedSummaryPrompts.map((prompt) => {
-                      const isEditing = editingPromptId === prompt.id
-                      const isConfirmingDelete = deletingPromptId === prompt.id
-
-                      if (isEditing) {
-                        return (
-                          <InlinePromptEditor
-                            key={prompt.id}
-                            prompt={prompt}
-                            onSave={handleSavePrompt}
-                            onCancel={() => setEditingPromptId(null)}
-                          />
-                        )
-                      }
-
-                      return (
-                        <div
-                          key={prompt.id}
-                          className="group flex items-center justify-between gap-3 rounded-lg border border-white/70 bg-white/50 px-3 py-2.5 transition-colors hover:bg-blue-50/40 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span className="truncate text-body font-medium text-text-primary">
-                                {prompt.name}
-                              </span>
-                              {prompt.isDefault && (
-                                <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-tiny font-medium text-primary">
-                                  预设
-                                </span>
-                              )}
-                            </div>
-                            {prompt.description && (
-                              <div className="mt-0.5 truncate text-caption text-text-secondary">
-                                {prompt.description}
-                              </div>
-                            )}
-                          </div>
-
-                          {isConfirmingDelete ? (
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <span className="text-caption text-rose-600">确认删除？</span>
-                              <button
-                                type="button"
-                                disabled={deletingPromptBusy}
-                                onClick={() => {
-                                  void handleConfirmDeletePrompt(prompt.id)
-                                }}
-                                className="rounded-lg bg-red-600 px-2.5 py-1 text-label font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-                              >
-                                {deletingPromptBusy ? '删除中' : '确认'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={deletingPromptBusy}
-                                onClick={() => setDeletingPromptId(null)}
-                                className="rounded-lg border border-gray-200 bg-sidebar px-2.5 py-1 text-label text-text-secondary transition-colors hover:bg-gray-100 dark:border-white/10 dark:bg-white/5"
-                              >
-                                取消
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAddingPrompt(false)
-                                  setDeletingPromptId(null)
-                                  setEditingPromptId(prompt.id)
-                                }}
-                                className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/10"
-                                title="编辑"
-                                aria-label={`编辑 ${prompt.name}`}
-                              >
-                                <AppIcon name="edit" size={16} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingPromptId(null)
-                                  setDeletingPromptId(prompt.id)
-                                }}
-                                className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
-                                title="删除"
-                                aria-label={`删除 ${prompt.name}`}
-                              >
-                                <AppIcon name="delete" size={16} />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              </section>
             </div>
 
             <div
-              className={`space-y-8 ${activePage === 'system' ? '' : 'hidden'}`}
-              aria-hidden={activePage !== 'system'}
+              className={`space-y-8 ${activePage === 'data' ? '' : 'hidden'}`}
+              aria-hidden={activePage !== 'data'}
             >
               {/* 缓存清理 */}
               <section>
@@ -1447,6 +1145,13 @@ export default function SettingsPage(): JSX.Element {
                       )}
                     </>
                   )}
+                </div>
+              </section>
+
+              <section>
+                <SectionHeader icon="history" title="浏览器历史" />
+                <div className="rounded-xl glass-panel p-4">
+                  <BrowserHistorySettings />
                 </div>
               </section>
 
@@ -1684,7 +1389,12 @@ export default function SettingsPage(): JSX.Element {
                   )}
                 </div>
               </section>
+            </div>
 
+            <div
+              className={`space-y-8 ${activePage === 'app' ? '' : 'hidden'}`}
+              aria-hidden={activePage !== 'app'}
+            >
               {/* 命令行集成 */}
               <section>
                 <SectionHeader icon="terminal" title="命令行集成" />

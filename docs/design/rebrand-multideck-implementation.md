@@ -102,7 +102,7 @@ const gotTheLock = app.requestSingleInstanceLock()
 
 ### 3.7 设置页旧数据清理入口
 
-「设置 → 系统 → 缓存」区内新增「旧版数据」行：仅当 `%APPDATA%` 下仍存在 MultiChat 遗留目录时显示（体积实时统计），两步确认后删除遗留目录；删除后入口不再出现。IPC：`migration:get-legacy-info`（体积/路径探测）、`migration:cleanup-legacy`（删除）。清理范围严格限定 `%APPDATA%` 应用数据目录，**绝不触碰「文档」下的 vault**（用户文档）。文件被占用删不净时保留入口并提示，下次可重试。
+「设置 → 数据与登录 → 缓存」区内新增「旧版数据」行：仅当 `%APPDATA%` 下仍存在 MultiChat 遗留目录时显示（体积实时统计），两步确认后删除遗留目录；删除后入口不再出现。IPC：`migration:get-legacy-info`（体积/路径探测）、`migration:cleanup-legacy`（删除）。清理范围严格限定 `%APPDATA%` 应用数据目录，**绝不触碰「文档」下的 vault**（用户文档）。文件被占用删不净时保留入口并提示，下次可重试。
 
 ## 4. CLI 链路改造
 

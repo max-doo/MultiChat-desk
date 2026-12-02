@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useBrowserBookmarksStore } from '../../../../store/browserBookmarksStore'
 import { AppIcon } from '../../../icons/AppIcon'
-import { BrowserBookmarkPanel } from './BrowserBookmarkPanel'
+import { BrowserBookmarkPanel, type BrowserLibraryPage } from './BrowserBookmarkPanel'
 import {
   bookmarkHost,
   findLinkByUrl,
@@ -15,6 +15,8 @@ export interface BrowserBookmarkControlProps {
   onNavigate: (url: string, disposition: 'current' | 'new-tab') => void
 }
 
+let lastLibraryPage: BrowserLibraryPage = 'bookmarks'
+
 export function BrowserBookmarkControl({
   url,
   title,
@@ -26,10 +28,12 @@ export function BrowserBookmarkControl({
   const loading = useBrowserBookmarksStore((state) => state.loading)
   const init = useBrowserBookmarksStore((state) => state.init)
   const addLink = useBrowserBookmarksStore((state) => state.addLink)
+  const removeNode = useBrowserBookmarksStore((state) => state.removeNode)
   const [panelOpen, setPanelOpen] = useState(false)
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null)
   const [initialFolderId, setInitialFolderId] = useState<string | null>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
+  const [initialPage, setInitialPage] = useState<BrowserLibraryPage>(lastLibraryPage)
   const [starBusy, setStarBusy] = useState(false)
 
   useEffect(() => {
@@ -41,9 +45,14 @@ export function BrowserBookmarkControl({
     [bookmarkDocument, url]
   )
 
-  const openPanel = (folderId: string | null, linkId: string | null = null): void => {
+  const openPanel = (
+    folderId: string | null,
+    linkId: string | null = null,
+    page: BrowserLibraryPage = lastLibraryPage
+  ): void => {
     setInitialFolderId(folderId)
     setHighlightId(linkId)
+    setInitialPage(page)
     setAnchorRect(rootRef.current?.getBoundingClientRect() ?? null)
     setPanelOpen(true)
   }
@@ -74,14 +83,13 @@ export function BrowserBookmarkControl({
   const handleStar = async (): Promise<void> => {
     if (!isBookmarkableUrl(url) || starBusy) return
     if (bookmarked) {
-      if (favicon && !bookmarked.link.favicon) {
-        void addLink({
-          url,
-          title: title?.trim() || bookmarked.link.title,
-          favicon
-        })
+      setStarBusy(true)
+      try {
+        const result = await removeNode(bookmarked.link.id)
+        if (!result) openPanel(bookmarked.folder.id, bookmarked.link.id, 'bookmarks')
+      } finally {
+        setStarBusy(false)
       }
-      openPanel(bookmarked.folder.id, bookmarked.link.id)
       return
     }
     setStarBusy(true)
@@ -91,7 +99,7 @@ export function BrowserBookmarkControl({
         title: title?.trim() || bookmarkHost(url),
         favicon: favicon ?? undefined
       })
-      if (!result) openPanel(null)
+      if (!result) openPanel(null, null, 'bookmarks')
     } finally {
       setStarBusy(false)
     }
@@ -113,7 +121,7 @@ export function BrowserBookmarkControl({
           title={
             canBookmark
               ? bookmarked
-                ? '编辑当前页书签'
+                ? '取消收藏'
                 : '收藏当前页'
               : '当前页面不可收藏'
           }
@@ -136,7 +144,7 @@ export function BrowserBookmarkControl({
         <button
           type="button"
           onClick={() => openPanel(null)}
-          title="打开书签"
+          title="打开书签与历史"
           className={`flex w-5 items-center justify-center text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 ${
             panelOpen ? 'bg-black/5 text-text-primary dark:bg-white/10' : ''
           }`}
@@ -150,6 +158,10 @@ export function BrowserBookmarkControl({
         anchorRect={anchorRect}
         initialFolderId={initialFolderId}
         highlightId={highlightId}
+        initialPage={initialPage}
+        onPageChange={(page) => {
+          lastLibraryPage = page
+        }}
         onClose={() => setPanelOpen(false)}
         onNavigate={onNavigate}
       />

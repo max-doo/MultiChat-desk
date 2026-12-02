@@ -191,7 +191,8 @@ interface BrowserFaviconCacheDocument {
 - 主框架 `did-start-navigation` 先取消防抖计时并递增 `navigationEpoch`，避免 A 页的旧计时器在新导航开始后落到 B 页；
 - `did-navigate` 和 `did-stop-loading` 重置计时，尽量等到重定向链结束；
 - 已通过 bridge `source: 'user'` 或手势时间戳确认用户意图的 `did-navigate-in-page` 同样重置计时，用于 SPA 路由变化；
-- 计时结束只上报当前最终 URL、页面原始标题（可能为空）、经 epoch、URL 和 Agent 状态复核后的当前页 favicon 和 `source: 'user'`；
+- 计时时记录的是用户导航确认时的 URL 快照：计时结束把该快照 URL、页面原始标题（可能为空）、经 epoch、URL 和 Agent 状态复核后的当前页 favicon 和 `source: 'user'` 上报；
+- 上报时必须有该 epoch 的待落定记录且快照 URL 未变，防止无手势的 hydration `replaceState` 改写已记录的 URL；hydration 改写在未产生新手势时既不新增历史行，也不覆盖已记录 URL；
 - `page-title-updated` 与 `page-favicon-updated` 都走 `update-meta`，只更新已存在记录的标题或图标，不刷新访问时间或排序；
 - 新建记录时标题仍为空，则使用域名；已有记录重访时标题为空则保留旧标题，晚到非空标题由 `update-meta` 补全；
 - `update-meta` 的标题只接受去空白后的非空值，避免页面短暂清空标题时把已有标题擦掉；
@@ -257,7 +258,7 @@ favicon 不做独立的时间淘汰，而是跟随历史引用：每次历史记
 
 ## 设置入口
 
-在设置页“系统”分页的“缓存”之后新增“浏览历史”区块，使用现有 `SectionHeader` 和设置卡片样式：
+在设置页“数据与登录”分页的“缓存”之后新增“浏览器历史”区块，使用现有 `SectionHeader` 和设置卡片样式：
 
 - “保留时长”下拉框，选项为 7 天、30 天、90 天、180 天，默认 90 天；
 - 辅助信息只展示“最多 10,000 条”，不解释实现机制；
@@ -395,7 +396,7 @@ favicon 不做独立的时间淘汰，而是跟随历史引用：每次历史记
 - 页面自己声明的跨域图标 CDN 允许按 source 懒加载；这不属于历史主动探测第三方服务；
 - 历史页与书签控件在浅色和深色主题下视觉一致；
 - 搜索、加载更多、空状态、删除失败和清空确认均有明确反馈；
-- 设置页的保留时长与清空入口在“系统”分页布局稳定，不引入额外说明性文案。
+- 设置页的保留时长与清空入口在“数据与登录”分页布局稳定，不引入额外说明性文案。
 
 ### 验证
 

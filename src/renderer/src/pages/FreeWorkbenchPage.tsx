@@ -67,7 +67,7 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
         return
       }
       if (pane?.type === 'web' && pane.tabs[0]) {
-        after.webNavigateTab(newPaneId, pane.tabs[0].id, initialUrl)
+        after.webNavigateTab(newPaneId, pane.tabs[0].id, initialUrl, 'agent')
       }
       void waitForBrowserUsePaneWcId(newPaneId, 6000).then((wcId) => {
         if (wcId === null) {
@@ -171,7 +171,7 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
         ([, pane]) => pane.type === 'web'
       )?.[0]
       if (webPaneId) {
-        state.webAddTab(webPaneId, trimmed)
+        state.webAddTab(webPaneId, trimmed, 'user')
       } else {
         void window.api.openExternal(trimmed)
       }

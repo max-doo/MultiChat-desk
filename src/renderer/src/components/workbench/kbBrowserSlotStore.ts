@@ -11,6 +11,7 @@ import { nextFreeId } from '../../../../shared/utils/freeLayout'
 import { hostOfUrl } from '../../../../shared/utils/webZoom'
 import { consumeGovernorHibernatedTab } from '../../services/webviewResourceGovernor'
 import type { WebTabStoreBinding } from '../free/web/webTabStoreContext'
+import { markBrowserNavigation } from '../../services/browserHistoryBridge'
 
 /** governor 注册键空间：与自由面板的 pane id 天然不冲突（kb-browser-slot1/slot2） */
 export function kbBrowserPaneKey(slotId: KbSlotId): string {
@@ -55,7 +56,7 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
   const paneKey = kbBrowserPaneKey(slotId)
   return {
     actions: {
-      webAddTab: (url) => {
+      webAddTab: (url, source = 'user') => {
         const tab: KbBrowserTabSnapshot = {
           id: nextFreeId('tab'),
           url: typeof url === 'string' ? url.trim() : '',
@@ -63,6 +64,7 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
           isHibernated: false,
           hibernatedSnapshot: null
         }
+        markBrowserNavigation(paneKey, tab.id, source)
         writeTabs(slotId, (current) => ({
           tabs: [...current.tabs, tab],
           activeTabId: tab.id
@@ -91,8 +93,9 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
         consumeGovernorHibernatedTab(paneKey, tabId)
         writeTabs(slotId, (prev) => ({ ...prev, activeTabId: tabId }))
       },
-      webNavigateTab: (tabId, url) => {
+      webNavigateTab: (tabId, url, source = 'user') => {
         const trimmed = url.trim()
+        markBrowserNavigation(paneKey, tabId, source)
         writeTabs(slotId, (current) => {
           const nextTabs = current.tabs.map((t) => {
             if (t.id !== tabId) return t

@@ -6,14 +6,19 @@
 // 缺省实现即 freeWorkbenchStore 现状——自由工作台行为零变化，知识库侧替换适配器即可。
 import { createContext, useContext, useMemo } from 'react'
 import type { FreeWebTab } from '../../../../../shared/types/freeWorkbench'
+import type { BrowserHistoryNavigationSource } from '../../../../../shared/types/browserHistory'
 import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 
 /** 浏览器面板标签操作接口：方法签名与 freeWorkbenchStore 的 web* 通道一致（paneId 由各实现绑定） */
 export interface WebTabActions {
-  webAddTab: (url?: string) => void
+  webAddTab: (url?: string, source?: BrowserHistoryNavigationSource) => void
   webCloseTab: (tabId: string) => void
   webActivateTab: (tabId: string) => void
-  webNavigateTab: (tabId: string, url: string) => void
+  webNavigateTab: (
+    tabId: string,
+    url: string,
+    source?: BrowserHistoryNavigationSource
+  ) => void
   webUpdateTabMeta: (
     tabId: string,
     meta: { url?: string; title?: string; favicon?: string | null }
@@ -40,10 +45,11 @@ export interface WebTabStoreBinding {
 export function createFreeWebTabBinding(paneId: string): WebTabStoreBinding {
   return {
     actions: {
-      webAddTab: (url) => useFreeWorkbenchStore.getState().webAddTab(paneId, url),
+      webAddTab: (url, source) => useFreeWorkbenchStore.getState().webAddTab(paneId, url, source),
       webCloseTab: (tabId) => useFreeWorkbenchStore.getState().webCloseTab(paneId, tabId),
       webActivateTab: (tabId) => useFreeWorkbenchStore.getState().webActivateTab(paneId, tabId),
-      webNavigateTab: (tabId, url) => useFreeWorkbenchStore.getState().webNavigateTab(paneId, tabId, url),
+      webNavigateTab: (tabId, url, source) =>
+        useFreeWorkbenchStore.getState().webNavigateTab(paneId, tabId, url, source),
       webUpdateTabMeta: (tabId, meta) => useFreeWorkbenchStore.getState().webUpdateTabMeta(paneId, tabId, meta),
       webSetTabZoom: (tabId, zoomFactor) => useFreeWorkbenchStore.getState().webSetTabZoom(paneId, tabId, zoomFactor),
       webSetTabHibernation: (tabId, hibernated, snapshot) =>

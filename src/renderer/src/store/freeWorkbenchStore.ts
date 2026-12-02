@@ -24,6 +24,7 @@ import {
   type FreeTerminalPaneState,
   type FreeWebTab
 } from '../../../shared/types/freeWorkbench'
+import type { BrowserHistoryNavigationSource } from '../../../shared/types/browserHistory'
 import {
   appendFullHeightColumn,
   collectPaneIds,
@@ -41,6 +42,7 @@ import { useAppStore } from './appStore'
 import { registerFreePaneLiveApi } from './freeStoreBridge'
 import { consumeGovernorHibernatedTab, dropGovernorHibernatedMark, planRestoreAdmission } from '../services/webviewResourceGovernor'
 import { hostOfUrl } from '../../../shared/utils/webZoom'
+import { markBrowserNavigation } from '../services/browserHistoryBridge'
 
 const STORE_KEY_PRESETS = 'freeWorkbenchPresets'
 const STORE_KEY_ACTIVE_PRESET = 'freeWorkbenchActivePresetId'
@@ -169,10 +171,15 @@ interface FreeWorkbenchStoreState {
   ) => void
 
   // ── web 面板多标签操作（web 面板领地最小新增；通用面板操作见上方） ──
-  webAddTab: (paneId: string, url?: string) => void
+  webAddTab: (paneId: string, url?: string, source?: BrowserHistoryNavigationSource) => void
   webCloseTab: (paneId: string, tabId: string) => void
   webActivateTab: (paneId: string, tabId: string) => void
-  webNavigateTab: (paneId: string, tabId: string, url: string) => void
+  webNavigateTab: (
+    paneId: string,
+    tabId: string,
+    url: string,
+    source?: BrowserHistoryNavigationSource
+  ) => void
   webUpdateTabMeta: (
     paneId: string,
     tabId: string,
@@ -1185,7 +1192,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
     },
 
     // ── web 面板多标签操作实现 ──────────────────────────────────────────
-    webAddTab: (paneId, url) => {
+    webAddTab: (paneId, url, source = 'user') => {
       const state = get()
       const pane = state.panes[paneId]
       if (!pane || pane.type !== 'web') return
@@ -1196,6 +1203,7 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
         isHibernated: false,
         hibernatedSnapshot: null
       }
+      markBrowserNavigation(paneId, tab.id, source)
       commit({
         panes: {
           ...state.panes,
@@ -1244,11 +1252,12 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       void useAppStore.getState().enforceWebviewCapacity()
     },
 
-    webNavigateTab: (paneId, tabId, url) => {
+    webNavigateTab: (paneId, tabId, url, source = 'user') => {
       const state = get()
       const pane = state.panes[paneId]
       if (!pane || pane.type !== 'web') return
       const trimmed = url.trim()
+      markBrowserNavigation(paneId, tabId, source)
       const nextTabs = pane.tabs.map((t) => {
         if (t.id !== tabId) return t
         const sameUrl = t.url === trimmed

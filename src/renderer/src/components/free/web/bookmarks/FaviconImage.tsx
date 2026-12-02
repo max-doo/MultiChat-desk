@@ -6,9 +6,10 @@ export interface FaviconImageProps {
   favicon?: string
   title: string
   className?: string
+  networkFallback?: boolean
 }
 
-function faviconSources(url: string, favicon?: string): string[] {
+function faviconSources(url: string, favicon?: string, networkFallback = true): string[] {
   const sources: string[] = []
   const add = (value: string | null | undefined): void => {
     if (!value || sources.includes(value)) return
@@ -18,6 +19,7 @@ function faviconSources(url: string, favicon?: string): string[] {
   if (favicon && (/^data:image\//i.test(favicon) || /^https?:\/\//i.test(favicon))) {
     add(favicon)
   }
+  if (!networkFallback) return sources
   try {
     const parsed = new URL(url)
     const host = parsed.hostname
@@ -40,9 +42,13 @@ export function FaviconImage({
   url,
   favicon,
   title,
-  className = ''
+  className = '',
+  networkFallback = true
 }: FaviconImageProps): JSX.Element {
-  const sources = useMemo(() => faviconSources(url, favicon), [url, favicon])
+  const sources = useMemo(
+    () => faviconSources(url, favicon, networkFallback),
+    [url, favicon, networkFallback]
+  )
   const [sourceIndex, setSourceIndex] = useState(0)
   const [loaded, setLoaded] = useState(false)
   const source = sources[sourceIndex]
@@ -50,7 +56,7 @@ export function FaviconImage({
   useEffect(() => {
     setSourceIndex(0)
     setLoaded(false)
-  }, [url, favicon])
+  }, [url, favicon, networkFallback])
 
   useEffect(() => {
     if (!source || loaded) return

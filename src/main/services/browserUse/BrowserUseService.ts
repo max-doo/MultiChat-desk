@@ -524,6 +524,11 @@ export class BrowserUseService {
     return (this.overlayUntil.get(wcId) ?? 0) > Date.now()
   }
 
+  /** Agent 即将直连 loadURL：先于 did-navigate 通知渲染层锁存历史抑制。 */
+  public noteNavigationIntent(wcId: number): void {
+    this.sendToMainWindow('browseruse:navigation-intent', { wcId })
+  }
+
   /**
    * webviewManager 的 before-input-event 键盘拦截查询：
    * Agent 控制期间用户键盘输入直达聚焦的 webview（遮罩只能拦鼠标），
@@ -1090,6 +1095,7 @@ export class BrowserUseService {
       timeoutId = setTimeout(() => reject(new Error('导航超时（15 秒未完成加载）')), NAVIGATE_TIMEOUT_MS)
     })
     try {
+      this.noteNavigationIntent(wcId)
       await Promise.race([wc.loadURL(url), timeoutPromise])
     } catch (error) {
       return { success: false, error: `导航失败: ${error instanceof Error ? error.message : String(error)}` }

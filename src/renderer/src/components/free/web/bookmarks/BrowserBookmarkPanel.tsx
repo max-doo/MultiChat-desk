@@ -18,12 +18,17 @@ import {
   searchBookmarks
 } from './bookmarkUtils'
 import { FaviconImage } from './FaviconImage'
+import { BrowserHistoryPanel } from '../history/BrowserHistoryPanel'
+
+export type BrowserLibraryPage = 'bookmarks' | 'history'
 
 export interface BrowserBookmarkPanelProps {
   open: boolean
   anchorRect: DOMRect | null
   initialFolderId: string | null
   highlightId: string | null
+  initialPage: BrowserLibraryPage
+  onPageChange: (page: BrowserLibraryPage) => void
   onClose: () => void
   onNavigate: (url: string, disposition: 'current' | 'new-tab') => void
 }
@@ -204,6 +209,8 @@ export function BrowserBookmarkPanel({
   anchorRect,
   initialFolderId,
   highlightId,
+  initialPage,
+  onPageChange,
   onClose,
   onNavigate
 }: BrowserBookmarkPanelProps): JSX.Element | null {
@@ -220,13 +227,21 @@ export function BrowserBookmarkPanel({
   const [prompt, setPrompt] = useState<PromptState | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<DeleteState | null>(null)
   const [importOpen, setImportOpen] = useState(false)
+  const [page, setPage] = useState<BrowserLibraryPage>(initialPage)
 
   useEffect(() => {
     if (!open) return
     void init()
     setQuery('')
     setCurrentFolderId(initialFolderId ?? bookmarksDocument?.root.id ?? '')
-  }, [open, init, initialFolderId, bookmarksDocument?.root.id])
+    setPage(initialPage)
+  }, [open, init, initialFolderId, initialPage, bookmarksDocument?.root.id])
+
+  const changePage = (next: BrowserLibraryPage): void => {
+    setPage(next)
+    setQuery('')
+    onPageChange(next)
+  }
 
   useEffect(() => {
     if (!open || !bookmarksDocument || !currentFolderId) return
@@ -330,25 +345,51 @@ export function BrowserBookmarkPanel({
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex h-11 shrink-0 items-center gap-2 border-b border-black/5 px-3 dark:border-white/10">
-          <AppIcon name="folder_special" size={16} className="text-primary" />
-          <span className="text-body font-medium text-text-primary">书签</span>
+          <div className="flex items-center rounded-lg bg-black/[0.04] p-0.5 dark:bg-white/[0.06]">
+            <button
+              type="button"
+              onClick={() => changePage('bookmarks')}
+              className={`h-6 rounded-md px-2.5 text-caption font-medium transition-colors ${
+                page === 'bookmarks'
+                  ? 'bg-white text-text-primary shadow-sm dark:bg-white/10'
+                  : 'text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              书签
+            </button>
+            <button
+              type="button"
+              onClick={() => changePage('history')}
+              className={`h-6 rounded-md px-2.5 text-caption font-medium transition-colors ${
+                page === 'history'
+                  ? 'bg-white text-text-primary shadow-sm dark:bg-white/10'
+                  : 'text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              历史
+            </button>
+          </div>
           <div className="ml-auto flex items-center">
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              title="导入浏览器书签"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
-            >
-              <AppIcon name="upload" size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setPrompt({ mode: 'folder', parentId: currentFolderId })}
-              title="新建文件夹"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
-            >
-              <AppIcon name="create_new_folder" size={15} />
-            </button>
+            {page === 'bookmarks' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(true)}
+                  title="导入浏览器书签"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+                >
+                  <AppIcon name="upload" size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrompt({ mode: 'folder', parentId: currentFolderId })}
+                  title="新建文件夹"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+                >
+                  <AppIcon name="create_new_folder" size={15} />
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -360,11 +401,13 @@ export function BrowserBookmarkPanel({
           </div>
         </div>
 
-        <div className="shrink-0 px-3 pb-2 pt-2.5">
-          <SearchInput value={query} onChange={setQuery} placeholder="搜索书签" />
-        </div>
+        {page === 'bookmarks' && (
+          <div className="shrink-0 px-3 pb-2 pt-2.5">
+            <SearchInput value={query} onChange={setQuery} placeholder="搜索书签" />
+          </div>
+        )}
 
-        {!query.trim() && (
+        {page === 'bookmarks' && !query.trim() && (
           <div className="no-scrollbar flex shrink-0 items-center gap-0.5 overflow-x-auto px-3 pb-2 text-caption">
             {(folderPath ?? (bookmarksDocument ? [bookmarksDocument.root] : [])).map((folder, index) => (
               <div key={folder.id} className="flex shrink-0 items-center gap-0.5">
@@ -385,6 +428,7 @@ export function BrowserBookmarkPanel({
           </div>
         )}
 
+        {page === 'bookmarks' && (
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {!bookmarksDocument && (
             <div className="flex items-center justify-center gap-2 py-8 text-body text-text-secondary">
@@ -467,6 +511,16 @@ export function BrowserBookmarkPanel({
             </div>
           )}
         </div>
+        )}
+
+        {page === 'history' && (
+          <BrowserHistoryPanel
+            onNavigate={(url, disposition) => {
+              onClose()
+              onNavigate(url, disposition)
+            }}
+          />
+        )}
       </div>
 
       <BookmarkTextDialog

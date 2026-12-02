@@ -10,6 +10,12 @@ import type {
     BrowserBookmarkCreateFolderInput,
     BrowserBookmarkRenameInput
 } from '../../shared/types/browserBookmarks'
+import type {
+    BrowserHistoryListInput,
+    BrowserHistoryRecordInput,
+    BrowserHistoryRetentionDays,
+    BrowserHistoryUpdateMetaInput
+} from '../../shared/types/browserHistory'
 import type { IpcContext } from './context'
 
 const browserBookmarkFailure = (error: unknown): { success: false; error: string } => ({
@@ -18,7 +24,12 @@ const browserBookmarkFailure = (error: unknown): { success: false; error: string
 })
 
 export function registerBrowserIpc(ctx: IpcContext): void {
-    const { browserUseService, browserBookmarkService, openBrowserWindowInternal } = ctx
+    const {
+        browserUseService,
+        browserBookmarkService,
+        browserHistoryService,
+        openBrowserWindowInternal
+    } = ctx
 
 ipcMain.handle('bookmarks:get-document', () => {
     try {
@@ -114,6 +125,66 @@ ipcMain.handle('bookmarks:import-html', async (event) => {
         return browserBookmarkFailure(error)
     }
 })
+
+ipcMain.handle('browser-history:record', (_event, input: BrowserHistoryRecordInput) => {
+    try {
+        return { success: true, data: browserHistoryService.recordVisit(input) }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
+})
+
+ipcMain.handle('browser-history:update-meta', (_event, input: BrowserHistoryUpdateMetaInput) => {
+    try {
+        return { success: true, data: browserHistoryService.updateMeta(input) }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
+})
+
+ipcMain.handle('browser-history:list', (_event, input: BrowserHistoryListInput) => {
+    try {
+        return { success: true, data: browserHistoryService.list(input) }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
+})
+
+ipcMain.handle('browser-history:remove', async (_event, id: string) => {
+    try {
+        return { success: true, data: await browserHistoryService.remove(id) }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
+})
+
+ipcMain.handle('browser-history:clear', async () => {
+    try {
+        await browserHistoryService.clear()
+        return { success: true }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
+})
+
+ipcMain.handle('browser-history:get-settings', () => {
+    try {
+        return { success: true, data: browserHistoryService.getSettings() }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
+})
+
+ipcMain.handle(
+    'browser-history:update-settings',
+    async (_event, retentionDays: BrowserHistoryRetentionDays) => {
+        try {
+            return { success: true, data: await browserHistoryService.updateSettings(retentionDays) }
+        } catch (error: unknown) {
+            return browserBookmarkFailure(error)
+        }
+    }
+)
 
 ipcMain.handle('browseruse:register-pane', (_event, payload: { paneId?: string; wcId?: number; url?: string }) => {
     if (typeof payload?.paneId !== 'string' || typeof payload?.wcId !== 'number') {

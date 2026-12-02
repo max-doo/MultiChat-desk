@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import type Store from 'electron-store'
 import type { BrowserBookmarkService } from '../services/BrowserBookmarkService'
+import type { BrowserHistoryService } from '../services/BrowserHistoryService'
 import type { BrowserUseService } from '../services/browserUse'
 import type { NoteManager } from '../noteManager'
 import type { MindmapService } from '../services/MindmapService'
@@ -31,6 +32,7 @@ export interface IpcContext {
     // ---- 服务实例（批次三引入：browser 域消费） ----
     browserUseService: BrowserUseService
     browserBookmarkService: BrowserBookmarkService
+    browserHistoryService: BrowserHistoryService
 
     // ---- 服务实例（批次四引入：notesMindmap/historyBackup 域消费；
     // noteManager/legacyMigration 亦被 workbench 域按 baseline 既有调用消费） ----

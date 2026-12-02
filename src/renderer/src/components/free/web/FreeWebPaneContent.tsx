@@ -33,6 +33,7 @@ import {
 import { BrowserBookmarkControl } from './bookmarks/BrowserBookmarkControl'
 import { BrowserStartPage } from './bookmarks/BrowserStartPage'
 import { stepZoomFactor, zoomFactorToPercent } from '../../../../../shared/utils/webZoom'
+import { markBrowserNavigation } from '../../../services/browserHistoryBridge'
 
 export interface FreeWebPaneContentProps {
   paneId: string
@@ -92,9 +93,9 @@ function FreeWebPaneContentInner({
       if (!paneNow || paneNow.type !== 'web') return
       if (!paneNow.tabs.some((t) => t.id === tabId)) return
       if (data.newTab) {
-        state.webAddTab(paneId, url)
+        state.webAddTab(paneId, url, data.source)
       } else {
-        state.webNavigateTab(paneId, tabId, url)
+        state.webNavigateTab(paneId, tabId, url, data.source)
       }
     })
     return unsubscribe
@@ -189,7 +190,7 @@ function FreeWebPaneContentInner({
         handle.reload()
         return
       }
-      webNavigateTab(paneId, activeTab.id, target)
+      webNavigateTab(paneId, activeTab.id, target, 'user')
     },
     [activeTab, lru, webNavigateTab, paneId]
   )
@@ -197,10 +198,10 @@ function FreeWebPaneContentInner({
   const openBrowserUrl = useCallback(
     (url: string, disposition: 'current' | 'new-tab'): void => {
       if (!activeTab || disposition === 'new-tab') {
-        useFreeWorkbenchStore.getState().webAddTab(paneId, url)
+        useFreeWorkbenchStore.getState().webAddTab(paneId, url, 'user')
         return
       }
-      webNavigateTab(paneId, activeTab.id, url)
+      webNavigateTab(paneId, activeTab.id, url, 'user')
     },
     [activeTab, paneId, webNavigateTab]
   )
@@ -390,7 +391,11 @@ function FreeWebPaneContentInner({
       <div className="h-9 px-2.5 bg-white border-b border-black/[0.06] flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          onClick={() => activeHandle?.goBack()}
+          onClick={() => {
+            if (!activeTab) return
+            markBrowserNavigation(paneId, activeTab.id, 'user')
+            activeHandle?.goBack()
+          }}
           disabled={!canUseNavButtons || !activeNav.canGoBack}
           title="后退"
           className={`w-7 h-7 rounded-md flex items-center justify-center ${
@@ -403,7 +408,11 @@ function FreeWebPaneContentInner({
         </button>
         <button
           type="button"
-          onClick={() => activeHandle?.goForward()}
+          onClick={() => {
+            if (!activeTab) return
+            markBrowserNavigation(paneId, activeTab.id, 'user')
+            activeHandle?.goForward()
+          }}
           disabled={!canUseNavButtons || !activeNav.canGoForward}
           title="前进"
           className={`w-7 h-7 rounded-md flex items-center justify-center ${

@@ -1285,7 +1285,8 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
                     owner.webContents.send('webview:open-link-internal', {
                         wcId: webContents.id,
                         url,
-                        newTab: isBlankTarget
+                        newTab: isBlankTarget,
+                        source: getBrowserUseService()?.isOverlayActive(webContents.id) ? 'agent' : 'user'
                     })
                 }
             } else {
@@ -1495,7 +1496,8 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
                 owner.webContents.send('webview:open-link-internal', {
                     wcId: webContents.id,
                     url: details.url,
-                    newTab: true
+                    newTab: true,
+                    source: getBrowserUseService()?.isOverlayActive(webContents.id) ? 'agent' : 'user'
                 })
             }
             return { action: 'deny' }
