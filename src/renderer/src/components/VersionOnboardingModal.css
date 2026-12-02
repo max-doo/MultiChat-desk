@@ -398,3 +398,84 @@
 .dark .vo-svg-keycap { fill: #0f172a; stroke: #475569; }
 .vo-svg-divider-fill { fill: #e2e8f0; }
 .dark .vo-svg-divider-fill { fill: #334155; }
+.vo-svg-divider-stroke { stroke: #e2e8f0; }
+.dark .vo-svg-divider-stroke { stroke: #334155; }
+
+/* ============================================================
+   P5: 问题反馈入口引导 SVG 动画（7.2s 循环）
+   ============================================================ */
+@keyframes vo-fb-gear-focus {
+  0%, 6% { stroke: #cbd5e1; fill-opacity: 0.12; }
+  14%, 30% { stroke: #3b82f6; fill-opacity: 0.22; }
+  38%, 100% { stroke: #cbd5e1; fill-opacity: 0.12; }
+}
+@keyframes vo-fb-beam-path {
+  0%, 10% { opacity: 0; stroke-dashoffset: 160; }
+  20% { opacity: 1; stroke-dashoffset: 0; }
+  34% { opacity: 0.6; stroke-dashoffset: 0; }
+  42%, 100% { opacity: 0; stroke-dashoffset: 0; }
+}
+@keyframes vo-fb-beam-dot {
+  0%, 10% { opacity: 0; offset-distance: 0%; }
+  14% { opacity: 1; }
+  28% { opacity: 1; offset-distance: 100%; }
+  33%, 100% { opacity: 0; offset-distance: 100%; }
+}
+@keyframes vo-fb-footer-highlight {
+  0%, 24% { stroke: transparent; fill-opacity: 0; }
+  32%, 62% { stroke: #3b82f6; fill-opacity: 0.14; }
+  72%, 100% { stroke: transparent; fill-opacity: 0; }
+}
+@keyframes vo-fb-tip-pop {
+  0%, 28% { opacity: 0; transform: translateY(4px) scale(0.95); }
+  36%, 60% { opacity: 1; transform: translateY(0) scale(1); }
+  68%, 100% { opacity: 0; transform: translateY(2px) scale(0.96); }
+}
+@keyframes vo-fb-about-focus {
+  0%, 42% { fill-opacity: 0; stroke-opacity: 0; }
+  50%, 88% { fill-opacity: 0.14; stroke-opacity: 0.55; }
+  95%, 100% { fill-opacity: 0; stroke-opacity: 0; }
+}
+@keyframes vo-fb-form-focus {
+  0%, 46% { stroke: #cbd5e1; }
+  54%, 88% { stroke: #3b82f6; }
+  95%, 100% { stroke: #cbd5e1; }
+}
+@keyframes vo-fb-form-fill {
+  0%, 52% { opacity: 0; transform: scaleX(0.2); }
+  62%, 88% { opacity: 1; transform: scaleX(1); }
+  95%, 100% { opacity: 0; transform: scaleX(0.2); }
+}
+@keyframes vo-fb-submit-pop {
+  0%, 68% { opacity: 0; transform: scale(0.75); }
+  75%, 88% { opacity: 1; transform: scale(1); }
+  95%, 100% { opacity: 0; transform: scale(0.85); }
+}
+
+.vo-anim-feedback .vo-fb-gear-pill { animation: vo-fb-gear-focus 7.2s ease-in-out infinite; }
+.vo-anim-feedback .vo-fb-beam-line {
+  stroke-dasharray: 160;
+  animation: vo-fb-beam-path 7.2s ease-out infinite;
+}
+.vo-anim-feedback .vo-fb-beam-pulse {
+  offset-path: path("M 142 54 C 142 98, 128 168, 126 226");
+  animation: vo-fb-beam-dot 7.2s ease-in-out infinite;
+}
+.vo-anim-feedback .vo-fb-footer-pill { animation: vo-fb-footer-highlight 7.2s ease-in-out infinite; }
+.vo-anim-feedback .vo-fb-tip-badge {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: vo-fb-tip-pop 7.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.vo-anim-feedback .vo-fb-about-nav { animation: vo-fb-about-focus 7.2s ease-in-out infinite; }
+.vo-anim-feedback .vo-fb-form-card { animation: vo-fb-form-focus 7.2s ease-in-out infinite; }
+.vo-anim-feedback .vo-fb-form-line {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: vo-fb-form-fill 7.2s ease-out infinite;
+}
+.vo-anim-feedback .vo-fb-submit-pill {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vo-fb-submit-pop 7.2s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}

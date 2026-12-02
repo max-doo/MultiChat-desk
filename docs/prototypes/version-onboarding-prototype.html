@@ -462,6 +462,8 @@
     .dark .svg-keycap { fill: #0f172a; stroke: #475569; }
     .svg-divider-fill { fill: #e2e8f0; }
     .dark .svg-divider-fill { fill: #334155; }
+    .svg-divider-stroke { stroke: #e2e8f0; }
+    .dark .svg-divider-stroke { stroke: #334155; }
 
     /* SVG adaptive colors */
     .svg-card-bg { fill: #ffffff; stroke: #e2e8f0; }
@@ -478,6 +480,89 @@
     .dark .svg-doc-bg { fill: #1e293b; stroke: #475569; }
     .svg-teal-bg { fill: #f0fdfa; stroke: #5eead4; }
     .dark .svg-teal-bg { fill: rgba(20, 184, 166, 0.14); stroke: rgba(45, 212, 191, 0.45); }
+    .svg-emerald-ink { fill: #047857; }
+    .dark .svg-emerald-ink { fill: #34d399; }
+
+    /* ============================================================
+       P5: 问题反馈引导 SVG 动画（viewBox 520x280，7.2s 循环）
+       1) 顶栏「设置」入口高亮 -> 2) 左下角「问题反馈 ↗」脉冲提示
+       -> 3) 右侧「关于」内嵌问卷填写与「✓ 感谢反馈」确认
+       ============================================================ */
+    @keyframes fb-gear-focus {
+      0%, 6% { stroke: #cbd5e1; fill-opacity: 0.12; }
+      14%, 30% { stroke: #3b82f6; fill-opacity: 0.22; }
+      38%, 100% { stroke: #cbd5e1; fill-opacity: 0.12; }
+    }
+    @keyframes fb-beam-path {
+      0%, 10% { opacity: 0; stroke-dashoffset: 160; }
+      20% { opacity: 1; stroke-dashoffset: 0; }
+      34% { opacity: 0.6; stroke-dashoffset: 0; }
+      42%, 100% { opacity: 0; stroke-dashoffset: 0; }
+    }
+    @keyframes fb-beam-dot {
+      0%, 10% { opacity: 0; offset-distance: 0%; }
+      14% { opacity: 1; }
+      28% { opacity: 1; offset-distance: 100%; }
+      33%, 100% { opacity: 0; offset-distance: 100%; }
+    }
+    @keyframes fb-footer-highlight {
+      0%, 24% { stroke: transparent; fill-opacity: 0; }
+      32%, 62% { stroke: #3b82f6; fill-opacity: 0.14; }
+      72%, 100% { stroke: transparent; fill-opacity: 0; }
+    }
+    @keyframes fb-tip-pop {
+      0%, 28% { opacity: 0; transform: translateY(4px) scale(0.95); }
+      36%, 60% { opacity: 1; transform: translateY(0) scale(1); }
+      68%, 100% { opacity: 0; transform: translateY(2px) scale(0.96); }
+    }
+    @keyframes fb-about-focus {
+      0%, 42% { fill-opacity: 0; stroke-opacity: 0; }
+      50%, 88% { fill-opacity: 0.14; stroke-opacity: 0.55; }
+      95%, 100% { fill-opacity: 0; stroke-opacity: 0; }
+    }
+    @keyframes fb-form-focus {
+      0%, 46% { stroke: #cbd5e1; }
+      54%, 88% { stroke: #3b82f6; }
+      95%, 100% { stroke: #cbd5e1; }
+    }
+    @keyframes fb-form-fill {
+      0%, 52% { opacity: 0; transform: scaleX(0.2); }
+      62%, 88% { opacity: 1; transform: scaleX(1); }
+      95%, 100% { opacity: 0; transform: scaleX(0.2); }
+    }
+    @keyframes fb-submit-pop {
+      0%, 68% { opacity: 0; transform: scale(0.75); }
+      75%, 88% { opacity: 1; transform: scale(1); }
+      95%, 100% { opacity: 0; transform: scale(0.85); }
+    }
+
+    .anim-feedback .fb-gear-pill { animation: fb-gear-focus 7.2s ease-in-out infinite; }
+    .anim-feedback .fb-beam-line {
+      stroke-dasharray: 160;
+      animation: fb-beam-path 7.2s ease-out infinite;
+    }
+    .anim-feedback .fb-beam-pulse {
+      offset-path: path("M 142 54 C 142 98, 128 168, 126 226");
+      animation: fb-beam-dot 7.2s ease-in-out infinite;
+    }
+    .anim-feedback .fb-footer-pill { animation: fb-footer-highlight 7.2s ease-in-out infinite; }
+    .anim-feedback .fb-tip-badge {
+      transform-box: fill-box;
+      transform-origin: left center;
+      animation: fb-tip-pop 7.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    .anim-feedback .fb-about-nav { animation: fb-about-focus 7.2s ease-in-out infinite; }
+    .anim-feedback .fb-form-card { animation: fb-form-focus 7.2s ease-in-out infinite; }
+    .anim-feedback .fb-form-line {
+      transform-box: fill-box;
+      transform-origin: left center;
+      animation: fb-form-fill 7.2s ease-out infinite;
+    }
+    .anim-feedback .fb-submit-pill {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: fb-submit-pop 7.2s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col antialiased transition-colors duration-200">
@@ -1026,7 +1111,7 @@
             <div class="px-6 pt-5 pb-4">
               <h2 class="text-title font-semibold text-text-primary dark:text-white">命令行工具 multideck 已就绪</h2>
               <p class="mt-1.5 text-body text-text-secondary dark:text-slate-300 leading-relaxed">
-                让外部 AI Agent 调用网页 AI 的搜索、生图与 Deep Research 等能力：把安装命令交给 Agent 执行，或手动复制 Skill 目录。
+                让外部 AI Agent 调用网页 AI 的搜索、生图与 Deep Research 等能力：把安装命令交给 Agent 执行，或手动复制 Skill 目录；关闭后可在「设置 → 快捷操作 → 命令行集成」随时复制安装命令。
               </p>
 
               <div class="mt-4 flex flex-wrap items-center gap-2">
@@ -1057,6 +1142,121 @@
             </div>
           </div>
 
+          <!-- ======================== SLIDE 5: 反馈建议引导 ======================== -->
+          <div id="slide-4" class="slide-panel col-start-1 row-start-1 flex flex-col opacity-0 pointer-events-none transition-opacity duration-200">
+            <div class="hero-stage w-full flex-1 flex items-center anim-feedback">
+              <svg viewBox="0 0 520 280" class="w-full h-auto block select-none" aria-label="问题反馈入口引导动画">
+                <defs>
+                  <clipPath id="fbWinClip">
+                    <rect x="34" y="34" width="452" height="224" rx="11" />
+                  </clipPath>
+                </defs>
+
+                <!-- 应用设置窗口壳（顶部留出弹窗关闭按钮安全区） -->
+                <rect x="34" y="34" width="452" height="224" rx="11" class="svg-card-bg" stroke-width="1.2" />
+
+                <g clip-path="url(#fbWinClip)">
+                  <!-- 顶栏：模式胶囊 + 「设置」按钮 -->
+                  <rect x="34" y="34" width="452" height="24" class="svg-desktop-bar" />
+                  <rect x="34" y="57" width="452" height="1" class="svg-divider-fill" />
+                  <rect x="44" y="40" width="64" height="12" rx="6" fill="#94a3b8" fill-opacity="0.14" />
+                  <rect x="47" y="42.5" width="22" height="7" rx="3.5" class="svg-card-bg" stroke-width="0.6" />
+                  <rect x="73" y="44" width="26" height="4" rx="2" class="svg-line" />
+
+                  <!-- 高亮的「设置」按钮 -->
+                  <rect x="116" y="39" width="52" height="14" rx="5" fill="#3b82f6" stroke-width="1.2" class="fb-gear-pill" />
+                  <circle cx="126" cy="46" r="3" fill="none" stroke="#3b82f6" stroke-width="1.2" />
+                  <text x="134" y="48.8" font-size="7.5" class="svg-blue-ink" font-weight="600">设置</text>
+
+                  <!-- 左侧设置导航栏 -->
+                  <line x1="176" y1="58" x2="176" y2="258" class="svg-divider-stroke" stroke-width="1" />
+                  <text x="48" y="76" font-size="9.5" class="svg-ink" font-weight="700">设置</text>
+
+                  <!-- 常规导航项占位 -->
+                  <rect x="46" y="88" width="116" height="16" rx="4.5" fill="#94a3b8" fill-opacity="0.08" />
+                  <rect x="54" y="93.5" width="48" height="4.5" rx="2" class="svg-line" />
+                  <rect x="46" y="109" width="116" height="16" rx="4.5" fill="#94a3b8" fill-opacity="0.08" />
+                  <rect x="54" y="114.5" width="58" height="4.5" rx="2" class="svg-line" />
+                  <rect x="46" y="130" width="116" height="16" rx="4.5" fill="#94a3b8" fill-opacity="0.08" />
+                  <rect x="54" y="135.5" width="42" height="4.5" rx="2" class="svg-line" />
+                  <rect x="46" y="151" width="116" height="16" rx="4.5" fill="#94a3b8" fill-opacity="0.08" />
+                  <rect x="54" y="156.5" width="52" height="4.5" rx="2" class="svg-line" />
+
+                  <!-- 导航项：关于（高亮脉冲） -->
+                  <rect x="46" y="172" width="116" height="19" rx="5" fill="#3b82f6" stroke="#3b82f6" stroke-width="1" class="fb-about-nav" />
+                  <circle cx="56" cy="181.5" r="3.2" fill="none" stroke="#3b82f6" stroke-width="1.1" />
+                  <text x="64" y="184.5" font-size="8" class="svg-blue-ink" font-weight="600">关于</text>
+
+                  <!-- 左侧底部同行：MultiDeck + 问题反馈 ↗ -->
+                  <g transform="translate(46, 224)">
+                    <rect x="0" y="3" width="13" height="13" rx="3.5" fill="#3b82f6" fill-opacity="0.16" stroke="#3b82f6" stroke-opacity="0.35" stroke-width="0.8" />
+                    <path d="M 3.5 11.5 L 5.5 7.5 L 7.5 10 L 9.5 6.5" fill="none" stroke="#3b82f6" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+                    <text x="17" y="12.5" font-size="8" class="svg-ink" font-weight="600">MultiDeck</text>
+
+                    <!-- 问题反馈入口按钮 + 高亮框 -->
+                    <rect x="68" y="0" width="54" height="19" rx="5" fill="#3b82f6" stroke-width="1.2" class="fb-footer-pill" />
+                    <text x="73" y="12.5" font-size="8" class="svg-blue-ink" font-weight="600">问题反馈</text>
+                    <path d="M 111 11 L 115.5 6.5 M 112.2 6.5 L 115.5 6.5 L 115.5 9.8" fill="none" stroke="#3b82f6" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+                  </g>
+
+                  <!-- 引导飞线：设置按钮 -> 左下角「问题反馈」 -->
+                  <path d="M 142 54 C 142 98, 128 168, 126 226" fill="none" stroke="#3b82f6" stroke-width="1.6" stroke-dasharray="4 4" class="fb-beam-line" />
+                  <circle r="3.6" fill="#3b82f6" class="fb-beam-pulse" />
+
+                  <!-- 右侧「关于」内容区 -->
+                  <g transform="translate(192, 68)">
+                    <!-- 关于与更新卡片 -->
+                    <text x="2" y="8" font-size="8.5" class="svg-ink" font-weight="700">关于与更新</text>
+                    <rect x="0" y="14" width="276" height="34" rx="7" class="svg-doc-bg" stroke-width="1" />
+                    <rect x="10" y="23" width="68" height="5" rx="2.5" class="svg-line" />
+                    <rect x="10" y="34" width="102" height="4.5" rx="2" class="svg-line" opacity="0.65" />
+                    <rect x="218" y="23" width="48" height="16" rx="5" fill="#94a3b8" fill-opacity="0.16" />
+                    <text x="242" y="33.5" text-anchor="middle" font-size="7.2" class="svg-muted" font-weight="600">检查更新</text>
+
+                    <!-- 问题反馈（内嵌问卷卡） -->
+                    <text x="2" y="64" font-size="8.5" class="svg-ink" font-weight="700">问题反馈</text>
+                    <rect x="0" y="70" width="276" height="106" rx="8" class="svg-doc-bg fb-form-card" stroke-width="1.2" />
+
+                    <!-- 卡片顶栏：标题 + 在浏览器中打开 -->
+                    <circle cx="14" cy="84" r="4" fill="#3b82f6" fill-opacity="0.2" stroke="#3b82f6" stroke-width="1" />
+                    <text x="24" y="86.8" font-size="8" class="svg-ink" font-weight="600">反馈建议与问题提交</text>
+                    <rect x="206" y="76" width="60" height="15" rx="4.5" fill="#3b82f6" fill-opacity="0.1" stroke="#3b82f6" stroke-opacity="0.35" stroke-width="0.8" />
+                    <text x="236" y="86" text-anchor="middle" font-size="7" class="svg-blue-ink" font-weight="600">浏览器打开 ↗</text>
+
+                    <!-- 内嵌飞书问卷表单区 -->
+                    <rect x="10" y="97" width="256" height="70" rx="6" class="svg-ai-bg" stroke-width="0.9" />
+                    <text x="20" y="111" font-size="7.5" class="svg-blue-ink" font-weight="600">飞书问卷 · 快速填写</text>
+
+                    <rect x="20" y="120" width="142" height="5.5" rx="2.5" fill="#3b82f6" fill-opacity="0.65" class="fb-form-line" />
+                    <rect x="20" y="132" width="176" height="5.5" rx="2.5" fill="#3b82f6" fill-opacity="0.45" class="fb-form-line" />
+                    <rect x="20" y="144" width="118" height="5.5" rx="2.5" fill="#3b82f6" fill-opacity="0.32" class="fb-form-line" />
+
+                    <g class="fb-submit-pill">
+                      <rect x="196" y="140" width="58" height="18" rx="9" fill="#10b981" />
+                      <text x="225" y="151.8" text-anchor="middle" font-size="7.8" fill="#ffffff" font-weight="600">✓ 已提交</text>
+                    </g>
+                  </g>
+
+                  <!-- 左下角气泡提示（置于顶层，不被右侧面板遮挡） -->
+                  <g transform="translate(178, 222)">
+                    <g class="fb-tip-badge">
+                      <rect x="0" y="0" width="112" height="22" rx="6" fill="#2563eb" />
+                      <path d="M -5 11 L 0 7.5 L 0 14.5 Z" fill="#2563eb" />
+                      <text x="56" y="14" text-anchor="middle" font-size="8" fill="#ffffff" font-weight="600">点击直达飞书问卷 ↗</text>
+                    </g>
+                  </g>
+                </g>
+              </svg>
+            </div>
+
+            <div class="px-6 pt-5 pb-4">
+              <h2 class="text-title font-semibold text-text-primary dark:text-white">有建议或问题？随时告诉我们</h2>
+              <p class="mt-1.5 text-body text-text-secondary dark:text-slate-300 leading-relaxed">
+                使用中遇到异常或有新功能想法，可进入「设置」点击左下角「问题反馈」直达问卷，或在「设置 → 关于」内直接填写提交。
+              </p>
+            </div>
+          </div>
+
         </div>
 
         <!-- 极简底栏：左圆点分页，右步进按钮 -->
@@ -1066,6 +1266,7 @@
             <button type="button" onclick="goToStep(1)" aria-label="第 2 页：文档工作台" class="step-dot h-1.5 rounded-full transition-all duration-200"></button>
             <button type="button" onclick="goToStep(2)" aria-label="第 3 页：快捷窗口" class="step-dot h-1.5 rounded-full transition-all duration-200"></button>
             <button type="button" onclick="goToStep(3)" aria-label="第 4 页：multideck CLI" class="step-dot h-1.5 rounded-full transition-all duration-200"></button>
+            <button type="button" onclick="goToStep(4)" aria-label="第 5 页：问题反馈" class="step-dot h-1.5 rounded-full transition-all duration-200"></button>
           </div>
 
           <div class="flex items-center gap-2">
@@ -1092,7 +1293,7 @@
   </div>
 
   <script>
-    const TOTAL_STEPS = 4
+    const TOTAL_STEPS = 5
     let currentStep = 0
     let pathReady = true
     let copyTimer = null

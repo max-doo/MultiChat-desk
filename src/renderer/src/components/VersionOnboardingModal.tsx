@@ -6,13 +6,14 @@ import { buildSkillInstallCommand } from '../utils/cliGuide'
 import type { CliIntegrationStatus } from '../../../shared/types/cli'
 import './VersionOnboardingModal.css'
 
-const TOTAL_STEPS = 4
+const TOTAL_STEPS = 5
 
 const STEP_LABELS = [
   '第 1 页：自由组合模式',
   '第 2 页：文档工作台',
   '第 3 页：快捷窗口',
-  '第 4 页：multideck CLI'
+  '第 4 页：multideck CLI',
+  '第 5 页：问题反馈'
 ] as const
 
 function FreeWorkbenchIllustration(): JSX.Element {
@@ -473,9 +474,116 @@ function CliSkillIllustration(): JSX.Element {
   )
 }
 
+function FeedbackOnboardingIllustration(): JSX.Element {
+  return (
+    <svg viewBox="0 0 520 280" className="w-full h-auto block select-none" aria-label="问题反馈入口引导动画">
+      <defs>
+        <clipPath id="voFbWinClip">
+          <rect x="34" y="34" width="452" height="224" rx="11" />
+        </clipPath>
+      </defs>
+
+      {/* 应用设置窗口壳（顶部留出弹窗关闭按钮安全区） */}
+      <rect x="34" y="34" width="452" height="224" rx="11" className="vo-svg-card-bg" strokeWidth="1.2" />
+
+      <g clipPath="url(#voFbWinClip)">
+        {/* 顶栏：模式胶囊 + 「设置」按钮 */}
+        <rect x="34" y="34" width="452" height="24" className="vo-svg-desktop-bar" />
+        <rect x="34" y="57" width="452" height="1" className="vo-svg-divider-fill" />
+        <rect x="44" y="40" width="64" height="12" rx="6" fill="#94a3b8" fillOpacity="0.14" />
+        <rect x="47" y="42.5" width="22" height="7" rx="3.5" className="vo-svg-card-bg" strokeWidth="0.6" />
+        <rect x="73" y="44" width="26" height="4" rx="2" className="vo-svg-line" />
+
+        {/* 高亮的「设置」按钮 */}
+        <rect x="116" y="39" width="52" height="14" rx="5" fill="#3b82f6" strokeWidth="1.2" className="vo-fb-gear-pill" />
+        <circle cx="126" cy="46" r="3" fill="none" stroke="#3b82f6" strokeWidth="1.2" />
+        <text x="134" y="48.8" fontSize="7.5" className="vo-svg-blue-ink" fontWeight="600">设置</text>
+
+        {/* 左侧设置导航栏 */}
+        <line x1="176" y1="58" x2="176" y2="258" className="vo-svg-divider-stroke" strokeWidth="1" />
+        <text x="48" y="76" fontSize="9.5" className="vo-svg-ink" fontWeight="700">设置</text>
+
+        {/* 常规导航项占位 */}
+        <rect x="46" y="88" width="116" height="16" rx="4.5" fill="#94a3b8" fillOpacity="0.08" />
+        <rect x="54" y="93.5" width="48" height="4.5" rx="2" className="vo-svg-line" />
+        <rect x="46" y="109" width="116" height="16" rx="4.5" fill="#94a3b8" fillOpacity="0.08" />
+        <rect x="54" y="114.5" width="58" height="4.5" rx="2" className="vo-svg-line" />
+        <rect x="46" y="130" width="116" height="16" rx="4.5" fill="#94a3b8" fillOpacity="0.08" />
+        <rect x="54" y="135.5" width="42" height="4.5" rx="2" className="vo-svg-line" />
+        <rect x="46" y="151" width="116" height="16" rx="4.5" fill="#94a3b8" fillOpacity="0.08" />
+        <rect x="54" y="156.5" width="52" height="4.5" rx="2" className="vo-svg-line" />
+
+        {/* 导航项：关于（高亮脉冲） */}
+        <rect x="46" y="172" width="116" height="19" rx="5" fill="#3b82f6" stroke="#3b82f6" strokeWidth="1" className="vo-fb-about-nav" />
+        <circle cx="56" cy="181.5" r="3.2" fill="none" stroke="#3b82f6" strokeWidth="1.1" />
+        <text x="64" y="184.5" fontSize="8" className="vo-svg-blue-ink" fontWeight="600">关于</text>
+
+        {/* 左侧底部同行：MultiDeck + 问题反馈 ↗ */}
+        <g transform="translate(46, 224)">
+          <rect x="0" y="3" width="13" height="13" rx="3.5" fill="#3b82f6" fillOpacity="0.16" stroke="#3b82f6" strokeOpacity="0.35" strokeWidth="0.8" />
+          <path d="M 3.5 11.5 L 5.5 7.5 L 7.5 10 L 9.5 6.5" fill="none" stroke="#3b82f6" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+          <text x="17" y="12.5" fontSize="8" className="vo-svg-ink" fontWeight="600">MultiDeck</text>
+
+          {/* 问题反馈入口按钮 + 高亮框 */}
+          <rect x="68" y="0" width="54" height="19" rx="5" fill="#3b82f6" strokeWidth="1.2" className="vo-fb-footer-pill" />
+          <text x="73" y="12.5" fontSize="8" className="vo-svg-blue-ink" fontWeight="600">问题反馈</text>
+          <path d="M 111 11 L 115.5 6.5 M 112.2 6.5 L 115.5 6.5 L 115.5 9.8" fill="none" stroke="#3b82f6" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+
+        {/* 引导飞线：设置按钮 -> 左下角「问题反馈」 */}
+        <path d="M 142 54 C 142 98, 128 168, 126 226" fill="none" stroke="#3b82f6" strokeWidth="1.6" strokeDasharray="4 4" className="vo-fb-beam-line" />
+        <circle r="3.6" fill="#3b82f6" className="vo-fb-beam-pulse" />
+
+        {/* 右侧「关于」内容区 */}
+        <g transform="translate(192, 68)">
+          {/* 关于与更新卡片 */}
+          <text x="2" y="8" fontSize="8.5" className="vo-svg-ink" fontWeight="700">关于与更新</text>
+          <rect x="0" y="14" width="276" height="34" rx="7" className="vo-svg-doc-bg" strokeWidth="1" />
+          <rect x="10" y="23" width="68" height="5" rx="2.5" className="vo-svg-line" />
+          <rect x="10" y="34" width="102" height="4.5" rx="2" className="vo-svg-line" opacity="0.65" />
+          <rect x="218" y="23" width="48" height="16" rx="5" fill="#94a3b8" fillOpacity="0.16" />
+          <text x="242" y="33.5" textAnchor="middle" fontSize="7.2" className="vo-svg-muted" fontWeight="600">检查更新</text>
+
+          {/* 问题反馈（内嵌问卷卡） */}
+          <text x="2" y="64" fontSize="8.5" className="vo-svg-ink" fontWeight="700">问题反馈</text>
+          <rect x="0" y="70" width="276" height="106" rx="8" className="vo-svg-doc-bg vo-fb-form-card" strokeWidth="1.2" />
+
+          {/* 卡片顶栏：标题 + 在浏览器中打开 */}
+          <circle cx="14" cy="84" r="4" fill="#3b82f6" fillOpacity="0.2" stroke="#3b82f6" strokeWidth="1" />
+          <text x="24" y="86.8" fontSize="8" className="vo-svg-ink" fontWeight="600">反馈建议与问题提交</text>
+          <rect x="206" y="76" width="60" height="15" rx="4.5" fill="#3b82f6" fillOpacity="0.1" stroke="#3b82f6" strokeOpacity="0.35" strokeWidth="0.8" />
+          <text x="236" y="86" textAnchor="middle" fontSize="7" className="vo-svg-blue-ink" fontWeight="600">浏览器打开 ↗</text>
+
+          {/* 内嵌飞书问卷表单区 */}
+          <rect x="10" y="97" width="256" height="70" rx="6" className="vo-svg-ai-bg" strokeWidth="0.9" />
+          <text x="20" y="111" fontSize="7.5" className="vo-svg-blue-ink" fontWeight="600">飞书问卷 · 快速填写</text>
+
+          <rect x="20" y="120" width="142" height="5.5" rx="2.5" fill="#3b82f6" fillOpacity="0.65" className="vo-fb-form-line" />
+          <rect x="20" y="132" width="176" height="5.5" rx="2.5" fill="#3b82f6" fillOpacity="0.45" className="vo-fb-form-line" />
+          <rect x="20" y="144" width="118" height="5.5" rx="2.5" fill="#3b82f6" fillOpacity="0.32" className="vo-fb-form-line" />
+
+          <g className="vo-fb-submit-pill">
+            <rect x="196" y="140" width="58" height="18" rx="9" fill="#10b981" />
+            <text x="225" y="151.8" textAnchor="middle" fontSize="7.8" fill="#ffffff" fontWeight="600">✓ 已提交</text>
+          </g>
+        </g>
+
+        {/* 左下角气泡提示（置于顶层，不被右侧面板遮挡） */}
+        <g transform="translate(178, 222)">
+          <g className="vo-fb-tip-badge">
+            <rect x="0" y="0" width="112" height="22" rx="6" fill="#2563eb" />
+            <path d="M -5 11 L 0 7.5 L 0 14.5 Z" fill="#2563eb" />
+            <text x="56" y="14" textAnchor="middle" fontSize="8" fill="#ffffff" fontWeight="600">点击直达飞书问卷 ↗</text>
+          </g>
+        </g>
+      </g>
+    </svg>
+  )
+}
+
 /**
  * 新版本功能引导弹窗：在安装或更新版本后首次打开首页时居中展示；
- * 含自由组合模式、文档工作台、快捷窗口与 multideck CLI Skill 四页引导。
+ * 含自由组合模式、文档工作台、快捷窗口、multideck CLI Skill 与问题反馈五页引导。
  * 用户关闭后记录版本号与安装标记，后续重启不再弹出，直至下次安装或更新。
  */
 export default function VersionOnboardingModal(): JSX.Element | null {
@@ -656,7 +764,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
               命令行工具 multideck 已就绪
             </h2>
             <p className="mt-1.5 text-body leading-relaxed text-text-secondary dark:text-slate-300">
-              让外部 AI Agent 调用网页 AI 的搜索、生图与 Deep Research 等能力：把安装命令交给 Agent 执行，或手动复制 Skill 目录。
+              让外部 AI Agent 调用网页 AI 的搜索、生图与 Deep Research 等能力：把安装命令交给 Agent 执行，或手动复制 Skill 目录；关闭后可在「设置 → 快捷操作 → 命令行集成」随时复制安装命令。
             </p>
 
             <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -693,6 +801,26 @@ export default function VersionOnboardingModal(): JSX.Element | null {
             {pathError && (
               <p className="mt-2 text-caption text-rose-600 dark:text-rose-400">{pathError}</p>
             )}
+          </div>
+        </div>
+
+        {/* 第 5 页：问题反馈入口引导 */}
+        <div
+          aria-hidden={step !== 4}
+          className={`col-start-1 row-start-1 flex flex-col transition-opacity duration-200 ${
+            step === 4 ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="vo-hero-stage vo-anim-feedback flex w-full flex-1 items-center">
+            <FeedbackOnboardingIllustration />
+          </div>
+          <div className="px-6 pt-5 pb-4">
+            <h2 className="text-title font-semibold text-text-primary dark:text-white">
+              有建议或问题？随时告诉我们
+            </h2>
+            <p className="mt-1.5 text-body leading-relaxed text-text-secondary dark:text-slate-300">
+              使用中遇到异常或有新功能想法，可进入「设置」点击左下角「问题反馈」直达问卷，或在「设置 → 关于」内直接填写提交。
+            </p>
           </div>
         </div>
       </div>
