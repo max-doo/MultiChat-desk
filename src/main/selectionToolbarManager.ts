@@ -18,7 +18,7 @@ export function setSelectionToolbarEnabled(
 ): SelectionToolbarToggleResult {
   if (enabled && process.platform === 'darwin' && getAccessibilityPermissionStatus() !== 'granted') {
     syncSelectionToolbarMenuState(getSelectionToolbarEnabled(store))
-    return { success: false, error: '请先授予 macOS 辅助功能权限，然后重新开启划词工具条' }
+    return { success: false, error: '请先授予 macOS 辅助功能权限（另需在系统设置中开启「输入监控」），然后重新开启划词工具条' }
   }
 
   if (enabled) {

@@ -533,6 +533,13 @@ const api = {
   selectionToolbarSet: (enabled: boolean): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('selection-toolbar:set', enabled),
   selectionPermissionGet: (): Promise<{ success: boolean; data?: string; error?: string }> => ipcRenderer.invoke('selection-permission:get'),
   selectionPermissionRequest: (): Promise<{ success: boolean; data?: string; error?: string }> => ipcRenderer.invoke('selection-permission:request'),
+  selectionInputMonitoringStatus: (): Promise<{ success: boolean; data?: boolean; error?: string }> => ipcRenderer.invoke('selection-toolbar:input-monitoring-status'),
+  selectionOpenPrivacySettings: (pane: 'accessibility' | 'input-monitoring'): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('selection:open-privacy-settings', pane),
+  onInputMonitoringSuspected: (callback: () => void): (() => void) => {
+    const listener = (): void => callback()
+    ipcRenderer.on('selection-toolbar:input-monitoring-suspected', listener)
+    return () => ipcRenderer.removeListener('selection-toolbar:input-monitoring-suspected', listener)
+  },
 
   automationExecute: (platformId: string, prompt: string): Promise<{ success: boolean; data?: unknown; error?: string }> => ipcRenderer.invoke('automation:execute', platformId, prompt),
   automationCollectResult: (platformId: string): Promise<{ success: boolean; data?: string; error?: string }> => ipcRenderer.invoke('automation:collect-result', platformId),

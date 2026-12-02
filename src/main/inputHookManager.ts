@@ -9,6 +9,10 @@ let hookRetryTimer: ReturnType<typeof setTimeout> | null = null
 let hookRetryAttempt = 0
 let shouldRunInputHook = false
 let lastHookEventAt = 0
+// macOS 输入监控（TCC ListenEvent）缺失探测：系统明明在活跃输入、hook 反复重启
+// 后仍零事件，唯一解释是权限未授予——monio/TCC 均无查询 API，只能靠行为推断。
+let staleRestartCount = 0
+let inputMonitoringSuspected = false
 let isMouseDown = false
 let startX = 0
 let startY = 0
@@ -46,6 +50,9 @@ function isLeftButton(button: unknown): boolean {
 // 历次"工具条不触发"的根因即在此：直接读 event.eventType / event.mouse 会得到 undefined。
 // 解包在 startListen 调用处完成，本函数只处理已解包的单个事件。
 function processEvent(event: EventJs): void {
+  // 事件在流动 = 权限与 hook 链路正常，重置静默计数与疑似态
+  staleRestartCount = 0
+  inputMonitoringSuspected = false
   const type = event.eventType
 
   if (type === 5 && event.mouse) {
@@ -204,6 +211,15 @@ function startHookHealthMonitor(): void {
         systemIdleSeconds <= RECENT_SYSTEM_INPUT_SECONDS &&
         Date.now() - lastHookEventAt >= HOOK_EVENT_STALE_MS
       ) {
+        staleRestartCount += 1
+        // 重启过一次仍静默：darwin 上判定为输入监控权限缺失，通知渲染层引导用户
+        if (process.platform === 'darwin' && staleRestartCount >= 2 && !inputMonitoringSuspected) {
+          inputMonitoringSuspected = true
+          console.warn('[InputHook] No hook events after restart while system is active — input monitoring permission suspected missing')
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.webContents.send('selection-toolbar:input-monitoring-suspected')
+          }
+        }
         restartNativeHook(`no events for ${Date.now() - lastHookEventAt}ms while system is active`)
       }
     } catch (error) {
@@ -283,6 +299,10 @@ async function handleTextSelection(x: number, y: number, compareWithDownSnapshot
   } finally {
     isReading = false
   }
+}
+
+export function isInputMonitoringSuspected(): boolean {
+  return process.platform === 'darwin' && inputMonitoringSuspected
 }
 
 export function stopInputHook(): void {

@@ -1,6 +1,6 @@
 // workbench 域 IPC：工作台文件树与文档、标注、diff 审阅、选择工具栏、图片下载、
 // Git 集成。搬迁自原 ipcHandlers.ts（批次五），通道名与行为保持原样。
-import { ipcMain, dialog, clipboard, nativeImage, BrowserWindow } from 'electron'
+import { ipcMain, dialog, clipboard, nativeImage, BrowserWindow, shell } from 'electron'
 import { extname, join, resolve } from 'path'
 import { readFile, writeFile } from 'fs/promises'
 import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText } from '../webviewManager'
@@ -10,6 +10,7 @@ import { saveMindmapFileInPlace } from '../services/mindmapFileService'
 import { mindmapFileKindOfPath } from '../../shared/utils/mindmap'
 import { readPlatformSelection, getAccessibilityPermissionStatus, requestAccessibilityPermission } from '../platform/selectionReader'
 import { getSelectionToolbarEnabled, setSelectionToolbarEnabled } from '../selectionToolbarManager'
+import { isInputMonitoringSuspected } from '../inputHookManager'
 import { registerBatchDownload, awaitImageDownloadResult } from '../services/ImageDownloadService'
 import {
     selectFolder as workbenchSelectFolder,
@@ -364,6 +365,19 @@ ipcMain.handle('selection-permission:request', () => ({
 
 ipcMain.handle('selection-toolbar:set', (_event, enabled: boolean) => {
     return setSelectionToolbarEnabled(store, enabled)
+})
+
+ipcMain.handle('selection-toolbar:input-monitoring-status', () => ({
+    success: true,
+    data: isInputMonitoringSuspected()
+}))
+
+// 打开 macOS 隐私设置对应面板（辅助功能 / 输入监控）
+ipcMain.handle('selection:open-privacy-settings', (_event, pane: unknown) => {
+    if (process.platform !== 'darwin') return { success: false, error: 'unsupported' }
+    const anchor = pane === 'input-monitoring' ? 'Privacy_ListenEvent' : 'Privacy_Accessibility'
+    void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${anchor}`)
+    return { success: true }
 })
 
 ipcMain.on('toolbar:hide', () => {

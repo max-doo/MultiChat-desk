@@ -607,6 +607,7 @@ export default function SettingsPage(): JSX.Element {
   const [selectionToolbarEnabled, setSelectionToolbarEnabled] = useState<boolean>(false)
   const [selectionPermission, setSelectionPermission] = useState<string>('unknown')
   const [selectionError, setSelectionError] = useState<string | null>(null)
+  const [inputMonitoringSuspected, setInputMonitoringSuspected] = useState<boolean>(false)
 
   useEffect(() => {
     if (window.api?.selectionToolbarGet) {
@@ -619,8 +620,13 @@ export default function SettingsPage(): JSX.Element {
         window.api.selectionPermissionGet().then((res) => {
           if (res.success && res.data) setSelectionPermission(res.data)
         })
+        window.api.selectionInputMonitoringStatus?.().then((res) => {
+          if (res.success && res.data) setInputMonitoringSuspected(true)
+        })
       }
     }
+    const off = window.api?.onInputMonitoringSuspected?.(() => setInputMonitoringSuspected(true))
+    return () => { off?.() }
   }, [])
 
   const handleSelectionToolbarChange = async (enabled: boolean): Promise<void> => {
@@ -1017,16 +1023,30 @@ export default function SettingsPage(): JSX.Element {
                         选中文本自动弹出快捷操作栏
                       </div>
                       {window.api.platform === 'darwin' && (
-                        <button
-                          type="button"
-                          className="mt-2 text-label text-primary hover:underline"
-                          onClick={async () => {
-                            const res = await window.api.selectionPermissionRequest()
-                            if (res.success && res.data) setSelectionPermission(res.data)
-                          }}
-                        >
-                          macOS 辅助功能权限：{selectionPermission}（点击请求；首次读取时可能还会请求“自动化”权限）
-                        </button>
+                        <div className="mt-2 space-y-1">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <button
+                              type="button"
+                              className="text-label text-primary hover:underline"
+                              onClick={async () => {
+                                const res = await window.api.selectionPermissionRequest()
+                                if (res.success && res.data) setSelectionPermission(res.data)
+                              }}
+                            >
+                              辅助功能权限：{selectionPermission}（点击请求）
+                            </button>
+                            <button
+                              type="button"
+                              className="text-label text-primary hover:underline"
+                              onClick={() => void window.api.selectionOpenPrivacySettings?.('input-monitoring')}
+                            >
+                              输入监控权限：前往系统设置开启
+                            </button>
+                          </div>
+                          <div className="text-caption text-text-secondary">
+                            两项权限都需要：辅助功能用于读取选中文本，输入监控用于监听全局划词；首次读取时可能还会请求“自动化”权限。授权后若仍不生效，请完全退出并重开应用。
+                          </div>
+                        </div>
                       )}
                     </div>
                     <label className="relative inline-flex shrink-0 cursor-pointer items-center">
@@ -1047,6 +1067,13 @@ export default function SettingsPage(): JSX.Element {
                       tone="error"
                       message={selectionError}
                       onDismiss={() => setSelectionError(null)}
+                    />
+                  )}
+                  {inputMonitoringSuspected && window.api.platform === 'darwin' && (
+                    <InlineFeedback
+                      tone="error"
+                      message="检测到系统输入活动但划词监听完全无响应——「输入监控」权限很可能未授予。请点击上方链接在系统设置中开启 MultiDeck 的输入监控，然后完全退出并重开应用。"
+                      onDismiss={() => setInputMonitoringSuspected(false)}
                     />
                   )}
                 </div>
