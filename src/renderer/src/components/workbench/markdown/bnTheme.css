@@ -1,21 +1,21 @@
 /**
- * bnTheme.css —— BlockNote 内核视觉对齐层（Lexical 原版观感 1:1 复刻）。
+ * bnTheme.css —— BlockNote 内核视觉对齐层（既定编辑器观感 1:1 复刻）。
  *
- * 覆盖对象（原版锚点逐条对应，便于审查）：
- * 1. `--bn-*` 变量：编辑器底色透明（透出画布主题）、文字色继承宿主（原版
+ * 覆盖对象：
+ * 1. `--bn-*` 变量：编辑器底色透明（透出画布主题）、文字色继承宿主（复刻目标
  *    ContentEditable text-text-primary 行为），画布主题色接管 light/sepia/green/dark；
  * 2. 基础排版：text-body-lg（16px/1.7），对齐 DESIGN.md 编辑器大正文 token；
- * 3. 块间距：BN 默认 padding 3px 0 无法满足 Lexical「折叠 margin」体系，改在
+ * 3. 块间距：BN 默认 padding 3px 0 无法满足「折叠 margin」体系，改在
  *    .bn-block-outer 上按类型给 margin（margin collapse 在普通流内自然成立，
- *    与原版同构），px 常量按 16px 基准换算 em 值；
+ *    与既定体系同构），px 常量按 16px 基准换算 em 值；
  * 4. 原生块级排版：标题 h1-h6 / 引用 / 代码块 / 列表（marker 列宽、嵌套缩进、
  *    checklist 复选框视觉）逐条对齐 PlaygroundEditorTheme 值；
- * 5. 行内：inlineCode / highlight（原版 textCode/textHighlight 的胶囊扩散阴影）；
- * 6. 空文档占位提示：原版绝对定位灰字观感（BN 内核级 block 占位见
+ * 5. 行内：inlineCode / highlight（复刻目标 textCode/textHighlight 的胶囊扩散阴影）；
+ * 6. 空文档占位提示：复刻目标绝对定位灰字观感（BN 内核级 block 占位见
  *    MarkdownEditor.tsx 的 placeholders 选项，本层负责观感与兜底文案）。
  *
  * 主题通道：`.dark` 类（chrome 暗色）与 `[data-reader-theme='dark']`（画布暗色）
- * 在 markdown 外壳始终并存；sepia/green 经 `data-reader-canvas`。原版对三者均有
+ * 在 markdown 外壳始终并存；sepia/green 经 `data-reader-canvas`。复刻目标对三者均有
  * 逐块覆盖，本层按同一矩阵复刻。
  */
 
@@ -36,15 +36,24 @@
   font-size: 16px;
   line-height: 1.5;
   /* 编辑器底色透明，让 wb-reader-canvas 的画布主题色透出；
-     字色继承宿主 = 原版 ContentEditable 无显式 color 时吃画布主题字色 */
+     字色继承宿主 = 复刻目标 ContentEditable 无显式 color 时吃画布主题字色 */
   --bn-colors-editor-background: transparent;
   --bn-colors-editor-text: inherit;
-  /* 侧菜单图标用次要文字色（原版拖拽把手灰调） */
-  --bn-colors-side-menu: #9ca3af;
+  /* 侧菜单图标用次要文字色（复刻目标拖拽把手灰调） */
+  --bn-colors-side-menu: #a3a3a3;
 }
 
 .mc-bn-root .bn-editor {
   background-color: transparent;
+  /* BN 在 .bn-root 上自带 --bn-colors-editor-text:#3f3f3f，父层变量覆盖不到；
+     浅色三主题统一近黑正文色，避免不同画布切换出蓝灰 tint */
+  color: #111111;
+}
+
+.dark .mc-bn-root .bn-editor,
+[data-reader-theme='dark'] .mc-bn-root .bn-editor,
+.wb-reader-canvas[data-reader-canvas='dark'] .mc-bn-root .bn-editor {
+  color: #e5e5e5;
 }
 
 /* ================================ md 编辑区菜单实色底 ================================
@@ -56,14 +65,14 @@
   background: #ffffff;
   border: 1px solid rgba(0, 0, 0, 0.1);
   box-shadow:
-    0 0 0 1px rgba(15, 23, 42, 0.045),
-    0 16px 36px -10px rgba(15, 23, 42, 0.16),
+    0 0 0 1px rgba(38, 38, 38, 0.045),
+    0 16px 36px -10px rgba(38, 38, 38, 0.16),
     0 6px 14px -4px rgba(59, 130, 246, 0.06);
 }
 
 .dark .md-solid-menu,
 .md-solid-menu.dark {
-  background: #1f2937;
+  background: #262626;
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.4),
@@ -75,11 +84,11 @@
    弹层 portal 到 body 时 .dark 由弹层根元素自挂，故选择器同时覆盖两种上下文。 */
 .md-solid-menu.dark .text-text-primary,
 .dark .md-solid-menu .text-text-primary {
-  color: #e4e4e7;
+  color: #e5e5e5;
 }
 .md-solid-menu.dark .text-text-secondary,
 .dark .md-solid-menu .text-text-secondary {
-  color: #a1a1aa;
+  color: #a3a3a3;
 }
 
 /* BN 默认 .bn-editor padding-inline 54px 是给原生侧栏/宽边距观感预留的；
@@ -92,8 +101,8 @@
 }
 
 /* BN 默认 --bn-font-family 是 Inter 族，覆盖应用全局字体（DESIGN.md：Google Sans Flex/Noto Sans SC 族）。
-   编辑器正文与原版一致继承宿主。侧菜单/拖拽把手等 BN 原生 UI 随编辑器同步应用字体，
-   与原版工具链观感一致（应用字体是设计系统唯一字族） */
+   编辑器正文与复刻目标一致继承宿主。侧菜单/拖拽把手等 BN 原生 UI 随编辑器同步应用字体，
+   与复刻目标工具链观感一致（应用字体是设计系统唯一字族） */
 .mc-bn-root .bn-root {
   font-family: inherit;
 }
@@ -105,23 +114,25 @@
   font-family: inherit;
 }
 
-/* BN 块外容器默认 line-height 1.5 → 原版正文行高 1.7
-   （PlaygroundEditorTheme__paragraph / listItem 均为 1.7） */
+/* BN 块外容器默认 line-height 1.5 → 正文行高 1.5。
+   迭代实证（2026-12-03）：复刻目标 1.7 视觉段距 ≈23px 偏空 → 1.6 仍松
+   （行距贡献是表格墨水空白大头）→ 终定 1.5，与飞书/Notion 主流笔记档位
+   对齐；Typora 系 1.6+ 属阅读型排版，不适用于编辑密度场景。 */
 .mc-bn-root .bn-block-outer {
-  line-height: 1.7;
+  line-height: 1.5;
 }
 
 /* ================================ 块间距体系 ================================ */
 /*
  * BN 的块间视觉间距默认来自 .bn-block-content 的 padding 3px 0（flex 不折叠）。
- * 原版 Lexical 是 margin 折叠体系（段间 12px、标题段前 1.5em 等）。BN 的
- * .bn-block-outer 是普通块流，sibling margin 自然折叠，结构与 Lexical 同构：
+ * 既定编辑器是 margin 折叠体系（段间 8px、标题段前 1.5em 等）。BN 的
+ * .bn-block-outer 是普通块流，sibling margin 自然折叠，结构与既定体系同构：
  * 间距统一搬移到外层 margin，.bn-block-content 的 padding 归零。
  * 标题的 em 值按基准 16px 换算为 px 常量（外层不继承标题自身的 em 基准）。
  */
 .mc-bn-root .bn-block-content {
   padding: 0;
-  /* 原版 Lexical 编辑器无块级字号/间距过渡动画；BN 的 prev-heading 联动过渡会破坏复刻观感 */
+  /* 既定编辑器无块级字号/间距过渡动画；BN 的 prev-heading 联动过渡会破坏复刻观感 */
   transition: none;
 }
 
@@ -137,17 +148,17 @@
  */
 .mc-bn-root .bn-block-group > .bn-block-outer {
   margin-top: 0;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
-/* 列表 / checklist：原版 li margin 0、行高自成间距（margin 折叠后与段落 12px） */
+/* 列表 / checklist：复刻目标 li margin 0、行高自成间距（margin 折叠后与段落 8px） */
 .mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='bulletListItem']),
 .mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='numberedListItem']),
 .mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='checkListItem']) {
   margin-bottom: 0;
 }
 
-/* 引用：原版 quote margin 0 0 10px */
+/* 引用：复刻目标 quote margin 0 0 10px */
 .mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='quote']) {
   margin-bottom: 10px;
 }
@@ -158,13 +169,22 @@
   margin-bottom: 10px;
 }
 
-/* 代码块：原版 margin 8px 0 */
+/* 代码块：复刻目标 margin 8px 0 */
 .mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='codeBlock']) {
   margin-top: 8px;
   margin-bottom: 8px;
 }
 
-/* 分割线（自定义 hr 块）：原版 hr margin 1.5em 0（16px 基准 → 24px） */
+/* 表格：带完整边框的重视觉块，边框自身已是分野——惯例对照（复刻目标 playground
+   margin 0 0 5px / Notion ≈6-8px 含行距）：通配段距叠加行距半值视觉空白
+   ≈12.8px 明显偏松。上方 0 与段落折叠取 8px（行距垫后 ≈13px）、下方 4px
+   （行距垫后 ≈9px），上下平衡——0/2px 实测表格下缘几乎贴上后文，过挤 */
+.mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='table']) {
+  margin-top: 0;
+  margin-bottom: 4px;
+}
+
+/* 分割线（自定义 hr 块）：复刻目标 hr margin 1.5em 0（16px 基准 → 24px） */
 .mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='hr']) {
   margin-top: 24px;
   margin-bottom: 24px;
@@ -174,25 +194,29 @@
    `flex: 1` 撑满行宽，这里同样补上，否则宽度塌缩为 0，分隔线不可见。 */
 .mc-bn-root .bn-block-content[data-content-type='hr'] .PlaygroundEditorTheme__hr {
   flex: 1;
+  /* 编辑器内块间距统一由 .bn-block-outer 外层 margin 承载（见上文 hr 24px 规则）；
+     index.css 的 1.5em 是给静态渲染面的，flex 容器内 margin 不折叠，
+     不归零会与外层叠加翻倍（上下各 48px）。 */
+  margin: 0;
 }
 
-/* 脚注定义：原版 margin 4px 0（FootnoteDefRender 复用 PlaygroundEditorTheme 类，
+/* 脚注定义：复刻目标 margin 4px 0（FootnoteDefRender 复用 PlaygroundEditorTheme 类，
    但 margin 在 BN 结构里由外层承载——内层 flex 不折叠，双写归一到这里） */
 .mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='footnoteDef']) {
   margin-top: 4px;
   margin-bottom: 4px;
 }
 
-/* 脚注定义的行内流补偿：原版 CSS 契约是纯行内流（::before 徽章 inline-flex +
+/* 脚注定义的行内流补偿：复刻目标 CSS 契约是纯行内流（::before 徽章 inline-flex +
    行内文本同段排版），BN 的 nodeview 内容容器 data-node-view-content-react
    是块级 div，把正文挤到徽章下一行（两行分离）。就地归一为 inline 恢复
-   「徽章 + 内容同行」的原版观感。 */
+   「徽章 + 内容同行」的复刻目标观感。 */
 .mc-bn-root .PlaygroundEditorTheme__footnoteDef .bn-inline-content,
 .mc-bn-root .PlaygroundEditorTheme__footnoteDef [data-node-view-content-react] {
   display: inline;
 }
 
-/* 标题 margin（px = 原版 em × 字号 × 16px 基准）：
+/* 标题 margin（px = 复刻目标 em × 字号 × 16px 基准）：
    h1: 1.5em×1.6em 顶 / 0.5em×1.6em 底 → 38.4px / 12.8px
    h2: 1.4em×1.5em 顶 / 0.5em×1.5em 底 → 33.6px / 12px
    h3: 1.2em×1.25em 顶 / 0.4em×1.25em 底 → 24px / 8px
@@ -221,7 +245,7 @@
   margin-bottom: 4.8px;
 }
 
-/* 文档开头标题不吃段前距（原版 h1-h6:first-child margin-top 0） */
+/* 文档开头标题不吃段前距（复刻目标 h1-h6:first-child margin-top 0） */
 .mc-bn-root .bn-block-group > .bn-block-outer:first-child:has(> .bn-block > .bn-block-content[data-content-type='heading']) {
   margin-top: 0;
 }
@@ -229,8 +253,8 @@
 /* ================================ 标题排版 ================================ */
 /*
  * BN 默认用 --level 变量驱动标题字号（3em/2em/1.3em）且 padding-top 18px、fw700。
- * 原版值：h1 1.6em/h2 1.5em lh1.3 + 下边框；h3 1.25em lh1.4；h4 1.12em；h5/h6 1em，lh1.4 fw600。
- * 偏离记录：h1 有意取 1.8em（28.8px）而非原版 1.6em——原版 1.6/1.5em 两级差仅 1.07 倍、
+ * 复刻目标值：h1 1.6em/h2 1.5em lh1.3 + 下边框；h3 1.25em lh1.4；h4 1.12em；h5/h6 1em，lh1.4 fw600。
+ * 偏离记录：h1 有意取 1.8em（28.8px）而非复刻目标 1.6em——复刻目标 1.6/1.5em 两级差仅 1.07 倍、
  *   层级扁平；GitHub/Tailwind Typography/Notion 的 h1 均为 1.875em–2.25em，
  *   1.8em 在拉开层级与编辑器密度间取折中。其余级别维持复刻。
  *
@@ -260,7 +284,7 @@
   line-height: 1.3;
   color: rgb(5, 5, 5);
   padding-bottom: 6px;
-  border-bottom: 1px solid rgb(229, 231, 235);
+  border-bottom: 1px solid rgb(229, 229, 229);
 }
 .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='2'] {
   --level: 1.5em;
@@ -320,7 +344,7 @@
   line-height: 1.3;
   color: rgb(5, 5, 5);
   padding-bottom: 6px;
-  border-bottom: 1px solid rgb(229, 231, 235);
+  border-bottom: 1px solid rgb(229, 229, 229);
 }
 .bn-drag-preview .bn-block-content[data-content-type='heading'][data-level='2'] {
   --level: 1.5em;
@@ -354,7 +378,7 @@
   font-size: 13px;
 }
 .bn-drag-preview .bn-inline-content code {
-  --wb-inline-code-bg: rgba(15, 23, 42, 0.065);
+  --wb-inline-code-bg: rgba(38, 38, 38, 0.065);
   background-color: var(--wb-inline-code-bg);
   box-shadow: -2px 0 0 0 var(--wb-inline-code-bg), 2px 0 0 0 var(--wb-inline-code-bg);
   padding: 1px 0;
@@ -374,7 +398,7 @@
 .bn-drag-preview[data-color-scheme='dark'] .bn-block-content[data-content-type='heading'][data-level='1'],
 .bn-drag-preview[data-color-scheme='dark'] .bn-block-content[data-content-type='heading'][data-level='2'],
 .bn-drag-preview[data-color-scheme='dark'] .bn-block-content[data-content-type='heading']:not([data-level]) {
-  color: #f4f4f5;
+  color: #f5f5f5;
   border-bottom-color: rgba(255, 255, 255, 0.1);
 }
 .bn-drag-preview[data-color-scheme='dark'] .bn-block-content[data-content-type='quote'] blockquote {
@@ -382,14 +406,14 @@
   border-left-color: rgb(80, 83, 88);
 }
 .bn-drag-preview[data-color-scheme='dark'] .bn-block-content[data-content-type='codeBlock'] {
-  background-color: #252526;
+  background-color: #262626;
 }
 .bn-drag-preview[data-color-scheme='dark'] .bn-inline-content code {
   --wb-inline-code-bg: rgba(255, 255, 255, 0.12);
 }
 
 /* ================================ 引用块 ================================ */
-/* 原版 quote：灰字 + 4px 左边框 + 左 padding 16px，非斜体 */
+/* 复刻目标 quote：灰字 + 4px 左边框 + 左 padding 16px，非斜体 */
 .mc-bn-root .bn-block-content[data-content-type='quote'] blockquote {
   margin: 0;
   padding-left: 16px;
@@ -476,14 +500,182 @@
 
 /* ================================ 代码块 ================================ */
 /*
- * 原版 .PlaygroundEditorTheme__code：灰底 rgb(240,242,245) + 8px 圆角 +
- * 13px 等宽 + lh1.53 + padding 8px 上 / 8px 右 + 横滚。BN 默认是深底白字，
- * 逐项复刻原版浅灰观感；行号槽（data-gutter）属高亮链路，本层不做。
+ * 代码块 frame 结构（nodes/codeBlock.tsx，renderFrame chrome）：
+ * .mc-codeblock 容器承载灰底 + 圆角 + header；.mc-codeblock-body 是纵向
+ * 滚动约束层（max-height + overflow-y）；.bn-block-content 只保留字体与
+ * 横向滚动（overflow-x 沿旧有行为），容器视觉一律在 frame 层。
+ * 行号槽（data-gutter 伪元素）属高亮链路，本层不做。
+ */
+
+.mc-codeblock {
+  background-color: rgb(240, 242, 245);
+  border-radius: 8px;
+  overflow: hidden;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.dark .mc-codeblock,
+[data-reader-theme='dark'] .mc-codeblock {
+  background-color: #262626;
+}
+
+.mc-codeblock-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+  user-select: none;
+}
+
+.dark .mc-codeblock-header,
+[data-reader-theme='dark'] .mc-codeblock-header {
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+.mc-codeblock-lang {
+  font-size: 12px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 5px;
+  color: rgb(90, 94, 99);
+  font-family: inherit;
+  cursor: pointer;
+}
+.mc-codeblock-lang:hover {
+  background-color: rgba(0, 0, 0, 0.06);
+  color: rgb(50, 54, 59);
+}
+.mc-codeblock-lang:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.mc-codeblock-lang:disabled:hover,
+.dark .mc-codeblock-lang:disabled:hover,
+[data-reader-theme='dark'] .mc-codeblock-lang:disabled:hover {
+  background-color: transparent;
+}
+.dark .mc-codeblock-lang,
+[data-reader-theme='dark'] .mc-codeblock-lang {
+  color: rgb(150, 154, 160);
+}
+.dark .mc-codeblock-lang:hover,
+[data-reader-theme='dark'] .mc-codeblock-lang:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: rgb(200, 204, 210);
+}
+
+.mc-codeblock-header-spacer {
+  flex: 1;
+}
+
+.mc-codeblock-fold,
+.mc-codeblock-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  color: rgb(90, 94, 99);
+  cursor: pointer;
+}
+.mc-codeblock-fold:hover,
+.mc-codeblock-copy:hover {
+  background-color: rgba(0, 0, 0, 0.06);
+  color: rgb(50, 54, 59);
+}
+.dark .mc-codeblock-fold,
+.dark .mc-codeblock-copy,
+[data-reader-theme='dark'] .mc-codeblock-fold,
+[data-reader-theme='dark'] .mc-codeblock-copy {
+  color: rgb(150, 154, 160);
+}
+.dark .mc-codeblock-fold:hover,
+.dark .mc-codeblock-copy:hover,
+[data-reader-theme='dark'] .mc-codeblock-fold:hover,
+[data-reader-theme='dark'] .mc-codeblock-copy:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: rgb(200, 204, 210);
+}
+
+.mc-codeblock-fold svg {
+  transition: transform 150ms ease;
+  transform: rotate(0deg);
+}
+.mc-codeblock-fold-collapsed svg {
+  transform: rotate(-90deg);
+}
+
+/*
+ * 纵向滚动与折叠几何（用户验收语义）：
+ * - body 是唯一纵向滚动容器，flex 行承载「行号槽 + 内容槽」；
+ * - 折叠态 clamp 到 480px（约 24 行）可容器内滚动预览；
+ * - 展开态无 max-height——全量显示，不是「更高的折叠态」。
+ */
+.mc-codeblock-body {
+  display: flex;
+  flex-direction: row;
+  overflow-y: auto;
+}
+.mc-codeblock-collapsed .mc-codeblock-body {
+  max-height: 480px;
+}
+
+/*
+ * 行号槽（React 渲染）：与内容同字号行高、同 padding-top 保证逐行对齐；
+ * flex 固定列随 body 纵向同步滚动，横向滚动发生在内容槽内部不影响行号列。
+ * align-self:flex-start 是必需的：默认 stretch 会把槽高钳制到 body 可视高，
+ * 滚动后行号文本悬在灰色槽底之外——自然高度（行号行数撑满）才能与内容等高。
+ */
+.mc-codeblock-gutter {
+  flex-shrink: 0;
+  align-self: flex-start;
+  min-width: 25px;
+  padding: 8px 8px 8px 10px;
+  margin-right: 10px;
+  border-right: 1px solid #cccccc;
+  background-color: #efefef;
+  color: #777777;
+  font-family: Menlo, Consolas, Monaco, monospace;
+  font-size: 13px;
+  line-height: 1.53;
+  white-space: pre;
+  text-align: right;
+  user-select: none;
+}
+.dark .mc-codeblock-gutter,
+[data-reader-theme='dark'] .mc-codeblock-gutter {
+  background-color: #2a2a2a;
+  border-right-color: #4a4a4a;
+  color: #9a9a9a;
+}
+.wb-reader-canvas[data-reader-canvas='sepia'] .mc-codeblock-gutter {
+  background-color: #e9dcc6;
+  border-right-color: rgba(95, 75, 50, 0.25);
+  color: #a08b6d;
+}
+.wb-reader-canvas[data-reader-canvas='green'] .mc-codeblock-gutter {
+  background-color: #d2e2d6;
+  border-right-color: rgba(67, 83, 67, 0.22);
+  color: #7d9683;
+}
+
+.mc-codeblock-slot {
+  flex: 1;
+  min-width: 0;
+}
+
+/*
+ * 内容节点：容器视觉（灰底/圆角）已全部迁移到 frame 层，
+ * 此处强制透明——否则 BN 默认主题（深底白字 .bn-default-styles）会回归成黑盒；
+ * 只保留字体度量（行号槽对齐的基准）与横向滚动。
  */
 .mc-bn-root .bn-block-content[data-content-type='codeBlock'] {
   color: inherit;
-  background-color: rgb(240, 242, 245);
-  border-radius: 8px;
+  background-color: transparent;
   font-family: Menlo, Consolas, Monaco, monospace;
   font-size: 13px;
   line-height: 1.53;
@@ -497,16 +689,24 @@
 
 .mc-bn-root .bn-block-content[data-content-type='codeBlock'] pre {
   margin: 0;
+  /*
+   * BN 默认主题给 pre padding 24px 上下（bn-default-styles）——必须清零：
+   * 行号槽与内容的对齐基准是「content 盒 padding-top 8px = gutter padding-top 8px」，
+   * pre 自己的 padding 会把首行下推 24px 造成行号错位（2026-12-03 实测 26px 偏差）。
+   * 底部留白由 pre padding-bottom 8px 单独承担（内容盒本身不带底部 padding，
+   * 与行号槽的几何契约解耦——行号槽高度随行数自然撑满，无需对齐底部留白）。
+   */
+  padding: 0 0 8px;
   font-family: inherit;
   white-space: pre;
 }
 
 /* ================================ 列表 ================================ */
 /*
- * 原版 ul/ol padding-left 1.4rem（22.4px），marker 列外悬挂。
+ * 复刻目标 ul/ol padding-left 1.4rem（22.4px），marker 列外悬挂。
  * BN 用「24px marker 列 + 嵌套组 margin-left 24px」：文本起点 24px（+1.6px）、
- * 嵌套层起点 48px（原版 44.8px，差 3.2px）——最小方案微调 marker 列与嵌套缩进：
- * 文本起点收敛到 22px、嵌套 22.4px，层级间距与原版误差 ≤1.6px。
+ * 嵌套层起点 48px（复刻目标 44.8px，差 3.2px）——最小方案微调 marker 列与嵌套缩进：
+ * 文本起点收敛到 22px、嵌套 22.4px，层级间距与复刻目标误差 ≤1.6px。
  */
 .mc-bn-root .bn-block-content[data-content-type='bulletListItem']::before,
 .mc-bn-root .bn-block-content[data-content-type='numberedListItem']::before {
@@ -527,7 +727,7 @@
   border-left: none;
 }
 
-/* marker 蓝（原版 ::marker #2563eb / 暗色 #60a5fa）——BN 用 ::before 字符而非原生 marker */
+/* marker 蓝（复刻目标 ::marker #2563eb / 暗色 #60a5fa）——BN 用 ::before 字符而非原生 marker */
 .mc-bn-root .bn-block-content[data-content-type='bulletListItem']::before,
 .mc-bn-root .bn-block-content[data-content-type='numberedListItem']::before {
   color: #2563eb;
@@ -542,7 +742,7 @@
 /*
  * checklist：交互渲染已恢复 BN 默认形态（contenteditable=false 容器 + 真实
  * input[type=checkbox] + p contentDOM），可点击切换并出 undo 历史。
- * 观感用 appearance:none 自绘 input 复刻原版（未选中灰边 / 选中蓝底白勾），
+ * 观感用 appearance:none 自绘 input 复刻复刻目标（未选中灰边 / 选中蓝底白勾），
  * 几何对齐原 ::before 方案的 flex 项定位；不再使用 ::before 绘方块，避免双重渲染。
  * 划线态：内核将非默认 props 自动投影 data-* attr，checked=true 时块级元素带
  * data-checked='true'（BN 0.57 内核实测机制，见 frame.ts/domAttributes），
@@ -562,7 +762,7 @@
   margin-left: 0;
   margin-right: 6px;
   margin-block: 0.4em 0;
-  border: 1px solid #999;
+  border: 1px solid #9a9a9a;
   border-radius: 2px;
   box-sizing: border-box;
   cursor: pointer;
@@ -576,14 +776,14 @@
 .mc-bn-root .bn-block-content[data-content-type='checkListItem'] > div:has(> input[type='checkbox']) > input:checked {
   border-color: rgb(61, 135, 245);
   background-color: #3d87f5;
-  /* 原版勾号：白色 45° 折线，用 SVG 数据图等效绘制 */
+  /* 复刻目标勾号：白色 45° 折线，用 SVG 数据图等效绘制 */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 /* ================================ 行内代码与 highlight ================================ */
-/* 原版 textCode：半透明胶囊底 + 扩散阴影留白（行内 padding 会切断选区渲染） */
+/* 复刻目标 textCode：半透明胶囊底 + 扩散阴影留白（行内 padding 会切断选区渲染） */
 .mc-bn-root .bn-inline-content code {
-  --wb-inline-code-bg: rgba(15, 23, 42, 0.065);
+  --wb-inline-code-bg: rgba(38, 38, 38, 0.065);
   background-color: var(--wb-inline-code-bg);
   box-shadow: -2px 0 0 0 var(--wb-inline-code-bg), 2px 0 0 0 var(--wb-inline-code-bg);
   padding: 1px 0;
@@ -592,7 +792,7 @@
   border-radius: 2px;
 }
 
-/* 原版 textHighlight：黄色高亮胶囊（BN highlight style 渲染裸 <mark>） */
+/* 复刻目标 textHighlight：黄色高亮胶囊（BN highlight style 渲染裸 <mark>） */
 .mc-bn-root .bn-inline-content mark {
   --wb-highlight-bg: rgba(255, 212, 0, 0.35);
   background: var(--wb-highlight-bg);
@@ -604,11 +804,11 @@
 
 /* ================================ 空文档占位提示 ================================ */
 /*
- * 原版 placeholder：灰色 16px 提示文案，定位在正文起始位。BN 内核级占位经
+ * 复刻目标 placeholder：灰色 16px 提示文案，定位在正文起始位。BN 内核级占位经
  * placeholders 选项提供（MarkdownEditor.tsx），本层做两件事：
- * 1. 观感对齐：灰字 #9ca3af / 暗色 #6b7280，与正文同档字号；
+ * 1. 观感对齐：灰字 #a3a3a3 / 暗色 #737373，与正文同档字号；
  * 2. 聚焦兜底：BN 规则级联里 default 占位会盖掉 emptyDocument（同特异性后写获胜），
- *    本规则以更高特异性保证空文档聚焦时提示仍在——对齐原版始终可见的行为。
+ *    本规则以更高特异性保证空文档聚焦时提示仍在——对齐复刻目标始终可见的行为。
  *
  * 特异性推导：BN runtime 注入的规则形如
  *   .ph-N .bn-block-content[data-is-only-empty-block]:has(.ProseMirror-trailingBreak:only-child):after
@@ -618,25 +818,25 @@
 .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-only-empty-block]::after,
 .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-empty-and-focused][data-is-only-empty-block]::after {
   content: '输入 Markdown 或富文本内容，支持使用 #、-、> 等即时补全语法...';
-  color: #9ca3af;
+  color: #a3a3a3;
 }
 .dark .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-only-empty-block]::after,
 .dark .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-empty-and-focused][data-is-only-empty-block]::after,
 [data-reader-theme='dark'] .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-only-empty-block]::after,
 [data-reader-theme='dark'] .mc-bn-root .bn-editor .bn-block-group .bn-block-outer .bn-block .bn-block-content[data-is-empty-and-focused][data-is-only-empty-block]::after {
-  color: #6b7280;
+  color: #737373;
 }
 
 /* ================================ 主题矩阵 ================================ */
 /*
- * 逐条对照原版 index.css：
+ * 主题矩阵逐条对齐 index.css 既定规格：
  * - light（默认）：见上方基准值；
- * - dark：h1/h2 字色 #f4f4f5 + 边框 rgba(255,255,255,.1)（原版 1652 行优先于
+ * - dark：h1/h2 字色 #f5f5f5 + 边框 rgba(255,255,255,.1)（index.css 新规则优先于
  *   老 .dark 规则，按源码级联结论复刻）；quote 160,163,168/80,83,88；
- *   code 底 #252526；inlineCode 白 12%；
+ *   code 底 #262626；inlineCode 白 12%；
  * - sepia：画布 #f7f1e3，h1/h2 #2d2218，quote #6e5d4b，code 底 #efe6d5 等；
- * - green：画布 #e3edcd，h1/h2 #182418，quote #435343，code 底 #d6e3bc 等。
- * 表格/hr/footnoteDef 等已复用 PlaygroundEditorTheme 类的节点吃原版规则，
+ * - green：画布 #eaf3ec，正文 #111111，h1/h2 #182418，quote #435343，code 底 #dce9e1 等。
+ * 表格/hr/footnoteDef 等已复用 PlaygroundEditorTheme 类的节点吃既有规则，
  * 不在此重复。
  */
 
@@ -647,7 +847,7 @@
 [data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='1'],
 [data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='2'],
 [data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='heading']:not([data-level]) {
-  color: #f4f4f5;
+  color: #f5f5f5;
   border-bottom-color: rgba(255, 255, 255, 0.1);
 }
 .dark .mc-bn-root .bn-block-content[data-content-type='quote'] blockquote,
@@ -681,10 +881,6 @@
   --mc-callout-rgb: 248 81 73;
 }
 /* 弹层在 body 上，暗色同样提亮 */
-.dark .mc-bn-root .bn-block-content[data-content-type='codeBlock'],
-[data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='codeBlock'] {
-  background-color: #252526;
-}
 .dark .mc-bn-root .bn-inline-content code,
 [data-reader-theme='dark'] .mc-bn-root .bn-inline-content code {
   --wb-inline-code-bg: rgba(255, 255, 255, 0.12);
@@ -695,7 +891,7 @@
 }
 .dark .mc-bn-root,
 [data-reader-theme='dark'] .mc-bn-root {
-  --bn-colors-side-menu: #6b7280;
+  --bn-colors-side-menu: #737373;
 }
 
 /* —— sepia（羊皮纸） —— */
@@ -715,27 +911,27 @@
 .wb-reader-canvas[data-reader-canvas='sepia'] .mc-bn-root .bn-inline-content code {
   --wb-inline-code-bg: rgba(95, 75, 50, 0.08);
 }
-.wb-reader-canvas[data-reader-canvas='sepia'] .mc-bn-root .bn-block-content[data-content-type='codeBlock'] {
+.wb-reader-canvas[data-reader-canvas='sepia'] .mc-codeblock {
   background-color: #efe6d5;
 }
 
-/* —— green（豆沙绿） —— */
+/* —— green（护眼绿） —— */
 .wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root {
-  --bn-colors-editor-text: #1f2937;
+  --bn-colors-editor-text: #111111;
 }
 .wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='1'],
 .wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root .bn-block-content[data-content-type='heading'][data-level='2'],
 .wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root .bn-block-content[data-content-type='heading']:not([data-level]) {
   color: #182418;
-  border-bottom-color: rgba(31, 41, 55, 0.12);
+  border-bottom-color: rgba(38, 38, 38, 0.12);
 }
 .wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root .bn-block-content[data-content-type='quote'] blockquote {
   color: #435343;
   border-left-color: rgba(67, 83, 67, 0.26);
 }
 .wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root .bn-inline-content code {
-  --wb-inline-code-bg: rgba(31, 41, 55, 0.07);
+  --wb-inline-code-bg: rgba(38, 38, 38, 0.07);
 }
-.wb-reader-canvas[data-reader-canvas='green'] .mc-bn-root .bn-block-content[data-content-type='codeBlock'] {
-  background-color: #d6e3bc;
+.wb-reader-canvas[data-reader-canvas='green'] .mc-codeblock {
+  background-color: #dce9e1;
 }

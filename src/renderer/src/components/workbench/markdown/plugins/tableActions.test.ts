@@ -3,7 +3,7 @@
  *
  * 覆盖：
  * - resolveCellTarget：文本光标在 cell 内 → 目标且非框选；在表格外 → null；
- *   CellSelection 多选 → cellSelecting=true（对齐原版 tableObserver.isSelecting 禁用态）；
+ *   CellSelection 多选 → cellSelecting=true（tableObserver.isSelecting 禁用态）；
  * - computeSelectionCounts：CellSelection 跨行/跨列的行列计数（菜单「插入 N 行/列」文案）。
  *
  * DOM 依赖面（菜单定位、列宽拖拽热区、portal）不在 node 环境覆盖——归 CDP 视觉验收。
@@ -119,7 +119,7 @@ describe('resolveCellTarget', () => {
     expect(resolveCellTarget(editor)).toBeNull()
   })
 
-  it('CellSelection 多选：cellSelecting=true（对应原版 isSelecting 禁用态）', () => {
+  it('CellSelection 多选：cellSelecting=true（多选时禁用）', () => {
     const editor = createEditor()
     applyCellSelection(editor, 'a1', 'b2')
     const target = resolveCellTarget(editor)

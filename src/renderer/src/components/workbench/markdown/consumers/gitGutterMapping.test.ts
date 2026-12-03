@@ -1,7 +1,6 @@
 /**
  * gitGutterMapping 纯逻辑实证——gutter 行区间换算与 diff 标记聚合。
- * 对照原版 WorkbenchGitGutterPlugin 的标记语义逐条验证：
- * modified 优先 / added / deleted 锚定首个 startLine >= lineNo 的块 / 叠加展示。
+ * 标记语义：modified 优先 / added / deleted 锚定首个 startLine >= lineNo 的块 / 叠加展示。
  */
 import { describe, it, expect } from 'vitest'
 import {

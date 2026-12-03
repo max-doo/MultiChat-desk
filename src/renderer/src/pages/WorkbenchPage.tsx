@@ -268,7 +268,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
           </div>
         )}
 
-        {/* 中栏：Meta Lexical 编辑器（侧栏折叠时对应角贴齐窗口边缘，不再圆角） */}
+        {/* 中栏：编辑器区（侧栏折叠时对应角贴齐窗口边缘，不再圆角） */}
         <div
           className={`flex-1 h-full overflow-hidden flex flex-col bg-white dark:bg-gray-900 border-l border-t border-r border-black/5 dark:border-white/5 ${isLeftCollapsed ? '' : 'rounded-tl-xl'} ${sidebarVisible ? 'rounded-tr-xl' : ''}`}
           style={{ minWidth: WORKBENCH_MIN_EDITOR_WIDTH }}

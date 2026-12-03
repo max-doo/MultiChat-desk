@@ -1,12 +1,12 @@
 /**
- * 活动 markdown 内核注册表 —— 装配缝（consumer 波次的统一消费入口）。
+ * 活动 markdown 内核注册表 —— 消费方的统一装配缝。
  *
- * 语义（w8 第四阶段时序裁决）：
+ * 语义：
  * - editor 与 facade 成对换绑为同一快照对象（useSyncExternalStore 引用稳定语义）；
  * - 编辑器随文件切换重建时快照原子换绑并通知——消费方（工具栏/大纲/gutter/划词菜单）
  *   经 subscribe+getSnapshot 做 state 化跟随，绝不做一次性读取（首帧必为 null）；
  * - **按 pane 分键**：绑定以 pane store api 对象为键——自由工作台多文件面板并存时
- *   各 pane 编辑器/消费方严格隔离（对照 Lexical 版 composer context 的 per-pane 语义）；
+ *   各 pane 编辑器/消费方严格隔离；
  *   legacy 单编辑器路径走 legacy store api 键，语义与旧全局单例一致；
  * - 监听器集合独立于绑定生命周期（编辑器未挂载前订阅不丢失，文件切换换绑通知必达）；
  * - 独立成模块：WorkbenchEditor 与 MarkdownEditor 共享而不经组件文件中转，
@@ -20,7 +20,7 @@ import type { AnnotationBridge } from './annotations/annotationBridge'
 export interface ActiveMarkdownKernel {
   editor: BlockNoteEditor
   facade: MarkdownEditorFacade
-  /** 批注桥，w8 装配链；旁注栏/导出等消费方经快照取用，随快照换绑自然失效 */
+  /** 批注桥；旁注栏/导出等消费方经快照取用，随快照换绑自然失效 */
   bridge?: AnnotationBridge
 }
 
@@ -93,7 +93,7 @@ export function getActiveMarkdownBnEditor(key: MarkdownKernelScopeKey): BlockNot
   return entries.get(key)?.editor ?? null
 }
 
-/** 活动编辑器门面（w6 契约）；未挂载时返回 null */
+/** 活动编辑器门面；未挂载时返回 null */
 export function getActiveMarkdownEditorFacade(key: MarkdownKernelScopeKey): MarkdownEditorFacade | null {
   return entries.get(key)?.facade ?? null
 }

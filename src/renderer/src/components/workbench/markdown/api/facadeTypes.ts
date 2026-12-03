@@ -1,5 +1,5 @@
 /**
- * markdown 内核运行时门面 —— 公共类型契约（w6_api 交付）。
+ * markdown 内核运行时门面 —— 公共类型契约。
  *
  * 设计铁律：
  * - 消费方（批注/大纲/查找替换/git gutter/工具栏/划词菜单/AI 插入/frontmatter/源码模式）
@@ -156,7 +156,7 @@ export type FacadeInsertableBlock =
  * 定义：按文档 DFS 序连接所有块的可见文本，块间以单个 `\n` 分隔。
  * 块内规则：文本照录；lineBreak/hardBreak 记一个 `\n`；inlineCode 记其原文；
  * mcLink/sup/sub 递归其内部文本；footnoteRef/wikiLink/citation/comment/inlineEquation
- * 等零宽原子不贡献任何字符（与 Lexical 时代装饰/原子节点非文本的口径一致）。
+ * 等零宽原子不贡献任何字符（装饰/原子节点非文本的既定口径）。
  */
 export interface VisibleTextMap {
   /** 全文可见文本 */

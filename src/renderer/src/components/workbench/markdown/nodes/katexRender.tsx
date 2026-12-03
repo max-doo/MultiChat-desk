@@ -1,8 +1,8 @@
 /**
- * KaTeX 渲染共享助手 —— 对齐 Lexical 版 WorkbenchEquationNode 语义：
+ * KaTeX 渲染共享助手：
  * `displayMode` 按块级/行内区分，`throwOnError: true` + `errorColor: '#cc0000'`；
  * 渲染失败时由调用方回退原文展示（errorColor 仅在 throwOnError:false 生效，
- * 保留此选项为对齐原实现语义）。
+ * 保留此选项为对齐历史实现语义）。
  */
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
@@ -26,7 +26,7 @@ export function renderKatex(latex: string, displayMode: boolean): KatexRenderRes
   }
 }
 
-/** 行内公式 chip 渲染：成功 KaTeX，失败红色等宽回退 latex 原文（对齐 Lexical 形态）。 */
+/** 行内公式 chip 渲染：成功 KaTeX，失败红色等宽回退 latex 原文（既定形态）。 */
 export function InlineKatexChip({ latex }: { latex: string }): JSX.Element {
   const { html, error } = renderKatex(latex, false)
   if (html !== null) {

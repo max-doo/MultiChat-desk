@@ -1,7 +1,6 @@
 /**
- * 标注导出脚注链实证 —— 对照原版 annotationFootnoteExport 语义逐项：
- * 高亮 `==` 包裹 / `[^N]` 仅末片段一次 / 文末脚注定义 / 编号避让 / 文档序编号 /
- * 未定位跳过 / 深拷贝不改入参 / mark-footnote 格式变体。
+ * 标注导出脚注链实证：高亮 `==` 包裹 / `[^N]` 仅末片段一次 / 文末脚注定义 /
+ * 编号避让 / 文档序编号 / 未定位跳过 / 深拷贝不改入参 / mark-footnote 格式变体。
  */
 
 import { describe, it, expect } from 'vitest'

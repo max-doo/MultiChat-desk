@@ -12,8 +12,12 @@
  * ① 编号计算利用扫描天然的前序性：同层相邻前驱必已入 memo，直接 +1；
  *    非相邻前驱（隔着其他类型块）按 start ?? 1 重新开始——后向回溯链与 isFirst
  *    元数据只是其增量 diff 的副产品，对装饰投影本身无必要；
- * ② 装饰集每事务全量重建而非增量 diff：重建语义无条件正确（增量 diff 的
- *    跨 chunk 边界 staleness 是其原生实现的真实复杂度来源），列表规模下成本可忽略。
+ * ② 增量策略（2026-12-03 大文档性能实证修订，替换原「每事务全量重建」）：
+ *    键入类事务并不改变块级结构，此时装饰集只做 `DecorationSet.map()` 平移——
+ *    非结构性编辑绝不可能改变任何块的序号（序号由相邻块链决定），位置随文档
+ *    平移天然正确；触及块结构的事务（分裂/合并/拖拽/类型转换/start 属性）才
+ *    全量重建。结构判定见 core/pmStructural.ts，判定原则是保守宁可多报。
+ *    15k 块文档下纯键入的重建成本（约 150–190ms/键）被降到只随装饰集线性 map。
  *
  * 渲染侧零额外 CSS：Decoration.node attrs 由 PM NodeView outer-deco 机制合并进
  * .bn-block-content 属性，正好落在 BN 自带 `[data-content-type=numberedListItem]`
@@ -23,6 +27,7 @@
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Node as PmNode } from '@tiptap/pm/model'
+import { transactionTouchesBlockStructure } from './pmStructural'
 
 export const NUMBERED_INDEXING_PLUGIN_KEY = 'numbered-list-indexing-decorations'
 
@@ -76,8 +81,8 @@ function buildNumberedDecorations(doc: PmNode): DecorationSet {
 
 /**
  * 序号装饰 PM 插件。状态 = DecorationSet；
- * init 与每次 docChanged 全量重建（见头部简化说明②），
- * meta-only/selection-only 事务零成本透传。
+ * init 全量构建；docChanged 非结构事务 `DecorationSet.map()` 平移、
+ * 结构事务全量重建（见头部简化说明②）；meta-only/selection-only 事务零成本透传。
  */
 export function createNumberedIndexingPlugin(): Plugin {
   return new Plugin({
@@ -86,6 +91,9 @@ export function createNumberedIndexingPlugin(): Plugin {
       init: (_config, state) => buildNumberedDecorations(state.doc),
       apply: (transaction, previous) => {
         if (!transaction.docChanged) return previous
+        if (!transactionTouchesBlockStructure(transaction)) {
+          return previous.map(transaction.mapping, transaction.doc)
+        }
         return buildNumberedDecorations(transaction.doc)
       }
     },

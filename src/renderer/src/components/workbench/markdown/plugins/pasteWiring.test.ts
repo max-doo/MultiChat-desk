@@ -10,7 +10,7 @@
  * - analyzeDrop：工作区文件/图片文件命中判定。
  *
  * 图片落盘分支（FileReader/saveImage IPC）依赖 DOM 与主进程，不在 headless
- * 范围——对应代码路径由 CDP 验收覆盖（见交付报告）。
+ * 范围——对应代码路径由 CDP 验收覆盖。
  */
 import { describe, it, expect } from 'vitest'
 import { BlockNoteEditor } from '@blocknote/core'

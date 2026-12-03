@@ -1,7 +1,7 @@
 /**
- * 测试共享 helper —— 复刻 scratch/spike-blocknote/helpers.ts 的 enablePlugins 补丁。
+ * 测试共享 helper —— enablePlugins 补丁。
  * headless 状态下 tiptap v3 的初始 EditorState 不含任何 PM 插件
- * （插件在 createView/mount 时才 reconfigure 进 state，详见 blocknote-spike-report 发现 B），
+ * （插件在 createView/mount 时才 reconfigure 进 state），
  * 该补丁手动把 extensionManager.plugins 装进 state，模拟生产环境插件齐全的语义。
  */
 import { BlockNoteEditor } from '@blocknote/core'

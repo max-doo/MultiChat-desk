@@ -1,26 +1,26 @@
 /**
- * Markdown 标题折叠插件（TipTap/BlockNote 内核）—— w2_ser 第三阶段。
+ * Markdown 标题折叠插件。
  *
- * 对照原版 `WorkbenchHeadingFoldPlugin.tsx` 逐语义移植：
+ * 语义：
  * - 折叠纯视图态，绝不改动文档内容——隐藏/折叠态经 PM decoration 通道投影
  *   （headingFoldPmPlugin：Decoration.node 落 blockContainer/.bn-block-outer，
- *   attr 口径 data-wb-folded-hidden/data-wb-heading-collapsed 不变；
- *   旧 setAttribute 路径已被 F-1 废除——PM 重绘同帧换载体导致投影全灭）；
+ *   attr 口径 data-wb-folded-hidden/data-wb-heading-collapsed；
+ *   禁止 setAttribute 路径——PM 重绘同帧换载体导致投影全灭，根因见 codeHighlight.ts 头注）；
  * - 标题行悬停三角按钮 + 折叠态标题末尾 ··· pill（rAF 合帧测量防 layout thrashing，
  *   悬停用 rAF 合帧 + 二分查找 + 直接切 DOM 属性避免重渲染）；
  * - 快捷键：Ctrl+Shift+[ 折叠当前 / Ctrl+Shift+] 展开 / Ctrl+Alt+[ 全折 / Ctrl+Alt+] 全展；
  * - 光标落入隐藏块自动展开祖先（选区监听）；查找命中折叠区自动展开
  *   （findProvider.registerCollapsedRevealHook 接线）；编辑未触及标题结构时跳过全量重建
- *   （(key,level) 结构签名判据，替代原版 dirtyElements 检查——门面无 dirty 信息）；
+ *   （(key,level) 结构签名判据——门面无 dirty 信息）；
  * - 折叠签名按文件记忆（切文件/外部重载恢复，workbench:markdown-imported 事件驱动）。
  *
  * 内核适配要点：
  * - 顶层块序列经 facade.topLevelBlocks()（title 层级含 level/textHint 直出）；
  * - key → DOM 经 consumers/domResolver（[data-id] 查询，fold 语义只作用顶层块，
- *   隐藏整个 blockContainer 子树，对齐 Lexical 版顶层块投影语义）；
+ *   隐藏整个 blockContainer 子树）；
  * - 光标移出折叠区经 facade.setSelection（标题末尾 = textLength 处塌陷光标）。
  *
- * 挂接契约（报告主控的装配需求）：
+ * 挂接契约：
  * - 组件在编辑器树内挂载：`<MarkdownHeadingFoldInteractions anchorElem facade? adapter? />`；
  * - anchorElem 为滚动舞台容器（WorkbenchEditor stageRef 元素），缺省时仅无按钮/pill 浮层，
  *   折叠投影/快捷键/联动语义不受影响；
@@ -126,11 +126,11 @@ export type HeadingFoldAdapterInternal = HeadingFoldAdapter & {
   __notify(): void
 }
 
-/** 模块级单例适配器：装配层零接线即可供 MinimalToc 消费（单编辑器假设，与原版一致） */
+/** 模块级单例适配器：装配层零接线即可供 MinimalToc 消费（单编辑器假设） */
 export const markdownHeadingFoldAdapter: HeadingFoldAdapterInternal =
   createHeadingFoldAdapter() as HeadingFoldAdapterInternal
 
-// —————————————————————————————— 测量（原版逐行移植） ——————————————————————————————
+// —————————————————————————————— 测量 ——————————————————————————————
 
 interface HeadingButtonMetric {
   key: string
@@ -216,7 +216,7 @@ export interface MarkdownHeadingFoldProps {
   adapter?: HeadingFoldAdapterInternal
 }
 
-/** 顶层块序列 → 折叠输入描述符（非标题 level=null/text=''，与原版 $collectHeadingBlockDescriptors 同口径） */
+/** 顶层块序列 → 折叠输入描述符（非标题 level=null/text=''，与 $collectHeadingBlockDescriptors 同口径） */
 function collectFoldBlocks(facade: MarkdownEditorFacade): FoldBlockDescriptor[] {
   return facade.topLevelBlocks().map((block) => {
     const isHeading = block.kind === 'heading' && typeof block.level === 'number' && block.level >= 1 && block.level <= 6
@@ -537,7 +537,7 @@ export function MarkdownHeadingFoldInteractions({
     for (const key of foldable) {
       collapsedKeysRef.current.add(key)
     }
-    // 光标若在即将隐藏的块中，移到最外层可见祖先标题末尾（原版 fold-all 命令语义）
+    // 光标若在即将隐藏的块中，移到最外层可见祖先标题末尾（fold-all 语义）
     const selection = facade.getSelection()
     if (selection) {
       const topKey = topLevelKeyOf(selection.anchor.blockKey)
@@ -591,7 +591,7 @@ export function MarkdownHeadingFoldInteractions({
     }
   }, [adapter, foldAll, unfoldAll, revealBlockByKey])
 
-  // —— 文档/选区监听：结构签名判据替代原版 dirtyElements 检查 ——
+  // —— 文档/选区监听：结构签名判据替代 dirty 元素检查 ——
   useEffect(() => {
     syncFoldStateAndDom({ restoreFromMemory: true, skipSelectionReveal: true })
 
@@ -618,7 +618,7 @@ export function MarkdownHeadingFoldInteractions({
         })
         return
       }
-      // 结构未变：正文普通编辑跳过全量重建（对齐原版性能语义）；
+      // 结构未变：正文普通编辑跳过全量重建；
       // 仅检查光标是否落入隐藏块（回车/合并/方向键进入等路径）
       if (checkCaretInHidden()) {
         syncFoldStateAndDom({ skipSelectionReveal: false })
@@ -686,7 +686,7 @@ export function MarkdownHeadingFoldInteractions({
     }
   }, [anchorElem, scheduleMeasureButtons])
 
-  // —— 键盘快捷键（对齐原版：Ctrl+Shift+[ 折叠当前 / Ctrl+Shift+] 展开 / Ctrl+Alt+[ 全折 / Ctrl+Alt+] 全展） ——
+  // —— 键盘快捷键：Ctrl+Shift+[ 折叠当前 / Ctrl+Shift+] 展开 / Ctrl+Alt+[ 全折 / Ctrl+Alt+] 全展 ——
   useEffect(() => {
     if (!editorDom) return
     const handleKeyDown = (e: KeyboardEvent): void => {

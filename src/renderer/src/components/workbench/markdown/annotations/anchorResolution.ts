@@ -1,16 +1,14 @@
 /**
- * 批注锚点三级解析流水线（对照《workbench-annotation-anchor-lifecycle-design》第 6 章）。
+ * 批注锚点三级解析流水线：
+ *   ① position tracker 当前范围；
+ *   ② 压缩坐标系精确匹配（resolveAnnotationAnchors，shared 层原样复用）；
+ *   ③ 有限模糊匹配（document 且 allowFuzzy，shared 层原样复用）。
  *
- *   ① 优先级一：position tracker 当前范围（替代 Lexical MarkNode 当前范围）
- *   ② 优先级二：压缩坐标系精确匹配（resolveAnnotationAnchors，shared 原样复用）
- *   ③ 优先级三：有限模糊匹配（document 且 allowFuzzy，shared 原样复用）
- *
- * 与 Lexical 版的三处语义差异（设计文档 §4.5 论证）：
- * - tracker 是创建起就完整的连续区间，不存在「分离片段合并/副本剥离」形态——
- *   复制粘贴的副本不携带投影（投影不在文档里），该路径整体退役；
- * - 漂移容差增加 retention >= 0.5 校验（quote 3-gram 在 tracker 内容中的保留率），
- *   收紧 Lexical 版的无脑原位容差——undo 部分恢复等场景防止把退化区间误当锚点；
- * - overlap 裁决取消：交叠批注在 Decoration 方案下天然共存（弃用 PM mark 的直接收益）。
+ * 关键约束：
+ * - tracker 是创建起就完整的连续区间，复制粘贴的副本不携带投影（投影不在文档里）；
+ * - 漂移容差有 retention >= 0.5 校验（quote 3-gram 在 tracker 内容中的保留率），
+ *   undo 部分恢复等场景防止把退化区间误当锚点；
+ * - 交叠批注在 Decoration 方案下天然共存，不做 overlap 裁决。
  */
 
 import type {
@@ -128,7 +126,7 @@ export interface ResolveAllOptions {
 
 /**
  * 解析全部批注（document 与 source 混合传入；document 允许模糊匹配，source 仅精确——
- * 对照 Lexical 版 resolveProjectedAnnotations 的 allowFuzzy 分区语义）。
+ * allowFuzzy 分区语义——source 分区不允许模糊匹配）。
  */
 export function resolveAnnotationsOnModel(
   annotations: Array<Pick<Annotation, 'id' | 'quote' | 'anchor' | 'scope'>>,
@@ -147,7 +145,7 @@ export function resolveAnnotationsOnModel(
       compact
     ).map((result) => [result.id, result])
   )
-  // 模糊匹配单独一轮：仅 document 且精确未命中的条目（对照 Lexical 版逐条 allowFuzzy 语义）
+  // 模糊匹配单独一轮：仅 document 且精确未命中的条目（逐条 allowFuzzy 语义）
   const fuzzyTargets = annotations.filter(
     (annotation) =>
       annotation.scope === 'document' &&

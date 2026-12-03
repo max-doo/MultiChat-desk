@@ -26,7 +26,6 @@ function stripFrontmatter(raw: string): string {
   return raw.trim()
 }
 
-// AI 平台 logo 本地资源
 import chatgptLogo from '../assets/logos/chatgpt.svg'
 import geminiLogo from '../assets/logos/gemini.png'
 import grokLogo from '../assets/logos/grok.png'
@@ -41,11 +40,10 @@ import kimiLogo from '../assets/logos/kimi.ico'
 import chatglmLogo from '../assets/logos/chatglm.ico'
 import yiyanLogo from '../assets/logos/yiyan.png'
 
-// 监控配置常量
 const MONITOR_CONFIG = {
-  pollIntervalMs: 3000,                 // 每 3 秒轮询一次
-  stableThreshold: 3,                   // 连续 3 次不变即判定完成（约 9 秒）
-  maxMonitorDurationMs: 5 * 60 * 1000,  // 最长监控 5 分钟（防死等）
+  pollIntervalMs: 3000,
+  stableThreshold: 3,
+  maxMonitorDurationMs: 5 * 60 * 1000  // 防死等兜底
 }
 
 // saveCurrentTurn 写盘节流：监控期间每 10s 落盘一次，避免每轮（~3s）全量写盘放大。
@@ -53,7 +51,6 @@ const MONITOR_CONFIG = {
 let historyPersistLastTs = 0
 const HISTORY_PERSIST_MIN_INTERVAL = 10_000
 
-// 模型配置类型
 export interface ModelConfig {
   id: string
   name: string
@@ -63,20 +60,19 @@ export interface ModelConfig {
   hidden?: boolean
 }
 
-// 总结提示词配置类型
 export interface SummaryPrompt {
   id: string
   name: string
   description?: string
   prompt: string
-  isDefault?: boolean  // 是否为系统预设
+  isDefault?: boolean
   schemaVersion?: number
 }
 
 // API 配置类型（现仅承载总结模板相关字段；任务拆解已改走后台 Web AI）
 export interface ApiConfig {
-  summaryPrompts?: SummaryPrompt[] // 用户配置的总结提示词
-  systemPrompt?: string // 旧配置仍可作为 Webview 总结模板的兜底提示词
+  summaryPrompts?: SummaryPrompt[]
+  systemPrompt?: string // Webview 总结模板的兜底提示词
   /** Webview 模式下上次选中的目标平台 id */
   lastWebviewSummaryPlatform?: string
   /** 任务拆解使用的 Web 平台 id */
@@ -99,7 +95,6 @@ export interface SummarySessionInit {
   paneMeta?: Record<string, { modelId: string; displayLabel: string }>
 }
 
-// 发送结果类型
 export interface SendResult {
   modelId: string
   success: boolean

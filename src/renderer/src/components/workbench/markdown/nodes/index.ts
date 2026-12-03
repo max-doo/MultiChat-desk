@@ -1,7 +1,7 @@
 /**
- * markdown 自定义节点 spec 汇总 —— 契约「自定义节点清单（命名冻结）」的实现集。
+ * markdown 自定义节点 spec 汇总（命名冻结）。
  *
- * 用法（w4 装配层）：
+ * 用法：
  * ```ts
  * BlockNoteSchema.create({
  *   blockSpecs: { ...defaultBlockSpecs, ...customBlockSpecs },
@@ -9,7 +9,7 @@
  *   styleSpecs: defaultStyleSpecs
  * })
  * ```
- * inlineCode 的原子 spec 不在此集合：其存在性由 w4 裁定后补充。
+ * inlineCode 的原子 spec 不在此集合，在 irBlockNote.ts 的扩展段装配。
  */
 
 // —— 自定义块 spec（契约命名冻结） ——

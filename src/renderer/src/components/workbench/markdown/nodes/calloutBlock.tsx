@@ -63,7 +63,6 @@ interface TypePickerProps {
  */
 function CalloutTypePicker({ anchorRect, current, onPick, onClose }: TypePickerProps): JSX.Element {
   const menuRef = useRef<HTMLDivElement | null>(null)
-  // 弹层 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
   const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   useEffect(() => {

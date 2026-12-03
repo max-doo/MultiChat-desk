@@ -1,10 +1,10 @@
 /**
- * schema 组合冒烟 —— MarkdownEditor 生产装配（w5 React spec + 适配层扩展件）
+ * schema 组合冒烟 —— MarkdownEditor 生产装配（nodes/ React spec + 适配层扩展件）
  * 与 harness vanilla 装配的键名/propSchema 一致性验证。
  *
- * 注意：w5 的部分 spec 文件经 import 链触碰 workbenchStore（node 环境无 window），
+ * 注意：nodes/ 的部分 spec 文件经 import 链触碰 workbenchStore（node 环境无 window），
  * 因此本测试只验证「可导入部分」的形状对齐与键名完整性；
- * 生产装配的完整 schema 创建在 CDP 实机验收覆盖（架构第七节验收路径 4）。
+ * 生产装配的完整 schema 创建在 CDP 实机验收覆盖。
  */
 
 import { describe, it, expect } from 'vitest'

@@ -3,7 +3,7 @@ import { AppIcon } from '../icons/AppIcon'
 import { WORKBENCH_HEADING_FOLD_CHANGED_EVENT } from './markdown/plugins/headingFoldLogic'
 
 export interface TocItem {
-  /** 唯一标识，由调用方负责保证稳定（Lexical nodeKey 或 docx 段落索引）。 */
+  /** 唯一标识，由调用方负责保证稳定（编辑器块 key 或 docx 段落索引）。 */
   key: string
   /** 1-9，与 Word outlineLevel + 1 / Markdown H1-H6 对齐。 */
   level: number

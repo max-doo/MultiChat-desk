@@ -37,7 +37,7 @@ function bootFromMarkdown(body: string): BlockNoteEditor {
   return boot(initial)
 }
 
-describe('clampMenuPosition（原版视口钳制口径）', () => {
+describe('clampMenuPosition 视口钳制', () => {
   it('菜单右下角不溢出视口', () => {
     // x 钳制 innerWidth-220，y 钳制 innerHeight-260
     expect(clampMenuPosition(900, 700, 1000, 800)).toEqual({ x: 780, y: 540 })

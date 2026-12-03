@@ -540,7 +540,7 @@ export function BrowserStartPage({
             className={`mt-2.5 flex items-center rounded-full border bg-white/85 transition-all focus-within:border-primary/70 focus-within:bg-white focus-within:ring-4 focus-within:ring-primary/15 dark:bg-white/[0.07] dark:focus-within:bg-gray-800 ${
               compact
                 ? 'h-10 gap-2 border-slate-200 px-4 dark:border-white/10'
-                : 'h-14 gap-3 border-white px-6 shadow-[0_1px_2px_rgba(15,23,42,0.06),0_6px_20px_-6px_rgba(59,130,246,0.22)]'
+                : 'h-14 gap-3 border-white px-6 shadow-[0_1px_2px_rgba(38, 38, 38,0.06),0_6px_20px_-6px_rgba(59,130,246,0.22)]'
             }`}
           >
             <AppIcon

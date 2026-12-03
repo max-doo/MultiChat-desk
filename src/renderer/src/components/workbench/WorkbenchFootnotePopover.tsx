@@ -54,7 +54,6 @@ export default function WorkbenchFootnotePopover({
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const idInputRef = useRef<HTMLInputElement | null>(null)
   const contentRef = useRef<HTMLTextAreaElement | null>(null)
-  // 弹层 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下手动补挂
   const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   const trimmedId = id.trim()

@@ -120,7 +120,7 @@ describe('pmTextModel: 坐标系定义', () => {
       }
     ])
     const model = buildAnnotationTextModel(docOf(editor))
-    // 单元格文本直接衔接（Lexical 版 TextNode 遍历无单元格分隔符）
+    // 单元格文本直接衔接（历史实现 TextNode 遍历无单元格分隔符）
     expect(model.text).toBe('a1b1a2b2')
   })
 })

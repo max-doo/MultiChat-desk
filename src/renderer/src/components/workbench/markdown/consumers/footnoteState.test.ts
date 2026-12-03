@@ -1,5 +1,5 @@
 /**
- * footnoteState 实证——编辑器侧脚注占用采集（对应 Lexical 版 collectFootnoteStateFromLexical）。
+ * footnoteState 实证——编辑器侧脚注占用采集。
  * 扫描语义主体由 nodes/footnoteNumbering.ts 承担（其自身有 pureLogic 测试），
  * 本测试验证「编辑器实例 → BN document JSON」适配链与关键规则的端到端正确性。
  */

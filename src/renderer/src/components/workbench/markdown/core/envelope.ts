@@ -1,10 +1,7 @@
 /**
  * Markdown 信封（envelope）纯逻辑——BOM / YAML frontmatter / 主导 EOL / 尾换行。
  *
- * 逐行移植自 Lexical 版 `src/renderer/src/components/workbench/markdownSourceMap.ts`
- * 的同名函数（parseMarkdownWithFrontmatter / extractMarkdownEnvelope /
- * convertEol / joinMarkdownEnvelope / detectDominantEol），语义保持一致，
- * 本文件不引入任何内核（Lexical/TipTap/BlockNote）依赖。
+ * 本文件不引入任何编辑器内核依赖。
  */
 
 export type MarkdownEol = '\r\n' | '\n'

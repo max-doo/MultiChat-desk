@@ -1,12 +1,12 @@
 /**
  * IR → Markdown 序列化器（纯函数、无编辑器依赖）。
  *
- * 语义目标：逐字复刻 Lexical 导出链（`$convertToMarkdownString` + 全部自定义
- * transformer 的 export），使清单 §2.3 记载的有损形态（A/B 类）与现状逐字一致：
+ * 语义目标：复刻上游导出链（`$convertToMarkdownString` + 全部自定义
+ * transformer 的 export），有损形态与现状逐字一致：
  * - `_斜体_` → `*斜体*`；`**粗体_嵌套_**` 内 `_` 被转义
  * - 混合列表标记归一为同层最后一项的标记；嵌套列表固定 4 空格缩进；松散列表变紧凑
  * - 空引用行 `>` → `> >`；引用归一为逐行 `> ` 前缀
- * - 新插入 HR 默认 `***`；有序列表编号按 startNumber+index 递增
+ * - 新插入 HR 默认 `---`；有序列表编号按 startNumber+index 递增
  * - 行内 HTML/参考式链接/`<>`自动链接/空图片等文本按转义规则导出（`&#60;`/`&#91;` 等）
  *
  * 对有原文锚的未编辑块，序列化本身不被调用（透传由 fidelity 层负责）；
@@ -110,7 +110,7 @@ function checkHasFormat(inline: IrInline | undefined, format: IrMark): boolean {
  * 序列化单个 text inline（移植 exportTextFormat）。
  * unclosedTags 跨整个 inline 序列共享，链接文本递归时继承外层状态
  * （unclosable 语义：外层未闭合标签在链接内部不输出闭合，但会被弹出——
- * 逐字复刻 Lexical 的 `**bold [x](u) end**` → `**bold** [**x**](u) **end**` 形态）。
+ * 逐字复刻上游的 `**bold [x](u) end**` → `**bold** [**x**](u) **end**` 形态）。
  */
 function serializeTextNode(
   node: IrTextInline,
@@ -144,7 +144,7 @@ function serializeTextNode(
     }
   }
 
-  // 按开标签顺序扫描，必要时闭合（逐字移植 Lexical 的单轮循环语义——含其 quirk）
+  // 按开标签顺序扫描，必要时闭合（逐字复刻上游的单轮循环语义——含其 quirk）
   for (let i = 0; i < unclosedTags.length; i++) {
     const nodeHas = node.marks.includes(unclosedTags[i].format)
     const nextNodeHas = nodeHasFormat(nextText, unclosedTags[i].format)
@@ -267,7 +267,7 @@ export function serializeIrInline(inlines: IrInline[]): string {
   return output.join('')
 }
 
-/** 链接文本递归序列化：继承外层 unclosedTags，且外层未闭合标签在内部 unclosable（移植 Lexical unclosable 语义） */
+/** 链接文本递归序列化：继承外层 unclosedTags，且外层未闭合标签在内部 unclosable（复刻上游 unclosable 语义） */
 function serializeLinkChildren(text: IrInline[], outerUnclosed: { format: IrMark; tag: string }[]): string {
   const output: string[] = []
   for (let index = 0; index < text.length; index++) {
@@ -347,7 +347,7 @@ function serializeListRun(items: IrListItemBlock[], depth: number): string[] {
     lines.push(indent + prefix + childrenText)
 
     if (item.children.length > 0) {
-      // 嵌套子列表按子项类型分组连续段（同型合并，异型分段——对齐 Lexical 的嵌套 list 结构）
+      // 嵌套子列表按子项类型分组连续段（同型合并，异型分段——对齐上游的嵌套 list 结构）
       const childGroups: IrListItemBlock[][] = []
       for (const child of item.children) {
         const lastGroup = childGroups[childGroups.length - 1]
@@ -392,7 +392,7 @@ function serializeTable(table: IrTableBlock): string {
 
 /**
  * 序列化单个 IR 块为 markdown（多行以 `\n` 连接，EOL 归一由 fidelity 层负责）。
- * 输出不含任何行尾换行——与 Lexical 单块导出（exportSingleTopLevelNode）口径一致。
+ * 输出不含任何行尾换行——与上游单块导出（exportSingleTopLevelNode）口径一致。
  */
 export function serializeIrBlock(block: IrBlock): string {
   switch (block.kind) {
@@ -446,7 +446,7 @@ export function serializeIrBlock(block: IrBlock): string {
       return serializeImageSyntax(block.alt, block.src, block.title, block.attrs)
 
     case 'equationBlock': {
-      // 空公式：Lexical export 返回 null 后装饰节点按 getTextContent 兜底为空串（实证 eq-empty-block）
+      // 空公式：上游 export 返回 null 后装饰节点按 getTextContent 兜底为空串（实证 eq-empty-block）
       if (!block.latex) return ''
       return `$$\n${block.latex}\n$$`
     }
@@ -457,7 +457,7 @@ export function serializeIrBlock(block: IrBlock): string {
     }
 
     case 'hr':
-      return block.hrMarker ?? '***'
+      return block.hrMarker ?? '---'
 
     case 'htmlTable':
       return block.html

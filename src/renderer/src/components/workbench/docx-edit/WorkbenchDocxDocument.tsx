@@ -505,7 +505,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
           inset-inline: 0;
           bottom: 12px;
           text-align: center;
-          color: var(--color-text-tertiary, #999);
+          color: var(--color-text-tertiary, #9a9a9a);
           font-size: 12px;
           pointer-events: none;
         }
@@ -513,7 +513,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
           position: absolute;
           right: 12px;
           bottom: 8px;
-          color: var(--color-text-tertiary, #999);
+          color: var(--color-text-tertiary, #9a9a9a);
           font-size: 12px;
           pointer-events: none;
         }

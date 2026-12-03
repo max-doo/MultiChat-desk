@@ -1,7 +1,7 @@
 /**
  * 输入规则接线（inputRules.ts / markdownInputRulesExtension）的 headless 全真验收。
  *
- * 验收矩阵（对照清单 §1.3 transformer 顺序表与 w2 实证裁决）：
+ * 验收矩阵：
  * - 元素级：`#`+空格→heading、`>`+空格→quote、`-`+空格→bullet、`1.`+空格→numbered、
  *   `[ ]`+空格→checklist、```+空格→codeBlock、`---`+空格/ENTER→hr（末块段前插入 vs
  *   非末块替换两种形态）；
@@ -30,7 +30,7 @@ function boot(
   const editor = BlockNoteEditor.create({
     schema,
     initialContent: blocks as never,
-    // 对齐生产挂接（MarkdownEditor.tsx）：禁用与 Lexical 语义不符的 BN 原生块级输入规则
+    // 对齐生产挂接（MarkdownEditor.tsx）：禁用与 上游语义不符的 BN 原生块级输入规则
     disableExtensions: ['heading-shortcuts', 'quote-block-shortcuts', 'divider-block-shortcuts'],
     _tiptapOptions: { extensions: [markdownInputRulesExtension] }
   } as never) as unknown as BlockNoteEditor
@@ -481,7 +481,7 @@ describe('输入规则：表格两形态', () => {
     simulateTypeText(editor, '| a | b | ')
     expect(topTypes(editor)[0]).toBe('table')
     // 畸形实证：单格行 `| a | ` 在第 6 字符（首个尾随空格）已触发转换——
-    // 多列表格永远无机会成形（w2 裁决原文，非缺陷）
+    // 多列表格永远无机会成形（既定裁决，非缺陷）
     const content = topBlock(editor).content as { type?: string; rows?: Array<{ cells?: unknown[] }> }
     expect(content?.rows?.[0]?.cells?.length).toBe(1)
     // 后续键入落入单元格文本（畸形语义核心断言）
@@ -516,7 +516,7 @@ describe('输入规则：表格两形态', () => {
     setCaret(editor, 2)
     simulateTypeText(editor, '| --- | --- | ')
     // 交互畸形复刻（探针实证逐字符链）：`| --- | ` 在首个尾随空格已按单格
-    // 分隔行转换并清空整行（含空格，对齐 Lexical element.replace 语义），
+    // 分隔行转换并清空整行（含空格，对齐上游 element.replace 语义），
     // 光标回段落起点；残余键入 `---`+空格 满足 hr 触发条件（行首、尾随空格）——
     // hr 在文档末段前插入；最终 `| ` 落入清空保留的段落。
     expect(topTypes(editor)).toEqual(['hr', 'paragraph'])
@@ -564,7 +564,7 @@ describe('输入规则：不触发边界', () => {
     expect(inlines?.every((inline) => inline.styles?.italic !== true)).toBe(true)
   })
 
-  it('`- [ ] x` 键入是普通 bullet（w2 裁决：bullet 在 `- ` 已转换）', () => {
+  it('`- [ ] x` 键入是普通 bullet（bullet 在 `- ` 键已转换）', () => {
     const editor = boot([{ type: 'paragraph', content: [] }])
     setCaret(editor, 2)
     simulateTypeText(editor, '- ')
@@ -619,7 +619,7 @@ describe('输入规则：边界完整性', () => {
     simulateTypeText(editor, 'x')
     const inlines = topBlock(editor).content as Array<{ type: string; text?: string; styles?: Record<string, unknown> }>
     const bolded = inlines?.find((inline) => inline.styles?.bold === true)
-    // 光标落在 bold 产物末尾，继续键入继承格式——对齐 Lexical 原版/Typora 的
+    // 光标落在 bold 产物末尾，继续键入继承格式——对齐 Typora 等编辑器的
     // 「格式内继续键入」语义（转换后光标在带格式文本的末尾边界内，非跳出格式之后）
     expect(bolded?.text).toBe('bx')
     const fullText = (inlines ?? []).map((inline) => inline.text ?? '').join('')

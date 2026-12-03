@@ -36,7 +36,7 @@
   margin: 4px 0;
   padding: 1px 10px;
   border-radius: 0 6px 6px 0;
-  background: rgba(107, 114, 128, 0.08);
+  background: rgba(115, 115, 115, 0.08);
   box-shadow: inset 2px 0 0 rgba(239, 68, 68, 0.5);
   color: rgba(220, 38, 38, 0.75);
   font-size: 0.92em;
@@ -57,7 +57,7 @@
   overflow: hidden;
 }
 [data-reader-theme='dark'] .mc-diff-ghost-block {
-  background: rgba(156, 163, 175, 0.1);
+  background: rgba(163, 163, 163, 0.1);
   color: rgba(252, 165, 165, 0.75);
 }
 
@@ -164,7 +164,7 @@
 }
 [data-reader-theme='dark'] .mc-diff-hunk-actions,
 .dark .mc-diff-hunk-actions {
-  background: rgba(31, 41, 55, 0.97);
+  background: rgba(38, 38, 38, 0.97);
   border-color: rgba(255, 255, 255, 0.1);
 }
 
@@ -192,17 +192,17 @@
 }
 .dark .mc-diff-review-pill,
 [data-reader-theme='dark'] .mc-diff-review-pill {
-  background: rgba(31, 41, 55, 0.97);
+  background: rgba(38, 38, 38, 0.97);
   border-color: rgba(255, 255, 255, 0.12);
-  color: #e5e7eb;
+  color: #e5e5e5;
 }
 .mc-diff-pill-count {
-  color: #4b5563;
+  color: #525252;
   font-weight: 500;
 }
 [data-reader-theme='dark'] .mc-diff-pill-count,
 .dark .mc-diff-pill-count {
-  color: #d1d5db;
+  color: #d4d4d4;
 }
 .mc-diff-pill-notice {
   color: #b45309;
@@ -224,7 +224,7 @@
   cursor: pointer;
   transition: opacity 0.15s;
   background: transparent;
-  color: #4b5563;
+  color: #525252;
 }
 .mc-diff-pill-btn:disabled {
   opacity: 0.4;
@@ -232,7 +232,7 @@
 }
 [data-reader-theme='dark'] .mc-diff-pill-btn,
 .dark .mc-diff-pill-btn {
-  color: #d1d5db;
+  color: #d4d4d4;
 }
 /* pill 内按钮为幽灵样式（原型 .pill button）：透明底、hover 淡色着色——
    接受绿系、拒绝红系；实心 ✓/✗ 语言只属于 pendingBar/hover 按钮（设计 5.12 裁决范围外） */
@@ -266,21 +266,21 @@
   background: rgba(255, 255, 255, 0.16);
 }
 .mc-diff-pill-undo {
-  color: #6b7280;
+  color: #737373;
   padding: 3px 7px;
   font-size: 14px;
 }
 .mc-diff-pill-undo:not(:disabled):hover {
-  color: #1f2937;
+  color: #262626;
   background: rgba(59, 130, 246, 0.09);
 }
 [data-reader-theme='dark'] .mc-diff-pill-undo,
 .dark .mc-diff-pill-undo {
-  color: #9ca3af;
+  color: #a3a3a3;
 }
 [data-reader-theme='dark'] .mc-diff-pill-undo:not(:disabled):hover,
 .dark .mc-diff-pill-undo:not(:disabled):hover {
-  color: #e5e7eb;
+  color: #e5e5e5;
   background: rgba(59, 130, 246, 0.14);
 }
 

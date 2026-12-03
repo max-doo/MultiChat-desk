@@ -63,7 +63,7 @@ export function WorkbenchDropDownItem({
       ref={ref}
       className={className}
       onClick={(event) => {
-        // 点选即执行并关闭（lexical-playground 原版语义）：外部点击监听对菜单
+        // 点选即执行并关闭：外部点击监听对菜单
         // 内部 click 有 contains 短路，不经此通道菜单永远不会因选项而关闭
         onClick(event)
         if (!event.defaultPrevented) closeMenu()

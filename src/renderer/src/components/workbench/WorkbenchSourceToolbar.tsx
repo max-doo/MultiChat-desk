@@ -205,7 +205,7 @@ export default function WorkbenchSourceToolbar({
         data-reader-toolbar={isDark ? 'dark' : 'light'}
         className={`h-12 px-3 backdrop-blur-md border-b flex items-center justify-between gap-2 shrink-0 select-none text-body ${
           isDark
-            ? 'bg-[#252526]/95 border-white/[0.08]'
+            ? 'bg-[#262626]/95 border-white/[0.08]'
             : 'bg-white/70 dark:bg-gray-800/70 border-black/5 dark:border-white/5'
         }`}
       >
@@ -471,7 +471,7 @@ export default function WorkbenchSourceToolbar({
             onClick={() => setEditorMode('wysiwyg')}
             className={`px-2.5 py-1 rounded-md text-body font-medium transition-all ${
               editorMode === 'wysiwyg'
-                ? 'bg-white dark:bg-[#323236] text-primary dark:text-blue-300 shadow-sm'
+                ? 'bg-white dark:bg-[#323232] text-primary dark:text-blue-300 shadow-sm'
                 : 'text-text-secondary hover:text-text-primary'
             } disabled:cursor-not-allowed disabled:opacity-40`}
             title={largeDocument ? '超过 2MB 的文档固定使用源码模式' : '预览模式'}
@@ -483,7 +483,7 @@ export default function WorkbenchSourceToolbar({
             onClick={() => setEditorMode('source')}
             className={`px-2.5 py-1 rounded-md text-body font-medium transition-all ${
               editorMode === 'source'
-                ? 'bg-white dark:bg-[#323236] text-primary dark:text-blue-300 shadow-sm'
+                ? 'bg-white dark:bg-[#323232] text-primary dark:text-blue-300 shadow-sm'
                 : 'text-text-secondary hover:text-text-primary'
             }`}
             title="原始 Markdown 源码模式"

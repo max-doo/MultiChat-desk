@@ -1,10 +1,10 @@
 /**
  * Markdown → IR 单遍行扫描解析器（纯函数、无编辑器依赖）。
  *
- * 语义对齐目标：Lexical 时代 `$convertFromMarkdownString` + 全部自定义 transformer
- * 的导入行为（以仓库真实源码 harness 实证为准），但切块直接产出字节锚点。
+ * 语义对齐目标：上游 `$convertFromMarkdownString` + 全部自定义 transformer
+ * 的导入行为（以实证为准），但切块直接产出字节锚点。
  *
- * 已确认的行为边界（主控裁决，实证优先于清单文档文字）：
+ * 已确认的行为边界（实证为准）：
  * - 单行 `$$x$$` 不识别为公式块（保持普通段落文本）
  * - `>x` 无空格不识别为引用（保持普通段落文本）
  * - 缩进代码块（4 空格）不识别（保持普通段落文本）
@@ -24,7 +24,7 @@ import type {
 } from './irTypes'
 import { normalizeWorkbenchLocalFileLink } from '../../workbenchLinks'
 
-// —————————————————————————————— 正则族（与 Lexical transformer / markdownSourceMap 同源） ——————————————————————————————
+// —————————————————————————————— 正则族（与 上游 transformer / markdownSourceMap 同源） ——————————————————————————————
 
 const ORDERED_LIST_REGEX = /^(\s*)(\d{1,})\.\s/
 const UNORDERED_LIST_REGEX = /^(\s*)[-*+]\s/
@@ -212,7 +212,7 @@ function scanSpans(lines: ScanLine[]): Span[] {
     if (line.trim() === '') continue
 
     if (BLOCK_EQUATION_START_REGEX.test(line)) {
-      // 单行 `$$x$$` 不识别（实证：multiline end 正则要求 `$$` 独占行——主控裁决保持文本透传）
+      // 单行 `$$x$$` 不识别（实证：multiline end 正则要求 `$$` 独占行——保持文本透传）
       let endIdx = -1
       for (let j = i + 1; j < len; j++) {
         if (BLOCK_EQUATION_END_REGEX.test(lines[j].text)) {
@@ -437,7 +437,7 @@ export function scanCodeSpans(text: string): CodeSpan[] {
   return spans
 }
 
-// —————————————————————————————— emphasis delimiter 机器（逐字移植 importTextFormatTransformer） ——————————————————————————————
+// —————————————————————————————— emphasis delimiter 机器（沿用 importTextFormatTransformer） ——————————————————————————————
 
 const PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?@[\]^_`{|}~]/
 const WHITESPACE = /\s/
@@ -665,7 +665,7 @@ function trimBareUrl(raw: string): string {
 
 const PHONE_NUMBER_REGEX = /^\+?[0-9\s()-]{5,}$/
 
-/** 移植 @lexical/link formatUrl */
+/** 移植上游 @lexical/link formatUrl */
 function formatUrl(url: string): string {
   if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return url
   if (/^[/#.]/.test(url)) return url
@@ -824,10 +824,10 @@ function addMarksDeep(inlines: IrInline[], formats: readonly string[]): void {
 
 /**
  * 单段文本（无换行）的行内解析。
- * 逐字移植 importTextTransformers 的递归分发：
+ * 沿用 importTextTransformers 的递归分发：
  * outermost format 与 outermost text-match 竞争 → 胜者区域构造节点 →
  * 前置/后置/内部子区域各自独立全量递归 → 无匹配叶子 unescape。
- * 格式只附着于 text 叶子（Lexical 中 atom 子树不带 format）。
+ * 格式只附着于 text 叶子（上游模型中 atom 子树不带 format）。
  */
 export function parseInlineSegment(text: string): IrInline[] {
   if (text.length === 0) return []
@@ -865,7 +865,7 @@ export function parseInlineSegment(text: string): IrInline[] {
 
   const emitFrozenRegion = (start: number, end: number): void => {
     // replace 拒绝转换的区域：保持普通文本、不再参与匹配，但仍经 unescape
-    // （对齐 Lexical：transformedNode 为 undefined 时 matchedNode 就地 unescape 且不再递归）
+    // （上游行为：transformedNode 为 undefined 时 matchedNode 就地 unescape 且不再递归）
     pushText(out, unescapeText(text.slice(start, end)), [])
   }
 
@@ -948,7 +948,7 @@ export function parseInlineSegment(text: string): IrInline[] {
       }
       case 'bareLink': {
         const visibleText = trimBareUrl(match[0])
-        // 移植说明：Lexical 中 replace 作用于按匹配区间切出的独立文本节点，
+        // 移植说明：上游 replace 作用于按匹配区间切出的独立文本节点，
         // trim 后 match.text 恒等于节点文本——原「整节点一致」校验实为死代码；
         // trim 为空的唯一拒绝情形在 getEndIndex 阶段已拦截，故此处恒转换
         if (!visibleText) {
@@ -991,7 +991,7 @@ export function parseInlineSegment(text: string): IrInline[] {
           pushText(out, outsideLinkText, [])
         }
         if (parsedLinkText === '') {
-          // 实证 artifact：跨括号匹配解析出的空标签链接节点在 Lexical 中被消除
+          // 实证 artifact：跨括号匹配解析出的空标签链接节点在上游被消除
           // （空文本子节点的链接节点无法存活），匹配区域整段被吞掉
           if (endIndex < text.length) {
             out.push(...parseInlineSegment(text.slice(endIndex)))
@@ -1100,7 +1100,7 @@ function mergeInto(target: IrInline[], addition: IrInline[]): void {
   }
 }
 
-// —————————————————————————————— 列表：Lexical 列追踪模拟 ——————————————————————————————
+// —————————————————————————————— 列表：上游列追踪模拟 ——————————————————————————————
 
 const LIST_INDENT_SIZE = 4
 
@@ -1163,7 +1163,7 @@ interface ParsedListLine {
   contentText?: string
 }
 
-/** 把列表 span 的行解析为 item/continuation/blank 序列，indent 按 Lexical importListColumns 模拟 */
+/** 把列表 span 的行解析为 item/continuation/blank 序列，indent 按上游 importListColumns 模拟 */
 function parseListLines(lines: ScanLine[], startLine: number, endLine: number): ParsedListLine[] {
   const result: ParsedListLine[] = []
   const columns: number[] = []
@@ -1293,7 +1293,7 @@ function assembleListTree(parsed: ParsedListLine[]): ListItemAssembly[] {
   }
   for (const root of roots) propagate(root)
 
-  // 跨项归一化（模拟 Lexical 单 list 节点语义，使单块序列化对齐清单 §2.3 有损形态）：
+  // 跨项归一化（模拟上游单 list 节点语义，使单块序列化对齐清单 §2.3 有损形态）：
   // 1. 同层连续 bullet/check 项的标记归一为该连续段最后一项的标记
   // 2. 同层连续 ordered 项重新连续编号：顶层段以首项键入编号起，嵌套段恒从 1 起
   const normalizeSiblings = (siblings: ListItemAssembly[], depth: number): void => {
@@ -1350,7 +1350,7 @@ function listItemToIr(item: ListItemAssembly, lines: ScanLine[]): IrListItemBloc
   }
 }
 
-// —————————————————————————————— 表格行拆分（模拟 Lexical TABLE transformer 的线性归并） ——————————————————————————————
+// —————————————————————————————— 表格行拆分（模拟上游 TABLE transformer 的线性归并） ——————————————————————————————
 
 function splitTableRowCells(line: string): string[] | null {
   const match = line.match(TABLE_ROW_REGEX)
@@ -1367,7 +1367,7 @@ interface TableAssembly {
 
 /**
  * 把相邻表格行 span 拆成若干 table 块：
- * 行归并规则模拟 Lexical——同列数则并入前表，列数不同另立新表；
+ * 行归并规则模拟上游——同列数则并入前表，列数不同另立新表；
  * 分隔行把前表最后一行标记为表头（多行分隔行重复标记幂等，效果等同消失）。
  * 孤立的分隔行（前面没有任何行）按普通内容行处理以保住字节。
  */
@@ -1410,7 +1410,7 @@ function tableAssemblyToIr(table: TableAssembly, lines: ScanLine[]): IrTableBloc
     kind: 'table',
     rows: table.rows.map((row) =>
       row.cells.map((cell) => {
-        // 单元格内 `\n` 字面两字符还原为换行（Lexical $createTableCell 行为）
+        // 单元格内 `\n` 字面两字符还原为换行（上游行为）
         const cellText = cell.replace(/\\n/g, '\n')
         return parseInlineLines(cellText.split('\n'))
       })

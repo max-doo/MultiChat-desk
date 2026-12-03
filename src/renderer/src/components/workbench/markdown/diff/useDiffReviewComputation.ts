@@ -100,7 +100,7 @@ function buildFrontmatterHunk(
 /**
  * 即时 fm hunk 重提取（LF 空间）：fm strip 操作发起前的防陈旧刷新。
  * 背景：渲染层捕获的 frontmatterHunk 来自上一次 debounce 重算——防抖窗口内
- * 点击会拿着过代际的 currText 触发 w3 staleness 校验误失效。fm 规模极小，
+ * 点击会拿着过代际的 currText 触发 staleness 校验误失效。fm 规模极小，
  * 点击时刻用当前 activeFileContent 同步重算的成本可忽略（不经过 debounce/worker）。
  * 返回 null 表示当前已无 fm 差异（该变更已消亡/被编辑吸收）。
  */
@@ -114,13 +114,13 @@ export function computeFrontmatterHunkLf(baselineText: string | null, activeFile
 
 /**
  * fm/body 两段结构化 diff（纯函数，导出供 headless 口径验证）。
- * fm 提取口径与 w3 手术层 staleness 校验同源（splitSectionsLf）——
+ * fm 提取口径与手术层 staleness 校验同源（splitSectionsLf）——
  * 任何独立实现的 fm 提取都会因尾换行/定界行口径差异造成 fm 操作误 stale。
  */
 export function computeSectionDiffs(baselineText: string | null, activeFileContent: string): DiffReviewSectionDiffs {
   // 新建文件（null 基线）按空基线参与 diff；isNewFile 语义由审阅记录携带，
   // 计算层只需把全文 diff 为插入段（设计 3.3）。
-  // fm/body 提取统一走 splitSectionsLf（w3 手术层 staleness 校验同源口径）：
+  // fm/body 提取统一走 splitSectionsLf（手术层 staleness 校验同源口径）：
   // fm 为定界行之间的纯内容（LF 归一、恒单尾换行规范化），body 为 LF 归一正文。
   const baseSections = splitSectionsLf(baselineText ?? '')
   const currSections = splitSectionsLf(activeFileContent)

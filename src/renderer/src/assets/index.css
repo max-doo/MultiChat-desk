@@ -6,8 +6,8 @@
 :root {
   --app-bg: radial-gradient(ellipse at bottom, #FFFEF5 0%, #FFF2F5 30%, #F5F9FF 65%, #EBF4FF 100%);
   --sidebar-bg: rgba(255, 255, 255, 0.8);
-  --text-primary: #1f2937;
-  --text-secondary: #6b7280;
+  --text-primary: #262626;
+  --text-secondary: #737373;
 }
 
 body {
@@ -18,6 +18,41 @@ body {
   color: var(--text-primary);
 }
 
+/* Tailwind Typography 默认色板统一为中性灰 */
+.prose {
+  --tw-prose-body: #404040;
+  --tw-prose-headings: #171717;
+  --tw-prose-lead: #525252;
+  --tw-prose-links: #171717;
+  --tw-prose-bold: #171717;
+  --tw-prose-counters: #737373;
+  --tw-prose-bullets: #d4d4d4;
+  --tw-prose-hr: #e5e5e5;
+  --tw-prose-quotes: #171717;
+  --tw-prose-quote-borders: #e5e5e5;
+  --tw-prose-captions: #737373;
+  --tw-prose-code: #171717;
+  --tw-prose-pre-code: #e5e5e5;
+  --tw-prose-pre-bg: #262626;
+  --tw-prose-th-borders: #d4d4d4;
+  --tw-prose-td-borders: #e5e5e5;
+  --tw-prose-kbd: #171717;
+}
+
+.prose-invert {
+  --tw-prose-invert-body: #d4d4d4;
+  --tw-prose-invert-lead: #a3a3a3;
+  --tw-prose-invert-counters: #a3a3a3;
+  --tw-prose-invert-bullets: #525252;
+  --tw-prose-invert-hr: #404040;
+  --tw-prose-invert-quotes: #f5f5f5;
+  --tw-prose-invert-quote-borders: #404040;
+  --tw-prose-invert-captions: #a3a3a3;
+  --tw-prose-invert-pre-code: #d4d4d4;
+  --tw-prose-invert-th-borders: #525252;
+  --tw-prose-invert-td-borders: #404040;
+}
+
 .gemini-gradient {
   background: linear-gradient(135deg, #FFF5D6 0%, #FFC8DA 35%, #D2E8FF 65%, #3b82f6 100%);
 }
@@ -25,7 +60,7 @@ body {
 /* 浏览器起始页背景：MultiChat-LP 首页光晕色系的静态版，
    大尺度径向渐变叠在线性底色上形成连续过渡，不做位移动画 */
 .web-start-bg {
-  background-color: #f7faff;
+  background-color: #fafafa;
   background-image:
     radial-gradient(120% 90% at 85% 0%, rgba(255, 200, 218, 0.42) 0%, rgba(255, 200, 218, 0) 60%),
     radial-gradient(110% 90% at 0% 10%, rgba(147, 190, 255, 0.4) 0%, rgba(147, 190, 255, 0) 62%),
@@ -34,12 +69,12 @@ body {
 }
 
 .dark .web-start-bg {
-  background-color: #0f172a;
+  background-color: #171717;
   background-image:
     radial-gradient(120% 90% at 85% 0%, rgba(147, 197, 253, 0.12) 0%, rgba(147, 197, 253, 0) 60%),
     radial-gradient(110% 90% at 0% 10%, rgba(59, 130, 246, 0.14) 0%, rgba(59, 130, 246, 0) 62%),
     radial-gradient(130% 80% at 50% 105%, rgba(244, 114, 182, 0.08) 0%, rgba(244, 114, 182, 0) 60%),
-    linear-gradient(160deg, #0f172a 0%, #111827 50%, #0b1220 100%);
+    linear-gradient(160deg, #171717 0%, #171717 50%, #0f0f0f 100%);
 }
 
 .shadow-soft {
@@ -84,8 +119,8 @@ body[data-free-pane-dragging] webview {
     inset 0 1.5px 0 0 rgba(255, 255, 255, 0.96),
     inset 0 -1px 0 0 rgba(59, 130, 246, 0.08),
     inset 0 0 16px 0 rgba(255, 255, 255, 0.36),
-    0 0 0 1px rgba(15, 23, 42, 0.065),
-    0 16px 36px -10px rgba(15, 23, 42, 0.16),
+    0 0 0 1px rgba(38, 38, 38, 0.065),
+    0 16px 36px -10px rgba(38, 38, 38, 0.16),
     0 6px 14px -4px rgba(59, 130, 246, 0.09);
 }
 
@@ -110,8 +145,8 @@ body[data-free-pane-dragging] webview {
   border: 1px solid rgba(255, 255, 255, 0.9);
   box-shadow:
     inset 0 1.5px 0 0 rgba(255, 255, 255, 0.98),
-    0 0 0 1px rgba(15, 23, 42, 0.075),
-    0 16px 36px -10px rgba(15, 23, 42, 0.16),
+    0 0 0 1px rgba(38, 38, 38, 0.075),
+    0 16px 36px -10px rgba(38, 38, 38, 0.16),
     0 6px 14px -4px rgba(59, 130, 246, 0.09);
 }
 
@@ -125,10 +160,10 @@ body[data-free-pane-dragging] webview {
 }
 
 [data-reader-dropdown='dark'] .text-text-primary {
-  color: #e4e4e7;
+  color: #e5e5e5;
 }
 [data-reader-dropdown='dark'] .text-text-secondary {
-  color: #a1a1aa;
+  color: #a3a3a3;
 }
 
 .liquid-glass-modal {
@@ -142,8 +177,8 @@ body[data-free-pane-dragging] webview {
     inset 0 1.5px 0 0 rgba(255, 255, 255, 0.98),
     inset 0 -1px 0 0 rgba(59, 130, 246, 0.09),
     inset 0 0 20px 0 rgba(255, 255, 255, 0.42),
-    0 0 0 1px rgba(15, 23, 42, 0.07),
-    0 22px 48px -12px rgba(15, 23, 42, 0.18),
+    0 0 0 1px rgba(38, 38, 38, 0.07),
+    0 22px 48px -12px rgba(38, 38, 38, 0.18),
     0 8px 20px -6px rgba(59, 130, 246, 0.10);
 }
 
@@ -237,11 +272,11 @@ body[data-free-pane-dragging] webview {
 .text-shimmer {
   background-image: linear-gradient(
     100deg,
-    rgb(148 163 184) 0%,
-    rgb(148 163 184) 42%,
-    rgb(241 245 249) 50%,
-    rgb(148 163 184) 58%,
-    rgb(148 163 184) 100%
+    rgb(163 163 163) 0%,
+    rgb(163 163 163) 42%,
+    rgb(245 245 245) 50%,
+    rgb(163 163 163) 58%,
+    rgb(163 163 163) 100%
   );
   background-size: 200% 100%;
   background-repeat: repeat-x;
@@ -423,7 +458,7 @@ webview[tabindex="-1"] {
   font-weight: 600;
   margin: 1.5em 0 0.5em 0;
   padding-bottom: 6px;
-  border-bottom: 1px solid rgb(229, 231, 235);
+  border-bottom: 1px solid rgb(229, 229, 229);
 }
 .dark .PlaygroundEditorTheme__h1 {
   color: rgb(240, 242, 245);
@@ -479,21 +514,21 @@ webview[tabindex="-1"] {
   opacity: 1;
 }
 .wb-fold-pill {
-  color: #6b7280;
-  background-color: rgba(15, 23, 42, 0.06);
+  color: #737373;
+  background-color: rgba(38, 38, 38, 0.06);
 }
 .wb-fold-pill:hover {
-  color: #111827;
-  background-color: rgba(15, 23, 42, 0.12);
+  color: #171717;
+  background-color: rgba(38, 38, 38, 0.12);
 }
 .dark .wb-fold-pill,
 [data-reader-theme='dark'] .wb-fold-pill {
-  color: #a1a1aa;
+  color: #a3a3a3;
   background-color: rgba(255, 255, 255, 0.09);
 }
 .dark .wb-fold-pill:hover,
 [data-reader-theme='dark'] .wb-fold-pill:hover {
-  color: #f4f4f5;
+  color: #f5f5f5;
   background-color: rgba(255, 255, 255, 0.16);
 }
 .wb-reader-canvas[data-reader-canvas='sepia'] .wb-fold-pill {
@@ -506,11 +541,11 @@ webview[tabindex="-1"] {
 }
 .wb-reader-canvas[data-reader-canvas='green'] .wb-fold-pill {
   color: #526052;
-  background-color: rgba(31, 41, 55, 0.08);
+  background-color: rgba(38, 38, 38, 0.08);
 }
 .wb-reader-canvas[data-reader-canvas='green'] .wb-fold-pill:hover {
   color: #182418;
-  background-color: rgba(31, 41, 55, 0.15);
+  background-color: rgba(38, 38, 38, 0.15);
 }
 .PlaygroundEditorTheme__textBold {
   font-weight: bold;
@@ -528,7 +563,7 @@ webview[tabindex="-1"] {
   text-decoration: underline line-through;
 }
 .PlaygroundEditorTheme__textCode {
-  --wb-inline-code-bg: rgba(15, 23, 42, 0.065);
+  --wb-inline-code-bg: rgba(38, 38, 38, 0.065);
   background-color: var(--wb-inline-code-bg);
   /* 水平不用 padding（::selection 不绘制 inline padding 会导致选区断档），用半透明扩散阴影保留胶囊留白 */
   box-shadow: -2px 0 0 0 var(--wb-inline-code-bg), 2px 0 0 0 var(--wb-inline-code-bg);
@@ -560,7 +595,7 @@ webview[tabindex="-1"] {
 }
 /* HTML 注释：弱化灰 + 斜体，与源码模式注释高亮风格一致 */
 .PlaygroundEditorTheme__comment {
-  color: #6a737d;
+  color: #737373;
   font-style: italic;
 }
 .dark .PlaygroundEditorTheme__comment {
@@ -601,10 +636,10 @@ webview[tabindex="-1"] {
   border-radius: 4px;
   font-size: 0.92em;
   line-height: 1.6;
-  color: #4b5563;
+  color: #525252;
 }
 .dark .PlaygroundEditorTheme__footnoteDef {
-  color: #9ca3af;
+  color: #a3a3a3;
 }
 .PlaygroundEditorTheme__footnoteDef::before {
   content: attr(data-footnote-def-id);
@@ -630,12 +665,12 @@ webview[tabindex="-1"] {
   background-color: rgba(59, 130, 246, 0.22);
 }
 .PlaygroundEditorTheme__footnoteDef[data-footnote-unreferenced='true']::before {
-  color: #6b7280;
-  background-color: rgba(107, 114, 128, 0.14);
+  color: #737373;
+  background-color: rgba(115, 115, 115, 0.14);
 }
 .dark .PlaygroundEditorTheme__footnoteDef[data-footnote-unreferenced='true']::before {
-  color: #9ca3af;
-  background-color: rgba(156, 163, 175, 0.2);
+  color: #a3a3a3;
+  background-color: rgba(163, 163, 163, 0.2);
 }
 .workbench-footnote-flash {
   animation: workbench-footnote-pulse 1.2s ease-out;
@@ -698,105 +733,74 @@ webview[tabindex="-1"] {
   text-decoration: none;
 }
 
-/* 代码块：灰色底 + 行号槽（data-gutter 由 CodeHighlightPlugin 写入） */
-.PlaygroundEditorTheme__code {
-  background-color: rgb(240, 242, 245);
-  font-family: Menlo, Consolas, Monaco, monospace;
-  display: block;
-  line-height: 1.53;
-  font-size: 13px;
-  padding-top: 8px;
-  margin: 8px 0;
-  overflow-x: auto;
-  scroll-padding-left: 52px;
-  padding-inline-end: 8px;
-  position: relative;
-  tab-size: 2;
-  white-space: pre;
-  max-width: 100%;
-  box-sizing: border-box;
-  border-radius: 8px;
-}
-.dark .PlaygroundEditorTheme__code {
-  background-color: rgb(40, 42, 46);
-}
-.PlaygroundEditorTheme__code:before {
-  content: attr(data-gutter);
-  position: sticky;
-  background-color: #eee;
-  left: 0;
-  float: left;
-  top: 0;
-  z-index: 3;
-  min-height: 100%;
-  border-right: 1px solid #ccc;
-  padding: 8px;
-  color: #777;
-  white-space: pre-wrap;
-  text-align: right;
-  min-width: 25px;
-  margin-right: 10px;
-  margin-top: -8px;
-}
-.dark .PlaygroundEditorTheme__code:before {
-  background-color: #2a2c30;
-  border-right-color: #4a4c50;
-  color: #9a9ca0;
-}
-.PlaygroundEditorTheme__code:dir(rtl):before {
-  left: -8px;
-  margin-left: -8px;
-}
-
-/* 代码块 Prism 语法高亮 token 配色（复刻 playground） */
-.PlaygroundEditorTheme__tokenAttr {
+/* 代码块 Prism 语法高亮 token 配色（复刻 playground）。
+   选择器按宿主根作用域化（.mc-bn-root = BlockNote WYSIWYG；.cm-editor = 源码模式 CodeMirror）：
+   源码模式下 CM 的 syntaxHighlighting 经 StyleModule 注入规则，顺序不可控且同为单类特异性，
+   宿主根前缀把特异性提到 (0,2,0)，保证 token 色稳定压过 base markdown 高亮的 monospace 色。 */
+.mc-bn-root .PlaygroundEditorTheme__tokenAttr,
+.cm-editor .PlaygroundEditorTheme__tokenAttr {
   color: #00a8db;
 }
-.PlaygroundEditorTheme__tokenComment {
-  color: slategray;
+.mc-bn-root .PlaygroundEditorTheme__tokenComment,
+.cm-editor .PlaygroundEditorTheme__tokenComment {
+  color: #737373;
 }
-.PlaygroundEditorTheme__tokenFunction {
+.mc-bn-root .PlaygroundEditorTheme__tokenFunction,
+.cm-editor .PlaygroundEditorTheme__tokenFunction {
   color: #dd4a68;
 }
-.PlaygroundEditorTheme__tokenOperator {
+.mc-bn-root .PlaygroundEditorTheme__tokenOperator,
+.cm-editor .PlaygroundEditorTheme__tokenOperator {
   color: #a67f59;
   background: rgba(255, 255, 255, 0.5);
 }
-.PlaygroundEditorTheme__tokenProperty {
+.mc-bn-root .PlaygroundEditorTheme__tokenProperty,
+.cm-editor .PlaygroundEditorTheme__tokenProperty {
   color: #990055;
 }
-.PlaygroundEditorTheme__tokenPunctuation {
-  color: #999;
+.mc-bn-root .PlaygroundEditorTheme__tokenPunctuation,
+.cm-editor .PlaygroundEditorTheme__tokenPunctuation {
+  color: #9a9a9a;
 }
-.PlaygroundEditorTheme__tokenSelector {
+.mc-bn-root .PlaygroundEditorTheme__tokenSelector,
+.cm-editor .PlaygroundEditorTheme__tokenSelector {
   color: #669900;
 }
-.PlaygroundEditorTheme__tokenVariable {
+.mc-bn-root .PlaygroundEditorTheme__tokenVariable,
+.cm-editor .PlaygroundEditorTheme__tokenVariable {
   color: #ee9900;
 }
-.dark .PlaygroundEditorTheme__tokenAttr {
+.dark .mc-bn-root .PlaygroundEditorTheme__tokenAttr,
+.dark .cm-editor .PlaygroundEditorTheme__tokenAttr {
   color: #61c4e8;
 }
-.dark .PlaygroundEditorTheme__tokenComment {
-  color: #7a8a99;
+.dark .mc-bn-root .PlaygroundEditorTheme__tokenComment,
+.dark .cm-editor .PlaygroundEditorTheme__tokenComment {
+  color: #7a7a7a;
 }
-.dark .PlaygroundEditorTheme__tokenFunction {
+.dark .mc-bn-root .PlaygroundEditorTheme__tokenFunction,
+.dark .cm-editor .PlaygroundEditorTheme__tokenFunction {
   color: #e06c85;
 }
-.dark .PlaygroundEditorTheme__tokenOperator {
+.dark .mc-bn-root .PlaygroundEditorTheme__tokenOperator,
+.dark .cm-editor .PlaygroundEditorTheme__tokenOperator {
   color: #c4a585;
   background: transparent;
 }
-.dark .PlaygroundEditorTheme__tokenProperty {
+.dark .mc-bn-root .PlaygroundEditorTheme__tokenProperty,
+.dark .cm-editor .PlaygroundEditorTheme__tokenProperty {
   color: #d16ba5;
 }
-.dark .PlaygroundEditorTheme__tokenPunctuation {
-  color: #8a919c;
+.dark .mc-bn-root .PlaygroundEditorTheme__tokenPunctuation,
+.dark .cm-editor .PlaygroundEditorTheme__tokenPunctuation {
+  color: #8c8c8c;
 }
-.dark .PlaygroundEditorTheme__tokenSelector {
+.dark .mc-bn-root .PlaygroundEditorTheme__tokenSelector,
+.dark .cm-editor .PlaygroundEditorTheme__tokenSelector {
   color: #9ec35c;
 }
-.dark .PlaygroundEditorTheme__tokenVariable {
+.dark .mc-bn-root .PlaygroundEditorTheme__tokenVariable,
+.dark .cm-editor .PlaygroundEditorTheme__tokenVariable {
   color: #d9a45b;
 }
 
@@ -840,7 +844,7 @@ webview[tabindex="-1"] {
   outline: 2px solid #3b82f6;
 }
 .PlaygroundEditorTheme__tableCell {
-  border: 1px solid #bbb;
+  border: 1px solid #bdbdbd;
   min-width: 75px;
   vertical-align: top;
   text-align: start;
@@ -850,7 +854,7 @@ webview[tabindex="-1"] {
   overflow: auto;
 }
 .dark .PlaygroundEditorTheme__tableCell {
-  border-color: #4a4c50;
+  border-color: #4a4a4a;
 }
 .PlaygroundEditorTheme__tableCell > * {
   overflow: inherit;
@@ -993,7 +997,7 @@ webview[tabindex="-1"] {
   border-radius: 2px;
 }
 .PlaygroundEditorTheme__listItemUnchecked:before {
-  border: 1px solid #999;
+  border: 1px solid #9a9a9a;
   border-radius: 2px;
 }
 .PlaygroundEditorTheme__listItemChecked:before {
@@ -1039,11 +1043,11 @@ webview[tabindex="-1"] {
 .PlaygroundEditorTheme__hrLine {
   width: 100%;
   height: 2px;
-  background-color: #b9bfc7;
+  background-color: #bdbdbd;
   border-radius: 999px;
 }
 .dark .PlaygroundEditorTheme__hrLine {
-  background-color: #5d6470;
+  background-color: #606060;
 }
 .PlaygroundEditorTheme__hr.PlaygroundEditorTheme__hrSelected {
   outline: 2px solid rgb(60, 132, 244);
@@ -1074,17 +1078,17 @@ webview[tabindex="-1"] {
 }
 .workbench-source-editor .token.bold,
 .workbench-source-editor .token.bold .token.punctuation {
-  color: #24292f;
+  color: #262626;
   font-weight: 700;
 }
 .workbench-source-editor .token.italic,
 .workbench-source-editor .token.italic .token.punctuation {
-  color: #24292f;
+  color: #262626;
   font-style: italic;
 }
 .workbench-source-editor .token.strike,
 .workbench-source-editor .token.strike .token.punctuation {
-  color: #57606a;
+  color: #5a5a5a;
   text-decoration: line-through;
 }
 .workbench-source-editor .token.code-snippet,
@@ -1100,11 +1104,11 @@ webview[tabindex="-1"] {
   color: #0969da;
 }
 .workbench-source-editor .token.url .token.punctuation {
-  color: #57606a;
+  color: #5a5a5a;
 }
 .workbench-source-editor .token.blockquote,
 .workbench-source-editor .token.blockquote .token.punctuation {
-  color: #57606a;
+  color: #5a5a5a;
 }
 .workbench-source-editor .token.list,
 .workbench-source-editor .token.list .token.punctuation {
@@ -1126,7 +1130,7 @@ webview[tabindex="-1"] {
   color: #cf222e;
 }
 .workbench-source-editor .token.punctuation {
-  color: #57606a;
+  color: #5a5a5a;
 }
 .dark .workbench-source-editor .token.title,
 .dark .workbench-source-editor .token.title .token.punctuation {
@@ -1154,7 +1158,7 @@ webview[tabindex="-1"] {
 .dark .workbench-source-editor .token.strike,
 .dark .workbench-source-editor .token.strike .token.punctuation,
 .dark .workbench-source-editor .token.punctuation {
-  color: #8b949e;
+  color: #8c8c8c;
 }
 .dark .workbench-source-editor .token.list,
 .dark .workbench-source-editor .token.list .token.punctuation {
@@ -1360,20 +1364,20 @@ webview[tabindex="-1"] {
   position: relative;
   z-index: 10;
   border-radius: 16px;
-  border: 1px solid rgba(226, 232, 240, 0.95);
+  border: 1px solid rgba(229, 229, 229, 0.95);
   background-color: #ffffff;
   box-shadow: 0 2px 8px -1px rgba(0, 0, 0, 0.06), 0 1px 3px -1px rgba(0, 0, 0, 0.04);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
 .composer-surface:hover {
-  border-color: rgba(203, 213, 225, 0.9);
+  border-color: rgba(212, 212, 212, 0.9);
   box-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.08), 0 2px 4px -1px rgba(0, 0, 0, 0.04);
 }
 
 .group:focus-within .composer-surface,
 .composer-focused .composer-surface {
-  border-color: rgba(203, 213, 225, 0.8) !important;
+  border-color: rgba(212, 212, 212, 0.8) !important;
   background-color: #ffffff !important;
   box-shadow: 0 4px 14px -3px rgba(59, 130, 246, 0.08), 0 2px 5px -1px rgba(0, 0, 0, 0.04) !important;
 }
@@ -1381,7 +1385,7 @@ webview[tabindex="-1"] {
 /* 深色模式下的极光羽化与输入框实体 */
 .dark .composer-surface {
   border-color: rgba(255, 255, 255, 0.09);
-  background-color: #1e293b;
+  background-color: #262626;
   box-shadow: 0 2px 8px -1px rgba(0, 0, 0, 0.35);
 }
 
@@ -1405,7 +1409,7 @@ webview[tabindex="-1"] {
 .dark .group:focus-within .composer-surface,
 .dark .composer-focused .composer-surface {
   border-color: rgba(255, 255, 255, 0.18) !important;
-  background-color: #1e293b !important;
+  background-color: #262626 !important;
   box-shadow: 0 4px 18px -3px rgba(0, 0, 0, 0.45) !important;
 }
 
@@ -1479,7 +1483,7 @@ webview[tabindex="-1"] {
 }
 
 /* ============================================================
- * Markdown 预览（Lexical）块级 Git Gutter 覆盖层
+ * Markdown 预览块级 Git Gutter 覆盖层
  * ============================================================ */
 .workbench-git-gutter-overlay {
   position: absolute;
@@ -1544,21 +1548,21 @@ webview[tabindex="-1"] {
 }
 
 /* ============================================================
- * 工作台阅读/编辑区背景主题系统（纸白 / 羊皮纸 / 豆沙绿 / 中性暗黑）
- * 纸白、羊皮纸、豆沙绿保持顶部工具栏浅色一致，仅调整下方画布与纸张；
+ * 工作台阅读/编辑区背景主题系统（纸白 / 羊皮纸 / 护眼绿 / 中性暗黑）
+ * 纸白、羊皮纸、护眼绿保持顶部工具栏浅色一致，仅调整下方画布与纸张；
  * 中性暗黑同步切换工具栏、画布、代码阅读器与纸张反色。
  * ============================================================ */
 
 [data-reader-toolbar='dark'] {
   background-color: rgba(37, 37, 38, 0.94);
   border-bottom-color: rgba(255, 255, 255, 0.08);
-  color: #e4e4e7;
+  color: #e5e5e5;
 }
 [data-reader-toolbar='dark'] .text-text-primary {
-  color: #e4e4e7;
+  color: #e5e5e5;
 }
 [data-reader-toolbar='dark'] .text-text-secondary {
-  color: #a1a1aa;
+  color: #a3a3a3;
 }
 
 /* 羊皮纸画布 (#F7F1E3) */
@@ -1607,15 +1611,15 @@ webview[tabindex="-1"] {
   background-color: rgba(95, 75, 50, 0.25);
 }
 
-/* 豆沙绿柔和画布 (#E3EDCD) */
+/* 护眼绿柔和画布 (#EAF3EC) */
 .wb-reader-canvas[data-reader-canvas='green'] {
-  background-color: #e3edcd;
-  color: #1f2937;
+  background-color: #eaf3ec;
+  color: #262626;
 }
 .wb-reader-canvas[data-reader-canvas='green'] .text-text-primary,
 .wb-reader-canvas[data-reader-canvas='green'] [data-workbench-title='true'] button,
 .wb-reader-canvas[data-reader-canvas='green'] [data-workbench-title='true'] input {
-  color: #1f2937;
+  color: #262626;
 }
 .wb-reader-canvas[data-reader-canvas='green'] .text-text-secondary {
   color: #526052;
@@ -1623,61 +1627,61 @@ webview[tabindex="-1"] {
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__h1,
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__h2 {
   color: #182418;
-  border-bottom-color: rgba(31, 41, 55, 0.12);
+  border-bottom-color: rgba(38, 38, 38, 0.12);
 }
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__quote {
   color: #435343;
   border-left-color: rgba(67, 83, 67, 0.26);
 }
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__textCode {
-  --wb-inline-code-bg: rgba(31, 41, 55, 0.07);
+  --wb-inline-code-bg: rgba(38, 38, 38, 0.07);
 }
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__code {
-  background-color: #d6e3bc;
+  background-color: #dce9e1;
 }
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__code:before {
-  background-color: #cbd9ae;
-  border-right-color: #bccaa0;
+  background-color: #d2e2d8;
+  border-right-color: #c4d7cb;
   color: #526052;
 }
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__tableCell {
-  border-color: rgba(31, 41, 55, 0.2);
+  border-color: rgba(38, 38, 38, 0.2);
 }
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__tableCellHeader {
-  background-color: rgba(31, 41, 55, 0.06);
+  background-color: rgba(38, 38, 38, 0.06);
 }
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__tableRowStriping tr:nth-child(even) {
-  background-color: rgba(31, 41, 55, 0.03);
+  background-color: rgba(38, 38, 38, 0.03);
 }
 .wb-reader-canvas[data-reader-canvas='green'] .PlaygroundEditorTheme__hrLine {
-  background-color: rgba(31, 41, 55, 0.22);
+  background-color: rgba(38, 38, 38, 0.22);
 }
 
 /* 中性暗黑画布 (#1E1E1E) 与通用静态字色覆盖 */
 [data-reader-theme='dark'] {
   background-color: #1e1e1e;
-  color: #e4e4e7;
+  color: #e5e5e5;
 }
 [data-reader-theme='dark'] .text-text-primary {
-  color: #e4e4e7;
+  color: #e5e5e5;
 }
 [data-reader-theme='dark'] .text-text-secondary {
-  color: #a1a1aa;
+  color: #a3a3a3;
 }
 .wb-reader-canvas[data-reader-canvas='dark'] {
   background-color: #1e1e1e;
-  color: #e4e4e7;
+  color: #e5e5e5;
 }
 [data-reader-theme='dark'] .PlaygroundEditorTheme__h1,
 [data-reader-theme='dark'] .PlaygroundEditorTheme__h2 {
-  color: #f4f4f5;
+  color: #f5f5f5;
   border-bottom-color: rgba(255, 255, 255, 0.1);
 }
 [data-reader-theme='dark'] .PlaygroundEditorTheme__code {
-  background-color: #252526;
+  background-color: #262626;
 }
 [data-reader-theme='dark'] .PlaygroundEditorTheme__code:before {
-  background-color: #202022;
+  background-color: #202020;
   border-right-color: rgba(255, 255, 255, 0.1);
   color: #858585;
 }
@@ -1700,10 +1704,10 @@ webview[tabindex="-1"] {
 }
 
 .wb-pdf-viewport[data-pdf-theme='green'] {
-  background-color: #d3dfba;
+  background-color: #d8e4db;
 }
 .wb-pdf-viewport[data-pdf-theme='green'] [data-pdf-page] {
-  background-color: #e3edcd;
+  background-color: #eaf3ec;
 }
 .wb-pdf-viewport[data-pdf-theme='green'] [data-pdf-page] canvas[data-pdf-base-canvas='true'] {
   mix-blend-mode: multiply;
@@ -1734,11 +1738,11 @@ webview[tabindex="-1"] {
 }
 
 .wb-docx-viewport[data-docx-theme='green'] {
-  background-color: #d3dfba;
+  background-color: #d8e4db;
 }
 .wb-docx-viewport[data-docx-theme='green'] .docx-preview-content .docx-wrapper > section.docx {
-  background-color: #e3edcd !important;
-  color: #1f2937;
+  background-color: #eaf3ec !important;
+  color: #262626;
 }
 
 .wb-docx-viewport[data-docx-theme='dark'] {
@@ -1809,7 +1813,7 @@ webview[tabindex="-1"] {
     box-shadow: 4px 0 18px rgb(0 0 0 / 0.12);
   }
   .dark .free-file-sidebar-shell {
-    background: rgb(17 24 39 / 0.96);
+    background: rgb(23 23 23 / 0.96);
     border-right-color: rgb(255 255 255 / 0.1);
   }
   .free-file-sidebar-splitter {

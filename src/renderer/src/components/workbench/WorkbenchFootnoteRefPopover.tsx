@@ -42,7 +42,6 @@ export default function WorkbenchFootnoteRefPopover({
   const [content, setContent] = useState(initialContent ?? '')
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-  // 弹层 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下手动补挂
   const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   const position = useMemo(() => {

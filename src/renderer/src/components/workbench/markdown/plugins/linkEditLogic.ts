@@ -3,9 +3,9 @@
  *
  * mcLink 是 styled inline 节点（非 mark），应用/编辑/移除链接必须重组行内结构：
  * - applyMcLinkToSelection：把选区逐 textblock 切片包进 mcLink 节点；
- *   塌陷选区插入「文本即地址」的新链接（bare=false，对齐 Lexical $createLinkNode 语义）。
- * - updateMcLinkAt：就地改 href（保留文本），等价原版 existingLink.setURL。
- * - unwrapMcLinkAt：拆除 mcLink 节点保留内容，等价原版移除链接。
+ *   塌陷选区插入「文本即地址」的新链接（bare=false）。
+ * - updateMcLinkAt：就地改 href（保留文本）。
+ * - unwrapMcLinkAt：拆除 mcLink 节点保留内容。
  *
  * 位置/类型访问经最小结构化接口，避免依赖 prosemirror 包类型（与 harness 同一风格）。
  */
@@ -124,7 +124,7 @@ function innermostInlineFragment(frag: PmFragmentLike): PmFragmentLike {
 
 /**
  * 选区应用/替换链接。
- * - 光标已在 mcLink 内：只改 href（对齐原版 selection 落在链接内编辑的场景）。
+ * - 光标已在 mcLink 内：只改 href。
  * - 非空选区：每个相交 textblock 的被选片段替换为 mcLink(frag)；自后向前处理保证位置不失效。
  * - 塌陷选区：插入文本为 URL 的新链接。
  */
@@ -222,7 +222,7 @@ export function normalizeLinkUrl(
   }
 }
 
-/** 原版 isBareLinkDisplay 启发式：显示文本与地址归一后一致 */
+/** 裸链启发式：显示文本与地址归一后一致 */
 export function isBareLinkDisplayText(displayText: string, href: string): boolean {
   if (!href || !displayText) return false
   const normalize = (value: string): string =>

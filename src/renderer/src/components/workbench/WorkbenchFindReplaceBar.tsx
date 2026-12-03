@@ -5,8 +5,8 @@ import { AppIcon } from '../icons/AppIcon'
 /**
  * 编辑器内查找替换浮动条（Ctrl+F / Ctrl+H）。
  * 查找/替换统一作用于 store 中的 activeFileContent（Markdown/文本全文），
- * 因此对富文本（Lexical）与源码（CodeMirror）两种编辑态一致生效：
- * - Lexical 侧通过 MarkdownSyncPlugin 的外部内容同步重灌 AST；
+ * 因此对富文本与源码（CodeMirror）两种编辑态一致生效：
+ * - 富文本侧通过同步链的外部内容同步重灌文档；
  * - 源码侧直接改字符串并恢复选区。
  * 关闭时自动清除高亮选区。
  */

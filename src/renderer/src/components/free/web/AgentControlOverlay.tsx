@@ -156,19 +156,19 @@ function AgentControlOverlayInner({ active, cursor, onRelease }: AgentControlOve
       <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
         <div
           className="absolute inset-x-0 top-0 h-14"
-          style={{ background: 'linear-gradient(to bottom, rgba(15, 23, 42, 0.15), rgba(15, 23, 42, 0))' }}
+          style={{ background: 'linear-gradient(to bottom, rgba(38, 38, 38, 0.15), rgba(38, 38, 38, 0))' }}
         />
         <div
           className="absolute inset-x-0 bottom-0 h-14"
-          style={{ background: 'linear-gradient(to top, rgba(15, 23, 42, 0.15), rgba(15, 23, 42, 0))' }}
+          style={{ background: 'linear-gradient(to top, rgba(38, 38, 38, 0.15), rgba(38, 38, 38, 0))' }}
         />
         <div
           className="absolute inset-y-0 left-0 w-12"
-          style={{ background: 'linear-gradient(to right, rgba(15, 23, 42, 0.12), rgba(15, 23, 42, 0))' }}
+          style={{ background: 'linear-gradient(to right, rgba(38, 38, 38, 0.12), rgba(38, 38, 38, 0))' }}
         />
         <div
           className="absolute inset-y-0 right-0 w-12"
-          style={{ background: 'linear-gradient(to left, rgba(15, 23, 42, 0.12), rgba(15, 23, 42, 0))' }}
+          style={{ background: 'linear-gradient(to left, rgba(38, 38, 38, 0.12), rgba(38, 38, 38, 0))' }}
         />
         {/* 主色细描边：控制态的边界提示，深浅底都可辨 */}
         <div

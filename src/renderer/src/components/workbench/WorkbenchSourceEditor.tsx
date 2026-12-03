@@ -40,6 +40,11 @@ import {
 } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { tags } from '@lezer/highlight'
+import {
+  scanFenceRegions,
+  buildFenceDecorations,
+  type FenceRegion
+} from './markdown/plugins/sourceFenceHighlight'
 import { useWorkbenchStore } from '../../store/workbenchStore'
 import { readEditorScroll, rememberEditorScroll } from './workbenchEditorScroll'
 import { useGitLineDiff } from '../../hooks/useGitLineDiff'
@@ -72,20 +77,20 @@ const lightMarkdownHighlight = HighlightStyle.define([
   { tag: tags.strikethrough, textDecoration: 'line-through' },
   { tag: [tags.link, tags.url], color: '#2563eb' },
   { tag: tags.monospace, color: '#953800' },
-  { tag: tags.quote, color: '#57606a' },
+  { tag: tags.quote, color: '#5a5a5a' },
   // HTML 注释（含行内 <!-- --> 与块级注释）：lezer-markdown 统一标记为 tags.comment
-  { tag: tags.comment, color: '#6a737d', fontStyle: 'italic' },
-  { tag: tags.processingInstruction, color: '#64748b' }
+  { tag: tags.comment, color: '#737373', fontStyle: 'italic' },
+  { tag: tags.processingInstruction, color: '#737373' }
 ])
 
 const darkMarkdownHighlight = HighlightStyle.define([
   { tag: tags.heading, color: '#79c0ff', fontWeight: '600' },
-  { tag: tags.strong, color: '#f4f4f5', fontWeight: '700' },
-  { tag: tags.emphasis, color: '#e4e4e7', fontStyle: 'italic' },
-  { tag: tags.strikethrough, color: '#a1a1aa', textDecoration: 'line-through' },
+  { tag: tags.strong, color: '#f5f5f5', fontWeight: '700' },
+  { tag: tags.emphasis, color: '#e5e5e5', fontStyle: 'italic' },
+  { tag: tags.strikethrough, color: '#a3a3a3', textDecoration: 'line-through' },
   { tag: [tags.link, tags.url], color: '#79c0ff' },
   { tag: tags.monospace, color: '#ffa657' },
-  { tag: tags.quote, color: '#a1a1aa' },
+  { tag: tags.quote, color: '#a3a3a3' },
   { tag: tags.comment, color: '#858585', fontStyle: 'italic' },
   { tag: tags.processingInstruction, color: '#858585' }
 ])
@@ -164,12 +169,55 @@ const citationHighlightPlugin = ViewPlugin.fromClass(
   { decorations: (value) => value.decorations }
 )
 
+// —— 围栏代码块 Prism 高亮（decoration 叠加层） ——
+// lezer-markdown 无 codeLanguages 配置时围栏内容统一 monospace 单色；
+// 嵌套高亮复用 WYSIWYG 侧同一套 Prism 管线（纯逻辑见 markdown/plugins/sourceFenceHighlight），
+// token 类与 BN 侧同源，两模式视觉一致。
+// 扫描结果按文档缓存（CM Text 不可变，引用比较即失效判定），滚动只重建装饰不重扫 fence、
+// 不重 tokenize（tokenize 按 (language,text) 缓存）。
+function buildFenceDecorationSet(
+  doc: Parameters<typeof scanFenceRegions>[0],
+  visibleRanges: readonly { from: number; to: number }[],
+  regionsCache: { doc: unknown; regions: FenceRegion[] }
+): DecorationSet {
+  if (regionsCache.doc !== doc) {
+    regionsCache.doc = doc
+    regionsCache.regions = scanFenceRegions(doc)
+  }
+  const ranges = buildFenceDecorations(doc, regionsCache.regions, visibleRanges)
+  return Decoration.set(
+    ranges.map((r) => Decoration.mark({ class: r.className }).range(r.from, r.to))
+  )
+}
+
+const fenceCodeHighlightPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+    private regionsCache: { doc: unknown; regions: FenceRegion[] } = { doc: null, regions: [] }
+
+    constructor(view: EditorView) {
+      this.decorations = buildFenceDecorationSet(view.state.doc, view.visibleRanges, this.regionsCache)
+    }
+
+    update(update: ViewUpdate): void {
+      if (update.docChanged || update.viewportChanged) {
+        this.decorations = buildFenceDecorationSet(
+          update.state.doc,
+          update.view.visibleRanges,
+          this.regionsCache
+        )
+      }
+    }
+  },
+  { decorations: (value) => value.decorations }
+)
+
 function buildEditorTheme(isDark: boolean): Extension {
   return EditorView.theme({
     '&': {
       height: '100%',
       fontSize: '13px',
-      color: isDark ? '#e4e4e7' : 'var(--wb-reader-text, #1f2937)',
+      color: isDark ? '#e5e5e5' : 'var(--wb-reader-text, #262626)',
       backgroundColor: 'transparent'
     },
     '&.cm-focused': { outline: 'none' },
@@ -185,7 +233,7 @@ function buildEditorTheme(isDark: boolean): Extension {
     '.cm-line': { padding: '0' },
     '.cm-gutters': {
       backgroundColor: isDark ? '#181818' : 'rgba(0, 0, 0, 0.02)',
-      color: isDark ? '#858585' : 'var(--color-text-secondary, #94a3b8)',
+      color: isDark ? '#858585' : 'var(--color-text-secondary, #a3a3a3)',
       border: 'none',
       borderRight: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(0, 0, 0, 0.05)'
     },
@@ -230,7 +278,7 @@ function buildEditorTheme(isDark: boolean): Extension {
       width: '14px',
       height: '14px',
       borderRadius: '3px',
-      color: isDark ? '#e4e4e7' : '#000000',
+      color: isDark ? '#e5e5e5' : '#000000',
       opacity: '0',
       transition: 'transform 150ms ease, opacity 150ms ease, background-color 150ms ease'
     },
@@ -240,7 +288,7 @@ function buildEditorTheme(isDark: boolean): Extension {
     '.cm-fold-triangle[data-folded="true"]': {
       transform: 'rotate(0deg)',
       opacity: '1',
-      color: isDark ? '#e4e4e7' : '#000000'
+      color: isDark ? '#e5e5e5' : '#000000'
     },
     '.cm-gutters:hover .cm-fold-triangle, .cm-foldGutter .cm-gutterElement:hover .cm-fold-triangle': {
       opacity: '1'
@@ -256,9 +304,9 @@ function buildEditorTheme(isDark: boolean): Extension {
       fontSize: '11px',
       lineHeight: '1.4',
       letterSpacing: '0.08em',
-      color: isDark ? '#a1a1aa' : '#6b7280',
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)',
-      border: isDark ? '1px solid rgba(255, 255, 255, 0.1)' : '1px solid rgba(15, 23, 42, 0.08)',
+      color: isDark ? '#a3a3a3' : '#737373',
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(38, 38, 38, 0.06)',
+      border: isDark ? '1px solid rgba(255, 255, 255, 0.1)' : '1px solid rgba(38, 38, 38, 0.08)',
       cursor: 'pointer'
     },
     '.cm-activeLine, .cm-activeLineGutter': {
@@ -478,6 +526,7 @@ const WorkbenchSourceEditor = forwardRef<
           EditorState.tabSize.of(2),
           EditorView.lineWrapping,
           citationHighlightPlugin,
+          fenceCodeHighlightPlugin,
           themeCompartment.of(buildThemeExtensions(isDark)),
           readOnlyCompartment.of([
             EditorState.readOnly.of(activeFileReadOnly),

@@ -1,18 +1,20 @@
 /**
- * 标题折叠投影的 PM decoration 通道 —— F-1 架构级修复的核心。
+ * 标题折叠投影的 PM decoration 通道。
  *
- * 背景（wc_accept 实证 wc-156/159）：fold 旧实现直接向编辑器 DOM setAttribute
- * 投影隐藏/折叠态。PM 世界里该假设不成立——同一事务引发的 BN/React nodeview
- * 重绘会在同一帧内换掉全部 .bn-block-outer 载体，新节点无属性（rel=4ms
- * attr-write 与 carrier-removed 同时序流实证）；普通 typing 同样替换载体。
+ * 背景：直接向编辑器 DOM setAttribute 投影隐藏/折叠态在 PM 世界不成立——
+ * 同一事务引发的 BN/React nodeview 重绘会在同一帧内换掉全部 .bn-block-outer 载体，
+ * 新节点无属性；普通 typing 同样替换载体。
  * 本项目既有规约（codeHighlight/footnoteStatus 冻结修复实证）：
  * 「编辑器内 DOM 的视图态投影必须走 PM 自身渲染（decoration），禁止
- * update/onChange 链路 setAttribute」——本插件即 fold 投影的合规迁移。
+ * update/onChange 链路 setAttribute」——本插件即 fold 投影的合规实现。
  *
  * 机制要点：
  * - 状态权威仍在 React 侧（fold 记忆持久化/TOC 联动/签名恢复语义不变）；
  *   本插件只是投影通道：state 持有最近一次投影的 hiddenIds/collapsedIds（块 nativeId
- *   集），apply 时在 meta 更新或 docChanged 后全量重建 DecorationSet。
+ *   集），apply 时在 meta 更新后全量重建 DecorationSet；docChanged 按结构判定分流
+ *   （2026-12-03 大文档性能实证修订）：触及块结构的事务全量重建（复制粘贴同 id
+ *   块的扫描式投影语义由此保住），纯键入只做 DecorationSet.map 平移——块 id 是
+ *   attr 而非内容，文本编辑不改变命中关系，位置随文档平移天然正确。
  * - Decoration.node 作用于 blockContainer 本体（pos 即容器起点，对照
  *   numberedIndexing 的 pos+1 contentNode 落点差异）——blockContainer 是自定义
  *   NodeView 但其 spec.update 返回 true 后 PM 走 updateInner → updateOuterDeco →
@@ -24,13 +26,14 @@
  *   且 tiptap update（docChanged 门槛）不触发——onChange 不回声，无自激环。
  * - 全量重建而非增量 diff：与 footnoteStatus/numberedIndexing 同一简化裁定，
  *   语义无条件正确，折叠规模（顶层块数）下成本可忽略。
- * - 重复 nativeId（复制粘贴残留）下扫描式投影作用于全部同 id 容器——比旧
- *   querySelector 首命中语义更保守（宁多勿错），属可接受残留（spike Q2 已知危害）。
+ * - 重复 nativeId（复制粘贴残留）下扫描式投影作用于全部同 id 容器——比
+ *   querySelector 首命中语义更保守（宁多勿错），属可接受残留。
  */
 
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { transactionTouchesBlockStructure } from '../core/pmStructural'
 import {
   FOLD_HIDDEN_ATTR,
   FOLD_HIDDEN_CLASS,
@@ -136,6 +139,13 @@ export const markdownHeadingFoldExtension = Extension.create({
             const hiddenIds = metaApplied ? new Set(meta.hiddenIds) : prev.hiddenIds
             const collapsedIds = metaApplied ? new Set(meta.collapsedIds) : prev.collapsedIds
             if (!metaApplied && !tr.docChanged) return prev
+            if (!metaApplied && tr.docChanged && !transactionTouchesBlockStructure(tr)) {
+              return {
+                hiddenIds,
+                collapsedIds,
+                decorations: prev.decorations.map(tr.mapping, tr.doc)
+              }
+            }
             return {
               hiddenIds,
               collapsedIds,

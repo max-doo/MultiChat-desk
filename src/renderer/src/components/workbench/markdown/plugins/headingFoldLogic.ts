@@ -1,7 +1,7 @@
 /**
- * 标题折叠纯逻辑层（内核无关，headless 可测）—— w2_ser 第三阶段。
+ * 标题折叠纯逻辑层（内核无关，headless 可测）。
  *
- * 逐语义移植自 Lexical 版 `workbenchHeadingFold.ts`：
+ * 语义：
  * - 折叠纯视图态，绝不改动文档内容——隐藏靠 DOM 属性投影（FOLD_HIDDEN_ATTR），
  *   GitGutter/MinimalToc 已按此口径对接；
  * - CommonMark/Obsidian 层级规则：标题管辖其下级标题之前的全部顶层块；
@@ -9,10 +9,7 @@
  *   跨文件 LRU 上限 100；
  * - 块 key 为门面 binding key（重复 id 的 `#n` 后缀规则与 assemble 链同命名空间）。
  *
- * 与 Lexical 版的差异（内核裁定，非行为偏差）：
- * - NodeKey 泛化 string（门面 binding key）；
- * - Lexical 命令族（WORKBENCH_*_COMMAND）移除——交互侧直接调用适配器方法；
- * - `setEditorHeadingFoldSnapshot` WeakMap 快照移除——快照由适配器实例自持经 subscribe 外发。
+ * 实现要点：快照由适配器实例自持经 subscribe 外发；交互侧直接调用适配器方法。
  */
 
 export const WORKBENCH_HEADING_FOLD_CHANGED_EVENT = 'workbench:heading-fold-changed'
@@ -180,7 +177,7 @@ export function matchHeadingFoldSignatures(
 /**
  * 顶层块的 (key,level) 结构签名。门面 onDocumentChange 无 dirty 信息，
  * 编辑未触及标题/未增删顶层块时签名不变——交互侧据此跳过全量重建
- * （对齐原版「编辑未触及标题时跳过全量重建」的性能语义；标题内文本编辑
+ * （「编辑未触及标题时跳过全量重建」的性能语义；标题内文本编辑
  * 不改变层级结构，仅影响记忆签名与按钮位置，两者均不依赖全量重建）。
  */
 export function foldStructureSignature(blocks: ReadonlyArray<FoldBlockDescriptor>): string {
@@ -204,7 +201,7 @@ export function isHeadingElementCollapsed(element: HTMLElement | null): boolean 
 // —————————————————————————————— 光标/折叠决策纯逻辑 ——————————————————————————————
 
 /**
- * 快捷键折叠目标解析（对齐原版 resolveCaretHeadingKey 逐条语义）：
+ * 快捷键折叠目标解析：
  * - mode 'fold'：光标块自身可折叠且未折叠 → 选它；否则向上找最近的未折叠祖先标题；
  * - mode 'unfold'：光标块自身已折叠 → 选它；否则向上找最近的已折叠祖先标题。
  */
@@ -234,7 +231,7 @@ export function resolveCaretFoldTarget(
 
 /**
  * 折叠标题时是否要把光标移出：光标所在块的祖先链含目标标题 → true。
- * （原版 moveCaretOutOfCollapsedSection 的判定部分。）
+ * （光标移出折叠区判定部分。）
  */
 export function caretNeedsMoveOut(
   blockKey: string,

@@ -1,7 +1,7 @@
 /**
  * 装配集成冒烟实证 —— 生产装配形态的端到端组合验证：
  * 1. kernelRegistry 注册表语义（绑定/换绑/通知/快照稳定性/防旧实例误清）；
- * 2. createAnnotationExtension 与 w7 插件扩展同数组共存（生产 _tiptapOptions 形态）；
+ * 2. createAnnotationExtension 与 UX 插件扩展同数组共存（生产 _tiptapOptions 形态）；
  * 3. bridge onIntent → emitAnnotationUiIntent → subscribeAnnotationUiIntents 全链
  *    （createAnnotationFromSelection 触发 create-intent 到达宿主监听器）。
  */
@@ -44,7 +44,7 @@ function boot(markdown: string): BlockNoteEditor {
   const editor = BlockNoteEditor.create({
     schema,
     initialContent: initial as never,
-    // 生产同序扩展数组（w7 插件 + 批注投影）
+    // 生产同序扩展数组（UX 插件 + 批注投影）
     _tiptapOptions: {
       extensions: [footnoteStatusExtension, markdownInputRulesExtension, createAnnotationExtension()]
     } as never

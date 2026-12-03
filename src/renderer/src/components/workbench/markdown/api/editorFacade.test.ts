@@ -478,7 +478,7 @@ describe('文档操作', () => {
   })
 
   it('insertBlocksAtCursor：table/hr/equationBlock/image/footnoteDef', () => {
-    const { facade } = boot([para('ab')])
+    const { editor, facade } = boot([para('ab')])
     const key = facade.topLevelBlocks()[0].key
     facade.setSelection({ anchor: { blockKey: key, textOffset: 2 }, focus: { blockKey: key, textOffset: 2 } })
     facade.insertBlocksAtCursor([
@@ -494,6 +494,10 @@ describe('文档操作', () => {
     expect(kinds).toContain('equationBlock')
     expect(kinds).toContain('image')
     expect(kinds).toContain('footnoteDef')
+
+    const hr = (editor.document as unknown as Array<{ type: string; props?: { marker?: string } }>)
+      .find((block) => block.type === 'hr')
+    expect(hr?.props?.marker).toBe('---')
   })
 
   it('deleteBlocks：删除指定块，其余不动', () => {

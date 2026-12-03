@@ -1,10 +1,10 @@
 /**
- * Markdown 即时输入转换纯逻辑层（无编辑器依赖）—— w2_ser 第二阶段。
+ * Markdown 即时输入转换纯逻辑层（无编辑器依赖）。
  *
- * 语义来源：逐行复刻 @lexical/markdown MarkdownShortcuts 的匹配机制
+ * 语义来源：复刻上游 @lexical/markdown MarkdownShortcuts 的匹配机制
  * （runElementTransformers / runMultilineElementTransformers / runTextMatchTransformers /
  * $runTextFormatTransformers）与 WORKBENCH_TRANSFORMERS 全部规则的 trigger/regExp/replace，
- * 输出为 IR 级替换指令，供 w6 桥接 createExtension inputRules / tiptap InputRule。
+ * 输出为 IR 级替换指令，由 plugins/inputRules.ts 桥接进 ProseMirror/tiptap。
  *
  * 关键机制（实证 + 源码双重确认）：
  * - 元素级规则只在「根级直接子块 + 光标位于块内首个文本节点」时评估
@@ -17,14 +17,14 @@
  *   同触发字符的规则按 transformer 数组顺序。
  * - 代码块内/行内代码内不触发（上下文枚举排除）；格式扫描有未闭合反引号守卫。
  *
- * 实证确认的「惰性」规则（注册但永不触发，为完整性保留记录）：
+ * 「惰性」规则（注册但永不触发，实测确认，为完整性保留记录）：
  * - BLOCK_EQUATION：multiline 输入规则在 regExpEnd 非 optional 时整体跳过——
  *   键入/ENTER 均不能创建块公式（单行 `$$x$$` 更不触发）。
  * - BARE_LINK：无 trigger 字段，text-match 输入规则永不派发——裸链即时转换
  *   只发生在粘贴链与导入，键入不转换。
  * - IMAGE/TABLE/FOOTNOTE_DEF（element）无 triggerOnEnter——ENTER 不触发，仅尾随空格。
  *
- * 实证确认的怪异行为（逐字复刻，勿「修复」）：
+ * 怪异行为（有意逐字复刻，勿「修复」）：
  * - 行内公式正则 ^(...) 双重锚定：只有整行内容恰为 `$...$` 才转换，行中 `$x$` 不转换。
  * - 脚注引用无行首锚定可段中触发；`[^1]:` 键入时引用在 `]` 键已转换，
  *   脚注定义输入规则实际不可达（只能经工具栏/导入产生）。
@@ -53,7 +53,7 @@ export interface InputRuleEnv {
   elementEligible?: boolean
   /**
    * 光标是否位于引用块（quote）内首个文本节点——callout 规则的专属门槛。
-   * 引用块在 Lexical shadow root 语义下整体不做元素级转换（elementEligible=false），
+   * 引用块在 上游 shadow root 语义下整体不做元素级转换（elementEligible=false），
    * 但 GFM alert 的 `[!TYPE]` 标记合法载体恰恰就是引用块首行，
    * 故 callout 规则独立于元素门槛单独求值。
    */
@@ -73,7 +73,7 @@ export interface InlineReplacement {
   insert: IrInline[]
 }
 
-/** 格式施加指令：剥开/合标签后对内容施加格式（Lexical 格式族词汇，w6 自行映射 IR mark/atom） */
+/** 格式施加指令：剥开/合标签后对内容施加格式（上游格式族词汇，接线层映射 IR mark/atom） */
 export interface FormatInstruction {
   openFrom: number
   openTo: number
@@ -188,7 +188,7 @@ export const INPUT_RULE_REGISTRY: readonly InputRuleSpec[] = [
   { id: 'comment', category: 'textMatch', trigger: '>', fireOnEnter: false }
 ] as const
 
-// —————————————————————————————— 正则族（与 Lexical transformer 逐字一致） ——————————————————————————————
+// —————————————————————————————— 正则族（与 上游 transformer 逐字一致） ——————————————————————————————
 
 const ORDERED_LIST_REGEX = /^(\s*)(\d{1,})\.\s/
 const UNORDERED_LIST_REGEX = /^(\s*)[-*+]\s/
@@ -241,7 +241,7 @@ function matchLengthOk(matchText: string, caretLen: number, enter: boolean): boo
   return matchText.endsWith(' ') ? matchText.length === caretLen : matchText.length === caretLen - 1
 }
 
-/** 表头分隔行判定（复刻 @lexical/markdown 线性扫描，避免回溯正则） */
+/** 表头分隔行判定（复刻上游 @lexical/markdown 线性扫描，避免回溯正则） */
 function isTableRowDividerInput(line: string): boolean {
   if (line[0] !== '|') return false
   const length = line.length
@@ -347,7 +347,7 @@ function matchChecklistInputRule(text: string, enter: boolean): InputRuleAction 
 
 /**
  * 移植 HR_TRANSFORMER 输入路径：markerStyle 恒为 null（输入规则新插入无标记来源，
- * 导出回退 `***`）；仅导入路径保留原文标记。行尾转换时若已是文档末块，
+ * 导出回退 `---`）；仅导入路径保留原文标记。行尾转换时若已是文档末块，
  * 段前插入而非替换当前行（对齐 playground，光标不被困死）。
  */
 function matchHrInputRule(text: string, enter: boolean, env: InputRuleEnv): InputRuleAction | null {
@@ -485,7 +485,7 @@ function matchElementInputRules(text: string, ctx: ElementEnv): InputRuleAction 
  * 移植 INLINE_EQUATION_TRANSFORMER replace。
  * 实证：正则 ^(...) 双重锚定 → 只有整行恰为 `$...$` 才转换（行中 `$x$` 不转换）；
  * `$5 价格` 不含配对结尾 `$` 不转换；`$$` 空内容不转换；
- * `$ x$` 因第二交替支允许前导空格而转换（latex trim 后为 x——Lexical 实证同形）。
+ * `$ x$` 因第二交替支允许前导空格而转换（latex trim 后为 x——上游实证同形）。
  */
 function matchInlineEquationInputRule(text: string): InputRuleAction | null {
   const match = text.match(INLINE_EQUATION_INPUT_RE)
@@ -818,7 +818,7 @@ function normalizeEnv(env?: InputRuleEnv | InputRuleContext): InputRuleEnv {
 }
 
 /**
- * 单次输入规则评估（复刻 Lexical $transform 派发序）：
+ * 单次输入规则评估（复刻上游 $transform 派发序）：
  * element > multiline > textMatch > textFormat，类别内按注册表顺序，首命中即返回。
  *
  * - 代码块/行内代码上下文：全部规则不触发。

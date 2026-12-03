@@ -1,7 +1,7 @@
 /**
- * 浮动格式工具栏纯逻辑层（内核无关/最小结构类型，headless 可测）—— w2_ser 第三阶段。
+ * 浮动格式工具栏纯逻辑层（内核无关/最小结构类型，headless 可测）。
  *
- * 对照原版 `WorkbenchFloatingToolbarPlugin.tsx` 的判定语义：
+ * 判定语义：
  * - 仅在存在非折叠的文本选区（非代码块内）时出现；
  * - 选区文本仅含换行时视为无文本（`selectionText.replace(/\n/g, '') === ''` 剔除）；
  * - 定位：选区上方 10px 缺口，贴顶翻到选区下方，左右 clamp 到 scroller 内。
@@ -16,12 +16,12 @@ export interface FloatingToolbarVisibilityInput {
   selectionEmpty: boolean
   /** 选区锚点所在块是否为代码块 */
   inCodeBlock: boolean
-  /** IME 组合输入中（原版 editor.isComposing 语义） */
+  /** IME 组合输入中 */
   composing: boolean
 }
 
 /**
- * 浮动工具栏是否应出现（原版 isText 语义逐条移植）：
+ * 浮动工具栏是否应出现（isText 语义）：
  * 非代码块内 + 非塌陷选区 + 选区有可见文本（仅换行不算）。
  */
 export function shouldShowFloatingToolbar(input: FloatingToolbarVisibilityInput): boolean {
@@ -56,7 +56,7 @@ const VERTICAL_GAP = 10
 const HORIZONTAL_OFFSET = 5
 
 /**
- * 浮动工具栏定位（原版 FloatingToolbar.updatePosition 逐条移植）：
+ * 浮动工具栏定位：
  * - 默认在选区上方 10px；选区贴近 scroller 顶部时翻到选区下方；
  * - 左右 clamp 在 scroller 内（留 5px 边距）；
  * - 返回相对 anchorElem 的 translate 坐标。

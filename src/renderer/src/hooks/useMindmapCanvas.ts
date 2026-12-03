@@ -676,7 +676,7 @@ export function useMindmapCanvas({
           autoFit: false, // 彻底禁用内部自动 fit，防止编辑/增删节点时视口跳动缩放
           duration: 0,
           initialExpandLevel: -1,
-          color: () => '#a1a1aa',
+          color: () => '#a3a3a3',
           paddingX: 0, // 彻底消除 foreignObject 的 8px 空隙，让连线完美贴合节点卡片和文字两端！
           spacingHorizontal: 24, // 水平连线缩减一半，使导图整体更紧凑
           spacingVertical: 6

@@ -603,7 +603,7 @@ export function buildPickerScript(opts: DomProbeOptions = {}): string {
 
     var tip = document.createElement('div');
     tip.id = 'mc-picker-tip';
-    tip.style.cssText = 'position:fixed;z-index:2147483648;pointer-events:none;background:#1e293b;color:#fff;font:12px/1.4 monospace;padding:2px 6px;border-radius:3px;display:none;max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    tip.style.cssText = 'position:fixed;z-index:2147483648;pointer-events:none;background:#262626;color:#fff;font:12px/1.4 monospace;padding:2px 6px;border-radius:3px;display:none;max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
 
     document.body.appendChild(overlay);
     document.body.appendChild(highlight);

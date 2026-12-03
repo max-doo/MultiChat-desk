@@ -17,7 +17,7 @@ export function PreviewHeader({
 }: PreviewHeaderProps): JSX.Element {
   const barClass =
     theme === 'dark'
-      ? `${compact ? 'h-10' : 'h-12'} px-3 bg-[#252526]/95 backdrop-blur-md border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0 select-none text-body text-[#E4E4E7]`
+      ? `${compact ? 'h-10' : 'h-12'} px-3 bg-[#262626]/95 backdrop-blur-md border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0 select-none text-body text-[#e5e5e5]`
       : `${compact ? 'h-10' : 'h-12'} px-3 bg-white/80 dark:bg-gray-800/80 border-b border-black/5 dark:border-white/5 flex items-center justify-between gap-2 shrink-0 select-none text-body`
 
   return (
@@ -26,7 +26,7 @@ export function PreviewHeader({
       {right && (
         <div
           className={`flex items-center shrink-0 ${
-            theme === 'dark' ? 'gap-1.5 text-[#A1A1AA] text-body' : 'gap-1.5 text-text-secondary'
+            theme === 'dark' ? 'gap-1.5 text-[#a3a3a3] text-body' : 'gap-1.5 text-text-secondary'
           }`}
         >
           {right}
@@ -135,7 +135,7 @@ export function PreviewFallbackState({
       {icon}
       <h3
         className={`text-body-lg font-semibold mb-1 ${
-          theme === 'dark' ? 'text-[#E4E4E7]' : 'text-text-primary'
+          theme === 'dark' ? 'text-[#e5e5e5]' : 'text-text-primary'
         }`}
       >
         {title}
@@ -143,7 +143,7 @@ export function PreviewFallbackState({
       {description && (
         <p
           className={`text-body max-w-sm mb-6 leading-relaxed ${
-            theme === 'dark' ? 'text-[#A1A1AA]' : 'text-text-secondary'
+            theme === 'dark' ? 'text-[#a3a3a3]' : 'text-text-secondary'
           }`}
         >
           {description}

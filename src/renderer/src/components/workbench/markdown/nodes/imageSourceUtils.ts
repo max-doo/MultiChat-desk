@@ -1,7 +1,6 @@
 /**
- * 图片源解析纯逻辑 —— 移植自 Lexical 版 workbenchImageUtils.ts 的源解析部分。
- * 灯箱视口操控（缩放/旋转/拖拽）、右键「移动到」目录收集与同级图片遍历属 w6
- * 交互层，不在本轮迁移；此处只保留渲染所需的三个纯函数。
+ * 图片源解析纯逻辑（渲染所需的三个纯函数）。
+ * 灯箱视口操控、右键「移动到」目录收集与同级图片遍历属交互层（imageInteractions）。
  */
 
 export type ImageSourceKind = 'remote' | 'data' | 'local'
@@ -29,6 +28,29 @@ export function resolveDocRelativePath(activeFilePath: string | null, relPath: s
     else out.push(seg)
   }
   return out.join('/')
+}
+
+/**
+ * 把文件树节点的工作区根相对路径换算为相对当前文档目录的引用路径
+ * （resolveDocRelativePath 的逆运算；文件树拖拽图片原地引用用）。
+ * 工作区路径本身可能是 `../` 越界形态（不会发生，工作区内的文件），
+ * 文档在工作区根（无目录段）时直接返回工作区路径。
+ */
+export function workspacePathToDocRelative(activeFilePath: string | null, workspacePath: string): string {
+  if (!workspacePath) return workspacePath
+  const docDir =
+    activeFilePath && activeFilePath.includes('/')
+      ? activeFilePath.slice(0, activeFilePath.lastIndexOf('/'))
+      : ''
+  const docSegs = docDir ? docDir.split('/') : []
+  const wsSegs = workspacePath.split('/')
+  let common = 0
+  while (common < docSegs.length && common < wsSegs.length && docSegs[common] === wsSegs[common]) {
+    common++
+  }
+  const ups = docSegs.length - common
+  const rest = wsSegs.slice(common)
+  return [...Array<string>(ups).fill('..'), ...rest].join('/')
 }
 
 export interface ResolvedImageSource {

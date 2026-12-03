@@ -1,16 +1,14 @@
 /**
  * customImage 自定义块 —— 契约表：content 'none' + props src/alt/title/attrs/angleSrc。
  *
- * 渲染语义移植自 Lexical 版 WorkbenchImageNode：
+ * 渲染语义：
  * - 图片经 IPC 异步解析（本地路径 → workbench-file:// / dataUrl），
  *   加载中显示占位、失败显示红色虚线错误态；
  * - alt/title 属性还原到 img 标签；
  * - 路径标签（内嵌图片显示「内嵌图片」）。
  *
- * 本轮不迁移的交互（属 w6 波次，接口留档）：
- * - 灯箱（双击/空格/悬浮按钮）、右键菜单（查看大图/外部打开/资源管理器定位/复制地址/删除）；
- * - 接线建议：根元素的 data-mc-image-src / data-mc-image-alt / data-mc-image-title
- *   属性即为事件委托锚点，w6 可在编辑器容器上监听 dblclick/contextmenu 并按属性还原上下文。
+ * 灯箱/右键菜单等交互在 plugins/imageInteractions.tsx；本节点经根元素的
+ * data-mc-image-src / data-mc-image-alt / data-mc-image-title 属性提供事件委托锚点。
  *
  * 键盘语义：无内容原子块，默认内核行为（选中后 Backspace 删块），显式空对象声明。
  */
@@ -93,7 +91,7 @@ export function CustomImageRender(props: ReactCustomBlockRenderProps<typeof cust
         </div>
       )}
 
-      {/* 路径标签（非交互）：w6 波次在此区域内重建悬停工具条（灯箱/外部打开按钮） */}
+      {/* 路径标签（非交互）；悬停工具条（灯箱/外部打开按钮）由交互层重建 */}
       <div className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-1 text-caption text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 dark:bg-gray-900/80">
         <span className="max-w-[200px] truncate px-1 font-mono" title={src}>
           {sourceKind === 'data' ? '内嵌图片' : src}

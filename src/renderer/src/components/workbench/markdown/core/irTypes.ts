@@ -1,8 +1,8 @@
 /**
- * Markdown 中间表示（IR）类型契约 —— w2_ser 定稿冻结。
+ * Markdown 中间表示（IR）类型契约。
  *
- * 设计约束（架构文档第二节 + 主控裁决细化）：
- * - IR 不知道 ProseMirror / BlockNote / Lexical 的存在，纯数据 + 纯函数。
+ * 设计约束：
+ * - IR 不知道 ProseMirror / BlockNote 的存在，纯数据 + 纯函数。
  * - 每个 IrBlock 的 rawText 是 body 原文的逐字节切片（不含行尾换行）；
  *   gapBefore 是「前一块 rawText 结束」到「本块 rawText 开始」之间的全部原样字节
  *   （含前块行尾 EOL、块间空行及其 EOL）。首块 gapBefore 含文档头部前导空白。
@@ -35,7 +35,7 @@ export interface IrLinkInline {
   kind: 'link'
   /** 链接文本的行内内容（递归解析，LinkNode 内部 text 按普通行内处理） */
   text: IrInline[]
-  /** 归一化后的 url（本地文件链接经 normalizeWorkbenchLocalFileLink 加 ./ 前缀，与 Lexical 节点态一致） */
+  /** 归一化后的 url（本地文件链接经 normalizeWorkbenchLocalFileLink 加 ./ 前缀，与节点态一致） */
   url: string
   title?: string
   /** 裸链（AutoLink）：导入即识别为 bare 的 https?/www 链接 */
@@ -50,7 +50,7 @@ export interface IrInlineCodeInline {
 
 export interface IrInlineEquationInline {
   kind: 'inlineEquation'
-  /** LaTeX 原文（导入时 trim，与 Lexical InlineEquation 行为一致） */
+  /** LaTeX 原文（导入时 trim） */
   latex: string
 }
 
@@ -66,7 +66,7 @@ export interface IrFootnoteRefInline {
 
 export interface IrWikiLinkInline {
   kind: 'wikiLink'
-  /** 完整目标原文（含 #anchor，与 Lexical 节点存储一致，逐字回写依据） */
+  /** 完整目标原文（含 #anchor，逐字回写依据） */
   target: string
   /** 显式显示名；undefined 表示无 `|display` 别名 */
   display?: string
@@ -88,7 +88,7 @@ export interface IrCommentInline {
 
 /**
  * 行内图片形态（仅数据完备性保留：图片语法独占行时是 image 块；
- * 行内混排的 `![alt](src)` 在 Lexical 中无独立语义，按文本导出转义处理）
+ * 行内混排的 `![alt](src)` 在上游模型中无独立语义，按文本导出转义处理）
  */
 export interface IrImgInline {
   kind: 'img'
@@ -136,7 +136,7 @@ export interface IrHeadingBlock extends IrBlockBase {
 export interface IrQuoteBlock extends IrBlockBase {
   kind: 'quote'
   /**
-   * 扁平行内容（Lexical 实证模型：引用无结构嵌套，`> >` 前缀按字面文本保留）；
+   * 扁平行内容（上游实证模型：引用无结构嵌套，`> >` 前缀按字面文本保留）；
    * 行间用 hardBreak inline 分隔；导出归一为逐行 `> ` 前缀
    */
   content: IrInline[]
@@ -196,7 +196,7 @@ export interface IrImageBlock extends IrBlockBase {
   alt: string
   src: string
   title?: string
-  /** 源文本是否使用 `<...>` 尖括号路径形态（信息性；导出规则按 Lexical：有 title 且含空格才恢复尖括号） */
+  /** 源文本是否使用 `<...>` 尖括号路径形态（信息性；导出规则：有 title 且含空格才恢复尖括号） */
   angleSrc?: boolean
   /** Pandoc 属性串原文（含花括号，如 `{#fig-1 width=50%}`），原样回写 */
   attrs?: string
@@ -215,13 +215,13 @@ export interface IrFootnoteDefBlock extends IrBlockBase {
 
 export interface IrHrBlock extends IrBlockBase {
   kind: 'hr'
-  /** 原文标记；输入规则新插入的块为 undefined，导出回退 `***` */
+  /** 原文标记；输入规则新插入的块为 undefined，导出回退 `---` */
   hrMarker?: '---' | '***' | '___'
 }
 
 export interface IrHtmlTableBlock extends IrBlockBase {
   kind: 'htmlTable'
-  /** 多行 HTML 原文（EOL 归一为 LF，与 Lexical hex 标记管道语义一致），verbatim 回写 */
+  /** 多行 HTML 原文（EOL 归一为 LF），verbatim 回写 */
   html: string
 }
 

@@ -3,10 +3,10 @@ name: MultiChat Desk
 description: Electron 多模型 LLM 工作台的视觉设计系统——Operate 模式桌面工具，密度高、信息层级清晰、玻璃拟态与实色卡片并存
 colors:
   primary: "#3b82f6"
-  app-bg: "#fcfdff"
+  app-bg: "#fcfcfc"
   sidebar: "rgba(255, 255, 255, 0.8)"
-  text-primary: "#1f2937"
-  text-secondary: "#6b7280"
+  text-primary: "#262626"
+  text-secondary: "#737373"
   diffuse-yellow: "#FFF5D6"
   diffuse-pink: "#FFC8DA"
   diffuse-blue-light: "#D2E8FF"
@@ -56,7 +56,7 @@ zIndex:
 components:
   modal-solid:
     backgroundColor: "{colors.app-bg}"
-    border: "1px solid #e5e7eb"
+    border: "1px solid #e5e5e5"
     rounded: "{rounded.xl}"
     shadow: "shadow-2xl"
     note: "实色卡片弹窗（ConfirmModal / RenameModal / HtmlEditLeaveDialog）"
@@ -81,7 +81,7 @@ components:
     height: "36px"
     padding: "0 16px"
     typography: "body"
-    border: "1px solid #e5e7eb"
+    border: "1px solid #e5e5e5"
   button-danger:
     backgroundColor: "#dc2626"
     textColor: "#ffffff"
@@ -102,13 +102,15 @@ MultiChat Desk 是一个 Electron 多模型聊天工作台，UI 属于 **Operate
 | Token | 值 | 用途 |
 |---|---|---|
 | `primary` | `#3b82f6` | 主操作、选中态、强调色（Tailwind `primary`） |
-| `app-bg` | `#fcfdff` | 应用主背景（微蓝白） |
+| `app-bg` | `#fcfcfc` | 应用主背景（中性白） |
 | `sidebar` | `rgba(255,255,255,0.8)` | 侧边栏玻璃底 |
-| `text-primary` | `#1f2937` | 主文字 |
-| `text-secondary` | `#6b7280` | 次要文字 |
+| `text-primary` | `#262626` | 主文字 |
+| `text-secondary` | `#737373` | 次要文字 |
 | `diffuse-*` | `#FFF5D6` / `#FFC8DA` / `#D2E8FF` / `#3b82f6` | Gemini 渐变背景 4 色 |
 
-**约束**：深色模式通过 `dark:` 前缀散写（47 个文件），目前没有统一 dark 色板——新增 `dark:` 时参照邻近组件的 `dark:bg-gray-800`/`dark:border-white/10` 惯例，不引入新色值。
+**约束**：灰色体系统一使用中性灰。`gray` / `slate` / `zinc` 已在 `tailwind.config.js` 中映射到 Tailwind `neutral` 调色板；新增 UI 灰阶优先直接使用 `neutral-*` 或 `text-primary` / `text-secondary`，不要引入带蓝调的灰。
+
+深色模式通过 `dark:` 前缀散写（47 个文件），目前没有统一 dark 色板——新增 `dark:` 时参照邻近组件的 `dark:bg-neutral-800` / `dark:border-white/10` 惯例，不引入新色值。
 
 ## Typography
 

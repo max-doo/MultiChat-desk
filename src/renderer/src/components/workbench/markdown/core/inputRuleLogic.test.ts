@@ -1,5 +1,5 @@
 /**
- * 输入规则纯逻辑测试 —— 基准为 headless Lexical + 真实 registerMarkdownShortcuts
+ * 输入规则纯逻辑测试 —— 基准为 上游编辑器 + 真实 registerMarkdownShortcuts 的历史基准
  * 逐字符键入的 harness 实证（scratch/markdown-inventory/inputrule-probe 探针记录）：
  * - 元素级精确位置语义（`# ` 即时转换 / `#无空格` 保持文本 / 行内 `##` 不触发）
  * - 惰性规则实证（块公式键入不可达、裸链键入不转换、图片键入被链接抢先）
@@ -172,7 +172,7 @@ describe('列表（bullet/ordered/checklist）', () => {
     }
   })
   it('`- [ ] ` 平文本层面 checklist 规则命中，但派发模拟 bullet 先行（实证 emergent：交互键入产出普通 bullet）', () => {
-    // 平文本单评估：checklist 正则命中（Lexical 元素循环顺序 checklist 在 bullet 之前）
+    // 平文本单评估：checklist 正则命中（上游元素循环顺序 checklist 在 bullet 之前）
     const flat = type('checklist', '- [ ] ', ' ')
     expect(flat?.type === 'convertBlock' && flat.spec.type === 'listItem' && flat.spec.listType).toBe('check')
     // 但真实键入序列：`- ` 键时 bullet 已转换，`- [ ] ` 根本走不到——由「bullet 先转换」测试覆盖该 emergent 事实
@@ -196,7 +196,7 @@ describe('水平分割线（hr）', () => {
   it('`---`+ENTER 触发（triggerOnEnter，实证）', () => {
     expect(enter('hr', '---')?.type).toBe('convertBlock')
   })
-  it('`***`/`___` 同样触发（新插入无 marker 来源，导出回退 ***）', () => {
+  it('`***`/`___` 同样触发（新插入无 marker 来源，导出回退 ---）', () => {
     for (const text of ['*** ', '___ ']) {
       const action = type('hr', text, ' ')
       expect(action?.type === 'convertBlock' && action.spec.type === 'hr').toBe(true)
@@ -269,7 +269,7 @@ describe('行内公式（inlineEquation）', () => {
   it('`$$` 空内容不转换', () => {
     expect(type('inlineEquation', '$$', '$')).toBeNull()
   })
-  it('`$ x$` 前导空格转换且 trim 为 x（Lexical 非对称实证）', () => {
+  it('`$ x$` 前导空格转换且 trim 为 x（上游非对称实证）', () => {
     const action = type('inlineEquation', '$ x$', '$')
     expect(action?.type === 'replaceInline' && action.replacement.insert[0]).toEqual({ kind: 'inlineEquation', latex: 'x' })
   })

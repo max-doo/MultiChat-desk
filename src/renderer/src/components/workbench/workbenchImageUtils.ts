@@ -40,7 +40,7 @@ export function getImageBackgroundClass(
 ): string {
   if (theme === 'checkerboard') {
     if (variant === 'lightbox') {
-      return 'bg-[linear-gradient(45deg,#262b36_25%,transparent_25%),linear-gradient(-45deg,#262b36_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#262b36_75%),linear-gradient(-45deg,transparent_75%,#262b36_75%)] bg-[size:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0px] bg-[#1b1f27]'
+      return 'bg-[linear-gradient(45deg,#262626_25%,transparent_25%),linear-gradient(-45deg,#262626_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#262626_75%),linear-gradient(-45deg,transparent_75%,#262626_75%)] bg-[size:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0px] bg-[#1e1e1e]'
     }
     return 'bg-[linear-gradient(45deg,#ccc_25%,transparent_25%),linear-gradient(-45deg,#ccc_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#ccc_75%),linear-gradient(-45deg,transparent_75%,#ccc_75%)] bg-[size:20px_20px] bg-[position:0_0,0_10px,10px_-10px,-10px_0px] dark:bg-[linear-gradient(45deg,#242424_25%,transparent_25%),linear-gradient(-45deg,#242424_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#242424_75%),linear-gradient(-45deg,transparent_75%,#242424_75%)]'
   }

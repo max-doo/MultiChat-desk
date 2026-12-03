@@ -2,9 +2,9 @@
  * slash 菜单项集与装配形态钉死（headless）—— F-0/F-3 修复的装配侧验收。
  *
  * 覆盖：
- * - buildSlashMenuItems 的中文化覆盖表（逐字对齐原版 `+` 菜单标题/关键词/图标映射）；
- * - 表格项的原版语义覆盖（3×3 + 首行表头，BN 默认 2×3 无表头）；
- * - 公式项的存在与位置（原版 `+` 菜单唯一延迟插入项）；
+ * - buildSlashMenuItems 的中文化覆盖表（逐字`+` 菜单标题/关键词/图标映射）；
+ * - 表格项的语义覆盖（3×3 + 首行表头，BN 默认 2×3 无表头）；
+ * - 公式项的存在与位置（唯一延迟插入项）；
  * - filterSuggestionItems 的关键词过滤语义（中英文 aliases）；
  * - 装配形态断言：0.57 无 `BlockNoteView` 导出、ComponentsContext 默认 undefined
  *   （默认 UI 必经皮肤注入，项目走自定义组件路径的依据）。
@@ -50,8 +50,8 @@ function setCaret(editor: BlockNoteEditor, pos: number): void {
   })
 }
 
-describe('slash 菜单项集（原版 `+` 菜单对齐）', () => {
-  it('中文标题逐字对齐原版（正文段落/标题N/表格/列表/引用/代码块/分割线/公式块）', () => {
+describe('slash 菜单项集', () => {
+  it('中文标题（正文段落/标题N/表格/列表/引用/代码块/分割线/公式块）', () => {
     const editor = boot()
     const items = buildSlashMenuItems(editor, () => {})
     const titles = items.map((item) => item.title)
@@ -72,7 +72,7 @@ describe('slash 菜单项集（原版 `+` 菜单对齐）', () => {
     ])
   })
 
-  it('关键词 aliases 移植原版中英文表', () => {
+  it('关键词 aliases 中英文表', () => {
     const editor = boot()
     const items = buildSlashMenuItems(editor, () => {})
     const paragraph = items.find((item) => item.key === 'paragraph')
@@ -104,7 +104,7 @@ describe('slash 菜单项集（原版 `+` 菜单对齐）', () => {
     expect(picked).toBe(true)
   })
 
-  it('表格项覆盖为原版 3×3+表头语义（插入 insertOrUpdateBlockForSlashMenu）', () => {
+  it('表格项覆盖为 3×3+表头语义（插入 insertOrUpdateBlockForSlashMenu）', () => {
     const editor = boot()
     const items = buildSlashMenuItems(editor, () => {})
     const table = items.find((item) => item.key === 'table')
@@ -183,7 +183,7 @@ describe('飞书式块操作菜单（侧菜单逻辑）', () => {
     expect(blockConversionKey({ type: 'heading', props: { level: 1 } })).toBe('heading1')
     expect(blockConversionKey({ type: 'heading', props: { level: 2 } })).toBe('heading2')
     expect(blockConversionKey({ type: 'heading', props: { level: 3 } })).toBe('heading3')
-    // 标题 4-6 不在转换目录（原版 `+` 菜单同），无高亮项但仍属可转换来源
+    // 标题 4-6 不在转换目录（同既定 `+` 菜单），无高亮项但仍属可转换来源
     expect(blockConversionKey({ type: 'heading', props: { level: 4 } })).toBeNull()
     expect(blockConversionKey({ type: 'paragraph' })).toBe('paragraph')
     expect(blockConversionKey({ type: 'bulletListItem' })).toBe('bulletListItem')

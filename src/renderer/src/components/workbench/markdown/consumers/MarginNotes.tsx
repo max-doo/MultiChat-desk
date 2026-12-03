@@ -1,21 +1,19 @@
 /**
- * MarginNotes 旁注栏（TipTap 内核迁移版，逐语义对照原版 WorkbenchMarginNotes.tsx）。
+ * MarginNotes 旁注栏。
  *
- * 内核依赖替换映射（原版 Lexical → 本版）：
- * - composer context → props 传入 editor/facade/bridge（kernelRegistry 快照）；
- * - allMarks()+getElementByKey 锚点定位 → Decoration 渲染 span 的 [data-annotation-id]
+ * 内核依赖通道：
+ * - editor/facade/bridge 经 props 传入（kernelRegistry 快照）；
+ * - 锚点定位走 Decoration 渲染 span 的 [data-annotation-id]
  *   DOM 查询（stage 子树内，fold-hidden 过滤口径不变）；
- * - editor.registerUpdateListener → editor.onChange（BN 每笔事务触发；装饰投影落地
+ * - 更新监听走 editor.onChange（BN 每笔事务触发；装饰投影落地
  *   同样在事务内完成，rAF 重测语义不变）；
- * - WORKBENCH_REVEAL_NODE_COMMAND（折叠展开）→ foldAdapter.revealBlock(blockKey)；
- * - WORKBENCH_REANCHOR_COMMAND → bridge.reanchorFromSelection(id)；
- * - removeMarkById → 无对应物：Decoration 投影由 bridge 的 store 订阅自动回收，
- *   删除路径只需 removeLocal（IPC 成功后），与原版视觉结果等价；
- * - 评论保存 IPC 编排 → bridge.saveComment(id, comment, 'edit')（内部已含存正文 +
- *   document/source 分区与乐观回写；失败时卡片保持编辑态，语义对齐原版回滚路径）。
+ * - 折叠展开经 foldAdapter.revealBlock(blockKey)；重锚定经 bridge.reanchorFromSelection(id)；
+ * - Decoration 投影由 bridge 的 store 订阅自动回收，删除路径只需 removeLocal（IPC 成功后）；
+ * - 评论保存走 bridge.saveComment(id, comment, 'edit')（内部已含存正文 +
+ *   document/source 分区与乐观回写；失败时卡片保持编辑态）。
  *
  * 其余语义（布局测量/滚动跟随/高度测量/折叠联动/compact 双态/未解决清理/导出脚注）
- * 与原版逐行对齐，UI 结构与样式类名零变化。
+ * 均为既定规格，UI 结构与样式类名不随意改动。
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -46,7 +44,7 @@ const ANNOTATION_CLEANUP_THRESHOLD = 400
 
 /**
  * 从 Decoration span 列表构建 id → 首个未折叠正文 DOM 映射（纯函数，可 headless 实证）。
- * 对照原版「MarkNode 单遍扫描取首个非 fold-hidden 子节点 DOM」语义：
+ * 锚点 DOM 归并：单遍扫描取首个非 fold-hidden 子节点 DOM：
  * 单条标注可能跨多个 span（行内格式边界切分），折叠隐藏的 span 一律跳过。
  */
 export function collectAnnotationDomMap(
@@ -170,9 +168,9 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
     toggleMarginNotes()
   }, [toggleMarginNotes])
 
-  // —— 标注锚点 DOM 查询（Decoration 渲染 span，替代原版 MarkNode 子节点扫描） ——
+  // —— 标注锚点 DOM 查询（Decoration 渲染 span） ——
   // 单条标注在正文里可能跨多个 span（行内格式边界/折叠区切分），取第一个未折叠隐藏者，
-  // 语义对齐原版「取首个非 fold-hidden 子节点 DOM」。
+  // 取首个非 fold-hidden 子节点 DOM。
   const findAnnotationDom = useCallback(
     (id: string): HTMLElement | null => {
       const stage = stageRef.current
@@ -384,7 +382,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
       return
     }
 
-    // 单遍查询 Decoration span 建立 id -> 首个未折叠正文 DOM 映射（对照原版 MarkNode 单遍扫描，
+    // 单遍查询 Decoration span 建立 id -> 首个未折叠正文 DOM 映射（MarkNode 单遍扫描，
     // O(M×AST) → O(spans+M)；span 数量 ≤ 标注数×行内分片数，通常远小于 AST 规模）
     const stage = stageRef.current
     const spans = stage.querySelectorAll<HTMLElement>('[data-annotation-id]')
@@ -469,7 +467,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
         computeLayout()
       })
     }
-    // tiptap transaction 事件覆盖每笔事务（含 meta-only 批注投影事务——对照原版
+    // tiptap transaction 事件覆盖每笔事务（含 meta-only 批注投影事务——
     // registerUpdateListener 对 annotation-sync 更新同样响应；BN onChange 只在
     // docChanged 时触发，会漏掉纯投影落地后的重测）。
     // PM dispatchTransaction 同步应用装饰后再发事件，rAF 重测语义不变。
@@ -521,7 +519,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
 
   const handleSelectNote = (id: string): void => {
     setSelected(id)
-    // 折叠展开（对照原版 WORKBENCH_REVEAL_NODE_COMMAND）：先展开折叠祖先，
+    // 折叠展开（WORKBENCH_REVEAL_NODE_COMMAND）：先展开折叠祖先，
     // 隐藏 span 在下一帧变为可见后再滚动定位
     const blockKey = blockKeyOfAnnotation(id)
     if (blockKey && foldAdapter) {
@@ -562,7 +560,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
       window.alert('批注桥未就绪，标注未保存')
       return
     }
-    // 乐观回写与关闭编辑态（对照原版）；失败时恢复编辑态，bridge 已回填服务端/磁盘态
+    // 乐观回写与关闭编辑态；失败时恢复编辑态，bridge 已回填服务端/磁盘态
     upsertLocal({ ...annotation, comment: text.trim(), updatedAt: Date.now() })
     setEditingId(null)
     const result = await bridge.saveComment(id, text, 'edit')
@@ -586,7 +584,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
       }
       const ok = await bridge.deleteAnnotation(item.id)
       if (!ok) {
-        // bridge 已通过 hint 反馈失败原因（对照原版 alert 的用户可见性）
+        // bridge 已通过 hint 反馈失败原因（alert 的用户可见性）
         return
       }
       if (editingId === item.id) {
@@ -620,7 +618,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
           id
         )
         if (result.success) {
-          // 投影由 bridge 的 store 订阅自动回收（对照原版 removeMarkById 的视觉结果）
+          // 投影由 bridge 的 store 订阅自动回收（removeMarkById 的视觉结果）
           removeLocal(id)
         } else {
           failed.push(id)
@@ -849,7 +847,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
                   </button>
                   <button
                     type="button"
-                    // 对照原版派发 workbench:markdown-imported 触发全量重投影；
+                    // 派发 workbench:markdown-imported 触发全量重投影；
                     // 新内核等价物为 bridge.notifyDocumentReplaced（强制重建投影与解析状态）
                     onClick={() => bridge?.notifyDocumentReplaced()}
                     className="rounded px-1.5 py-0.5 text-caption text-text-secondary hover:bg-black/5 dark:hover:bg-white/10"

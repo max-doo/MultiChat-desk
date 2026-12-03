@@ -1,7 +1,7 @@
 /**
  * citation / comment 自定义 inline（atom）—— 契约表：content 'none' + props.raw（verbatim）。
  *
- * 渲染语义移植自 Lexical 版 WorkbenchInlineMarkupNodes：
+ * 渲染语义：
  * - citation：复用 `.PlaygroundEditorTheme__citation`（仅字体颜色区分，无胶囊/徽章），
  *   编辑器等价于一段带颜色的普通文本；raw 含方括号原文逐字节保存；
  * - comment：复用 `.PlaygroundEditorTheme__comment`（弱化灰 + 斜体），

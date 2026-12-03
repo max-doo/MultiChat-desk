@@ -179,7 +179,7 @@ export default function SaveReplyToWorkspaceMenu(): JSX.Element | null {
           />
           <div
             ref={menuRef}
-            className="fixed z-modal w-[300px] max-w-[calc(100vw-16px)] rounded-xl border border-gray-200/80 bg-white/95 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-[#1f2125]/95"
+            className="fixed z-modal w-[300px] max-w-[calc(100vw-16px)] rounded-xl border border-gray-200/80 bg-white/95 shadow-xl backdrop-blur-xl dark:border-white/10 dark:bg-[#202020]/95"
             style={{ left: position.left, top: position.top }}
             role="menu"
             aria-label="选择保存到的工作区"

@@ -67,7 +67,7 @@ export async function createMemoryTool(cwd: string, agentDir: string) {
   const { defineTool } = await importEsm<typeof import('@earendil-works/pi-coding-agent')>(
     '@earendil-works/pi-coding-agent'
   )
-  // typebox 是 pi 的传递依赖；运行时经 Node 解析，TS 侧无类型声明可用。
+  // typebox 辩护见 webSearchTool.ts。
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { Type } = await importEsm<{ Type: any }>('typebox')
 

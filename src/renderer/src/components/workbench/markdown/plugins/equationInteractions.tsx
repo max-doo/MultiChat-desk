@@ -1,19 +1,17 @@
 /**
- * 公式交互族 —— 移植自 Lexical 版 WorkbenchEquationNode 的编辑弹层交互与
- * WorkbenchEquationEditor（KaTeX 实时预览 + LaTeX 输入）。
+ * 公式交互族 —— 编辑弹层交互（KaTeX 实时预览 + LaTeX 输入）。
  *
- * 逐字移植的语义：
+ * 语义：
  * - 双击 equationBlock / inlineEquation 打开编辑弹层；Enter 保存 / Esc 取消 /
  *   点击外部关闭；textarea 内 `isComposing` 时 Enter 不提交（IME 保护）；
  * - 清空保存 / 「清除」按钮删除节点（onClear 语义）；
  * - 渲染失败回显源码 + 语法错误提示，不中断输入。
  *
- * 实现差异（新内核模型驱动）：inlineEquation 是原子 inline——更新经
+ * 实现要点：inlineEquation 是原子 inline——更新经
  * PM setNodeMarkup、删除经 tr.delete；equationBlock 是 plain 内容块——
  * 更新经 editor.updateBlock(content: string)、删除经 editor.removeBlocks。
  * 空公式删除键删节点由内核原子/块默认删除语义覆盖（BN 原子 inline 选中态
- * Backspace 删除节点；空 plain 块行首 Backspace 塌缩删除），与 Lexical 节点
- * 选中删除语义等价，不另设处理器。
+ * Backspace 删除节点；空 plain 块行首 Backspace 塌缩删除），不另设处理器。
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -210,7 +208,7 @@ export interface MarkdownEquationEditorProps {
 
 /**
  * 通用 LaTeX 公式编辑弹层：KaTeX 实时预览 + 源码输入。
- * slash 菜单插入公式 / 公式节点编辑共用（逐字移植原版组件）。
+ * slash 菜单插入公式 / 公式节点编辑共用。
  */
 export function MarkdownEquationEditor({
   anchorRect,
@@ -225,7 +223,6 @@ export function MarkdownEquationEditor({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const previewRef = useRef<HTMLDivElement | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
-  // 弹层 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
   const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   const trimmed = draft.trim()

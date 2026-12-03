@@ -1,10 +1,10 @@
 /**
  * AI 插入回复暂存链 —— 编辑器桥接（controller 工厂 + React 薄壳）。
  *
- * 移植自 Lexical 版 MarkdownSyncPlugin 行 705-950：
+ * 事件契约：
  * - window `workbench:insert-reply` → clearPending → irParse 包装 pendingInsert
  *   容器 → 锚点（或文末兜底）拆分插入 → 光标入容器 + 滚动进视口；
- * - document `mc:pending-insert-confirm`（w5 按钮事件契约）→ children 提升原位
+ * - document `mc:pending-insert-confirm`（pendingBar 按钮事件契约）→ children 提升原位
  *   （排除 pendingBar）、删容器、暂存 frontmatter 写入 envelope；
  * - document `mc:pending-insert-cancel` → 整容器删除、暂存 frontmatter 丢弃；
  * - window `workbench:frontmatter-changed` → envelope.frontmatter 更新 +
@@ -12,13 +12,13 @@
  *
  * 接缝架构（与 MarkdownEditor.tsx 的协作边界）：
  * - 装配层必须提供 MarkdownSyncBridge（registerMarkdownSyncBridge 注册——
- *   envelope.frontmatter 读写 + lastSyncedContent 对齐，见挂接清单）；
+ *   envelope.frontmatter 读写 + lastSyncedContent 对齐）；
  *   桥缺位时 insert-reply 的正文插入仍工作，frontmatter 两条通路降级为空转
  *   （诊断 console.warn，不误写）。
  * - 暂存态不进写盘 = snapshotDoc 出口经 filterPendingInsertBlocks 过滤
- *   （装配层一行挂接，assemble 级证据见 insertReply.test.ts 实证）。
+ *   （装配层一行挂接）。
  *
- * 直接依赖点登记（门面未覆盖的原语，供 w6/主控知悉）：
+ * 直接依赖点（门面未覆盖的原语）：
  * - insertContentAt（拆分插入容器）：门面 insertBlocksAtCursor 是私有管道且
  *   不带容器包装能力，此处复刻同一通道（blockToNode JSON + insertContentAt）；
  * - 容器 unwrap/删除：按 PM 结构直接事务（pendingInsert > blockGroup > 容器序列）；
@@ -123,7 +123,7 @@ export interface PendingContainerEntry {
 
 /**
  * 顶层 pendingInsert 容器的 PM 位置与 id 列表（文档序）。
- * barId 语义契约：w5 pendingBar 按钮派发的 detail.blockId 是 bar 自身的块 id
+ * barId 语义契约：pendingBar 按钮派发的 detail.blockId 是 bar 自身的块 id
  *（React render 只能拿到自身块），不是外层容器 id——confirm/cancel 的匹配必须
  * 同时接受两者，否则按钮事件静默 no-op（CDP 实机验收实证：空 detail 兜底路径
  * 工作而按钮路径失效）。bar 定位：容器第二个 child（blockGroup）内扫描 content
@@ -303,7 +303,7 @@ export function createInsertReplyController(
       const containerJson = buildPendingInsertJson(detail.replyMd ?? '')
       if (!containerJson) return
 
-      // frontmatter 暂存决策（先于插入——对齐原版 dispatch 前的 upsert 时序）
+      // frontmatter 暂存决策（先于插入——upsert 先行）
       const bridge = getActiveMarkdownSyncBridge()
       const decision = decidePendingFrontmatter(bridge?.getEnvelope()?.frontmatter ?? null, detail)
       pendingFrontmatter = decision.pending
@@ -339,7 +339,7 @@ export function createInsertReplyController(
         bn.insertBlocks([containerJson as never], lastContainer ? String(lastContainer.attrs.id) : undefined, 'after')
       }
 
-      // 光标移入容器末尾 + 滚动进视口（对齐原版 selectEnd + scrollIntoView 语义；
+      // 光标移入容器末尾 + 滚动进视口；
       // requestAnimationFrame 等 DOM commit——headless 环境 rAF 可用则走，否则同步执行）
       const containerId = String(containerJson.id ?? '')
       const placeCaretAndScroll = (): void => {
@@ -389,7 +389,7 @@ export function createInsertReplyController(
         containers.find((container) => !blockId || container.id === blockId || container.barId === blockId) ?? null
       if (!target) return
 
-      // frontmatter 写入 envelope（对齐原版：采纳时才落——暂存 undefined 则不动）
+      // frontmatter 写入 envelope（采纳时才落——暂存 undefined 则不动）
       if (pendingFrontmatter !== undefined) {
         const bridge = getActiveMarkdownSyncBridge()
         const envelope = bridge?.getEnvelope() ?? null
@@ -472,7 +472,7 @@ export function MarkdownInsertReplyBridge(): null {
       const detail = (e as CustomEvent<InsertReplyEventDetail>).detail
       if (!detail?.replyMd) return
       // pane 路由键过滤：多文件面板并存时事件只应由发起 pane 的编辑器应答
-      // （原版 Lexical 的继承缺口——全局事件无路由键时每实例重复插入）
+      // （修复了历史实现的继承缺口——全局事件无路由键时每实例重复插入）
       if (detail.paneId && detail.paneId !== paneStoreApi.getState().paneId) return
       controllerRef.current.insertReply(detail)
     }

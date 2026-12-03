@@ -1,7 +1,5 @@
 /**
- * 粘贴链纯逻辑测试 —— 语义基准为 Lexical 粘贴链源码（equationPaste.ts /
- * WorkbenchEquationPastePlugin / WorkbenchFootnotePlugin / WorkbenchLinkPastePlugin /
- * WorkbenchImagePlugin）逐字移植语义 + headless harness 实证。
+ * 粘贴链纯逻辑测试 —— 语义基准为既定粘贴链行为 + headless harness 实证。
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -15,7 +13,7 @@ import {
   splitEquationPaste
 } from './pasteLogic'
 
-describe('sanitizeLatexEquation（逐字移植）', () => {
+describe('sanitizeLatexEquation', () => {
   it('行尾奇数反斜杠剥一个，偶数保留', () => {
     const bs = '\\'
     expect(sanitizeLatexEquation('a' + bs)).toBe('a')
@@ -33,7 +31,7 @@ describe('sanitizeLatexEquation（逐字移植）', () => {
   })
 })
 
-describe('splitEquationPaste（逐字移植）', () => {
+describe('splitEquationPaste', () => {
   it('不含 $$ 返回 null', () => {
     expect(splitEquationPaste('plain $x$ text')).toBeNull()
   })
@@ -251,7 +249,7 @@ describe('analyzeBareLinkPaste', () => {
   })
 })
 
-describe('isBareLinkOnly（逐字移植）', () => {
+describe('isBareLinkOnly', () => {
   it('整板裸链（可多行多空格）', () => {
     expect(isBareLinkOnly('https://a.com')).toBe(true)
     expect(isBareLinkOnly('https://a.com\nhttps://b.com')).toBe(true)

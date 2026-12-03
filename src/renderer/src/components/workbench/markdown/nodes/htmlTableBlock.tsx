@@ -1,8 +1,7 @@
 /**
  * htmlTable 自定义块 —— 契约表：content 'none' + props.html（verbatim），只读装饰渲染。
  *
- * 渲染语义（契约指定）：dangerouslySetInnerHTML 直出，不复刻 Lexical 版的
- * 白名单逐元素重建与单元格 contentEditable 编辑（契约明确为只读）。
+ * 渲染语义：dangerouslySetInnerHTML 直出，不做白名单逐元素重建与单元格编辑（只读）。
  * props.html 永不因渲染而改写 —— 清洗仅作用于展示层，序列化 verbatim 不受影响：
  * 只剥除 script/iframe/object/embed 与 on* 事件属性（防注入事故），
  * 保留 rowspan/colspan/align/style 等表格语义结构。

@@ -214,7 +214,7 @@ function MindmapSourcePicker({
 
   return (
     <div className="pb-1">
-      <div className="sticky top-0 z-10 bg-white/95 px-2 pb-1.5 pt-1 backdrop-blur-sm dark:bg-[#202124]/95">
+      <div className="sticky top-0 z-10 bg-white/95 px-2 pb-1.5 pt-1 backdrop-blur-sm dark:bg-[#202020]/95">
         <SearchInput
           value={query}
           onChange={setQuery}

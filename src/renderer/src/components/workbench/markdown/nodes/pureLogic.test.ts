@@ -18,6 +18,40 @@ import {
   resolveWikiLinkTarget,
   wikiLinkDefaultDisplay
 } from './wikiLinkResolution'
+import { resolveDocRelativePath, workspacePathToDocRelative } from './imageSourceUtils'
+
+describe('workspacePathToDocRelative —— 工作区路径换算为文档相对路径', () => {
+  it('同级目录直接引用文件名', () => {
+    expect(workspacePathToDocRelative('docs/note.md', 'docs/pic.png')).toBe('pic.png')
+  })
+
+  it('文档在子目录、图片在上级时向上回溯', () => {
+    expect(workspacePathToDocRelative('docs/deep/note.md', 'assets/pic.png')).toBe('../../assets/pic.png')
+  })
+
+  it('文档在工作区根时原样返回工作区路径', () => {
+    expect(workspacePathToDocRelative('note.md', 'assets/pic.png')).toBe('assets/pic.png')
+  })
+
+  it('公共前缀仅到目录段粒度', () => {
+    expect(workspacePathToDocRelative('docs/a/note.md', 'docs/assets/pic.png')).toBe('../assets/pic.png')
+  })
+
+  it('activeFilePath 为空时退化为工作区路径', () => {
+    expect(workspacePathToDocRelative(null, 'assets/pic.png')).toBe('assets/pic.png')
+  })
+
+  it('与 resolveDocRelativePath 互逆', () => {
+    const cases: Array<[string, string]> = [
+      ['docs/note.md', 'docs/pic.png'],
+      ['docs/deep/note.md', 'assets/pic.png'],
+      ['note.md', 'assets/pic.png']
+    ]
+    for (const [docPath, wsPath] of cases) {
+      expect(resolveDocRelativePath(docPath, workspacePathToDocRelative(docPath, wsPath))).toBe(wsPath)
+    }
+  })
+})
 
 function file(path: string): WorkbenchFileNode {
   const name = path.split('/').pop() ?? path

@@ -1,8 +1,7 @@
 /**
- * 脚注交互族 —— 移植自 Lexical 版 WorkbenchFootnotePlugin 的交互侧
- * （粘贴链已由 pasteWiring 覆盖，插入命令属工具栏波次）。
+ * 脚注交互族（粘贴链由 pasteWiring 覆盖，插入命令属工具栏）。
  *
- * 逐字移植的交互语义：
+ * 交互语义：
  * - 悬停引用徽章显示定义内容浮层（z-[110]、实色白底、pointer-events-none）；
  *   missing 态显示「未找到 [^id] 的脚注定义」；
  * - 点击引用定位定义块并闪烁 1.2s（workbench-footnote-flash，复用 index.css 既有动画）；
@@ -11,14 +10,12 @@
  *   （index.css 的选择器 `[data-footnote-missing='true'] .workbench-footnote-ref-pill`
  *   以包装为祖先命中徽章）；data-footnote-unreferenced 写到定义块元素。
  *
- * 状态采集走 nodes/footnoteNumbering.collectFootnoteStateFromBnDocument（w5 移植的
- * 编号引擎，文档 JSON 直读，对齐原版 collectFootnoteStateFromLexical 的无防抖语义）。
+ * 状态采集走 nodes/footnoteNumbering.collectFootnoteStateFromBnDocument
+ * （文档 JSON 直读，无防抖）。
  *
- * 【冻结根因关联修正】missing/unreferenced 投影最初实现为 editor.onChange 后直接
- * setAttribute/removeAttribute 编辑器 DOM——该模式与 codeHighlight 的行号槽同源，
- * 经 PM MutationObserver 回读 → parseBetween 损伤 → updateState 重渲染销毁属性，
- * 实机实证轻则投影失效、重则自激死循环（见 codeHighlight.ts 文件头冻结分析）。
- * 修正为 PM 原生 Decoration.node 投影（footnoteStatusExtension）：属性由 PM 自身
+ * missing/unreferenced 投影走 PM 原生 Decoration.node（footnoteStatusExtension）：
+ * 禁止在 update/onChange 链路 setAttribute（根因见 codeHighlight.ts 文件头）。
+ * 属性由 PM 自身
  * patchAttributes 在 updateState 内应用（observer 停止态），CSS 选择器命中关系不变：
  * - inline 原子（footnoteRef）的 node decoration 落在 .bn-inline-content-section
  *   包装元素上，恰为 `[data-footnote-missing] .workbench-footnote-ref-pill` 的祖先；
@@ -32,6 +29,7 @@ import { useBlockNoteEditor, useEditorDOMElement } from '@blocknote/react'
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { AttrStep, DocAttrStep } from '@tiptap/pm/transform'
 import { collectFootnoteStateFromBnDocument } from '../nodes/footnoteNumbering'
 import { closestInlineWrapper, posAtDomElement } from './domUtils'
 import WorkbenchFootnoteRefPopover from '../../WorkbenchFootnoteRefPopover'
@@ -113,9 +111,40 @@ export function buildFootnoteStatusDecorations(doc: FootnoteScanDoc): Decoration
 
 export const mcFootnoteStatusPluginKey = new PluginKey<DecorationSet>('mcFootnoteStatus')
 
+/** 区间内（±扩张后）是否触及 footnoteRef/footnoteDef 节点——增量门控的触碰判定 */
+function rangeTouchesFootnoteNode(doc: FootnoteScanDoc, from: number, to: number): boolean {
+  const size = (doc as unknown as { content: { size: number } }).content.size
+  const scanFrom = Math.max(0, Math.min(from, size))
+  const scanTo = Math.max(scanFrom, Math.min(to, size))
+  let hit = false
+  ;(
+    doc as unknown as {
+      nodesBetween: (
+        from: number,
+        to: number,
+        cb: (node: unknown, pos: number) => boolean | void
+      ) => void
+    }
+  ).nodesBetween(scanFrom, scanTo, (node) => {
+    if (hit) return false
+    const name = (node as { type: { name: string } }).type.name
+    if (name === 'footnoteRef' || name === 'footnoteDef') {
+      hit = true
+      return false
+    }
+    return true
+  })
+  return hit
+}
+
 /**
  * 脚注状态投影的 tiptap 扩展（经 `_tiptapOptions.extensions` 挂载，挂接清单追加项）。
- * 每次文档变化重扫重建 DecorationSet；规模与脚注条目数线性，远小于全文档 tokenize。
+ * 增量门控（2026-12-03 大文档性能实证修订，替换原「每事务全量重扫」）：
+ * missing/unreferenced 的判定是全局性的（引用与定义可相隔任意远），无法用
+ * 区间扫描替代全量重扫；但纯文本键入根本不产生/消灭脚注节点，此时只需
+ * `DecorationSet.map()` 平移。门控：事务的新旧两侧坐标区间（±2 扩张，宁宽勿窄）
+ * 任一侧触及 footnoteRef/footnoteDef 才全量重扫；AttrStep（脚注 id 存 attr）
+ * changedRange 覆盖不到，同样全量重扫兜底。
  */
 export const footnoteStatusExtension = Extension.create({
   name: 'mcFootnoteStatus',
@@ -129,9 +158,27 @@ export const footnoteStatusExtension = Extension.create({
             DecorationSet.create(state.doc, buildFootnoteStatusDecorations(state.doc as unknown as FootnoteScanDoc)),
           apply: (tr, old, _oldState, newState) => {
             if (!tr.docChanged) return old
+            const doc = newState.doc as unknown as FootnoteScanDoc
+            const attrStepped = tr.steps.some((step) => step instanceof AttrStep || step instanceof DocAttrStep)
+            const range = tr.changedRange()
+            if (!range && !attrStepped) return old
+            if (!attrStepped && range) {
+              const inverse = tr.mapping.invert()
+              // 新文档侧 ±1、before 侧 ±2 的不对称扩张：逆映射跨删除区时位置收敛
+              // 存在 ±1 以内的对齐误差（assoc 方向两端各一），before 侧多扩一格吸收，
+              // 保守方向只有误报（多一次区间扫描），无误报代价外的正确性影响
+              const touches =
+                rangeTouchesFootnoteNode(doc, range.from - 1, range.to + 1) ||
+                rangeTouchesFootnoteNode(
+                  tr.before as unknown as FootnoteScanDoc,
+                  inverse.map(range.from, 1) - 2,
+                  inverse.map(range.to, -1) + 2
+                )
+              if (!touches) return old.map(tr.mapping, tr.doc)
+            }
             return DecorationSet.create(
               newState.doc,
-              buildFootnoteStatusDecorations(newState.doc as unknown as FootnoteScanDoc)
+              buildFootnoteStatusDecorations(doc)
             )
           }
         },
@@ -161,7 +208,7 @@ const FLASH_DURATION_MS = 1200
 
 function flashElement(el: HTMLElement): void {
   el.classList.remove('workbench-footnote-flash')
-  // 强制重排以重启同一元素的动画（移植原版）
+  // 强制重排以重启同一元素的动画
   void el.offsetWidth
   el.classList.add('workbench-footnote-flash')
   window.setTimeout(() => {
@@ -184,7 +231,7 @@ function findRefElementsById(root: HTMLElement, id: string): HTMLElement[] {
   return list
 }
 
-/** 定义块徽章命中判定（移植原版：徽章在内容行内起点左侧的 ::before 区域） */
+/** 定义块徽章命中判定（徽章在内容行内起点左侧的 ::before 区域） */
 function isClickOnDefBadge(defEl: HTMLElement, event: MouseEvent): boolean {
   const rect = defEl.getBoundingClientRect()
   const firstChild = defEl.firstChild
@@ -387,7 +434,7 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
         ? createPortal(
             <div
               role="tooltip"
-              // z-[110] 压在普通浮层之上；实色白底避免正文透底（逐字移植原版样式）
+              // z-[110] 压在普通浮层之上；实色白底避免正文透底（既定样式）
               className="pointer-events-none fixed z-[110] rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-caption text-text-primary shadow-lg dark:border-white/10 dark:bg-gray-800"
               style={{
                 left: tip.left,

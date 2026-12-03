@@ -1,7 +1,7 @@
 /**
  * tableLogic headless 实证测试 —— prosemirror-tables 命令在 BN 表格 schema 上的行为验收。
  *
- * 覆盖（对照原版 WorkbenchTableActionMenuPlugin 语义）：
+ * 覆盖：
  * - 行列插入（前/后）、删除行列、删除整表；
  * - 唯一行/列删除降级为整表删除（空容器 schema 防护）；
  * - 不在表格内时操作 no-op；

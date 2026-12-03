@@ -46,18 +46,9 @@ import {
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 /**
- * 外壳说明（Lexical → TipTap 迁移 w9 波次）：
- * 本文件只保留外壳逻辑——文件分类路由 / wysiwyg-source 模式切换 / 查找替换 /
- * 滚动恢复 / 主题与宽度 / frontmatter 桥接。markdown 富文本内核已从 LexicalComposer
- * 切换为 markdown/MarkdownEditor（BlockNote/TipTap 内核，同步链语义等价复刻）。
- *
- * 已挂接（Lexical 原文件保留在磁盘待清理）：
- * - 工具栏 / GitGutter / SelectionMenuBridge / MinimalToc（w8 消费方三件）
- * - 浮动工具栏 / 表格操作菜单与列宽拖拽 / 标题折叠（w2 第三阶段，经 floatingAnchorElem
- *   与 per-pane foldAdapter 接线，对齐原版 anchorElem 契约）
- * - 批注桥与 intent 通道（markdown/annotations，Decoration 方案）
- * - MarginNotes 旁注栏（markdown/consumers/MarginNotes，wa_marginnotes 波次；
- *   Lexical 原版已删除，标注导出脚注链同步迁移）
+ * 外壳说明：本文件只保留外壳逻辑——文件分类路由 / wysiwyg-source 模式切换 / 查找替换 /
+ * 滚动恢复 / 主题与宽度 / frontmatter 桥接。
+ * markdown 富文本内核为 markdown/MarkdownEditor（BlockNote/TipTap 内核）。
  */
 
 const selectFrontmatterSlice = (state: { activeFileContent: string }): string | null =>
@@ -254,7 +245,7 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
   const sourceEditorRef = useRef<WorkbenchSourceEditorHandle>(null)
   const [findOpen, setFindOpen] = useState(false)
   const [findReplaceFocus, setFindReplaceFocus] = useState(false)
-  // 浮动锚元素（article 容器）——对齐 Lexical 原版 floatingAnchorElem 契约：
+  // 浮动锚元素（article 容器）——floatingAnchorElem 契约：
   // 浮动工具栏/表格菜单/标题折叠按钮的定位参照与 portal 锚，回调 ref state 化捕获
   const [floatingAnchorElem, setFloatingAnchorElem] = useState<HTMLDivElement | null>(null)
   // 审阅 pill 的宿主（编辑器根容器：不随正文滚动）
@@ -447,7 +438,7 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
   }
 
   if (activeFileCategory === 'mindmap') {
-    // 导图类别：整条 Markdown 专属管线（Lexical/frontmatter/链接/标注/wiki-link/TOC/git gutter/字数）不激活，
+    // 导图类别：整条 Markdown 专属管线（富文本/frontmatter/链接/标注/wiki-link/TOC/git gutter/字数）不激活，
     // 画布渲染 + 导图管线保存由 WorkbenchMindmapFileEditor 自持。
     return <WorkbenchMindmapFileEditor key={activeFilePath} isActive={isActive} />
   }

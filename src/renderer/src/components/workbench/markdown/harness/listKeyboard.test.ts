@@ -1,17 +1,17 @@
 /**
- * 列表三件套键盘语义验收 —— override 交还 BN 0.57 默认 experimental_keyboard/meta 后的
- * headless 全真验证（P0：原版 Lexical 列表 Enter 分裂延续/空项复位/Tab 缩进，清单 §1.1）。
+ * 列表三件套键盘语义验收 —— override 交还 BN 默认 experimental_keyboard/meta 后的
+ * headless 全真验证（Enter 分裂延续/空项复位/Tab 缩进）。
  *
  * 实证依据（dist 逐键核对，见 irBlockNote.ts override 注释）：
  * - bulletListItem/numberedListItem/checkListItem 默认 experimental_keyboard 完全一致：
  *   { splitKeepsType: true, emptyEnterResets: true }（无 enter/shiftEnter/resetsTo 覆盖）；
- * - meta.isolating: false（三件套一致，dist meta 行实证）；
+ * - meta.isolating: false（三件套一致）；
  * - Tab/Shift+Tab 缩进不在块 spec 而在编辑器级 KeyboardShortcutsExtension keymap
  *   （Tab→nestBlock/Shift+Tab→unnestBlock）——不随块 override 丢失，本测试验收其
  *   在 override spec 上的行为不回归（Shift+Tab 依赖 childrenCanOutdent，默认 true）；
  * - keyboardShortcuts（Mod-Shift-7/8/9）与输入规则在 spec 扩展段且不影响 Enter/Tab；
- * - numberedListItem 的 indexing decorations 插件属 spec 扩展段且**未交还**
- *   （渲染层缺口，报备项——不影响键盘验收）。
+ * - numberedListItem 的 indexing decorations 插件属 spec 扩展段且未交还，
+ *   由 core/numberedIndexing.ts 独立补齐（不影响键盘验收）。
  *
  * 模拟通道：tiptap keymap 编译为独立 PM 插件且全部走 props.handleKeyDown——
  * 遍历 state.plugins 逐个调用（对齐 PM 内部 first-truthy 短路序），与真实按键分发同构。

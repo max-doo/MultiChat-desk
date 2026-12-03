@@ -1,7 +1,7 @@
 /**
  * 往返完整性测试（第一组）：
  * - concat(gapBefore + rawText) + trailingGap === body 逐字节成立（拼接铁律）
- * - parse → 逐块 serialize 重组，与 Lexical 实证的全量重导出基准逐字一致
+ * - parse → 逐块 serialize 重组，与上游实证的全量重导出基准逐字一致
  *   （验证语义序列化与现状导出链等价；干净块的字节保真由 fidelity 层透传负责，不在此处）
  */
 import { describe, expect, it } from 'vitest'
@@ -13,7 +13,7 @@ function loadCorpus(name: string): string {
   return loadCorpusBody(name)
 }
 
-/** Lexical 实证的全量重导出基准（harness 实测 serializeWorkbenchMarkdown 输出） */
+/** 上游实证的全量重导出基准（历史 harness 实测的 serializeWorkbenchMarkdown 输出） */
 const LEX_LOSSY_FULL =
   '# 标题一 Heading One\n\n这是一个普通段落，包含**粗体**、*斜体*、~~删除线~~、`行内代码`、==高亮== 和&#60;u>下划线&#60;/u>。\n同段第二行硬换行测试，包含上标 H<sup>2</sup>O 和下标 x<sub>1</sub>。\n\n## 标题二\n\n- 无序列表项一\n- 无序列表项二\n    - 嵌套子项\n    - 嵌套子项二\n- 无序列表项三\n\n1. 有序列表第一\n2. 有序列表第二\n3. 有序列表第三\n\n- [ ] 待办未完成\n- [x] 待办已完成\n\n> 引用块第一行\n> 引用块第二行\n> >\n> 引用块第二段\n\n```typescript\nfunction hello(name: string): string {\n  return `hello ${name}`\n}\n```\n\n```plain\n无语言代码块\n```\n\n| 列一 | 列二 | 列三 |\n| --- | --- | --- |\n| a1 | b1 | c1 |\n| a2 | b2 | c2 |\n\n行内公式 $E = mc^2$ 与行间公式：\n\n$$\n\\int_0^1 x^2 dx = \\frac{1}{3}\n$$\n\n脚注引用示例[^1]与另一个[^note]。\n\n[^1]: 第一条脚注定义内容\n\n[^note]: 第二条脚注 *含斜体* 内容\n\n双链测试 [[另一个文档]] 与 [[docs/说明.md|自定义显示名]]。\n\n引文测试 [@smith2020] 与 [see @smith2020, p. 3]。\n\nHTML 注释 <!-- 这是一条注释 --> 测试。\n\n裸链接测试 https://example.com/path?q=1 与 [文本链接](https://example.com/link)。\n\n本地文件链接 [下载附件](./assets/report%20final.pdf)。\n\n<table>\n<thead>\n<tr><th>HTML表头一</th><th>HTML表头二</th></tr>\n</thead>\n<tbody>\n<tr><td>x</td><td>y</td></tr>\n</tbody>\n</table>\n\n***\n\n![图片alt](assets/pasted%20image%20one.png "图片标题")\n\n![无标题图](assets/plain.png){#fig-sample width=50%}\n\n---\n\n结尾段落。'
 
@@ -58,26 +58,26 @@ describe('往返完整性：拼接铁律', () => {
   })
 })
 
-describe('往返完整性：语义重组对照 Lexical 实证基准', () => {
-  it('corpus-full: 逐块 serialize 重组 === Lexical 全量重导出', () => {
+describe('往返完整性：语义重组对照上游实证基准', () => {
+  it('corpus-full: 逐块 serialize 重组 === 上游全量重导出', () => {
     const body = loadCorpus('corpus-full.md')
     const { blocks } = parseMarkdownToIr(body)
     expect(reassemble(blocks)).toBe(LEX_LOSSY_FULL)
   })
 
-  it('corpus-crlf: 重组（CRLF→LF）=== Lexical 全量重导出', () => {
+  it('corpus-crlf: 重组（CRLF→LF）=== 上游全量重导出', () => {
     const body = loadCorpus('corpus-crlf.md')
     const { blocks } = parseMarkdownToIr(body)
     expect(reassemble(blocks)).toBe(LEX_LOSSY_CRLF)
   })
 
-  it('corpus-bom-noeol: 重组 === Lexical 全量重导出', () => {
+  it('corpus-bom-noeol: 重组 === 上游全量重导出', () => {
     const body = loadCorpus('corpus-bom-noeol.md')
     const { blocks } = parseMarkdownToIr(body)
     expect(reassemble(blocks)).toBe(LEX_LOSSY_BOM_NOEOL)
   })
 
-  it('corpus-lossy: 重组 === Lexical 全量重导出', () => {
+  it('corpus-lossy: 重组 === 上游全量重导出', () => {
     const body = loadCorpus('corpus-lossy.md')
     const { blocks } = parseMarkdownToIr(body)
     expect(reassemble(blocks)).toBe(LEX_LOSSY_LOSSY)

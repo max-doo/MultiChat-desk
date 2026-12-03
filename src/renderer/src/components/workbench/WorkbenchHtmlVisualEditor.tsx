@@ -566,7 +566,7 @@ const WorkbenchHtmlVisualEditor = forwardRef<
         )}
       </div>
 
-      <div className="h-8 px-3 bg-[#252526]/95 border-t border-white/[0.08] flex items-center justify-between gap-4 shrink-0 select-none text-xs text-[#A1A1AA]">
+      <div className="h-8 px-3 bg-[#262626]/95 border-t border-white/[0.08] flex items-center justify-between gap-4 shrink-0 select-none text-xs text-[#a3a3a3]">
         <span className="truncate">{selection?.crumb || '点击页面元素开始编辑'}</span>
         <span className="shrink-0">
           {failed

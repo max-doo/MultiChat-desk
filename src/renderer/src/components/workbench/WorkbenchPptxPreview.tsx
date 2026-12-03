@@ -317,7 +317,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
                   <td
                     key={cellIdx}
                     style={{
-                      border: '1px solid rgba(15, 23, 42, 0.25)',
+                      border: '1px solid rgba(38, 38, 38, 0.25)',
                       padding: '3px 8px',
                       whiteSpace: 'pre-line',
                       verticalAlign: 'top'
@@ -456,7 +456,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
                 {parsed.slides.map((slide, slideIdx) => (
                   <div key={slideIdx} className="mb-5 last:mb-0">
                     <div
-                      className="relative bg-white shadow-[0_1px_3px_rgba(15,23,42,0.12),0_10px_28px_-16px_rgba(15,23,42,0.35)] overflow-hidden"
+                      className="relative bg-white shadow-[0_1px_3px_rgba(38, 38, 38,0.12),0_10px_28px_-16px_rgba(38, 38, 38,0.35)] overflow-hidden"
                       style={{ height: slideMetrics.scaledHeight }}
                     >
                       <div

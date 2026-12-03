@@ -2,8 +2,8 @@
  * hr 自定义块 —— 契约表：content 'none' + props.marker（'---'/'***'/'___'）。
  * 替代 BlockNote 默认 divider（默认无 props，无法保留三形态区分）。
  *
- * 渲染语义移植自 Lexical 版：复用 `.PlaygroundEditorTheme__hr` 外边距与 `.PlaygroundEditorTheme__hrLine` 2px #b9bfc7 圆角条。
- * 输入规则新插入时导出回退 `***` 属序列化层语义（w2），此处 props.marker 记录原文形态。
+ * 渲染复用 `.PlaygroundEditorTheme__hr` 外边距与 `.PlaygroundEditorTheme__hrLine` 2px #bdbdbd 圆角条。
+ * 输入规则新插入时默认导出 `---` 属序列化层语义，此处 props.marker 记录原文形态。
  * 线条必须是独立子元素：BlockNote 选中态会占用节点 `::after` 绘制高亮，直接复用会改变布局。
  *
  * 键盘语义：无内容原子块，键语义全部由内核处理（选中后 Backspace 删块、
@@ -15,7 +15,7 @@ export const hrConfig = {
   type: 'hr' as const,
   propSchema: {
     marker: {
-      default: '***',
+      default: '---',
       values: ['---', '***', '___'] as const
     }
   },

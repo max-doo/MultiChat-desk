@@ -22,7 +22,8 @@ export async function createWebSearchTool() {
   const { defineTool } = await importEsm<typeof import('@earendil-works/pi-coding-agent')>(
     '@earendil-works/pi-coding-agent'
   )
-  // typebox 是 pi 的传递依赖；运行时经 Node 解析，TS 侧无类型声明可用。
+  // typebox 是 pi 的传递依赖；运行时经 Node 解析，TS 侧无类型声明可用——
+  // 各 *Tool.ts 中重复的该注释以此处为准，不再赘述。
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { Type } = await importEsm<{ Type: any }>('typebox')
 

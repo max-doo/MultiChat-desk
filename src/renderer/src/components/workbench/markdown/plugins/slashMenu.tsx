@@ -1,8 +1,8 @@
 /**
- * slash 菜单 + 侧菜单（拖拽手柄/块操作菜单）—— 本项目的新增交互（原版 Lexical 没有 slash
- * 菜单，侧菜单为原版拖拽手柄 `+` 菜单的飞书式演进）。
+ * slash 菜单 + 侧菜单（拖拽手柄/块操作菜单）—— slash 为本项目新增交互，
+ * 侧菜单为飞书式交互形态。
  *
- * 装配形态的关键实证（0.57，钉死依据见 headless 测试与交付报告）：
+ * 装配形态的关键实证（BN 0.57）：
  * - 0.57 无 `BlockNoteView` 导出，主组件为 `BlockNoteViewRaw`；其内部
  *   `defaultUIProps` 仅在 `ComponentsContext` 被外部皮肤（@blocknote/mantine 等）
  *   提供时才透传——项目不引皮肤包（无 mantine 设计体系、避免生产依赖），故
@@ -15,25 +15,25 @@
  * - slash 触发依赖 mcInputRules 的放行修复（未命中项目规则的字符 return false
  *   下行），否则 `/`/`[[`/`@` 在 priority 1000 处被短路。
  *
- * 项集基于 getDefaultSlashMenuItems（BN 原生插入语义），按原版 `+` 菜单逐项覆盖：
- * - 中文标题逐字对齐原版（正文段落/标题 N/表格/有序列表/无序列表/待办清单/引用/
- *   代码块/分割线/公式块），`aliases` 移植原版关键词表（中英文），图标为原版
+ * 项集基于 getDefaultSlashMenuItems（BN 原生插入语义），覆盖项：
+ * - 中文标题（正文段落/标题 N/表格/有序列表/无序列表/待办清单/引用/
+ *   代码块/分割线/公式块），`aliases` 含中英文关键词，图标为
  *   AppIcon 同名映射（notes/title/table_chart/…）；
- * - 表格项覆盖 onItemClick 为原版语义（3×3 含表头行）；
- * - 公式项先弹 LaTeX 编辑层再插入（原版 `+` 菜单唯一延迟插入项的语义）；
- * - 不在覆盖表中的默认项（emoji/toggle/标题 4-6/媒体系）与原版 `+` 菜单一致地不出现。
+ * - 表格项覆盖 onItemClick（3×3 含表头行）；
+ * - 公式项先弹 LaTeX 编辑层再插入（唯一延迟插入项）；
+ * - 不在覆盖表中的默认项（emoji/toggle/标题 4-6/媒体系）不出现。
  *
- * 侧菜单按飞书交互复刻（用户指定参照，替代原 `+`+手柄两按钮形态）：
+ * 侧菜单按飞书交互复刻：
  * - 类型 chip（非段落块显示当前块类型的紧凑图标指示）+ 拖拽手柄同簇；
  * - 手柄保持 HTML5 拖拽（blockDragStart/blockDragEnd），点击弹出块操作菜单：
  *   顶部块类型转换图标网格（当前类型高亮，inline 系原地转换保留内容，
- *   结构系=表格/分割线/公式块 按原 `+` 菜单语义插入），下部 复制/剪切/删除/
- *   在上方/下方添加（原 `+` 按钮语义迁入，空块原位开 slash）；
+ *   结构系=表格/分割线/公式块 插入），下部 复制/剪切/删除/
+ *   在上方/下方添加（空块原位开 slash）；
  * - 菜单打开期间 freezeMenu 保持侧菜单常驻（否则指针移出即隐藏）；
  * - 垂直定位：BN 原生 Wr 偏移表按 BN 默认大字号硬编码（h1 39/h2 27/h3 18.5），
- *   本主题恢复原版小字号后必然错位——经 floatingUIOptions 注入自绘 offset
+ *   本主题的小字号下必然错位——经 floatingUIOptions 注入自绘 offset
  *   中间件，实测首行 line box 居中 24px 菜单（首行中心对齐折叠箭头同口径）；
- * - 只读态整体不渲染（对齐原版 useLexicalEditable 语义）。
+ * - 只读态整体不渲染。
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -95,7 +95,7 @@ export interface MarkdownSideMenuAiWiring {
 /** wiring 为 null（未注入，如 headless 装配测试）时 AI 区不渲染 */
 const SideMenuAiWiringContext = createContext<MarkdownSideMenuAiWiring | null>(null)
 
-/** 原版 `+` 菜单关键词表（逐字移植 WorkbenchDraggableBlockPlugin）+ 图标映射 */
+/** `+` 菜单关键词表 + 图标映射 */
 const SLASH_ITEM_OVERRIDES: Record<string, { title: string; keywords: string[]; icon: string }> = {
   paragraph: { title: '正文段落', keywords: ['paragraph', 'p', 'text', '正文', '段落'], icon: 'text_fields' },
   heading: { title: '标题 1', keywords: ['heading', 'header', 'h1', '标题1'], icon: 'format_h1' },
@@ -127,7 +127,7 @@ function selectionAnchorRect(editor: BlockNoteEditor): DOMRect {
   }
 }
 
-/** 构建 slash 项集（纯逻辑，headless 可测）：默认项按覆盖表中文化+图标+原版表格语义，公式项末尾追加 */
+/** 构建 slash 项集（纯逻辑，headless 可测）：默认项按覆盖表中文化+图标+表格语义，公式项末尾追加 */
 export function buildSlashMenuItems(
   editor: BlockNoteEditor,
   onEquationPick: () => void
@@ -152,7 +152,7 @@ export function buildSlashMenuItems(
       icon: <AppIcon name={override.icon} size={18} className="text-text-secondary shrink-0" />
     }
     if (item.key === 'table') {
-      // 原版 `+` 菜单表格语义：3×3 且首行为表头（BN 默认 2×3 无表头——覆盖点击行为对齐原版）
+      // 表格语义：3×3 且首行为表头（BN 默认 2×3 无表头——覆盖点击行为对齐）
       next.onItemClick = () => {
         insertOrUpdateBlockForSlashMenu(editor as never, {
           type: 'table',
@@ -198,7 +198,7 @@ export function buildSlashMenuItems(
 }
 
 /**
- * slash 菜单组件（自定义 suggestionMenuComponent）—— 逐字复刻原版 picker 视觉：
+ * slash 菜单组件（自定义 suggestionMenuComponent）—— picker 视觉：
  * 图标 + 中文标题的列表项、选中高亮、空态提示。
  * 模块级稳定引用：React 按组件类型复用，避免每渲染重建组件树。
  */
@@ -327,7 +327,7 @@ export const BLOCK_CONVERSIONS: readonly BlockConversionItem[] = [
 ]
 
 /** 块 → 当前转换目录 key（目录外类型=图片/表格/公式块/脚注定义/htmlTable 返回 null——无转换入口）。
- *  标题 4-6 不在转换目录内（原版 `+` 菜单同），但属于可转换来源——key 返回 null 使网格不高亮，
+ *  标题 4-6 不在转换目录内，但属于可转换来源——key 返回 null 使网格不高亮，
  *  网格本身的显隐由 blockConvertible 判定。 */
 export function blockConversionKey(block: { type?: string; props?: Record<string, unknown> }): string | null {
   if (!block.type) return null
@@ -451,8 +451,10 @@ export function headingPathForBlock(
 // 纵向：实测首行字形 rect 的中心（首个文本节点 Range rect 的 top+height/2），
 // 菜单 24px 高居中于该中心——只测高度不测 top 会把行距上留白算丢（实证偏差 ≈2px，
 // 视觉上 chip 悬在首行字形中线上方）。
-// 测不到文本节点（atom 块/图片）回退 crossAxis 0。
+// 测不到文本节点（atom 块：hr/图片/公式）改测渲染内容元素的中心（hr 线条、
+// 图片本体），高内容封顶 8px——再高就贴顶侧，避免高图的 chip 坠到图片半腰。
 const SIDE_MENU_HEIGHT = 24
+const ATOM_CROSS_AXIS_CAP = 8
 
 function measureFirstLineRect(referenceEl: HTMLElement): { top: number; height: number } | null {
   const doc = referenceEl.ownerDocument
@@ -471,12 +473,29 @@ function measureFirstLineRect(referenceEl: HTMLElement): { top: number; height: 
 }
 
 /**
+ * atom 块（hr/图片/公式等无文本节点）的视觉内容中心测量：
+ * 取本块 .bn-block-content 的首个元素子节点（:scope 限定，防嵌套块命中内层）；
+ * blockEl 可能是 .bn-block-outer 或 .bn-block 两级，两形都覆盖。
+ */
+function measureAtomContentRect(blockEl: HTMLElement): { top: number; height: number } | null {
+  const content =
+    blockEl.querySelector(':scope > .bn-block > .bn-block-content') ??
+    blockEl.querySelector(':scope > .bn-block-content')
+  const target = content?.firstElementChild ?? content
+  if (!(target instanceof HTMLElement)) return null
+  const rect = target.getBoundingClientRect()
+  return rect.height > 0 ? { top: rect.top, height: rect.height } : null
+}
+
+/**
  * 自绘 floating-ui offset 中间件（placement 恒为 left-start）：
  * - left-start 下 x 为菜单右缘贴块左缘的坐标，再减去一个横向间隔：
  *   标题块留 24px（折叠箭头占 blockStart-24~-4，两者无缝衔接、零重叠）；
  *   非标题块没有折叠箭头，24px 会变成悬空的空白带——收紧到 4px 贴内容缘；
  * - 纵向对齐「第一行文字高度的中心」：left-start 下 args.y 即引用块顶，
  *   crossAxis = 首行字形中心到块顶的距离 - 菜单半高。
+ *   atom 块（无文本）退化为对齐渲染内容中心，crossAxis 封顶 ATOM_CROSS_AXIS_CAP
+ *   （内容再高也贴顶侧，与文本块观感一致）；hr 这类矮内容则正中于线条。
  *   注意坐标系陷阱（2026-11-30 实证回归）：args.x/y 是 floating-ui 的
  *   offsetParent 坐标系，而 getClientRects 是视口坐标系——编辑器容器一滚动
  *   两者相差整个 scrollTop，直接相减 chip 会飞出目标块数百像素。
@@ -512,13 +531,21 @@ function createSideMenuOffset() {
         contextEl?.closest('.bn-block') ??
         (blockId && doc ? doc.querySelector(`.bn-block-outer[data-id="${blockId}"], .bn-block[data-id="${blockId}"]`) : null)
       const firstLine = blockEl instanceof HTMLElement ? measureFirstLineRect(blockEl) : null
+      // atom 块（hr/图片/公式）无文本节点，退化为渲染内容元素的中心；
+      // 高内容封顶 ATOM_CROSS_AXIS_CAP 贴顶侧（高图 chip 不坠半腰），
+      // hr 这类矮内容（10px）不受封顶影响，chip 正中于线条。
+      const atomContent = firstLine === null && blockEl instanceof HTMLElement ? measureAtomContentRect(blockEl) : null
+      const measured = firstLine ?? atomContent
       // 纵向基线是 floating-ui 实际引用的元素（contextEl）顶——left-start 下 args.y
       // 即该矩形顶；拿不到时回退块容器顶（两者在 BN 布局中通常同顶，误差 ≤1px）。
       const baseEl = contextEl ?? (blockEl instanceof HTMLElement ? blockEl : null)
-      const crossAxis =
-        firstLine !== null && baseEl !== null
-          ? firstLine.top - baseEl.getBoundingClientRect().top + firstLine.height / 2 - SIDE_MENU_HEIGHT / 2
-          : 0
+      let crossAxis = 0
+      if (measured !== null && baseEl !== null) {
+        crossAxis = measured.top - baseEl.getBoundingClientRect().top + measured.height / 2 - SIDE_MENU_HEIGHT / 2
+        if (atomContent !== null) {
+          crossAxis = Math.min(crossAxis, ATOM_CROSS_AXIS_CAP)
+        }
+      }
       const gap = contentType === 'heading' ? 24 : 4
       return {
         x: args.x - gap,
@@ -940,7 +967,7 @@ function MarkdownSideMenu(): JSX.Element | null {
     [block, blockAiText, aiWiring]
   )
 
-  // 只读态整体不渲染（对齐原版 useLexicalEditable 语义）
+  // 只读态整体不渲染
   if (!block || !isEditable) return null
 
   const glyph = blockTypeGlyph(block)

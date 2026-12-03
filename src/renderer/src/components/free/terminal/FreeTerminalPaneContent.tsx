@@ -81,20 +81,20 @@ const SHELL_OPTIONS: Array<{ id: TerminalShellId; label: string }> = IS_WINDOWS
     ]
 
 const TERMINAL_THEME = {
-  background: '#101418',
-  foreground: '#d6dbe1',
-  cursor: '#d6dbe1',
-  cursorAccent: '#101418',
+  background: '#141414',
+  foreground: '#d9d9d9',
+  cursor: '#d9d9d9',
+  cursorAccent: '#141414',
   selectionBackground: 'rgba(96, 140, 220, 0.35)',
-  black: '#101418',
+  black: '#141414',
   red: '#e06c75',
   green: '#98c379',
   yellow: '#d19a66',
   blue: '#61afef',
   magenta: '#c678dd',
   cyan: '#56b6c2',
-  white: '#abb2bf',
-  brightBlack: '#5c6370',
+  white: '#b0b0b0',
+  brightBlack: '#606060',
   brightRed: '#e06c75',
   brightGreen: '#98c379',
   brightYellow: '#d19a66',
@@ -403,7 +403,7 @@ function TerminalTabSession({
   const controller = useTerminalSession(paneId, tab, bootCommand, containerRef, handleOscTitle)
 
   return (
-    <div className="absolute inset-0 bg-[#101418]" style={{ display: visible ? undefined : 'none' }}>
+    <div className="absolute inset-0 bg-[#141414]" style={{ display: visible ? undefined : 'none' }}>
       <div ref={containerRef} className="absolute inset-0 px-2 py-1.5 overflow-hidden" />
       {visible && controller.state === 'exited' && (
         <div className="absolute inset-x-0 bottom-3 flex justify-center pointer-events-none">
@@ -1002,7 +1002,7 @@ function FreeTerminalPaneContentInner({
           if (target.closest('button, input, textarea, [data-no-pane-drag]')) return
           onHeaderDoubleClick?.()
         }}
-        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} pl-1.5 pr-1 bg-[#24262b] flex items-stretch gap-1 shrink-0 select-none ${
+        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} pl-1.5 pr-1 bg-[#262626] flex items-stretch gap-1 shrink-0 select-none ${
           onDragPointerDown ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
       >
@@ -1030,7 +1030,7 @@ function FreeTerminalPaneContentInner({
                 data-term-tab-active={isActive ? 'true' : undefined}
                 className={`group flex items-center gap-1.5 h-7 pl-2 pr-1 text-caption cursor-default shrink-0 max-w-[150px] ${
                   isActive
-                    ? 'bg-[#101418] text-zinc-100 rounded-t-md'
+                    ? 'bg-[#141414] text-zinc-100 rounded-t-md'
                     : 'text-zinc-400 rounded-md hover:bg-white/[0.07] hover:text-zinc-200'
                 }`}
                 onClick={() => activateTab(tab.id)}

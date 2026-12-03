@@ -28,7 +28,7 @@ interface HsvColor {
 const CHECKERBOARD_STYLE: CSSProperties = {
   backgroundColor: '#ffffff',
   backgroundImage:
-    'linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)',
+    'linear-gradient(45deg, #d4d4d4 25%, transparent 25%), linear-gradient(-45deg, #d4d4d4 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #d4d4d4 75%), linear-gradient(-45deg, transparent 75%, #d4d4d4 75%)',
   backgroundPosition: '0 0, 0 3px, 3px -3px, -3px 0',
   backgroundSize: '6px 6px'
 }
@@ -305,7 +305,7 @@ function ColorSlider({
     >
       <span
         aria-hidden="true"
-        className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(15,23,42,0.35)]"
+        className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(38, 38, 38,0.35)]"
         style={{
           left: `${(clamp(value, 0, max) / max) * 100}%`,
           ...markerStyle
@@ -385,7 +385,7 @@ function SaturationValueArea({
     >
       <span
         aria-hidden="true"
-        className="absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(15,23,42,0.45)]"
+        className="absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(38, 38, 38,0.45)]"
         style={{
           left: `calc(${hsv.s * 100}% + ${(0.5 - hsv.s) * 14}px)`,
           top: `calc(${(1 - hsv.v) * 100}% + ${(hsv.v - 0.5) * 14}px)`,

@@ -1,14 +1,14 @@
 /**
- * 批注 UI 宿主 —— 对照原版 WorkbenchAnnotationPlugin 的 popover 机器逐条移植：
- * 评论卡渲染（create/edit 两态）/ hint 吐司（2800ms 自动消失）/ 外部点击取消 /
- * 未保存草稿的撤回联动 / 删除确认的文案分叉。
+ * 批注 UI 宿主：评论卡渲染（create/edit 两态）/ hint 吐司（2800ms 自动消失）/
+ * 外部点击取消 / 未保存草稿的撤回联动 / 删除确认的文案分叉
+ * （语义沿用历史既定的 popover 机器）。
  *
- * 差异只在数据与命令通道：
- * - 命令全部走 bridge（saveComment/deleteAnnotation/discardDraft——IPC 编排已在桥内封装）；
- * - 位置计算从 anchorElem（浮动容器）改为本宿主锚元素（编辑器装配层传入的包装 div），
- *   坐标换算语义不变（clientX/Y 减锚点 rect + clampPopoverPosition 防溢出）；
+ * 数据与命令通道：
+ * - 命令全部走 bridge（saveComment/deleteAnnotation/discardDraft——IPC 编排在桥内封装）；
+ * - 位置以本宿主锚元素（编辑器装配层传入的包装 div）计算
+ *   （clientX/Y 减锚点 rect + clampPopoverPosition 防溢出）；
  * - create-intent 不含坐标（bridge 无 DOM），宿主用 window.getSelection 首 range 矩形
- *   复刻原版定位——选区在创建瞬间仍然存在，取矩形无竞争。
+ *   定位——选区在创建瞬间仍然存在，取矩形无竞争。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -53,7 +53,7 @@ export default function AnnotationUiHost({ getBridge, anchorRef }: Props): JSX.E
     if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
   }, [])
 
-  /** 锚内坐标换算（对照原版 anchorElem.getBoundingClientRect 逻辑） */
+  /** 锚内坐标换算（锚元素坐标换算逻辑） */
   const clampInAnchor = useCallback(
     (clientX: number, clientY: number): { left: number; top: number } => {
       const anchorElem = anchorRef.current
@@ -76,12 +76,12 @@ export default function AnnotationUiHost({ getBridge, anchorRef }: Props): JSX.E
       )
       if (!annotation) return
       state.setSelected(annotation.id)
-      // 打开另一条时，先前的未保存草稿撤回（对照原版 openCommentCard 逻辑）
+      // 打开另一条时，先前的未保存草稿撤回（openCommentCard 语义）
       const previous = popoverRef.current
       if (previous && previous.mode === 'create' && previous.id !== annotation.id) {
         bridge?.discardDraft(previous.id)
       }
-      // 原版逐字口径：x = clientX - 24，y = clientY + 12（卡片落在点击点左后略下方）
+      // x = clientX - 24，y = clientY + 12（卡片落在点击点左后略下方）
       const pos = clampInAnchor(clientX - 24, clientY + 12)
       setComment(annotation.comment)
       setCommentError(null)
@@ -111,10 +111,10 @@ export default function AnnotationUiHost({ getBridge, anchorRef }: Props): JSX.E
         if (previous && previous.mode === 'create' && previous.id !== intent.id) {
           getBridge()?.discardDraft(previous.id)
         }
-        // 复刻原版：DOM 选区首 range 矩形定位（底缘 +8）；取不到矩形退化锚内左上角
+        // DOM 选区首 range 矩形定位（底缘 +8）；取不到矩形退化锚内左上角
         const domSelection = window.getSelection()
         const rect = domSelection?.rangeCount ? domSelection.getRangeAt(0).getBoundingClientRect() : null
-        // 原版 create 卡无 x 偏移补偿：rect.left 直取，底缘 +8（逐字对照）
+        // create 卡无 x 偏移补偿：rect.left 直取，底缘 +8
         const pos = rect
           ? clampInAnchor(rect.left, rect.bottom + 8)
           : { left: 8, top: 8 }
@@ -151,7 +151,7 @@ export default function AnnotationUiHost({ getBridge, anchorRef }: Props): JSX.E
     }
   }, [getBridge])
 
-  // 点击浮层外部关闭；新建标注被取消时同时撤回尚未保存的空标注（逐字对齐原版）
+  // 点击浮层外部关闭；新建标注被取消时同时撤回尚未保存的空标注
   useEffect(() => {
     if (!popover) return
     const handler = (event: PointerEvent): void => {
@@ -167,7 +167,7 @@ export default function AnnotationUiHost({ getBridge, anchorRef }: Props): JSX.E
     const current = popoverRef.current
     const bridge = getBridge()
     if (!current || !bridge || savingComment) return
-    // 保存失败时保留评论卡和草稿，让用户直接重试；成功后才关闭（逐字对齐原版）
+    // 保存失败时保留评论卡和草稿，让用户直接重试；成功后才关闭
     setSavingComment(true)
     setCommentError(null)
     const result = await bridge.saveComment(current.id, comment, current.mode)

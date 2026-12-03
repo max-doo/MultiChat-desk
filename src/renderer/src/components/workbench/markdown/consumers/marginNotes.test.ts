@@ -1,7 +1,7 @@
 /**
  * MarginNotes 旁注栏锚点 DOM 归并实证 —— collectAnnotationDomMap：
- * 对照原版「MarkNode 单遍扫描取首个非 fold-hidden 子节点 DOM」语义在
- * Decoration span 世界上的等价物。Node 环境用结构替身（仅消费 getAttribute）。
+ * Decoration span 世界下「单遍扫描取首个非 fold-hidden 子节点 DOM」的归并逻辑。
+ * Node 环境用结构替身（仅消费 getAttribute）。
  * 布局测量/滚动跟随/折叠联动属真实 DOM 层，留 CDP 验收。
  */
 import { describe, it, expect } from 'vitest'
@@ -48,7 +48,7 @@ describe('collectAnnotationDomMap（Decoration span → 锚点 DOM 映射）', (
     expect(map.get('a1')).toBe(first)
   })
 
-  it('全部隐藏的标注不进映射（卡片不渲染，对照原版无锚点语义）', () => {
+  it('全部隐藏的标注不进映射（卡片不渲染，无锚点语义）', () => {
     const only = fakeSpan('a1')
     const map = collectAnnotationDomMap([only], () => true)
     expect(map.has('a1')).toBe(false)

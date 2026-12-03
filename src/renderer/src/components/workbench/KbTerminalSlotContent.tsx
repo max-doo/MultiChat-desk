@@ -61,7 +61,7 @@ function KbTerminalSlotContentInner({
           kbCompactHeader={true}
         />
       ) : (
-        <div className="flex-1 min-h-0 bg-[#101418]" />
+        <div className="flex-1 min-h-0 bg-[#141414]" />
       )}
     </TerminalHostProvider>
   )

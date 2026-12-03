@@ -1,19 +1,19 @@
 /**
- * 编辑器内选中文本的专属右键/快捷菜单桥（TipTap/BlockNote 内核迁移版）。
+ * 编辑器内选中文本的专属右键/快捷菜单桥。
  *
- * 对照原版 WorkbenchSelectionMenuPlugin.tsx 逐行移植：
+ * 语义规格：
  * - contextmenu 监听挂编辑器根 DOM（prosemirrorView.dom），选区文本提取改走
  *   facade.getSelectedText()，window.getSelection() 降级链保留；
  * - 视口溢出钳制（x: innerWidth-220 / y: innerHeight-260）、Esc/外部点击关闭、
  *   code 文件仅留 mindmap 项、filePaneId 伴读菜单收口——全部逐字对齐；
  * - 共享器件 WorkbenchSelectionMenu / FreeCompanionMenu / store hooks 直接复用不移植。
  *
- * 原版偏差（发现即报，未改动语义）：
+ * 沿用原有问题（有意不改）：
  *   handleMindmap 的 headingPath 推导从编辑器根元素向上走 previousElementSibling，
- *   与「选区所在位置」无关——Lexical 版同样如此（大概率一直产出空数组或无关标题），
- *   属原有问题，迁移版逐字保留，不在本波次修复。
+ *   与「选区所在位置」无关（大概率一直产出空数组或无关标题）——
+ *   属历史遗留问题，有意逐字保留待专门处理。
  *
- * 迁移后新增（非移植项）：选区捕获点同步提取 markdown 原文切片（facade.getSelectedMarkdown，
+ * 新增能力：选区捕获点同步提取 markdown 原文切片（facade.getSelectedMarkdown，
  * 边界吞噬紧邻行内语法）；AI 动作/导图/伴读注入一律发送 markdown 形态，
  * 「复制选中文本」保持纯文本原语义，「复制 Markdown」为新增菜单项（切片提取失败时不显示）。
  */
@@ -40,7 +40,7 @@ interface Props {
   facade: MarkdownEditorFacade
 }
 
-/** 视口溢出钳制（原版逐字口径；纯函数抽出以便 headless 实证） */
+/** 视口溢出钳制（纯函数抽出以便 headless 实证） */
 export function clampMenuPosition(clientX: number, clientY: number, innerWidth: number, innerHeight: number): { x: number; y: number } {
   return {
     x: Math.min(clientX, innerWidth - 220),

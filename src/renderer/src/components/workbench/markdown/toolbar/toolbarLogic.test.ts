@@ -1,7 +1,7 @@
 /**
  * toolbarLogic headless 实证——sup/sub 原子 toggle、脚注插入管线、块类型决策。
  * 工具栏 DOM 渲染/视觉留 CDP 验收；facade 侧控件行为（applyBlockType/toggleInlineFormat/
- * insertBlocksAtCursor）由 w6 editorFacade.test 覆盖，此处验证工具栏的接线决策。
+ * insertBlocksAtCursor）由 editorFacade 测试覆盖，此处验证工具栏的接线决策。
  */
 import { describe, it, expect } from 'vitest'
 import { BlockNoteEditor } from '@blocknote/core'

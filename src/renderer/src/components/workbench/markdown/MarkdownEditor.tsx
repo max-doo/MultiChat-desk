@@ -1,19 +1,17 @@
 /**
- * MarkdownEditor —— Lexical → TipTap(BlockNote) 迁移的新内核装配骨架（w4 交付）。
+ * MarkdownEditor —— markdown 富文本内核（BlockNote/TipTap）装配骨架。
  *
- * 本轮范围（w4 骨架与同步链 + w9 外壳切换挂接）：
- * - useCreateBlockNote + markdown schema（占位 spec，w5 接管 markdown/nodes/ 后替换渲染层）
+ * 装配内容：
+ * - useCreateBlockNote + markdown schema
  * - 载入链：extractMarkdownEnvelope → parseMarkdownToIr → irBlocksToBnJson → 替换文档
  * - 同步链：onChange → diff → markDirty → 250ms 防抖 flush → assemble → joinEnvelope
- *   → updateActiveContent（store 用法参照 MarkdownSyncPlugin）
+ *   → updateActiveContent
  * - 外部内容变化（activeFileContent 被外部重载 / 源码模式切回）→ 重建 fidelity 会话 + 替换文档
- * - readonly 投影：activeFileReadOnly → editor.isEditable（spike Q14：程序化更新仍可行）
+ * - readonly 投影：activeFileReadOnly → editor.isEditable（程序化更新仍可行）
  * - zh locale + dictionary 浅合并；--bn-* CSS 变量入口（.mc-bn-root）
- * - w9 挂接：pasteHandler 粘贴链 / 代码高亮 _tiptapOptions / sideMenu / MarkdownUxPluginSet /
+ * - 挂接：pasteHandler 粘贴链 / 代码高亮 _tiptapOptions / sideMenu / MarkdownUxPluginSet /
  *   门面挂载装配缝（getActiveMarkdownBnEditor / getActiveMarkdownEditorFacade）
  *
- * 本轮不做：输入规则族（后续波次）、pending insert/bar（AI 暂存）、批注投影挂载
- * （w8 createAnnotationPmPlugin/createAnnotationBridge 留位见下行注释，Decoration 方案后续波次）。
  * 组件按「无 props、内部全走 store」设计，外壳直接挂载即可。
  */
 
@@ -57,6 +55,7 @@ import {
   type BnJsonBlock
 } from './core/irBlockNote'
 import { createCustomBlockSpecs, createCustomInlineContentSpecs } from './nodes'
+import { codeBlockReactSpec } from './nodes/codeBlock'
 import { useWorkbenchStore } from '../../../store/workbenchStore'
 import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../../store/workbenchPaneContext'
 import { useAnnotationStore } from '../../../store/annotationStore'
@@ -102,9 +101,11 @@ if (import.meta.env.DEV) {
 }
 
 /**
- * 生产 schema：契约命名表用 w5 交付的 React 实现（markdown/nodes/），
+ * 生产 schema：契约命名表用 markdown/nodes/ 的 React 实现，
  * 适配层扩展件（mcLink/inlineCode/列表 override/codeBlock override/highlight）
  * 与 harness 共用同一份 vanilla 定义——渲染层无状态，文档 JSON 形态两侧一致。
+ * codeBlock 例外：生产以 nodes/codeBlock 的 React frame spec（header + 折叠 + 复制）
+ * 覆盖 vanilla stub 渲染——propSchema 两侧逐键一致，仅渲染层替换。
  * spec 定义无运行时状态，跨编辑器实例共享安全（单例）。
  */
 const markdownBnSchema = (() => {
@@ -113,7 +114,8 @@ const markdownBnSchema = (() => {
     blockSpecs: {
       ...defaultBlockSpecs,
       ...createCustomBlockSpecs(),
-      ...ext.blockOverrides
+      ...ext.blockOverrides,
+      codeBlock: codeBlockReactSpec()
     } as never,
     inlineContentSpecs: {
       ...defaultInlineContentSpecs,
@@ -130,12 +132,12 @@ const markdownBnSchema = (() => {
 /**
  * zh locale 浅合并入口：项目文案覆盖在此追加键。
  *
- * placeholders 覆盖语义（视觉对齐原版 Lexical）：
- * - default 及块级类型占位全部置空串——原版编辑器没有「空块输入提示」，
+ * placeholders 覆盖语义：
+ * - default 及块级类型占位全部置空串——编辑器不提供「空块输入提示」，
  *   BN 的逐块提示（输入文本…/标题/列表）会破坏复刻观感；
  * - emptyDocument 置空串：空文档占位文案由 bnTheme.css 的 ::after 规则统一承载，
  *   避免与 BN 注入的 runtime CSS 规则级联冲突（default 规则同特异性后写会盖掉
- *   emptyDocument，css 层以更高特异性兜底，聚焦时提示仍在——原版行为）；
+ *   emptyDocument，css 层以更高特异性兜底，聚焦时提示仍在）；
  * - 置空而非删键：JSON.stringify(undefined) 会让 BN 的 insertRule 静默失败，
  *   空串渲染为空 ::after 视觉无副作用。
  */
@@ -254,7 +256,7 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
   // 伴读菜单渲染在本层（编辑器组件常驻）而非侧菜单——侧菜单随悬停隐藏卸载不影响其存活。
   const filePaneId = useFilePaneId()
 
-  // 文件切换即重建编辑器（history 自然清空，等价 Lexical 的 CLEAR_HISTORY_COMMAND）
+  // 文件切换即重建编辑器（history 自然清空，无需显式清空命令）
   const editor = useCreateBlockNote(
     {
       schema: markdownBnSchema,
@@ -267,17 +269,17 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
       sideMenu: { hoverMargin: 64 } as never,
       // 粘贴链：修正案 §8.4 单函数内顺序分支（图片 > $$公式 > 脚注/引文/注释 > 裸链 > 默认管线兜底）
       pasteHandler: pasteHandler as never,
-      // 输入规则接线（w7）：BN 原生块级输入规则与 Lexical 语义不符且干扰接管链——
-      // heading/quote 的键入转换已被 w7 全字符接管屏蔽（残差=无尾随空格），
+      // 输入规则接线：BN 原生块级输入规则与项目规则语义不符且干扰接管链——
+      // heading/quote 的键入转换已被全字符接管屏蔽（残差=无尾随空格），
       // 但 ENTER 穿透实证存在（`###`+ENTER 被 BN 转为标题、```+ENTER 块分裂为空）；
       // divider 的 `---` 键入即时转换抢占项目规则的 ENTER 语义。三者经 disableExtensions
       // 整体禁用（连带 keyboardShortcuts 移除——Mod-Alt 标题系/Mod-Shift 列表系在原
-      // Lexical 版本就不存在，无损）。列表三件套/codeBlock 的输入规则已随 spec override
+      // 上游本来就不存在，无损）。列表三件套/codeBlock 的输入规则已随 spec override
       // 消失；mark 级原生规则（bold/italic/strike/code）经实证不注册（tiptap 注册表
       // 与块级不同源），无需处理。
       disableExtensions: ['heading-shortcuts', 'quote-block-shortcuts', 'divider-block-shortcuts'] as never,
-      // w7 UX 插件族的 PM 通道：代码块 Prism 高亮 decoration。
-      // 【批注留位】w8 createAnnotationPmPlugin() 的 tiptap 扩展包装在同一数组追加（挂接清单 §9.1）。
+      // UX 插件族的 PM 通道：代码块 Prism 高亮 decoration。
+      // 批注 createAnnotationPmPlugin() 的 tiptap 扩展包装在同一数组追加。
       _tiptapOptions: {
         // 代码高亮 + 脚注状态投影均为 Decoration 通道（冻结修复实证结论：
         // 编辑器内 DOM 的视图态投影必须走 PM 自身渲染，禁止 update/onChange 链路 setAttribute）
@@ -411,7 +413,7 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
     // 此处覆盖的是「同实例文档被外部重载/源码模式切回」路径
     annotationBridgeRef.current?.notifyDocumentReplaced()
 
-    // 正文导入完成后广播（批注等消费方监听此事件，契约语义对齐 Lexical 版）
+    // 正文导入完成后广播（批注等消费方监听此事件）
     requestAnimationFrame(() => {
       window.dispatchEvent(
         new CustomEvent('workbench:markdown-imported', {
@@ -505,7 +507,7 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
     }
   }, [editor, setMarkdownSyncFlusher, updateActiveContent, wbStoreApi])
 
-  // —— readonly 投影（spike Q14：只读下程序化更新仍可行） ——
+  // —— readonly 投影（只读下程序化更新仍可行） ——
   useEffect(() => {
     editor.isEditable = !activeFileReadOnly
   }, [editor, activeFileReadOnly])
@@ -583,12 +585,12 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
         // 编辑区本体配色由 bnTheme.css 按 data-reader-theme/data-reader-canvas 矩阵复刻
         theme={markdownBackgroundTheme === 'dark' ? 'dark' : 'light'}
         formattingToolbar={false}
-        // slash 菜单走 w7 中文化定制（MarkdownUxPluginSet 内 MarkdownSlashMenu），默认实现关闭
+        // slash 菜单走中文化定制（MarkdownUxPluginSet 内 MarkdownSlashMenu），默认实现关闭
         slashMenu={false}
         // 侧菜单：0.57 的 BN 默认 UI 依赖外部皮肤（ComponentsContext，@blocknote/mantine），
         // 未提供时此布尔开关实际无效且默认组件渲染即崩溃——项目不引皮肤包，
         // 侧菜单由 MarkdownSideMenuController 以原生 Controller + 自定义两按钮组件承载
-        // （拖拽手柄 + `+` 菜单，对齐原版 WorkbenchDraggableBlockPlugin 形态）
+        // （拖拽手柄 + `+` 菜单，对齐既定交互 形态）
         sideMenu={false}
         linkToolbar={false}
         filePanel={false}

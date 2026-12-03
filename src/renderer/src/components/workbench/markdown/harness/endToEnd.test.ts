@@ -1,5 +1,5 @@
 /**
- * headless 端到端验收 —— 清单 §2.4 步骤 1-5 的逻辑层复跑（架构第七节验收路径 2）。
+ * headless 端到端验收。
  *
  * 验收五场景：
  *  S1 无编辑字节恒等（corpus-full / corpus-crlf / corpus-bom-noeol 三语料）
@@ -9,7 +9,7 @@
  *  S5 frontmatter 不动 body
  * 另附 inlineCode 裁定实证（原子 inline vs PM code mark）。
  *
- * 语料复用 scratch/markdown-inventory/corpus/（与内核无关，清单 §2.4 契约）。
+ * 语料复用 scratch/markdown-inventory/corpus/（与内核无关）。
  */
 
 import { describe, it, expect } from 'vitest'
@@ -305,7 +305,7 @@ describe('e2e S4: 块重排/插入/删除未编辑块不动', () => {
   it('重复 id（复制粘贴场景实证）：binding key 唯一且内容正确的块各自保真', () => {
     const raw = loadCorpus('corpus-full.md')
     const session = boot(raw)
-    // spike Q2 实证：insertBlocks 显式传入已存在 id → 静默重复（复制粘贴的本质形态）
+    // insertBlocks 显式传入已存在 id → 静默重复（复制粘贴的本质形态）
     const dupSource = session.editor.document[0]
     const dupCopy = JSON.parse(JSON.stringify(dupSource)) as BnJsonBlock
     const insertAfter = session.editor.document[session.editor.document.length - 1].id as string

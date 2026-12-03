@@ -11,7 +11,7 @@ export interface ReaderThemePreset {
 export const READER_THEME_PRESETS: ReaderThemePreset[] = [
   { id: 'light', label: '默认纸白', swatch: '#FFFFFF' },
   { id: 'sepia', label: '羊皮纸', swatch: '#F7F1E3' },
-  { id: 'green', label: '豆沙绿', swatch: '#E3EDCD' },
+  { id: 'green', label: '护眼绿', swatch: '#EAF3EC' },
   { id: 'dark', label: '中性暗黑', swatch: '#1E1E1E' }
 ]
 
@@ -40,7 +40,7 @@ export default function WorkbenchReaderThemePicker({
       buttonTitle={`背景颜色 (${current.label})`}
       buttonClassName={`h-8 px-2 flex items-center gap-1.5 rounded-md transition-colors text-body ${
         isDark
-          ? 'text-[#E4E4E7] hover:bg-white/10'
+          ? 'text-[#e5e5e5] hover:bg-white/10'
           : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
       }`}
       buttonContent={
@@ -69,7 +69,7 @@ export default function WorkbenchReaderThemePicker({
                     ? 'bg-primary/20 text-blue-300 font-medium'
                     : 'bg-primary/10 text-primary font-medium'
                   : isDark
-                    ? 'text-[#E4E4E7] hover:bg-white/10'
+                    ? 'text-[#e5e5e5] hover:bg-white/10'
                     : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/5'
               }`}
             >

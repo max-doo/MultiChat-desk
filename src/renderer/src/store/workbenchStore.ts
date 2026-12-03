@@ -3491,7 +3491,7 @@ async function reconcileActiveFileWithTree(
    *
    * wysiwyg 模式：派发 workbench:insert-reply 事件，
    * 由 MarkdownSyncPlugin 在光标上次停留处以「待确认高亮」插入（✓采纳/✗撤回）。
-   * source 模式：Lexical 未挂载，直接在末尾追加正文并落盘（无确认交互）。
+   * source 模式：富文本内核未挂载，直接在末尾追加正文并落盘（无确认交互）。
    */
   insertReplyIntoActiveMarkdown: async (
     replyMd: string,
@@ -3518,7 +3518,7 @@ async function reconcileActiveFileWithTree(
     }
 
     if (editorMode === 'wysiwyg') {
-      // 交给 Lexical 在光标处待确认插入；正文由 Lexical 回写。
+      // 交给富文本内核在光标处待确认插入；正文由内核回写。
       // 同时带上会话元数据，插入回写时才能补 source_kind，避免变成普通 Markdown。
       const platform =
         useAppStore.getState().models.find(model => model.id === meta?.platformId)?.name ??
@@ -4498,7 +4498,7 @@ async function reconcileActiveFileWithTree(
     if (get().editorMode !== mode) {
       get().flushActiveEditorSync()
     }
-    // 2MB 以上文档固定源码模式：Lexical 整篇导入会卡死，且标注也无法安全映射。
+    // 2MB 以上文档固定源码模式：富文本整篇导入会卡死，且标注也无法安全映射。
     const size = get().activeFileSize ?? 0
     if (mode === 'wysiwyg' && size > 2 * 1024 * 1024) {
       set({ editorMode: 'source' })
@@ -5000,7 +5000,7 @@ async function reconcileActiveFileWithTree(
     if (get().isGitBusy) return { success: false, failure: 'failed', error: '正在执行其他操作' }
     set({ isGitBusy: true })
     try {
-      // 若当前编辑器正打开目标文件，先刷清 Lexical 增量缓冲并取消自动保存定时器，
+      // 若当前编辑器正打开目标文件，先刷清编辑器增量缓冲并取消自动保存定时器，
       // 防止撤回磁盘内容后几百毫秒被残留的自动保存写回旧文本。
       if (activeFilePath === change.path) {
         get().flushActiveEditorSync()

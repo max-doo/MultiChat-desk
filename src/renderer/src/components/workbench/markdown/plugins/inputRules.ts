@@ -1,7 +1,7 @@
 /**
- * Markdown 即时输入转换接线 —— inputRuleLogic（w2 纯逻辑层）→ ProseMirror/tiptap 桥。
+ * Markdown 即时输入转换接线 —— core/inputRuleLogic 纯逻辑层 → ProseMirror/tiptap 桥。
  *
- * 通道决策（实证优先，对照 spike Q6）：
+ * 通道决策：
  * - 键入路径用 handleTextInput（pre-insertion）**命中项目规则才接管**：
  *   先手动插入字符（tr.insertText，单事务第一步），再按插入后文本评估项目规则。
  *   命中即同事务完成转换并 dispatch（return true）；未命中则丢弃事务 return false
@@ -9,8 +9,8 @@
  *   放行是硬需求而非可选优化：PM 插件按 priority 短路（本扩展 1000 在最前），
  *   全字符接管曾让 `/`、`[[`、`@` 永远到不了 BN SuggestionMenu 的 handleTextInput
  *   （其触发符捕获依赖同一通道），slash 菜单/双链 typeahead 全灭。
- *   放行后活跃的 tiptap 原生 mark 输入规则（bold/italic/strike/code，实证于
- *   probeNativeRules）语义与项目规则等价，且项目规则命中时优先评估先行消费，
+ *   放行后活跃的 tiptap 原生 mark 输入规则（bold/italic/strike/code）
+ *   语义与项目规则等价，且项目规则命中时优先评估先行消费，
  *   原生规则只在项目规则未命中的边缘形态介入，残留差异可接受；
  *   原生块级规则实证已全部失活（disableExtensions + spec override）。
  * - ENTER 路径用 handleKeyDown（key === 'Enter'、无修饰键、塌陷光标）：
@@ -19,14 +19,14 @@
  *   行文本」为准，pre-insertion 模拟在空格收尾规则的边界情形存在微妙偏差；
  *   先插后转（同事务）使文本数学天然正确，且避免双事务的 undo 噪音。
  *
- * 平坦模型（与 w2 模块注释对齐）：
+ * 平坦模型：
  * - 光标宿主 = 光标所在文本节点（nodeBefore 起点 + textLength 覆盖 caret）；
  *   text 取宿主节点 [起点, caret) 段（$ 截断语义）。
  * - 指令偏移全部为宿主节点相对——原子 inline/lineBreak 不在文本节点内，偏移直映 PM 位置。
  * - elementEligible：根级直接子块（blockContainer 父为 blockGroup）+ caret 在块内
- *   首个文本节点内 + 块类型不在排除清单（quote/三类列表项——对齐 Lexical shadow root 语义）。
+ *   首个文本节点内 + 块类型不在排除清单（quote/三类列表项）。
  * - 代码块/行内代码上下文：宿主或祖先链命中即整体不评估。
- * - inert 规则（htmlTable/blockEquation/bareLink）不在接线范围（w2 注册表注释保留）。
+ * - inert 规则（htmlTable/blockEquation/bareLink）不在接线范围。
  *
  * 执行映射（单事务内完成，meta mcInputRule 标记供诊断）：
  * - convertBlock：先删被规则消耗的行首前缀（offsets 直接命中 PM 坐标，
@@ -54,7 +54,7 @@ import type { IrMark } from '../core/irTypes'
 /** 诊断/测试 meta 键：输入规则执行的事务标记 */
 export const MC_INPUT_RULE_META = 'mcInputRule'
 
-/** elementEligible 排除清单（对齐 Lexical shadow root 语义：引用/列表内不做元素级转换） */
+/** elementEligible 排除清单（引用/列表内不做元素级转换） */
 const ELEMENT_INELIGIBLE_TYPES = new Set(['quote', 'bulletListItem', 'numberedListItem', 'checkListItem'])
 
 // —————————————————————————————— 最小结构化类型（与 harness 风格一致，不依赖 pm 包类型） ——————————————————————————————
@@ -173,8 +173,7 @@ export function caretRuleContext(doc: PmNode, from: number): CaretRuleContext | 
   let containerPos = -1
   let containerParentIsGroup = false
   // 嵌套标记：光标容器之上仍存在 blockContainer 祖先（列表/引用嵌套子块）——
-  // elementEligible 要求根级直接子块（对齐 Lexical rootOrShadowRoot 语义：
-  // 嵌套结构内不做元素级转换，实证于 w2 模块注释）。
+  // elementEligible 要求根级直接子块，嵌套结构内不做元素级转换。
   let hasAncestorContainer = false
   let childDepth = $from.depth
   for (let depth = $from.depth; depth >= 1; depth--) {
@@ -277,6 +276,16 @@ export function collectFootnoteDefIds(doc: PmNode): Set<string> {
     return true
   })
   return ids
+}
+
+/**
+ * 行文本是否可能命中脚注定义输入规则（`[^id]:` 前缀，最多 3 空格缩进）。
+ * 仅作惰性门控：不匹配时跳过 `collectFootnoteDefIds` 的全文档扫描——
+ * 该扫描本只在脚注规则候选时有意义，此前在每次键入/回车都无条件跑一遍
+ * （2026-12-03 大文档性能实证发现的输入延迟来源之一）。
+ */
+function lineMayMatchFootnoteDefRule(text: string): boolean {
+  return /^[ \t]{0,3}\[\^/.test(text)
 }
 
 // —————————————————————————————— inline 片段构建（scratch 通道） ——————————————————————————————
@@ -438,7 +447,7 @@ export function executeConvertBlock(
   const liveContainer = (tr.doc as unknown as { nodeAt: (pos: number) => PmNode | null }).nodeAt(ctx.containerPos)
   if (!liveContainer || liveContainer.type.name !== 'blockContainer') return false
   tr.replaceWith(ctx.containerPos, ctx.containerPos + liveContainer.nodeSize, containerNode as never)
-  // 光标落到替换块之后（对齐 Lexical selectNext 语义的最佳近似）
+  // 光标落到替换块之后
   try {
     const after = Math.min(ctx.containerPos + containerNode.nodeSize + 1, tr.doc.content.size)
     tr.setSelection(Selection.near(tr.doc.resolve(after) as never, 1) as never)
@@ -520,7 +529,7 @@ function executeTableDivider(
     }
   }
 
-  // 分隔行本身清空（对齐原版：无论是否命中表格，divider 行都不保留）
+  // 分隔行本身清空（无论是否命中表格，divider 行都不保留）
   if (action.remainderStart > 0) {
     tr.delete(ctx.hostPos, ctx.hostPos + action.remainderStart)
   }
@@ -648,7 +657,7 @@ export const mcInputRulesPluginKey = new PluginKey('mcInputRules')
 /**
  * 输入规则接线的 tiptap 扩展（经 `_tiptapOptions.extensions` 挂载，priority:1000）。
  *
- * 配套的内置规则审计结论（详见交付报告审计表）：
+ * 配套的内置规则审计结论：
  * - heading/quote/divider 的 BN 块级输入规则须禁用（`disableExtensions` 追加
  *   'heading-shortcuts','quote-block-shortcuts','divider-block-shortcuts'）；
  *   列表三件套/代码块的 spec 已被项目 override，其内置规则天然不存在。
@@ -679,7 +688,7 @@ export const markdownInputRulesExtension = Extension.create({
             // 全字符接管曾是屏蔽原生 mark 输入规则的防御手段，但实证（probeNativeRules）
             // 原生块级规则已全部失活，仅 bold/italic/strike/code 的 mark 规则活跃，
             // 且其语义与项目规则等价（项目规则在命中时先评估、永远优先）；
-            // 未命中边缘的差异（tiptap 宽松版 vs Lexical 严格版边界）属可接受残留。
+            // 未命中边缘的差异（tiptap 宽松版 vs 上游严格版边界）属可接受残留。
             tr.insertText(text, from, to)
 
             const ctx = caretRuleContext(tr.doc, from + 1)
@@ -696,7 +705,9 @@ export const markdownInputRulesExtension = Extension.create({
                 calloutEligible: ctx.calloutEligible,
                 charAfterCaret: ctx.charAfterCaret,
                 hasNextBlock: ctx.hasNextBlock,
-                existingFootnoteDefIds: collectFootnoteDefIds(tr.doc)
+                existingFootnoteDefIds: lineMayMatchFootnoteDefRule(ctx.text)
+                  ? collectFootnoteDefIds(tr.doc)
+                  : undefined
               }
             )
 
@@ -728,7 +739,9 @@ export const markdownInputRulesExtension = Extension.create({
                 calloutEligible: ctx.calloutEligible,
                 charAfterCaret: ctx.charAfterCaret,
                 hasNextBlock: ctx.hasNextBlock,
-                existingFootnoteDefIds: collectFootnoteDefIds(v.state.doc)
+                existingFootnoteDefIds: lineMayMatchFootnoteDefRule(ctx.text)
+                  ? collectFootnoteDefIds(v.state.doc)
+                  : undefined
               }
             )
             if (!action) return false

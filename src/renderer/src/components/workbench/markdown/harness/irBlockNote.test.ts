@@ -4,7 +4,7 @@
  * 覆盖：
  * - hardBreak 三形态（spaces/backslash/soft）经 lineBreak 原子的往返保真
  * - 可选 prop 存在性语义（wikiLink 空别名、link title、image title/attrs）
- * - assignBindingKeys 重复 id 序号后缀（架构修正案第 5 条）
+ * - assignBindingKeys 重复 id 序号后缀
  * - diffBnTopLevel 的内容变化识别与 id 不敏感
  * - PM json（attrs）/ BN json（props）双形态输入
  * - 表格 tableCell/tableParagraph 下钻、列表嵌套 children
@@ -183,7 +183,7 @@ describe('diffBnTopLevel', () => {
     const leafA: BnJsonBlock = { id: 'x', type: 'paragraph', props: {}, content: [] }
     const leafB: BnJsonBlock = { id: 'x', type: 'paragraph', props: { textAlignment: undefined }, content: [] }
     expect(deepEqualBn(leafA, leafB)).toBe(true)
-    // 对象级不对称（一边整个 props 缺失）保守判不等——误判 dirty 宁多勿少（spike Q2 建议）
+    // 对象级不对称（一边整个 props 缺失）保守判不等——误判 dirty 宁多勿少
     const missingProps: BnJsonBlock = { id: 'x', type: 'paragraph', content: [] }
     expect(deepEqualBn(missingProps, leafB)).toBe(false)
     // 显式真值差异必判 dirty

@@ -1,12 +1,12 @@
 /**
- * headless 端到端验收 harness 驱动 —— w4 交付。
+ * headless 端到端验收 harness 驱动。
  *
- * 管道（架构契约第一节）：
+ * 管道：
  *   extractMarkdownEnvelope → parseMarkdownToIr → irBlocksToBnJson
  *   → editor.create + enablePlugins 补丁 → diff + markDirty
  *   → assembleIncrementalMarkdown → joinMarkdownEnvelope → 断言
  *
- * enablePlugins 补丁必要性见 spike 报告发现 B：
+ * enablePlugins 补丁必要性：
  * headless 初始 EditorState 不含 PM 插件（插件在 mount 时才 reconfigure），
  * 不补丁则 undo/inputRules 全都不存在，测的是假语义。
  */
@@ -29,7 +29,7 @@ import type { IrBlock } from '../core/irTypes'
 
 /**
  * headless 状态下 tiptap v3 的初始 EditorState 不含任何 PM 插件
- * （移植自 scratch/spike-blocknote/helpers.ts，原文件属 w1 不直接 import）。
+ * 同 nodes/testHelpers.ts 的 enablePlugins 补丁。
  */
 export function enablePlugins(editor: BlockNoteEditor): void {
   const tt = editor._tiptapEditor as unknown as {

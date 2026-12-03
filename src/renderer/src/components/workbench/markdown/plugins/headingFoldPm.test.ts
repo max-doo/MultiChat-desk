@@ -1,10 +1,10 @@
 /**
- * 标题折叠 PM decoration 投影的 headless 实证 —— F-1 修复的钉死测试。
+ * 标题折叠 PM decoration 投影的 headless 实证。
  *
- * 验收矩阵（对照修复要求）：
+ * 验收矩阵：
  * - meta 投影 → Decoration.node 落在 blockContainer 本体（pos 即容器起点，
  *   覆盖完整 nodeSize），attr/class 口径与 CSS/GitGutter 消费点逐字兼容；
- * - typing（普通编辑）后投影保持——旧 setAttribute 路径的死因（载体被换）在
+ * - typing（普通编辑）后投影保持——setAttribute 路径的死因（载体被换）在
  *   decoration 通道下结构性免疫（PM 渲染管线自带投影重建）；
  * - 展开（空投影 meta）→ decoration 清空；
  * - 删除隐藏块后重建正确（位置与命中随文档漂移）；
@@ -13,7 +13,7 @@
  * - id 集在 docChanged 后保持（React 侧未再分发时投影语义不丢）。
  *
  * 驱动方式与 annotationDecorations.test.ts 一致：create + extensions + enablePlugins
- * 补丁（spike 发现 B：不补丁则插件不在 state，测的是假语义）。
+ * 补丁（不补丁则插件不在 state，测的是假语义）。
  */
 import { describe, it, expect } from 'vitest'
 import { BlockNoteEditor } from '@blocknote/core'

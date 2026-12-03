@@ -152,7 +152,7 @@ describe('customImage 块', () => {
       { type: 'customImage', props: { alt: 'a', src: 's.png' } }
     ])
     const img = looseDoc(editor)[0]
-    // 记录实证形态供 w4 适配层参考：undefined-default props 在 BN json 中的呈现
+    // 记录实证形态供适配层参考：undefined-default props 在 BN json 中的呈现
     console.log('customImage partial props json:', JSON.stringify(img.props))
     const editor2 = roundTrip(editor)
     expect(looseDoc(editor2)[0].props.src).toBe('s.png')

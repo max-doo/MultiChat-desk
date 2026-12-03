@@ -1,6 +1,6 @@
 /**
  * MarkdownEditorFacade —— markdown 内核运行时门面的接口定义 +
- * 基于 BlockNoteEditor 的实现（w6_api 交付）。
+ * 基于 BlockNoteEditor 的实现。
  *
  * 实现依据（全部经 probe.test.ts 实证，不发明 API）：
  * - PM 位置算术：分支节点内容起点 = pos+1（逐子节点累加 nodeSize）；
@@ -10,7 +10,7 @@
  * - 自定义 lineBreak/hardBreak 无 leafText：textBetween 输出为空——
  *   文本提取必须自走树（本文件的 unit 收集管道），不能依赖 BN getSelectedText
  * - insertContentAt(pos, blockContainerJson) 段中拆分段落插入块级内容，
- *   语义与 Lexical insertNodes 等价（AI 插入回复的底层原语）
+ *   是 AI 插入回复的底层原语
  * - canUndo/canRedo：prosemirror-history 的 undoDepth/redoDepth(state)
  * - 选区读写：tiptap commands.setTextSelection + PM selection.from/to
  *
@@ -550,7 +550,7 @@ function insertableToBnJson(block: FacadeInsertableBlock): BnJsonBlock {
       return { type: 'table', content: { type: 'tableContent', rows } }
     }
     case 'hr':
-      return { type: 'hr', props: { marker: '***' } }
+      return { type: 'hr', props: { marker: '---' } }
     case 'image':
       return {
         type: 'customImage',
@@ -643,7 +643,7 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
   getBlockInlines(key: string): IrInline[] | null {
     const block = this.findBlock(key)
     if (!block) return null
-    // 经 BN document json → IR 适配（复用 w4 适配层，天然内核无关口径）
+    // 经 BN document json → IR 适配（复用适配层，天然内核无关口径）
     const bnBlocks = JSON.parse(JSON.stringify(this.editor.document)) as BnJsonBlock[]
     const findInJson = (list: BnJsonBlock[]): BnJsonBlock | null => {
       for (const candidate of list) {
@@ -1245,7 +1245,7 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
   }
 }
 
-/** 工厂：装配层（w4/主控）在编辑器创建后挂载门面 */
+/** 工厂：装配层在编辑器创建后挂载门面 */
 export function createMarkdownEditorFacade(
   editor: BlockNoteEditor,
   options: MarkdownEditorFacadeOptions = {}

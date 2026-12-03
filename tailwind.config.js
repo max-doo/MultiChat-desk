@@ -1,15 +1,21 @@
 /** @type {import('tailwindcss').Config} */
+const colors = require('tailwindcss/colors')
+
 module.exports = {
   content: ['./src/renderer/index.html', './src/renderer/src/**/*.{js,ts,jsx,tsx}'],
   darkMode: 'class',
   theme: {
     extend: {
       colors: {
+        // 冷灰调色板统一映射到 neutral，避免历史 gray/slate/zinc 类继续带蓝调。
+        gray: colors.neutral,
+        slate: colors.neutral,
+        zinc: colors.neutral,
         primary: '#3b82f6', /* Deepened blue theme color */
-        app: '#fcfdff', /* Slightly blueish white for app bg */
+        app: '#fcfcfc', /* Neutral white for app bg */
         sidebar: 'rgba(255, 255, 255, 0.8)', /* Glassmorphic sidebar bg */
-        'text-primary': '#1f2937', /* Softer dark for primary text */
-        'text-secondary': '#6b7280',
+        'text-primary': '#262626', /* Neutral dark for primary text */
+        'text-secondary': '#737373',
         'diffuse-yellow': '#FFF5D6',
         'diffuse-pink': '#FFC8DA',
         'diffuse-blue-light': '#D2E8FF',

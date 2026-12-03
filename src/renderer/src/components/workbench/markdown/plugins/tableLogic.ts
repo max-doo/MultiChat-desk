@@ -1,13 +1,13 @@
 /**
- * 表格交互纯逻辑层（PM 最小结构类型 + prosemirror-tables，headless 可测）—— w2_ser 第三阶段。
+ * 表格交互纯逻辑层（PM 最小结构类型 + prosemirror-tables，headless 可测）。
  *
- * 设计依据（实证，见交付报告）：
+ * 设计依据（实证）：
  * - BN table schema 与 prosemirror-tables 兼容：table/tableRow/tableCell+tableHeader
  *   各带 tableRole，cell attrs 含 colspan/rowspan/colwidth——行列命令直接可用；
  * - deleteRow/deleteColumn/deleteTable 的整表删除形态会把 table 容器删成空 blockContainer
  *   （schema 不允许空容器，PM 拒绝）——降级为删除整个 blockContainer（BN removeBlocks 等价）；
  * - 列宽写 cell colwidth attr（BN columnWidths 的存储真相）；不回写 markdown 的保证
- *   由同步链 diff 归一承担（bnTableToIr 不输出列宽、序列化无列宽语义——见报告裁决）。
+ *   由同步链 diff 归一承担（bnTableToIr 不输出列宽、序列化无列宽语义）。
  */
 import type { BlockNoteEditor } from '@blocknote/core'
 import {
@@ -158,9 +158,9 @@ export type TableAction =
 
 /**
  * 执行表格行列操作（当前选区所在表格）。
- * 语义对照原版 WorkbenchTableActionMenuPlugin：
+ * 语义WorkbenchTableActionMenuPlugin：
  * - 插行/插列/删行/删列经 prosemirror-tables 命令（新版为空单元格，表头形态跟随）；
- * - 删除唯一行/唯一列/整表 → 整个表格块移除（对齐原版 deleteTable 删整个 tableNode）。
+ * - 删除唯一行/唯一列/整表 → 整个表格块移除（deleteTable 删整个 tableNode）。
  * 不在表格内时 no-op 返回 false。
  */
 export function applyTableAction(editor: BlockNoteEditor, action: TableAction): boolean {
@@ -178,7 +178,7 @@ export function applyTableAction(editor: BlockNoteEditor, action: TableAction): 
   if (action.type === 'row') {
     if (action.action === 'delete') {
       if (singleCell || tableRowCount(state, ctx.tablePos) === 1) {
-        // 删除唯一行 = 删除整表（原版 deleteTable 语义；PM 不允许空表）
+        // 删除唯一行 = 删除整表（deleteTable 语义；PM 不允许空表）
         return ctx.containerPos >= 0 ? removeTableBlock(editor, ctx.containerPos) : false
       }
       return runTableCommand(editor, deleteRow as never)
@@ -346,7 +346,7 @@ export function readColumnWidthsAt(state: PmStateLike, tablePos: number): (numbe
 
 /**
  * 光标（非选区）是否在某表格单元格内，返回单元格信息。
- * 对应原版 $getTableCellNodeFromLexicalNode 的显隐判据。
+ * 单元格的显隐判据。
  */
 export function caretInTableCell(editor: BlockNoteEditor): { tablePos: number; cellPos: number; containerPos: number } | null {
   const state = readState(editor)
@@ -357,7 +357,7 @@ export function caretInTableCell(editor: BlockNoteEditor): { tablePos: number; c
 
 /**
  * BN 侧菜单的拖拽手柄按块容器悬停显示——表格内单元格无 blockContainer，
- * 天然不出现「内部块」拖拽手柄（对齐原版「表格内禁用块拖拽」的内层语义）。
+ * 天然不出现「内部块」拖拽手柄（「表格内禁用块拖拽」语义）。
  * 表格块自身（顶层块）的拖拽手柄语义偏差与裁定见交付报告。
  * 本函数是文档性占位：返回「目标 DOM 是否处于表格内」供装配层/CDP 诊断断言。
  */

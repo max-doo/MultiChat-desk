@@ -7,10 +7,10 @@
  * - inline decoration 空区间会被 prosemirror-view 的映射逻辑丢弃（`InlineType.map`
  *   `from >= to ? null`），因此位置跟踪不能依赖 DecorationSet.map，必须自行逐端点映射；
  * - 每笔事务：先 `tr.mapping` 映射全部 tracker 端点（bias +1/-1，不含 inclusive——
- *   边界键入不扩展标注，对齐 Lexical MarkNode 边界语义），再应用 meta 动作，
+ *   边界键入不扩展标注，对齐上游 MarkNode 边界语义），再应用 meta 动作，
  *   最后从 trackers 全量重建 DecorationSet（O(N) 数组构建，比 diff 语义严格且更便宜）；
  * - meta-only 事务无 step，prosemirror-history 不记录——投影天然不进 undo 栈，
- *   不需要 Lexical 时代的 HISTORIC_TAG 纪律性防护。
+ *   不需要 HISTORIC_TAG 纪律性防护。
  *
  * undo 正确性：undo 重放 inverted step，照常走 tr.mapping——对 tracker 而言 undo
  * 与正向编辑无任何区别；全删后 undo 的重插入恰在坍缩点，端点逆映射自动复活。
@@ -69,7 +69,7 @@ function buildDecorations(
   }
   if (entries.length === 0) return DecorationSet.empty
 
-  // 交叠检测：按 from 排序后滑动判定。attrs 附加 data-overlap（对齐 Lexical markOverlap 视觉基线）。
+  // 交叠检测：按 from 排序后滑动判定。attrs 附加 data-overlap（既定 markOverlap 视觉基线）。
   const sorted = entries.slice().sort((a, b) => a.from - b.from || a.to - b.to)
   const overlapped = new Set<string>()
   for (let i = 0; i < sorted.length; i++) {
@@ -89,7 +89,7 @@ function buildDecorations(
         class: 'mc-annotation',
         ...(overlapped.has(entry.id) ? { 'data-overlap': 'true' } : {})
       },
-      // spec：默认 bias（inclusive 关闭）——边界键入不扩展标注，对齐 Lexical MarkNode 边界语义。
+      // spec：默认 bias（inclusive 关闭）——边界键入不扩展标注，对齐上游 MarkNode 边界语义。
       // key 使 PM 渲染 diff 能按 id 复用 DOM，减少交叠重排闪烁。
       { key: `mc-annotation-${entry.id}` }
     )

@@ -77,7 +77,7 @@ function CsvTableView({ isActive = true }: { isActive?: boolean }): JSX.Element 
   const grid = useMemo(() => parseCsvText(activeFileContent ?? ''), [activeFileContent])
   if (grid.rows.length === 0) {
     return (
-      <div className="flex-1 h-full flex items-center justify-center text-[#A1A1AA] text-body bg-white dark:bg-gray-900 select-none">
+      <div className="flex-1 h-full flex items-center justify-center text-[#a3a3a3] text-body bg-white dark:bg-gray-900 select-none">
         空文件
       </div>
     )
@@ -113,8 +113,8 @@ const darkCodeHighlight = HighlightStyle.define([
   { tag: [tags.typeName, tags.className, tags.tagName], color: '#7dd3fc' },
   { tag: [tags.propertyName, tags.attributeName, tags.function(tags.variableName)], color: '#93c5fd' },
   { tag: tags.heading, color: '#79c0ff', fontWeight: '600' },
-  { tag: tags.strong, color: '#f4f4f5', fontWeight: '700' },
-  { tag: tags.emphasis, color: '#e4e4e7', fontStyle: 'italic' },
+  { tag: tags.strong, color: '#f5f5f5', fontWeight: '700' },
+  { tag: tags.emphasis, color: '#e5e5e5', fontStyle: 'italic' },
   { tag: [tags.link, tags.url], color: '#79c0ff' },
   { tag: tags.monospace, color: '#ffa657' }
 ])
@@ -125,7 +125,7 @@ function buildCodeEditorTheme(isEditable: boolean): Extension {
       '&': {
         height: '100%',
         fontSize: '13px',
-        color: '#e4e4e7',
+        color: '#e5e5e5',
         backgroundColor: 'transparent'
       },
       '&.cm-focused': { outline: 'none' },
@@ -136,7 +136,7 @@ function buildCodeEditorTheme(isEditable: boolean): Extension {
       },
       '.cm-content': {
         padding: '16px 16px 80px',
-        caretColor: isEditable ? '#e4e4e7' : 'transparent'
+        caretColor: isEditable ? '#e5e5e5' : 'transparent'
       },
       '.cm-cursorLayer': {
         display: isEditable ? 'block' : 'none'
@@ -1129,15 +1129,15 @@ export default function WorkbenchCodePreview({
     : 'flex items-center p-0.5 bg-[#181818] rounded-lg border border-white/10'
   const viewActiveClass = chromeLight
     ? 'bg-white text-text-primary font-medium shadow-sm'
-    : 'bg-[#323236] text-white font-medium'
+    : 'bg-[#323232] text-white font-medium'
   const viewIdleClass = chromeLight
     ? 'text-text-secondary hover:text-text-primary'
-    : 'text-[#A1A1AA] hover:text-[#E4E4E7]'
+    : 'text-[#a3a3a3] hover:text-[#e5e5e5]'
 
   return (
     <div
       className={`flex-1 h-full flex flex-col overflow-hidden select-text ${
-        chromeLight ? 'bg-slate-100 text-text-primary' : 'bg-[#1E1E1E] text-[#E4E4E7]'
+        chromeLight ? 'bg-slate-100 text-text-primary' : 'bg-[#1E1E1E] text-[#e5e5e5]'
       }`}
     >
       <PreviewHeader
@@ -1147,7 +1147,7 @@ export default function WorkbenchCodePreview({
           <>
             <AppIcon name="code" size={19} className="text-amber-400" />
             <span
-              className={`font-mono text-body truncate ${chromeLight ? 'text-text-primary' : 'text-[#E4E4E7]'}`}
+              className={`font-mono text-body truncate ${chromeLight ? 'text-text-primary' : 'text-[#e5e5e5]'}`}
               title={activeFilePath || ''}
             >
               {activeFilePath}
@@ -1393,13 +1393,13 @@ export default function WorkbenchCodePreview({
                 onZoomReset={handlePreviewZoomReset}
               />
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-[#1E1E1E] text-[#A1A1AA]">
+              <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-[#1E1E1E] text-[#a3a3a3]">
                 <AppIcon name="error" size={24} className="mb-3" />
                 <p className="text-body">未能生成预览地址</p>
               </div>
             )}
             {isDirty && (
-              <div className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-[#252526]/90 text-label text-amber-300 border border-amber-400/30 backdrop-blur-sm select-none">
+              <div className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-[#262626]/90 text-label text-amber-300 border border-amber-400/30 backdrop-blur-sm select-none">
                 预览为磁盘已保存版本，有未保存修改
               </div>
             )}

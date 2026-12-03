@@ -1,8 +1,8 @@
 /**
- * 标注 → 脚注的非破坏性导出（TipTap 内核版，对照原版 annotationFootnoteExport 逐语义移植）。
+ * 标注 → 脚注的非破坏性导出（输入为当前编辑器 BN 文档 JSON + PM doc；
+ * 语义沿用历史既定实现）。
  *
- * 输入变更：Lexical serialized editor state → 当前编辑器 BN 文档 JSON + PM doc。
- * 核心语义逐项保留（对照原版注释）：
+ * 核心语义：
  * - 目标标注范围文本加高亮（IR highlight mark → markdown `==`）
  * - 脚注引用只插在最后一个片段末尾，避免跨行内格式分裂产生多个重复 `[^N]`
  * - 文末追加脚注定义（内容为批注文本，多行评论归一为 `<br>` 单行形态）
@@ -10,17 +10,15 @@
  * - 导出顺序按标注在正文中的出现顺序（文档序而非调用序）
  * - skippedIds / exportedCount 结果契约不变
  *
- * 与原版的关键差异（PM 内核投影语义，偏差已报备）：
- * - 原版在 JSON AST 上走「MarkNode 解包」；Decoration 方案下批注天然不在文档 JSON 里，
- *   不需要任何剥离逻辑——这是迁移红利而非损失。
- * - 定位源用与 bridge 相同的解析管道（resolveAnnotationsOnModel + tracker 留存），
- *   与正文投影/未解决判定一致，替代原版「MarkNode 存在性」判定。
+ * 实现要点：
+ * - Decoration 方案下批注天然不在文档 JSON 里，不需要任何剥离逻辑；
+ * - 定位源用与 bridge 相同的解析管道（resolveAnnotationsOnModel + tracker 留存）；
  * - inlineCode 原子内无法表达高亮（markdown 的 `` ` `` 内 `==` 是字面量）——
- *   与 Lexical 版行为相同，范围覆盖 code 时高亮只落在普通文本段，脚注引用不受影响。
+ *   范围覆盖 code 时高亮只落在普通文本段，脚注引用不受影响。
  *
  * 序列化走 IR 链：BN JSON 深拷贝变换 → bnBlockToIr → serializeIrBlock → `\n\n` 连接。
- * 不使用保真引擎：导出本来就会修改文本（高亮/脚注注入），且导出语义本来就是
- * 「整篇按当前导出口径重写」（对照原版 $convertToMarkdownString 的影子序列化）。
+ * 不使用保真引擎：导出本来就会修改文本（高亮/脚注注入），导出语义本来就是
+ * 「整篇按当前导出口径重写」。
  */
 
 import type { Annotation } from '../../../../../../shared/types/annotations'
@@ -163,7 +161,7 @@ function sameStyles(a: Record<string, unknown> | undefined, b: Record<string, un
 /**
  * 合并相邻同样式 text 分片。
  * PM 文档模型保证相邻同 mark 文本节点必然合并（真实文档不存在该形态）；
- * 区间切分会破坏这个不变量，而 IR 序列化的 unclosable quirk（逐字移植 Lexical）
+ * 区间切分会破坏这个不变量，而 IR 序列化的 unclosable quirk（逐字沿用历史实现）
  * 对「同格式相邻分片」产出残缺标签——切分后必须恢复不变量。
  */
 function mergeAdjacentTextInlines(items: BnInlineNode[]): BnInlineNode[] {
@@ -205,7 +203,7 @@ function isRangeBoundary(ranges: InlineRange[], pos: number): boolean {
  * 行内数组递归变换：
  * - text 节点按区间边界切分，落在区间内（或恰覆盖边界）的分片 styles 加 highlight；
  * - lineBreak 计 1 个可见字符，区间跨越时两侧文本分片各自高亮（`==` 标签天然在换行处重开）；
- * - mcLink/sup/sub 递归内部 content（文本可标注，对照 Lexical MarkNode 包裹链接文本语义）；
+ * - mcLink/sup/sub 递归内部 content（文本可标注，包裹链接文本语义）；
  * - inlineCode（plain 原子）整体计长但不可表达高亮（markdown 能力边界，非回归）；
  * - 零宽原子（footnoteRef/wikiLink/citation/comment/inlineEquation/inlineImage）不计长度。
  *
@@ -336,7 +334,7 @@ function spansOfInlineArray(items: BnInlineNode[], basePos: number): Array<{ ite
 /**
  * 在已变换的行内数组上插入脚注引用原子（depth-0 插入）。
  * 引用 offset 落入原子（链接/inlineCode）内部时挂到该原子之后——
- * 对照原版「引用只加在最后一个片段末尾」的原子边界语义。
+ * 「引用只加在最后一个片段末尾」的原子边界语义。
  */
 function insertFootnoteRefs(items: BnInlineNode[], basePos: number, refs: RefInsertion[]): BnInlineNode[] {
   if (!refs.length) return items
@@ -479,7 +477,7 @@ export function exportAnnotationsAsFootnotedMarkdown(input: FootnoteExportInput)
     trackers: input.trackers ?? new Map()
   })
 
-  // —— 文档序排序（对照原版 encounter 序：导出脚注编号按正文出现顺序分配） ——
+  // —— 文档序排序（encounter 序：导出脚注编号按正文出现顺序分配） ——
   const located = results.filter(
     (result) => result.textStart !== undefined && result.textEnd !== undefined
   ) as Array<Required<Pick<typeof results[number], 'id' | 'textStart' | 'textEnd'>> & typeof results[number]>
@@ -488,7 +486,7 @@ export function exportAnnotationsAsFootnotedMarkdown(input: FootnoteExportInput)
   const locatedIds = new Set(located.map((result) => result.id))
   const skippedIds = input.annotations.map((a) => a.id).filter((id) => !locatedIds.has(id))
 
-  // —— 脚注编号分配（对照原版：文档既有占用避让，按 encounter 序递增） ——
+  // —— 脚注编号分配（文档既有占用避让，按 encounter 序递增） ——
   const usedIds = new Set(collectFootnoteStateFromDocument(input.blocks).usedIds)
   const footnoteAssignment = new Map<string, string>()
   for (const result of located) {
@@ -537,7 +535,7 @@ export function exportAnnotationsAsFootnotedMarkdown(input: FootnoteExportInput)
       }
       work.ranges.push({ start: part.localStart, end: part.localEnd })
     }
-    // 引用插在最后受影响块的局部 end（对照原版「最后一个 MarkNode 末尾」）
+    // 引用插在最后受影响块的局部 end（最后一个标注片段末尾）
     const last = affected[affected.length - 1]
     workByKey.get(last.key)?.refs.push({ offset: last.localEnd, footnoteId, seq: refSeq++ })
   }
@@ -563,7 +561,7 @@ export function exportAnnotationsAsFootnotedMarkdown(input: FootnoteExportInput)
     transformBlockContent(block, work.ranges, work.refs)
   }
 
-  // —— 文末追加脚注定义（按编号数值升序；对照原版 sortedEntries） ——
+  // —— 文末追加脚注定义（按编号数值升序；sortedEntries） ——
   const sortedEntries = [...footnoteAssignment.entries()].sort((a, b) => {
     const numA = Number.parseInt(a[1], 10)
     const numB = Number.parseInt(b[1], 10)
@@ -573,8 +571,8 @@ export function exportAnnotationsAsFootnotedMarkdown(input: FootnoteExportInput)
     const annotation = annotationById.get(annotationId)
     if (!annotation) continue
     const commentText = (annotation.comment || '').trim()
-    // 多行评论 → <br> 保持单行脚注定义（对照原版逐字语义；
-    // IR 序列化层按普通文本转义规则输出，与 Lexical 影子序列化口径一致）
+    // 多行评论 → <br> 保持单行脚注定义（
+    // IR 序列化层按普通文本转义规则输出，与影子序列化口径一致）
     const normalizedComment = commentText.replace(/\r?\n/g, '<br>')
     blocksCopy.push({
       type: 'footnoteDef',

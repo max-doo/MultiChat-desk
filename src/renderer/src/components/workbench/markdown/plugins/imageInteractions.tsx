@@ -1,14 +1,12 @@
 /**
- * 图片交互族 —— 移植自 Lexical 版 WorkbenchImagePlugin（交互侧）/
- * WorkbenchImageLightboxPlugin / WorkbenchImageNode 的右键菜单与悬浮工具条。
+ * 图片交互族 —— 灯箱 / 右键菜单 / 悬浮工具条。
  *
- * 新内核差异：图片是 customImage 原子块（无 Lexical 式 NodeSelection 选中态）：
+ * 实现要点：图片是 customImage 原子块（无块选中态）：
  * - 双击 / 悬停工具条按钮 / 右键菜单「查看大图」开灯箱（复用共享器件
- *   WorkbenchImageLightbox，该组件不依赖 Lexical 本体）；
- * - 空格键拦截：光标行首紧贴 customImage 块之后时按空格开灯箱并拦截——原版
- *   「选中按空格且防误删」语义在无块选中模型下落到光标邻接这一等价触发位
- *   （行为偏差见交付报告）；
- * - 右键菜单五项逐字移植（查看大图/外部打开/资源管理器定位/复制地址/删除）。
+ *   WorkbenchImageLightbox）；
+ * - 空格键拦截：光标行首紧贴 customImage 块之后时按空格开灯箱并拦截——
+ *   「选中按空格且防误删」语义在无块选中模型下落到光标邻接这一等价触发位；
+ * - 右键菜单五项（查看大图/外部打开/资源管理器定位/复制地址/删除）。
  *
  * 落盘粘贴/拖拽接线在 pasteWiring.ts；本文件只做交互层。
  */
@@ -34,7 +32,7 @@ interface ImageMenuState {
   target: ImageTarget
 }
 
-/** 向上找 customImage 块根：w5 渲染根元素带 data-mc-image-src */
+/** 向上找 customImage 块根：渲染根元素带 data-mc-image-src */
 function closestImageRoot(target: EventTarget | null, root: HTMLElement): HTMLElement | null {
   if (!(target instanceof Element)) return null
   const el = target.closest('[data-mc-image-src]')
@@ -235,7 +233,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
   )
 
   // 空格键拦截：selection 塌陷且光标位于行首、紧邻的上一个节点是 customImage 块时，
-  // 按空格开灯箱（原版「选中图片节点按空格预览 + 拦截防误删」的邻接等价物）。
+  // 按空格开灯箱（「选中图片节点按空格预览 + 拦截防误删」的邻接等价物）。
   useEffect(() => {
     if (!editorDom) return
     const root = editorDom
@@ -387,7 +385,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
     }
   }, [editor, editorDom, openLightbox, activeFilePath])
 
-  // 右键菜单关闭语义（移植原版：点击外部 / Esc / blur / resize）
+  // 右键菜单关闭语义（点击外部 / Esc / blur / resize）
   useEffect(() => {
     if (!menu) return
     const close = (): void => setMenu(null)
@@ -446,7 +444,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
       />
       {hover &&
         createPortal(
-          // 悬停工具条（查看大图/外部打开/路径）：w5 渲染的静态路径标签由 uxStyles 隐藏，
+          // 悬停工具条（查看大图/外部打开/路径）：渲染层静态路径标签由 uxStyles 隐藏，
           // 避免同一位置两块胶囊重叠
           <div
             ref={hoverPillRef}

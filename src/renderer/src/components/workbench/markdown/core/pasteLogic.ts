@@ -1,19 +1,19 @@
 /**
- * 粘贴链纯逻辑层（无编辑器依赖）—— w2_ser 第二阶段。
+ * 粘贴链纯逻辑层（无编辑器依赖）。
  *
- * 语义来源：逐字移植 Lexical 时代的三条 HIGH 优先级粘贴链 +
+ * 语义来源：历史实现的三条 HIGH 优先级粘贴链 +
  * 图片粘贴判定（注册顺序 LIFO：Equation > Footnote(markup) > Link，Image 最靠前），
- * 产出为 IR 片段 / 纯判定枚举，供 w6 在架构修正案 §8.4 要求的
- * 「单个 pasteHandler 函数内顺序分支」中直接消费。
+ * 产出为 IR 片段 / 纯判定枚举，由 plugins/pasteWiring.ts 的
+ * 单个 pasteHandler 顺序分支直接消费。
  *
- * 互让协议（架构修正案顺序，与现状实证一致）：
+ * 互让协议：
  *   图片文件 > `$$`公式文本（含行内公式回退） > 脚注/引文/注释语法 > 裸链接 > 放行
  *
  * 关键复刻点：
  * - 任何非空 files（无论是否图片）都会让 equation/markup/barelink 三条文本链提前 bail；
  *   即 files 存在且无图片时整体放行默认管线，文本不再被转换。
- * - markup 链对 Lexical 内部复制载荷放行默认；equation 链却不检查内部载荷
- *   （现状 quirk：含 `$` 的编辑器内复制会被公式链截获降级为 markdown 重导入）。
+ * - markup 链对 上游编辑器内部复制载荷放行默认；equation 链却不检查内部载荷
+ *   （有意保留的 quirk：含 `$` 的编辑器内复制会被公式链截获降级为 markdown 重导入）。
  * - 图片链无代码块上下文排除（代码块内粘贴图片同样接管）。
  * - 裸链链对含 HTML 的剪贴板放行默认，除非整板只有裸链接。
  */
@@ -47,7 +47,7 @@ function trimBareUrl(raw: string): string {
 
 const PHONE_NUMBER_REGEX = /^\+?[0-9\s()-]{5,}$/
 
-/** 移植 @lexical/link formatUrl（与 irParse 内部实现同源） */
+/** 移植上游 @lexical/link formatUrl（与 irParse 内部实现同源） */
 function formatUrl(url: string): string {
   if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return url
   if (/^[/#.]/.test(url)) return url
@@ -104,7 +104,7 @@ export interface EquationPasteSlice {
 
 /**
  * 把剪贴板纯文本按 $$...$$ 切成若干段。$$ 块不交给 markdown 导入，
- * 由调用方直接建公式节点——@lexical/markdown 的 CommonMark 语义会把行尾
+ * 由调用方直接建公式节点——上游 CommonMark 语义会把行尾
  * 落单 \ 当硬换行剥掉、把 \{/\[ 等当成转义吃掉，LaTeX 源码必须逐字符保留。
  * 有未闭合的 $$ 时返回 null，表示不识别、放行默认粘贴。
  * （移植 splitEquationPaste，逐字）
@@ -363,7 +363,7 @@ export interface MarkupPasteAnalysis {
 
 export interface MarkupPasteInput {
   text: string
-  /** 剪贴板是否携带编辑器内部复制载荷（Lexical application/x-lexical-editor 的新内核等价物） */
+  /** 剪贴板是否携带编辑器内部复制载荷（等价于上游编辑器的 application/x-lexical-editor 内部复制载荷） */
   hasInternalPayload?: boolean
 }
 

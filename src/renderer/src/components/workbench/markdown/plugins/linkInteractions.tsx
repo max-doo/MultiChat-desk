@@ -1,17 +1,16 @@
 /**
- * 链接交互族 —— 移植自 Lexical 版 WorkbenchLinkHoverPlugin / WorkbenchLinkClickPlugin /
- * WorkbenchLinkEditor / WorkbenchUrlInputPopover。
+ * 链接交互族 —— 悬停浮层 / 点击打开 / 编辑弹层 / URL 输入弹层。
  *
- * 新内核差异（w4 裁定）：行内链接是 styled inline `mcLink`（props href/title/bare），
+ * 实现要点：行内链接是 styled inline `mcLink`（props href/title/bare），
  * 不是原生 `<a>`。裸链样式不再靠事后启发式扫描——schema 的 bare prop 直接输出
- * `data-prop-bare`（见 uxStyles.ts）；悬停浮层显真实地址、点击按类型打开的语义不变：
+ * `data-prop-bare`（见 uxStyles.ts）。交互语义：
  * - 可编辑态：普通点击定位光标，Ctrl/Cmd+点击与中键打开；只读态直接打开；
  * - http(s) 优先在文档工作台浏览器槽位打开，无可用槽位时回退系统浏览器；
  *   本地文件经 normalize/resolve 后 openFile；
  *   无效链接不打开也不页面内导航。
  *
- * 弹层触发：浮动工具栏属后续波次（不在 w7 范围）。本组件响应 editor DOM 上的
- * `mc:link-edit` CustomEvent 打开弹层——工具栏波次在挂载点分发该事件即可完成对接，
+ * 弹层触发：本组件响应 editor DOM 上的
+ * `mc:link-edit` CustomEvent 打开弹层——浮动工具栏等触发方分发该事件即可完成对接，
  * 接口见 openMarkdownLinkEditor。
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -122,7 +121,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
         hide()
         return
       }
-      // 裸链显示文字即地址，不再悬浮提示（移植原版 isBareLinkDisplay 语义；
+      // 裸链显示文字即地址，不再悬浮提示（裸链判定；
       // bare prop 之外保留启发式兜底：手改文本成地址形态的 mcLink 同等对待）
       const displayText = wrapper.textContent?.trim() ?? ''
       if (bare || isBareLinkDisplayText(displayText, href)) {
@@ -192,7 +191,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
       const middleOpen = event.type === 'auxclick' && event.button === 1
       const shouldOpen = !editor.isEditable || modifierOpen || middleOpen
       if (!shouldOpen) return
-      // 可编辑态普通点击不拦截：光标照常落进链接文本（对齐原版）
+      // 可编辑态普通点击不拦截：光标照常落进链接文本
       event.preventDefault()
       openHref(href)
     }
@@ -303,7 +302,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
     <>
       {tip &&
         createPortal(
-          // 特例 z-[130]：链接悬浮提示需压在弹窗与弹层之上（移植原版）
+          // 特例 z-[130]：链接悬浮提示需压在弹窗与弹层之上
           <div
             role="tooltip"
             className="pointer-events-none fixed z-[130] rounded-md bg-gray-900/95 px-2 py-1 text-caption leading-relaxed text-white shadow-lg ring-1 ring-black/10 dark:bg-gray-950/95"
@@ -355,7 +354,6 @@ export function MarkdownUrlInputPopover({
   const [url, setUrl] = useState(initialUrl ?? '')
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
-  // 弹层 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
   const isDarkCanvas = useIsMarkdownDarkCanvas()
   const normalizedUrl = normalizeLinkUrl(url, normalizeWorkbenchLocalFileLink)
 
@@ -411,7 +409,7 @@ export function MarkdownUrlInputPopover({
   }
 
   return createPortal(
-    // 特例 z-[120]：链接弹层需压在 Modal/浮动工具条之上（移植原版）
+    // 特例 z-[120]：链接弹层需压在 Modal/浮动工具条之上
     <div
       ref={popoverRef}
       role="dialog"

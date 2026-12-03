@@ -210,7 +210,7 @@ describe('anchorResolution: 模糊匹配与 scope 分区', () => {
       scope: 'source'
     }
     const [result] = resolveAnnotationsOnModel([annotation], model, { trackers: new Map() })
-    // source 不允许模糊：精确失败即 unlocated（对照 Lexical 版 allowFuzzy 分区）
+    // source 不允许模糊：精确失败即 unlocated（对照历史实现 allowFuzzy 分区）
     expect(result.state).toBe('unlocated')
   })
 

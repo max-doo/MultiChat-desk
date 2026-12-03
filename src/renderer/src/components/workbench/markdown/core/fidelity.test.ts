@@ -1,6 +1,5 @@
 /**
  * 保真引擎 + envelope 单测（kernel 无关，fake 块 + mock serializeOne 驱动）。
- * 场景对齐清单 §2.4 验收步骤的逻辑版。
  */
 import { describe, expect, it } from 'vitest'
 import {

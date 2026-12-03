@@ -1,6 +1,6 @@
 /**
  * UX 插件组合件 —— 装配层在 BlockNoteViewRaw children 单点挂载即可启用
- * 全部交互插件（见交付报告挂接清单）。
+ * 全部交互插件。
  *
  * pasteContext 注入：图片落盘需要 workspacePath/activeFilePath/refreshFileTree，
  * 装配层从 store 注入（pasteWiring.createMarkdownPasteHandler 与拖拽共用同一份）。

@@ -1,21 +1,15 @@
 /**
  * git gutter 投影的纯逻辑层（行区间换算 + 标记计算）——可 headless 直测。
  *
- * 对照原版 WorkbenchGitGutterPlugin.tsx 的数据流：
- *   baseline/activeFileContent → scanMarkdownSourceBlocks 行区间 → useGitLineDiff
- *   → diff 行号映射块 → patience/LIS 对齐顶层节点 → DOM 投影。
- *
- * 迁移后的关键简化（主控裁决方向）：
- *   新内核 binding 在加载期即建立「块 ↔ markdown 源码」1:1 映射，
- *   facade getBlockMarkdownSpans() 直接产出每块的 md 覆盖区间——
- *   原版整套 patience 锚点/LIS/近似对齐机器（markdownSourceMap.getLexicalBlockKind/
- *   getLexicalNodeHint/alignWithPatienceAnchors/mapApproximateSegment）整体退役。
+ * 关键简化：binding 在加载期即建立「块 ↔ markdown 源码」1:1 映射，
+ * facade getBlockMarkdownSpans() 直接产出每块的 md 覆盖区间——
+ * 不需要 patience 锚点/LIS/近似对齐机器。
  *
  * 坐标系换算：spans 是「完整文件内容」字节偏移（含 BOM/frontmatter）；
  * diff 的 lineMarks/deletedAfter 是 extractMarkdownEnvelope 之后的 body 行号。
  * 本模块负责这两个坐标系的互转与块标记聚合。
  *
- * 已知边界（报告用，非实现缺陷）：
+ * 已知边界：
  *   span 源于「可见文本单元锚定」，零文本块（空段落/未填 caption 的图片/hr/
  *   空公式）不产出 span——这些块内发生「新增/修改」行 diff 时 gutter 不亮。
  *   删除标记不受此限（锚在邻近有文本块上）。
@@ -73,7 +67,7 @@ export function bodyLineAtOffset(lineStarts: number[], offset: number): number {
 /**
  * facade blockSpans（完整文件字节坐标）→ 顶层块 body 行区间。
  * - nested 块的 span 并入其顶层祖先的覆盖范围（顶层区间 = 自身与全部后代的并集）——
- *   与 Lexical 版「整棵 list/quote 顶层节点一个标记位」语义对齐；
+ *   整棵 list/quote 顶层节点一个标记位；
  * - mdEnd 按半开区间处理（最后一个字符 mdEnd-1 定行，块含尾随换行不会吞掉下一行）；
  * - 返回按 startLine 升序（文档序与行序一致——spans 本身按文档序产出）。
  */
@@ -134,8 +128,8 @@ export function findFirstSpanAtOrAfter(spans: TopLevelLineSpan[], lineNo: number
 }
 
 /**
- * diff 行标记 → 块标记（逐条对齐原版语义）：
- * - modified 优先于 added（原版 blockMarks 同规则）；
+ * diff 行标记 → 块标记：
+ * - modified 优先于 added（与 diff 行标记同规则）；
  * - 纯删除（deletedAfter）锚到「首个 startLine >= lineNo」的块；
  *   该块已有 added/modified 标记时保留原标记并额外追加一条 deleted bar（叠加展示）。
  */
@@ -154,7 +148,7 @@ export function computeGutterBars(spans: TopLevelLineSpan[], diff: GutterDiffInp
     else if (hasAdded) blockMarks.set(idx, { kind: 'added' })
   })
 
-  // 纯删除：首个 startLine >= lineNo 的块承载删除锚点（原版逐字语义）；
+  // 纯删除：首个 startLine >= lineNo 的块承载删除锚点；
   // 该块已有 added/modified 标记时保留原标记、另发一条 deleted bar 叠加展示。
   const marksAll = new Map<number, 'added' | 'modified' | 'deleted'>()
   blockMarks.forEach((mark, idx) => marksAll.set(idx, mark.kind))

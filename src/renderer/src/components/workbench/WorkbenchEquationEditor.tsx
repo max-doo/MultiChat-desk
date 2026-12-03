@@ -41,7 +41,6 @@ export default function WorkbenchEquationEditor({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const previewRef = useRef<HTMLDivElement | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
-  // 弹层 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下手动补挂
   const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   const trimmed = draft.trim()

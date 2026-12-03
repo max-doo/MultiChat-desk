@@ -1,19 +1,17 @@
 /**
- * Workbench Markdown 工具栏（TipTap/BlockNote 内核迁移版）。
+ * Workbench Markdown 工具栏。
  *
- * 对照原版 WorkbenchToolbar.tsx（885 行 Lexical 深耦合）逐行移植：
- * - 渲染结构/类名/图标/下拉用法/右侧主题宽度与模式切换 全部逐字对齐（视觉第一优先级）；
- * - 控件语义改走 w6 门面：undo/redo、块类型转换（含 toggle 回原）、格式族 toggle 与回显、
- *   对齐、表格/水平线/图片插入、插入链接（w7 弹层事件契约）；
+ * 要点：
+ * - 渲染结构/类名/图标/下拉用法/右侧主题宽度与模式切换沿用既定视觉规格（视觉第一优先级）；
+ * - 控件语义走门面：undo/redo、块类型转换（含 toggle 回原）、格式族 toggle 与回显、
+ *   对齐、表格/水平线/图片插入、插入链接（`mc:link-edit` 弹层事件契约）；
  * - 门面未覆盖的三处内核贴边集中在 toolbarLogic.ts（headless 可测）：
  *   sup/sub styled inline 原子 toggle、脚注插入管线（选区 ref 原子 + 文末带内容定义块）、
  *   行内原子插入原语；
- * - w9_shell 的 WorkbenchModeToggle 占位并入本栏右侧（预览/源码切换 + 2MB 禁切守卫逐字保留，
- *   与原版同一位置同一结构），外壳接线见移交报告。
+ * - WorkbenchModeToggle 占位并入本栏右侧（预览/源码切换 + 2MB 禁切守卫）。
  *
- * 已知偏差（报告主控）：原版表格插入 includeHeaders 在门面 insertBlocksAtCursor 无对应
- * 参数——表格无表头行（w6 schema 既定）；块级公式原位拆分插入（facade insertContentAt
- * 语义）替代原版「插到当前块之后」，更贴近光标直觉。
+ * 已知限制：门面 insertBlocksAtCursor 无 includeHeaders 参数——表格插入无表头行；
+ * 块级公式原位拆分插入（facade insertContentAt 语义），贴近光标直觉。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BlockNoteEditor } from '@blocknote/core'
@@ -81,7 +79,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
   const activeFileSize = useWorkbenchStore((s) => s.activeFileSize)
   const largeDocument = (activeFileSize ?? 0) > 2 * 1024 * 1024
 
-  // 选区状态回显（对齐原版 $updateToolbar 的回显子集）
+  // 选区状态回显（工具栏回显子集）
   const [blockType, setBlockType] = useState<ToolbarBlockType>('paragraph')
   const [elementFormat, setElementFormat] = useState<'left' | 'center' | 'right' | 'justify'>('left')
   const [isLink, setIsLink] = useState(false)
@@ -112,11 +110,11 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
   const resolver = useMemo(() => createBlockElementResolver(editor, facade), [editor, facade])
   useEffect(() => () => resolver.dispose(), [resolver])
 
-  // 与原版 $updateToolbar 等价：随选区/文档变化刷新块类型 / 行内格式 / 链接 / 对齐 / 历史
+  // 工具栏回显逻辑：随选区/文档变化刷新块类型 / 行内格式 / 链接 / 对齐 / 历史
   const updateToolbar = useCallback(() => {
     const typeInfo = facade.getBlockTypeInfo()
     const mapped = mapBlockTypeInfo(typeInfo)
-    // 原版语义：未识别的块类型保持前次回显（不重置）
+    // 未识别的块类型保持前次回显（不重置）
     if (mapped) setBlockType(mapped)
     if (typeInfo) {
       setElementFormat(typeInfo.textAlignment ?? 'left')
@@ -140,8 +138,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
 
   useEffect(() => {
     updateToolbar()
-    // facade.onSelectionChange 内部同时挂 selection 与 document 变化（w6 既定），
-    // 对齐原版 registerUpdateListener + SELECTION_CHANGE_COMMAND 双通道语义
+    // facade.onSelectionChange 内部同时挂 selection 与 document 变化双通道
     const unsubSel = facade.onSelectionChange(() => updateToolbar())
     const unsubDoc = facade.onDocumentChange(() => updateToolbar())
     return () => {
@@ -150,7 +147,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
     }
   }, [facade, updateToolbar])
 
-  // —— 段落格式：与原版语义一致，选中当前类型再次点击切回正文段落 ——
+  // —— 段落格式：选中当前类型再次点击切回正文段落 ——
   const applyBlockTypeTarget = useCallback(
     (target: ToolbarBlockType) => {
       facade.applyBlockType(decideBlockConversion(blockType, target))
@@ -211,7 +208,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
     facade.insertBlocksAtCursor([{ kind: 'hr' }])
   }, [facade])
 
-  // 在光标处插入公式：打开弹层收集 latex（行内/块级两态下拉逐字对齐原版）
+  // 在光标处插入公式：打开弹层收集 latex（行内/块级两态下拉）
   const insertEquation = useCallback((inline: boolean) => {
     const button = equationButtonRef.current
     if (!button) return
@@ -241,13 +238,13 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
     (equation: string) => {
       const inline = equationEditor?.inline ?? false
       if (inline) {
-        // 行内公式：inlineEquation 原子插入当前选区（对照原版 selection.insertNodes + selectNext）
+        // 行内公式：inlineEquation 原子插入当前选区
         editor.insertInlineContent(
           [{ type: 'inlineEquation', props: { latex: equation } } as never],
           { updateSelection: true }
         )
       } else {
-        // 块级公式：facade 拆分插入（偏差记录：原版插到当前块之后，新内核段中拆分更贴近光标直觉）
+        // 块级公式：facade 段中拆分插入（更贴近光标直觉）
         facade.insertBlocksAtCursor([{ kind: 'equationBlock', latex: equation }])
       }
       editor.focus()
@@ -255,7 +252,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
     [editor, facade, equationEditor]
   )
 
-  // 插入/编辑链接：分发 w7 弹层事件契约（MarkdownLinkInteractions 在编辑器根响应）
+  // 插入/编辑链接：分发弹层事件契约（MarkdownLinkInteractions 在编辑器根响应）
   const openLinkEditor = useCallback(() => {
     openMarkdownLinkEditor(resolver.rootDom())
   }, [resolver])
@@ -334,7 +331,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
         data-reader-toolbar={isDark ? 'dark' : 'light'}
         className={`h-12 px-3 backdrop-blur-md border-b flex items-center justify-between gap-2 shrink-0 select-none text-body ${
           isDark
-            ? 'bg-[#252526]/95 border-white/[0.08]'
+            ? 'bg-[#262626]/95 border-white/[0.08]'
             : 'bg-white/70 dark:bg-gray-800/70 border-black/5 dark:border-white/5'
         }`}
       >
@@ -697,7 +694,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
             onClick={() => setEditorMode('wysiwyg')}
             className={`px-2.5 py-1 rounded-md text-body font-medium transition-all ${
               editorMode === 'wysiwyg'
-                ? 'bg-white dark:bg-[#323236] text-primary dark:text-blue-300 shadow-sm'
+                ? 'bg-white dark:bg-[#323232] text-primary dark:text-blue-300 shadow-sm'
                 : 'text-text-secondary hover:text-text-primary'
             } disabled:cursor-not-allowed disabled:opacity-40`}
             title={largeDocument ? '超过 2MB 的文档固定使用源码模式' : '预览模式'}
@@ -709,7 +706,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
             onClick={() => setEditorMode('source')}
             className={`px-2.5 py-1 rounded-md text-body font-medium transition-all ${
               editorMode === 'source'
-                ? 'bg-white dark:bg-[#323236] text-primary dark:text-blue-300 shadow-sm'
+                ? 'bg-white dark:bg-[#323232] text-primary dark:text-blue-300 shadow-sm'
                 : 'text-text-secondary hover:text-text-primary'
             }`}
             title="原始 Markdown 源码模式"

@@ -1,5 +1,5 @@
 /**
- * headingFold 纯逻辑 headless 测试 —— 移植语义对照 Lexical 版 workbenchHeadingFold。
+ * headingFold 纯逻辑 headless 测试。
  * 覆盖：布局层级规则/签名记忆往返/结构签名/光标折叠目标解析/移出与展开判定。
  */
 import { describe, it, expect } from 'vitest'

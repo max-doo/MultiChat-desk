@@ -1,9 +1,9 @@
 /**
  * footnoteRef 自定义 inline（atom）—— 契约表：content 'none' + props.footnoteId。
  *
- * 渲染语义移植自 Lexical 版 WorkbenchFootnoteRefNode：
- * `<sup>` 序号徽章（.workbench-footnote-ref-pill + data-footnote-ref-id）。
- * 悬停预览定义、点击定位定义行的交互属 w6 波次；data-footnote-ref-id 即事件锚点，
+ * 渲染为 `<sup>` 序号徽章（.workbench-footnote-ref-pill + data-footnote-ref-id）。
+ * 悬停预览定义、点击定位定义行的交互在 plugins/footnoteInteractions.tsx；
+ * data-footnote-ref-id 即事件锚点，
  * 编号引擎（footnoteNumbering.ts）的 missing/unreferenced 投影也按该属性寻址。
  */
 import type { StyleSchema } from '@blocknote/core'

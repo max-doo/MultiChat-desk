@@ -1,9 +1,9 @@
 /**
- * Agent Diff Review 跨模块集成契约（主控冻结，wave 开发期间勿改语义）。
+ * Agent Diff Review 跨模块集成契约（冻结，勿改语义）。
  *
  * 本文件只放 renderer 内部跨层共享的类型与纯逻辑边界定义：
- * - diff 引擎层（w1：`diffCore`/`diffLinesStructured`/`diffWords`）的输出类型
- * - 审阅 store 层（w3：`store/diffReviewStore.ts`）与投影交互层（w4：`markdown/diff/`）之间的状态契约
+ * - diff 引擎层（`diffCore`/`diffLinesStructured`/`diffWords`）的输出类型
+ * - 审阅 store 层（`store/diffReviewStore.ts`）与投影交互层（`markdown/diff/`）之间的状态契约
  *
  * IPC 契约类型（跨进程）在 `src/shared/types/diffReview.ts`。
  * 坐标系统一约定：所有行区间均为 LF 归一化后的 body 文本或 frontmatter 文本内部坐标（0-based，end 为排他开区间），

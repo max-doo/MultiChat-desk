@@ -78,7 +78,7 @@ interface SubagentParams {
 /** 构造注入父会话的三个 Worker 工具（subagent / worker_result / worker_steer）。 */
 export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate): Promise<ToolDefinitionLike[]> {
   const { defineTool } = await importEsm<typeof import('@earendil-works/pi-coding-agent')>('@earendil-works/pi-coding-agent')
-  // typebox 是 pi 的传递依赖；运行时经 Node 解析，TS 侧无类型声明可用。
+  // typebox 辩护见 webSearchTool.ts。
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { Type } = await importEsm<{ Type: any }>('typebox')
 

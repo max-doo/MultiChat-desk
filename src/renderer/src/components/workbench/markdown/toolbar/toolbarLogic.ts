@@ -1,15 +1,15 @@
 /**
  * 工具栏纯逻辑 / PM 事务层（无 React、无 DOM 依赖，headless 可测）。
  *
- * 门面未覆盖的三块内核贴边（报告主控的 facade 缺口）：
- * 1. sup/sub styled inline 原子的 toggle（对照原版 FORMAT_TEXT_COMMAND superscript/subscript；
- *    w4 裁定它们是 styled inline 原子而非文本 mark，wrap/unwrap 语义与 mcLink 同款）；
- * 2. 脚注插入管线（对照原版 INSERT_FOOTNOTE_COMMAND：选区插 footnoteRef 原子 +
+ * 门面未覆盖的三块内核贴边：
+ * 1. sup/sub styled inline 原子的 toggle（它们是 styled inline 原子而非文本 mark，
+ *    wrap/unwrap 语义与 mcLink 同款）；
+ * 2. 脚注插入管线（选区插 footnoteRef 原子 +
  *    文末追加 footnoteDef 块——insertBlocksAtCursor 插的是空定义且位置在光标处，
  *    不满足「带内容 + 追加文末」语义）；
  * 3. 行内原子插入原语（inlineEquation/footnoteRef 走 editor.insertInlineContent）。
  *
- * 其余控件（undo/redo/块类型/格式族/对齐/表格/水平线/图片/链接）全部走 w6 门面，
+ * 其余控件（undo/redo/块类型/格式族/对齐/表格/水平线/图片/链接）全部走门面，
  * 不进本文件。类型访问经最小结构化接口（与 annotations/plugins 同风格）。
  */
 import type { BlockNoteEditor } from '@blocknote/core'
@@ -103,10 +103,8 @@ function innermostInlineFragment(frag: PmFragmentLike): PmFragmentLike {
 }
 
 /**
- * sup/sub styled inline 原子 toggle（对照原版 FORMAT_TEXT_COMMAND superscript/subscript 语义）：
- * - 选区覆盖/光标紧贴同类原子 → 解包为原始内容（格式无损）；
- * - 非空选区 → 选区内容逐 textblock 包进原子节点（复刻 mcLink 的切片包裹逻辑）；
- * - 塌陷光标且不在原子上 → 无操作（与原版 FORMAT_TEXT 对空选区只影响后续输入
+ * sup/sub styled inline 原子 toggle（superscript/subscript 格式命令语义；
+ * - 塌陷光标且不在原子上 → 无操作（空选区只影响后续输入
  *   的语义不同：原子模型无「待输入格式」概念，属内核差异的既定裁量）。
  */
 export function toggleStyledInline(editor: BlockNoteEditor, kind: StyledInlineKind): boolean {
@@ -178,11 +176,11 @@ export interface FootnoteInsertPayload {
 }
 
 /**
- * 插入脚注（对照原版 INSERT_FOOTNOTE_COMMAND 的 $insertFootnote 逐条语义）：
+ * 插入脚注（INSERT_FOOTNOTE 语义）：
  * - id 非法（含空白/右括号/冒号）→ 整体无操作；
  * - 当前选区位置插入 footnoteRef 原子；
  * - 文档尚无该 id 定义且非 reuse-ref 模式 → 文末追加 footnoteDef 块（带内容），绝不覆盖旧定义。
- * 定义块的 id 冲突防重由调用方经 collectFootnoteState 的 defIds 判定（与原版同）。
+ * 定义块的 id 冲突防重由调用方经 collectFootnoteState 的 defIds 判定。
  */
 export function insertFootnoteAtSelection(
   editor: BlockNoteEditor,
@@ -194,7 +192,7 @@ export function insertFootnoteAtSelection(
   if (!isValidFootnoteId(id)) return false
   const mode = payload.mode ?? 'create'
 
-  // 1. 选区插入 footnoteRef 原子（updateSelection 让光标落到原子后，对齐原版 selectNext）
+  // 1. 选区插入 footnoteRef 原子（updateSelection 让光标落到原子后——selectNext）
   editor.insertInlineContent(
     [{ type: 'footnoteRef', props: { footnoteId: id } } as never],
     { updateSelection: true }
@@ -291,7 +289,7 @@ export function setFootnoteDefPlainText(editor: BlockNoteEditor, blockId: string
   editor.updateBlock(blockId as never, { content: inlines as never })
 }
 
-// —————————————————————————————— 块类型决策（对照原版 toolbar 回显 + toggle 回原） ——————————————————————————————
+// —————————————————————————————— 块类型决策（toolbar 回显 + toggle 回原） ——————————————————————————————
 
 export type ToolbarBlockType =
   | 'paragraph'
@@ -310,7 +308,7 @@ export type ToolbarBlockType =
 
 /**
  * facade getBlockTypeInfo → 工具栏块类型回显。
- * 对齐原版语义：无法识别的块（table/image/hr 等）返回 null，调用方保持前次回显不变。
+ * 无法识别的块（table/image/hr 等）返回 null，调用方保持前次回显不变。
  */
 export function mapBlockTypeInfo(info: FacadeBlockTypeInfo | null): ToolbarBlockType | null {
   if (!info) return null
@@ -332,9 +330,9 @@ export function mapBlockTypeInfo(info: FacadeBlockTypeInfo | null): ToolbarBlock
 }
 
 /**
- * 块类型转换决策（对照原版「选中当前类型再次点击切回正文段落」）：
+ * 块类型转换决策（「选中当前类型再次点击切回正文段落」）：
  * 目标与当前回显一致 → 转回 paragraph；否则转为目标。
- * heading 仅 h1-h4 有下拉项（原版如此；h5/h6 无入口，回显可出现但不能经下拉到达）。
+ * heading 仅 h1-h4 有下拉项（h5/h6 无入口，回显可出现但不能经下拉到达）。
  */
 export function decideBlockConversion(
   current: ToolbarBlockType,

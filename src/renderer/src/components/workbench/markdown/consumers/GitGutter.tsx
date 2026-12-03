@@ -1,18 +1,17 @@
 /**
- * Markdown 预览模式的块级 Git Gutter 外挂覆盖层（TipTap/BlockNote 内核迁移版）。
+ * Markdown 预览模式的块级 Git Gutter 外挂覆盖层。
  *
- * 对照原版 WorkbenchGitGutterPlugin.tsx 逐行移植，差异只在数据源：
+ * 数据流（渲染结构/类名/删除三角 5px/标签让位规则/测量调度均为既定规格：
+ * WorkbenchGitGutterPlugin）：
  * - diff 管线完全不变（extractMarkdownEnvelope → useGitLineDiff，>4000 行自动 Web Worker）；
- * - 块 ↔ diff 行区间对齐改走 facade getBlockMarkdownSpans()（binding 加载期 1:1 映射），
- *   原版的 patience/LIS/近似对齐机器整体退役（见 gitGutterMapping.ts 头注）；
+ * - 块 ↔ diff 行区间对齐走 facade getBlockMarkdownSpans()（binding 加载期 1:1 映射，
+ *   见 gitGutterMapping.ts 头注）；
  * - PendingInsert 排除语义保留（按 facade kind === 'pendingInsert' 过滤顶层块）；
- * - DOM 投影渲染结构/类名/删除三角 5px/标签让位规则/测量调度逐字对齐原版。
  *
- * 折叠联动差异（需报告主控的适配缺口）：
- *   原版经 isElementFoldHidden 隐藏被折叠块标记；迁移版接受可选
+ * 折叠联动：
  *   isHiddenElement prop（默认实现沿用 data-wb-folded-hidden 属性口径）与
  *   foldChangeEventName prop（默认沿用 workbench:heading-fold-changed 事件名）——
- *   w7 折叠插件落地时按这两个适配点对接，不耦合 Lexical 命令体系。
+ *   折叠插件按这两个适配点对接。
  */
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -34,9 +33,9 @@ interface Props {
   stageRef: React.RefObject<HTMLDivElement | null>
   editor: BlockNoteEditor
   facade: MarkdownEditorFacade
-  /** 折叠隐藏判定（w7 折叠插件适配点）；缺省沿用 data-wb-folded-hidden 口径 */
+  /** 折叠隐藏判定（折叠插件适配点）；缺省沿用 data-wb-folded-hidden 口径 */
   isHiddenElement?: (element: HTMLElement) => boolean
-  /** 折叠状态变化事件名（触发坐标重测）；缺省沿用 Lexical 版事件名 */
+  /** 折叠状态变化事件名（触发坐标重测） */
   foldChangeEventName?: string
 }
 

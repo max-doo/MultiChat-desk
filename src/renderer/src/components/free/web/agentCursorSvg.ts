@@ -85,7 +85,7 @@ export function AgentCursor({ size = 30, kind = 'move', className, style }: Agen
     createElement('path', {
       d: ARROW_PATH,
       fill: '#ffffff',
-      stroke: '#1f2937',
+      stroke: '#262626',
       strokeWidth: 1.9,
       strokeLinejoin: 'round'
     }),

@@ -1,14 +1,13 @@
 /**
  * PM 文档 → 批注全文可见文本模型（双射映射，纯函数、无编辑器依赖）。
  *
- * 坐标系定义对齐《markdown-annotation-tiptap-design》§3.2（语义移植自 Lexical 版
- * `WorkbenchAnnotationPlugin.collectDocumentText`）：
+ * 坐标系定义：
  * - 按文档 DFS 序遍历 blockContainer；剔除集合内的块整体跳过（不占位、不产生分隔符）；
  * - 可标注块的可见文本按序拼接，块间以单个 `\n` 连接；
  * - 块内：文本照录；lineBreak/hardBreak 记一个 `\n`；mcLink/inlineCode/sup/sub 递归内部文本；
  *   footnoteRef/wikiLink/citation/comment/inlineEquation 等零宽原子不贡献任何字符。
  *
- * 与 w6_api `facadeTypes.VisibleTextMap` 的差异（有意决策，见设计文档 §3.2/§3.3）：
+ * 与门面 `facadeTypes.VisibleTextMap` 的差异（有意决策）：
  * - facade 版本含全部块（含 codeBlock），本模型按批注语义剔除不可标注块；
  * - 本模型额外携带 PM 位置信息（posStart/posEnd），支撑可见文本偏移 ↔ PM 位置双射。
  */
@@ -32,7 +31,7 @@ export interface PmDocLike extends PmNodeLike {
 
 // —————————————————————————————— 坐标系常量 ——————————————————————————————
 
-/** 不可标注块：整体剔除（Lexical 版剔除 code/image/html-table；迁移追加 equationBlock 与 AI 暂存投影） */
+/** 不可标注块：整体剔除（历史实现剔除 code/image/html-table；迁移追加 equationBlock 与 AI 暂存投影） */
 const EXCLUDED_BLOCK_TYPES = new Set([
   'codeBlock',
   'customImage',
@@ -313,7 +312,7 @@ export function buildAnnotationTextModel(doc: PmDocLike): AnnotationTextModel {
    * 终点端映射：offset 落在单元内部 → 单元内插值；
    * 落在分隔符/空隙 → 取**前方**单元终点（区间终点向前靠）。
    * 即分隔符 `\n` 归属前块末尾：annotation [start,end) 的 end 落在分隔符上时，
-   * 投影终点不跨入下一块（跨块标注的分隔符语义对齐 Lexical 版文本模型）。
+   * 投影终点不跨入下一块（跨块标注的分隔符语义对齐历史实现文本模型）。
    */
   const pmPosAtOffsetEnd = (offset: number): number | null => {
     if (units.length === 0) return null

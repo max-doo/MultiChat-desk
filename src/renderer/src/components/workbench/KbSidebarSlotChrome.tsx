@@ -32,7 +32,7 @@ const KB_SLOT_TYPE_META: Record<KbSlotType, KbSlotTypeMeta> = {
   agent: {
     label: 'Agent',
     icon: 'smart_toy',
-    iconClass: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300',
+    iconClass: 'bg-pink-50 text-pink-600 dark:bg-pink-500/15 dark:text-pink-300',
     desc: '本地智能体，读写知识库文件'
   },
   browser: {
@@ -58,7 +58,7 @@ const KB_SLOT_TYPE_META: Record<KbSlotType, KbSlotTypeMeta> = {
 const KB_SLOT_TYPE_ORDER: KbSlotType[] = ['ai', 'agent', 'browser', 'mindmap', 'terminal']
 
 /** 类型徽章按钮：彩色底+图标作类型指示，点击弹出类型菜单。
- * darkChrome：终端槽位的暗色标签条（#24262b）场景——hover 底色与文字色随暗底适配 */
+ * darkChrome：终端槽位的暗色标签条（#262626）场景——hover 底色与文字色随暗底适配 */
 export function KbTypeBadge({ slotId, type, darkChrome = false }: { slotId: KbSlotId; type: KbSlotType; darkChrome?: boolean }): JSX.Element {
   const setSlotType = useWorkbenchStore((s) => s.setSlotType)
   const meta = KB_SLOT_TYPE_META[type]

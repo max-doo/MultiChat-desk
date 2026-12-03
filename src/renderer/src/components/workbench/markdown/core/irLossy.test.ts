@@ -1,7 +1,7 @@
 /**
- * 有损形态对照测试（第二组）：
- * 对照清单 §2.3 记载的有损形态——输入 → parse → serialize（无视原文锚，纯语义序列化）
- * 输出必须与 Lexical 实证（scratch/markdown-inventory/lossy-probe.json）逐字一致。
+ * 有损形态对照测试：
+ * 输入 → parse → serialize（无视原文锚，纯语义序列化）的输出必须与
+ * 语料基准（scratch/markdown-inventory/lossy-probe.json）逐字一致。
  * A 类（语法破坏）与 B 类（形态归一）逐条断言，C 类（实测无损）验证语义序列化同样无损。
  */
 import { describe, expect, it } from 'vitest'

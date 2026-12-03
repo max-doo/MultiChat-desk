@@ -361,7 +361,7 @@ export function mergeTranscriptSnapshots(previous: string, next: string): string
 
 /**
  * 把内部 <user>/<assistant> 快照转成标准 Markdown。
- * 会话文档的正文必须走这里，不能直接把 XML 标签交给 Lexical。
+ * 会话文档的正文必须走这里，不能直接把 XML 标签交给编辑器内核。
  */
 export function snapshotToDocumentMarkdown(
   snapshot: string,

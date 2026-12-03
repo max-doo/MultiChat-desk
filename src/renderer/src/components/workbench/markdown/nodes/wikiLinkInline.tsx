@@ -1,13 +1,13 @@
 /**
  * wikiLink 自定义 inline（atom）—— 契约表：content 'none' + props target/display/anchor。
  *
- * 渲染语义移植自 Lexical 版 WorkbenchWikiLinkNode：
+ * 渲染语义：
  * - 芯片 = 文件类型图标 + 显示名；显示名缺省为 wikiLinkDefaultDisplay(target)
  *   （去扩展名文件名；带锚点显示「文档 > 锚点」）；
  * - 目标在工作区中不存在时为 missing 态（虚线/琥珀色 + 缺失圆点图标，
  *   由共享器件 WorkbenchFileChip 的 missing 变体承担）。
  *
- * 点击打开目标文件的交互属 w6 波次：解析所需的完整上下文已在芯片 title 与
+ * 点击打开目标文件的交互在 plugins/wikiLinkTypeahead.tsx：解析所需的完整上下文已在芯片 title 与
  * InlineContentWrapper 的 data-inline-content-props 数据属性上，事件委托可还原。
  */
 import { useMemo } from 'react'

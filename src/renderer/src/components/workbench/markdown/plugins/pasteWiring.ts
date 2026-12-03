@@ -1,7 +1,7 @@
 /**
- * 粘贴链与图片落盘接线 —— 架构修正案 §8.4「单个 pasteHandler 函数内顺序分支」。
+ * 粘贴链与图片落盘接线 —— 单个 pasteHandler 函数内顺序分支。
  *
- * 判定全部委托 w2 的 pasteLogic.decidePasteAction（互让协议逐字复刻原版：
+ * 判定全部委托 core/pasteLogic.decidePasteAction（互让协议：
  * 图片文件 > $$公式 > 脚注/引文/注释 > 裸链 > 放行）。本文件负责执行层：
  * - 图片：image/* 文件异步落盘 assets/（粘贴统一 `Pasted image <ts>` 命名——不传 fileName；
  *   拖拽保原名），插入 customImage 块并刷新文件树；非图片混入文件按现状静默丢弃；
@@ -11,13 +11,13 @@
  * - 全部未命中 → defaultPasteHandler()（BlockNote 默认管线兜底）。
  *
  * 上下文排除（代码块/行内代码/链接内不接管的文本链）经 PM selection 推导，
- * 对齐原版三条 HIGH 链共同的守卫；图片链无此排除（对齐现状）。
+ * 图片链无此排除（有意保留的行为）。
  *
- * 依赖方向说明（报备项）：本文件直接使用 `_tiptapEditor`（上下文判定与
- * insertContentAt 拆分插入）与 core/irBlockNote 的 IR→BN 转换。w6_api 门面
+ * 依赖方向说明：本文件直接使用 `_tiptapEditor`（上下文判定与
+ * insertContentAt 拆分插入）与 core/irBlockNote 的 IR→BN 转换。门面
  * 不暴露「IR 块直插」通道（insertMarkdownFragment 要重新 parse 有损、
  * insertBlocksAtCursor 不接受任意块内容），块级粘贴的拆分插入管线与其
- * insertBnJsonBlocksAtCursor 同构实现，属报告列出的直接依赖点。
+ * insertBnJsonBlocksAtCursor 同构实现。
  */
 import { blockToNode, type BlockNoteEditor } from '@blocknote/core'
 import {
@@ -29,7 +29,7 @@ import {
 import { irBlocksToBnJson, irInlinesToBn, type BnJsonBlock } from '../core/irBlockNote'
 import type { IrBlock } from '../core/irTypes'
 
-/** BlockNote 内部复制的 HTML 载荷 MIME（等价 Lexical 的 application/x-lexical-editor） */
+/** BlockNote 内部复制的 HTML 载荷 MIME（对应外部编辑器的 application/x-lexical-editor 角色） */
 const BN_INTERNAL_MIME = 'blocknote/html'
 
 export interface PasteHostContext {
@@ -62,7 +62,7 @@ interface TiptapStateLike {
 
 /**
  * 推导选区的粘贴上下文：codeBlock / inlineCode / mcLink 内文本链不接管。
- * 对齐原版守卫：代码块节点、行内代码（atom 或 code 样式）、链接内。
+ * 上下文守卫：代码块节点、行内代码（atom 或 code 样式）、链接内。
  */
 export function pasteContextAtSelection(editor: BlockNoteEditor): PasteContext {
   try {
@@ -96,11 +96,11 @@ export function pasteContextAtSelection(editor: BlockNoteEditor): PasteContext {
 /**
  * 块序列插入当前选区锚点（块级粘贴/图片落盘的统一执行）。
  * 与门面 insertBnJsonBlocksAtCursor 同管道：BN json → blockToNode → toJSON →
- * insertContentAt(选区锚点)。段中粘贴时拆分段落，语义对齐 Lexical insertNodes；
+ * insertContentAt(选区锚点)。段中粘贴时拆分段落；
  * insertContentAt 失败（table 单元格等结构约束）退化为当前块后 insertBlocks，
  * 再退化为文档末尾插入。
  */
-function insertBnBlocksAtSelection(editor: BlockNoteEditor, blocks: BnJsonBlock[]): void {
+export function insertBnBlocksAtSelection(editor: BlockNoteEditor, blocks: BnJsonBlock[]): void {
   if (blocks.length === 0) return
   let inserted = false
   try {
@@ -253,19 +253,19 @@ export async function saveAndInsertImages(
         })
       }
     } catch {
-      // 单张失败不阻塞其余图片（对齐原版逐文件 try/catch）
+      // 单张失败不阻塞其余图片（逐文件 try/catch）
     }
   }
   if (results.length === 0) return
 
-  // 异步落盘完成时选区可能已移动——插入点为落盘完成时刻的选区（对齐原版语义）
+  // 异步落盘完成时选区可能已移动——插入点为落盘完成时刻的选区
   insertBnBlocksAtSelection(editor, results)
   context.refreshFileTree?.()
 }
 
 /**
  * pasteHandler 工厂（挂载于 useCreateBlockNote 选项，见交付报告挂接清单）。
- * 同步阶段只做判定与接管声明；图片落盘异步完成后插入（对齐原版 Lexical 语义）。
+ * 同步阶段只做判定与接管声明；图片落盘异步完成后插入。
  */
 export function createMarkdownPasteHandler(
   getContext: () => PasteHostContext
@@ -344,7 +344,7 @@ export interface DropHandling {
 
 /**
  * 拖拽判定：图片文件与工作区文件链都命中即接管。
- * 纯文本/无命中返回 null 放行默认（对齐原版 DROP_COMMAND 同步 false 语义）。
+ * 纯文本/无命中返回 null 放行默认（DROP_COMMAND 同步 false 语义）。
  */
 export function analyzeDrop(dataTransfer: DataTransfer): DropHandling | null {
   const files = Array.from(dataTransfer.files ?? [])

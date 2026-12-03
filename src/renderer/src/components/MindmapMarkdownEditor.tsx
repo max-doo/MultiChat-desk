@@ -24,16 +24,16 @@ const markdownHighlight = HighlightStyle.define([
   { tag: tags.strikethrough, textDecoration: 'line-through' },
   { tag: [tags.link, tags.url], color: '#2563eb', textDecoration: 'underline' },
   { tag: [tags.monospace, tags.quote], color: '#7c3aed' },
-  { tag: tags.processingInstruction, color: '#64748b' }
+  { tag: tags.processingInstruction, color: '#737373' }
 ])
 
 const editorTheme = EditorView.theme({
-  '&': { height: '100%', fontSize: '14px', color: '#1f2937', backgroundColor: '#ffffff' },
+  '&': { height: '100%', fontSize: '14px', color: '#262626', backgroundColor: '#ffffff' },
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { overflow: 'auto', fontFamily: 'Consolas, "SFMono-Regular", monospace', lineHeight: '1.7' },
   '.cm-content': { padding: '12px 0', caretColor: '#2563eb' },
   '.cm-line': { padding: '0 12px' },
-  '.cm-gutters': { backgroundColor: '#f8fafc', color: '#94a3b8', border: 'none' },
+  '.cm-gutters': { backgroundColor: '#fafafa', color: '#a3a3a3', border: 'none' },
   '.cm-lineNumbers': { fontVariantNumeric: 'tabular-nums' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: 'calc(2ch + 8px)' },
   '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#eff6ff' },

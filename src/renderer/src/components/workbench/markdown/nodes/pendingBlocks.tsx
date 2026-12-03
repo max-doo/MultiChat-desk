@@ -1,18 +1,17 @@
 /**
  * pendingInsert / pendingBar 自定义块 —— 契约表：
- * - pendingInsert：容器（children），采纳前不进写盘（序列化层排除，w3/w4 职责）；
+ * - pendingInsert：容器（children），采纳前不进写盘（序列化层排除）；
  * - pendingBar：容器内操作条（content 'none'）。
  *
- * 渲染语义移植自 Lexical 版 PendingInsertNode / PendingBarNode：
+ * 渲染语义：
  * - 容器复用 `.mc-pending-insert`（淡蓝底 + 左侧蓝色竖线）；
  * - 操作条复用 `.mc-pending-bar` 与 `.mc-pending-btn mc-pending-accept/reject`（✓绿/✗红）。
  *
- * 命令接线属 w6 波次，本轮接线约定：
+ * 命令接线约定：
  * 按钮点击在 document 上派发 CustomEvent
  * - `mc:pending-insert-confirm`（detail: { blockId }）— 采纳（解包 children）
  * - `mc:pending-insert-cancel`（detail: { blockId }）— 取消（整体删除容器）
- * w6 在编辑器装配层监听该事件并执行对应文档操作（对齐 Lexical 版
- * CONFIRM_INSERT_COMMAND / CANCEL_INSERT_COMMAND 语义）。
+ * 编辑器装配层（plugins/insertReply.tsx）监听该事件并执行对应文档操作。
  *
  * 键盘语义：
  * - pendingInsert 容器内空 child 的 ENTER 保持容器内（stay），
@@ -39,7 +38,7 @@ function PendingInsertRender(): JSX.Element {
 }
 
 function PendingInsertFrame(props: ReactCustomBlockFrameProps<typeof pendingInsertConfig>): JSX.Element {
-  // slot 直接挂在容器根上：children 顺序填充，与 Lexical 版 append 语义一致
+  // slot 直接挂在容器根上：children 顺序填充，与 历史实现 append 语义一致
   return <div className="mc-pending-insert" data-mc-pending-insert={props.block.id} ref={props.slotRef} />
 }
 

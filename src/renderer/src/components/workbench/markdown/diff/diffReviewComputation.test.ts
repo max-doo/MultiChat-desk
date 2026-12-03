@@ -1,6 +1,6 @@
 /**
  * useDiffReviewComputation 的 diff 输入口径 headless 验证：
- * - fm/body 提取与 w3 手术层 splitSectionsLf 严格同源（定界行剥离 + 恒单尾换行规范化）；
+ * - fm/body 提取与手术层 splitSectionsLf 严格同源（定界行剥离 + 恒单尾换行规范化）；
  * - FrontmatterHunk.baseText/currText 即 splitSectionsLf 口径文本，staleness 校验直接可比；
  * - body diff 输入 LF 归一（CRLF 原文不产生幻影 diff）；
  * - 新建文件（null 基线）fm 非空时聚合为 insert 型 fm hunk。
@@ -17,7 +17,7 @@ describe('computeSectionDiffs / fm 提取口径收敛（splitSectionsLf 同源�
     const result = computeSectionDiffs(baseline, current)
     expect(result.truncated).toBe(false)
     expect(result.frontmatterHunk).not.toBeNull()
-    // hunk 文本即 splitSectionsLf 提取的**整段 fm**——w3 校验恒等式（dSections.fm == currText）成立前提
+    // hunk 文本即 splitSectionsLf 提取的**整段 fm**——校验恒等式（dSections.fm == currText）成立前提
     expect(result.frontmatterHunk!.baseText).toBe(splitSectionsLf(baseline).fm)
     expect(result.frontmatterHunk!.currText).toBe(splitSectionsLf(current).fm)
     // 未变更行（tags）也必须包含在整段文本中（fm 操作是整段替换语义）

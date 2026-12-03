@@ -47,8 +47,8 @@ export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
   agent: {
     label: 'Agent',
     icon: 'smart_toy',
-    iconClass: 'bg-emerald-50 text-emerald-600',
-    badgeClass: 'bg-emerald-50 text-emerald-700'
+    iconClass: 'bg-pink-50 text-pink-600',
+    badgeClass: 'bg-pink-50 text-pink-700'
   },
   file: {
     label: '文件',

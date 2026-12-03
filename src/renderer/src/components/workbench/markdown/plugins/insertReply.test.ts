@@ -1,7 +1,7 @@
 /**
  * AI 插入回复暂存链 + frontmatter 事件桥的 headless 全真验收。
  *
- * 验收矩阵（对照 Lexical 原版 MarkdownSyncPlugin 行 705-950 逐条）：
+ * 验收矩阵（逐条对照既定事件契约）：
  * - insert-reply：markdown → pendingInsert 容器（children + pendingBar 收尾）在文档中；
  *   锚点处拆分插入 / 锚点死亡文末兜底 / 单条 pending 约束（clearPending）；
  * - 暂存不进写盘：filterPendingInsertBlocks + assemble 级实证——
@@ -360,8 +360,8 @@ describe('confirm / cancel', () => {
     expect(types(editor)).toEqual(['paragraph'])
   })
 
-  it('confirm：以 pendingBar 块 id 定位容器（w5 按钮事件契约的真实形态）', () => {
-    // 实机诊断实证：w5 PendingBarRender 派发的 detail.blockId 是 bar 自身块 id
+  it('confirm：以 pendingBar 块 id 定位容器（按钮事件契约的真实形态）', () => {
+    // 实机诊断实证：PendingBarRender 派发的 detail.blockId 是 bar 自身块 id
     //（React render 只能拿到 props.block.id——bar 自己的），不是外层容器 id；
     // 匹配若只接受容器 id 则按钮事件静默 no-op。此测试钉死 bar-id 通路。
     const body = '前文\n'
@@ -427,7 +427,7 @@ describe('frontmatter 决策纯逻辑', () => {
 
   it('冲突：保用户值 + 提示 + 暂存 undefined', () => {
     // 冲突仅发生在会话文档主来源不同（normalizeLines conversation 路径）；
-    // 普通文档永远归并（来源进 sources 列表，不是冲突——原版同语义）
+    // 普通文档永远归并（来源进 sources 列表，不是冲突）
     const base = '---\nsource_kind: conversation\nsource: https://other-platform.example/c/999\n---\n'
     const decision = decidePendingFrontmatter(base, {
       conversationUrl: 'https://chatgpt.com/c/abc',
@@ -449,9 +449,9 @@ describe('frontmatter 决策纯逻辑', () => {
     expect(String(decision.pending)).toContain('first.example')
   })
 
-  it('无会话信息输入：upsert 仍写入 captured_at（原版 buildReplyExcerpt 缺省时间戳语义）', () => {
+  it('无会话信息输入：upsert 仍写入 captured_at（buildReplyExcerpt 缺省时间戳语义）', () => {
     const decision = decidePendingFrontmatter(null, {})
-    // 原版逐字语义：capturedAt 缺省 = new Date().toISOString()，无 frontmatter 的
+    // 既定语义：capturedAt 缺省 = new Date().toISOString()，无 frontmatter 的
     // 文档插入回复总会产生带 captured_at 的头部——pending 非 undefined
     expect(decision.pending).toBeTruthy()
     expect(String(decision.pending)).toContain('captured_at')

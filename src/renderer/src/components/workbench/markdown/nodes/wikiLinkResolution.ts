@@ -1,7 +1,5 @@
 /**
- * 双链目标解析纯逻辑 —— 移植自 Lexical 版 workbenchWikiLinks.ts。
- * 原文件本身即无 Lexical 依赖（仅依赖 shared types），此处整体迁移到 nodes 层
- * 以便新内核独立成层；除注释外逻辑逐字一致：
+ * 双链目标解析纯逻辑（仅依赖 shared types）：
  * - 解析优先级：精确相对路径 > 扩展名回退（.md/.markdown/.txt）> 唯一文件名
  *   stem > 歧义取最短路径；`#` 后锚点不参与解析只定位；
  * - composeWikiLinkMarkdown 的最短形态规则（显示名与默认一致时省略 |display）。

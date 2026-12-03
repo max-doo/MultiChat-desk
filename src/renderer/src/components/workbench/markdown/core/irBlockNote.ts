@@ -1,26 +1,26 @@
 /**
- * IR ↔ BlockNote 双向适配层 + 文档 diff / binding key 工具 —— w4 交付。
+ * IR ↔ BlockNote 双向适配层 + 文档 diff / binding key 工具。
  *
- * 职责（架构契约第五节）：
+ * 职责：
  * - irBlocksToBnJson：IR 块数组 → BN initialContent/replaceDocument 用 PartialBlock JSON，
  *   显式生成唯一块 id（zipp 对齐 fidelity 拉链 `{ir, keys}` 用）
  * - bnBlockToIr：BN 块 JSON（或 PM json 形态）→ 单块 IR（flush 时单块序列化的输入）
  * - assignBindingKeys：按文档顺序遍历顶层块，重复 id 按出现次序加序号后缀
- *   （架构修正案第 5 条，保证 fidelityEngine 的 key 唯一性不变量）
+ *   （保证 fidelityEngine 的 key 唯一性不变量）
  * - diffBnTopLevel：前后两份顶层块快照比对，输出内容变化的 binding key 与 prev 块
  * - deepEqualBn：结构深比较（JSON 值域），undefined 与键缺失等价
  *
- * 命名表遵循架构契约第八节修正案（footnoteDef/htmlTable/hr/customImage/equationBlock；
+ * 命名表冻结：footnoteDef/htmlTable/hr/customImage/equationBlock；
  * footnoteRef/wikiLink/citation/comment/inlineEquation/sup/sub/lineBreak）。
- * 本文件内的 spec 定义是**装配层占位实现**（vanilla render，headless 可跑）；
- * w5 接管 markdown/nodes/ 后应按同键名替换为正式 React 渲染实现。
+ * 本文件内的 spec 定义是装配层占位实现（vanilla render，headless 可跑）；
+ * 正式 React 渲染实现在 markdown/nodes/，按同键名装配。
  *
- * 实证依据（scratch/spike-blocknote + w4 探测脚本）：
+ * 实证依据：
  * - inline 块的 `\n` 折叠进 text 字符串（无 hardBreak 节点进文档），
  *   编辑语义统一；反向转换把 text 内 `\n` 拆为 hardBreak{style:'soft'}
  * - IR hardBreak 三形态经自定义原子 inline `lineBreak`（props style/marker）保真
- * - inlineCode 裁定：原子 inline content:'plain'（见 markdown/harness 实证与报备）
- * - tableContent 原生支持 headerRows 前缀计数；非前缀分隔行标记无法表达（报备项）
+ * - inlineCode 裁定：原子 inline content:'plain'
+ * - tableContent 原生支持 headerRows 前缀计数；非前缀分隔行标记无法表达
  * - 默认 link 不可重名扩展（tiptap 扩展冲突实证），行内链接走自定义 `mcLink` styled inline
  */
 
@@ -188,7 +188,7 @@ function stripId(block: BnJsonBlock): BnJsonBlock {
 /**
  * columnWidths 是纯视觉态（不写回 markdown，序列化无对应语义）——
  * 拖列宽产生的 columnWidths 键不该让块判 dirty，否则每拖一次都是无谓的
- * 冗余序列化与 undo-baseline 噪音（对齐 Lexical 时代 table-resize tag 豁免语义）。
+ * 冗余序列化与 undo-baseline 噪音（table-resize tag 豁免语义）。
  */
 function stripTableColumnWidths(block: BnJsonBlock): BnJsonBlock {
   if (block.type !== 'table' || typeof block.content !== 'object' || block.content === null) return block
@@ -308,7 +308,7 @@ export function irInlineToBn(inline: IrInline): BnJsonInline[] {
     case 'comment':
       return [{ type: 'comment', props: { raw: inline.raw } }]
     case 'img': {
-      // 行内图片在 IR 契约中无编辑器语义（Lexical 现状即按文本转义导出）；
+      // 行内图片在 IR 契约中无编辑器语义（历史现状即按文本转义导出）；
       // 适配层降级为文本节点，字节责任由序列化层的转义规则承担
       const alt = inline.alt
       const src = inline.src
@@ -335,7 +335,7 @@ export function irInlinesToBn(inlines: IrInline[]): BnJsonInline[] {
 // —————————————————————————————— 块转换：IR → BN ——————————————————————————————
 
 function irTableToBnContent(table: IrTableBlock): BnJsonTableContent {
-  // headerRows 前缀计数：连续打头的 rowHeader=true 行数；非前缀分隔行标记无法表达（报备项）
+  // headerRows 前缀计数：连续打头的 rowHeader=true 行数；非前缀分隔行标记无法表达
   let headerRows = 0
   while (headerRows < table.rowHeader.length && table.rowHeader[headerRows] === true) {
     headerRows += 1
@@ -418,8 +418,8 @@ export function irBlockToBnJson(block: IrBlock): BnJsonBlock {
         content: irInlinesToBn(block.content)
       }
     case 'hr':
-      // 契约序列化回退形态：无原文标记的新块导出 `***`，与 w5 propSchema 默认值一致
-      return { type: 'hr', props: { marker: block.hrMarker ?? '***' } }
+      // 契约序列化回退形态：无原文标记的新块导出 `---`，与 propSchema 默认值一致
+      return { type: 'hr', props: { marker: block.hrMarker ?? '---' } }
     case 'htmlTable':
       return { type: 'htmlTable', props: { html: block.html } }
   }
@@ -709,7 +709,7 @@ function bnListItemToIr(block: BnJsonBlock, props: Record<string, unknown>): IrL
   const children: IrListItemBlock[] = []
   for (const child of block.children ?? []) {
     // IR 契约：listItem children 只承载 listItem；非列表子块（BN 可任意嵌套）暂无法表达，
-    // 属输入规则/交互就位前的不可达路径（见文件头报备）
+    // 属输入规则/交互就位前的不可达路径
     if (child.type === 'bulletListItem' || child.type === 'numberedListItem' || child.type === 'checkListItem') {
       const childProps = (child.props ?? {}) as Record<string, unknown>
       children.push(bnListItemToIr(child, childProps))
@@ -821,13 +821,13 @@ export function bnBlockToIr(block: BnJsonBlock): IrBlock {
     case 'htmlTable':
       return { kind: 'htmlTable', html: str(props.html), ...base }
     default:
-      // 未知块类型（如 w6 之后的 pendingInsert 容器——正常路径在 adapter 上游被过滤）：
+      // 未知块类型（如 pendingInsert 容器——正常路径在 adapter 上游被过滤）：
       // 尽力导出为段落保住文本
       return { kind: 'paragraph', content: bnInlinesToIr(block.content), ...base }
   }
 }
 
-// —————————————————————————————— schema 装配（占位实现，w5 接管渲染层后替换） ——————————————————————————————
+// —————————————————————————————— schema 装配（vanilla 占位实现；生产渲染层为 markdown/nodes/） ——————————————————————————————
 
 /** 标准块 props 三件套（与默认 spec 对齐，保证背景色/文字色/对齐不丢失） */
 const STANDARD_BLOCK_PROPS = {
@@ -905,7 +905,7 @@ export function renderCheckListItemVanilla(
 
 /**
  * 适配层扩展件（propSchema 冻结面）——契约命名表之外的适配必需扩展。
- * 与渲染实现解耦：harness（vanilla render）与 MarkdownEditor（w5 React render）
+ * 与渲染实现解耦：harness（vanilla render）与 MarkdownEditor（React render）
  * 共用同一份扩展件，保证两侧文档 JSON 形态完全一致。
  *
  * 扩展件清单（均为实证倒逼，已报备主控）：
@@ -946,7 +946,7 @@ export function createMarkdownBnExtensions() {
         },
         {
           render: makeEditableStubRender('div') as never,
-          // 列表键盘/结构语义是 P0 编辑行为（原版 Lexical 清单 §1.1），
+          // 列表键盘/结构语义是 P0 编辑行为（历史实现 清单 §1.1），
           // 随 stub 一并丢失则必须交还——与 BN 0.57 默认实现逐键对齐：
           // Enter 分裂延续同类型新列表项、空项 Enter 复位为段落退出列表；
           // meta.isolating:false 与默认一致（列表项不隔离退格/选区行为）。
@@ -985,7 +985,7 @@ export function createMarkdownBnExtensions() {
           },
           content: 'inline'
         },
-        // 唯一不可 stub 的 override：勾选框点击切换是原版 P0 底线功能，
+        // 唯一不可 stub 的 override：勾选框点击切换是底线功能，
         // 交互渲染即 BN 默认实现的复刻（见 renderCheckListItemVanilla 注释）。
         // 渲染函数纯 DOM 无 React 依赖，harness 与生产 schema 共用同一份定义，文档 JSON 形态不变。
         {
@@ -1023,8 +1023,8 @@ export function createMarkdownBnExtensions() {
 
 /**
  * 契约命名表（第八节修正案）的 vanilla 占位实现——仅 harness 使用。
- * 键名与 propSchema 逐一对齐 w5 交付的 markdown/nodes/；
- * 生产环境由 MarkdownEditor.tsx 以 w5 的 createReact*Spec 同键名替换渲染层。
+ * 键名与 propSchema 逐一对齐 markdown/nodes/；
+ * 生产环境由 MarkdownEditor.tsx 以 nodes/ 的 createReact*Spec 同键名替换渲染层。
  * callout（GFM alert/飞书高亮块）为迁移完成后新增的第八个自定义块，同表收纳。
  */
 export function createVanillaFreezeTableSpecs() {
@@ -1098,7 +1098,7 @@ export function createVanillaFreezeTableSpecs() {
       hr: createBlockSpec(
         {
           type: 'hr',
-          propSchema: { marker: { default: '***', values: ['---', '***', '___'] as const } },
+          propSchema: { marker: { default: '---', values: ['---', '***', '___'] as const } },
           content: 'none'
         },
         { render: makeStubRender('hr') as never }
@@ -1147,7 +1147,7 @@ export function createVanillaFreezeTableSpecs() {
 
 /**
  * markdown schema（harness 全 vanilla 装配版）。
- * 生产等价物在 MarkdownEditor.tsx 装配（同键名 w5 React spec 替换本节 vanilla 实现）。
+ * 生产等价物在 MarkdownEditor.tsx 装配（同键名 React spec 替换本节 vanilla 实现）。
  */
 export function createMarkdownBnSchema() {
   const ext = createMarkdownBnExtensions()

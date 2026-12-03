@@ -40,9 +40,9 @@ interface WorkbenchHtmlEditToolbarProps {
 type ColorPickerKind = 'text' | 'background'
 
 const TEXT_PALETTE = [
-  '#0f172a',
-  '#475569',
-  '#94a3b8',
+  '#171717',
+  '#525252',
+  '#a3a3a3',
   '#ffffff',
   '#ef4444',
   '#f97316',
@@ -56,9 +56,9 @@ const TEXT_PALETTE = [
 
 const BACKGROUND_PALETTE = [
   '#ffffff',
-  '#f8fafc',
-  '#f1f5f9',
-  '#e2e8f0',
+  '#fafafa',
+  '#f5f5f5',
+  '#e5e5e5',
   '#fef3c7',
   '#fde68a',
   '#fee2e2',
@@ -74,7 +74,7 @@ export default function WorkbenchHtmlEditToolbar({
   backgroundColor,
   onCommand
 }: WorkbenchHtmlEditToolbarProps): JSX.Element {
-  const parsedTextColor = parseComputedColor(textColor, '#1f2937')
+  const parsedTextColor = parseComputedColor(textColor, '#262626')
   const parsedBackgroundColor = parseComputedColor(backgroundColor, '#ffffff')
   const backgroundTransparent = parsedBackgroundColor.alpha <= 0.001
   const [openPicker, setOpenPicker] = useState<ColorPickerKind | null>(null)

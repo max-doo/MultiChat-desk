@@ -8,7 +8,7 @@ import type { IrBlock } from './irTypes'
 
 export const CORPUS_DIR = join(process.cwd(), 'scratch/markdown-inventory/corpus')
 
-/** 与 markdownSourceMap.parseMarkdownWithFrontmatter 同源的信封剥离（envelope.ts 属 w3 所有权，测试侧自带最小副本） */
+/** 与 envelope.parseMarkdownWithFrontmatter 同源的信封剥离（测试侧自带最小副本） */
 const FRONTMATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
 
 export function extractBody(raw: string): string {

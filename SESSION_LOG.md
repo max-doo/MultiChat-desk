@@ -2,6 +2,227 @@
 
 ## 2026-12-03
 
+### 13:21 | Codex
+
+- done: Change the Agent type badge/icon color from emerald green to pink across knowledge-base sidebar and free-workbench shared metadata.
+- modified:
+  - `src/renderer/src/components/workbench/KbSidebarSlotChrome.tsx`
+  - `src/renderer/src/components/free/freePaneConstants.ts`
+
+### 12:51 | Codex
+
+- done: workbench markdown 代码块全链路升级：源码模式 Prism 嵌套高亮（复用 WYSIWYG 管线，零新依赖）+ WYSIWYG 代码块 React frame（语言 header/复制/折叠）+ Enter 换行崩坏修复
+- context: 用户反馈渲染模式代码块无语言显示与折叠，随后发现行号错位、Enter 破坏文档三处严重 bug
+- decision: 源码模式复用 Prism token 管线而非引入 @codemirror/language-data（零新依赖且两模式视觉一致）；header/折叠走 renderFrame chrome 而非 widget decoration（chrome 在文档内容外，天然绕开 PM MutationObserver 禁区）；折叠=高度钳制+内滚、展开=无高度限制
+- added:
+  - `src/renderer/src/components/workbench/markdown/plugins/sourceFenceHighlight.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/sourceFenceHighlight.test.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
+  - `scratch/cdp-kbd-test.mjs`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/codeHighlight.ts`
+  - `src/renderer/src/components/workbench/WorkbenchSourceEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/assets/index.css`
+- lesson(promoted): override BN 默认块 spec 时必须连 keyboard/meta 一起接管：裸 override（无 experimental_keyboard/meta）的 codeBlock 落入 BN 类围栏块通用 Enter 处理 chainEnter，其 plain-content 分行逻辑会把整块连同前后段落转成普通文本且绕过 undo 历史；正解是 enter:'line-break'+isolating:false（等价 BN 默认 keyboardShortcuts 语义）
+- lesson(promoted): PM node decoration 在 React nodeview 块上落在 react-renderer 包装器（display:contents）而非 .bn-block-content，data-gutter 伪元素方案在 frame 渲染下必然脱轨——React frame 块的行号槽必须 React 自渲染，行对齐契约是 pre padding 清零 + gutter/content 同 padding-top/字号/行高（BN 默认主题 pre padding 24px 是 26px 错位根因）
+- lesson(promoted): CM 源码模式做嵌套语言高亮可复用 Prism decoration 叠加层而无需 @codemirror/language-data：行级围栏状态机（CommonMark 口径）+ 视口裁剪 + tokenize 缓存，17 个 headless 单测可全覆盖
+- lesson(promoted): CDP Input.dispatchKeyEvent 可直接驱动真实 Electron 编辑器做键盘级 E2E（Enter 插入/undo 断言），比 JS 合成 beforeinput 更接近真实链路；搭 caret 用 TreeWalker 定位末尾文本节点 + Selection API
+
+### 12:35 | Codex
+
+- done: 全量统一偏蓝灰：Tailwind gray/slate/zinc 映射到 neutral，运行时 hex/rgb/rgba 灰阶改为中性灰，并覆盖 Typography prose 默认色板
+- context: 用户要求所有偏蓝的灰色全部改为中性灰；此前已完成护眼绿、text-primary 与暗色菜单
+- decision: 默认灰阶采用 Tailwind neutral：text-primary #262626、text-secondary #737373、app #fcfcfc；品牌图标和 vendored 文档引擎不参与
+- modified:
+  - `tailwind.config.js`
+  - `DESIGN.md`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/VersionOnboardingModal.css`
+  - `src/renderer/src/components/VersionOnboardingModal.tsx`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/styles/localMindmap.css`
+  - `src/renderer/src/components/workbench/WorkbenchSourceEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjection.css`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlEditToolbar.tsx`
+  - `src/renderer/src/components/workbench/workbenchImageUtils.ts`
+  - `src/renderer/src/components/workbench/WorkbenchPreviewChrome.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlColorPicker.tsx`
+  - `src/renderer/src/components/MindmapMarkdownEditor.tsx`
+- unresolved: none
+
+### 12:19 | Codex
+
+- done: 将 text-primary 从偏蓝的 #1F2937 改为中性色 #262626，并同步护眼绿阅读文字、源码/导图编辑器、Diff、引导页 SVG、Agent 光标及暗色 Markdown 菜单背景
+- context: 用户不喜欢 text-primary 的蓝灰色调，要求改为中性色；暗色菜单背景也要求中性化
+- decision: 采用 Tailwind neutral-800 #262626；白底对比度 15.13:1，与原 14.68:1 接近
+- modified:
+  - `tailwind.config.js`
+  - `DESIGN.md`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/workbench/WorkbenchSourceEditor.tsx`
+  - `src/renderer/src/components/MindmapMarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlEditToolbar.tsx`
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjection.css`
+  - `src/renderer/src/components/VersionOnboardingModal.css`
+  - `src/renderer/src/components/free/web/agentCursorSvg.ts`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- unresolved: text-secondary #6B7280 仍偏蓝，本次未改
+
+### 12:10 | Codex
+
+- done: 将 Markdown「豆沙绿」背景改为「护眼绿」#EAF3EC，并同步代码块、PDF/DOCX 纸张及原型配色
+- context: 用户确认采用 #EAF3EC；实际正文色为 .mc-bn-root .bn-editor 的 #111111，而非 index.css 中的 #1F2937
+- decision: 保留 theme id=green 以兼容持久化，仅改显示名称与色值；派生色采用 #DCE9E1/#D8E4DB 冷灰绿
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchReaderThemePicker.tsx`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `docs/prototypes/markdown-diff-review.html`
+- unresolved: none
+
+### 12:05 | Codex
+
+- done: 调研 Markdown 绿色阅读背景的常见取值，当前 #E3EDCD 实为青草绿，建议改为低饱和高明度护眼绿 #EAF3EC（或传统豆沙绿 #CCE8CF）
+- context: 用户反馈当前豆沙绿背景太绿；对比了传统配色、WPS 豆沙绿、Typora Eyes Green 主题及 WCAG 对比度
+- decision: 未改代码，先给出调研结论与候选色；等用户确认色值与命名后再落地
+- added:
+  - `scratch/reader-green-swatches.png`
+- unresolved: 是否采用 #EAF3EC 并同步调整 code block/次要文字等派生色，待用户确认
+
+### 12:02 | Codex
+
+- done: Markdown 预览正文统一近黑：浅色/sepia/green 固定 #111111，暗色保持 #e4e4e7
+- context: 用户反馈 #1f2937 仍显蓝灰；调研主流笔记软件正文多为深灰近黑（Notion #37352F、Obsidian #222、Typora #333、飞书 #1F2329），纯黑并非主流
+- decision: 按用户偏好采用更暗的中性近黑 #111111，并跨浅色画布统一，不再随 sepia/green 变化；暗色单独覆盖
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+
+### 11:54 | Codex
+
+- done: 修复 Markdown 预览正文颜色偏灰：.bn-editor 改为继承画布主题正文色
+- context: BlockNote 自带 .bn-root { --bn-colors-editor-text:#3f3f3f } 覆盖了父层 .mc-bn-root 的变量，正文实际计算色为 rgb(63,63,63)；迁移前 Lexical 为 text-text-primary #1f2937
+- decision: 选择 .mc-bn-root .bn-editor { color: inherit } 的最小修复，保持 light/sepia/green/dark 主题矩阵由宿主色统一驱动
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- lesson(promoted): BlockNote 主题变量的声明层在 .bn-root 自身，父层同名自定义属性无法覆盖；编辑器正文色应直接覆盖 .bn-editor 的 color 或改写 .bn-root 变量
+
+### 11:50 | Codex
+
+- done: Markdown 编辑模式新插入分隔线默认源码标记由 *** 改为 ---，导入的 ***/___ 仍保留原形态
+- context: 分隔线默认标记分散在 BlockNote 块 schema、IR 序列化、IR→BN 转换、编辑器门面与测试中
+- decision: 仅调整无原文 marker 的新插入路径，不改导入保真逻辑
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/hrBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.ts`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.test.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irSerialize.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irTypes.ts`
+  - `src/renderer/src/components/workbench/markdown/core/inputRuleLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irSyntax.test.ts`
+  - `src/renderer/src/components/workbench/markdown/core/inputRuleLogic.test.ts`
+
+### 11:47 | Codex
+
+- done: 路线A插件增量化落地：输入dispatch 900ms降至24-29ms；Worker审查P0+P1返修后复核APPROVE
+- added:
+  - `src/renderer/src/components/workbench/markdown/core/pmStructural.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/codeHighlight.ts`
+  - `src/renderer/src/components/workbench/markdown/core/numberedIndexing.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/headingFoldPmPlugin.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/footnoteInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.ts`
+- lesson: DecorationSet.add不去重：增量重建的删除单位必须与重建单位同为整块，否则旧装饰残留累积；step.getMap坐标是中间文档系，多步事务扫before/doc会错位，保守化多步判结构更划算
+
+### 11:41 | Codex
+
+- done: 修正 README 标题视觉重心：将前身说明移到标题下方，使 Logo 与大标题成为居中的单一品牌组；同时扩写两行产品描述，补充自由拼排、网页 AI 与本地 Agent 协同、阅读到产出一体化等核心卖点
+- context: 用户指出大标题在视觉上像错位，并反馈单行描述不足以表达产品核心卖点
+- decision: 保留紧凑品牌行，不增加独立 Logo 段落；通过标题内换行分离前身说明修正水平重心，并用两行具体能力描述替代过短口号
+- modified:
+  - `README.md`
+
+### 11:39 | Codex
+
+- done: 进一步压缩 README 头部：将 Logo 与标题合并为品牌行，状态标签上移至标题下方，口号改为单行具体能力描述，并移除多余分隔线
+- context: 用户反馈头部仍显臃肿繁复，希望标签靠近顶部且弱化宏大口号
+- decision: 保留完整导航与状态信息，但减少纵向层级和装饰元素；品牌行内联 48px Logo、标题与前身说明，口号改为客观功能描述
+- modified:
+  - `README.md`
+
+### 11:36 | Codex
+
+- done: 重构 README 顶部为居中 Hero 布局，并将导航拆为独立全宽一行，缓解原三列表格右侧导航拥挤
+- context: 用户反馈 GitHub README 顶部导航过挤，要求参考常见精美 README 排版优化
+- decision: 保留全部 8 个导航锚点，用居中徽标/标题/定位语/徽章建立信息层级，让导航独占一行；仅调整 README，不改其他文件
+- modified:
+  - `README.md`
+
+### 11:31 | Codex
+
+- done: Markdown 编辑器间距体系续调：表格块新增类型规则 margin 0/4px（原吃通配 8px，边框自带分野不需大留白）；正文行高 1.6→1.5 终定（对齐飞书/Notion 档位）；用户实测反馈链路：CDP 实测墨水空白证明 margin 不是大头、行高才是——20.6/29px 墨水中行距贡献约 14px
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- lesson: 中文字形墨水空白≠行高全部贡献：16px CJK 字形字面框上下自带大 padding，line-height 1.7→1.5 每侧只收 ~1.6px；调间距类需求必须先 CDP 实测墨水间隙拆解 margin/行距/字形容量三成分再决定动哪个，避免边际收益递减的盲调
+
+### 11:22 | Codex
+
+- done: Markdown 编辑器间距体系三处修复：hr 内外 margin 叠加归零（上下 48px→24px）、atom 块拖拽手柄垂直对齐改为测渲染内容中心（hr chip 正中于线条，高内容封顶 8px 贴顶）、正文行高 1.7→1.6 + 段距 12px→8px（单行段视觉间距 23px→17px，对齐中文笔记主流甜点位）
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+- lesson(promoted): BN 块间距体系将 margin 统一搬到 .bn-block-outer 后，复用 PlaygroundEditorTheme 类的节点（hr/footnoteDef 等）必须检查 index.css 里的内层 margin 是否归零——flex 容器内 margin 不折叠，内外双写会叠加翻倍；侧菜单 atom 块无文本节点可测，回退 crossAxis 0 会贴块顶而非视觉中心
+
+### 11:10 | Codex
+
+- done: 文件树拖拽图片入 Markdown 编辑器改为原地引用插入 customImage 块（方案 A，不复制进 assets/）；非图片文件维持双链；新增 workspacePathToDocRelative 纯函数及互逆测试
+- decision: 工作区内文件已有正本，拖拽是引用语义而非导入语义，故原地引用不复制；assets 落盘仅服务剪贴板/系统拖入的无归属外部数据
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/wikiLinkTypeahead.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/pasteWiring.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/imageSourceUtils.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/pureLogic.test.ts`
+
+### 11:05 | Codex
+
+- done: Lexical 悬空引用收尾：WorkbenchDropDown 点选注释去掉 lexical-playground 原版语义标注、index.css Git Gutter 标题去掉（Lexical）；lesson 已提炼至 KNOWLEDGE（批量正则改写中文注释的截断坏句与价值分水岭），SESSION_LOG 标记 lesson(promoted)
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchDropDown.tsx;src/renderer/src/assets/index.css;.memory/KNOWLEDGE.md;SESSION_LOG.md`
+
+### 10:59 | Codex
+
+- done: 注释精简完成：92 个 markdown 迁移文件头改写为当前契约（删除 w 波次/报备/交付记账）；全仓清理 Lexical 引用（仅保留上游库 @lexical/markdown 等正当引用）；typebox 辩护 4 处收敛为 1 处；暗黑 portal 重复注释删除 7 处；琐碎同义复述清理（appStore 常量等）；验证 lint+1174 测试+tsc+build 全通过
+- modified:
+  - `92 个 markdown 文件头 + workbenchStore/appStore/WorkbenchEditor 等渲染层文件 + main services typebox 系列`
+- lesson(promoted): 批量正则替换中文注释极易产生截断坏句（跨行括号、行尾省略），必须逐处复查；注释精简的价值分水岭是「实证根因/勿修复陷阱」保留、「波次/交付/报备记账」删除
+
+### 10:35 | Codex
+
+- done: 补充大文档优化方案的对照实测与业界调研：纯 ProseMirror 0.92s / 静态 HTML 0.93s / CodeMirror 0.20s vs BlockNote 5.5s，确认打开成本来自 BlockNote 每块 React node view 外壳；结论写入 scratch/md-bench/RESEARCH.md
+- context: 用户要求保留完整编辑体验，询问懒加载等业界最佳实践
+- decision: 推荐先修 O(n) 插件热路径（输入 0.9s→0.2s），打开耗时按场景选块级虚拟化或按节编辑
+- modified:
+  - `scratch/md-bench/RESEARCH.md`
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+- lesson: PM 系编辑器的懒加载只能做在视图层；文档模型层 insertBlocks 分批是 O(n^2)。打开慢=每块 React node view 外壳，打字卡=插件全量重扫，两个瓶颈必须分开定位
+
+### 10:29 | Codex
+
+- done: 调研超长 Markdown 的业界优化方案并实测：确认 BlockNote/TipTap 不做视口虚拟化，官方口径是块数而非字数才是瓶颈；实测按块分批 insertBlocks 追加反而 O(n^2)（首屏 0.3s 但 2MiB 总追加 9s、每批约 165ms 卡顿），否决该懒加载形态；确认自有 codeHighlight 插件每事务全量重扫，关闭后 2MiB 单次输入 950ms→192ms
+- context: 用户要求保留完整编辑体验，不接受降级为源码模式，询问是否可用懒加载
+- decision: 不改生产代码；先给方案对比，优先修 O(n) 插件热路径，块级虚拟化作为后续选项
+- modified:
+  - `scratch/md-bench/entry.tsx`
+  - `scratch/md-bench/main.cjs`
+  - `scratch/md-bench/bench.css`
+- lesson: BlockNote 逐批 insertBlocks 追加块是 O(n^2)：每次调用都重算全文档块映射，实测每批固定约 165ms，2MiB/1.5 万块分 56 批共 9s，比一次性挂载更慢。懒加载必须做在视图层（占位节点+进视口再挂载），不能做在文档模型层
+
 ### 10:19 | Antigravity
 
 - done: 修复 Markdown 编辑器块拖拽无法重排且留下 DropCursor 残影的严重回归：定位到 06c56919 引入的 installDropForwardBlocker 无条件拦截了带 synthetic:true 标记的 drop（因 bnTheme.css 将 .bn-editor padding-inline 置零，左侧手柄列与末块下方空白区重排同样走 BlockNote synthetic 转发），改以 window capture 追踪真实 target + isTargetInsideEditorReorderCanvas 仅拦截画布外/他控件上的 synthetic dragover/drop，并用 synthetic dragleave 即时清理 DropCursor
@@ -5547,7 +5768,7 @@
   - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
   - `src/renderer/src/components/icons/AppIcon.tsx`
   - `src/renderer/src/components/workbench/AgentCard.tsx`
-- lesson: 同一 AppIcon 语义名被不同业务复用时，换一个业务图标会误伤别处；应先拆分独立语义名（如 new_session）再改映射，避免全局替换副作用。
+- lesson(promoted): 同一 AppIcon 语义名被不同业务复用时，换一个业务图标会误伤别处；应先拆分独立语义名（如 new_session）再改映射，避免全局替换副作用。
 
 ### 22:52 | Antigravity
 

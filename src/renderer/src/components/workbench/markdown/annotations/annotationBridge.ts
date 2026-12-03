@@ -1,17 +1,16 @@
 /**
- * annotationStore ↔ PM Decoration 状态桥（移植 WorkbenchAnnotationPlugin 的对账/投影调度，
- * 替换 MarkNode 语义为 Decoration/position tracker 语义）。
+ * annotationStore ↔ PM Decoration 状态桥（对账/投影调度，
+ * 语义为 Decoration/position tracker 模型）。
  *
- * 设计依据《markdown-annotation-tiptap-design》：
- * - 对账协议（IPC 载荷/时序/修订号）零变化——本文件只做渲染层侧调度，不触碰 main/preload；
+ * 关键机制：
+ * - 对账协议（IPC 载荷/时序/修订号）与 main/preload 约定不变——本文件只做渲染层侧调度；
  * - 投影是幂等重建：解析结果 → upsert/remove/reset 三类 meta 动作，重复应用无副作用；
- * - 与 Lexical 版的调度语义逐条对齐：加载管线 token 防串扰、600ms 编辑停止本地解析、
- *   quote/anchor 回灌触发重投影、失焦/flush 持久化、pendingCreate 草稿保护、
- *   source 投影只更新本地状态不回写磁盘；
+ * - 加载管线 token 防串扰、600ms 编辑停止本地解析、quote/anchor 回灌触发重投影、
+ *   失焦/flush 持久化、pendingCreate 草稿保护、source 投影只更新本地状态不回写磁盘；
  * - UI（评论卡/旁注栏）不在本层：bridge 通过 intent 回调外发创建/命中/提示事件，
- *   React 装配层（后续波次）订阅 intents 渲染 AnnotationCommentCard。
+ *   React 装配层订阅 intents 渲染 AnnotationCommentCard。
  *
- * 内核相关部分（PM 状态读写）与内核无关部分（对账/调度）在本文件内以适配器边界分层：
+ * 内核相关部分（PM 状态读写）与内核无关部分（对账/调度）以适配器边界分层：
  * AnnotationBridgeDeps 注入 store/api 适配器，headless 测试可用内存假实现替换。
  */
 
@@ -160,13 +159,13 @@ export interface AnnotationBridgeDeps {
   api: AnnotationApiLike
   /** UI intent 外发；缺省静默（headless/无 UI 装配） */
   onIntent?: (intent: AnnotationBridgeIntent) => void
-  /** 本地解析防抖毫秒（默认 600，对照 Lexical 版） */
+  /** 本地解析防抖毫秒（默认 600，对照历史实现） */
   reconcileDelayMs?: number
 }
 
 export interface AnnotationBridge {
   dispose(): void
-  /** 装配层在 replaceDocument/外部重载后调用（对齐 Lexical 版 workbench:markdown-imported 语义） */
+  /** 装配层在 replaceDocument/外部重载后调用（对齐历史实现 workbench:markdown-imported 语义） */
   notifyDocumentReplaced(): void
   /** 从当前选区创建批注（对齐 WORKBENCH_ANNOTATE_COMMAND）；返回草稿 id 或 null */
   createAnnotationFromSelection(): string | null
@@ -198,14 +197,14 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
   const emit = (intent: AnnotationBridgeIntent): void => deps.onIntent?.(intent)
   const hint = (text: string): void => emit({ type: 'hint', text })
 
-  // —— 状态镜像（移植 Lexical 版 readyRef/importedRef/appliedRef/pendingCreateRef 体系） ——
+  // —— 状态镜像（沿用历史实现的 readyRef/importedRef/appliedRef/pendingCreateRef 体系） ——
   const ready = { document: false, source: false, token: 0 }
   const imported = { token: 0, version: 0 }
   const applied = { token: 0, version: -1 }
   let pendingCreateId: string | null = null
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
-  /** 上次投影的输入指纹（对照 Lexical 版 lastProjectedSnapshotRef）：
+  /** 上次投影的输入指纹（对照历史实现 lastProjectedSnapshotRef）：
    *  内容未变时跳过整轮解析——对账回灌等幂等写回不再引发冗余全量重建 */
   let lastProjectionFingerprint = ''
 
@@ -374,14 +373,14 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
   }
 
   /**
-   * 600ms 编辑停止后的本地解析（移植 Lexical 版 scheduleReconcile 语义）：
+   * 600ms 编辑停止后的本地解析（沿用历史实现的 scheduleReconcile 语义）：
    * 解析状态 + quote/anchor 回灌本地列表触发重投影——撤销恢复正文但投影缺失时
    * 高亮靠这一步重现；状态跃迁（unlocated → anchored）也必须触发。回灌只改内存。
    */
   const runLocalReconcile = (): void => {
     reconcileTimer = null
     if (disposed) return
-    // 新建草稿在保存评论前只存在于本地 store；此时回灌会把草稿从 store 抹掉（对照 Lexical 版竞态防护）
+    // 新建草稿在保存评论前只存在于本地 store；此时回灌会把草稿从 store 抹掉（对照历史实现竞态防护）
     if (pendingCreateId) return
     const wb = workbenchStore.getState()
     const state = annotationStore.getState()
@@ -454,7 +453,7 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
   // —————————————————————————————— 持久化对账（失焦/flush） ——————————————————————————————
 
   const persistResolutions = async (options?: { save?: boolean }): Promise<{ saved: boolean; error?: string }> => {
-    // 草稿保护（移植 Lexical 版语义）：失焦对账跳过草稿回写，但显式 flush 仍先存正文
+    // 草稿保护（沿用历史实现的语义）：失焦对账跳过草稿回写，但显式 flush 仍先存正文
     if (pendingCreateId) {
       if (!options?.save) return { saved: true }
       const saved = await workbenchStore.getState().saveActiveFile()
@@ -553,7 +552,7 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
           if (result.success && result.data) {
             annotationStore.getState().setSourceAnnotations(result.data.annotations, token)
           } else if (result.error) {
-            // source 读取失败时跳过清理，保留现有投影（对照 Lexical 版）
+            // source 读取失败时跳过清理，保留现有投影（对照历史实现）
             annotationStore.getState().setError(result.error)
             return
           }
@@ -712,7 +711,7 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
   }
 
   /**
-   * 保存评论（对照 Lexical 版 commitComment 的 IPC 语义）：
+   * 保存评论（对照历史实现 commitComment 的 IPC 语义）：
    * - document 新建先存正文再 createDocument；编辑走 updateDocumentComment 只 patch comment；
    * - source 新建走 upsertSource，编辑走 updateSourceComment；
    * - 成功清除 pendingCreate 保护；失败保留草稿态由 UI 层决定重试。
@@ -790,7 +789,7 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
     }
     prevDocAnnotations = state.documentAnnotations
     prevSourceAnnotations = state.sourceAnnotations
-    // 数据面变化视为新输入版本（对照 Lexical 版 importedRef 语义）
+    // 数据面变化视为新输入版本（对照历史实现 importedRef 语义）
     if (imported.token === state.token) {
       imported.version += 1
     } else {
@@ -800,7 +799,7 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
     reproject()
   })
 
-  // annotations:changed 广播：其他窗口/会话端的改动重新拉取（对照 Lexical 版 onChanged 订阅）
+  // annotations:changed 广播：其他窗口/会话端的改动重新拉取（对照历史实现 onChanged 订阅）
   const unsubIpc = api.onChanged((event) => {
     if (disposed) return
     const wb = workbenchStore.getState()
@@ -828,10 +827,10 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
     }
   })
 
-  // flush 注册（对照 Lexical 版 wbStoreApi.setDocumentAnnotationFlusher）
+  // flush 注册（对照历史实现 wbStoreApi.setDocumentAnnotationFlusher）
   workbenchStore.getState().setDocumentAnnotationFlusher(() => persistResolutions({ save: true }))
 
-  // 点击命中委托（对照 Lexical 版根元素 click 监听；挂接清单第 7 条）：
+  // 点击命中委托（对照历史实现根元素 click 监听；挂接清单第 7 条）：
   // 命中高亮 span → open-annotation intent；点空白 → blank-click intent（草稿处置归 UI 层）
   let clickCleanup: (() => void) | null = null
   try {
@@ -890,7 +889,7 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
     },
     notifyDocumentReplaced(): void {
       if (disposed) return
-      // 模型缓存按 doc 引用失效，无需手动清；全量重建（对照 Lexical 版 markdown-imported 语义）
+      // 模型缓存按 doc 引用失效，无需手动清；全量重建（对照历史实现 markdown-imported 语义）
       imported.version += 1
       applied.version = -1
       // 替换事务已把既有 tracker 映射到无效位置：指纹缓存一并失效，强制整轮重解析

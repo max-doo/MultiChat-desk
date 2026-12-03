@@ -1,5 +1,5 @@
 /*
- * 批注高亮投影样式 —— 复刻 Lexical 时代 PlaygroundEditorTheme__mark/__markOverlap 视觉基线。
+ * 批注高亮投影样式 —— 复刻 PlaygroundEditorTheme__mark/__markOverlap 既定视觉基线。
  * DOM 形态：prosemirror-view 渲染 inline decoration 为
  *   <span data-annotation-id="..." class="mc-annotation" [data-overlap="true"]>
  * 跨块标注由 PM 自动分段渲染，各段共享同一 data-annotation-id。

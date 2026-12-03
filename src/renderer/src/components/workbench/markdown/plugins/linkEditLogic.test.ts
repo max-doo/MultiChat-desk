@@ -227,9 +227,9 @@ describe('normalizeLinkUrl', () => {
     expect(normalizeLinkUrl('tel:+8613800000000', noLocal)).toBe('tel:+8613800000000')
   })
 
-  it('裸邮箱/电话返回 null——忠实移植原版 quirk：formatUrl 包装为 mailto:/tel: 后，', () => {
+  it('裸邮箱/电话返回 null——忠实复刻上游 quirk：formatUrl 包装为 mailto:/tel: 后，', () => {
     // 非特殊 scheme 的 URL 无 host，hostname 校验把整条结果判 null。
-    // 原版 Lexical WorkbenchUrlInputPopover.normalizeLinkUrl 行为完全一致，非迁移偏差。
+    // 历史实现 WorkbenchUrlInputPopover.normalizeLinkUrl 行为完全一致，非迁移偏差。
     expect(normalizeLinkUrl('user@example.com', noLocal)).toBeNull()
     expect(normalizeLinkUrl('+86 138 0000 0000', noLocal)).toBeNull()
   })

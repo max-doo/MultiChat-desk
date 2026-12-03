@@ -1,16 +1,14 @@
 /**
- * 脚注编号引擎 —— 移植自 Lexical 版 workbenchFootnotes.ts 的纯逻辑部分。
+ * 脚注编号引擎。
  *
- * 差异点：原文件直接遍历 Lexical 节点树（collectFootnoteStateFromLexical）；
- * 这里改为遍历 BlockNote document JSON（collectFootnoteStateFromBnDocument），
- * 语义规则逐条对齐：
+ * 遍历 BlockNote document JSON（collectFootnoteStateFromBnDocument），规则：
  * - 跳过代码块与 pendingInsert 容器（含其内全部内容，暂存内容不计入占用）；
  * - footnoteDef 块直接取 props.footnoteId 与其内容纯文本；
- * - 保留「未转换段落定义行」回退扫描（FOOTNOTE_DEF_LINE_RE），与 Lexical 版一致；
+ * - 保留「未转换段落定义行」回退扫描（FOOTNOTE_DEF_LINE_RE）；
  * - 文本扫描脚注引用时排除行内代码（inlineCode 原子与 code 样式文本）。
  *
  * markdown 源码扫描变体（collectFootnoteStateFromMarkdown）为纯字符串逻辑，
- * 与 Lexical 版逐字一致，供工具栏分配编号等不与编辑器绑定的场景使用。
+ * 供工具栏分配编号等不与编辑器绑定的场景使用。
  */
 
 /** GFM 脚注合法编号：非空，且不含空白字符、右方括号与冒号 */
@@ -82,7 +80,7 @@ function scanRefTokens(text: string, refIds: Set<string>, usedIds: Set<string>):
 
 /**
  * 从 Markdown 源码采集脚注占用状态与现有定义摘要（跳过 Frontmatter 与围栏代码块）。
- * 与 Lexical 版逐字一致：纯字符串逻辑，不依赖编辑器模型。
+ * 与历史实现逐字一致：纯字符串逻辑，不依赖编辑器模型。
  */
 export function collectFootnoteStateFromMarkdown(markdown: string): FootnoteUsageSnapshot {
   const refIds = new Set<string>()
@@ -206,7 +204,7 @@ function scanInlineContent(
       continue
     }
     if (item.type === 'text') {
-      // code 样式文本对应 Lexical 的 hasFormat('code') 排除语义
+      // code 样式文本对应 上游的 hasFormat('code') 排除语义
       if (item.styles?.code) continue
       scanRefTokens(item.text ?? '', refIds, usedIds)
       continue
@@ -233,7 +231,7 @@ function scanInlineContent(
 
 /**
  * 从当前 BlockNote document JSON 采集脚注占用状态。
- * 对应 Lexical 版 collectFootnoteStateFromLexical（read/update 内直读、无防抖延迟语义）：
+ * 直读、无防抖延迟语义：
  * 调用方传入 editor.document 快照即可，无编辑器实例依赖。
  */
 export function collectFootnoteStateFromBnDocument(document: unknown): FootnoteUsageSnapshot {

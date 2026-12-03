@@ -96,7 +96,7 @@ describe('侧菜单扩展契约（F-3 钉死）', () => {
     const editor = boot()
     const doc = editor.document as Array<{ type: string; content?: unknown }>
     const target = doc[0]
-    // after：原版默认（非空块下方插入）
+    // after：默认（非空块下方插入）
     const insertedAfter = editor.insertBlocks([{ type: 'paragraph' }] as never, target as never, 'after')[0]
     expect(insertedAfter).toBeDefined()
     expect((editor.document as unknown[]).length).toBe(3)

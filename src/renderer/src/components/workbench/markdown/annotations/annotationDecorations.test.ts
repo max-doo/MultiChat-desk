@@ -1,14 +1,14 @@
 /**
- * 批注事务映射引擎 headless 实证 —— 设计文档 §10 测试矩阵的核心覆盖：
+ * 批注事务映射引擎 headless 实证：
  * - 创建锚点 → 区间前/中/后编辑的位置映射；
  * - 部分/全部删除的收缩与坍缩；
  * - 全删后 undo 原位复活、部分删除后 undo 完整恢复；
- * - 交叠批注共存（弃用 PM mark 的直接收益）；
+ * - 交叠批注共存；
  * - meta-only 事务不进 undo 历史（结构性免 HISTORIC_TAG）；
  * - 跨块标注与 reset 全量重建。
  *
  * 驱动方式：BlockNoteEditor.create + _tiptapOptions.extensions 注入批注扩展
- * + enablePlugins 补丁（spike 发现 B：headless 初始 state 不含插件，
+ * + enablePlugins 补丁（headless 初始 state 不含插件，
  * 不补丁则 undo/输入规则/本插件全都不在 state 内，测的是假语义）。
  */
 
@@ -152,7 +152,7 @@ describe('annotationDecorations: 区间前/中/后编辑的位置映射', () => 
     expect(t.to).toBe(to)
   })
 
-  it('区间右边界键入不扩展标注（inclusive 关闭，对齐 Lexical MarkNode 边界语义）', () => {
+  it('区间右边界键入不扩展标注（inclusive 关闭，对齐上游 MarkNode 边界语义）', () => {
     const { editor, from, to } = bootHelloWorld()
     insertTextAt(editor, to, 'X')
     const t = tracker(editor, 'ann-1')!
@@ -343,7 +343,7 @@ describe('annotationDecorations: 文档外部重载（replaceDocument 模拟）'
     applyActions(editor, [
       { type: 'upsert', id: 'ann-1', fromPos: model.pmPosAtOffsetStart(0)!, toPos: model.pmPosAtOffsetEnd(5)! }
     ])
-    // 模拟 replaceDocument：全文档替换事务（w4 实证路径：tr.replaceWith + addToHistory:false）
+    // 模拟 replaceDocument：全文档替换事务（tr.replaceWith + addToHistory:false）
     editor.transact((tr) => {
       const transaction = tr as unknown as {
         doc: { content: { size: number } }

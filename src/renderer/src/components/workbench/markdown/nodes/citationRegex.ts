@@ -1,6 +1,5 @@
 /**
- * Pandoc 风格引文（citation）与 HTML 注释的共享匹配规则 —— 移植自
- * Lexical 版 workbenchCitations.ts（逻辑逐字一致，纯字符串无 Lexical 依赖）。
+ * Pandoc 风格引文（citation）与 HTML 注释的共享匹配规则（纯字符串逻辑）。
  *
  * Pandoc citekey 规则：`@` 后首字符为字母/数字/下划线，
  * 后续允许字母数字、下划线与内部标点（不允许空白与分号）。

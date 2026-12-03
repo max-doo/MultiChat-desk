@@ -1,7 +1,7 @@
 /**
- * UX 交互插件族（w7_ux 交付）——统一出口。
+ * UX 交互插件族 —— 统一出口。
  *
- * 组成（对照 Lexical 原版插件）：
+ * 组成：
  * - MarkdownLinkInteractions：链接悬停/点击/编辑弹层（LinkHover/LinkClick/LinkEditor/UrlInputPopover）
  * - MarkdownImageInteractions：图片灯箱/右键菜单/悬停工具条/空格拦截（Image/ImageLightbox 族交互侧）
  * - MarkdownEquationInteractions：公式双击编辑弹层（WorkbenchEquationEditor 交互语义）

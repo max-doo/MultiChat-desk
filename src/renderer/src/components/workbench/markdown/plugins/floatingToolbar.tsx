@@ -1,19 +1,19 @@
 /**
- * 浮动格式工具栏（TipTap/BlockNote 内核）—— w2_ser 第三阶段。
+ * 浮动格式工具栏。
  *
- * 对照原版 `WorkbenchFloatingToolbarPlugin.tsx` 逐语义移植：
+ * 语义：
  * - 非塌陷文本选区（非代码块内、非 IME 组合中）浮出选区上方；
  * - 按钮：粗体/斜体/下划线/删除线/行内代码/高亮/引用/标注/链接，active 态实时跟随；
  * - 定位：选区 DOMRect 上方 10px 缺口、贴顶翻下、左右 clamp 进 scroller（rAF 重定位随
  *   选区/文档/滚动变化）。
  *
  * 内核适配要点：
- * - 格式化走门面：toggleInlineFormat / applyBlockType（quote↔paragraph toggle 对齐原版
- *   $setBlocksType 语义）/ insertLink 经 w7 `mc:link-edit` 事件契约（openMarkdownLinkEditor）；
+ * - 格式化走门面：toggleInlineFormat / applyBlockType（quote↔paragraph toggle）/
+ *   insertLink 经 `mc:link-edit` 事件契约（openMarkdownLinkEditor）；
  * - 行内代码的 toggle 是原子 wrap/unwrap（门面裁定），active 态含「光标紧贴原子」语义；
- * - 标注经 `mc:annotation-intent` DOM 事件 intent 通道（§9 契约的落地形态，装配层接线
+ * - 标注经 `mc:annotation-intent` DOM 事件 intent 通道（装配层接线
  *   后调 bridge.createAnnotationFromSelection()）；
- * - 编辑器失焦隐藏（原版语义：isText 依赖实选区存在）。
+ * - 编辑器失焦隐藏（isText 依赖实选区存在）。
  *
  * 挂接契约：
  * - `<MarkdownFloatingToolbar anchorElem facade? />`——anchorElem 为滚动舞台容器
@@ -152,7 +152,7 @@ export function MarkdownFloatingToolbar({
     }
   }, [facade, updatePopup])
 
-  // —— 定位（rAF 合帧；原版 updatePosition 语义） ——
+  // —— 定位（rAF 合帧；updatePosition 语义） ——
   const updatePosition = useCallback(() => {
     const popup = popupRef.current
     if (!popup || !anchorElem) return

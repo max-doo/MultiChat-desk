@@ -46,7 +46,7 @@ export function isWorkbenchLocalFileLink(value: string): boolean {
 }
 
 /**
- * Markdown 与 Lexical 都会给无协议的普通文本补 `https://`。
+ * Markdown 链接惯例会给无协议的普通文本补 `https://`。
  * 本地文件链接必须显式保持相对路径语义。
  */
 export function normalizeWorkbenchLocalFileLink(value: string): string | null {
@@ -92,7 +92,7 @@ export function resolveWorkbenchLocalFileLink(
   return targetSegments.length ? targetSegments.join('/') : null
 }
 
-/** 悬停提示不展示为绕过 Lexical 归一化而临时添加的 `./` 前缀。 */
+/** 悬停提示不展示为绕过链接归一化而临时添加的 `./` 前缀。 */
 export function formatWorkbenchLinkDisplayUrl(value: string): string {
   return isWorkbenchLocalFileLink(value) ? value.replace(/^\.\/+/, '') : value
 }

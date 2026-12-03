@@ -1,6 +1,5 @@
 /**
- * 语法规格测试（第三组）：
- * 清单 §1.1/§1.2 每行功能至少一个 case——触发与不触发边界都测。
+ * 语法规格测试：每行功能至少一个 case——触发与不触发边界都测。
  * 以 IR 结构断言为主（kind/负载/行内原子），辅以序列化形态。
  */
 import { describe, expect, it } from 'vitest'
@@ -206,7 +205,7 @@ describe('§1.1 引用块', () => {
     expect(single('> x').kind).toBe('quote')
   })
 
-  it('>x 无空格不识别（主控裁决：清单文字勘误）', () => {
+  it('>x 无空格不识别（清单文字勘误）', () => {
     expect(single('>x').kind).toBe('paragraph')
   })
 
@@ -216,7 +215,7 @@ describe('§1.1 引用块', () => {
     expect(blocks[0].kind).toBe('quote')
   })
 
-  it('嵌套引用为字面文本（Lexical 扁平模型）', () => {
+  it('嵌套引用为字面文本（上游扁平模型）', () => {
     const quote = single('> > inner') as IrQuoteBlock
     expect(serializeIrInline(quote.content)).toBe('> inner')
     expect(serializeIrBlock(quote)).toBe('> > inner')
@@ -310,7 +309,7 @@ describe('§1.1 代码块', () => {
     expect(single('~~~js\nconst a = 1\n~~~').kind).toBe('paragraph')
   })
 
-  it('缩进代码块不识别（主控裁决：清单文字勘误）', () => {
+  it('缩进代码块不识别（清单文字勘误）', () => {
     expect(single('    四空格缩进代码\n    第二行').kind).toBe('paragraph')
   })
 
@@ -386,8 +385,8 @@ describe('§1.1 水平分割线', () => {
     expect(single('----').kind).toBe('paragraph')
   })
 
-  it('hrMarker 缺省时导出 ***（输入规则新插入形态）', () => {
-    expect(serializeIrBlock({ kind: 'hr', byteStart: 0, byteEnd: 0, rawText: '', gapBefore: '' })).toBe('***')
+  it('hrMarker 缺省时导出 ---（输入规则新插入形态）', () => {
+    expect(serializeIrBlock({ kind: 'hr', byteStart: 0, byteEnd: 0, rawText: '', gapBefore: '' })).toBe('---')
   })
 })
 
@@ -603,7 +602,7 @@ describe('§1.2 行间公式', () => {
     expect(serializeIrBlock(blocks[0])).toBe('$$\n\\int_0^1 x^2\n$$')
   })
 
-  it('单行 $$x$$ 不识别为公式块（主控裁决：清单文字勘误）', () => {
+  it('单行 $$x$$ 不识别为公式块（清单文字勘误）', () => {
     expect(single('$$E = mc^2$$').kind).toBe('paragraph')
   })
 

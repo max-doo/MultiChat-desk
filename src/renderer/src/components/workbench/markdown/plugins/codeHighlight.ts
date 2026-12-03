@@ -1,30 +1,27 @@
 /**
- * 代码块高亮 —— 对应 Lexical 版 WorkbenchCodeHighlightPlugin 的 Prism 管线。
+ * 代码块高亮 —— Prism 管线。
  *
- * 方案决策（任务书要求二选一，结论与理由）：
+ * 方案决策：
  * 不采用 prosemirror-highlight——它只支持 lezer/highlight.js/shiki 三类解析器，
  * 不支持 Prism；换引擎意味着 token 类型体系与现有 PlaygroundEditorTheme__token*
  * 样式整套重映射，视觉无法对齐现状。故采用**自绘 token 渲染**：ProseMirror
- * inline decoration + Prism.tokenize，token 类型直接映射到既有 CSS 类
- * （与 Lexical 版 WorkbenchEditor 的 codeHighlight 映射表逐字一致），
+ * inline decoration + Prism.tokenize，token 类型直接映射到既有 CSS 类，
  * 视觉与主题（亮/暗）自然对齐。
  *
- * 大文件降级：原版 Lexical 插件经全仓与 git 历史核查并不存在规模阈值
- * （任务书此处与现状有出入，报备）。本实现新增明确护栏：单块代码文本超过
- * PRISM_HIGHLIGHT_CHAR_LIMIT（100k 字符）时跳过 tokenize（行号槽保留），
- * 防止粘贴超大文件时主线程被 Prism 长时间占用。属新增防御而非行为回退。
+ * 大文件护栏：单块代码文本超过
+ * PRISM_HIGHLIGHT_CHAR_LIMIT（100k 字符）时跳过 tokenize（行号不受影响，由 React 渲染），
+ * 防止粘贴超大文件时主线程被 Prism 长时间占用。
  *
- * 行号槽：原版 registerCodeGutter 写 data-gutter（CSS ::before 渲染）。这里用
- * PM 原生 Decoration.node 承载 class/data-gutter——【冻结根因实证】plugin view
- * 的 update 链路里直接 setAttribute 编辑器 DOM 会触发 PM MutationObserver 回读
- * → parseBetween 标 Structure 损伤 → updateState 重渲染 DOM 销毁属性 → update
- * 再写回 → 无限自激死循环（实机主线程完全卡死，CDP evaluate 无响应）。
- * Decoration.node 的属性由 PM 自身 patchAttributes 在 updateState 内应用
- * （此时 DOM observer 处于 stop 态），是 PM 认可的视图态投影方式，无回读循环。
+ * 行号槽变迁：原 data-gutter 伪元素方案（Decoration.node 承载，规避插件 update
+ * 链路直写 DOM 的自激死循环冻结禁区）在 React frame 渲染下失效——node decoration
+ * 的属性落在 nodeview 包装器（display:contents 的 react-renderer 节点）上而非
+ * .bn-block-content，伪元素绘制位置与内容脱轨。行号已迁移到 nodes/codeBlock.tsx
+ * 的 React 渲染（frame slot 内的 flex 槽位），本插件只保留 inline token 高亮。
  */
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { AttrStep, DocAttrStep } from '@tiptap/pm/transform'
 import Prism from 'prismjs'
 import 'prismjs/components/prism-markdown'
 import 'prismjs/components/prism-javascript'
@@ -52,7 +49,7 @@ export const PRISM_HIGHLIGHT_CHAR_LIMIT = 100_000
 /** tokenize 结果缓存上限：超出即清空（编辑流下旧文本天然失效，无需 LRU） */
 const TOKEN_CACHE_LIMIT = 200
 
-// Prism 语言别名归一（逐字移植原版 LANG_ALIAS）
+// Prism 语言别名归一
 const LANGUAGE_ALIAS: Record<string, string> = {
   js: 'javascript',
   ts: 'typescript',
@@ -69,7 +66,7 @@ const LANGUAGE_ALIAS: Record<string, string> = {
   kt: 'kotlin'
 }
 
-/** token 类型 → 主题类名（逐字移植 WorkbenchEditor.tsx 的 codeHighlight 表） */
+/** token 类型 → 主题类名（沿用 WorkbenchEditor.tsx 的 codeHighlight 表） */
 const TOKEN_CLASS: Record<string, string> = {
   atrule: 'PlaygroundEditorTheme__tokenAttr',
   attr: 'PlaygroundEditorTheme__tokenAttr',
@@ -80,6 +77,8 @@ const TOKEN_CLASS: Record<string, string> = {
   class: 'PlaygroundEditorTheme__tokenFunction',
   'class-name': 'PlaygroundEditorTheme__tokenFunction',
   comment: 'PlaygroundEditorTheme__tokenComment',
+  // yaml 键名（prism-yaml 原生产出 key token）
+  key: 'PlaygroundEditorTheme__tokenAttr',
   constant: 'PlaygroundEditorTheme__tokenProperty',
   deleted: 'PlaygroundEditorTheme__tokenProperty',
   doctype: 'PlaygroundEditorTheme__tokenComment',
@@ -116,7 +115,7 @@ export interface FlatToken {
   type: string | null
 }
 
-/** 递归拍平 Prism token 流，继承父类型（对齐原版 tokenizeToNodes 的类型传递） */
+/** 递归拍平 Prism token 流，继承父类型（tokenizeToNodes 的类型传递） */
 export function flattenPrismTokens(token: TokenContent, inheritedType: string | null, out: FlatToken[]): void {
   if (typeof token === 'string') {
     if (token) out.push({ text: token, type: inheritedType })
@@ -133,6 +132,22 @@ export function normalizePrismLanguage(rawLanguage: string): string {
   const raw = (rawLanguage || DEFAULT_CODE_LANGUAGE).toLowerCase()
   const normalized = LANGUAGE_ALIAS[raw] || raw
   return normalized in Prism.languages ? normalized : DEFAULT_CODE_LANGUAGE
+}
+
+/**
+ * 语言是否被已装载的 Prism grammar 支持（含别名归一）。
+ * 不支持时返回 null（调用方应跳过高亮而非回落 javascript）——
+ * 未知语言的围栏内容按 javascript 染色是误导，留 base 文本色更符合预期。
+ */
+export function resolveSupportedLanguage(rawLanguage: string): string | null {
+  if (!rawLanguage) return null
+  const normalized = LANGUAGE_ALIAS[rawLanguage.toLowerCase()] || rawLanguage.toLowerCase()
+  return normalized in Prism.languages ? normalized : null
+}
+
+/** token 类型 → 主题类名查询（源码模式围栏高亮与 BN 侧共用同一映射表，保证两模式视觉一致） */
+export function codeTokenClass(tokenType: string | null): string | undefined {
+  return tokenType ? TOKEN_CLASS[tokenType] : undefined
 }
 
 const tokenCache = new Map<string, FlatToken[] | null>()
@@ -220,36 +235,70 @@ export function buildCodeDecorations(block: CodeBlockScan): Decoration[] {
   return decorations
 }
 
-/** 行号槽 gutter 文本（与原版 registerCodeGutter 同源：1-based 行号逐行拼接） */
-export function buildGutterText(text: string): string {
-  const lines = text === '' ? 1 : text.split('\n').length
-  return Array.from({ length: lines }, (_, index) => index + 1).join('\n')
-}
-
-/**
- * 代码块 node decoration：主题容器类 + data-gutter 行号槽。
- * 属性经 PM patchAttributes 应用（updateState 期间 DOM observer 停止），
- * class 与既有 DOM 类做加法合并，不干扰 BN 渲染输出。
- */
-export function buildCodeNodeDecoration(block: CodeBlockScan): Decoration {
-  return Decoration.node(block.pos, block.pos + block.nodeSize, {
-    class: 'PlaygroundEditorTheme__code',
-    'data-gutter': buildGutterText(block.text)
-  })
-}
-
 /** 插件 key 导出（测试与诊断用；语义上属内部实现细节） */
 export const mcCodeHighlightPluginKey = new PluginKey<DecorationSet>('mcCodeHighlight')
 
-/** 为一个代码块收集全部 decoration：inline token 高亮 + node 级容器类/行号槽 */
+/** 为一个代码块收集全部 decoration：仅 inline token 高亮（行号由 React frame 渲染） */
 function collectBlockDecorations(block: CodeBlockScan): Decoration[] {
-  return [buildCodeNodeDecoration(block), ...buildCodeDecorations(block)]
+  return buildCodeDecorations(block)
+}
+
+/**
+ * 扫描区间（已按 ±1 扩张）内与区间相交的代码块，父容器相交即回报，含嵌套。
+ * nodesBetween 的回调返回 false 表示不下钻，codeBlock 自身的 text* 内容无需遍历。
+ */
+function scanCodeBlocksInRange(doc: ScanDoc, from: number, to: number): CodeBlockScan[] {
+  const size = (doc as unknown as { content: { size: number } }).content.size
+  const scanFrom = Math.max(0, Math.min(from, size))
+  const scanTo = Math.max(scanFrom, Math.min(to, size))
+  const blocks: CodeBlockScan[] = []
+  ;(
+    doc as unknown as {
+      nodesBetween: (
+        from: number,
+        to: number,
+        cb: (node: unknown, pos: number) => boolean | void
+      ) => void
+    }
+  ).nodesBetween(scanFrom, scanTo, (node, pos) => {
+    const typed = node as {
+      type: { name: string }
+      attrs: Record<string, unknown>
+      textContent: string
+      nodeSize: number
+    }
+    if (typed.type.name === 'codeBlock') {
+      blocks.push({
+        pos,
+        nodeSize: typed.nodeSize,
+        text: typed.textContent,
+        language: typeof typed.attrs.language === 'string' ? typed.attrs.language : ''
+      })
+      return false
+    }
+    return true
+  })
+  return blocks
+}
+
+function hasAttrSteps(transaction: { steps: readonly unknown[] }): boolean {
+  return transaction.steps.some((step) => step instanceof AttrStep || step instanceof DocAttrStep)
 }
 
 /**
  * tiptap 扩展形态的高亮插件（经 `_tiptapOptions.extensions` 挂载，见交付报告挂接清单）。
- * 每次事务重扫文档构建 DecorationSet；tokenize 按 (language,text) 缓存，
- * 未编辑块零成本，编辑块逐键一次 tokenize（与原版 Lexical 变换同量级）。
+ * 增量重建（2026-12-03 大文档性能实证修订，替换原「每事务全量重扫」）：
+ * 旧实现对每个事务重扫全文并重建 DecorationSet，15k 块文档下输入延迟约 900ms，
+ * 禁用本插件后降到约 200ms——全量重扫是输入延迟的最大单点。
+ * 现在只处理 `tr.changedRange()` 覆盖到的代码块：
+ * - 先 `prev.map(tr.mapping, tr.doc)` 平移既有装饰；
+ * - 删除单位与重建单位必须同为整块（2026-12-03 独立审查 P0 返修）：
+ *   `DecorationSet.add` 不去重，若只按 ±1 变更区间删除而按整块重建，区间外的
+ *   旧 token 装饰永不删除，与新装饰重叠累积——视觉染色错位且成本随击键数增长。
+ *   故先扫描相交代码块，再对每个块按完整 [pos, pos+nodeSize] 清除装饰后整块重建；
+ *   块间装饰互不相交（node 装饰边界互差 ≥1），逐块删除不会误伤未变更邻块。
+ * - AttrStep/DocAttrStep（代码块 language 切换）changedRange 覆盖不到，全量重建兜底。
+ * tokenize 按 (language,text) 缓存的语义不变。
  */
 export const markdownCodeHighlightExtension = Extension.create({
   name: 'mcCodeHighlight',
@@ -266,12 +315,32 @@ export const markdownCodeHighlightExtension = Extension.create({
             }
             return DecorationSet.create(state.doc, decorations)
           },
-          apply: (tr, _old, _oldState, newState) => {
-            const decorations: Decoration[] = []
-            for (const block of scanCodeBlocks(newState.doc as unknown as ScanDoc)) {
-              decorations.push(...collectBlockDecorations(block))
+          apply: (tr, prev, _oldState, newState) => {
+            if (!tr.docChanged) return prev
+            const doc = newState.doc
+            if (hasAttrSteps(tr)) {
+              const rebuild: Decoration[] = []
+              for (const block of scanCodeBlocks(doc as unknown as ScanDoc)) {
+                rebuild.push(...collectBlockDecorations(block))
+              }
+              return DecorationSet.create(doc, rebuild)
             }
-            return DecorationSet.create(newState.doc, decorations)
+            const range = tr.changedRange()
+            if (!range) return prev
+
+            const scanFrom = Math.max(0, range.from - 1)
+            const scanTo = range.to + 1
+            let next = prev.map(tr.mapping, doc)
+            const blocks = scanCodeBlocksInRange(doc as unknown as ScanDoc, scanFrom, scanTo)
+            for (const block of blocks) {
+              const stale = next.find(block.pos, block.pos + block.nodeSize)
+              if (stale.length > 0) next = next.remove(stale)
+            }
+            const additions: Decoration[] = []
+            for (const block of blocks) {
+              additions.push(...collectBlockDecorations(block))
+            }
+            return additions.length > 0 ? next.add(doc, additions) : next
           }
         },
         props: {

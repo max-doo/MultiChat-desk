@@ -41,7 +41,7 @@ describe('headingsToTocItems 提取链（facade → TocItem）', () => {
     expect(items.map((i) => i.key)).toEqual(topKeys)
   })
 
-  it('空标题被过滤（与原版 title 非空才入列一致）', () => {
+  it('空标题被过滤（title 非空才入列）', () => {
     const editor = boot([
       { type: 'heading', props: { level: 1 }, content: [{ type: 'text', text: '有标题', styles: {} }] } as never,
       { type: 'heading', props: { level: 2 }, content: [] } as never,
@@ -62,7 +62,7 @@ describe('headingsToTocItems 提取链（facade → TocItem）', () => {
     expect(items[0].title).toBe('带空白')
   })
 
-  it('嵌套容器内的标题同样入列（DFS 序；原版扫 root 子节点不含嵌套——迁移行为差异记录）', () => {
+  it('嵌套容器内的标题同样入列（DFS 序，含嵌套块）', () => {
     const editor = boot([
       { type: 'heading', props: { level: 1 }, content: [{ type: 'text', text: '顶层', styles: {} }] } as never,
       {
@@ -75,7 +75,7 @@ describe('headingsToTocItems 提取链（facade → TocItem）', () => {
     ])
     const facade = createMarkdownEditorFacade(editor)
     const items = headingsToTocItems(facade.getHeadingTree())
-    // facade.getHeadingTree 是全文档 DFS：嵌套标题可见（对原版是能力扩展，非回归）
+    // facade.getHeadingTree 是全文档 DFS：嵌套标题可见
     expect(items.map((i) => i.title)).toContain('顶层')
     expect(items.map((i) => i.title)).toContain('嵌套标题')
   })

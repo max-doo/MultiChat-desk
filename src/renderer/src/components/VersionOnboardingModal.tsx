@@ -87,10 +87,10 @@ function FreeWorkbenchIllustration(): JSX.Element {
       {/* 右下窗格（V2 左一右二期间为「终端」：外层定位与内层动效分离） */}
       <g transform="translate(266, 158)">
         <g className="vo-free-pane-term">
-          <rect x="0" y="0" width="224" height="106" rx="8" fill="#0f172a" stroke="#334155" strokeWidth="1.2" />
-          <circle cx="14" cy="14" r="4.5" fill="#64748b" />
-          <text x="24" y="17" fontSize="9.5" fill="#cbd5e1" fontWeight="600">终端</text>
-          <text x="14" y="39" fontSize="8.5" fill="#94a3b8" fontFamily="monospace">$ pnpm run build</text>
+          <rect x="0" y="0" width="224" height="106" rx="8" fill="#171717" stroke="#404040" strokeWidth="1.2" />
+          <circle cx="14" cy="14" r="4.5" fill="#737373" />
+          <text x="24" y="17" fontSize="9.5" fill="#d4d4d4" fontWeight="600">终端</text>
+          <text x="14" y="39" fontSize="8.5" fill="#a3a3a3" fontFamily="monospace">$ pnpm run build</text>
           <text x="14" y="55" fontSize="8.5" fill="#38bdf8" fontFamily="monospace">building renderer...</text>
           <rect x="14" y="67" width="128" height="18" rx="4" fill="#10b981" fillOpacity="0.16" />
           <text x="22" y="79" fontSize="8.5" fill="#34d399" fontFamily="monospace">✓ 3 targets ready</text>
@@ -111,7 +111,7 @@ function FreeWorkbenchIllustration(): JSX.Element {
 
         <g transform="translate(266, 158)">
           <rect x="0" y="0" width="224" height="106" rx="8" className="vo-svg-doc-bg" strokeWidth="1.2" />
-          <rect x="10" y="10" width="9" height="11" rx="2" fill="#e2e8f0" stroke="#64748b" strokeWidth="1" />
+          <rect x="10" y="10" width="9" height="11" rx="2" fill="#e5e5e5" stroke="#737373" strokeWidth="1" />
           <text x="24" y="17" fontSize="9.5" className="vo-svg-ink" fontWeight="600">文件</text>
           <rect x="13" y="32" width="136" height="5.5" rx="2.5" className="vo-svg-line" />
           <rect x="13" y="45" width="108" height="9" rx="3" fill="#f59e0b" fillOpacity="0.32" stroke="#f59e0b" strokeWidth="0.9" className="vo-free-clip-box" />
@@ -153,7 +153,7 @@ function WorkbenchIllustration(): JSX.Element {
         <rect x="18" y="83" width="50" height="5.5" rx="2.5" className="vo-svg-line" />
         <rect x="12" y="99" width="42" height="5.5" rx="2.5" className="vo-svg-line" />
         <rect x="12" y="114" width="56" height="5.5" rx="2.5" className="vo-svg-line" />
-        <rect x="8" y="206" width="68" height="20" rx="5" fill="#94a3b8" fillOpacity="0.12" />
+        <rect x="8" y="206" width="68" height="20" rx="5" fill="#a3a3a3" fillOpacity="0.12" />
         <circle cx="18" cy="216" r="3" fill="#10b981" />
         <text x="25" y="219" fontSize="8" className="vo-svg-muted">Git</text>
       </g>
@@ -166,7 +166,7 @@ function WorkbenchIllustration(): JSX.Element {
 
         <g className="vo-wb-doc-body">
           <text x="20" y="26" fontSize="11.5" className="vo-svg-ink" fontWeight="700">核心文档</text>
-          <rect x="20" y="35" width="202" height="1" fill="#e2e8f0" />
+          <rect x="20" y="35" width="202" height="1" fill="#e5e5e5" />
 
           <rect x="20" y="46" width="186" height="6" rx="3" className="vo-svg-line" />
           <rect x="20" y="58" width="166" height="6" rx="3" className="vo-svg-line" />
@@ -231,7 +231,7 @@ function QuickWindowIllustration(): JSX.Element {
           <stop offset="100%" stopColor="#e6faf8" />
         </linearGradient>
         <linearGradient id="voQkDesktopDark" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#0f172a" />
+          <stop offset="0%" stopColor="#171717" />
           <stop offset="55%" stopColor="#172338" />
           <stop offset="100%" stopColor="#0d2129" />
         </linearGradient>
@@ -264,9 +264,9 @@ function QuickWindowIllustration(): JSX.Element {
         {/* 桌面左侧应用窗口：浏览器（划词选中） */}
         <g transform="translate(70, 64)">
           <rect x="0" y="0" width="176" height="130" rx="8" className="vo-svg-doc-bg" strokeWidth="1.1" />
-          <circle cx="12" cy="12" r="2.5" fill="#cbd5e1" />
-          <circle cx="21" cy="12" r="2.5" fill="#cbd5e1" />
-          <circle cx="30" cy="12" r="2.5" fill="#cbd5e1" />
+          <circle cx="12" cy="12" r="2.5" fill="#d4d4d4" />
+          <circle cx="21" cy="12" r="2.5" fill="#d4d4d4" />
+          <circle cx="30" cy="12" r="2.5" fill="#d4d4d4" />
           <text x="40" y="14.5" fontSize="8" className="vo-svg-muted" fontWeight="600">浏览器</text>
           <rect x="0" y="23" width="176" height="1" className="vo-svg-divider-fill" />
 
@@ -281,9 +281,9 @@ function QuickWindowIllustration(): JSX.Element {
         {/* 桌面右侧应用窗口：办公文档（结果回填） */}
         <g transform="translate(270, 70)">
           <rect x="0" y="0" width="210" height="128" rx="8" className="vo-svg-doc-bg" strokeWidth="1.1" />
-          <circle cx="12" cy="12" r="2.5" fill="#cbd5e1" />
-          <circle cx="21" cy="12" r="2.5" fill="#cbd5e1" />
-          <circle cx="30" cy="12" r="2.5" fill="#cbd5e1" />
+          <circle cx="12" cy="12" r="2.5" fill="#d4d4d4" />
+          <circle cx="21" cy="12" r="2.5" fill="#d4d4d4" />
+          <circle cx="30" cy="12" r="2.5" fill="#d4d4d4" />
           <text x="150" y="14.5" fontSize="8" className="vo-svg-muted" fontWeight="600">办公文档</text>
           <rect x="0" y="23" width="210" height="1" className="vo-svg-divider-fill" />
 
@@ -305,12 +305,12 @@ function QuickWindowIllustration(): JSX.Element {
         {/* 桌面底部 Dock / 任务栏 */}
         <g transform="translate(172, 236)">
           <rect x="0" y="0" width="176" height="22" rx="11" className="vo-svg-card-bg" strokeWidth="1" />
-          <rect x="16" y="4.5" width="13" height="13" rx="3.5" fill="#94a3b8" fillOpacity="0.28" />
-          <rect x="44" y="4.5" width="13" height="13" rx="3.5" fill="#94a3b8" fillOpacity="0.28" />
+          <rect x="16" y="4.5" width="13" height="13" rx="3.5" fill="#a3a3a3" fillOpacity="0.28" />
+          <rect x="44" y="4.5" width="13" height="13" rx="3.5" fill="#a3a3a3" fillOpacity="0.28" />
           <rect x="72" y="4.5" width="13" height="13" rx="3.5" fill="#3b82f6" />
           <circle cx="78.5" cy="19.5" r="1.2" fill="#3b82f6" />
-          <rect x="100" y="4.5" width="13" height="13" rx="3.5" fill="#94a3b8" fillOpacity="0.28" />
-          <rect x="128" y="4.5" width="13" height="13" rx="3.5" fill="#94a3b8" fillOpacity="0.28" />
+          <rect x="100" y="4.5" width="13" height="13" rx="3.5" fill="#a3a3a3" fillOpacity="0.28" />
+          <rect x="128" y="4.5" width="13" height="13" rx="3.5" fill="#a3a3a3" fillOpacity="0.28" />
           <rect x="150" y="6" width="12" height="10" rx="2.5" fill="#10b981" fillOpacity="0.28" />
         </g>
       </g>
@@ -333,7 +333,7 @@ function QuickWindowIllustration(): JSX.Element {
           <text x="124" y="16.5" textAnchor="middle" fontSize="6.6" className="vo-svg-ink" fontFamily="monospace" fontWeight="600">Space</text>
 
           {/* macOS */}
-          <rect x="8" y="25" width="24" height="14" rx="3.5" fill="#64748b" fillOpacity="0.14" />
+          <rect x="8" y="25" width="24" height="14" rx="3.5" fill="#737373" fillOpacity="0.14" />
           <text x="20" y="34.5" textAnchor="middle" fontSize="7" className="vo-svg-ink" fontWeight="600">Mac</text>
           <rect x="37" y="25" width="23" height="14" rx="3.5" className="vo-svg-keycap" strokeWidth="0.8" />
           <text x="48.5" y="35" textAnchor="middle" fontSize="8" className="vo-svg-ink" fontWeight="600">⌘</text>
@@ -360,14 +360,14 @@ function QuickWindowIllustration(): JSX.Element {
           </g>
 
           <g transform="translate(140, 6)">
-            <rect x="0" y="0" width="18" height="16" rx="5" fill="#94a3b8" fillOpacity="0.14" />
-            <path d="M 9 3.8 L 11.4 6.2 L 10.2 7.4 L 11 9.5 L 7 9.5 L 7.8 7.4 L 6.6 6.2 Z M 9 9.5 L 9 12.6" fill="none" stroke="#64748b" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" />
+            <rect x="0" y="0" width="18" height="16" rx="5" fill="#a3a3a3" fillOpacity="0.14" />
+            <path d="M 9 3.8 L 11.4 6.2 L 10.2 7.4 L 11 9.5 L 7 9.5 L 7.8 7.4 L 6.6 6.2 Z M 9 9.5 L 9 12.6" fill="none" stroke="#737373" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" />
 
-            <rect x="22" y="0" width="34" height="16" rx="5" fill="#94a3b8" fillOpacity="0.14" />
+            <rect x="22" y="0" width="34" height="16" rx="5" fill="#a3a3a3" fillOpacity="0.14" />
             <text x="39" y="10.8" textAnchor="middle" fontSize="7.2" className="vo-svg-muted" fontWeight="600">主界面</text>
 
-            <rect x="60" y="0" width="22" height="16" rx="5" fill="#94a3b8" fillOpacity="0.14" />
-            <g fill="none" stroke="#64748b" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="60" y="0" width="22" height="16" rx="5" fill="#a3a3a3" fillOpacity="0.14" />
+            <g fill="none" stroke="#737373" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
               <rect x="66.5" y="4" width="9" height="8" rx="1.5" />
               <line x1="72" y1="4" x2="72" y2="12" />
             </g>
@@ -420,18 +420,18 @@ function CliSkillIllustration(): JSX.Element {
     <svg viewBox="0 0 520 228" className="w-full h-auto block select-none" aria-label="multideck CLI Skill 动画">
       {/* 左：外部 Coding Agent */}
       <g transform="translate(26, 34)">
-        <rect x="0" y="0" width="180" height="158" rx="10" fill="#0f172a" stroke="#334155" strokeWidth="1.3" />
+        <rect x="0" y="0" width="180" height="158" rx="10" fill="#171717" stroke="#404040" strokeWidth="1.3" />
         <circle cx="14" cy="14" r="3.5" fill="#ef4444" fillOpacity="0.85" />
         <circle cx="25" cy="14" r="3.5" fill="#f59e0b" fillOpacity="0.85" />
         <circle cx="36" cy="14" r="3.5" fill="#10b981" fillOpacity="0.85" />
-        <text x="48" y="17" fontSize="8.5" fill="#94a3b8" fontWeight="600">外部 AI Agent</text>
+        <text x="48" y="17" fontSize="8.5" fill="#a3a3a3" fontWeight="600">外部 AI Agent</text>
 
-        <rect x="12" y="30" width="156" height="22" rx="6" fill="#1e293b" stroke="#334155" strokeWidth="1" />
+        <rect x="12" y="30" width="156" height="22" rx="6" fill="#262626" stroke="#404040" strokeWidth="1" />
         <text x="20" y="44" fontSize="8.5" fill="#38bdf8" fontFamily="monospace">SKILL: multideck-cli</text>
 
-        <text x="14" y="74" fontSize="8.2" fill="#94a3b8" fontFamily="monospace">$ multideck task submit</text>
-        <text x="18" y="88" fontSize="8.2" fill="#e2e8f0" fontFamily="monospace">  --research / --gen-image</text>
-        <text x="14" y="110" fontSize="8.2" fill="#94a3b8" fontFamily="monospace">$ multideck task status</text>
+        <text x="14" y="74" fontSize="8.2" fill="#a3a3a3" fontFamily="monospace">$ multideck task submit</text>
+        <text x="18" y="88" fontSize="8.2" fill="#e5e5e5" fontFamily="monospace">  --research / --gen-image</text>
+        <text x="14" y="110" fontSize="8.2" fill="#a3a3a3" fontFamily="monospace">$ multideck task status</text>
         <rect x="136" y="102" width="5" height="10" fill="#38bdf8" className="vo-cli-cursor" />
 
         <rect x="12" y="125" width="156" height="21" rx="5" fill="#10b981" fillOpacity="0.14" />
@@ -490,7 +490,7 @@ function FeedbackOnboardingIllustration(): JSX.Element {
         {/* 顶栏：模式胶囊 + 「设置」按钮 */}
         <rect x="34" y="34" width="452" height="24" className="vo-svg-desktop-bar" />
         <rect x="34" y="57" width="452" height="1" className="vo-svg-divider-fill" />
-        <rect x="44" y="40" width="64" height="12" rx="6" fill="#94a3b8" fillOpacity="0.14" />
+        <rect x="44" y="40" width="64" height="12" rx="6" fill="#a3a3a3" fillOpacity="0.14" />
         <rect x="47" y="42.5" width="22" height="7" rx="3.5" className="vo-svg-card-bg" strokeWidth="0.6" />
         <rect x="73" y="44" width="26" height="4" rx="2" className="vo-svg-line" />
 
@@ -504,13 +504,13 @@ function FeedbackOnboardingIllustration(): JSX.Element {
         <text x="48" y="76" fontSize="9.5" className="vo-svg-ink" fontWeight="700">设置</text>
 
         {/* 常规导航项占位 */}
-        <rect x="46" y="88" width="116" height="16" rx="4.5" fill="#94a3b8" fillOpacity="0.08" />
+        <rect x="46" y="88" width="116" height="16" rx="4.5" fill="#a3a3a3" fillOpacity="0.08" />
         <rect x="54" y="93.5" width="48" height="4.5" rx="2" className="vo-svg-line" />
-        <rect x="46" y="109" width="116" height="16" rx="4.5" fill="#94a3b8" fillOpacity="0.08" />
+        <rect x="46" y="109" width="116" height="16" rx="4.5" fill="#a3a3a3" fillOpacity="0.08" />
         <rect x="54" y="114.5" width="58" height="4.5" rx="2" className="vo-svg-line" />
-        <rect x="46" y="130" width="116" height="16" rx="4.5" fill="#94a3b8" fillOpacity="0.08" />
+        <rect x="46" y="130" width="116" height="16" rx="4.5" fill="#a3a3a3" fillOpacity="0.08" />
         <rect x="54" y="135.5" width="42" height="4.5" rx="2" className="vo-svg-line" />
-        <rect x="46" y="151" width="116" height="16" rx="4.5" fill="#94a3b8" fillOpacity="0.08" />
+        <rect x="46" y="151" width="116" height="16" rx="4.5" fill="#a3a3a3" fillOpacity="0.08" />
         <rect x="54" y="156.5" width="52" height="4.5" rx="2" className="vo-svg-line" />
 
         {/* 导航项：关于（高亮脉冲） */}
@@ -541,7 +541,7 @@ function FeedbackOnboardingIllustration(): JSX.Element {
           <rect x="0" y="14" width="276" height="34" rx="7" className="vo-svg-doc-bg" strokeWidth="1" />
           <rect x="10" y="23" width="68" height="5" rx="2.5" className="vo-svg-line" />
           <rect x="10" y="34" width="102" height="4.5" rx="2" className="vo-svg-line" opacity="0.65" />
-          <rect x="218" y="23" width="48" height="16" rx="5" fill="#94a3b8" fillOpacity="0.16" />
+          <rect x="218" y="23" width="48" height="16" rx="5" fill="#a3a3a3" fillOpacity="0.16" />
           <text x="242" y="33.5" textAnchor="middle" fontSize="7.2" className="vo-svg-muted" fontWeight="600">检查更新</text>
 
           {/* 问题反馈（内嵌问卷卡） */}

@@ -1,18 +1,18 @@
 /**
- * 增量组装引擎（kernel 无关纯逻辑）——架构文档第一节步骤 ⑥ 的实现。
+ * 增量组装引擎（kernel 无关纯逻辑）。
  *
- * 移植自 Lexical 版 `markdownSourceMap.ts` 的
+ * 语义沿用历史实现的
  * collectDirtyTopLevelBlocks / assembleIncrementalMarkdown / CompositeSourceGroup 机制，
- * 剥离全部内核依赖：不 import 任何 TipTap / BlockNote / Lexical 类型，
+ * 剥离全部内核依赖：不 import 任何 TipTap / BlockNote 类型，
  * 编辑器侧只暴露「顶层块 key 序列 + serializeOne 注入函数」两个抽象。
  *
- * 与 Lexical 原版的语义偏差（逐条记录在文件尾部注释 DESIGN NOTES）：
+ * 与历史既定行为的语义偏差（逐条记录在文件尾部注释 DESIGN NOTES）：
  *  D1 首块 gapBefore 统一透传（原文档头部前导空白不再因首块被编辑而丢失）
  *  D2 拆组不永久锁定（undo 恢复组完整后组重新可用）
  *  D3 组成员 baseline 统一走 markDirty 懒捕获（去掉载入期批量序列化）
  *  D4 本模块只组装 body；envelope（BOM/frontmatter/EOL/尾换行）由调用方 join
  *  D5 invalidateBaselines 是兜底逃生舱，不是常规 undo/redo 路径的必做动作
- *  D6 拆组后组头块沿用组的原始 gapBefore（原版丢组 gap 一律回落默认空行）
+ *  D6 拆组后组头块沿用组的原始 gapBefore（此前丢组 gap 一律回落默认空行）
  */
 
 import type { IrBlock } from './irTypes'
@@ -23,7 +23,7 @@ import { convertEol, detectDominantEol, type MarkdownEol } from './envelope'
  * keys.length === 1：普通 1:1 绑定。
  * keys.length > 1：composite group——一个原始块（典型为多行/多段引用）被适配层
  * 拆成多个相邻编辑器块，这些 key 按文档顺序登记为一组。
- * 集成方（w4）在构建初始文档时按顺序把 IrBlock 与编辑器块 id 拉链对齐填入。
+ * 集成方在构建初始文档时按顺序把 IrBlock 与编辑器块 id 拉链对齐填入。
  */
 export interface FidelityInitBlock {
   ir: Pick<IrBlock, 'kind' | 'rawText' | 'gapBefore'> & Partial<IrBlock>
@@ -50,7 +50,7 @@ export interface BlockBinding {
   rawText: string
   gapBefore: string
   kind: string
-  /** 首 80 字符空白归一摘要（对齐 Lexical textHint 的信息量；当前仅诊断用） */
+  /** 首 80 字符空白归一摘要（当前仅诊断用） */
   textHint: string
 }
 
@@ -90,7 +90,7 @@ export interface FidelitySession {
    * 之后的组装退化为「全部按导出 + 原文透传仅用于干净块」之外的保守形态。
    * **不要**在常规 undo/redo 路径调用——undo/redo 的正确语义依赖 baseline
    * 存活（diff 重标 dirty → 导出 === baseline → 恢复透传并清 dirty）。
-   * Lexical 原版的「undo 全量失效」失效的是单块导出缓存，本架构不缓存导出，
+   * 历史实现的「undo 全量失效」失效的是单块导出缓存，本架构不缓存导出，
    * 该机制无对应物；本方法仅用于 diff 追踪不可信时放弃恢复、保证内容正确。
    */
   invalidateBaselines(): void
@@ -273,7 +273,7 @@ export function assembleIncrementalMarkdown(
     }
   }
 
-  // —— 退化形态：逐句移植 Lexical 原版的两个 empty-document 检查 ——
+  // —— 退化形态：两个 empty-document 检查 ——
   const firstKey = currentBlocks[0]?.key ?? ''
   const singleEmptyPara = currentBlocks.length === 1 && currentBlocks[0].isEmptyParagraph === true
   if (
@@ -353,7 +353,7 @@ export function assembleIncrementalMarkdown(
         continue
       }
       // 组被破坏：落入逐块处理。组成员没有独立 rawText 可透传，
-      // 同 Lexical 原版语义——一律逐块导出。D2：不永久锁定 broken，
+      // 既定语义——一律逐块导出。D2：不永久锁定 broken，
       // undo 恢复完整后下轮组装重新回到 intact 透传。
     }
 
@@ -397,7 +397,7 @@ export function assembleIncrementalMarkdown(
     } else if (bound && entry !== undefined && entry.type === 'plain' && entry.binding.gapBefore.length > 0) {
       parts.push(entry.binding.gapBefore)
     } else if (isGroupHead && entry !== undefined && entry.type === 'group' && entry.gapBefore.length > 0) {
-      // 拆组后的组头块：保留组的原始前置空白（D6：Lexical 原版此处丢组 gap）
+      // 拆组后的组头块：保留组的原始前置空白（D6：历史实现此处丢组 gap）
       parts.push(entry.gapBefore)
     } else {
       parts.push(!isEmptyPara && !prevEmittedEmpty ? eol + eol : eol)
@@ -414,44 +414,44 @@ export function assembleIncrementalMarkdown(
 }
 
 /*
- * DESIGN NOTES —— 与 Lexical 原版逐条对照的语义偏差及理由
+ * DESIGN NOTES —— 与历史既定行为逐条对照的语义偏差及理由
  *
  * D1【首块 gapBefore 统一透传】
- *   Lexical 原版把文档头部前导空白单独存为 leadingGap，仅当「干净原始首块仍在
+ *   历史实现把文档头部前导空白单独存为 leadingGap，仅当「干净原始首块仍在
  *   首位」时才输出；首块一旦被编辑，头部空白静默丢失（疑似 latent bug，
  *   未被清单 §2.1 规则 2 覆盖的边角）。新版 IR 契约把头部空白并入首块
  *   gapBefore（铁律 concat(gapBefore+rawText)+trailingGap === body），
  *   本引擎因此对绑定块统一使用 gapBefore——首位脏块也能保住头部空白。
- *   代价：与原版一致地，块被重排到首位时会带着自己的块间 gap（gap 随块走，
+ *   代价：块被重排到首位时会带着自己的块间 gap（gap 随块走，
  *   与清单 §2.1 规则 5「拖拽保原文」同哲学）。
  *
  * D2【拆组不永久锁定】
- *   Lexical 原版 group.broken 一旦置位终身有效，即使 undo 删除操作恢复组的
+ *   历史实现 group.broken 一旦置位终身有效，即使 undo 删除操作恢复组的
  *   完整相邻关系，组也永久退化为逐块导出。新版把 broken 降级为「本轮组装
  *   不满足 intact 条件」的瞬时判定——undo 恢复后组自动回到整组透传。
  *   真编辑场景行为完全一致（intact 校验含导出 === baseline）。
  *
  * D3【组成员 baseline 懒捕获】
- *   Lexical 原版在载入后立刻对组内每个节点做整批单块导出
+ *   历史实现在载入后立刻对组内每个节点做整批单块导出
  *   （initializeCompositeGroupBaselines），因为 dirty 收集路径拿不到组成员的
  *   baseline。新版 dirty 识别改由 adapter 的文档 diff 驱动，markDirty(key,
  *   baselineSerialized) 天然携带 prev 状态导出，普通块与组成员统一懒捕获，
  *   载入期零序列化开销。
  *
  * D4【只组装 body】
- *   Lexical 原版 assembleIncrementalMarkdown 内部直接 joinMarkdownEnvelope
+ *   历史实现 assembleIncrementalMarkdown 内部直接 joinMarkdownEnvelope
  *   返回全文。新版按架构管道把 ⑥（body 组装）与 ⑦（envelope 拼接）拆开：
  *   本函数返回 body，调用方再 joinMarkdownEnvelope(envelope, body)。
  *   frontmatter 走 envelope 通道，与正文互不相干（清单 §2.1 规则 6）。
  *
  * D6【拆组后组头保留组 gap】
- *   Lexical 原版组成员完全没有原文锚（nodeKeyToBlockId 不含组内 key），
+ *   历史实现组成员完全没有原文锚（nodeKeyToBlockId 不含组内 key），
  *   拆组后连组头块的 gapBefore 也丢失，一律按默认空行规则补 eol。
  *   新版组头块在拆组后仍沿用组的原始 gapBefore（非空时），空白字节保留更多；
- *   组内其余成员（ordinal > 0）与原版一致走默认空行规则。
+ *   组内其余成员（ordinal > 0）走默认空行规则。
  *
  * D5【invalidateBaselines 语义】
- *   清单 §2.2「undo/redo tag 全量失效导出缓存」失效的是 Lexical 的
+ *   清单 §2.2「undo/redo tag 全量失效导出缓存」失效的是历史实现的
  *   exportedBlockCache——防 undo 后命中陈旧导出。本架构按架构文档「undo/redo」
  *   决策行不缓存导出结果，每轮 flush 重算，该失效机制没有对应物。
  *   而 baseline 恰恰是 undo 恢复透传的判定依据，绝不能在 undo/redo 时失效，

@@ -2,7 +2,7 @@
  * sup / sub 自定义 inline（styled）—— 契约表：content 'styled'，内部文本可编辑。
  *
  * 渲染语义移植：复用 `.PlaygroundEditorTheme__textSuperscript`（0.8em + super），
- * sub 以同类内联样式对齐（原 Lexical 侧 sub 无专属 theme 类，落差极小）。
+ * sub 以同类内联样式对齐（上游主题中 sub 无专属 theme 类，落差极小）。
  * contentRef 是 styled 内容挂载点 —— 内部文本保持可编辑。
  */
 import type { StyleSchema } from '@blocknote/core'

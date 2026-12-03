@@ -1,5 +1,5 @@
 /**
- * floatingToolbarLogic headless 测试 —— 显隐判定与定位计算（对照原版插件语义）。
+ * floatingToolbarLogic headless 测试 —— 显隐判定与定位计算。
  */
 import { describe, it, expect } from 'vitest'
 import { computeFloatingToolbarPosition, shouldShowFloatingToolbar, type RectLike } from './floatingToolbarLogic'
@@ -35,7 +35,7 @@ describe('shouldShowFloatingToolbar', () => {
     expect(shouldShowFloatingToolbar({ ...base, selectionText: '' })).toBe(false)
   })
 
-  it('仅含换行的选区（跨块选择零文本）→ 隐藏（原版 quirk 移植）', () => {
+  it('仅含换行的选区（跨块选择零文本）→ 隐藏（quirk）', () => {
     expect(shouldShowFloatingToolbar({ ...base, selectionText: '\n\n' })).toBe(false)
   })
 

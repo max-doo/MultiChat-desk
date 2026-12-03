@@ -1,13 +1,12 @@
 /**
- * 表格交互（TipTap/BlockNote 内核）—— w2_ser 第三阶段。
+ * 表格交互。
  *
- * 对照原版逐语义移植：
- * - `WorkbenchTableActionMenuPlugin`：光标/选区进入单元格时右上角浮出「∨」按钮，
- *   点击展开操作菜单（前/后插行、左/右插列、删行/删列/删表——清单 §1.3 表格操作
- *   菜单的七项规格；合并/拆分/表头/斑马纹属 Lexical TableNode 特性，markdown 序列化
- *   无对应语义，本内核不迁移，见交付报告偏差记录）；
- * - `WorkbenchTableCellResizerPlugin`：单元格右缘 16px 热区拖拽调整列宽，拖拽中蓝色
- *   指示条、落点一次写入（对齐原版「指针抬起才回写」语义），MIN_COLUMN_WIDTH=92。
+ * 语义：
+ * - 表格操作菜单：光标/选区进入单元格时右上角浮出「∨」按钮，
+ *   点击展开操作菜单（前/后插行、左/右插列、删行/删列/删表七项；
+ *   合并/拆分/表头/斑马纹无 markdown 序列化对应语义，不提供）；
+ * - 列宽拖拽：单元格右缘 16px 热区拖拽调整列宽，拖拽中蓝色
+ *   指示条、指针抬起才回写，MIN_COLUMN_WIDTH=92。
  *
  * 内核适配要点（实证）：
  * - 行列命令走 prosemirror-tables（BN schema 兼容，入 undo history）——见 tableLogic；
@@ -16,9 +15,8 @@
  * - BN 自带 columnResizing PM 插件（handleWidth 5px）不卸载：本组件的 16px 热区条
  *   常驻于单元格右缘之上（body portal），事件在到达编辑器 DOM 前被遮蔽——自带手柄
  *   的 activeHandle 永不激活，属刻意遮盖而非共存（若本组件失效，自带拖拽仍兜底）；
- * - 多单元格选中（CellSelection）时按钮禁用——对齐原版 tableObserver.isSelecting；
- * - 行高拖拽（原版 bottom 热区）不迁移：PM/BN 表格无行高语义且清单 §1.3 只列
- *   「列宽拖拽」（见交付报告）。
+ * - 多单元格选中（CellSelection）时按钮禁用；
+ * - 行高拖拽不提供：PM/BN 表格无行高语义。
  *
  * 挂接契约：
  * - `<MarkdownTableInteractions anchorElem />`——anchorElem 为滚动舞台容器
@@ -119,7 +117,7 @@ function nativeSelectionInDom(root: HTMLElement | null | undefined): boolean {
 interface CellTarget {
   tablePos: number
   cellPos: number
-  /** 多单元格框选中（对齐原版 tableObserver.isSelecting 的禁用态） */
+  /** 多单元格框选中（tableObserver.isSelecting 的禁用态） */
   cellSelecting: boolean
 }
 
@@ -186,7 +184,7 @@ interface MenuProps {
   setIsMenuOpen: (open: boolean) => void
 }
 
-/** 操作菜单本体（portal 到 body，fixed 定位+边缘翻转——逐字对照原版几何逻辑） */
+/** 操作菜单本体（portal 到 body，fixed 定位+边缘翻转） */
 function TableActionMenuContent({ editor, contextRef, onClose, setIsMenuOpen }: MenuProps): ReactPortal {
   const dropDownRef = useRef<HTMLDivElement | null>(null)
   // 菜单 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
@@ -194,7 +192,7 @@ function TableActionMenuContent({ editor, contextRef, onClose, setIsMenuOpen }: 
   const [menuAnimClass, setMenuAnimClass] = useState('')
   const [counts] = useState(() => computeSelectionCounts(editor))
 
-  // useLayoutEffect：绘制前完成定位，避免菜单在按钮旁闪现后瞬移（原版语义）
+  // useLayoutEffect：绘制前完成定位，避免菜单在按钮旁闪现后瞬移
   useLayoutEffect(() => {
     const menuButtonElement = contextRef.current
     const dropDownElement = dropDownRef.current
@@ -305,7 +303,7 @@ function TableActionMenuContent({ editor, contextRef, onClose, setIsMenuOpen }: 
 
 /**
  * 表格操作菜单容器——光标/选区进入单元格时在 cell 右上角定位「∨」按钮。
- * portal 到 anchorElem（对齐原版），按 cell rect 相对 anchor 的差值 transform。
+ * portal 到 anchorElem，按 cell rect 相对 anchor 的差值 transform。
  */
 export function MarkdownTableActionMenu({ anchorElem }: { anchorElem: HTMLElement | null }): JSX.Element | null {
   const editor = useBlockNoteEditor() as unknown as BlockNoteEditor
@@ -315,7 +313,7 @@ export function MarkdownTableActionMenu({ anchorElem }: { anchorElem: HTMLElemen
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [target, setTarget] = useState<CellTarget | null>(null)
 
-  /** 单元格右缘溢出表格横向滚动容器时不显示按钮（原版 overflow 语义，容器选择器适配 BN） */
+  /** 单元格右缘溢出表格横向滚动容器时不显示按钮（溢出时不显示，容器选择器适配 BN） */
   const checkCellOverflow = useCallback((cellDom: HTMLElement): boolean => {
     const scrollableContainer = cellDom.closest('.tableWrapper-inner')
     if (scrollableContainer) {
@@ -480,7 +478,7 @@ function cellContextFromDom(
 
 /**
  * 列宽拖拽覆盖层——单元格右缘 16px 热区。
- * portal 到 body，坐标为文档空间（absolute+scrollX/Y，对齐原版）。
+ * portal 到 body，坐标为文档空间（absolute+scrollX/Y）。
  */
 export function MarkdownTableCellResizer(): JSX.Element | null {
   const editor = useBlockNoteEditor() as unknown as BlockNoteEditor
@@ -529,7 +527,7 @@ export function MarkdownTableCellResizer(): JSX.Element | null {
     cellZoomRef.current = 1
   }, [])
 
-  // 表格存在性跟踪（对齐原版 mutation listener 的 hasTable 门控）
+  // 表格存在性跟踪（mutation listener 的 hasTable 门控）
   useEffect(() => {
     const scan = (): void => {
       let found = false
@@ -591,7 +589,7 @@ export function MarkdownTableCellResizer(): JSX.Element | null {
     }
 
     const onPointerDown = (event: PointerEvent): void => {
-      // 触摸设备按下即触发 hover 定位（原版语义）
+      // 触摸设备按下即触发 hover 定位
       if (event.pointerType === 'touch') {
         onPointerMove(event)
       }
@@ -617,7 +615,7 @@ export function MarkdownTableCellResizer(): JSX.Element | null {
       const cellRect = cellRectRef.current
       const zoom = cellZoomRef.current || 1
       // 基线：已写 colwidth 读数优先；无 colwidth 时按当前渲染宽度（去 zoom）起步，
-      // 避免首拖从 MIN_COLUMN_WIDTH 起跳的视觉跳变（原版 colWidths 恒有默认值的
+      // 避免首拖从 MIN_COLUMN_WIDTH 起跳的视觉跳变（colWidths 恒有默认值的
       // 初始化行为在新内核不存在——见交付报告偏差）
       const base = widths?.[ctx.colIndex] ?? (cellRect ? Math.max(cellRect.width / zoom, 0) : 0)
       setTableColumnWidthAt(editor, ctx.tablePos, ctx.colIndex, base + widthChange)
@@ -633,7 +631,7 @@ export function MarkdownTableCellResizer(): JSX.Element | null {
         if (!activeCell) return
         if (pointerStartPosRef.current) {
           const { x } = pointerStartPosRef.current
-          // 取消挂起 rAF 前先同步冲刷末帧指针坐标，确保落点与最终释放位置一致（原版语义）
+          // 取消挂起 rAF 前先同步冲刷末帧指针坐标，确保落点与最终释放位置一致
           const finalPos = { x: event.clientX, y: event.clientY }
           latestPointerPosRef.current = finalPos
           if (pointerMoveRafRef.current) {
@@ -681,7 +679,7 @@ export function MarkdownTableCellResizer(): JSX.Element | null {
     if (!activeCell || !cellRect) return null
     const { height, width, top, left } = cellRect
     const zoom = cellZoomRef.current
-    const zoneWidth = 16 // 热区宽度（对齐原版）
+    const zoneWidth = 16 // 热区宽度
     const style: CSSProperties = {
       backgroundColor: 'transparent',
       cursor: 'col-resize',
@@ -694,7 +692,7 @@ export function MarkdownTableCellResizer(): JSX.Element | null {
     const tableRect = tableRectRef.current
 
     if (draggingDirection && pointerCurrentPos && tableRect) {
-      // 拖拽中：全表高蓝色指示条跟随指针（对齐原版）
+      // 拖拽中：全表高蓝色指示条跟随指针
       style.top = `${window.scrollY + tableRect.top}px`
       style.left = `${window.scrollX + pointerCurrentPos.x / zoom}px`
       style.width = '3px'
@@ -702,7 +700,7 @@ export function MarkdownTableCellResizer(): JSX.Element | null {
       style.backgroundColor = '#adf'
       style.mixBlendMode = 'unset'
     } else if (!draggingDirection && hoveredDirection === 'right') {
-      // 悬停：单元格右缘 2px 高亮线（对齐原版渐变中线画法）
+      // 悬停：单元格右缘 2px 高亮线
       const halfZoneWidth = zoneWidth / 2
       const highlightWidth = 2
       const highlightStart = halfZoneWidth - highlightWidth / 2

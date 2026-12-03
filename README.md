@@ -1,36 +1,37 @@
-<table width="100%" border="0" cellpadding="0" cellspacing="0">
-  <tr>
-    <td align="left" valign="middle" width="80">
-      <img src="assets/logo.png" alt="MultiDeck logo" width="64" align="middle" />
-    </td>
-    <td align="left" valign="middle">
-      <div><strong><big>MultiDeck</big></strong> <sub>(formerly MultiChat Desk)</sub></div>
-    </td>
-    <td align="right" valign="middle">
-      <a href="#product">产品理念</a> ·
-      <a href="#free-compose">自由组合</a> ·
-      <a href="#workbench">文档工作台</a> ·
-      <a href="#quick-window">快捷窗口</a> ·
-      <a href="#notes-mindmap">笔记与导图</a> ·
-      <a href="#cli">CLI</a> ·
-      <a href="#download">下载</a> ·
-      <a href="#developer">开发</a>
-    </td>
-  </tr>
-</table>
+<h1 align="center">
+  <img src="assets/logo.png" alt="MultiDeck logo" width="48" align="middle" />
+  MultiDeck<br />
+</h1>
 
-<hr />
+<p align="center">
+  <a href="https://github.com/max-doo/MultiChat-desk/releases"><img src="https://img.shields.io/github/v/release/max-doo/MultiChat-desk?style=flat-square&color=3b82f6" alt="Latest release" /></a>
+  <a href="https://github.com/max-doo/MultiChat-desk/releases"><img src="https://img.shields.io/github/downloads/max-doo/MultiChat-desk/total?style=flat-square&color=22c55e&amp;v=2" alt="Downloads" /></a>
+  <a href="https://github.com/max-doo/MultiChat-desk/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-64748b?style=flat-square" alt="Apache 2.0 license" /></a>
+  <a href="https://www.electronjs.org/"><img src="https://img.shields.io/badge/Electron-42-47848F?style=flat-square&logo=electron" alt="Electron 42" /></a>
+</p>
 
-<div align="center">
-  <p><strong>AI 时代的多面板桌面工作台：把本地 Agent、网页 AI、文档工作台与浏览器放进同一张工作台。</strong></p>
-  <p>以面板为单位自由拼排工作区，让本地 Agent 主导读写与产出，让网页 AI 与划词伴读成为随时呼出的外脑。</p>
-  <p>
-    <a href="https://github.com/max-doo/MultiChat-desk/releases"><img src="https://img.shields.io/github/v/release/max-doo/MultiChat-desk?style=flat-square&color=3b82f6" alt="Latest release" /></a>
-    <a href="https://github.com/max-doo/MultiChat-desk/releases"><img src="https://img.shields.io/github/downloads/max-doo/MultiChat-desk/total?style=flat-square&color=22c55e&amp;v=2" alt="Downloads" /></a>
-    <a href="https://github.com/max-doo/MultiChat-desk/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-64748b?style=flat-square" alt="Apache 2.0 license" /></a>
-    <a href="https://www.electronjs.org/"><img src="https://img.shields.io/badge/Electron-42-47848F?style=flat-square&logo=electron" alt="Electron 42" /></a>
-  </p>
-</div>
+<p align="center">
+  在可自由拼排的面板里并行使用网页 AI、本地 Agent、文档与浏览器，<br />
+  让查阅、追问、文件读写与文档产出留在同一个工作区。
+</p>
+
+<p align="center">
+  <a href="#product">产品理念</a>
+  <span>&nbsp;·&nbsp;</span>
+  <a href="#free-compose">自由组合</a>
+  <span>&nbsp;·&nbsp;</span>
+  <a href="#workbench">文档工作台</a>
+  <span>&nbsp;·&nbsp;</span>
+  <a href="#quick-window">快捷窗口</a>
+  <span>&nbsp;·&nbsp;</span>
+  <a href="#notes-mindmap">笔记与导图</a>
+  <span>&nbsp;·&nbsp;</span>
+  <a href="#cli">CLI</a>
+  <span>&nbsp;·&nbsp;</span>
+  <a href="#download">下载</a>
+  <span>&nbsp;·&nbsp;</span>
+  <a href="#developer">开发</a>
+</p>
 
 <p align="center">
   <img src="docs/readme/landing-cover.png" alt="MultiDeck 产品封面：自由组合工作台中的网页研究、思维导图、文档编辑与 ChatGPT 同屏协作" width="100%" />
