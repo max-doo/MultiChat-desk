@@ -2,6 +2,14 @@
 
 ## 2026-12-03
 
+### 17:55 | Codex
+
+- done: 整理 SESSION_LOG 全部未提炼 lessons 进 KNOWLEDGE.md：新增约 20 条压缩知识条目（BN 块选区/DecorationSet/拼写检查/Chrome Cookie 两阶段采集/CDP 验收纪律等），144 条 lesson 全部标记 promoted，修正三处插入错位
+- context: v1.3.7 发布后的知识库例行整理
+- modified:
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+
 ### 17:41 | Codex
 
 - done: 发布 v1.3.7：版本号升级 + changelog 编写，包含 markdown 编辑器框选/表格/代码块打磨与工作台开箱体验
@@ -25,7 +33,7 @@
   - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelectionLogic.ts`
   - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelectionLogic.test.ts`
   - `src/renderer/src/components/workbench/markdown/plugins/uxStyles.ts`
-- lesson: BlockNote 块级选区的最佳载体是跨块边界 TextSelection：端点压在 blockContainer 边界上，PM 仅 dev 警告不抛错，浏览器原生渲染整块高亮且 slice 含完整原子块；但 PM 原生文本插入对边界选区会把字符插进错误块（必须 keydown/beforeinput capture 拦截手工替换），且 PM 1.4.4 TextSelection.map 在任何文档变更后把边界端点吸附回文本位置（块选区天然一次性）；整块移动复用 sideMenuExt.blockDragStart 即可——Hn 内部检测多选选区整块序列化，零自造移动逻辑；HTML5 拖拽绝不可在 draggable 元素 mousedown 上 preventDefault（dragstart 完全不发）
+- lesson(promoted): BlockNote 块级选区的最佳载体是跨块边界 TextSelection：端点压在 blockContainer 边界上，PM 仅 dev 警告不抛错，浏览器原生渲染整块高亮且 slice 含完整原子块；但 PM 原生文本插入对边界选区会把字符插进错误块（必须 keydown/beforeinput capture 拦截手工替换），且 PM 1.4.4 TextSelection.map 在任何文档变更后把边界端点吸附回文本位置（块选区天然一次性）；整块移动复用 sideMenuExt.blockDragStart 即可——Hn 内部检测多选选区整块序列化，零自造移动逻辑；HTML5 拖拽绝不可在 draggable 元素 mousedown 上 preventDefault（dragstart 完全不发）
 - unresolved: 用户自行桌面验收 v2：框选/块选区操作/整块拖拽移动
 
 ### 16:43 | Codex
@@ -44,7 +52,7 @@
 - modified:
   - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
   - `src/renderer/src/components/workbench/markdown/bnTheme.css`
-- lesson: BN 块 spec 内纯视图偏好不进 propSchema（markdown 无 wrap 语义，落盘即成幽灵数据）；跨会话默认值用 localStorage 记忆最近选择，单块会话内独立切换
+- lesson(promoted): BN 块 spec 内纯视图偏好不进 propSchema（markdown 无 wrap 语义，落盘即成幽灵数据）；跨会话默认值用 localStorage 记忆最近选择，单块会话内独立切换
 
 ### 16:13 | Codex
 
@@ -67,7 +75,7 @@
   - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
   - `src/renderer/src/components/workbench/markdown/plugins/pluginSet.tsx`
   - `src/renderer/src/components/workbench/markdown/plugins/uxStyles.ts`
-- lesson: apply_patch 的空白行必须以单独 + 前缀表示，裸空行会报 invalid hunk header；tsc 偶发的 Cannot find name 误报（import 明明存在）可能是过期 tsbuildinfo 增量缓存污染，删缓存重跑即可；BlockNote 0.57 setSelection 是原生跨块 TextSelection（锚在首块内容起点、头在末块内容终点），空内容原子块（图片/公式/表格）不能作端点会抛错，需向内扫描；NodeSelection 整块选位置 = getNodeById 的 posBeforeNode+1（blockContent 节点），视觉高亮由官方 ProseMirror-selectednode 样式承担
+- lesson(promoted): apply_patch 的空白行必须以单独 + 前缀表示，裸空行会报 invalid hunk header；tsc 偶发的 Cannot find name 误报（import 明明存在）可能是过期 tsbuildinfo 增量缓存污染，删缓存重跑即可；BlockNote 0.57 setSelection 是原生跨块 TextSelection（锚在首块内容起点、头在末块内容终点），空内容原子块（图片/公式/表格）不能作端点会抛错，需向内扫描；NodeSelection 整块选位置 = getNodeById 的 posBeforeNode+1（blockContent 节点），视觉高亮由官方 ProseMirror-selectednode 样式承担
 - unresolved: 用户自行桌面验收框选交互；工作区存在他人未完成的 WIP 改动（irBlockNote/editorFacade/codeBlock），未提交本次改动
 
 ### 15:49 | Codex
@@ -77,7 +85,7 @@
   - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
   - `src/renderer/src/components/workbench/markdown/api/editorFacade.ts`
   - `src/renderer/src/components/workbench/markdown/api/editorFacade.test.ts`
-- lesson: 行首 Backspace 的块转换本身就是破坏性意外——用户期望代码编辑器语义（无字符可删则无操作）；原子 inline 无法跨行是格式系统的结构性约束，跨行格式化的业界惯例是逐行段应用而非吞并换行；prosemirror 文档序遍历中 PM 位置连续性是最可靠的分段判据
+- lesson(promoted): 行首 Backspace 的块转换本身就是破坏性意外——用户期望代码编辑器语义（无字符可删则无操作）；原子 inline 无法跨行是格式系统的结构性约束，跨行格式化的业界惯例是逐行段应用而非吞并换行；prosemirror 文档序遍历中 PM 位置连续性是最可靠的分段判据
 
 ### 15:48 | Codex
 
@@ -85,7 +93,7 @@
 - modified:
   - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
   - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
-- lesson: Chromium 对 contenteditable 区域的拼写检查默认开启，代码系可编辑区域必须显式 spellcheck=false——标识符不是自然语言，误报率 100%
+- lesson(promoted): Chromium 对 contenteditable 区域的拼写检查默认开启，代码系可编辑区域必须显式 spellcheck=false——标识符不是自然语言，误报率 100%
 
 ### 15:03 | Codex
 
@@ -96,7 +104,7 @@
   - `src/renderer/src/components/workbench/markdown/core/irRoundtrip.test.ts`
   - `src/renderer/src/components/workbench/markdown/core/irSyntax.test.ts`
   - `.memory/KNOWLEDGE.md`
-- lesson: String.replace 捕获组回调签名是 (match, capture..., offset, string)——单捕获组正则把第二参数当 offset 用静默错位；转义调用点在格式标签装配之前会被 ** 标记污染词内上下文判定；CommonMark 词内下划线永不构成强调——snake_case 转义是过度防御
+- lesson(promoted): String.replace 捕获组回调签名是 (match, capture..., offset, string)——单捕获组正则把第二参数当 offset 用静默错位；转义调用点在格式标签装配之前会被 ** 标记污染词内上下文判定；CommonMark 词内下划线永不构成强调——snake_case 转义是过度防御
 
 ### 14:57 | Codex
 
@@ -124,7 +132,7 @@
   - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
   - `.memory/KNOWLEDGE.md`
   - `.memory/INDEX.md`
-- lesson: BN 块 spec override 丢失面是三位一体：meta.code/defining/isolating + 扩展槽键盘/inputRules + parse/parseContent，缺一不可；BN updateBlock 类型转换丢弃全部换行，转换入口必须显式搬运 content；BN 文档 JSON 的 plain content 是 text 分片数组而非字符串；CDP 隐藏窗口键盘合成必须先 Emulation.setFocusEmulationEnabled；Windows 剪贴板写读往返把 LF 规范化为 CRLF（验收断言须兼容）
+- lesson(promoted): BN 块 spec override 丢失面是三位一体：meta.code/defining/isolating + 扩展槽键盘/inputRules + parse/parseContent，缺一不可；BN updateBlock 类型转换丢弃全部换行，转换入口必须显式搬运 content；BN 文档 JSON 的 plain content 是 text 分片数组而非字符串；CDP 隐藏窗口键盘合成必须先 Emulation.setFocusEmulationEnabled；Windows 剪贴板写读往返把 LF 规范化为 CRLF（验收断言须兼容）
 
 ### 13:21 | Codex
 
@@ -261,7 +269,7 @@
   - `src/renderer/src/components/workbench/markdown/plugins/headingFoldPmPlugin.ts`
   - `src/renderer/src/components/workbench/markdown/plugins/footnoteInteractions.tsx`
   - `src/renderer/src/components/workbench/markdown/plugins/inputRules.ts`
-- lesson: DecorationSet.add不去重：增量重建的删除单位必须与重建单位同为整块，否则旧装饰残留累积；step.getMap坐标是中间文档系，多步事务扫before/doc会错位，保守化多步判结构更划算
+- lesson(promoted): DecorationSet.add不去重：增量重建的删除单位必须与重建单位同为整块，否则旧装饰残留累积；step.getMap坐标是中间文档系，多步事务扫before/doc会错位，保守化多步判结构更划算
 
 ### 11:41 | Codex
 
@@ -292,7 +300,7 @@
 - done: Markdown 编辑器间距体系续调：表格块新增类型规则 margin 0/4px（原吃通配 8px，边框自带分野不需大留白）；正文行高 1.6→1.5 终定（对齐飞书/Notion 档位）；用户实测反馈链路：CDP 实测墨水空白证明 margin 不是大头、行高才是——20.6/29px 墨水中行距贡献约 14px
 - modified:
   - `src/renderer/src/components/workbench/markdown/bnTheme.css`
-- lesson: 中文字形墨水空白≠行高全部贡献：16px CJK 字形字面框上下自带大 padding，line-height 1.7→1.5 每侧只收 ~1.6px；调间距类需求必须先 CDP 实测墨水间隙拆解 margin/行距/字形容量三成分再决定动哪个，避免边际收益递减的盲调
+- lesson(promoted): 中文字形墨水空白≠行高全部贡献：16px CJK 字形字面框上下自带大 padding，line-height 1.7→1.5 每侧只收 ~1.6px；调间距类需求必须先 CDP 实测墨水间隙拆解 margin/行距/字形容量三成分再决定动哪个，避免边际收益递减的盲调
 
 ### 11:22 | Codex
 
@@ -334,7 +342,7 @@
   - `scratch/md-bench/RESEARCH.md`
   - `.memory/KNOWLEDGE.md`
   - `.memory/INDEX.md`
-- lesson: PM 系编辑器的懒加载只能做在视图层；文档模型层 insertBlocks 分批是 O(n^2)。打开慢=每块 React node view 外壳，打字卡=插件全量重扫，两个瓶颈必须分开定位
+- lesson(promoted): PM 系编辑器的懒加载只能做在视图层；文档模型层 insertBlocks 分批是 O(n^2)。打开慢=每块 React node view 外壳，打字卡=插件全量重扫，两个瓶颈必须分开定位
 
 ### 10:29 | Codex
 
@@ -345,7 +353,7 @@
   - `scratch/md-bench/entry.tsx`
   - `scratch/md-bench/main.cjs`
   - `scratch/md-bench/bench.css`
-- lesson: BlockNote 逐批 insertBlocks 追加块是 O(n^2)：每次调用都重算全文档块映射，实测每批固定约 165ms，2MiB/1.5 万块分 56 批共 9s，比一次性挂载更慢。懒加载必须做在视图层（占位节点+进视口再挂载），不能做在文档模型层
+- lesson(promoted): BlockNote 逐批 insertBlocks 追加块是 O(n^2)：每次调用都重算全文档块映射，实测每批固定约 165ms，2MiB/1.5 万块分 56 批共 9s，比一次性挂载更慢。懒加载必须做在视图层（占位节点+进视口再挂载），不能做在文档模型层
 
 ### 10:19 | Antigravity
 
@@ -430,7 +438,7 @@
 - modified:
   - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
   - `src/main/services/workbenchService.ts`
-- lesson: 文件树的应用数据目录特殊着色会与普通文件夹语义冲突；默认目录的只读约束应由 UI 入口与主进程写操作双层保证，不能只靠菜单隐藏
+- lesson(promoted): 文件树的应用数据目录特殊着色会与普通文件夹语义冲突；默认目录的只读约束应由 UI 入口与主进程写操作双层保证，不能只靠菜单隐藏
 
 ### 09:35 | Codex
 
@@ -511,7 +519,7 @@
   - `src/shared/utils/mindmapEdits.ts`
   - `src/main/services/mindmapFileService.ts`
   - `src/main/noteManager.ts`
-- lesson: 规范化必须走'严格校验失败→缩放→再校验'三段式门控，并用真实源码(esbuild transform)验证而非逻辑复刻；第一段实现漏掉标题行豁免导致 probe 全失败——先写探针再写实现更稳
+- lesson(promoted): 规范化必须走'严格校验失败→缩放→再校验'三段式门控，并用真实源码(esbuild transform)验证而非逻辑复刻；第一段实现漏掉标题行豁免导致 probe 全失败——先写探针再写实现更稳
 
 ### 00:41 | Codex
 
@@ -612,7 +620,7 @@
   - `src/main/services/browserUse/browserUseTools.ts`
   - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
   - `.memory/KNOWLEDGE.md`
-- lesson: dev 实例 electron-vite renderer 模块路径以 src/renderer 为根（/src/components/... 而非 /src/renderer/src/...），错路径会被 SPA fallback 成 index.html 静默 200
+- lesson(promoted): dev 实例 electron-vite renderer 模块路径以 src/renderer 为根（/src/components/... 而非 /src/renderer/src/...），错路径会被 SPA fallback 成 index.html 静默 200
 
 ### 23:09 | Codex
 
@@ -661,7 +669,7 @@
   - `src/preload/index.ts`
   - `docs/agent/browser-use-design.md`
   - `docs/agent/browser-use-impl-contract.md`
-- lesson: Chromium PDF 正文在 PDFium/OOPIF 中，DOM 序列化不可用；从同一 Session.fetch 取字节并用项目已有 pdfjs-dist 解析是无需落盘的最小方案。
+- lesson(promoted): Chromium PDF 正文在 PDFium/OOPIF 中，DOM 序列化不可用；从同一 Session.fetch 取字节并用项目已有 pdfjs-dist 解析是无需落盘的最小方案。
 - unresolved: dev 实例 CDP 端到端验收由用户执行，需重启 dev 载入 main/preload 新代码。
 
 ### 22:05 | Codex
@@ -670,7 +678,7 @@
 - decision: debateTurns 是辩论唯一读取源（历史快照/辩论回放/裁判评析均读它）；turns.responses 的 slot-N 与 modelId 两键同文且无读取方
 - modified:
   - `src/renderer/src/hooks/useDebateRunner.ts`
-- lesson: 删除写入前必须先确认读取侧事实源：MainPage 辩论分支 for..of 全轮 Object.assign 只服务于已被 debateTurns 覆盖的 slot 键，属可删冗余
+- lesson(promoted): 删除写入前必须先确认读取侧事实源：MainPage 辩论分支 for..of 全轮 Object.assign 只服务于已被 debateTurns 覆盖的 slot 键，属可删冗余
 
 ### 21:46 | Codex
 
@@ -714,7 +722,7 @@
 - done: 自由布局顶部胶囊的预设菜单支持 hover 唤出、点击钉住、再次点击关闭
 - modified:
   - `src/renderer/src/components/free/FreeTopPill.tsx`
-- lesson: 悬停菜单需要同时给触发器和浮层接管 mouseenter/mouseleave，否则从按钮移入浮层时会被 hover-intent 定时器误关
+- lesson(promoted): 悬停菜单需要同时给触发器和浮层接管 mouseenter/mouseleave，否则从按钮移入浮层时会被 hover-intent 定时器误关
 
 ### 21:23 | Codex
 
@@ -861,7 +869,7 @@
 - decision: 评审复核后五处补丁全部采纳：子能力语义、IPC 改名 plugin:set-capability、归属判定机制写明、凭证时间戳边缘文档化
 - modified:
   - `docs/agent/agent-plugin-system-design.md`
-- lesson: 评审驱动修订的关键范式：multi-server 插件的子能力勾选必须控 enabled 标志而非 server 存在性——用户手动粘贴的凭证是劳动成果，取消勾选销毁凭证是损毁式交互；状态设计优先实时推导（mcp.json 为唯一事实源）而非双写记录，authCompletedAt/enabledServers 这类副本必然分叉
+- lesson(promoted): 评审驱动修订的关键范式：multi-server 插件的子能力勾选必须控 enabled 标志而非 server 存在性——用户手动粘贴的凭证是劳动成果，取消勾选销毁凭证是损毁式交互；状态设计优先实时推导（mcp.json 为唯一事实源）而非双写记录，authCompletedAt/enabledServers 这类副本必然分叉
 
 ### 17:52 | Codex
 
@@ -874,7 +882,7 @@
   - `src/renderer/src/pages/SettingsPage.tsx`
   - `docs/design/rebrand-multideck-implementation.md`
   - `docs/workbench/browser-history-retention-plan.md`
-- lesson: 设置页一级导航拆分需同时核对内容体量与任务语义；2-4 个区块通常比单区块页面更稳，关于/更新适合作为区块而非独立页。
+- lesson(promoted): 设置页一级导航拆分需同时核对内容体量与任务语义；2-4 个区块通常比单区块页面更稳，关于/更新适合作为区块而非独立页。
 
 ### 16:52 | Codex
 
@@ -895,7 +903,7 @@
   - `docs/archive/2026-12/ipc-handlers-split-plan.md`
 - modified:
   - `src/main/ipcHandlers.ts`
-- lesson: 搬迁深层次文件时动态 import() 的相对路径不会报在搬迁源上而是运行时才炸——必须全文扫 ../shared/ 浅层路径；通道完备性验证要用带计数的多重集 diff（sort -u 会抹掉重复注册）并人工登记模板字符串动态注册通道
+- lesson(promoted): 搬迁深层次文件时动态 import() 的相对路径不会报在搬迁源上而是运行时才炸——必须全文扫 ../shared/ 浅层路径；通道完备性验证要用带计数的多重集 diff（sort -u 会抹掉重复注册）并人工登记模板字符串动态注册通道
 
 ### 16:52 | Codex
 
@@ -1001,7 +1009,7 @@
   - `src/main/webviewManager.ts`
   - `src/main/ipcHandlers.ts`
   - `src/renderer/src/components/ExternalAuthOverlay.tsx`
-- lesson: Chrome DBSC binds LSID/1PSIDTS to the profile directory, so AddSession in a fresh temp profile downgrades prior accounts to signed-out; reusing a single dedicated profile with strict profile-dir process lock cleanup solves coexistence while isolating daily Chrome
+- lesson(promoted): Chrome DBSC binds LSID/1PSIDTS to the profile directory, so AddSession in a fresh temp profile downgrades prior accounts to signed-out; reusing a single dedicated profile with strict profile-dir process lock cleanup solves coexistence while isolating daily Chrome
 
 ### 12:42 | Codex
 
@@ -1016,7 +1024,7 @@
 - modified:
   - `src/renderer/src/components/WebviewCard.tsx`
   - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
-- lesson: React 18 会丢弃自定义元素 <webview> 上的布尔 prop allowpopups={true}（实测 DOM 上 hasAttribute('allowpopups') 为 false），导致跨域 iframe 内 target=_blank 弹窗全部被 Chromium 静默拦截、根本不到达主进程 setWindowOpenHandler；必须传字符串 allowpopups={'true' as unknown as boolean} 并确保在 webview 挂载时挂出属性。
+- lesson(promoted): React 18 会丢弃自定义元素 <webview> 上的布尔 prop allowpopups={true}（实测 DOM 上 hasAttribute('allowpopups') 为 false），导致跨域 iframe 内 target=_blank 弹窗全部被 Chromium 静默拦截、根本不到达主进程 setWindowOpenHandler；必须传字符串 allowpopups={'true' as unknown as boolean} 并确保在 webview 挂载时挂出属性。
 - unresolved: 需刷新主页面或重启 pnpm run dev（让 <webview> 重新挂载读取 allowpopups='true'）后，实测 Gemini 账号菜单点击「添加其他账号」与切换账号。
 
 ### 12:34 | Antigravity
@@ -1028,7 +1036,7 @@
   - `src/main/services/externalBrowserAuthService.ts`
   - `src/main/webviewManager.ts`
   - `src/renderer/src/components/ExternalAuthOverlay.tsx`
-- lesson: Google 多账号添加（AddSession）在空临时 profile 上会覆盖已有账号，必须在 Stage 1 前通过 Stage 0 headless CDP Storage.setCookies 把 persist:shared 的现有 Google Cookie 预置进临时目录（hostOnly/__Host-* 仅传 url 不传 domain），才能让 AddSession 合并多账号并保留 /u/0 /u/1 切换能力；同时同步后 30s 冷却只能约束自动重定向拦截，不能拦截用户显式触发的弹窗/AddSession 点击。
+- lesson(promoted): Google 多账号添加（AddSession）在空临时 profile 上会覆盖已有账号，必须在 Stage 1 前通过 Stage 0 headless CDP Storage.setCookies 把 persist:shared 的现有 Google Cookie 预置进临时目录（hostOnly/__Host-* 仅传 url 不传 domain），才能让 AddSession 合并多账号并保留 /u/0 /u/1 切换能力；同时同步后 30s 冷却只能约束自动重定向拦截，不能拦截用户显式触发的弹窗/AddSession 点击。
 - unresolved: 需重启 pnpm run dev 后在 Gemini 头像菜单中实测「添加其他账号」与多账号切换是否正常合并并原地切换。
 
 ### 12:17 | Antigravity
@@ -1036,7 +1044,7 @@
 - done: 修复 Chrome 共享用户目录单例锁（lockfile）导致的阶段2 CDP 读取失败：每次登录改为创建独立临时目录并在阶段1退出后等待锁释放再读取 Cookie，读取完成后自动清理临时目录并清扫历史已解锁旧目录；assertions/tsc/lint/build 全通过。
 - modified:
   - `src/main/services/externalBrowserAuthService.ts`
-- lesson: Chrome 若同一 --user-data-dir 上仍有残留进程持有 lockfile，后续启动都会把命令转交给旧进程后在 100ms 内退出，导致阶段1过早触发 exit 且阶段2无法开启调试端口；登录采集用独立临时 profileDir + waitForProfileUnlock + 阶段2后清理可彻底隔离单例锁冲突。
+- lesson(promoted): Chrome 若同一 --user-data-dir 上仍有残留进程持有 lockfile，后续启动都会把命令转交给旧进程后在 100ms 内退出，导致阶段1过早触发 exit 且阶段2无法开启调试端口；登录采集用独立临时 profileDir + waitForProfileUnlock + 阶段2后清理可彻底隔离单例锁冲突。
 - unresolved: 需在关闭残留 Chrome 测试窗口（或直接重启 pnpm run dev 后点重新登录）实测完整流程。
 
 ### 12:09 | Antigravity
@@ -1046,7 +1054,7 @@
   - `src/main/services/sessionCookieService.ts`
   - `src/main/services/externalBrowserAuthService.ts`
   - `src/main/webviewManager.ts`
-- lesson: Gemini 登录后重定向 URL 常包裹 gemini.google.com/signin?continue=...，回填前必须先解包否则重载继续跳回登录页；同时必须在校验 Chrome 新 Cookie 有效后先清理 persist:shared 中已吊销的旧 Google Cookie，再写入新 Cookie 并开启同步后冷却窗口。
+- lesson(promoted): Gemini 登录后重定向 URL 常包裹 gemini.google.com/signin?continue=...，回填前必须先解包否则重载继续跳回登录页；同时必须在校验 Chrome 新 Cookie 有效后先清理 persist:shared 中已吊销的旧 Google Cookie，再写入新 Cookie 并开启同步后冷却窗口。
 - unresolved: 需在桌面端重启 pnpm run dev 后实测：若旧版 Chrome 登录窗仍在运行，需先关闭该窗口再点击同步或重新登录，验证同步后不再重复弹窗且直接进入已登录 Gemini。
 
 ### 11:57 | Codex
@@ -1081,7 +1089,7 @@
   - `src/renderer/src/components/WebviewCard.tsx`
   - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
   - `src/renderer/src/components/SessionAuthSection.tsx`
-- lesson: Windows Chrome 127+ App-Bound Cookie 必须由同款浏览器进程自身解密；两阶段方案（阶段1无调试端口纯登录且严禁 taskkill /F 强杀、必须温和关闭等待 SQLite 落盘；阶段2同可执行文件+同独立 user-data-dir 带 --headless=new --remote-debugging-port 调 CDP Storage.getCookies）可合法解密并零插件自动回填。
+- lesson(promoted): Windows Chrome 127+ App-Bound Cookie 必须由同款浏览器进程自身解密；两阶段方案（阶段1无调试端口纯登录且严禁 taskkill /F 强杀、必须温和关闭等待 SQLite 落盘；阶段2同可执行文件+同独立 user-data-dir 带 --headless=new --remote-debugging-port 调 CDP Storage.getCookies）可合法解密并零插件自动回填。
 - unresolved: 需在桌面端（pnpm run dev / 打包版）实测从 Gemini 卡片点击登录触发系统 Chrome/Edge、完成 Google 登录后关窗自动同步并刷新页面。
 
 ### 11:26 | Antigravity
@@ -1096,7 +1104,7 @@
   - `src/main/ipcHandlers.ts`
   - `src/preload/index.ts`
   - `src/renderer/src/pages/SettingsPage.tsx`
-- lesson: Electron session.cookies.set 传入 domain 时会自动补前导点，导入 __Host-* 或 hostOnly Cookie 必须省略 domain；clearStorageData 必须限定 origin，避免误清其他平台登录态。
+- lesson(promoted): Electron session.cookies.set 传入 domain 时会自动补前导点，导入 __Host-* 或 hostOnly Cookie 必须省略 domain；clearStorageData 必须限定 origin，避免误清其他平台登录态。
 - unresolved: 需在 pnpm run dev / 打包桌面版中手动实测 Google 独立登录窗与 Cookie-Editor JSON 导入对 gemini.google.com 的实际恢复效果。
 
 ### 11:08 | Antigravity
@@ -1117,7 +1125,7 @@
   - `src/renderer/src/components/workbench/FrontmatterPanel.tsx`
   - `src/renderer/src/components/workbench/markdown/consumers/MarginNotes.tsx`
   - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
-- lesson: Workbench store 被自由文件 pane 复用，新增侧边栏行为必须用 paneKind=legacy 门控；开发态实测可临时改写隐藏 store 并恢复持久化键，但 window.api 是冻结对象，不能靠替换写接口阻断落盘。
+- lesson(promoted): Workbench store 被自由文件 pane 复用，新增侧边栏行为必须用 paneKind=legacy 门控；开发态实测可临时改写隐藏 store 并恢复持久化键，但 window.api 是冻结对象，不能靠替换写接口阻断落盘。
 
 ### 10:56 | codex
 
@@ -1133,7 +1141,7 @@
   - `src/main/ipcHandlers.ts`
   - `src/main/services/MindmapService.ts`
   - `src/main/services/AutomationService.ts`
-- lesson: CustomDropdown 菜单首帧为 invisible，自动聚焦搜索框需在下一拍执行；CDP 验收用 dev:instance + MULTIDECK_DEBUG_PORT 隔离，避免干扰现有窗口。
+- lesson(promoted): CustomDropdown 菜单首帧为 invisible，自动聚焦搜索框需在下一拍执行；CDP 验收用 dev:instance + MULTIDECK_DEBUG_PORT 隔离，避免干扰现有窗口。
 - unresolved: 实际后台 AI 生成未端到端完成：当前 ChatGPT 网页未登录；已验证网页材料 IPC 接受、来源抓取与 TXT 落盘，生成任务随后取消。
 
 ### 10:49 | Antigravity
@@ -1416,7 +1424,7 @@
   - `src/shared/utils/freeLayout.ts`
   - `src/renderer/src/components/free/FreePanePool.tsx`
   - `src/renderer/src/components/free/FreeSplitHandles.tsx`
-- lesson: FREE_PANE_MIN_SIZE 虽已定义 web(320)/terminal(360) 等最小宽度且 FreePanePool 已用 treeMinWidth 保证画布总宽，但原先 computeLayoutRects 未按 minSizeOf 钳制各分栏像素，且 clampRatioRange 在 minA+minB===usable 时返回 null，导致缩窗、切换类型或窄窗触底拖拽仍会把面板压破最小宽
+- lesson(promoted): FREE_PANE_MIN_SIZE 虽已定义 web(320)/terminal(360) 等最小宽度且 FreePanePool 已用 treeMinWidth 保证画布总宽，但原先 computeLayoutRects 未按 minSizeOf 钳制各分栏像素，且 clampRatioRange 在 minA+minB===usable 时返回 null，导致缩窗、切换类型或窄窗触底拖拽仍会把面板压破最小宽
 
 ### 22:56 | Codex
 
@@ -1501,7 +1509,7 @@
   - `src/main/services/AgentSessionService.ts`
   - `SESSION_LOG.md`
   - `docs/agent/agent-subagent-dev-plan.md`
-- lesson: git merge-file 冲突模拟必须按仓库归一规则提取内容（hash-object -w 入 blob 再 cat-file），working copy 直接对比会被 CRLF/LF 差异污染成全文件冲突；history rewrite 后合并前先用 git merge-base 验证共同祖先是否保留，并用返修标记 grep 判断平行实现的代际新旧
+- lesson(promoted): git merge-file 冲突模拟必须按仓库归一规则提取内容（hash-object -w 入 blob 再 cat-file），working copy 直接对比会被 CRLF/LF 差异污染成全文件冲突；history rewrite 后合并前先用 git merge-base 验证共同祖先是否保留，并用返修标记 grep 判断平行实现的代际新旧
 
 ### 14:26 | Codex
 
@@ -1612,7 +1620,7 @@
   - `src/renderer/src/workers/officeXlsx.worker.ts`
   - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx`
   - `src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
-- lesson: free_workbench 验收收尾 closeTab 会级联清掉 pane 全部标签且 schedulePersist 会把空态落盘；恢复手段是经 window.api.storeGet/storeSet 修补 freeWorkbenchLive.panes[filePane].tabs/activeTabPath 再 location.reload()（electron-store 有主进程缓存，直接改 config-dev.json 无效）；恢复后 DOM 挂载是异步的，裸 import 拿 store 需等 initialized 且 paneHosts 出现再断言
+- lesson(promoted): free_workbench 验收收尾 closeTab 会级联清掉 pane 全部标签且 schedulePersist 会把空态落盘；恢复手段是经 window.api.storeGet/storeSet 修补 freeWorkbenchLive.panes[filePane].tabs/activeTabPath 再 location.reload()（electron-store 有主进程缓存，直接改 config-dev.json 无效）；恢复后 DOM 挂载是异步的，裸 import 拿 store 需等 initialized 且 paneHosts 出现再断言
 - unresolved: xlsx 引擎边界缺陷：无缓存值的公式格（openpyxl 直存文件）被 SheetJS 整体跳过，网格和 fx 栏都不显示公式——真实 Excel 文件必有缓存值，优先级低
 
 ### 15:24 | Codex
@@ -1620,7 +1628,7 @@
 - done: 按功能模块分 9 个提交收尾当日全部改动：subagent 内核服务、.multideck 扫描层硬隐藏、xlsx 划词右键链、xlsx 名称框+fx 编辑栏、终端标签 + 按钮迁移与关闭确认、浏览器起始页搜索放大、面板命名统一（网页AI/浏览器面板）、引导弹窗原型、会话日志与知识库
 - modified:
   - `SESSION_LOG.md`
-- lesson: 编辑器/脚本批量替换 tsx 头部注释会引入 UTF-8 BOM（git diff 不显式提示，只显示首行变更），提交前需按字节检查并剥离——PowerShell UTF8Encoding($false) 重写即可
+- lesson(promoted): 编辑器/脚本批量替换 tsx 头部注释会引入 UTF-8 BOM（git diff 不显式提示，只显示首行变更），提交前需按字节检查并剥离——PowerShell UTF8Encoding($false) 重写即可
 
 ### 15:35 | Antigravity
 
@@ -1651,7 +1659,7 @@
 - done: 修复 SVG 终端窗格错位：分离外层 translate(266,158) 与内层 CSS transform 动画，防止 CSS transform 覆盖 SVG 坐标属性
 - modified:
   - `docs/prototypes/version-onboarding-prototype.html`
-- lesson: SVG 元素同时设置 transform='translate(...)' 与 CSS animation transform 时，CSS transform 会直接覆盖 SVG 定位属性导致飞回 (0,0)；应将定位 <g transform='...'> 与动效 <g class='...'> 分成内外两层
+- lesson(promoted): SVG 元素同时设置 transform='translate(...)' 与 CSS animation transform 时，CSS transform 会直接覆盖 SVG 定位属性导致飞回 (0,0)；应将定位 <g transform='...'> 与动效 <g class='...'> 分成内外两层
 
 ### 15:54 | Codex
 
@@ -1720,7 +1728,7 @@
   - `src/main/services/subagentTools.ts`
   - `scratch/subagent-smoke.mjs`
   - `scratch/subagent-smoke.driver.ts`
-- lesson: 通知闸门的父run-active状态必须在onParentAgentStart经懒创建落位（gates.get只在闸门已存在时有效，否则首个完成通知穿透父run直投）；父会话销毁与异步装配竞态会产生永不进sweep的泄漏会话，装配完成后必须复查注册表与abort杠杆
+- lesson(promoted): 通知闸门的父run-active状态必须在onParentAgentStart经懒创建落位（gates.get只在闸门已存在时有效，否则首个完成通知穿透父run直投）；父会话销毁与异步装配竞态会产生永不进sweep的泄漏会话，装配完成后必须复查注册表与abort杠杆
 
 ### 16:46 | Codex
 
@@ -1756,7 +1764,7 @@
   - `src/renderer/src/components/workbench/agent/AgentSettingsDialog.tsx`
   - `src/renderer/src/components/workbench/agent/AgentProviderSettings.tsx`
   - `src/renderer/src/pages/SettingsPage.tsx`
-- lesson: pi 内核固定扫描 ~/.agents/skills 与 ~/.pi/agent/skills（默认 agentDir 时），候选目录 checkbox 里的这两项只是语义冗余的显式入口；agentDir 自定义后 ~/.pi 项才是真正有效的 opt-in
+- lesson(promoted): pi 内核固定扫描 ~/.agents/skills 与 ~/.pi/agent/skills（默认 agentDir 时），候选目录 checkbox 里的这两项只是语义冗余的显式入口；agentDir 自定义后 ~/.pi 项才是真正有效的 opt-in
 
 ### 17:00 | Codex
 
@@ -1781,7 +1789,7 @@
   - `src/renderer/src/components/workbench/agent/WorkerTranscriptDrawer.tsx`
   - `src/renderer/src/components/workbench/agent/__dev__/WorkerUiPlayground.tsx`
   - `src/renderer/src/types/agent.ts`
-- lesson: SubagentService.toRecord 未输出 toolCallId（WorkerEntry 有该字段）——前台 worker 运行中卡片无法实时关联，需内核补一行输出
+- lesson(promoted): SubagentService.toRecord 未输出 toolCallId（WorkerEntry 有该字段）——前台 worker 运行中卡片无法实时关联，需内核补一行输出
 - unresolved: 主进程侧缺口：SubagentService 未实现 SubagentHostApi 的 getWorkerTranscript/resumeWorker 方法，worker-transcript/worker-resume IPC 链路待集成层补齐；审批事件 workerMeta/parentSessionId 归因字段待主进程发射
 
 ### 17:21 | Codex
@@ -1817,8 +1825,8 @@
   - `src/main/services/agentGuidancePrompt.ts`
   - `src/preload/index.ts`
   - `scratch/subagent-smoke.mjs`
-- lesson: pi SessionManager 的 _hasConversation 门：首次落盘要等真实 user/assistant 消息——worker 在模型校验失败路径下 prompt throw，会话文件永远不创建，级联删除语义里 outputFile 可能指向不存在的文件
-- lesson: esbuild ESM 直跑 Electron main 服务栈的三件套：alias electron=无头 mock + banner createRequire（CJS dep 的 dynamic require）+ 实例属性遮蔽原型方法（init 网络步骤打桩）
+- lesson(promoted): pi SessionManager 的 _hasConversation 门：首次落盘要等真实 user/assistant 消息——worker 在模型校验失败路径下 prompt throw，会话文件永远不创建，级联删除语义里 outputFile 可能指向不存在的文件
+- lesson(promoted): esbuild ESM 直跑 Electron main 服务栈的三件套：alias electron=无头 mock + banner createRequire（CJS dep 的 dynamic require）+ 实例属性遮蔽原型方法（init 网络步骤打桩）
 - unresolved: 内核 spawnWorker 未把 SpawnWorkerParams.modelId 传给 assembleChild（model 覆盖参数无效），需 worker A 修复
 
 ### 17:37 | Codex
@@ -1859,8 +1867,8 @@
   - `src/renderer/src/components/workbench/agent/useWorkerTranscript.ts`
   - `src/renderer/src/components/workbench/agent/ChangedFilesCard.tsx`
   - `src/renderer/src/components/workbench/agent/__dev__/WorkerUiPlayground.tsx`
-- lesson: flex 行内 flex-1 min-w-0 truncate 元素（basis:0）在超宽时是收缩算法的唯一受害者：同级非 shrink-0 元素必须显式 shrink+min-w-0+truncate 才能分担收缩，否则 basis 0 的元素先被压零——窄容器布局验收必须实测最窄档位
-- lesson: ChangedFilesCard 的 undo/redo 刷新缺省写实例 store 父会话切片：跨会话复用（worker 会话 id）时必须注入 onRefreshRecord 直读通道，否则操作一次就把 worker 变更记录污染进主会话展示
+- lesson(promoted): flex 行内 flex-1 min-w-0 truncate 元素（basis:0）在超宽时是收缩算法的唯一受害者：同级非 shrink-0 元素必须显式 shrink+min-w-0+truncate 才能分担收缩，否则 basis 0 的元素先被压零——窄容器布局验收必须实测最窄档位
+- lesson(promoted): ChangedFilesCard 的 undo/redo 刷新缺省写实例 store 父会话切片：跨会话复用（worker 会话 id）时必须注入 onRefreshRecord 直读通道，否则操作一次就把 worker 变更记录污染进主会话展示
 
 ### 18:28 | Codex
 
@@ -1940,7 +1948,7 @@
   - `src/renderer/src/components/workbench/agent/WorkerTranscriptDrawer.tsx`
   - `src/renderer/src/components/workbench/agent/AgentWorkerOverlays.tsx`
   - `src/renderer/src/components/workbench/agent/__dev__/WorkerUiPlayground.tsx`
-- lesson: fixed/portal overlay 的遮挡验收必须把'被覆盖区域的高频交互元素'列入清单逐一核对：抽屉覆盖审批卡这类跨组件遮挡，单组件视角的正确性检查发现不了，需要真实场景链路验收
+- lesson(promoted): fixed/portal overlay 的遮挡验收必须把'被覆盖区域的高频交互元素'列入清单逐一核对：抽屉覆盖审批卡这类跨组件遮挡，单组件视角的正确性检查发现不了，需要真实场景链路验收
 
 ### 20:04 | codex
 
@@ -1998,7 +2006,7 @@
   - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
   - `src/renderer/src/store/agentSessionStore.ts`
   - `docs/agent/agent-subagent-dev-plan.md`
-- lesson: scan-diff归因在并行agent场景必须做异写者排除否则跨会话污染撤销基线；终局快照必须等待finalize异步链沉淀；抽屉fixed覆盖需为审批留可达通道(镜像复用同源决议天然幂等)
+- lesson(promoted): scan-diff归因在并行agent场景必须做异写者排除否则跨会话污染撤销基线；终局快照必须等待finalize异步链沉淀；抽屉fixed覆盖需为审批留可达通道(镜像复用同源决议天然幂等)
 
 ### 20:19 | worker_ui
 
@@ -2261,14 +2269,14 @@
   - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
   - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
   - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
-- lesson: apply_patch 对 UTF-8 BOM+CRLF 文件中的非 ASCII 行匹配失败，先规范化为 LF 无 BOM 再补丁（git autocrlf 已规范化存储，不产生无关 diff）
+- lesson(promoted): apply_patch 对 UTF-8 BOM+CRLF 文件中的非 ASCII 行匹配失败，先规范化为 LF 无 BOM 再补丁（git autocrlf 已规范化存储，不产生无关 diff）
 
 
 ### 10:59 | Codex
 
 - done: 按功能模块拆分提交当日全部改动（9 个提交）：终端面板/.multichat→.multideck 更名/diff review/浏览器修复/起始页样式/历史抽屉合并/气泡精简/原型/AGENTS.md/会话簿记；过程产物（.tmp-dr-accept、dr-*.mjs 探针套件、cleanup-worktree-residue.cmd、merge-session-log-conflict.cjs 等 73 个未跟踪文件）按要求不提交；hunk 级拆分用 scratch/commit-split/stage-hunks.cjs 按 hunk 编号从工作区 diff 再生补丁暂存
 - decision: gitignoreService 与 agentFileChangeTracker 的 .multideck 改名 hunk 并入 diff-review 提交而非 amend 更名提交（diff-review sidecar 存储本身在 .multideck/diff-review/，语义耦合可接受，避免重写已落地提交）
-- lesson: 按 hunk 拆分大型脏工作区的稳妥路径：hunk 编号必须从当前工作区 diff 现数现用（部分暂存后位置即漂移），混合行用整文件归属主导流法处理，避免行级补丁编辑（上下文行无行号概念，patch 手工编辑极易损坏）
+- lesson(promoted): 按 hunk 拆分大型脏工作区的稳妥路径：hunk 编号必须从当前工作区 diff 现数现用（部分暂存后位置即漂移），混合行用整文件归属主导流法处理，避免行级补丁编辑（上下文行无行号概念，patch 手工编辑极易损坏）
 
 
 ### 10:37 | Codex
@@ -2317,7 +2325,7 @@
   - `src/renderer/src/components/CustomDropdown.tsx`
   - `docs/workbench/kb-sidebar-slots-redesign-impl-plan.md`
   - `scripts/verify-kbsidebar/verify-d2-flip.cjs`
-- lesson: CDP探针两坑：1)选择按钮必须过滤getBoundingClientRect().width>0，否则误中LRU缓存的隐藏实例拿到rect=0的假锚点；2)合成body.click()不能关闭CustomDropdown弹层（捕获监听器只认pointerdown/mousedown且overlay不在React冒泡链上），关闭须dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))；另外向store注入非法slot类型会让KbTypeBadge的meta查找崩溃白屏——脚本必须用合法类型值（ai/agent/browser/mindmap），持久化迁移层已过滤非法值所以只影响内存态
+- lesson(promoted): CDP探针两坑：1)选择按钮必须过滤getBoundingClientRect().width>0，否则误中LRU缓存的隐藏实例拿到rect=0的假锚点；2)合成body.click()不能关闭CustomDropdown弹层（捕获监听器只认pointerdown/mousedown且overlay不在React冒泡链上），关闭须dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))；另外向store注入非法slot类型会让KbTypeBadge的meta查找崩溃白屏——脚本必须用合法类型值（ai/agent/browser/mindmap），持久化迁移层已过滤非法值所以只影响内存态
 
 
 ### 10:15 | Codex
@@ -2470,7 +2478,7 @@
   - `src/main/services/browserUse/BrowserUseService.ts;src/main/services/browserUse/browserUseTools.ts;src/main/services/browserUse/domainGrants.ts;src/main/services/browserUse/index.ts;scripts/spike-browser-use/w2-verify.mjs;scripts/spike-browser-use/lib/w2-harness-main.cjs`
 - modified:
   - `src/main/services/permissionPolicy.ts;src/main/services/PermissionEngine.ts;src/main/services/approvalNarrator.ts;src/main/ipcHandlers.ts;src/main/services/AgentSessionService.ts;src/shared/types/agentRuntime.ts`
-- lesson: Electron webContents.debugger 的 sendCommand/executeJavaScript 在页面导航边缘可能永不 resolve，必须 Promise.race 硬超时防御；隐藏窗口截图需 backgroundThrottling:false，完全 show:false 的窗口新版 Chromium 不产合成帧
+- lesson(promoted): Electron webContents.debugger 的 sendCommand/executeJavaScript 在页面导航边缘可能永不 resolve，必须 Promise.race 硬超时防御；隐藏窗口截图需 backgroundThrottling:false，完全 show:false 的窗口新版 Chromium 不产合成帧
 
 
 ### 07:18 | Codex
@@ -2551,7 +2559,7 @@
 - modified:
   - `docs/agent/browser-use-design.md`
   - `scripts/spike-browser-use/extract-test.mjs`
-- lesson: 隐藏 BrowserWindow 的 Input 注入/截图/focus 全部可用且渲染完整桌面布局（visibilityState=hidden 不影响）；评审指出的 479x352 视口实为前台 webview pane 尺寸，归属分辨要先看 visibilityState+outerWidth
+- lesson(promoted): 隐藏 BrowserWindow 的 Input 注入/截图/focus 全部可用且渲染完整桌面布局（visibilityState=hidden 不影响）；评审指出的 479x352 视口实为前台 webview pane 尺寸，归属分辨要先看 visibilityState+outerWidth
 
 ### 06:01 | Codex
 
@@ -2568,7 +2576,7 @@
   - `src/main/ipcHandlers.ts`
   - `src/preload/index.ts`
   - `src/renderer/src/components/workbench/markdown/plugins/imageInteractions.tsx`
-- lesson: 工作台 saveImage 已有统一的 文档同级/assets/<文档名> 归档、查重命名与缩略图管线，远程图片落盘只需在主进程侧补 sourceUrl 分支，切勿在渲染层重复造文件写入逻辑
+- lesson(promoted): 工作台 saveImage 已有统一的 文档同级/assets/<文档名> 归档、查重命名与缩略图管线，远程图片落盘只需在主进程侧补 sourceUrl 分支，切勿在渲染层重复造文件写入逻辑
 
 ### 05:49 | Codex
 
@@ -2592,7 +2600,7 @@
   - `src/preload/index.ts`
   - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
   - `src/renderer/src/components/workbench/WorkspaceDropdownMenu.tsx`
-- lesson: CDP 验收陷阱：useMemo 静态快照缓存面板目标列表，新增面板后菜单枚举过期——目标类集合应在点击时刻实时计算；验收时切布局/模式后要恢复原状
+- lesson(promoted): CDP 验收陷阱：useMemo 静态快照缓存面板目标列表，新增面板后菜单枚举过期——目标类集合应在点击时刻实时计算；验收时切布局/模式后要恢复原状
 
 ### 05:44 | Codex
 
@@ -2604,7 +2612,7 @@
   - `action-test.mjs`
   - `probe-page.mjs`
   - `probe-walk.mjs}`
-- lesson: Electron webview 在 remote-debugging 端口以 type=webview 出现且可直接 ws attach；display:contents 容器 0x0 会被几何可见性检查误杀整棵子树（必须放行）；/json/new 在 Electron 500 不可用（目标创建只能在进程内）
+- lesson(promoted): Electron webview 在 remote-debugging 端口以 type=webview 出现且可直接 ws attach；display:contents 容器 0x0 会被几何可见性检查误杀整棵子树（必须放行）；/json/new 在 Electron 500 不可用（目标创建只能在进程内）
 
 ### 05:40 | Codex
 
@@ -2633,7 +2641,7 @@
 - modified:
   - `.memory/INDEX.md`
   - `SESSION_LOG.md`
-- lesson: node-pty 原生重建失败（MSB8040 Spectre 库缺失）是开发机预存环境问题，不影响 vite 构建，遇到时不必追查合并原因
+- lesson(promoted): node-pty 原生重建失败（MSB8040 Spectre 库缺失）是开发机预存环境问题，不影响 vite 构建，遇到时不必追查合并原因
 
 ### 05:09 | Codex
 
@@ -2720,7 +2728,7 @@
 - modified:
   - `src/renderer/src/utils/diffLinesStructured.ts`
   - `src/renderer/src/utils/diffLinesStructured.test.ts`
-- lesson: 端到端验收样本先行：先用真实中文写作样本探测 Myers op 形态再设计断言——空行经常被 Myers 对齐消费进变更 op 内部而非独立 keep，桥接路径的触发面比直觉窄
+- lesson(promoted): 端到端验收样本先行：先用真实中文写作样本探测 Myers op 形态再设计断言——空行经常被 Myers 对齐消费进变更 op 内部而非独立 keep，桥接路径的触发面比直觉窄
 
 ### 02:26 | Codex
 
@@ -2745,7 +2753,7 @@
 - modified:
   - `src/renderer/src/store/diffReviewStore.ts`
   - `src/renderer/src/components/workbench/markdown/diff/DiffReviewLayer.tsx`
-- lesson: workbenchStore.activeFilePath 是工作区相对路径非绝对路径——跨接口比较路径必须先核对两侧坐标系，CDP 直读实证优先于类型推断
+- lesson(promoted): workbenchStore.activeFilePath 是工作区相对路径非绝对路径——跨接口比较路径必须先核对两侧坐标系，CDP 直读实证优先于类型推断
 
 ### 01:47 | Codex
 
@@ -2773,7 +2781,7 @@
   - `src/preload/index.ts`
   - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
   - `scripts/verify-diff-review-service.mjs`
-- lesson: 并行 worker 环境下 lint 警告总数会瞬态波动（其他 worker 编辑中），判断自己文件零警告应按文件名过滤而非总数对比
+- lesson(promoted): 并行 worker 环境下 lint 警告总数会瞬态波动（其他 worker 编辑中），判断自己文件零警告应按文件名过滤而非总数对比
 
 ### 01:39 | Codex
 
@@ -2839,7 +2847,7 @@
 - modified:
   - `src/renderer/src/utils/gitDiff.ts`
   - `vitest.config.markdown.ts`
-- lesson: Myers 整数内核天然与编码方式解耦：Map 精确 id 编码（20k 行 4.56ms）比 FNV 逐字符哈希（5.76ms）更快，哈希优化是伪优化
+- lesson(promoted): Myers 整数内核天然与编码方式解耦：Map 精确 id 编码（20k 行 4.56ms）比 FNV 逐字符哈希（5.76ms）更快，哈希优化是伪优化
 
 ### 00:23 | Codex
 
@@ -2856,7 +2864,7 @@
   - `src/main/ipcHandlers.ts`
   - `src/preload/index.ts`
   - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-- lesson: AGENTS.md 文档中的文件所有权描述可能与实际代码结构不符：beforeToolCall/pre-shell 基线捕获实际在 AgentSessionService.ts（5342行巨型服务），agentFileChangeTracker.ts 是纯工具函数库；跨文件钩子逻辑用纯函数导出集中实现可兼顾所有权与最小 diff
+- lesson(promoted): AGENTS.md 文档中的文件所有权描述可能与实际代码结构不符：beforeToolCall/pre-shell 基线捕获实际在 AgentSessionService.ts（5342行巨型服务），agentFileChangeTracker.ts 是纯工具函数库；跨文件钩子逻辑用纯函数导出集中实现可兼顾所有权与最小 diff
 
 ### 00:14 | Codex
 
@@ -2907,7 +2915,7 @@
 - modified:
   - `docs/workbench/agent-diff-review-design.md`
   - `docs/workbench/workbench-diff-unified-impl-plan.md`
-- lesson: 两份 diff 文档的内核事实性引用（Decoration 架构、meta-only 事务、InlineType.map 丢弃空区间、BN onChange 仅在 docChanged 时触发）对照 node_modules 源码实证全部成立；但细节引用仍会漂移：annotationService 散列 key 实为 sha1(relativePath) 而非 sha1(根+路径)、activeFileContent 保留原 EOL 而非 LF 归一化、widget side 取值方向可经 prosemirror-view 1.44 类型文档直接定稿（负值=插入内容出现在 widget 之后）、'文件删除时 diff 视为全部删除' 的设计表述没有消费者会造成僵尸 badge。文档评审应对照实证逐条核查而非信任既有修订记录。
+- lesson(promoted): 两份 diff 文档的内核事实性引用（Decoration 架构、meta-only 事务、InlineType.map 丢弃空区间、BN onChange 仅在 docChanged 时触发）对照 node_modules 源码实证全部成立；但细节引用仍会漂移：annotationService 散列 key 实为 sha1(relativePath) 而非 sha1(根+路径)、activeFileContent 保留原 EOL 而非 LF 归一化、widget side 取值方向可经 prosemirror-view 1.44 类型文档直接定稿（负值=插入内容出现在 widget 之后）、'文件删除时 diff 视为全部删除' 的设计表述没有消费者会造成僵尸 badge。文档评审应对照实证逐条核查而非信任既有修订记录。
 
 ### 22:39 | Codex
 
@@ -2940,7 +2948,7 @@
   - `scratch/accept/diag-swf.js`
 - modified:
   - `scratch/accept/prelude.js`
-- lesson: xlsx离开守卫弹窗会让裸await setWorkspaceFolder永久挂死：探针基建必须竞态启动+轮询消解放弃修改对话框；多行横扫相交合并区的决定性D2验证必须用merged.xlsx语料+shift表头横扫，单行横扫两实现不可区分
+- lesson(promoted): xlsx离开守卫弹窗会让裸await setWorkspaceFolder永久挂死：探针基建必须竞态启动+轮询消解放弃修改对话框；多行横扫相交合并区的决定性D2验证必须用merged.xlsx语料+shift表头横扫，单行横扫两实现不可区分
 
 ### 21:13 | Codex
 
@@ -3130,9 +3138,9 @@
   - `src/renderer/src/components/free/FreeCompanionMenu.tsx`
   - `src/renderer/src/components/free/FreePaneHost.tsx`
   - `src/renderer/src/components/CustomContextMenu.tsx`
-- lesson: ChatGPT 未登录态（2026-11 起）整站服务移动网页版 composer：输入区是原生 textarea #mobile-composer-prompt，发送按钮 aria-label=发送消息/Send message，无 ProseMirror/contenteditable——平台选择器必须为登录/未登录双形态各备候选，仅按桌面版登录态 DOM 配置的选择器会在未登录时全链路静默失效
-- lesson: CDP Input.dispatchMouseEvent 合成右键会在 webview 内触发 DOM contextmenu 事件，但不会产生 Electron 主进程 webContents context-menu 事件——端到端验收右键链路时合成输入走不通，需 dev 探针直驱渲染链或真实输入
-- lesson: React 回调 ref 卸载时序：detach 回调(null)先于 effect cleanup 执行且携带旧对象引用；在 effect cleanup 里读 ref.current 做注销必然落空（已 null），注销逻辑必须放进回调 ref 的 null 分支
+- lesson(promoted): ChatGPT 未登录态（2026-11 起）整站服务移动网页版 composer：输入区是原生 textarea #mobile-composer-prompt，发送按钮 aria-label=发送消息/Send message，无 ProseMirror/contenteditable——平台选择器必须为登录/未登录双形态各备候选，仅按桌面版登录态 DOM 配置的选择器会在未登录时全链路静默失效
+- lesson(promoted): CDP Input.dispatchMouseEvent 合成右键会在 webview 内触发 DOM contextmenu 事件，但不会产生 Electron 主进程 webContents context-menu 事件——端到端验收右键链路时合成输入走不通，需 dev 探针直驱渲染链或真实输入
+- lesson(promoted): React 回调 ref 卸载时序：detach 回调(null)先于 effect cleanup 执行且携带旧对象引用；在 effect cleanup 里读 ref.current 做注销必然落空（已 null），注销逻辑必须放进回调 ref 的 null 分支
 
 ### 15:41 | Codex
 
@@ -3144,7 +3152,7 @@
   - `src/main/ipcHandlers.ts`
   - `src/preload/index.ts`
   - `src/renderer/src/pages/SettingsPage.tsx`
-- lesson: PowerShell 5.1 按 ANSI 读无 BOM 的 UTF-8 ps1 会中文乱码致解析错误，ps1 脚本落盘必须带 BOM；Electron 清缓存保登录态的正确姿势是 session API 白名单（clearCache+clearCodeCaches+clearStorageData({storages:['cachestorage']})），手动删运行中的 Chromium 缓存文件有损坏风险，clearStorageData 无参调用会连登录态一起清
+- lesson(promoted): PowerShell 5.1 按 ANSI 读无 BOM 的 UTF-8 ps1 会中文乱码致解析错误，ps1 脚本落盘必须带 BOM；Electron 清缓存保登录态的正确姿势是 session API 白名单（clearCache+clearCodeCaches+clearStorageData({storages:['cachestorage']})），手动删运行中的 Chromium 缓存文件有损坏风险，clearStorageData 无参调用会连登录态一起清
 
 ### 14:51 | Codex
 
@@ -3155,7 +3163,7 @@
   - `package.json`
   - `pnpm-lock.yaml`
   - `AGENTS.md`
-- lesson: javascript-obfuscator 的混淆在 generateBundle 阶段对全部 chunk 生效，大 chunk（renderer 17MB 单文件）会显著拉长构建；开源项目源码公开，混淆无保密收益反而拖慢打包、干扰堆栈定位
+- lesson(promoted): javascript-obfuscator 的混淆在 generateBundle 阶段对全部 chunk 生效，大 chunk（renderer 17MB 单文件）会显著拉长构建；开源项目源码公开，混淆无保密收益反而拖慢打包、干扰堆栈定位
 
 ### 13:59 | Codex
 
@@ -3182,7 +3190,7 @@
 - done: 安装包优化追加：pi-coding-agent/dist/bundle 排除（上游 CLI 预打包产物 9.6MB 死代码，仅 bin.pi/rpc-entry 引用而本项目零使用，模块化 dist 0 文件反向引用实证）；完整 pi 链 bundle 化方案勘探后放弃——SDK 经动态 import(variable) 按供应商懒加载无法 tree-shake，jiti 运行时扩展/quickjs-wasi WASM/87 处 createRequire/89 处 __dirname 使该链为包管理器布局敏感；最终安装包 141MB->134.2MB（NSIS 压缩后）
 - modified:
   - `electron-builder.yml`
-- lesson: 勘探 npm 包死代码的关键证据链：package.json exports/bin 引用面 + 本仓使用点检索 + 模块化入口文件反向引用扫描三者皆空才可判死；pnpm workspace 下根 node_modules 直读会漏尺寸（隔离布局+符号链接），体积勘探必须在解包后的 asar 副本上做
+- lesson(promoted): 勘探 npm 包死代码的关键证据链：package.json exports/bin 引用面 + 本仓使用点检索 + 模块化入口文件反向引用扫描三者皆空才可判死；pnpm workspace 下根 node_modules 直读会漏尺寸（隔离布局+符号链接），体积勘探必须在解包后的 asar 副本上做
 
 ### 13:19 | Codex
 
@@ -3191,7 +3199,7 @@
   - `package.json`
   - `electron-builder.yml`
   - `pnpm-lock.yaml`
-- lesson: electron-vite externalizeDeps 默认只外置 dependencies：渲染层专用依赖放在 dependencies 会让其 node_modules 原件原封进入 asar（渲染层 bundle 里还有一份内联副本=双重打包）；审计依赖分层要用字符串精确匹配 import 语句，子串匹配会被 XML 属性词汇（如 w:lang 的 hyphen 断字属性）骗过
+- lesson(promoted): electron-vite externalizeDeps 默认只外置 dependencies：渲染层专用依赖放在 dependencies 会让其 node_modules 原件原封进入 asar（渲染层 bundle 里还有一份内联副本=双重打包）；审计依赖分层要用字符串精确匹配 import 语句，子串匹配会被 XML 属性词汇（如 w:lang 的 hyphen 断字属性）骗过
 
 ### 13:15 | Codex
 
@@ -3313,7 +3321,7 @@
   - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
   - `src/renderer/src/components/CustomContextMenu.tsx`
   - `scripts/extract-genoffice-docs.py`
-- lesson: React 合成事件 preventDefault 只在处理器实际执行时生效：vendor 菜单处理器的区域守卫(.doc-page)提前 return 会跳过 preventDefault，宿主 document 级 contextmenu 监听因先注册、后于 React 根监听执行时读到的是 defaultPrevented=false——防双菜单必须在守卫之前无条件 preventDefault；另一教训：editor 事件链取证用 CDP Runtime.evaluate 钩子 Event.prototype.preventDefault + 桥函数调用计数(claimContextMenu)可定位处理器是否执行
+- lesson(promoted): React 合成事件 preventDefault 只在处理器实际执行时生效：vendor 菜单处理器的区域守卫(.doc-page)提前 return 会跳过 preventDefault，宿主 document 级 contextmenu 监听因先注册、后于 React 根监听执行时读到的是 defaultPrevented=false——防双菜单必须在守卫之前无条件 preventDefault；另一教训：editor 事件链取证用 CDP Runtime.evaluate 钩子 Event.prototype.preventDefault + 桥函数调用计数(claimContextMenu)可定位处理器是否执行
 
 ### 11:54 | Codex
 
@@ -3370,7 +3378,7 @@
 - modified:
   - `package.json`
   - `pnpm-lock.yaml`
-- lesson: pi-coding-agent 的 pi-ai 依赖是精确版本锁定（peer 上下文后缀完全一致），项目侧也按精确 1.6.0 声明可保证 .pnpm store 单实例；pi-ai 1.6.0 的包根和 /models 子路径均不再导出 MODELS 常量（dist/models.generated.js 存在但未进 exports map），modelCatalogEnricher 的 pi 内置目录补全链路自 1.6.0 起实质失效、只剩 models.dev 兜底
+- lesson(promoted): pi-coding-agent 的 pi-ai 依赖是精确版本锁定（peer 上下文后缀完全一致），项目侧也按精确 1.6.0 声明可保证 .pnpm store 单实例；pi-ai 1.6.0 的包根和 /models 子路径均不再导出 MODELS 常量（dist/models.generated.js 存在但未进 exports map），modelCatalogEnricher 的 pi 内置目录补全链路自 1.6.0 起实质失效、只剩 models.dev 兜底
 - unresolved: MODELS 导出缺失导致 modelCatalogEnricher pi 内置模型目录补全失效（早于本次修复就存在，需单独决策：跟进上游 createModels API 或放弃内置目录）
 
 ### 10:59 | Codex
@@ -3381,7 +3389,7 @@
   - `src/renderer/src/components/workbench/markdown/bnTheme.css`
   - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
   - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
-- lesson: CDP Input.dispatchMouseEvent 模拟的 HTML5 拖拽会话有固有缺陷：dragstart 会发但 dataTransfer 不持跨事件身份（types 恒空），无法端到端验证 drop；验证 React 处理器链路要用 JS 合成 DragEvent（new DragEvent+new DataTransfer）派发。Chromium 对 draggable 元素 mousedown preventDefault 会完全抑制拖拽启动（dragstart 不发）。floating-ui v1 positionReference 是虚拟包装对象，middleware 里 args.elements.reference instanceof HTMLElement 恒 false——块信息须走 floating 侧 data 属性通道。HMR 反复刷新会导致 markdown 编辑器实例真空（store 数据无损，切一次 editorMode 即恢复），验收探针需带自愈逻辑
+- lesson(promoted): CDP Input.dispatchMouseEvent 模拟的 HTML5 拖拽会话有固有缺陷：dragstart 会发但 dataTransfer 不持跨事件身份（types 恒空），无法端到端验证 drop；验证 React 处理器链路要用 JS 合成 DragEvent（new DragEvent+new DataTransfer）派发。Chromium 对 draggable 元素 mousedown preventDefault 会完全抑制拖拽启动（dragstart 不发）。floating-ui v1 positionReference 是虚拟包装对象，middleware 里 args.elements.reference instanceof HTMLElement 恒 false——块信息须走 floating 侧 data 属性通道。HMR 反复刷新会导致 markdown 编辑器实例真空（store 数据无损，切一次 editorMode 即恢复），验收探针需带自愈逻辑
 
 ### 10:43 | Codex
 
@@ -3394,7 +3402,7 @@
 - done: 关闭 markdown 编辑器嵌套列表左侧灰色缩进参考线（BN 默认皮肤装饰线）
 - modified:
   - `src/renderer/src/components/workbench/markdown/bnTheme.css`
-- lesson: BN 0.57 嵌套块缩进参考线由 @blocknote/react 皮肤给 .bn-block-group 内层 .bn-block-outer::before 画 border-left 1px，纯装饰无交互；覆盖需 (0,7,1) 特异性，不能只写简版选择器
+- lesson(promoted): BN 0.57 嵌套块缩进参考线由 @blocknote/react 皮肤给 .bn-block-group 内层 .bn-block-outer::before 画 border-left 1px，纯装饰无交互；覆盖需 (0,7,1) 特异性，不能只写简版选择器
 
 ### 10:18 | Codex
 
@@ -3432,7 +3440,7 @@
   - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
   - `scripts/extract-genoffice-docs.py`
   - `docs/workbench/workbench-word-editing-genoffice-port.md`
-- lesson: genoffice 上游的 readMode 不只是只读开关——它会改变文档渲染形态（隐藏页边距/编辑痕/换 print 布局），统一 UI 场景下与宿主 readOnly 语义不等价，不能互相替代；裁决重叠 UI 时先查清每个候选机制的全部副作用再选保留方。上游 convertItems 同一 React 节点渲染在 ribbon 和文件菜单两处，是上游自己就存在的重复设计
+- lesson(promoted): genoffice 上游的 readMode 不只是只读开关——它会改变文档渲染形态（隐藏页边距/编辑痕/换 print 布局），统一 UI 场景下与宿主 readOnly 语义不等价，不能互相替代；裁决重叠 UI 时先查清每个候选机制的全部副作用再选保留方。上游 convertItems 同一 React 节点渲染在 ribbon 和文件菜单两处，是上游自己就存在的重复设计
 
 ### 09:58 | codex
 
@@ -3507,7 +3515,7 @@
   - `src/renderer/vendor/genoffice-docs/components/MailMergePanel.tsx+RecipientDialogs.tsx+ribbon-mailings-tab.tsx`
   - `src/renderer/vendor/genoffice-docs/editor/merge-preview.ts`
   - `src/main/vendor/genoffice/ipc-support/merge-data-source.ts+merge-output.ts`
-- lesson: 统一 UI 只读态改造中，宿主侧交互通道（页眉页脚区/页边距双击/脚注尾注/右键菜单/浮动图片）不能依赖 TipTap isEditable 兜底——每条通道需显式接入宿主 readOnly；独立 spec 审查对该类缝隙的检出率明显高于自验。execCommand 键入探针的 leak 判定不能靠 includes 正例（存档污染假阳性），必须比较前后长度 delta
+- lesson(promoted): 统一 UI 只读态改造中，宿主侧交互通道（页眉页脚区/页边距双击/脚注尾注/右键菜单/浮动图片）不能依赖 TipTap isEditable 兜底——每条通道需显式接入宿主 readOnly；独立 spec 审查对该类缝隙的检出率明显高于自验。execCommand 键入探针的 leak 判定不能靠 includes 正例（存档污染假阳性），必须比较前后长度 delta
 
 ### 08:25 | Codex
 
@@ -3619,7 +3627,7 @@
 
 - done: 将 codex/tiptap-migration 分支快进合并回 main（17 个提交：Lexical→TipTap/BlockNote 迁移全量+main 增量回合+飞书式侧菜单修复）。主仓验证：vitest 968/968 通过、pnpm run build 通过。node-pty install 重建失败为既有环境问题（缺 Spectre 库），运行时走 prebuilds 无影响
 - context: 迁移开发闭环后用户要求合并回主分支；worktree 与分支仍保留（dev 实例仍在 worktree 运行）
-- lesson: 无冲突快进合并的验证链要在合并目标仓重跑（node_modules 独立），不能只信源分支的验证结果
+- lesson(promoted): 无冲突快进合并的验证链要在合并目标仓重跑（node_modules 独立），不能只信源分支的验证结果
 
 ## 2026-11-29
 
@@ -3641,7 +3649,7 @@
   - `src/main/services/workbenchService.ts`
   - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
   - `src/renderer/src/store/workbenchStore.ts`
-- lesson: 合并 verification：contextCompression引用未声明pi-ai依赖与node-pty缺Spectre库均为分叉点既有问题——判定既有vs合并引入的标准动作是git cat-file/diff回溯分叉点，不就地修复
+- lesson(promoted): 合并 verification：contextCompression引用未声明pi-ai依赖与node-pty缺Spectre库均为分叉点既有问题——判定既有vs合并引入的标准动作是git cat-file/diff回溯分叉点，不就地修复
 
 ### 23:31 | root
 
@@ -3652,8 +3660,8 @@
   - `src/renderer/src/components/workbench/docx-edit/WorkbenchDocxDocument.tsx`
   - `src/main/ipcHandlers.ts`
   - `src/preload/index.ts`
-- lesson: 并行实例 dev 启动必须带 MULTICHAT_INSTANCE 环境变量（单实例锁按 userData 粒度）；Electron 静默退出 exit 0 几乎必然是单实例锁拦截
-- lesson: vendored 上游同名函数可能分散在多文件，导入前先确认真实导出位置（firstListNumId 在 menu-commands 而非 list-styles）
+- lesson(promoted): 并行实例 dev 启动必须带 MULTICHAT_INSTANCE 环境变量（单实例锁按 userData 粒度）；Electron 静默退出 exit 0 几乎必然是单实例锁拦截
+- lesson(promoted): vendored 上游同名函数可能分散在多文件，导入前先确认真实导出位置（firstListNumId 在 menu-commands 而非 list-styles）
 
 ### 23:20 | Codex
 
@@ -3676,8 +3684,8 @@
   - `wc-211-results.json`
   - `wc-215-results.json`
   - `scratch/tiptap-e2e/git-fixture/（git 验收基线仓）`
-- lesson: mn-05 碰撞重叠终判范式：首遍 computeLayout 时卡片未渲染只能用 fallback 高度 64（positions 空→卡片不渲染的鸡生蛋），任何后续事务（含纯 selection）触发真实高度重算即自愈——tiptap 版与原版实现逐字同源，属继承性限制非迁移回归；验收自动化大批量快速创建+零交互才稳定复现，真实用户流几乎不可见
-- lesson: MarginNotes wide/compact 模式由右侧留白宽度（>=196px）自动判定：验收 CDP 实例 1400px 窗口默认 compact，需 closeRightPane+setContentWidth('narrow') 才进入 wide 面板态；compact 下 aria-label 是「打开标注」而非「展开标注」，选择器要兼容两者
+- lesson(promoted): mn-05 碰撞重叠终判范式：首遍 computeLayout 时卡片未渲染只能用 fallback 高度 64（positions 空→卡片不渲染的鸡生蛋），任何后续事务（含纯 selection）触发真实高度重算即自愈——tiptap 版与原版实现逐字同源，属继承性限制非迁移回归；验收自动化大批量快速创建+零交互才稳定复现，真实用户流几乎不可见
+- lesson(promoted): MarginNotes wide/compact 模式由右侧留白宽度（>=196px）自动判定：验收 CDP 实例 1400px 窗口默认 compact，需 closeRightPane+setContentWidth('narrow') 才进入 wide 面板态；compact 下 aria-label 是「打开标注」而非「展开标注」，选择器要兼容两者
 
 ### 23:12 | Codex
 
@@ -3701,7 +3709,7 @@
 - modified:
   - `docs/workbench/markdown-editing-inventory.md`
   - `markdown/plugins/headingFold.tsx`
-- lesson: PM世界DOM非持久：nodeview重绘同帧替换载体，视图态投影必须走decoration通道；restore类状态恢复必须防御占位符文档（useCreateBlockNote初始单空段落会欺骗非空判据）
+- lesson(promoted): PM世界DOM非持久：nodeview重绘同帧替换载体，视图态投影必须走decoration通道；restore类状态恢复必须防御占位符文档（useCreateBlockNote初始单空段落会欺骗非空判据）
 
 ### 22:44 | Codex
 
@@ -3779,7 +3787,7 @@
   - `src/main/officeEdit/workerHost.ts`
   - `src/main/officeEdit/docxEditCore.ts`
   - `src/main/officeEdit/genoffice-engine.d.ts`
-- lesson: pi-ai依赖需手工符号链接tmp/pi-src，worktree复制node_modules时会丢失此链接导致main侧tsc报26个模块解析错误
+- lesson(promoted): pi-ai依赖需手工符号链接tmp/pi-src，worktree复制node_modules时会丢失此链接导致main侧tsc报26个模块解析错误
 
 ### 21:35 | Codex
 
@@ -3792,8 +3800,8 @@
   - `src/renderer/src/components/workbench/markdown/plugins/headingFold.tsx`
   - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
   - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
-- lesson: PM世界DOM载体随重绘更换，setAttribute投影必然全灭：视图态投影必须走decoration通道。blockContainer是自定义NodeView但spec.update返回true后PM走updateInner/updateOuterDeco/patchOuterDeco原地补丁属性，Decoration.node(pos,pos+nodeSize)覆盖容器本体即可让attr落.bn-block-outer且不触发结构重建；pos即容器起点（对照numberedIndexing的pos+1 contentNode）。meta-only事务无step不进undo栈，tiptap update有docChanged门槛不回声，BN transact的isGeneric分支保证meta分发
-- lesson: rAF单轨合帧在窗口失焦/后台时停发形成永久闩锁：凡rAF合帧的异步测量/刷新必须配setTimeout(~500ms)保底双轨，先到先跑+后者去重，cleanup同时清两路
+- lesson(promoted): PM世界DOM载体随重绘更换，setAttribute投影必然全灭：视图态投影必须走decoration通道。blockContainer是自定义NodeView但spec.update返回true后PM走updateInner/updateOuterDeco/patchOuterDeco原地补丁属性，Decoration.node(pos,pos+nodeSize)覆盖容器本体即可让attr落.bn-block-outer且不触发结构重建；pos即容器起点（对照numberedIndexing的pos+1 contentNode）。meta-only事务无step不进undo栈，tiptap update有docChanged门槛不回声，BN transact的isGeneric分支保证meta分发
+- lesson(promoted): rAF单轨合帧在窗口失焦/后台时停发形成永久闩锁：凡rAF合帧的异步测量/刷新必须配setTimeout(~500ms)保底双轨，先到先跑+后者去重，cleanup同时清两路
 - unresolved: CDP活体终验未做（按分工由wc_accept执行）；重复nativeId时扫描式投影作用于全部同id容器（比旧querySelector首命中更保守，spike Q2已知残留）
 
 ### 21:33 | Codex
@@ -3802,9 +3810,9 @@
 - context: filedecoration attr-write/connectedAtWrite=false是假象（writes在live上但MO回调时节点已死），必须看carrier-removed是否hadHiddenAttr判定真实因果
 - added:
   - `scratch/tiptap-e2e/wc/wc-150~169共20个验收探针（foldlive/btnforensics/docchangesub/onchange-count/fiberdig/rafprobe/kbfold/revival/foldattrlife/foldtimeline/f0verify/slashprecise/slashinsert/sidemenu/movearrive/sideprobe/popoverprobe/fiberdfs/dragplus/readonly）`
-- lesson: BN/PM架构视图态投影铁律再实证：标题折叠手工setAttribute投影在fold操作自身事务链（moveCaretOut setSelection）同帧即被React nodeview重绘替换载体抹除——MO时序流 gold standard 判定法：attr-write/connectedAtWrite + carrier-removed(hadHiddenAttr)+carrier-added(hasHiddenAttr=null) 三联签名即竞态实锤；修复方向必须是PM decoration通道（项目既有规约）
-- lesson: rAF唯一通道无timeout兜底是单点故障放大器：窗口失焦/occluded期rAF完全停发，scheduleMeasureButtons的measureRafRef闩锁后measureButtons永不执行，按钮状态冻结在陈旧文件key——验收长链测试期间窗口focus/unfocus交替会随机踩中
-- lesson: HMR对JSX结构变更补丁不可靠：BlockNoteViewRaw新增children挂接点（MarkdownSideMenuController）后HMR热载树里fiber缺席该组件，完整reload后一次通过——验收新增挂接点修复必须reload而非信HMR；fiber DFS挖组件挂载状态注意BN内部组件是压缩名（Gr/Ri/On/Fi）项目组件才是全名
+- lesson(promoted): BN/PM架构视图态投影铁律再实证：标题折叠手工setAttribute投影在fold操作自身事务链（moveCaretOut setSelection）同帧即被React nodeview重绘替换载体抹除——MO时序流 gold standard 判定法：attr-write/connectedAtWrite + carrier-removed(hadHiddenAttr)+carrier-added(hasHiddenAttr=null) 三联签名即竞态实锤；修复方向必须是PM decoration通道（项目既有规约）
+- lesson(promoted): rAF唯一通道无timeout兜底是单点故障放大器：窗口失焦/occluded期rAF完全停发，scheduleMeasureButtons的measureRafRef闩锁后measureButtons永不执行，按钮状态冻结在陈旧文件key——验收长链测试期间窗口focus/unfocus交替会随机踩中
+- lesson(promoted): HMR对JSX结构变更补丁不可靠：BlockNoteViewRaw新增children挂接点（MarkdownSideMenuController）后HMR热载树里fiber缺席该组件，完整reload后一次通过——验收新增挂接点修复必须reload而非信HMR；fiber DFS挖组件挂载状态注意BN内部组件是压缩名（Gr/Ri/On/Fi）项目组件才是全名
 
 ### 21:24 | Codex
 
@@ -3819,7 +3827,7 @@
   - `package.json`
   - `pnpm-lock.yaml`
   - `src/main/vendor/genoffice/pptx-engine/types.ts`
-- lesson: 大规模 vendor 移植的正确顺序：先算 import 闭包定边界，再一次性复制+机械重写，类型错误按类消音（桥声明宽松化）而非逐个改代码；esbuild 打包验证先于 tsc，运行时 API 兼容才是真 spike
+- lesson(promoted): 大规模 vendor 移植的正确顺序：先算 import 闭包定边界，再一次性复制+机械重写，类型错误按类消音（桥声明宽松化）而非逐个改代码；esbuild 打包验证先于 tsc，运行时 API 兼容才是真 spike
 
 ### 21:07 | Codex
 
@@ -3834,9 +3842,9 @@
   - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
   - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
   - `src/renderer/src/components/workbench/markdown/plugins/inputRules.test.ts`
-- lesson: BN 0.57 装配形态实证：无 BlockNoteView 导出（只有 BlockNoteViewRaw/BlockNoteViewEditor/BlockNoteDefaultUI）；ComponentsContext 默认 undefined（createContext(void 0)），默认 UI 组件读其属性即崩且 BlockNoteViewRaw 的 defaultUIProps 在无皮肤时全部强制 false——UI 的正确装配路径是 children 挂 Controller+自定义组件（WikiMenu 模式）；tiptap 原生 mark 输入规则（bold/italic/strike/code）在 BN schema 中实证活跃，handleTextInput 放行未命中字符后与项目规则共存但项目规则永远先评估先消费
-- lesson: PM 插件 handleTextInput 按 priority 短路：priority 1000 的自定义输入规则若全字符 return true，下游 SuggestionMenu 的触发符捕获永远拿不到字符——接管语义必须是命中才 return true
-- lesson: unfreezeMenu 依赖编辑器 DOM 挂载（headless 下抛 editor view is not available）；freezeMenu 不依赖——headless 测试只能覆盖前者存在性不能跑后者
+- lesson(promoted): BN 0.57 装配形态实证：无 BlockNoteView 导出（只有 BlockNoteViewRaw/BlockNoteViewEditor/BlockNoteDefaultUI）；ComponentsContext 默认 undefined（createContext(void 0)），默认 UI 组件读其属性即崩且 BlockNoteViewRaw 的 defaultUIProps 在无皮肤时全部强制 false——UI 的正确装配路径是 children 挂 Controller+自定义组件（WikiMenu 模式）；tiptap 原生 mark 输入规则（bold/italic/strike/code）在 BN schema 中实证活跃，handleTextInput 放行未命中字符后与项目规则共存但项目规则永远先评估先消费
+- lesson(promoted): PM 插件 handleTextInput 按 priority 短路：priority 1000 的自定义输入规则若全字符 return true，下游 SuggestionMenu 的触发符捕获永远拿不到字符——接管语义必须是命中才 return true
+- lesson(promoted): unfreezeMenu 依赖编辑器 DOM 挂载（headless 下抛 editor view is not available）；freezeMenu 不依赖——headless 测试只能覆盖前者存在性不能跑后者
 
 ### 20:58 | Codex
 
@@ -3858,7 +3866,7 @@
   - `markdown/consumers/GitGutter.tsx`
   - `markdown/toolbar/WorkbenchToolbar.tsx`
   - `markdown/bnTheme.css`
-- lesson: BN官方样式不会自动加载：@blocknote/react/style.css必须显式import，否则序号/圆点/checklist划线/flex布局全缺；CSS扫描注意浏览器序列化会给属性选择器加引号
+- lesson(promoted): BN官方样式不会自动加载：@blocknote/react/style.css必须显式import，否则序号/圆点/checklist划线/flex布局全缺；CSS扫描注意浏览器序列化会给属性选择器加引号
 
 ### 20:33 | Codex
 
@@ -3881,7 +3889,7 @@
 - context: 验收期间开发 worker 并行修码，K1/K2 ENTER列表在验收中被修复(复测PASS)，折叠/侧菜单/slash 仍 FAIL；移动靶风险已标注
 - added:
   - `scratch/tiptap-e2e/wc/wc-92~129 系列验收脚本与结果`
-- lesson: CDP Input.insertText 绕过 beforeinput 不进 handleTextInput，测 suggestion 触发必须用 rawKeyDown+char 真实按键链；Electron 窗口失焦时按键/insertText 全失效，测试前必须 SetForegroundWindow；slash 崩溃会卸载整棵 React 树，后续测试前必须先 reload 恢复
+- lesson(promoted): CDP Input.insertText 绕过 beforeinput 不进 handleTextInput，测 suggestion 触发必须用 rawKeyDown+char 真实按键链；Electron 窗口失焦时按键/insertText 全失效，测试前必须 SetForegroundWindow；slash 崩溃会卸载整棵 React 树，后续测试前必须先 reload 恢复
 
 ### 20:23 | Codex
 
@@ -3893,8 +3901,8 @@
 - modified:
   - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
   - `.memory/KNOWLEDGE.md`
-- lesson: BN 0.57 序号渲染唯一真相是 decorations 插件投影 data-index，style.css 的 data-prev-type/data-prev-index 分支是死引用（dist js 无写入点）；createBlockSpec 第三参扩展段 [{key,prosemirrorPlugins}] 可接 PM 插件进 schema 装配
-- lesson: MPL-2.0 移植合规姿势：算法思想可复用（文档扫描+相邻连续计数+start 锚点+装饰投影），代码结构/命名必须独立重写，并借重写机会消除原实现为增量 diff 服务的复杂度（后向回溯链/isFirst 元数据）
+- lesson(promoted): BN 0.57 序号渲染唯一真相是 decorations 插件投影 data-index，style.css 的 data-prev-type/data-prev-index 分支是死引用（dist js 无写入点）；createBlockSpec 第三参扩展段 [{key,prosemirrorPlugins}] 可接 PM 插件进 schema 装配
+- lesson(promoted): MPL-2.0 移植合规姿势：算法思想可复用（文档扫描+相邻连续计数+start 锚点+装饰投影），代码结构/命名必须独立重写，并借重写机会消除原实现为增量 diff 服务的复杂度（后向回溯链/isFirst 元数据）
 
 ### 20:21 | Codex
 
@@ -3912,7 +3920,7 @@
   - `markdown/harness/checklistToggle.test.ts;markdown/harness/listKeyboard.test.ts`
 - modified:
   - `markdown/core/irBlockNote.ts;markdown/bnTheme.css`
-- lesson: BN schema override 丢的不止 render——experimental_keyboard/meta/indexing decorations 扩展段全家桶都会丢；BN 内核包装层自动投影非默认 props 为 data-* attr（data-checked 发射点在统一包装层非块 spec）
+- lesson(promoted): BN schema override 丢的不止 render——experimental_keyboard/meta/indexing decorations 扩展段全家桶都会丢；BN 内核包装层自动投影非默认 props 为 data-* attr（data-checked 发射点在统一包装层非块 spec）
 
 ### 20:13 | Codex
 
@@ -3923,7 +3931,7 @@
 - modified:
   - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
   - `.memory/KNOWLEDGE.md`
-- lesson: BN 键盘语义双层架构：块级 experimental_keyboard 随 spec override 丢失需显式交还，编辑器级 keymap（Tab/Backspace/Mod-z）不受影响；spec 扩展段的 prosemirrorPlugins 是独立丢失面——numberedListItem indexing decorations 插件丢失导致编辑器序号不渲染，已上报主控
+- lesson(promoted): BN 键盘语义双层架构：块级 experimental_keyboard 随 spec override 丢失需显式交还，编辑器级 keymap（Tab/Backspace/Mod-z）不受影响；spec 扩展段的 prosemirrorPlugins 是独立丢失面——numberedListItem indexing decorations 插件丢失导致编辑器序号不渲染，已上报主控
 
 ### 20:05 | Codex
 
@@ -3957,8 +3965,8 @@
 - modified:
   - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
   - `src/renderer/src/components/workbench/markdown/bnTheme.css`
-- lesson: fidelity baseline 语义：块首次变脏时记录编辑前 serializeOne 输出，后续编辑导出回到该 baseline 即判净零编辑恢复字节透传并清 dirty——[X] 大写导入的 checklist 切勾选再切回会恢复原始大写字节而非输出归一 [x]，验收测试须按此语义设计
-- lesson: BN 0.57 checklist 交互机理：块 props 非默认值由内核自动投影 data-* attr（checked=true→data-checked=true），nodeview 无 update() 时 attrs 变化整树重建故闭包 block 常新；css style.css 非 import 而是运行时注入，bnTheme.css 特异性需留类计数余量
+- lesson(promoted): fidelity baseline 语义：块首次变脏时记录编辑前 serializeOne 输出，后续编辑导出回到该 baseline 即判净零编辑恢复字节透传并清 dirty——[X] 大写导入的 checklist 切勾选再切回会恢复原始大写字节而非输出归一 [x]，验收测试须按此语义设计
+- lesson(promoted): BN 0.57 checklist 交互机理：块 props 非默认值由内核自动投影 data-* attr（checked=true→data-checked=true），nodeview 无 update() 时 attrs 变化整树重建故闭包 block 常新；css style.css 非 import 而是运行时注入，bnTheme.css 特异性需留类计数余量
 
 ### 19:41 | Codex
 
@@ -3978,7 +3986,7 @@
 - done: web_fetch 返修完成并通过复核：GBK/gb18030 字符集解码（header+meta 两级提取）；短内容误报改为提取覆盖率判定（克隆基线剥离 script/style），example.com 等合法短页不再误报，SPA 空壳/噪声碎片/付费墙警告精准触发
 - modified:
   - `src/main/services/webFetchTool.ts`
-- lesson: 警告系统不能用固定长度阈值——短页面提取完整是合法的，误报会训练 agent 忽略全部警告；正确信号是提取覆盖率（提取文本/页面可见文本），且基线必须在文档克隆上测量避免被提取引擎就地 mutate 污染
+- lesson(promoted): 警告系统不能用固定长度阈值——短页面提取完整是合法的，误报会训练 agent 忽略全部警告；正确信号是提取覆盖率（提取文本/页面可见文本），且基线必须在文档克隆上测量避免被提取引擎就地 mutate 污染
 
 ### 19:22 | Codex
 
@@ -3987,7 +3995,7 @@
   - `src/main/services/serpFallback.ts`
 - modified:
   - `src/main/services/webSearchTool.ts`
-- lesson: DuckDuckGo html 端点对部分 IP 间歇性反爬返回 202 空页（len 约 15k 无结果），只认 200 实体且需要退避重试 + 第二引擎互备；DDG 结果链接是 uddg 跳转壳必须解码剥出真实地址，否则 Agent 拿到的全是 duckduckgo.com/l/ 中转链接
+- lesson(promoted): DuckDuckGo html 端点对部分 IP 间歇性反爬返回 202 空页（len 约 15k 无结果），只认 200 实体且需要退避重试 + 第二引擎互备；DDG 结果链接是 uddg 跳转壳必须解码剥出真实地址，否则 Agent 拿到的全是 duckduckgo.com/l/ 中转链接
 
 ### 19:19 | Codex
 
@@ -3997,7 +4005,7 @@
   - `workbench/WorkbenchSourceEditor.tsx;WorkbenchSourceToolbar.tsx;WorkbenchFootnotePopover.tsx;WorkbenchTocRail.tsx;WorkbenchUrlInputPopover.tsx;workbenchImageUtils.ts;markdown/api/probe.test.ts;package.json;pnpm-lock.yaml`
 - removed:
   - `38 个 Lexical 死文件（MarkdownSyncPlugin/markdownSourceMap/全部旧插件节点族/workbenchFootnotes/workbenchHeadingFold 等）`
-- lesson: eslint --report-unused-disable-directives 的 unused disable 在 8.x 不随 --fix 自动清除，需手工删除；共享 worktree 多人协作时 wd_deadcode 的 BFS+反向引用闭包盘点法是可信删除依据（删除后 tsc 零错即实证）
+- lesson(promoted): eslint --report-unused-disable-directives 的 unused disable 在 8.x 不随 --fix 自动清除，需手工删除；共享 worktree 多人协作时 wd_deadcode 的 BFS+反向引用闭包盘点法是可信删除依据（删除后 tsc 零错即实证）
 
 ### 19:16 | Codex
 
@@ -4020,7 +4028,7 @@
 - modified:
   - `src/main/services/webSearchTool.ts`
   - `src/main/services/AgentTaskService.ts`
-- lesson: pi-agent-core 能力表 capabilities() 是高频接口不加载页面，localStorage 凭证平台必须配合 useCache 持久化缓存判定，否则 auto 选择器会把已登录用户误判成无平台可用；后台 Agent 会话窗口不经 webviewManager 钩子，登录态被动采集需在任务执行路径里补挂
+- lesson(promoted): pi-agent-core 能力表 capabilities() 是高频接口不加载页面，localStorage 凭证平台必须配合 useCache 持久化缓存判定，否则 auto 选择器会把已登录用户误判成无平台可用；后台 Agent 会话窗口不经 webviewManager 钩子，登录态被动采集需在任务执行路径里补挂
 
 ### 19:07 | Codex
 
@@ -4035,7 +4043,7 @@
 - done: Lexical 死代码盘点（纯调研）：38 个 lexical 候选文件中 34 个完全可删（BFS 从入口不可达+反向引用全部死链），workbenchFootnotes/workbenchImageUtils/workbenchHeadingFold 三个'部分可拆'经核实实为'重定向后可整删'（新内核 footnoteNumbering/headingFoldLogic 已完整重实现，存活引用方仅需改导入路径），WorkbenchUrlInputPopover 保留但建议内联 formatUrl 去掉 @lexical/link。package.json 13 个 lexical 包中 9 个可删（code/code-core/link/list/mark/markdown/selection/table/utils），保留 lexical+react+rich-text+history 供 docx-edit。另发现非 lexical 死文件 annotationFootnoteExport.ts/equationPaste.ts
 - context: TipTap 迁移收尾，markdown/ 新内核已完整接管，WorkbenchEditor 无任何旧插件引用；新旧内核零交叉引用，隔离干净
 - decision: 删除前置条件：三个重定向文件（WorkbenchFootnotePopover/WorkbenchSourceEditor/WorkbenchSourceToolbar→footnoteState，WorkbenchTocRail→headingFoldLogic，WorkbenchSourceToolbar 的 formatUrl）须与死文件删除同批执行
-- lesson: 静态引用扫描的正则必须兼容多行 import 语句（本盘点初版漏抓了跨行 import 导致 PendingInsertNode 引用方少计）；类型级 type-only import 会让 BFS 可达性虚高，判定 UI 组件死活必须区分值引用与类型引用——WorkbenchTocRail 表面'不可达'实则被 markdown/consumers/MinimalToc 以 JSX 值引用渲染，差点误判
+- lesson(promoted): 静态引用扫描的正则必须兼容多行 import 语句（本盘点初版漏抓了跨行 import 导致 PendingInsertNode 引用方少计）；类型级 type-only import 会让 BFS 可达性虚高，判定 UI 组件死活必须区分值引用与类型引用——WorkbenchTocRail 表面'不可达'实则被 markdown/consumers/MinimalToc 以 JSX 值引用渲染，差点误判
 
 ### 19:03 | Codex
 
@@ -4105,7 +4113,7 @@
 - context: TipTap 迁移验收期
 - modified:
   - `docs/workbench/markdown-editing-inventory.md`
-- lesson: CDP 实机验收技法：选区用 PM setTextSelection 落点+Shift+ArrowRight（windowsVirtualKeyCode 39+modifiers 8）键盘扩展；判别 PM 类型必须 instanceof 禁止 constructor.name 比对（tiptap 封装后是 _TextSelection）
+- lesson(promoted): CDP 实机验收技法：选区用 PM setTextSelection 落点+Shift+ArrowRight（windowsVirtualKeyCode 39+modifiers 8）键盘扩展；判别 PM 类型必须 instanceof 禁止 constructor.name 比对（tiptap 封装后是 _TextSelection）
 
 ### 18:10 | Codex
 
@@ -4120,7 +4128,7 @@
 - context: Lexical→TipTap 迁移收尾挂接期
 - modified:
   - `markdown/plugins/index.ts;markdown/plugins/pluginSet.tsx;markdown/plugins/headingFold.tsx;markdown/plugins/headingFoldLogic.ts(renamed);markdown/plugins/headingFold.test.ts;markdown/MarkdownEditor.tsx;markdown/kernelRegistry.ts;markdown/api/editorFacade.ts;markdown/annotations/annotationBridge.ts;workbench/WorkbenchEditor.tsx;markdown/core/irBlockNote.ts`
-- lesson: tiptap 封装链下 TextSelection 构造器名是 _TextSelection——禁止用 constructor.name 比对判别 PM 选区类型，必须 instanceof 且从 @tiptap/pm/state 导入（dev CDP 实证浮出，生产 minify 必炸）；CustomEvent 默认不冒泡，跨层级 DOM 事件监听要么 bubbles:true 要么 capture 监听
+- lesson(promoted): tiptap 封装链下 TextSelection 构造器名是 _TextSelection——禁止用 constructor.name 比对判别 PM 选区类型，必须 instanceof 且从 @tiptap/pm/state 导入（dev CDP 实证浮出，生产 minify 必炸）；CustomEvent 默认不冒泡，跨层级 DOM 事件监听要么 bubbles:true 要么 capture 监听
 
 ### 17:54 | Codex
 
@@ -4139,7 +4147,7 @@
   - `src/renderer/src/components/free/FreePanePool.tsx`
   - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
   - `src/renderer/src/components/free/FreeUnifiedBar.tsx`
-- lesson: FreePanePool 舞台容器设有 overflow-x-auto/overflow-y-hidden（最大化时为 overflow-hidden），若外边距全部放在 FreeWorkbenchPage 而舞台内部零留白，FreePaneHost 的外描边 ring-2 与外投影会被舞台边界硬裁切；应将边缘留白收进舞台内部出血区（STAGE_BLEED_X/TOP/BOTTOM），并在 canvasW 变更时用 useLayoutEffect 同步复测 clientHeight。
+- lesson(promoted): FreePanePool 舞台容器设有 overflow-x-auto/overflow-y-hidden（最大化时为 overflow-hidden），若外边距全部放在 FreeWorkbenchPage 而舞台内部零留白，FreePaneHost 的外描边 ring-2 与外投影会被舞台边界硬裁切；应将边缘留白收进舞台内部出血区（STAGE_BLEED_X/TOP/BOTTOM），并在 canvasW 变更时用 useLayoutEffect 同步复测 clientHeight。
 
 ### 17:38 | Codex
 
@@ -4171,7 +4179,7 @@
 - modified:
   - `src/renderer/src/components/workbench/markdown/plugins/tableLogic.ts（resize 重写为全列写+setTableColumnWidthAt/readColumnWidthsAt）`
   - `src/renderer/src/components/workbench/markdown/plugins/tableLogic.test.ts（+columnWidths BN json 实证测试，共 15）`
-- lesson: prosemirror-tables 的 fixTables appendTransaction 按 TableMap canonical colwidth 归一列宽：单行写 colwidth 必然被回改——列宽操作必须一次事务写整列（跳过 rowspan 延续格）；TableMap.map 的 pos 相对 table 内容起点，文档绝对位置=tablePos+pos+1；CellSelection 的 anchorCell 位置在 cell 节点之前（深度链无 cell 祖先），cellPos 即锚点 pos；BN 0.57 表格自带 columnResizing(cellMinWidth 35)+tableEditing PM 插件，TableView 基类 NodeView 的 update 自动刷 colgroup
+- lesson(promoted): prosemirror-tables 的 fixTables appendTransaction 按 TableMap canonical colwidth 归一列宽：单行写 colwidth 必然被回改——列宽操作必须一次事务写整列（跳过 rowspan 延续格）；TableMap.map 的 pos 相对 table 内容起点，文档绝对位置=tablePos+pos+1；CellSelection 的 anchorCell 位置在 cell 节点之前（深度链无 cell 祖先），cellPos 即锚点 pos；BN 0.57 表格自带 columnResizing(cellMinWidth 35)+tableEditing PM 插件，TableView 基类 NodeView 的 update 自动刷 colgroup
 
 ### 17:00 | Codex
 
@@ -4391,7 +4399,7 @@
 - done: 思维导图解耦：dev 实例实证验收（最终代码全量）。12/16 通过，2 major 失败：BUG-PANE-RELOAD 导图面板载入文件无效（key 恒定+updatedAt 不推进导致同步效应误判）、BUG-FILE-1 mindmapSaveHandler 注册错路由 legacy store（返修遗漏）；1 minor stale UI 不刷新；迁移 A/B/归属规则/懒跟随/选区插入/收养/降级路径全部通过
 - added:
   - `docs/workbench/mindmap-dev-acceptance-report.md;.codex-attachments/mindmap-acceptance/01-12 png+cdp.mjs`
-- lesson: CDP 验收 Electron 多窗口应用必须按 URL 精确选 target（type=page 会混入 webview 与 quick/toolbar 窗口），vite 裸 import() 拿幻影模块副本，必须用 window.__workbenchPaneStores 调试钩子拿真实 store 实例
+- lesson(promoted): CDP 验收 Electron 多窗口应用必须按 URL 精确选 target（type=page 会混入 webview 与 quick/toolbar 窗口），vite 裸 import() 拿幻影模块副本，必须用 window.__workbenchPaneStores 调试钩子拿真实 store 实例
 
 ### 14:04 | Codex
 
@@ -4410,7 +4418,7 @@
   - `src/renderer/src/components/workbench/markdown/annotations/annotationDecorations.test.ts`
   - `src/renderer/src/components/workbench/markdown/annotations/anchorResolution.test.ts`
   - `src/renderer/src/components/workbench/markdown/annotations/annotationBridge.test.ts`
-- lesson: PM inline decoration 空区间会被映射丢弃（InlineType.map from>=to?null），位置跟踪必须独立双轨；更关键的实证：纯端点映射无法复活坍缩区间——全删后 undo 的原位重插入对 bias+1/-1 不对称发散，必须逐 step 检查纯插入（ReplaceStep from===to===坍缩点）做复活扩展。shared 模糊匹配在引文<=24字符且尾部被编辑时种子退化必然失败（既有边界非迁移引入）。apply_patch 长文件空行必须带+前缀否则报 invalid hunk
+- lesson(promoted): PM inline decoration 空区间会被映射丢弃（InlineType.map from>=to?null），位置跟踪必须独立双轨；更关键的实证：纯端点映射无法复活坍缩区间——全删后 undo 的原位重插入对 bias+1/-1 不对称发散，必须逐 step 检查纯插入（ReplaceStep from===to===坍缩点）做复活扩展。shared 模糊匹配在引文<=24字符且尾部被编辑时种子退化必然失败（既有边界非迁移引入）。apply_patch 长文件空行必须带+前缀否则报 invalid hunk
 
 ### 13:54 | w7_ux
 
@@ -4490,7 +4498,7 @@
   - `src/renderer/src/components/workbench/markdown/core/pasteLogic.ts;pasteLogic.test.ts;inputRuleLogic.ts;inputRuleLogic.test.ts`
 - modified:
   - `src/renderer/src/components/workbench/markdown/core/irParse.ts（isEscaped/scanCodeSpans/CodeSpan/getLinkLabelOpener 导出）;docs/workbench/markdown-editing-inventory.md（§2.5 勘误）`
-- lesson: apply_patch 相对路径按对话 cwd（主仓）解析而非 exec workdir：跨 worktree 作业必须始终用绝对路径，误落主仓文件用 .NET File.Delete 清理（Remove-Item 被策略拒）。Lexical 输入规则实证意外行为：块公式/裸链键入惰性不可达；脚注定义被引用抢先不可达；图片被链接 ) 键抢先不可达；- [ ] 交互为普通 bullet；行内公式 ^ 双重锚定整行才转换且 $ x$ 非对称可转。
+- lesson(promoted): apply_patch 相对路径按对话 cwd（主仓）解析而非 exec workdir：跨 worktree 作业必须始终用绝对路径，误落主仓文件用 .NET File.Delete 清理（Remove-Item 被策略拒）。Lexical 输入规则实证意外行为：块公式/裸链键入惰性不可达；脚注定义被引用抢先不可达；图片被链接 ) 键抢先不可达；- [ ] 交互为普通 bullet；行内公式 ^ 双重锚定整行才转换且 $ x$ 非对称可转。
 - unresolved: api/probe.test.ts textBetween lineBreak 失败属 w4/w6 在制品；输入规则 ENTER 的 triggerOnEnter 对 heading/quote/list 因正则要求尾随空白近乎死路径（需主控知悉是否要在 TipTap 侧保留此语义）
 
 ### 13:12 | Codex
@@ -4530,7 +4538,7 @@
 ### 12:50 | Codex
 
 - done: 思维导图解耦与独立面板实现完成：lint 0 error（14 存量 warning）、tsc node/web 双端通过、build 通过；对照设计文档第 9 节验收标准全量核对，legacy 迁移服务落盘目录随 MINDMAPS_DIR 常量自动切到 mindmaps/
-- lesson: 「迁移落盘目录」类需求改共享常量即可收敛多处写入点（legacyMigrationService/allocateMindmapFileName 共用 MINDMAPS_DIR），但要逐个 grep 确认没有硬编码第二处字面量路径
+- lesson(promoted): 「迁移落盘目录」类需求改共享常量即可收敛多处写入点（legacyMigrationService/allocateMindmapFileName 共用 MINDMAPS_DIR），但要逐个 grep 确认没有硬编码第二处字面量路径
 
 ### 12:48 | Codex
 
@@ -4583,7 +4591,7 @@
   - `src/renderer/src/components/workbench/markdown/core/irRoundtrip.test.ts`
   - `src/renderer/src/components/workbench/markdown/core/irLossy.test.ts`
   - `src/renderer/src/components/workbench/markdown/core/irSyntax.test.ts`
-- lesson: Lexical 行为实证三处推翻清单文字：单行 \$\\$\$ 不识别为公式块、>x 无空格不识别为引用、缩进代码块不识别（均靠透传无损而非识别）；混合列表标记归一/有序重编号属跨项语义，IR 必须在解析期归一化进单块负载，否则按块序列化无法对齐有损形态；本地文件链接导入即归一 ./ 前缀是清单未记载的第五种有损形态
+- lesson(promoted): Lexical 行为实证三处推翻清单文字：单行 \$\\$\$ 不识别为公式块、>x 无空格不识别为引用、缩进代码块不识别（均靠透传无损而非识别）；混合列表标记归一/有序重编号属跨项语义，IR 必须在解析期归一化进单块负载，否则按块序列化无法对齐有损形态；本地文件链接导入即归一 ./ 前缀是清单未记载的第五种有损形态
 
 ### 12:01 | Codex
 
@@ -4591,7 +4599,7 @@
 - context: Lexical→TipTap 迁移 w1_spike，worktree MultiChat-desk-tiptap
 - added:
   - `scratch/spike-blocknote/（18 个测试与探针文件+helpers+vitest 配置），docs/workbench/blocknote-spike-report.md`
-- lesson: tiptap v3 无头模式陷阱：EditorState 初始不含 PM 插件（mount 时才 reconfigure），裸 headless 下 undo/inputRules 全部失效——harness 必须手动 state.reconfigure(extensionManager.plugins)；BlockNote 0.57 无 ServerBlockNoteEditor/BlockNoteView，element:null 硬编码天然 headless，BlockNoteViewRaw 是新主组件
+- lesson(promoted): tiptap v3 无头模式陷阱：EditorState 初始不含 PM 插件（mount 时才 reconfigure），裸 headless 下 undo/inputRules 全部失效——harness 必须手动 state.reconfigure(extensionManager.plugins)；BlockNote 0.57 无 ServerBlockNoteEditor/BlockNoteView，element:null 硬编码天然 headless，BlockNoteViewRaw 是新主组件
 
 ### 11:57 | Codex
 
@@ -4646,7 +4654,7 @@
   - `src/main/services/MindmapService.ts`
   - `src/main/ipcHandlers.ts`
   - `src/preload/index.ts`
-- lesson: apply_patch 的 Update File 若上下文匹配异常可能截断文件造成不可恢复损坏：notes.ts 被截到 218 行丢失一半类型。教训：patch 后立即 tsc 验证，损坏时用 git checkout 恢复再分批重打
+- lesson(promoted): apply_patch 的 Update File 若上下文匹配异常可能截断文件造成不可恢复损坏：notes.ts 被截到 218 行丢失一半类型。教训：patch 后立即 tsc 验证，损坏时用 git checkout 恢复再分批重打
 
 ### 11:33 | Codex
 
@@ -4836,7 +4844,7 @@
   - `src/renderer/src/store/appStore.ts`
   - `src/renderer/src/hooks/useWebviewActions.ts`
   - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
-- lesson: 豆包 tiptap 编辑器注入后高频重渲染使快照节点 detached 是'文本进框但未发送'的根因，发送脚本必须动作前重查新鲜节点+动作后确认提交生效；多 worker 并行验收共享 dev 实例时 productMode/预设属于互斥资源，切换前必须备份还原
+- lesson(promoted): 豆包 tiptap 编辑器注入后高频重渲染使快照节点 detached 是'文本进框但未发送'的根因，发送脚本必须动作前重查新鲜节点+动作后确认提交生效；多 worker 并行验收共享 dev 实例时 productMode/预设属于互斥资源，切换前必须备份还原
 
 ### 03:07 | p4_unified_send
 
@@ -4855,12 +4863,12 @@
   - `src/renderer/src/store/appStore.ts`
   - `src/renderer/src/store/freeWorkbenchStore.ts`
   - `src/renderer/src/hooks/useWebviewActions.ts`
-- lesson: tiptap/ProseMirror编辑器（豆包）注入后React/PM高频重渲染会替换DOM节点，快照式注入脚本（开头抓一次button/editor引用）在350+500ms延迟窗口内节点detached导致点击无效——必须动作前重新查询新鲜节点+isConnected校验，发送后轮询确认（输入框清空或URL跳转）并用新鲜节点重试一次（不重注文本防双发）
-- lesson: webview内Angular受控组件收敛存在秒级环境延迟：free面板gemini清空输入耗时~2.5s而quick窗口同页面仅0.4s，发送确认窗口必须≥4s否则超时误报失败；诊断web视图行为差异时注意同实例多target（quick/主面板）顺序不稳定，须用paneId→wcId→DOM marker三步定位正确target
-- lesson: 豆包消息DOM实测事实：用户与AI回复共用message_text_content/md-box-root/message_content类名（用户链depth8也有message_content），唯AI侧有data-testid=receive_message祖先、用户侧有send_message祖先；回复提取union语义无候选顺序兜底，凡双侧命中的选择器（含泛化.markdown-body）都会污染最末优先的选取；findDoubaoMultiBlockRoot块计数必须排除send_message子树否则首轮用户+AI=2块吞并提问；长度<20字符回退循环会跨越assistantOnly过滤重新选中用户节点
-- lesson: freeWorkbenchStore已import useAppStore时，appStore反向读freeWorkbenchStore状态的循环依赖解法：零依赖桥接模块freeStoreBridge持有读接口引用，由freeWorkbenchStore模块加载后注册——不要用dev-only的window.__freeWorkbenchStore钩子做生产逻辑（getAllResponses曾因此生产失效）
-- lesson: store级热区变更（setAiModel/closePane）会绕过UI守卫guardMutation，数据层必须自救：改为async、变更前isFreePaneHot检查+await detachFreePane抢救落盘+变更后重读状态校验；loadURL切模型不换webContentsId，轮询detach检测必须补活面板modelId与快照一致性判定（经桥读取），否则!isSavableSessionUrl平台永久卡pending
-- lesson: 编辑src/shared或renderer文件会触发vite HMR整页重载，free工作台的AI面板webview全部卸载重建（wcId变化），基于live实例的CDP验证被打断后需重新ensure环境（p4-ensure-env.mjs幂等恢复）再验证；验证脚本会话锚点conversationId要在监控停止前提前捕获（stopFreeMonitoring会清空）
+- lesson(promoted): tiptap/ProseMirror编辑器（豆包）注入后React/PM高频重渲染会替换DOM节点，快照式注入脚本（开头抓一次button/editor引用）在350+500ms延迟窗口内节点detached导致点击无效——必须动作前重新查询新鲜节点+isConnected校验，发送后轮询确认（输入框清空或URL跳转）并用新鲜节点重试一次（不重注文本防双发）
+- lesson(promoted): webview内Angular受控组件收敛存在秒级环境延迟：free面板gemini清空输入耗时~2.5s而quick窗口同页面仅0.4s，发送确认窗口必须≥4s否则超时误报失败；诊断web视图行为差异时注意同实例多target（quick/主面板）顺序不稳定，须用paneId→wcId→DOM marker三步定位正确target
+- lesson(promoted): 豆包消息DOM实测事实：用户与AI回复共用message_text_content/md-box-root/message_content类名（用户链depth8也有message_content），唯AI侧有data-testid=receive_message祖先、用户侧有send_message祖先；回复提取union语义无候选顺序兜底，凡双侧命中的选择器（含泛化.markdown-body）都会污染最末优先的选取；findDoubaoMultiBlockRoot块计数必须排除send_message子树否则首轮用户+AI=2块吞并提问；长度<20字符回退循环会跨越assistantOnly过滤重新选中用户节点
+- lesson(promoted): freeWorkbenchStore已import useAppStore时，appStore反向读freeWorkbenchStore状态的循环依赖解法：零依赖桥接模块freeStoreBridge持有读接口引用，由freeWorkbenchStore模块加载后注册——不要用dev-only的window.__freeWorkbenchStore钩子做生产逻辑（getAllResponses曾因此生产失效）
+- lesson(promoted): store级热区变更（setAiModel/closePane）会绕过UI守卫guardMutation，数据层必须自救：改为async、变更前isFreePaneHot检查+await detachFreePane抢救落盘+变更后重读状态校验；loadURL切模型不换webContentsId，轮询detach检测必须补活面板modelId与快照一致性判定（经桥读取），否则!isSavableSessionUrl平台永久卡pending
+- lesson(promoted): 编辑src/shared或renderer文件会触发vite HMR整页重载，free工作台的AI面板webview全部卸载重建（wcId变化），基于live实例的CDP验证被打断后需重新ensure环境（p4-ensure-env.mjs幂等恢复）再验证；验证脚本会话锚点conversationId要在监控停止前提前捕获（stopFreeMonitoring会清空）
 - unresolved: gemini会话锚点canonicalUrl提取的url为/app/xxx而地址栏/u/1/app/xxx（u1多账号路径），canonicalConversationUrl已归一化但跨账号复用会话时追加判定可能误判fork；真实用户多账号场景待观察
 - unresolved: 豆包回复提取对1字符超短回复（如只回答数字的'8'）仍受length<2过滤影响采不到——属提取循环共享逻辑，影响面超出free范围未改；测试提示词应避免诱导超短回复
 
@@ -4892,7 +4900,7 @@
   - `src/renderer/src/components/Layout.tsx`
   - `src/renderer/src/components/HistoryDrawer.tsx`
   - `src/shared/types/history.ts`
-- lesson: 重构类跨文件并行 worker 按文件所有权切分（状态层/壳层）零冲突可行；验收合成历史数据走 historyCreate IPC + UI 点击链路最接近真实用户行为；zustand store hook（__appStore/__freeWorkbenchStore）多轮 HMR 后可能过期，状态数据必须与 DOM 交叉验证
+- lesson(promoted): 重构类跨文件并行 worker 按文件所有权切分（状态层/壳层）零冲突可行；验收合成历史数据走 historyCreate IPC + UI 点击链路最接近真实用户行为；zustand store hook（__appStore/__freeWorkbenchStore）多轮 HMR 后可能过期，状态数据必须与 DOM 交叉验证
 
 ### 02:13 | Codex
 
@@ -4937,7 +4945,7 @@
   - `src/renderer/src/pages/SettingsPage.tsx`
   - `src/shared/types/history.ts`
   - `src/renderer/src/hooks/useWebviewActions.ts`
-- lesson: apply_patch 对完全相同的重复文本每次只命中第一处，批量同构替换用 node split/join 更可靠（且能保 CRLF/UTF-8 无损）；store 键删除后 freeWorkbenchStore 仍经 storeGet('multiAiSlots') 读旧数据做一次性迁移，属于历史兼容路径不能删
+- lesson(promoted): apply_patch 对完全相同的重复文本每次只命中第一处，批量同构替换用 node split/join 更可靠（且能保 CRLF/UTF-8 无损）；store 键删除后 freeWorkbenchStore 仍经 storeGet('multiAiSlots') 读旧数据做一次性迁移，属于历史兼容路径不能删
 
 ### 01:50 | Codex
 
@@ -4992,7 +5000,7 @@
   - `src/renderer/src/components/workbench/AgentCard.tsx`
   - `src/renderer/src/components/free/FreePaneHost.tsx`
   - `src/renderer/src/components/free/agent/FreeAgentPaneContent.tsx`
-- lesson: CustomDropdown 触发器是 button 元素，useFreePaneDrag 的 closest('button') 排除天然覆盖模型切换下拉；AgentCard/WebviewCard 头部热区用 onHeaderPointerDown/onHeaderDoubleClick props 注入，与 draggableHeader 窗口拖拽语义隔离
+- lesson(promoted): CustomDropdown 触发器是 button 元素，useFreePaneDrag 的 closest('button') 排除天然覆盖模型切换下拉；AgentCard/WebviewCard 头部热区用 onHeaderPointerDown/onHeaderDoubleClick props 注入，与 draggableHeader 窗口拖拽语义隔离
 
 ### 01:13 | Codex
 
@@ -5119,7 +5127,7 @@
   - `src/renderer/src/store/freeWorkbenchStore.ts`
   - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
   - `src/renderer/src/components/workbench/agent/ApprovalCard.tsx`
-- lesson: 绝对禁止用 PowerShell 的 Get-Content|Set-Content 管道重写源文件：会吞掉全部换行把文件压成一行。本次中招后靠 git 对象库的 unreachable blob + 剥离空白逐字比对验证恢复。编辑文件只用 apply_patch 或 python 精确替换（open/newline='' 保换行）
+- lesson(promoted): 绝对禁止用 PowerShell 的 Get-Content|Set-Content 管道重写源文件：会吞掉全部换行把文件压成一行。本次中招后靠 git 对象库的 unreachable blob + 剥离空白逐字比对验证恢复。编辑文件只用 apply_patch 或 python 精确替换（open/newline='' 保换行）
 
 ### 20:43 | Codex
 
@@ -5140,15 +5148,15 @@
 - done: 统一实施文档第三轮终审通过（独立worker放行结论：可按阶段开工，七大契约闭环且经源码级核验，阻断级问题清零），并顺手修掉终审遗留的五项一行级问题：2.8符号名勘误（restoreEditorModeForTab不存在，实际为sanitizePersistedTabs/syncOpenTabs/restoredEditorMode三处）、COPY_COMMAND处理器同挂CUT_COMMAND、归一化变换细节（块级幽灵须paragraph包裹TextNode）、大文档批量手术写盘通道点破（直写盘+watcher重载，per-turn undo同构先例）、flush入口跨功能标注。文档定稿于docs/workbench/workbench-diff-unified-impl-plan.md
 - modified:
   - `docs/workbench/workbench-diff-unified-impl-plan.md`
-- lesson: apply_patch对含特殊字符的长行偶发匹配失败时，先用python读原始字节验证文件编码是否完好（Windows控制台GBK/UTF-8混杂会造成文件损坏的假象），再用ASCII锚点定位、python脚本精确替换；不要凭rg显示的内容直接断定文件状态
+- lesson(promoted): apply_patch对含特殊字符的长行偶发匹配失败时，先用python读原始字节验证文件编码是否完好（Windows控制台GBK/UTF-8混杂会造成文件损坏的假象），再用ASCII锚点定位、python脚本精确替换；不要凭rg显示的内容直接断定文件状态
 
 ### 20:28 | Codex
 
 - done: 统一实施文档两轮审查返修完成：第一轮修复4阻断级（复制语义裁决/fm-body分离坐标系/D侧数据源/排除面补全六点位）+8重要项；第二轮修复B1'复制机制终裁——HTML flavor复活路径经Lexical源码证实不成立（同编辑器粘贴优先消费JSON flavor原样重建幽灵节点），改为定制COPY_COMMAND归一化序列化三flavor一致；新增信封保真契约（joinMarkdownEnvelope，消亡判定成败关键）、大文档审阅pill源码分支降级通道消灭死端、原文档模块映射表、footnotes交集核实结案
 - modified:
   - `docs/workbench/workbench-diff-unified-impl-plan.md`
-- lesson: Lexical粘贴管道优先级：application/x-lexical-editor JSON flavor先于text/html——同编辑器复制粘贴namespace必匹配，任何依赖HTML flavor承载特殊节点语义的方案在主场景都断裂；decorator节点的<s>/<del>/line-through HTML会被导入映射为strikethrough format，markdown序列化为~~落盘
-- lesson: 文档类返修必须终读校对：在专门删除重复段落的返修中产生了新的重复段落（讽刺性回归），且Patch链式修改容易在前后文留下语义不一致（如阶段二步骤2引用了已被2.4回退推翻的切换规则）
+- lesson(promoted): Lexical粘贴管道优先级：application/x-lexical-editor JSON flavor先于text/html——同编辑器复制粘贴namespace必匹配，任何依赖HTML flavor承载特殊节点语义的方案在主场景都断裂；decorator节点的<s>/<del>/line-through HTML会被导入映射为strikethrough format，markdown序列化为~~落盘
+- lesson(promoted): 文档类返修必须终读校对：在专门删除重复段落的返修中产生了新的重复段落（讽刺性回归），且Patch链式修改容易在前后文留下语义不一致（如阶段二步骤2引用了已被2.4回退推翻的切换规则）
 
 ### 20:27 | Codex
 
@@ -5179,7 +5187,7 @@
   - `src/renderer/src/store/workbenchStore.ts`
   - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
   - `src/renderer/src/components/workbench/WorkbenchDocxPreview.tsx`
-- lesson: CDP 验收 Electron 键盘链路时 Input.dispatchKeyEvent 不可达 webContents（insertText 可达），键盘契约验证需经 dev-only Lexical 命令钩子兜底；工具栏按钮必须 mousedown preventDefault 否则焦点窃取使选区格式命令全落空；Lexical 0.53 NodeState 随 splitText 自动克隆，是 run 级 verbatim 载荷的正确载体（TextNode 子类字段会丢）
+- lesson(promoted): CDP 验收 Electron 键盘链路时 Input.dispatchKeyEvent 不可达 webContents（insertText 可达），键盘契约验证需经 dev-only Lexical 命令钩子兜底；工具栏按钮必须 mousedown preventDefault 否则焦点窃取使选区格式命令全落空；Lexical 0.53 NodeState 随 splitText 自动克隆，是 run 级 verbatim 载荷的正确载体（TextNode 子类字段会丢）
 
 ### 20:24 | Codex
 
@@ -5234,7 +5242,7 @@
   - `src/renderer/src/types/agent.ts`
   - `src/renderer/src/components/workbench/AgentCard.tsx`
   - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
-- lesson: 多实例 store 事件分发：路由键用显式 sessionId→实例归属簿记（create/resume/setSessionId 登记），优于扫描实例状态推导；无归属时广播兜底保证审批绝不丢失。跨实例审批清理必须给 mutation 事件带 sessionId 作用域，否则一个实例的 abort 会清空全部实例审批卡。实例工作区解耦用三态 workspaceSnapshot（undefined=legacy 回退/null=无文档/对象=注入快照），显式绑定后绝不回读全局单例是跨区隔离的关键。弹层锚点复用 AgentPopover 内部锚点 span，外层只需 relative 定位祖先，不要另加锚 ref。eslint 未装 react-hooks 插件，eslint-disable react-hooks/* 注释本身会报 Definition for rule not found 错误。
+- lesson(promoted): 多实例 store 事件分发：路由键用显式 sessionId→实例归属簿记（create/resume/setSessionId 登记），优于扫描实例状态推导；无归属时广播兜底保证审批绝不丢失。跨实例审批清理必须给 mutation 事件带 sessionId 作用域，否则一个实例的 abort 会清空全部实例审批卡。实例工作区解耦用三态 workspaceSnapshot（undefined=legacy 回退/null=无文档/对象=注入快照），显式绑定后绝不回读全局单例是跨区隔离的关键。弹层锚点复用 AgentPopover 内部锚点 span，外层只需 relative 定位祖先，不要另加锚 ref。eslint 未装 react-hooks 插件，eslint-disable react-hooks/* 注释本身会报 Definition for rule not found 错误。
 - unresolved: FreeAgentPaneContent 未接入 PaneHost（主控接线）；closeAgentPaneStore 需挂到关面板确认流；onPaneStatePatch 需接到 freeWorkbenchStore 持久化；pane 内 fileTree 依赖文件面板 store 挂载，独立 Agent 面板 @ 候选为空是已知降级；全仓 lint 剩 4 个 error 在 officeEdit/docx-edit（其他 worker 在制品）
 
 ### 20:03 | Codex
@@ -5256,7 +5264,7 @@
   - `src/preload/index.ts`
   - `src/shared/types/agentRuntime.ts`
   - `src/shared/types/annotations.ts`
-- lesson: electron-store 点路径嵌套键可实现 owner 作用域持久化（agent_session_prefs.<id>.<key>）；pi-agent 的 beforeToolCall hook 支持 await，可用于写锁排队而不阻塞事件循环；跨会话并发文件保护用内存级时间线+sha对比即可，无需全局文件锁；同一 Map 键控的 holders+FIFO queue 结构能同时满足互斥、同会话重入与公平授权
+- lesson(promoted): electron-store 点路径嵌套键可实现 owner 作用域持久化（agent_session_prefs.<id>.<key>）；pi-agent 的 beforeToolCall hook 支持 await，可用于写锁排队而不阻塞事件循环；跨会话并发文件保护用内存级时间线+sha对比即可，无需全局文件锁；同一 Map 键控的 holders+FIFO queue 结构能同时满足互斥、同会话重入与公平授权
 
 ### 19:48 | Codex
 
@@ -5351,7 +5359,7 @@
   - `docs/workbench/free-workbench-design-review.md`
 - modified:
   - `docs/DOCS_INDEX.md`
-- lesson: Multi-workspace design requires removing activeWorkspaceRoot singleton and assertActiveWorkspace across 30+ IPCs, deep-merging responsesByPane in HistoryManager, isolating Agent concurrent directory writes/rewinds, and fixing useWebviewLifecycle F3/resume hibernation races
+- lesson(promoted): Multi-workspace design requires removing activeWorkspaceRoot singleton and assertActiveWorkspace across 30+ IPCs, deep-merging responsesByPane in HistoryManager, isolating Agent concurrent directory writes/rewinds, and fixing useWebviewLifecycle F3/resume hibernation races
 
 ### 17:19 | Codex
 
@@ -5382,14 +5390,14 @@
 - context: 用户已拍板：修改行不加旧/新徽标、文字颜色统一正文色、删除仅靠背景+删除线区分；待交付编辑稳健性与多版本对比书面评估
 - added:
   - `docs/prototypes/markdown-diff-review.html`
-- lesson: 无头 Edge 截图必须指定独立 user-data-dir 否则静默失败；页面内联 window error 红色浮层可在截图验收中直接暴露 JS 异常
+- lesson(promoted): 无头 Edge 截图必须指定独立 user-data-dir 否则静默失败；页面内联 window error 红色浮层可在截图验收中直接暴露 JS 异常
 
 ### 16:28 | Codex
 
 - done: Diff Review 高保真原型完成：覆盖行内/幽灵块/块级新增/格式块/exotic/frontmatter/新建文件/多文件/撤回/staleness 拒撤/消亡/badge/暗色全场景，CDP 行为验收 20/20 通过 + 窄屏 clamp 验证
 - added:
   - `docs/prototypes/agent-diff-review-prototype.html;scripts/verify-diff-proto.mjs;scripts/verify-diff-proto-narrow.mjs`
-- lesson: CDP 验收脚本模拟用户编辑需手动 dispatch InputEvent；原型 undo 快照用 innerHTML 字符串对即可覆盖 DOM 态恢复
+- lesson(promoted): CDP 验收脚本模拟用户编辑需手动 dispatch InputEvent；原型 undo 快照用 innerHTML 字符串对即可覆盖 DOM 态恢复
 
 ### 16:12 | Codex
 
@@ -5437,7 +5445,7 @@
 - modified:
   - `docs/workbench/workbench-office-editing-plan.md`
   - `docs/DOCS_INDEX.md`
-- lesson: GenOffice saveDocx 关键事实：无修改时短路返回原始字节（字节一致断言无效，须重解析结构对比）；每次保存全量 re-deflate（zip diff 必须按解压内容比对）+ 无条件更新 core.xml 的 modified/revision；gateway 读取链丢公式缓存值不能用于显示
+- lesson(promoted): GenOffice saveDocx 关键事实：无修改时短路返回原始字节（字节一致断言无效，须重解析结构对比）；每次保存全量 re-deflate（zip diff 必须按解压内容比对）+ 无条件更新 core.xml 的 modified/revision；gateway 读取链丢公式缓存值不能用于显示
 
 ### 15:29 | Codex
 
@@ -5555,7 +5563,7 @@
 - done: HTML预览卡顿排查与修复：注入标注运行时的常驻 non-passive wheel 监听改为 passive 常驻探测 + Ctrl 按下期间按需挂载 non-passive；端到端验收确认缩放功能正常、滚动 60fps 无丢帧
 - modified:
   - `src/shared/utils/workbenchHtmlAnnotations.ts`
-- lesson: Electron OOPIF 输入测量：CDP Input.dispatchMouseEvent 派发到主 frame 会因 webviewTag 应用挂起无回执，但直接派发到 iframe target session 可用； harness 中 host 级输入的滚动吞吐差异（28 vs 20/s）不能直接外推为真实卡顿——真实 OS 输入与 iframe 直发输入下 A/B 无差异，说明差异是合成输入经 OOPIF 转发链路的伪影；验收性能问题必须用真实输入路径复核
+- lesson(promoted): Electron OOPIF 输入测量：CDP Input.dispatchMouseEvent 派发到主 frame 会因 webviewTag 应用挂起无回执，但直接派发到 iframe target session 可用； harness 中 host 级输入的滚动吞吐差异（28 vs 20/s）不能直接外推为真实卡顿——真实 OS 输入与 iframe 直发输入下 A/B 无差异，说明差异是合成输入经 OOPIF 转发链路的伪影；验收性能问题必须用真实输入路径复核
 
 ### 10:10 | Codex
 
@@ -5625,7 +5633,7 @@
 - added:
   - `D:\Project\multichat-readtest\drive.mjs`
   - `D:\Project\multichat-readtest\cdp.mjs`
-- lesson: pi 的 shell 工具自带 50KB 字节截断且保尾：CJK 内容下（3字节/字）总在 30K 字符 cap 之前触发，验证自家压缩层 L1 必须用 ASCII 为主内容构造 30K-50K chars 区间；CDP 驱动 window.api.agentNewSession/agentPrompt 可在无 UI 操作下做真实端到端 Agent 验收，kill node 进程会连累 pnpm dev 树需用 Start-Process 分离启动
+- lesson(promoted): pi 的 shell 工具自带 50KB 字节截断且保尾：CJK 内容下（3字节/字）总在 30K 字符 cap 之前触发，验证自家压缩层 L1 必须用 ASCII 为主内容构造 30K-50K chars 区间；CDP 驱动 window.api.agentNewSession/agentPrompt 可在无 UI 操作下做真实端到端 Agent 验收，kill node 进程会连累 pnpm dev 树需用 Start-Process 分离启动
 
 ### 02:25 | Codex
 
@@ -5744,7 +5752,7 @@
 - done: Fixed inline code/highlight selection gaps by replacing horizontal inline padding with CSS var translucent box-shadow across reader themes
 - modified:
   - `src/renderer/src/assets/index.css`
-- lesson: Chromium ::selection does not paint horizontal padding of inline elements like <code>; using padding-inline: 0 with translucent box-shadow keeps pill visuals without breaking text selection
+- lesson(promoted): Chromium ::selection does not paint horizontal padding of inline elements like <code>; using padding-inline: 0 with translucent box-shadow keeps pill visuals without breaking text selection
 
 ### 01:20 | Antigravity
 
@@ -5839,7 +5847,7 @@
 - done: 提交并推送全部改动：按模块分 8 笔（skill 迁移 build/skills 分层+multichat CLI 注入、搜索文件名匹配+侧栏搜索框统一、全部标注面板+采集跳转+弹窗钳位、图片复制/发送/另存修复、PPTX 高保真预览+表格选区修复、Agent 图片 lightbox+chip 蓝底、portal 浮层拖动修复、文档/记忆），共享文件 ipcHandlers/preload 按 hunk 拆分，推送 origin/main 至 fb007f8
 - modified:
   - `全部已提交文件`
-- lesson: 超大混合工作树提交要点：PowerShell 脚本参数名 -File 与用户变量  冲突报错，hunk 提取脚本用 Node 编写（git diff 按 @@ 序号切分 + git apply --cached）可靠避免 PS 文本塌缩；先按 @@ 行枚举共享文件 hunk 列表再决定归属
+- lesson(promoted): 超大混合工作树提交要点：PowerShell 脚本参数名 -File 与用户变量  冲突报错，hunk 提取脚本用 Node 编写（git diff 按 @@ 序号切分 + git apply --cached）可靠避免 PS 文本塌缩；先按 @@ 行枚举共享文件 hunk 列表再决定归属
 
 ### 23:14 | Antigravity
 
@@ -5987,7 +5995,7 @@
   - `scripts/shared/ensure-python.mjs`
   - `docs/agent/agent-skills-distribution-impl-plan.md`
   - `docs/agent/skill-trigger-regression-set.md`
-- lesson: 验收 worker 报告中的构建产物过期陷阱：dist/win-unpacked 是时间快照，修复源码后不重打包就用它验收会得出失真结论——凡涉及打包产物验证必须确认产物构建时间晚于最后源码改动
+- lesson(promoted): 验收 worker 报告中的构建产物过期陷阱：dist/win-unpacked 是时间快照，修复源码后不重打包就用它验收会得出失真结论——凡涉及打包产物验证必须确认产物构建时间晚于最后源码改动
 
 ### 19:13 | Codex
 
@@ -6168,7 +6176,7 @@
   - `src/renderer/src/components/workbench/WorkbenchPdfPreview.tsx`
   - `package.json`
   - `pnpm-lock.yaml`
-- lesson: 三个高价值教训：(1) Chromium zoom 缩放与 flex-wrap/fit-content 组合对复杂内容换行判定不可靠（亚像素+内在宽度推断双重坑），多列排版必须用 JS 显式计算列数并配合 CSS Grid 定宽轨道；(2) Electron 窗口隐藏时 rAF 完全停发，渲染管线里裸 await requestAnimationFrame 必死锁，必须带 setTimeout 兜底；(3) pnpm build 与 dev server 共用 out/ 会互相干扰导致 vite deps 优化循环，验证期间不要并行构建
+- lesson(promoted): 三个高价值教训：(1) Chromium zoom 缩放与 flex-wrap/fit-content 组合对复杂内容换行判定不可靠（亚像素+内在宽度推断双重坑），多列排版必须用 JS 显式计算列数并配合 CSS Grid 定宽轨道；(2) Electron 窗口隐藏时 rAF 完全停发，渲染管线里裸 await requestAnimationFrame 必死锁，必须带 setTimeout 兜底；(3) pnpm build 与 dev server 共用 out/ 会互相干扰导致 vite deps 优化循环，验证期间不要并行构建
 
 ### 13:40 | Codex
 
@@ -6185,7 +6193,7 @@
   - `src/renderer/src/components/workbench/WorkbenchDocxPreview.tsx`
   - `package.json`
   - `pnpm-lock.yaml`
-- lesson: docx-preview 对 WMF/EMF 只做 blob 透传，Chromium 无图元解码器必裂图；@mlightcad/emf-converter(163KB) 可 canvas 重放转 PNG，但必须用 maxWidth/maxHeight 钉死最终位图尺寸——矢量图元逻辑坐标系可能极大，不设上限一张封面图会渲出 8000px 宽位图。vite dev 中途新增依赖会让 optimizeDeps 陷入 deps_temp 重优化循环，需重启 dev server 恢复
+- lesson(promoted): docx-preview 对 WMF/EMF 只做 blob 透传，Chromium 无图元解码器必裂图；@mlightcad/emf-converter(163KB) 可 canvas 重放转 PNG，但必须用 maxWidth/maxHeight 钉死最终位图尺寸——矢量图元逻辑坐标系可能极大，不设上限一张封面图会渲出 8000px 宽位图。vite dev 中途新增依赖会让 optimizeDeps 陷入 deps_temp 重优化循环，需重启 dev server 恢复
 
 ### 13:19 | Codex
 
@@ -6249,7 +6257,7 @@
   - `src/main/services/AgentSessionService.ts`
   - `src/renderer/src/components/workbench/agent/AgentProviderSettings.tsx`
   - `src/renderer/src/store/agentSessionStore.ts`
-- lesson: 内置供应商深度耦合时移除需同步清理：默认值字段/刷新分支/quota 跳过/端点编辑特权/渲染层初值；fallback 全走 firstEnabledModel，空态由 UI 引导层兜底
+- lesson(promoted): 内置供应商深度耦合时移除需同步清理：默认值字段/刷新分支/quota 跳过/端点编辑特权/渲染层初值；fallback 全走 firstEnabledModel，空态由 UI 引导层兜底
 
 ### 01:54 | agent
 
@@ -6257,7 +6265,7 @@
 - context: BUG-1 修复：连接失败错误透传到 UI，dev 实测 ECONNREFUSED 场景红框可见且重载后保留
 - modified:
   - `src/renderer/src/store/agentSessionStore.ts`
-- lesson: pi 重试耗尽后 assistant message_end 的 content 为空且 stopReason=error；不读 stopReason 时 allToolsDone 空真值把错误误标 complete 导致静默
+- lesson(promoted): pi 重试耗尽后 assistant message_end 的 content 为空且 stopReason=error；不读 stopReason 时 allToolsDone 空真值把错误误标 complete 导致静默
 
 ### 00:21 | Antigravity
 
@@ -6279,7 +6287,7 @@
   - `src/renderer/src/store/agentSessionStore.ts`
   - `src/renderer/src/components/workbench/agent/AgentModelPicker.tsx`
   - `src/renderer/src/components/workbench/agent/AgentProviderSettings.tsx`
-- lesson: 收藏/最近属于用户意图数据，供应商模型目录是发现型缓存：可用性状态不能反向修改意图数据；全量覆盖式收藏写入无法区分'用户取消星标'与'该key当前不可见'，跨进程收藏必须按key增量操作；权威目录变更（实时刷新成功）是修剪死键的唯一合法时机，启动缓存/网络失败/空返回都不算证据
+- lesson(promoted): 收藏/最近属于用户意图数据，供应商模型目录是发现型缓存：可用性状态不能反向修改意图数据；全量覆盖式收藏写入无法区分'用户取消星标'与'该key当前不可见'，跨进程收藏必须按key增量操作；权威目录变更（实时刷新成功）是修剪死键的唯一合法时机，启动缓存/网络失败/空返回都不算证据
 
 ### 00:03 | Codex
 
