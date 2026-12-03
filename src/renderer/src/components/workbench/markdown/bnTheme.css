@@ -170,6 +170,12 @@
   margin-bottom: 24px;
 }
 
+/* 自定义 hr 的渲染节点是 .bn-block-content 的 flex 子项；官方 divider 依赖
+   `flex: 1` 撑满行宽，这里同样补上，否则宽度塌缩为 0，分隔线不可见。 */
+.mc-bn-root .bn-block-content[data-content-type='hr'] .PlaygroundEditorTheme__hr {
+  flex: 1;
+}
+
 /* 脚注定义：原版 margin 4px 0（FootnoteDefRender 复用 PlaygroundEditorTheme 类，
    但 margin 在 BN 结构里由外层承载——内层 flex 不折叠，双写归一到这里） */
 .mc-bn-root .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='footnoteDef']) {
