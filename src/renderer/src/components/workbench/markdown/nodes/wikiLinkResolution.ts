@@ -123,6 +123,12 @@ export function resolveWikiLinkFromIndex(
 
     if (!resolved) {
       const baseName = lower.split('/').pop() || lower
+      // 复合后缀（如 .mindmap.md）：`[[文档.mindmap]]` 应命中 `文档.mindmap.md`。
+      // 双链索引的 stem 是去 .md 后的完整文件名，故先按目标原样查，
+      // 去掉 .md 再查也只是同一键的等价形态。
+      const stemCandidate = baseName.endsWith('.md') ? baseName.slice(0, -3) : baseName
+      const compositeStem = index.byMdStem.get(stemCandidate)
+      if (compositeStem) resolved = { path: compositeStem.path, node: compositeStem }
       if (!hasExt) {
         const bestStem = index.byMdStem.get(baseName)
         if (bestStem) {
