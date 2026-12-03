@@ -38,6 +38,11 @@ import {
 import { dirname, join, sep } from 'path'
 import os from 'os'
 import { rm } from 'fs/promises'
+import {
+  WELCOME_NOTE_FILE_NAME,
+  buildWelcomeNoteContent,
+  isLegacyWelcomeNote
+} from './services/welcomeContent'
 
 /** 历史遗留目录名候选：打包态 productName、开发态 package.json name、dev 后缀与大小写变体。 */
 const LEGACY_DIR_NAMES = ['MultiChat', 'multichat', 'MultiChat-dev', 'multichat-dev']
@@ -45,45 +50,6 @@ const LEGACY_DIR_NAMES = ['MultiChat', 'multichat', 'MultiChat-dev', 'multichat-
 /** 默认工作区（vault）目录更名：「文档/MultiChat Vault」→「文档/MultiDeck Vault」。 */
 const LEGACY_VAULT_NAME = 'MultiChat Vault'
 const NEW_VAULT_NAME = 'MultiDeck Vault'
-
-/** 欢迎笔记文件名，与 workbenchService 的 WELCOME_NOTE_NAME 保持一致。 */
-const WELCOME_NOTE_FILE_NAME = '欢迎使用.md'
-
-/**
- * 更名前写入用户 vault 的欢迎笔记原始模板（冻结的历史事实，用于识别"未被用户编辑过"的旧文件）。
- * 与 workbenchService.buildWelcomeNoteContent 同源，此处独立成常量：
- * 迁移模块在启动最早期执行，不能为取模板字符串引入重依赖链。
- */
-const LEGACY_WELCOME_NOTE_CONTENT = `---
-title: 欢迎使用
----
-
-# 欢迎使用 MultiChat 工作台
-
-这是你的默认工作区，位于系统「文档」目录下的 \`MultiChat Vault\` 文件夹。
-
-- **纯本地存储**：所有笔记都是普通 Markdown 文件，可以直接用其他编辑器（包括 Obsidian）打开。
-- **零格式入侵**：不会在文件中写入隐藏字段或私有语法，随时可以把整个文件夹迁走。
-- **兼容 Obsidian**：把这个文件夹作为 Obsidian Vault 打开即可无缝衔接。
-
-你可以在这里记录 AI 对话、整理素材、维护长期知识库。
-`
-
-/** 更名后当前版本欢迎笔记内容。 */
-const CURRENT_WELCOME_NOTE_CONTENT = `---
-title: 欢迎使用
----
-
-# 欢迎使用 MultiDeck 工作台
-
-这是你的默认工作区，位于系统「文档」目录下的 \`MultiDeck Vault\` 文件夹。
-
-- **纯本地存储**：所有笔记都是普通 Markdown 文件，可以直接用其他编辑器（包括 Obsidian）打开。
-- **零格式入侵**：不会在文件中写入隐藏字段或私有语法，随时可以把整个文件夹迁走。
-- **兼容 Obsidian**：把这个文件夹作为 Obsidian Vault 打开即可无缝衔接。
-
-你可以在这里记录 AI 对话、整理素材、维护长期知识库。
-`
 
 /** 拷贝降级时排除的纯缓存目录（仅顶层），重建成本为零不值得搬。 */
 const CACHE_ONLY_DIRS = new Set([
@@ -459,19 +425,16 @@ export async function cleanupLegacyData(): Promise<{ removed: number }> {
 /**
  * 刷新默认工作区里的旧版欢迎笔记。
  *
- * vault 目录更名只搬路径，不改文件内容：老用户升级后欢迎笔记仍写着旧产品名。
- * 覆盖判定极为保守——内容与旧模板**空白归一化后逐字符相等**（容忍编辑器再序列化造成的
- * 空行/行尾差异）才替换；用户添删过任何非空白字符都不再匹配，绝不覆盖用户编辑。
- * 该操作幂等，每次启动重试也无副作用。
+ * 覆盖判定见 isLegacyWelcomeNote：只刷新仍是旧模板、或没有任何双链/图片
+ * 内容的收藏页；用户实质编辑过的正文保持原样。该操作幂等。
  */
 function refreshLegacyWelcomeNote(vaultDir: string): void {
   try {
     const notePath = join(vaultDir, WELCOME_NOTE_FILE_NAME)
     if (!existsSync(notePath)) return
     const content = readFileSync(notePath, 'utf8')
-    const normalize = (s: string): string => s.replace(/\s/g, '')
-    if (normalize(content) !== normalize(LEGACY_WELCOME_NOTE_CONTENT)) return
-    writeFileSync(notePath, CURRENT_WELCOME_NOTE_CONTENT, 'utf8')
+    if (!isLegacyWelcomeNote(content)) return
+    writeFileSync(notePath, buildWelcomeNoteContent(), 'utf8')
     console.log(`[Migration] welcome note rebranded: ${notePath}`)
   } catch (err) {
     console.warn('[Migration] welcome note refresh failed:', err)
