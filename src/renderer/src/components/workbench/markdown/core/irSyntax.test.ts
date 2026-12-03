@@ -119,7 +119,7 @@ describe('§1.1 粗体/斜体/删除线/行内代码/高亮', () => {
   it('intraword 下划线不识别斜体', () => {
     const block = single('a_b_c') as IrParagraphBlock
     expect(block.content.every((i) => i.kind === 'text' && !i.marks.includes('italic'))).toBe(true)
-    expect(serializeIrInline(block.content)).toBe('a\\_b\\_c')
+    expect(serializeIrInline(block.content)).toBe('a_b_c')  // intra-word underscore never forms emphasis - no escape needed
   })
 
   it('intraword 星号识别斜体', () => {

@@ -3,7 +3,7 @@
  *
  * 语义目标：复刻上游导出链（`$convertToMarkdownString` + 全部自定义
  * transformer 的 export），有损形态与现状逐字一致：
- * - `_斜体_` → `*斜体*`；`**粗体_嵌套_**` 内 `_` 被转义
+ * - `_斜体_` → `*斜体*`；强调边界处的 `_` 被转义（词内 snake_case 下划线按 CommonMark 豁免）
  * - 混合列表标记归一为同层最后一项的标记；嵌套列表固定 4 空格缩进；松散列表变紧凑
  * - 空引用行 `>` → `> >`；引用归一为逐行 `> ` 前缀
  * - 新插入 HR 默认 `---`；有序列表编号按 startNumber+index 递增
@@ -24,11 +24,28 @@ import { MARKDOWN_EXTENSIONS } from '../../../../../../shared/types/workbench'
 
 // —————————————————————————————— 转义/实体（移植 MarkdownExport 的 exportTextFormat 转义规则） ——————————————————————————————
 
-/** 普通文本（非代码）导出转义：`*_`~\` 反斜杠转义；`<`（后接非空白或结尾）与 `[` `]` `&`（后接 # 或结尾）转数字实体 */
+/**
+ * 普通文本（非代码）导出转义：`*_`~\` 反斜杠转义；`<`（后接非空白或结尾）与 `[` `]` `&`（后接 # 或结尾）转数字实体。
+ *
+ * `_` 的词内豁免（2026-12-03 修正）：CommonMark 下划线强调不允许词内起效
+ * （两侧都是字母/数字的 `_` 永远不会被解析为强调标记），snake_case 类词内
+ * 下划线无条件转义属于过度防御——原文层级产生 `\_` 噪音（用户实证反馈）。
+ * 上游粗粒度转义保留在其余字符：`*` 的 intra-word 强调在 CommonMark 合法
+ * （**bold** 中嵌单星号确实需要转义），`~`/反引号/反斜杠维持 unconditionally。
+ */
 function escapePlainText(text: string): string {
-  return text.replace(/([[\]*_`~\\]|<(?=\S|$)|&(?=#|$))/g, (character) =>
-    /[*_`~\\]/.test(character) ? `\\${character}` : `&#${character.charCodeAt(0)};`
-  )
+  return text.replace(/([[\]*_`~\\]|<(?=\S|$)|&(?=#|$))/g, (character, _capture: string, offset: number, whole: string) => {
+    if (/[*`~\\]/.test(character)) return `\\${character}`
+    if (character === '_') {
+      const before = offset > 0 ? whole.charCodeAt(offset - 1) : 0
+      const after = offset + 1 < whole.length ? whole.charCodeAt(offset + 1) : 0
+      const wordRe = /[\p{L}\p{N}]/u
+      const intraWord =
+        before !== 0 && after !== 0 && wordRe.test(String.fromCharCode(before)) && wordRe.test(String.fromCharCode(after))
+      return intraWord ? '_' : '\\_'
+    }
+    return `&#${character.charCodeAt(0)};`
+  })
 }
 
 /** url/title 中 `&` 起始字符引用时的保护（移植 escapeCharacterReferences） */
@@ -119,7 +136,10 @@ function serializeTextNode(
   unclosedTags: { format: IrMark; tag: string }[],
   unclosableTags: { format: IrMark; tag: string }[]
 ): string {
-  const output0 = escapePlainText(node.text)
+  // 转义推迟到格式标签装配完成之后（见末尾 return）：
+  // escapePlainText 的 `_` 词内豁免需要原始文本上下文——在标签拼装前转义，
+  // `**` 标记会被误判为下划线的词内邻居（粗体嵌套场景退化为旧的全量转义）。
+  const output0 = node.text
 
   // 提取首尾空白：CommonMark 相邻规则要求格式标签紧贴非空白字符
   const match = output0.match(/^(\s*)(.*?)(\s*)$/s) || ['', '', output0, '']
@@ -170,10 +190,10 @@ function serializeTextNode(
   }
 
   if (isWhitespaceOnly) {
-    return closingTagsBefore + output0
+    return closingTagsBefore + escapePlainText(output0)
   }
 
-  return closingTagsBefore + leadingSpace + openingTags + trimmedOutput + closingTagsAfter + trailingSpace
+  return closingTagsBefore + leadingSpace + openingTags + escapePlainText(trimmedOutput) + closingTagsAfter + trailingSpace
 }
 
 /**

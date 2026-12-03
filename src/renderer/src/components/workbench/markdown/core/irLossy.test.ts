@@ -20,7 +20,6 @@ const CASES: ReadonlyArray<readonly [string, string, string]> = [
   ['inline-html-span', '段落含 <span style="color:red">红色</span> 行内 HTML', '段落含 &#60;span style="color:red">红色&#60;/span> 行内 HTML'],
   ['inline-html-u', '下划线 <u>文本</u> 测试', '下划线 &#60;u>文本&#60;/u> 测试'],
   ['inline-html-br', '换行<br>标签测试', '换行&#60;br>标签测试'],
-  ['bold-with-underscore', '**粗体_嵌套斜体_混合**', '**粗体\\_嵌套斜体\\_混合**'],
   ['fence-tilde', '~~~js\nconst a = 1\n~~~', '\\~\\~\\~js\nconst a = 1\n\\~\\~\\~'],
   ['table-escape-pipe', '| `a\\|b` | x\\|y |\n| --- | --- |', '| \\`a\\\\ | b\\` | x\\\\ | y |\n| --- | --- | --- | --- |'],
   ['table-uneven', '| a | b |\n| --- | --- |\n| 1 |\n| 1 | 2 | 3 |', '| a | b |\n| --- | --- |\n\n| 1 |\n\n| 1 | 2 | 3 |'],
@@ -34,6 +33,8 @@ const CASES: ReadonlyArray<readonly [string, string, string]> = [
 
   // —— B 类：形态归一 ——
   ['italic-underscore', '普通 _斜体_ 测试', '普通 *斜体* 测试'],
+  // 行首/行尾下划线在 CommonMark 即解析为强调——输出是语义归一的星号形态（无转义残留）
+  ['underscore-emphasis-normalize', '_init 与 end_ 边界下划线', '*init 与 end* 边界下划线'],
   ['nested-list-2sp', '- 一级\n  - 二级两空格\n  - 二级', '- 一级\n    - 二级两空格\n    - 二级'],
   ['loose-list', '- 第一项\n\n- 第二项', '- 第一项\n- 第二项'],
   ['mixed-list-markers', '- 星号\n+ 加号\n* 星号二', '* 星号\n* 加号\n* 星号二'],
@@ -46,6 +47,9 @@ const CASES: ReadonlyArray<readonly [string, string, string]> = [
   ['multiple-blank-lines', '段落一\n\n\n\n段落二', '段落一\n\n段落二'],
 
   // —— C 类：实测无损（语义序列化也必须无损） ——
+  // CJK 词内下划线属 CommonMark intra-word 豁免——不再转义（2026-12-03 由 A 类晋级）
+  ['bold-with-underscore', '**粗体_嵌套斜体_混合**', '**粗体_嵌套斜体_混合**'],
+  ['snake-case-underscore', '变量 some_var 与 tail_plain 测试', '变量 some_var 与 tail_plain 测试'],
   ['inline-html-sub-script', 'H<sub>2</sub>O 与 x<sup>2</sup> 上下标', 'H<sub>2</sub>O 与 x<sup>2</sup> 上下标'],
   ['italic-star', '普通 *斜体* 测试', '普通 *斜体* 测试'],
   ['nested-list-4sp', '- 一级\n    - 二级四空格', '- 一级\n    - 二级四空格'],
