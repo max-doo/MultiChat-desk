@@ -32,19 +32,19 @@ const KB_SLOT_TYPE_META: Record<KbSlotType, KbSlotTypeMeta> = {
   agent: {
     label: 'Agent',
     icon: 'smart_toy',
-    iconClass: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300',
+    iconClass: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300',
     desc: '本地智能体，读写知识库文件'
   },
   browser: {
     label: '浏览器',
     icon: 'public',
-    iconClass: 'bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300',
+    iconClass: 'bg-cyan-50 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-300',
     desc: '通用网页浏览与资料查阅'
   },
   mindmap: {
     label: '思维导图',
     icon: 'diagram_flow_horizontal',
-    iconClass: 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300',
+    iconClass: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300',
     desc: '导图编辑，绑定当前文档'
   },
   terminal: {

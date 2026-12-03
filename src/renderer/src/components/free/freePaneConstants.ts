@@ -47,8 +47,8 @@ export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
   agent: {
     label: 'Agent',
     icon: 'smart_toy',
-    iconClass: 'bg-indigo-50 text-indigo-600',
-    badgeClass: 'bg-indigo-50 text-indigo-700'
+    iconClass: 'bg-emerald-50 text-emerald-600',
+    badgeClass: 'bg-emerald-50 text-emerald-700'
   },
   file: {
     label: '文件',
@@ -59,14 +59,14 @@ export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
   web: {
     label: '浏览器',
     icon: 'public',
-    iconClass: 'bg-violet-50 text-violet-600',
-    badgeClass: 'bg-violet-50 text-violet-700'
+    iconClass: 'bg-cyan-50 text-cyan-600',
+    badgeClass: 'bg-cyan-50 text-cyan-700'
   },
   mindmap: {
     label: '导图',
     icon: 'diagram_flow_horizontal',
-    iconClass: 'bg-teal-50 text-teal-600',
-    badgeClass: 'bg-teal-50 text-teal-700'
+    iconClass: 'bg-indigo-50 text-indigo-600',
+    badgeClass: 'bg-indigo-50 text-indigo-700'
   },
   terminal: {
     label: '终端',
