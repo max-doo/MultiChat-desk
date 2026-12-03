@@ -21,6 +21,10 @@ import { Button } from '../ui/FormControls'
 import { requestUploadNodesToAi } from './workbenchAiEvents'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { useDiffReviewBadges } from '../../hooks/useDiffReviewBadges'
+import {
+  isDefaultWorkbenchFolderPath,
+  isMultideckDataFolderPath
+} from '../../../../shared/utils/workbenchDefaultFolders'
 
 /**
  * 基于已加载文件树判断 Markdown 文档是否存在托管附件（`<同级>/assets/<文档名>/` 下至少有 1 个文件）。
@@ -251,7 +255,21 @@ function resolveMultideckFolderVisual(
   if (normalized === '.multideck/annotation' || normalized === '.multideck/annotations') {
     return { icon: 'annotation', colorClass: 'text-emerald-500' }
   }
+  if (normalized === 'conversations') {
+    return { icon: 'forum', colorClass: 'text-cyan-500' }
+  }
   return null
+}
+
+/**
+ * 默认目录的删除策略：`.multideck` 是应用内部状态，始终不可删；
+ * 其余默认目录在为空时不破坏任何内容，允许移入回收站。
+ */
+function isDeletableWorkbenchNode(node: WorkbenchFileNode | null | undefined): boolean {
+  if (!node) return false
+  if (!node.isDirectory || !isDefaultWorkbenchFolderPath(node.path)) return true
+  if (isMultideckDataFolderPath(node.path)) return false
+  return Array.isArray(node.children) && node.children.length === 0
 }
 
 interface ContextMenuState {
@@ -606,14 +624,18 @@ const FileTreeRow = memo(function FileTreeRow({
   ) : null
 
   if (node.isDirectory) {
-    // assets/ 目录受管：不可拖拽（避免与文档附件目录联动逻辑冲突）
+    // 默认目录由应用维护，拖拽与后续菜单操作都不应改变它们的位置
+    const isDefaultFolder = isDefaultWorkbenchFolderPath(node.path)
     const isManagedAssetsDir = node.path.split('/').includes('assets')
     const isAssetsDirRoot = node.path.split('/').pop() === 'assets'
     const multideckVisual = resolveMultideckFolderVisual(node.path)
+    const normalizedFolderPath = node.path.replace(/\\/g, '/').toLowerCase()
+    const usesMutedFolderLabel =
+      normalizedFolderPath === '.multideck' || normalizedFolderPath.startsWith('.multideck/')
 
     return (
       <div
-        draggable={!isManagedAssetsDir && !multideckVisual && !isRenaming}
+        draggable={!isDefaultFolder && !isRenaming}
         data-folder-node={node.path}
         onDragStart={(e) => onDragStart(e, node)}
         onDragEnd={onDragEnd}
@@ -671,7 +693,7 @@ const FileTreeRow = memo(function FileTreeRow({
             )}
             <span
               className={`truncate min-w-0 font-medium ${cutDimClass} ${
-                multideckVisual ? 'text-text-secondary/70' : ''
+                usesMutedFolderLabel ? 'text-text-secondary/70' : ''
               }`}
             >
               {node.name}
@@ -1277,6 +1299,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   }, [createFile, createFolder])
 
   const beginInlineRename = useCallback((node: WorkbenchFileNode) => {
+    if (isDefaultWorkbenchFolderPath(node.path)) return
     setInlineCreate(null)
     setInlineRename({ node })
     setSelectedPaths(new Set([node.path]))
@@ -1292,6 +1315,10 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     if (!currentRename || isRenamingBusyRef.current) return
 
     const targetNode = currentRename.node
+    if (isDefaultWorkbenchFolderPath(targetNode.path)) {
+      setInlineRename(null)
+      return
+    }
     const trimmed = rawValue.trim()
 
     if (!trimmed || trimmed === targetNode.name) {
@@ -1339,14 +1366,16 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
         currentSelected.has(node.path) && currentSelected.size > 1
           ? Array.from(currentSelected)
           : [node.path]
+      const mutablePaths = paths.filter((path) => !isDefaultWorkbenchFolderPath(path))
+      if (!mutablePaths.length) return
       if (!currentSelected.has(node.path)) {
         setSelectedPaths(new Set([node.path]))
         setAnchorPath(node.path)
       }
-      setDragState({ node, paths })
+      setDragState({ node, paths: mutablePaths })
 
       // 提取被选中的完整节点对象，供工作区跨栏拖拽（如上传至 AI 侧边栏）使用
-      const pathSet = new Set(paths)
+      const pathSet = new Set(mutablePaths)
       const nodesToDrag: WorkbenchFileNode[] = []
       const walk = (items: WorkbenchFileNode[]) => {
         for (const item of items) {
@@ -1395,7 +1424,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   const isValidDropDir = useCallback(
     (node: WorkbenchFileNode): boolean => {
       const currentDrag = dragStateRef.current
-      if (!currentDrag || !node.isDirectory) return false
+      if (!currentDrag || !node.isDirectory || isDefaultWorkbenchFolderPath(node.path)) return false
       // 不允许拖到任一被拖目录自身或其后代
       return !currentDrag.paths.some(
         (p) => node.path === p || node.path.startsWith(`${p}/`)
@@ -1422,6 +1451,10 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
 
   const handleNodeDragOver = useCallback(
     (e: React.DragEvent, node: WorkbenchFileNode) => {
+      if (isDefaultWorkbenchFolderPath(node.path)) {
+        e.stopPropagation()
+        return
+      }
       if (isExternalFileDrag(e)) {
         e.preventDefault()
         e.stopPropagation()
@@ -1448,6 +1481,10 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     (e: React.DragEvent, node: WorkbenchFileNode) => {
       e.preventDefault()
       e.stopPropagation()
+      if (isDefaultWorkbenchFolderPath(node.path)) {
+        handleDragEnd()
+        return
+      }
       if (isExternalFileDrag(e)) {
         const paths = collectLocalPaths(e.dataTransfer.files)
         if (paths.length) {
@@ -1469,9 +1506,13 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
 
   const handleFileDragOver = useCallback(
     (e: React.DragEvent, node: WorkbenchFileNode) => {
+      const idx = node.path.lastIndexOf('/')
+      const parent = idx === -1 ? '' : node.path.slice(0, idx)
+      if (parent && isDefaultWorkbenchFolderPath(parent)) {
+        e.stopPropagation()
+        return
+      }
       if (isExternalFileDrag(e)) {
-        const idx = node.path.lastIndexOf('/')
-        const parent = idx === -1 ? '' : node.path.slice(0, idx)
         e.preventDefault()
         e.stopPropagation()
         e.dataTransfer.dropEffect = 'copy'
@@ -1484,14 +1525,14 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
         }
         return
       }
-      const parent = resolveFileDropParent(node)
-      if (parent === null) return
+      const dropParent = resolveFileDropParent(node)
+      if (dropParent === null) return
       e.preventDefault()
       e.stopPropagation()
       e.dataTransfer.dropEffect = 'move'
       // 文件本身不高亮，高亮其父目录（根目录则高亮容器）
-      if (parent) {
-        setDropTargetDir(parent)
+      if (dropParent) {
+        setDropTargetDir(dropParent)
         setIsRootDropActive(false)
       } else {
         setDropTargetDir(null)
@@ -1505,19 +1546,23 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     (e: React.DragEvent, node: WorkbenchFileNode) => {
       e.preventDefault()
       e.stopPropagation()
+      const idx = node.path.lastIndexOf('/')
+      const parent = idx === -1 ? '' : node.path.slice(0, idx)
+      if (parent && isDefaultWorkbenchFolderPath(parent)) {
+        handleDragEnd()
+        return
+      }
       if (isExternalFileDrag(e)) {
-        const idx = node.path.lastIndexOf('/')
-        const parent = idx === -1 ? '' : node.path.slice(0, idx)
         const paths = collectLocalPaths(e.dataTransfer.files)
         if (paths.length) void importExternalItems(parent, paths)
         setDropTargetDir(null)
         setIsRootDropActive(false)
         return
       }
-      const parent = resolveFileDropParent(node)
+      const dropParent = resolveFileDropParent(node)
       const currentDrag = dragStateRef.current
-      if (parent !== null && currentDrag) {
-        void moveNodes(currentDrag.paths, parent)
+      if (dropParent !== null && currentDrag) {
+        void moveNodes(currentDrag.paths, dropParent)
       }
       handleDragEnd()
     },
@@ -1587,12 +1632,12 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     const nodes: WorkbenchFileNode[] = []
     const walk = (items: WorkbenchFileNode[]): void => {
       for (const item of items) {
-        if (pathSet.has(item.path)) nodes.push(item)
+        if (pathSet.has(item.path) && !item.isDirectory) nodes.push(item)
         if (item.children?.length) walk(item.children)
       }
     }
     walk(fileTree)
-    return nodes.length > 0 ? nodes : [node]
+    return nodes.length > 0 ? nodes : node.isDirectory ? [] : [node]
   }, [contextMenu, fileTree, selectedPaths])
 
   /**
@@ -1642,7 +1687,8 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
       if (selection && !selection.isCollapsed && selection.toString()) return
       if (!selectedPaths.size) return
       e.preventDefault()
-      const paths = Array.from(selectedPaths)
+      const paths = Array.from(selectedPaths).filter((path) => !isDefaultWorkbenchFolderPath(path))
+      if (!paths.length) return
       setTreeClipboard({ paths, mode: 'copy' })
       if (workspacePath) {
         void window.api.workbench.copyToClipboard(workspacePath, paths)
@@ -1658,7 +1704,8 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
       if (selection && !selection.isCollapsed && selection.toString()) return
       if (!selectedPaths.size) return
       e.preventDefault()
-      const paths = Array.from(selectedPaths)
+      const paths = Array.from(selectedPaths).filter((path) => !isDefaultWorkbenchFolderPath(path))
+      if (!paths.length) return
       setTreeClipboard({ paths, mode: 'cut' })
       if (workspacePath) {
         void window.api.workbench.copyToClipboard(workspacePath, paths, { move: true })
@@ -1675,8 +1722,10 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   const pasteTreeClipboard = useCallback(
     (targetDir: string) => {
       if (!treeClipboard || !workspacePath || !treeClipboard.paths.length) return
+      if (targetDir && isDefaultWorkbenchFolderPath(targetDir)) return
       const root = workspacePath.replace(/\\/g, '/').replace(/\/+$/, '')
       const paths = treeClipboard.paths.filter((p) => {
+        if (isDefaultWorkbenchFolderPath(p)) return false
         if (p === targetDir) return false
         // 剪切：原地粘贴为无操作（与资源管理器一致）；复制：允许生成 `-n` 副本
         if (treeClipboard.mode === 'cut') {
@@ -1753,7 +1802,8 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
       if (k === 'c') {
         if (!selectedPaths.size) return
         e.preventDefault()
-        const paths = Array.from(selectedPaths)
+        const paths = Array.from(selectedPaths).filter((path) => !isDefaultWorkbenchFolderPath(path))
+        if (!paths.length) return
         setTreeClipboard({ paths, mode: 'copy' })
         if (workspacePath) {
           void window.api.workbench.copyToClipboard(workspacePath, paths)
@@ -1761,7 +1811,8 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
       } else if (k === 'x') {
         if (!selectedPaths.size) return
         e.preventDefault()
-        const paths = Array.from(selectedPaths)
+        const paths = Array.from(selectedPaths).filter((path) => !isDefaultWorkbenchFolderPath(path))
+        if (!paths.length) return
         setTreeClipboard({ paths, mode: 'cut' })
         if (workspacePath) {
           void window.api.workbench.copyToClipboard(workspacePath, paths, { move: true })
@@ -1784,7 +1835,9 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     // 确认即关闭弹窗：删除在后台进行，进度不阻塞界面（与 VSCode 一致）。
     // 命中当前文档的切换逻辑已收敛到 store，多选统一走一次批量 IPC。
     const targets = type === 'deleteMulti'
-      ? Array.from(selectedPaths)
+      ? Array.from(selectedPaths).filter((path) =>
+          isDeletableWorkbenchNode(flatVisibleNodes.find((node) => node.path === path))
+        )
       : type === 'cleanImages'
       ? actionModal.unreferencedImages ?? []
       : targetNode
@@ -1801,6 +1854,34 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
       void deleteNode(targets[0])
     }
   }
+
+  const contextPathEntries = contextMenu?.node
+    ? selectedPaths.size > 1 && selectedPaths.has(contextMenu.node.path)
+      ? Array.from(selectedPaths)
+      : [contextMenu.node.path]
+    : []
+  const contextMenuPaths = contextPathEntries.filter(
+    (path) => !isDefaultWorkbenchFolderPath(path)
+  )
+  const findContextNode = (path: string): WorkbenchFileNode | null =>
+    contextMenu?.node?.path === path
+      ? contextMenu.node
+      : flatVisibleNodes.find((node) => node.path === path) ?? null
+  const deletableContextPaths = contextPathEntries.filter((path) =>
+    isDeletableWorkbenchNode(findContextNode(path))
+  )
+  const multiDeleteCount = Array.from(selectedPaths).filter((path) =>
+    isDeletableWorkbenchNode(flatVisibleNodes.find((node) => node.path === path))
+  ).length
+  const isDefaultFolderContext = Boolean(
+    contextMenu?.node?.isDirectory && isDefaultWorkbenchFolderPath(contextMenu.node.path)
+  )
+  const deleteUsesBatch =
+    deletableContextPaths.length > 1 ||
+    Boolean(contextMenu?.node && !deletableContextPaths.includes(contextMenu.node.path))
+  const canPaste = Boolean(treeClipboard) && !isDefaultWorkbenchFolderPath(
+    resolveParentDir(contextMenu?.node ?? null)
+  )
 
   return (
     <div
@@ -2001,7 +2082,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
             ...(menuPos?.maxHeight ? { maxHeight: menuPos.maxHeight, overflowY: 'auto' } : {})
           }}
         >
-          {contextMenu.node && (
+          {contextMenu.node && !isDefaultFolderContext && (
             <button
               type="button"
               onClick={() => {
@@ -2016,7 +2097,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               <span>重命名</span>
             </button>
           )}
-          {(!contextMenu.node || contextMenu.node.isDirectory) && (
+          {(!contextMenu.node || (contextMenu.node.isDirectory && !isDefaultFolderContext)) && (
             <>
               <button
                 type="button"
@@ -2045,15 +2126,16 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
           )}
 
           {/* 复制/粘贴：无上下文节点时仅"粘贴"可用；有节点时提供复制与单节点创建副本 */}
-          {contextMenu.node ? (
+          {contextMenu.node && contextMenuPaths.length > 0 ? (
             <>
               <button
                 type="button"
                 onClick={() => {
-                  const paths =
-                    selectedPaths.size > 1 && selectedPaths.has(contextMenu.node!.path)
-                      ? Array.from(selectedPaths)
-                      : [contextMenu.node!.path]
+                  const paths = contextMenuPaths
+                  if (!paths.length) {
+                    setContextMenu(null)
+                    return
+                  }
                   setTreeClipboard({ paths, mode: 'cut' })
                   if (workspacePath) {
                     void window.api.workbench.copyToClipboard(workspacePath, paths, { move: true })
@@ -2064,18 +2146,19 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               >
                 <AppIcon name="content_cut" size={19} />
                 <span>
-                  {selectedPaths.size > 1 && contextMenu.node && selectedPaths.has(contextMenu.node.path)
-                    ? `剪切 ${selectedPaths.size} 项`
+                  {contextMenuPaths.length > 1
+                    ? `剪切 ${contextMenuPaths.length} 项`
                     : '剪切'}
                 </span>
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  const paths =
-                    selectedPaths.size > 1 && selectedPaths.has(contextMenu.node!.path)
-                      ? Array.from(selectedPaths)
-                      : [contextMenu.node!.path]
+                  const paths = contextMenuPaths
+                  if (!paths.length) {
+                    setContextMenu(null)
+                    return
+                  }
                   setTreeClipboard({ paths, mode: 'copy' })
                   if (workspacePath) {
                     void window.api.workbench.copyToClipboard(workspacePath, paths)
@@ -2086,14 +2169,14 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               >
                 <AppIcon name="content_copy" size={19} />
                 <span>
-                  {selectedPaths.size > 1 && contextMenu.node && selectedPaths.has(contextMenu.node.path)
-                    ? `复制 ${selectedPaths.size} 项`
+                  {contextMenuPaths.length > 1
+                    ? `复制 ${contextMenuPaths.length} 项`
                     : '复制'}
                 </span>
               </button>
             </>
           ) : null}
-          {treeClipboard && (
+          {treeClipboard && canPaste && (
             <button
               type="button"
               onClick={() => {
@@ -2107,7 +2190,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               <span>粘贴{treeClipboard.paths.length > 1 ? ` ${treeClipboard.paths.length} 项` : ''}</span>
             </button>
           )}
-          {contextMenu.node && (
+          {contextMenu.node && !isDefaultFolderContext && (
             <button
               type="button"
               onClick={() => {
@@ -2129,11 +2212,13 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
             <button
               type="button"
               onClick={() => {
-                const node = contextMenu.node!
                 const root = (workspacePath ?? '').replace(/\\/g, '/').replace(/\/+$/, '')
                 // 多选时复制整组路径，与 Windows 资源管理器一致：每个路径独立一行
-                const multi = selectedPaths.size > 1 && selectedPaths.has(node.path)
-                const relativePaths = multi ? Array.from(selectedPaths) : [node.path]
+                const relativePaths = contextPathEntries
+                if (!relativePaths.length) {
+                  setContextMenu(null)
+                  return
+                }
                 const text = relativePaths
                   .map((p) => (root ? `${root}/${p}` : p))
                   .join('\n')
@@ -2144,8 +2229,10 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
             >
               <AppIcon name="link" size={19} />
               <span>
-                {selectedPaths.size > 1 && contextMenu.node && selectedPaths.has(contextMenu.node.path)
-                  ? `复制 ${selectedPaths.size} 项路径`
+                {contextPathEntries.length > 1
+                  ? `复制 ${contextPathEntries.length} 项路径`
+                  : contextMenu.node.isDirectory
+                  ? '复制文件夹路径'
                   : '复制文件路径'}
               </span>
             </button>
@@ -2156,18 +2243,20 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
 
           {contextMenu.node && (
             <>
-              <button
-                type="button"
-                onClick={() => {
-                  const nodes = getUploadNodes()
-                  setContextMenu(null)
-                  if (nodes.length > 0) requestUploadNodesToAi({ nodes })
-                }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <AppIcon name="send" size={19} className="text-blue-500" />
-                <span>上传到 AI</span>
-              </button>
+              {!contextMenu.node.isDirectory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nodes = getUploadNodes()
+                    setContextMenu(null)
+                    if (nodes.length > 0) requestUploadNodesToAi({ nodes })
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                >
+                  <AppIcon name="send" size={19} className="text-blue-500" />
+                  <span>上传到 AI</span>
+                </button>
+              )}
               {!contextMenu.node.isDirectory && moveTargets.length > 0 && (
                 <div
                   ref={moveTriggerRef}
@@ -2256,36 +2345,40 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   <span>{isCleaningImages ? '扫描中…' : '清理未引用图片'}</span>
                 </button>
               )}
-              <div className="my-1 border-t border-black/5 dark:border-white/5" />
-              <button
-                type="button"
-                onClick={async () => {
-                  const multi = selectedPaths.size > 1 && contextMenu.node && selectedPaths.has(contextMenu.node.path)
-                  // 删除文档会一并删除 documents/ 旁路；确认框要写明影响范围（二进制/媒体文件无文本标注，跳过查询）。
-                  let annotationCount = 0
-                  if (workspacePath && !multi && contextMenu.node && !contextMenu.node.isDirectory) {
-                    const category = contextMenu.node.category ?? getFileCategory(contextMenu.node.name)
-                    if (category === 'markdown' || category === 'text' || category === 'code') {
-                      const result = await window.api.annotations.listDocument(workspacePath, contextMenu.node.path)
-                      if (result.success && result.data) annotationCount = result.data.length
-                    }
-                  }
-                  setActionModal(
-                    multi
-                      ? { type: 'deleteMulti', targetNode: contextMenu.node }
-                      : { type: 'delete', targetNode: contextMenu.node, annotationCount }
-                  )
-                  setContextMenu(null)
-                }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20"
-              >
-                <AppIcon name="delete" size={19} />
-                <span>
-                  {selectedPaths.size > 1 && contextMenu.node && selectedPaths.has(contextMenu.node.path)
-                    ? `删除 ${selectedPaths.size} 项 (移至回收站)`
-                    : '删除 (移至回收站)'}
-                </span>
-              </button>
+              {deletableContextPaths.length > 0 && (
+                <>
+                  <div className="my-1 border-t border-black/5 dark:border-white/5" />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const multi = deleteUsesBatch
+                      // 删除文档会一并删除 documents/ 旁路；确认框要写明影响范围（二进制/媒体文件无文本标注，跳过查询）。
+                      let annotationCount = 0
+                      if (workspacePath && !multi && contextMenu.node && !contextMenu.node.isDirectory) {
+                        const category = contextMenu.node.category ?? getFileCategory(contextMenu.node.name)
+                        if (category === 'markdown' || category === 'text' || category === 'code') {
+                          const result = await window.api.annotations.listDocument(workspacePath, contextMenu.node.path)
+                          if (result.success && result.data) annotationCount = result.data.length
+                        }
+                      }
+                      setActionModal(
+                        multi
+                          ? { type: 'deleteMulti', targetNode: contextMenu.node }
+                          : { type: 'delete', targetNode: contextMenu.node, annotationCount }
+                      )
+                      setContextMenu(null)
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20"
+                  >
+                    <AppIcon name="delete" size={19} />
+                    <span>
+                      {deletableContextPaths.length > 1
+                        ? `删除 ${deletableContextPaths.length} 项 (移至回收站)`
+                        : '删除 (移至回收站)'}
+                    </span>
+                  </button>
+                </>
+              )}
             </>
           )}
         </div>,
@@ -2372,7 +2465,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               <div className="text-text-secondary text-body leading-relaxed space-y-2">
                 <p>
                   {actionModal.type === 'deleteMulti'
-                    ? <>确定要将选中的 <strong className="text-text-primary">{selectedPaths.size}</strong> 项移至系统回收站吗？</>
+                    ? <>确定要将选中的 <strong className="text-text-primary">{multiDeleteCount}</strong> 项移至系统回收站吗？</>
                     : <>确定要将「<strong className="text-text-primary">{actionModal.targetNode?.name}</strong>」移至系统回收站吗？</>}
                 </p>
                 {!!actionModal.annotationCount && (

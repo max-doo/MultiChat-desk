@@ -47,6 +47,10 @@ import {
 } from '../../shared/utils/workbenchTags'
 import { extractWikiLinkTargets } from '../../shared/utils/workbenchWikiLinks'
 import { workspaceRootHash } from '../../shared/utils/workspaceRootHash'
+import {
+  isDefaultWorkbenchFolderPath,
+  isMultideckDataFolderPath
+} from '../../shared/utils/workbenchDefaultFolders'
 import { listIgnoredPaths, recordWorkspaceMove, invalidateRepoCache } from './gitService'
 import {
   appendGitignorePatterns,
@@ -57,6 +61,16 @@ import type {
   DefaultWorkspaceInfo,
   WorkbenchWorkspaceSession
 } from '../../shared/types/annotations'
+import {
+  WELCOME_NOTE_FILE_NAME,
+  WELCOME_MINDMAP_DIR,
+  WELCOME_MINDMAP_FILE_NAME,
+  WELCOME_SHOWCASE_IMAGE_NAME,
+  WELCOME_SHOWCASE_IMAGE_DATA_URL,
+  buildWelcomeNoteContent,
+  buildWelcomeMindmapContent as buildWelcomeMindmapContentFromTemplate,
+  isLegacyWelcomeNote
+} from './welcomeContent'
 import { LEGACY_WORKBENCH_OWNER } from '../../shared/types/workspaceScope'
 
 // 应用与版本库内部目录：无论是否被 Git 忽略，都不参与文件树展示
@@ -892,7 +906,6 @@ export async function selectFolder(browserWindow?: BrowserWindow | null): Promis
 const DEFAULT_WORKSPACE_STORE_KEY = 'workbench_defaultWorkspacePath'
 const DEFAULT_WORKSPACE_DIR_NAME = 'MultiDeck Vault'
 const RECENT_WORKSPACES_STORE_KEY = 'workbench_recentWorkspaces'
-const WELCOME_NOTE_NAME = '欢迎使用.md'
 const WORKBENCH_LAST_WORKSPACE_KEY = 'workbench_lastWorkspacePath'
 const WORKSPACE_SETTINGS_DIR = '.multideck'
 const WORKSPACE_SETTINGS_FILE = 'settings.json'
@@ -1068,27 +1081,45 @@ export async function setWorkspaceSettings(
   return { conversationDir: normalized }
 }
 
-function buildWelcomeNoteContent(): string {
-  return `---
-title: 欢迎使用
----
+/**
+ * 播种默认工作区的演示内容：示例图片、演示导图与欢迎文档。
+ *
+ * 图片和导图只在缺失时补写（用户可能已自行替换/编辑）；欢迎文档仅在仍是
+ * 旧模板时刷新，已被用户实质修改的正文保持原样。
+ */
+async function seedDefaultWorkspaceContent(workspaceRoot: string): Promise<void> {
+  const assetsDir = path.join(workspaceRoot, ASSETS_DIR_NAME)
+  const imagePath = path.join(assetsDir, WELCOME_SHOWCASE_IMAGE_NAME)
+  if (!(await pathExists(imagePath))) {
+    await mkdir(assetsDir, { recursive: true })
+    const base64 = WELCOME_SHOWCASE_IMAGE_DATA_URL.slice(WELCOME_SHOWCASE_IMAGE_DATA_URL.indexOf(',') + 1)
+    await fsWriteFile(imagePath, Buffer.from(base64, 'base64'))
+  }
 
-# 欢迎使用 MultiDeck 工作台
+  const mindmapPath = path.join(workspaceRoot, WELCOME_MINDMAP_DIR, WELCOME_MINDMAP_FILE_NAME)
+  if (!(await pathExists(mindmapPath))) {
+    await mkdir(path.dirname(mindmapPath), { recursive: true })
+    await fsWriteFile(mindmapPath, buildWelcomeMindmapContentFromTemplate(), 'utf-8')
+  }
 
-这是你的默认工作区，位于系统「文档」目录下的 \`${DEFAULT_WORKSPACE_DIR_NAME}\` 文件夹。
+  const welcomePath = path.join(workspaceRoot, WELCOME_NOTE_FILE_NAME)
+  const current = await fsReadFile(welcomePath, 'utf-8').catch(() => null)
+  if (current === null || isLegacyWelcomeNote(current)) {
+    await fsWriteFile(welcomePath, buildWelcomeNoteContent(), 'utf-8')
+  }
+}
 
-- **纯本地存储**：所有笔记都是普通 Markdown 文件，可以直接用其他编辑器（包括 Obsidian）打开。
-- **零格式入侵**：不会在文件中写入隐藏字段或私有语法，随时可以把整个文件夹迁走。
-- **兼容 Obsidian**：把这个文件夹作为 Obsidian Vault 打开即可无缝衔接。
-
-你可以在这里记录 AI 对话、整理素材、维护长期知识库。
-`
+async function pathExists(target: string): Promise<boolean> {
+  return stat(target).then(
+    () => true,
+    () => false
+  )
 }
 
 /**
  * 定位（必要时创建）默认工作区。
  * - 已存在时直接返回原路径，不重建、不覆盖用户文件。
- * - 首次创建时写入一份欢迎笔记。
+ * - 首次创建时写入欢迎笔记、示例图片与演示导图。
  * - 已经初始化过、但目录被删除时不静默重建：会话库不可用必须让调用方明确报错，
  *   否则捕捉和迁移会把数据写进一个用户以为已经删除的新目录。
  */
@@ -1106,6 +1137,7 @@ export async function ensureDefaultWorkspace(
     )
     if (alive) {
       authorizeWorkspaceRoot(defaultPath)
+      await seedDefaultWorkspaceContent(defaultPath)
       return { path: defaultPath, name: path.basename(defaultPath) }
     }
     confirmedDefaultWorkspacePath = null
@@ -1131,12 +1163,7 @@ export async function ensureDefaultWorkspace(
     await mkdir(defaultPath, { recursive: true })
   }
 
-  const welcomePath = path.join(defaultPath, WELCOME_NOTE_NAME)
-  try {
-    await stat(welcomePath)
-  } catch {
-    await fsWriteFile(welcomePath, buildWelcomeNoteContent(), 'utf-8')
-  }
+  await seedDefaultWorkspaceContent(defaultPath)
   await ensureDefaultGitignore(defaultPath).catch(() => undefined)
   await ensureAnnotationGitignore(defaultPath)
 
@@ -1670,6 +1697,9 @@ export async function createNode(
   relativePath: string,
   type: WorkbenchNodeType
 ): Promise<WorkbenchFileNode> {
+  if (isDefaultWorkbenchFolderPath(relativePath)) {
+    throw new Error('默认文件夹受管，不能在此创建')
+  }
   const safePath = await assertSafePath(workspaceRoot, relativePath)
 
   try {
@@ -1734,8 +1764,12 @@ export async function renameNode(
 
   const oldRelPosix = oldRelativePath.split(path.sep).join('/')
   const oldPathSegments = oldRelPosix.split('/').filter(Boolean)
-  if (oldPathSegments.includes(ASSETS_DIR_NAME)) {
-    throw new Error(`附件目录 ${ASSETS_DIR_NAME}/ 受管，请通过文档操作联动`)
+  if (
+    oldPathSegments.includes(ASSETS_DIR_NAME) ||
+    isDefaultWorkbenchFolderPath(oldRelPosix) ||
+    isDefaultWorkbenchFolderPath(newRelativePath)
+  ) {
+    throw new Error('默认文件夹受管，不能重命名或移动')
   }
 
   try {
@@ -2083,6 +2117,9 @@ export async function importExternalPaths(
   targetDirRelative: string,
   sourceAbsolutePaths: string[]
 ): Promise<{ imported: string[]; failed: { path: string; error: string }[]; pairs: Array<{ source: string; target: string }> }> {
+  if (targetDirRelative && isDefaultWorkbenchFolderPath(targetDirRelative)) {
+    throw new Error('默认文件夹受管，不能导入内容')
+  }
   const safeTargetDir = await assertSafePath(workspaceRoot, targetDirRelative)
   const normalizedRoot = path.resolve(workspaceRoot)
   // 复制是逐文件展开的批量写入，整段窗口抑制回声；
@@ -2161,6 +2198,9 @@ export async function moveNodeAcrossWorkspaces(
   const targetRoot = path.resolve(targetWorkspaceRoot)
   if (!sourceWorkspaceRoot || !targetWorkspaceRoot || !relativePath) {
     throw new Error('跨工作区移动参数无效')
+  }
+  if (isDefaultWorkbenchFolderPath(relativePath)) {
+    throw new Error('默认文件夹受管，不能移动')
   }
   if (normalizeWatchKey(sourceRoot) === normalizeWatchKey(targetRoot)) {
     throw new Error('目标工作区与当前工作区相同')
@@ -2296,15 +2336,23 @@ async function movePath(sourcePath: string, targetPath: string): Promise<void> {
  * 联动：删除 .md 文档时，连带回收其 assets/<文件名>/ 附件目录，避免孤儿目录
  */
 export async function deleteNode(workspaceRoot: string, relativePath: string): Promise<void> {
+  if (isMultideckDataFolderPath(relativePath)) {
+    throw new Error('项目数据目录受管，不能删除')
+  }
   const safePath = await assertSafePath(workspaceRoot, relativePath)
 
+  let info
   try {
-    await stat(safePath)
+    info = await stat(safePath)
   } catch (err: unknown) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
       return
     }
     throw err
+  }
+
+  if (isDefaultWorkbenchFolderPath(relativePath) && info.isDirectory() && !(await isDirectoryEmpty(safePath))) {
+    throw new Error('默认文件夹仅在为空时可删除')
   }
 
   markWorkspaceSelfWrite(workspaceRoot)
