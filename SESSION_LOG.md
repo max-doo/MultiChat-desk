@@ -2,6 +2,45 @@
 
 ## 2026-12-03
 
+### 15:03 | Codex
+
+- done: 代码块落盘链路补漏修复（追加）：markdown 导出层的下划线转义是上游链的无差别复刻 quirk——snake_case 词内下划线被转义为 \_ 噪音。修正为 CommonMark intra-word 豁免（转义推迟到格式标签装配后，修复单捕获组正则回调签名错位），irLossy/irRoundtrip/irSyntax 三个测试对照基准同步晋级。端到端重载复验：9 个验收段 53/53 全过（含粘贴落盘 P 段 4/4：fence+语言落盘、下划线无转义落盘、代码体逐行保真）；headless vitest 1229/1229 全绿、eslint/tsc 零告警。验收文件已恢复空白
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irSerialize.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irLossy.test.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irRoundtrip.test.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irSyntax.test.ts`
+  - `.memory/KNOWLEDGE.md`
+- lesson: String.replace 捕获组回调签名是 (match, capture..., offset, string)——单捕获组正则把第二参数当 offset 用静默错位；转义调用点在格式标签装配之前会被 ** 标记污染词内上下文判定；CommonMark 词内下划线永不构成强调——snake_case 转义是过度防御
+
+### 14:57 | Codex
+
+- done: workbench 表格交互复刻 BlockNote 原生：TableHandlesController 管线 + DESIGN token 换皮（行/列手柄拖拽移动、底/右缘扩展条批量加行列、五项菜单 portal）；tableLogic 纯逻辑层（末行列删除降级含表头行计数、扩展目标计数）；CDP 全量验收通过（悬停/菜单/插删/行列拖拽移动/列宽原生拖拽/撤销/单行降级删整表/表头保真/只读隐藏/亮暗两态截图）；修复 floating-ui useDismiss 吞 Escape（菜单关闭监听改 capture 阶段）
+- context: 另一线程同工作区并行开发代码块渲染，irSyntax/irLossy/irRoundtrip 3 个测试失败属其范围，与本任务无关（本任务 table 测试 35/35 通过）
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/tableActions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/tableLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/pluginSet.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/tableLogic.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/tableActions.test.ts`
+- lesson(promoted): floating-ui PositionPopover 的 useDismiss 在浮层 target 上 stopPropagation 掉 Escape——浮层内开自定义菜单时，Escape 关闭监听必须挂 capture 阶段（window capture 先于 target 处理器）；BN content.rows 全长含表头行，末行删除降级判定的临界是 rows-1<=headerRows 而非 rows<=1
+
+### 14:37 | Codex
+
+- done: workbench markdown 代码块五连 bug 修复与端到端验收：① 行首 Backspace 整块塌缩为普通文本且不可撤回（根因：BN 块 spec override 丢失 meta.code/扩展槽键盘——裸块落入 chainEnter 破坏性分行）；② 块内写入触发输入规则、不能 Tab 缩进（同根因，meta.code 断裂后 inputrules 在代码内照常触发）；③ 工具栏多行转代码块退化为内联碎片（根因：BN updateBlock 类型转换丢弃全部换行 + 逐块独立转换——修复为 mergeBlocksIntoCodeBlock 单事务合并）；④ 侧菜单转换网格多行合并单行（同根因，convertBlockToType 显式搬运 lineBreak）；⑤ 粘贴 markdown 围栏不识别且下划线被转义（根因：override 丢失 parse/parseContent——修复为 pasteLogic markdown 链 + irParse 直插管线）。CDP 端到端验收 45 项全部通过（A-D 键盘 7 项、E 行首退格 2 项、I 业界惯例矩阵 6 项、F 工具栏 5 项、G 侧菜单 2 项、H 粘贴/折叠/复制/语言 12 项、H2 补充 5 项、行号几何零偏差实证 + 截图目检）；headless vitest 1227 全绿、eslint/tsc 零告警
+- decision: 行首 Backspace 不采用 vanilla resetsTo 塌缩转换——转为 lineBreak 原子序列承载换行的段落（对齐 Notion 行结构保留观感）；多块选区转代码块采用行业惯例的合并单块语义且包单事务保证单次 undo；粘贴 markdown 走 irParse 直插绕开 BN HTML 管线（保真度优先）
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/markdown/core/pasteLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/pasteWiring.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+- lesson: BN 块 spec override 丢失面是三位一体：meta.code/defining/isolating + 扩展槽键盘/inputRules + parse/parseContent，缺一不可；BN updateBlock 类型转换丢弃全部换行，转换入口必须显式搬运 content；BN 文档 JSON 的 plain content 是 text 分片数组而非字符串；CDP 隐藏窗口键盘合成必须先 Emulation.setFocusEmulationEnabled；Windows 剪贴板写读往返把 LF 规范化为 CRLF（验收断言须兼容）
+
 ### 13:21 | Codex
 
 - done: Change the Agent type badge/icon color from emerald green to pink across knowledge-base sidebar and free-workbench shared metadata.
