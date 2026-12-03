@@ -34,6 +34,7 @@ import {
   defaultStyleSpecs
 } from '@blocknote/core'
 import { createNumberedIndexingPlugin } from './numberedIndexing'
+import { parseInlineLines } from './irParse'
 import type {
   IrAlertType,
   IrBlock,
@@ -678,6 +679,22 @@ function bnInlineToPlainTextPart(part: unknown): string {
   return ''
 }
 
+/**
+ * plain 文本 → BN inline 内容（markdown 行内重解释）。
+ *
+ * 用途：codeBlock/equationBlock 转回 inline 内容系块（段落/标题/列表等）的 content 组装。
+ * 纯文本搬运会把 `**`、`` ` ``、`_` 等按字面保留——导出时为防止被 markdown 重新解析
+ * 必须转义成 `\*\*`、`\``，产生用户可见的反斜杠噪音（2026-12-03 用户实证反馈）。
+ * 业界惯例（Notion 的代码块转文本）是把符号按 markdown 行内语法重新解释：
+ * `**粗体**` 还原为粗体格式、`` `code` `` 还原为行内代码，格式信息无损返回，
+ * 转义从源头失去存在必要。行间以 lineBreak 原子承载（soft 换行语义，
+ * 与文本→代码方向的 lineBreak 搬运互逆）。
+ */
+export function plainTextToBnInlines(text: string): BnJsonInline[] {
+  const inlines = parseInlineLines(text.split('\n'))
+  return irInlinesToBn(inlines)
+}
+
 /** 表格单元格内容提取：inline 数组 / tableCell 对象（含 tableParagraph 下钻）双形态兼容 */
 function bnCellToIrInline(cell: unknown): IrInline[] {
   if (typeof cell === 'string') {
@@ -876,6 +893,11 @@ function makeEditableStubRender(tag: string) {
       return { dom: {} as HTMLElement }
     }
     const dom = document.createElement(tag)
+    // 代码系标签（code/pre）拼写检查关闭：标识符/DSL 非自然语言，
+    // 浏览器拼写检查的红色波浪线在其中全是误报（业界编辑器惯例）
+    if (tag === 'code' || tag === 'pre') {
+      dom.spellcheck = false
+    }
     const contentDOM = document.createElement('span')
     dom.appendChild(contentDOM)
     return { dom, contentDOM }

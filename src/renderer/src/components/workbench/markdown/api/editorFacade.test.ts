@@ -365,6 +365,55 @@ describe('格式化命令', () => {
     expect(after).toContain('hello')
   })
 
+  it('inlineCode 原子：跨块多行选区逐段包裹保留换行结构（2026-12-03 用户裁定）', () => {
+    const { facade, editor } = boot([para('first row'), para('second row')])
+    const blocks = facade.topLevelBlocks()
+    facade.setSelection({
+      anchor: { blockKey: blocks[0].key, textOffset: 0 },
+      focus: { blockKey: blocks[1].key, textOffset: blocks[1].textLength }
+    })
+    facade.toggleInlineFormat('code')
+    const docJson = JSON.stringify(editor.document)
+    // 每段一个独立 inlineCode 原子，换行结构（两个块）原样保留
+    expect((docJson.match(/inlineCode/g) ?? []).length).toBe(2)
+    expect(docJson).toContain('first row')
+    expect(docJson).toContain('second row')
+    expect(editor.document.length).toBe(2)
+    // 单次 undo 完整还原（同一事务）
+    expect(facade.undo()).toBe(true)
+    const restored = JSON.stringify(editor.document)
+    expect(restored).not.toContain('inlineCode')
+    expect(editor.document.length).toBe(2)
+  })
+
+  it('inlineCode 原子：含软换行选区逐行段包裹，lineBreak 原子不被吞掉', () => {
+    const { facade, editor } = boot([
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'soft one', styles: {} },
+          { type: 'lineBreak', props: {} },
+          { type: 'text', text: 'soft two', styles: {} }
+        ]
+      } as never
+    ])
+    const key = facade.topLevelBlocks()[0].key
+    const len = facade.topLevelBlocks()[0].textLength
+    facade.setSelection({ anchor: { blockKey: key, textOffset: 0 }, focus: { blockKey: key, textOffset: len } })
+    facade.toggleInlineFormat('code')
+    const blockJson = JSON.stringify(editor.document[0])
+    expect((blockJson.match(/inlineCode/g) ?? []).length).toBe(2)
+    expect(blockJson).toContain('lineBreak')
+    // 解包：覆盖两个原子的选区一次性全部解包
+    facade.setSelection({ anchor: { blockKey: key, textOffset: 0 }, focus: { blockKey: key, textOffset: len } })
+    facade.toggleInlineFormat('code')
+    const restored = JSON.stringify(editor.document[0])
+    expect(restored).not.toContain('inlineCode')
+    expect(restored).toContain('lineBreak')
+    expect(restored).toContain('soft one')
+    expect(restored).toContain('soft two')
+  })
+
   it('getBlockTypeInfo 回显 heading/level/listType/quote', () => {
     const { facade } = bootFromMarkdown('## 标题\n\n- 列表\n\n> 引用')
     const blocks = facade.topLevelBlocks()

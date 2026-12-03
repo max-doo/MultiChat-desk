@@ -585,6 +585,7 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
         >
           <div
             ref={stageRef}
+            data-workbench-stage="true"
             className="relative w-full min-h-full px-6 pt-6 pb-20"
           >
             {/* stageRef：GitGutter 定位锚在用；MarginNotes 迁移波次沿用 */}

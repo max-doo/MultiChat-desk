@@ -20,6 +20,7 @@ import { MarkdownInsertReplyBridge } from './insertReply'
 import { MarkdownTableInteractions } from './tableActions'
 import { MarkdownFloatingToolbar } from './floatingToolbar'
 import { MarkdownHeadingFoldInteractions, type HeadingFoldAdapterInternal } from './headingFold'
+import { MarkdownMarqueeSelection } from './marqueeSelection'
 import { registerMarkdownFindProvider } from './findProvider'
 import { ensureMarkdownUxStyles } from './uxStyles'
 import type { PasteHostContext } from './pasteWiring'
@@ -67,6 +68,7 @@ export function MarkdownUxPluginSet({
       <MarkdownSlashMenu />
       <MarkdownFindProviderMount />
       <MarkdownInsertReplyBridge />
+      <MarkdownMarqueeSelection />
     </>
   )
 }

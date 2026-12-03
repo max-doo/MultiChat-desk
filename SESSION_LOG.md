@@ -2,6 +2,91 @@
 
 ## 2026-12-03
 
+### 17:41 | Codex
+
+- done: 发布 v1.3.7：版本号升级 + changelog 编写，包含 markdown 编辑器框选/表格/代码块打磨与工作台开箱体验
+- context: v1.3.6 发布后的增量修复与打磨
+- modified:
+  - `package.json`
+  - `CHANGELOG.md`
+
+### 17:34 | Codex
+
+- done: 修复框选块选区多行整体拖拽缺陷：块选区从边界 TextSelection 切换为 BN 内部 MultipleNodeSelection（经 Selection.fromJSON type=multiple-node 注册表构造真身类实例），使侧菜单拖拽管线 Hn 的 instanceof+nodes.length>1 多选判定命中，多行选中可整体拖拽移动；readBlockSelection 同步改为 MNS 鸭式识别+边界 TextSelection 回退形态兼容
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelection.tsx`
+- lesson(promoted): BlockNote 多选拖拽判定根因：dragging.ts 的 Hn 用 instanceof MultipleNodeSelection && nodes.length>1 判定多块整体移动；跨块 TextSelection 在同层块间 anchor/head 的 node() 是同一 blockGroup 实例，会被判成单块拖拽。MultipleNodeSelection 未公开导出但已 Selection.jsonID('multiple-node') 注册，可经 Selection.fromJSON(doc,{type:'multiple-node',anchor,head}) 构造真身实例；其收集逻辑要求 anchor/head 位于容器们共同父节点（blockGroup）内部的边界位置（depth==1），即 posBeforeNode(首容器) 与 posBeforeNode(末容器)+nodeSize
+
+### 17:03 | Codex
+
+- done: 飞书式框选 v2 架构重写：块选区改为跨块边界 TextSelection（CDP 实证浏览器原生整块高亮表格/代码块/图片，复制删除走 PM range 语义），键入拦截替换为字符新建段落，整块拖拽移动复用侧菜单 blockDragStart 管线（draggable 挂载 + dragstart 委托），框选触发区收窄为内容区域外部（内部空白保持原生光标/文本选择）
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelection.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelectionLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelectionLogic.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/uxStyles.ts`
+- lesson: BlockNote 块级选区的最佳载体是跨块边界 TextSelection：端点压在 blockContainer 边界上，PM 仅 dev 警告不抛错，浏览器原生渲染整块高亮且 slice 含完整原子块；但 PM 原生文本插入对边界选区会把字符插进错误块（必须 keydown/beforeinput capture 拦截手工替换），且 PM 1.4.4 TextSelection.map 在任何文档变更后把边界端点吸附回文本位置（块选区天然一次性）；整块移动复用 sideMenuExt.blockDragStart 即可——Hn 内部检测多选选区整块序列化，零自造移动逻辑；HTML5 拖拽绝不可在 draggable 元素 mousedown 上 preventDefault（dragstart 完全不发）
+- unresolved: 用户自行桌面验收 v2：框选/块选区操作/整块拖拽移动
+
+### 16:43 | Codex
+
+- done: 修复换行模式行号错位：行号槽改双路径渲染——不换行走静态等距列，换行走 PM coordsAtPos 逐逻辑行实测坐标的绝对定位（折行视觉续行不占行号，VS Code 惯例）；gutter 高度按内容实测 bottom 显式写入，宽度由隐形 sizer 撑开；ResizeObserver 只在宽度变化时重测
+- context: 用户截图反馈换行模式下行号 gutter 不自适应折行后的行高
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- lesson(promoted): 坐标测量验证必须用展开式 Range（setEnd 到下一字符）取 rect——collapsed range 在空行/行尾位置 getBoundingClientRect 返回全零矩形，会制造出『错位』假象（探针本身坏掉，实际对齐是完美的）；ResizeObserver 观察自身高度会自激（measure→setState→高度变→resize→measure 循环致 React 更新深度超限整树卸载），只按宽度变化门控
+
+### 16:30 | Codex
+
+- done: 代码块 header 新增换行模式切换：默认自动换行（pre-wrap + overflow-wrap:anywhere），点击切到不换行（pre + 容器横向滚动）；chip 文案即当前模式，localStorage 记住最近选择作为新块默认值；不换行下行号仍按逻辑行对齐（VS Code 惯例）
+- context: 用户要求 header 右上角加换行模式选择，默认自动换行
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- lesson: BN 块 spec 内纯视图偏好不进 propSchema（markdown 无 wrap 语义，落盘即成幽灵数据）；跨会话默认值用 localStorage 记忆最近选择，单块会话内独立切换
+
+### 16:13 | Codex
+
+- done: 修复代码块转正文转义噪音：新增 plainTextToBnInlines（按 markdown 行内语法重解释符号），slashMenu 与 editorFacade 两条转换路径统一接入，** 恢复粗体格式而非 \\*\\* 转义；eslint 零告警、markdown 全套 vitest 1250/1250 通过
+- context: 用户反馈代码块转正文后 ** 变 \\*\\* 等转义符号污染；根因是字面文本搬运迫使导出转义，改为 Notion 式行内语法重解释，格式无损返回
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.ts`
+- unresolved: 粘贴围栏代码块时 newline 周期性丢失（line_N 重复模式稳定复现，yaml/python 不触发）根因未查明，线索在 scratch/cdp-paste-bisect25/26
+
+### 16:11 | Codex
+
+- done: 实现 markdown 编辑器飞书式框选：空白区按住左键拖拽框选多行块（marqueeSelection 插件 + 纯逻辑单测），装配进 MarkdownUxPluginSet；舞台补 data-workbench-stage 标记；命中行高亮样式入 uxStyles
+- added:
+  - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelection.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelectionLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelectionLogic.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/pluginSet.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/uxStyles.ts`
+- lesson: apply_patch 的空白行必须以单独 + 前缀表示，裸空行会报 invalid hunk header；tsc 偶发的 Cannot find name 误报（import 明明存在）可能是过期 tsbuildinfo 增量缓存污染，删缓存重跑即可；BlockNote 0.57 setSelection 是原生跨块 TextSelection（锚在首块内容起点、头在末块内容终点），空内容原子块（图片/公式/表格）不能作端点会抛错，需向内扫描；NodeSelection 整块选位置 = getNodeById 的 posBeforeNode+1（blockContent 节点），视觉高亮由官方 ProseMirror-selectednode 样式承担
+- unresolved: 用户自行桌面验收框选交互；工作区存在他人未完成的 WIP 改动（irBlockNote/editorFacade/codeBlock），未提交本次改动
+
+### 15:49 | Codex
+
+- done: 代码块交互三项修复（用户验收反馈一轮）：① 行首 Backspace 不再做整块转换——非空代码块静默吞掉（代码编辑器惯例），仅空代码块复位为段落；② 行内代码跨行选区按行段逐段包裹 inlineCode 原子（原实现 replace(/\\n/g,' ') 吞掉全部换行），PM 位置连续性天然分段，解包支持选区内多原子一次性还原，全程单事务单次 undo；③ Enter 缩进继承（代码编辑器惯例），末尾空白行 Enter 退出块（空白感知适配缩进继承，对齐 Notion 空行退出语义），中间空行不误退。headless editorFacade 40/40 全绿（含新增跨块/软换行多段包裹 2 测试）
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.ts`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.test.ts`
+- lesson: 行首 Backspace 的块转换本身就是破坏性意外——用户期望代码编辑器语义（无字符可删则无操作）；原子 inline 无法跨行是格式系统的结构性约束，跨行格式化的业界惯例是逐行段应用而非吞并换行；prosemirror 文档序遍历中 PM 位置连续性是最可靠的分段判据
+
+### 15:48 | Codex
+
+- done: 拼写检查误报修复（用户验收反馈）：浏览器对可编辑区域的默认拼写检查在代码块/行内代码里把 snake_case 等标识符标红波浪线。codeBlock React 渲染加 spellCheck=false、irBlockNote makeEditableStubRender 对 code/pre 标签统一加 spellcheck=false（inlineCode 同源修复）。eslint/tsc 零告警
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+- lesson: Chromium 对 contenteditable 区域的拼写检查默认开启，代码系可编辑区域必须显式 spellcheck=false——标识符不是自然语言，误报率 100%
+
 ### 15:03 | Codex
 
 - done: 代码块落盘链路补漏修复（追加）：markdown 导出层的下划线转义是上游链的无差别复刻 quirk——snake_case 词内下划线被转义为 \_ 噪音。修正为 CommonMark intra-word 豁免（转义推迟到格式标签装配后，修复单捕获组正则回调签名错位），irLossy/irRoundtrip/irSyntax 三个测试对照基准同步晋级。端到端重载复验：9 个验收段 53/53 全过（含粘贴落盘 P 段 4/4：fence+语言落盘、下划线无转义落盘、代码体逐行保真）；headless vitest 1229/1229 全绿、eslint/tsc 零告警。验收文件已恢复空白

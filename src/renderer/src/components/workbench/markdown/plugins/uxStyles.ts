@@ -45,6 +45,22 @@ const CSS_TEXT = `
   color: #a3a3a3;
   background-color: rgba(163, 163, 163, 0.2);
 }
+/* 框选命中行的拖动期高亮：配色与 BN 原生 ProseMirror-selectednode 家族一致
+   （#64a0ff 系），松手后由原生选区接管视觉 */
+.bn-block.mc-bn-marquee-hit > .bn-block-content {
+  background-color: rgba(100, 160, 255, 0.15);
+  border-radius: 4px;
+}
+/* 块选区内的行：grab 光标提示可拖拽（飞书同款语义）。
+   覆盖文字默认 text 光标需穿透 inline 内容层 */
+.bn-block.mc-bn-blocksel-row,
+.bn-block.mc-bn-blocksel-row * {
+  cursor: grab;
+}
+.bn-block.mc-bn-blocksel-row:active,
+.bn-block.mc-bn-blocksel-row:active * {
+  cursor: grabbing;
+}
 `
 
 /** 幂等注入 UX 样式（模块加载即调用一次；HMR/多实例安全） */

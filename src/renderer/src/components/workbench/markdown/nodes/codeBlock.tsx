@@ -32,7 +32,7 @@
  * 本 spec 用更直接的等价物：enter:'line-break'（块内换行）+ isolating:false。
  * Shift-Enter 落进默认「退出到块后新段落」语义，与 BN 默认一致。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactCustomBlockFrameProps, ReactCustomBlockRenderProps } from '@blocknote/react'
 import { createReactBlockSpec } from '@blocknote/react'
@@ -53,6 +53,29 @@ export const codeBlockConfig = {
 
 /** 超过该行数的代码块初始为折叠态（挂载时计算一次，编辑过程不自动折叠） */
 const CODE_FOLD_THRESHOLD_LINES = 25
+
+/**
+ * 换行偏好的存取（localStorage）：markdown 序列化无 wrap 语义，逐块落盘不可能；
+ * 全局记住最近一次选择作为新块默认值（对齐 VS Code 全局 wordWrap 心智），
+ * 单块在会话内仍可独立切换互不影响。无存储值时默认自动换行（用户裁定）。
+ */
+const WRAP_PREF_KEY = 'mc-md-codeblock-wrap'
+
+function readWrapPreference(): boolean {
+  try {
+    return localStorage.getItem(WRAP_PREF_KEY) !== 'nowrap'
+  } catch {
+    return true
+  }
+}
+
+function writeWrapPreference(wrap: boolean): void {
+  try {
+    localStorage.setItem(WRAP_PREF_KEY, wrap ? 'wrap' : 'nowrap')
+  } catch {
+    /* 隐私模式等写失败场景：退化为会话内状态，无功能损失 */
+  }
+}
 
 interface LanguageEntry {
   id: string
@@ -226,7 +249,9 @@ function CodeLanguagePicker({ anchorRect, current, onPick, onClose }: LanguagePi
 
 /** 内容渲染：plain 内容的可编辑挂载点（pre 语义，与 vanilla override 同形） */
 function CodeBlockRender(props: ReactCustomBlockRenderProps<typeof codeBlockConfig>): JSX.Element {
-  return <pre ref={props.contentRef} className="mc-codeblock-pre" />
+  // spellCheck=false：代码文本是标识符/ DSL 而非自然语言，浏览器拼写检查的
+  // 红色波浪线在代码块里全是误报（业界编辑器惯例——Notion/GitHub 同样禁用）
+  return <pre ref={props.contentRef} className="mc-codeblock-pre" spellCheck={false} />
 }
 
 function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig>): JSX.Element {
@@ -236,15 +261,111 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
   const foldable = lineCount > CODE_FOLD_THRESHOLD_LINES
   // 挂载时按行数定初始折叠态；编辑过程不自动折叠（输入行数增长不打断打字）
   const [collapsed, setCollapsed] = useState(() => lineCount > CODE_FOLD_THRESHOLD_LINES)
+  // 换行模式是纯视图偏好（默认自动换行）：不落盘、不进文档 JSON——
+  // markdown 序列化无对应语义，写盘会在往返后成为幽灵数据。
+  // 不换行态行号仍按逻辑行对齐（wrapped 视觉行不分配行号，对齐 VS Code 惯例）。
+  const [wrap, setWrap] = useState(readWrapPreference)
   const [pickerAnchor, setPickerAnchor] = useState<DOMRect | null>(null)
   const [copied, setCopied] = useState(false)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const langButtonRef = useRef<HTMLButtonElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
+  const gutterRef = useRef<HTMLDivElement | null>(null)
+  // 换行模式的行号逐逻辑行测量对齐（折行的视觉续行不分配行号，VS Code 惯例）：
+  // lineTops[i] = 第 i+1 行内容起点的相对纵坐标，gutterHeight 同步内容总高。
+  // 不换行模式行高等距不需要测量（null 走静态列路径）。
+  const [gutterGeometry, setGutterGeometry] = useState<{ tops: number[]; height: number } | null>(null)
   // 只读态（写租约被夺/系统文件保护）下禁用语言编辑——updateBlock 的程序化
   // 写入在只读下仍会修改文档（同步链照走），产生无法落盘的隐性脏改；
   // 折叠与复制是纯视图/剪贴板行为，不受影响。
   const editable = props.editor.isEditable
+
+  // 行号测量（仅换行模式）：PM coordsAtPos 逐行起点换算相对 gutter 的纵坐标。
+  // 内容折行高度随行宽变化，body 宽度变化（窗口/侧栏/分栏调整）必须重测。
+  useLayoutEffect(() => {
+    if (!wrap) {
+      setGutterGeometry(null)
+      return
+    }
+    const measure = (): void => {
+      const gutter = gutterRef.current
+      const body = bodyRef.current
+      if (!gutter || !body) return
+      interface LoosePmNode {
+        attrs?: { id?: unknown }
+        textContent?: string
+      }
+      const view = (props.editor as unknown as {
+        _tiptapEditor?: {
+          view?: {
+            state: { doc: { descendants: (cb: (node: LoosePmNode, pos: number) => boolean) => void } }
+            coordsAtPos: (pos: number) => { top: number; bottom: number }
+          }
+        }
+      })._tiptapEditor?.view
+      if (!view) return
+      // 定位本块的 PM 节点与文本内容起点（blockContainer 内容盒子在 blockPos+1，
+      // 首个文本偏移 0 对应 PM 位置 blockPos+2——分支节点内容起点 +1 规则）
+      let blockPos = -1
+      let liveText = ''
+      view.state.doc.descendants((node: LoosePmNode, pos: number): boolean => {
+        if (blockPos >= 0) return false
+        if (node.attrs?.id === props.block.id) {
+          blockPos = pos
+          liveText = node.textContent ?? ''
+          return false
+        }
+        return true
+      })
+      if (blockPos < 0) return
+      // text 内容起点：blockContainer(pos) > blockContent(pos+1) > 文本偏移 0 = pos+2
+      const textBase = blockPos + 2
+      if (!liveText) {
+        setGutterGeometry(null)
+        return
+      }
+      const gutterRect = gutter.getBoundingClientRect()
+      const lineStartOffsets: number[] = [0]
+      for (let i = 0; i < liveText.length; i++) {
+        if (liveText[i] === '\n') lineStartOffsets.push(i + 1)
+      }
+      const tops: number[] = []
+      let bottomMax = 0
+      for (const offset of lineStartOffsets) {
+        const coords = view.coordsAtPos(textBase + offset)
+        if (!coords) continue
+        tops.push(coords.top - gutterRect.top)
+        bottomMax = Math.max(bottomMax, coords.bottom - gutterRect.top)
+      }
+      if (tops.length === 0) return
+      setGutterGeometry((prev) => {
+        if (
+          prev &&
+          prev.tops.length === tops.length &&
+          prev.tops.every((top, i) => Math.abs(top - tops[i]) < 0.5) &&
+          Math.abs(prev.height - bottomMax) < 0.5
+        ) {
+          return prev
+        }
+        return { tops, height: bottomMax }
+      })
+    }
+    measure()
+    const body = bodyRef.current
+    if (!body) return
+    // 只在宽度变化时重测——折行只随行宽变化；gutter 高度本身会影响 body
+    // 高度（flex 同列），裸 observe 会形成 measure→setState→高度变化→resize
+    // →measure 的自激循环（React 更新深度超限整树卸载，2026-12-03 实证）。
+    let lastWidth = body.clientWidth
+    const observer = new ResizeObserver(() => {
+      const width = body.clientWidth
+      if (width === lastWidth) return
+      lastWidth = width
+      measure()
+    })
+    observer.observe(body)
+    return () => observer.disconnect()
+  }, [wrap, codeText, props.editor, props.block.id])
 
   // 进入折叠态时容器内滚动复位到顶部——保留展开中途的 scrollTop 会让折叠
   // 视图落在内容中段，视觉上像「开头被吃掉」，与折叠的预览语义不符
@@ -276,13 +397,15 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
       .catch(() => undefined)
   }
 
-  // 行号逐行成列（white-space: pre 渲染换行；与内容同字号行高，
-  // 行对齐由与内容同值的 padding-top 保证）
+  // 行号两种渲染路径：
+  // - 不换行：静态整列（white-space:pre + 等行高天然逐行对齐，零测量成本）；
+  // - 换行：绝对定位逐行贴坐标（折行使内容行不再等高，静态列必然错位）。
   const gutterLines = Array.from({ length: lineCount }, (_, index) => index + 1).join('\n')
+  const measured = wrap && gutterGeometry !== null
 
   return (
     <div
-      className={`mc-codeblock${collapsed ? ' mc-codeblock-collapsed' : ''}`}
+      className={`mc-codeblock${collapsed ? ' mc-codeblock-collapsed' : ''}${wrap ? '' : ' mc-codeblock-nowrap'}`}
       data-foldable={foldable ? 'true' : 'false'}
     >
       <div className="mc-codeblock-header" contentEditable={false}>
@@ -306,6 +429,22 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
           {languageLabel(rawLanguage)}
         </button>
         <span className="mc-codeblock-header-spacer" />
+        <button
+          type="button"
+          className={`mc-codeblock-wrap${wrap ? ' mc-codeblock-wrap-active' : ''}`}
+          title={wrap ? '自动换行（点击切换为不换行）' : '不换行（点击切换为自动换行）'}
+          aria-pressed={wrap}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() =>
+            setWrap((prev) => {
+              const next = !prev
+              writeWrapPreference(next)
+              return next
+            })
+          }
+        >
+          {wrap ? '自动换行' : '不换行'}
+        </button>
         {foldable && (
           <button
             type="button"
@@ -337,9 +476,26 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
         行号槽与内容同处一个纵向滚动容器，随内容同步滚动。
       */}
       <div ref={bodyRef} className="mc-codeblock-body">
-        <div className="mc-codeblock-gutter" aria-hidden>
-          {gutterLines}
-        </div>
+        {measured ? (
+          <div
+            ref={gutterRef}
+            className="mc-codeblock-gutter mc-codeblock-gutter-measured"
+            style={{ height: gutterGeometry.height }}
+            aria-hidden
+          >
+            {/* 宽度参照：绝对定位的数字不参与布局，列宽由最大行号的隐形尺寸撑开 */}
+            <span className="mc-codeblock-gutter-sizer">{lineCount}</span>
+            {gutterGeometry.tops.map((top, index) => (
+              <span key={index} className="mc-codeblock-gutter-num" style={{ top }}>
+                {index + 1}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div ref={gutterRef} className="mc-codeblock-gutter" aria-hidden>
+            {gutterLines}
+          </div>
+        )}
         <div ref={props.slotRef} className="mc-codeblock-slot" />
       </div>
       {pickerAnchor && (
@@ -391,17 +547,6 @@ function parseCodeBlockContent({ el, schema }: { el: HTMLElement; schema: PmSche
   }).content
 }
 
-/** 纯文本行内序列（换行拆为 lineBreak 原子——段落内换行的文档内形态） */
-function textToLineBreakInlines(text: string): unknown[] {
-  const inlines: unknown[] = []
-  const lines = text.split('\n')
-  lines.forEach((line, index) => {
-    if (index > 0) inlines.push({ type: 'lineBreak', props: {} })
-    if (line.length > 0) inlines.push({ type: 'text', text: line, styles: {} })
-  })
-  return inlines
-}
-
 /**
  * 代码块键盘行为扩展（BN 默认 CodeKeyboardShortcutsExtension 的移植 + 行首 Backspace 语义修正）。
  *
@@ -425,10 +570,18 @@ const codeBlockKeyboardShortcutsExtension = {
         const $from = (tr as { selection: { $from: { pos: number; parentOffset: number; parent: { nodeSize: number; textContent: string } } } })
           .selection.$from
         const atEnd = $from.parentOffset === $from.parent.nodeSize - 2
-        const doubleTrailingNewline = $from.parent.textContent.endsWith('\n\n')
-        if (atEnd && doubleTrailingNewline) {
+        // 缩进继承（代码编辑器惯例）：Enter 在行内换行时自动带上当前行的行首缩进；
+        // 代价是纯空白尾行语义变化——光标位于末尾空白行（空行或仅缩进）时按 Enter
+        // 不再续行而是退出块（对齐 Notion「空行 Enter 退出」惯例），退出时擦除该
+        // 空白行与其行首换行，块内容无残留缩进碎片。
+        const parentText = $from.parent.textContent
+        const before = parentText.slice(0, $from.parentOffset)
+        const lineStart = before.lastIndexOf('\n') + 1
+        const linePrefix = before.slice(lineStart)
+        if (atEnd && lineStart > 0 && /^[ \t]*$/.test(linePrefix) && before.slice(0, lineStart - 1).length > 0) {
           const deletable = tr as { delete: (from: number, to: number) => void }
-          deletable.delete($from.pos - 2, $from.pos)
+          // 删除区间 = 本行换行符 + 本行空白（pos-linePrefix-1 .. pos）
+          deletable.delete($from.pos - linePrefix.length - 1, $from.pos)
           if (nextBlock) {
             editor.setTextCursorPosition(nextBlock as never, 'start')
             return true
@@ -437,8 +590,10 @@ const codeBlockKeyboardShortcutsExtension = {
           editor.setTextCursorPosition(inserted as never, 'start')
           return true
         }
+        const indentMatch = /^[ \t]*/.exec(linePrefix)
+        const indent = indentMatch ? indentMatch[0] : ''
         const insertable = tr as { insertText: (text: string, from?: number, to?: number) => void }
-        insertable.insertText('\n')
+        insertable.insertText('\n' + indent)
         return true
       }),
     'Shift-Enter': ({ editor }: { editor: BlockNoteEditor }) =>
@@ -476,8 +631,10 @@ const codeBlockKeyboardShortcutsExtension = {
         return true
       }),
     Backspace: ({ editor }: { editor: BlockNoteEditor }) => {
-      // 行首 Backspace：转换为换行结构完整的段落（替代 vanilla resetsTo 的塌缩转换）。
-      // 空选区 + 内容起点才接管；其余位置放行默认逐字符删除与合并链。
+      // 行首 Backspace 语义（2026-12-03 用户裁定）：非空代码块不做任何类型转换——
+      // 光标前无字符可删，静默吞掉（代码编辑器惯例；整块转普通文本曾是用户投诉的
+      // 破坏性意外）。空代码块复位为段落（空壳清理惯例）。选区非空/非行首位置
+      // 放行默认逐字符删除与合并链。
       const { block } = editor.getTextCursorPosition()
       if (block.type !== 'codeBlock') return false
       const selection = (editor._tiptapEditor as unknown as {
@@ -485,21 +642,10 @@ const codeBlockKeyboardShortcutsExtension = {
       }).state.selection
       if (!selection.empty) return false
       if (selection.$from.parentOffset !== 0) return false
-      // 注意：BN 文档 JSON 的 plain content 落地形态是 text 分片数组而非字符串
-      // （实证：'line one\nline two' → [{type:'text',text:'line one\nline two'}]），
-      // 必须经 plainContentText 提取——直接按字符串读会得到空串误入空块分支。
       const text = plainContentText((block as { content?: unknown }).content)
       if (text.length === 0) {
-        // 空代码块行首退格：复位为段落（industry 惯例的空壳清理）
         editor.updateBlock(block as never, { type: 'paragraph', props: {} } as never)
-        return true
       }
-      editor.updateBlock(block as never, {
-        type: 'paragraph',
-        props: {},
-        content: textToLineBreakInlines(text) as never
-      } as never)
-      editor.setTextCursorPosition((block as { id: string }).id as never, 'start')
       return true
     },
     Delete: ({ editor }: { editor: BlockNoteEditor }) =>

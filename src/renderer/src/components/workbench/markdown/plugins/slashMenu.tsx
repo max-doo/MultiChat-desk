@@ -56,7 +56,7 @@ import {
 import type { BlockNoteEditor } from '@blocknote/core'
 import { AppIcon } from '../../../icons/AppIcon'
 import { MarkdownEquationEditor } from './equationInteractions'
-import { bnBlockToIr, bnContentToPlainText } from '../core/irBlockNote'
+import { bnBlockToIr, bnContentToPlainText, plainTextToBnInlines } from '../core/irBlockNote'
 import { serializeIrBlock } from '../core/irSerialize'
 import { MC_MARKDOWN_BLOCK_MIME, endMarkdownBlockDrag, startMarkdownBlockDrag } from '../blockDragState'
 import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
@@ -390,12 +390,10 @@ export function convertBlockToType(editor: BlockNoteEditor, block: MenuBlock, co
     update.content = bnContentToPlainText(block.content)
   } else if (!targetIsPlain && sourceIsPlain) {
     const text = bnContentToPlainText(block.content)
-    const inlines: unknown[] = []
-    text.split('\n').forEach((line, index) => {
-      if (index > 0) inlines.push({ type: 'lineBreak', props: {} })
-      if (line.length > 0) inlines.push({ type: 'text', text: line, styles: {} })
-    })
-    update.content = inlines
+    // markdown 行内重解释（2026-12-03 用户裁定）：`**`/`` ` `` 等符号还原为
+    // 对应格式而非字面文本——字面搬运的导出转义（\*\*）是用户可见的噪音，
+    // 业界惯例（Notion）转回正文即恢复富文本语义
+    update.content = plainTextToBnInlines(text)
   }
   bnEditor.updateBlock(block, update as never)
 }

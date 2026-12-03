@@ -610,6 +610,42 @@
 }
 
 /*
+ * 换行模式 chip（与语言 chip 同族）：文案即当前模式（自动换行/不换行），
+ * active 态用底色与未激活区分。纯视图状态，不落盘。
+ */
+.mc-codeblock-wrap {
+  font-size: 12px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 5px;
+  color: rgb(90, 94, 99);
+  font-family: inherit;
+  cursor: pointer;
+}
+.mc-codeblock-wrap:hover {
+  background-color: rgba(0, 0, 0, 0.06);
+  color: rgb(50, 54, 59);
+}
+.mc-codeblock-wrap-active {
+  background-color: rgba(0, 0, 0, 0.07);
+  color: rgb(50, 54, 59);
+}
+.dark .mc-codeblock-wrap,
+[data-reader-theme='dark'] .mc-codeblock-wrap {
+  color: rgb(150, 154, 160);
+}
+.dark .mc-codeblock-wrap:hover,
+[data-reader-theme='dark'] .mc-codeblock-wrap:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: rgb(200, 204, 210);
+}
+.dark .mc-codeblock-wrap-active,
+[data-reader-theme='dark'] .mc-codeblock-wrap-active {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: rgb(200, 204, 210);
+}
+
+/*
  * 纵向滚动与折叠几何（用户验收语义）：
  * - body 是唯一纵向滚动容器，flex 行承载「行号槽 + 内容槽」；
  * - 折叠态 clamp 到 480px（约 24 行）可容器内滚动预览；
@@ -663,6 +699,32 @@
   color: #7d9683;
 }
 
+/*
+ * 换行模式的测量对齐行号槽：数字按 PM coordsAtPos 实测坐标绝对定位
+ * （折行的视觉续行不占行号，对齐 VS Code）。width 由隐形 sizer 以
+ * max-content 撑开最大行号位数；height:0+overflow:hidden 不参与纵向布局，
+ * 槽高由 React 按内容实测 bottom 显式写入。
+ */
+.mc-codeblock-gutter-measured {
+  position: relative;
+  white-space: normal;
+}
+.mc-codeblock-gutter-sizer {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+  text-align: right;
+}
+.mc-codeblock-gutter-num {
+  position: absolute;
+  right: 8px;
+  line-height: inherit;
+  text-align: right;
+  white-space: pre;
+}
+
 .mc-codeblock-slot {
   flex: 1;
   min-width: 0;
@@ -698,7 +760,19 @@
    */
   padding: 0 0 8px;
   font-family: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/*
+ * 不换行模式：pre 硬换行（长行不折叠），内容槽恢复横向滚动；
+ * 行号仍按逻辑行计数（wrapped 视觉行无行号，对齐 VS Code 惯例）。
+ */
+.mc-codeblock-nowrap .bn-block-content[data-content-type='codeBlock'] pre {
   white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 /* ================================ 列表 ================================ */

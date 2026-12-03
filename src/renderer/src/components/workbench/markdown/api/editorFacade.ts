@@ -20,7 +20,7 @@
 import { blockToNode, type BlockNoteEditor } from '@blocknote/core'
 import { undoDepth, redoDepth } from '@tiptap/pm/history'
 import { TextSelection } from '@tiptap/pm/state'
-import { bnBlockToIr, generateBnBlockId, irBlocksToBnJson, type BnJsonBlock } from '../core/irBlockNote'
+import { bnBlockToIr, generateBnBlockId, irBlocksToBnJson, plainTextToBnInlines, type BnJsonBlock } from '../core/irBlockNote'
 import { parseMarkdownToIr } from '../core/irParse'
 import type { IrInline } from '../core/irTypes'
 import { buildMarkdownOffsetMap, markdownSliceForSelection, type OffsetMapBlockInput } from './markdownOffsetMap'
@@ -858,32 +858,90 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
 
   /**
    * inlineCode 原子 toggle（架构裁定：行内代码是 content:'plain' 的原子 inline，非 style mark）。
-   * - 选区覆盖/紧贴 inlineCode 原子 → 解包为纯文本（原子内文本不携带其他格式，语义无损）
-   * - 否则 → 选区文本包为 inlineCode 原子（替换选区）
+   * - 选区覆盖/紧贴 inlineCode 原子 → 解包为纯文本（原子内文本不携带其他格式，语义无损）；
+   *   选区覆盖多个原子时一次性全部解包（同一事务，单次 undo）。
+   * - 否则 → 选区按行段包为若干 inlineCode 原子（2026-12-03 用户裁定语义）：
+   *   原子 inline 无法跨行/跨块（plain content 无内部结构），跨行选区若强行包单个原子
+   *   必然吞掉换行与原子节点——业界惯例（GitHub/Notion 跨行代码格式）是逐行段包裹，
+   *   换行原子、链接与其他 inline 结构原样保留。分段在 PM 层按位置连续性与节点类型
+   *   收集：文本连续相邻即合并为一段，遇非文本 inline（lineBreak/原子/链接边界）或
+   *   块边界即断开。全程同一事务，单次 undo 完整还原。
    */
   private toggleInlineCodeAtom(): void {
     const state = internals(this.editor).state
     const from = Math.min(state.selection.from, state.selection.to)
     const to = Math.max(state.selection.from, state.selection.to)
-    const hit = this.findInlineCodeNear(from, to)
-    if (hit) {
-      // 解包：原子替换为其文本内容
-      const text = hit.text
+    const hits = this.findInlineCodeOverlaps(from, to)
+    if (hits.length > 0) {
+      // 解包：逆序替换保证位置不漂移（PM replaceWith 后区间坐标按原文档计算）
       this.editor.transact((tr) => {
         const transaction = tr as unknown as {
           replaceWith: (from: number, to: number, node: unknown) => void
           schema: { text: (text: string) => unknown }
         }
         const schema = (this.editor as unknown as { pmSchema: { text: (t: string) => unknown } }).pmSchema
-        transaction.replaceWith(hit.posStart, hit.posEnd, schema.text(text))
+        for (const hit of [...hits].reverse()) {
+          transaction.replaceWith(hit.posStart, hit.posEnd, schema.text(hit.text))
+        }
       })
       return
     }
     if (from === to) return
-    const selected = extractTextInRange(this.walk(), from, to).replace(/\n/g, ' ')
-    if (selected.length === 0) return
-    this.editor.insertInlineContent([{ type: 'inlineCode', props: {}, content: selected } as never], {
-      updateSelection: false
+    // 行段收集：doc 前序遍历（文档序）。文本片段仅当 PM 位置连续才并入当前段——
+    // lineBreak/原子占位与块/容器边界天然断开分段（链接等 inline 容器不下钻，
+    // 行内代码包进行内代码无意义）。代码块内部跳过。选区与 inlineCode 原子的
+    // 任何重叠已在上方走解包路径，此处不存在需要避开的原子内文本。
+    interface Segment {
+      start: number
+      end: number
+      text: string
+    }
+    const segments: Segment[] = []
+    let current: Segment | null = null
+    const closeSegment = (): void => {
+      if (current && current.text.length > 0) segments.push(current)
+      current = null
+    }
+    const doc = state.doc as unknown as {
+      nodesBetween: (from: number, to: number, fn: (node: unknown, pos: number, parent: unknown) => boolean | void) => void
+    }
+    doc.nodesBetween(from, to, (nodeRaw, pos, parentRaw) => {
+      const node = nodeRaw as { isText: boolean; isInline: boolean; isLeaf: boolean; text?: string; type: { name: string } }
+      const parent = parentRaw as { type: { name: string } } | null
+      if (parent?.type.name === 'codeBlock') return false
+      if (!node.isInline) return true
+      if (node.isText) {
+        const text = node.text ?? ''
+        const segStart = Math.max(pos, from)
+        const segEnd = Math.min(pos + text.length, to)
+        if (segStart >= segEnd) return false
+        if (current && current.end === segStart) {
+          current.end = segEnd
+          current.text += text.slice(segStart - pos, segEnd - pos)
+        } else {
+          closeSegment()
+          current = { start: segStart, end: segEnd, text: text.slice(segStart - pos, segEnd - pos) }
+        }
+        return false
+      }
+      // 非文本 inline：天然的位置间隙已断开分段，此处仅停止下钻
+      closeSegment()
+      return false
+    })
+    closeSegment()
+    if (segments.length === 0) return
+    const schema = (this.editor as unknown as {
+      pmSchema: { nodes: Record<string, { create: (attrs: unknown, content: unknown) => unknown }>; text: (t: string) => unknown }
+    }).pmSchema
+    const inlineCodeType = schema.nodes['inlineCode']
+    if (!inlineCodeType) return
+    this.editor.transact((tr) => {
+      const transaction = tr as unknown as {
+        replaceWith: (from: number, to: number, node: unknown) => void
+      }
+      for (const segment of [...segments].reverse()) {
+        transaction.replaceWith(segment.start, segment.end, inlineCodeType.create({}, schema.text(segment.text)))
+      }
     })
   }
 
@@ -904,6 +962,24 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
       }
     }
     return null
+  }
+
+  /** 选区覆盖（非空选区）或紧贴（空选区）的全部 inlineCode 原子（文档序） */
+  private findInlineCodeOverlaps(
+    from: number,
+    to: number
+  ): Array<{ posStart: number; posEnd: number; text: string }> {
+    const hits: Array<{ posStart: number; posEnd: number; text: string }> = []
+    for (const block of this.walk()) {
+      for (const record of block.inlineRecords) {
+        if (record.type !== 'inlineCode') continue
+        const overlaps = from === to ? record.posStart <= from && from <= record.posEnd : record.posStart < to && record.posEnd > from
+        if (overlaps) {
+          hits.push({ posStart: record.posStart, posEnd: record.posEnd, text: this.inlineRecordText(block, record) })
+        }
+      }
+    }
+    return hits
   }
 
   private inlineRecordText(block: WalkedBlock, record: InlineNodeRecord): string {
@@ -969,9 +1045,15 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
       if (!target) continue
       // inline→plain（转代码块）必须显式搬运换行——BN 原生类型转换丢弃
       // lineBreak 原子与文本内原始 \n，多行内容会被合并为单行（实证 bug）。
-      // plain→inline 的反向搬运由行首退格/块菜单各自的转换逻辑承担。
       if (conversion.kind === 'codeBlock' && block.kind !== 'codeBlock') {
         target.content = block.visibleText
+      }
+      // plain→inline（代码块转回文字）：原生转换丢弃换行，且字面文本搬运
+      // 会把 **、`` ` `` 等符号以纯文本保留——导出时必须转义（\*\*）产生
+      // 用户可见噪音。此处按 markdown 行内语法重解释（业界惯例），
+      // 格式无损返回、换行以 lineBreak 原子承载。
+      if (conversion.kind !== 'codeBlock' && block.kind === 'codeBlock') {
+        target.content = plainTextToBnInlines(block.visibleText)
       }
       try {
         this.editor.updateBlock(block.nativeId as never, target as never)
