@@ -2,6 +2,128 @@
 
 ## 2026-12-03
 
+### 10:19 | Antigravity
+
+- done: 修复 Markdown 编辑器块拖拽无法重排且留下 DropCursor 残影的严重回归：定位到 06c56919 引入的 installDropForwardBlocker 无条件拦截了带 synthetic:true 标记的 drop（因 bnTheme.css 将 .bn-editor padding-inline 置零，左侧手柄列与末块下方空白区重排同样走 BlockNote synthetic 转发），改以 window capture 追踪真实 target + isTargetInsideEditorReorderCanvas 仅拦截画布外/他控件上的 synthetic dragover/drop，并用 synthetic dragleave 即时清理 DropCursor
+- added:
+  - `src/renderer/src/components/workbench/markdown/blockDragState.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/blockDragState.ts`
+  - `.memory/KNOWLEDGE.md`
+- lesson(promoted): BlockNote 在 .bn-block-group 盒外 250px 内一律通过 synthetic:true 重派 dragover/drop，左侧手柄列与末块下方空白区重排均依赖此链，严禁无条件拦截 synthetic；Chromium 按规范在每个事件监听器返回后执行 microtask checkpoint，window capture 追踪的原生 target 严禁用 queueMicrotask 清理，必须用 window bubble 清理配合 setTimeout(0) 宏任务兜底
+
+### 10:19 | Codex
+
+- done: 扫描全仓 src 下 6216 条注释（ts scanner 提取），分析冗长可精简注释：87 个 markdown 迁移文件头含波次/报备记账约 52k 字符；typebox/new Function 辩护 4 处重复；暗黑 portal 注释 6 处重复；少量同义复述
+- added:
+  - `scratch/extract-comments.cjs`
+  - `scratch/analyze-comments.cjs`
+  - `scratch/analyze2.cjs`
+  - `scratch/analyze3.cjs`
+  - `scratch/analyze4.cjs`
+  - `scratch/analyze5.cjs`
+  - `scratch/peek.cjs`
+  - `scratch/comments.json`
+  - `scratch/bigblocks.txt`
+
+### 10:08 | Codex
+
+- done: 默认文件夹右键菜单改为按能力显示：不再渲染灰色禁用项，默认目录只显示复制路径、资源管理器定位，以及空目录时的删除；普通文件夹菜单保持完整
+- context: 用户认为禁用项置灰不优雅，要求不可用功能直接不显示
+- decision: 菜单项按 isDefaultFolderContext、contextMenuPaths、canPaste、deletableContextPaths 条件渲染，不保留 disabled 占位项
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+
+### 10:07 | root
+
+- done: 调研 Tiptap 大 Markdown 性能边界，并在本机用当前 BlockNote/TipTap schema 建立 Electron 基准：混合文档 0.5 MiB 约 1.3s、1 MiB 约 2.5s、2 MiB 约 5.7-7.6s；长段落 2 MiB 约 2.5s。结论为字节阈值不可靠，应按块数/块密度判断，现有 2 MiB WYSIWYG 安全线方向正确但偏宽松。
+- context: 用户询问 Tiptap 可接受的最大 Markdown 打开规模；本机为 Windows 10、i7-10700、16GB、GTX 1660 SUPER、Electron 42.5.1。测试页与结果在 scratch/md-bench。
+- decision: 不在本轮改生产阈值；先给出实测数据与建议，阈值调整等待用户确认。
+- added:
+  - `scratch/md-bench/generate-cases.mjs scratch/md-bench/preload.cjs scratch/md-bench/entry.tsx scratch/md-bench/index.html scratch/md-bench/bench.css scratch/md-bench/main.cjs scratch/md-bench/RESULTS.md`
+- lesson(promoted): BlockNote 大文档打开性能应按顶层块与 DOM 规模评估；同一 2 MiB，低块数长段落约 2.5s，高块数混合文档约 5.7-7.6s，字节阈值会误判。
+
+### 10:01 | Codex
+
+- done: 修正默认文件夹右键菜单的过度禁用：恢复菜单，按动作分级禁用；重命名/移动/剪切/复制/粘贴/新建/创建副本对默认文件夹禁用，复制路径与资源管理器定位保留；assets/conversations/mindmaps 为空时允许删除，非空禁用，.multideck 内部数据始终不可删除；主进程删除链补充空目录校验
+- context: 用户指出整块隐藏默认文件夹右键菜单过度处理，特别要求空 assets 文件夹应可删除
+- decision: 默认目录的结构性操作继续禁止；删除权限按目录类型与是否为空分级，渲染层负责按钮状态，主进程负责最终空目录校验
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `src/shared/utils/workbenchDefaultFolders.ts`
+  - `src/main/services/workbenchService.ts`
+
+### 09:52 | Codex
+
+- done: 收窄工作台文件树目录样式：仅 .multideck 数据目录及其子项使用灰字，conversations/mindmaps/assets 保持正常文字；为顶层 conversations 文件夹补充会话类型图标；复制路径操作统一过滤默认文件夹，避免多选绕过保护
+- context: 用户澄清：Conversation 文字不要灰色，灰字只保留项目数据文件夹 .multideck；conversations 作为系统目录需要图标
+- decision: 灰字判定改为按路径前缀只匹配 .multideck；conversations 仅新增图标不改文字色；所有默认目录的复制路径入口复用 contextMenuPaths 过滤
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+
+### 09:49 | Codex
+
+- done: 欢迎文档补充块拖拽到 AI/Agent 输入框的功能说明
+- modified:
+  - `src/main/services/welcomeContent.ts`
+
+### 09:44 | Codex
+
+- done: 修正文件树目录样式：恢复 .multideck/assets/mindmaps 的原有特殊图标；仅 mindmaps 名称去掉灰色，.multideck 保持原灰色样式，assets 不变
+- context: 上一轮把特殊目录图标一并移除，超出用户仅要求修改 mindmaps 灰字范围
+- decision: 样式只改 mindmaps 名称颜色；保留默认目录保护与文件夹菜单修正
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+
+### 09:39 | Codex
+
+- done: 工作台文件树：特殊目录恢复普通文件夹外观；默认目录 .multideck/assets/conversations/mindmaps 禁止右键菜单、拖拽、剪切/复制、删除与写操作；文件夹右键菜单移除上传到 AI 功能
+- context: 用户认为文件树里的默认 Markdown/导图目录不应以灰色应用数据样式呈现，且默认文件夹改名/移动会破坏应用内部路径约定；文件夹上传到 AI 当前不受支持
+- decision: 默认目录规则收敛到 shared/utils/workbenchDefaultFolders.ts，由渲染层与主进程共用；主进程对 create/rename/delete/跨工作区移动/导入增加兜底拒绝
+- added:
+  - `src/shared/utils/workbenchDefaultFolders.ts`
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `src/main/services/workbenchService.ts`
+- lesson: 文件树的应用数据目录特殊着色会与普通文件夹语义冲突；默认目录的只读约束应由 UI 入口与主进程写操作双层保证，不能只靠菜单隐藏
+
+### 09:35 | Codex
+
+- done: 修复工作台分隔线选中时位置跳动：BlockNote 选中态占用 ::after，改为独立 hrLine 子元素绘制线条，选中前后布局保持一致
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/hrBlock.tsx`
+  - `src/renderer/src/assets/index.css`
+- lesson(promoted): 自定义块不能用 ::after 画内容本体：BlockNote 选中态会占用节点的 ::after 绘制高亮，导致内容脱离文档流、布局跳动；块内容应使用独立子元素
+
+### 09:33 | Codex
+
+- done: 调整面板类型 logo 配色：思维导图统一为紫色，Agent 改绿色，浏览器改青色
+- modified:
+  - `src/renderer/src/components/workbench/KbSidebarSlotChrome.tsx`
+  - `src/renderer/src/components/free/freePaneConstants.ts`
+
+### 09:28 | Codex
+
+- done: 修复工作台 Markdown 分隔线不显示：BlockNote 官方样式引入后自定义 hr 作为 flex 子项宽度塌缩，补齐 flex:1
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- lesson(promoted): BlockNote 官方样式会将 .bn-block-content 设为 flex；自定义 content:'none' 块若渲染节点依赖自身宽度，必须显式 flex:1/width:100%，否则宽度塌缩为 0
+
+### 09:27 | Codex
+
+- done: 重写默认工作区欢迎文档：覆盖 Markdown 编辑与文档工作台功能，内嵌示例图片与 mindmap 演示，修复 frontmatter 被正文渲染的问题
+- context: 用户反馈欢迎文档首屏出现 ---/title 原始文本；根因是版本标记写在 frontmatter 前导致解析失败
+- decision: 模板抽到 welcomeContent.ts 单一来源；图片 base64 内嵌；双链解析器支持 .mindmap 复合后缀
+- added:
+  - `src/main/services/welcomeContent.ts`
+- modified:
+  - `src/main/services/workbenchService.ts`
+  - `src/main/userDataMigration.ts`
+  - `src/renderer/src/components/workbench/workbenchWikiLinks.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/wikiLinkResolution.ts`
+- lesson(promoted): Markdown frontmatter 必须位于文件首行；任何标记都应放在 frontmatter 之后或改用内容比对
+- lesson(promoted): wiki 双链的复合后缀（.mindmap.md）需要按去 .md 的 stem 做二次匹配
+
 ### 01:12 | Codex
 
 - done: 发布 v1.3.6：按模块拆分提交 7 个 commit（导图导出菜单/缩进规范化/来源路由/设置反馈入口/引导第5页/导出提示/记忆日志），推送 main+tag 到远程，gh 按 CHANGELOG 创建 release 并上传 NSIS 安装包资产
