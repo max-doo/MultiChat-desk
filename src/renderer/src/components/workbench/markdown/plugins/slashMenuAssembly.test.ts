@@ -266,6 +266,52 @@ describe('飞书式块操作菜单（侧菜单逻辑）', () => {
     expect(JSON.stringify(editor.document)).toBe(before)
   })
 
+  it('inline 转代码块：lineBreak 原子与原始换行保留为 \n（不多行合并）', () => {
+    const editor = BlockNoteEditor.create({
+      schema,
+      initialContent: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'line one', styles: {} },
+            { type: 'lineBreak', props: {} },
+            { type: 'text', text: 'line two\nline three', styles: {} }
+          ]
+        }
+      ] as never,
+      disableExtensions: ['heading-shortcuts', 'quote-block-shortcuts', 'divider-block-shortcuts']
+    } as never) as unknown as BlockNoteEditor
+    enablePlugins(editor)
+    const doc = editor.document as Array<{ id: string; type: string }>
+    convertBlockToType(editor, doc[0] as never, 'codeBlock')
+    const after = editor.document as Array<{ type: string; content?: unknown }>
+    expect(after[0].type).toBe('codeBlock')
+    const text = Array.isArray(after[0].content)
+      ? (after[0].content as Array<{ type: string; text?: string }>)
+          .filter((part) => part.type === 'text')
+          .map((part) => part.text)
+          .join('')
+      : String(after[0].content ?? '')
+    expect(text).toBe('line one\nline two\nline three')
+  })
+
+  it('代码块转回正文：\n 拆分为 lineBreak 原子序列（行结构保留）', () => {
+    const editor = BlockNoteEditor.create({
+      schema,
+      initialContent: [{ type: 'codeBlock', props: { language: '' }, content: 'alpha\nbeta\ngamma' }] as never,
+      disableExtensions: ['heading-shortcuts', 'quote-block-shortcuts', 'divider-block-shortcuts']
+    } as never) as unknown as BlockNoteEditor
+    enablePlugins(editor)
+    const doc = editor.document as Array<{ id: string; type: string }>
+    convertBlockToType(editor, doc[0] as never, 'paragraph')
+    const after = editor.document as Array<{ type: string; content?: Array<{ type: string; text?: string }> }>
+    expect(after[0].type).toBe('paragraph')
+    const types = (after[0].content ?? []).map((part) => part.type)
+    expect(types).toEqual(['text', 'lineBreak', 'text', 'lineBreak', 'text'])
+    const texts = (after[0].content ?? []).filter((part) => part.type === 'text').map((part) => part.text)
+    expect(texts).toEqual(['alpha', 'beta', 'gamma'])
+  })
+
   it('serializeBlockToMarkdown：段落文本出 markdown，atom 块不抛错', () => {
     const editor = bootWithContent()
     const doc = editor.document as Array<{ type: string }>

@@ -56,7 +56,7 @@ import {
 import type { BlockNoteEditor } from '@blocknote/core'
 import { AppIcon } from '../../../icons/AppIcon'
 import { MarkdownEquationEditor } from './equationInteractions'
-import { bnBlockToIr } from '../core/irBlockNote'
+import { bnBlockToIr, bnContentToPlainText } from '../core/irBlockNote'
 import { serializeIrBlock } from '../core/irSerialize'
 import { MC_MARKDOWN_BLOCK_MIME, endMarkdownBlockDrag, startMarkdownBlockDrag } from '../blockDragState'
 import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
@@ -366,6 +366,12 @@ export function blockTypeGlyph(block: { type?: string; props?: Record<string, un
 /**
  * 块类型转换执行（纯逻辑，headless 可测）：原地 updateBlock，
  * inline 内容随行携带（段落↔标题/列表/引用/代码）。同类型转换为 no-op。
+ *
+ * 2026-12-03 修正：inline→plain（转代码块）与 plain→inline（代码转回文字）
+ * 必须显式搬运换行——BN 原生 updateBlock 类型转换会把 lineBreak 原子与文本内
+ * 原始 \n 全部丢弃（多行合并为单行，实证 bug）。此处按目标 content 形态
+ * 重新组装 content：目标 plain → 换行保留纯文本串；目标 inline 且来源 plain →
+ * \n 拆分为 lineBreak 原子序列；inline↔inline 不干预（原生搬运无损）。
  */
 export function convertBlockToType(editor: BlockNoteEditor, block: MenuBlock, conversionKey: string): void {
   const item = BLOCK_CONVERSIONS.find((entry) => entry.key === conversionKey)
@@ -374,10 +380,24 @@ export function convertBlockToType(editor: BlockNoteEditor, block: MenuBlock, co
   const bnEditor = editor as unknown as {
     updateBlock: (block: unknown, update: Record<string, unknown>) => void
   }
-  bnEditor.updateBlock(block, {
+  const update: Record<string, unknown> = {
     type: item.targetType,
     props: item.targetProps ?? {}
-  } as never)
+  }
+  const sourceIsPlain = block.type === 'codeBlock' || block.type === 'equationBlock'
+  const targetIsPlain = item.targetType === 'codeBlock'
+  if (targetIsPlain && !sourceIsPlain) {
+    update.content = bnContentToPlainText(block.content)
+  } else if (!targetIsPlain && sourceIsPlain) {
+    const text = bnContentToPlainText(block.content)
+    const inlines: unknown[] = []
+    text.split('\n').forEach((line, index) => {
+      if (index > 0) inlines.push({ type: 'lineBreak', props: {} })
+      if (line.length > 0) inlines.push({ type: 'text', text: line, styles: {} })
+    })
+    update.content = inlines
+  }
+  bnEditor.updateBlock(block, update as never)
 }
 
 /** 块 → markdown 序列化（复用同步链的 IR 通道；空/不可序列化块返回空串） */

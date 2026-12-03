@@ -651,6 +651,33 @@ function bnPlainContentToText(content: unknown): string {
     .join('')
 }
 
+/**
+ * BN 文档 JSON 内容 → 换行保留纯文本（块类型转换的文本搬运用）。
+ *
+ * 与 bnPlainContentToText 的差异：面向 inline 内容系块（段落/标题/引用/列表项），
+ * lineBreak 原子转 '\n'、styled inline（mcLink/inlineCode/sup/sub）递归下钻、
+ * text 分片内的原始 '\n' 原样保留；零宽原子（footnoteRef/wikiLink 等）丢弃——
+ * 转换成纯文本目标（codeBlock）时语法标记本就不可逆，静默丢弃优于保留错误文本。
+ * BN 的 updateBlock 类型转换对 inline→plain 不做换行搬运（实证：lineBreak 原子与
+ * 原始 \n 全丢，多行被合并为单行）——调用方必须自行组装 content 再 updateBlock。
+ */
+export function bnContentToPlainText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.map((part) => bnInlineToPlainTextPart(part)).join('')
+}
+
+function bnInlineToPlainTextPart(part: unknown): string {
+  if (typeof part === 'string') return part
+  if (!part || typeof part !== 'object') return ''
+  const node = part as { type?: unknown; text?: unknown; content?: unknown }
+  if (node.type === 'lineBreak' || node.type === 'hardBreak') return '\n'
+  if (node.type === 'text') return typeof node.text === 'string' ? node.text : str(node.text)
+  if (typeof node.text === 'string') return node.text
+  if (node.content !== undefined) return bnContentToPlainText(node.content)
+  return ''
+}
+
 /** 表格单元格内容提取：inline 数组 / tableCell 对象（含 tableParagraph 下钻）双形态兼容 */
 function bnCellToIrInline(cell: unknown): IrInline[] {
   if (typeof cell === 'string') {

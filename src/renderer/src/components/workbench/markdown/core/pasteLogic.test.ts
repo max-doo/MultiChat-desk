@@ -6,8 +6,10 @@ import {
   analyzeBareLinkPaste,
   analyzeEquationPaste,
   analyzeImagePaste,
+  analyzeMarkdownPaste,
   analyzeMarkupPaste,
   decidePasteAction,
+  hasFencedCodeBlock,
   isBareLinkOnly,
   sanitizeLatexEquation,
   splitEquationPaste
@@ -262,6 +264,52 @@ describe('isBareLinkOnly', () => {
   it('无链接为 false', () => {
     expect(isBareLinkOnly('plain')).toBe(false)
     expect(isBareLinkOnly('')).toBe(false)
+  })
+})
+
+describe('hasFencedCodeBlock（围栏识别粗筛）', () => {
+  it('闭合反引号围栏命中', () => {
+    expect(hasFencedCodeBlock('```yaml\na: 1\n```')).toBe(true)
+  })
+  it('闭合波浪围栏命中', () => {
+    expect(hasFencedCodeBlock('~~~js\nlet x = 1\n~~~')).toBe(true)
+  })
+  it('未闭合围栏不命中', () => {
+    expect(hasFencedCodeBlock('```yaml\na: 1')).toBe(false)
+  })
+  it('更长的闭合围栏仍闭合（CommonMark 长度配对）', () => {
+    expect(hasFencedCodeBlock('```\nx\n````')).toBe(true)
+  })
+  it('反引号围栏 info 串含反引号不算开围栏（CommonMark）', () => {
+    expect(hasFencedCodeBlock('```a`b\nx\n```')).toBe(false)
+  })
+  it('行首三个以内空格缩进的围栏有效', () => {
+    expect(hasFencedCodeBlock('  ```\nx\n  ```')).toBe(true)
+  })
+  it('普通文本不命中', () => {
+    expect(hasFencedCodeBlock('hello world\nsecond line')).toBe(false)
+  })
+})
+
+describe('analyzeMarkdownPaste（围栏粘贴链）', () => {
+  it('围栏文本产出 irParse 块序列且含 codeBlock', () => {
+    const analysis = analyzeMarkdownPaste({ text: '```yaml\na: 1\nb: 2\n```' })
+    expect(analysis).not.toBeNull()
+    expect(analysis?.blocks.some((block) => block.kind === 'codeBlock')).toBe(true)
+    const code = analysis?.blocks.find((block) => block.kind === 'codeBlock')
+    expect(code && code.kind === 'codeBlock' ? code.codeText : '').toBe('a: 1\nb: 2')
+    expect(code && code.kind === 'codeBlock' ? code.language : '').toBe('yaml')
+  })
+  it('内部复制载荷不接管（BN 内部复制走 html 管线）', () => {
+    expect(analyzeMarkdownPaste({ text: '```\nx\n```', hasInternalPayload: true })).toBeNull()
+  })
+  it('无围栏文本不接管', () => {
+    expect(analyzeMarkdownPaste({ text: 'plain text only' })).toBeNull()
+  })
+  it('混合内容整板解析（围栏触发器 + 其余文本照常 markdown 化）', () => {
+    const analysis = analyzeMarkdownPaste({ text: '# 标题\n```\ncode\n```' })
+    expect(analysis?.blocks.some((block) => block.kind === 'heading')).toBe(true)
+    expect(analysis?.blocks.some((block) => block.kind === 'codeBlock')).toBe(true)
   })
 })
 

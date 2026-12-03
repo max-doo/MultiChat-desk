@@ -958,11 +958,21 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
 
   applyBlockType(conversion: BlockTypeConversion): void {
     const keys = this.selectedBlockKeys()
+    if (conversion.kind === 'codeBlock' && keys.length > 1) {
+      this.mergeBlocksIntoCodeBlock(keys)
+      return
+    }
     for (const key of keys) {
       const block = this.findBlock(key)
       if (!block) continue
       const target = this.conversionToBn(conversion)
       if (!target) continue
+      // inline→plain（转代码块）必须显式搬运换行——BN 原生类型转换丢弃
+      // lineBreak 原子与文本内原始 \n，多行内容会被合并为单行（实证 bug）。
+      // plain→inline 的反向搬运由行首退格/块菜单各自的转换逻辑承担。
+      if (conversion.kind === 'codeBlock' && block.kind !== 'codeBlock') {
+        target.content = block.visibleText
+      }
       try {
         this.editor.updateBlock(block.nativeId as never, target as never)
       } catch {
@@ -971,7 +981,55 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
     }
   }
 
-  private conversionToBn(conversion: BlockTypeConversion): { type: string; props?: Record<string, unknown> } | null {
+  /**
+   * 多行/多块选区 → 单个代码块（行业惯例语义：选中多行转代码块产出整体一块）。
+   *
+   * 原生 updateBlock 逐块转换会产出 N 个独立单行代码块，且 inline→plain 转换丢弃
+   * 换行——两个缺陷叠加正是「多行转代码块退化为内联式碎片」的实证根因。
+   * 此处文本搬运走换行保留口径（visibleText 已含 lineBreak→\n 投影），
+   * 合并 + 删除包在同一 transact 内保证单次 undo 回退。
+   * 选区内含结构系块（表格/图片/分割线等无文本内容块）时不合并，逐块转换兜底。
+   */
+  private mergeBlocksIntoCodeBlock(keys: string[]): void {
+    const walked = keys.map((key) => this.findBlock(key)).filter((block): block is WalkedBlock => block !== null)
+    const textBlocks = walked.filter((block) => block.contentStart >= 0)
+    if (textBlocks.length !== walked.length || textBlocks.length === 0) {
+      for (const block of walked) {
+        try {
+          this.editor.updateBlock(block.nativeId as never, { type: 'codeBlock' } as never)
+        } catch {
+          /* 不可转换静默跳过 */
+        }
+      }
+      return
+    }
+    const text = textBlocks.map((block) => block.visibleText).join('\n')
+    const first = textBlocks[0]
+    const rest = textBlocks.slice(1)
+    this.editor.transact(() => {
+      this.editor.updateBlock(first.nativeId as never, {
+        type: 'codeBlock',
+        props: {},
+        content: text
+      } as never)
+      if (rest.length > 0) {
+        const restBlocks = rest
+          .map((block) => {
+            try {
+              return this.editor.getBlock(block.nativeId as never)
+            } catch {
+              return undefined
+            }
+          })
+          .filter((block): block is NonNullable<typeof block> => block != null)
+        if (restBlocks.length > 0) {
+          this.editor.removeBlocks(restBlocks as never[])
+        }
+      }
+    })
+  }
+
+  private conversionToBn(conversion: BlockTypeConversion): { type: string; props?: Record<string, unknown>; content?: unknown } | null {
     switch (conversion.kind) {
       case 'paragraph':
         return { type: 'paragraph' }

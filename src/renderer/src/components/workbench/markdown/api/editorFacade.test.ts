@@ -554,3 +554,95 @@ describe('revealMarkdownRange', () => {
     expect(sel?.text).toBe('AA\n第二块 BB')
   })
 })
+
+// —————————————————————————————— 多行代码块合并转换 ——————————————————————————————
+
+describe('多块选区合并转代码块', () => {
+  function selectAcrossBlocks(editor: BlockNoteEditor): void {
+    const doc = editor.document as Array<{ id: string }>
+    editor.setSelection(doc[0] as never, doc[doc.length - 1] as never)
+  }
+
+  it('多段落选区 → 单个代码块，行间 \n 保留', () => {
+    const { editor, facade } = boot([para('第一行'), para('第二行'), para('第三行')])
+    selectAcrossBlocks(editor)
+    facade.applyBlockType({ kind: 'codeBlock' })
+    const after = editor.document as Array<{ type: string; content?: unknown }>
+    expect(after.length).toBe(1)
+    expect(after[0].type).toBe('codeBlock')
+    const content = after[0].content
+    const text =
+      typeof content === 'string'
+        ? content
+        : (content as Array<{ type: string; text?: string }>)
+            .filter((part) => part.type === 'text')
+            .map((part) => part.text)
+            .join('')
+    expect(text).toBe('第一行\n第二行\n第三行')
+  })
+
+  it('合并转换是单次 undo 步骤', () => {
+    const { editor, facade } = boot([para('甲'), para('乙')])
+    selectAcrossBlocks(editor)
+    facade.applyBlockType({ kind: 'codeBlock' })
+    expect((editor.document as Array<{ type: string }>).length).toBe(1)
+    editor.undo()
+    const restored = editor.document as Array<{ type: string }>
+    expect(restored.length).toBe(2)
+    expect(restored[0].type).toBe('paragraph')
+    expect(restored[1].type).toBe('paragraph')
+  })
+
+  it('含 lineBreak 的段落合并时软换行保留', () => {
+    const { editor, facade } = boot([
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: '甲上', styles: {} },
+          { type: 'lineBreak', props: {} },
+          { type: 'text', text: '甲下', styles: {} }
+        ]
+      } as never,
+      para('乙')
+    ])
+    selectAcrossBlocks(editor)
+    facade.applyBlockType({ kind: 'codeBlock' })
+    const after = editor.document as Array<{ type: string; content?: unknown }>
+    const content = after[0].content
+    const text =
+      typeof content === 'string'
+        ? content
+        : (content as Array<{ type: string; text?: string }>)
+            .filter((part) => part.type === 'text')
+            .map((part) => part.text)
+            .join('')
+    expect(text).toBe('甲上\n甲下\n乙')
+  })
+
+  it('单块选区转代码块同样搬运换行', () => {
+    const { editor, facade } = boot([
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: '甲上', styles: {} },
+          { type: 'lineBreak', props: {} },
+          { type: 'text', text: '甲下', styles: {} }
+        ]
+      } as never
+    ])
+    const doc = editor.document as Array<{ id: string }>
+    editor.setTextCursorPosition(doc[0] as never, 'start')
+    facade.applyBlockType({ kind: 'codeBlock' })
+    const after = editor.document as Array<{ type: string; content?: unknown }>
+    expect(after[0].type).toBe('codeBlock')
+    const content = after[0].content
+    const text =
+      typeof content === 'string'
+        ? content
+        : (content as Array<{ type: string; text?: string }>)
+            .filter((part) => part.type === 'text')
+            .map((part) => part.text)
+            .join('')
+    expect(text).toBe('甲上\n甲下')
+  })
+})

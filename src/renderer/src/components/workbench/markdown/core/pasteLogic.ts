@@ -397,7 +397,52 @@ export function analyzeMarkupPaste(input: MarkupPasteInput): MarkupPasteAnalysis
   return { mode: 'block', blocks }
 }
 
-// —————————————————————————————— 4. 裸链粘贴（移植 WorkbenchLinkPastePlugin） ——————————————————————————————
+// —————————————————————————————— 4. Markdown 围栏粘贴（代码块识别链） ——————————————————————————————
+
+/**
+ * 文本是否携带闭合的围栏代码块（``` 或 ~~~，CommonMark 口径行级配对）。
+ * 闭合围栏才接管——未闭合的孤立 ``` 行常见于粘贴片段边缘，按普通文本放行更安全。
+ */
+export function hasFencedCodeBlock(text: string): boolean {
+  let openFence: { marker: string; length: number } | null = null
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^( {0,3})(`{3,}|~{3,})/.exec(line)
+    if (!match) continue
+    const marker = match[2][0]
+    const length = match[2].length
+    if (!openFence) {
+      // 反引号围栏的 info 串不允许含反引号（CommonMark）
+      if (marker === '`' && line.slice(match[0].length).includes('`')) continue
+      openFence = { marker, length }
+      continue
+    }
+    if (marker === openFence.marker && length >= openFence.length) return true
+  }
+  return false
+}
+
+export interface MarkdownPasteAnalysis {
+  /** irParse 产出的整板块序列（围栏内外文本各自解析，对齐混合粘贴的完整语义） */
+  blocks: IrBlock[]
+}
+
+/**
+ * markdown 围栏粘贴链的纯判定：
+ * - 内部复制载荷 → null（BN 内部复制走 html 管线完整还原，不能经文本重解析）
+ * - 文本无闭合围栏 → null
+ * - 命中即整板 irParse——围栏只是触发器，粘贴内容中的其余 markdown 语法
+ *   一并按 markdown 语义解析（行业惯例：Notion/Typora 的 markdown 粘贴行为）。
+ */
+export function analyzeMarkdownPaste(input: MarkupPasteInput): MarkdownPasteAnalysis | null {
+  const { text } = input
+  if (input.hasInternalPayload) return null
+  if (!text || !hasFencedCodeBlock(text)) return null
+  const blocks = parseMarkdownToIr(text).blocks
+  if (blocks.length === 0) return null
+  return { blocks }
+}
+
+// —————————————————————————————— 5. 裸链粘贴（移植 WorkbenchLinkPastePlugin） ——————————————————————————————
 
 /** 整板只有裸链接（可多行多空格分隔）的判定——HTML 剪贴板放行的豁免条件（移植 isBareLinkOnly，逐字） */
 export function isBareLinkOnly(text: string): boolean {
@@ -495,6 +540,7 @@ export type PasteDecision =
   | { kind: 'image'; analysis: ImagePasteAnalysis }
   | { kind: 'equation'; analysis: EquationPasteAnalysis }
   | { kind: 'markup'; analysis: MarkupPasteAnalysis }
+  | { kind: 'markdown'; analysis: MarkdownPasteAnalysis }
   | { kind: 'barelink'; analysis: BareLinkPasteAnalysis }
   | { kind: 'passthrough' }
 
@@ -533,6 +579,9 @@ export function decidePasteAction(input: PasteDecisionInput): PasteDecision {
 
   const markup = analyzeMarkupPaste({ text, hasInternalPayload: input.hasInternalPayload })
   if (markup) return { kind: 'markup', analysis: markup }
+
+  const markdown = analyzeMarkdownPaste({ text, hasInternalPayload: input.hasInternalPayload })
+  if (markdown) return { kind: 'markdown', analysis: markdown }
 
   const barelink = analyzeBareLinkPaste({ text, html: input.html })
   if (barelink) return { kind: 'barelink', analysis: barelink }

@@ -36,7 +36,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactCustomBlockFrameProps, ReactCustomBlockRenderProps } from '@blocknote/react'
 import { createReactBlockSpec } from '@blocknote/react'
-import { DOMParser as PmDOMParser } from '@tiptap/pm/model'
+import { DOMParser as PmDOMParser, type Fragment as PmFragment, type Schema as PmSchema } from '@tiptap/pm/model'
 import type { BlockNoteEditor } from '@blocknote/core'
 import { AppIcon } from '../../../icons/AppIcon'
 import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
@@ -358,17 +358,202 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
 }
 
 /**
+ * <pre><code> 元素 → codeBlock props（BN 默认 bt 的移植：
+ * markdown/HTML 粘贴管线与外部 HTML 依赖它把 pre 识别为代码块）。
+ * 未命中返回 undefined——交由其余规则兜底。
+ */
+function parseCodeBlockElement(el: HTMLElement): { language: string } | undefined {
+  if (el.tagName !== 'PRE') return undefined
+  if (el.childElementCount !== 1 || el.firstElementChild?.tagName !== 'CODE') return undefined
+  const code = el.firstElementChild as HTMLElement
+  const language =
+    code.getAttribute('data-language') ??
+    (code.className ?? '')
+      .split(' ')
+      .find((cls) => cls.startsWith('language-'))
+      ?.replace('language-', '') ??
+    ''
+  return { language }
+}
+
+/**
+ * <pre><code> 的文本内容解析（BN 默认 xt 的移植）：
+ * preserveWhitespace 'full' 保证换行与缩进逐字符进文档——
+ * markdown/HTML 粘贴的代码内容保真靠它。
+ */
+function parseCodeBlockContent({ el, schema }: { el: HTMLElement; schema: PmSchema }): PmFragment | undefined {
+  const parser = PmDOMParser.fromSchema(schema)
+  const code = el.firstElementChild as HTMLElement | null
+  if (!code) return undefined
+  return parser.parse(code, {
+    preserveWhitespace: 'full',
+    topNode: schema.nodes.codeBlock.create()
+  }).content
+}
+
+/** 纯文本行内序列（换行拆为 lineBreak 原子——段落内换行的文档内形态） */
+function textToLineBreakInlines(text: string): unknown[] {
+  const inlines: unknown[] = []
+  const lines = text.split('\n')
+  lines.forEach((line, index) => {
+    if (index > 0) inlines.push({ type: 'lineBreak', props: {} })
+    if (line.length > 0) inlines.push({ type: 'text', text: line, styles: {} })
+  })
+  return inlines
+}
+
+/**
+ * 代码块键盘行为扩展（BN 默认 CodeKeyboardShortcutsExtension 的移植 + 行首 Backspace 语义修正）。
+ *
+ * 背景：BN 默认代码块的完整行为携带在该扩展里，块 spec override 不会继承——
+ * 不交还则 Tab 缩进/空行退出/``` 输入规则全部丢失，且裸块落入 BN「类围栏块」
+ * 通用 Enter 处理（整块连同前后段落被转成普通文本且绕过 undo）。
+ *
+ * 与 vanilla 的差异（有意为之）：
+ * - Shift-Tab 增加缩进回退（行业惯例：Tab/Shift-Tab 成对）；
+ * - 行首 Backspace：vanilla 走 resetsTo 段落转换，plain 文本的 \n 落进段落文本节点后
+ *   视觉塌缩（浏览器空白折叠）且反向转换拆成碎 soft break——此处转换为 lineBreak
+ *   原子承载换行的段落，行结构可见且不碎裂（对齐 Notion 的行结构保留观感）。
+ */
+const codeBlockKeyboardShortcutsExtension = {
+  key: 'mc-code-block-keyboard-shortcuts',
+  keyboardShortcuts: {
+    Enter: ({ editor }: { editor: BlockNoteEditor }) =>
+      editor.transact((tr) => {
+        const { block, nextBlock } = editor.getTextCursorPosition()
+        if (block.type !== 'codeBlock') return false
+        const $from = (tr as { selection: { $from: { pos: number; parentOffset: number; parent: { nodeSize: number; textContent: string } } } })
+          .selection.$from
+        const atEnd = $from.parentOffset === $from.parent.nodeSize - 2
+        const doubleTrailingNewline = $from.parent.textContent.endsWith('\n\n')
+        if (atEnd && doubleTrailingNewline) {
+          const deletable = tr as { delete: (from: number, to: number) => void }
+          deletable.delete($from.pos - 2, $from.pos)
+          if (nextBlock) {
+            editor.setTextCursorPosition(nextBlock as never, 'start')
+            return true
+          }
+          const [inserted] = editor.insertBlocks([{ type: 'paragraph' } as never], block as never, 'after')
+          editor.setTextCursorPosition(inserted as never, 'start')
+          return true
+        }
+        const insertable = tr as { insertText: (text: string, from?: number, to?: number) => void }
+        insertable.insertText('\n')
+        return true
+      }),
+    'Shift-Enter': ({ editor }: { editor: BlockNoteEditor }) =>
+      editor.transact(() => {
+        const { block } = editor.getTextCursorPosition()
+        if (block.type !== 'codeBlock') return false
+        const [inserted] = editor.insertBlocks([{ type: 'paragraph' } as never], block as never, 'after')
+        editor.setTextCursorPosition(inserted as never, 'start')
+        return true
+      }),
+    Tab: ({ editor }: { editor: BlockNoteEditor }) =>
+      editor.transact((tr) => {
+        const { block } = editor.getTextCursorPosition()
+        if (block.type !== 'codeBlock') return false
+        const insertable = tr as { insertText: (text: string) => void }
+        insertable.insertText('  ')
+        return true
+      }),
+    'Shift-Tab': ({ editor }: { editor: BlockNoteEditor }) =>
+      editor.transact((tr) => {
+        const { block } = editor.getTextCursorPosition()
+        if (block.type !== 'codeBlock') return false
+        const transaction = tr as unknown as {
+          selection: { $from: { parentOffset: number; parent: { textContent: string }; pos: number } }
+          delete: (from: number, to: number) => void
+        }
+        // 缩进回退：删除当前行行首至多两个空格（行业惯例的最小充分实现）
+        const $from = transaction.selection.$from
+        const before = $from.parent.textContent.slice(0, $from.parentOffset)
+        const lineStart = before.lastIndexOf('\n') + 1
+        const linePrefix = before.slice(lineStart)
+        if (!/^ +$/.test(linePrefix) || linePrefix.length === 0) return false
+        const removeCount = Math.min(2, linePrefix.length)
+        transaction.delete($from.pos - removeCount, $from.pos)
+        return true
+      }),
+    Backspace: ({ editor }: { editor: BlockNoteEditor }) => {
+      // 行首 Backspace：转换为换行结构完整的段落（替代 vanilla resetsTo 的塌缩转换）。
+      // 空选区 + 内容起点才接管；其余位置放行默认逐字符删除与合并链。
+      const { block } = editor.getTextCursorPosition()
+      if (block.type !== 'codeBlock') return false
+      const selection = (editor._tiptapEditor as unknown as {
+        state: { selection: { empty: boolean; $from: { parentOffset: number } } }
+      }).state.selection
+      if (!selection.empty) return false
+      if (selection.$from.parentOffset !== 0) return false
+      // 注意：BN 文档 JSON 的 plain content 落地形态是 text 分片数组而非字符串
+      // （实证：'line one\nline two' → [{type:'text',text:'line one\nline two'}]），
+      // 必须经 plainContentText 提取——直接按字符串读会得到空串误入空块分支。
+      const text = plainContentText((block as { content?: unknown }).content)
+      if (text.length === 0) {
+        // 空代码块行首退格：复位为段落（industry 惯例的空壳清理）
+        editor.updateBlock(block as never, { type: 'paragraph', props: {} } as never)
+        return true
+      }
+      editor.updateBlock(block as never, {
+        type: 'paragraph',
+        props: {},
+        content: textToLineBreakInlines(text) as never
+      } as never)
+      editor.setTextCursorPosition((block as { id: string }).id as never, 'start')
+      return true
+    },
+    Delete: ({ editor }: { editor: BlockNoteEditor }) =>
+      editor.transact((tr) => {
+        const { block } = editor.getTextCursorPosition()
+        if (block.type !== 'codeBlock') return false
+        const $from = (tr as { selection: { $from: { parent: { textContent: string } } } }).selection.$from
+        if ($from.parent.textContent) return false
+        editor.removeBlocks([block as never])
+        return true
+      })
+  },
+  inputRules: [
+    {
+      // ``` 或 ~~~ 行首围栏输入规则（BN 默认移植；语言标注原文进 props，
+      // 序列化回围栏 info 串的保真语义由 IR 适配层冻结）
+      find: /^(?:```|~~~)(.*?)\s$/,
+      replace: ({ match }: { match: RegExpMatchArray }) => {
+        const language = (match[1] ?? '').trim()
+        return {
+          type: 'codeBlock',
+          props: { language },
+          content: ''
+        }
+      }
+    }
+  ]
+}
+
+/**
  * 生产环境 codeBlock spec（React frame）。
  * propSchema 与 irBlockNote.ts 扩展件的 vanilla override 逐键一致——
- * 文档 JSON 形态两侧不变；键盘/元信息继承默认解析。
+ * 文档 JSON 形态两侧不变。
+ *
+ * 行为面交还清单（块 spec override 的必带项，BN 0.57 实证）：
+ * - meta.code/defining/highlight：PM spec.code 的映射源——缺失则输入规则在代码内
+ *   照常触发（「写入有 bug」的根因）、复制代码内容走 HTML→markdown 有损链而非纯文本；
+ * - parse/parseContent：<pre><code> HTML 解析——缺失则 markdown/HTML 粘贴的代码围栏
+ *   无法识别为代码块（粘贴不识别的根因）；
+ * - 扩展槽键盘/inputRules：Tab 缩进/Enter 换行/空行退出/``` 输入规则/行首退格语义。
  */
-export const codeBlockReactSpec = createReactBlockSpec(codeBlockConfig, {
-  meta: {
-    isolating: false
+export const codeBlockReactSpec = createReactBlockSpec(
+  codeBlockConfig,
+  {
+    meta: {
+      code: true,
+      defining: true,
+      isolating: false,
+      highlight: (block: { props: { language?: unknown } }) => block.props.language
+    } as never,
+    parse: (el: HTMLElement) => parseCodeBlockElement(el) as never,
+    parseContent: parseCodeBlockContent as never,
+    render: CodeBlockRender,
+    renderFrame: CodeBlockFrame
   },
-  experimental_keyboard: {
-    enter: 'line-break'
-  } as never,
-  render: CodeBlockRender,
-  renderFrame: CodeBlockFrame
-})
+  [codeBlockKeyboardShortcutsExtension as never]
+)

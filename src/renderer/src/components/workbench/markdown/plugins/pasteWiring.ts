@@ -174,6 +174,10 @@ function executeTextDecision(editor: BlockNoteEditor, decision: PasteDecision): 
     }
     return true
   }
+  if (decision.kind === 'markdown') {
+    insertIrBlocks(editor, decision.analysis.blocks)
+    return true
+  }
   if (decision.kind === 'barelink') {
     insertInlineIr(editor, decision.analysis.inlines)
     return true
