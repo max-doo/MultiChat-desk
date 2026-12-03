@@ -1,299 +1,215 @@
 /**
- * 表格交互。
+ * 表格交互 —— BN 原生 tableHandles 管线 + DESIGN token 换皮组件。
  *
- * 语义：
- * - 表格操作菜单：光标/选区进入单元格时右上角浮出「∨」按钮，
- *   点击展开操作菜单（前/后插行、左/右插列、删行/删列/删表七项；
- *   合并/拆分/表头/斑马纹无 markdown 序列化对应语义，不提供）；
- * - 列宽拖拽：单元格右缘 16px 热区拖拽调整列宽，拖拽中蓝色
- *   指示条、指针抬起才回写，MIN_COLUMN_WIDTH=92。
+ * 语义（对齐 BlockNote 官方交互）：
+ * - 行手柄（表格行左缘悬浮）/列手柄（列上缘悬浮）：点击展开操作菜单
+ *   （前/后插行、左/右插列、删行/删列/删表七项，与旧菜单能力一致）；
+ *   按住手柄可拖拽移动整行/整列（蓝色落点指示线由 core decoration 投影）；
+ * - 表格底缘/右缘悬浮出现加行/加列扩展条：点击加一行/列，按住拖拽批量扩展
+ *   （负向拖回拽裁掉尾部空行/列）；
+ * - 列宽拖拽走 prosemirror-tables 原生 columnResizing（5px 单元格右缘手柄，
+ *   colwidth 纯视觉态不回写 markdown——dirty 检测 stripTableColumnWidths 豁免）。
  *
- * 内核适配要点（实证）：
- * - 行列命令走 prosemirror-tables（BN schema 兼容，入 undo history）——见 tableLogic；
- * - 列宽写全列 cell colwidth（fixTables 归一约束），视觉更新由 BN TableView NodeView
- *   的 update → updateColumnsOnResize 自动刷新 colgroup，无需手动 DOM patch；
- * - BN 自带 columnResizing PM 插件（handleWidth 5px）不卸载：本组件的 16px 热区条
- *   常驻于单元格右缘之上（body portal），事件在到达编辑器 DOM 前被遮蔽——自带手柄
- *   的 activeHandle 永不激活，属刻意遮盖而非共存（若本组件失效，自带拖拽仍兜底）；
- * - 多单元格选中（CellSelection）时按钮禁用；
- * - 行高拖拽不提供：PM/BN 表格无行高语义。
+ * 架构依据（实证）：
+ * - 拖拽/显隐/定位管线在 @blocknote/core TableHandlesExtension（皮肤无关，
+ *   经 TableHandlesController 挂载），react 默认组件才依赖 mantine 皮肤——
+ *   故本层重写的是「组件皮」，管线与菜单项命令全部用原生扩展 API；
+ * - GFM 无语义的功能（合并/拆分/表头列/单元格底色）由编辑器默认
+ *   settings.tables 全 false 自然隐藏，无需定制过滤；
+ * - 单元格手柄（tableCellHandle）承载的全部是非 GFM 功能——整体不渲染。
  *
- * 挂接契约：
- * - `<MarkdownTableInteractions anchorElem />`——anchorElem 为滚动舞台容器
- *   （WorkbenchEditor stageRef），菜单按钮容器按文档内坐标 transform 定位。
+ * 行列操作全部走 prosemirror-tables 命令（PM 事务 → undo history →
+ * 同步链 diff 序列化落盘）；末行/末列删除降级为删整块（空 blockContainer
+ * 违反 schema，见 tableLogic.shouldDeleteWholeTable）。
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEventHandler, type ReactPortal } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactPortal } from 'react'
 import { createPortal } from 'react-dom'
-import { useBlockNoteEditor, useEditorDOMElement } from '@blocknote/react'
-import type { BlockNoteEditor } from '@blocknote/core'
-import { CellSelection, TableMap } from '@tiptap/pm/tables'
+import { TableHandlesController, useBlockNoteEditor, useEditorState, useExtension, useExtensionState } from '@blocknote/react'
+import { EMPTY_CELL_HEIGHT, EMPTY_CELL_WIDTH, type BlockNoteEditor } from '@blocknote/core'
+import { TableHandlesExtension } from '@blocknote/core/extensions'
 import { AppIcon } from '../../../icons/AppIcon'
-import {
-  applyTableAction,
-  findTableContext,
-  readColumnWidthsAt,
-  setTableColumnWidthAt,
-  type TableAction
-} from './tableLogic'
 import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
+import {
+  computeExtendTargetCount,
+  readTableShape,
+  shouldApplyExtendTarget,
+  shouldDeleteWholeTable
+} from './tableLogic'
 
-// —————————————————————————————— 通用小件 ——————————————————————————————
+// —————————————————————————————— TableHandles 扩展 API 最小类型 ——————————————————————————————
 
-function listen(
-  target: EventTarget,
-  type: string,
-  listener: EventListener,
-  options?: AddEventListenerOptions
-): () => void {
+interface TableHandlesApi {
+  rowDragStart(event: { dataTransfer: DataTransfer | null; clientY: number }): void
+  colDragStart(event: { dataTransfer: DataTransfer | null; clientX: number }): void
+  dragEnd(): void
+  freezeHandles(): void
+  unfreezeHandles(): void
+  getCellsAtRowHandle(block: unknown, row: number): { cell: { colspan?: number; rowspan?: number } }[]
+  getCellsAtColumnHandle(block: unknown, col: number): { cell: { colspan?: number; rowspan?: number } }[]
+  addRowOrColumn(
+    index: number,
+    direction:
+      | { orientation: 'row'; side: 'above' | 'below' }
+      | { orientation: 'column'; side: 'left' | 'right' }
+  ): void
+  removeRowOrColumn(index: number, direction: 'row' | 'column'): boolean
+  cropEmptyRowsOrColumns(block: unknown, removeEmpty: 'columns' | 'rows'): { cells: unknown[] }[]
+  addRowsOrColumns(block: unknown, addType: 'columns' | 'rows', numToAdd: number): { cells: unknown[] }[]
+}
+
+interface TableHandleStateLike {
+  block?: {
+    id: string
+    type: string
+    content?: {
+      rows: { cells: unknown[] }[]
+    }
+  }
+  rowIndex?: number
+  colIndex?: number
+}
+
+function useTableHandlesApi(): TableHandlesApi {
+  return useExtension(TableHandlesExtension as never) as unknown as TableHandlesApi
+}
+
+// —————————————————————————————— 手柄菜单 ——————————————————————————————
+
+function listen(target: EventTarget, type: string, listener: EventListener, options?: AddEventListenerOptions): () => void {
   target.addEventListener(type, listener, options)
   return () => target.removeEventListener(type, listener, options)
 }
 
-function mergeUnsubscribes(...unsubs: (() => void)[]): () => void {
-  return () => {
-    for (const unsub of unsubs) unsub()
-  }
-}
-
-/** 对齐 @lexical/utils calculateZoomLevel：沿父链累乘 inline zoom */
-function computeZoomLevel(element: Element | null): number {
-  let zoom = 1
-  let node: Element | null = element
-  while (node) {
-    if (node instanceof HTMLElement) {
-      zoom *= Number(node.style.zoom) || 1
-    }
-    node = node.parentElement
-  }
-  return zoom || 1
-}
-
-function isHTMLElementLike(node: unknown): node is HTMLElement {
-  return node instanceof HTMLElement
-}
-
-interface TiptapEventEmitter {
-  on(event: 'selectionUpdate' | 'update' | 'blur' | 'focus', cb: () => void): unknown
-  off(event: 'selectionUpdate' | 'update' | 'blur' | 'focus', cb: () => void): unknown
-}
-
-function tiptapEvents(editor: BlockNoteEditor): TiptapEventEmitter {
-  return editor._tiptapEditor as unknown as TiptapEventEmitter
-}
-
-interface TablePmView {
-  state: {
-    doc: {
-      resolve(pos: number): {
-        depth: number
-        node(depth: number): { type: { name: string }; attrs: Record<string, unknown> }
-        before(depth: number): number
-      }
-      nodeAt(pos: number): { type: { name: string } } | null
-      descendants(cb: (node: { type: { name: string } }, pos: number) => boolean | void): void
-    }
-    selection: unknown
-  }
-  nodeDOM(pos: number): Node | null
-  posAtDOM(node: Node, offset: number): number
-  editable: boolean
-}
-
-function tableView(editor: BlockNoteEditor): TablePmView {
-  return (editor._tiptapEditor as unknown as { view: TablePmView }).view
-}
-
-/** 选区是否落在编辑器 DOM 内（防弹层/浮层内选区误触发显隐） */
-function nativeSelectionInDom(root: HTMLElement | null | undefined): boolean {
-  if (!root || typeof window === 'undefined') return false
-  const selection = window.getSelection()
-  if (!selection || selection.rangeCount === 0) return false
-  const anchorNode = selection.anchorNode
-  return anchorNode !== null && root.contains(anchorNode)
-}
-
-// —————————————————————————————— 操作菜单（七项） ——————————————————————————————
-
-interface CellTarget {
-  tablePos: number
-  cellPos: number
-  /** 多单元格框选中（tableObserver.isSelecting 的禁用态） */
-  cellSelecting: boolean
-}
-
-/** 当前选区（含 CellSelection）的表格上下文；不在表格内时 null（导出供 headless 测试） */
-export function resolveCellTarget(editor: BlockNoteEditor): CellTarget | null {
-  const view = tableView(editor)
-  const selection = view.state.selection
-  if (selection instanceof CellSelection) {
-    // $anchorCell 语义：位置恰在 cell 节点「之前」（pointsAtCell 判据），
-    // 深度链中 cell 不是祖先——cellPos 即锚点自身位置，nodeDOM(cellPos) 命中 td/th。
-    const anchor = (selection as CellSelection).$anchorCell as unknown as {
-      pos: number
-      depth: number
-      node(depth: number): { type: { name: string } }
-      before(depth: number): number
-    }
-    let tablePos = -1
-    for (let depth = anchor.depth; depth >= 0; depth--) {
-      if (anchor.node(depth).type.name === 'table') {
-        tablePos = anchor.before(depth)
-        break
-      }
-    }
-    if (tablePos < 0) return null
-    return { tablePos, cellPos: anchor.pos, cellSelecting: true }
-  }
-  const ctx = findTableContext(view.state as never)
-  if (!ctx) return null
-  return { tablePos: ctx.tablePos, cellPos: ctx.cellPos, cellSelecting: false }
-}
-
-/** CellSelection 的行列计数（多选时菜单文案「插入 N 行/列」）；非多选时 1×1（导出供 headless 测试） */
-export function computeSelectionCounts(editor: BlockNoteEditor): { columns: number; rows: number } {
-  const view = tableView(editor)
-  const selection = view.state.selection
-  if (!(selection instanceof CellSelection)) return { columns: 1, rows: 1 }
-  try {
-    const sel = selection as CellSelection
-    const anchor = sel.$anchorCell as unknown as {
-      pos: number
-      start(depth?: number): number
-      node(depth: number): never
-    }
-    const head = sel.$headCell as unknown as { pos: number }
-    const table = anchor.node(-1)
-    const map = TableMap.get(table)
-    const start = anchor.start(-1)
-    const rect = map.rectBetween(anchor.pos - start, head.pos - start)
-    return { columns: rect.right - rect.left, rows: rect.bottom - rect.top }
-  } catch {
-    return { columns: 1, rows: 1 }
-  }
-}
-
-function cellDomAt(view: TablePmView, cellPos: number): HTMLElement | null {
-  const dom = view.nodeDOM(cellPos)
-  return isHTMLElementLike(dom) ? dom : null
-}
-
-interface MenuProps {
+interface HandleMenuProps {
   editor: BlockNoteEditor
-  contextRef: { current: HTMLButtonElement | null }
+  handles: TableHandlesApi
+  orientation: 'row' | 'column'
+  anchorRect: DOMRect
   onClose: () => void
-  setIsMenuOpen: (open: boolean) => void
 }
 
-/** 操作菜单本体（portal 到 body，fixed 定位+边缘翻转） */
-function TableActionMenuContent({ editor, contextRef, onClose, setIsMenuOpen }: MenuProps): ReactPortal {
-  const dropDownRef = useRef<HTMLDivElement | null>(null)
-  // 菜单 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
+/**
+ * 手柄操作菜单（portal 到 body，fixed 定位 + 边缘翻转，与项目其他浮层同套惯例）。
+ * 五项：前/后插行 或 左/右插列（按手柄朝向）、删行/删列、删除表格。
+ */
+function TableHandleMenuContent({ editor, handles, orientation, anchorRect, onClose }: HandleMenuProps): ReactPortal {
+  const menuRef = useRef<HTMLDivElement | null>(null)
   const isDarkCanvas = useIsMarkdownDarkCanvas()
-  const [menuAnimClass, setMenuAnimClass] = useState('')
-  const [counts] = useState(() => computeSelectionCounts(editor))
+  const block = useExtensionState(TableHandlesExtension as never, {
+    selector: (state: TableHandleStateLike | undefined) => state?.block
+  } as never) as TableHandleStateLike['block']
+  const targetIndex = useExtensionState(TableHandlesExtension as never, {
+    selector: (state: TableHandleStateLike | undefined) =>
+      orientation === 'row' ? state?.rowIndex : state?.colIndex
+  } as never) as number | undefined
 
-  // useLayoutEffect：绘制前完成定位，避免菜单在按钮旁闪现后瞬移
+  // useLayoutEffect：绘制前完成定位，避免菜单在锚点旁闪现后瞬移
   useLayoutEffect(() => {
-    const menuButtonElement = contextRef.current
-    const dropDownElement = dropDownRef.current
-    if (menuButtonElement != null && dropDownElement != null) {
-      const menuButtonRect = menuButtonElement.getBoundingClientRect()
-      dropDownElement.style.opacity = '1'
-      const dropDownElementRect = dropDownElement.getBoundingClientRect()
-      const margin = 5
-      let leftPosition = menuButtonRect.right + margin
-      if (leftPosition + dropDownElementRect.width > window.innerWidth) {
-        const position = menuButtonRect.left - dropDownElementRect.width - margin
-        leftPosition = (position < 0 ? margin : position) + window.scrollX
-      }
-      dropDownElement.style.left = `${leftPosition + window.scrollX}px`
-
-      let topPosition = menuButtonRect.top
-      if (topPosition + dropDownElementRect.height > window.innerHeight) {
-        const position = menuButtonRect.bottom - dropDownElementRect.height
-        topPosition = position < 0 ? margin : position
-      }
-      dropDownElement.style.top = `${topPosition}px`
-      setMenuAnimClass(
-        topPosition < menuButtonRect.top - 8
-          ? 'context-menu-animate context-menu-animate-up'
-          : 'context-menu-animate'
-      )
+    const menu = menuRef.current
+    if (!menu) return
+    menu.style.opacity = '1'
+    const menuRect = menu.getBoundingClientRect()
+    const margin = 5
+    // 行手柄在表格左侧：菜单向右展开；列手柄在上方：同样向右展开，右溢出时翻左
+    let leftPosition = anchorRect.right + margin
+    if (leftPosition + menuRect.width > window.innerWidth) {
+      const flipped = anchorRect.left - menuRect.width - margin
+      leftPosition = flipped < 0 ? margin : flipped
     }
-  }, [contextRef])
+    let topPosition = anchorRect.top
+    if (topPosition + menuRect.height > window.innerHeight) {
+      topPosition = Math.max(margin, anchorRect.bottom - menuRect.height)
+    }
+    menu.style.left = `${leftPosition + window.scrollX}px`
+    menu.style.top = `${topPosition + window.scrollY}px`
+  }, [anchorRect])
 
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent): void => {
-      if (
-        dropDownRef.current != null &&
-        contextRef.current != null &&
-        event.target instanceof Node &&
-        !dropDownRef.current.contains(event.target) &&
-        !contextRef.current.contains(event.target)
-      ) {
-        setIsMenuOpen(false)
+    const unsubs: (() => void)[] = []
+    const onPointerDown = (event: PointerEvent): void => {
+      if (menuRef.current && event.target instanceof Node && !menuRef.current.contains(event.target)) {
+        onClose()
       }
     }
-    return listen(window, 'click', handleClickOutside as EventListener)
-  }, [setIsMenuOpen, contextRef])
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose()
+    }
+    unsubs.push(listen(window, 'pointerdown', onPointerDown as EventListener, { capture: true }))
+    // capture 必选项：菜单打开时焦点落在 floating-ui 手柄浮层包装 div 上，
+    // 其 useDismiss 在 target 处对 Escape stopPropagation（且该 dismiss 对我们
+    // 是 no-op——open 由组件自控）——冒泡监听永远收不到，必须在捕获阶段先摘走
+    unsubs.push(listen(window, 'keydown', onKeyDown as EventListener, { capture: true }))
+    // 手柄随滚动隐藏（controller whileElementsMounted）→ 菜单锚点失效，同步关闭
+    unsubs.push(listen(window, 'scroll', () => onClose(), { capture: true, passive: true }))
+    return () => {
+      for (const unsub of unsubs) unsub()
+    }
+  }, [onClose])
 
-  const runAction = useCallback(
-    (action: TableAction) => {
-      applyTableAction(editor, action)
+  const runInsert = useCallback(
+    (side: 'above' | 'below' | 'left' | 'right'): void => {
+      if (targetIndex === undefined) return
+      if (orientation === 'row') {
+        handles.addRowOrColumn(targetIndex, { orientation: 'row', side: side === 'above' ? 'above' : 'below' })
+      } else {
+        handles.addRowOrColumn(targetIndex, { orientation: 'column', side: side === 'left' ? 'left' : 'right' })
+      }
       onClose()
     },
-    [editor, onClose]
+    [handles, orientation, targetIndex, onClose]
   )
+
+  const runDeleteRowOrColumn = useCallback((): void => {
+    if (targetIndex === undefined || !block) return
+    const shape = readTableShape(block)
+    // 末行/末列（或 1×1 唯一单元格）：prosemirror-tables 删行列会留下违反 schema 的
+    // 空 blockContainer——降级为删整块
+    if (shape && shouldDeleteWholeTable(shape, orientation)) {
+      editor.removeBlocks([block as never])
+    } else {
+      handles.removeRowOrColumn(targetIndex, orientation)
+    }
+    onClose()
+  }, [editor, handles, orientation, targetIndex, block, onClose])
+
+  const runDeleteTable = useCallback((): void => {
+    if (!block) return
+    editor.removeBlocks([block as never])
+    onClose()
+  }, [editor, block, onClose])
 
   const itemClass =
     'w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-black/5 dark:hover:bg-white/5 transition-colors'
   const dividerClass = 'my-1 border-t border-black/5 dark:border-white/5'
 
+  const insertLabels: [string, 'above' | 'below' | 'left' | 'right'][] =
+    orientation === 'row'
+      ? [
+          ['在上方插入行', 'above'],
+          ['在下方插入行', 'below']
+        ]
+      : [
+          ['在左侧插入列', 'left'],
+          ['在右侧插入列', 'right']
+        ]
+
   return createPortal(
     <div
-      ref={dropDownRef}
-      className={`fixed z-popover w-56 py-1 md-solid-menu rounded-xl opacity-0 ${menuAnimClass} ${isDarkCanvas ? 'dark' : ''}`}
+      ref={menuRef}
+      className={`fixed z-popover w-48 py-1 md-solid-menu rounded-xl opacity-0 ${isDarkCanvas ? 'dark' : ''}`}
       style={{ top: -10000, left: -10000 }}
       role="menu"
     >
-      <button
-        type="button"
-        className={itemClass}
-        onClick={() => runAction({ type: 'row', action: 'insertBefore' })}
-      >
-        在上方插入{counts.rows === 1 ? '行' : ` ${counts.rows} 行`}
-      </button>
-      <button
-        type="button"
-        className={itemClass}
-        onClick={() => runAction({ type: 'row', action: 'insertAfter' })}
-      >
-        在下方插入{counts.rows === 1 ? '行' : ` ${counts.rows} 行`}
-      </button>
+      {insertLabels.map(([label, side]) => (
+        <button key={side} type="button" className={itemClass} onClick={() => runInsert(side)}>
+          {label}
+        </button>
+      ))}
       <div className={dividerClass} />
-      <button
-        type="button"
-        className={itemClass}
-        onClick={() => runAction({ type: 'column', action: 'insertBefore' })}
-      >
-        在左侧插入{counts.columns === 1 ? '列' : ` ${counts.columns} 列`}
+      <button type="button" className={itemClass} onClick={runDeleteRowOrColumn}>
+        {orientation === 'row' ? '删除行' : '删除列'}
       </button>
-      <button
-        type="button"
-        className={itemClass}
-        onClick={() => runAction({ type: 'column', action: 'insertAfter' })}
-      >
-        在右侧插入{counts.columns === 1 ? '列' : ` ${counts.columns} 列`}
-      </button>
-      <div className={dividerClass} />
-
-      <button type="button" className={itemClass} onClick={() => runAction({ type: 'row', action: 'delete' })}>
-        删除行
-      </button>
-      <button type="button" className={itemClass} onClick={() => runAction({ type: 'column', action: 'delete' })}>
-        删除列
-      </button>
-      <button type="button" className={itemClass} onClick={() => runAction({ type: 'deleteTable' })}>
+      <button type="button" className={itemClass} onClick={runDeleteTable}>
         删除表格
       </button>
     </div>,
@@ -301,464 +217,294 @@ function TableActionMenuContent({ editor, contextRef, onClose, setIsMenuOpen }: 
   )
 }
 
-/**
- * 表格操作菜单容器——光标/选区进入单元格时在 cell 右上角定位「∨」按钮。
- * portal 到 anchorElem，按 cell rect 相对 anchor 的差值 transform。
- */
-export function MarkdownTableActionMenu({ anchorElem }: { anchorElem: HTMLElement | null }): JSX.Element | null {
-  const editor = useBlockNoteEditor() as unknown as BlockNoteEditor
-  const editorDom = useEditorDOMElement(editor)
-  const menuButtonRef = useRef<HTMLDivElement | null>(null)
-  const menuRootRef = useRef<HTMLButtonElement | null>(null)
-  const [isMenuOpen, setIsMenuOpen] = useState(false)
-  const [target, setTarget] = useState<CellTarget | null>(null)
+// —————————————————————————————— 行/列手柄 ——————————————————————————————
 
-  /** 单元格右缘溢出表格横向滚动容器时不显示按钮（溢出时不显示，容器选择器适配 BN） */
-  const checkCellOverflow = useCallback((cellDom: HTMLElement): boolean => {
-    const scrollableContainer = cellDom.closest('.tableWrapper-inner')
-    if (scrollableContainer) {
-      const containerRect = (scrollableContainer as HTMLElement).getBoundingClientRect()
-      const cellRect = cellDom.getBoundingClientRect()
-      const actionButtonRight = cellRect.right - 5
-      const actionButtonLeft = actionButtonRight - 28
-      if (actionButtonRight > containerRect.right || actionButtonLeft < containerRect.left) {
-        return true
-      }
-    }
-    return false
+/**
+ * 行/列拖拽手柄（TableHandlesController 的 tableHandle 换皮组件）。
+ * 形态对齐侧菜单 chip：白底细边轻影圆角，悬停加深；点击开菜单、按住拖拽移动。
+ * 拖拽逻辑（拖动中落点指示线 + drop 后行列重排）全部由 core 扩展承担——
+ * 组件只把 HTML5 drag 事件转发给 rowDragStart/colDragStart/dragEnd。
+ * 注意不得在 mousedown 上 preventDefault（会抑制 HTML5 拖拽启动，侧菜单实证）。
+ */
+function MarkdownTableHandle({
+  orientation,
+  hideOtherElements
+}: {
+  orientation: 'row' | 'column'
+  hideOtherElements: (hide: boolean) => void
+}): JSX.Element | null {
+  const editor = useBlockNoteEditor() as unknown as BlockNoteEditor
+  const handles = useTableHandlesApi()
+  const state = useExtensionState(TableHandlesExtension as never, {
+    selector: (raw: TableHandleStateLike | undefined) => raw
+  } as never) as TableHandleStateLike | undefined
+  const isEditable = useEditorState({
+    editor: editor as never,
+    selector: (snapshot: { editor?: { isEditable?: boolean } | null }) => snapshot.editor?.isEditable ?? false
+  } as never) as boolean
+
+  const [dragging, setDragging] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [menuAnchor, setMenuAnchor] = useState<DOMRect | null>(null)
+  const handleRef = useRef<HTMLDivElement | null>(null)
+
+  const closeMenu = useCallback((): void => {
+    setMenuOpen(false)
+    setMenuAnchor(null)
   }, [])
 
-  const updateMenu = useCallback(() => {
-    const menu = menuButtonRef.current
-    const disable = (): void => {
-      if (menu) {
-        menu.classList.remove('workbench-table-action-active')
-        menu.classList.add('workbench-table-action-inactive')
-      }
-      setTarget(null)
-    }
-    if (!menu || !editorDom) return disable()
-    const cellTarget = resolveCellTarget(editor)
-    if (!cellTarget || !nativeSelectionInDom(editorDom)) return disable()
-    const cellDom = cellDomAt(tableView(editor), cellTarget.cellPos)
-    if (!cellDom || checkCellOverflow(cellDom)) return disable()
-
-    const enabled = !cellTarget.cellSelecting
-    menu.classList.toggle('workbench-table-action-active', enabled)
-    menu.classList.toggle('workbench-table-action-inactive', !enabled)
-    setTarget(cellTarget)
-    if (enabled && anchorElem) {
-      const cellRect = cellDom.getBoundingClientRect()
-      const anchorRect = anchorElem.getBoundingClientRect()
-      const top = cellRect.top - anchorRect.top
-      const left = cellRect.right - anchorRect.left
-      menu.style.transform = `translate(${left}px, ${top}px)`
-    }
-  }, [editor, editorDom, anchorElem, checkCellOverflow])
-
+  // 菜单开闭与手柄冻结联动：开菜单期间指针移出表格时手柄不得隐藏（对齐 BN 原生 onOpenChange）
   useEffect(() => {
-    let timeoutId: ReturnType<typeof setTimeout> | undefined = undefined
-    const callback = (): void => {
-      timeoutId = undefined
-      updateMenu()
-    }
-    const delayedCallback = (): void => {
-      if (timeoutId === undefined) {
-        timeoutId = setTimeout(callback, 0)
-      }
-    }
-    const events = tiptapEvents(editor)
-    events.on('selectionUpdate', delayedCallback)
-    events.on('update', delayedCallback)
-    const unsubs: (() => void)[] = [
-      () => events.off('selectionUpdate', delayedCallback),
-      () => events.off('update', delayedCallback),
-      () => {
-        if (timeoutId !== undefined) clearTimeout(timeoutId)
-      }
-    ]
-    if (editorDom) {
-      unsubs.push(listen(editorDom, 'pointerup', delayedCallback as EventListener))
-    }
-    unsubs.push(
-      listen(window, 'scroll', delayedCallback as EventListener, { capture: true, passive: true })
-    )
-    delayedCallback()
-    return mergeUnsubscribes(...unsubs)
-  }, [editor, editorDom, updateMenu])
-
-  const prevCellPos = useRef<number | null>(null)
-  useEffect(() => {
-    const current = target?.cellPos ?? null
-    if (prevCellPos.current !== current) {
-      setIsMenuOpen(false)
-    }
-    prevCellPos.current = current
-  }, [target])
-
-  if (!anchorElem || !editor.isEditable) return null
-
-  return createPortal(
-    <div
-      ref={menuButtonRef}
-      className="workbench-table-action-container absolute left-0 top-0 z-dropdown will-change-transform"
-    >
-      {target != null && (
-        <button
-          type="button"
-          ref={menuRootRef}
-          onClick={(e) => {
-            e.stopPropagation()
-            setIsMenuOpen(!isMenuOpen)
-          }}
-          className="w-5 h-5 -translate-x-full mt-1 mr-1 flex items-center justify-center rounded-full bg-white dark:bg-gray-700 border border-black/10 dark:border-white/10 shadow-md hover:bg-black/5 dark:hover:bg-white/10 text-text-secondary hover:text-text-primary transition-colors"
-          title="表格操作"
-        >
-          <AppIcon name="expand_more" size={14} />
-        </button>
-      )}
-      {isMenuOpen && target != null && (
-        <TableActionMenuContent
-          editor={editor}
-          contextRef={menuRootRef}
-          setIsMenuOpen={setIsMenuOpen}
-          onClose={() => setIsMenuOpen(false)}
-        />
-      )}
-    </div>,
-    anchorElem
-  )
-}
-
-// —————————————————————————————— 列宽拖拽 ——————————————————————————————
-
-const ACTIVE_RESIZER_COLOR = '#76b6ff'
-
-type PointerPosition = { x: number; y: number }
-
-interface ActiveCellInfo {
-  elem: HTMLElement
-}
-
-/**
- * DOM 单元格 → PM 上下文（tablePos + 列索引）。
- * 位置算术：cellPos 为文档绝对位置；TableMap 相对位置 = cellPos - (tablePos + 1)。
- */
-function cellContextFromDom(
-  view: TablePmView,
-  cellDom: HTMLElement
-): { tablePos: number; colIndex: number } | null {
-  try {
-    const innerPos = view.posAtDOM(cellDom, 0)
-    const $pos = view.state.doc.resolve(innerPos)
-    let tablePos = -1
-    let tableNode: { type: { name: string } } | null = null
-    let cellPos = -1
-    for (let depth = $pos.depth; depth >= 0; depth--) {
-      const name = $pos.node(depth).type.name
-      if (cellPos < 0 && (name === 'tableCell' || name === 'tableHeader')) {
-        cellPos = $pos.before(depth)
-        continue
-      }
-      if (tablePos < 0 && name === 'table') {
-        tablePos = $pos.before(depth)
-        tableNode = $pos.node(depth)
-        break
-      }
-    }
-    if (tablePos < 0 || cellPos < 0 || !tableNode) return null
-    const map = TableMap.get(tableNode as never)
-    const relPos = cellPos - (tablePos + 1)
-    const colIndex = map.colCount(relPos)
-    return { tablePos, colIndex }
-  } catch {
-    return null
-  }
-}
-
-/**
- * 列宽拖拽覆盖层——单元格右缘 16px 热区。
- * portal 到 body，坐标为文档空间（absolute+scrollX/Y）。
- */
-export function MarkdownTableCellResizer(): JSX.Element | null {
-  const editor = useBlockNoteEditor() as unknown as BlockNoteEditor
-  const editorDom = useEditorDOMElement(editor)
-
-  const targetRef = useRef<HTMLElement | null>(null)
-  const resizerRef = useRef<HTMLDivElement | null>(null)
-  const tableRectRef = useRef<DOMRect | null>(null)
-  const cellRectRef = useRef<DOMRect | null>(null)
-  const cellZoomRef = useRef<number>(1)
-  const latestPointerPosRef = useRef<PointerPosition | null>(null)
-  const pointerMoveRafRef = useRef<number>(0)
-  const pointerStartPosRef = useRef<PointerPosition | null>(null)
-  const resizeCleanupRef = useRef<(() => void) | null>(null)
-
-  const [hasTable, setHasTable] = useState(false)
-  const [pointerCurrentPos, updatePointerCurrentPos] = useState<PointerPosition | null>(null)
-  const [activeCell, updateActiveCell] = useState<ActiveCellInfo | null>(null)
-  const [draggingDirection, updateDraggingDirection] = useState<'right' | null>(null)
-  const [hoveredDirection, updateHoveredDirection] = useState<'right' | null>(null)
-
-  useEffect(
-    () => () => {
-      resizeCleanupRef.current?.()
-      if (pointerMoveRafRef.current) {
-        cancelAnimationFrame(pointerMoveRafRef.current)
-        pointerMoveRafRef.current = 0
-      }
-    },
-    []
-  )
-
-  const resetState = useCallback(() => {
-    if (pointerMoveRafRef.current) {
-      cancelAnimationFrame(pointerMoveRafRef.current)
-      pointerMoveRafRef.current = 0
-    }
-    latestPointerPosRef.current = null
-    updateActiveCell(null)
-    targetRef.current = null
-    updateDraggingDirection(null)
-    updateHoveredDirection(null)
-    pointerStartPosRef.current = null
-    tableRectRef.current = null
-    cellRectRef.current = null
-    cellZoomRef.current = 1
-  }, [])
-
-  // 表格存在性跟踪（mutation listener 的 hasTable 门控）
-  useEffect(() => {
-    const scan = (): void => {
-      let found = false
-      tableView(editor).state.doc.descendants((node) => {
-        if (node.type.name === 'table') {
-          found = true
-          return false
-        }
-        return !found
-      })
-      setHasTable(found)
-    }
-    scan()
-    const events = tiptapEvents(editor)
-    events.on('update', scan)
+    if (!menuOpen) return
+    handles.freezeHandles()
+    hideOtherElements(true)
     return () => {
-      events.off('update', scan)
+      handles.unfreezeHandles()
+      hideOtherElements(false)
     }
-  }, [editor])
+  }, [menuOpen, handles, hideOtherElements])
 
+  // 手柄目标行列变化（hover 迁移）时关闭菜单——防止菜单对错位的手柄操作
+  const targetKey = `${state?.rowIndex ?? -1}:${state?.colIndex ?? -1}`
+  const prevTargetKey = useRef<string | null>(null)
   useEffect(() => {
-    if (!hasTable || !editorDom) return
-
-    const onPointerMove = (event: PointerEvent): void => {
-      const target = event.target
-      if (!isHTMLElementLike(target)) return
-
-      if (draggingDirection) {
-        event.preventDefault()
-        event.stopPropagation()
-        latestPointerPosRef.current = { x: event.clientX, y: event.clientY }
-        if (!pointerMoveRafRef.current) {
-          pointerMoveRafRef.current = requestAnimationFrame(() => {
-            pointerMoveRafRef.current = 0
-            if (latestPointerPosRef.current) {
-              updatePointerCurrentPos(latestPointerPosRef.current)
-            }
-          })
-        }
-        return
-      }
-      if (resizerRef.current && resizerRef.current.contains(target)) return
-
-      if (targetRef.current !== target) {
-        targetRef.current = target
-        const cellElem = target.closest('td, th')
-        if (cellElem && isHTMLElementLike(cellElem) && editorDom.contains(cellElem)) {
-          const tableElem = cellElem.closest('table')
-          if (!tableElem) return
-          tableRectRef.current = tableElem.getBoundingClientRect()
-          cellRectRef.current = (cellElem as HTMLElement).getBoundingClientRect()
-          cellZoomRef.current = computeZoomLevel(cellElem)
-          const next = { elem: cellElem as HTMLElement }
-          updateActiveCell((prev) => (prev?.elem === next.elem ? prev : next))
-        } else {
-          resetState()
-        }
-      }
+    if (prevTargetKey.current !== null && prevTargetKey.current !== targetKey) {
+      closeMenu()
     }
+    prevTargetKey.current = targetKey
+  }, [targetKey, closeMenu])
 
-    const onPointerDown = (event: PointerEvent): void => {
-      // 触摸设备按下即触发 hover 定位
-      if (event.pointerType === 'touch') {
-        onPointerMove(event)
-      }
-    }
+  if (!state?.block || state.block.type !== 'table' || !isEditable) return null
 
-    const resizerContainer = resizerRef.current
-    return mergeUnsubscribes(
-      listen(editorDom, 'pointerdown', onPointerDown as EventListener),
-      listen(editorDom, 'pointermove', onPointerMove as EventListener),
-      resizerContainer
-        ? listen(resizerContainer, 'pointermove', onPointerMove as EventListener, { capture: true })
-        : () => {}
+  const block = state.block
+  const index = orientation === 'row' ? state.rowIndex : state.colIndex
+  const cells =
+    index === undefined
+      ? []
+      : orientation === 'row'
+        ? handles.getCellsAtRowHandle(block, index)
+        : handles.getCellsAtColumnHandle(block, index)
+  // 含合并单元格的行/列不可拖拽（GFM 表格永远无合并，此判定为防御性兜底，对齐 BN 原生语义）
+  const draggable =
+    cells.length > 0 &&
+    cells.every(({ cell }) =>
+      orientation === 'column' ? (cell.colspan ?? 1) === 1 : (cell.rowspan ?? 1) === 1
     )
-  }, [activeCell, draggingDirection, editor, editorDom, resetState, hasTable])
 
-  const applyColumnResize = useCallback(
-    (widthChange: number) => {
-      if (!activeCell) return
-      const view = tableView(editor)
-      const ctx = cellContextFromDom(view, activeCell.elem)
-      if (!ctx) return
-      const widths = readColumnWidthsAt(view.state as never, ctx.tablePos)
-      const cellRect = cellRectRef.current
-      const zoom = cellZoomRef.current || 1
-      // 基线：已写 colwidth 读数优先；无 colwidth 时按当前渲染宽度（去 zoom）起步，
-      // 避免首拖从 MIN_COLUMN_WIDTH 起跳的视觉跳变（colWidths 恒有默认值的
-      // 初始化行为在新内核不存在——见交付报告偏差）
-      const base = widths?.[ctx.colIndex] ?? (cellRect ? Math.max(cellRect.width / zoom, 0) : 0)
-      setTableColumnWidthAt(editor, ctx.tablePos, ctx.colIndex, base + widthChange)
-    },
-    [activeCell, editor]
-  )
-
-  const pointerUpHandler = useCallback(
-    (): ((event: PointerEvent) => void) => {
-      return (event: PointerEvent) => {
-        event.preventDefault()
-        event.stopPropagation()
-        if (!activeCell) return
-        if (pointerStartPosRef.current) {
-          const { x } = pointerStartPosRef.current
-          // 取消挂起 rAF 前先同步冲刷末帧指针坐标，确保落点与最终释放位置一致
-          const finalPos = { x: event.clientX, y: event.clientY }
-          latestPointerPosRef.current = finalPos
-          if (pointerMoveRafRef.current) {
-            cancelAnimationFrame(pointerMoveRafRef.current)
-            pointerMoveRafRef.current = 0
+  return (
+    <>
+      <div
+        ref={handleRef}
+        role="button"
+        aria-label={orientation === 'row' ? '行操作菜单，按住拖拽移动行' : '列操作菜单，按住拖拽移动列'}
+        draggable={draggable}
+        data-mc-table-handle={orientation}
+        className={`h-5 w-5 flex items-center justify-center rounded-md border shadow-sm select-none transition-colors ${
+          menuOpen || dragging
+            ? 'border-black/[0.16] bg-black/[0.06] dark:border-white/25 dark:bg-white/10'
+            : 'border-black/[0.08] bg-white/90 hover:border-black/[0.14] hover:bg-white dark:border-white/10 dark:bg-gray-800/90 dark:hover:border-white/20 dark:hover:bg-gray-800'
+        } ${draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
+        onClick={() => {
+          if (menuOpen) {
+            closeMenu()
+            return
           }
-          updatePointerCurrentPos(finalPos)
-
-          const zoom = computeZoomLevel(event.target as Element)
-          const widthChange = (finalPos.x - x) / zoom
-          applyColumnResize(widthChange)
-
-          resetState()
-          resizeCleanupRef.current?.()
-          resizeCleanupRef.current = null
-        }
-      }
-    },
-    [activeCell, applyColumnResize, resetState]
-  )
-
-  const toggleResize = useCallback(
-    (): PointerEventHandler<HTMLDivElement> =>
-      (event) => {
-        event.preventDefault()
-        event.stopPropagation()
-        if (!activeCell) return
-
-        pointerStartPosRef.current = { x: event.clientX, y: event.clientY }
-        updatePointerCurrentPos(pointerStartPosRef.current)
-        updateDraggingDirection('right')
-
-        resizeCleanupRef.current?.()
-        resizeCleanupRef.current = listen(
-          activeCell.elem.ownerDocument,
-          'pointerup',
-          pointerUpHandler() as EventListener
-        )
-      },
-    [activeCell, pointerUpHandler]
-  )
-
-  const getResizerStyle = useCallback((): CSSProperties | null => {
-    const cellRect = cellRectRef.current
-    if (!activeCell || !cellRect) return null
-    const { height, width, top, left } = cellRect
-    const zoom = cellZoomRef.current
-    const zoneWidth = 16 // 热区宽度
-    const style: CSSProperties = {
-      backgroundColor: 'transparent',
-      cursor: 'col-resize',
-      height: `${height}px`,
-      left: `${window.scrollX + left + width - zoneWidth / 2}px`,
-      top: `${window.scrollY + top}px`,
-      width: `${zoneWidth}px`
-    }
-
-    const tableRect = tableRectRef.current
-
-    if (draggingDirection && pointerCurrentPos && tableRect) {
-      // 拖拽中：全表高蓝色指示条跟随指针
-      style.top = `${window.scrollY + tableRect.top}px`
-      style.left = `${window.scrollX + pointerCurrentPos.x / zoom}px`
-      style.width = '3px'
-      style.height = `${tableRect.height}px`
-      style.backgroundColor = '#adf'
-      style.mixBlendMode = 'unset'
-    } else if (!draggingDirection && hoveredDirection === 'right') {
-      // 悬停：单元格右缘 2px 高亮线
-      const halfZoneWidth = zoneWidth / 2
-      const highlightWidth = 2
-      const highlightStart = halfZoneWidth - highlightWidth / 2
-      style.backgroundImage = `linear-gradient(90deg, transparent ${highlightStart}px, ${ACTIVE_RESIZER_COLOR} ${highlightStart}px, ${ACTIVE_RESIZER_COLOR} ${
-        highlightStart + highlightWidth
-      }px, transparent ${highlightStart + highlightWidth}px)`
-      style.mixBlendMode = 'unset'
-      if (tableRect) {
-        style.top = `${window.scrollY + tableRect.top}px`
-        style.height = `${tableRect.height}px`
-      }
-    }
-
-    return style
-  }, [activeCell, draggingDirection, hoveredDirection, pointerCurrentPos])
-
-  const handlePointerEnter = useCallback((): PointerEventHandler<HTMLDivElement> => {
-    return () => {
-      if (!draggingDirection) {
-        updateHoveredDirection('right')
-      }
-    }
-  }, [draggingDirection])
-
-  const handlePointerLeave = useCallback(() => {
-    if (!draggingDirection) {
-      updateHoveredDirection(null)
-    }
-  }, [draggingDirection])
-
-  if (!editor.isEditable) return null
-
-  const resizerStyle = getResizerStyle()
-
-  return createPortal(
-    <div ref={resizerRef}>
-      {activeCell != null && resizerStyle != null && (
-        <div
-          className="TableCellResizer__resizer TableCellResizer__ui"
-          style={resizerStyle}
-          onPointerEnter={handlePointerEnter()}
-          onPointerLeave={handlePointerLeave}
-          onPointerDown={toggleResize()}
+          const rect = handleRef.current?.getBoundingClientRect()
+          if (rect) {
+            setMenuAnchor(rect)
+            setMenuOpen(true)
+          }
+        }}
+        onDragStart={(event: ReactDragEvent) => {
+          closeMenu()
+          setDragging(true)
+          hideOtherElements(true)
+          if (orientation === 'row') {
+            handles.rowDragStart({ dataTransfer: event.dataTransfer, clientY: event.clientY })
+          } else {
+            handles.colDragStart({ dataTransfer: event.dataTransfer, clientX: event.clientX })
+          }
+        }}
+        onDragEnd={() => {
+          handles.dragEnd()
+          hideOtherElements(false)
+          setDragging(false)
+        }}
+      >
+        <span className={orientation === 'column' ? 'rotate-90 flex' : 'flex'}>
+          <AppIcon name="drag_indicator" size={14} />
+        </span>
+      </div>
+      {menuOpen && menuAnchor && (
+        <TableHandleMenuContent
+          editor={editor}
+          handles={handles}
+          orientation={orientation}
+          anchorRect={menuAnchor}
+          onClose={closeMenu}
         />
       )}
-    </div>,
-    document.body
+    </>
+  )
+}
+
+// —————————————————————————————— 加行/加列扩展条 ——————————————————————————————
+
+/**
+ * 表格底缘/右缘扩展条（TableHandlesController 的 extendButton 换皮组件）。
+ * 点击加一行/列；按住拖拽批量扩展/裁回（拖拽算术见 tableLogic，
+ * 借 BN 默认 ExtendButton 的思想用项目逻辑重写——MPL「借思想不搬代码」惯例）。
+ */
+function MarkdownTableExtendButton({
+  orientation,
+  hideOtherElements
+}: {
+  orientation: 'addOrRemoveRows' | 'addOrRemoveColumns'
+  hideOtherElements: (hide: boolean) => void
+}): JSX.Element | null {
+  const editor = useBlockNoteEditor() as unknown as BlockNoteEditor
+  const handles = useTableHandlesApi()
+  const block = useExtensionState(TableHandlesExtension as never, {
+    selector: (state: TableHandleStateLike | undefined) => state?.block
+  } as never) as TableHandleStateLike['block']
+
+  const dragRef = useRef<{
+    startPos: number
+    originalRows: { cells: unknown[] }[]
+    croppedRows: { cells: unknown[] }[]
+    moved: boolean
+  } | null>(null)
+  // 拖拽结束后 mouseup 先于 click 清空 dragRef——moved 标记单独留存，供 click 抑制
+  const suppressClickRef = useRef(false)
+
+  const isRows = orientation === 'addOrRemoveRows'
+  const unitPx = isRows ? EMPTY_CELL_HEIGHT : EMPTY_CELL_WIDTH
+  const axis = isRows ? 'rows' : 'columns'
+
+  const countOf = useCallback(
+    (rows: { cells: unknown[] }[]): number => (isRows ? rows.length : rows[0]?.cells.length ?? 0),
+    [isRows]
+  )
+
+  const onMouseDown = useCallback(
+    (event: ReactMouseEvent): void => {
+      if (!block?.content) return
+      handles.freezeHandles()
+      hideOtherElements(true)
+      dragRef.current = {
+        startPos: isRows ? event.clientY : event.clientX,
+        originalRows: block.content.rows,
+        croppedRows: handles.cropEmptyRowsOrColumns(block, axis),
+        moved: false
+      }
+      // preventDefault 防按下过程选中单元格文本（扩展条在表格边缘，紧邻 contenteditable）
+      event.preventDefault()
+    },
+    [block, handles, hideOtherElements, isRows, axis]
+  )
+
+  // 拖拽过程：window mousemove 实时换算目标计数，updateBlock 批量增删
+  useEffect(() => {
+    if (!block) return
+    const onMove = (event: MouseEvent): void => {
+      const drag = dragRef.current
+      if (!drag) return
+      drag.moved = true
+      const pos = isRows ? event.clientY : event.clientX
+      const target = computeExtendTargetCount({
+        deltaPx: pos - drag.startPos,
+        unitPx,
+        originalCount: countOf(drag.originalRows),
+        croppedCount: countOf(drag.croppedRows)
+      })
+      // 从编辑器读最新块（拖拽中 updateBlock 已改过 shape，state block 可能滞后一帧）
+      const fresh = (editor as unknown as { getBlock(id: string): TableHandleStateLike['block'] }).getBlock(block.id)
+      const currentCount = fresh?.content ? countOf(fresh.content.rows) : countOf(drag.originalRows)
+      if (!shouldApplyExtendTarget(target, currentCount, countOf(drag.croppedRows))) return
+      const bnEditor = editor as unknown as {
+        updateBlock(block: unknown, update: unknown): void
+        setTextCursorPosition(block: unknown): void
+      }
+      bnEditor.updateBlock(block, {
+        type: 'table',
+        content: {
+          ...(block.content as object),
+          rows: handles.addRowsOrColumns(
+            { type: 'table', content: { type: 'tableContent', rows: drag.croppedRows } },
+            axis,
+            target - countOf(drag.croppedRows)
+          )
+        }
+      })
+      bnEditor.setTextCursorPosition(block)
+    }
+    const onUp = (): void => {
+      if (!dragRef.current) return
+      suppressClickRef.current = dragRef.current.moved
+      dragRef.current = null
+      handles.unfreezeHandles()
+      hideOtherElements(false)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+  }, [editor, block, handles, hideOtherElements, isRows, axis, unitPx, countOf])
+
+  const onClick = useCallback((): void => {
+    // 拖拽结束伴随的 click 不再加一（moved 由 mousemove 标记）
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false
+      return
+    }
+    if (!block?.content) return
+    const bnEditor = editor as unknown as { updateBlock(block: unknown, update: unknown): void }
+    bnEditor.updateBlock(block, {
+      type: 'table',
+      content: {
+        ...(block.content as object),
+        rows: handles.addRowsOrColumns(block, axis, 1)
+      }
+    })
+  }, [editor, block, handles, axis])
+
+  if (!block || block.type !== 'table') return null
+
+  return (
+    <button
+      type="button"
+      aria-label={isRows ? '添加行，按住拖拽批量添加' : '添加列，按住拖拽批量添加'}
+      data-mc-table-extend={orientation}
+      className={`flex items-center justify-center rounded-md border shadow-sm select-none transition-colors border-black/[0.08] bg-white/90 hover:border-black/[0.14] hover:bg-black/[0.04] dark:border-white/10 dark:bg-gray-800/90 dark:hover:border-white/20 dark:hover:bg-gray-800 text-text-secondary hover:text-text-primary ${
+        isRows ? 'w-full h-3.5 my-0.5' : 'h-full w-3.5 mx-0.5'
+      }`}
+      onMouseDown={onMouseDown}
+      onClick={onClick}
+    >
+      <AppIcon name="add" size={12} />
+    </button>
   )
 }
 
 // —————————————————————————————— 组合出口 ——————————————————————————————
 
-/** 表格交互组合件：操作菜单 + 列宽拖拽（装配层单点挂载） */
-export function MarkdownTableInteractions({ anchorElem }: { anchorElem: HTMLElement | null }): JSX.Element {
+/** 单元格手柄承载的全部是非 GFM 功能（合并/拆分/底色/字色）——整体不渲染 */
+function NullTableCellHandle(): null {
+  return null
+}
+
+/**
+ * 表格交互组合件：TableHandlesController + 换皮手柄/扩展条。
+ * 显隐/定位/拖拽移动/落点指示线管线全部由 BN 原生扩展与 Controller 承担。
+ */
+export function MarkdownTableInteractions(): JSX.Element {
   return (
-    <>
-      <MarkdownTableActionMenu anchorElem={anchorElem} />
-      <MarkdownTableCellResizer />
-    </>
+    <TableHandlesController
+      tableHandle={MarkdownTableHandle}
+      extendButton={MarkdownTableExtendButton}
+      tableCellHandle={NullTableCellHandle}
+    />
   )
 }

@@ -57,7 +57,7 @@ export function MarkdownUxPluginSet({
   return (
     <>
       <MarkdownFloatingToolbar anchorElem={anchorElem} facade={facade} />
-      <MarkdownTableInteractions anchorElem={anchorElem} />
+      <MarkdownTableInteractions />
       <MarkdownHeadingFoldInteractions anchorElem={anchorElem} facade={facade} adapter={foldAdapter} />
       <MarkdownLinkInteractions />
       <MarkdownImageInteractions />

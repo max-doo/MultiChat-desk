@@ -84,15 +84,7 @@ export {
   type FrontmatterChangedEventDetail,
   type InsertAnchor
 } from './insertReplyLogic'
-export { MarkdownTableInteractions, MarkdownTableActionMenu, MarkdownTableCellResizer } from './tableActions'
-export {
-  applyTableAction,
-  resizeTableColumn,
-  setTableColumnWidthAt,
-  readColumnWidthsAt,
-  MIN_COLUMN_WIDTH,
-  type TableAction
-} from './tableLogic'
+export { MarkdownTableInteractions } from './tableActions'
 export { MarkdownFloatingToolbar, type MarkdownFloatingToolbarProps } from './floatingToolbar'
 export {
   MarkdownHeadingFoldInteractions,
