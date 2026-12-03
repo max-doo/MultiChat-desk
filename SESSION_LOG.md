@@ -2,6 +2,15 @@
 
 ## 2026-12-03
 
+### 17:56 | Codex
+
+- done: v1.3.7 全量发布：NSIS 安装包构建、GitHub release 创建并上传安装包与 latest.yml、144 条 lessons 提炼进 KNOWLEDGE
+- modified:
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+  - `SESSION_LOG.md`
+- lesson: gh release 上传 132MB 资产走 GH_TOKEN 环境变量即可绕过 gh auth login 的 read:org 校验；release notes 面向用户需跨版本合并时按主题重组而非堆叠版本
+
 ### 17:55 | Codex
 
 - done: 整理 SESSION_LOG 全部未提炼 lessons 进 KNOWLEDGE.md：新增约 20 条压缩知识条目（BN 块选区/DecorationSet/拼写检查/Chrome Cookie 两阶段采集/CDP 验收纪律等），144 条 lesson 全部标记 promoted，修正三处插入错位
