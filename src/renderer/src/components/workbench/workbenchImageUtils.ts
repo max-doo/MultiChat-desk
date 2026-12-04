@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { getFileCategory, type WorkbenchFileNode } from '../../../../shared/types/workbench'
 import type { ImageBackgroundTheme, WorkbenchSortPreference } from '../../store/workbenchStore'
 
-export const IMAGE_SCALE_MIN = 0.2
+export const IMAGE_SCALE_MIN = 0.75
 export const IMAGE_SCALE_MAX = 5
 export const IMAGE_SCALE_STEP = 0.25
 

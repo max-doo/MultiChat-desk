@@ -4,6 +4,13 @@
 
 ### 18:57 | Codex
 
+- done: 补提图片预览缩放下限调整
+- context: IMAGE_SCALE_MIN 从 0.2 调整为 0.75，与图片查看器及灯箱共用同一缩放下限。
+- modified:
+  - `src/renderer/src/components/workbench/workbenchImageUtils.ts`
+
+### 18:57 | Codex
+
 - done: 提交当前修改：按功能拆分为 Mermaid 渲染、Draw.io/Office 文件树、图片缩放与记忆文档更新
 - context: 提交前已通过 vitest markdown 1257 项、ESLint、node/web 两侧 tsc 与 pnpm build；promo-studio、.agents/skills 与 skills-lock.json 为过程产物，继续保留未跟踪。
 - added:
