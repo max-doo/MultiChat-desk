@@ -259,6 +259,7 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **TextSelection 块选区的三个实证边界（2026-12-03 框选 v2）**：① PM 原生文本插入对边界选区会把字符插进错误块——块选区上的键入/Enter/IME 必须 keydown/beforeinput capture 拦截并手工替换为「删除选中块+以字符新建段落」；② PM 1.4.4 的 TextSelection.map 在任何文档变更后把边界端点吸附回文本位置——块选区天然一次性，文档一变即失效；③ 以上两条与 MultipleNodeSelection 方案共同结论：MNS 是真身正解（见上文多选拖拽条目），TextSelection 仅作回退。另：editor.setSelection(blockA,blockB) 是原生跨块 TextSelection，空内容原子块（图片/公式/表格）不能作端点会抛错，需向内扫描到最近文本块。
 - **DecorationSet 增量重建的删除单位必须与重建单位同粒度（2026-12-03）**：DecorationSet.add 不去重——按行/区间删除但按整块重建（或反之）会让旧装饰残留累积视觉错乱。另：step.getMap() 坐标是中间文档系，多步事务里扫 before/doc 会错位，保守化处理多步结构判变更划算。
 - **tsc 偶发 Cannot find name 误报可能是增量缓存污染（2026-12-03）**：import 明明存在却报找不到名字时，先删过期 tsbuildinfo 重跑再怀疑代码。
+- **renderFrame 块外部 DOM 改写（`.bn-block` 的 `draggable`/`class`）必须用 `view.domObserver.stopped` 包裹（2026-12-04 实证）**：BlockNote `frameNodeViewHooks.ignoreMutation` 仅豁免 `frame.dom`（`.bn-frame-node-view`）内部节点，`renderFrame` 块的 `.bn-block` 位于 `frame.dom` 之外；`marqueeSelection` 对 `.bn-block` 裸调用 `setAttribute('draggable')`/`classList.add` 时，ProseMirror MutationObserver 立即触发 `readDOMChange` 重建整个 NodeView 并执行 `selectionFromDOM()`，把 `MultipleNodeSelection` 覆写回 `TextSelection`、销毁两次点击间的目标 DOM 使 `dblclick` 失效。用 `view.domObserver.stopped(...)` 包裹 DOM 改写（或改走 `Decoration.node`），同时 `blockSelection` 辅助函数优先读 `_tiptapEditor?.state` 并遵循「先 `dom.focus({ preventScroll: true })` 再 `dispatch`、默认不 `scrollIntoView()`」。
 
 
 ### React 状态与组件生命周期
@@ -523,6 +524,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **工作台根容器 select-none 会被全部后代继承，纯文本展示元素必须显式 select-text 解除**：`WorkbenchPage` 根容器（`src/renderer/src/pages/WorkbenchPage.tsx`）带 `select-none`，user-select 是继承属性，整个工作台三栏内的文本默认都不可划选。Agent 会话时间线的用户气泡、Markdown 正文、工具输出面板、审批卡命令详情均已显式补 `select-text`；新增任何纯文本展示元素（错误框、状态说明、结果摘要）时同样要补，漏一处就会出现"正文能选中、该段选不中"的割裂体验。排查同类问题先对照 ToolGroup/ApprovalCard 的既有模式，而不是怀疑全局事件拦截。
 
+- **品牌图标配色以官方 SVG 中的实际 fill 为准**：draw.io 官方 logo（`https://www.drawio.com/img/logo.svg`）的主橙色是 `#F08705`，深色折角是 `#DF6C0C`；为 `.drawio/.dio` 选择图标色时直接取 `#F08705`，不要用近似的 amber 色。图标形状与品牌色可以分别取源：Lucide 的 `DiagramFlowVertical` 表达纵向流程图语义，draw.io 官方 logo 只提供配色依据。
+
 ### 窗口、划词与快捷键
 
 - **快捷窗口保持可聚焦，被动弹出不要抢焦点**：避免同时使用 `focusable: false` 和依赖完整 `click` 事件；用 `showInactive` 控制被动弹出时不抢焦点，让窗口保持可聚焦，并在 `pointerdown` 派发一次性动作。快捷窗口初始配置应为 `alwaysOnTop: false`、`skipTaskbar: false`，让用户通过 pin 按钮决定是否置顶；`skipTaskbar: true` 会让窗口被其他窗口遮挡后无法从任务栏找回。`isPinned` 由前端 toggle 驱动，通过 `quick:get-always-on-top` / `quick:set-always-on-top` IPC 控制。
@@ -766,6 +769,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 ### 构建、打包与验证
 
+- **PowerShell 编辑文件禁用 `(Get-Content f) -replace ... | Set-Content -NoNewline`（2026-12-04 实证毁文件）**：`Get-Content` 按行读取后管道输出的是字符串数组，`-replace` 每行处理后 `Set-Content -NoNewline` 用空格拼接全部行、吞掉所有换行，文件瞬间变成单行且无法恢复未提交内容。文件编辑一律用 apply_patch 工具，不要用 shell 重定向写文件。
+
 - **gh CLI 未认证时可复用 git 凭据管理器中的 GitHub token 做 release/上传资产（v1.3.6 发布实证）**：Windows 上 git push 走的 credential manager 里存着同一个 PAT，用 `"protocol=https`nhost=github.com`n" | git credential fill` 取 password 后挂 `$env:GH_TOKEN` 即可直接 `gh release create/upload`；注意 `gh auth login --with-token` 会校验 read:org scope 并报错拒绝登录，但 API 调用本身并不需要该 scope，不要因此误判凭据无效去重新申请 token。凭据属敏感数据，严禁打印到日志。
 
 - **纯函数模块不要携带 vite 专属导入（`?inline`/css），否则脱离构建环境无法独立验证**：`mindmapExport.ts` 顶层 import markmap `localMindmap.css?inline`，tsx/node 直跑冒烟即报 SyntaxError——序列化/解析类纯转换逻辑应拆进零样式依赖的独立模块（如 `mindmapFreemind.ts`），导出壳再 import 它；这样纯函数可在 tsx 下直接做行为级冒烟，不用等 dev 环境。
@@ -932,6 +937,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **flex 行内收缩算法陷阱（2026-12-01）**：flex-1 min-w-0 truncate 元素（basis:0）在超宽时是收缩算法的唯一受害者——同级非 shrink-0 元素必须显式 shrink+min-w-0 才能分担收缩，否则 basis 0 的元素先被压零。窄容器布局验收必须实测最窄档位。
 - **CDP 验收 Electron 的 target 选择纪律（多窗口实证）**：按 URL 精确选 target——type=page 会混入 webview 与 quick/toolbar 窗口；vite 裸 import() 拿的是幻影模块副本，真实 store 实例必须经 window.__workbenchStore/__workbenchPaneStores 这类 DEV 钩子拿。
 
+
+- **录屏打扰的根因是捕获技术而非 CDP（2026-12-04 录制调研实证）**：CDP Input.dispatch*/insertText 是合成事件，不动真实鼠标光标、不抢焦点，不构成打扰；promo-studio gdigrab 管线的全部打扰来自它读 DWM 合成桌面像素——窗口必须可见、无遮挡、在最前，录制期间用户无法正常使用屏幕。ffmpeg gdigrab 无 hwnd/窗口级捕获能力，要零打扰必须换捕获技术：WGC(Windows.Graphics.Capture，windows-capture pip 包) 按窗捕获被遮挡也可录（OBS 同款），配 Chromium 启动参数 --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows 保持被遮挡时绘制；备选路线是虚拟显示器（usbmmidd 类驱动）把录制窗口放到虚拟屏，gdigrab 管线几乎不改。另注意 Start-Process -WindowStyle Hidden 会把 SW_HIDE 经 STARTUPINFO 传给子进程首个窗口，Electron/Chromium 窗口天生隐藏、IsWindowVisible=False 且 GraphicsCaptureItem 无法创建——排查窗口捕获问题先查 vis/cloaked。探针与残留验证代码在 scratch/wgc-probe/。
 
 ### 历史架构与版本限定
 
