@@ -468,10 +468,11 @@ export function getWebviewKind(webContentsId: number): WebviewKind {
 }
 
 /**
- * 自由工作台浏览器面板名册：渲染层 freeWorkbenchStore 的 web 面板 paneId 集合快照。
- * 用于决定 AI 面板外链去向——存在浏览器面板时转发渲染层在面板内新开标签，
+ * 主窗口应用内浏览器目标名册：渲染层当前激活模式下可用的内置浏览器目标快照
+ * （自由工作台下的 web 面板 id，或文档工作台下可用的侧边浏览器槽位哨兵）。
+ * 用于决定 AI 面板外链去向——存在可用目标时转发渲染层在面板/槽位内新开标签，
  * 否则回退系统浏览器。名册只作路由判据，实际开 tab 由渲染层处理（含最终的
- * store 态校验与系统浏览器兜底），主进程不解析面板内部结构。
+ * store 态校验与系统浏览器兜底），主进程不解析面板或槽位内部结构。
  */
 let freeBrowserPaneIds: string[] = []
 
@@ -484,15 +485,15 @@ export function hasFreeBrowserPanes(): boolean {
 }
 
 /**
- * AI 面板外链统一出口：自由工作台存在浏览器面板时交给渲染层面板内新开标签，
- * 否则打开系统浏览器。返回 true 表示已转发给浏览器面板通道。
- * 注意始终发往主窗口而非外链来源窗口：自由工作台 store 只存在于主窗口渲染层，
- * 快捷窗口等来源的点击同样在主窗口的浏览器面板内落地。
+ * AI 面板外链统一出口：仅当来源 webview 属于当前可见且未最小化的主窗口，
+ * 且当前激活模式存在可用应用内浏览器目标（自由工作台浏览器面板或文档工作台浏览器槽位）时，
+ * 交给主窗口渲染层在面板/槽位内新开标签；其他窗口（如快捷弹窗）或主窗口不可见时一律回退系统浏览器。
  */
-export function routeExternalLinkToFreeBrowser(url: string): boolean {
+export function routeExternalLinkToFreeBrowser(url: string, sourceWebContents?: Electron.WebContents): boolean {
     if (!hasFreeBrowserPanes()) return false
     const target = mainWindow
-    if (!target || target.isDestroyed()) return false
+    if (!target || target.isDestroyed() || !target.isVisible() || target.isMinimized()) return false
+    if (sourceWebContents && sourceWebContents.hostWebContents !== target.webContents) return false
     console.log('[Main] open link routed to free browser pane:', logUrlHost(url))
     target.webContents.send('webview:open-browser-pane', { url })
     return true
@@ -537,24 +538,54 @@ export function getWebviewClickInterceptorScript(): string {
           return false;
         }
 
+        function findAnchor(e) {
+          if (e && typeof e.composedPath === 'function') {
+            try {
+              const path = e.composedPath();
+              for (let i = 0; i < path.length; i++) {
+                const node = path[i];
+                if (node && node.tagName && String(node.tagName).toLowerCase() === 'a') {
+                  return node;
+                }
+              }
+            } catch {}
+          }
+          const t = e && e.target;
+          if (!t) return null;
+          if (typeof t.closest === 'function') return t.closest('a');
+          if (t.parentElement && typeof t.parentElement.closest === 'function') return t.parentElement.closest('a');
+          return null;
+        }
+
+        function getAnchorHref(link) {
+          if (!link) return '';
+          if (typeof link.href === 'string') return link.href;
+          if (link.href && typeof link.href.baseVal === 'string') return link.href.baseVal;
+          return (typeof link.getAttribute === 'function' && link.getAttribute('href')) || '';
+        }
+
         // 弹窗拦截由主进程 webContents.setWindowOpenHandler 原生处理，不在页面内覆写 window.open，
         // 避免 window.open.toString() 失去 [native code] 特征。
         function onUserGesture(e) {
-          const link = e.target && e.target.closest ? e.target.closest('a') : null;
-          if (link && link.href) {
-            const isGoogleAuth = isGoogleAuthUrl(link.href, true);
+          const link = findAnchor(e);
+          const href = getAnchorHref(link);
+          if (link && href) {
+            const isGoogleAuth = isGoogleAuthUrl(href, true);
             if (isGoogleAuth) {
               // 保留原生点击激活状态、referrer 与弹窗链路，不在页面内劫持 Google 登录链接
               return;
             }
             
-            const externalUrl = getExternalHttpUrl(link.href);
+            const externalUrl = getExternalHttpUrl(href);
             if (externalUrl) {
               e.preventDefault();
               e.stopPropagation();
               // Ctrl/Cmd+click 对齐 Chrome 新标签语义（面板内新开标签），
               // 与 target=_blank 走同一 newTab 路由
-              openUrl(externalUrl, link.target === '_blank' || e.ctrlKey || e.metaKey);
+              const targetAttr = typeof link.target === 'string'
+                ? link.target
+                : (link.target && typeof link.target.baseVal === 'string' ? link.target.baseVal : '');
+              openUrl(externalUrl, targetAttr === '_blank' || e.ctrlKey || e.metaKey);
             }
           }
         }
@@ -1291,7 +1322,7 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
                 }
             } else {
                 // AI 面板外链：自由工作台存在浏览器面板时路由到面板内新开标签，否则系统浏览器
-                if (!routeExternalLinkToFreeBrowser(url)) {
+                if (!routeExternalLinkToFreeBrowser(url, webContents)) {
                     openBrowserWindowInternal(url)
                 }
             }
@@ -1505,7 +1536,7 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
 
         // 外部链接：自由工作台存在浏览器面板时路由到面板内新开标签，
         // 否则交给系统默认浏览器，仍阻止 Webview 内创建弹窗。
-        if (!routeExternalLinkToFreeBrowser(details.url)) {
+        if (!routeExternalLinkToFreeBrowser(details.url, webContents)) {
             openBrowserWindowInternal(details.url)
         }
         return { action: 'deny' }

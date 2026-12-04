@@ -119,16 +119,18 @@ function MainApp(): JSX.Element {
   const [initialSummaryItem, setInitialSummaryItem] = useState<SummaryHistoryItem | undefined>(undefined)
 
   useEffect(() => {
+    if (!isInitialized || currentPage !== 'main') return
     if (productMode === 'workbench' && !hasWorkbenchOpened) {
       setHasWorkbenchOpened(true)
     }
-  }, [productMode, hasWorkbenchOpened])
+  }, [isInitialized, currentPage, productMode, hasWorkbenchOpened])
 
   useEffect(() => {
+    if (!isInitialized || currentPage !== 'main') return
     if (productMode === 'free_workbench' && !hasFreeWorkbenchOpened) {
       setHasFreeWorkbenchOpened(true)
     }
-  }, [productMode, hasFreeWorkbenchOpened])
+  }, [isInitialized, currentPage, productMode, hasFreeWorkbenchOpened])
 
   // 摘录取自其他窗口的「打开」跳转：聚焦主窗口后由这里负责切到工作台并打开目标文档。
   // 事件只发往主窗口，因此仅在主窗口挂载监听（#quick 等窗口不加载工作台状态）。
@@ -149,6 +151,88 @@ function MainApp(): JSX.Element {
         }
         await useWorkbenchStore.getState().openFile(ref.relativePath, { forcePermanent: true })
       })()
+    })
+  }, [])
+
+  // 应用内浏览器目标名册同步（主窗口专属）：作为 AI 面板外链的路由判据。
+  // 自由组合模式下上报可见的 web 面板 id；文档工作台模式下只要有可用浏览器槽位
+  // （已有浏览器槽位，或侧边栏尚未占满 2 槽可旁开），即上报激活态；其他模式清空，
+  // 让主进程直接走系统浏览器。集中在 MainApp 订阅可避免页面切换时兄弟组件 cleanup 互踩。
+  useEffect(() => {
+    if (window.location.hash === '#quick' || window.location.hash === '#toolbar') return
+    if (!isInitialized) {
+      window.api.syncFreeBrowserPanes([])
+      return
+    }
+    const computeActiveBrowserTargets = (): string[] => {
+      const { currentPage: page, productMode: mode } = useAppStore.getState()
+      if (page !== 'main') return []
+      if (mode === 'free_workbench') {
+        return Object.entries(useFreeWorkbenchStore.getState().panes)
+          .filter(([, pane]) => pane.type === 'web')
+          .map(([id]) => id)
+      }
+      if (mode === 'workbench') {
+        const wb = useWorkbenchStore.getState()
+        const hasBrowserSlot = wb.sidebarSlots.some((slot) => slot.type === 'browser')
+        return hasBrowserSlot || wb.sidebarSlots.length < 2 ? ['workbench:browser-slot'] : []
+      }
+      return []
+    }
+
+    let lastRosterKey: string | null = null
+    const sync = (): void => {
+      const targets = computeActiveBrowserTargets()
+      const rosterKey = [...targets].sort().join(',')
+      if (rosterKey === lastRosterKey) return
+      lastRosterKey = rosterKey
+      window.api.syncFreeBrowserPanes(targets)
+    }
+    sync()
+    const unsubApp = useAppStore.subscribe((state, prev) => {
+      if (state.currentPage !== prev.currentPage || state.productMode !== prev.productMode) sync()
+    })
+    const unsubFree = useFreeWorkbenchStore.subscribe((state, prev) => {
+      if (state.panes !== prev.panes) sync()
+    })
+    const unsubWb = useWorkbenchStore.subscribe((state, prev) => {
+      if (state.sidebarSlots !== prev.sidebarSlots) sync()
+    })
+    return () => {
+      unsubApp()
+      unsubFree()
+      unsubWb()
+      window.api.syncFreeBrowserPanes([])
+    }
+  }, [isInitialized])
+
+  // AI 面板外链落地（主窗口专属）：按当前产品模式路由到自由工作台浏览器面板
+  // 或文档工作台侧边浏览器槽位；若槽位已满/面板已关闭则回退系统浏览器。
+  useEffect(() => {
+    if (window.location.hash === '#quick' || window.location.hash === '#toolbar') return
+    return window.api.onWebviewOpenBrowserPane(({ url }) => {
+      const trimmed = typeof url === 'string' ? url.trim() : ''
+      if (!/^https?:\/\//i.test(trimmed)) return
+      const { currentPage: page, productMode: mode } = useAppStore.getState()
+      if (page === 'main' && mode === 'free_workbench') {
+        const fw = useFreeWorkbenchStore.getState()
+        const webPaneId = Object.entries(fw.panes).find(
+          ([, pane]) => pane.type === 'web'
+        )?.[0]
+        if (webPaneId) {
+          fw.webAddTab(webPaneId, trimmed, 'user')
+        } else {
+          void window.api.openExternal(trimmed)
+        }
+        return
+      }
+      if (page === 'main' && mode === 'workbench') {
+        if (!useWorkbenchStore.getState().openExternalInBrowserSlot(trimmed)) {
+          void window.api.openExternal(trimmed)
+        }
+        return
+      }
+      void window.api.openExternal(trimmed)
     })
   }, [])
 

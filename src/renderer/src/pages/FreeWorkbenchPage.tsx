@@ -132,48 +132,6 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
     })
   }, [])
 
-  // 浏览器面板名册同步：AI 面板外链的路由判据（主进程侧）。
-  // 面板增删随 panes 引用变化即刻同步；主进程在点击拦截/window.open 两条链路上
-  // 依据名册决定"面板内新开标签"还是"系统浏览器"。
-  useEffect(() => {
-    // 内容比对：panes 引用随草稿/标签元数据回流高频变化，但 web 面板名单极少变，
-    // 逐击键发 IPC 纯属浪费——集合未变时跳过。
-    let lastRosterKey = ''
-    const sync = (): void => {
-      const state = useFreeWorkbenchStore.getState()
-      const paneIds = Object.entries(state.panes)
-        .filter(([, pane]) => pane.type === 'web')
-        .map(([id]) => id)
-      const rosterKey = [...paneIds].sort().join(',')
-      if (rosterKey === lastRosterKey) return
-      lastRosterKey = rosterKey
-      window.api.syncFreeBrowserPanes(paneIds)
-    }
-    sync()
-    return useFreeWorkbenchStore.subscribe((state, prev) => {
-      if (state.panes !== prev.panes) sync()
-    })
-  }, [])
-
-  // AI 面板外链落地：主进程转发来的外链在浏览器面板内新开标签并激活。
-  // 竞态兜底：名册说存在面板但本地 store 已查无（面板刚被关闭）时回退系统浏览器，
-  // 避免链接静默丢失。
-  useEffect(() => {
-    return window.api.onWebviewOpenBrowserPane(({ url }) => {
-      const trimmed = typeof url === 'string' ? url.trim() : ''
-      if (!/^https?:\/\//i.test(trimmed)) return
-      const state = useFreeWorkbenchStore.getState()
-      const webPaneId = Object.entries(state.panes).find(
-        ([, pane]) => pane.type === 'web'
-      )?.[0]
-      if (webPaneId) {
-        state.webAddTab(webPaneId, trimmed, 'user')
-      } else {
-        void window.api.openExternal(trimmed)
-      }
-    })
-  }, [])
-
   // Zen 临时最大化：Ctrl+Shift+M 切换焦点面板，Esc 还原；不改变持久化树
   useEffect(() => {
     if (!isActive) return
