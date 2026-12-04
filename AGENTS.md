@@ -19,7 +19,7 @@ MultiDeck（原 MultiChat Desk）是基于 Electron 的桌面应用，通过多�
 - `src/renderer/src/`：React UI、状态、页面逻辑与 Webview 交互。`components/workbench/` 与 `components/workbench/agent/` 为两大子系统；`config/selectors.ts` 与 `utils/webviewScripts.ts` 只从 `src/shared/` 重导出。`src/renderer/vendor/genoffice-docs/` 为渲染侧 vendored 文档组件。
 - `src/shared/`：跨进程复用的选择器配置、Webview 注入脚本、导图/快照/笔记工具与类型契约（`types/`）。
 - `src/cli/`：CLI 命令与客户端。CLI 随包分发，对外命令名 `multideck`（入口 shim 为 `build/cli/multideck.cmd|sh`，安装器可选加入 PATH）。
-- `build/skills/`：Agent 随包 skill 源，经 electron-builder `extraResources` 整目录落到安装目录 `resources/skill/`。目录分两层：`internal/`（docx/xlsx/pptx/pdf 等）是侧边 Agent 的扫描根；根部的 `multideck-cli` 是外部 agent 专属 skill，不挂载给侧边 Agent——内核扫描是递归的，分层目录是唯一的隔离手段。skill 源不得放在 `.agents/skills`——那是 agent 生态的自动扫描约定目录，会污染本仓库的开发上下文。
+- `build/skills/`：Agent 随包 skill 源，经 electron-builder `extraResources` 整目录落到安装目录 `resources/skill/`。目录分两层：`internal/`（docx/xlsx/pptx/pdf 等）是侧边 Agent 的扫描根；根部的 `multideck-cli` 是外部 agent 专属 skill，不挂载给侧边 Agent——内核扫描是递归的，分层目录是唯一的隔离手段。
 - `docs/`：常青指南在根（BUILD/USER/API 等），活跃设计稿按主题归档于子目录，索引见 `DOCS_INDEX.md`。
 - `out/`、`dist/`：构建产物，禁止手改；`scripts/`、`build/`：构建辅助脚本与资源；`scratch/`：本地验证区（gitignored），一次性探针、验收脚本、截图与报告等过程产物只放这里，不提交到仓库。
 

@@ -2,6 +2,10 @@
 node_modules/
 package-lock.json
 yarn.lock
+# Skill 目录是上游仓库的完整副本，其中的 package-lock.json 属于运行依赖，不是本仓锁文件
+!.agents/skills/*/package-lock.json
+!.agents/skills/*/*/package-lock.json
+!.agents/skills/*/*/*/package-lock.json
 
 # Build outputs
 out/
@@ -69,3 +73,9 @@ scratch/
 .multideck/annotations/
 .multideck/frontmatter-backup/
 
+
+# promo-studio artifacts
+promo-studio/shots/
+promo-studio/remotion/out/
+promo-studio/remotion/public/*.mp4
+promo-studio/remotion/node_modules/
