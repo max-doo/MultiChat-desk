@@ -1,5 +1,4 @@
 // browser 域 IPC：浏览器书签、browser-use 面板控制、webview 类型登记与外链路由。
-// 搬迁自原 ipcHandlers.ts（批次三），通道名与行为保持原样。
 import { ipcMain, dialog, BrowserWindow, webContents } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { handleWebviewContextMenuAction, registerWebviewKind, unregisterWebviewKind, syncFreeBrowserPanes, type WebviewKind } from '../webviewManager'

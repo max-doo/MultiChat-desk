@@ -1,5 +1,5 @@
 // workbench 域 IPC：工作台文件树与文档、标注、diff 审阅、选择工具栏、图片下载、
-// Git 集成。搬迁自原 ipcHandlers.ts（批次五），通道名与行为保持原样。
+// Git 集成。
 import { ipcMain, dialog, clipboard, nativeImage, BrowserWindow, shell } from 'electron'
 import { extname, join, resolve } from 'path'
 import { readFile, writeFile } from 'fs/promises'

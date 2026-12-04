@@ -1,6 +1,5 @@
 // windowShell 域 IPC：窗口控制、系统对话框与文件信息、剪贴板、临时文件、
 // 输入合成、contextmenu 动作、store 读写、总结提示词文件、图片另存。
-// 搬迁自原 ipcHandlers.ts（批次一），通道名与行为保持原样。
 import { ipcMain, dialog, clipboard, BrowserWindow, shell, screen } from 'electron'
 import { basename, extname, join, dirname, resolve } from 'path'
 import { stat, writeFile, mkdtemp, rm } from 'fs/promises'

@@ -29,12 +29,12 @@ export interface IpcContext {
     openBrowserWindowInternal: (url: string) => void
     restartApp: () => void
 
-    // ---- 服务实例（批次三引入：browser 域消费） ----
+    // ---- 服务实例（browser 域消费） ----
     browserUseService: BrowserUseService
     browserBookmarkService: BrowserBookmarkService
     browserHistoryService: BrowserHistoryService
 
-    // ---- 服务实例（批次四引入：notesMindmap/historyBackup 域消费；
+    // ---- 服务实例（notesMindmap/historyBackup 域消费；
     // noteManager/legacyMigration 亦被 workbench 域按 baseline 既有调用消费） ----
     noteManager: NoteManager
     mindmapService: MindmapService
@@ -43,14 +43,14 @@ export interface IpcContext {
     historyManager: HistoryManager
     backupService: BackupService
 
-    // ---- 跨域广播与写入门控（批次四引入） ----
-    // notesChanged：workbench 域约 10 处 handler 也消费（批次五），故进 context 而非随域私藏
+    // ---- 跨域广播与写入门控 ----
+    // notesChanged：workbench 域约 10 处 handler 也消费，故进 context 而非随域私藏
     notesChanged: () => void
     broadcastNotes: (channel: 'notes:changed' | 'mindmaps:task-changed', data?: unknown) => void
     broadcastAnnotations: (event: AnnotationChangedEvent) => void
     assertLegacyWritable: (id?: string) => Promise<void>
 
-    // ---- 服务实例（批次五引入：agent/automationSession 域消费） ----
+    // ---- 服务实例（agent/automationSession 域消费） ----
     agentSessionService: AgentSessionService
     terminalService: TerminalService
     taskSplitService: TaskSplitService

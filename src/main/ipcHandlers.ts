@@ -145,7 +145,7 @@ export async function registerIpcHandlers(
     const backupService = new BackupService(store, historyManager, noteManager)
 
     // IPC 域注册上下文：在全部服务实例化完成后一次性构建，再按序注册各域。
-    // 服务实例化顺序保持原 ipcHandlers 的相对顺序不变（拆分方案 §5）；
+    // 服务实例化顺序保持拆分前的相对顺序不变（拆分方案 §5）；
     // 注册统一下移至此不迟于任何 renderer 调用（全部同步发生在 IPC 可用之前）。
     // context 增量纪律见 ipc/context.ts 头注释。
     const ipcContext: IpcContext = {

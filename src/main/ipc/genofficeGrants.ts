@@ -1,5 +1,5 @@
 // genoffice 授权/临时状态模块：per-webContents 内存集合授权模型
-//（上游 docs-main.ts 同款，单窗口生命周期）。搬迁自原 ipcHandlers.ts 文件头（批次二）。
+//（上游 docs-main.ts 同款，单窗口生命周期）。
 // renderer 销毁时由 ipcHandlers 编排器转调 teardownGenofficeRenderer 回收。
 import { app, BrowserWindow, session as electronSession } from 'electron'
 import { join } from 'path'

@@ -1,5 +1,4 @@
 // agent 域 IPC：Agent 会话生命周期/权限/供应商、MCP、终端。
-// 搬迁自原 ipcHandlers.ts（批次五），通道名与行为保持原样。
 import { ipcMain } from 'electron'
 import type { AgentEditorContext, AgentGlobalMemoryEntry } from '../../shared/types/agentRuntime'
 import type { TerminalCreateOptions } from '../../shared/types/terminal'

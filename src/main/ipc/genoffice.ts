@@ -1,5 +1,5 @@
 // genoffice 域 IPC：字体度量、打印链、导出管线、文件拾取、主题库、
-// 样式管理器、拼写支持。搬迁自原 ipcHandlers.ts（批次二），通道名与行为保持原样。
+// 样式管理器、拼写支持。
 // 授权/临时状态模型见 ./genofficeGrants（per-webContents 内存集合，销毁回收）。
 import { app, ipcMain, dialog, clipboard, nativeImage, BrowserWindow, shell, session as electronSession } from 'electron'
 import { basename, extname, join, dirname, resolve } from 'path'

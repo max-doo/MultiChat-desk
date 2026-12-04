@@ -1,5 +1,4 @@
 // notesMindmap 域 IPC：笔记/快照、思维导图生成与导图库、网页剪藏。
-// 搬迁自原 ipcHandlers.ts（批次四），通道名与行为保持原样。
 // capturedSources/mindmapOwners 为 module-level 而非注册函数局部：防止注册函数被
 // 二次调用时门控状态静默重置（拆分方案 §6）。
 import { ipcMain, dialog, BrowserWindow, webContents } from 'electron'
@@ -271,7 +270,7 @@ ipcMain.handle('mindmaps:set-source', async (_event, id: string, source: string)
     catch (error) { return { success: false, error: String(error) } }
 })
 
-// owner 追踪：destroyed 回收 forgetOwner，门控 show/cancel 的安全链路（整体搬迁，不得拆分）
+// owner 追踪：destroyed 回收 forgetOwner，门控 show/cancel 的安全链路（原子单元，不得拆分）
 const trackMindmapOwner = (sender: Electron.WebContents): void => {
     if (mindmapOwners.has(sender)) return
     mindmapOwners.add(sender)

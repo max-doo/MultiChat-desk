@@ -1,6 +1,5 @@
 // historyBackup 域 IPC：历史/总结历史分页查询（含动态注册循环）、
-// 旧版数据迁移信息、跨机备份导出/恢复。搬迁自原 ipcHandlers.ts（批次四），
-// 通道名与行为保持原样。
+// 旧版数据迁移信息、跨机备份导出/恢复。
 import { ipcMain, dialog, BrowserWindow } from 'electron'
 import { defaultBackupFileName, BACKUP_DIALOG_FILTER } from '../services/backupService'
 import type { BackupRestoreOptions } from '../../shared/types/backup'
@@ -18,7 +17,7 @@ const historyResult = async (operation: () => Promise<unknown>, changed = false)
     } catch (error) { return { success: false, error: error instanceof Error ? error.message : '历史操作失败' } }
 }
 
-// history/summary-history 分页与总数的循环动态注册：整体搬迁的注册单元，
+// history/summary-history 分页与总数的循环动态注册：不可拆分的注册单元，
 // 禁止逐通道拆开（拆分方案 §6 动态注册处置）。
 for (const [prefix, kind] of [['history', 'conversation'], ['summary-history', 'summary']] as const) {
     ipcMain.handle(`${prefix}:get-page`, (_event, offset: number, limit: number) => historyResult(() => historyManager.page(kind, offset, limit)))

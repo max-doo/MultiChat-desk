@@ -1,6 +1,5 @@
 // automationSession 域 IPC：平台自动化、会话/登录态、缓存、更新、CLI 集成、
-// 任务拆解、Office 编辑会话、快捷键、应用信息。搬迁自原 ipcHandlers.ts（批次五），
-// 通道名与行为保持原样。
+// 任务拆解、Office 编辑会话、快捷键、应用信息。
 // taskSplitOwners 为 module-level 而非注册函数局部：防止二次调用时门控状态静默重置（拆分方案 §6）。
 import { app, ipcMain, BrowserWindow } from 'electron'
 import { openCleanGoogleAuthWindow } from '../webviewManager'

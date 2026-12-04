@@ -1,6 +1,5 @@
 // misc 域 IPC：托盘、快窗、devtools 诊断探针。
-// 搬迁自原 ipcHandlers.ts（批次三），通道名与行为保持原样。
-// diagnostics 的 reqId 回执表保持 module-level（与原 ipcHandlers 文件头语义一致）。
+// diagnostics 的 reqId 回执表保持 module-level：防止注册函数二次调用时静默重置。
 import { app, ipcMain } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { getQuickWindow, showAndFocusWindow, openDiagnosticsWindow, registerQuickPrimaryWebview, setQuickSidebarExpanded } from '../webviewManager'
