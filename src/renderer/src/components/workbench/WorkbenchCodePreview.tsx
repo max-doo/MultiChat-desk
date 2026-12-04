@@ -39,6 +39,7 @@ import WorkbenchHtmlVisualEditor, {
 } from './WorkbenchHtmlVisualEditor'
 import WorkbenchHtmlEditLeaveDialog from './WorkbenchHtmlEditLeaveDialog'
 import WorkbenchHtmlAnnotationPreview from './WorkbenchHtmlAnnotationPreview'
+import { WorkbenchDrawioPreview } from './WorkbenchDrawioPreview'
 import { formatFileSize } from '../../utils/formatBytes'
 import { parseCsvText } from '../../utils/csvTable'
 import { AppIcon } from '../icons/AppIcon'
@@ -544,14 +545,18 @@ export default function WorkbenchCodePreview({
     const lower = (activeFilePath || '').toLowerCase()
     return lower.endsWith('.csv') || lower.endsWith('.tsv')
   }, [activeFilePath])
+  const isDrawioFile = useMemo(() => {
+    const lower = (activeFilePath || '').toLowerCase()
+    return lower.endsWith('.drawio') || lower.endsWith('.dio')
+  }, [activeFilePath])
   const [isEditing, setIsEditing] = useState(false)
   const [copied, setCopied] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
   const [findReplaceFocus, setFindReplaceFocus] = useState(false)
   // HTML 文件支持渲染 / 可视化编辑 / 源码三态；源码态即文本编辑（初值与文件类型对齐，避免源码态闪烁）
   // CSV 支持 表格 / 源码 双态，落在同一个 viewMode 状态机里复用离开守卫与 flush 链路
-  const [viewMode, setViewMode] = useState<'render' | 'edit' | 'source' | 'table'>(() =>
-    isHtmlFile ? 'render' : isCsvFile ? 'table' : 'source'
+  const [viewMode, setViewMode] = useState<'render' | 'edit' | 'source' | 'table' | 'preview'>(() =>
+    isHtmlFile ? 'render' : isCsvFile ? 'table' : isDrawioFile ? 'preview' : 'source'
   )
   const [visualDirty, setVisualDirty] = useState(false)
   const [visualHistory, setVisualHistory] = useState<{ canUndo: boolean; canRedo: boolean }>({
@@ -576,13 +581,16 @@ export default function WorkbenchCodePreview({
   const activeFileReadOnly = useWorkbenchStore((s) => s.activeFileReadOnly)
   const isEditable = activeFileReadOnly
     ? false
-    : isHtmlFile || isCsvFile
+    : isHtmlFile || isCsvFile || isDrawioFile
       ? viewMode === 'source'
       : isEditing
 
   // 同步表面状态到 store：浅色表面决定宿主 UI 配色（HTML 渲染/可视化编辑、CSV 表格），
   // 可编辑态决定状态徽标显隐。
-  const isLightSurface = (isHtmlFile && viewMode !== 'source') || (isCsvFile && viewMode === 'table')
+  const isLightSurface =
+    (isHtmlFile && viewMode !== 'source') ||
+    (isCsvFile && viewMode === 'table') ||
+    (isDrawioFile && viewMode === 'preview')
   // CSV 表格预览全套浅色 chrome（用户明确要求浅色模式）；HTML 渲染态沿用深色顶栏（既有惯例），
   // 其余代码/源码态保持深色编辑器 chrome。chromeLight 仅在 CSV 表格态为真。
   const chromeLight = isCsvFile && viewMode === 'table'
@@ -603,6 +611,7 @@ export default function WorkbenchCodePreview({
   const showCodeEditor =
     !(isHtmlFile && viewMode === 'render') &&
     !(isCsvFile && viewMode === 'table') &&
+    !(isDrawioFile && viewMode === 'preview') &&
     !(isVisualEditing && activeFileUrl) &&
     !activeFileOversized
 
@@ -629,7 +638,9 @@ export default function WorkbenchCodePreview({
 
   useEffect(() => {
     setIsEditing(false)
-    setViewMode(isHtmlFile ? 'render' : isCsvFile ? 'table' : 'source')
+    setViewMode(
+      isHtmlFile ? 'render' : isCsvFile ? 'table' : isDrawioFile ? 'preview' : 'source'
+    )
     setVisualDirty(false)
     visualDirtyRef.current = false
     setLeaveDialogOpen(false)
@@ -639,7 +650,7 @@ export default function WorkbenchCodePreview({
     setPreviewZoom(1)
     visualBaselineRef.current = null
     hadConflictRef.current = false
-  }, [activeFilePath, isHtmlFile, isCsvFile])
+  }, [activeFilePath, isHtmlFile, isCsvFile, isDrawioFile])
 
   useEffect(() => {
     if (isVisualEditing) setFindOpen(false)
@@ -935,7 +946,7 @@ export default function WorkbenchCodePreview({
   }, [saveActiveFile, saveStatus])
 
   const handleModeClick = useCallback(
-    async (nextMode: 'render' | 'edit' | 'source' | 'table') => {
+    async (nextMode: 'render' | 'edit' | 'source' | 'table' | 'preview') => {
       if (nextMode === viewMode || saveStatus === 'saving' || leaveDialogOpen) return
 
       wbStoreApi.getState().flushActiveEditorSync()
@@ -1053,7 +1064,12 @@ export default function WorkbenchCodePreview({
           wbStoreApi.getState().flushActiveEditorSync()
           void saveActiveFile()
         }
-      } else if ((k === 'f' || k === 'h') && !isVisualEditing && !(isCsvFile && viewMode === 'table')) {
+      } else if (
+        (k === 'f' || k === 'h') &&
+        !isVisualEditing &&
+        !(isCsvFile && viewMode === 'table') &&
+        !(isDrawioFile && viewMode === 'preview')
+      ) {
         e.preventDefault()
         wbStoreApi.getState().flushActiveEditorSync()
         setFindReplaceFocus(k === 'h')
@@ -1084,6 +1100,7 @@ export default function WorkbenchCodePreview({
       handleVisualSave,
       isActive,
       isCsvFile,
+      isDrawioFile,
       isHtmlFile,
       isVisualEditing,
       leaveDialogOpen,
@@ -1119,35 +1136,45 @@ export default function WorkbenchCodePreview({
     }
   }
 
-  // 浅色 chrome 的样式切换（仅 CSV 表格态激活）：分段控件、按钮、文字色三族，
+  // 浅色 chrome 的样式切换（CSV 表格态与 drawio 预览态激活）：分段控件、按钮、文字色三族，
   // 与 xlsx 预览的浅色惯例（bg-black/5 hover、text-text-primary/secondary）对齐。
-  const iconBtnClass = chromeLight
+  const headerLight = chromeLight || (isDrawioFile && viewMode === 'preview')
+  const iconBtnClass = headerLight
     ? 'w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 text-text-secondary hover:text-text-primary transition-colors'
     : 'w-8 h-8 flex items-center justify-center rounded-md hover:bg-white/10 text-[#D4D4D4] hover:text-white transition-colors'
-  const segmentedTrackClass = chromeLight
+  const headerActionClass = iconBtnClass
+  const segmentedTrackClass = headerLight
     ? 'flex items-center p-0.5 bg-black/[0.05] rounded-lg border border-black/10'
     : 'flex items-center p-0.5 bg-[#181818] rounded-lg border border-white/10'
-  const viewActiveClass = chromeLight
+  const viewActiveClass = headerLight
     ? 'bg-white text-text-primary font-medium shadow-sm'
     : 'bg-[#323232] text-white font-medium'
-  const viewIdleClass = chromeLight
+  const viewIdleClass = headerLight
     ? 'text-text-secondary hover:text-text-primary'
     : 'text-[#a3a3a3] hover:text-[#e5e5e5]'
 
   return (
     <div
       className={`flex-1 h-full flex flex-col overflow-hidden select-text ${
-        chromeLight ? 'bg-slate-100 text-text-primary' : 'bg-[#1E1E1E] text-[#e5e5e5]'
+        headerLight ? 'bg-slate-100 text-text-primary' : 'bg-[#1E1E1E] text-[#e5e5e5]'
       }`}
     >
       <PreviewHeader
-        theme={chromeLight ? 'light' : 'dark'}
+        theme={headerLight ? 'light' : 'dark'}
         compact
         left={
           <>
-            <AppIcon name="code" size={19} className="text-amber-400" />
+            <AppIcon
+              name={isDrawioFile ? 'diagram_flow_vertical' : 'code'}
+              size={19}
+              className={isDrawioFile ? 'text-[#F08705]' : 'text-amber-400'}
+            />
             <span
-              className={`font-mono text-body truncate ${chromeLight ? 'text-text-primary' : 'text-[#e5e5e5]'}`}
+              className={`font-mono text-body truncate ${
+                headerLight
+                  ? 'text-text-primary'
+                  : 'text-[#e5e5e5]'
+              }`}
               title={activeFilePath || ''}
             >
               {activeFilePath}
@@ -1165,7 +1192,6 @@ export default function WorkbenchCodePreview({
         }
         right={
           <>
-            {/* 缩放控件位于模式分组之前，使模式分组与右侧文件操作保持固定位置 */}
             {isHtmlFile && viewMode === 'render' && (
               <>
                 <PreviewZoomControls
@@ -1238,7 +1264,32 @@ export default function WorkbenchCodePreview({
 
             {/* 模式切换：HTML 为 渲染/编辑/源码；CSV 为 表格/源码；其他代码为 查看/编辑 */}
             <div className={segmentedTrackClass}>
-              {isHtmlFile ? (
+              {isDrawioFile ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleModeClick('preview')}
+                    className={`px-2 py-0.5 rounded text-body transition-colors ${
+                      viewMode === 'preview' ? viewActiveClass : viewIdleClass
+                    }`}
+                    title="draw.io 图表预览"
+                  >
+                    预览
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleModeClick('source')}
+                    className={`px-2 py-0.5 rounded text-body transition-colors ${
+                      viewMode === 'source'
+                        ? 'bg-blue-600 text-white font-medium'
+                        : viewIdleClass
+                    }`}
+                    title="源码编辑模式（Ctrl+S 保存）"
+                  >
+                    源码
+                  </button>
+                </>
+              ) : isHtmlFile ? (
                 <>
                   <button
                     type="button"
@@ -1346,7 +1397,7 @@ export default function WorkbenchCodePreview({
             <button
               type="button"
               onClick={() => void handleCopy()}
-              className={iconBtnClass}
+              className={headerActionClass}
               title="复制代码全文"
             >
               <AppIcon name={copied ? 'check' : 'content_copy'} size={19} />
@@ -1357,7 +1408,7 @@ export default function WorkbenchCodePreview({
               onClick={() => {
                 if (activeFilePath) void openInSystem(activeFilePath)
               }}
-              className={iconBtnClass}
+              className={headerActionClass}
               title="在系统默认编辑器中打开 (如 VSCode)"
             >
               <AppIcon name="open_in_new" size={19} />
@@ -1368,7 +1419,7 @@ export default function WorkbenchCodePreview({
               onClick={() => {
                 if (activeFilePath) void revealFile(activeFilePath)
               }}
-              className={iconBtnClass}
+              className={headerActionClass}
               title="在资源管理器中显示"
             >
               <AppIcon name="folder_open" size={19} />
@@ -1378,7 +1429,15 @@ export default function WorkbenchCodePreview({
       />
 
       <div className="flex-1 flex overflow-hidden relative">
-        {isHtmlFile && viewMode === 'render' ? (
+        {isDrawioFile && viewMode === 'preview' ? (
+          <WorkbenchDrawioPreview
+            filePath={activeFilePath || ''}
+            content={activeFileContent}
+            isActive={isActive}
+            workspacePath={workspacePath || ''}
+            onScaleChange={setPreviewZoom}
+          />
+        ) : isHtmlFile && viewMode === 'render' ? (
           /* HTML 浏览器渲染预览：走 workbench-file:// 白名单协议，
              sandbox 允许脚本执行但禁止弹窗/顶层导航/同源特权访问；
              标注高亮与评论卡在宿主层叠加，不占用正文宽度。 */
@@ -1448,7 +1507,13 @@ export default function WorkbenchCodePreview({
 
         {/* 编辑器内查找替换（Ctrl+F / Ctrl+H）；只读/渲染预览下禁用替换 */}
         <WorkbenchFindReplaceBar
-          open={findOpen && !activeFileOversized && !isVisualEditing && !(isCsvFile && viewMode === 'table')}
+          open={
+            findOpen &&
+            !activeFileOversized &&
+            !isVisualEditing &&
+            !(isCsvFile && viewMode === 'table') &&
+            !(isDrawioFile && viewMode === 'preview')
+          }
           replaceFocus={findReplaceFocus}
           onClose={() => setFindOpen(false)}
           canReplace={isEditable && !(isHtmlFile && viewMode === 'render')}

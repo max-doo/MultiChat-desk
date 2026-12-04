@@ -908,6 +908,35 @@ ipcMain.handle('workbench:save-text-as', async (event, payload: { workspaceRoot:
     }
 })
 
+// 二进制另存（drawio 导出 PNG/JPG/SVG）：沿用工作区授权模型，默认落在工作区根目录。
+ipcMain.handle('workbench:save-binary-as', async (event, payload: {
+    workspaceRoot: string
+    defaultFileName: string
+    data: Uint8Array
+    title?: string
+    filters?: Array<{ name: string; extensions: string[] }>
+}) => {
+    try {
+        const owner = BrowserWindow.fromWebContents(event.sender)
+        if (!owner) return { success: false, error: '找不到当前窗口' }
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        if (!payload.data || !ArrayBuffer.isView(payload.data)) {
+            return { success: false, error: '导出数据格式无效' }
+        }
+        const result = await dialog.showSaveDialog(owner, {
+            title: payload.title ?? '另存为',
+            defaultPath: join(payload.workspaceRoot, payload.defaultFileName),
+            filters: payload.filters?.length ? payload.filters : undefined
+        })
+        if (result.canceled || !result.filePath) return { success: true, data: false }
+        await writeFile(result.filePath, Buffer.from(payload.data))
+        return { success: true, data: true }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
 // 多 AI/总结页 webview 的「存为新文档」：把一条 AI 回复落到用户选中的工作区根目录。
 // 安全模型与跨工作区移动一致：目标必须属于用户已知工作区（默认库/历史工作区），
 // 校验后登记授权再写盘，不要求它是当前激活工作区——MainPage 场景下工作台可能从未打开。

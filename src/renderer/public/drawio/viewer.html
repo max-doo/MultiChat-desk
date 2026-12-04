@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' file: 'unsafe-eval'; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob: https:; connect-src 'self' file: https:; font-src 'self' file: data: https:; worker-src 'self' file: blob:;"
+    />
+    <title>draw.io viewer</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #ffffff;
+      }
+      body {
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #host {
+        position: absolute;
+        inset: 0;
+        cursor: inherit !important;
+      }
+      body.drawio-grab,
+      body.drawio-grab #host,
+      body.drawio-grab #host *:not(.geSmViewer):not(.geSmViewer *) {
+        cursor: grab !important;
+      }
+      body.drawio-grabbing,
+      body.drawio-grabbing #host,
+      body.drawio-grabbing #host *:not(.geSmViewer):not(.geSmViewer *) {
+        cursor: grabbing !important;
+      }
+      button {
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="host"></div>
+    <script src="./viewer-static.min.js"></script>
+    <script src="./viewer-shell.js"></script>
+  </body>
+</html>

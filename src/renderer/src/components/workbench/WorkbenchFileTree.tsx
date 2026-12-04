@@ -1,7 +1,7 @@
 import { memo, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useWorkbenchStore } from '../../store/workbenchStore'
-import { getFileCategory, MARKDOWN_EXTENSIONS, type WorkbenchFileNode } from '../../../../shared/types/workbench'
+import { getFileCategory, MARKDOWN_EXTENSIONS, CREATE_FILE_KIND_DEFAULTS, type WorkbenchCreateFileKind, type WorkbenchFileNode } from '../../../../shared/types/workbench'
 import {
   GIT_BADGE_STYLES,
   mergeGitBadgeCodes,
@@ -54,8 +54,7 @@ function hasManagedDocumentAssets(tree: WorkbenchFileNode[], node: WorkbenchFile
   return Boolean(docAssetsDir?.children?.some((item) => !item.isDirectory))
 }
 
-/** 新建节点输入框默认占位名，提交时若用户未修改则使用 */
-const DEFAULT_FILE_NAME = '未命名笔记.md'
+/** 新建节点输入框默认占位名（文件类按类型走 CREATE_FILE_KIND_DEFAULTS），提交时若用户未修改则使用 */
 const DEFAULT_FOLDER_NAME = '新建文件夹'
 /** 左侧栏窄于该宽度时底栏切换为紧凑模式（隐藏 Git 分支名并收紧留白），确保工作区名称可读 */
 const COMPACT_FOOTER_WIDTH_THRESHOLD = 320
@@ -74,7 +73,7 @@ export interface FileTreeToolbarProps {
   sortMenuRef: { current: HTMLDivElement | null }
   onSearchToggle: () => void
   onAnnotationsToggle: () => void
-  onCreateFile: () => void
+  onCreateFile: (fileKind?: WorkbenchCreateFileKind) => void
   onCreateFolder: () => void
   isSortMenuOpen: boolean
   setIsSortMenuOpen: (v: boolean | ((prev: boolean) => boolean)) => void
@@ -112,6 +111,26 @@ export function FileTreeToolbar({
   const isLoadingTree = useWorkbenchStore((s) => s.isLoadingTree)
   const btnSize = compact ? 'w-7 h-7' : 'w-8 h-8'
   const iconSize = compact ? 15 : 20
+  // 新建入口的弹出菜单：单按钮承载文件三种类型与文件夹，状态本地即可（选中即关闭，无需宿主参与）
+  const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false)
+  const createMenuRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!isCreateMenuOpen) return
+    const handleClickOutside = (e: MouseEvent) => {
+      if (createMenuRef.current && !createMenuRef.current.contains(e.target as Node)) {
+        setIsCreateMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsCreateMenuOpen(false)
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isCreateMenuOpen])
   return (
     <div
       className={
@@ -146,22 +165,69 @@ export function FileTreeToolbar({
           <AppIcon name="annotation" size={iconSize} />
         </button>
         <div className="h-4 w-px mx-0.5 bg-black/10 dark:bg-white/10 shrink-0" aria-hidden="true" />
-        <button
-          type="button"
-          onClick={onCreateFile}
-          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors`}
-          title="新建笔记"
-        >
-          <AppIcon name="note_add" size={iconSize} />
-        </button>
-        <button
-          type="button"
-          onClick={onCreateFolder}
-          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors`}
-          title="新建文件夹"
-        >
-          <AppIcon name="create_new_folder" size={iconSize} />
-        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setIsCreateMenuOpen((v) => !v)}
+            className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors ${
+              isCreateMenuOpen ? 'text-primary bg-black/5 dark:bg-white/10' : ''
+            }`}
+            title="新建"
+            aria-label="新建"
+          >
+            <AppIcon name="add" size={iconSize} />
+          </button>
+          {isCreateMenuOpen && (
+            <div
+              ref={createMenuRef}
+              className="absolute top-full left-0 mt-1 z-popover min-w-[160px] py-1 liquid-glass-menu rounded-xl text-body context-menu-animate"
+            >
+              {(['markdown', 'docx', 'xlsx'] as WorkbenchCreateFileKind[]).map((kind) => {
+                const meta = CREATE_FILE_KIND_DEFAULTS[kind]
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => {
+                      setIsCreateMenuOpen(false)
+                      onCreateFile(kind)
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    {kind === 'markdown' ? (
+                      <AppIcon name="note_add" size={19} className="text-blue-500" />
+                    ) : (
+                      <FileTypeIcon
+                        node={{
+                          id: meta.defaultName,
+                          name: meta.defaultName,
+                          path: meta.defaultName,
+                          fullPath: meta.defaultName,
+                          isDirectory: false,
+                          extension: meta.extension
+                        }}
+                        className="w-[19px] h-[19px]"
+                      />
+                    )}
+                    <span>{meta.menuLabel}</span>
+                  </button>
+                )
+              })}
+              <div className="my-1 border-t border-black/5 dark:border-white/5" />
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCreateMenuOpen(false)
+                  onCreateFolder()
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <AppIcon name="create_new_folder" size={19} className="text-amber-500" />
+                <span>新建文件夹</span>
+              </button>
+            </div>
+          )}
+        </div>
         <div className="relative">
           <button
             type="button"
@@ -295,6 +361,8 @@ interface ActionModalState {
 interface InlineCreateState {
   type: 'file' | 'folder'
   parentDir: string
+  /** 新建文件的类型（folder 时无意义）；决定占位名、图标与补后缀行为 */
+  fileKind?: WorkbenchCreateFileKind
 }
 
 interface InlineRenameState {
@@ -423,6 +491,10 @@ function getNodeIcon(node: WorkbenchFileNode): { icon: string; color: string } {
     return { icon: 'draw', color: 'text-purple-500 dark:text-purple-400' }
   }
 
+  if (ext === '.drawio' || ext === '.dio') {
+    return { icon: 'diagram_flow_vertical', color: 'text-[#F08705]' }
+  }
+
   return { icon: 'draft', color: 'text-text-secondary/70' }
 }
 
@@ -430,6 +502,7 @@ interface InlineCreateInputProps {
   type: 'file' | 'folder'
   level: number
   isCreating: boolean
+  fileKind?: WorkbenchCreateFileKind
   onCommit: (value: string) => void
   onCancel: () => void
 }
@@ -439,6 +512,7 @@ const InlineCreateInput = memo(function InlineCreateInput({
   type,
   level,
   isCreating,
+  fileKind = 'markdown',
   onCommit,
   onCancel
 }: InlineCreateInputProps): JSX.Element {
@@ -447,6 +521,7 @@ const InlineCreateInput = memo(function InlineCreateInput({
   const cancelledRef = useRef(false)
   const submittedRef = useRef(false)
   const isFile = type === 'file'
+  const kindMeta = CREATE_FILE_KIND_DEFAULTS[fileKind]
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => inputRef.current?.focus())
@@ -459,8 +534,21 @@ const InlineCreateInput = memo(function InlineCreateInput({
       className="flex items-center gap-1.5 py-1 px-2"
     >
       {!isFile && <span className="w-[19px] h-[19px] shrink-0" />}
-      {isFile && (
+      {isFile && fileKind === 'markdown' && (
         <AppIcon name="description" size={19} className="shrink-0 text-blue-500 dark:text-blue-400" />
+      )}
+      {isFile && fileKind !== 'markdown' && (
+        <FileTypeIcon
+          node={{
+            id: kindMeta.defaultName,
+            name: kindMeta.defaultName,
+            path: kindMeta.defaultName,
+            fullPath: kindMeta.defaultName,
+            isDirectory: false,
+            extension: kindMeta.extension
+          }}
+          className="w-[19px] h-[19px]"
+        />
       )}
       <input
         ref={inputRef}
@@ -485,7 +573,7 @@ const InlineCreateInput = memo(function InlineCreateInput({
           onCommit(value)
         }}
         disabled={isCreating}
-        placeholder={isFile ? DEFAULT_FILE_NAME : DEFAULT_FOLDER_NAME}
+        placeholder={isFile ? kindMeta.defaultName : DEFAULT_FOLDER_NAME}
         className="flex-1 min-w-0 h-6 px-1.5 rounded-sm border border-primary/70 bg-white dark:bg-gray-900 text-text-primary text-body focus:outline-none focus:ring-1 focus:ring-primary/40"
       />
     </div>
@@ -706,7 +794,12 @@ const FileTreeRow = memo(function FileTreeRow({
   }
 
   const ext = (node.extension || '').toLowerCase()
-  const useAppIcon = MARKDOWN_EXTENSIONS.has(ext) || IMAGE_EXTENSIONS.has(ext) || ext === '.svg'
+  const useAppIcon =
+    MARKDOWN_EXTENSIONS.has(ext) ||
+    IMAGE_EXTENSIONS.has(ext) ||
+    ext === '.svg' ||
+    ext === '.drawio' ||
+    ext === '.dio'
   const iconVisual = useAppIcon ? getNodeIcon(node) : null
 
   return (
@@ -772,7 +865,7 @@ const FileTreeRow = memo(function FileTreeRow({
 
 type VisibleTreeRow =
   | { kind: 'node'; node: WorkbenchFileNode; level: number; isExpanded: boolean }
-  | { kind: 'inlineCreate'; key: string; type: 'file' | 'folder'; level: number }
+  | { kind: 'inlineCreate'; key: string; type: 'file' | 'folder'; fileKind?: WorkbenchCreateFileKind; level: number }
   | { kind: 'empty'; key: string; level: number }
 
 export type FileTreeSidebarMode = 'tree' | 'search' | 'annotations'
@@ -789,7 +882,7 @@ export interface WorkbenchFileTreeControlledProps {
   annotationsButtonRef?: { current: HTMLButtonElement | null }
   sortMenuRef?: { current: HTMLDivElement | null }
   /** 外置工具栏模式下，宿主需要触发新建文件/文件夹：树挂载后向此 ref 注册 beginInlineCreate */
-  registerBeginCreate?: (fn: ((type: 'file' | 'folder') => void) | null) => void
+  registerBeginCreate?: (fn: ((type: 'file' | 'folder', fileKind?: WorkbenchCreateFileKind) => void) | null) => void
 }
 
 function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element {
@@ -843,8 +936,10 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   const [treeClipboard, setTreeClipboard] = useState<TreeClipboard | null>(null)
   const [isVaultMenuOpen, setIsVaultMenuOpen] = useState(false)
   const [isMoveMenuOpen, setIsMoveMenuOpen] = useState(false)
+  const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false)
   const [menuPos, setMenuPos] = useState<{ left: number; top: number; maxHeight?: number; flippedY?: boolean } | null>(null)
   const [moveMenuPos, setMoveMenuPos] = useState<{ left: number; top: number; maxHeight: number; flippedX?: boolean } | null>(null)
+  const [createMenuPos, setCreateMenuPos] = useState<{ left: number; top: number; maxHeight: number; flippedX?: boolean } | null>(null)
 
   const [isWorkspaceSettingsOpen, setIsWorkspaceSettingsOpen] = useState(false)
   const [internalIsSortMenuOpen, internalSetIsSortMenuOpen] = useState(false)
@@ -864,6 +959,8 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   const menuRef = useRef<HTMLDivElement | null>(null)
   const moveTriggerRef = useRef<HTMLDivElement | null>(null)
   const moveMenuRef = useRef<HTMLDivElement | null>(null)
+  const createTriggerRef = useRef<HTMLDivElement | null>(null)
+  const createMenuRef = useRef<HTMLDivElement | null>(null)
   // 子菜单 portal 到 body 后与触发项不再是 DOM 父子，移出触发项用短延迟关闭；
   // 指针斜向进入子菜单或穿过间隙时，由子菜单/触发项的 mouseenter 取消这次关闭
   const moveCloseTimerRef = useRef<number | null>(null)
@@ -889,6 +986,20 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     moveCloseTimerRef.current = window.setTimeout(() => {
       moveCloseTimerRef.current = null
       setIsMoveMenuOpen(false)
+    }, 250)
+  }, [cancelMoveMenuClose])
+
+  // 「新建」级联与「移动到其他工作区」级联互斥（触发条件不重叠），共用同一个延迟关闭计时器
+  const closeCreateMenuNow = useCallback(() => {
+    cancelMoveMenuClose()
+    setIsCreateMenuOpen(false)
+  }, [cancelMoveMenuClose])
+
+  const scheduleCreateMenuClose = useCallback(() => {
+    cancelMoveMenuClose()
+    moveCloseTimerRef.current = window.setTimeout(() => {
+      moveCloseTimerRef.current = null
+      setIsCreateMenuOpen(false)
     }, 250)
   }, [cancelMoveMenuClose])
 
@@ -1023,13 +1134,36 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     return cancelMoveMenuClose
   }, [contextMenu, cancelMoveMenuClose])
 
+  // 「新建」子菜单定位：与「移动到其他工作区」同一套贴合触发项的测量逻辑
+  useLayoutEffect(() => {
+    if (!contextMenu || !isCreateMenuOpen || !createTriggerRef.current || !createMenuRef.current) {
+      setCreateMenuPos(null)
+      return
+    }
+    const EDGE = 8
+    const triggerRect = createTriggerRef.current.getBoundingClientRect()
+    const subRect = createMenuRef.current.getBoundingClientRect()
+    const maxHeight = Math.min(280, Math.max(120, window.innerHeight - EDGE * 2))
+    const effectiveHeight = Math.min(subRect.height, maxHeight)
+    const flippedX = triggerRect.right + subRect.width + EDGE > window.innerWidth
+    const left = !flippedX
+      ? triggerRect.right
+      : Math.max(EDGE, triggerRect.left - subRect.width)
+    const top = Math.max(
+      EDGE,
+      Math.min(triggerRect.top - 4, window.innerHeight - effectiveHeight - EDGE)
+    )
+    setCreateMenuPos({ left, top, maxHeight, flippedX })
+  }, [contextMenu, isCreateMenuOpen, menuPos])
+
   useEffect(() => {
     if (!contextMenu) return
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node
       const inMenu = menuRef.current?.contains(target)
       const inSubmenu = moveMenuRef.current?.contains(target)
-      if (!inMenu && !inSubmenu) setContextMenu(null)
+      const inCreateSubmenu = createMenuRef.current?.contains(target)
+      if (!inMenu && !inSubmenu && !inCreateSubmenu) setContextMenu(null)
     }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setContextMenu(null)
@@ -1133,31 +1267,45 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
 
   const visibleRows = useMemo<VisibleTreeRow[]>(() => {
     const rows: VisibleTreeRow[] = []
-    if (inlineCreate && inlineCreate.parentDir === '') {
-      rows.push({ kind: 'inlineCreate', key: '__create_root__', type: inlineCreate.type, level: 0 })
+    // 内联新建输入框插入到同级列表的排序边界（VSCode 语义）：
+    // 文件 → 目录区之后、第一个文件之前；文件夹 → 目录区开头（dirs-first 排序下即其最终位置附近），
+    // 避免输入框孤零零钉在整段兄弟节点最顶上。
+    const inlineInsertIndex = (siblings: WorkbenchFileNode[]): number => {
+      if (!inlineCreate) return -1
+      if (inlineCreate.type === 'folder') return 0
+      const firstFileIdx = siblings.findIndex((s) => !s.isDirectory)
+      return firstFileIdx === -1 ? siblings.length : firstFileIdx
     }
+    const inlineRowFor = (level: number, parentKey: string): VisibleTreeRow => ({
+      kind: 'inlineCreate',
+      key: `__create_${parentKey}__`,
+      type: inlineCreate!.type,
+      fileKind: inlineCreate!.fileKind,
+      level
+    })
     const walk = (nodes: WorkbenchFileNode[], level: number): void => {
+      const showInlineHere = inlineCreate !== null && (
+        (level === 0 && inlineCreate.parentDir === '') ||
+        (nodes.length > 0 && inlineCreate.parentDir === nodes[0].path.split('/').slice(0, -1).join('/'))
+      )
+      const insertAt = showInlineHere ? inlineInsertIndex(nodes) : -1
       for (let i = 0; i < nodes.length; i += 1) {
+        if (i === insertAt) rows.push(inlineRowFor(level, level === 0 ? 'root' : nodes[0].path.split('/').slice(0, -1).join('/')))
         const n = nodes[i]
         const isExpanded = n.isDirectory && expandedFolderIds.has(n.id)
         rows.push({ kind: 'node', node: n, level, isExpanded })
         if (isExpanded) {
-          const showInlineHere = inlineCreate !== null && inlineCreate.parentDir === n.path
-          if (showInlineHere) {
-            rows.push({
-              kind: 'inlineCreate',
-              key: `__create_${n.path}__`,
-              type: inlineCreate.type,
-              level: level + 1
-            })
-          }
+          const childHasInline = inlineCreate !== null && inlineCreate.parentDir === n.path
           if (n.children && n.children.length > 0) {
             walk(n.children, level + 1)
-          } else if (!showInlineHere) {
+          } else if (childHasInline) {
+            rows.push(inlineRowFor(level + 1, n.path))
+          } else {
             rows.push({ kind: 'empty', key: `__empty_${n.path}__`, level: level + 1 })
           }
         }
       }
+      if (insertAt >= nodes.length) rows.push(inlineRowFor(level, level === 0 ? 'root' : nodes[0].path.split('/').slice(0, -1).join('/')))
     }
     walk(sortedFileTree, 0)
     return rows
@@ -1253,14 +1401,16 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   )
 
   const beginInlineCreate = useCallback(
-    (type: 'file' | 'folder', contextNode: WorkbenchFileNode | null) => {
+    (type: 'file' | 'folder', contextNode: WorkbenchFileNode | null, fileKind?: WorkbenchCreateFileKind, forceRoot?: boolean) => {
       setSidebarMode('tree')
       setInlineRename(null)
-      const parentDir = resolveParentDir(contextNode)
+      // forceRoot：树空白区属于根容器本身（VSCode 语义），新建/粘贴直接落根目录，
+      // 不走"跟随最后选中项/当前打开文件"的兜底——该兜底只服务顶部工具栏与键盘操作
+      const parentDir = forceRoot ? '' : resolveParentDir(contextNode)
       if (parentDir) {
         expandAncestors([parentDir])
       }
-      setInlineCreate({ type, parentDir })
+      setInlineCreate({ type, parentDir, fileKind })
     },
     [resolveParentDir, expandAncestors]
   )
@@ -1273,7 +1423,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   // 卸载时归位 null，避免悬挂引用。
   useEffect(() => {
     if (!props.registerBeginCreate) return
-    props.registerBeginCreate((type) => beginInlineCreate(type, null))
+    props.registerBeginCreate((type, fileKind) => beginInlineCreate(type, null, fileKind))
     return () => props.registerBeginCreate?.(null)
     // beginInlineCreate 依赖的 resolveParentDir/expandAncestors 均为稳定 useCallback
   }, [props.registerBeginCreate, beginInlineCreate])
@@ -1281,13 +1431,16 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   const commitInlineCreate = useCallback(async (rawValue: string) => {
     const targetCreate = inlineCreateRef.current
     if (!targetCreate || isCreatingRef.current) return
-    const fallback = targetCreate.type === 'file' ? DEFAULT_FILE_NAME : DEFAULT_FOLDER_NAME
+    const fallback =
+      targetCreate.type === 'file'
+        ? CREATE_FILE_KIND_DEFAULTS[targetCreate.fileKind ?? 'markdown'].defaultName
+        : DEFAULT_FOLDER_NAME
     const name = rawValue.trim() || fallback
     isCreatingRef.current = true
     setIsCreating(true)
     try {
       if (targetCreate.type === 'file') {
-        await createFile(targetCreate.parentDir, name)
+        await createFile(targetCreate.parentDir, name, targetCreate.fileKind)
       } else {
         await createFolder(targetCreate.parentDir, name)
       }
@@ -1305,6 +1458,40 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     setSelectedPaths(new Set([node.path]))
     setAnchorPath(node.path)
   }, [])
+
+  /**
+   * 删除确认入口（右键菜单与 Delete 快捷键共用）：批量语义、标注条数查询与确认弹窗保持一致。
+   * paths 为待删集合；anchorNode 是确认弹窗里展示名称的那个节点（菜单右键项 / 键盘锚点项）。
+   */
+  const beginDeleteConfirmation = useCallback(
+    async (paths: string[], anchorNode: WorkbenchFileNode | null) => {
+      if (!paths.length) return
+      const findNode = (path: string): WorkbenchFileNode | null =>
+        anchorNode?.path === path
+          ? anchorNode
+          : flatVisibleNodes.find((node) => node.path === path) ?? null
+      const deletable = paths.filter((path) => isDeletableWorkbenchNode(findNode(path)))
+      if (!deletable.length) return
+      // 与右键菜单一致：多个可删项、或锚点本身不可删但集合里有可删项时，走批量确认
+      const multi = deletable.length > 1 || Boolean(anchorNode && !deletable.includes(anchorNode.path))
+      const singleNode = multi ? null : findNode(deletable[0])
+      // 删除文档会一并删除 documents/ 旁路；确认框要写明影响范围（二进制/媒体文件无文本标注，跳过查询）。
+      let annotationCount = 0
+      if (workspacePath && singleNode && !singleNode.isDirectory) {
+        const category = singleNode.category ?? getFileCategory(singleNode.name)
+        if (category === 'markdown' || category === 'text' || category === 'code') {
+          const result = await window.api.annotations.listDocument(workspacePath, singleNode.path)
+          if (result.success && result.data) annotationCount = result.data.length
+        }
+      }
+      setActionModal(
+        multi
+          ? { type: 'deleteMulti', targetNode: anchorNode }
+          : { type: 'delete', targetNode: singleNode, annotationCount }
+      )
+    },
+    [flatVisibleNodes, workspacePath]
+  )
 
   const cancelInlineRename = useCallback(() => {
     setInlineRename(null)
@@ -1616,8 +1803,10 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
       setAnchorPath(node.path)
     }
     setIsMoveMenuOpen(false)
+    setIsCreateMenuOpen(false)
     setMenuPos(null)
     setMoveMenuPos(null)
+    setCreateMenuPos(null)
     setContextMenu({ x: e.clientX, y: e.clientY, node })
   }, [])
 
@@ -1795,6 +1984,17 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
         }
       }
 
+      // Delete: 删除选中项（VSCode/资源管理器一致），与右键菜单走同一个确认弹窗
+      if (e.key === 'Delete' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (!selectedPaths.size) return
+        const paths = Array.from(selectedPaths).filter((path) => !isDefaultWorkbenchFolderPath(path))
+        if (!paths.length) return
+        const anchorNode = flatVisibleNodes.find((node) => node.path === anchorPath) ?? null
+        e.preventDefault()
+        void beginDeleteConfirmation(paths, anchorNode)
+        return
+      }
+
       const mod = e.ctrlKey || e.metaKey
       if (!mod) return
       const k = e.key.toLowerCase()
@@ -1823,7 +2023,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
         pasteTreeClipboard(resolveParentDir(null))
       }
     },
-    [selectedPaths, treeClipboard, pasteTreeClipboard, resolveParentDir, anchorPath, flatVisibleNodes, activeFilePath, beginInlineRename, workspacePath, isSearchMode, closeSearch, isAnnotationsMode, closeAnnotations]
+    [selectedPaths, treeClipboard, pasteTreeClipboard, resolveParentDir, anchorPath, flatVisibleNodes, activeFilePath, beginInlineRename, beginDeleteConfirmation, workspacePath, isSearchMode, closeSearch, isAnnotationsMode, closeAnnotations]
   )
 
   const handleModalSubmit = async (e: React.FormEvent) => {
@@ -1876,9 +2076,6 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   const isDefaultFolderContext = Boolean(
     contextMenu?.node?.isDirectory && isDefaultWorkbenchFolderPath(contextMenu.node.path)
   )
-  const deleteUsesBatch =
-    deletableContextPaths.length > 1 ||
-    Boolean(contextMenu?.node && !deletableContextPaths.includes(contextMenu.node.path))
   const canPaste = Boolean(treeClipboard) && !isDefaultWorkbenchFolderPath(
     resolveParentDir(contextMenu?.node ?? null)
   )
@@ -1906,7 +2103,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
           sortMenuRef={sortMenuRef}
           onSearchToggle={handleSearchToggle}
           onAnnotationsToggle={handleAnnotationsToggle}
-          onCreateFile={() => beginInlineCreate('file', null)}
+          onCreateFile={(kind) => beginInlineCreate('file', null, kind)}
           onCreateFolder={() => beginInlineCreate('folder', null)}
           isSortMenuOpen={isSortMenuOpen}
           setIsSortMenuOpen={setIsSortMenuOpen}
@@ -1924,6 +2121,13 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
         onContextMenu={(e) => {
           if (isAnnotationsMode || isSearchMode) return
           handleContextMenu(e, null)
+        }}
+        onClick={(e) => {
+          // VSCode 语义：点树空白区清除选中，后续顶部/右键新建落回工作区根目录
+          if (e.target !== e.currentTarget) return
+          if (isAnnotationsMode || isSearchMode) return
+          setSelectedPaths(new Set())
+          setAnchorPath(null)
         }}
         onDragOver={handleRootDragOver}
         onDrop={handleRootDrop}
@@ -1953,6 +2157,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                     type={row.type}
                     level={row.level}
                     isCreating={isCreating}
+                    fileKind={row.fileKind}
                     onCommit={commitInlineCreate}
                     onCancel={cancelInlineCreate}
                   />
@@ -2099,28 +2304,77 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
           )}
           {(!contextMenu.node || (contextMenu.node.isDirectory && !isDefaultFolderContext)) && (
             <>
-              <button
-                type="button"
-                onClick={() => {
-                  beginInlineCreate('file', contextMenu.node)
-                  setContextMenu(null)
-                }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <AppIcon name="note_add" size={19} className="text-blue-500" />
-                <span>新建笔记</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  beginInlineCreate('folder', contextMenu.node)
-                  setContextMenu(null)
-                }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <AppIcon name="create_new_folder" size={19} className="text-amber-500" />
-                <span>新建文件夹</span>
-              </button>
+              {contextMenu.node ? (
+                /* 文件夹上右键：单入口级联，hover 展开类型二级菜单 */
+                <div
+                  ref={createTriggerRef}
+                  className="relative"
+                  onMouseEnter={() => {
+                    cancelMoveMenuClose()
+                    setIsCreateMenuOpen(true)
+                  }}
+                  onMouseLeave={scheduleCreateMenuClose}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cancelMoveMenuClose()
+                      setIsCreateMenuOpen((v) => !v)
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    <AppIcon name="add" size={19} />
+                    <span className="flex-1">新建</span>
+                    <AppIcon name="chevron_right" size={16} />
+                  </button>
+                </div>
+              ) : (
+                /* 空白处右键：菜单只有新建相关操作，直接平铺类型，不再多一层级联 */
+                <>
+                  {(['markdown', 'docx', 'xlsx'] as WorkbenchCreateFileKind[]).map((kind) => {
+                    const meta = CREATE_FILE_KIND_DEFAULTS[kind]
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        onClick={() => {
+                          beginInlineCreate('file', null, kind, true)
+                          setContextMenu(null)
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                      >
+                        {kind === 'markdown' ? (
+                          <AppIcon name="note_add" size={19} className="text-blue-500" />
+                        ) : (
+                          <FileTypeIcon
+                            node={{
+                              id: meta.defaultName,
+                              name: meta.defaultName,
+                              path: meta.defaultName,
+                              fullPath: meta.defaultName,
+                              isDirectory: false,
+                              extension: meta.extension
+                            }}
+                            className="w-[19px] h-[19px]"
+                          />
+                        )}
+                        <span>{meta.menuLabel}</span>
+                      </button>
+                    )
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      beginInlineCreate('folder', null, undefined, true)
+                      setContextMenu(null)
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    <AppIcon name="create_new_folder" size={19} className="text-amber-500" />
+                    <span>新建文件夹</span>
+                  </button>
+                </>
+              )}
               <div className="my-1 border-t border-black/5 dark:border-white/5" />
             </>
           )}
@@ -2180,7 +2434,8 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
             <button
               type="button"
               onClick={() => {
-                const targetDir = resolveParentDir(contextMenu.node)
+                // 空白区右键的粘贴同属根容器操作，不跟随选中项/打开文件
+                const targetDir = contextMenu.node ? resolveParentDir(contextMenu.node) : ''
                 pasteTreeClipboard(targetDir)
                 setContextMenu(null)
               }}
@@ -2350,22 +2605,8 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   <div className="my-1 border-t border-black/5 dark:border-white/5" />
                   <button
                     type="button"
-                    onClick={async () => {
-                      const multi = deleteUsesBatch
-                      // 删除文档会一并删除 documents/ 旁路；确认框要写明影响范围（二进制/媒体文件无文本标注，跳过查询）。
-                      let annotationCount = 0
-                      if (workspacePath && !multi && contextMenu.node && !contextMenu.node.isDirectory) {
-                        const category = contextMenu.node.category ?? getFileCategory(contextMenu.node.name)
-                        if (category === 'markdown' || category === 'text' || category === 'code') {
-                          const result = await window.api.annotations.listDocument(workspacePath, contextMenu.node.path)
-                          if (result.success && result.data) annotationCount = result.data.length
-                        }
-                      }
-                      setActionModal(
-                        multi
-                          ? { type: 'deleteMulti', targetNode: contextMenu.node }
-                          : { type: 'delete', targetNode: contextMenu.node, annotationCount }
-                      )
+                    onClick={() => {
+                      void beginDeleteConfirmation(contextPathEntries, contextMenu.node)
                       setContextMenu(null)
                     }}
                     className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20"
@@ -2431,6 +2672,75 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               <span className="truncate">{target.name}</span>
             </button>
           ))}
+        </div>,
+        document.body
+      )}
+
+      {/* 「新建」子菜单：与「移动到其他工作区」同理由必须 portal 到 body（liquid-glass-menu 的
+          backdrop-filter 会让 fixed 后代相对主菜单而非视口定位） */}
+      {contextMenu && isCreateMenuOpen && createPortal(
+        <div
+          ref={createMenuRef}
+          onMouseEnter={cancelMoveMenuClose}
+          onMouseLeave={scheduleCreateMenuClose}
+          style={{
+            left: createMenuPos?.left ?? contextMenu.x,
+            top: createMenuPos?.top ?? contextMenu.y,
+            maxHeight: createMenuPos?.maxHeight ?? 280
+          }}
+          className={`fixed z-popover min-w-[160px] max-w-[220px] overflow-y-auto liquid-glass-menu rounded-xl py-1 text-body ${
+            createMenuPos
+              ? createMenuPos.flippedX
+                ? 'context-menu-animate context-menu-animate-left'
+                : 'context-menu-animate context-menu-animate-right'
+              : ''
+          }`}
+        >
+          {(['markdown', 'docx', 'xlsx'] as WorkbenchCreateFileKind[]).map((kind) => {
+            const meta = CREATE_FILE_KIND_DEFAULTS[kind]
+            return (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => {
+                  closeCreateMenuNow()
+                  beginInlineCreate('file', contextMenu.node, kind)
+                  setContextMenu(null)
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                {kind === 'markdown' ? (
+                  <AppIcon name="note_add" size={19} className="text-blue-500" />
+                ) : (
+                  <FileTypeIcon
+                    node={{
+                      id: meta.defaultName,
+                      name: meta.defaultName,
+                      path: meta.defaultName,
+                      fullPath: meta.defaultName,
+                      isDirectory: false,
+                      extension: meta.extension
+                    }}
+                    className="w-[19px] h-[19px]"
+                  />
+                )}
+                <span>{meta.menuLabel}</span>
+              </button>
+            )
+          })}
+          <div className="my-1 border-t border-black/5 dark:border-white/5" />
+          <button
+            type="button"
+            onClick={() => {
+              closeCreateMenuNow()
+              beginInlineCreate('folder', contextMenu.node)
+              setContextMenu(null)
+            }}
+            className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+          >
+            <AppIcon name="create_new_folder" size={19} className="text-amber-500" />
+            <span>新建文件夹</span>
+          </button>
         </div>,
         document.body
       )}

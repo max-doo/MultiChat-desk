@@ -317,6 +317,7 @@ export const CODE_EXTENSIONS = new Set([
   '.sql',
   '.sh', '.bash', '.zsh', '.ps1', '.bat', '.cmd',
   '.yaml', '.yml', '.xml', '.toml', '.ini', '.env',
+  '.drawio', '.dio',
   '.dockerfile', '.dockerignore', '.gitignore', '.gitattributes', '.editorconfig',
   '.graphql', '.gql', '.proto',
   '.vue', '.svelte',
@@ -357,6 +358,19 @@ export interface WorkbenchSelectFolderResult {
 }
 
 export type WorkbenchNodeType = 'file' | 'folder'
+
+/** 文件树内联新建的文件类型；main 进程按最终扩展名决定落盘内容（docx/xlsx 为空白 OOXML 包，其余为空文本文件） */
+export type WorkbenchCreateFileKind = 'markdown' | 'docx' | 'xlsx'
+
+/** 各新建类型的默认占位名/扩展名/菜单标签：树内联输入、右键菜单与 store 补后缀逻辑共用同一数据源 */
+export const CREATE_FILE_KIND_DEFAULTS: Record<
+  WorkbenchCreateFileKind,
+  { defaultName: string; extension: string; menuLabel: string }
+> = {
+  markdown: { defaultName: '未命名笔记.md', extension: '.md', menuLabel: '新建笔记' },
+  docx: { defaultName: '未命名文档.docx', extension: '.docx', menuLabel: '新建 Word 文档' },
+  xlsx: { defaultName: '未命名表格.xlsx', extension: '.xlsx', menuLabel: '新建 Excel 表格' }
+}
 
 export interface WorkbenchState {
   workspacePath: string | null        // 根目录绝对路径 (持久化)

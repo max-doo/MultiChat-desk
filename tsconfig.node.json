@@ -1,7 +1,9 @@
 {
   "compilerOptions": {
     "composite": true,
-    "target": "ES2020",
+    // ES2021：vendor xlsx-gateway（csv-import-xlsx 等经 main 源码引用）使用 String.replaceAll；
+    // Electron 42 内嵌 Node 22 完全覆盖 ES2021，提升 target 无运行时风险
+    "target": "ES2021",
     "module": "ESNext",
     "moduleResolution": "Node",
     "allowSyntheticDefaultImports": true,

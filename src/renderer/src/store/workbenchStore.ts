@@ -11,8 +11,10 @@ import {
   type GitStatus,
   type GitActionResult,
   type GitBaselineStatus,
+  type WorkbenchCreateFileKind,
   getFileCategory,
-  MARKDOWN_EXTENSIONS
+  MARKDOWN_EXTENSIONS,
+  CREATE_FILE_KIND_DEFAULTS
 } from '../../../shared/types/workbench'
 import {
   adoptLegacyConversationFrontmatter,
@@ -476,7 +478,7 @@ interface WorkbenchStoreActions {
   /** 可视化编辑撤销回到干净基线时回调，仅在该路径调用。 */
   unmarkActiveFileDirty: () => void
   discardActiveFileChanges: (content?: string) => void
-  createFile: (parentRelativeDir: string, fileName: string) => Promise<string | null>
+  createFile: (parentRelativeDir: string, fileName: string, fileKind?: WorkbenchCreateFileKind) => Promise<string | null>
   createFolder: (parentRelativeDir: string, folderName: string) => Promise<boolean>
   renameNode: (oldRelativePath: string, newRelativePath: string) => Promise<boolean>
   moveNode: (sourceRelativePath: string, targetDirRelative: string) => Promise<boolean>
@@ -3125,14 +3127,15 @@ async function reconcileActiveFileWithTree(
     return (await get().saveActiveFile()).saved
   },
 
-  createFile: async (parentRelativeDir: string, fileName: string) => {
+  createFile: async (parentRelativeDir: string, fileName: string, fileKind?: WorkbenchCreateFileKind) => {
     const { workspacePath } = get()
     if (!workspacePath) return null
 
     let trimmed = fileName.trim()
     if (!trimmed) return null
+    // 未带扩展名时按新建类型补默认后缀；用户显式输入的扩展名优先（main 按最终后缀决定落盘内容）
     if (!/\.[a-zA-Z0-9]+$/.test(trimmed)) {
-      trimmed += '.md'
+      trimmed += CREATE_FILE_KIND_DEFAULTS[fileKind ?? 'markdown'].extension
     }
 
     const relPath = parentRelativeDir ? `${parentRelativeDir}/${trimmed}` : trimmed

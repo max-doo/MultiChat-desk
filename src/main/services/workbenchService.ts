@@ -51,6 +51,8 @@ import {
   isDefaultWorkbenchFolderPath,
   isMultideckDataFolderPath
 } from '../../shared/utils/workbenchDefaultFolders'
+import { buildBlankDocx } from '../vendor/genoffice/docx-engine/src/blank'
+import { blankXlsxBuffer } from '../vendor/genoffice/xlsx-gateway/src/gateway/csv-import-xlsx'
 import { listIgnoredPaths, recordWorkspaceMove, invalidateRepoCache } from './gitService'
 import {
   appendGitignorePatterns,
@@ -1474,7 +1476,9 @@ export async function readFile(workspaceRoot: string, relativePath: string): Pro
     }
   }
 
-  if (fileStat.size > 5 * 1024 * 1024) {
+  // drawio 文件内联图片后体积容易超过 5MB；放宽到 20MB，避免误判为超大二进制文件。
+  const textSizeLimit = ext === '.drawio' || ext === '.dio' ? 20 * 1024 * 1024 : 5 * 1024 * 1024
+  if (fileStat.size > textSizeLimit) {
     return {
       content: '',
       mtime: fileStat.mtimeMs,
@@ -1730,7 +1734,16 @@ export async function createNode(
   } else {
     const parentDir = path.dirname(safePath)
     await mkdir(parentDir, { recursive: true })
-    await fsWriteFile(safePath, '', 'utf-8')
+    // Office 家族必须是合法 OOXML 包，空字节文件无法被编辑器或系统 Office 打开；
+    // 其余类型沿用空文本文件语义（md/txt/代码等，编辑器落盘前本来就是空文档）。
+    const createExt = path.extname(baseName).toLowerCase()
+    if (createExt === '.docx') {
+      await fsWriteFile(safePath, Buffer.from(await buildBlankDocx()))
+    } else if (createExt === '.xlsx') {
+      await fsWriteFile(safePath, await blankXlsxBuffer())
+    } else {
+      await fsWriteFile(safePath, '', 'utf-8')
+    }
     const fileStat = await stat(safePath)
     return {
       id: relPosix,

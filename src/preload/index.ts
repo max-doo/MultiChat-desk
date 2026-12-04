@@ -754,6 +754,8 @@ const api = {
       ipcRenderer.invoke('workbench:write-file', { workspaceRoot, relativePath, content }),
     saveTextAs: (workspaceRoot: string, payload: { defaultFileName: string; content: string; title?: string; extensions?: string[] }): Promise<{ success: boolean; data?: boolean; error?: string }> =>
       ipcRenderer.invoke('workbench:save-text-as', { workspaceRoot, ...payload }),
+    saveBinaryAs: (workspaceRoot: string, payload: { defaultFileName: string; data: Uint8Array; title?: string; filters?: Array<{ name: string; extensions: string[] }> }): Promise<{ success: boolean; data?: boolean; error?: string }> =>
+      ipcRenderer.invoke('workbench:save-binary-as', { workspaceRoot, ...payload }),
     saveReplyDocument: (payload: {
       targetWorkspaceRoot: string
       title?: string

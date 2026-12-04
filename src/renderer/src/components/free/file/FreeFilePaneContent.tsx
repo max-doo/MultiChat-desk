@@ -27,6 +27,7 @@ import type {
   FreeFilePaneState,
   FreeFilePaneTab
 } from '../../../../../shared/types/freeWorkbench'
+import type { WorkbenchCreateFileKind } from '../../../../../shared/types/workbench'
 import WorkbenchTabBar from '../../workbench/WorkbenchTabBar'
 import WorkbenchFileTree, { FileTreeToolbar } from '../../workbench/WorkbenchFileTree'
 import WorkbenchEditor from '../../workbench/WorkbenchEditor'
@@ -510,7 +511,7 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
   const treeAnnotationsBtnRef = useRef<HTMLButtonElement | null>(null)
   const treeSortMenuRef = useRef<HTMLDivElement | null>(null)
   // beginInlineCreate 是树内部函数：经桥接 ref 打通，FileTree 挂载后即注册
-  const beginCreateBridgeRef = useRef<((type: 'file' | 'folder') => void) | null>(null)
+  const beginCreateBridgeRef = useRef<((type: 'file' | 'folder', fileKind?: WorkbenchCreateFileKind) => void) | null>(null)
 
   if (!isInitialized) {
     return (
@@ -565,7 +566,7 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
                     onAnnotationsToggle={() =>
                       setTreeSidebarMode((prev) => (prev === 'annotations' ? 'tree' : 'annotations'))
                     }
-                    onCreateFile={() => beginCreateBridgeRef.current?.('file')}
+                    onCreateFile={(kind) => beginCreateBridgeRef.current?.('file', kind)}
                     onCreateFolder={() => beginCreateBridgeRef.current?.('folder')}
                     isSortMenuOpen={treeSortMenuOpen}
                     setIsSortMenuOpen={setTreeSortMenuOpen}

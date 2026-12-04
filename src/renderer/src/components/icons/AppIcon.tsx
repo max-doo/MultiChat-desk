@@ -52,6 +52,7 @@ import {
   Copy,
   Database,
   DiagramFlowHorizontal,
+  DiagramFlowVertical,
   Download,
   Eye,
   EyeOff,
@@ -249,6 +250,7 @@ function McpIcon({ strokeWidth: _strokeWidth, ...props }: SVGProps<SVGSVGElement
 export const APP_ICON_MAP = {
   "account_tree": ListTree,
   "diagram_flow_horizontal": DiagramFlowHorizontal,
+  "diagram_flow_vertical": DiagramFlowVertical,
   "add": Plus,
   "add_comment": MessageSquarePlus,
   "annotation": MessageSquareText,

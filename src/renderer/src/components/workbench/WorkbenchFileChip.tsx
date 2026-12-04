@@ -35,6 +35,9 @@ export function FileChipIcon({
   if (MARKDOWN_EXTENSIONS.has(ext)) {
     return <AppIcon name="description" size={size} className={`shrink-0 text-blue-500 dark:text-blue-400 ${className}`} />
   }
+  if (ext === '.drawio' || ext === '.dio') {
+    return <AppIcon name="diagram_flow_vertical" size={size} className={`shrink-0 text-[#F08705] ${className}`} />
+  }
   return (
     <FileTypeIcon
       node={{ id: absPath, name, path: absPath, fullPath: absPath, isDirectory: false, extension: ext }}
