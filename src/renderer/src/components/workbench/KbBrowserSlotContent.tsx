@@ -159,6 +159,21 @@ function KbBrowserSlotContentInner({
     [binding]
   )
 
+  // 发声标签状态（喇叭图标）：与 FreeWebPaneContent 同一接线模型，纯 UI 瞬态不落快照。
+  const [audibleTabs, setAudibleTabs] = useState<Record<string, boolean>>({})
+  const handleAudibleChange = useCallback((tabId: string, audible: boolean): void => {
+    setAudibleTabs((prev) => {
+      if ((prev[tabId] === true) === audible) return prev
+      const next = { ...prev }
+      if (audible) {
+        next[tabId] = true
+      } else {
+        delete next[tabId]
+      }
+      return next
+    })
+  }, [])
+
   const [copied, setCopied] = useState(false)
   const copiedTimerRef = useRef<number | null>(null)
   useEffect(() => {
@@ -314,10 +329,12 @@ function KbBrowserSlotContentInner({
           paneId={paneId}
           pane={pane}
           favicons={favicons}
+          audibleTabs={audibleTabs}
           onTabFaviconError={(tabId) => handleFaviconChange(tabId, null)}
           headerLeading={headerLeading}
           headerActions={headerActions}
           kbCompactHeader={true}
+          getTabHandle={lru.getTabHandle}
         />
 
         {/* 地址栏 */}
@@ -477,6 +494,7 @@ function KbBrowserSlotContentInner({
                 visible={tab.id === pane.activeTabId}
                 onNavStateChange={handleNavStateChange}
                 onFaviconChange={handleFaviconChange}
+                onAudibleChange={handleAudibleChange}
                 onWebviewReady={handleTabWebviewReady}
               />
             )

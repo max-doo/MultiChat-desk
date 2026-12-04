@@ -17,11 +17,18 @@ import type { FreeWebPaneState, FreeWebTab } from '../../../../../shared/types/f
 import { AppIcon } from '../../icons/AppIcon'
 import { webDomainOf } from './webTabUtils'
 import { useWebTabStoreBinding } from './webTabStoreContext'
+import type { FreeWebTabViewHandle } from './FreeWebTabView'
+import {
+  dropGovernorHibernatedMark,
+  markGovernorHibernatedTab
+} from '../../../services/webviewResourceGovernor'
 
 export interface FreeWebTabStripProps {
   paneId: string
   pane: FreeWebPaneState
   favicons: Record<string, string>
+  /** 发声中的标签 id 集（喇叭图标）；键不存在即视为静默 */
+  audibleTabs: Record<string, boolean>
   onTabFaviconError: (tabId: string) => void
   /** 标签条最左侧注入区（知识库槽位化 redesign：类型徽章注入位） */
   headerLeading?: React.ReactNode
@@ -33,6 +40,25 @@ export interface FreeWebTabStripProps {
   onHeaderDoubleClick?: () => void
   /** 标签条右侧操作插槽（主控注入面板关闭按钮等） */
   headerActions?: React.ReactNode
+  /** 标签实例句柄读取（右键菜单的刷新/休眠依赖 LRU 实驻实例） */
+  getTabHandle: (tabId: string) => FreeWebTabViewHandle | undefined
+}
+
+interface TabMenuEntry {
+  key: string
+  label: string
+  /** 缺省为纯文本行（关闭组对齐 WorkbenchTabBar 的无图标风格） */
+  icon?: string
+  /** 右侧快捷键提示（kb 槽位无 Ctrl+W 焦点路由，不展示） */
+  shortcut?: string
+  disabled?: boolean
+  action: () => void
+}
+
+interface TabContextMenuState {
+  x: number
+  y: number
+  tab: FreeWebTab
 }
 
 function renderTabFaviconContent(
@@ -71,12 +97,14 @@ function FreeWebTabStripInner({
   paneId,
   pane,
   favicons,
+  audibleTabs,
   onTabFaviconError,
   headerLeading,
   kbCompactHeader = false,
   onDragPointerDown,
   onHeaderDoubleClick,
-  headerActions
+  headerActions,
+  getTabHandle
 }: FreeWebTabStripProps): JSX.Element {
   const binding = useWebTabStoreBinding(paneId)
   const { actions } = binding
@@ -96,6 +124,8 @@ function FreeWebTabStripInner({
   const [overflowOpen, setOverflowOpen] = useState(false)
   const [overflowQuery, setOverflowQuery] = useState('')
   const [overflowAnchorRect, setOverflowAnchorRect] = useState<DOMRect | null>(null)
+  const [tabContextMenu, setTabContextMenu] = useState<TabContextMenuState | null>(null)
+  const tabContextMenuRef = useRef<HTMLDivElement | null>(null)
 
   const activeTab = useMemo(
     () => pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0],
@@ -120,6 +150,133 @@ function FreeWebTabStripInner({
     },
     [pane.tabs.length, paneId, webCloseTab, webNavigateTab]
   )
+
+  // 右键菜单（对标浏览器标签菜单 + 项目实际能力）：
+  // 复制/刷新/复制链接/系统浏览器打开/休眠/关闭三件套。
+  // 所有 store 操作走 binding 通道（自由工作台与知识库槽位同一套语义）；
+  // 批量关闭每次迭代前经 binding.reader 复核最新快照，逐发 webCloseTab，
+  // 末标签复位起始页的既有语义由 requestCloseTab 兜底继承。
+  const hibernateTab = useCallback(
+    (tab: FreeWebTab): void => {
+      const paneNow = binding.reader.getPane()
+      if (!paneNow) return
+      const latest = paneNow.tabs.find((t) => t.id === tab.id)
+      if (!latest?.url || latest.isHibernated) return
+      const handle = getTabHandle(tab.id)
+      if (!handle) return
+      // 活跃标签必须保持实驻（LRU 救援链对活跃标签无条件唤醒）：先切走再休眠。
+      // 邻位激活后目标标签退回温备，Governor 强休标记阻止救援链把它就地唤醒——
+      // 用户再次显式点击激活即消费标记恢复唤醒，与内存压力强休的回归路径完全一致。
+      if (paneNow.activeTabId === tab.id) {
+        if (paneNow.tabs.length <= 1) return
+        const index = paneNow.tabs.findIndex((t) => t.id === tab.id)
+        const neighbor = paneNow.tabs[index + 1] ?? paneNow.tabs[index - 1]
+        if (!neighbor) return
+        binding.actions.webActivateTab(neighbor.id)
+      }
+      markGovernorHibernatedTab(paneId, tab.id)
+      // 手动休眠失败的收敛语义与 LRU 驱逐不同：LRU 驱逐对象本来非实驻、失败落快照即可真卸载，
+      // 而手动休眠的目标多为温备实驻标签——失败落假快照会让实体 webview 永久驻留（实驻集合内
+      // 驱逐循环跳过、救援链被标记阻断），故失败时改为撤销标记放弃休眠：
+      // - suspend 完全失败（页面未动）：退回正常温备，后续驱逐链自然会重试回收；
+      // - suspend 半失败（页面已撕到 about:blank 但收尾失败）：救援链按 active/warm 语义就地唤醒修复。
+      const suspendWithTimeout = Promise.race([
+        handle.suspend(),
+        new Promise<{ success: boolean; error?: string }>((resolve) =>
+          setTimeout(() => resolve({ success: false, error: 'suspend timeout' }), 2500)
+        )
+      ])
+      void suspendWithTimeout.then((result) => {
+        if (result?.success) return
+        dropGovernorHibernatedMark(paneId, tab.id)
+      })
+    },
+    [paneId, binding, getTabHandle]
+  )
+
+  const reloadTab = useCallback(
+    (tab: FreeWebTab): void => {
+      if (!tab.url) return
+      const handle = getTabHandle(tab.id)
+      if (handle) {
+        // 实例为权威：store 的 isHibernated 与实例 ref 无同步通道，只看 store 会把
+        // 实驻休眠标签送进同址重导航——清休眠态无人同步进实例（isHibernatedRef 仅挂载时
+        // 初始化），webview 永久卡 about:blank。休眠实例必须走 resume() 正链路：
+        // 唤醒本身即按快照 URL 整页重载，天然满足刷新语义（滚动恢复只是附带红利）。
+        if (handle.isHibernated()) {
+          void handle.resume()
+        } else {
+          handle.reload()
+        }
+        return
+      }
+      // 无实例（已卸载/休眠真卸载）：同址重导航即重新加载（导航弃休眠快照，走 reactiveUrl 管道常载）
+      binding.actions.webNavigateTab(tab.id, tab.url, 'user')
+    },
+    [binding, getTabHandle]
+  )
+
+  const closeOtherTabs = useCallback(
+    (tab: FreeWebTab): void => {
+      const paneNow = binding.reader.getPane()
+      if (!paneNow) return
+      const ids = paneNow.tabs.filter((t) => t.id !== tab.id).map((t) => t.id)
+      for (const id of ids) {
+        const current = binding.reader.getPane()
+        if (!current) return
+        const victim = current.tabs.find((t) => t.id === id)
+        if (!victim) continue
+        if (current.tabs.length <= 1) {
+          if (victim.url) webNavigateTab(victim.id, '', 'user')
+          continue
+        }
+        webCloseTab(victim.id)
+      }
+    },
+    [binding, webCloseTab, webNavigateTab]
+  )
+
+  const closeRightTabs = useCallback(
+    (tab: FreeWebTab): void => {
+      const paneNow = binding.reader.getPane()
+      if (!paneNow) return
+      const index = paneNow.tabs.findIndex((t) => t.id === tab.id)
+      if (index < 0) return
+      const ids = paneNow.tabs.slice(index + 1).map((t) => t.id)
+      for (const id of ids) {
+        const current = binding.reader.getPane()
+        if (!current) return
+        const victim = current.tabs.find((t) => t.id === id)
+        if (!victim) continue
+        if (current.tabs.length <= 1) {
+          if (victim.url) webNavigateTab(victim.id, '', 'user')
+          continue
+        }
+        webCloseTab(victim.id)
+      }
+    },
+    [binding, webCloseTab, webNavigateTab]
+  )
+
+  // 右键菜单外部点击与 Esc 收起（与溢出下拉同一交互模型）
+  useEffect(() => {
+    if (!tabContextMenu) return
+    const handlePointerDown = (e: MouseEvent): void => {
+      const target = e.target as Node
+      if (!tabContextMenuRef.current?.contains(target)) {
+        setTabContextMenu(null)
+      }
+    }
+    const handleKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setTabContextMenu(null)
+    }
+    window.addEventListener('mousedown', handlePointerDown)
+    window.addEventListener('keydown', handleKey)
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown)
+      window.removeEventListener('keydown', handleKey)
+    }
+  }, [tabContextMenu])
 
   // Ctrl+W 与标签上的关闭按钮语义一致：末标签同样走复位路径。
   // 事件由 FreeWorkbenchPage 按焦点面板分发（知识库槽位无焦点路由基建，收不到该事件）。
@@ -229,8 +386,101 @@ function FreeWebTabStripInner({
     })
   }, [pane.tabs, overflowQuery])
 
+  // 右键菜单目标标签的实时解析：菜单打开期间标签被别处关闭时不渲染残菜单；
+  // 条目禁用态按实时快照计算（休眠态/位置可能在外部变化）。
+  const menuTarget = tabContextMenu
+    ? pane.tabs.find((t) => t.id === tabContextMenu.tab.id)
+    : undefined
+
+  const buildTabMenuEntries = (target: FreeWebTab): Array<TabMenuEntry | 'separator'> => {
+    const targetIndex = pane.tabs.findIndex((t) => t.id === target.id)
+    const isLast = targetIndex >= 0 && targetIndex === pane.tabs.length - 1
+    const singleActiveTab =
+      pane.tabs.length <= 1 && pane.activeTabId === target.id
+    const canHibernate = Boolean(
+      target.url &&
+        !target.isHibernated &&
+        getTabHandle(target.id) &&
+        !singleActiveTab
+    )
+    const entries: Array<TabMenuEntry | 'separator'> = [
+      {
+        key: 'new_tab',
+        label: '新建标签页',
+        icon: 'add',
+        action: () => webAddTab()
+      },
+      {
+        key: 'duplicate_tab',
+        label: '复制标签页',
+        icon: 'file_copy',
+        action: () => webAddTab(target.url || undefined, 'user')
+      },
+      'separator',
+      {
+        key: 'reload_tab',
+        label: '刷新',
+        icon: 'refresh',
+        disabled: !target.url,
+        action: () => reloadTab(target)
+      },
+      'separator',
+      {
+        key: 'copy_link',
+        label: '复制链接',
+        icon: 'content_copy',
+        disabled: !target.url,
+        action: () => {
+          // 走主进程剪贴板：webview 交互后宿主 document 常处失焦态，
+          // navigator.clipboard.writeText 必然拒绝（与地址栏复制按钮同一通道）
+          void window.api.writeClipboardText(target.url).catch(() => undefined)
+        }
+      },
+      {
+        key: 'open_external',
+        label: '在系统浏览器中打开',
+        icon: 'open_in_new',
+        disabled: !target.url,
+        action: () => {
+          void window.api.openExternal(target.url).catch(() => undefined)
+        }
+      },
+      'separator',
+      {
+        key: 'hibernate_tab',
+        label: '休眠此标签页',
+        icon: 'bedtime',
+        disabled: !canHibernate,
+        action: () => hibernateTab(target)
+      },
+      'separator',
+      {
+        key: 'close_tab',
+        label: '关闭',
+        icon: 'close',
+        shortcut: !kbCompactHeader ? 'Ctrl+W' : undefined,
+        disabled: pane.tabs.length <= 1 && !target.url,
+        action: () => requestCloseTab(target)
+      },
+      {
+        key: 'close_others',
+        label: '关闭其他标签页',
+        disabled: pane.tabs.length <= 1,
+        action: () => closeOtherTabs(target)
+      },
+      {
+        key: 'close_right',
+        label: '关闭右侧标签页',
+        disabled: isLast,
+        action: () => closeRightTabs(target)
+      }
+    ]
+    return entries
+  }
+
   const renderTabPill = (tab: FreeWebTab): JSX.Element => {
     const isActive = tab.id === activeTab?.id
+    const isAudible = audibleTabs[tab.id] === true && !tab.isHibernated
     return (
       <div
         key={tab.id}
@@ -238,6 +488,23 @@ function FreeWebTabStripInner({
         tabIndex={0}
         data-web-tab-id={tab.id}
         onClick={() => webActivateTab(tab.id)}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setOverflowOpen(false)
+          setTabContextMenu({ x: e.clientX, y: e.clientY, tab })
+        }}
+        onAuxClick={(e) => {
+          // 中键关闭（浏览器标签标准手势），与关闭按钮同一语义
+          if (e.button === 1) {
+            e.preventDefault()
+            e.stopPropagation()
+            requestCloseTab(tab)
+          }
+        }}
+        onMouseDown={(e) => {
+          if (e.button === 1) e.preventDefault()
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
@@ -256,6 +523,9 @@ function FreeWebTabStripInner({
         <span className="truncate flex-1">
           {tab.title || webDomainOf(tab.url) || '新标签页'}
         </span>
+        {isAudible && (
+          <AppIcon name="volume_up" size={13} className="text-primary shrink-0" />
+        )}
         {tab.isHibernated && (
           <AppIcon name="bedtime" size={12} className="text-gray-300 shrink-0" />
         )}
@@ -402,12 +672,19 @@ function FreeWebTabStripInner({
               ) : (
                 filteredOverflowTabs.map((tab) => {
                   const isItemActive = tab.id === activeTab?.id
+                  const isItemAudible = audibleTabs[tab.id] === true && !tab.isHibernated
                   return (
                     <div
                       key={tab.id}
                       onClick={() => {
                         setOverflowOpen(false)
                         webActivateTab(tab.id)
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setOverflowOpen(false)
+                        setTabContextMenu({ x: e.clientX, y: e.clientY, tab })
                       }}
                       className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-label transition-colors ${
                         isItemActive
@@ -426,6 +703,9 @@ function FreeWebTabStripInner({
                           </div>
                         )}
                       </div>
+                      {isItemAudible && (
+                        <AppIcon name="volume_up" size={13} className="text-primary shrink-0" />
+                      )}
                       {tab.isHibernated && (
                         <AppIcon name="bedtime" size={12} className="text-gray-300 shrink-0" />
                       )}
@@ -447,6 +727,63 @@ function FreeWebTabStripInner({
                 })
               )}
             </div>
+          </div>,
+          document.body
+        )}
+
+      {tabContextMenu && menuTarget &&
+        createPortal(
+          <div
+            ref={tabContextMenuRef}
+            key={`${tabContextMenu.x}-${tabContextMenu.y}`}
+            style={{
+              left: Math.max(8, Math.min(window.innerWidth - 216, tabContextMenu.x)),
+              top: Math.max(8, Math.min(window.innerHeight - 340, tabContextMenu.y))
+            }}
+            className={`no-drag fixed z-popover w-[208px] py-1.5 liquid-glass-menu rounded-xl text-label select-none context-menu-animate ${
+              window.innerHeight - 340 < tabContextMenu.y - 8 ? 'context-menu-animate-up' : ''
+            }`}
+            role="menu"
+          >
+            {buildTabMenuEntries(menuTarget).map((entry, index) => {
+              if (entry === 'separator') {
+                return (
+                  <div
+                    key={`sep-${index}`}
+                    className="my-1 border-t border-black/5 dark:border-white/10"
+                    role="separator"
+                  />
+                )
+              }
+              return (
+                <button
+                  key={entry.key}
+                  type="button"
+                  role="menuitem"
+                  disabled={entry.disabled}
+                  onClick={() => {
+                    if (entry.disabled) return
+                    setTabContextMenu(null)
+                    entry.action()
+                  }}
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary ${
+                    entry.disabled
+                      ? 'opacity-40 cursor-not-allowed'
+                      : 'hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
+                >
+                  {entry.icon && (
+                    <AppIcon name={entry.icon} size={14} className="text-text-secondary shrink-0" />
+                  )}
+                  <span className="flex-1 min-w-0 truncate">{entry.label}</span>
+                  {entry.shortcut && (
+                    <span className="text-caption text-text-secondary font-mono shrink-0">
+                      {entry.shortcut}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
           </div>,
           document.body
         )}

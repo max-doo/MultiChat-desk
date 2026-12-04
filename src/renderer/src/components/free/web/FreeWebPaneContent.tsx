@@ -159,6 +159,22 @@ function FreeWebPaneContentInner({
     [paneId, webUpdateTabMeta]
   )
 
+  // 发声标签状态（喇叭图标）：FreeWebTabView 轮询 isCurrentlyAudible 回流，
+  // 纯 UI 瞬态、不落 store 快照——重启后页面需重新播放才发声，持久化只会留陈旧状态。
+  const [audibleTabs, setAudibleTabs] = useState<Record<string, boolean>>({})
+  const handleAudibleChange = useCallback((tabId: string, audible: boolean): void => {
+    setAudibleTabs((prev) => {
+      if ((prev[tabId] === true) === audible) return prev
+      const next = { ...prev }
+      if (audible) {
+        next[tabId] = true
+      } else {
+        delete next[tabId]
+      }
+      return next
+    })
+  }, [])
+
   // 复制链接按钮的短暂勾选反馈（视觉语义足够，不上 toast 文案）
   const [copied, setCopied] = useState(false)
   const copiedTimerRef = useRef<number | null>(null)
@@ -362,10 +378,12 @@ function FreeWebPaneContentInner({
         paneId={paneId}
         pane={pane}
         favicons={favicons}
+        audibleTabs={audibleTabs}
         onTabFaviconError={(tabId) => handleFaviconChange(tabId, null)}
         onDragPointerDown={onDragPointerDown}
         onHeaderDoubleClick={onHeaderDoubleClick}
         headerActions={headerActions}
+        getTabHandle={lru.getTabHandle}
       />
 
       {/* ── 地址栏 ── */}
@@ -529,6 +547,7 @@ function FreeWebPaneContentInner({
               visible={tab.id === pane.activeTabId}
               onNavStateChange={handleNavStateChange}
               onFaviconChange={handleFaviconChange}
+              onAudibleChange={handleAudibleChange}
               onWebviewReady={handleTabWebviewReady}
             />
           )

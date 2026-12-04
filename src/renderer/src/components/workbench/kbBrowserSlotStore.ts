@@ -9,7 +9,10 @@ import { useWorkbenchStore, type KbSlotId, type KbBrowserTabSnapshot } from '../
 import { useAppStore } from '../../store/appStore'
 import { nextFreeId } from '../../../../shared/utils/freeLayout'
 import { hostOfUrl } from '../../../../shared/utils/webZoom'
-import { consumeGovernorHibernatedTab } from '../../services/webviewResourceGovernor'
+import {
+  consumeGovernorHibernatedTab,
+  dropGovernorHibernatedMark
+} from '../../services/webviewResourceGovernor'
 import type { WebTabStoreBinding } from '../free/web/webTabStoreContext'
 import { markBrowserNavigation } from '../../services/browserHistoryBridge'
 
@@ -83,6 +86,11 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
           }
           return { tabs: nextTabs, activeTabId: nextActive }
         })
+        // 运行时键同步清理（对齐 free.webCloseTab）：实例消亡后 LRU 打点与强休标记均无意义，
+        // 手动休眠引入的标记随反复开关只进不出会让这两个内存表随会话长期累积。
+        // 置 writeTabs 之后：读快照一致性无关紧要，这两个表本就是宽松的运行时索引。
+        useAppStore.getState().activeWebviewTimes.delete(`${paneKey}::${tabId}`)
+        dropGovernorHibernatedMark(paneKey, tabId)
       },
       webActivateTab: (tabId) => {
         const current = readTabs(slotId)

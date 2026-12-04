@@ -9,7 +9,7 @@
 //   调用该标签 FreeWebTabView 暴露的 suspend()（写入 store 快照 + 导航 about:blank）→
 //   store 标记 isHibernated → 渲染层随之卸载 webview。
 // 防抖意义：快速来回切换时避免刚回到标签又被进行中的 suspend 撕毁页面。
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FreeWebPaneState } from '../../../../../shared/types/freeWorkbench'
 import {
   isGovernorHibernatedTab,
@@ -177,6 +177,24 @@ export function useWebTabLRU(pane: FreeWebPaneState, bindingOverride?: WebTabSto
     }
   }, [])
 
+  const stableRegisterTabHandle = useCallback(
+    (tabId: string, handle: FreeWebTabViewHandle | null): void => {
+      if (handle) {
+        handlesRef.current.set(tabId, handle)
+        // Governor 配额治理登记（7.1 统一配额池：web 标签不走 WebviewCard/webviewRefs 通道）
+        registerWebTab(pane.id, tabId, handle)
+      } else {
+        handlesRef.current.delete(tabId)
+        unregisterWebTab(pane.id, tabId)
+      }
+    },
+    [pane.id]
+  )
+
+  const stableGetTabHandle = useCallback((tabId: string): FreeWebTabViewHandle | undefined => {
+    return handlesRef.current.get(tabId)
+  }, [])
+
   return {
     liveIds,
     shouldMountTab: (tabId) => {
@@ -188,19 +206,12 @@ export function useWebTabLRU(pane: FreeWebPaneState, bindingOverride?: WebTabSto
       // 未休眠非实驻：仅 suspend 进行中的宽限期（实例仍存在）保留挂载
       return handlesRef.current.has(tabId)
     },
-    registerTabHandle: (tabId, handle) => {
-      if (handle) {
-        handlesRef.current.set(tabId, handle)
-        // Governor 配额治理登记（7.1 统一配额池：web 标签不走 WebviewCard/webviewRefs 通道）
-        registerWebTab(pane.id, tabId, handle)
-      } else {
-        handlesRef.current.delete(tabId)
-        unregisterWebTab(pane.id, tabId)
-      }
-    },
-    getTabHandle: (tabId) => {
-      return handlesRef.current.get(tabId)
-    }
+    // 稳定引用仅为下游 memo 收益（FreeWebTabStrip 的 getTabHandle prop）；
+    // 宿主侧 ref 回调仍是内联箭头、useImperativeHandle 句柄随渲染重建，
+    // churn 无害：同一 commit 内摘除即重登记，注册表不会出现空窗期。
+    registerTabHandle: stableRegisterTabHandle,
+    // 右键菜单/地址栏消费：稳定引用供 FreeWebTabStrip memo 生效（本方法即主要受益点）
+    getTabHandle: stableGetTabHandle
   }
 }
 

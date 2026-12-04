@@ -63,12 +63,14 @@ interface FreeWebTabViewProps {
   visible: boolean
   onNavStateChange: (tabId: string, state: FreeWebTabNavState) => void
   onFaviconChange: (tabId: string, favicon: string | null) => void
+  /** 发声状态回流（标签条喇叭图标）；仅在状态翻转时触发 */
+  onAudibleChange?: (tabId: string, audible: boolean) => void
   /** webContentsId 就绪上报：面板层据此登记 browser 类型并建立链接路由映射 */
   onWebviewReady?: (tabId: string, webContentsId: number) => void
 }
 
 const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
-  ({ paneId, tab, visible, onNavStateChange, onFaviconChange, onWebviewReady }, ref) => {
+  ({ paneId, tab, visible, onNavStateChange, onFaviconChange, onAudibleChange, onWebviewReady }, ref) => {
     const binding = useWebTabStoreBinding(paneId)
     const webviewRef = useRef<Electron.WebviewTag>(null)
     const findBarApiRef = useRef<{ open: () => void; close: () => void } | null>(null)
@@ -404,6 +406,52 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
         webview.removeEventListener('page-favicon-updated', onFavicon)
       }
     }, [tab.id, onFaviconChange])
+
+    // 发声检测：标签条喇叭图标的唯一数据源。
+    // 不用 media-started-playing/media-paused 计数的原因：这两个事件按每个媒体元素
+    // 逐次派发且无配对关系（多音源时一次 pause 不代表停止发声），且不含静音信息。
+    // isCurrentlyAudible() 以 webContents 实际发声为准，天然聚合多音源/静音/导航；
+    // 但音量开响与暂停的翻转瞬间 Chromium 端发声状态更新略有延迟，
+    // 故用「media 事件即时复查 + 短延迟补查 + 1s 轮询兜底」三段式收敛：
+    // 跨文档导航、休眠导航 about:blank、LRU 卸载重建均无需专门清理，轮询自动归零。
+    useEffect(() => {
+      if (!onAudibleChange) return
+      const webview = webviewRef.current
+      if (!webview) return
+      let disposed = false
+      let lastReported = false
+      const readAudible = (): boolean => {
+        try {
+          return webview.isCurrentlyAudible() === true
+        } catch {
+          return false
+        }
+      }
+      const check = (): void => {
+        if (disposed) return
+        const audible = readAudible()
+        if (audible !== lastReported) {
+          lastReported = audible
+          onAudibleChange(tab.id, audible)
+        }
+      }
+      const onMediaEvent = (): void => {
+        check()
+        // 发声状态翻转滞后于 media 事件一拍（典型 <300ms），补一次短延迟复查
+        window.setTimeout(check, 350)
+      }
+      const intervalId = window.setInterval(check, 1000)
+      webview.addEventListener('media-started-playing', onMediaEvent)
+      webview.addEventListener('media-paused', onMediaEvent)
+      check()
+      return () => {
+        disposed = true
+        window.clearInterval(intervalId)
+        webview.removeEventListener('media-started-playing', onMediaEvent)
+        webview.removeEventListener('media-paused', onMediaEvent)
+        if (lastReported) onAudibleChange(tab.id, false)
+      }
+    }, [tab.id, onAudibleChange])
 
     // ── Agent 控制遮罩（browser-use 演出层，AgentControlOverlay 集成）──
     // 事件均为 wcId 寻址：仅本标签 webview 的 wcId 匹配才驱动演出。
