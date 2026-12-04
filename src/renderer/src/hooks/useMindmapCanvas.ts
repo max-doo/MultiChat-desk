@@ -686,8 +686,13 @@ export function useMindmapCanvas({
       mm.zoom.scaleExtent([MIN_MINDMAP_ZOOM, Infinity])
       // 保留滚轮缩放，鼠标平移仅使用右键；左键由框选与节点拖动处理。
       const defaultZoomFilter = mm.zoom.filter()
-      mm.zoom.filter((event: MouseEvent) => event.type === 'mousedown'
-        ? event.button === 2 : event.type === 'dblclick' ? false : defaultZoomFilter(event))
+      mm.zoom.filter(function (this: SVGElement, event: MouseEvent, datum) {
+        return event.type === 'mousedown'
+          ? event.button === 2
+          : event.type === 'dblclick'
+            ? false
+            : defaultZoomFilter.call(this, event, datum)
+      })
 
       // 滚轮、工具栏缩放和 fit 均通过 D3 zoom 同步按钮可见性。
       mm.zoom.on('zoom.buttonScale', updateZoomCss)

@@ -32,7 +32,7 @@
  * 本 spec 用更直接的等价物：enter:'line-break'（块内换行）+ isolating:false。
  * Shift-Enter 落进默认「退出到块后新段落」语义，与 BN 默认一致。
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactCustomBlockFrameProps, ReactCustomBlockRenderProps } from '@blocknote/react'
 import { createReactBlockSpec } from '@blocknote/react'
@@ -40,6 +40,14 @@ import { DOMParser as PmDOMParser, type Fragment as PmFragment, type Schema as P
 import type { BlockNoteEditor } from '@blocknote/core'
 import { AppIcon } from '../../../icons/AppIcon'
 import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
+import { isMermaidLanguage, MermaidLightbox, MermaidPreview } from '../../mermaid'
+import {
+  clearBlockSelection,
+  deleteSelectedBlockById,
+  isBlockSelectedInEditor,
+  readSingleSelectedBlockId,
+  selectSingleBlockById
+} from '../core/blockSelection'
 
 export const codeBlockConfig = {
   type: 'codeBlock' as const,
@@ -53,6 +61,8 @@ export const codeBlockConfig = {
 
 /** 超过该行数的代码块初始为折叠态（挂载时计算一次，编辑过程不自动折叠） */
 const CODE_FOLD_THRESHOLD_LINES = 25
+/** Mermaid 预览画布折叠最大高度（与 .mc-codeblock-collapsed .mc-codeblock-body 一致） */
+const MERMAID_FOLD_MAX_HEIGHT = 480
 
 /**
  * 换行偏好的存取（localStorage）：markdown 序列化无 wrap 语义，逐块落盘不可能；
@@ -106,7 +116,8 @@ const LANGUAGE_ENTRIES: readonly LanguageEntry[] = [
   { id: 'go', label: 'Go', aliases: ['golang'] },
   { id: 'rust', label: 'Rust', aliases: ['rs'] },
   { id: 'sql', label: 'SQL', aliases: [] },
-  { id: 'markdown', label: 'Markdown', aliases: ['md'] }
+  { id: 'markdown', label: 'Markdown', aliases: ['md'] },
+  { id: 'mermaid', label: 'Mermaid', aliases: ['mmd'] }
 ]
 
 function normalizeLanguageId(raw: string): string | null {
@@ -174,6 +185,7 @@ function CodeLanguagePicker({ anchorRect, current, onPick, onClose }: LanguagePi
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return
       event.preventDefault()
+      event.stopPropagation()
       onClose()
     }
     const handleScroll = (): void => {
@@ -256,11 +268,29 @@ function CodeBlockRender(props: ReactCustomBlockRenderProps<typeof codeBlockConf
 
 function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig>): JSX.Element {
   const rawLanguage = String(props.block.props.language ?? '')
+  const isMermaid = isMermaidLanguage(rawLanguage)
+  const isDarkCanvas = useIsMarkdownDarkCanvas()
   const codeText = plainContentText(props.block.content)
   const lineCount = lineCountOf(codeText)
   const foldable = lineCount > CODE_FOLD_THRESHOLD_LINES
   // 挂载时按行数定初始折叠态；编辑过程不自动折叠（输入行数增长不打断打字）
   const [collapsed, setCollapsed] = useState(() => lineCount > CODE_FOLD_THRESHOLD_LINES)
+  // Mermaid 视图模式：仅保留「预览」与「源码」两种模式（在同一代码块内切换）。
+  // 已有内容默认进入「预览」，新建空块默认进入「源码」便于立即输入。
+  // 关键不变量：任何视图下都保持 body / slotRef 在 DOM 中挂载（preview 态仅用 CSS 隐藏），
+  // 避免卸载 ProseMirror contentDOM 导致选区、撤销历史或编辑器节点视图失联。
+  const [mermaidView, setMermaidView] = useState<'preview' | 'code'>(() =>
+    isMermaid && codeText.trim().length > 0 ? 'preview' : 'code'
+  )
+  const [renderedSvg, setRenderedSvg] = useState<string | null>(null)
+  const [lightboxSvg, setLightboxSvg] = useState<string | null>(null)
+  const [mermaidFoldable, setMermaidFoldable] = useState(false)
+  const [mermaidCollapsed, setMermaidCollapsed] = useState(true)
+  const [selectionState, setSelectionState] = useState<{ inSelection: boolean; isSingle: boolean }>(() => ({
+    inSelection: isBlockSelectedInEditor(props.editor, props.block.id),
+    isSingle: readSingleSelectedBlockId(props.editor) === props.block.id
+  }))
+  const prevIsMermaidRef = useRef(isMermaid)
   // 换行模式是纯视图偏好（默认自动换行）：不落盘、不进文档 JSON——
   // markdown 序列化无对应语义，写盘会在往返后成为幽灵数据。
   // 不换行态行号仍按逻辑行对齐（wrapped 视觉行不分配行号，对齐 VS Code 惯例）。
@@ -269,8 +299,11 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
   const [copied, setCopied] = useState(false)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const langButtonRef = useRef<HTMLButtonElement | null>(null)
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const gutterRef = useRef<HTMLDivElement | null>(null)
+  const mermaidStageRef = useRef<HTMLDivElement | null>(null)
+  const mermaidContentRef = useRef<HTMLDivElement | null>(null)
   // 换行模式的行号逐逻辑行测量对齐（折行的视觉续行不分配行号，VS Code 惯例）：
   // lineTops[i] = 第 i+1 行内容起点的相对纵坐标，gutterHeight 同步内容总高。
   // 不换行模式行高等距不需要测量（null 走静态列路径）。
@@ -280,10 +313,46 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
   // 折叠与复制是纯视图/剪贴板行为，不受影响。
   const editable = props.editor.isEditable
 
+  useEffect(() => {
+    if (isMermaid && !prevIsMermaidRef.current) {
+      setMermaidView(codeText.trim().length > 0 ? 'preview' : 'code')
+    }
+    if (!isMermaid) {
+      setRenderedSvg(null)
+      setLightboxSvg(null)
+      setMermaidFoldable(false)
+    }
+    prevIsMermaidRef.current = isMermaid
+  }, [isMermaid, codeText])
+
+  // 测量 Mermaid 预览画布未钳制的自然高度：超过代码块折叠高度阈值时允许折叠与内部滚动
+  useLayoutEffect(() => {
+    if (!isMermaid || mermaidView !== 'preview') {
+      setMermaidFoldable(false)
+      return
+    }
+    const contentEl = mermaidContentRef.current
+    if (!contentEl) return
+    const measureHeight = (): void => {
+      const nextFoldable = contentEl.scrollHeight > MERMAID_FOLD_MAX_HEIGHT
+      setMermaidFoldable((prev) => (prev === nextFoldable ? prev : nextFoldable))
+    }
+    measureHeight()
+    const observer = new ResizeObserver(measureHeight)
+    observer.observe(contentEl)
+    return () => observer.disconnect()
+  }, [isMermaid, mermaidView, renderedSvg, codeText])
+
+  useEffect(() => {
+    if (mermaidCollapsed && mermaidStageRef.current) {
+      mermaidStageRef.current.scrollTop = 0
+    }
+  }, [mermaidCollapsed])
+
   // 行号测量（仅换行模式）：PM coordsAtPos 逐行起点换算相对 gutter 的纵坐标。
   // 内容折行高度随行宽变化，body 宽度变化（窗口/侧栏/分栏调整）必须重测。
   useLayoutEffect(() => {
-    if (!wrap) {
+    if (!wrap || (isMermaid && mermaidView === 'preview')) {
       setGutterGeometry(null)
       return
     }
@@ -365,7 +434,7 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
     })
     observer.observe(body)
     return () => observer.disconnect()
-  }, [wrap, codeText, props.editor, props.block.id])
+  }, [wrap, codeText, props.editor, props.block.id, isMermaid, mermaidView])
 
   // 进入折叠态时容器内滚动复位到顶部——保留展开中途的 scrollTop 会让折叠
   // 视图落在内容中段，视觉上像「开头被吃掉」，与折叠的预览语义不符
@@ -374,6 +443,83 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
       bodyRef.current.scrollTop = 0
     }
   }, [collapsed])
+
+  useEffect(() => {
+    const syncSelection = (): void => {
+      const inSelection = isBlockSelectedInEditor(props.editor, props.block.id)
+      const isSingle = inSelection && readSingleSelectedBlockId(props.editor) === props.block.id
+      setSelectionState((prev) =>
+        prev.inSelection === inSelection && prev.isSingle === isSingle
+          ? prev
+          : { inSelection, isSingle }
+      )
+    }
+    syncSelection()
+    return props.editor.onSelectionChange(syncSelection)
+  }, [props.editor, props.block.id])
+
+  useEffect(() => {
+    if (!selectionState.isSingle || lightboxSvg !== null) return
+    const inMermaidPreview = isMermaid && mermaidView === 'preview'
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (pickerAnchor !== null) return
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      const active = document.activeElement
+      if (
+        active instanceof HTMLElement &&
+        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') &&
+        !active.closest('.bn-editor')
+      ) {
+        return
+      }
+      if (event.key === 'Backspace' || event.key === 'Delete') {
+        if (!editable) return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        deleteSelectedBlockById(props.editor, props.block.id)
+        return
+      }
+      if (event.code === 'Space' && inMermaidPreview) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        if (renderedSvg) {
+          setLightboxSvg(renderedSvg)
+        }
+        return
+      }
+      if (event.key === 'Enter' && inMermaidPreview && editable) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        setMermaidView('code')
+        requestAnimationFrame(() => {
+          try {
+            props.editor.setTextCursorPosition(props.block as never, 'end')
+            props.editor.focus()
+          } catch {
+            // 块已被移除时静默忽略
+          }
+        })
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        clearBlockSelection(props.editor, props.block.id)
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown, true)
+    return () => document.removeEventListener('keydown', handleKeyDown, true)
+  }, [
+    selectionState.isSingle,
+    lightboxSvg,
+    pickerAnchor,
+    editable,
+    isMermaid,
+    mermaidView,
+    renderedSvg,
+    props.editor,
+    props.block
+  ])
 
   useEffect(() => {
     return () => {
@@ -397,18 +543,67 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
       .catch(() => undefined)
   }
 
+  const switchMermaidView = (nextView: 'preview' | 'code'): void => {
+    setMermaidView(nextView)
+    if (nextView === 'code' && editable) {
+      requestAnimationFrame(() => {
+        try {
+          props.editor.setTextCursorPosition(props.block as never, 'end')
+          props.editor.focus()
+        } catch {
+          // 块已被移除或光标不可设置时静默忽略
+        }
+      })
+    }
+  }
+
+  const handleSelectMouseDown = (event: ReactMouseEvent<HTMLElement>): void => {
+    if (event.button !== 0) return
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('button, input, a')) return
+    pointerDownPosRef.current = { x: event.clientX, y: event.clientY }
+    // 未进入块选区时阻止默认文本拖选/失焦（已选中态保留原生 HTML5 draggable 拖拽启动）
+    if (!selectionState.inSelection) {
+      event.preventDefault()
+    }
+  }
+
+  const handleSelectBlock = (event: ReactMouseEvent<HTMLElement>): void => {
+    const downPos = pointerDownPosRef.current
+    pointerDownPosRef.current = null
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('button, input, a')) return
+    if (downPos && Math.hypot(event.clientX - downPos.x, event.clientY - downPos.y) > 6) {
+      return
+    }
+    selectSingleBlockById(props.editor, props.block.id)
+  }
+
   // 行号两种渲染路径：
   // - 不换行：静态整列（white-space:pre + 等行高天然逐行对齐，零测量成本）；
   // - 换行：绝对定位逐行贴坐标（折行使内容行不再等高，静态列必然错位）。
   const gutterLines = Array.from({ length: lineCount }, (_, index) => index + 1).join('\n')
   const measured = wrap && gutterGeometry !== null
+  const inMermaidPreview = isMermaid && mermaidView === 'preview'
+  const activeFoldable = inMermaidPreview ? mermaidFoldable : foldable
+  const activeCollapsed = inMermaidPreview ? mermaidFoldable && mermaidCollapsed : collapsed
+  const mermaidModeClass = isMermaid
+    ? ` mc-codeblock-mermaid-${mermaidView}${inMermaidPreview && mermaidFoldable && mermaidCollapsed ? ' mc-codeblock-mermaid-collapsed' : ''}`
+    : ''
+  const selectedClass = selectionState.inSelection ? ' mc-codeblock-selected' : ''
 
   return (
     <div
-      className={`mc-codeblock${collapsed ? ' mc-codeblock-collapsed' : ''}${wrap ? '' : ' mc-codeblock-nowrap'}`}
-      data-foldable={foldable ? 'true' : 'false'}
+      className={`mc-codeblock${collapsed ? ' mc-codeblock-collapsed' : ''}${wrap ? '' : ' mc-codeblock-nowrap'}${mermaidModeClass}${selectedClass}`}
+      data-foldable={activeFoldable ? 'true' : 'false'}
+      data-block-selected={selectionState.inSelection ? 'true' : undefined}
     >
-      <div className="mc-codeblock-header" contentEditable={false}>
+      <div
+        className="mc-codeblock-header"
+        contentEditable={false}
+        onMouseDown={handleSelectMouseDown}
+        onClick={handleSelectBlock}
+      >
         <button
           ref={langButtonRef}
           type="button"
@@ -429,33 +624,90 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
           {languageLabel(rawLanguage)}
         </button>
         <span className="mc-codeblock-header-spacer" />
-        <button
-          type="button"
-          className={`mc-codeblock-wrap${wrap ? ' mc-codeblock-wrap-active' : ''}`}
-          title={wrap ? '自动换行（点击切换为不换行）' : '不换行（点击切换为自动换行）'}
-          aria-pressed={wrap}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() =>
-            setWrap((prev) => {
-              const next = !prev
-              writeWrapPreference(next)
-              return next
-            })
-          }
-        >
-          {wrap ? '自动换行' : '不换行'}
-        </button>
-        {foldable && (
+        {isMermaid && (
+          <div role="tablist" aria-label="Mermaid 视图切换" className="mc-codeblock-mermaid-tabs">
+            {(['preview', 'code'] as const).map((mode) => {
+              const label = mode === 'preview' ? '预览' : '源码'
+              const active = mermaidView === mode
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => switchMermaidView(mode)}
+                  className={`mc-codeblock-mermaid-tab${active ? ' mc-codeblock-mermaid-tab-active' : ''}`}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {!inMermaidPreview && (
           <button
             type="button"
-            className={`mc-codeblock-fold${collapsed ? ' mc-codeblock-fold-collapsed' : ''}`}
-            title={collapsed ? '展开代码' : '折叠代码'}
-            aria-label={collapsed ? '展开代码' : '折叠代码'}
-            aria-expanded={!collapsed}
+            className={`mc-codeblock-wrap${wrap ? ' mc-codeblock-wrap-active' : ''}`}
+            title={wrap ? '自动换行（点击切换为不换行）' : '不换行（点击切换为自动换行）'}
+            aria-pressed={wrap}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => setCollapsed((prev) => !prev)}
+            onClick={() =>
+              setWrap((prev) => {
+                const next = !prev
+                writeWrapPreference(next)
+                return next
+              })
+            }
+          >
+            {wrap ? '自动换行' : '不换行'}
+          </button>
+        )}
+        {activeFoldable && (
+          <button
+            type="button"
+            className={`mc-codeblock-fold${activeCollapsed ? ' mc-codeblock-fold-collapsed' : ''}`}
+            title={
+              inMermaidPreview
+                ? activeCollapsed
+                  ? '展开图表'
+                  : '折叠图表'
+                : activeCollapsed
+                  ? '展开代码'
+                  : '折叠代码'
+            }
+            aria-label={
+              inMermaidPreview
+                ? activeCollapsed
+                  ? '展开图表'
+                  : '折叠图表'
+                : activeCollapsed
+                  ? '展开代码'
+                  : '折叠代码'
+            }
+            aria-expanded={!activeCollapsed}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              if (inMermaidPreview) {
+                setMermaidCollapsed((prev) => !prev)
+              } else {
+                setCollapsed((prev) => !prev)
+              }
+            }}
           >
             <AppIcon name="arrow_drop_down" size={16} />
+          </button>
+        )}
+        {inMermaidPreview && renderedSvg && (
+          <button
+            type="button"
+            className="mc-codeblock-zoom"
+            title="放大查看"
+            aria-label="放大查看 Mermaid 图表"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setLightboxSvg(renderedSvg)}
+          >
+            <AppIcon name="center_focus_strong" size={14} />
           </button>
         )}
         <button
@@ -498,6 +750,25 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
         )}
         <div ref={props.slotRef} className="mc-codeblock-slot" />
       </div>
+      {inMermaidPreview && (
+        <div
+          ref={mermaidStageRef}
+          className="mc-mermaid-stage"
+          contentEditable={false}
+          onMouseDown={handleSelectMouseDown}
+          onClick={handleSelectBlock}
+        >
+          <div ref={mermaidContentRef} className="mc-mermaid-stage-content">
+            <MermaidPreview
+              code={codeText}
+              theme={isDarkCanvas ? 'dark' : 'light'}
+              onSvgChange={setRenderedSvg}
+              onOpenLightbox={setLightboxSvg}
+              onShowCode={() => switchMermaidView('code')}
+            />
+          </div>
+        </div>
+      )}
       {pickerAnchor && (
         <CodeLanguagePicker
           anchorRect={pickerAnchor}
@@ -507,6 +778,15 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
             setPickerAnchor(null)
           }}
           onClose={() => setPickerAnchor(null)}
+        />
+      )}
+      {isMermaid && (
+        <MermaidLightbox
+          open={lightboxSvg !== null}
+          svg={lightboxSvg}
+          source={codeText}
+          theme={isDarkCanvas ? 'dark' : 'light'}
+          onClose={() => setLightboxSvg(null)}
         />
       )}
     </div>
@@ -656,7 +936,13 @@ const codeBlockKeyboardShortcutsExtension = {
         if ($from.parent.textContent) return false
         editor.removeBlocks([block as never])
         return true
-      })
+      }),
+    Escape: ({ editor }: { editor: BlockNoteEditor }) => {
+      const { block } = editor.getTextCursorPosition()
+      if (block.type !== 'codeBlock') return false
+      if (readSingleSelectedBlockId(editor) === block.id) return false
+      return selectSingleBlockById(editor, block.id)
+    }
   },
   inputRules: [
     {

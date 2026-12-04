@@ -91,8 +91,45 @@ interface PmView {
 }
 
 function readPmView(editor: BlockNoteEditor): PmView | null {
-  const view = (editor as unknown as { prosemirrorView?: PmView }).prosemirrorView
-  return view?.dom instanceof HTMLElement ? view : null
+  const tiptapView = (editor as unknown as { _tiptapEditor?: { view?: PmView } })._tiptapEditor?.view
+  if (tiptapView?.dom instanceof HTMLElement) return tiptapView
+  try {
+    const view = (editor as unknown as { prosemirrorView?: PmView }).prosemirrorView
+    return view?.dom instanceof HTMLElement ? view : null
+  } catch {
+    return null
+  }
+}
+
+function readPmState(editor: BlockNoteEditor): { doc: unknown; selection: unknown } | null {
+  const tiptapState = (
+    editor as unknown as { _tiptapEditor?: { state?: { doc: unknown; selection: unknown } } }
+  )._tiptapEditor?.state
+  if (tiptapState?.doc) return tiptapState
+  try {
+    const state = (editor as unknown as { prosemirrorState?: { doc: unknown; selection: unknown } })
+      .prosemirrorState
+    return state?.doc ? state : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 在 ProseMirror DOMObserver 暂停窗口内写入编辑器 DOM（class/draggable）。
+ * renderFrame 块（如 codeBlock）的 frame 根是 .bn-block 的子节点而非 slot，
+ * BN 的 frameNodeViewHooks.ignoreMutation 不会豁免 .bn-block 上的属性变更，
+ * 裸写 DOM 会触发 readDOMChange 重建 NodeView 并覆写 MultipleNodeSelection。
+ */
+function runWithoutPmObserver(editor: BlockNoteEditor, fn: () => void): void {
+  const view = readPmView(editor) as (PmView & {
+    domObserver?: { stopped?: (cb: () => void) => void }
+  }) | null
+  if (typeof view?.domObserver?.stopped === 'function') {
+    view.domObserver.stopped(fn)
+  } else {
+    fn()
+  }
 }
 
 /** 向上找到滚动容器：优先 canvas 标记，兜底 computed overflow 扫描，最终回落 document */
@@ -142,9 +179,11 @@ interface BlockSpan {
 
 function collectBlockSpans(editor: BlockNoteEditor): BlockSpan[] {
   try {
-    const doc = (editor as never as { prosemirrorState: { doc: never } }).prosemirrorState.doc as never as {
+    const state = readPmState(editor)
+    const doc = state?.doc as {
       descendants: (fn: (node: never, pos: number) => boolean | void) => void
-    }
+    } | undefined
+    if (!doc) return []
     const spans: BlockSpan[] = []
     doc.descendants((node: never, pos: number) => {
       const typed = node as { type?: { name?: string }; attrs?: { id?: string }; nodeSize: number }
@@ -193,7 +232,7 @@ function createMultipleBlockSelection(
 function readBlockSelection(editor: BlockNoteEditor): { anchor: number; head: number } | null {
   const view = readPmView(editor)
   if (!view) return null
-  const state = (editor as never as { prosemirrorState?: { selection: unknown } }).prosemirrorState
+  const state = readPmState(editor)
   const selection = state?.selection
   if (!selection) return null
   const withNodes = selection as { nodes?: unknown[]; empty?: boolean } | null | undefined
@@ -261,11 +300,14 @@ export function MarkdownMarqueeSelection(): JSX.Element | null {
     let appliedIds: string[] = []
 
     const stripDraggable = (): void => {
-      for (const id of appliedIds) {
-        const el = editorDom.querySelector(`.bn-block[data-id="${CSS.escape(id)}"]`)
-        el?.removeAttribute('draggable')
-        el?.classList.remove(ROW_DRAGGABLE_CLASS)
-      }
+      if (appliedIds.length === 0) return
+      runWithoutPmObserver(editor, () => {
+        for (const id of appliedIds) {
+          const el = editorDom.querySelector(`.bn-block[data-id="${CSS.escape(id)}"]`)
+          el?.removeAttribute('draggable')
+          el?.classList.remove(ROW_DRAGGABLE_CLASS)
+        }
+      })
       appliedIds = []
     }
 
@@ -284,19 +326,23 @@ export function MarkdownMarqueeSelection(): JSX.Element | null {
         .map((span) => span.id)
       const prev = new Set(appliedIds)
       const next = new Set(covered)
-      // 移除失效行
-      for (const id of appliedIds) {
-        if (next.has(id)) continue
-        const el = editorDom.querySelector(`.bn-block[data-id="${CSS.escape(id)}"]`)
-        el?.removeAttribute('draggable')
-        el?.classList.remove(ROW_DRAGGABLE_CLASS)
-      }
-      // 挂载新增行
-      for (const id of covered) {
-        if (prev.has(id)) continue
-        const el = editorDom.querySelector(`.bn-block[data-id="${CSS.escape(id)}"]`)
-        el?.setAttribute('draggable', 'true')
-        el?.classList.add(ROW_DRAGGABLE_CLASS)
+      const toRemove = appliedIds.filter((id) => !next.has(id))
+      const toAdd = covered.filter((id) => !prev.has(id))
+      if (toRemove.length > 0 || toAdd.length > 0) {
+        runWithoutPmObserver(editor, () => {
+          // 移除失效行
+          for (const id of toRemove) {
+            const el = editorDom.querySelector(`.bn-block[data-id="${CSS.escape(id)}"]`)
+            el?.removeAttribute('draggable')
+            el?.classList.remove(ROW_DRAGGABLE_CLASS)
+          }
+          // 挂载新增行
+          for (const id of toAdd) {
+            const el = editorDom.querySelector(`.bn-block[data-id="${CSS.escape(id)}"]`)
+            el?.setAttribute('draggable', 'true')
+            el?.classList.add(ROW_DRAGGABLE_CLASS)
+          }
+        })
       }
       appliedIds = covered
     }
@@ -401,22 +447,29 @@ export function MarkdownMarqueeSelection(): JSX.Element | null {
       editorDom.querySelector(`.bn-block[data-id="${CSS.escape(id)}"]`)
 
     const clearHitClasses = (): void => {
-      for (const id of state.hitIds) {
-        blockElementById(id)?.classList.remove(HIT_CLASS)
-      }
+      if (state.hitIds.length === 0) return
+      runWithoutPmObserver(editor, () => {
+        for (const id of state.hitIds) {
+          blockElementById(id)?.classList.remove(HIT_CLASS)
+        }
+      })
       state.hitIds = []
     }
 
     const paintHitClasses = (ids: string[]): void => {
       const prev = new Set(state.hitIds)
       const next = new Set(ids)
-      for (const id of ids) {
-        if (prev.has(id)) continue
-        blockElementById(id)?.classList.add(HIT_CLASS)
-      }
-      for (const id of state.hitIds) {
-        if (next.has(id)) continue
-        blockElementById(id)?.classList.remove(HIT_CLASS)
+      const toAdd = ids.filter((id) => !prev.has(id))
+      const toRemove = state.hitIds.filter((id) => !next.has(id))
+      if (toAdd.length > 0 || toRemove.length > 0) {
+        runWithoutPmObserver(editor, () => {
+          for (const id of toAdd) {
+            blockElementById(id)?.classList.add(HIT_CLASS)
+          }
+          for (const id of toRemove) {
+            blockElementById(id)?.classList.remove(HIT_CLASS)
+          }
+        })
       }
       state.hitIds = ids
     }
@@ -484,7 +537,8 @@ export function MarkdownMarqueeSelection(): JSX.Element | null {
     /** 行 id → 该行的 blockContainer 边界位置 */
     const boundaryOf = (id: string): { posBeforeNode: number; nodeSize: number } | null => {
       try {
-        const doc = (editor as never as { prosemirrorState: { doc: never } }).prosemirrorState.doc
+        const doc = readPmState(editor)?.doc
+        if (!doc) return null
         const info = getNodeById(id, doc as never)
         if (!info) return null
         return { posBeforeNode: info.posBeforeNode, nodeSize: info.node.nodeSize }

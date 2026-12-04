@@ -523,7 +523,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
             key,
             node: (
               <div className="w-full">
-                <MarkdownRenderer content={block.text} cwd={cwd ?? undefined} />
+                <MarkdownRenderer content={block.text} cwd={cwd ?? undefined} isStreaming={isGroupRunning} />
               </div>
             )
           })

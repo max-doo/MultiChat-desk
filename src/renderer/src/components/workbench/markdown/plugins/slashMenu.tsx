@@ -194,6 +194,20 @@ export function buildSlashMenuItems(
     group: result[0]?.group,
     onItemClick: onEquationPick
   })
+  result.push({
+    key: 'mermaid',
+    title: 'Mermaid 图表',
+    aliases: ['mermaid', 'diagram', 'flowchart', 'sequence', 'chart', '图表', '流程图', '时序图'],
+    icon: <AppIcon name="diagram_flow_horizontal" size={18} className="text-text-secondary shrink-0" />,
+    group: result[0]?.group,
+    onItemClick: () => {
+      insertOrUpdateBlockForSlashMenu(editor as never, {
+        type: 'codeBlock',
+        props: { language: 'mermaid' },
+        content: 'flowchart TD\n  A[开始] --> B[处理]\n  B --> C[结束]'
+      } as never)
+    }
+  })
   return result
 }
 

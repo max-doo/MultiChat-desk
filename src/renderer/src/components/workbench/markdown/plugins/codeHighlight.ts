@@ -40,6 +40,7 @@ import 'prismjs/components/prism-rust'
 import 'prismjs/components/prism-sql'
 import 'prismjs/components/prism-jsx'
 import 'prismjs/components/prism-tsx'
+import 'prismjs/components/prism-mermaid'
 
 const DEFAULT_CODE_LANGUAGE = 'javascript'
 
@@ -63,7 +64,8 @@ const LANGUAGE_ALIAS: Record<string, string> = {
   svg: 'markup',
   cs: 'csharp',
   objc: 'objectivec',
-  kt: 'kotlin'
+  kt: 'kotlin',
+  mmd: 'mermaid'
 }
 
 /** token 类型 → 主题类名（沿用 WorkbenchEditor.tsx 的 codeHighlight 表） */

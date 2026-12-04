@@ -7,15 +7,19 @@ import 'katex/dist/katex.min.css'
 import { AppIcon } from '../../icons/AppIcon'
 import { InlineFileChip, InlineFileCode } from './AttachmentChips'
 import { createRehypeRestoreMath, extractMathPlaceholders } from './markdownMath'
+import { AgentMermaidBlock, isMermaidLanguage } from '../mermaid'
 
 const REMARK_PLUGINS = [remarkGfm]
 const BASE_REHYPE_PLUGINS = [rehypeRaw]
 const MarkdownCwdContext = createContext<string | undefined>(undefined)
+const MarkdownStreamingContext = createContext(false)
 
 interface MarkdownRendererProps {
   content: string
   /** 会话 cwd：inline-code 检测到工作区内真实路径时 chip 化所需的解析基准。 */
   cwd?: string
+  /** 流式生成中：用于对尚未闭合的 Mermaid 代码块展示平静加载态而非报错。 */
+  isStreaming?: boolean
 }
 
 interface CodeBlockProps {
@@ -77,14 +81,20 @@ function CodeBlock({ language, code }: CodeBlockProps): JSX.Element {
 
 const MarkdownCode: NonNullable<Components['code']> = ({ className, children }) => {
   const cwd = useContext(MarkdownCwdContext)
+  const isStreaming = useContext(MarkdownStreamingContext)
   const match = /language-(\w+)/.exec(className || '')
+  const language = match ? match[1] : ''
   const codeText = String(children).replace(/\n$/, '')
   const isBlock = Boolean(match) || codeText.includes('\n')
+
+  if (isBlock && isMermaidLanguage(language)) {
+    return <AgentMermaidBlock code={codeText} isStreaming={isStreaming} />
+  }
 
   if (isBlock) {
     return (
       <CodeBlock
-        language={match ? match[1] : ''}
+        language={language}
         code={codeText}
       />
     )
@@ -284,7 +294,8 @@ const MARKDOWN_COMPONENTS: Components = {
 
 export const MarkdownRenderer = memo(function MarkdownRenderer({
   content,
-  cwd
+  cwd,
+  isStreaming = false
 }: MarkdownRendererProps): JSX.Element {
   const prepared = useMemo(() => extractMathPlaceholders(content), [content])
 
@@ -298,15 +309,17 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 
   return (
     <MarkdownCwdContext.Provider value={cwd}>
-      <div className="text-body text-slate-800 dark:text-gray-200 leading-relaxed select-text space-y-2.5 selection:bg-primary/20 dark:selection:bg-primary/30">
-        <ReactMarkdown
-          remarkPlugins={REMARK_PLUGINS}
-          rehypePlugins={rehypePlugins}
-          components={MARKDOWN_COMPONENTS}
-        >
-          {prepared.processed}
-        </ReactMarkdown>
-      </div>
+      <MarkdownStreamingContext.Provider value={isStreaming}>
+        <div className="text-body text-slate-800 dark:text-gray-200 leading-relaxed select-text space-y-2.5 selection:bg-primary/20 dark:selection:bg-primary/30">
+          <ReactMarkdown
+            remarkPlugins={REMARK_PLUGINS}
+            rehypePlugins={rehypePlugins}
+            components={MARKDOWN_COMPONENTS}
+          >
+            {prepared.processed}
+          </ReactMarkdown>
+        </div>
+      </MarkdownStreamingContext.Provider>
     </MarkdownCwdContext.Provider>
   )
 })

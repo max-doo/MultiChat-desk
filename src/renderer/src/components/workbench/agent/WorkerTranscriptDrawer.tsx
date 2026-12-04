@@ -309,7 +309,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
                 }
                 return (
                   <div key={block.key} className="w-full text-body select-text">
-                    <MarkdownRenderer content={block.text} cwd={cwd} />
+                    <MarkdownRenderer content={block.text} cwd={cwd} isStreaming={msgRunning} />
                   </div>
                 )
               })}

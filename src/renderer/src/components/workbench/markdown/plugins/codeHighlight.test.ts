@@ -79,6 +79,8 @@ describe('normalizePrismLanguage', () => {
     expect(normalizePrismLanguage('sh')).toBe('bash')
     expect(normalizePrismLanguage('md')).toBe('markdown')
     expect(normalizePrismLanguage('html')).toBe('markup')
+    expect(normalizePrismLanguage('mermaid')).toBe('mermaid')
+    expect(normalizePrismLanguage('mmd')).toBe('mermaid')
   })
 
   it('未知语言与空串兜底 javascript', () => {

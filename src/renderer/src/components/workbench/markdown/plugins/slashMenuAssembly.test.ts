@@ -68,7 +68,8 @@ describe('slash 菜单项集', () => {
       '代码块',
       '分割线',
       '表格',
-      '公式块'
+      '公式块',
+      'Mermaid 图表'
     ])
   })
 
@@ -89,7 +90,28 @@ describe('slash 菜单项集', () => {
     expect(filterSuggestionItems(items, '公式').some((item) => item.key === 'equation_block')).toBe(true)
     expect(filterSuggestionItems(items, 'katex').some((item) => item.key === 'equation_block')).toBe(true)
     expect(filterSuggestionItems(items, 'h2').some((item) => item.key === 'heading_2')).toBe(true)
+    expect(filterSuggestionItems(items, 'mermaid').some((item) => item.key === 'mermaid')).toBe(true)
+    expect(filterSuggestionItems(items, '流程图').some((item) => item.key === 'mermaid')).toBe(true)
     expect(filterSuggestionItems(items, 'zzzzz').length).toBe(0)
+  })
+
+  it('Mermaid 项插入 language=mermaid 的 codeBlock 模板', () => {
+    const editor = boot()
+    const items = buildSlashMenuItems(editor, () => {})
+    const mermaidItem = items.find((item) => item.key === 'mermaid')
+    expect(mermaidItem).toBeDefined()
+    setCaret(editor, 2)
+    mermaidItem?.onItemClick()
+    const doc = editor.document as Array<{
+      type: string
+      props?: { language?: string }
+      content?: Array<{ type?: string; text?: string }>
+    }>
+    const block = doc.find((entry) => entry.type === 'codeBlock')
+    expect(block).toBeDefined()
+    expect(block?.props?.language).toBe('mermaid')
+    const text = (block?.content ?? []).map((part) => part.text ?? '').join('')
+    expect(text).toContain('flowchart TD')
   })
 
   it('公式项携带 onItemClick 回调（延迟插入语义：先弹 LaTeX 编辑层）', () => {
