@@ -39,6 +39,7 @@ import { useDiffReviewComputation } from './markdown/diff/useDiffReviewComputati
 import { useDiffReviewStore } from '../../store/diffReviewStore'
 import { splitSectionsLf } from '../../utils/diffSurgery'
 import { MarkdownDarkCanvasProvider } from './markdown/darkCanvasContext'
+import { useWorkbenchSnapshotUndo } from '../../hooks/useWorkbenchSnapshotUndo'
 import {
   readEditorScroll,
   rememberEditorScroll
@@ -250,6 +251,8 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
   const [floatingAnchorElem, setFloatingAnchorElem] = useState<HTMLDivElement | null>(null)
   // 审阅 pill 的宿主（编辑器根容器：不随正文滚动）
   const [editorRootElem, setEditorRootElem] = useState<HTMLDivElement | null>(null)
+  // 源码模式根容器：仅用于判断 Ctrl+Z 焦点归属（不承担审阅 pill 锚点）
+  const [sourceRootElem, setSourceRootElem] = useState<HTMLDivElement | null>(null)
   // 标题折叠适配器 per-pane 实例：MarkdownHeadingFoldInteractions 挂载后接管，
   // MinimalToc 经同一实例联动（模块单例会在多 pane 并存时跨 pane 串绑）
   const headingFoldAdapter = useMemo(
@@ -290,6 +293,30 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
   useEffect(() => {
     setFindOpen(false)
   }, [activeFilePath, activeFileCategory])
+
+  // Ctrl+Z 兜底：md 编辑器切换文件后原生撤销栈清空，此时回退到标签页级快照。
+  // 原生栈可用时不介入（逐操作撤销优先）；源码模式交给 CodeMirror 自己的 history。
+  const markdownOwnsTarget = useCallback(
+    (target: EventTarget | null): boolean => {
+      if (!(target instanceof Node)) return false
+      return !!editorRootElem?.contains(target) || !!sourceRootElem?.contains(target)
+    },
+    [editorRootElem, sourceRootElem]
+  )
+  const markdownNativeUndo = useCallback((): boolean => {
+    if (editorMode === 'source') return sourceEditorRef.current?.canUndo() ?? false
+    return markdownKernel?.facade.canUndo() ?? false
+  }, [editorMode, markdownKernel])
+  const markdownNativeRedo = useCallback((): boolean => {
+    if (editorMode === 'source') return sourceEditorRef.current?.canRedo() ?? false
+    return markdownKernel?.facade.canRedo() ?? false
+  }, [editorMode, markdownKernel])
+  useWorkbenchSnapshotUndo({
+    isActive,
+    hasNativeUndo: markdownNativeUndo,
+    hasNativeRedo: markdownNativeRedo,
+    isOwnTarget: markdownOwnsTarget
+  })
 
   // 标注面板在源码模式点击卡片：按文本区间定位到源码编辑器选区并滚动。
   useEffect(() => {
@@ -537,6 +564,7 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
   if (editorMode === 'source') {
     return (
       <div
+        ref={setSourceRootElem}
         className={`relative flex-1 h-full flex flex-col overflow-hidden bg-white ${isMarkdownDark ? 'dark' : ''}`}
         data-workbench-editor="true"
         data-reader-theme={isMarkdownDark ? 'dark' : undefined}

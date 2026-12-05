@@ -47,6 +47,15 @@ import {
   subscribeDocLease
 } from './workbenchDocLease'
 import {
+  recordDocSnapshot,
+  clearDocSnapshot,
+  renameDocSnapshot,
+  hasDocSnapshotUndo,
+  hasDocSnapshotRedo,
+  stepDocSnapshot,
+  runWithoutDocSnapshot
+} from './workbenchDocSnapshots'
+import {
   LEGACY_FILE_PANE_ID,
   registerMarkdownLikeFlusher,
   registerHtmlEditFlusher,
@@ -467,6 +476,10 @@ interface WorkbenchStoreActions {
   flushActiveEditorSync: () => void
   resolveExternalConflict: (choice: 'keep-mine' | 'take-disk') => Promise<boolean>
   updateActiveContent: (content: string) => void
+  /** 标签页级快照撤销/重做：切换文件后仍可找回；关闭标签页即失效 */
+  canSnapshotUndo: () => boolean
+  canSnapshotRedo: () => boolean
+  revertSnapshot: (direction: 'undo' | 'redo') => boolean
   setHtmlEditFlusher: (flusher: (() => Promise<string>) | null) => void
   setOfficeEditSaveHandler: (handler: (() => Promise<SaveActiveFileResult>) | null) => void
   setMindmapSaveHandler: (handler: (() => Promise<SaveActiveFileResult>) | null) => void
@@ -1839,6 +1852,9 @@ async function reconcileActiveFileWithTree(
     }
     const closingPath = get().workspacePath
     if (!closingPath) return true
+    for (const tab of get().openTabs) {
+      if (!isNewTabPath(tab.path)) clearDocSnapshot(normalizeDocKey(closingPath, tab.path))
+    }
     unbindWorkspaceRepo(closingPath)
     void releaseWorkspaceOwnerAdapter(closingPath, paneId)
     if (gitNoticeTimer) {
@@ -1973,6 +1989,12 @@ async function reconcileActiveFileWithTree(
       activePath = activated ?? dirPath
     }
     const name = dirName || activePath.split(/[/\\]/).filter(Boolean).pop() || 'Workspace'
+    // 换根会丢弃旧标签页，对应快照随之释放；重选同一根时保留（标签页仍从缓存恢复）
+    if (prevWorkspace && normalizeWorkspaceRootKey(prevWorkspace) !== normalizeWorkspaceRootKey(activePath)) {
+      for (const tab of get().openTabs) {
+        if (!isNewTabPath(tab.path)) clearDocSnapshot(normalizeDocKey(prevWorkspace, tab.path))
+      }
+    }
     const defaultPath = get().defaultWorkspacePath
     const recents = [activePath, ...get().recentWorkspaces.filter((p) => p !== activePath)]
     // 默认工作区必须始终保留在最近列表中（若已初始化），用于「管理仓库」展示与回落
@@ -2095,6 +2117,9 @@ async function reconcileActiveFileWithTree(
       return
     }
     if (!closingPath) return
+    for (const tab of get().openTabs) {
+      if (!isNewTabPath(tab.path)) clearDocSnapshot(normalizeDocKey(closingPath, tab.path))
+    }
     let session: Awaited<ReturnType<typeof window.api.workbench.closeWorkspace>>
     try {
       session = await window.api.workbench.closeWorkspace(closingPath, get().workspaceGeneration)
@@ -2655,6 +2680,9 @@ async function reconcileActiveFileWithTree(
 
     const nextTabs = openTabs.filter((t) => t.path !== relativePath)
     const nextMru = mruTabOrder.filter((p) => p !== relativePath)
+    if (workspacePath && !isVirtualNewTab) {
+      clearDocSnapshot(normalizeDocKey(workspacePath, relativePath))
+    }
     const nextClosed = isVirtualNewTab
       ? closedTabHistory
       : [relativePath, ...closedTabHistory.filter((p) => p !== relativePath)].slice(0, 20)
@@ -2994,6 +3022,11 @@ async function reconcileActiveFileWithTree(
     if (get().activeFileReadOnly) return
     // mindmap 画布没有 dirty 概念：导图编辑经导图管线防抖落盘，isDirty 对该类别恒为 false。
     if (get().activeFileCategory === 'mindmap') return
+    // 标签页级快照：记录编辑前内容，供切走再切回后找回误删
+    const snapshotKey = workspacePath && activeFilePath
+      ? normalizeDocKey(workspacePath, activeFilePath)
+      : null
+    if (snapshotKey) recordDocSnapshot(snapshotKey, get().activeFileContent, content)
     const activeTab = activeFilePath ? openTabs.find((t) => t.path === activeFilePath) : null
     if (activeTab?.isPreview) {
       const nextTabs = openTabs.map((t) =>
@@ -3025,6 +3058,27 @@ async function reconcileActiveFileWithTree(
     if (workspacePath && activeFilePath) {
       publishDocContent(normalizeDocKey(workspacePath, activeFilePath), paneId, content)
     }
+  },
+
+  canSnapshotUndo: () => {
+    const key = currentDocKey()
+    return key ? hasDocSnapshotUndo(key) : false
+  },
+
+  canSnapshotRedo: () => {
+    const key = currentDocKey()
+    return key ? hasDocSnapshotRedo(key) : false
+  },
+
+  revertSnapshot: (direction) => {
+    const state = get()
+    const key = currentDocKey()
+    if (!key || state.activeFileReadOnly) return false
+    const next = stepDocSnapshot(key, direction)
+    if (next === null) return false
+    // 走与常规编辑同一入口：置 dirty、防抖自动保存，撤销结果会落盘
+    runWithoutDocSnapshot(() => get().updateActiveContent(next))
+    return true
   },
 
   setHtmlEditFlusher: (flusher) => {
@@ -3229,6 +3283,10 @@ async function reconcileActiveFileWithTree(
     try {
       const res = await window.api.workbench.renameNode(workspacePath, oldRelativePath, newRelativePath)
       if (res.success) {
+        renameDocSnapshot(
+          normalizeDocKey(workspacePath, oldRelativePath),
+          normalizeDocKey(workspacePath, newRelativePath)
+        )
         // 若重命名的是目录，同步迁移已展开文件夹集合，避免树折叠
         const prevExpanded = get().expandedFolderIds
         let nextExpanded: Set<string> | null = null

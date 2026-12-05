@@ -1,12 +1,16 @@
 import {
   useCallback,
   useEffect,
+  forwardRef,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState
 } from 'react'
 import { AppIcon } from '../icons/AppIcon'
 import { PreviewFallbackState } from './WorkbenchPreviewChrome'
+import { useWorkbenchStore } from '../../store/workbenchStore'
+import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import {
   IMAGE_SCALE_MAX,
   IMAGE_SCALE_MIN,
@@ -14,9 +18,9 @@ import {
   zoomOutImageScale
 } from './workbenchImageUtils'
 
-type DrawioExportFormat = 'png' | 'svg' | 'jpg'
+export type DrawioExportFormat = 'png' | 'svg' | 'jpg'
 
-const EXPORT_FORMAT_ICONS: Record<DrawioExportFormat, 'image' | 'code'> = {
+export const EXPORT_FORMAT_ICONS: Record<DrawioExportFormat, 'image' | 'code'> = {
   png: 'image',
   svg: 'code',
   jpg: 'image'
@@ -28,6 +32,13 @@ interface WorkbenchDrawioPreviewProps {
   isActive: boolean
   workspacePath: string
   onScaleChange: (scale: number) => void
+  onExportingChange?: (format: DrawioExportFormat | null) => void
+  onHistoryChange?: (history: { canUndo: boolean; canRedo: boolean }) => void
+}
+
+export interface WorkbenchDrawioPreviewHandle {
+  exportAs: (format: DrawioExportFormat) => Promise<void>
+  revertHistory: (direction: 'undo' | 'redo') => void
 }
 
 interface FrameMessage {
@@ -45,7 +56,10 @@ const LOAD_DEBOUNCE_MS = 300
 const WHEEL_ZOOM_THRESHOLD = 40
 const EXPORT_TIMEOUT_MS = 30_000
 
-const EXPORT_FORMATS: Record<
+const EMBED_EDITOR_ORIGIN = 'https://embed.diagrams.net'
+const EMBED_EDITOR_URL = `${EMBED_EDITOR_ORIGIN}/?embed=1&proto=json&spin=1&noExitBtn=1&libraries=1`
+
+export const EXPORT_FORMATS: Record<
   DrawioExportFormat,
   { extension: string; filterName: string }
 > = {
@@ -54,51 +68,56 @@ const EXPORT_FORMATS: Record<
   jpg: { extension: 'jpg', filterName: 'JPG 图片' }
 }
 
+interface EmbedEditorMessage {
+  event?: string
+  xml?: string
+}
+
+function parseEmbedMessage(data: unknown): EmbedEditorMessage | null {
+  if (typeof data === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(data)
+      if (parsed && typeof parsed === 'object') return parsed as EmbedEditorMessage
+    } catch {
+      return null
+    }
+    return null
+  }
+  if (data && typeof data === 'object') return data as EmbedEditorMessage
+  return null
+}
+
 function exportFileName(filePath: string, format: DrawioExportFormat): string {
   const base = (filePath.split('/').pop() || 'diagram').replace(/\.(drawio|dio)$/i, '')
   return `${base}.${EXPORT_FORMATS[format].extension}`
 }
 
-async function buildCompressedDrawioHash(xml: string): Promise<string> {
-  const CompressionStreamCtor = (
-    globalThis as unknown as {
-      CompressionStream?: new (
-        format: 'deflate-raw'
-      ) => TransformStream<Uint8Array, Uint8Array>
-    }
-  ).CompressionStream
-  if (!CompressionStreamCtor) throw new Error('当前环境不支持 deflate-raw 压缩')
-
-  const source = new TextEncoder().encode(encodeURIComponent(xml))
-  const compressed = new Uint8Array(
-    await new Response(
-      new Blob([source]).stream().pipeThrough(new CompressionStreamCtor('deflate-raw'))
-    ).arrayBuffer()
-  )
-
-  let binary = ''
-  const chunkSize = 0x8000
-  for (let index = 0; index < compressed.length; index += chunkSize) {
-    binary += String.fromCharCode(...compressed.subarray(index, index + chunkSize))
-  }
-
-  return encodeURIComponent(btoa(binary))
-    .replace(/%2B/g, '+')
-    .replace(/%2F/g, '/')
-    .replace(/%3D/g, '=')
-}
-
-export function WorkbenchDrawioPreview({
+export const WorkbenchDrawioPreview = forwardRef<
+  WorkbenchDrawioPreviewHandle,
+  WorkbenchDrawioPreviewProps
+>(function WorkbenchDrawioPreview({
   filePath,
   content,
   isActive,
   workspacePath,
-  onScaleChange
-}: WorkbenchDrawioPreviewProps): JSX.Element {
+  onScaleChange,
+  onExportingChange,
+  onHistoryChange
+}, ref): JSX.Element {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const editorIframeRef = useRef<HTMLIFrameElement | null>(null)
+  const wbStoreApi = useWorkbenchPaneStoreApi()
+  const activeFileReadOnly = useWorkbenchStore((s) => s.activeFileReadOnly)
+  const activeFileOversized = useWorkbenchStore((s) => s.activeFileOversized)
   const frameReadyRef = useRef(false)
   const pendingLoadRef = useRef<{ xml: string; name: string } | null>(null)
   const loadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // 隐藏 viewer 最近一批已下发渲染的 XML：编辑态不再持续同步内容，
+  // 导出前若与此快照一致可跳过重新渲染，直接进入导出管线。
+  const viewerXmlRef = useRef<string | null>(null)
+  const exportLoadWaitersRef = useRef<
+    Array<{ resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>
+  >([])
   const exportRequestRef = useRef<{
     requestId: string
     resolve: (payload: string | Uint8Array) => void
@@ -114,9 +133,20 @@ export function WorkbenchDrawioPreview({
   const [errorMessage, setErrorMessage] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [exporting, setExporting] = useState<DrawioExportFormat | null>(null)
-  const [exportOpen, setExportOpen] = useState(false)
   const [notice, setNotice] = useState<{ kind: 'error' | 'info'; text: string } | null>(null)
-  const exportRef = useRef<HTMLDivElement | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [editSession, setEditSession] = useState(0)
+  const editReadyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const editingRef = useRef(false)
+  editingRef.current = editing
+  const contentRef = useRef(content)
+  contentRef.current = content
+  const filePathRef = useRef(filePath)
+  filePathRef.current = filePath
+
+  const canEdit = !activeFileReadOnly && !activeFileOversized
+  const canEditRef = useRef(canEdit)
+  canEditRef.current = canEdit
 
   const applyScale = useCallback(
     (next: number) => {
@@ -137,6 +167,7 @@ export function WorkbenchDrawioPreview({
     if (!pending || !frameReadyRef.current) return
     pendingLoadRef.current = null
     setStatus('loading')
+    viewerXmlRef.current = pending.xml
     postToFrame({ type: 'drawio:load', xml: pending.xml, name: pending.name })
   }, [postToFrame])
 
@@ -152,8 +183,41 @@ export function WorkbenchDrawioPreview({
     [flushLoad]
   )
 
+  const rejectExportLoadWaiters = useCallback((error: Error): void => {
+    const waiters = exportLoadWaitersRef.current
+    exportLoadWaitersRef.current = []
+    for (const waiter of waiters) {
+      clearTimeout(waiter.timer)
+      waiter.reject(error)
+    }
+  }, [])
+
+  // 导出前确保隐藏 viewer 渲染的是当前内容：一致则直接进入导出管线，
+  // 否则立即下发（绕过内容同步的 debounce）并等待 drawio:loaded 回执。
+  const ensureViewerCurrent = useCallback((): Promise<void> => {
+    const xml = contentRef.current
+    if (viewerXmlRef.current === xml && frameReadyRef.current) return Promise.resolve()
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        exportLoadWaitersRef.current = exportLoadWaitersRef.current.filter(
+          (waiter) => waiter.timer !== timer
+        )
+        reject(new Error('图表渲染超时'))
+      }, EXPORT_TIMEOUT_MS)
+      exportLoadWaitersRef.current.push({ resolve, reject, timer })
+      if (loadTimerRef.current) {
+        clearTimeout(loadTimerRef.current)
+        loadTimerRef.current = null
+      }
+      const name = filePathRef.current.split('/').pop() || 'diagram'
+      pendingLoadRef.current = { xml, name }
+      flushLoad()
+    })
+  }, [flushLoad])
+
   useEffect(() => {
     const name = filePath.split('/').pop() || 'diagram'
+    if (editing) return
     scheduleLoad(content, name)
     return () => {
       if (loadTimerRef.current) {
@@ -161,8 +225,82 @@ export function WorkbenchDrawioPreview({
         loadTimerRef.current = null
       }
     }
-  }, [content, filePath, scheduleLoad])
+  }, [content, editing, filePath, scheduleLoad])
 
+  const sendEditorLoad = useCallback((): void => {
+    const target = editorIframeRef.current?.contentWindow
+    if (!target) return
+    const name = filePathRef.current.split('/').pop() || 'diagram'
+    target.postMessage(
+      JSON.stringify({
+        action: 'load',
+        xml: contentRef.current,
+        autosave: 1,
+        title: name
+      }),
+      EMBED_EDITOR_ORIGIN
+    )
+  }, [])
+
+  const handleEditorXml = useCallback(
+    (xml: string): void => {
+      if (!xml || typeof xml !== 'string') return
+      const state = wbStoreApi.getState()
+      if (state.activeFilePath !== filePathRef.current) return
+      if (state.activeFileContent === xml) return
+      // 快照由 store 的 updateActiveContent 统一记录
+      state.updateActiveContent(xml)
+      notifyHistoryRef.current?.()
+    },
+    [wbStoreApi]
+  )
+
+  const notifyHistoryRef = useRef<(() => void) | null>(null)
+
+  const notifyHistory = useCallback((): void => {
+    const state = wbStoreApi.getState()
+    onHistoryChange?.({
+      canUndo: state.canSnapshotUndo(),
+      canRedo: state.canSnapshotRedo()
+    })
+  }, [onHistoryChange, wbStoreApi])
+  notifyHistoryRef.current = notifyHistory
+
+  const revertHistory = useCallback(
+    (direction: 'undo' | 'redo'): void => {
+      const state = wbStoreApi.getState()
+      if (state.activeFilePath !== filePathRef.current) return
+      if (!state.revertSnapshot(direction)) return
+      const snapshot = wbStoreApi.getState().activeFileContent
+      // 编辑画布同步回灌：load 会把该快照设为 drawio 的新基线，
+      // 若编辑器随后回发 autosave echo，内容与 store 一致会被 handleEditorXml 短路，不会重复入栈。
+      if (editingRef.current) {
+        editorIframeRef.current?.contentWindow?.postMessage(
+          JSON.stringify({ action: 'load', xml: snapshot, autosave: 1, title: filePathRef.current.split('/').pop() || 'diagram' }),
+          EMBED_EDITOR_ORIGIN
+        )
+      }
+      notifyHistoryRef.current?.()
+    },
+    [wbStoreApi]
+  )
+
+  const enterEdit = useCallback((): void => {
+    if (!canEdit) return
+    setNotice(null)
+    setEditSession((value) => value + 1)
+    setEditing(true)
+    if (editReadyTimerRef.current) clearTimeout(editReadyTimerRef.current)
+    editReadyTimerRef.current = setTimeout(() => {
+      editReadyTimerRef.current = null
+      // 编辑会话尚未建立（无未保存改动），直接退回预览兜底
+      setEditing(false)
+      setNotice({ kind: 'info', text: '编辑器需要联网，已切换到预览' })
+    }, 10_000)
+  }, [canEdit])
+
+  // 文件切换或手动重载后默认直接进入编辑模式（只读/超大文件除外）；
+  // 编辑器加载超时则自动退回预览，与离线兜底一致。
   useEffect(() => {
     scaleRef.current = 1
     setScale(1)
@@ -170,14 +308,46 @@ export function WorkbenchDrawioPreview({
     setIsDragging(false)
     setStatus('loading')
     setErrorMessage('')
-    setExportOpen(false)
     setNotice(null)
+    setEditing(false)
+    if (editReadyTimerRef.current) {
+      clearTimeout(editReadyTimerRef.current)
+      editReadyTimerRef.current = null
+    }
     frameReadyRef.current = false
     pendingLoadRef.current = null
-  }, [filePath, reloadKey])
+    viewerXmlRef.current = null
+    rejectExportLoadWaiters(new Error('图表已切换'))
+    if (canEditRef.current) enterEdit()
+  }, [enterEdit, filePath, reloadKey, rejectExportLoadWaiters])
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent<FrameMessage>): void => {
+      // draw.io 嵌入编辑器（proto=json 字符串载荷）
+      if (event.source === editorIframeRef.current?.contentWindow) {
+        if (event.origin !== EMBED_EDITOR_ORIGIN) return
+        const editorMessage = parseEmbedMessage(event.data)
+        if (!editorMessage) return
+        if (editorMessage.event === 'init') {
+          if (editReadyTimerRef.current) {
+            clearTimeout(editReadyTimerRef.current)
+            editReadyTimerRef.current = null
+          }
+          sendEditorLoad()
+          return
+        }
+        if (
+          editorMessage.event === 'save' ||
+          editorMessage.event === 'autosave'
+        ) {
+          if (typeof editorMessage.xml === 'string') {
+            handleEditorXml(editorMessage.xml)
+          }
+          return
+        }
+        return
+      }
+
       if (event.source !== iframeRef.current?.contentWindow) return
       const data = event.data
       if (!data || typeof data.type !== 'string') return
@@ -189,6 +359,12 @@ export function WorkbenchDrawioPreview({
       }
       if (data.type === 'drawio:loaded') {
         setStatus('ready')
+        const waiters = exportLoadWaitersRef.current
+        exportLoadWaitersRef.current = []
+        for (const waiter of waiters) {
+          clearTimeout(waiter.timer)
+          waiter.resolve()
+        }
         return
       }
       if (data.type === 'drawio:fitted') {
@@ -199,6 +375,7 @@ export function WorkbenchDrawioPreview({
       if (data.type === 'drawio:error') {
         setStatus('error')
         setErrorMessage(data.message || '图表渲染失败')
+        rejectExportLoadWaiters(new Error(data.message || '图表渲染失败'))
         return
       }
       if (data.type === 'drawio:export') {
@@ -270,7 +447,7 @@ export function WorkbenchDrawioPreview({
 
     window.addEventListener('message', handleMessage)
     return () => window.removeEventListener('message', handleMessage)
-  }, [applyScale, flushLoad])
+  }, [applyScale, flushLoad, handleEditorXml, rejectExportLoadWaiters, sendEditorLoad])
 
   useEffect(() => {
     if (status !== 'ready') return
@@ -289,6 +466,7 @@ export function WorkbenchDrawioPreview({
   useEffect(() => {
     if (!isActive) return
     const handleKeyDown = (event: KeyboardEvent): void => {
+      if (editing) return
       if (event.ctrlKey || event.metaKey || event.altKey) return
       const target = event.target as HTMLElement | null
       if (
@@ -313,10 +491,20 @@ export function WorkbenchDrawioPreview({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [applyScale, isActive])
+  }, [applyScale, editing, isActive])
 
   useEffect(() => {
     return () => {
+      if (editReadyTimerRef.current) {
+        clearTimeout(editReadyTimerRef.current)
+        editReadyTimerRef.current = null
+      }
+      const waiters = exportLoadWaitersRef.current
+      exportLoadWaitersRef.current = []
+      for (const waiter of waiters) {
+        clearTimeout(waiter.timer)
+        waiter.reject(new Error('预览已关闭'))
+      }
       const request = exportRequestRef.current
       if (!request) return
       exportRequestRef.current = null
@@ -344,15 +532,17 @@ export function WorkbenchDrawioPreview({
 
   const exportAs = useCallback(
     async (format: DrawioExportFormat): Promise<void> => {
-      if (!frameReadyRef.current || !iframeRef.current?.contentWindow) {
-        throw new Error('图表尚未就绪')
-      }
       if (exportRequestRef.current) {
         throw new Error('已有导出任务进行中')
       }
       const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
       setExporting(format)
       try {
+        // 编辑态下隐藏 viewer 不再跟随内容同步，先补齐最新渲染再导出
+        await ensureViewerCurrent()
+        if (!frameReadyRef.current || !iframeRef.current?.contentWindow) {
+          throw new Error('图表尚未就绪')
+        }
         const payload = await new Promise<string | Uint8Array>((resolve, reject) => {
           const timer = setTimeout(() => {
             if (exportRequestRef.current?.requestId !== requestId) return
@@ -381,12 +571,11 @@ export function WorkbenchDrawioPreview({
         setExporting(null)
       }
     },
-    [filePath, postToFrame, workspacePath]
+    [ensureViewerCurrent, filePath, postToFrame, workspacePath]
   )
 
   const handleExport = useCallback(
     async (format: DrawioExportFormat): Promise<void> => {
-      setExportOpen(false)
       setNotice(null)
       try {
         await exportAs(format)
@@ -401,45 +590,22 @@ export function WorkbenchDrawioPreview({
     [exportAs]
   )
 
-  const openInWebEditor = useCallback(async (): Promise<void> => {
-    setExportOpen(false)
-    setNotice(null)
-
-    try {
-      const hash = await buildCompressedDrawioHash(content)
-      const result = await window.api.openExternal(
-        `https://app.diagrams.net/?splash=0#R${hash}`
-      )
-      if (result.success) return
-    } catch (error) {
-      console.error('[drawio] 压缩图表源码失败:', error)
-    }
-
-    try {
-      await navigator.clipboard.writeText(content)
-      setNotice({ kind: 'info', text: '图表源码已复制，请在网页编辑器中粘贴' })
-    } catch (error) {
-      console.error('[drawio] 复制图表源码失败:', error)
-    }
-    await window.api.openExternal('https://app.diagrams.net/')
-  }, [content])
+  useImperativeHandle(
+    ref,
+    () => ({
+      exportAs: handleExport,
+      revertHistory
+    }),
+    [handleExport, revertHistory]
+  )
 
   useEffect(() => {
-    if (!exportOpen) return
-    const handlePointerDown = (event: MouseEvent): void => {
-      if (exportRef.current?.contains(event.target as Node)) return
-      setExportOpen(false)
-    }
-    const handleEscape = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setExportOpen(false)
-    }
-    document.addEventListener('mousedown', handlePointerDown)
-    document.addEventListener('keydown', handleEscape)
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown)
-      document.removeEventListener('keydown', handleEscape)
-    }
-  }, [exportOpen])
+    onExportingChange?.(exporting)
+  }, [exporting, onExportingChange])
+
+  useEffect(() => {
+    notifyHistory()
+  }, [filePath, notifyHistory])
 
   const frameSrc = useMemo(() => {
     const base = window.location.href.split('#')[0].split('?')[0]
@@ -471,7 +637,7 @@ export function WorkbenchDrawioPreview({
   return (
     <div className="relative flex-1 h-full overflow-hidden bg-white">
       <div
-        className={`absolute inset-0 overflow-hidden ${
+        className={`absolute inset-0 overflow-hidden ${editing ? 'invisible' : ''} ${
           isDragging ? 'cursor-grabbing' : scale > 1.001 ? 'cursor-grab' : 'cursor-default'
         }`}
       >
@@ -489,7 +655,19 @@ export function WorkbenchDrawioPreview({
           }}
         />
       </div>
-      {status === 'loading' && (
+      {editing && (
+        <div className="absolute inset-0 bg-white">
+          <iframe
+            key={`editor-${filePath}-${editSession}`}
+            ref={editorIframeRef}
+            src={EMBED_EDITOR_URL}
+            title="draw.io 图表编辑器"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+            className="h-full w-full border-0 bg-white"
+          />
+        </div>
+      )}
+      {status === 'loading' && !editing && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/70">
           <div className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-label text-text-secondary shadow-sm">
             <AppIcon name="progress_activity" size={18} className="animate-spin" />
@@ -522,6 +700,7 @@ export function WorkbenchDrawioPreview({
           </button>
         </div>
       )}
+      {!editing && (
       <div
         data-drawio-toolbar="bottom"
         className="absolute bottom-4 left-1/2 z-dropdown flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-white/15 bg-neutral-900/90 px-2 py-1.5 text-white shadow-2xl"
@@ -565,54 +744,8 @@ export function WorkbenchDrawioPreview({
         >
           <AppIcon name="center_focus_strong" size={16} />
         </button>
-        <div className="mx-1 h-4 w-[1px] bg-white/15" />
-        <div ref={exportRef} className="relative">
-          <button
-            type="button"
-            onClick={() => setExportOpen((open) => !open)}
-            disabled={!ready || exporting !== null}
-            className={toolBtnClass}
-            title="导出图表"
-            aria-label="导出图表"
-            aria-haspopup="menu"
-            aria-expanded={exportOpen}
-          >
-            <AppIcon name={exporting ? 'progress_activity' : 'download'} size={16} className={exporting ? 'animate-spin' : ''} />
-          </button>
-          {exportOpen && (
-            <div
-              role="menu"
-              className="liquid-glass-menu absolute bottom-full right-0 z-dropdown mb-2 min-w-[132px] rounded-xl py-1.5 text-body text-text-primary"
-            >
-              {(Object.keys(EXPORT_FORMATS) as DrawioExportFormat[]).map((format) => (
-                <button
-                  key={format}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => void handleExport(format)}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
-                >
-                  <AppIcon
-                    name={EXPORT_FORMAT_ICONS[format]}
-                    size={16}
-                    className="shrink-0 text-text-secondary"
-                  />
-                  {format.toUpperCase()}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => void openInWebEditor()}
-          className={toolBtnClass}
-          title="在 draw.io 网页编辑器中打开"
-          aria-label="在 draw.io 网页编辑器中打开"
-        >
-          <AppIcon name="edit_square" size={16} />
-        </button>
       </div>
+      )}
     </div>
   )
-}
+})

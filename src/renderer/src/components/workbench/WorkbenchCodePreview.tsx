@@ -16,7 +16,9 @@ import {
   history,
   historyKeymap,
   indentWithTab,
-  isolateHistory
+  isolateHistory,
+  undoDepth,
+  redoDepth
 } from '@codemirror/commands'
 import {
   HighlightStyle,
@@ -39,7 +41,13 @@ import WorkbenchHtmlVisualEditor, {
 } from './WorkbenchHtmlVisualEditor'
 import WorkbenchHtmlEditLeaveDialog from './WorkbenchHtmlEditLeaveDialog'
 import WorkbenchHtmlAnnotationPreview from './WorkbenchHtmlAnnotationPreview'
-import { WorkbenchDrawioPreview } from './WorkbenchDrawioPreview'
+import {
+  WorkbenchDrawioPreview,
+  EXPORT_FORMATS as DRAWIO_EXPORT_FORMATS,
+  EXPORT_FORMAT_ICONS as DRAWIO_EXPORT_FORMAT_ICONS,
+  type DrawioExportFormat,
+  type WorkbenchDrawioPreviewHandle
+} from './WorkbenchDrawioPreview'
 import { formatFileSize } from '../../utils/formatBytes'
 import { parseCsvText } from '../../utils/csvTable'
 import { AppIcon } from '../icons/AppIcon'
@@ -49,6 +57,7 @@ import {
   PreviewZoomControls
 } from './WorkbenchPreviewChrome'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
+import { useWorkbenchSnapshotUndo } from '../../hooks/useWorkbenchSnapshotUndo'
 
 const HTML_ZOOM_LEVELS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 const HTML_ZOOM_MIN = HTML_ZOOM_LEVELS[0]
@@ -553,6 +562,14 @@ export default function WorkbenchCodePreview({
   const [copied, setCopied] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
   const [findReplaceFocus, setFindReplaceFocus] = useState(false)
+  const drawioPreviewRef = useRef<WorkbenchDrawioPreviewHandle | null>(null)
+  const drawioExportRef = useRef<HTMLDivElement | null>(null)
+  const [drawioExporting, setDrawioExporting] = useState<DrawioExportFormat | null>(null)
+  const [drawioExportOpen, setDrawioExportOpen] = useState(false)
+  const [drawioHistory, setDrawioHistory] = useState<{ canUndo: boolean; canRedo: boolean }>({
+    canUndo: false,
+    canRedo: false
+  })
   // HTML 文件支持渲染 / 可视化编辑 / 源码三态；源码态即文本编辑（初值与文件类型对齐，避免源码态闪烁）
   // CSV 支持 表格 / 源码 双态，落在同一个 viewMode 状态机里复用离开守卫与 flush 链路
   const [viewMode, setViewMode] = useState<'render' | 'edit' | 'source' | 'table' | 'preview'>(() =>
@@ -641,6 +658,7 @@ export default function WorkbenchCodePreview({
     setViewMode(
       isHtmlFile ? 'render' : isCsvFile ? 'table' : isDrawioFile ? 'preview' : 'source'
     )
+    setDrawioExportOpen(false)
     setVisualDirty(false)
     visualDirtyRef.current = false
     setLeaveDialogOpen(false)
@@ -655,6 +673,46 @@ export default function WorkbenchCodePreview({
   useEffect(() => {
     if (isVisualEditing) setFindOpen(false)
   }, [isVisualEditing])
+
+  // Ctrl+Z 兜底：CM6 的撤销栈随编辑器重建清空，切换文件后回退到标签页级快照。
+  // CM6 history 仍有内容时让给原生撤销；drawio 画布内由 drawio 自己处理。
+  const codeOwnsTarget = useCallback((target: EventTarget | null): boolean => {
+    if (!(target instanceof Node)) return false
+    return !!cmHostRef.current?.contains(target)
+  }, [])
+  const codeNativeUndo = useCallback((): boolean => {
+    const view = cmViewRef.current
+    if (!view) return true
+    return undoDepth(view.state) > 0
+  }, [])
+  const codeNativeRedo = useCallback((): boolean => {
+    const view = cmViewRef.current
+    if (!view) return true
+    return redoDepth(view.state) > 0
+  }, [])
+  useWorkbenchSnapshotUndo({
+    isActive,
+    hasNativeUndo: codeNativeUndo,
+    hasNativeRedo: codeNativeRedo,
+    isOwnTarget: codeOwnsTarget
+  })
+
+  useEffect(() => {
+    if (!drawioExportOpen) return
+    const handlePointerDown = (event: MouseEvent): void => {
+      if (drawioExportRef.current?.contains(event.target as Node)) return
+      setDrawioExportOpen(false)
+    }
+    const handleEscape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setDrawioExportOpen(false)
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleEscape)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleEscape)
+    }
+  }, [drawioExportOpen])
 
   // 冲突裁决走通用状态胶囊（take-disk / keep-mine）时，重建编辑 iframe 以对齐最终磁盘状态。
   useEffect(() => {
@@ -1263,6 +1321,78 @@ export default function WorkbenchCodePreview({
             )}
 
             {/* 模式切换：HTML 为 渲染/编辑/源码；CSV 为 表格/源码；其他代码为 查看/编辑 */}
+            {isDrawioFile && viewMode === 'preview' && (
+              <>
+                {/* 编辑即预览：没有独立的编辑态开关，撤销/重做（快照级）与导出始终可用。
+                    撤销执行后编辑器画布经 load 动作同步回灌，跨文件切换后仍可找回改动。 */}
+                <button
+                  type="button"
+                  disabled={!drawioHistory.canUndo}
+                  onClick={() => drawioPreviewRef.current?.revertHistory('undo')}
+                  className={`${iconBtnClass} disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent`}
+                  title="撤销图表改动"
+                  aria-label="撤销图表改动"
+                >
+                  <AppIcon name="undo" size={19} />
+                </button>
+                <button
+                  type="button"
+                  disabled={!drawioHistory.canRedo}
+                  onClick={() => drawioPreviewRef.current?.revertHistory('redo')}
+                  className={`${iconBtnClass} disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent`}
+                  title="重做图表改动"
+                  aria-label="重做图表改动"
+                >
+                  <AppIcon name="redo" size={19} />
+                </button>
+                <div className={`h-4 w-px ${headerLight ? 'bg-black/10' : 'bg-white/10'}`} />
+                <div ref={drawioExportRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setDrawioExportOpen((open) => !open)}
+                    disabled={drawioExporting !== null}
+                    className={`${iconBtnClass} disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent`}
+                    title="导出图表"
+                    aria-label="导出图表"
+                    aria-haspopup="menu"
+                    aria-expanded={drawioExportOpen}
+                  >
+                    <AppIcon
+                      name={drawioExporting ? 'progress_activity' : 'download'}
+                      size={19}
+                      className={drawioExporting ? 'animate-spin' : ''}
+                    />
+                  </button>
+                  {drawioExportOpen && (
+                    <div
+                      role="menu"
+                      className="liquid-glass-menu absolute right-0 top-full z-dropdown mt-1 min-w-[132px] rounded-xl py-1.5 text-body text-text-primary"
+                    >
+                      {(Object.keys(DRAWIO_EXPORT_FORMATS) as DrawioExportFormat[]).map((format) => (
+                        <button
+                          key={format}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setDrawioExportOpen(false)
+                            void drawioPreviewRef.current?.exportAs(format)
+                          }}
+                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                        >
+                          <AppIcon
+                            name={DRAWIO_EXPORT_FORMAT_ICONS[format]}
+                            size={16}
+                            className="shrink-0 text-text-secondary"
+                          />
+                          {format.toUpperCase()}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className={`h-4 w-px ${headerLight ? 'bg-black/10' : 'bg-white/10'}`} />
+              </>
+            )}
             <div className={segmentedTrackClass}>
               {isDrawioFile ? (
                 <>
@@ -1272,9 +1402,9 @@ export default function WorkbenchCodePreview({
                     className={`px-2 py-0.5 rounded text-body transition-colors ${
                       viewMode === 'preview' ? viewActiveClass : viewIdleClass
                     }`}
-                    title="draw.io 图表预览"
+                    title="draw.io 图表（可直接编辑）"
                   >
-                    预览
+                    图表
                   </button>
                   <button
                     type="button"
@@ -1431,11 +1561,14 @@ export default function WorkbenchCodePreview({
       <div className="flex-1 flex overflow-hidden relative">
         {isDrawioFile && viewMode === 'preview' ? (
           <WorkbenchDrawioPreview
+            ref={drawioPreviewRef}
             filePath={activeFilePath || ''}
             content={activeFileContent}
             isActive={isActive}
             workspacePath={workspacePath || ''}
             onScaleChange={setPreviewZoom}
+            onExportingChange={setDrawioExporting}
+            onHistoryChange={setDrawioHistory}
           />
         ) : isHtmlFile && viewMode === 'render' ? (
           /* HTML 浏览器渲染预览：走 workbench-file:// 白名单协议，

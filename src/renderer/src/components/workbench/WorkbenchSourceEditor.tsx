@@ -26,7 +26,9 @@ import {
   history,
   historyKeymap,
   indentWithTab,
-  isolateHistory
+  isolateHistory,
+  undoDepth,
+  redoDepth
 } from '@codemirror/commands'
 import {
   codeFolding,
@@ -427,6 +429,9 @@ export interface WorkbenchSourceEditorHandle {
   applyAction: (action: SourceToolbarAction) => void
   /** 选中并滚动到 [start, end) 文本区间 */
   setSelection: (start: number, end: number) => void
+  /** 当前编辑器实例的原生撤销栈是否可用（切换文件后实例重建会归零） */
+  canUndo: () => boolean
+  canRedo: () => boolean
 }
 
 const WorkbenchSourceEditor = forwardRef<
@@ -781,6 +786,14 @@ const WorkbenchSourceEditor = forwardRef<
   useImperativeHandle(
     ref,
     () => ({
+      canUndo: () => {
+        const view = viewRef.current
+        return view ? undoDepth(view.state) > 0 : false
+      },
+      canRedo: () => {
+        const view = viewRef.current
+        return view ? redoDepth(view.state) > 0 : false
+      },
       setSelection: (start: number, end: number) => {
         const view = viewRef.current
         if (!view) return
