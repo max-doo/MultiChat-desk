@@ -444,6 +444,12 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **`MindmapEditor` 激活 `titleSlot` portal 时整个内置头部（含 `controls`）被跳过**：传 `titleSlot` 的宿主（MindmapWorkspace/free 导图面板）里，操作菜单必须随 portal 一起渲染，否则宿主传入的 `controls` 永远无法到达 UI。排查菜单类入口消失时，先看宿主是否走了 portal 分支、再看菜单项自身的显隐条件；「导出 PNG 消失」这类回归的根因往往不在菜单项而在宿主层（迁入文件库后 MindmapWorkspace 直接 `controls={null}`，菜单从未被实现过）。
 
+### drawio 图表预览与编辑
+
+- **drawio 图表预览与内嵌编辑（WorkbenchDrawioPreview）**：draw.io 官方嵌入协议是 iframe `https://embed.diagrams.net/?embed=1&proto=json`，宿主收到 `init` 握手后回发 `{action:'load',xml,autosave:1,title}`，`save`/`autosave` 事件回传完整 XML 字符串；所有消息都是 JSON 字符串形式的 postMessage。`file://` 宿主下 init 握手不触发（dev/生产均为 http 宿主，无影响）。`load` 动作会把所灌 XML 设为新的 autosave 基线——宿主撤销回灌后若编辑器回发 echo，内容与 store 一致会被相等短路，不会重复入栈。当前形态是「编辑即预览」：打开 .drawio 默认直接进编辑画布（10s 握手超时自动退回只读预览兜底），无编辑/完成切换；隐藏 viewer iframe 不再持续跟随内容同步，导出前比对 XML 快照、不一致才立即下发并等 `drawio:loaded` 回执再进导出管线。viewer shell 的 `drawio:load` 每次都会重挂载并回发 loaded，适合做按需同步等待。viewer 交互与图片查看器对齐的关键：父层 CSS transform 缩放保持位移/缩放一致，但 iframe 内 `clientX/clientY` 会随 iframe 自身平移漂移，跨 iframe 拖拽必须用 `screenX/screenY` 且父层位移不再乘缩放倍数；还要拦截 viewer 自带工具栏点击以免误触发画布拖拽；`user-select` 不继承但 `none` 会沿 DOM 深度穿透生效，排查拖拽误选先看内层 `select-text` 覆盖。
+
+- **跨文件撤销用「线性版本链 + 游标」而非双栈（workbenchDocSnapshots）**：即时保存的编辑器切走再切回会重建实例、原生撤销栈归零，需要标签页级快照兜底。双栈实现有一个隐蔽缺陷：撤销回写本身也经过 `updateActiveContent`，若照常记录就会把回退动作当成新编辑、清空 redo 栈。正确模型是单条 `versions[]` + `cursor`：写回内容命中链上已有版本只移动游标（原生撤销/重做），只有真正的新内容才截断 `cursor` 之后的分支并追加。撤销/重做走 store 的 `revertSnapshot`，内部用 `runWithoutDocSnapshot` 抑制记录，再照常走防抖自动保存，因此撤销结果会落盘。生命周期必须与标签页严格对齐：关闭标签页、关闭/切换 vault 清空，应用重启即失效（纯内存、不落盘，不产生备份文件）；默认工作区不可关闭，清理必须放在该 early-return 之后，否则会误删仍存活的标签页快照。键为 `normalizeDocKey(workspacePath, relativePath)`，重命名要同步迁移。Ctrl+Z 接管只在原生栈为空且焦点在编辑器内时生效，原生栈可用时完全让给编辑器。drawio 侧不再维护私有历史栈，`revertHistory` 统一调用 store，再把新内容 `load` 回灌编辑 iframe。
+
 ### 工作台 UI 与图标
 
 - **语义相近的彩色类型图标必须拉开色相**：知识库侧栏的类型徽章靠底色和图标色快速区分上下文，思维导图用 teal 时，终端不应再沿用 emerald，否则两个绿色在列表里容易被读成同一组。终端适合采用 `zinc` 石墨灰；Agent 适合采用 `pink` 偏粉色系，以区别于终端石墨灰和其他蓝色/青色类型。同类徽章换色时要同时核对浅色、dark 变体和所有菜单入口是否共用同一份 `iconClass`，尤其要同步 `KB_SLOT_TYPE_META` 与自由工作台 `FREE_PANE_TYPE_META`，避免同一类型在不同模式显示不同颜色。
