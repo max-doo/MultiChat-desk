@@ -1,2 +1,0 @@
-# Test-only dependencies (the tools do not need these).
-pillow==13.0.0
