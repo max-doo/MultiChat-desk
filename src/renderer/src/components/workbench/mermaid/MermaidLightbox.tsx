@@ -210,7 +210,7 @@ export function MermaidLightbox({
           onClick={(event) => event.stopPropagation()}
         >
           <div
-            className="mc-mermaid-svg [&_svg]:block [&_svg]:max-w-none select-text"
+            className="mc-mermaid-svg [&_svg]:block [&_svg]:max-w-none select-none"
             dangerouslySetInnerHTML={{ __html: svg }}
           />
         </div>

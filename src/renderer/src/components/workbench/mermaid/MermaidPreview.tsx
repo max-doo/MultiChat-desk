@@ -174,7 +174,7 @@ export function MermaidPreview({
 
   return (
     <div
-      className={`mc-mermaid-svg [&_svg]:block [&_svg]:mx-auto [&_svg]:max-w-none overflow-x-auto px-4 py-3 ${cursorClass} ${className}`}
+      className={`mc-mermaid-svg [&_svg]:block [&_svg]:mx-auto [&_svg]:max-w-none overflow-x-auto px-4 py-3 select-none ${cursorClass} ${className}`}
       title={stageTitle}
       onClick={() => {
         if (!isSingleClickZoom || !onOpenLightbox) return
