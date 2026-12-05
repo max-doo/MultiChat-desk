@@ -2,10 +2,8 @@
 node_modules/
 package-lock.json
 yarn.lock
-# Skill 目录是上游仓库的完整副本，其中的 package-lock.json 属于运行依赖，不是本仓锁文件
-!.agents/skills/*/package-lock.json
-!.agents/skills/*/*/package-lock.json
-!.agents/skills/*/*/*/package-lock.json
+# vendored 第三方 skill 副本体积大且可再拉取，不随仓提交
+.agents/
 
 # Build outputs
 out/
