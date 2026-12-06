@@ -30,13 +30,19 @@ ffmpeg gdigrab 没有 hwnd/窗口级捕获能力。要零打扰必须换捕获�
 
 跨形状的共享面板在马赛克变形中不能做双纹理叠化：宽度不同的两版式必然重影，运动中点硬切换更干净。
 
+格式/效果对比类镜头（S12 Office 对比）优先使用同一张图左右对比：两边用不同来源素材时，字体、下划线等细微错位会被观众误读为「格式变了」，违背镜头本意。除非要展示的就是真实导出差异，否则同图对比更干净。实机采集的无痕原则：在真实 AI 平台产生的测试对话必须事后删除——ChatGPT 走聊天菜单删除接口（scratch/del-chatgpt3.mjs），Gemini 走会话 pin/delete（scratch/del-gemini.mjs），避免污染用户账号与后续采集画面。
+
 ## 三、Remotion 渲染陷阱
 
 `OffthreadVideo` 同时设 `objectFit:cover` 与 `transform:scale` 会双重缩放裁切内容：cover 先把视频铺满容器（裁掉溢出），scale 再在已裁切的结果上放大——源帧明明完整却在画面里被切边。贴入列宽相近的 webview 录屏时只需单次 `transform:scale(cellW/(srcW/2))`（DPR2 源除以 2），去掉 objectFit，底部溢出由容器 `overflow:hidden` 自然裁。
 
 渲染命令的参数传递注意：PowerShell 内联 `node -e` 含引号/转义必炸，写文件、传 props 等都先落盘成 `scratch/*.mjs` 脚本再执行；`remotion render` 的 `--props` 在 pwsh 下传内联 JSON 会被吃掉引号，改用 `--props=path/to/props.json` 文件路径形式。
 
+合成中「飞行壳包卡片」的阴影必须单层化：飞行壳（wrapper div）与内层卡片各自带 box-shadow 会双层叠加，且壳写死高度与内容不符时阴影与卡片主体明显错位（S15 合影返修根因）。正确做法是壳用 height:fit-content、内层卡片阴影全部删除只留壳一层，ELS 高度按内容实测值写；散件元素（非卡片的小组件）壳免阴影。
+
 Electron 窗口几何腐烂（边框/拖动失效）时 Win32 API 全无效，重启客户端后立即执行 measure-rect / SetRect 重建。
+
+用 node 补丁脚本做 JSX 文本替换时警惕三元表达式：替换 {cond ? (<A/>) : (<B/>)} 内片段时若误伤外层花括号，JSX 会把 cond ? (...) 当字面文本渲染到画面上——抽帧验证时看到画面里出现代码文本即是此症。补丁脚本改完必须 tsc + 抽帧双验。
 
 ## 四、产品 UI 复刻方法
 
@@ -45,6 +51,7 @@ Electron 窗口几何腐烂（边框/拖动失效）时 Win32 API 全无效，�
 - 图标体系是 AppIcon→lucide-react 映射（`size15 × OPTICAL_SCALE 0.85 = 12.75px`、strokeWidth 2.2），shotcraft 直接 `pnpm add lucide-react` 用同名 Lucide 组件即可像素级对齐。
 - 颜色用 tailwind.config 的 token 值（primary `#3b82f6`、text-secondary `#737373`），容器样式照搬 index.css 的 liquid-glass-menu 渐变+投影组。
 - 菜单结构要按真实布局态推导（例如单 AI 面板时无副标、有「待发送」chip、解释/提取直注无二级箭头）。
+- AI 平台品牌图标（ChatGPT/Gemini/DeepSeek 等）用项目真实 SVG 资产 src/renderer/src/assets/providers/（deepseek-color.svg / gemini-color.svg / openai.svg 等，源自 lobehub/lobe-icons），拷入 shotcraft public/textures/brand-*.svg 引用；禁止彩色圆点、字母缩写等占位图形——验收时用户会逐一比对。项目自身的 MultiDeck logo 用 public/textures/multideck-logo.svg，结尾定格类镜头直出 logo 时不要再套圆形白底外框。
 
 ## 五、音乐剪辑与对点
 
