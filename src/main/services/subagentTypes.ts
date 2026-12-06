@@ -14,8 +14,8 @@ import { shellToolForPlatform } from './shell'
 /** Worker 子会话必备的协议工具（上行通道），严格 allowlist 时必须显式列入。 */
 export const CHILD_PROTOCOL_TOOL_NAMES = ['notify_parent', 'ask_parent'] as const
 
-/** 父侧三个派发工具名——进 Worker 会话 excludeTools 防递归（当前不支持嵌套派发）。 */
-export const PARENT_SIDE_TOOL_NAMES = ['subagent', 'worker_result', 'worker_steer'] as const
+/** 父侧派发工具名——进 Worker 会话 excludeTools 防递归（当前不支持嵌套派发）。 */
+export const PARENT_SIDE_TOOL_NAMES = ['subagent', 'worker_result', 'worker_steer', 'list_models'] as const
 
 /** 工具名占位符：装配层替换为平台 shell 工具名（powershell | bash）。 */
 const SHELL = '__PLATFORM_SHELL__'

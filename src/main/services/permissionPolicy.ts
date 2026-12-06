@@ -147,6 +147,8 @@ const BUILTIN_TOOL_EFFECTS: Readonly<Record<string, ToolEffect>> = {
   ,
   worker_steer: { kind: 'control', paths: 'none', reversible: true, description: '向运行中的子代理注入转向消息，改变其后续行为但不直接产生本地副作用。' }
   ,
+  list_models: { kind: 'read', paths: 'none', reversible: true, description: '查询可用于子代理派发的模型清单，无本地副作用。' }
+  ,
   notify_parent: { kind: 'read', paths: 'none', reversible: true, description: '子代理向父会话发送单向通报，无本地副作用。' }
   ,
   ask_parent: { kind: 'read', paths: 'none', reversible: true, description: '子代理向父会话记录提问并暂停，无本地副作用。' }

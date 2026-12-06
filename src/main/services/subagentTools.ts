@@ -1,5 +1,5 @@
 /**
- * Worker 协议工具定义工厂：父侧 subagent/worker_result/worker_steer，
+ * Worker 协议工具定义工厂：父侧 subagent/worker_result/worker_steer/list_models，
  * 子侧 notify_parent/ask_parent。execute 只转发给 SubagentService，本文件
  * 仅包含 schema、文案与结果格式化。
  *
@@ -53,6 +53,8 @@ export interface ParentWorkerToolDelegate {
   getResult: (workerId: string) => { text: string }
   /** worker_steer 后端。 */
   steer: (workerId: string, message: string) => Promise<{ ok: boolean; text: string }>
+  /** list_models 后端：装配该父会话视角的可用模型清单文本。 */
+  listModels: (params: { provider?: string; search?: string }) => string
 }
 
 /** 子侧工具的回调绑定（SubagentService 按 worker 绑定后传入装配层）。 */
@@ -120,7 +122,7 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
       ),
       model: Type.Optional(
         Type.String({
-          description: '完整模型 ID 覆盖（如 "provider/model-id"）；缺省继承当前会话模型。程序内委派，不做模糊匹配。'
+          description: '完整模型 ID 覆盖（如 "provider/model-id"）；缺省继承当前会话模型。程序内委派，不做模糊匹配；用 list_models 查询准确 ID。'
         })
       ),
       max_turns: Type.Optional(
@@ -245,7 +247,31 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
     }
   })
 
-  return [subagentTool, workerResultTool, workerSteerTool]
+  const listModelsTool = defineTool({
+    name: 'list_models',
+    label: 'List Models',
+    promptSnippet: '查询可派发模型：当前模型、活跃供应商兄弟模型、收藏与最近使用',
+    description:
+      '查询当前可用于 subagent model 参数的完整模型 ID（"provider/model-id" 形式）。只列已启用且已配置凭证的模型。' +
+      '无参：当前模型 + 活跃供应商的兄弟模型 + 收藏/最近使用 + 其余供应商计数；' +
+      'provider 参数：展开单个供应商；search 参数：按关键词检索。',
+    parameters: Type.Object({
+      provider: Type.Optional(
+        Type.String({ description: '供应商 id（如 "anthropic"），列出该供应商全部可用模型。' })
+      ),
+      search: Type.Optional(
+        Type.String({ description: '关键词子串匹配（模型 id 或名称），返回最多 20 条。' })
+      )
+    }),
+    execute: (
+      _toolCallId: string,
+      params: { provider?: string; search?: string }
+    ): Promise<ToolResultLike> => {
+      return Promise.resolve(textResult(delegate.listModels(params)))
+    }
+  })
+
+  return [subagentTool, workerResultTool, workerSteerTool, listModelsTool]
 }
 
 /** 前台收集结果的文本格式化。 */

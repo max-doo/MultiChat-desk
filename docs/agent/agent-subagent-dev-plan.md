@@ -49,6 +49,7 @@ pi 内核本身不提供子 Agent 能力，但 `createAgentSession` 是进程内
 │  ├ ApprovalCard     │  worker IPC    │  │  └ customTools: subagent  │
 │  └ WorkerTranscript │◄──────────────┤  │     / worker_result       │
 │    Drawer           │  agent:worker:*│  │     / worker_steer        │
+│                     │                │  │     / list_models         │
 └─────────────────────┘                │  └ SubagentService           │
                                        │     ├ WorkerRecord 注册表    │
                                        │     ├ ConcurrencyLimiter    │
@@ -70,7 +71,7 @@ pi 内核本身不提供子 Agent 能力，但 `createAgentSession` 是进程内
 | --- | --- |
 | `src/main/services/SubagentService.ts` | 内核：Worker 注册表、派发、turn 循环驱动、并发限制、通知闸门、steer/resume、retention 清理、provider 错误检测与 lifetime 用量累计 |
 | `src/main/services/subagentTypes.ts` | Worker 类型定义（内置 scout/worker/reviewer/oracle/general 的 prompt 文本与工具限制） |
-| `src/main/services/subagentTools.ts` | 注入父会话的 `subagent` / `worker_result` / `worker_steer` 工具定义，注入子会话的 `ask_parent` / `notify_parent` 工具定义 |
+| `src/main/services/subagentTools.ts` | 注入父会话的 `subagent` / `worker_result` / `worker_steer` / `list_models` 工具定义，注入子会话的 `ask_parent` / `notify_parent` 工具定义 |
 | `src/shared/types/subagent.ts` | 跨进程类型契约：WorkerRecord、WorkerStatus、事件负载 |
 | `src/renderer/src/components/workbench/agent/WorkerCard.tsx` | 会话流内联 Worker 卡片 |
 | `src/renderer/src/components/workbench/agent/WorkerTranscriptDrawer.tsx` | Worker 完整过程查看抽屉 |
@@ -128,11 +129,13 @@ Worker 系统提示词按四层装配，任务指令不进系统提示词：
 
 **`worker_steer`** — 向运行中的 Worker 注入转向消息，参数 `worker_id` + `message`。
 
+**`list_models`** — 查询可派发模型的完整 ID（`provider/model-id` 形式），供 `subagent` 的 `model` 参数选型。只列已启用且已配置凭证的 chat 模型（与 Worker 继承的可用域一致）。因供应商多、模型可能上百个，输出采用分层披露：无参返回当前模型（即 Worker 缺省继承项）+ 活跃供应商兄弟模型（截断 30 行）+ 收藏/最近使用 + 其余供应商计数；`provider` 参数展开单个供应商；`search` 参数按关键词子串检索（top 20）。无全量 dump 形态。
+
 **命名机制**：worker 有两层标识——程序 ID（`wk-` 前缀随机分配， steer/result/resume 的引用句柄）与显示名（description 参数，主 Agent 派发时现场撰写，纯 UI 元数据）。显示名采用中文短标题：工具参数提示语引导"2-8 个汉字"（中文动宾结构 8 字内可完整表达，优于英文 3-5 词实践），内核硬截断 12 字兜底（卡片单行布局中不挤压统计信息的宽度上限）。
 
-**防递归**：Worker 子会话的 `excludeTools` 中加入上述三个工具名，Worker 默认不能再派生孙 Worker。首版不提供嵌套开关。
+**防递归**：Worker 子会话的 `excludeTools` 中加入上述四个父侧工具名，Worker 默认不能再派生孙 Worker。首版不提供嵌套开关。
 
-**权限登记（契约级要求）**：`permissionPolicy.ts` 未登记工具的默认 effect 是 `unknown`（最高危档），args 不含读语义键时在 interactive 模式下一律 ask——若不登记，`auto` 模式下每一次派发、通报、提问都会弹审批卡。`subagent` / `worker_result` / `worker_steer` / `notify_parent` / `ask_parent` 五个工具必须在 `BUILTIN_TOOL_EFFECTS`（或等价登记点）注册：`worker_result` 为 `read`（`paths: none`）；`notify_parent`/`ask_parent` 为 `read` 类（无本地副作用，仅跨会话消息）；`subagent`/`worker_steer` 登记为专用 `control` 类 effect（本身无本地副作用，Worker 产生的实际文件/命令副作用由 Worker 会话自己的工具调用独立审批承担）。登记描述文案需向用户说清"派发子代理执行任务"。
+**权限登记（契约级要求）**：`permissionPolicy.ts` 未登记工具的默认 effect 是 `unknown`（最高危档），args 不含读语义键时在 interactive 模式下一律 ask——若不登记，`auto` 模式下每一次派发、通报、提问都会弹审批卡。`subagent` / `worker_result` / `worker_steer` / `list_models` / `notify_parent` / `ask_parent` 六个工具必须在 `BUILTIN_TOOL_EFFECTS`（或等价登记点）注册：`worker_result`、`list_models` 为 `read`（`paths: none`）；`notify_parent`/`ask_parent` 为 `read` 类（无本地副作用，仅跨会话消息）；`subagent`/`worker_steer` 登记为专用 `control` 类 effect（本身无本地副作用，Worker 产生的实际文件/命令副作用由 Worker 会话自己的工具调用独立审批承担）。登记描述文案需向用户说清"派发子代理执行任务"。
 
 ### 4.4 Worker 侧工具（上行）
 

@@ -43,6 +43,7 @@ import {
   type WorkBuddyAccountInfo
 } from './workbuddyProvider'
 import { ModelCatalogEnricher } from './modelCatalogEnricher'
+import { formatModelListing, type ModelListingParams } from './modelListing'
 import { ProviderQuotaService, type QuotaTargetProvider } from './ProviderQuotaService'
 import { ProviderAuthController } from './ProviderAuthController'
 import { safeError, redactCredential } from './redact'
@@ -639,6 +640,32 @@ export class AgentSessionService {
   }
 
   /**
+   * list_models 工具后端：为指定父会话装配模型清单文本。
+   * 活跃模型与 Worker 继承走完全相同的解析路径（getActiveModelObject + 会话 owner），
+   * 因此首行就是"不传 model 时 Worker 实际会用什么"的准确答案。
+   * 清单只含已启用供应商中已配置凭证的 chat 模型（snapshot 语义），与收藏/最近
+   * 共用同一份过滤，保证列出的每个 ID 都能直接被 subagent 的 model 参数使用。
+   */
+  public describeAvailableModels(parentSessionId: string, params: ModelListingParams): string {
+    const runtime = this.modelRuntime
+    if (!runtime) return 'Agent 运行时尚未初始化，无法查询模型清单。'
+    const parentOwner = this.ownerOfSession(parentSessionId)
+    const active = this.getActiveModelObject(undefined, undefined, parentSessionId, parentOwner) as unknown as Model<Api> | undefined
+    const disabled = this.getDisabledProviderIds()
+    const models = runtime.getAvailableSnapshot().filter((model) => !disabled.has(model.provider))
+    return formatModelListing(
+      {
+        active,
+        activeProviderId: active?.provider ?? '',
+        models,
+        favorites: this.getFavoriteModels(),
+        recent: this.getRecentModels()
+      },
+      params
+    )
+  }
+
+  /**
    * ParentHandle：通知汇点 + 压缩状态查询。惰性解析——父会话不在内存
    * （被淘汰/未恢复）返回 undefined，内核据此拒绝派发并放弃通知投递。
    */
@@ -841,7 +868,8 @@ export class AgentSessionService {
       spawn: (params) => service.spawnWorker({ ...params, parentSessionId }),
       waitForResult: (workerId, signal) => service.waitForResult(workerId, signal),
       getResult: (workerId) => service.getResult(workerId),
-      steer: (workerId, message) => service.steerWorker(workerId, message, 'agent')
+      steer: (workerId, message) => service.steerWorker(workerId, message, 'agent'),
+      listModels: (params) => this.describeAvailableModels(parentSessionId, params)
     })
     return tools as unknown[]
   }
