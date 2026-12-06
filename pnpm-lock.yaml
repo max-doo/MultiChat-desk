@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@tiptap/react@3.35.1':
-    hash: 23684517d60ce33a643a2711cc4f85b68e165e548fd37e71af535229366fb513
+    hash: 80288899558bd7dc8d1e0386902f07bfd36e9583ba7ee155749b53da0db01e6d
     path: patches/@tiptap__react@3.35.1.patch
 
 importers:
@@ -118,7 +118,7 @@ importers:
         version: 3.35.1
       '@tiptap/react':
         specifier: 3.35.1
-        version: 3.35.1(patch_hash=23684517d60ce33a643a2711cc4f85b68e165e548fd37e71af535229366fb513)(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@types/react-dom@18.3.7(@types/react@18.3.27))(@types/react@18.3.27)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: 3.35.1(patch_hash=80288899558bd7dc8d1e0386902f07bfd36e9583ba7ee155749b53da0db01e6d)(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@types/react-dom@18.3.7(@types/react@18.3.27))(@types/react@18.3.27)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@types/katex':
         specifier: ^0.16.8
         version: 0.16.8
@@ -5405,7 +5405,7 @@ snapshots:
       '@floating-ui/react': 0.27.20(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@tiptap/core': 3.35.1(@tiptap/pm@3.35.1)
       '@tiptap/pm': 3.35.1
-      '@tiptap/react': 3.35.1(patch_hash=23684517d60ce33a643a2711cc4f85b68e165e548fd37e71af535229366fb513)(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@types/react-dom@18.3.7(@types/react@18.3.27))(@types/react@18.3.27)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@tiptap/react': 3.35.1(patch_hash=80288899558bd7dc8d1e0386902f07bfd36e9583ba7ee155749b53da0db01e6d)(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@types/react-dom@18.3.7(@types/react@18.3.27))(@types/react@18.3.27)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       fast-deep-equal: 3.1.3
       frimousse: 0.4.0(react@18.3.1)(typescript@5.9.3)
       react: 18.3.1
@@ -6453,7 +6453,7 @@ snapshots:
       prosemirror-transform: 1.12.7
       prosemirror-view: 1.44.0
 
-  '@tiptap/react@3.35.1(patch_hash=23684517d60ce33a643a2711cc4f85b68e165e548fd37e71af535229366fb513)(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@types/react-dom@18.3.7(@types/react@18.3.27))(@types/react@18.3.27)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@tiptap/react@3.35.1(patch_hash=80288899558bd7dc8d1e0386902f07bfd36e9583ba7ee155749b53da0db01e6d)(@floating-ui/dom@1.8.0)(@tiptap/core@3.35.1(@tiptap/pm@3.35.1))(@tiptap/pm@3.35.1)(@types/react-dom@18.3.7(@types/react@18.3.27))(@types/react@18.3.27)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@tiptap/core': 3.35.1(@tiptap/pm@3.35.1)
       '@tiptap/pm': 3.35.1

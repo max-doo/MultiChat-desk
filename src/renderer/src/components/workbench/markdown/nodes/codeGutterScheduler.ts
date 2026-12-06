@@ -67,9 +67,12 @@ const registry = new Map<string, CodeGutterMeasureEntry>()
 
 let sharedListenersAttached = false
 let scrollRequeueFrame = 0
-let widthObserver: ResizeObserver | null = null
-let widthObservedEl: HTMLElement | null = null
-let widthObservedValue = -1
+/** 宽度观察按编辑器根元素各持一个：多 markdown pane 并存时全局单观察器
+ *  会让非观察 pane 的宽度变化漏判，已测成行号永久错位（阶段一验收实证） */
+const widthObservers = new Map<HTMLElement, { observer: ResizeObserver; width: number }>()
+/** 内容性失败的块（空代码块等永远测不出几何）：不占重试预算、滚动补测
+ *  也不再入队——重新登记（编辑触发）时才清除该标记 */
+const finalFailBlocks = new Set<string>()
 
 /** 调度器感知的可见性窗口：当前视口上下各扩一屏（对齐原 IO rootMargin 100%） */
 function isNearViewport(el: HTMLElement): boolean {
@@ -84,29 +87,35 @@ function ensureWidthObserver(anchor: HTMLElement): void {
   // measure→setState→resize→measure 的自激循环（2026-12-03 实证）。
   const root = (anchor.closest('.bn-editor') ?? anchor.parentElement) as HTMLElement | null
   if (!root) return
-  if (widthObserver && widthObservedEl === root && root.isConnected) return
-  widthObserver?.disconnect()
-  widthObservedEl = root
-  widthObservedValue = -1
-  widthObserver = new ResizeObserver(() => {
-    if (!widthObservedEl || !widthObservedEl.isConnected) return
-    const width = widthObservedEl.clientWidth
-    if (widthObservedValue === -1) {
-      // 首次回调只记录基准（RO 对 observe 必发一次初始回调，不是真实变化）
-      widthObservedValue = width
+  if (!root.isConnected || widthObservers.has(root)) return
+  const state: { observer: ResizeObserver | null; width: number } = { observer: null, width: -1 }
+  const observer = new ResizeObserver(() => {
+    if (!root.isConnected) {
+      // 编辑器卸载后观察器留着只会空转
+      observer.disconnect()
+      widthObservers.delete(root)
       return
     }
-    if (width === widthObservedValue) return
-    widthObservedValue = width
+    const width = root.clientWidth
+    if (state.width === -1) {
+      // 首次回调只记录基准（RO 对 observe 必发一次初始回调，不是真实变化）
+      state.width = width
+      return
+    }
+    if (width === state.width) return
+    state.width = width
     // 宽度真实变化：所有测量结果作废，可见块在下一帧重测，
     // 不可见块等滚动到附近后自然补测（未测成态的滚动补测通道）
     measuredBlocks.clear()
     for (const entry of registry.values()) {
+      if (finalFailBlocks.has(entry.blockId)) continue
       pendingEntries.set(entry.blockId, { ...entry, retries: 0 })
     }
     ensureFlushScheduled()
   })
-  widthObserver.observe(root)
+  state.observer = observer
+  widthObservers.set(root, state as { observer: ResizeObserver; width: number })
+  observer.observe(root)
 }
 
 function onScrollCapture(): void {
@@ -118,6 +127,7 @@ function onScrollCapture(): void {
     let any = false
     for (const entry of registry.values()) {
       if (measuredBlocks.has(entry.blockId) || pendingEntries.has(entry.blockId)) continue
+      if (finalFailBlocks.has(entry.blockId)) continue
       pendingEntries.set(entry.blockId, { ...entry, retries: 0 })
       any = true
     }
@@ -129,8 +139,8 @@ function onWindowResize(): void {
   // 窗口缩放同时改变视口高度（可见性窗口）与行宽，统一作废重测
   if (registry.size === 0) return
   measuredBlocks.clear()
-  widthObservedValue = -1
   for (const entry of registry.values()) {
+    if (finalFailBlocks.has(entry.blockId)) continue
     pendingEntries.set(entry.blockId, { ...entry, retries: 0 })
   }
   ensureFlushScheduled()
@@ -152,11 +162,14 @@ interface MeasureOutcome {
   geometry: { tops: number[]; height: number } | null
   /** 本次是否因「不在视口附近」跳过——跳过不算失败，不占重试预算 */
   deferredByVisibility: boolean
+  /** 内容性失败（空代码块等永远无法测出几何）：不再重试、滚动也不入队 */
+  finalFailure: boolean
 }
 
 function measureEntry(entry: CodeGutterMeasureEntry): MeasureOutcome {
-  const skip: MeasureOutcome = { geometry: null, deferredByVisibility: true }
-  const fail: MeasureOutcome = { geometry: null, deferredByVisibility: false }
+  const skip: MeasureOutcome = { geometry: null, deferredByVisibility: true, finalFailure: false }
+  const fail: MeasureOutcome = { geometry: null, deferredByVisibility: false, finalFailure: false }
+  const contentFail: MeasureOutcome = { geometry: null, deferredByVisibility: false, finalFailure: true }
   const view = entry.getView()
   const contentDOM = entry.getContentDOM()
   const gutterEl = entry.getGutterEl()
@@ -179,7 +192,7 @@ function measureEntry(entry: CodeGutterMeasureEntry): MeasureOutcome {
   // 从实时文档读文本（闭包捕获的 codeText 可能是代际快照）
   const resolved = view.state.doc.resolve(Math.min(textBase, view.state.doc.content.size))
   const liveText = resolved.parent.textContent
-  if (!liveText) return fail
+  if (!liveText) return contentFail
 
   const gutterRect = gutterEl.getBoundingClientRect()
   const lineStartOffsets: number[] = [0]
@@ -198,7 +211,7 @@ function measureEntry(entry: CodeGutterMeasureEntry): MeasureOutcome {
     bottomMax = Math.max(bottomMax, coords.bottom - gutterRect.top)
   }
   if (tops.length === 0) return fail
-  return { geometry: { tops, height: bottomMax }, deferredByVisibility: false }
+  return { geometry: { tops, height: bottomMax }, deferredByVisibility: false, finalFailure: false }
 }
 
 function flushMeasurements(): void {
@@ -214,7 +227,7 @@ function flushMeasurements(): void {
       results.push({ entry, outcome: measureEntry(entry) })
     } catch {
       // 编辑器销毁/DOM 脱离/位置越界：跳过本块，下次进入视口或尺寸变化时自然重测
-      results.push({ entry, outcome: { geometry: null, deferredByVisibility: false } })
+      results.push({ entry, outcome: { geometry: null, deferredByVisibility: false, finalFailure: false } })
     }
   }
 
@@ -236,6 +249,12 @@ function flushMeasurements(): void {
   let retryPending = false
   for (const { entry, outcome } of results) {
     if (outcome.geometry !== null || outcome.deferredByVisibility) continue
+    if (outcome.finalFailure) {
+      // 内容性失败（空块）：标记后不再消耗任何重试/滚动通道，
+      // 内容编辑触发的重新登记会清除标记
+      finalFailBlocks.add(entry.blockId)
+      continue
+    }
     const retries = (entry.retries ?? 0) + 1
     if (retries > MAX_RETRIES) continue
     pendingEntries.set(entry.blockId, { ...entry, retries })
@@ -248,6 +267,7 @@ function flushMeasurements(): void {
 export function scheduleCodeGutterMeasure(entry: CodeGutterMeasureEntry): void {
   registry.set(entry.blockId, entry)
   pendingEntries.set(entry.blockId, { ...entry, retries: 0 })
+  finalFailBlocks.delete(entry.blockId)
   ensureSharedListeners()
   const anchor = entry.getGutterEl()
   if (anchor) ensureWidthObserver(anchor)
@@ -259,4 +279,5 @@ export function cancelCodeGutterMeasure(blockId: string): void {
   pendingEntries.delete(blockId)
   registry.delete(blockId)
   measuredBlocks.delete(blockId)
+  finalFailBlocks.delete(blockId)
 }

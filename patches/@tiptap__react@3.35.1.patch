@@ -1,21 +1,13 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index de695776f6c22e98eac23f94b0e48e7a65177c15..e0619e5d3ac6e182a5d9ab30c266920203e0e287 100644
+index de695776f6c22e98eac23f94b0e48e7a65177c15..2ba4ae27c9bba1e35a7e5076cfc71f240021bf49 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -800,6 +800,7 @@ function ReactMarkViewRenderer(component, options = {}) {
- * Browsers drop the selection when an element moves, so restore it after the move.
- */
- function captureDOMSelection(element) {
-+	if (!element.isConnected) return null;
- 	var _element$ownerDocumen;
- 	const root = element.getRootNode();
- 	const selection = typeof root.getSelection === "function" ? root.getSelection() : (_element$ownerDocumen = element.ownerDocument) === null || _element$ownerDocumen === void 0 || (_element$ownerDocumen = _element$ownerDocumen.defaultView) === null || _element$ownerDocumen === void 0 ? void 0 : _element$ownerDocumen.getSelection();
-@@ -964,7 +965,16 @@ var ReactNodeView = class extends _tiptap_core.NodeView {
+@@ -964,7 +964,16 @@ var ReactNodeView = class extends _tiptap_core.NodeView {
  		const nodeViewContentRef = (element) => {
  			if (element && this.contentDOMElement && element.firstChild !== this.contentDOMElement) {
  				if (element.hasAttribute("data-node-view-wrapper")) element.removeAttribute("data-node-view-wrapper");
 -				const restoreSelection = captureDOMSelection(this.contentDOMElement);
-+								// MultiDeck perf patch (workbench file-switch optimization 1.2): drop the
++											// MultiDeck perf patch (workbench file-switch optimization 1.2): drop the
 +				// selection capture at ref time. Every captureDOMSelection call reads
 +				// selection.rangeCount which forces a full-document layout; with hundreds
 +				// of React node views mounting during document load the reads interleave
@@ -29,23 +21,15 @@ index de695776f6c22e98eac23f94b0e48e7a65177c15..e0619e5d3ac6e182a5d9ab30c2669202
  				restoreSelection === null || restoreSelection === void 0 || restoreSelection();
  			}
 diff --git a/dist/index.js b/dist/index.js
-index ad2281b2e1260919ece4f7daf985e965ae41cbee..b1c2529fc8bf5e0ac38d055964f2f0608fc0c32a 100644
+index ad2281b2e1260919ece4f7daf985e965ae41cbee..d5c47e311539a87661745246c1b4796c13fda8af 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -776,6 +776,7 @@ function ReactMarkViewRenderer(component, options = {}) {
- * Browsers drop the selection when an element moves, so restore it after the move.
- */
- function captureDOMSelection(element) {
-+	if (!element.isConnected) return null;
- 	var _element$ownerDocumen;
- 	const root = element.getRootNode();
- 	const selection = typeof root.getSelection === "function" ? root.getSelection() : (_element$ownerDocumen = element.ownerDocument) === null || _element$ownerDocumen === void 0 || (_element$ownerDocumen = _element$ownerDocumen.defaultView) === null || _element$ownerDocumen === void 0 ? void 0 : _element$ownerDocumen.getSelection();
-@@ -940,7 +941,16 @@ var ReactNodeView = class extends NodeView {
+@@ -940,7 +940,16 @@ var ReactNodeView = class extends NodeView {
  		const nodeViewContentRef = (element) => {
  			if (element && this.contentDOMElement && element.firstChild !== this.contentDOMElement) {
  				if (element.hasAttribute("data-node-view-wrapper")) element.removeAttribute("data-node-view-wrapper");
 -				const restoreSelection = captureDOMSelection(this.contentDOMElement);
-+								// MultiDeck perf patch (workbench file-switch optimization 1.2): drop the
++											// MultiDeck perf patch (workbench file-switch optimization 1.2): drop the
 +				// selection capture at ref time. Every captureDOMSelection call reads
 +				// selection.rangeCount which forces a full-document layout; with hundreds
 +				// of React node views mounting during document load the reads interleave

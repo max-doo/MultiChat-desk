@@ -240,9 +240,14 @@ function wrapEditorUnmountDetach(editor: unknown): void {
     const parent = dom?.parentNode ?? null
     const nextSibling = dom?.nextSibling ?? null
     if (dom && parent) parent.removeChild(dom)
-    originalUnmount()
-    if (dom && parent && dom.parentNode === null && parent.isConnected) {
-      parent.insertBefore(dom, nextSibling)
+    try {
+      originalUnmount()
+    } finally {
+      // destroy 抛错也必须归还宿主：宿主是 React 记账的节点，
+      // 永久缺失会让该位置后续渲染全部落空（验收返修）
+      if (dom && parent && dom.parentNode === null && parent.isConnected) {
+        parent.insertBefore(dom, nextSibling)
+      }
     }
   }
 }
