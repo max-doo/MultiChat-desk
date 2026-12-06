@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ConversationMindmap, MindmapCandidate, MindmapTask } from '../../../../shared/types/notes'
-import { parseMindmapFile, isMindmapId, MINDMAPS_DIR } from '../../../../shared/utils/mindmapFile'
+import { parseMindmapFile, isMindmapId } from '../../../../shared/utils/mindmapFile'
 import { mergeMindmapCandidate, normalizeMindmapNewlines } from '../../../../shared/utils/mindmapEdits'
 import { isBlankMindmapContent } from '../../../../shared/utils/mindmap'
 import { MindmapEditor } from '../ConversationMindmapPanel'
@@ -24,8 +24,8 @@ import type { WorkbenchFileNode } from '../../../../shared/types/workbench'
 /**
  * 文件面板打开 `.mindmap.md` 的导图编辑视图：
  * - 画布（含导图/大纲切换）渲染正文，frontmatter 不进编辑区；
- * - 库内文件（mindmaps/ 目录下）走 mindmaps:update 按 id 寻址管线；
- * - 库外/缺 id 文件走 workbench:mindmap-save 就地写盘，第一次保存分配 id（保存即收养）；
+ * - 库成员资格由 frontmatter id 决定（导图可在工作区任意位置，不限 mindmaps/）：
+ *   有合法 id 走 mindmaps:update 按 id 寻址管线；缺 id 走 workbench:mindmap-save 就地写盘，第一次保存分配 id（保存即收养）；
  * - 挂载时注册 mindmapSaveHandler 接管 Ctrl+S/切标签保存（冲刷防抖），通用文本写盘链对 mindmap 类别已拒写兜底；
  * - 订阅 notes:changed：外部软件/其他面板改动文件时，非编辑态自动重载画布，
  *   编辑态（画布有未同步编辑）不动，交给画布的版本戳/正文比对冲突出口。
@@ -50,10 +50,6 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
   const parsed = useMemo(() => parseMindmapFile(activeFileContent), [activeFileContent])
   const body = useMemo(() => normalizeMindmapNewlines(parsed.body), [parsed.body])
   const frontmatter = parsed.frontmatter
-  const inLibrary = useMemo(
-    () => Boolean(activeFilePath && (activeFilePath === MINDMAPS_DIR || activeFilePath.startsWith(`${MINDMAPS_DIR}/`))),
-    [activeFilePath]
-  )
   const hasId = isMindmapId(frontmatter.id)
   // 未收养（缺 id）文件给临时展示 id：第一次保存后由回执的真实 id 替换。
   const [adoptedId, setAdoptedId] = useState<string | null>(null)
@@ -108,15 +104,16 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
     force: boolean
   ): Promise<{ success: boolean; data?: ConversationMindmap; error?: string; conflict?: 'file-changed' }> => {
     if (!workspacePath || !activeFilePath) return { success: false, error: '导图文件不可用' }
-    // 库内且已有合法 id：与导图面板/库面板共用同一条按 id 寻址管线。
-    if (inLibrary && isMindmapId(frontmatter.id)) {
+    // 导图库成员资格由 frontmatter id 决定（不再限定 mindmaps/ 目录）：
+    // 已有合法 id 的文件与导图面板/库面板共用同一条按 id 寻址管线。
+    if (isMindmapId(frontmatter.id)) {
       const updated = await window.api.mindmapsUpdate(frontmatter.id!, draft.markdown, draft.title, draft.updatedAt, baseline, force)
       if (updated.success && updated.data) {
         lastSyncedRef.current = { markdown: updated.data.markdown, updatedAt: updated.data.updatedAt }
       }
       return updated
     }
-    // 库外或未收养：就地写盘（含收养分配 id）。
+    // 未收养（缺 id）：就地写盘（含收养分配 id）。
     const result = await window.api.workbench.mindmapSave(workspacePath, activeFilePath, {
       body: draft.markdown,
       title: draft.title,
@@ -145,7 +142,7 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
       }
     }
     return { success: false, error: result.error, conflict: result.conflict }
-  }, [workspacePath, activeFilePath, inLibrary, frontmatter])
+  }, [workspacePath, activeFilePath, frontmatter])
 
   // 类别级保存接管：Ctrl+S / 切标签自动保存命中时冲刷画布防抖，走导图管线。
   useEffect(() => {
@@ -327,10 +324,10 @@ export default function WorkbenchMindmapFileEditor({ isActive = true }: { isActi
         if (!workspacePath) throw new Error('文档来源不可用')
         const material = await resolveVaultDocumentMaterial(workspacePath, effectiveDoc)
         // 文件标签页的生成归属：跟随所在 workspace 的 vault 库（内容在哪，图在哪）。
-        // 空白导图接管：库内（mindmaps/ 下）无来源导图被生成结果就地覆盖（id 延续），
+        // 空白导图接管：库内（有合法 id 即库成员，不再限定 mindmaps/ 目录）无来源导图被生成结果就地覆盖（id 延续），
         // 不留孤儿空白文件。只有「真空白」（无实质内容）的导图才可被接管——
         // 有手工内容的无来源导图按新图生成，避免销毁手工内容；无法确认内容时保守按新图。
-        const overwriteId = !docSourcePath && inLibrary
+        const overwriteId = !docSourcePath && hasId
           && savedSnapshot && isBlankMindmapContent(savedSnapshot.markdown)
           ? (isMindmapId(frontmatter.id) ? frontmatter.id! : adoptedIdRef.current || undefined)
           : undefined

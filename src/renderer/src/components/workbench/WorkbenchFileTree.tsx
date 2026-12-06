@@ -1,7 +1,7 @@
 import { memo, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useWorkbenchStore } from '../../store/workbenchStore'
-import { getFileCategory, MARKDOWN_EXTENSIONS, CREATE_FILE_KIND_DEFAULTS, type WorkbenchCreateFileKind, type WorkbenchFileNode } from '../../../../shared/types/workbench'
+import { getFileCategory, MARKDOWN_EXTENSIONS, CREATE_FILE_KIND_DEFAULTS, CREATE_FILE_KINDS, type WorkbenchCreateFileKind, type WorkbenchFileNode } from '../../../../shared/types/workbench'
 import {
   GIT_BADGE_STYLES,
   mergeGitBadgeCodes,
@@ -182,7 +182,7 @@ export function FileTreeToolbar({
               ref={createMenuRef}
               className="absolute top-full left-0 mt-1 z-popover min-w-[160px] py-1 liquid-glass-menu rounded-xl text-body context-menu-animate"
             >
-              {(['markdown', 'docx', 'xlsx'] as WorkbenchCreateFileKind[]).map((kind) => {
+              {CREATE_FILE_KINDS.map((kind) => {
                 const meta = CREATE_FILE_KIND_DEFAULTS[kind]
                 return (
                   <button
@@ -194,21 +194,7 @@ export function FileTreeToolbar({
                     }}
                     className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
                   >
-                    {kind === 'markdown' ? (
-                      <AppIcon name="note_add" size={19} className="text-blue-500" />
-                    ) : (
-                      <FileTypeIcon
-                        node={{
-                          id: meta.defaultName,
-                          name: meta.defaultName,
-                          path: meta.defaultName,
-                          fullPath: meta.defaultName,
-                          isDirectory: false,
-                          extension: meta.extension
-                        }}
-                        className="w-[19px] h-[19px]"
-                      />
-                    )}
+                    <CreateFileKindIcon fileKind={kind} />
                     <span>{meta.menuLabel}</span>
                   </button>
                 )
@@ -498,6 +484,27 @@ function getNodeIcon(node: WorkbenchFileNode): { icon: string; color: string } {
   return { icon: 'draft', color: 'text-text-secondary/70' }
 }
 
+/** 新建菜单 / 内联新建输入框的类型图标：markdown 沿用 note_add 特殊态，其余按类型文件图标。 */
+function CreateFileKindIcon({ fileKind }: { fileKind: WorkbenchCreateFileKind }): JSX.Element {
+  const meta = CREATE_FILE_KIND_DEFAULTS[fileKind]
+  if (fileKind === 'markdown') {
+    return <AppIcon name="note_add" size={19} className="shrink-0 text-blue-500" />
+  }
+  return (
+    <FileTypeIcon
+      node={{
+        id: meta.defaultName,
+        name: meta.defaultName,
+        path: meta.defaultName,
+        fullPath: meta.defaultName,
+        isDirectory: false,
+        extension: meta.extension
+      }}
+      className="w-[19px] h-[19px] shrink-0"
+    />
+  )
+}
+
 interface InlineCreateInputProps {
   type: 'file' | 'folder'
   level: number
@@ -534,22 +541,7 @@ const InlineCreateInput = memo(function InlineCreateInput({
       className="flex items-center gap-1.5 py-1 px-2"
     >
       {!isFile && <span className="w-[19px] h-[19px] shrink-0" />}
-      {isFile && fileKind === 'markdown' && (
-        <AppIcon name="description" size={19} className="shrink-0 text-blue-500 dark:text-blue-400" />
-      )}
-      {isFile && fileKind !== 'markdown' && (
-        <FileTypeIcon
-          node={{
-            id: kindMeta.defaultName,
-            name: kindMeta.defaultName,
-            path: kindMeta.defaultName,
-            fullPath: kindMeta.defaultName,
-            isDirectory: false,
-            extension: kindMeta.extension
-          }}
-          className="w-[19px] h-[19px]"
-        />
-      )}
+      {isFile && <CreateFileKindIcon fileKind={fileKind} />}
       <input
         ref={inputRef}
         type="text"
@@ -2331,7 +2323,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               ) : (
                 /* 空白处右键：菜单只有新建相关操作，直接平铺类型，不再多一层级联 */
                 <>
-                  {(['markdown', 'docx', 'xlsx'] as WorkbenchCreateFileKind[]).map((kind) => {
+                  {CREATE_FILE_KINDS.map((kind) => {
                     const meta = CREATE_FILE_KIND_DEFAULTS[kind]
                     return (
                       <button
@@ -2343,21 +2335,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                         }}
                         className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
                       >
-                        {kind === 'markdown' ? (
-                          <AppIcon name="note_add" size={19} className="text-blue-500" />
-                        ) : (
-                          <FileTypeIcon
-                            node={{
-                              id: meta.defaultName,
-                              name: meta.defaultName,
-                              path: meta.defaultName,
-                              fullPath: meta.defaultName,
-                              isDirectory: false,
-                              extension: meta.extension
-                            }}
-                            className="w-[19px] h-[19px]"
-                          />
-                        )}
+                        <CreateFileKindIcon fileKind={kind} />
                         <span>{meta.menuLabel}</span>
                       </button>
                     )
@@ -2696,7 +2674,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               : ''
           }`}
         >
-          {(['markdown', 'docx', 'xlsx'] as WorkbenchCreateFileKind[]).map((kind) => {
+          {CREATE_FILE_KINDS.map((kind) => {
             const meta = CREATE_FILE_KIND_DEFAULTS[kind]
             return (
               <button
@@ -2709,21 +2687,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                 }}
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
               >
-                {kind === 'markdown' ? (
-                  <AppIcon name="note_add" size={19} className="text-blue-500" />
-                ) : (
-                  <FileTypeIcon
-                    node={{
-                      id: meta.defaultName,
-                      name: meta.defaultName,
-                      path: meta.defaultName,
-                      fullPath: meta.defaultName,
-                      isDirectory: false,
-                      extension: meta.extension
-                    }}
-                    className="w-[19px] h-[19px]"
-                  />
-                )}
+                <CreateFileKindIcon fileKind={kind} />
                 <span>{meta.menuLabel}</span>
               </button>
             )

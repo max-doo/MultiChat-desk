@@ -360,7 +360,7 @@ export interface WorkbenchSelectFolderResult {
 export type WorkbenchNodeType = 'file' | 'folder'
 
 /** 文件树内联新建的文件类型；main 进程按最终扩展名决定落盘内容（docx/xlsx 为空白 OOXML 包，其余为空文本文件） */
-export type WorkbenchCreateFileKind = 'markdown' | 'docx' | 'xlsx'
+export type WorkbenchCreateFileKind = 'markdown' | 'mindmap' | 'drawio' | 'docx' | 'xlsx'
 
 /** 各新建类型的默认占位名/扩展名/菜单标签：树内联输入、右键菜单与 store 补后缀逻辑共用同一数据源 */
 export const CREATE_FILE_KIND_DEFAULTS: Record<
@@ -368,9 +368,14 @@ export const CREATE_FILE_KIND_DEFAULTS: Record<
   { defaultName: string; extension: string; menuLabel: string }
 > = {
   markdown: { defaultName: '未命名笔记.md', extension: '.md', menuLabel: '新建笔记' },
+  mindmap: { defaultName: '未命名导图.mindmap.md', extension: '.mindmap.md', menuLabel: '新建思维导图' },
+  drawio: { defaultName: '未命名绘图.drawio', extension: '.drawio', menuLabel: '新建绘图' },
   docx: { defaultName: '未命名文档.docx', extension: '.docx', menuLabel: '新建 Word 文档' },
   xlsx: { defaultName: '未命名表格.xlsx', extension: '.xlsx', menuLabel: '新建 Excel 表格' }
 }
+
+/** 新建菜单的固定展示顺序：工具栏菜单、右键平铺菜单与级联子菜单共用。 */
+export const CREATE_FILE_KINDS: WorkbenchCreateFileKind[] = ['markdown', 'mindmap', 'drawio', 'docx', 'xlsx']
 
 export interface WorkbenchState {
   workspacePath: string | null        // 根目录绝对路径 (持久化)

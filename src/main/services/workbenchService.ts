@@ -53,6 +53,7 @@ import {
 } from '../../shared/utils/workbenchDefaultFolders'
 import { buildBlankDocx } from '../vendor/genoffice/docx-engine/src/blank'
 import { blankXlsxBuffer } from '../vendor/genoffice/xlsx-gateway/src/gateway/csv-import-xlsx'
+import { serializeMindmapFile } from '../../shared/utils/mindmapFile'
 import { listIgnoredPaths, recordWorkspaceMove, invalidateRepoCache } from './gitService'
 import {
   appendGitignorePatterns,
@@ -760,6 +761,29 @@ function isWatchIgnoredPath(relativeOrName: string): boolean {
   return false
 }
 
+/** 导图扫描与文件树共用同一份忽略规则：文件树里看不见的目录里也不可能有库成员。 */
+export const isWorkspaceIgnoredPath = isWatchIgnoredPath
+
+/**
+ * 工作区文件系统事件订阅（去抖后按批触发，与广播同一时机）：
+ * 导图扫描缓存失效等主进程内消费方复用这条管道，不再自建逐目录 watcher。
+ * 注意不能挂在广播路径上：自写抑制窗口会把同批次的外部改动一起吞掉，
+ * 因此监听器在去抖回调里无条件触发——是否视为外部变更由消费方按指纹自判。
+ */
+type WorkspaceFsListener = (workspaceRoot: string) => void
+const workspaceFsListeners = new Set<WorkspaceFsListener>()
+
+export function onWorkspaceFsEvent(listener: WorkspaceFsListener): () => void {
+  workspaceFsListeners.add(listener)
+  return () => { workspaceFsListeners.delete(listener) }
+}
+
+function notifyWorkspaceFsListeners(resolvedRoot: string): void {
+  for (const listener of workspaceFsListeners) {
+    try { listener(resolvedRoot) } catch { /* 监听器异常不影响事件管线 */ }
+  }
+}
+
 function broadcastFsChanged(resolvedRoot: string): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
@@ -795,6 +819,9 @@ export function watchWorkspace(workspaceRoot: string): void {
       if (state.debounceTimer) clearTimeout(state.debounceTimer)
       state.debounceTimer = setTimeout(() => {
         state.debounceTimer = null
+        // 主进程内监听器无条件先收到本批事件（与自写抑制解耦）：
+        // 导图扫描失效依赖指纹比对区分自写/外部，事件本身不能丢。
+        notifyWorkspaceFsListeners(resolvedRoot)
         // 双链快照与广播解耦：自写与外部改动都要落到索引，
         // 覆盖导图后台生成等不经过渲染层保存链路的写盘路径。
         const pendingPaths = [...state.changedPaths]
@@ -1735,9 +1762,36 @@ export async function createNode(
     const parentDir = path.dirname(safePath)
     await mkdir(parentDir, { recursive: true })
     // Office 家族必须是合法 OOXML 包，空字节文件无法被编辑器或系统 Office 打开；
+    // .mindmap.md 创建即分配 id 并落 frontmatter：导图库按 id 寻址，落盘即是库成员；
+    // 正文为 # 根节点空白（isBlankMindmapContent 判真空白，可被生成接管）。
+    // .drawio 写入最小合法 mxfile XML，空字节文件无法被 drawio 预览/编辑器解析；
     // 其余类型沿用空文本文件语义（md/txt/代码等，编辑器落盘前本来就是空文档）。
     const createExt = path.extname(baseName).toLowerCase()
-    if (createExt === '.docx') {
+    if (baseName.toLowerCase().endsWith('.mindmap.md')) {
+      const stem = baseName.slice(0, baseName.length - '.mindmap.md'.length).trim() || '思维导图'
+      await fsWriteFile(
+        safePath,
+        serializeMindmapFile({ id: randomUUID(), source: '', title: stem, updatedAt: Date.now() }, `# ${stem}\n`),
+        'utf-8'
+      )
+    } else if (createExt === '.drawio' || createExt === '.dio') {
+      // 未压缩空图的标准结构（drawio 桌面版 uncompressed 保存格式）：
+      // 纯空 <diagram/> 没有模型可解码，必须带最小 mxGraphModel/root 骨架。
+      await fsWriteFile(
+        safePath,
+        '<mxfile host="multideck">\n' +
+          '  <diagram name="Page-1">\n' +
+          '    <mxGraphModel>\n' +
+          '      <root>\n' +
+          '        <mxCell id="0"/>\n' +
+          '        <mxCell id="1" parent="0"/>\n' +
+          '      </root>\n' +
+          '    </mxGraphModel>\n' +
+          '  </diagram>\n' +
+          '</mxfile>\n',
+        'utf-8'
+      )
+    } else if (createExt === '.docx') {
       await fsWriteFile(safePath, Buffer.from(await buildBlankDocx()))
     } else if (createExt === '.xlsx') {
       await fsWriteFile(safePath, await blankXlsxBuffer())

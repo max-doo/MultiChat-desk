@@ -2,15 +2,14 @@ import { randomUUID, createHash } from 'crypto'
 import { isDeepStrictEqual } from 'util'
 import type { DataImportResult } from '../shared/types/history'
 import { constants } from 'fs'
-import { watch, type FSWatcher } from 'fs'
 import { copyFile, mkdir, open, readFile, readdir, rename, rm, rmdir, stat, writeFile } from 'fs/promises'
 import { dirname, join, parse as parsePath } from 'path'
 import type Store from 'electron-store'
 import type { ConversationNote, ConversationMindmap, NoteConversation, NoteDraft, NoteHighlight, NoteSourceDraft, MindmapGenerationSession, WorkbenchMindmapIndexEntry, MindmapFileState, MindmapFileReason } from '../shared/types/notes'
 import { noteConversationKey } from '../shared/utils/noteIdentity'
 import { normalizeNoteTranscriptMarkdown, mergeTranscriptSnapshots } from '../shared/utils/noteTranscript'
-import { scanMindmapFiles, readMindmapFile, writeMindmapFile, removeMindmapFile, allocateMindmapFileName, renameMindmapFile, rewriteMindmapFileSource, validateImportedBody, mindmapNestedPathOf, type MindmapScanResult, type ScannedMindmapFile } from './services/mindmapFileService'
-import { authorizeWorkspaceRoot, canonicalDefaultWorkspacePath } from './services/workbenchService'
+import { scanMindmapFiles, readMindmapFile, writeMindmapFile, removeMindmapFile, allocateMindmapFileName, renameMindmapFile, rewriteMindmapFileSource, validateImportedBody, type MindmapScanResult, type ScannedMindmapFile } from './services/mindmapFileService'
+import { authorizeWorkspaceRoot, canonicalDefaultWorkspacePath, onWorkspaceFsEvent, isWorkspaceIgnoredPath } from './services/workbenchService'
 import { MINDMAPS_DIR, MINDMAP_FILE_SUFFIX, isMindmapId, parseMindmapFile } from '../shared/utils/mindmapFile'
 import { normalizeMindmapIndentation, normalizeMindmapNewlines } from '../shared/utils/mindmapEdits'
 type LegacyNote = ConversationNote & { snapshot?: string }
@@ -72,8 +71,7 @@ export class NoteManager {
    * 自己的写入就地更新，外部改动由目录 watcher 置脏，另加 TTL 兜底漏事件。
    */
   private readonly mindmapScanCache = new Map<string, MindmapScanCache>()
-  /** 逐目录 watcher：递归扫描模式下子目录里的导图也是库成员，Windows recursive 语义未验证，逐层监听。 */
-  private readonly mindmapWatchers = new Map<string, Map<string, FSWatcher>>()
+  /** 导图变更通知去抖计时器（按工作区根）。 */
   private readonly mindmapNotifyTimers = new Map<string, NodeJS.Timeout>()
   /** 应用自己写过的导图文件 → 写入后的文件指纹；null 表示应用刚删掉它。 */
   private readonly mindmapSelfWrites = new Map<string, Map<string, string | null>>()
@@ -89,6 +87,21 @@ export class NoteManager {
     this.directory = join(dirname(store.path), 'notes')
     // 全局导图库已并入默认知识库：默认知识库作为 vault 被打开时需要授权，提前注册（幂等）。
     authorizeWorkspaceRoot(canonicalDefaultWorkspacePath())
+    // 导图的外部变更感知复用工作区递归 watcher 的去抖事件流，不再自建逐目录 watcher。
+    // 只处理「导图扫描已发生过」的根：从未使用过导图的工作区不付整树扫描成本。
+    onWorkspaceFsEvent((workspaceRoot) => {
+      const key = workbenchRootKey(workspaceRoot)
+      if (!this.mindmapScanCache.has(key) && !this.mindmapSelfWrites.has(key)) return
+      this.invalidateMindmapScan(workspaceRoot)
+      // 不在这里按时间窗直接丢弃事件：应用写完 10ms 后外部又改了同一文件时，
+      // 事件同样落在窗口里，会被一起吞掉。改为去抖后再读盘，逐文件比内容。
+      const timer = this.mindmapNotifyTimers.get(key)
+      if (timer) clearTimeout(timer)
+      this.mindmapNotifyTimers.set(key, setTimeout(() => {
+        this.mindmapNotifyTimers.delete(key)
+        void this.notifyExternalMindmapChange(workspaceRoot)
+      }, MINDMAP_NOTIFY_DEBOUNCE_MS))
+    })
   }
 
   /**
@@ -380,7 +393,7 @@ export class NoteManager {
     return this.serial(() => this.findWorkbenchUnlocked(workspaceRoot, relativePath))
   }
 
-  // ---- 导图文件（<根>/mindmaps/**/*.mindmap.md；根可以是工作区，也可以是全局库根——物理合并后 = 默认知识库） ----
+  // ---- 导图文件（工作区全树 **/*.mindmap.md，排除高噪目录；根可以是工作区，也可以是全局库根——物理合并后 = 默认知识库） ----
 
   private async mindmapScan(workspaceRoot: string): Promise<MindmapScanResult> {
     const key = workbenchRootKey(workspaceRoot)
@@ -390,7 +403,13 @@ export class NoteManager {
     if (cached && cached.expiresAt > Date.now()) return cached.scan
     const scan = await scanMindmapFiles(workspaceRoot)
     this.mindmapScanCache.set(key, { scan, expiresAt: Date.now() + MINDMAP_SCAN_TTL_MS })
-    this.syncMindmapWatchers(workspaceRoot, scan.directories)
+    // 扫描中收养的文件补记自写指纹：收养写盘发生在扫描内部，不经 withSelfWrite 管线，
+    // 不补指纹会被随后的 watcher 事件误判为外部改动，触发无谓的重新加载广播。
+    if (scan.adopted.length) {
+      for (const relativePath of scan.adopted) {
+        await this.recordSelfWrite(workspaceRoot, relativePath, 'file')
+      }
+    }
     return scan
   }
 
@@ -537,47 +556,6 @@ export class NoteManager {
     this.mindmapScanCache.delete(workbenchRootKey(workspaceRoot))
   }
 
-  /**
-   * 按扫描返回的目录清单逐目录监听：外部软件改导图文件（含子目录）时置脏。
-   * 每次扫描后调用：新增子目录补挂，消失的目录摘除。
-   */
-  private syncMindmapWatchers(workspaceRoot: string, directories: string[]): void {
-    const key = workbenchRootKey(workspaceRoot)
-    const existing = this.mindmapWatchers.get(key) ?? new Map<string, FSWatcher>()
-    const wanted = new Set(directories)
-    for (const [dirRel, watcher] of existing) {
-      if (wanted.has(dirRel)) continue
-      existing.delete(dirRel)
-      try { watcher.close() } catch { /* 已关闭 */ }
-    }
-    const onEvent = (): void => {
-      this.invalidateMindmapScan(workspaceRoot)
-      // 不在这里按时间窗直接丢弃事件：应用写完 10ms 后外部又改了同一文件时，
-      // 事件同样落在窗口里，会被一起吞掉。改为去抖后再读盘，逐文件比内容。
-      const timer = this.mindmapNotifyTimers.get(key)
-      if (timer) clearTimeout(timer)
-      this.mindmapNotifyTimers.set(key, setTimeout(() => {
-        this.mindmapNotifyTimers.delete(key)
-        void this.notifyExternalMindmapChange(workspaceRoot)
-      }, MINDMAP_NOTIFY_DEBOUNCE_MS))
-    }
-    for (const dirRel of directories) {
-      if (existing.has(dirRel)) continue
-      try {
-        const watcher = watch(join(workspaceRoot, dirRel), { persistent: false }, onEvent)
-        watcher.on('error', () => {
-          existing.delete(dirRel)
-          try { watcher.close() } catch { /* 已关闭 */ }
-        })
-        existing.set(dirRel, watcher)
-      } catch {
-        // 目录不可监听（被删/权限）：TTL 兜底。
-      }
-    }
-    if (existing.size) this.mindmapWatchers.set(key, existing)
-    else this.mindmapWatchers.delete(key)
-  }
-
   releaseWorkspace(workspaceRoot: string): void {
     if (!workspaceRoot) return
     const key = workbenchRootKey(workspaceRoot)
@@ -585,13 +563,6 @@ export class NoteManager {
     if (timer) {
       clearTimeout(timer)
       this.mindmapNotifyTimers.delete(key)
-    }
-    const watchers = this.mindmapWatchers.get(key)
-    if (watchers) {
-      this.mindmapWatchers.delete(key)
-      for (const watcher of watchers.values()) {
-        try { watcher.close() } catch { /* 已关闭 */ }
-      }
     }
     this.mindmapScanCache.delete(key)
     this.mindmapSelfWrites.delete(key)
@@ -622,70 +593,44 @@ export class NoteManager {
     })
   }
 
-  shutdownMindmapWatchers(): void {
+  shutdownMindmapState(): void {
     for (const timer of this.mindmapNotifyTimers.values()) clearTimeout(timer)
     this.mindmapNotifyTimers.clear()
-    for (const watchers of this.mindmapWatchers.values()) {
-      for (const watcher of watchers.values()) {
-        try { watcher.close() } catch { /* 已关闭 */ }
-      }
-    }
-    this.mindmapWatchers.clear()
     this.mindmapScanCache.clear()
     this.mindmapSelfWrites.clear()
   }
 
   private async writeMindmap(workspaceRoot: string, fileName: string, fields: { id: string; source: string; title: string; platform?: string; updatedAt?: number; extras?: string[] }, body: string): Promise<string> {
-    return this.withSelfWrite(workspaceRoot, async () => {
-      const result = await writeMindmapFile(workspaceRoot, fileName, fields, body)
-      this.invalidateMindmapScan(workspaceRoot)
-      await this.recordSelfWrite(workspaceRoot, result, 'file')
-      return result
-    })
-  }
-
-  private async rewriteMindmapSource(workspaceRoot: string, relativePath: string, next: { source: string; title?: string }): Promise<string> {
-    return this.withSelfWrite(workspaceRoot, async () => {
-      const result = await rewriteMindmapFileSource(workspaceRoot, relativePath, next)
-      this.invalidateMindmapScan(workspaceRoot)
-      await this.recordSelfWrite(workspaceRoot, relativePath, 'file')
-      return result
-    })
-  }
-
-  private async renameMindmap(workspaceRoot: string, fromRelativePath: string, toFileName: string): Promise<string> {
-    return this.withSelfWrite(workspaceRoot, async () => {
-      const result = await renameMindmapFile(workspaceRoot, fromRelativePath, toFileName)
-      this.invalidateMindmapScan(workspaceRoot)
-      await this.recordSelfWrite(workspaceRoot, fromRelativePath, null)
-      await this.recordSelfWrite(workspaceRoot, result, 'file')
-      return result
-    })
-  }
-
-  private async removeMindmap(workspaceRoot: string, relativePath: string): Promise<void> {
-    return this.withSelfWrite(workspaceRoot, async () => {
-      await removeMindmapFile(workspaceRoot, relativePath)
-      this.invalidateMindmapScan(workspaceRoot)
-      await this.recordSelfWrite(workspaceRoot, relativePath, null)
-    })
-  }
-
-  /**
-   * 应用内写导图后补建 watcher（首次写入会创建目录），并让调用方接着记账。
-   *
-   * 不能用时间窗抑制自写事件：应用写完几百毫秒内用户在外部又改同一文件，
-   * 事件同样落在窗口里，会被误当成自写吞掉，面板就一直停在旧内容。
-   * 现在改为写后记录文件指纹，watcher 事件到达时逐个比对。
-   */
-  private async withSelfWrite<T>(workspaceRoot: string, operation: () => Promise<T>): Promise<T> {
-    const result = await operation()
-    // 首次写入会创建目录，此前 watcher 建不起来；按重扫后的目录清单补挂。
-    const scan = await scanMindmapFiles(workspaceRoot).catch(() => null)
-    if (scan) this.syncMindmapWatchers(workspaceRoot, scan.directories)
+    const result = await writeMindmapFile(workspaceRoot, fileName, fields, body)
+    this.invalidateMindmapScan(workspaceRoot)
+    await this.recordSelfWrite(workspaceRoot, result, 'file')
     return result
   }
 
+  private async rewriteMindmapSource(workspaceRoot: string, relativePath: string, next: { source: string; title?: string }): Promise<string> {
+    const result = await rewriteMindmapFileSource(workspaceRoot, relativePath, next)
+    this.invalidateMindmapScan(workspaceRoot)
+    await this.recordSelfWrite(workspaceRoot, relativePath, 'file')
+    return result
+  }
+
+  private async renameMindmap(workspaceRoot: string, fromRelativePath: string, toFileName: string): Promise<string> {
+    const result = await renameMindmapFile(workspaceRoot, fromRelativePath, toFileName)
+    this.invalidateMindmapScan(workspaceRoot)
+    await this.recordSelfWrite(workspaceRoot, fromRelativePath, null)
+    await this.recordSelfWrite(workspaceRoot, result, 'file')
+    return result
+  }
+
+  private async removeMindmap(workspaceRoot: string, relativePath: string): Promise<void> {
+    await removeMindmapFile(workspaceRoot, relativePath)
+    this.invalidateMindmapScan(workspaceRoot)
+    await this.recordSelfWrite(workspaceRoot, relativePath, null)
+  }
+
+  // 自写事件不能用时间窗抑制：应用写完几百毫秒内用户在外部又改同一文件，
+  // 事件同样落在窗口里，会被误当成自写吞掉，面板就一直停在旧内容。
+  // 因此写后记录文件指纹，watcher 事件到达时逐个比对。
   private async recordSelfWrite(workspaceRoot: string, relativePath: string, hash: string | null | 'file'): Promise<void> {
     const resolved = hash === 'file' ? await this.mindmapFileStamp(workspaceRoot, relativePath) : hash
     const key = workbenchRootKey(workspaceRoot)
@@ -728,22 +673,24 @@ export class NoteManager {
   private async notifyExternalMindmapChange(workspaceRoot: string): Promise<void> {
     const key = workbenchRootKey(workspaceRoot)
     const records = this.mindmapSelfWrites.get(key)
-    // 递归枚举整树：子目录里的导图同样是库成员，外部在子目录新建/修改也要感知。
+    // 全树枚举（与扫描同一忽略规则）：导图可在工作区任意目录，
+    // 外部在任意位置新建/修改导图都要感知。
     const present = new Set<string>()
     const collect = async (relativeDir: string, depth: number): Promise<void> => {
       if (depth > 8) return
       let inner: import('fs').Dirent[]
       try {
-        inner = await readdir(join(workspaceRoot, relativeDir), { withFileTypes: true })
+        inner = await readdir(relativeDir ? join(workspaceRoot, relativeDir) : workspaceRoot, { withFileTypes: true })
       } catch {
         return
       }
       for (const item of inner) {
-        if (item.isFile() && item.name.endsWith(MINDMAP_FILE_SUFFIX)) present.add(`${relativeDir}/${item.name}`)
-        else if (item.isDirectory()) await collect(`${relativeDir}/${item.name}`, depth + 1)
+        const rel = relativeDir ? `${relativeDir}/${item.name}` : item.name
+        if (item.isFile() && item.name.toLowerCase().endsWith(MINDMAP_FILE_SUFFIX)) present.add(rel)
+        else if (item.isDirectory() && !isWorkspaceIgnoredPath(rel)) await collect(rel, depth + 1)
       }
     }
-    await collect(MINDMAPS_DIR, 0)
+    await collect('', 0)
     let changed = !records || records.size === 0
     // 首次见到的文件：这次广播出去，同时记下当前指纹，之后同一文件再变才继续提示。
     let unseen = false
@@ -829,9 +776,9 @@ export class NoteManager {
     const scan = await this.mindmapScan(workspaceRoot)
     const sameId = scan.files.filter(file => file.id === entry.id)
     if (sameId.length > 1) throw new Error('目录里有多份同 id 导图文件，请先清理')
-    const fileName = sameId.length === 1
-      ? mindmapNestedPathOf(sameId[0].relativePath)
-      : null
+    // 同 id 文件已存在时原地覆盖（导图可在工作区任意位置，就地写盘不挪动用户组织好的文件）；
+    // 没有既有文件才按默认落盘位置 mindmaps/ 分配新文件名。
+    const fileName = sameId.length === 1 ? sameId[0].relativePath : null
     // 文档导图沿用文档名；会话/独立导图的 source 是 URL 或空，用标题做文件名。
     const stem = entry.source && !/^https?:\/\//.test(entry.source) ? docBaseOf(entry.source) : entry.title
     const target = fileName ?? await allocateMindmapFileName(workspaceRoot, stem, entry.id)
@@ -1106,9 +1053,11 @@ export class NoteManager {
       try {
         const file = await this.readFileAtPath(workspaceRoot, entry.fileSync.relativePath)
         if (!file) continue
-        const newName = await allocateMindmapFileName(workspaceRoot, newDocBase, entry.id)
         const fromPath = entry.fileSync.relativePath
-        if (file.relativePath === `${MINDMAPS_DIR}/${newName}`) {
+        // 导图可在工作区任意位置：改名就地发生在原目录，不挪回 mindmaps/。
+        const dirRel = fromPath.includes('/') ? fromPath.replace(/\/[^/]*$/, '') : ''
+        const newName = await allocateMindmapFileName(workspaceRoot, newDocBase, entry.id, dirRel)
+        if (file.relativePath === newName) {
           await this.rewriteMindmapSource(workspaceRoot, fromPath, { source: nextSource })
         } else {
           await this.rewriteMindmapSource(workspaceRoot, fromPath, { source: nextSource })
@@ -1116,7 +1065,7 @@ export class NoteManager {
           // 级联改名已发生：已打开的导图标签需要同步重映射，随调用链回执给渲染层。
           if (renamedTo !== fromPath) renames.push({ from: fromPath, to: renamedTo })
         }
-        entry.fileSync = { relativePath: `${MINDMAPS_DIR}/${newName}` }
+        entry.fileSync = { relativePath: newName }
         changed = true
       } catch (error) {
         console.warn('[MindmapIndex] 导图改名失败:', entry.fileSync.relativePath, error)
@@ -1603,16 +1552,15 @@ export class NoteManager {
 
       // 无外部改动 → 保存即落盘，文件始终是最新版本（与编辑 Markdown 文本一致）。
       // 嵌套路径原样保留：子目录是用户组织方式，保存不能把文件挪回根层。
-      const fileName = mindmapNestedPathOf(pointedFile.relativePath)
-      if (!fileName) throw new Error('导图文件路径无效')
+      // 导图可在工作区任意位置：就地写盘，不挪回 mindmaps/。
       await this.writeMindmap(
         workspaceRoot,
-        fileName,
+        pointedFile.relativePath,
         // roundtrip 全量 frontmatter：platform 与未知字段原样保留。
         { id: entry.id, source: entry.source, title: entry.title, platform: pointedFile.platform, updatedAt: entry.updatedAt, extras: pointedFile.extras },
         markdown
       )
-      entry.fileSync = { relativePath: `${MINDMAPS_DIR}/${fileName}` }
+      entry.fileSync = { relativePath: pointedFile.relativePath }
 
       return {
         id: entry.id, title: entry.title, markdown: entry.markdown, platform: pointedFile.platform || entry.platform || '',
@@ -1687,8 +1635,11 @@ export class NoteManager {
         const taken = new Set(scan.files.map(file => file.title || '未命名导图'))
         // 编号同时避开根层占用中的文件名：编号前创建的导图文件名可能已带 (n) 而标题未同步，
         // 只看标题会把新文件落进 `思维导图 (2) (2).mindmap.md` 这类嵌套名。
+        // 占用集合只统计新建落盘位置 mindmaps/ 根层的文件——导图可在工作区任意位置，
+        // 别处的同名文件不影响 mindmaps/ 内的分配。
         const occupiedNames = new Set(
           scan.files
+            .filter(file => file.relativePath.startsWith(`${MINDMAPS_DIR}/`))
             .map(file => file.relativePath.slice(MINDMAPS_DIR.length + 1))
             .filter(nested => !nested.includes('/'))
         )

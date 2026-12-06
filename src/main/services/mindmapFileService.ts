@@ -2,7 +2,7 @@
 import path from 'path'
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promises'
 import { randomUUID } from 'crypto'
-import { assertSafePath, markWorkspaceSelfWrite } from './workbenchService'
+import { assertSafePath, markWorkspaceSelfWrite, isWorkspaceIgnoredPath } from './workbenchService'
 import { normalizeMindmapIndentation, normalizeMindmapNewlines, validateMindmapMarkdown } from '../../shared/utils/mindmapEdits'
 import {
   MINDMAPS_DIR,
@@ -35,36 +35,31 @@ export interface MindmapScanResult {
   files: ScannedMindmapFile[]
   overflow: boolean
   unreadable: string[]
-  /** mindmaps 目录树内全部目录（相对工作区根的 POSIX 路径，含 mindmaps 根本身），供逐目录 watcher 使用。 */
-  directories: string[]
+  /** 本次扫描中被收养（补写 frontmatter id）的文件相对路径；noteManager 据此补自写指纹。 */
+  adopted: string[]
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
-
-function mindmapsDir(root: string): string {
-  return path.join(root, MINDMAPS_DIR)
-}
 
 function toPosix(p: string): string {
   return p.split(path.sep).join('/')
 }
 
 /**
- * 导图文件在 mindmaps 目录内的相对路径（POSIX，可含子目录层级）。
- * 不在 mindmaps 目录下、或后缀不符时返回 null。
+ * 工作区内导图文件路径合法性校验（POSIX 相对路径形式）。
+ * 导图不再要求位于 mindmaps/ 目录：合法条件仅为——相对工作区根、无路径穿越、
+ * 后缀为 .mindmap.md。返回规范化后的 POSIX 路径，非法时返回 null。
  */
-export function mindmapNestedPathOf(relativePath: string): string | null {
-  const normalized = relativePath.split('\\').join('/')
-  if (!normalized.startsWith(`${MINDMAPS_DIR}/`)) return null
-  const rest = normalized.slice(MINDMAPS_DIR.length + 1)
-  if (!rest) return null
-  if (!rest.endsWith(MINDMAP_FILE_SUFFIX)) return null
-  return rest
+export function mindmapVaultPathOf(relativePath: string): string | null {
+  const normalized = relativePath.split('\\').join('/').replace(/^\/+/, '')
+  if (!normalized || !normalized.toLowerCase().endsWith(MINDMAP_FILE_SUFFIX)) return null
+  if (/^\.{1,2}(?:\/|$)/.test(normalized) || normalized.includes('/../')) return null
+  if (normalized.split('/').some(segment => !segment)) return null
+  return normalized
 }
 
 export async function readMindmapFile(root: string, relativePath: string): Promise<ScannedMindmapFile> {
-  const name = mindmapNestedPathOf(relativePath)
-  if (!name) throw new Error('导图文件必须位于 mindmaps 目录内')
+  if (!mindmapVaultPathOf(relativePath)) throw new Error('导图文件路径非法')
   const abs = await assertSafePath(root, relativePath)
   const info = await lstat(abs)
   if (!info.isFile()) throw new Error('目标不是普通文件')
@@ -105,30 +100,31 @@ export function validateImportedBody(body: string): void {
 
 export async function scanMindmapFiles(root: string): Promise<MindmapScanResult> {
   const candidates: string[] = []
-  const directories: string[] = []
-  // 递归扫描：子目录里的导图同样是库成员，用户按主题分子目录整理是自然用法。
+  // 全树扫描：导图身份由 .mindmap.md 后缀与 frontmatter id 决定，不再限定 mindmaps/ 目录。
   // 深度设上限防御符号链接环；越界分支静默跳过。
+  // 跳过与文件树一致的高噪/内部目录（.git、.multideck、node_modules 等），
+  // 导图藏身其中的场景不存在，换来大工作区下的扫描成本可控。
   const collect = async (relativeDir: string, depth: number): Promise<void> => {
     if (depth > 8) return
     let inner: import('fs').Dirent[]
     try {
-      inner = await readdir(path.join(root, relativeDir), { withFileTypes: true, encoding: 'utf8' })
+      inner = await readdir(relativeDir ? path.join(root, relativeDir) : root, { withFileTypes: true, encoding: 'utf8' })
     } catch {
       return
     }
-    directories.push(relativeDir)
     for (const item of inner) {
-      if (item.isFile() && item.name.endsWith(MINDMAP_FILE_SUFFIX)) candidates.push(`${relativeDir}/${item.name}`)
-      else if (item.isDirectory()) await collect(`${relativeDir}/${item.name}`, depth + 1)
+      const rel = relativeDir ? `${relativeDir}/${item.name}` : item.name
+      if (item.isFile() && item.name.toLowerCase().endsWith(MINDMAP_FILE_SUFFIX)) candidates.push(rel)
+      else if (item.isDirectory() && !isWorkspaceIgnoredPath(rel)) await collect(rel, depth + 1)
     }
   }
-  await collect(MINDMAPS_DIR, 0)
-  if (!directories.length) return { files: [], overflow: false, unreadable: [], directories: [] }
+  await collect('', 0)
   if (candidates.length > MINDMAP_FILE_LIMIT) {
-    return { files: [], overflow: true, unreadable: [], directories }
+    return { files: [], overflow: true, unreadable: [], adopted: [] }
   }
   const files: ScannedMindmapFile[] = []
   const unreadable: string[] = []
+  const adopted: string[] = []
   for (const rel of candidates) {
     try {
       const abs = await assertSafePath(root, rel)
@@ -146,7 +142,29 @@ export async function scanMindmapFiles(root: string): Promise<MindmapScanResult>
         unreadable.push(rel)
         continue
       }
-      const parsed = parseMindmapFile(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
+      let parsed = parseMindmapFile(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
+      if (!isMindmapId(parsed.frontmatter.id)) {
+        // 无 id 键 → 扫描即收养：补写 frontmatter id，让外部创建/手写的导图文件
+        // 落进工作区就是库成员，与编辑器「保存即收养」语义一致但更及时。
+        // 已有 id 键但值非法 → 保留现状报 unreadable，不覆盖用户/外部工具写的内容。
+        if (parsed.frontmatter.id === undefined) {
+          const adoptedText = adoptFrontmatterId(text)
+          if (adoptedText !== null) {
+            try {
+              const tmp = `${abs}.${randomUUID()}.tmp`
+              markWorkspaceSelfWrite(root)
+              await writeFile(tmp, adoptedText, 'utf8')
+              await rename(tmp, abs)
+              adopted.push(rel)
+              parsed = parseMindmapFile(adoptedText.charCodeAt(0) === 0xfeff ? adoptedText.slice(1) : adoptedText)
+            } catch {
+              // 补写失败（只读/占用）按 unreadable 处理，不阻断其余文件
+              unreadable.push(rel)
+              continue
+            }
+          }
+        }
+      }
       if (!isMindmapId(parsed.frontmatter.id)) {
         unreadable.push(rel)
         continue
@@ -166,28 +184,58 @@ export async function scanMindmapFiles(root: string): Promise<MindmapScanResult>
       unreadable.push(rel)
     }
   }
-  return { files, overflow: false, unreadable, directories }
+  return { files, overflow: false, unreadable, adopted }
 }
 
-export async function allocateMindmapFileName(root: string, docBaseName: string, selfId: string): Promise<string> {
+const FRONTMATTER_SCAN_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
+
+/**
+ * 为无 frontmatter id 的导图文本补写 id 行（字节级最小介入）：
+ * - 已有 frontmatter（但没有 id 键）：id 插在首行 --- 之后，其余字节不动；
+ * - 无 frontmatter：前置一段最小 frontmatter（仅 id），正文原样保留；
+ * - 保留 BOM 与原文换行风格（CRLF/LF）。改写失败语义由调用方决定，这里返回 null 表示不适用。
+ */
+function adoptFrontmatterId(text: string): string | null {
+  const id = randomUUID()
+  const bom = text.charCodeAt(0) === 0xfeff ? '\uFEFF' : ''
+  const body = bom ? text.slice(1) : text
+  const eol = body.includes('\r\n') ? '\r\n' : '\n'
+  if (FRONTMATTER_SCAN_RE.test(body)) {
+    // frontmatter 存在但没有 id 键：id 插在首行 --- 之后，其余字节不动。
+    const headMatch = body.match(/^---[^\S\r\n]*(\r?\n)/)
+    if (!headMatch) return null
+    const insertAt = headMatch[0].length
+    return bom + body.slice(0, insertAt) + `id: ${id}` + headMatch[1] + body.slice(insertAt)
+  }
+  const head = `---${eol}id: ${id}${eol}---${eol}${eol}`
+  return bom + head + body
+}
+
+/**
+ * 在指定目录（默认生成落盘位置 mindmaps/）内为导图分配空名。
+ * 返回工作区内相对路径（POSIX）；同 id 的占用名视为可复用（原位覆盖语义由调用方决定）。
+ */
+export async function allocateMindmapFileName(root: string, docBaseName: string, selfId: string, targetDir: string = MINDMAPS_DIR): Promise<string> {
   const stem = sanitizeMindmapFileName(docBaseName)
+  // targetDir 为空串 = 工作区根目录：导图可能在根层，拼接不能产生前导斜杠。
+  const joinRel = (name: string): string => (targetDir ? `${targetDir}/${name}` : name)
   let candidate = `${stem}${MINDMAP_FILE_SUFFIX}`
   let counter = 2
   for (;;) {
-    const abs = path.join(mindmapsDir(root), candidate)
+    const abs = path.join(root, targetDir, candidate)
     try {
       const info = await lstat(abs)
-      if (!info.isFile()) return candidate
+      if (!info.isFile()) return joinRel(candidate)
       try {
-        const existing = await readMindmapFile(root, `${MINDMAPS_DIR}/${candidate}`)
-        if (existing.id === selfId) return candidate
+        const existing = await readMindmapFile(root, joinRel(candidate))
+        if (existing.id === selfId) return joinRel(candidate)
       } catch {
         // 无法解析的占用名同样跳过
       }
       candidate = `${stem} (${counter})${MINDMAP_FILE_SUFFIX}`
       counter++
     } catch (err: unknown) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return candidate
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return joinRel(candidate)
       throw err
     }
   }
@@ -199,12 +247,10 @@ export async function writeMindmapFile(
   fields: MindmapFileFields,
   body: string
 ): Promise<string> {
-  // fileName 是 mindmaps 目录内相对路径：新建统一落根层，但保存既有文件可能在子目录。
-  if (!mindmapNestedPathOf(`${MINDMAPS_DIR}/${fileName}`)) throw new Error('导图文件名非法')
-  if (/^\.{1,2}(?:\/|$)/.test(fileName) || fileName.includes('/../') || fileName.includes('\\')) throw new Error('导图文件名非法')
-  const dir = mindmapsDir(root)
-  await mkdir(dir, { recursive: true })
-  const abs = await assertSafePath(root, `${MINDMAPS_DIR}/${fileName}`)
+  // fileName 是工作区内相对路径（POSIX）：生成产物落在 mindmaps/，既有文件原地覆盖（可能在任意目录）。
+  const normalized = mindmapVaultPathOf(fileName)
+  if (!normalized) throw new Error('导图文件路径非法')
+  const abs = await assertSafePath(root, normalized)
   await mkdir(path.dirname(abs), { recursive: true })
   const tmp = `${abs}.${randomUUID()}.tmp`
   // 导图写盘不经 workbench:write-file：补自写指纹，避免 vault 整树 watcher 把防抖保存广播成外部变更。
@@ -215,7 +261,7 @@ export async function writeMindmapFile(
   } finally {
     await rm(tmp, { force: true }).catch(() => undefined)
   }
-  return `${MINDMAPS_DIR}/${fileName}`
+  return normalized
 }
 
 export async function rewriteMindmapFileSource(root: string, relativePath: string, next: { source: string; title?: string }): Promise<string> {
@@ -240,17 +286,25 @@ export async function rewriteMindmapFileSource(root: string, relativePath: strin
   return relativePath
 }
 
-export async function renameMindmapFile(root: string, fromRelativePath: string, toFileName: string): Promise<string> {
+/**
+ * 重命名/移动导图文件到目标工作区相对路径（POSIX）。
+ * 导图可在工作区任意位置：目标路径保留调用方指定的目录（通常为原目录），不做 mindmaps/ 归位。
+ */
+export async function renameMindmapFile(root: string, fromRelativePath: string, toRelativePath: string): Promise<string> {
   const from = await assertSafePath(root, fromRelativePath)
-  const to = await assertSafePath(root, `${MINDMAPS_DIR}/${toFileName}`)
+  const normalized = mindmapVaultPathOf(toRelativePath)
+  if (!normalized) throw new Error('导图文件路径非法')
+  if (normalized === fromRelativePath.split('\\').join('/')) return normalized
+  const to = await assertSafePath(root, normalized)
   try {
     await lstat(to)
-    throw new Error(`目标路径已存在: ${toFileName}`)
+    throw new Error(`目标路径已存在: ${normalized}`)
   } catch (err: unknown) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
   }
+  await mkdir(path.dirname(to), { recursive: true })
   await rename(from, to)
-  return `${MINDMAPS_DIR}/${toFileName}`
+  return normalized
 }
 
 export async function removeMindmapFile(root: string, relativePath: string): Promise<void> {

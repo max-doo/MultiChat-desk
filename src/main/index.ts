@@ -473,7 +473,7 @@ if (!gotTheLock) {
     sessionManager.destroyAllSessions()
     externalBrowserAuthService.dispose()
     unwatchAllWorkspaces()
-    getNoteManager()?.shutdownMindmapWatchers()
+    getNoteManager()?.shutdownMindmapState()
     globalShortcut.unregisterAll()
     destroyTray()
   })

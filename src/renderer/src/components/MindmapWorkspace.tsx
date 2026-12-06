@@ -795,6 +795,11 @@ export default function MindmapWorkspace({
 
   const renderEntry = (entry: MindmapLibraryEntry): JSX.Element => {
     const isActive = entry.id === activeId
+    // 所在文件夹（工作区相对，去掉文件名）：导图可在工作区任意位置后，
+    // 路径成为条目身份的一部分——同名导图靠它区分。位于根目录时不显示（没有可说的）。
+    const parentDir = entry.relativePath.includes('/')
+      ? entry.relativePath.replace(/\/[^/]*$/, '')
+      : ''
     return (
       <div key={entry.id} className="group">
         <button
@@ -811,7 +816,20 @@ export default function MindmapWorkspace({
             size={19}
             className={`shrink-0 ${entry.stale ? 'text-gray-300' : 'text-indigo-500 dark:text-indigo-400'}`}
           />
-          <span className={`flex-1 min-w-0 truncate ${entry.stale ? 'text-gray-400 line-through' : ''}`}>{entry.title}</span>
+          <span className="flex-1 min-w-0">
+            <span className={`block truncate ${entry.stale ? 'text-gray-400 line-through' : ''}`}>{entry.title}</span>
+            {parentDir && (
+              <span
+                className="block truncate text-caption text-gray-400 dark:text-gray-500 leading-tight"
+                // rtl + 左对齐是开头截断的标准技巧：省略号落在路径开头，
+                // 区分度最高的末尾几级始终可见；不加 unicode-bidi 以免 plaintext 重置方向使技巧失效。
+                style={{ direction: 'rtl', textAlign: 'left' }}
+                title={parentDir}
+              >
+                {parentDir}
+              </span>
+            )}
+          </span>
           <span
             role="button"
             tabIndex={-1}

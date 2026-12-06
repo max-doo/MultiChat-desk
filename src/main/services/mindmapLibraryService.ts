@@ -7,8 +7,9 @@ import { listWorkspaceRegistrations } from './workbenchService'
 /**
  * 导图库服务：导图以文件 id 为主键的跨库寻址薄层。
  *
- * 库只有两类：全局库（物理合并后 = 默认知识库 mindmaps/，会话来源与无来源导图）与
- * 各已授权工作区的 vault 库（<工作区>/mindmaps，文档来源导图）。
+ * 库只有两类：全局库（物理合并后 = 默认知识库，会话来源与无来源导图）与
+ * 各已授权工作区的 vault 库。成员资格由 frontmatter id + 全树扫描决定，
+ * 与目录位置无关（mindmaps/ 仅是生成导图的默认落盘位置）。
  * 文件 IO 与扫描/watcher/自写指纹机制全部委托 NoteManager 的根级 API，
  * 本服务只做定位、路由、聚合与失效标记，不持有第二套缓存。
  */

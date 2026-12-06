@@ -61,13 +61,13 @@ export interface ConversationMindmap {
   workbenchScope?: WorkbenchMindmapScope
   /** 仅工作台导图：上次确认绑定的文档相对路径。 */
   source?: string
-  /** 仅工作台导图：导出文件在工作区内的相对路径（位于 mindmaps/）。 */
+  /** 仅工作台导图：导出文件在工作区内的相对路径（可在任意目录，不局限于 mindmaps/）。 */
   fileSync?: MindmapFileSync
 }
 
 export interface MindmapFileSync { relativePath: string }
 
-/** 导图索引项：由 mindmaps/ 下全部 `.mindmap.md` 文件扫描派生，不落盘。vault 与全局库共用。 */
+/** 导图索引项：由工作区全树 `.mindmap.md` 文件扫描派生（排除高噪目录），不落盘。vault 与全局库共用。 */
 export interface WorkbenchMindmapIndexEntry {
   id: string
   /** 软链接来源：文档为工作区相对路径（POSIX），会话为完整 URL，无来源为空串。 */
@@ -93,7 +93,7 @@ export interface MindmapLibraryEntry {
   location: 'global' | 'vault'
   /** vault 库时的工作区根路径。 */
   vaultRoot?: string
-  /** 库内相对路径（mindmaps/ 前缀，POSIX）。 */
+  /** 工作区内相对路径（POSIX）。 */
   relativePath: string
   /** 文档来源失效（指向的文档已不存在）；会话/无来源永不置 true。 */
   stale?: boolean
