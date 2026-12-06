@@ -2,6 +2,46 @@
 
 ## 2026-12-06
 
+### 12:14 | Codex
+
+- done: 提交当前代码修改（不含 promo-studio）：按功能拆分为导图库去目录化与新建导图/绘图、工作台主编辑区网页标签、性能方案与视频知识抽离三个 commit
+- added:
+  - `docs/video/promo-production-knowledge.md`
+  - `docs/workbench/workbench-editor-browser-tab-impl-plan.md`
+  - `docs/workbench/workbench-file-switch-perf-impl-plan.md`
+  - `src/renderer/src/components/workbench/KbBrowserSurface.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchWebTabsHost.tsx`
+  - `src/renderer/src/components/workbench/kbBrowserTabOps.ts`
+  - `src/renderer/src/components/workbench/workbenchWebTabStore.ts`
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+  - `docs/DOCS_INDEX.md`
+  - `docs/agent/browser-use-impl-contract.md`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+  - `src/main/index.ts`
+  - `src/main/noteManager.ts`
+  - `src/main/services/browserUse/BrowserUseService.ts`
+  - `src/main/services/mindmapFileService.ts`
+  - `src/main/services/mindmapLibraryService.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/renderer/src/components/free/file/FreeFilePaneContent.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+  - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTabBar.tsx`
+  - `src/renderer/src/components/workbench/kbBrowserSlotStore.ts`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/shared/types/notes.ts`
+  - `src/shared/types/workbench.ts`
+  - `src/shared/utils/workbenchDefaultFolders.ts`
+
 ### 12:10 | Codex
 
 - done: 视频制作知识从记忆层抽离：新建 docs/video/promo-production-knowledge.md 独立知识库（窗口采集/实机采集/Remotion/UI复刻/音乐对点/文件搬运六节），DOCS_INDEX 同步登记；KNOWLEDGE.md 删除宣传片制作章节及散落在构建验证、开发工作流中的 4 条录屏/采集经验（内容已迁移），INDEX.md 移除 promo-shotcraft 路由与失效触发词、补视频文档去向说明；SESSION_LOG 删除 6 条纯视频制作条目并清理 1 处混入提交记录的 promo-studio 文本
