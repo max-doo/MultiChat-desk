@@ -35,7 +35,7 @@ import { useAnnotationStore } from '../../store/annotationStore'
 import { useGitLineDiff } from '../../hooks/useGitLineDiff'
 import { readEditorScroll, rememberEditorScroll } from './workbenchEditorScroll'
 import WorkbenchFindReplaceBar from './WorkbenchFindReplaceBar'
-import WorkbenchDataTable from './WorkbenchDataTable'
+import WorkbenchDataTable, { type GridStructuralOp } from './WorkbenchDataTable'
 import WorkbenchHtmlVisualEditor, {
   type WorkbenchHtmlVisualEditorHandle
 } from './WorkbenchHtmlVisualEditor'
@@ -49,7 +49,13 @@ import {
   type WorkbenchDrawioPreviewHandle
 } from './WorkbenchDrawioPreview'
 import { formatFileSize } from '../../utils/formatBytes'
-import { parseCsvText } from '../../utils/csvTable'
+import {
+  applyCsvCellEdits,
+  applyCsvStructuralOp,
+  parseCsvDocument,
+  serializeCsvGrid,
+  type CsvStructuralKind
+} from '../../utils/csvTable'
 import { AppIcon } from '../icons/AppIcon'
 import {
   PreviewFallbackState,
@@ -79,12 +85,93 @@ const LONG_LINE_HIGHLIGHT_LIMIT = 2_000
 const LARGE_FILE_HIGHLIGHT_BYTES = 1024 * 1024
 
 /**
- * CSV/TSV 表格视图：解析只在文本真正变化时重跑（useMemo 按引用），
- * 网格化与渲染全部复用 WorkbenchDataTable（与 xlsx 预览同源的两档渲染与划词链路）。
+ * CSV/TSV 表格视图：网格化与渲染复用 WorkbenchDataTable（与 xlsx 同源的编辑交互）。
+ * 编辑模型：activeFileContent（纯文本）是唯一事实源——每次提交在当前文本上重解析、
+ * 变换网格后整体重序列化回写，走通用文本写盘链（防抖自动保存/冲突裁决/快照撤销
+ * 全部零成本继承）；行尾/分隔符/BOM/末尾换行按解析观测值沿用，规范化噪音仅限
+ * ragged 行补平与引用风格统一（CSV 编辑器通行取舍，首编辑一次性发生）。
+ * 结构操作只开放行列增删：合并/行高列宽没有 CSV 落盘形式，经 structuralKinds
+ * 白名单从网格界面裁剪。
  */
-function CsvTableView({ isActive = true }: { isActive?: boolean }): JSX.Element {
+const CSV_STRUCTURAL_KINDS: CsvStructuralKind[] = ['insert-rows', 'remove-rows', 'insert-cols', 'remove-cols']
+
+function CsvTableView({
+  isActive = true,
+  editable = false,
+  hostRef
+}: {
+  isActive?: boolean
+  editable?: boolean
+  hostRef?: React.MutableRefObject<HTMLDivElement | null>
+}): JSX.Element {
+  const paneStore = useWorkbenchPaneStoreApi()
   const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
-  const grid = useMemo(() => parseCsvText(activeFileContent ?? ''), [activeFileContent])
+  const grid = useMemo(() => parseCsvDocument(activeFileContent ?? ''), [activeFileContent])
+
+  // 写入闭环的解析缓存：提交时若 store 文本与 grid 同源则复用解析结果，
+  // 避免每次单元格提交都全量重解析一遍大文件
+  const parsedCacheRef = useRef<{ text: string; grid: typeof grid } | null>(null)
+  parsedCacheRef.current = { text: activeFileContent ?? '', grid }
+
+  /** 在当前 store 文本上应用网格变换并重序列化回写；返回 false 表示文本已被外部改写应放弃 */
+  const rewriteGrid = useCallback(
+    (apply: (rows: string[][], colCount: number) => { rows: string[][]; colCount: number }): boolean => {
+      const state = paneStore.getState()
+      const text = state.activeFileContent ?? ''
+      const cache = parsedCacheRef.current
+      const base = cache && cache.text === text ? cache.grid : parseCsvDocument(text)
+      const next = apply(base.rows, base.colCount)
+      const nextText = serializeCsvGrid(next.rows, next.colCount, base.format)
+      if (nextText === text) return false
+      state.updateActiveContent(nextText)
+      return true
+    },
+    [paneStore]
+  )
+
+  const handleCommit = useCallback(
+    async (r: number, c: number, text: string): Promise<{ display: string } | null> => {
+      rewriteGrid((rows, colCount) => applyCsvCellEdits(rows, colCount, [{ r, c, text }]))
+      // CSV 网格无锁定/类型化概念：显示串即文本本身
+      return { display: text }
+    },
+    [rewriteGrid]
+  )
+
+  const handleBatchEdit = useCallback(
+    async (
+      edits: { r: number; c: number; text: string }[]
+    ): Promise<{ ok: boolean; applied: number } | null> => {
+      if (edits.length === 0) return { ok: true, applied: 0 }
+      rewriteGrid((rows, colCount) => applyCsvCellEdits(rows, colCount, edits))
+      return { ok: true, applied: edits.length }
+    },
+    [rewriteGrid]
+  )
+
+  const handleStructuralOp = useCallback(
+    async (ops: GridStructuralOp[]): Promise<{ ok: boolean; error?: string }> => {
+      // UI 菜单只暴露白名单种类；此处仍防御性过滤（命令式 ref 调用绕过菜单时兜底）
+      const supported = ops.filter(
+        (op): op is Extract<GridStructuralOp, { kind: CsvStructuralKind }> =>
+          CSV_STRUCTURAL_KINDS.includes(op.kind as CsvStructuralKind)
+      )
+      if (supported.length !== ops.length) return { ok: false, error: '该操作不受 CSV 支持' }
+      rewriteGrid((rows, colCount) => {
+        let curRows = rows
+        let curCols = colCount
+        for (const op of supported) {
+          const next = applyCsvStructuralOp(curRows, curCols, op)
+          curRows = next.rows
+          curCols = next.colCount
+        }
+        return { rows: curRows, colCount: curCols }
+      })
+      return { ok: true }
+    },
+    [rewriteGrid]
+  )
+
   if (grid.rows.length === 0) {
     return (
       <div className="flex-1 h-full flex items-center justify-center text-[#a3a3a3] text-body bg-white dark:bg-gray-900 select-none">
@@ -93,8 +180,24 @@ function CsvTableView({ isActive = true }: { isActive?: boolean }): JSX.Element 
     )
   }
   return (
-    <div className="flex-1 h-full relative overflow-hidden">
-      <WorkbenchDataTable rows={grid.rows} colCount={grid.colCount} isActive={isActive} />
+    <div ref={hostRef} className="flex-1 h-full relative overflow-hidden">
+      <WorkbenchDataTable
+        rows={grid.rows}
+        colCount={grid.colCount}
+        isActive={isActive}
+        editing={
+          editable
+            ? {
+                onCommit: handleCommit,
+                // 显示串即提交文本：无需容器侧二次校正，重渲染由 store 文本闭环驱动
+                onDisplayUpdate: () => undefined,
+                structuralKinds: CSV_STRUCTURAL_KINDS,
+                onStructuralOp: handleStructuralOp,
+                onBatchEdit: handleBatchEdit
+              }
+            : undefined
+        }
+      />
     </div>
   )
 }
@@ -549,7 +652,7 @@ export default function WorkbenchCodePreview({
     const lower = (activeFilePath || '').toLowerCase()
     return lower.endsWith('.html') || lower.endsWith('.htm')
   }, [activeFilePath])
-  // CSV/TSV 走表格/源码双视图：表格是只读结构化预览，源码即文本编辑态（同 HTML 源码）
+  // CSV/TSV 走表格/源码双视图：表格态是可编辑结构化网格（提交重序列化回文本），源码即文本编辑态（同 HTML 源码）
   const isCsvFile = useMemo(() => {
     const lower = (activeFilePath || '').toLowerCase()
     return lower.endsWith('.csv') || lower.endsWith('.tsv')
@@ -594,13 +697,16 @@ export default function WorkbenchCodePreview({
   } | null>(null)
   const hadConflictRef = useRef(false)
 
-  // HTML 源码模式即为可编辑状态；CSV 同理（源码态可编辑，表格态只读）；其他代码文件沿用查看/编辑分离
+  // HTML 源码模式即为可编辑状态；CSV 同理（源码态可编辑）；其他代码文件沿用查看/编辑分离
   const activeFileReadOnly = useWorkbenchStore((s) => s.activeFileReadOnly)
   const isEditable = activeFileReadOnly
     ? false
     : isHtmlFile || isCsvFile || isDrawioFile
       ? viewMode === 'source'
       : isEditing
+  // CSV 表格态也是编辑表面（网格编辑经重序列化走同一文本写盘链）；
+  // 跟随者只读与超上限文件不开放编辑，与源码态同闸口
+  const csvTableEditable = isCsvFile && viewMode === 'table' && !activeFileReadOnly && !activeFileOversized
 
   // 同步表面状态到 store：浅色表面决定宿主 UI 配色（HTML 渲染/可视化编辑、CSV 表格），
   // 可编辑态决定状态徽标显隐。
@@ -613,9 +719,9 @@ export default function WorkbenchCodePreview({
   const chromeLight = isCsvFile && viewMode === 'table'
   useEffect(() => {
     const store = wbStoreApi.getState()
-    store.setCodePreviewEditable(isEditable)
+    store.setCodePreviewEditable(isEditable || csvTableEditable)
     store.setLightPreviewSurface(isLightSurface)
-  }, [isEditable, isLightSurface])
+  }, [isEditable, csvTableEditable, isLightSurface])
 
   useEffect(() => {
     return () => {
@@ -676,18 +782,23 @@ export default function WorkbenchCodePreview({
 
   // Ctrl+Z 兜底：CM6 的撤销栈随编辑器重建清空，切换文件后回退到标签页级快照。
   // CM6 history 仍有内容时让给原生撤销；drawio 画布内由 drawio 自己处理。
+  const csvGridHostRef = useRef<HTMLDivElement | null>(null)
   const codeOwnsTarget = useCallback((target: EventTarget | null): boolean => {
     if (!(target instanceof Node)) return false
-    return !!cmHostRef.current?.contains(target)
+    if (cmHostRef.current?.contains(target)) return true
+    // CSV 表格编辑态：网格捕获输入框/单元格都在表格宿主内，Ctrl+Z 归快照链
+    return !!csvGridHostRef.current?.contains(target)
   }, [])
   const codeNativeUndo = useCallback((): boolean => {
     const view = cmViewRef.current
-    if (!view) return true
+    // 表格/渲染态下 CM6 未挂载（view 为 null）：不存在原生撤销栈，
+    // 返回 true 会让快照兜底永远不触发——未挂载即视为无原生栈
+    if (!view) return false
     return undoDepth(view.state) > 0
   }, [])
   const codeNativeRedo = useCallback((): boolean => {
     const view = cmViewRef.current
-    if (!view) return true
+    if (!view) return false
     return redoDepth(view.state) > 0
   }, [])
   useWorkbenchSnapshotUndo({
@@ -1475,7 +1586,7 @@ export default function WorkbenchCodePreview({
                             ? viewActiveClass
                             : viewIdleClass
                         }`}
-                        title="结构化表格预览（只读）"
+                        title="结构化表格视图"
                       >
                         表格
                       </button>
@@ -1611,7 +1722,7 @@ export default function WorkbenchCodePreview({
         ) : isCsvFile && viewMode === 'table' ? (
           /* CSV 表格预览：activeFileContent 已是 debounce 同步后的最新文本；
              切换瞬间 handleModeClick 先 flush 掉 pending 同步，网格即用户当下编辑态 */
-          <CsvTableView key={activeFilePath || 'csv'} isActive={isActive} />
+          <CsvTableView key={activeFilePath || 'csv'} isActive={isActive} editable={csvTableEditable} hostRef={csvGridHostRef} />
         ) : activeFileOversized ? (
           <PreviewFallbackState
             theme="dark"

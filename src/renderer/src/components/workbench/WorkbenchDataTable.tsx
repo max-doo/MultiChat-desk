@@ -131,6 +131,12 @@ export interface WorkbenchDataTableProps {
     onBatchEdit?: (
       edits: { r: number; c: number; text: string }[]
     ) => Promise<{ ok: boolean; applied?: number; skipped?: number; error?: string } | null>
+    /**
+     * 支持的结构操作白名单（格式能力而非权限）：未列出种类的菜单项与热区整体隐藏。
+     * 缺省视为全支持（xlsx 既有行为）；CSV 这类无合并/尺寸语义的格式用白名单裁剪界面，
+     * 避免把永远不可用的菜单项呈给用户。
+     */
+    structuralKinds?: GridStructuralOp['kind'][]
   }
   /** 选区合并态变化上报（xlsx 工具栏置灰依据；null = 选区清空）。浅比较由消费方负责 */
   onSelectionInfoChange?: (info: GridSelectionInfo | null) => void
@@ -352,6 +358,16 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   // rows 高频读取用 ref，编辑提交回调不因 rows 引用变化而失效
   const rowsRef = useRef(rows)
   rowsRef.current = rows
+
+  /** 结构操作能力白名单：缺省全支持（xlsx 语义不变），CSV 等格式裁剪后隐藏对应菜单/热区 */
+  const supportsStructural = useCallback(
+    (kind: GridStructuralOp['kind']): boolean => {
+      if (!editing?.onStructuralOp) return false
+      if (!editing.structuralKinds) return true
+      return editing.structuralKinds.includes(kind)
+    },
+    [editing]
+  )
 
   const isCellLocked = useCallback(
     (r: number, c: number): boolean => {
@@ -776,39 +792,52 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       const count = end - start + 1
       const rowsLabel = count > 1 ? ` ${count} 行` : '行'
       const items: GridEditMenuItem[] = [
-        {
-          key: 'insert-above',
-          label: `在上方插入${rowsLabel}`,
-          icon: 'arrow_up_to_line',
-          disabled: perms?.insertRows === false,
-          onClick: () => void runStructuralOpsRef.current([{ kind: 'insert-rows', index: start, count }])
-        },
-        {
-          key: 'insert-below',
-          label: `在下方插入${rowsLabel}`,
-          icon: 'arrow_down_to_line',
-          disabled: perms?.insertRows === false,
-          onClick: () => void runStructuralOpsRef.current([{ kind: 'insert-rows', index: end + 1, count }])
-        },
-        {
-          key: 'delete-rows',
-          label: `删除${rowsLabel}`,
-          icon: 'delete_outline',
-          danger: true,
-          disabled: perms?.deleteRows === false,
-          onClick: () => void runStructuralOpsRef.current([{ kind: 'remove-rows', index: start, count }])
-        },
-        {
-          key: 'row-height',
-          label: '行高…',
-          dividerBefore: true,
-          disabled: perms?.formatRows === false,
-          onClick: () => openSizeModal('row', start, end)
-        }
+        ...(supportsStructural('insert-rows')
+          ? [
+              {
+                key: 'insert-above',
+                label: `在上方插入${rowsLabel}`,
+                icon: 'arrow_up_to_line',
+                disabled: perms?.insertRows === false,
+                onClick: () => void runStructuralOpsRef.current([{ kind: 'insert-rows', index: start, count }])
+              },
+              {
+                key: 'insert-below',
+                label: `在下方插入${rowsLabel}`,
+                icon: 'arrow_down_to_line',
+                disabled: perms?.insertRows === false,
+                onClick: () => void runStructuralOpsRef.current([{ kind: 'insert-rows', index: end + 1, count }])
+              }
+            ]
+          : []),
+        ...(supportsStructural('remove-rows')
+          ? [
+              {
+                key: 'delete-rows',
+                label: `删除${rowsLabel}`,
+                icon: 'delete_outline' as const,
+                danger: true,
+                disabled: perms?.deleteRows === false,
+                onClick: () => void runStructuralOpsRef.current([{ kind: 'remove-rows', index: start, count }])
+              }
+            ]
+          : []),
+        ...(supportsStructural('set-row-size')
+          ? [
+              {
+                key: 'row-height',
+                label: '行高…',
+                dividerBefore: true,
+                disabled: perms?.formatRows === false,
+                onClick: () => openSizeModal('row', start, end)
+              }
+            ]
+          : [])
       ]
+      if (items.length === 0) return
       setEditMenu({ x, y, items })
     },
-    [editing, axisTarget, openSizeModal]
+    [editing, axisTarget, openSizeModal, supportsStructural]
   )
 
   const openColHeaderMenu = useCallback(
@@ -818,37 +847,50 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       const count = end - start + 1
       const colsLabel = count > 1 ? ` ${count} 列` : '列'
       const items: GridEditMenuItem[] = [
-        {
-          key: 'insert-left',
-          label: `在左侧插入${colsLabel}`,
-          disabled: perms?.insertCols === false,
-          onClick: () => void runStructuralOpsRef.current([{ kind: 'insert-cols', index: start, count }])
-        },
-        {
-          key: 'insert-right',
-          label: `在右侧插入${colsLabel}`,
-          disabled: perms?.insertCols === false,
-          onClick: () => void runStructuralOpsRef.current([{ kind: 'insert-cols', index: end + 1, count }])
-        },
-        {
-          key: 'delete-cols',
-          label: `删除${colsLabel}`,
-          icon: 'delete_outline',
-          danger: true,
-          disabled: perms?.deleteCols === false,
-          onClick: () => void runStructuralOpsRef.current([{ kind: 'remove-cols', index: start, count }])
-        },
-        {
-          key: 'col-width',
-          label: '列宽…',
-          dividerBefore: true,
-          disabled: perms?.formatCols === false,
-          onClick: () => openSizeModal('col', start, end)
-        }
+        ...(supportsStructural('insert-cols')
+          ? [
+              {
+                key: 'insert-left',
+                label: `在左侧插入${colsLabel}`,
+                disabled: perms?.insertCols === false,
+                onClick: () => void runStructuralOpsRef.current([{ kind: 'insert-cols', index: start, count }])
+              },
+              {
+                key: 'insert-right',
+                label: `在右侧插入${colsLabel}`,
+                disabled: perms?.insertCols === false,
+                onClick: () => void runStructuralOpsRef.current([{ kind: 'insert-cols', index: end + 1, count }])
+              }
+            ]
+          : []),
+        ...(supportsStructural('remove-cols')
+          ? [
+              {
+                key: 'delete-cols',
+                label: `删除${colsLabel}`,
+                icon: 'delete_outline' as const,
+                danger: true,
+                disabled: perms?.deleteCols === false,
+                onClick: () => void runStructuralOpsRef.current([{ kind: 'remove-cols', index: start, count }])
+              }
+            ]
+          : []),
+        ...(supportsStructural('set-col-size')
+          ? [
+              {
+                key: 'col-width',
+                label: '列宽…',
+                dividerBefore: true,
+                disabled: perms?.formatCols === false,
+                onClick: () => openSizeModal('col', start, end)
+              }
+            ]
+          : [])
       ]
+      if (items.length === 0) return
       setEditMenu({ x, y, items })
     },
-    [editing, axisTarget, openSizeModal]
+    [editing, axisTarget, openSizeModal, supportsStructural]
   )
 
   /** 单元格右键菜单（编辑模式）：复制/粘贴/清除 + 合并语义 */
@@ -889,7 +931,11 @@ function WorkbenchDataTable(props, ref): JSX.Element {
           dividerBefore: true,
           onClick: () => handleClearSelectionRef.current()
         },
-        ...(action.canUnmerge
+        // 合并/取消合并是 xlsx 语义：格式不支持（CSV 这类纯文本网格）时整体隐藏，
+        // 不做永久置灰的界面噪音
+        ...(!supportsStructural('merge-cells')
+          ? []
+          : action.canUnmerge
           ? [
               {
                 key: 'unmerge',
@@ -911,7 +957,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       ]
       setEditMenu({ x, y, items })
     },
-    [editing, colCount]
+    [editing, colCount, supportsStructural]
   )
   const openCellMenuRef = useRef(openCellMenu)
   openCellMenuRef.current = openCellMenu
@@ -1039,6 +1085,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   const renderResizeStrip = useCallback(
     (axis: 'row' | 'col', index: number): JSX.Element | null => {
       if (!editing?.onStructuralOp) return null
+      if (!supportsStructural(axis === 'row' ? 'set-row-size' : 'set-col-size')) return null
       if (axis === 'row' && editing.structurePerms?.formatRows === false) return null
       if (axis === 'col' && editing.structurePerms?.formatCols === false) return null
       // 热区整体收在格内（不溢出到相邻格）：border-collapse 表格里相邻表头是
@@ -1055,7 +1102,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
         />
       )
     },
-    [editing, beginResizeDrag]
+    [editing, beginResizeDrag, supportsStructural]
   )
 
   // ---- 命令式操作（xlsx 工具栏经 ref 调用）：行列目标取未扩张原始选区的轴跨度，
