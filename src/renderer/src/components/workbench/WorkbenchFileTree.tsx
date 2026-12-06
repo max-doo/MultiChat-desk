@@ -484,11 +484,29 @@ function getNodeIcon(node: WorkbenchFileNode): { icon: string; color: string } {
   return { icon: 'draft', color: 'text-text-secondary/70' }
 }
 
-/** 新建菜单 / 内联新建输入框的类型图标：markdown 沿用 note_add 特殊态，其余按类型文件图标。 */
+/** 新建菜单 / 内联新建输入框的类型图标：与文件树中的类型图标保持一致。 */
 function CreateFileKindIcon({ fileKind }: { fileKind: WorkbenchCreateFileKind }): JSX.Element {
   const meta = CREATE_FILE_KIND_DEFAULTS[fileKind]
   if (fileKind === 'markdown') {
-    return <AppIcon name="note_add" size={19} className="shrink-0 text-blue-500" />
+    return (
+      <AppIcon
+        name="description"
+        size={19}
+        className="shrink-0 text-blue-500 dark:text-blue-400"
+      />
+    )
+  }
+  if (fileKind === 'mindmap') {
+    return (
+      <AppIcon
+        name="diagram_flow_horizontal"
+        size={19}
+        className="shrink-0 text-indigo-500 dark:text-indigo-400"
+      />
+    )
+  }
+  if (fileKind === 'drawio') {
+    return <AppIcon name="diagram_flow_vertical" size={19} className="shrink-0 text-[#F08705]" />
   }
   return (
     <FileTypeIcon
