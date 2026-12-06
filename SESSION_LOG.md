@@ -2,6 +2,15 @@
 
 ## 2026-12-06
 
+### 23:33 | Codex
+
+- done: F3 修复：普通文件外部重命名标签跟随 relink（dea0d907）。CDP 探针验收 5/5 全过（ren-verify.mjs：同指纹语料跟随/dirty 保留写新路径/真删除不误链/跨目录移动/歧义放弃）；过程中发现并修复并发缺陷 activeTabPath 漏迁移导致编辑器永久空白（ren-verify-t2.mjs 聚焦复现）
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+- lesson(promoted): 重命名检测的 size+mtime 指纹必须叠加「新路径守卫」（命中路径在旧树同路径无节点）：批量生成/脚手架/git checkout 文件常共享 size+mtime，在场文件会把唯一命中污染成多义放弃
+- lesson(promoted): NTFS rename 保留亚毫秒小数 mtime 而 Node utimesSync 截断到整数毫秒——构造同指纹测试语料时必须用整数毫秒 mtime 制备源文件，否则 0.x ms 差就破坏指纹判等
+- lesson(promoted): activeFilePath/activeTabPath 是双键结构：任一迁移路径（relink/删除/回退）漏同步另一个键即造成 activeSurfacePath=null，保活视图栈不再创建活动 surface——验证迁移逻辑必须同时断言两键
+
 ### 22:18 | Codex
 
 - done: 性能优化二三阶段收尾提交：阶段二 6b29ba16（标签保活，24 文件）、阶段三 a00d1a73（WYSIWYG 双阈值集中，5 文件）；备份恢复后终态与验收状态一致，lint/tsc web/vitest markdown 1257 全绿

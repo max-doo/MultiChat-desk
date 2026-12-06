@@ -377,6 +377,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **CSV/TSV 网格编辑的重序列化模型（2026-12-06 落地实证）**：文本格式文件接入网格编辑时用重序列化而非局部字节补丁——activeFileContent 为唯一事实源，每次提交在当前文本上重解析→矩形网格变换→整体重序列化回写，防抖自动保存/冲突裁决/快照撤销全部零成本继承通用文本写盘链；行尾（首个换行处观测）/分隔符（表头频率探测）/BOM/末尾换行按解析观测值沿用，规范化噪音只剩 ragged 行补平与引用风格统一（一次性发生在首次编辑）。格式级能力缺口（CSV 无合并/行高列宽落盘语义）用 editing.structuralKinds 白名单从网格菜单/热区整体裁剪，不做永久置灰的界面噪音；删除全行/全列收敛保留 1 行/列（对齐 Excel 不可删空语义）。粘贴越界走矩形扩张（补空行/空列）。快照撤销捕获链要用宿主 contains 覆盖表格编辑面，且 CM 未挂载时原生栈判定必须返回 false——返回 true 会让快照兜底永远不触发。
 
+- **重命名 relink 的指纹判等必须叠加新路径守卫与双键同步（2026-12-06 F3 修复实证）**：普通文件外部重命名靠 size+mtime+扩展名在内存补判（导图走主进程对账），两个必配守卫——① 命中路径必须是本次扫描新出现的（旧树同路径无节点）：批量生成/脚手架/git checkout 文件常共享 size+mtime，在场文件会把唯一命中污染成多义放弃，relink 形同虚设；② 多义时同目录优先、同目录唯一才采信，否则放弃（误判代价小于丢标签）。并发的独立缺陷：activeFilePath/activeTabPath 是双键结构，relink 漏迁 activeTabPath 时 activeSurfacePath=null，保活视图栈不再创建活动 surface、编辑器永久空白——store 迁移逻辑的验证必须同时断言两键。探针构造坑：NTFS rename 保留亚毫秒小数 mtime，而 Node utimesSync 写值截断到整数毫秒，构造同指纹语料必须用整数毫秒 mtime 制备源文件，否则 0.x ms 差就破坏判等。验收矩阵参考 scratch/perf-bench/ren-verify.mjs（同指纹跟随/dirty 保留写新路径/真删除不误链/跨目录移动/歧义放弃）。
+
 ### genoffice Word 编辑器全量移植
 
 - **vendor 循环依赖 TDZ 陷阱（2026-11 实证）**：vendor 树 `extensions → table-formula → field-results → extensions` 构成 ESM 循环。循环求值按 DFS 发现顺序：只有 `extensions` 作为循环中首个被发现的模块时其模块体才最后执行（此刻 `TableFormulaExtension` 已初始化完毕）。上游 App.tsx 靠 `./control` 传递链**意外**保证这一顺序；剥离 AI 链后顺序翻转，`table-formula` 抢先求值即报 `Cannot access 'TableFormulaExtension' before initialization`（vite 变换行号定位到 `editorExtensions` 数组处）。修复姿势：宿主入口文件**首行**显式 `import 'vendor/.../editor/extensions'`（裸导入），并保证 renderer 侧无其他模块先于宿主入口触达循环成员——诊断要点是比对上游与剥离后的 import 顺序差异，而非循环本身是否存在（循环在上游一直存在且能跑）。
