@@ -2,6 +2,30 @@
 
 ## 2026-12-06
 
+### 23:59 | Codex
+
+- done: 提交工作区全部修改（5 个模块提交），并将 promo-studio 宣传视频制作区整体加入 gitignore
+- modified:
+  - `.gitignore`
+  - `src/main/index.ts`
+  - `src/main/ipc/workbench.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/main/services/diffReviewService.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/components/workbench/agent/AgentDiffReviewSettings.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/subagentTools.ts`
+  - `src/main/services/subagentTypes.ts`
+  - `src/main/services/permissionPolicy.ts`
+  - `src/main/services/agentGuidancePrompt.ts`
+  - `src/main/services/modelListing.ts`
+  - `docs/agent/agent-subagent-dev-plan.md`
+  - `scripts/dev-instance.mjs`
+  - `electron.vite.config.ts`
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `docs/video/promo-production-knowledge.md`
+
 ### 23:33 | Codex
 
 - done: F3 修复：普通文件外部重命名标签跟随 relink（dea0d907）。CDP 探针验收 5/5 全过（ren-verify.mjs：同指纹语料跟随/dirty 保留写新路径/真删除不误链/跨目录移动/歧义放弃）；过程中发现并修复并发缺陷 activeTabPath 漏迁移导致编辑器永久空白（ren-verify-t2.mjs 聚焦复现）
