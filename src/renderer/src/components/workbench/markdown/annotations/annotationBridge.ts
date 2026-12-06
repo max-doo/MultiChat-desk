@@ -827,8 +827,11 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
     }
   })
 
-  // flush 注册（对照历史实现 wbStoreApi.setDocumentAnnotationFlusher）
-  workbenchStore.getState().setDocumentAnnotationFlusher(() => persistResolutions({ save: true }))
+  // flush 注册（对照历史实现 wbStoreApi.setDocumentAnnotationFlusher）。
+  // 槽位是真实 store 单槽：保活视图切换时旧桥的 dispose 与新桥的创建次序不稳定，
+  // 注销必须做身份比对，避免误清当前活动视图的注册（标签保活 2.4）。
+  const flusher = (): Promise<{ saved: boolean; error?: string }> => persistResolutions({ save: true })
+  workbenchStore.getState().setDocumentAnnotationFlusher(flusher)
 
   // 点击命中委托（对照历史实现根元素 click 监听；挂接清单第 7 条）：
   // 命中高亮 span → open-annotation intent；点空白 → blank-click intent（草稿处置归 UI 层）
@@ -875,7 +878,7 @@ export function createAnnotationBridge(deps: AnnotationBridgeDeps): AnnotationBr
       unsubWorkbench()
       unsubAnnotations()
       unsubIpc()
-      if (workbenchStore.getState().documentAnnotationFlusher) {
+      if (workbenchStore.getState().documentAnnotationFlusher === flusher) {
         workbenchStore.getState().setDocumentAnnotationFlusher(null)
       }
       // 编辑器销毁前清空投影，避免残留

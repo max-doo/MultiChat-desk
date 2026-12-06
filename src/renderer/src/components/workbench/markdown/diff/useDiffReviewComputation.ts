@@ -189,6 +189,9 @@ export function useDiffReviewComputation(params: UseDiffReviewComputationParams)
   useEffect(() => {
     // 前置闸：记录未加载/暂停态——清空产物且不计算
     if (baselineText === undefined || paused) {
+      // 作废在途序列：隐藏/暂停瞬间已发出的 debounce/worker 计算不再落地，
+      // 避免浪费一轮投影重建（重新激活时新 effect 会重发序列）
+      seqRef.current += 1
       setSections(null)
       return
     }

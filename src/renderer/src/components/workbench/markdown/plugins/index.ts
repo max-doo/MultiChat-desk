@@ -70,7 +70,7 @@ export {
   mcInputRulesPluginKey,
   type CaretRuleContext
 } from './inputRules'
-export { MarkdownInsertReplyBridge, createInsertReplyController, registerMarkdownSyncBridge, getActiveMarkdownSyncBridge, type MarkdownSyncBridge } from './insertReply'
+export { MarkdownInsertReplyBridge, createInsertReplyController, registerMarkdownSyncBridge, unregisterMarkdownSyncBridge, getActiveMarkdownSyncBridge, type MarkdownSyncBridge } from './insertReply'
 export {
   INSERT_REPLY_EVENT,
   FRONTMATTER_CHANGED_EVENT,

@@ -30,6 +30,7 @@ import type { BlockNoteEditor } from '@blocknote/core'
 import { blockToNode } from '@blocknote/core'
 import { Selection } from '@tiptap/pm/state'
 import { useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
+import { useSurfaceActive } from '../../../../store/workbenchPaneContext'
 import {
   FRONTMATTER_CHANGED_EVENT,
   INSERT_REPLY_EVENT,
@@ -64,6 +65,17 @@ let activeSyncBridge: MarkdownSyncBridge | null = null
 /** 装配层注册入口（MarkdownEditor.tsx effect 内调用；编辑器重建即换绑） */
 export function registerMarkdownSyncBridge(bridge: MarkdownSyncBridge | null): void {
   activeSyncBridge = bridge
+}
+
+/**
+ * 身份守卫注销：仅当槽位仍属本桥时清空。
+ * 保活多视图场景下 effect cleanup 次序不可依赖（与 flusher/批注 flusher 同一模式）——
+ * 旧桥 cleanup 晚于新桥 setup 时不得误清槽位。
+ */
+export function unregisterMarkdownSyncBridge(bridge: MarkdownSyncBridge): void {
+  if (activeSyncBridge === bridge) {
+    activeSyncBridge = null
+  }
 }
 
 /** 当前同步桥（未装配时 null——frontmatter 通路降级） */
@@ -445,6 +457,9 @@ export function createInsertReplyController(
 export function MarkdownInsertReplyBridge(): null {
   const editor = useBlockNoteEditor() as unknown as BlockNoteEditor
   const paneStoreApi = useWorkbenchPaneStoreApi()
+  // 标签保活（2.4/2.5）：隐藏视图不响应全局事件——
+  // 插入回复/frontmatter 桥是「当前活动文件」语义，隐藏编辑器参与即串文件。
+  const surfaceActive = useSurfaceActive()
 
   const controller = useMemo(
     () =>
@@ -468,6 +483,7 @@ export function MarkdownInsertReplyBridge(): null {
 
   // window/document 事件桥
   useEffect(() => {
+    if (!surfaceActive) return
     const onInsertReply = (e: Event): void => {
       const detail = (e as CustomEvent<InsertReplyEventDetail>).detail
       if (!detail?.replyMd) return
@@ -500,7 +516,7 @@ export function MarkdownInsertReplyBridge(): null {
       document.removeEventListener(PENDING_INSERT_CONFIRM_EVENT, onConfirm)
       document.removeEventListener(PENDING_INSERT_CANCEL_EVENT, onCancel)
     }
-  }, [paneStoreApi])
+  }, [paneStoreApi, surfaceActive])
 
   return null
 }

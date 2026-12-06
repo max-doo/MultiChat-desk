@@ -848,6 +848,8 @@ export default function WorkbenchCodePreview({
   // Git 撤回当前文件修改后，重建渲染预览与可视化编辑 iframe，确保画布与磁盘对齐。
   useEffect(() => {
     const handler = (event: Event): void => {
+      // 保活门控：隐藏视图的冻结态已经拿到磁盘回读内容，重建属于活动文件语义
+      if (!isActive) return
       const detail = (event as CustomEvent<{ relativePath?: string }>).detail
       if (!detail?.relativePath || detail.relativePath !== activeFilePath) return
       setVisualDirty(false)
@@ -858,7 +860,7 @@ export default function WorkbenchCodePreview({
     }
     window.addEventListener('workbench:git-file-reloaded', handler)
     return () => window.removeEventListener('workbench:git-file-reloaded', handler)
-  }, [activeFilePath])
+  }, [activeFilePath, isActive, wbStoreApi])
 
   const formattedSize = useMemo(() => formatFileSize(activeFileSize), [activeFileSize])
 

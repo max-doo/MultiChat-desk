@@ -42,7 +42,7 @@ import {
 import { extractMarkdownEnvelope, joinMarkdownEnvelope, type MarkdownEnvelope } from './core/envelope'
 import { installDropForwardBlocker } from './blockDragState'
 import { filterPendingInsertBlocks } from './plugins/insertReplyLogic'
-import { registerMarkdownSyncBridge } from './plugins/insertReply'
+import { registerMarkdownSyncBridge, unregisterMarkdownSyncBridge, type MarkdownSyncBridge } from './plugins/insertReply'
 import { createFidelitySession, assembleIncrementalMarkdown, type FidelitySession } from './core/fidelityEngine'
 import { parseMarkdownToIr } from './core/irParse'
 import { serializeIrBlock } from './core/irSerialize'
@@ -62,7 +62,12 @@ import {
   unregisterWikiLinkEditorPaneApi
 } from './nodes/wikiLinkRuntime'
 import { useWorkbenchStore } from '../../../store/workbenchStore'
-import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../../store/workbenchPaneContext'
+import {
+  useFilePaneId,
+  useWorkbenchPaneStoreApi,
+  useSurfaceActive,
+  resolveRealPaneApi
+} from '../../../store/workbenchPaneContext'
 import { useAnnotationStore } from '../../../store/annotationStore'
 import { WORKBENCH_AI_SELECTION_ACTIONS } from '../WorkbenchSelectionMenu'
 import {
@@ -294,6 +299,11 @@ export interface MarkdownEditorProps {
 
 export default function MarkdownEditor({ anchorElem = null, foldAdapter }: MarkdownEditorProps = {}): React.JSX.Element {
   const wbStoreApi = useWorkbenchPaneStoreApi()
+  // 标签保活（文件切换性能优化 2.4）：本编辑器可能处于隐藏保活视图中——
+  // 隐藏时门控 store 冻结、订阅静默，编辑器文档与撤销栈原样保留；
+  // 但「全 pane 只能有一个」的注册（sync flusher/同步桥/真实键内核）只归活动视图持有。
+  const surfaceActive = useSurfaceActive()
+  const realStoreApi = useMemo(() => resolveRealPaneApi(wbStoreApi), [wbStoreApi])
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
   const updateActiveContent = useWorkbenchStore((s) => s.updateActiveContent)
@@ -449,6 +459,15 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
     const isReturningToWysiwyg =
       editorMode === 'wysiwyg' && activeFileContent !== lastSyncedContentRef.current
 
+    // 切回性能分段计时（保活优化阶段二）
+    const perfBag = (window as unknown as { __perfMarks?: Array<{ name: string; t: number }> })
+    if (!perfBag.__perfMarks) perfBag.__perfMarks = []
+    const perfMark = (name: string): void => {
+      perfBag.__perfMarks!.push({ name, t: Math.round(performance.now() * 10) / 10 })
+      if (perfBag.__perfMarks!.length > 400) perfBag.__perfMarks!.splice(0, perfBag.__perfMarks!.length - 400)
+    }
+    perfMark(`wb:mdload:check:${isNewFile ? 'new' : isReturningToWysiwyg ? 'reload' : 'skip'}:${activeFilePath}`)
+
     if (!isNewFile && !isReturningToWysiwyg) {
       return
     }
@@ -557,7 +576,12 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
       }
     }
 
-    setMarkdownSyncFlusher(flushSync)
+    // flusher 是真实 store 的单槽：只有活动视图允许注册。
+    // 隐藏时不得触碰——保活切换的 effect 次序不稳定，无保护的注销/注册
+    // 会串掉当前活动文件的槽位。写读一律走 realApi（门控冻结态的读是旧快照）。
+    if (surfaceActive) {
+      setMarkdownSyncFlusher(flushSync)
+    }
 
     const unsubscribe = editor.onChange(() => {
       if (isSyncingFromExternalRef.current) return
@@ -594,9 +618,12 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
         clearTimeout(pendingSyncTimerRef.current)
         pendingSyncTimerRef.current = null
       }
-      setMarkdownSyncFlusher(null)
+      // 身份守卫注销：槽位已被当前活动视图接管时不得清空
+      if (realStoreApi.getState().markdownSyncFlusher === flushSync) {
+        setMarkdownSyncFlusher(null)
+      }
     }
-  }, [editor, setMarkdownSyncFlusher, updateActiveContent, wbStoreApi])
+  }, [editor, setMarkdownSyncFlusher, updateActiveContent, wbStoreApi, surfaceActive, realStoreApi])
 
   // —— readonly 投影（只读下程序化更新仍可行） ——
   useEffect(() => {
@@ -622,33 +649,62 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
   )
 
   useEffect(() => {
-    // 批注桥（挂接清单 §9.3）：随编辑器生命周期实例化/销毁；
+    // 内核注册第一层：门控 store 键始终绑定（视图内消费方——工具栏/目录/旁注/
+    // gutter/划词菜单/diff 投影——经 Context 拿门控键，始终看到自己这份编辑器）。
+    // 批注桥成员按活动状态并入快照（激活期桥创建后重绑一次，见下方 effect）。
+    bindActiveMarkdownKernel(wbStoreApi, editor, facade, annotationBridgeRef.current ?? undefined)
+    return () => {
+      unbindActiveMarkdownKernel(wbStoreApi, editor)
+      unregisterWikiLinkEditorPaneApi(editor, wbStoreApi)
+    }
+  }, [editor, wbStoreApi, facade])
+
+  // —— 活动态专属注册（保活 2.4）：以下三件「全 pane 只能有一个」——
+  //   1. 批注桥：隐藏时整体销毁（不参与 flushDocumentAnnotations、不响应批注 UI/IPC 事件），
+  //      激活时重建（重新加载本文件批注并投影；隐藏期磁盘变化由重建自然对齐）；
+  //   2. 同步桥：frontmatter 事件桥与 insert-reply 的 envelope 通路；
+  //   3. 内核注册第二层：真实 store 键——视图外消费方（Agent 侧栏/快照撤销/插入回复）
+  //      只会看到当前文件的内核。
+  // workbenchStore 依赖注入用 realApi：桥只在活动期存活，真实状态与门控透传一致，
+  // 且 flush 注册的读判不会被门控冻结快照误导。
+  useEffect(() => {
+    if (!surfaceActive) return
+    // 切回性能分段计时（保活优化阶段二）
+    const perfBag = (window as unknown as { __perfMarks?: Array<{ name: string; t: number }> })
+    if (!perfBag.__perfMarks) perfBag.__perfMarks = []
+    perfBag.__perfMarks.push({ name: `wb:activate:start:${activeFilePath}`, t: Math.round(performance.now() * 10) / 10 })
+    if (perfBag.__perfMarks.length > 400) perfBag.__perfMarks.splice(0, perfBag.__perfMarks.length - 400)
+    // 批注桥（挂接清单 §9.3）：随编辑器激活态实例化/销毁；
     // flush 注册与点击命中委托在桥内自闭环（§9.5/§9.7），UI intent 经总线转发 AnnotationUiHost
     const bridge = createAnnotationBridge({
       editor,
       annotationStore: useAnnotationStore,
-      workbenchStore: wbStoreApi,
+      workbenchStore: realStoreApi,
       api: window.api.annotations,
       onIntent: emitAnnotationUiIntent
     })
+    perfBag.__perfMarks.push({ name: `wb:activate:bridge-created:${activeFilePath}`, t: Math.round(performance.now() * 10) / 10 })
     annotationBridgeRef.current = bridge
-    // pane 分键绑定：wbStoreApi 对象即 pane 身份（legacy 路径为 legacy store api）
     bindActiveMarkdownKernel(wbStoreApi, editor, facade, bridge)
+    bindActiveMarkdownKernel(realStoreApi, editor, facade, bridge)
     // 同步桥注册：frontmatter 事件桥与 insert-reply 的 envelope 通路
-    // getEnvelope 惰性解引用——文件切换重建 envelope 后桥自动指向新信封
-    registerMarkdownSyncBridge({
+    // getEnvelope 惰性解引用——外部重载重建 envelope 后桥自动指向新信封
+    const syncBridge: MarkdownSyncBridge = {
       getEnvelope: () => syncStateRef.current?.envelope ?? null,
       getLastSyncedContent: () => lastSyncedContentRef.current,
       setLastSyncedContent: (content) => { lastSyncedContentRef.current = content }
-    })
+    }
+    registerMarkdownSyncBridge(syncBridge)
     return () => {
       bridge.dispose()
       annotationBridgeRef.current = null
-      unbindActiveMarkdownKernel(wbStoreApi, editor)
-      unregisterWikiLinkEditorPaneApi(editor, wbStoreApi)
-      registerMarkdownSyncBridge(null)
+      unbindActiveMarkdownKernel(realStoreApi, editor)
+      // 门控键快照回退为无桥形态（桥已销毁，快照不能继续暴露死引用）
+      bindActiveMarkdownKernel(wbStoreApi, editor, facade)
+      // 身份守卫注销：cleanup 次序乱时不得误清新桥槽位（与 flusher/批注 flusher 同一模式）
+      unregisterMarkdownSyncBridge(syncBridge)
     }
-  }, [editor, wbStoreApi, facade])
+  }, [editor, wbStoreApi, facade, realStoreApi, surfaceActive])
 
   // —— wikiLink 缺失态树刷新订阅：文件树变化（创建/删除/重命名/初次加载完成）
   // 时直连同步编辑器 DOM 中签名变化的 chip（装饰通道对叶子 atom 不触发重建，

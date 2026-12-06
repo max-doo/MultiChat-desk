@@ -253,6 +253,30 @@ body[data-free-pane-dragging] webview {
   }
 }
 
+/* ———— 工作台文件视图保活栈（文件切换性能优化 2.3） ————
+   隐藏方式用 content-visibility:hidden 而非 display:none：
+   display:none 的子树在解除隐藏时必须全量样式重算+排版（实测 20k 节点约 90ms、
+   links-heavy/mixed-0_25mb 级文档 200-500ms），而 content-visibility:hidden
+   会保留排版状态，解除隐藏实测仅约 13ms（scratch/perf-bench/probe-cvmicrobench.mjs）。
+   前提是几何与布局机制在两种状态下完全一致：
+   - 活动与隐藏的 wrapper 都是 absolute inset-0（块级格式化上下文），
+     若活动态用 display:contents（flex item），切换时的机制变化会使缓存排版失效，
+     内容可见性优化落空（2026-12-06 实证）；
+   - 宿主容器 .wb-surface-host 填满编辑器列（absolute inset-0），
+     编辑器列容器在 WorkbenchPage 中本来就是 position:relative。 */
+.wb-surface-host {
+  position: absolute;
+  inset: 0;
+}
+
+.wb-surface {
+  position: absolute;
+  inset: 0;
+}
+
+/* content-visibility:hidden 由 inline style 驱动（见 WorkbenchEditor.tsx 注释），
+   本类只是「该视图处于隐藏态」的语义标记，供探针与调试识别，不承担样式。 */
+
 .animate-pulse-slow {
   animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }

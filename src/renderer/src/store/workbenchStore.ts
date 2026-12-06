@@ -2423,6 +2423,16 @@ async function reconcileActiveFileWithTree(
   ) => {
     const { workspacePath, activeFilePath, activeTabPath } = get()
     if (!workspacePath) return false
+    // 切回性能分段计时（保活优化阶段二）：事件全部进 performance timeline，
+    // 另挂 window.__perfMarks 便于 CDP 探针读取；规模极小、无行为影响。
+    const perfMark = (name: string): void => {
+      performance.mark(name)
+      const bag = (window as unknown as { __perfMarks?: Array<{ name: string; t: number }> }).__perfMarks
+        ?? ((window as unknown as { __perfMarks: Array<{ name: string; t: number }> }).__perfMarks = [])
+      bag.push({ name, t: Math.round(performance.now() * 10) / 10 })
+      if (bag.length > 400) bag.splice(0, bag.length - 400)
+    }
+    perfMark(`wb:openFile:enter:${relativePath}`)
     if (activeFilePath === relativePath) {
       // 已是激活文件时：若本次要求常驻、转正或调整标签落位，确保标签同步并展开祖先目录
       const existing = get().openTabs.find((t) => t.path === relativePath)
@@ -2460,6 +2470,7 @@ async function reconcileActiveFileWithTree(
 
       get().flushActiveEditorSync()
       const annotationFlush = await get().flushDocumentAnnotations()
+      perfMark('wb:openFile:leave-cleaned')
       if (!annotationFlush.saved) {
         set({ error: annotationFlush.error || '标注同步未完成，无法安全切换文件' })
         return false
@@ -2481,6 +2492,7 @@ async function reconcileActiveFileWithTree(
 
     try {
       const res = await window.api.workbench.readFile(workspacePath, relativePath)
+      perfMark('wb:openFile:read-done')
       // 在途竞态守卫：readFile 期间工作区已被切换（setWorkspaceFolder 全程多个 await），
       // 旧工作区的读结果不得写入新工作区状态（对齐 reconcileActiveFileWithTree 的同款守卫）。
       if (get().workspacePath !== workspacePath) return false
@@ -2507,6 +2519,7 @@ async function reconcileActiveFileWithTree(
           // 2MB 以上固定源码模式；否则优先恢复该标签记忆的视图模式
           editorMode: nextMode
         })
+        perfMark('wb:openFile:state-set')
         persistWorkspaceTabs(workspacePath, synced.openTabs, relativePath)
         void storeSetPref('workbench_lastActiveFilePath', relativePath)
         // 让侧边栏文件树能定位到该文件：展开所有祖先目录（id===path）。

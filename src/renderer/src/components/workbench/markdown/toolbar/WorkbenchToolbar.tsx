@@ -25,7 +25,7 @@ import WorkbenchDropDown, {
 import WorkbenchEquationEditor from '../../WorkbenchEquationEditor'
 import WorkbenchFootnotePopover from '../../WorkbenchFootnotePopover'
 import WorkbenchReaderThemePicker from '../../WorkbenchReaderThemePicker'
-import { useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
+import { useSurfaceActive, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { openMarkdownLinkEditor } from '../plugins/linkInteractions'
 import { collectFootnoteState, type FootnoteUsageSnapshot } from '../consumers/footnoteState'
 import { createBlockElementResolver } from '../consumers/domResolver'
@@ -177,8 +177,12 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
     toggleStyledInline(editor, 'sub')
   }, [editor])
 
-  // Ctrl+. 上标 / Ctrl+, 下标（对齐 Google Docs / Word 约定）
+  // Ctrl+. 上标 / Ctrl+, 下标（对齐 Google Docs / Word 约定）。
+  // 保活门控（2.5）：window 级无目标判别的快捷键在隐藏期仍会触发——
+  // 上/下标直接改写编辑器文档，隐藏视图必须不注册。
+  const surfaceActive = useSurfaceActive()
   useEffect(() => {
+    if (!surfaceActive) return
     const handler = (e: KeyboardEvent): void => {
       if (!e.ctrlKey && !e.metaKey) return
       if (e.key === '.') {
@@ -191,7 +195,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [applySuperscript, applySubscript])
+  }, [applySuperscript, applySubscript, surfaceActive])
 
   const applyAlign = useCallback(
     (align: 'left' | 'center' | 'right' | 'justify') => {

@@ -107,6 +107,8 @@ export const WorkbenchDrawioPreview = forwardRef<
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const editorIframeRef = useRef<HTMLIFrameElement | null>(null)
   const wbStoreApi = useWorkbenchPaneStoreApi()
+  const isActiveRef = useRef(isActive)
+  isActiveRef.current = isActive
   const activeFileReadOnly = useWorkbenchStore((s) => s.activeFileReadOnly)
   const activeFileOversized = useWorkbenchStore((s) => s.activeFileOversized)
   const frameReadyRef = useRef(false)
@@ -357,6 +359,9 @@ export const WorkbenchDrawioPreview = forwardRef<
           editorMessage.event === 'autosave'
         ) {
           if (typeof editorMessage.xml === 'string') {
+            // 保活门控：隐藏视图的 embed 编辑器 autosave 仍在跑，
+            // 隐藏态不得向真实 store 写回（串写当前活动文件，2.6）
+            if (!isActiveRef.current) return
             handleEditorXml(editorMessage.xml)
           }
           return

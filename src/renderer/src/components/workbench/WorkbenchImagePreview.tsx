@@ -1,5 +1,6 @@
 import { useMemo, useEffect, useLayoutEffect, useCallback, useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { useSurfaceActive } from '../../store/workbenchPaneContext'
 import { useWorkbenchStore } from '../../store/workbenchStore'
 import { formatFileSize } from '../../utils/formatBytes'
 import { AppIcon } from '../icons/AppIcon'
@@ -227,8 +228,12 @@ export default function WorkbenchImagePreview(): JSX.Element {
     }
   }, [menu, closeMenu])
 
-  // 快捷键：同文件夹左右切换、+/- 缩放、0 复位、R 旋转（不抢占输入框/按钮/富文本焦点）
+  // 快捷键：同文件夹左右切换、+/- 缩放、0 复位、R 旋转（不抢占输入框/按钮/富文本焦点）。
+  // 保活隐藏视图门控（2.5）：左右切换会 openFile 跳走、缩放旋转静默改写隐藏视图状态，
+  // 隐藏期必须不响应；cv:hidden 子树排版保留，display:none 式不可达论证不成立。
+  const surfaceActive = useSurfaceActive()
   useEffect(() => {
+    if (!surfaceActive) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.ctrlKey || event.metaKey || event.altKey) return
       const target = event.target as HTMLElement | null
@@ -275,6 +280,7 @@ export default function WorkbenchImagePreview(): JSX.Element {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
+    surfaceActive,
     siblingImages.length,
     handlePrevImage,
     handleNextImage,

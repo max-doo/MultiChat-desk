@@ -342,8 +342,13 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
         hideTip()
         // 点击引用打开编辑菜单（替代原跳转语义：阅读位置不被打断，
         // 跳转动作显式收敛为菜单内的「定位定义」）
+        // 视图访问直读内部字段 editorView：tiptap prosemirrorView 访问器是抛错型代理，
+        // ?? 与可选链都不构成保护（2026-12-06 F1 同类实证）；未挂载时 posAtDOM 降级为 -1
+        const liveView =
+          (editor as unknown as { _tiptapEditor?: { editorView?: { posAtDOM: (node: Node, offset: number) => number } | null } })
+            ._tiptapEditor?.editorView ?? { posAtDOM: () => -1 }
         const refPos = posAtDomElement(
-          (editor as { prosemirrorView?: { posAtDOM: (node: Node, offset: number) => number } }).prosemirrorView ?? { posAtDOM: () => -1 },
+          liveView,
           refWrap
         )
         const snapshot = collectFootnoteStateFromBnDocument(editor.document as unknown)

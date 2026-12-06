@@ -55,7 +55,7 @@ import {
   isValidFootnoteId
 } from './markdown/consumers/footnoteState'
 import { isCitationInner } from './workbenchCitations'
-import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
+import { useWorkbenchPaneStoreApi, useSurfaceActive, resolveRealPaneApi } from '../../store/workbenchPaneContext'
 
 /**
  * 源码模式编辑器：CodeMirror 6 内核。
@@ -467,6 +467,11 @@ const WorkbenchSourceEditor = forwardRef<
   const markdownBackgroundTheme = useWorkbenchStore((s) => s.markdownBackgroundTheme)
   const isDark = markdownBackgroundTheme === 'dark'
   const gitDiff = useGitLineDiff(value)
+  // flusher 是真实 store 的单槽：隐藏保活视图不得注册/注销——
+  // 切换时新旧视图的 effect 次序不稳定，无身份守卫会串掉当前文件的槽位（保活 2.4）。
+  // 外部受控用法（propValue）不参加工作台同步链，无需门控。
+  const surfaceActive = useSurfaceActive()
+  const realStoreApi = resolveRealPaneApi(wbStoreApi)
 
   useEffect(() => {
     const flushSync = (): void => {
@@ -486,15 +491,20 @@ const WorkbenchSourceEditor = forwardRef<
       onChangeRef.current(nextText)
     }
     flushSyncRef.current = flushSync
-    setSourceSyncFlusher(flushSync)
+    if (surfaceActive) {
+      setSourceSyncFlusher(flushSync)
+    }
     return () => {
       if (pendingSyncTimerRef.current) {
         clearTimeout(pendingSyncTimerRef.current)
         pendingSyncTimerRef.current = null
       }
-      setSourceSyncFlusher(null)
+      // 身份守卫注销：槽位已被当前活动视图接管时不得清空
+      if (realStoreApi.getState().sourceSyncFlusher === flushSync) {
+        setSourceSyncFlusher(null)
+      }
     }
-  }, [setSourceSyncFlusher])
+  }, [setSourceSyncFlusher, surfaceActive, realStoreApi])
 
   useEffect(() => {
     if (!hostRef.current) return

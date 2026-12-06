@@ -33,7 +33,7 @@ import { useBlockNoteEditor, useEditorDOMElement } from '@blocknote/react'
 import type { BlockNoteEditor } from '@blocknote/core'
 import { createMarkdownEditorFacade, type MarkdownEditorFacade } from '../api/editorFacade'
 import { createBlockElementResolver } from '../consumers/domResolver'
-import { useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
+import { useWorkbenchPaneStoreApi, useSurfaceActive } from '../../../../store/workbenchPaneContext'
 import { useWorkbenchStore } from '../../../../store/workbenchStore'
 import { registerCollapsedRevealHook } from './findProvider'
 import { dispatchHeadingFoldProjection } from './headingFoldPmPlugin'
@@ -236,6 +236,8 @@ export function MarkdownHeadingFoldInteractions({
   const editor = useBlockNoteEditor() as unknown as BlockNoteEditor
   const editorDom = useEditorDOMElement(editor)
   const wbStoreApi = useWorkbenchPaneStoreApi()
+  const surfaceActiveRef = useRef(true)
+  surfaceActiveRef.current = useSurfaceActive()
 
   const facade = useMemo<MarkdownEditorFacade>(() => {
     if (facadeProp) return facadeProp
@@ -649,6 +651,9 @@ export function MarkdownHeadingFoldInteractions({
     })
 
     const handleImported = (): void => {
+      // 保活门控：markdown-imported 是窗口级广播，事件 detail 不含文件路由——
+      // 隐藏视图响应折叠恢复纯属多余（其 DOM 测量全部为 0 且冻结态不会重载）
+      if (!surfaceActiveRef.current) return
       syncFoldStateAndDom({ restoreFromMemory: true, skipSelectionReveal: true })
     }
     window.addEventListener('workbench:markdown-imported', handleImported)

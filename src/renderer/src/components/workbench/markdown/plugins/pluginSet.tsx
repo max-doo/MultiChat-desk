@@ -9,6 +9,7 @@ import { useEffect } from 'react'
 import { useBlockNoteEditor } from '@blocknote/react'
 import type { BlockNoteEditor } from '@blocknote/core'
 import { useWorkbenchStore } from '../../../../store/workbenchStore'
+import { useSurfaceActive } from '../../../../store/workbenchPaneContext'
 import type { MarkdownEditorFacade } from '../api/editorFacade'
 import { MarkdownLinkInteractions } from './linkInteractions'
 import { MarkdownImageInteractions } from './imageInteractions'
@@ -28,12 +29,16 @@ import type { PasteHostContext } from './pasteWiring'
 /** 查找替换 provider 挂载：注册 markdown 富文本模式的 reveal 实现 */
 export function MarkdownFindProviderMount(): null {
   const editor = useBlockNoteEditor()
+  // 保活门控：provider 是模块级单槽（「当前活动文件」语义），
+  // 多个保活编辑器并存时必须只由活动视图登记（2.4/2.5）；注销函数自带身份守卫
+  const surfaceActive = useSurfaceActive()
   useEffect(() => {
+    if (!surfaceActive) return
     return registerMarkdownFindProvider(
       editor as unknown as BlockNoteEditor,
       () => useWorkbenchStore.getState().activeFileContent ?? ''
     )
-  }, [editor])
+  }, [editor, surfaceActive])
   return null
 }
 

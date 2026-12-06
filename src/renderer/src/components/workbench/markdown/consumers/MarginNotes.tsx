@@ -20,7 +20,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom'
 import type { BlockNoteEditor } from '@blocknote/core'
 import { useWorkbenchStore } from '../../../../store/workbenchStore'
-import { useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
+import { useWorkbenchPaneStoreApi, useSurfaceActive } from '../../../../store/workbenchPaneContext'
 import { useAnnotationStore } from '../../../../store/annotationStore'
 import type { Annotation } from '../../../../../../shared/types/annotations'
 import { isUnresolvedAnchorState } from '../../../../../../shared/utils/annotationAnchors'
@@ -88,6 +88,9 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
   const showMarginNotes = useWorkbenchStore(s => s.showMarginNotes)
   const toggleMarginNotes = useWorkbenchStore(s => s.toggleMarginNotes)
   const wbStoreApi = useWorkbenchPaneStoreApi()
+  // 保活门控：annotation-edit 事件不带文件路由，隐藏视图弹出编辑态即串文件（2.5）
+  const surfaceActiveRef = useRef(true)
+  surfaceActiveRef.current = useSurfaceActive()
 
   const documentAnnotations = useAnnotationStore(s => s.documentAnnotations)
   const sourceAnnotations = useAnnotationStore(s => s.sourceAnnotations)
@@ -348,6 +351,7 @@ export default function MarginNotes({ stageRef, editor, bridge, foldAdapter }: P
 
   useEffect(() => {
     const handleStartEdit = (event: CustomEvent<{ id: string }>): void => {
+      if (!surfaceActiveRef.current) return
       const id = event.detail?.id
       if (!id) return
       const target = allNotes.find(item => item.id === id)

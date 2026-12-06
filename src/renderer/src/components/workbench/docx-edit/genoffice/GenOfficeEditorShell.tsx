@@ -7773,6 +7773,9 @@ function GenOfficeEditorShellInner(props, ref) {
     if (tornDown || !autoSave || !doc || !doc.filePath) return
     const tick = () => {
       if (!isDocDirty(fileCtxRef.current)) return
+      // [multichat-adaptation] 保活门控：隐藏视图（工作台标签保活 display:none）
+      // 既不自动保存也不响应 blur——隐藏编辑器的保存归激活期所有（2.6）
+      if (!props.isActive) return
       if (editor?.view.composing) return // don't interrupt IME input
       const active = document.activeElement as HTMLElement | null
       if (active?.closest('td[contenteditable], .doc-textbox')) return // mid in-place edit
@@ -7784,7 +7787,7 @@ function GenOfficeEditorShellInner(props, ref) {
       window.clearInterval(id)
       window.removeEventListener('blur', tick)
     }
-  }, [tornDown, autoSave, doc, editor, save])
+  }, [tornDown, autoSave, doc, editor, save, props.isActive])
 
 
 
@@ -7798,6 +7801,10 @@ function GenOfficeEditorShellInner(props, ref) {
       return !!(el as HTMLElement).closest('.ProseMirror, td[contenteditable]')
     }
     const handler = (e: KeyboardEvent) => {
+      // [multichat-adaptation] 保活门控：本 handler 落在 window 且覆盖大量
+      // 编辑快捷键（含 Ctrl+F/H/G/K、格式化、上下标等全部直接改写文档的组合键）——
+      // 隐藏保活实例若响应，preventDefault 会拦截当前文件的快捷键、改写的是隐藏文档
+      if (!props.isActive) return
       const canEdit = !!editor?.isEditable && focusInEditor()
       const chord = chordFromEvent(e)
       const menuKey =
@@ -8070,6 +8077,7 @@ function GenOfficeEditorShellInner(props, ref) {
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   }, [
+    props.isActive,
     save,
     openFile,
     editor,

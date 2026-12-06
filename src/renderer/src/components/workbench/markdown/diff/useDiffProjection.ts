@@ -46,22 +46,28 @@ export interface UseDiffProjectionParams {
   facade: MarkdownEditorFacade
   /** saveStatus === 'conflict' 未决时投影暂停更新并清空 */
   conflicted: boolean
+  /** 保活隐藏视图等外部惰性闸：与 conflicted 合成 paused，暂停计算并清空投影（重新激活重算恢复） */
+  paused?: boolean
   /** diff 摘要信号发布（消亡检测/pill 计数） */
   publishDiffSignal: (signal: DiffSignal) => void
 }
 
 export function useDiffProjection(params: UseDiffProjectionParams): DiffProjectionData | null {
-  const { activeFileContent, baselineText, editor, facade, conflicted, publishDiffSignal } = params
+  const { activeFileContent, baselineText, editor, facade, conflicted, paused, publishDiffSignal } = params
   const [data, setData] = useState<DiffProjectionData | null>(null)
   const generationRef = useRef(0)
   const publishRef = useRef(publishDiffSignal)
   publishRef.current = publishDiffSignal
 
   // IME 组合期暂停的宿主：PM 编辑器 DOM（惰性读取，编辑器重建随宿主重渲染换绑）
+  // 禁止走 tiptap 的 prosemirrorView 访问器——未挂载/重建窗口期访问器代理
+  // 对任意属性读取直接抛错并击穿 React 渲染（[tiptap error]: The editor view
+  // is not available，2026-12-06 源码→预览切换生产实证，与 liveEditorView 同源）。
+  // 内部字段 editorView 未挂载时为 null，不做代理转发，可安全判空。
   const getCompositionDom = useCallback(
     () =>
-      ((editor as unknown as { prosemirrorView?: { dom?: HTMLElement } }).prosemirrorView?.dom ??
-        null),
+      ((editor as unknown as { _tiptapEditor?: { editorView?: { dom?: HTMLElement } | null } })
+        ._tiptapEditor?.editorView?.dom ?? null),
     [editor]
   )
 
@@ -69,7 +75,7 @@ export function useDiffProjection(params: UseDiffProjectionParams): DiffProjecti
     activeFileContent,
     baselineText,
     getCompositionDom,
-    paused: conflicted
+    paused: conflicted || paused === true
   })
 
   useEffect(() => {

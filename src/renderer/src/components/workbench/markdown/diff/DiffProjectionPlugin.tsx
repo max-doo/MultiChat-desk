@@ -13,7 +13,7 @@
 
 import { useEffect, useMemo } from 'react'
 import type { BlockNoteEditor } from '@blocknote/core'
-import { useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
+import { useSurfaceActive, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { useWorkbenchStore } from '../../../../store/workbenchStore'
 import { useDiffReviewStore } from '../../../../store/diffReviewStore'
 import type { MarkdownEditorFacade } from '../api/editorFacade'
@@ -79,6 +79,11 @@ export default function DiffProjectionPlugin(props: DiffProjectionPluginProps): 
   }, [absoluteKey])
 
   const conflicted = saveStatus === 'conflict'
+  // 保活隐藏视图暂停 diff 链（统一实施文档外补充——保活 2.5「隐藏即惰性」）：
+  // 冻结态的 activeFileContent 恒不变，隐藏期唯一变化源是 record（基线）——
+  // 而基线变化几乎必然伴随磁盘重载，隐藏期按旧内容重算恒为浪费性投影；
+  // 重新激活时 paused 回落触发一次重算，与 DiffReviewSourcePillHost 同一语义。
+  const surfaceActive = useSurfaceActive()
 
   const data = useDiffProjection({
     activeFileContent,
@@ -87,6 +92,7 @@ export default function DiffProjectionPlugin(props: DiffProjectionPluginProps): 
     editor,
     facade,
     conflicted,
+    paused: !surfaceActive,
     publishDiffSignal: (signal) => {
       if (!absoluteKey) return
       publishDiffSignal(absoluteKey, signal)

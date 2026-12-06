@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import AnnotationCommentCard from '../../../AnnotationCommentCard'
 import { useAnnotationStore } from '../../../../store/annotationStore'
+import { useSurfaceActive } from '../../../../store/workbenchPaneContext'
 import { clampPopoverPosition } from '../../../../utils/noteInteractions'
 import type { AnnotationBridge, AnnotationBridgeIntent } from './annotationBridge'
 import { subscribeAnnotationUiIntents } from './annotationIntents'
@@ -34,6 +35,9 @@ interface Props {
 }
 
 export default function AnnotationUiHost({ getBridge, anchorRef }: Props): JSX.Element | null {
+  // 保活门控：旁注栏窄屏入口事件不带文件路由，隐藏视图弹评论卡即串文件（2.5）
+  const surfaceActiveRef = useRef(true)
+  surfaceActiveRef.current = useSurfaceActive()
   const [popover, setPopover] = useState<PopoverState | null>(null)
   const [comment, setComment] = useState('')
   const [commentError, setCommentError] = useState<string | null>(null)
@@ -132,6 +136,7 @@ export default function AnnotationUiHost({ getBridge, anchorRef }: Props): JSX.E
   // 旁注栏窄屏入口（workbench:annotation-open 自定义事件，挂接清单第 7 条桥接）
   useEffect(() => {
     const handler = (event: Event): void => {
+      if (!surfaceActiveRef.current) return
       const detail = (event as CustomEvent<{ id?: string; clientX?: number; clientY?: number }>).detail
       if (!detail?.id) return
       openEditCard(detail.id, detail.clientX ?? 0, detail.clientY ?? 0)
