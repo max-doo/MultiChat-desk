@@ -2,6 +2,106 @@
 
 ## 2026-12-06
 
+### 18:27 | Codex
+
+- done: 阶段一验收返修：多 pane 宽度观察器回归修复（按编辑器根元素各持 ResizeObserver）；wrapEditorUnmountDetach 加 try/finally 保证宿主归还；补丁卫生清理（删除失效的 isConnected 死门控、修正缩进）；空代码块内容性失败分流（不占重试预算、滚动不入队）。返修后 0.75MB 冷打开 4.6s→2.4-2.5s 达阶段一目标，行号对齐 maxErr=0、滚动补测 1→3→4 正常
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/codeGutterScheduler.ts`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `patches/@tiptap__react@3.35.1.patch`
+- lesson(promoted): 独立 worker 验收捕获了多 pane 宽度观察器回归（单根假设在自由工作台多 markdown pane 场景失效）——性能优化的观察器集中化改造必须考虑多实例并存；返修时性能复测要用定时探针而非依赖 rAF 的长循环探针（窗口遮挡期 rAF 停摆会让长循环全部走超时兜底，产生假阴性数据）
+
+### 17:49 | Codex
+
+- done: 工作台文件切换性能优化阶段一：1.1 编辑器销毁脱离宿主；1.2 @tiptap/react 补丁改为 ref 处放弃选区捕获（原 isConnected 门控实证无效，captureDOMSelection 是最大热点 4.5-9.7s）；1.3 行号测量调度器集中化（实证逐块 IO/RO 创建本身就是 4s 级瓶颈，改为共享 scroll 监听+rect 判定+共享 RO）；1.4 双链 vanilla 化+直连 DOM 同步（实证 PM 装饰 attrs 变化永不重建叶子节点视图，推翻原设计）；1.5 TOC/字数/链接关系延后；1.6 drawio 双层并行+预览同步门控修复；1.7 :has() 对照实测收益 <5% 放弃。0.75MB 打开 14s→4.6s、离开 2.2s→0.65s、双链 1.6s→0.6s、drawio 首帧 10-12s→0.45s
+- added:
+  - `src/renderer/src/components/workbench/markdown/nodes/codeGutterScheduler.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/wikiLinkRuntime.ts`
+  - `patches/@tiptap__react@3.35.1.patch`
+  - `scratch/perf-bench/results-phase1.md`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/nodes/wikiLinkInline.tsx`
+  - `src/renderer/src/components/workbench/markdown/nodes/index.ts`
+  - `src/renderer/src/components/workbench/WorkbenchTocRail.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchStatusPill.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchLinkRelationsPanel.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
+  - `src/main/index.ts`
+  - `package.json`
+  - `pnpm-lock.yaml`
+- lesson(promoted): PM 1.44 叶子 atom 节点装饰 attrs 变化走原地 patch（sameMarkup 快路径），render-once 节点视图永不重建——视图态同步只能直连 DOM；selection.rangeCount 读取在脏布局上强制整篇排版，tiptap captureDOMSelection 在高密度节点视图文档上是平方级元凶，必须整体放弃而非门控；ResizeObserver/IntersectionObserver observe() 在脏布局上有内部排版成本，高密度节点树上每块各挂一套比测量本身还贵（310 块 4s+），观察机制必须集中共享；IO rootMargin 在进入中间滚动容器裁剪前完成扩展，套滚 container 时恒不相交，滚动补测要用共享 scroll 监听+rect 判定；pnpm 补丁变更后需 force 重装，.modules.yaml 不校验补丁哈希；CDP 验收时窗口遮挡会停摆 rAF 且不派发 scroll 事件，需 disable-backgrounding-occluded-windows 且测量要在窗口可见的新鲜窗口期内
+
+### 16:32 | Codex
+
+- done: 同步 subagent 设计文档：list_models 加入架构图/文件职责表/工具清单/防递归与权限登记契约
+- modified:
+  - `docs/agent/agent-subagent-dev-plan.md`
+
+### 16:31 | Codex
+
+- done: 新增 list_models 父侧工具：主 Agent 可查询可派发模型清单（当前模型/活跃供应商兄弟模型/收藏最近/供应商计数），subagent model 参数获准确 ID 来源
+- decision: 分层披露而非全量 dump：默认视图=活跃模型+同供应商兄弟模型+收藏/最近+其余供应商计数；provider 展开截断 30 行；search 子串匹配 top20；只列已启用且有凭证的 chat 模型
+- added:
+  - `src/main/services/modelListing.ts`
+- modified:
+  - `src/main/services/subagentTools.ts|src/main/services/AgentSessionService.ts|src/main/services/subagentTypes.ts|src/main/services/permissionPolicy.ts|src/main/services/agentGuidancePrompt.ts`
+- lesson(promoted): subagent 新工具三处同步：PARENT_SIDE_TOOL_NAMES 防递归、permissionPolicy BUILTIN_TOOL_EFFECTS 免审批、worker-delegation 引导提一句；渲染层无需改（普通工具调用默认渲染）
+
+### 14:16 | Codex
+
+- done: 个性化设置页顺序调整：命令放行名单与变更审阅移至总结提示词之前
+- modified:
+  - `src/renderer/src/pages/SettingsPage.tsx`
+
+### 14:07 | Codex
+
+- done: Agent diff 审阅功能开关：设置>个性化新增「变更审阅」开关（默认开）。关闭后 ensureBaseline 不再捕获、getRecord/list 返回空，set-enabled=false 时 purge 全部已知工作区存量记录（默认全部接受语义，逐条 deleted 事件驱动 UI 实时消亡）；electron-store 键 agentDiffReviewEnabled，IPC diffReview:get/set-enabled，UI 为 AgentDiffReviewSettings。另：dev-instance.mjs 注入 MULTIDECK_VITE_PORT 错峰渲染端口（electron.vite.config 读取），解决并行实例 5300 冲突。
+- added:
+  - `src/renderer/src/components/workbench/agent/AgentDiffReviewSettings.tsx`
+- modified:
+  - `src/main/services/diffReviewService.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/main/index.ts`
+  - `src/main/ipc/workbench.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `electron.vite.config.ts`
+  - `scripts/dev-instance.mjs`
+- lesson: diffReviewService 的 list 惰性消亡：基线与当前文件 CRLF 归一后逐字节相等即删记录——验证脚本造记录时基线必须与当前内容不同，否则秒删。electron-vite 渲染端口被占时 vite 会顺位+1，但 Windows 保留段（netsh excludedportrange 未显示）会 EACCES 假死，并行实例必须显式错峰端口。
+
+### 13:54 | Codex
+
+- done: 宣传片经验知识合并：误建的 promo-studio/VIDEO-CRAFT.md 已删除，本轮 4 条新经验（双层阴影单层化、JSX 三元替换陷阱、对比镜头同图原则+无痕采集、品牌 SVG 资产来源）合并进 docs/video/promo-production-knowledge.md
+- decision: 视频剪辑经验统一归 docs/video/promo-production-knowledge.md，不进项目全局 .memory/KNOWLEDGE.md
+- modified:
+  - `docs/video/promo-production-knowledge.md`
+- removed:
+  - `promo-studio/VIDEO-CRAFT.md`
+
+### 13:13 | Codex
+
+- done: 宣传片修改轮2：S15 合影修复双层阴影错位（飞行壳改 fit-content 自适应高度、内层卡片阴影全删、ELS 高度按内容实测修正、散件元素壳免阴影）；S15 发送栏 targets 换真实品牌 logo、伴读菜单卡换真实 lucide 图标版；S02 结尾 logo 移除白瓷圆框改直出 drop-shadow；S12 Office 对比两侧改用同一 md-page.png 纹理（原 word-page 导出页渲染错位误导为版式变化），右侧标签更名导出效果
+- modified:
+  - `promo-studio/shotcraft/src/shots/S15Outro.tsx`
+  - `promo-studio/shotcraft/src/shots/S02Converge.tsx`
+  - `promo-studio/shotcraft/src/shots/S12WordScrub.tsx`
+  - `promo-studio/shotcraft/src/components/redrawn.tsx`
+- lesson(promoted): Remotion 飞行壳包卡片的双层阴影必然错位：阴影只能单层承载——壳阴影 + 内容无阴影，且壳尺寸必须贴内容（fit-content），不能拍脑袋写死高度；JSX 三元表达式替换文本时容易丢掉外层花括号变成字面文本渲染，改完必须抽帧验证
+
+### 13:07 | Codex
+
+- done: 调整工作台新建笔记图标，复用文件树中的蓝色文档图标
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+
+### 12:57 | Codex
+
+- done: 修正工作台新建文件菜单的类型图标：笔记改为 Markdown 图标，思维导图/绘图改为对应语义图标
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+
 ### 12:14 | Codex
 
 - done: 提交当前代码修改（不含 promo-studio）：按功能拆分为导图库去目录化与新建导图/绘图、工作台主编辑区网页标签、性能方案与视频知识抽离三个 commit
