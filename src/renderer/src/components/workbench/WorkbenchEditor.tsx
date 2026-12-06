@@ -1,6 +1,6 @@
 import { memo, useMemo, useCallback, useState, useRef, useEffect, useSyncExternalStore } from 'react'
 
-import { isNewTabPath, useWorkbenchStore } from '../../store/workbenchStore'
+import { isNewTabPath, isWebTabPath, useWorkbenchStore } from '../../store/workbenchStore'
 import { useAnnotationStore } from '../../store/annotationStore'
 import { parseMarkdownWithFrontmatter } from './markdown/core/envelope'
 import MarkdownEditor from './markdown/MarkdownEditor'
@@ -406,7 +406,12 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
   )
 
   if (!activeFilePath) {
+    // 活动标签是网页标签：编辑区由 WorkbenchWebTabsHost 接管显示，
+    // 编辑器整体退场（避免空态“未打开任何文档”闪现在网页覆层下方）
+    if (isWebTabPath(activeTabPath)) return <></>
+
     const isVirtualNewTab = isNewTabPath(activeTabPath)
+    const supportsWebTabs = wbStoreApi.getState().supportsWebTabs
     const actions = [
       {
         key: 'new',
@@ -429,7 +434,22 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
             width: rect.width
           })
         }
-      }
+      },
+      // 编辑区网页标签入口：当前新标签页原位变成网页标签并显示起始页。
+      // 仅 legacy 文档工作台开放；自由组合文件面板（supportsWebTabs=false）不出现。
+      ...(supportsWebTabs && isVirtualNewTab
+        ? [
+            {
+              key: 'web',
+              icon: 'public',
+              label: '打开网页',
+              shortcut: '',
+              onClick: () => {
+                wbStoreApi.getState().openWebTab('', { replacePath: activeTabPath })
+              }
+            }
+          ]
+        : [])
     ]
     return (
       <div className="relative flex-1 h-full flex flex-col items-center justify-center p-8 bg-white dark:bg-gray-900 select-none">

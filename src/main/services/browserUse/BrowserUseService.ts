@@ -44,6 +44,9 @@ interface PaneEntry {
   wcId: number
   url: string
   wc: WebContents
+  /** 用户最近关注时间：首次登记时初始化，webContents focus 事件刷新。
+   *  多存活目标时文档工作台工作面据此选择用户正在看的那个网页 */
+  attentionAt: number
 }
 
 interface SnapshotCacheEntry {
@@ -125,7 +128,9 @@ const OVERLAY_IDLE_MS = 500
 
 /**
  * 浏览器面板归属面判定。paneId 是跨进程契约：
- * 文档工作台槽位固定 `kb-browser-{slotId}`（渲染层 kbBrowserSlotStore），其余为自由工作台面板。
+ * 文档工作台槽位固定 `kb-browser-{slotId}`（渲染层 kbBrowserSlotStore）；
+ * 编辑区网页标签固定 `kb-browser-editor`（workbenchWebTabStore/EDITOR_BROWSER_PANE_KEY）——
+ * 同属文档工作台工作面，其余 paneId 为自由工作台面板。
  * 浏览器操作必须落在用户可见的工作面上——静默接管非前台模式的后台面板
  * 违背契约「可见操作 + 遮罩接管」的核心意图，目标解析按活动面过滤。
  */
@@ -403,9 +408,10 @@ export class BrowserUseService {
       this.sendToMainWindow('browseruse:overlay-state', { wcId, active: this.isOverlayActive(wcId) })
       return { ok: true }
     }
-    const entry: PaneEntry = { paneId, wcId, url, wc }
+    const entry: PaneEntry = { paneId, wcId, url, wc, attentionAt: Date.now() }
     this.panes.set(wcId, entry)
     wc.on('destroyed', () => this.unregisterPane(wcId))
+    this.ensureAttentionHook(wcId, wc)
     const syncUrl = (): void => {
       const current = this.panes.get(wcId)
       if (!current || wc.isDestroyed()) return
@@ -563,6 +569,16 @@ export class BrowserUseService {
     const alive = surfaceEntries.filter((entry) => !entry.wc.isDestroyed())
     if (alive.length === 1) return wrap(alive[0], false)
     if (alive.length > 1) {
+      // 文档工作台工作面的多目标消歧（编辑区网页标签 redesign）：
+      // 编辑区网页与侧边浏览器可能同时可见，此时选择「用户最近关注时间」最新的目标——
+      // 用户刚切到的浏览器/刚点击进网页的那个。自由工作台工作面保持原报错语义，
+      // 引导 Agent 显式指定 wcId。
+      if (surface === 'workbench') {
+        const focused = alive.reduce((best, entry) =>
+          entry.attentionAt > best.attentionAt ? entry : best
+        )
+        return wrap(focused, false)
+      }
       const listing = alive.map((entry) => `wcId=${entry.wcId} pane=${entry.paneId} ${entry.url}`).join('；')
       return {
         ok: false,
@@ -577,8 +593,8 @@ export class BrowserUseService {
       return {
         ok: false,
         error:
-          '无法自动创建浏览器面板：当前不在文档工作台/自由组合模式，或侧边栏双槽已满且无浏览器槽位，或主窗口未就绪。' +
-          '文档工作台请手动把一个槽位切为浏览器类型或腾出槽位后重试。'
+          '无法自动创建浏览器面板：当前不在文档工作台/自由组合模式，或主窗口未就绪。' +
+          '文档工作台正常情况下编辑区网页标签始终兜底，请重试或检查渲染层是否应答。'
       }
     }
     // 等待渲染层 register-pane 到达（pane-created 先于 register-pane 属正常时序）。
@@ -706,6 +722,30 @@ export class BrowserUseService {
       } catch {
         /* 拦截失败不阻断用户下载 */
       }
+    })
+  }
+
+  // ───────────────────────────── 关注时间追踪 ─────────────────────────────
+
+  /** 已挂 focus 监听的 webContents id 集：标签反复显示隐藏会重复登记，
+   *  listener 按 wcId 去重只挂一次（对齐 ensureDownloadHook 的幂等思路） */
+  private attentionHookedWcIds = new Set<number>()
+
+  /**
+   * webContents focus 驱动关注时间刷新：用户点击进入网页时 focus 事件到达 main，
+   * 多存活目标的目标解析据此判断「用户最近在看哪个浏览器」。
+   * 已注销/换绑的 wcId 在回调里重新查表，天然防陈旧写入。
+   */
+  private ensureAttentionHook(wcId: number, wc: WebContents): void {
+    if (this.attentionHookedWcIds.has(wcId)) return
+    this.attentionHookedWcIds.add(wcId)
+    wc.on('focus', () => {
+      const entry = this.panes.get(wcId)
+      if (!entry || wc.isDestroyed()) return
+      entry.attentionAt = Date.now()
+    })
+    wc.once('destroyed', () => {
+      this.attentionHookedWcIds.delete(wcId)
     })
   }
 

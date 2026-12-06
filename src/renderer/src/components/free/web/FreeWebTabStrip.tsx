@@ -42,6 +42,8 @@ export interface FreeWebTabStripProps {
   headerActions?: React.ReactNode
   /** 标签实例句柄读取（右键菜单的刷新/休眠依赖 LRU 实驻实例） */
   getTabHandle: (tabId: string) => FreeWebTabViewHandle | undefined
+  /** 「移到编辑区」入口（文档工作台侧边浏览器槽位传入；自由组合面板不传，菜单不出现） */
+  onMoveToEditor?: (tab: FreeWebTab) => void
 }
 
 interface TabMenuEntry {
@@ -61,7 +63,7 @@ interface TabContextMenuState {
   tab: FreeWebTab
 }
 
-function renderTabFaviconContent(
+export function renderTabFaviconContent(
   tab: FreeWebTab,
   favicons: Record<string, string>,
   onError: (tabId: string) => void
@@ -104,7 +106,8 @@ function FreeWebTabStripInner({
   onDragPointerDown,
   onHeaderDoubleClick,
   headerActions,
-  getTabHandle
+  getTabHandle,
+  onMoveToEditor
 }: FreeWebTabStripProps): JSX.Element {
   const binding = useWebTabStoreBinding(paneId)
   const { actions } = binding
@@ -445,6 +448,17 @@ function FreeWebTabStripInner({
           void window.api.openExternal(target.url).catch(() => undefined)
         }
       },
+      ...(onMoveToEditor
+        ? [
+            {
+              key: 'move_to_editor',
+              label: '移到编辑区',
+              icon: 'web_asset',
+              disabled: !target.url,
+              action: () => onMoveToEditor(target)
+            } satisfies TabMenuEntry
+          ]
+        : []),
       'separator',
       {
         key: 'hibernate_tab',

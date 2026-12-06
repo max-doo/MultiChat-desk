@@ -155,9 +155,9 @@ function MainApp(): JSX.Element {
   }, [])
 
   // 应用内浏览器目标名册同步（主窗口专属）：作为 AI 面板外链的路由判据。
-  // 自由组合模式下上报可见的 web 面板 id；文档工作台模式下只要有可用浏览器槽位
-  // （已有浏览器槽位，或侧边栏尚未占满 2 槽可旁开），即上报激活态；其他模式清空，
-  // 让主进程直接走系统浏览器。集中在 MainApp 订阅可避免页面切换时兄弟组件 cleanup 互踩。
+  // 自由组合模式下上报可见的 web 面板 id；文档工作台模式恒定上报激活态——
+  // 编辑区网页标签落地后，侧边槽位装满时编辑区随时可兜底（名册键名沿用
+  // 'workbench:browser-slot' 以免牵动主进程）；其他模式清空让主进程直接走系统浏览器。
   useEffect(() => {
     if (window.location.hash === '#quick' || window.location.hash === '#toolbar') return
     if (!isInitialized) {
@@ -173,9 +173,7 @@ function MainApp(): JSX.Element {
           .map(([id]) => id)
       }
       if (mode === 'workbench') {
-        const wb = useWorkbenchStore.getState()
-        const hasBrowserSlot = wb.sidebarSlots.some((slot) => slot.type === 'browser')
-        return hasBrowserSlot || wb.sidebarSlots.length < 2 ? ['workbench:browser-slot'] : []
+        return ['workbench:browser-slot']
       }
       return []
     }
@@ -195,13 +193,9 @@ function MainApp(): JSX.Element {
     const unsubFree = useFreeWorkbenchStore.subscribe((state, prev) => {
       if (state.panes !== prev.panes) sync()
     })
-    const unsubWb = useWorkbenchStore.subscribe((state, prev) => {
-      if (state.sidebarSlots !== prev.sidebarSlots) sync()
-    })
     return () => {
       unsubApp()
       unsubFree()
-      unsubWb()
       window.api.syncFreeBrowserPanes([])
     }
   }, [isInitialized])

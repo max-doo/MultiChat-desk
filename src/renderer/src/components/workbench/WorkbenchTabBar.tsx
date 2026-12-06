@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom'
 import { useAppStore } from '../../store/appStore'
 import {
   isNewTabPath,
+  isVirtualTabPath,
+  isWebTabPath,
+  webTabIdOf,
   useWorkbenchStore,
   type WorkbenchTabInsertTarget,
   type WorkbenchTabItem
@@ -10,6 +13,8 @@ import {
 import type { WorkbenchFileNode } from '../../../../shared/types/workbench'
 import { AppIcon } from '../icons/AppIcon'
 import { WorkbenchDocumentIcon } from './FileTypeIcon'
+import { renderTabFaviconContent } from '../free/web/FreeWebTabStrip'
+import { webDomainOf } from '../free/web/webTabUtils'
 import { extractLocalPath } from './WorkbenchFileTree'
 import { requestUploadNodesToAi } from './workbenchAiEvents'
 import Modal, { ModalHeader } from '../ui/Modal'
@@ -50,6 +55,64 @@ function buildSyntheticFileNode(relativePath: string, workspacePath: string | nu
     fullPath: joinWorkspaceAbsolutePath(workspacePath, relativePath),
     isDirectory: false,
     extension: getExtension(name)
+  }
+}
+
+/** 网页标签快照形状（editorWebTabs 值类型，与 KbBrowserTabSnapshot 同构） */
+type EditorWebTabSnapshot = {
+  id: string
+  url: string
+  title: string
+  favicon?: string
+  isHibernated?: boolean
+  zoomFactor?: number
+}
+
+/**
+ * 统一给出标签的名称/提示/网页快照（编辑区网页标签 redesign）：
+ * 网页标签的名称依次取网页标题、域名、“空白网页”；悬停提示显示网址；
+ * 新标签页与文件标签沿用既有规则。溢出列表、Ctrl+Tab 弹窗与标签胶囊共用。
+ */
+function resolveTabDisplay(
+  tab: WorkbenchTabItem,
+  editorWebTabs: Record<string, EditorWebTabSnapshot>
+): {
+  name: string
+  tooltip: string
+  isWebTab: boolean
+  isNewTab: boolean
+  isFile: boolean
+  webSnapshot: EditorWebTabSnapshot | null
+} {
+  if (isWebTabPath(tab.path)) {
+    const snapshot = editorWebTabs[webTabIdOf(tab.path)] ?? null
+    const url = snapshot?.url ?? ''
+    return {
+      name: snapshot?.title || webDomainOf(url) || '空白网页',
+      tooltip: url || '空白网页',
+      isWebTab: true,
+      isNewTab: false,
+      isFile: false,
+      webSnapshot: snapshot
+    }
+  }
+  if (isNewTabPath(tab.path)) {
+    return {
+      name: '新标签页',
+      tooltip: '新标签页',
+      isWebTab: false,
+      isNewTab: true,
+      isFile: false,
+      webSnapshot: null
+    }
+  }
+  return {
+    name: getFileBaseName(tab.path),
+    tooltip: tab.path,
+    isWebTab: false,
+    isNewTab: false,
+    isFile: true,
+    webSnapshot: null
   }
 }
 
@@ -236,11 +299,42 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
   const pinnedTabs = useMemo(() => openTabs.filter((t) => t.isPinned), [openTabs])
   const normalTabs = useMemo(() => openTabs.filter((t) => !t.isPinned), [openTabs])
 
+  // 编辑区网页标签快照与 favicon 投影（标签胶囊/溢出列表/Ctrl+Tab 弹窗共用）。
+  // 自由组合文件面板中 editorWebTabs 恒为空对象，这里退化为纯文件标签渲染。
+  const editorWebTabs = useWorkbenchStore((s) => s.editorWebTabs)
+  const sidebarSlots = useWorkbenchStore((s) => s.sidebarSlots)
+  // 「移到侧边栏」可用条件：已有浏览器槽位或槽位未满（与 tryOpenInBrowserSlot 的落点规则同口径）
+  const canMoveToSidebar = useMemo(
+    () => sidebarSlots.some((slot) => slot.type === 'browser') || sidebarSlots.length < 2,
+    [sidebarSlots]
+  )
+  const webFavicons = useMemo(() => {
+    const next: Record<string, string> = {}
+    for (const [tabId, snapshot] of Object.entries(editorWebTabs)) {
+      if (snapshot.favicon) next[tabId] = snapshot.favicon
+    }
+    return next
+  }, [editorWebTabs])
+  // favicon 加载失败清空快照中的图标（与槽位标签条同一回流通道）
+  const handleWebFaviconError = useCallback(
+    (tabId: string): void => {
+      wbStoreApi.getState().updateEditorWebTab(tabId, (t) =>
+        t.favicon ? { ...t, favicon: undefined } : t
+      )
+    },
+    [wbStoreApi]
+  )
+  const renderWebTabIcon = useCallback(
+    (snapshot: EditorWebTabSnapshot): JSX.Element =>
+      renderTabFaviconContent(snapshot, webFavicons, handleWebFaviconError),
+    [webFavicons, handleWebFaviconError]
+  )
+
   // 统计同名文件，自动展示最短父目录以消歧
   const duplicateBaseNames = useMemo(() => {
     const counts = new Map<string, number>()
     for (const tab of openTabs) {
-      if (isNewTabPath(tab.path)) continue
+      if (isVirtualTabPath(tab.path)) continue
       const name = getFileBaseName(tab.path)
       counts.set(name, (counts.get(name) ?? 0) + 1)
     }
@@ -509,9 +603,10 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
     const q = overflowQuery.trim().toLowerCase()
     if (!q) return openTabs
     return openTabs.filter((t) =>
-      (isNewTabPath(t.path) ? '新标签页' : t.path).toLowerCase().includes(q)
+      resolveTabDisplay(t, editorWebTabs).name.toLowerCase().includes(q) ||
+      (!isVirtualTabPath(t.path) && t.path.toLowerCase().includes(q))
     )
-  }, [openTabs, overflowQuery])
+  }, [openTabs, overflowQuery, editorWebTabs])
 
   const overflowAnchorRect = overflowOpen ? overflowBtnRef.current?.getBoundingClientRect() ?? null : null
 
@@ -525,12 +620,14 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
           : ''
 
   const renderTabPill = (tab: WorkbenchTabItem) => {
-    const isNewTab = isNewTabPath(tab.path)
+    const display = resolveTabDisplay(tab, editorWebTabs)
+    const isNewTab = display.isNewTab
+    const isVirtual = !display.isFile
     const isTabActive = tab.path === activeTabPath
-    const isTabDirty = !isNewTab && isTabActive && isDirty
-    const baseName = isNewTab ? '新标签页' : getFileBaseName(tab.path)
-    const showDisambig = !isNewTab && duplicateBaseNames.has(baseName)
-    const node = isNewTab ? null : buildSyntheticFileNode(tab.path, workspacePath)
+    const isTabDirty = display.isFile && isTabActive && isDirty
+    const baseName = display.name
+    const showDisambig = display.isFile && duplicateBaseNames.has(baseName)
+    const node = isVirtual ? null : buildSyntheticFileNode(tab.path, workspacePath)
     const hintSide = dropHint?.kind === 'tab-edge' && dropHint.path === tab.path ? dropHint.side : null
     const isReplaceHint = dropHint?.kind === 'tab-replace' && dropHint.path === tab.path
 
@@ -541,7 +638,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
         draggable
         onClick={() => void activateTab(tab.path)}
         onDoubleClick={() => {
-          if (!isNewTab && tab.isPreview) promoteTab(tab.path)
+          if (display.isFile && tab.isPreview) promoteTab(tab.path)
         }}
         onAuxClick={(e) => {
           if (e.button === 1 && !tab.isPinned) {
@@ -657,7 +754,11 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
           setDraggingNodes(null)
           void handleDroppedFiles(payload, insertTarget)
         }}
-        title={isNewTab ? '新标签页' : `${tab.path}${tab.isPreview ? '（预览标签：双击转为常驻）' : ''}`}
+        title={
+          display.isFile
+            ? `${tab.path}${tab.isPreview ? '（预览标签：双击转为常驻）' : ''}`
+            : display.tooltip
+        }
         style={
           tab.isPinned
             ? { maxWidth: '124px' }
@@ -678,13 +779,15 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
             }`}
           />
         )}
-        {node ? (
+        {display.webSnapshot ? (
+          renderWebTabIcon(display.webSnapshot)
+        ) : node ? (
           <WorkbenchDocumentIcon node={node} size={14} className="w-[14px] h-[14px]" />
         ) : (
           <AppIcon name="note_add" size={14} className="text-text-secondary shrink-0" />
         )}
         <div className="flex-1 min-w-0 flex items-baseline gap-1">
-          <span className={`truncate ${!isNewTab && tab.isPreview ? 'italic' : ''}`}>{baseName}</span>
+          <span className={`truncate ${display.isFile && tab.isPreview ? 'italic' : ''}`}>{baseName}</span>
           {!tab.isPinned && showDisambig && (
             <span className="text-caption text-text-secondary/75 truncate shrink-0 max-w-[54px]">
               · {getParentDirLabel(tab.path)}
@@ -929,10 +1032,10 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                 <div className="py-6 text-center text-label text-text-secondary">无匹配标签页</div>
               ) : (
                 filteredOverflowTabs.map((t) => {
-                  const isNewTab = isNewTabPath(t.path)
+                  const itemDisplay = resolveTabDisplay(t, editorWebTabs)
                   const isItemActive = t.path === activeTabPath
-                  const itemNode = isNewTab ? null : buildSyntheticFileNode(t.path, workspacePath)
-                  const name = isNewTab ? '新标签页' : getFileBaseName(t.path)
+                  const itemNode = itemDisplay.isFile ? buildSyntheticFileNode(t.path, workspacePath) : null
+                  const name = itemDisplay.name
                   return (
                     <div
                       key={t.path}
@@ -946,14 +1049,16 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                           : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
                       }`}
                     >
-                      {itemNode ? (
+                      {itemDisplay.webSnapshot ? (
+                        renderWebTabIcon(itemDisplay.webSnapshot)
+                      ) : itemNode ? (
                         <WorkbenchDocumentIcon node={itemNode} size={15} className="w-[15px] h-[15px]" />
                       ) : (
                         <AppIcon name="note_add" size={15} className="text-text-secondary shrink-0" />
                       )}
                       <div className="flex-1 min-w-0">
-                        <div className={`truncate ${!isNewTab && t.isPreview ? 'italic' : ''}`}>{name}</div>
-                        {!isNewTab && (
+                        <div className={`truncate ${itemDisplay.isFile && t.isPreview ? 'italic' : ''}`}>{name}</div>
+                        {itemDisplay.isFile && (
                           <div className="text-caption text-text-secondary truncate font-mono">
                             {getParentDirLabel(t.path)}
                           </div>
@@ -962,7 +1067,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                       {t.isPinned && (
                         <AppIcon name="push_pin" size={12} className="text-primary/70 shrink-0" />
                       )}
-                      {!isNewTab && isItemActive && isDirty && (
+                      {itemDisplay.isFile && isItemActive && isDirty && (
                         <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" title="未保存" />
                       )}
                       {!t.isPinned && (
@@ -1107,7 +1212,55 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
               <AppIcon name="push_pin" size={14} className="text-text-secondary" />
               <span>{contextMenu.tab.isPinned ? '取消固定标签页' : '固定到左侧'}</span>
             </button>
-            {!isNewTabPath(contextMenu.tab.path) && (
+            {isWebTabPath(contextMenu.tab.path) && (
+              <>
+                <div className="my-1 border-t border-black/5 dark:border-white/10" />
+                <button
+                  type="button"
+                  disabled={
+                    !resolveTabDisplay(contextMenu.tab, editorWebTabs).webSnapshot?.url ||
+                    !canMoveToSidebar
+                  }
+                  onClick={() => {
+                    const url = resolveTabDisplay(contextMenu.tab, editorWebTabs).webSnapshot?.url
+                    const p = contextMenu.tab.path
+                    setContextMenu(null)
+                    if (!url) return
+                    // 移到侧边栏：同一网址在槽位打开成功后关闭编辑区网页标签；
+                    // 网页重新加载，登录态因共享 Session 保留
+                    const moved = wbStoreApi.getState().tryOpenInBrowserSlot(url)
+                    if (moved) void closeTab(p)
+                  }}
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary ${
+                    !resolveTabDisplay(contextMenu.tab, editorWebTabs).webSnapshot?.url || !canMoveToSidebar
+                      ? 'opacity-40 cursor-not-allowed'
+                      : 'hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <AppIcon name="right_panel_open" size={14} className="text-text-secondary" />
+                  <span>移到侧边栏</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!resolveTabDisplay(contextMenu.tab, editorWebTabs).webSnapshot?.url}
+                  onClick={() => {
+                    const url = resolveTabDisplay(contextMenu.tab, editorWebTabs).webSnapshot?.url
+                    setContextMenu(null)
+                    if (!url) return
+                    void window.api.openExternal(url).catch(() => undefined)
+                  }}
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary ${
+                    !resolveTabDisplay(contextMenu.tab, editorWebTabs).webSnapshot?.url
+                      ? 'opacity-40 cursor-not-allowed'
+                      : 'hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <AppIcon name="open_in_new" size={14} className="text-text-secondary" />
+                  <span>在系统浏览器中打开</span>
+                </button>
+              </>
+            )}
+            {!isVirtualTabPath(contextMenu.tab.path) && (
               <>
                 <div className="my-1 border-t border-black/5 dark:border-white/10" />
                 <button
@@ -1168,9 +1321,9 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
         />
         <div className="max-h-[320px] overflow-y-auto p-2 space-y-0.5">
           {orderedMruTabs.map((t, idx) => {
-            const isNewTab = isNewTabPath(t.path)
-            const node = isNewTab ? null : buildSyntheticFileNode(t.path, workspacePath)
-            const name = isNewTab ? '新标签页' : getFileBaseName(t.path)
+            const itemDisplay = resolveTabDisplay(t, editorWebTabs)
+            const node = itemDisplay.isFile ? buildSyntheticFileNode(t.path, workspacePath) : null
+            const name = itemDisplay.name
             const selected = idx === mruSelectedIndex
             return (
               <button
@@ -1186,18 +1339,20 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                     : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
-                {node ? (
+                {itemDisplay.webSnapshot ? (
+                  renderWebTabIcon(itemDisplay.webSnapshot)
+                ) : node ? (
                   <WorkbenchDocumentIcon node={node} size={15} className="w-[15px] h-[15px]" />
                 ) : (
                   <AppIcon name="note_add" size={15} className="text-text-secondary shrink-0" />
                 )}
                 <div className="flex-1 min-w-0">
                   <div className="truncate">{name}</div>
-                  {!isNewTab && (
+                  {itemDisplay.isFile && (
                     <div className="text-caption text-text-secondary truncate font-mono">{t.path}</div>
                   )}
                 </div>
-                {!isNewTab && t.path === activeFilePath && isDirty && (
+                {itemDisplay.isFile && t.path === activeFilePath && isDirty && (
                   <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
                 )}
               </button>

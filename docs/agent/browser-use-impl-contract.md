@@ -8,7 +8,7 @@
 
 契约第一章「非自由组合模式下 browser 工具退化为『不可用』」已被以下行为取代（用户裁决，2026-12-02）：
 
-1. **文档工作台支持自动开槽**：Agent 在文档工作台（productMode=`workbench`）触发 browser 工具且无可用目标时，`browseruse:create-pane` 仲裁由 `WorkbenchPage` 应答，按 `openExternalInBrowserSlot` 同款保守语义落地侧边槽位——已有浏览器槽位复用（空白起始页原地导航，其余情况追加新标签，不覆盖用户页面）、无槽位/单槽时创建或旁开、双槽已满且无浏览器槽位时明确报错（不顶掉用户内容）。自由工作台模式下仲裁仍由 `FreeWorkbenchPage` 应答；两侧按 productMode 路由互斥，同时只能一方应答。
+1. **文档工作台支持自动开槽**：Agent 在文档工作台（productMode=`workbench`）触发 browser 工具且无可用目标时，`browseruse:create-pane` 仲裁由 `WorkbenchPage` 应答，按 `openExternalInBrowserSlot` 同款保守语义落地侧边槽位——已有浏览器槽位复用（空白起始页原地导航，其余情况追加新标签，不覆盖用户页面）、无槽位/单槽时创建或旁开、双槽已满时按 0.2 节规则落编辑区网页标签。自由工作台模式下仲裁仍由 `FreeWorkbenchPage` 应答；两侧按 productMode 路由互斥，同时只能一方应答。
 2. **工作面隔离**：目标解析（含 `browser_tabs` 列表与域名授权推导）按活动 productMode 过滤——文档工作台只看见 `kb-browser-*` 槽位面板，自由工作台只看见自由面板；显式指定跨工作面 wcId 会被明确拒绝。这修复了「文档工作台模式下 Agent 静默接管后台不可见的自由面板」的契约违背。
 3. **多标签歧义修复**：`browseruse` 注册表只登记标签的**活跃可见** webview；温备/隐藏标签失活即注销，回切重新登记。此前同一 paneId 的多个温备标签会全部登记，导致目标解析必然报多面板歧义，甚至把 Agent 引导到用户不可见的标签页。
 
@@ -25,6 +25,14 @@ Chromium 的 PDF 由 PDFium 绘制在插件/OOPIF 中，页面 DOM 只有查看�
 3. 文本层为空时返回 `hasTextLayer=false`，提示改用 `browser_screenshot` + 视觉读取；不静默编造。
 4. PDF 字节与页文本按 wcId 缓存，导航/面板销毁时清理；扫描件不做默认 OCR。
 5. dev-only 诊断通道 `browseruse:debug-snapshot` / `browseruse:debug-read-pdf` 用于 CDP 端到端验收，生产构建不可达。
+
+### 0.2 编辑区网页标签落地补记（2026-12-05）
+
+文档工作台编辑区支持「网页标签」后（方案见 `docs/workbench/workbench-editor-browser-tab-impl-plan.md`），自动打开浏览器的落点顺序与工作面选择规则调整如下，并取代第 0 节第 1 条中「双槽已满时明确报错」的过时描述：
+
+1. **落点顺序**：①侧边栏已有浏览器槽位——沿用复用逻辑（起始页原地导航，其余追加新标签）；②请求不带网址且编辑区存在最近使用的网页标签——激活该标签让它重新可见并登记（编辑区显示文件时网页仍保持挂载，激活只是恢复显示，不重新加载）；③其他情况——在编辑区新开网页标签并激活，历史来源记为 `agent`。**不再转换用户的侧边栏槽位**，`ensureBrowserSlot` 的 `allowConvert` 选项与转换分支已删除。
+2. **编辑区面板编号**：`kb-browser-editor`（渲染层 `EDITOR_BROWSER_PANE_KEY`），与槽位编号同属 `kb-browser-` 前缀，`surfaceOfPane` 自动归入文档工作台工作面。编辑区网页沿用 FreeWebTabView 的可见性登记——只有当前显示在编辑区的网页标签登记为 browser-use 目标，用户切到文件标签即注销，Agent 无法在后台操作它。
+3. **多目标选择规则**：编辑区网页与侧边浏览器可能同时可见。`resolveTarget` 在文档工作台工作面、存在多个存活目标且没有可用的上次目标时，选择 `attentionAt`（用户最近关注时间）最新的目标——该时间在条目首次登记时初始化、webContents `focus` 事件（用户点击进入网页）时刷新。自由工作台工作面的多目标报错语义不变。
 
 ## 一、本期范围（相对设计文档的调整）
 

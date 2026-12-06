@@ -8,13 +8,18 @@
 import { useWorkbenchStore, type KbSlotId, type KbBrowserTabSnapshot } from '../../store/workbenchStore'
 import { useAppStore } from '../../store/appStore'
 import { nextFreeId } from '../../../../shared/utils/freeLayout'
-import { hostOfUrl } from '../../../../shared/utils/webZoom'
 import {
   consumeGovernorHibernatedTab,
   dropGovernorHibernatedMark
 } from '../../services/webviewResourceGovernor'
 import type { WebTabStoreBinding } from '../free/web/webTabStoreContext'
 import { markBrowserNavigation } from '../../services/browserHistoryBridge'
+import {
+  applySnapshotHibernation,
+  applySnapshotMeta,
+  applySnapshotZoom,
+  navigateSnapshot
+} from './kbBrowserTabOps'
 
 /** governor 注册键空间：与自由面板的 pane id 天然不冲突（kb-browser-slot1/slot2） */
 export function kbBrowserPaneKey(slotId: KbSlotId): string {
@@ -107,21 +112,9 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
         writeTabs(slotId, (current) => {
           const nextTabs = current.tabs.map((t) => {
             if (t.id !== tabId) return t
-            const sameUrl = t.url === trimmed
-            if (sameUrl && !t.isHibernated) return t
-            // 显式导航弃休眠快照；跨 host 重置缩放（对齐 free.webNavigateTab）
-            const hostChanged = trimmed.length > 0 && hostOfUrl(trimmed) !== hostOfUrl(t.url)
-            // 回到起始页同步清空标题与图标（对齐 free.webNavigateTab：
-            // 起始页无 webview 元数据回流，不清则标签残留旧名称/favicon）
-            const isResetToStart = trimmed.length === 0
-            return {
-              ...t,
-              url: trimmed,
-              isHibernated: false,
-              hibernatedSnapshot: null,
-              ...(isResetToStart ? { title: '', favicon: undefined } : {}),
-              ...(hostChanged ? { zoomFactor: 1, favicon: undefined } : {})
-            }
+            // 显式导航弃休眠快照/跨 host 重置缩放/回起始页清空元数据：
+            // 共享纯函数实现（kbBrowserTabOps，与编辑区网页标签同一套规则）
+            return navigateSnapshot(t, trimmed)
           })
           return { ...current, tabs: nextTabs }
         })
@@ -131,36 +124,9 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
           let changed = false
           const nextTabs = current.tabs.map((t) => {
             if (t.id !== tabId) return t
-            const nextUrl = typeof meta.url === 'string' ? meta.url : t.url
-            const title = typeof meta.title === 'string' ? meta.title : t.title
-            const favicon =
-              meta.favicon === null
-                ? undefined
-                : typeof meta.favicon === 'string'
-                  ? meta.favicon
-                  : t.favicon
-            // 重定向落定跨 host 同样重置缩放（对齐 free.webUpdateTabMeta）
-            const hostChanged =
-              typeof meta.url === 'string' &&
-              meta.url !== t.url &&
-              hostOfUrl(meta.url) !== hostOfUrl(t.url)
-            const nextFavicon = hostChanged ? undefined : favicon
-            if (
-              nextUrl === t.url &&
-              title === t.title &&
-              nextFavicon === t.favicon &&
-              !hostChanged
-            ) {
-              return t
-            }
-            changed = true
-            return {
-              ...t,
-              url: nextUrl,
-              title,
-              favicon: nextFavicon,
-              ...(hostChanged ? { zoomFactor: 1 } : {})
-            }
+            const next = applySnapshotMeta(t, meta)
+            if (next !== t) changed = true
+            return next
           })
           return changed ? { ...current, tabs: nextTabs } : current
         })
@@ -170,9 +136,9 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
           let changed = false
           const nextTabs = current.tabs.map((t) => {
             if (t.id !== tabId) return t
-            if ((t.zoomFactor ?? 1) === zoomFactor) return t
-            changed = true
-            return { ...t, zoomFactor }
+            const next = applySnapshotZoom(t, zoomFactor)
+            if (next !== t) changed = true
+            return next
           })
           return changed ? { ...current, tabs: nextTabs } : current
         })
@@ -181,8 +147,7 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
         writeTabs(slotId, (current) => {
           const nextTabs = current.tabs.map((t) => {
             if (t.id !== tabId) return t
-            const nextSnapshot = snapshot === undefined ? (t.hibernatedSnapshot ?? null) : snapshot
-            return { ...t, isHibernated: hibernated, hibernatedSnapshot: nextSnapshot }
+            return applySnapshotHibernation(t, hibernated, snapshot)
           })
           return { ...current, tabs: nextTabs }
         })

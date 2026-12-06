@@ -1,9 +1,15 @@
 import { Fragment, useEffect, useState, useCallback } from 'react'
-import { useWorkbenchStore, WORKBENCH_MIN_EDITOR_WIDTH } from '../store/workbenchStore'
+import {
+  useWorkbenchStore,
+  WORKBENCH_MIN_EDITOR_WIDTH,
+  EDITOR_BROWSER_PANE_KEY,
+  webTabPathOf
+} from '../store/workbenchStore'
 import { useAppStore } from '../store/appStore'
 import WorkbenchFileTree from '../components/workbench/WorkbenchFileTree'
 import WorkbenchEditor from '../components/workbench/WorkbenchEditor'
 import KbSidebarSlot from '../components/workbench/KbSidebarSlot'
+import WorkbenchWebTabsHost from '../components/workbench/WorkbenchWebTabsHost'
 import WorkbenchQuickOpenModal from '../components/workbench/WorkbenchQuickOpenModal'
 import { requestUploadNodesToAi, routeAskSidebarToSlot } from '../components/workbench/workbenchAiEvents'
 import { AppIcon } from '../components/icons/AppIcon'
@@ -61,15 +67,15 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
     return () => unsubscribe?.()
   }, [])
 
-  // browseruse:create-pane 仲裁应答（文档工作台落地）：Agent browser 工具需要面板时，
-  // 落到侧边槽位——已有浏览器槽位复用，无槽位/单槽时创建或旁开，
-  // 双槽已满且无浏览器槽位时转换一个非 agent 槽位（类型切换保活，内容可切回，
-  // 对齐 focusSlotType 规则 4 先例；聚焦闪烁提示落点）。
+  // browseruse:create-pane 仲裁应答（文档工作台落地，编辑区网页标签 redesign）：
+  // Agent browser 工具需要面板时按三条规则决定落点——
+  //   1. 侧边栏已有浏览器槽位：沿用既有复用逻辑（起始页原地导航，其余追加新标签）；
+  //   2. 请求不带网址且编辑区存在最近使用的网页标签：激活它让网页重新可见并登记；
+  //   3. 其他情况：编辑区新开网页标签并激活（Agent 通常在侧边栏对话，
+  //      落主编辑区正好形成「左侧对话、主区宽屏网页」布局）。
+  // 不再转换用户的侧边栏槽位（ensureBrowserSlot 的 allowConvert 分支已随规则 1 之外的需求删除）。
   // 仲裁路由唯一性：仅 productMode === 'workbench' 时应答，自由工作台模式由
   // FreeWorkbenchPage 落地，两边同时应答时先到者生效，错误应答会抢占成功路径。
-  // 与 free 侧的差异：kb 槽位 id 确定性（slot1/slot2），无需 diff 识别；
-  // 标签导航语义与外链内开对齐：首标签是空白起始页则原地导航，其余情况新开标签，
-  // 不覆盖用户已有页面。
   useEffect(() => {
     const unsubscribe = window.api.onBrowserUseCreatePane(({ requestId, url }) => {
       const reply = (payload: { paneId?: string; wcId?: number; error?: string }): void => {
@@ -79,13 +85,67 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
       }
       if (useAppStore.getState().productMode !== 'workbench') return
       const state = useWorkbenchStore.getState()
-      const slotId = state.ensureBrowserSlot({ allowConvert: true })
+      const initialUrl = typeof url === 'string' ? url.trim() : ''
+
+      // 规则 1：侧边栏已有浏览器槽位——复用（原有行为不变）
+      const existingBrowserSlot = state.sidebarSlots.find((slot) => slot.type === 'browser')
+      if (!existingBrowserSlot) {
+        // 规则 2：不带网址且编辑区存在最近使用的网页标签——激活复用
+        //（编辑区显示文件时该网页仍保持挂载，激活只是恢复显示并重新登记，不重新加载）
+        if (!initialUrl && state.editorWebActiveId) {
+          const reactivatePath = webTabPathOf(state.editorWebActiveId)
+          if (state.openTabs.some((t) => t.path === reactivatePath)) {
+            // 先挂等待者再激活：可见性登记是 effect 驱动的异步链路，
+            // 激活后再挂可能错过登记——重激活的网页必会重新登记
+            //（失活时已注销），拿到 wcId 才能满足主进程回执契约；
+            // 直接回执无 wcId 的 paneId 会被主进程判为创建失败。
+            // 停在起始页的网页没有实体 webview，永远等不到登记，
+            // 此时回执失败是正确的（空白页对 Agent 本就无可操作目标）。
+            const wcIdPromise = waitForNextBrowserUsePaneWcId(EDITOR_BROWSER_PANE_KEY, 6000)
+            void state.activateTab(reactivatePath).then((activated) => {
+              if (!activated) {
+                reply({ paneId: EDITOR_BROWSER_PANE_KEY, error: '编辑区网页标签激活失败' })
+                return
+              }
+              void wcIdPromise.then((wcId) => {
+                if (wcId === null) {
+                  reply({ paneId: EDITOR_BROWSER_PANE_KEY, error: 'webview 就绪超时' })
+                } else {
+                  reply({ paneId: EDITOR_BROWSER_PANE_KEY, wcId })
+                }
+              })
+            })
+            return
+          }
+        }
+        // 规则 3：编辑区新开网页标签
+        const createdPath = state.openWebTab(initialUrl, { source: 'agent' })
+        if (!createdPath) {
+          reply({ error: '无法在编辑区创建网页标签' })
+          return
+        }
+        if (!initialUrl) {
+          // 起始页形态：无实体 webview，无 wcId 可等，直接回执面板身份（与 free 侧同语义）
+          reply({ paneId: EDITOR_BROWSER_PANE_KEY })
+          return
+        }
+        // waiter-only 等待「下一次」登记：激活/新开后的登记发生在 webview 就绪那一刻
+        void waitForNextBrowserUsePaneWcId(EDITOR_BROWSER_PANE_KEY, 6000).then((wcId) => {
+          if (wcId === null) {
+            reply({ paneId: EDITOR_BROWSER_PANE_KEY, error: 'webview 就绪超时' })
+          } else {
+            reply({ paneId: EDITOR_BROWSER_PANE_KEY, wcId })
+          }
+        })
+        return
+      }
+
+      const slotId = state.ensureBrowserSlot()
       if (!slotId) {
         reply({ error: '无法创建浏览器槽位：侧边栏不可用' })
         return
       }
       const paneId = kbBrowserPaneKey(slotId)
-      const initialUrl = typeof url === 'string' ? url.trim() : ''
       if (!initialUrl) {
         // 起始页形态：无实体 webview，无 wcId 可等，直接回执面板身份（与 free 侧同语义）
         reply({ paneId })
@@ -268,12 +328,14 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
           </div>
         )}
 
-        {/* 中栏：编辑器区（侧栏折叠时对应角贴齐窗口边缘，不再圆角） */}
+        {/* 中栏：编辑器区（侧栏折叠时对应角贴齐窗口边缘，不再圆角）。
+            relative 定位是编辑区网页标签宿主的 absolute 覆层锚点（WorkbenchWebTabsHost） */}
         <div
-          className={`flex-1 h-full overflow-hidden flex flex-col bg-white dark:bg-gray-900 border-l border-t border-r border-black/5 dark:border-white/5 ${isLeftCollapsed ? '' : 'rounded-tl-xl'} ${sidebarVisible ? 'rounded-tr-xl' : ''}`}
+          className={`relative flex-1 h-full overflow-hidden flex flex-col bg-white dark:bg-gray-900 border-l border-t border-r border-black/5 dark:border-white/5 ${isLeftCollapsed ? '' : 'rounded-tl-xl'} ${sidebarVisible ? 'rounded-tr-xl' : ''}`}
           style={{ minWidth: WORKBENCH_MIN_EDITOR_WIDTH }}
         >
           <WorkbenchEditor isActive={isActive} />
+          <WorkbenchWebTabsHost />
         </div>
         <WorkbenchQuickOpenModal />
 

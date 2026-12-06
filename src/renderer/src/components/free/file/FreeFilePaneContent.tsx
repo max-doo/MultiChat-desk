@@ -16,7 +16,7 @@ import { createPortal } from 'react-dom'
 import {
   disposeFilePaneStore,
   getOrCreateFilePaneStore,
-  isNewTabPath,
+  isVirtualTabPath,
   useWorkbenchStore,
   type EditorMode,
   type WorkbenchTabItem
@@ -57,7 +57,7 @@ function serializePaneTabs(
   activeTabPath: string | null
 ): { tabs: FreeFilePaneTab[]; activeTabPath: string | null } {
   const fileTabs: FreeFilePaneTab[] = tabs
-    .filter((t) => !isNewTabPath(t.path))
+    .filter((t) => !isVirtualTabPath(t.path))
     .map((t) => ({
       path: t.path,
       isPinned: t.isPinned,
@@ -68,7 +68,7 @@ function serializePaneTabs(
     }))
   return {
     tabs: fileTabs,
-    activeTabPath: activeTabPath && !isNewTabPath(activeTabPath) ? activeTabPath : null
+    activeTabPath: activeTabPath && !isVirtualTabPath(activeTabPath) ? activeTabPath : null
   }
 }
 
@@ -401,7 +401,7 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
       for (const [id, value] of Object.entries(pane.collapsedDirs ?? {})) {
         if (value === false) expandedIds.add(id)
       }
-      const fileTabs = (pane.tabs ?? []).filter((t) => t && t.path && !isNewTabPath(t.path))
+      const fileTabs = (pane.tabs ?? []).filter((t) => t && t.path && !isVirtualTabPath(t.path))
       if (fileTabs.length === 0) {
         // 新面板默认态：空白「新标签页」（新建笔记/打开文件入口由编辑器空态承接）
         if (state.openTabs.length === 0 && !state.activeTabPath) {

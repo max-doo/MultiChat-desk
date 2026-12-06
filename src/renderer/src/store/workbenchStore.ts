@@ -68,6 +68,8 @@ import {
   releaseWorkspaceOwnerAdapter
 } from '../components/free/file/workspaceOwnerAdapter'
 import { nextFreeId } from '../../../shared/utils/freeLayout'
+import { markBrowserNavigation } from '../services/browserHistoryBridge'
+import type { BrowserHistoryNavigationSource } from '../../../shared/types/browserHistory'
 
 export type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict'
 export interface SaveActiveFileResult {
@@ -152,15 +154,48 @@ export type WorkbenchTabInsertTarget =
 export interface PersistedWorkspaceTabs {
   tabs: WorkbenchTabItem[]
   activePath: string | null
+  /** 编辑区网页标签快照（键为 tabId）；旧版本数据没有该字段，按没有网页标签处理 */
+  webTabs?: Record<string, PersistedEditorWebTab>
+}
+
+export interface PersistedEditorWebTab {
+  url: string
+  title: string
+  favicon?: string
+  zoomFactor?: number
 }
 
 // 右侧 AI 侧边栏宽度限制：随窗口宽度分档，避免小窗下侧边栏过宽挤压编辑器
 export const WORKBENCH_MIN_EDITOR_WIDTH = 380
 export const WORKBENCH_BASE_MIN_LEFT_WIDTH = 260
 export const WORKBENCH_NEW_TAB_PREFIX = '__new_tab__:'
+/** 编辑区网页标签路径前缀（与新标签页同属虚拟标签：不对应磁盘文件） */
+export const WORKBENCH_WEB_TAB_PREFIX = '__web_tab__:'
+/**
+ * 编辑区网页标签的 browser-use/governor 面板编号：以 `kb-browser-` 前缀开头，
+ * 主进程 surfaceOfPane 据此把编辑区网页归入文档工作台工作面。该契约跨进程，不能更改。
+ */
+export const EDITOR_BROWSER_PANE_KEY = 'kb-browser-editor'
 
 export function isNewTabPath(path: string | null | undefined): boolean {
   return Boolean(path && path.startsWith(WORKBENCH_NEW_TAB_PREFIX))
+}
+
+export function isWebTabPath(path: string | null | undefined): boolean {
+  return Boolean(path && path.startsWith(WORKBENCH_WEB_TAB_PREFIX))
+}
+
+export function webTabPathOf(tabId: string): string {
+  return `${WORKBENCH_WEB_TAB_PREFIX}${tabId}`
+}
+
+export function webTabIdOf(path: string): string {
+  return isWebTabPath(path) ? path.slice(WORKBENCH_WEB_TAB_PREFIX.length) : ''
+}
+
+/** 新标签页或网页标签：都不对应磁盘文件 */
+export function isVirtualTabPath(path: string | null | undefined): boolean {
+  return isNewTabPath(path) || isWebTabPath(path)
 }
 
 const RIGHT_PANE_MIN = 300
@@ -366,6 +401,12 @@ interface WorkbenchStoreState {
   slotAiModel: Partial<Record<KbSlotId, string>>
   /** 槽位级浏览器标签快照（持久化恢复用；运行期权威在浏览器组件内） */
   slotBrowser: Partial<Record<KbSlotId, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }>>
+  /** 编辑区网页标签快照，键为 tabId；仅 legacy pane 使用 */
+  editorWebTabs: Record<string, KbBrowserTabSnapshot>
+  /** 最近激活的网页标签；编辑区显示文件时仍保留，用于保持该网页挂载 */
+  editorWebActiveId: string | null
+  /** legacy pane 为 true；自由组合文件面板为 false，界面据此隐藏网页入口 */
+  supportsWebTabs: boolean
   /** 槽位级终端标签快照（持久化恢复用；PTY 会话本身随应用重启终结，只恢复位置/类型语义） */
   slotTerminal: Partial<Record<KbSlotId, KbTerminalSlotSnapshot>>
   /** 最近一次交互的导图槽位：双导图并存时 saveActiveFile 路由依据 */
@@ -548,11 +589,22 @@ interface WorkbenchStoreActions {
   openExternalInBrowserSlot: (url: string) => boolean
   /**
    * 确保存在一个可见的浏览器槽位并返回其 id：已有复用/空槽创建/单槽旁开；双槽已满返回 null。
-   * allowConvert=true（Agent browser-use 自动开槽）时双槽已满也无浏览器槽位则转换一个槽位
-   * 的类型——类型切换是保活的（内容实例原位保留可切回，对齐 focusSlotType 规则 4 先例），
-   * 优先转换非 agent 槽位避免藏起正在对话的 Agent 会话；外链内开等保守路径不传该参数。
    */
-  ensureBrowserSlot: (options?: { allowConvert?: boolean }) => KbSlotId | null
+  ensureBrowserSlot: () => KbSlotId | null
+  /** 只尝试侧边栏槽位打开外链（原 openExternalInBrowserSlot 的槽位逻辑）；满槽时返回 false */
+  tryOpenInBrowserSlot: (url: string) => boolean
+  /**
+   * 打开编辑区网页标签（仅 legacy pane 生效，其余返回 null）。
+   * options.after 指定插入到哪个标签之后（缺省插到当前活动标签之后）；
+   * options.replacePath 原位替换一个新标签页；options.source 为历史来源。
+   * 返回新标签路径（__web_tab__:<tabId>）。
+   */
+  openWebTab: (
+    url?: string,
+    options?: { after?: string | null; replacePath?: string | null; source?: BrowserHistoryNavigationSource }
+  ) => string | null
+  /** 对单个编辑区网页标签快照做纯函数更新；无变化不写状态，有变化触发防抖持久化 */
+  updateEditorWebTab: (tabId: string, mutate: (tab: KbBrowserTabSnapshot) => KbBrowserTabSnapshot) => void
   setLastMindmapSlot: (slotId: KbSlotId | null) => void
   consumeConversationOpen: (token: number) => void
   setEditorMode: (mode: EditorMode) => void
@@ -618,7 +670,26 @@ function sanitizePersistedTabs(raw: unknown): Record<string, PersistedWorkspaceT
   const out: Record<string, PersistedWorkspaceTabs> = {}
   for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
     if (!val || typeof val !== 'object') continue
-    const record = val as { tabs?: unknown; activePath?: unknown }
+    const record = val as { tabs?: unknown; activePath?: unknown; webTabs?: unknown }
+    // 网页标签快照先校验：字段类型不合法直接剔除该条；
+    // 只保留网址为 http/https 的记录（与持久化写入同一口径，读取侧再防一遍旧/脏数据）
+    const cleanWebTabs: Record<string, PersistedEditorWebTab> = {}
+    if (record.webTabs && typeof record.webTabs === 'object') {
+      for (const [tabId, entry] of Object.entries(record.webTabs as Record<string, unknown>)) {
+        if (!tabId || !entry || typeof entry !== 'object') continue
+        const candidate = entry as Partial<PersistedEditorWebTab>
+        if (typeof candidate.url !== 'string' || !/^https?:\/\//i.test(candidate.url)) continue
+        if (typeof candidate.title !== 'string') continue
+        cleanWebTabs[tabId] = {
+          url: candidate.url,
+          title: candidate.title,
+          ...(typeof candidate.favicon === 'string' && candidate.favicon ? { favicon: candidate.favicon } : {}),
+          ...(typeof candidate.zoomFactor === 'number' && candidate.zoomFactor > 0
+            ? { zoomFactor: candidate.zoomFactor }
+            : {})
+        }
+      }
+    }
     if (!Array.isArray(record.tabs)) continue
     const seen = new Set<string>()
     const cleanTabs: WorkbenchTabItem[] = []
@@ -626,6 +697,8 @@ function sanitizePersistedTabs(raw: unknown): Record<string, PersistedWorkspaceT
       if (!item || typeof item !== 'object') continue
       const candidate = item as Partial<WorkbenchTabItem>
       if (typeof candidate.path !== 'string' || !candidate.path || seen.has(candidate.path)) continue
+      // 网页标签路径只有在 webTabs 中有合法记录时才保留（无记录说明是空网址标签，本就不该持久化）
+      if (isWebTabPath(candidate.path) && !cleanWebTabs[webTabIdOf(candidate.path)]) continue
       seen.add(candidate.path)
       cleanTabs.push({
         path: candidate.path,
@@ -638,7 +711,8 @@ function sanitizePersistedTabs(raw: unknown): Record<string, PersistedWorkspaceT
     }
     out[key] = {
       tabs: orderPinnedTabs(cleanTabs),
-      activePath: typeof record.activePath === 'string' && record.activePath ? record.activePath : null
+      activePath: typeof record.activePath === 'string' && record.activePath ? record.activePath : null,
+      ...(Object.keys(cleanWebTabs).length > 0 ? { webTabs: cleanWebTabs } : {})
     }
   }
   return out
@@ -805,7 +879,21 @@ export function createWorkbenchPaneStore(
     activePath: string | null
   ): void => {
     if (!isLegacy) return
-    persistWorkspaceTabsImpl(workspacePath, tabs, activePath)
+    persistWorkspaceTabsImpl(workspacePath, tabs, activePath, store.getState().editorWebTabs)
+  }
+
+  // 网页标签元数据回流（标题/图标/缩放）是高频路径：与侧边槽位同一策略，
+  // 结构变化（开/关/排序）直写，内容态回流走约 400ms 防抖合并（参照 persistSidebarSlotsDebounced）。
+  let workspaceTabsPersistTimer: ReturnType<typeof setTimeout> | null = null
+  const persistWorkspaceTabsDebounced = (): void => {
+    if (!isLegacy) return
+    if (workspaceTabsPersistTimer) clearTimeout(workspaceTabsPersistTimer)
+    workspaceTabsPersistTimer = setTimeout(() => {
+      workspaceTabsPersistTimer = null
+      const state = store.getState()
+      if (!state.workspacePath) return
+      persistWorkspaceTabsImpl(state.workspacePath, state.openTabs, state.activeTabPath, state.editorWebTabs)
+    }, 400)
   }
 
   /** 传播仓库共享数据：本 pane 与所有同 vault pane 的镜像同步，并更新 Repo 快照 */
@@ -853,12 +941,34 @@ export function createWorkbenchPaneStore(
 function persistWorkspaceTabsImpl(
   workspacePath: string | null,
   tabs: WorkbenchTabItem[],
-  activePath: string | null
+  activePath: string | null,
+  editorWebTabs?: Record<string, KbBrowserTabSnapshot>
 ): void {
   if (!workspacePath) return
   const key = normalizeWorkspaceTabKey(workspacePath)
   const fileTabs = tabs.filter((t) => !isNewTabPath(t.path))
   const resolvedActive = activePath && !isNewTabPath(activePath) ? activePath : null
+  // 网页标签随同一快照持久化：只保存当前仍打开的网页标签中网址为 http/https 的条目；
+  // 空网址（起始页形态）与新标签页一样不落盘——重启后没有可恢复的内容。
+  const webTabIds = new Set(
+    fileTabs.filter((t) => isWebTabPath(t.path)).map((t) => webTabIdOf(t.path))
+  )
+  let webTabs: Record<string, PersistedEditorWebTab> | undefined
+  if (editorWebTabs) {
+    for (const [tabId, snapshot] of Object.entries(editorWebTabs)) {
+      if (!webTabIds.has(tabId)) continue
+      if (!/^https?:\/\//i.test(snapshot.url)) continue
+      if (!webTabs) webTabs = {}
+      webTabs[tabId] = {
+        url: snapshot.url,
+        title: snapshot.title,
+        ...(typeof snapshot.favicon === 'string' && snapshot.favicon ? { favicon: snapshot.favicon } : {}),
+        ...(typeof snapshot.zoomFactor === 'number' && snapshot.zoomFactor > 0
+          ? { zoomFactor: snapshot.zoomFactor }
+          : {})
+      }
+    }
+  }
   workspaceTabsCache = {
     ...workspaceTabsCache,
     [key]: {
@@ -868,7 +978,8 @@ function persistWorkspaceTabsImpl(
         isPreview: t.isPreview,
         ...(t.editorMode ? { editorMode: t.editorMode } : {})
       })),
-      activePath: resolvedActive
+      activePath: resolvedActive,
+      ...(webTabs ? { webTabs } : {})
     }
   }
   // 限制最多保留 12 个工作区的标签快照，防止配置膨胀
@@ -1235,7 +1346,7 @@ async function reconcileActiveFileWithTree(
     const nextOpenTabs: WorkbenchTabItem[] = []
     const seenTabPaths = new Set<string>()
     for (const tab of openTabs) {
-      if (isNewTabPath(tab.path)) {
+      if (isVirtualTabPath(tab.path)) {
         if (!seenTabPaths.has(tab.path)) {
           seenTabPaths.add(tab.path)
           nextOpenTabs.push(tab)
@@ -1473,6 +1584,9 @@ async function reconcileActiveFileWithTree(
   slotAiModel: {},
   slotBrowser: {},
   slotTerminal: {},
+  editorWebTabs: {},
+  editorWebActiveId: null,
+  supportsWebTabs: isLegacy,
   lastMindmapSlot: null,
   focusFlash: null,
   showMarginNotes: false,
@@ -1853,7 +1967,7 @@ async function reconcileActiveFileWithTree(
     const closingPath = get().workspacePath
     if (!closingPath) return true
     for (const tab of get().openTabs) {
-      if (!isNewTabPath(tab.path)) clearDocSnapshot(normalizeDocKey(closingPath, tab.path))
+      if (!isVirtualTabPath(tab.path)) clearDocSnapshot(normalizeDocKey(closingPath, tab.path))
     }
     unbindWorkspaceRepo(closingPath)
     void releaseWorkspaceOwnerAdapter(closingPath, paneId)
@@ -1875,6 +1989,8 @@ async function reconcileActiveFileWithTree(
       openTabs: [],
       mruTabOrder: [],
       closedTabHistory: [],
+      editorWebTabs: {},
+      editorWebActiveId: null,
       activeFileContent: '',
       activeFileCategory: null,
       activeFileDataUrl: null,
@@ -1963,7 +2079,7 @@ async function reconcileActiveFileWithTree(
         }
         await get().saveActiveFile()
       }
-      persistWorkspaceTabs(prevWorkspace, get().openTabs, get().activeFilePath)
+      persistWorkspaceTabs(prevWorkspace, get().openTabs, get().activeTabPath)
     }
 
     let activePath = dirPath
@@ -1992,7 +2108,7 @@ async function reconcileActiveFileWithTree(
     // 换根会丢弃旧标签页，对应快照随之释放；重选同一根时保留（标签页仍从缓存恢复）
     if (prevWorkspace && normalizeWorkspaceRootKey(prevWorkspace) !== normalizeWorkspaceRootKey(activePath)) {
       for (const tab of get().openTabs) {
-        if (!isNewTabPath(tab.path)) clearDocSnapshot(normalizeDocKey(prevWorkspace, tab.path))
+        if (!isVirtualTabPath(tab.path)) clearDocSnapshot(normalizeDocKey(prevWorkspace, tab.path))
       }
     }
     const defaultPath = get().defaultWorkspacePath
@@ -2013,6 +2129,9 @@ async function reconcileActiveFileWithTree(
       openTabs: [],
       mruTabOrder: [],
       closedTabHistory: [],
+      // 切换前清空编辑区网页标签状态：旧工作区的网页随标签快照落盘休眠，新工作区从零重建
+      editorWebTabs: {},
+      editorWebActiveId: null,
       activeFileContent: '',
       activeFileCategory: null,
       activeFileDataUrl: null,
@@ -2061,7 +2180,27 @@ async function reconcileActiveFileWithTree(
       const validPaths = collectTreePaths(get().fileTree, new Set<string>())
       const restoredTabs: WorkbenchTabItem[] = []
       const seen = new Set<string>()
+      // 网页标签不经文件树校验：按持久化 webTabs 记录直接恢复并重建运行快照；
+      // 恢复出的网页标签按网址重新加载，未激活前不创建实体 webview（宿主按可见性挂载）
+      const restoredWebTabs: Record<string, KbBrowserTabSnapshot> = {}
+      const savedWebTabs = savedSnapshot.webTabs ?? {}
       for (const tab of savedSnapshot.tabs) {
+        if (isWebTabPath(tab.path)) {
+          const webRecord = savedWebTabs[webTabIdOf(tab.path)]
+          if (!webRecord || seen.has(tab.path)) continue
+          seen.add(tab.path)
+          restoredTabs.push({ ...tab, isPreview: false })
+          restoredWebTabs[webTabIdOf(tab.path)] = {
+            id: webTabIdOf(tab.path),
+            url: webRecord.url,
+            title: webRecord.title,
+            ...(webRecord.favicon ? { favicon: webRecord.favicon } : {}),
+            ...(typeof webRecord.zoomFactor === 'number' ? { zoomFactor: webRecord.zoomFactor } : {}),
+            isHibernated: false,
+            hibernatedSnapshot: null
+          }
+          continue
+        }
         const relinked = recentRelinks.get(relinkKey(activePath, tab.path)) ?? tab.path
         if (!validPaths.has(relinked) || seen.has(relinked)) continue
         seen.add(relinked)
@@ -2074,11 +2213,20 @@ async function reconcileActiveFileWithTree(
           : null
         const targetActive =
           desiredActive && seen.has(desiredActive) ? desiredActive : ordered[0].path
+        if (Object.keys(restoredWebTabs).length > 0) {
+          set({ editorWebTabs: restoredWebTabs })
+        }
         set({
           openTabs: ordered,
           mruTabOrder: [targetActive, ...ordered.map((t) => t.path).filter((p) => p !== targetActive)]
         })
-        await get().openFile(targetActive)
+        // 恢复出的活动路径是网页标签时走 activateTab（虚拟标签分支），不经过 openFile；
+        // 该网页是用户当前停留的标签，激活即成为唯一立即加载的实例（其余点击时才加载）
+        if (isVirtualTabPath(targetActive)) {
+          await get().activateTab(targetActive)
+        } else {
+          await get().openFile(targetActive)
+        }
       }
     }
     return 'switched'
@@ -2109,7 +2257,7 @@ async function reconcileActiveFileWithTree(
     }
     const closingPath = get().workspacePath
     if (closingPath) {
-      persistWorkspaceTabs(closingPath, get().openTabs, get().activeFilePath)
+      persistWorkspaceTabs(closingPath, get().openTabs, get().activeTabPath)
     }
     const defaultPath = get().defaultWorkspacePath
     // 默认工作区不可关闭：若当前就在默认工作区，直接返回
@@ -2118,7 +2266,7 @@ async function reconcileActiveFileWithTree(
     }
     if (!closingPath) return
     for (const tab of get().openTabs) {
-      if (!isNewTabPath(tab.path)) clearDocSnapshot(normalizeDocKey(closingPath, tab.path))
+      if (!isVirtualTabPath(tab.path)) clearDocSnapshot(normalizeDocKey(closingPath, tab.path))
     }
     let session: Awaited<ReturnType<typeof window.api.workbench.closeWorkspace>>
     try {
@@ -2149,6 +2297,8 @@ async function reconcileActiveFileWithTree(
       openTabs: [],
       mruTabOrder: [],
       closedTabHistory: [],
+      editorWebTabs: {},
+      editorWebActiveId: null,
       activeFileContent: '',
       activeFileCategory: null,
       activeFileDataUrl: null,
@@ -2513,7 +2663,7 @@ async function reconcileActiveFileWithTree(
   },
 
   activateTab: async (tabPath: string) => {
-    if (!isNewTabPath(tabPath)) {
+    if (!isVirtualTabPath(tabPath)) {
       return get().openFile(tabPath)
     }
     const { workspacePath, activeTabPath, activeFilePath, openTabs } = get()
@@ -2558,6 +2708,9 @@ async function reconcileActiveFileWithTree(
       openTabs: syncedTabs,
       mruTabOrder: nextMru,
       activeTabPath: tabPath,
+      // 激活目标是网页标签时同步最近激活 id；新标签页不动它，
+      // 这样文件/新标签页显示期间 editorWebActiveId 仍指向最近的网页（保活挂载依据）
+      ...(isWebTabPath(tabPath) ? { editorWebActiveId: webTabIdOf(tabPath) } : {}),
       activeFilePath: null,
       activeFileContent: '',
       activeFileCategory: null,
@@ -2577,6 +2730,12 @@ async function reconcileActiveFileWithTree(
       gitBaselineContent: null,
       error: null
     })
+    // 激活目标是网页标签时立即写持久化：网页已加载完成后纯切换无任何元数据回流，
+    // 防抖持久化不会触发，activePath 会一直停留在上一份文件——重启/切工作区
+    // 恢复出的激活标签就错了。新标签页不落盘（不可恢复），沿用旧语义。
+    if (isWebTabPath(tabPath)) {
+      persistWorkspaceTabs(workspacePath, syncedTabs, tabPath)
+    }
     return true
   },
 
@@ -2646,7 +2805,9 @@ async function reconcileActiveFileWithTree(
     const closedIdx = openTabs.findIndex((t) => t.path === relativePath)
     if (closedIdx === -1) return 'closed'
 
-    const isVirtualNewTab = isNewTabPath(relativePath)
+    // 虚拟标签（新标签页/网页标签）跳过文档保存、标注同步与文档快照清理，
+    // 且不进入「最近关闭」历史——没有可恢复的磁盘文件
+    const isVirtualNewTab = isVirtualTabPath(relativePath)
     const closingActive = activeTabPath === relativePath
     if (closingActive && !isVirtualNewTab && activeFilePath) {
       if (!options?.force && get().saveStatus === 'conflict') {
@@ -2687,10 +2848,24 @@ async function reconcileActiveFileWithTree(
       ? closedTabHistory
       : [relativePath, ...closedTabHistory.filter((p) => p !== relativePath)].slice(0, 20)
 
+    // 网页标签：同步删除快照；被关闭的是最近激活网页时将 editorWebActiveId 置空
+    const webTabPatch = isWebTabPath(relativePath)
+      ? (() => {
+          const tabId = webTabIdOf(relativePath)
+          const nextEditorWebTabs = { ...get().editorWebTabs }
+          delete nextEditorWebTabs[tabId]
+          return {
+            editorWebTabs: nextEditorWebTabs,
+            ...(get().editorWebActiveId === tabId ? { editorWebActiveId: null } : {})
+          }
+        })()
+      : {}
+
     set({
       openTabs: nextTabs,
       mruTabOrder: nextMru,
-      closedTabHistory: nextClosed
+      closedTabHistory: nextClosed,
+      ...webTabPatch
     })
 
     if (closingActive) {
@@ -2737,15 +2912,26 @@ async function reconcileActiveFileWithTree(
       if (!ok) return
     }
     const remaining = get().openTabs.filter((t) => t.path === keepPath || t.isPinned)
-    const closedFiles = toClose.filter((p) => !isNewTabPath(p))
+    const closedFiles = toClose.filter((p) => !isVirtualTabPath(p))
     const nextClosed = [
       ...closedFiles.reverse(),
       ...get().closedTabHistory.filter((p) => !toClose.includes(p))
     ].slice(0, 20)
+    // 被关闭的网页标签同步删除快照（编辑区宿主的运行时清理依赖 editorWebTabs 收缩信号）
+    const nextEditorWebTabs = { ...get().editorWebTabs }
+    let editorWebActiveId = get().editorWebActiveId
+    for (const p of toClose) {
+      if (!isWebTabPath(p)) continue
+      const tabId = webTabIdOf(p)
+      delete nextEditorWebTabs[tabId]
+      if (editorWebActiveId === tabId) editorWebActiveId = null
+    }
     set({
       openTabs: remaining,
       mruTabOrder: get().mruTabOrder.filter((p) => remaining.some((t) => t.path === p)),
-      closedTabHistory: nextClosed
+      closedTabHistory: nextClosed,
+      editorWebTabs: nextEditorWebTabs,
+      editorWebActiveId
     })
     persistWorkspaceTabs(get().workspacePath, remaining, get().activeTabPath)
   },
@@ -2765,15 +2951,26 @@ async function reconcileActiveFileWithTree(
     }
     const rightSet = new Set(rightPaths)
     const remaining = get().openTabs.filter((t) => !rightSet.has(t.path))
-    const closedFiles = rightPaths.filter((p) => !isNewTabPath(p))
+    const closedFiles = rightPaths.filter((p) => !isVirtualTabPath(p))
     const nextClosed = [
       ...closedFiles.reverse(),
       ...get().closedTabHistory.filter((p) => !rightSet.has(p))
     ].slice(0, 20)
+    // 被关闭的网页标签同步删除快照（同 closeOtherTabs）
+    const nextEditorWebTabs = { ...get().editorWebTabs }
+    let editorWebActiveId = get().editorWebActiveId
+    for (const p of rightPaths) {
+      if (!isWebTabPath(p)) continue
+      const tabId = webTabIdOf(p)
+      delete nextEditorWebTabs[tabId]
+      if (editorWebActiveId === tabId) editorWebActiveId = null
+    }
     set({
       openTabs: remaining,
       mruTabOrder: get().mruTabOrder.filter((p) => !rightSet.has(p)),
-      closedTabHistory: nextClosed
+      closedTabHistory: nextClosed,
+      editorWebTabs: nextEditorWebTabs,
+      editorWebActiveId
     })
     persistWorkspaceTabs(get().workspacePath, remaining, get().activeTabPath)
   },
@@ -4452,6 +4649,23 @@ async function reconcileActiveFileWithTree(
   },
 
   openExternalInBrowserSlot: (url) => {
+    // 编辑区网页标签落地后：侧边栏装不下的外链统一兜底到编辑区新开网页标签，
+    // 不再回退系统浏览器（自由组合文件面板与非 http(s) 网址仍返回 false 由调用方回退）。
+    if (get().tryOpenInBrowserSlot(url)) return true
+    if (!isLegacy) return false
+    let href: string
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+      href = parsed.href
+    } catch {
+      return false
+    }
+    void get().openWebTab(href)
+    return true
+  },
+
+  tryOpenInBrowserSlot: (url) => {
     // 自由工作台文件面板复用同一 store 形状，但没有右侧槽位容器；
     // 仅 legacy（文档工作台）实例参与外链内开，避免劫持 free 面板。
     if (!isLegacy) return false
@@ -4467,7 +4681,7 @@ async function reconcileActiveFileWithTree(
 
     const slotId = get().ensureBrowserSlot()
     if (!slotId) {
-      // 侧边栏双槽已满且没有浏览器面板，保留外链的系统浏览器语义。
+      // 侧边栏双槽已满且没有浏览器槽位：由 openExternalInBrowserSlot 兜底到编辑区网页标签
       return false
     }
 
@@ -4493,7 +4707,7 @@ async function reconcileActiveFileWithTree(
     return true
   },
 
-  ensureBrowserSlot: (options) => {
+  ensureBrowserSlot: () => {
     // 自由工作台文件面板复用同一 store 形状，但没有右侧槽位容器；
     // 仅 legacy（文档工作台）实例提供槽位创建（与 openExternalInBrowserSlot 同守卫）。
     if (!isLegacy) return null
@@ -4510,21 +4724,8 @@ async function reconcileActiveFileWithTree(
       return browserSlot.id
     }
     if (state.sidebarSlots.length >= 2) {
-      // 侧边栏双槽已满且没有浏览器槽位。
-      // 默认（外链等保守路径）返回 null 由调用方决定降级；
-      // allowConvert（Agent browser-use 自动开槽）转换一个槽位类型——类型切换保活，
-      // 内容实例原位保留可切回（对齐 focusSlotType 规则 4 先例）。
-      // 转换选择：优先非 agent 槽位（避免藏起正在对话的 Agent 会话），
-      // 双 agent 或非 agent 组合按槽位顺序取首个；转换后打点聚焦闪烁提示落点。
-      if (options?.allowConvert) {
-        const target =
-          state.sidebarSlots.find((slot) => slot.type !== 'agent') ?? state.sidebarSlots[0]
-        get().setSlotType(target.id, 'browser')
-        if (!state.sidebarOpen) set({ sidebarOpen: true })
-        set({ focusFlash: { slotId: target.id, at: Date.now() } })
-        persistSidebarSlots(get, storeSetPref)
-        return target.id
-      }
+      // 侧边栏双槽已满且没有浏览器槽位：返回 null 由调用方决定降级
+      //（外链落编辑区网页标签；browser-use 自动打开同样落编辑区，不再转换用户槽位）。
       return null
     }
     if (state.sidebarSlots.length === 0) {
@@ -4539,6 +4740,67 @@ async function reconcileActiveFileWithTree(
     }
     // 单槽还有空位：旁开浏览器槽位，不顶掉当前内容（addSidebarSlot 自带持久化）
     return get().addSidebarSlot('browser')
+  },
+
+  openWebTab: (url, options) => {
+    // 仅 legacy（文档工作台）编辑区支持网页标签；自由组合文件面板返回 null
+    if (!isLegacy) return null
+    const trimmed = typeof url === 'string' ? url.trim() : ''
+    const source = options?.source ?? 'user'
+    const tabId = nextFreeId('webtab')
+    const tabPath = webTabPathOf(tabId)
+    const snapshot: KbBrowserTabSnapshot = {
+      id: tabId,
+      url: trimmed,
+      title: '',
+      isHibernated: false,
+      hibernatedSnapshot: null
+    }
+    const current = get()
+    const baseTabs = current.openTabs
+    const newItem: WorkbenchTabItem = { path: tabPath, isPinned: false, isPreview: false }
+    let nextTabs: WorkbenchTabItem[]
+    if (options?.replacePath && baseTabs.some((t) => t.path === options.replacePath && !t.isPinned)) {
+      // 原位替换目标（新标签页空白页点「打开网页」的路径）
+      nextTabs = baseTabs.map((t) => (t.path === options.replacePath ? newItem : t))
+    } else {
+      const afterPath = options?.after ?? null
+      const anchorIdx = afterPath
+        ? baseTabs.findIndex((t) => t.path === afterPath)
+        : current.activeTabPath
+          ? baseTabs.findIndex((t) => t.path === current.activeTabPath)
+          : -1
+      if (anchorIdx >= 0 && !baseTabs[anchorIdx].isPinned) {
+        nextTabs = [...baseTabs.slice(0, anchorIdx + 1), newItem, ...baseTabs.slice(anchorIdx + 1)]
+      } else {
+        nextTabs = orderPinnedTabs([...baseTabs, newItem])
+      }
+    }
+    if (trimmed) {
+      // 历史来源标注：agent 打开的网页不进用户历史（与槽位浏览器同一意图通道）
+      markBrowserNavigation(EDITOR_BROWSER_PANE_KEY, tabId, source)
+    }
+    set((state) => ({
+      editorWebTabs: { ...state.editorWebTabs, [tabId]: snapshot },
+      openTabs: nextTabs,
+      // 原位替换时顺带从 MRU 摘除被替换的新标签页路径
+      mruTabOrder: options?.replacePath
+        ? [tabPath, ...state.mruTabOrder.filter((p) => p !== tabPath && p !== options.replacePath)]
+        : [tabPath, ...state.mruTabOrder.filter((p) => p !== tabPath)]
+    }))
+    persistWorkspaceTabs(get().workspacePath, get().openTabs, get().activeTabPath)
+    // 激活复用虚拟标签分支：同一次 set 写入 editorWebActiveId，清空文件态
+    void get().activateTab(tabPath)
+    return tabPath
+  },
+
+  updateEditorWebTab: (tabId, mutate) => {
+    const current = get().editorWebTabs[tabId]
+    if (!current) return
+    const next = mutate(current)
+    if (next === current) return
+    set((state) => ({ editorWebTabs: { ...state.editorWebTabs, [tabId]: next } }))
+    persistWorkspaceTabsDebounced()
   },
 
   setSlotTerminal: (slotId, snapshot, persist = true) => {
