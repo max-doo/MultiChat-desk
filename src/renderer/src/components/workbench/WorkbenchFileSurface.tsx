@@ -12,6 +12,7 @@ import { memo, useMemo, useCallback, useState, useRef, useEffect, useSyncExterna
 import { useWorkbenchStore } from '../../store/workbenchStore'
 import { useAnnotationStore } from '../../store/annotationStore'
 import { parseMarkdownWithFrontmatter } from './markdown/core/envelope'
+import { WYSIWYG_HARD_LIMIT_BYTES } from './markdown/largeDocument'
 import MarkdownEditor from './markdown/MarkdownEditor'
 import WorkbenchSourceToolbar from './WorkbenchSourceToolbar'
 import { AppIcon } from '../icons/AppIcon'
@@ -526,7 +527,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
           <WorkbenchSourceEditor ref={sourceEditorRef} />
           {/* 大文档审阅降级通道（5.2）：超过硬上限固定源码模式无预览投影，
               审阅 pill 提供文件级批量操作消灭 badge 死端；常规文件不挂载 */}
-          {(activeFileSize ?? 0) > 2 * 1024 * 1024 && activeFilePath && (
+          {(activeFileSize ?? 0) > WYSIWYG_HARD_LIMIT_BYTES && activeFilePath && (
             <DiffReviewSourcePillHost activeFilePath={activeFilePath} />
           )}
           <WorkbenchFindReplaceBar

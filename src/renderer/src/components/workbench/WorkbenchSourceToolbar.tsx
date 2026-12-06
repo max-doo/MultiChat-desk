@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useWorkbenchStore } from '../../store/workbenchStore'
+import { WYSIWYG_HARD_LIMIT_BYTES } from './markdown/largeDocument'
 import { AppIcon } from '../icons/AppIcon'
 import type {
   WorkbenchSourceEditorHandle,
@@ -53,7 +54,7 @@ export default function WorkbenchSourceToolbar({
   const setMarkdownBackgroundTheme = useWorkbenchStore((s) => s.setMarkdownBackgroundTheme)
   const isDark = markdownBackgroundTheme === 'dark'
   const activeFileSize = useWorkbenchStore((s) => s.activeFileSize)
-  const largeDocument = (activeFileSize ?? 0) > 2 * 1024 * 1024
+  const largeDocument = (activeFileSize ?? 0) > WYSIWYG_HARD_LIMIT_BYTES
 
   const lastBlockRef = useRef<SourceBlockType>('paragraph')
   const linkButtonRef = useRef<HTMLButtonElement | null>(null)

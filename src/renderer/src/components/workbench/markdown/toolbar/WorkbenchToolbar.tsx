@@ -26,6 +26,7 @@ import WorkbenchEquationEditor from '../../WorkbenchEquationEditor'
 import WorkbenchFootnotePopover from '../../WorkbenchFootnotePopover'
 import WorkbenchReaderThemePicker from '../../WorkbenchReaderThemePicker'
 import { useSurfaceActive, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
+import { WYSIWYG_HARD_LIMIT_BYTES } from '../largeDocument'
 import { openMarkdownLinkEditor } from '../plugins/linkInteractions'
 import { collectFootnoteState, type FootnoteUsageSnapshot } from '../consumers/footnoteState'
 import { createBlockElementResolver } from '../consumers/domResolver'
@@ -77,7 +78,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
   const setMarkdownBackgroundTheme = useWorkbenchStore((s) => s.setMarkdownBackgroundTheme)
   const isDark = markdownBackgroundTheme === 'dark'
   const activeFileSize = useWorkbenchStore((s) => s.activeFileSize)
-  const largeDocument = (activeFileSize ?? 0) > 2 * 1024 * 1024
+  const largeDocument = (activeFileSize ?? 0) > WYSIWYG_HARD_LIMIT_BYTES
 
   // 选区状态回显（工具栏回显子集）
   const [blockType, setBlockType] = useState<ToolbarBlockType>('paragraph')

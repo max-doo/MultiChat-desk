@@ -1,6 +1,10 @@
 import { create } from 'zustand'
 import type { StoreApi, UseBoundStore } from 'zustand'
 import {
+  WYSIWYG_AUTO_SOURCE_BYTES,
+  WYSIWYG_HARD_LIMIT_BYTES
+} from '../components/workbench/markdown/largeDocument'
+import {
   type WorkbenchFileNode,
   type WorkbenchFileInfo,
   type WorkbenchSearchResult,
@@ -2497,7 +2501,9 @@ async function reconcileActiveFileWithTree(
       // 旧工作区的读结果不得写入新工作区状态（对齐 reconcileActiveFileWithTree 的同款守卫）。
       if (get().workspacePath !== workspacePath) return false
       if (res.success && res.data) {
-        const oversizedForWysiwyg = res.data.size > 2 * 1024 * 1024
+        // 两条线（largeDocument.ts）：硬上限固定源码；自动降级线默认源码，
+        // 但用户在该标签上的手动模式选择（restoredEditorMode）优先于自动降级。
+        const oversizedForWysiwyg = res.data.size > WYSIWYG_HARD_LIMIT_BYTES
         const synced = syncTabsOnOpen(
           get().openTabs,
           get().mruTabOrder,
@@ -2509,14 +2515,15 @@ async function reconcileActiveFileWithTree(
         )
         const nextMode = oversizedForWysiwyg
           ? 'source'
-          : (synced.restoredEditorMode ?? get().editorMode)
+          : (synced.restoredEditorMode ??
+            (res.data.size > WYSIWYG_AUTO_SOURCE_BYTES ? 'source' : get().editorMode))
         set({
           ...buildActiveFilePayload(relativePath, res.data),
           activeTabPath: relativePath,
           openTabs: synced.openTabs,
           mruTabOrder: synced.mruTabOrder,
           error: null,
-          // 2MB 以上固定源码模式；否则优先恢复该标签记忆的视图模式
+          // 硬上限固定源码模式；否则优先恢复该标签记忆的视图模式，自动降级线默认源码
           editorMode: nextMode
         })
         perfMark('wb:openFile:state-set')
@@ -4834,9 +4841,9 @@ async function reconcileActiveFileWithTree(
     if (get().editorMode !== mode) {
       get().flushActiveEditorSync()
     }
-    // 2MB 以上文档固定源码模式：富文本整篇导入会卡死，且标注也无法安全映射。
+    // 硬上限以上文档固定源码模式：富文本整篇导入会卡死，且标注也无法安全映射。
     const size = get().activeFileSize ?? 0
-    if (mode === 'wysiwyg' && size > 2 * 1024 * 1024) {
+    if (mode === 'wysiwyg' && size > WYSIWYG_HARD_LIMIT_BYTES) {
       set({ editorMode: 'source' })
       void storeSetPref('workbench_editorMode', 'source')
       return
