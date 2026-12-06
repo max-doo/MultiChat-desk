@@ -88,7 +88,7 @@ import {
     captureExcerptDocument,
     listWorkspaceAnnotations
 } from '../services/conversationDocumentService'
-import { getReviewRecord, listReviewRecords, rewriteBaseline, deleteReviewRecord } from '../services/diffReviewService'
+import { getReviewRecord, listReviewRecords, rewriteBaseline, deleteReviewRecord, purgeAllReviewRecords } from '../services/diffReviewService'
 import type {
     DiffReviewGetRecordRequest,
     DiffReviewListRequest,
@@ -782,6 +782,27 @@ ipcMain.handle('diffReview:deleteRecord', async (_event, payload: DiffReviewDele
     try {
         assertWorkspaceAccessible(payload.workspaceRoot)
         await deleteReviewRecord(payload.workspaceRoot, payload.filePath)
+        return { success: true }
+    } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
+})
+
+ipcMain.handle('diffReview:get-enabled', () => {
+    return { success: true, data: store.get('agentDiffReviewEnabled', true) === true }
+})
+
+ipcMain.handle('diffReview:set-enabled', async (_event, enabled: unknown) => {
+    try {
+        if (typeof enabled !== 'boolean') return { success: false, error: '无效的开关值' }
+        store.set('agentDiffReviewEnabled', enabled)
+        if (!enabled) {
+            // 关闭开关 = "默认全部接受"：清空全部已知工作区的存量待审阅记录
+            // （基线被吃掉，文件内容不动）。逐条删除事件照常广播，
+            // 渲染层 badge/编辑器投影经 diffReview:changed 实时消亡。
+            // 单工作区清扫失败不阻断开关本身（记录读取已被开关门控返回空）。
+            for (const root of workbenchListKnownWorkspaceRoots(store)) {
+                await purgeAllReviewRecords(root).catch(() => undefined)
+            }
+        }
         return { success: true }
     } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
 })

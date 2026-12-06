@@ -30,7 +30,7 @@ import { BrowserHistoryService } from './services/BrowserHistoryService'
 import { TaskSplitService } from './services/TaskSplitService'
 import { initBrowserUseService } from './services/browserUse'
 import { registerWorkspaceTeardownHook } from './services/workbenchService'
-import { setDiffReviewEventEmitter } from './services/diffReviewService'
+import { setDiffReviewEventEmitter, setDiffReviewEnabledPredicate } from './services/diffReviewService'
 import { AgentSessionService } from './services/AgentSessionService'
 import { TerminalService } from './services/TerminalService'
 import { LegacyMigrationService } from './services/legacyMigrationService'
@@ -192,4 +192,8 @@ export async function registerIpcHandlers(
             }
         })
     })
+
+    // diffReview 功能开关读取：接线到 electron-store，默认开启。
+    // 关闭期间审阅基线不再捕获、记录读取返回空（渲染层审阅 UI 全部由记录驱动）。
+    setDiffReviewEnabledPredicate(() => store.get('agentDiffReviewEnabled', true) === true)
 }

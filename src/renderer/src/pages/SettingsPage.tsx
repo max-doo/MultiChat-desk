@@ -29,6 +29,7 @@ import { AgentMcpSettings } from '../components/workbench/agent/AgentMcpSettings
 import { AgentGlobalRulesSettings } from '../components/workbench/agent/AgentGlobalRulesSettings'
 import { AgentGlobalMemorySettings } from '../components/workbench/agent/AgentGlobalMemorySettings'
 import { AgentCommandAllowlistSettings } from '../components/workbench/agent/AgentCommandAllowlistSettings'
+import { AgentDiffReviewSettings } from '../components/workbench/agent/AgentDiffReviewSettings'
 import { BrowserHistorySettings } from '../components/free/web/history/BrowserHistorySettings'
 import { AppIcon, type AppIconName } from '../components/icons/AppIcon'
 import type { BackupAssetGroup, BackupPreview, BackupRestoreResult } from '../../../shared/types/backup'
@@ -574,14 +575,20 @@ function PersonalizationSettingsPageSection({ active }: { active: boolean }): JS
           </div>
         </section>
         <section>
-          <SectionHeader icon="summarize" title="总结提示词" />
-          <SummaryPromptSettings />
-        </section>
-        <section>
           <SectionHeader icon="checklist" title="命令放行名单" />
           <div className="rounded-xl glass-panel p-4">
             <AgentCommandAllowlistSettings />
           </div>
+        </section>
+        <section>
+          <SectionHeader icon="file_check" title="变更审阅" />
+          <div className="rounded-xl glass-panel p-4">
+            <AgentDiffReviewSettings />
+          </div>
+        </section>
+        <section>
+          <SectionHeader icon="summarize" title="总结提示词" />
+          <SummaryPromptSettings />
         </section>
       </div>
     </div>

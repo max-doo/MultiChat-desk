@@ -53,6 +53,25 @@ export function setDiffReviewEventEmitter(emitter: DiffReviewEventEmitter | null
   eventEmitter = emitter
 }
 
+/**
+ * 审阅功能开关谓词（ipcHandlers 注册时接线到 electron-store 读取）。
+ * 未注入时默认视为开启；关闭期间：
+ * - ensureBaseline 不创建新记录（"默认全部接受"语义的实现——不留待审阅痕迹）；
+ * - getRecord/listReviewRecords 返回空（防御性兜底，渲染层审阅 UI 全部由记录驱动）。
+ * 写入路径（rewriteBaseline/deleteReviewRecord/purgeAllReviewRecords）不受门控——
+ * 撤回链恢复与关闭时清理存量记录必须在关闭状态下仍可执行。
+ */
+type DiffReviewEnabledPredicate = () => boolean
+let enabledPredicate: DiffReviewEnabledPredicate | null = null
+
+export function setDiffReviewEnabledPredicate(predicate: DiffReviewEnabledPredicate | null): void {
+  enabledPredicate = predicate
+}
+
+function isDiffReviewEnabled(): boolean {
+  return enabledPredicate ? enabledPredicate() : true
+}
+
 function emitChanged(filePath: string, kind: DiffReviewChangedPayload['kind']): void {
   try {
     eventEmitter?.({ filePath, kind })
@@ -225,6 +244,7 @@ export async function ensureBaseline(
   content: Buffer | string | null | undefined,
   sessionId: string
 ): Promise<void> {
+  if (!isDiffReviewEnabled()) return
   assertWorkspaceRoot(workspaceRoot)
   if (content === undefined) return
   const relativePath = normalizeRelativePath(filePath)
@@ -259,6 +279,7 @@ export async function getReviewRecord(
   workspaceRoot: string,
   filePath: string
 ): Promise<DiffReviewRecord | null> {
+  if (!isDiffReviewEnabled()) return null
   assertWorkspaceRoot(workspaceRoot)
   const relativePath = normalizeRelativePath(filePath)
   const key = sha1(relativePath)
@@ -285,6 +306,7 @@ export async function getReviewRecord(
  * 判据为 CRLF→LF 归一化后逐字节相等；读取失败保守保留（宁留 badge 不错毁基线）。
  */
 export async function listReviewRecords(workspaceRoot: string): Promise<DiffReviewRecordSummary[]> {
+  if (!isDiffReviewEnabled()) return []
   assertWorkspaceRoot(workspaceRoot)
   const index = await readIndex(workspaceRoot)
   const entries = Object.entries(index.records)
@@ -428,4 +450,25 @@ export async function deleteReviewRecord(workspaceRoot: string, filePath: string
     return true
   })
   if (deleted) emitChanged(relativePath, 'deleted')
+}
+
+/**
+ * 清空工作区全部审阅记录（含 blob）。仅在用户关闭审阅功能开关时调用——
+ * 语义为"存量待审阅视为全部接受"：基线被吃掉，文件内容不动。
+ * 记录读不出来的损坏 index 视为无记录（purge 是清扫路径，不因损坏而中断开关）。
+ * 逐条删除事件照常广播，渲染层 badge/编辑器投影经 diffReview:changed 实时消亡。
+ */
+export async function purgeAllReviewRecords(workspaceRoot: string): Promise<number> {
+  assertWorkspaceRoot(workspaceRoot)
+  let filePaths: string[]
+  try {
+    const index = await readIndex(workspaceRoot)
+    filePaths = Object.values(index.records).map((entry) => entry.filePath)
+  } catch {
+    filePaths = []
+  }
+  for (const filePath of filePaths) {
+    await deleteReviewRecord(workspaceRoot, filePath).catch(() => undefined)
+  }
+  return filePaths.length
 }

@@ -198,6 +198,10 @@ if (!gotTheLock) {
   if (!store.has('selectionToolbarEnabled')) {
     store.set('selectionToolbarEnabled', true)
   }
+  // Agent 变更审阅默认开启（保留现状语义）；用户可在设置中关闭（默认全部接受）。
+  if (!store.has('agentDiffReviewEnabled')) {
+    store.set('agentDiffReviewEnabled', true)
+  }
 
   // 1. 禁用 Blink Automation 控制标识，避免被 Cloudflare Turnstile 等真人验证拦截
   app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled')

@@ -1031,6 +1031,10 @@ const api = {
       ipcRenderer.invoke('diffReview:getRecord', { workspaceRoot, filePath }),
     list: (workspaceRoot: string): Promise<{ success: boolean; data?: DiffReviewRecordSummary[]; error?: string }> =>
       ipcRenderer.invoke('diffReview:list', { workspaceRoot }),
+    getEnabled: (): Promise<{ success: boolean; data?: boolean; error?: string }> =>
+      ipcRenderer.invoke('diffReview:get-enabled'),
+    setEnabled: (enabled: boolean): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('diffReview:set-enabled', enabled),
     rewriteBaseline: (workspaceRoot: string, filePath: string, newBaselineText: string | null): Promise<{ success: boolean; error?: string }> =>
       ipcRenderer.invoke('diffReview:rewriteBaseline', { workspaceRoot, filePath, newBaselineText }),
     deleteRecord: (workspaceRoot: string, filePath: string): Promise<{ success: boolean; error?: string }> =>
