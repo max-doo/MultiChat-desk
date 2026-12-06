@@ -25,6 +25,13 @@ if (!instanceId || !/^[a-zA-Z0-9._-]+$/.test(instanceId.trim())) {
 }
 
 const env = { ...process.env, MULTIDECK_INSTANCE: instanceId.trim().toLowerCase() }
+// 渲染 dev server 端口按实例 ID 错峰（6400-6499），避免与默认实例（5300）或并行实例冲突；
+// electron.vite.config.ts 读取 MULTIDECK_VITE_PORT。
+if (!env.MULTIDECK_VITE_PORT) {
+  let hash = 0
+  for (let i = 0; i < instanceId.length; i++) hash = (hash * 31 + instanceId.charCodeAt(i)) >>> 0
+  env.MULTIDECK_VITE_PORT = String(6400 + (hash % 100))
+}
 // 直接调 electron-vite 的 bin 入口而非 `pnpm run dev`：
 // Windows 上 .cmd shim 需要 shell:true 才能 spawn，会触发 Node 废弃告警且引入转义面。
 const require_ = createRequire(import.meta.url)

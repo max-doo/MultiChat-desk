@@ -96,7 +96,8 @@ export default defineConfig({
   },
   renderer: {
     server: {
-      port: 5300,
+      // 并行实例经 dev-instance.mjs 注入 MULTIDECK_VITE_PORT 错峰，默认 5300
+      port: Number(process.env.MULTIDECK_VITE_PORT) > 0 ? Number(process.env.MULTIDECK_VITE_PORT) : 5300,
       host: '127.0.0.1'
     },
     optimizeDeps: {
