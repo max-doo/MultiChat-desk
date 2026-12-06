@@ -1,0 +1,60 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index de695776f6c22e98eac23f94b0e48e7a65177c15..e0619e5d3ac6e182a5d9ab30c266920203e0e287 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -800,6 +800,7 @@ function ReactMarkViewRenderer(component, options = {}) {
+ * Browsers drop the selection when an element moves, so restore it after the move.
+ */
+ function captureDOMSelection(element) {
++	if (!element.isConnected) return null;
+ 	var _element$ownerDocumen;
+ 	const root = element.getRootNode();
+ 	const selection = typeof root.getSelection === "function" ? root.getSelection() : (_element$ownerDocumen = element.ownerDocument) === null || _element$ownerDocumen === void 0 || (_element$ownerDocumen = _element$ownerDocumen.defaultView) === null || _element$ownerDocumen === void 0 ? void 0 : _element$ownerDocumen.getSelection();
+@@ -964,7 +965,16 @@ var ReactNodeView = class extends _tiptap_core.NodeView {
+ 		const nodeViewContentRef = (element) => {
+ 			if (element && this.contentDOMElement && element.firstChild !== this.contentDOMElement) {
+ 				if (element.hasAttribute("data-node-view-wrapper")) element.removeAttribute("data-node-view-wrapper");
+-				const restoreSelection = captureDOMSelection(this.contentDOMElement);
++								// MultiDeck perf patch (workbench file-switch optimization 1.2): drop the
++				// selection capture at ref time. Every captureDOMSelection call reads
++				// selection.rangeCount which forces a full-document layout; with hundreds
++				// of React node views mounting during document load the reads interleave
++				// with DOM writes and degrade to quadratic cost (measured 4.5-9.7s total
++				// on the 0.75MB mixed bench document with 310 code blocks). At mount time
++				// the selection cannot possibly be inside these contentDOM elements, and
++				// during editing ProseMirror restores the DOM selection after every
++				// transaction via selectionToDom, so the capture/replay here is redundant.
++				const restoreSelection = null;
+ 				element.appendChild(this.contentDOMElement);
+ 				restoreSelection === null || restoreSelection === void 0 || restoreSelection();
+ 			}
+diff --git a/dist/index.js b/dist/index.js
+index ad2281b2e1260919ece4f7daf985e965ae41cbee..b1c2529fc8bf5e0ac38d055964f2f0608fc0c32a 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -776,6 +776,7 @@ function ReactMarkViewRenderer(component, options = {}) {
+ * Browsers drop the selection when an element moves, so restore it after the move.
+ */
+ function captureDOMSelection(element) {
++	if (!element.isConnected) return null;
+ 	var _element$ownerDocumen;
+ 	const root = element.getRootNode();
+ 	const selection = typeof root.getSelection === "function" ? root.getSelection() : (_element$ownerDocumen = element.ownerDocument) === null || _element$ownerDocumen === void 0 || (_element$ownerDocumen = _element$ownerDocumen.defaultView) === null || _element$ownerDocumen === void 0 ? void 0 : _element$ownerDocumen.getSelection();
+@@ -940,7 +941,16 @@ var ReactNodeView = class extends NodeView {
+ 		const nodeViewContentRef = (element) => {
+ 			if (element && this.contentDOMElement && element.firstChild !== this.contentDOMElement) {
+ 				if (element.hasAttribute("data-node-view-wrapper")) element.removeAttribute("data-node-view-wrapper");
+-				const restoreSelection = captureDOMSelection(this.contentDOMElement);
++								// MultiDeck perf patch (workbench file-switch optimization 1.2): drop the
++				// selection capture at ref time. Every captureDOMSelection call reads
++				// selection.rangeCount which forces a full-document layout; with hundreds
++				// of React node views mounting during document load the reads interleave
++				// with DOM writes and degrade to quadratic cost (measured 4.5-9.7s total
++				// on the 0.75MB mixed bench document with 310 code blocks). At mount time
++				// the selection cannot possibly be inside these contentDOM elements, and
++				// during editing ProseMirror restores the DOM selection after every
++				// transaction via selectionToDom, so the capture/replay here is redundant.
++				const restoreSelection = null;
+ 				element.appendChild(this.contentDOMElement);
+ 				restoreSelection === null || restoreSelection === void 0 || restoreSelection();
+ 			}

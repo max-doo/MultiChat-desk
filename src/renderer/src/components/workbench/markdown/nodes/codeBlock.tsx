@@ -48,6 +48,7 @@ import {
   readSingleSelectedBlockId,
   selectSingleBlockById
 } from '../core/blockSelection'
+import { cancelCodeGutterMeasure, scheduleCodeGutterMeasure, type CodeGutterPmView } from './codeGutterScheduler'
 
 export const codeBlockConfig = {
   type: 'codeBlock' as const,
@@ -349,91 +350,61 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
     }
   }, [mermaidCollapsed])
 
-  // 行号测量（仅换行模式）：PM coordsAtPos 逐行起点换算相对 gutter 的纵坐标。
-  // 内容折行高度随行宽变化，body 宽度变化（窗口/侧栏/分栏调整）必须重测。
+  // 行号测量（仅换行模式）：共享调度器集中批量测量（工作台切换性能优化 1.3）。
+  // 原实现每块在 useLayoutEffect 同步测量 + doc.descendants 全文扫描，
+  // N 个代码块交替读写布局形成平方级强制排版链；现改为：
+  // - 本 effect 只做登记，开销是一次 Map 写入；可见性门控、滚动补测、
+  //   宽度变化作废全部由 codeGutterScheduler 的共享机制承担——实测每块各挂
+  //   一套 IntersectionObserver/ResizeObserver 的创建成本（0.75MB 文档
+  //   310 块合计 4s+）远超测量本身，不能放在逐块 effect 里；
+  // - 实际测量由调度器在下一帧批量执行：
+  //   整批只发生一次强制排版，不再是平方级；
+  // - 定位用 posAtDOM(contentDOM, 0) 的 DOM 直接映射，不再全文扫描；
+  // - 视口外的块保持未测量静态行号槽，滚动接近后由共享 scroll 监听补测
+  //   （行号对不折行的逻辑行始终正确，只有折行续行的对齐精度依赖测量）。
   useLayoutEffect(() => {
     if (!wrap || (isMermaid && mermaidView === 'preview')) {
+      cancelCodeGutterMeasure(props.block.id)
       setGutterGeometry(null)
       return
     }
-    const measure = (): void => {
-      const gutter = gutterRef.current
-      const body = bodyRef.current
-      if (!gutter || !body) return
-      interface LoosePmNode {
-        attrs?: { id?: unknown }
-        textContent?: string
-      }
-      const view = (props.editor as unknown as {
-        _tiptapEditor?: {
-          view?: {
-            state: { doc: { descendants: (cb: (node: LoosePmNode, pos: number) => boolean) => void } }
-            coordsAtPos: (pos: number) => { top: number; bottom: number }
-          }
-        }
-      })._tiptapEditor?.view
-      if (!view) return
-      // 定位本块的 PM 节点与文本内容起点（blockContainer 内容盒子在 blockPos+1，
-      // 首个文本偏移 0 对应 PM 位置 blockPos+2——分支节点内容起点 +1 规则）
-      let blockPos = -1
-      let liveText = ''
-      view.state.doc.descendants((node: LoosePmNode, pos: number): boolean => {
-        if (blockPos >= 0) return false
-        if (node.attrs?.id === props.block.id) {
-          blockPos = pos
-          liveText = node.textContent ?? ''
-          return false
-        }
-        return true
-      })
-      if (blockPos < 0) return
-      // text 内容起点：blockContainer(pos) > blockContent(pos+1) > 文本偏移 0 = pos+2
-      const textBase = blockPos + 2
-      if (!liveText) {
-        setGutterGeometry(null)
-        return
-      }
-      const gutterRect = gutter.getBoundingClientRect()
-      const lineStartOffsets: number[] = [0]
-      for (let i = 0; i < liveText.length; i++) {
-        if (liveText[i] === '\n') lineStartOffsets.push(i + 1)
-      }
-      const tops: number[] = []
-      let bottomMax = 0
-      for (const offset of lineStartOffsets) {
-        const coords = view.coordsAtPos(textBase + offset)
-        if (!coords) continue
-        tops.push(coords.top - gutterRect.top)
-        bottomMax = Math.max(bottomMax, coords.bottom - gutterRect.top)
-      }
-      if (tops.length === 0) return
+    // 禁止走 tiptap 的 view 访问器——未挂载/已卸载时访问器返回的 Proxy
+    // 对属性读取直接抛错；内部字段 editorView 未挂载为 null，可安全判空。
+    const getView = (): CodeGutterPmView | null | undefined =>
+      ((props.editor as unknown as { _tiptapEditor?: { editorView?: unknown } })._tiptapEditor?.editorView ??
+        null) as CodeGutterPmView | null
+
+    // gutterRef 在测量结果应用前指向静态行号槽，应用后指向绝对定位槽——
+    // 两者都是同一垂直参照系（body 内 flex 同列），用 body 直接换算更稳定：
+    // gutter 与内容同处一个纵向滚动容器，坐标差即相对纵坐标。
+    const measureAnchor = (): HTMLElement | null => gutterRef.current ?? bodyRef.current
+
+    const applyGeometry = (geometry: { tops: number[]; height: number } | null): void => {
+      if (!geometry) return
       setGutterGeometry((prev) => {
         if (
           prev &&
-          prev.tops.length === tops.length &&
-          prev.tops.every((top, i) => Math.abs(top - tops[i]) < 0.5) &&
-          Math.abs(prev.height - bottomMax) < 0.5
+          prev.tops.length === geometry.tops.length &&
+          prev.tops.every((top, i) => Math.abs(top - geometry.tops[i]) < 0.5) &&
+          Math.abs(prev.height - geometry.height) < 0.5
         ) {
           return prev
         }
-        return { tops, height: bottomMax }
+        return geometry
       })
     }
-    measure()
-    const body = bodyRef.current
-    if (!body) return
-    // 只在宽度变化时重测——折行只随行宽变化；gutter 高度本身会影响 body
-    // 高度（flex 同列），裸 observe 会形成 measure→setState→高度变化→resize
-    // →measure 的自激循环（React 更新深度超限整树卸载，2026-12-03 实证）。
-    let lastWidth = body.clientWidth
-    const observer = new ResizeObserver(() => {
-      const width = body.clientWidth
-      if (width === lastWidth) return
-      lastWidth = width
-      measure()
+
+    scheduleCodeGutterMeasure({
+      blockId: props.block.id,
+      getView,
+      getContentDOM: () => bodyRef.current?.querySelector('.mc-codeblock-pre') as HTMLElement | null,
+      getGutterEl: measureAnchor,
+      apply: applyGeometry
     })
-    observer.observe(body)
-    return () => observer.disconnect()
+
+    return () => {
+      cancelCodeGutterMeasure(props.block.id)
+    }
   }, [wrap, codeText, props.editor, props.block.id, isMermaid, mermaidView])
 
   // 进入折叠态时容器内滚动复位到顶部——保留展开中途的 scrollTop 会让折叠

@@ -136,6 +136,11 @@ export const WorkbenchDrawioPreview = forwardRef<
   const [notice, setNotice] = useState<{ kind: 'error' | 'info'; text: string } | null>(null)
   const [editing, setEditing] = useState(false)
   const [editSession, setEditSession] = useState(0)
+  // 编辑器层就绪后才显现（工作台切换性能优化 1.6）：远程编辑器加载期间
+  // 本地预览层保持可见先出图，编辑器 iframe 叠在上方 opacity-0 并行加载，
+  // embed 协议 init 握手完成后才切换为可见可交互——切换 drawio 的首帧
+  // 不再等待 embed.diagrams.net 的数秒加载。
+  const [editorLayerVisible, setEditorLayerVisible] = useState(false)
   const editReadyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const editingRef = useRef(false)
   editingRef.current = editing
@@ -217,7 +222,12 @@ export const WorkbenchDrawioPreview = forwardRef<
 
   useEffect(() => {
     const name = filePath.split('/').pop() || 'diagram'
-    if (editing) return
+    // 编辑器层已就绪（可见且接管内容）时跳过隐藏 viewer 的持续同步；
+    // 编辑器还在后台加载（editing 但层未显现）时预览必须先出图——
+    // 这里若按 editing 跳过，首次 load 的 debounce 计时器会被
+    // enterEdit 引发的重跑清理掉，load 永远不发，预览要等编辑器
+    // 10 秒超时退回后才补渲（2026-12-06 生产实证首帧 10.3s）。
+    if (editing && editorLayerVisible) return
     scheduleLoad(content, name)
     return () => {
       if (loadTimerRef.current) {
@@ -225,7 +235,7 @@ export const WorkbenchDrawioPreview = forwardRef<
         loadTimerRef.current = null
       }
     }
-  }, [content, editing, filePath, scheduleLoad])
+  }, [content, editing, editorLayerVisible, filePath, scheduleLoad])
 
   const sendEditorLoad = useCallback((): void => {
     const target = editorIframeRef.current?.contentWindow
@@ -289,12 +299,14 @@ export const WorkbenchDrawioPreview = forwardRef<
     if (!canEdit) return
     setNotice(null)
     setEditSession((value) => value + 1)
+    setEditorLayerVisible(false)
     setEditing(true)
     if (editReadyTimerRef.current) clearTimeout(editReadyTimerRef.current)
     editReadyTimerRef.current = setTimeout(() => {
       editReadyTimerRef.current = null
       // 编辑会话尚未建立（无未保存改动），直接退回预览兜底
       setEditing(false)
+      setEditorLayerVisible(false)
       setNotice({ kind: 'info', text: '编辑器需要联网，已切换到预览' })
     }, 10_000)
   }, [canEdit])
@@ -310,6 +322,7 @@ export const WorkbenchDrawioPreview = forwardRef<
     setErrorMessage('')
     setNotice(null)
     setEditing(false)
+    setEditorLayerVisible(false)
     if (editReadyTimerRef.current) {
       clearTimeout(editReadyTimerRef.current)
       editReadyTimerRef.current = null
@@ -334,6 +347,9 @@ export const WorkbenchDrawioPreview = forwardRef<
             editReadyTimerRef.current = null
           }
           sendEditorLoad()
+          // init 握手完成即显现编辑器层：load 动作已随握手下发，
+          // 画布首帧由编辑器自身 spin 动画覆盖（embed=1&spin=1）。
+          setEditorLayerVisible(true)
           return
         }
         if (
@@ -637,7 +653,7 @@ export const WorkbenchDrawioPreview = forwardRef<
   return (
     <div className="relative flex-1 h-full overflow-hidden bg-white">
       <div
-        className={`absolute inset-0 overflow-hidden ${editing ? 'invisible' : ''} ${
+        className={`absolute inset-0 overflow-hidden ${
           isDragging ? 'cursor-grabbing' : scale > 1.001 ? 'cursor-grab' : 'cursor-default'
         }`}
       >
@@ -656,7 +672,11 @@ export const WorkbenchDrawioPreview = forwardRef<
         />
       </div>
       {editing && (
-        <div className="absolute inset-0 bg-white">
+        <div
+          className={`absolute inset-0 bg-white transition-opacity duration-150 ${
+            editorLayerVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+          }`}
+        >
           <iframe
             key={`editor-${filePath}-${editSession}`}
             ref={editorIframeRef}

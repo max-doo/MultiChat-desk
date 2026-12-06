@@ -56,6 +56,11 @@ import {
 } from './core/irBlockNote'
 import { createCustomBlockSpecs, createCustomInlineContentSpecs } from './nodes'
 import { codeBlockReactSpec } from './nodes/codeBlock'
+import {
+  registerWikiLinkEditorPaneApi,
+  refreshWikiLinkChips,
+  unregisterWikiLinkEditorPaneApi
+} from './nodes/wikiLinkRuntime'
 import { useWorkbenchStore } from '../../../store/workbenchStore'
 import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../../store/workbenchPaneContext'
 import { useAnnotationStore } from '../../../store/annotationStore'
@@ -178,6 +183,70 @@ function snapshotDoc(document: readonly unknown[]): BnJsonBlock[] {
   return filterPendingInsertBlocks(JSON.parse(JSON.stringify(document)) as BnJsonBlock[])
 }
 
+/** PM 视图的最小访问面（tiptap 内部 editorView 的弱类型投影） */
+interface MarkdownPmView {
+  dom?: HTMLElement
+}
+
+/**
+ * 实时 PM 视图的防御性读取。
+ * 禁止走 tiptap 的 view/prosemirrorView 访问器——编辑器未挂载或已卸载时，
+ * 访问器返回的 Proxy 对任意属性读取（dom/state）都直接抛错
+ * （[tiptap error]: The editor view is not available，2026-12-06 生产实证）。
+ * tiptap 内部字段 editorView 未挂载时为 null、挂载时为真实视图，
+ * 不做代理转发，可安全判空。
+ */
+function liveEditorView(editor: unknown): MarkdownPmView | null {
+  const tiptap = (editor as { _tiptapEditor?: { editorView?: MarkdownPmView | null } })._tiptapEditor
+  return tiptap?.editorView ?? null
+}
+
+/**
+ * 文件切换性能（工作台切换优化 1.1）：在 tiptap unmount 销毁 PM 视图之前，
+ * 先把视图根 DOM 从页面上摘下——此后 EditorView.destroy() 的所有装饰撤销、
+ * 属性移除都发生在脱离文档的节点上，不再触发整篇文档级样式失效与排版。
+ *
+ * 为什么不用 useLayoutEffect 清理：PM 视图的销毁发生在 BN 的 ref 回调
+ * （unmount）里，ref 卸载在 React commit 的 mutation 阶段，而
+ * useLayoutEffect 的清理在之后的 layout 阶段——清理跑到销毁后面，
+ * 摘 DOM 永远来不及（此时读取 prosemirrorView 还会因未挂载直接抛错，
+ * 2026-12-06 生产实证）。唯一稳定的拦截点是 unmount 本身。
+ * WeakSet 幂等：同一实例只包一次（含 StrictMode 双渲染）。
+ */
+const unmountWrappedEditors = new WeakSet<object>()
+function wrapEditorUnmountDetach(editor: unknown): void {
+  if (unmountWrappedEditors.has(editor as object)) return
+  unmountWrappedEditors.add(editor as object)
+  const tiptap = (editor as {
+    _tiptapEditor?: {
+      unmount?: () => void
+      editorView?: MarkdownPmView | null
+    }
+  })._tiptapEditor
+  if (!tiptap?.unmount) return
+  // BlockNote 以 {mount: el} 形态挂载：PM 视图的 dom 就是宿主 div 本身，
+  // 且该 div 是 React 管理的节点（ref 回调的载体），编辑器换实例时 React
+  // 复用它（ref 卸载旧视图 → 同元素上 ref 挂载新视图）。因此摘下只能是
+  // 一次同步借出：destroy 在脱离文档的节点上完成后，同一调用栈内立刻
+  // 插回原父节点原位——React 的 DOM 记账自始至终无感知。
+  // （跨实例归还方案 2026-12-06 实证失败：文件切换时 unmount 属于旧编辑器
+  // 实例、mount 属于新实例，闭包寄存的宿主永远不会被归还，编辑器永久消失。
+  // 整树卸载路径下宿主父链本身也在同一 commit 消失，放回的废壳随父链一起
+  // 被 React 删除或成为垃圾，两种去向都安全。）
+  const originalUnmount = tiptap.unmount.bind(tiptap)
+  tiptap.unmount = function unmountWithDetach(this: unknown): void {
+    const view = tiptap.editorView
+    const dom = view?.dom
+    const parent = dom?.parentNode ?? null
+    const nextSibling = dom?.nextSibling ?? null
+    if (dom && parent) parent.removeChild(dom)
+    originalUnmount()
+    if (dom && parent && dom.parentNode === null && parent.isConnected) {
+      parent.insertBefore(dom, nextSibling)
+    }
+  }
+}
+
 function isEmptyParagraphBlock(block: BnJsonBlock): boolean {
   if (block.type !== 'paragraph') return false
   if (block.content === undefined) return true
@@ -289,6 +358,23 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
     } as never,
     [activeFilePath]
   ) as unknown as BlockNoteEditor
+
+  // —— 文件切换性能（工作台切换优化 1.1）：包装 unmount，销毁视图前先摘 DOM。
+  // 编辑器实例创建后立即包装（不依赖 effect 时序），保证首次 unmount 即生效。
+  useMemo(() => {
+    wrapEditorUnmountDetach(editor)
+  }, [editor])
+
+  // —— wikiLink 原生渲染的解析上下文注册（editor → pane store api WeakMap，
+  // schema 单例拿不到 React Context，render/树刷新经此惰性取值）。
+  // 必须在编辑器创建后的同一渲染同步注册：PM 视图在 commit 阶段挂载，
+  // 节点 render 早于所有被动 effect——若放到 effect 里注册，首个视图的
+  // 全部双链都按「未注册=缺失」渲染，且文件树不再变化时装饰不会重建，
+  // 缺失态就此焊死（2026-12-06 生产实证）。反注册仍在被动 effect 清理中，
+  // 覆盖编辑器销毁/换绑时点。
+  useMemo(() => {
+    registerWikiLinkEditorPaneApi(editor, wbStoreApi)
+  }, [editor, wbStoreApi])
 
   // AI 接线在编辑器创建之后（导图 headingPath 推导需要 editor.document）。
   // 条目两态同表（对齐划词右键菜单），仅自由工作台隐藏「生成思维导图」（无导图表面）。
@@ -516,7 +602,7 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
   // 输入框、统一发送栏等）时，BN 会把 drop 合成重派回编辑器造成文末复制污染
   // 并吞掉原生文本插入；拦截器按编辑器实例随生命周期挂摘（实现见 blockDragState）。
   useEffect(() => {
-    const dom = (editor as unknown as { prosemirrorView?: { dom?: HTMLElement } }).prosemirrorView?.dom
+    const dom = liveEditorView(editor)?.dom
     if (!dom) return
     return installDropForwardBlocker(dom)
   }, [editor])
@@ -554,9 +640,27 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
       bridge.dispose()
       annotationBridgeRef.current = null
       unbindActiveMarkdownKernel(wbStoreApi, editor)
+      unregisterWikiLinkEditorPaneApi(editor, wbStoreApi)
       registerMarkdownSyncBridge(null)
     }
   }, [editor, wbStoreApi, facade])
+
+  // —— wikiLink 缺失态树刷新订阅：文件树变化（创建/删除/重命名/初次加载完成）
+  // 时直连同步编辑器 DOM 中签名变化的 chip（装饰通道对叶子 atom 不触发重建，
+  // 2026-12-06 PM 1.44 源码实证，详见 wikiLinkInline.tsx 头注）。
+  // 视图 DOM 在订阅回调内惰性读取（liveEditorView）——可编辑性切换的 ref 重挂
+  // 会重建视图实例，闭包一次性捕获会指向已销毁的旧视图。
+  useEffect(() => {
+    let prevTree = wbStoreApi.getState().fileTree
+    const unsubscribe = wbStoreApi.subscribe((state) => {
+      if (state.fileTree === prevTree) return
+      prevTree = state.fileTree
+      const view = liveEditorView(editor)
+      if (!view?.dom?.isConnected) return
+      refreshWikiLinkChips(editor, view.dom)
+    })
+    return unsubscribe
+  }, [editor, wbStoreApi])
 
   // —— 批注创建 intent 通道（§9 契约）：浮动工具栏「标注」按钮派发 cancelable DOM 事件，
   // 在 mc-bn-root 上以 capture 监听——事件不带 bubbles（对齐同仓 MC_LINK_EDIT_EVENT 契约），

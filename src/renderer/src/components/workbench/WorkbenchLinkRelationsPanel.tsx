@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AppIcon } from '../icons/AppIcon'
 import { MARKDOWN_EXTENSIONS } from '../../../../shared/types/workbench'
 import { extractWikiLinkTargets } from '../../../../shared/utils/workbenchWikiLinks'
@@ -111,13 +111,30 @@ export default function WorkbenchLinkRelationsPanel(): JSX.Element | null {
 
   const linkIndex = useMemo(() => getWikiLinkIndexForTree(fileTree), [fileTree])
 
+  // 出链提取延后到内容停止变化 500ms（工作台切换性能优化 1.5）：
+  // 文件切换的同步过程与打字期间的每次内容变化都不重算——
+  // extractWikiLinkTargets 的开销与文档规模和链接总数成正比（双链密集文档
+  // 冷打开路径上的主要非排版开销之一）。文件切换本身立即结算。
+  const [settled, setSettled] = useState({ path: activeFilePath, content: activeFileContent })
+  useEffect(() => {
+    if (settled.path !== activeFilePath) {
+      setSettled({ path: activeFilePath, content: activeFileContent })
+      return
+    }
+    if (activeFileContent === settled.content) return
+    const timer = setTimeout(() => {
+      setSettled({ path: activeFilePath, content: activeFileContent })
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [activeFilePath, activeFileContent, settled])
+
   const outgoing = useMemo<LinkChipData[]>(() => {
     // 按解析后的目标文件去重（Obsidian 语义）：
     // 同一文件用不同写法（[[B]] 与 [[dir/B.md]]）只算一个出链，取首次出现的形态；
     // 未解析的目标按目标串本身去重。
     const seen = new Set<string>()
     const result: LinkChipData[] = []
-    for (const target of extractWikiLinkTargets(activeFileContent)) {
+    for (const target of extractWikiLinkTargets(settled.content)) {
       const resolution = resolveWikiLinkFromIndex(target, linkIndex)
       const dedupeKey = resolution.path
         ? `p:${resolution.path.toLowerCase()}`
@@ -127,7 +144,7 @@ export default function WorkbenchLinkRelationsPanel(): JSX.Element | null {
       result.push(toChipData(target, resolution))
     }
     return result
-  }, [activeFileContent, linkIndex])
+  }, [settled, linkIndex])
 
   const backlinks = useMemo<LinkChipData[]>(() => {
     if (!activeFilePath) return []

@@ -210,6 +210,12 @@ if (!gotTheLock) {
     console.log('[Main] CDP 调试端口:', debugPort, getInstanceId() ? `(实例 ${getInstanceId()})` : '')
     app.commandLine.appendSwitch('remote-debugging-port', String(debugPort))
     app.commandLine.appendSwitch('remote-allow-origins', `http://127.0.0.1:${debugPort}`)
+    // CDP 无头验收场景：窗口被遮挡时 Chromium 默认把页面标 hidden、停摆 rAF
+    // 且不派发 scroll 事件，性能测量与滚动补测验证全部失效——开发/测量实例
+    // 禁用遮挡降权，不影响打包发行版（此分支仅在 unpackaged 时执行）
+    app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+    app.commandLine.appendSwitch('disable-renderer-backgrounding')
+    app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
   }
 
   app.whenReady().then(async () => {

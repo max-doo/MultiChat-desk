@@ -31,7 +31,8 @@ export {
 
 // —— 自定义 inline spec（契约命名冻结） ——
 export { footnoteRefInlineSpec, footnoteRefConfig, FootnoteRefRender } from './footnoteRefInline'
-export { wikiLinkInlineSpec, wikiLinkConfig, WikiLinkRender } from './wikiLinkInline'
+export { wikiLinkInlineSpec, wikiLinkConfig } from './wikiLinkInline'
+export { refreshWikiLinkChips } from './wikiLinkRuntime'
 export { citationInlineSpec, citationConfig, CitationRender, commentInlineSpec, commentConfig, CommentRender } from './verbatimInlines'
 export { inlineEquationInlineSpec, inlineEquationConfig, InlineEquationRender } from './inlineEquationInline'
 export { supInlineSpec, supConfig, SupRender, subInlineSpec, subConfig, SubRender } from './scriptInlines'

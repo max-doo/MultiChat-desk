@@ -135,7 +135,13 @@ export default function WorkbenchTocRail({
 
     container.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener(WORKBENCH_HEADING_FOLD_CHANGED_EVENT, onScroll)
-    updateActive()
+    // 首次激活判定走 rAF 调度而非同步执行（工作台切换性能优化 1.5）：
+    // updateActive 会读取容器与全部标题的布局矩形，文件切换的同步过程中
+    // 这是一次强制排版（双链密集文档实测约 483ms）；延后到下一帧执行时，
+    // 首帧排版已经完成，读取不再引发额外的整篇排版。
+    if (!rafId) {
+      rafId = requestAnimationFrame(updateActive)
+    }
 
     return () => {
       container.removeEventListener('scroll', onScroll)

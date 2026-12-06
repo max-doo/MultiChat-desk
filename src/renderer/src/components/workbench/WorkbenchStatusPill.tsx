@@ -41,16 +41,36 @@ export default function WorkbenchStatusPill(): JSX.Element {
   // 保存徽标只在可编辑的表面上有意义：只读预览态不显示。
   // Markdown 编辑器全程可编辑；代码/文本走预览组件上报的可编辑态。
   const showSaveBadge = activeFileCategory === 'markdown' || codePreviewEditable
-  const [stats, setStats] = useState<{ words: number; chars: number; lines: number }>(() =>
-    computeStats(activeFileContent, isCodeView)
-  )
+  // 字数统计延后计算（工作台切换性能优化 1.5）：文件切换的同步过程中，
+  // 全文字数统计是不必要的即时开销（0.75MB 文档计数本身就要数十毫秒）。
+  // null = 待计算占位：切换后经 requestIdleCallback（200ms 超时兜底）补齐，
+  // 正文输入路径保持原有 300ms 防抖节奏。
+  const [stats, setStats] = useState<{ words: number; chars: number; lines: number } | null>(null)
   const prevFilePathRef = useRef(activeFilePath)
 
   useEffect(() => {
     if (prevFilePathRef.current !== activeFilePath) {
       prevFilePathRef.current = activeFilePath
-      setStats(computeStats(activeFileContent, isCodeView))
-      return
+      setStats(null)
+      const content = activeFileContent
+      const codeView = isCodeView
+      let cancelled = false
+      const run = (): void => {
+        if (cancelled) return
+        setStats(computeStats(content, codeView))
+      }
+      if (typeof requestIdleCallback === 'function') {
+        const handle = requestIdleCallback(run, { timeout: 200 })
+        return () => {
+          cancelled = true
+          cancelIdleCallback(handle)
+        }
+      }
+      const fallbackTimer = setTimeout(run, 100)
+      return () => {
+        cancelled = true
+        clearTimeout(fallbackTimer)
+      }
     }
     const timer = setTimeout(() => {
       setStats(computeStats(activeFileContent, isCodeView))
@@ -62,7 +82,9 @@ export default function WorkbenchStatusPill(): JSX.Element {
   // 冲突面板仍保留，用户需要在编辑态直接裁决磁盘版本。
   if (htmlVisualEditing && saveStatus !== 'conflict') return <></>
 
-  const { words: wordCount, chars: charCount, lines: lineCount } = stats
+  const wordCount = stats?.words ?? 0
+  const charCount = stats?.chars ?? 0
+  const lineCount = stats?.lines ?? 0
   const formattedSize = formatFileSize(activeFileSize)
 
   // 冲突态：脱离纯展示定位，变成可操作浮层
@@ -104,7 +126,10 @@ export default function WorkbenchStatusPill(): JSX.Element {
     <div className="absolute bottom-3 right-3 z-dropdown flex items-center gap-2">
       <WorkbenchSendToAiButton />
       <div className="flex h-9 items-center gap-2 rounded-full border border-black/5 bg-white/85 px-2.5 text-label text-text-secondary shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-gray-900/80">
-        {isCodeView ? (
+        {stats === null ? (
+          // 切换后的占位：计数空闲计算完成前只展示文件大小（无统计开销）
+          <span className="whitespace-nowrap font-mono">{formattedSize || '…'}</span>
+        ) : isCodeView ? (
           <span
             className="whitespace-nowrap font-mono"
             title={`${lineCount} 行${formattedSize ? ` · 大小 ${formattedSize}` : ''}`}

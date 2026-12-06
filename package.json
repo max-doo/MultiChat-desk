@@ -30,7 +30,10 @@
       "electron",
       "electron-builder",
       "esbuild"
-    ]
+    ],
+    "patchedDependencies": {
+      "@tiptap/react@3.35.1": "patches/@tiptap__react@3.35.1.patch"
+    }
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.6.0",
