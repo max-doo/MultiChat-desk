@@ -266,6 +266,10 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **tsc 偶发 Cannot find name 误报可能是增量缓存污染（2026-12-03）**：import 明明存在却报找不到名字时，先删过期 tsbuildinfo 重跑再怀疑代码。
 - **renderFrame 块外部 DOM 改写（`.bn-block` 的 `draggable`/`class`）必须用 `view.domObserver.stopped` 包裹（2026-12-04 实证）**：BlockNote `frameNodeViewHooks.ignoreMutation` 仅豁免 `frame.dom`（`.bn-frame-node-view`）内部节点，`renderFrame` 块的 `.bn-block` 位于 `frame.dom` 之外；`marqueeSelection` 对 `.bn-block` 裸调用 `setAttribute('draggable')`/`classList.add` 时，ProseMirror MutationObserver 立即触发 `readDOMChange` 重建整个 NodeView 并执行 `selectionFromDOM()`，把 `MultipleNodeSelection` 覆写回 `TextSelection`、销毁两次点击间的目标 DOM 使 `dblclick` 失效。用 `view.domObserver.stopped(...)` 包裹 DOM 改写（或改走 `Decoration.node`），同时 `blockSelection` 辅助函数优先读 `_tiptapEditor?.state` 并遵循「先 `dom.focus({ preventScroll: true })` 再 `dispatch`、默认不 `scrollIntoView()`」。
 
+- **标签保活的 Chromium content-visibility 渲染状态保留三条件（2026-12-06 阶段二系统实证，缺一不可）**：① cv 必须由 **inline style** 驱动——class/样式表规则驱动的 cv 切换不走保留路径（微基准 inline 9ms vs class 59ms）；② wrapper 的 **className 必须跨状态恒定**——元素级样式重算（class 增删）同样摧毁保留状态（纯 inline 翻转 10ms vs inline+class 190ms），隐藏态语义标记用 `data-*` 属性（无对应选择器规则即不触发重算）而非 class；③ `pointer-events` 是**可继承属性**，class 驱动会级联失效全子树——与 cv 同置于 wrapper inline style。结构性前提：活动/隐藏双态统一 `absolute inset-0`（格式化上下文一致，display:contents 与 absolute 互切本身即摧毁缓存排版）+ 外套宿主。对照组：`visibility:hidden` 翻转成本 770-800ms 完全不可行；cv 稳定翻转成本约 10ms 是浏览器渲染下限。探针污染假象坑：inject 的实验 CSS/手动翻转残留会产生「性能退化」假象（秒级），改 CSS 类实验后必须重启实例再测。实证数据与机制细节：`scratch/perf-bench/results-phase2.md`。
+
+- **tiptap 的 prosemirrorView/view 访问器是抛错型 Proxy（2026-12-06 F1 崩溃实证）**：编辑器未挂载或重建窗口期，对访问器任意属性读取（dom/state）直接抛 `[tiptap error]: The editor view is not available`——**可选链 `?.` 与 `??` 都不构成保护**（错误在 getter 求值时抛出），React render/effect 里裸读会击穿渲染卸载整棵树。安全姿势按场景分两种：直读内部字段 `_tiptapEditor.editorView`（未挂载为 null、不做代理转发，参见 MarkdownEditor.liveEditorView），或整个访问包 try/catch 静默降级（editorFacade/domResolver/annotationBridge 现形）。保活结构改变了编辑器存活周期，源码/预览切换的重建窗口期真实可达，此类访问必须全部审视。
+
 ### React 状态与组件生命周期
 
 - **跨页提升共享 UI 必须迁移实例与消费回调**：把抽屉、弹窗等共享 UI 提升到 App 层时，必须同时移除原页面实例，并把原页面回调接到新的 pending 状态消费点；只替换顶部状态变量会造成按钮可以触发，但没有实际恢复逻辑。
@@ -299,6 +303,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **zustand 高频回声链的防抖比较必须读实时 getState() 而非闭包 props**：effect 依赖数组若包含被防抖回写的字段（如 pane.draft），每次回写同步回声都会触发 effect resubscribe，闭包里的 props 值因此永远滞后一轮——用闭包旧值做相等性判断会在每次冲刷后多写一次值相同的冗余 commit，panes 引用变化、级联重渲染照样触发，防抖形同虚设。正确姿势是比较函数内 `useXxxStore.getState()` 取实时值；该模式通用于一切 store 回写防抖（2026-11-30 free 工作台 agent draft 实证）。
 
 - **React 回调 ref 卸载时序：detach 回调先于 effect cleanup，且 ref.current 已被清空**：卸载链上 React 先以 `null` 调用回调 ref（此时能拿到旧对象引用作参数对比），再执行 effect cleanup——在 cleanup 里读 `ref.current` 做注销必然落空（已为 null），资源永久泄漏（FreeAiPane 的 webviewRefs 泄漏实测可复现）。凡注册进外部 Map、卸载需注销的场景，注销逻辑必须放进回调 ref 的 `null` 分支（利用闭包里的 previous 引用），effect 侧只做幂等补注册。
+
+- **zustand 手工封装的 subscribe 必须转发 (state, prevState) 双参（2026-12-06 保活门控 store 实证）**：为 store 包一层自定义订阅（门控/冻结/聚合类）时，notify 只传单参会静默破坏 zustand 契约——依赖 prevState 的手工订阅者（fileTree 引用对比类）拿到 undefined 直接崩溃白屏。配套不变量：冻结快照引用必须恒定（useSyncExternalStore getSnapshot 要求）、归属切换点的冻结取「prevState 属本文件而 state 不再属本文件」那一帧的 prevState、openFile 类多字段迁移必须单次 set 原子写入，否则冻结快照混入半成品。模块级单槽注册（flusher/桥/内核）在多实例并存时必须做身份守卫注销（仅当槽位仍属本实例才清空）——effect cleanup 次序在多视图场景不可依赖。
 - **Virtuoso 在 HMR 热替换后可能不渲染行但计数正常**：应用层状态（已加载/共 N 条）与虚拟列表渲染可能脱节，属热替换树的陈旧状态伪影而非功能 bug；验收列表类改动前先整页 reload 再判定，且可经 window.api.historyCreate/historyRemove 注入合成记录做真实 UI 点击链路验收，验后即删。
 
 - **useCallback 新增对 props/state 的引用必须同步审计依赖数组，"后来添加"是闭包陈旧的高发源头**：handleGridMouseDown 原本不引用 editing，后续功能扩展加入 `editing && !interactive` 分支却未补依赖——捕获的是首渲染时的 undefined（预览→编辑切换后 props 才出现，闭包永远陈旧），分支静默永久失活且零报错。此类缺陷特征是主路径看似可用（兜底路径掩盖）、只有边缘交互暴露；审计手法是对 useCallback 的 props 引用与依赖数组做差集核对，不希望反复重建的热路径回调用 ref 镜像读取代替直接捕获（本项目既有模式：`xxRef.current = xx` 逐渲染赋值）。
@@ -368,6 +374,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **UI 可见性控制不能依赖用户可编辑的 .gitignore（2026-12 实证）**：文件树/快速打开/搜索的过滤曾仅靠 gitignore 命中隐藏 .multideck 数据子目录，但 gitignore 会被回填缺口（ensureAnnotationGitignore 只覆盖 annotations/frontmatter-backup，diff-review/office-backup 漏网）和用户手动编辑绕过——office 备份与 diff-review index.json 堂而皇之出现在快速打开默认列表头部。版本控制规则与 UI 可见性是两种职责：机器管理的内部状态（office 备份是唯一恢复副本、diff blob 会在全文搜索里伪装成重复文档）必须与 .git/.trash 同机制在扫描层硬隐藏（workbenchService MULTIDECK_HIDDEN_SUBDIRS + isMultideckInternalPath，第二段路径命中即整棵子树过滤），gitignore 只做版本控制本职。.multideck 根目录保持可见（settings 用户可理解），消费端共用一个 createEntryFilter 咽喉所以一处规则三端一致生效；Agent 附件芯片本就有"树外磁盘存在兜底"通道，隐藏不影响专用入口。
 - **受保护目录的只读约束必须双层保证（2026-12-03 默认文件夹保护实证）**：文件树里对应用数据目录做特殊着色会与「普通文件夹」语义冲突；默认目录（初始化播种目录）的不可删/不可改约束要由 UI 入口（菜单项禁用）与主进程写操作（rename/delete/move 拒绝）双层保证，只藏菜单可被键盘操作/外部拖拽绕过。
 - **saveImage 统一归档管线复用边界（2026-12-01）**：工作台已有「文档同级 assets/<文档名> 归档+查重命名+缩略图」的完整管线，远程图片落盘只需在主进程侧补 sourceUrl 分支——渲染层重复造文件写入逻辑必然分叉。
+
+- **CSV/TSV 网格编辑的重序列化模型（2026-12-06 落地实证）**：文本格式文件接入网格编辑时用重序列化而非局部字节补丁——activeFileContent 为唯一事实源，每次提交在当前文本上重解析→矩形网格变换→整体重序列化回写，防抖自动保存/冲突裁决/快照撤销全部零成本继承通用文本写盘链；行尾（首个换行处观测）/分隔符（表头频率探测）/BOM/末尾换行按解析观测值沿用，规范化噪音只剩 ragged 行补平与引用风格统一（一次性发生在首次编辑）。格式级能力缺口（CSV 无合并/行高列宽落盘语义）用 editing.structuralKinds 白名单从网格菜单/热区整体裁剪，不做永久置灰的界面噪音；删除全行/全列收敛保留 1 行/列（对齐 Excel 不可删空语义）。粘贴越界走矩形扩张（补空行/空列）。快照撤销捕获链要用宿主 contains 覆盖表格编辑面，且 CM 未挂载时原生栈判定必须返回 false——返回 true 会让快照兜底永远不触发。
 
 ### genoffice Word 编辑器全量移植
 
@@ -938,6 +946,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **PowerShell 落盘脚本的两个编码纪律（2026-11）**：① PowerShell 5.1 按 ANSI 读无 BOM 的 UTF-8 ps1 会中文乱码致解析错误——ps1 脚本落盘必须带 BOM；② 编辑器/脚本批量替换 tsx 头部注释会引入 UTF-8 BOM（git diff 不显式提示只显示首行变更），提交前需按字节检查并剥离。
 - **flex 行内收缩算法陷阱（2026-12-01）**：flex-1 min-w-0 truncate 元素（basis:0）在超宽时是收缩算法的唯一受害者——同级非 shrink-0 元素必须显式 shrink+min-w-0 才能分担收缩，否则 basis 0 的元素先被压零。窄容器布局验收必须实测最窄档位。
 - **CDP 验收 Electron 的 target 选择纪律（多窗口实证）**：按 URL 精确选 target——type=page 会混入 webview 与 quick/toolbar 窗口；vite 裸 import() 拿的是幻影模块副本，真实 store 实例必须经 window.__workbenchStore/__workbenchPaneStores 这类 DEV 钩子拿。
+
+- **CDP DOM 探测的可见性过滤纪律（2026-12-06 保活回归实证）**：工作台文档/自由双页是双挂载 display 切换，cv:hidden 的保活隐藏视图也保留 DOM——`querySelector` 裸查会命中非激活页/隐藏视图的元素（探针一度在隐藏的自由面板上跑了整轮验收而不自知）。一切「当前活动编辑器/视图」定位必须组合过滤：`!el.closest('[data-surface-hidden]')` + `el.offsetWidth > 0` + `el.checkVisibility()`。另两条探针纪律：① 保活 DOM 身份验证的关键手段是给编辑器 DOM 打 `data-reg-id` 类标记再跨切换断言同一节点；② PowerShell 的 `-replace`/`Set-Content` 处理代码文件必坏（正则转义错 + `-NoNewline` 吞掉全部换行）——代码改动一律 apply_patch，误改后用 `git checkout --` 字节级恢复再重打补丁，不要尝试修补半坏文件。③ 批注链路可直测：`mc:annotation-intent` 事件与浮动工具栏按钮同一通路，无需模拟鼠标；但合成选区不进 PM 状态，真实选区须用 CDP 鼠标拖拽。④ docx 内容验证必须解压 zip 看 document.xml，UI 显示不足以采信。⑤ 浮动工具栏显示依赖 facade.getSelection 的 PM 同步节拍，合成 `selectionchange` 事件无效。
 
 ### 历史架构与版本限定
 

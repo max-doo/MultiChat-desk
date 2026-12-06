@@ -2,6 +2,115 @@
 
 ## 2026-12-06
 
+### 22:18 | Codex
+
+- done: 性能优化二三阶段收尾提交：阶段二 6b29ba16（标签保活，24 文件）、阶段三 a00d1a73（WYSIWYG 双阈值集中，5 文件）；备份恢复后终态与验收状态一致，lint/tsc web/vitest markdown 1257 全绿
+- added:
+  - `src/renderer/src/components/workbench/markdown/largeDocument.ts`
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/WorkbenchFileSurface.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSourceToolbar.tsx`
+  - `src/renderer/src/components/workbench/markdown/toolbar/WorkbenchToolbar.tsx`
+- unresolved: 普通文件外部重命名按删除+新建处理（F3），产品语义待用户确认
+- unresolved: vendor genoffice 测试 56 项失败为既有问题，三个 perf 阶段未触碰 vendored 引擎
+
+### 22:08 | Codex
+
+- done: 文件切换性能优化阶段二（标签保活）+阶段三（阈值集中）全部完成：门控 store/视图栈/cv 保活机制落地，独立 worker 回归 17/17 通过 + 代码审查返修闭环（F1 tiptap 崩溃/审计重写/ImagePreview 门控/DiffProjection paused/sync 桥守卫），阶段三 WYSIWYG 双阈值 0.75MB/2MB 集中并验收达标
+- added:
+  - `src/renderer/src/components/workbench/WorkbenchFileSurface.tsx`
+  - `src/renderer/src/components/workbench/surfaceKeepAlive.ts`
+  - `src/renderer/src/components/workbench/markdown/largeDocument.ts`
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/store/workbenchPaneContext.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/annotations/annotationBridge.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/insertReply.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/pluginSet.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/headingFold.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/footnoteInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+  - `src/renderer/src/components/workbench/markdown/toolbar/WorkbenchToolbar.tsx`
+  - `src/renderer/src/components/workbench/markdown/annotations/AnnotationUiHost.tsx`
+  - `src/renderer/src/components/workbench/markdown/consumers/MarginNotes.tsx`
+  - `src/renderer/src/components/workbench/markdown/diff/DiffProjectionPlugin.tsx`
+  - `src/renderer/src/components/workbench/markdown/diff/useDiffProjection.ts`
+  - `src/renderer/src/components/workbench/markdown/diff/useDiffReviewComputation.ts`
+  - `src/renderer/src/components/workbench/WorkbenchSourceEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchImagePreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSourceToolbar.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
+- lesson(promoted): Chromium content-visibility:hidden 渲染状态保留三条件（缺一不可，违反即退化为整篇重排版）：1) cv 必须 inline style 驱动（class/样式表驱动不走保留路径，9ms vs 59ms）2) wrapper className 必须跨状态恒定（元素级样式重算摧毁保留状态，10ms vs 190ms；隐藏态语义标记用 data-* 属性而非 class）3) pointer-events 可继承，与 cv 同置 inline style。对照 visibility:hidden 翻转成本 780ms 不可行。结构性前提：双态统一 absolute inset-0 + 外套宿主
+- lesson(promoted): tiptap 的 prosemirrorView/view 访问器是抛错型 Proxy：编辑器未挂载/重建窗口期对任意属性读取（dom/state）直接抛错，可选链与 ?? 都不构成保护，击穿 React 渲染卸载整棵树。安全读取：直读内部字段 _tiptapEditor.editorView（未挂载为 null 不做代理转发），参见 MarkdownEditor.liveEditorView；或 try/catch 包裹
+- lesson(promoted): zustand 手工封装的 subscribe 必须转发 (state, prevState) 双参——无参调用导致依赖 prevState 的手工订阅者崩溃白屏
+- lesson(promoted): CDP 验收探测：工作台双页双挂载 display 切换 + cv 隐藏视图保留 DOM，querySelector 裸查会命中非激活元素；必须以 checkVisibility() + data-surface-hidden 过滤。PowerShell 的 -replace/Set-Content 处理代码文件必坏（转义错误+吞换行），一律用 apply_patch；误改后 git checkout -- 恢复再重打补丁
+- unresolved: 普通文件外部重命名按删除+新建处理（思维导图有 relink，普通文件没有），标签移除而非路径跟随——产品语义待用户确认
+- unresolved: 切回耗时 62-67ms 距 40ms 目标有结构性余量（React commit+cv 翻转排版下限），已记录归因
+- unresolved: vendor 测试 56 项失败为既有问题（docx-engine 解析类，本轮未触碰 vendored 引擎），未调查
+
+### 21:50 | Codex
+
+- done: 阶段二保活返修复核：F1崩溃8/8+随机fuzz43步无复现判定修复；回归1/3/4/7/13抽查全通过；回归6隐藏期投影paused清空切回恢复10验证返修语义；回归15端到端动态验证通过（自由面板不保活每次重建）；图片键盘surfaceActive门控通过
+- added:
+  - `scratch/perf-bench/reg-img-gate.mjs`
+  - `reg-15-final4.mjs`
+  - `reg-toworkbench.mjs`
+  - `reg-final-cleanup.mjs`
+  - `reg-modeswitch*.mjs`
+  - `reg-imgdiag.mjs`
+- modified:
+  - `scratch/perf-bench/results-phase2-regression.md`
+  - `scratch/perf-bench/reg-lib.mjs(可见性过滤)`
+  - `scratch/perf-bench/reg-15-final4.mjs`
+- removed:
+  - `scratch/perf-ws/regtmp(自建语料)`
+  - `scratch/perf-ws/.multideck(测试记录)`
+- lesson: 工作台/自由双挂载display切换+隐藏surface的cv:hidden保留DOM：querySelector裸查会命中非激活页元素，CDP验收必须可见性过滤+checkVisibility断言激活页；自由文件面板窄态侧栏可靠header「展开文件树」开关解锁（manualOpenWhileNarrow）
+
+### 21:16 | Codex
+
+- done: 阶段二标签保活回归验收：17项清单全量执行（CDP自动化），14通过/2部分/1静态+手动；发现低频tiptap崩溃(F1)
+- context: 独立验收 worker 执行 docs/workbench/workbench-file-switch-perf-impl-plan.md 阶段二回归清单；perf 实例 CDP 9341 生产构建
+- added:
+  - `scratch/perf-bench/results-phase2-regression.md`
+  - `scratch/perf-bench/reg-01-basic.mjs`
+  - `scratch/perf-bench/reg-02-external.mjs`
+  - `scratch/perf-bench/reg-03-mode.mjs`
+  - `scratch/perf-bench/reg-04-annotations.mjs`
+  - `scratch/perf-bench/reg-05-scope.mjs`
+  - `scratch/perf-bench/reg-06-diff.mjs`
+  - `scratch/perf-bench/reg-07-release.mjs`
+  - `scratch/perf-bench/reg-08-rename.mjs`
+  - `scratch/perf-bench/reg-09-workspace.mjs`
+  - `scratch/perf-bench/reg-10-docx.mjs`
+  - `scratch/perf-bench/reg-11-drawio.mjs`
+  - `scratch/perf-bench/reg-12-html.mjs`
+  - `scratch/perf-bench/reg-13-undo.mjs`
+  - `scratch/perf-bench/reg-14-memory.mjs`
+  - `scratch/perf-bench/reg-15-free.mjs`
+  - `scratch/perf-bench/reg-1617-evict.mjs`
+  - `scratch/perf-bench/reg-lib.mjs`
+  - `scratch/perf-bench/reg-crashrepro.mjs`
+  - `scratch/perf-bench/reg-crashrate.mjs`
+- lesson(promoted): 保活回归 CDP 验收要点：mc:annotation-intent 事件与浮动工具栏按钮同一通路可直测批注链路（合成选区不进 PM 状态，CDP 鼠标拖拽才行）；docx 验证必须解压 zip 看 document.xml；隐藏视图的保活验证关键是 data-reg-id DOM 身份标记 + data-surface-hidden 属性；浮动工具栏显示依赖 facade.getSelection 的 PM 同步节拍，合成 selectionchange 无效
+- unresolved: F1 源码切预览偶发 tiptap view.dom 崩溃致 React 根卸载（重放 1/6 复现率）待排查；F3 普通文件外部重命名标签不跟随更新待产品确认；回归 15 自由工作台文件面板需手动复核
+
+### 20:02 | Codex
+
+- done: CSV/TSV 表格视图接入网格编辑：csvTable.ts 增加 parseCsvDocument 格式元数据（分隔符/行尾/BOM/末尾换行观测）+ serializeCsvGrid RFC4180 序列化 + applyCsvCellEdits/applyCsvStructuralOp 矩形网格变换；WorkbenchDataTable 新增 editing.structuralKinds 能力白名单（隐藏无落盘语义的合并/行高列宽菜单与热区，xlsx 默认行为零变化）；WorkbenchCodePreview 的 CsvTableView 接通 editing 契约（重序列化走既有文本写盘链，自动保存/冲突/快照撤销零成本继承），快照撤销捕获链扩展到表格宿主，codeNativeUndo/Redo 修正为 CM 未挂载即无原生栈
+- context: 验收：scratch/csv-edit-check CDP 实证——双击/F2 编辑、键入覆盖、中文输入、Enter/Tab 移动、Esc 取消、Ctrl+Z/Y 快照撤销重做、TSV 粘贴越界行列扩张、行列增删、引用与行尾保真、表格/源码双态往返一致；xlsx 行头菜单保留行高项、单元格菜单保留合并项（回归无损）
+- modified:
+  - `src/renderer/src/utils/csvTable.ts`
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+- lesson(promoted): 文本格式文件的网格编辑可以用重序列化模型而非局部字节补丁：activeFileContent 为唯一事实源，每次提交重解析-变换-重序列化，行尾/分隔符/BOM/末尾换行按解析观测值沿用可把规范化噪音限制到最小；格式级能力缺口（CSV 无合并/行高列宽语义）用结构操作白名单隐藏菜单项而非永久置灰，避免界面噪音
+
 ### 18:27 | Codex
 
 - done: 阶段一验收返修：多 pane 宽度观察器回归修复（按编辑器根元素各持 ResizeObserver）；wrapEditorUnmountDetach 加 try/finally 保证宿主归还；补丁卫生清理（删除失效的 isConnected 死门控、修正缩进）；空代码块内容性失败分流（不占重试预算、滚动不入队）。返修后 0.75MB 冷打开 4.6s→2.4-2.5s 达阶段一目标，行号对齐 maxErr=0、滚动补测 1→3→4 正常
