@@ -72,8 +72,5 @@ scratch/
 .multideck/frontmatter-backup/
 
 
-# promo-studio artifacts
-promo-studio/shots/
-promo-studio/remotion/out/
-promo-studio/remotion/public/*.mp4
-promo-studio/remotion/node_modules/
+# Promo video 制作区整体忽略（本地素材/脚本/渲染产物，不入库）
+promo-studio/
