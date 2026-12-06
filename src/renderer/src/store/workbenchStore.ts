@@ -1272,7 +1272,11 @@ function restoreActiveFileState(
 
 /**
  * 编辑器跟随外部改名：没有导图的文档不会出现在对账结果里，
- * 用同一套“大小 + mtime”判据在内存里补一次，唯一命中才认。
+ * 用同一套“大小 + mtime”判据在内存里补一次。
+ * 两层守卫：① 命中路径必须是本次扫描新出现的（在旧树同路径无节点）——
+ * 一直存在于别处的同指纹文件不是改名目标，且批量生成/脚手架产物常共享
+ * size+mtime，不排掉会把唯一命中污染成多义而放弃；② 多义时优先同目录
+ * （外部重命名绝大多数发生在原目录内），同目录唯一即采信，否则放弃。
  */
 function findRenamedNode(
   previous: WorkbenchFileNode[],
@@ -1281,7 +1285,9 @@ function findRenamedNode(
 ): string | null {
   const before = findNode(previous, activePath)
   if (!before || before.isDirectory) return null
-  const matches: string[] = []
+  const previousPaths = collectTreePaths(previous, new Set<string>())
+  const matches: Array<{ path: string; sameDirectory: boolean }> = []
+  const activeDir = activePath.includes('/') ? activePath.slice(0, activePath.lastIndexOf('/')) : ''
   const walk = (nodes: WorkbenchFileNode[]): void => {
     for (const node of nodes) {
       if (node.isDirectory) {
@@ -1291,11 +1297,17 @@ function findRenamedNode(
       if (node.path === activePath) continue
       if (node.size !== before.size || node.mtime !== before.mtime) continue
       if (node.extension !== before.extension) continue
-      matches.push(node.path)
+      // 旧树同路径已有节点的文件一直在原处，与本次消失事件无关
+      if (previousPaths.has(node.path)) continue
+      const dir = node.path.includes('/') ? node.path.slice(0, node.path.lastIndexOf('/')) : ''
+      matches.push({ path: node.path, sameDirectory: dir === activeDir })
     }
   }
   walk(next)
-  return matches.length === 1 ? matches[0] : null
+  if (matches.length === 1) return matches[0].path
+  if (matches.length === 0) return null
+  const sameDir = matches.filter((m) => m.sameDirectory)
+  return sameDir.length === 1 ? sameDir[0].path : null
 }
 
 function reconcileMindmaps(
@@ -1343,6 +1355,13 @@ async function reconcileActiveFileWithTree(
     store.getState()
   const allPaths = collectTreePaths(nextTree, new Set<string>())
 
+  // 活动文件的改名判定先于标签迁移：下面迁移 activeTabPath 后旧路径已从 tabs 视角消失，
+  // 若在迁移之后再判定会把「已跟随」与「原始消失」两种情形混在一起。
+  const renamedTo = activeFilePath
+    ? relinks.find(link => link.from === activeFilePath)?.to ??
+      (findNode(nextTree, activeFilePath) ? null : findRenamedNode(previousTree, nextTree, activeFilePath))
+    : null
+
   // 同步外部改名与删除到所有已打开标签页
   if (openTabs.length > 0) {
     const relinkMap = new Map(relinks.map((r) => [r.from, r.to]))
@@ -1381,19 +1400,25 @@ async function reconcileActiveFileWithTree(
       const nextClosed = closedTabHistory
         .map((p) => relinkMap.get(p) ?? p)
         .filter((p) => allPaths.has(p))
+      // activeTabPath 必须同步迁移：它是标签条与视图栈的活动键，漏迁后
+      // activeTabPath !== activeFilePath，WorkbenchEditor 的活动 surface 不再创建，
+      // 编辑器区域永久空白（dirty 重命名实测复现）。
+      const prevActiveTabPath = store.getState().activeTabPath
+      const nextActiveTabPath =
+        prevActiveTabPath && renamedTo && prevActiveTabPath === activeFilePath
+          ? renamedTo
+          : prevActiveTabPath && !seenTabPaths.has(prevActiveTabPath) && !isVirtualTabPath(prevActiveTabPath)
+            ? null
+            : prevActiveTabPath
       store.setState({
         openTabs: orderPinnedTabs(nextOpenTabs),
         mruTabOrder: nextMru,
-        closedTabHistory: nextClosed
+        closedTabHistory: nextClosed,
+        activeTabPath: nextActiveTabPath
       })
-      persistWorkspaceTabs(workspacePath, orderPinnedTabs(nextOpenTabs), store.getState().activeTabPath)
+      persistWorkspaceTabs(workspacePath, orderPinnedTabs(nextOpenTabs), nextActiveTabPath)
     }
   }
-
-  const renamedTo = activeFilePath
-    ? relinks.find(link => link.from === activeFilePath)?.to ??
-      (findNode(nextTree, activeFilePath) ? null : findRenamedNode(previousTree, nextTree, activeFilePath))
-    : null
   const currentPath = renamedTo ?? activeFilePath
   if (!currentPath) return
 
