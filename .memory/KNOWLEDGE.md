@@ -35,13 +35,13 @@ Long-term reusable lessons, durable decisions, and recurring project gotchas. Do
 - **CDP 验证 webview 注入脚本必须先确认 webview 可见**：宿主切在工作台/其他产品模式时，多 AI 视图的 webview 是 display:none，`isVisible` 判定会让 scan 全部落空——bound flag 已置但按钮永远挂不上。排查顺序：先查 `documentElement.__mcInsertBtnBoundV3` 确认脚本跑没跑，再用合成 reply 元素在目标平台页验证附着，最后点击按钮闭环到宿主 console-message 监听；hidden 链路上的每一步都不能跳过。
 - **webview 内点击不会冒泡到宿主 document**：Electron webview 是独立 guest 区域，guest 页面里的 pointer/mouse 事件不会进入宿主 DOM 事件流，宿主 document 的 mousedown 捕获监听对 webview 点击天然失效；「点击外部关闭」类交互不能用宿主监听实现，正确做法是 fixed inset-0 全屏透明遮罩（宿主 DOM 覆盖在 webview 合成层之上，命中测试证实 elementFromPoint 返回遮罩），菜单面板同级但后渲染盖住遮罩。反之，解除注入不能只移除宿主监听：注入脚本幂等键（__mcInsertBtnBoundV3）与 observer 留在 guest 里，必须在 effect cleanup 里 executeJavaScript 拆除按钮/observer/bound 标记。
 
-
 - **渲染层文本剪贴板在 webview 交互后必然写入失败**：`navigator.clipboard.writeText` 在 `document.hasFocus()===false` 时一律拒绝（Chrome 安全模型），而用户点击 webview 内任意位置后宿主 document 即失焦——浏览器面板类 UI 的"复制链接"按钮在此场景静默失败。统一走主进程 `clipboard.writeText` 的 IPC（本项目为 `write-clipboard-text`）。另外 electron-vite dev 的多文件批改动中，main/preload 触发的整进程重启与渲染 HMR 存在时序竞态，组件实例可能停留在旧逻辑（DOM 视觉正确但 handler 是 stale 闭包），验证前必须整页 reload 或干净重启，否则会测出假阴性。
 
 - **favicon 是标签恢复态，不是瞬时 UI 状态**：浏览器标签在重启后只挂载活跃/温备项，其余休眠标签没有实体 webview；若图标只存在页级 `favicons` map，休眠标签会长期显示占位，冷启动则全部丢失。正确做法是把 `favicon` 并入 `FreeWebTab` / `KbBrowserTabSnapshot` 随标签元数据持久化，由 `page-favicon-updated` 写入、`did-stop-loading` 对 SPA/非标准站点兜底补采；跨 host 导航在 store 元数据层清空旧图标，`about:blank` 恢复和 LRU 重挂载不得清空。effect cleanup 只负责 removeEventListener，不清理状态。
 
 - **复位回起始页必须同步清空展示元数据（title/favicon）**：起始页形态（`tab.url` 为空）没有实体 webview，`webUpdateTabMeta` 的元数据回流通道无人覆写——`webNavigateTab` 导航到空地址（末标签关闭复位的落地通道）若只清 `url` 不清 `title`/`favicon`，标签条会永久残留关闭前页面的名称与图标。凡"清空页面/复位起始页"语义的通道都要在 store 层同步清空投影元数据；`freeWorkbenchStore.webNavigateTab` 与 `kbBrowserSlotStore` 适配层需保持对齐。
 
+- **持久化契约扩展新标签类型时必须审查激活态写盘路径**：标签结构变化（开/关/排序/重排）通常已有直写持久化，但『激活哪个标签』若无显式写盘，就只能靠元数据防抖回流顺带记录——而已加载完成的网页在纯切换（文件 tab ↔ 网页 tab）时不产生任何回流，activePath 会静默停留在上一份文件，重启/切工作区恢复出的激活标签就错了。修复姿势是在 activateTab 目标为可持久化虚拟标签时立即写盘；验收用『纯切换后直接读持久化 config』即可暴露，无需等重启。
 - **浏览器书签导入与 favicon 展示要把结构兼容和加载回退分开处理**：Chromium `Bookmarks` 按 `bookmark_bar` / `other` / `synced` 根解析；Netscape HTML 在 linkedom 下常出现 `<p>` 包裹、大写 `HREF` 与嵌套 `<DL>`，应遍历实际 `dt/h3/dl` 结构，不能依赖固定兄弟节点。同一来源按规范化文件路径哈希后整体替换，避免重复导入。手动收藏优先保存 webview 当前 favicon；导入书签没有 Chromium 图标库时按“已保存 favicon → 站点 favicon.ico → 第三方图标服务 → 首字块”逐级回退，每个网络来源必须设置超时，否则挂起请求会阻断后续回退。透明 favicon 加载成功后必须立即隐藏首字占位，否则占位字会从图标下方透出；验收以 `img.complete && naturalWidth > 0` 且占位文本为空为准。
 
 - **提取正文前要清理 DOM 伴生噪点**：ChatGPT `h4.sr-only` 的“你说 / ChatGPT 说”、Gemini 的“Gemini 说”、`aria-hidden`、actionBar、`button`、`.mc-*` 都会污染 Markdown。`elementToMarkdown` 前先 `cloneNode(true)` 删除这些节点，再转换；不要只靠 XML 标签隔离。
@@ -67,7 +67,6 @@ Long-term reusable lessons, durable decisions, and recurring project gotchas. Do
 - **退出 flush 验收要用"记录已产生但防抖未触发"的时间窗**：防抖落盘类持久化（如历史 1s 防抖、900ms 落定）如果只等防抖期满再退出，测到的只是常规写盘；正确做法是导航后约 1.2–1.6s（落定已完成、防抖未触发）关闭应用，再用文件 mtime/内容确认退出屏障 flush。退出超时类问题先做"新鲜会话 vs 脏会话"对照实验再归因，长生命周期页面/工作台状态会放大 Agent dispose 等存量清理耗时，与新增 flush 无关。
 
 - **判定 Agent 完成度必须订阅事件流而不是读转录导出**：`agentGetSessionExport` 的 `<conversation>` 文本存在延迟且不完整——stats 已显示 token 消耗、assistant 实际已回复时导出仍可能只有 user_query。CDP/自动化验收时用 `onAgentEvent` 订阅，等 `agent_end`（其后还有 `agent_settled`），工具链从 `tool_execution_start/end`（带 `toolName`、`isError`）取证；`stopReason` 在 `message_end` 的 message 上。
-
 
 ### 工作台编辑器
 
@@ -185,7 +184,6 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **PM 位置算术与门面层实证要点（w6_api）**：① 位置算术：分支节点内容起点 = pos+1（逐子节点累加 nodeSize），text 叶子字符占据 [pos, pos+len) **无 +1**（零宽/换行原子叶子占据 [pos, pos+1)）；有效位置域 [0, doc.content.size]，nodesBetween/textBetween 的 to 越界即抛错。② 自定义原子 inline（lineBreak 等）没有 leafText，PM `textBetween`/`editor.getSelectedText()` 对它们输出为空——文本提取必须自走树逐单元收集，绝不能依赖 BN 内置提取。③ tiptap `insertContentAt(pos, value)` 的数组语义是 **PM-JSON 数组**（数组元素走 schema.nodeFromJSON），不是 PM Node 实例数组（实例数组会被当无效内容降级到字符串路径，headless 抛 no window object）；blockToNode 产物须先 toJSON() 再传入。单对象 blockContainer JSON 在段中插入会拆分段落（与 Lexical insertNodes 等价），是 AI 插入回复的正确原语。④ tiptap v3 `editor.can()` 不再有 undo/redo 布尔检查，canUndo/canRedo 用 prosemirror-history 的 `undoDepth(state)/redoDepth(state)`（@tiptap/pm/history 是直接依赖可 import）。⑤ BN 块 id 复制粘贴可重复，按位置（非 id）删除块、按出现次序加 #n 后缀派生唯一 key 是消费方坐标系的根基。⑥ 选区坐标系设计：零宽原子（footnoteRef/wikiLink 等）不占可见偏移、lineBreak/\n 占 1 个可见偏移，mapping 规则 pos<=unitEnd 单调不回退，往返逐字符恒等（76 测试实证）。
 
-
 - **PM 切片 fragment 带单链包装、inline 内容必须逐层下钻（w7_ux 实证）**：doc.cut(from,to) 对 inline 选区的产物带着 doc>blockGroup>blockContainer>内容节点 的完整单链包装（firstChild 是 blockGroup 而非文本）。把整条 fragment 塞给 styled inline 节点（如 mcLink）的 create(content) 会把块结构套进 inline 节点造成结构性损坏（块容器进了行内），且 replaceWith 落点后内容适配失败表现为空链接——正解是循环 while frag.childCount===1 且 firstChild 非叶子时 frag=firstChild.content 逐层下钻，取最内 inline 序列再建节点。
 
 - **content:'none' 原子块无内部可落光标位置，邻接判定要沿 resolve 深度向上走**：customImage 等无内容原子块内部没有任何合法光标位，光标永远落在其后继文本块的行首。检测「光标紧邻原子块之后」不能用 $pos.nodeBefore 行内探测（永远为 null/不可达）——正确路径是 parentOffset===0 守卫后沿 depth 向上找首个 index>0 的层级，该层的前序兄弟若为原子块的 blockContainer 即紧邻（中间隔任何块都不算），w7_ux 的图片空格预览拦截由此修复。
@@ -240,6 +238,7 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **BlockNote 大文档 WYSIWYG 上限由顶层块/DOM 规模决定，不是字节数（2026-12-03 实机基准）**：当前生产 schema + PM 扩展下，约 3.7k 顶层块/30k DOM 节点打开约 1.3s，5.6k/45k 约 2.2s，7.4k/60k 约 2.5–5.0s，14.9k/120k 约 5.7–7.6s；2MiB 长段落（8.6k 块）约 2.5s，但同字节混合文档（14.9k 块）已不可接受。可编辑 WYSIWYG 的自动源码降级线宜取 0.75–1MiB 或约 5–6k 顶层块；单看字节会误判。基准在 `scratch/md-bench`，必须以可见窗口、多次重复测量为准，隐藏窗口数据只能作下限。
 - **打开慢与打字卡是两个独立瓶颈，必须分开定位（2026-12-03 同机对照）**：同一 2MiB 混合文档，BlockNote 全量装配 5.5s / 输入 900ms；关掉全部自定义扩展仍有 5.0s 但输入降到 200ms；纯 ProseMirror 同内容 0.92s、静态 HTML 0.93s、CodeMirror 0.20s（DOM 恒 129 节点）。即打开成本来自 BlockNote 每块一个 React node view 外壳（比纯 PM 慢 6 倍），输入成本来自自有插件每事务 `doc.descendants` 全量重扫（codeHighlight 为最大项）。改成原生 `editor.mount()` 无收益（5.3s）。优化顺序：先把 codeHighlight/numberedIndexing/headingFold/批注装饰改成变更区间增量 + `DecorationSet.map()`，再谈打开耗时。
 - **ProseMirror 系没有视口虚拟化，"懒加载"只能做在视图层（2026-12-03 调研+实测）**：PM 官方明确不支持虚拟渲染，社区成型实现是分叉 `prosemirror-view` 的 `beaver-pm-view`（顶层块视口外渲染占位符、进视口/命中/选区时实体化 node view、回测高度补偿），代价是绑定上游私有类、每次升级手工适配。**逐批 `insertBlocks` 追加是 O(n²) 反模式**：每次调用重算全文档块映射，2MiB/1.5 万块每批固定约 165ms，56 批共 9s，比一次性挂载更慢；`content-visibility: auto` 在动态高度块上同样净负收益（1.5MiB 4.0s→7.0s），`editable=false` 对打开耗时无改善。要保住单篇+完整编辑只能做视图层块虚拟化；否则走按节分段编辑或静态阅读态点开编辑。
+- **文件切换的平方级耗时来自逐节点强制排版与挂载态销毁（2026-12-06 生产构建实测）**：代码块密集的混合文档 0.75MB/5.6k 块切换要 9–10s、1.5MB 要 34s，比纯文字同体积慢一个数量级。主因有两处，每处 0.75MB 上约 3.5s：一是 `@tiptap/react` 的 `ReactNodeViewRenderer.nodeViewContentRef` 对每个带内容的 React 节点视图调用 `captureDOMSelection`，读取 `selection.rangeCount` 会强制排版；二是代码块行号槽的 `useLayoutEffect` 逐块执行 `doc.descendants` 加 `coordsAtPos`。只修其中一处，开销会转移到其他强制排版点上，必须一起修。另外，`EditorView.destroy()` 在挂载态会先执行 `docView.update(doc, [], viewDecorations)` 撤销全部外层装饰，再清空 DOM，离开大文档时这一步约 1.8s；在销毁前把 `view.dom` 从页面摘下，可以避免这些样式失效。双链等 React 行内节点视图的 portal 登记会整份复制对象，1200 个节点约 782ms。实施方案见 `docs/workbench/workbench-file-switch-perf-impl-plan.md`，基准脚本在 `scratch/perf-bench`。
 
 - **override BN 默认块 spec 时必须连 keyboard/meta 一起接管（codeBlock Enter 崩坏实证）**：裸 override（无 experimental_keyboard/meta）的 codeBlock 落入 BN 类围栏块通用 Enter 处理 chainEnter，其 plain-content 分行逻辑会把整块连同前后段落转成普通文本且绕过 undo 历史（不可撤回）；正解是 enter: line-break 形态 + meta isolating:false（等价 BN 默认 keyboardShortcuts 语义）。与 we_checklist 的 override 交还清单同族：任何默认块 override 都要核对键盘行为是否被完整交还。
 - **PM node decoration 在 React nodeview 块上落在 react-renderer 包装器（display:contents），伪元素 gutter 必脱轨**：装饰 attrs 不落在 .bn-block-content 本体，data-gutter 伪元素行号方案在 renderFrame 渲染下必然与内容错位——React frame 块的行号槽必须 React 自渲染。行对齐契约是 pre padding 清零 + gutter/content 同 padding-top/字号/行高；BN 默认主题 pre padding 上下 24px 是 26px 错位根因，必须显式覆盖（nodes/codeBlock.tsx 实证）。
@@ -260,7 +259,6 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **DecorationSet 增量重建的删除单位必须与重建单位同粒度（2026-12-03）**：DecorationSet.add 不去重——按行/区间删除但按整块重建（或反之）会让旧装饰残留累积视觉错乱。另：step.getMap() 坐标是中间文档系，多步事务里扫 before/doc 会错位，保守化处理多步结构判变更划算。
 - **tsc 偶发 Cannot find name 误报可能是增量缓存污染（2026-12-03）**：import 明明存在却报找不到名字时，先删过期 tsbuildinfo 重跑再怀疑代码。
 - **renderFrame 块外部 DOM 改写（`.bn-block` 的 `draggable`/`class`）必须用 `view.domObserver.stopped` 包裹（2026-12-04 实证）**：BlockNote `frameNodeViewHooks.ignoreMutation` 仅豁免 `frame.dom`（`.bn-frame-node-view`）内部节点，`renderFrame` 块的 `.bn-block` 位于 `frame.dom` 之外；`marqueeSelection` 对 `.bn-block` 裸调用 `setAttribute('draggable')`/`classList.add` 时，ProseMirror MutationObserver 立即触发 `readDOMChange` 重建整个 NodeView 并执行 `selectionFromDOM()`，把 `MultipleNodeSelection` 覆写回 `TextSelection`、销毁两次点击间的目标 DOM 使 `dblclick` 失效。用 `view.domObserver.stopped(...)` 包裹 DOM 改写（或改走 `Decoration.node`），同时 `blockSelection` 辅助函数优先读 `_tiptapEditor?.state` 并遵循「先 `dom.focus({ preventScroll: true })` 再 `dispatch`、默认不 `scrollIntoView()`」。
-
 
 ### React 状态与组件生命周期
 
@@ -356,7 +354,6 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **GenOffice docx-engine 字节保留编辑的关键事实（2026-11 P0 spike 实证）**：(1) saveDocx 无修改时短路返回原始字节，"打开-不编辑-保存字节一致"是空转测试，验证必须重解析输出做结构对比；(2) 每次保存用 jszip 全量 re-deflate 且无条件更新 docProps/core.xml（modified+revision），zip diff 只能按**解压后内容**比对，预期差异项为 word/document.xml + docProps/core.xml；(3) 已编辑块多轮保存必须持续作为 generated 提交，退回 original 会静默回滚之前的编辑（实证复现）；(4) PowerShell 操作 Word COM 后绑定缺陷：Close 后方法解析失效（RPC 失败/方法不存在），自动化验证必须每文件独立 New-Object 实例；(5) 性能：36-313KB 文件 parse 46-140ms/save 28-53ms，4500 块文档 parse 289-415ms——主线程不可承载，必须 worker_threads；(6) vendored 测试套件上游 HEAD 有 52 个断言漂移失败（runs/format 新增 effective 字段、测试未同步），非代码缺陷，vitest 须用 3.x（5.x 与 vite 5 不兼容）。
 
-
 - **xlsx 键入编辑的统一捕获输入框架构（2026-12 Excel 式键入落地实证）**：中文 IME 用户场景下，"键入时新建/聚焦输入框"路线必然错误——body 焦点时 Windows IME 不上屏（TSF 不路由按键），拼音首字母会以裸英文落进单元格；在 IME 组合中途移动焦点，组合内容全丢。正确架构是主流 web 表格通用的**统一捕获输入框**：网格内唯一持久 `<input>`，编辑模式下点击单元格即聚焦（透明不可见捕获态），键入/IME 组合从首键起就落入可编辑宿主；翻转编辑态只是同元素换定位（按目标 td 的 getBoundingClientRect 相对 contentRef 换算，useLayoutEffect 同帧落位）与样式，焦点零移动、值零搬运——覆盖语义由"捕获态值恒空"天然免费获得（键入第一字符即覆盖后完整内容，无 seed/防重复时序问题）。配套不变量链：(1) 网格 mousedown 必须 `preventDefault()+显式 focus` 双管齐下——非聚焦元素上的 mousedown 默认把焦点丢给 body，仅 focus() 会被随后的浏览器默认 focus-shift 撤销；(2) 捕获态下该 input 不算 inField（Delete/Ctrl+C/键入翻转等网格语义要照常），文档级 input 守卫（含撤销重做的 closest('input')）必须以 `data-grid-input` 属性豁免捕获态、放行编辑态；(3) IME 组合期 Enter/Tab/Esc 归输入法（nativeEvent.isComposing 守卫），'Process' 键永不 preventDefault；(4) 锁定格吞可打印键防残留，IME 组合漏网内容由 input 事件在捕获态清空兜底；(5) 虚拟滚动路径编辑中任何 scroll 即提交（宿主行卸载后无法重定位，滚动条拖拽又绕开 mousedown 提交链）；(6) Enter 提交下移/Tab 右移锁定格顺延。CDP 验收键入语义可信：`Input.dispatchKeyEvent` type:'keyDown' 带 text 是 trusted 事件、默认插入真实发生（比合成 KeyboardEvent 更接近真实键入），modifiers:2=Ctrl；WorkbenchDataTable 导出 columnLetter 非组件致 Fast Refresh 失效——HMR 后整树重挂载、内存真值回磁盘态，断言前先确认时序。
 
 - **新文件类别接入工作台时必须分流通用写盘管线**：saveActiveFile 默认把 ctiveFileContent 写回磁盘，只对 image/pdf/document/other 拒写；新的非 markdown 类别（如 mindmap 画布）若不分流，Ctrl+S/切标签会用陈旧快照覆盖文件。复用 setOfficeEditSaveHandler 同款类别级保存接管：组件注册 handler 让 saveActiveFile 委托进自己的保存管线，isDirty 恒 false，通用写盘链加拒写兜底。递归扫描目录的代价在 watcher 而非扫描：单层 
@@ -365,7 +362,6 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **UI 可见性控制不能依赖用户可编辑的 .gitignore（2026-12 实证）**：文件树/快速打开/搜索的过滤曾仅靠 gitignore 命中隐藏 .multideck 数据子目录，但 gitignore 会被回填缺口（ensureAnnotationGitignore 只覆盖 annotations/frontmatter-backup，diff-review/office-backup 漏网）和用户手动编辑绕过——office 备份与 diff-review index.json 堂而皇之出现在快速打开默认列表头部。版本控制规则与 UI 可见性是两种职责：机器管理的内部状态（office 备份是唯一恢复副本、diff blob 会在全文搜索里伪装成重复文档）必须与 .git/.trash 同机制在扫描层硬隐藏（workbenchService MULTIDECK_HIDDEN_SUBDIRS + isMultideckInternalPath，第二段路径命中即整棵子树过滤），gitignore 只做版本控制本职。.multideck 根目录保持可见（settings 用户可理解），消费端共用一个 createEntryFilter 咽喉所以一处规则三端一致生效；Agent 附件芯片本就有"树外磁盘存在兜底"通道，隐藏不影响专用入口。
 - **受保护目录的只读约束必须双层保证（2026-12-03 默认文件夹保护实证）**：文件树里对应用数据目录做特殊着色会与「普通文件夹」语义冲突；默认目录（初始化播种目录）的不可删/不可改约束要由 UI 入口（菜单项禁用）与主进程写操作（rename/delete/move 拒绝）双层保证，只藏菜单可被键盘操作/外部拖拽绕过。
 - **saveImage 统一归档管线复用边界（2026-12-01）**：工作台已有「文档同级 assets/<文档名> 归档+查重命名+缩略图」的完整管线，远程图片落盘只需在主进程侧补 sourceUrl 分支——渲染层重复造文件写入逻辑必然分叉。
-
 
 ### genoffice Word 编辑器全量移植
 
@@ -426,7 +422,7 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **跨宿主复用组件的打开路由必须按宿主分流，`openConversationInLayout` 只认自由工作台布局**（2026-12-03 文档工作台会话来源跳系统浏览器实证）：`useFilePaneId()` 在 free 文件面板内返回 paneId、legacy（文档工作台）为 null，是组件内区分宿主的标准手段。legacy 里调 `openConversationInLayout` 恒因 `state.layout` 为空返回 browser，再叠加浏览器槽位双满即静默退化系统浏览器——正确路由是 `resolveSourceConversation`（严格会话页判定）+ `openConversationInAiSidebar` 落到侧边 ai 槽位，非会话页链接才走 `openExternalInBrowserSlot`→系统浏览器回退链。侧栏槽位动作（`openConversationInAiSidebar`/`openExternalInBrowserSlot` 等）是 legacy 专属：free 面板复用组件族取到的 pane store 不是 legacy 实例，动作内必须 `isLegacy` 守卫，否则静默改写 legacy 持久化槽位配置且用户看不到任何落点。
 - **导图文件落盘前的缩进漂移自动归一（2026-12 实证）**：markmap 对子节点缩进敏感，AI 生成或手工编辑产生的良性缩进漂移（多一个空格层级）会让整棵子树解析错位——落盘与渲染管线要做自动归一化校验，错误形态显式报错而非静默吞掉。
-
+- **导图库成员资格由「后缀 + frontmatter id」决定，与目录位置无关（2026-12-05 去目录化改造）**：`.mindmap.md` 可在工作区任意位置居住并入库，扫描全树（排除与文件树一致的高噪目录 `isWorkspaceIgnoredPath`），`mindmaps/` 仅是生成产物默认落盘位置。配套三个机制要点：其一，**watcher 事件订阅不能挂在自写抑制的广播路径上**——抑制窗口会把同批次外部改动一起吞掉，监听器必须在去抖回调里无条件触发，自写/外部区分由消费方按逐文件指纹自判（`notifyExternalMindmapChange`）；扫描内部发生的收养写盘必须补记指纹，否则被误判为外部改动触发无谓重载广播。其二，**扫描即收养类落盘变异必须字节级最小介入**——已有 frontmatter 插入 id 行、无 frontmatter 前置最小块，保留 BOM 与 CRLF/LF 风格；已有 id 键但值非法时不覆盖用户内容（报 unreadable），只收养"完全没有 id 键"的文件。其三，**路径开头截断的标准 CSS 技巧是 `direction: rtl` + `text-align: left`**，不能加 `unicode-bidi: plaintext`（会按内容重置方向使 rtl 失效）；省略号落在开头、末尾层级（区分度最高）始终可见。
 
 ### 导图渲染与交互
 
@@ -520,7 +516,6 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **`backdrop-filter` 元素会劫持所有 `position: fixed` 后代的定位**：Chromium/Electron 中，元素带 `backdrop-filter`（含 `-webkit-` 前缀，如 `liquid-glass-menu` 毛玻璃菜单）时，其 fixed 后代的包含块变为该元素的 padding box 而非视口——按视口坐标算好的 left/top 会被二次偏移，浮层渲染到视口外（实测 fixed 子元素坐标 = 视口坐标 + 祖先偏移，absolute 后代不受影响）。菜单内嵌套子菜单/fixed 浮层必须 `createPortal` 到 `document.body`；portal 后 DOM 父子断开，`mouseenter/leave` 的层级语义失效，hover 展开要用可取消的短延迟关闭定时器（约 250ms），并把"点击外部关闭"的 contains 判定扩展到 portal 出去的浮层节点。
 
 - **拖选类交互的 elementFromPoint hit-test 必须用探针式夹紧**：指针位于滚动条带（`clientWidth/clientHeight` 之外的 8px 条带）或网格内容以外的空白区时，`elementFromPoint` 命中的是滚动容器而非内容元素，焦点会冻结。正确做法是把探针坐标先夹紧到「内容矩形 ∩ 滚动容器客户区（`scroller.clientWidth/clientHeight` 换算的右/下边界）」的交集内再 hit-test，命中最近边缘元素——这正是 Excel 拖选的钳制语义，还能让帧驱动的边缘自动滚动在双向（正反向）都成立。配套教训：`element.style.boxShadow` 读回被浏览器序列化为 `rgb(16, 124, 65)` 而非 hex，验收断言必须兼容两种形式。
-
 
 - **Tailwind 同一属性的多个类共存时生效方由编译产物排序决定**：g-white 与 g-[#e9e9e9] 同时挂在一个元素上时，谁生效取决于 CSS 文件里两个类的先后位置而非 className 书写顺序，且 dev JIT 增量追加与 build 全量排序的结果可能不一致（曾导致表格选区灰色遮罩在构建产物中被 bg-white 覆盖丢失）。互斥状态的样式必须保证每种状态只输出一个类；验证这类视觉属性要用 getComputedStyle 计算样式断言，className 存在性断言在级联被覆盖时照样通过。
 
@@ -704,7 +699,7 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 ### Git 与开发工作流
 
-- **robocopy /E 会把符号链接当实目录拷贝（2026-12 实证）**：跨仓库拷贝含 symlink 的目录树（如 video-shotcraft 的 `workbench/demosrc -> ..\demos`）时，robocopy 不解引用链接本身，而是把目标内容整份复制一遍，产生数百个重复文件且链接语义丢失。拷贝后必须比对源/目标文件数并检查 `Get-ChildItem -Force | Where LinkType`，重复目录清空后用 `New-Item -ItemType SymbolicLink -Target '..\demos'` 原地重建（Windows 上创建 symlink 无需管理员时可退回 Junction）。顺带：会话沙箱的 Windows 安全策略可能拦截 `Remove-Item -Recurse -Force`，清空目录可用 robocopy /MIR 镜像一个空目录再 `cmd /c rmdir`。
+- **robocopy /E 会把符号链接当实目录拷贝（2026-12 实证）**：跨仓库拷贝含 symlink 的目录树时，robocopy 不解引用链接本身，而是把目标内容整份复制一遍，产生数百个重复文件且链接语义丢失。拷贝后必须比对源/目标文件数并检查 `Get-ChildItem -Force | Where LinkType`，重复目录清空后用 `New-Item -ItemType SymbolicLink -Target '..\demos'` 原地重建（Windows 上创建 symlink 无需管理员时可退回 Junction）。顺带：会话沙箱的 Windows 安全策略可能拦截 `Remove-Item -Recurse -Force`，清空目录可用 robocopy /MIR 镜像一个空目录再 `cmd /c rmdir`。
 
 - **merge 冲突中 append-only 日志类文件不要基于冲突标记文本做行级归并（2026-11 实证）**：SESSION_LOG.md 这类每日追加的日志在合并时冲突块嵌套多层，直接对冲突文本做字符串拼接极易引入换行错位（曾把整日条目吞并到前一天）。稳态姿势：`git show :2:<path>` / `:3:` 取两侧 stage 版本，按 `### HH:MM` 条目解析后去重、按时间戳倒序重排重写；验证条目数与各日分布后再提交。pnpm-lock.yaml 冲突解法：`git checkout --theirs` 取底 + `pnpm install --lockfile-only` 按合并后的 package.json 再生，随后全量 `pnpm install` 补齐 node_modules（只 lockfile-only 会让新依赖在 tsc 时报模块缺失）。
 
@@ -753,7 +748,6 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **apply_patch 的 Add File hunk 中空行也必须带 `+` 前缀**：`*** Add File` 的每个内容行（包括完全没有字符的空行）都必须以 `+` 开头，否则报 `invalid hunk at line N`。写大文件时建议分段写或在生成后 grep 一遍裸空行；同类要求同样适用于 Update hunk 的上下文与新增行。跨段落替换大段代码时，PowerShell 内联 `python -c` 处理含中文与引号的脚本极易失败（heredoc 不存在、引号被 shell 预消化），可靠姿势是把精确替换脚本也用 apply_patch 落成临时 `.py` 文件再执行、用完即删——脚本里的 needle 注意匹配目标文件的 CRLF/LF 实际换行。 另一暗坑：删除/上下文行内容本身以 `-` 开头时（markdown 列表项），patch 行需写两个前导 `-`（一个语法标记 + 一个内容字符），漏写会报找不到预期行。
 
-
 - **混杂工作区 hunk 级特性拆分的提交验证法**：把暂存内容（`git show :<path>`）叠加到 HEAD 完整基线提取树（`ls-tree -r -z` 逐 blob 导出）上，junction `node_modules` 后跑 node/web 两侧 `tsc --noEmit` 和 eslint——比符号引用扫描可靠得多，能抓出裁剪补丁的语法级错误。裁剪多行导入块时无关键词的裸起始行（如 `+import type {`）必须显式丢弃。Windows 上 `Remove-Item -Recurse` 处理 junction 会递归删掉真实目标目录，必须先用 `[System.IO.Directory]::Delete($jn)` 摘掉 junction 再删目录本身。
 
 - **同一文件被多个任务改动时按 hunk 拆提交用 `git apply --cached`**：交互式 `git add -p` 在 Windows 终端脆弱且单 hunk 无法跨段裁剪，可靠路径是 python 从 `git diff -- <path>` 按 `@@` 切 hunk（按内容特征断言语义归属），重算 hunk 头 `-n,m +n,m` 计数后写独立 `.patch` 文件，`git apply --cached --check` 校验通过再正式入库——第一批 commit 后第二批直接 `git add` 剩余文件即可（工作区相对新 HEAD 的差量恰为第二批），无需生成第二批补丁。两个高频坑：(1) 补丁文本必须含 hunk 正文，重算只改头部计数；(2) 写补丁文件用 `newline=''`（保持 LF）且 UTF-8 无 BOM，PowerShell `Out-File` 会引入 CRLF 或 BOM 导致 corrupt patch。单 hunk 内行级拆分（如同一 hunk 混两段无关新增）可在 python 里按标志行（如 `+## N.`）切断点重算计数。
@@ -761,7 +755,6 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **Windows 下 git stash -u 遇运行中 Electron/文件占用可能 unlink 失败留下脏树**：stash 本体（含 ^3 untracked commit）已完整保存，只需 git checkout HEAD -- . 补齐还原创除残留；判断工作区是否可合并前先看 git stash list 与 git status
 
 - **stash apply 恢复 untracked 文件会因单个既有文件冲突而整体中止**（提示 lready exists, no checkout），且 tracked 合并已先行完成。绕法：git archive <stash>^3 -o x.tar 后 	ar -xf 用 --keep-old-files 解包，逐文件跳过已存在者。PowerShell 里 stash@{0} 的花括号会被吞掉，必须用 SHA 或 git rev-parse stash
-
 
 - **pnpm 硬链接=inode 共享，删 worktree 目录前必须先停掉同 store 的全部 dev/esbuild/electron 会话（2026-12-01 实证）**：pnpm 全局 store 下同一文件的硬链接共享 inode，Windows 对"任一链接被进程内存映射"的 exe/.node 拒绝跨链接删除——rename 可以、delete 报 Access denied，fsutil hardlink list 能列出共享链接方。worktree 里 node_modules 的二进制会被其他 worktree/主仓运行中的 dev 会话间接锁死。正确姿势：先 `git worktree remove --force` 解除注册（含 node_modules 的目录必报 Directory not empty 属正常），再手动 rmdir；若残留只剩 esbuild/rollup/monio 等二进制，说明有同 store 会话在跑，关掉对应 dev 再删或留 cleanup 脚本待会话退出后清。`MoveFileEx` 重启删除需管理员写 Session Manager 注册表，普通权限 err 5 不可行。
 
@@ -790,7 +783,6 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **更名数据迁移的三条生产事故教训（2026-11-30 实证）**：① **打包版 Electron 的 userData 路径由 Chromium 经 SHGetKnownFolderPath 解析，APPDATA 环境变量重定向对它无效**；但主进程 Node 侧 `process.env.APPDATA` 读取的仍是被重定向的值——迁移模块若用 env 定位 legacy 目录而 Chromium 用真实 Roaming，两侧路径分裂，沙箱测试会静默污染真实生产目录（已发生：fixture 拷进真实 userData 并覆盖生产 config）。沙箱化测试打包版必须用 `--user-data-dir` + 真实子目录结构，且意识到 `app.getPath('documents')` 等 OS 目录不受其影响（vault 迁移会在沙箱里动真实文档目录）。② **迁移自愈/填充绝不能覆盖目标已有文件（fill-only）**：目标里同路径文件要么是自己拷全的、要么是运行态更新的，"大小不一致就以旧数据为准覆盖"会把用户现状回退成迁移时点快照（生产 config 被覆盖事故根因）；配合 `.migtmp`+rename 原子写入使"存在即完整"成立，大小不一致必然意味运行态修改。墓碑 `.migration-done` 一次性语义防止填充流程与用户主动删除行为（config-reset）反复对抗。③ **GB 级目录递归删除必须用异步 `fs/promises.rm`，rmSync 会冻结主进程连同全部 UI**。
 
 - **迁移类内容刷新不能用字节相等判定，用空白归一化逐字符比较**：更名迁移需要"刷新未编辑过的样板文件"（如欢迎文档）时，磁盘文件往往已被用户编辑器的序列化层无内容改动地重写（frontmatter 后空行丢失、LF/CRLF 翻转）——字节相等判定会漏识别全部这类文件，迁移形同虚设。对生成的样板文件做保守刷新时，去除全部空白字符后逐字符比较是兼顾识别率与绝不误伤用户编辑的最小充分方案（添删任何非空白字符即脱靶）。迁移模块在启动最早期执行，模板字符串须独立成常量，不能为共享一处模板引入 workbenchService 这类重依赖链；判定对象务必以运行时模板求值结果为准（TS 模板内反引号转义会影响裸文本提取的正确性）。
-
 
 - **Electron `requestSingleInstanceLock` 的互斥键由 userData 目录派生**：并行开发实例的正确姿势不是绕过锁，而是在请求锁之前 `app.setPath('userData', <userData>/instance-<id>)` 重定向到实例子目录——锁语义保留（同 ID 重复启动走 second-instance 聚焦、防止 Chromium profile 并发竞争），隔离（登录态/配置/历史）随目录天然获得。本项目实现为 `MULTICHAT_INSTANCE` 环境变量 + `pnpm run dev:instance <id>`（`src/main/instanceContext.ts`），守护进程管道与 CDP 调试端口（哈希派生 9300-9799）需同步按实例派生。生产打包版必须忽略实例变量保持严格单实例。Windows Node spawn `.cmd` shim（如 pnpm.cmd）不经 shell 直接 EINVAL、加 `shell:true` 又触发 DEP0190 废弃告警；调用 bin 类 CLI 的干净姿势是 `spawn(process.execPath, [bin.js])` 直调其 JS 入口。
 
@@ -917,7 +909,6 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **「行为证据替代」原则：LLM 在验收链路中只是触发器，语义验证可用确定性 harness 替代不降格**：端到端验收中 LLM 驱动的环节若因额度/限流不可复跑，失败语义、竞态时序、状态判定这类服务层行为可以直接用受控 Electron harness（自起隐藏 BrowserWindow + 真实服务实例 + fixture HTTP 服务器）确定性驱动验证，证据效力不降格——LLM 只负责"决定调用哪个工具"，不承载被测语义本身。反面教训：验收脚本的工具结果提取要基于真实事件形状（`tool_execution_end` 顶层事件的 `result.content[].text`），凭空假设嵌套结构会导致"行为已成功但断言全 FAIL"的假阴性；OpenRouter 免费模型日额度（free-models-per-day）在多轮采样验收中很容易打满，采样设计要控制 LLM 调用次数。（browser-use 复核轮实证）
 
-
 - **Electron 键盘拦截的输入通道分离实证（browser-use 键盘封锁验收，kbblock harness）**：CDP `Input.insertText`/`Input.dispatchKeyEvent` 走合成输入通道、**不经过** `before-input-event`（故 Agent 的自动化键盘输入不受用户输入拦截影响）；`webContents.sendInputEvent` 与真实用户键盘同走 `before-input-event` 可被拦截。推论两条：①外层 DOM 遮罩只能拦鼠标，webview 聚焦时用户键盘直达 guest，键盘拦截必须在主进程 `before-input-event` 做，且拦截判断要放在 `keyDown` 类型过滤**之前**——可打印字符以 `char` 事件类型到达，只拦 keyDown 会漏掉实际文本输入；②验证用户键盘链路不能用外部CDP（注入即旁路），需 dev-only 诊断 IPC 从主进程 `sendInputEvent` 注入，guest 侧 keydown 监听做真值——`insertText` 不产生 keydown、`dispatchKeyEvent` 产生 keydown，可用按键内容区分注入来源（实证：控制期 agent 的 a/Delete 畅通而用户 x 被吞）。
 
 - **接管（takeover）类 UI 的释放语义必须双进程闭环（browser-use overlay-released 实证）**：渲染层隐藏遮罩只是表演层释放；若 main 侧控制会话状态不结束，主进程级副作用（键盘封锁判定）仍在生效——用户鼠标已自由、键盘仍被吞，接管不完整。释放路径必须回报 main 结束会话窗口（Esc/按钮 → `browseruse:overlay-released` invoke → 清除会话心跳并广播 active:false），Agent 的下一个动作自然开启新会话、演出恢复，与渲染层「下一批 active:true 重新点亮遮罩」语义对称。
@@ -926,7 +917,6 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **esbuild bundle 验收 harness 的模块单例陷阱（conseq harness 实证）**：`registerBrowserPermissionHooks` 这类模块级单例，service 与 engine 若分开打成两个 bundle，各自产生一份模块实例——hook 注册在 A 实例、读取在 B 实例，链静默断裂且无任何报错。解法：写一个 entry shim（`conseq-entry.ts`）在**同一模块图**中同时导出两侧类，esbuild 只打一个 bundle。推广：凡验收 harness 要测跨模块单例协作（注册表/事件总线/hook 链），被测双方必须进同一 bundle。
 
 - **esbuild bundle 测试动态 import 依赖的产物必须落在仓库目录内（webfetch-ssrf 验收实证）**：`new Function('s','return import(s)')` 逃逸 bundler 静态解析的依赖（linkedom/defuddle）在运行时按 bundle 文件所在路径就近解析 node_modules——产物放 os.tmpdir() 会报 Cannot find package，放仓库 output/ 目录（scripts 级验收惯例）则正常。配套教训：审批类 harness 的对照组断言要先实证语义再写——pi write 工具真实参数名是 `path` 不是 `file_path`，参数面错配走 unknown 兜底（读形直通/写形 ask），会产出与真实链路完全无关的假对照；且工作区内写入 auto 放行是既有设计语义，对照写审批必须用工作区外路径。
-
 
 - **Windows 空目录删除被拒（errno 13/32）且逐文件无锁时，阻塞源是进程 CWD 句柄（worktree 清理实证）**：Win11 的 notepad.exe 后台化后会长期持有「打开过文件所在目录」的 CWD 句柄——曾在 browseruse worktree 打开过文件的 3 个 notepad 实例把整棵树删除卡住，而 dirwalk 层面没有任何被锁文件。诊断法：NtQueryInformationProcess 读 PEB（+0x20 ProcessParameters，+0x38 CurrentDirectory UNICODE_STRING）批量扫全进程 CWD，532 进程秒级完成，比 handle.exe 全盘句柄扫描（分钟级跑不完）快两个数量级；解决只需温和关闭持有者（	askkill /PID 不带 /F）。pnpm 硬链接二进制锁（esbuild/rollup/.node）是另一类残留，只能等 dev 实例全关后删，扫尾用 scripts/cleanup-worktree-residue.cmd 的目录清单承接。
 
@@ -942,9 +932,6 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **PowerShell 落盘脚本的两个编码纪律（2026-11）**：① PowerShell 5.1 按 ANSI 读无 BOM 的 UTF-8 ps1 会中文乱码致解析错误——ps1 脚本落盘必须带 BOM；② 编辑器/脚本批量替换 tsx 头部注释会引入 UTF-8 BOM（git diff 不显式提示只显示首行变更），提交前需按字节检查并剥离。
 - **flex 行内收缩算法陷阱（2026-12-01）**：flex-1 min-w-0 truncate 元素（basis:0）在超宽时是收缩算法的唯一受害者——同级非 shrink-0 元素必须显式 shrink+min-w-0 才能分担收缩，否则 basis 0 的元素先被压零。窄容器布局验收必须实测最窄档位。
 - **CDP 验收 Electron 的 target 选择纪律（多窗口实证）**：按 URL 精确选 target——type=page 会混入 webview 与 quick/toolbar 窗口；vite 裸 import() 拿的是幻影模块副本，真实 store 实例必须经 window.__workbenchStore/__workbenchPaneStores 这类 DEV 钩子拿。
-
-
-- **录屏打扰的根因是捕获技术而非 CDP（2026-12-04 录制调研实证）**：CDP Input.dispatch*/insertText 是合成事件，不动真实鼠标光标、不抢焦点，不构成打扰；promo-studio gdigrab 管线的全部打扰来自它读 DWM 合成桌面像素——窗口必须可见、无遮挡、在最前，录制期间用户无法正常使用屏幕。ffmpeg gdigrab 无 hwnd/窗口级捕获能力，要零打扰必须换捕获技术：WGC(Windows.Graphics.Capture，windows-capture pip 包) 按窗捕获被遮挡也可录（OBS 同款），配 Chromium 启动参数 --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows 保持被遮挡时绘制；备选路线是虚拟显示器（usbmmidd 类驱动）把录制窗口放到虚拟屏，gdigrab 管线几乎不改。另注意 Start-Process -WindowStyle Hidden 会把 SW_HIDE 经 STARTUPINFO 传给子进程首个窗口，Electron/Chromium 窗口天生隐藏、IsWindowVisible=False 且 GraphicsCaptureItem 无法创建——排查窗口捕获问题先查 vis/cloaked。探针与残留验证代码在 scratch/wgc-probe/。
 
 ### 历史架构与版本限定
 
@@ -1035,7 +1022,6 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **permissionPolicy 的路径提取必须区分命令调用位置与文件访问目标；Windows 系统根是写保护而非全面禁入**：`analyzeCommand` 的 legacy 正则扫描会把 `& "C:\Program Files\...\chrome.exe"` 这类**被调用的可执行文件**误当作访问目标，命中 protected 根（Program Files/Windows）后触发 hard-deny，bypass 模式也无法执行——截图/渲染类自动化全军覆没的根因。修复两条：(1) legacy `commandPathArguments` 跳过 `&`/`;`/`|`/`&&`/`||` 之后的调用位置 token；(2) `defaultSystemWriteProtectedRoots`（Windows/Program Files）降级为写保护语义——非写候选路径（读取、执行、字面值引用）降级为 outside，仅写候选硬拒，与 POSIX 分支 `/usr`/`/etc` 的 isWriteCandidate 逻辑对齐；`~/.ssh`/`~/.pi/agent` 凭据根保持全保护（读也硬拒）。残留已知 FP：copy-item/move-item/start-process 等 denied-listed 命令的所有路径 token 在保守兜底下都算写候选，从系统目录复制出来仍被硬拒——如需消除要做 per-command 源/目标参数角色分析。
 
-
 - **移植类订阅供应商接入必须实测免费与付费两条模型链路，渠道校验要件因模型而异（2026-11-28 WorkBuddy 实证）**：接入 magpie 插件式订阅供应商时，不能用付费模型验证通过就宣告完成——WorkBuddy 国际站的免费模型（hy4flash-free）把 `X-Conversation-ID/Request-ID/Message-ID` 三头当作渠道校验要件（缺失直接 `400 code 11128 request illegal`），付费模型却豁免。设计文档中"仅影响后台用量归组"这类裁剪假设必须用真实矩阵对照（带头/不带头 × 免费/付费 × 单头/组合）验证后再落笔。归属 ID 语义与官方客户端一致才有归组价值：message/request 每请求新 hex 同值，turn 由用户本轮发送的最后一条本人消息的内容签名派生（同一发送的多步工具往返共享），conversation 由首条用户消息派生；`answeredBefore` 判定（tool_result/assistant tool_calls 之后的 user 消息不算用户本人的话）是 turn 键稳定的关键。同类画像头（`X-Agent-Type/Runtime`、`X-Stainless-*` SDK 指纹）实证单独缺失不致命，但与官方客户端差异越大越容易被未来指纹库更新命中，对齐成本极低应顺手补齐。WorkBuddy 另有实证事实：插件 API 调用统一要 `User-Agent: WorkBuddy/<app>`；`/v3/config` 国际版把全部模型标 supportsImages:true 但 glm- 系发图被服务端静默剥离，目录解析要应用 `^glm-` text-only 修正（仅国际站）；account 轮询走站点默认 endpoint，企业清单查询才走 cloud-hosted 企业宿主。
 
 - **pi-coding-agent 错误事件三路径模型（排查"错误不透出"先定位路径）**：① 流式错误不 reject prompt——assistant 消息 stopReason=error（content 可能为空）且重试预算内走 auto_retry（auto_retry_start/end，end 带 finalError），message_end 带 errorMessage，渲染层本就有红色横幅；② 同步失败（prepareRequest 抛错，典型 No API key）走 prompt().catch——无 assistant 消息产出、message_end 链路整段缺席，是唯一会静默吞错的路径，修复点是 main 进程合成的 agent_end 事件携带 error 字段（pi 原生 agent_end 只有 messages/willRetry，渲染层用 error 真值区分合成错误与正常结束语义安全）；③ abort/rewind 属用户主动行为不算错误。关键实证：**pi 在 setModel 时就校验 key**，同步失败只发生在"先选模型后失凭据"（登出/过期/删凭据）场景，复现必须走 logout 流程。pi 的 No API key 错误提示是多行文本且含误导性 /login 指引（自定义供应商无此命令），UI 横幅只应显示首行、完整内容留在 transcript。
@@ -1101,6 +1087,7 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **steer 并入的消息不重触发 before_agent_start，sections 冻结不刷新**（2026-12-02 browser-use 实例实证）：pi 的 run 生命周期以 agent_end 为界——run 未结束时发送的 prompt 以 steer 方式并入当前 run 在回合边界注入，`before_agent_start` 不会重跑， systemPromptOptions.sections 不重算，trim 的冻结快照也不重渲染。因此"激活后自消除"类 sections 注入只在「回合完全结束后的下一个 run 开头」生效，steer 链全程沿用 run 开头的冻结文本（dev 实测：首轮 steer 链三个用户问题共用同一份含 deferred_tools 目录的冻结快照，独立第二回合开头才出现 null 删除补丁）。验证 before_agent_start 相关行为时，测试驱动必须等 agent_end 后再发下一条 prompt，否则测量被 steer 语义污染。同一实证中的权限事实：auto 模式下 browser_navigate 等写类工具按设计逐次审批，无人值守（API 驱动无 UI）会话的审批卡无处可点，PermissionEngine 10 分钟超时后拒绝并报错——自动化测试/脚本化驱动涉及写类工具时必须先把会话置 bypass，或挂 onAgentEvent 审批应答器。
 - **pi 工具懒加载完整链路（exposure: 'deferred' + tool_search）的宿主接线五要素**（2026-12-02 browser-use 实施实证）：其一，`exposure: 'deferred'` 的 customTools 常驻注册不进 active 集，schema/description/guidelines 全部不进系统提示词，但仍可被 ctx.executeTool 调用；其二，pi 自带 createToolSearchExtension 注册 defaultActive=false 的 tool_search，宿主必须经 tools 修饰符 `+tool_search` 激活（`+name` 修饰符对 defaultActive=false 的工具有效，进 initialActiveToolNames）；其三，deferred 工具在系统提示词完全隐形，需要宿主自写目录 section（名称+用途+搜索词，激活后自消除）让模型能自主发现——裸靠 tool_search 默认描述不可靠；其四，tool_search 的 BM25 用 Intl.Segmenter 分词，中文 description 可被中文查询命中，但单关键词命中率不齐（"浏览器" 命中 5/7 个工具），目录应给出命中整组的拉丁字母搜索词（工具名公共前缀如 "browser"），一次激活全组；其五，激活是 setActiveTools 语义——记录进 transcript 的 toolsAdded，resume/fork 后回放保持 active，当轮即可调用（不需要等下一轮）。权限侧别忘了给 tool_search 本身登记 effect（control 级，只改会话工具声明集）。
+- **browseruse create-pane 回执必须带 wcId，『直接回执 paneId』一律被主进程判失败**（2026-12-06 编辑区网页标签验收实证）：handlePaneCreated 对 	ypeof wcId !== 'number' 的回执直接 resolve 失败，连起始页形态也不例外——起始页没有实体 webview 时回执失败其实是正确语义（Agent 本就无可操作目标）。复用已存活但失活的 webview 时正确姿势是先同步挂 waitForNextBrowserUsePaneWcId 等待者、再触发激活：可见性重登记走 React effect 异步链路，后挂等待者会错过登记；activateTab 失败时孤立 promise 6s 超时自然 resolve(null)，无 unhandled rejection，主进程对迟到回执按 requestId 缺失直接忽略，整条降级链安全。
 - **ApprovalReasonCode 有两份枚举必须同步**：`permissionPolicy.ts` 的 `ApprovalReasonCode`（裁决侧）与 `shared/types/agentRuntime.ts` 的 `ApprovalNarrationCategory`（IPC 叙事侧）一一对应，新增类别漏掉任何一处都会在 tsconfig.node 检查报 TS2322；同时 `approvalNarrator.ts` 的 `CATEGORY_LABELS`（Record 全键映射）、`NO_ALWAYS_ALLOW`（决定是否允许"总是允许"白名单豁免）与 switch 叙事分支三处也要同步——理由码驱动的审批文案链路共有五个登记点。
 - **程序化编辑用户主权文件必须按行区间外科手术，禁止"读-解析-重序列化"**（2026-12-01 记忆系统返修实证）：对 AGENTS.md/MEMORY.md 这类用户可读可改的 markdown，任何全文件解析后重新序列化的方案都会腐蚀无关字节——CRLF 变 LF、小节间空行数归一化、行尾空白被 trim、代码围栏内的示例标题被切成伪小节。唯一正确姿势：原始字节读取（不做换行归一化）+ 行数组（含偏移量）定位目标区间 + 切片拼接，只重写目标区间内部；区间边界上的空行归属被替换区间，需剥离-归还。markdown 二级标题做条目定界符必然与正文碰撞——定界符必须带正文不可能自然产生的结构要素（记忆条目用强制日期戳 `## key · YYYY-MM-DD`，正文标题永远算内容）。
 - **multiline 正则的 `\s` 含 `\r\n` 会跨行吞字节，字节保真定位禁用边界语义隐式的正则简写**（2026-12-01 记忆系统运行时验收实证）：`/^\\s*marker\\s*$/m` 这类写法里 `\\s*` 会吞掉标记前后的空行与换行符，CRLF 文件一次 splice 即粘连+混合换行。行内横向空白必须用 `[ \\t]`；涉及字节保真的定位一律字面定位（`indexOf`）+ 行边界手工展开（`lastIndexOf` 找行首、显式定义 region.end 是否含行尾换行），字节语义完全显式可断言。
@@ -1151,7 +1138,6 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **jszip zip.file(stream) 会立即打开 fd，数百文件导出必然 EMFILE**：用惰性 Readable（首次 _read 才 createReadStream）；sha256 流式分片 + setImmediate 让出事件循环；导图改名副本必须重写 frontmatter id（否则撞 id 判 duplicate 不可读，等于静默丢失）且双后缀 .mindmap.md 要在 .mindmap.md 前插入改名戳。
 - **端到端验收迂回链路**：electron browser 级 CDP websocket 不支持 Runtime.evaluate，对话框无法远程打桩；可用实例 IPC 写种子 + 离线打包其真实数据目录 + 另一实例 IPC 恢复验证，junction 替换 documents/MultiDeck Vault 实现多实例共享路径隔离（操作窗口短、完毕必须还原真库）。
 
-
 ### 块拖拽与跨面板注入（w-dragdrop）
 
 - **HTML5 DnD 跨控件 drop 派发的兼容规则（CDP 最小复现实证）**：`effectAllowed` 与目标侧 `dropEffect` 必须兼容，Chromium 才会派发 drop——BlockNote 块拖拽默认 `effectAllowed='move'`（内部重排语义），目标侧惯用的 `dropEffect='copy'` 被判非法操作，dragover 正常但松手后 drop 根本不派发。修法是在 dragstart dispatch 内（同一 dispatch 的 bubble 末段合法时机）改写 `effectAllowed='copyMove'`，move/copy 两侧均合法。内部重排不受影响：ProseMirror 的 move/copy 判定只看 ctrlKey，不读 effectAllowed；且 BN root dragstart 监听会重建 `view.dragging` 为 `move:!0`。
@@ -1163,7 +1149,6 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **BN 多选整体拖拽的 instanceof 契约（marquee 框选根因实证）**：侧菜单拖拽管线 dragging.ts 的 Hn 用 `selection instanceof MultipleNodeSelection && nodes.length>1`（或 $anchor.node()!==$head.node()）判定多块整体移动——跨块 **TextSelection** 在同层块间 anchor/head 的 node() 是同一 blockGroup 实例，必被判成单块拖拽（多行选中只拖得动一行的缺陷根因）。MultipleNodeSelection 是 BN 内部类未公开导出，但已 `Selection.jsonID("multiple-node")` 注册，可经 `Selection.fromJSON(doc, {type:"multiple-node", anchor, head})` 拿到真身类实例（pnpm 单版本下 @tiptap/pm/state 与 prosemirror-state 是同一模块实例，注册表共享）。其构造收集逻辑要求 anchor/head 位于容器们共同父节点（blockGroup）内部的边界位置（depth==1），即 posBeforeNode(首容器) 与 posBeforeNode(末容器)+nodeSize；嵌套跨层不满足时 nodes 收集不到块。选区一旦正确落成，BN 原生链路全自动接管多块移动：Hn 序列化 selection.content() 全部容器进 blocknote/html、拖动中 view.dragging.slice 供 dropIntoChildren 收集 draggedBlocks、DropCursor handleDrop 插入全部后 removeBlocks 移除原块。整块高亮不靠特殊渲染：选区端点压 blockContainer 边界时浏览器原生 DOM 选区即渲染整块高亮（表格/图片/代码块同样呈现），复制/删除走 PM range 语义 slice 含完整原子块。
 
 - **BN 块拖拽 dataTransfer 覆写策略**：BN 自带 turndown（html→md）对自定义块（callout/footnote/wikiLink/公式）丢标记，chip onDragStart 里用项目 IR 序列化通道（`serializeBlockToMarkdown`）覆写 text/plain；`text/html`/`blocknote/html` 不动——编辑器内块重排仍依赖 BN 原生数据。textarea 确定性注入（preventDefault+store 追加）比依赖浏览器原生 textarea 插入可靠——后者对 contenteditable 源 copyMove 拖拽在 Chromium 下派发行为不可靠。原生纯文本拖拽（无自定义 MIME）无需任何干预即可插入，preventDefault 反而会取消它。
-
 
 ### Agent Diff Review（diff-review 审阅生命周期）
 

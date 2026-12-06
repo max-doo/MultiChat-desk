@@ -17,6 +17,7 @@ docs/
 ├── mindmap/                  # 思维导图设计与原型
 ├── selectors/                # Webview DOM 选择器调研（维护中）
 ├── prototypes/               # UI 原型 HTML 与验收截图
+├── video/                    # 宣传片制作知识库（Remotion/录屏/复刻）
 ├── design/                   # 界面设计原型（设置页等）
 ├── research/                 # 行业与技术调研报告
 └── archive/                  # 已落地或被取代的历史文档
@@ -73,6 +74,7 @@ docs/
 - [workbench/workbench-unified-notes-annotation-design.md](workbench/workbench-unified-notes-annotation-design.md) — 统一笔记与标注设计（核心）
 - [workbench/workbench-annotation-anchor-lifecycle-design.md](workbench/workbench-annotation-anchor-lifecycle-design.md) — 注释锚点生命周期
 - [workbench/workbench-performance-memory-optimization-plan.md](workbench/workbench-performance-memory-optimization-plan.md) — 性能与内存优化（P0/P1 已落地，后续阶段进行中）
+- [workbench/workbench-file-switch-perf-impl-plan.md](workbench/workbench-file-switch-perf-impl-plan.md) — 文件切换性能优化实施方案：消除平方级开销、标签保活、长文档阈值
 - [workbench/workbench-markdown-source-fidelity-fix.md](workbench/workbench-markdown-source-fidelity-fix.md) — Markdown 源码保真修复
 - [workbench/workbench-git-gutter-design.md](workbench/workbench-git-gutter-design.md) / [workbench/workbench-git-sync.md](workbench/workbench-git-sync.md) — Git 变更标记与版本同步策略
 - [workbench/workbench-mindmap-file-binding-design.md](workbench/workbench-mindmap-file-binding-design.md) — 导图文件化与绑定
@@ -87,6 +89,7 @@ docs/
 - [workbench/free-workbench-design-and-dev-plan.md](workbench/free-workbench-design-and-dev-plan.md) — 自由工作台模式（Free Workbench）架构设计与开发方案
 - [workbench/free-workbench-design-review.md](workbench/free-workbench-design-review.md) — 自由工作台模式独立架构评审报告
 - [workbench/browser-history-retention-plan.md](workbench/browser-history-retention-plan.md) — 浏览器面板历史记录、标题与有界 favicon 缓存、检索和自动淘汰方案
+- [workbench/workbench-editor-browser-tab-impl-plan.md](workbench/workbench-editor-browser-tab-impl-plan.md) — 文档工作台编辑区网页标签、外链路由与 Browser use 落点实施方案
 
 ### mindmap/ — 思维导图
 
@@ -115,6 +118,10 @@ docs/
 
 - `research/agent-skills-research-2026-11.md` — Agent Skills 生态调研
 - `research/browser-extension-deep-research.md` — 浏览器扩展方向调研
+
+### video/ — 宣传片制作
+
+- [video/promo-production-knowledge.md](video/promo-production-knowledge.md) — 宣传片制作知识库：Windows 窗口采集、实机采集纪律、Remotion 渲染陷阱、UI 复刻与音乐对点
 
 ---
 

@@ -1,6 +1,162 @@
 
 
+## 2026-12-06
+
+### 12:10 | Codex
+
+- done: 视频制作知识从记忆层抽离：新建 docs/video/promo-production-knowledge.md 独立知识库（窗口采集/实机采集/Remotion/UI复刻/音乐对点/文件搬运六节），DOCS_INDEX 同步登记；KNOWLEDGE.md 删除宣传片制作章节及散落在构建验证、开发工作流中的 4 条录屏/采集经验（内容已迁移），INDEX.md 移除 promo-shotcraft 路由与失效触发词、补视频文档去向说明；SESSION_LOG 删除 6 条纯视频制作条目并清理 1 处混入提交记录的 promo-studio 文本
+- added:
+  - `docs/video/promo-production-knowledge.md`
+- modified:
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+  - `docs/DOCS_INDEX.md`
+
+### 11:58 | Codex
+
+- done: 文档工作台文件切换性能实测分析并编写可执行实施方案（阶段一消除平方级开销、阶段二标签保活、阶段三长文档阈值）
+- added:
+  - `docs/workbench/workbench-file-switch-perf-impl-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- lesson(promoted): 生产构建切换实测：长文档平方级耗时来自逐节点强制排版（@tiptap/react captureDOMSelection 读 selection.rangeCount、代码块行号 useLayoutEffect 逐块 coordsAtPos+descendants），只修一处开销会转移；PM EditorView.destroy 在挂载态会先撤销全部外层装饰再清空 DOM，销毁前摘下 view.dom 可避免样式失效
+- unresolved: 方案待用户批准：需先提交编辑区网页标签工作线、同意新建 worktree、批准 pnpm patch @tiptap/react
+
+### 00:18 | Codex
+
+- done: 工作台主编辑区网页标签功能：按 docs/workbench/workbench-editor-browser-tab-impl-plan.md 完成全部 10 步实现，双独立 worker 验收（静态审查+CDP 实机 11 条），返修 R1（activateTab 网页激活不写持久化致重启恢复 active 错误）与 R2（create-pane 规则 2 回执缺 wcId 首次必失败）后复核全通过，lint/双 tsc/build 全绿
+- context: dev 实例 webtab（CDP 9489）实机验收，探针服务 scratch/webtab-acceptance/probe-server.mjs，验收报告与 37 组证据在 scratch/webtab-acceptance/
+- decision: 编辑区网页标签复用 KbBrowserSurface 共享界面+binding 适配器模式，store 状态独立于槽位；activateTab 仅在目标是网页标签时立即写盘（新标签页不写，沿用旧语义）；规则 2 先挂 waitForNext 等待者再 activateTab 消除登记竞态
+- added:
+  - `src/renderer/src/components/workbench/kbBrowserTabOps.ts`
+  - `src/renderer/src/components/workbench/workbenchWebTabStore.ts`
+  - `src/renderer/src/components/workbench/KbBrowserSurface.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchWebTabsHost.tsx`
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/kbBrowserSlotStore.ts`
+  - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+  - `src/renderer/src/components/free/file/FreeFilePaneContent.tsx`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTabBar.tsx`
+  - `src/renderer/src/App.tsx`
+  - `src/main/services/browserUse/BrowserUseService.ts`
+  - `docs/agent/browser-use-impl-contract.md`
+- lesson(promoted): 持久化契约扩展新标签类型时，除结构变化（开/关/排序）外必须审查『激活状态』的写盘路径：元数据防抖回流在纯切换场景不触发，activePath 会静默停滞；验收时用『文件tab↔网页tab纯切换后读 config』可直接暴露
+- lesson(promoted): browseruse create-pane 回执契约要求 wcId，任何『直接回执 paneId』的路径（含起始页形态）都会被主进程判失败；复用已有 webview 的正确姿势是先挂 waitForNextBrowserUsePaneWcId 再触发可见性重登记
+- unresolved: R3 预存问题（非本次引入）：侧边槽位 setSlotType 切走后 browser 实例 display:none 保活导致 browser-use 登记不注销，Agent 可操作不可见浏览器——待用户决策是否另行立项
+- unresolved: Markdown 外链在满槽落编辑区时会激活并聚焦新网页标签（视线离开文档），方案未明确是否应后台静默打开——待用户裁决
+- unresolved: webview 崩溃/卡死边缘场景下 create-pane 规则 2 会 6s 超时回执失败（慢速降级，可接受）
+
+## 2026-12-05
+
+### 23:18 | Codex
+
+- done: 导图库成员资格去目录化：全树扫描+扫描即收养id+就地寻址+watcher收敛到工作区事件流+库列表显示所在文件夹；解除mindmaps目录锁定；新建导图落盘即带id
+- added:
+  - `scratch/smoke-mindmap-scan.mts`
+- modified:
+  - `src/main/services/mindmapFileService.ts`
+  - `src/main/noteManager.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/main/services/mindmapLibraryService.ts`
+  - `src/main/index.ts`
+  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
+  - `src/renderer/src/components/MindmapWorkspace.tsx`
+  - `src/shared/types/notes.ts`
+  - `src/shared/utils/workbenchDefaultFolders.ts`
+  - `docs/workbench/mindmap-decoupled-panel-design.md`
+- lesson(promoted): watcher事件订阅不能挂在自写抑制的广播路径上——抑制窗口会把同批次外部改动一起吞掉，监听器必须在去抖回调里无条件触发，由消费方按指纹自判；路径开头截断的标准CSS技巧是 direction:rtl+text-align:left，不能加 unicode-bidi:plaintext（会重置方向使rtl失效）；扫描即收养类落盘变异必须用字节级最小介入（插入id行而非重建frontmatter），保留BOM与CRLF/LF风格，已有键值非法时不覆盖用户内容
+
+### 22:37 | Codex
+
+- done: 编写文档工作台编辑区浏览器标签页实施方案并加入文档索引
+- decision: 网页作为编辑区虚拟标签复用 WebTabStoreBinding 网页栈；外链保持侧边栏优先、原系统浏览器兜底改为编辑区；Agent 自动开浏览器不再转换用户槽位
+- added:
+  - `docs/workbench/workbench-editor-browser-tab-impl-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- unresolved: webContents focus 事件在 webview 下的可靠性需开发时实测
+
+### 22:36 | Codex
+
+- done: 新建文件流程支持思维导图(.mindmap.md)与绘图(.drawio)：类型表/菜单/落盘初值
+- modified:
+  - `src/shared/types/workbench.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+
+### 10:36 | Codex
+
+- done: 提交代码修改（不含 session log）并打包 NSIS 安装包
+- added:
+  - `src/renderer/src/store/workbenchDocSnapshots.ts`
+  - `src/renderer/src/hooks/useWorkbenchSnapshotUndo.ts`
+  - `.agents/`
+  - `skills-lock.json`
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+
+### 01:16 | Codex
+
+- done: 工作台标签页级快照撤销：统一线性版本链、原生撤销优先、drawio/md/源码接入
+- context: 用户确认方案 B；要求不动 Markdown 编辑器工具栏
+- decision: 方案 B：标签页级内存快照，关闭标签页/重启失效；撤销回写用 runWithoutDocSnapshot 抑制记录；快照清理放到默认工作区 early-return 之后
+- added:
+  - `src/renderer/src/store/workbenchDocSnapshots.ts`
+  - `src/renderer/src/hooks/useWorkbenchSnapshotUndo.ts`
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSourceEditor.tsx`
+
 ## 2026-12-04
+
+### 23:33 | Codex
+
+- done: drawio 编辑即预览重构：移除编辑/完成切换按钮，打开即编辑画布；撤销/重做与导出常驻顶部且编辑中可用；撤销/重做后编辑器画布经 load 动作同步回灌；导出前隐藏 viewer 按需补齐最新渲染（相等跳过），编辑中导出结果与画布一致；预览标签更名图表；撤销/重做/导出按钮适配浅色 chrome 与分隔线
+- context: 用户反馈完成按钮多余、切换文件后删掉的内容无法撤回
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+- lesson(promoted): drawio embed 编辑器的 load 动作会把所灌 XML 设为新的 autosave 基线，宿主撤销回灌后若产生 echo 会因内容与 store 一致被相等短路，不会重复入栈
+
+### 20:53 | Codex
+
+- done: drawio 编辑入口、完成按钮、导出菜单上移顶部工具栏（经 forwardRef/useImperativeHandle 暴露 enterEdit/exitEdit/exportAs，编辑与导出状态经回调同步父组件）；编辑态底部工具栏整体隐藏，缩放控件仅预览态显示；新增跨文件切换的图表级撤销/重做：模块级按 工作区+文件路径 缓存写入前快照栈（上限20版），undo/redo 按钮在预览态可用，编辑内 Ctrl+Z 仍走 drawio 原生栈
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+- lesson(promoted): drawio 嵌入编辑器 iframe 销毁即丢 undo 栈且文件已实时同步，无法回退；解法是在 host 侧模块级缓存写入前内容快照栈（键为 工作区+文件路径），跨文件/跨会话提供应用级撤销，重启后失效
+
+### 20:29 | Codex
+
+- done: drawio 默认直接进入内嵌编辑模式：文件切换/重载后自动启动编辑会话，编辑器加载超时（离线）自动退回预览并提示；移除'在 draw.io 网页编辑器中打开'按钮与压缩 #R 链接生成/剪贴板兜底（内嵌编辑使其过时且浏览器保存不回写文件，属误导入口）
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
+
+### 19:45 | Codex
+
+- done: drawio 预览面板内联嵌入 draw.io 编辑器：工具栏新增编辑按钮，预览原位切换为 embed.diagrams.net 编辑画布；编辑器 save/autosave 事件经 postMessage 回传 XML，复用 updateActiveContent+saveActiveFile 写盘链覆盖当前文件；完成按钮退出编辑并冲刷未落盘改动；编辑态底部工具栏仅保留完成按钮，键盘缩放快捷键与 viewer 重载在编辑态停用；CSP frame-src 放行 embed.diagrams.net；加载超时 10s 给错误提示；已用 CDP 在运行实例验证 init->load 握手
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
+  - `src/renderer/index.html`
+- lesson(promoted): draw.io 官方嵌入协议：iframe https://embed.diagrams.net/?embed=1&proto=json，init 握手后 host 发 {action:'load',xml,autosave:1}，save/autosave 事件回传完整 XML 字符串；消息均为 JSON 字符串形式 postMessage；file:// 宿主下 init 握手不触发，http 宿主正常
+
+### 19:04 | Codex
+
+- done: 修复 Mermaid 预览/灯箱拖拽触发 SVG 文本选择的问题：MermaidPreview 渲染容器与 MermaidLightbox SVG 容器统一 select-none，灯箱内 select-text 覆盖层移除，拖拽平移不再误选节点文字
+- context: 用户反馈 Mermaid 预览拖拽会触发选中并质疑交互合理性
+- decision: 交互式图表查看器以拖拽平移为优先交互，禁用 SVG 文本选择；复制需求由复制源码/导出 SVG 承载
+- modified:
+  - `src/renderer/src/components/workbench/mermaid/MermaidPreview.tsx`
+  - `src/renderer/src/components/workbench/mermaid/MermaidLightbox.tsx`
+- lesson(promoted): user-select 在 CSS 中不继承但 none 会沿 DOM 深度穿透生效，子元素显式 select-text 可局部覆盖祖先 select-none；排查拖拽误选时先看内层覆盖
 
 ### 18:57 | Codex
 
@@ -12,7 +168,7 @@
 ### 18:57 | Codex
 
 - done: 提交当前修改：按功能拆分为 Mermaid 渲染、Draw.io/Office 文件树、图片缩放与记忆文档更新
-- context: 提交前已通过 vitest markdown 1257 项、ESLint、node/web 两侧 tsc 与 pnpm build；promo-studio、.agents/skills 与 skills-lock.json 为过程产物，继续保留未跟踪。
+- context: 提交前已通过 vitest markdown 1257 项、ESLint、node/web 两侧 tsc 与 pnpm build。
 - added:
   - `src/renderer/public/drawio/*`
   - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
@@ -111,7 +267,7 @@
   - `src/renderer/public/drawio/viewer.html`
   - `src/renderer/public/drawio/viewer-shell.js`
   - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-- lesson: iframe 被父层 CSS 变换时，内部 clientX/clientY 会随 iframe 自身平移而漂移；跨 iframe 拖拽必须用 screenX/screenY，且父层位移不要再乘缩放倍数
+- lesson(promoted): iframe 被父层 CSS 变换时，内部 clientX/clientY 会随 iframe 自身平移而漂移；跨 iframe 拖拽必须用 screenX/screenY，且父层位移不要再乘缩放倍数
 
 ### 18:18 | Codex
 
@@ -163,7 +319,7 @@
   - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
   - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
   - `src/shared/types/workbench.ts`
-- lesson: draw.io viewer 通过 postMessage 桥接加载、导出与拖拽；父层 CSS transform 做缩放可保持与图片查看一致，但需拦截 viewer 工具栏点击以免误触发画布拖拽
+- lesson(promoted): draw.io viewer 通过 postMessage 桥接加载、导出与拖拽；父层 CSS transform 做缩放可保持与图片查看一致，但需拦截 viewer 工具栏点击以免误触发画布拖拽
 
 ### 17:56 | Codex
 
@@ -308,23 +464,6 @@
   - `assets/dock-icon.png`
   - `src/renderer/src/assets/logo.png`
 - lesson: app icon black wave/outlines are transparent cutouts not strokes: icon reads as black wave on dark bg, white wave on light bg; bitmap-source ragged edges are best fixed by measuring geometry numerically (subpixel alpha scans + spline/line fits + least-squares gradient) and re-rendering, diffing with alpha IoU
-
-### 13:08 | Codex
-
-- done: 完善 SHOTCRAFT 宣传片脚本（未进入制作）：按确认的 Ramp It Up 完成节拍分析（120.002 BPM，命中率 98.4%，平均误差 3.0ms）和 BGM 剪辑（源第 3-43 小节 + 第 48 小节及尾音，86 秒）；脚本新增 2.4 界面元素矢量重绘、实机素材规则，重写第 3 节音乐结构与锚点，第 4 节总表和 S08-S15 按音乐重新对点，第 5、7、9 节同步素材来源
-- decision: 吞并冲击钉在第 6 小节第 3 拍（帧 330，全曲最强底鼓真实瞬态），而非小节下拍；字标落定钉在第 42 小节下拍（帧 2460）
-- added:
-  - `promo-studio/shotcraft/analysis/analyze_beats.py`
-  - `promo-studio/shotcraft/analysis/edit_bgm.py`
-  - `promo-studio/shotcraft/analysis/beat_data.json`
-  - `promo-studio/shotcraft/analysis/grid_drift.json`
-  - `promo-studio/shotcraft/analysis/bgm_edit.json`
-  - `promo-studio/shotcraft/public/audio/bgm-ramp-it-up.mp3`
-  - `promo-studio/shotcraft/public/audio/bgm-edit.wav`
-- modified:
-  - `promo-studio/SHOTCRAFT-SCRIPT-v1.3.7.md`
-- lesson: beat_track 拍点时刻相对 hop 128 onset 系统性滞后约 16ms，网格拟合后需按有鼓段中位误差整体校正 t0，否则平均误差超过 10ms 门槛
-- unresolved: BGM 剪辑接缝（82.0s）的和声顺接需用户试听；制作阶段由用户另起对话开始
 
 ### 13:07 | Codex
 
