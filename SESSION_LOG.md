@@ -2,6 +2,127 @@
 
 ## 2026-12-07
 
+### 14:36 | Codex
+
+- done: 文档工作台浏览器支持剪藏：发送网页到 AI/Agent + 保存网页为笔记（工具栏与右键菜单），剪藏 UI 抽取为共享组件并支持右键交互式流程
+- added:
+  - `src/renderer/src/components/webclip/(useWebClipController|WebClipActions|webClipMenuContent|freeWebClipAdapter|workbenchWebClipAdapter|WebClipContextFlow|webclipFlowBus)`
+  - `scratch/cdp-eval.cjs`
+  - `scratch/test-server.cjs`
+  - `scratch/webclip-test.html`
+  - `scratch/probe*.js`
+- modified:
+  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
+  - `src/renderer/src/components/workbench/KbBrowserSurface.tsx`
+  - `src/renderer/src/components/workbench/WorkspaceDropdownMenu.tsx`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/main/webviewManager.ts`
+- removed:
+  - `src/renderer/src/components/free/web/WebClipActions.tsx`
+- lesson(promoted): 剪藏这类需要二级交互流程（目标选择/文件夹两级菜单）的右键动作无法走 executeWebviewContextMenuAction 一次性委托：主进程只注入条目，渲染层点击时派发应用内事件，由全局宿主接管交互式后续。CDP 无法合成触发 Electron context-menu 的真实右键，验收时用应用内事件直驱同一渲染链路。
+
+### 14:25 | Codex
+
+- done: 开发方案复核通过后残留修正定稿：R-1主栏缓存实例AI/Agent路由迁移副栏激活、原型作废声明措辞更正、disposePanel路径枚举修正
+- decision: 审查流程闭环：worker初审(有条件通过4P0+7P1)→修订→worker复核(通过)→残留修正定稿
+- modified:
+  - `docs/workbench/kb-sidebar-primary-secondary-dev-plan.md`
+
+### 14:24 | Codex
+
+- done: 复核 kb 主/副双栏方案修订稿：4 个 P0 与 7 个 P1 全部解决，结论通过；发现 3 个残留小问题（AI 路由命中主栏缓存未闭合 P1 级、宽度固定措辞矛盾、disposePanel 工作区切换枚举残留）已追加复核章节
+- modified:
+  - `docs/workbench/kb-sidebar-primary-secondary-dev-plan-review.md`
+- lesson: 方案文档声称原型已同步修正时必须核对原型文件实际内容——本次原型并未同步（createPanel 硬编码平台、AI 无查重、cache 覆盖无防护），修订记录虚构了同步事实
+
+### 14:21 | Codex
+
+- done: 开发方案独立审查（有条件通过，4P0+7P1）后全面修订：portal实例池+webview reparent spike前置、路由矩阵、AI全局查重孤儿防护、Agent键继承、governor独立成批、关闭实时查询、标签级确认、宽度规则
+- modified:
+  - `docs/workbench/kb-sidebar-primary-secondary-dev-plan.md`
+- lesson: React跨父容器移动组件树必unmount+remount——保活架构必须用portal实例池；Electron webview reparent后guest进程存活无官方保证，押注前必须spike
+
+### 14:13 | Codex
+
+- done: 独立审查 kb 主/副双栏+面板实例开发方案：核对代码事实后给出有条件通过结论，识别 4 个 P0（React/webview 重挂载地基风险、单例原位激活矛盾、AI 平台绑定与主栏类型级冲突、Agent 会话迁移失联）、7 个 P1、10 个 P2，报告落盘
+- added:
+  - `docs/workbench/kb-sidebar-primary-secondary-dev-plan-review.md`
+- lesson(promoted): kb 侧边栏 webview 现状整体游离在 webviewResourceGovernor 预算之外：AI 侧边栏 WebviewCard 不注册 webviewRefs，浏览器标签虽 registerWebTab 但 collectGovernorUnits 用 fw.panes 反查会丢弃 kb 单位；接入 governor 需扩展单位源而非换键
+- lesson(promoted): React 跨父容器移动组件树必然 unmount+remount（key 无效），保活搬迁必须用 createPortal 到稳定父节点；Electron webview DOM reparent 是否保活 guest 无官方保证，需 spike 验证
+
+### 14:13 | Antigravity
+
+- done: 实施 Agent 断点续跑（手动暂停播放按钮）、限流/失败状态收敛与中途切模型闭环（Phase 1 + Phase 2）
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/components/workbench/agent/piMessageConvert.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+- lesson: pi 的 sendCustomMessage(triggerTurn:true) 空闲态下直到 agent_settled 才 settle，IPC 入口严禁 await 其返回以免阻塞通道
+- lesson: agentSessionStore 中 agent_settled 必须在跨会话全局事件分支收尾 runningSessionIds，否则重试异常早退或切会话后永久卡在进行中
+- lesson: rewindToUserMessage 在 withFileOpsLock 内等待 pendingFileChangePersist，finalizeAndPersistFileChanges 合并同 turnIndex 记录时不可再套 withFileOpsLock
+
+### 14:10 | Codex
+
+- done: 修复 Agent model picker 浮层压盖触发器与拖动思考强度滑块时菜单跳动：AgentPopover 改为 rAF 逐帧几何追踪（替代 ResizeObserver，可感知纯平移），弹层尺寸改用 offsetWidth/Height（排除入场 scale 动画污染），水平方向对宽度变化钉住、对真平移跟随
+- context: CDP 实测验证：压盖 10-13px 根因是入场动画 scale(0.95) 污染首次测量且无后续纠偏；滑块跳动根因是思考强度文案实时改变触发器宽度触发重锚定
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentPopover.tsx`
+- lesson: fixed+transform 入场动画场景下，getBoundingClientRect 会带 scale 缩放，测量弹层自身尺寸必须用 offsetWidth/Height；ResizeObserver 不感知纯平移，锚定浮层需 rAF 几何签名追踪；右对齐浮层重锚定要区分锚点平移与宽度伸缩，否则触发器文案变化会导致菜单跳动
+
+### 13:46 | Codex
+
+- done: 知识库侧边栏主/副双栏+面板实例模型完整开发方案落盘：面板一等对象、路由重写、内存治理（governor接入+disposePanel收口）、终端进程确认、五批实施分解
+- added:
+  - `docs/workbench/kb-sidebar-primary-secondary-dev-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+
+### 13:45 | Codex
+
+- done: 修复浏览器面板「发送到 AI/Agent」「保存为笔记」菜单在 webview 页面区域点击时不关闭的问题：为 WorkspaceDropdownMenu 基座增加全屏透明捕获层，并补充窗口失焦关闭。
+- context: 浏览器面板内容为 Electron webview，guest 内点击不会进入宿主 document，原 document mousedown 外部点击判定无法命中页面区域；点击其他面板（宿主 DOM）可正常关闭。
+- decision: 复用 CustomContextMenu/FreeCompanionMenu 已有的 z-40 全屏透明捕获层模式，而不是新增 IPC 焦点桥或只改 WebClipActions 局部逻辑，使所有基于该基座的下拉菜单一并修复。
+- modified:
+  - `src/renderer/src/components/workbench/WorkspaceDropdownMenu.tsx`
+- lesson(promoted): Electron webview 区域的点击不会冒泡到宿主 document；覆盖 webview 的下拉/菜单需要在菜单下方挂全屏透明捕获层，document mousedown 只能覆盖宿主 DOM。
+
+### 13:41 | Codex
+
+- done: macOS 快捷键适配修复：新增 macAppMenu（自定义应用菜单，编辑键重注入渲染层，Cmd+W 不再关窗）；终端 Cmd+C/V/T/W 适配；划词动作走 AX 读选区；快捷键文案平台化
+- context: 用户确认按审计方案执行；macOS 默认应用菜单 accelerator 会抢占渲染层 keydown 是本次核心根因
+- decision: mac 编辑菜单不走 role：click 重注入按键给焦点 webContents（webview 焦点时调原生编辑命令），宿主渲染层加 macEditingDefaults 兜底原生 input；关闭标签页(⌘W转发)与关闭窗口(⇧⌘W原生)拆成两个菜单项
+- modified:
+  - `src/main/macAppMenu.ts`
+  - `src/main/index.ts`
+  - `src/main/shortcutManager.ts`
+  - `src/main/services/welcomeContent.ts`
+  - `src/renderer/src/utils/macEditingDefaults.ts`
+  - `src/renderer/src/utils/shortcutLabels.ts`
+  - `src/renderer/src/main.tsx`
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/free/FreePaneContextMenu.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+  - `src/renderer/src/components/ShortcutRecorder.tsx`
+  - `src/renderer/src/components/LocalMindmapPanel.tsx`
+  - `src/renderer/src/components/MindmapMarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchToolbar用markdown/toolbar`
+  - `WorkbenchXlsxToolbar`
+  - `WorkbenchSourceToolbar`
+  - `WorkbenchTabBar`
+  - `WorkbenchTocRail`
+  - `WorkbenchCodePreview`
+  - `headingFold`
+- lesson(promoted): Electron macOS：不设应用菜单时默认模板用 role+accelerator 在渲染层之前拦截 Cmd+W/Z/C/V/R/A——编辑器自定义快捷键（PM undo、TSV copy、终端）全部失效；macOS 上 Chromium 对原生 input 没有 keydown 默认编辑行为，需渲染层兜底 execCommand；getType() 不含 devtools，识别用 devtools:// URL
+- unresolved: mac 真机行为未验证（本机 Windows）：sendInputEvent keyDown vs rawKeyDown 语义、Cmd+W 空标签态不关窗（有意保留，与 VS Code 一致）
+
 ### 13:36 | Antigravity
 
 - done: 调研 Codex 暂停续跑与主流 Agent 中途切模型机制，定位网络限流失败后会话卡在进行中的根因，输出设计方案文档
