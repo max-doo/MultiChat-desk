@@ -50,6 +50,16 @@ export function AgentPopover({
     const anchor = anchorRef.current
     if (!el || !anchor) return
 
+    // 右对齐弹层只跟随锚点"平移"、不追逐锚点自身宽度变化：思考强度滑块会实时改写
+    // 触发器文案宽度，其左右缘会因 flex 布局伸缩移动，若每次按边缘重锚定，拖动中
+    // 菜单会左右跳动。规则：宽度不变时的位移是真平移（侧栏推拉、滚动），必须跟随；
+    // 宽度同步变化说明位移来自触发器自身伸缩，保持菜单水平钉住。
+    let hasBaseline = false
+    let anchorLeftBasis = 0
+    let anchorWidthBasis = 0
+    let appliedLeft = 0
+    let lastSignature = ''
+
     const clampPosition = (): void => {
       el.style.left = ''
       el.style.top = ''
@@ -69,9 +79,11 @@ export function AgentPopover({
       el.style.maxWidth = `${Math.floor(availableWidth)}px`
 
       const anchorRect = anchor.getBoundingClientRect()
-      const rect = el.getBoundingClientRect()
-      const width = rect.width
-      const height = rect.height
+      // 弹层尺寸必须读 offsetWidth/Height 而非 getBoundingClientRect：入场动画对弹层
+      // 施加 scale(0.95) 变换，渲染效应中途重跑 clampPosition 时 rect 会带着缩放，
+      // 高度被低估 ~5%，底边因此向下越过 8px 间距压住触发器。offset 尺寸不含 transform。
+      const width = el.offsetWidth
+      const height = el.offsetHeight
 
       // 垂直方向：对齐锚点顶/底（与原 bottom-full/top-full + mb/mt 等价），放不下时压高度而非翻转。
       const margin = placement === 'bottom' ? 6 : 8
@@ -97,13 +109,23 @@ export function AgentPopover({
       }
 
       // 水平方向：按 align 对齐锚点边缘，越界时向视口内收敛（贴不下时优先贴左缘，与原双次纠偏一致）。
-      let left = align === 'left' ? anchorRect.left : anchorRect.right - width
+      let left: number
+      if (!hasBaseline) {
+        left = align === 'left' ? anchorRect.left : anchorRect.right - width
+      } else {
+        const pureTranslation = Math.abs(anchorRect.width - anchorWidthBasis) < 0.5
+        left = pureTranslation ? appliedLeft + (anchorRect.left - anchorLeftBasis) : appliedLeft
+      }
       if (left < bounds.left) {
         left = bounds.left
       } else if (left + width > bounds.right) {
         left = Math.max(bounds.left, bounds.right - width)
       }
 
+      hasBaseline = true
+      anchorLeftBasis = anchorRect.left
+      anchorWidthBasis = anchorRect.width
+      appliedLeft = left
       el.style.left = `${Math.round(left)}px`
       el.style.top = `${Math.round(top)}px`
     }
@@ -111,20 +133,35 @@ export function AgentPopover({
     clampPosition()
     setPositioned(true)
 
-    const ro = new ResizeObserver(() => {
-      clampPosition()
-    })
-    ro.observe(el)
-    ro.observe(anchor)
-    window.addEventListener('resize', clampPosition)
-    // 面板或祖先容器滚动时锚点相对视口位移，fixed 弹层必须跟随重算；
-    // capture 阶段才能捕获所有祖先容器的 scroll。
-    window.addEventListener('scroll', clampPosition, true)
+    // ResizeObserver 只能感知尺寸变化，锚点纯平移（composer 高度变化、侧栏推拉等）
+    // 不会触发任何重算，浮层会停留在打开瞬间的陈旧坐标上压住触发器。改用 rAF
+    // 逐帧比对几何签名：尺寸与位置任一变化都重锚定，静止时仅两次矩形读取的开销。
+    // 弹层自身尺寸用 offsetWidth/Height（不含 transform），避免入场缩放动画引发重复重算。
+    let rafId = 0
+    const tick = (): void => {
+      rafId = window.requestAnimationFrame(tick)
+      const anchorRect = anchor.getBoundingClientRect()
+      const signature = [
+        anchorRect.left,
+        anchorRect.top,
+        anchorRect.width,
+        anchorRect.height,
+        el.offsetWidth,
+        el.offsetHeight,
+        window.innerWidth,
+        window.innerHeight
+      ]
+        .map((v) => Math.round(v * 10) / 10)
+        .join(',')
+      if (signature !== lastSignature) {
+        lastSignature = signature
+        clampPosition()
+      }
+    }
+    rafId = window.requestAnimationFrame(tick)
 
     return () => {
-      ro.disconnect()
-      window.removeEventListener('resize', clampPosition)
-      window.removeEventListener('scroll', clampPosition, true)
+      window.cancelAnimationFrame(rafId)
     }
   }, [open, align, placement])
 
