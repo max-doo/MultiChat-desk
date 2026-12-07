@@ -20,6 +20,7 @@ import { ApprovalCard } from './agent/ApprovalCard'
 import { ThinkingBlock } from './agent/ThinkingBlock'
 import { AgentComposer } from './agent/AgentComposer'
 import { AgentWorkerOverlays } from './agent/AgentWorkerOverlays'
+import { AgentReplySelectionCapsule } from './agent/AgentReplySelectionCapsule'
 import ChangedFilesCard from './agent/ChangedFilesCard'
 import { MarkdownRenderer } from './agent/MarkdownRenderer'
 import { WorkPhaseBlock } from './agent/WorkPhaseBlock'
@@ -522,7 +523,9 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
           textBlocks.push({
             key,
             node: (
-              <div className="w-full">
+              // data-agent-reply：划词胶囊（AgentReplySelectionCapsule）的选区捕获边界，
+              // 仅 assistant 正文参与「添加到对话 / 在侧边栏提问」
+              <div data-agent-reply="true" className="w-full">
                 <MarkdownRenderer content={block.text} cwd={cwd ?? undefined} isStreaming={isGroupRunning} />
               </div>
             )
@@ -2098,6 +2101,9 @@ function AgentCard({
               <ApprovalCard key={req.requestId} request={req} />
             ))}
             </div>
+
+            {/* 回复正文划词胶囊：选中即现的顶部悬浮条（添加到对话 / 在侧边栏提问） */}
+            <AgentReplySelectionCapsule viewportRef={viewportRef} />
 
             {/* 空态欢迎区脱离 flex-1 高度流，避免底部输入框粘贴图片或换行增高时挤压居中偏移 */}
             {messages.length === 0 && visibleApprovals.length === 0 && (
