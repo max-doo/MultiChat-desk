@@ -386,7 +386,9 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
   // 节点 render 早于所有被动 effect——若放到 effect 里注册，首个视图的
   // 全部双链都按「未注册=缺失」渲染，且文件树不再变化时装饰不会重建，
   // 缺失态就此焊死（2026-12-06 生产实证）。反注册仍在被动 effect 清理中，
-  // 覆盖编辑器销毁/换绑时点。
+  // 覆盖编辑器销毁/换绑时点；下方配套 effect setup 会幂等补注册并补刷
+  // chip（React 18 StrictMode 会模拟一次 cleanup→remount，仅靠 useMemo
+  // 会在模拟卸载后永久失联）。
   useMemo(() => {
     registerWikiLinkEditorPaneApi(editor, wbStoreApi)
   }, [editor, wbStoreApi])
@@ -649,6 +651,13 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
   )
 
   useEffect(() => {
+    // 幂等补注册 + 首挂兜底刷新：StrictMode 下 cleanup 会先反注册一次，
+    // setup 必须对称重注册，并扫描已挂 DOM 补救窗口期内渲染的双链 chip。
+    registerWikiLinkEditorPaneApi(editor, wbStoreApi)
+    const view = liveEditorView(editor)
+    if (view?.dom?.isConnected) {
+      refreshWikiLinkChips(editor, view.dom)
+    }
     // 内核注册第一层：门控 store 键始终绑定（视图内消费方——工具栏/目录/旁注/
     // gutter/划词菜单/diff 投影——经 Context 拿门控键，始终看到自己这份编辑器）。
     // 批注桥成员按活动状态并入快照（激活期桥创建后重绑一次，见下方 effect）。
