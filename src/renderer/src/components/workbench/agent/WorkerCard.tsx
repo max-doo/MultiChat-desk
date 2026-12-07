@@ -55,6 +55,9 @@ export const WorkerCard = memo(function WorkerCard({
   const awaiting = isWorkerAwaitingAnswer(worker)
   const resumable = canResume(worker, frozen)
   const stats = formatWorkerStats(worker)
+  // 模型 id 并入统计串最前段：与统计同为次级元数据共用 shrink/truncate 收缩语义，
+  // 窄面板下截断先吃掉统计尾段、模型作为首段存活，不侵占 description 宽度预算。
+  const statsText = [worker.model?.modelId, stats].filter(Boolean).join(' · ')
   const running = worker.status === 'running'
 
   const showSteer = !frozen && running && onSteer !== undefined
@@ -97,8 +100,13 @@ export const WorkerCard = memo(function WorkerCard({
         {/* 窄面板契约：description 是卡片第一信息。flex-basis:0 的 flex-1 在 flexbox
             收缩算法中先被压零；统计串 shrink+min-w-0+truncate 后收缩全部由它吸收，
             description 始终保有徽章之外的剩余宽度。 */}
-        {stats && (
-          <span className="shrink min-w-0 truncate text-caption text-text-secondary tabular-nums">{stats}</span>
+        {statsText && (
+          <span
+            className="shrink min-w-0 truncate text-caption text-text-secondary tabular-nums"
+            title={worker.model ? `${worker.model.providerId}/${worker.model.modelId}` : undefined}
+          >
+            {statsText}
+          </span>
         )}
         <WorkerStateTag worker={worker} />
         {hasExpandableContent && (

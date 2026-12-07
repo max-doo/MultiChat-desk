@@ -76,6 +76,37 @@ function synthesizeRecord(part: PiContentPart, workerId: string, isRunning: bool
   const { workerType, description, background } = parseArgs(part.args)
   const resultText = extractResultText(part.result)
   const finished = part.result !== undefined
+  // details.model 由主进程在结果落地时嵌入（派发后派发的新 Worker 才有）；
+  // 该通道是跨重启冻结卡片恢复模型展示的唯一事实源，缺失时安静省略。
+  const details = (part.result as { details?: unknown } | undefined)?.details
+  const rawModel = details && typeof details === 'object' ? (details as { model?: unknown }).model : undefined
+  const model =
+    rawModel && typeof rawModel === 'object' && typeof (rawModel as { modelId?: unknown }).modelId === 'string'
+      ? {
+          providerId: String((rawModel as { providerId?: unknown }).providerId ?? ''),
+          modelId: (rawModel as { modelId: string }).modelId,
+          ...(typeof (rawModel as { name?: unknown }).name === 'string'
+            ? { name: (rawModel as { name: string }).name }
+            : {})
+        }
+      : undefined
+  // 统计字段的同一持久化通道：toolUses/tokensTotal/durationMs 从首版 details 就存在
+  // （存量数据即可恢复），turns/maxTurns 是后补字段（缺失时该段安静省略）。
+  // tokensTotal 全部计入 input——统计串只展示三者之和，构成拆分不清不影响显示。
+  const detailNumber = (key: string): number | undefined => {
+    if (!details || typeof details !== 'object') return undefined
+    const value = (details as Record<string, unknown>)[key]
+    return typeof value === 'number' && value > 0 ? value : undefined
+  }
+  const toolUses = detailNumber('toolUses') ?? 0
+  const tokensTotal = detailNumber('tokensTotal') ?? 0
+  const durationMs = detailNumber('durationMs')
+  const turns = detailNumber('turns')
+  const maxTurns = detailNumber('maxTurns')
+  const turnBudget =
+    turns !== undefined
+      ? { used: turns, ...(maxTurns !== undefined ? { maxTurns } : {}), phase: 'within' as const }
+      : undefined
   // 无结果时的状态推断：父会话仍在跑则渲染运行中（占位，等 worker-changed 到达）；
   // 父会话已停而记录缺失意味着 worker 已随进程消亡（跨重启/父会话销毁），
   // 呈 aborted 而非 queued——"排队中"会误导用户以为它还会启动。
@@ -93,13 +124,16 @@ function synthesizeRecord(part: PiContentPart, workerId: string, isRunning: bool
     parentSessionId: '',
     status,
     isBackground: background,
-    usage: { input: 0, output: 0, cacheWrite: 0, toolUses: 0, compactionCount: 0 },
+    usage: { input: tokensTotal, output: 0, cacheWrite: 0, toolUses, compactionCount: 0 },
+    turnBudget,
     result: finished ? resultText : undefined,
     updates: [],
     startedAt: 0,
     completedAt: finished ? 0 : undefined,
     consumed: true,
-    sessionReleased: true
+    sessionReleased: true,
+    model,
+    durationMs
   }
 }
 

@@ -70,22 +70,25 @@ export function formatDurationMs(ms: number): string {
   return `${m}m${s > 0 ? `${s}s` : ''}`
 }
 
-/** 单条用量统计串：↻5/30 · 7工具 · 12.4k · 12.3s（缺省项自动省略）。 */
-export function formatWorkerStats(worker: Pick<WorkerRecord, 'turnBudget' | 'usage' | 'startedAt' | 'completedAt' | 'status'>): string {
+/** 单条用量统计串：5/30轮 · 7工具 · 12.4k · 12.3s（缺省项自动省略）。 */
+export function formatWorkerStats(worker: Pick<WorkerRecord, 'turnBudget' | 'usage' | 'startedAt' | 'completedAt' | 'status' | 'durationMs'>): string {
   const parts: string[] = []
   const budget = worker.turnBudget
   if (budget && budget.used > 0) {
-    // 方案 7.1 口径：运行/排队中展示预算分母（↻5/30，预算消耗是实时约束）；
-    // 终态省略分母（↻8，事后回看分母不再携带决策信息，省下的宽度给 description）。
+    // 运行/排队中展示预算分母（5/30轮，预算消耗是实时约束）；
+    // 终态省略分母（8轮，事后回看分母不再携带决策信息，省下的宽度给 description）。
     const active = worker.status === 'running' || worker.status === 'queued'
-    parts.push(active && budget.maxTurns ? `↻${budget.used}/${budget.maxTurns}` : `↻${budget.used}`)
+    parts.push(active && budget.maxTurns ? `${budget.used}/${budget.maxTurns}轮` : `${budget.used}轮`)
   }
   if (worker.usage.toolUses > 0) parts.push(`${worker.usage.toolUses}工具`)
   const totalTokens = worker.usage.input + worker.usage.output + worker.usage.cacheWrite
   if (totalTokens > 0) parts.push(formatTokens(totalTokens))
-  const end = worker.completedAt
-  if (end !== undefined && worker.startedAt > 0) {
-    parts.push(formatDurationMs(Math.max(0, end - worker.startedAt)))
+  // 耗时两源：活记录按时间戳差值；冻结恢复记录直接携带 durationMs——
+  // 跨重启后真实 startedAt 不可知，details 里的 durationMs 是唯一事实。
+  if (worker.durationMs !== undefined) {
+    parts.push(formatDurationMs(worker.durationMs))
+  } else if (worker.completedAt !== undefined && worker.startedAt > 0) {
+    parts.push(formatDurationMs(Math.max(0, worker.completedAt - worker.startedAt)))
   }
   return parts.join(' · ')
 }

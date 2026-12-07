@@ -49,8 +49,8 @@ export interface ParentWorkerToolDelegate {
   spawn: (params: Omit<SpawnWorkerParams, 'parentSessionId'>) => SpawnOutcome
   /** 前台收集：等待终结并返回结局。 */
   waitForResult: (workerId: string, signal?: AbortSignal) => Promise<ForegroundOutcome | undefined>
-  /** worker_result 后端。 */
-  getResult: (workerId: string) => { text: string }
+  /** worker_result 后端；record 供 details 嵌入模型等元数据（冻结卡片跨重启恢复用）。 */
+  getResult: (workerId: string) => { text: string; record?: { model?: { providerId: string; modelId: string; name?: string } } }
   /** worker_steer 后端。 */
   steer: (workerId: string, message: string) => Promise<{ ok: boolean; text: string }>
   /** list_models 后端：装配该父会话视角的可用模型清单文本。 */
@@ -203,7 +203,13 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
         status: result.status,
         toolUses: result.toolUses,
         tokensTotal: result.tokensTotal,
-        durationMs: result.durationMs
+        durationMs: result.durationMs,
+        // details 随父会话 transcript 持久化：跨重启后冻结卡片经此恢复模型展示，
+        // 无需扫描 worker 会话文件。装配失败（undefined）自然缺省。
+        model: result.model,
+        // 轮次预算同通道持久化：↻used/max 统计段在冻结卡片上与工具数/token 同级恢复。
+        turns: result.turnBudget?.used,
+        maxTurns: result.turnBudget?.maxTurns
       })
     }
   })
@@ -222,8 +228,8 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
       _toolCallId: string,
       params: { worker_id: string }
     ): Promise<ToolResultLike> => {
-      const { text } = delegate.getResult(params.worker_id)
-      return Promise.resolve(textResult(text, { workerId: params.worker_id }))
+      const { text, record } = delegate.getResult(params.worker_id)
+      return Promise.resolve(textResult(text, { workerId: params.worker_id, model: record?.model }))
     }
   })
 

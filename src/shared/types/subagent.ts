@@ -71,6 +71,9 @@ export interface WorkerRecord {
   updates: Array<{ message: string; at: number }>
   startedAt: number
   completedAt?: number
+  /** 冻结恢复专用耗时：跨重启卡片没有真实 startedAt/completedAt 时间戳，
+   *  经工具结果 details 恢复时直接携带；活记录缺省（由时间戳差值计算）。 */
+  durationMs?: number
   /** 结果是否已被父 Agent 收集（影响 retention 窗口与 resume 可用性）。 */
   consumed: boolean
   /** 会话是否已释放（终态：不可 resume；transcript 仅只读查看）。 */
@@ -79,6 +82,8 @@ export interface WorkerRecord {
   outputFile?: string
   /** 派发它的父会话 subagent 工具调用 id：渲染层把消息流中的工具 part 关联到实时记录的主键。 */
   toolCallId?: string
+  /** 装配时解析出的实际模型（覆盖或继承父会话）；排队中尚未装配时缺省。 */
+  model?: { providerId: string; modelId: string; name?: string }
 }
 
 /** agent:worker-changed 事件负载。kind 驱动渲染层差异化更新。 */

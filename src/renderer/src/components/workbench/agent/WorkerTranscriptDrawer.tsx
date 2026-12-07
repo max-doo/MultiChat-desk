@@ -229,7 +229,14 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
         <WorkerTypeBadge type={worker.type} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-label font-medium text-text-primary">{worker.description}</div>
-          {stats && <div className="text-caption text-text-secondary tabular-nums">{stats}</div>}
+          {(stats || worker.model) && (
+            <div
+              className="text-caption text-text-secondary tabular-nums"
+              title={worker.model ? `${worker.model.providerId}/${worker.model.modelId}` : undefined}
+            >
+              {[worker.model?.modelId, stats].filter(Boolean).join(' · ')}
+            </div>
+          )}
         </div>
         {!archived && running && onAbort && (
           <button

@@ -79,6 +79,8 @@ export interface ChildSessionHandle {
   workerSessionId: string
   /** 磁盘会话 JSONL 路径（transcript 指针，释放后保留供只读查看）。 */
   outputFile?: string
+  /** 实际解析出的模型（覆盖或继承父会话），装配期确定、resume 复用会话不变。 */
+  model?: { providerId: string; modelId: string; name?: string }
 }
 
 /** 子会话装配工厂，由集成层实现。 */
@@ -282,6 +284,8 @@ export class WorkerEntry implements NotificationWorkerView {
   toolCallId?: string
   /** 未知的请求类型名（回退 general 时注明用）。 */
   requestedType?: string
+  /** 装配时解析出的实际模型；resume 复用同一会话，模型不变。 */
+  model?: { providerId: string; modelId: string; name?: string }
   /** 释放进行中的重入守卫（retention sweep 与销毁路径可能竞态）。 */
   releaseInFlight?: Promise<void>
   private unsubscribeMetrics?: () => void
@@ -432,6 +436,8 @@ export interface ForegroundOutcome {
   compactionCount: number
   durationMs: number
   pendingQuestion?: string
+  /** 装配时解析的实际模型：嵌入工具结果 details，供跨重启冻结卡片恢复展示。 */
+  model?: { providerId: string; modelId: string; name?: string }
   outputFile?: string
 }
 
@@ -503,7 +509,8 @@ export class SubagentService {
       completedAt: run.completedAt,
       consumed: run.consumed,
       sessionReleased: worker.sessionReleased,
-      outputFile: worker.outputFile
+      outputFile: worker.outputFile,
+      model: worker.model
     }
   }
 
@@ -650,6 +657,7 @@ export class SubagentService {
         childToolDefinitions: childTools
       })
       entry.session = handle
+      entry.model = handle.model
       entry.turnDriver = new WorkerTurnDriver(handle.session)
       entry.attachMetrics(this.subscribeWorkerMetrics(entry, handle.session))
       entry.flushPendingSteers()
@@ -773,6 +781,7 @@ export class SubagentService {
       compactionCount: entry.usage.compactionCount,
       durationMs: (run.completedAt ?? Date.now()) - run.startedAt,
       pendingQuestion: run.pendingQuestion,
+      model: entry.model,
       outputFile: entry.outputFile
     }
   }

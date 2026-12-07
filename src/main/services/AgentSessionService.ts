@@ -619,7 +619,14 @@ export class AgentSessionService {
     return {
       session,
       workerSessionId,
-      outputFile: sessionManager.getSessionFile()
+      outputFile: sessionManager.getSessionFile(),
+      model: modelObj
+        ? {
+            providerId: (modelObj as { provider?: string }).provider ?? '',
+            modelId: modelObj.id,
+            name: (modelObj as { name?: string }).name
+          }
+        : undefined
     }
   }
 

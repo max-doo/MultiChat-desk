@@ -220,7 +220,7 @@ Worker 与父会话同 cwd 时，写锁机制（`acquireWriteLease`）天然保�
 Worker 会话文件落在同一 `sessionsDir`。**不写 pi header 的 `parentSession` 字段**——该字段已被 fork 血统占用（`listSessions` 把 header.parentSession 解析为 fork，`isFork` 会话在 HistoryDrawer 是合法可见的"复制对话"产物）：Worker 写它再按它过滤，两条路必死一条（不过滤则 Worker 以 fork 身份淹没列表；过滤则用户的 fork 会话被连带隐藏）。Worker 身份改由 `sessionManager.appendCustomEntry` 写入自定义条目（type `worker_origin`，data 含 `workerId`/`parentSessionId`/`workerType`/`description`——复用 fork 的 `FORK_ORIGIN_CUSTOM_TYPE` 同款先例），HistoryDrawer 按此自定义标记过滤而非按 parentSession。
 
 - **父会话删除级联**：`deleteSession` 会 rm 父会话文件——运行中的 Worker abort 之外，其名下所有 Worker 的会话文件一并删除，避免孤儿文件永久占盘。retention sweep 只清扫内存注册表，磁盘文件无独立 GC，生命周期跟随父会话。
-- **跨重启语义**：注册表是内存结构，重启即空。**首版不做跨重启 workerId↔会话文件映射持久化**：重开应用后消息流中已渲染的 WorkerCard 按冻结态展示（结果文本已内嵌在工具结果里的可正常展开），`查看过程`不可用（按钮隐藏），不承诺过程回放。
+- **跨重启语义**：注册表是内存结构，重启即空。**首版不做跨重启 workerId↔会话文件映射持久化**：重开应用后消息流中已渲染的 WorkerCard 按冻结态展示（结果文本已内嵌在工具结果里的可正常展开），`查看过程`不可用（按钮隐藏），不承诺过程回放。唯一跨重启存活的元数据通道是工具结果 `details`（随父会话 transcript 持久化、压缩不回溯改写）：`subagent`/`worker_result` 的结果 details 嵌入 `workerId` 与 `model`（装配解析的实际模型），冻结卡片合成 record 时经 `details.model` 恢复模型与统计展示。嵌入字段包括 status/toolUses/tokensTotal/durationMs 与后补的 model、turns/maxTurns（轮次预算）：其中 toolUses/tokensTotal/durationMs 从首版 details 结构起就存在，这三个统计段对存量会话同样可恢复；model 与轮次字段只覆盖嵌入之后派发的 Worker，缺失时对应段安静省略（明确接受，不做磁盘扫描补偿）。
 - resume 拒绝语义中的"会话已释放"是**终态**（与 gotgenes 对齐）：dispose 后即使磁盘文件仍在也不重新水合，释放时保留 outputFile 指针仅供只读查看。
 
 ## 6. Worker 类型资产
@@ -267,6 +267,7 @@ Worker 会话文件落在同一 `sessionsDir`。**不写 pi header 的 `parentSe
 ```
 
 - **类型徽章**：worker_type 用描边/填充样式区分（只读类型 scout/reviewer/oracle 用空心描边徽章，可写类型 worker/general 用浅色填充徽章），不依赖颜色单通道——形状与填充差异是主要区分手段。
+- **模型展示**：Worker 实际使用的模型 id（覆盖或继承父会话的解析结果）显示在统计串最前段（`claude-haiku-4-5 · ↻5/30 · …`），tooltip 给完整 `provider/model-id`；模型信息在装配期写入 `WorkerRecord.model`——排队中尚未装配时缺省不显示，resume 复用同一会话模型不变。并入统计串而非独立标签是布局契约：与统计共享 shrink/truncate 收缩语义，窄面板下截断先吃掉统计尾段，不侵占 description 的宽度预算。
 - **状态视觉**：运行中 spinner 动画 + 正文色；完成绿色 ✓；被打断/出错红色 ✗；排队中灰色时钟图标 + "排队中"标签；turn 预算耗尽中止 amber 警告图标 + "已达 turn 上限"。
 - **点击卡片**（或 ▸ 展开）展开为**摘要区**：Worker 的最终回答全文（Markdown 渲染）、用量统计行（turn 数、工具调用数、token、耗时）、操作按钮行。
 - **操作按钮**（按状态显隐）：`查看过程`（任何状态）、`转向`（运行中）、`停止`（运行中/排队中）、`续跑`（已结束且可 resume）。提问挂起状态的 Worker 在摘要区顶部显著展示问题文本。
