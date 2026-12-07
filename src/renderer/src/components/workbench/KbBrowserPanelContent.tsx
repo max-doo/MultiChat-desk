@@ -18,6 +18,7 @@ import type { FreeWebPaneState, FreeWebTab } from '../../../../shared/types/free
 import { useWorkbenchStore } from '../../store/workbenchStore'
 import FreeWebTabStrip from '../free/web/FreeWebTabStrip'
 import { createKbBrowserBinding, ensureKbBrowserSeeded, kbBrowserPaneKey } from './kbBrowserPanelStore'
+import { moveEditorWebTabToKbBrowser, moveKbBrowserTabToEditor } from './kbBrowserTabMove'
 import KbBrowserSurface from './KbBrowserSurface'
 
 interface KbBrowserPanelContentProps {
@@ -54,22 +55,23 @@ function KbBrowserPanelContentInner({ panelId, visible, headerLeading, headerAct
     [paneId, snapshot]
   )
 
-  // 「移到编辑区」：用同一网址在编辑区新开网页标签；
-  // 面板还有多个标签时关闭源标签，只剩这一个时把它导航回起始页（面板不被关闭）。
+  // 「移到编辑区」（右键菜单/拖拽落位同一编排）：用同一网址在编辑区新开网页标签，
+  // 标题/图标/缩放随快照延续；面板还有多个标签时关闭源标签，
+  // 只剩这一个时把它导航回起始页（面板不被关闭）。
   const handleMoveToEditor = useCallback(
     (tab: FreeWebTab): void => {
-      const url = tab.url
-      if (!url) return
-      useWorkbenchStore.getState().openWebTab(url)
-      const paneNow = binding.reader.getPane()
-      if (!paneNow) return
-      if (paneNow.tabs.length > 1) {
-        binding.actions.webCloseTab(tab.id)
-      } else {
-        binding.actions.webNavigateTab(tab.id, '', 'user')
-      }
+      moveKbBrowserTabToEditor(tab.id)
     },
-    [binding]
+    []
+  )
+
+  // 反向移动：编辑区网页标签拖进本面板标签条（与「移到侧边栏」菜单同一编排），
+  // insertIndex 由标签条按落点半区换算
+  const handleEditorWebTabDrop = useCallback(
+    (editorTabPath: string, insertIndex: number): void => {
+      moveEditorWebTabToKbBrowser(editorTabPath, panelId, insertIndex)
+    },
+    [panelId]
   )
 
   return (
@@ -89,6 +91,7 @@ function KbBrowserPanelContentInner({ panelId, visible, headerLeading, headerAct
           kbCompactHeader={true}
           getTabHandle={getTabHandle}
           onMoveToEditor={handleMoveToEditor}
+          onEditorWebTabDrop={handleEditorWebTabDrop}
           headerLeading={headerLeading}
           headerActions={headerActions}
         />

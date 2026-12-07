@@ -23,6 +23,12 @@ import {
   dropGovernorHibernatedMark,
   markGovernorHibernatedTab
 } from '../../../services/webviewResourceGovernor'
+import {
+  SIDEBAR_WEB_TAB_DRAG_MIME,
+  endSidebarWebTabDrag,
+  getEditorWebTabDrag,
+  startSidebarWebTabDrag
+} from './webTabDragState'
 
 export interface FreeWebTabStripProps {
   paneId: string
@@ -45,6 +51,11 @@ export interface FreeWebTabStripProps {
   getTabHandle: (tabId: string) => FreeWebTabViewHandle | undefined
   /** 「移到编辑区」入口（文档工作台侧边浏览器槽位传入；自由组合面板不传，菜单不出现） */
   onMoveToEditor?: (tab: FreeWebTab) => void
+  /**
+   * 编辑区网页标签拖入本标签条的承接入口（文档工作台侧边浏览器槽位传入；
+   * 自由组合面板不传，落位不接受）。insertIndex 按落点半区换算，等于 tabs.length 即追加。
+   */
+  onEditorWebTabDrop?: (editorTabPath: string, insertIndex: number) => void
 }
 
 interface TabMenuEntry {
@@ -108,7 +119,8 @@ function FreeWebTabStripInner({
   onHeaderDoubleClick,
   headerActions,
   getTabHandle,
-  onMoveToEditor
+  onMoveToEditor,
+  onEditorWebTabDrop
 }: FreeWebTabStripProps): JSX.Element {
   const binding = useWebTabStoreBinding(paneId)
   const { actions } = binding
@@ -130,6 +142,20 @@ function FreeWebTabStripInner({
   const [overflowAnchorRect, setOverflowAnchorRect] = useState<DOMRect | null>(null)
   const [tabContextMenu, setTabContextMenu] = useState<TabContextMenuState | null>(null)
   const tabContextMenuRef = useRef<HTMLDivElement | null>(null)
+  // 编辑区网页标签拖入的落位提示：胶囊左/右半区边线，或末尾追加高亮
+  const [editorDropHint, setEditorDropHint] = useState<
+    { kind: 'edge'; tabId: string; side: 'left' | 'right' } | { kind: 'append' } | null
+  >(null)
+
+  useEffect(() => {
+    const clearDropHint = (): void => setEditorDropHint(null)
+    window.addEventListener('dragend', clearDropHint)
+    window.addEventListener('drop', clearDropHint)
+    return () => {
+      window.removeEventListener('dragend', clearDropHint)
+      window.removeEventListener('drop', clearDropHint)
+    }
+  }, [])
 
   const activeTab = useMemo(
     () => pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0],
@@ -496,12 +522,31 @@ function FreeWebTabStripInner({
   const renderTabPill = (tab: FreeWebTab): JSX.Element => {
     const isActive = tab.id === activeTab?.id
     const isAudible = audibleTabs[tab.id] === true && !tab.isHibernated
+    // 「移到编辑区」能力在位（文档工作台侧边浏览器）时标签可拖拽：
+    // 拖到顶部标签栏即移入编辑区，落位/放置语义由 WorkbenchTabBar 侧承接；
+    // text/plain 附带网址是浏览器对齐的平台行为（拖入文本输入区即插入链接）。
+    const canDragToEditor = Boolean(onMoveToEditor && tab.url)
     return (
       <div
         key={tab.id}
         role="button"
         tabIndex={0}
         data-web-tab-id={tab.id}
+        draggable={canDragToEditor}
+        onDragStart={(e) => {
+          if (!canDragToEditor) return
+          e.dataTransfer.effectAllowed = 'copyMove'
+          e.dataTransfer.setData('text/plain', tab.url)
+          try {
+            e.dataTransfer.setData(SIDEBAR_WEB_TAB_DRAG_MIME, JSON.stringify({ tabId: tab.id }))
+          } catch {
+            // ignore
+          }
+          startSidebarWebTabDrag({ tabId: tab.id, url: tab.url })
+        }}
+        onDragEnd={() => {
+          endSidebarWebTabDrag()
+        }}
         onClick={() => webActivateTab(tab.id)}
         onContextMenu={(e) => {
           e.preventDefault()
@@ -526,6 +571,38 @@ function FreeWebTabStripInner({
             webActivateTab(tab.id)
           }
         }}
+        onDragOver={(e) => {
+          // 编辑区网页标签拖入：左/右半区落位提示（拖拽会话内存判别，不依赖 types 嗅探）
+          if (!getEditorWebTabDrag() || !onEditorWebTabDrop) return
+          e.preventDefault()
+          e.stopPropagation()
+          e.dataTransfer.dropEffect = 'move'
+          const rect = e.currentTarget.getBoundingClientRect()
+          const side = e.clientX - rect.left < rect.width / 2 ? 'left' : 'right'
+          setEditorDropHint((prev) =>
+            prev?.kind === 'edge' && prev.tabId === tab.id && prev.side === side
+              ? prev
+              : { kind: 'edge', tabId: tab.id, side }
+          )
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+          setEditorDropHint((prev) =>
+            prev?.kind === 'edge' && prev.tabId === tab.id ? null : prev
+          )
+        }}
+        onDrop={(e) => {
+          const payload = getEditorWebTabDrag()
+          if (!payload || !onEditorWebTabDrop) return
+          e.preventDefault()
+          e.stopPropagation()
+          const rect = e.currentTarget.getBoundingClientRect()
+          const side = e.clientX - rect.left < rect.width / 2 ? 'left' : 'right'
+          const baseIndex = pane.tabs.findIndex((t) => t.id === tab.id)
+          setEditorDropHint(null)
+          if (baseIndex < 0) return
+          onEditorWebTabDrop(payload.tabPath, baseIndex + (side === 'right' ? 1 : 0))
+        }}
         title={tab.title || webDomainOf(tab.url) || '新标签页'}
         style={{ minWidth: '88px', maxWidth: '176px' }}
         className={`group relative h-[28px] shrink-0 flex items-center gap-1.5 px-2 cursor-pointer text-label transition-all duration-150 select-none ${
@@ -534,6 +611,13 @@ function FreeWebTabStripInner({
             : 'text-gray-500 rounded-md hover:bg-white/60 dark:hover:bg-white/10 hover:text-gray-700 dark:hover:text-gray-300'
         }`}
       >
+        {editorDropHint?.kind === 'edge' && editorDropHint.tabId === tab.id && (
+          <span
+            className={`pointer-events-none absolute top-1 bottom-0.5 w-[2px] rounded-full bg-primary z-10 ${
+              editorDropHint.side === 'left' ? 'left-0' : 'right-0'
+            }`}
+          />
+        )}
         {renderTabFaviconContent(tab, favicons, onTabFaviconError)}
         <span className="truncate flex-1">
           {tab.title || webDomainOf(tab.url) || '新标签页'}
@@ -568,6 +652,27 @@ function FreeWebTabStripInner({
       <div
         data-pane-menu
         onPointerDown={onDragPointerDown}
+        onDragOver={(e) => {
+          // 编辑区网页标签拖入：胶囊半区落位由胶囊自身承接（stopPropagation），
+          // 条内其余区域（空白/加号/溢出按钮）统一按追加到末尾处理
+          if (!getEditorWebTabDrag() || !onEditorWebTabDrop) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          if ((e.target as HTMLElement).closest('[data-web-tab-id]')) return
+          setEditorDropHint((prev) => (prev?.kind === 'append' ? prev : { kind: 'append' }))
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+          setEditorDropHint(null)
+        }}
+        onDrop={(e) => {
+          const payload = getEditorWebTabDrag()
+          if (!payload || !onEditorWebTabDrop) return
+          e.preventDefault()
+          e.stopPropagation()
+          setEditorDropHint(null)
+          onEditorWebTabDrop(payload.tabPath, pane.tabs.length)
+        }}
         onDoubleClick={(e) => {
           const target = e.target as HTMLElement
           if (target.closest('button, input, [data-no-pane-drag]')) return
@@ -620,7 +725,11 @@ function FreeWebTabStripInner({
           onClick={() => webAddTab()}
           title="新建标签页"
           data-no-pane-drag
-          className="no-drag w-7 h-7 shrink-0 rounded-lg flex items-center justify-center text-gray-500 hover:text-gray-800 hover:bg-black/[0.06] transition-colors"
+          className={`no-drag w-7 h-7 shrink-0 rounded-lg flex items-center justify-center transition-colors ${
+            editorDropHint?.kind === 'append'
+              ? 'text-primary bg-primary/10 ring-1 ring-inset ring-primary/30'
+              : 'text-gray-500 hover:text-gray-800 hover:bg-black/[0.06]'
+          }`}
         >
           <AppIcon name="add" size={16} />
         </button>

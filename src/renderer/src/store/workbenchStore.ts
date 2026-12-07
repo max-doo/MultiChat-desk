@@ -874,11 +874,21 @@ interface WorkbenchStoreActions {
    * 打开编辑区网页标签（仅 legacy pane 生效，其余返回 null）。
    * options.after 指定插入到哪个标签之后（缺省插到当前活动标签之后）；
    * options.replacePath 原位替换一个新标签页；options.source 为历史来源。
+   * options.insertTarget 提供与文件拖入标签栏一致的完整落位语义
+   *（before/after/replace/append，存在时优先于 after/replacePath）；
+   * options.seed 预置快照元数据（侧边浏览器标签移入时延续标题/图标/缩放，
+   * 避免重载落定期标签条闪回默认占位）。
    * 返回新标签路径（__web_tab__:<tabId>）。
    */
   openWebTab: (
     url?: string,
-    options?: { after?: string | null; replacePath?: string | null; source?: BrowserHistoryNavigationSource }
+    options?: {
+      after?: string | null
+      replacePath?: string | null
+      insertTarget?: WorkbenchTabInsertTarget
+      seed?: { title?: string; favicon?: string; zoomFactor?: number }
+      source?: BrowserHistoryNavigationSource
+    }
   ) => string | null
   /** 对单个编辑区网页标签快照做纯函数更新；无变化不写状态，有变化触发防抖持久化 */
   updateEditorWebTab: (tabId: string, mutate: (tab: KbBrowserTabSnapshot) => KbBrowserTabSnapshot) => void
@@ -5457,13 +5467,41 @@ async function reconcileActiveFileWithTree(
       isHibernated: false,
       hibernatedSnapshot: null
     }
+    if (options?.seed?.title) snapshot.title = options.seed.title
+    if (options?.seed?.favicon) snapshot.favicon = options.seed.favicon
+    if (typeof options?.seed?.zoomFactor === 'number' && options.seed.zoomFactor !== 1) {
+      snapshot.zoomFactor = options.seed.zoomFactor
+    }
     const current = get()
     const baseTabs = current.openTabs
     const newItem: WorkbenchTabItem = { path: tabPath, isPinned: false, isPreview: false }
     let nextTabs: WorkbenchTabItem[]
-    if (options?.replacePath && baseTabs.some((t) => t.path === options.replacePath && !t.isPinned)) {
+    const insertTarget = options?.insertTarget
+    const replacePath = insertTarget?.kind === 'replace' ? insertTarget.path : options?.replacePath
+    if (replacePath && baseTabs.some((t) => t.path === replacePath && !t.isPinned)) {
       // 原位替换目标（新标签页空白页点「打开网页」的路径）
-      nextTabs = baseTabs.map((t) => (t.path === options.replacePath ? newItem : t))
+      nextTabs = baseTabs.map((t) => (t.path === replacePath ? newItem : t))
+    } else if (insertTarget) {
+      // 拖拽落位语义与文件拖入标签栏一致（applyOpenFileTabUpdate 同款 pinned 约束）：
+      // before/after 锚定普通标签；锚是固定标签时落到固定区末尾；append 追加到普通区末尾
+      if (insertTarget.kind === 'append') {
+        nextTabs = orderPinnedTabs([...baseTabs, newItem])
+      } else {
+        const anchorIdx = baseTabs.findIndex((t) => t.path === insertTarget.path)
+        if (anchorIdx === -1) {
+          nextTabs = orderPinnedTabs([...baseTabs, newItem])
+        } else {
+          const anchor = baseTabs[anchorIdx]
+          const insertIdx = anchor.isPinned
+            ? baseTabs.filter((t) => t.isPinned).length
+            : insertTarget.kind === 'before'
+              ? anchorIdx
+              : anchorIdx + 1
+          const reordered = [...baseTabs]
+          reordered.splice(insertIdx, 0, newItem)
+          nextTabs = orderPinnedTabs(reordered)
+        }
+      }
     } else {
       const afterPath = options?.after ?? null
       const anchorIdx = afterPath
@@ -5485,8 +5523,8 @@ async function reconcileActiveFileWithTree(
       editorWebTabs: { ...state.editorWebTabs, [tabId]: snapshot },
       openTabs: nextTabs,
       // 原位替换时顺带从 MRU 摘除被替换的新标签页路径
-      mruTabOrder: options?.replacePath
-        ? [tabPath, ...state.mruTabOrder.filter((p) => p !== tabPath && p !== options.replacePath)]
+      mruTabOrder: replacePath
+        ? [tabPath, ...state.mruTabOrder.filter((p) => p !== tabPath && p !== replacePath)]
         : [tabPath, ...state.mruTabOrder.filter((p) => p !== tabPath)]
     }))
     persistWorkspaceTabs(get().workspacePath, get().openTabs, get().activeTabPath)

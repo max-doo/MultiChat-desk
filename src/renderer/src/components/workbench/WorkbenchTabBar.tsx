@@ -17,6 +17,13 @@ import { renderTabFaviconContent } from '../free/web/FreeWebTabStrip'
 import { webDomainOf } from '../free/web/webTabUtils'
 import { extractLocalPath } from './WorkbenchFileTree'
 import { requestUploadNodesToAi } from './workbenchAiEvents'
+import { moveEditorWebTabToKbBrowser, moveKbBrowserTabToEditor } from './kbBrowserTabMove'
+import {
+  EDITOR_WEB_TAB_DRAG_MIME,
+  endEditorWebTabDrag,
+  getSidebarWebTabDrag,
+  startEditorWebTabDrag
+} from '../free/web/webTabDragState'
 import Modal, { ModalHeader } from '../ui/Modal'
 import ConfirmModal from '../ConfirmModal'
 import { useWorkbenchPaneStoreApi, type WorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
@@ -250,6 +257,7 @@ interface WorkbenchTabBarProps {
 export default function WorkbenchTabBar({ isActive, leadingAccessory, orientation = 'row' }: WorkbenchTabBarProps): JSX.Element {
   const wbStoreApi = useWorkbenchPaneStoreApi()
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
+  const supportsWebTabs = useWorkbenchStore((s) => s.supportsWebTabs)
   const openTabs = useWorkbenchStore((s) => s.openTabs)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeTabPath = useWorkbenchStore((s) => s.activeTabPath)
@@ -656,8 +664,23 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
         }}
         onDragStart={(e) => {
           setDraggedPath(tab.path)
-          e.dataTransfer.effectAllowed = node ? 'copyMove' : 'move'
-          e.dataTransfer.setData('text/plain', tab.path)
+          // 网页标签可反向拖进侧边浏览器标签条（模块级会话内存判别）：
+          // effectAllowed 抬升 copyMove 保证任意 dropEffect 组合下 drop 都会派发，
+          // text/plain 附带网址对齐浏览器行为（拖入文本输入区即插入链接）
+          const webUrl = display.webSnapshot?.url ?? ''
+          if (webUrl) {
+            e.dataTransfer.effectAllowed = 'copyMove'
+            e.dataTransfer.setData('text/plain', webUrl)
+            try {
+              e.dataTransfer.setData(EDITOR_WEB_TAB_DRAG_MIME, JSON.stringify({ tabPath: tab.path }))
+            } catch {
+              // ignore
+            }
+            startEditorWebTabDrag({ tabPath: tab.path, url: webUrl })
+          } else {
+            e.dataTransfer.effectAllowed = node ? 'copyMove' : 'move'
+            e.dataTransfer.setData('text/plain', tab.path)
+          }
           if (node) {
             try {
               e.dataTransfer.setData(
@@ -683,6 +706,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
           setDraggedPath(null)
           setDropHint(null)
           setDraggingNodes(null)
+          endEditorWebTabDrag()
         }}
         onDragOver={(e) => {
           if (draggedPath) {
@@ -692,6 +716,31 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
             if (!src || src.isPinned !== tab.isPinned) return
             e.preventDefault()
             e.dataTransfer.dropEffect = 'move'
+            const rect = e.currentTarget.getBoundingClientRect()
+            const side = e.clientX - rect.left < rect.width / 2 ? 'left' : 'right'
+            setDropHint((prev) =>
+              prev?.kind === 'tab-edge' && prev.path === tab.path && prev.side === side
+                ? prev
+                : { kind: 'tab-edge', path: tab.path, side }
+            )
+            return
+          }
+          // 侧边浏览器标签移入（拖拽会话内存判别，不依赖 types 嗅探）：
+          // 落位提示与文件拖入完全同款——新标签页胶囊原位替换，其余按左右半区 before/after
+          const webDrag = getSidebarWebTabDrag()
+          if (webDrag) {
+            if (!supportsWebTabs || !workspacePath) return
+            e.preventDefault()
+            e.stopPropagation()
+            e.dataTransfer.dropEffect = 'move'
+            if (isNewTab) {
+              setDropHint((prev) =>
+                prev?.kind === 'tab-replace' && prev.path === tab.path
+                  ? prev
+                  : { kind: 'tab-replace', path: tab.path }
+              )
+              return
+            }
             const rect = e.currentTarget.getBoundingClientRect()
             const side = e.clientX - rect.left < rect.width / 2 ? 'left' : 'right'
             setDropHint((prev) =>
@@ -737,6 +786,20 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
             setDraggedPath(null)
             setDropHint(null)
             setDraggingNodes(null)
+            return
+          }
+          const webDrag = getSidebarWebTabDrag()
+          if (webDrag) {
+            if (!supportsWebTabs || !workspacePath) return
+            e.preventDefault()
+            e.stopPropagation()
+            const rect = e.currentTarget.getBoundingClientRect()
+            const side = e.clientX - rect.left < rect.width / 2 ? 'left' : 'right'
+            const insertTarget: WorkbenchTabInsertTarget = isNewTab
+              ? { kind: 'replace', path: tab.path }
+              : { kind: side === 'left' ? 'before' : 'after', path: tab.path }
+            setDropHint(null)
+            moveKbBrowserTabToEditor(webDrag.tabId, insertTarget)
             return
           }
           if (!workspacePath || !hasSupportedTabFileDrop(e, wbStoreApi)) return
@@ -849,6 +912,27 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
             setDropHint((prev) => (prev?.kind === 'append' ? prev : { kind: 'append' }))
             return
           }
+          // 侧边浏览器标签移入：与文件拖入同一布局模型，
+          // 滚区内间隙落位交给胶囊自身的 tab-edge 提示，其余区域追加到末尾
+          const webDrag = getSidebarWebTabDrag()
+          if (webDrag) {
+            if (!supportsWebTabs || !workspacePath) return
+            const scroller = scrollerRef.current
+            if (
+              scroller &&
+              normalTabs.length > 0 &&
+              scroller.contains(e.target as Node) &&
+              e.clientX < scroller.getBoundingClientRect().right - 2
+            ) {
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              return
+            }
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            setDropHint((prev) => (prev?.kind === 'append' ? prev : { kind: 'append' }))
+            return
+          }
           if (!workspacePath || !hasSupportedTabFileDrop(e, wbStoreApi)) return
           const scroller = scrollerRef.current
           if (
@@ -888,6 +972,19 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
             setDraggedPath(null)
             setDropHint(null)
             setDraggingNodes(null)
+            return
+          }
+          const webDrag = getSidebarWebTabDrag()
+          if (webDrag) {
+            if (!supportsWebTabs || !workspacePath) return
+            e.preventDefault()
+            e.stopPropagation()
+            const insertTarget: WorkbenchTabInsertTarget =
+              inScrollerGap && dropHint?.kind === 'tab-edge'
+                ? { kind: dropHint.side === 'left' ? 'before' : 'after', path: dropHint.path }
+                : { kind: 'append' }
+            setDropHint(null)
+            moveKbBrowserTabToEditor(webDrag.tabId, insertTarget)
             return
           }
           if (!workspacePath || !hasSupportedTabFileDrop(e, wbStoreApi)) return
@@ -1220,14 +1317,12 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                     !canMoveToSidebar
                   }
                   onClick={() => {
-                    const url = resolveTabDisplay(contextMenu.tab, editorWebTabs).webSnapshot?.url
                     const p = contextMenu.tab.path
                     setContextMenu(null)
-                    if (!url) return
-                    // 移到侧边栏：同一网址在槽位打开成功后关闭编辑区网页标签；
+                    // 移到侧边栏：与拖拽落位同一编排——同一网址在浏览器面板新开标签，
+                    // 标题/图标/缩放随快照延续，成功后关闭编辑区网页标签；
                     // 网页重新加载，登录态因共享 Session 保留
-                    const moved = wbStoreApi.getState().tryOpenInBrowserSlot(url)
-                    if (moved) void closeTab(p)
+                    moveEditorWebTabToKbBrowser(p, null)
                   }}
                   className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary ${
                     !resolveTabDisplay(contextMenu.tab, editorWebTabs).webSnapshot?.url || !canMoveToSidebar
