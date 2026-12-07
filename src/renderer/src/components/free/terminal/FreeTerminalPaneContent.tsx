@@ -24,15 +24,22 @@
 //   Ctrl+Shift+M/Esc 补位 Zen 最大化（xterm 的 textarea 使全局快捷键的
 //   inEditable 判定失效）；Ctrl+T 新建同配置标签、Ctrl+W 关闭当前标签
 //   （Windows Terminal 惯例）；中键点击标签关闭。
+// - 超链接：纯文本 http(s) URL 由 @xterm/addon-web-links 探测、程序显式声明的
+//   OSC 8 链接由 xterm 内建 linkHandler 接管；两类链接统一 Ctrl/Cmd+点击，
+//   经共享外链路由（utils/externalLinkRouting）优先落在应用内浏览器面板/
+//   槽位，容器不可用时回退系统浏览器（对齐 Windows Terminal/VS Code 的
+//   修饰键惯例；裸点击只执行 Shell 输入语义，不误开链接）。
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import type { FreeTerminalPaneState, FreeTerminalTab } from '../../../../../shared/types/freeWorkbench'
 import type { TerminalSessionInfo, TerminalShellId } from '../../../../../shared/types/terminal'
 import { nextFreeId } from '../../../../../shared/utils/freeLayout'
 import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
+import { openExternalLinkInApp } from '../../../utils/externalLinkRouting'
 import { AppIcon } from '../../icons/AppIcon'
 import WorkspaceDropdownMenu from '../../workbench/WorkspaceDropdownMenu'
 import { useTerminalHost } from './terminalHostContext'
@@ -134,6 +141,11 @@ function tabDisplayLabel(tab: FreeTerminalTab): string {
   if (tab.label) return tab.label
   const folder = cwdFolderName(tab.cwd)
   return folder ?? shellLabel(tab.shell)
+}
+
+/** 链接激活判定：Ctrl（Windows/Linux）或 Cmd（macOS）按住时的点击，对齐 Windows Terminal/VS Code 惯例 */
+function isLinkActivationEvent(event: MouseEvent): boolean {
+  return event.ctrlKey || event.metaKey
 }
 
 /**
@@ -251,27 +263,45 @@ function useTerminalSession(
       lineHeight: 1.25,
       scrollback: 5000,
       cursorBlink: true,
-      theme: TERMINAL_THEME
+      theme: TERMINAL_THEME,
+      // OSC 8 链接：xterm 默认弹 confirm + window.open，这里接管为系统浏览器 + 修饰键门槛
+      linkHandler: {
+        activate: (event, uri) => {
+          if (isLinkActivationEvent(event)) openExternalLinkInApp(uri)
+        }
+      }
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
+    // 纯文本 http(s) URL 探测：handler 与 OSC 8 同一修饰键门槛与出口
+    term.loadAddon(
+      new WebLinksAddon((event, uri) => {
+        if (isLinkActivationEvent(event)) openExternalLinkInApp(uri)
+      })
+    )
     termRef.current = term
     fitRef.current = fit
 
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== 'keydown') return true
-      // Ctrl+C：有选区时复制，无选区放行（^C 中断语义）
-      if (event.ctrlKey && !event.shiftKey && !event.altKey && (event.key === 'c' || event.key === 'C')) {
+      // 复制粘贴的平台修饰键：Windows/Linux 用 Ctrl（Windows Terminal 惯例），
+      // macOS 用 Cmd——Ctrl+C 在 mac 终端语义里永远是 ^C 中断，绝不劫持。
+      const isMac = window.api.platform === 'darwin'
+      const modCopyPaste = isMac ? event.metaKey : event.ctrlKey
+      // Cmd/Ctrl+C：有选区时复制，无选区放行（^C 中断语义）
+      if (modCopyPaste && !event.shiftKey && !event.altKey && (event.key === 'c' || event.key === 'C')) {
         const selection = term.getSelection()
         if (selection) {
           void navigator.clipboard.writeText(selection).catch(() => undefined)
           term.clearSelection()
           return false
         }
-        return true
+        // macOS 上 Cmd+C 无选区时也消费掉：Cmd 系按键本就不该落入 shell；
+        // Ctrl+C（Windows）无选区必须放行以保留 ^C 中断。
+        return isMac ? false : true
       }
-      // Ctrl+V：粘贴（Windows 终端惯例）
-      if (event.ctrlKey && !event.shiftKey && !event.altKey && (event.key === 'v' || event.key === 'V')) {
+      // Cmd/Ctrl+V：粘贴
+      if (modCopyPaste && !event.shiftKey && !event.altKey && (event.key === 'v' || event.key === 'V')) {
         void navigator.clipboard
           .readText()
           .then((text) => {
@@ -282,8 +312,8 @@ function useTerminalSession(
           .catch(() => undefined)
         return false
       }
-      // Ctrl+Shift+M / Esc：xterm 的 textarea 让全局快捷键的 inEditable 判定失效，在此补位
-      if (event.ctrlKey && event.shiftKey && (event.key === 'M' || event.key === 'm')) {
+      // Cmd/Ctrl+Shift+M / Esc：xterm 的 textarea 让全局快捷键的 inEditable 判定失效，在此补位
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && (event.key === 'M' || event.key === 'm')) {
         host.toggleMaximize(paneId)
         return false
       }
@@ -961,13 +991,15 @@ function FreeTerminalPaneContentInner({
           ? 'tab-fade-right'
           : ''
 
-  // Ctrl+T 新建同配置标签 / Ctrl+W 关闭当前标签（Windows Terminal 惯例）：
+  // Ctrl+T 新建同配置标签 / Ctrl+W 关闭当前标签（Windows Terminal 惯例；macOS 用 Cmd+T/W）：
   // 挂 window 捕获阶段监听：xterm 会吞掉 ctrl 键的冒泡（stopPropagation），
   // 冒泡监听永远收不到——必须在捕获阶段拦截；命中后消费传播，避免 ^T/^W
   // 控制字符泄漏进 shell。仅在焦点位于本面板的 xterm textarea 时生效。
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!event.ctrlKey || event.shiftKey || event.altKey) return
+      const isMac = window.api.platform === 'darwin'
+      const mod = isMac ? event.metaKey : event.ctrlKey
+      if (!mod || event.shiftKey || event.altKey) return
       const target = event.target as HTMLElement | null
       if (!(target instanceof Element) || !target.classList?.contains('xterm-helper-textarea')) return
       // 宿主无关的归属判定：终端根节点自带 data-terminal-pane 标记，

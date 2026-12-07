@@ -33,6 +33,11 @@
     ],
     "patchedDependencies": {
       "@tiptap/react@3.35.1": "patches/@tiptap__react@3.35.1.patch"
+    },
+    "peerDependencyRules": {
+      "allowedVersions": {
+        "@xterm/xterm": "6"
+      }
     }
   },
   "dependencies": {
@@ -40,6 +45,7 @@
     "@earendil-works/pi-coding-agent": "^1.6.0",
     "@mlightcad/emf-converter": "1.16.5",
     "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-web-links": "0.13.0-beta.311",
     "@xterm/xterm": "^6.0.0",
     "defuddle": "^0.19.13",
     "electron-store": "^8.1.0",

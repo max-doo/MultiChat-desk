@@ -25,6 +25,9 @@ importers:
       '@xterm/addon-fit':
         specifier: ^0.11.0
         version: 0.11.0
+      '@xterm/addon-web-links':
+        specifier: 0.13.0-beta.311
+        version: 0.13.0-beta.311(@xterm/xterm@6.0.0)
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0
@@ -1986,6 +1989,11 @@ packages:
 
   '@xterm/addon-fit@0.11.0':
     resolution: {integrity: sha512-jYcgT6xtVYhnhgxh3QgYDnnNMYTcf8ElbxxFzX0IZo+vabQqSPAjC3c1wJrKB5E19VwQei89QCiZZP86DCPF7g==}
+
+  '@xterm/addon-web-links@0.13.0-beta.311':
+    resolution: {integrity: sha512-lZgFKKhWjYrKX8NO174bhPZaLaorhh83NgRwAV17/kXuX6/y4t6z9ZA1iHVim2O+CqDKaZ8avI9niHUOv5lFUw==}
+    peerDependencies:
+      '@xterm/xterm': ^6.1.0-beta.316
 
   '@xterm/xterm@6.0.0':
     resolution: {integrity: sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg==}
@@ -6865,6 +6873,10 @@ snapshots:
   '@xmldom/xmldom@0.9.12': {}
 
   '@xterm/addon-fit@0.11.0': {}
+
+  '@xterm/addon-web-links@0.13.0-beta.311(@xterm/xterm@6.0.0)':
+    dependencies:
+      '@xterm/xterm': 6.0.0
 
   '@xterm/xterm@6.0.0': {}
 

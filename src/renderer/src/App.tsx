@@ -15,6 +15,7 @@ import { flushAllWorkbenchPaneBuffers, useWorkbenchStore } from './store/workben
 import { getAgentSessionStore } from './store/agentSessionStore'
 import { useFreeWorkbenchStore } from './store/freeWorkbenchStore'
 import { initWebviewResourceGovernor } from './services/webviewResourceGovernor'
+import { openExternalLinkInApp } from './utils/externalLinkRouting'
 import type { HistoryItem } from './store/appStore'
 
 /**
@@ -205,28 +206,8 @@ function MainApp(): JSX.Element {
   useEffect(() => {
     if (window.location.hash === '#quick' || window.location.hash === '#toolbar') return
     return window.api.onWebviewOpenBrowserPane(({ url }) => {
-      const trimmed = typeof url === 'string' ? url.trim() : ''
-      if (!/^https?:\/\//i.test(trimmed)) return
-      const { currentPage: page, productMode: mode } = useAppStore.getState()
-      if (page === 'main' && mode === 'free_workbench') {
-        const fw = useFreeWorkbenchStore.getState()
-        const webPaneId = Object.entries(fw.panes).find(
-          ([, pane]) => pane.type === 'web'
-        )?.[0]
-        if (webPaneId) {
-          fw.webAddTab(webPaneId, trimmed, 'user')
-        } else {
-          void window.api.openExternal(trimmed)
-        }
-        return
-      }
-      if (page === 'main' && mode === 'workbench') {
-        if (!useWorkbenchStore.getState().openExternalInBrowserSlot(trimmed)) {
-          void window.api.openExternal(trimmed)
-        }
-        return
-      }
-      void window.api.openExternal(trimmed)
+      if (typeof url !== 'string') return
+      openExternalLinkInApp(url)
     })
   }, [])
 
