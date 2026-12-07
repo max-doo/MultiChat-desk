@@ -28,7 +28,7 @@ interface PreviewMenuState {
   y: number
 }
 
-export default function WorkbenchImagePreview(): JSX.Element {
+export default function WorkbenchImagePreview({ isActive = true }: { isActive?: boolean }): JSX.Element {
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileDataUrl = useWorkbenchStore((s) => s.activeFileDataUrl)
@@ -233,7 +233,7 @@ export default function WorkbenchImagePreview(): JSX.Element {
   // 隐藏期必须不响应；cv:hidden 子树排版保留，display:none 式不可达论证不成立。
   const surfaceActive = useSurfaceActive()
   useEffect(() => {
-    if (!surfaceActive) return
+    if (!isActive || !surfaceActive) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.ctrlKey || event.metaKey || event.altKey) return
       const target = event.target as HTMLElement | null
@@ -280,6 +280,7 @@ export default function WorkbenchImagePreview(): JSX.Element {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
+    isActive,
     surfaceActive,
     siblingImages.length,
     handlePrevImage,

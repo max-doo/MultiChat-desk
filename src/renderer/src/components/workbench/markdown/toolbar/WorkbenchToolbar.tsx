@@ -30,6 +30,7 @@ import { WYSIWYG_HARD_LIMIT_BYTES } from '../largeDocument'
 import { openMarkdownLinkEditor } from '../plugins/linkInteractions'
 import { collectFootnoteState, type FootnoteUsageSnapshot } from '../consumers/footnoteState'
 import { createBlockElementResolver } from '../consumers/domResolver'
+import { isKeyboardEventOwnedByEditor } from '../core/blockSelection'
 import {
   decideBlockConversion,
   insertFootnoteAtSelection,
@@ -186,6 +187,8 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
     if (!surfaceActive) return
     const handler = (e: KeyboardEvent): void => {
       if (!e.ctrlKey && !e.metaKey) return
+      if (e.altKey || e.isComposing) return
+      if (!isKeyboardEventOwnedByEditor(editor, e)) return
       if (e.key === '.') {
         e.preventDefault()
         applySuperscript()
@@ -196,7 +199,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [applySuperscript, applySubscript, surfaceActive])
+  }, [applySuperscript, applySubscript, editor, surfaceActive])
 
   const applyAlign = useCallback(
     (align: 'left' | 'center' | 'right' | 'justify') => {

@@ -43,6 +43,7 @@ import { useBlockNoteEditor, useExtension } from '@blocknote/react'
 import { getNodeById, type BlockNoteEditor } from '@blocknote/core'
 import { SideMenuExtension } from '@blocknote/core/extensions'
 import { Selection, TextSelection } from '@tiptap/pm/state'
+import { isKeyboardEventOwnedByEditor } from '../core/blockSelection'
 import { generateBnBlockId } from '../core/irBlockNote'
 import { serializeBlockToMarkdown } from './slashMenu'
 import { MC_MARKDOWN_BLOCK_MIME, endMarkdownBlockDrag, startMarkdownBlockDrag } from '../blockDragState'
@@ -705,7 +706,9 @@ export function MarkdownMarqueeSelection(): JSX.Element | null {
     }
 
     const onKeyDownCapture = (event: KeyboardEvent): void => {
+      if (!editor.isEditable || event.isComposing || event.key === 'Process') return
       if (!readBlockSelection(editor)) return
+      if (!isKeyboardEventOwnedByEditor(editor, event, { excludeInteractiveChildren: true })) return
       if (event.ctrlKey || event.metaKey || event.altKey) return
       const key = event.key
       const isPrintable = key.length === 1
@@ -719,7 +722,9 @@ export function MarkdownMarqueeSelection(): JSX.Element | null {
     // IME 上屏（keydown 不可见）与极少数绕过 keydown 的插入路径：
     // beforeinput capture 拦截 insertText/insertCompositionText，手工走同一替换链。
     const onBeforeInputCapture = (event: InputEvent): void => {
+      if (!editor.isEditable) return
       if (!readBlockSelection(editor)) return
+      if (!isKeyboardEventOwnedByEditor(editor, event, { excludeInteractiveChildren: true })) return
       if (event.inputType !== 'insertText' && event.inputType !== 'insertCompositionText') return
       // 普通 insertText 已被 keydown 拦截消费——事件根本到不了这里；
       // 到达此处说明是 IME 或合成插入路径，接管之。

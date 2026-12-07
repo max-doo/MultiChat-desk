@@ -62,14 +62,76 @@ function getPmState(editor: BlockSelectionEditor): { doc: LooseNode; selection: 
 }
 
 function getPmView(editor: BlockSelectionEditor): LoosePmView | null {
-  const tiptapView = (editor as { _tiptapEditor?: { view?: LoosePmView } })._tiptapEditor?.view
-  if (tiptapView?.state) return tiptapView
+  const tiptap = (
+    editor as {
+      _tiptapEditor?: { editorView?: LoosePmView | null; view?: LoosePmView | null }
+    }
+  )._tiptapEditor
+  if (tiptap?.editorView?.state) return tiptap.editorView
+  try {
+    if (tiptap?.view?.state) return tiptap.view
+  } catch {
+    // 未挂载的 TipTap view proxy 会抛错，继续回退
+  }
   try {
     const view = (editor as { prosemirrorView?: LoosePmView }).prosemirrorView
     return view?.state ? view : null
   } catch {
     return null
   }
+}
+
+/**
+ * 读取编辑器当前挂载的根 DOM（`.bn-editor`）；未挂载或已脱离文档返回 null。
+ */
+export function getBlockSelectionEditorDom(editor: BlockSelectionEditor): HTMLElement | null {
+  const view = getPmView(editor)
+  if (!view) return null
+  try {
+    const dom = view.dom
+    return dom?.isConnected ? dom : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 判断键盘事件是否真正归属于当前编辑器实例（target 与 activeElement 均落在本编辑器 DOM 内，
+ * 且排除内嵌输入控件或指定排除的交互子控件）。
+ */
+export function isKeyboardEventOwnedByEditor(
+  editor: BlockSelectionEditor,
+  event: { target: EventTarget | null },
+  options?: { activeElement?: Element | null; excludeInteractiveChildren?: boolean }
+): boolean {
+  const editorDom = getBlockSelectionEditorDom(editor)
+  if (!editorDom) return false
+
+  const target = event.target as { nodeType?: unknown } | null
+  if (!target || typeof target.nodeType !== 'number') return false
+  if (!editorDom.contains(target as Node)) return false
+
+  const activeElement =
+    options && 'activeElement' in options
+      ? options.activeElement
+      : typeof document !== 'undefined'
+        ? document.activeElement
+        : null
+  if (!activeElement || !editorDom.contains(activeElement)) return false
+
+  if (activeElement !== editorDom) {
+    const selector = options?.excludeInteractiveChildren
+      ? 'input, textarea, select, button, a[href]'
+      : 'input, textarea, select'
+    if (typeof activeElement.closest === 'function') {
+      const interactive = activeElement.closest(selector)
+      if (interactive && interactive !== editorDom && editorDom.contains(interactive)) {
+        return false
+      }
+    }
+  }
+
+  return true
 }
 
 function focusViewIfMounted(editor: BlockSelectionEditor): void {

@@ -829,7 +829,10 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
       // 网格捕获输入框在捕获态（非编辑进行中）属于网格上下文：Ctrl+Z/Y 是网格历史
       // 语义而非文本撤销（框内无内容，原生文本撤销本就是 no-op）——豁免其不被
       // input 守卫拦截；编辑态输入框无该属性，走原生文本撤销不变
-      if (!target?.hasAttribute?.('data-grid-input') && target?.closest('input, textarea, [contenteditable="true"]')) return
+      if (
+        !target?.hasAttribute?.('data-grid-input') &&
+        (target?.isContentEditable || target?.closest('input, textarea, [contenteditable="true"]'))
+      ) return
       event.preventDefault()
       if (key === 'z' && event.shiftKey) {
         void handleRedo()

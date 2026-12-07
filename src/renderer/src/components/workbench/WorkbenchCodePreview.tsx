@@ -64,6 +64,7 @@ import {
 } from './WorkbenchPreviewChrome'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { useWorkbenchSnapshotUndo } from '../../hooks/useWorkbenchSnapshotUndo'
+import { isMacPlatform, modShortcutLabel, redoShortcutLabel, undoShortcutLabel } from '../../utils/shortcutLabels'
 
 const HTML_ZOOM_LEVELS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 const HTML_ZOOM_MIN = HTML_ZOOM_LEVELS[0]
@@ -1373,9 +1374,9 @@ export default function WorkbenchCodePreview({
                   onZoomOut={() => handlePreviewZoomStep(-1)}
                   onZoomIn={() => handlePreviewZoomStep(1)}
                   onReset={handlePreviewZoomReset}
-                  zoomOutTitle="缩小 (Ctrl+滚轮 / Ctrl+-)"
-                  zoomInTitle="放大 (Ctrl+滚轮 / Ctrl+=)"
-                  resetTitle="恢复到 100% (Ctrl+0)"
+                  zoomOutTitle={isMacPlatform() ? `缩小 (${modShortcutLabel('-')})` : '缩小 (Ctrl+滚轮 / Ctrl+-)'}
+                  zoomInTitle={isMacPlatform() ? `放大 (${modShortcutLabel('=')})` : '放大 (Ctrl+滚轮 / Ctrl+=)'}
+                  resetTitle={`恢复到 100% (${modShortcutLabel('0')})`}
                 />
                 {/* HTML 渲染预览：重新加载 iframe，获取外部修改后的磁盘版本 */}
                 <button
@@ -1398,7 +1399,7 @@ export default function WorkbenchCodePreview({
                   disabled={!visualHistory.canUndo || saveStatus === 'saving'}
                   onClick={() => visualEditorRef.current?.requestHistory('undo')}
                   className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-white/10 text-[#D4D4D4] hover:text-white transition-colors disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
-                  title="撤销 (Ctrl+Z)"
+                  title={`撤销 (${undoShortcutLabel()})`}
                   aria-label="撤销"
                 >
                   <AppIcon name="undo" size={19} />
@@ -1408,7 +1409,7 @@ export default function WorkbenchCodePreview({
                   disabled={!visualHistory.canRedo || saveStatus === 'saving'}
                   onClick={() => visualEditorRef.current?.requestHistory('redo')}
                   className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-white/10 text-[#D4D4D4] hover:text-white transition-colors disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
-                  title="重做 (Ctrl+Y)"
+                  title={`重做 (${redoShortcutLabel()})`}
                   aria-label="重做"
                 >
                   <AppIcon name="redo" size={19} />
@@ -1422,7 +1423,7 @@ export default function WorkbenchCodePreview({
                 disabled={!visualDirty || saveStatus === 'saving'}
                 onClick={() => void handleVisualSave()}
                 className="h-7 px-2.5 flex items-center gap-1 rounded-md bg-primary text-white text-label font-medium transition-colors hover:bg-primary/90 disabled:cursor-default disabled:opacity-40"
-                title="保存到原文件 (Ctrl+S)"
+                title={`保存到原文件 (${modShortcutLabel('s')})`}
               >
                 <AppIcon
                   name={saveStatus === 'saving' ? 'progress_activity' : 'save'}
@@ -1527,7 +1528,7 @@ export default function WorkbenchCodePreview({
                         ? 'bg-blue-600 text-white font-medium'
                         : viewIdleClass
                     }`}
-                    title="源码编辑模式（Ctrl+S 保存）"
+                    title={`源码编辑模式（${modShortcutLabel('s')} 保存）`}
                   >
                     源码
                   </button>
@@ -1571,7 +1572,7 @@ export default function WorkbenchCodePreview({
                         ? 'bg-blue-600 text-white font-medium'
                         : viewIdleClass
                     }`}
-                    title="源码编辑模式（Ctrl+S 保存）"
+                    title={`源码编辑模式（${modShortcutLabel('s')} 保存）`}
                   >
                     源码
                   </button>
@@ -1600,7 +1601,7 @@ export default function WorkbenchCodePreview({
                             ? 'bg-blue-600 text-white font-medium'
                             : viewIdleClass
                         }`}
-                        title="源码编辑模式（Ctrl+S 保存）"
+                        title={`源码编辑模式（${modShortcutLabel('s')} 保存）`}
                       >
                         源码
                       </button>

@@ -40,11 +40,13 @@ import { DOMParser as PmDOMParser, type Fragment as PmFragment, type Schema as P
 import type { BlockNoteEditor } from '@blocknote/core'
 import { AppIcon } from '../../../icons/AppIcon'
 import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
+import { useSurfaceActive } from '../../../../store/workbenchPaneContext'
 import { isMermaidLanguage, MermaidLightbox, MermaidPreview } from '../../mermaid'
 import {
   clearBlockSelection,
   deleteSelectedBlockById,
   isBlockSelectedInEditor,
+  isKeyboardEventOwnedByEditor,
   readSingleSelectedBlockId,
   selectSingleBlockById
 } from '../core/blockSelection'
@@ -271,6 +273,7 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
   const rawLanguage = String(props.block.props.language ?? '')
   const isMermaid = isMermaidLanguage(rawLanguage)
   const isDarkCanvas = useIsMarkdownDarkCanvas()
+  const surfaceActive = useSurfaceActive()
   const codeText = plainContentText(props.block.content)
   const lineCount = lineCountOf(codeText)
   const foldable = lineCount > CODE_FOLD_THRESHOLD_LINES
@@ -430,17 +433,13 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
   }, [props.editor, props.block.id])
 
   useEffect(() => {
-    if (!selectionState.isSingle || lightboxSvg !== null) return
+    if (!surfaceActive || !selectionState.isSingle || lightboxSvg !== null) return
     const inMermaidPreview = isMermaid && mermaidView === 'preview'
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (pickerAnchor !== null) return
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-      const active = document.activeElement
-      if (
-        active instanceof HTMLElement &&
-        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') &&
-        !active.closest('.bn-editor')
-      ) {
+      if (event.isComposing || event.key === 'Process') return
+      if (!isKeyboardEventOwnedByEditor(props.editor, event, { excludeInteractiveChildren: true })) {
         return
       }
       if (event.key === 'Backspace' || event.key === 'Delete') {
@@ -481,6 +480,7 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
     document.addEventListener('keydown', handleKeyDown, true)
     return () => document.removeEventListener('keydown', handleKeyDown, true)
   }, [
+    surfaceActive,
     selectionState.isSingle,
     lightboxSvg,
     pickerAnchor,

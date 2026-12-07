@@ -1404,6 +1404,17 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       const state = selRef.current
       if (!state) return
       if (inField) return
+      const domSel = window.getSelection()
+      if (
+        domSel &&
+        !domSel.isCollapsed &&
+        domSel.toString().length > 0 &&
+        domSel.anchorNode &&
+        contentRef.current &&
+        !contentRef.current.contains(domSel.anchorNode)
+      ) {
+        return
+      }
       event.preventDefault()
       copySelectionRef.current()
     }

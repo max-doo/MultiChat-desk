@@ -477,8 +477,13 @@ const WorkbenchHtmlVisualEditor = forwardRef<
       if (key !== 'z' && key !== 'y') return
       if (!readyRef.current) return
       const target = event.target as HTMLElement | null
-      if (target && typeof target.closest === 'function') {
-        if (target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (
+        target &&
+        (target.isContentEditable ||
+          (typeof target.closest === 'function' &&
+            target.closest('input, textarea, select, [contenteditable="true"]')))
+      ) {
+        return
       }
       event.preventDefault()
       const type = key === 'z' && !event.shiftKey ? 'undo' : 'redo'

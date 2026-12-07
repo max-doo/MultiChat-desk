@@ -436,7 +436,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
   }
 
   if (activeFileCategory === 'image') {
-    return <WorkbenchImagePreview />
+    return <WorkbenchImagePreview isActive={listenersActive} />
   }
 
   if (activeFileCategory === 'pdf') {

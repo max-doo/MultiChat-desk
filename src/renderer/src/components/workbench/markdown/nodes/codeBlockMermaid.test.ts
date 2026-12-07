@@ -19,7 +19,9 @@ import {
 import {
   clearBlockSelection,
   deleteSelectedBlockById,
+  getBlockSelectionEditorDom,
   isBlockSelectedInEditor,
+  isKeyboardEventOwnedByEditor,
   readSingleSelectedBlockId,
   selectSingleBlockById
 } from '../core/blockSelection'
@@ -306,5 +308,203 @@ describe('codeBlock / Mermaid 块级选中与删除', () => {
     })
     expect(insideSelected).toBe(true)
     expect(insideSingleId).toBe(code.id)
+  })
+})
+
+describe('isKeyboardEventOwnedByEditor 键盘事件归属判定', () => {
+  interface MockEl {
+    nodeType: number
+    tagName: string
+    isConnected: boolean
+    parent: MockEl | null
+    attrs: Record<string, string>
+    contains: (other: unknown) => boolean
+    closest: (selector: string) => MockEl | null
+  }
+
+  function makeEl(
+    tagName: string,
+    opts?: { parent?: MockEl | null; isConnected?: boolean; attrs?: Record<string, string> }
+  ): MockEl {
+    const el: MockEl = {
+      nodeType: 1,
+      tagName: tagName.toUpperCase(),
+      isConnected: opts?.isConnected ?? true,
+      parent: opts?.parent ?? null,
+      attrs: opts?.attrs ?? {},
+      contains(other: unknown): boolean {
+        let cur = other as { parent?: MockEl | null } | null
+        while (cur) {
+          if (cur === el) return true
+          cur = cur.parent ?? null
+        }
+        return false
+      },
+      closest(selector: string): MockEl | null {
+        const tokens = selector.split(',').map((s) => s.trim().toLowerCase())
+        let cur: MockEl | null = el
+        while (cur) {
+          for (const token of tokens) {
+            if (token === 'a[href]') {
+              if (cur.tagName === 'A' && 'href' in cur.attrs) return cur
+            } else if (cur.tagName.toLowerCase() === token) {
+              return cur
+            }
+          }
+          cur = cur.parent
+        }
+        return null
+      }
+    }
+    return el
+  }
+
+  function createEditorWithDom(dom: MockEl | null): BlockNoteEditor {
+    const tiptap = {
+      editorState: { doc: {} },
+      editorView: dom ? { state: { doc: {} }, dom } : null
+    }
+    return { _tiptapEditor: tiptap } as unknown as BlockNoteEditor
+  }
+
+  it('target 与 activeElement 均落在本编辑器 DOM 内时返回 true', () => {
+    const editorDom = makeEl('div')
+    const codeSpan = makeEl('span', { parent: editorDom })
+    const editor = createEditorWithDom(editorDom)
+
+    expect(getBlockSelectionEditorDom(editor)).toBe(editorDom as unknown as HTMLElement)
+    expect(
+      isKeyboardEventOwnedByEditor(
+        editor,
+        { target: editorDom as unknown as EventTarget },
+        { activeElement: editorDom as unknown as Element }
+      )
+    ).toBe(true)
+    expect(
+      isKeyboardEventOwnedByEditor(
+        editor,
+        { target: codeSpan as unknown as EventTarget },
+        { activeElement: editorDom as unknown as Element }
+      )
+    ).toBe(true)
+  })
+
+  it('外部 contentEditable（如 Agent 对话框输入区）聚焦时返回 false', () => {
+    const editorDom = makeEl('div')
+    const agentComposer = makeEl('div', { attrs: { contenteditable: 'true' } })
+    const editor = createEditorWithDom(editorDom)
+
+    expect(
+      isKeyboardEventOwnedByEditor(
+        editor,
+        { target: agentComposer as unknown as EventTarget },
+        { activeElement: agentComposer as unknown as Element }
+      )
+    ).toBe(false)
+    // 即使 event.target 意外指向编辑器，只要 activeElement 在外部也拒绝
+    expect(
+      isKeyboardEventOwnedByEditor(
+        editor,
+        { target: editorDom as unknown as EventTarget },
+        { activeElement: agentComposer as unknown as Element }
+      )
+    ).toBe(false)
+  })
+
+  it('分屏另一块 Markdown 编辑器（不同 .bn-editor 实例）聚焦时返回 false', () => {
+    const editorDomA = makeEl('div')
+    const editorDomB = makeEl('div')
+    const childB = makeEl('p', { parent: editorDomB })
+    const editorA = createEditorWithDom(editorDomA)
+
+    expect(
+      isKeyboardEventOwnedByEditor(
+        editorA,
+        { target: childB as unknown as EventTarget },
+        { activeElement: editorDomB as unknown as Element }
+      )
+    ).toBe(false)
+  })
+
+  it('target 或 activeElement 为 document.body 或外部控件时返回 false', () => {
+    const editorDom = makeEl('div')
+    const body = makeEl('body')
+    const externalInput = makeEl('input', { parent: body })
+    const editor = createEditorWithDom(editorDom)
+
+    expect(
+      isKeyboardEventOwnedByEditor(
+        editor,
+        { target: body as unknown as EventTarget },
+        { activeElement: body as unknown as Element }
+      )
+    ).toBe(false)
+    expect(
+      isKeyboardEventOwnedByEditor(
+        editor,
+        { target: externalInput as unknown as EventTarget },
+        { activeElement: externalInput as unknown as Element }
+      )
+    ).toBe(false)
+    expect(
+      isKeyboardEventOwnedByEditor(
+        editor,
+        { target: null },
+        { activeElement: editorDom as unknown as Element }
+      )
+    ).toBe(false)
+  })
+
+  it('editorDom 未挂载（isConnected=false）或 editorView 为 null 时返回 false', () => {
+    const detachedDom = makeEl('div', { isConnected: false })
+    const detachedEditor = createEditorWithDom(detachedDom)
+    const unmountedEditor = createEditorWithDom(null)
+
+    expect(getBlockSelectionEditorDom(detachedEditor)).toBeNull()
+    expect(getBlockSelectionEditorDom(unmountedEditor)).toBeNull()
+    expect(
+      isKeyboardEventOwnedByEditor(
+        detachedEditor,
+        { target: detachedDom as unknown as EventTarget },
+        { activeElement: detachedDom as unknown as Element }
+      )
+    ).toBe(false)
+    expect(
+      isKeyboardEventOwnedByEditor(
+        unmountedEditor,
+        { target: detachedDom as unknown as EventTarget },
+        { activeElement: detachedDom as unknown as Element }
+      )
+    ).toBe(false)
+  })
+
+  it('excludeInteractiveChildren=true 时排除编辑器内部 button 等交互子元素，但放行 editorDom 自身', () => {
+    const editorDom = makeEl('div')
+    const headerBtn = makeEl('button', { parent: editorDom })
+    const btnIcon = makeEl('span', { parent: headerBtn })
+    const innerInput = makeEl('input', { parent: editorDom })
+    const editor = createEditorWithDom(editorDom)
+
+    expect(
+      isKeyboardEventOwnedByEditor(
+        editor,
+        { target: btnIcon as unknown as EventTarget },
+        { activeElement: headerBtn as unknown as Element, excludeInteractiveChildren: true }
+      )
+    ).toBe(false)
+    expect(
+      isKeyboardEventOwnedByEditor(
+        editor,
+        { target: innerInput as unknown as EventTarget },
+        { activeElement: innerInput as unknown as Element, excludeInteractiveChildren: false }
+      )
+    ).toBe(false)
+    expect(
+      isKeyboardEventOwnedByEditor(
+        editor,
+        { target: headerBtn as unknown as EventTarget },
+        { activeElement: editorDom as unknown as Element, excludeInteractiveChildren: true }
+      )
+    ).toBe(true)
   })
 })
