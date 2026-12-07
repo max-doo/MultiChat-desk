@@ -63,6 +63,34 @@ interface HoverState {
   anchorTarget?: HTMLElement
 }
 
+/**
+ * 从命中元素解析 diff hunk hover 归属与浮动按钮定位锚：
+ * - 常规块/幽灵块：锚即带 `[data-diff-hunk]` 的元素本身；
+ * - codeBlock（renderFrame 嵌套）：`[data-diff-hunk]` 落在内层 `.node-codeBlock`，
+ *   而 `.mc-codeblock` 卡片另包含 header 与行号列——统一起锚到整张 `.mc-codeblock` 卡片，
+ *   保证悬停 header/行号也能触发操作按钮且右缘对齐整卡。
+ */
+function resolveDiffHunkHoverTarget(el: Element | null): { hunkId: string; anchor: HTMLElement } | null {
+  if (!el) return null
+  const direct = el.closest('[data-diff-hunk]')
+  if (direct instanceof HTMLElement) {
+    const hunkId = direct.getAttribute('data-diff-hunk')
+    if (hunkId) {
+      const codeCard = direct.closest('.mc-codeblock')
+      return { hunkId, anchor: codeCard instanceof HTMLElement ? codeCard : direct }
+    }
+  }
+  const codeCard = el.closest('.mc-codeblock')
+  if (codeCard instanceof HTMLElement) {
+    const tagged = codeCard.querySelector('[data-diff-hunk]')
+    if (tagged instanceof HTMLElement) {
+      const hunkId = tagged.getAttribute('data-diff-hunk')
+      if (hunkId) return { hunkId, anchor: codeCard }
+    }
+  }
+  return null
+}
+
 function opNotice(reason: string | undefined): string {
   switch (reason) {
     case 'stale':
@@ -151,16 +179,13 @@ export default function DiffReviewLayer(props: DiffReviewLayerProps): React.JSX.
     if (!root) return
 
     const onMouseOver = (event: MouseEvent): void => {
-      const target = event.target instanceof Element ? event.target.closest('[data-diff-hunk]') : null
-      if (target instanceof HTMLElement) {
-        const hunkId = target.getAttribute('data-diff-hunk')
-        if (!hunkId) return
+      const resolved = resolveDiffHunkHoverTarget(event.target instanceof Element ? event.target : null)
+      if (resolved) {
         // 同 hunk 相邻块共享 hunkId：hover 在块间移动时重定位到当前块（跨块 hunk 的多块投影形态）
-        if (hoverRef.current?.hunkId === hunkId && hoverRef.current.anchorTarget === target) return
-        // 定位锚即 mouseover 命中的 [data-diff-hunk] 元素本身：node decoration 的 attr
-        // 落点就是视觉染色层 .bn-block-content（用户感知的块边界），幽灵块 widget 自身即锚。
-        // 不能解析到 .bn-block 外层——它含 gutter 槽位等，比染色层宽，按钮会漂到染色块右缘之外。
-        computeAndShowHover(hunkId, target)
+        if (hoverRef.current?.hunkId === resolved.hunkId && hoverRef.current.anchorTarget === resolved.anchor) return
+        // 常规块锚为视觉染色层 .bn-block-content / React NodeView；codeBlock 经
+        // resolveDiffHunkHoverTarget 统一锚到整张 .mc-codeblock 卡片。
+        computeAndShowHover(resolved.hunkId, resolved.anchor)
         return
       }
       // 命中编辑器内非 hunk 区域：仅当指针也不在覆盖层上时隐藏
@@ -266,9 +291,9 @@ export default function DiffReviewLayer(props: DiffReviewLayerProps): React.JSX.
                 : { top: -9999, left: -9999 }
             }
             onMouseLeave={(event) => {
-              // 移出按钮区：若回落到 hunk 块上保持，否则隐藏
+              // 移出按钮区：若回落到 hunk 块（含 codeBlock header/行号）上保持，否则隐藏
               const related = event.relatedTarget instanceof Element ? event.relatedTarget : null
-              if (related?.closest?.('[data-diff-hunk]')) return
+              if (resolveDiffHunkHoverTarget(related)) return
               setHover(null)
             }}
           >

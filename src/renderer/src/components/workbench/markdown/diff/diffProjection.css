@@ -63,10 +63,16 @@
 
 /* —— hunk 类型角标（原型 .hunk-tag：10px 胶囊，右上角半浮出，pointer-events 穿透） ——
    一个 hunk 一个角标：只对文档序首个覆盖块（.mc-diff-block-tag-anchor）渲染，
-   跨块 hunk 的后续覆盖块不重复胶囊 */
+   跨块 hunk 的后续覆盖块不重复胶囊。
+   原生块（paragraph/heading 等）的 Decoration.node 落在 .bn-block-content；
+   createReactBlockSpec 自定义块（callout/equation/customImage/hr/htmlTable/footnoteDef）落在
+   .bn-react-node-view-renderer 包装器；codeBlock 的 .bn-frame-node-view 为 display:contents
+   无布局盒，故角标与高亮均通过 :has() 直接投射到 .mc-codeblock 整卡并局部放开 overflow。 */
 .mc-diff-ghost-block::after,
-.bn-block-content.mc-diff-block-insert.mc-diff-block-tag-anchor::after,
-.bn-block-content.mc-diff-block-format.mc-diff-block-tag-anchor::after {
+.mc-diff-block-insert.mc-diff-block-tag-anchor:not(.node-codeBlock)::after,
+.mc-diff-block-format.mc-diff-block-tag-anchor:not(.node-codeBlock)::after,
+.mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-tag-anchor)::after,
+.mc-codeblock:has(.mc-diff-block-format.mc-diff-block-tag-anchor)::after {
   position: absolute;
   top: -7px;
   right: 6px;
@@ -83,63 +89,143 @@
   content: '已删除';
   background: rgb(239, 68, 68);
 }
-.bn-block-content.mc-diff-block-insert.mc-diff-block-tag-anchor::after {
+.mc-diff-block-insert.mc-diff-block-tag-anchor:not(.node-codeBlock)::after,
+.mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-tag-anchor)::after {
   content: '新增';
   background: rgb(34, 197, 94);
 }
-.bn-block-content.mc-diff-block-format.mc-diff-block-tag-anchor::after {
+.mc-diff-block-format.mc-diff-block-tag-anchor:not(.node-codeBlock)::after,
+.mc-codeblock:has(.mc-diff-block-format.mc-diff-block-tag-anchor)::after {
   content: '格式修改';
   background: rgb(245, 158, 11);
 }
 
-/* —— 块级标识（Decoration.node，attr 落在 .bn-block-content） —— */
-.bn-block-content.mc-diff-block {
+/* —— 块级标识（非 codeBlock：原生 .bn-block-content 与非 frame React NodeView 包装器） —— */
+.mc-diff-block:not(.node-codeBlock) {
   border-radius: 0 6px 6px 0;
   transition: background-color 0.15s ease;
 }
-.bn-block-content.mc-diff-block-insert {
+.mc-diff-block-insert:not(.node-codeBlock) {
   position: relative;
   background: rgba(34, 197, 94, 0.07);
   box-shadow: inset 2px 0 0 rgba(34, 197, 94, 0.55);
 }
-.bn-block-content.mc-diff-block-modify {
+.mc-diff-block-modify:not(.node-codeBlock) {
   box-shadow: inset 2px 0 0 rgba(59, 130, 246, 0.55);
 }
-.bn-block-content.mc-diff-block-format {
+.mc-diff-block-format:not(.node-codeBlock) {
   position: relative;
   background: rgba(245, 158, 11, 0.08);
   box-shadow: inset 2px 0 0 rgba(245, 158, 11, 0.55);
 }
-[data-reader-theme='dark'] .bn-block-content.mc-diff-block-insert {
+[data-reader-theme='dark'] .mc-diff-block-insert:not(.node-codeBlock) {
   background: rgba(34, 197, 94, 0.12);
 }
-[data-reader-theme='dark'] .bn-block-content.mc-diff-block-format {
+[data-reader-theme='dark'] .mc-diff-block-format:not(.node-codeBlock) {
   background: rgba(245, 158, 11, 0.14);
+}
+
+/* —— codeBlock 整卡审阅高亮（renderFrame 宿主 .mc-codeblock） ——
+   .mc-codeblock 左侧有不透明 .mc-codeblock-gutter，inset 阴影会被行号列挡住，故用左边框着色；
+   带 tag-anchor 的新增/格式修改卡片需 overflow:visible 以承载右上角半浮出角标，同时内层补圆角。 */
+.mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-tag-anchor),
+.mc-codeblock:has(.mc-diff-block-format.mc-diff-block-tag-anchor) {
+  position: relative;
+  overflow: visible;
+}
+.mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-tag-anchor) .mc-codeblock-header,
+.mc-codeblock:has(.mc-diff-block-format.mc-diff-block-tag-anchor) .mc-codeblock-header {
+  border-radius: 5px 7px 0 0;
+}
+.mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-tag-anchor) .mc-codeblock-body,
+.mc-codeblock:has(.mc-diff-block-format.mc-diff-block-tag-anchor) .mc-codeblock-body,
+.mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-tag-anchor) .mc-mermaid-stage,
+.mc-codeblock:has(.mc-diff-block-format.mc-diff-block-tag-anchor) .mc-mermaid-stage {
+  border-radius: 0 0 7px 5px;
+}
+.mc-codeblock:has(.mc-diff-block-modify) {
+  border-color: rgba(59, 130, 246, 0.45);
+  border-left: 3px solid rgba(59, 130, 246, 0.75);
+}
+.mc-codeblock:has(.mc-diff-block-insert) {
+  border-color: rgba(34, 197, 94, 0.45);
+  border-left: 3px solid rgba(34, 197, 94, 0.75);
+}
+.mc-codeblock:has(.mc-diff-block-insert) .mc-codeblock-header {
+  background-color: rgba(34, 197, 94, 0.09);
+}
+.mc-codeblock:has(.mc-diff-block-format) {
+  border-color: rgba(245, 158, 11, 0.45);
+  border-left: 3px solid rgba(245, 158, 11, 0.75);
+}
+.mc-codeblock:has(.mc-diff-block-format) .mc-codeblock-header {
+  background-color: rgba(245, 158, 11, 0.1);
+}
+[data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-modify),
+.dark .mc-codeblock:has(.mc-diff-block-modify) {
+  border-color: rgba(96, 165, 250, 0.5);
+  border-left: 3px solid rgba(96, 165, 250, 0.85);
+}
+[data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert),
+.dark .mc-codeblock:has(.mc-diff-block-insert) {
+  border-color: rgba(74, 222, 128, 0.45);
+  border-left: 3px solid rgba(74, 222, 128, 0.8);
+}
+[data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert) .mc-codeblock-header,
+.dark .mc-codeblock:has(.mc-diff-block-insert) .mc-codeblock-header {
+  background-color: rgba(34, 197, 94, 0.16);
+}
+[data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-format),
+.dark .mc-codeblock:has(.mc-diff-block-format) {
+  border-color: rgba(251, 191, 36, 0.45);
+  border-left: 3px solid rgba(251, 191, 36, 0.8);
+}
+[data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-format) .mc-codeblock-header,
+.dark .mc-codeblock:has(.mc-diff-block-format) .mc-codeblock-header {
+  background-color: rgba(245, 158, 11, 0.18);
 }
 
 /* hover 联动强调（操作预告）：交互层在 hover 状态变化时给同一 hunkId 的全部
    投影元素（含幽灵 widget）同步加类——跨块 hunk 的多块投影形态下预告真实操作范围。
    蓝色左边线 + 浅蓝描边光晕对齐原型 .hk.hovered；插入块底色加深对齐 hk-ins.hovered。 */
-.bn-block-content.mc-diff-block.mc-diff-block-hover-emphasis,
+.mc-diff-block.mc-diff-block-hover-emphasis:not(.node-codeBlock),
 .mc-diff-ghost-block.mc-diff-block-hover-emphasis {
   box-shadow:
     inset 2px 0 0 rgba(59, 130, 246, 0.85),
     0 0 0 1px rgba(59, 130, 246, 0.25);
 }
-.bn-block-content.mc-diff-block-insert.mc-diff-block-hover-emphasis {
+.mc-diff-block-insert.mc-diff-block-hover-emphasis:not(.node-codeBlock) {
   background: rgba(34, 197, 94, 0.14);
 }
-[data-reader-theme='dark'] .bn-block-content.mc-diff-block.mc-diff-block-hover-emphasis,
+.mc-codeblock:has(.mc-diff-block-hover-emphasis) {
+  border-color: rgba(59, 130, 246, 0.65);
+  border-left: 3px solid rgba(59, 130, 246, 0.9);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.22);
+}
+.mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-hover-emphasis) .mc-codeblock-header {
+  background-color: rgba(34, 197, 94, 0.14);
+}
+[data-reader-theme='dark'] .mc-diff-block.mc-diff-block-hover-emphasis:not(.node-codeBlock),
 [data-reader-theme='dark'] .mc-diff-ghost-block.mc-diff-block-hover-emphasis,
-.dark .bn-block-content.mc-diff-block.mc-diff-block-hover-emphasis,
+.dark .mc-diff-block.mc-diff-block-hover-emphasis:not(.node-codeBlock),
 .dark .mc-diff-ghost-block.mc-diff-block-hover-emphasis {
   box-shadow:
     inset 2px 0 0 rgba(59, 130, 246, 0.9),
     0 0 0 1px rgba(59, 130, 246, 0.4);
 }
-[data-reader-theme='dark'] .bn-block-content.mc-diff-block-insert.mc-diff-block-hover-emphasis,
-.dark .bn-block-content.mc-diff-block-insert.mc-diff-block-hover-emphasis {
+[data-reader-theme='dark'] .mc-diff-block-insert.mc-diff-block-hover-emphasis:not(.node-codeBlock),
+.dark .mc-diff-block-insert.mc-diff-block-hover-emphasis:not(.node-codeBlock) {
   background: rgba(34, 197, 94, 0.2);
+}
+[data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-hover-emphasis),
+.dark .mc-codeblock:has(.mc-diff-block-hover-emphasis) {
+  border-color: rgba(96, 165, 250, 0.75);
+  border-left: 3px solid rgba(96, 165, 250, 0.95);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.32);
+}
+[data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-hover-emphasis) .mc-codeblock-header,
+.dark .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-hover-emphasis) .mc-codeblock-header {
+  background-color: rgba(34, 197, 94, 0.24);
 }
 
 /* —— hover ✓/✗ 浮动按钮组（共享单一覆盖层） —— */

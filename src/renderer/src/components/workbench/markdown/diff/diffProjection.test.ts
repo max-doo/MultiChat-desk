@@ -334,6 +334,31 @@ describe('attributeHunksToBlocks', () => {
     expect(out[0].blockOnly).toBe(true)
     expect(out[0].perHunkEnabled).toBe(true)
   })
+
+  it('无可见 span 命中的 modify hunk（如仅改代码围栏语言行）就近锚定而非零投影', () => {
+    // 围栏行在行 1（k1 行 0 与 k2 行 2-4 之间）——spans 无交集
+    const hunk = makeHunk({
+      kind: 'modify',
+      currStart: 1,
+      currEnd: 2,
+      baseStart: 1,
+      baseEnd: 2,
+      baseLines: ['```'],
+      currLines: ['```powershell']
+    })
+    const infos = new Map([['k2', makeInfo({ key: 'k2', kind: 'codeBlock' })]])
+    const out = attributeHunksToBlocks([hunk], spans, infos)
+    expect(out[0].blockKey).toBe('k2')
+    expect(out[0].blockKeys).toEqual(['k2'])
+    expect(out[0].perHunkEnabled).toBe(true)
+
+    const commands = buildDiffDecorationCommands({
+      hunks: out,
+      wordProjections: new Map(),
+      blockInfoByKey: infos
+    })
+    expect(commands.some((c) => c.type === 'node-block' && c.hunkId === hunk.id)).toBe(true)
+  })
 })
 
 describe('visibleTextFromMarkdownFragment / isFormatOnlyModify', () => {
@@ -461,6 +486,37 @@ describe('buildWordProjectionForBlock / buildDiffDecorationCommands', () => {
     // delete 的归属块只是就近锚定邻居，不得投射块级标识——
     // 否则未变更文本会被打上 modify 蓝边（视觉失实）；视觉与操作全部收编到幽灵 widget
     expect(commands.some((c) => c.type === 'node-block')).toBe(false)
+  })
+
+  it('空行 delete hunk（baseLines=[""]）不静默丢弃幽灵块装饰', () => {
+    const hunk: AttributedHunk = {
+      ...makeHunk({
+        kind: 'delete',
+        currStart: 1,
+        currEnd: 1,
+        baseStart: 1,
+        baseEnd: 2,
+        baseLines: ['']
+      }),
+      blockKey: 'k1',
+      blockKeys: ['k1'],
+      perHunkEnabled: true,
+      formatOnly: false,
+      blockOnly: false
+    }
+    const info = makeInfo({ key: 'k1' })
+    const commands = buildDiffDecorationCommands({
+      hunks: [hunk],
+      wordProjections: new Map(),
+      blockInfoByKey: new Map([['k1', info]])
+    })
+    const ghost = commands.find((c) => c.type === 'widget-ghost-block')
+    expect(ghost).toBeDefined()
+    expect(ghost?.type === 'widget-ghost-block' ? ghost.markdown : undefined).toBe('')
+
+    const editor = createEditor([para(textInline('hello'))])
+    const set = buildDiffProjectionDecorations(tt(editor).state.doc, commands)
+    expect(set.find()).toHaveLength(1)
   })
 })
 

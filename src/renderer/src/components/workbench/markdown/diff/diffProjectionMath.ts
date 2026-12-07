@@ -109,9 +109,10 @@ export function isFormatOnlyModify(hunk: DiffHunk): boolean {
  * - modify 严格求交：跨块命中多个块时 blockKeys 携带全部覆盖块、blockKey=null（无单一定位块）、
  *   perHunkEnabled=false（只能批量操作）——但**块级整块标识必须投射到全部覆盖块**（设计 5.6：
  *   跨块按整块标识降级，不做跨块行内投影；编辑零可见性是比交互降级更严重的缺陷）；
- * - insert/delete 无命中时降级为就近锚定（首个 startLine >= 变更位置的块，否则末块）——
- *   零文本块（hr/空段落/未填 caption 图片）不产出 span，发生在其间的纯插入/删除
- *   仍需要可操作的 hover 入口；视觉归属近似但操作语义（行区间手术）不受影响。
+ * - insert/delete/modify 无命中时降级为就近锚定（首个 startLine >= 变更位置的块，否则末块）——
+ *   零文本块（hr/空段落/未填 caption 图片）与代码围栏行等语法前缀不产出 span，
+ *   发生在其上的纯插入/删除/仅改围栏行修改仍需要可操作的可见投影；
+ *   视觉归属近似但操作语义（行区间手术）不受影响。
  * - spans 为空的极端场景（文档只有零文本块/空段落占位）锚定文档首个顶层块——
  *   保证任何非空 diff 至少有一处可见投影，绝不静默吞掉。
  */
@@ -130,7 +131,7 @@ export function attributeHunksToBlocks(
       matched = anchor ? [anchor] : []
     } else {
       matched = spans.filter((span) => hunkIntersectsSpan(hunk, span))
-      if (matched.length === 0 && hunk.kind === 'insert') {
+      if (matched.length === 0) {
         const anchor = deletionAnchorSpan(hunk, spans)
         matched = anchor ? [anchor] : []
       }

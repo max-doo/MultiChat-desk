@@ -97,7 +97,7 @@ function makeGhostBlockDom(markdown: string, hunkId: string): HTMLElement {
   // 内层 span 承载删除线文本：原型 ghost-text 语义（块容器 padding 1px + 文本 padding 3px 0）
   const text = document.createElement('span')
   text.className = 'mc-diff-ghost-text'
-  text.textContent = markdown
+  text.textContent = markdown.trim().length > 0 ? markdown : '（空行）'
   el.appendChild(text)
   el.setAttribute('contenteditable', 'false')
   el.setAttribute('data-diff-hunk', hunkId)
@@ -150,7 +150,6 @@ export function buildDiffProjectionDecorations(
     }
 
     if (command.type === 'widget-ghost-block') {
-      if (!command.markdown) continue
       const pos = clampPos(command.pos, maxPos)
       decorations.push(
         Decoration.widget(
