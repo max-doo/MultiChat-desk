@@ -358,23 +358,59 @@ export default function WorkbenchWorkspaceSettings({
 
   const cleanUnreferencedImages = async (): Promise<void> => {
     if (!workspacePath || !imageScan || !imageScan.totalUnreferenced || imageCleaning || imageScanning) return
-    const allPaths = imageScan.groups.flatMap((group) => group.unreferenced)
+    const targetGroups = imageScan.groups.filter((group) => !group.orphanedDocument)
+    const allPaths = targetGroups.flatMap((group) => group.unreferenced)
     if (!allPaths.length) return
-    const message = `确定将 ${allPaths.length} 张未引用照片（${formatSize(imageScan.totalBytes)}，涉及 ${imageScan.groups.length} 篇文档）移至系统回收站吗？删除后可在回收站恢复。`
+    const bytes = targetGroups.reduce((sum, group) => sum + group.totalBytes, 0)
+    const message = `确定将 ${allPaths.length} 张正文未引用的图片（${formatSize(bytes)}，涉及 ${targetGroups.length} 篇文档）移至系统回收站吗？删除后可在回收站恢复。`
     if (!window.confirm(message)) return
 
     setImageCleaning(true)
     setImageCleanNotice(null)
     setError(null)
     try {
-      const bytesBefore = imageScan.totalBytes
       const ok = await deleteNodes(allPaths)
       const refreshed = await findWorkspaceUnreferencedImages()
       if (refreshed) setImageScan(refreshed)
       if (ok) {
-        setImageCleanNotice(`已移至回收站 ${allPaths.length} 张照片（${formatSize(bytesBefore)}）`)
+        setImageCleanNotice(`已移至回收站 ${allPaths.length} 张图片（${formatSize(bytes)}），可在系统回收站恢复`)
       } else {
         setError('部分未引用照片移入回收站失败，请检查文件占用后重试')
+      }
+    } finally {
+      setImageCleaning(false)
+    }
+  }
+
+  /** 清理孤儿附件：目录完全未被引用时整体回收（含非图片残留），否则逐文件清理 */
+  const cleanOrphanedAssets = async (): Promise<void> => {
+    if (!workspacePath || !imageScan || imageCleaning || imageScanning) return
+    const orphanGroups = imageScan.groups.filter((group) => group.orphanedDocument)
+    if (!orphanGroups.length) return
+    const allPaths = orphanGroups.flatMap((group) => group.unreferenced)
+    if (!allPaths.length) return
+    const fileCount = orphanGroups.reduce((sum, group) => sum + (group.orphanFileCount ?? group.unreferenced.length), 0)
+    const bytes = orphanGroups.reduce((sum, group) => sum + group.totalBytes, 0)
+    // 目录内仍有被引用文件时扫描会退化为逐文件清理，此时目录保留、不是所有文件都被回收
+    const allWholeDirectory = orphanGroups.every(
+      (group) => group.unreferenced.length === 1 && group.unreferenced[0] === group.documentPath
+    )
+    const message = allWholeDirectory
+      ? `确定将 ${orphanGroups.length} 个已删除文档的附件目录（共 ${fileCount} 个文件，${formatSize(bytes)}）移至系统回收站吗？目录内全部文件会一并回收，可在回收站恢复。`
+      : `确定将 ${orphanGroups.length} 个已删除文档的附件（共 ${fileCount} 个文件，${formatSize(bytes)}）移至系统回收站吗？仍被其他文档引用的文件会保留，删除可在回收站恢复。`
+    if (!window.confirm(message)) return
+
+    setImageCleaning(true)
+    setImageCleanNotice(null)
+    setError(null)
+    try {
+      const ok = await deleteNodes(allPaths)
+      const refreshed = await findWorkspaceUnreferencedImages()
+      if (refreshed) setImageScan(refreshed)
+      if (ok) {
+        setImageCleanNotice(`已移至回收站 ${fileCount} 个文件（${formatSize(bytes)}），可在系统回收站恢复`)
+      } else {
+        setError('部分孤儿附件移入回收站失败，请检查文件占用后重试')
       }
     } finally {
       setImageCleaning(false)
@@ -784,13 +820,13 @@ export default function WorkbenchWorkspaceSettings({
               <section className="rounded-lg border border-slate-200/80 p-3 dark:border-slate-800">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="text-label font-semibold text-text-primary">批量清除未引用照片</h3>
+                    <h3 className="text-label font-semibold text-text-primary">附件清理</h3>
                     <p className="mt-0.5 text-caption text-text-secondary">
                       {imageScan
                         ? imageScan.totalUnreferenced > 0
-                          ? `发现 ${imageScan.totalUnreferenced} 张未引用照片（${formatSize(imageScan.totalBytes)}）· ${imageScan.groups.length} 篇文档`
-                          : `已扫描 ${imageScan.scannedDocuments} 篇含附件文档，暂无未引用照片`
-                        : '扫描工作区文档附件目录中未被正文引用的图片'}
+                          ? `已扫描 ${imageScan.scannedDocuments} 篇含附件文档，发现 ${imageScan.totalUnreferenced} 项可清理（${formatSize(imageScan.totalBytes)}）`
+                          : `已扫描 ${imageScan.scannedDocuments} 篇含附件文档，没有可清理的附件`
+                        : '扫描 assets/ 附件目录中的孤儿附件与未引用图片，删除走系统回收站'}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -802,36 +838,118 @@ export default function WorkbenchWorkspaceSettings({
                     >
                       {imageScanning ? '扫描中…' : imageScan ? '重新扫描' : '扫描'}
                     </button>
-                    {!!imageScan?.totalUnreferenced && (
-                      <button
-                        type="button"
-                        disabled={imageCleaning || imageScanning}
-                        onClick={() => void cleanUnreferencedImages()}
-                        className="rounded bg-rose-50 px-2.5 py-1 text-label font-medium text-rose-600 hover:bg-rose-100 disabled:opacity-40 dark:bg-rose-950/60 dark:text-rose-400 dark:hover:bg-rose-900/50"
-                      >
-                        {imageCleaning ? '清理中…' : `清除 ${imageScan.totalUnreferenced} 张`}
-                      </button>
-                    )}
                   </div>
                 </div>
 
-                {!!imageScan?.groups.length && (
-                  <div className="mt-2 max-h-[140px] space-y-1 overflow-y-auto border-t border-slate-100 pt-2 dark:border-slate-800">
-                    {imageScan.groups.map((group) => (
-                      <div key={group.documentPath} className="flex items-center justify-between gap-2">
-                        <span
-                          className="min-w-0 truncate font-mono text-caption text-text-secondary"
-                          title={group.documentPath}
-                        >
-                          {group.documentPath}
-                        </span>
-                        <span className="shrink-0 font-mono text-caption text-text-secondary">
-                          {group.unreferenced.length} 张 · {formatSize(group.totalBytes)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                {!!imageScan?.skippedReferenced && (
+                  <p className="mt-1 text-caption text-text-secondary">
+                    {imageScan.skippedReferenced} 个文件仍被其他文档引用，已自动跳过
+                  </p>
                 )}
+
+                {imageScan && (() => {
+                  const orphanGroups = imageScan.groups.filter((group) => group.orphanedDocument)
+                  const liveGroups = imageScan.groups.filter((group) => !group.orphanedDocument)
+                  const orphanFileCount = orphanGroups.reduce(
+                    (sum, group) => sum + (group.orphanFileCount ?? group.unreferenced.length),
+                    0
+                  )
+                  const orphanBytes = orphanGroups.reduce((sum, group) => sum + group.totalBytes, 0)
+                  const liveCount = liveGroups.reduce((sum, group) => sum + group.unreferenced.length, 0)
+                  const liveBytes = liveGroups.reduce((sum, group) => sum + group.totalBytes, 0)
+                  return (
+                    <>
+                      <div className="mt-2.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-label font-semibold text-text-primary">
+                              <AppIcon name="delete" size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
+                              文档已删除的附件
+                            </div>
+                            <p className="mt-0.5 text-caption text-text-secondary">
+                              {orphanGroups.length
+                                ? `${orphanFileCount} 个文件 · ${formatSize(orphanBytes)} · ${orphanGroups.length} 处`
+                                : <span className="text-emerald-600 dark:text-emerald-400">无</span>}
+                            </p>
+                          </div>
+                          {!!orphanGroups.length && (
+                            <button
+                              type="button"
+                              disabled={imageCleaning || imageScanning}
+                              onClick={() => void cleanOrphanedAssets()}
+                              className="shrink-0 rounded bg-rose-50 px-2.5 py-1 text-label font-medium text-rose-600 hover:bg-rose-100 disabled:opacity-40 dark:bg-rose-950/60 dark:text-rose-400 dark:hover:bg-rose-900/50"
+                            >
+                              {imageCleaning ? '清理中…' : `清除 ${orphanFileCount} 个文件`}
+                            </button>
+                          )}
+                        </div>
+                        {!!orphanGroups.length && (
+                          <div className="mt-1.5 max-h-[110px] space-y-1 overflow-y-auto">
+                            {orphanGroups.map((group) => (
+                              <div key={group.documentPath} className="flex items-center justify-between gap-2">
+                                <span
+                                  className="min-w-0 truncate font-mono text-caption text-text-secondary"
+                                  title={group.documentPath}
+                                >
+                                  {group.documentPath}
+                                </span>
+                                <span className="shrink-0 rounded border border-amber-200/70 bg-amber-50/80 px-1 py-px text-tiny text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                                  文档已删
+                                </span>
+                                <span className="shrink-0 font-mono text-caption text-text-secondary">
+                                  {group.orphanFileCount ?? group.unreferenced.length} 项 · {formatSize(group.totalBytes)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-2.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-label font-semibold text-text-primary">
+                              <AppIcon name="image" size={14} className="shrink-0 text-text-secondary" />
+                              正文未引用的图片
+                            </div>
+                            <p className="mt-0.5 text-caption text-text-secondary">
+                              {liveGroups.length
+                                ? `${liveCount} 张 · ${formatSize(liveBytes)} · ${liveGroups.length} 篇文档`
+                                : <span className="text-emerald-600 dark:text-emerald-400">无</span>}
+                            </p>
+                          </div>
+                          {!!liveGroups.length && (
+                            <button
+                              type="button"
+                              disabled={imageCleaning || imageScanning}
+                              onClick={() => void cleanUnreferencedImages()}
+                              className="shrink-0 rounded bg-rose-50 px-2.5 py-1 text-label font-medium text-rose-600 hover:bg-rose-100 disabled:opacity-40 dark:bg-rose-950/60 dark:text-rose-400 dark:hover:bg-rose-900/50"
+                            >
+                              {imageCleaning ? '清理中…' : `清除 ${liveCount} 张`}
+                            </button>
+                          )}
+                        </div>
+                        {!!liveGroups.length && (
+                          <div className="mt-1.5 max-h-[110px] space-y-1 overflow-y-auto">
+                            {liveGroups.map((group) => (
+                              <div key={group.documentPath} className="flex items-center justify-between gap-2">
+                                <span
+                                  className="min-w-0 truncate font-mono text-caption text-text-secondary"
+                                  title={group.documentPath}
+                                >
+                                  {group.documentPath}
+                                </span>
+                                <span className="shrink-0 font-mono text-caption text-text-secondary">
+                                  {group.unreferenced.length} 张 · {formatSize(group.totalBytes)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )
+                })()}
 
                 {imageCleanNotice && (
                   <p className="mt-1.5 text-caption text-emerald-600 dark:text-emerald-400">{imageCleanNotice}</p>

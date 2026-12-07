@@ -49,6 +49,10 @@ export interface UnreferencedImageGroup {
   unreferenced: string[]    // 未引用图片相对工作区根的 POSIX 路径列表
   totalAssets: number       // 该文档附件目录下的文件总数
   totalBytes: number        // 未引用图片总字节数
+  /** 该文档已被删除：附件目录成为孤儿，unreferenced 为整目录清理目标（assets/<文档名>/ 目录路径） */
+  orphanedDocument?: boolean
+  /** 孤儿目录内未引用文件总数（仅 orphanedDocument 时有意义） */
+  orphanFileCount?: number
 }
 
 /** 全工作区未引用图片扫描结果 */
@@ -58,7 +62,11 @@ export interface WorkspaceUnreferencedImagesSummary {
   totalUnreferenced: number // 未引用图片总数
   totalBytes: number        // 可释放空间（字节）
   groups: UnreferencedImageGroup[]
+  skippedReferenced: number // 仍被其他存活文档引用而剔除的文件数
 }
+
+/** 文档附件级联（删除回收 / 重命名迁移 / 跨工作区移动随迁）覆盖的文本型文档扩展名集合 */
+export const ASSET_CASCADE_EXTENSIONS = new Set(['.md', '.markdown', '.txt', '.html', '.htm'])
 
 /** 工作区版本管理（Git）状态；主进程解析 porcelain v2 后提供给界面 */
 export interface GitFileChange {
