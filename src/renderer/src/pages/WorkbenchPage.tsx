@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import {
   useWorkbenchStore,
   WORKBENCH_MIN_EDITOR_WIDTH,
@@ -8,17 +8,17 @@ import {
 import { useAppStore } from '../store/appStore'
 import WorkbenchFileTree from '../components/workbench/WorkbenchFileTree'
 import WorkbenchEditor from '../components/workbench/WorkbenchEditor'
-import KbSidebarSlot from '../components/workbench/KbSidebarSlot'
+import KbSidebarPanelsHost, {
+  KB_DOCK_WIDTH,
+  KB_SECONDARY_BODY_MIN
+} from '../components/workbench/KbSidebarPanelsHost'
 import WorkbenchWebTabsHost from '../components/workbench/WorkbenchWebTabsHost'
 import WorkbenchQuickOpenModal from '../components/workbench/WorkbenchQuickOpenModal'
-import { requestUploadNodesToAi, routeAskSidebarToSlot } from '../components/workbench/workbenchAiEvents'
+import { requestUploadNodesToAi, routeAskSidebarToPanel } from '../components/workbench/workbenchAiEvents'
 import { AppIcon } from '../components/icons/AppIcon'
 import { StatusBanner } from '../components/ui/FormControls'
 import { waitForNextBrowserUsePaneWcId } from '../services/browserUseBridge'
-import { createKbBrowserBinding, ensureKbBrowserSeeded, kbBrowserPaneKey } from '../components/workbench/kbBrowserSlotStore'
-
-/** 双槽时单槽最小宽度（px），与槽位内容可读性下限对应 */
-const KB_SLOT_MIN_WIDTH = 220
+import { createKbBrowserBinding, ensureKbBrowserSeeded, kbBrowserPaneKey } from '../components/workbench/kbBrowserPanelStore'
 
 interface WorkbenchPageProps {
   isActive?: boolean
@@ -31,9 +31,11 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
   const rightPaneWidth = useWorkbenchStore((s) => s.rightPaneWidth)
   const isLeftCollapsed = useWorkbenchStore((s) => s.isLeftCollapsed)
   const sidebarOpen = useWorkbenchStore((s) => s.sidebarOpen)
-  const sidebarSlots = useWorkbenchStore((s) => s.sidebarSlots)
-  const sidebarRatio = useWorkbenchStore((s) => s.sidebarRatio)
-  const setSidebarRatio = useWorkbenchStore((s) => s.setSidebarRatio)
+  const hasKbPanels = useWorkbenchStore((s) => Object.keys(s.kbPanels).length > 0)
+  const secondaryOrderLen = useWorkbenchStore((s) => s.kbSecondary.order.length)
+  const secondaryOpen = useWorkbenchStore((s) => s.kbSecondary.open)
+  const kbPrimaryWidth = useWorkbenchStore((s) => s.kbPrimaryWidth)
+  const hasAiPanel = useWorkbenchStore((s) => Object.values(s.kbPanels).some((p) => p.kind === 'ai'))
   const setLeftPaneWidth = useWorkbenchStore((s) => s.setLeftPaneWidth)
   const setRightPaneWidth = useWorkbenchStore((s) => s.setRightPaneWidth)
   const error = useWorkbenchStore((s) => s.error)
@@ -46,10 +48,9 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
 
   const [isDraggingLeft, setIsDraggingLeft] = useState(false)
   const [isDraggingRight, setIsDraggingRight] = useState(false)
-  const [isDraggingRatio, setIsDraggingRatio] = useState(false)
-  // 侧边栏折叠后内容保活挂载：配合类型内容的 collapse grace 生命周期
-  //（AI 挂起/卸载前保存草稿与 URL），短时反复开合不重载网页。
-  const [slotsMounted, setSlotsMounted] = useState<boolean>(() => sidebarOpen && sidebarSlots.length > 0)
+  // 侧边栏折叠后内容保活挂载：单容器 CSS 排序架构下面板实例永不卸载（销毁除外），
+  // 整体收起只是 display 切换；零实例时才真正卸载宿主（重开为空态重新播种）。
+  const [hostMounted, setHostMounted] = useState<boolean>(() => sidebarOpen && hasKbPanels)
 
   // 初始化加载上次偏好与工作区
   useEffect(() => {
@@ -57,23 +58,22 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
   }, [initWorkbench])
 
   // 「在侧边栏中提问」workbench 模式路由单例：必须在页面级订阅而非 AI 实例内——
-  // 槽位从未使用 ai 类型时实例不存在，实例级订阅形成无监听者死路（独立审核 P1-3）。
+  // 面板从未创建过 AI 实例时实例级订阅形成无监听者死路（独立审核 P1-3）。
   // productMode 守卫与 MainPage 的消费互斥（那边对 workbench 模式提前 return）。
   useEffect(() => {
     const unsubscribe = window.api.onMainAskSidebar?.(({ text, wcId }) => {
       if (useAppStore.getState().productMode !== 'workbench') return
-      routeAskSidebarToSlot({ text, wcId })
+      routeAskSidebarToPanel({ text, wcId })
     })
     return () => unsubscribe?.()
   }, [])
 
-  // browseruse:create-pane 仲裁应答（文档工作台落地，编辑区网页标签 redesign）：
+  // browseruse:create-pane 仲裁应答（文档工作台落地）：
   // Agent browser 工具需要面板时按三条规则决定落点——
-  //   1. 侧边栏已有浏览器槽位：沿用既有复用逻辑（起始页原地导航，其余追加新标签）；
+  //   1. 侧边栏已有浏览器面板：复用（起始页原地导航，其余追加新标签，按位置矩阵激活）；
   //   2. 请求不带网址且编辑区存在最近使用的网页标签：激活它让网页重新可见并登记；
   //   3. 其他情况：编辑区新开网页标签并激活（Agent 通常在侧边栏对话，
   //      落主编辑区正好形成「左侧对话、主区宽屏网页」布局）。
-  // 不再转换用户的侧边栏槽位（ensureBrowserSlot 的 allowConvert 分支已随规则 1 之外的需求删除）。
   // 仲裁路由唯一性：仅 productMode === 'workbench' 时应答，自由工作台模式由
   // FreeWorkbenchPage 落地，两边同时应答时先到者生效，错误应答会抢占成功路径。
   useEffect(() => {
@@ -87,9 +87,9 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
       const state = useWorkbenchStore.getState()
       const initialUrl = typeof url === 'string' ? url.trim() : ''
 
-      // 规则 1：侧边栏已有浏览器槽位——复用（原有行为不变）
-      const existingBrowserSlot = state.sidebarSlots.find((slot) => slot.type === 'browser')
-      if (!existingBrowserSlot) {
+      // 规则 1 前置判定：侧边栏浏览器面板是否存在（单例）
+      const existingBrowserPanel = Object.values(state.kbPanels).find((p) => p.kind === 'browser')
+      if (!existingBrowserPanel) {
         // 规则 2：不带网址且编辑区存在最近使用的网页标签——激活复用
         //（编辑区显示文件时该网页仍保持挂载，激活只是恢复显示并重新登记，不重新加载）
         if (!initialUrl && state.editorWebActiveId) {
@@ -140,34 +140,34 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         return
       }
 
-      const slotId = state.ensureBrowserSlot()
-      if (!slotId) {
-        reply({ error: '无法创建浏览器槽位：侧边栏不可用' })
+      const panelId = state.ensureBrowserPanel()
+      if (!panelId) {
+        reply({ error: '无法创建浏览器面板：侧边栏不可用' })
         return
       }
-      const paneId = kbBrowserPaneKey(slotId)
+      const paneId = kbBrowserPaneKey(panelId)
       if (!initialUrl) {
         // 起始页形态：无实体 webview，无 wcId 可等，直接回执面板身份（与 free 侧同语义）
         reply({ paneId })
         return
       }
       // 同步播种 + 直接导航首个标签：渲染后 FreeWebTabView 就绪即登记 wcId
-      ensureKbBrowserSeeded(slotId)
-      const seeded = useWorkbenchStore.getState().slotBrowser[slotId]
+      ensureKbBrowserSeeded(panelId)
+      const seeded = useWorkbenchStore.getState().panelBrowser[panelId]
       if (!seeded?.tabs[0]) {
-        reply({ paneId, error: '浏览器槽位播种失败' })
+        reply({ paneId, error: '浏览器面板播种失败' })
         return
       }
-      const binding = createKbBrowserBinding(slotId).actions
+      const binding = createKbBrowserBinding(panelId).actions
       const firstTab = seeded.tabs[0]
       if (!firstTab.url && seeded.tabs.length === 1) {
         // 空白起始页原地导航（对齐 free 侧新面板行为）
         binding.webNavigateTab(firstTab.id, initialUrl, 'agent')
       } else {
-        // 复用已有槽位：新开标签，不覆盖用户当前页面（对齐外链内开语义）
+        // 复用已有面板：新开标签，不覆盖用户当前页面（对齐外链内开语义）
         binding.webAddTab(initialUrl, 'agent')
       }
-      // waiter-only 等待：复用槽位时 fast-path 会命中旧标签的 wcId，
+      // waiter-only 等待：复用面板时 fast-path 会命中旧标签的 wcId，
       // 必须把本次导航新挂载的 webview 交给 main（契约差异见 browserUseBridge）
       void waitForNextBrowserUsePaneWcId(paneId, 6000).then((wcId) => {
         if (wcId === null) {
@@ -180,18 +180,29 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
     return unsubscribe
   }, [])
 
-  // 槽位挂载的进入/退出：有槽位且展开（或曾展开过）即保持挂载；
-  // 全部槽位关闭（数组清空）才真正卸载——重开为空态重新播种。
+  // 宿主挂载的进入/退出：有实例且展开（或曾展开过）即保持挂载；
+  // 全部实例销毁（kbPanels 清空）才真正卸载——重开为空态重新播种。
   useEffect(() => {
-    if (sidebarSlots.length === 0) {
-      setSlotsMounted(false)
-      return
-    }
-    if (sidebarOpen) setSlotsMounted(true)
-  }, [sidebarOpen, sidebarSlots.length])
+    // 零实例时也保持挂载：空态的类型选择触发器是唯一的无路由自助入口，
+    // 卸载宿主会让零实例用户陷入死胡同（host 消失后无任何创建路径）。
+    if (sidebarOpen) setHostMounted(true)
+  }, [sidebarOpen])
 
-  const sidebarVisible = sidebarOpen && sidebarSlots.length > 0
-  const isDualSlots = sidebarSlots.length === 2
+  // sidebarVisible 只绑 sidebarOpen：零实例时主栏空态类型选择器是唯一的无路由自助入口，
+  // 宽度归零会让它不可见（空态死胡同复活）；hasKbPanels 只参与拖拽感应等细节判定
+  const sidebarVisible = sidebarOpen
+  const dockVisible = secondaryOrderLen > 0
+  const secondaryExpanded = sidebarOpen && secondaryOpen && dockVisible
+
+  // 右栏几何（dev-plan 宽度体系）：主栏宽 = kbPrimaryWidth（300–560 可调）/ dock 固定 36 /
+  // 副栏内容弹性 360–480。折叠态（dock-only）= 主栏宽 + 36；dock 空 = 主栏宽；
+  // 副栏展开 = rightPaneWidth（拖拽的是总宽，
+  // 副栏内容区被动吸收差额）。容器恒占 rightPaneWidth——inner 裁剪后的视觉对齐由
+  // 副栏展开态的弹性吸收保证，折叠/无副栏态内容左对齐、右侧空白裁掉（overflow hidden）。
+  const chromeWidth = kbPrimaryWidth + (dockVisible ? KB_DOCK_WIDTH : 0)
+  const containerWidth = secondaryExpanded
+    ? Math.max(rightPaneWidth, chromeWidth + KB_SECONDARY_BODY_MIN)
+    : chromeWidth
 
   const startPaneDrag = useCallback(
     (
@@ -201,19 +212,38 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
       e.preventDefault()
       const splitter = e.currentTarget
       const pointerId = e.pointerId
-      splitter.setPointerCapture(pointerId)
+      // 合成事件或指针已取消的场景 setPointerCapture 会抛 NotFoundError，
+      // 捕获失败不阻断拖拽（后续 move/up 监听仍挂在 window 上）
+      try {
+        splitter.setPointerCapture(pointerId)
+      } catch {
+        // ignore
+      }
       const setDragging = side === 'left' ? setIsDraggingLeft : setIsDraggingRight
       setDragging(true)
       let currentWidth =
         side === 'left'
           ? useWorkbenchStore.getState().leftPaneWidth
           : useWorkbenchStore.getState().rightPaneWidth
+      let lastClientX = e.clientX
+      let draggedPrimaryWidth = false
       const handlePointerMove = (moveEvent: PointerEvent) => {
         // 拖拽高频过程中仅更新内存状态，避免每帧高频 IPC 写盘引发界面粘滞卡顿
-        currentWidth =
-          side === 'left'
-            ? setLeftPaneWidth(moveEvent.clientX, false)
-            : setRightPaneWidth(window.innerWidth - moveEvent.clientX, false)
+        if (side === 'left') {
+          currentWidth = setLeftPaneWidth(moveEvent.clientX, false)
+        } else if (useWorkbenchStore.getState().kbSecondary.open && useWorkbenchStore.getState().kbSecondary.order.length > 0) {
+          // 副栏展开：外侧拖拽调总宽（副栏弹性吸收差额）
+          currentWidth = setRightPaneWidth(window.innerWidth - moveEvent.clientX, false)
+        } else {
+          // 副栏折叠/无副栏：内容宽度固定，拖拽改主栏宽度（与内部分割条同一语义）
+          const st = useWorkbenchStore.getState()
+          // 侧边栏在窗口右缘：向左拖（clientX 减小）= 变宽，delta 取反
+          const nextWidth = st.kbPrimaryWidth - (moveEvent.clientX - lastClientX)
+          lastClientX = moveEvent.clientX
+          currentWidth = nextWidth
+          draggedPrimaryWidth = true
+          st.setKbPrimaryWidth(nextWidth, false)
+        }
       }
       const handlePointerUp = () => {
         setDragging(false)
@@ -225,10 +255,15 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         window.removeEventListener('pointermove', handlePointerMove)
         window.removeEventListener('pointerup', handlePointerUp)
         // 拖拽结束时单次持久化落盘
-        void window.api.storeSet(
-          side === 'left' ? 'workbench_leftPaneWidth' : 'workbench_rightPaneWidth',
-          currentWidth
-        )
+        if (draggedPrimaryWidth) {
+          // 折叠态拖拽调的是主栏宽度——经 store setter 一次性持久化到 workbench_kbPanels.primaryWidth
+          useWorkbenchStore.getState().setKbPrimaryWidth(currentWidth, true)
+        } else {
+          void window.api.storeSet(
+            side === 'left' ? 'workbench_leftPaneWidth' : 'workbench_rightPaneWidth',
+            currentWidth
+          )
+        }
       }
       window.addEventListener('pointermove', handlePointerMove)
       window.addEventListener('pointerup', handlePointerUp)
@@ -260,7 +295,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
       style={{ display: isActive ? 'flex' : 'none' }}
     >
       {/* 调整窗格宽度时的透明事件保护遮罩 */}
-      {(isDraggingLeft || isDraggingRight || isDraggingRatio) && (
+      {(isDraggingLeft || isDraggingRight) && (
         <div className="fixed inset-0 z-popover cursor-col-resize select-none bg-transparent" />
       )}
 
@@ -339,11 +374,11 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         </div>
         <WorkbenchQuickOpenModal />
 
-        {/* 右栏可拖拽 Splitter */}
+        {/* 右栏可拖拽 Splitter：仅副栏展开时可用——折叠/无副栏态内容宽度固定，拖拽无意义 */}
         {sidebarVisible && (
           <div
             onPointerDown={handleRightSplitterPointerDown}
-            className={`group relative w-[10px] -mr-[5px] h-full cursor-col-resize z-dropdown select-none shrink-0 ${
+            className={`group relative w-[10px] -mr-[5px] h-full z-dropdown select-none shrink-0 cursor-col-resize ${
               isDraggingRight ? 'bg-primary/60' : 'bg-transparent'
             }`}
             title="拖拽调整侧边栏宽度"
@@ -356,92 +391,20 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
           </div>
         )}
 
-        {/* 右栏：侧边栏槽位容器（1~2 个槽位，类型按槽位可切换，保活挂载） */}
+        {/* 右栏：主/副侧边栏容器（单容器 CSS 排序——面板实例池在宿主内绝对定位，
+            整体收起时 display:none 保活，副栏折叠态容器缩为 360+36 窄条） */}
         <div
-          className="h-full shrink-0 overflow-hidden rounded-tl-xl bg-white dark:bg-gray-900 border-t border-black/5 dark:border-white/5"
+          className="h-full shrink-0 overflow-hidden rounded-tl-xl bg-white dark:bg-gray-900 border-t border-black/5 dark:border-white/5 relative"
           style={{
-            width: sidebarVisible ? `${rightPaneWidth}px` : 0,
-            maxWidth: sidebarVisible
-              ? `calc(100% - ${!isLeftCollapsed ? `${leftPaneWidth}px - 10px` : '5px'} - ${WORKBENCH_MIN_EDITOR_WIDTH}px)`
-              : undefined,
-            display: slotsMounted ? 'flex' : 'none'
+            width: sidebarVisible ? `${containerWidth}px` : 0,
+            display: hostMounted ? 'block' : 'none'
           }}
         >
-          {slotsMounted && sidebarSlots.map((slot, index) => (
-            <Fragment key={slot.id}>
-              {isDualSlots && index === 1 && (
-                <div
-                  onPointerDown={(e) => {
-                    e.preventDefault()
-                    const splitter = e.currentTarget
-                    const pointerId = e.pointerId
-                    splitter.setPointerCapture(pointerId)
-                    setIsDraggingRatio(true)
-                    // splitter 与槽位包装同为右栏容器直接子级（Fragment 无 DOM），
-                    // parentElement 即容器本身；多上一层会取到页面根行（近窗口宽），
-                    // 比例与最小宽保护全部被稀释失效
-                    const container = splitter.parentElement
-                    const containerWidth = container?.clientWidth ?? rightPaneWidth
-                    let currentRatio = useWorkbenchStore.getState().sidebarRatio
-                    const handlePointerMove = (moveEvent: PointerEvent): void => {
-                      if (!container) return
-                      const rect = container.getBoundingClientRect()
-                      const raw = (moveEvent.clientX - rect.left) / Math.max(1, rect.width)
-                      const minRatio = KB_SLOT_MIN_WIDTH / Math.max(1, containerWidth)
-                      const clamped = Math.min(1 - minRatio, Math.max(minRatio, raw))
-                      currentRatio = clamped
-                      setSidebarRatio(clamped, false)
-                    }
-                    const handlePointerUp = (): void => {
-                      setIsDraggingRatio(false)
-                      try {
-                        splitter.releasePointerCapture(pointerId)
-                      } catch {
-                        // ignore
-                      }
-                      window.removeEventListener('pointermove', handlePointerMove)
-                      window.removeEventListener('pointerup', handlePointerUp)
-                      setSidebarRatio(currentRatio, true)
-                    }
-                    window.addEventListener('pointermove', handlePointerMove)
-                    window.addEventListener('pointerup', handlePointerUp)
-                  }}
-                  className={`group relative w-[10px] -mx-[5px] h-full cursor-col-resize z-dropdown select-none shrink-0 ${
-                    isDraggingRatio ? 'bg-primary/60' : 'bg-transparent'
-                  }`}
-                  title="拖拽调整两侧边栏比例"
-                >
-                  <div
-                    className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-px transition-colors group-hover:bg-blue-500/40 ${
-                      isDraggingRatio ? 'bg-primary/60' : 'bg-black/[0.12] dark:bg-white/[0.14]'
-                    }`}
-                  />
-                </div>
-              )}
-              <div
-                className="h-full min-w-0 flex"
-                style={{
-                  flex: isDualSlots
-                    ? index === 0
-                      ? sidebarRatio
-                      : 1 - sidebarRatio
-                    : 1,
-                  minWidth: isDualSlots ? KB_SLOT_MIN_WIDTH : 0
-                }}
-              >
-                <KbSidebarSlot
-                  slotId={slot.id}
-                  type={slot.type}
-                  isActive={isActive}
-                  sidebarVisible={sidebarVisible}
-                />
-              </div>
-            </Fragment>
-          ))}
+          {hostMounted && <KbSidebarPanelsHost isActive={isActive} />}
         </div>
 
-        {/* 当拖拽工作区文件且视野内没有 AI 槽位时，右侧显示展开停靠感应区（绝对浮层，避免挤压中间编辑器导致抖动） */}
-        {draggingNodes && !(sidebarVisible && sidebarSlots.some((s) => s.type === 'ai')) && (
+        {/* 当拖拽工作区文件且视野内没有 AI 面板时，右侧显示展开停靠感应区（绝对浮层，避免挤压中间编辑器导致抖动） */}
+        {draggingNodes && !(sidebarVisible && hasAiPanel) && (
           <div
             onDragOver={(e) => {
               e.preventDefault()

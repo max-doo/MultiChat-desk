@@ -526,10 +526,13 @@ function MainApp(): JSX.Element {
           setCurrentPage('main')
           setProductMode('workbench')
           const workbench = useWorkbenchStore.getState()
-          const agentSlot = workbench.focusSlotType('agent')
-          // 历史跳转语义落在 focusSlotType 命中的槽位实例上：
-          // 已有 Agent 槽位则聚焦复用，没有则旁开/创建（会话键与槽位 id 绑定）。
-          const instanceKey = agentSlot === 'slot2' ? 'ai2' : 'ai'
+          const agentPanelId = workbench.routeKbPanel('agent')
+          // 历史跳转语义落在矩阵命中的面板实例上：已有 Agent 面板则聚焦复用
+          //（取最近活跃实例），没有则副栏创建；会话键由实例身份派生——
+          // 迁移面板继承 'ai'/'ai2' 老键，新建为 kb-panel-{id}。
+          if (!agentPanelId) return
+          const panel = useWorkbenchStore.getState().kbPanels[agentPanelId]
+          const instanceKey = panel?.agentSessionKey ?? `kb-panel-${agentPanelId}`
           const agent = getAgentSessionStore(instanceKey).getState()
           void agent.initListeners()
           const session = agent.sessions.find((s) => s.id === sessionId)

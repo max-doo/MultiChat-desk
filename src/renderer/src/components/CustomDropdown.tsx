@@ -137,9 +137,24 @@ function CustomDropdown<T = string>({
       }
       const menuRect = menu.getBoundingClientRect()
       const margin = direction === 'up' ? 8 : 4
-      const top = direction === 'up'
+      // 垂直方向视口钳制：up 锚点贴屏幕顶部（dock 底部 + 等触发器）会把菜单顶出
+      // 视口上缘（实证 top=-73px），down 锚点贴底则溢出下缘——首选方向溢出时
+      // 翻转到另一侧，仍装不下才硬钳进视口（菜单自身 max-h 滚动兜底）
+      const vGutter = 8
+      let top = direction === 'up'
         ? anchorRect.top - margin - menuRect.height
         : anchorRect.bottom + margin
+      if (direction === 'up' && top < vGutter) {
+        const flippedDown = anchorRect.bottom + margin
+        top = flippedDown + menuRect.height <= window.innerHeight - vGutter
+          ? flippedDown
+          : vGutter
+      } else if (direction === 'down' && top + menuRect.height > window.innerHeight - vGutter) {
+        const flippedUp = anchorRect.top - margin - menuRect.height
+        top = flippedUp >= vGutter
+          ? flippedUp
+          : Math.max(vGutter, window.innerHeight - menuRect.height - vGutter)
+      }
       const rawLeft = dropdownWidth.includes('right-0')
         ? anchorRect.right - menuRect.width
         : anchorRect.left

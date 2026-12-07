@@ -1,11 +1,11 @@
-// 知识库浏览器槽位的 store 适配层（redesign）
+// 知识库浏览器面板的 store 适配层（主/副双栏 redesign）
 //
-// 浏览器槽位的标签状态落在 workbenchStore.slotBrowser[slotId]（持久化进
-// workbench_sidebarSlots 快照），但下层件（FreeWebTabStrip/FreeWebTabView/useWebTabLRU）
-// 期望 free web 栈的操作契约。本文件把 workbenchStore 的槽位切片包装成
+// 浏览器面板的标签状态落在 workbenchStore.panelBrowser[panelId]（持久化进
+// workbench_kbPanels 快照），但下层件（FreeWebTabStrip/FreeWebTabView/useWebTabLRU）
+// 期望 free web 栈的操作契约。本文件把 workbenchStore 的面板切片包装成
 // WebTabStoreBinding：操作语义逐一对齐 freeWorkbenchStore.web* 通道
 //（激活打点/跨 host 缩放重置/关闭相邻激活/导航弃快照），自由工作台侧零牵连。
-import { useWorkbenchStore, type KbSlotId, type KbBrowserTabSnapshot } from '../../store/workbenchStore'
+import { useWorkbenchStore, type KbBrowserTabSnapshot } from '../../store/workbenchStore'
 import { useAppStore } from '../../store/appStore'
 import { nextFreeId } from '../../../../shared/utils/freeLayout'
 import {
@@ -21,29 +21,29 @@ import {
   navigateSnapshot
 } from './kbBrowserTabOps'
 
-/** governor 注册键空间：与自由面板的 pane id 天然不冲突（kb-browser-slot1/slot2） */
-export function kbBrowserPaneKey(slotId: KbSlotId): string {
-  return `kb-browser-${slotId}`
+/** governor 注册键空间：与自由面板的 pane id 天然不冲突（kb-panel-{panelId}） */
+export function kbBrowserPaneKey(panelId: string): string {
+  return `kb-panel-${panelId}`
 }
 
-function readTabs(slotId: KbSlotId): { tabs: KbBrowserTabSnapshot[]; activeTabId: string } | null {
-  return useWorkbenchStore.getState().slotBrowser[slotId] ?? null
+function readTabs(panelId: string): { tabs: KbBrowserTabSnapshot[]; activeTabId: string } | null {
+  return useWorkbenchStore.getState().panelBrowser[panelId] ?? null
 }
 
 function writeTabs(
-  slotId: KbSlotId,
+  panelId: string,
   mutate: (current: { tabs: KbBrowserTabSnapshot[]; activeTabId: string }) => { tabs: KbBrowserTabSnapshot[]; activeTabId: string }
 ): void {
-  const current = readTabs(slotId)
+  const current = readTabs(panelId)
   if (!current) return
   const next = mutate(current)
   if (next === current) return
-  useWorkbenchStore.getState().setSlotBrowser(slotId, next)
+  useWorkbenchStore.getState().setPanelBrowser(panelId, next)
 }
 
-/** 槽位首次转浏览器类型时播种一个空白起始页标签（幂等） */
-export function ensureKbBrowserSeeded(slotId: KbSlotId): void {
-  const current = readTabs(slotId)
+/** 面板首次创建时播种一个空白起始页标签（幂等） */
+export function ensureKbBrowserSeeded(panelId: string): void {
+  const current = readTabs(panelId)
   if (current && current.tabs.length > 0) return
   const tab: KbBrowserTabSnapshot = {
     id: nextFreeId('tab'),
@@ -52,16 +52,16 @@ export function ensureKbBrowserSeeded(slotId: KbSlotId): void {
     isHibernated: false,
     hibernatedSnapshot: null
   }
-  useWorkbenchStore.getState().setSlotBrowser(slotId, { tabs: [tab], activeTabId: tab.id })
+  useWorkbenchStore.getState().setPanelBrowser(panelId, { tabs: [tab], activeTabId: tab.id })
 }
 
 /**
- * 构造浏览器槽位的 WebTabStoreBinding。
- * 操作语义与 freeWorkbenchStore.web* 对齐（注释指向对应行为）；
+ * 构造浏览器面板的 WebTabStoreBinding。
+ * 操作语义与 freeWorkbenchStore.web* 对齐；
  * 返回对象在调用处用 useMemo 固定引用。
  */
-export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
-  const paneKey = kbBrowserPaneKey(slotId)
+export function createKbBrowserBinding(panelId: string): WebTabStoreBinding {
+  const paneKey = kbBrowserPaneKey(panelId)
   return {
     actions: {
       webAddTab: (url, source = 'user') => {
@@ -73,13 +73,13 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
           hibernatedSnapshot: null
         }
         markBrowserNavigation(paneKey, tab.id, source)
-        writeTabs(slotId, (current) => ({
+        writeTabs(panelId, (current) => ({
           tabs: [...current.tabs, tab],
           activeTabId: tab.id
         }))
       },
       webCloseTab: (tabId) => {
-        writeTabs(slotId, (current) => {
+        writeTabs(panelId, (current) => {
           if (current.tabs.length <= 1) return current
           const index = current.tabs.findIndex((t) => t.id === tabId)
           if (index < 0) return current
@@ -93,23 +93,22 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
         })
         // 运行时键同步清理（对齐 free.webCloseTab）：实例消亡后 LRU 打点与强休标记均无意义，
         // 手动休眠引入的标记随反复开关只进不出会让这两个内存表随会话长期累积。
-        // 置 writeTabs 之后：读快照一致性无关紧要，这两个表本就是宽松的运行时索引。
         useAppStore.getState().activeWebviewTimes.delete(`${paneKey}::${tabId}`)
         dropGovernorHibernatedMark(paneKey, tabId)
       },
       webActivateTab: (tabId) => {
-        const current = readTabs(slotId)
+        const current = readTabs(panelId)
         if (!current || current.activeTabId === tabId) return
         if (!current.tabs.some((t) => t.id === tabId)) return
         // LRU 活跃打点 + 消费 Governor 强休标记（对齐 free.webActivateTab）
         useAppStore.getState().activeWebviewTimes.set(`${paneKey}::${tabId}`, Date.now())
         consumeGovernorHibernatedTab(paneKey, tabId)
-        writeTabs(slotId, (prev) => ({ ...prev, activeTabId: tabId }))
+        writeTabs(panelId, (prev) => ({ ...prev, activeTabId: tabId }))
       },
       webNavigateTab: (tabId, url, source = 'user') => {
         const trimmed = url.trim()
         markBrowserNavigation(paneKey, tabId, source)
-        writeTabs(slotId, (current) => {
+        writeTabs(panelId, (current) => {
           const nextTabs = current.tabs.map((t) => {
             if (t.id !== tabId) return t
             // 显式导航弃休眠快照/跨 host 重置缩放/回起始页清空元数据：
@@ -120,7 +119,7 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
         })
       },
       webUpdateTabMeta: (tabId, meta) => {
-        writeTabs(slotId, (current) => {
+        writeTabs(panelId, (current) => {
           let changed = false
           const nextTabs = current.tabs.map((t) => {
             if (t.id !== tabId) return t
@@ -132,7 +131,7 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
         })
       },
       webSetTabZoom: (tabId, zoomFactor) => {
-        writeTabs(slotId, (current) => {
+        writeTabs(panelId, (current) => {
           let changed = false
           const nextTabs = current.tabs.map((t) => {
             if (t.id !== tabId) return t
@@ -144,7 +143,7 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
         })
       },
       webSetTabHibernation: (tabId, hibernated, snapshot) => {
-        writeTabs(slotId, (current) => {
+        writeTabs(panelId, (current) => {
           const nextTabs = current.tabs.map((t) => {
             if (t.id !== tabId) return t
             return applySnapshotHibernation(t, hibernated, snapshot)
@@ -154,7 +153,7 @@ export function createKbBrowserBinding(slotId: KbSlotId): WebTabStoreBinding {
       }
     },
     reader: {
-      getPane: () => readTabs(slotId)
+      getPane: () => readTabs(panelId)
     }
   }
 }

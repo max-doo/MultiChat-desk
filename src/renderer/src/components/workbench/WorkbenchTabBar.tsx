@@ -303,12 +303,9 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
   // 编辑区网页标签快照与 favicon 投影（标签胶囊/溢出列表/Ctrl+Tab 弹窗共用）。
   // 自由组合文件面板中 editorWebTabs 恒为空对象，这里退化为纯文件标签渲染。
   const editorWebTabs = useWorkbenchStore((s) => s.editorWebTabs)
-  const sidebarSlots = useWorkbenchStore((s) => s.sidebarSlots)
-  // 「移到侧边栏」可用条件：已有浏览器槽位或槽位未满（与 tryOpenInBrowserSlot 的落点规则同口径）
-  const canMoveToSidebar = useMemo(
-    () => sidebarSlots.some((slot) => slot.type === 'browser') || sidebarSlots.length < 2,
-    [sidebarSlots]
-  )
+  // 「移到侧边栏」可用条件：浏览器面板是单例且总能按矩阵创建/收编，
+  // 仅要求 URL 存在——不再有槽位满员约束（标签式副栏容量无上限语义）。
+  const canMoveToSidebar = true
   const webFavicons = useMemo(() => {
     const next: Record<string, string> = {}
     for (const [tabId, snapshot] of Object.entries(editorWebTabs)) {

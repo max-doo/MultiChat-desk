@@ -185,8 +185,8 @@ export function AgentReplySelectionCapsule({
     const anchorRect = current.range.getBoundingClientRect()
     setCapture(null)
     if (!isFreeMode) {
-      const targetSlot = useWorkbenchStore.getState().focusSlotType('ai')
-      requestAskWebview({ text: current.text, target: targetSlot })
+      const targetPanel = useWorkbenchStore.getState().routeKbPanel('ai')
+      requestAskWebview({ text: current.text, target: targetPanel })
       return
     }
     const outcome = runCompanionQuickAction(current.text, 'raw')

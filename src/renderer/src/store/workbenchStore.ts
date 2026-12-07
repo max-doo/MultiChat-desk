@@ -74,6 +74,7 @@ import {
 import { nextFreeId } from '../../../shared/utils/freeLayout'
 import { markBrowserNavigation } from '../services/browserHistoryBridge'
 import type { BrowserHistoryNavigationSource } from '../../../shared/types/browserHistory'
+import { runPanelDisposer } from '../components/workbench/kbPanelDisposers'
 
 export type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict'
 export interface SaveActiveFileResult {
@@ -100,6 +101,246 @@ export interface KbSidebarSlot {
   type: KbSlotType
 }
 
+// ---------------------------------------------------------------------------
+// 面板实例模型（主/副双栏 redesign，docs/workbench/kb-sidebar-primary-secondary-dev-plan.md）
+//
+// 面板实例是一等对象：身份（panelId）与位置（主栏/副栏）解耦，
+// 换位/收编/交换只是位置字段迁移。保活由「单容器 CSS 排序」承载：
+// 全部实例的 React 树永不移动、永不卸载（销毁除外），位置变化纯靠定位类。
+// ---------------------------------------------------------------------------
+
+/** 面板实例类型（与旧槽位类型同域） */
+export type KbPanelKind = 'ai' | 'agent' | 'browser' | 'mindmap' | 'terminal'
+
+/**
+ * 面板实例身份。
+ * - ai：平台绑定实例，platform 创建时绑定不可切换（换平台=新开实例），同平台全局至多一个；
+ * - agent：会话实例可多开，agentSessionKey 为会话归属键（迁移继承 'ai'/'ai2' 老键）；
+ * - browser/terminal/mindmap：单例，全局至多一个实例。
+ */
+export interface KbPanelInstance {
+  id: string
+  kind: KbPanelKind
+  /** 仅 kind='ai'：绑定的平台 id（appStore.models 的 modelId） */
+  platform?: string
+  /** 仅 kind='agent'：Agent 会话实例键（agent_pane_prefs/pin 归属），新建实例为 kb-panel-{id} */
+  agentSessionKey?: string
+  createdAt: number
+  /** 最近一次被激活/换位/路由命中的时间：Agent 多实例路由取最新者 */
+  lastActiveAt: number
+}
+
+/** 面板位置派生态（不存储，由 kbPrimary/kbSecondary 派生） */
+export type KbPanelLocation = 'primary' | 'cache' | 'secondary' | 'gone'
+
+// ── 面板实例模型辅助（模块级纯函数；store 动作实现共享） ──
+
+/** 会话内 panelId 防撞计数（时间戳+计数双因子，重启后时间戳天然错位） */
+let kbPanelSeqCounter = 0
+
+/** 侧边栏是否存在任何面板实体（宽度预留/可见性判定的语义键——替代旧 slots.length） */
+function kbSidebarHasPanels(state: Pick<WorkbenchStoreState, 'kbPanels'>): boolean {
+  return Object.keys(state.kbPanels).length > 0
+}
+
+/** 副栏展开语义（窗口双栏最小宽度改绑对象——替代旧 slots.length===2） */
+function kbSecondaryExpanded(
+  state: Pick<WorkbenchStoreState, 'kbSecondary'>,
+  sidebarOpen = true
+): boolean {
+  return sidebarOpen && state.kbSecondary.open && state.kbSecondary.order.length > 0
+}
+
+interface KbPositionedState {
+  kbPrimary: KbPrimaryState
+  kbSecondary: KbSecondaryState
+  kbPanels: Record<string, KbPanelInstance>
+}
+
+/** 实例活跃打点（换位/激活/路由命中时调用），lastActiveAt 驱动 Agent 多实例路由的最近优先 */
+function touchInstance(state: KbPositionedState, panelId: string): void {
+  const panel = state.kbPanels[panelId]
+  if (!panel) return
+  state.kbPanels = { ...state.kbPanels, [panelId]: { ...panel, lastActiveAt: Date.now() } }
+}
+
+function touchPanelRecord(
+  get: () => WorkbenchStore,
+  set: (partial: Partial<WorkbenchStoreState> | ((state: WorkbenchStore) => Partial<WorkbenchStoreState>)) => void,
+  panelId: string
+): void {
+  set((s) => {
+    const panel = s.kbPanels[panelId]
+    if (!panel) return {}
+    return { kbPanels: { ...s.kbPanels, [panelId]: { ...panel, lastActiveAt: Date.now() } } }
+  })
+}
+
+/**
+ * 副栏插入实例（幂等去重；insertAtFront=false 追加尾部）。
+ * 面板实例同一时刻只能在一个位置——插入前先静默移除既有副栏引用。
+ */
+function insertIntoSecondary(order: string[], panelId: string): string[] {
+  const cleaned = order.filter((id) => id !== panelId)
+  return [...cleaned, panelId]
+}
+
+/**
+ * 缓存写入的孤儿防护：cache[kind] 写入前已有旧条目（且非实例本身）时，
+ * 旧实例降级为副栏标签——对齐交换的降级语义，任何路径不得产生无引用实例。
+ */
+function demoteCacheEntryToSecondary(state: KbPositionedState, kind: KbPanelKind, exceptPanelId?: string): void {
+  const existing = state.kbPrimary.cache[kind]
+  if (!existing || existing === exceptPanelId) return
+  delete state.kbPrimary.cache[kind]
+  if (!state.kbPanels[existing]) return
+  state.kbSecondary = {
+    ...state.kbSecondary,
+    order: insertIntoSecondary(state.kbSecondary.order, existing)
+  }
+  if (!state.kbSecondary.activeId) {
+    state.kbSecondary = { ...state.kbSecondary, activeId: existing }
+  }
+}
+
+/**
+ * 主栏当前面板降级：同类型缓存位保留（保活语义延续 usedTypes）。
+ * 返回变更后的定位状态（在原对象上就地修改——调用方持有的是浅拷贝克隆）。
+ */
+function demotePrimaryToCache(state: KbPositionedState): KbPositionedState {
+  const currentId = state.kbPrimary.current
+  if (!currentId) return state
+  const panel = state.kbPanels[currentId]
+  state.kbPrimary = { ...state.kbPrimary, current: null, cache: { ...state.kbPrimary.cache } }
+  if (!panel) return state
+  // 孤儿防护：写缓存前先降级同键旧条目
+  demoteCacheEntryToSecondary(state, panel.kind, currentId)
+  state.kbPrimary = { ...state.kbPrimary, cache: { ...state.kbPrimary.cache, [panel.kind]: currentId } }
+  return state
+}
+
+/**
+ * 把实例落位为主栏当前（收编/交换/切换/新建共用）：
+ * 1) 从副栏摘除（单例位置唯一）；2) 旧当前降级缓存；3) 设为 current 并打点缓存键。
+ */
+function positionAsPrimary(
+  source: { kbPrimary: KbPrimaryState; kbSecondary: KbSecondaryState; kbPanels: Record<string, KbPanelInstance> },
+  panel: KbPanelInstance
+): KbPositionedState {
+  const state: KbPositionedState = {
+    kbPrimary: { current: source.kbPrimary.current, cache: { ...source.kbPrimary.cache } },
+    kbSecondary: {
+      order: source.kbSecondary.order.filter((id) => id !== panel.id),
+      activeId: source.kbSecondary.activeId,
+      open: source.kbSecondary.open
+    },
+    kbPanels: source.kbPanels
+  }
+  if (state.kbSecondary.activeId === panel.id) {
+    state.kbSecondary = {
+      ...state.kbSecondary,
+      activeId: state.kbSecondary.order[state.kbSecondary.order.length - 1] ?? null
+    }
+  }
+  // 实例已在缓存同键：摘除后正常落位（同类型缓存位本来就是它的）
+  for (const [kind, pid] of Object.entries(state.kbPrimary.cache)) {
+    if (pid === panel.id) delete state.kbPrimary.cache[kind as KbPanelKind]
+  }
+  demotePrimaryToCache(state)
+  // 同类型缓存被其他实例占用的边缘（交换来回）：降级之再写入
+  demoteCacheEntryToSecondary(state, panel.kind, panel.id)
+  state.kbPrimary = {
+    current: panel.id,
+    cache: { ...state.kbPrimary.cache, [panel.kind]: panel.id }
+  }
+  return state
+}
+
+/**
+ * 主栏空位递补：当前位置空出（移出/销毁）且缓存非空时，
+ * 提升最近活跃的缓存实例为当前——主栏只要有可用面板就不应停留在空态。
+ */
+function promoteLatestCacheEntry(
+  primary: KbPrimaryState,
+  panels: Record<string, KbPanelInstance>
+): KbPrimaryState {
+  if (primary.current) return primary
+  const entries = Object.entries(primary.cache)
+    .filter((entry): entry is [KbPanelKind, string] => typeof entry[1] === "string" && Boolean(panels[entry[1]]))
+    .sort((a, b) => (panels[b[1]]?.lastActiveAt ?? 0) - (panels[a[1]]?.lastActiveAt ?? 0))
+  const top = entries[0]
+  if (!top) return primary
+  return { current: top[1], cache: primary.cache }
+}
+
+/**
+ * 孤儿防护全量校验：每个实例必在 primary.current/cache/secondary.order 三者之一中可达。
+ * 交换/收编/切换任何路径都不得产生无引用实例；发现即降级副栏尾部修复并告警。
+ */
+function repairOrphanPanels(
+  get: () => WorkbenchStore,
+  set: (partial: Partial<WorkbenchStoreState> | ((state: WorkbenchStore) => Partial<WorkbenchStoreState>)) => void
+): void {
+  const s = get()
+  const reachable = new Set<string>([
+    ...(s.kbPrimary.current ? [s.kbPrimary.current] : []),
+    ...Object.values(s.kbPrimary.cache).filter((pid): pid is string => typeof pid === 'string'),
+    ...s.kbSecondary.order
+  ])
+  const orphans = Object.keys(s.kbPanels).filter((id) => !reachable.has(id))
+  if (orphans.length === 0) return
+  console.warn('[kb-panels] 检测到游离实例，降级收进副栏尾部：', orphans)
+  set((state) => ({
+    kbSecondary: {
+      ...state.kbSecondary,
+      order: [...state.kbSecondary.order, ...orphans],
+      activeId: state.kbSecondary.activeId ?? orphans[0]
+    }
+  }))
+}
+
+/** disposePanel 的清理器执行包装（注册表在 kbPanelDisposers，组件挂载时注册） */
+function runKbPanelDisposer(panelId: string): void {
+  runPanelDisposer(panelId)
+}
+
+/**
+ * 主窗口最小宽度同步：双栏语义从旧「双槽」改绑「副栏展开」（dev-plan 删除的设计）。
+ * 副栏折叠（dock-only）/清单为空时恢复单栏宽度规则。
+ */
+function syncSecondaryMinWidth(get: () => WorkbenchStore): void {
+  const s = get()
+  const expanded = s.kbSecondary.open && s.kbSecondary.order.length > 0
+  void window.api.setWindowDualAiMinWidth(expanded).catch(() => undefined)
+}
+
+export interface KbPrimaryState {
+  /** 主栏当前面板（null=空态，显示类型引导） */
+  current: string | null
+  /** 主栏保活缓存：切走类型时的挂载保留位（键为该实例的类型） */
+  cache: Partial<Record<KbPanelKind, string>>
+}
+
+export interface KbSecondaryState {
+  /** 副栏面板顺序（dock 图标顺序） */
+  order: string[]
+  activeId: string | null
+  /** 副栏展开/折叠；折叠时 dock 窄条独立存活（order 非空即有活动点可见） */
+  open: boolean
+}
+
+/** workbench_kbPanels 持久化快照形状 */
+export interface KbPanelsSnapshot {
+  version: 1
+  open: boolean
+  panels: Record<string, KbPanelInstance>
+  primary: KbPrimaryState
+  primaryWidth?: number
+  secondary: KbSecondaryState
+  browser: Record<string, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }>
+  terminal: Record<string, KbTerminalSlotSnapshot>
+}
+
 /** 浏览器槽位的持久化标签快照（对齐 FreeWebTab 契约的子集） */
 export interface KbBrowserTabSnapshot {
   id: string
@@ -118,8 +359,8 @@ export interface KbTerminalSlotSnapshot {
   activeTabId: string
 }
 
-/** 侧边栏槽位配置的持久化快照：一次原子读写，避免多键交错。
- * 宽度不在快照内（高频拖拽解耦，独立键 workbench_rightPaneWidth 恢复）。 */
+/** 旧槽位模型的持久化快照（@deprecated：仅作迁移读取，勿在新代码使用）。
+ * 新模型快照为 KbPanelsSnapshot（workbench_kbPanels）。 */
 export interface KbSidebarSlotsSnapshot {
   version: 1
   open: boolean
@@ -172,6 +413,10 @@ export interface PersistedEditorWebTab {
 // 右侧 AI 侧边栏宽度限制：随窗口宽度分档，避免小窗下侧边栏过宽挤压编辑器
 export const WORKBENCH_MIN_EDITOR_WIDTH = 380
 export const WORKBENCH_BASE_MIN_LEFT_WIDTH = 260
+/** 主栏宽度调节区间（内部分割条拖拽），下限保证徽章+标题+动作组可用 */
+export const KB_PRIMARY_WIDTH_DEFAULT = 360
+export const KB_PRIMARY_WIDTH_MIN = 300
+export const KB_PRIMARY_WIDTH_MAX = 560
 export const WORKBENCH_NEW_TAB_PREFIX = '__new_tab__:'
 /** 编辑区网页标签路径前缀（与新标签页同属虚拟标签：不对应磁盘文件） */
 export const WORKBENCH_WEB_TAB_PREFIX = '__web_tab__:'
@@ -223,7 +468,7 @@ export function getRightPaneMaxWidth(
   const collapsed = isLeftCollapsed ?? state?.isLeftCollapsed ?? false
   const leftW = collapsed ? 0 : (leftWidth ?? state?.leftPaneWidth ?? WORKBENCH_BASE_MIN_LEFT_WIDTH)
   const splitters = collapsed ? 5 : 10
-  const dualAi = isDualAi ?? (state ? state.sidebarSlots.length === 2 : false)
+  const dualAi = isDualAi ?? (state ? kbSecondaryExpanded(state, state.sidebarOpen) : false)
   const minPane = dualAi ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN
 
   // 窗口剩余空间计算：确保留足左栏、中栏保底和分割条，避免小窗下三栏硬性尺寸之和溢出被 overflow 截断
@@ -301,7 +546,7 @@ function clampRightPaneWidth(
   isDualAi?: boolean
 ): number {
   const state = typeof useWorkbenchStore !== 'undefined' ? useWorkbenchStore.getState() : null
-  const dualAi = isDualAi ?? (state ? state.sidebarSlots.length === 2 : false)
+  const dualAi = isDualAi ?? (state ? kbSecondaryExpanded(state) : false)
   const maxAllowed = getRightPaneMaxWidth(windowWidth, leftWidth, isLeftCollapsed, dualAi)
   const minAllowed = Math.min(dualAi ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN, maxAllowed)
   return Math.max(minAllowed, Math.min(maxAllowed, width))
@@ -398,27 +643,26 @@ interface WorkbenchStoreState {
   isLeftCollapsed: boolean
   /** 侧边栏容器开合（redesign：右侧只有"侧边栏"一个概念，思维导图独立开关已移除） */
   sidebarOpen: boolean
-  /** 槽位数组：位置 = 数组顺序；槽位 id 稳定，关闭任一槽位时另一槽位保持 id 与位置不动 */
-  sidebarSlots: KbSidebarSlot[]
-  /** 双槽内部比例（slot1 占比），仅 slots.length === 2 时有意义 */
-  sidebarRatio: number
-  /** 会话内槽位 id 分配序列（1/2 循环外的防撞计数，实际只需两个 id 位） */
-  /** 槽位级网页 AI 平台记忆（继承旧 sidebarModelId/sidebar2ModelId 语义） */
-  slotAiModel: Partial<Record<KbSlotId, string>>
-  /** 槽位级浏览器标签快照（持久化恢复用；运行期权威在浏览器组件内） */
-  slotBrowser: Partial<Record<KbSlotId, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }>>
+  /** 面板实例表：身份与位置解耦的一等对象（主/副双栏 redesign） */
+  kbPanels: Record<string, KbPanelInstance>
+  /** 主侧边栏：当前面板 + 按类型保活缓存 */
+  kbPrimary: KbPrimaryState
+  /** 主栏内容区宽度（副栏展开时经内部分割条拖拽调节，持久化于 workbench_kbPanels.primaryWidth） */
+  kbPrimaryWidth: number
+  /** 副侧边栏：多面板容器（order=dock 顺序；open=展开态） */
+  kbSecondary: KbSecondaryState
+  /** 浏览器面板标签快照（panelId 键控；持久化恢复用，运行期权威在浏览器组件内） */
+  panelBrowser: Record<string, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }>
   /** 编辑区网页标签快照，键为 tabId；仅 legacy pane 使用 */
   editorWebTabs: Record<string, KbBrowserTabSnapshot>
   /** 最近激活的网页标签；编辑区显示文件时仍保留，用于保持该网页挂载 */
   editorWebActiveId: string | null
   /** legacy pane 为 true；自由组合文件面板为 false，界面据此隐藏网页入口 */
   supportsWebTabs: boolean
-  /** 槽位级终端标签快照（持久化恢复用；PTY 会话本身随应用重启终结，只恢复位置/类型语义） */
-  slotTerminal: Partial<Record<KbSlotId, KbTerminalSlotSnapshot>>
-  /** 最近一次交互的导图槽位：双导图并存时 saveActiveFile 路由依据 */
-  lastMindmapSlot: KbSlotId | null
-  /** focusSlotType 规则 1 命中已有槽位时的聚焦闪烁标记（临时态不持久化，UI 消费后淡出） */
-  focusFlash: { slotId: KbSlotId; at: number } | null
+  /** 终端面板标签快照（panelId 键控；PTY 会话本身随应用重启终结，只恢复位置/类型语义） */
+  panelTerminal: Record<string, KbTerminalSlotSnapshot>
+  /** 路由命中已有实例时的聚焦闪烁标记（临时态不持久化，UI 消费后淡出） */
+  focusFlash: { panelId: string; at: number } | null
   /** 是否在文档右侧展示原位旁注便签 */
   showMarginNotes: boolean
   /** 图片预览画布背景，全局持久化，切换图片后保持一致 */
@@ -432,7 +676,7 @@ interface WorkbenchStoreState {
   /** 待生成的选区范围；由编辑器划词菜单写入，导图面板消费后清空。 */
   pendingMindmapSelection: { text: string; headingPath: string[] } | null
   /** 待打开的来源会话；笔记属性里的会话图标写入，AI 侧边栏消费后清空。 */
-  pendingConversationOpen: { platformId: string; url: string; token: number; target?: KbSlotId } | null
+  pendingConversationOpen: { platformId: string; url: string; token: number; target?: string } | null
   editorMode: EditorMode
   /** 笔记属性面板折叠态；出链/反链元数据属于笔记属性，跟随同一折叠 */
   frontmatterPanelCollapsed: boolean
@@ -576,28 +820,55 @@ interface WorkbenchStoreActions {
   toggleMarginNotes: () => void
   setPendingMindmapSelection: (selection: { text: string; headingPath: string[] } | null) => void
   openConversationInAiSidebar: (platformId: string, url: string) => void
-  openConversationInAiSidebar2: (platformId: string, url: string) => void
   /** 侧边栏总开关（唯一入口；思维导图等类型不再有自己的顶栏开关） */
   toggleSidebar: (open?: boolean) => void
-  /** 自动入口路由：聚焦某类型槽位，按四规则——已有聚焦/单槽旁开/关闭则创建/双满替换槽位1 */
-  focusSlotType: (type: KbSlotType) => KbSlotId
-  /** 槽位类型切换（保活语义由 UI 层的类型实例缓存实现，store 只记录当前类型） */
-  setSlotType: (slotId: KbSlotId, type: KbSlotType) => void
-  /** 新增第二槽位（类型自选）；已双槽时忽略 */
-  addSidebarSlot: (type: KbSlotType) => KbSlotId | null
-  /** 关闭槽位：最后一个 = 收起侧边栏（配置保留）；双槽关闭其一时另一槽位保持 id 与位置不动 */
-  closeSidebarSlot: (slotId: KbSlotId) => void
-  setSidebarRatio: (ratio: number, persist?: boolean) => void
-  setSlotAiModel: (slotId: KbSlotId, modelId: string) => void
-  setSlotBrowser: (slotId: KbSlotId, snapshot: { tabs: KbBrowserTabSnapshot[]; activeTabId: string }, persist?: boolean) => void
-  setSlotTerminal: (slotId: KbSlotId, snapshot: KbTerminalSlotSnapshot, persist?: boolean) => void
-  /** 文档工作台外链内开：已有浏览器槽位则新开标签，否则占用空位；无可用槽位时返回 false */
+  // ── 面板实例操作（主/副双栏 redesign） ──
+  /**
+   * 创建面板实例并直接落位（实体必可达，不存在游离中间态）。
+   * place='secondary'（默认）落到副栏并激活；'primary' 落到主栏当前位。
+   * 全局查重内建：单例类型已有实例直接返回既有 id 不落位变更；
+   * AI 平台重复同样返回既有实例 id（同平台双实例在任何路径都不可产生）。
+   */
+  createKbPanel: (kind: KbPanelKind, opts?: { platform?: string; place?: 'secondary' | 'primary' }) => string | null
+  /**
+   * 销毁面板实例的统一收口：先执行注册的 disposer（governor 注销/PTY kill/
+   * Agent 实例清理），再删除位置引用与内容切片。任何销毁路径必须经此。
+   */
+  disposePanel: (panelId: string) => void
+  /** 主栏类型切换（保活语义）：缓存命中恢复；未命中全局查重收编；都不存在则新建 */
+  switchPrimaryType: (kind: KbPanelKind, opts?: { platform?: string }) => string | null
+  /** 副栏激活实例：激活 + 展开副栏（可选 ensureSidebarVisible 同时展开整体侧边栏） */
+  activateSecondaryPanel: (panelId: string, opts?: { ensureSidebarVisible?: boolean }) => void
+  /** 副栏开合切换（保活）：折叠即 dock-only 存活模式 */
+  toggleSecondaryOpen: (open?: boolean) => void
+  /** 设置主栏宽度（内部分割条拖拽；persist=false 用于拖拽过程防抖写盘） */
+  setKbPrimaryWidth: (width: number, persist?: boolean) => void
+  /** dock 右键「移至主侧边栏」：副栏实例与主栏当前面板交换（双向保活）；主栏空则直接移入 */
+  movePanelToPrimary: (panelId: string) => void
+  /** 主栏实例移入副栏并激活（新建菜单点选已开单例的落位）：主栏回空态，实例保活不重建 */
+  movePanelToSecondary: (panelId: string) => void
+  /** 更新实例活跃打点（换位/激活/路由命中时调用） */
+  touchKbPanel: (panelId: string) => void
+  /** AI 面板实例的就地平台切换（面板内下拉）：多平台保活挂载在组件内完成，实例 id 不变 */
+  setPanelPlatform: (panelId: string, platform: string) => void
+  /**
+   * 类型路由（替代 focusSlotType 的四规则）：按「实例位置×路由落点」矩阵。
+   * AI/Agent 类：命中主栏缓存实例迁移副栏激活（主栏零打扰）；不存在则副栏创建。
+   * 导图/浏览器类（用户显式唤起）：命中主栏缓存切回主栏当前（有意的打扰）。
+   * Agent 无参路由命中最近活跃实例。返回命中的 panelId。
+   */
+  routeKbPanel: (kind: KbPanelKind, opts?: { platform?: string; excludePanelId?: string }) => string | null
+  /** 浏览器面板标签快照写入（panelId 键控，防抖持久化） */
+  setPanelBrowser: (panelId: string, snapshot: { tabs: KbBrowserTabSnapshot[]; activeTabId: string }, persist?: boolean) => void
+  /** 终端面板标签快照写入（panelId 键控，防抖持久化） */
+  setPanelTerminal: (panelId: string, snapshot: KbTerminalSlotSnapshot, persist?: boolean) => void
+  /** 文档工作台外链内开：已有浏览器实例则新开标签，否则按路由矩阵落位；无可用落点时返回 false */
   openExternalInBrowserSlot: (url: string) => boolean
   /**
-   * 确保存在一个可见的浏览器槽位并返回其 id：已有复用/空槽创建/单槽旁开；双槽已满返回 null。
+   * 确保存在一个可见的浏览器面板并返回其 panelId：已有实例按矩阵激活/复用，否则创建。
    */
-  ensureBrowserSlot: () => KbSlotId | null
-  /** 只尝试侧边栏槽位打开外链（原 openExternalInBrowserSlot 的槽位逻辑）；满槽时返回 false */
+  ensureBrowserPanel: () => string | null
+  /** 只尝试侧边栏浏览器面板打开外链；无法落位时返回 false 由调用方降级 */
   tryOpenInBrowserSlot: (url: string) => boolean
   /**
    * 打开编辑区网页标签（仅 legacy pane 生效，其余返回 null）。
@@ -611,7 +882,6 @@ interface WorkbenchStoreActions {
   ) => string | null
   /** 对单个编辑区网页标签快照做纯函数更新；无变化不写状态，有变化触发防抖持久化 */
   updateEditorWebTab: (tabId: string, mutate: (tab: KbBrowserTabSnapshot) => KbBrowserTabSnapshot) => void
-  setLastMindmapSlot: (slotId: KbSlotId | null) => void
   consumeConversationOpen: (token: number) => void
   setEditorMode: (mode: EditorMode) => void
   setContentWidth: (width: WorkbenchContentWidth) => void
@@ -620,7 +890,7 @@ interface WorkbenchStoreActions {
   setPdfBackgroundTheme: (theme: ReaderBackgroundTheme) => void
   setDocxBackgroundTheme: (theme: ReaderBackgroundTheme) => void
   setPptxBackgroundTheme: (theme: ReaderBackgroundTheme) => void
-  askAi: (text: string, actionType: WorkbenchAiAction, target?: KbSlotId) => void
+  askAi: (text: string, actionType: WorkbenchAiAction, target?: string) => void
   clearError: () => void
   showNotice: (message: string) => void
   clearNotice: () => void
@@ -782,44 +1052,47 @@ const LEGACY_ONLY_PREF_KEYS = new Set([
   'workbench_sidebar2ModelId',
   'workbench_isAiSidebar2Open',
   'workbench_sidebarSlots',
+  'workbench_kbPanels',
   'workbench_lastActiveFilePath'
 ])
 
 /**
- * 槽位配置原子持久化：slots/比例/宽度/开合与各槽位类型记忆一次快照写入，
+ * 面板清单原子持久化：实例表/主栏/副栏/开合与浏览器/终端内容快照一次写入，
  * 避免多键交错写导致恢复时状态组合错位。宽度变化走独立键（高频拖拽解耦）。
+ * 新键 workbench_kbPanels 为全局键（不按工作区隔离，与旧槽位配置全局持久化一致）。
  */
-function persistSidebarSlots(
+function persistKbPanels(
   getState: () => WorkbenchStore,
   storeSetPref: (key: string, value: unknown) => Promise<unknown>
 ): void {
   const state = getState()
-  const snapshot: KbSidebarSlotsSnapshot = {
+  const snapshot: KbPanelsSnapshot = {
     version: 1,
     open: state.sidebarOpen,
-    ratio: state.sidebarRatio,
-    slots: state.sidebarSlots,
-    aiModel: state.slotAiModel,
-    browser: state.slotBrowser,
-    terminal: state.slotTerminal
+    panels: state.kbPanels,
+    primary: state.kbPrimary,
+    primaryWidth: state.kbPrimaryWidth,
+    secondary: state.kbSecondary,
+    browser: state.panelBrowser,
+    terminal: state.panelTerminal
   }
-  void storeSetPref('workbench_sidebarSlots', snapshot)
+  void storeSetPref('workbench_kbPanels', snapshot)
 }
 
-// 槽位快照防抖持久化：浏览器标签标题/导航逐次回流是高频路径，若每次同步写盘，
+// 面板快照防抖持久化：浏览器标签标题/导航逐次回流是高频路径，若每次同步写盘，
 // 导航密集场景磁盘写放大数倍；结构性操作（建/删/切型/开合/比例）仍走直写，
-// 内容态回流（setSlotBrowser/setSlotAiModel）走防抖合并。
+// 内容态回流（setPanelBrowser/setPanelTerminal）走防抖合并。
 // 快照在 flush 时刻生成，合并窗口内的全部中间态天然收敛为最终态。
-let sidebarSlotsPersistTimer: ReturnType<typeof setTimeout> | null = null
+let kbPanelsPersistTimer: ReturnType<typeof setTimeout> | null = null
 
-function persistSidebarSlotsDebounced(
+function persistKbPanelsDebounced(
   getState: () => WorkbenchStore,
   storeSetPref: (key: string, value: unknown) => Promise<unknown>
 ): void {
-  if (sidebarSlotsPersistTimer) clearTimeout(sidebarSlotsPersistTimer)
-  sidebarSlotsPersistTimer = setTimeout(() => {
-    sidebarSlotsPersistTimer = null
-    persistSidebarSlots(getState, storeSetPref)
+  if (kbPanelsPersistTimer) clearTimeout(kbPanelsPersistTimer)
+  kbPanelsPersistTimer = setTimeout(() => {
+    kbPanelsPersistTimer = null
+    persistKbPanels(getState, storeSetPref)
   }, 400)
 }
 
@@ -1611,15 +1884,15 @@ async function reconcileActiveFileWithTree(
   rightPaneWidth: 420,
   isLeftCollapsed: false,
   sidebarOpen: true,
-  sidebarSlots: [{ id: 'slot1', type: 'ai' }],
-  sidebarRatio: 0.5,
-  slotAiModel: {},
-  slotBrowser: {},
-  slotTerminal: {},
+  kbPanels: {},
+  kbPrimary: { current: null, cache: {} },
+  kbPrimaryWidth: KB_PRIMARY_WIDTH_DEFAULT,
+  kbSecondary: { order: [], activeId: null, open: true },
+  panelBrowser: {},
   editorWebTabs: {},
   editorWebActiveId: null,
   supportsWebTabs: isLegacy,
-  lastMindmapSlot: null,
+  panelTerminal: {},
   focusFlash: null,
   showMarginNotes: false,
   imageBackgroundTheme: 'checkerboard',
@@ -1673,6 +1946,7 @@ async function reconcileActiveFileWithTree(
         savedPptxBgTheme,
         savedContentWidth,
         savedSidebarSlots,
+        savedKbPanels,
         savedWorkspaceTabs
       ] = await Promise.all([
         window.api.storeGet('workbench_lastWorkspacePath') as Promise<string | null>,
@@ -1695,6 +1969,7 @@ async function reconcileActiveFileWithTree(
         window.api.storeGet('workbench_pptxBgTheme') as Promise<ReaderBackgroundTheme | null>,
         window.api.storeGet('workbench_contentWidth') as Promise<WorkbenchContentWidth | null>,
         window.api.storeGet('workbench_sidebarSlots') as Promise<KbSidebarSlotsSnapshot | null>,
+        window.api.storeGet('workbench_kbPanels') as Promise<KbPanelsSnapshot | null>,
         window.api.storeGet(WORKSPACE_TABS_STORE_KEY) as Promise<unknown>
       ])
       workspaceTabsCache = sanitizePersistedTabs(savedWorkspaceTabs)
@@ -1716,12 +1991,179 @@ async function reconcileActiveFileWithTree(
           updates.leftPaneWidth = maxLeft
         }
       }
-      // ── 侧边栏槽位恢复（redesign 迁移） ──
-      // 新键 workbench_sidebarSlots 优先；缺失时从旧四键（rightPane/isAiSidebar2Open/sidebarModelId×2）等价构造。
-      // 旧键冻结不再写入，仅作首次迁移读取；值里的 local-agent 迁移为 agent 类型槽位。
-      const legacyModelToType = (modelId: string | null | undefined): KbSlotType =>
+      // ── 侧边栏面板实例恢复（主/副双栏 redesign 迁移） ──
+      // 读取顺序：新键 workbench_kbPanels 优先；缺失时从旧槽位键 workbench_sidebarSlots 迁移，
+      // 再缺失时从更早的四键（rightPane/isAiSidebar2Open/sidebarModelId×2）等价构造后迁移。
+      // 旧键冻结不再写入，仅作首次迁移读取；值里的 local-agent 迁移为 agent 类型实例。
+      const legacyModelToType = (modelId: string | null | undefined): KbPanelKind =>
         modelId === 'local-agent' ? 'agent' : 'ai'
+
+      // 槽位快照 → 面板实例的迁移核心（两条旧键路径共用）：
+      // slot1 → 主栏 current；slot2 → 副栏首个面板。
+      // Agent 会话连续性：slot1 agent 继承 instanceKey 'ai'，slot2 继承 'ai2'——
+      // 主进程 agent_pane_prefs/pin 全按 ownerId 持久化，迁移后进行中的会话/记忆完整连续。
+      // 去重（新模型不变量）：单例类型同类型双开取先者弃后者；同平台双 AI 保留先者。
+      const migrateSlotsToPanels = (
+        slots: KbSidebarSlot[],
+        aiModel: Partial<Record<KbSlotId, string>>,
+        browser: Partial<Record<KbSlotId, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }>> | undefined,
+        terminal: Partial<Record<KbSlotId, KbTerminalSlotSnapshot>> | undefined,
+        open: boolean
+      ): void => {
+        const models = useAppStore.getState().models
+        const fallbackPlatform = models[0]?.id ?? 'chatgpt'
+        const panels: Record<string, KbPanelInstance> = {}
+        const browserSlices: Record<string, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }> = {}
+        const terminalSlices: Record<string, KbTerminalSlotSnapshot> = {}
+        const primary: KbPrimaryState = { current: null, cache: {} }
+        const secondary: KbSecondaryState = { order: [], activeId: null, open: true }
+        const migrationNotes: string[] = []
+        const now = Date.now()
+        interface SlotCandidate {
+          slotId: KbSlotId
+          instance: KbPanelInstance
+          browserSnap?: { tabs: KbBrowserTabSnapshot[]; activeTabId: string }
+          terminalSnap?: KbTerminalSlotSnapshot
+        }
+        const candidates: SlotCandidate[] = []
+        slots.forEach((slot, index) => {
+          const panelId = `kbp-migrated-${slot.id}`
+          const instance: KbPanelInstance = {
+            id: panelId,
+            kind: slot.type,
+            createdAt: now,
+            lastActiveAt: now - index
+          }
+          if (slot.type === 'ai') {
+            const modelId = aiModel[slot.id]
+            instance.platform =
+              modelId && models.some((m) => m.id === modelId) ? modelId : fallbackPlatform
+          }
+          if (slot.type === 'agent') {
+            instance.agentSessionKey = slot.id === 'slot2' ? 'ai2' : 'ai'
+          }
+          candidates.push({
+            slotId: slot.id,
+            instance,
+            browserSnap: browser?.[slot.id],
+            terminalSnap: terminal?.[slot.id]
+          })
+        })
+        // 去重扫描：按候选顺序，单例同类型后者丢弃；
+        // 同平台双 AI 不去重——平台非实例身份（面板内可切换），双 AI 在新模型下合法
+        const accepted: SlotCandidate[] = []
+        const seenSingletonKinds = new Set<string>()
+        for (const candidate of candidates) {
+          const kind = candidate.instance.kind
+          if (kind === 'browser' || kind === 'terminal' || kind === 'mindmap') {
+            if (seenSingletonKinds.has(kind)) {
+              migrationNotes.push(`丢弃重复单例「${kind}」（${candidate.slotId}，旧模型允许同类型双开）`)
+              continue
+            }
+            seenSingletonKinds.add(kind)
+          }
+          accepted.push(candidate)
+        }
+        for (const candidate of accepted) {
+          panels[candidate.instance.id] = candidate.instance
+          if (candidate.browserSnap) browserSlices[candidate.instance.id] = candidate.browserSnap
+          if (candidate.terminalSnap) terminalSlices[candidate.instance.id] = candidate.terminalSnap
+        }
+        // 落位：首位候选入主栏 current；其余按序入副栏。
+        // slot1 被去重丢弃而 slot2 存活的边缘场景下，slot2 提升为主栏
+        //（其 agent 键继承 'ai2' 不变，会话连续性保持）
+        const [first, ...rest] = accepted
+        if (first) primary.current = first.instance.id
+        for (const item of rest) {
+          secondary.order.push(item.instance.id)
+        }
+        secondary.activeId = rest.length > 0 ? rest[rest.length - 1].instance.id : null
+        if (migrationNotes.length > 0) {
+          console.warn('[kb-panels] 槽位→面板迁移去重：', migrationNotes)
+        }
+        updates.kbPanels = panels
+        updates.kbPrimary = primary
+        updates.kbSecondary = secondary
+        updates.panelBrowser = browserSlices
+        updates.panelTerminal = terminalSlices
+        updates.sidebarOpen = open
+      }
+
       if (
+        savedKbPanels &&
+        savedKbPanels.version === 1 &&
+        savedKbPanels.panels &&
+        typeof savedKbPanels.panels === 'object'
+      ) {
+        // 新键直读：形状校验后落位；内容快照按实例 id 对齐过滤（防游离数据）
+        const panels: Record<string, KbPanelInstance> = {}
+        for (const [id, raw] of Object.entries(savedKbPanels.panels)) {
+          if (!raw || typeof raw !== 'object') continue
+          const kind = (raw as KbPanelInstance).kind
+          if (kind !== 'ai' && kind !== 'agent' && kind !== 'browser' && kind !== 'mindmap' && kind !== 'terminal') continue
+          panels[id] = {
+            id,
+            kind,
+            platform: typeof (raw as KbPanelInstance).platform === 'string' ? (raw as KbPanelInstance).platform : undefined,
+            agentSessionKey:
+              typeof (raw as KbPanelInstance).agentSessionKey === 'string'
+                ? (raw as KbPanelInstance).agentSessionKey
+                : undefined,
+            createdAt: typeof (raw as KbPanelInstance).createdAt === 'number' ? (raw as KbPanelInstance).createdAt : Date.now(),
+            lastActiveAt:
+              typeof (raw as KbPanelInstance).lastActiveAt === 'number' ? (raw as KbPanelInstance).lastActiveAt : Date.now()
+          }
+        }
+        // 位置引用对齐过滤：不可达的实例引用剔除；游离实例（不在任何位置）降级收进副栏尾部
+        const primary: KbPrimaryState = {
+          current: savedKbPanels.primary?.current && panels[savedKbPanels.primary.current] ? savedKbPanels.primary.current : null,
+          cache: {}
+        }
+        const rawCache = savedKbPanels.primary?.cache ?? {}
+        for (const [kind, pid] of Object.entries(rawCache)) {
+          if (pid && panels[pid] && panels[pid].kind === kind && pid !== primary.current) {
+            primary.cache[kind as KbPanelKind] = pid
+          }
+        }
+        const cachedIds = Object.values(primary.cache).filter((pid): pid is string => typeof pid === 'string')
+        const order = (savedKbPanels.secondary?.order ?? []).filter(
+          (pid) => panels[pid] && pid !== primary.current && !cachedIds.includes(pid)
+        )
+        const reachable = new Set<string>([primary.current ?? '', ...cachedIds, ...order])
+        for (const id of Object.keys(panels)) {
+          if (!reachable.has(id)) {
+            console.warn(`[kb-panels] 恢复发现游离实例 ${id}，降级收进副栏尾部`)
+            order.push(id)
+          }
+        }
+        const activeId =
+          savedKbPanels.secondary?.activeId && order.includes(savedKbPanels.secondary.activeId)
+            ? savedKbPanels.secondary.activeId
+            : order[order.length - 1] ?? null
+        const browserSlices: Record<string, { tabs: KbBrowserTabSnapshot[]; activeTabId: string }> = {}
+        for (const [pid, snap] of Object.entries(savedKbPanels.browser ?? {})) {
+          if (panels[pid] && Array.isArray(snap?.tabs) && typeof snap.activeTabId === 'string') browserSlices[pid] = snap
+        }
+        const terminalSlices: Record<string, KbTerminalSlotSnapshot> = {}
+        for (const [pid, snap] of Object.entries(savedKbPanels.terminal ?? {})) {
+          if (panels[pid] && Array.isArray(snap?.tabs) && typeof snap.activeTabId === 'string') terminalSlices[pid] = snap
+        }
+        updates.kbPanels = panels
+        updates.kbPrimary = primary
+        updates.kbSecondary = {
+          order,
+          activeId,
+          open: savedKbPanels.secondary?.open !== false
+        }
+        updates.panelBrowser = browserSlices
+        updates.panelTerminal = terminalSlices
+        updates.sidebarOpen = savedKbPanels.open !== false
+        if (typeof savedKbPanels.primaryWidth === 'number') {
+          updates.kbPrimaryWidth = Math.round(
+            Math.min(KB_PRIMARY_WIDTH_MAX, Math.max(KB_PRIMARY_WIDTH_MIN, savedKbPanels.primaryWidth))
+          )
+        }
+      } else if (
         savedSidebarSlots &&
         savedSidebarSlots.version === 1 &&
         Array.isArray(savedSidebarSlots.slots) &&
@@ -1735,18 +2177,16 @@ async function reconcileActiveFileWithTree(
           )
           .slice(0, 2)
         if (slots.length > 0) {
-          updates.sidebarSlots = slots
-          updates.sidebarOpen = savedSidebarSlots.open !== false
-          updates.sidebarRatio =
-            typeof savedSidebarSlots.ratio === 'number'
-              ? Math.min(0.8, Math.max(0.2, savedSidebarSlots.ratio))
-              : 0.5
-          updates.slotAiModel = savedSidebarSlots.aiModel ?? {}
-          updates.slotBrowser = savedSidebarSlots.browser ?? {}
-          updates.slotTerminal = savedSidebarSlots.terminal ?? {}
+          console.log('[kb-panels] 从旧槽位快照迁移到面板实例模型')
+          migrateSlotsToPanels(
+            slots,
+            savedSidebarSlots.aiModel ?? {},
+            savedSidebarSlots.browser,
+            savedSidebarSlots.terminal,
+            savedSidebarSlots.open !== false
+          )
         }
       } else {
-        // 旧模型等价构造：rightPane 决定槽位 1 类型与开合；isAiSidebar2Open 追加第二槽位
         const legacySlots: KbSidebarSlot[] = []
         const legacyAiModel: Partial<Record<KbSlotId, string>> = {}
         const primaryModel = typeof savedSidebarModel === 'string' && savedSidebarModel ? savedSidebarModel : null
@@ -1770,9 +2210,10 @@ async function reconcileActiveFileWithTree(
           legacySlots.push({ id: 'slot2', type: secondaryType })
           if (secondaryModel && secondaryType === 'ai') legacyAiModel.slot2 = secondaryModel
         }
-        updates.sidebarSlots = legacySlots
-        updates.sidebarOpen = primaryOpen || resolvedDualAi
-        updates.slotAiModel = legacyAiModel
+        if (legacySlots.length > 0) {
+          console.log('[kb-panels] 从旧四键布局迁移到面板实例模型')
+          migrateSlotsToPanels(legacySlots, legacyAiModel, undefined, undefined, primaryOpen || resolvedDualAi)
+        }
       }
       if (typeof savedRightWidth === 'number' && savedRightWidth >= RIGHT_PANE_MIN) {
         updates.rightPaneWidth = clampRightPaneWidth(
@@ -1780,17 +2221,18 @@ async function reconcileActiveFileWithTree(
           winW,
           updates.leftPaneWidth ?? currentMinLeft,
           resolvedLeftCollapsed,
-          (updates.sidebarSlots ?? get().sidebarSlots).length === 2
+          (updates.kbSecondary ?? get().kbSecondary).open &&
+            (updates.kbSecondary ?? get().kbSecondary).order.length > 0
         )
       }
-      // 恢复的持久化状态不会经过 store-set，主动同步一次主窗口最小宽度。
-      // 与旧键是否存在无关——新快照路径恢复出双槽时同样需要抬升下限，
-      // 否则重启后窗口可被拖到两槽挤压不可读。
       {
-        const restoredDual = (updates.sidebarSlots ?? get().sidebarSlots).length === 2
-        void window.api.setWindowDualAiMinWidth(restoredDual)
-        // 恢复为双槽时，右栏容器持久化宽度可能仍是单槽值（如 300），抬到双槽下限保证两栏可读。
-        if (restoredDual && (updates.rightPaneWidth ?? 0) < RIGHT_PANE_DUAL_MIN) {
+        // 恢复的持久化状态不会经过 store-set，主动同步一次主窗口最小宽度。
+        // 副栏展开态判定双栏语义（替代旧双槽语义）。
+        const restoredSec = updates.kbSecondary ?? get().kbSecondary
+        const restoredExpanded = restoredSec.open && restoredSec.order.length > 0
+        void window.api.setWindowDualAiMinWidth(restoredExpanded)
+        // 恢复为副栏展开时，右栏容器持久化宽度可能仍是单栏值（如 300），抬到双栏下限保证两栏可读。
+        if (restoredExpanded && (updates.rightPaneWidth ?? 0) < RIGHT_PANE_DUAL_MIN) {
           updates.rightPaneWidth = RIGHT_PANE_DUAL_MIN
         }
       }
@@ -4443,15 +4885,15 @@ async function reconcileActiveFileWithTree(
     const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
     const state = get()
     const minLeft = state.leftPaneMinWidth
-    const hasRight = (state.sidebarOpen && state.sidebarSlots.length > 0)
+    const hasRight = (state.sidebarOpen && kbSidebarHasPanels(state))
     const rightReserve = hasRight
-      ? (state.sidebarSlots.length === 2 ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
+      ? (kbSecondaryExpanded(state) ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
       : 0
     const maxLeftAllowed = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - rightReserve - 10)
     const clamped = Math.max(minLeft, Math.min(480, Math.min(maxLeftAllowed, width)))
     const nextState: Partial<WorkbenchStoreState> = { leftPaneWidth: clamped }
     if (hasRight) {
-      const clampedRight = clampRightPaneWidth(state.rightPaneWidth, winW, clamped, state.isLeftCollapsed, state.sidebarSlots.length === 2)
+      const clampedRight = clampRightPaneWidth(state.rightPaneWidth, winW, clamped, state.isLeftCollapsed, kbSecondaryExpanded(state))
       if (clampedRight !== state.rightPaneWidth) {
         nextState.rightPaneWidth = clampedRight
         if (persist) {
@@ -4478,9 +4920,9 @@ async function reconcileActiveFileWithTree(
     const nextState: Partial<WorkbenchStoreState> = { leftPaneMinWidth: resolvedMin }
     if (state.leftPaneWidth < resolvedMin) {
       const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
-      const hasRight = (state.sidebarOpen && state.sidebarSlots.length > 0)
+      const hasRight = (state.sidebarOpen && kbSidebarHasPanels(state))
       const rightReserve = hasRight
-        ? (state.sidebarSlots.length === 2 ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
+        ? (kbSecondaryExpanded(state) ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
         : 0
       const maxLeftAllowed = Math.max(
         resolvedMin,
@@ -4494,7 +4936,7 @@ async function reconcileActiveFileWithTree(
           winW,
           bumpedLeft,
           false,
-          state.sidebarSlots.length === 2
+          kbSecondaryExpanded(state)
         )
         if (clampedRight !== state.rightPaneWidth) {
           nextState.rightPaneWidth = clampedRight
@@ -4520,9 +4962,9 @@ async function reconcileActiveFileWithTree(
     if (!next) {
       const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
       const minLeft = state.leftPaneMinWidth
-      const hasRight = (state.sidebarOpen && state.sidebarSlots.length > 0)
+      const hasRight = (state.sidebarOpen && kbSidebarHasPanels(state))
       const rightReserve = hasRight
-        ? (state.sidebarSlots.length === 2 ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
+        ? (kbSecondaryExpanded(state) ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
         : 0
       const maxLeftAllowed = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - rightReserve - 10)
       const clampedLeft = Math.max(minLeft, Math.min(480, Math.min(maxLeftAllowed, state.leftPaneWidth)))
@@ -4531,7 +4973,7 @@ async function reconcileActiveFileWithTree(
         void storeSetPref('workbench_leftPaneWidth', clampedLeft)
       }
       if (hasRight) {
-        const clampedRight = clampRightPaneWidth(state.rightPaneWidth, winW, clampedLeft, false, state.sidebarSlots.length === 2)
+        const clampedRight = clampRightPaneWidth(state.rightPaneWidth, winW, clampedLeft, false, kbSecondaryExpanded(state))
         if (clampedRight !== state.rightPaneWidth) {
           nextState.rightPaneWidth = clampedRight
           void storeSetPref('workbench_rightPaneWidth', clampedRight)
@@ -4549,160 +4991,392 @@ async function reconcileActiveFileWithTree(
   setPendingMindmapSelection: (selection) => set({ pendingMindmapSelection: selection }),
 
   openConversationInAiSidebar: (platformId, url) => {
-    // 会话槽位只在 legacy（文档工作台）渲染；free 面板复用组件族时会取到本 store，
-    // 必须拒绝路由——否则静默改写 legacy 槽位配置且用户看不到任何落点。
+    // 面板只在 legacy（文档工作台）渲染；free 面板复用组件族时会取到本 store，
+    // 必须拒绝路由——否则静默改写 legacy 面板清单且用户看不到任何落点。
     if (!isLegacy) return
-    const target = get().focusSlotType('ai')
-    set({ pendingConversationOpen: { platformId, url, token: Date.now(), target } })
-  },
-
-  openConversationInAiSidebar2: (platformId, url) => {
-    if (!isLegacy) return
-    // 第二会话入口语义保持「与主槽位并列的另一槽位」：有则聚焦，无则旁开
-    const state = get()
-    const existing = state.sidebarSlots[1] && state.sidebarSlots[1].type === 'ai'
-      ? state.sidebarSlots[1].id
-      : null
-    const target = existing ?? get().addSidebarSlot('ai') ?? get().focusSlotType('ai')
+    // 来源会话的平台由 URL 蕴含：路由落到该平台的 AI 实例（不存在则创建），
+    // 主栏零打扰语义与「在侧边栏 AI 中提问」一致。
+    const target = get().routeKbPanel('ai', { platform: platformId })
+    if (!target) return
     set({ pendingConversationOpen: { platformId, url, token: Date.now(), target } })
   },
 
   toggleSidebar: (open) => {
     const next = typeof open === 'boolean' ? open : !get().sidebarOpen
-    // 空槽位时打开侧边栏需播种默认槽位（网页 AI），否则用户面对空白容器
-    if (next && get().sidebarSlots.length === 0) {
-      set({ sidebarSlots: [{ id: 'slot1', type: 'ai' }], sidebarOpen: true, sidebarRatio: 0.5 })
-      persistSidebarSlots(get, storeSetPref)
+    // 零实例时打开侧边栏需播种默认主栏面板（网页 AI），否则用户面对空白容器
+    if (next && !get().kbPrimary.current && Object.keys(get().kbPanels).length === 0) {
+      const fallbackPlatform = useAppStore.getState().models[0]?.id
+      get().createKbPanel('ai', { platform: fallbackPlatform, place: 'primary' })
+      set({ sidebarOpen: true })
+      persistKbPanels(get, storeSetPref)
       return
     }
     set({ sidebarOpen: next })
-    persistSidebarSlots(get, storeSetPref)
+    persistKbPanels(get, storeSetPref)
   },
 
-  focusSlotType: (type) => {
+  // ── 面板实例操作（主/副双栏 redesign，路由矩阵见 dev-plan） ──
+
+  createKbPanel: (kind, opts) => {
+    if (!isLegacy) return null
     const state = get()
-    // 同类型多开（用户裁决允许重复）：思维导图优先落在最近交互过的槽位，
-    // 其余类型取首个命中槽位；命中即展开侧边栏并聚焦。
-    const hits = state.sidebarSlots.filter((s) => s.type === type)
-    let hit: KbSidebarSlot | undefined
-    if (type === 'mindmap' && hits.length > 1 && state.lastMindmapSlot) {
-      hit = hits.find((s) => s.id === state.lastMindmapSlot) ?? hits[0]
-    } else {
-      hit = hits[0]
+    // 全局查重：单例类型（浏览器/终端/导图）在任何路径都不可产生重复实例；
+    // AI 面板不做同平台查重——平台是面板内可切换的会话身份而非实例身份，
+    // 多开对照场景下出现同平台冗余实例是可接受的用户选择（可手动销毁）。
+    // 命中时返回既有实例 id，不做位置变更（位置裁决归路由/切换调用方）。
+    if (kind === 'browser' || kind === 'terminal' || kind === 'mindmap') {
+      const existing = Object.values(state.kbPanels).find((p) => p.kind === kind)
+      if (existing) return existing.id
     }
-    if (hit && type === 'mindmap') {
-      set({ lastMindmapSlot: hit.id })
+    const now = Date.now()
+    const instance: KbPanelInstance = {
+      id: `kbp-${now.toString(36)}-${(++kbPanelSeqCounter).toString(36)}`,
+      kind,
+      createdAt: now,
+      lastActiveAt: now
     }
-    if (hit) {
-      // 规则 1 的聚焦反馈：已有该类型槽位被复用时用户无从感知路由落点，
-      // 打点由槽位容器消费为一圈短暂高亮（spec「展开侧边栏并聚焦（闪烁提示）」）
-      set({ focusFlash: { slotId: hit.id, at: Date.now() } })
-      if (!state.sidebarOpen) {
-        set({ sidebarOpen: true })
-        persistSidebarSlots(get, storeSetPref)
+    if (kind === 'ai') {
+      instance.platform = opts?.platform ?? useAppStore.getState().models[0]?.id
+    }
+    if (kind === 'agent') {
+      instance.agentSessionKey = `kb-panel-${instance.id}`
+    }
+    const place = opts?.place ?? 'secondary'
+    set((s) => {
+      const next: Partial<WorkbenchStoreState> = {
+        kbPanels: { ...s.kbPanels, [instance.id]: instance }
       }
-      return hit.id
-    }
-    if (state.sidebarSlots.length === 0 || !state.sidebarOpen) {
-      // 侧边栏关闭或无槽位：打开侧边栏，槽位 1 直接以目标类型创建/切换（空槽恢复语义）
-      if (state.sidebarSlots.length === 0) {
-        set({ sidebarSlots: [{ id: 'slot1', type }], sidebarOpen: true, sidebarRatio: 0.5 })
+      if (place === 'primary') {
+        const positioned = positionAsPrimary(s, instance)
+        next.kbPrimary = positioned.kbPrimary
+        next.kbSecondary = positioned.kbSecondary
+        next.sidebarOpen = true
       } else {
-        set({
-          sidebarSlots: [{ ...state.sidebarSlots[0], type }, ...state.sidebarSlots.slice(1)],
-          sidebarOpen: true
-        })
+        // 副栏创建：激活之并展开副栏（路由/新建语义统一）
+        const order = [...s.kbSecondary.order, instance.id]
+        next.kbSecondary = { ...s.kbSecondary, order, activeId: instance.id, open: true }
+        next.sidebarOpen = true
       }
-      persistSidebarSlots(get, storeSetPref)
-      const createdId = state.sidebarSlots[0]?.id ?? 'slot1'
-      // 创建/旁开/替换分支同样打点最近导图槽位（真机验收 D1 关联项）：
-      // 只有命中分支打点会导致「创建后立刻再路由一次」落点语义不一致
-      if (type === 'mindmap') set({ lastMindmapSlot: createdId })
-      return createdId
-    }
-    if (state.sidebarSlots.length === 1) {
-      // 单槽且已有其他类型内容：在旁边新开第二槽位，不顶掉当前内容（redesign 核心规则 2）
-      const added = get().addSidebarSlot(type)
-      if (added) {
-        if (type === 'mindmap') set({ lastMindmapSlot: added })
-        return added
-      }
-    }
-    // 双槽已满且无该类型：替换槽位 1 类型（保活由 UI 层缓存保证，可切回）
-    get().setSlotType(state.sidebarSlots[0].id, type)
-    if (type === 'mindmap') set({ lastMindmapSlot: state.sidebarSlots[0].id })
-    return state.sidebarSlots[0].id
+      return next
+    })
+    persistKbPanels(get, storeSetPref)
+    syncSecondaryMinWidth(get)
+    return instance.id
   },
 
-  setSlotType: (slotId, type) => {
-    set((state) => ({
-      sidebarSlots: state.sidebarSlots.map((s) => (s.id === slotId ? { ...s, type } : s))
+  disposePanel: (panelId) => {
+    if (!isLegacy) return
+    const state = get()
+    const panel = state.kbPanels[panelId]
+    if (!panel) return
+    // 销毁是显式动作而非 React 生命周期的副产品：先执行注册的清理器
+    //（governor 注销/Agent 实例 store 清理/终端 PTY kill），再摘除引用。
+    runKbPanelDisposer(panelId)
+    set((s) => {
+      const panels = { ...s.kbPanels }
+      delete panels[panelId]
+      const cache: Partial<Record<KbPanelKind, string>> = { ...s.kbPrimary.cache }
+      for (const [kind, pid] of Object.entries(cache)) {
+        if (pid === panelId) delete cache[kind as KbPanelKind]
+      }
+      const order = s.kbSecondary.order.filter((id) => id !== panelId)
+      const activeId =
+        s.kbSecondary.activeId === panelId ? order[order.length - 1] ?? null : s.kbSecondary.activeId
+      const panelBrowser = { ...s.panelBrowser }
+      delete panelBrowser[panelId]
+      const panelTerminal = { ...s.panelTerminal }
+      delete panelTerminal[panelId]
+      return {
+        kbPanels: panels,
+        // 销毁主栏当前后从缓存递补最近活跃实例——主栏只要有可用面板就不停留空态
+        kbPrimary: promoteLatestCacheEntry(
+          {
+            current: s.kbPrimary.current === panelId ? null : s.kbPrimary.current,
+            cache
+          },
+          panels
+        ),
+        kbSecondary: { ...s.kbSecondary, order, activeId },
+        panelBrowser,
+        panelTerminal,
+        focusFlash: s.focusFlash?.panelId === panelId ? null : s.focusFlash
+      }
+    })
+    // 孤儿防护全量校验：每个实例必在 primary.current/cache/secondary.order 三者之一中可达，
+    // 交换/收编/切换任何路径都不得产生无引用实例；发现即降级副栏尾部修复并告警。
+    repairOrphanPanels(get, set)
+    persistKbPanels(get, storeSetPref)
+    syncSecondaryMinWidth(get)
+  },
+
+  switchPrimaryType: (kind, opts) => {
+    if (!isLegacy) return null
+    const state = get()
+    const currentId = state.kbPrimary.current
+    const currentPanel = currentId ? state.kbPanels[currentId] : undefined
+    if (currentPanel?.kind === kind) {
+      // 已是目标类型：闪烁聚焦反馈即可（AI 平台粒度差异不强制新建）
+      set({ focusFlash: { panelId: currentPanel.id, at: Date.now() } })
+      return currentPanel.id
+    }
+    const cachedId = state.kbPrimary.cache[kind]
+    const cachedPanel = cachedId ? state.kbPanels[cachedId] : undefined
+    if (cachedPanel) {
+      // 缓存命中：旧当前降级缓存（保活语义延续），恢复缓存实例为当前
+      set((s) => {
+        const base: WorkbenchStoreState = {
+          ...s,
+          kbPrimary: { ...s.kbPrimary, cache: { ...s.kbPrimary.cache } }
+        }
+        delete base.kbPrimary.cache[kind]
+        const demoted = demotePrimaryToCache(base)
+        demoted.kbPrimary.current = cachedPanel.id
+        demoted.kbPrimary.cache[kind] = cachedPanel.id
+        touchInstance(demoted, cachedPanel.id)
+        return { kbPrimary: demoted.kbPrimary, kbSecondary: demoted.kbSecondary, kbPanels: demoted.kbPanels }
+      })
+      persistKbPanels(get, storeSetPref)
+      set({ focusFlash: { panelId: cachedPanel.id, at: Date.now() } })
+      return cachedPanel.id
+    }
+    // 未命中缓存 → 全局查重收编：AI 按平台、单例按类型、Agent 多实例按最近活跃。
+    // 实例在副栏则收编升入主栏（AI 与单例同一套位置迁移语义，位置迁移非复制）。
+    let adopted: KbPanelInstance | undefined
+    if (kind === 'ai') {
+      const platform = opts?.platform
+      const pool = Object.values(state.kbPanels).filter(
+        (p) => p.kind === 'ai' && (!platform || p.platform === platform) && state.kbSecondary.order.includes(p.id)
+      )
+      adopted = platform
+        ? pool.find((p) => p.platform === platform)
+        : pool.sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0]
+    } else if (kind === 'agent') {
+      adopted = Object.values(state.kbPanels)
+        .filter((p) => p.kind === 'agent' && state.kbSecondary.order.includes(p.id))
+        .sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0]
+    } else {
+      adopted = Object.values(state.kbPanels).find(
+        (p) => p.kind === kind && state.kbSecondary.order.includes(p.id)
+      )
+    }
+    if (adopted) {
+      set((s) => {
+        const positioned = positionAsPrimary(s, adopted as KbPanelInstance)
+        touchInstance(positioned, (adopted as KbPanelInstance).id)
+        return { kbPrimary: positioned.kbPrimary, kbSecondary: positioned.kbSecondary, kbPanels: positioned.kbPanels }
+      })
+      persistKbPanels(get, storeSetPref)
+      set({ focusFlash: { panelId: adopted.id, at: Date.now() } })
+      return adopted.id
+    }
+    // 都不存在：新建实例落主栏
+    return get().createKbPanel(kind, { platform: opts?.platform, place: 'primary' })
+  },
+
+  activateSecondaryPanel: (panelId, opts) => {
+    const state = get()
+    if (!state.kbPanels[panelId] || !state.kbSecondary.order.includes(panelId)) return
+    set((s) => ({
+      kbSecondary: { ...s.kbSecondary, activeId: panelId, open: true },
+      sidebarOpen: opts?.ensureSidebarVisible ? true : s.sidebarOpen
     }))
-    persistSidebarSlots(get, storeSetPref)
+    touchPanelRecord(get, set, panelId)
+    persistKbPanels(get, storeSetPref)
+    syncSecondaryMinWidth(get)
   },
 
-  addSidebarSlot: (type) => {
+  toggleSecondaryOpen: (open) => {
+    const next = typeof open === 'boolean' ? open : !get().kbSecondary.open
+    set((s) => ({ kbSecondary: { ...s.kbSecondary, open: next } }))
+    persistKbPanels(get, storeSetPref)
+    syncSecondaryMinWidth(get)
+  },
+
+  setKbPrimaryWidth: (width, persist = true) => {
+    const clamped = Math.round(Math.min(KB_PRIMARY_WIDTH_MAX, Math.max(KB_PRIMARY_WIDTH_MIN, width)))
+    set({ kbPrimaryWidth: clamped })
+    if (persist) persistKbPanels(get, storeSetPref)
+  },
+
+  movePanelToPrimary: (panelId) => {
+    if (!isLegacy) return
     const state = get()
-    if (state.sidebarSlots.length >= 2) return null
-    const usedIds = new Set(state.sidebarSlots.map((s) => s.id))
-    const id: KbSlotId = usedIds.has('slot1') ? 'slot2' : 'slot1'
-    const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
-    const width = Math.max(state.rightPaneWidth, RIGHT_PANE_DUAL_MIN)
-    const nextState: Partial<WorkbenchStoreState> = {
-      sidebarSlots: [...state.sidebarSlots, { id, type }],
-      sidebarRatio: 0.5,
-      rightPaneWidth: width,
-      sidebarOpen: true
-    }
-    // 开启第二槽位时把整个右栏抬到双栏下限，并按需压缩左栏（沿用旧 openAiSidebar2 的宽度规则）
-    const minLeft = state.leftPaneMinWidth
-    if (!state.isLeftCollapsed && winW >= minLeft + WORKBENCH_MIN_EDITOR_WIDTH + RIGHT_PANE_DUAL_MIN + 10) {
-      const maxLeft = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - RIGHT_PANE_DUAL_MIN - 10)
-      if (state.leftPaneWidth > maxLeft) {
-        nextState.leftPaneWidth = maxLeft
-        void storeSetPref('workbench_leftPaneWidth', maxLeft)
+    const panel = state.kbPanels[panelId]
+    if (!panel || !state.kbSecondary.order.includes(panelId)) return
+    const demotedId = state.kbPrimary.current
+    // 交换语义（spec「双向保活」）：被换下的主栏面板补进 dock 原位——进缓存会让
+    // 「移至主侧边栏」在用户视角变成单向吞并（demoted 面板从 dock 消失），违背菜单承诺
+    const vacatedIndex = state.kbSecondary.order.indexOf(panelId)
+    set((s) => {
+      const positioned = positionAsPrimary(s, panel)
+      touchInstance(positioned, panelId)
+      if (demotedId && demotedId !== panelId && positioned.kbPanels[demotedId]) {
+        // demoted 实例从缓存中取出（它不再是主栏轮换保活位），落到被移面板腾出的 dock 原位
+        const cache = { ...positioned.kbPrimary.cache }
+        for (const [kind, pid] of Object.entries(cache)) {
+          if (pid === demotedId) delete cache[kind as KbPanelKind]
+        }
+        positioned.kbPrimary = { ...positioned.kbPrimary, cache }
+        const order = positioned.kbSecondary.order.filter((id) => id !== demotedId)
+        const insertAt = Math.min(Math.max(vacatedIndex, 0), order.length)
+        order.splice(insertAt, 0, demotedId)
+        positioned.kbSecondary = {
+          ...positioned.kbSecondary,
+          order,
+          activeId: positioned.kbSecondary.activeId ?? demotedId
+        }
       }
-    }
-    set(nextState)
-    void storeSetPref('workbench_rightPaneWidth', width)
-    void window.api.setWindowDualAiMinWidth(true)
-    persistSidebarSlots(get, storeSetPref)
-    return id
+      return {
+        kbPrimary: positioned.kbPrimary,
+        kbSecondary: positioned.kbSecondary,
+        kbPanels: positioned.kbPanels,
+        // 交换不强制展开副栏：副栏折叠态下被降级实例进 dock（保持折叠），尊重用户的折叠意图
+        focusFlash: demotedId ? { panelId: demotedId, at: Date.now() } : s.focusFlash
+      }
+    })
+    persistKbPanels(get, storeSetPref)
+    syncSecondaryMinWidth(get)
   },
 
-  closeSidebarSlot: (slotId) => {
+
+  movePanelToSecondary: (panelId) => {
+    if (!isLegacy) return
     const state = get()
-    if (!state.sidebarSlots.some((s) => s.id === slotId)) return
-    if (state.sidebarSlots.length === 1) {
-      // 关闭最后一个槽位 = 侧边栏整体收起；配置保留，再开原样恢复
-      get().toggleSidebar(false)
+    const panel = state.kbPanels[panelId]
+    if (!panel) return
+    if (state.kbSecondary.order.includes(panelId)) {
+      // 已在副栏：激活即可
+      get().activateSecondaryPanel(panelId, { ensureSidebarVisible: true })
       return
     }
-    const nextSlots = state.sidebarSlots.filter((s) => s.id !== slotId)
-    // 回到单槽：宽度若超出单栏上限则收回，避免留下空荡的宽栏（沿用旧 closeAiSidebar2 规则）
-    set({ sidebarSlots: nextSlots, sidebarRatio: 0.5 })
-    const singleMax = getRightPaneMaxWidth()
-    const width = Math.min(get().rightPaneWidth, singleMax)
-    set({ rightPaneWidth: width })
-    void storeSetPref('workbench_rightPaneWidth', width)
-    void window.api.setWindowDualAiMinWidth(false)
-    persistSidebarSlots(get, storeSetPref)
+    const isCurrent = state.kbPrimary.current === panelId
+    const inCache = Object.values(state.kbPrimary.cache).includes(panelId)
+    if (!isCurrent && !inCache) return
+    set((s) => {
+      const cache = { ...s.kbPrimary.cache }
+      for (const [kind, pid] of Object.entries(cache)) {
+        if (pid === panelId) delete cache[kind as KbPanelKind]
+      }
+      const order = insertIntoSecondary(s.kbSecondary.order, panelId)
+      const nextPrimary = promoteLatestCacheEntry(
+        { current: isCurrent ? null : s.kbPrimary.current, cache },
+        s.kbPanels
+      )
+      return {
+        kbPrimary: nextPrimary,
+        kbSecondary: { ...s.kbSecondary, order, activeId: panelId, open: true },
+        sidebarOpen: true
+      }
+    })
+    touchPanelRecord(get, set, panelId)
+    persistKbPanels(get, storeSetPref)
+    syncSecondaryMinWidth(get)
   },
 
-  setSidebarRatio: (ratio, persist = true) => {
-    const clamped = Math.min(0.8, Math.max(0.2, ratio))
-    set({ sidebarRatio: clamped })
-    if (persist) persistSidebarSlots(get, storeSetPref)
+  touchKbPanel: (panelId) => {
+    touchPanelRecord(get, set, panelId)
   },
 
-  setSlotAiModel: (slotId, modelId) => {
-    set((state) => ({ slotAiModel: { ...state.slotAiModel, [slotId]: modelId } }))
-    persistSidebarSlotsDebounced(get, storeSetPref)
+  setPanelPlatform: (panelId, platform) => {
+    if (!isLegacy) return
+    const panel = get().kbPanels[panelId]
+    if (!panel || panel.kind !== 'ai' || panel.platform === platform) return
+    set((s) => ({
+      kbPanels: {
+        ...s.kbPanels,
+        [panelId]: { ...panel, platform, lastActiveAt: Date.now() }
+      }
+    }))
+    persistKbPanels(get, storeSetPref)
   },
 
-  setSlotBrowser: (slotId, snapshot, persist = true) => {
-    set((state) => ({ slotBrowser: { ...state.slotBrowser, [slotId]: snapshot } }))
-    if (persist) persistSidebarSlotsDebounced(get, storeSetPref)
+  routeKbPanel: (kind, opts) => {
+    if (!isLegacy) return null
+    const state = get()
+    // 候选选择：AI 按平台；Agent 取最近活跃实例；单例取唯一实例。
+    let candidate: KbPanelInstance | undefined
+    if (kind === 'ai') {
+      const pool = Object.values(state.kbPanels).filter(
+        (p) => p.kind === 'ai' && p.id !== opts?.excludePanelId && (!opts?.platform || p.platform === opts.platform)
+      )
+      candidate = pool.sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0]
+    } else if (kind === 'agent') {
+      candidate = Object.values(state.kbPanels)
+        .filter((p) => p.kind === 'agent')
+        .sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0]
+    } else {
+      candidate = Object.values(state.kbPanels).find((p) => p.kind === kind)
+    }
+    const chatRoute = kind === 'ai' || kind === 'agent'
+    if (candidate) {
+      // 实例位置 × 路由落点矩阵
+      if (state.kbPrimary.current === candidate.id) {
+        // 主栏当前：flash 聚焦
+        set({ focusFlash: { panelId: candidate.id, at: Date.now() } })
+        if (!state.sidebarOpen) {
+          set({ sidebarOpen: true })
+          persistKbPanels(get, storeSetPref)
+        }
+        touchPanelRecord(get, set, candidate.id)
+        return candidate.id
+      }
+      if (state.kbSecondary.order.includes(candidate.id)) {
+        // 副栏（激活中/非激活/折叠 dock-only）：激活之并展开副栏
+        set({ focusFlash: { panelId: candidate.id, at: Date.now() } })
+        get().activateSecondaryPanel(candidate.id, { ensureSidebarVisible: true })
+        return candidate.id
+      }
+      const inCache = Object.values(state.kbPrimary.cache).includes(candidate.id)
+      if (inCache) {
+        if (chatRoute) {
+          // AI/Agent 路由：迁移到副栏并激活——零打扰/可见性/身份唯一三者同时成立
+          set((s) => {
+            const cache = { ...s.kbPrimary.cache }
+            for (const [k, pid] of Object.entries(cache)) {
+              if (pid === candidate!.id) delete cache[k as KbPanelKind]
+            }
+            const order = s.kbSecondary.order.includes(candidate!.id)
+              ? s.kbSecondary.order
+              : [...s.kbSecondary.order, candidate!.id]
+            return {
+              kbPrimary: { ...s.kbPrimary, cache },
+              kbSecondary: { ...s.kbSecondary, order, activeId: candidate!.id, open: true },
+              sidebarOpen: true,
+              focusFlash: { panelId: candidate!.id, at: Date.now() }
+            }
+          })
+          touchPanelRecord(get, set, candidate.id)
+          persistKbPanels(get, storeSetPref)
+          syncSecondaryMinWidth(get)
+          return candidate.id
+        }
+        // 导图/浏览器显式唤起：切回主栏当前——有意的打扰，内容归属主栏时必须可见
+        return get().switchPrimaryType(kind)
+      }
+    }
+    // 无候选实例时的处理：
+    // - AI 平台路由（opts.platform 存在）且已有 AI 实例：复用最近活跃实例就地切换平台（面板内多平台保活，实例与位置不变）；
+    // - 否则副栏创建并激活。
+    if (kind === 'ai' && opts?.platform) {
+      const pool = Object.values(state.kbPanels).filter((p) => p.kind === 'ai' && p.id !== opts?.excludePanelId)
+      const fallback = pool.sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0]
+      if (fallback) {
+        get().setPanelPlatform(fallback.id, opts.platform)
+        return get().routeKbPanel(kind, { ...opts, platform: undefined })
+      }
+    }
+    // 不存在：副栏创建并激活
+    return get().createKbPanel(kind, { platform: opts?.platform, place: 'secondary' })
+  },
+
+  setPanelBrowser: (panelId, snapshot, persist = true) => {
+    set((state) => ({ panelBrowser: { ...state.panelBrowser, [panelId]: snapshot } }))
+    if (persist) persistKbPanelsDebounced(get, storeSetPref)
+  },
+
+  setPanelTerminal: (panelId, snapshot, persist = true) => {
+    set((state) => ({ panelTerminal: { ...state.panelTerminal, [panelId]: snapshot } }))
+    if (persist) persistKbPanelsDebounced(get, storeSetPref)
   },
 
   openExternalInBrowserSlot: (url) => {
@@ -4723,8 +5397,6 @@ async function reconcileActiveFileWithTree(
   },
 
   tryOpenInBrowserSlot: (url) => {
-    // 自由工作台文件面板复用同一 store 形状，但没有右侧槽位容器；
-    // 仅 legacy（文档工作台）实例参与外链内开，避免劫持 free 面板。
     if (!isLegacy) return false
 
     let href: string
@@ -4736,9 +5408,8 @@ async function reconcileActiveFileWithTree(
       return false
     }
 
-    const slotId = get().ensureBrowserSlot()
-    if (!slotId) {
-      // 侧边栏双槽已满且没有浏览器槽位：由 openExternalInBrowserSlot 兜底到编辑区网页标签
+    const panelId = get().ensureBrowserPanel()
+    if (!panelId) {
       return false
     }
 
@@ -4751,52 +5422,25 @@ async function reconcileActiveFileWithTree(
     }
     set((latest) => ({
       sidebarOpen: true,
-      slotBrowser: {
-        ...latest.slotBrowser,
-        [slotId]: {
-          tabs: [...(latest.slotBrowser[slotId]?.tabs ?? []), tab],
+      panelBrowser: {
+        ...latest.panelBrowser,
+        [panelId]: {
+          tabs: [...(latest.panelBrowser[panelId]?.tabs ?? []), tab],
           activeTabId: tab.id
         }
       },
-      focusFlash: { slotId, at: Date.now() }
+      focusFlash: { panelId, at: Date.now() }
     }))
-    persistSidebarSlots(get, storeSetPref)
+    persistKbPanels(get, storeSetPref)
     return true
   },
 
-  ensureBrowserSlot: () => {
-    // 自由工作台文件面板复用同一 store 形状，但没有右侧槽位容器；
-    // 仅 legacy（文档工作台）实例提供槽位创建（与 openExternalInBrowserSlot 同守卫）。
+  ensureBrowserPanel: () => {
+    // 自由工作台文件面板复用同一 store 形状，但没有右侧面板容器；
+    // 仅 legacy（文档工作台）实例提供面板创建。
     if (!isLegacy) return null
-    const state = get()
-    const browserSlot = state.sidebarSlots.find((slot) => slot.type === 'browser')
-
-    if (browserSlot) {
-      // 复用已有槽位：展开侧边栏让路由落点可见（browser-use 自动打开语义），
-      // 已展开时无状态变化，照常持久化等价无-op。
-      if (!state.sidebarOpen) {
-        set({ sidebarOpen: true })
-        persistSidebarSlots(get, storeSetPref)
-      }
-      return browserSlot.id
-    }
-    if (state.sidebarSlots.length >= 2) {
-      // 侧边栏双槽已满且没有浏览器槽位：返回 null 由调用方决定降级
-      //（外链落编辑区网页标签；browser-use 自动打开同样落编辑区，不再转换用户槽位）。
-      return null
-    }
-    if (state.sidebarSlots.length === 0) {
-      const slotId: KbSlotId = 'slot1'
-      set({
-        sidebarSlots: [{ id: slotId, type: 'browser' }],
-        sidebarOpen: true,
-        sidebarRatio: 0.5
-      })
-      persistSidebarSlots(get, storeSetPref)
-      return slotId
-    }
-    // 单槽还有空位：旁开浏览器槽位，不顶掉当前内容（addSidebarSlot 自带持久化）
-    return get().addSidebarSlot('browser')
+    // 已有浏览器单例：按位置矩阵激活/复用；否则创建
+    return get().routeKbPanel('browser')
   },
 
   openWebTab: (url, options) => {
@@ -4860,15 +5504,6 @@ async function reconcileActiveFileWithTree(
     persistWorkspaceTabsDebounced()
   },
 
-  setSlotTerminal: (slotId, snapshot, persist = true) => {
-    set((state) => ({ slotTerminal: { ...state.slotTerminal, [slotId]: snapshot } }))
-    if (persist) persistSidebarSlotsDebounced(get, storeSetPref)
-  },
-
-  setLastMindmapSlot: (slotId) => {
-    set({ lastMindmapSlot: slotId })
-  },
-
   consumeConversationOpen: (token) =>
     set((state) =>
       state.pendingConversationOpen?.token === token ? { pendingConversationOpen: null } : state
@@ -4927,7 +5562,7 @@ async function reconcileActiveFileWithTree(
     void storeSetPref('workbench_pptxBgTheme', theme)
   },
 
-  askAi: (text: string, actionType: WorkbenchAiAction, target?: KbSlotId) => {
+  askAi: (text: string, actionType: WorkbenchAiAction, target?: string) => {
     const trimmed = text.trim()
     if (!trimmed) return
 
@@ -4948,14 +5583,14 @@ async function reconcileActiveFileWithTree(
         break
     }
 
-    // 目标槽位当前不是网页 AI 或侧边栏折叠时，经 focusSlotType 路由定位 AI 槽位
-    //（不顶掉单槽场景的另一类型内容）；缺省目标也走同一路由——选中既有 AI 槽位
-    // 或按规则旁开/创建，注入事件携带的是槽位 id。
+    // 目标面板不是 AI 实例或不存在时，经面板路由矩阵定位 AI 实例
+    //（主栏零打扰：命中主栏缓存实例迁移副栏激活）；缺省目标也走同一路由。
     let resolvedTarget = target
     const state = get()
-    const targetSlot = resolvedTarget ? state.sidebarSlots.find((s) => s.id === resolvedTarget) : undefined
-    if (!targetSlot || targetSlot.type !== 'ai' || !state.sidebarOpen) {
-      resolvedTarget = get().focusSlotType('ai')
+    const targetPanel = resolvedTarget ? state.kbPanels[resolvedTarget] : undefined
+    if (!targetPanel || targetPanel.kind !== 'ai' || !state.sidebarOpen) {
+      resolvedTarget = get().routeKbPanel('ai') ?? undefined
+      if (!resolvedTarget) return
     }
 
     // 通过 CustomEvent 通知 WorkbenchAiSidebar 注入文本；
@@ -5973,11 +6608,11 @@ if (typeof window !== 'undefined') {
     resizeRafId = window.requestAnimationFrame(() => {
       resizeRafId = null
       const current = useWorkbenchStore.getState()
-      if (!(current.sidebarOpen && current.sidebarSlots.length > 0)) return
+      if (!(current.sidebarOpen && kbSidebarHasPanels(current))) return
       const winW = window.innerWidth
       const nextState: Partial<WorkbenchStoreState> = {}
       let leftW = current.leftPaneWidth
-      if (current.sidebarSlots.length === 2 && !current.isLeftCollapsed) {
+      if (kbSecondaryExpanded(current) && !current.isLeftCollapsed) {
         const minLeft = current.leftPaneMinWidth
         const maxLeft = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - RIGHT_PANE_DUAL_MIN - 10)
         if (leftW > maxLeft) {
@@ -5985,7 +6620,7 @@ if (typeof window !== 'undefined') {
           nextState.leftPaneWidth = leftW
         }
       }
-      const clampedRight = clampRightPaneWidth(current.rightPaneWidth, winW, leftW, current.isLeftCollapsed, current.sidebarSlots.length === 2)
+      const clampedRight = clampRightPaneWidth(current.rightPaneWidth, winW, leftW, current.isLeftCollapsed, kbSecondaryExpanded(current))
       if (clampedRight !== current.rightPaneWidth) {
         nextState.rightPaneWidth = clampedRight
       }

@@ -33,7 +33,7 @@ export interface WebTabRegistration {
 export interface GovernorUnit {
   /** 单位唯一键：ai pane → paneId；web tab → `${paneId}::${tabId}`；legacy → modelId */
   key: string
-  kind: 'free-ai' | 'free-web-tab' | 'legacy'
+  kind: 'free-ai' | 'free-web-tab' | 'legacy' | 'kb-ai' | 'kb-web-tab'
   ref?: WebviewCardRef
   handle?: FreeWebTabViewHandle
   paneId?: string
@@ -46,6 +46,30 @@ export interface GovernorUnit {
 }
 
 const tabRegistry = new Map<string, WebTabRegistration>()
+
+// ── 知识库侧边栏（kb）单位源注入 ──
+//
+// governor 保持 store 中立：kb 面板实例的位置派生态（主栏当前/副栏激活/缓存/折叠）
+// 与上传热区由 kbGovernorBridge 在模块加载时注册提供，本模块不反向 import workbenchStore。
+// kb 的 AI WebviewCard 经 appStore.webviewRefs 以 `kb-panel-{panelId}-{modelId}` 键登记
+//（legacy 循环跳过该前缀），kb 浏览器标签经 registerWebTab 以
+// `kb-panel-{panelId}::tabId` 键登记（fw.panes 反查不命中时按本输入判定）。
+export interface KbGovernorSnapshot {
+  /** 全部 kb 面板实例（kind 用于区分 ai/web 单位源语义） */
+  panels: Array<{ id: string; kind: string; platform?: string }>
+  /** 可见性豁免面板：主栏当前 + 副栏激活且展开（在屏前提下）——卡级判定（仅当前平台卡豁免） */
+  exemptPanelIds: Set<string>
+  /** 热区豁免面板：上传/会话导航进行中——面板级判定（脚本驱动可能跨平台卡，全部卡豁免） */
+  hotPanelIds: Set<string>
+  /** 豁免浏览器标签键（`kb-panel-{id}::tabId`，活动标签粒度，对齐 free） */
+  exemptWebTabKeys: Set<string>
+}
+
+let kbGovernorProvider: (() => KbGovernorSnapshot) | null = null
+
+export function registerKbGovernorProvider(provider: () => KbGovernorSnapshot): void {
+  kbGovernorProvider = provider
+}
 
 /** Governor 主动强休的 web 温备标签（key = `${paneId}::${tabId}`）：
  *  LRU 救援链遇此标记跳过被动唤醒；用户点击激活该标签即消费标记恢复唤醒 */
@@ -110,9 +134,40 @@ export function collectGovernorUnits(): GovernorUnit[] {
   const units: GovernorUnit[] = []
 
   // legacy / free ai：共享 webviewRefs 键空间（slot-N 重复键跳过，与旧实现一致）
+  const kbSnapshot = kbGovernorProvider?.() ?? null
   for (const [key, ref] of app.webviewRefs.entries()) {
     if (key.startsWith('slot-')) continue
     if (!ref || typeof ref.isHibernated !== 'function') continue
+    // kb AI 面板单位由下方 kb 单位源接管：豁免语义是位置派生态而非 legacy 的 activeModels
+    if (key.startsWith('kb-panel-')) {
+      // 键空间 kb-panel-{panelId}-{modelId}（面板内多平台保活各一张卡）：
+      // panelId 提取不能裸切——平台 id 含连字符时前缀歧义，改为用实例表前缀匹配反查
+      const remainder = key.slice('kb-panel-'.length)
+      const panelEntry = kbSnapshot?.panels.find(
+        (p) => p.kind === 'ai' && (remainder === p.id || remainder.startsWith(`${p.id}-`))
+      )
+      if (!kbSnapshot || !panelEntry) continue
+      const panelId = panelEntry.id
+      const modelId = remainder.startsWith(`${panelId}-`) ? remainder.slice(panelId.length + 1) : ''
+      // 卡级豁免（面板内多平台保活）：只有当前平台的卡随面板可见豁免；
+      // 切走平台的卡本应由 reconcile 挂起，宽限期内存压淘汰是正当收敛
+      const isCurrentCard = modelId === '' || panelEntry.platform === modelId
+      units.push({
+        key,
+        kind: 'kb-ai',
+        ref,
+        paneId: key,
+        hibernated: ref.isHibernated(),
+        // 豁免拆两层：可见性卡级（切走的平台卡正当淘汰），热区面板级（脚本驱动跨卡不可截断）
+        exemptReason: kbSnapshot.hotPanelIds.has(panelId)
+          ? 'hot'
+          : kbSnapshot.exemptPanelIds.has(panelId) && isCurrentCard
+            ? 'visible'
+            : '',
+        lastActiveAt: app.activeWebviewTimes.get(key) || 0
+      })
+      continue
+    }
     const pane = fw.panes[key]
     const isFreeAi = pane?.type === 'ai'
     let exemptReason = ''
@@ -143,7 +198,25 @@ export function collectGovernorUnits(): GovernorUnit[] {
   // 用户点击激活该标签即消费标记恢复唤醒，详见 useWebTabLRU）
   for (const [key, entry] of tabRegistry.entries()) {
     const pane = fw.panes[entry.paneId]
-    if (!pane || pane.type !== 'web') continue
+    if (!pane || pane.type !== 'web') {
+      // kb 浏览器面板标签：paneId 键空间 kb-panel-{panelId}，不在 fw.panes 中——
+      // 旧实现在这里静默丢弃，kb 侧 webview 整体游离在配额之外（dev-plan 治理缺口）。
+      if (entry.paneId.startsWith('kb-panel-') && kbSnapshot) {
+        const panelId = entry.paneId.slice('kb-panel-'.length)
+        if (!kbSnapshot.panels.some((p) => p.id === panelId && p.kind === 'browser')) continue
+        units.push({
+          key,
+          kind: 'kb-web-tab',
+          handle: entry.handle,
+          paneId: entry.paneId,
+          tabId: entry.tabId,
+          hibernated: entry.handle.isHibernated(),
+          exemptReason: kbSnapshot.exemptWebTabKeys.has(key) ? 'visible' : '',
+          lastActiveAt: app.activeWebviewTimes.get(key) || 0
+        })
+      }
+      continue
+    }
     const isActiveTab = pane.activeTabId === entry.tabId
     let exemptReason = ''
     if (visiblePaneIds.has(entry.paneId) && isActiveTab) exemptReason = 'visible'
@@ -188,7 +261,7 @@ export async function evictLeastRecentUnit(): Promise<{ evicted: boolean; key?: 
       useAppStore.getState().activeWebviewTimes.delete(target.key)
       // web 温备标签被强休时打标：LRU 救援链见标不被动唤醒，
       // 用户显式激活（webActivateTab 消费标记）才恢复唤醒语义
-      if (target.kind === 'free-web-tab' && target.paneId && target.tabId) {
+      if ((target.kind === 'free-web-tab' || target.kind === 'kb-web-tab') && target.paneId && target.tabId) {
         markGovernorHibernatedTab(target.paneId, target.tabId)
       }
       return { evicted: true, key: target.key }

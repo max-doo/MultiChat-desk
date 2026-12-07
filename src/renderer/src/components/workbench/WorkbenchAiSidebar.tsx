@@ -1,9 +1,11 @@
-import { memo, useRef, useEffect, useState, useMemo, useCallback } from 'react'
+import { memo, useRef, useEffect, useState, useMemo, useCallback, type ReactNode } from 'react'
 import TurndownService from 'turndown'
 import { gfm } from 'turndown-plugin-gfm'
 import { useAppStore } from '../../store/appStore'
-import { useWorkbenchStore, type KbSlotId } from '../../store/workbenchStore'
+import { useWorkbenchStore, type KbPanelInstance } from '../../store/workbenchStore'
 import WebviewCard, { type WebviewCardRef } from '../WebviewCard'
+import { kbAiWebviewInstanceId } from './kbPanelKeys'
+import { markKbPanelHot, unmarkKbPanelHot } from './kbGovernorBridge'
 import { assistantReplyConfigs } from '../../../../shared/config/selectors'
 import {
   generateInsertReplyButtonScript,
@@ -161,12 +163,8 @@ const TOAST_MESSAGE_MAX_CHARS = 64
 const UPLOAD_LOCK_STALE_MS = 3 * 60_000
 /** 工作台离开前台后的交互宽限；到点仍忙时会重新排期。 */
 const SIDEBAR_HIBERNATE_GRACE_MS = 30_000
-/** 侧栏折叠后保持挂载的宽限期，短时反复开关不重载网页。 */
-const SIDEBAR_COLLAPSE_GRACE_MS = 45_000
 /** 页面持续处于未就绪（加载失败/未登录态等）时允许休眠的宽限期。 */
 const SIDEBAR_NOT_READY_GRACE_MS = 60_000
-/** 休眠超过该阈值且仍处于后台的非当前平台，完全卸载 WebviewCard 回收 guest 进程。 */
-const SIDEBAR_UNMOUNT_IDLE_MS = 10 * 60_000
 /** 休眠恢复后等待页面和输入框重新就绪，避免紧接着的上传/注入落在加载中的页面。 */
 const SIDEBAR_RESUME_READY_TIMEOUT_MS = 30_000
 
@@ -175,7 +173,6 @@ type SidebarLifecyclePhase = 'live' | 'scheduled' | 'suspending' | 'suspended' |
 interface SidebarLifecycleEntry {
   phase: SidebarLifecyclePhase
   timer: ReturnType<typeof setTimeout> | null
-  unmountTimer: ReturnType<typeof setTimeout> | null
   queue: Promise<void>
   desiredLive: boolean
 }
@@ -274,64 +271,61 @@ function attachWorkbenchReplyButtons(
 
 interface WorkbenchAiSidebarProps {
   isActive?: boolean
-  /** 所在槽位 id：模型记忆、事件路由目标、webviewInstanceId 命名全部按槽位归属 */
-  slotId?: KbSlotId
-  /** 槽位 chrome 注入：类型徽章（头部最左侧） */
-  headerLeading?: React.ReactNode
-  /** 槽位 chrome 注入：分栏/关闭按钮（头部右侧操作位） */
-  headerActions?: React.ReactNode
+  /** 面板实例：平台在创建时绑定不可切换（换平台=新开实例）；
+   *  事件路由目标、webviewInstanceId、Agent 会话归属全部由 panel.id 派生 */
+  panel: KbPanelInstance
+  /** 面板可见性（位置态派生）：替代旧 sidebarOpen×slotType 判定——
+   *  面板永不卸载，可见性只驱动 hibernate 成本治理 */
+  visible?: boolean
+  /** 头部左侧注入位（主栏=类型徽章，位于平台切换下拉控件之前） */
+  headerLeading?: ReactNode
+  /** 头部右侧注入位（主栏=分栏/折叠，副栏=关闭面板） */
+  headerActions?: ReactNode
 }
 
-function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, headerActions }: WorkbenchAiSidebarProps): JSX.Element | null {
+function WorkbenchAiSidebar({ isActive = true, panel, visible: visibleProp = true, headerLeading, headerActions }: WorkbenchAiSidebarProps): JSX.Element | null {
   const models = useAppStore((s) => s.models)
   const sidebarOpen = useWorkbenchStore((s) => s.sidebarOpen)
-  const slotType = useWorkbenchStore((s) => s.sidebarSlots.find((slot) => slot.id === slotId)?.type)
-  const slotModelId = useWorkbenchStore((s) => s.slotAiModel[slotId])
-  const setSlotAiModel = useWorkbenchStore((s) => s.setSlotAiModel)
+  const platformId = panel.platform ?? ''
+  const slotId = panel.id
   const draggingNodes = useWorkbenchStore((s) => s.draggingNodes)
   const setDraggingNodes = useWorkbenchStore((s) => s.setDraggingNodes)
   const markdownBlockDrag = useMarkdownBlockDrag()
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const isDirty = useWorkbenchStore((s) => s.isDirty)
   const saveActiveFile = useWorkbenchStore((s) => s.saveActiveFile)
-  const visible = sidebarOpen && slotType === 'ai'
-  // 侧边栏为隔离场景（isolated），切换目标与下拉选项一致使用全量模型；
-  // 若按主界面阵容的 enabled 过滤，选中未启用模型时无法挂载对应 webview，导致"切换不了"
+  const visible = visibleProp && sidebarOpen
+  // currentModel 由 panel.platform 解析，面板内下拉可就地切换（实例身份=panelId，
+  // 平台=可切换的会话槽）。平台配置缺失（用户删掉了该平台）时回落首个可用模型。
   const availableModels = models
-
   const currentModel = useMemo(() => {
     return (
-      availableModels.find((m) => m.id === slotModelId) ||
+      availableModels.find((m) => m.id === platformId) ||
       availableModels[0] ||
       models[0]
     )
-  }, [availableModels, models, slotModelId])
-
-  // 已挂载的模型集合，保证切换平台不丢失已有页面状态
-  const [mountedSidebarModels, setMountedSidebarModels] = useState<Set<string>>(() => {
-    return new Set(currentModel ? [currentModel.id] : [])
-  })
-  // 侧栏主体是否挂载：折叠后先保留宽限期，超时再卸载以防短时切换反复重载。
-  const [shouldMountBody, setShouldMountBody] = useState<boolean>(() => visible)
-
-  // 保证 currentModel 始终加入 mountedSidebarModels
-  useEffect(() => {
-    if (currentModel?.id) {
-      setMountedSidebarModels((prev) => {
-        if (prev.has(currentModel.id)) return prev
-        const next = new Set(prev)
-        next.add(currentModel.id)
-        return next
-      })
-    }
-  }, [currentModel?.id])
+  }, [availableModels, models, platformId])
+  const currentModelId = currentModel?.id ?? ''
+  // 多平台保活挂载（还原槽位时代语义）：访问过的平台各挂一张 WebviewCard、display 切换，
+  // 非当前平台由 hibernate reconcile 挂起（快照保 URL/草稿/滚动，温备恢复）；
+  // 面板 React 树永不卸载，成本治理由 suspend 承担而非 unmount。
+  const [visitedModels, setVisitedModels] = useState<Set<string>>(() => new Set(currentModelId ? [currentModelId] : []))
+  if (currentModelId && !visitedModels.has(currentModelId)) {
+    setVisitedModels((prev) => {
+      if (prev.has(currentModelId)) return prev
+      const next = new Set(prev)
+      next.add(currentModelId)
+      return next
+    })
+  }
+  const mountedSidebarModels = visitedModels
+  const shouldMountBody = true
 
   const sidebarRefs = useRef<Map<string, WebviewCardRef>>(new Map())
   const registeredWcIdsRef = useRef<Map<string, number>>(new Map())
   const lifecycleEntriesRef = useRef<Map<string, SidebarLifecycleEntry>>(new Map())
   const preservedStateRef = useRef<Map<string, { url?: string; draft?: string }>>(new Map())
   const notReadySinceRef = useRef<Map<string, number>>(new Map())
-  const collapseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mountedSidebarModelsRef = useRef(mountedSidebarModels)
   const activityCountsRef = useRef<Map<string, number>>(new Map())
   const isActiveRef = useRef(isActive)
@@ -368,6 +362,58 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
   const uploadingRef = useRef<{ id: number; startedAt: number } | null>(null)
   const uploadGenerationRef = useRef(0)
   const [isUploading, setIsUploading] = useState(false)
+  // 多平台挂载下各卡的最近 attach 引用（ref 回调 detach 时序用，见渲染区注释）
+  const lastRefs = useRef<Map<string, WebviewCardRef>>(new Map())
+
+  // ref 回调按 modelId 记忆化（P1 修复）：内联箭头每次渲染 identity 变化会触发
+  // React detach(null)+reattach 冲刷注册表——webviewRefs 双写、activeWebviewTimes
+  // 被渲染频率刷新（LRU 淘汰序失真）、wcId 注销后无补偿丢失。
+  // 回调闭包依赖全部稳定（slotId=panel.id、governorKey 由 panelId+modelId 派生、
+  // 各 ref 容器/注册函数为模块级或 store 级），一个 modelId 终生一个回调实例。
+  const cardRefCallbacksRef = useRef<Map<string, (ref: WebviewCardRef | null) => void>>(new Map())
+  const getCardRefCallback = useCallback(
+    (modelId: string, governorKey: string): ((ref: WebviewCardRef | null) => void) => {
+      const cached = cardRefCallbacksRef.current.get(modelId)
+      if (cached) return cached
+      const callback = (ref: WebviewCardRef | null): void => {
+        // detach（null）先于 effect cleanup 且携带旧对象引用，注册/注销必须在这里做；
+        // 多平台各卡独立键，lastRefs 按 modelId 跟踪最近 attach 对象
+        const previous = lastRefs.current.get(modelId)
+        if (ref === null) {
+          sidebarRefs.current.delete(modelId)
+          if (previous) {
+            lastRefs.current.delete(modelId)
+            useAppStore.getState().unregisterWebviewRef(governorKey, previous)
+          }
+          const oldWcId = registeredWcIdsRef.current.get(modelId)
+          if (oldWcId) {
+            registeredWcIdsRef.current.delete(modelId)
+            unregisterSidebarWcId(oldWcId)
+          }
+          return
+        }
+        sidebarRefs.current.set(modelId, ref)
+        lastRefs.current.set(modelId, ref)
+        useAppStore.getState().registerWebviewRef(governorKey, ref)
+        // LRU 时间戳只在首次 attach 写入：reattach（深度休眠摘除后 remount）
+        // 也算新的用户可见活动，但渲染频率绝不能驱动它
+        if (!previous) {
+          useAppStore.getState().activeWebviewTimes.set(governorKey, Date.now())
+        }
+      }
+      cardRefCallbacksRef.current.set(modelId, callback)
+      return callback
+    },
+    [slotId]
+  )
+
+  // governor 热区标记（dev-plan 上传热区豁免）：上传/会话导航期间脚本正在驱动页面，
+  // 此刻被 governor 裁决休眠会截断交互；状态结束或实例销毁即摘除。
+  useEffect(() => {
+    if (!isUploading && !conversationTarget) return
+    markKbPanelHot(panel.id)
+    return () => unmarkKbPanelHot(panel.id)
+  }, [isUploading, conversationTarget, panel.id])
 
   const showToast = useCallback(
     (type: 'info' | 'success' | 'error', message: string, autoHideMs = 4000) => {
@@ -392,7 +438,6 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
     const entry: SidebarLifecycleEntry = {
       phase: 'live',
       timer: null,
-      unmountTimer: null,
       queue: Promise.resolve(),
       desiredLive: true
     }
@@ -470,10 +515,6 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
         clearTimeout(entry.timer)
         entry.timer = null
       }
-      if (entry.unmountTimer) {
-        clearTimeout(entry.unmountTimer)
-        entry.unmountTimer = null
-      }
       return enqueueSidebarLifecycleTask(entry, async () => {
         if (disposedRef.current) return null
         let ref = sidebarRefs.current.get(modelId)
@@ -519,40 +560,6 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
 
   const attemptSidebarSuspendRef = useRef<(modelId: string) => Promise<void>>(async () => undefined)
 
-  const scheduleSuspendedUnmount = useCallback(
-    (modelId: string): void => {
-      if (disposedRef.current) return
-      const entry = getLifecycleEntry(modelId)
-      if (entry.unmountTimer) clearTimeout(entry.unmountTimer)
-      entry.unmountTimer = setTimeout(() => {
-        entry.unmountTimer = null
-        if (
-          disposedRef.current ||
-          entry.desiredLive ||
-          entry.phase !== 'suspended' ||
-          isSidebarSurfaceActive(modelId) ||
-          currentModelIdRef.current === modelId
-        ) {
-          return
-        }
-        if (entry.timer) {
-          clearTimeout(entry.timer)
-          entry.timer = null
-        }
-        lifecycleEntriesRef.current.delete(modelId)
-        notReadySinceRef.current.delete(modelId)
-        console.log(`[workbench-lifecycle] unmount idle ${modelId}`)
-        setMountedSidebarModels((prev) => {
-          if (!prev.has(modelId)) return prev
-          const next = new Set(prev)
-          next.delete(modelId)
-          return next
-        })
-      }, SIDEBAR_UNMOUNT_IDLE_MS)
-    },
-    [getLifecycleEntry, isSidebarSurfaceActive]
-  )
-
   const scheduleSidebarSuspend = useCallback(
     (modelId: string): void => {
       if (disposedRef.current) return
@@ -561,9 +568,6 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
       if (entry.timer) clearTimeout(entry.timer)
       entry.timer = null
       if (entry.phase === 'suspended') {
-        if (currentModelIdRef.current !== modelId && !entry.unmountTimer) {
-          scheduleSuspendedUnmount(modelId)
-        }
         return
       }
       if (entry.phase !== 'suspending' && entry.phase !== 'resuming') entry.phase = 'scheduled'
@@ -572,7 +576,7 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
         void attemptSidebarSuspendRef.current(modelId)
       }, SIDEBAR_HIBERNATE_GRACE_MS)
     },
-    [getLifecycleEntry, scheduleSuspendedUnmount]
+    [getLifecycleEntry]
   )
 
   const isSidebarPageBusy = useCallback(async (modelId: string): Promise<boolean> => {
@@ -694,9 +698,8 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
       if (entry.desiredLive || isSidebarSurfaceActive(modelId)) {
         void ensureSidebarLive(modelId)
       } else if (suspended) {
-        if (currentModelIdRef.current !== modelId) {
-          scheduleSuspendedUnmount(modelId)
-        }
+        // 休眠即终态：面板实例永不卸载（销毁除外），快照保留 URL/草稿/滚动，
+        // 切回时温备恢复；旧的闲置卸载路径随单容器 CSS 排序架构退场。
       } else if (entry.phase === 'live') {
         scheduleSidebarSuspend(modelId)
       }
@@ -706,8 +709,7 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
       getLifecycleEntry,
       isSidebarPageBusy,
       isSidebarSurfaceActive,
-      scheduleSidebarSuspend,
-      scheduleSuspendedUnmount
+      scheduleSidebarSuspend
     ]
   )
   attemptSidebarSuspendRef.current = attemptSidebarSuspend
@@ -739,87 +741,10 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
     [ensureSidebarLive, isSidebarSurfaceActive, scheduleSidebarSuspend]
   )
 
-  // 保活边界（redesign）：类型切走 ≠ 卸载——React 子树始终保活，
-  // 非当前平台经 hibernate 控成本（reconcile 按 visible 判定，含类型维度）；
-  // 只有侧边栏整体关闭才走「宽限期后卸载主体」的资源回收路径。
-  useEffect(() => {
-    if (sidebarOpen) {
-      if (collapseTimerRef.current) {
-        clearTimeout(collapseTimerRef.current)
-        collapseTimerRef.current = null
-      }
-      setShouldMountBody(true)
-      return
-    }
-    if (!shouldMountBody) return
-
-    const scheduleCollapseCleanup = (): void => {
-      if (collapseTimerRef.current) clearTimeout(collapseTimerRef.current)
-      collapseTimerRef.current = setTimeout(() => {
-        collapseTimerRef.current = null
-        void (async () => {
-          if (disposedRef.current || useWorkbenchStore.getState().sidebarOpen) return
-          const activeId = currentModelIdRef.current
-          if (activeId && mountedSidebarModelsRef.current.has(activeId)) {
-            if (await isSidebarPageBusy(activeId)) {
-              if (!disposedRef.current && !useWorkbenchStore.getState().sidebarOpen) {
-                scheduleCollapseCleanup()
-              }
-              return
-            }
-          }
-          if (disposedRef.current || useWorkbenchStore.getState().sidebarOpen) return
-
-          // 卸载前为未休眠的当前/后台平台保存 URL 与输入草稿
-          for (const modelId of mountedSidebarModelsRef.current) {
-            const ref = sidebarRefs.current.get(modelId)
-            if (ref && !ref.isHibernated()) {
-              try {
-                const res = await ref.suspend()
-                if (res.success) {
-                  preservedStateRef.current.set(modelId, {
-                    url: res.savedUrl,
-                    draft: res.savedDraft
-                  })
-                }
-              } catch {
-                // ignore
-              }
-            }
-          }
-          if (disposedRef.current || useWorkbenchStore.getState().sidebarOpen) return
-
-          for (const entry of lifecycleEntriesRef.current.values()) {
-            if (entry.timer) clearTimeout(entry.timer)
-            if (entry.unmountTimer) clearTimeout(entry.unmountTimer)
-            entry.timer = null
-            entry.unmountTimer = null
-          }
-          lifecycleEntriesRef.current.clear()
-          notReadySinceRef.current.clear()
-
-          // 收缩为仅保留当前选中模型，展开时不再并发重载全部历史平台
-          setMountedSidebarModels((prev) => {
-            const cur = currentModelIdRef.current
-            if (cur) {
-              if (prev.size === 1 && prev.has(cur)) return prev
-              return new Set([cur])
-            }
-            return prev.size === 0 ? prev : new Set()
-          })
-          setShouldMountBody(false)
-        })()
-      }, SIDEBAR_COLLAPSE_GRACE_MS)
-    }
-
-    scheduleCollapseCleanup()
-    return () => {
-      if (collapseTimerRef.current) {
-        clearTimeout(collapseTimerRef.current)
-        collapseTimerRef.current = null
-      }
-    }
-  }, [sidebarOpen, shouldMountBody, isSidebarPageBusy])
+  // 保活边界（面板实例 redesign）：面板 React 树创建后永不卸载（销毁除外），
+  // 侧边栏整体折叠只是 display 切换——成本治理由 hibernate reconcile 承担：
+  // visible=false（缓存/非激活/折叠）即挂起 webview（快照保 URL/草稿/滚动），
+  // 切回时温备恢复。旧「折叠宽限期后卸载主体」与「闲置 10 分钟卸载」路径整体退场。
 
   useEffect(() => {
     mountedSidebarModelsRef.current = mountedSidebarModels
@@ -842,19 +767,13 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
     disposedRef.current = false
     return () => {
       disposedRef.current = true
-      if (collapseTimerRef.current) {
-        clearTimeout(collapseTimerRef.current)
-        collapseTimerRef.current = null
-      }
       for (const wcId of registeredWcIdsRef.current.values()) {
         unregisterSidebarWcId(wcId)
       }
       registeredWcIdsRef.current.clear()
       for (const entry of lifecycleEntriesRef.current.values()) {
         if (entry.timer) clearTimeout(entry.timer)
-        if (entry.unmountTimer) clearTimeout(entry.unmountTimer)
         entry.timer = null
-        entry.unmountTimer = null
       }
       lifecycleEntriesRef.current.clear()
       notReadySinceRef.current.clear()
@@ -1012,26 +931,19 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
     return () => cleanups.forEach((fn) => fn())
   }, [shouldMountBody, mountedSidebarModels, handleInsertReply, handleSaveReply, handleCanvasSave])
 
-  // 切换平台：模型记忆按槽位归属，切到未挂载过的平台时加入挂载集合
-  const handleModelChange = useCallback(
-    (modelId: string) => {
-      setSlotAiModel(slotId, modelId)
-      setMountedSidebarModels((prev) => new Set(prev).add(modelId))
-    },
-    [setSlotAiModel, slotId]
-  )
-
   // 笔记属性里的来源会话：切到对应平台并直接加载该会话地址
   useEffect(() => {
     if (!pendingConversationOpen) return
     const { platformId, url, token, target } = pendingConversationOpen
     if (target !== slotId) return
+    // 平台失配（用户在路由落地与消费之间的窗口期手动切了平台）：
+    // 先把面板就地切回目标平台再加载会话——多平台分槽保活下原平台卡仍在，静默丢弃不可接受
+    if (platformId !== panel.platform) {
+      useWorkbenchStore.getState().setPanelPlatform(panel.id, platformId)
+    }
     consumeConversationOpen(token)
-    if (!availableModels.some((model) => model.id === platformId)) return
-    setSlotAiModel(slotId, platformId)
-    setMountedSidebarModels((prev) => new Set(prev).add(platformId))
     setConversationTarget({ platformId, url })
-  }, [pendingConversationOpen, availableModels, consumeConversationOpen, setSlotAiModel, slotId])
+  }, [pendingConversationOpen, consumeConversationOpen, slotId, panel.id, panel.platform])
 
   // 等卡片挂载完成后加载目标会话：侧边栏可能已停在该平台但开着别的会话，
   // 仅改 url prop 不会触发导航，这里显式比对并 loadURL。
@@ -1110,7 +1022,7 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
 
   useEffect(() => {
     const handleInsertPrompt = (e: Event) => {
-      const customEvent = e as CustomEvent<{ prompt: string; target?: KbSlotId }>
+      const customEvent = e as CustomEvent<{ prompt: string; target?: string }>
       const prompt = customEvent.detail?.prompt
       if (!prompt) return
       if (customEvent.detail?.target !== slotId) return
@@ -1731,20 +1643,18 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
           />
         )}
 
-        {availableModels.map((model) => {
-          if (!mountedSidebarModels.has(model.id)) return null
-          const isCurrent = model.id === currentModel?.id
+        {Array.from(mountedSidebarModels).map((modelId) => {
+          const cardModel = availableModels.find((m) => m.id === modelId)
+          if (!cardModel) return null
+          const shown = modelId === currentModel?.id
+          const governorKey = kbAiWebviewInstanceId(panel, modelId)
           return (
-            <div
-              key={model.id}
-              className="h-full w-full"
-              style={{ display: isCurrent ? 'block' : 'none' }}
-            >
+            <div key={modelId} className="h-full w-full" style={{ display: shown ? 'block' : 'none' }}>
               <WebviewCard
-                id={model.id}
-                name={model.name}
-                url={model.url}
-                logo={model.logo}
+                id={cardModel.id}
+                name={cardModel.name}
+                url={cardModel.url}
+                logo={cardModel.logo}
                 enabled={true}
                 slotIndex={99}
                 compact={true}
@@ -1752,32 +1662,24 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
                 flat={true}
                 kbCompactHeader={true}
                 captureContext="workbench"
-                webviewInstanceId={
-                  slotId === 'slot2'
-                    ? `workbench-sidebar2-${model.id}`
-                    : `workbench-sidebar-${model.id}`
-                }
-                onWebviewReady={(wcId) => {
-                  const oldWcId = registeredWcIdsRef.current.get(model.id)
-                  if (oldWcId && oldWcId !== wcId) unregisterSidebarWcId(oldWcId)
-                  registeredWcIdsRef.current.set(model.id, wcId)
-                  registerSidebarWcId(wcId, slotId)
-                  void restorePreservedState(model.id)
-                }}
-                onModelChange={handleModelChange}
-                headerLeading={headerLeading}
-                headerActions={headerActions}
-                ref={(ref) => {
-                  if (ref) sidebarRefs.current.set(model.id, ref)
-                  else {
-                    sidebarRefs.current.delete(model.id)
-                    const oldWcId = registeredWcIdsRef.current.get(model.id)
-                    if (oldWcId) {
-                      registeredWcIdsRef.current.delete(model.id)
-                      unregisterSidebarWcId(oldWcId)
-                    }
+                webviewInstanceId={governorKey}
+                headerLeading={shown ? headerLeading : undefined}
+                headerActions={shown ? headerActions : undefined}
+                onModelChange={(nextModelId) => {
+                  // 平台就地切换（还原槽位时代语义）：实例 id 与位置不变，
+                  // 多平台保活挂载由 visited 集合承担
+                  if (nextModelId && nextModelId !== panel.platform) {
+                    useWorkbenchStore.getState().setPanelPlatform(panel.id, nextModelId)
                   }
                 }}
+                onWebviewReady={(wcId) => {
+                  const oldWcId = registeredWcIdsRef.current.get(modelId)
+                  if (oldWcId && oldWcId !== wcId) unregisterSidebarWcId(oldWcId)
+                  registeredWcIdsRef.current.set(modelId, wcId)
+                  registerSidebarWcId(wcId, slotId)
+                  void restorePreservedState(modelId)
+                }}
+                ref={getCardRefCallback(modelId, governorKey)}
               />
             </div>
           )
@@ -1785,6 +1687,7 @@ function WorkbenchAiSidebar({ isActive = true, slotId = 'slot1', headerLeading, 
       </div>
     </div>
   )
+
 }
 
 export default memo(WorkbenchAiSidebar)

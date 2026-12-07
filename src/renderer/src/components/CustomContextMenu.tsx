@@ -332,9 +332,11 @@ export default function CustomContextMenu(): JSX.Element | null {
 
       // Agent 侧边栏消息区：选中内容可以回填 Agent 输入框，或投到网页平台侧边栏提问。
       // 输入控件（Composer）自身保留剪切/粘贴原生语义，不出现这两项。
+      // 面板实例模型的会话键不再局限于 'ai'/'ai2'（kb-panel-{id} 多开）：
+      // 以容器属性存在为命中条件，键原样传给实例 store 寻址。
       const agentInstanceEl = target.closest('[data-agent-instance]') as HTMLElement | null
       const agentInstance = agentInstanceEl?.dataset.agentInstance
-      if (selectionText && !editable && (agentInstance === 'ai' || agentInstance === 'ai2')) {
+      if (selectionText && !editable && agentInstance) {
         items.push({
           key: 'append_to_agent',
           label: '添加到对话',
@@ -356,9 +358,9 @@ export default function CustomContextMenu(): JSX.Element | null {
           icon: 'chat',
           color: 'text-blue-500',
           action: () => {
-            // 目标解析收敛为路由：有 AI 槽位投首个，没有则旁开/创建（旁开不顶掉原则）。
-            const targetSlot = useWorkbenchStore.getState().focusSlotType('ai')
-            requestAskWebview({ text: selectionText, target: targetSlot })
+            // 目标解析收敛为路由：AI 面板矩阵定位（主栏零打扰），没有则副栏创建
+            const targetPanel = useWorkbenchStore.getState().routeKbPanel('ai')
+            requestAskWebview({ text: selectionText, target: targetPanel })
           }
         })
         items.push({ type: 'separator' })

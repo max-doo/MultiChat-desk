@@ -38,8 +38,10 @@ const registeredWebContentsSet = new WeakSet<Electron.WebContents>()
 
 // 主窗口最小宽度基线：工作台三栏（文件树260 + 编辑器~460 + AI侧边栏300）+ 分割条 ≈ 1100。
 const MAIN_MIN_WIDTH_SINGLE = 1100
-// 双 AI 侧栏并排时右侧至少 640（每栏 320），再叠加左栏 260 + 编辑器保底 380 + 分割条 10，下限提到 1360。
-const MAIN_MIN_WIDTH_DUAL_AI = 1360
+// 副侧边栏展开时（主/副双栏 redesign）右侧构成：主栏固定 360 + 副栏内容最小 360 + dock 36 = 756；
+// 叠加左栏最小 260 + 编辑器保底 380 + 分割条约 10，下限 = 260+380+756+10 = 1406。
+// 副栏折叠（dock-only）/清单为空时恢复单栏宽度规则（本开关换绑对象即「副栏展开」）。
+const MAIN_MIN_WIDTH_DUAL_AI = 1406
 let mainWindow: BrowserWindow | null = null
 let quickWindow: BrowserWindow | null = null
 export function getQuickWindow(): BrowserWindow | null { return quickWindow }

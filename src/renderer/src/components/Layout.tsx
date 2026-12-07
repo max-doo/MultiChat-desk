@@ -16,6 +16,10 @@ import {
   WORKBENCH_BASE_MIN_LEFT_WIDTH,
   WORKBENCH_MIN_EDITOR_WIDTH
 } from '../store/workbenchStore'
+import {
+  KB_DOCK_WIDTH,
+  KB_SECONDARY_BODY_MIN
+} from './workbench/KbSidebarPanelsHost'
 import { openUpdateRelease, useUpdateReminder } from '../hooks/useUpdateState'
 import CustomContextMenu from './CustomContextMenu'
 import WebClipContextFlow from './webclip/WebClipContextFlow'
@@ -140,7 +144,9 @@ function Layout({ children }: LayoutProps): JSX.Element {
   const rightPaneWidth = useWorkbenchStore((s) => s.rightPaneWidth)
   const isLeftCollapsed = useWorkbenchStore((s) => s.isLeftCollapsed)
   const sidebarOpen = useWorkbenchStore((s) => s.sidebarOpen)
-  const sidebarSlots = useWorkbenchStore((s) => s.sidebarSlots)
+  const kbSecondaryOrderLen = useWorkbenchStore((s) => s.kbSecondary.order.length)
+  const kbSecondaryOpen = useWorkbenchStore((s) => s.kbSecondary.open)
+  const kbPrimaryWidth = useWorkbenchStore((s) => s.kbPrimaryWidth)
   const toggleLeftCollapse = useWorkbenchStore((s) => s.toggleLeftCollapse)
   const setLeftPaneWidth = useWorkbenchStore((s) => s.setLeftPaneWidth)
   const setLeftPaneMinWidth = useWorkbenchStore((s) => s.setLeftPaneMinWidth)
@@ -156,7 +162,18 @@ function Layout({ children }: LayoutProps): JSX.Element {
   const productModeSwitchRef = useRef(false)
 
   const isWorkbenchView = currentPage === 'main' && productMode === 'workbench'
-  const hasWorkbenchRightPane = sidebarOpen && sidebarSlots.length > 0
+  // 只绑 sidebarOpen 与 WorkbenchPage.sidebarVisible 对齐：零实例空态类型选择器
+  // 需要可见的顶区几何（空态死胡同修复）
+  const hasWorkbenchRightPane = sidebarOpen
+  // 右栏顶区宽度与下方容器几何对齐（dev-plan 宽度体系）：
+  // 副栏展开 = rightPaneWidth（拖拽总宽，内容区弹性吸收）；
+  // 折叠/无副栏 = 主栏 360 + dock 36（无副栏面板时 dock 不渲染）。
+  const kbDockVisible = kbSecondaryOrderLen > 0
+  const kbSecondaryExpanded = sidebarOpen && kbSecondaryOpen && kbDockVisible
+  const kbRightChromeWidth = kbPrimaryWidth + (kbDockVisible ? KB_DOCK_WIDTH : 0)
+  const rightPaneDisplayWidth = kbSecondaryExpanded
+    ? Math.max(rightPaneWidth, kbRightChromeWidth + KB_SECONDARY_BODY_MIN)
+    : kbRightChromeWidth
 
   // 根据模式切换胶囊宽度 + 3 个操作按钮（设置、历史、收起左栏）动态计算左侧栏最小宽度与文字展开阈值。
   // useLayoutEffect 保证模式切换后首帧前完成测量，避免先按旧阈值闪一帧纯图标。
@@ -524,6 +541,8 @@ function Layout({ children }: LayoutProps): JSX.Element {
             {/* 右栏顶区：展开时与 rightPaneWidth 对齐；收起时紧凑收拢于右上角 */}
             {hasWorkbenchRightPane ? (
               <>
+                {/* 宽度拖拽仅副栏展开时可用——折叠/无副栏态内容宽度固定（主栏 360+dock 36） */}
+                {kbSecondaryExpanded && (
                 <div
                   onPointerDown={(e) => startTopSplitterDrag(e, 'right')}
                   className="group relative w-[10px] -mr-[5px] h-full cursor-col-resize z-dropdown select-none shrink-0 no-drag"
@@ -531,12 +550,13 @@ function Layout({ children }: LayoutProps): JSX.Element {
                 >
                   <div className="absolute inset-y-0 right-0 w-[4px] group-hover:bg-blue-500/40 transition-colors" />
                 </div>
+                )}
                 <div
                   className={`h-full shrink-0 flex items-center gap-1 pl-2 drag-region ${
                     window.api.platform === 'win32' ? '' : 'pr-4'
                   }`}
                   style={{
-                    width: `${rightPaneWidth}px`,
+                    width: `${rightPaneDisplayWidth}px`,
                     maxWidth: `calc(100% - ${!isLeftCollapsed ? `${leftPaneWidth}px - 10px` : '5px'} - ${WORKBENCH_MIN_EDITOR_WIDTH}px)`
                   }}
                 >

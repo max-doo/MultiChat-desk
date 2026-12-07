@@ -1,5 +1,6 @@
 import type { WorkbenchFileNode } from '../../../../shared/types/workbench'
-import { useWorkbenchStore, type KbSlotId } from '../../store/workbenchStore'
+import { useWorkbenchStore } from '../../store/workbenchStore'
+import { useAppStore } from '../../store/appStore'
 
 export const WORKBENCH_SEND_FILE_EVENT = 'workbench:send-file-to-ai'
 export const WORKBENCH_UPLOAD_NODES_EVENT = 'workbench:upload-nodes-to-ai'
@@ -12,28 +13,30 @@ export interface WorkbenchSendFileDetail {
   filePath: string
   fileName: string
   size?: number
-  target?: KbSlotId
+  /** 目标 AI 面板实例 id（panelId；缺省经面板路由矩阵定位/创建） */
+  target?: string
 }
 
 export interface WorkbenchUploadNodesDetail {
   nodes: WorkbenchFileNode[]
-  target?: KbSlotId
+  target?: string
 }
 
 /**
- * 派发前统一路由：目标未指定时经 focusSlotType 定位/创建 AI 槽位（旁开不顶掉原则），
- * 保证事件始终携带确定的槽位 id——接收端严格匹配，杜绝双 AI 槽位重复消费；
- * 也让出一个宏任务，等刚创建的槽位实例挂载并绑定监听后再派发。
+ * 派发前统一路由：目标未指定或目标不是 AI 面板时经 routeKbPanel 定位/创建 AI 实例
+ *（主栏零打扰语义：命中主栏缓存实例迁移副栏激活），保证事件始终携带确定的 panelId——
+ * 接收端严格匹配，杜绝多 AI 实例重复消费；
+ * 也让出一个宏任务，等刚创建的实例挂载并绑定监听后再派发。
  */
 function resolveAiTargetAndDispatch(
   eventName: string,
-  detail: { target?: KbSlotId }
+  detail: { target?: string }
 ): void {
   const workbench = useWorkbenchStore.getState()
   let target = detail.target
-  const hit = target ? workbench.sidebarSlots.find((s) => s.id === target && s.type === 'ai') : undefined
-  if (!hit) {
-    target = workbench.focusSlotType('ai')
+  const hit = target ? workbench.kbPanels[target] : undefined
+  if (!hit || hit.kind !== 'ai') {
+    target = workbench.routeKbPanel('ai') ?? undefined
   }
   window.setTimeout(() => {
     window.dispatchEvent(new CustomEvent(eventName, { detail: { ...detail, target } }))
@@ -51,17 +54,17 @@ export function requestUploadNodesToAi(detail: WorkbenchUploadNodesDetail): void
 export interface WorkbenchSendImageDetail {
   srcURL: string
   fileName?: string
-  target?: KbSlotId
+  target?: string
 }
 
 export interface WorkbenchAskWebviewDetail {
   text: string
-  /** 目标网页 AI 槽位 */
-  target: KbSlotId
+  /** 目标网页 AI 面板实例 id */
+  target: string | null
 }
 
 export function requestAskWebview(detail: WorkbenchAskWebviewDetail): void {
-  // 目标 AI 槽位可能刚被 focusSlotType 创建/切换，组件尚未挂载绑定监听：
+  // 目标 AI 面板可能刚被路由创建，组件尚未挂载绑定监听：
   // 统一让出一个宏任务再派发，避免事件丢给不存在的监听器。
   window.setTimeout(() => {
     window.dispatchEvent(new CustomEvent(WORKBENCH_ASK_WEBVIEW_EVENT, { detail }))
@@ -72,10 +75,10 @@ export function requestSendImageToAi(detail: WorkbenchSendImageDetail): void {
   resolveAiTargetAndDispatch(WORKBENCH_SEND_IMAGE_EVENT, detail)
 }
 
-/** AI 侧边栏 webview wcId -> 所属槽位，用于「在侧边栏中提问」识别来源并投到另一个 AI 槽位 */
-const sidebarWcIdRegistry = new Map<number, KbSlotId>()
+/** AI 面板 webview wcId → 所属面板实例 id，用于「在侧边栏中提问」识别来源并避开它 */
+const sidebarWcIdRegistry = new Map<number, string>()
 
-export function registerSidebarWcId(wcId: number, target: KbSlotId): void {
+export function registerSidebarWcId(wcId: number, target: string): void {
   sidebarWcIdRegistry.set(wcId, target)
 }
 
@@ -83,53 +86,48 @@ export function unregisterSidebarWcId(wcId: number): void {
   sidebarWcIdRegistry.delete(wcId)
 }
 
-export function getSidebarTargetByWcId(wcId: number): KbSlotId | undefined {
+export function getSidebarTargetByWcId(wcId: number): string | undefined {
   return sidebarWcIdRegistry.get(wcId)
 }
 
 /**
- * 「在侧边栏中提问」的槽位路由（纯 store 操作，不依赖任何 AI 实例挂载）。
+ * 「在侧边栏中提问」的面板路由（纯 store 操作，不依赖任何 AI 实例挂载）。
  *
- * 必须挂在 WorkbenchPage 级单例订阅：消费端若在 AI 类型实例内，
- * 槽位从未使用过 ai 类型的窗口期（迁移用户导图开局/用户直接切走类型）
- * 将没有任何监听者，右键提问静默死路（独立审核 P1-3）。
+ * 必须挂在 WorkbenchPage 级单例订阅：消费端若在 AI 实例内，
+ * 从未创建过 AI 实例的窗口期将没有任何监听者，右键提问静默死路（独立审核 P1-3）。
  *
- * 转发规则：来源为 AI 槽位时优先投给「另一个」AI 槽位；没有则旁开/置换非来源槽位。
- * 外部来源走 focusSlotType 标准四规则。
+ * 路由规则（dev-plan 位置×路由落点矩阵）：
+ * - 来源为 AI 面板时排除来源面板定位其他 AI 实例（主栏零打扰：
+ *   命中主栏缓存迁移副栏激活，命中副栏激活展开）；
+ * - 没有其他 AI 实例时新建——平台刻意避开来源平台（同台新开没有对照价值）。
  */
-export function routeAskSidebarToSlot({ text, wcId }: { text: string; wcId: number }): void {
+export function routeAskSidebarToPanel({ text, wcId }: { text: string; wcId: number }): void {
   if (!text.trim()) return
   const workbench = useWorkbenchStore.getState()
-  const sourceTarget = getSidebarTargetByWcId(wcId)
+  const sourcePanelId = getSidebarTargetByWcId(wcId)
 
-  let targetSlot: KbSlotId | null = null
-  if (sourceTarget) {
-    // 来源是 AI 槽位：优先投给另一个已存在的 AI 槽位
-    targetSlot =
-      workbench.sidebarSlots.find((s) => s.type === 'ai' && s.id !== sourceTarget)?.id ?? null
-    if (!targetSlot) {
-      if (workbench.sidebarSlots.length < 2) {
-        targetSlot = useWorkbenchStore.getState().addSidebarSlot('ai')
-      } else {
-        // 双槽已满且无第二 AI 槽位：置换「非来源」槽位为 AI（保活可切回），
-        // 与 focusSlotType 双满替换语义一致，但刻意避开来源槽位。
-        const otherSlot = workbench.sidebarSlots.find((s) => s.id !== sourceTarget)
-        if (otherSlot) {
-          useWorkbenchStore.getState().setSlotType(otherSlot.id, 'ai')
-          targetSlot = otherSlot.id
-        }
-      }
+  let targetPanelId: string | null = null
+  if (sourcePanelId) {
+    targetPanelId = workbench.routeKbPanel('ai', { excludePanelId: sourcePanelId })
+    if (!targetPanelId) {
+      // 无任何其他 AI 实例：新建并避开来源平台
+      const sourcePlatform = workbench.kbPanels[sourcePanelId]?.platform
+      const fallback = useAppStore.getState().models.find((m) => m.id !== sourcePlatform)?.id
+      targetPanelId = useWorkbenchStore.getState().createKbPanel('ai', {
+        platform: fallback,
+        place: 'secondary'
+      })
     }
   } else {
-    // 外部来源（编辑器划词/图片等）：标准四规则路由
-    targetSlot = useWorkbenchStore.getState().focusSlotType('ai')
+    // 外部来源（编辑器划词/图片等）：标准矩阵路由
+    targetPanelId = useWorkbenchStore.getState().routeKbPanel('ai')
   }
-  if (!targetSlot) return
+  if (!targetPanelId) return
 
-  // 目标槽位可能刚被创建/切换，实例尚未挂载绑定监听：让出一个宏任务再派发
+  // 目标面板可能刚被创建，实例尚未挂载绑定监听：让出一个宏任务再派发
   window.setTimeout(() => {
     window.dispatchEvent(new CustomEvent('workbench:insert-prompt', {
-      detail: { prompt: text, target: targetSlot }
+      detail: { prompt: text, target: targetPanelId }
     }))
   }, 0)
 }
