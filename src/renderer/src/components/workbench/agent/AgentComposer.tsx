@@ -504,38 +504,6 @@ export function AgentComposer(): JSX.Element {
           ))}
         </div>
       )}
-      {/* 图片附件缩略图：文件引用已经内联在输入框里，不再保留双轨 chip 行。 */}
-      {imageAttachments.length > 0 && (
-        <div data-agent-composer-images="true" className="mb-1.5 flex flex-wrap gap-1.5 px-1">
-          {imageAttachments.map((img, idx) => (
-            <span
-              key={`img-${idx}`}
-              onClick={() => setLightboxIndex(idx)}
-              className="group/img relative inline-flex h-12 w-12 cursor-zoom-in items-center justify-center overflow-hidden rounded-lg border border-blue-200/70 bg-blue-50 transition-transform hover:scale-[1.03] dark:border-blue-400/25 dark:bg-blue-500/10"
-              title="点击查看大图"
-            >
-              <img
-                src={img.dataUrl}
-                alt=""
-                draggable={false}
-                className="h-full w-full object-cover"
-              />
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  removeImageAttachment(idx)
-                }}
-                className="absolute right-0.5 top-0.5 rounded-full bg-black/55 p-0.5 text-white opacity-0 transition-opacity group-hover/img:opacity-100"
-                title="移除图片"
-              >
-                <AppIcon name="close" size={12} />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-
       {showCapsule && <AgentWorkspaceCapsule />}
 
       <div
@@ -621,8 +589,47 @@ export function AgentComposer(): JSX.Element {
           </div>
         )}
 
+        {imageAttachments.length > 0 && (
+          <div
+            data-agent-composer-images="true"
+            className="mx-3.5 pt-3 pb-2.5 pr-1.5 flex flex-wrap items-center gap-2 max-h-32 overflow-y-auto border-b border-neutral-200/80 dark:border-white/10"
+          >
+            {imageAttachments.map((img, idx) => (
+              <span key={`img-${idx}`} className="relative inline-flex h-12 w-12 shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setLightboxIndex(idx)
+                  }}
+                  className="h-full w-full cursor-zoom-in overflow-hidden rounded-lg border border-neutral-200/90 bg-neutral-50 dark:border-white/10 dark:bg-white/5"
+                  title="点击查看大图"
+                >
+                  <img
+                    src={img.dataUrl}
+                    alt=""
+                    draggable={false}
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    removeImageAttachment(idx)
+                  }}
+                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-neutral-200/90 bg-white text-neutral-500 shadow-sm transition-colors hover:bg-neutral-100 hover:text-neutral-800 dark:border-white/15 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700 dark:hover:text-white"
+                  title="移除图片"
+                >
+                  <AppIcon name="close" size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
         {/* Text Input Area：contenteditable 内联 chip 编辑器 */}
-        <div className="px-3.5 pt-3 pb-1">
+        <div className={`px-3.5 pb-1 ${imageAttachments.length > 0 ? 'pt-2.5' : 'pt-3'}`}>
           <AgentComposerEditor
             ref={editorRef}
             value={composerInput}
