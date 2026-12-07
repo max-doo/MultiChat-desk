@@ -324,6 +324,8 @@ interface WorkbenchStoreState {
 
   // 当前激活文档与预览元信息
   activeFilePath: string | null
+  /** openFile 读盘在途的目标路径（竞态守卫用）：编辑器在「无激活文档」期间据此渲染骨架屏 */
+  openingFilePath: string | null
   /** 当前激活标签标识（文件标签等于 activeFilePath；新标签页为 __new_tab__:N，此时 activeFilePath 为 null） */
   activeTabPath: string | null
   /** 快速打开文件弹窗状态（Ctrl+O 或空白页“打开文件”触发） */
@@ -1565,6 +1567,7 @@ async function reconcileActiveFileWithTree(
   isInitialized: false,
 
   activeFilePath: null,
+  openingFilePath: null,
   activeTabPath: null,
   isQuickOpenOpen: false,
   quickOpenAnchorRect: null,
@@ -2153,6 +2156,7 @@ async function reconcileActiveFileWithTree(
       workspaceName: name,
       recentWorkspaces: nextRecent,
       activeFilePath: null,
+      openingFilePath: null,
       activeTabPath: null,
       isQuickOpenOpen: false,
       openTabs: [],
@@ -2519,6 +2523,10 @@ async function reconcileActiveFileWithTree(
       }
     }
 
+    // 读盘在途标记：编辑器在「无激活文档」期间据此渲染骨架屏（感知延迟）。
+    // finally 守卫仅清自己那一份：openFile 可重入（快速连点两个文件），
+    // 较早的读不得清掉较新读的标记。
+    set({ openingFilePath: relativePath })
     try {
       const res = await window.api.workbench.readFile(workspacePath, relativePath)
       perfMark('wb:openFile:read-done')
@@ -2637,6 +2645,10 @@ async function reconcileActiveFileWithTree(
       }
       set({ error: `打开文件失败: ${msg}` })
       return false
+    } finally {
+      if (get().openingFilePath === relativePath) {
+        set({ openingFilePath: null })
+      }
     }
   },
 

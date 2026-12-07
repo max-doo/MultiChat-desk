@@ -59,6 +59,18 @@ const DEFAULT_FOLDER_NAME = '新建文件夹'
 /** 左侧栏窄于该宽度时底栏切换为紧凑模式（隐藏 Git 分支名并收紧留白），确保工作区名称可读 */
 const COMPACT_FOOTER_WIDTH_THRESHOLD = 320
 
+// 树加载骨架行型：对齐真实行度量（文件夹 level*14+8 缩进 + 图标位 19px，文件 +24）。
+// 缩进差异复刻真实树的嵌套层次，加载完成后版面上移量最小（感知延迟优化）。
+const TREE_SKELETON_ROWS: Array<{ level: number; isFile: boolean; width: string }> = [
+  { level: 0, isFile: false, width: '52%' },
+  { level: 1, isFile: true, width: '45%' },
+  { level: 1, isFile: true, width: '58%' },
+  { level: 0, isFile: false, width: '38%' },
+  { level: 1, isFile: true, width: '62%' },
+  { level: 1, isFile: false, width: '44%' },
+  { level: 0, isFile: true, width: '55%' }
+]
+
 /**
  * 文件树顶部工具栏（搜索/标注/新建/排序/折叠/刷新）。
  * 独立导出供自由工作台文件面板外置到顶行（原型布局：树工具栏与标签页栏同行对齐），
@@ -325,6 +337,7 @@ function isDeletableWorkbenchNode(node: WorkbenchFileNode | null | undefined): b
 }
 
 interface ContextMenuState {
+
   x: number
   y: number
   node: WorkbenchFileNode | null
@@ -2153,6 +2166,24 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
           <WorkbenchAnnotationsPanel onClose={closeAnnotations} />
         ) : (
           <>
+            {fileTree.length === 0 && isLoadingTree && (
+              <div className="animate-pulse-slow" aria-hidden="true">
+                {TREE_SKELETON_ROWS.map((row, index) => (
+                  <div
+                    key={index}
+                    style={{ paddingLeft: `${row.level * 14 + (row.isFile ? 24 : 8)}px` }}
+                    className="flex items-center gap-1.5 py-1 px-2"
+                  >
+                    {!row.isFile && <span className="w-[19px] shrink-0" />}
+                    <span className="w-[19px] h-[19px] shrink-0 rounded bg-black/[0.07] dark:bg-white/[0.09]" />
+                    <span
+                      style={{ width: row.width }}
+                      className="h-3 rounded-full bg-black/[0.07] dark:bg-white/[0.09]"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
             {fileTree.length === 0 && !isLoadingTree && (
               <div className="py-10 px-4 flex flex-col items-center justify-center text-center text-text-secondary/70">
                 <AppIcon name="folder_off" size={24} className="mx-auto mb-2 opacity-40 block" />

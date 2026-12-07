@@ -89,6 +89,7 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
   const wbStoreApi = useWorkbenchPaneStoreApi()
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeTabPath = useWorkbenchStore((s) => s.activeTabPath)
+  const openingFilePath = useWorkbenchStore((s) => s.openingFilePath)
   const openTabs = useWorkbenchStore((s) => s.openTabs)
   const mruTabOrder = useWorkbenchStore((s) => s.mruTabOrder)
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
@@ -186,6 +187,29 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
     }
 
     const isVirtualNewTab = isNewTabPath(activeTabPath)
+    // 打开在途且尚无激活文档：用文档骨架代替空态（感知延迟）。
+    // 仅在 activeFilePath 为 null 时到达此分支——文件间切换时旧文档视图保持显示，
+    // 不会被骨架闪烁替换。
+    if (openingFilePath) {
+      return (
+        <>
+          {surfaceStack}
+          <div className="relative flex-1 h-full bg-white dark:bg-gray-900 select-none overflow-hidden" aria-hidden="true">
+            <div className="animate-pulse-slow max-w-2xl mx-auto px-10 pt-9 flex flex-col">
+              <div className="h-6 w-2/5 rounded-md bg-black/[0.07] dark:bg-white/[0.09]" />
+              <div className="h-3 w-1/4 rounded-full bg-black/[0.07] dark:bg-white/[0.09] mt-4" />
+              <div className="h-3.5 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-7" />
+              <div className="h-3.5 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-3.5" />
+              <div className="h-3.5 w-3/4 rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-3.5" />
+              <div className="h-3.5 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-6" />
+              <div className="h-3.5 w-5/6 rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-3.5" />
+              <div className="h-3.5 w-2/5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] mt-3.5" />
+            </div>
+          </div>
+        </>
+      )
+    }
+
     const supportsWebTabs = wbStoreApi.getState().supportsWebTabs
     const actions = [
       {
