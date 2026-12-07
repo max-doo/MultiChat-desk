@@ -29,6 +29,16 @@ ipcMain.handle('agent:abort', async (_event, payload: { sessionId: string }) => 
     }
 })
 
+ipcMain.handle('agent:continue', async (_event, payload: { sessionId: string; editorContext?: AgentEditorContext }) => {
+    try {
+        await agentSessionService.continueSession(payload.sessionId, payload.editorContext)
+        return { success: true }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
 ipcMain.handle('agent:cancel-queued', async (_event, payload: { sessionId: string; kind: 'steer' | 'followUp'; index: number }) => {
     try {
         const data = await agentSessionService.cancelQueuedMessage(payload.sessionId, payload.kind, payload.index)
@@ -238,13 +248,13 @@ ipcMain.handle('agent:get-permission-mode', async (_event, payload?: { sessionId
 
 ipcMain.handle('agent:set-model', async (_event, payload: { sessionId: string; model: string; provider?: string; ownerId?: string }) => {
     try {
-        await agentSessionService.setModel(
+        const data = await agentSessionService.setModel(
             payload.sessionId,
             payload.model,
             payload.provider,
             typeof payload?.ownerId === 'string' && payload.ownerId.trim() ? payload.ownerId.trim() : undefined
         )
-        return { success: true }
+        return { success: true, data }
     } catch (err: unknown) {
         const error = err instanceof Error ? err.message : String(err)
         return { success: false, error }

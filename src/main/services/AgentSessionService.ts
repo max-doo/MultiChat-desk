@@ -95,6 +95,7 @@ import type {
   AgentThinkingLevel
 } from '../../shared/types/agentRuntime'
 import type {
+  AgentFileChangeStatus,
   AgentFileSnapshot,
   AgentTurnFileChanges
 } from '../../shared/types/agentRuntime'
@@ -206,6 +207,14 @@ export interface ActiveSessionEntry {
   /** 运行中追加输入的串行化链：中断式 steer 内含 abort→settle→重发窗口，
    *  并发提交必须排队，否则两条消息会各自 abort 互相踩踏。 */
   interruptChain?: Promise<void>
+  /** 手动暂停或退避中断时的断点上下文快照（必须在 session.abort() 前同步捕获）。 */
+  interruptCheckpoint?: {
+    phase: 'llm' | 'tools' | 'settling'
+    partialText: string
+    modelId: string
+    providerId: string
+    abortedAt: number
+  }
   /** Worker（子 Agent）会话标记：淘汰豁免 + 不作为父会话喂养 subagentService 事件。
    *  独立于 pinnedSessions（那是 UI 挂载语义），retention/销毁由内核统一驱动。 */
   workerOwned?: { workerId: string }
@@ -329,6 +338,7 @@ interface PendingRawUserInput {
 /** 压缩进行期间收到的用户消息：pi 此时会硬拒绝 prompt()，
  *  先暂存完整入参，待 compaction_end 后按序补发。 */
 interface PendingCompactionPrompt {
+  kind?: 'prompt' | 'continue'
   promptText: string
   attachments?: string[]
   streamingBehavior?: 'steer' | 'followUp'
@@ -2486,6 +2496,126 @@ export class AgentSessionService {
       finalFiles.map((file) => ({ path: file.path, sha1: finalTarget[file.path]?.sha1 ?? null }))
     )
 
+    // 同 turnIndex 合并保护：手动暂停或换模型续跑走 sendCustomMessage（不新增 user 条目），
+    // turnIndex 与暂停前相同。若暂停前与续跑后都改过文件，直接覆写目录会丢失首次暂停前的
+    // .before 撤销基线与前置文件条目。
+    // 注意：rewindToUserMessage 在 withFileOpsLock 内等待 pendingFileChangePersist，
+    // 因此本函数绝不能再嵌套调用 withFileOpsLock（避免锁序反转死锁）；本链路本身由
+    // pendingFileChangePersist 严格串行，且与 isRunning 互斥。
+    const existing =
+      finalRecord.turnIndex !== undefined ? await this.loadFileChanges(sessionId) : null
+    if (existing && existing.turnIndex === finalRecord.turnIndex && existing.files.length > 0) {
+      const existingBlobs = existing.blobs ?? {}
+      const existingBaselineContents = new Map<string, Buffer | null | undefined>()
+      const existingTargetContents = new Map<string, Buffer | null>()
+
+      await Promise.all(
+        existing.files.map(async (ef) => {
+          const baseSnap = existing.baseline[ef.path]
+          const beforeBlobName = existingBlobs[`baseline:${ef.path}`]
+          if (beforeBlobName) {
+            const buf = await this.readBlob(sessionId, beforeBlobName)
+            if (buf !== null) existingBaselineContents.set(ef.path, buf)
+          } else if (baseSnap && baseSnap.sha1 === null) {
+            existingBaselineContents.set(ef.path, null)
+          }
+          const afterBlobName = existingBlobs[`target:${ef.path}`]
+          if (afterBlobName) {
+            const buf = await this.readBlob(sessionId, afterBlobName)
+            existingTargetContents.set(ef.path, buf)
+          } else {
+            existingTargetContents.set(ef.path, null)
+          }
+        })
+      )
+
+      const mergedBaseline: Record<string, AgentFileSnapshot> = { ...existing.baseline }
+      const mergedTarget: Record<string, AgentFileSnapshot> = { ...existing.target }
+      const mergedBaselineContents = new Map<string, Buffer | null | undefined>(existingBaselineContents)
+      const mergedTargetContents = new Map<string, Buffer | null>(existingTargetContents)
+      const mergedFileStatus: Record<string, AgentFileChangeStatus> = {}
+      const mergedFilesMap = new Map<string, AgentTurnFileChanges['files'][number]>()
+
+      for (const ef of existing.files) {
+        mergedFilesMap.set(ef.path, ef)
+        mergedFileStatus[ef.path] = existing.fileStatus?.[ef.path] ?? existing.status
+      }
+
+      for (const nf of finalFiles) {
+        const prevFile = mergedFilesMap.get(nf.path)
+        if (!prevFile) {
+          mergedFilesMap.set(nf.path, nf)
+          mergedBaseline[nf.path] = finalBaseline[nf.path]
+          mergedTarget[nf.path] = finalTarget[nf.path]
+          mergedBaselineContents.set(nf.path, baselineContents.get(nf.path))
+          mergedTargetContents.set(nf.path, targetContents.get(nf.path) ?? null)
+          mergedFileStatus[nf.path] = 'applied'
+          continue
+        }
+
+        const earliestBaseSnap = mergedBaseline[nf.path] ?? finalBaseline[nf.path]
+        const latestTargetSnap = finalTarget[nf.path]
+        if (earliestBaseSnap && latestTargetSnap && earliestBaseSnap.sha1 === latestTargetSnap.sha1) {
+          // 续跑把文件改回了首次暂停前的原始状态：净变更归零，从记录中移除。
+          mergedFilesMap.delete(nf.path)
+          delete mergedBaseline[nf.path]
+          delete mergedTarget[nf.path]
+          mergedBaselineContents.delete(nf.path)
+          mergedTargetContents.delete(nf.path)
+          delete mergedFileStatus[nf.path]
+          continue
+        }
+
+        const beforeBuf = mergedBaselineContents.get(nf.path)
+        const afterBuf = targetContents.get(nf.path) ?? null
+        mergedTarget[nf.path] = latestTargetSnap
+        mergedTargetContents.set(nf.path, afterBuf)
+        mergedFileStatus[nf.path] = 'applied'
+
+        const isNew = earliestBaseSnap ? earliestBaseSnap.sha1 === null && latestTargetSnap.sha1 !== null : nf.isNew
+        const isDeleted = earliestBaseSnap ? earliestBaseSnap.sha1 !== null && latestTargetSnap.sha1 === null : Boolean(nf.isDeleted)
+        const counts =
+          beforeBuf !== undefined
+            ? computeLineDiffCounts(beforeBuf, afterBuf)
+            : { added: nf.added, deleted: nf.deleted }
+
+        mergedFilesMap.set(nf.path, {
+          path: nf.path,
+          name: nf.name,
+          isNew,
+          ...(isDeleted ? { isDeleted: true } : {}),
+          ...(prevFile.noBaselineBlob ? { noBaselineBlob: true } : {}),
+          added: counts.added,
+          deleted: counts.deleted
+        })
+      }
+
+      const mergedFiles = Array.from(mergedFilesMap.values())
+      if (mergedFiles.length === 0) {
+        await rm(this.fileChangesDir(sessionId), { recursive: true, force: true }).catch(() => undefined)
+        return
+      }
+
+      const allUndone = mergedFiles.every((f) => mergedFileStatus[f.path] === 'undone')
+      const mergedRecord: AgentTurnFileChanges = {
+        turnIndex: finalRecord.turnIndex,
+        files: mergedFiles,
+        baseline: mergedBaseline,
+        target: mergedTarget,
+        fileStatus: mergedFileStatus,
+        status: allUndone ? 'undone' : 'applied'
+      }
+      await this.persistFileChanges(
+        sessionId,
+        resolvedCwd,
+        mergedRecord,
+        mergedBaselineContents,
+        mergedTargetContents,
+        mergedFileStatus
+      )
+      return
+    }
+
     await this.persistFileChanges(sessionId, resolvedCwd, finalRecord, baselineContents, targetContents)
   }
 
@@ -2494,7 +2624,8 @@ export class AgentSessionService {
     cwd: string,
     tfc: AgentTurnFileChanges,
     baselineContents: Map<string, Buffer | null | undefined>,
-    targetContents: Map<string, Buffer | null>
+    targetContents: Map<string, Buffer | null>,
+    fileStatusOverride?: Record<string, AgentFileChangeStatus>
   ): Promise<void> {
     const resolvedCwd = resolve(cwd)
     const dir = this.fileChangesDir(sessionId)
@@ -2526,13 +2657,15 @@ export class AgentSessionService {
     )
 
     const metaPath = join(dir, 'index.json')
+    const resolvedFileStatus: Record<string, AgentFileChangeStatus> =
+      fileStatusOverride ?? Object.fromEntries(tfc.files.map((f) => [f.path, 'applied' as const]))
     const meta = {
       cwd: resolvedCwd,
       turnIndex: tfc.turnIndex,
       files: tfc.files,
       baseline: tfc.baseline,
       target: tfc.target,
-      fileStatus: Object.fromEntries(tfc.files.map((f) => [f.path, 'applied'])),
+      fileStatus: resolvedFileStatus,
       status: tfc.status,
       blobs,
       updatedAt: Date.now()
@@ -3200,17 +3333,21 @@ export class AgentSessionService {
           this.scheduleFinalizeTurnFileChanges(sessionId, active)
           this.resetTurnFileChangeState(active)
         } else if (event.type === 'agent_end' || event.type === 'agent_settled') {
-          active.isRunning = false
-          // 运行结束兜底释放本会话全部写锁（abort/异常路径 tool_execution_end 可能缺席）。
-          if (active.leaseByToolCall && active.leaseByToolCall.size > 0) {
-            active.leaseByToolCall.clear()
-            this.releaseAllWriteLeasesForSession(sessionId)
+          const willRetry =
+            event.type === 'agent_end' && Boolean((event as { willRetry?: boolean }).willRetry)
+          if (!willRetry) {
+            active.isRunning = false
+            // 运行结束兜底释放本会话全部写锁（abort/异常路径 tool_execution_end 可能缺席）。
+            if (active.leaseByToolCall && active.leaseByToolCall.size > 0) {
+              active.leaseByToolCall.clear()
+              this.releaseAllWriteLeasesForSession(sessionId)
+            }
+            this.scheduleFinalizeTurnFileChanges(sessionId, active)
           }
           if (event.type === 'agent_end' && active.providerId) {
             this.quotaService.invalidate(active.providerId)
             void this.refreshProviderQuota(active.providerId, false).catch(() => undefined)
           }
-          this.scheduleFinalizeTurnFileChanges(sessionId, active)
           if (event.type === 'agent_settled') {
             // agent_settled 是自动压缩/重试/续跑全部结束后的唯一干净边界，
             // 在这里执行排队的手动压缩不会打断任何执行中的回合。
@@ -3430,6 +3567,7 @@ export class AgentSessionService {
     }
     return (
       !!entry.isRunning ||
+      entry.session.isRetrying ||
       (entry.pendingApprovalCount ?? 0) > 0 ||
       entry.session.isCompacting ||
       (entry.pendingCompactionPrompts?.length ?? 0) > 0 ||
@@ -3813,6 +3951,7 @@ export class AgentSessionService {
     }
 
     const activePath = typeof editorContext?.activeFilePath === 'string' ? editorContext.activeFilePath.trim() : ''
+    active.interruptCheckpoint = undefined
     active.pendingEditorContext = activePath
       ? {
           activeFilePath: activePath,
@@ -3916,6 +4055,154 @@ export class AgentSessionService {
   /** 中断打捞包装的上限：部分内容只用于让模型知道"被打断前写到哪"，
    *  全文保留会挤占后续上下文预算；截断在字符边界即可（模型只需语义线索）。 */
   private static readonly INTERRUPT_SALVAGE_CAP = 4000
+  private static readonly CONTINUE_CUSTOM_TYPE = 'multideck:continue_interrupted'
+
+  private buildContinueInstruction(
+    checkpoint: ActiveSessionEntry['interruptCheckpoint'] | undefined,
+    active: ActiveSessionEntry
+  ): string {
+    const partial = (checkpoint?.partialText ?? '').trim()
+    let body: string
+    if (checkpoint?.phase === 'llm' && partial.length > 0) {
+      const salvage =
+        partial.length > AgentSessionService.INTERRUPT_SALVAGE_CAP
+          ? `${partial.slice(0, AgentSessionService.INTERRUPT_SALVAGE_CAP)}…`
+          : partial
+      body =
+        `<interrupted_partial_response>\n${salvage}\n</interrupted_partial_response>\n\n` +
+        `用户在你输出过程中暂停了任务，以上是暂停前已经产出的部分内容。请直接从断点衔接完成剩余回答或工具调用，不要从头重复已经写出的内容。`
+    } else if (checkpoint?.phase === 'tools') {
+      body =
+        `上一轮在工具执行或等待确认阶段被用户暂停，部分工具结果可能标记为 Operation aborted。` +
+        `请根据上下文中已完成的工具结果与当前工作区实际状态，从断点继续完成任务，不要重复已完成且已生效的操作。`
+    } else {
+      body =
+        `上一轮任务被中止或未能完成。请结合完整对话历史与当前工作区现状，直接继续完成尚未完成的任务，不要从头重复已完成的工作。`
+    }
+
+    if (
+      checkpoint &&
+      (checkpoint.modelId !== active.modelId || checkpoint.providerId !== active.providerId)
+    ) {
+      body += `\n\n（注意：用户已在暂停/切换期间更换了模型，请基于已有上下文与工作区现状无缝接力完成任务。）`
+    }
+    return body
+  }
+
+  /**
+   * 断点续跑：对手动暂停（或报错换模型后）的会话发起一轮隐藏续跑消息，
+   * 不产生可见 user 气泡，不改动 turnCounter。
+   */
+  public async continueSession(
+    sessionId: string,
+    editorContext?: AgentEditorContext
+  ): Promise<void> {
+    let active = this.touchActiveSession(sessionId)
+    if (!active) {
+      await this.resumeSession(sessionId)
+      active = this.touchActiveSession(sessionId)
+    }
+    if (!active) {
+      throw new Error(`Cannot continue inactive session: ${sessionId}`)
+    }
+
+    if (active.session.isCompacting) {
+      active.pendingCompactionPrompts ??= []
+      active.pendingCompactionPrompts.push({
+        kind: 'continue',
+        promptText: '',
+        editorContext
+      })
+      return
+    }
+
+    const run = (active.interruptChain ?? Promise.resolve()).then(() =>
+      this.continueSessionLocked(sessionId, editorContext)
+    )
+    active.interruptChain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  private async continueSessionLocked(
+    sessionId: string,
+    editorContext?: AgentEditorContext
+  ): Promise<void> {
+    let active = this.touchActiveSession(sessionId)
+    if (!active) {
+      await this.resumeSession(sessionId)
+      active = this.touchActiveSession(sessionId)
+    }
+    if (!active) {
+      throw new Error(`Cannot continue inactive session: ${sessionId}`)
+    }
+
+    if (active.session.isCompacting) {
+      active.pendingCompactionPrompts ??= []
+      active.pendingCompactionPrompts.push({
+        kind: 'continue',
+        promptText: '',
+        editorContext
+      })
+      return
+    }
+
+    if (active.session.isStreaming || active.isRunning || (active.promptIngress ?? 0) > 0) {
+      return
+    }
+
+    const activePath = typeof editorContext?.activeFilePath === 'string' ? editorContext.activeFilePath.trim() : ''
+    active.pendingEditorContext = activePath
+      ? {
+          activeFilePath: activePath,
+          ...(editorContext?.category ? { category: editorContext.category } : {}),
+          isDirty: Boolean(editorContext?.isDirty)
+        }
+      : null
+
+    const checkpoint = active.interruptCheckpoint
+    active.interruptCheckpoint = undefined
+    const instruction = this.buildContinueInstruction(checkpoint, active)
+    const modelSwitched = Boolean(
+      checkpoint && (checkpoint.modelId !== active.modelId || checkpoint.providerId !== active.providerId)
+    )
+
+    active.promptIngress = (active.promptIngress ?? 0) + 1
+    try {
+      // 严禁 await submission：空闲态下 sendCustomMessage(triggerTurn:true) 直到整轮
+      // agent run 结束（agent_settled 发射完毕）才 settle，await 会阻塞 IPC 返回。
+      const submission = active.session.sendCustomMessage(
+        {
+          customType: AgentSessionService.CONTINUE_CUSTOM_TYPE,
+          content: instruction,
+          display: false,
+          details: {
+            phase: checkpoint?.phase ?? 'unknown',
+            modelSwitched
+          }
+        },
+        { triggerTurn: true }
+      )
+      submission.then(
+        () => this.releasePromptIngress(sessionId, active),
+        () => this.releasePromptIngress(sessionId, active)
+      )
+      submission.catch((err: Error) => {
+        console.error(`[AgentSessionService] continueSession failed for session ${sessionId}:`, err)
+        this.forwardEvent(sessionId, {
+          type: 'agent_end',
+          messages: active.session.agent.state.messages,
+          willRetry: false,
+          error: err instanceof Error ? err.message : String(err)
+        } as AgentSessionEvent & { error: string })
+      })
+    } catch (err) {
+      this.releasePromptIngress(sessionId, active)
+      throw err
+    }
+  }
 
   /**
    * 中断式 steer：abort 当前流式生成，把已产出内容作为用户新指令的前缀
@@ -3969,6 +4256,7 @@ export class AgentSessionService {
     if (!entry) return true
 
     // 文档感知上下文与常规路径同期待：重发 run 的 before_agent_start 会消费它。
+    entry.interruptCheckpoint = undefined
     const activePath = typeof editorContext?.activeFilePath === 'string' ? editorContext.activeFilePath.trim() : ''
     entry.pendingEditorContext = activePath
       ? {
@@ -4198,6 +4486,17 @@ export class AgentSessionService {
     this.permissionEngine.cancelPendingApprovalsForSession(sessionId)
     const active = this.activeSessions.get(sessionId)
     if (active) {
+      // 必须在 session.abort() 前同步捕获断点快照：abort 触发的 agent_end/agent_settled
+      // 会立即清空 active.latestPartialText 并复位 agentPhase。
+      if (active.isRunning || active.session.isStreaming || active.session.isRetrying) {
+        active.interruptCheckpoint = {
+          phase: active.agentPhase ?? 'settling',
+          partialText: active.latestPartialText ?? '',
+          modelId: active.modelId,
+          providerId: active.providerId,
+          abortedAt: Date.now()
+        }
+      }
       // 提前释放写锁：abort 后 agent_end 兜底仍在，但早释放能让同工作区
       // 其他会话的排队工具尽快继续，不必等 pi 的收尾事件到达。
       if (active.leaseByToolCall && active.leaseByToolCall.size > 0) {
@@ -4329,6 +4628,7 @@ export class AgentSessionService {
     if (result.cancelled) {
       throw new Error('撤回被取消')
     }
+    active.interruptCheckpoint = undefined
     active.lastInjectedEditorContext = undefined
     // rewind 改写历史后 append-only 假设失效，记忆快照注入状态置为 force：
     // 下一回合无论内容是否变化都按当前真实状态强制重注一次，
@@ -5292,7 +5592,12 @@ export class AgentSessionService {
     return this.resolvePermissionMode(sessionId, this.ownerOfSession(sessionId))
   }
 
-  public async setModel(sessionId: string, modelId: string, providerId?: string, ownerId?: string): Promise<void> {
+  public async setModel(
+    sessionId: string,
+    modelId: string,
+    providerId?: string,
+    ownerId?: string
+  ): Promise<{ appliedTiming: 'immediate' | 'next_turn' | 'resumed_retry' }> {
     if (!this.modelRuntime) {
       await this.init()
     }
@@ -5317,13 +5622,34 @@ export class AgentSessionService {
     this.writeConfigPref('modelId', modelId, sessionId, effectiveOwner)
     this.pushRecentModel(prov, modelId)
 
+    let appliedTiming: 'immediate' | 'next_turn' | 'resumed_retry' = 'immediate'
     const active = this.activeSessions.get(sessionId)
     if (active) {
+      const prevModelId = active.modelId
+      const prevProviderId = active.providerId
+      const wasRetrying = active.session.isRetrying
+      const wasRunning = active.isRunning || active.session.isStreaming
+
       active.modelId = modelId
       active.providerId = prov
       await active.session.setModel(modelObj, { persist: true })
+
+      if (wasRetrying) {
+        // 退避期切模型：立即中止旧模型的重试等待，改用新模型接力续跑。
+        active.session.abortRetry()
+        await this.abort(sessionId)
+        if (active.interruptCheckpoint) {
+          active.interruptCheckpoint.modelId = prevModelId
+          active.interruptCheckpoint.providerId = prevProviderId
+        }
+        await this.continueSession(sessionId)
+        appliedTiming = 'resumed_retry'
+      } else if (wasRunning) {
+        appliedTiming = 'next_turn'
+      }
     }
     this.sendRuntimeChanged('model')
+    return { appliedTiming }
   }
 
   public getRuntimeSnapshot(sessionId?: string, ownerId?: string): AgentRuntimeSnapshot {
@@ -5488,8 +5814,14 @@ export class AgentSessionService {
           first = false
           // 暂存消息是空闲态产生的，运行中一律按 followUp 按序排队——
           // 不用原始 steer：那会打断前一条消息的回合，违背用户按序发送的意图。
-          const replayBehavior = active.session.isStreaming ? ('followUp' as const) : item.streamingBehavior
-          await this.prompt(sessionId, item.promptText, item.attachments, replayBehavior, item.images, item.editorContext)
+          if (item.kind === 'continue') {
+            if (!active.session.isStreaming && !active.isRunning) {
+              await this.continueSession(sessionId, item.editorContext)
+            }
+          } else {
+            const replayBehavior = active.session.isStreaming ? ('followUp' as const) : item.streamingBehavior
+            await this.prompt(sessionId, item.promptText, item.attachments, replayBehavior, item.images, item.editorContext)
+          }
           // 投递成功才出队；若期间被压缩拦截重新入队（重试链竞态），新副本在队尾，
           // 此处 shift 掉的仍是队首原本，消息总量不变。
           if (active.pendingCompactionPrompts[0] === item) {

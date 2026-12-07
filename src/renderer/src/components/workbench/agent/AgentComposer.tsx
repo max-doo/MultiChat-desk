@@ -70,6 +70,10 @@ export function AgentComposer(): JSX.Element {
   const workspaceSnapshot = useAgentWorkspaceSnapshot()
   const fileTree = workspaceSnapshot.fileTree
   const isRunning = useAgentSessionStore((s) => s.isRunning)
+  const isCompacting = useAgentSessionStore((s) => s.isCompacting)
+  const currentSessionId = useAgentSessionStore((s) => s.currentSessionId)
+  const messages = useAgentSessionStore((s) => s.messages)
+  const pendingApprovals = useAgentSessionStore((s) => s.pendingApprovals)
   const permissionMode = useAgentSessionStore((s) => s.permissionMode)
   const setPermissionMode = useAgentSessionStore((s) => s.setPermissionMode)
   const composerInput = useAgentSessionStore((s) => s.composerInput)
@@ -81,8 +85,12 @@ export function AgentComposer(): JSX.Element {
   const addImageAttachment = useAgentSessionStore((s) => s.addImageAttachment)
   const removeImageAttachment = useAgentSessionStore((s) => s.removeImageAttachment)
   const prompt = useAgentSessionStore((s) => s.prompt)
+  const continueTask = useAgentSessionStore((s) => s.continueTask)
   const abort = useAgentSessionStore((s) => s.abort)
   const cancelQueuedMessage = useAgentSessionStore((s) => s.cancelQueuedMessage)
+  const modelSwitchNotice = useAgentSessionStore((s) => s.modelSwitchNotice)
+  const clearModelSwitchNotice = useAgentSessionStore((s) => s.clearModelSwitchNotice)
+  const modelPickerOpenRequest = useAgentSessionStore((s) => s.modelPickerOpenRequest)
   const queuedSteering = useAgentSessionStore((s) =>
     s.currentSessionId ? s.queuedSteering[s.currentSessionId] ?? EMPTY_QUEUE : EMPTY_QUEUE
   )
@@ -101,6 +109,14 @@ export function AgentComposer(): JSX.Element {
   const [accessMenuOpen, setAccessMenuOpen] = useState(false)
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [lightboxIndex, setLightboxIndex] = useState(-1)
+  const lastPickerReqRef = useRef(modelPickerOpenRequest)
+
+  useEffect(() => {
+    if (modelPickerOpenRequest > lastPickerReqRef.current) {
+      lastPickerReqRef.current = modelPickerOpenRequest
+      setModelPickerOpen(true)
+    }
+  }, [modelPickerOpenRequest])
 
   const composerLightboxItems = useMemo<LightboxImageItem[]>(
     () =>
@@ -448,9 +464,40 @@ export function AgentComposer(): JSX.Element {
   const supportsThinking = Boolean(active?.supportsThinking && thinkingLevels.length > 1)
 
   const showCapsule = Boolean(isWorkspaceReady)
+  const lastMessage = messages[messages.length - 1]
+  const hasComposerDraft = Boolean(
+    composerInput.trim() || attachments.length > 0 || imageAttachments.length > 0
+  )
+  const hasSessionApproval = Boolean(
+    currentSessionId && pendingApprovals.some((a) => a.sessionId === currentSessionId)
+  )
+  // 严格限定仅手动暂停（status === 'aborted'）时显示播放按钮；网络/限流失败（error）不显示。
+  const canResumeInterrupted =
+    isWorkspaceReady &&
+    !isRunning &&
+    !isCompacting &&
+    !hasSessionApproval &&
+    lastMessage?.role === 'assistant' &&
+    lastMessage.status === 'aborted'
 
   return (
     <footer className="agent-composer px-5 pb-3 pt-0 shrink-0 bg-transparent relative">
+      {modelSwitchNotice && (
+        <div className="mb-2 flex justify-end">
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-blue-200/80 bg-blue-50/90 px-2.5 py-1 text-caption text-blue-700 dark:border-primary/30 dark:bg-primary/15 dark:text-blue-300">
+            <AppIcon name="auto_awesome" size={12} className="shrink-0" />
+            <span className="truncate">{modelSwitchNotice.text}</span>
+            <button
+              type="button"
+              onClick={clearModelSwitchNotice}
+              className="shrink-0 rounded-full p-0.5 text-blue-500 hover:bg-blue-100 hover:text-blue-700 dark:hover:bg-white/10 dark:hover:text-blue-200"
+              title="关闭提示"
+            >
+              <AppIcon name="close" size={10} />
+            </button>
+          </span>
+        </div>
+      )}
       {workspaceLease?.status === 'waiting' && (
         <div className="mb-2 flex justify-end">
           <span
@@ -789,42 +836,50 @@ export function AgentComposer(): JSX.Element {
               </AgentPopover>
             </div>
 
-            {/* Action Button: while running, input present → steer 介入当前任务;
-                input empty → stop 终止运行. Same blue either way. */}
+            {/* Action Button:
+                - 运行中：有输入 → steer 介入；空输入 → stop 暂停
+                - 手动暂停（aborted）且空输入：play_arrow 播放续跑
+                - 其余（含 error / complete）：常规发送按钮 */}
             {isRunning ? (
               <button
                 type="button"
                 onClick={() => {
-                  if (composerInput.trim() || attachments.length > 0 || imageAttachments.length > 0) {
+                  if (hasComposerDraft) {
                     handleSendClick()
                   } else {
                     void abort()
                   }
                 }}
                 className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary hover:opacity-90 text-white"
-                title={
-                  composerInput.trim() || attachments.length > 0 || imageAttachments.length > 0
-                    ? '发送并介入当前任务'
-                    : '终止运行'
-                }
+                title={hasComposerDraft ? '发送并介入当前任务' : '暂停运行'}
               >
-                {composerInput.trim() || attachments.length > 0 || imageAttachments.length > 0 ? (
+                {hasComposerDraft ? (
                   <AppIcon name="arrow_upward" size={16} />
                 ) : (
                   <AppIcon name="stop" size={12} className="fill-current" />
                 )}
               </button>
+            ) : !hasComposerDraft && canResumeInterrupted ? (
+              <button
+                type="button"
+                data-agent-action="resume"
+                onClick={() => void continueTask()}
+                className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary hover:opacity-90 text-white"
+                title={
+                  hasActiveModel
+                    ? `继续未完成的任务（使用 ${modelLabel}）`
+                    : '继续未完成的任务'
+                }
+              >
+                <AppIcon name="play_arrow" size={16} className="fill-current ml-0.5" />
+              </button>
             ) : (
               <button
                 type="button"
                 onClick={handleSendClick}
-                disabled={
-                  !isWorkspaceReady ||
-                  (!composerInput.trim() && attachments.length === 0 && imageAttachments.length === 0)
-                }
+                disabled={!isWorkspaceReady || !hasComposerDraft}
                 className={`w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 ${
-                  !isWorkspaceReady ||
-                  (!composerInput.trim() && attachments.length === 0 && imageAttachments.length === 0)
+                  !isWorkspaceReady || !hasComposerDraft
                     ? 'bg-slate-200 text-slate-400 cursor-not-allowed dark:bg-white/10 dark:text-slate-500'
                     : 'bg-primary hover:opacity-90 text-white'
                 }`}

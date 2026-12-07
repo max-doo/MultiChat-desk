@@ -31,6 +31,9 @@ export interface PiRawMessage {
   stopReason?: string
   /** stopReason 为 error 时的失败描述（如 ECONNREFUSED） */
   errorMessage?: string
+  /** 产出该消息的供应商与模型标识 */
+  provider?: string
+  model?: string
   /** toolResult 角色消息的关联 id 与结构 */
   toolCallId?: string
   details?: unknown
@@ -49,6 +52,15 @@ export function describeAgentError(errorMessage?: string): string {
   // 完整细节在磁盘 transcript；单行 HTTP 错误体不受影响。
   const firstLine = errorMessage.split('\n', 1)[0].trim()
   return firstLine || errorMessage
+}
+
+const QUOTA_OR_RATE_LIMIT_RE =
+  /429|rate.?limit|too many requests|quota|insufficient_quota|out of budget|billing|limit reached|available balance|overloaded|model is at capacity|resourceexhausted|"code"\s*:\s*"?1308(?![0-9])|限流|额度|配额|余额不足|次数已用完|请求过于频繁/i
+
+/** 判断错误文本是否属于限流或额度耗尽类错误，用于错误卡内引导切换模型。 */
+export function isQuotaOrRateLimitError(errorText?: string): boolean {
+  if (!errorText) return false
+  return QUOTA_OR_RATE_LIMIT_RE.test(errorText)
 }
 
 export function convertPiContentParts(rawContent?: string | PiRawPart[]): PiContentPart[] {
@@ -161,6 +173,8 @@ export function convertPiMessages(rawMessages: PiRawMessage[], backendRunning: b
       ...(restoredStatus === 'error'
         ? { error: describeAgentError(m.errorMessage) }
         : {}),
+      ...(m.provider ? { provider: m.provider } : {}),
+      ...(m.model ? { model: m.model } : {}),
       createdAt: m.timestamp ?? Date.now(),
       timestamp: m.timestamp,
       durationMs: m.durationMs

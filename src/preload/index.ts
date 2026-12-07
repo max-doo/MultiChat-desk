@@ -1050,6 +1050,8 @@ const api = {
     ipcRenderer.invoke('agent:prompt', { sessionId, prompt, attachments, streamingBehavior, images, editorContext }),
   agentAbort: (sessionId: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:abort', { sessionId }),
+  agentContinue: (sessionId: string, editorContext?: AgentEditorContext): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:continue', { sessionId, editorContext }),
   agentCancelQueued: (sessionId: string, kind: 'steer' | 'followUp', index: number): Promise<{ success: boolean; data?: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:cancel-queued', { sessionId, kind, index }),
   agentNewSession: (cwd?: string, options?: { ownerId?: string; pinned?: boolean }): Promise<{ success: boolean; data?: { sessionId: string }; error?: string }> =>
@@ -1094,7 +1096,7 @@ const api = {
     ipcRenderer.invoke('agent:set-permission-mode', { sessionId, mode, ownerId }),
   agentGetPermissionMode: (sessionId?: string): Promise<{ success: boolean; data?: 'auto' | 'bypass' | 'readonly'; error?: string }> =>
     ipcRenderer.invoke('agent:get-permission-mode', sessionId ? { sessionId } : {}),
-  agentSetModel: (sessionId: string, model: string, provider?: string, ownerId?: string): Promise<{ success: boolean; error?: string }> =>
+  agentSetModel: (sessionId: string, model: string, provider?: string, ownerId?: string): Promise<{ success: boolean; data?: { appliedTiming: 'immediate' | 'next_turn' | 'resumed_retry' }; error?: string }> =>
     ipcRenderer.invoke('agent:set-model', { sessionId, model, provider, ownerId }),
   agentListProviders: (): Promise<{ success: boolean; data?: Array<{ providerId: string; displayName: string; configured: boolean; authStatus?: { ok: boolean; error?: string }; models: string[] }>; error?: string }> =>
     ipcRenderer.invoke('agent:list-providers'),

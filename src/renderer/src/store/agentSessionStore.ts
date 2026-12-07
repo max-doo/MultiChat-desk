@@ -34,6 +34,7 @@ import type {
   AgentAuthType,
   AgentFavoriteModel,
   AgentProviderQuota,
+  AgentRetryState,
   AgentRuntimeSnapshot,
   AgentSessionStatus,
   AgentThinkingLevel,
@@ -64,6 +65,11 @@ interface PiEventPayload {
   willRetry?: boolean
   success?: boolean
   finalError?: string
+  attempt?: number
+  maxAttempts?: number
+  delayMs?: number
+  errorMessage?: string
+  aborted?: boolean
   /** 主进程在 prompt 同步失败时随 agent_end 合成的错误描述（流式错误走 message_end 的 errorMessage）。 */
   error?: string
   steering?: readonly string[]
@@ -181,6 +187,12 @@ interface AgentSessionState {
   messages: AgentMessage[]
   isRunning: boolean
   runningSessionIds: Set<string>
+  /** 自动重试退避态：按 sessionId 隔离（auto_retry_start / auto_retry_end 驱动）。 */
+  retryingBySession: Record<string, AgentRetryState>
+  /** 中途切模型生效时机提示（带递增 id 防定时器误清后续提示）。 */
+  modelSwitchNotice: { text: string; id: number } | null
+  /** 错误卡内「切换模型」请求计数：递增触发 Composer 打开模型选择器。 */
+  modelPickerOpenRequest: number
   /** 同工作区写锁排队状态：sessionId → waiting/acquired（主进程 agent:workspace-lease 推送） */
   workspaceLeases: Record<string, AgentWorkspaceLeaseEvent>
   permissionMode: AgentPermissionMode
@@ -256,7 +268,10 @@ interface AgentSessionState {
   deleteSession: (sessionId: string) => Promise<boolean>
   renameSession: (sessionId: string, name: string) => Promise<boolean>
   prompt: (text: string, attachments?: string[]) => Promise<void>
+  continueTask: () => Promise<void>
   abort: () => Promise<void>
+  requestOpenModelPicker: () => void
+  clearModelSwitchNotice: () => void
   cancelQueuedMessage: (kind: 'steer' | 'followUp', index: number) => Promise<void>
   rewindLastUserMessage: (options?: { revertFiles?: boolean }) => Promise<{ ok: boolean; error?: string }>
   forkSession: () => Promise<boolean>
@@ -329,6 +344,53 @@ function createAgentSessionStore(
   let lastSkillsKey: string | undefined
   let skillsFetchInFlight: { key: string; promise: Promise<void> } | null = null
   let resumeAfterSwitchCwd: string | null = null
+  let modelSwitchNoticeSeq = 0
+
+  const resolveEditorContext = (
+    instanceState: AgentSessionState,
+    cwd: string | null | undefined,
+    fullPrompt = '',
+    attachList: string[] = []
+  ): AgentEditorContext | undefined => {
+    // 文档感知上下文：严格同区隔离——注入快照存在时必须 docVault == 当前 cwd，
+    // 跨区文档绝对不注入；未注入（legacy 侧边栏）回退全局 workbench 单例。
+    const docSource =
+      instanceState.workspaceSnapshot !== undefined
+        ? instanceState.workspaceSnapshot
+        : {
+            workspacePath: useWorkbenchStore.getState().workspacePath,
+            fileTree: [],
+            activeFilePath: useWorkbenchStore.getState().activeFilePath,
+            activeFileCategory: useWorkbenchStore.getState().activeFileCategory,
+            isDirty: useWorkbenchStore.getState().isDirty
+          }
+    const docVaultMatches =
+      docSource !== null &&
+      docSource.workspacePath !== null &&
+      cwd !== null &&
+      cwd !== undefined &&
+      cwd !== '' &&
+      normalizePath(docSource.workspacePath) === normalizePath(cwd)
+    if (!instanceState.activeDocContextEnabled || !docSource?.activeFilePath || !docVaultMatches) {
+      return undefined
+    }
+    const baseDir = cwd || docSource.workspacePath || ''
+    const activeAbs = baseDir
+      ? resolveAbsolute(baseDir, docSource.activeFilePath)
+      : docSource.activeFilePath
+    const alreadyMentioned =
+      (fullPrompt && isFileMentioned(fullPrompt, activeAbs, baseDir)) ||
+      attachList.some((p) => {
+        const abs = baseDir ? resolveAbsolute(baseDir, p) : p
+        return normalizePath(abs) === normalizePath(activeAbs)
+      })
+    if (alreadyMentioned) return undefined
+    return {
+      activeFilePath: docSource.activeFilePath,
+      category: docSource.activeFileCategory ?? null,
+      isDirty: docSource.isDirty
+    }
+  }
 
   return createStore<AgentSessionState>()((set, get) => ({
   listenersReady: false,
@@ -344,6 +406,9 @@ function createAgentSessionStore(
   messages: [],
   isRunning: false,
   runningSessionIds: new Set<string>(),
+  retryingBySession: {},
+  modelSwitchNotice: null,
+  modelPickerOpenRequest: 0,
   workspaceLeases: {},
   permissionMode: 'auto',
   pendingApprovals: [],
@@ -939,44 +1004,7 @@ function createAgentSessionStore(
       imageAttachments: []
     }))
 
-    let editorContext: AgentEditorContext | undefined
-    // 文档感知上下文：严格同区隔离——注入快照存在时必须 docVault == 当前 cwd，
-    // 跨区文档绝对不注入；未注入（legacy 侧边栏）回退全局 workbench 单例。
-    const instanceState = get()
-    const docSource = instanceState.workspaceSnapshot !== undefined
-      ? instanceState.workspaceSnapshot
-      : {
-          workspacePath: useWorkbenchStore.getState().workspacePath,
-          fileTree: [],
-          activeFilePath: useWorkbenchStore.getState().activeFilePath,
-          activeFileCategory: useWorkbenchStore.getState().activeFileCategory,
-          isDirty: useWorkbenchStore.getState().isDirty
-        }
-    const docVaultMatches = docSource !== null &&
-      docSource.workspacePath !== null &&
-      cwd !== null &&
-      cwd !== undefined &&
-      cwd !== '' &&
-      normalizePath(docSource.workspacePath) === normalizePath(cwd)
-    if (instanceState.activeDocContextEnabled && docSource?.activeFilePath && docVaultMatches) {
-      const baseDir = cwd || docSource.workspacePath || ''
-      const activeAbs = baseDir
-        ? resolveAbsolute(baseDir, docSource.activeFilePath)
-        : docSource.activeFilePath
-      const alreadyMentioned =
-        isFileMentioned(fullPrompt, activeAbs, baseDir) ||
-        attachList.some((p) => {
-          const abs = baseDir ? resolveAbsolute(baseDir, p) : p
-          return normalizePath(abs) === normalizePath(activeAbs)
-        })
-      if (!alreadyMentioned) {
-        editorContext = {
-          activeFilePath: docSource.activeFilePath,
-          category: docSource.activeFileCategory ?? null,
-          isDirty: docSource.isDirty
-        }
-      }
-    }
+    const editorContext = resolveEditorContext(get(), cwd, fullPrompt, attachList)
 
     try {
       const images = imageAttachments.map((img) => ({
@@ -1038,31 +1066,101 @@ function createAgentSessionStore(
     }
   },
 
+  continueTask: async () => {
+    const state = get()
+    const sessionId = state.currentSessionId
+    if (!sessionId || state.isRunning || state.isCompacting) return
+    const cwd = state.currentCwd || state.getWorkspacePath()
+    const editorContext = resolveEditorContext(state, cwd)
+
+    set((s) => {
+      const next = new Set(s.runningSessionIds)
+      next.add(sessionId)
+      const retrying = { ...s.retryingBySession }
+      delete retrying[sessionId]
+      return {
+        runningSessionIds: next,
+        isRunning: s.currentSessionId === sessionId ? true : s.isRunning,
+        retryingBySession: retrying,
+        sessions: s.sessions.map((item) =>
+          item.id === sessionId ? { ...item, isRunning: true } : item
+        )
+      }
+    })
+
+    const rollbackWithError = (errorText: string): void => {
+      const readable = describeAgentError(errorText)
+      set((s) => {
+        const next = new Set(s.runningSessionIds)
+        next.delete(sessionId)
+        const msgs = [...s.messages]
+        const lastIdx = msgs.length - 1
+        if (s.currentSessionId === sessionId && lastIdx >= 0 && msgs[lastIdx].role === 'assistant') {
+          msgs[lastIdx] = {
+            ...msgs[lastIdx],
+            status: 'error',
+            error: readable
+          }
+        }
+        return {
+          runningSessionIds: next,
+          isRunning: s.currentSessionId === sessionId ? false : s.isRunning,
+          sessions: s.sessions.map((item) =>
+            item.id === sessionId ? { ...item, isRunning: false } : item
+          ),
+          messages: msgs
+        }
+      })
+    }
+
+    try {
+      const res = await getAgentApi().agentContinue(sessionId, editorContext)
+      if (!res.success) {
+        rollbackWithError(res.error || '继续任务失败')
+      }
+    } catch (err) {
+      rollbackWithError(err instanceof Error ? err.message : String(err))
+    }
+  },
+
   abort: async () => {
     const sessionId = get().currentSessionId
     if (!sessionId) return
     try {
       await getAgentApi().agentAbort(sessionId)
-      set((s) => ({
-        runningSessionIds: (() => {
-          const next = new Set(s.runningSessionIds)
-          next.delete(sessionId)
-          return next
-        })(),
-        isRunning: s.currentSessionId === sessionId ? false : s.isRunning,
-        pendingApprovals: [],
-        messages: s.messages.map((m, idx) =>
-          idx === s.messages.length - 1 && m.role === 'assistant'
-            ? { ...m, status: 'aborted' }
-            : m
-        )
-      }))
+      set((s) => {
+        const retrying = { ...s.retryingBySession }
+        delete retrying[sessionId]
+        return {
+          runningSessionIds: (() => {
+            const next = new Set(s.runningSessionIds)
+            next.delete(sessionId)
+            return next
+          })(),
+          isRunning: s.currentSessionId === sessionId ? false : s.isRunning,
+          retryingBySession: retrying,
+          pendingApprovals: [],
+          messages: s.messages.map((m, idx) =>
+            idx === s.messages.length - 1 && m.role === 'assistant'
+              ? { ...m, status: 'aborted' }
+              : m
+          )
+        }
+      })
       // 主进程 cancelPendingApprovalsForSession 不产生推送：广播让其他实例
       // 同步清掉同一批审批卡，否则对侧栏残留点击无效的幽灵审批。
       emitAgentMutation({ kind: 'approvals-cancelled', sessionId })
     } catch (err) {
       console.warn('[agentSessionStore] abort error:', err)
     }
+  },
+
+  requestOpenModelPicker: () => {
+    set((s) => ({ modelPickerOpenRequest: s.modelPickerOpenRequest + 1 }))
+  },
+
+  clearModelSwitchNotice: () => {
+    set({ modelSwitchNotice: null })
   },
   cancelQueuedMessage: async (kind, index) => {
     const sessionId = get().currentSessionId
@@ -1270,10 +1368,34 @@ function createAgentSessionStore(
     try {
       const res = await getAgentApi().agentSetModel(sessionId, model, provider, instanceKey)
       if (res.success) {
+        const appliedTiming = res.data?.appliedTiming
+        const targetProvider = provider || get().activeProvider
+        const providers = get().snapshot?.providers ?? []
+        const foundModel = providers
+          .find((p) => p.id === targetProvider)
+          ?.models.find((m) => m.id === model)
+        const modelLabel = foundModel?.name || model
+
+        let noticeText: string | null = null
+        if (appliedTiming === 'next_turn') {
+          noticeText = `已切换至 ${modelLabel}，将在下一步生效`
+        } else if (appliedTiming === 'resumed_retry') {
+          noticeText = `已切换至 ${modelLabel}，正在立即重连`
+        }
+        const nextNoticeId = noticeText ? ++modelSwitchNoticeSeq : 0
+
         set({
           activeModel: model,
-          activeProvider: provider || get().activeProvider
+          activeProvider: targetProvider,
+          ...(noticeText ? { modelSwitchNotice: { text: noticeText, id: nextNoticeId } } : {})
         })
+        if (noticeText) {
+          setTimeout(() => {
+            if (get().modelSwitchNotice?.id === nextNoticeId) {
+              set({ modelSwitchNotice: null })
+            }
+          }, 4500)
+        }
         void get().fetchSnapshot()
         void get().fetchSessionStatus()
         return true
@@ -1654,9 +1776,12 @@ function createAgentSessionStore(
         set((s) => {
           const next = new Set(s.runningSessionIds)
           next.add(sessionId)
+          const retrying = { ...s.retryingBySession }
+          delete retrying[sessionId]
           return {
             runningSessionIds: next,
             isRunning: sessionId === currentSessionId ? true : s.isRunning,
+            retryingBySession: retrying,
             // 历史菜单的 isRunning 标注随事件即时更新，不依赖下一次 fetchSessions。
             sessions: s.sessions.some((item) => item.id === sessionId)
               ? s.sessions.map((item) =>
@@ -1675,6 +1800,8 @@ function createAgentSessionStore(
         set((s) => {
           const next = new Set(s.runningSessionIds)
           next.delete(sessionId)
+          const retrying = { ...s.retryingBySession }
+          delete retrying[sessionId]
           // 用户 query → 整轮 run 结束的耗时，记到最后一条 assistant 消息上
           let turnDurationMs: number | undefined
           if (sessionId === currentSessionId) {
@@ -1689,6 +1816,7 @@ function createAgentSessionStore(
           return {
             runningSessionIds: next,
             isRunning: sessionId === currentSessionId ? false : s.isRunning,
+            retryingBySession: retrying,
             // Belt-and-suspenders: pi should have emitted queue_update([]) when
             // draining, but clear any stale chips in case it didn't (abort /
             // clearQueue paths don't always emit one).
@@ -1714,22 +1842,22 @@ function createAgentSessionStore(
             // session currently on screen
             messages:
               sessionId === currentSessionId
-                ? s.messages.map((m, idx) =>
-                    idx === s.messages.length - 1 &&
-                    m.role === 'assistant' &&
-                    m.status !== 'aborted' &&
-                    m.status !== 'error'
-                      ? event.error
-                        ? {
-                            // prompt 同步失败（No API key 等）：pi 没产出 assistant 消息，
-                            // 占位消息在这里转正为 error，避免"看似成功的空回复"。
-                            ...m,
-                            status: 'error' as const,
-                            error: describeAgentError(event.error)
-                          }
-                        : { ...m, status: 'complete' as const, turnDurationMs }
-                      : m
-                  )
+                ? s.messages.map((m, idx) => {
+                    if (idx !== s.messages.length - 1 || m.role !== 'assistant') return m
+                    if (event.error) {
+                      return {
+                        // 同步失败（No API key 等）：无论此前是占位 running 还是续跑前的
+                        // aborted/error，都必须把真实错误透传给渲染层，绝不静默吞错。
+                        ...m,
+                        status: 'error' as const,
+                        error: describeAgentError(event.error)
+                      }
+                    }
+                    if (m.status !== 'aborted' && m.status !== 'error') {
+                      return { ...m, status: 'complete' as const, turnDurationMs }
+                    }
+                    return m
+                  })
                 : s.messages
           }
         })
@@ -1740,33 +1868,109 @@ function createAgentSessionStore(
         }
         return
       }
+      case 'auto_retry_start': {
+        set((s) => {
+          const next = new Set(s.runningSessionIds)
+          next.add(sessionId)
+          return {
+            runningSessionIds: next,
+            isRunning: sessionId === currentSessionId ? true : s.isRunning,
+            retryingBySession: {
+              ...s.retryingBySession,
+              [sessionId]: {
+                attempt: event.attempt ?? 1,
+                maxAttempts: event.maxAttempts ?? 3,
+                delayMs: event.delayMs ?? 2000,
+                errorMessage: event.errorMessage,
+                startedAt: Date.now()
+              }
+            },
+            sessions: s.sessions.some((item) => item.id === sessionId)
+              ? s.sessions.map((item) =>
+                  item.id === sessionId ? { ...item, isRunning: true } : item
+                )
+              : s.sessions
+          }
+        })
+        return
+      }
       case 'auto_retry_end': {
+        set((s) => {
+          const retrying = { ...s.retryingBySession }
+          delete retrying[sessionId]
+          if (event.success !== false) {
+            return { retryingBySession: retrying }
+          }
+          const next = new Set(s.runningSessionIds)
+          next.delete(sessionId)
+          return {
+            runningSessionIds: next,
+            isRunning: sessionId === currentSessionId ? false : s.isRunning,
+            retryingBySession: retrying,
+            sessions: s.sessions.map((item) =>
+              item.id === sessionId ? { ...item, isRunning: false } : item
+            ),
+            messages:
+              sessionId === currentSessionId
+                ? s.messages.map((m, idx) =>
+                    idx === s.messages.length - 1 &&
+                    m.role === 'assistant' &&
+                    m.status === 'running'
+                      ? {
+                          ...m,
+                          status: event.finalError ? 'error' : 'complete',
+                          ...(event.finalError ? { error: describeAgentError(event.finalError) } : {})
+                        }
+                      : m
+                  )
+                : s.messages
+          }
+        })
         if (event.success === false) {
-          set((s) => {
-            const next = new Set(s.runningSessionIds)
-            next.delete(sessionId)
-            return {
-              runningSessionIds: next,
-              isRunning: sessionId === currentSessionId ? false : s.isRunning,
-              sessions: s.sessions.map((item) =>
-                item.id === sessionId ? { ...item, isRunning: false } : item
-              ),
-              messages:
-                sessionId === currentSessionId
-                  ? s.messages.map((m, idx) =>
-                      idx === s.messages.length - 1 &&
-                      m.role === 'assistant' &&
-                      m.status === 'running'
-                        ? {
-                            ...m,
-                            status: event.finalError ? 'error' : 'complete',
-                            ...(event.finalError ? { error: event.finalError } : {})
-                          }
-                        : m
-                    )
-                  : s.messages
-            }
-          })
+          void get().fetchSessions()
+        }
+        return
+      }
+      case 'agent_settled': {
+        // agent_settled 是 run + 自动重试 + 压缩全部收尾后的唯一权威终局边界；
+        // 必须放在跨会话全局分支，防止重试期间切走会话或异常早退时 runningSessionIds 永久残留。
+        set((s) => {
+          const next = new Set(s.runningSessionIds)
+          next.delete(sessionId)
+          const retrying = { ...s.retryingBySession }
+          delete retrying[sessionId]
+          const steering = { ...s.queuedSteering }
+          const followUp = { ...s.queuedFollowUp }
+          const leases = { ...s.workspaceLeases }
+          delete steering[sessionId]
+          delete followUp[sessionId]
+          delete leases[sessionId]
+          return {
+            runningSessionIds: next,
+            isRunning: sessionId === currentSessionId ? false : s.isRunning,
+            retryingBySession: retrying,
+            queuedSteering: steering,
+            queuedFollowUp: followUp,
+            workspaceLeases: leases,
+            sessions: s.sessions.map((item) =>
+              item.id === sessionId ? { ...item, isRunning: false } : item
+            ),
+            messages:
+              sessionId === currentSessionId
+                ? s.messages.map((m, idx) =>
+                    idx === s.messages.length - 1 &&
+                    m.role === 'assistant' &&
+                    m.status === 'running'
+                      ? { ...m, status: event.aborted ? 'aborted' : 'complete' }
+                      : m
+                  )
+                : s.messages
+          }
+        })
+        void get().fetchSessions()
+        if (sessionId === currentSessionId) {
+          void get().fetchSnapshot()
+          void get().fetchFileChanges(sessionId)
         }
         return
       }
@@ -1864,17 +2068,27 @@ function createAgentSessionStore(
           const newId = event.message.id || `msg_a_${Date.now()}`
           const msgTimestamp = event.message.timestamp ?? Date.now()
           set((s) => {
+            const retrying = { ...s.retryingBySession }
+            delete retrying[sessionId]
             const last = s.messages[s.messages.length - 1]
             if (last && last.role === 'assistant' && last.content.length === 0) {
               return {
+                retryingBySession: retrying,
                 messages: s.messages.map((m, idx) =>
                   idx === s.messages.length - 1
-                    ? { ...m, id: newId, status: 'running', timestamp: m.timestamp ?? msgTimestamp }
+                    ? {
+                        ...m,
+                        id: newId,
+                        status: 'running',
+                        error: undefined,
+                        timestamp: m.timestamp ?? msgTimestamp
+                      }
                     : m
                 )
               }
             }
             return {
+              retryingBySession: retrying,
               messages: [
                 ...s.messages,
                 {
@@ -2035,6 +2249,8 @@ function createAgentSessionStore(
             msgs[lastIdx] = {
               ...msgs[lastIdx],
               timestamp: msgs[lastIdx].timestamp ?? msgTimestamp,
+              provider: event.message?.provider ?? msgs[lastIdx].provider ?? s.activeProvider,
+              model: event.message?.model ?? msgs[lastIdx].model ?? s.activeModel,
               ...(stopReason === 'error'
                 ? {
                     status: 'error' as const,
@@ -2078,15 +2294,7 @@ function createAgentSessionStore(
       case 'compaction_start':
         set({ isCompacting: true })
         break
-      case 'thinking_level_changed':
-      case 'agent_settled': {
-        set((s) => {
-          const steering = { ...s.queuedSteering }
-          const followUp = { ...s.queuedFollowUp }
-          delete steering[sessionId]
-          delete followUp[sessionId]
-          return { queuedSteering: steering, queuedFollowUp: followUp }
-        })
+      case 'thinking_level_changed': {
         void get().fetchSnapshot()
         break
       }

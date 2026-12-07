@@ -74,12 +74,23 @@ export interface PiContentPart {
   durationMs?: number
 }
 
+export interface AgentRetryState {
+  attempt: number
+  maxAttempts: number
+  delayMs: number
+  errorMessage?: string
+  startedAt: number
+}
+
 export interface AgentMessage {
   id: string
   role: 'user' | 'assistant' | 'tool' | 'system'
   content: PiContentPart[]
   status: 'running' | 'complete' | 'aborted' | 'error'
   error?: string
+  /** 产出该消息的供应商与模型标识（用于判断报错后是否已切换模型）。 */
+  provider?: string
+  model?: string
   createdAt?: number
   /** Unix ms；assistant 消息为 pi 的 timestamp（请求开始），其余为本地 Date.now()。 */
   timestamp?: number
@@ -199,6 +210,10 @@ export interface AgentIpcApi {
     editorContext?: AgentEditorContext
   ) => Promise<{ success: boolean; data?: unknown; error?: string }>
   agentAbort: (sessionId: string) => Promise<{ success: boolean; error?: string }>
+  agentContinue: (
+    sessionId: string,
+    editorContext?: AgentEditorContext
+  ) => Promise<{ success: boolean; error?: string }>
   agentCancelQueued: (
     sessionId: string,
     kind: 'steer' | 'followUp',
@@ -258,7 +273,11 @@ export interface AgentIpcApi {
     model: string,
     provider?: string,
     ownerId?: string
-  ) => Promise<{ success: boolean; error?: string }>
+  ) => Promise<{
+    success: boolean
+    data?: { appliedTiming: 'immediate' | 'next_turn' | 'resumed_retry' }
+    error?: string
+  }>
   agentListProviders: () => Promise<{
     success: boolean
     data?: AgentProviderInfo[]

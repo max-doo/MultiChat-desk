@@ -23,6 +23,7 @@ import { AgentWorkerOverlays } from './agent/AgentWorkerOverlays'
 import { AgentReplySelectionCapsule } from './agent/AgentReplySelectionCapsule'
 import ChangedFilesCard from './agent/ChangedFilesCard'
 import { MarkdownRenderer } from './agent/MarkdownRenderer'
+import { isQuotaOrRateLimitError } from './agent/piMessageConvert'
 import { WorkPhaseBlock } from './agent/WorkPhaseBlock'
 import { InlineMentionText } from './agent/AttachmentChips'
 import WorkbenchImageLightbox, { type LightboxImageItem } from './WorkbenchImageLightbox'
@@ -398,6 +399,7 @@ interface AgentWorkGroupItemProps {
   sessionId: string | null
   cwd: string | null
   isGroupRunning: boolean
+  isLatestGroup: boolean
   isTurnFinal: boolean
   turnFileChanges: AgentTurnFileChanges | null
   isCopied: boolean
@@ -417,6 +419,7 @@ function areWorkGroupPropsEqual(
     prev.sessionId !== next.sessionId ||
     prev.cwd !== next.cwd ||
     prev.isGroupRunning !== next.isGroupRunning ||
+    prev.isLatestGroup !== next.isLatestGroup ||
     prev.isTurnFinal !== next.isTurnFinal ||
     prev.turnFileChanges !== next.turnFileChanges ||
     prev.isCopied !== next.isCopied ||
@@ -441,6 +444,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
   sessionId,
   cwd,
   isGroupRunning,
+  isLatestGroup,
   isTurnFinal,
   turnFileChanges,
   isCopied,
@@ -455,6 +459,49 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
   // Session-level running state gates the file revert/redo buttons: writing
   // files while the agent is mid-turn could overwrite in-flight edits.
   const sessionIsRunning = useAgentSessionStore((s) => s.isRunning)
+  const isCompacting = useAgentSessionStore((s) => s.isCompacting)
+  const retryState = useAgentSessionStore((s) =>
+    isLatestGroup && sessionId ? s.retryingBySession[sessionId] : undefined
+  )
+  const activeModel = useAgentSessionStore((s) => s.activeModel)
+  const activeProvider = useAgentSessionStore((s) => s.activeProvider)
+  const snapshot = useAgentSessionStore((s) => s.snapshot)
+  const sessionStatus = useAgentSessionStore((s) => s.sessionStatus)
+  const continueTask = useAgentSessionStore((s) => s.continueTask)
+  const requestOpenModelPicker = useAgentSessionStore((s) => s.requestOpenModelPicker)
+
+  const currentModelLabel =
+    sessionStatus?.active?.modelName ||
+    snapshot?.providers
+      ?.find((p) => p.id === activeProvider)
+      ?.models.find((m) => m.id === activeModel)?.name ||
+    activeModel ||
+    '当前模型'
+
+  const errorModelKey =
+    finalMsg.provider && finalMsg.model
+      ? `${finalMsg.provider}:${finalMsg.model}`
+      : finalMsg.model || ''
+  const currentModelKey =
+    activeProvider && activeModel ? `${activeProvider}:${activeModel}` : activeModel || ''
+  const modelSwitchedSinceError = Boolean(
+    errorModelKey && currentModelKey && errorModelKey !== currentModelKey
+  )
+  const showRetryBanner = isLatestGroup && Boolean(retryState)
+  const showPausedBanner =
+    isLatestGroup &&
+    !isGroupRunning &&
+    !sessionIsRunning &&
+    !isCompacting &&
+    !retryState &&
+    finalMsg.status === 'aborted'
+  const showQuotaSwitchGuide =
+    isLatestGroup &&
+    !isGroupRunning &&
+    !sessionIsRunning &&
+    !retryState &&
+    finalMsg.status === 'error' &&
+    isQuotaOrRateLimitError(finalMsg.error)
 
   // 先找组内"最后一个非空 text part"作为 final answer 外显；
   // 其余 text 视为中间过渡，进折叠区。
@@ -591,9 +638,80 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
         />
       )}
 
-      {finalMsg.error && (
+      {showRetryBanner && retryState && (
+        <div
+          data-agent-status-banner="retrying"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/90 bg-amber-50/90 px-3 py-2 text-body text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AppIcon name="progress_activity" size={14} className="shrink-0 animate-spin text-amber-600 dark:text-amber-400" />
+            <span className="truncate">
+              限流或网络异常，正在自动重试（第 {retryState.attempt}/{retryState.maxAttempts} 次，约{' '}
+              {Math.max(1, Math.ceil(retryState.delayMs / 1000))}s 后重发）
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={requestOpenModelPicker}
+            className="shrink-0 rounded-md border border-amber-300/80 bg-white/80 px-2 py-0.5 text-caption font-medium text-amber-800 transition-colors hover:bg-amber-100/80 dark:border-amber-500/40 dark:bg-white/10 dark:text-amber-200 dark:hover:bg-white/15"
+            title="切换到其他可用模型并立即重连"
+          >
+            切换模型
+          </button>
+        </div>
+      )}
+
+      {showPausedBanner && (
+        <div
+          data-agent-status-banner="paused"
+          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/90 px-3 py-2 text-body text-text-secondary dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AppIcon name="pause" size={14} className="shrink-0 text-slate-500 dark:text-slate-400" />
+            <span className="truncate">任务已暂停</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void continueTask()}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-caption font-medium text-white transition-opacity hover:opacity-90"
+            title={`继续未完成的任务（使用 ${currentModelLabel}）`}
+          >
+            <AppIcon name="play_arrow" size={12} className="fill-current" />
+            <span>继续</span>
+          </button>
+        </div>
+      )}
+
+      {!showRetryBanner && finalMsg.error && (
         <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-body font-medium select-text whitespace-pre-wrap break-words dark:bg-rose-500/10 dark:border-rose-500/30 dark:text-rose-300">
-          {finalMsg.error}
+          <div>{finalMsg.error}</div>
+          {showQuotaSwitchGuide && (
+            <div className="mt-2.5 pt-2 border-t border-red-200/80 dark:border-rose-500/25 flex flex-wrap items-center justify-between gap-2 font-normal">
+              <span className="text-caption text-red-700/90 dark:text-rose-200/90">
+                {modelSwitchedSinceError
+                  ? `已切换至 ${currentModelLabel}，可直接接着上文重试`
+                  : '当前模型额度不足或触发限流，可切换其他模型继续'}
+              </span>
+              {modelSwitchedSinceError ? (
+                <button
+                  type="button"
+                  onClick={() => void continueTask()}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-caption font-medium text-white transition-opacity hover:opacity-90"
+                >
+                  <AppIcon name="refresh" size={12} />
+                  <span>使用 {currentModelLabel} 重试本轮</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={requestOpenModelPicker}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-red-300/90 bg-white/80 px-2.5 py-1 text-caption font-medium text-red-700 transition-colors hover:bg-red-100/70 dark:border-rose-400/40 dark:bg-white/10 dark:text-rose-200 dark:hover:bg-white/15"
+                >
+                  <span>切换模型</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -2070,6 +2188,7 @@ function AgentCard({
                           sessionId={currentSessionId}
                           cwd={currentCwd}
                           isGroupRunning={isGroupRunning}
+                          isLatestGroup={item.isLatestGroup}
                           isTurnFinal={item.isTurnFinal}
                           turnFileChanges={turnFileChanges}
                           isCopied={copiedId === finalMsg.id}
