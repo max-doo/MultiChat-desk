@@ -2,6 +2,96 @@
 
 ## 2026-12-07
 
+### 21:58 | Codex
+
+- done: 自由组合模式面板类型图标统一为裸彩色样式：FREE_PANE_TYPE_META 新增 iconColorClass 取代 iconClass，右键更换类型子菜单/顶部添加面板菜单/面板头部徽章/空态选择卡全部去掉底色嵌套方块，与知识库侧边栏风格一致（lint+tsc web 绿，build 通过，用户手动验收通过）
+- modified:
+  - `src/renderer/src/components/free/freePaneConstants.ts`
+  - `src/renderer/src/components/free/FreePaneContextMenu.tsx`
+  - `src/renderer/src/components/free/FreeTopPill.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+- lesson(promoted): 面板类型图标跨模式统一：iconColorClass 裸彩色图标（AppIcon size 18-19）是全局权威样式，底色嵌套方块样式已废弃；badgeClass 仅保留给布局管理浮层的文字徽章
+
+### 21:32 | Codex
+
+- done: kb 侧边栏四项交互修复：主栏徽章菜单删除「关闭面板」入口（销毁归副栏 dock，主栏退场语义=折叠/切换/移入，用户点完面对空白主栏）；CustomDropdown 垂直方向视口钳制（direction=up 溢出时翻转下方/硬钳，dock + 菜单 top=-73px 实证修复）；dock 图标去嵌套底色方块直显彩色大图标（36px 窄条内 11px 有效像素太小）；副栏头部新增折叠按钮（chevron_right，关闭按钮旁，折叠=dock 窄条保活）。lint/tsc/build 全绿，CDP 验证菜单无关闭项/溢出翻转/图标渲染/折叠行为
+- modified:
+  - `src/renderer/src/components/workbench/KbPanelChrome.tsx`
+  - `src/renderer/src/components/workbench/KbSecondaryDock.tsx`
+  - `src/renderer/src/components/workbench/kbPanelMeta.ts`
+  - `src/renderer/src/components/CustomDropdown.tsx`
+  - `docs/workbench/kb-sidebar-primary-secondary-dev-plan.md`
+- lesson: 销毁入口的位置必须匹配语义作用域：主栏是类型轮换的常驻区，放销毁入口会让用户把「退场」误操作成「消灭」——销毁只属于清单式容器（dock）；dropdown 定位翻转不能只考虑水平方向，垂直方向的 up/down 首选溢出时同样需要翻转+钳制（贴边触发器必然溢出）
+
+### 20:55 | Codex
+
+- done: kb 侧边栏两项语义修正：主栏类型徽章改回类型图标（spark=网页AI 类型而非平台 logo——徽章是类型切换器入口，平台身份归面板内下拉，图标与菜单条目同源同义）；主栏空位递补——实例移入副栏/销毁后主栏不再停留空态，自动从缓存提升最近活跃实例（promoteLatestCacheEntry），空态 picker 只在零实例时出现。lint/tsc/build 全绿，CDP 验证移入递补/销毁递补/徽章渲染
+- modified:
+  - `src/renderer/src/components/workbench/KbPanelChrome.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `docs/workbench/kb-sidebar-primary-secondary-dev-plan.md`
+- lesson: 同一图标的语义层级要分清：面板类型徽章=类型身份（与菜单条目同源），平台 logo=会话身份（归平台下拉与副栏 dock）——混用会造成用户认知错位（把类型切换器当成平台指示器）；空置状态优先递补而非暴露引导态——只要系统里有可递补的资源，空态就是设计缺陷而非引导机会
+
+### 20:19 | Codex
+
+- done: kb 侧边栏四项交互修复：主栏徽章平台 logo 去底色原样渲染（渐变标叠灰底糊团被误判为通用图标）、新建菜单平铺不分组（网页AI标注可多开）、单例已开点选改为移入/激活副栏（新增 movePanelToSecondary 动作，实例保活不重建、主栏回空态）、dock 背景改白底。lint/tsc/build 全绿，CDP 验证徽章渲染/移入语义/dock 几何
+- modified:
+  - `src/renderer/src/components/workbench/KbPanelChrome.tsx`
+  - `src/renderer/src/components/workbench/KbNewPanelMenu.tsx`
+  - `src/renderer/src/components/workbench/KbSecondaryDock.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `docs/workbench/kb-sidebar-primary-secondary-dev-plan.md`
+- lesson: 彩色渐变品牌 logo 在小尺寸徽章位渲染必须去底色容器原样呈现（叠灰底会让径向渐变糊成一团被误判为通用图标）；菜单中「已打开禁用」对单例是死操作——用户点选已开实例的意图是「在这里用它」，正确语义是移入/激活而非禁用
+
+### 20:04 | Codex
+
+- done: kb 侧边栏主/副双栏第三轮语义反转与审查修复：AI 徽章/新建菜单收敛单条目（平台切换回面板内下拉、多平台分槽保活）、外侧 splitter 折叠态拖拽调主栏宽度（含符号错误修复）、空态死胡同几何修复（sidebarVisible 改绑 sidebarOpen）、ref 回调按 modelId 记忆化根治注册表冲刷、豁免拆两层（可见性卡级/热区面板级）、迁移不再丢弃同平台双 AI、dock 移至主栏改为真交换（demoted 补进 dock 原位）。lint/tsc/build 全绿，CDP 全量验证通过，独立 worker 两轮审查闭环
+- modified:
+  - `src/renderer/src/components/workbench/KbPanelChrome.tsx`
+  - `src/renderer/src/components/workbench/KbNewPanelMenu.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+  - `src/renderer/src/components/workbench/kbGovernorBridge.ts`
+  - `src/renderer/src/services/webviewResourceGovernor.ts`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/workbench/KbSidebarPanelsHost.tsx`
+  - `docs/workbench/kb-sidebar-primary-secondary-dev-plan.md`
+- lesson: CDP 验收 DOM 选择器陷阱：窗口顶栏与工作区右栏 splitter 同 title 共存，querySelector 首个命中可能是顶栏 38px 拖拽柄——按高度/位置过滤目标元素；内联 ref 回调每次渲染 identity 变化触发 detach+reattach 冲刷注册表（LRU 时间戳失真/wcId 丢失），跨渲染稳定的注册逻辑必须记忆化回调实例；PowerShell 内嵌 python -c 双引号会被剥离破坏三引号字面量，复杂替换一律写 py 文件执行
+
+### 15:30 | Antigravity
+
+- done: 按方案A放宽子 Agent 默认最大轮数安全上限与收敛提前量：oracle 30 / scout 50 / reviewer 40 / worker 80 / general 80，DEFAULT_WRAP_UP_TURNS 调整为 5，并同步 subagent 工具参数描述
+- modified:
+  - `src/main/services/subagentTypes.ts`
+  - `src/main/services/subagentLifecycle.ts`
+  - `src/main/services/subagentTools.ts`
+
+### 15:18 | Antigravity
+
+- done: 优化子 Agent 轮数预算策略与 Worker 卡片运行态交互/防闪烁：上调各类型默认 max_turns（scout 25/oracle 20/reviewer 25/worker 40/general 40），增加两段式预算预警与耗尽强制无工具汇总轮及 resume 续跑指引；修复 WorkerCard 运行中点击直达过程抽屉、固定第二行槽位并节流/去重活动更新消除闪烁
+- decision: 预算耗尽汇总轮保留会话原工具定义以免重编系统提示词破坏 prompt cache 及触发部分网关 400，改由提示词禁工具与 tool_execution_start 即时中止双保险实现
+- modified:
+  - `src/main/services/subagentTypes.ts`
+  - `src/main/services/subagentLifecycle.ts`
+  - `src/main/services/subagentNotification.ts`
+  - `src/main/services/subagentTools.ts`
+  - `src/main/services/agentGuidancePrompt.ts`
+  - `src/main/services/SubagentService.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/WorkerCard.tsx`
+  - `src/renderer/src/components/workbench/agent/SubagentWorkerCard.tsx`
+
+### 15:12 | Codex
+
+- done: webview reparent spike完成：GUEST_REBORN定论，portal实例池否决，方案回填为单容器CSS排序架构
+- added:
+  - `scratch/webview-reparent-spike/`
+- modified:
+  - `docs/workbench/kb-sidebar-primary-secondary-dev-plan.md`
+- lesson: Electron 42 webview跨容器reparent后guest必重建（dom-ready二次触发、JS堆/输入/滚动全丢）；webview保活架构禁止DOM移动只能CSS显隐；getOSProcessId已移除改getWebContentsId
+
 ### 14:36 | Codex
 
 - done: 文档工作台浏览器支持剪藏：发送网页到 AI/Agent + 保存网页为笔记（工具栏与右键菜单），剪藏 UI 抽取为共享组件并支持右键交互式流程
@@ -944,7 +1034,7 @@
   - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
   - `src/renderer/src/components/workbench/markdown/bnTheme.css`
   - `src/renderer/src/components/workbench/markdown/nodes/codeBlockMermaid.test.ts`
-- lesson: Mermaid v12 outputs width='100%' + max-width by default which collapses inside shrink-to-fit Lightbox flex children and crushes wide gantt/LR charts; disable useMaxWidth, set gantt.useWidth:960, normalize <svg> pixel width/height from viewBox, and compute Lightbox initial scale from dimensions
+- lesson(promoted): Mermaid v12 outputs width='100%' + max-width by default which collapses inside shrink-to-fit Lightbox flex children and crushes wide gantt/LR charts; disable useMaxWidth, set gantt.useWidth:960, normalize <svg> pixel width/height from viewBox, and compute Lightbox initial scale from dimensions
 
 ### 17:30 | Codex
 
@@ -983,7 +1073,7 @@
   - `src/renderer/src/components/workbench/markdown/plugins/slashMenuAssembly.test.ts`
   - `src/renderer/src/components/workbench/markdown/plugins/codeHighlight.test.ts`
   - `src/renderer/src/hooks/useMindmapCanvas.ts`
-- lesson: mermaid must be dynamically imported via import('mermaid') in renderer to keep Node vitest DOM-free and split async chunks; installing mermaid also pulls @types/d3-zoom which resolves markmap-view ZoomBehavior.filter signature to (this, event, datum)
+- lesson(promoted): mermaid must be dynamically imported via import('mermaid') in renderer to keep Node vitest DOM-free and split async chunks; installing mermaid also pulls @types/d3-zoom which resolves markmap-view ZoomBehavior.filter signature to (this, event, datum)
 
 ### 17:02 | Codex
 
@@ -1031,7 +1121,7 @@
   - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
   - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
   - `src/renderer/src/components/workbench/kbBrowserSlotStore.ts`
-- lesson: web 标签生命周期关键陷阱：store 的 isHibernated 与实例 isHibernatedRef 无同步通道，外部清休眠态无法进实例——任何面向休眠标签的新入口（如右键刷新）必须走 handle.resume()/suspend() 正链路，禁止依赖 reactiveUrl 管道穿过度假定；手动休眠活跃标签必须先切邻位且打 governor 标记，否则 LRU 救援链立即唤醒；kb 槽位 binding 与 free store 的运行时键清理必须逐一对齐（activeWebviewTimes/governor 标记）
+- lesson(promoted): web 标签生命周期关键陷阱：store 的 isHibernated 与实例 isHibernatedRef 无同步通道，外部清休眠态无法进实例——任何面向休眠标签的新入口（如右键刷新）必须走 handle.resume()/suspend() 正链路，禁止依赖 reactiveUrl 管道穿过度假定；手动休眠活跃标签必须先切邻位且打 governor 标记，否则 LRU 救援链立即唤醒；kb 槽位 binding 与 free store 的运行时键清理必须逐一对齐（activeWebviewTimes/governor 标记）
 
 ### 13:18 | Codex
 
@@ -1048,7 +1138,7 @@
   - `assets/logo.png`
   - `assets/dock-icon.png`
   - `src/renderer/src/assets/logo.png`
-- lesson: app icon black wave/outlines are transparent cutouts not strokes: icon reads as black wave on dark bg, white wave on light bg; bitmap-source ragged edges are best fixed by measuring geometry numerically (subpixel alpha scans + spline/line fits + least-squares gradient) and re-rendering, diffing with alpha IoU
+- lesson(promoted): app icon black wave/outlines are transparent cutouts not strokes: icon reads as black wave on dark bg, white wave on light bg; bitmap-source ragged edges are best fixed by measuring geometry numerically (subpixel alpha scans + spline/line fits + least-squares gradient) and re-rendering, diffing with alpha IoU
 
 ### 13:07 | Codex
 

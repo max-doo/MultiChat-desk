@@ -273,6 +273,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 ### React 状态与组件生命周期
 
+- **跨渲染执行注册/注销副作用的 ref 回调必须按实体键记忆化，内联箭头会每渲染冲刷注册表**（2026-12-07 kb 多平台保活实证）：map 渲染内 `ref={(ref) => {...}}` 的回调 identity 每次渲染都变，React 对同一 DOM 节点先 detach(null) 再 attach——若回调体里有注册表写入（webviewRefs/LRU 时间戳/wcId 反查注册），每次父级高频渲染（拖拽输入、focusFlash）都执行一遍注销+注册：LRU 的 `activeWebviewTimes` 被渲染频率而非用户活动刷新（淘汰序失真），detach 时注销的 wcId 在 reattach 无补偿（wcId 只在 onWebviewReady 登记一次）静默丢失。修法：`useRef<Map<key, callback>>` + `useCallback` 工厂按实体键缓存稳定回调实例，LRU 类时间戳只在首次 attach（previous 为空）写入。判别标准：ref 回调体只要不只是纯赋值，就要考虑记忆化。
+
 - **跨页提升共享 UI 必须迁移实例与消费回调**：把抽屉、弹窗等共享 UI 提升到 App 层时，必须同时移除原页面实例，并把原页面回调接到新的 pending 状态消费点；只替换顶部状态变量会造成按钮可以触发，但没有实际恢复逻辑。
 
 - **持久化列表按稳定业务 ID 双层去重**：提示词、模型等列表来自磁盘配置时，读取侧和渲染侧都应按稳定业务 ID 去重；局部变量命名还应避免与旧 HMR 模块中的同名绑定产生歧义。
@@ -469,7 +471,13 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 ### 工作台 UI 与图标
 
-- **语义相近的彩色类型图标必须拉开色相**：知识库侧栏的类型徽章靠底色和图标色快速区分上下文，思维导图用 teal 时，终端不应再沿用 emerald，否则两个绿色在列表里容易被读成同一组。终端适合采用 `zinc` 石墨灰；Agent 适合采用 `pink` 偏粉色系，以区别于终端石墨灰和其他蓝色/青色类型。同类徽章换色时要同时核对浅色、dark 变体和所有菜单入口是否共用同一份 `iconClass`，尤其要同步 `KB_SLOT_TYPE_META` 与自由工作台 `FREE_PANE_TYPE_META`，避免同一类型在不同模式显示不同颜色。
+- **销毁入口的位置必须匹配语义作用域，dropdown 定位翻转要覆盖垂直方向**（2026-12-07 实证）：主栏这类「类型轮换常驻区」放销毁入口会让用户把退场误操作成消灭（点完面对空白容器）——销毁只属于清单式容器（dock/标签条），常驻区的退场语义应是折叠/切换/移出。CustomDropdown 类 fixed 定位菜单，贴边触发器（屏幕右缘/底部）首选方向必然溢出：水平方向翻转+钳制之外，**垂直 direction=up/down 同样需要溢出翻转与视口硬钳**（dock 底部 + 按钮实测菜单 top=-73px 完全不可见）。
+
+- **同一位置的图标语义层级必须与控件职责一致，空置状态优先递补而非暴露引导态**（2026-12-07 两轮用户反馈实证）：面板类型徽章是「类型切换器」入口，图标必须表示面板**类型**（与菜单条目同源同义，如网页 AI=spark），平台 logo 属于会话身份、归面板内平台下拉与副栏 dock——把平台 logo 塞进类型徽章会让用户把切换器误读成平台指示器（且与相邻下拉的品牌 logo 重复）。另外「移入副栏/关闭面板后主栏停留空态」被用户直接质问——只要缓存里有可递补的实例，空态就是设计缺陷：位置空出时自动提升最近活跃缓存实例，引导态（picker）只在真正零实例时才该出现。
+
+- **彩色渐变品牌 logo 在小尺寸徽章位必须去底色容器原样渲染**（2026-12-07 用户误判实证）：Gemini 类径向渐变标叠在灰色圆角底上以 14px 渲染会糊成一团、被用户误判为通用类型图标（auto_awesome）而报 bug；品牌 logo 永远透明底原样呈现（与头部下拉的品牌呈现一致），底色容器只用于单色线性图标。另外**菜单中「已打开则禁用」对单例对象是死操作**——用户点选已开实例的意图是「在当前这个位置用它」，正确语义是移入/激活（实例保活搬迁），禁用态把合法路径改死且无任何引导。
+
+- **面板类型图标全局权威样式 = 裸彩色图标（iconColorClass），底色嵌套方块已废弃**（2026-12-07 多轮用户反馈定稿，覆盖旧条目）：类型图标在菜单条目、面板头部徽章、dock 与空态选择卡统一渲染为无底色容器的裸 `AppIcon`（size 18-19，当前色相着色）——用户明确否决「图标外套一层圆角底色方块」的嵌套样式。色系规则：语义相近的彩色类型图标必须拉开色相（思维导图 teal 时终端不再用 emerald；终端 `zinc` 石墨灰、Agent `pink`、浏览器 `cyan`、AI `primary`），dark 变体随同定义。元数据唯一权威字段是 `iconColorClass`：`kbPanelMeta.ts` 的 `KB_PANEL_KIND_META` 与自由工作台 `FREE_PANE_TYPE_META` 同构同步，同一类型跨模式颜色一致；`badgeClass` 仅保留给布局管理浮层的文字徽章，不得再用于图标。新增类型图标使用点前先检索两处 meta 是否同步。
 
 - **overlay 热区会被 hidden-by-opacity 的浮动控件静默撑大**：flex 容器内一个 `opacity-0`（而非 `hidden`/`absolute` 脱离）的子元素仍参与布局宽度计算，会把它撑出来的宽度一并计入父级 `pointer-events: auto` 的悬停/点击热区——WorkbenchTocRail 的「全折/全展」胶囊槽位曾因此把大纲 aside 热区从横线列宽约 50px 撑到约 140px，鼠标掠过编辑器左缘空白即误触发展开。修法是给槽位 `w-0 overflow-visible`，让胶囊只随 hover 原位浮现、不参与父级宽度。配套必坑：`w-0` 槽位中溢出显示的子元素必须显式 `shrink-0 whitespace-nowrap`，否则 flex 压缩把子元素压到最小内容宽度——CJK 文本默认可按字符断行，min-content 塌缩成单字宽，「全折」会竖排叠字。排查「悬停/点击误触发、点穿不到编辑器」类问题时，第一步先核对热区实际几何（DevTools 量 aside 盒宽）与每个不可见子元素的布局贡献，不要先怀疑事件冒泡。
 
@@ -1147,6 +1155,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **xterm.js 超链接能力分两层且默认不可用**：纯文本 URL 探测不在核心，必须显式 loadAddon(@xterm/addon-web-links)；OSC 8 链接核心支持但未配 `linkHandler` 时默认走浏览器 confirm + window.open（Electron 里是不可控的新窗口）。激活回调收到的第一参是原始 MouseEvent，可自行按 ctrlKey/metaKey 门槛（xterm 核心不做修饰键判定，裸点击即激活）。版本搭配陷阱：addon-web-links 0.12 stable peer 停在 xterm 5 系，0.13 beta 系列 peer 全部指向 xterm 6.1.0-beta.x，与 xterm 6.0.0 stable 搭配需在 package.json 写 `pnpm.peerDependencyRules.allowedVersions` 声明（beta.311 实测仅用 registerLinkProvider/buffer API 等稳定公开接口，与 6.0.0 运行时兼容）。
 
 ### 原型与视觉验收
+
+- **CDP 行为验收的 DOM 选择器要按几何特征过滤目标元素，同 title/class 的重复元素是常态**（2026-12-07 splitter 拖拽验收实证）：Electron 应用窗口顶栏与内容区常存在同 title 的拖拽柄（「拖拽调整侧边栏宽度」顶栏 38px 窗口拖拽柄 vs 工作区全高分栏 splitter），`querySelector` 首个命中或 `offsetParent !== null` 过滤都无法区分（两者都可见）——测试对着错误元素派发事件得到恒零 delta，极易误判为功能 bug。判别用几何特征（高度 > 100、x 坐标区间、父链类名），且任何拖拽类验收 delta 为零时先 dump 全部候选元素几何再下结论。另外合成 PointerEvent 没有真实指针，`setPointerCapture` 必抛 NotFoundError——实现侧应对其 try/catch 容错（捕获失败不阻断 window 级 move/up 监听链路），既提升真实环境健壮性也让 CDP 验收可行。
 
 - **原型 JS 写入后要抽取 node --check，警惕行首 + 残留成 unary-plus/NaN**：自包含原型的字符串拼接 HTML 模板在 apply_patch 写入时极易把补丁格式的行首 `+` 残留进 map 回调内部——`+ return` 会被解析成 unary-plus 表达式语句，报 `SyntaxError: Unexpected token 'return'`（报错位置就是真实位置但极易误读为字符串拼接问题）；双 `+` 前缀（`+ + '<span>'`）语法合法却把字符串转成 NaN 无声混入输出。写完抽取 <script> 内容跑 `node --check` 是最便宜的全量防线，不要靠肉眼排查拼接链。另外导图画布类原型中 HTML 节点与 SVG 边共用坐标系时，必须把两者放进同一个固定尺寸虚拟舞台再用 CSS transform 整体缩放——只用 SVG viewBox 缩放而 HTML 节点保持像素绝对定位，窄容器下节点与边必然错位。
 
