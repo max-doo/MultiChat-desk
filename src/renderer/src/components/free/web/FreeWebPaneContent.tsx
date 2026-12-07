@@ -24,7 +24,8 @@ import FreeWebTabView, {
   type FreeWebTabViewHandle
 } from './FreeWebTabView'
 import FreeWebTabStrip from './FreeWebTabStrip'
-import WebClipActions from './WebClipActions'
+import WebClipActions from '../../webclip/WebClipActions'
+import { freeWebClipAdapter } from '../../webclip/freeWebClipAdapter'
 import { useWebTabLRU } from './useWebTabLRU'
 import {
   displayUrl,
@@ -372,7 +373,7 @@ function FreeWebPaneContentInner({
   }, [activeZoomFactor, zoomPopoverOpen])
 
   return (
-    <div ref={rootRef} className="flex-1 min-h-0 flex flex-col bg-white/60">
+    <div ref={rootRef} className="relative flex-1 min-h-0 flex flex-col bg-white/60">
       {/* ── 顶部标签条（复刻工作台文件标签栏行为模型） ── */}
       <FreeWebTabStrip
         paneId={paneId}
@@ -514,7 +515,7 @@ function FreeWebPaneContentInner({
           onNavigate={openBrowserUrl}
         />
 
-        <WebClipActions activeTab={activeTab} />
+        <WebClipActions adapter={freeWebClipAdapter} url={activeTab?.url} isHibernated={activeTab?.isHibernated} />
         <button
           type="button"
           onClick={() => {

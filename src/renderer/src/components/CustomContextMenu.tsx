@@ -17,6 +17,7 @@ import {
   copyHtmlImageToClipboard,
   copyImageElementToClipboard
 } from '../utils/imageClipboard'
+import { WEBCLIP_START_FLOW_EVENT, type WebClipStartFlowDetail } from './webclip/webclipFlowBus'
 
 export { copyImageElementToClipboard }
 
@@ -36,6 +37,8 @@ interface MenuState {
   y: number
   items: ExtendedContextMenuEntry[]
   wcId?: number
+  /** webview 菜单透传的页面 URL（剪藏动作抓取目标） */
+  pageURL?: string
   workbenchStyle?: boolean
 }
 
@@ -183,7 +186,8 @@ export default function CustomContextMenu(): JSX.Element | null {
         x: data.x,
         y: data.y,
         items,
-        wcId: data.wcId
+        wcId: data.wcId,
+        pageURL: data.pageURL
       })
     })
     return removeListener
@@ -563,6 +567,23 @@ export default function CustomContextMenu(): JSX.Element | null {
   const handleItemClick = useCallback(
     (item: ExtendedMenuItem) => {
       if (item.disabled) return
+      // 浏览器面板剪藏动作：渲染层接管交互式流程（目标选择/工作区两级菜单），
+      // 不委托主进程一次性动作。URL 用菜单透传的右键页面地址（剪藏引擎是全新抓取，
+      // 与右键所在帧无关）。
+      if ((item.key === 'clip_send' || item.key === 'clip_save_note') && menuState.pageURL) {
+        closeMenu()
+        window.dispatchEvent(
+          new CustomEvent<WebClipStartFlowDetail>(WEBCLIP_START_FLOW_EVENT, {
+            detail: {
+              action: item.key === 'clip_send' ? 'send' : 'note',
+              url: menuState.pageURL,
+              x: menuState.x,
+              y: menuState.y
+            }
+          })
+        )
+        return
+      }
       closeMenu()
 
       if (item.action) {

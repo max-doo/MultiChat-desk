@@ -29,6 +29,8 @@ import { WebTabStoreProvider, type WebTabStoreBinding } from '../free/web/webTab
 import { displayUrl, normalizeWebInput } from '../free/web/webTabUtils'
 import { BrowserBookmarkControl } from '../free/web/bookmarks/BrowserBookmarkControl'
 import { BrowserStartPage } from '../free/web/bookmarks/BrowserStartPage'
+import WebClipActions from '../webclip/WebClipActions'
+import { workbenchWebClipAdapter } from '../webclip/workbenchWebClipAdapter'
 import { stepZoomFactor, zoomFactorToPercent } from '../../../../shared/utils/webZoom'
 import { createPortal } from 'react-dom'
 import { markBrowserNavigation } from '../../services/browserHistoryBridge'
@@ -317,7 +319,7 @@ function KbBrowserSurfaceInner({
 
   return (
     <WebTabStoreProvider value={binding}>
-      <div ref={rootRef} className="flex-1 min-h-0 flex flex-col h-full bg-white/60 dark:bg-gray-900">
+      <div ref={rootRef} className="relative flex-1 min-h-0 flex flex-col h-full bg-white/60 dark:bg-gray-900">
         {renderTabStrip?.({
           favicons,
           audibleTabs,
@@ -449,6 +451,8 @@ function KbBrowserSurfaceInner({
             favicon={activeTab ? favicons[activeTab.id] : undefined}
             onNavigate={openBrowserUrl}
           />
+
+          <WebClipActions adapter={workbenchWebClipAdapter} url={activeTab?.url} isHibernated={activeTab?.isHibernated} />
 
           <button
             type="button"

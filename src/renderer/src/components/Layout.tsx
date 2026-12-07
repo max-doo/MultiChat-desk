@@ -18,6 +18,7 @@ import {
 } from '../store/workbenchStore'
 import { openUpdateRelease, useUpdateReminder } from '../hooks/useUpdateState'
 import CustomContextMenu from './CustomContextMenu'
+import WebClipContextFlow from './webclip/WebClipContextFlow'
 import VersionOnboardingModal from './VersionOnboardingModal'
 import FreeTopPill from './free/FreeTopPill'
 import { AgentSettingsDialog } from './workbench/agent/AgentSettingsDialog'
@@ -639,6 +640,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
         {children}
       </main>
       <CustomContextMenu />
+      <WebClipContextFlow />
       <VersionOnboardingModal />
       <AgentSettingsDialog isOpen={agentSettingsOpen} onClose={closeAgentSettings} />
     </div>

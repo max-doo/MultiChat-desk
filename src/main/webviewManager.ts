@@ -1857,6 +1857,22 @@ function setupContextMenu(wc: Electron.WebContents): void {
         const isMac = process.platform === 'darwin'
         const cmdOrCtrl = isMac ? '⌘' : 'Ctrl+'
 
+        // 浏览器型面板（自由工作台 web 面板 / 文档工作台浏览器槽位与网页标签）：
+        // 注入整页剪藏入口，动作由渲染层接管交互式流程（目标选择/工作区两级菜单）。
+        // 无选区时网页正文右键原本没有任何菜单项，这两条同时让空菜单变得可用。
+        if (getWebviewKind(wc.id) === 'browser' && /^https?:\/\//i.test(params.pageURL)) {
+            items.push({
+                key: 'clip_send',
+                label: '发送到 AI/Agent',
+                icon: 'send'
+            })
+            items.push({
+                key: 'clip_save_note',
+                label: '保存网页为笔记',
+                icon: 'note_add'
+            })
+        }
+
         if (params.selectionText || params.editFlags.canCopy) {
             items.push({
                 key: 'copy',
