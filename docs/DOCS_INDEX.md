@@ -67,6 +67,7 @@ docs/
 - [agent/pi-agent-ecosystem-research.md](agent/pi-agent-ecosystem-research.md) — π 系 Agent 生态调研
 - [agent/agent-mcp-integration-design.md](agent/agent-mcp-integration-design.md) — Agent 接入 MCP：内置扩展选型、嵌入适配与分阶段实施
 - [agent/agent-plugin-system-design.md](agent/agent-plugin-system-design.md) — 插件系统：预置办公插件注册表、一键授权与设置页"Skill和插件"改造
+- [agent/agent-pause-resume-and-model-switch-design.md](agent/agent-pause-resume-and-model-switch-design.md) — Agent 断点续跑（暂停/播放）、中途切模型与限流状态收敛方案
 
 ### workbench/ — 工作台
 
@@ -88,6 +89,7 @@ docs/
 - [workbench/agent-diff-review-design.md](workbench/agent-diff-review-design.md) — Agent Markdown 变更内嵌审阅（diff 批准/拒绝）设计
 - [workbench/free-workbench-design-and-dev-plan.md](workbench/free-workbench-design-and-dev-plan.md) — 自由工作台模式（Free Workbench）架构设计与开发方案
 - [workbench/free-workbench-design-review.md](workbench/free-workbench-design-review.md) — 自由工作台模式独立架构评审报告
+- [workbench/kb-sidebar-primary-secondary-dev-plan.md](workbench/kb-sidebar-primary-secondary-dev-plan.md) — 知识库侧边栏「主/副双栏 + 面板实例」模型开发方案（取代槽位模型，含内存治理与终端关闭确认）
 - [workbench/browser-history-retention-plan.md](workbench/browser-history-retention-plan.md) — 浏览器面板历史记录、标题与有界 favicon 缓存、检索和自动淘汰方案
 - [workbench/workbench-editor-browser-tab-impl-plan.md](workbench/workbench-editor-browser-tab-impl-plan.md) — 文档工作台编辑区网页标签、外链路由与 Browser use 落点实施方案
 

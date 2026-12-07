@@ -167,7 +167,7 @@
     </div>
 
     <!-- ═══ 副侧边栏：面板内容 + 右侧垂直 dock（图标切换，右键移动/关闭） ═══ -->
-    <div id="secondary" class="w-[416px] shrink-0 h-full flex bg-white border-t border-l border-black/[0.06] overflow-hidden">
+    <div id="secondary" class="shrink-0 h-full flex bg-white border-t border-l border-black/[0.06] overflow-hidden">
       <div id="sec-body" class="flex-1 min-w-0 min-h-0 relative"></div>
       <div id="dock" class="w-[36px] shrink-0 flex flex-col items-center pt-1.5 pb-1.5 bg-[#f1f3f8] border-l border-black/[0.05]">
         <div id="dock-icons" class="flex flex-col items-center gap-1 w-full overflow-y-auto no-scrollbar"></div>
@@ -208,7 +208,7 @@
 <div id="meta-guide">
   <div class="text-[12px] font-bold text-violet-900 mb-1">原型说明 · 主/副侧边栏模型</div>
   <div class="text-[11px] text-violet-800/80 leading-relaxed">
-    主栏=单面板焦点区（类型切换保活），副栏=多面板容器，右侧垂直 dock 图标切换（AI 可多实例，图标即平台）。标题栏按钮控整体开合；副栏由分栏按钮控制，只收不毁；dock 图标<b>右键</b>=移至主栏/关闭。
+    主栏=单面板焦点区（类型切换保活），副栏=多面板容器，右侧垂直 dock 图标切换（AI 可多实例，图标即平台）。标题栏按钮控整体开合；副栏由分栏按钮控制，折叠后 dock 窄条单独存活、活动点持续可见；dock 图标<b>右键</b>=移至主栏/关闭。
   </div>
   <button class="scenario-btn" data-scenario="1"><span class="num">1</span>问 AI：路由落副栏，主栏不动</button>
   <button class="scenario-btn" data-scenario="2"><span class="num">2</span>收起副栏：终端会话保活</button>
@@ -584,7 +584,15 @@ function render() {
 
   // 整体开合
   pri.style.display = state.sidebarOpen ? 'flex' : 'none';
-  sec.style.display = (state.sidebarOpen && state.secondary.open && state.secondary.tabs.length > 0) ? 'flex' : 'none';
+  // 副栏显隐分两层：内容区随 open 开合；dock 在折叠后仍然单独存活（只要清单里还有面板），
+  // 活动点持续可见——"终端服务器还在跑"靠它传达；清单空则整条消失
+  const hasTabs = state.secondary.tabs.length > 0;
+  const secBodyEl = document.getElementById('sec-body');
+  const expanded = state.sidebarOpen && state.secondary.open && hasTabs;
+  const dockOnly = state.sidebarOpen && !state.secondary.open && hasTabs;
+  sec.style.display = (expanded || dockOnly) ? 'flex' : 'none';
+  secBodyEl.style.display = expanded ? 'block' : 'none';
+  secBodyEl.style.width = expanded ? '380px' : '0px';
 
   // 主栏内容
   priBody.innerHTML = '';
@@ -785,12 +793,13 @@ document.getElementById('master-btn').addEventListener('click', function () {
 document.getElementById('split-btn').addEventListener('click', function () {
   state.secondary.open = !state.secondary.open;
   render();
-  toast(state.secondary.open ? '副侧边栏展开，标签原样恢复。' : '副侧边栏收起——标签只收不毁，终端会话继续运行。');
+  toast(state.secondary.open ? '副侧边栏展开，面板原样恢复。' : '副侧边栏收起——dock 仍在，活动点持续可见。');
 });
 document.getElementById('sec-hide').addEventListener('click', function () {
-  state.secondary.open = false;
+  // dock 折叠态下这个按钮是唯一控件：切换开合（收起态点击=展开）
+  state.secondary.open = !state.secondary.open;
   render();
-  toast('副侧边栏收起——标签只收不毁。');
+  toast(state.secondary.open ? '副侧边栏展开，面板原样恢复。' : '副侧边栏收起——dock 窄条单独存活，点任意图标即展开。');
 });
 document.getElementById('pri-close').addEventListener('click', function () {
   const cur = state.primary.current ? state.panels[state.primary.current] : null;
@@ -912,7 +921,7 @@ const scenarios = {
     setTimeout(function () {
       state.secondary.open = false;
       render();
-      toast('副栏收起。注意终端日志仍在后台累积（保活而非冻结）……');
+      toast('副栏收起，但 dock 还在——终端的绿色活动点持续可见，日志后台继续累积……');
       setTimeout(function () {
         state.secondary.open = true;
         render();
