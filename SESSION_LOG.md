@@ -2,6 +2,55 @@
 
 ## 2026-12-07
 
+### 22:52 | Codex
+
+- done: 网页标签双向拖拽移动：编辑区网页标签可拖进侧边浏览器标签条（before/after 半区落位/追加），与侧边拖入编辑区对称；移动编排泛化为 kbBrowserTabMove.ts 双向入口，「移到侧边栏」菜单同步迁移并继承标题/图标/缩放预置；拖拽状态模块泛化 webTabDragState.ts 双向会话内存
+- added:
+  - `src/renderer/src/components/free/web/webTabDragState.ts`
+  - `src/renderer/src/components/workbench/kbBrowserTabMove.ts`
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchTabBar.tsx`
+  - `src/renderer/src/components/workbench/KbBrowserPanelContent.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+- removed:
+  - `src/renderer/src/components/free/web/editorWebTabDrag.ts`
+  - `src/renderer/src/components/workbench/kbBrowserMoveToEditor.ts`
+- lesson(promoted): 跨 surface 移动编排写 store 切片必须走带持久化的通道（setPanelBrowser），直接 useWorkbenchStore.setState 绕过 persistKbPanelsDebounced 会让重启后结果丢失
+
+### 22:34 | Codex
+
+- done: 侧边浏览器标签可拖拽移入编辑区标签栏：FreeWebTabStrip 加拖拽源（仅移入编辑区能力在位且非起始页的标签），WorkbenchTabBar 承接 before/after/replace/append 落位；移动编排统一为 moveKbBrowserTabToEditor（右键菜单与拖拽共用），标题/图标/缩放随快照预置延续；openWebTab 扩展 insertTarget 落位语义与 seed 元数据
+- context: 拖拽来源判别走同源渲染进程模块级内存（editorWebTabDrag.ts），不依赖 dataTransfer.types 嗅探；effectAllowed=copyMove + dropEffect=move 满足 Chromium drop 派发兼容
+- added:
+  - `src/renderer/src/components/free/web/editorWebTabDrag.ts`
+  - `src/renderer/src/components/workbench/kbBrowserMoveToEditor.ts`
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/WorkbenchTabBar.tsx`
+  - `src/renderer/src/components/workbench/KbBrowserPanelContent.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
+
+### 22:31 | Codex
+
+- done: 修复文档工作台副侧边栏 dock 右键菜单在点击 Webview 区域时无法关闭的问题
+- context: dock 菜单使用 window 级 pointerdown/mousedown 关闭，Webview guest 内的点击不会冒泡到宿主渲染层
+- decision: 沿用项目已有右键菜单方案，在菜单打开时增加全屏透明捕获层，菜单保持更高 z-index，不侵入 Webview guest 逻辑
+- modified:
+  - `src/renderer/src/components/workbench/KbSecondaryDock.tsx`
+- lesson(promoted): 覆盖 <webview> 的自绘宿主菜单不能只依赖 window 指针监听；需增加透明捕获层承接 guest 区域点击。
+
+### 22:26 | Antigravity
+
+- done: 修复 Markdown 编辑器 StrictMode 下双链 chip 拖入/粘贴渲染为警告色的问题：useEffect setup 补充幂等重注册 registerWikiLinkEditorPaneApi 与首挂 refreshWikiLinkChips 补刷
+- modified:
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+- lesson(promoted): render 期 useMemo 注册 + useEffect cleanup 反注册的对称性缺陷：React 18 StrictMode 模拟卸载会触发 cleanup 清空注册表而 remount 不重跑 useMemo，必须在 useEffect setup 幂等重注册并兜底刷新首挂已渲染 DOM
+
+### 22:03 | Codex
+
+- done: 提交全部本地改动，按主题拆分为 5 个 commit：终端进程树查询与标签级关闭确认、子Agent轮数预算与Worker卡片防闪烁、free面板图标去底色、kb侧边栏主/副双栏重构（38文件）、方案文档与记忆层
+- context: 用户指令：帮我提交修改；kb双栏大重构跨多个会话累积未提交，按独立可逆主题分组
+
 ### 21:58 | Codex
 
 - done: 自由组合模式面板类型图标统一为裸彩色样式：FREE_PANE_TYPE_META 新增 iconColorClass 取代 iconClass，右键更换类型子菜单/顶部添加面板菜单/面板头部徽章/空态选择卡全部去掉底色嵌套方块，与知识库侧边栏风格一致（lint+tsc web 绿，build 通过，用户手动验收通过）
