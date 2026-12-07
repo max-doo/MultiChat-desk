@@ -6,6 +6,7 @@ import { tmpdir } from 'os'
 import { execFile } from 'child_process'
 import type Store from 'electron-store'
 import { getQuickWindow, showAndFocusWindow } from './webviewManager'
+import { readPlatformSelection } from './platform/selectionReader'
 
 export interface ShortcutConfig {
   summon: string
@@ -93,12 +94,18 @@ export function registerAllShortcuts(): void {
 }
 
 /**
- * 异步获取当前活动窗口选中的文本（仅限 Windows）。
- * 备份/清空剪贴板后发送 Ctrl+C，等待写入再读取；无新内容则还原原剪贴板。
+ * 异步获取当前活动窗口选中的文本。
+ * Windows：备份/清空剪贴板后发送 Ctrl+C，等待写入再读取；无新内容则还原原剪贴板。
+ * macOS：走 AX API（与划词工具条同一 readPlatformSelection 通道，不触碰剪贴板）；
+ * 其他平台暂以剪贴板兜底。
  *
  * @param keepClipboard 获取成功后是否保留新内容；false 时还原原剪贴板。
  */
 export async function getSelectedTextAsync(keepClipboard = true): Promise<string> {
+  if (process.platform === 'darwin') {
+    const result = await readPlatformSelection().catch(() => null)
+    return (result?.text ?? '').trim()
+  }
   if (process.platform !== 'win32') {
     return clipboard.readText().trim()
   }

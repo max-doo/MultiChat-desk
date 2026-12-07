@@ -37,6 +37,7 @@ import { useWorkbenchPaneStoreApi, useSurfaceActive } from '../../../../store/wo
 import { useWorkbenchStore } from '../../../../store/workbenchStore'
 import { registerCollapsedRevealHook } from './findProvider'
 import { dispatchHeadingFoldProjection } from './headingFoldPmPlugin'
+import { modShortcutLabel } from '../../../../utils/shortcutLabels'
 import {
   caretNeedsMoveOut,
   collectHeadingFoldSignatures,
@@ -843,7 +844,7 @@ export function MarkdownHeadingFoldInteractions({
               data-wb-heading-key={btn.key}
               aria-label={btn.collapsed ? '展开标题内容' : '折叠标题内容'}
               aria-expanded={!btn.collapsed}
-              title={btn.collapsed ? '展开标题内容 (Ctrl+Shift+])' : '折叠标题内容 (Ctrl+Shift+[)'}
+              title={btn.collapsed ? `展开标题内容 (${modShortcutLabel(']', { shift: true })})` : `折叠标题内容 (${modShortcutLabel('[', { shift: true })})`}
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
                 e.preventDefault()

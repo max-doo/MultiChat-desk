@@ -35,10 +35,13 @@ export default function ShortcutRecorder({
 
   const formatToBadges = (shortcutStr?: string): string[] => {
     if (!shortcutStr) return []
+    const isMac = window.api.platform === 'darwin'
     return shortcutStr.split('+').map((part) => {
-      if (part === 'CommandOrControl' || part === 'CmdOrCtrl') return 'Ctrl'
-      if (part === 'Command' || part === 'Cmd') return 'Ctrl'
+      if (part === 'CommandOrControl' || part === 'CmdOrCtrl') return isMac ? '⌘' : 'Ctrl'
+      if (part === 'Command' || part === 'Cmd') return isMac ? '⌘' : 'Ctrl'
       if (part === 'Control' || part === 'Ctrl') return 'Ctrl'
+      if (part === 'Shift') return isMac ? '⇧' : 'Shift'
+      if (part === 'Alt') return isMac ? '⌥' : 'Alt'
       return part
     })
   }

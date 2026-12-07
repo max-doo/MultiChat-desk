@@ -12,6 +12,7 @@ import WorkbenchDropDown, {
 } from './WorkbenchDropDown'
 import WorkbenchUrlInputPopover from './WorkbenchUrlInputPopover'
 import WorkbenchEquationEditor from './WorkbenchEquationEditor'
+import { redoShortcutLabel, undoShortcutLabel } from '../../utils/shortcutLabels'
 import WorkbenchFootnotePopover, { type FootnoteInsertMode } from './WorkbenchFootnotePopover'
 import {
   collectFootnoteStateFromMarkdown,
@@ -215,7 +216,7 @@ export default function WorkbenchSourceToolbar({
           type="button"
           onClick={handleUndo}
           className="w-8 h-8 flex items-center justify-center rounded-md text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-          title="撤销 (Ctrl+Z)"
+          title={`撤销 (${undoShortcutLabel()})`}
         >
           <AppIcon name="undo" size={20} />
         </button>
@@ -223,7 +224,7 @@ export default function WorkbenchSourceToolbar({
           type="button"
           onClick={handleRedo}
           className="w-8 h-8 flex items-center justify-center rounded-md text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-          title="重做 (Ctrl+Y)"
+          title={`重做 (${redoShortcutLabel()})`}
         >
           <AppIcon name="redo" size={20} />
         </button>

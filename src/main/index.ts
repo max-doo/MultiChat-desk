@@ -9,6 +9,7 @@ import Store from 'electron-store'
 import { initSummaryPrompts } from './summaryPrompts'
 import { registerIpcHandlers, teardownGenofficeRenderer } from './ipcHandlers'
 import { initShortcutManager } from './shortcutManager'
+import { installMacAppMenu } from './macAppMenu'
 import { createWindow, getMainWindow, openBrowserWindowInternal, setQuitting, createTray, destroyTray, createQuickWindow, createToolbarWindow, hideToolbarWindow, getNoteManager } from './webviewManager'
 import { startInputHook, stopInputHook } from './inputHookManager'
 import { sessionManager } from './services/SessionManager'
@@ -224,6 +225,8 @@ if (!gotTheLock) {
 
   app.whenReady().then(async () => {
     nativeTheme.themeSource = 'light'
+
+    installMacAppMenu()
 
     void cleanupTempUploadDirs()
 

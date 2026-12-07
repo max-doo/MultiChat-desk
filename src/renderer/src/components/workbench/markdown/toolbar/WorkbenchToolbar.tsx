@@ -28,6 +28,7 @@ import WorkbenchReaderThemePicker from '../../WorkbenchReaderThemePicker'
 import { useSurfaceActive, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { WYSIWYG_HARD_LIMIT_BYTES } from '../largeDocument'
 import { openMarkdownLinkEditor } from '../plugins/linkInteractions'
+import { modShortcutLabel, redoShortcutLabel, undoShortcutLabel } from '../../../../utils/shortcutLabels'
 import { collectFootnoteState, type FootnoteUsageSnapshot } from '../consumers/footnoteState'
 import { createBlockElementResolver } from '../consumers/domResolver'
 import { isKeyboardEventOwnedByEditor } from '../core/blockSelection'
@@ -350,7 +351,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           onClick={handleUndo}
           disabled={!canUndo || !isEditable}
           className="w-8 h-8 flex items-center justify-center rounded-md text-text-primary hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 disabled:hover:bg-transparent transition-colors"
-          title="撤销 (Ctrl+Z)"
+          title={`撤销 (${undoShortcutLabel()})`}
         >
           <AppIcon name="undo" size={20} />
         </button>
@@ -359,7 +360,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           onClick={handleRedo}
           disabled={!canRedo || !isEditable}
           className="w-8 h-8 flex items-center justify-center rounded-md text-text-primary hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 disabled:hover:bg-transparent transition-colors"
-          title="重做 (Ctrl+Y)"
+          title={`重做 (${redoShortcutLabel()})`}
         >
           <AppIcon name="redo" size={20} />
         </button>
@@ -429,7 +430,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           type="button"
           onClick={() => applyFormat('bold')}
           className={iconBtnClass(isBold)}
-          title="粗体 (Ctrl+B)"
+          title={`粗体 (${modShortcutLabel('b')})`}
           aria-label="粗体"
         >
           <AppIcon name="format_bold" size={20} />
@@ -438,7 +439,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           type="button"
           onClick={() => applyFormat('italic')}
           className={iconBtnClass(isItalic)}
-          title="斜体 (Ctrl+I)"
+          title={`斜体 (${modShortcutLabel('i')})`}
           aria-label="斜体"
         >
           <AppIcon name="format_italic" size={20} />
@@ -447,7 +448,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           type="button"
           onClick={() => applyFormat('underline')}
           className={iconBtnClass(isUnderline)}
-          title="下划线 (Ctrl+U)"
+          title={`下划线 (${modShortcutLabel('u')})`}
           aria-label="下划线"
         >
           <AppIcon name="format_underlined" size={20} />
@@ -484,7 +485,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
         <WorkbenchDropDown
           isDark={isDark}
           buttonAriaLabel="上下标"
-          buttonTitle="上下标 (Ctrl+. / Ctrl+,)"
+          buttonTitle={`上下标 (${modShortcutLabel('.')} / ${modShortcutLabel(',')})`}
           buttonClassName={`h-8 px-1.5 flex items-center justify-center rounded-md transition-colors font-medium ${
             isSuperscript || isSubscript
               ? 'bg-primary/15 text-primary'
@@ -502,7 +503,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           >
             <AppIcon name="format_superscript" size={19} className="text-text-secondary" />
             <span>上标</span>
-            <span className="ml-auto text-label text-text-secondary">Ctrl+.</span>
+            <span className="ml-auto text-label text-text-secondary">{modShortcutLabel('.')}</span>
           </WorkbenchDropDownItem>
           <WorkbenchDropDownItem
             className={itemClass(isSubscript)}
@@ -510,7 +511,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           >
             <AppIcon name="format_subscript" size={19} className="text-text-secondary" />
             <span>下标</span>
-            <span className="ml-auto text-label text-text-secondary">Ctrl+,</span>
+            <span className="ml-auto text-label text-text-secondary">{modShortcutLabel(',')}</span>
           </WorkbenchDropDownItem>
         </WorkbenchDropDown>
 

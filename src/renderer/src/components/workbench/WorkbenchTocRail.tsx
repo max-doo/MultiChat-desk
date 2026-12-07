@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { AppIcon } from '../icons/AppIcon'
 import { WORKBENCH_HEADING_FOLD_CHANGED_EVENT } from './markdown/plugins/headingFoldLogic'
+import { modShortcutLabel } from '../../utils/shortcutLabels'
 
 export interface TocItem {
   /** 唯一标识，由调用方负责保证稳定（编辑器块 key 或 docx 段落索引）。 */
@@ -219,7 +220,7 @@ export default function WorkbenchTocRail({
                 e.stopPropagation()
                 foldControls.onFoldAll()
               }}
-              title="全部折叠 (Ctrl+Alt+[)"
+              title={`全部折叠 (${modShortcutLabel('[', { alt: true })})`}
               aria-label="全部折叠"
               className={`h-6 px-2 rounded-full inline-flex items-center gap-1 transition-colors ${
                 allCollapsed
@@ -238,7 +239,7 @@ export default function WorkbenchTocRail({
                 e.stopPropagation()
                 foldControls.onUnfoldAll()
               }}
-              title="全部展开 (Ctrl+Alt+])"
+              title={`全部展开 (${modShortcutLabel(']', { alt: true })})`}
               aria-label="全部展开"
               className={`h-6 px-2 rounded-full inline-flex items-center gap-1 transition-colors ${
                 allExpanded

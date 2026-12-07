@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom'
 import type { FreePaneState, FreePaneType } from '../../../../shared/types/freeWorkbench'
 import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
 import { AppIcon } from '../icons/AppIcon'
+import { modShortcutLabel } from '../../utils/shortcutLabels'
 import { FREE_PANE_TYPE_META } from './freePaneConstants'
 
 interface FreePaneContextMenuProps {
@@ -135,7 +136,7 @@ function FreePaneContextMenu({ pane, x, y, canClose, onClose }: FreePaneContextM
             className="shrink-0 text-gray-500"
           />
           <span className="flex-1 font-medium">{isMaximized ? '还原' : '最大化'}</span>
-          <span className="text-[10px] text-gray-400 shrink-0">Ctrl+Shift+M</span>
+          <span className="text-[10px] text-gray-400 shrink-0">{modShortcutLabel('m', { shift: true })}</span>
         </button>
 
         {/* 更换类型：悬停/点击进入子菜单；空面板无内容可损，直接置换不走确认 */}

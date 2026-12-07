@@ -8,6 +8,7 @@ import { hasWholeNodeFormat } from '../utils/mindmapInlineFormat'
 import { useMindmapCanvas } from '../hooks/useMindmapCanvas'
 import { exportMindmapPng, exportMindmapSvg } from '../utils/mindmapExport'
 import mindmapCSS from '../styles/localMindmap.css?inline'
+import { redoShortcutLabel, undoShortcutLabel } from '../utils/shortcutLabels'
 import { AppIcon } from './icons/AppIcon'
 
 export const MindmapVisibilityContext = createContext<boolean>(true)
@@ -325,7 +326,7 @@ const LocalMindmapPanel = forwardRef<LocalMindmapPanelRef, { initialMarkdown?: s
             className={`w-7 h-7 flex items-center justify-center rounded transition-colors ${
               canUndo ? 'text-text-secondary hover:text-text-primary hover:bg-gray-100' : 'text-gray-300 cursor-not-allowed'
             }`}
-            title="撤回 (Ctrl+Z)"
+            title={`撤回 (${undoShortcutLabel()})`}
             aria-label="撤回"
           >
             <AppIcon name="undo" size={16} />
@@ -337,7 +338,7 @@ const LocalMindmapPanel = forwardRef<LocalMindmapPanelRef, { initialMarkdown?: s
             className={`w-7 h-7 flex items-center justify-center rounded transition-colors ${
               canRedo ? 'text-text-secondary hover:text-text-primary hover:bg-gray-100' : 'text-gray-300 cursor-not-allowed'
             }`}
-            title="重做 (Ctrl+Y)"
+            title={`重做 (${redoShortcutLabel()})`}
             aria-label="重做"
           >
             <AppIcon name="redo" size={16} />
@@ -436,7 +437,7 @@ const LocalMindmapPanel = forwardRef<LocalMindmapPanelRef, { initialMarkdown?: s
               <p>双击节点编辑 · Tab 添加子节点</p>
               <p>Delete 删除选中分支及子节点</p>
               <p>Esc 取消拖动或清空选择</p>
-              <p>Ctrl+Z 撤销 · Ctrl+Y 重做</p>
+              <p>{`${undoShortcutLabel()} 撤销 · ${redoShortcutLabel()} 重做`}</p>
             </div>
           </div>} />
         </div>

@@ -19,6 +19,7 @@ import WorkbenchDropDown, { WorkbenchDropDownItem, WorkbenchDropDownDivider } fr
 import type { GridSelectionInfo, GridStructurePerms, WorkbenchDataTableHandle } from './WorkbenchDataTable'
 import type { XlsxStyleDelta, XlsxTypedCellMeta } from '../../workers/officeXlsx.worker'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
+import { modShortcutLabel, redoShortcutLabel, undoShortcutLabel } from '../../utils/shortcutLabels'
 
 interface WorkbenchXlsxToolbarProps {
   /** 编辑模式（viewMode=edit 且文件可编辑） */
@@ -116,7 +117,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
         onClick={() => void onUndo()}
         disabled={!editingEnabled || !canUndo}
         className={iconBtnClass}
-        title="撤销 (Ctrl+Z)"
+        title={`撤销 (${undoShortcutLabel()})`}
         aria-label="撤销"
       >
         <AppIcon name="undo" size={20} />
@@ -126,7 +127,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
         onClick={() => void onRedo()}
         disabled={!editingEnabled || !canRedo}
         className={iconBtnClass}
-        title="重做 (Ctrl+Y)"
+        title={`重做 (${redoShortcutLabel()})`}
         aria-label="重做"
       >
         <AppIcon name="redo" size={20} />
@@ -139,7 +140,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
         onClick={handleSave}
         disabled={!dirty || saving}
         className={iconBtnClass}
-        title="保存 (Ctrl+S)"
+        title={`保存 (${modShortcutLabel('s')})`}
         aria-label="保存"
       >
         <AppIcon name="save" size={20} />
@@ -152,7 +153,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
         onClick={() => grid()?.copySelection()}
         disabled={!hasSelection}
         className={iconBtnClass}
-        title="复制 (Ctrl+C)"
+        title={`复制 (${modShortcutLabel('c')})`}
         aria-label="复制"
       >
         <AppIcon name="content_copy" size={20} />
@@ -162,7 +163,7 @@ export default function WorkbenchXlsxToolbar(props: WorkbenchXlsxToolbarProps): 
         onClick={() => grid()?.pasteClipboard()}
         disabled={!editReady}
         className={iconBtnClass}
-        title="粘贴 (Ctrl+V)"
+        title={`粘贴 (${modShortcutLabel('v')})`}
         aria-label="粘贴"
       >
         <AppIcon name="content_paste" size={20} />

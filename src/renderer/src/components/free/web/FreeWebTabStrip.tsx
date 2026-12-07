@@ -17,6 +17,7 @@ import type { FreeWebPaneState, FreeWebTab } from '../../../../../shared/types/f
 import { AppIcon } from '../../icons/AppIcon'
 import { webDomainOf } from './webTabUtils'
 import { useWebTabStoreBinding } from './webTabStoreContext'
+import { modShortcutLabel } from '../../../utils/shortcutLabels'
 import type { FreeWebTabViewHandle } from './FreeWebTabView'
 import {
   dropGovernorHibernatedMark,
@@ -472,7 +473,7 @@ function FreeWebTabStripInner({
         key: 'close_tab',
         label: '关闭',
         icon: 'close',
-        shortcut: !kbCompactHeader ? 'Ctrl+W' : undefined,
+        shortcut: !kbCompactHeader ? modShortcutLabel('w') : undefined,
         disabled: pane.tabs.length <= 1 && !target.url,
         action: () => requestCloseTab(target)
       },

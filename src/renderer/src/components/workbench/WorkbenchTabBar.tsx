@@ -20,6 +20,7 @@ import { requestUploadNodesToAi } from './workbenchAiEvents'
 import Modal, { ModalHeader } from '../ui/Modal'
 import ConfirmModal from '../ConfirmModal'
 import { useWorkbenchPaneStoreApi, type WorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
+import { modShortcutLabel } from '../../utils/shortcutLabels'
 
 function getFileBaseName(relativePath: string): string {
   const idx = relativePath.lastIndexOf('/')
@@ -1149,7 +1150,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                 className="w-full flex items-center justify-between px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <span>关闭</span>
-                <span className="text-caption text-text-secondary font-mono">Ctrl+W</span>
+                <span className="text-caption text-text-secondary font-mono">{modShortcutLabel('w')}</span>
               </button>
             )}
             <button

@@ -152,7 +152,7 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
         }
         return
       }
-      if (event.ctrlKey && event.shiftKey && (event.key === 'M' || event.key === 'm')) {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && (event.key === 'M' || event.key === 'm')) {
         if (inEditable) return
         event.preventDefault()
         const state = useFreeWorkbenchStore.getState()

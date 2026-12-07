@@ -31,6 +31,7 @@ import FreeMindmapPaneContent from './FreeMindmapPaneContent'
 import FreeTerminalPaneContent from './terminal/FreeTerminalPaneContent'
 import ConfirmModal from '../ConfirmModal'
 import { getOrCreateFilePaneStore } from '../../store/workbenchStore'
+import { modShortcutLabel } from '../../utils/shortcutLabels'
 import { WorkbenchFilePaneProvider } from '../../store/workbenchPaneContext'
 import { useStore } from 'zustand'
 import { FREE_FILE_SPLITTER_NET_WIDTH } from './freePaneConstants'
@@ -126,7 +127,7 @@ function PaneMaximizeButton({ paneId }: { paneId: string }): JSX.Element {
       type="button"
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => toggleMaximize(paneId)}
-      title={isMaximized ? '还原 Esc' : '最大化 Ctrl+Shift+M'}
+      title={isMaximized ? '还原 Esc' : `最大化 ${modShortcutLabel('m', { shift: true })}`}
       aria-label={isMaximized ? '还原' : '最大化'}
       className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors shrink-0"
     >
