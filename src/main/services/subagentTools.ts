@@ -13,6 +13,7 @@ import type {
   SpawnWorkerParams
 } from './SubagentService'
 import {
+  renderBudgetExhaustedAffordance,
   renderOutcomeBody,
   renderQuestionAffordance,
   UPDATE_MESSAGE_MAX_LENGTH
@@ -127,7 +128,7 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
       ),
       max_turns: Type.Optional(
         Type.Number({
-          description: 'turn 硬上限，0 为不限；缺省按类型（scout 15 / oracle 10 / worker 30 / reviewer 20 / general 30）。',
+          description: 'turn 硬上限，0 为不限；缺省按类型（scout 50 / oracle 30 / reviewer 40 / worker 80 / general 80）。',
           minimum: 0
         })
       ),
@@ -295,7 +296,7 @@ function formatForegroundOutcome(outcome: ForegroundOutcome): string {
 
   const statusNote =
     outcome.status === 'aborted'
-      ? '（已中止——turn 预算耗尽，输出可能不完整）'
+      ? '（已中止——turn 预算耗尽，已整理阶段性结果，输出可能不完整）'
       : outcome.status === 'stopped'
         ? '（已停止）'
         : outcome.turnBudget?.phase === 'warned'
@@ -307,7 +308,15 @@ function formatForegroundOutcome(outcome: ForegroundOutcome): string {
     error: outcome.error,
     stoppedWhileQueued: false
   })
-  const addenda = renderQuestionAffordance(outcome.workerId, outcome.pendingQuestion, undefined)
+  const addenda =
+    renderQuestionAffordance(outcome.workerId, outcome.pendingQuestion, outcome.resumeRefusal) +
+    renderBudgetExhaustedAffordance(
+      outcome.workerId,
+      outcome.status,
+      outcome.turnBudget,
+      outcome.pendingQuestion,
+      outcome.resumeRefusal
+    )
   return (
     `Worker 完成${statusNote}（${statsParts.join('，')}）。\n` +
     `Worker ID: ${outcome.workerId}\n\n` +

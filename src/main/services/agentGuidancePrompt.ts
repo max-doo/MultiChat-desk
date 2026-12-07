@@ -39,6 +39,7 @@ export function workerDelegationGuidancePrompt(): string {
     'Worker 看不到本次对话——prompt 任务书必须写足背景：目标、相关文件路径、约束、验收标准，让它能独立开工。\n' +
     '需要它的结果才能继续时前台派发；互不依赖的多项工作用 run_in_background 并行派发。' +
     '后台 Worker 完成时你会收到 <worker-notification>：届时必须用 worker_result 收集完整结果并整合进你的回答，不得派发后遗忘。\n' +
+    '复杂或大范围任务可按需调大 max_turns；若 Worker 触达 turn 上限中止，其上下文仍保留，优先用 resume 续跑或要求继续补齐，不必自己从头重做。\n' +
     'subagent 的 model 参数可指定 Worker 模型，缺省继承你当前的模型；指定前先用 list_models 查询准确的 "provider/model-id"，自己猜的 ID 无效时会静默回退为继承。\n' +
     '</worker-delegation>'
   )

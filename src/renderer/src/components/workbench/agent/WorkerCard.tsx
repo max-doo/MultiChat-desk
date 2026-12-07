@@ -67,8 +67,20 @@ export const WorkerCard = memo(function WorkerCard({
   const hasActions = showSteer || showAbort || showResume || showTranscript
   const hasExpandableContent =
     worker.result !== undefined || worker.error !== undefined || worker.updates.length > 0 || awaiting
+  const canExpand = hasExpandableContent || hasActions
+  // 运行中/排队中且非冻结态：点击卡片直接打开右侧过程抽屉，不再折叠在无摘要的卡片内。
+  const directOpenTranscript = active && !frozen && onViewTranscript !== undefined
+  const isCardClickable = directOpenTranscript || canExpand
   const [resumeOpen, setResumeOpen] = useState(false)
   const [resumeDraft, setResumeDraft] = useState('')
+
+  const handleCardHeaderClick = (): void => {
+    if (directOpenTranscript) {
+      onViewTranscript(worker.id)
+      return
+    }
+    if (canExpand) setExpanded((v) => !v)
+  }
 
   const submitResume = (): void => {
     const text = resumeDraft.trim()
@@ -80,53 +92,76 @@ export const WorkerCard = memo(function WorkerCard({
 
   return (
     <div className="my-1.5 rounded-xl border border-slate-200/80 bg-white/85 shadow-sm text-label select-none dark:border-slate-700/60 dark:bg-slate-900/60">
-      {/* 紧凑行：状态 + 徽章 + 标题 + 统计 */}
-      <button
-        type="button"
-        className="w-full flex items-center gap-2 px-2.5 py-2 text-left rounded-xl focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50"
-        onClick={() => hasExpandableContent && setExpanded((v) => !v)}
-        aria-expanded={expanded}
-      >
-        <AppIcon
-          name={visual.icon}
-          size={15}
-          className={`${visual.className} ${visual.spin ? 'animate-spin' : ''} shrink-0`}
-          title={visual.label}
-        />
-        <WorkerTypeBadge type={worker.type} />
-        <span className="min-w-0 flex-1 truncate text-text-primary font-medium">
-          {worker.description}
-        </span>
-        {/* 窄面板契约：description 是卡片第一信息。flex-basis:0 的 flex-1 在 flexbox
-            收缩算法中先被压零；统计串 shrink+min-w-0+truncate 后收缩全部由它吸收，
-            description 始终保有徽章之外的剩余宽度。 */}
-        {statsText && (
-          <span
-            className="shrink min-w-0 truncate text-caption text-text-secondary tabular-nums"
-            title={worker.model ? `${worker.model.providerId}/${worker.model.modelId}` : undefined}
-          >
-            {statsText}
-          </span>
-        )}
-        <WorkerStateTag worker={worker} />
-        {hasExpandableContent && (
-          <AppIcon
-            name="arrow_drop_down"
-            size={16}
-            className={`shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
-          />
-        )}
-      </button>
+      {/* 紧凑行（含运行中固定第二行）：主按钮与独立停止按钮兄弟并排，不嵌套 button */}
+      <div className="flex items-start">
+        <button
+          type="button"
+          className={`flex-1 min-w-0 px-2.5 py-2 text-left rounded-xl focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50 ${
+            isCardClickable
+              ? 'cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors'
+              : ''
+          }`}
+          onClick={handleCardHeaderClick}
+          aria-expanded={directOpenTranscript ? undefined : expanded}
+          title={directOpenTranscript ? '点击查看实时过程' : undefined}
+        >
+          <div className="flex items-center gap-2">
+            <AppIcon
+              name={visual.icon}
+              size={15}
+              className={`${visual.className} ${visual.spin ? 'animate-spin' : ''} shrink-0`}
+              title={visual.label}
+            />
+            <WorkerTypeBadge type={worker.type} />
+            <span className="min-w-0 flex-1 truncate text-text-primary font-medium">
+              {worker.description}
+            </span>
+            {/* 窄面板契约：description 是卡片第一信息。flex-basis:0 的 flex-1 在 flexbox
+                收缩算法中先被压零；统计串 shrink+min-w-0+truncate 后收缩全部由它吸收，
+                description 始终保有徽章之外的剩余宽度。 */}
+            {statsText && (
+              <span
+                className="shrink min-w-0 truncate text-caption text-text-secondary tabular-nums"
+                title={worker.model ? `${worker.model.providerId}/${worker.model.modelId}` : undefined}
+              >
+                {statsText}
+              </span>
+            )}
+            <WorkerStateTag worker={worker} />
+            {directOpenTranscript ? (
+              <AppIcon name="chevron_right" size={16} className="shrink-0 text-slate-400" />
+            ) : canExpand ? (
+              <AppIcon
+                name="arrow_drop_down"
+                size={16}
+                className={`shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
+              />
+            ) : null}
+          </div>
 
-      {/* 运行中当前活动一行 */}
-      {running && worker.currentActivity && (
-        <div className="px-2.5 pb-2 -mt-0.5 pl-9 truncate text-caption text-text-secondary">
-          ⎿ {worker.currentActivity}
-        </div>
-      )}
+          {/* 运行中固定第二行槽位：避免活动文本出现/清空时卡片高度反复跳变 */}
+          {running && (
+            <div className="mt-1 pl-6 truncate text-caption text-text-secondary">
+              ⎿ {worker.currentActivity || '思考中…'}
+            </div>
+          )}
+        </button>
+
+        {showAbort && (
+          <button
+            type="button"
+            onClick={() => onAbort?.(worker.id)}
+            className="mt-1.5 mr-1.5 p-1 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors shrink-0"
+            title="停止 Worker"
+            aria-label="停止 Worker"
+          >
+            <AppIcon name="stop" size={14} />
+          </button>
+        )}
+      </div>
 
       {/* 摘要区 */}
-      {expanded && hasExpandableContent && (
+      {!directOpenTranscript && expanded && canExpand && (
         <div className="px-3 pb-2.5 pt-1 border-t border-slate-100 dark:border-slate-800">
           {awaiting && (
             <div className="mt-1.5 p-2 rounded-lg border border-blue-200/80 bg-blue-50/70 dark:border-blue-500/25 dark:bg-blue-500/10">

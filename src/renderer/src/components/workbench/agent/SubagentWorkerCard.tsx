@@ -12,7 +12,7 @@
  * 实时记录到达前用 part.args 合成占位 WorkerRecord（running 态），保证卡片
  * 从工具调用出现的第一帧就以 WorkerCard 形态存在，而不是先通用工具行后跳变。
  */
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import type { PiContentPart } from '../../../types/agent'
 import type { WorkerRecord, WorkerType } from '../../../../../shared/types/subagent'
 import { useAgentSessionStore, useAgentSessionApi } from '../../../store/agentSessionStore'
@@ -149,42 +149,59 @@ export const SubagentWorkerCard = memo(function SubagentWorkerCard({
   cwd
 }: SubagentWorkerCardProps): JSX.Element {
   const store = useAgentSessionApi()
-  const workers = useAgentSessionStore((s) => s.workers)
-
   const resultWorkerId = useMemo(() => extractWorkerIdFromResult(part.result), [part.result])
 
-  const liveRecord = useMemo(() => {
-    // 主键 1：toolCallId 匹配（运行中阶段唯一实时路径）
-    if (part.toolCallId) {
-      for (const record of Object.values(workers)) {
-        if (record.toolCallId === part.toolCallId) return record
-      }
-    }
-    // 主键 2/3：结果中的 workerId
-    if (resultWorkerId && workers[resultWorkerId]) return workers[resultWorkerId]
-    return undefined
-  }, [workers, part.toolCallId, resultWorkerId])
+  // 精确订阅单条记录：避免其他 Worker 心跳导致本卡片失效重渲染。
+  const liveRecord = useAgentSessionStore(
+    useCallback(
+      (s) => {
+        if (part.toolCallId) {
+          for (const record of Object.values(s.workers)) {
+            if (record.toolCallId === part.toolCallId) return record
+          }
+        }
+        if (resultWorkerId && s.workers[resultWorkerId]) return s.workers[resultWorkerId]
+        return undefined
+      },
+      [part.toolCallId, resultWorkerId]
+    )
+  )
+
+  const handleViewTranscript = useCallback((id: string) => {
+    store.getState().openWorkerDrawer(id)
+  }, [store])
+
+  const handleSteer = useCallback((id: string) => {
+    store.getState().openWorkerDrawer(id)
+  }, [store])
+
+  const handleAbort = useCallback((id: string) => {
+    void store.getState().abortWorker(id)
+  }, [store])
+
+  const handleResume = useCallback((id: string, prompt: string) => {
+    void store.getState().resumeWorker(id, prompt)
+  }, [store])
 
   const fallbackId = resultWorkerId ?? liveRecord?.id ?? part.toolCallId ?? 'wk-unknown'
+  const frozenRecord = useMemo(
+    () => (liveRecord ? undefined : synthesizeRecord(part, fallbackId, isRunning)),
+    [liveRecord, part, fallbackId, isRunning]
+  )
 
   if (liveRecord) {
     return (
       <WorkerCard
         worker={liveRecord}
         cwd={cwd}
-        onViewTranscript={(id) => store.getState().openWorkerDrawer(id)}
-        onSteer={(id) => store.getState().openWorkerDrawer(id)}
-        onAbort={(id) => {
-          void store.getState().abortWorker(id)
-        }}
-        onResume={(id, prompt) => {
-          void store.getState().resumeWorker(id, prompt)
-        }}
+        onViewTranscript={handleViewTranscript}
+        onSteer={handleSteer}
+        onAbort={handleAbort}
+        onResume={handleResume}
       />
     )
   }
 
   // 实时记录未到达/已清空：冻结态静态卡片（结果文本内嵌可展开，查看过程不可用）
-  const frozenRecord = synthesizeRecord(part, fallbackId, isRunning)
-  return <WorkerCard worker={frozenRecord} frozen cwd={cwd} />
+  return <WorkerCard worker={frozenRecord!} frozen cwd={cwd} />
 })

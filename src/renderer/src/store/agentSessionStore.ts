@@ -167,7 +167,7 @@ export interface AgentSessionStoreInitOptions {
   pinSessions?: boolean
 }
 
-interface AgentSessionState {
+export interface AgentSessionState {
   /** 是否已有组件注册过 IPC 监听；防止重复订阅同一事件流 */
   listenersReady: boolean
   /** 实例键：自由工作台为 paneId，旧侧边栏为 'ai' | 'ai2'；同时作为主进程 ownerId。 */
@@ -2347,21 +2347,6 @@ function createAgentSessionStore(
           : next
       return { workerLiveEvents: { ...s.workerLiveEvents, [workerId]: trimmed } }
     })
-    // 事件驱动 currentActivity 的即时更新（worker-changed 心跳有 1s 节流，
-    // 卡片当前活动行需要更快的反馈）。tool_execution_start 更新为工具活动。
-    const rec = get().workers[workerId]
-    if (rec && event.type === 'tool_execution_start' && typeof event.toolName === 'string') {
-      set((s) => {
-        const cur = s.workers[workerId]
-        if (!cur) return s
-        return {
-          workers: {
-            ...s.workers,
-            [workerId]: { ...cur, currentActivity: `${event.toolName} 执行中`, status: 'running' }
-          }
-        }
-      })
-    }
   },
 
   fetchWorkers: async (sessionId) => {

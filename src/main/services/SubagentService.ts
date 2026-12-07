@@ -24,6 +24,7 @@ import {
 } from './subagentLifecycle'
 import {
   WorkerNotificationGate,
+  renderBudgetExhaustedAffordance,
   renderOutcomeBody,
   renderQuestionAffordance,
   renderUnannouncedUpdates,
@@ -155,7 +156,7 @@ export class WorkerRun implements NotificationRunView {
   private readonly controller = new AbortController()
   private detachCallerSignal?: () => void
 
-  private _status: WorkerStatus = 'queued'
+  private _status: WorkerStatus
   get status(): WorkerStatus { return this._status }
 
   result?: string
@@ -190,7 +191,10 @@ export class WorkerRun implements NotificationRunView {
   constructor(
     readonly kind: 'initial' | 'resume',
     readonly inBackground: boolean
-  ) {}
+  ) {
+    // 前台派发不进 FIFO 队列，初始即置 running，避免首帧闪现"排队中"。
+    this._status = inBackground ? 'queued' : 'running'
+  }
 
   get signal(): AbortSignal { return this.controller.signal }
   get aborted(): boolean { return this.controller.signal.aborted }
@@ -436,6 +440,8 @@ export interface ForegroundOutcome {
   compactionCount: number
   durationMs: number
   pendingQuestion?: string
+  /** 当前 resume 拒绝原因；undefined = 可续跑。 */
+  resumeRefusal?: string
   /** 装配时解析的实际模型：嵌入工具结果 details，供跨重启冻结卡片恢复展示。 */
   model?: { providerId: string; modelId: string; name?: string }
   outputFile?: string
@@ -781,6 +787,7 @@ export class SubagentService {
       compactionCount: entry.usage.compactionCount,
       durationMs: (run.completedAt ?? Date.now()) - run.startedAt,
       pendingQuestion: run.pendingQuestion,
+      resumeRefusal: entry.resumeRefusal,
       model: entry.model,
       outputFile: entry.outputFile
     }
@@ -813,7 +820,10 @@ export class SubagentService {
       body
     ]
     if (truncated) lines.push('', `提示：输出超过上限已截断。完整过程记录在 ${entry.outputFile ?? '会话文件'}。`)
-    const addenda = renderUnannouncedUpdates(run.unannouncedUpdates) + renderQuestionAffordance(entry.id, run.pendingQuestion, entry.resumeRefusal)
+    const addenda =
+      renderUnannouncedUpdates(run.unannouncedUpdates) +
+      renderQuestionAffordance(entry.id, run.pendingQuestion, entry.resumeRefusal) +
+      renderBudgetExhaustedAffordance(entry.id, run.status, run.turnBudget, run.pendingQuestion, entry.resumeRefusal)
     if (addenda) lines.push(addenda)
     return { text: lines.join('\n'), record }
   }
@@ -1071,6 +1081,9 @@ export class SubagentService {
     const activeTools = new Map<string, string>()
     let toolKeySeq = 0
     let lastUsageEmit = 0
+    const ACTIVITY_THROTTLE_MS = 150
+    let lastActivityEmit = 0
+    let activityTimer: ReturnType<typeof setTimeout> | undefined
 
     const emitUsageThrottled = (): void => {
       const now = Date.now()
@@ -1079,12 +1092,33 @@ export class SubagentService {
       this.emit(entry, 'usage')
     }
 
-    return session.subscribe((event) => {
+    const emitActivityThrottled = (): void => {
+      const now = Date.now()
+      const elapsed = now - lastActivityEmit
+      if (elapsed >= ACTIVITY_THROTTLE_MS) {
+        if (activityTimer !== undefined) {
+          clearTimeout(activityTimer)
+          activityTimer = undefined
+        }
+        lastActivityEmit = now
+        this.emit(entry, 'activity')
+        return
+      }
+      if (activityTimer !== undefined) return
+      activityTimer = setTimeout(() => {
+        activityTimer = undefined
+        if (!entry.currentRun.active) return
+        lastActivityEmit = Date.now()
+        this.emit(entry, 'activity')
+      }, ACTIVITY_THROTTLE_MS - elapsed)
+    }
+
+    const unsubscribe = session.subscribe((event) => {
       if (event.type === 'tool_execution_start') {
         const toolName = (event as { toolName?: string }).toolName ?? 'tool'
         activeTools.set(`${toolName}_${++toolKeySeq}`, toolName)
         entry.currentActivity = `正在执行 ${toolName}`
-        this.emit(entry, 'activity')
+        emitActivityThrottled()
       } else if (event.type === 'tool_execution_end') {
         const toolName = (event as { toolName?: string }).toolName ?? 'tool'
         for (const [key, name] of activeTools) {
@@ -1096,6 +1130,7 @@ export class SubagentService {
         entry.usage.toolUses++
         const remaining = [...activeTools.values()]
         entry.currentActivity = remaining.length > 0 ? `正在执行 ${remaining[0]}` : undefined
+        emitActivityThrottled()
         emitUsageThrottled()
       } else if (event.type === 'message_end') {
         const message = (event as {
@@ -1110,9 +1145,17 @@ export class SubagentService {
       } else if (event.type === 'compaction_start') {
         entry.usage.compactionCount++
         entry.currentActivity = '正在压缩上下文'
-        emitUsageThrottled()
+        emitActivityThrottled()
       }
     })
+
+    return () => {
+      if (activityTimer !== undefined) {
+        clearTimeout(activityTimer)
+        activityTimer = undefined
+      }
+      unsubscribe()
+    }
   }
 
   // 内部工具

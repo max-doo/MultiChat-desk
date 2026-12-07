@@ -22,7 +22,7 @@ export interface WorkerTurnBudgetState {
   phase: TurnBudgetPhase
 }
 
-export type TurnBudgetAction = 'warn' | 'stop' | undefined
+export type TurnBudgetAction = 'warn' | 'warn_final' | 'stop' | undefined
 
 export interface TurnOutcome {
   /** 响应出错或被中止；这种 turn 不消耗预算。 */
@@ -37,7 +37,7 @@ export interface TurnLimits {
 }
 
 /** 收尾警告提前量：剩余 wrapUpTurns 轮时发出警告。 */
-export const DEFAULT_WRAP_UP_TURNS = 2
+export const DEFAULT_WRAP_UP_TURNS = 5
 
 /** 最小 max_turns：一轮工作 + 一轮回答。 */
 export const MIN_MAX_TURNS = 2
@@ -61,6 +61,7 @@ export class TurnBudgetTracker {
   private readonly warnAt: number | undefined
   private used = 0
   private phase: TurnBudgetPhase = 'within'
+  private finalWarned = false
 
   constructor(limits: TurnLimits) {
     this.maxTurns = limits.maxTurns
@@ -82,6 +83,11 @@ export class TurnBudgetTracker {
     if (this.used >= this.maxTurns) {
       this.phase = 'exhausted'
       return 'stop'
+    }
+    if (this.maxTurns - this.used === 1 && !this.finalWarned) {
+      this.phase = 'warned'
+      this.finalWarned = true
+      return 'warn_final'
     }
     if (this.phase === 'within' && this.used >= this.warnAt) {
       this.phase = 'warned'
@@ -156,7 +162,11 @@ function failIfProviderErrored(failure: string | undefined): void {
  * prompt() 可能一个 turn 都不跑就 resolve（排队路径），resume 也不因上一轮失败
  * 被拒绝——这种调用观察不到自己的事件，答案必须是收集器已持有的那个。
  */
-export function collectTurnFailure(session: AgentSession): { getFailure: () => string | undefined; unsubscribe: () => void } {
+export function collectTurnFailure(session: AgentSession): {
+  getFailure: () => string | undefined
+  clearFailure: () => void
+  unsubscribe: () => void
+} {
   let failure = readLastTurnFailure(session)
   const unsubscribe = session.subscribe((event: AgentSessionEvent) => {
     if (event.type !== 'message_end') return
@@ -167,7 +177,13 @@ export function collectTurnFailure(session: AgentSession): { getFailure: () => s
         ? message.errorMessage || PROVIDER_ERROR_WITHOUT_MESSAGE
         : undefined
   })
-  return { getFailure: () => failure, unsubscribe }
+  return {
+    getFailure: () => failure,
+    clearFailure: () => {
+      failure = undefined
+    },
+    unsubscribe
+  }
 }
 
 /** 会话历史中最后一条 assistant 消息的结局。 */
@@ -246,11 +262,25 @@ export function forwardAbortSignal(session: AgentSession, signal?: AbortSignal):
   return () => signal.removeEventListener('abort', onAbort)
 }
 
+const BUDGET_EXHAUSTED_SYNTHESIS_PROMPT =
+  '<turn-budget-exhausted>你的轮数预算已耗尽，不能再执行任何工具调用。请不要调用任何工具，' +
+  '直接基于前面已经读取和掌握的全部信息，立即输出结构化的阶段性总结报告' +
+  '（包含：已确认的事实与文件路径:行号、核心结论、以及尚未查完的盲区或建议下一步）。</turn-budget-exhausted>'
+
+/** 末轮强警告文案：强制收敛、禁止再调工具。 */
+function finalBudgetWarningText(): string {
+  return (
+    '<turn-budget>这是最后一轮（还剩 1 轮）。请不要再调用任何工具，' +
+    '立即基于已有发现整理并输出最终回答；否则本轮结束后将被强行中止。</turn-budget>'
+  )
+}
+
 /** 预算警告文案：remaining 含本轮。 */
 function budgetWarningText(remaining: number): string {
+  if (remaining <= 1) return finalBudgetWarningText()
   return (
     `<turn-budget>你还剩 ${remaining} 轮（含当前这一轮）。` +
-    `预算耗尽后宿主会强行停止你。请在预算内收尾工作并给出最终回答。</turn-budget>`
+    `请开始收敛，优先补齐关键缺口并在预算内输出最终回答。</turn-budget>`
   )
 }
 
@@ -260,21 +290,70 @@ function budgetWarningText(remaining: number): string {
  * prompt() 可以一个 turn 不跑就返回，per-call 订阅会漏掉上一个 run 的失败。
  */
 export class WorkerTurnDriver {
-  private readonly turnFailure: { getFailure: () => string | undefined; unsubscribe: () => void }
+  private readonly turnFailure: {
+    getFailure: () => string | undefined
+    clearFailure: () => void
+    unsubscribe: () => void
+  }
 
   constructor(private readonly session: AgentSession) {
     this.turnFailure = collectTurnFailure(session)
   }
 
   /**
-   * 驱动一次 run 的 turn 循环：预算计数、警告注入、天花板硬停、provider 错误检测。
+   * 驱动一次 run 的 turn 循环：预算计数、警告注入、天花板硬停、耗尽强制汇总、provider 错误检测。
    * 返回最终 assistant 文本与预算快照。总是 resolve——provider 错误以 throw 上报
    * （调用方捕获并登记 error），中止/硬停经 signal 与预算相位表达。
    */
   async runTurnLoop(prompt: string, limits: TurnLimits, opts: TurnLoopOptions): Promise<TurnLoopResult> {
     const tracker = new TurnBudgetTracker(limits)
     const responseText = await this.promptForAnswer(prompt, tracker, opts)
+    if (tracker.budget.phase === 'exhausted' && !opts.signal?.aborted) {
+      const synthesized = await this.synthesizeOnBudgetExhausted(opts.signal)
+      return { responseText: synthesized || responseText, turnBudget: tracker.budget }
+    }
     return { responseText, turnBudget: tracker.budget }
+  }
+
+  /**
+   * 预算耗尽后的强制阶段性汇总轮（不增改工具定义以保 prompt cache 与网关兼容性）：
+   * 通过提示词禁工具 + tool_execution_start 即刻中止 + turn_end 单轮收口保障不继续循环；
+   * 任意异常或 provider 错误均安静回退空串并清理 failure，不覆盖既有预算耗尽态。
+   */
+  private async synthesizeOnBudgetExhausted(signal?: AbortSignal): Promise<string> {
+    if (signal?.aborted) return ''
+    const session = this.session
+    await session.waitForIdle().catch(() => undefined)
+    if (signal?.aborted) return ''
+
+    const collector = collectResponseText(session)
+    const cleanupAbort = forwardAbortSignal(session, signal)
+    const unsubGuard = session.subscribe((event: AgentSessionEvent) => {
+      if (event.type === 'tool_execution_start') {
+        void session.abort()
+      } else if (event.type === 'turn_end') {
+        const payload = event as { toolResults?: unknown[] }
+        if (Array.isArray(payload.toolResults) && payload.toolResults.length > 0) {
+          void session.abort()
+        }
+      }
+    })
+
+    try {
+      await session.prompt(BUDGET_EXHAUSTED_SYNTHESIS_PROMPT, { expandPromptTemplates: false })
+      if (this.turnFailure.getFailure()) {
+        this.turnFailure.clearFailure()
+        return ''
+      }
+      return collector.getText().trim()
+    } catch {
+      this.turnFailure.clearFailure()
+      return ''
+    } finally {
+      unsubGuard()
+      collector.unsubscribe()
+      cleanupAbort()
+    }
   }
 
   /**
@@ -308,7 +387,7 @@ export class WorkerTurnDriver {
    * 上报预算变化。返回退订函数。
    */
   private enforceTurnBudget(tracker: TurnBudgetTracker, report: ((budget: WorkerTurnBudgetState) => void) | undefined): () => void {
-    if (tracker.warnBeforeFirstTurn()) this.sendBudgetWarning(tracker)
+    if (tracker.warnBeforeFirstTurn()) this.sendBudgetWarning(budgetWarningText(tracker.remaining ?? 0))
     report?.(tracker.budget)
     return this.session.subscribe((event: AgentSessionEvent) => {
       if (event.type === 'turn_end') {
@@ -323,7 +402,8 @@ export class WorkerTurnDriver {
   }
 
   private actOnTurnBudget(tracker: TurnBudgetTracker, action: TurnBudgetAction): void {
-    if (action === 'warn') this.sendBudgetWarning(tracker)
+    if (action === 'warn') this.sendBudgetWarning(budgetWarningText(tracker.remaining ?? 0))
+    else if (action === 'warn_final') this.sendBudgetWarning(finalBudgetWarningText())
     else if (action === 'stop') void this.session.abort()
   }
 
@@ -334,11 +414,11 @@ export class WorkerTurnDriver {
    * 不强制新 turn；steer 会让 agent loop 在没有工具调用的 turn 之后继续走，
    * 把最终答案替换为对警告的回应。
    */
-  private sendBudgetWarning(tracker: TurnBudgetTracker): void {
+  private sendBudgetWarning(content: string): void {
     void this.session.sendCustomMessage(
       {
         customType: TURN_BUDGET_WARNING_TYPE,
-        content: budgetWarningText(tracker.remaining ?? 0),
+        content,
         display: true
       },
       { triggerTurn: false }

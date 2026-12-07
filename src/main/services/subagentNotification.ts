@@ -41,7 +41,7 @@ interface StatusMeaning {
 }
 
 const STATUS_MEANINGS: Partial<Record<WorkerStatus, StatusMeaning>> = {
-  aborted: { label: '已中止', detail: 'turn 预算耗尽，输出可能不完整' },
+  aborted: { label: '已中止', detail: 'turn 预算耗尽，已整理阶段性结果，输出可能不完整' },
   stopped: { label: '已停止', detail: '被外部停止' }
 }
 
@@ -107,6 +107,25 @@ export function renderQuestionAffordance(workerId: string, question: string | un
   return (
     `\n\n该 Worker 在等待一个回答：\n\n${quoted}\n\n` +
     `通过 subagent 工具的 resume: "${workerId}" 参数续跑，把你的回答作为 prompt 传入。`
+  )
+}
+
+/**
+ * turn 预算耗尽时的续跑指引：仅当因预算耗尽中止、无挂起问题（避免重复续跑提示）且未终态释放时输出。
+ */
+export function renderBudgetExhaustedAffordance(
+  workerId: string,
+  status: WorkerStatus,
+  turnBudget: WorkerTurnBudgetState | undefined,
+  pendingQuestion: string | undefined,
+  refusal: string | undefined
+): string {
+  if (status !== 'aborted' || turnBudget?.phase !== 'exhausted') return ''
+  if (pendingQuestion) return ''
+  if (refusal && refusal !== 'still-running' && refusal !== 'resume-queued') return ''
+  return (
+    `\n\n该 Worker 已达 turn 上限，但会话上下文仍保留。如需继续深入或补齐未覆盖部分，` +
+    `可通过 subagent 工具的 resume: "${workerId}" 参数续跑（可按需调大 max_turns），无需从头重做。`
   )
 }
 
@@ -225,7 +244,8 @@ function buildPointerLines(worker: NotificationWorkerView, run: NotificationRunV
   return (
     renderUnannouncedUpdates(run.unannouncedUpdates) +
     `${transcriptLine}\n调用 worker_result（worker_id: "${worker.id}"）收集完整结果。` +
-    renderQuestionAffordance(worker.id, run.pendingQuestion, worker.resumeRefusal)
+    renderQuestionAffordance(worker.id, run.pendingQuestion, worker.resumeRefusal) +
+    renderBudgetExhaustedAffordance(worker.id, run.status, run.turnBudget, run.pendingQuestion, worker.resumeRefusal)
   )
 }
 

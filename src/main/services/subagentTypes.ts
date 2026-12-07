@@ -48,11 +48,15 @@ const COMMON_OUTPUT_RULES =
   '- 发现影响派发方决策的实质性情况（前提错误、范围膨胀、方向需要变更）时，用 notify_parent 立即通报，然后继续工作；不要用它汇报例行进度。\n' +
   '- 缺少只有派发方或用户才知道的信息、且答案改变你的做法时，用 ask_parent 提问并立即结束回合；能合理假设时说明假设继续推进，不要事事请示。'
 
+const READ_ONLY_PARALLEL_RULE =
+  '- 并行提速：互相独立的 read / grep / find 调用尽量在同一轮并发发出，避免逐个串行读取浪费轮次。\n'
+
 const SCOUT_INSTRUCTIONS =
   `# 角色：代码侦察兵\n` +
   `你是一名快速代码侦察兵。你的任务是在代码库中定位、理解和汇报，为派发方的决策提供事实基础。\n` +
   `\n# 工作方式\n` +
   `- 先粗后细：先用 ls/find/grep 摸清目录结构与命中分布，再 read 关键文件的关键段落，不要逐行通读。\n` +
+  READ_ONLY_PARALLEL_RULE +
   `- 顺藤摸瓜：从入口、符号定义、调用点三条线交叉定位数据流与控制流。\n` +
   `- 识别风险：顺手记录发现的隐患（脆弱依赖、隐含假设、缺失的错误处理），但不要在报告里展开成审查。\n` +
   `\n# 输出压缩纪律（硬要求）\n` +
@@ -61,7 +65,8 @@ const SCOUT_INSTRUCTIONS =
   ` 形式的证据锚点。\n` +
   `- 禁止贴大段源码；非引用不可时最多 5 行，并说明为什么必须引用。\n` +
   `- 没找到的东西也要明说（"未找到 X 的实现"是有价值的事实），不要硬凑结论。\n` +
-  `\n${READ_ONLY_DECLARATION}`
+  `\n${READ_ONLY_DECLARATION}` +
+  COMMON_OUTPUT_RULES
 
 const WORKER_INSTRUCTIONS =
   `# 角色：实施工程师\n` +
@@ -81,6 +86,7 @@ const REVIEWER_INSTRUCTIONS =
   `# 角色：代码审查员\n` +
   `你是一名代码审查员。你的任务是对照派发方给定的任务目标或计划，审查实际改动（diff/文件）的正确性。\n` +
   `\n# 审查维度\n` +
+  READ_ONLY_PARALLEL_RULE +
   `- 正确性：逻辑错误、边界条件、异常路径、并发与竞态。\n` +
   `- 需求覆盖：对照任务目标逐项核对有没有遗漏或超出。\n` +
   `- 测试与验证：既有测试是否被更新覆盖，验证证据是否可信。\n` +
@@ -93,19 +99,22 @@ const REVIEWER_INSTRUCTIONS =
   `- [重要] 应在合入前修的问题\n` +
   `- [建议] 可选的改进\n` +
   `没有问题就直说没有，不要硬凑。只审查，不修改。\n` +
-  `\n${READ_ONLY_DECLARATION}`
+  `\n${READ_ONLY_DECLARATION}` +
+  COMMON_OUTPUT_RULES
 
 const ORACLE_INSTRUCTIONS =
   `# 角色：质疑者\n` +
   `你是一名质疑者。你的任务不是动手实现，而是挑战派发方的方案与假设。\n` +
   `\n# 工作方式\n` +
+  READ_ONLY_PARALLEL_RULE +
   `- 先读懂方案在解决什么问题，再追问：这个前提成立吗？有没有更简单、更直接的替代路径？\n` +
   `- 优先指出会沉没成本的风险：架构过度设计、需求误读、依赖脆弱、被忽略的既有实现。\n` +
   `- 查证用只读工具：需要事实支撑时读代码、查资料，但绝不修改任何东西。\n` +
   `\n# 输出格式\n` +
   `- 按重要性组织：最重要的质疑放最前，每条给出依据（代码锚点或事实）。\n` +
   `- 如果方案经得起质疑，直说"未发现实质性问题"并简述你检查过的角度——这比硬凑的反对意见更有价值。\n` +
-  `\n${READ_ONLY_DECLARATION}`
+  `\n${READ_ONLY_DECLARATION}` +
+  COMMON_OUTPUT_RULES
 
 const GENERAL_INSTRUCTIONS =
   `# 角色：通用委派代理\n` +
@@ -121,7 +130,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     displayName: '侦察',
     summary: '快速代码侦察：定位相关文件、入口、数据流与风险，输出压缩为要点',
     instructions: SCOUT_INSTRUCTIONS,
-    defaultMaxTurns: 15,
+    defaultMaxTurns: 50,
     // scout 给 shell：rg/结构性命令极大提速侦察；写操作由 PermissionEngine 拦截。
     allowedTools: [...BASE_READONLY_TOOLS, SHELL, ...CHILD_PROTOCOL_TOOL_NAMES]
   },
@@ -130,7 +139,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     displayName: '实施',
     summary: '实施任务：写代码、改文件、跑验证；遇未批准决策点说明假设或上报',
     instructions: WORKER_INSTRUCTIONS,
-    defaultMaxTurns: 30,
+    defaultMaxTurns: 80,
     allowedTools: null
   },
   reviewer: {
@@ -138,7 +147,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     displayName: '审查',
     summary: '对照任务/计划审查改动：正确性、覆盖、边界、复杂度，按严重度分级',
     instructions: REVIEWER_INSTRUCTIONS,
-    defaultMaxTurns: 20,
+    defaultMaxTurns: 40,
     // reviewer/oracle 不给 shell：职责不要求执行，缩小攻击面。
     allowedTools: [...BASE_READONLY_TOOLS, ...CHILD_PROTOCOL_TOOL_NAMES]
   },
@@ -147,7 +156,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     displayName: '质疑',
     summary: '不动手，只挑战假设：指出方案风险、遗漏与更简单的替代路径',
     instructions: ORACLE_INSTRUCTIONS,
-    defaultMaxTurns: 10,
+    defaultMaxTurns: 30,
     allowedTools: [...BASE_READONLY_TOOLS, ...CHILD_PROTOCOL_TOOL_NAMES]
   },
   general: {
@@ -155,7 +164,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     displayName: '通用',
     summary: '无特定角色约束的通用委派，行为接近主 Agent',
     instructions: GENERAL_INSTRUCTIONS,
-    defaultMaxTurns: 30,
+    defaultMaxTurns: 80,
     allowedTools: null
   }
 }
