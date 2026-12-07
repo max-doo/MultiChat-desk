@@ -27,7 +27,8 @@ export const FREE_FILE_SIDEBAR_AUTO_COLLAPSE_WIDTH = 540
 export interface FreePaneTypeMeta {
   label: string
   icon: AppIconName
-  iconClass: string
+  /** 裸图标颜色（无底色嵌套方块），菜单/头部/空态选择卡统一风格 */
+  iconColorClass: string
   badgeClass: string
 }
 
@@ -35,43 +36,43 @@ export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
   empty: {
     label: '待选',
     icon: 'add',
-    iconClass: 'bg-gray-100 text-gray-500',
+    iconColorClass: 'text-gray-400',
     badgeClass: 'bg-gray-100 text-gray-500'
   },
   ai: {
     label: 'AI',
     icon: 'auto_awesome',
-    iconClass: 'bg-blue-50 text-primary',
+    iconColorClass: 'text-primary',
     badgeClass: 'bg-blue-50 text-primary'
   },
   agent: {
     label: 'Agent',
     icon: 'smart_toy',
-    iconClass: 'bg-pink-50 text-pink-600',
+    iconColorClass: 'text-pink-600',
     badgeClass: 'bg-pink-50 text-pink-700'
   },
   file: {
     label: '文件',
     icon: 'folder',
-    iconClass: 'bg-amber-50 text-amber-600',
+    iconColorClass: 'text-amber-600',
     badgeClass: 'bg-amber-50 text-amber-700'
   },
   web: {
     label: '浏览器',
     icon: 'public',
-    iconClass: 'bg-cyan-50 text-cyan-600',
+    iconColorClass: 'text-cyan-600',
     badgeClass: 'bg-cyan-50 text-cyan-700'
   },
   mindmap: {
     label: '导图',
     icon: 'diagram_flow_horizontal',
-    iconClass: 'bg-indigo-50 text-indigo-600',
+    iconColorClass: 'text-indigo-600',
     badgeClass: 'bg-indigo-50 text-indigo-700'
   },
   terminal: {
     label: '终端',
     icon: 'terminal',
-    iconClass: 'bg-zinc-200/80 text-zinc-700',
+    iconColorClass: 'text-zinc-700 dark:text-zinc-100',
     badgeClass: 'bg-zinc-200/80 text-zinc-800'
   }
 }

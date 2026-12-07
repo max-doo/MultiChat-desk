@@ -591,9 +591,7 @@ function FreeTopPillInner(): JSX.Element | null {
                   }}
                   className="w-full px-3 py-2 rounded-xl hover:bg-black/[0.05] flex items-center gap-2.5 text-left transition-colors"
                 >
-                  <span className={`${meta.iconClass} rounded-md p-0.5 flex items-center`}>
-                    <AppIcon name={meta.icon} size={15} />
-                  </span>
+                  <AppIcon name={meta.icon} size={18} className={`shrink-0 ${meta.iconColorClass}`} />
                   <span className="font-medium">{label}</span>
                 </button>
               )

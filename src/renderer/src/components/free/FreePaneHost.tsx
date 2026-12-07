@@ -168,11 +168,7 @@ function PaneChromeHeader({
       className="h-10 px-2.5 border-b border-white/40 bg-white/55 flex items-center justify-between gap-2 shrink-0 cursor-grab active:cursor-grabbing select-none"
     >
       <div className="flex items-center gap-2 min-w-0 pointer-events-none">
-        <span
-          className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${meta.iconClass}`}
-        >
-          <AppIcon name={meta.icon} size={14} />
-        </span>
+        <AppIcon name={meta.icon} size={18} className={`shrink-0 ${meta.iconColorClass}`} />
         <span className="text-body font-medium text-gray-700 truncate">{title}</span>
       </div>
       <div className="flex items-center gap-1 shrink-0" data-no-pane-drag>
@@ -242,11 +238,7 @@ function EmptyPaneBody({ paneId }: { paneId: string }): JSX.Element {
               onClick={() => initPaneType(paneId, option.type)}
               className={`w-full px-3.5 py-2.5 rounded-xl bg-white/85 hover:bg-white border border-black/[0.06] ${option.hoverBorder} shadow-xs flex items-center gap-3 text-left transition-all`}
             >
-              <span
-                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${meta.iconClass}`}
-              >
-                <AppIcon name={meta.icon} size={15} />
-              </span>
+              <AppIcon name={meta.icon} size={19} className={`shrink-0 ${meta.iconColorClass}`} />
               <span className="min-w-0">
                 <span className="block text-label font-medium text-gray-800">{option.title}</span>
                 <span className="block text-caption text-gray-400">{option.subtitle}</span>
@@ -634,11 +626,7 @@ function FilePaneChromeHeader({
           isLeftCollapsed ? undefined : { width: `${sidebarWidth + FREE_FILE_SPLITTER_NET_WIDTH}px` }
         }
       >
-        <span
-          className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 pointer-events-none ${meta.iconClass}`}
-        >
-          <AppIcon name={meta.icon} size={14} />
-        </span>
+        <AppIcon name={meta.icon} size={18} className={`shrink-0 pointer-events-none ${meta.iconColorClass}`} />
         <button
           ref={vaultButtonRef}
           type="button"
@@ -822,9 +810,7 @@ function MindmapPaneChromeHeader({
         className="h-full flex items-center gap-1.5 pl-2.5 pr-1 min-w-0 shrink-0 overflow-hidden"
         style={pane.libraryOpen ? { width: `${libraryWidth + FREE_FILE_SPLITTER_NET_WIDTH}px` } : undefined}
       >
-        <span className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 pointer-events-none ${meta.iconClass}`}>
-          <AppIcon name={meta.icon} size={14} />
-        </span>
+        <AppIcon name={meta.icon} size={18} className={`shrink-0 pointer-events-none ${meta.iconColorClass}`} />
         {/* vault 下拉按钮自身是 button（拖拽判定的交互豁免集已覆盖），
             不再在外层套 data-no-pane-drag——否则 flex-1 占位空白也变成拖拽死区 */}
         <div className="min-w-0 flex-1">

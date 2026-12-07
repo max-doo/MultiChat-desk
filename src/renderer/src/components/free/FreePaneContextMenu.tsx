@@ -214,13 +214,11 @@ function FreePaneContextMenu({ pane, x, y, canClose, onClose }: FreePaneContextM
                   setConfirmRequest({ kind: 'changePaneType', id: pane.id, targetType: type })
                 }}
               >
-                <span
-                  className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${
-                    isCurrent ? 'bg-gray-100 text-gray-300' : meta.iconClass
-                  }`}
-                >
-                  <AppIcon name={meta.icon} size={13} />
-                </span>
+                <AppIcon
+                  name={meta.icon}
+                  size={18}
+                  className={`shrink-0 ${isCurrent ? 'text-gray-300' : meta.iconColorClass}`}
+                />
                 <span className="flex-1 font-medium">{TYPE_LABELS[type]}</span>
                 {isCurrent && <span className="text-[10px] text-gray-400 shrink-0">当前</span>}
               </button>
