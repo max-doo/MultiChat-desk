@@ -269,6 +269,7 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **标签保活的 Chromium content-visibility 渲染状态保留三条件（2026-12-06 阶段二系统实证，缺一不可）**：① cv 必须由 **inline style** 驱动——class/样式表规则驱动的 cv 切换不走保留路径（微基准 inline 9ms vs class 59ms）；② wrapper 的 **className 必须跨状态恒定**——元素级样式重算（class 增删）同样摧毁保留状态（纯 inline 翻转 10ms vs inline+class 190ms），隐藏态语义标记用 `data-*` 属性（无对应选择器规则即不触发重算）而非 class；③ `pointer-events` 是**可继承属性**，class 驱动会级联失效全子树——与 cv 同置于 wrapper inline style。结构性前提：活动/隐藏双态统一 `absolute inset-0`（格式化上下文一致，display:contents 与 absolute 互切本身即摧毁缓存排版）+ 外套宿主。对照组：`visibility:hidden` 翻转成本 770-800ms 完全不可行；cv 稳定翻转成本约 10ms 是浏览器渲染下限。探针污染假象坑：inject 的实验 CSS/手动翻转残留会产生「性能退化」假象（秒级），改 CSS 类实验后必须重启实例再测。实证数据与机制细节：`scratch/perf-bench/results-phase2.md`。
 
 - **tiptap 的 prosemirrorView/view 访问器是抛错型 Proxy（2026-12-06 F1 崩溃实证）**：编辑器未挂载或重建窗口期，对访问器任意属性读取（dom/state）直接抛 `[tiptap error]: The editor view is not available`——**可选链 `?.` 与 `??` 都不构成保护**（错误在 getter 求值时抛出），React render/effect 里裸读会击穿渲染卸载整棵树。安全姿势按场景分两种：直读内部字段 `_tiptapEditor.editorView`（未挂载为 null、不做代理转发，参见 MarkdownEditor.liveEditorView），或整个访问包 try/catch 静默降级（editorFacade/domResolver/annotationBridge 现形）。保活结构改变了编辑器存活周期，源码/预览切换的重建窗口期真实可达，此类访问必须全部审视。
+- **全局键盘监听的编辑器归属与 `contentEditable` 防护（2026-12-07 实证）**：① `document`/`window` 级按键监听仅排除 `INPUT`/`TEXTAREA` 不足——`AgentComposerEditor` 等富文本输入框使用 `div[contentEditable]`，ProseMirror 失焦后仍保留逻辑块选区，导致外部输入 `Backspace`/`Space`/`Enter` 跨面板误删/聚焦代码块；通用输入区判断应统一包含 `target.isContentEditable`，编辑器快捷键必须通过 `isKeyboardEventOwnedByEditor`（校验 `event.target` 与 `document.activeElement` 双重落在本实例 `editorDom` 内并排除内嵌交互子控件）+ `useSurfaceActive()` 门控。② `CodeBlockFrame` 单选按键监听需保留在 `document` capture 阶段，不能下移到 `editorDom`，否则晚于 `marqueeSelection` 的 `editorDom` capture 监听注册，Mermaid 预览态按 `Space`/`Enter` 会被框选层截胡替换整块。
 
 ### React 状态与组件生命周期
 
@@ -374,6 +375,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **UI 可见性控制不能依赖用户可编辑的 .gitignore（2026-12 实证）**：文件树/快速打开/搜索的过滤曾仅靠 gitignore 命中隐藏 .multideck 数据子目录，但 gitignore 会被回填缺口（ensureAnnotationGitignore 只覆盖 annotations/frontmatter-backup，diff-review/office-backup 漏网）和用户手动编辑绕过——office 备份与 diff-review index.json 堂而皇之出现在快速打开默认列表头部。版本控制规则与 UI 可见性是两种职责：机器管理的内部状态（office 备份是唯一恢复副本、diff blob 会在全文搜索里伪装成重复文档）必须与 .git/.trash 同机制在扫描层硬隐藏（workbenchService MULTIDECK_HIDDEN_SUBDIRS + isMultideckInternalPath，第二段路径命中即整棵子树过滤），gitignore 只做版本控制本职。.multideck 根目录保持可见（settings 用户可理解），消费端共用一个 createEntryFilter 咽喉所以一处规则三端一致生效；Agent 附件芯片本就有"树外磁盘存在兜底"通道，隐藏不影响专用入口。
 - **受保护目录的只读约束必须双层保证（2026-12-03 默认文件夹保护实证）**：文件树里对应用数据目录做特殊着色会与「普通文件夹」语义冲突；默认目录（初始化播种目录）的不可删/不可改约束要由 UI 入口（菜单项禁用）与主进程写操作（rename/delete/move 拒绝）双层保证，只藏菜单可被键盘操作/外部拖拽绕过。
 - **saveImage 统一归档管线复用边界（2026-12-01）**：工作台已有「文档同级 assets/<文档名> 归档+查重命名+缩略图」的完整管线，远程图片落盘只需在主进程侧补 sourceUrl 分支——渲染层重复造文件写入逻辑必然分叉。
+
+- **assets/<文档名>/ 归属是约定不是独占，清理必须先做反向引用剔除（2026-12-07 孤儿资产清理实证）**：文件树拖拽图片入编辑器是「原地引用」（wikiLinkTypeahead，不复制进 assets/），文档 B 可合法引用文档 A 的 assets 文件——任何按「目录归属文档」语义的清理（孤儿目录回收、未引用图片清理）都必须先把全部存活文本型文档正文合并为语料，候选文件的 `assets/<文档名>/<文件名>` 各编码写法（raw/encodeURIComponent/encodeURI 组合）仍被任一文档命中的一律剔除，否则必删活引用。孤儿判定三件套：① 子目录名以文档扩展名结尾（X.md/.markdown/.txt/.html/.htm）才可能是应用创建的附件目录，assets/icons/ 等手工共享目录永不入选；② 同级文档存在性用 stat 直接判断而非依赖 gitignore 过滤后的候选集，被忽略的文档仍算存活；③ 目录内全部文件未被引用时才整目录回收（含非图片残留），仍有引用命中时退化为逐文件清理。deleteNode/renameNode/moveNode 三处附件级联统一用 ASSET_CASCADE_EXTENSIONS（.md/.markdown/.txt/.html/.htm）——只认 Markdown 会让 HTML 文档的删除/重命名/跨工作区移动持续制造孤儿与断链。已知残余风险：gitignore **目录**内的文档不进反向引用语料（递归尊重忽略规则），其引用命中不到，删除靠系统回收站兜底。
 
 - **CSV/TSV 网格编辑的重序列化模型（2026-12-06 落地实证）**：文本格式文件接入网格编辑时用重序列化而非局部字节补丁——activeFileContent 为唯一事实源，每次提交在当前文本上重解析→矩形网格变换→整体重序列化回写，防抖自动保存/冲突裁决/快照撤销全部零成本继承通用文本写盘链；行尾（首个换行处观测）/分隔符（表头频率探测）/BOM/末尾换行按解析观测值沿用，规范化噪音只剩 ragged 行补平与引用风格统一（一次性发生在首次编辑）。格式级能力缺口（CSV 无合并/行高列宽落盘语义）用 editing.structuralKinds 白名单从网格菜单/热区整体裁剪，不做永久置灰的界面噪音；删除全行/全列收敛保留 1 行/列（对齐 Excel 不可删空语义）。粘贴越界走矩形扩张（补空行/空列）。快照撤销捕获链要用宿主 contains 覆盖表格编辑面，且 CM 未挂载时原生栈判定必须返回 false——返回 true 会让快照兜底永远不触发。
 
@@ -544,6 +547,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **品牌图标配色以官方 SVG 中的实际 fill 为准**：draw.io 官方 logo（`https://www.drawio.com/img/logo.svg`）的主橙色是 `#F08705`，深色折角是 `#DF6C0C`；为 `.drawio/.dio` 选择图标色时直接取 `#F08705`，不要用近似的 amber 色。图标形状与品牌色可以分别取源：Lucide 的 `DiagramFlowVertical` 表达纵向流程图语义，draw.io 官方 logo 只提供配色依据。
 
 ### 窗口、划词与快捷键
+
+- **划词悬浮条（选区胶囊）点击防坍缩与活 Range 重测**：浮层容器 onMouseDown preventDefault，浏览器就不会在按钮 click 前折叠选区或夺走焦点，选中文本仍须在捕获点（selectionchange/mouseup）冻结进 state 兜底——click 之后 selection 是否还在不影响动作。克隆 Range 的端点是活引用：排版/滚动/流式输出改变文档后，直接读 cloneRange 的 getBoundingClientRect 即为当前视口坐标，重测写 DOM style（不经 React 重渲染）；端点宿主 isConnected 为 false（会话切换等）时必须丢弃捕获，否则胶囊钉在视口尸体坐标上。拖拽划词进行中要用 mousedown/mouseup 门控 selectionchange，避免胶囊跟随鼠标抖动。实现参照 AgentReplySelectionCapsule.tsx（Agent 回复正文 data-agent-reply 为捕获边界）。
 
 - **快捷窗口保持可聚焦，被动弹出不要抢焦点**：避免同时使用 `focusable: false` 和依赖完整 `click` 事件；用 `showInactive` 控制被动弹出时不抢焦点，让窗口保持可聚焦，并在 `pointerdown` 派发一次性动作。快捷窗口初始配置应为 `alwaysOnTop: false`、`skipTaskbar: false`，让用户通过 pin 按钮决定是否置顶；`skipTaskbar: true` 会让窗口被其他窗口遮挡后无法从任务栏找回。`isPinned` 由前端 toggle 驱动，通过 `quick:get-always-on-top` / `quick:set-always-on-top` IPC 控制。
 
@@ -1131,6 +1136,7 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **Windows 杀进程树的唯一完备解是 Job Object，`taskkill /T` 只是近似**：`taskkill /T` 按父链遍历——`cmd /c start /b`、`wmic process create` 等父进程先退、孙进程重挂到 PcaHost/svchost 的场景，按原 shell PID 根本无法覆盖（实证：powershell → cmd → start /b ping 后 kill 会话，ping 存活）。`Start-Process -WindowStyle Hidden` 这类直连子进程可以被 `/T` 覆盖，验收者不能用这一种拓扑代表全部。另外 `taskkill.exe` 单次固有成本实测约 215ms，`execFileSync` 同步调用会逐个阻塞 Electron 主进程 event loop，批量回收/退出路径需要考虑异步化或延迟预算；`pty.kill()` 本身只杀 shell 主进程，ClosePseudoConsole 不连带终止已分离的孙进程。
 - **CDP webview target 的 WebSocket 连接可能静默失败/超时**：guest 页面（chatgpt.com 等）的 target 连接需要带超时与多 target 重试兜底，不能假设第一个 webview target 一定可 eval；验证远程内容无 `window.api` 时以任一成功连接为准即可。
 - **验收返修不能只信开发者自测脚本的通过结论**：返修者的 killtree 脚本只覆盖了 `Start-Process -WindowStyle Hidden` 这一种进程拓扑，把"脱离树孙进程"场景漏掉；独立复核要主动构造更深层/更刁钻的边界（cmd 中转 start /b、WMI 创建、Job 对象等），并解剖根因（WMI 查 ParentProcessId 确认重挂）而不是停留在"进程死了没"的二值观察。
+- **xterm.js 超链接能力分两层且默认不可用**：纯文本 URL 探测不在核心，必须显式 loadAddon(@xterm/addon-web-links)；OSC 8 链接核心支持但未配 `linkHandler` 时默认走浏览器 confirm + window.open（Electron 里是不可控的新窗口）。激活回调收到的第一参是原始 MouseEvent，可自行按 ctrlKey/metaKey 门槛（xterm 核心不做修饰键判定，裸点击即激活）。版本搭配陷阱：addon-web-links 0.12 stable peer 停在 xterm 5 系，0.13 beta 系列 peer 全部指向 xterm 6.1.0-beta.x，与 xterm 6.0.0 stable 搭配需在 package.json 写 `pnpm.peerDependencyRules.allowedVersions` 声明（beta.311 实测仅用 registerLinkProvider/buffer API 等稳定公开接口，与 6.0.0 运行时兼容）。
 
 ### 原型与视觉验收
 

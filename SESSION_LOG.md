@@ -1,5 +1,187 @@
 
 
+## 2026-12-07
+
+### 13:36 | Antigravity
+
+- done: 调研 Codex 暂停续跑与主流 Agent 中途切模型机制，定位网络限流失败后会话卡在进行中的根因，输出设计方案文档
+- added:
+  - `docs/agent/agent-pause-resume-and-model-switch-design.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+
+### 13:34 | Codex
+
+- done: 原型迭代：副栏折叠时dock窄条单独存活（清单非空即存活），活动点持续可见；sec-hide改为开合切换
+- modified:
+  - `docs/prototypes/kb-panel-inventory-prototype.html`
+
+### 13:32 | Codex
+
+- done: 原型迭代：副栏改为垂直dock（图标切换+右键移动/关闭），加号紧跟图标流、收起按钮mt-auto沉底
+- modified:
+  - `docs/prototypes/kb-panel-inventory-prototype.html`
+
+### 13:25 | Codex
+
+- done: 主/副侧边栏模型高保真原型v2：主栏单面板类型切换保活+副栏多标签容器（AI/Agent多实例、AI标签平台图标）+双向交换+终端关闭确认+单例收编语义，6个引导场景
+- decision: 采纳用户的主/副不对称模型替代对称双视口+图标轨：符合焦点/辅助使用强度，AI多开是产品DNA，迁移成本低；交换而非替换避免空态；路由永远落副栏新标签主栏零打扰
+- modified:
+  - `docs/prototypes/kb-panel-inventory-prototype.html`
+- lesson: Chrome headless --virtual-time-budget 配 setInterval 页面偶发挂死；加 --timeout 参数并 Start-Process+WaitForExit 双重兜底才稳定
+
+### 13:07 | Codex
+
+- done: 侧边栏面板清单模型高保真原型：面板一等对象+图标轨常驻+收起/关闭语义分离+LRU视口替换+终端进程确认，5个引导场景
+- context: 用户在文档工作台遇到终端面板关闭即丢失会话可见性、双槽无法折叠、Agent问AI路由挤掉发起面板三个问题
+- decision: 面板与视口分离：panel实例不随视图销毁；收起=收进图标轨保活；关闭=销毁需进程确认；路由永不替换发起者
+- added:
+  - `docs/prototypes/kb-panel-inventory-prototype.html`
+
+### 13:03 | Codex
+
+- done: 划词胶囊再简化：移除两个按钮内的图标，纯文字胶囊
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentReplySelectionCapsule.tsx`
+
+### 13:02 | Codex
+
+- done: 划词胶囊视觉简化：去掉 liquid-glass-menu 毛玻璃与弹出动画，改为白底+灰边+shadow-md 的最简胶囊（含 dark 变体）
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentReplySelectionCapsule.tsx`
+
+### 12:59 | Codex
+
+- done: Agent 回复正文划词胶囊：选中文本时出现顶部悬浮胶囊，支持「添加到对话」（追加 Agent 输入框并聚焦）与「在侧边栏提问」（kb 走 focusSlotType+requestAskWebview，free 模式收口伴读注入）；选区冻结捕获、滚动/流式输出时 DOM 直写重测位置；lint+tsc+build 通过，用户手动验收通过
+- context: AgentCard 回复正文容器 data-agent-reply 为捕获边界，用户气泡与工具卡片不参与；右键菜单（CustomContextMenu）与胶囊共用同一动作语义
+- added:
+  - `src/renderer/src/components/workbench/agent/AgentReplySelectionCapsule.tsx`
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+- lesson(promoted): 划词悬浮条点击防坍缩关键：胶囊容器 onMouseDown preventDefault，浏览器就不会在按钮 click 前折叠选区或夺走焦点；选中文本仍要在捕获点冻结进 state 兜底。克隆 Range 端点是活引用，排版/滚动变化后直接读 getBoundingClientRect 重测，不经 React 重渲染
+
+### 12:29 | Codex
+
+- done: 终端 Ctrl+点击链接路由升级：AI 面板外链路由提取为共享 utils/externalLinkRouting.openExternalLinkInApp，终端链接复用同一链路——优先落应用内浏览器面板/侧边槽位（沿用现状语义：自由模式无 web 面板时不静默创建，回退系统浏览器）
+- added:
+  - `src/renderer/src/utils/externalLinkRouting.ts`
+- modified:
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+
+### 12:13 | Codex
+
+- done: 终端面板超链接支持：纯文本 http(s) URL 由 WebLinksAddon 探测、OSC 8 链接由 xterm linkHandler 接管，统一 Ctrl/Cmd+点击经 shell:open-external 走系统浏览器
+- modified:
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+  - `package.json`
+  - `pnpm-lock.yaml`
+- lesson(promoted): xterm.js 核心不含纯文本 URL 探测，必须加载 addon-web-links；OSC 8 无 linkHandler 时默认走 confirm+window.open；addon-web-links 的 0.13 beta 系列 peer 全部指向 xterm 6.1-beta，与 xterm 6.0.0 stable 搭配需 pnpm peerDependencyRules.allowedVersions 声明
+
+### 12:04 | Antigravity
+
+- done: 完成代码块等 React NodeView 审阅高亮的 CDP 端到端验收（16/16 项全绿），并修复首轮截图发现的 .bn-frame-node-view(display:contents) 导致角标漂移至编辑区顶部的 CSS 锚点问题
+- modified:
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjection.css`
+- lesson: BlockNote 的 .bn-frame-node-view 带 display:contents（0x0 布局盒），把 ::after 绝对定位角标挂在它上面会逃逸定位到编辑区顶部；需直接挂在 .mc-codeblock:has(...) 自身并仅对含 tag-anchor 的卡片设 position:relative; overflow:visible + 内层子元素补圆角
+
+### 11:59 | Codex
+
+- done: 工作台感知延迟优化：文件树加载骨架屏 + 编辑器打开文件骨架屏（openingFilePath 在途标记）
+- context: 用户反馈文件树加载前完全空白；排查发现代码注释早已预设 isLoadingTree 骨架但从未实现
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
+
+### 11:45 | Antigravity
+
+- done: 修复代码块等 React NodeView 块在 Agent Diff Review 中缺少审阅高亮、角标与悬停操作入口的 bug，并补齐无 span 命中 modify 与空行 delete 零投影边界
+- modified:
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjection.css`
+  - `src/renderer/src/components/workbench/markdown/diff/DiffReviewLayer.tsx`
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjectionMath.ts`
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjectionDecorations.ts`
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjection.test.ts`
+- lesson: BlockNote createReactBlockSpec 自定义块的 Decoration.node 类与 data-diff-hunk 落在外层 .bn-react-node-view-renderer 包装器而非子元素 .bn-block-content，带 renderFrame 的 codeBlock 还被 .mc-codeblock 的 overflow:hidden 与行号槽包裹；投影 CSS 不能绑定 .bn-block-content，应按 .mc-diff-block* 配合 :has() 投射到整张卡片并桥接 hover 命中
+
+### 11:35 | Antigravity
+
+- done: 修复 MD 编辑器选中代码块后在 Agent 输入框按键误操作代码块的 bug，并排查加固同类全局键盘监听
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/blockSelection.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/toolbar/WorkbenchToolbar.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelection.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchImagePreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileSurface.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDataTable.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlVisualEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockMermaid.test.ts`
+- lesson(promoted): document/window 级键盘监听不能只过滤 INPUT/TEXTAREA（AgentComposerEditor 等富输入框是 contentEditable 节点，且分屏存在多个 .bn-editor 实例与保活隐藏视图）：必须同时校验 useSurfaceActive() 以及 event.target 与 document.activeElement 双重归属本实例 editorDom（isKeyboardEventOwnedByEditor）；另外 codeBlock 单选监听仍需保留在 document capture 阶段以早于 marqueeSelection 的 editorDom capture 监听
+
+### 11:32 | Antigravity
+
+- done: 移除 AgentComposer 粘贴图片缩略图按钮的 hover 缩放动画，保持悬停时缩略图静止不变形
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+
+### 11:29 | Antigravity
+
+- done: 将 AgentComposer 粘贴图片缩略图预览区从对话框外部上方移入 .composer-surface 内部顶部，改为内缩底部分割线与右上角常驻白色圆形移除按钮样式
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+
+### 10:29 | Codex
+
+- done: 实现工作台孤儿图片资产清理：扫描扩展孤儿目录检测+跨文档反向引用剔除，UI 改附件清理双分组卡片，deleteNode/renameNode/moveNode 级联统一 ASSET_CASCADE_EXTENSIONS
+- context: 承接孤儿资产方案实施；高保真原型 docs/prototypes/workspace-assets-cleanup.html 已先行确认
+- modified:
+  - `src/main/services/workbenchService.ts`
+  - `src/shared/types/workbench.ts`
+  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
+- lesson(promoted): assets/<文档名>/ 跨文档引用是正式功能（文件树拖拽原地引用），任何按目录归属的清理都必须先做一次全语料反向引用剔除，否则必删活引用；孤儿目录判定的 stat 检查覆盖 gitignore 文档，避免忽略规则造成误判
+- unresolved: 独立验收 worker 复核中；pnpm run dev 实机验证待做
+
+### 10:23 | Codex
+
+- done: 冻结 Worker 卡片统计恢复：synthesizeRecord 解析 details 的 toolUses/tokensTotal/durationMs（首版起已持久化，存量会话同样恢复）+ 主进程 details 后补 turns/maxTurns 轮次预算；WorkerRecord 新增 durationMs 字段，formatWorkerStats 耗时双源
+- decision: 统计持久化拆两半：toolUses/tokensTotal/durationMs 本来就嵌在 details 只是渲染层没解析（实现遗漏），turnBudget 从未持久化需后补嵌入；耗时用显式 durationMs 字段而非时间戳 hack
+- modified:
+  - `src/main/services/subagentTools.ts|src/shared/types/subagent.ts|src/renderer/src/components/workbench/agent/SubagentWorkerCard.tsx|src/renderer/src/components/workbench/agent/workerShared.tsx|docs/agent/agent-subagent-dev-plan.md`
+
+### 10:06 | Codex
+
+- done: 孤儿图片资产清理方案：高保真原型 + 独立 worker 审核并合并修正（反向引用剔除/孤儿判定收窄/级联扩展名统一）
+- context: 用户询问工作台删除文档后 assets/<文档名>/ 孤儿资产是否需要清理功能；现状 deleteNode 已级联回收 md 附件，但应用外删除/历史遗留/html 文档形成孤儿盲区
+- decision: 扩展 findWorkspaceUnreferencedImages 同一次遍历产出两组结果（孤儿目录+未引用图片）；采纳 worker P1 跨文档反向引用剔除、P2 孤儿判定限定文档扩展名目录名、P3 deleteNode/renameNode/moveNode 三处级联扩展名统一为 md/markdown/txt/html/htm；UI 保留两组分列而非合并单列表（清理语义不同）
+- added:
+  - `docs/prototypes/workspace-assets-cleanup.html`
+- unresolved: 方案待用户确认后实施
+
+### 10:02 | Codex
+
+- done: 冻结 Worker 卡片跨重启模型恢复：subagent/worker_result 工具结果 details 嵌入 model（随父会话 transcript 持久化），SubagentWorkerCard 合成冻结 record 时从 details.model 恢复展示；按用户决定不做磁盘扫描，存量会话无数据安静省略
+- decision: details 是唯一跨重启存活通道（压缩不回溯改写），只覆盖嵌入后派发的 worker；扫描 agent-sessions 头行可恢复存量但用户判定收益不足不做
+- modified:
+  - `src/main/services/SubagentService.ts|src/main/services/subagentTools.ts|src/renderer/src/components/workbench/agent/SubagentWorkerCard.tsx|docs/agent/agent-subagent-dev-plan.md`
+
+### 09:50 | Codex
+
+- done: 将 Agent Worker 卡片 turn 用量统计从 ↻ 符号改为明确的轮文案
+- context: 用户询问模型卡片红框内 ↻2 的含义并确认该符号容易造成刷新/重试误解，要求改为 2轮 形式。
+- decision: 统计串保持与 2工具/11k/12.3s 同一 compact 格式：运行中 2/15轮，终态 2轮。
+- modified:
+  - `src/renderer/src/components/workbench/agent/workerShared.tsx`
+
+### 09:47 | Codex
+
+- done: Worker 卡片展示实际使用模型：装配期解析结果写入 WorkerRecord.model，卡片统计串前段与抽屉头部显示模型 id，tooltip 给完整 provider/model-id
+- decision: 模型 id 并入统计串首段而非独立标签：与统计共享 shrink/truncate 收缩语义，窄面板不侵占 description 宽度预算；排队中未装配缺省不显示，resume 复用会话模型不变
+- modified:
+  - `src/main/services/SubagentService.ts|src/main/services/AgentSessionService.ts|src/shared/types/subagent.ts|src/renderer/src/components/workbench/agent/WorkerCard.tsx|src/renderer/src/components/workbench/agent/WorkerTranscriptDrawer.tsx|docs/agent/agent-subagent-dev-plan.md`
+
 ## 2026-12-06
 
 ### 23:59 | Codex
