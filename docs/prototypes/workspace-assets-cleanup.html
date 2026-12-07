@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MultiDeck · 工作区附件清理原型</title>
+  <!--
+  > Created: 2026-12-07 09:59 (Asia/Shanghai, +08:00)
+  孤儿图片资产清理方案高保真原型：扩展工作区设置「存储与维护」tab 的
+  「批量清除未引用照片」卡片，新增「文档已删除的附件」孤儿分组。
+  顶部工具条可切换关键状态：未扫描 / 扫描中 / 扫描结果 / 清理确认 / 已清理。
+  -->
+  <style>
+    :root {
+      --app-bg: #fcfcfc;
+      --panel-bg: rgba(255, 255, 255, 0.85);
+      --card-border: rgba(15, 23, 42, 0.1);
+      --inner-border: rgba(15, 23, 42, 0.06);
+      --inset-bg: rgba(248, 250, 252, 0.7);
+      --text-primary: #262626;
+      --text-secondary: #737373;
+      --text-faint: #a3a3a3;
+      --primary: #3b82f6;
+      --rose: #e11d48;
+      --rose-bg: rgba(255, 241, 242, 1);
+      --rose-bg-hover: rgba(255, 228, 230, 1);
+      --amber: #d97706;
+      --amber-bg: rgba(255, 251, 235, 0.85);
+      --amber-border: rgba(217, 119, 6, 0.28);
+      --emerald: #059669;
+      --hover-bg: rgba(0, 0, 0, 0.05);
+      --font-sans: "Google Sans Flex", "Google Sans", "Noto Sans SC", "Helvetica Neue", sans-serif;
+      --font-mono: "JetBrains Mono", Consolas, monospace;
+      --shadow-popover: 0 12px 40px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+
+    html.dark {
+      --app-bg: #111318;
+      --panel-bg: rgba(30, 32, 38, 0.92);
+      --card-border: rgba(255, 255, 255, 0.1);
+      --inner-border: rgba(255, 255, 255, 0.07);
+      --inset-bg: rgba(255, 255, 255, 0.04);
+      --text-primary: #e5e5e5;
+      --text-secondary: #9ca3af;
+      --text-faint: #6b7280;
+      --primary: #60a5fa;
+      --rose: #fb7185;
+      --rose-bg: rgba(136, 19, 55, 0.4);
+      --rose-bg-hover: rgba(159, 18, 57, 0.45);
+      --amber: #fbbf24;
+      --amber-bg: rgba(120, 53, 15, 0.3);
+      --amber-border: rgba(217, 119, 6, 0.4);
+      --emerald: #34d399;
+      --hover-bg: rgba(255, 255, 255, 0.06);
+      --shadow-popover: 0 12px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
+
+    body {
+      font-family: var(--font-sans);
+      color: var(--text-primary);
+      background: var(--app-bg);
+      min-height: 100vh;
+    }
+
+    button { font-family: inherit; border: none; background: none; color: inherit; cursor: pointer; }
+
+    /* ---------- 原型控制台 ---------- */
+    .proto-bar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--card-border);
+      flex-wrap: wrap;
+    }
+    .proto-bar .label {
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--text-secondary);
+      margin-right: 2px;
+    }
+    .proto-btn {
+      font-size: 12px;
+      line-height: 16px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--card-border);
+      color: var(--text-secondary);
+      transition: all 0.15s;
+    }
+    .proto-btn:hover { color: var(--text-primary); background: var(--hover-bg); }
+    .proto-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+      font-weight: 600;
+    }
+    .proto-sep { width: 1px; height: 18px; background: var(--card-border); margin: 0 4px; }
+    .proto-note {
+      font-size: 11px;
+      color: var(--text-faint);
+      margin-left: auto;
+    }
+
+    /* ---------- 模拟工作台背景 ---------- */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      display: flex;
+      opacity: 0.55;
+      pointer-events: none;
+    }
+    .backdrop .col { border-right: 1px solid var(--inner-border); padding: 18px 14px; }
+    .backdrop .col-1 { width: 240px; }
+    .backdrop .col-2 { flex: 1; }
+    .backdrop .col-3 { width: 300px; border-right: none; }
+    .skel {
+      border-radius: 6px;
+      background: var(--inner-border);
+      margin-bottom: 10px;
+    }
+
+    /* ---------- 工作区设置弹层 ---------- */
+    .stage {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      justify-content: center;
+      padding: 36px 20px 60px;
+    }
+    .popover {
+      width: 460px;
+      max-width: calc(100vw - 32px);
+      background: var(--panel-bg);
+      backdrop-filter: blur(8px) saturate(145%);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      box-shadow: var(--shadow-popover);
+      overflow: hidden;
+    }
+    .popover-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px 0;
+    }
+    .popover-title {
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .popover-close {
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      color: var(--text-secondary);
+    }
+    .popover-close:hover { background: var(--hover-bg); color: var(--text-primary); }
+
+    .tabs {
+      display: flex;
+      gap: 2px;
+      padding: 4px 14px 0;
+      border-bottom: 1px solid var(--inner-border);
+    }
+    .tab {
+      position: relative;
+      padding: 8px 12px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      transition: color 0.15s;
+    }
+    .tab:hover { color: var(--text-primary); }
+    .tab.active { font-weight: 600; color: var(--primary); }
+    .tab.active::after {
+      content: '';
+      position: absolute;
+      left: 4px;
+      right: 4px;
+      bottom: -1px;
+      height: 2px;
+      border-radius: 2px;
+      background: var(--primary);
+    }
+
+    .popover-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* ---------- 卡片通用 ---------- */
+    .card {
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .card-dim {
+      background: var(--inset-bg);
+    }
+    .card h3 {
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 600;
+    }
+    .caption {
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--text-secondary);
+    }
+    .mono { font-family: var(--font-mono); }
+    .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* ---------- 清理卡片分组 ---------- */
+    .group-block + .group-block {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--inner-border);
+    }
+    .group-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .group-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 600;
+    }
+    .group-title svg { flex-shrink: 0; }
+    .group-desc {
+      margin-top: 2px;
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--text-secondary);
+    }
+    .group-desc .ok { color: var(--emerald); }
+
+    .btn-scan {
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-secondary);
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .btn-scan:hover:not(:disabled) { background: var(--hover-bg); color: var(--text-primary); }
+    .btn-scan:disabled { opacity: 0.4; cursor: default; }
+
+    .btn-clean {
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 500;
+      color: var(--rose);
+      background: var(--rose-bg);
+      transition: background 0.15s;
+      white-space: nowrap;
+    }
+    .btn-clean:hover:not(:disabled) { background: var(--rose-bg-hover); }
+    .btn-clean:disabled { opacity: 0.4; cursor: default; }
+
+    .file-list {
+      margin-top: 8px;
+      max-height: 132px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .file-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .file-row .path {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--text-secondary);
+    }
+    .file-row .meta {
+      flex-shrink: 0;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--text-secondary);
+    }
+    .file-row .deleted-tag {
+      flex-shrink: 0;
+      font-size: 10px;
+      line-height: 14px;
+      padding: 0 5px;
+      border-radius: 4px;
+      color: var(--amber);
+      background: var(--amber-bg);
+      border: 1px solid var(--amber-border);
+    }
+
+    .notice-ok {
+      margin-top: 6px;
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--emerald);
+    }
+
+    /* 扫描中骨架 */
+    .scan-skeleton {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .spinner {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 2px solid var(--inner-border);
+      border-top-color: var(--primary);
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ---------- 确认对话框 ---------- */
+    .modal-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.18);
+    }
+    html.dark .modal-mask { background: rgba(0, 0, 0, 0.45); }
+    .modal-mask.show { display: flex; }
+    .modal {
+      width: 380px;
+      max-width: calc(100vw - 48px);
+      background: var(--panel-bg);
+      backdrop-filter: blur(8px) saturate(145%);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      box-shadow: var(--shadow-popover);
+      padding: 18px;
+    }
+    .modal h4 {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .modal p {
+      font-size: 14px;
+      line-height: 21px;
+      color: var(--text-secondary);
+    }
+    .modal .actions {
+      margin-top: 16px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .btn-secondary {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1px solid var(--card-border);
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+    .btn-secondary:hover { color: var(--text-primary); background: var(--hover-bg); }
+    .btn-danger {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      color: #fff;
+      background: #dc2626;
+    }
+    .btn-danger:hover { background: #b91c1c; }
+
+    /* ---------- 设计说明 ---------- */
+    .notes {
+      position: relative;
+      z-index: 1;
+      max-width: 460px;
+      margin: 0 auto;
+      padding: 0 20px 60px;
+      font-size: 12px;
+      line-height: 20px;
+      color: var(--text-secondary);
+    }
+    .notes h2 {
+      font-size: 14px;
+      color: var(--text-primary);
+      margin-bottom: 8px;
+    }
+    .notes ul { padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+    .notes code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      background: var(--inset-bg);
+      border: 1px solid var(--inner-border);
+      border-radius: 4px;
+      padding: 0 4px;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <!-- 原型控制台 -->
+  <div class="proto-bar">
+    <span class="label">状态</span>
+    <button class="proto-btn active" data-state="initial">未扫描</button>
+    <button class="proto-btn" data-state="scanning">扫描中</button>
+    <button class="proto-btn" data-state="results">扫描结果</button>
+    <button class="proto-btn" data-state="partial">仅孤儿/仅未引用</button>
+    <button class="proto-btn" data-state="cleaned">已清理</button>
+    <span class="proto-sep"></span>
+    <button class="proto-btn" id="toggle-dark">明暗切换</button>
+    <span class="proto-note">原型 · 点击「清除」可体验确认弹窗</span>
+  </div>
+
+  <!-- 模拟工作台背景 -->
+  <div class="backdrop">
+    <div class="col col-1">
+      <div class="skel" style="width:60%;height:14px"></div>
+      <div class="skel" style="width:85%;height:10px"></div>
+      <div class="skel" style="width:75%;height:10px"></div>
+      <div class="skel" style="width:90%;height:10px"></div>
+      <div class="skel" style="width:70%;height:10px"></div>
+      <div class="skel" style="width:80%;height:10px"></div>
+      <div class="skel" style="width:65%;height:10px"></div>
+    </div>
+    <div class="col col-2">
+      <div class="skel" style="width:40%;height:20px;margin-bottom:18px"></div>
+      <div class="skel" style="width:95%;height:10px"></div>
+      <div class="skel" style="width:88%;height:10px"></div>
+      <div class="skel" style="width:92%;height:10px"></div>
+      <div class="skel" style="width:60%;height:10px;margin-bottom:18px"></div>
+      <div class="skel" style="width:95%;height:120px"></div>
+    </div>
+    <div class="col col-3">
+      <div class="skel" style="width:50%;height:14px"></div>
+      <div class="skel" style="width:100%;height:80px"></div>
+      <div class="skel" style="width:100%;height:80px"></div>
+    </div>
+  </div>
+
+  <!-- 工作区设置弹层 -->
+  <div class="stage">
+    <div class="popover">
+      <div class="popover-header">
+        <span class="popover-title">工作区设置</span>
+        <button class="popover-close" aria-label="关闭">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="tabs">
+        <button class="tab">代码与忽略</button>
+        <button class="tab active">存储与维护</button>
+      </div>
+
+      <div class="popover-body">
+        <!-- 上下文卡片：会话归档目录（现状，弱化呈现） -->
+        <section class="card card-dim">
+          <div class="row-between">
+            <h3>会话归档目录</h3>
+            <span class="caption mono">工作区相对路径</span>
+          </div>
+          <div class="caption mono" style="margin-top:6px;padding:6px 8px;border:1px solid var(--inner-border);border-radius:6px;color:var(--text-primary)">conversations</div>
+        </section>
+
+        <!-- ★ 改造对象：附件清理卡片 -->
+        <section class="card" id="cleanup-card">
+          <div class="row-between">
+            <div style="min-width:0">
+              <h3>附件清理</h3>
+              <p class="caption" style="margin-top:2px" id="card-summary">扫描 assets/ 附件目录中的孤儿附件与未引用图片，删除走系统回收站</p>
+            </div>
+            <button class="btn-scan" id="btn-scan" disabled>扫描</button>
+          </div>
+          <p class="caption hidden" id="skip-note" style="margin-top:4px"></p>
+
+          <!-- 扫描中 -->
+          <div class="scan-skeleton hidden" id="scan-skeleton">
+            <span class="spinner"></span>
+            <span>正在扫描工作区附件目录…</span>
+          </div>
+
+          <!-- 分组一：文档已删除的附件（孤儿目录） -->
+          <div class="group-block hidden" id="group-orphan">
+            <div class="group-head">
+              <div style="min-width:0">
+                <div class="group-title">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                  文档已删除的附件
+                </div>
+                <p class="group-desc" id="orphan-desc"></p>
+              </div>
+              <button class="btn-clean hidden" id="btn-clean-orphan"></button>
+            </div>
+            <div class="file-list hidden" id="orphan-list"></div>
+          </div>
+
+          <!-- 分组二：正文未引用的图片（现存文档内） -->
+          <div class="group-block hidden" id="group-unref">
+            <div class="group-head">
+              <div style="min-width:0">
+                <div class="group-title">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                  正文未引用的图片
+                </div>
+                <p class="group-desc" id="unref-desc"></p>
+              </div>
+              <button class="btn-clean hidden" id="btn-clean-unref"></button>
+            </div>
+            <div class="file-list hidden" id="unref-list"></div>
+          </div>
+
+          <p class="notice-ok hidden" id="clean-notice"></p>
+        </section>
+
+        <!-- 上下文卡片：全局默认工作区（现状，弱化呈现） -->
+        <section class="card card-dim">
+          <div class="row-between">
+            <h3>全局默认工作区</h3>
+          </div>
+          <p class="caption mono" style="margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">C:\Users\DMX\Documents\MultiDeck Vault</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 确认对话框 -->
+  <div class="modal-mask" id="modal-mask">
+    <div class="modal">
+      <h4 id="modal-title">移至回收站</h4>
+      <p id="modal-text"></p>
+      <div class="actions">
+        <button class="btn-secondary" id="modal-cancel">取消</button>
+        <button class="btn-danger" id="modal-confirm">移至回收站</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设计说明 -->
+  <div class="notes">
+    <h2>设计说明</h2>
+    <ul>
+      <li>卡片标题由「批量清除未引用照片」改为「附件清理」，内部分两组：<b>文档已删除的附件</b>（孤儿目录整组）与<b>正文未引用的图片</b>（现存文档内）——两类风险不同，分组呈现、分开确认。</li>
+      <li>一次扫描同时产出两组结果（同一次目录遍历，主进程 <code>findWorkspaceUnreferencedImages</code> 扩展，不增加第二次 IO）。扫描入口保留在卡片头部，组内只放各自的清理按钮。</li>
+      <li>孤儿组行内带「文档已删」标记，路径指向 <code>assets/&lt;文档名&gt;/</code> 目录本身——孤儿清理按<b>整目录</b>移至回收站（含非图片残留文件），而不是逐文件。</li>
+      <li><b>跨文档反向引用保护（审核修正 P1）</b>：文件树拖拽图片进编辑器是「原地引用」（<code>wikiLinkTypeahead</code>），文档 B 可以合法引用文档 A 的 assets 文件。因此扫描时把所有存活文档正文合并为语料，候选文件路径/文件名仍被任何文档引用的<b>一律剔除</b>，只在卡片头部给一行计数提示——这条同时修正了现有未引用扫描的存量假阳性。</li>
+      <li><b>孤儿判定收窄（审核修正 P2）</b>：只有子目录名以文档扩展名结尾（<code>X.md / X.markdown / X.txt / X.html / X.htm</code>）且同级不存在该文档时才判孤儿；用户手工建的 <code>assets/icons/</code>、<code>assets/素材/</code> 这类共享目录永不入选。</li>
+      <li>空分组不渲染「0 项」占位列表，只在描述行显示结果；完全没有发现时卡片回到一行总结文案，不制造噪音。</li>
+      <li>两组清理确认分开：孤儿组强调「整目录」，未引用组强调「正文可能经编辑后引用已变化」。均明确移至系统回收站可恢复，不加额外警示色块。</li>
+      <li><b>源头修复统一为同一份扩展名集合（审核修正 P3）</b>：<code>deleteNode</code> 级联回收、<code>renameNode</code> 附件迁移、<code>moveNode</code> 跨工作区附件迁移三处目前都只认 Markdown 扩展名，统一扩展为 <code>.md/.markdown/.txt/.html/.htm</code>——否则 HTML 文档的删除/重命名/跨工作区移动会持续制造新孤儿与断链。</li>
+      <li>UI 形态取舍：独立审核建议过「单列表+状态标签」的更简形态，保留两组是因为两类清理语义不同（整目录 vs 逐文件）、确认文案必须分开；两组收在同一张卡片内，符合合并相关配置的惯例。</li>
+    </ul>
+  </div>
+
+  <script>
+    // ---------- 模拟数据 ----------
+    const ORPHAN_GROUPS = [
+      { path: 'notes/assets/产品调研笔记.md', deletedDoc: 'notes/产品调研笔记.md', files: 6, bytes: 2.4 * 1024 * 1024 },
+      { path: 'assets/会议纪要 2026-10.md', deletedDoc: '会议纪要 2026-10.md', files: 3, bytes: 861 * 1024 },
+      { path: 'reading/assets/Web- clip.html', deletedDoc: 'reading/Web- clip.html', files: 12, bytes: 5.1 * 1024 * 1024 }
+    ];
+    const UNREF_GROUPS = [
+      { documentPath: 'notes/竞品分析.md', count: 4, bytes: 1.2 * 1024 * 1024 },
+      { documentPath: 'inbox/随手记.md', count: 2, bytes: 340 * 1024 },
+      { documentPath: 'projects/multideck/发布清单.md', count: 1, bytes: 96 * 1024 }
+    ];
+
+    function fmt(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    // ---------- 元素 ----------
+    const el = id => document.getElementById(id);
+    const btnScan = el('btn-scan');
+    const cardSummary = el('card-summary');
+    const scanSkeleton = el('scan-skeleton');
+    const groupOrphan = el('group-orphan');
+    const groupUnref = el('group-unref');
+    const orphanDesc = el('orphan-desc');
+    const unrefDesc = el('unref-desc');
+    const orphanList = el('orphan-list');
+    const unrefList = el('unref-list');
+    const btnCleanOrphan = el('btn-clean-orphan');
+    const btnCleanUnref = el('btn-clean-unref');
+    const cleanNotice = el('clean-notice');
+    const skipNote = el('skip-note');
+    const modalMask = el('modal-mask');
+    const modalText = el('modal-text');
+
+    // 当前各组是否还有数据（模拟清理后的状态变化）
+    let state = {
+      orphanGroups: [],
+      unrefGroups: [],
+      scanned: false
+    };
+
+    function totalBytes(groups) { return groups.reduce((s, g) => s + g.bytes, 0); }
+    function totalCount(groups, key) { return groups.reduce((s, g) => s + g[key], 0); }
+
+    function renderGroup({ container, list, desc, btn, groups, countKey, countNoun, emptyText, rowRender }) {
+      const has = groups.length > 0;
+      if (!state.scanned) { container.classList.add('hidden'); return; }
+      container.classList.remove('hidden');
+      if (!has) {
+        desc.innerHTML = '<span class="ok">无</span>';
+        btn.classList.add('hidden');
+        list.classList.add('hidden');
+        list.innerHTML = '';
+        return;
+      }
+      const count = totalCount(groups, countKey);
+      desc.textContent = `${count} ${countNoun} · ${fmt(totalBytes(groups))} · ${groups.length} 处`;
+      btn.textContent = `清除 ${count} ${countNoun}`;
+      btn.classList.remove('hidden');
+      list.innerHTML = groups.map(rowRender).join('');
+      list.classList.remove('hidden');
+    }
+
+    function renderResults() {
+      scanSkeleton.classList.add('hidden');
+      btnScan.disabled = false;
+      btnScan.textContent = '重新扫描';
+
+      const orphanCount = totalCount(state.orphanGroups, 'files');
+      const unrefCount = totalCount(state.unrefGroups, 'count');
+      const totalAll = orphanCount + unrefCount;
+      cardSummary.textContent = totalAll > 0
+        ? `已扫描 24 篇含附件文档，发现 ${totalAll} 项可清理（${fmt(totalBytes(state.orphanGroups) + totalBytes(state.unrefGroups))}）`
+        : '已扫描 24 篇含附件文档，无需清理的附件';
+
+      // 跨文档反向引用保护：仍被任一存活文档引用的文件不入清理候选，只给计数提示
+      const skipped = state.skippedReferenced ?? 0;
+      if (skipped > 0) {
+        skipNote.textContent = `${skipped} 个文件仍被其他文档引用，已自动跳过`;
+        skipNote.classList.remove('hidden');
+      } else {
+        skipNote.classList.add('hidden');
+      }
+
+      renderGroup({
+        container: groupOrphan, list: orphanList, desc: orphanDesc, btn: btnCleanOrphan,
+        groups: state.orphanGroups, countKey: 'files', countNoun: '个文件', emptyText: '无',
+        rowRender: g => `
+          <div class="file-row" title="${g.path}">
+            <span class="path">${g.path}</span>
+            <span class="deleted-tag">文档已删</span>
+            <span class="meta">${g.files} 项 · ${fmt(g.bytes)}</span>
+          </div>`
+      });
+      renderGroup({
+        container: groupUnref, list: unrefList, desc: unrefDesc, btn: btnCleanUnref,
+        groups: state.unrefGroups, countKey: 'count', countNoun: '张', emptyText: '无',
+        rowRender: g => `
+          <div class="file-row" title="${g.documentPath}">
+            <span class="path">${g.documentPath}</span>
+            <span class="meta">${g.count} 张 · ${fmt(g.bytes)}</span>
+          </div>`
+      });
+    }
+
+    // ---------- 状态机 ----------
+    function setState(name) {
+      document.querySelectorAll('.proto-btn[data-state]').forEach(b =>
+        b.classList.toggle('active', b.dataset.state === name));
+      cleanNotice.classList.add('hidden');
+      skipNote.classList.add('hidden');
+      btnScan.disabled = false;
+
+      if (name === 'initial') {
+        state = { orphanGroups: [], unrefGroups: [], scanned: false, skippedReferenced: 0 };
+        btnScan.textContent = '扫描';
+        cardSummary.textContent = '扫描 assets/ 附件目录中的孤儿附件与未引用图片，删除走系统回收站';
+        scanSkeleton.classList.add('hidden');
+        groupOrphan.classList.add('hidden');
+        groupUnref.classList.add('hidden');
+      } else if (name === 'scanning') {
+        state = { orphanGroups: [], unrefGroups: [], scanned: false, skippedReferenced: 0 };
+        btnScan.textContent = '扫描中…';
+        btnScan.disabled = true;
+        cardSummary.textContent = '扫描 assets/ 附件目录中的孤儿附件与未引用图片，删除走系统回收站';
+        scanSkeleton.classList.remove('hidden');
+        groupOrphan.classList.add('hidden');
+        groupUnref.classList.add('hidden');
+      } else if (name === 'results') {
+        state = { orphanGroups: ORPHAN_GROUPS.slice(), unrefGroups: UNREF_GROUPS.slice(), scanned: true, skippedReferenced: 2 };
+        renderResults();
+      } else if (name === 'partial') {
+        // 只有孤儿组、未引用组为空：验证空分组的克制表达
+        state = { orphanGroups: ORPHAN_GROUPS.slice(0, 1), unrefGroups: [], scanned: true, skippedReferenced: 0 };
+        renderResults();
+      } else if (name === 'cleaned') {
+        state = { orphanGroups: [], unrefGroups: [], scanned: true, skippedReferenced: 0 };
+        renderResults();
+        cleanNotice.textContent = '已移至回收站 21 个文件（8.7 MB），可在系统回收站恢复';
+        cleanNotice.classList.remove('hidden');
+      }
+    }
+
+    // ---------- 交互 ----------
+    document.querySelectorAll('.proto-btn[data-state]').forEach(b =>
+      b.addEventListener('click', () => setState(b.dataset.state)));
+
+    el('toggle-dark').addEventListener('click', () =>
+      document.documentElement.classList.toggle('dark'));
+
+    // 扫描按钮演示：initial -> scanning -> results
+    btnScan.addEventListener('click', () => {
+      if (btnScan.disabled) return;
+      setState('scanning');
+      setTimeout(() => setState('results'), 900);
+    });
+
+    // 清理确认
+    let pendingClean = null;
+    function openConfirm(text, onConfirm) {
+      modalText.textContent = text;
+      modalMask.classList.add('show');
+      pendingClean = onConfirm;
+    }
+    btnCleanOrphan.addEventListener('click', () => {
+      const count = totalCount(state.orphanGroups, 'files');
+      const dirs = state.orphanGroups.length;
+      openConfirm(
+        `确定将 ${dirs} 个已删除文档的附件目录（共 ${count} 个文件，${fmt(totalBytes(state.orphanGroups))}）移至系统回收站吗？目录内全部文件会一并回收，可在回收站恢复。`,
+        () => {
+          const bytes = totalBytes(state.orphanGroups);
+          state.orphanGroups = [];
+          renderResults();
+          cleanNotice.textContent = `已移至回收站 ${count} 个文件（${fmt(bytes)}），可在系统回收站恢复`;
+          cleanNotice.classList.remove('hidden');
+        }
+      );
+    });
+    btnCleanUnref.addEventListener('click', () => {
+      const count = totalCount(state.unrefGroups, 'count');
+      openConfirm(
+        `确定将 ${count} 张正文未引用的图片（${fmt(totalBytes(state.unrefGroups))}，涉及 ${state.unrefGroups.length} 篇文档）移至系统回收站吗？删除后可在回收站恢复。`,
+        () => {
+          const bytes = totalBytes(state.unrefGroups);
+          state.unrefGroups = [];
+          renderResults();
+          cleanNotice.textContent = `已移至回收站 ${count} 张图片（${fmt(bytes)}），可在系统回收站恢复`;
+          cleanNotice.classList.remove('hidden');
+        }
+      );
+    });
+    el('modal-cancel').addEventListener('click', () => modalMask.classList.remove('show'));
+    modalMask.addEventListener('click', e => { if (e.target === modalMask) modalMask.classList.remove('show'); });
+    el('modal-confirm').addEventListener('click', () => {
+      modalMask.classList.remove('show');
+      if (pendingClean) pendingClean();
+      pendingClean = null;
+    });
+
+    // 默认状态：扫描结果
+    setState('results');
+    document.querySelector('.proto-btn[data-state="results"]').classList.add('active');
+    document.querySelector('.proto-btn[data-state="initial"]').classList.remove('active');
+  </script>
+</body>
+</html>

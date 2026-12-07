@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<!-- Created: 2026-12-07 13:10 (Asia/Shanghai) -->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>主/副侧边栏模型 · 高保真交互原型</title>
+<script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    background: #eef2f9; color: #1f2937; overflow: hidden; user-select: none;
+  }
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.12); border-radius: 9999px; }
+  .dark-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .glass { background: rgba(255,255,255,0.82); backdrop-filter: blur(14px) saturate(1.4); }
+  #doc-body, #doc-body * { user-select: text; }
+  .term-body, .term-body * { user-select: text; }
+  @keyframes flashIn {
+    0% { box-shadow: inset 0 0 0 2px rgba(59,130,246,0); }
+    25% { box-shadow: inset 0 0 0 2px rgba(59,130,246,0.85); }
+    100% { box-shadow: inset 0 0 0 2px rgba(59,130,246,0); }
+  }
+  .flash-in { animation: flashIn 1.2s ease-out 1; }
+  @keyframes dotPulse { 0%,100% { opacity:1; transform:scale(1);} 50% { opacity:.45; transform:scale(.8);} }
+  .dot-pulse { animation: dotPulse 1.2s ease-in-out infinite; }
+  @keyframes railHint { 0%,100% { background: transparent; } 50% { background: rgba(59,130,246,0.25); } }
+  .rail-hint { animation: railHint .7s ease-in-out 2; }
+  .glass-menu {
+    background: rgba(255,255,255,0.96); backdrop-filter: blur(8px) saturate(145%);
+    border: 1px solid rgba(226,232,240,0.9); border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(15,23,42,.16), 0 2px 8px rgba(15,23,42,.07), inset 0 1px 0 rgba(255,255,255,.9);
+  }
+  .menu-row { transition: background .12s; }
+  .menu-row:hover { background: rgba(243,244,246,.85); }
+  .menu-row.disabled { opacity: .42; pointer-events: none; }
+  #meta-guide {
+    position: fixed; left: 14px; bottom: 14px; z-index: 200; width: 320px;
+    border-radius: 14px; padding: 12px 14px;
+    background: rgba(250,250,255,.94); border: 1.5px dashed #a78bfa;
+    box-shadow: 0 10px 34px rgba(76,29,149,.14); backdrop-filter: blur(10px);
+  }
+  #meta-guide .scenario-btn {
+    display: flex; width: 100%; text-align: left; align-items: center; gap: 7px;
+    border: 1px solid #ede9fe; background: #fff; color: #4c1d95;
+    font-size: 12px; border-radius: 8px; padding: 5px 9px; margin-top: 5px; cursor: pointer;
+  }
+  #meta-guide .scenario-btn:hover { background: #f5f3ff; border-color: #c4b5fd; }
+  #meta-guide .scenario-btn .num {
+    width: 15px; height: 15px; border-radius: 99px; background: #ede9fe; color: #6d28d9;
+    font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  #meta-state {
+    margin-top: 8px; font-family: Consolas, monospace; font-size: 10px; line-height: 1.5;
+    color: #7c3aed; background: #f5f3ff; border-radius: 7px; padding: 5px 8px; white-space: pre-wrap;
+  }
+  #toast {
+    position: fixed; right: 20px; bottom: 18px; z-index: 210; max-width: 400px;
+    background: rgba(30,27,75,.92); color: #e0e7ff; font-size: 12px; line-height: 1.55;
+    border-radius: 10px; padding: 9px 13px; box-shadow: 0 8px 30px rgba(15,23,42,.3);
+    opacity: 0; transform: translateY(8px); transition: opacity .25s, transform .25s; pointer-events: none;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+  .icon-host { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; }
+  .icon-host svg { display: block; width: 100%; height: 100%; }
+  input, textarea { user-select: text; }
+  input:focus, textarea:focus { outline: none; }
+  /* 副栏 dock 图标 */
+  .dock-icon { transition: background .12s, box-shadow .12s; }
+  /* dock 右键菜单 */
+  .ctx-row { transition: background .12s; }
+  .ctx-row:hover { background: rgba(243,244,246,.9); }
+  .ctx-row.danger:hover { background: rgba(254,242,242,.95); color: #e11d48; }
+</style>
+</head>
+<body>
+
+<div id="app" class="w-screen h-screen flex flex-col overflow-hidden">
+
+  <!-- 标题栏 -->
+  <div class="glass relative z-[60] flex items-center h-[42px] shrink-0 border-b border-black/[0.06] select-none">
+    <div class="flex items-center pl-4 gap-3">
+      <div class="flex items-center rounded-[9px] bg-black/[0.045] p-[3px] gap-[2px]">
+        <button class="px-2.5 h-[22px] rounded-[7px] text-[12px] text-gray-500">自由组合</button>
+        <button class="px-2.5 h-[22px] rounded-[7px] text-[12px] font-medium text-[#2563eb] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.12)]">知识库</button>
+        <button class="px-2.5 h-[22px] rounded-[7px] text-[12px] text-gray-500">任务分配</button>
+        <button class="px-2.5 h-[22px] rounded-[7px] text-[12px] text-gray-500">辩论</button>
+      </div>
+    </div>
+    <div class="absolute left-1/2 -translate-x-1/2 flex items-center gap-1 max-w-[46%]">
+      <div class="flex items-center gap-1.5 pl-2 pr-1 h-[26px] rounded-lg bg-white border border-black/[0.07] shadow-sm">
+        <span class="w-3 h-3 icon-host text-emerald-600" data-icon="file-text"></span>
+        <span class="text-[12px] text-gray-700 whitespace-nowrap">表格 agent benchmark 调研笔记.md</span>
+        <button class="w-4 h-4 flex items-center justify-center rounded text-gray-400"><span class="w-2.5 h-2.5 icon-host" data-icon="x"></span></button>
+      </div>
+    </div>
+    <div class="ml-auto flex items-center gap-0.5 pr-2">
+      <button id="master-btn" title="收起侧边栏（含主/副）" class="w-7 h-7 flex items-center justify-center rounded-lg transition-all text-gray-500 hover:text-gray-800 hover:bg-black/5">
+        <span class="w-4 h-4 icon-host" data-icon="panel-right-close"></span>
+      </button>
+      <div class="w-px h-4 bg-black/10 mx-1.5"></div>
+      <button class="w-8 h-7 flex items-center justify-center text-gray-400"><span class="w-3.5 h-3.5 icon-host" data-icon="minus"></span></button>
+      <button class="w-8 h-7 flex items-center justify-center text-gray-400"><span class="w-3 h-3 icon-host" data-icon="square"></span></button>
+      <button class="w-8 h-7 flex items-center justify-center text-gray-400 hover:bg-rose-500 hover:text-white"><span class="w-3.5 h-3.5 icon-host" data-icon="x"></span></button>
+    </div>
+  </div>
+
+  <!-- 主体 -->
+  <div class="flex flex-1 min-h-0 relative">
+
+    <!-- 左栏：文件树 -->
+    <div class="w-[200px] shrink-0 flex flex-col glass border-r border-black/[0.05]">
+      <div class="flex items-center gap-0.5 px-2.5 pt-2 pb-1.5">
+        <button class="w-6 h-6 flex items-center justify-center rounded-md text-gray-500 hover:bg-black/[0.05]"><span class="w-4 h-4 icon-host" data-icon="search"></span></button>
+        <button class="w-6 h-6 flex items-center justify-center rounded-md text-gray-500 hover:bg-black/[0.05]"><span class="w-4 h-4 icon-host" data-icon="file-plus-2"></span></button>
+        <button class="w-6 h-6 flex items-center justify-center rounded-md text-gray-500 hover:bg-black/[0.05]"><span class="w-4 h-4 icon-host" data-icon="folder-open"></span></button>
+        <button class="w-6 h-6 flex items-center justify-center rounded-md text-gray-500 hover:bg-black/[0.05]"><span class="w-4 h-4 icon-host" data-icon="refresh-ccw"></span></button>
+      </div>
+      <div class="flex-1 overflow-y-auto px-1.5 pb-2 text-[12.5px] text-gray-700" id="tree-list"></div>
+      <div class="border-t border-black/[0.06] px-3 py-2 flex items-center justify-between">
+        <span class="flex items-center gap-1.5 text-[12px] text-gray-600"><span class="w-3.5 h-3.5 icon-host text-amber-500" data-icon="folder-open"></span>DMX-Vault</span>
+        <span class="flex items-center gap-1 text-[11px] text-gray-400"><span class="w-3 h-3 icon-host" data-icon="git_branch"></span>master</span>
+      </div>
+    </div>
+
+    <!-- 中栏：编辑器 -->
+    <div class="flex-1 min-w-[320px] flex flex-col bg-white border-t border-l border-black/[0.05] rounded-tl-xl relative overflow-hidden">
+      <div class="flex-1 overflow-y-auto">
+        <div class="max-w-[620px] mx-auto px-8 pt-10 pb-32" id="doc-body" contenteditable="true" spellcheck="false">
+          <h1 class="text-[26px] leading-[1.35] font-bold text-gray-900 mb-1 outline-none">表格 Agent Benchmark 调研笔记</h1>
+          <p class="text-[11px] text-gray-400 mb-6">2026-11-30 · AI产品评测</p>
+          <p class="text-[15px] leading-[1.85] text-gray-800 mb-4">截至 2026 年底，主流表格 Benchmark 不再只考单表问答。电子表格类基准直接检验最终生成的 .xlsx 工作簿状态，并引入 VLM 与智能体裁判验证图表和动态公式。</p>
+          <h2 class="text-[19px] font-bold text-gray-900 mt-7 mb-3">评测对象与判定方式分化为两大阵营</h2>
+          <p class="text-[15px] leading-[1.85] text-gray-800 mb-4">评估大模型处理表格的能力，核心分歧在于"评什么产出物"与"用什么方式打分"。过去两年间，学术界与工业界逐步形成了两条截然不同的评测路线。</p>
+        </div>
+      </div>
+      <div class="h-6 shrink-0 border-t border-black/[0.05] flex items-center justify-between px-3 text-[10px] text-gray-400 bg-white/60">
+        <span>Markdown · 1,248 字</span><span>Ctrl+S 保存</span>
+      </div>
+    </div>
+
+    <!-- ═══ 主侧边栏：单面板，类型切换保活，标题栏按钮控制开合 ═══ -->
+    <div id="primary" class="w-[360px] shrink-0 h-full flex flex-col bg-white border-t border-l border-black/[0.05] rounded-tl-xl overflow-hidden">
+      <!-- 统一 chrome：类型徽章（点击弹切换菜单）+ 分栏/关闭 -->
+      <div class="flex items-center h-[38px] shrink-0 pl-2 pr-1.5 gap-1.5 border-b border-black/[0.05]">
+        <button id="pri-badge" class="flex items-center gap-1.5 px-1.5 py-1 rounded-lg hover:bg-black/[0.04] transition-colors" title="切换主侧边栏面板类型">
+          <span id="pri-badge-icon"></span>
+          <span id="pri-badge-label" class="text-[12.5px] font-medium text-gray-700"></span>
+          <span class="w-3 h-3 icon-host text-gray-400" data-icon="chevron-down"></span>
+        </button>
+        <span id="pri-busy-dot" class="hidden w-2 h-2 rounded-full bg-emerald-500" title="后台有面板在运行"></span>
+        <div class="ml-auto flex items-center gap-0.5">
+          <button id="split-btn" title="开启副侧边栏" class="w-7 h-7 rounded-full flex items-center justify-center text-gray-500 hover:text-gray-800 hover:bg-black/[0.05] transition-colors">
+            <span class="w-[18px] h-[18px] icon-host" data-icon="columns-2"></span>
+          </button>
+          <button id="pri-close" title="关闭当前面板" class="w-7 h-7 rounded-full flex items-center justify-center text-gray-400 hover:text-rose-500 hover:bg-red-50 transition-colors">
+            <span class="w-4 h-4 icon-host" data-icon="x"></span>
+          </button>
+        </div>
+      </div>
+      <div id="pri-body" class="flex-1 min-h-0 relative"></div>
+    </div>
+
+    <!-- ═══ 副侧边栏：面板内容 + 右侧垂直 dock（图标切换，右键移动/关闭） ═══ -->
+    <div id="secondary" class="w-[416px] shrink-0 h-full flex bg-white border-t border-l border-black/[0.06] overflow-hidden">
+      <div id="sec-body" class="flex-1 min-w-0 min-h-0 relative"></div>
+      <div id="dock" class="w-[36px] shrink-0 flex flex-col items-center pt-1.5 pb-1.5 bg-[#f1f3f8] border-l border-black/[0.05]">
+        <div id="dock-icons" class="flex flex-col items-center gap-1 w-full overflow-y-auto no-scrollbar"></div>
+        <button id="sec-add" title="打开新面板" class="w-7 h-7 mt-1 shrink-0 rounded-[8px] flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors">
+          <span class="w-[15px] h-[15px] icon-host" data-icon="plus"></span>
+        </button>
+        <button id="sec-hide" title="收起副侧边栏（面板保活）" class="w-7 h-7 mt-auto shrink-0 rounded-[8px] flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors">
+          <span class="w-4 h-4 icon-host" data-icon="chevron-right"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 浮层容器（菜单动态挂载） -->
+<div id="pop-layer"></div>
+
+<!-- 关闭终端确认对话框 -->
+<div id="confirm-mask" class="hidden fixed inset-0 z-[130] bg-black/25 flex items-center justify-center">
+  <div class="w-[380px] rounded-2xl bg-white shadow-2xl border border-black/[0.06] p-5">
+    <div class="flex items-center gap-2.5 mb-3">
+      <span class="w-8 h-8 rounded-[9px] bg-zinc-200/80 text-zinc-900 flex items-center justify-center"><span class="w-4 h-4 icon-host" data-icon="terminal"></span></span>
+      <div class="text-[14px] font-semibold text-gray-900">关闭终端面板？</div>
+    </div>
+    <p class="text-[12.5px] text-gray-600 leading-relaxed mb-2.5">该面板有进程正在运行，关闭将终止它们：</p>
+    <div class="rounded-lg bg-zinc-950 text-zinc-300 font-mono text-[11px] px-3 py-2.5 mb-4 space-y-1">
+      <div class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>node · pnpm run dev<span class="text-zinc-600 ml-auto">PID 21844</span></div>
+      <div class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>node · vite --port 5173<span class="text-zinc-600 ml-auto">PID 15320</span></div>
+    </div>
+    <div class="flex justify-end gap-2">
+      <button id="confirm-cancel" class="px-3.5 h-8 rounded-lg text-[12.5px] font-medium text-gray-600 hover:bg-black/[0.05] transition-colors">取消</button>
+      <button id="confirm-kill" class="px-3.5 h-8 rounded-lg text-[12.5px] font-medium text-white bg-rose-500 hover:bg-rose-600 transition-colors">终止并关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 原型说明层 -->
+<div id="meta-guide">
+  <div class="text-[12px] font-bold text-violet-900 mb-1">原型说明 · 主/副侧边栏模型</div>
+  <div class="text-[11px] text-violet-800/80 leading-relaxed">
+    主栏=单面板焦点区（类型切换保活），副栏=多面板容器，右侧垂直 dock 图标切换（AI 可多实例，图标即平台）。标题栏按钮控整体开合；副栏由分栏按钮控制，只收不毁；dock 图标<b>右键</b>=移至主栏/关闭。
+  </div>
+  <button class="scenario-btn" data-scenario="1"><span class="num">1</span>问 AI：路由落副栏，主栏不动</button>
+  <button class="scenario-btn" data-scenario="2"><span class="num">2</span>收起副栏：终端会话保活</button>
+  <button class="scenario-btn" data-scenario="3"><span class="num">3</span>关闭终端标签：进程确认</button>
+  <button class="scenario-btn" data-scenario="4"><span class="num">4</span>多开 AI：三个平台并排</button>
+  <button class="scenario-btn" data-scenario="5"><span class="num">5</span>交换：终端 ⇄ 主栏</button>
+  <button class="scenario-btn" data-scenario="6"><span class="num">6</span>整体收起与恢复</button>
+  <div id="meta-state"></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const ICONS = {
+  "sparkles": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/><path d=\"M20 2v4\"/><path d=\"M22 4h-4\"/><circle cx=\"4\" cy=\"20\" r=\"2\"/>",
+  "bot": "<path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/>",
+  "globe": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>",
+  "panel-right-close": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M15 3v18\"/><path d=\"m8 9 3 3-3 3\"/>",
+  "columns-2": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M12 3v18\"/>",
+  "x": "<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>",
+  "plus": "<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>",
+  "chevron-right": "<path d=\"m9 18 6-6-6-6\"/>",
+  "chevron-down": "<path d=\"m6 9 6 6 6-6\"/>",
+  "search": "<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>",
+  "file-plus-2": "<path d=\"M11.35 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v5.35\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M14 19h6\"/><path d=\"M17 16v6\"/>",
+  "folder-open": "<path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/>",
+  "refresh-ccw": "<path d=\"M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16\"/><path d=\"M16 16h5v5\"/>",
+  "file-text": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>",
+  "terminal": "<path d=\"M12 19h8\"/><path d=\"m4 17 6-6-6-6\"/>",
+  "diagram_flow_horizontal": "<path d=\"M8 12h.5a3.5 3.5 0 013.5 3.5 3.5 3.5 0 003.5 3.5h.5\"/><path d=\"M8.5 12A3.5 3.5 0 0012 8.5 3.5 3.5 0 0115.5 5h.5\"/><rect x=\"16\" y=\"16\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"16\" y=\"2\" width=\"6\" height=\"6\" rx=\"1\"/><rect x=\"2\" y=\"9\" width=\"6\" height=\"6\" rx=\"1\"/>",
+  "git_branch": "<path d=\"M15 6a9 9 0 0 0-9 9V3\"/><circle cx=\"18\" cy=\"6\" r=\"3\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/>",
+  "send": "<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"/><path d=\"m21.854 2.147-10.94 10.939\"/>",
+  "paperclip": "<path d=\"m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551\"/>",
+  "minus": "<path d=\"M5 12h14\"/>",
+  "square": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/>",
+  "copy": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>",
+  "rotate-ccw": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/>",
+  "arrow-left": "<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>",
+  "arrow-right": "<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>",
+  "lock": "<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>",
+  "zoom-in": "<circle cx=\"11\" cy=\"11\" r=\"8\"/><line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\"/><line x1=\"11\" x2=\"11\" y1=\"8\" y2=\"14\"/><line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\"/>",
+  "zoom-out": "<circle cx=\"11\" cy=\"11\" r=\"8\"/><line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\"/><line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\"/>",
+  "swap": "<path d=\"m16 3 4 4-4 4\"/><path d=\"M20 7H4\"/><path d=\"m8 21-4-4 4-4\"/><path d=\"M4 17h16\"/>"
+};
+ICONS['auto_awesome'] = ICONS['sparkles'];
+ICONS['smart_toy'] = ICONS['bot'];
+ICONS['public'] = ICONS['globe'];
+
+/* 品牌图标：simple-icons 官方路径（fill 模式，24 viewBox）。DeepSeek 无官方收录，用字母徽标兜底 */
+const BRAND = {
+  chatgpt: { name: 'ChatGPT', color: '#10a37f', path: "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z" },
+  gemini: { name: 'Gemini', color: '#1c64f2', path: "M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81" },
+  deepseek: { name: 'DeepSeek', color: '#4d6bfe', letter: 'D' }
+};
+
+function svgWrap(inner, fill) {
+  return '<svg class="w-full h-full" viewBox="0 0 24 24" fill="' + (fill ? 'currentColor' : 'none') + '"' + (fill ? '' : ' stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"') + ' aria-hidden="true">' + inner + '</svg>';
+}
+function hydrateIcons(root) {
+  (root || document).querySelectorAll('[data-icon]').forEach(function (host) {
+    var key = host.getAttribute('data-icon');
+    if (ICONS[key] && !host.dataset.hydrated) {
+      host.innerHTML = svgWrap(ICONS[key], false);
+      host.dataset.hydrated = '1';
+    }
+  });
+}
+function icon(name, cls) { return '<span class="icon-host ' + cls + '" data-icon="' + name + '"></span>'; }
+function brandIcon(platform, size) {
+  const b = BRAND[platform];
+  size = size || 13;
+  if (b.letter) {
+    return '<span class="rounded-[4px] flex items-center justify-center font-bold" style="width:' + size + 'px;height:' + size + 'px;font-size:' + (size - 4) + 'px;color:#fff;background:' + b.color + '">' + b.letter + '</span>';
+  }
+  return '<span class="icon-host" style="width:' + size + 'px;height:' + size + 'px;color:' + b.color + '">' + svgWrap('<path d=\"' + b.path + '\"/>', true) + '</span>';
+}
+
+/* ═══════════════════════════════════════════════════════════════
+ * 主/副侧边栏模型
+ * panels: 全部面板实例（一等对象，DOM 只建一次，移动即保活）
+ *   kind 'multi'（ai 平台实例 / agent 会话）可多开；'single'（browser/terminal/mindmap）单例
+ *   location: 'primary' | 'secondary'
+ * primary: 单面板 { current, cache:{type→panelId} } 切换保活；整体开合由标题栏控制
+ * secondary: 多标签容器 { tabs[], activeId, open }
+ * ═══════════════════════════════════════════════════════════════ */
+const state = {
+  panels: {},
+  primary: { current: null, cache: {} },
+  secondary: { tabs: [], activeId: null, open: true },
+  sidebarOpen: true,
+  seq: 0
+};
+let agentSeq = 0;
+
+const TYPE_LABEL = { ai: '网页 AI', agent: 'Agent', browser: '浏览器', mindmap: '思维导图', terminal: '终端' };
+const TYPE_ICON = { ai: 'auto_awesome', agent: 'smart_toy', browser: 'public', mindmap: 'diagram_flow_horizontal', terminal: 'terminal' };
+const TYPE_BADGE = {
+  ai: 'bg-blue-50 text-blue-600', agent: 'bg-pink-50 text-pink-600', browser: 'bg-cyan-50 text-cyan-600',
+  mindmap: 'bg-indigo-50 text-indigo-600', terminal: 'bg-zinc-200/80 text-zinc-900'
+};
+const TYPE_ORDER = ['ai', 'agent', 'browser', 'mindmap', 'terminal'];
+
+function panelLabel(p) {
+  if (p.kind === 'ai') return BRAND[p.platform].name;
+  if (p.kind === 'agent') return p.title || 'Agent';
+  return TYPE_LABEL[p.kind];
+}
+function panelBadgeHtml(p, size) {
+  size = size || 13;
+  if (p.kind === 'ai') return brandIcon(p.platform, size);
+  return icon(TYPE_ICON[p.kind], 'w-[' + size + 'px] h-[' + size + 'px]');
+}
+
+/* ── 面板内容构建（与上一版同源的高保真 mock） ── */
+function buildTerminal(p) {
+  const el = document.createElement('div');
+  el.className = 'flex flex-col h-full bg-[#141414]';
+  el.innerHTML =
+    '<div class="flex items-center h-[32px] shrink-0 bg-[#262626] pl-1.5 pr-1 gap-1">' +
+      '<div class="flex items-center gap-1.5 pl-2 pr-1.5 h-[22px] rounded-md bg-[#141414] text-[11px] text-zinc-200 border border-white/[0.08]">' +
+        '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>powershell' +
+      '</div>' +
+      '<div class="flex items-center pl-2 pr-2 h-[22px] rounded-md text-[11px] text-zinc-500 hover:bg-white/[0.06] cursor-pointer">pwsh</div>' +
+      '<button class="w-5 h-5 flex items-center justify-center rounded text-zinc-500 hover:text-zinc-200 hover:bg-white/10">' + icon('plus', 'w-3 h-3') + '</button>' +
+    '</div>' +
+    '<div class="flex-1 min-h-0 overflow-y-auto dark-scroll px-2.5 py-2 font-mono text-[11.5px] leading-[1.6] text-zinc-300 term-body" data-term-log>' +
+      '<div class="text-zinc-500">Windows PowerShell</div>' +
+      '<div class="mt-1"><span class="text-emerald-400">PS D:\\Project\\MultiChat-desk</span> pnpm run dev</div>' +
+      '<div class="text-zinc-400">> electron-vite dev</div>' +
+      '<div class="mt-1 text-cyan-300">vite v5.4.11 dev server running at:</div>' +
+      '<div class="text-cyan-300">➜ Local:   http://localhost:5173/</div>' +
+      '<div class="text-emerald-400">dev server ready in 1843 ms</div>' +
+    '</div>';
+  p.logEl = el.querySelector('[data-term-log]');
+  p.busy = true;
+  return el;
+}
+
+function buildAgent(p) {
+  const el = document.createElement('div');
+  el.className = 'flex flex-col h-full bg-white';
+  el.innerHTML =
+    '<div class="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-3">' +
+      '<div class="rounded-xl rounded-br-sm bg-[#f2f5fb] px-3 py-2 text-[12.5px] text-gray-800 leading-relaxed ml-6">帮我把这篇笔记的两大阵营部分重组一下，补一个对比表格</div>' +
+      '<div class="space-y-2 mr-1">' +
+        '<div class="flex items-center gap-1.5 text-[11px] text-gray-400">' + icon('file-text', 'w-3 h-3') + '读取 表格 agent benchmark 调研笔记.md</div>' +
+        '<div class="rounded-xl rounded-tl-sm border border-black/[0.06] px-3 py-2.5 text-[12.5px] text-gray-800 leading-relaxed">' +
+          '已完成重组：两大阵营部分现在按「评测对象 → 判定方式 → 代表基准」的并列结构展开，并在文末插入了一张四列对比表。另外对比表里「饱和趋势」一列我按原文 34.89% 的论述做了推断，建议你再核对一下。' +
+          '<div class="mt-2 pt-2 border-t border-black/[0.05] flex items-center gap-1">' +
+            '<button class="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 transition-colors" data-ask-ai>' + icon('auto_awesome', 'w-3 h-3') + '在侧边栏 AI 中提问</button>' +
+            '<button class="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-gray-500 hover:bg-black/[0.05] transition-colors">' + icon('copy', 'w-3 h-3') + '复制</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="shrink-0 p-2.5 border-t border-black/[0.05]">' +
+      '<div class="rounded-xl border border-black/[0.08] bg-white shadow-sm px-3 pt-2 pb-1.5">' +
+        '<textarea rows="2" placeholder="继续追问，或下达新任务…" class="w-full text-[12.5px] text-gray-800 placeholder-gray-400 resize-none bg-transparent"></textarea>' +
+        '<div class="flex items-center justify-between">' +
+          '<div class="flex items-center gap-1 text-gray-400"><span class="w-4 h-4 icon-host" data-icon="paperclip"></span></div>' +
+          '<button class="w-6 h-6 rounded-full bg-[#2563eb] text-white flex items-center justify-center">' + icon('send', 'w-3 h-3') + '</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  p.busy = true;
+  return el;
+}
+
+function buildAi(p) {
+  const b = BRAND[p.platform];
+  const el = document.createElement('div');
+  el.className = 'flex flex-col h-full bg-white';
+  el.innerHTML =
+    '<div class="flex-1 min-h-0 overflow-y-auto px-3 py-3">' +
+      '<div class="h-full flex flex-col items-center justify-center text-gray-300 gap-2" data-ai-empty>' +
+        '<div class="text-[12px] text-gray-400 text-center px-6">向 ' + b.name + ' 提问，或从文档/Agent 路由内容过来</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="shrink-0 p-2.5 border-t border-black/[0.05]">' +
+      '<div class="rounded-xl border border-black/[0.08] bg-white shadow-sm px-3 pt-2 pb-1.5">' +
+        '<textarea rows="2" placeholder="输入问题…" class="w-full text-[12.5px] text-gray-800 placeholder-gray-400 resize-none bg-transparent" data-ai-input></textarea>' +
+        '<div class="flex items-center justify-between">' +
+          '<div class="flex items-center gap-1 text-gray-400"><span class="w-4 h-4 icon-host" data-icon="paperclip"></span></div>' +
+          '<button class="w-6 h-6 rounded-full flex items-center justify-center text-white" style="background:' + b.color + '">' + icon('send', 'w-3 h-3') + '</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  return el;
+}
+
+function buildBrowser(p) {
+  const el = document.createElement('div');
+  el.className = 'flex flex-col h-full bg-white';
+  el.innerHTML =
+    '<div class="flex items-center gap-1 px-2 py-1 border-b border-black/[0.05] shrink-0">' +
+      '<span class="w-4 h-4 icon-host text-gray-400" data-icon="arrow-left"></span>' +
+      '<span class="w-4 h-4 icon-host text-gray-500" data-icon="arrow-right"></span>' +
+      '<span class="w-4 h-4 icon-host text-gray-500" data-icon="rotate-ccw"></span>' +
+      '<div class="flex-1 flex items-center gap-1.5 h-[24px] px-2.5 rounded-full bg-black/[0.04] text-[11px] text-gray-500">' +
+        icon('lock', 'w-2.5 h-2.5 text-gray-400') + '<span class="truncate">arxiv.org/abs/2407.09065</span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="flex-1 min-h-0 overflow-y-auto p-4">' +
+      '<div class="text-[15px] font-bold text-gray-900 mb-1">SpreadsheetBench: Towards Challenging Real World Spreadsheet Manipulation</div>' +
+      '<div class="text-[10.5px] text-gray-400 mb-3">NeurIPS 2024 Datasets and Benchmarks</div>' +
+      '<p class="text-[12px] leading-relaxed text-gray-700 mb-2">We introduce SpreadsheetBench, a benchmark consisting of 912 real-world spreadsheet manipulation questions…</p>' +
+      '<div class="rounded-lg bg-black/[0.03] border border-black/[0.05] h-40 flex items-center justify-center text-[11px] text-gray-400">[ 网页正文渲染区 · webview 保活 ]</div>' +
+    '</div>';
+  return el;
+}
+
+function buildMindmap(p) {
+  const el = document.createElement('div');
+  el.className = 'flex flex-col h-full bg-[#fafbfd]';
+  el.innerHTML =
+    '<div class="flex items-center h-[30px] shrink-0 px-2 gap-1 border-b border-black/[0.05] bg-white">' +
+      '<span class="text-[11px] text-gray-500">表格 benchmark 调研 · 导图</span>' +
+      '<div class="ml-auto flex items-center gap-0.5">' +
+        '<span class="w-5 h-5 flex items-center justify-center rounded text-gray-400">' + icon('zoom-out', 'w-3 h-3') + '</span>' +
+        '<span class="w-5 h-5 flex items-center justify-center rounded text-gray-400">' + icon('zoom-in', 'w-3 h-3') + '</span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="flex-1 min-h-0 relative overflow-hidden">' +
+      '<div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 px-3 py-1.5 rounded-xl text-[12px] font-bold text-white shadow-lg" style="background:linear-gradient(135deg,#3b82f6,#6366f1)">表格 Benchmark</div>' +
+      '<div class="absolute left-[8%] top-[30%] px-2 py-1 rounded-lg text-[11px] font-semibold text-white bg-blue-500 shadow">电子表格操作</div>' +
+      '<div class="absolute left-[8%] top-[68%] px-2 py-1 rounded-lg text-[11px] font-semibold text-white bg-violet-500 shadow">表格问答</div>' +
+      '<div class="absolute right-[6%] top-[26%] px-2 py-1 rounded-md text-[10px] text-gray-600 bg-white border border-black/[0.08] shadow-sm">.xlsx 终态判定</div>' +
+      '<div class="absolute right-[6%] top-[44%] px-2 py-1 rounded-md text-[10px] text-gray-600 bg-white border border-black/[0.08] shadow-sm">VLM + Agent 裁判</div>' +
+      '<div class="absolute right-[6%] top-[70%] px-2 py-1 rounded-md text-[10px] text-gray-600 bg-white border border-black/[0.08] shadow-sm">SEAT 结构化裁判</div>' +
+    '</div>';
+  return el;
+}
+const BUILDERS = { terminal: buildTerminal, agent: buildAgent, ai: buildAi, browser: buildBrowser, mindmap: buildMindmap };
+
+/* ── 实例创建 ── */
+function createPanel(kind, opts) {
+  opts = opts || {};
+  const id = 'p' + (++state.seq);
+  const p = { id: id, kind: kind, busy: false };
+  if (kind === 'ai') p.platform = opts.platform || 'chatgpt';
+  if (kind === 'agent') p.title = '会话 ' + (++agentSeq);
+  p.el = BUILDERS[kind](p);
+  hydrateIcons(p.el);
+  state.panels[id] = p;
+  return p;
+}
+
+function destroyPanel(id) {
+  const p = state.panels[id];
+  if (!p) return;
+  p.el.remove();
+  delete state.panels[id];
+  if (state.primary.cache[p.kind] === id) delete state.primary.cache[p.kind];
+  if (state.primary.current === id) state.primary.current = null;
+  state.secondary.tabs = state.secondary.tabs.filter(function (x) { return x !== id; });
+  if (state.secondary.activeId === id) state.secondary.activeId = state.secondary.tabs[state.secondary.tabs.length - 1] || null;
+  render();
+}
+
+/* ── 主栏：类型切换（保持原逻辑，保活缓存） ── */
+function switchPrimaryType(kind, opts) {
+  opts = opts || {};
+  const cur = state.primary.current;
+  if (cur && state.panels[cur] && state.panels[cur].kind === kind && !opts.forceNew) {
+    flashPrimary();
+    return state.panels[cur];
+  }
+  let inst = null;
+  if (!opts.forceNew && state.primary.cache[kind] && state.panels[state.primary.cache[kind]]) {
+    inst = state.panels[state.primary.cache[kind]];
+  }
+  // 单例类型不复制：实例若在副栏，主栏切换到该类型 = 收编升入主栏（而非新建第二实例）
+  if (!inst && ['browser', 'terminal', 'mindmap'].includes(kind)) {
+    const inSec = state.secondary.tabs.map(function (x) { return state.panels[x]; }).find(function (p) { return p && p.kind === kind; });
+    if (inSec) {
+      state.secondary.tabs = state.secondary.tabs.filter(function (x) { return x !== inSec.id; });
+      if (state.secondary.activeId === inSec.id) {
+        state.secondary.activeId = state.secondary.tabs[state.secondary.tabs.length - 1] || null;
+      }
+      inst = inSec;
+      toast('「' + TYPE_LABEL[kind] + '」是单例面板——副栏实例收编进主栏，不产生副本。');
+    }
+  }
+  if (!inst) {
+    inst = createPanel(kind, opts);
+  }
+  inst.location = 'primary';
+  if (cur && state.panels[cur]) state.primary.cache[state.panels[cur].kind] = cur;
+  state.primary.current = inst.id;
+  state.primary.cache[kind] = inst.id;
+  render();
+  flashPrimary();
+  return inst;
+}
+
+/* ── 副栏：标签操作 ── */
+function openSecTab(kind, opts) {
+  opts = opts || {};
+  // 单例类型：已有则激活
+  if (['browser', 'terminal', 'mindmap'].includes(kind)) {
+    const exist = state.secondary.tabs.map(function (x) { return state.panels[x]; }).find(function (p) { return p && p.kind === kind; });
+    if (exist) { activateSecTab(exist.id); return exist; }
+    // 主栏里的单例不能被偷（交换语义专用），副栏新建自己的
+  }
+  // AI 平台实例：同平台已开则激活
+  if (kind === 'ai' && opts.platform) {
+    const exist = state.secondary.tabs.map(function (x) { return state.panels[x]; }).find(function (p) { return p && p.kind === 'ai' && p.platform === opts.platform; });
+    if (exist) { activateSecTab(exist.id); return exist; }
+  }
+  const inst = createPanel(kind, opts);
+  inst.location = 'secondary';
+  state.secondary.tabs.push(inst.id);
+  state.secondary.activeId = inst.id;
+  state.secondary.open = true;
+  render();
+  return inst;
+}
+
+function activateSecTab(id) {
+  state.secondary.activeId = id;
+  state.secondary.open = true;
+  render();
+  const body = document.getElementById('sec-body');
+  body.classList.remove('flash-in');
+  void body.offsetWidth;
+  body.classList.add('flash-in');
+}
+
+function closeSecTab(id) {
+  const p = state.panels[id];
+  if (!p) return;
+  if (p.kind === 'terminal' && p.busy) {
+    pendingClose = { id: id };
+    document.getElementById('confirm-mask').classList.remove('hidden');
+    return;
+  }
+  destroyPanel(id);
+}
+
+/* ── 交换：副栏当前标签 ⇄ 主栏当前面板（双向保活） ── */
+function swapWithPrimary(secId) {
+  const secP = state.panels[secId];
+  if (!secP) return;
+  const priId = state.primary.current;
+  const priP = priId ? state.panels[priId] : null;
+  // 副 → 主
+  secP.location = 'primary';
+  state.secondary.tabs = state.secondary.tabs.filter(function (x) { return x !== secId; });
+  state.primary.current = secP.id;
+  if (priP && priP.kind === secP.kind) delete state.primary.cache[secP.kind];
+  state.primary.cache[secP.kind] = secP.id;
+  if (priP) {
+    // 主 → 副（降级为标签，激活它）
+    priP.location = 'secondary';
+    delete state.primary.cache[priP.kind];
+    state.secondary.tabs.push(priP.id);
+    state.secondary.activeId = priP.id;
+    toast('交换完成：「' + panelLabel(secP) + '」升入主栏，「' + panelLabel(priP) + '」降级为副栏标签——双向保活。');
+  } else {
+    state.secondary.activeId = state.secondary.tabs[state.secondary.tabs.length - 1] || null;
+    toast('「' + panelLabel(secP) + '」已移入主栏（主栏原本为空，无降级对象）。');
+  }
+  state.secondary.open = true;
+  render();
+}
+
+/* ── 布局渲染：DOM 节点只移动不重建 ── */
+function render() {
+  const pri = document.getElementById('primary');
+  const sec = document.getElementById('secondary');
+  const priBody = document.getElementById('pri-body');
+  const secBody = document.getElementById('sec-body');
+
+  // 整体开合
+  pri.style.display = state.sidebarOpen ? 'flex' : 'none';
+  sec.style.display = (state.sidebarOpen && state.secondary.open && state.secondary.tabs.length > 0) ? 'flex' : 'none';
+
+  // 主栏内容
+  priBody.innerHTML = '';
+  const curP = state.primary.current ? state.panels[state.primary.current] : null;
+  if (curP) {
+    priBody.appendChild(curP.el);
+  } else {
+    priBody.innerHTML = '<div class="h-full flex flex-col items-center justify-center gap-2 text-gray-300">' +
+      icon('columns-2', 'w-8 h-8') + '<div class="text-[12px] text-gray-400">点击左上角徽章选择面板类型</div></div>';
+    hydrateIcons(priBody);
+  }
+  // 主栏徽章
+  const badgeIcon = document.getElementById('pri-badge-icon');
+  const badgeLabel = document.getElementById('pri-badge-label');
+  if (curP) {
+    badgeIcon.innerHTML = '<span class="w-[18px] h-[18px] rounded-[5px] flex items-center justify-center ' + (curP.kind === 'ai' ? 'bg-black/[0.04]' : TYPE_BADGE[curP.kind]) + '">' + panelBadgeHtml(curP, 12) + '</span>';
+    badgeLabel.textContent = panelLabel(curP);
+  } else {
+    badgeIcon.innerHTML = '';
+    badgeLabel.textContent = '空面板';
+  }
+  hydrateIcons(badgeIcon);
+  // 主栏后台活动点：缓存中有 busy 面板且未在显示
+  const hiddenBusy = Object.keys(state.primary.cache).some(function (k) {
+    const pid = state.primary.cache[k];
+    return pid !== state.primary.current && state.panels[pid] && state.panels[pid].busy;
+  });
+  document.getElementById('pri-busy-dot').classList.toggle('hidden', !hiddenBusy);
+  // 分栏按钮状态
+  document.getElementById('split-btn').classList.toggle('text-blue-600', state.secondary.open && state.secondary.tabs.length > 0);
+
+  // 副栏垂直 dock：图标即面板身份，点击切换，右键移动/关闭
+  const dockHost = document.getElementById('dock-icons');
+  dockHost.innerHTML = '';
+  state.secondary.tabs.forEach(function (id) {
+    const p = state.panels[id];
+    if (!p) return;
+    const active = id === state.secondary.activeId;
+    const btn = document.createElement('button');
+    btn.className = 'dock-icon relative w-7 h-7 rounded-[8px] flex items-center justify-center ' +
+      (active ? 'bg-white shadow-[0_1px_4px_rgba(15,23,42,0.14)]' : 'hover:bg-black/[0.05]');
+    btn.title = panelLabel(p) + (active ? '（显示中）' : '（点击切换 · 右键更多操作）');
+    btn.innerHTML =
+      (active ? '<span class="absolute left-[-4px] top-1/2 -translate-y-1/2 w-[2.5px] h-[14px] rounded-full bg-blue-500"></span>' : '') +
+      '<span class="flex items-center justify-center w-[18px] h-[18px] rounded-[5px] ' + (p.kind === 'ai' ? '' : TYPE_BADGE[p.kind]) + '">' + panelBadgeHtml(p, p.kind === 'ai' ? 14 : 11) + '</span>' +
+      (p.busy ? '<span class="absolute bottom-0 right-0 w-[7px] h-[7px] rounded-full bg-emerald-500 border border-[#f1f3f8]' + (p.kind === 'agent' ? ' dot-pulse' : '') + '"></span>' : '');
+    btn.addEventListener('click', function () { activateSecTab(id); });
+    btn.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      showDockMenu(id, e.clientX, e.clientY);
+    });
+    dockHost.appendChild(btn);
+  });
+  hydrateIcons(dockHost);
+
+  // 副栏内容：active 面板占满，无内嵌交换条（移动/关闭走 dock 右键菜单）
+  secBody.innerHTML = '';
+  const actP = state.secondary.activeId ? state.panels[state.secondary.activeId] : null;
+  if (actP) {
+    actP.el.classList.add('h-full');
+    secBody.appendChild(actP.el);
+  }
+  updateMeta();
+}
+
+/* dock 右键菜单：移至主侧边栏 / 关闭面板 */
+function showDockMenu(id, x, y) {
+  closePops();
+  const p = state.panels[id];
+  if (!p) return;
+  const priP = state.primary.current ? state.panels[state.primary.current] : null;
+  const menu = document.createElement('div');
+  menu.className = 'fixed z-[125] glass-menu p-1 w-52';
+  menu.innerHTML =
+    '<button class="ctx-row w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left" data-ctx-swap>' +
+      '<span class="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-blue-50 text-blue-600">' + icon('swap', 'w-3 h-3') + '</span>' +
+      '<span class="flex-1"><span class="block text-[12.5px] font-medium text-gray-800 leading-tight">移至主侧边栏</span>' +
+      '<span class="block text-[10px] text-gray-400 leading-tight mt-0.5">' + (priP ? '与「' + panelLabel(priP) + '」交换，双向保活' : '主栏当前为空，直接移入') + '</span></span>' +
+    '</button>' +
+    '<button class="ctx-row danger w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left" data-ctx-close>' +
+      '<span class="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-red-50 text-rose-500">' + icon('x', 'w-3 h-3') + '</span>' +
+      '<span class="flex-1"><span class="block text-[12.5px] font-medium text-gray-800 leading-tight">关闭面板</span>' +
+      '<span class="block text-[10px] text-gray-400 leading-tight mt-0.5">' + (p.kind === 'terminal' && p.busy ? '有进程运行，将要求确认' : '销毁该实例') + '</span></span>' +
+    '</button>';
+  document.getElementById('pop-layer').appendChild(menu);
+  // 靠右边缘弹出：向左展开避免溢出
+  menu.style.left = Math.max(8, x - menu.offsetWidth - 4) + 'px';
+  menu.style.top = Math.min(y, window.innerHeight - 130) + 'px';
+  hydrateIcons(menu);
+  openPop = menu;
+  menu.querySelector('[data-ctx-swap]').addEventListener('click', function () {
+    closePops();
+    swapWithPrimary(id);
+  });
+  menu.querySelector('[data-ctx-close]').addEventListener('click', function () {
+    closePops();
+    closeSecTab(id);
+  });
+}
+
+function flashPrimary() {
+  const body = document.getElementById('pri-body');
+  body.classList.remove('flash-in');
+  void body.offsetWidth;
+  body.classList.add('flash-in');
+}
+
+/* ── 菜单：主栏类型切换 / 副栏新建标签 ── */
+let openPop = null;
+function closePops() {
+  if (openPop) { openPop.remove(); openPop = null; }
+}
+function showPop(anchorEl, html, width) {
+  closePops();
+  const pop = document.createElement('div');
+  pop.className = 'fixed z-[120] glass-menu p-1 ' + (width || 'w-56');
+  pop.innerHTML = html;
+  document.getElementById('pop-layer').appendChild(pop);
+  const r = anchorEl.getBoundingClientRect();
+  pop.style.top = (r.bottom + 6) + 'px';
+  pop.style.left = Math.min(r.left, window.innerWidth - pop.offsetWidth - 16) + 'px';
+  hydrateIcons(pop);
+  openPop = pop;
+  return pop;
+}
+document.addEventListener('pointerdown', function (e) {
+  if (openPop && !openPop.contains(e.target)) closePops();
+}, true);
+
+document.getElementById('pri-badge').addEventListener('click', function (e) {
+  e.stopPropagation();
+  if (openPop) { closePops(); return; }
+  const curP = state.primary.current ? state.panels[state.primary.current] : null;
+  const rows = TYPE_ORDER.map(function (t) {
+    const cachedId = state.primary.cache[t];
+    const cached = cachedId && state.panels[cachedId] && cachedId !== state.primary.current;
+    const isCur = curP && curP.kind === t;
+    const live = cached && state.panels[cachedId].busy;
+    return '<button class="menu-row w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left" data-ptype="' + t + '">' +
+      '<span class="w-6 h-6 rounded-[7px] flex items-center justify-center shrink-0 ' + TYPE_BADGE[t] + '">' + icon(TYPE_ICON[t], 'w-3.5 h-3.5') + '</span>' +
+      '<span class="flex-1 text-[12.5px] font-medium text-gray-800">' + TYPE_LABEL[t] +
+      (live ? '<span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 ml-1.5 align-middle" title="后台运行中"></span>' : '') +
+      (cached && !live ? '<span class="text-[10px] text-gray-400 ml-1.5">已缓存</span>' : '') + '</span>' +
+      (isCur ? icon('check', 'w-3.5 h-3.5 text-blue-500') : '') +
+    '</button>';
+  }).join('');
+  const pop = showPop(document.getElementById('pri-badge'), rows);
+  pop.querySelectorAll('[data-ptype]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      closePops();
+      switchPrimaryType(btn.dataset.ptype);
+    });
+  });
+});
+ICONS['check'] = "<path d=\"M20 6 9 17l-5-5\"/>";
+
+document.getElementById('sec-add').addEventListener('click', function (e) {
+  e.stopPropagation();
+  if (openPop) { closePops(); return; }
+  const aiRows = Object.keys(BRAND).map(function (pf) {
+    const b = BRAND[pf];
+    const exist = state.secondary.tabs.map(function (x) { return state.panels[x]; }).find(function (p) { return p && p.kind === 'ai' && p.platform === pf; });
+    return '<button class="menu-row w-full flex items-center gap-2.5 px-2.5 py-[6px] rounded-lg text-left ' + (exist ? 'disabled' : '') + '" data-new-ai="' + pf + '">' +
+      '<span class="w-5 h-5 flex items-center justify-center shrink-0">' + brandIcon(pf, 14) + '</span>' +
+      '<span class="flex-1 text-[12.5px] font-medium text-gray-800">' + b.name + '</span>' +
+      (exist ? '<span class="text-[10px] text-gray-400">已打开</span>' : '') +
+    '</button>';
+  }).join('');
+  const singles = [['agent', '新会话'], ['browser', ''], ['terminal', ''], ['mindmap', '']].map(function (it) {
+    const t = it[0];
+    const isSingle = ['browser', 'terminal', 'mindmap'].includes(t);
+    const exist = isSingle && state.secondary.tabs.map(function (x) { return state.panels[x]; }).find(function (p) { return p && p.kind === t; });
+    return '<button class="menu-row w-full flex items-center gap-2.5 px-2.5 py-[6px] rounded-lg text-left ' + (exist ? 'disabled' : '') + '" data-new="' + t + '">' +
+      '<span class="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 ' + TYPE_BADGE[t] + '">' + icon(TYPE_ICON[t], 'w-3 h-3') + '</span>' +
+      '<span class="flex-1 text-[12.5px] font-medium text-gray-800">' + TYPE_LABEL[t] + (it[1] ? '<span class="text-[10px] text-gray-400 ml-1">' + it[1] + '</span>' : '') + '</span>' +
+      (exist ? '<span class="text-[10px] text-gray-400">已打开</span>' : '') +
+    '</button>';
+  }).join('');
+  const html =
+    '<div class="px-2.5 pt-1.5 pb-1 text-[10px] font-medium text-gray-400 select-none">网页 AI（可多开）</div>' + aiRows +
+    '<div class="px-2.5 pt-2 pb-1 text-[10px] font-medium text-gray-400 select-none">其他面板</div>' + singles;
+  const pop = showPop(document.getElementById('sec-add'), html);
+  pop.querySelectorAll('[data-new-ai]').forEach(function (btn) {
+    btn.addEventListener('click', function () { closePops(); openSecTab('ai', { platform: btn.dataset.newAi }); });
+  });
+  pop.querySelectorAll('[data-new]').forEach(function (btn) {
+    btn.addEventListener('click', function () { closePops(); openSecTab(btn.dataset.new); });
+  });
+});
+
+/* ── 开合控制 ── */
+document.getElementById('master-btn').addEventListener('click', function () {
+  state.sidebarOpen = !state.sidebarOpen;
+  render();
+  toast(state.sidebarOpen ? '侧边栏整体恢复。' : '侧边栏整体收起——主/副全部隐藏，所有面板保活。');
+});
+document.getElementById('split-btn').addEventListener('click', function () {
+  state.secondary.open = !state.secondary.open;
+  render();
+  toast(state.secondary.open ? '副侧边栏展开，标签原样恢复。' : '副侧边栏收起——标签只收不毁，终端会话继续运行。');
+});
+document.getElementById('sec-hide').addEventListener('click', function () {
+  state.secondary.open = false;
+  render();
+  toast('副侧边栏收起——标签只收不毁。');
+});
+document.getElementById('pri-close').addEventListener('click', function () {
+  const cur = state.primary.current ? state.panels[state.primary.current] : null;
+  if (!cur) return;
+  if (cur.kind === 'terminal' && cur.busy) {
+    pendingClose = { id: cur.id };
+    document.getElementById('confirm-mask').classList.remove('hidden');
+    return;
+  }
+  destroyPanel(cur.id);
+  toast('主栏面板已关闭，回到空态。');
+});
+
+/* ── 确认对话框 ── */
+let pendingClose = null;
+document.getElementById('confirm-cancel').addEventListener('click', function () {
+  document.getElementById('confirm-mask').classList.add('hidden');
+  pendingClose = null;
+});
+document.getElementById('confirm-kill').addEventListener('click', function () {
+  document.getElementById('confirm-mask').classList.add('hidden');
+  if (pendingClose) {
+    destroyPanel(pendingClose.id);
+    pendingClose = null;
+    toast('终端面板已销毁，dev server 进程树被终止。');
+  }
+});
+
+/* ── Agent 问 AI：永远落副栏新标签，主栏零打扰 ── */
+document.addEventListener('click', function (e) {
+  const askBtn = e.target.closest('[data-ask-ai]');
+  if (!askBtn) return;
+  const ai = openSecTab('ai', { platform: 'deepseek' });
+  const input = ai.el.querySelector('[data-ai-input]');
+  input.value = '关于这段回复：「对比表里饱和趋势一列按 34.89% 推断」——这个推断依据充分吗？';
+  const empty = ai.el.querySelector('[data-ai-empty] div');
+  if (empty) empty.textContent = '草稿已就绪，检查后可发送';
+  toast('路由落点：AI 以副栏新标签打开（DeepSeek 实例），主栏的 Agent 完全不动。');
+});
+
+/* ── 终端输出持续滚动 ── */
+(function terminalTicker() {
+  const lines = [
+    '[vite] hmr update /src/renderer/src/store/workbenchStore.ts',
+    '[vite] hmr update /src/renderer/src/components/workbench/KbSidebarSlot.tsx',
+    'build the electron main process successfully',
+    '[vite] page reload src/renderer/index.html',
+    '[vite] hmr update /src/renderer/src/pages/WorkbenchPage.tsx'
+  ];
+  let i = 0;
+  setInterval(function () {
+    Object.keys(state.panels).forEach(function (id) {
+      const p = state.panels[id];
+      if (p.kind !== 'terminal' || !p.logEl) return;
+      const div = document.createElement('div');
+      div.className = 'text-zinc-500';
+      div.textContent = lines[i % lines.length] + '  (' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + ')';
+      p.logEl.appendChild(div);
+      while (p.logEl.children.length > 120) p.logEl.firstChild.remove();
+      const nearBottom = p.logEl.scrollHeight - p.logEl.scrollTop - p.logEl.clientHeight < 40;
+      if (nearBottom) p.logEl.scrollTop = p.logEl.scrollHeight;
+    });
+    i++;
+  }, 1500);
+})();
+
+/* ── meta 状态 ── */
+function updateMeta() {
+  const cur = state.primary.current ? state.panels[state.primary.current] : null;
+  const secNames = state.secondary.tabs.map(function (id) { return state.panels[id] ? panelLabel(state.panels[id]) : '?'; });
+  const cached = Object.keys(state.primary.cache).filter(function (k) { return state.primary.cache[k] !== state.primary.current; });
+  document.getElementById('meta-state').textContent =
+    '主栏: ' + (cur ? panelLabel(cur) : '(空)') + (cached.length ? '  缓存: ' + cached.map(function (k) { return TYPE_LABEL[k]; }).join('/') : '') +
+    '\n副栏' + (state.secondary.open ? '' : '(收起)') + ': ' + (secNames.join(' / ') || '—') +
+    '\n实例总数: ' + Object.keys(state.panels).length;
+}
+
+/* ── 文件树 mock ── */
+(function fillTree() {
+  const items = [
+    ['folder', 'AI产品评测', 0], ['file-text', '表格 agent benchmark 调研.md', 1],
+    ['file-text', 'Agent 产品形态对比.md', 1], ['folder', '读书笔记', 0],
+    ['file-text', '产品设计原则读书笔记.pdf', 0], ['file-text', '待办清单.md', 0]
+  ];
+  document.getElementById('tree-list').innerHTML = items.map(function (it) {
+    return '<div class="flex items-center gap-1.5 px-1.5 py-[3px] rounded-md hover:bg-black/[0.04] cursor-default" style="padding-left:' + (6 + it[2] * 14) + 'px">' +
+      icon(it[0], 'w-3.5 h-3.5 ' + (it[0] === 'folder' ? 'text-amber-500' : 'text-gray-400')) +
+      '<span class="truncate">' + it[1] + '</span></div>';
+  }).join('');
+})();
+
+/* ═══════════ 场景脚本 ═══════════ */
+function resetWorld() {
+  Object.keys(state.panels).slice().forEach(destroyPanel);
+  state.primary = { current: null, cache: {} };
+  state.secondary = { tabs: [], activeId: null, open: true };
+  state.sidebarOpen = true;
+  agentSeq = 0;
+  switchPrimaryType('agent');
+  const agent = state.panels[state.primary.current];
+  agent.title = '整理 benchmark 笔记';
+  const term = createPanel('terminal');
+  term.location = 'secondary';
+  state.secondary.tabs.push(term.id);
+  state.secondary.activeId = term.id;
+  render();
+}
+
+const scenarios = {
+  1: function () {
+    resetWorld();
+    setTimeout(function () {
+      const btn = document.querySelector('[data-ask-ai]');
+      if (btn) btn.click();
+    }, 400);
+  },
+  2: function () {
+    resetWorld();
+    setTimeout(function () {
+      state.secondary.open = false;
+      render();
+      toast('副栏收起。注意终端日志仍在后台累积（保活而非冻结）……');
+      setTimeout(function () {
+        state.secondary.open = true;
+        render();
+        toast('副栏展开：终端滚动位置与输出缓冲一行不少——实例从未销毁。');
+      }, 3600);
+    }, 400);
+  },
+  3: function () {
+    resetWorld();
+    setTimeout(function () {
+      const term = state.secondary.tabs.map(function (x) { return state.panels[x]; }).find(function (p) { return p && p.kind === 'terminal'; });
+      closeSecTab(term.id);
+      toast('关闭=销毁语义：探测到有进程在跑，弹出确认并列出进程清单。');
+    }, 400);
+  },
+  4: function () {
+    resetWorld();
+    setTimeout(function () {
+      openSecTab('ai', { platform: 'deepseek' });
+      openSecTab('ai', { platform: 'chatgpt' });
+      openSecTab('ai', { platform: 'gemini' });
+      toast('三个平台的 AI 实例并排为副栏标签——标签即平台图标，身份一目了然。点标签切换对比。');
+    }, 400);
+  },
+  5: function () {
+    resetWorld();
+    setTimeout(function () {
+      const term = state.secondary.tabs.map(function (x) { return state.panels[x]; }).find(function (p) { return p && p.kind === 'terminal'; });
+      swapWithPrimary(term.id);
+      setTimeout(function () {
+        // 换回来：此时主栏=终端，副栏 active=Agent
+        const agent = state.secondary.tabs.map(function (x) { return state.panels[x]; }).find(function (p) { return p && p.kind === 'agent'; });
+        if (agent) swapWithPrimary(agent.id);
+      }, 3200);
+    }, 400);
+  },
+  6: function () {
+    resetWorld();
+    setTimeout(function () {
+      document.getElementById('master-btn').click();
+      setTimeout(function () {
+        document.getElementById('master-btn').click();
+        toast('整体恢复：主栏 Agent、副栏终端标签全部原样回来。');
+      }, 2600);
+    }, 400);
+  }
+};
+document.querySelectorAll('.scenario-btn').forEach(function (btn) {
+  btn.addEventListener('click', function () { scenarios[btn.dataset.scenario](); });
+});
+
+/* ── toast ── */
+let toastTimer = null;
+function toast(text) {
+  const el = document.getElementById('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { el.classList.remove('show'); }, 4200);
+}
+
+/* ═══════════ 初始世界：主栏 Agent + 副栏终端（dev server 运行中） ═══════════ */
+hydrateIcons(document);
+resetWorld();
+</script>
+</body>
+</html>
