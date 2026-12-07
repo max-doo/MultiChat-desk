@@ -171,43 +171,54 @@ function KbSecondaryDockInner(): JSX.Element | null {
 
       {menu && menuPanel &&
         createPortal(
-          <div
-            ref={menuRef}
-            className="fixed z-popover w-52 liquid-glass-menu rounded-xl p-1 select-none context-menu-animate"
-            style={{
-              left: Math.max(8, menu.x - 208),
-              top: Math.min(menu.y, window.innerHeight - 130)
-            }}
-          >
-            <button
-              type="button"
-              onClick={handleMoveToPrimary}
-              className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+          <>
+            {/* 全屏透明捕获层：覆盖 webview 的 guest 区域，点击任意处关闭菜单 */}
+            <div
+              className="fixed inset-0 z-dropdown bg-transparent"
+              onPointerDown={() => setMenu(null)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setMenu(null)
+              }}
+            />
+            <div
+              ref={menuRef}
+              className="fixed z-popover w-52 liquid-glass-menu rounded-xl p-1 select-none context-menu-animate"
+              style={{
+                left: Math.max(8, menu.x - 208),
+                top: Math.min(menu.y, window.innerHeight - 130)
+              }}
             >
-              <span className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
-                <AppIcon name="swap_horiz" size={12} />
-              </span>
-              <span className="flex-1 min-w-0">
-                <span className="block text-label font-medium text-gray-800 dark:text-gray-100 leading-tight">移至主侧边栏</span>
-                <span className="block text-caption text-gray-400 leading-tight mt-0.5">
-                  {primaryPanel ? `与「${kbPanelLabel(primaryPanel)}」交换` : '主栏当前为空，直接移入'}
+              <button
+                type="button"
+                onClick={handleMoveToPrimary}
+                className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+              >
+                <span className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
+                  <AppIcon name="swap_horiz" size={12} />
                 </span>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={handleClose}
-              className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors group"
-            >
-              <span className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-red-50 text-rose-500 dark:bg-red-500/15">
-                <AppIcon name="close" size={12} />
-              </span>
-              <span className="flex-1 min-w-0">
-                <span className="block text-label font-medium text-gray-800 dark:text-gray-100 leading-tight group-hover:text-rose-600">关闭面板</span>
-                <span className="block text-caption text-gray-400 leading-tight mt-0.5">销毁该实例</span>
-              </span>
-            </button>
-          </div>,
+                <span className="flex-1 min-w-0">
+                  <span className="block text-label font-medium text-gray-800 dark:text-gray-100 leading-tight">移至主侧边栏</span>
+                  <span className="block text-caption text-gray-400 leading-tight mt-0.5">
+                    {primaryPanel ? `与「${kbPanelLabel(primaryPanel)}」交换` : '主栏当前为空，直接移入'}
+                  </span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleClose}
+                className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors group"
+              >
+                <span className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-red-50 text-rose-500 dark:bg-red-500/15">
+                  <AppIcon name="close" size={12} />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-label font-medium text-gray-800 dark:text-gray-100 leading-tight group-hover:text-rose-600">关闭面板</span>
+                  <span className="block text-caption text-gray-400 leading-tight mt-0.5">销毁该实例</span>
+                </span>
+              </button>
+            </div>
+          </>,
           document.body
         )}
     </div>
