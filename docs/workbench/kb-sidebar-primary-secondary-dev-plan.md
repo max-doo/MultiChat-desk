@@ -24,9 +24,9 @@
       └─ 垂直 dock（36px）：全部副栏面板图标 + [+] + [收起]
 ```
 
-**面板实例**：`{ id, kind, location, createdAt, lastActiveAt }`，状态按实例 id 挂载。保活的实现机制**不是** React 树在容器间移动——React 跨父容器移动组件树无论 key 都会 unmount+remount，xterm/webview 全毁，交换保活将恰好杀死终端 PTY。正确机制是 **Portal 实例池**：全部面板组件永久挂载在同一个稳定的 React 父节点（面板池）下，经 `createPortal` 投影到当前位置的 DOM 容器，位置迁移只是 portal 目标切换，组件 identity 不变。webview 层另有独立风险（见「先行 spike」一节），该 spike 是开工前置条件。
+**面板实例**：`{ id, kind, location, createdAt, lastActiveAt }`，状态按实例 id 挂载。保活架构经 spike 实证定为**单容器 CSS 排序**（详见实施分解首节）：全部面板实例的 React 树永久挂载在同一个稳定容器内、节点创建后永不移动永不卸载（销毁除外）；「换位/收编/切换」纯靠 CSS 定位类与显隐，不涉及任何 DOM 或 React 结构变更。这同时规避了 React 跨容器重挂载与 Electron webview reparent 重建两个层面的陷阱。
 
-- `kind: 'ai'`：**平台绑定实例**（DeepSeek/ChatGPT/Gemini/Kimi…），同平台同时最多一个实例；可多平台并存，dock 图标用平台官方图标。
+- `kind: 'ai'`：**网页 AI 会话实例**，可多开；平台不是实例身份，面板内下拉可随时就地切换（还原槽位时代语义），`webviewInstanceId` 以 `kb-panel-{panelId}-{platform}` 键空间按平台分槽保活——切走的平台 webview 休眠保活、切回温备恢复；dock 图标用当前平台官方图标。
 - `kind: 'agent'`：**会话实例**，可多开（并行 Agent 会话）；instanceKey 由实例 id 派生。
 - `kind: 'browser' | 'terminal' | 'mindmap'`：**单例**，全局至多一个实例，内部已有多标签/多文档复用能力。
 - 实例同一时刻只存在于一个位置（主栏或副栏）；位置迁移是移动而非复制。
@@ -69,13 +69,13 @@
 - 点击图标：激活该面板（副栏折叠态下点击 = 展开副栏并激活）。
 - 右键图标：上下文菜单——「移至主侧边栏」（副栏 ⇄ 主栏当前面板**交换**，双向保活无空态；主栏为空则直接移入）/「关闭面板」。
 - 活动点：终端有存活子进程、Agent 生成中显示绿点（Agent 生成中加呼吸动画）；数据来自第五节的活动性探测。
-- `[+]` 紧跟图标流（不沉底），弹出新建菜单：AI 按平台列出（已开平台禁用）、Agent 新会话、三个单例（已开禁用）。
+- `[+]` 紧跟图标流（不沉底），弹出新建菜单：平铺单清单不分组——AI 单条目「网页 AI」标注可多开（平台选择在面板内下拉完成）、Agent 新会话、三个单例。单例已开时不禁用：点选 = 把既有实例移入/激活到副栏（`movePanelToSecondary`），禁用态会把合法路径变成死操作。
 
 ### 主栏 chrome
 
-- 类型徽章菜单沿用现 redesign 的切换逻辑与保活语义；菜单项附加状态标记：`已缓存`（保活可恢复）/ 活动绿点（后台运行中）。**AI 行按平台粒度展开**（平台图标+名称），用户能预知恢复/收编的是哪个平台实例。
+- 类型徽章菜单沿用现 redesign 的切换逻辑与保活语义；菜单项附加状态标记：`已缓存`（保活可恢复）/ 活动绿点（后台运行中）。**AI 行收敛为单条目「网页 AI」**（缓存/活动标记挂在该类型的保活实例上），平台粒度归属面板内下拉——徽章菜单不再承担平台选择。
 - **AI/单例的全局查重与收编（裁决结论；原型中 `createPanel` 硬编码 chatgpt、AI 无副栏查重、cache 覆盖无防护三处交互作废，以本节为准）**：
-  - 主栏切到 AI 平台 X：缓存命中 → 恢复；未命中 → **全局查重**，平台 X 实例在副栏则**收编升入主栏**（AI 与单例同一套位置迁移语义），都不存在则按默认/上次平台新建。同平台双实例在任何路径下都不可产生。
+  - 主栏切到 AI：缓存命中 → 恢复；未命中 → **全局查重**，AI 实例在副栏则**收编升入主栏**（AI 与单例同一套位置迁移语义），都不存在则按默认平台新建。平台切换发生在面板内，多开面板出现同平台是可接受的用户选择（对照价值极低但不禁止），不再做同平台查重。
   - 单例类型同理：副栏存在则收编，不存在则新建。
   - **孤儿防护**：写入 `cache['ai']`（或任何 cache 键）前若已有旧条目，旧实例**降级为副栏标签**（对齐交换的降级语义）；交换/收编/切换任何路径都不得产生无引用实例——`disposePanel` 启动时全量校验「每个实例必在 primary.current/cache/secondary.order 三者之一中可达」。
 - 分栏按钮（view_column_2）：切换副栏开合；副栏关闭即折叠（保活），非销毁。副栏清单为空时点击 = 直接弹出 `[+]` 新建菜单（不做死操作）。
@@ -96,7 +96,7 @@ kbSecondary: { order: panelId[], activeId: panelId | null, open: boolean }
 
 持久化：`workbench_sidebarSlots`（槽位模型）→ 新键 `workbench_kbPanels`（**全局键，不按工作区隔离**——与现行槽位配置全局持久化一致；per-workspace 隔离是潜在后续需求，本期不做）。迁移规则：slot1 的类型与状态 → 主栏 current；slot2 的类型与状态 → 副栏首个面板；slot1 的 ai modelId 映射为对应平台 AI 实例；local-agent 遗留值 → agent 实例。旧键读取后冻结（保留兼容降级，不再写入）。`sidebarOpen`/`rightPaneWidth` 语义与键不变。
 
-**迁移去重**：旧模型允许同类型双开（双导图/双浏览器/双终端/同平台双 AI 皆合法旧状态），与新模型不变量冲突——单例类型取 slot1 状态、slot2 实例丢弃（状态损失在迁移日志中记录，属一次性取舍）；同平台双 AI 保留 slot1 者。验收矩阵补「双导图」「同平台双 AI」两条。
+**迁移去重**：旧模型允许同类型双开（双导图/双浏览器/双终端皆合法旧状态），与新模型不变量冲突——单例类型取 slot1 状态、slot2 实例丢弃（状态损失在迁移日志中记录，属一次性取舍）；同平台双 AI 在新模型下合法（平台非实例身份），无需去重。验收矩阵补「双导图」用例。
 
 **Agent 会话连续性迁移**：现行 Agent instanceKey 刻意绑定 `'ai'/'ai2'` 老键，主进程 `agent_pane_prefs.{ownerId}.*`（currentSession/modelId/permissionMode）与 pin 记录全按 ownerId 持久化。迁移规则：slot1 的 agent 实例继承 instanceKey `'ai'`，slot2 继承 `'ai2'`——进行中的会话、pin 状态、模型与权限记忆完整连续；仅新建实例使用 `kb-panel-{panelId}` 键。验收补「迁移后旧 Agent 会话可继续对话」用例。
 
@@ -108,7 +108,7 @@ kbSecondary: { order: panelId[], activeId: panelId | null, open: boolean }
 
 ## 面板实现路径
 
-- **网页 AI**：`WorkbenchAiSidebar` 按实例化改造。剥离槽位概念；webviewInstanceId 改为 `kb-panel-{panelId}-{platform}`；平台在创建时绑定不可切换（换平台=新开实例），平台下拉从头部移除；headerLeading 不再注入类型徽章（chrome 归位置容器）。
+- **网页 AI**：`WorkbenchAiSidebar` 按实例化改造。剥离槽位概念；webviewInstanceId 改为 `kb-panel-{panelId}-{platform}` 按平台分槽；**平台在面板内下拉就地切换**（实例 id 与位置不变），已访问平台集合内每平台一张 WebviewCard 共存保活、非当前平台休眠；wcId/休眠快照/ref 注册全部按 modelId 粒度键控。
 - **Agent**：`AgentCard + AgentSessionStoreProvider` 独立实例化，instanceKey=`kb-panel-{panelId}`。会话列表持久化按 instanceKey 归位，多会话并行互不干扰。
 - **浏览器**：复用 free web 栈（`FreeWebTabView`/`FreeWebTabStrip`/`useWebTabLRU`），paneId 键空间用 panelId。注册进 governor（见下节）。
 - **终端**：复用 `FreeTerminalPaneContent` + 槽位式 host 适配（host 键空间 panelId）。新增：spawn 后 sessionId 回写标签状态；关闭路径接进程确认。
@@ -168,22 +168,32 @@ kbSecondary: { order: panelId[], activeId: panelId | null, open: boolean }
 
 ## 实施分解
 
-**开工前置——先行 spike（半天，scratch 下不提交）**：Electron 42 中将含 `<webview>` 的 DOM 子树在两容器间移动（portal 目标切换等价于 DOM reparent），验证 guest 进程是否存活、滚动/会话是否保持。webview 的 guest 是独立 embedder 对象，DOM reparent 后是否保住进程**不能拿 iframe 语义类比**，社区有大量移动后白屏/reload 报告——交换保活/收编移动的全部价值押在这个假设上。若存活：portal 实例池方案成立，按下列批次执行；若重载：改**单容器 CSS 排序**备选架构——主/副内容区合并为同一 DOM 容器，面板节点永不移动，用 order/网格定位 + 容器宽度切分实现视觉换位（纯样式操作天然无重挂载，代价是副栏折叠/dock 独立存活的布局计算更复杂）。spike 结果回填本节后再启动批次 2 以后的工程。
+**开工前置 spike——已完成，结论：`GUEST_REBORN`**（2026-12-07，`scratch/webview-reparent-spike/`）：Electron 42 中 `<webview>` 跨容器 reparent 后 guest 进程重建——dom-ready 二次触发、JS 堆内存态/输入值/滚动位置全部丢失。**portal 实例池方案就此否决**，保活架构确定为**单容器 CSS 排序**：主/副内容区合并为同一 DOM 容器，面板实例节点创建后永不移动、永不卸载（销毁除外），「主栏⇄副栏换位/收编/激活切换」全部通过 CSS 定位类（order/绝对定位分区 + 显隐）实现——纯样式操作，天然无重挂载。布局要点：容器为跨主副两栏的统一弹性区，按「主栏当前/主栏缓存/副栏激活/副栏非激活」四种位置态计算每个实例的定位类；副栏折叠（dock-only）时副栏定位区宽度归零但节点保留（display 切换为 visibility/width 0 而非 unmount）；dock 独立存活即容器在零宽状态下仍渲染 dock 条。
 
 按依赖顺序分六批，每批可独立验证：
 
 1. **store 重构与迁移 + disposePanel 骨架**：kbPanels/kbPrimary/kbSecondary 形状、内容切片键控迁移、`workbench_kbPanels` 持久化与旧键迁移逻辑（含去重/Agent 键继承/快照链清理）、删除槽位 API；disposePanel 骨架（类型分发 + store 切片删除，中间批次先以 unmount 兜底为临时销毁路径并声明缺陷）。配套类型契约更新（`shared/types`）。
 2. **governor 结构性接入**：`collectGovernorUnits` 新增 kb 单位源、kb AI 的 ref 注册通道、可见性输入参数化注入、豁免规则落地。内存验收挂本批。
-3. **Portal 实例池 + 主栏 chrome**：实例池容器与 portal 投影机制、`KbPrimaryChrome`（徽章菜单含缓存/活动/平台粒度、分栏、关闭）、保活缓存改造、空态。
+3. **单容器 CSS 排序架构 + 头部 chrome 注入**：统一实例容器与位置态定位类体系、徽章/动作组注入各面板头部（AI 单条目、缓存/活动标记、分栏、关闭；实现期由独立 chrome 行修订为注入式）、保活缓存改造、空态。
 4. **副栏容器与 dock**：`KbSecondarySidebar`、垂直 dock、右键菜单（交换/关闭）、折叠态 dock 独立存活、宽度体系与 `setWindowDualAiMinWidth` 换绑（含常量数值验算）。
-5. **路由重写与面板实例化**：`focusSlotType` 删除、调用点迁移（App.tsx、MarkdownEditor、SelectionMenuBridge、PdfViewer、workbenchAiEvents、askAi、CustomContextMenu、WorkbenchMindmapPanel 的 openSourceUrl 链）、五类型面板按实例化改造、AI 平台绑定化与全局查重、Agent instanceKey 改造。
+5. **路由重写与面板实例化**：`focusSlotType` 删除、调用点迁移（App.tsx、MarkdownEditor、SelectionMenuBridge、PdfViewer、workbenchAiEvents、askAi、CustomContextMenu、WorkbenchMindmapPanel 的 openSourceUrl 链）、五类型面板按实例化改造、AI 面板内平台切换与多平台分槽保活、Agent instanceKey 改造。
 6. **终端生命周期**：sessionId 回写、`terminal:getProcessTree` 主进程实现、确认对话框（面板级+标签级全覆盖）、disposePanel 终端增强分支、活动点数据链。
 
 每批遵守 IPC 约束（通道归域、preload/index.d.ts 同步）、分层约束（选择器/注入脚本归 shared）。
 
 ### 宽度体系
 
-副栏展开时：**副栏内容区弹性吸收**外侧 splitter 的差额（360–480px 区间），主栏固定 360px、dock 固定 36px。窗口最小宽度核算：左栏最小 + 编辑器最小 + 360 + 360 + 36（副栏展开态）vs 现行 `MAIN_MIN_WIDTH_DUAL_AI`（按双槽 640 语义设计）——实现时按新构成重算常量并在代码注释中给出推导；副栏折叠（dock-only）恢复单栏宽度规则。
+副栏展开时：**副栏内容区弹性吸收**外侧 splitter 的差额（360–480px 区间）；dock 固定 36px。**主栏宽度可经主/副栏之间的内部分割条拖拽调节（300–560px，默认 360，持久化 `workbench_kbPanels.primaryWidth`）**，拖拽过程防抖写盘、松手一次性持久化。窗口最小宽度核算按默认 360 推导（左栏最小 260 + 编辑器最小 380 + 360 + 360 + 36 + splitter 10 = 1406）：主栏拖宽超出默认值后副栏内容收窄至下限 360px 为止，外层 splitter 最小值 640 与拖宽叠加时，副栏下限由宿主侧**渲染宽度钳制**兜底（`effectivePrimaryWidth = max(200, min(kbPrimaryWidth, hostWidth - dock 36 - 副栏下限 360))`，ResizeObserver 实测容器宽）——副栏永不跌破 360px，代价是极端窄容器下主栏被反向压缩。副栏折叠（dock-only）恢复单栏宽度规则。
+
+### 头部 chrome（实现期修订：注入式设计）
+
+原稿的「主栏独立 38px chrome 行」在首轮实现后被否决，还原为槽位时代的注入式设计：
+
+- **类型徽章**注入主栏面板自身头部的下拉控件之前（headerLeading）：彩色小方块图标（图标=面板**类型**而非具体平台——平台身份归面板内下拉，徽章与菜单条目图标同源同义；带后台活动角标），点击展开类型切换菜单——菜单只含全类型清单（AI 为单条目）+ 已缓存/活动点/当前标记。**主栏不提供销毁入口**：主栏面板的退场语义是折叠/切换/移入副栏，实例销毁只发生在副栏 dock（用户实测徽章菜单「关闭面板」点完面对空白主栏，该入口已删除）。
+- **动作组**注入头部右侧（headerActions）：主栏 = [分栏切换][折叠侧边栏 ×]；副栏 = [折叠副栏][关闭面板 ×]（折叠=dock 窄条保活，关闭=销毁实例）。dock 图标直显彩色图标不套底色方块（36px 窄条内嵌套徽章有效像素太小）。
+- **关闭语义**：主栏 × = 折叠整个侧边栏（全部保活）；销毁主栏面板的唯一入口 = 徽章菜单底部「关闭面板」（经终端进程/Agent 挽留确认守卫）；副栏 × = 销毁该实例。
+- **主栏空态**：直接渲染徽章式类型选择触发器（无死胡同）；但空态只应出现在零实例场景——主栏当前位置空出（实例移入副栏/被销毁）且缓存非空时，自动提升最近活跃的缓存实例递补，主栏只要有可用面板就不停留空态。
+- **AI 平台面板内切换**：面板头部平台下拉保持启用（还原槽位时代语义，实现期按用户反馈修订）——就地切换不销毁实例，多平台分槽保活承载会话连续性，`lockModel` 方案已废弃删除。
 
 ## 不做的事（边界）
 
@@ -198,7 +208,7 @@ kbSecondary: { order: panelId[], activeId: panelId | null, open: boolean }
 2. `pnpm run dev` 桌面验证（CDP 驱动，证据截图存档 scratch）：
    - 路由：Agent 内「问 AI」→ 副栏 AI 实例激活、主栏 Agent 原位不动；划词问 AI 同路径；导图生成激活单例。
    - 保活：副栏折叠/展开终端日志一行不少；整体收起再恢复全量状态还原；dock 折叠态独立存活且活动点可见。
-   - 多实例：三平台 AI 并存切换；双 Agent 会话独立收发；单例与 AI 平台在任何路径（新建/切换/收编/交换）下不可复制。
+   - 多实例：双 AI 面板并存切换（各自承载独立平台会话）；AI 面板内平台切换后同实例 id 不变、切走平台休眠保活、切回温备恢复；双 Agent 会话独立收发；单例在任何路径（新建/切换/收编/交换）下不可复制。
    - 交换：dock 右键移至主栏双向交换，来回两次状态无损（含 xterm 缓冲与 webview 会话——spike 结论的直接验证）。
    - 终端确认：dev server 运行中关闭（面板级与非最后标签级各一次）→ 确认框列出 node 进程；空闲 shell 关闭不弹框；取消后进程存活。
    - 迁移：旧槽位键组合（slot1=ai/slot2=terminal、local-agent、同平台双 AI、双导图）逐一还原等价布局；迁移后旧 Agent 会话可继续对话。
@@ -217,3 +227,4 @@ kbSecondary: { order: panelId[], activeId: panelId | null, open: boolean }
 
 - 2026-12-07：独立审查（`kb-sidebar-primary-secondary-dev-plan-review.md`，结论：有条件通过）后修订——P0-1 保活机制改为 portal 实例池 + webview reparent 先行 spike；P0-2 补实例位置×路由落点矩阵；P0-3 AI 全局查重/收编/孤儿防护裁决落定；P0-4 Agent 会话键继承迁移；P1 全部落实（governor 结构性改造独立成批、关闭永远实时查询、disposePanel 前移、迁移去重、宽度吸收规则、标签级确认、活动点合并查询）。
 - 2026-12-07 复核（结论：通过）后残留修正：R-1 主栏缓存实例的 AI/Agent 路由改为迁移副栏激活（零打扰/可见/唯一三全）；原型三处交互作废声明措辞更正；disposePanel 销毁路径枚举删除不存在的「工作区切换清理」；「删除的设计」措辞消除歧义。
+- 2026-12-07：**spike 结论回填**——webview reparent 实证 `GUEST_REBORN`（dom-ready 二次触发、内存态/滚动全丢），portal 实例池否决，保活架构定为单容器 CSS 排序；批次 3 相应改写。
