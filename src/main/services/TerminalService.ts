@@ -9,6 +9,7 @@ import type {
   TerminalCreateOptions,
   TerminalDataEvent,
   TerminalExitEvent,
+  TerminalProcessNode,
   TerminalSessionInfo,
   TerminalShellId
 } from '../../shared/types/terminal'
@@ -430,6 +431,141 @@ export class TerminalService {
       })
     )
     return Object.fromEntries(entries)
+  }
+
+  /**
+   * 进程树查询（terminal:getProcessTree）：按会话 shell pid 枚举全部子孙进程。
+   *
+   * 批量契约：多会话合并为单次系统查询——Windows 走 PowerShell CIM 一次全表
+   * （Get-CimInstance Win32_Process ~300ms 冷启动成本），JS 侧在内存中为全部
+   * 会话建树，N 个会话也只付一次成本；POSIX 用 ps 一次全表同理。
+   *
+   * 设计契约（dev-plan 终端关闭确认一节）：
+   * - 深度不限（pnpm → node → vite 链常超 4 层），单会话数量上限 20 条展示；
+   * - 空闲 shell 返回空数组，调用方据此直通不打扰；
+   * - 已退出的会话返回空数组（陈旧 sessionId 天然兼容重启场景）；
+   * - 查询失败整体降级为空表——「无进程直通」是安全方向（关闭确认是
+   *   防误杀护栏而非拦截器，系统查询失败不应把终端关不死）。
+   */
+  async getProcessTrees(sessionIds: string[]): Promise<Record<string, TerminalProcessNode[]>> {
+    const roots: Array<{ sessionId: string; pid: number }> = []
+    for (const sessionId of sessionIds) {
+      const session = this.sessions.get(sessionId)
+      if (!session) continue
+      roots.push({ sessionId, pid: session.info.pid })
+    }
+    const result: Record<string, TerminalProcessNode[]> = {}
+    for (const { sessionId } of roots) {
+      result[sessionId] = []
+    }
+    if (roots.length === 0) return result
+
+    const table = await this.queryProcessTable()
+    if (!table) return result
+
+    // 内存建树：ppid → children 索引后按会话 BFS 收集子孙（排除 shell 自身）
+    const childrenByPpid = new Map<number, TerminalProcessNode[]>()
+    for (const proc of table) {
+      if (proc.ppid <= 0) continue
+      const list = childrenByPpid.get(proc.ppid)
+      const node: TerminalProcessNode = { pid: proc.pid, name: proc.name, commandLine: proc.commandLine }
+      if (list) list.push(node)
+      else childrenByPpid.set(proc.ppid, [node])
+    }
+    const PER_SESSION_CAP = 20
+    for (const { sessionId, pid } of roots) {
+      const collected: TerminalProcessNode[] = []
+      const queue = [...(childrenByPpid.get(pid) ?? [])]
+      const seen = new Set<number>([pid])
+      while (queue.length > 0 && collected.length < PER_SESSION_CAP) {
+        const node = queue.shift() as TerminalProcessNode
+        if (seen.has(node.pid)) continue
+        seen.add(node.pid)
+        collected.push(node)
+        for (const child of childrenByPpid.get(node.pid) ?? []) {
+          if (!seen.has(child.pid)) queue.push(child)
+        }
+      }
+      result[sessionId] = collected
+    }
+    return result
+  }
+
+  /**
+   * 单次系统全表查询。返回 null 表示查询失败（调用方整体降级为空表）。
+   * Windows：CIM JSON 输出（UTF-8 强制，防中文进程名乱码）；
+   * POSIX：ps -eo 三列解析（comm 无空格，args 取其余）。
+   */
+  private queryProcessTable(): Promise<Array<{ pid: number; ppid: number; name: string; commandLine: string }> | null> {
+    if (process.platform === 'win32') {
+      return new Promise((resolve) => {
+        const script =
+          '[Console]::OutputEncoding=[Text.Encoding]::UTF8;' +
+          'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress'
+        execFile(
+          windowsPowerShellPath(),
+          ['-NoProfile', '-NonInteractive', '-Command', script],
+          { timeout: 8000, maxBuffer: 8 * 1024 * 1024 },
+          (err, stdout) => {
+            if (err) {
+              resolve(null)
+              return
+            }
+            try {
+              const raw = JSON.parse(stdout.trim() || '[]') as Array<{
+                ProcessId: number
+                ParentProcessId: number
+                Name?: string
+                CommandLine?: string | null
+              }> | {
+                ProcessId: number
+                ParentProcessId: number
+                Name?: string
+                CommandLine?: string | null
+              }
+              const rows = Array.isArray(raw) ? raw : [raw]
+              resolve(
+                rows
+                  .filter((row) => typeof row?.ProcessId === 'number')
+                  .map((row) => ({
+                    pid: row.ProcessId,
+                    ppid: row.ParentProcessId ?? 0,
+                    name: typeof row.Name === 'string' ? row.Name : '',
+                    commandLine: typeof row.CommandLine === 'string' ? row.CommandLine : ''
+                  }))
+              )
+            } catch {
+              resolve(null)
+            }
+          }
+        )
+      })
+    }
+    return new Promise((resolve) => {
+      execFile(
+        'ps',
+        ['-eo', 'pid=,ppid=,comm=,args='],
+        { timeout: 5000, maxBuffer: 8 * 1024 * 1024 },
+        (err, stdout) => {
+          if (err) {
+            resolve(null)
+            return
+          }
+          const rows: Array<{ pid: number; ppid: number; name: string; commandLine: string }> = []
+          for (const line of stdout.split('\n')) {
+            const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s*(.*)$/.exec(line)
+            if (!match) continue
+            rows.push({
+              pid: Number(match[1]),
+              ppid: Number(match[2]),
+              name: match[3],
+              commandLine: (match[4] ?? '').trim()
+            })
+          }
+          resolve(rows)
+        }
+      )
+    })
   }
 
   disposeOwnedBy(ownerWebContentsId: number): void {

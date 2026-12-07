@@ -238,6 +238,10 @@ function useTerminalSession(
     }
     sessionIdRef.current = result.data.id
     setState('running')
+    // sessionId 回写标签状态：知识库面板的进程树查询按会话寻址
+    //（宿主可选钩子；free 宿主不实现即无写入，行为零变化）。
+    // 持久化快照里的陈旧 id 在查询失败时按「已死」处理，天然兼容应用重启。
+    host.writeTabSessionId?.(tab.id, result.data.id)
     if (dims) {
       void window.api.terminal.resize(result.data.id, dims.cols, dims.rows).catch(() => undefined)
     }
@@ -888,20 +892,33 @@ function FreeTerminalPaneContentInner({
         if (canClose) host.requestCloseConfirm(pane.id)
         return
       }
-      const index = tabs.findIndex((tab) => tab.id === tabId)
-      if (index < 0) return
-      const nextTabs = tabs.filter((tab) => tab.id !== tabId)
-      const nextActive =
-        activeTabId === tabId ? nextTabs[Math.min(index, nextTabs.length - 1)].id : activeTabId
-      bootCommandsRef.current.delete(tabId)
-      setOscTitles((prev) => {
-        if (!(tabId in prev)) return prev
-        const next = { ...prev }
-        delete next[tabId]
-        return next
-      })
-      // 标签组件卸载即 kill PTY——无需手动操作会话
-      updateTerminalPane(pane.id, { tabs: nextTabs, activeTabId: nextActive })
+      // 非最后标签的关闭守卫（宿主可选钩子）：知识库面板注入实时进程查询，
+      // dev server 放在非活跃标签里被关掉不再被静默杀死（确认实现见 KbTerminalPanelContent）。
+      // free 宿主不实现守卫恒直通，行为零变化。守卫异步裁决期间 store 层
+      // tabs 过滤幂等吸收竞态（关闭已不存在的标签是 no-op）。
+      const performClose = (): void => {
+        const index = tabs.findIndex((tab) => tab.id === tabId)
+        if (index < 0) return
+        const nextTabs = tabs.filter((tab) => tab.id !== tabId)
+        const nextActive =
+          activeTabId === tabId ? nextTabs[Math.min(index, nextTabs.length - 1)].id : activeTabId
+        bootCommandsRef.current.delete(tabId)
+        setOscTitles((prev) => {
+          if (!(tabId in prev)) return prev
+          const next = { ...prev }
+          delete next[tabId]
+          return next
+        })
+        // 标签组件卸载即 kill PTY——无需手动操作会话
+        updateTerminalPane(pane.id, { tabs: nextTabs, activeTabId: nextActive })
+      }
+      if (host.confirmCloseTab) {
+        void host.confirmCloseTab(tabId, false).then((proceed) => {
+          if (proceed) performClose()
+        })
+        return
+      }
+      performClose()
     },
     [tabs, activeTabId, updateTerminalPane, pane.id, canClose, host]
   )

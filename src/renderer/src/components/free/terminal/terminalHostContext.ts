@@ -22,6 +22,18 @@ export interface TerminalPaneHost {
   supportsPaneClose: boolean
   /** 请求宿主确认弹层（free 的唯一实现）；不支持面板关闭的宿主可为 no-op */
   requestCloseConfirm: (paneId: string) => void
+  /**
+   * 标签级关闭确认守卫（可选）：返回 true 放行关闭，false 取消。
+   * 知识库终端面板注入实时进程查询——dev server 可能放在非活跃标签里被关掉，
+   * 非最后标签的静默 kill 必须堵住（与 free 模式分叉是有意取舍；
+   * free 宿主不提供本守卫，非最后标签关闭行为零变化）。
+   */
+  confirmCloseTab?: (tabId: string, isLastTab: boolean) => Promise<boolean>
+  /**
+   * spawn 成功后把 sessionId 回写标签状态（可选）：
+   * 知识库面板的进程树查询需要按会话寻址；free 宿主不回写（无查询需求）。
+   */
+  writeTabSessionId?: (tabId: string, sessionId: string) => void
   /** spawn 回退工作目录：free=布局内首选工作区，知识库=知识库当前工作区 */
   preferredVaultPath: () => string | null
   /** 「+」菜单工作区段的候选工作区（不含默认库去重后）：free=布局内各面板 vault，知识库=当前工作区 */

@@ -102,6 +102,7 @@ import type {
   TerminalCreateOptions,
   TerminalDataEvent,
   TerminalExitEvent,
+  TerminalProcessNode,
   TerminalSessionInfo
 } from '../shared/types/terminal'
 import type {
@@ -1382,6 +1383,9 @@ const api = {
     /** 按主进程 PATH 探测命令可用性（与 PTY 子进程同环境）；输入限字母数字与 . _ - */
     detectCommands: (names: string[]): Promise<{ success: boolean; data?: Record<string, boolean>; error?: string }> =>
       ipcRenderer.invoke('terminal:detect-commands', { names }),
+    /** 进程树批量查询（终端关闭确认/活动点）：返回 sessionId → 子孙进程清单（上限 20 条/会话） */
+    getProcessTree: (sessionIds: string[]): Promise<{ success: boolean; data?: Record<string, TerminalProcessNode[]>; error?: string }> =>
+      ipcRenderer.invoke('terminal:getProcessTree', { sessionIds }),
     onData: (cb: (payload: TerminalDataEvent) => void): (() => void) => {
       const handler = (_event: Electron.IpcRendererEvent, payload: TerminalDataEvent): void => cb(payload)
       ipcRenderer.on('terminal:data', handler)

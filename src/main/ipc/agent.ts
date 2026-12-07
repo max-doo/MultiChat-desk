@@ -641,6 +641,24 @@ ipcMain.handle('terminal:detect-commands', async (_event, payload: { names?: unk
     }
 })
 
+// 进程树查询（终端关闭确认 + dock 活动点数据源）：
+// 批量契约——全部会话合并单次系统全表查询（Windows 一次 CIM），渲染层合并轮询只付一次成本。
+// 关闭决策永远以本接口实时查询为准（轮询快速位只做活动点展示，不参与决策）。
+ipcMain.handle('terminal:getProcessTree', async (event, payload: { sessionIds?: unknown }) => {
+    try {
+        const sessionIds = Array.isArray(payload?.sessionIds)
+            ? (payload.sessionIds as unknown[]).filter((id): id is string => typeof id === 'string').slice(0, 50)
+            : []
+        // 归属过滤：只允许查询本渲染进程名下的会话（跨窗口会话不可探测）
+        const owned = new Set(terminalService.list(event.sender.id).map((info) => info.id))
+        const data = await terminalService.getProcessTrees(sessionIds.filter((id) => owned.has(id)))
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
 ipcMain.handle('agent:set-thinking-level', async (_event, payload: { sessionId: string; level: string; ownerId?: string }) => {
     try {
         const data = agentSessionService.setThinkingLevel(

@@ -91,6 +91,12 @@ export interface FreeTerminalTab {
   cwd: string | null
   /** 用户可辨的自定义标签（Agent 启动时写入，如 "Codex"）；未设置时按 shell + 目录推导 */
   label?: string
+  /**
+   * spawn 成功后回写的 PTY 会话 id（运行时态，随快照持久化但天然容忍陈旧：
+   * 应用重启后旧 id 对应的进程已死，进程树查询按「不存在」直通处理）。
+   * 仅知识库终端面板写入（free 宿主无进程树查询需求不回写）。
+   */
+  sessionId?: string
 }
 
 export interface FreeTerminalPaneState {

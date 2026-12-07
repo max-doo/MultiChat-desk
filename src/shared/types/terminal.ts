@@ -48,3 +48,10 @@ export interface TerminalExitEvent {
   exitCode: number
   signal?: number
 }
+
+/** 进程树节点（terminal:getProcessTree）：子孙进程的名称/命令行/PID，确认对话框展示用 */
+export interface TerminalProcessNode {
+  pid: number
+  name: string
+  commandLine: string
+}
