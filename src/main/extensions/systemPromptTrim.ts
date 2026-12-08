@@ -46,7 +46,26 @@ const DEFAULT_PREAMBLE =
  * stock first line and strips the `<docs>` block, and returns the remainder as
  * a forced prompt. The forced text is projected onto every request while
  * structured sections stay recorded in the transcript.
+ *
+ * The forced projection is re-rendered on every user turn (and every session
+ * resume), which makes it the zero-cost channel for the current date: the
+ * kernel never ships a clock, and a stale knowledge-cutoff date silently
+ * corrupts search queries. Date-only resolution is deliberate — the content
+ * changes at most once a day, while minute precision would invalidate the
+ * leading-prompt cache every turn without helping any search decision.
+ * Resumed sessions re-render rather than replay the original prompt, so a
+ * task continued days later automatically sees the new date.
  */
+
+const WEEKDAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+function currentDatePromptLine(now = new Date()): string {
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `<current_date>Current date: ${year}-${month}-${day} (${WEEKDAYS_EN[now.getDay()]}).</current_date>`
+}
+
 export function createSystemPromptTrimExtension(): {
   name: string
   factory: (pi: ExtensionAPI) => void
@@ -60,7 +79,7 @@ export function createSystemPromptTrimExtension(): {
         const prompt = event.systemPrompt
           .replace(DEFAULT_PREAMBLE, MIAO_PREAMBLE + FILE_REPORTING_SUFFIX)
           .replace(/\n*<docs>[\s\S]*?<\/docs>\n*/, '\n')
-        return { systemPrompt: prompt }
+        return { systemPrompt: `${prompt.trimEnd()}\n\n${currentDatePromptLine()}` }
       })
     }
   }

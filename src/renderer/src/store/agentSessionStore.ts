@@ -3,6 +3,8 @@ import type { StoreApi } from 'zustand'
 import { createContext, createElement, useContext, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { useWorkbenchStore } from './workbenchStore'
+import { useFreeWorkbenchStore } from './freeWorkbenchStore'
+import { useAppStore } from './appStore'
 import { useAgentSettingsDialogStore } from './agentSettingsDialogStore'
 import {
   dedupePathsByAbsolute,
@@ -25,6 +27,8 @@ import type {
   AgentApprovalRequest,
   AgentProviderInfo,
   AgentPermissionMode,
+  AgentQueuedMessage,
+  AgentQueuedMessageImage,
   AgentSkill,
   AgentConfig,
   AgentIpcApi,
@@ -74,6 +78,9 @@ interface PiEventPayload {
   error?: string
   steering?: readonly string[]
   followUp?: readonly string[]
+  steeringImages?: Array<Array<{ data: string; mimeType: string }> | undefined>
+  followUpImages?: Array<Array<{ data: string; mimeType: string }> | undefined>
+  reason?: string
   texts?: string[]
   /** queue_cleared：与 texts 按位对应的图片附件（内核队列不保留图片，主进程影子队列找回）。 */
   images?: Array<Array<{ data: string; mimeType: string }> | undefined>
@@ -89,8 +96,70 @@ function normalizeWorkspaceKey(p?: string | null): string {
   return p ? normalizePath(p) : ''
 }
 
+function isQuotaEqual(a: AgentProviderQuota | undefined, b: AgentProviderQuota | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  if (
+    a.providerId !== b.providerId ||
+    a.kind !== b.kind ||
+    a.plan !== b.plan ||
+    a.account !== b.account ||
+    a.balanceText !== b.balanceText ||
+    a.fetchedAt !== b.fetchedAt ||
+    a.error !== b.error ||
+    a.stale !== b.stale ||
+    a.sourceLabel !== b.sourceLabel ||
+    a.windows.length !== b.windows.length
+  ) {
+    return false
+  }
+  for (let i = 0; i < a.windows.length; i += 1) {
+    const wa = a.windows[i]
+    const wb = b.windows[i]
+    if (
+      wa.id !== wb.id ||
+      wa.name !== wb.name ||
+      wa.usedPercent !== wb.usedPercent ||
+      wa.remainingPercent !== wb.remainingPercent ||
+      wa.unlimited !== wb.unlimited ||
+      wa.amount !== wb.amount ||
+      wa.limit !== wb.limit ||
+      wa.unit !== wb.unit ||
+      wa.resetsAt !== wb.resetsAt ||
+      wa.text !== wb.text
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+function isQuotaMapEqual(
+  a: Record<string, AgentProviderQuota>,
+  b: Record<string, AgentProviderQuota>
+): boolean {
+  if (a === b) return true
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length) return false
+  for (const k of keysA) {
+    if (!isQuotaEqual(a[k], b[k])) return false
+  }
+  return true
+}
+
 function clearSnapshotUsage(snapshot: AgentRuntimeSnapshot | null): AgentRuntimeSnapshot | null {
   return snapshot ? { ...snapshot, context: null, stats: null } : null
+}
+
+function toQueuedImages(
+  imgs?: Array<{ data: string; mimeType: string }>
+): AgentQueuedMessageImage[] | undefined {
+  if (!imgs || imgs.length === 0) return undefined
+  return imgs.map((img) => ({
+    dataUrl: img.data.startsWith('data:') ? img.data : `data:${img.mimeType};base64,${img.data}`,
+    mimeType: img.mimeType
+  }))
 }
 
 function sanitizeSnapshotForSession(
@@ -197,9 +266,11 @@ export interface AgentSessionState {
   workspaceLeases: Record<string, AgentWorkspaceLeaseEvent>
   permissionMode: AgentPermissionMode
   pendingApprovals: AgentApprovalRequest[]
-  /** 运行中已排队待投递的消息，按 sessionId 隔离（steering = 立即打断, followUp = 本轮结束后继续） */
-  queuedSteering: Record<string, string[]>
-  queuedFollowUp: Record<string, string[]>
+  /** 运行中已排队待投递的消息，按 sessionId 隔离（steer = 下回合插入, followUp = 本轮结束后发送） */
+  queuedSteering: Record<string, AgentQueuedMessage[]>
+  queuedFollowUp: Record<string, AgentQueuedMessage[]>
+  /** 运行中发送但尚未收到主进程 queue_update / message_start 回执的短暂乐观占位 */
+  optimisticQueued: Record<string, Array<AgentQueuedMessage & { id: string }>>
   activeModel: string
   activeProvider: string
   providers: AgentProviderInfo[]
@@ -345,6 +416,12 @@ function createAgentSessionStore(
   let skillsFetchInFlight: { key: string; promise: Promise<void> } | null = null
   let resumeAfterSwitchCwd: string | null = null
   let modelSwitchNoticeSeq = 0
+  // 队列长度缩短（内核 drain）后紧随一条 message_start(user)：用于区分"队列出队投递"与
+  // "LLM 阶段打断直发/并发竞态"，避免误消后续乐观占位。
+  const pendingDrainedDeliveries = new Map<string, number>()
+  // 运行中正在等待 agentPrompt IPC 返回的发送次数：避免 tryInterruptSteer 内部
+  // abort 触发的 agent_end/agent_settled 过早清掉仍在途的乐观占位气泡。
+  const inFlightQueuedPromptCount = new Map<string, number>()
 
   const resolveEditorContext = (
     instanceState: AgentSessionState,
@@ -414,6 +491,7 @@ function createAgentSessionStore(
   pendingApprovals: [],
   queuedSteering: {},
   queuedFollowUp: {},
+  optimisticQueued: {},
   activeModel: '',
   activeProvider: '',
   providers: [],
@@ -690,15 +768,22 @@ function createAgentSessionStore(
 
   fetchSessions: async () => {
     try {
-      const res = await getAgentApi().agentListSessions()
+      const api = getAgentApi()
+      const [res, unreadRes] = await Promise.all([
+        api.agentListSessions(),
+        api.agentListUnreadSessions?.().catch(() => null) ?? Promise.resolve(null)
+      ])
       if (res.success && res.data) {
+        const unread = new Set(unreadRes?.success && Array.isArray(unreadRes.data) ? unreadRes.data : [])
+        latestUnreadIds = unread
         // isRunning 取后端快照与本地 runningSessionIds 的并集：
         // - 后端快照覆盖"侧栏挂载前已在跑"的会话；
         // - 本地 set 覆盖"agent_start 已到达但后端 listSessions 时序滞后"的会话。
         const running = get().runningSessionIds
         const sessions = res.data.map((item) => ({
           ...item,
-          isRunning: item.isRunning === true || running.has(item.id)
+          isRunning: item.isRunning === true || running.has(item.id),
+          unread: unread.has(item.id)
         }))
         // 后端报告在跑但本地 set 缺失的会话，补进 set，
         // 保持 setSessionId/resumeSession 派生的顶层 isRunning 正确。
@@ -819,6 +904,8 @@ function createAgentSessionStore(
           forkOrigin?: AgentForkOrigin
           /** 主进程报告该会话是否仍在运行（恢复发生在长任务 mid-flight 时为 true） */
           isRunning?: boolean
+          queuedSteering?: Array<{ text: string; images?: Array<{ data: string; mimeType: string }> }>
+          queuedFollowUp?: Array<{ text: string; images?: Array<{ data: string; mimeType: string }> }>
         } | null
         // 后端权威运行态：resume 命中仍 active 的会话时为 true。
         // 典型场景：渲染层 HMR/重载或切换会话时，image_gen 这类 60-90s 长任务
@@ -831,30 +918,48 @@ function createAgentSessionStore(
           rawData?.messages && Array.isArray(rawData.messages)
             ? convertPiMessages(rawData.messages, backendRunning)
             : []
+        const restoredSteering: AgentQueuedMessage[] = (rawData?.queuedSteering ?? []).map((item) => ({
+          text: item.text,
+          images: toQueuedImages(item.images)
+        }))
+        const restoredFollowUp: AgentQueuedMessage[] = (rawData?.queuedFollowUp ?? []).map((item) => ({
+          text: item.text,
+          images: toQueuedImages(item.images)
+        }))
 
         const previousSessionId = get().currentSessionId
         noteSessionOwnership(sessionId, instanceKey)
-        set((s) => ({
-          currentSessionId: sessionId,
-          currentCwd: rawData?.cwd || null,
-          messages: restoredMessages,
-          pendingApprovals: [],
-          fileChangesRecord: null,
-          forkOrigin: rawData?.forkOrigin ?? null,
-          sessionStatus: null,
-          isCompacting: false,
-          snapshot: clearSnapshotUsage(s.snapshot),
-          activeModel: rawData?.model || s.activeModel,
-          activeProvider: rawData?.provider || s.activeProvider,
-          permissionMode: rawData?.permissionMode === 'auto' || rawData?.permissionMode === 'bypass'
-            ? rawData.permissionMode
-            : 'auto',
-          isRunning: backendRunning || s.runningSessionIds.has(sessionId),
-          runningSessionIds: backendRunning
-            ? new Set(s.runningSessionIds).add(sessionId)
-            : s.runningSessionIds
-        }))
+        pendingDrainedDeliveries.delete(sessionId)
+        set((s) => {
+          const nextOpt = { ...s.optimisticQueued }
+          delete nextOpt[sessionId]
+          return {
+            currentSessionId: sessionId,
+            currentCwd: rawData?.cwd || null,
+            messages: restoredMessages,
+            pendingApprovals: [],
+            fileChangesRecord: null,
+            forkOrigin: rawData?.forkOrigin ?? null,
+            sessionStatus: null,
+            isCompacting: false,
+            snapshot: clearSnapshotUsage(s.snapshot),
+            activeModel: rawData?.model || s.activeModel,
+            activeProvider: rawData?.provider || s.activeProvider,
+            permissionMode: rawData?.permissionMode === 'auto' || rawData?.permissionMode === 'bypass'
+              ? rawData.permissionMode
+              : 'auto',
+            isRunning: backendRunning || s.runningSessionIds.has(sessionId),
+            runningSessionIds: backendRunning
+              ? new Set(s.runningSessionIds).add(sessionId)
+              : s.runningSessionIds,
+            queuedSteering: { ...s.queuedSteering, [sessionId]: restoredSteering },
+            queuedFollowUp: { ...s.queuedFollowUp, [sessionId]: restoredFollowUp },
+            optimisticQueued: nextOpt
+          }
+        })
         reconcilePinnedSessions(instanceKey, sessionId, previousSessionId)
+        // 明确"查看"动作：恢复会话成功即用户已打开这条对话，清除未读蓝点。
+        reportSessionViewed(sessionId)
         // isRunning is derived from runningSessionIds — populated by live events.
         void get().fetchSnapshot(sessionId)
         void get().fetchSessionStatus(sessionId)
@@ -879,11 +984,24 @@ function createAgentSessionStore(
 
       const wasCurrent = get().currentSessionId === sessionId
       const currentForkOrigin = get().forkOrigin
-      set({
-        sessions: get().sessions.filter((s) => s.id !== sessionId),
-        ...(currentForkOrigin?.parentSessionId === sessionId
-          ? { forkOrigin: { ...currentForkOrigin, parentExists: false } }
-          : {})
+      pendingDrainedDeliveries.delete(sessionId)
+      inFlightQueuedPromptCount.delete(sessionId)
+      set((s) => {
+        const queuedSteering = { ...s.queuedSteering }
+        const queuedFollowUp = { ...s.queuedFollowUp }
+        const optimisticQueued = { ...s.optimisticQueued }
+        delete queuedSteering[sessionId]
+        delete queuedFollowUp[sessionId]
+        delete optimisticQueued[sessionId]
+        return {
+          sessions: s.sessions.filter((item) => item.id !== sessionId),
+          queuedSteering,
+          queuedFollowUp,
+          optimisticQueued,
+          ...(currentForkOrigin?.parentSessionId === sessionId
+            ? { forkOrigin: { ...currentForkOrigin, parentExists: false } }
+            : {})
+        }
       })
 
       if (wasCurrent) {
@@ -964,10 +1082,87 @@ function createAgentSessionStore(
       }
     }
 
-    // If this session is already running, steer the new instruction in: pi's
-    // agent loop polls steering after each turn_end and injects it before the
-    // next LLM request — this is "insert at next turn", NOT abort mid-stream.
+    // 运行中发送不再提前往 messages 塞乐观蓝气泡：排队气泡与主进程队列单一真相源
+    // 保持一致，避免“上方胶囊 + 对话流蓝气泡”重复显示及撤回后幽灵气泡残留。
     const wasRunning = get().runningSessionIds.has(sessionId)
+    const editorContext = resolveEditorContext(get(), cwd, fullPrompt, attachList)
+    const images = imageAttachments.map((img) => ({
+      data: img.dataUrl.includes(',') ? img.dataUrl.split(',', 2)[1] : img.dataUrl,
+      mimeType: img.mimeType
+    }))
+
+    if (wasRunning) {
+      const optimisticId = `opt_q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+      const optimisticItem: AgentQueuedMessage & { id: string } = {
+        id: optimisticId,
+        text: fullPrompt,
+        images: imageAttachments.length > 0
+          ? imageAttachments.map((img) => ({ dataUrl: img.dataUrl, mimeType: img.mimeType }))
+          : undefined
+      }
+      inFlightQueuedPromptCount.set(sessionId, (inFlightQueuedPromptCount.get(sessionId) ?? 0) + 1)
+      set((s) => ({
+        optimisticQueued: {
+          ...s.optimisticQueued,
+          [sessionId]: [...(s.optimisticQueued[sessionId] ?? []), optimisticItem]
+        },
+        composerInput: '',
+        attachments: [],
+        imageAttachments: []
+      }))
+
+      const rollbackOptimisticToComposer = (): void => {
+        set((s) => {
+          const list = s.optimisticQueued[sessionId] ?? []
+          const removed = list.some((item) => item.id === optimisticId)
+          const filtered = list.filter((item) => item.id !== optimisticId)
+          const nextOpt = { ...s.optimisticQueued }
+          if (filtered.length > 0) nextOpt[sessionId] = filtered
+          else delete nextOpt[sessionId]
+          if (!removed || s.currentSessionId !== sessionId) {
+            return { optimisticQueued: nextOpt }
+          }
+          const restoredImages = (optimisticItem.images ?? []).map((img) => ({
+            dataUrl: img.dataUrl,
+            mimeType: img.mimeType
+          }))
+          return {
+            optimisticQueued: nextOpt,
+            ...(restoredImages.length > 0
+              ? { imageAttachments: [...s.imageAttachments, ...restoredImages] }
+              : {}),
+            ...(optimisticItem.text
+              ? {
+                  composerInput: s.composerInput
+                    ? `${s.composerInput}\n\n${optimisticItem.text}`
+                    : optimisticItem.text
+                }
+              : {})
+          }
+        })
+      }
+
+      try {
+        const res = await getAgentApi().agentPrompt(
+          sessionId,
+          fullPrompt || ' ',
+          attachList,
+          'steer',
+          images.length > 0 ? images : undefined,
+          editorContext
+        )
+        if (!res.success) {
+          rollbackOptimisticToComposer()
+        }
+      } catch {
+        rollbackOptimisticToComposer()
+      } finally {
+        const rem = (inFlightQueuedPromptCount.get(sessionId) ?? 1) - 1
+        if (rem <= 0) inFlightQueuedPromptCount.delete(sessionId)
+        else inFlightQueuedPromptCount.set(sessionId, rem)
+      }
+      return
+    }
 
     const imageParts: PiContentPart[] = imageAttachments.map((img) => ({
       type: 'image',
@@ -978,25 +1173,22 @@ function createAgentSessionStore(
       id: `msg_u_${Date.now()}`,
       role: 'user',
       content: [...imageParts, { type: 'text', text: fullPrompt }],
-      status: wasRunning ? 'running' : 'complete',
+      status: 'complete',
       createdAt: Date.now(),
-      timestamp: Date.now()
+      timestamp: Date.now(),
+      _awaitingEcho: true
     }
 
-    // Only append a placeholder assistant message when we expect a fresh turn
-    // to start immediately; queued inputs reuse the in-flight assistant entry.
-    const assistantMsg: AgentMessage | null = wasRunning
-      ? null
-      : {
-          id: `msg_a_${Date.now()}`,
-          role: 'assistant',
-          content: [],
-          status: 'running',
-          createdAt: Date.now()
-        }
+    const assistantMsg: AgentMessage = {
+      id: `msg_a_${Date.now()}`,
+      role: 'assistant',
+      content: [],
+      status: 'running',
+      createdAt: Date.now()
+    }
 
     set((s) => ({
-      messages: assistantMsg ? [...s.messages, userMsg, assistantMsg] : [...s.messages, userMsg],
+      messages: [...s.messages, userMsg, assistantMsg],
       runningSessionIds: new Set(s.runningSessionIds).add(sessionId),
       isRunning: s.currentSessionId === sessionId ? true : s.isRunning,
       composerInput: '',
@@ -1004,18 +1196,12 @@ function createAgentSessionStore(
       imageAttachments: []
     }))
 
-    const editorContext = resolveEditorContext(get(), cwd, fullPrompt, attachList)
-
     try {
-      const images = imageAttachments.map((img) => ({
-        data: img.dataUrl.includes(',') ? img.dataUrl.split(',', 2)[1] : img.dataUrl,
-        mimeType: img.mimeType
-      }))
       const res = await getAgentApi().agentPrompt(
         sessionId,
         fullPrompt || ' ',
         attachList,
-        wasRunning ? 'steer' : undefined,
+        undefined,
         images.length > 0 ? images : undefined,
         editorContext
       )
@@ -1028,7 +1214,7 @@ function createAgentSessionStore(
           })(),
           isRunning: s.currentSessionId === sessionId ? false : s.isRunning,
           messages: s.messages.map((m) =>
-            assistantMsg && m.id === assistantMsg.id
+            m.id === assistantMsg.id
               ? {
                   ...m,
                   status: 'error',
@@ -1036,7 +1222,7 @@ function createAgentSessionStore(
                   content: [{ type: 'text', text: `错误: ${res.error || '执行失败'}` }]
                 }
               : m.id === userMsg.id
-                ? { ...m, status: 'error', error: res.error || '发送失败' }
+                ? { ...m, status: 'error', error: res.error || '发送失败', _awaitingEcho: false }
                 : m
           )
         }))
@@ -1051,7 +1237,7 @@ function createAgentSessionStore(
         })(),
         isRunning: s.currentSessionId === sessionId ? false : s.isRunning,
         messages: s.messages.map((m) =>
-          assistantMsg && m.id === assistantMsg.id
+          m.id === assistantMsg.id
             ? {
                 ...m,
                 status: 'error',
@@ -1059,7 +1245,7 @@ function createAgentSessionStore(
                 content: [{ type: 'text', text: `异常: ${errorMsg}` }]
               }
             : m.id === userMsg.id
-              ? { ...m, status: 'error', error: errorMsg }
+              ? { ...m, status: 'error', error: errorMsg, _awaitingEcho: false }
               : m
         )
       }))
@@ -1166,7 +1352,26 @@ function createAgentSessionStore(
     const sessionId = get().currentSessionId
     if (!sessionId) return
     try {
-      await getAgentApi().agentCancelQueued(sessionId, kind, index)
+      const res = await getAgentApi().agentCancelQueued(sessionId, kind, index)
+      if (!res.success || !res.data?.cancelled) return
+      const cancelledText = res.data.text ?? ''
+      const recoveredImages = toQueuedImages(res.data.images) ?? []
+      if (!cancelledText && recoveredImages.length === 0) return
+      set((s) => {
+        if (s.currentSessionId !== sessionId) return s
+        return {
+          ...(recoveredImages.length > 0
+            ? { imageAttachments: [...s.imageAttachments, ...recoveredImages] }
+            : {}),
+          ...(cancelledText
+            ? {
+                composerInput: s.composerInput
+                  ? `${s.composerInput}\n\n${cancelledText}`
+                  : cancelledText
+              }
+            : {})
+        }
+      })
     } catch (err) {
       console.warn('[agentSessionStore] cancelQueuedMessage error:', err)
     }
@@ -1193,6 +1398,9 @@ function createAgentSessionStore(
         return { ok: false, error: res.error || '撤回失败' }
       }
       const editorText = res.data.editorText ?? ''
+      // 撤回消息携带的图片附件随文本一并交还输入框，
+      // 与 cancelQueuedMessage 的恢复语义保持一致。
+      const recoveredImages = toQueuedImages(res.data.images) ?? []
       // Trim the local timeline back to just before the last user message so
       // the abandoned branch (user prompt + assistant reply + tool calls) is
       // no longer rendered. The entries stay in the session file.
@@ -1220,6 +1428,9 @@ function createAgentSessionStore(
           messages: nextMessages,
           forkOrigin: nextForkOrigin,
           composerInput: editorText,
+          ...(recoveredImages.length > 0
+            ? { imageAttachments: [...s.imageAttachments, ...recoveredImages] }
+            : {}),
           pendingApprovals: []
         }
       })
@@ -1407,7 +1618,10 @@ function createAgentSessionStore(
   },
 
   fetchSnapshot: async (sessionId) => {
-    set({ snapshotLoading: true })
+    const hasSnapshot = Boolean(get().snapshot && get().snapshot!.providers.length > 0)
+    if (!hasSnapshot) {
+      set({ snapshotLoading: true })
+    }
     const requestedSessionId = sessionId ?? get().currentSessionId ?? ''
     try {
       const res = await getAgentApi().agentGetRuntimeSnapshot(requestedSessionId, instanceKey)
@@ -1426,15 +1640,17 @@ function createAgentSessionStore(
                   activeProvider: snapshotData.active.providerId
                 }
               : {}),
-            snapshotLoading: false
+            ...(s.snapshotLoading ? { snapshotLoading: false } : {})
           }
         })
-      } else {
+      } else if (get().snapshotLoading) {
         set({ snapshotLoading: false })
       }
     } catch (err) {
       console.warn('[agentSessionStore] fetchSnapshot error:', err)
-      set({ snapshotLoading: false })
+      if (get().snapshotLoading) {
+        set({ snapshotLoading: false })
+      }
     }
   },
 
@@ -1651,7 +1867,10 @@ function createAgentSessionStore(
     try {
       const res = await getAgentApi().agentGetProviderQuotas?.({ force })
       if (res?.success && res.data) {
-        set({ providerQuotas: res.data })
+        const nextQuotas = res.data
+        if (!isQuotaMapEqual(get().providerQuotas, nextQuotas)) {
+          set({ providerQuotas: nextQuotas })
+        }
       }
     } catch (err) {
       console.error('[agentSessionStore] fetchProviderQuotas error:', err)
@@ -1797,6 +2016,8 @@ function createAgentSessionStore(
           void get().fetchSessions()
           return
         }
+        pendingDrainedDeliveries.delete(sessionId)
+        const hasInFlightPrompt = (inFlightQueuedPromptCount.get(sessionId) ?? 0) > 0
         set((s) => {
           const next = new Set(s.runningSessionIds)
           next.delete(sessionId)
@@ -1830,6 +2051,13 @@ function createAgentSessionStore(
               delete q[sessionId]
               return q
             })(),
+            optimisticQueued: hasInFlightPrompt || s.isCompacting
+              ? s.optimisticQueued
+              : (() => {
+                  const q = { ...s.optimisticQueued }
+                  delete q[sessionId]
+                  return q
+                })(),
             workspaceLeases: (() => {
               const q = { ...s.workspaceLeases }
               delete q[sessionId]
@@ -1934,6 +2162,14 @@ function createAgentSessionStore(
       case 'agent_settled': {
         // agent_settled 是 run + 自动重试 + 压缩全部收尾后的唯一权威终局边界；
         // 必须放在跨会话全局分支，防止重试期间切走会话或异常早退时 runningSessionIds 永久残留。
+        pendingDrainedDeliveries.delete(sessionId)
+        const hasInFlightPrompt = (inFlightQueuedPromptCount.get(sessionId) ?? 0) > 0
+        // 未读清除（保守标记-回报模型）：主进程在 settle 时对完成会话保守打标，
+        // 本实例正展示该会话且窗口前台聚焦 = 用户已亲眼看到结局，回报清除。
+        // aborted 的用户主动停止主进程本就不打标，这里幂等无操作。
+        if (!event.aborted && sessionId === get().currentSessionId && typeof document !== 'undefined' && document.hasFocus()) {
+          reportSessionViewed(sessionId)
+        }
         set((s) => {
           const next = new Set(s.runningSessionIds)
           next.delete(sessionId)
@@ -1945,12 +2181,18 @@ function createAgentSessionStore(
           delete steering[sessionId]
           delete followUp[sessionId]
           delete leases[sessionId]
+          const opt = hasInFlightPrompt || s.isCompacting ? s.optimisticQueued : (() => {
+            const q = { ...s.optimisticQueued }
+            delete q[sessionId]
+            return q
+          })()
           return {
             runningSessionIds: next,
             isRunning: sessionId === currentSessionId ? false : s.isRunning,
             retryingBySession: retrying,
             queuedSteering: steering,
             queuedFollowUp: followUp,
+            optimisticQueued: opt,
             workspaceLeases: leases,
             sessions: s.sessions.map((item) =>
               item.id === sessionId ? { ...item, isRunning: false } : item
@@ -1975,12 +2217,42 @@ function createAgentSessionStore(
         return
       }
       case 'queue_update': {
-        // Pending steering/followUp arrays — surfaced in the composer so the
-        // user can see what's waiting to be delivered.
-        set((s) => ({
-          queuedSteering: { ...s.queuedSteering, [sessionId]: [...(event.steering ?? [])] },
-          queuedFollowUp: { ...s.queuedFollowUp, [sessionId]: [...(event.followUp ?? [])] }
+        const steeringTexts = event.steering ?? []
+        const followUpTexts = event.followUp ?? []
+        const nextSteer: AgentQueuedMessage[] = steeringTexts.map((text, i) => ({
+          text,
+          images: toQueuedImages(event.steeringImages?.[i])
         }))
+        const nextFollowUp: AgentQueuedMessage[] = followUpTexts.map((text, i) => ({
+          text,
+          images: toQueuedImages(event.followUpImages?.[i])
+        }))
+        set((s) => {
+          const prevTotal =
+            (s.queuedSteering[sessionId]?.length ?? 0) + (s.queuedFollowUp[sessionId]?.length ?? 0)
+          const nextTotal = nextSteer.length + nextFollowUp.length
+          let nextOptimistic = s.optimisticQueued
+          if (nextTotal > prevTotal) {
+            const shiftCount = nextTotal - prevTotal
+            const curOpt = s.optimisticQueued[sessionId]
+            if (curOpt && curOpt.length > 0) {
+              const remaining = curOpt.slice(shiftCount)
+              nextOptimistic = { ...s.optimisticQueued }
+              if (remaining.length > 0) nextOptimistic[sessionId] = remaining
+              else delete nextOptimistic[sessionId]
+            }
+          } else if (nextTotal < prevTotal && event.reason !== 'cancelled') {
+            pendingDrainedDeliveries.set(
+              sessionId,
+              (pendingDrainedDeliveries.get(sessionId) ?? 0) + (prevTotal - nextTotal)
+            )
+          }
+          return {
+            queuedSteering: { ...s.queuedSteering, [sessionId]: nextSteer },
+            queuedFollowUp: { ...s.queuedFollowUp, [sessionId]: nextFollowUp },
+            optimisticQueued: nextOptimistic
+          }
+        })
         return
       }
     }
@@ -1998,6 +2270,7 @@ function createAgentSessionStore(
         // 图片附件随事件按位带回（内核队列不保留图片，主进程影子队列找回），
         // 全部并入 imageAttachments 恢复原附件区——合并为单条输入框文本是
         // 既有取舍，图片粒度已无法逐条对应，但内容本身不丢失。
+        pendingDrainedDeliveries.delete(sessionId)
         const texts = event.texts ?? []
         const recoveredImages = (event.images ?? []).flatMap((imgs) =>
           (imgs ?? []).map((img) => ({
@@ -2008,11 +2281,14 @@ function createAgentSessionStore(
         set((s) => {
           const steering = { ...s.queuedSteering }
           const followUp = { ...s.queuedFollowUp }
+          const opt = { ...s.optimisticQueued }
           delete steering[sessionId]
           delete followUp[sessionId]
+          delete opt[sessionId]
           return {
             queuedSteering: steering,
             queuedFollowUp: followUp,
+            optimisticQueued: opt,
             ...(recoveredImages.length > 0
               ? { imageAttachments: [...s.imageAttachments, ...recoveredImages] }
               : {}),
@@ -2049,19 +2325,44 @@ function createAgentSessionStore(
         break
       }
       case 'message_start': {
-        // A queued follow-up user message gets its own message_start when pi
-        // actually delivers it into a turn. Flip our local "queued" user row
-        // (status 'running') to complete. Match by position (earliest running
-        // user), not text — pi may rewrite the prompt text (skill/template
-        // expansion, image hints) so exact content comparison is unreliable,
-        // and duplicate texts would otherwise flip the wrong row.
+        // 用户消息真实投递进入回合：
+        // - 空闲发送已有本地乐观气泡（_awaitingEcho）：仅清除标记；
+        // - 运行中排队出队或打断式 steer 直发：此刻才作为正式蓝气泡落入 messages。
         if (event.message?.role === 'user') {
           set((s) => {
-            const idx = s.messages.findIndex((m) => m.role === 'user' && m.status === 'running')
-            if (idx === -1) return s
-            const next = [...s.messages]
-            next[idx] = { ...next[idx], status: 'complete' }
-            return { messages: next }
+            const echoIdx = s.messages.findIndex((m) => m.role === 'user' && m._awaitingEcho)
+            if (echoIdx >= 0) {
+              const next = [...s.messages]
+              next[echoIdx] = { ...next[echoIdx], _awaitingEcho: false }
+              return { messages: next }
+            }
+            const drainedCount = pendingDrainedDeliveries.get(sessionId) ?? 0
+            let nextOptimistic = s.optimisticQueued
+            if (drainedCount > 0) {
+              if (drainedCount === 1) pendingDrainedDeliveries.delete(sessionId)
+              else pendingDrainedDeliveries.set(sessionId, drainedCount - 1)
+            } else {
+              const curOpt = s.optimisticQueued[sessionId]
+              if (curOpt && curOpt.length > 0) {
+                const remaining = curOpt.slice(1)
+                nextOptimistic = { ...s.optimisticQueued }
+                if (remaining.length > 0) nextOptimistic[sessionId] = remaining
+                else delete nextOptimistic[sessionId]
+              }
+            }
+            const msgTimestamp = event.message?.timestamp ?? Date.now()
+            const deliveredMsg: AgentMessage = {
+              id: event.message?.id || `msg_u_${Date.now()}`,
+              role: 'user',
+              content: convertPiContentParts(event.message?.content),
+              status: 'complete',
+              createdAt: msgTimestamp,
+              timestamp: msgTimestamp
+            }
+            return {
+              messages: [...s.messages, deliveredMsg],
+              optimisticQueued: nextOptimistic
+            }
           })
         }
         if (event.message?.role === 'assistant') {
@@ -2504,6 +2805,20 @@ const agentSessionStores = new Map<AgentInstanceKey, StoreApi<AgentSessionState>
  */
 const sessionOwnership = new Map<string, AgentInstanceKey>()
 
+/**
+ * 未读会话 id 的最新权威快照（主进程 unread-changed 广播驱动，fetchSessions 校正）。
+ * 蓝点数据不进实例 state——它是全局单例事实，实例只消费 sessions[].unread 投影。
+ */
+let latestUnreadIds = new Set<string>()
+
+/** 主进程 conservative 标记后的渲染层回报：会话正在本窗口前台被查看时清除未读。 */
+function reportSessionViewed(sessionId: string): void {
+  const api = getAgentApi()
+  if (!latestUnreadIds.has(sessionId)) return
+  latestUnreadIds = new Set([...latestUnreadIds].filter((id) => id !== sessionId))
+  void api.agentClearUnreadSession?.(sessionId).catch(() => undefined)
+}
+
 function noteSessionOwnership(sessionId: string | null | undefined, instanceKey: AgentInstanceKey): void {
   if (!sessionId) return
   sessionOwnership.set(sessionId, instanceKey)
@@ -2609,6 +2924,29 @@ function ensureAgentDispatcher(): void {
     )
   }
 
+  // 未读会话集合变更（主进程唯一权威）：把最新快照投影进所有实例的 sessions 列表，
+  // 历史弹窗按 sessions[].unread 渲染蓝点；列表未载的会话不受影响（下次 fetchSessions 校正）。
+  if (typeof api.onAgentUnreadChanged === 'function') {
+    cleanups.push(
+      api.onAgentUnreadChanged(({ ids }) => {
+        latestUnreadIds = new Set(ids)
+        for (const store of agentSessionStores.values()) {
+          store.setState((s) => {
+            if (s.sessions.length === 0) return s
+            let changed = false
+            const sessions = s.sessions.map((item) => {
+              const unread = latestUnreadIds.has(item.id)
+              if (Boolean(item.unread) === unread) return item
+              changed = true
+              return { ...item, unread }
+            })
+            return changed ? { ...s, sessions } : s
+          })
+        }
+      })
+    )
+  }
+
   // 审批请求：归属路由（唯一实例），无归属时广播兜底——审批宁可重复不可丢失。
   if (typeof api.onAgentApprovalRequest === 'function') {
     cleanups.push(
@@ -2680,6 +3018,7 @@ function ensureAgentDispatcher(): void {
     cleanups.push(
       api.onAgentProviderQuotaUpdated(({ quota }) => {
         for (const store of agentSessionStores.values()) {
+          if (isQuotaEqual(store.getState().providerQuotas[quota.providerId], quota)) continue
           store.setState((s) => ({
             providerQuotas: { ...s.providerQuotas, [quota.providerId]: quota }
           }))
@@ -2692,6 +3031,135 @@ function ensureAgentDispatcher(): void {
     for (const cleanup of cleanups) cleanup()
   }
 }
+
+// ---------------------------------------------------------------------------
+// 系统通知点击深链：agent:open-session → 在正确的宿主面板里打开对应会话。
+// 模块级常驻监听（不依赖任何实例挂载）——用户可能在应用刚启动、
+// 侧边栏从未打开过时点击通知。
+// ---------------------------------------------------------------------------
+
+/** 从实例缓存或后端列表解析会话 cwd（跨工作区恢复裁决需要）。 */
+async function resolveSessionCwd(sessionId: string): Promise<string | null> {
+  for (const store of agentSessionStores.values()) {
+    const hit = store.getState().sessions.find((item) => item.id === sessionId)
+    if (hit?.cwd) return hit.cwd
+  }
+  try {
+    const res = await getAgentApi().agentListSessions()
+    if (res.success && res.data) {
+      return res.data.find((item) => item.id === sessionId)?.cwd ?? null
+    }
+  } catch {
+    // best-effort
+  }
+  return null
+}
+
+/**
+ * 自由工作台路由：在 agent 面板中打开会话。
+ * 优先复用归属/同 vault 面板，其次任意 agent 面板（必要时重绑 vault），
+ * 最后新建面板。跨工作区会话直接恢复——自由面板的文档感知有跨区隔离兜底，
+ * 会话归属 cwd 才是工作现场的决定因素。
+ */
+async function openSessionInFreeHost(sessionId: string, cwd: string | null): Promise<boolean> {
+  const free = useFreeWorkbenchStore.getState()
+  const ownerKey = sessionOwnership.get(sessionId)
+  const agentPanes = Object.values(free.panes).filter((pane) => pane.type === 'agent')
+  let pane =
+    (ownerKey && free.panes[ownerKey]?.type === 'agent' ? free.panes[ownerKey] : undefined) ??
+    agentPanes.find((candidate) => cwd && candidate.vaultPath && normalizePath(candidate.vaultPath) === normalizePath(cwd)) ??
+    agentPanes[0]
+  if (!pane) {
+    free.addPane('agent')
+    const after = useFreeWorkbenchStore.getState()
+    pane = Object.values(after.panes).filter((candidate) => candidate.type === 'agent').slice(-1)[0]
+    if (!pane) return false
+  }
+  free.setFocusedPane(pane.id)
+  // 面板 vault 与会话 cwd 不符时重绑：深链意图是"在这个工作区里继续这条会话"。
+  if (cwd && (!pane.vaultPath || normalizePath(pane.vaultPath) !== normalizePath(cwd))) {
+    free.updateAgentPane(pane.id, { vaultPath: cwd })
+  }
+  const store = getAgentSessionStore(pane.id as AgentInstanceKey, {
+    boundWorkspacePath: pane.vaultPath ?? cwd ?? null,
+    pinSessions: true
+  })
+  return store.getState().resumeSession(sessionId)
+}
+
+/**
+ * legacy 知识库侧边栏路由：面板路由矩阵揭示 agent 面板后恢复会话。
+ * 跨工作区会话复用历史弹窗的恢复序列（切工作区 → resume），
+ * 用户取消切换时尊重其选择（不打开），目录失效降级只读回看。
+ */
+async function openSessionInLegacyHost(sessionId: string, cwd: string | null): Promise<boolean> {
+  const workbench = useWorkbenchStore.getState()
+  const panelId = workbench.routeKbPanel('agent')
+  if (!panelId) return false
+  const panel = useWorkbenchStore.getState().kbPanels[panelId]
+  if (!panel) return false
+  const instanceKey = (panel.agentSessionKey ?? `kb-panel-${panel.id}`) as AgentInstanceKey
+  const store = getAgentSessionStore(instanceKey)
+  const state = store.getState()
+  const workspacePath = state.workspaceExplicitlyBound
+    ? state.boundWorkspacePath
+    : useWorkbenchStore.getState().workspacePath
+  // 同工作区（或查不到 cwd 的退化场景）直接恢复。
+  if (!cwd || !workspacePath || normalizePath(cwd) === normalizePath(workspacePath)) {
+    return state.resumeSession(sessionId)
+  }
+  // 跨工作区：先切换工作台到会话工作区，再恢复。
+  state.setResumeAfterSwitchCwd(cwd)
+  const result = await useWorkbenchStore.getState().setWorkspaceFolder(cwd)
+  if (result === 'switched') {
+    state.setForeignReview(false)
+    return state.resumeSession(sessionId)
+  }
+  state.setResumeAfterSwitchCwd(null)
+  // 用户因未保存编辑取消切换：尊重其选择，不打开（蓝点保留，可稍后自行查看）。
+  if (result === 'cancelled') return false
+  // 目录失效：只读回看，不切工作区。
+  state.setForeignReview(true)
+  return state.resumeSession(sessionId)
+}
+
+async function openSessionFromNotification(sessionId: string): Promise<void> {
+  if (!sessionId) return
+  // 已有实例正在展示该会话（可能在被遮挡的面板里）：经宿主路由揭示即可，
+  // 恢复幂等——resumeSession 会把最新消息与工作区状态重新拉齐。
+  const cwd = await resolveSessionCwd(sessionId)
+  const productMode = useAppStore.getState().productMode
+  try {
+    if (productMode === 'free_workbench') {
+      await openSessionInFreeHost(sessionId, cwd)
+    } else {
+      await openSessionInLegacyHost(sessionId, cwd)
+    }
+  } catch (err) {
+    console.warn('[agentSessionStore] openSessionFromNotification error:', err)
+  }
+  // 无论成败都尝试清一次未读：成功打开时清除是本分；
+  // 失败（如取消切工作区）时保留标记才有意义，因此只在成功后由 resumeSession 的
+  // reportSessionViewed 自然清除，这里不额外处理。
+}
+
+// HMR 下模块重求值：注册表存 window 防重复订阅（旧监听残留会导致一次点击重复打开）。
+const openSessionListenerKey = '__agentOpenSessionListenerRegistered'
+
+function ensureOpenSessionListener(): void {
+  if (typeof window === 'undefined') return
+  const w = window as unknown as Record<string, boolean>
+  if (w[openSessionListenerKey]) return
+  w[openSessionListenerKey] = true
+  const api = getAgentApi()
+  if (typeof api.onAgentOpenSession === 'function') {
+    api.onAgentOpenSession(({ sessionId }) => {
+      void openSessionFromNotification(sessionId)
+    })
+  }
+}
+
+ensureOpenSessionListener()
 
 function wireInstanceMutationHandlers(store: StoreApi<AgentSessionState>): () => void {
   const listener = (event: AgentMutationEvent): void => {

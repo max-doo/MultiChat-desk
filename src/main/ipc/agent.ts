@@ -713,6 +713,78 @@ ipcMain.handle('agent:set-compaction-config', async (_event, payload: { config: 
     }
 })
 
+ipcMain.handle('agent:get-session-naming-config', async () => {
+    try {
+        const data = agentSessionService.getSessionNamingConfig()
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:set-session-naming-model', async (_event, payload: { modelOverride: string | null }) => {
+    try {
+        const data = agentSessionService.setSessionNamingModel(payload.modelOverride ?? null)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:test-session-naming-model', async () => {
+    try {
+        const data = await agentSessionService.testSessionNamingModel()
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:get-notify-config', async () => {
+    try {
+        const data = agentSessionService.getNotifyConfig()
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:set-notify-enabled', async (_event, payload: { enabled: boolean }) => {
+    try {
+        const data = agentSessionService.setNotifyEnabled(payload.enabled !== false)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:list-unread-sessions', async () => {
+    try {
+        const data = agentSessionService.listUnreadSessionIds()
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:clear-unread-session', async (_event, payload: { sessionId: string }) => {
+    try {
+        if (typeof payload?.sessionId === 'string' && payload.sessionId) {
+            agentSessionService.clearUnread(payload.sessionId)
+        }
+        return { success: true }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
 ipcMain.handle('agent:login-provider', async (_event, payload: { providerId: string; type: 'api_key' | 'oauth' }) => {
     try {
         const data = agentSessionService.startProviderLogin(payload.providerId, payload.type)

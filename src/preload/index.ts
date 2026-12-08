@@ -1071,7 +1071,7 @@ const api = {
     ipcRenderer.invoke('agent:abort', { sessionId }),
   agentContinue: (sessionId: string, editorContext?: AgentEditorContext): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:continue', { sessionId, editorContext }),
-  agentCancelQueued: (sessionId: string, kind: 'steer' | 'followUp', index: number): Promise<{ success: boolean; data?: boolean; error?: string }> =>
+  agentCancelQueued: (sessionId: string, kind: 'steer' | 'followUp', index: number): Promise<{ success: boolean; data?: { cancelled: boolean; text?: string; images?: Array<{ data: string; mimeType: string }> }; error?: string }> =>
     ipcRenderer.invoke('agent:cancel-queued', { sessionId, kind, index }),
   agentNewSession: (cwd?: string, options?: { ownerId?: string; pinned?: boolean }): Promise<{ success: boolean; data?: { sessionId: string }; error?: string }> =>
     ipcRenderer.invoke('agent:new-session', { cwd, ownerId: options?.ownerId, pinned: options?.pinned }),
@@ -1101,7 +1101,7 @@ const api = {
     ipcRenderer.invoke('agent:delete-session', { sessionId }),
   agentRenameSession: (sessionId: string, name: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:rename-session', { sessionId, name }),
-  agentRewind: (sessionId: string, entryId?: string, revertFiles?: boolean): Promise<{ success: boolean; data?: { editorText: string }; error?: string }> =>
+  agentRewind: (sessionId: string, entryId?: string, revertFiles?: boolean): Promise<{ success: boolean; data?: { editorText: string; images?: Array<{ data: string; mimeType: string }> }; error?: string }> =>
     ipcRenderer.invoke('agent:rewind', { sessionId, entryId, revertFiles }),
   agentForkSession: (sessionId: string, leafId?: string): Promise<{ success: boolean; data?: { sessionId: string; forkOrigin?: AgentForkOrigin }; error?: string }> =>
     ipcRenderer.invoke('agent:fork-session', { sessionId, leafId }),
@@ -1185,6 +1185,30 @@ const api = {
     ipcRenderer.invoke('agent:get-compaction-config'),
   agentSetCompactionConfig: (config: Partial<CompressionConfig>): Promise<{ success: boolean; data?: CompressionConfig; error?: string }> =>
     ipcRenderer.invoke('agent:set-compaction-config', { config }),
+  agentGetSessionNamingConfig: (): Promise<{ success: boolean; data?: SessionNamingConfig; error?: string }> =>
+    ipcRenderer.invoke('agent:get-session-naming-config'),
+  agentSetSessionNamingModel: (modelOverride: string | null): Promise<{ success: boolean; data?: SessionNamingConfig; error?: string }> =>
+    ipcRenderer.invoke('agent:set-session-naming-model', { modelOverride }),
+  agentTestSessionNamingModel: (): Promise<{ success: boolean; data?: import('../shared/types/sessionNaming').SessionNamingTestResult; error?: string }> =>
+    ipcRenderer.invoke('agent:test-session-naming-model'),
+  agentGetNotifyConfig: (): Promise<{ success: boolean; data?: { enabled: boolean }; error?: string }> =>
+    ipcRenderer.invoke('agent:get-notify-config'),
+  agentSetNotifyEnabled: (enabled: boolean): Promise<{ success: boolean; data?: { enabled: boolean }; error?: string }> =>
+    ipcRenderer.invoke('agent:set-notify-enabled', { enabled }),
+  agentListUnreadSessions: (): Promise<{ success: boolean; data?: string[]; error?: string }> =>
+    ipcRenderer.invoke('agent:list-unread-sessions'),
+  agentClearUnreadSession: (sessionId: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:clear-unread-session', { sessionId }),
+  onAgentUnreadChanged: (cb: (payload: { ids: string[] }) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: { ids: string[] }): void => cb(payload)
+    ipcRenderer.on('agent:unread-changed', handler)
+    return () => { ipcRenderer.removeListener('agent:unread-changed', handler) }
+  },
+  onAgentOpenSession: (cb: (payload: { sessionId: string }) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: { sessionId: string }): void => cb(payload)
+    ipcRenderer.on('agent:open-session', handler)
+    return () => { ipcRenderer.removeListener('agent:open-session', handler) }
+  },
   agentLoginProvider: (providerId: string, type: AgentAuthType): Promise<{ success: boolean; data?: AgentAuthOperation; error?: string }> =>
     ipcRenderer.invoke('agent:login-provider', { providerId, type }),
   agentRespondProviderAuth: (operationId: string, value: string): Promise<{ success: boolean; data?: AgentAuthOperation; error?: string }> =>

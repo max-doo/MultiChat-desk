@@ -98,6 +98,24 @@ export interface AgentMessage {
   durationMs?: number
   /** 用户 query → 整轮 agent run 结束的总耗时（毫秒），挂在该轮最后一条 assistant 消息上。 */
   turnDurationMs?: number
+  /** 本地乐观发送占位标记：尚未收到内核 message_start(user) 回执前为 true，避免重复追加。 */
+  _awaitingEcho?: boolean
+}
+
+export interface AgentQueuedMessageImage {
+  dataUrl: string
+  mimeType: string
+}
+
+export interface AgentQueuedMessage {
+  text: string
+  images?: AgentQueuedMessageImage[]
+}
+
+export interface AgentCancelQueuedResult {
+  cancelled: boolean
+  text?: string
+  images?: Array<{ data: string; mimeType: string }>
 }
 
 export interface AgentSessionSummary {
@@ -110,6 +128,8 @@ export interface AgentSessionSummary {
   cwd?: string
   model?: string
   isRunning?: boolean
+  /** 后台完成但尚未查看（蓝点标记）；窗口聚焦且会话正在展示时由渲染层回报清除。 */
+  unread?: boolean
   parentSessionId?: string
   parentSessionTitle?: string
   firstBranchMessage?: string
@@ -218,7 +238,7 @@ export interface AgentIpcApi {
     sessionId: string,
     kind: 'steer' | 'followUp',
     index: number
-  ) => Promise<{ success: boolean; data?: boolean; error?: string }>
+  ) => Promise<{ success: boolean; data?: AgentCancelQueuedResult; error?: string }>
   agentNewSession: (
     cwd?: string,
     options?: { ownerId?: string; pinned?: boolean }
@@ -247,7 +267,7 @@ export interface AgentIpcApi {
     sessionId: string,
     entryId?: string,
     revertFiles?: boolean
-  ) => Promise<{ success: boolean; data?: { editorText: string }; error?: string }>
+  ) => Promise<{ success: boolean; data?: { editorText: string; images?: Array<{ data: string; mimeType: string }> }; error?: string }>
   agentForkSession: (
     sessionId: string,
     leafId?: string
@@ -359,6 +379,35 @@ export interface AgentIpcApi {
   agentSetCompactionConfig: (
     config: Partial<CompressionConfig>
   ) => Promise<{ success: boolean; data?: CompressionConfig; error?: string }>
+  agentGetSessionNamingConfig: () => Promise<{
+    success: boolean
+    data?: import('../../../shared/types/sessionNaming').SessionNamingConfigView
+    error?: string
+  }>
+  agentSetSessionNamingModel: (
+    modelOverride: string | null
+  ) => Promise<{
+    success: boolean
+    data?: import('../../../shared/types/sessionNaming').SessionNamingConfig
+    error?: string
+  }>
+  agentTestSessionNamingModel: () => Promise<{
+    success: boolean
+    data?: import('../../../shared/types/sessionNaming').SessionNamingTestResult
+    error?: string
+  }>
+  agentGetNotifyConfig: () => Promise<{
+    success: boolean
+    data?: { enabled: boolean }
+    error?: string
+  }>
+  agentSetNotifyEnabled: (
+    enabled: boolean
+  ) => Promise<{
+    success: boolean
+    data?: { enabled: boolean }
+    error?: string
+  }>
   agentLoginProvider: (
     providerId: string,
     type: AgentAuthType
@@ -427,6 +476,10 @@ export interface AgentIpcApi {
     cb: (payload: { sessionId: string; status: AgentSessionStatus }) => void
   ) => () => void
   onAgentEvent?: (cb: (payload: { sessionId: string; event: unknown }) => void) => () => void
+  agentListUnreadSessions?: () => Promise<{ success: boolean; data?: string[]; error?: string }>
+  agentClearUnreadSession?: (sessionId: string) => Promise<{ success: boolean; error?: string }>
+  onAgentUnreadChanged?: (cb: (payload: { ids: string[] }) => void) => () => void
+  onAgentOpenSession?: (cb: (payload: { sessionId: string }) => void) => () => void
   onAgentApprovalRequest?: (cb: (payload: AgentApprovalRequest) => void) => () => void
   onAgentWorkspaceLease?: (cb: (payload: AgentWorkspaceLeaseEvent) => void) => () => void
 }

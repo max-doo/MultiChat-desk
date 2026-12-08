@@ -3,7 +3,7 @@ import { createReadStream, existsSync } from 'fs'
 import { createInterface } from 'readline'
 import { join, dirname, basename, resolve } from 'path'
 import { homedir } from 'os'
-import { shell, type WebContents } from 'electron'
+import { BrowserWindow, Notification, shell, type WebContents } from 'electron'
 import type Store from 'electron-store'
 import type {
   createAgentSession as createAgentSessionFn,
@@ -44,6 +44,15 @@ import {
 } from './workbuddyProvider'
 import { ModelCatalogEnricher } from './modelCatalogEnricher'
 import { formatModelListing, type ModelListingParams } from './modelListing'
+import { buildTitlePrompt, extractTitleFromOutput, TITLE_SYSTEM_PROMPT as TITLE_SYSTEM_PROMPT_FOR_NAMING } from './sessionTitleGenerator'
+import {
+  DEFAULT_SESSION_NAMING_CONFIG,
+  normalizeSessionNamingConfig,
+  parseModelRef,
+  type SessionNamingConfig,
+  type SessionNamingConfigView,
+  type SessionNamingTestResult
+} from '../../shared/types/sessionNaming'
 import { ProviderQuotaService, type QuotaTargetProvider } from './ProviderQuotaService'
 import { ProviderAuthController } from './ProviderAuthController'
 import { safeError, redactCredential } from './redact'
@@ -136,6 +145,12 @@ export interface ActiveSessionEntry {
   createdAt: number
   updatedAt: number
   title?: string
+  /** 首个用户回合用于 AI 命名的原始输入（rewind 复用）；rewind 到首轮后清空。 */
+  firstUserTurnText?: string
+  /** 是否已尝试过 AI 命名（无论成败，每会话只尝试一次，失败保留截断兜底）。 */
+  titleGenerationAttempted?: boolean
+  /** 生成中的竞态守卫：仅用于防止重复并发触发。 */
+  titleGenerationInFlight?: boolean
   isRunning?: boolean
   pendingApprovalCount?: number
   unsubscribe: () => void
@@ -215,9 +230,20 @@ export interface ActiveSessionEntry {
     providerId: string
     abortedAt: number
   }
+  /** 取消单条排队消息期间抑制 clearQueue/requeue 产生的中间 queue_update 抖动。 */
+  suppressQueueUpdates?: boolean
   /** Worker（子 Agent）会话标记：淘汰豁免 + 不作为父会话喂养 subagentService 事件。
    *  独立于 pinnedSessions（那是 UI 挂载语义），retention/销毁由内核统一驱动。 */
   workerOwned?: { workerId: string }
+  /** 本 run 内最近一次 assistant 失败消息的错误文本（agent_start 时清零）；
+   *  完成系统通知据此区分"完成"与"出错"。重试成功的中间失败会被后续 stop 覆盖。 */
+  runLastErrorMessage?: string
+}
+
+export interface CancelQueuedResult {
+  cancelled: boolean
+  text?: string
+  images?: Array<{ data: string; mimeType: string }>
 }
 
 /** wireSession 的 Worker 接线上下文：审批/事件归因路由所需的绑定参数。 */
@@ -246,12 +272,19 @@ export interface SessionListItem {
   firstBranchMessage?: string
 }
 
-type LocalAgentEvent = {
-  type: 'queue_cleared'
-  texts: string[]
-  /** 与 texts 按位对应的图片附件（内核队列不保留图片，由影子队列找回）。 */
-  images?: Array<Array<{ data: string; mimeType: string }> | undefined>
-}
+type LocalAgentEvent =
+  | {
+      type: 'queue_cleared'
+      texts: string[]
+      /** 与 texts 按位对应的图片附件（内核队列不保留图片，由影子队列找回）。 */
+      images?: Array<Array<{ data: string; mimeType: string }> | undefined>
+    }
+  | {
+      type: 'queue_update'
+      steering: readonly string[]
+      followUp: readonly string[]
+      reason?: 'cancelled'
+    }
 
 export interface ProviderListItem {
   providerId: string
@@ -272,6 +305,14 @@ const STATUS_EVENTS = new Set([
 ])
 
 const COMPRESSION_STORE_KEY = 'agent_compression'
+
+const SESSION_NAMING_STORE_KEY = 'agent_session_naming'
+
+/** 完成系统通知开关（默认开启）。 */
+const NOTIFY_CONFIG_STORE_KEY = 'agent_notify_config'
+
+/** 命名调用超时：与压缩扩展的模型摘要超时一致。 */
+const SESSION_TITLE_TIMEOUT_MS = 30_000
 
 const CUSTOM_GATEWAYS_STORE_KEY = 'agent_custom_gateways'
 
@@ -1807,27 +1848,40 @@ export class AgentSessionService {
     this.writeEventTimeline(sessionId, event)
     if (event.type === 'queue_update') {
       const active = this.activeSessions.get(sessionId)
+      if (active?.suppressQueueUpdates) return
       const qEvent = event as AgentSessionEvent & { steering?: string[]; followUp?: string[] }
+      const steeringArr = qEvent.steering ?? []
+      const followUpArr = qEvent.followUp ?? []
       // 影子队列对齐：内核数组缩短 = 头部被投递（drain 总是取队首）。
       // 长度不一致时以内核为准收敛，宁可丢影子也不让图片错配到别的消息上。
       if (active) {
-        const steerLen = qEvent.steering?.length ?? 0
-        const followLen = qEvent.followUp?.length ?? 0
-        if (active.queuedShadowSteer && active.queuedShadowSteer.length > steerLen) {
-          active.queuedShadowSteer = active.queuedShadowSteer.slice(active.queuedShadowSteer.length - steerLen)
+        if (active.queuedShadowSteer && active.queuedShadowSteer.length > steeringArr.length) {
+          active.queuedShadowSteer = active.queuedShadowSteer.slice(active.queuedShadowSteer.length - steeringArr.length)
         }
-        if (active.queuedShadowFollowUp && active.queuedShadowFollowUp.length > followLen) {
-          active.queuedShadowFollowUp = active.queuedShadowFollowUp.slice(active.queuedShadowFollowUp.length - followLen)
+        if (active.queuedShadowFollowUp && active.queuedShadowFollowUp.length > followUpArr.length) {
+          active.queuedShadowFollowUp = active.queuedShadowFollowUp.slice(active.queuedShadowFollowUp.length - followUpArr.length)
         }
       }
       const sanitized = {
         ...qEvent,
-        steering: (qEvent.steering ?? []).map((t) => this.resolveQueuedText(active, t, false)),
-        followUp: (qEvent.followUp ?? []).map((t) => this.resolveQueuedText(active, t, false))
+        ...this.buildQueueEventPayload(active, steeringArr, followUpArr)
       }
       this.flushPendingMessageUpdate(sessionId)
       this.emitEventImmediate(sessionId, sanitized as AgentSessionEvent, routing)
       return
+    }
+    if (event.type === 'message_start') {
+      const msg = (event as { message?: { role?: string } }).message
+      if (msg?.role === 'user') {
+        const active = this.activeSessions.get(sessionId)
+        const sanitizedEvent = {
+          ...event,
+          message: this.sanitizeUserMessageForLiveDisplay(active, msg)
+        }
+        this.flushPendingMessageUpdate(sessionId)
+        this.emitEventImmediate(sessionId, sanitizedEvent as AgentSessionEvent, routing)
+        return
+      }
     }
     if (event.type === 'message_update') {
       const existing = this.pendingMessageUpdates.get(sessionId)
@@ -2005,6 +2059,21 @@ export class AgentSessionService {
       .trim()
   }
 
+  /** 提取消息内容中的图片附件块（rewind 交还输入框用；data 为 base64，缺 mimeType 兜底 png）。 */
+  private extractImageParts(content: unknown): Array<{ data: string; mimeType: string }> {
+    if (!Array.isArray(content)) return []
+    return content
+      .filter(
+        (part): part is { type: 'image'; data: string; mimeType?: string } =>
+          !!part &&
+          typeof part === 'object' &&
+          (part as { type?: string }).type === 'image' &&
+          typeof (part as { data?: unknown }).data === 'string' &&
+          ((part as { data: string }).data.length > 0)
+      )
+      .map((part) => ({ data: part.data, mimeType: part.mimeType ?? 'image/png' }))
+  }
+
   /** 提取任意消息内容中的可见文本部分（保留 part 顺序，不 trim——
    *  流式部分内容的完整性比整洁更重要，trim 由打捞包装负责）。 */
   private extractTextParts(content: unknown): string {
@@ -2069,6 +2138,50 @@ export class AgentSessionService {
       }
     }
     return collapseExpandedSkillBlocks(text)
+  }
+
+  private buildQueueEventPayload(
+    active: ActiveSessionEntry | undefined,
+    steering: readonly string[],
+    followUp: readonly string[]
+  ): {
+    steering: string[]
+    followUp: string[]
+    steeringImages: Array<Array<{ data: string; mimeType: string }> | undefined>
+    followUpImages: Array<Array<{ data: string; mimeType: string }> | undefined>
+  } {
+    return {
+      steering: steering.map((t) => this.resolveQueuedText(active, t, false)),
+      followUp: followUp.map((t) => this.resolveQueuedText(active, t, false)),
+      steeringImages: steering.map((_, i) => active?.queuedShadowSteer?.[i]?.images),
+      followUpImages: followUp.map((_, i) => active?.queuedShadowFollowUp?.[i]?.images)
+    }
+  }
+
+  /**
+   * 实时转发 user message_start 时还原原始用户输入（剥离 skill 展开与中断打捞包装），
+   * 保持 pendingRawUserInputs 不消费，留待紧随其后的 message_end 落盘记录。
+   */
+  private sanitizeUserMessageForLiveDisplay(active: ActiveSessionEntry | undefined, message: unknown): unknown {
+    if (!message || typeof message !== 'object') return message
+    const m = message as { role?: string; content?: unknown }
+    if (m.role !== 'user') return message
+    const rawText = this.extractRawUserText(m.content)
+    const displayText = this.resolveQueuedText(active, rawText, false)
+    if (displayText === rawText) return message
+    if (typeof m.content === 'string') {
+      return { ...m, content: displayText }
+    }
+    if (Array.isArray(m.content)) {
+      const nonTextParts = m.content.filter(
+        (p) => !p || typeof p !== 'object' || (p as { type?: string }).type !== 'text'
+      )
+      return {
+        ...m,
+        content: [...nonTextParts, { type: 'text', text: displayText }]
+      }
+    }
+    return message
   }
 
   private sanitizeMessagesForDisplay(active: ActiveSessionEntry): unknown[] {
@@ -3332,6 +3445,7 @@ export class AgentSessionService {
           // accumulate into this same record instead of overwriting it.
           this.scheduleFinalizeTurnFileChanges(sessionId, active)
           this.resetTurnFileChangeState(active)
+          active.runLastErrorMessage = undefined
         } else if (event.type === 'agent_end' || event.type === 'agent_settled') {
           const willRetry =
             event.type === 'agent_end' && Boolean((event as { willRetry?: boolean }).willRetry)
@@ -3353,6 +3467,19 @@ export class AgentSessionService {
             // 在这里执行排队的手动压缩不会打断任何执行中的回合。
             this.flushPendingManualCompact(sessionId, active)
           }
+        }
+        if (event.type === 'message_end' && event.message.role === 'assistant') {
+          const assistantMsg = event.message as { stopReason?: string; errorMessage?: string }
+          if (assistantMsg.stopReason === 'error' && assistantMsg.errorMessage) {
+            active.runLastErrorMessage = assistantMsg.errorMessage
+          } else if (assistantMsg.stopReason !== 'error') {
+            // 同 run 内后续回合成功（排队 followUp/续跑）覆盖中间失败：
+            // 通知按 run 的最终结局判定，重试成功的中间错误不报警。
+            active.runLastErrorMessage = undefined
+          }
+        }
+        if (event.type === 'agent_settled' && !worker) {
+          this.maybeNotifyRunSettled(sessionId, active, Boolean((event as { aborted?: boolean }).aborted))
         }
         if (event.type === 'compaction_end') {
           // 自动压缩路径在 finally 才清理控制器（emit compaction_end 在前），
@@ -3406,6 +3533,9 @@ export class AgentSessionService {
             const text = resolvedUserText ?? this.extractUserText(event.message.content)
             if (text) {
               active.title = text
+              // 截断标题先行落位（失败兜底），随后异步尝试 AI 命名覆盖。
+              active.firstUserTurnText = text
+              this.maybeGenerateSessionTitle(sessionId, active, text)
             }
           }
           // Keep turnCounter aligned with live user messages. If a steering/follow-up
@@ -3691,6 +3821,14 @@ export class AgentSessionService {
       }
       const forkOrigin = await this.resolveForkOrigin(existing.session.sessionManager)
       this.writeCurrentSession(sessionId, options?.ownerId)
+      const liveSteering = existing.session.getSteeringMessages()
+      const liveFollowUp = existing.session.getFollowUpMessages()
+      if (existing.queuedShadowSteer && existing.queuedShadowSteer.length > liveSteering.length) {
+        existing.queuedShadowSteer = existing.queuedShadowSteer.slice(existing.queuedShadowSteer.length - liveSteering.length)
+      }
+      if (existing.queuedShadowFollowUp && existing.queuedShadowFollowUp.length > liveFollowUp.length) {
+        existing.queuedShadowFollowUp = existing.queuedShadowFollowUp.slice(existing.queuedShadowFollowUp.length - liveFollowUp.length)
+      }
       return {
         sessionId,
         messages: this.sanitizeMessagesForDisplay(existing),
@@ -3704,7 +3842,15 @@ export class AgentSessionService {
         // 渲染层恢复消息时需要它来决定 assistant 条目该标 running 还是 complete，
         // 否则运行中的 image_gen/web_search 工具会被恢复成"已完成但无结果"的假成功。
         isRunning: existing.isRunning === true,
-        forkOrigin
+        forkOrigin,
+        queuedSteering: liveSteering.map((t, i) => ({
+          text: this.resolveQueuedText(existing, t, false),
+          images: existing.queuedShadowSteer?.[i]?.images
+        })),
+        queuedFollowUp: liveFollowUp.map((t, i) => ({
+          text: this.resolveQueuedText(existing, t, false),
+          images: existing.queuedShadowFollowUp?.[i]?.images
+        }))
       }
     }
 
@@ -4014,14 +4160,11 @@ export class AgentSessionService {
       images && images.length > 0
         ? images.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
         : undefined
-    // 内核 prompt() 的 promise 在 idle 路径下直到整个 run 结束（agent_settled 发射完毕）
-    // 才 settle；ingress 因此覆盖 preflight 与整个 run，时序上 release 先于 flush 的
-    // setImmediate 执行，恰好正确。
-    const submission = active.session.prompt(finalPrompt, { streamingBehavior: behavior, images: imageParts })
     // 内核队列只存文本，图片附件靠影子队列找回（abort 恢复/单条撤回）。
-    // 影子与内核按位镜像，queue_update 的数组长度差分驱动对齐。
-    if (behavior === 'steer' || behavior === 'followUp') {
-      const shadow: QueuedShadowMessage = { text: finalPrompt, images }
+    // clearQueue/prompt 会同步触发 _emitQueueUpdate，因此影子必须在 prompt 前入队，失败时回滚。
+    const willQueue = active.session.isStreaming && (behavior === 'steer' || behavior === 'followUp')
+    const shadow: QueuedShadowMessage | null = willQueue ? { text: finalPrompt, images } : null
+    if (shadow) {
       if (behavior === 'steer') {
         active.queuedShadowSteer ??= []
         active.queuedShadowSteer.push(shadow)
@@ -4030,16 +4173,27 @@ export class AgentSessionService {
         active.queuedShadowFollowUp.push(shadow)
       }
     }
+    // 内核 prompt() 的 promise 在 idle 路径下直到整个 run 结束（agent_settled 发射完毕）
+    // 才 settle；ingress 因此覆盖 preflight 与整个 run，时序上 release 先于 flush 的
+    // setImmediate 执行，恰好正确。
+    const submission = active.session.prompt(finalPrompt, { streamingBehavior: behavior, images: imageParts })
     submission.then(
       () => this.releasePromptIngress(sessionId, active),
       () => this.releasePromptIngress(sessionId, active)
     )
     submission.catch((err: Error) => {
+      if (shadow) {
+        const list = behavior === 'steer' ? active.queuedShadowSteer : active.queuedShadowFollowUp
+        const sIdx = list?.indexOf(shadow) ?? -1
+        if (list && sIdx >= 0) list.splice(sIdx, 1)
+      }
       if (pendingEntry && active?.pendingRawUserInputs) {
         const idx = active.pendingRawUserInputs.indexOf(pendingEntry)
         if (idx >= 0) active.pendingRawUserInputs.splice(idx, 1)
       }
       console.error(`[AgentSessionService] Error during prompt for session ${sessionId}:`, err)
+      const errorText = err instanceof Error ? err.message : String(err)
+      this.maybeNotifyRunFailed(sessionId, errorText)
       this.forwardEvent(sessionId, {
         type: 'agent_end',
         messages: active!.session.agent.state.messages,
@@ -4047,9 +4201,126 @@ export class AgentSessionService {
         // 同步失败（No API key / 参数错误等）不会产出 assistant 消息，
         // 流式事件的 errorMessage 链路整段缺席；错误必须随 agent_end 透给渲染层，
         // 否则该层只能把占位消息标成 complete，UI 表现为无提示的空回复。
-        error: err instanceof Error ? err.message : String(err)
+        error: errorText
       } as AgentSessionEvent & { error: string })
     })
+  }
+
+  // ==========================================================================
+  // 完成系统通知
+  // ==========================================================================
+
+  public getNotifyConfig(): { enabled: boolean } {
+    const stored = this.store.get(NOTIFY_CONFIG_STORE_KEY) as { enabled?: boolean } | undefined
+    return { enabled: stored?.enabled !== false }
+  }
+
+  public setNotifyEnabled(enabled: boolean): { enabled: boolean } {
+    this.store.set(NOTIFY_CONFIG_STORE_KEY, { enabled })
+    return { enabled }
+  }
+
+  // ==========================================================================
+  // 未读会话标记：后台完成但尚未查看的会话（内存态，重启清零；系统通知承担
+  // 跨重启的可达性）。窗口失焦 settle 必标记；前台 settle 保守标记、由渲染层
+  // 在确认用户正看着该会话后回报清除——主进程无法判断用户视线。
+  // ==========================================================================
+
+  private readonly unreadSessionIds = new Set<string>()
+
+  public listUnreadSessionIds(): string[] {
+    return [...this.unreadSessionIds]
+  }
+
+  private emitUnreadChanged(): void {
+    const wc = this.getWebContents()
+    if (wc && !wc.isDestroyed()) {
+      wc.send('agent:unread-changed', { ids: this.listUnreadSessionIds() })
+    }
+  }
+
+  public markUnread(sessionId: string): void {
+    if (this.unreadSessionIds.has(sessionId)) return
+    this.unreadSessionIds.add(sessionId)
+    this.emitUnreadChanged()
+  }
+
+  /** 渲染层确认会话进入视野（点开/恢复/已展示且 settle 到达）后回报清除。 */
+  public clearUnread(sessionId: string): void {
+    if (!this.unreadSessionIds.delete(sessionId)) return
+    this.emitUnreadChanged()
+  }
+
+  /** 通知正文片段上限：Windows Toast 正文过长的部分会被系统截断，提前按行收敛。 */
+  private static readonly NOTIFY_SNIPPET_MAX = 120
+
+  private notifySnippet(text: string): string {
+    const collapsed = text.replace(/\s+/g, ' ').trim()
+    return collapsed.length > AgentSessionService.NOTIFY_SNIPPET_MAX
+      ? `${collapsed.slice(0, AgentSessionService.NOTIFY_SNIPPET_MAX)}…`
+      : collapsed
+  }
+
+  private showSystemNotification(title: string, body: string, sessionId?: string): void {
+    if (!this.getNotifyConfig().enabled) return
+    if (!Notification.isSupported()) return
+    const wc = this.getWebContents()
+    const win = wc ? BrowserWindow.fromWebContents(wc) : null
+    // 窗口在前台时用户正看着应用，系统通知是噪音；后台挂起/最小化才是需要提醒的场景。
+    if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) return
+    const notification = new Notification({ title, body, silent: false })
+    notification.on('click', () => {
+      const target = win && !win.isDestroyed() ? win : null
+      if (!target) return
+      if (target.isMinimized()) target.restore()
+      target.show()
+      target.focus()
+      // 深链：让渲染层把对应会话直接打开（含跨工作区恢复逻辑），
+      // 点击通知的意图明确是"去看这条会话"。
+      if (sessionId && !target.webContents.isDestroyed()) {
+        target.webContents.send('agent:open-session', { sessionId })
+      }
+    })
+    notification.show()
+  }
+
+  /**
+   * run 干净收尾（agent_settled，含自动重试/压缩链全部结束）后的完成/出错提醒。
+   * 用户主动停止（abort/中断式 steer 的内部 abort 同样置 aborted）不算任务完成，
+   * 不打扰用户。出错以本 run 最后一条 error 消息为准——中间失败重试成功会被
+   * 后续 stop 覆盖语义（agent_start 清零）。
+   */
+  private maybeNotifyRunSettled(sessionId: string, active: ActiveSessionEntry, aborted: boolean): void {
+    if (aborted) return
+    // 会话删除/淘汰的级联 abort 之外，session 已 dispose 时 messages 不可读，防御性跳过。
+    if (!active.session) return
+    // 未读标记先于通知判定：无论窗口是否在前台、通知开关如何，完成且未被查看
+    // 的会话都需要蓝点；前台且正被查看的场景由渲染层随后回报清除。
+    this.markUnread(sessionId)
+    const title = active.title?.trim() || '新会话'
+    const lastError = active.runLastErrorMessage
+    if (lastError) {
+      this.showSystemNotification('Agent 任务出错', `${title}\n${this.notifySnippet(lastError)}`, sessionId)
+      return
+    }
+    let finalText = ''
+    const messages = active.session.agent.state.messages
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i] as { role?: string; content?: unknown }
+      if (msg.role !== 'assistant') continue
+      finalText = this.extractTextParts(msg.content).trim()
+      break
+    }
+    const body = finalText ? `${title}\n${this.notifySnippet(finalText)}` : title
+    this.showSystemNotification('Agent 任务完成', body, sessionId)
+  }
+
+  /** preflight 同步失败（无 run 产生，agent_settled 不会到达）的出错提醒。 */
+  private maybeNotifyRunFailed(sessionId: string, errorText: string): void {
+    this.markUnread(sessionId)
+    const active = this.activeSessions.get(sessionId)
+    const title = active?.title?.trim() || '新会话'
+    this.showSystemNotification('Agent 任务出错', `${title}\n${this.notifySnippet(errorText)}`, sessionId)
   }
 
   /** 中断打捞包装的上限：部分内容只用于让模型知道"被打断前写到哪"，
@@ -4235,9 +4506,9 @@ export class AgentSessionService {
     let heldSteering: Array<{ text: string; images?: Array<{ data: string; mimeType: string }> }> = []
     let heldFollowUp: Array<{ text: string; images?: Array<{ data: string; mimeType: string }> }> = []
     try {
+      const shadowSteer = [...(active.queuedShadowSteer ?? [])]
+      const shadowFollowUp = [...(active.queuedShadowFollowUp ?? [])]
       const queued = active.session.clearQueue()
-      const shadowSteer = active.queuedShadowSteer ?? []
-      const shadowFollowUp = active.queuedShadowFollowUp ?? []
       active.queuedShadowSteer = []
       active.queuedShadowFollowUp = []
       heldSteering = queued.steering.map((text, i) => ({ text, images: shadowSteer[i]?.images }))
@@ -4371,22 +4642,28 @@ export class AgentSessionService {
         await this.waitForRunStart(entry.session)
         const failed: Array<{ text: string; images?: Array<{ data: string; mimeType: string }> }> = []
         for (const item of heldSteering) {
+          const shadowEntry: QueuedShadowMessage = { text: item.text, images: item.images }
+          entry.queuedShadowSteer ??= []
+          entry.queuedShadowSteer.push(shadowEntry)
           try {
             const imageParts = item.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
             await entry.session.steer(item.text, imageParts)
-            entry.queuedShadowSteer ??= []
-            entry.queuedShadowSteer.push({ text: item.text, images: item.images })
           } catch {
+            const idx = entry.queuedShadowSteer.indexOf(shadowEntry)
+            if (idx >= 0) entry.queuedShadowSteer.splice(idx, 1)
             failed.push(item)
           }
         }
         for (const item of heldFollowUp) {
+          const shadowEntry: QueuedShadowMessage = { text: item.text, images: item.images }
+          entry.queuedShadowFollowUp ??= []
+          entry.queuedShadowFollowUp.push(shadowEntry)
           try {
             const imageParts = item.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
             await entry.session.followUp(item.text, imageParts)
-            entry.queuedShadowFollowUp ??= []
-            entry.queuedShadowFollowUp.push({ text: item.text, images: item.images })
           } catch {
+            const idx = entry.queuedShadowFollowUp.indexOf(shadowEntry)
+            if (idx >= 0) entry.queuedShadowFollowUp.splice(idx, 1)
             failed.push(item)
           }
         }
@@ -4408,10 +4685,10 @@ export class AgentSessionService {
    * drain 都是同步段。必须走 prompt 串行链，避免与中断式 steer 的队列
    * 操作交错。
    */
-  public async cancelQueuedMessage(sessionId: string, kind: 'steer' | 'followUp', index: number): Promise<boolean> {
+  public async cancelQueuedMessage(sessionId: string, kind: 'steer' | 'followUp', index: number): Promise<CancelQueuedResult> {
     const active0 = this.activeSessions.get(sessionId)
-    if (!active0) return false
-    const run: Promise<boolean> = (active0.interruptChain ?? Promise.resolve()).then(() =>
+    if (!active0) return { cancelled: false }
+    const run: Promise<CancelQueuedResult> = (active0.interruptChain ?? Promise.resolve()).then(() =>
       this.cancelQueuedLocked(sessionId, kind, index)
     )
     active0.interruptChain = run.then(
@@ -4421,64 +4698,111 @@ export class AgentSessionService {
     return run
   }
 
-  private async cancelQueuedLocked(sessionId: string, kind: 'steer' | 'followUp', index: number): Promise<boolean> {
+  private async cancelQueuedLocked(sessionId: string, kind: 'steer' | 'followUp', index: number): Promise<CancelQueuedResult> {
     const active = this.activeSessions.get(sessionId)
-    if (!active || !active.session.isStreaming) return false
-    if (index < 0) return false
+    if (!active || !active.session.isStreaming) return { cancelled: false }
+    if (index < 0) return { cancelled: false }
 
-    const queued = active.session.clearQueue()
-    const sourceArr = kind === 'steer' ? queued.steering : queued.followUp
-    if (index >= sourceArr.length) {
-      // 索引越界说明目标已被投递；把清出来的条目原样恢复，避免误伤其他消息。
-      await this.requeueRecovered(active, queued)
-      return false
-    }
-
-    // 影子队列按位同步丢弃；clearQueue 后影子整体清空，按新队列重建。
+    // 必须在 clearQueue() 前快照影子队列：内核 clearQueue 会同步触发 _emitQueueUpdate([])，
+    // 若后取则已被长度对齐裁空。同时抑制中间重排产生的多次 queue_update，退出时统一派发一次。
     const shadowSteer = [...(active.queuedShadowSteer ?? [])]
     const shadowFollowUp = [...(active.queuedShadowFollowUp ?? [])]
-    active.queuedShadowSteer = []
-    active.queuedShadowFollowUp = []
-
-    const keptSteer = queued.steering.filter((_, i) => i !== (kind === 'steer' ? index : -1))
-    const keptFollowUp = queued.followUp.filter((_, i) => i !== (kind === 'followUp' ? index : -1))
+    active.suppressQueueUpdates = true
     try {
-      for (let i = 0; i < keptSteer.length; i++) {
-        const shadow = shadowSteer[kind === 'steer' && i >= index ? i + 1 : i]
-        const imageParts = shadow?.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
-        await active.session.steer(keptSteer[i], imageParts)
-        active.queuedShadowSteer.push({ text: keptSteer[i], images: shadow?.images })
+      const queued = active.session.clearQueue()
+      const sourceArr = kind === 'steer' ? queued.steering : queued.followUp
+      if (index >= sourceArr.length) {
+        // 索引越界说明目标已被投递；把清出来的条目原样恢复，避免误伤其他消息。
+        await this.requeueRecovered(active, queued, shadowSteer, shadowFollowUp)
+        return { cancelled: false }
       }
-      for (let i = 0; i < keptFollowUp.length; i++) {
-        const shadow = shadowFollowUp[kind === 'followUp' && i >= index ? i + 1 : i]
-        const imageParts = shadow?.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
-        await active.session.followUp(keptFollowUp[i], imageParts)
-        active.queuedShadowFollowUp.push({ text: keptFollowUp[i], images: shadow?.images })
+
+      const cancelledRaw = sourceArr[index]
+      const cancelledText = this.resolveQueuedText(active, cancelledRaw, true)
+      const cancelledImages = (kind === 'steer' ? shadowSteer[index] : shadowFollowUp[index])?.images
+
+      // 影子队列按位同步丢弃；clearQueue 后影子整体清空，按新队列重建。
+      active.queuedShadowSteer = []
+      active.queuedShadowFollowUp = []
+
+      const keptSteer = queued.steering.filter((_, i) => i !== (kind === 'steer' ? index : -1))
+      const keptFollowUp = queued.followUp.filter((_, i) => i !== (kind === 'followUp' ? index : -1))
+      try {
+        for (let i = 0; i < keptSteer.length; i++) {
+          const shadow = shadowSteer[kind === 'steer' && i >= index ? i + 1 : i]
+          const imageParts = shadow?.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
+          const shadowEntry: QueuedShadowMessage = { text: keptSteer[i], images: shadow?.images }
+          active.queuedShadowSteer.push(shadowEntry)
+          try {
+            await active.session.steer(keptSteer[i], imageParts)
+          } catch (err) {
+            const sIdx = active.queuedShadowSteer.indexOf(shadowEntry)
+            if (sIdx >= 0) active.queuedShadowSteer.splice(sIdx, 1)
+            throw err
+          }
+        }
+        for (let i = 0; i < keptFollowUp.length; i++) {
+          const shadow = shadowFollowUp[kind === 'followUp' && i >= index ? i + 1 : i]
+          const imageParts = shadow?.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
+          const shadowEntry: QueuedShadowMessage = { text: keptFollowUp[i], images: shadow?.images }
+          active.queuedShadowFollowUp.push(shadowEntry)
+          try {
+            await active.session.followUp(keptFollowUp[i], imageParts)
+          } catch (err) {
+            const sIdx = active.queuedShadowFollowUp.indexOf(shadowEntry)
+            if (sIdx >= 0) active.queuedShadowFollowUp.splice(sIdx, 1)
+            throw err
+          }
+        }
+      } catch (err) {
+        console.warn(`[AgentSessionService] requeue after cancel failed for session ${sessionId}:`, err)
       }
-    } catch (err) {
-      console.warn(`[AgentSessionService] requeue after cancel failed for session ${sessionId}:`, err)
+      return { cancelled: true, text: cancelledText, images: cancelledImages }
+    } finally {
+      active.suppressQueueUpdates = false
+      if (this.activeSessions.get(sessionId) === active) {
+        this.forwardEvent(sessionId, {
+          type: 'queue_update',
+          steering: [...active.session.getSteeringMessages()],
+          followUp: [...active.session.getFollowUpMessages()],
+          reason: 'cancelled'
+        })
+      }
     }
-    return true
   }
 
   /** clearQueue 结果按原样重新入队（cancel 越界时的无损恢复路径）。 */
   private async requeueRecovered(
     active: ActiveSessionEntry,
-    queued: { steering: string[]; followUp: string[] }
+    queued: { steering: string[]; followUp: string[] },
+    shadowSteer: QueuedShadowMessage[],
+    shadowFollowUp: QueuedShadowMessage[]
   ): Promise<void> {
-    const shadowSteer = [...(active.queuedShadowSteer ?? [])]
-    const shadowFollowUp = [...(active.queuedShadowFollowUp ?? [])]
     active.queuedShadowSteer = []
     active.queuedShadowFollowUp = []
     for (let i = 0; i < queued.steering.length; i++) {
       const imageParts = shadowSteer[i]?.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
-      await active.session.steer(queued.steering[i], imageParts)
-      active.queuedShadowSteer.push({ text: queued.steering[i], images: shadowSteer[i]?.images })
+      const shadowEntry: QueuedShadowMessage = { text: queued.steering[i], images: shadowSteer[i]?.images }
+      active.queuedShadowSteer.push(shadowEntry)
+      try {
+        await active.session.steer(queued.steering[i], imageParts)
+      } catch (err) {
+        const sIdx = active.queuedShadowSteer.indexOf(shadowEntry)
+        if (sIdx >= 0) active.queuedShadowSteer.splice(sIdx, 1)
+        throw err
+      }
     }
     for (let i = 0; i < queued.followUp.length; i++) {
       const imageParts = shadowFollowUp[i]?.images?.map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }))
-      await active.session.followUp(queued.followUp[i], imageParts)
-      active.queuedShadowFollowUp.push({ text: queued.followUp[i], images: shadowFollowUp[i]?.images })
+      const shadowEntry: QueuedShadowMessage = { text: queued.followUp[i], images: shadowFollowUp[i]?.images }
+      active.queuedShadowFollowUp.push(shadowEntry)
+      try {
+        await active.session.followUp(queued.followUp[i], imageParts)
+      } catch (err) {
+        const sIdx = active.queuedShadowFollowUp.indexOf(shadowEntry)
+        if (sIdx >= 0) active.queuedShadowFollowUp.splice(sIdx, 1)
+        throw err
+      }
     }
   }
 
@@ -4514,9 +4838,9 @@ export class AgentSessionService {
       // 排队等待），steering 是后到的打断指令，按键入先后恢复最符合用户记忆。
       // 图片附件从影子队列找回（内核队列只存文本）。
       try {
+        const shadowSteer = [...(active.queuedShadowSteer ?? [])]
+        const shadowFollowUp = [...(active.queuedShadowFollowUp ?? [])]
         const queued = active.session.clearQueue()
-        const shadowSteer = active.queuedShadowSteer ?? []
-        const shadowFollowUp = active.queuedShadowFollowUp ?? []
         active.queuedShadowSteer = []
         active.queuedShadowFollowUp = []
         const texts = [...queued.followUp, ...queued.steering]
@@ -4551,7 +4875,7 @@ export class AgentSessionService {
   public async rewindToUserMessage(
     sessionId: string,
     options?: { entryId?: string; revertFiles?: boolean }
-  ): Promise<{ editorText: string }> {
+  ): Promise<{ editorText: string; images?: Array<{ data: string; mimeType: string }> }> {
     const active = this.activeSessions.get(sessionId)
     if (!active) {
       throw new Error(`Session ${sessionId} is not active`)
@@ -4652,6 +4976,9 @@ export class AgentSessionService {
 
     if (abandonedTurnIndex === 1) {
       active.title = undefined
+      // rewind 回首轮：重置命名状态，新一轮首条用户消息会重新触发 AI 命名。
+      active.firstUserTurnText = undefined
+      active.titleGenerationAttempted = false
     }
 
     const editorText = this.resolveOriginalUserText(
@@ -4660,7 +4987,12 @@ export class AgentSessionService {
       (targetEntry as { message: { content: unknown } }).message.content,
       result.editorText
     )
-    return { editorText }
+    // 图片附件随消息内容块完整保留在 transcript 中，撤回时与文本一并交还，
+    // 与 cancelQueuedMessage 的恢复语义保持一致。
+    const images = this.extractImageParts(
+      (targetEntry as { message: { content: unknown } }).message.content
+    )
+    return { editorText, images: images.length > 0 ? images : undefined }
   }
 
   /**
@@ -4819,6 +5151,8 @@ export class AgentSessionService {
     this.releaseAllWriteLeasesForSession(sessionId)
     this.pinnedSessions.delete(sessionId)
     this.sessionOwners.delete(sessionId)
+    // 会话删除后未读标记失去意义，一并清除（幂等：不在集合时不发广播）。
+    this.clearUnread(sessionId)
 
     // Worker 级联：先收集名下 worker 的会话文件位置（注册表随后即被内核清空），
     // onParentDestroyed 级联 abort + 释放会话，最后连同会话文件一并删除——
@@ -5870,6 +6204,196 @@ export class AgentSessionService {
     const next = { ...this.getCompressionConfig(), ...patch }
     this.store.set(COMPRESSION_STORE_KEY, next)
     return next
+  }
+
+  // ── 会话 AI 自动命名 ──────────────────────────────────────────────
+  //
+  // 失败判定（命中任意一条即视为失败，保留"首条用户消息截断"的兜底标题）：
+  //   1. 未配置命名模型（modelOverride 为空）——此时不发起任何调用；
+  //   2. 配置的模型在目录中不存在或所属供应商已停用/无凭据；
+  //   3. LLM 调用抛错（网络/鉴权/限流）、超时 30s，或 stopReason 为
+  //      error/aborted/length（length = 输出被截断，标题不完整）；
+  //   4. 响应为空、无法提取 title 字段，或清洗后为空/超长/含思考泄漏；
+  //   5. 竞态守卫：生成期间用户已手动重命名（session_info 已存在），AI 结果让位。
+  // 首次失败后重试一次；重试仍失败则永久放弃（每会话只尝试一轮）。
+
+  public getSessionNamingConfig(): SessionNamingConfigView {
+    const stored = this.store.get(SESSION_NAMING_STORE_KEY)
+    return {
+      ...normalizeSessionNamingConfig(stored ?? DEFAULT_SESSION_NAMING_CONFIG),
+      lastFailure: this.lastNamingFailure
+    }
+  }
+
+  /** 保存命名模型配置；modelOverride 为 null/空串表示恢复截断兜底。 */
+  public setSessionNamingModel(modelOverride: string | null): SessionNamingConfig {
+    const normalized = typeof modelOverride === 'string' && parseModelRef(modelOverride) ? modelOverride : null
+    const next: SessionNamingConfig = { modelOverride: normalized }
+    this.store.set(SESSION_NAMING_STORE_KEY, next)
+    return next
+  }
+
+  private maybeGenerateSessionTitle(sessionId: string, active: ActiveSessionEntry, firstUserText: string): void {
+    if (active.titleGenerationAttempted || active.titleGenerationInFlight) return
+    if (!this.getSessionNamingConfig().modelOverride) return
+    try {
+      const existing = active.session.sessionManager.getSessionName()
+      if (existing && existing.trim()) return
+    } catch {
+      // intentionally ignored
+    }
+    active.titleGenerationAttempted = true
+    active.titleGenerationInFlight = true
+    const sourceText = this.resolveTitleSourceText(active, firstUserText)
+    void this.generateAndApplySessionTitle(sessionId, active, sourceText).catch((err) => {
+      console.warn('[AgentSessionService] session title generation failed unexpectedly:', safeError(err))
+    })
+  }
+
+  /** 命名输入源：优先用本会话窗口内捕获的首条原始输入；
+   *  恢复的旧会话未持久化该字段时，回退到分支里的第一条用户消息。 */
+  private resolveTitleSourceText(active: ActiveSessionEntry, liveText: string): string {
+    if (active.firstUserTurnText) return active.firstUserTurnText
+    try {
+      const branch = active.session.sessionManager.getBranch()
+      for (const entry of branch) {
+        if (entry.type === 'message' && entry.message.role === 'user') {
+          const text =
+            active.rawUserInputByEntryId?.get(entry.id) ?? this.extractUserText(entry.message.content)
+          if (text) return text
+        }
+      }
+    } catch {
+      // intentionally ignored
+    }
+    return liveText
+  }
+
+  private async generateAndApplySessionTitle(
+    sessionId: string,
+    active: ActiveSessionEntry,
+    firstUserText: string
+  ): Promise<void> {
+    try {
+      const ref = this.getSessionNamingConfig().modelOverride
+      if (!ref || !this.modelRegistry) return
+      const parsed = parseModelRef(ref)
+      if (!parsed) return
+      const model = this.modelRegistry.find(parsed.providerId, parsed.modelId) as Model<Api> | undefined
+      if (!model) {
+        this.recordNamingFailure(`配置的模型 ${ref} 在目录中不存在或不可用`)
+        console.warn(`[AgentSessionService] title model ${ref} not found in registry; keeping truncated title`)
+        return
+      }
+
+      const prompt = buildTitlePrompt(firstUserText)
+      let result: { text: string | null; error?: string } = { text: null }
+      for (let attempt = 0; attempt < 2 && result.text === null; attempt++) {
+        result = await this.callTitleModel(model, prompt)
+      }
+      if (result.text === null) {
+        this.recordNamingFailure(result.error ?? '命名模型调用失败')
+        return
+      }
+
+      const title = extractTitleFromOutput(result.text)
+      if (!title) {
+        this.recordNamingFailure('命名模型输出无法解析为有效标题')
+        return
+      }
+
+      // 竞态守卫：生成期间会话可能被淘汰、rewind 或已被用户手动重命名。
+      if (this.activeSessions.get(sessionId) !== active) return
+      try {
+        const existing = active.session.sessionManager.getSessionName()
+        if (existing && existing.trim()) return
+      } catch {
+        return
+      }
+
+      active.session.setSessionName(title)
+      active.title = title
+      this.lastNamingFailure = null
+    } finally {
+      active.titleGenerationInFlight = false
+    }
+  }
+
+  /** 最近一次命名失败（内存态）：设置页展示用，重启即清。 */
+  private lastNamingFailure: { at: number; reason: string } | null = null
+
+  private recordNamingFailure(reason: string): void {
+    this.lastNamingFailure = { at: Date.now(), reason: reason.slice(0, 200) }
+    console.warn(`[AgentSessionService] session title generation failed: ${reason}`)
+  }
+
+  /**
+   * 手动测试命名模型连通性与产出质量（设置页自检）。
+   * 与后台命名共用同一条调用链，样本输入固定、无重试，让用户立刻看到成败与耗时。
+   */
+  public async testSessionNamingModel(): Promise<SessionNamingTestResult> {
+    const ref = this.getSessionNamingConfig().modelOverride
+    if (!ref) return { ok: false, error: '未配置命名模型' }
+    if (!this.modelRegistry) return { ok: false, error: '模型目录尚未就绪' }
+    const parsed = parseModelRef(ref)
+    if (!parsed) return { ok: false, error: '模型引用格式无效' }
+    const model = this.modelRegistry.find(parsed.providerId, parsed.modelId) as Model<Api> | undefined
+    if (!model) return { ok: false, error: `模型 ${ref} 在目录中不存在或不可用` }
+
+    const started = Date.now()
+    const result = await this.callTitleModel(model, buildTitlePrompt('帮我写一段 Python 脚本，把 CSV 文件按日期字段排序后导出为 Excel'))
+    const elapsedMs = Date.now() - started
+    if (result.text === null) return { ok: false, error: result.error ?? '调用失败', elapsedMs }
+    const title = extractTitleFromOutput(result.text)
+    if (!title) return { ok: false, error: '输出无法解析为有效标题', elapsedMs }
+    return { ok: true, title, elapsedMs }
+  }
+
+  /** 单次命名调用；返回原始文本或结构化错误原因。 */
+  private async callTitleModel(model: Model<Api>, prompt: string): Promise<{ text: string | null; error?: string }> {
+    if (!this.modelRegistry) return { text: null, error: '模型目录尚未就绪' }
+    try {
+      const response = await this.withTimeout(
+        this.modelRegistry.complete(model, {
+          systemPrompt: TITLE_SYSTEM_PROMPT_FOR_NAMING,
+          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() }]
+        }, {
+          maxTokens: 1024,
+          cacheRetention: 'none',
+          sessionId: randomUUID()
+        }) as Promise<{
+          content: Array<{ type: string; text?: string }>
+          stopReason?: string
+          errorMessage?: string
+        }>,
+        SESSION_TITLE_TIMEOUT_MS
+      )
+      if (!response || typeof response !== 'object') return { text: null, error: '模型返回了空响应' }
+      if (response.errorMessage) return { text: null, error: `模型错误: ${response.errorMessage}` }
+      if (response.stopReason === 'length') return { text: null, error: '输出超出长度限制被截断' }
+      if (response.stopReason && response.stopReason !== 'stop' && response.stopReason !== 'toolUse') {
+        return { text: null, error: `响应异常终止 (${response.stopReason})` }
+      }
+      const text = response.content
+        .filter((c) => c.type === 'text' && typeof c.text === 'string')
+        .map((c) => c.text)
+        .join('\n')
+        .trim()
+      return { text: text || null, error: text ? undefined : '模型没有产出正文（可能全部被推理消耗）' }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      return { text: null, error: message.slice(0, 200) }
+    }
+  }
+
+  private withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+    return new Promise<T>((resolvePromise, rejectPromise) => {
+      const timer = setTimeout(() => rejectPromise(new Error('session title generation timed out')), ms)
+      promise.then(
+        (value) => { clearTimeout(timer); resolvePromise(value) },
+        (err) => { clearTimeout(timer); rejectPromise(err) }
+      )
+    })
   }
 
   public setThinkingLevel(sessionId: string, level: AgentThinkingLevel, ownerId?: string): AgentActiveModel {
