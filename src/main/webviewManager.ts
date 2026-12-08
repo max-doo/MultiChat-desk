@@ -1774,8 +1774,10 @@ function setupContextMenu(wc: Electron.WebContents): void {
 
         // 浏览器型面板（自由工作台 web 面板 / 文档工作台浏览器槽位与网页标签）：
         // 注入整页剪藏入口，动作由渲染层接管交互式流程（目标选择/工作区两级菜单）。
-        // 无选区时网页正文右键原本没有任何菜单项，这两条同时让空菜单变得可用。
-        if (getWebviewKind(wc.id) === 'browser' && /^https?:\/\//i.test(params.pageURL)) {
+        // 剪藏作用域是整页而非划词，只在无选区时注入——划词态菜单语义属于选区
+        // （标注/摘录/导图/提问），混入整页入口会让"保存网页为笔记"表现得像划词动作；
+        // 同时无选区时网页正文右键原本没有任何菜单项，这两条让空菜单变得可用。
+        if (!selectedText && getWebviewKind(wc.id) === 'browser' && /^https?:\/\//i.test(params.pageURL)) {
             items.push({
                 key: 'clip_send',
                 label: '发送到 AI/Agent',
