@@ -2,6 +2,15 @@
 
 ## 2026-12-08
 
+### 21:52 | Codex
+
+- done: 按功能模块整理并提交本次工作区改动：终端进程枚举、ChatGPT 采集适配、CLI 浏览器打开、工作台 UI、Markdown 编辑、Agent 运行时与 UI、知识库共 8 个本地提交；提交前 lint、node/web 双侧 tsc 与构建均通过
+- context: 提交前 lint 发现 winProcessTable.ts 两处未使用的 eslint-disable 指令，移除后复跑通过
+- modified:
+  - `src/main/services/winProcessTable.ts`
+- unresolved: src/renderer/src/components/workbench/markdown/plugins/imageInteractions.tsx 的图片悬浮 UI 修复在提交过程中由其他会话写入，未纳入本次提交
+- unresolved: stub-called.txt 为浏览器打开能力验收的过程产物，未提交
+
 ### 21:49 | Codex
 
 - done: 修复 Markdown 图片悬浮工具条跨文档残留：文件切换及保活视图失活时清理 hover/menu/lightbox，并禁止隐藏视图继续渲染 body portal。
