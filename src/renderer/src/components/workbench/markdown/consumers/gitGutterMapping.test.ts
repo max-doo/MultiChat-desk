@@ -115,7 +115,7 @@ describe('computeGutterBars', () => {
       deletedAfter: new Map<number, number>()
     }
     const bars = computeGutterBars(spans, diff)
-    expect(bars).toEqual([{ key: 'b1', kind: 'modified' }])
+    expect(bars).toEqual([{ keys: ['b1'], kind: 'modified' }])
   })
 
   it('纯 added 命中区间', () => {
@@ -124,7 +124,7 @@ describe('computeGutterBars', () => {
       deletedAfter: new Map<number, number>()
     }
     const bars = computeGutterBars(spans, diff)
-    expect(bars).toEqual([{ key: 'b2', kind: 'added' }])
+    expect(bars).toEqual([{ keys: ['b2'], kind: 'added' }])
   })
 
   it('纯删除锚定首个 startLine >= lineNo 的块', () => {
@@ -133,7 +133,7 @@ describe('computeGutterBars', () => {
       deletedAfter: new Map([[2, 1]]) // 行 2 之后有删除 → b2(startLine 3)
     }
     const bars = computeGutterBars(spans, diff)
-    expect(bars).toEqual([{ key: 'b2', kind: 'deleted' }])
+    expect(bars).toEqual([{ keys: ['b2'], kind: 'deleted' }])
   })
 
   it('删除锚在文档末尾之后：无承载块则丢弃', () => {
@@ -151,8 +151,8 @@ describe('computeGutterBars', () => {
       deletedAfter: new Map([[2, 1]])
     }
     const bars = computeGutterBars(spans, diff)
-    expect(bars).toContainEqual({ key: 'b2', kind: 'modified' })
-    expect(bars).toContainEqual({ key: 'b2', kind: 'deleted' })
+    expect(bars).toContainEqual({ keys: ['b2'], kind: 'modified' })
+    expect(bars).toContainEqual({ keys: ['b2'], kind: 'deleted' })
     expect(bars.length).toBe(2)
   })
 
@@ -162,7 +162,54 @@ describe('computeGutterBars', () => {
       deletedAfter: new Map<number, number>()
     }
     const bars = computeGutterBars(spans, diff)
-    expect(bars).toEqual([{ key: 'b1', kind: 'added' }])
+    expect(bars).toEqual([{ keys: ['b1'], kind: 'added' }])
+  })
+
+  it('连续变更块合并为一个区域（间隔空行可桥接）', () => {
+    // b1 行 0-1，行 2 为空行，b2 行 3-4：两行区间均 added，间隔空行桥接 → 一个区域
+    const diff = {
+      lineMarks: ['added', 'added', undefined, 'added', 'added', undefined, undefined] as Array<'added' | 'modified' | undefined>,
+      deletedAfter: new Map<number, number>(),
+      blankLines: new Set([2, 5])
+    }
+    const bars = computeGutterBars(spans, diff)
+    expect(bars).toEqual([{ keys: ['b1', 'b2'], kind: 'added' }])
+  })
+
+  it('间隔行含未变更内容行时不合并', () => {
+    // 行 2 是未变更的非空行（无 blankLines）→ b1 与 b2 各自独立成区
+    const diff = {
+      lineMarks: ['added', 'added', undefined, 'added', 'added', undefined, undefined] as Array<'added' | 'modified' | undefined>,
+      deletedAfter: new Map<number, number>()
+    }
+    const bars = computeGutterBars(spans, diff)
+    expect(bars).toEqual([
+      { keys: ['b1'], kind: 'added' },
+      { keys: ['b2'], kind: 'added' }
+    ])
+  })
+
+  it('间隔行本身是变更行时合并，区域内 modified 优先', () => {
+    // b1 added（行 0-1）、b2 modified（行 3-4），间隔行 2 为 added → 合并且整体 modified
+    const diff = {
+      lineMarks: ['added', 'added', 'added', 'modified', 'added', undefined, undefined] as Array<'added' | 'modified' | undefined>,
+      deletedAfter: new Map<number, number>()
+    }
+    const bars = computeGutterBars(spans, diff)
+    expect(bars).toEqual([{ keys: ['b1', 'b2'], kind: 'modified' }])
+  })
+
+  it('未命中块隔断：两段变更各自成区', () => {
+    // b1、b3 命中，b2 完全未变更 → 两个独立区域
+    const diff = {
+      lineMarks: ['added', 'added', undefined, undefined, undefined, undefined, 'added'] as Array<'added' | 'modified' | undefined>,
+      deletedAfter: new Map<number, number>()
+    }
+    const bars = computeGutterBars(spans, diff)
+    expect(bars).toEqual([
+      { keys: ['b1'], kind: 'added' },
+      { keys: ['b3'], kind: 'added' }
+    ])
   })
 })
 
@@ -230,6 +277,6 @@ describe('端到端：facade getBlockMarkdownSpans → buildTopLevelLineSpans', 
       lineMarks: [undefined, undefined, undefined, undefined, 'modified'] as Array<'added' | 'modified' | undefined>,
       deletedAfter: new Map<number, number>()
     })
-    expect(bars).toEqual([{ key: lineSpans[2].key, kind: 'modified' }])
+    expect(bars).toEqual([{ keys: [lineSpans[2].key], kind: 'modified' }])
   })
 })

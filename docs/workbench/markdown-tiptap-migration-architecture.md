@@ -93,7 +93,7 @@ type IrBlock = {
 | HR | 自定义块 `hr`，props 存 markerStyle（`---`/`***`/`___`），输入规则新插入默认 `***` | 清单实证：三形态各自保真 |
 | 行内原子节点 | footnoteRef/wikiLink/citation/comment/inlineEquation/sup/sub 全部走 BlockNote **custom inline content**（0.57 官方支持，spike 验证）；inlineCode 倾向原子 inline（字节精确、避免 mark 边界合并），spike 裁定 | inline 原子是保真关键，verbatim 回写 |
 | 图片 | 自定义块 `image`（装饰渲染、灯箱/右键菜单挂 React 组件）；行内图片不作独立语法（现状即块级） | 与现状一致 |
-| HTML 表格 | 自定义块 `htmlTable` verbatim + 只读渲染；**hex 单行标记机制废弃**：自研解析器单遍直读多行 HTML 表格，不再需要单行化 hack | 解析器升级红利 |
+| HTML 表格 | 自定义块 `htmlTable` verbatim + 单元格可编辑渲染（与迁移前 Lexical 实现语义对齐：白名单解析逐单元格渲染、编辑产物清洗后写回 props.html 原文）；**hex 单行标记机制废弃**：自研解析器单遍直读多行 HTML 表格，不再需要单行化 hack | 解析器升级红利 |
 | 脚注定义 | 自定义块 `footnoteDef`：徽章渲染 + 内部 inline 编辑；编号引擎移植现有 `workbenchFootnotes.ts` 纯逻辑 | 纯逻辑层可移植 |
 | pending insert/bar（AI 插入回复暂存） | 自定义块，语义不动 | 内核节点，属内核迁移范围 |
 | undo/redo | 沿用 baseline 导出比对：块首次变脏时快照其序列化 baseline；flush 时导出===baseline → 恢复透传并清 dirty。不缓存导出结果，每轮 flush 重算（量小，后续可优化） | 清单 harness 实证 undo 后 dirty 归零回透传 |

@@ -93,6 +93,15 @@ export default function GitGutter({ stageRef, editor, facade, isHiddenElement, f
     const envelope = extractMarkdownEnvelope(activeFileContent)
     const bodyStart = envelope.bom.length + (envelope.frontmatter?.length ?? 0)
     const lineStarts = computeBodyLineStarts(envelope.body)
+    // markdown 空行集合：连续变更跨块合并时允许空行桥接（列表项之间的分隔空行不打断合并）
+    const blankLines = new Set<number>()
+    for (let line = 0; line < lineStarts.length; line++) {
+      const start = lineStarts[line]
+      const end = line + 1 < lineStarts.length ? lineStarts[line + 1] : envelope.body.length
+      if (envelope.body.slice(start, end).trim().length === 0) {
+        blankLines.add(line)
+      }
+    }
 
     const topLevelIndexByKey = new Map<string, number>()
     for (const block of facade.topLevelBlocks()) {
@@ -102,7 +111,7 @@ export default function GitGutter({ stageRef, editor, facade, isHiddenElement, f
     }
 
     const lineSpans = buildTopLevelLineSpans({ spans, lineStarts, bodyStart, topLevelIndexByKey })
-    setBars(computeGutterBars(lineSpans, diff))
+    setBars(computeGutterBars(lineSpans, { ...diff, blankLines }))
   }, [facade, activeFilePath, diff, activeFileContent])
 
   // 文件切换时立即清空，避免上一文档的标记闪现
@@ -130,15 +139,23 @@ export default function GitGutter({ stageRef, editor, facade, isHiddenElement, f
       // 贴滚动容器右缘：stage 的 clientWidth 即 scroller 内容宽（不含滚动条），
       // 色条落在滚动条之前，与正文保持距离。
       const barLeft = Math.max(0, stage.clientWidth - 6)
-      // 同一块可能被 added/modified 与 deleted 同时命中，叠加展示
+      // 合并区域跨多个块：取全部可见成员块的 min(top)/max(bottom) 外接矩形，
+      // 折叠隐藏的成员块不参与测量；deleted 为点状标记，锚块隐藏即不渲染
       for (const bar of bars) {
-        const el = resolver.resolveElement(bar.key)
-        if (!el || hiddenCheck(el)) continue
-        const rect = el.getBoundingClientRect()
-        const key = `${bar.key}:${bar.kind}`
+        let top = Number.POSITIVE_INFINITY
+        let bottom = Number.NEGATIVE_INFINITY
+        for (const blockKey of bar.keys) {
+          const el = resolver.resolveElement(blockKey)
+          if (!el || hiddenCheck(el)) continue
+          const rect = el.getBoundingClientRect()
+          if (rect.top < top) top = rect.top
+          if (rect.bottom > bottom) bottom = rect.bottom
+        }
+        if (!Number.isFinite(top)) continue
+        const key = `${bar.keys[0]}:${bar.kind}`
         next.set(key, {
-          top: rect.top - stageRect.top,
-          height: rect.height,
+          top: top - stageRect.top,
+          height: bottom - top,
           left: barLeft,
           kind: bar.kind
         })
@@ -166,18 +183,18 @@ export default function GitGutter({ stageRef, editor, facade, isHiddenElement, f
   const stage = stageRef.current
   if (!stage) return null
 
-  // 同一节点同时命中修改/新增与删除锚点时，两个标签中心重合必然相撞：
+  // 同一节点同时命中修改/新增与删除锚点时，两个标签必然相撞：
   // 删除三角保留色块，标签让位给修改/新增（信息更具体）。
   const labelSuppressedKeys = new Set<string>()
-  const markedNodeCounts = new Map<string, number>()
-  for (const posKey of positions.keys()) {
-    const nodeKey = posKey.slice(0, posKey.lastIndexOf(':'))
-    markedNodeCounts.set(nodeKey, (markedNodeCounts.get(nodeKey) ?? 0) + 1)
+  const regionCoveredKeys = new Set<string>()
+  for (const bar of bars) {
+    if (bar.kind === 'deleted') continue
+    for (const blockKey of bar.keys) regionCoveredKeys.add(blockKey)
   }
   for (const posKey of positions.keys()) {
     const sep = posKey.lastIndexOf(':')
     const nodeKey = posKey.slice(0, sep)
-    if (posKey.endsWith(':deleted') && (markedNodeCounts.get(nodeKey) ?? 0) > 1) {
+    if (posKey.endsWith(':deleted') && regionCoveredKeys.has(nodeKey)) {
       labelSuppressedKeys.add(posKey)
     }
   }

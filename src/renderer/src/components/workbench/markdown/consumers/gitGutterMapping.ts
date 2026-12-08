@@ -27,7 +27,8 @@ export interface TopLevelLineSpan {
 }
 
 export interface GutterBar {
-  key: string
+  /** 该区域覆盖的顶层块 key（文档序）；单块区域为单元素数组，合并区域为多元素 */
+  keys: string[]
   kind: 'added' | 'modified' | 'deleted'
 }
 
@@ -36,6 +37,8 @@ export interface GutterDiffInput {
   lineMarks: Array<'added' | 'modified' | undefined>
   /** 行号 → 该行之后累计删除行数（useGitLineDiff 产物） */
   deletedAfter: Map<number, number>
+  /** body 中内容为空的行号集合（合并区间时允许空行桥接；缺省视为无空行） */
+  blankLines?: Set<number>
 }
 
 /** body 行起点偏移表（body 内字节坐标；lineStarts[i] 为第 i 行首字符偏移） */
@@ -130,43 +133,64 @@ export function findFirstSpanAtOrAfter(spans: TopLevelLineSpan[], lineNo: number
 /**
  * diff 行标记 → 块标记：
  * - modified 优先于 added（与 diff 行标记同规则）；
+ * - 连续变更合并：相邻命中块之间只隔「全部同为变更行或空白行」时并为一个区域，
+ *   区域 kind 按成员 modified 优先——连续新增/修改渲染为一根长条而非逐块分散标记；
  * - 纯删除（deletedAfter）锚到「首个 startLine >= lineNo」的块；
  *   该块已有 added/modified 标记时保留原标记并额外追加一条 deleted bar（叠加展示）。
  */
 export function computeGutterBars(spans: TopLevelLineSpan[], diff: GutterDiffInput): GutterBar[] {
-  const blockMarks = new Map<number, { kind: 'added' | 'modified' }>()
+  // 行级空白判断在合并时区分「空行桥接」与「未变更内容隔断」
+  const markAt = (line: number): 'added' | 'modified' | undefined =>
+    line < diff.lineMarks.length ? diff.lineMarks[line] : undefined
 
-  spans.forEach((span, idx) => {
+  const blockKinds: Array<'added' | 'modified' | undefined> = spans.map((span) => {
     let hasAdded = false
     let hasModified = false
     for (let line = span.startLine; line <= span.endLine && line < diff.lineMarks.length; line++) {
-      const mark = diff.lineMarks[line]
+      const mark = markAt(line)
       if (mark === 'modified') hasModified = true
       else if (mark === 'added') hasAdded = true
     }
-    if (hasModified) blockMarks.set(idx, { kind: 'modified' })
-    else if (hasAdded) blockMarks.set(idx, { kind: 'added' })
+    if (hasModified) return 'modified'
+    if (hasAdded) return 'added'
+    return undefined
   })
+
+  /** 闭区间 [fromLine, toLine] 内是否每行都是变更行或 markdown 空行（可桥接的间隔） */
+  const gapIsBridgeable = (fromLine: number, toLine: number): boolean => {
+    for (let line = fromLine; line <= toLine; line++) {
+      if (markAt(line)) continue
+      // 空行自身不产生块标记，仅在全部变更的大片段内允许桥接
+      if (diff.blankLines?.has(line)) continue
+      return false
+    }
+    return true
+  }
+
+  // 连续命中块合并：相邻命中块之间的间隔行均可桥接（变更行或空行）时并入同一区域。
+  const regions: { keys: string[]; kind: 'added' | 'modified' }[] = []
+  let lastMarkedEndLine = -1
+  for (let idx = 0; idx < spans.length; idx++) {
+    const kind = blockKinds[idx]
+    if (!kind) continue
+    const span = spans[idx]
+    const prev = regions[regions.length - 1]
+    if (prev && lastMarkedEndLine >= 0 && gapIsBridgeable(lastMarkedEndLine + 1, span.startLine - 1)) {
+      prev.keys.push(span.key)
+      if (kind === 'modified') prev.kind = 'modified'
+    } else {
+      regions.push({ keys: [span.key], kind })
+    }
+    lastMarkedEndLine = span.endLine
+  }
 
   // 纯删除：首个 startLine >= lineNo 的块承载删除锚点；
   // 该块已有 added/modified 标记时保留原标记、另发一条 deleted bar 叠加展示。
-  const marksAll = new Map<number, 'added' | 'modified' | 'deleted'>()
-  blockMarks.forEach((mark, idx) => marksAll.set(idx, mark.kind))
-  const extraDeletedSet = new Set<number>()
+  const bars: GutterBar[] = regions.map((region) => ({ keys: region.keys, kind: region.kind }))
   for (const [lineNo] of diff.deletedAfter) {
     const idx = findFirstSpanAtOrAfter(spans, lineNo)
     if (idx < 0) continue
-    const prev = marksAll.get(idx)
-    marksAll.set(idx, prev ?? 'deleted')
-    if (prev) extraDeletedSet.add(idx)
-  }
-
-  const bars: GutterBar[] = []
-  marksAll.forEach((kind, idx) => {
-    bars.push({ key: spans[idx].key, kind })
-  })
-  for (const idx of extraDeletedSet) {
-    bars.push({ key: spans[idx].key, kind: 'deleted' })
+    bars.push({ keys: [spans[idx].key], kind: 'deleted' })
   }
   return bars
 }
