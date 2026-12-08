@@ -16,6 +16,7 @@ import { getAgentSessionStore } from './store/agentSessionStore'
 import { useFreeWorkbenchStore } from './store/freeWorkbenchStore'
 import { initWebviewResourceGovernor } from './services/webviewResourceGovernor'
 import { openExternalLinkInApp } from './utils/externalLinkRouting'
+import { openUrlInAppBrowser } from './utils/browserOpenRouting'
 import type { HistoryItem } from './store/appStore'
 
 /**
@@ -208,6 +209,22 @@ function MainApp(): JSX.Element {
     return window.api.onWebviewOpenBrowserPane(({ url }) => {
       if (typeof url !== 'string') return
       openExternalLinkInApp(url)
+    })
+  }, [])
+
+  // CLI/外部脚本「在应用内浏览器打开网址」（browseruse:open-url 仲裁落地）。
+  // 单监听方：quick/toolbar 无主窗口语义不注册；回执必须发出，
+  // 主进程把失败如实回报给调用方，启动脚本依赖准确失败信号回退系统浏览器。
+  useEffect(() => {
+    if (window.location.hash === '#quick' || window.location.hash === '#toolbar') return
+    return window.api.onBrowserUseOpenUrl?.(({ requestId, url, forceNewTab }) => {
+      const outcome = openUrlInAppBrowser(url, forceNewTab)
+      void window.api
+        .browserUseOpenUrlResult({
+          requestId,
+          ...(outcome.ok ? { reused: outcome.reused === true } : { error: outcome.error ?? '打开失败', ...(outcome.code ? { code: outcome.code } : {}) })
+        })
+        .catch(() => undefined)
     })
   }, [])
 

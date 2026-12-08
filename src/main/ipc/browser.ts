@@ -205,6 +205,12 @@ ipcMain.handle('browseruse:pane-created', (_event, payload: { requestId?: string
     return { success: true }
 })
 
+ipcMain.handle('browseruse:open-url-result', (_event, payload: { requestId?: string; reused?: boolean; error?: string; code?: string }) => {
+    if (typeof payload?.requestId !== 'string') return { success: false, error: 'requestId 参数缺失' }
+    browserUseService.handleOpenUrlResult(payload as { requestId: string; reused?: boolean; error?: string; code?: string })
+    return { success: true }
+})
+
 ipcMain.handle('browseruse:list-panes', () => {
     // 调试通道返回全量注册表（跨工作面）；Agent 工具侧 listPanes 默认按活动面过滤
     return { success: true, data: browserUseService.listPanes(false) }

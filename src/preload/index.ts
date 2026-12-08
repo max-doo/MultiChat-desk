@@ -69,6 +69,7 @@ import type {
   AgentWorkspaceLeaseEvent
 } from '../shared/types/agentRuntime'
 import type { CompressionConfig } from '../shared/types/agentCompression'
+import type { SessionNamingConfig } from '../shared/types/sessionNaming'
 import type { OfficeEditOpenResult, OfficeEditWriteInput, OfficeEditWriteResult } from '../shared/types/officeEdit'
 import type {
   GenOfficeExportImagesTarget,
@@ -654,6 +655,9 @@ const api = {
   browserUsePaneCreated: (payload: { requestId: string; paneId?: string; wcId?: number; error?: string }): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('browseruse:pane-created', payload),
 
+  browserUseOpenUrlResult: (payload: { requestId: string; reused?: boolean; error?: string; code?: string }): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('browseruse:open-url-result', payload),
+
   browserUseListPanes: (): Promise<{ success: boolean; data?: unknown; error?: string }> =>
     ipcRenderer.invoke('browseruse:list-panes'),
 
@@ -684,6 +688,12 @@ const api = {
     return () => { ipcRenderer.removeListener('browseruse:create-pane', handler) }
   },
 
+  /** 主进程请求在应用内浏览器打开网址（CLI/外部脚本入口），渲染层负责同 URL 复用与新开仲裁 */
+  onBrowserUseOpenUrl: (cb: (data: { requestId: string; url: string; forceNewTab: boolean }) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: { requestId: string; url: string; forceNewTab: boolean }): void => cb(data)
+    ipcRenderer.on('browseruse:open-url', handler)
+    return () => { ipcRenderer.removeListener('browseruse:open-url', handler) }
+  },
   /** Agent 控制开始/结束（wcId 匹配的面板渲染/隐藏接管遮罩） */
   onBrowserUseOverlayState: (cb: (data: { wcId: number; active: boolean }) => void): (() => void) => {
     const handler = (_e: Electron.IpcRendererEvent, data: { wcId: number; active: boolean }): void => cb(data)

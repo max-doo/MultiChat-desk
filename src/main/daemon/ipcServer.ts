@@ -6,6 +6,8 @@ import { randomBytes } from 'crypto'
 import { automationService } from '../services/AutomationService'
 import { agentTaskService } from '../services/AgentTaskService'
 import { sessionManager } from '../services/SessionManager'
+import { getBrowserUseService } from '../services/browserUse'
+import { getMainWindow, showAndFocusWindow } from '../webviewManager'
 import {
   isAgentTaskTerminal,
   AGENT_TASK_MAX_TIMEOUT_MS,
@@ -262,6 +264,26 @@ async function handleRequest(socket: net.Socket, line: string): Promise<void> {
       const errMsg = err instanceof Error ? err.message : String(err)
       sendResponse(socket, { success: false, error: errMsg })
     }
+  } else if (action === 'browser.open') {
+    // CLI 浏览器打开入口：把 URL 交渲染层做同 URL 复用/新开仲裁，成功后聚焦主窗口。
+    // 任何失败都必须如实回报——调用方（启动脚本）依赖准确失败信号回退系统浏览器。
+    const url = typeof req.url === 'string' ? req.url.trim() : ''
+    if (!/^https?:\/\//i.test(url)) {
+      sendResponse(socket, { success: false, error: 'url 必须是 http(s) 地址', code: 'INVALID_PARAMS' })
+      return
+    }
+    const service = getBrowserUseService()
+    if (!service) {
+      sendResponse(socket, { success: false, error: '浏览器服务未初始化', code: 'SERVICE_UNAVAILABLE' })
+      return
+    }
+    const result = await service.openUrlInPane(url, req.forceNewTab === true)
+    if (!result.ok) {
+      sendResponse(socket, { success: false, error: result.error || '打开失败', code: result.code })
+      return
+    }
+    showAndFocusWindow(getMainWindow())
+    sendResponse(socket, { success: true, data: { url, reused: result.reused === true } })
   } else {
     sendResponse(socket, { success: false, error: `不支持的请求动作: ${String(action)}` })
   }

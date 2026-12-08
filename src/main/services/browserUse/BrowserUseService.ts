@@ -115,6 +115,15 @@ export type TargetResolution =
   | { ok: true; target: BrowserActionTarget; created: boolean }
   | { ok: false; error: string }
 
+/** open-url（CLI/外部脚本打开网址）仲裁结果。 */
+export interface BrowserOpenUrlResult {
+  ok: boolean
+  /** true 表示命中既有同 URL 标签只做激活（含唤醒），false 表示新开了标签/面板。 */
+  reused?: boolean
+  error?: string
+  code?: string
+}
+
 export interface BrowserUseServiceDeps {
   /** electron-store 兼容存储（域名授权持久化）。 */
   store: { get(key: string): unknown; set(key: string, value: unknown): void }
@@ -373,6 +382,11 @@ export class BrowserUseService {
     string,
     { resolve: (value: { paneId: string; wcId: number }) => void; timer: NodeJS.Timeout }
   >()
+  /** open-url 仲裁在途请求：requestId → resolve/timer，回执经 handleOpenUrlResult 分发。 */
+  private pendingOpenUrl = new Map<
+    string,
+    { resolve: (value: BrowserOpenUrlResult) => void; timer: NodeJS.Timeout }
+  >()
   /** wcId → overlay 活跃截止时间戳；动作演出心跳。 */
   private overlayUntil = new Map<number, number>()
   private overlayTimers = new Map<number, NodeJS.Timeout>()
@@ -484,6 +498,52 @@ export class BrowserUseService {
   }
 
   // ───────────────────────────── 面板创建仲裁 ─────────────────────────────
+
+  // ─────────────────────── open-url 仲裁（CLI/外部脚本入口） ───────────────────────
+  //
+  // 语义与 browseruse:create-pane 的 Agent 链路刻意分开：create-pane 面向
+  // Agent 的「给我一个可操作面板」，open-url 面向外部调用方的「把这个网址
+  // 在用户可见的应用内浏览器中打开」。同 URL 复用（含休眠标签唤醒）与新开
+  // 的取舍都在渲染层做——只有渲染层持有休眠/未登记标签的完整状态。
+
+  /** open-url 回执（ipc 通道转调）。 */
+  public handleOpenUrlResult(payload: { requestId: string; reused?: boolean; error?: string; code?: string }): void {
+    const pending = this.pendingOpenUrl.get(payload.requestId)
+    if (!pending) return
+    this.pendingOpenUrl.delete(payload.requestId)
+    clearTimeout(pending.timer)
+    if (payload.error) {
+      pending.resolve({ ok: false, error: payload.error, code: payload.code })
+      return
+    }
+    pending.resolve({ ok: true, reused: payload.reused === true })
+  }
+
+  /**
+   * 请求渲染层在应用内浏览器打开 url。
+   * 返回 ok:false 时调用方应回退系统浏览器（daemon CLI 的降级链依赖准确的失败信号）。
+   */
+  public openUrlInPane(url: string, forceNewTab: boolean): Promise<BrowserOpenUrlResult> {
+    const mainWc = this.deps.getMainWindowWebContents()
+    if (!mainWc || mainWc.isDestroyed()) {
+      return Promise.resolve({ ok: false, error: '主窗口未就绪', code: 'NO_MAIN_WINDOW' })
+    }
+    const requestId = `ou-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingOpenUrl.delete(requestId)
+        resolve({ ok: false, error: '渲染层未应答（当前模式可能不支持应用内浏览器）', code: 'OPEN_URL_TIMEOUT' })
+      }, PANE_CREATE_TIMEOUT_MS)
+      this.pendingOpenUrl.set(requestId, { resolve, timer })
+      try {
+        mainWc.send('browseruse:open-url', { requestId, url, forceNewTab })
+      } catch {
+        clearTimeout(timer)
+        this.pendingOpenUrl.delete(requestId)
+        resolve({ ok: false, error: '主窗口消息发送失败', code: 'NO_MAIN_WINDOW' })
+      }
+    })
+  }
 
   /** pane-created 回执（ipcHandlers 通道转调）。 */
   public handlePaneCreated(payload: { requestId: string; paneId?: string; wcId?: number; error?: string }): void {

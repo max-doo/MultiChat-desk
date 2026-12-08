@@ -369,6 +369,28 @@ export function registerCommands(program: Command): void {
       handleCommandResponse(res, jsonMode)
     })
 
+  const browserCmd = program
+    .command('browser')
+    .description('Open URLs in the in-app browser panel')
+
+  browserCmd
+    .command('open <url>')
+    .description('Open a URL in the in-app browser panel; reuses an existing same-URL tab unless --new is given')
+    .option('--new', 'Force opening a new browser tab even if the URL is already open')
+    .action(async (url: string, options: { new?: boolean }, cmd: Command) => {
+      const jsonMode = isJsonMode(cmd)
+      const res = await sendDaemonRequest(
+        { action: 'browser.open', url, ...(options.new ? { forceNewTab: true } : {}) },
+        jsonMode
+      )
+      if (!jsonMode && res.success && res.data && typeof res.data === 'object') {
+        const data = res.data as { url?: string; reused?: boolean }
+        console.log(`opened  ${data.url ?? url}${data.reused ? '  (reused existing tab)' : ''}`)
+        return
+      }
+      handleCommandResponse(res, jsonMode)
+    })
+
   program
     .command('auth')
     .description('Inspect platform login state')

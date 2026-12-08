@@ -100,6 +100,28 @@ Response contract (stdout, `--json` is the default — never pass prompts/result
 - When `phase=done`, `data.reply` is the full Markdown answer and `data.conversationUrl` enables follow-ups.
 - `--text` flag switches to human-readable output; omit it in automation.
 
+## Opening URLs in the in-app browser
+
+`browser open <url>` opens an http(s) URL in MultiDeck's embedded browser surface (workbench sidebar/editor web tab or free-workbench web pane — not the external system browser):
+
+```bash
+multideck browser open http://127.0.0.1:4173/        # reuse the tab already showing this URL if any
+multideck browser open <url> --new                   # force a fresh tab even if the URL is open
+```
+
+- Reuse is URL-exact (after URL normalization): an existing same-URL tab is activated instead of duplicated — including hibernated tabs, which reload on activation. Use this for launcher scripts so repeated starts focus the tool rather than stacking tabs.
+- Fails with `success:false` + `code` when the app can't host the page right now: `NO_SURFACE` (not in workbench/free-workbench mode), `NO_MAIN_WINDOW`, `CREATE_FAILED`, `OPEN_URL_TIMEOUT`. Launcher scripts should fall back to the system browser on failure so worst case degrades to the old behavior:
+
+```bat
+rem Windows .bat pattern — match the JSON success flag with a whitespace-tolerant
+rem regex (never match fixed "success": true — compact output has no spaces,
+rem and pre-1.3.2 .cmd shims swallow exit codes, so the exit code alone is not enough).
+call multideck browser open "http://127.0.0.1:4173/" 2>nul | findstr /r /c:"\"success\" *: *true" >nul 2>nul
+if errorlevel 1 start "" "http://127.0.0.1:4173/"
+```
+
+- When the app is not running at all the pipe connect fails fast (`DAEMON_UNAVAILABLE`) — same fallback applies. Do not retry loops.
+
 ## Recipes
 
 **Deep research / web research** (long-running report; only on `deepResearch=true` platforms):
