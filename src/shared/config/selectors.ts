@@ -170,6 +170,12 @@ export const platformAuthStorage: Record<
 /** 站点正文结构更新的补充候选；采集脚本同时使用，兼容本地保存的旧配置。 */
 export const responseMessageSelectors: Record<string, string[]> = {
   'chatgpt.com': [
+    // 2026-12 实测：data-message-author-role / MarkdownRoot- / testid 系全部失效，
+    // 现行 DOM 以 search-unit-key/assistant-response 语义属性区分用户与助手轮次；
+    // 与 assistantReplyConfigs.chatgpt.contentItem 同源。
+    '[data-chatgpt-search-unit-key*=":assistant"]',
+    '[data-content-search-unit-key*=":assistant"]',
+    '[data-chatgpt-assistant-response]',
     '[data-testid="generated-image-gallery"]',
     'div[class*="MarkdownRoot-"]',
     '[data-message-author-role="assistant"]',
@@ -253,8 +259,8 @@ export interface SelectorsConfig {
  * 如需调整请选择器配置，直接修改本文件后重启应用生效
  */
 export const defaultSelectors: SelectorsConfig = {
-  version: 21,
-  lastUpdated: '2026-11-30',
+  version: 22,
+  lastUpdated: '2026-12-08',
   models: {
     chatgpt: {
       textarea: [

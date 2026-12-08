@@ -40,6 +40,12 @@ const POLL_INTERVAL_MS = 1500
 const READY_PROBE_DEADLINE_MS = 30_000
 const SCRIPT_TIMEOUT_MS = 10_000
 const EMPTY_READS_LIMIT = 8
+/** 曾观测到停止按钮（busy）后、busy 消失但回复持续为空的熔断轮数（1.5s/轮）：16 轮≈24s。
+ *  生成停止意味着正文已完整落进 DOM，此后仍采不到只能是提取链路失效，继续等没有意义。 */
+const POST_BUSY_EMPTY_READS_LIMIT = 16
+/** 始终未观测到 busy 信号（未适配平台/停止按钮失效）时的空采熔断轮数：120 轮≈180s。
+ *  必须足够长——busy 信号缺失时无法区分"还在长考/长文生成"与"提取失效"，宁可多等不可误杀。 */
+const NEVER_BUSY_EMPTY_READS_LIMIT = 120
 /** 任务结束且无新排队任务后，无头浏览器窗口的空闲保活时间（3 分钟后销毁回收内存） */
 const IDLE_SESSION_TIMEOUT_MS = 3 * 60_000
 const MAX_IN_MEMORY_TERMINAL_TASKS = 100
@@ -55,6 +61,8 @@ interface TaskEntry extends AgentTask {
   abort: AbortController
   abortReason?: AgentTaskError
   emptyReads: number
+  emptyIdleReads: number
+  sawBusy: boolean
   stableCount: number
   authSuspects: number
   execErrors: number
@@ -280,6 +288,8 @@ export class AgentTaskService {
         queueTimeoutMs,
         abort: new AbortController(),
         emptyReads: 0,
+        emptyIdleReads: 0,
+        sawBusy: false,
         stableCount: 0,
         authSuspects: 0,
         execErrors: 0
@@ -814,6 +824,7 @@ export class AgentTaskService {
         state = await this.exec<{ ready: boolean; busy: boolean; authWall?: boolean; authStrong?: boolean }>(wc, stateScript, '读取网页生成状态', signal)
         if (signal.aborted || task.cancelRequested) return
         task.busy = !!state?.busy
+        if (task.busy) task.sawBusy = true
         text = ((await this.exec<string>(wc, replyScript, '读取网页回复', signal)) || '').trim()
         if (signal.aborted || task.cancelRequested) return
       } catch (error) {
@@ -857,6 +868,7 @@ export class AgentTaskService {
       if (imageReady && !task.busy) {
         // 图片已挂载且生成停止：无论 markdown 文本是否采到，都计入稳定
         task.emptyReads = 0
+        task.emptyIdleReads = 0
         task.stableCount++
       } else if (!text || text === task.baseline) {
         task.emptyReads++
@@ -865,12 +877,30 @@ export class AgentTaskService {
         if (state && !state.ready && task.emptyReads >= EMPTY_READS_LIMIT) {
           throw new TaskError('PAGE_NOT_READY', '生成期间持续读取不到就绪页面与回复（可能登录过期/验证码/页面异常）')
         }
+        // 空采熔断：提取失败（平台 DOM 改版/虚拟化渲染异常）曾让任务无限挂起。
+        // 熔断只统计"busy 信号缺失"的空轮——busy 为真说明仍在流式生成，不计入。
+        // 生图/深度研究任务节奏更慢（图片 DOM 常晚于文本 30-90s、深度研究前期铺垫长），熔断放宽一倍。
+        if (!task.busy) task.emptyIdleReads++
+        else task.emptyIdleReads = 0
+        const isSlowTask = !!task.genImage || task.mode === 'deep_research'
+        const fuseLimit = task.sawBusy
+          ? POST_BUSY_EMPTY_READS_LIMIT * (isSlowTask ? 2 : 1)
+          : NEVER_BUSY_EMPTY_READS_LIMIT * (isSlowTask ? 2 : 1)
+        if (task.emptyIdleReads >= fuseLimit) {
+          const hint = task.sawBusy
+            ? '生成已停止但持续采集不到回复正文'
+            : '页面长期无生成信号且采集不到回复正文'
+          const urlNote = task.conversationUrl ? `（会话: ${task.conversationUrl}）` : ''
+          throw new TaskError('REPLY_EXTRACTION_FAILED', `${hint}${urlNote}，可能是平台页面结构改版导致选择器失效，请人工查看会话并反馈修复`)
+        }
       } else if (text !== task.reply) {
         task.reply = text
         task.stableCount = 0
         task.emptyReads = 0
+        task.emptyIdleReads = 0
       } else {
         task.emptyReads = 0
+        task.emptyIdleReads = 0
         if (!task.busy) task.stableCount++
       }
       if (task.stableCount >= stableThreshold) return

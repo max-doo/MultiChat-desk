@@ -32,6 +32,7 @@ export const AGENT_TASK_ERROR_CODES = [
   'NOT_BLANK_CONVERSATION', // 新对话空白校验失败
   'SESSION_LOST',       // 会话窗口中途销毁 / app 退出
   'SEND_FAILED',        // 注入/提交失败（含 verifySubmission 未确认清空）
+  'REPLY_EXTRACTION_FAILED', // 生成停止后持续采集不到回复正文（平台 DOM 改版/虚拟化渲染异常）
   'TASK_TIMEOUT',       // 到达任务硬超时
   'QUEUE_TIMEOUT',      // 排队超过 queueTimeoutMs
   'TASK_CANCELLED',     // 主动取消

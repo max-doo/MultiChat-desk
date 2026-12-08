@@ -2465,7 +2465,8 @@ export function generateGetLatestResponseScript(selectors: ModelSelector, assist
         const seen = new Set();
         for (const el of allMatches) {
           if (!el || seen.has(el)) continue;
-          if (${assistantOnly} && el.closest('textarea,input,[contenteditable="true"],[data-message-author-role="user"],[data-role="user"],[data-testid="user-message"],[data-testid="send_message"],user-query,.user-query')) continue;
+          // 用户气泡排除名单须含 chatgpt 2026-12 新 DOM 的 group/user-message 类（data-message-author-role 已失效）。
+          if (${assistantOnly} && el.closest('textarea,input,[contenteditable="true"],[data-message-author-role="user"],[data-role="user"],[data-testid="user-message"],[data-testid="send_message"],user-query,.user-query,[class*="group/user-message"]')) continue;
           seen.add(el);
           unique.push(el);
         }
@@ -2473,9 +2474,12 @@ export function generateGetLatestResponseScript(selectors: ModelSelector, assist
         function isVisible(element) {
           try {
             if (!element || !element.isConnected) return false;
-            if (!element.getClientRects || element.getClientRects().length === 0) return false;
-            const rect = element.getBoundingClientRect();
-            if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+            // 不做几何检查（getClientRects/boundingRect）：无头后台会话窗口不产帧，
+            // chatgpt 2026-12 的虚拟化会话流用 content-visibility 跳过视口外/未渲染 turn 的布局，
+            // 几何探针会把"已生成但未排版"的回复误判为不可见，回复采集因此采空挂死。
+            // 文本提取本身不依赖布局（innerText/innerHTML 对跳过排版的子树仍可用），
+            // 这里只排除语义上隐藏的元素。
+            if (element.closest && element.closest('[hidden],[aria-hidden="true"]')) return false;
             let cur = element;
             while (cur && cur.nodeType === 1) {
               const style = window.getComputedStyle(cur);
