@@ -54,7 +54,7 @@ import {
   WORKBENCH_HTML_ANNOTATION_STYLE
 } from '../shared/utils/workbenchHtmlAnnotations'
 
-// Electron 42（Chromium 148）Windows 保持默认 ANGLE D3D11 后端：历史 Electron 28 的 use-angle=gl
+// Electron 45（Chromium 156）Windows 保持默认 ANGLE D3D11 后端：历史 Electron 28 的 use-angle=gl
 // 在当前内核下会禁用 2D GPU 光栅化并与透明窗口触发 GPU 进程崩溃退化为纯软件渲染。
 
 // workbench-file:// 声明为特权 scheme，须在 app.ready 前注册。
@@ -210,11 +210,13 @@ if (!gotTheLock) {
   app.commandLine.appendSwitch('disable-quic')
   // 开发态暴露 CDP 端口，便于直接检查 webview 内真实 DOM（注入按钮排障）
   if (!app.isPackaged) {
-    // 实例化运行时端口按实例 ID 哈希派生，避免并行实例争抢 9223
-    const debugPort = getDebugPort()
-    console.log('[Main] CDP 调试端口:', debugPort, getInstanceId() ? `(实例 ${getInstanceId()})` : '')
-    app.commandLine.appendSwitch('remote-debugging-port', String(debugPort))
-    app.commandLine.appendSwitch('remote-allow-origins', `http://127.0.0.1:${debugPort}`)
+    if (process.env.MULTIDECK_DISABLE_CDP !== '1') {
+      // 实例化运行时端口按实例 ID 哈希派生，避免并行实例争抢 9223
+      const debugPort = getDebugPort()
+      console.log('[Main] CDP 调试端口:', debugPort, getInstanceId() ? `(实例 ${getInstanceId()})` : '')
+      app.commandLine.appendSwitch('remote-debugging-port', String(debugPort))
+      app.commandLine.appendSwitch('remote-allow-origins', `http://127.0.0.1:${debugPort}`)
+    }
     // CDP 无头验收场景：窗口被遮挡时 Chromium 默认把页面标 hidden、停摆 rAF
     // 且不派发 scroll 事件，性能测量与滚动补测验证全部失效——开发/测量实例
     // 禁用遮挡降权，不影响打包发行版（此分支仅在 unpackaged 时执行）

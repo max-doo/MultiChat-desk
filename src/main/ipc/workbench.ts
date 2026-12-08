@@ -1,6 +1,7 @@
 // workbench 域 IPC：工作台文件树与文档、标注、diff 审阅、选择工具栏、图片下载、
 // Git 集成。
-import { ipcMain, dialog, clipboard, nativeImage, BrowserWindow, shell } from 'electron'
+import { ipcMain, dialog, nativeImage, BrowserWindow, shell } from 'electron'
+import { writeClipboardImage, writeClipboardText } from '../utils/clipboardCompat'
 import { extname, join, resolve } from 'path'
 import { readFile, writeFile } from 'fs/promises'
 import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText } from '../webviewManager'
@@ -37,6 +38,10 @@ import {
     findUnreferencedImages as workbenchFindUnreferencedImages,
     findWorkspaceUnreferencedImages as workbenchFindWorkspaceUnreferencedImages,
     deleteNodes as workbenchDeleteNodes,
+    readRawFileBytes,
+    writeRawFileBytes,
+    deleteRawFile,
+    listDirectoryEntryNames,
     importExternalPaths as workbenchImportExternalPaths,
     moveExternalPaths as workbenchMoveExternalPaths,
     moveNodeAcrossWorkspaces as workbenchMoveNodeAcrossWorkspaces,
@@ -164,7 +169,7 @@ ipcMain.handle('workbench:copy-image-at', (event, x: number, y: number) => {
 })
 
 // 渲染层解码后的图片字节写剪贴板（用于 data: base64 / canvas 转码后的 PNG），不受 iframe 焦点或 CSP 限制
-ipcMain.handle('workbench:copy-image-buffer', (_event, data: ArrayBuffer | Uint8Array) => {
+ipcMain.handle('workbench:copy-image-buffer', async (_event, data: ArrayBuffer | Uint8Array) => {
     try {
         let buf: Buffer
         if (data instanceof ArrayBuffer) {
@@ -178,7 +183,7 @@ ipcMain.handle('workbench:copy-image-buffer', (_event, data: ArrayBuffer | Uint8
         if (img.isEmpty()) {
             return { success: false, error: '无法解析图片数据' }
         }
-        clipboard.writeImage(img)
+        await writeClipboardImage(img)
         return { success: true }
     } catch (error) {
         return { success: false, error: String(error) }
@@ -197,7 +202,7 @@ ipcMain.handle('workbench:copy-image-from-url', async (_event, imageUrl: string)
         }
         const img = nativeImage.createFromPath(realPath)
         if (!img.isEmpty()) {
-            clipboard.writeImage(img)
+            await writeClipboardImage(img)
             return { success: true }
         }
         const ext = extname(realPath).toLowerCase()
@@ -405,7 +410,7 @@ ipcMain.on('toolbar:trigger-action', async (_event, payload: { action: 'quick' |
     // 2. copy/quick：把文本写入剪贴板（替代旧 Ctrl+C 的 keepClipboard=true）。
     //    summarize/translate/search：不触碰剪贴板（旧 keepClipboard=false 还原，新行为压根没动剪贴板，等价且更干净）。
     if (payload.action === 'copy' || payload.action === 'quick') {
-        clipboard.writeText(text)
+        await writeClipboardText(text)
     }
     if (payload.action === 'copy') {
         return
@@ -1074,6 +1079,52 @@ ipcMain.handle('workbench:delete-node', async (_event, payload: string | { works
         // 文件移入回收站后才删导图；删除失败时记录保持原样。
         await noteManager.purgeWorkbenchSource(workspaceRoot, [relativePath]).then(count => { if (count) notesChanged() })
         return { success: true }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+// 字节级文件操作（脚本运行拦截链）：不做编码转换、不连带导图指纹/批注生命周期，
+// 供编排层读写衍生工件（过滤副本）与清扫残留；授权模型与文本读写一致。
+ipcMain.handle('workbench:read-file-bytes', async (_event, payload: { workspaceRoot: string; relativePath: string }) => {
+    try {
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        const data = await readRawFileBytes(payload.workspaceRoot, payload.relativePath)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:write-file-bytes', async (_event, payload: { workspaceRoot: string; relativePath: string; bytes: Uint8Array }) => {
+    try {
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        await writeRawFileBytes(payload.workspaceRoot, payload.relativePath, payload.bytes)
+        return { success: true }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:delete-file-raw', async (_event, payload: { workspaceRoot: string; relativePath: string }) => {
+    try {
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        const data = await deleteRawFile(payload.workspaceRoot, payload.relativePath)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:list-dir-names', async (_event, payload: { workspaceRoot: string; relativePath: string }) => {
+    try {
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        const data = await listDirectoryEntryNames(payload.workspaceRoot, payload.relativePath)
+        return { success: true, data }
     } catch (err: unknown) {
         const error = err instanceof Error ? err.message : String(err)
         return { success: false, error }

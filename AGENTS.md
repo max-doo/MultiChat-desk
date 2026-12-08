@@ -6,7 +6,7 @@ MultiDeck（原 MultiChat Desk）是基于 Electron 的桌面应用，通过多�
 
 ## Tech Stack
 
-- Language/runtime: TypeScript (strict), Node.js, Electron 42
+- Language/runtime: TypeScript (strict), Node.js, Electron 45
 - Frameworks: React 18, Tailwind CSS 3, Zustand 4
 - Key deps: `@earendil-works/pi-coding-agent`（Agent 运行时内核）；workbench markdown 编辑器为 BlockNote（基于 TipTap 3），代码编辑/预览用 CodeMirror 6；markmap（导图渲染）；docx/xlsx/pptx 编辑基于 vendored `genoffice` 引擎
 - Package manager: pnpm (禁止使用 npm / yarn 安装依赖；锁文件为 `pnpm-lock.yaml`)

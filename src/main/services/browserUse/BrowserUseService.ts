@@ -1114,6 +1114,18 @@ export class BrowserUseService {
     }
   }
 
+  /** 进入 Google 等强风控认证页前剥离全部调试器附着，避免暴露 CDP 痕迹。 */
+  public detachDebuggerIfAttached(wcId: number): void {
+    this.releaseDebugger(wcId)
+    const wc = electronWebContents.fromId(wcId)
+    if (!wc || wc.isDestroyed()) return
+    try {
+      if (wc.debugger.isAttached()) wc.debugger.detach()
+    } catch {
+      /* guest 销毁竞态下 detach 抛错无害 */
+    }
+  }
+
   private async withDebugger<T>(wc: WebContents, fn: (send: (method: string, params?: object) => Promise<unknown>) => Promise<T>): Promise<T> {
     this.ensureDebuggerAttached(wc)
     const send = (method: string, params?: object): Promise<unknown> =>

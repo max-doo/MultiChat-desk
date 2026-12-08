@@ -1,7 +1,8 @@
 // genoffice 域 IPC：字体度量、打印链、导出管线、文件拾取、主题库、
 // 样式管理器、拼写支持。
 // 授权/临时状态模型见 ./genofficeGrants（per-webContents 内存集合，销毁回收）。
-import { app, ipcMain, dialog, clipboard, nativeImage, BrowserWindow, shell, session as electronSession } from 'electron'
+import { app, ipcMain, dialog, nativeImage, BrowserWindow, shell, session as electronSession } from 'electron'
+import { writeClipboardData } from '../utils/clipboardCompat'
 import { basename, extname, join, dirname, resolve } from 'path'
 import { pathToFileURL } from 'url'
 import { stat, readFile, mkdir, readdir, unlink, rm } from 'fs/promises'
@@ -627,9 +628,9 @@ ipcMain.handle('genoffice:copy-image-to-clipboard', async (_event, dataUrl: unkn
             const escaped = meta.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
             metaAttr = ` data-image-meta="${escaped}"`
         }
-        clipboard.write({
+        await writeClipboardData({
             image,
-            html: `<img src="${dataUrl}" width="${width}" height="${height}"${metaAttr}>`,
+            html: `<img src="${dataUrl}" width="${width}" height="${height}"${metaAttr}>`
         })
         return { success: true, data: true }
     } catch (err: unknown) {

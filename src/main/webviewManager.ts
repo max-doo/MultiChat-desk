@@ -3,7 +3,8 @@
  * 负责主窗口创建、Webview 注入脚本、上下文菜单以及新窗口管理
  */
 
-import { app, screen, session, BrowserWindow, shell, nativeImage, Tray, Menu, clipboard, dialog, webContents, ipcMain } from 'electron'
+import { app, screen, session, BrowserWindow, shell, nativeImage, Tray, Menu, dialog, webContents, ipcMain } from 'electron'
+import { writeClipboardText } from './utils/clipboardCompat'
 import { randomUUID } from 'crypto'
 import { join, basename } from 'path'
 import { accessSync } from 'fs'
@@ -17,8 +18,8 @@ import type { AnnotationCaptureRequest } from '../shared/types/annotations'
 import type { ContextMenuEntry } from '../shared/types/contextMenu'
 import { WORKBENCH_FILE_SCHEME } from './services/workbenchService'
 import { authStateService } from './services/AuthStateService'
-import { hasGoogleLoginCookie, initGoogleAuthCookieTracker, isGoogleCookieDomain, isGoogleSignedInCached, reloadMatchingWebviews, unwrapSigninRedirectUrl } from './services/sessionCookieService'
-import { detectSystemBrowser, externalBrowserAuthService, isThirdPartyGoogleOAuthUrl } from './services/externalBrowserAuthService'
+import { hasGoogleLoginCookie, initGoogleAuthCookieTracker, isGoogleCookieDomain, reloadMatchingWebviews, unwrapSigninRedirectUrl } from './services/sessionCookieService'
+import { detectSystemBrowser, externalBrowserAuthService } from './services/externalBrowserAuthService'
 import { getBrowserUseService } from './services/browserUse'
 import { platformAuthStorage } from '../shared/config/selectors'
 import type { NoteManager } from './noteManager'
@@ -36,12 +37,9 @@ export function getNoteManager(): NoteManager | null {
 // （re-attach / guest 重 parent / OAuth 重定向循环时避免监听线性累积）
 const registeredWebContentsSet = new WeakSet<Electron.WebContents>()
 
-// 主窗口最小宽度基线：工作台三栏（文件树260 + 编辑器~460 + AI侧边栏300）+ 分割条 ≈ 1100。
+// 主窗口统一最小宽度基线：工作台在窄窗（< ~1286px）下通过自动收起左栏适配，
+// 不再随副栏展开强行撑宽主窗口到 1406px。
 const MAIN_MIN_WIDTH_SINGLE = 1100
-// 副侧边栏展开时（主/副双栏 redesign）右侧构成：主栏固定 360 + 副栏内容最小 360 + dock 36 = 756；
-// 叠加左栏最小 260 + 编辑器保底 380 + 分割条约 10，下限 = 260+380+756+10 = 1406。
-// 副栏折叠（dock-only）/清单为空时恢复单栏宽度规则（本开关换绑对象即「副栏展开」）。
-const MAIN_MIN_WIDTH_DUAL_AI = 1406
 let mainWindow: BrowserWindow | null = null
 let quickWindow: BrowserWindow | null = null
 export function getQuickWindow(): BrowserWindow | null { return quickWindow }
@@ -76,26 +74,6 @@ export function showBackgroundPreview(win: BrowserWindow, owner: BrowserWindow |
 
 const quickPrimaryWebviews = new Set<number>()
 let quickSidebarExpanded = false
-
-/**
- * 主窗口最小宽度随工作台双 AI 侧栏状态切换：双栏并排时抬高到下限，
- * 低于新下限的现有窗口顺带回宽并钳在屏幕工作区内；恢复单栏时回到默认最小宽度。
- */
-export function setMainWindowDualAiMinWidth(enabled: boolean): void {
-    const win = mainWindow
-    if (!win || win.isDestroyed()) return
-    const bounds = win.getBounds()
-    const area = screen.getDisplayMatching(bounds).workArea
-    const minWidth = enabled ? Math.min(MAIN_MIN_WIDTH_DUAL_AI, area.width) : MAIN_MIN_WIDTH_SINGLE
-    const [, minHeight] = win.getMinimumSize()
-    win.setMinimumSize(minWidth, minHeight)
-    if (!enabled) return
-    if (win.isMaximized()) return
-    if (bounds.width >= minWidth) return
-    const width = minWidth
-    const x = Math.min(Math.max(bounds.x, area.x), Math.max(area.x, area.x + area.width - width))
-    win.setBounds({ ...bounds, x, width })
-}
 
 export function registerQuickPrimaryWebview(id: number): boolean {
     const guest = webContents.fromId(id)
@@ -343,54 +321,11 @@ function isGoogleAuthPage(value: string): boolean {
     )
 }
 
-function isInteractiveGoogleSignInUrl(value: string): boolean {
-    const url = parseHttpUrl(value)
-    if (!url || url.hostname.toLowerCase() !== 'accounts.google.com') return false
-    if (url.searchParams.get('passive') === 'true') return false
-    const lowerPath = url.pathname.toLowerCase()
-    if (
-        lowerPath.startsWith('/checkcookie') ||
-        lowerPath.startsWith('/rotatecookies') ||
-        lowerPath.startsWith('/listaccounts') ||
-        lowerPath.startsWith('/logout') ||
-        lowerPath.startsWith('/signout')
-    ) {
-        return false
-    }
-    return (
-        lowerPath.startsWith('/v3/signin') ||
-        lowerPath.startsWith('/servicelogin') ||
-        lowerPath.startsWith('/accountchooser') ||
-        lowerPath.startsWith('/addsession') ||
-        lowerPath.startsWith('/interactivelogin') ||
-        lowerPath.startsWith('/o/oauth2') ||
-        lowerPath.startsWith('/signin')
-    )
-}
-
-function isGoogleAddSessionUrl(value: string): boolean {
-    const url = parseHttpUrl(value)
-    if (!url || url.hostname.toLowerCase() !== 'accounts.google.com') return false
-    return url.pathname.toLowerCase().startsWith('/addsession')
-}
-
 function isGoogleHardRejectedUrl(value: string): boolean {
     const url = parseHttpUrl(value)
     if (!url || url.hostname.toLowerCase() !== 'accounts.google.com') return false
     const lowerPath = url.pathname.toLowerCase()
     return lowerPath.includes('/rejected') || lowerPath.includes('/deniedsigninrejected')
-}
-
-function isGoogleNeedsExternalFallbackUrl(value: string): boolean {
-    const url = parseHttpUrl(value)
-    if (!url || url.hostname.toLowerCase() !== 'accounts.google.com') return false
-    const lowerPath = url.pathname.toLowerCase()
-    return (
-        lowerPath.startsWith('/v3/signin/identifier') ||
-        lowerPath.startsWith('/v3/signin/pwd') ||
-        lowerPath.startsWith('/v3/signin/rejected') ||
-        lowerPath.startsWith('/deniedsigninrejected')
-    )
 }
 
 function isGooglePassiveOrAuthUserSwitchUrl(value: string): boolean {
@@ -632,9 +567,23 @@ export function getWebviewClickInterceptorScript(): string {
 
 const SHARED_PARTITION = 'persist:shared'
 
+export function getGuestPreloadPath(): string {
+    return join(__dirname, '../preload/guest.js')
+}
+
+function attachGuestPreloadGuard(hostWc: Electron.WebContents): void {
+    hostWc.on('will-attach-webview', (_event, webPreferences) => {
+        webPreferences.preload = getGuestPreloadPath()
+        webPreferences.contextIsolation = true
+        webPreferences.nodeIntegration = false
+        webPreferences.sandbox = true
+    })
+}
+
 interface StandardUserAgent {
     userAgent: string
     chromeMajor: string
+    chromeFull: string
     platform: string
 }
 
@@ -646,7 +595,9 @@ interface StandardUserAgent {
  */
 function buildStandardChromeUserAgent(): StandardUserAgent {
     const raw = session.fromPartition(SHARED_PARTITION).getUserAgent()
-    const chromeMajor = raw.match(/Chrome\/(\d+)/)?.[1] ?? ''
+    const chromeMatch = raw.match(/Chrome\/([\d.]+)/)
+    const chromeFull = chromeMatch?.[1] || process.versions.chrome || ''
+    const chromeMajor = chromeFull.split('.')[0] ?? ''
     const platformAnchor = '(KHTML, like Gecko)'
     const anchorEnd = raw.indexOf(platformAnchor)
     const head = anchorEnd >= 0
@@ -660,11 +611,35 @@ function buildStandardChromeUserAgent(): StandardUserAgent {
     return {
         userAgent: chromeMajor ? `${head} Chrome/${chromeMajor}.0.0.0 Safari/537.36` : raw,
         chromeMajor,
+        chromeFull: chromeFull || (chromeMajor ? `${chromeMajor}.0.0.0` : ''),
         platform
     }
 }
 
 let sharedSessionHardened = false
+
+function extractGreaseBrandFromSecChUa(headerValue: string): { brand: string; version: string } | null {
+    const itemRegex = /"([^"]+)";\s*v="([^"]+)"/g
+    let match: RegExpExecArray | null
+    while ((match = itemRegex.exec(headerValue)) !== null) {
+        const brand = match[1]
+        const version = match[2]
+        if (brand && version && brand !== 'Chromium' && brand !== 'Google Chrome') {
+            return { brand, version }
+        }
+    }
+    return null
+}
+
+function setHeaderCaseInsensitive(headers: Record<string, string | string[]>, name: string, value: string): void {
+    const targetLower = name.toLowerCase()
+    for (const key of Object.keys(headers)) {
+        if (key.toLowerCase() === targetLower) {
+            delete headers[key]
+        }
+    }
+    headers[name] = value
+}
 
 /**
  * 为共享 Session 伪装浏览器特征，使 webview 内的站点无法据 UA 或 Client Hints
@@ -673,7 +648,7 @@ let sharedSessionHardened = false
 export function setupSharedSessionUserAgent(): void {
     initGoogleAuthCookieTracker()
     const sharedSession = session.fromPartition(SHARED_PARTITION)
-    const { userAgent, chromeMajor, platform } = buildStandardChromeUserAgent()
+    const { userAgent, chromeMajor, chromeFull, platform } = buildStandardChromeUserAgent()
     sharedSession.setUserAgent(userAgent)
     if (chromeMajor) {
         // 同步全局回退 UA，防止未绑定 persist:shared 的请求回落到含 Electron/ 的默认 UA。
@@ -683,31 +658,33 @@ export function setupSharedSessionUserAgent(): void {
     if (sharedSessionHardened || !chromeMajor) return
     sharedSessionHardened = true
 
-    // Electron 的主文档导航请求完全不发 Client Hints，子资源请求则会发；真实 Chrome 两者都发，
-    // 缺失首屏低熵提示本身就是明显特征。这里仅在 mainFrame/subFrame 缺失对应请求头时补齐，
-    // 不覆盖 Chromium 已自行生成的子资源/高熵 Client Hints。
-    // 品牌列表刻意与 navigator.userAgentData.brands 保持一致（不含 Google Chrome），
-    // 避免请求头与页面 JS 给出互相矛盾的品牌信息。Client Hints 仅 HTTPS 发送，故不改写 http。
-    // 品牌值在此硬编码而非运行时读取：读取 brands 需要额外建窗加载页面（异步、约 200ms），
-    // 而当前硬编码值与 Electron 42 内置 Chromium 实际发送值一致。升级 Electron 大版本后
-    // 若 Chromium 轮换 GREASE 品牌，需同步更新此处。
-    const clientHints: Record<string, string> = {
-        'sec-ch-ua': `"Not/A)Brand";v="99", "Chromium";v="${chromeMajor}"`,
-        'sec-ch-ua-mobile': '?0',
-        'sec-ch-ua-platform': `"${platform}"`
-    }
+    // 默认按 Electron 45（Chromium 156）原生 GREASE 初始化；若运行时从 Chromium 子资源头观察到
+    // 新的 GREASE 品牌（未来 Electron 大版本升级轮换），动态同步更新，避免主文档与子资源冲突。
+    let greaseBrand = { brand: 'Not:A-Brand', version: '8' }
+
     sharedSession.webRequest.onBeforeSendHeaders({ urls: ['https://*/*'] }, (details, callback) => {
         const requestHeaders = details.requestHeaders || {}
-        if (details.resourceType !== 'mainFrame' && details.resourceType !== 'subFrame') {
-            callback({ requestHeaders })
-            return
-        }
-        const existingLower = new Set(Object.keys(requestHeaders).map((key) => key.toLowerCase()))
-        for (const [key, value] of Object.entries(clientHints)) {
-            if (!existingLower.has(key)) {
-                requestHeaders[key] = value
+        const existingSecChUaKey = Object.keys(requestHeaders).find((k) => k.toLowerCase() === 'sec-ch-ua')
+        if (existingSecChUaKey) {
+            const rawVal = requestHeaders[existingSecChUaKey]
+            const valStr = Array.isArray(rawVal) ? rawVal.join(', ') : String(rawVal || '')
+            const parsedGrease = extractGreaseBrandFromSecChUa(valStr)
+            if (parsedGrease) {
+                greaseBrand = parsedGrease
             }
         }
+
+        const chBrands = `"${greaseBrand.brand}";v="${greaseBrand.version}", "Chromium";v="${chromeMajor}", "Google Chrome";v="${chromeMajor}"`
+        setHeaderCaseInsensitive(requestHeaders, 'sec-ch-ua', chBrands)
+        setHeaderCaseInsensitive(requestHeaders, 'sec-ch-ua-mobile', '?0')
+        setHeaderCaseInsensitive(requestHeaders, 'sec-ch-ua-platform', `"${platform}"`)
+
+        const fullListKey = Object.keys(requestHeaders).find((k) => k.toLowerCase() === 'sec-ch-ua-full-version-list')
+        if (fullListKey && chromeFull) {
+            const chFullList = `"${greaseBrand.brand}";v="${greaseBrand.version}.0.0.0", "Chromium";v="${chromeFull}", "Google Chrome";v="${chromeFull}"`
+            setHeaderCaseInsensitive(requestHeaders, 'sec-ch-ua-full-version-list', chFullList)
+        }
+
         callback({ requestHeaders })
     })
 }
@@ -722,6 +699,7 @@ function createGoogleAuthWindowOptions(): Electron.BrowserWindowConstructorOptio
         icon: getWindowIcon(),
         webPreferences: {
             partition: SHARED_PARTITION,
+            preload: getGuestPreloadPath(),
             contextIsolation: true,
             nodeIntegration: false,
             sandbox: true
@@ -751,7 +729,7 @@ export function openCleanGoogleAuthWindow(
     browserWindows.add(win)
     win.setMenuBarVisibility(false)
 
-    // 不注册任何脚本注入处理器，确保 Google 登录页保持零注入的纯净上下文
+    // 不注册任何脚本注入处理器，确保 Google 登录页仅运行最小权限 guest.js
     win.webContents.setWindowOpenHandler((d) => {
         if (d.url === 'about:blank' || isGoogleAuthUrl(d.url, true)) {
             return { action: 'allow', overrideBrowserWindowOptions: createGoogleAuthWindowOptions() }
@@ -761,6 +739,24 @@ export function openCleanGoogleAuthWindow(
     })
 
     let completed = false
+    const handleHardRejectFallback = (url: string, event?: Electron.Event): boolean => {
+        if (completed || !isGoogleHardRejectedUrl(url) || detectSystemBrowser() === null) {
+            return false
+        }
+        event?.preventDefault()
+        completed = true
+        console.log('[Main] Clean Google auth window hit rejected URL, falling back to external browser')
+        if (!win.isDestroyed()) {
+            win.close()
+        }
+        const safeOpener = openerWc && !openerWc.isDestroyed() ? openerWc : undefined
+        void externalBrowserAuthService.start({
+            targetUrl: url,
+            ...(safeOpener ? { targetWcId: safeOpener.id, fallbackReturnUrl: resolveFallbackReturnUrl(safeOpener) } : {})
+        })
+        return true
+    }
+
     const handleAuthComplete = (url: string): void => {
         if (completed || !isGeminiUrl(url)) return
         completed = true
@@ -773,7 +769,14 @@ export function openCleanGoogleAuthWindow(
         }
     }
 
+    win.webContents.on('will-navigate', (event, url) => {
+        handleHardRejectFallback(url, event)
+    })
+    win.webContents.on('will-redirect', (event, url) => {
+        handleHardRejectFallback(url, event)
+    })
     win.webContents.on('did-navigate', (_event, url) => {
+        if (handleHardRejectFallback(url)) return
         handleAuthComplete(url)
     })
     win.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
@@ -806,9 +809,7 @@ export function createWindow(): void {
     const createdWindow = new BrowserWindow({
         width: 1400,
         height: 900,
-        // 工作台三栏（文件树260 + 编辑器~460 + AI侧边栏300）+ 分割条 ≈ 1100，
-        // 低于该宽度时编辑器被挤压成竖排单字，不可读；
-        // 双 AI 侧栏并排时由 setMainWindowDualAiMinWidth 动态抬高该下限。
+        // 工作台统一最小宽度 1100px，低于四栏底线时由渲染层自动收起左栏适配。
         minWidth: MAIN_MIN_WIDTH_SINGLE,
         minHeight: 700,
         // 启动时先隐藏窗口，待 ready-to-show（首帧渲染完成）后再 show，
@@ -948,6 +949,7 @@ export function createWindow(): void {
         })
     }
 
+    attachGuestPreloadGuard(mainWindow.webContents)
     mainWindow.webContents.on('did-attach-webview', (_event, webContents) => {
         console.log('[Main] did-attach-webview 触发, wcId:', webContents.id)
         registerWebviewHandlers(webContents)
@@ -1043,38 +1045,18 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
 
     webContents.on('will-navigate', (e, url) => {
         console.log('[Main][DEBUG] will-navigate:', logUrlHost(url), '| isInAuthFlow:', isInGoogleAuthFlow)
-        if (webContents.getType() === 'webview' && isGoogleAddSessionUrl(url)) {
+        if (isGoogleAuthPage(url)) {
+            getBrowserUseService()?.detachDebuggerIfAttached(webContents.id)
+        }
+        if (webContents.getType() === 'webview' && isGoogleHardRejectedUrl(url) && detectSystemBrowser() !== null) {
             e.preventDefault()
-            console.log('[Main] Intercepting Google AddSession, launching external browser, wcId:', webContents.id)
+            console.log('[Main] Google auth rejected in webview, falling back to external browser, wcId:', webContents.id)
             void externalBrowserAuthService.start({
                 targetUrl: url,
                 targetWcId: webContents.id,
-                fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
-                addAccount: true
+                fallbackReturnUrl: resolveFallbackReturnUrl(webContents)
             })
             return
-        }
-        if (webContents.getType() === 'webview' && isInteractiveGoogleSignInUrl(url)) {
-            const currentUrl = webContents.getURL()
-            const isThirdPartyOAuth = isThirdPartyGoogleOAuthUrl(url, currentUrl)
-            const needsExternalFallback = isGoogleNeedsExternalFallbackUrl(url)
-            const hardRejected = isGoogleHardRejectedUrl(url)
-
-            if (isThirdPartyOAuth && isGoogleSignedInCached() && !needsExternalFallback) {
-                // 第三方 OAuth 且应用内已登录 Google：不拦截，直接复用已有 Google 会话
-            } else if (externalBrowserAuthService.canAutoTrigger(webContents.id) || hardRejected) {
-                e.preventDefault()
-                console.log('[Main] Intercepting Google interactive sign-in, launching external browser, wcId:', webContents.id)
-                const currentIsGoogleProduct = isGoogleCookieDomain(parseHttpUrl(currentUrl)?.hostname ?? '')
-                void externalBrowserAuthService.start({
-                    targetUrl: url,
-                    targetWcId: webContents.id,
-                    fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
-                    ...(isThirdPartyOAuth && !needsExternalFallback ? { resumeOAuthUrl: url } : {}),
-                    ...(!isThirdPartyOAuth && currentIsGoogleProduct && isGoogleSignedInCached() ? { addAccount: true } : {})
-                })
-                return
-            }
         }
         if (parseHttpUrl(url)?.hostname === 'accounts.google.com') {
             isInGoogleAuthFlow = true
@@ -1088,29 +1070,16 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
         if (!isGoogleAuthPage(url)) {
             externalBrowserAuthService.clearDismissedWebContents(webContents.id)
         } else if (webContents.getType() === 'webview') {
-            const fallbackReturnUrl = resolveFallbackReturnUrl(webContents)
-            const isThirdPartyOAuth = isThirdPartyGoogleOAuthUrl(url, fallbackReturnUrl)
             const hardRejected = isGoogleHardRejectedUrl(url)
-            const needsExternalFallback = isGoogleNeedsExternalFallbackUrl(url)
             const currentAuthStatus = externalBrowserAuthService.getStatus()
             const authBusy = currentAuthStatus.phase === 'waiting_browser' || currentAuthStatus.phase === 'extracting'
 
-            if (isThirdPartyOAuth && isGoogleSignedInCached() && !needsExternalFallback) {
-                // 第三方 OAuth 在已登录 Google 时直连，不拉起外部浏览器
-            } else if (
-                (!authBusy && hardRejected && detectSystemBrowser() !== null) ||
-                (needsExternalFallback && externalBrowserAuthService.canAutoTrigger(webContents.id)) ||
-                (!isThirdPartyOAuth && isInteractiveGoogleSignInUrl(url) && externalBrowserAuthService.canAutoTrigger(webContents.id))
-            ) {
-                console.log('[Main] Google interactive sign-in landed in webview, launching external browser, wcId:', webContents.id)
-                const currentIsGoogleProduct = isGoogleCookieDomain(parseHttpUrl(fallbackReturnUrl ?? '')?.hostname ?? '')
+            if (!authBusy && hardRejected && detectSystemBrowser() !== null) {
+                console.log('[Main] Google auth rejected landed in webview, falling back to external browser, wcId:', webContents.id)
                 void externalBrowserAuthService.start({
                     targetUrl: url,
                     targetWcId: webContents.id,
-                    fallbackReturnUrl,
-                    ...(isGoogleAddSessionUrl(url) || (!isThirdPartyOAuth && currentIsGoogleProduct && isGoogleSignedInCached())
-                        ? { addAccount: true }
-                        : {})
+                    fallbackReturnUrl: resolveFallbackReturnUrl(webContents)
                 })
             }
         }
@@ -1289,27 +1258,10 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             const url = sepIdx > 0 ? payload.substring(sepIdx + 1) : payload
             console.log('[Webview]', webContents.id, 'open link:', logUrlHost(url))
 
-            // 登录/认证 URL：第三方 OAuth 在已登录 Google 时直接在应用内窗口复用登录态；
-            // Google 自有产品或未登录场景下优先拉起独立系统浏览器登录并自动同步 Cookie
+            // 登录/认证 URL：优先在应用内纯净 Google 登录窗口完成；若命中风控拦截页再自动回退外部浏览器
             if (isGoogleAuthUrl(url, true)) {
-                const isThirdPartyOAuth = isThirdPartyGoogleOAuthUrl(url, webContents.getURL())
-                if (isThirdPartyOAuth && !isGoogleAddSessionUrl(url) && isGoogleSignedInCached()) {
-                    console.log('[Main] Reusing signed-in Google account in clean auth window:', logUrlHost(url))
-                    openCleanGoogleAuthWindow(url, webContents)
-                } else if (detectSystemBrowser() !== null) {
-                    if (webContents.getType() === 'webview') {
-                        console.log('[Main] Auth URL detected, launching external browser auth:', logUrlHost(url))
-                        void externalBrowserAuthService.start({
-                            targetUrl: url,
-                            targetWcId: webContents.id,
-                            fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
-                            addAccount: isGoogleAddSessionUrl(url) || (!isThirdPartyOAuth && isGoogleSignedInCached())
-                        })
-                    }
-                } else {
-                    console.log('[Main] Auth URL detected, opening clean Google auth window:', logUrlHost(url))
-                    openCleanGoogleAuthWindow(url, webContents)
-                }
+                console.log('[Main] Auth URL detected, opening in-app clean Google auth window:', logUrlHost(url))
+                openCleanGoogleAuthWindow(url, webContents)
             } else if (getWebviewKind(webContents.id) === 'browser') {
                 // 浏览器型面板：外链不再送系统浏览器，转发给渲染层按面板内标签语义处理
                 // （target=_blank → 面板内新开标签；普通链接 → 当前标签内导航）。
@@ -1345,7 +1297,7 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             if (
                 detectSystemBrowser() !== null &&
                 !completed &&
-                (isGoogleHardRejectedUrl(url) || isGoogleAddSessionUrl(url) || isGoogleNeedsExternalFallbackUrl(url))
+                isGoogleHardRejectedUrl(url)
             ) {
                 completed = true
                 if (!childWindow.isDestroyed()) {
@@ -1353,9 +1305,9 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
                 }
                 if (webContents.getType() === 'webview') {
                     void externalBrowserAuthService.start({
+                        targetUrl: url,
                         targetWcId: webContents.id,
-                        fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
-                        addAccount: isGoogleAddSessionUrl(url)
+                        fallbackReturnUrl: resolveFallbackReturnUrl(webContents)
                     })
                 }
                 return
@@ -1470,17 +1422,6 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
             const sourceHost = parseHttpUrl(currentUrl)?.hostname ?? ''
             const isCurrentGoogle = sourceHost === 'google.com' || sourceHost.endsWith('.google.com')
             if (isCurrentGoogle) {
-                if (detectSystemBrowser() !== null) {
-                    if (webContents.getType() === 'webview') {
-                        console.log('[Main] Launching external browser for Google about:blank auth')
-                        void externalBrowserAuthService.start({
-                            targetWcId: webContents.id,
-                            fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
-                            addAccount: true
-                        })
-                    }
-                    return { action: 'deny' }
-                }
                 console.log('[Main] Allowing clean popup window for Google about:blank auth')
                 return { action: 'allow', overrideBrowserWindowOptions: createGoogleAuthWindowOptions() }
             }
@@ -1488,35 +1429,6 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
         }
 
         if (isGoogleAuthUrl(details.url, true)) {
-            const isThirdPartyOAuth = isThirdPartyGoogleOAuthUrl(details.url, webContents.getURL())
-            if (isThirdPartyOAuth && !isGoogleAddSessionUrl(details.url)) {
-                if (isGoogleSignedInCached()) {
-                    console.log('[Main] Reusing signed-in Google account in OAuth popup:', logUrlHost(details.url))
-                    return { action: 'allow', overrideBrowserWindowOptions: createGoogleAuthWindowOptions() }
-                }
-                if (detectSystemBrowser() !== null) {
-                    if (webContents.getType() === 'webview') {
-                        console.log('[Main] Google not signed in, launching external browser for third-party OAuth:', logUrlHost(details.url))
-                        void externalBrowserAuthService.start({
-                            targetUrl: details.url,
-                            targetWcId: webContents.id,
-                            fallbackReturnUrl: resolveFallbackReturnUrl(webContents)
-                        })
-                    }
-                    return { action: 'deny' }
-                }
-            } else if (detectSystemBrowser() !== null) {
-                if (webContents.getType() === 'webview') {
-                    console.log('[Main] Launching external browser for Google Auth popup:', logUrlHost(details.url))
-                    void externalBrowserAuthService.start({
-                        targetUrl: details.url,
-                        targetWcId: webContents.id,
-                        fallbackReturnUrl: resolveFallbackReturnUrl(webContents),
-                        addAccount: isGoogleAddSessionUrl(details.url) || isGoogleSignedInCached()
-                    })
-                }
-                return { action: 'deny' }
-            }
             console.log('[Main] Allowing clean popup window for Google Auth:', logUrlHost(details.url))
             return { action: 'allow', overrideBrowserWindowOptions: createGoogleAuthWindowOptions() }
         }
@@ -1700,6 +1612,7 @@ export function createQuickWindow(store: Store<Record<string, unknown>>): void {
     })
     quickWindow.on('closed', () => { quickWindow = null; quickSidebarExpanded = false; quickPrimaryWebviews.clear() })
 
+    attachGuestPreloadGuard(quickWindow.webContents)
     quickWindow.webContents.on('did-attach-webview', (_event, webContents) => {
         console.log('[Main] quickWindow did-attach-webview 触发, wcId:', webContents.id)
         registerWebviewHandlers(webContents)
@@ -2017,7 +1930,7 @@ export async function handleWebviewContextMenuAction(
         switch (actionKey) {
             case 'copy': {
                 if (selectedText) {
-                    clipboard.writeText(selectedText)
+                    await writeClipboardText(selectedText)
                 }
                 wc.copy()
                 break
@@ -2042,7 +1955,7 @@ export async function handleWebviewContextMenuAction(
             }
             case 'copy_link': {
                 if (params.linkURL) {
-                    clipboard.writeText(params.linkURL)
+                    await writeClipboardText(params.linkURL)
                 }
                 break
             }

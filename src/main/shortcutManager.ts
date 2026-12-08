@@ -1,4 +1,5 @@
-import { globalShortcut, clipboard, BrowserWindow } from 'electron'
+import { globalShortcut, BrowserWindow } from 'electron'
+import { clearClipboard, readClipboardText, writeClipboardText } from './utils/clipboardCompat'
 import { writeFileSync } from 'fs'
 import { rm } from 'fs/promises'
 import { join } from 'path'
@@ -107,27 +108,27 @@ export async function getSelectedTextAsync(keepClipboard = true): Promise<string
     return (result?.text ?? '').trim()
   }
   if (process.platform !== 'win32') {
-    return clipboard.readText().trim()
+    return (await readClipboardText()).trim()
   }
 
-  const prevText = clipboard.readText()
+  const prevText = await readClipboardText()
 
-  clipboard.clear()
+  clearClipboard()
 
   await simulateCopyWin32VBS()
 
   await sleep(150)
 
-  const newText = clipboard.readText().trim()
+  const newText = (await readClipboardText()).trim()
   if (newText) {
     if (!keepClipboard && prevText) {
-      clipboard.writeText(prevText)
+      await writeClipboardText(prevText)
     }
     return newText
   }
 
   if (prevText) {
-    clipboard.writeText(prevText)
+    await writeClipboardText(prevText)
   }
   return ''
 }

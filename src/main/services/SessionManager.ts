@@ -1,5 +1,5 @@
 import { BrowserWindow } from 'electron'
-import { registerWebviewHandlers, setupSharedSessionUserAgent } from '../webviewManager'
+import { getGuestPreloadPath, registerWebviewHandlers, setupSharedSessionUserAgent } from '../webviewManager'
 
 /**
  * 后台长驻会话管理服务
@@ -33,6 +33,7 @@ export class SessionManager {
       height: 800,
       webPreferences: {
         partition: 'persist:shared',
+        preload: getGuestPreloadPath(),
         sandbox: false,
         contextIsolation: true,
         nodeIntegration: false,

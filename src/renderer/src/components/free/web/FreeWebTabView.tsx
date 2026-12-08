@@ -35,6 +35,26 @@ import {
   BROWSER_HISTORY_GESTURE_QUERY_SCRIPT
 } from '../../../../../shared/utils/webviewScripts'
 
+function isGoogleAuthUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    const host = parsed.hostname.toLowerCase()
+    if (host === 'accounts.google.com' || host === 'accounts.youtube.com' || host === 'myaccount.google.com') {
+      return true
+    }
+    if (!host.endsWith('.google.com')) return false
+    return (
+      parsed.pathname.startsWith('/accounts') ||
+      parsed.pathname.startsWith('/signin') ||
+      parsed.pathname.startsWith('/ServiceLogin') ||
+      parsed.pathname.startsWith('/v3/signin')
+    )
+  } catch {
+    return false
+  }
+}
+
 export interface FreeWebTabNavState {
   canGoBack: boolean
   canGoForward: boolean
@@ -369,6 +389,7 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
         try {
           const epochAtQuery = historyEpochRef.current
           const urlAtQuery = webview.getURL() || ''
+          if (!urlAtQuery.startsWith('http') || isGoogleAuthUrl(urlAtQuery)) return
           void webview
             .executeJavaScript(
               `(() => {
@@ -637,6 +658,12 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
 
       const installGestureScript = (): void => {
         try {
+          const currentUrl = webview.getURL() || ''
+          if (!currentUrl.startsWith('http') || isGoogleAuthUrl(currentUrl)) return
+        } catch {
+          return
+        }
+        try {
           void webview
             .executeJavaScript(BROWSER_HISTORY_GESTURE_INSTALL_SCRIPT, true)
             .catch(() => undefined)
@@ -682,6 +709,10 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       const onDidNavigateInPage = (): void => {
         const epochAtQuery = historyEpochRef.current
         const urlAtQuery = readPage().url
+        if (isGoogleAuthUrl(urlAtQuery)) {
+          consumeBrowserNavigation(paneId, tab.id)
+          return
+        }
         if (!isHttpUrl(urlAtQuery)) return
         const intent = consumeBrowserNavigation(paneId, tab.id)
         if (intent === 'agent') {

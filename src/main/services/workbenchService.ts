@@ -1,5 +1,6 @@
 
-import { app, dialog, shell, BrowserWindow, nativeImage, clipboard } from 'electron'
+import { app, dialog, shell, BrowserWindow, nativeImage } from 'electron'
+import { writeClipboardData } from '../utils/clipboardCompat'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import type Store from 'electron-store'
@@ -294,6 +295,9 @@ function createEntryFilter(
     if (isMultideckInternalPath(relativePosix)) return true
     if (GIT_META_FILE_NAMES.has(name)) return true
     if (ALWAYS_HIDDEN_NAMES.has(name) || name.endsWith('.egg-info')) return true
+    // 脚本运行拦截链的过滤副本（.__mdrun- 前缀）：编排层自管的衍生工件，
+    // 不进文件树与搜索——存活期通常只有脚本运行的一段时长
+    if (name.startsWith('.__mdrun-')) return true
     if (ignoredPaths) {
       return ignoredPaths.has(relativePosix) || ignoredPaths.has(`${relativePosix}/`)
     }
@@ -2632,6 +2636,97 @@ export async function deleteNode(workspaceRoot: string, relativePath: string): P
   }
 }
 
+// ---------------------------------------------------------------------------
+// 字节级文件操作（脚本运行拦截链的副本读写/清扫）
+//
+// 与文本 readFile/writeFile 的区别：不做编码解码（GBK 批处理等保真往返）、
+// 不连带导图指纹刷新与批注生命周期——服务目标是编排层自管的衍生工件，
+// 安全边界与文本写入一致（工作区内 assertSafePath 校验）。
+// ---------------------------------------------------------------------------
+
+/** 字节读取上限：脚本文件不会接近此量级，防御超大文件占内存 */
+const RAW_BYTES_MAX_BYTES = 4 * 1024 * 1024
+
+/** 读取文件原始字节（工作区内），无编码转换；超限/目录报错 */
+export async function readRawFileBytes(
+  workspaceRoot: string,
+  relativePath: string
+): Promise<{ bytes: Uint8Array; size: number; mtime: number }> {
+  const safePath = await assertSafePath(workspaceRoot, relativePath)
+  const fileStat = await stat(safePath)
+  if (fileStat.isDirectory()) {
+    throw new Error('目标是目录，无法作为文件读取')
+  }
+  if (fileStat.size > RAW_BYTES_MAX_BYTES) {
+    throw new Error('文件超过 4MB 字节读取上限')
+  }
+  const buffer = await fsReadFile(safePath)
+  return {
+    bytes: new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.length),
+    size: fileStat.size,
+    mtime: fileStat.mtimeMs
+  }
+}
+
+/** 写入原始字节（工作区内）：临时文件 + rename 原子替换，二进制直写不做编码处理 */
+export async function writeRawFileBytes(
+  workspaceRoot: string,
+  relativePath: string,
+  bytes: Uint8Array
+): Promise<void> {
+  const safePath = await assertSafePath(workspaceRoot, relativePath)
+  if (!ArrayBuffer.isView(bytes) || bytes.byteLength === 0) {
+    throw new Error('写入内容无效')
+  }
+  if (bytes.byteLength > RAW_BYTES_MAX_BYTES) {
+    throw new Error('写入内容超过 4MB 上限')
+  }
+  markWorkspaceSelfWrite(workspaceRoot)
+  const parentDir = path.dirname(safePath)
+  await mkdir(parentDir, { recursive: true })
+  const tempFile = path.join(parentDir, `.${path.basename(safePath)}.${randomUUID()}.tmp`)
+  try {
+    await fsWriteFile(tempFile, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+    await rename(tempFile, safePath)
+  } catch (err) {
+    try {
+      await fsWriteFile(safePath, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
+    } catch {
+      throw err
+    }
+  }
+}
+
+/** 强制删除单个文件（不进回收站、不递归目录）：编排层衍生工件清扫专用 */
+export async function deleteRawFile(
+  workspaceRoot: string,
+  relativePath: string
+): Promise<boolean> {
+  const safePath = await assertSafePath(workspaceRoot, relativePath)
+  const fileStat = await stat(safePath).catch(() => null)
+  if (!fileStat) return false
+  if (fileStat.isDirectory()) {
+    throw new Error('目标是目录，拒绝强制删除')
+  }
+  markWorkspaceSelfWrite(workspaceRoot)
+  await rm(safePath, { force: true })
+  return true
+}
+
+/** 读取目录下的条目名清单（不递归）；目录不存在返回空数组 */
+export async function listDirectoryEntryNames(
+  workspaceRoot: string,
+  relativePath: string
+): Promise<string[]> {
+  try {
+    const safePath = await assertSafePath(workspaceRoot, relativePath)
+    const entries = await readdir(safePath)
+    return entries
+  } catch {
+    return []
+  }
+}
+
 /**
  * 将图片数据（base64 PNG/JPEG 等）写入工作区 assets 目录
  * - 渲染层传入 dataUrl / base64 字符串，或 sourceUrl（http(s) 远程图片，主进程代为拉取）
@@ -3505,7 +3600,7 @@ export async function copyNodesToClipboard(
 
   const text = absPaths.join('\n')
   const image = isImage ? nativeImage.createFromPath(single) : null
-  clipboard.write({
+  await writeClipboardData({
     text,
     image: image && !image.isEmpty() ? image : undefined
   })

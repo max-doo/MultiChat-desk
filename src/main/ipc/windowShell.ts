@@ -1,10 +1,15 @@
 // windowShell 域 IPC：窗口控制、系统对话框与文件信息、剪贴板、临时文件、
 // 输入合成、contextmenu 动作、store 读写、总结提示词文件、图片另存。
-import { ipcMain, dialog, clipboard, BrowserWindow, shell, screen } from 'electron'
+import { ipcMain, dialog, BrowserWindow, shell, screen } from 'electron'
+import {
+    readClipboardHTML,
+    readClipboardImage,
+    readClipboardText,
+    writeClipboardText
+} from '../utils/clipboardCompat'
 import { basename, extname, join, dirname, resolve } from 'path'
 import { stat, writeFile, mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
-import { setMainWindowDualAiMinWidth } from '../webviewManager'
 import {
     listSummaryPrompts,
     bootstrapSummaryPrompts,
@@ -278,18 +283,6 @@ export function registerWindowShellIpc(ctx: IpcContext): void {
         return { success: true, data: win.isAlwaysOnTop() }
     })
 
-    // 工作台初始化恢复双 AI 侧栏状态后，渲染层主动同步一次主窗口最小宽度
-    // （store-set 只在开关切换时触发，历史持久化状态需要这条显式通道）。
-    ipcMain.handle('window-set-dual-ai-min-width', (_event, enabled: boolean) => {
-        if (typeof enabled !== 'boolean') return { success: false }
-        try {
-            setMainWindowDualAiMinWidth(enabled)
-            return { success: true }
-        } catch (error) {
-            return { success: false, error: error instanceof Error ? error.message : String(error) }
-        }
-    })
-
     ipcMain.handle('select-file', async () => {
         const result = await dialog.showOpenDialog({
             properties: ['openFile']
@@ -388,26 +381,26 @@ export function registerWindowShellIpc(ctx: IpcContext): void {
     })
 
     ipcMain.handle('read-clipboard-text', () => {
-        return clipboard.readText()
+        return readClipboardText()
     })
 
     // 写纯文本剪贴板：渲染层 navigator.clipboard.writeText 在 document 失焦时
     // （典型的 webview 交互后）必然拒绝，统一走主进程 clipboard。
-    ipcMain.handle('write-clipboard-text', (_event, args: { text?: unknown }) => {
+    ipcMain.handle('write-clipboard-text', async (_event, args: { text?: unknown }) => {
         if (typeof args?.text !== 'string') {
             return { success: false, error: 'invalid text' }
         }
-        clipboard.writeText(args.text)
+        await writeClipboardText(args.text)
         return { success: true }
     })
 
     ipcMain.handle('read-clipboard-html', () => {
-        return clipboard.readHTML()
+        return readClipboardHTML()
     })
 
     ipcMain.handle('read-clipboard-image', async () => {
         try {
-            const image = clipboard.readImage()
+            const image = await readClipboardImage()
             if (image.isEmpty()) {
                 return { success: false, error: '剪贴板中没有图片' }
             }
@@ -606,15 +599,6 @@ export function registerWindowShellIpc(ctx: IpcContext): void {
     ipcMain.handle('store-set', (_event, key: string, value: unknown) => {
         if (key === 'history' || key === 'summaryHistory' || key === 'historyStorageVersion') throw new Error('历史数据请通过专用接口保存')
         store.set(key, value)
-        // 工作台双 AI 侧栏开关持久化时，联动调整主窗口最小宽度；
-        // 窗口调整失败不应让持久化失败，避免打断渲染层的开关流程。
-        if (key === 'workbench_isAiSidebar2Open' && typeof value === 'boolean') {
-            try {
-                setMainWindowDualAiMinWidth(value)
-            } catch (error) {
-                console.error('[IPC] 调整主窗口最小宽度失败:', error)
-            }
-        }
     })
 
     ipcMain.handle('store-delete', (_event, key: string) => {

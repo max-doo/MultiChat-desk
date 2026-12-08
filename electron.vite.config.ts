@@ -1,8 +1,8 @@
 import { cpSync, createReadStream, existsSync, statSync } from 'fs'
 import { join, normalize, resolve, sep } from 'path'
-import { defineConfig } from 'electron-vite'
+import { defineConfig, type PreloadViteConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
-import type { Plugin } from 'vite'
+import type { BuildOptions, Plugin } from 'vite'
 
 /**
  * PDF.js 运行时资源（cMap / 标准字体 / wasm）不属于 import 图，
@@ -91,8 +91,14 @@ export default defineConfig({
   },
   preload: {
     build: {
-      externalizeDeps: true
-    }
+      externalizeDeps: true,
+      rollupOptions: {
+        input: {
+          index: resolve('src/preload/index.ts'),
+          guest: resolve('src/preload/guest.ts')
+        }
+      }
+    } as NonNullable<PreloadViteConfig['build']> & Pick<BuildOptions, 'rollupOptions'>
   },
   renderer: {
     server: {

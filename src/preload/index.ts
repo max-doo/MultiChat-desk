@@ -182,7 +182,6 @@ const api = {
   maximizeWindow: (): void => ipcRenderer.send('window-maximize'),
   closeWindow: (): void => ipcRenderer.send('window-close'),
   setWindowAlwaysOnTop: (pinned: boolean): Promise<{ success: boolean; data?: boolean; error?: string }> => ipcRenderer.invoke('window-set-always-on-top', pinned),
-  setWindowDualAiMinWidth: (enabled: boolean): Promise<{ success: boolean }> => ipcRenderer.invoke('window-set-dual-ai-min-width', enabled),
 
   trayShowMain: () => ipcRenderer.invoke('tray:show-main'),
   trayHideMain: () => ipcRenderer.invoke('tray:hide-main'),
@@ -773,6 +772,15 @@ const api = {
       ipcRenderer.invoke('workbench:rename-node', { workspaceRoot, oldRelativePath, newRelativePath }),
     deleteNode: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; error?: string }> =>
       ipcRenderer.invoke('workbench:delete-node', { workspaceRoot, relativePath }),
+    // 字节级读写删（脚本运行拦截链：过滤副本读写与残留清扫），无编码转换
+    readFileBytes: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: { bytes: Uint8Array; size: number; mtime: number }; error?: string }> =>
+      ipcRenderer.invoke('workbench:read-file-bytes', { workspaceRoot, relativePath }),
+    writeFileBytes: (workspaceRoot: string, relativePath: string, bytes: Uint8Array): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('workbench:write-file-bytes', { workspaceRoot, relativePath, bytes }),
+    deleteFileRaw: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: boolean; error?: string }> =>
+      ipcRenderer.invoke('workbench:delete-file-raw', { workspaceRoot, relativePath }),
+    listDirNames: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: string[]; error?: string }> =>
+      ipcRenderer.invoke('workbench:list-dir-names', { workspaceRoot, relativePath }),
     search: (workspaceRoot: string, query: string): Promise<{ success: boolean; data?: WorkbenchSearchResult[]; error?: string }> =>
       ipcRenderer.invoke('workbench:search', { workspaceRoot, query }),
     getWorkspaceTags: (workspaceRoot: string): Promise<{ success: boolean; data?: WorkspaceTagInfo[]; error?: string }> =>
