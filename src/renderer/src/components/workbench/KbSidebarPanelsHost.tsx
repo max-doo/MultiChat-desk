@@ -22,14 +22,18 @@ import CustomDropdown from '../CustomDropdown'
 import KbSecondaryDock from './KbSecondaryDock'
 import { KbTerminalConfirmHost } from './kbTerminalCloseConfirm'
 import { KbAgentActivityProbe, KbTerminalActivityProbe, usePruneKbPanelActivity } from './kbPanelActivity'
+import {
+  KB_DOCK_WIDTH,
+  KB_PRIMARY_WIDTH_MAX,
+  KB_PRIMARY_WIDTH_MIN,
+  KB_SECONDARY_BODY_MIN,
+  KB_DUAL_PANE_MIN
+} from '../../utils/workbenchLayoutWidth'
 // governor 可见性/热区输入桥注册（模块加载副作用）：早于任何 kb webview 挂载，
 // 浏览器面板即使从未开过 AI 实例也在配额治理面内。
 import './kbGovernorBridge'
 
-/** 主栏固定宽度（dev-plan 宽度体系：主栏 360 / dock 36 / 副栏弹性 360–480） */
-export const KB_DOCK_WIDTH = 36
-export const KB_SECONDARY_BODY_MIN = 360
-export const KB_SECONDARY_BODY_MAX = 480
+export { KB_DOCK_WIDTH, KB_SECONDARY_BODY_MIN }
 
 type PositionState = 'primary' | 'cache' | 'secondary-active' | 'secondary-inactive' | 'secondary-collapsed'
 
@@ -134,15 +138,18 @@ function KbPanelShell({
 }
 
 function KbSidebarPanelsHostInner({
-  isActive
+  isActive,
+  effectivePrimaryWidth,
+  effectiveRightWidth
 }: {
   isActive: boolean
+  effectivePrimaryWidth: number
+  effectiveRightWidth: number
 }): JSX.Element {
   const panels = useWorkbenchStore((s) => s.kbPanels)
   const kbPrimary = useWorkbenchStore((s) => s.kbPrimary)
   const kbSecondary = useWorkbenchStore((s) => s.kbSecondary)
   const sidebarOpen = useWorkbenchStore((s) => s.sidebarOpen)
-  const kbPrimaryWidth = useWorkbenchStore((s) => s.kbPrimaryWidth)
   const setKbPrimaryWidth = useWorkbenchStore((s) => s.setKbPrimaryWidth)
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [isDraggingInner, setIsDraggingInner] = useState(false)
@@ -150,8 +157,9 @@ function KbSidebarPanelsHostInner({
 
   const secondaryExpanded = sidebarOpen && kbSecondary.open && kbSecondary.order.length > 0
 
-  // 主/副栏内部分割条拖拽（还原槽位时代的宽度调节能力）：
-  // 拖动改 kbPrimaryWidth，副栏内容区弹性吸收差额；拖拽过程防抖写盘，松手一次性持久化。
+  // 主/副栏内部分割条拖拽：拖动改 kbPrimaryWidth，副栏内容区弹性吸收差额。
+  // 当右栏正处于视口压缩或历史旧宽（< KB_DUAL_PANE_MIN）时，先将 rightPaneWidth 同步到当前宿主实宽，
+  // 保证拖拽过程中主栏宽度 1:1 跟随指针，松手后一次性持久化两项宽度。
   const handleInnerSplitterPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       e.preventDefault()
@@ -166,40 +174,44 @@ function KbSidebarPanelsHostInner({
       }
       setIsDraggingInner(true)
       const hostLeft = hostRef.current?.getBoundingClientRect().left ?? 0
+      const hostWidth = hostRef.current?.offsetWidth || effectiveRightWidth
+      const maxPrimaryByHost = Math.max(
+        KB_PRIMARY_WIDTH_MIN,
+        Math.min(KB_PRIMARY_WIDTH_MAX, hostWidth - KB_DOCK_WIDTH - KB_SECONDARY_BODY_MIN)
+      )
+      let syncedRightWidth = false
+      const syncRightIfNeeded = (): void => {
+        const st = useWorkbenchStore.getState()
+        if (st.rightPaneWidth > hostWidth || st.rightPaneWidth < KB_DUAL_PANE_MIN) {
+          st.setRightPaneWidth(hostWidth, false)
+          syncedRightWidth = true
+        }
+      }
+      syncRightIfNeeded()
+
       const handleMove = (moveEvent: PointerEvent): void => {
-        setKbPrimaryWidth(moveEvent.clientX - hostLeft, false)
+        syncRightIfNeeded()
+        const rawWidth = moveEvent.clientX - hostLeft
+        const clamped = Math.max(KB_PRIMARY_WIDTH_MIN, Math.min(maxPrimaryByHost, rawWidth))
+        setKbPrimaryWidth(clamped, false)
       }
       const handleEnd = (): void => {
         splitter.removeEventListener('pointermove', handleMove)
         splitter.removeEventListener('pointerup', handleEnd)
         splitter.removeEventListener('pointercancel', handleEnd)
         setIsDraggingInner(false)
-        // 拖拽结束一次性持久化（最终值已在 store，true 触发写盘）
-        setKbPrimaryWidth(useWorkbenchStore.getState().kbPrimaryWidth, true)
+        const st = useWorkbenchStore.getState()
+        st.setKbPrimaryWidth(st.kbPrimaryWidth, true)
+        if (syncedRightWidth) {
+          st.setRightPaneWidth(st.rightPaneWidth, true)
+        }
       }
       splitter.addEventListener('pointermove', handleMove)
       splitter.addEventListener('pointerup', handleEnd)
       splitter.addEventListener('pointercancel', handleEnd)
     },
-    [setKbPrimaryWidth]
+    [setKbPrimaryWidth, effectiveRightWidth]
   )
-
-  // 副栏下限保护（G1）：外层 splitter/窗口缩窄时，主栏渲染宽度让位保证副栏内容 ≥ KB_SECONDARY_BODY_MIN。
-  // 宿主宽度经 ResizeObserver 实测（绝对定位容器无 flex 参与，offsetWidth 即容器宽）。
-  const [hostWidth, setHostWidth] = useState(0)
-  useEffect(() => {
-    const el = hostRef.current
-    if (!el) return
-    const update = (): void => setHostWidth(el.offsetWidth)
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-  const effectivePrimaryWidth =
-    secondaryExpanded && hostWidth > 0
-      ? Math.max(200, Math.min(kbPrimaryWidth, hostWidth - KB_DOCK_WIDTH - KB_SECONDARY_BODY_MIN))
-      : kbPrimaryWidth
 
   const shells = useMemo(() => {
     return Object.values(panels).map((panel) => {

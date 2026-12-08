@@ -14,12 +14,11 @@ const PRODUCT_MODE_LABELS: Partial<Record<ProductMode, { label: string; title: s
 import {
   useWorkbenchStore,
   WORKBENCH_BASE_MIN_LEFT_WIDTH,
-  WORKBENCH_MIN_EDITOR_WIDTH
-} from '../store/workbenchStore'
-import {
+  WORKBENCH_MIN_EDITOR_WIDTH,
   KB_DOCK_WIDTH,
-  KB_SECONDARY_BODY_MIN
-} from './workbench/KbSidebarPanelsHost'
+  KB_PRIMARY_WIDTH_MIN
+} from '../store/workbenchStore'
+import { computeWorkbenchLayout } from '../utils/workbenchLayoutWidth'
 import { openUpdateRelease, useUpdateReminder } from '../hooks/useUpdateState'
 import CustomContextMenu from './CustomContextMenu'
 import WebClipContextFlow from './webclip/WebClipContextFlow'
@@ -141,7 +140,9 @@ function Layout({ children }: LayoutProps): JSX.Element {
   const agentSettingsOpen = useAgentSettingsDialogStore((s) => s.isOpen)
   const closeAgentSettings = useAgentSettingsDialogStore((s) => s.close)
   const leftPaneWidth = useWorkbenchStore((s) => s.leftPaneWidth)
+  const leftPaneMinWidth = useWorkbenchStore((s) => s.leftPaneMinWidth)
   const rightPaneWidth = useWorkbenchStore((s) => s.rightPaneWidth)
+  const viewportWidth = useWorkbenchStore((s) => s.viewportWidth)
   const isLeftCollapsed = useWorkbenchStore((s) => s.isLeftCollapsed)
   const sidebarOpen = useWorkbenchStore((s) => s.sidebarOpen)
   const kbSecondaryOrderLen = useWorkbenchStore((s) => s.kbSecondary.order.length)
@@ -165,15 +166,22 @@ function Layout({ children }: LayoutProps): JSX.Element {
   // 只绑 sidebarOpen 与 WorkbenchPage.sidebarVisible 对齐：零实例空态类型选择器
   // 需要可见的顶区几何（空态死胡同修复）
   const hasWorkbenchRightPane = sidebarOpen
-  // 右栏顶区宽度与下方容器几何对齐（dev-plan 宽度体系）：
-  // 副栏展开 = rightPaneWidth（拖拽总宽，内容区弹性吸收）；
-  // 折叠/无副栏 = 主栏 360 + dock 36（无副栏面板时 dock 不渲染）。
   const kbDockVisible = kbSecondaryOrderLen > 0
   const kbSecondaryExpanded = sidebarOpen && kbSecondaryOpen && kbDockVisible
-  const kbRightChromeWidth = kbPrimaryWidth + (kbDockVisible ? KB_DOCK_WIDTH : 0)
-  const rightPaneDisplayWidth = kbSecondaryExpanded
-    ? Math.max(rightPaneWidth, kbRightChromeWidth + KB_SECONDARY_BODY_MIN)
-    : kbRightChromeWidth
+  // 顶栏与下方正文使用同一份 computeWorkbenchLayout 输出，保证任意窗口宽度下严格对齐
+  const workbenchLayout = computeWorkbenchLayout({
+    windowWidth: viewportWidth,
+    isLeftCollapsed,
+    leftPaneWidth,
+    leftPaneMinWidth,
+    sidebarVisible: sidebarOpen,
+    dockVisible: kbDockVisible,
+    secondaryExpanded: kbSecondaryExpanded,
+    rightPaneWidth,
+    kbPrimaryWidth
+  })
+  const effectiveLeftDisplayWidth = workbenchLayout.effectiveLeftWidth
+  const rightPaneDisplayWidth = workbenchLayout.effectiveRightWidth
 
   // 根据模式切换胶囊宽度 + 3 个操作按钮（设置、历史、收起左栏）动态计算左侧栏最小宽度与文字展开阈值。
   // useLayoutEffect 保证模式切换后首帧前完成测量，避免先按旧阈值闪一帧纯图标。
@@ -215,16 +223,47 @@ function Layout({ children }: LayoutProps): JSX.Element {
       e.stopPropagation()
       const splitter = e.currentTarget
       const pointerId = e.pointerId
-      splitter.setPointerCapture(pointerId)
+      try {
+        splitter.setPointerCapture(pointerId)
+      } catch {
+        // ignore
+      }
       let currentWidth =
         side === 'left'
           ? useWorkbenchStore.getState().leftPaneWidth
           : useWorkbenchStore.getState().rightPaneWidth
+      let draggedPrimaryWidth = false
       const handlePointerMove = (moveEvent: PointerEvent) => {
-        currentWidth =
-          side === 'left'
-            ? setLeftPaneWidth(moveEvent.clientX, false)
-            : setRightPaneWidth(window.innerWidth - moveEvent.clientX, false)
+        const st = useWorkbenchStore.getState()
+        const isDualExpanded = st.sidebarOpen && st.kbSecondary.open && st.kbSecondary.order.length > 0
+        if (side === 'left') {
+          currentWidth = setLeftPaneWidth(moveEvent.clientX, false)
+        } else if (isDualExpanded) {
+          currentWidth = setRightPaneWidth(window.innerWidth - moveEvent.clientX, false)
+        } else {
+          const dockW = st.kbSecondary.order.length > 0 ? KB_DOCK_WIDTH : 0
+          const splitters = st.isLeftCollapsed ? 5 : 10
+          const curLayout = computeWorkbenchLayout({
+            windowWidth: st.viewportWidth,
+            isLeftCollapsed: st.isLeftCollapsed,
+            leftPaneWidth: st.leftPaneWidth,
+            leftPaneMinWidth: st.leftPaneMinWidth,
+            sidebarVisible: st.sidebarOpen,
+            dockVisible: st.kbSecondary.order.length > 0,
+            secondaryExpanded: false,
+            rightPaneWidth: st.rightPaneWidth,
+            kbPrimaryWidth: st.kbPrimaryWidth
+          })
+          const maxPrimaryByWin = Math.max(
+            KB_PRIMARY_WIDTH_MIN,
+            window.innerWidth - curLayout.effectiveLeftWidth - WORKBENCH_MIN_EDITOR_WIDTH - splitters - dockW
+          )
+          const rawPrimary = window.innerWidth - moveEvent.clientX - dockW
+          const nextWidth = Math.max(KB_PRIMARY_WIDTH_MIN, Math.min(maxPrimaryByWin, rawPrimary))
+          currentWidth = nextWidth
+          draggedPrimaryWidth = true
+          st.setKbPrimaryWidth(nextWidth, false)
+        }
       }
       const handlePointerUp = () => {
         try {
@@ -234,10 +273,14 @@ function Layout({ children }: LayoutProps): JSX.Element {
         }
         window.removeEventListener('pointermove', handlePointerMove)
         window.removeEventListener('pointerup', handlePointerUp)
-        void window.api.storeSet(
-          side === 'left' ? 'workbench_leftPaneWidth' : 'workbench_rightPaneWidth',
-          currentWidth
-        )
+        if (draggedPrimaryWidth) {
+          useWorkbenchStore.getState().setKbPrimaryWidth(currentWidth, true)
+        } else {
+          void window.api.storeSet(
+            side === 'left' ? 'workbench_leftPaneWidth' : 'workbench_rightPaneWidth',
+            currentWidth
+          )
+        }
       }
       window.addEventListener('pointermove', handlePointerMove)
       window.addEventListener('pointerup', handlePointerUp)
@@ -491,10 +534,10 @@ function Layout({ children }: LayoutProps): JSX.Element {
                   className={`h-full shrink-0 flex items-center gap-3 pr-2 drag-region ${
                     window.api.platform === 'darwin' ? 'pl-[86px]' : 'pl-4'
                   }`}
-                  style={{ width: `${leftPaneWidth}px` }}
+                  style={{ width: `${effectiveLeftDisplayWidth}px` }}
                 >
                   {modeSwitcher}
-                  {window.api.platform !== 'darwin' && renderEntryButtons(leftPaneWidth < leftFullLabelsThreshold)}
+                  {window.api.platform !== 'darwin' && renderEntryButtons(effectiveLeftDisplayWidth < leftFullLabelsThreshold)}
                   <div className="flex-1 min-w-[4px] h-full drag-region" />
                   <button
                     type="button"
@@ -541,8 +584,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
             {/* 右栏顶区：展开时与 rightPaneWidth 对齐；收起时紧凑收拢于右上角 */}
             {hasWorkbenchRightPane ? (
               <>
-                {/* 宽度拖拽仅副栏展开时可用——折叠/无副栏态内容宽度固定（主栏 360+dock 36） */}
-                {kbSecondaryExpanded && (
+                {/* 宽度拖拽条：与下方 WorkbenchPage 右栏分割条语义一致 */}
                 <div
                   onPointerDown={(e) => startTopSplitterDrag(e, 'right')}
                   className="group relative w-[10px] -mr-[5px] h-full cursor-col-resize z-dropdown select-none shrink-0 no-drag"
@@ -550,21 +592,20 @@ function Layout({ children }: LayoutProps): JSX.Element {
                 >
                   <div className="absolute inset-y-0 right-0 w-[4px] group-hover:bg-blue-500/40 transition-colors" />
                 </div>
-                )}
                 <div
                   className={`h-full shrink-0 flex items-center gap-1 pl-2 drag-region ${
                     window.api.platform === 'win32' ? '' : 'pr-4'
                   }`}
                   style={{
                     width: `${rightPaneDisplayWidth}px`,
-                    maxWidth: `calc(100% - ${!isLeftCollapsed ? `${leftPaneWidth}px - 10px` : '5px'} - ${WORKBENCH_MIN_EDITOR_WIDTH}px)`
+                    maxWidth: `calc(100% - ${!isLeftCollapsed ? `${effectiveLeftDisplayWidth}px - 10px` : '5px'} - ${WORKBENCH_MIN_EDITOR_WIDTH}px)`
                   }}
                 >
                   <div className="flex-1 min-w-[4px] h-full drag-region" />
                   <div className="flex items-center gap-1 shrink-0 no-drag">
                     <UpdateBadge />
                     <WorkbenchPaneToggles />
-                    {window.api.platform === 'darwin' && renderEntryButtons(rightPaneWidth < 360)}
+                    {window.api.platform === 'darwin' && renderEntryButtons(rightPaneDisplayWidth < 360)}
                   </div>
                   {window.api.platform === 'win32' && windowsCaptionButtons}
                 </div>

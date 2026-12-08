@@ -75,6 +75,23 @@ import { nextFreeId } from '../../../shared/utils/freeLayout'
 import { markBrowserNavigation } from '../services/browserHistoryBridge'
 import type { BrowserHistoryNavigationSource } from '../../../shared/types/browserHistory'
 import { runPanelDisposer } from '../components/workbench/kbPanelDisposers'
+import {
+  WORKBENCH_MIN_EDITOR_WIDTH,
+  WORKBENCH_BASE_MIN_LEFT_WIDTH,
+  WORKBENCH_MAX_LEFT_WIDTH,
+  KB_DOCK_WIDTH,
+  KB_PRIMARY_WIDTH_DEFAULT,
+  KB_PRIMARY_WIDTH_MIN,
+  KB_PRIMARY_WIDTH_MAX,
+  KB_SECONDARY_BODY_MIN,
+  KB_DUAL_PANE_MIN,
+  KB_DUAL_PANE_DEFAULT,
+  RIGHT_PANE_MIN,
+  getWorkbenchRightPaneMaxWidth,
+  computeWorkbenchLayout,
+  planNarrowLayoutReconcile,
+  type NarrowReconcileTrigger
+} from '../utils/workbenchLayoutWidth'
 
 export type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict'
 export interface SaveActiveFileResult {
@@ -304,16 +321,6 @@ function runKbPanelDisposer(panelId: string): void {
   runPanelDisposer(panelId)
 }
 
-/**
- * 主窗口最小宽度同步：双栏语义从旧「双槽」改绑「副栏展开」（dev-plan 删除的设计）。
- * 副栏折叠（dock-only）/清单为空时恢复单栏宽度规则。
- */
-function syncSecondaryMinWidth(get: () => WorkbenchStore): void {
-  const s = get()
-  const expanded = s.kbSecondary.open && s.kbSecondary.order.length > 0
-  void window.api.setWindowDualAiMinWidth(expanded).catch(() => undefined)
-}
-
 export interface KbPrimaryState {
   /** 主栏当前面板（null=空态，显示类型引导） */
   current: string | null
@@ -410,13 +417,17 @@ export interface PersistedEditorWebTab {
   zoomFactor?: number
 }
 
-// 右侧 AI 侧边栏宽度限制：随窗口宽度分档，避免小窗下侧边栏过宽挤压编辑器
-export const WORKBENCH_MIN_EDITOR_WIDTH = 380
-export const WORKBENCH_BASE_MIN_LEFT_WIDTH = 260
-/** 主栏宽度调节区间（内部分割条拖拽），下限保证徽章+标题+动作组可用 */
-export const KB_PRIMARY_WIDTH_DEFAULT = 360
-export const KB_PRIMARY_WIDTH_MIN = 300
-export const KB_PRIMARY_WIDTH_MAX = 560
+export {
+  WORKBENCH_MIN_EDITOR_WIDTH,
+  WORKBENCH_BASE_MIN_LEFT_WIDTH,
+  KB_PRIMARY_WIDTH_DEFAULT,
+  KB_PRIMARY_WIDTH_MIN,
+  KB_PRIMARY_WIDTH_MAX,
+  KB_DOCK_WIDTH,
+  KB_SECONDARY_BODY_MIN,
+  KB_DUAL_PANE_MIN,
+  KB_DUAL_PANE_DEFAULT
+}
 export const WORKBENCH_NEW_TAB_PREFIX = '__new_tab__:'
 /** 编辑区网页标签路径前缀（与新标签页同属虚拟标签：不对应磁盘文件） */
 export const WORKBENCH_WEB_TAB_PREFIX = '__web_tab__:'
@@ -447,16 +458,6 @@ export function isVirtualTabPath(path: string | null | undefined): boolean {
   return isNewTabPath(path) || isWebTabPath(path)
 }
 
-const RIGHT_PANE_MIN = 300
-// 双 AI 侧栏并排时整个右栏容器的下限：两栏各至少 320，避免挤压成窄条不可读。
-const RIGHT_PANE_DUAL_MIN = 640
-const RIGHT_PANE_MAX_TIERS: Array<{ minWindowWidth: number; maxPaneWidth: number }> = [
-  { minWindowWidth: 1680, maxPaneWidth: 960 },
-  { minWindowWidth: 1440, maxPaneWidth: 640 },
-  { minWindowWidth: 1200, maxPaneWidth: 560 },
-  { minWindowWidth: 0, maxPaneWidth: 480 }
-]
-
 export function getRightPaneMaxWidth(
   windowWidth?: number,
   leftWidth?: number,
@@ -467,27 +468,15 @@ export function getRightPaneMaxWidth(
   const state = typeof useWorkbenchStore !== 'undefined' ? useWorkbenchStore.getState() : null
   const collapsed = isLeftCollapsed ?? state?.isLeftCollapsed ?? false
   const leftW = collapsed ? 0 : (leftWidth ?? state?.leftPaneWidth ?? WORKBENCH_BASE_MIN_LEFT_WIDTH)
-  const splitters = collapsed ? 5 : 10
   const dualAi = isDualAi ?? (state ? kbSecondaryExpanded(state, state.sidebarOpen) : false)
-  const minPane = dualAi ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN
-
-  // 窗口剩余空间计算：确保留足左栏、中栏保底和分割条，避免小窗下三栏硬性尺寸之和溢出被 overflow 截断
-  const maxAllowedByWindow = Math.max(
-    minPane,
-    winW - leftW - WORKBENCH_MIN_EDITOR_WIDTH - splitters
-  )
-
-  let tierMax = minPane
-  for (const tier of RIGHT_PANE_MAX_TIERS) {
-    if (winW >= tier.minWindowWidth) {
-      tierMax = tier.maxPaneWidth
-      break
-    }
-  }
-
-  // 双 AI 侧边栏并排时总宽度允许翻倍，仍受窗口剩余空间约束
-  const paneMax = dualAi ? Math.max(minPane, tierMax * 2) : tierMax
-  return Math.min(paneMax, maxAllowedByWindow)
+  const dockVisible = state ? state.kbSecondary.order.length > 0 : dualAi
+  return getWorkbenchRightPaneMaxWidth({
+    windowWidth: winW,
+    leftWidth: leftW,
+    isLeftCollapsed: collapsed,
+    secondaryExpanded: dualAi,
+    dockVisible
+  })
 }
 
 /**
@@ -548,8 +537,8 @@ function clampRightPaneWidth(
   const state = typeof useWorkbenchStore !== 'undefined' ? useWorkbenchStore.getState() : null
   const dualAi = isDualAi ?? (state ? kbSecondaryExpanded(state) : false)
   const maxAllowed = getRightPaneMaxWidth(windowWidth, leftWidth, isLeftCollapsed, dualAi)
-  const minAllowed = Math.min(dualAi ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN, maxAllowed)
-  return Math.max(minAllowed, Math.min(maxAllowed, width))
+  const minAllowed = Math.min(dualAi ? KB_DUAL_PANE_MIN : RIGHT_PANE_MIN, maxAllowed)
+  return Math.max(minAllowed, Math.min(maxAllowed, Math.round(width)))
 }
 
 interface WorkbenchStoreState {
@@ -641,6 +630,12 @@ interface WorkbenchStoreState {
   leftPaneMinWidth: number
   rightPaneWidth: number
   isLeftCollapsed: boolean
+  /** 当前视口宽度（仅内存态：用于工作台计算渲染期 effective 宽度与窄窗自适应，不持久化） */
+  viewportWidth: number
+  /** 方案 A：是否由窄窗自适应自动收起左栏（用户手动收起时为 false；不写盘） */
+  leftAutoCollapsed: boolean
+  /** 方案 A：窄窗下用户手动展开左栏导致的副栏临时自动折叠（不写盘，防止覆盖用户持久化偏好） */
+  secondaryAutoCollapsed: boolean
   /** 侧边栏容器开合（redesign：右侧只有"侧边栏"一个概念，思维导图独立开关已移除） */
   sidebarOpen: boolean
   /** 面板实例表：身份与位置解耦的一等对象（主/副双栏 redesign） */
@@ -816,6 +811,7 @@ interface WorkbenchStoreActions {
   setLeftPaneWidth: (width: number, persist?: boolean) => number
   setLeftPaneMinWidth: (minWidth: number) => void
   setRightPaneWidth: (width: number, persist?: boolean) => number
+  syncViewportWidth: (width: number) => void
   toggleLeftCollapse: () => void
   toggleMarginNotes: () => void
   setPendingMindmapSelection: (selection: { text: string; headingPath: string[] } | null) => void
@@ -1084,7 +1080,9 @@ function persistKbPanels(
     panels: state.kbPanels,
     primary: state.kbPrimary,
     primaryWidth: state.kbPrimaryWidth,
-    secondary: state.kbSecondary,
+    secondary: state.secondaryAutoCollapsed
+      ? { ...state.kbSecondary, open: true }
+      : state.kbSecondary,
     browser: state.panelBrowser,
     terminal: state.panelTerminal
   }
@@ -1119,6 +1117,38 @@ export function createWorkbenchPaneStore(
   paneKind: WorkbenchPaneKind
 ): UseBoundStore<StoreApi<WorkbenchStore>> {
   const isLegacy = paneKind === 'legacy'
+
+  // ---- pane 私有的窄窗自适应协调器（仅 legacy 三栏工作台启用，与自由组合文件面板解耦） ----
+  const storeBox: { current: UseBoundStore<StoreApi<WorkbenchStore>> | null } = { current: null }
+  const reconcileNarrow = (trigger: NarrowReconcileTrigger): void => {
+    if (!isLegacy || !storeBox.current) return
+    const state = storeBox.current.getState()
+    if (!state.isInitialized) return
+    const patch = planNarrowLayoutReconcile(
+      {
+        windowWidth: state.viewportWidth,
+        leftPaneMinWidth: state.leftPaneMinWidth,
+        isLeftCollapsed: state.isLeftCollapsed,
+        leftAutoCollapsed: state.leftAutoCollapsed,
+        sidebarOpen: state.sidebarOpen,
+        secondaryOpen: state.kbSecondary.open,
+        secondaryOrderLen: state.kbSecondary.order.length,
+        secondaryAutoCollapsed: state.secondaryAutoCollapsed
+      },
+      trigger
+    )
+    if (!patch) return
+    storeBox.current.setState((s) => ({
+      ...(typeof patch.isLeftCollapsed === 'boolean' ? { isLeftCollapsed: patch.isLeftCollapsed } : {}),
+      ...(typeof patch.leftAutoCollapsed === 'boolean' ? { leftAutoCollapsed: patch.leftAutoCollapsed } : {}),
+      ...(typeof patch.secondaryAutoCollapsed === 'boolean'
+        ? { secondaryAutoCollapsed: patch.secondaryAutoCollapsed }
+        : {}),
+      ...(typeof patch.secondaryOpen === 'boolean'
+        ? { kbSecondary: { ...s.kbSecondary, open: patch.secondaryOpen } }
+        : {})
+    }))
+  }
 
   // ---- pane 私有的防抖与请求序列锁（旧模块级单例，现按实例隔离） ----
   let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -1895,6 +1925,9 @@ async function reconcileActiveFileWithTree(
   leftPaneMinWidth: WORKBENCH_BASE_MIN_LEFT_WIDTH,
   rightPaneWidth: 420,
   isLeftCollapsed: false,
+  viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 1400,
+  leftAutoCollapsed: false,
+  secondaryAutoCollapsed: false,
   sidebarOpen: true,
   kbPanels: {},
   kbPrimary: { current: null, cache: {} },
@@ -1986,23 +2019,18 @@ async function reconcileActiveFileWithTree(
       ])
       workspaceTabsCache = sanitizePersistedTabs(savedWorkspaceTabs)
 
-      const updates: Partial<WorkbenchStoreState> = { isInitialized: true }
-      const winW = typeof window !== 'undefined' ? window.innerWidth : 1400
+      const updates: Partial<WorkbenchStoreState> = {
+        isInitialized: true,
+        viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 1400
+      }
       const currentMinLeft = get().leftPaneMinWidth
-      if (typeof savedLeftWidth === 'number' && savedLeftWidth >= WORKBENCH_BASE_MIN_LEFT_WIDTH && savedLeftWidth <= 480) {
+      if (typeof savedLeftWidth === 'number' && savedLeftWidth >= WORKBENCH_BASE_MIN_LEFT_WIDTH && savedLeftWidth <= WORKBENCH_MAX_LEFT_WIDTH) {
         updates.leftPaneWidth = Math.max(currentMinLeft, savedLeftWidth)
       }
       if (typeof savedLeftCollapsed === 'boolean') {
         updates.isLeftCollapsed = savedLeftCollapsed
       }
       const resolvedDualAi = typeof savedAiSidebar2Open === 'boolean' ? savedAiSidebar2Open : false
-      const resolvedLeftCollapsed = updates.isLeftCollapsed ?? false
-      if (resolvedDualAi && !resolvedLeftCollapsed && winW >= currentMinLeft + WORKBENCH_MIN_EDITOR_WIDTH + RIGHT_PANE_DUAL_MIN + 10) {
-        const maxLeft = Math.max(currentMinLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - RIGHT_PANE_DUAL_MIN - 10)
-        if ((updates.leftPaneWidth ?? currentMinLeft) > maxLeft) {
-          updates.leftPaneWidth = maxLeft
-        }
-      }
       // ── 侧边栏面板实例恢复（主/副双栏 redesign 迁移） ──
       // 读取顺序：新键 workbench_kbPanels 优先；缺失时从旧槽位键 workbench_sidebarSlots 迁移，
       // 再缺失时从更早的四键（rightPane/isAiSidebar2Open/sidebarModelId×2）等价构造后迁移。
@@ -2228,24 +2256,15 @@ async function reconcileActiveFileWithTree(
         }
       }
       if (typeof savedRightWidth === 'number' && savedRightWidth >= RIGHT_PANE_MIN) {
-        updates.rightPaneWidth = clampRightPaneWidth(
-          savedRightWidth,
-          winW,
-          updates.leftPaneWidth ?? currentMinLeft,
-          resolvedLeftCollapsed,
-          (updates.kbSecondary ?? get().kbSecondary).open &&
-            (updates.kbSecondary ?? get().kbSecondary).order.length > 0
-        )
+        // 保留用户偏好的右栏宽度（不按窄启动窗口裁剪写死），渲染收敛由 computeWorkbenchLayout 负责
+        updates.rightPaneWidth = Math.min(1920, Math.round(savedRightWidth))
       }
       {
-        // 恢复的持久化状态不会经过 store-set，主动同步一次主窗口最小宽度。
-        // 副栏展开态判定双栏语义（替代旧双槽语义）。
         const restoredSec = updates.kbSecondary ?? get().kbSecondary
         const restoredExpanded = restoredSec.open && restoredSec.order.length > 0
-        void window.api.setWindowDualAiMinWidth(restoredExpanded)
-        // 恢复为副栏展开时，右栏容器持久化宽度可能仍是单栏值（如 300），抬到双栏下限保证两栏可读。
-        if (restoredExpanded && (updates.rightPaneWidth ?? 0) < RIGHT_PANE_DUAL_MIN) {
-          updates.rightPaneWidth = RIGHT_PANE_DUAL_MIN
+        // 恢复为副栏展开时，右栏容器持久化宽度可能仍是单栏值（如 420），抬到默认双栏宽度保证两栏可读。
+        if (restoredExpanded && (updates.rightPaneWidth ?? 0) < KB_DUAL_PANE_MIN) {
+          updates.rightPaneWidth = KB_DUAL_PANE_DEFAULT
         }
       }
       if (savedEditorMode === 'wysiwyg' || savedEditorMode === 'source') {
@@ -2309,6 +2328,7 @@ async function reconcileActiveFileWithTree(
       }
 
       set(updates)
+      reconcileNarrow('init')
 
       let activated = false
       if (savedPath && typeof savedPath === 'string') {
@@ -2420,6 +2440,7 @@ async function reconcileActiveFileWithTree(
             : recents
       }
       set(updates)
+      reconcileNarrow('init')
       if (typeof options?.workspacePath === 'string' && options.workspacePath) {
         await get().setWorkspaceFolder(options.workspacePath)
       }
@@ -4894,26 +4915,19 @@ async function reconcileActiveFileWithTree(
   },
 
   setLeftPaneWidth: (width: number, persist = true) => {
-    const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
     const state = get()
+    const winW = isLegacy ? state.viewportWidth : (typeof window === 'undefined' ? 1400 : window.innerWidth)
     const minLeft = state.leftPaneMinWidth
-    const hasRight = (state.sidebarOpen && kbSidebarHasPanels(state))
+    const hasRight = state.sidebarOpen && kbSidebarHasPanels(state)
+    const dockVisible = state.kbSecondary.order.length > 0
+    const dual = kbSecondaryExpanded(state)
     const rightReserve = hasRight
-      ? (kbSecondaryExpanded(state) ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
+      ? (dual ? KB_DUAL_PANE_MIN : KB_PRIMARY_WIDTH_MIN + (dockVisible ? KB_DOCK_WIDTH : 0))
       : 0
-    const maxLeftAllowed = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - rightReserve - 10)
-    const clamped = Math.max(minLeft, Math.min(480, Math.min(maxLeftAllowed, width)))
-    const nextState: Partial<WorkbenchStoreState> = { leftPaneWidth: clamped }
-    if (hasRight) {
-      const clampedRight = clampRightPaneWidth(state.rightPaneWidth, winW, clamped, state.isLeftCollapsed, kbSecondaryExpanded(state))
-      if (clampedRight !== state.rightPaneWidth) {
-        nextState.rightPaneWidth = clampedRight
-        if (persist) {
-          void storeSetPref('workbench_rightPaneWidth', clampedRight)
-        }
-      }
-    }
-    set(nextState)
+    const splitters = hasRight ? 10 : 5
+    const maxLeftAllowed = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - rightReserve - splitters)
+    const clamped = Math.round(Math.max(minLeft, Math.min(WORKBENCH_MAX_LEFT_WIDTH, Math.min(maxLeftAllowed, width))))
+    set({ leftPaneWidth: clamped })
     if (persist) {
       void storeSetPref('workbench_leftPaneWidth', clamped)
     }
@@ -4923,7 +4937,7 @@ async function reconcileActiveFileWithTree(
   setLeftPaneMinWidth: (minWidth: number) => {
     const resolvedMin = Math.max(
       WORKBENCH_BASE_MIN_LEFT_WIDTH,
-      Math.min(480, Math.ceil(minWidth))
+      Math.min(WORKBENCH_MAX_LEFT_WIDTH, Math.ceil(minWidth))
     )
     const state = get()
     if (state.leftPaneMinWidth === resolvedMin && state.leftPaneWidth >= resolvedMin) {
@@ -4931,35 +4945,34 @@ async function reconcileActiveFileWithTree(
     }
     const nextState: Partial<WorkbenchStoreState> = { leftPaneMinWidth: resolvedMin }
     if (state.leftPaneWidth < resolvedMin) {
-      const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
-      const hasRight = (state.sidebarOpen && kbSidebarHasPanels(state))
-      const rightReserve = hasRight
-        ? (kbSecondaryExpanded(state) ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
-        : 0
-      const maxLeftAllowed = Math.max(
-        resolvedMin,
-        winW - WORKBENCH_MIN_EDITOR_WIDTH - rightReserve - 10
-      )
-      const bumpedLeft = Math.min(480, Math.min(maxLeftAllowed, resolvedMin))
-      nextState.leftPaneWidth = bumpedLeft
-      if (hasRight && !state.isLeftCollapsed) {
-        const clampedRight = clampRightPaneWidth(
-          state.rightPaneWidth,
-          winW,
-          bumpedLeft,
-          false,
-          kbSecondaryExpanded(state)
-        )
-        if (clampedRight !== state.rightPaneWidth) {
-          nextState.rightPaneWidth = clampedRight
-        }
-      }
+      nextState.leftPaneWidth = resolvedMin
     }
     set(nextState)
+    reconcileNarrow('resize')
   },
 
   setRightPaneWidth: (width: number, persist = true) => {
-    const clamped = clampRightPaneWidth(width)
+    const state = get()
+    const dockVisible = state.kbSecondary.order.length > 0
+    const dual = kbSecondaryExpanded(state)
+    const layout = computeWorkbenchLayout({
+      windowWidth: state.viewportWidth,
+      isLeftCollapsed: state.isLeftCollapsed,
+      leftPaneWidth: state.leftPaneWidth,
+      leftPaneMinWidth: state.leftPaneMinWidth,
+      sidebarVisible: state.sidebarOpen,
+      dockVisible,
+      secondaryExpanded: dual,
+      rightPaneWidth: state.rightPaneWidth,
+      kbPrimaryWidth: state.kbPrimaryWidth
+    })
+    const clamped = clampRightPaneWidth(
+      width,
+      state.viewportWidth,
+      layout.effectiveLeftWidth,
+      state.isLeftCollapsed,
+      dual
+    )
     set({ rightPaneWidth: clamped })
     if (persist) {
       void storeSetPref('workbench_rightPaneWidth', clamped)
@@ -4967,33 +4980,43 @@ async function reconcileActiveFileWithTree(
     return clamped
   },
 
+  syncViewportWidth: (width: number) => {
+    const nextWidth = Math.max(0, Math.round(width))
+    if (get().viewportWidth !== nextWidth) {
+      set({ viewportWidth: nextWidth })
+    }
+    reconcileNarrow('resize')
+  },
+
   toggleLeftCollapse: () => {
     const state = get()
     const next = !state.isLeftCollapsed
-    const nextState: Partial<WorkbenchStoreState> = { isLeftCollapsed: next }
-    if (!next) {
-      const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
-      const minLeft = state.leftPaneMinWidth
-      const hasRight = (state.sidebarOpen && kbSidebarHasPanels(state))
-      const rightReserve = hasRight
-        ? (kbSecondaryExpanded(state) ? RIGHT_PANE_DUAL_MIN : RIGHT_PANE_MIN)
-        : 0
-      const maxLeftAllowed = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - rightReserve - 10)
-      const clampedLeft = Math.max(minLeft, Math.min(480, Math.min(maxLeftAllowed, state.leftPaneWidth)))
-      if (clampedLeft !== state.leftPaneWidth) {
-        nextState.leftPaneWidth = clampedLeft
-        void storeSetPref('workbench_leftPaneWidth', clampedLeft)
-      }
-      if (hasRight) {
-        const clampedRight = clampRightPaneWidth(state.rightPaneWidth, winW, clampedLeft, false, kbSecondaryExpanded(state))
-        if (clampedRight !== state.rightPaneWidth) {
-          nextState.rightPaneWidth = clampedRight
-          void storeSetPref('workbench_rightPaneWidth', clampedRight)
+    if (!isLegacy) {
+      // 自由组合文件面板沿用自有窄态自动收起逻辑，仅保持原有单面板约束
+      const nextState: Partial<WorkbenchStoreState> = { isLeftCollapsed: next }
+      if (!next) {
+        const winW = typeof window === 'undefined' ? 1400 : window.innerWidth
+        const minLeft = state.leftPaneMinWidth
+        const hasRight = state.sidebarOpen && kbSidebarHasPanels(state)
+        const rightReserve = hasRight ? RIGHT_PANE_MIN : 0
+        const maxLeftAllowed = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - rightReserve - 10)
+        const clampedLeft = Math.max(minLeft, Math.min(WORKBENCH_MAX_LEFT_WIDTH, Math.min(maxLeftAllowed, state.leftPaneWidth)))
+        if (clampedLeft !== state.leftPaneWidth) {
+          nextState.leftPaneWidth = clampedLeft
+          void storeSetPref('workbench_leftPaneWidth', clampedLeft)
         }
       }
+      set(nextState)
+      void storeSetPref('workbench_isLeftCollapsed', next)
+      return
     }
-    set(nextState)
+
+    set({
+      isLeftCollapsed: next,
+      leftAutoCollapsed: false
+    })
     void storeSetPref('workbench_isLeftCollapsed', next)
+    reconcileNarrow(next ? 'left-closed' : 'left-opened')
   },
 
   toggleMarginNotes: () => {
@@ -5021,10 +5044,12 @@ async function reconcileActiveFileWithTree(
       get().createKbPanel('ai', { platform: fallbackPlatform, place: 'primary' })
       set({ sidebarOpen: true })
       persistKbPanels(get, storeSetPref)
+      reconcileNarrow('secondary-opened')
       return
     }
     set({ sidebarOpen: next })
     persistKbPanels(get, storeSetPref)
+    reconcileNarrow(next ? 'secondary-opened' : 'secondary-closed')
   },
 
   // ── 面板实例操作（主/副双栏 redesign，路由矩阵见 dev-plan） ──
@@ -5068,11 +5093,12 @@ async function reconcileActiveFileWithTree(
         const order = [...s.kbSecondary.order, instance.id]
         next.kbSecondary = { ...s.kbSecondary, order, activeId: instance.id, open: true }
         next.sidebarOpen = true
+        next.secondaryAutoCollapsed = false
       }
       return next
     })
     persistKbPanels(get, storeSetPref)
-    syncSecondaryMinWidth(get)
+    reconcileNarrow(place === 'secondary' ? 'secondary-opened' : 'resize')
     return instance.id
   },
 
@@ -5118,7 +5144,7 @@ async function reconcileActiveFileWithTree(
     // 交换/收编/切换任何路径都不得产生无引用实例；发现即降级副栏尾部修复并告警。
     repairOrphanPanels(get, set)
     persistKbPanels(get, storeSetPref)
-    syncSecondaryMinWidth(get)
+    reconcileNarrow('resize')
   },
 
   switchPrimaryType: (kind, opts) => {
@@ -5178,6 +5204,7 @@ async function reconcileActiveFileWithTree(
         return { kbPrimary: positioned.kbPrimary, kbSecondary: positioned.kbSecondary, kbPanels: positioned.kbPanels }
       })
       persistKbPanels(get, storeSetPref)
+      reconcileNarrow('resize')
       set({ focusFlash: { panelId: adopted.id, at: Date.now() } })
       return adopted.id
     }
@@ -5190,18 +5217,22 @@ async function reconcileActiveFileWithTree(
     if (!state.kbPanels[panelId] || !state.kbSecondary.order.includes(panelId)) return
     set((s) => ({
       kbSecondary: { ...s.kbSecondary, activeId: panelId, open: true },
-      sidebarOpen: opts?.ensureSidebarVisible ? true : s.sidebarOpen
+      sidebarOpen: opts?.ensureSidebarVisible ? true : s.sidebarOpen,
+      secondaryAutoCollapsed: false
     }))
     touchPanelRecord(get, set, panelId)
     persistKbPanels(get, storeSetPref)
-    syncSecondaryMinWidth(get)
+    reconcileNarrow('secondary-opened')
   },
 
   toggleSecondaryOpen: (open) => {
     const next = typeof open === 'boolean' ? open : !get().kbSecondary.open
-    set((s) => ({ kbSecondary: { ...s.kbSecondary, open: next } }))
+    set((s) => ({
+      kbSecondary: { ...s.kbSecondary, open: next },
+      secondaryAutoCollapsed: false
+    }))
     persistKbPanels(get, storeSetPref)
-    syncSecondaryMinWidth(get)
+    reconcileNarrow(next ? 'secondary-opened' : 'secondary-closed')
   },
 
   setKbPrimaryWidth: (width, persist = true) => {
@@ -5247,7 +5278,7 @@ async function reconcileActiveFileWithTree(
       }
     })
     persistKbPanels(get, storeSetPref)
-    syncSecondaryMinWidth(get)
+    reconcileNarrow('resize')
   },
 
 
@@ -5277,12 +5308,13 @@ async function reconcileActiveFileWithTree(
       return {
         kbPrimary: nextPrimary,
         kbSecondary: { ...s.kbSecondary, order, activeId: panelId, open: true },
-        sidebarOpen: true
+        sidebarOpen: true,
+        secondaryAutoCollapsed: false
       }
     })
     touchPanelRecord(get, set, panelId)
     persistKbPanels(get, storeSetPref)
-    syncSecondaryMinWidth(get)
+    reconcileNarrow('secondary-opened')
   },
 
   touchKbPanel: (panelId) => {
@@ -5354,12 +5386,13 @@ async function reconcileActiveFileWithTree(
               kbPrimary: { ...s.kbPrimary, cache },
               kbSecondary: { ...s.kbSecondary, order, activeId: candidate!.id, open: true },
               sidebarOpen: true,
+              secondaryAutoCollapsed: false,
               focusFlash: { panelId: candidate!.id, at: Date.now() }
             }
           })
           touchPanelRecord(get, set, candidate.id)
           persistKbPanels(get, storeSetPref)
-          syncSecondaryMinWidth(get)
+          reconcileNarrow('secondary-opened')
           return candidate.id
         }
         // 导图/浏览器显式唤起：切回主栏当前——有意的打扰，内容归属主栏时必须可见
@@ -6315,6 +6348,8 @@ async function reconcileActiveFileWithTree(
   }
   }))
 
+  storeBox.current = store
+
   // ---- 同 absPath 写租约接线：跟随活动文件 acquire/release/同步 ----
   {
     let leasedDocKey: string | null = null
@@ -6645,34 +6680,14 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   }
 }
 
-// 窗口缩小时，已存的侧边栏宽度可能超过可用上限，监听 resize 被动收敛。
-// 使用 requestAnimationFrame 防抖，且仅在当前宽度真正超出可用上限时才 set，避免窗口放大或微调触发的多余渲染。
+// 窗口尺寸变化时只同步视口宽度并触发窄窗自适应协调（不覆盖用户持久化的 leftPaneWidth/rightPaneWidth）。
 if (typeof window !== 'undefined') {
   let resizeRafId: number | null = null
   window.addEventListener('resize', () => {
     if (resizeRafId !== null) return
     resizeRafId = window.requestAnimationFrame(() => {
       resizeRafId = null
-      const current = useWorkbenchStore.getState()
-      if (!(current.sidebarOpen && kbSidebarHasPanels(current))) return
-      const winW = window.innerWidth
-      const nextState: Partial<WorkbenchStoreState> = {}
-      let leftW = current.leftPaneWidth
-      if (kbSecondaryExpanded(current) && !current.isLeftCollapsed) {
-        const minLeft = current.leftPaneMinWidth
-        const maxLeft = Math.max(minLeft, winW - WORKBENCH_MIN_EDITOR_WIDTH - RIGHT_PANE_DUAL_MIN - 10)
-        if (leftW > maxLeft) {
-          leftW = maxLeft
-          nextState.leftPaneWidth = leftW
-        }
-      }
-      const clampedRight = clampRightPaneWidth(current.rightPaneWidth, winW, leftW, current.isLeftCollapsed, kbSecondaryExpanded(current))
-      if (clampedRight !== current.rightPaneWidth) {
-        nextState.rightPaneWidth = clampedRight
-      }
-      if (Object.keys(nextState).length > 0) {
-        useWorkbenchStore.setState(nextState)
-      }
+      useWorkbenchStore.getState().syncViewportWidth(window.innerWidth)
     })
   })
 }

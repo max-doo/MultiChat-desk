@@ -5,7 +5,8 @@ export default defineConfig({
   test: {
     include: [
       'src/renderer/src/components/workbench/markdown/**/*.test.ts',
-      'src/renderer/src/utils/diff*.test.ts'
+      'src/renderer/src/utils/diff*.test.ts',
+      'src/renderer/src/utils/workbenchLayoutWidth.test.ts'
     ],
     environment: 'node',
     testTimeout: 30000

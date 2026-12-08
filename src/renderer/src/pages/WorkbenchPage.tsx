@@ -2,16 +2,16 @@ import { useEffect, useState, useCallback } from 'react'
 import {
   useWorkbenchStore,
   WORKBENCH_MIN_EDITOR_WIDTH,
+  KB_DOCK_WIDTH,
+  KB_PRIMARY_WIDTH_MIN,
   EDITOR_BROWSER_PANE_KEY,
   webTabPathOf
 } from '../store/workbenchStore'
+import { computeWorkbenchLayout } from '../utils/workbenchLayoutWidth'
 import { useAppStore } from '../store/appStore'
 import WorkbenchFileTree from '../components/workbench/WorkbenchFileTree'
 import WorkbenchEditor from '../components/workbench/WorkbenchEditor'
-import KbSidebarPanelsHost, {
-  KB_DOCK_WIDTH,
-  KB_SECONDARY_BODY_MIN
-} from '../components/workbench/KbSidebarPanelsHost'
+import KbSidebarPanelsHost from '../components/workbench/KbSidebarPanelsHost'
 import WorkbenchWebTabsHost from '../components/workbench/WorkbenchWebTabsHost'
 import WorkbenchQuickOpenModal from '../components/workbench/WorkbenchQuickOpenModal'
 import { requestUploadNodesToAi, routeAskSidebarToPanel } from '../components/workbench/workbenchAiEvents'
@@ -28,7 +28,9 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
   const isInitialized = useWorkbenchStore((s) => s.isInitialized)
   const initWorkbench = useWorkbenchStore((s) => s.initWorkbench)
   const leftPaneWidth = useWorkbenchStore((s) => s.leftPaneWidth)
+  const leftPaneMinWidth = useWorkbenchStore((s) => s.leftPaneMinWidth)
   const rightPaneWidth = useWorkbenchStore((s) => s.rightPaneWidth)
+  const viewportWidth = useWorkbenchStore((s) => s.viewportWidth)
   const isLeftCollapsed = useWorkbenchStore((s) => s.isLeftCollapsed)
   const sidebarOpen = useWorkbenchStore((s) => s.sidebarOpen)
   const hasKbPanels = useWorkbenchStore((s) => Object.keys(s.kbPanels).length > 0)
@@ -188,21 +190,22 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
     if (sidebarOpen) setHostMounted(true)
   }, [sidebarOpen])
 
-  // sidebarVisible 只绑 sidebarOpen：零实例时主栏空态类型选择器是唯一的无路由自助入口，
-  // 宽度归零会让它不可见（空态死胡同复活）；hasKbPanels 只参与拖拽感应等细节判定
   const sidebarVisible = sidebarOpen
   const dockVisible = secondaryOrderLen > 0
   const secondaryExpanded = sidebarOpen && secondaryOpen && dockVisible
 
-  // 右栏几何（dev-plan 宽度体系）：主栏宽 = kbPrimaryWidth（300–560 可调）/ dock 固定 36 /
-  // 副栏内容弹性 360–480。折叠态（dock-only）= 主栏宽 + 36；dock 空 = 主栏宽；
-  // 副栏展开 = rightPaneWidth（拖拽的是总宽，
-  // 副栏内容区被动吸收差额）。容器恒占 rightPaneWidth——inner 裁剪后的视觉对齐由
-  // 副栏展开态的弹性吸收保证，折叠/无副栏态内容左对齐、右侧空白裁掉（overflow hidden）。
-  const chromeWidth = kbPrimaryWidth + (dockVisible ? KB_DOCK_WIDTH : 0)
-  const containerWidth = secondaryExpanded
-    ? Math.max(rightPaneWidth, chromeWidth + KB_SECONDARY_BODY_MIN)
-    : chromeWidth
+  // 统一布局计算（偏好值与渲染值分离）：保证左栏 + 编辑区 + 主/副栏 + dock 永不超出视口
+  const layout = computeWorkbenchLayout({
+    windowWidth: viewportWidth,
+    isLeftCollapsed,
+    leftPaneWidth,
+    leftPaneMinWidth,
+    sidebarVisible,
+    dockVisible,
+    secondaryExpanded,
+    rightPaneWidth,
+    kbPrimaryWidth
+  })
 
   const startPaneDrag = useCallback(
     (
@@ -225,21 +228,37 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         side === 'left'
           ? useWorkbenchStore.getState().leftPaneWidth
           : useWorkbenchStore.getState().rightPaneWidth
-      let lastClientX = e.clientX
       let draggedPrimaryWidth = false
       const handlePointerMove = (moveEvent: PointerEvent) => {
         // 拖拽高频过程中仅更新内存状态，避免每帧高频 IPC 写盘引发界面粘滞卡顿
+        const st = useWorkbenchStore.getState()
+        const isDualExpanded = st.sidebarOpen && st.kbSecondary.open && st.kbSecondary.order.length > 0
         if (side === 'left') {
           currentWidth = setLeftPaneWidth(moveEvent.clientX, false)
-        } else if (useWorkbenchStore.getState().kbSecondary.open && useWorkbenchStore.getState().kbSecondary.order.length > 0) {
+        } else if (isDualExpanded) {
           // 副栏展开：外侧拖拽调总宽（副栏弹性吸收差额）
           currentWidth = setRightPaneWidth(window.innerWidth - moveEvent.clientX, false)
         } else {
-          // 副栏折叠/无副栏：内容宽度固定，拖拽改主栏宽度（与内部分割条同一语义）
-          const st = useWorkbenchStore.getState()
-          // 侧边栏在窗口右缘：向左拖（clientX 减小）= 变宽，delta 取反
-          const nextWidth = st.kbPrimaryWidth - (moveEvent.clientX - lastClientX)
-          lastClientX = moveEvent.clientX
+          // 副栏折叠/无副栏：绝对位置计算主栏目标宽（按当前视口剩余空间限幅，消除压缩态拖拽死区）
+          const dockW = st.kbSecondary.order.length > 0 ? KB_DOCK_WIDTH : 0
+          const splitters = st.isLeftCollapsed ? 5 : 10
+          const curLayout = computeWorkbenchLayout({
+            windowWidth: st.viewportWidth,
+            isLeftCollapsed: st.isLeftCollapsed,
+            leftPaneWidth: st.leftPaneWidth,
+            leftPaneMinWidth: st.leftPaneMinWidth,
+            sidebarVisible: st.sidebarOpen,
+            dockVisible: st.kbSecondary.order.length > 0,
+            secondaryExpanded: false,
+            rightPaneWidth: st.rightPaneWidth,
+            kbPrimaryWidth: st.kbPrimaryWidth
+          })
+          const maxPrimaryByWin = Math.max(
+            KB_PRIMARY_WIDTH_MIN,
+            window.innerWidth - curLayout.effectiveLeftWidth - WORKBENCH_MIN_EDITOR_WIDTH - splitters - dockW
+          )
+          const rawPrimary = window.innerWidth - moveEvent.clientX - dockW
+          const nextWidth = Math.max(KB_PRIMARY_WIDTH_MIN, Math.min(maxPrimaryByWin, rawPrimary))
           currentWidth = nextWidth
           draggedPrimaryWidth = true
           st.setKbPrimaryWidth(nextWidth, false)
@@ -340,7 +359,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         {!isLeftCollapsed && (
           <div
             className="h-full shrink-0 overflow-hidden"
-            style={{ width: `${leftPaneWidth}px` }}
+            style={{ width: `${layout.effectiveLeftWidth}px` }}
           >
             <WorkbenchFileTree />
           </div>
@@ -392,15 +411,24 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         )}
 
         {/* 右栏：主/副侧边栏容器（单容器 CSS 排序——面板实例池在宿主内绝对定位，
-            整体收起时 display:none 保活，副栏折叠态容器缩为 360+36 窄条） */}
+            整体收起时 display:none 保活，副栏折叠态容器缩为 主栏+dock） */}
         <div
           className="h-full shrink-0 overflow-hidden rounded-tl-xl bg-white dark:bg-gray-900 border-t border-black/5 dark:border-white/5 relative"
           style={{
-            width: sidebarVisible ? `${containerWidth}px` : 0,
+            width: sidebarVisible ? `${layout.effectiveRightWidth}px` : 0,
+            maxWidth: sidebarVisible
+              ? `calc(100% - ${!isLeftCollapsed ? `${layout.effectiveLeftWidth}px - 10px` : '5px'} - ${WORKBENCH_MIN_EDITOR_WIDTH}px)`
+              : undefined,
             display: hostMounted ? 'block' : 'none'
           }}
         >
-          {hostMounted && <KbSidebarPanelsHost isActive={isActive} />}
+          {hostMounted && (
+            <KbSidebarPanelsHost
+              isActive={isActive}
+              effectivePrimaryWidth={layout.effectivePrimaryWidth}
+              effectiveRightWidth={layout.effectiveRightWidth}
+            />
+          )}
         </div>
 
         {/* 当拖拽工作区文件且视野内没有 AI 面板时，右侧显示展开停靠感应区（绝对浮层，避免挤压中间编辑器导致抖动） */}
