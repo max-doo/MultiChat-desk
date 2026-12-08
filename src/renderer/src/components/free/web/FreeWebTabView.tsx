@@ -31,6 +31,11 @@ import {
   markBrowserNavigation
 } from '../../../services/browserHistoryBridge'
 import {
+  registerCaptureContext,
+  unregisterCaptureContext
+} from '../../../utils/annotationCaptureContext'
+import { useAppStore } from '../../../store/appStore'
+import {
   BROWSER_HISTORY_GESTURE_INSTALL_SCRIPT,
   BROWSER_HISTORY_GESTURE_QUERY_SCRIPT
 } from '../../../../../shared/utils/webviewScripts'
@@ -112,6 +117,7 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       return () => {
         for (const wcId of registry) {
           void window.api.registerWebviewType(wcId, 'ai').catch(() => undefined)
+          unregisterCaptureContext(wcId)
         }
         registry.clear()
       }
@@ -234,6 +240,12 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       onWebviewReady: (wcId: number) => {
         registeredWcIdsRef.current.add(wcId)
         void window.api.registerWebviewType(wcId, 'browser').catch(() => undefined)
+        // 采集上下文登记：文档工作台内嵌的浏览器面板属于工作台宿主，
+        // 否则 captureContextOf 落回 'global'，「摘录为文档」在划词菜单被静默裁剪。
+        registerCaptureContext(
+          wcId,
+          useAppStore.getState().productMode === 'workbench' ? 'workbench' : 'global'
+        )
         // browser-use 登记：wcId 不变则幂等跳过（dom-ready 每次导航都触发 report）；
         // wcId 变化（崩溃重建）则先注销旧绑定再登记新目标。
         const prevWcId = browserUseWcIdRef.current

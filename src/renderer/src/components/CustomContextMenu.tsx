@@ -11,8 +11,10 @@ import { captureContextOf } from '../utils/annotationCaptureContext'
 import { useAppStore } from '../store/appStore'
 import { useFreeWorkbenchStore, selectOrderedPanes } from '../store/freeWorkbenchStore'
 import FreeCompanionMenu from './free/FreeCompanionMenu'
+import { formatCompanionQuote } from './free/freeCompanion'
 import { AppIcon } from './icons/AppIcon'
 import { requestAskWebview, requestSendImageToAi } from './workbench/workbenchAiEvents'
+import { kbAgentKeyOfPanel } from './workbench/kbPanelKeys'
 import {
   copyHtmlImageToClipboard,
   copyImageElementToClipboard
@@ -176,9 +178,53 @@ export default function CustomContextMenu(): JSX.Element | null {
         captureContextOf(data.wcId) !== 'workbench'
           ? data.items.filter((entry) => !('key' in entry && entry.key === 'excerpt'))
           : data.items
+      // 作用域隔离兜底：整页剪藏（clip_*）是页面级动作，不属于划词菜单。
+      // 主进程按 !selectedText 门控注入，渲染层再按 selectionText 过滤一遍——
+      // 选区语义的最后防线，主侧任何回归都不至于把整页动作混进划词菜单。
+      if (data.selectionText?.trim()) {
+        items = items.filter(
+          (entry) => !('key' in entry && (entry.key === 'clip_send' || entry.key === 'clip_save_note'))
+        )
+      }
       // 自由工作台无选区菜单：侧边栏提问不适用于 pane 拓扑（2.6 伴读菜单取代之）
       if (useAppStore.getState().productMode === 'free_workbench') {
         items = items.filter((entry) => !('key' in entry && entry.key === 'sidebar_ask'))
+      }
+      // 文档工作台：划词直发本地 Agent 输入框（只写草稿不自动发送）。
+      // 渲染层注入而非主进程条目——路由/草稿/聚焦全部是渲染层 store 语义，
+      // 且其他产品模式（快捷窗口/任务/辩论）没有 Agent 面板不该出现该入口。
+      const selectionPayload = data.selectionText?.trim()
+      if (selectionPayload && useAppStore.getState().productMode === 'workbench') {
+        const agentItem: ExtendedMenuItem = {
+          key: 'agent_append',
+          label: '发送到 Agent',
+          icon: 'smart_toy',
+          action: () => {
+            const workbench = useWorkbenchStore.getState()
+            const panelId = workbench.routeKbPanel('agent')
+            if (!panelId) return
+            const panel = useWorkbenchStore.getState().kbPanels[panelId]
+            if (!panel) return
+            // 引号包装与自由伴读注入同一格式，标识这是引用内容而非用户指令
+            getAgentSessionStore(kbAgentKeyOfPanel(panel) as AgentInstanceKey)
+              .getState()
+              .appendPromptText(formatCompanionQuote(selectionPayload))
+            window.requestAnimationFrame(() => {
+              const host = document.querySelector(`[data-kb-panel="${panelId}"]`)
+              const textarea = host?.querySelector('textarea')
+              if (textarea instanceof HTMLTextAreaElement) {
+                textarea.focus()
+                textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+              }
+            })
+          }
+        }
+        const askIndex = items.findIndex((entry) => 'key' in entry && entry.key === 'sidebar_ask')
+        if (askIndex >= 0) {
+          items.splice(askIndex + 1, 0, agentItem)
+        } else {
+          items.push(agentItem)
+        }
       }
       if (items.length === 0) return
       setMenuState({
