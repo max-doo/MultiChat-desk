@@ -5,6 +5,7 @@ import { join } from 'path'
 import { execFile, execFileSync } from 'child_process'
 import { app, webContents } from 'electron'
 import type { IPty } from 'node-pty'
+import { enumerateWindowsProcessTable } from './winProcessTable'
 import type {
   TerminalCreateOptions,
   TerminalDataEvent,
@@ -21,12 +22,14 @@ import type {
  * 用户本人即权限主体（同系统终端语义）。会话绑定创建它的 webContents，
  * 窗口/渲染进程销毁时自动回收，应用退出时统一清理。
  *
- * kill 语义是杀进程树：Windows 走 taskkill /T（同步，保证先于 pty.kill），
- * POSIX 走进程组信号。覆盖范围限于 kill 时仍在 shell 父链下的进程——
- * Start-Process 等直接子孙可杀；start /b、wmic、计划任务等脱离父链重挂
- * 的进程不在回收范围（Windows 平台限制，完备杀树需 Job Object，未实现）。
- * taskkill 单次固有成本约 200ms 且同步执行：单会话 kill 可忽略，关窗批量
- * 回收多会话时主进程 event loop 会有可感知冻结，属知情取舍。
+ * kill 语义是杀进程树：Windows 先经 winProcessTable 内核枚举（进程内毫秒级）
+ * 解析出全部子孙，再逐一直接 TerminateProcess（process.kill），最后 pty.kill()
+ * 收尾 shell 本体——全程进程内同步完成，无 taskkill 子进程开销（实测单次
+ * ~200-750ms 且 execFileSync 会冻结主进程 event loop）；内核枚举失败的罕见
+ * 场景回退 taskkill /T 同步调用（保证先于 pty.kill 的正确性优先）。POSIX 走
+ * 进程组信号。覆盖范围限于 kill 时仍在 shell 父链下的进程——Start-Process
+ * 等直接子孙可杀；start /b、wmic、计划任务等脱离父链重挂的进程不在回收
+ * 范围（Windows 平台限制，完备杀树需 Job Object，未实现）。
  * PID 复用残余风险：shell OS 级已死、onExit 未派发的毫秒窗口内 kill 会对
  * 死 PID 执行 taskkill——找不到进程则静默失败；PID 被即刻复用的误杀概率
  * 极低，接受。
@@ -378,6 +381,43 @@ export class TerminalService {
 
   private killProcessTree(pid: number): void {
     if (process.platform === 'win32') {
+      // 主路径：内核枚举进程表（进程内毫秒级）→ BFS 收集子孙 → 逐一
+      // process.kill（Windows 下即 TerminateProcess）。全部在枚举→杀进程
+      // 之间无 await 的同步窗口内完成，快照内名单不受重挂影响。
+      const table = enumerateWindowsProcessTable()
+      if (table) {
+        const childrenByPpid = new Map<number, number[]>()
+        for (const row of table) {
+          if (row.ppid <= 0) continue
+          const list = childrenByPpid.get(row.ppid)
+          if (list) list.push(row.pid)
+          else childrenByPpid.set(row.ppid, [row.pid])
+        }
+        // BFS 顶向下：先杀浅层祖先。根（shell 本体）不在名单内，由 pty.kill() 收尾
+        const descendants: number[] = []
+        const queue = [...(childrenByPpid.get(pid) ?? [])]
+        const seen = new Set<number>([pid])
+        while (queue.length > 0) {
+          const childPid = queue.shift() as number
+          if (seen.has(childPid)) continue
+          seen.add(childPid)
+          descendants.push(childPid)
+          for (const grandchild of childrenByPpid.get(childPid) ?? []) {
+            if (!seen.has(grandchild)) queue.push(grandchild)
+          }
+        }
+        for (const targetPid of descendants) {
+          try {
+            process.kill(targetPid)
+          } catch {
+            // 已退出（ESRCH）或权限不足（EPERM，如提权子进程）——尽力而为
+          }
+        }
+        return
+      }
+      // 兜底：内核枚举不可用（ffi 加载失败等罕见场景）时回退 taskkill。
+      // 必须同步——反过来 shell 已死时 /T 按 PID 找不到树，孙进程会漏杀；
+      // 正确性优先于这 200-750ms 的主进程冻结。
       try {
         execFileSync('taskkill.exe', ['/T', '/F', '/PID', String(pid)], { timeout: 3000, stdio: 'ignore' })
       } catch {
@@ -436,9 +476,11 @@ export class TerminalService {
   /**
    * 进程树查询（terminal:getProcessTree）：按会话 shell pid 枚举全部子孙进程。
    *
-   * 批量契约：多会话合并为单次系统查询——Windows 走 PowerShell CIM 一次全表
-   * （Get-CimInstance Win32_Process ~300ms 冷启动成本），JS 侧在内存中为全部
-   * 会话建树，N 个会话也只付一次成本；POSIX 用 ps 一次全表同理。
+   * 批量契约：多会话合并为单次系统查询——Windows 走 winProcessTable 内核枚举
+   * （进程内毫秒级，无子进程冷启动成本；替代原 powershell+CIM 方案的 3-5s 阻塞），
+   * JS 侧在内存中为全部会话建树，N 个会话也只付一次成本；POSIX 用 ps 一次全表同理。
+   * Windows 内核枚举拿不到 commandLine（命令行在 PEB 内需逐进程读内存），恒为空串，
+   * 确认框按进程名+PID 展示。
    *
    * 设计契约（dev-plan 终端关闭确认一节）：
    * - 深度不限（pnpm → node → vite 链常超 4 层），单会话数量上限 20 条展示；
@@ -493,53 +535,16 @@ export class TerminalService {
 
   /**
    * 单次系统全表查询。返回 null 表示查询失败（调用方整体降级为空表）。
-   * Windows：CIM JSON 输出（UTF-8 强制，防中文进程名乱码）；
+   * Windows：内核 FFI 枚举，同步完成（微秒级），包装为 Promise 统一接口；
    * POSIX：ps -eo 三列解析（comm 无空格，args 取其余）。
    */
   private queryProcessTable(): Promise<Array<{ pid: number; ppid: number; name: string; commandLine: string }> | null> {
     if (process.platform === 'win32') {
-      return new Promise((resolve) => {
-        const script =
-          '[Console]::OutputEncoding=[Text.Encoding]::UTF8;' +
-          'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress'
-        execFile(
-          windowsPowerShellPath(),
-          ['-NoProfile', '-NonInteractive', '-Command', script],
-          { timeout: 8000, maxBuffer: 8 * 1024 * 1024 },
-          (err, stdout) => {
-            if (err) {
-              resolve(null)
-              return
-            }
-            try {
-              const raw = JSON.parse(stdout.trim() || '[]') as Array<{
-                ProcessId: number
-                ParentProcessId: number
-                Name?: string
-                CommandLine?: string | null
-              }> | {
-                ProcessId: number
-                ParentProcessId: number
-                Name?: string
-                CommandLine?: string | null
-              }
-              const rows = Array.isArray(raw) ? raw : [raw]
-              resolve(
-                rows
-                  .filter((row) => typeof row?.ProcessId === 'number')
-                  .map((row) => ({
-                    pid: row.ProcessId,
-                    ppid: row.ParentProcessId ?? 0,
-                    name: typeof row.Name === 'string' ? row.Name : '',
-                    commandLine: typeof row.CommandLine === 'string' ? row.CommandLine : ''
-                  }))
-              )
-            } catch {
-              resolve(null)
-            }
-          }
-        )
-      })
+      const table = enumerateWindowsProcessTable()
+      if (!table) return Promise.resolve(null)
+      return Promise.resolve(
+        table.map((row) => ({ pid: row.pid, ppid: row.ppid, name: row.name, commandLine: '' }))
+      )
     }
     return new Promise((resolve) => {
       execFile(
