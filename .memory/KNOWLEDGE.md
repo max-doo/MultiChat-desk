@@ -1156,6 +1156,10 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **验收返修不能只信开发者自测脚本的通过结论**：返修者的 killtree 脚本只覆盖了 `Start-Process -WindowStyle Hidden` 这一种进程拓扑，把"脱离树孙进程"场景漏掉；独立复核要主动构造更深层/更刁钻的边界（cmd 中转 start /b、WMI 创建、Job 对象等），并解剖根因（WMI 查 ParentProcessId 确认重挂）而不是停留在"进程死了没"的二值观察。
 - **xterm.js 超链接能力分两层且默认不可用**：纯文本 URL 探测不在核心，必须显式 loadAddon(@xterm/addon-web-links)；OSC 8 链接核心支持但未配 `linkHandler` 时默认走浏览器 confirm + window.open（Electron 里是不可控的新窗口）。激活回调收到的第一参是原始 MouseEvent，可自行按 ctrlKey/metaKey 门槛（xterm 核心不做修饰键判定，裸点击即激活）。版本搭配陷阱：addon-web-links 0.12 stable peer 停在 xterm 5 系，0.13 beta 系列 peer 全部指向 xterm 6.1.0-beta.x，与 xterm 6.0.0 stable 搭配需在 package.json 写 `pnpm.peerDependencyRules.allowedVersions` 声明（beta.311 实测仅用 registerLinkProvider/buffer API 等稳定公开接口，与 6.0.0 运行时兼容）。
 
+- **终端 bootCommand 的跨模块投递用模块级注册表而非 tab 快照**（2026-12-08 脚本运行编排实证）：启动命令不持久化是刻意安全决策（重启恢复的标签不偷偷自动执行），因此不能进 tab 状态；FreeTerminalPaneContent 内部的 bootCommandsRef 只有「+」菜单 newTab 通道可达。外部编排（脚本运行等）经 bootCommandRegistry.ts 模块级 Map 投递，spawn 首帧 consume 一次性消费；spawnGen 代际守卫天然消化 StrictMode 双挂载抢跑——优于外部订阅 sessionId 再 write 的方案（后者有双挂载竞态：首个 session 写命令后即被卸载杀死）。手动重开终端会话得到的是不带命令的全新 shell，不再是原脚本运行，追踪订阅应在首次捕获 sessionId 后即取消，respawn 后的新 sessionId 绝不能按「停止竞态」误杀。
+- **TerminalService 对 Windows 的 bash 预设静默回退 powershell**：`shell: 'bash'` 在 Windows 上不是 git-bash（需显式 executable 指定），功能判定时不能把 bash 预设当 Windows 可用前提——.sh 脚本运行入口在 Windows 索性不开放，误判可运行比缺失入口更糟。脚本运行编排（scriptRunner.ts）按平台分派：Windows .bat/.cmd 经 cmd + call（脚本退出后回交互循环）、.ps1 经 powershell -ExecutionPolicy Bypass -File 内层命令行（不改用户全局策略）、.js/.py 走 cmd + PATH 解释器；POSIX 按扩展名映射 bash/zsh/pwsh/node/python3。
+
+
 ### 原型与视觉验收
 
 - **CDP 行为验收的 DOM 选择器要按几何特征过滤目标元素，同 title/class 的重复元素是常态**（2026-12-07 splitter 拖拽验收实证）：Electron 应用窗口顶栏与内容区常存在同 title 的拖拽柄（「拖拽调整侧边栏宽度」顶栏 38px 窗口拖拽柄 vs 工作区全高分栏 splitter），`querySelector` 首个命中或 `offsetParent !== null` 过滤都无法区分（两者都可见）——测试对着错误元素派发事件得到恒零 delta，极易误判为功能 bug。判别用几何特征（高度 > 100、x 坐标区间、父链类名），且任何拖拽类验收 delta 为零时先 dump 全部候选元素几何再下结论。另外合成 PointerEvent 没有真实指针，`setPointerCapture` 必抛 NotFoundError——实现侧应对其 try/catch 容错（捕获失败不阻断 window 级 move/up 监听链路），既提升真实环境健壮性也让 CDP 验收可行。

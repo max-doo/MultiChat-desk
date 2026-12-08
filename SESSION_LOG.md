@@ -1,6 +1,27 @@
 
 
+## 2026-12-08
+
+### 00:31 | Codex
+
+- done: 文档工作台可运行脚本一键执行/终止：文件树右键「在终端中运行」+代码编辑器头部运行/终止按钮，脚本经终端面板 PTY 执行（输出留档可复查），终止杀进程树，重跑原位替换标签；.bat/.cmd/.ps1/.js/.py 判定，Windows .sh 不开放（bash 预设静默回退 powershell）
+- context: 用户要求：文档工作台直接启动可运行脚本（.bat 等）、编辑器头部运行按钮、一键终止；web 程序 Ctrl+点击终端链接在浏览器面板打开的链路此前已存在无需改动
+- added:
+  - `src/renderer/src/services/scriptRunner.ts`
+  - `src/renderer/src/components/free/terminal/bootCommandRegistry.ts`
+- modified:
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+- lesson(promoted): 终端 bootCommand 的跨模块投递不能进 tab 快照（不持久化是刻意安全决策），模块级注册表+spawn 代际守卫天然消化 StrictMode 双挂载，优于外部订阅 sessionId 写命令的竞态方案；TerminalService 对 Windows bash 预设静默回退 powershell，功能判定时不要把 shell:bash 当作 Windows 可用前提
+
 ## 2026-12-07
+
+### 23:04 | Codex
+
+- done: 提交全部本地改动，按主题拆分为 4 个 commit：StrictMode 双链 chip 修复、dock 右键菜单捕获层修复、网页标签双向拖拽移动功能、记忆层同步
+- context: 用户指令：提交修改；沿用按独立可逆主题分组的习惯，工作区已清空
 
 ### 22:52 | Codex
 
