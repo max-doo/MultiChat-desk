@@ -551,32 +551,32 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
               />
             </div>
 
-            <div className={`flex items-center ${kbCompactHeader ? 'gap-1.5' : 'gap-3'} group ${draggableHeader ? 'no-drag' : ''}`}>
+            <div className={`flex items-center gap-1.5 group ${draggableHeader ? 'no-drag' : ''}`}>
               <button
                 type="button"
                 onClick={handleGoBack}
                 disabled={!canGoBack}
-                className={`flex items-center justify-center rounded-full transition-all opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto ${canGoBack ? 'text-text-secondary hover:text-primary' : 'text-text-secondary'}`}
+                className={`w-7 h-7 rounded-md flex items-center justify-center transition-all opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto ${canGoBack ? 'text-gray-400 hover:text-gray-700 hover:bg-black/[0.06]' : 'text-gray-300'}`}
                 title="后退"
               >
-                <AppIcon name="arrow_back" size={20} />
+                <AppIcon name="arrow_back" size={18} />
               </button>
               <button
                 type="button"
                 onClick={handleGoForward}
                 disabled={!canGoForward}
-                className={`flex items-center justify-center rounded-full transition-all opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto ${canGoForward ? 'text-text-secondary hover:text-primary' : 'text-text-secondary'}`}
+                className={`w-7 h-7 rounded-md flex items-center justify-center transition-all opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto ${canGoForward ? 'text-gray-400 hover:text-gray-700 hover:bg-black/[0.06]' : 'text-gray-300'}`}
                 title="前进"
               >
-                <AppIcon name="arrow_forward" size={20} />
+                <AppIcon name="arrow_forward" size={18} />
               </button>
               <button
                 type="button"
                 onClick={handleRefresh}
-                className="flex items-center justify-center rounded-full text-text-secondary hover:text-primary transition-colors"
+                className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors"
                 title="刷新当前窗口"
               >
-                <AppIcon name="refresh" size={20} />
+                <AppIcon name="refresh" size={18} />
               </button>
               {selectors?.newConversationUrl &&
                 (productMode === 'task_assignment' || onNewConversation) && (
@@ -584,14 +584,14 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                     type="button"
                     onClick={onNewConversation ?? handleNewConversation}
                     disabled={isLockedModel}
-                    className={`flex items-center justify-center rounded-full transition-colors ${isLockedModel ? 'opacity-30 cursor-not-allowed text-text-secondary' : 'text-text-secondary hover:text-primary'}`}
+                    className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors ${isLockedModel ? 'text-gray-300 cursor-not-allowed' : 'text-gray-400 hover:text-gray-700 hover:bg-black/[0.06]'}`}
                     title={
                       isLockedModel
                         ? '当前模型参与了全局会话，请使用底部的全局新对话按钮'
                         : '新对话'
                     }
                   >
-                    <AppIcon name="annotation" size={20} />
+                    <AppIcon name="annotation" size={18} />
                   </button>
                 )}
               {headerActions}

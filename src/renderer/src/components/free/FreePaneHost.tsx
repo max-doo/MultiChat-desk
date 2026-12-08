@@ -67,7 +67,7 @@ function PaneCloseButton({ paneId }: PaneCloseButtonProps): JSX.Element {
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => setConfirmRequest({ kind: 'closePane', id: paneId })}
       title="关闭"
-      className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0"
+      className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0"
     >
       <AppIcon name="close" size={18} />
     </button>
@@ -129,7 +129,7 @@ function PaneMaximizeButton({ paneId }: { paneId: string }): JSX.Element {
       onClick={() => toggleMaximize(paneId)}
       title={isMaximized ? '还原 Esc' : `最大化 ${modShortcutLabel('m', { shift: true })}`}
       aria-label={isMaximized ? '还原' : '最大化'}
-      className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors shrink-0"
+      className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors shrink-0"
     >
       <AppIcon name={isMaximized ? 'compress' : 'center_focus_strong'} size={16} />
     </button>

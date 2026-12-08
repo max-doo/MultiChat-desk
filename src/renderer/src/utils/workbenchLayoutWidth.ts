@@ -15,7 +15,7 @@ export const WORKBENCH_MAX_LEFT_WIDTH = 480
 export const KB_DOCK_WIDTH = 36
 export const KB_PRIMARY_WIDTH_DEFAULT = 360
 export const KB_PRIMARY_WIDTH_MIN = 300
-export const KB_PRIMARY_WIDTH_MAX = 560
+export const KB_PRIMARY_WIDTH_MAX = 960
 
 export const KB_SECONDARY_BODY_DEFAULT = 360
 export const KB_SECONDARY_BODY_MIN = 300
