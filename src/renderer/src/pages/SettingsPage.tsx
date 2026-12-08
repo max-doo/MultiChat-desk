@@ -1239,7 +1239,7 @@ export default function SettingsPage(): JSX.Element {
                 <SectionHeader
                   icon="verified_user"
                   title="站点登录辅助"
-                  description="应对 Google 等平台的嵌入式浏览器风控拦截"
+                  description="仅当应用内登录受阻时使用的备用工具"
                 />
                 <SessionAuthSection />
               </section>

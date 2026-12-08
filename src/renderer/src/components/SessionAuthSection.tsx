@@ -48,6 +48,7 @@ function FeedbackBanner({
 }
 
 export default function SessionAuthSection(): JSX.Element {
+  const [expanded, setExpanded] = useState(false)
   const [startingExternalLogin, setStartingExternalLogin] = useState(false)
   const [externalAuthStatus, setExternalAuthStatus] = useState<ExternalAuthStatus | null>(null)
   const [confirmingClearGoogle, setConfirmingClearGoogle] = useState(false)
@@ -95,6 +96,12 @@ export default function SessionAuthSection(): JSX.Element {
   const isWaitingBrowser = externalAuthStatus?.phase === 'waiting_browser'
   const isExtracting = externalAuthStatus?.phase === 'extracting'
   const externalBusy = startingExternalLogin || isWaitingBrowser || isExtracting
+
+  useEffect(() => {
+    if (isWaitingBrowser || isExtracting) {
+      setExpanded(true)
+    }
+  }, [isWaitingBrowser, isExtracting])
 
   const handleStartExternalGoogleLogin = async (): Promise<void> => {
     if (externalBusy) return
@@ -206,16 +213,40 @@ export default function SessionAuthSection(): JSX.Element {
   }
 
   return (
-    <div className="space-y-4 rounded-xl glass-panel p-4">
-      {/* Block 1: 系统浏览器登录并自动同步 + Google 登录态清理 */}
-      <div className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <div className="text-body font-medium text-text-primary">系统浏览器登录并自动同步</div>
-            <div className="mt-0.5 text-caption text-text-secondary">
-              自动拦截或手动拉起本机 Chrome / Edge 独立窗口完成 Google 登录，关闭浏览器后自动读取 Cookie 同步到应用（不影响日常浏览器数据与其他平台）
-            </div>
+    <div className="rounded-xl glass-panel p-4">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((prev) => !prev)}
+        className="flex w-full items-center justify-between gap-4 text-left"
+      >
+        <div className="min-w-0">
+          <div className="text-body font-medium text-text-primary">登录异常排错</div>
+          <div className="mt-0.5 text-caption text-text-secondary">
+            外部浏览器同步、Cookie 导入与清除 Google 登录态
           </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1 text-label text-text-secondary">
+          <span>{expanded ? '收起' : '展开'}</span>
+          <AppIcon
+            name="expand_more"
+            size={16}
+            className={`transition-transform ${expanded ? 'rotate-180' : ''}`}
+          />
+        </div>
+      </button>
+
+      {expanded && (
+        <div className="mt-4 space-y-4 border-t border-black/5 pt-4 dark:border-white/5">
+          {/* Block 1: 系统浏览器登录并自动同步 + Google 登录态清理 */}
+          <div className="space-y-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="text-body font-medium text-text-primary">系统浏览器登录并自动同步</div>
+                <div className="mt-0.5 text-caption text-text-secondary">
+                  仅当应用内登录触发风控拦截时作为兜底，拉起本机 Chrome / Edge 独立窗口完成 Google 登录，关闭浏览器后自动读取 Cookie 同步到应用（不影响日常浏览器数据与其他平台）
+                </div>
+              </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {isWaitingBrowser ? (
               <>
@@ -390,7 +421,9 @@ export default function SessionAuthSection(): JSX.Element {
             onDismiss={() => setImportFeedback(null)}
           />
         )}
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
