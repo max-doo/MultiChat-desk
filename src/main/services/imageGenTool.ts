@@ -93,16 +93,12 @@ export async function createImageGenTool(workspaceCwd?: string) {
     name: 'image_gen',
     label: 'Image Generation',
     description:
-      '通过 MultiDeck 已登录的 AI 平台调用其原生 AI 生图能力，生成图片并落盘到当前工作区的 .multideck/image/ 目录。' +
-      '返回图片本地绝对路径列表（通常 1 张）与会话 URL。支持的平台：chatgpt/gemini/grok/qwen/doubao/yiyan/yuanbao；' +
-      '默认 platform=auto 自动挑选已登录且生图下载链路已适配的平台。',
+      '通过 MultiDeck 已登录平台调用原生 AI 生图，图片落盘工作区 .multideck/image/，返回本地绝对路径与会话 URL；' +
+      '默认 platform=auto 自动挑选已适配平台。',
     promptSnippet: 'generate images via logged-in AI platforms, returns local file paths',
     promptGuidelines: [
       'Use image_gen when the user asks to generate, draw, or create an image/illustration/artwork.',
-      'Pass images (absolute file paths) to do image-to-image / reference-based generation. Omit images for pure text-to-image.',
-      'Prefer the default platform="auto"; only pin a platform when the user names one.',
       'The returned paths point into the workspace .multideck/image/ directory. Read/copy the file from there if the user wants it elsewhere.',
-      'In your final response, mention each generated image path inline using backticks (e.g. `C:\\path\\to\\image.png`).'
     ],
     parameters: Type.Object({
       prompt: Type.String({ description: '图像描述（自然语言，会原样发给平台）' }),
@@ -113,10 +109,8 @@ export async function createImageGenTool(workspaceCwd?: string) {
         })
       ),
       platform: Type.Optional(
-        Type.Union(
-          PLATFORM_IDS.map((id) => Type.Literal(id)) as unknown as [ReturnType<typeof Type.Literal>, ...ReturnType<typeof Type.Literal>[]],
-          { description: '目标平台；auto 自动挑选已登录且生图下载链路已适配的平台' }
-        )
+        // enum 折叠的辩护见 webSearchTool.ts platform 注释。
+        Type.Unsafe({ type: 'string', enum: [...PLATFORM_IDS], description: '目标平台；auto 自动挑选已登录且生图下载链路已适配的平台' })
       ),
       timeout_sec: Type.Optional(
         Type.Number({ description: '任务硬超时秒数，默认 600s', minimum: 30, maximum: AGENT_TASK_MAX_TIMEOUT_MS / 1000 })

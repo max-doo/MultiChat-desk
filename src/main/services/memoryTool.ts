@@ -78,28 +78,25 @@ export async function createMemoryTool(cwd: string, agentDir: string) {
     name: 'write_memory',
     label: 'Write Memory',
     description:
-      '写入/更新/删除持久记忆。target: global=全局 MEMORY.md 通用记忆（跨项目）；' +
-      'project=当前项目记忆（详情页 .multideck/memory/<key>.md + AGENTS.md 索引行原子同步）；' +
-      'rules=全局用户规则文件 AGENTS.md 的 ## 小节（用户每次都会收到批准请求）。' +
-      'action: upsert 按 key 新增或替换；remove 按 key 删除；rewrite 整体重写' +
-      '（global=MEMORY.md 全文，project=索引区，rules 不支持）；rebuild-index 仅 project，' +
-      '从详情页扫描重建索引区。行数上限 ' + MEMORY_LINE_CAP + '，超限会被拒绝。',
+      '写入/更新/删除持久记忆。target 与 action 的取值语义见各参数描述。' +
+      '行数上限 ' + MEMORY_LINE_CAP + '，超限会被拒绝。',
     promptSnippet: 'persist high-value facts, corrections, and preferences across sessions',
     promptGuidelines: [
-      'Write memory only when it passes all three gates from the memory_system instructions: high value, non-derivable, valid across sessions. When in doubt, do not write.',
-      'Use target="project" for project-specific facts (key = detail-page slug, title = one-line index summary with trigger words), target="global" for cross-project facts.',
       'Long-term behavioral rules ("always do X") belong in AGENTS.md, not memory: use target="rules" for global rules (user approval is required every time) or edit the project AGENTS.md rules region with normal file tools.',
-      'When a fact changes, upsert the same key to supersede the old entry — never keep contradicting entries side by side.',
       'If a write is rejected for exceeding the line cap, read the file, merge and condense entries, then use action="rewrite" once.'
     ],
     parameters: Type.Object({
-      target: Type.Union([Type.Literal('global'), Type.Literal('project'), Type.Literal('rules')], {
+      // enum 折叠的辩护见 webSearchTool.ts platform 注释。
+      target: Type.Unsafe({
+        type: 'string',
+        enum: ['global', 'project', 'rules'],
         description: 'global=全局记忆 MEMORY.md；project=项目记忆（详情页+索引）；rules=全局用户规则 AGENTS.md（每次需用户批准）'
       }),
-      action: Type.Union(
-        [Type.Literal('upsert'), Type.Literal('remove'), Type.Literal('rewrite'), Type.Literal('rebuild-index')],
-        { description: 'upsert 新增/替换；remove 删除；rewrite 整体重写；rebuild-index 重建项目索引（仅 project）' }
-      ),
+      action: Type.Unsafe({
+        type: 'string',
+        enum: ['upsert', 'remove', 'rewrite', 'rebuild-index'],
+        description: 'upsert 新增/替换；remove 删除；rewrite 整体重写（global=MEMORY.md 全文，project=索引区，rules 不支持）；rebuild-index 重建项目索引（仅 project）'
+      }),
       key: Type.Optional(
         Type.String({ description: '条目键：1-64 位小写字母/数字/连字符。project 为详情页 slug；global 为条目键；rules 为 ## 小节标题' })
       ),

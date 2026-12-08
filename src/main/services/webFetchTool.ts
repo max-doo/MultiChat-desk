@@ -33,14 +33,10 @@ export async function createWebFetchTool(archiveDir: string) {
     name: 'web_fetch',
     label: 'Web Fetch',
     description:
-      '直接抓取指定 URL 的网页并提取正文，转换为 Markdown 返回。' +
-      '本地直连、速度快（通常几秒），适合精确阅读 web_search 发现的来源链接或用户给出的 URL。' +
-      '长页面分页返回：用 offset 参数续读后续片段；完整正文同时存档到本地文件。' +
-      '不能执行 JavaScript，纯前端渲染（SPA）的页面可能提取不到内容。',
+      '直接抓取 URL 网页提取正文转 Markdown；长页面用 offset 分页续读，完整正文存档本地文件。' +
+      '不执行 JavaScript，纯前端渲染（SPA）页面可能提取不到内容。',
     promptSnippet: 'fetch a URL and extract its main content as Markdown, paginated for long pages',
     promptGuidelines: [
-      'Use web_fetch when you have a specific URL to read: a link from web_search results, a URL given by the user, or a documentation page.',
-      'Use web_search instead when you only have a topic/keyword and need to discover sources.',
       'When the output shows truncation ("chars X-Y of Z"), call again with offset=Y to continue reading.',
       'If the result warns about extraction quality or JS-rendered pages, do not trust partial content silently; consider web_search as a fallback for that source.',
       'The full content is archived to the archiveFile path; re-read that file with read/shell tools if you need to grep or re-inspect it.',

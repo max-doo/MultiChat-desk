@@ -130,26 +130,22 @@ export async function createWebSearchTool() {
     name: 'web_search',
     label: 'Web Search',
     description:
-      '通过 MultiDeck 已登录的 AI 平台执行联网搜索，返回带来源链接的答案。' +
-      '适用于需要最新/实时信息的查询；research=true 走深度研究模式（分钟级，产出长报告），' +
-      'research=false 走普通联网问答（快，通常几十秒）。平台用 platform 参数指定，' +
-      '默认 auto 按已登录平台顺序尝试，某个平台登录态失效会自动换下一个；' +
-      'auto 模式下所有平台都不可用时，自动降级为直连搜索引擎结果（标题+摘要+链接，未经 AI 综合）。',
+      '通过 MultiDeck 已登录的 AI 平台联网搜索，返回带来源的答案；research=true 走深度研究（分钟级长报告）。' +
+      '默认 platform=auto 按登录平台顺序尝试，全部失效时降级为直连搜索引擎结果（未经 AI 综合）。',
     promptSnippet: 'search the live web via logged-in AI platforms, returns answers with source links',
     promptGuidelines: [
       'Use web_search when the user asks for current/recent information, facts that may have changed, or explicit web lookup.',
-      'Prefer the default platform="auto"; only pin a platform when the user names one.',
-      'research=true produces a long-form report (minutes); use it only when the user wants deep research, otherwise leave it off.',
       'When platform is serp:duckduckgo or serp:bing, the result is raw search-engine output without AI synthesis: judge freshness/credibility yourself, use web_fetch on the original links for details, and mention to the user that signing in to an AI platform in MultiDeck would give synthesized answers.',
       'The full reply is archived to the replyFile path; if the visible answer is truncated or later compressed away, re-read that file with shell/read tools.'
     ],
     parameters: Type.Object({
       query: Type.String({ description: '要搜索的关键词或问题' }),
       platform: Type.Optional(
-        Type.Union(
-          PLATFORM_IDS.map((id) => Type.Literal(id)) as unknown as [ReturnType<typeof Type.Literal>, ...ReturnType<typeof Type.Literal>[]],
-          { description: '目标平台；auto 自动挑选已登录平台' }
-        )
+        // Type.Unsafe({type:'string',enum}) 替代 Union(Literal…)：序列化从十余个
+        // anyOf{type,const} 分支折叠为单个 enum 数组（约 -120 tokens/请求）；校验
+        // 语义经 pi-schema constUnion→enumCheck 编译路径实测完全等价，且 Gemini 的
+        // parametersJsonSchema 忽略 const、只认 enum，折叠后约束反而更强。
+        Type.Unsafe({ type: 'string', enum: [...PLATFORM_IDS], description: '目标平台；auto 自动挑选已登录平台' })
       ),
       research: Type.Optional(
         Type.Boolean({ description: 'true=深度研究模式（分钟级长报告）；false/缺省=普通联网问答（快）' })

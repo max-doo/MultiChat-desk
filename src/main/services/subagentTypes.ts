@@ -206,7 +206,8 @@ export function workerTypeCatalogText(): string {
   return (Object.keys(WORKER_TYPES) as WorkerType[])
     .map((key) => {
       const def = WORKER_TYPES[key]
-      return `- ${def.id}：${def.summary}（默认最多 ${def.defaultMaxTurns} 轮）`
+      // 轮次数字只保留在 subagent 的 max_turns 参数 description 一处，避免同事实两份文本漂移。
+      return `- ${def.id}：${def.summary}`
     })
     .join('\n')
 }

@@ -90,24 +90,14 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
     label: 'Subagent',
     promptSnippet: '派发子 Agent（Worker）在隔离上下文中执行侦察/实施/审查/质疑类任务',
     description:
-      `派发一个子 Agent（Worker）在独立的上下文窗口中执行任务。Worker 看不到本次对话的历史，` +
-      `所以任务书（prompt）必须写足背景：目标、相关文件路径、约束、验收标准。\n\n` +
+      `派发子 Agent（Worker）在隔离上下文中执行任务；Worker 看不到本次对话，` +
+      `prompt 任务书必须写足背景：目标、文件路径、约束、验收标准。\n\n` +
       `可用的 Worker 类型：\n${workerTypeCatalogText()}\n\n` +
-      `何时该用：\n` +
-      `- 侦察/审查类辅助工作：隔离工具输出，避免污染主会话上下文\n` +
-      `- 可并行的独立子任务：用 run_in_background 同时派发多个\n` +
-      `- 需要不同行为准则的工作：审查要只读、侦察要压缩输出\n\n` +
-      `前台（默认）：等待 Worker 完成，结果直接作为工具结果返回。` +
-      `后台（run_in_background: true）：立即返回 worker_id，完成时会收到 <worker-notification> 通知，` +
-      `届时用 worker_result 收集完整结果并整合进你的回答——不要派发后遗忘。\n` +
-      `续跑（resume: worker_id）：携带新 prompt 继续既有 Worker 会话，上下文完整保留；` +
-      `Worker 提问挂起时用此方式作答。`,
+      `前台（默认）等待完成、结果直接返回；run_in_background=true 后台运行，完成时收 <worker-notification>；` +
+      `resume=worker_id 续跑既有 Worker（上下文保留）。`,
     promptGuidelines: [
-      'Use subagent for codebase reconnaissance, independent review, or parallelizable subtasks — it keeps their tool output out of your own context.',
-      'Write self-contained prompts: the Worker cannot see this conversation. Include goal, relevant file paths, constraints, and acceptance criteria.',
       'Use run_in_background: true for parallel work you do not need immediately; you will be notified on completion.',
       'description 用 2-8 个汉字概括任务（如"审查认证模块"、"侦察存储层"），它会显示在用户的 Worker 卡片上。',
-      'When a background Worker completes, read its notification, collect the full result with worker_result, and integrate it into your answer — never spawn and forget.'
     ],
     parameters: Type.Object({
       worker_type: Type.String({
@@ -123,7 +113,7 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
       ),
       model: Type.Optional(
         Type.String({
-          description: '完整模型 ID 覆盖（如 "provider/model-id"）；缺省继承当前会话模型。程序内委派，不做模糊匹配；用 list_models 查询准确 ID。'
+          description: '完整模型 ID 覆盖（如 "provider/model-id"）；缺省继承当前会话模型。必须先用 list_models 查准确 ID——猜测的 ID 无效时会静默回退为继承，不做模糊匹配。'
         })
       ),
       max_turns: Type.Optional(
@@ -220,8 +210,8 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
     label: 'Worker Result',
     promptSnippet: '查询后台 Worker 的状态与完整结果',
     description:
-      '查询 Worker 的状态与结果全文。后台 Worker 完成后经通知获知 worker_id，用此工具收集完整结果。' +
-      '前台 Worker 的结果已在 subagent 工具返回中给出，无需再查。结果全文硬上限 20KB，超出尾部截断。',
+      '查询 Worker 状态与结果全文（硬上限 20KB，超出尾部截断）。' +
+      '后台 Worker 完成后用此收集结果；前台 Worker 的结果已在 subagent 返回中给出，无需再查。',
     parameters: Type.Object({
       worker_id: Type.String({ description: 'Worker ID（wk- 开头）' })
     }),
@@ -239,8 +229,8 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
     label: 'Worker Steer',
     promptSnippet: '向运行中的 Worker 注入转向消息',
     description:
-      '向运行中的 Worker 注入一条转向消息，在它当前工具执行完的回合边界生效（不打断进行中的工具调用）。' +
-      '用于纠正方向、补充信息或收窄范围。对已终结的 Worker 无效——那种情况用 subagent 的 resume 续跑。',
+      '向运行中的 Worker 注入转向消息，在回合边界生效（不打断进行中的工具调用）；用于纠偏、补信息或收窄范围。' +
+      '已终结的 Worker 用 subagent 的 resume 续跑。',
     parameters: Type.Object({
       worker_id: Type.String({ description: 'Worker ID（wk- 开头）' }),
       message: Type.String({ description: '转向消息内容' })
@@ -259,9 +249,8 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
     label: 'List Models',
     promptSnippet: '查询可派发模型：当前模型、活跃供应商兄弟模型、收藏与最近使用',
     description:
-      '查询当前可用于 subagent model 参数的完整模型 ID（"provider/model-id" 形式）。只列已启用且已配置凭证的模型。' +
-      '无参：当前模型 + 活跃供应商的兄弟模型 + 收藏/最近使用 + 其余供应商计数；' +
-      'provider 参数：展开单个供应商；search 参数：按关键词检索。',
+      '查询可用于 subagent model 参数的完整模型 ID（"provider/model-id"），只列已启用且有凭证的模型。' +
+      '无参：当前+活跃供应商兄弟+收藏/最近+其余计数；provider 展开单家；search 关键词检索。',
     parameters: Type.Object({
       provider: Type.Optional(
         Type.String({ description: '供应商 id（如 "anthropic"），列出该供应商全部可用模型。' })
