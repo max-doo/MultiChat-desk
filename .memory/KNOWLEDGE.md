@@ -731,6 +731,9 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **Google 多账号添加（AddSession）的 profile 预置要求（2026-12-02 实证）**：在空临时 profile 上 AddSession 会覆盖已有账号——必须在 Stage 1 前通过 Stage 0 headless CDP Storage.setCookies 把 persist:shared 现有 Google Cookie 预置进临时目录（hostOnly/__Host-* 仅传 url 不传 domain），才能让 AddSession 合并多账号保留 /u/0 /u/1 切换能力。DBSC 把 LSID/1PSIDTS 绑定到 profile 目录，AddSession 在全新临时 profile 会把旧账号降级为登出；复用专用固定 profile + 严格 profile-dir 进程锁清理可兼顾共存与隔离。
 - **Gemini/Google 回填的两个细节（2026-12-02 实证）**：① 登录后重定向 URL 常包裹 gemini.google.com/signin?continue=...，回填前必须先解包否则重载继续跳回登录页；② 必须在校验 Chrome 新 Cookie 有效后先清理 persist:shared 中已吊销的旧 Google Cookie，再写入新 Cookie 并开启同步后冷却窗口（冷却只能约束自动重定向拦截，不能拦截用户显式点击）。
 - **Electron session.cookies 的 domain 与清理语义（2026-12-02 实证）**：`session.cookies.set` 传入 domain 时会自动补前导点——导入 __Host-* 或 hostOnly Cookie 必须省略 domain；clearStorageData 必须限定 origin，避免误清其他平台登录态。
+- **Electron 45 应用内 Google 登录指纹对齐与异步 `clipboard` 破坏性变更（2026-12-08 实证）**：
+  - ① 应用内过 `accounts.google.com` 邮箱阶段风控（与 `<webview>`/`WebContentsView` 无关），必须同时满足：Electron 45（Chromium 156）+ `persist:` 持久化分区 + 全资源 HTTPS 请求 `sec-ch-ua*` 含 `"Google Chrome"`（动态从子资源头提取当前 GREASE 品牌，Chromium 156 已从 `"Not/A)Brand";v="99"` 轮换为 `"Not:A-Brand";v="8"`）+ 隔离世界 `src/preload/guest.ts`（`will-attach-webview` 强制 `sandbox: true` + `contextIsolation: true`）在页面脚本前补齐 `navigator.userAgentData` 与 `window.chrome`（`app`/`csi`/`loadTimes`），且 `FreeWebTabView` 等不得向 Google 认证域注入主世界脚本、进入认证域前需 `detach` BrowserUse 调试器；仍保留 `externalBrowserAuthService` 仅在命中 `/rejected` 或 `/deniedsigninrejected` 时自动兜底。
+  - ② Electron 45 将主进程 `clipboard` 切换为异步 W3C 模型：`readHTML`/`readImage`/`writeImage` 运行时为 `undefined`，`readText()` 返回 `Promise<string>`，`writeText()` 返回 `Promise<void>`，富文本/图片读写须走 `clipboard.read()` / `clipboard.write([new ClipboardItem(...)])`（统一封装在 `src/main/utils/clipboardCompat.ts`）。
 
 - **主进程读选择器也要做版本校验**：渲染层 `getSelectors` 只接受 `stored.version >= defaultSelectors.version`，但 `AutomationService.getPlatformSelectors` 曾无条件采用 store 里的 `selectors.models[platformId]`。用户保存过旧版选择器后，后台自动化会长期沿用废弃字段，改 `selectors.ts` 对 CLI 完全不生效。主进程也要按版本比较，低于默认版本整体回退默认配置。具体版本号只是当时证据，不要写死成规则。
 
@@ -1158,6 +1161,12 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **终端 bootCommand 的跨模块投递用模块级注册表而非 tab 快照**（2026-12-08 脚本运行编排实证）：启动命令不持久化是刻意安全决策（重启恢复的标签不偷偷自动执行），因此不能进 tab 状态；FreeTerminalPaneContent 内部的 bootCommandsRef 只有「+」菜单 newTab 通道可达。外部编排（脚本运行等）经 bootCommandRegistry.ts 模块级 Map 投递，spawn 首帧 consume 一次性消费；spawnGen 代际守卫天然消化 StrictMode 双挂载抢跑——优于外部订阅 sessionId 再 write 的方案（后者有双挂载竞态：首个 session 写命令后即被卸载杀死）。手动重开终端会话得到的是不带命令的全新 shell，不再是原脚本运行，追踪订阅应在首次捕获 sessionId 后即取消，respawn 后的新 sessionId 绝不能按「停止竞态」误杀。
 - **TerminalService 对 Windows 的 bash 预设静默回退 powershell**：`shell: 'bash'` 在 Windows 上不是 git-bash（需显式 executable 指定），功能判定时不能把 bash 预设当 Windows 可用前提——.sh 脚本运行入口在 Windows 索性不开放，误判可运行比缺失入口更糟。脚本运行编排（scriptRunner.ts）按平台分派：Windows .bat/.cmd 经 cmd + call（脚本退出后回交互循环）、.ps1 经 powershell -ExecutionPolicy Bypass -File 内层命令行（不改用户全局策略）、.js/.py 走 cmd + PATH 解释器；POSIX 按扩展名映射 bash/zsh/pwsh/node/python3。
+
+- **cmd 的 start 是内建命令直接 ShellExecute，接管 launcher 脚本浏览器呼起的唯一可行点是文本级改写执行副本**（2026-12-08 拦截链实证）：`start "" http://...` 不经 PATH、不吃任何环境变量（BROWSER 等只对 POSIX xdg-open 类工具有效），进程内 hook 不可行。scriptRunner 拦截链的设计要点：① 扫描范围收窄到 loopback（localhost/127.0.0.1/0.0.0.0/[::1]，外网 start 保持原行为）；② 字节级 latin1 往返保真 GBK 中文批处理——GBK 尾随字节范围 0x40-0xFE 不含 0x0A/0x0D，按 \n 切行在 latin1 视图上恒稳定，模式匹配只碰 ASCII 片段；③ 命中行替换为 `rem [multideck] intercepted:` 前缀注释而非删除，if/单行复合语句不移位；④ 副本必须放脚本同目录（%~dp0/cd /d 语义不变）且隐藏前缀 `.__mdrun-` 进 createEntryFilter 不进文件树；⑤ **cmd 惰性逐行读取批处理**——副本在会话存活期间必须在盘上，只能随 terminal:exit 删除，重跑替换与启动清扫（staleness 窗+活跃记录豁免）做兜底；⑥ 端口探测用 renderer fetch no-cors（opaque 响应即服务活着，404/500 同样算就绪），超时也打开面板（错误页与系统浏览器对等，比静默丢失更可诊断）。另外：genoffice:read-file-bytes 是 pick 授权门控的，不能用作通用字节读取通道；渲染层通用字节 IO 需要走 workbench 域新增受限 IPC（assertWorkspaceAccessible + 4MiB 上限）。
+
+- **JavaScript 正则 `$` 在单行模式不匹配 `\r` 之前：按 `\n` 切行处理 CRLF 文本的整行匹配正则必须显式兼容 `\r?$`**（2026-12-08 拦截链 inline 改写实证）：离线探针用例不带真实 CRLF 输入会假通过——正则本体在开发机和生产代码里同步进化时，探针数据也必须贴近真实文件字节形态。同类陷阱：cmd 的 start 命令 flags 与引号标题顺序宽容（`start "t" /min` 与 `start /min "t"` 都合法），模式判定用正向前瞻确认 `/min|max` 存在、宽松吞掉前缀段，不要按位置捕获；launcher 脚本标配守护写法 `if errorlevel 1 start ...`（已运行则跳过）必须支持条件前缀原位保留的改写。捕获组编号在正则重构后必须同步全量调用点——生产代码 undefined 捕获组的 TypeError 被外层 .catch 静默吞掉会变成"拦截无声失效"，离线探针的端到端全文用例（而非单条正则用例）是唯一能捕获这类退化的防线。延迟优化三连的设计：`start /min`+解释器内联化让服务器输出回流终端（URL 打印即可探测）+ 进程入 PTY 树可一键终止，输出流实时扫描比纯网络轮询提前数秒，编辑区网页标签落地用"同 URL 激活复用 + 探测完成后释放去重锁"平衡重跑语义与并发触发。
+
+
 
 
 ### 原型与视觉验收

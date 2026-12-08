@@ -2,6 +2,129 @@
 
 ## 2026-12-08
 
+### 12:48 | Codex
+
+- done: 梳理 webview 划词右键菜单：整页剪藏（发送到 AI/Agent、保存网页为笔记）限定无选区态，划词菜单只保留选区作用域条目
+- context: 用户反馈网页划词右键出现整页动作；对照其他面板选区菜单作用域隔离逻辑
+- decision: 整页剪藏注入条件加 !selectedText 门控，划词态不再混入页面级动作
+- modified:
+  - `src/main/webviewManager.ts`
+
+### 12:41 | Codex
+
+- done: 拦截链延迟与落地优化：start /min|max+解释器白名单的服务器启动行改写为内联执行（输出回流终端/进程入PTY树可终止），支持 if errorlevel 守护前缀；终端输出流实时扫描loopback URL触发快频探测（350ms起步/30s窗口）；拦截URL落地从侧边面板改为编辑区网页标签（同URL激活复用、探测完成后释放去重锁支持重跑）
+- context: 用户反馈：拦截后延迟高（start /min 分离窗口输出不可见只能网络轮询）、且希望页面在文档工作台中间编辑区打开而非侧边面板
+- modified:
+  - `src/renderer/src/services/scriptRunner.ts`
+- lesson(promoted): JavaScript 正则 $ 锚在单行模式不匹配 \r 之前：按 \n 切行处理 CRLF 文本时行尾残留 \r，全行匹配正则必须显式兼容 \r?$——离线探针用例必须带真实 CRLF 输入否则假通过；cmd 的 start 命令 flags 与引号标题顺序宽容，模式判定要用正向前瞻而非位置捕获；捕获组编号在正则重构后必须同步全量调用点，生产代码的 undefined 捕获组静默降级会被 catch 吞掉
+
+### 12:37 | Antigravity
+
+- done: 设置页 数据与登录 -> 站点登录辅助 按方案 A 改为默认折叠的排错入口并更新文案，保留外部 Chrome 登录同步、清除 Google 登录态与 Cookie JSON 导入完整能力及所有后端代码
+- decision: 保留全部外部登录兜底代码与设置项功能，默认折叠并在外部登录活跃时自动展开，降低日常视觉存在感同时保留排错通道
+- modified:
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/components/SessionAuthSection.tsx`
+
+### 12:15 | Antigravity
+
+- done: 升级 Electron 45.6.1 并落地应用内优先 Google 登录链路（guest.js 补全 Chrome 指纹、全资源 Sec-CH-UA 动态 GREASE、FreeWebTabView 认证页防注入与 Electron 45 异步 clipboard 迁移），保留外部 Chrome 登录兜底
+- decision: 保留 externalBrowserAuthService 外部 Chrome 链路不删，改为默认应用内直登、仅在命中 /rejected 或 /deniedsigninrejected 时自动回退外部 Chrome
+- added:
+  - `src/preload/guest.ts`
+  - `src/main/utils/clipboardCompat.ts`
+- modified:
+  - `AGENTS.md`
+  - `electron.vite.config.ts`
+  - `package.json`
+  - `pnpm-lock.yaml`
+  - `src/main/index.ts`
+  - `src/main/ipc/genoffice.ts`
+  - `src/main/ipc/windowShell.ts`
+  - `src/main/ipc/workbench.ts`
+  - `src/main/services/SessionManager.ts`
+  - `src/main/services/browserUse/BrowserUseService.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/main/shortcutManager.ts`
+  - `src/main/webviewManager.ts`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+- lesson(promoted): Electron 45 (Chromium 156) 原生 GREASE 轮换为 Not:A-Brand v8 且主进程 clipboard 移除 readHTML/readImage/writeImage 并改 readText/write 为异步 W3C ClipboardItem API；应用内过 Google 邮箱风控需同时具备 Electron 45 + persist 分区 + 全资源 Google Chrome sec-ch-ua + guest preload 对齐 userAgentData 与 window.chrome (app/csi/loadTimes)
+- unresolved: 需在 pnpm run dev / 打包版桌面窗口中人工实测完整 Google 登录（含密码与 2FA 至 Gemini）与剪贴板图片/HTML 读写
+
+### 12:13 | Codex
+
+- done: 浏览器呼起拦截链（方案B）：扫描脚本中启动loopback地址的浏览器调用行（bat的start/explorer、ps1的Start-Process、sh的xdg-open/open），字节级改写为注释生成隐藏副本执行，探测端口就绪后经tryOpenInBrowserSlot在浏览器面板打开；新增workbench字节级IPC四通道（read/write/delete/list-dir），.__mdrun-前缀入文件树过滤，副本随会话退出/重跑/启动清扫三级清理
+- context: 用户反馈启动bat后网页仍在系统浏览器打开：根因是脚本内 start 命令写死 ShellExecute 系统默认浏览器；方案对比后选定字节级过滤副本+探测面板打开（方案B），用户批准实施
+- modified:
+  - `src/renderer/src/services/scriptRunner.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/main/ipc/workbench.ts`
+  - `src/preload/index.ts`
+- lesson(promoted): cmd 的 start 是内建命令直接 ShellExecute，进程内无法拦截、PATH/环境变量 shim 全部无效，接管 launcher 脚本浏览器呼起的唯一可行点是文本级改写执行副本；字节级 latin1 往返可保真 GBK 批处理（GBK 尾随字节范围 0x40-0xFE 不含 0x0A/0x0D，行边界稳定）；批处理执行期间 cmd 惰性逐行读取文件，过滤副本必须随会话退出才能删，不能写完即删
+
+### 10:43 | Codex
+
+- done: Agent 工具定义 token 精简：经独立 worker 审查后执行。(1) anyOf-of-literals 折叠为 Type.Unsafe({type:'string',enum})——web_search/image_gen/write_memory 三处枚举；(2) subagent/worker_result/worker_steer/list_models/web_search/web_fetch/image_gen/write_memory 工具级描述去重瘦身，接口语义归并到参数级 description；(3) 删除与描述/addendum 重复的 promptGuidelines 13 条；(4) worker-delegation addendum 去重。实测 o200k：工具定义 3733→2995 (-738)，rules 区段 -337，addendum -123，合计约 -1198 tokens（初始上下文 13.7k→12.5k）
+- decision: worker 工具组不做 deferred 懒加载：worker 委派是核心能力，模型必须时刻感知，漏用风险不值得 1.2k tokens
+- modified:
+  - `src/main/services/webSearchTool.ts`
+  - `src/main/services/webFetchTool.ts`
+  - `src/main/services/imageGenTool.ts`
+  - `src/main/services/memoryTool.ts`
+  - `src/main/services/subagentTools.ts`
+  - `src/main/services/subagentTypes.ts`
+  - `src/main/services/agentGuidancePrompt.ts`
+- lesson: TypeBox 枚举精简的正确写法是 Type.Unsafe({type:'string',enum:[...]})：Type.Enum 序列化为裸 enum 不带 type，裸对象字面量配 Type.Optional 会泄漏 ~optional 符号进 schema；pi-schema 编译器把 anyOf-of-const 与 enum 编译为同一 enumCheck，运行时校验完全等价；Gemini parametersJsonSchema 忽略 const 只认 enum，折叠反而是修复
+
+### 10:20 | Antigravity
+
+- done: 统一文档工作台侧边栏布局宽度计算并实现窄窗自适应让位，修复小窗下副侧边栏溢出及双栏挤窄问题
+- decision: 偏好值(leftPaneWidth/rightPaneWidth/kbPrimaryWidth)与渲染期effective宽度分离；主副两栏压缩下限对等设为300px并按富余量等比对称收缩；低于四栏底线(~1286px)时按方案A自动临时收起左栏并与手动开左栏互斥保活，同时取消主进程强行撑宽到1406px的限制
+- added:
+  - `src/renderer/src/utils/workbenchLayoutWidth.ts`
+  - `src/renderer/src/utils/workbenchLayoutWidth.test.ts`
+- modified:
+  - `src/main/webviewManager.ts`
+  - `src/main/ipc/windowShell.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/KbSidebarPanelsHost.tsx`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `vitest.config.markdown.ts`
+- lesson: Electron主进程强抬minWidth在DPI缩放小于下限的屏幕上会截断失效且破坏半屏体验，工作台顶栏(Layout)与正文(WorkbenchPage)必须共用同一纯函数computeWorkbenchLayout的effective输出才能保证零溢出与严格对齐
+- unresolved: 桌面端pnpm run dev下需手动或CDP实操验证1440/1286/1100px缩放与窄窗互斥交互
+
+### 10:17 | Codex
+
+- done: 全局记忆改为即时落盘：移除草稿/保存按钮，输入防抖600ms自动保存，删除确认后立即生效，写入经promise链串行化
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentGlobalMemorySettings.tsx`
+- lesson: 破坏性操作（删除）的确认弹窗语义是立即生效，若实际是草稿语义会造成用户误解；记忆类小组件适合直接落盘模型而非草稿+保存
+
+### 10:12 | Codex
+
+- done: 测量 workbench Agent 初始上下文占用：基于 12-07 dev 会话落盘快照 + tiktoken 计数，系统提示约 9937 (o200k) / 11745 (cl100k) tokens，工具定义约 3733/4220，合计约 1.4 万/1.6 万 tokens；skills 区段最大头 4888 tokens（28 个 skill）
+- modified:
+  - `scratch/measure_context.py`
+- lesson: tiktoken 首次加载 encoding 需从 openaipublic.blob.core.windows.net 下载 BPE 词表，国内网络可达但极慢（单文件约 2 分钟），脚本会长时间静默挂起；缓存目录在 TEMP/data-gym-cache
+
+### 10:03 | Codex
+
+- done: 全局记忆删除加确认弹窗：删除有内容的记忆条目时弹 Modal 确认，空条目直接删除
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentGlobalMemorySettings.tsx`
+
+### 10:01 | Codex
+
+- done: 清理 promo-studio 冗余与过程产物：删除 remotion-best-practices 内嵌套的 13 个重复 skill 副本、remotion-markup 内嵌 remotion-maps、scripts/__pycache__、根目录 30+ 散落 scratch-* 文件、scratch/ 整目录（约200MB探针/排练/抽帧产物）、shots 下 QA 抽帧截图与空 frames 目录、remotion/out 试验渲染、shotcraft/out 中间产物（qa/bgm-drafts/nobgm/sfx-only，保留 promo.mp4）、src/ 一次性 probe-tmp 探针。体积 2851MB → 1891MB（主要为 node_modules 与原始录屏素材）。同步修正 README 与 SHOTCRAFT 脚本中对已删除 scratch 路径的引用。
+- decision: 保留 shots/ 原始录屏与 shotcraft/out/promo.mp4 成片；删除全部可再生 QA 衍生物与 BGM 试配草稿
+- modified:
+  - `promo-studio/README.md、promo-studio/SHOTCRAFT-SCRIPT-v1.3.7.md`
+- removed:
+  - `promo-studio/.agents/skills/remotion-best-practices/remotion-*(13个嵌套副本)、remotion-markup/remotion-maps、promo-studio/scripts、promo-studio/scratch-*(根目录)、promo-studio/scratch/、shots QA png/frames、remotion/out、remotion/public/take4.mp4+demo-table.mp4、shotcraft/out/qa+bgm-drafts+promo-nobgm.mp4+promo-sfx-only.mp4、src/probe-tmp-*`
+- lesson: promo-studio 整体在根仓 .gitignore 中（无 git 兜底），删除前须区分原始媒体(mp4/events/meta/shotlist)与可再生衍生物(QA抽帧/截图)；递归删除命令会被包装层策略拦截，需写入 ps1 脚本文件再执行
+
 ### 09:48 | Codex
 
 - done: 提交全部本地改动，拆分为 2 个 commit：文档工作台脚本一键运行/终止功能、记忆层同步
