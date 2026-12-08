@@ -620,6 +620,9 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **draggable 容器内的 no-drag 只能落在固定尺寸交互元素上，撑满容器上的 no-drag 等于拖拽死区（quickWindow 回归实证）**：拖拽排除判定链是 closest('button/.no-drag/input/select')，给 flex-1 撑满中段的容器套 no-drag 会把整条头部空白区全部否决（表现：窗口完全拖不动但无任何报错）。交互排除靠 button/input/select 精确元素命中已足够，no-drag 只应出现在不随内容伸缩的按钮/输入框本体。排查拖拽类回归先用 CDP elementFromPoint 多点命中链取证（几分钟定位根因），比读代码猜快得多；另注意 window-drag-move IPC 以 screen.getCursorScreenPoint 物理光标重定基线，CDP Input.dispatchMouseEvent 不驱动物理光标，合成拖拽验收对窗口拖动链路无效。
 
+- **网页划词右键菜单按作用域双向隔离，整页剪藏与选区动作不共存**：`clip_send`/`clip_save_note` 是整页 webclip 动作，只在无选区时由主进程注入（`webviewManager.ts` 的 `!selectedText` 门控）；渲染层 `CustomContextMenu` 再按 `selectionText` 过滤兜底，因为 Electron 主进程 `context-menu` 事件不接受 CDP 合成右键、验收只能靠探针或真实输入，主侧回归没有端到端护栏。workbench 划词发 Agent 走 `routeKbPanel('agent')` + `appendPromptText(formatCompanionQuote(text))`（引号包装标识引用、绝不自动发送），渲染层注入而非主进程条目——其他产品模式没有 Agent 面板。
+- **FreeWebTabView 是 free/workbench 共用 webview 宿主，必须在 `onWebviewReady` 里按 productMode 显式登记 captureContext**：它不注册就缺省 'global'，`CustomContextMenu` 会把「摘录为文档」从 workbench 内嵌浏览器面板的划词菜单里静默裁掉。产品模式差异（capture context/菜单条目）凡是落在共用宿主上都要显式声明，不能靠各模式自己的面板组件补齐。
+
 ### 历史、会话与运行时
 
 - **Webview 加载失败有三个静默漏洞**：Chromium 对连接、DNS、SSL 错误会渲染 `chrome-error://` 错误页，并正常走完 `dom-ready` 到 `did-stop-loading`，主帧 `did-fail-load` 可能不再发出；`handleDomReady` 检测到 `chrome-error://` 或 `data:text/html` 时必须 `clearLoadTimers()`、`setIsLoading(false)` 并设置 `loadError`，不能裸 `return`。`handleLoadStop` 第一行 `clearLoadTimers()` 会清掉慢速失败的 30s 兜底；如果 `loadError` 已存在或 `getURL()` 仍是 `chrome-error://` 残留态，应短路并只同步导航状态。`resume()` 重载 URL 后遇到 `-3`（TUN 或路由切换常见）时，`isFirstLoadRef.current` 若为 false 不会设置 `loadError`；应在 `setIsHibernated(false)` 后立即置 `true`。判别：连接类失败无覆盖层、慢速失败无超时兜底、唤醒失败静默。

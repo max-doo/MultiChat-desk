@@ -2,6 +2,17 @@
 
 ## 2026-12-08
 
+### 13:02 | Codex
+
+- done: 梳理网页划词右键发送逻辑：整页剪藏与选区作用域双向隔离（主进程门控+渲染层兜底）；workbench 划词新增「发送到 Agent」直注本地 Agent 输入框；修正浏览器面板 capture context 缺失导致摘录为文档被隐藏
+- context: 用户反馈 workbench 文档模式划词仍出现整页剪藏项，且浏览器划词应能发送到 agent 输入框
+- decision: 选区菜单只保留选区作用域动作；workbench 复用 routeKbPanel('agent')+appendPromptText+formatCompanionQuote 的引号注入格式，与自由伴读同语义不自动发送
+- modified:
+  - `src/main/webviewManager.ts`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+- lesson(promoted): FreeWebTabView 是 free/workbench 共用 webview 宿主但不注册 captureContext，workbench 内嵌浏览器面板会因缺省 'global' 上下文丢失摘录为文档入口；产品模式差异（capture context/菜单项）必须在共用宿主里按 productMode 显式声明
+
 ### 12:48 | Codex
 
 - done: 梳理 webview 划词右键菜单：整页剪藏（发送到 AI/Agent、保存网页为笔记）限定无选区态，划词菜单只保留选区作用域条目
