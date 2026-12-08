@@ -155,13 +155,14 @@ function splitMentionSegments(text: string, cwd?: string): MentionSegment[] {
 interface InlineMentionTextProps {
   text: string
   cwd?: string
+  tone?: 'on-primary' | 'subtle'
 }
 
 /**
  * 用户消息正文渲染：`@path` token 就地替换为可点击内联 chip，普通文本原样输出。
  * 点击语义与行内文件 chip 一致：工作区内 openFile，区外 agentRevealFile。
  */
-export function InlineMentionText({ text, cwd }: InlineMentionTextProps): JSX.Element {
+export function InlineMentionText({ text, cwd, tone = 'on-primary' }: InlineMentionTextProps): JSX.Element {
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const openFile = useWorkbenchStore((s) => s.openFile)
   // 订阅文件树：目录 mention 需要按真实节点类型渲染文件夹图标。
@@ -188,6 +189,8 @@ export function InlineMentionText({ text, cwd }: InlineMentionTextProps): JSX.El
     [cwd, workspacePath, openFile]
   )
 
+  const isOnPrimary = tone === 'on-primary'
+
   const nodes: ReactNode[] = segments.map((seg, i) => {
     if (seg.type === 'text') {
       return <span key={i}>{seg.value}</span>
@@ -197,9 +200,17 @@ export function InlineMentionText({ text, cwd }: InlineMentionTextProps): JSX.El
         <span
           key={i}
           title={`/skill:${seg.value}`}
-          className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-white/25 bg-white/[0.18] px-1.5 py-0.5 align-baseline leading-none font-medium text-white"
+          className={
+            isOnPrimary
+              ? 'mx-0.5 inline-flex items-center gap-1 rounded-md border border-white/25 bg-white/[0.18] px-1.5 py-0.5 align-baseline leading-none font-medium text-white'
+              : 'mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 align-baseline leading-none font-medium text-primary dark:border-primary/35 dark:bg-primary/20 dark:text-blue-300'
+          }
         >
-          <AppIcon name="bolt" size="1em" className="shrink-0 text-blue-100" />
+          <AppIcon
+            name="bolt"
+            size="1em"
+            className={`shrink-0 ${isOnPrimary ? 'text-blue-100' : 'text-primary dark:text-blue-300'}`}
+          />
           <span>{seg.value}</span>
         </span>
       )
@@ -222,10 +233,22 @@ export function InlineMentionText({ text, cwd }: InlineMentionTextProps): JSX.El
           handleMentionClick(abs, e)
         }}
         title={abs}
-        className="group mx-0.5 -my-0.5 inline-flex items-center gap-1 rounded px-1 py-0.5 align-baseline font-normal text-white transition-colors hover:bg-white/[0.12] [&_img]:saturate-[1.1]"
+        className={`group mx-0.5 -my-0.5 inline-flex items-center gap-1 rounded px-1 py-0.5 align-baseline font-normal transition-colors [&_img]:saturate-[1.1] ${
+          isOnPrimary
+            ? 'text-white hover:bg-white/[0.12]'
+            : 'text-text-primary hover:bg-primary/10 dark:text-neutral-100 dark:hover:bg-primary/20'
+        }`}
       >
-        {renderFileChipIcon(abs, name, isDirectory, true)}
-        <span className="max-w-52 truncate underline decoration-white/[0.45] decoration-1 underline-offset-[3px] group-hover:decoration-white/[0.85]">{name}</span>
+        {renderFileChipIcon(abs, name, isDirectory, isOnPrimary)}
+        <span
+          className={`max-w-52 truncate underline decoration-1 underline-offset-[3px] ${
+            isOnPrimary
+              ? 'decoration-white/[0.45] group-hover:decoration-white/[0.85]'
+              : 'decoration-primary/40 group-hover:decoration-primary/80'
+          }`}
+        >
+          {name}
+        </span>
       </button>
     )
   })

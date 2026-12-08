@@ -28,8 +28,11 @@ import { WorkPhaseBlock } from './agent/WorkPhaseBlock'
 import { InlineMentionText } from './agent/AttachmentChips'
 import WorkbenchImageLightbox, { type LightboxImageItem } from './WorkbenchImageLightbox'
 import { MC_MARKDOWN_BLOCK_MIME } from './markdown/blockDragState'
-import type { AgentMessage, PiContentPart } from '../../types/agent'
+import type { AgentMessage, AgentQueuedMessage, PiContentPart } from '../../types/agent'
 import type { AgentTurnFileChanges } from '../../../../shared/types/agentRuntime'
+
+const EMPTY_QUEUED: readonly AgentQueuedMessage[] = []
+const EMPTY_OPTIMISTIC_QUEUED: readonly (AgentQueuedMessage & { id: string })[] = []
 
 interface AgentCardProps {
   isVisible?: boolean
@@ -71,6 +74,34 @@ function formatMessageTime(timestamp: number): string {
     hour: '2-digit',
     minute: '2-digit'
   })
+}
+
+/**
+ * 会话历史列表的阶梯式时间显示（参照 git 相对时间风格）：
+ * 今天只显示时分，昨天/一周内补相对标签，一年内只显示日期，更早显示完整日期加时间。
+ */
+function formatHistoryTime(timestamp: number): string {
+  const date = new Date(timestamp)
+  const now = new Date()
+  const timePart = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const dayDiff = Math.round((dayStart(now) - dayStart(date)) / 86400000)
+  if (dayDiff <= 0) return timePart
+  if (dayDiff === 1) return `昨天 ${timePart}`
+  if (dayDiff < 7) {
+    const weekday = new Intl.DateTimeFormat('zh-CN', { weekday: 'short' }).format(date)
+    return `${weekday} ${timePart}`
+  }
+  if (date.getFullYear() === now.getFullYear()) {
+    return new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' }).format(date)
+  }
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(date)
 }
 
 function formatDuration(durationMs: number): string {
@@ -278,6 +309,7 @@ const AgentUserMessageItem = memo(function AgentUserMessageItem({
   )
 
   const contentRef = useRef<HTMLDivElement | null>(null)
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const [collapsible, setCollapsible] = useState(false)
   const [capScroll, setCapScroll] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -299,6 +331,14 @@ const AgentUserMessageItem = memo(function AgentUserMessageItem({
 
   const isClipped = collapsible && !expanded
   const scrollable = expanded && capScroll
+
+  // 收起时把内嵌滚动位置归零：overflow 从 auto 切回 hidden 后浏览器仍保留
+  // scrollTop，裁剪后的气泡会继续停留在展开时滚到的位置，而不是回到开头。
+  useLayoutEffect(() => {
+    if (isClipped && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0
+    }
+  }, [isClipped])
 
   return (
     <div className="group my-1">
@@ -328,6 +368,7 @@ const AgentUserMessageItem = memo(function AgentUserMessageItem({
           className="relative max-w-[85%] rounded-2xl rounded-tr-sm bg-primary text-white text-body leading-relaxed shadow-sm"
         >
           <div
+            ref={scrollContainerRef}
             className={`px-4 py-2.5 rounded-2xl rounded-tr-sm break-words whitespace-pre-wrap select-text ${
               isClipped ? 'overflow-hidden' : scrollable ? 'overflow-y-auto overflow-x-hidden' : ''
             }`}
@@ -389,6 +430,89 @@ const AgentUserMessageItem = memo(function AgentUserMessageItem({
           <AppIcon name="content_copy" size={16} />
           <span>{isCopied ? '已复制' : '复制'}</span>
         </button>
+      </div>
+    </div>
+  )
+})
+
+interface AgentQueuedMessageItemProps {
+  bubbleKey: string
+  item: AgentQueuedMessage
+  kind: 'steer' | 'followUp' | 'pending'
+  index: number
+  cwd?: string
+  isCancelling: boolean
+  onCancel?: (kind: 'steer' | 'followUp', index: number) => void
+  onPreviewImage: (bubbleKey: string, imageIndex: number) => void
+}
+
+const AgentQueuedMessageItem = memo(function AgentQueuedMessageItem({
+  bubbleKey,
+  item,
+  kind,
+  index,
+  cwd,
+  isCancelling,
+  onCancel,
+  onPreviewImage
+}: AgentQueuedMessageItemProps): JSX.Element {
+  const images = item.images ?? []
+  const statusLabel =
+    kind === 'steer'
+      ? '将在下回合插入'
+      : kind === 'followUp'
+        ? '当前任务结束后发送'
+        : '发送中'
+
+  return (
+    <div className="my-1" data-queued-bubble={kind}>
+      {images.length > 0 && (
+        <div data-agent-history-images="true" className="mb-1 flex flex-wrap justify-end gap-1.5">
+          {images.map((img, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => onPreviewImage(bubbleKey, i)}
+              className="group/hist-img relative overflow-hidden rounded-lg border border-primary/25 shadow-sm transition-transform hover:scale-[1.02] cursor-zoom-in dark:border-primary/30"
+              title="点击查看大图"
+              aria-label="查看大图"
+            >
+              <img
+                src={img.dataUrl}
+                alt=""
+                draggable={false}
+                className="max-h-32 max-w-[220px] object-cover opacity-90"
+              />
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex justify-end">
+        <div className="relative max-w-[85%] rounded-2xl rounded-tr-sm border border-dashed border-primary/45 bg-primary/10 px-4 py-2.5 text-body leading-relaxed text-text-primary break-words whitespace-pre-wrap select-text dark:border-primary/40 dark:bg-primary/15 dark:text-neutral-100">
+          {item.text ? <InlineMentionText text={item.text} cwd={cwd} tone="subtle" /> : null}
+        </div>
+      </div>
+      <div className="mt-1 flex items-center justify-end gap-2 pr-1">
+        <span className="inline-flex items-center gap-1 text-caption text-text-secondary dark:text-neutral-400 select-none">
+          <AppIcon
+            name={kind === 'pending' ? 'progress_activity' : 'schedule'}
+            size={12}
+            className={`shrink-0 ${kind === 'pending' ? 'animate-spin' : ''}`}
+          />
+          <span>{statusLabel}</span>
+        </span>
+        {kind !== 'pending' && onCancel && (
+          <button
+            type="button"
+            disabled={isCancelling}
+            onClick={() => onCancel(kind, index)}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption font-medium text-text-secondary transition-colors hover:bg-neutral-100 hover:text-text-primary disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+            title="撤回并放回输入框编辑"
+          >
+            <AppIcon name="undo" size={12} />
+            <span>撤回</span>
+          </button>
+        )}
       </div>
     </div>
   )
@@ -463,27 +587,29 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
   const retryState = useAgentSessionStore((s) =>
     isLatestGroup && sessionId ? s.retryingBySession[sessionId] : undefined
   )
-  const activeModel = useAgentSessionStore((s) => s.activeModel)
-  const activeProvider = useAgentSessionStore((s) => s.activeProvider)
-  const snapshot = useAgentSessionStore((s) => s.snapshot)
-  const sessionStatus = useAgentSessionStore((s) => s.sessionStatus)
+  const needsModelBanner = isLatestGroup && (finalMsg.status === 'aborted' || finalMsg.status === 'error')
+  const currentModelLabel = useAgentSessionStore((s) => {
+    if (!needsModelBanner) return ''
+    return (
+      s.sessionStatus?.active?.modelName ||
+      s.snapshot?.providers
+        ?.find((p) => p.id === s.activeProvider)
+        ?.models.find((m) => m.id === s.activeModel)?.name ||
+      s.activeModel ||
+      '当前模型'
+    )
+  })
+  const currentModelKey = useAgentSessionStore((s) => {
+    if (!needsModelBanner) return ''
+    return s.activeProvider && s.activeModel ? `${s.activeProvider}:${s.activeModel}` : s.activeModel || ''
+  })
   const continueTask = useAgentSessionStore((s) => s.continueTask)
   const requestOpenModelPicker = useAgentSessionStore((s) => s.requestOpenModelPicker)
-
-  const currentModelLabel =
-    sessionStatus?.active?.modelName ||
-    snapshot?.providers
-      ?.find((p) => p.id === activeProvider)
-      ?.models.find((m) => m.id === activeModel)?.name ||
-    activeModel ||
-    '当前模型'
 
   const errorModelKey =
     finalMsg.provider && finalMsg.model
       ? `${finalMsg.provider}:${finalMsg.model}`
       : finalMsg.model || ''
-  const currentModelKey =
-    activeProvider && activeModel ? `${activeProvider}:${activeModel}` : activeModel || ''
   const modelSwitchedSinceError = Boolean(
     errorModelKey && currentModelKey && errorModelKey !== currentModelKey
   )
@@ -849,6 +975,16 @@ function AgentCard({
 
   const messages = useAgentSessionStore((s) => s.messages)
   const isRunning = useAgentSessionStore((s) => s.isRunning)
+  const queuedSteering = useAgentSessionStore((s) =>
+    s.currentSessionId ? s.queuedSteering[s.currentSessionId] ?? EMPTY_QUEUED : EMPTY_QUEUED
+  )
+  const queuedFollowUp = useAgentSessionStore((s) =>
+    s.currentSessionId ? s.queuedFollowUp[s.currentSessionId] ?? EMPTY_QUEUED : EMPTY_QUEUED
+  )
+  const optimisticQueued = useAgentSessionStore((s) =>
+    s.currentSessionId ? s.optimisticQueued[s.currentSessionId] ?? EMPTY_OPTIMISTIC_QUEUED : EMPTY_OPTIMISTIC_QUEUED
+  )
+  const cancelQueuedMessage = useAgentSessionStore((s) => s.cancelQueuedMessage)
   const sessions = useAgentSessionStore((s) => s.sessions)
   const currentSessionId = useAgentSessionStore((s) => s.currentSessionId)
   const currentCwd = useAgentSessionStore((s) => s.currentCwd)
@@ -876,11 +1012,21 @@ function AgentCard({
   const [historySearchQuery, setHistorySearchQuery] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null)
   const [renameTarget, setRenameTarget] = useState<{ id: string; title: string } | null>(null)
-  /** 历史行"更多"菜单：锚定会话 id + 触发按钮的视口坐标。 */
-  const [historyMoreMenu, setHistoryMoreMenu] = useState<{ id: string; x: number; y: number; yUp: number } | null>(null)
+  /** 历史行操作菜单："更多"按钮锚定触发按钮坐标，右键（cursor 模式）锚定鼠标坐标。 */
+  const [historyMoreMenu, setHistoryMoreMenu] = useState<{
+    id: string
+    x: number
+    y: number
+    yUp: number
+    /** 右键触发：菜单定位到光标，并额外提供重命名 / 删除项 */
+    cursor?: boolean
+    name?: string
+    title?: string
+  } | null>(null)
   const [historyListToast, setHistoryListToast] = useState<string | null>(null)
   /** 待确认的跨工作区会话：cwd 与当前工作区不一致时先弹窗再恢复。 */
   const [pendingForeignSession, setPendingForeignSession] = useState<{ id: string; cwd: string } | null>(null)
+  const [cancellingQueuedKey, setCancellingQueuedKey] = useState<string | null>(null)
   const [rewindConfirmOpen, setRewindConfirmOpen] = useState(false)
   /** Analysis of the turn about to be abandoned, driving the rewind dialog's choices. */
   const [rewindAnalysis, setRewindAnalysis] = useState<{
@@ -1045,6 +1191,19 @@ function AgentCard({
   )
 
   const copyTimerRef = useRef<number | null>(null)
+  const handleCancelQueued = useCallback(
+    async (kind: 'steer' | 'followUp', index: number): Promise<void> => {
+      const key = `${kind}:${index}`
+      if (cancellingQueuedKey) return
+      setCancellingQueuedKey(key)
+      try {
+        await cancelQueuedMessage(kind, index)
+      } finally {
+        setCancellingQueuedKey((cur) => (cur === key ? null : cur))
+      }
+    },
+    [cancellingQueuedKey, cancelQueuedMessage]
+  )
   const handleCopy = useCallback(
     (key: string, text: string): void => {
       void copyText(text).then((ok) => {
@@ -1065,8 +1224,8 @@ function AgentCard({
   const renderItems = useMemo(() => computeRenderItems(messages), [messages])
   const [lightboxIndex, setLightboxIndex] = useState(-1)
   const conversationImages = useMemo(
-    () =>
-      messages.flatMap((m) => {
+    () => [
+      ...messages.flatMap((m) => {
         if (m.role !== 'user') return []
         return m.content
           .filter((c) => c.type === 'image' && Boolean(c.data))
@@ -1076,7 +1235,29 @@ function AgentCard({
             mimeType: c.mimeType || 'image/png'
           }))
       }),
-    [messages]
+      ...queuedSteering.flatMap((q, i) =>
+        (q.images ?? []).map((img, idx) => ({
+          key: `q-steer-${i}:${idx}`,
+          src: img.dataUrl,
+          mimeType: img.mimeType || 'image/png'
+        }))
+      ),
+      ...queuedFollowUp.flatMap((q, i) =>
+        (q.images ?? []).map((img, idx) => ({
+          key: `q-followUp-${i}:${idx}`,
+          src: img.dataUrl,
+          mimeType: img.mimeType || 'image/png'
+        }))
+      ),
+      ...optimisticQueued.flatMap((q) =>
+        (q.images ?? []).map((img, idx) => ({
+          key: `q-pending-${q.id}:${idx}`,
+          src: img.dataUrl,
+          mimeType: img.mimeType || 'image/png'
+        }))
+      )
+    ],
+    [messages, queuedSteering, queuedFollowUp, optimisticQueued]
   )
   const conversationLightboxItems = useMemo<LightboxImageItem[]>(
     () =>
@@ -1135,7 +1316,9 @@ function AgentCard({
     [pendingApprovals, currentSessionId]
   )
 
+  const queuedTotalCount = queuedSteering.length + queuedFollowUp.length + optimisticQueued.length
   const prevLastUserMsgIdRef = useRef<string | null>(lastUserMsgId)
+  const prevQueuedCountRef = useRef<number>(queuedTotalCount)
   const prevSessionIdRef = useRef<string | null>(currentSessionId)
 
   const handleViewportScroll = useCallback((): void => {
@@ -1159,6 +1342,13 @@ function AgentCard({
         autoFollowRef.current = true
       }
     }
+    if (queuedTotalCount !== prevQueuedCountRef.current) {
+      const grew = queuedTotalCount > prevQueuedCountRef.current
+      prevQueuedCountRef.current = queuedTotalCount
+      if (grew) {
+        autoFollowRef.current = true
+      }
+    }
     if (!isVisible || !autoFollowRef.current) return
     if (!viewportRef.current) return
     if (scrollRafRef.current !== null) return
@@ -1169,7 +1359,7 @@ function AgentCard({
         el.scrollTop = el.scrollHeight
       }
     })
-  }, [messages, pendingApprovals, isVisible, currentSessionId, lastUserMsgId])
+  }, [messages, pendingApprovals, isVisible, currentSessionId, lastUserMsgId, queuedTotalCount])
 
   useEffect(() => {
     return () => {
@@ -1786,10 +1976,7 @@ function AgentCard({
                         const branchNo = branchNumberById.get(item.id)
                         const foreignWorkspace = isForeign && item.cwd ? baseName(item.cwd) : null
                         const dateStr = item.updatedAt
-                          ? new Date(item.updatedAt).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit'
-                            })
+                          ? formatHistoryTime(item.updatedAt)
                           : ''
                         const isNested = depth > 0
                         const isPendingBranch = isFork && !item.name && !item.firstBranchMessage
@@ -1804,6 +1991,19 @@ function AgentCard({
                           <div
                             key={item.id}
                             onClick={() => handleSelectSession(item.id)}
+                            onContextMenu={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              setHistoryMoreMenu({
+                                id: item.id,
+                                x: e.clientX,
+                                y: e.clientY,
+                                yUp: e.clientY,
+                                cursor: true,
+                                name: item.name,
+                                title: item.title
+                              })
+                            }}
                             className={`relative group ${indentClass} ${isNested ? 'py-2' : 'py-2.5'} cursor-pointer flex items-start gap-2.5 transition-colors ${
                               isCurrent
                                 ? 'bg-primary/10 hover:bg-primary/15 dark:bg-primary/15 dark:hover:bg-primary/20'
@@ -1855,6 +2055,12 @@ function AgentCard({
                             />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 min-w-0">
+                                {item.unread && !isItemRunning && (
+                                  <span
+                                    className="shrink-0 w-2 h-2 rounded-full bg-primary"
+                                    title="后台已完成，未查看"
+                                  />
+                                )}
                                 {isFork && (
                                   <span className="shrink-0 px-1.5 rounded-full bg-blue-50 dark:bg-primary/20 text-primary dark:text-blue-300 text-tiny font-semibold">
                                     {branchNo ? `#${branchNo}` : '分支'}
@@ -2010,23 +2216,44 @@ function AgentCard({
                 data-history-more-menu
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
-                className={`fixed z-modal liquid-glass-menu rounded-xl py-1 min-w-[148px] text-label text-text-primary shadow-float context-menu-animate ${
-                  historyMoreMenu.y + 72 < window.innerHeight
-                    ? 'context-menu-origin-top-right'
-                    : 'context-menu-animate-up context-menu-origin-bottom-right'
+                onContextMenu={(e) => e.preventDefault()}
+                className={`fixed z-modal agent-solid-menu rounded-xl py-1 min-w-[148px] text-label text-text-primary shadow-float context-menu-animate ${
+                  historyMoreMenu.y + (historyMoreMenu.cursor ? 140 : 72) < window.innerHeight
+                    ? historyMoreMenu.cursor
+                      ? ''
+                      : 'context-menu-origin-top-right'
+                    : `context-menu-animate-up${historyMoreMenu.cursor ? '' : ' context-menu-origin-bottom-right'}`
                 }`}
                 style={
-                  historyMoreMenu.y + 72 < window.innerHeight
+                  historyMoreMenu.y + (historyMoreMenu.cursor ? 140 : 72) < window.innerHeight
                     ? {
                         top: historyMoreMenu.y,
-                        right: Math.max(8, window.innerWidth - historyMoreMenu.x)
+                        ...(historyMoreMenu.cursor
+                          ? { left: Math.max(8, Math.min(historyMoreMenu.x, window.innerWidth - 156)) }
+                          : { right: Math.max(8, window.innerWidth - historyMoreMenu.x) })
                       }
                     : {
                         bottom: Math.max(8, window.innerHeight - historyMoreMenu.yUp),
-                        right: Math.max(8, window.innerWidth - historyMoreMenu.x)
+                        ...(historyMoreMenu.cursor
+                          ? { left: Math.max(8, Math.min(historyMoreMenu.x, window.innerWidth - 156)) }
+                          : { right: Math.max(8, window.innerWidth - historyMoreMenu.x) })
                       }
                 }
               >
+                {historyMoreMenu.cursor && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const menu = historyMoreMenu
+                      setHistoryMoreMenu(null)
+                      setRenameTarget({ id: menu.id, title: menu.name || menu.title || '' })
+                    }}
+                    className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                  >
+                    <AppIcon name="edit" size={14} className="text-text-secondary shrink-0" />
+                    <span>重命名</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleCopySession(historyMoreMenu.id, 'transcript')}
@@ -2043,6 +2270,23 @@ function AgentCard({
                   <AppIcon name="link" size={14} className="text-text-secondary shrink-0" />
                   <span>复制文件路径</span>
                 </button>
+                {historyMoreMenu.cursor && (
+                  <>
+                    <div className="my-1 border-t border-gray-100 dark:border-white/10" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const menu = historyMoreMenu
+                        setHistoryMoreMenu(null)
+                        setDeleteTarget({ id: menu.id, title: menu.title || '新对话' })
+                      }}
+                      className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
+                    >
+                      <AppIcon name="delete" size={14} className="shrink-0" />
+                      <span>删除会话</span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
 
@@ -2219,13 +2463,52 @@ function AgentCard({
             {visibleApprovals.map((req) => (
               <ApprovalCard key={req.requestId} request={req} />
             ))}
+
+            {queuedSteering.map((q, i) => (
+              <AgentQueuedMessageItem
+                key={`q-steer-${i}`}
+                bubbleKey={`q-steer-${i}`}
+                item={q}
+                kind="steer"
+                index={i}
+                cwd={currentCwd ?? undefined}
+                isCancelling={cancellingQueuedKey === `steer:${i}`}
+                onCancel={(kind, idx) => void handleCancelQueued(kind, idx)}
+                onPreviewImage={handlePreviewUserImage}
+              />
+            ))}
+            {queuedFollowUp.map((q, i) => (
+              <AgentQueuedMessageItem
+                key={`q-followUp-${i}`}
+                bubbleKey={`q-followUp-${i}`}
+                item={q}
+                kind="followUp"
+                index={i}
+                cwd={currentCwd ?? undefined}
+                isCancelling={cancellingQueuedKey === `followUp:${i}`}
+                onCancel={(kind, idx) => void handleCancelQueued(kind, idx)}
+                onPreviewImage={handlePreviewUserImage}
+              />
+            ))}
+            {optimisticQueued.map((q, i) => (
+              <AgentQueuedMessageItem
+                key={q.id}
+                bubbleKey={`q-pending-${q.id}`}
+                item={q}
+                kind="pending"
+                index={i}
+                cwd={currentCwd ?? undefined}
+                isCancelling={false}
+                onPreviewImage={handlePreviewUserImage}
+              />
+            ))}
             </div>
 
             {/* 回复正文划词胶囊：选中即现的顶部悬浮条（添加到对话 / 在侧边栏提问） */}
             <AgentReplySelectionCapsule viewportRef={viewportRef} />
 
             {/* 空态欢迎区脱离 flex-1 高度流，避免底部输入框粘贴图片或换行增高时挤压居中偏移 */}
-            {messages.length === 0 && visibleApprovals.length === 0 && (
+            {messages.length === 0 && visibleApprovals.length === 0 && queuedTotalCount === 0 && (
               <div className="absolute inset-x-0 top-0 bottom-[124px] overflow-y-auto px-5 py-3">
                 <div className="min-h-full flex flex-col items-center justify-center text-center p-6 select-none">
                   <div className="relative mb-4 flex items-center justify-center">

@@ -17,7 +17,8 @@ export function formatTokens(value: number): string {
 
 export function AgentContextMeter(): JSX.Element | null {
   const status = useAgentSessionStore((s) => s.sessionStatus)
-  const snapshot = useAgentSessionStore((s) => s.snapshot)
+  const snapshotStats = useAgentSessionStore((s) => s.snapshot?.stats ?? null)
+  const snapshotContext = useAgentSessionStore((s) => s.snapshot?.context ?? null)
   const isCompacting = useAgentSessionStore((s) => s.isCompacting)
   const isRunning = useAgentSessionStore((s) => s.isRunning)
   const compact = useAgentSessionStore((s) => s.compact)
@@ -32,9 +33,9 @@ export function AgentContextMeter(): JSX.Element | null {
   // 新建会话草稿态（尚未产生会话）不渲染上下文仪表
   if (!currentSessionId) return null
 
-  const stats = status ? status.stats : snapshot?.stats ?? null
+  const stats = status ? status.stats : snapshotStats
   const cost = stats?.cost ?? 0
-  const context = status ? status.context : snapshot?.context ?? null
+  const context = status ? status.context : snapshotContext
   const compaction = status?.compaction ?? null
   const tokens = context?.tokens ?? null
   const percent = context?.percent ?? null

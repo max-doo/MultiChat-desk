@@ -159,6 +159,25 @@ body[data-free-pane-dragging] webview {
     0 20px 44px -10px rgba(0, 0, 0, 0.62);
 }
 
+/* Agent 浮层菜单：浅色实底表面，无 backdrop-filter，避免与缩放动画/底层流光/webview 叠加造成合成卡顿 */
+.agent-solid-menu {
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow:
+    0 0 0 1px rgba(38, 38, 38, 0.05),
+    0 16px 36px -10px rgba(38, 38, 38, 0.16),
+    0 6px 14px -4px rgba(59, 130, 246, 0.06);
+}
+
+.dark .agent-solid-menu,
+.agent-solid-menu.dark {
+  background: #262626;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.44),
+    0 20px 44px -10px rgba(0, 0, 0, 0.62);
+}
+
 [data-reader-dropdown='dark'] .text-text-primary {
   color: #e5e5e5;
 }

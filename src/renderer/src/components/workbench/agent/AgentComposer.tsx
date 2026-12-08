@@ -35,7 +35,6 @@ interface IndexedMentionNode {
   pathLower: string
 }
 
-const EMPTY_QUEUE: readonly string[] = []
 const EMPTY_FILES: WorkbenchFileNode[] = []
 const EMPTY_INDEXED_FILES: IndexedMentionNode[] = []
 const MENTION_SUGGESTION_LIMIT = 30
@@ -87,27 +86,22 @@ export function AgentComposer(): JSX.Element {
   const prompt = useAgentSessionStore((s) => s.prompt)
   const continueTask = useAgentSessionStore((s) => s.continueTask)
   const abort = useAgentSessionStore((s) => s.abort)
-  const cancelQueuedMessage = useAgentSessionStore((s) => s.cancelQueuedMessage)
   const modelSwitchNotice = useAgentSessionStore((s) => s.modelSwitchNotice)
   const clearModelSwitchNotice = useAgentSessionStore((s) => s.clearModelSwitchNotice)
   const modelPickerOpenRequest = useAgentSessionStore((s) => s.modelPickerOpenRequest)
-  const queuedSteering = useAgentSessionStore((s) =>
-    s.currentSessionId ? s.queuedSteering[s.currentSessionId] ?? EMPTY_QUEUE : EMPTY_QUEUE
-  )
-  const queuedFollowUp = useAgentSessionStore((s) =>
-    s.currentSessionId ? s.queuedFollowUp[s.currentSessionId] ?? EMPTY_QUEUE : EMPTY_QUEUE
-  )
   const workspaceLease = useAgentSessionStore((s) =>
     s.currentSessionId ? s.workspaceLeases[s.currentSessionId] ?? null : null
   )
   const activeModel = useAgentSessionStore((s) => s.activeModel)
-  const snapshot = useAgentSessionStore((s) => s.snapshot)
+  const snapshotActive = useAgentSessionStore((s) => s.snapshot?.active)
   const sessionStatus = useAgentSessionStore((s) => s.sessionStatus)
   const skills = useAgentSessionStore((s) => s.skills)
   const fetchSkills = useAgentSessionStore((s) => s.fetchSkills)
 
   const [accessMenuOpen, setAccessMenuOpen] = useState(false)
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
+  const handleCloseAccessMenu = useCallback(() => setAccessMenuOpen(false), [])
+  const handleCloseModelPicker = useCallback(() => setModelPickerOpen(false), [])
   const [lightboxIndex, setLightboxIndex] = useState(-1)
   const lastPickerReqRef = useRef(modelPickerOpenRequest)
 
@@ -454,7 +448,7 @@ export function AgentComposer(): JSX.Element {
   }
 
   const currentModeInfo = permissionModeLabels[permissionMode] || permissionModeLabels.auto
-  const active = sessionStatus?.active ?? snapshot?.active
+  const active = sessionStatus?.active ?? snapshotActive
   // 无可用模型时也必须显示文字入口（「选择模型」），否则触发器只剩一个箭头，
   // 用户无从发现模型配置入口；点击后 picker 空态会引导连接供应商。
   const hasActiveModel = Boolean(active?.modelName || activeModel)
@@ -511,46 +505,6 @@ export function AgentComposer(): JSX.Element {
           </span>
         </div>
       )}
-      {(queuedFollowUp.length > 0 || queuedSteering.length > 0) && (
-        <div className="mb-2 flex flex-wrap items-center gap-1.5">
-          {queuedFollowUp.map((text, i) => (
-            <span
-              key={`fu-${i}`}
-              className="group/q inline-flex items-center gap-1 max-w-full truncate rounded-full border border-slate-200 bg-slate-50/80 px-2.5 py-1 text-caption text-slate-500 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
-              title={`当前任务结束后执行：${text}`}
-            >
-              <AppIcon name="progress_activity" size={12} className="animate-spin text-slate-400 shrink-0" />
-              <span className="truncate">{text}</span>
-              <button
-                type="button"
-                onClick={() => void cancelQueuedMessage('followUp', i)}
-                className="shrink-0 rounded-full p-0.5 text-slate-400 opacity-0 transition-opacity hover:bg-slate-200 hover:text-slate-600 group-hover/q:opacity-100 dark:hover:bg-white/10 dark:hover:text-slate-200"
-                title="撤回"
-              >
-                <AppIcon name="close" size={10} />
-              </button>
-            </span>
-          ))}
-          {queuedSteering.map((text, i) => (
-            <span
-              key={`st-${i}`}
-              className="group/q inline-flex items-center gap-1 max-w-full truncate rounded-full border border-amber-200 bg-amber-50/80 px-2.5 py-1 text-caption text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
-              title={`将在下一回合插入：${text}`}
-            >
-              <AppIcon name="send" size={12} className="shrink-0" />
-              <span className="truncate">{text}</span>
-              <button
-                type="button"
-                onClick={() => void cancelQueuedMessage('steer', i)}
-                className="shrink-0 rounded-full p-0.5 text-amber-500 opacity-0 transition-opacity hover:bg-amber-100 hover:text-amber-700 group-hover/q:opacity-100 dark:hover:bg-amber-500/20 dark:hover:text-amber-200"
-                title="撤回"
-              >
-                <AppIcon name="close" size={10} />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
       {showCapsule && <AgentWorkspaceCapsule />}
 
       <div
@@ -568,7 +522,7 @@ export function AgentComposer(): JSX.Element {
         }}
         onDrop={handleComposerDrop}
         className={`group relative w-full rounded-2xl cursor-text ${
-          skillMenuOpen || atMenuOpen ? 'composer-menu-open' : ''
+          skillMenuOpen || atMenuOpen || modelPickerOpen || accessMenuOpen ? 'composer-menu-open' : ''
         }`}
       >
         {/* 1. 外层弥散流光气场 */}
@@ -725,7 +679,7 @@ export function AgentComposer(): JSX.Element {
 
               <AgentPopover
                 open={accessMenuOpen}
-                onClose={() => setAccessMenuOpen(false)}
+                onClose={handleCloseAccessMenu}
                 align="left"
                 className="w-72 max-w-[calc(100vw-48px)] p-1"
               >
@@ -828,11 +782,11 @@ export function AgentComposer(): JSX.Element {
 
               <AgentPopover
                 open={modelPickerOpen}
-                onClose={() => setModelPickerOpen(false)}
+                onClose={handleCloseModelPicker}
                 align="right"
                 className="w-80 max-w-[calc(100vw-48px)]"
               >
-                <AgentModelPicker onClose={() => setModelPickerOpen(false)} />
+                <AgentModelPicker onClose={handleCloseModelPicker} />
               </AgentPopover>
             </div>
 

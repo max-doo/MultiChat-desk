@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppIcon } from '../../icons/AppIcon'
-import { useAgentSessionStore } from '../../../store/agentSessionStore'
+import { useAgentSessionApi, useAgentSessionStore } from '../../../store/agentSessionStore'
 import {
   THINKING_LABELS,
   type AgentFavoriteModel,
@@ -18,9 +18,164 @@ interface PickerItem {
   model: AgentProviderModel
 }
 
+const ROW_HEIGHT = 48
+const SECTION_HEADER_HEIGHT = 28
+const DIVIDER_HEIGHT = 13
+const VIEWPORT_HEIGHT = 280
+const OVERSCAN_PX = 240
+
+type FlatEntry =
+  | { kind: 'pinned-header'; key: string; count: number; height: number }
+  | { kind: 'divider'; key: string; height: number }
+  | {
+      kind: 'provider-header'
+      key: string
+      provider: AgentProvider
+      count: number
+      isCollapsed: boolean
+      quotaBadge: string | null
+      height: number
+    }
+  | {
+      kind: 'model'
+      key: string
+      provider: AgentProvider
+      model: AgentProviderModel
+      showRemoveRecent: boolean
+      height: number
+    }
+
+function matchesQuery(provider: AgentProvider, model: AgentProviderModel, q: string): boolean {
+  if (!q) return true
+  const ctxLabel = model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k` : ''
+  return (
+    model.name.toLowerCase().includes(q) ||
+    model.id.toLowerCase().includes(q) ||
+    provider.name.toLowerCase().includes(q) ||
+    provider.id.toLowerCase().includes(q) ||
+    ctxLabel.toLowerCase().includes(q)
+  )
+}
+
+function findFirstVisibleIndex(offsets: number[], entries: FlatEntry[], minY: number): number {
+  let low = 0
+  let high = entries.length - 1
+  let result = entries.length
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    if (offsets[mid] + entries[mid].height > minY) {
+      result = mid
+      high = mid - 1
+    } else {
+      low = mid + 1
+    }
+  }
+  return result
+}
+
+interface ModelRowProps {
+  provider: AgentProvider
+  model: AgentProviderModel
+  isActive: boolean
+  isFav: boolean
+  showRemoveRecent: boolean
+  saving: boolean
+  isFavBusy: boolean
+  isRemovingRecent: boolean
+  onSelect: (provider: AgentProvider, model: AgentProviderModel) => void
+  onToggleFavorite: (e: React.MouseEvent, provider: AgentProvider, model: AgentProviderModel) => void
+  onRemoveRecent: (e: React.MouseEvent, provider: AgentProvider, model: AgentProviderModel) => void
+}
+
+const ModelRow = memo(function ModelRow({
+  provider,
+  model,
+  isActive,
+  isFav,
+  showRemoveRecent,
+  saving,
+  isFavBusy,
+  isRemovingRecent,
+  onSelect,
+  onToggleFavorite,
+  onRemoveRecent
+}: ModelRowProps): JSX.Element {
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onSelect(provider, model)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onSelect(provider, model)
+        }
+      }}
+      aria-disabled={saving}
+      className={`group/row relative h-12 w-full text-left px-2.5 rounded-lg flex items-center justify-between transition-colors cursor-pointer ${
+        isActive
+          ? 'bg-blue-50/80 dark:bg-primary/15'
+          : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
+      } ${saving ? 'opacity-60 pointer-events-none' : ''}`}
+    >
+      <div className={`min-w-0 flex-1 ${showRemoveRecent ? 'pr-14' : 'pr-7'}`}>
+        <div
+          className={`text-label leading-tight truncate ${
+            isActive
+              ? 'text-slate-900 dark:text-white font-semibold'
+              : 'text-text-primary dark:text-gray-200 font-medium'
+          }`}
+        >
+          {model.name}
+        </div>
+        <div className="text-caption text-text-secondary truncate mt-0.5">
+          {provider.id}
+          {model.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k 上下文` : ''}
+        </div>
+      </div>
+      {showRemoveRecent && (
+        <button
+          type="button"
+          onClick={(e) => onRemoveRecent(e, provider, model)}
+          disabled={isRemovingRecent}
+          title="移出常用模型"
+          aria-label="移出常用模型"
+          className={`absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary transition-all hover:bg-black/5 hover:text-rose-500 disabled:opacity-40 dark:hover:bg-white/10 ${
+            isRemovingRecent ? 'opacity-40' : 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100'
+          }`}
+        >
+          <AppIcon name="close" size={13} />
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={(e) => onToggleFavorite(e, provider, model)}
+        disabled={isFavBusy}
+        title={isFav ? '移出常用模型' : '加入常用模型'}
+        aria-label={isFav ? '移出常用模型' : '加入常用模型'}
+        className={`absolute top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full transition-all hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10 ${
+          showRemoveRecent ? 'right-7' : 'right-1.5'
+        } ${
+          isFav
+            ? 'text-amber-500'
+            : 'text-gray-300 hover:text-amber-400 dark:text-gray-600'
+        } ${isFavBusy ? 'opacity-40' : 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100'}`}
+      >
+        <AppIcon name="star" size={13} fill={isFav ? 'currentColor' : 'none'} />
+      </button>
+      {isActive && !showRemoveRecent && (
+        <AppIcon name="check" size={16} className="absolute right-8 top-1/2 -translate-y-1/2 text-primary" />
+      )}
+    </div>
+  )
+})
+
 export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Element {
+  const storeApi = useAgentSessionApi()
   const snapshot = useAgentSessionStore((s) => s.snapshot)
-  const snapshotLoading = useAgentSessionStore((s) => s.snapshotLoading)
+  const isInitialLoading = useAgentSessionStore(
+    (s) => s.snapshotLoading && !(s.snapshot?.providers?.length)
+  )
   const providerQuotas = useAgentSessionStore((s) => s.providerQuotas)
   const sessionStatus = useAgentSessionStore((s) => s.sessionStatus)
   const setModel = useAgentSessionStore((s) => s.setModel)
@@ -37,36 +192,35 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
   const [collapsedProviders, setCollapsedProviders] = useState<Record<string, boolean>>({})
   const [favBusy, setFavBusy] = useState<string | null>(null)
   const [removingRecent, setRemovingRecent] = useState<string | null>(null)
-  const [hoveredRowKey, setHoveredRowKey] = useState<string | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const [scrollTop, setScrollTop] = useState(0)
 
-  const toggleProvider = (providerId: string): void => {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listScrollRef = useRef<HTMLDivElement>(null)
+  const favBusyRef = useRef<string | null>(null)
+  const removingRecentRef = useRef<string | null>(null)
+  const savingRef = useRef(false)
+
+  const toggleProvider = useCallback((providerId: string): void => {
     setCollapsedProviders((prev) => ({ ...prev, [providerId]: !prev[providerId] }))
-  }
+  }, [])
 
   useEffect(() => {
-    void fetchSnapshot()
-    void fetchProviderQuotas(false)
-    inputRef.current?.focus()
-  }, [fetchSnapshot, fetchProviderQuotas])
+    inputRef.current?.focus({ preventScroll: true })
+    const currentSnapshot = storeApi.getState().snapshot
+    if (!currentSnapshot || currentSnapshot.providers.length === 0) {
+      void fetchSnapshot()
+    }
+    const timer = window.setTimeout(() => {
+      void fetchProviderQuotas(false)
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [storeApi, fetchSnapshot, fetchProviderQuotas])
 
   const active = sessionStatus?.active ?? snapshot?.active
   const thinkingLevel: AgentThinkingLevel = active?.thinkingLevel ?? 'off'
   const thinkingLevels = active?.availableThinkingLevels ?? []
   const supportsThinking = Boolean(active?.supportsThinking && thinkingLevels.length > 1)
   const currentThinkingIndex = Math.max(0, thinkingLevels.indexOf(thinkingLevel))
-
-  const matchesQuery = (provider: AgentProvider, model: AgentProviderModel, q: string): boolean => {
-    if (!q) return true
-    const ctxLabel = model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k` : ''
-    return (
-      model.name.toLowerCase().includes(q) ||
-      model.id.toLowerCase().includes(q) ||
-      provider.name.toLowerCase().includes(q) ||
-      provider.id.toLowerCase().includes(q) ||
-      ctxLabel.toLowerCase().includes(q)
-    )
-  }
 
   const groups = useMemo(() => {
     const providers = snapshot?.providers ?? []
@@ -83,7 +237,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
     return result
   }, [snapshot, query])
 
-  const total = groups.reduce((sum, group) => sum + group.items.length, 0)
+  const total = useMemo(() => groups.reduce((sum, group) => sum + group.items.length, 0), [groups])
 
   const favoriteKeys = useMemo(
     () => new Set((snapshot?.favorites ?? []).map((f) => `${f.providerId}:${f.modelId}`)),
@@ -116,45 +270,160 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
   const isSearching = query.trim().length > 0
   const showEmptyState = total === 0 && pinnedItems.length === 0
 
-  const handleToggleFavorite = async (
-    e: React.MouseEvent,
-    provider: AgentProvider,
-    model: AgentProviderModel
-  ): Promise<void> => {
-    e.stopPropagation()
-    const key = `${provider.id}:${model.id}`
-    if (favBusy === key) return
-    setFavBusy(key)
-    await setModelFavorite(provider.id, model.id, !favoriteKeys.has(key))
-    setFavBusy(null)
-  }
+  const { entries, offsets, totalHeight } = useMemo(() => {
+    const list: FlatEntry[] = []
+    const tops: number[] = []
+    let cursor = 0
 
-  const handleRemoveRecent = async (
-    e: React.MouseEvent,
-    provider: AgentProvider,
-    model: AgentProviderModel
-  ): Promise<void> => {
-    e.stopPropagation()
-    const key = `${provider.id}:${model.id}`
-    if (removingRecent === key) return
-    setRemovingRecent(key)
-    await removeRecentModels([{ providerId: provider.id, modelId: model.id }])
-    setRemovingRecent(null)
-  }
-
-  const handleSelect = async (provider: AgentProvider, model: AgentProviderModel): Promise<void> => {
-    if (saving) return
-    if (active?.providerId === provider.id && active.modelId === model.id) {
-      onClose()
-      return
+    const pushEntry = (entry: FlatEntry): void => {
+      tops.push(cursor)
+      list.push(entry)
+      cursor += entry.height
     }
-    setSaving(true)
-    setError('')
-    const ok = await setModel(model.id, provider.id)
-    setSaving(false)
-    if (ok) onClose()
-    else setError('切换模型失败，请检查该供应商的认证状态')
-  }
+
+    if (pinnedItems.length > 0) {
+      pushEntry({
+        kind: 'pinned-header',
+        key: 'pinned-header',
+        count: pinnedItems.length,
+        height: SECTION_HEADER_HEIGHT
+      })
+      for (const { provider, model, fromRecent } of pinnedItems) {
+        pushEntry({
+          kind: 'model',
+          key: `fav:${provider.id}:${model.id}`,
+          provider,
+          model,
+          showRemoveRecent: fromRecent,
+          height: ROW_HEIGHT
+        })
+      }
+      if (groups.length > 0) {
+        pushEntry({
+          kind: 'divider',
+          key: 'pinned-divider',
+          height: DIVIDER_HEIGHT
+        })
+      }
+    }
+
+    for (const { provider, items } of groups) {
+      const isCollapsed = !isSearching && Boolean(collapsedProviders[provider.id])
+      const quota = providerQuotas[provider.id]
+      const firstWin = quota?.windows.find((w) => typeof w.remainingPercent === 'number')
+      const quotaBadge = quota?.balanceText
+        ? quota.balanceText
+        : firstWin && typeof firstWin.remainingPercent === 'number'
+          ? `余 ${Math.round(firstWin.remainingPercent)}%`
+          : null
+
+      pushEntry({
+        kind: 'provider-header',
+        key: `provider:${provider.id}`,
+        provider,
+        count: items.length,
+        isCollapsed,
+        quotaBadge,
+        height: SECTION_HEADER_HEIGHT
+      })
+
+      if (!isCollapsed) {
+        for (const { model } of items) {
+          pushEntry({
+            kind: 'model',
+            key: `${provider.id}:${model.id}`,
+            provider,
+            model,
+            showRemoveRecent: false,
+            height: ROW_HEIGHT
+          })
+        }
+      }
+    }
+
+    return { entries: list, offsets: tops, totalHeight: cursor }
+  }, [pinnedItems, groups, isSearching, collapsedProviders, providerQuotas])
+
+  const effectiveScrollTop = Math.min(scrollTop, Math.max(0, totalHeight - VIEWPORT_HEIGHT))
+  const visibleSlice = useMemo(() => {
+    if (entries.length === 0) return { start: 0, end: -1 }
+    const minY = Math.max(0, effectiveScrollTop - OVERSCAN_PX)
+    const maxY = effectiveScrollTop + VIEWPORT_HEIGHT + OVERSCAN_PX
+    const start = findFirstVisibleIndex(offsets, entries, minY)
+    if (start >= entries.length) return { start: 0, end: -1 }
+    let end = start
+    while (end + 1 < entries.length && offsets[end + 1] < maxY) {
+      end += 1
+    }
+    return { start, end }
+  }, [entries, offsets, effectiveScrollTop])
+
+  const updateQuery = useCallback((nextQuery: string): void => {
+    setQuery(nextQuery)
+    setScrollTop(0)
+    if (listScrollRef.current) {
+      listScrollRef.current.scrollTop = 0
+    }
+  }, [])
+
+  const handleToggleFavorite = useCallback(
+    (e: React.MouseEvent, provider: AgentProvider, model: AgentProviderModel): void => {
+      e.stopPropagation()
+      const key = `${provider.id}:${model.id}`
+      if (favBusyRef.current === key) return
+      favBusyRef.current = key
+      setFavBusy(key)
+      const currentlyFav = Boolean(
+        storeApi
+          .getState()
+          .snapshot?.favorites.some((f) => f.providerId === provider.id && f.modelId === model.id)
+      )
+      void setModelFavorite(provider.id, model.id, !currentlyFav).finally(() => {
+        if (favBusyRef.current === key) {
+          favBusyRef.current = null
+        }
+        setFavBusy((cur) => (cur === key ? null : cur))
+      })
+    },
+    [storeApi, setModelFavorite]
+  )
+
+  const handleRemoveRecent = useCallback(
+    (e: React.MouseEvent, provider: AgentProvider, model: AgentProviderModel): void => {
+      e.stopPropagation()
+      const key = `${provider.id}:${model.id}`
+      if (removingRecentRef.current === key) return
+      removingRecentRef.current = key
+      setRemovingRecent(key)
+      void removeRecentModels([{ providerId: provider.id, modelId: model.id }]).finally(() => {
+        if (removingRecentRef.current === key) {
+          removingRecentRef.current = null
+        }
+        setRemovingRecent((cur) => (cur === key ? null : cur))
+      })
+    },
+    [removeRecentModels]
+  )
+
+  const handleSelect = useCallback(
+    (provider: AgentProvider, model: AgentProviderModel): void => {
+      if (savingRef.current) return
+      if (active?.providerId === provider.id && active.modelId === model.id) {
+        onClose()
+        return
+      }
+      savingRef.current = true
+      setSaving(true)
+      setError('')
+      void setModel(model.id, provider.id).then((ok) => {
+        savingRef.current = false
+        setSaving(false)
+        if (ok) onClose()
+        else setError('切换模型失败，请检查该供应商的认证状态')
+      })
+    },
+    [active?.providerId, active?.modelId, onClose, setModel]
+  )
 
   const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
     const index = Number(e.target.value)
@@ -166,88 +435,6 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
 
   const thinkingRatio =
     thinkingLevels.length > 1 ? currentThinkingIndex / (thinkingLevels.length - 1) : 0
-
-  const renderModelRow = (
-    key: string,
-    provider: AgentProvider,
-    model: AgentProviderModel,
-    showRemoveRecent = false
-  ): JSX.Element => {
-    const isActive = active?.providerId === provider.id && active.modelId === model.id
-    const modelKey = `${provider.id}:${model.id}`
-    const isFav = favoriteKeys.has(modelKey)
-    return (
-      <div
-        key={key}
-        role="button"
-        tabIndex={0}
-        onClick={() => void handleSelect(provider, model)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            void handleSelect(provider, model)
-          }
-        }}
-        onMouseEnter={() => setHoveredRowKey(key)}
-        onMouseLeave={() => setHoveredRowKey((current) => (current === key ? null : current))}
-        aria-disabled={saving}
-        className={`relative w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between transition-colors cursor-pointer ${
-          isActive
-            ? 'bg-blue-50/80 dark:bg-primary/15'
-            : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
-        } ${saving ? 'opacity-60 pointer-events-none' : ''}`}
-      >
-        <div className={`min-w-0 flex-1 ${showRemoveRecent ? 'pr-14' : 'pr-7'}`}>
-          <div
-            className={`text-label leading-tight truncate ${
-              isActive
-                ? 'text-slate-900 dark:text-white font-semibold'
-                : 'text-text-primary dark:text-gray-200 font-medium'
-            }`}
-          >
-            {model.name}
-          </div>
-          <div className="text-caption text-text-secondary truncate mt-0.5">
-            {provider.id}
-            {model.contextWindow ? ` · ${Math.round(model.contextWindow / 1000)}k 上下文` : ''}
-          </div>
-        </div>
-        {showRemoveRecent && (
-          <button
-            type="button"
-            onClick={(e) => void handleRemoveRecent(e, provider, model)}
-            disabled={removingRecent === modelKey}
-            title="移出常用模型"
-            aria-label="移出常用模型"
-            style={{ opacity: hoveredRowKey === key ? (removingRecent === modelKey ? 0.4 : 1) : 0 }}
-            className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary transition-all hover:bg-black/5 hover:text-rose-500 disabled:opacity-40 dark:hover:bg-white/10"
-          >
-            <AppIcon name="close" size={13} />
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={(e) => void handleToggleFavorite(e, provider, model)}
-          disabled={favBusy === modelKey}
-          title={isFav ? '移出常用模型' : '加入常用模型'}
-          aria-label={isFav ? '移出常用模型' : '加入常用模型'}
-          style={{ opacity: hoveredRowKey === key ? (favBusy === modelKey ? 0.4 : 1) : 0 }}
-          className={`absolute top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full transition-all hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10 ${
-            showRemoveRecent ? 'right-7' : 'right-1.5'
-          } ${
-            isFav
-              ? 'text-amber-500'
-              : 'text-gray-300 hover:text-amber-400 dark:text-gray-600'
-          }`}
-        >
-          <AppIcon name="star" size={13} fill={isFav ? 'currentColor' : 'none'} />
-        </button>
-        {isActive && !showRemoveRecent && (
-          <AppIcon name="check" size={16} className="absolute right-8 top-1/2 -translate-y-1/2 text-primary" />
-        )}
-      </div>
-    )
-  }
 
   return (
     <div className="flex flex-col text-label w-full select-none">
@@ -262,10 +449,10 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => updateQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
-                if (query) setQuery('')
+                if (query) updateQuery('')
                 else onClose()
               }
             }}
@@ -275,39 +462,66 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
         </div>
       </div>
 
-      <div className="max-h-[280px] overflow-y-auto px-2 py-2 space-y-2">
-        {showEmptyState && (() => {
-          if (snapshotLoading && providerList.length === 0) {
-            return (
-              <div className="flex items-center justify-center gap-2 px-3 py-6 text-label text-text-secondary">
-                <AppIcon name="sync" size={14} className="animate-spin shrink-0" />
-                <span>正在读取模型目录…</span>
-              </div>
-            )
-          }
-          if (isSearching) {
-            return (
-              <div className="px-3 py-6 text-center space-y-2">
-                <div className="text-text-secondary text-label">没有匹配的模型</div>
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  className="text-primary hover:opacity-80 transition-opacity font-medium text-label"
-                >
-                  清除搜索
-                </button>
-              </div>
-            )
-          }
-          if (!hasConfiguredProvider) {
+      <div
+        ref={listScrollRef}
+        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        className="max-h-[280px] overflow-y-auto px-2 py-2"
+      >
+        {showEmptyState ? (
+          (() => {
+            if (isInitialLoading) {
+              return (
+                <div className="flex items-center justify-center gap-2 px-3 py-6 text-label text-text-secondary">
+                  <AppIcon name="sync" size={14} className="animate-spin shrink-0" />
+                  <span>正在读取模型目录…</span>
+                </div>
+              )
+            }
+            if (isSearching) {
+              return (
+                <div className="px-3 py-6 text-center space-y-2">
+                  <div className="text-text-secondary text-label">没有匹配的模型</div>
+                  <button
+                    type="button"
+                    onClick={() => updateQuery('')}
+                    className="text-primary hover:opacity-80 transition-opacity font-medium text-label"
+                  >
+                    清除搜索
+                  </button>
+                </div>
+              )
+            }
+            if (!hasConfiguredProvider) {
+              return (
+                <div className="px-3 py-6 flex flex-col items-center text-center">
+                  <div className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-2.5">
+                    <AppIcon name="key" size={16} />
+                  </div>
+                  <div className="text-body font-medium text-text-primary">尚未连接模型供应商</div>
+                  <div className="mt-1 text-caption text-text-secondary leading-relaxed">
+                    连接一个供应商后，它的模型会显示在这里供选择
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      openAgentSettings()
+                    }}
+                    className="mt-3 h-8 rounded-lg bg-primary px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
+                  >
+                    去连接供应商
+                  </button>
+                </div>
+              )
+            }
             return (
               <div className="px-3 py-6 flex flex-col items-center text-center">
-                <div className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-2.5">
-                  <AppIcon name="key" size={16} />
+                <div className="w-9 h-9 rounded-full bg-black/[0.05] text-text-secondary flex items-center justify-center mb-2.5 dark:bg-white/10">
+                  <AppIcon name="smart_toy" size={16} />
                 </div>
-                <div className="text-body font-medium text-text-primary">尚未连接模型供应商</div>
+                <div className="text-body font-medium text-text-primary">暂无可用模型</div>
                 <div className="mt-1 text-caption text-text-secondary leading-relaxed">
-                  连接一个供应商后，它的模型会显示在这里供选择
+                  在供应商设置中检查登录状态，或刷新模型目录
                 </div>
                 <button
                   type="button"
@@ -317,92 +531,101 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                   }}
                   className="mt-3 h-8 rounded-lg bg-primary px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
                 >
-                  去连接供应商
+                  打开供应商设置
                 </button>
               </div>
             )
-          }
-          return (
-            <div className="px-3 py-6 flex flex-col items-center text-center">
-              <div className="w-9 h-9 rounded-full bg-black/[0.05] text-text-secondary flex items-center justify-center mb-2.5 dark:bg-white/10">
-                <AppIcon name="smart_toy" size={16} />
-              </div>
-              <div className="text-body font-medium text-text-primary">暂无可用模型</div>
-              <div className="mt-1 text-caption text-text-secondary leading-relaxed">
-                在供应商设置中检查登录状态，或刷新模型目录
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose()
-                  openAgentSettings()
-                }}
-                className="mt-3 h-8 rounded-lg bg-primary px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
-              >
-                打开供应商设置
-              </button>
-            </div>
-          )
-        })()}
-        {pinnedItems.length > 0 && (
-          <div className="space-y-0.5">
-            <div className="px-2 pt-0.5 pb-1 flex items-center gap-1.5 text-label text-text-secondary font-medium">
-              <AppIcon name="star" size={12} className="text-amber-500 shrink-0" fill="currentColor" />
-              <span className="truncate">常用模型</span>
-              <span className="shrink-0 ml-auto text-caption tabular-nums">{pinnedItems.length}</span>
-            </div>
-            {pinnedItems.map(({ provider, model, fromRecent }) =>
-              renderModelRow(`fav:${provider.id}:${model.id}`, provider, model, fromRecent)
-            )}
+          })()
+        ) : (
+          <div className="relative w-full" style={{ height: totalHeight }}>
+            {visibleSlice.end >= visibleSlice.start &&
+              entries.slice(visibleSlice.start, visibleSlice.end + 1).map((entry, offsetIdx) => {
+                const idx = visibleSlice.start + offsetIdx
+                const top = offsets[idx]
+                if (entry.kind === 'pinned-header') {
+                  return (
+                    <div
+                      key={entry.key}
+                      style={{ position: 'absolute', top, left: 0, right: 0, height: entry.height }}
+                      className="px-2 flex items-center gap-1.5 text-label text-text-secondary font-medium"
+                    >
+                      <AppIcon name="star" size={12} className="text-amber-500 shrink-0" fill="currentColor" />
+                      <span className="truncate">常用模型</span>
+                      <span className="shrink-0 ml-auto text-caption tabular-nums">{entry.count}</span>
+                    </div>
+                  )
+                }
+                if (entry.kind === 'divider') {
+                  return (
+                    <div
+                      key={entry.key}
+                      style={{ position: 'absolute', top, left: 0, right: 0, height: entry.height }}
+                      className="flex items-center px-1"
+                    >
+                      <div className="w-full border-t border-slate-100 dark:border-white/10" />
+                    </div>
+                  )
+                }
+                if (entry.kind === 'provider-header') {
+                  return (
+                    <div
+                      key={entry.key}
+                      style={{ position: 'absolute', top, left: 0, right: 0, height: entry.height }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleProvider(entry.provider.id)}
+                        aria-expanded={!entry.isCollapsed}
+                        className="w-full h-full px-2 rounded-lg flex items-center justify-between text-label text-text-secondary font-medium hover:text-text-primary hover:bg-slate-50 transition-colors dark:hover:text-gray-200 dark:hover:bg-white/5"
+                      >
+                        <span className="flex items-center gap-1 min-w-0">
+                          <AppIcon
+                            name="expand_more"
+                            size={12}
+                            className={`shrink-0 transition-transform duration-150 ${
+                              entry.isCollapsed ? '-rotate-90' : ''
+                            }`}
+                          />
+                          <span className="truncate">{entry.provider.name}</span>
+                        </span>
+                        <span className="shrink-0 flex items-center gap-1.5 ml-2">
+                          {entry.quotaBadge && (
+                            <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-tiny text-emerald-700 dark:text-emerald-300">
+                              {entry.quotaBadge}
+                            </span>
+                          )}
+                          <span className="text-caption tabular-nums">{entry.count}</span>
+                        </span>
+                      </button>
+                    </div>
+                  )
+                }
+                const modelKey = `${entry.provider.id}:${entry.model.id}`
+                const isActive =
+                  active?.providerId === entry.provider.id && active.modelId === entry.model.id
+                return (
+                  <div
+                    key={entry.key}
+                    style={{ position: 'absolute', top, left: 0, right: 0, height: entry.height }}
+                  >
+                    <ModelRow
+                      provider={entry.provider}
+                      model={entry.model}
+                      isActive={isActive}
+                      isFav={favoriteKeys.has(modelKey)}
+                      showRemoveRecent={entry.showRemoveRecent}
+                      saving={saving}
+                      isFavBusy={favBusy === modelKey}
+                      isRemovingRecent={removingRecent === modelKey}
+                      onSelect={handleSelect}
+                      onToggleFavorite={handleToggleFavorite}
+                      onRemoveRecent={handleRemoveRecent}
+                    />
+                  </div>
+                )
+              })}
           </div>
         )}
-        {pinnedItems.length > 0 && groups.length > 0 && (
-          <div className="border-t border-slate-100 dark:border-white/10 mx-1" />
-        )}
-        {groups.map(({ provider, items }) => {
-          const isSearching = query.trim().length > 0
-          const isCollapsed = !isSearching && Boolean(collapsedProviders[provider.id])
-          const quota = providerQuotas[provider.id]
-          const firstWin = quota?.windows.find((w) => typeof w.remainingPercent === 'number')
-          const quotaBadge = quota?.balanceText
-            ? quota.balanceText
-            : firstWin && typeof firstWin.remainingPercent === 'number'
-              ? `余 ${Math.round(firstWin.remainingPercent)}%`
-              : null
-          return (
-            <div key={provider.id} className="space-y-0.5">
-              <button
-                type="button"
-                onClick={() => toggleProvider(provider.id)}
-                aria-expanded={!isCollapsed}
-                className="w-full px-2 py-1 rounded-lg flex items-center justify-between text-label text-text-secondary font-medium hover:text-text-primary hover:bg-slate-50 transition-colors dark:hover:text-gray-200 dark:hover:bg-white/5"
-              >
-                <span className="flex items-center gap-1 min-w-0">
-                  <AppIcon
-                    name="expand_more"
-                    size={12}
-                    className={`shrink-0 transition-transform duration-150 ${
-                      isCollapsed ? '-rotate-90' : ''
-                    }`}
-                  />
-                  <span className="truncate">{provider.name}</span>
-                </span>
-                <span className="shrink-0 flex items-center gap-1.5 ml-2">
-                  {quotaBadge && (
-                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-tiny text-emerald-700 dark:text-emerald-300">
-                      {quotaBadge}
-                    </span>
-                  )}
-                  <span className="text-caption tabular-nums">{items.length}</span>
-                </span>
-              </button>
-              {!isCollapsed &&
-                items.map(({ model }) =>
-                  renderModelRow(`${provider.id}:${model.id}`, provider, model)
-                )}
-            </div>
-          )
-        })}
       </div>
 
       {error && (

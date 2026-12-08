@@ -59,14 +59,35 @@ export function AgentPopover({
     let anchorWidthBasis = 0
     let appliedLeft = 0
     let lastSignature = ''
+    const applied = {
+      maxWidth: '',
+      maxHeight: '',
+      overflowY: '',
+      left: '',
+      top: ''
+    }
+
+    const setStyleIfChanged = (key: keyof typeof applied, value: string): void => {
+      if (applied[key] === value) return
+      applied[key] = value
+      el.style[key] = value
+    }
+
+    const readSignature = (anchorRect: DOMRect): string =>
+      [
+        anchorRect.left,
+        anchorRect.top,
+        anchorRect.width,
+        anchorRect.height,
+        el.offsetWidth,
+        el.offsetHeight,
+        window.innerWidth,
+        window.innerHeight
+      ]
+        .map((v) => Math.round(v * 10) / 10)
+        .join(',')
 
     const clampPosition = (): void => {
-      el.style.left = ''
-      el.style.top = ''
-      el.style.maxWidth = ''
-      el.style.maxHeight = ''
-      el.style.overflowY = ''
-
       // Portal 后弹层脱离原裁剪容器，安全边界收敛为视口。
       const bounds = {
         left: VIEWPORT_PADDING,
@@ -76,23 +97,27 @@ export function AgentPopover({
       }
 
       const availableWidth = Math.max(120, bounds.right - bounds.left)
-      el.style.maxWidth = `${Math.floor(availableWidth)}px`
+      setStyleIfChanged('maxWidth', `${Math.floor(availableWidth)}px`)
 
       const anchorRect = anchor.getBoundingClientRect()
       // 弹层尺寸必须读 offsetWidth/Height 而非 getBoundingClientRect：入场动画对弹层
       // 施加 scale(0.95) 变换，渲染效应中途重跑 clampPosition 时 rect 会带着缩放，
       // 高度被低估 ~5%，底边因此向下越过 8px 间距压住触发器。offset 尺寸不含 transform。
       const width = el.offsetWidth
-      const height = el.offsetHeight
+      const height = applied.maxHeight
+        ? Math.max(el.offsetHeight, el.scrollHeight + (el.offsetHeight - el.clientHeight))
+        : el.offsetHeight
 
       // 垂直方向：对齐锚点顶/底（与原 bottom-full/top-full + mb/mt 等价），放不下时压高度而非翻转。
       const margin = placement === 'bottom' ? 6 : 8
       let top: number
+      let nextMaxHeight = ''
+      let nextOverflowY = ''
       if (placement === 'top') {
         if (anchorRect.top - margin - height < bounds.top) {
           const availHeight = Math.max(120, anchorRect.top - margin - bounds.top)
-          el.style.maxHeight = `${Math.floor(availHeight)}px`
-          el.style.overflowY = 'auto'
+          nextMaxHeight = `${Math.floor(availHeight)}px`
+          nextOverflowY = 'auto'
           top = anchorRect.top - margin - Math.min(height, availHeight)
         } else {
           top = anchorRect.top - margin - height
@@ -100,13 +125,15 @@ export function AgentPopover({
       } else {
         if (anchorRect.bottom + margin + height > bounds.bottom) {
           const availHeight = Math.max(120, bounds.bottom - anchorRect.bottom - margin)
-          el.style.maxHeight = `${Math.floor(availHeight)}px`
-          el.style.overflowY = 'auto'
+          nextMaxHeight = `${Math.floor(availHeight)}px`
+          nextOverflowY = 'auto'
           top = anchorRect.bottom + margin
         } else {
           top = anchorRect.bottom + margin
         }
       }
+      setStyleIfChanged('maxHeight', nextMaxHeight)
+      setStyleIfChanged('overflowY', nextOverflowY)
 
       // 水平方向：按 align 对齐锚点边缘，越界时向视口内收敛（贴不下时优先贴左缘，与原双次纠偏一致）。
       let left: number
@@ -126,11 +153,12 @@ export function AgentPopover({
       anchorLeftBasis = anchorRect.left
       anchorWidthBasis = anchorRect.width
       appliedLeft = left
-      el.style.left = `${Math.round(left)}px`
-      el.style.top = `${Math.round(top)}px`
+      setStyleIfChanged('left', `${Math.round(left)}px`)
+      setStyleIfChanged('top', `${Math.round(top)}px`)
     }
 
     clampPosition()
+    lastSignature = readSignature(anchor.getBoundingClientRect())
     setPositioned(true)
 
     // ResizeObserver 只能感知尺寸变化，锚点纯平移（composer 高度变化、侧栏推拉等）
@@ -141,21 +169,10 @@ export function AgentPopover({
     const tick = (): void => {
       rafId = window.requestAnimationFrame(tick)
       const anchorRect = anchor.getBoundingClientRect()
-      const signature = [
-        anchorRect.left,
-        anchorRect.top,
-        anchorRect.width,
-        anchorRect.height,
-        el.offsetWidth,
-        el.offsetHeight,
-        window.innerWidth,
-        window.innerHeight
-      ]
-        .map((v) => Math.round(v * 10) / 10)
-        .join(',')
+      const signature = readSignature(anchorRect)
       if (signature !== lastSignature) {
-        lastSignature = signature
         clampPosition()
+        lastSignature = readSignature(anchor.getBoundingClientRect())
       }
     }
     rafId = window.requestAnimationFrame(tick)
@@ -182,7 +199,7 @@ export function AgentPopover({
             <div
               ref={popoverRef}
               onClick={(e) => e.stopPropagation()}
-              className={`fixed liquid-glass-menu rounded-xl z-popover overflow-hidden text-label ${
+              className={`fixed agent-solid-menu rounded-xl z-popover overflow-hidden text-label ${
                 positioned
                   ? placement === 'top'
                     ? align === 'right'
