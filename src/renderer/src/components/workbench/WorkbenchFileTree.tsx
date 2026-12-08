@@ -19,6 +19,7 @@ import { AppIcon, type AppIconName } from '../icons/AppIcon'
 import Modal from '../ui/Modal'
 import { Button } from '../ui/FormControls'
 import { requestUploadNodesToAi } from './workbenchAiEvents'
+import { isRunnableScriptFile, runScriptFile } from '../../services/scriptRunner'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { useDiffReviewBadges } from '../../hooks/useDiffReviewBadges'
 import {
@@ -940,6 +941,8 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   const recentWorkspaces = useWorkbenchStore((s) => s.recentWorkspaces)
   const defaultWorkspacePath = useWorkbenchStore((s) => s.defaultWorkspacePath)
   const setDraggingNodes = useWorkbenchStore((s) => s.setDraggingNodes)
+  // 脚本运行仅文档工作台开放（依赖侧边终端面板）；自由工作台文件面板不显示该菜单项
+  const supportsScriptRun = useWorkbenchStore((s) => s.supportsWebTabs)
 
   // 受控/非受控双模式：宿主（自由工作台文件面板）需把工具栏外置到顶行时接管这些状态，
   // legacy 工作台不传 props 则继续走内部 state，行为零变化。
@@ -2574,6 +2577,20 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                 <AppIcon name="folder" size={19} />
                 <span>在资源管理器中显示</span>
               </button>
+              {supportsScriptRun && contextMenu.node && !contextMenu.node.isDirectory && isRunnableScriptFile(contextMenu.node.name) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const node = contextMenu.node
+                    if (node) void runScriptFile(node.path)
+                    setContextMenu(null)
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5"
+                >
+                  <AppIcon name="play_arrow" size={19} className="text-emerald-500" />
+                  <span>在终端中运行</span>
+                </button>
+              )}
               {!contextMenu.node.isDirectory && (
                 <button
                   type="button"

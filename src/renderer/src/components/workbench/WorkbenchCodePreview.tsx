@@ -65,6 +65,14 @@ import {
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { useWorkbenchSnapshotUndo } from '../../hooks/useWorkbenchSnapshotUndo'
 import { isMacPlatform, modShortcutLabel, redoShortcutLabel, undoShortcutLabel } from '../../utils/shortcutLabels'
+import {
+  isRunnableScriptFile,
+  isScriptActivelyRunning,
+  runScriptFile,
+  scriptRunKeyFor,
+  stopScriptFile,
+  useScriptRunStore
+} from '../../services/scriptRunner'
 
 const HTML_ZOOM_LEVELS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 const HTML_ZOOM_MIN = HTML_ZOOM_LEVELS[0]
@@ -649,6 +657,21 @@ export default function WorkbenchCodePreview({
   const openInSystem = useWorkbenchStore((s) => s.openInSystem)
   const revealFile = useWorkbenchStore((s) => s.revealFile)
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
+  // 脚本运行入口（文档工作台限定）：运行/终止按钮出现在可运行脚本的头部。
+  // supportsWebTabs 即 legacy 实例标记（自由工作台文件面板无侧边终端面板）。
+  const supportsScriptRun = useWorkbenchStore((s) => s.supportsWebTabs)
+  const scriptRunnable = useMemo(() => {
+    if (!supportsScriptRun || !activeFilePath) return false
+    const name = activeFilePath.split('/').pop() ?? activeFilePath
+    return isRunnableScriptFile(name)
+  }, [supportsScriptRun, activeFilePath])
+  const scriptRunKey = useMemo(
+    () => (scriptRunnable && workspacePath && activeFilePath ? scriptRunKeyFor(workspacePath, activeFilePath) : null),
+    [scriptRunnable, workspacePath, activeFilePath]
+  )
+  const scriptRunRecord = useScriptRunStore((s) => (scriptRunKey ? s.records[scriptRunKey] : undefined))
+  const scriptRunning = isScriptActivelyRunning(scriptRunRecord)
+  const scriptLaunching = scriptRunRecord?.status === 'launching'
   const isHtmlFile = useMemo(() => {
     const lower = (activeFilePath || '').toLowerCase()
     return lower.endsWith('.html') || lower.endsWith('.htm')
@@ -1435,6 +1458,42 @@ export default function WorkbenchCodePreview({
             )}
 
             {/* 模式切换：HTML 为 渲染/编辑/源码；CSV 为 表格/源码；其他代码为 查看/编辑 */}
+            {/* 脚本运行/终止：重跑幂等（旧会话被杀后原位替换标签）；
+                终止即杀 PTY 进程树，标签保留输出留档 */}
+            {scriptRunnable && (
+              <>
+                <button
+                  type="button"
+                  disabled={scriptLaunching}
+                  onClick={() => {
+                    if (!activeFilePath) return
+                    if (scriptRunning) {
+                      stopScriptFile(activeFilePath)
+                    } else {
+                      void runScriptFile(activeFilePath)
+                    }
+                  }}
+                  className={`${iconBtnClass} disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent ${
+                    scriptRunning ? 'text-rose-500 hover:text-rose-400' : 'text-emerald-500 hover:text-emerald-400'
+                  }`}
+                  title={
+                    scriptLaunching
+                      ? '正在启动…'
+                      : scriptRunning
+                        ? '终止运行'
+                        : '在终端中运行'
+                  }
+                  aria-label={scriptRunning ? '终止运行' : '在终端中运行'}
+                >
+                  <AppIcon
+                    name={scriptLaunching ? 'progress_activity' : scriptRunning ? 'stop' : 'play_arrow'}
+                    size={19}
+                    className={scriptLaunching ? 'animate-spin' : ''}
+                  />
+                </button>
+                <div className={`h-4 w-px ${headerLight ? 'bg-black/10' : 'bg-white/10'}`} />
+              </>
+            )}
             {isDrawioFile && viewMode === 'preview' && (
               <>
                 {/* 编辑即预览：没有独立的编辑态开关，撤销/重做（快照级）与导出始终可用。

@@ -868,6 +868,8 @@ interface WorkbenchStoreActions {
    * 确保存在一个可见的浏览器面板并返回其 panelId：已有实例按矩阵激活/复用，否则创建。
    */
   ensureBrowserPanel: () => string | null
+  /** 终端面板的单例路由：已有实例按位置矩阵激活/复用，无实例副栏创建（同 ensureBrowserPanel 语义） */
+  ensureTerminalPanel: () => string | null
   /** 只尝试侧边栏浏览器面板打开外链；无法落位时返回 false 由调用方降级 */
   tryOpenInBrowserSlot: (url: string) => boolean
   /**
@@ -5451,6 +5453,12 @@ async function reconcileActiveFileWithTree(
     if (!isLegacy) return null
     // 已有浏览器单例：按位置矩阵激活/复用；否则创建
     return get().routeKbPanel('browser')
+  },
+
+  ensureTerminalPanel: () => {
+    // 同 ensureBrowserPanel 的实例前提与位置矩阵语义；脚本运行编排经此落点
+    if (!isLegacy) return null
+    return get().routeKbPanel('terminal')
   },
 
   openWebTab: (url, options) => {

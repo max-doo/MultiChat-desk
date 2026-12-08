@@ -43,6 +43,7 @@ import { openExternalLinkInApp } from '../../../utils/externalLinkRouting'
 import { AppIcon } from '../../icons/AppIcon'
 import WorkspaceDropdownMenu from '../../workbench/WorkspaceDropdownMenu'
 import { useTerminalHost } from './terminalHostContext'
+import { consumeTabBootCommand, releaseTabBootCommand } from './bootCommandRegistry'
 
 export interface FreeTerminalPaneContentProps {
   pane: FreeTerminalPaneState
@@ -248,8 +249,11 @@ function useTerminalSession(
     term.focus()
     // 启动命令与手动键入等价：写一行 + 回车。
     // 首帧 shell 还没进入输入循环也无妨——ConPTY 输入管道有缓冲。
-    if (bootCommand) {
-      void window.api.terminal.write(result.data.id, `${bootCommand}\r`).catch(() => undefined)
+    // 注册表命令优先（外部编排层：脚本运行等模块级登记，一次性消费）；
+    // 组件内 bootCommandsRef 路径（Agent 启动菜单）语义不变。
+    const effectiveBootCommand = consumeTabBootCommand(tab) ?? bootCommand
+    if (effectiveBootCommand) {
+      void window.api.terminal.write(result.data.id, `${effectiveBootCommand}\r`).catch(() => undefined)
     }
   }, [tab.shell, tab.cwd, bootCommand, host])
 
@@ -903,6 +907,7 @@ function FreeTerminalPaneContentInner({
         const nextActive =
           activeTabId === tabId ? nextTabs[Math.min(index, nextTabs.length - 1)].id : activeTabId
         bootCommandsRef.current.delete(tabId)
+        releaseTabBootCommand(tabId)
         setOscTitles((prev) => {
           if (!(tabId in prev)) return prev
           const next = { ...prev }
