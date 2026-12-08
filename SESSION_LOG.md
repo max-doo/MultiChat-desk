@@ -2,6 +2,237 @@
 
 ## 2026-12-08
 
+### 21:49 | Codex
+
+- done: 修复 Markdown 图片悬浮工具条跨文档残留：文件切换及保活视图失活时清理 hover/menu/lightbox，并禁止隐藏视图继续渲染 body portal。
+- context: 图片工具条与右键菜单通过 createPortal 挂到 document.body，文件视图保活后旧 MarkdownEditor 仍存活，原清理逻辑只处理灯箱和右键菜单，未清 hover。
+- decision: 在 MarkdownImageInteractions 读取 useSurfaceActive，失活时取消 hover RAF 并清空全部图片交互状态，同时对 portal 增加 surfaceActive 渲染门控。
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/imageInteractions.tsx`
+- lesson(promoted): 保活文件视图中的 body portal 悬浮 UI 必须订阅 useSurfaceActive 并在失活时主动清空状态，不能依赖隐藏内容区的 pointer 事件或 React 卸载。
+
+### 21:36 | Codex
+
+- done: 恢复 markdown 编辑器 HTML 表格单元格编辑功能：htmlTableBlock.tsx 从只读 dangerouslySetInnerHTML 重写为白名单解析+逐单元格 contentEditable 渲染（移植自迁移前 Lexical 的 WorkbenchHtmlTableNode），编辑产物清洗后经 editor.updateBlock 写回 props.html 原文；剪贴板/拖放事件经容器捕获监听隔离（防 PM 把单元格粘贴落到 NodeSelection 替换整块）；修正两份迁移设计文档中'只读装饰节点'的错误盘点（功能被砍的根因）
+- context: BlockNote 迁移（0cfc9831）把 htmlTable 重写为 content:'none' 只读原子块，丢掉了 11-22 刚上线的单元格编辑；根因是盘点文档错误描述旧实现为只读
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/htmlTableBlock.tsx`
+  - `docs/workbench/markdown-editing-inventory.md`
+  - `docs/workbench/markdown-tiptap-migration-architecture.md`
+- lesson(promoted): BN 0.57 content:none 自定义块渲染区天然在内核 stopEvent/ignoreMutation 覆盖内（slot 之外全拦），嵌套 contentEditable 按键/输入法/选区读取全部走原生无需额外处理；但 copy/cut/paste/drop 被明确排除在 stopEvent 集之外，必须自行捕获拦截。CDP Input.insertText 可直接驱动嵌套 contentEditable 输入，但合成的 Enter/Ctrl+V keydown 不触发 contenteditable 原生行为（Enter 无反应），这是 CDP 限制不是应用 bug
+
+### 21:36 | Codex
+
+- done: 修正 bat 写入的文件名乱码事故并合并内容回正确文件
+- modified:
+  - `D:/Project/masters-thesis/matrix-viewer/一键启动Matrix Viewer.bat`
+- lesson(promoted): PowerShell WriteAllText 写 .ps1 必须带 BOM 才按 UTF-8 读取——无 BOM 时 Windows PowerShell 按 ANSI 解码脚本，中文字面量乱码会污染脚本内的目标文件名
+
+### 21:34 | Codex
+
+- done: 新增 multideck browser open 能力（外部脚本在应用内浏览器面板打开 URL）+ matrix-viewer 启动脚本重构
+- context: 用户要求 matrix-viewer 启动脚本在 MultiDeck 应用内浏览器面板打开而非系统浏览器，并修复脚本无停止能力的问题
+- decision: 同 URL 复用匹配放在渲染层（主进程注册表覆盖不到休眠/未登记标签）；新建落点对齐 Agent create-pane 仲裁（文档工作台编辑区网页标签/自由工作台 web 面板）；历史来源标记为 user
+- added:
+  - `src/renderer/src/utils/browserOpenRouting.ts`
+- modified:
+  - `src/main/services/browserUse/BrowserUseService.ts`
+  - `src/main/ipc/browser.ts`
+  - `src/main/daemon/ipcServer.ts`
+  - `src/cli/commands.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/App.tsx`
+  - `build/skills/multideck-cli/SKILL.md`
+  - `D:/Project/masters-thesis/matrix-viewer/一键启动Matrix Viewer.bat`
+- lesson(promoted): cmd 批处理的 JSON 成功判定必须用容差空格正则 findstr /r /c:\
+- lesson: \\\success\\\
+- lesson: *:
+- lesson: *true\——固定空格模式在紧凑输出下误判失败且旧版 shim 吞退出码；cmd /c 直接拼接执行含中文 UTF-8 bat 会产生乱码噪声，call 调用路径干净
+
+### 21:21 | Codex
+
+- done: Git gutter 连续变更区间合并：相邻命中块在间隔行均为变更行或空行时合并为一根长条，每个合并区域只出一个文字标签；GutterBar 改为 keys 数组，测量取成员块外接矩形；新增 4 个合并语义测试，19/19 通过，eslint+tsc 干净
+- context: 用户反馈连续新增列表每行一个 gutter 标记很怪；根因是列表项在 BlockNote 中为独立顶层块且标记按块独立生成；业界惯例为连续变更合并成一根色条
+- decision: 保留文字标签但每个合并区域只出一个；modified 在合并区域内优先；删除三角不参与合并
+- modified:
+  - `src/renderer/src/components/workbench/markdown/consumers/gitGutterMapping.ts`
+  - `src/renderer/src/components/workbench/markdown/consumers/GitGutter.tsx`
+  - `src/renderer/src/components/workbench/markdown/consumers/gitGutterMapping.test.ts`
+
+### 21:05 | Codex
+
+- done: workbench 主侧边栏最大宽度上限 560 -> 960（KB_PRIMARY_WIDTH_MAX）
+- context: 用户反馈宽屏下内部分割条拖拽上限 560 太窄；主栏上限原为 dev-plan 固定值，副栏 300 下限由宿主钳制独立保证，故直接提高常量无布局风险；13 个 workbenchLayoutWidth 单测全过，eslint 通过
+- modified:
+  - `src/renderer/src/utils/workbenchLayoutWidth.ts`
+
+### 20:51 | Codex
+
+- done: Agent 未读蓝点与通知点击深链：settle 保守打标（aborted/worker 除外）、渲染层正查看时回报清除；蓝点渲染在 AgentCard 历史列表行首；通知点击经 agent:open-session 深链——free 布局聚焦/新建 agent 面板+vault 重绑，legacy 走 routeKbPanel+跨工作区切换序列
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+- lesson(promoted): 未读类标记的正确架构是主进程保守打标+渲染层回报清除：主进程只知道窗口焦点不知道用户视线，正查看着会话完成的场景必须由渲染层（有 currentSessionId+document.hasFocus）确权清除；preload 桥代码改动后 electron-vite 热重启不重载渲染层，验收必须完全重启 pnpm run dev——CDP 探针可选链调用静默返回 undefined 时先怀疑旧 preload 而非新逻辑
+
+### 20:22 | Codex
+
+- done: Agent 任务完成/出错系统通知：agent_settled 边界触发（aborted 跳过、worker 跳过、前台窗口抑制），prelight 同步失败单独通知；设置页新增完成通知开关（默认开）
+- context: 用户确认预期行为：后台挂起/最小化时才通知，正在查看对话时不通知
+- added:
+  - `src/renderer/src/components/workbench/agent/AgentNotifySettings.tsx`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+- lesson(promoted): Electron 的 CDP browser 目标只暴露 Target 域、不支持 Runtime.evaluate，不能用它向主进程注入探针；验证主进程行为只能靠临时日志+热重启或 --inspect 重启实例。前台抑制式通知在开发机上难以自查（开发者必然看着窗口），需向用户明确验收方法
+
+### 19:58 | Codex
+
+- done: 修复 Agent 撤回上一条消息时图片附件不返回输入框的问题：rewind 链路补齐图片提取与恢复，与排队消息撤回（cancelQueuedMessage）语义统一
+- context: 用户排查发现 rewind 只回写文本、图片静默丢失，cancelQueuedMessage 却能恢复图片；图片数据始终完整保留在 transcript 内容块中，修复成本仅在接缝层
+- decision: rewindToUserMessage 返回值增加 images 字段（base64+mimeType，与 cancelQueued 同构）；渲染层复用 toQueuedImages 转换并按 append 语义合并进 imageAttachments，与排队撤回行为严格一致
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+- lesson(promoted): rewind/cancelQueued 这类'交还用户输入'的成对功能要在数据契约层对齐——图片字段在 cancelQueued 早已贯通（shadow queue + queue_cancelled 载荷），rewind 当初只做了文本通道；新增同类恢复路径时应对照既有路径的完整载荷而非只对照返回值类型
+
+### 19:40 | Codex
+
+- done: 会话历史列表时间戳改为 git 风格阶梯显示：今天时分/昨天/一周内星期/一年内日期/更早完整日期时间
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+- lesson: 会话历史侧栏时间戳原固定只显示时分，跨天后无法分辨日期
+
+### 19:35 | Codex
+
+- done: Agent 系统提示词注入当前日期（日期+星期，请求期投影逐回合渲染，根治搜索查询使用知识截止时间的问题；否决 webSearchTool 工具纪律与 query 拼接两项冗余加固）
+- context: 用户发现 Agent 联网搜索时以知识截止时间（2025年3月）构造查询；根因是 pi 内核不注入任何时间信息
+- decision: 日期注入走 systemPromptTrim 的 forced projection（每回合重渲染、不落 transcript、worker 链路同款），日期级精度避免分钟级内容抖动切断前缀缓存；不注入时区、不逐轮注入消息、不改工具定义
+- modified:
+  - `src/main/extensions/systemPromptTrim.ts`
+- lesson(promoted): pi 内核 before_agent_start 返回 systemPrompt 时走 forced projection（transformContext 替换请求头 system message），每回合重渲染且不落 transcript——动态但低频变化的上下文（日期）放这里零成本；structured sections 才有 diff 去重，forced 文本永远在请求期生效
+
+### 19:33 | Codex
+
+- done: Clarify session naming fallback copy
+- context: Replace implementation term truncation with user-facing phrase that title uses the first message.
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentSessionNamingSettings.tsx`
+
+### 18:38 | Codex
+
+- done: Remove nested scroll container from naming-model dropdown
+- context: CustomDropdown outer menu already scrolls; inner max-h overflow created a second scrollbar.
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentSessionNamingSettings.tsx`
+
+### 18:25 | Codex
+
+- done: Fix alignment of disabled naming-model menu option
+- context: The first option was indented by a leading checkmark placeholder; move the checkmark to the right like model rows.
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentSessionNamingSettings.tsx`
+
+### 18:22 | Codex
+
+- done: 美化会话自动命名模型选择器：改为与设置页一致的单行 h-9 控件，统一 provider 徽标、悬浮/焦点/禁用态与菜单搜索框样式
+- context: 用户反馈模型 picker 与设置页其他组件风格不搭；仅调整局部 UI，不改变配置行为。
+- decision: 使用 WORKBENCH_COMPACT_INPUT_CLASS 与既有表单控件视觉语言，不新增设计 token 或共享组件。
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentSessionNamingSettings.tsx`
+
+### 18:14 | Codex
+
+- done: 统一自由工作台 AI 面板头部按钮风格：后退/前进/刷新/新对话从裸图标(20px, text-secondary)改为与最大化/关闭一致的 w-7 h-7 rounded-md 瓦片按钮(18px, gray-400 + hover 灰底)，最大化/关闭从 w-8 h-8 收敛到同规格；行 gap 从 gap-3 收紧为 gap-1.5，消除最大化/关闭视觉间距过大
+- modified:
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+
+### 18:11 | Codex
+
+- done: 修复 web_search/agent 任务无限挂起：适配 ChatGPT 2026-12 新 DOM 回复选择器，并为回复采集增加空采熔断报错
+- context: web_search 通过 AgentTaskService 轮询采集 chatgpt 回复，2026-12 平台改版后选择器零命中，replyChars=0 任务永不终态
+- modified:
+  - `src/shared/config/selectors.ts`
+  - `src/shared/utils/webviewScripts.ts`
+  - `src/shared/types/agentTask.ts`
+  - `src/main/services/AgentTaskService.ts`
+- lesson(promoted): ChatGPT DOM 改版会让回复提取静默采空：轮询采集必须带熔断（busy 消失后仍空采短熔断=提取链路失效；从未见过 busy 信号长熔断防误杀慢生成），可见性判定不能依赖 getClientRects 几何——无头后台窗口不产帧，虚拟化会话流 content-visibility 跳排版会把已生成回复误判不可见；语义可见性（display/visibility/opacity/hidden 祖先）足够且 innerText 对跳排版子树仍可用
+
+### 18:04 | Codex
+
+- done: Agent 会话 AI 自动重命名：业界调研（ChatGPT/Claude/LibreChat 均为小模型+首条用户消息+JSON 契约）、sessionTitleGenerator 纯逻辑模块（提示词/清洗/校验）、AgentSessionService 集成（首条用户消息触发、后台异步生成、setSessionName 覆盖、竞态守卫、失败重试一次）、设置页命名模型选择器（模型和供应商分页顶部）、IPC 全链路接线；端到端活体验收通过（截断兜底先行→2.5s 后 AI 标题覆盖；无效模型/不存在供应商/未配置三条失败路径全部回落截断）
+- added:
+  - `src/shared/types/sessionNaming.ts`
+  - `src/main/services/sessionTitleGenerator.ts`
+  - `src/renderer/src/components/workbench/agent/AgentSessionNamingSettings.tsx`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+- lesson(promoted): pi-coding-agent 的 ModelRegistry.complete() 是现成的一次性 LLM 调用基础设施（内部自动做 auth+normalizeContext），压缩扩展的 modelOverride 模式可直接复用为命名模型配置格式 providerId/modelId；electron-vite dev 改主进程文件会自动重启主进程，但 OAuth 凭据只在 ModelRuntime.create 时读取——测试实例注入凭据后必须重启才能生效
+
+### 18:02 | Codex
+
+- done: 终端关闭卡顿根治：Windows 进程树查询从 powershell+CIM（实测3.2-4.9s）改为 koffi FFI 直调 ntdll NtQuerySystemInformation（进程内毫秒级）；杀树从 execFileSync taskkill（实测~755ms 冻结主进程）改为枚举+process.kill 进程内直杀，taskkill 降为枚举失败兜底
+- added:
+  - `src/main/services/winProcessTable.ts`
+- modified:
+  - `src/main/services/TerminalService.ts`
+  - `package.json`
+  - `pnpm-lock.yaml`
+- lesson(promoted): Windows 高性能进程枚举的唯一干净解是 FFI/N-API 直调 ntdll!NtQuerySystemInformation——powershell 冷启动 2.3s+、wmic 已弃用、tasklist 无 ppid/命令行；SYSTEM_PROCESS_INFORMATION 布局 64 位稳定（NextEntryOffset=0x00/ImageName.Length=0x38/Buffer=0x40/PID=0x50/PPID=0x58），但拿不到 commandLine（在 PEB 内需逐进程读内存）。杀树时枚举与击杀之间不能跨 await——快照必须在同步窗口内消费，否则按死 PID 漏杀
+
+### 17:58 | Antigravity
+
+- done: 将 Agent 运行中排队消息从输入框上方胶囊迁移为对话流底部可撤回的排队气泡，修复撤回/停止后残留幽灵蓝气泡问题，撤回时同步回填文本与图片到输入框
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/AttachmentChips.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+- lesson(promoted): pi-coding-agent 的 clearQueue() 与 _queueSteer/_queueFollowUp 均同步调用 _emitQueueUpdate()；host 侧影子队列必须在 clearQueue() 前快照、在 steer()/followUp()/prompt() 前入队（失败回滚），取消单条时用 suppressQueueUpdates 抑制重排中间态并最后补发一次带 reason:'cancelled' 的权威 queue_update
+
+### 17:55 | Codex
+
+- done: Agent 历史对话操作菜单改造：更多菜单去掉毛玻璃改用 agent-solid-menu 实底浅色背景；对话行新增右键菜单（重命名/复制对话/复制文件路径/删除会话），复用 historyMoreMenu 浮层并支持光标定位
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+
+### 17:44 | Codex
+
+- done: 修复 Agent 用户输入气泡收起后内容停留在展开时滚动位置的问题：收起时将内嵌滚动容器 scrollTop 归零
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+- lesson(promoted): overflow 从 auto 切回 hidden 不会重置 scrollTop，浏览器保留滚动偏移；折叠类内嵌滚动在收起时必须显式归零 scrollTop
+
+### 17:31 | Antigravity
+
+- done: 排查并优化 Agent Model Picker 打开卡顿，并将 Agent 浮层统一改为无毛玻璃浅色实底
+- modified:
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/workbench/agent/AgentPopover.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentContextMeter.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/AgentModelPicker.tsx`
+- lesson(promoted): AgentModelPicker 打开卡顿由全量挂载可用模型 DOM、挂载时同步触发 snapshot/quota 刷新导致跨组件重渲染、AgentPopover 首帧 lastSignature 未初始化引发二次重排、以及 backdrop-filter 与输入框流光动画叠加造成；改用定高虚拟列表、CSS group-hover、收窄 store 订阅、单次 clampPosition 与 .agent-solid-menu 实底后，600 模型场景首屏仅挂载 10 行、两帧打开耗时约 49.6ms。
+
 ### 13:02 | Codex
 
 - done: 梳理网页划词右键发送逻辑：整页剪藏与选区作用域双向隔离（主进程门控+渲染层兜底）；workbench 划词新增「发送到 Agent」直注本地 Agent 输入框；修正浏览器面板 capture context 缺失导致摘录为文档被隐藏
