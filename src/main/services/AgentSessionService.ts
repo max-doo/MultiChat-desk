@@ -5,6 +5,7 @@ import { join, dirname, basename, resolve } from 'path'
 import { homedir } from 'os'
 import { BrowserWindow, Notification, shell, type WebContents } from 'electron'
 import type Store from 'electron-store'
+import { showAndFocusWindow } from '../webviewManager'
 import type {
   createAgentSession as createAgentSessionFn,
   createMcpExtension as createMcpExtensionFn,
@@ -4228,6 +4229,9 @@ export class AgentSessionService {
 
   private readonly unreadSessionIds = new Set<string>()
 
+  /** 存活中的系统通知引用集：防止 GC 提前回收导致 toast 点击回调丢失。 */
+  private readonly liveNotifications = new Set<Notification>()
+
   public listUnreadSessionIds(): string[] {
     return [...this.unreadSessionIds]
   }
@@ -4269,12 +4273,20 @@ export class AgentSessionService {
     // 窗口在前台时用户正看着应用，系统通知是噪音；后台挂起/最小化才是需要提醒的场景。
     if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) return
     const notification = new Notification({ title, body, silent: false })
+    // 持有引用直到关闭：通知对象若被 GC，Windows Toast 的 click 回调可能不触发。
+    this.liveNotifications.add(notification)
+    notification.on('close', () => {
+      this.liveNotifications.delete(notification)
+    })
     notification.on('click', () => {
-      const target = win && !win.isDestroyed() ? win : null
+      // 点击时重新解析主窗口：toast 可能在通知中心滞留较久，
+      // 创建时捕获的窗口引用届时未必还是当前实例。
+      const liveWc = this.getWebContents()
+      const target = liveWc ? BrowserWindow.fromWebContents(liveWc) : null
       if (!target) return
-      if (target.isMinimized()) target.restore()
-      target.show()
-      target.focus()
+      // Windows 后台/隐藏窗口裸 focus 会被 SetForegroundWindow 限制拦截，
+      // 走项目统一的强制聚焦路径（临时置顶后恢复）。
+      showAndFocusWindow(target)
       // 深链：让渲染层把对应会话直接打开（含跨工作区恢复逻辑），
       // 点击通知的意图明确是"去看这条会话"。
       if (sessionId && !target.webContents.isDestroyed()) {
