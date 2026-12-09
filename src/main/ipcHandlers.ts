@@ -27,6 +27,9 @@ import { MindmapService } from './services/MindmapService'
 import { MindmapLibraryService } from './services/mindmapLibraryService'
 import { BrowserBookmarkService } from './services/BrowserBookmarkService'
 import { BrowserHistoryService } from './services/BrowserHistoryService'
+import { BrowserSitePermissionService } from './services/BrowserSitePermissionService'
+import { BrowserDownloadService } from './services/BrowserDownloadService'
+import { setupSharedSessionPermissions } from './webviewManager'
 import { TaskSplitService } from './services/TaskSplitService'
 import { initBrowserUseService } from './services/browserUse'
 import { registerWorkspaceTeardownHook } from './services/workbenchService'
@@ -79,6 +82,15 @@ export async function registerIpcHandlers(
     })
     const browserBookmarkService = new BrowserBookmarkService(dirname(store.path))
     await browserBookmarkService.init()
+    // 站点权限服务（P1-1）：与书签/历史同目录（dataRoot/browser/site-permissions.json），
+    // persist:shared 的权限处理器在其 init 完成后安装，保证首个请求即读取到已保存决定。
+    const browserSitePermissionService = new BrowserSitePermissionService(dirname(store.path))
+    await browserSitePermissionService.init()
+    setupSharedSessionPermissions(browserSitePermissionService)
+    // 浏览器下载服务（P1-2）：will-download 全局监听在启动早期注册，
+    // 保证首个下载不晚于 Agent/批量下载之外的回退路径被接管。
+    const browserDownloadService = new BrowserDownloadService(browserUseService)
+    browserDownloadService.init()
     const terminalService = new TerminalService()
     app.once('will-quit', () => terminalService.dispose())
 
@@ -156,6 +168,8 @@ export async function registerIpcHandlers(
       browserUseService,
       browserBookmarkService,
       browserHistoryService,
+      browserSitePermissionService,
+      browserDownloadService,
       noteManager,
       mindmapService,
       mindmapLibrary,

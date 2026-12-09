@@ -8,7 +8,8 @@ import {
   webTabIdOf,
   useWorkbenchStore,
   type WorkbenchTabInsertTarget,
-  type WorkbenchTabItem
+  type WorkbenchTabItem,
+  type KbBrowserTabSnapshot
 } from '../../store/workbenchStore'
 import type { WorkbenchFileNode } from '../../../../shared/types/workbench'
 import { AppIcon } from '../icons/AppIcon'
@@ -28,6 +29,11 @@ import Modal, { ModalHeader } from '../ui/Modal'
 import ConfirmModal from '../ConfirmModal'
 import { useWorkbenchPaneStoreApi, type WorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { modShortcutLabel } from '../../utils/shortcutLabels'
+import {
+  registerWorkbenchMruDriver,
+  unregisterWorkbenchMruDriver,
+  type WorkbenchMruDriver
+} from './workbenchMruDriver'
 
 function getFileBaseName(relativePath: string): string {
   const idx = relativePath.lastIndexOf('/')
@@ -67,14 +73,7 @@ function buildSyntheticFileNode(relativePath: string, workspacePath: string | nu
 }
 
 /** 网页标签快照形状（editorWebTabs 值类型，与 KbBrowserTabSnapshot 同构） */
-type EditorWebTabSnapshot = {
-  id: string
-  url: string
-  title: string
-  favicon?: string
-  isHibernated?: boolean
-  zoomFactor?: number
-}
+type EditorWebTabSnapshot = KbBrowserTabSnapshot
 
 /**
  * 统一给出标签的名称/提示/网页快照（编辑区网页标签 redesign）：
@@ -278,6 +277,8 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
   const closeSavedTabs = useWorkbenchStore((s) => s.closeSavedTabs)
   const closeAllTabs = useWorkbenchStore((s) => s.closeAllTabs)
   const reopenLastClosedTab = useWorkbenchStore((s) => s.reopenLastClosedTab)
+  const editorWebLoading = useWorkbenchStore((s) => s.editorWebLoading)
+  const editorWebAudible = useWorkbenchStore((s) => s.editorWebAudible)
   const setDraggingNodes = useWorkbenchStore((s) => s.setDraggingNodes)
   const importExternalItems = useWorkbenchStore((s) => s.importExternalItems)
   const revealFile = useWorkbenchStore((s) => s.revealFile)
@@ -522,6 +523,32 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
     return result
   }, [openTabs, mruTabOrder])
 
+  // MRU 驱动注册（P0-1 编辑区宿主通道）：网页标签内 Ctrl+Tab 经保留键通道回流时，
+  // 宿主先 blur webview 再触发本驱动，与标签栏快捷键同一初始语义；
+  // 反向（Ctrl+Shift+Tab）预选中末尾，正向预选中第二位（第一位即当前标签）。
+  useEffect(() => {
+    if (!isActive) return
+    const driver: WorkbenchMruDriver = (reverse) => {
+      if (useAppStore.getState().currentPage !== 'main') return false
+      if (mruModalOpen) {
+        // 弹窗已开时再次驱动 = webview 转发通道的后续 Ctrl+Tab（blur 未生效的兜底），
+        // 与宿主键盘路径的按键推进语义一致：按方向前进/后退一位
+        setMruSelectedIndex((i) => {
+          if (!orderedMruTabs.length) return i
+          const delta = reverse ? -1 : 1
+          return (i + delta + orderedMruTabs.length) % orderedMruTabs.length
+        })
+        return true
+      }
+      if (orderedMruTabs.length < 2) return false
+      setMruSelectedIndex(reverse ? orderedMruTabs.length - 1 : 1)
+      setMruModalOpen(true)
+      return true
+    }
+    registerWorkbenchMruDriver(driver)
+    return () => unregisterWorkbenchMruDriver(driver)
+  }, [isActive, orderedMruTabs, mruModalOpen])
+
   // 工作台快捷键：Ctrl/Cmd+W（关闭）、Ctrl/Cmd+Shift+T（恢复）、Ctrl/Cmd+N（新建笔记）、Ctrl/Cmd+O（打开文件）、Ctrl+Tab（MRU 切换）
   useEffect(() => {
     if (!isActive) return
@@ -549,9 +576,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
         }
         if (e.key === 'Enter') {
           e.preventDefault()
-          const picked = orderedMruTabs[mruSelectedIndex]
-          setMruModalOpen(false)
-          if (picked) void activateTab(picked.path)
+          commitMruSelection()
           return
         }
         return
@@ -591,7 +616,27 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
       }
     }
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    // 松开 Ctrl/Meta 即提交选中（VSCode/Chrome 一致的 MRU 语义）：
+    // 网页标签内转发的 Ctrl+Tab 会以 blur 后的宿主焦点驱动弹窗，
+    // 后续的 keyup 只有落在宿主 window 才能收尾——本监听同时覆盖宿主键盘路径，
+    // 不再需要按 Enter 提交（Enter/Esc 语义保留不变）。
+    const commitMruSelection = (): void => {
+      const picked = orderedMruTabs[mruSelectedIndex]
+      setMruModalOpen(false)
+      if (picked) void activateTab(picked.path)
+    }
+    const handleKeyUp = (e: KeyboardEvent): void => {
+      if (!mruModalOpen) return
+      if (e.key === 'Control' || e.key === 'Meta') {
+        e.preventDefault()
+        commitMruSelection()
+      }
+    }
+    window.addEventListener('keyup', handleKeyUp)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('keyup', handleKeyUp)
+    }
   }, [
     isActive,
     mruModalOpen,
@@ -841,7 +886,14 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
           />
         )}
         {display.webSnapshot ? (
-          renderWebTabIcon(display.webSnapshot)
+          // P0-6：加载中的网页标签网站图标位置显示转圈（与浏览器标签条同一视觉）
+          editorWebLoading[webTabIdOf(tab.path)] === true ? (
+            <span className="w-[14px] h-[14px] shrink-0 flex items-center justify-center">
+              <AppIcon name="progress_activity" size={13} className="animate-spin text-primary" />
+            </span>
+          ) : (
+            renderWebTabIcon(display.webSnapshot)
+          )
         ) : node ? (
           <WorkbenchDocumentIcon node={node} size={14} className="w-[14px] h-[14px]" />
         ) : (
@@ -858,6 +910,36 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
         {tab.isPinned ? (
           <AppIcon name="push_pin" size={12} className="text-primary/70 shrink-0" />
         ) : (
+          <>
+          {display.isWebTab &&
+            (() => {
+              // P0-7：静音标签始终显示灰色 volume_off（状态可感知）；
+              // 未静音且发声中显示 volume_up。点击只切换静音，不激活标签。
+              const tabId = webTabIdOf(tab.path)
+              const isWebMuted = display.webSnapshot?.audioMuted === true
+              const isWebAudible = editorWebAudible[tabId] === true
+              if (!isWebMuted && !isWebAudible) return null
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    useWorkbenchStore.getState().updateEditorWebTab(tabId, (t) =>
+                      t.audioMuted === !isWebMuted ? t : { ...t, audioMuted: !isWebMuted }
+                    )
+                  }}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  title={isWebMuted ? '取消此标签页静音' : '将此标签页静音'}
+                  className={`w-[18px] h-[18px] rounded-md flex items-center justify-center shrink-0 transition-colors ${
+                    isWebMuted
+                      ? 'text-gray-400 hover:bg-black/10 hover:text-gray-600 dark:hover:bg-white/10'
+                      : 'text-primary hover:bg-black/10 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <AppIcon name={isWebMuted ? 'volume_off' : 'volume_up'} size={13} />
+                </button>
+              )
+            })()}
           <button
             type="button"
             onClick={(e) => {
@@ -885,6 +967,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
               <AppIcon name="close" size={12} className="text-text-secondary" />
             )}
           </button>
+          </>
         )}
       </div>
     )

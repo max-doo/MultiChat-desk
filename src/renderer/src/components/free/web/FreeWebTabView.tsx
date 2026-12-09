@@ -68,6 +68,15 @@ export interface FreeWebTabNavState {
 
 export interface FreeWebTabViewHandle {
   reload: () => void
+  /** 停止加载（地址栏加载期「停止」按钮与 F5 停止语义） */
+  stop: () => void
+  /** 强制刷新（忽略缓存，Ctrl+F5/Shift+F5/Ctrl+Shift+R） */
+  reloadIgnoringCache: () => void
+  /** 打开/关闭开发者工具（F12 语义：已开则关闭，未开则 detach 打开） */
+  toggleDevTools: () => void
+  /** 标签静音写入（webContents 级）；LRU 卸载重建后由 dom-ready 重放恢复 */
+  setAudioMuted: (muted: boolean) => void
+  isAudioMuted: () => boolean
   goBack: () => void
   goForward: () => void
   suspend: () => Promise<{ success: boolean; error?: string }>
@@ -269,6 +278,47 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       ref,
       () => ({
         reload: handleRefresh,
+        stop: () => {
+          try {
+            webviewRef.current?.stop()
+          } catch {
+            // webview 未附着/销毁竞态静默降级
+          }
+        },
+        reloadIgnoringCache: () => {
+          try {
+            webviewRef.current?.reloadIgnoringCache()
+          } catch {
+            // 同上
+          }
+        },
+        toggleDevTools: () => {
+          try {
+            const webview = webviewRef.current
+            if (!webview) return
+            if (webview.isDevToolsOpened()) {
+              webview.closeDevTools()
+            } else {
+              webview.openDevTools()
+            }
+          } catch {
+            // 同上
+          }
+        },
+        setAudioMuted: (muted: boolean) => {
+          try {
+            webviewRef.current?.setAudioMuted(muted)
+          } catch {
+            // 同上
+          }
+        },
+        isAudioMuted: () => {
+          try {
+            return webviewRef.current?.isAudioMuted() === true
+          } catch {
+            return false
+          }
+        },
         goBack: handleGoBack,
         goForward: handleGoForward,
         suspend: async () => methods.suspend(),
@@ -326,6 +376,69 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
         webview.removeEventListener('dom-ready', applyZoom)
       }
     }, [tab.id, tab.zoomFactor])
+
+    // 标签静音重放（与缩放同一模型）：webContents 级状态随 LRU 卸载/休眠重建丢失，
+    // store 快照是唯一事实源——值变化时立即应用 + 每次 dom-ready 重放。
+    useEffect(() => {
+      const webview = webviewRef.current
+      if (!webview) return
+      const muted = tab.audioMuted === true
+      const applyMuted = (): void => {
+        try {
+          if (webview.isAudioMuted() !== muted) {
+            webview.setAudioMuted(muted)
+          }
+        } catch {
+          // webview 尚未附着时静默跳过，dom-ready 后重试
+        }
+      }
+      applyMuted()
+      webview.addEventListener('dom-ready', applyMuted)
+      return () => {
+        webview.removeEventListener('dom-ready', applyMuted)
+      }
+    }, [tab.id, tab.audioMuted])
+
+    // ── 悬停链接预览（P0-5）：update-target-url 驱动左下角单行胶囊。
+    // 网址非空即时显示；变空后延迟 120ms 隐藏，避免在相邻链接间移动时闪烁。
+    const [hoverTargetUrl, setHoverTargetUrl] = useState('')
+    const hoverHideTimerRef = useRef<number | null>(null)
+    useEffect(() => {
+      const webview = webviewRef.current
+      if (!webview) return
+      const onUpdateTargetUrl = (event: Event): void => {
+        const raw = (event as { url?: string }).url ?? ''
+        if (raw) {
+          if (hoverHideTimerRef.current !== null) {
+            window.clearTimeout(hoverHideTimerRef.current)
+            hoverHideTimerRef.current = null
+          }
+          let display = raw
+          try {
+            display = decodeURIComponent(raw)
+          } catch {
+            // 非法百分号序列时展示原文
+          }
+          setHoverTargetUrl(display)
+        } else if (hoverHideTimerRef.current === null) {
+          hoverHideTimerRef.current = window.setTimeout(() => {
+            hoverHideTimerRef.current = null
+            setHoverTargetUrl('')
+          }, 120)
+        }
+      }
+      webview.addEventListener('update-target-url', onUpdateTargetUrl)
+      return () => {
+        webview.removeEventListener('update-target-url', onUpdateTargetUrl)
+        if (hoverHideTimerRef.current !== null) {
+          window.clearTimeout(hoverHideTimerRef.current)
+          hoverHideTimerRef.current = null
+        }
+      }
+    }, [tab.id])
+    // 标签不可见/休眠/加载出错时不显示胶囊（规格：仅正常浏览态呈现）
+    const showHoverPreview =
+      Boolean(hoverTargetUrl) && visible && !isHibernated && !loadError
 
     // 浏览器历史：导航代次用于把晚到标题/favicon 绑定到正确页面；
     // Agent 抑制标记只在确认的用户导航后解除。
@@ -561,6 +674,36 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
       })
       return unsubscribe
     }, [handleOverlayRelease])
+
+    // ── HTML5 全屏（P1-3）──
+    // webview 内网页请求全屏（典型为视频全屏按钮）时，Chromium 只在 guest 视口内铺满，
+    // 宿主仍被面板布局裁剪。这里监听 enter/leave 事件给内容容器切 fixed inset-0
+    // 最高层级样式，覆盖标签条/地址栏/工作台布局；Esc 或网页主动退出由 Chromium
+    // 原生触发 leave 事件恢复。webview 不能经 portal 移动 DOM（会重载），只能改 CSS；
+    // 祖先节点常驻 transform/backdrop-filter 的包含块禁令见 FreePaneHost 头注释。
+    const [htmlFullscreen, setHtmlFullscreen] = useState(false)
+    useEffect(() => {
+      const webview = webviewRef.current
+      if (!webview) return
+      const onEnter = (): void => setHtmlFullscreen(true)
+      const onLeave = (): void => setHtmlFullscreen(false)
+      webview.addEventListener('enter-html-full-screen', onEnter)
+      webview.addEventListener('leave-html-full-screen', onLeave)
+      return () => {
+        webview.removeEventListener('enter-html-full-screen', onEnter)
+        webview.removeEventListener('leave-html-full-screen', onLeave)
+      }
+    }, [])
+
+    // body 全屏态标记：全局 CSS 的语义锚点（查找框/悬停预览/遮罩由 React state 直接隐藏）。
+    // 全屏中 webview 销毁/标签关闭时不保证派发 leave，卸载兜底必须回收标记。
+    useEffect(() => {
+      if (!htmlFullscreen) return
+      document.body.classList.add('web-html-fullscreen')
+      return () => {
+        document.body.classList.remove('web-html-fullscreen')
+      }
+    }, [htmlFullscreen])
 
     // 浏览器历史采集：只记录确认的用户导航；恢复、休眠和 Agent 操作均不落历史。
     useEffect(() => {
@@ -813,27 +956,19 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
 
     return (
       <div
-        className="absolute inset-0"
-        style={{ display: visible ? undefined : 'none' }}
+        className={htmlFullscreen ? 'fixed inset-0 z-modal bg-black' : 'absolute inset-0'}
+        style={{ display: visible || htmlFullscreen ? undefined : 'none' }}
       >
-        {visible && (
+        {visible && !htmlFullscreen && (
           <WebviewFindBar
             webviewRef={webviewRef}
             disabled={isHibernated || Boolean(loadError)}
             expose={handleFindBarExpose}
           />
         )}
-        {isLoading && !loadError && !isHibernated && (
-          hasShownContent ? (
-            // 已有内容后的加载反馈降级为不拦截点击的悬浮指示：
-            // 导航期间旧内容保持可见可交互（浏览器语义），不再全屏遮挡。
-            <div className="absolute top-2 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex items-center gap-1.5 px-2 py-1 rounded-full bg-white/90 border border-gray-200 shadow-sm">
-              <div className="w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-              {elapsedSeconds >= 10 && (
-                <span className="text-caption text-text-secondary">{elapsedSeconds}s</span>
-              )}
-            </div>
-          ) : (
+        {isLoading && !loadError && !isHibernated && !hasShownContent && !htmlFullscreen && (
+          // 首屏白屏期保留全量居中转圈；已有内容后的加载反馈由标签条转圈与
+          // 地址栏停止按钮表达（P0-6），不再叠加悬浮胶囊。
           <div className="absolute inset-0 flex items-center justify-center bg-white/70 z-10">
             <div className="flex flex-col items-center gap-2">
               <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -842,10 +977,21 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
               </span>
             </div>
           </div>
-          )
         )}
 
-        {loadError && (
+        {/* 悬停链接预览：左下角贴边单行胶囊，不响应鼠标事件 */}
+        {showHoverPreview && !htmlFullscreen && (
+          <div className="absolute bottom-0 left-0 z-10 pointer-events-none max-w-[60%]">
+            <div
+              className="truncate rounded-tr-md border border-b-0 border-l-0 border-black/[0.08] bg-white/95 px-2 py-[3px] text-caption text-text-secondary shadow-sm"
+              style={{ maxWidth: 'min(520px, 100%)' }}
+            >
+              {hoverTargetUrl}
+            </div>
+          </div>
+        )}
+
+        {loadError && !htmlFullscreen && (
           <div className="absolute inset-0 flex items-center justify-center bg-white/90 z-10">
             <div className="flex flex-col items-center gap-2.5 p-5 max-w-xs">
               <AppIcon name={loadError.icon} size={32} className="text-red-500" />
@@ -864,7 +1010,7 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
           </div>
         )}
 
-        {isHibernated && !loadError && (
+        {isHibernated && !loadError && !htmlFullscreen && (
           <div className="absolute inset-0 flex items-center justify-center bg-white/85 z-10">
             <div className="flex flex-col items-center gap-2">
               <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -892,12 +1038,14 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
             宿主的 capture 监听收不到 Esc。遮罩激活瞬间会把焦点收进宿主根节点（组件内部
             实现），此后 Esc 正常生效；若焦点竞态导致 Esc 偶发不可达，右上角「接管」
             按钮在全量拦截链上始终可点，作为兜底出口——按任务约定接受此现状。 */}
-        <ExternalAuthOverlay webviewRef={webviewRef} />
-        <AgentControlOverlay
-          active={overlayActive}
-          cursor={overlayCursor}
-          onRelease={handleOverlayRelease}
-        />
+        {!htmlFullscreen && <ExternalAuthOverlay webviewRef={webviewRef} />}
+        {!htmlFullscreen && (
+          <AgentControlOverlay
+            active={overlayActive}
+            cursor={overlayCursor}
+            onRelease={handleOverlayRelease}
+          />
+        )}
       </div>
     )
   }

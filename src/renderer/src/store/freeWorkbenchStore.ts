@@ -53,6 +53,60 @@ const STORE_KEY_DELETED_BUILTINS = 'freeWorkbenchDeletedBuiltinPresetIds'
 const STORE_KEY_WEB_SEARCH_ENGINE = 'freeWorkbenchWebSearchEngine'
 const PERSIST_DEBOUNCE_MS = 400
 
+// ── 浏览器面板关闭栈（P0-7，运行态不持久化）──
+// 自由面板按 paneId 分栈，容量 20；侧边槽位由 kbBrowserPanelStore 自带同构实现。
+interface ClosedWebTabEntry {
+  url: string
+  title: string
+  favicon?: string
+  zoomFactor?: number
+  audioMuted?: boolean
+  index: number
+  openerTabId?: string
+}
+const CLOSED_TAB_STACK_LIMIT = 20
+const closedWebTabStacks = new Map<string, ClosedWebTabEntry[]>()
+
+export function pushClosedWebTab(paneId: string, entry: ClosedWebTabEntry): void {
+  const stack = closedWebTabStacks.get(paneId) ?? []
+  stack.push(entry)
+  while (stack.length > CLOSED_TAB_STACK_LIMIT) stack.shift()
+  closedWebTabStacks.set(paneId, stack)
+}
+
+export function popClosedWebTab(paneId: string): ClosedWebTabEntry | null {
+  const stack = closedWebTabStacks.get(paneId)
+  if (!stack || !stack.length) return null
+  return stack.pop() ?? null
+}
+
+/** openerTabId 是运行态字段（P0-4）：持久化前从 web 面板标签上剥离，重启后关闭回退自然失效 */
+function stripRuntimeWebTabFields(panes: Record<string, FreePaneState>): Record<string, FreePaneState> {
+  const next: Record<string, FreePaneState> = {}
+  let changed = false
+  for (const [paneId, pane] of Object.entries(panes)) {
+    if (pane.type === 'web' && pane.tabs.some((t) => t.openerTabId !== undefined)) {
+      next[paneId] = {
+        ...pane,
+        tabs: pane.tabs.map((t) => {
+          if (t.openerTabId === undefined) return t
+          const clone = { ...t }
+          delete clone.openerTabId
+          return clone
+        })
+      }
+      changed = true
+    } else {
+      next[paneId] = pane
+    }
+  }
+  return changed ? next : panes
+}
+
+function stripRuntimeWorkingState(state: FreeLayoutWorkingState): FreeLayoutWorkingState {
+  return { ...state, panes: stripRuntimeWebTabFields(state.panes) }
+}
+
 export interface FreePaneDragState {
   paneId: string
   hitPaneId: string | null
@@ -171,7 +225,12 @@ interface FreeWorkbenchStoreState {
   ) => void
 
   // ── web 面板多标签操作（web 面板领地最小新增；通用面板操作见上方） ──
-  webAddTab: (paneId: string, url?: string, source?: BrowserHistoryNavigationSource) => void
+  webAddTab: (
+    paneId: string,
+    url?: string,
+    source?: BrowserHistoryNavigationSource,
+    options?: { activate?: boolean; openerTabId?: string }
+  ) => void
   webCloseTab: (paneId: string, tabId: string) => void
   webActivateTab: (paneId: string, tabId: string) => void
   webNavigateTab: (
@@ -193,6 +252,12 @@ interface FreeWorkbenchStoreState {
     hibernated: boolean,
     snapshot?: { url: string; scrollY?: number } | null
   ) => void
+  /** 重新打开最近关闭的标签（面板级关闭栈，运行态不持久化，最多 20 条） */
+  webReopenClosedTab: (paneId: string) => boolean
+  /** 标签静音写入（随标签快照持久化，重启/LRU/休眠后仍生效） */
+  webSetTabMuted: (paneId: string, tabId: string, muted: boolean) => void
+  /** 标签拖动排序（P1-4）：把 tabId 移动到索引 toIndex（越界取边界） */
+  webMoveTab: (paneId: string, tabId: string, toIndex: number) => void
 
   movePaneTo: (dragPaneId: string, targetPaneId: string, edge: LayoutEdge) => void
   resizeSplitRatio: (splitId: string, ratio: number) => void
@@ -495,14 +560,21 @@ function schedulePersist(get: () => FreeWorkbenchStoreState): void {
         unifiedBarVisible: state.unifiedBarVisible
       }
     }
+    // 运行态字段剥离：openerTabId 不随持久化落盘（重启后关闭回退链自然失效）
+    for (const [presetId, working] of Object.entries(presetWorkingStates)) {
+      presetWorkingStates[presetId] = stripRuntimeWorkingState(working)
+    }
     const live: LiveSnapshot = {
       presetId: state.activePresetId,
       layout: state.layout,
-      panes: state.panes,
+      panes: stripRuntimeWebTabFields(state.panes),
       unifiedBarVisible: state.unifiedBarVisible,
       presetWorkingStates
     }
-    void window.api.storeSet(STORE_KEY_PRESETS, state.presets)
+    void window.api.storeSet(STORE_KEY_PRESETS, state.presets.map((preset) => ({
+      ...preset,
+      panes: stripRuntimeWebTabFields(preset.panes)
+    })))
     void window.api.storeSet(STORE_KEY_ACTIVE_PRESET, state.activePresetId)
     void window.api.storeSet(STORE_KEY_LIVE, live)
     void window.api.storeSet(STORE_KEY_DELETED_BUILTINS, state.deletedBuiltinPresetIds)
@@ -1192,22 +1264,39 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
     },
 
     // ── web 面板多标签操作实现 ──────────────────────────────────────────
-    webAddTab: (paneId, url, source = 'user') => {
+    webAddTab: (paneId, url, source = 'user', options) => {
       const state = get()
       const pane = state.panes[paneId]
       if (!pane || pane.type !== 'web') return
+      // 插入位置（Chrome 对齐）：有来源标签时插在其右侧、同一来源已打开的
+      // 连续子标签之后；无来源（Ctrl+T/加号/外部路由）追加到末尾。
+      const openerTabId = typeof options?.openerTabId === 'string' ? options.openerTabId : undefined
+      let insertIndex = pane.tabs.length
+      if (openerTabId) {
+        const openerIdx = pane.tabs.findIndex((t) => t.id === openerTabId)
+        if (openerIdx >= 0) {
+          insertIndex = openerIdx + 1
+          while (insertIndex < pane.tabs.length && pane.tabs[insertIndex].openerTabId === openerTabId) {
+            insertIndex += 1
+          }
+        }
+      }
       const tab: FreeWebTab = {
         id: nextFreeId('tab'),
         url: typeof url === 'string' ? url.trim() : '',
         title: '',
         isHibernated: false,
-        hibernatedSnapshot: null
+        hibernatedSnapshot: null,
+        ...(openerTabId ? { openerTabId } : {})
       }
       markBrowserNavigation(paneId, tab.id, source)
+      const nextTabs = [...pane.tabs]
+      nextTabs.splice(insertIndex, 0, tab)
+      const activate = options?.activate !== false
       commit({
         panes: {
           ...state.panes,
-          [paneId]: { ...pane, tabs: [...pane.tabs, tab], activeTabId: tab.id }
+          [paneId]: activate ? { ...pane, tabs: nextTabs, activeTabId: tab.id } : { ...pane, tabs: nextTabs }
         }
       })
     },
@@ -1219,11 +1308,30 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       if (pane.tabs.length <= 1) return
       const index = pane.tabs.findIndex((t) => t.id === tabId)
       if (index < 0) return
+      const closingTab = pane.tabs[index]
+      // 关闭栈入栈（P0-7）：有网址的标签关闭即记录（含休眠标签），
+      // 最多 20 条，先入栈的先出（恢复顺序与 Chrome 一致——后进先出）
+      if (closingTab.url) {
+        pushClosedWebTab(paneId, {
+          url: closingTab.url,
+          title: closingTab.title,
+          favicon: closingTab.favicon,
+          zoomFactor: closingTab.zoomFactor,
+          audioMuted: closingTab.audioMuted,
+          index,
+          openerTabId: closingTab.openerTabId
+        })
+      }
       const nextTabs = pane.tabs.filter((t) => t.id !== tabId)
       let nextActive = pane.activeTabId
       if (pane.activeTabId === tabId) {
-        // 激活相邻标签：优先右侧，右侧不存在则左侧
-        nextActive = (nextTabs[index] || nextTabs[index - 1] || nextTabs[0]).id
+        // 关闭回退（Chrome 对齐）：由来源标签打开的标签关闭后回到来源；
+        // 来源不在则沿用「优先右侧邻居，否则左侧」
+        const openerAlive =
+          closingTab.openerTabId && nextTabs.some((t) => t.id === closingTab.openerTabId)
+        nextActive = openerAlive
+          ? (closingTab.openerTabId as string)
+          : (nextTabs[index] || nextTabs[index - 1] || nextTabs[0]).id
       }
       // 运行时键同步清理：实例消亡后 LRU 打点与 Governor 强休标记均无意义，
       // 只进不出会让这两个内存表随开关标签长期累积
@@ -1258,6 +1366,21 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
       if (!pane || pane.type !== 'web') return
       const trimmed = url.trim()
       markBrowserNavigation(paneId, tabId, source)
+      // 末标签复位起始页同样入关闭栈（P0-7）：URL 经 Ctrl+Shift+T 可找回
+      if (trimmed === '') {
+        const target = pane.tabs.find((t) => t.id === tabId)
+        if (target?.url) {
+          pushClosedWebTab(paneId, {
+            url: target.url,
+            title: target.title,
+            favicon: target.favicon,
+            zoomFactor: target.zoomFactor,
+            audioMuted: target.audioMuted,
+            index: pane.tabs.findIndex((t) => t.id === tabId),
+            openerTabId: target.openerTabId
+          })
+        }
+      }
       const nextTabs = pane.tabs.map((t) => {
         if (t.id !== tabId) return t
         const sameUrl = t.url === trimmed
@@ -1280,6 +1403,96 @@ export const useFreeWorkbenchStore = create<FreeWorkbenchStoreState>()((set, get
           ...(hostChanged ? { zoomFactor: 1, favicon: undefined } : {})
         }
       })
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, tabs: nextTabs } } })
+    },
+
+    webReopenClosedTab: (paneId) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'web') return false
+      const entry = popClosedWebTab(paneId)
+      if (!entry) return false
+      // 面板只剩一个起始页标签时直接在这个标签里导航（不另建标签）；
+      // 休眠快照已随关闭失效，恢复后的标签从该网址重新开始
+      const onlyStartTab = pane.tabs.length === 1 && !pane.tabs[0].url
+      if (onlyStartTab) {
+        const target = pane.tabs[0]
+        markBrowserNavigation(paneId, target.id, 'user')
+        commit({
+          panes: {
+            ...state.panes,
+            [paneId]: {
+              ...pane,
+              tabs: [
+                {
+                  ...target,
+                  url: entry.url,
+                  title: entry.title,
+                  favicon: entry.favicon,
+                  zoomFactor: entry.zoomFactor,
+                  audioMuted: entry.audioMuted,
+                  isHibernated: false,
+                  hibernatedSnapshot: null
+                }
+              ]
+            }
+          }
+        })
+        return true
+      }
+      // 在原位置恢复（超出范围取边界）并激活；来源标签仍在则延续 opener 关系
+      const insertIndex = Math.max(0, Math.min(entry.index, pane.tabs.length))
+      const tab: FreeWebTab = {
+        id: nextFreeId('tab'),
+        url: entry.url,
+        title: entry.title,
+        favicon: entry.favicon,
+        zoomFactor: entry.zoomFactor,
+        audioMuted: entry.audioMuted,
+        isHibernated: false,
+        hibernatedSnapshot: null,
+        ...(entry.openerTabId && pane.tabs.some((t) => t.id === entry.openerTabId)
+          ? { openerTabId: entry.openerTabId }
+          : {})
+      }
+      markBrowserNavigation(paneId, tab.id, 'user')
+      const nextTabs = [...pane.tabs]
+      nextTabs.splice(insertIndex, 0, tab)
+      commit({
+        panes: {
+          ...state.panes,
+          [paneId]: { ...pane, tabs: nextTabs, activeTabId: tab.id }
+        }
+      })
+      return true
+    },
+
+    webSetTabMuted: (paneId, tabId, muted) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'web') return
+      let changed = false
+      const nextTabs = pane.tabs.map((t) => {
+        if (t.id !== tabId) return t
+        if ((t.audioMuted === true) === muted) return t
+        changed = true
+        return { ...t, audioMuted: muted }
+      })
+      if (!changed) return
+      commit({ panes: { ...state.panes, [paneId]: { ...pane, tabs: nextTabs } } })
+    },
+
+    webMoveTab: (paneId, tabId, toIndex) => {
+      const state = get()
+      const pane = state.panes[paneId]
+      if (!pane || pane.type !== 'web') return
+      const fromIndex = pane.tabs.findIndex((t) => t.id === tabId)
+      if (fromIndex < 0) return
+      const clamped = Math.max(0, Math.min(Math.trunc(toIndex), pane.tabs.length - 1))
+      if (clamped === fromIndex) return
+      const nextTabs = [...pane.tabs]
+      const [moved] = nextTabs.splice(fromIndex, 1)
+      nextTabs.splice(clamped, 0, moved)
       commit({ panes: { ...state.panes, [paneId]: { ...pane, tabs: nextTabs } } })
     },
 

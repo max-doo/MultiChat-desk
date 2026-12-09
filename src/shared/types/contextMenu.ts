@@ -19,6 +19,8 @@ export interface WebviewContextMenuData {
   selectionText?: string
   /** 右键所在页面 URL（伴读/捕获链路上下文） */
   pageURL?: string
+  /** 浏览器型 webview 的 Chrome 规格菜单（P0-3）：渲染层据此跳过自由工作台伴读收口与搜索引擎文案改写 */
+  browserMenu?: boolean
 }
 
 export interface WebviewContextMenuActionRequest {

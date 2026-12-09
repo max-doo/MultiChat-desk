@@ -10,6 +10,27 @@
 export const SIDEBAR_WEB_TAB_DRAG_MIME = 'application/x-multichat-sidebar-web-tab'
 /** 编辑区网页标签拖往侧边浏览器（移动语义） */
 export const EDITOR_WEB_TAB_DRAG_MIME = 'application/x-multichat-editor-web-tab'
+/** 同面板内标签拖动排序（P1-4，移动语义）：载荷 { paneId, tabId } */
+export const WEB_TAB_REORDER_MIME = 'application/x-multichat-web-tab-reorder'
+
+export interface WebTabReorderDragPayload {
+  paneId: string
+  tabId: string
+}
+
+let activeWebTabReorderDrag: WebTabReorderDragPayload | null = null
+
+export function startWebTabReorderDrag(payload: WebTabReorderDragPayload): void {
+  activeWebTabReorderDrag = payload
+}
+
+export function getWebTabReorderDrag(): WebTabReorderDragPayload | null {
+  return activeWebTabReorderDrag
+}
+
+export function endWebTabReorderDrag(): void {
+  activeWebTabReorderDrag = null
+}
 
 export interface SidebarWebTabDragPayload {
   /** 侧边浏览器面板内的标签 id（nextFreeId 全局唯一，用于定位所属面板） */

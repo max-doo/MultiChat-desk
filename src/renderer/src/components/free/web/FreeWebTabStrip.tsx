@@ -27,8 +27,13 @@ import {
   SIDEBAR_WEB_TAB_DRAG_MIME,
   endSidebarWebTabDrag,
   getEditorWebTabDrag,
-  startSidebarWebTabDrag
+  startSidebarWebTabDrag,
+  WEB_TAB_REORDER_MIME,
+  endWebTabReorderDrag,
+  getWebTabReorderDrag,
+  startWebTabReorderDrag
 } from './webTabDragState'
+import { closeWebTabWithReset } from './webTabActions'
 
 export interface FreeWebTabStripProps {
   paneId: string
@@ -36,6 +41,8 @@ export interface FreeWebTabStripProps {
   favicons: Record<string, string>
   /** 发声中的标签 id 集（喇叭图标）；键不存在即视为静默 */
   audibleTabs: Record<string, boolean>
+  /** 加载中的标签 id 集（P0-6：网站图标位置显示转圈）；键不存在即未在加载 */
+  loadingTabs?: Record<string, boolean>
   onTabFaviconError: (tabId: string) => void
   /** 标签条最左侧注入区（知识库槽位化 redesign：类型徽章注入位） */
   headerLeading?: React.ReactNode
@@ -112,6 +119,7 @@ function FreeWebTabStripInner({
   pane,
   favicons,
   audibleTabs,
+  loadingTabs,
   onTabFaviconError,
   headerLeading,
   kbCompactHeader = false,
@@ -167,18 +175,12 @@ function FreeWebTabStripInner({
   // - 仅剩一个非起始页标签：允许关闭，同样无确认——关闭只是复位回起始页，
   //   面板保留、URL 经历史可找回，与多标签关闭损失同级，不值得打断；
   // - 起始页形态的末标签没有可关闭的内容，不渲染关闭按钮。
+  // 实现与 Ctrl+W 命令通道共享 closeWebTabWithReset（webTabActions.ts），避免语义漂移。
   const requestCloseTab = useCallback(
     (tab: FreeWebTab): void => {
-      if (pane.tabs.length <= 1) {
-        if (!tab.url) return
-        // 复位而非删除：导航到空地址走 webNavigateTab 既有通道
-        // （弃休眠快照/清空 URL/起始页回归），浏览栈随 webview 重挂载自然消亡。
-        webNavigateTab(tab.id, '', 'user')
-        return
-      }
-      webCloseTab(tab.id)
+      closeWebTabWithReset(actions, binding.reader, tab)
     },
-    [pane.tabs.length, paneId, webCloseTab, webNavigateTab]
+    [actions, binding]
   )
 
   // 右键菜单（对标浏览器标签菜单 + 项目实际能力）：
@@ -307,22 +309,6 @@ function FreeWebTabStripInner({
       window.removeEventListener('keydown', handleKey)
     }
   }, [tabContextMenu])
-
-  // Ctrl+W 与标签上的关闭按钮语义一致：末标签同样走复位路径。
-  // 事件由 FreeWorkbenchPage 按焦点面板分发（知识库槽位无焦点路由基建，收不到该事件）。
-  // 复核经 binding.reader 读最新快照，避免闭包缓存陈旧 pane。
-  useEffect(() => {
-    const onCloseTab = (event: Event): void => {
-      const detail = (event as CustomEvent<{ paneId: string }>).detail
-      if (!detail || detail.paneId !== paneId) return
-      const paneNow = binding.reader.getPane()
-      if (!paneNow) return
-      const tab = paneNow.tabs.find((t) => t.id === paneNow.activeTabId)
-      if (tab) requestCloseTab(tab)
-    }
-    window.addEventListener('free-web-close-tab', onCloseTab)
-    return () => window.removeEventListener('free-web-close-tab', onCloseTab)
-  }, [paneId, requestCloseTab, binding])
 
   const updateScrollState = useCallback((): void => {
     const el = scrollerRef.current
@@ -454,6 +440,12 @@ function FreeWebTabStripInner({
         disabled: !target.url,
         action: () => reloadTab(target)
       },
+      {
+        key: 'toggle_mute',
+        label: target.audioMuted ? '取消此标签页静音' : '将此标签页静音',
+        icon: target.audioMuted ? 'volume_up' : 'volume_off',
+        action: () => actions.webSetTabMuted(target.id, !target.audioMuted)
+      },
       'separator',
       {
         key: 'copy_link',
@@ -514,6 +506,16 @@ function FreeWebTabStripInner({
         label: '关闭右侧标签页',
         disabled: isLast,
         action: () => closeRightTabs(target)
+      },
+      'separator',
+      {
+        key: 'reopen_closed_tab',
+        label: '重新打开关闭的标签页',
+        icon: 'restart_alt',
+        shortcut: modShortcutLabel('t', { shift: true }),
+        action: () => {
+          actions.webReopenClosedTab()
+        }
       }
     ]
     return entries
@@ -522,6 +524,8 @@ function FreeWebTabStripInner({
   const renderTabPill = (tab: FreeWebTab): JSX.Element => {
     const isActive = tab.id === activeTab?.id
     const isAudible = audibleTabs[tab.id] === true && !tab.isHibernated
+    const isLoading = loadingTabs?.[tab.id] === true && !tab.isHibernated
+    const isMuted = tab.audioMuted === true
     // 「移到编辑区」能力在位（文档工作台侧边浏览器）时标签可拖拽：
     // 拖到顶部标签栏即移入编辑区，落位/放置语义由 WorkbenchTabBar 侧承接；
     // text/plain 附带网址是浏览器对齐的平台行为（拖入文本输入区即插入链接）。
@@ -532,19 +536,30 @@ function FreeWebTabStripInner({
         role="button"
         tabIndex={0}
         data-web-tab-id={tab.id}
-        draggable={canDragToEditor}
+        draggable
         onDragStart={(e) => {
-          if (!canDragToEditor) return
+          // P1-4 同面板排序与「移到编辑区」双通道并存：
+          // 数据两侧都写入，落位目标按 MIME/内存会话判别归属；
+          // 自由面板无编辑区通道时只有排序数据生效。
           e.dataTransfer.effectAllowed = 'copyMove'
-          e.dataTransfer.setData('text/plain', tab.url)
           try {
-            e.dataTransfer.setData(SIDEBAR_WEB_TAB_DRAG_MIME, JSON.stringify({ tabId: tab.id }))
+            e.dataTransfer.setData(WEB_TAB_REORDER_MIME, JSON.stringify({ paneId, tabId: tab.id }))
           } catch {
             // ignore
           }
-          startSidebarWebTabDrag({ tabId: tab.id, url: tab.url })
+          startWebTabReorderDrag({ paneId, tabId: tab.id })
+          if (canDragToEditor) {
+            e.dataTransfer.setData('text/plain', tab.url)
+            try {
+              e.dataTransfer.setData(SIDEBAR_WEB_TAB_DRAG_MIME, JSON.stringify({ tabId: tab.id }))
+            } catch {
+              // ignore
+            }
+            startSidebarWebTabDrag({ tabId: tab.id, url: tab.url })
+          }
         }}
         onDragEnd={() => {
+          endWebTabReorderDrag()
           endSidebarWebTabDrag()
         }}
         onClick={() => webActivateTab(tab.id)}
@@ -573,6 +588,27 @@ function FreeWebTabStripInner({
         }}
         onDragOver={(e) => {
           // 编辑区网页标签拖入：左/右半区落位提示（拖拽会话内存判别，不依赖 types 嗅探）
+          const reorder = getWebTabReorderDrag()
+          if (reorder && reorder.paneId === paneId && reorder.tabId !== tab.id) {
+            e.preventDefault()
+            e.stopPropagation()
+            e.dataTransfer.dropEffect = 'move'
+            const rect = e.currentTarget.getBoundingClientRect()
+            const side = e.clientX - rect.left < rect.width / 2 ? 'left' : 'right'
+            setEditorDropHint((prev) =>
+              prev?.kind === 'edge' && prev.tabId === tab.id && prev.side === side
+                ? prev
+                : { kind: 'edge', tabId: tab.id, side }
+            )
+            // 拖到标签条两端时自动横向滚动（P1-4）
+            const scroller = scrollerRef.current
+            if (scroller) {
+              const sRect = scroller.getBoundingClientRect()
+              if (e.clientX < sRect.left + 32) scroller.scrollLeft -= 18
+              else if (e.clientX > sRect.right - 32) scroller.scrollLeft += 18
+            }
+            return
+          }
           if (!getEditorWebTabDrag() || !onEditorWebTabDrop) return
           e.preventDefault()
           e.stopPropagation()
@@ -592,6 +628,23 @@ function FreeWebTabStripInner({
           )
         }}
         onDrop={(e) => {
+          const reorder = getWebTabReorderDrag()
+          if (reorder && reorder.paneId === paneId && reorder.tabId !== tab.id) {
+            e.preventDefault()
+            e.stopPropagation()
+            const rect = e.currentTarget.getBoundingClientRect()
+            const side = e.clientX - rect.left < rect.width / 2 ? 'left' : 'right'
+            const baseIndex = pane.tabs.findIndex((t) => t.id === tab.id)
+            setEditorDropHint(null)
+            if (baseIndex < 0) return
+            // 同面板换位：先剔除源标签再按半区换算目标索引
+            const sourceIndex = pane.tabs.findIndex((t) => t.id === reorder.tabId)
+            if (sourceIndex < 0) return
+            let targetIndex = baseIndex + (side === 'right' ? 1 : 0)
+            if (sourceIndex < targetIndex) targetIndex -= 1
+            actions.webMoveTab(reorder.tabId, targetIndex)
+            return
+          }
           const payload = getEditorWebTabDrag()
           if (!payload || !onEditorWebTabDrop) return
           e.preventDefault()
@@ -618,12 +671,37 @@ function FreeWebTabStripInner({
             }`}
           />
         )}
-        {renderTabFaviconContent(tab, favicons, onTabFaviconError)}
+        {isLoading ? (
+          // P0-6：加载中的标签网站图标位置显示转圈（后台标签进度可感知）
+          <span className="w-[14px] h-[14px] shrink-0 flex items-center justify-center">
+            <AppIcon name="progress_activity" size={13} className="animate-spin text-primary" />
+          </span>
+        ) : (
+          renderTabFaviconContent(tab, favicons, onTabFaviconError)
+        )}
         <span className="truncate flex-1">
           {tab.title || webDomainOf(tab.url) || '新标签页'}
         </span>
-        {isAudible && (
-          <AppIcon name="volume_up" size={13} className="text-primary shrink-0" />
+        {(isMuted || isAudible) && (
+          // P0-7 静音切换按钮：点击不激活标签（stopPropagation）。
+          // 静音标签始终显示灰色 volume_off（即使当前无声，状态可感知）；
+          // 未静音且发声中显示 volume_up。
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              actions.webSetTabMuted(tab.id, !isMuted)
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            title={isMuted ? '取消此标签页静音' : '将此标签页静音'}
+            className={`w-[18px] h-[18px] rounded-md flex items-center justify-center shrink-0 transition-colors ${
+              isMuted
+                ? 'text-gray-400 hover:bg-black/10 hover:text-gray-600 dark:hover:bg-white/10'
+                : 'text-primary hover:bg-black/10 dark:hover:bg-white/10'
+            }`}
+          >
+            <AppIcon name={isMuted ? 'volume_off' : 'volume_up'} size={13} />
+          </button>
         )}
         {tab.isHibernated && (
           <AppIcon name="bedtime" size={12} className="text-gray-300 shrink-0" />
@@ -653,6 +731,15 @@ function FreeWebTabStripInner({
         data-pane-menu
         onPointerDown={onDragPointerDown}
         onDragOver={(e) => {
+          // 同面板排序拖到空白处 = 移到末尾；胶囊半区落位由胶囊自身承接（stopPropagation）
+          const reorder = getWebTabReorderDrag()
+          if (reorder && reorder.paneId === paneId) {
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            if ((e.target as HTMLElement).closest('[data-web-tab-id]')) return
+            setEditorDropHint((prev) => (prev?.kind === 'append' ? prev : { kind: 'append' }))
+            return
+          }
           // 编辑区网页标签拖入：胶囊半区落位由胶囊自身承接（stopPropagation），
           // 条内其余区域（空白/加号/溢出按钮）统一按追加到末尾处理
           if (!getEditorWebTabDrag() || !onEditorWebTabDrop) return
@@ -666,6 +753,16 @@ function FreeWebTabStripInner({
           setEditorDropHint(null)
         }}
         onDrop={(e) => {
+          const reorder = getWebTabReorderDrag()
+          if (reorder && reorder.paneId === paneId) {
+            e.preventDefault()
+            e.stopPropagation()
+            setEditorDropHint(null)
+            // 空白处落位 = 移到末尾（webMoveTab 内部 splice 换算与胶囊半区一致：
+            // length-1 是剔除源标签后的末尾索引）
+            actions.webMoveTab(reorder.tabId, pane.tabs.length - 1)
+            return
+          }
           const payload = getEditorWebTabDrag()
           if (!payload || !onEditorWebTabDrop) return
           e.preventDefault()

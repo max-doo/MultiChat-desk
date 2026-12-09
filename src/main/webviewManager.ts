@@ -22,6 +22,7 @@ import { hasGoogleLoginCookie, initGoogleAuthCookieTracker, isGoogleCookieDomain
 import { detectSystemBrowser, externalBrowserAuthService } from './services/externalBrowserAuthService'
 import { getBrowserUseService } from './services/browserUse'
 import { platformAuthStorage } from '../shared/config/selectors'
+import { matchBrowserShortcut } from '../shared/utils/browserShortcuts'
 import type { NoteManager } from './noteManager'
 
 let noteManagerInstance: NoteManager | null = null
@@ -36,6 +37,45 @@ export function getNoteManager(): NoteManager | null {
 // 已注册 handler 的 webContents 集合，用于幂等守卫
 // （re-attach / guest 重 parent / OAuth 重定向循环时避免监听线性累积）
 const registeredWebContentsSet = new WeakSet<Electron.WebContents>()
+
+// ── HTML5 全屏窗口联动（P1-3）──
+// 网页请求全屏时 Chromium 只在 guest 视口内铺满，渲染层 CSS 负责覆盖面板布局，
+// 这里负责让宿主窗口进入系统全屏（目标行为：视频铺满整个屏幕）。
+// 同一窗口多个 webview 可能先后全屏（多面板并存），按引用计数进出；
+// guest 销毁时视为一次退出。用户手动 Esc 退出系统全屏属主动降级，不回推网页状态。
+const htmlFullscreenCounts = new Map<number, number>()
+
+function setupHtmlFullscreenLinkage(webContents: Electron.WebContents): void {
+    const adjust = (delta: 1 | -1): void => {
+        const owner = BrowserWindow.fromWebContents(webContents.hostWebContents ?? webContents)
+        if (!owner || owner.isDestroyed()) return
+        const windowId = owner.id
+        const next = Math.max(0, (htmlFullscreenCounts.get(windowId) ?? 0) + delta)
+        if (next === 0) {
+            htmlFullscreenCounts.delete(windowId)
+        } else {
+            htmlFullscreenCounts.set(windowId, next)
+        }
+        const shouldBeFullScreen = next > 0
+        if (owner.isFullScreen() !== shouldBeFullScreen) {
+            owner.setFullScreen(shouldBeFullScreen)
+        }
+    }
+    let active = false
+    webContents.on('enter-html-full-screen', () => {
+        if (getWebviewKind(webContents.id) !== 'browser') return
+        if (active) return
+        active = true
+        adjust(1)
+    })
+    const release = (): void => {
+        if (!active) return
+        active = false
+        adjust(-1)
+    }
+    webContents.on('leave-html-full-screen', release)
+    webContents.once('destroyed', release)
+}
 
 // 主窗口统一最小宽度基线：工作台在窄窗（< ~1286px）下通过自动收起左栏适配，
 // 不再随副栏展开强行撑宽主窗口到 1406px。
@@ -394,6 +434,21 @@ const webviewKindRegistry = new Map<number, WebviewKind>()
 
 export function registerWebviewKind(webContentsId: number, kind: WebviewKind): void {
     webviewKindRegistry.set(webContentsId, kind)
+    if (kind === 'browser') {
+        // 竞态兜底：首次注入可能发生在类型登记之前（ai 模式已安装链接拦截），
+        // 执行关闭标记+kind 标记，统一注入脚本的运行时分支据此切到 browser 语义，
+        // 无需重新注入（P0-4 竞态修复；__mmCiDisabled 兼容旧文档的 ai 拦截）。
+        try {
+            const wc = webContents.fromId(webContentsId)
+            if (wc && !wc.isDestroyed() && wc.mainFrame) {
+                void wc.mainFrame
+                    .executeJavaScript("window.__mmCiDisabled = true; window.__mmWebviewKind = 'browser'", true)
+                    .catch(() => undefined)
+            }
+        } catch {
+            // webContents 竞态销毁时静默降级
+        }
+    }
 }
 
 export function unregisterWebviewKind(webContentsId: number): void {
@@ -436,10 +491,26 @@ export function routeExternalLinkToFreeBrowser(url: string, sourceWebContents?: 
     return true
 }
 
-export function getWebviewClickInterceptorScript(): string {
+/**
+ * 点击拦截/缩放捕获注入脚本。mode='ai'（默认）安装完整链接拦截；
+ * mode='browser' 只保留 Ctrl+滚轮缩放捕获——浏览器面板依赖 Chromium 原生导航，
+ * 链接点击不应被吞掉页面自身处理（P0-4 根因修复）。
+ * 竞态兜底：类型登记晚于首次注入时，主进程补执行一行脚本置 __mmCiDisabled，
+ * 已安装的点击监听读到标记直接放行。
+ */
+export function getWebviewClickInterceptorScript(mode: 'ai' | 'browser' = 'ai'): string {
     return `
     (function() {
       try {
+        // 统一脚本（P0-4 竞态修复）：两种类型注入同一份代码，行为差异由运行时
+        // window.__mmWebviewKind 决定——类型登记 IPC 晚于首次注入时，登记侧只写标记，
+        // 无需重新注入，避免 ai 模式注入后 browser 模式的修饰键处理器永久缺失。
+        if (typeof window.__mmWebviewKind !== 'string') {
+          window.__mmWebviewKind = ${JSON.stringify(mode)};
+        }
+        function mmKind() {
+          return window.__mmWebviewKind === 'browser' ? 'browser' : 'ai';
+        }
         const guardKey = Symbol.for('__mm_ci');
         if (window[guardKey]) return 'skip';
         window[guardKey] = true;
@@ -504,6 +575,8 @@ export function getWebviewClickInterceptorScript(): string {
         // 弹窗拦截由主进程 webContents.setWindowOpenHandler 原生处理，不在页面内覆写 window.open，
         // 避免 window.open.toString() 失去 [native code] 特征。
         function onUserGesture(e) {
+          // 浏览器型面板后置关闭标记：类型登记晚于注入的竞态兜底，命中后点击完全放行
+          if (window.__mmCiDisabled || mmKind() === 'browser') return;
           const link = findAnchor(e);
           const href = getAnchorHref(link);
           if (link && href) {
@@ -526,7 +599,10 @@ export function getWebviewClickInterceptorScript(): string {
             }
           }
         }
-        window.addEventListener('click', onUserGesture, true);
+        // 跨域外链拦截仅 AI 面板生效：装装无害，运行时按 mmKind() 放行 browser 面板
+        {
+          window.addEventListener('click', onUserGesture, true);
+        }
 
         // Ctrl+滚轮缩放捕获（对齐 Chrome）：页面缩放由宿主按 Chrome 阶梯实现，
         // guest 只负责探测与阻断——preventDefault 阻止站点级 ctrl+wheel 自定义行为
@@ -554,6 +630,65 @@ export function getWebviewClickInterceptorScript(): string {
             zoomFlushTimer = setTimeout(flushZoomWheel, 60);
           }
         }, { passive: false, capture: true });
+
+        // 浏览器型面板的修饰键新标签语义（P0-4 预研项 1 的实测兜底）：
+        // webview guest 没有浏览器外壳的「Ctrl/中键点击 → window-open」逻辑，
+        // setWindowOpenHandler 收不到 disposition，必须由页面侧拦截补齐。
+        // 规则（对齐 Chrome）：Ctrl/Cmd+点击与中键 → 后台新标签；Ctrl+Shift+点击 → 前台新标签。
+        // 网页 preventDefault 过的点击完全放行（页面优先原则与页面优先键一致）；
+        // 非 http(s) 协议（javascript:/mailto: 等）不拦，target=_blank 已走 window-open 通道不重复。
+        {
+          function resolveModifierTabOpen(e) {
+            const link = findAnchor(e);
+            const href = getAnchorHref(link);
+            if (!link || !href) return null;
+            // 修饰键新标签是浏览器型面板的语义；AI 面板保持原生行为
+            // （跨域 Ctrl+点击由上面的 onUserGesture 拦去外链通道，同源本来就没有新标签语义）
+            if (mmKind() !== 'browser') return null;
+            try {
+              const parsed = new URL(href, location.href);
+              if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+              const targetAttr = typeof link.target === 'string'
+                ? link.target
+                : (link.target && typeof link.target.baseVal === 'string' ? link.target.baseVal : '');
+              if (targetAttr === '_blank') return null;
+              if (isGoogleAuthUrl(href, true)) return null;
+              return parsed.href;
+            } catch {
+              return null;
+            }
+          }
+          function signalTabOpen(url, background) {
+            try { console.log('__OPEN_LINK_TAB__:' + (background ? 'bg|' : 'fg|') + url); } catch {}
+          }
+          // 中键按下瞬间 preventDefault 掉 autoscroll——链接上按下即表达了「开新标签」意图，
+          // 与 Chrome 一致（autoscroll 只在非链接区域生效）。
+          window.addEventListener('mousedown', function(e) {
+            if (e.button !== 1) return;
+            if (mmKind() !== 'browser') return;
+            if (!findAnchor(e)) return;
+            e.preventDefault();
+          }, true);
+          // 冒泡末段判定：页面先跑（捕获/目标阶段），defaultPrevented 即页面消费，浏览器不动作。
+          window.addEventListener('click', function(e) {
+            if (e.defaultPrevented || e.button !== 0) return;
+            const ctrlLike = e.ctrlKey || e.metaKey;
+            if (!ctrlLike) return;
+            const url = resolveModifierTabOpen(e);
+            if (!url) return;
+            e.preventDefault();
+            e.stopPropagation();
+            signalTabOpen(url, !e.shiftKey);
+          }, false);
+          window.addEventListener('auxclick', function(e) {
+            if (e.defaultPrevented || e.button !== 1) return;
+            const url = resolveModifierTabOpen(e);
+            if (!url) return;
+            e.preventDefault();
+            e.stopPropagation();
+            signalTabOpen(url, true);
+          }, false);
+        }
 
         mmLog('click interceptor injected');
         return 'injected';
@@ -617,6 +752,138 @@ function buildStandardChromeUserAgent(): StandardUserAgent {
 }
 
 let sharedSessionHardened = false
+
+// ── 站点权限（P1-1）：persist:shared 同时承载 AI 平台面板与浏览器面板 ──
+// - 非浏览器型来源显式放行（保持 AI 平台面板既有行为不变）；
+// - 浏览器面板按方案策略表分流：media/geolocation/notifications/clipboard-read/openExternal 询问，
+//   fullscreen/pointerLock/clipboard-sanitized-write 直接放行，hid/serial/usb/midiSysex 等直接拒绝；
+// - 询问以「事件广播 → 渲染层气泡 → respond 回执」闭环，源+权限记忆用户决定。
+import type { BrowserSitePermissionService } from './services/BrowserSitePermissionService'
+import type { BrowserSitePermission } from '../shared/types/browserPermissions'
+
+const ASK_PERMISSIONS = new Set<BrowserSitePermission>([
+    'media',
+    'geolocation',
+    'notifications',
+    'clipboard-read',
+    'openExternal'
+])
+const ALLOW_PERMISSIONS = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write'])
+
+let permissionHandlersInstalled = false
+
+function originOfUrl(rawUrl: string): string {
+    try {
+        return new URL(rawUrl).origin
+    } catch {
+        return ''
+    }
+}
+
+export function setupSharedSessionPermissions(permissionService: BrowserSitePermissionService): void {
+    if (permissionHandlersInstalled) return
+    permissionHandlersInstalled = true
+    const sharedSession = session.fromPartition(SHARED_PARTITION)
+
+    sharedSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+        const finish = (allowed: boolean): void => {
+            try {
+                callback(allowed)
+            } catch {
+                // webContents 竞态销毁时静默降级
+            }
+        }
+        const isBrowser = wc && !wc.isDestroyed() && wc.getType() === 'webview' && getWebviewKind(wc.id) === 'browser'
+        if (!isBrowser) {
+            // AI 平台面板与主窗口自身：保持既有行为（默认全部允许）不变
+            finish(true)
+            return
+        }
+        const normalized = permission === 'clipboard-read' ? 'clipboard-read' : permission
+        if (ALLOW_PERMISSIONS.has(normalized)) {
+            finish(true)
+            return
+        }
+        if (!ASK_PERMISSIONS.has(normalized as BrowserSitePermission)) {
+            // hid/serial/usb/midiSysex 及其他未列权限：直接拒绝
+            finish(false)
+            return
+        }
+        const sitePermission = normalized as BrowserSitePermission
+        const origin = originOfUrl(details?.requestingUrl || wc.getURL() || '')
+        if (!origin || origin === 'null') {
+            finish(false)
+            return
+        }
+        const saved = permissionService.getDecision(origin, sitePermission)
+        if (saved) {
+            finish(saved === 'allow')
+            return
+        }
+        const detail =
+            sitePermission === 'openExternal' &&
+            details &&
+            'externalURL' in details &&
+            typeof details.externalURL === 'string'
+                ? details.externalURL
+                : undefined
+        const mediaTypes =
+            details && 'mediaTypes' in details && Array.isArray(details.mediaTypes)
+                ? (details.mediaTypes as Array<'video' | 'audio'>)
+                : undefined
+        const pendingEntry = permissionService.enqueue(
+            { wcId: wc.id, origin, permission: sitePermission, mediaTypes, detail },
+            (allowed) => finish(allowed)
+        )
+        if (!pendingEntry) return // 同源同权限已有未决请求，去重合并
+        const owner = BrowserWindow.fromWebContents(wc.hostWebContents ?? wc) || mainWindow
+        if (!owner || owner.isDestroyed()) {
+            finish(false)
+            return
+        }
+        owner.webContents.send('browser-permissions:request', {
+            requestId: pendingEntry.requestId,
+            wcId: wc.id,
+            origin,
+            permission: sitePermission,
+            mediaTypes,
+            detail
+        })
+    })
+
+    // 检查处理器驱动 navigator.permissions.query / Notification.permission 状态：
+    // 浏览器型来源有保存决定时按决定返回；未决返回 false——站点据此仍走请求通道
+    // （getUserMedia 不受检查处理器影响，恒走请求处理器）。
+    sharedSession.setPermissionCheckHandler((wc, permission, requestingOrigin) => {
+        if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return true
+        if (getWebviewKind(wc.id) !== 'browser') return true
+        if (!ASK_PERMISSIONS.has(permission as BrowserSitePermission)) {
+            if (ALLOW_PERMISSIONS.has(permission)) return true
+            return false
+        }
+        const origin = typeof requestingOrigin === 'string' ? originOfUrl(requestingOrigin) : ''
+        if (!origin) return false
+        const saved = permissionService.getDecision(origin, permission as BrowserSitePermission)
+        return saved === 'allow'
+    })
+
+    // 未决请求的生命周期收口：主框架跨源提交导航或 webview 销毁时按拒绝处理。
+    // did-start-navigation 是发起阶段（早于卸载提示），同源 hash/站内导航不排除在外，
+    // 由 targetOrigin 比对保证只有跨源才取消；destroyed 时全部取消。
+    app.on('web-contents-created', (_event, contents) => {
+        if (contents.getType() !== 'webview') return
+        contents.on('did-start-navigation', (navDetails) => {
+            if (!navDetails.isMainFrame || contents.isDestroyed()) return
+            if (getWebviewKind(contents.id) !== 'browser') return
+            const targetOrigin = originOfUrl(navDetails.url || '')
+            if (!targetOrigin || targetOrigin === 'null') return
+            permissionService.cancelForWebContents(contents.id, targetOrigin)
+        })
+        contents.once('destroyed', () => {
+            permissionService.cancelForWebContents(contents.id)
+        })
+    })
+}
 
 function extractGreaseBrandFromSecChUa(headerValue: string): { brand: string; version: string } | null {
     const itemRegex = /"([^"]+)";\s*v="([^"]+)"/g
@@ -977,6 +1244,7 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
     registeredWebContentsSet.add(webContents)
 
     setupContextMenu(webContents)
+    setupHtmlFullscreenLinkage(webContents)
 
     // 页面内查找快捷键转发：Webview 内部聚焦时，渲染层 window.onkeydown 收不到按键，
     // 由主进程 before-input-event 识别 wcId 并通知所属宿主窗口弹出/关闭对应卡片的查找框
@@ -995,6 +1263,32 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
         if (input.type !== 'keyDown') return
         const owner = BrowserWindow.fromWebContents(webContents.hostWebContents ?? webContents) || mainWindow
         if (!owner || owner.isDestroyed() || webContents.isDestroyed()) return
+
+        // 浏览器保留键（Ctrl+T/W/Shift+T/Tab/1…9、F12 等）：网页拿不到按键，
+        // 由主进程直接拦截并转发宿主窗口执行面板命令；仅浏览器型面板生效，
+        // AI 平台面板保持原生按键语义不变。页面优先键（F5/Ctrl+L 等）不在这里拦截，
+        // 由 guest preload 按「网页未 preventDefault」判定后经 guest:browser-command 回流。
+        if (getWebviewKind(webContents.id) === 'browser') {
+            const reserved = matchBrowserShortcut(
+                {
+                    key: input.key || '',
+                    code: input.code || '',
+                    control: input.control === true,
+                    meta: input.meta === true,
+                    alt: input.alt === true,
+                    shift: input.shift === true
+                },
+                'reserved'
+            )
+            if (reserved) {
+                event.preventDefault()
+                owner.webContents.send('webview:browser-command', {
+                    wcId: webContents.id,
+                    command: reserved
+                })
+                return
+            }
+        }
 
         if (
             (input.control || input.meta) &&
@@ -1183,7 +1477,10 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
         const generation = documentGeneration
         injectInFlight = true
         try {
-            const result = await webContents.mainFrame.executeJavaScript(getWebviewClickInterceptorScript(), true)
+            // 浏览器型面板注入 browser 模式（不安装链接拦截）；类型未登记时按默认 ai 模式注入，
+            // 后续登记为 browser 时由 registerWebviewKind 的竞态关闭脚本兜底放行。
+            const injectMode = getWebviewKind(webContents.id) === 'browser' ? 'browser' : 'ai'
+            const result = await webContents.mainFrame.executeJavaScript(getWebviewClickInterceptorScript(injectMode), true)
             if (result === 'injected' || result === 'skip') {
                 injectedGeneration = generation
             }
@@ -1280,6 +1577,27 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
                     openBrowserWindowInternal(url)
                 }
             }
+        }
+
+        if (message.startsWith('__OPEN_LINK_TAB__:')) {
+            // 浏览器型面板修饰键点击信号（P0-4）：`bg|url`（Ctrl/中键，后台）或 `fg|url`（Ctrl+Shift，前台）。
+            // 与 setWindowOpenHandler 的 disposition 通道语义一致，共用同一渲染层路由事件。
+            if (getWebviewKind(webContents.id) !== 'browser') return
+            const payload = message.substring(18)
+            const sepIdx = payload.indexOf('|')
+            if (sepIdx <= 0) return
+            const background = payload.charAt(0) === 'b'
+            const url = payload.substring(sepIdx + 1)
+            if (!/^https?:\/\//i.test(url)) return
+            const owner = BrowserWindow.fromWebContents(webContents.hostWebContents ?? webContents) || mainWindow
+            if (!owner || owner.isDestroyed()) return
+            owner.webContents.send('webview:open-link-internal', {
+                wcId: webContents.id,
+                url,
+                newTab: true,
+                background,
+                source: getBrowserUseService()?.isOverlayActive(webContents.id) ? 'agent' : 'user'
+            })
         }
     })
 
@@ -1438,10 +1756,14 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
         if (getWebviewKind(webContents.id) === 'browser') {
             const owner = BrowserWindow.fromWebContents(webContents.hostWebContents ?? webContents) || mainWindow
             if (owner && !owner.isDestroyed()) {
+                // disposition 透传（Chrome 对齐）：background-tab（Ctrl/中键点击）后台打开，
+                // 其余（普通 target=_blank、Ctrl+Shift+点击、window.open）前台打开。
+                // Electron 45 拿不到 disposition 的窗口期退化为前台打开，其余语义不受影响。
                 owner.webContents.send('webview:open-link-internal', {
                     wcId: webContents.id,
                     url: details.url,
                     newTab: true,
+                    background: details.disposition === 'background-tab',
                     source: getBrowserUseService()?.isOverlayActive(webContents.id) ? 'agent' : 'user'
                 })
             }
@@ -1755,7 +2077,8 @@ function setupContextMenu(wc: Electron.WebContents): void {
         if (!owner || owner.isDestroyed() || wc.isDestroyed()) return
         const items: ContextMenuEntry[] = []
         const selectedText = params.selectionText.trim()
-        const canCaptureNote = Boolean(selectedText) && params.pageURL.startsWith('https://') && (!params.frame || params.frame === wc.mainFrame)
+        const isBrowserWebview = getWebviewKind(wc.id) === 'browser'
+        const canCaptureNote = !isBrowserWebview && Boolean(selectedText) && params.pageURL.startsWith('https://') && (!params.frame || params.frame === wc.mainFrame)
 
         let hasMindmap = false
         if (canCaptureNote && noteManagerInstance) {
@@ -1771,6 +2094,143 @@ function setupContextMenu(wc: Electron.WebContents): void {
 
         const isMac = process.platform === 'darwin'
         const cmdOrCtrl = isMac ? '⌘' : 'Ctrl+'
+
+        // ── 浏览器型面板：按 Chrome 的分组与顺序组装菜单 ──
+        // 空白处：后退/前进/重新加载 │ 剪藏 │ 检查
+        // 链接/图片/选区/输入框各自成组，多上下文命中时按链接→图片→选区顺序合并；
+        // 输入框（可编辑）独占编辑组，不再叠加其他组——对齐 Chrome 输入框右键模型。
+        if (isBrowserWebview) {
+            const sep = (): void => {
+                if (items.length && items[items.length - 1] && !('type' in items[items.length - 1])) {
+                    items.push({ type: 'separator' })
+                }
+            }
+            const inspectItem = { key: 'inspect', label: '检查', icon: 'code' }
+
+            if (params.isEditable) {
+                items.push({
+                    key: 'cut',
+                    label: '剪切',
+                    icon: 'content_cut',
+                    shortcut: `${cmdOrCtrl}X`,
+                    disabled: !params.editFlags.canCut
+                })
+                items.push({
+                    key: 'copy',
+                    label: '复制',
+                    icon: 'content_copy',
+                    shortcut: `${cmdOrCtrl}C`,
+                    disabled: !params.editFlags.canCopy && !selectedText
+                })
+                items.push({
+                    key: 'paste',
+                    label: '粘贴',
+                    icon: 'content_paste',
+                    shortcut: `${cmdOrCtrl}V`,
+                    disabled: !params.editFlags.canPaste
+                })
+                items.push({
+                    key: 'select_all',
+                    label: '全选',
+                    icon: 'select_all',
+                    shortcut: `${cmdOrCtrl}A`
+                })
+            } else {
+                let navCanGoBack = false
+                let navCanGoForward = false
+                if (!params.linkURL && !(params.mediaType === 'image' || params.hasImageContents) && !selectedText) {
+                    // 页面空白处：导航组领头（禁用态按 navigationHistory 实时计算）
+                    try {
+                        navCanGoBack = wc.navigationHistory.canGoBack()
+                        navCanGoForward = wc.navigationHistory.canGoForward()
+                    } catch {
+                        navCanGoBack = false
+                        navCanGoForward = false
+                    }
+                    items.push({ key: 'nav_back', label: '后退', icon: 'arrow_back', disabled: !navCanGoBack })
+                    items.push({ key: 'nav_forward', label: '前进', icon: 'arrow_forward', disabled: !navCanGoForward })
+                    items.push({ key: 'nav_reload', label: '重新加载', icon: 'refresh', shortcut: `${cmdOrCtrl}R` })
+                }
+
+                if (params.linkURL) {
+                    sep()
+                    items.push({ key: 'open_link_new_tab', label: '在新标签页中打开链接', icon: 'open_in_new' })
+                    items.push({ key: 'open_link_external', label: '在系统浏览器中打开链接', icon: 'public' })
+                    items.push({ key: 'copy_link', label: '复制链接地址', icon: 'link' })
+                }
+
+                if (params.mediaType === 'image' || params.hasImageContents) {
+                    sep()
+                    if (params.srcURL && /^https?:\/\//i.test(params.srcURL)) {
+                        items.push({ key: 'open_image_new_tab', label: '在新标签页中打开图片', icon: 'open_in_new' })
+                    }
+                    items.push({ key: 'copy_image', label: '复制图片', icon: 'image' })
+                    if (params.srcURL) {
+                        items.push({ key: 'copy_image_address', label: '复制图片地址', icon: 'link' })
+                        items.push({ key: 'save_image', label: '图片另存为...', icon: 'download' })
+                    }
+                }
+
+                if (selectedText) {
+                    sep()
+                    items.push({ key: 'copy', label: '复制', icon: 'content_copy', shortcut: `${cmdOrCtrl}C` })
+                    const truncLabel = selectedText.length > 12 ? `${selectedText.slice(0, 12)}…` : selectedText
+                    // 搜索引擎文案由渲染层 CustomContextMenu 按当前引擎改写（主进程不持有偏好）
+                    items.push({ key: 'search_selection', label: `搜索“${truncLabel}”`, icon: 'search' })
+                    sep()
+                    items.push({ key: 'annotate', label: '标注', icon: 'annotation' })
+                    items.push({ key: 'excerpt', label: '摘录为文档', icon: 'note_add' })
+                    const canMindmap = params.pageURL.startsWith('https://') && (!params.frame || params.frame === wc.mainFrame)
+                    let mindmapAvailable = false
+                    if (canMindmap && noteManagerInstance) {
+                        try {
+                            mindmapAvailable = await noteManagerInstance.hasMindmapForConversationUrl(params.pageURL)
+                        } catch {
+                            mindmapAvailable = false
+                        }
+                        if (owner.isDestroyed() || wc.isDestroyed()) return
+                    }
+                    if (mindmapAvailable) {
+                        items.push({ key: 'mindmap', label: '加入当前导图', icon: 'diagram_flow_horizontal' })
+                    }
+                    items.push({ key: 'sidebar_ask', label: '在侧边栏中提问', icon: 'chat' })
+                } else if (!params.linkURL && !(params.mediaType === 'image' || params.hasImageContents) && /^https?:\/\//i.test(params.pageURL)) {
+                    // 空白处剪藏组：整页动作只在无链接/图片/选区上下文时出现（既有门控语义保留）
+                    sep()
+                    items.push({ key: 'clip_send', label: '发送到 AI/Agent', icon: 'send' })
+                    items.push({ key: 'clip_save_note', label: '保存网页为笔记', icon: 'note_add' })
+                }
+            }
+
+            sep()
+            items.push(inspectItem)
+            // 连续分隔符/首尾分隔符清理（合并组之间已按需插入）
+            const cleaned: ContextMenuEntry[] = []
+            for (const entry of items) {
+                if ('type' in entry && entry.type === 'separator') {
+                    const prev = cleaned[cleaned.length - 1]
+                    if (!prev || 'type' in prev) continue
+                }
+                cleaned.push(entry)
+            }
+            while (cleaned.length && 'type' in cleaned[cleaned.length - 1]) cleaned.pop()
+
+            pendingContextMenus.set(wc.id, { wc, owner, params, selectedText })
+            const cursorPos = screen.getCursorScreenPoint()
+            const contentBounds = owner.getContentBounds()
+            const x = Math.max(0, Math.round(cursorPos.x - contentBounds.x))
+            const y = Math.max(0, Math.round(cursorPos.y - contentBounds.y))
+            owner.webContents.send('webview:show-contextmenu', {
+                x,
+                y,
+                wcId: wc.id,
+                items: cleaned,
+                selectionText: selectedText || undefined,
+                pageURL: params.pageURL || undefined,
+                browserMenu: true
+            })
+            return
+        }
 
         // 浏览器型面板（自由工作台 web 面板 / 文档工作台浏览器槽位与网页标签）：
         // 注入整页剪藏入口，动作由渲染层接管交互式流程（目标选择/工作区两级菜单）。
@@ -1968,6 +2428,87 @@ export async function handleWebviewContextMenuAction(
             case 'save_image': {
                 if (params.srcURL) {
                     await saveWebviewImage(wc, owner, params.srcURL)
+                }
+                break
+            }
+            case 'nav_back':
+            case 'nav_forward':
+            case 'nav_reload': {
+                // 导航类与快捷键共用同一条执行链（webview:browser-command），
+                // 渲染层按 wcId 映射到标签句柄并标注「用户导航」——
+                // 历史记录行为与地址栏按钮保持一致（P0-3 设计契约）。
+                if (!owner.isDestroyed()) {
+                    const command =
+                        actionKey === 'nav_back'
+                            ? { type: 'back' as const }
+                            : actionKey === 'nav_forward'
+                              ? { type: 'forward' as const }
+                              : { type: 'reload' as const, ignoreCache: false }
+                    owner.webContents.send('webview:browser-command', { wcId, command })
+                }
+                break
+            }
+            case 'open_link_new_tab':
+            case 'open_image_new_tab': {
+                // 后台新开标签（Chrome 右键语义）：经渲染层 open-link-internal 通道，
+                // 插入位置/激活规则与 Ctrl+点击一致由面板层统一处理。
+                const targetUrl = actionKey === 'open_link_new_tab' ? params.linkURL : params.srcURL
+                if (targetUrl && /^https?:\/\//i.test(targetUrl) && !owner.isDestroyed()) {
+                    owner.webContents.send('webview:open-link-internal', {
+                        wcId,
+                        url: targetUrl,
+                        newTab: true,
+                        background: true,
+                        source: 'user' as const
+                    })
+                }
+                break
+            }
+            case 'open_url_new_tab': {
+                // 前台新标签打开任意 http(s) URL（搜索选中文字等渲染层改写动作的落点）。
+                // data 契约：{ url }——非 http(s) 一律拒绝，防渲染层漏洞放大。
+                const payloadUrl =
+                    data && typeof data === 'object' && typeof (data as { url?: unknown }).url === 'string'
+                        ? (data as { url: string }).url
+                        : ''
+                if (!payloadUrl || !/^https?:\/\//i.test(payloadUrl)) {
+                    return { success: false, error: 'open_url_new_tab 仅支持 http(s) 链接' }
+                }
+                if (!owner.isDestroyed()) {
+                    owner.webContents.send('webview:open-link-internal', {
+                        wcId,
+                        url: payloadUrl,
+                        newTab: true,
+                        background: false,
+                        source: 'user' as const
+                    })
+                }
+                break
+            }
+            case 'open_link_external': {
+                if (params.linkURL) {
+                    openBrowserWindowInternal(params.linkURL)
+                }
+                break
+            }
+            case 'copy_image_address': {
+                if (params.srcURL) {
+                    await writeClipboardText(params.srcURL)
+                }
+                break
+            }
+            case 'search_selection': {
+                // 实际搜索动作由渲染层 CustomContextMenu 改写（按当前搜索引擎拼 URL 后
+                // 回调 open_url_new_tab）；主进程收到的 search_selection 直接命中
+                // 说明渲染层未改写（异常路径），此时按空操作成功返回，不做任何导航。
+                break
+            }
+            case 'inspect': {
+                try {
+                    wc.inspectElement(params.x, params.y)
+                    if (!wc.isDevToolsOpened()) wc.openDevTools({ mode: 'detach' })
+                } catch (err) {
+                    console.warn('[ContextMenu] 检查元素失败:', err)
                 }
                 break
             }
@@ -2198,3 +2739,4 @@ export function isPointInToolbar(physX: number, physY: number): boolean {
 
     return physX >= left && physX <= right && physY >= top && physY <= bottom
 }
+

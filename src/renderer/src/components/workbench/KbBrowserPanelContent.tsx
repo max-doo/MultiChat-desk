@@ -3,7 +3,8 @@
 // 复用自由工作台 web 栈下层件（FreeWebTabStrip/FreeWebTabView/useWebTabLRU），
 // 状态落在 workbenchStore 面板切片（kbBrowserPanelStore 适配）：
 // 多标签 + LRU 温备 + 缩放记忆 + 外链面板内导航全套继承；
-// 与自由面板的能力差只有两处刻意裁剪：无面板最大化、无 Ctrl+W/F 焦点路由。
+// 快捷键经 KbBrowserSurface 根节点 onKeyDown 宿主通道处理（P0-1），
+// 与自由面板的能力差只剩刻意裁剪：无面板最大化、无缩放弹层全屏按钮。
 //
 // 面板实例模型下组件不再接收槽位 chrome 注入：主栏统一 chrome 由
 // 面板实例模型下的 chrome 注入位：类型徽章/分栏/关闭按钮由 KbSidebarPanelsHost 经 headerLeading/headerActions 注入
@@ -81,12 +82,13 @@ function KbBrowserPanelContentInner({ panelId, visible, headerLeading, headerAct
       pane={pane}
       surfaceVisible={visible}
       compactStartPage={true}
-      renderTabStrip={({ favicons, audibleTabs, getTabHandle, onTabFaviconError }) => (
+      renderTabStrip={({ favicons, audibleTabs, loadingTabs, getTabHandle, onTabFaviconError }) => (
         <FreeWebTabStrip
           paneId={paneId}
           pane={pane}
           favicons={favicons}
           audibleTabs={audibleTabs}
+          loadingTabs={loadingTabs}
           onTabFaviconError={onTabFaviconError}
           kbCompactHeader={true}
           getTabHandle={getTabHandle}

@@ -92,6 +92,22 @@ body[data-free-pane-dragging] webview {
   pointer-events: none !important;
 }
 
+/* 网页 HTML5 全屏期间（P1-3）：全屏容器依赖 fixed inset-0 相对视口定位，
+   而 transform / filter / backdrop-filter / perspective / contain / content-visibility
+   都可能在祖先上形成 fixed 包含块（实测 .glass-panel 的 backdrop-filter 会把视频
+   裁剪回原面板区域）。全屏期间其他布局全被覆盖，统一中和这些属性无视觉代价；
+   退出全屏后类移除、样式自动恢复。body 类由 FreeWebTabView 的 enter/leave 监听维护。 */
+body.web-html-fullscreen * {
+  transform: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  perspective: none !important;
+  contain: none !important;
+  content-visibility: visible !important;
+  will-change: auto !important;
+}
+
 .glass-panel {
   background: rgba(255, 255, 255, 0.7);
   backdrop-filter: blur(20px);

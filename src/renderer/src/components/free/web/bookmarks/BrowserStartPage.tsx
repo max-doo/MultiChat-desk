@@ -22,6 +22,10 @@ import {
   findShortcutByUrl
 } from './bookmarkUtils'
 import { FaviconImage } from './FaviconImage'
+import OmniboxDropdown from '../OmniboxDropdown'
+import { useOmniboxController } from '../useOmniboxController'
+import { normalizeWebInput } from '../webTabUtils'
+import type { WebTabStoreBinding } from '../webTabStoreContext'
 import bingLogo from '../../../../assets/logos/bing.ico'
 import googleLogo from '../../../../assets/logos/google.ico'
 
@@ -34,6 +38,8 @@ export interface BrowserStartPageProps {
   compact?: boolean
   onNavigate: (raw: string) => void
   onOpen: (url: string, newTab: boolean) => void
+  /** 宿主面板绑定（P0-2 联想的已打开标签候选与新开标签通道） */
+  binding: WebTabStoreBinding
 }
 
 type BookmarkContextTarget =
@@ -495,7 +501,8 @@ function BookmarkLinkRow({
 export function BrowserStartPage({
   compact = false,
   onNavigate,
-  onOpen
+  onOpen,
+  binding
 }: BrowserStartPageProps): JSX.Element {
   const document = useBrowserBookmarksStore((state) => state.document)
   const loading = useBrowserBookmarksStore((state) => state.loading)
@@ -506,7 +513,6 @@ export function BrowserStartPage({
   const removeShortcut = useBrowserBookmarksStore((state) => state.removeShortcut)
   const renameNode = useBrowserBookmarksStore((state) => state.renameNode)
   const removeNode = useBrowserBookmarksStore((state) => state.removeNode)
-  const [searchValue, setSearchValue] = useState('')
   const [showAllShortcuts, setShowAllShortcuts] = useState(false)
   const [showAllGroups, setShowAllGroups] = useState(false)
   const [textDialog, setTextDialog] = useState<BookmarkTextDialogState>(null)
@@ -517,6 +523,22 @@ export function BrowserStartPage({
   useEffect(() => {
     void init()
   }, [init])
+
+  // 搜索框联想（P0-2）：与地址栏同一 Omnibox 组件与交互状态机。
+  // 起始页语境下「当前标签」永远是这个起始页标签，Enter 即就地导航；
+  // Alt+Enter/中键经 binding 新开（normalize 与地址栏同一入口）。
+  const searchPillRef = useRef<HTMLDivElement | null>(null)
+  const omnibox = useOmniboxController({
+    binding,
+    navigateCurrent: (raw) => onNavigate(raw),
+    openNewTab: (raw, background) => {
+      const engine = useFreeWorkbenchStore.getState().webSearchEngine
+      const target = normalizeWebInput(raw, engine)
+      if (!target) return
+      binding.actions.webAddTab(target, 'user', { activate: !background })
+    },
+    baselineText: () => ''
+  })
 
   const groups = useMemo(
     () => (document ? collectBookmarkGroups(document.root) : []),
@@ -537,6 +559,7 @@ export function BrowserStartPage({
           <SearchEngineSwitch compact={compact} />
 
           <div
+            ref={searchPillRef}
             className={`mt-2.5 flex items-center rounded-full border bg-white/85 transition-all focus-within:border-primary/70 focus-within:bg-white focus-within:ring-4 focus-within:ring-primary/15 dark:bg-white/[0.07] dark:focus-within:bg-gray-800 ${
               compact
                 ? 'h-10 gap-2 border-slate-200 px-4 dark:border-white/10'
@@ -549,23 +572,19 @@ export function BrowserStartPage({
               className="shrink-0 text-gray-400"
             />
             <input
+              ref={omnibox.inputRef}
               type="text"
-              value={searchValue}
-              onChange={(event) => setSearchValue(event.target.value)}
               placeholder="输入网址或搜索"
               spellCheck={false}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter') return
-                const raw = event.currentTarget.value.trim()
-                if (!raw) return
-                event.preventDefault()
-                onNavigate(raw)
-              }}
+              {...omnibox.inputProps}
               className={`min-w-0 flex-1 bg-transparent text-gray-800 focus:outline-none dark:text-gray-200 ${
                 compact ? 'text-body' : 'text-body-lg'
               }`}
             />
           </div>
+          {omnibox.dropdown && searchPillRef.current && (
+            <OmniboxDropdown state={omnibox.dropdown} anchorRect={searchPillRef.current.getBoundingClientRect()} />
+          )}
 
           <section className={compact ? 'mt-6' : 'mt-9'}>
             <div className="flex flex-wrap items-start justify-center gap-x-2.5 gap-y-5">

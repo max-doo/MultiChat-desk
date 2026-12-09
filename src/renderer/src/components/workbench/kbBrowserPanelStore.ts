@@ -14,6 +14,7 @@ import {
 } from '../../services/webviewResourceGovernor'
 import type { WebTabStoreBinding } from '../free/web/webTabStoreContext'
 import { markBrowserNavigation } from '../../services/browserHistoryBridge'
+import { popClosedWebTab, pushClosedWebTab } from '../../store/freeWorkbenchStore'
 import {
   applySnapshotHibernation,
   applySnapshotMeta,
@@ -64,18 +65,38 @@ export function createKbBrowserBinding(panelId: string): WebTabStoreBinding {
   const paneKey = kbBrowserPaneKey(panelId)
   return {
     actions: {
-      webAddTab: (url, source = 'user') => {
+      webAddTab: (url, source = 'user', options) => {
+        const openerTabId = typeof options?.openerTabId === 'string' ? options.openerTabId : undefined
         const tab: KbBrowserTabSnapshot = {
           id: nextFreeId('tab'),
           url: typeof url === 'string' ? url.trim() : '',
           title: '',
           isHibernated: false,
-          hibernatedSnapshot: null
+          hibernatedSnapshot: null,
+          ...(openerTabId ? { openerTabId } : {})
         }
         markBrowserNavigation(paneKey, tab.id, source)
         writeTabs(panelId, (current) => ({
-          tabs: [...current.tabs, tab],
-          activeTabId: tab.id
+          // 插入位置（对齐 free）：有来源时插在其右侧连续子标签之后，否则追加末尾
+          tabs: (() => {
+            let insertIndex = current.tabs.length
+            if (openerTabId) {
+              const openerIdx = current.tabs.findIndex((t) => t.id === openerTabId)
+              if (openerIdx >= 0) {
+                insertIndex = openerIdx + 1
+                while (
+                  insertIndex < current.tabs.length &&
+                  current.tabs[insertIndex].openerTabId === openerTabId
+                ) {
+                  insertIndex += 1
+                }
+              }
+            }
+            const next = [...current.tabs]
+            next.splice(insertIndex, 0, tab)
+            return next
+          })(),
+          activeTabId: options?.activate === false ? current.activeTabId : tab.id
         }))
       },
       webCloseTab: (tabId) => {
@@ -83,11 +104,28 @@ export function createKbBrowserBinding(panelId: string): WebTabStoreBinding {
           if (current.tabs.length <= 1) return current
           const index = current.tabs.findIndex((t) => t.id === tabId)
           if (index < 0) return current
+          const closingTab = current.tabs[index]
+          // 关闭栈入栈（P0-7）：与 free 同一栈工具（paneKey 键空间天然不冲突）
+          if (closingTab.url) {
+            pushClosedWebTab(paneKey, {
+              url: closingTab.url,
+              title: closingTab.title,
+              favicon: closingTab.favicon,
+              zoomFactor: closingTab.zoomFactor,
+              audioMuted: closingTab.audioMuted,
+              index,
+              openerTabId: closingTab.openerTabId
+            })
+          }
           const nextTabs = current.tabs.filter((t) => t.id !== tabId)
           let nextActive = current.activeTabId
           if (current.activeTabId === tabId) {
-            // 激活相邻标签：优先右侧，右侧不存在则左侧（对齐 free）
-            nextActive = (nextTabs[index] || nextTabs[index - 1] || nextTabs[0]).id
+            // 关闭回退（Chrome 对齐）：来源标签仍在则回到来源，否则优先右侧邻居
+            const openerAlive =
+              closingTab.openerTabId && nextTabs.some((t) => t.id === closingTab.openerTabId)
+            nextActive = openerAlive
+              ? (closingTab.openerTabId as string)
+              : (nextTabs[index] || nextTabs[index - 1] || nextTabs[0]).id
           }
           return { tabs: nextTabs, activeTabId: nextActive }
         })
@@ -108,6 +146,22 @@ export function createKbBrowserBinding(panelId: string): WebTabStoreBinding {
       webNavigateTab: (tabId, url, source = 'user') => {
         const trimmed = url.trim()
         markBrowserNavigation(paneKey, tabId, source)
+        // 末标签复位起始页同样入关闭栈（P0-7）
+        if (trimmed === '') {
+          const current = readTabs(panelId)
+          const target = current?.tabs.find((t) => t.id === tabId)
+          if (current && target?.url) {
+            pushClosedWebTab(paneKey, {
+              url: target.url,
+              title: target.title,
+              favicon: target.favicon,
+              zoomFactor: target.zoomFactor,
+              audioMuted: target.audioMuted,
+              index: current.tabs.findIndex((t) => t.id === tabId),
+              openerTabId: target.openerTabId
+            })
+          }
+        }
         writeTabs(panelId, (current) => {
           const nextTabs = current.tabs.map((t) => {
             if (t.id !== tabId) return t
@@ -149,6 +203,78 @@ export function createKbBrowserBinding(panelId: string): WebTabStoreBinding {
             return applySnapshotHibernation(t, hibernated, snapshot)
           })
           return { ...current, tabs: nextTabs }
+        })
+      },
+      webReopenClosedTab: () => {
+        const entry = popClosedWebTab(paneKey)
+        if (!entry) return false
+        const current = readTabs(panelId)
+        if (!current) return false
+        const onlyStartTab = current.tabs.length === 1 && !current.tabs[0].url
+        if (onlyStartTab) {
+          const target = current.tabs[0]
+          markBrowserNavigation(paneKey, target.id, 'user')
+          writeTabs(panelId, (prev) => ({
+            ...prev,
+            tabs: [
+              {
+                ...target,
+                url: entry.url,
+                title: entry.title,
+                favicon: entry.favicon,
+                zoomFactor: entry.zoomFactor,
+                audioMuted: entry.audioMuted,
+                isHibernated: false,
+                hibernatedSnapshot: null
+              }
+            ]
+          }))
+          return true
+        }
+        const insertIndex = Math.max(0, Math.min(entry.index, current.tabs.length))
+        const tab: KbBrowserTabSnapshot = {
+          id: nextFreeId('tab'),
+          url: entry.url,
+          title: entry.title,
+          favicon: entry.favicon,
+          zoomFactor: entry.zoomFactor,
+          audioMuted: entry.audioMuted,
+          isHibernated: false,
+          hibernatedSnapshot: null,
+          ...(entry.openerTabId && current.tabs.some((t) => t.id === entry.openerTabId)
+            ? { openerTabId: entry.openerTabId }
+            : {})
+        }
+        markBrowserNavigation(paneKey, tab.id, 'user')
+        writeTabs(panelId, (prev) => {
+          const next = [...prev.tabs]
+          next.splice(Math.max(0, Math.min(insertIndex, next.length)), 0, tab)
+          return { tabs: next, activeTabId: tab.id }
+        })
+        return true
+      },
+      webSetTabMuted: (tabId, muted) => {
+        writeTabs(panelId, (current) => {
+          let changed = false
+          const nextTabs = current.tabs.map((t) => {
+            if (t.id !== tabId) return t
+            if ((t.audioMuted === true) === muted) return t
+            changed = true
+            return { ...t, audioMuted: muted }
+          })
+          return changed ? { ...current, tabs: nextTabs } : current
+        })
+      },
+      webMoveTab: (tabId, toIndex) => {
+        writeTabs(panelId, (current) => {
+          const fromIndex = current.tabs.findIndex((t) => t.id === tabId)
+          if (fromIndex < 0) return current
+          const clamped = Math.max(0, Math.min(Math.trunc(toIndex), current.tabs.length - 1))
+          if (clamped === fromIndex) return current
+          const next = [...current.tabs]
+          const [moved] = next.splice(fromIndex, 1)
+          next.splice(clamped, 0, moved)
+          return { ...current, tabs: next }
         })
       }
     },

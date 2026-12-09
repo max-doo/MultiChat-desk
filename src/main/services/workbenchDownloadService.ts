@@ -2,6 +2,7 @@ import { session } from 'electron'
 import { existsSync } from 'fs'
 import { extname, join } from 'path'
 import { hasActiveNativeDownloadContext } from './ImageDownloadService'
+import { getWebviewKind } from '../webviewManager'
 
 /** 仅为主窗口内的下载解析工作区；返回 null 表示保持 Electron 默认保存路径。 */
 type WorkspaceProvider = (webContents: Electron.WebContents) => string | null
@@ -16,7 +17,8 @@ const RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i
 const reserveKey = (filePath: string): string =>
   process.platform === 'win32' ? filePath.toLowerCase() : filePath
 
-function safeFileName(rawName: string, url: string): string {
+/** 导出共用：BrowserDownloadService 同名文件落盘走同一清洗规则（P1-2） */
+export function safeFileName(rawName: string, url: string): string {
   let fromUrl = ''
   try {
     const last = new URL(url).pathname.split('/').filter(Boolean).pop() || ''
@@ -36,7 +38,8 @@ function safeFileName(rawName: string, url: string): string {
   return `${safeStem}${ext}`
 }
 
-function uniquePath(dir: string, fileName: string): string {
+/** 导出共用：BrowserDownloadService 同名自动编号复用同一套占位语义（P1-2） */
+export function uniquePath(dir: string, fileName: string): string {
   const available = (candidate: string): boolean =>
     !existsSync(candidate) && !reservedPaths.has(reserveKey(candidate))
 
@@ -62,6 +65,9 @@ export function initWorkbenchDownloadService(provider: WorkspaceProvider): void 
       // 只接管 AI 侧 Webview 的下载；主界面自身导出等仍走默认保存框。
       if (!webContents) return
       if (webContents.getType() !== 'webview' && !webContents.hostWebContents) return
+      // 浏览器型 webview 的下载由 BrowserDownloadService 接管（P1-2），
+      // 本服务仅保留 AI 侧的工作区保存框默认目录。
+      if (getWebviewKind(webContents.id) === 'browser') return
       // 生图批量下载由 ImageDownloadService 指定目录，避免两边重复 setSavePath。
       if (hasActiveNativeDownloadContext(webContents.id)) return
 

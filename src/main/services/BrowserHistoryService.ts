@@ -13,6 +13,8 @@ import {
   type BrowserHistoryRecordInput,
   type BrowserHistoryRetentionDays,
   type BrowserHistorySettings,
+  type BrowserHistorySuggestInput,
+  type BrowserHistorySuggestResult,
   type BrowserHistoryUpdateMetaInput
 } from '../../shared/types/browserHistory'
 
@@ -498,6 +500,58 @@ export class BrowserHistoryService {
     this.faviconRevision += 1
     await this.persistNow()
     return true
+  }
+
+  /**
+   * 地址栏联想初排：与 list 的子串分页不同，按域名前缀/标题/网址匹配度与
+   * 最近访问加权排序，最多返回 12 条（limit 上限），并附带 favicon 缓存命中。
+   * 加权规则与渲染层 rankOmniboxSuggestions 同源，主进程先粗排缩小候选面。
+   */
+  public suggest(input: BrowserHistorySuggestInput): BrowserHistorySuggestResult {
+    this.runMaintenance()
+    const query =
+      typeof input?.query === 'string' ? input.query.trim().slice(0, MAX_QUERY_LENGTH).toLowerCase() : ''
+    const rawLimit = typeof input?.limit === 'number' && Number.isFinite(input.limit) ? input.limit : 12
+    const limit = Math.max(1, Math.min(24, Math.trunc(rawLimit)))
+    if (!query) return { items: [] }
+
+    const DAY_MS = 24 * 60 * 60 * 1000
+    const nowTs = now()
+    const scored: Array<{ entry: BrowserHistoryEntry; score: number; origin: string }> = []
+    for (const entry of this.history.entries) {
+      const page = parsePageUrl(entry.url)
+      if (!page) continue
+      const host = page.host.toLowerCase().replace(/^www\./, '')
+      const urlLower = entry.url.toLowerCase()
+      const titleLower = entry.title.toLowerCase()
+      let score = 0
+      if (host.startsWith(query)) score = Math.max(score, 100)
+      if (titleLower.split(/[\s\-_/|·]+/).some((word) => word.startsWith(query))) {
+        score = Math.max(score, 60)
+      }
+      if (urlLower.includes(query)) score = Math.max(score, 40)
+      if (titleLower.includes(query)) score = Math.max(score, 30)
+      if (score === 0) continue
+      const age = nowTs - entry.lastVisitedAt
+      if (age < DAY_MS) score += 20
+      else if (age < 7 * DAY_MS) score += 10
+      scored.push({ entry, score, origin: page.origin })
+    }
+    scored.sort((a, b) => b.score - a.score || b.entry.lastVisitedAt - a.entry.lastVisitedAt)
+    const items = scored.slice(0, limit).map(({ entry, origin }) => {
+      const faviconId = origin ? this.favicons.origins[origin]?.iconId : undefined
+      const favicon = faviconId
+        ? this.favicons.icons.find((icon) => icon.id === faviconId)?.source
+        : undefined
+      return {
+        id: entry.id,
+        url: entry.url,
+        title: entry.title,
+        lastVisitedAt: entry.lastVisitedAt,
+        ...(favicon ? { favicon } : {})
+      }
+    })
+    return { items }
   }
 
   public async clear(): Promise<void> {

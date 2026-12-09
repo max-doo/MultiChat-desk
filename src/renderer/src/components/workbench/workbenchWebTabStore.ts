@@ -46,11 +46,14 @@ function readEditorPane(): { tabs: import('../../store/workbenchStore').KbBrowse
 export function createEditorBrowserBinding(): WebTabStoreBinding {
   return {
     actions: {
-      webAddTab: (url, source = 'user') => {
+      webAddTab: (url, source = 'user', options) => {
         const state = useWorkbenchStore.getState()
         // 「在当前网页标签右侧新开」：页内 target=_blank 链接由这里进入，
-        // after 锚定当前活动标签（通常就是点击来源的网页标签）
-        state.openWebTab(url, { after: state.activeTabPath, source })
+        // after 锚定来源标签（openerTabId 传入时为来源路径），否则锚定当前活动标签
+        const anchorPath = options?.openerTabId
+          ? webTabPathOf(options.openerTabId)
+          : state.activeTabPath
+        state.openWebTab(url, { after: anchorPath, source })
       },
       webCloseTab: (tabId) => {
         void useWorkbenchStore.getState().closeTab(webTabPathOf(tabId))
@@ -73,6 +76,33 @@ export function createEditorBrowserBinding(): WebTabStoreBinding {
         useWorkbenchStore
           .getState()
           .updateEditorWebTab(tabId, (tab) => applySnapshotHibernation(tab, hibernated, snapshot))
+      },
+      webReopenClosedTab: () => {
+        // 编辑区重开统一走 reopenLastClosedTab（P0-7 已扩展网页标签快照重建）；
+        // 接口同步返回布尔是乐观的：没有可恢复条目时快速失败
+        const state = useWorkbenchStore.getState()
+        if (!state.closedTabHistory.length) return false
+        void state.reopenLastClosedTab()
+        return true
+      },
+      webSetTabMuted: (tabId, muted) => {
+        useWorkbenchStore.getState().updateEditorWebTab(tabId, (tab) =>
+          (tab.audioMuted === true) === muted ? tab : { ...tab, audioMuted: muted }
+        )
+      },
+      webMoveTab: (tabId, toIndex) => {
+        // 编辑区网页标签本身就是编辑区标签栏的一员：移动 = 在 openTabs 里换序。
+        // reorderTabs 的 pinned 约束天然约束网页标签（恒非 pinned）。
+        const state = useWorkbenchStore.getState()
+        const path = webTabPathOf(tabId)
+        // toIndex 是网页标签序列内的索引（调用方视角）；换算到 openTabs 的
+        // 目标路径——目标位置的非 pinned 标签即 reorderTabs 的锚点
+        const webPaths = state.openTabs.filter((t) => isWebTabPath(t.path)).map((t) => t.path)
+        const clamped = Math.max(0, Math.min(Math.trunc(toIndex), Math.max(0, webPaths.length - 1)))
+        const anchorWebPath = webPaths[clamped]
+        if (!anchorWebPath) return
+        // 边界语义：拖到首位移到首个非 pinned 标签位置；末位移到最后一个非 pinned 标签
+        state.reorderTabs(path, anchorWebPath)
       }
     },
     reader: {

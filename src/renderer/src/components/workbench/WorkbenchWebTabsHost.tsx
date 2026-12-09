@@ -26,6 +26,8 @@ import {
 } from '../../services/webviewResourceGovernor'
 import KbBrowserSurface from './KbBrowserSurface'
 import { createEditorBrowserBinding } from './workbenchWebTabStore'
+import { triggerWorkbenchMru } from './workbenchMruDriver'
+import type { BrowserCommandHostHandlers } from '../free/web/useBrowserCommands'
 
 function WorkbenchWebTabsHostInner(): JSX.Element | null {
   const supportsWebTabs = useWorkbenchStore((s) => s.supportsWebTabs)
@@ -93,6 +95,34 @@ function WorkbenchWebTabsHostInner(): JSX.Element | null {
 
   if (!supportsWebTabs || !workspacePath || !hasWebTabs) return null
 
+  // 编辑区宿主命令覆盖（P0-1，方案按键表的「编辑区网页标签」列）：
+  // - Ctrl+T：默认 webAddTab() 走 openWebTab('') 锚定当前标签右侧（webaddTab 适配器实现）；
+  // - Ctrl+W：关闭编辑区当前网页标签（纯 closeTab，网页无脏态确认）；
+  // - Ctrl+Tab/Shift+Tab：沿用编辑区最近使用切换——先把焦点从 webview 移回宿主，
+  //   否则 MRU 弹窗收不到后续方向键与松开 Ctrl 的 keyup（webview 按键不冒泡宿主）；
+  // - Ctrl+1…9：编辑区没有这一语义（方案明示不处理），显式空操作覆盖默认顺序切换。
+  const commandHostHandlers: BrowserCommandHostHandlers = {
+    closeTab: () => {
+      const state = useWorkbenchStore.getState()
+      if (!state.activeTabPath || !isWebTabPath(state.activeTabPath)) return
+      void state.closeTab(state.activeTabPath)
+    },
+    nextTab: (command) => {
+      // Ctrl+PgDn 编辑区不处理（方案按键表）；仅 Ctrl+Tab 族走最近使用切换
+      if (command.via === 'page') return
+      blurWebviewFocus()
+      triggerWorkbenchMru(false)
+    },
+    prevTab: (command) => {
+      if (command.via === 'page') return
+      blurWebviewFocus()
+      triggerWorkbenchMru(true)
+    },
+    selectTab: () => {
+      // 编辑区不处理 Ctrl+1…9（方案按键表）
+    }
+  }
+
   return (
     <div
       className="absolute inset-0 z-10 bg-white dark:bg-gray-900"
@@ -105,9 +135,34 @@ function WorkbenchWebTabsHostInner(): JSX.Element | null {
         pane={pane}
         surfaceVisible={surfaceVisible}
         compactStartPage={false}
+        commandHostHandlers={commandHostHandlers}
+        onLoadingTabsChange={handleLoadingTabsChange}
+        onAudibleTabsChange={handleAudibleTabsChange}
       />
     </div>
   )
+}
+
+// 加载/发声集桥接：KbBrowserSurface 的运行时投影写入 workbenchStore，
+// 供 WorkbenchTabBar 渲染转圈与喇叭（P0-6/P0-7）；浅比较在 store 侧完成。
+const handleLoadingTabsChange = (map: Record<string, boolean>): void => {
+  useWorkbenchStore.getState().setEditorWebLoading(map)
+}
+const handleAudibleTabsChange = (map: Record<string, boolean>): void => {
+  useWorkbenchStore.getState().setEditorWebAudible(map)
+}
+
+/**
+ * 把焦点从聚焦中的 webview 移回宿主文档：webview 的 blur() 会让 Chromium
+ * 把焦点交还宿主进程，此后 keydown/keyup 正常派发到 window 监听。
+ */
+function blurWebviewFocus(): void {
+  const active = document.activeElement
+  if (active && active.tagName === 'WEBVIEW') {
+    const el = active as HTMLElement
+    el.blur()
+  }
+  if (document.body) document.body.focus()
 }
 
 const WorkbenchWebTabsHost = memo(WorkbenchWebTabsHostInner)

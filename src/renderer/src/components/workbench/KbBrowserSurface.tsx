@@ -1,10 +1,11 @@
 // 共享浏览器界面（编辑区网页标签与侧边浏览器槽位共用）
 //
 // 由 KbBrowserSlotContent 抽取：除标签条以外的全部内容——
-// wcId → tabId 映射与页内链接订阅、导航状态缓存、图标与发声状态、地址栏、
-// 缩放手势与 Ctrl+滚轮缩放、缩放弹层、网页池与起始页。
+// wcId → tabId 映射与页内链接订阅、导航状态缓存、图标与发声/加载状态、
+// 地址栏（共享 BrowserAddressBar）、缩放（共享 useBrowserZoom）、网页池与起始页。
 // 侧边栏经 renderTabStrip 注入 FreeWebTabStrip 标签条；编辑区不传标签条，
 // 因为网页本身就是编辑区标签栏的一个标签，不再嵌套第二层浏览器标签条。
+// 快捷键统一走 useBrowserCommands（IPC webview 通道）+ 根节点 onKeyDown 宿主通道。
 //
 // surfaceVisible 语义：宿主整体是否在屏。侧边槽位恒 true（沿用既有登记语义）；
 // 编辑区显示文件时为 false——此时 webview 保持挂载（display:none 保活）但注销
@@ -19,21 +20,20 @@ import {
 } from 'react'
 import type { FreeWebPaneState } from '../../../../shared/types/freeWorkbench'
 import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
-import { AppIcon } from '../icons/AppIcon'
 import FreeWebTabView, {
   type FreeWebTabNavState,
   type FreeWebTabViewHandle
 } from '../free/web/FreeWebTabView'
 import { useWebTabLRU } from '../free/web/useWebTabLRU'
 import { WebTabStoreProvider, type WebTabStoreBinding } from '../free/web/webTabStoreContext'
-import { displayUrl, normalizeWebInput } from '../free/web/webTabUtils'
-import { BrowserBookmarkControl } from '../free/web/bookmarks/BrowserBookmarkControl'
+import { normalizeWebInput } from '../free/web/webTabUtils'
 import { BrowserStartPage } from '../free/web/bookmarks/BrowserStartPage'
-import WebClipActions from '../webclip/WebClipActions'
+import BrowserAddressBar from '../free/web/BrowserAddressBar'
+import { useBrowserZoom } from '../free/web/useBrowserZoom'
+import { useBrowserCommands, type BrowserCommandHostHandlers } from '../free/web/useBrowserCommands'
+import { useBrowserPermissionQueue, BrowserPermissionPrompt } from '../free/web/BrowserPermissionPrompt'
 import { workbenchWebClipAdapter } from '../webclip/workbenchWebClipAdapter'
-import { stepZoomFactor, zoomFactorToPercent } from '../../../../shared/utils/webZoom'
-import { createPortal } from 'react-dom'
-import { markBrowserNavigation } from '../../services/browserHistoryBridge'
+import { matchBrowserShortcut } from '../../../../shared/utils/browserShortcuts'
 
 const EMPTY_NAV_STATE: FreeWebTabNavState = {
   canGoBack: false,
@@ -53,9 +53,16 @@ export interface KbBrowserSurfaceProps {
   renderTabStrip?: (ctx: {
     favicons: Record<string, string>
     audibleTabs: Record<string, boolean>
+    loadingTabs: Record<string, boolean>
     getTabHandle: (tabId: string) => FreeWebTabViewHandle | undefined
     onTabFaviconError: (tabId: string) => void
   }) => React.ReactNode
+  /** 编辑区宿主的命令覆盖（Ctrl+Tab MRU / Ctrl+W 关闭语义 / Ctrl+T 锚定）；侧边槽位不传走默认组装 */
+  commandHostHandlers?: BrowserCommandHostHandlers
+  /** 加载中标签集变化回调（编辑区宿主桥接到 workbenchStore 供标签栏渲染转圈，P0-6） */
+  onLoadingTabsChange?: (map: Record<string, boolean>) => void
+  /** 发声标签集变化回调（编辑区宿主桥接到 workbenchStore 供标签栏渲染喇叭，P0-7） */
+  onAudibleTabsChange?: (map: Record<string, boolean>) => void
 }
 
 function KbBrowserSurfaceInner({
@@ -64,14 +71,26 @@ function KbBrowserSurfaceInner({
   pane,
   surfaceVisible,
   compactStartPage,
-  renderTabStrip
+  renderTabStrip,
+  commandHostHandlers,
+  onLoadingTabsChange,
+  onAudibleTabsChange
 }: KbBrowserSurfaceProps): JSX.Element {
   // LRU 消费显式传 binding：本 hook 与下方 Provider 同层，context 解析不到注入值
   const lru = useWebTabLRU(pane, binding)
 
+  // 宿主根节点：Ctrl+滚轮缩放监听 + 宿主快捷键 onKeyDown 挂载对象
+  const rootRef = useRef<HTMLDivElement | null>(null)
+
   // ── 链接路由：wcId → tabId 映射 + 主进程外链事件订阅（面板内导航/新开标签） ──
   const wcIdToTabRef = useRef(new Map<number, string>())
   const handleTabWebviewReady = useCallback((tabId: string, wcId: number): void => {
+    // 同一标签反复休眠/重挂载产生新 wcId：登记新键时反向清理死键（与自由面板同一治理）
+    for (const [existingWcId, existingTabId] of wcIdToTabRef.current) {
+      if (existingTabId === tabId && existingWcId !== wcId) {
+        wcIdToTabRef.current.delete(existingWcId)
+      }
+    }
     wcIdToTabRef.current.set(wcId, tabId)
   }, [])
 
@@ -85,7 +104,10 @@ function KbBrowserSurfaceInner({
       if (!paneNow) return
       if (!paneNow.tabs.some((t) => t.id === tabId)) return
       if (data.newTab) {
-        binding.actions.webAddTab(url, data.source)
+        binding.actions.webAddTab(url, data.source, {
+          activate: data.background !== true,
+          openerTabId: tabId
+        })
       } else {
         binding.actions.webNavigateTab(tabId, url, data.source)
       }
@@ -101,6 +123,12 @@ function KbBrowserSurfaceInner({
     }
   }, [pane.tabs])
 
+  // 下载气泡归属（P1-2）：wcId 属于本宿主任一标签即认领自动展开
+  const ownsWcId = useCallback(
+    (wcId: number): boolean => wcIdToTabRef.current.has(wcId),
+    []
+  )
+
   const activeTab = useMemo(
     () => pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0],
     [pane.tabs, pane.activeTabId]
@@ -112,8 +140,23 @@ function KbBrowserSurfaceInner({
   const activeTabIdRef = useRef(pane.activeTabId)
   activeTabIdRef.current = pane.activeTabId
 
+  // 加载中标签集（标签条转圈指示，P0-6）：在 handleNavStateChange 内随每次回流投影
+  const [loadingTabs, setLoadingTabs] = useState<Record<string, boolean>>({})
+
   const handleNavStateChange = useCallback((tabId: string, state: FreeWebTabNavState): void => {
     navCacheRef.current.set(tabId, state)
+    // 加载中标签集（P0-6 标签转圈）：后台标签回流同样走这里，直接投影到 state
+    setLoadingTabs((prev) => {
+      const wasLoading = prev[tabId] === true
+      if (wasLoading === state.isLoading) return prev
+      const next = { ...prev }
+      if (state.isLoading) {
+        next[tabId] = true
+      } else {
+        delete next[tabId]
+      }
+      return next
+    })
     if (tabId === activeTabIdRef.current) {
       setActiveNav((prev) =>
         prev.canGoBack === state.canGoBack &&
@@ -163,22 +206,7 @@ function KbBrowserSurfaceInner({
     })
   }, [])
 
-  const [copied, setCopied] = useState(false)
-  const copiedTimerRef = useRef<number | null>(null)
-  useEffect(() => {
-    return () => {
-      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
-    }
-  }, [])
-
-  const [urlInput, setUrlInput] = useState('')
-  const urlFocusedRef = useRef(false)
-  useEffect(() => {
-    if (!urlFocusedRef.current) {
-      setUrlInput(activeTab ? displayUrl(activeTab.url) : '')
-    }
-  }, [activeTab?.id, activeTab?.url])
-
+  // 起始页搜索框导航入口（与地址栏同一 normalize 语义）
   const navigateActiveTab = useCallback(
     (raw: string): void => {
       if (!activeTab) return
@@ -207,108 +235,51 @@ function KbBrowserSurfaceInner({
     [activeTab, binding]
   )
 
-  const activeHandle = activeTab ? lru.getTabHandle(activeTab.id) : undefined
-  const canUseNavButtons = Boolean(activeTab?.url) && !activeTab?.isHibernated
   const showStartPage = Boolean(activeTab && !activeTab.url)
 
-  // ── 页面缩放（Chrome 对齐） ──
-  const activeZoomFactor = activeTab?.zoomFactor ?? 1
+  // ── 页面缩放（共享 hook）：webview 内手势 + 宿主区 Ctrl+滚轮 ──
+  const zoom = useBrowserZoom(binding, wcIdToTabRef, rootRef)
 
-  const applyZoomStep = useCallback(
-    (direction: 'in' | 'out', count = 1): void => {
-      const paneNow = binding.reader.getPane()
-      if (!paneNow) return
-      const tabNow = paneNow.tabs.find((t) => t.id === paneNow.activeTabId)
-      if (!tabNow) return
-      let factor = tabNow.zoomFactor ?? 1
-      for (let i = 0; i < Math.max(1, count); i += 1) {
-        factor = stepZoomFactor(factor, direction)
-      }
-      binding.actions.webSetTabZoom(tabNow.id, factor)
+  // ── 快捷键命令（P0-1）：IPC webview 通道统一执行；
+  // 宿主通道为根节点 onKeyDown（只在焦点位于本浏览器界面内部时生效）。
+  const { execute: executeBrowserCommand } = useBrowserCommands({
+    paneId,
+    binding,
+    getTabHandle: lru.getTabHandle,
+    wcIdToTabRef,
+    applyZoomStep: zoom.applyZoomStep,
+    applyZoomReset: zoom.applyZoomReset,
+    hostHandlers: commandHostHandlers
+  })
+
+  // 宿主通道：焦点在地址栏/标签条/起始页上时按键不进网页，直接执行命令。
+  // Ctrl+F 与缩放键同样在列——webview 内这两条有独立转发链，宿主焦点下由这里补齐。
+  // stopPropagation 防止冒泡到工作台全局监听（如 Ctrl+W 关闭标签双触发）。
+  const handleSurfaceKeyDown = useCallback(
+    (event: React.KeyboardEvent): void => {
+      const command = matchBrowserShortcut(
+        {
+          key: event.key,
+          code: event.code,
+          control: event.ctrlKey,
+          meta: event.metaKey,
+          alt: event.altKey,
+          shift: event.shiftKey
+        },
+        'host'
+      )
+      if (!command) return
+      event.preventDefault()
+      event.stopPropagation()
+      // 按住 F5/Ctrl+R 不连续刷新（与 guest 页面优先通道的 repeat 过滤对齐）
+      if (event.repeat && command.type === 'reload') return
+      executeBrowserCommand(command)
     },
-    [binding]
+    [executeBrowserCommand]
   )
 
-  const applyZoomReset = useCallback((): void => {
-    const paneNow = binding.reader.getPane()
-    if (!paneNow) return
-    const tabNow = paneNow.tabs.find((t) => t.id === paneNow.activeTabId)
-    if (!tabNow) return
-    if ((tabNow.zoomFactor ?? 1) !== 1) {
-      binding.actions.webSetTabZoom(tabNow.id, 1)
-    }
-  }, [binding])
-
-  // webview 内缩放手势（主进程 wcId 路由）
-  useEffect(() => {
-    const unsubscribe = window.api.onWebviewZoomGesture((data) => {
-      const tabId = wcIdToTabRef.current.get(data.wcId)
-      if (!tabId) return
-      const paneNow = binding.reader.getPane()
-      if (!paneNow) return
-      if (!paneNow.tabs.some((t) => t.id === tabId)) return
-      if (typeof data.steps === 'number' && data.steps !== 0) {
-        const direction = data.steps < 0 ? 'in' : 'out'
-        applyZoomStep(direction, Math.abs(data.steps))
-        return
-      }
-      if (data.action === 'in' || data.action === 'out') {
-        applyZoomStep(data.action)
-      } else if (data.action === 'reset') {
-        applyZoomReset()
-      }
-    })
-    return unsubscribe
-  }, [binding, applyZoomStep, applyZoomReset])
-
-  // 宿主区 Ctrl+滚轮缩放
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    const root = rootRef.current
-    if (!root) return
-    let accum = 0
-    const onWheel = (event: WheelEvent): void => {
-      if (!event.ctrlKey) return
-      event.preventDefault()
-      accum += event.deltaY
-      if (Math.abs(accum) >= 100) {
-        applyZoomStep(accum > 0 ? 'out' : 'in')
-        accum = 0
-      }
-    }
-    root.addEventListener('wheel', onWheel, { passive: false })
-    return () => root.removeEventListener('wheel', onWheel)
-  }, [applyZoomStep])
-
-  // ── 放大镜弹层 ──
-  const [zoomPopoverOpen, setZoomPopoverOpen] = useState(false)
-  const zoomBtnRef = useRef<HTMLButtonElement | null>(null)
-  const zoomPopoverRef = useRef<HTMLDivElement | null>(null)
-  const zoomAnchorRect = zoomPopoverOpen ? zoomBtnRef.current?.getBoundingClientRect() ?? null : null
-  useEffect(() => {
-    if (!zoomPopoverOpen) return
-    const onPointerDown = (event: MouseEvent): void => {
-      const target = event.target as Node
-      if (
-        !zoomPopoverRef.current?.contains(target) &&
-        !zoomBtnRef.current?.contains(target)
-      ) {
-        setZoomPopoverOpen(false)
-      }
-    }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setZoomPopoverOpen(false)
-    }
-    window.addEventListener('mousedown', onPointerDown)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('mousedown', onPointerDown)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [zoomPopoverOpen])
-  useEffect(() => {
-    if (activeZoomFactor === 1 && zoomPopoverOpen) setZoomPopoverOpen(false)
-  }, [activeZoomFactor, zoomPopoverOpen])
+  // 站点权限询问（P1-1）：认领本宿主 wcId 的请求，活跃标签队首气泡渲染在内容区左上角
+  const permissionQueue = useBrowserPermissionQueue(wcIdToTabRef, activeTab?.id)
 
   const handleTabFaviconError = useCallback(
     (tabId: string): void => {
@@ -317,162 +288,37 @@ function KbBrowserSurfaceInner({
     [handleFaviconChange]
   )
 
+  // 状态桥接（编辑区宿主）：加载/发声集变化时上抛，宿主写入 workbenchStore
+  // 供 WorkbenchTabBar 渲染转圈与喇叭（集合引用变化即触发，浅比较在 store 侧）
+  useEffect(() => {
+    onLoadingTabsChange?.(loadingTabs)
+  }, [loadingTabs, onLoadingTabsChange])
+  useEffect(() => {
+    onAudibleTabsChange?.(audibleTabs)
+  }, [audibleTabs, onAudibleTabsChange])
+
   return (
     <WebTabStoreProvider value={binding}>
-      <div ref={rootRef} className="relative flex-1 min-h-0 flex flex-col h-full bg-white/60 dark:bg-gray-900">
+      <div ref={rootRef} onKeyDown={handleSurfaceKeyDown} className="relative flex-1 min-h-0 flex flex-col h-full bg-white/60 dark:bg-gray-900">
         {renderTabStrip?.({
           favicons,
           audibleTabs,
+          loadingTabs,
           getTabHandle: lru.getTabHandle,
           onTabFaviconError: handleTabFaviconError
         })}
 
-        {/* 地址栏 */}
-        <div className="h-9 px-2.5 bg-white dark:bg-gray-900 border-b border-black/[0.06] dark:border-white/5 flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              if (!activeTab) return
-              markBrowserNavigation(paneId, activeTab.id, 'user')
-              activeHandle?.goBack()
-            }}
-            disabled={!canUseNavButtons || !activeNav.canGoBack}
-            title="后退"
-            className={`w-7 h-7 rounded-md flex items-center justify-center ${
-              canUseNavButtons && activeNav.canGoBack
-                ? 'text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10'
-                : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
-            }`}
-          >
-            <AppIcon name="chevron_left" size={18} />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!activeTab) return
-              markBrowserNavigation(paneId, activeTab.id, 'user')
-              activeHandle?.goForward()
-            }}
-            disabled={!canUseNavButtons || !activeNav.canGoForward}
-            title="前进"
-            className={`w-7 h-7 rounded-md flex items-center justify-center ${
-              canUseNavButtons && activeNav.canGoForward
-                ? 'text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10'
-                : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
-            }`}
-          >
-            <AppIcon name="chevron_right" size={18} />
-          </button>
-          <button
-            type="button"
-            onClick={() => activeHandle?.reload()}
-            disabled={!canUseNavButtons}
-            title="刷新"
-            className={`w-7 h-7 rounded-md flex items-center justify-center ${
-              canUseNavButtons
-                ? 'text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10'
-                : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
-            }`}
-          >
-            <AppIcon name="refresh" size={18} />
-          </button>
-
-          <div className="group flex-1 min-w-0 h-8 rounded-full bg-slate-100 dark:bg-white/[0.06] border border-transparent focus-within:border-primary focus-within:bg-white dark:focus-within:bg-gray-800 flex items-center px-3 gap-1.5 transition-all">
-            <input
-              type="text"
-              value={urlInput}
-              placeholder="输入网址或搜索"
-              spellCheck={false}
-              onChange={(e) => setUrlInput(e.target.value)}
-              onFocus={(e) => {
-                urlFocusedRef.current = true
-                e.target.select()
-              }}
-              onBlur={() => {
-                urlFocusedRef.current = false
-                setUrlInput(activeTab ? displayUrl(activeTab.url) : '')
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  navigateActiveTab(urlInput)
-                  e.currentTarget.blur()
-                } else if (e.key === 'Escape') {
-                  e.currentTarget.blur()
-                }
-              }}
-              className="flex-1 min-w-0 bg-transparent text-body font-mono text-gray-700 dark:text-gray-200 focus:outline-none"
-            />
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                const url = activeTab?.url
-                if (!url) return
-                void window.api.writeClipboardText(url).then((result) => {
-                  if (!result?.success) return
-                  setCopied(true)
-                  if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
-                  copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1200)
-                }).catch(() => undefined)
-              }}
-              disabled={!activeTab?.url}
-              title={copied ? '已复制' : '复制链接'}
-              className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 invisible group-focus-within:visible ${
-                activeTab?.url
-                  ? copied
-                    ? 'text-emerald-500'
-                    : 'text-gray-500 hover:text-gray-700 hover:bg-black/5 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-white/10'
-                  : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
-              }`}
-            >
-              <AppIcon name={copied ? 'check' : 'content_copy'} size={15} />
-            </button>
-            {activeZoomFactor !== 1 && (
-              <button
-                ref={zoomBtnRef}
-                type="button"
-                onClick={() => setZoomPopoverOpen((v) => !v)}
-                title="缩放选项"
-                className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 transition-colors ${
-                  zoomPopoverOpen
-                    ? 'text-primary bg-primary/10'
-                    : 'text-gray-500 hover:text-gray-700 hover:bg-black/5'
-                }`}
-              >
-                <AppIcon name="zoom_in" size={15} />
-              </button>
-            )}
-          </div>
-
-          <BrowserBookmarkControl
-            url={activeTab?.url}
-            title={activeTab?.title}
-            favicon={activeTab ? favicons[activeTab.id] : undefined}
-            onNavigate={openBrowserUrl}
-          />
-
-          <WebClipActions adapter={workbenchWebClipAdapter} url={activeTab?.url} isHibernated={activeTab?.isHibernated} />
-
-          <button
-            type="button"
-            onClick={() => {
-              const url = activeTab?.url
-              if (!url) return
-              void window.api.openExternal(url).catch(() => undefined)
-            }}
-            disabled={!activeTab?.url}
-            title="在系统浏览器中打开"
-            className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
-              activeTab?.url
-                ? 'text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10'
-                : 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
-            }`}
-          >
-            <AppIcon name="open_in_new" size={16} />
-          </button>
-        </div>
-
+        {/* 地址栏（共享组件：三宿主同一实现） */}
+        <BrowserAddressBar
+          paneId={paneId}
+          binding={binding}
+          activeTab={activeTab}
+          activeNav={activeNav}
+          getTabHandle={lru.getTabHandle}
+          clipAdapter={workbenchWebClipAdapter}
+          zoom={zoom}
+          ownsWcId={ownsWcId}
+        />
         {/* 内容区：标签 webview 池 + 起始页。
             visible 语义 = 宿主在屏且为当前活动标签——编辑区切到文件标签时
             网页保持挂载但 display:none，browser-use 目标登记随之注销 */}
@@ -499,45 +345,18 @@ function KbBrowserSurfaceInner({
               compact={compactStartPage}
               onNavigate={navigateActiveTab}
               onOpen={(url, newTab) => openBrowserUrl(url, newTab ? 'new-tab' : 'current')}
+              binding={binding}
+            />
+          )}
+
+          {permissionQueue.activeRequest && (
+            <BrowserPermissionPrompt
+              request={permissionQueue.activeRequest}
+              onAnswer={permissionQueue.answer}
             />
           )}
         </div>
 
-        {/* 缩放弹层：减号/百分比/加号（裁剪自由面板的全屏按钮） */}
-        {zoomPopoverOpen && zoomAnchorRect &&
-          createPortal(
-            <div
-              ref={zoomPopoverRef}
-              style={{
-                top: zoomAnchorRect.bottom + 6,
-                left: Math.max(8, Math.min(window.innerWidth - 224, zoomAnchorRect.right - 216))
-              }}
-              className="fixed z-popover w-[150px] liquid-glass-menu rounded-xl py-1.5 select-none context-menu-animate context-menu-origin-top-right"
-            >
-              <div className="flex items-center gap-1 px-2">
-                <button
-                  type="button"
-                  onClick={() => applyZoomStep('out')}
-                  title="缩小"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-600 hover:bg-black/5 transition-colors"
-                >
-                  <AppIcon name="remove" size={17} />
-                </button>
-                <span className="flex-1 text-center text-label font-medium text-gray-700 dark:text-gray-200 tabular-nums">
-                  {zoomFactorToPercent(activeZoomFactor)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => applyZoomStep('in')}
-                  title="放大"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-600 hover:bg-black/5 transition-colors"
-                >
-                  <AppIcon name="add" size={17} />
-                </button>
-              </div>
-            </div>,
-            document.body
-          )}
       </div>
     </WebTabStoreProvider>
   )

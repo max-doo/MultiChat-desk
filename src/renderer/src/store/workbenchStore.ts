@@ -358,6 +358,10 @@ export interface KbBrowserTabSnapshot {
   isHibernated?: boolean
   hibernatedSnapshot?: { url: string; scrollY?: number } | null
   zoomFactor?: number
+  /** 标签静音（随快照持久化；LRU/休眠重建后由 FreeWebTabView 重放） */
+  audioMuted?: boolean
+  /** 来源标签 id（运行态语义，不主动持久化）：关闭激活标签后的回退目标与插入位置依据 */
+  openerTabId?: string
 }
 
 /** 终端槽位的持久化标签快照（对齐 FreeTerminalTab：shell/cwd/label 位置与类型语义） */
@@ -415,6 +419,7 @@ export interface PersistedEditorWebTab {
   title: string
   favicon?: string
   zoomFactor?: number
+  audioMuted?: boolean
 }
 
 export {
@@ -652,6 +657,12 @@ interface WorkbenchStoreState {
   editorWebTabs: Record<string, KbBrowserTabSnapshot>
   /** 最近激活的网页标签；编辑区显示文件时仍保留，用于保持该网页挂载 */
   editorWebActiveId: string | null
+  /** 已关闭编辑区网页标签的恢复快照（运行态，路径键控，容量与 closedTabHistory 同步） */
+  closedWebTabSnapshots: Record<string, KbBrowserTabSnapshot>
+  /** 加载中的编辑区网页标签集（运行态瞬时不持久化，tabId 键控；WorkbenchTabBar 转圈指示，P0-6） */
+  editorWebLoading: Record<string, boolean>
+  /** 发声中的编辑区网页标签集（运行态瞬时不持久化，tabId 键控；WorkbenchTabBar 喇叭指示，P0-7） */
+  editorWebAudible: Record<string, boolean>
   /** legacy pane 为 true；自由组合文件面板为 false，界面据此隐藏网页入口 */
   supportsWebTabs: boolean
   /** 终端面板标签快照（panelId 键控；PTY 会话本身随应用重启终结，只恢复位置/类型语义） */
@@ -890,6 +901,9 @@ interface WorkbenchStoreActions {
   ) => string | null
   /** 对单个编辑区网页标签快照做纯函数更新；无变化不写状态，有变化触发防抖持久化 */
   updateEditorWebTab: (tabId: string, mutate: (tab: KbBrowserTabSnapshot) => KbBrowserTabSnapshot) => void
+  /** 编辑区网页标签加载/发声集写入（KbBrowserSurface 桥接；浅比较防重复渲染） */
+  setEditorWebLoading: (map: Record<string, boolean>) => void
+  setEditorWebAudible: (map: Record<string, boolean>) => void
   consumeConversationOpen: (token: number) => void
   setEditorMode: (mode: EditorMode) => void
   setContentWidth: (width: WorkbenchContentWidth) => void
@@ -1074,6 +1088,21 @@ function persistKbPanels(
   storeSetPref: (key: string, value: unknown) => Promise<unknown>
 ): void {
   const state = getState()
+  // openerTabId 是运行态字段（P0-4）：持久化前剥离，重启后关闭回退链自然失效
+  const browserSlices: typeof state.panelBrowser = {}
+  for (const [panelId, slice] of Object.entries(state.panelBrowser)) {
+    browserSlices[panelId] = slice.tabs.some((t) => t.openerTabId !== undefined)
+      ? {
+          ...slice,
+          tabs: slice.tabs.map((t) => {
+            if (t.openerTabId === undefined) return t
+            const clone = { ...t }
+            delete clone.openerTabId
+            return clone
+          })
+        }
+      : slice
+  }
   const snapshot: KbPanelsSnapshot = {
     version: 1,
     open: state.sidebarOpen,
@@ -1083,7 +1112,7 @@ function persistKbPanels(
     secondary: state.secondaryAutoCollapsed
       ? { ...state.kbSecondary, open: true }
       : state.kbSecondary,
-    browser: state.panelBrowser,
+    browser: browserSlices,
     terminal: state.panelTerminal
   }
   void storeSetPref('workbench_kbPanels', snapshot)
@@ -1286,7 +1315,8 @@ function persistWorkspaceTabsImpl(
         ...(typeof snapshot.favicon === 'string' && snapshot.favicon ? { favicon: snapshot.favicon } : {}),
         ...(typeof snapshot.zoomFactor === 'number' && snapshot.zoomFactor > 0
           ? { zoomFactor: snapshot.zoomFactor }
-          : {})
+          : {}),
+        ...(snapshot.audioMuted === true ? { audioMuted: true } : {})
       }
     }
   }
@@ -1828,7 +1858,10 @@ async function reconcileActiveFileWithTree(
               }
             : {}),
         saveStatus: 'conflict',
-        conflictDiskContent: fileRes?.success && fileRes.data ? fileRes.data.content : ''
+        conflictDiskContent:
+          fileRes?.success && fileRes.data
+            ? (fileRes.data.isOversized ? null : fileRes.data.content)
+            : ''
       })
     } else if (renamedTo) {
       store.setState(
@@ -1889,6 +1922,7 @@ async function reconcileActiveFileWithTree(
   openTabs: [],
   mruTabOrder: [],
   closedTabHistory: [],
+  closedWebTabSnapshots: {},
   activeFileContent: '',
   activeFileCategory: null,
   activeFileDataUrl: null,
@@ -1936,6 +1970,8 @@ async function reconcileActiveFileWithTree(
   panelBrowser: {},
   editorWebTabs: {},
   editorWebActiveId: null,
+  editorWebLoading: {},
+  editorWebAudible: {},
   supportsWebTabs: isLegacy,
   panelTerminal: {},
   focusFlash: null,
@@ -2496,6 +2532,7 @@ async function reconcileActiveFileWithTree(
       openTabs: [],
       mruTabOrder: [],
       closedTabHistory: [],
+      closedWebTabSnapshots: {},
       editorWebTabs: {},
       editorWebActiveId: null,
       activeFileContent: '',
@@ -2637,6 +2674,7 @@ async function reconcileActiveFileWithTree(
       openTabs: [],
       mruTabOrder: [],
       closedTabHistory: [],
+      closedWebTabSnapshots: {},
       // 切换前清空编辑区网页标签状态：旧工作区的网页随标签快照落盘休眠，新工作区从零重建
       editorWebTabs: {},
       editorWebActiveId: null,
@@ -2704,6 +2742,7 @@ async function reconcileActiveFileWithTree(
             title: webRecord.title,
             ...(webRecord.favicon ? { favicon: webRecord.favicon } : {}),
             ...(typeof webRecord.zoomFactor === 'number' ? { zoomFactor: webRecord.zoomFactor } : {}),
+            ...(webRecord.audioMuted === true ? { audioMuted: true } : {}),
             isHibernated: false,
             hibernatedSnapshot: null
           }
@@ -2805,6 +2844,7 @@ async function reconcileActiveFileWithTree(
       openTabs: [],
       mruTabOrder: [],
       closedTabHistory: [],
+      closedWebTabSnapshots: {},
       editorWebTabs: {},
       editorWebActiveId: null,
       activeFileContent: '',
@@ -3337,9 +3377,11 @@ async function reconcileActiveFileWithTree(
     const closedIdx = openTabs.findIndex((t) => t.path === relativePath)
     if (closedIdx === -1) return 'closed'
 
-    // 虚拟标签（新标签页/网页标签）跳过文档保存、标注同步与文档快照清理，
-    // 且不进入「最近关闭」历史——没有可恢复的磁盘文件
+    // 虚拟标签跳过文档保存、标注同步与文档快照清理。
+    // 网页标签（P0-7）：进入「最近关闭」历史并暂存快照，Ctrl+Shift+T 可恢复；
+    // 新标签页没有可恢复的内容，仍不入栈。
     const isVirtualNewTab = isVirtualTabPath(relativePath)
+    const isWebTab = isWebTabPath(relativePath)
     const closingActive = activeTabPath === relativePath
     if (closingActive && !isVirtualNewTab && activeFilePath) {
       if (!options?.force && get().saveStatus === 'conflict') {
@@ -3377,17 +3419,31 @@ async function reconcileActiveFileWithTree(
       clearDocSnapshot(normalizeDocKey(workspacePath, relativePath))
     }
     const nextClosed = isVirtualNewTab
-      ? closedTabHistory
+      ? isWebTab
+        ? [relativePath, ...closedTabHistory.filter((p) => p !== relativePath)].slice(0, 20)
+        : closedTabHistory
       : [relativePath, ...closedTabHistory.filter((p) => p !== relativePath)].slice(0, 20)
 
-    // 网页标签：同步删除快照；被关闭的是最近激活网页时将 editorWebActiveId 置空
+    // 网页标签：删除运行快照前暂存进 closedWebTabSnapshots（重开恢复依据）；
+    // 被关闭的是最近激活网页时将 editorWebActiveId 置空
     const webTabPatch = isWebTabPath(relativePath)
       ? (() => {
           const tabId = webTabIdOf(relativePath)
           const nextEditorWebTabs = { ...get().editorWebTabs }
+          const closingSnapshot = nextEditorWebTabs[tabId]
+          const nextClosedSnapshots = { ...get().closedWebTabSnapshots }
+          if (closingSnapshot) {
+            nextClosedSnapshots[relativePath] = { ...closingSnapshot }
+          }
           delete nextEditorWebTabs[tabId]
+          // 容量与 closedTabHistory 同步裁剪：历史淘汰的条目快照一并释放
+          const closedSet = new Set(nextClosed)
+          for (const key of Object.keys(nextClosedSnapshots)) {
+            if (!closedSet.has(key)) delete nextClosedSnapshots[key]
+          }
           return {
             editorWebTabs: nextEditorWebTabs,
+            closedWebTabSnapshots: nextClosedSnapshots,
             ...(get().editorWebActiveId === tabId ? { editorWebActiveId: null } : {})
           }
         })()
@@ -3444,25 +3500,34 @@ async function reconcileActiveFileWithTree(
       if (!ok) return
     }
     const remaining = get().openTabs.filter((t) => t.path === keepPath || t.isPinned)
-    const closedFiles = toClose.filter((p) => !isVirtualTabPath(p))
+    // 可恢复集合：真实文件 + 网页标签（P0-7）；新标签页无可恢复内容不入栈
+    const closedFiles = toClose.filter((p) => !isVirtualTabPath(p) || isWebTabPath(p))
     const nextClosed = [
       ...closedFiles.reverse(),
       ...get().closedTabHistory.filter((p) => !toClose.includes(p))
     ].slice(0, 20)
     // 被关闭的网页标签同步删除快照（编辑区宿主的运行时清理依赖 editorWebTabs 收缩信号）
     const nextEditorWebTabs = { ...get().editorWebTabs }
+    const nextClosedSnapshots = { ...get().closedWebTabSnapshots }
     let editorWebActiveId = get().editorWebActiveId
     for (const p of toClose) {
       if (!isWebTabPath(p)) continue
       const tabId = webTabIdOf(p)
+      const closingSnapshot = nextEditorWebTabs[tabId]
+      if (closingSnapshot) nextClosedSnapshots[p] = { ...closingSnapshot }
       delete nextEditorWebTabs[tabId]
       if (editorWebActiveId === tabId) editorWebActiveId = null
+    }
+    const closedSet = new Set(nextClosed)
+    for (const key of Object.keys(nextClosedSnapshots)) {
+      if (!closedSet.has(key)) delete nextClosedSnapshots[key]
     }
     set({
       openTabs: remaining,
       mruTabOrder: get().mruTabOrder.filter((p) => remaining.some((t) => t.path === p)),
       closedTabHistory: nextClosed,
       editorWebTabs: nextEditorWebTabs,
+      closedWebTabSnapshots: nextClosedSnapshots,
       editorWebActiveId
     })
     persistWorkspaceTabs(get().workspacePath, remaining, get().activeTabPath)
@@ -3483,25 +3548,33 @@ async function reconcileActiveFileWithTree(
     }
     const rightSet = new Set(rightPaths)
     const remaining = get().openTabs.filter((t) => !rightSet.has(t.path))
-    const closedFiles = rightPaths.filter((p) => !isVirtualTabPath(p))
+    const closedFiles = rightPaths.filter((p) => !isVirtualTabPath(p) || isWebTabPath(p))
     const nextClosed = [
       ...closedFiles.reverse(),
       ...get().closedTabHistory.filter((p) => !rightSet.has(p))
     ].slice(0, 20)
     // 被关闭的网页标签同步删除快照（同 closeOtherTabs）
     const nextEditorWebTabs = { ...get().editorWebTabs }
+    const nextClosedSnapshots = { ...get().closedWebTabSnapshots }
     let editorWebActiveId = get().editorWebActiveId
     for (const p of rightPaths) {
       if (!isWebTabPath(p)) continue
       const tabId = webTabIdOf(p)
+      const closingSnapshot = nextEditorWebTabs[tabId]
+      if (closingSnapshot) nextClosedSnapshots[p] = { ...closingSnapshot }
       delete nextEditorWebTabs[tabId]
       if (editorWebActiveId === tabId) editorWebActiveId = null
+    }
+    const closedSet = new Set(nextClosed)
+    for (const key of Object.keys(nextClosedSnapshots)) {
+      if (!closedSet.has(key)) delete nextClosedSnapshots[key]
     }
     set({
       openTabs: remaining,
       mruTabOrder: get().mruTabOrder.filter((p) => !rightSet.has(p)),
       closedTabHistory: nextClosed,
       editorWebTabs: nextEditorWebTabs,
+      closedWebTabSnapshots: nextClosedSnapshots,
       editorWebActiveId
     })
     persistWorkspaceTabs(get().workspacePath, remaining, get().activeTabPath)
@@ -3536,6 +3609,31 @@ async function reconcileActiveFileWithTree(
     const nextHistory = [...closedTabHistory]
     while (nextHistory.length > 0) {
       const candidate = nextHistory.shift()!
+      // 网页标签（P0-7）：不经文件树校验，用暂存快照重建——
+      // 标题/图标/缩放/静音随快照恢复，页面从该网址重新加载
+      if (isWebTabPath(candidate)) {
+        const snapshot = get().closedWebTabSnapshots[candidate]
+        set({ closedTabHistory: nextHistory })
+        if (snapshot) {
+          const nextClosedSnapshots = { ...get().closedWebTabSnapshots }
+          delete nextClosedSnapshots[candidate]
+          set({ closedWebTabSnapshots: nextClosedSnapshots })
+          const opened = get().openWebTab(snapshot.url, {
+            source: 'user',
+            seed: {
+              title: snapshot.title,
+              favicon: snapshot.favicon,
+              zoomFactor: snapshot.zoomFactor
+            }
+          })
+          if (opened && snapshot.audioMuted === true) {
+            const tabId = webTabIdOf(opened)
+            get().updateEditorWebTab(tabId, (t) => ({ ...t, audioMuted: true }))
+          }
+          return Boolean(opened)
+        }
+        continue
+      }
       if (!validPaths.has(candidate)) continue
       set({ closedTabHistory: nextHistory })
       return get().openFile(candidate, { forcePermanent: true })
@@ -3562,6 +3660,7 @@ async function reconcileActiveFileWithTree(
     get().flushActiveEditorSync()
 
     // 可视化编辑只在保存时序列化 iframe DOM：平时不写盘，也不与源码自动保存抢状态。
+    let flushedHtmlContent: string | null = null
     const flushHtmlEdit = get().htmlEditFlusher
     const pathBeforeFlush = get().activeFilePath
     if (flushHtmlEdit) {
@@ -3570,8 +3669,12 @@ async function reconcileActiveFileWithTree(
         if (get().activeFilePath !== pathBeforeFlush) {
           return { saved: false, reason: 'no-active' }
         }
-        if (typeof html === 'string' && html !== get().activeFileContent) {
-          set({ activeFileContent: html })
+        if (typeof html === 'string') {
+          flushedHtmlContent = html
+          // 超限 HTML 不常驻 Zustand 内存（避免 6–50MB 文本长期驻留 store）
+          if (!get().activeFileOversized && html !== get().activeFileContent) {
+            set({ activeFileContent: html })
+          }
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
@@ -3591,11 +3694,15 @@ async function reconcileActiveFileWithTree(
     // 只读跟随者不写盘：写租约属于另一面板
     if (get().activeFileReadOnly) return { saved: false, reason: 'read-only' }
 
+    const isOversizedHtmlVisualSave =
+      activeFileOversized && flushedHtmlContent !== null && flushedHtmlContent.length > 0
+
     // 严禁将只读二进制文件或非文本格式（图片、PDF、DOCX 等）作为空文本写盘覆盖，防止数据损坏
     // mindmap 类别同样拒写：导图正文由导图管线（mindmaps:update 版本戳+正文双校验）管理，
     // handler 缺失的异常路径下宁可不写，也不许 activeFileContent 陈旧快照覆写导图文件。
+    // 超限文件仅允许 HTML 可视化编辑通过 flusher 拿到非空序列化结果后写盘。
     if (
-      activeFileOversized ||
+      (activeFileOversized && !isOversizedHtmlVisualSave) ||
       activeFileCategory === 'mindmap' ||
       activeFileCategory === 'image' ||
       activeFileCategory === 'pdf' ||
@@ -3617,11 +3724,13 @@ async function reconcileActiveFileWithTree(
     if (statRes.success && statRes.data && savedAtBefore !== null) {
       const diskNewer = statRes.data.mtime - savedAtBefore > 2
       if (diskNewer && dirtyBeforeSave) {
-        // 拉磁盘版本供用户选择；读失败也标冲突，不继续写
-        let diskContent = ''
+        // 拉磁盘版本供用户选择；读失败也标冲突，不继续写；超限文件跳过磁盘正文预览
+        let diskContent: string | null = ''
         try {
           const fileRes = await window.api.workbench.readFile(workspacePath, activeFilePath)
-          if (fileRes.success && fileRes.data) diskContent = fileRes.data.content
+          if (fileRes.success && fileRes.data) {
+            diskContent = fileRes.data.isOversized ? null : fileRes.data.content
+          }
         } catch { /* noop */ }
         set({ saveStatus: 'conflict', conflictDiskContent: diskContent })
         return { saved: false, reason: 'conflict' }
@@ -3630,14 +3739,15 @@ async function reconcileActiveFileWithTree(
 
     set({ saveStatus: 'saving' })
     try {
+      const rawContent = isOversizedHtmlVisualSave ? flushedHtmlContent! : activeFileContent
       const content =
         activeFileCategory === 'markdown'
-          ? normalizeMarkdownFrontmatter(activeFileContent)
-          : activeFileContent
+          ? normalizeMarkdownFrontmatter(rawContent)
+          : rawContent
       const res = await window.api.workbench.writeFile(workspacePath, activeFilePath, content)
       if (res.success && res.data) {
         set({
-          activeFileContent: content,
+          ...(isOversizedHtmlVisualSave ? {} : { activeFileContent: content }),
           isDirty: false,
           saveStatus: 'saved',
           lastSavedAt: res.data.mtime,
@@ -3898,6 +4008,9 @@ async function reconcileActiveFileWithTree(
       if (fileRes.success && fileRes.data) {
         set({
           activeFileContent: fileRes.data.content,
+          activeFileSize: fileRes.data.size,
+          activeFileOversized: !!fileRes.data.isOversized,
+          activeFileUrl: fileRes.data.fileUrl ?? null,
           isDirty: false,
           lastSavedAt: fileRes.data.mtime
         })
@@ -5581,6 +5694,22 @@ async function reconcileActiveFileWithTree(
     if (next === current) return
     set((state) => ({ editorWebTabs: { ...state.editorWebTabs, [tabId]: next } }))
     persistWorkspaceTabsDebounced()
+  },
+
+  setEditorWebLoading: (map) => {
+    const prev = get().editorWebLoading
+    const prevKeys = Object.keys(prev)
+    const nextKeys = Object.keys(map)
+    if (prevKeys.length === nextKeys.length && nextKeys.every((key) => prev[key])) return
+    set({ editorWebLoading: map })
+  },
+
+  setEditorWebAudible: (map) => {
+    const prev = get().editorWebAudible
+    const prevKeys = Object.keys(prev)
+    const nextKeys = Object.keys(map)
+    if (prevKeys.length === nextKeys.length && nextKeys.every((key) => prev[key])) return
+    set({ editorWebAudible: map })
   },
 
   consumeConversationOpen: (token) =>

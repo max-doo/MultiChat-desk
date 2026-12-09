@@ -58,6 +58,13 @@ export interface FreeWebTab {
   hibernatedSnapshot?: { url: string; scrollY?: number } | null
   /** 页面缩放倍率（1 = 100%）；缺省视为 1。跨 host 导航自动重置——对齐 Chrome 按站点记忆缩放的简化版 */
   zoomFactor?: number
+  /** 标签静音（随快照持久化）：LRU 卸载/休眠重建后由 FreeWebTabView 在 dom-ready 重放 setAudioMuted */
+  audioMuted?: boolean
+  /**
+   * 来源标签 id（运行态，不持久化）：页面内 target=_blank / Ctrl+点击新开的标签记录来源，
+   * 用于「插入在来源右侧连续子标签之后」与「关闭激活标签后回到来源」的 Chrome 语义。
+   */
+  openerTabId?: string
 }
 
 export interface FreeWebPaneState {

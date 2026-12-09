@@ -73,3 +73,24 @@ export interface BrowserHistoryListResult {
 export interface BrowserHistorySettings {
   retentionDays: BrowserHistoryRetentionDays
 }
+
+// ── 地址栏联想（Omnibox）──
+// suggest 与 list 的区别：list 按时间排序做子串分页；suggest 按联想相关性初排，
+// 优先域名前缀匹配与近期访问，供地址栏下拉直接消费。
+export interface BrowserHistorySuggestInput {
+  query: string
+  limit?: number
+}
+
+export interface BrowserHistorySuggestItem {
+  id: string
+  url: string
+  title: string
+  lastVisitedAt: number
+  /** 站点图标（favicon 缓存命中时提供，可直接作为 img src） */
+  favicon?: string
+}
+
+export interface BrowserHistorySuggestResult {
+  items: BrowserHistorySuggestItem[]
+}

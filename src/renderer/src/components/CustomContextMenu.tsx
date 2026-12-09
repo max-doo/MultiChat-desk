@@ -20,11 +20,59 @@ import {
   copyImageElementToClipboard
 } from '../utils/imageClipboard'
 import { WEBCLIP_START_FLOW_EVENT, type WebClipStartFlowDetail } from './webclip/webclipFlowBus'
+import {
+  WEB_SEARCH_ENGINES,
+  webSearchEngineUrlPrefix
+} from './free/web/webTabUtils'
 
 export { copyImageElementToClipboard }
 
 interface ExtendedMenuItem extends ContextMenuItem {
   action?: () => void
+}
+
+/**
+ * 浏览器型菜单的渲染层改写（P0-3）：
+ * - search_selection：按当前搜索引擎改写文案并拼出搜索网址，动作经
+ *   open_url_new_tab 前台新标签打开（主进程校验 http(s)）；
+ * - sidebar_ask：自由工作台无侧边 AI 栏拓扑（伴读菜单的既有隔离逻辑同款），
+ *   浏览器菜单直渲场景下滤除避免死入口。
+ */
+function rewriteBrowserMenuItems(
+  items: WebviewContextMenuData['items'],
+  wcId: number,
+  selectionText?: string
+): ExtendedContextMenuEntry[] {
+  const engine = useFreeWorkbenchStore.getState().webSearchEngine
+  const engineLabel = WEB_SEARCH_ENGINES[engine]?.label ?? WEB_SEARCH_ENGINES.bing.label
+  const trimmed = (selectionText ?? '').trim()
+  const inFreeMode = useAppStore.getState().productMode === 'free_workbench'
+  const out: ExtendedContextMenuEntry[] = []
+  for (const entry of items) {
+    if ('type' in entry) {
+      out.push(entry)
+      continue
+    }
+    if (entry.key === 'sidebar_ask' && inFreeMode) continue
+    if (entry.key === 'search_selection' && trimmed) {
+      const truncLabel = trimmed.length > 12 ? `${trimmed.slice(0, 12)}…` : trimmed
+      const searchUrl = `${webSearchEngineUrlPrefix(engine)}${encodeURIComponent(trimmed)}`
+      out.push({
+        ...entry,
+        label: `使用${engineLabel}搜索“${truncLabel}”`,
+        action: () => {
+          void window.api.executeWebviewContextMenuAction({
+            wcId,
+            actionKey: 'open_url_new_tab',
+            data: { url: searchUrl }
+          })
+        }
+      })
+      continue
+    }
+    out.push(entry)
+  }
+  return out
 }
 
 type ExtendedContextMenuEntry = ExtendedMenuItem | { type: 'separator' }
@@ -148,6 +196,22 @@ export default function CustomContextMenu(): JSX.Element | null {
     if (!window.api?.onWebviewContextMenu) return
     const removeListener = window.api.onWebviewContextMenu((data: WebviewContextMenuData) => {
       if (!data.items || data.items.length === 0) return
+      // 浏览器型面板菜单（P0-3 Chrome 规格）：跳过自由工作台的伴读收口——
+      // 伴读菜单无法承载复制/搜索/检查等浏览器必备项，划词"问 AI"语义改由
+      // 菜单内的标注/摘录/提问条目表达。
+      if (data.browserMenu) {
+        const items = rewriteBrowserMenuItems(data.items, data.wcId, data.selectionText)
+        if (!items.length) return
+        setMenuState({
+          visible: true,
+          x: data.x,
+          y: data.y,
+          items,
+          wcId: data.wcId,
+          pageURL: data.pageURL
+        })
+        return
+      }
       // 自由工作台模式：有选区时整条菜单收口为伴读菜单（2.6 单入口收口）。
       // 无选区的编辑/链接/图片菜单保持主进程条目直渲，零行为变化。
       if (useAppStore.getState().productMode === 'free_workbench' && data.selectionText?.trim()) {

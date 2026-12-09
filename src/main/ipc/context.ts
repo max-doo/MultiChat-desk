@@ -3,6 +3,8 @@ import type Store from 'electron-store'
 import type { BrowserBookmarkService } from '../services/BrowserBookmarkService'
 import type { BrowserHistoryService } from '../services/BrowserHistoryService'
 import type { BrowserUseService } from '../services/browserUse'
+import type { BrowserSitePermissionService } from '../services/BrowserSitePermissionService'
+import type { BrowserDownloadService } from '../services/BrowserDownloadService'
 import type { NoteManager } from '../noteManager'
 import type { MindmapService } from '../services/MindmapService'
 import type { MindmapLibraryService } from '../services/mindmapLibraryService'
@@ -33,6 +35,8 @@ export interface IpcContext {
     browserUseService: BrowserUseService
     browserBookmarkService: BrowserBookmarkService
     browserHistoryService: BrowserHistoryService
+    browserSitePermissionService: BrowserSitePermissionService
+    browserDownloadService: BrowserDownloadService
 
     // ---- 服务实例（notesMindmap/historyBackup 域消费；
     // noteManager/legacyMigration 亦被 workbench 域按 baseline 既有调用消费） ----

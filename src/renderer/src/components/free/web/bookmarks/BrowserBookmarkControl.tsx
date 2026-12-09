@@ -13,6 +13,8 @@ export interface BrowserBookmarkControlProps {
   title?: string
   favicon?: string | null
   onNavigate: (url: string, disposition: 'current' | 'new-tab') => void
+  /** 动作导出通道：地址栏注册表把星标动作暴露给 Ctrl+D 命令（挂载时回调，卸载时回传 null） */
+  expose?: (api: { triggerStar: () => void } | null) => void
 }
 
 let lastLibraryPage: BrowserLibraryPage = 'bookmarks'
@@ -21,7 +23,8 @@ export function BrowserBookmarkControl({
   url,
   title,
   favicon,
-  onNavigate
+  onNavigate,
+  expose
 }: BrowserBookmarkControlProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const bookmarkDocument = useBrowserBookmarksStore((state) => state.document)
@@ -107,6 +110,20 @@ export function BrowserBookmarkControl({
 
   const canBookmark = isBookmarkableUrl(url)
   const starDisabled = !canBookmark || starBusy || (loading && !bookmarkDocument)
+
+  // Ctrl+D 命令通道：星标动作经 expose 上抛给地址栏注册表。
+  // 稳定注册一次，经 ref 读最新 handleStar——避免每次渲染注销/重注册的噪音。
+  const handleStarRef = useRef(handleStar)
+  handleStarRef.current = handleStar
+  useEffect(() => {
+    if (!expose) return
+    expose({
+      triggerStar: () => {
+        void handleStarRef.current()
+      }
+    })
+    return () => expose(null)
+  }, [expose])
 
   return (
     <>

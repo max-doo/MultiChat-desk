@@ -10,6 +10,7 @@ import { touchWorkspaceOwnerAdapter } from '../components/free/file/workspaceOwn
 import { disposeFilePaneStore } from '../store/workbenchStore'
 import { useFreeWorkbenchStore } from '../store/freeWorkbenchStore'
 import { useAppStore } from '../store/appStore'
+import { matchBrowserShortcut } from '../../../shared/utils/browserShortcuts'
 import { consumeGovernorHibernatedTab, getWebTabHandle } from '../services/webviewResourceGovernor'
 import { waitForBrowserUsePaneWcId } from '../services/browserUseBridge'
 
@@ -169,62 +170,41 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [isActive])
 
-  // 焦点快捷键路由（第五章 Layer 2 末节）：Ctrl+W/Ctrl+F 严格路由至最后聚焦的同型面板——
+  // 焦点快捷键路由（P0-1 宿主通道）：浏览器快捷键全集统一匹配后路由至最后聚焦的 web 面板——
+  // - matchBrowserShortcut(…, 'host') 一条规则覆盖 Ctrl+T/W/Tab/1…9/L/R/F5/D/F12/zoom/Ctrl+F 等，
+  //   与 webview 内按键（主进程保留键 + guest 页面优先键）共用同一命令执行链；
   // - file 面板自身已按 isFocused 门控实现 Ctrl+S/W/F/N/O（WorkbenchEditor/WorkbenchTabBar），
   //   本层只处理 web 面板，避免与 file 双触发；
-  // - ai 面板的 Ctrl+F 走 WebviewFindBar 既有通道（webview 内主进程 wcId 转发 + 悬停兜底），
-  //   不在本层拦截，保证 webview 内按键语义不变；
-  // - 按键落在输入类元素（地址栏/统一发送栏）时同样路由——Ctrl+F/W 在输入框无原生语义冲突。
+  // - ai 面板的 Ctrl+F 走 WebviewFindBar 既有通道，不在本层拦截；
+  // - 分发收敛为单一 free-web-command 自定义事件（替代旧的 zoom/close-tab/open-find 三事件），
+  //   FreeWebPaneContent 的 useBrowserCommands 按 paneId 认领执行。
   useEffect(() => {
     if (!isActive) return
     const onKeyDownCapture = (event: KeyboardEvent): void => {
-      const mod = event.ctrlKey || event.metaKey
-      if (!mod || event.altKey) return
-      const key = event.key.toLowerCase()
       const state = useFreeWorkbenchStore.getState()
       if (state.confirmRequest) return
       const focusId = state.activeFocusedPaneId
       if (!focusId) return
       const pane = state.panes[focusId]
       if (!pane || pane.type !== 'web') return
-
-      // 页面缩放快捷键（Chrome 对齐：Ctrl+= / Ctrl+- / Ctrl+0；shift 放行兼容 '+'）——
-      // 与 Chrome 一致，按键落在输入框（地址栏/统一发送栏）时同样生效。
-      if (!event.shiftKey || event.key === '+' || event.key === '=') {
-        const isZoomIn = event.key === '=' || event.key === '+' || event.code === 'NumpadAdd'
-        const isZoomOut = event.key === '-' || event.code === 'NumpadSubtract'
-        const isZoomReset = event.key === '0' || event.code === 'Numpad0'
-        if (isZoomIn || isZoomOut || isZoomReset) {
-          event.preventDefault()
-          event.stopPropagation()
-          window.dispatchEvent(
-            new CustomEvent('free-web-zoom', {
-              detail: {
-                paneId: focusId,
-                action: isZoomReset ? 'reset' : isZoomIn ? 'in' : 'out'
-              }
-            })
-          )
-          return
-        }
-      }
-      if (event.shiftKey) return
-      if (key !== 'w' && key !== 'f') return
-
-      if (key === 'w') {
-        // Ctrl+W → 关闭聚焦 web 面板的活跃标签（内容确认走既有的二次确认链）
-        event.preventDefault()
-        event.stopPropagation()
-        window.dispatchEvent(
-          new CustomEvent('free-web-close-tab', { detail: { paneId: focusId } })
-        )
-        return
-      }
-      // Ctrl+F → 打开聚焦 web 面板活跃标签的页内查找框
+      const command = matchBrowserShortcut(
+        {
+          key: event.key,
+          code: event.code,
+          control: event.ctrlKey,
+          meta: event.metaKey,
+          alt: event.altKey,
+          shift: event.shiftKey
+        },
+        'host'
+      )
+      if (!command) return
       event.preventDefault()
       event.stopPropagation()
+      // 按住 F5/Ctrl+R 不连续刷新（与 guest 页面优先通道的 repeat 过滤对齐）
+      if (event.repeat && command.type === 'reload') return
       window.dispatchEvent(
-        new CustomEvent('free-web-open-find', { detail: { paneId: focusId } })
+        new CustomEvent('free-web-command', { detail: { paneId: focusId, command } })
       )
     }
     window.addEventListener('keydown', onKeyDownCapture, true)

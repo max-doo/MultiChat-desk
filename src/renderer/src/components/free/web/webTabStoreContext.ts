@@ -9,9 +9,15 @@ import type { FreeWebTab } from '../../../../../shared/types/freeWorkbench'
 import type { BrowserHistoryNavigationSource } from '../../../../../shared/types/browserHistory'
 import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 
+/** webAddTab 扩展选项：activate 缺省 true；openerTabId 驱动「插在来源右侧连续子标签之后」与关闭回退 */
+export interface WebAddTabOptions {
+  activate?: boolean
+  openerTabId?: string
+}
+
 /** 浏览器面板标签操作接口：方法签名与 freeWorkbenchStore 的 web* 通道一致（paneId 由各实现绑定） */
 export interface WebTabActions {
-  webAddTab: (url?: string, source?: BrowserHistoryNavigationSource) => void
+  webAddTab: (url?: string, source?: BrowserHistoryNavigationSource, options?: WebAddTabOptions) => void
   webCloseTab: (tabId: string) => void
   webActivateTab: (tabId: string) => void
   webNavigateTab: (
@@ -29,6 +35,12 @@ export interface WebTabActions {
     hibernated: boolean,
     snapshot?: { url: string; scrollY?: number } | null
   ) => void
+  /** 重新打开最近关闭的标签（关闭栈为空时返回 false） */
+  webReopenClosedTab: () => boolean
+  /** 标签静音写入（随快照持久化） */
+  webSetTabMuted: (tabId: string, muted: boolean) => void
+  /** 标签拖动排序：把 tabId 移动到索引 toIndex（越界取边界） */
+  webMoveTab: (tabId: string, toIndex: number) => void
 }
 
 /** 面板状态读取器：LRU 复核与休眠适配器用 getState 语义拿最新值，避免闭包缓存陈旧数据 */
@@ -45,7 +57,7 @@ export interface WebTabStoreBinding {
 export function createFreeWebTabBinding(paneId: string): WebTabStoreBinding {
   return {
     actions: {
-      webAddTab: (url, source) => useFreeWorkbenchStore.getState().webAddTab(paneId, url, source),
+      webAddTab: (url, source, options) => useFreeWorkbenchStore.getState().webAddTab(paneId, url, source, options),
       webCloseTab: (tabId) => useFreeWorkbenchStore.getState().webCloseTab(paneId, tabId),
       webActivateTab: (tabId) => useFreeWorkbenchStore.getState().webActivateTab(paneId, tabId),
       webNavigateTab: (tabId, url, source) =>
@@ -53,7 +65,10 @@ export function createFreeWebTabBinding(paneId: string): WebTabStoreBinding {
       webUpdateTabMeta: (tabId, meta) => useFreeWorkbenchStore.getState().webUpdateTabMeta(paneId, tabId, meta),
       webSetTabZoom: (tabId, zoomFactor) => useFreeWorkbenchStore.getState().webSetTabZoom(paneId, tabId, zoomFactor),
       webSetTabHibernation: (tabId, hibernated, snapshot) =>
-        useFreeWorkbenchStore.getState().webSetTabHibernation(paneId, tabId, hibernated, snapshot)
+        useFreeWorkbenchStore.getState().webSetTabHibernation(paneId, tabId, hibernated, snapshot),
+      webReopenClosedTab: () => useFreeWorkbenchStore.getState().webReopenClosedTab(paneId),
+      webSetTabMuted: (tabId, muted) => useFreeWorkbenchStore.getState().webSetTabMuted(paneId, tabId, muted),
+      webMoveTab: (tabId, toIndex) => useFreeWorkbenchStore.getState().webMoveTab(paneId, tabId, toIndex)
     },
     reader: {
       getPane: () => {

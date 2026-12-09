@@ -1,8 +1,9 @@
 // browser 域 IPC：浏览器书签、browser-use 面板控制、webview 类型登记与外链路由。
 import { ipcMain, dialog, BrowserWindow, webContents } from 'electron'
 import { is } from '@electron-toolkit/utils'
-import { handleWebviewContextMenuAction, registerWebviewKind, unregisterWebviewKind, syncFreeBrowserPanes, type WebviewKind } from '../webviewManager'
+import { handleWebviewContextMenuAction, registerWebviewKind, unregisterWebviewKind, syncFreeBrowserPanes, getWebviewKind, type WebviewKind } from '../webviewManager'
 import type { WebviewContextMenuActionRequest } from '../../shared/types/contextMenu'
+import type { BrowserCommand } from '../../shared/utils/browserShortcuts'
 import type {
     BrowserBookmarkAddLinkInput,
     BrowserBookmarkAddShortcutInput,
@@ -13,8 +14,10 @@ import type {
     BrowserHistoryListInput,
     BrowserHistoryRecordInput,
     BrowserHistoryRetentionDays,
+    BrowserHistorySuggestInput,
     BrowserHistoryUpdateMetaInput
 } from '../../shared/types/browserHistory'
+import type { BrowserSitePermission, BrowserSitePermissionDecision } from '../../shared/types/browserPermissions'
 import type { IpcContext } from './context'
 
 const browserBookmarkFailure = (error: unknown): { success: false; error: string } => ({
@@ -22,13 +25,60 @@ const browserBookmarkFailure = (error: unknown): { success: false; error: string
     error: error instanceof Error ? error.message : String(error)
 })
 
+/** guest preload 页面优先按键的命令白名单校验（防注入伪造）：仅放行已知命令形状 */
+function sanitizeBrowserCommand(raw: unknown): BrowserCommand | null {
+    if (!raw || typeof raw !== 'object') return null
+    const type = (raw as { type?: unknown }).type
+    switch (type) {
+        case 'new-tab':
+        case 'close-tab':
+        case 'reopen-closed-tab':
+        case 'next-tab':
+        case 'prev-tab':
+        case 'focus-address':
+        case 'back':
+        case 'forward':
+        case 'toggle-devtools':
+        case 'bookmark':
+            return { type }
+        case 'select-tab': {
+            const index = (raw as { index?: unknown }).index
+            if (index === 'last') return { type, index: 'last' }
+            if (typeof index === 'number' && Number.isInteger(index) && index >= 0 && index <= 7) {
+                return { type, index }
+            }
+            return null
+        }
+        case 'reload':
+            return { type, ignoreCache: (raw as { ignoreCache?: unknown }).ignoreCache === true }
+        default:
+            return null
+    }
+}
+
 export function registerBrowserIpc(ctx: IpcContext): void {
     const {
         browserUseService,
         browserBookmarkService,
         browserHistoryService,
+        browserSitePermissionService,
+        browserDownloadService,
         openBrowserWindowInternal
     } = ctx
+
+// guest preload 页面优先快捷键回流：校验 sender 是浏览器型 webview、命令在白名单内，
+// 再转成 webview:browser-command 发给宿主窗口，与保留键共用同一执行链。
+// AI 平台面板的 guest 同样会发出这条消息（preload 全局挂载），按类型丢弃即可。
+ipcMain.on('guest:browser-command', (event, rawCommand: unknown) => {
+    const sender = event.sender
+    if (!sender || sender.isDestroyed() || sender.getType() !== 'webview') return
+    if (getWebviewKind(sender.id) !== 'browser') return
+    const command = sanitizeBrowserCommand(rawCommand)
+    if (!command) return
+    const owner = BrowserWindow.fromWebContents(sender.hostWebContents ?? sender)
+    if (!owner || owner.isDestroyed()) return
+    owner.webContents.send('webview:browser-command', { wcId: sender.id, command })
+})
 
 ipcMain.handle('bookmarks:get-document', () => {
     try {
@@ -166,6 +216,14 @@ ipcMain.handle('browser-history:clear', async () => {
     }
 })
 
+ipcMain.handle('browser-history:suggest', (_event, input: BrowserHistorySuggestInput) => {
+    try {
+        return { success: true, data: browserHistoryService.suggest(input) }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
+})
+
 ipcMain.handle('browser-history:get-settings', () => {
     try {
         return { success: true, data: browserHistoryService.getSettings() }
@@ -291,6 +349,114 @@ ipcMain.handle(
 
 ipcMain.handle('webview:execute-contextmenu-action', async (_event, args: WebviewContextMenuActionRequest) => {
     return await handleWebviewContextMenuAction(args.wcId, args.actionKey, args.data)
+})
+
+// ── browser-permissions:* 通道族：站点权限询问回执与站点设置面板读写（P1-1）──
+// 请求事件由主进程经 BrowserWindow.webContents.send('browser-permissions:request') 广播，
+// 持有对应 wcId 的浏览器界面认领后按 tabId 排队显示。
+ipcMain.handle('browser-permissions:respond', (_event, payload: { requestId?: unknown; allow?: unknown }) => {
+    if (typeof payload?.requestId !== 'string' || typeof payload?.allow !== 'boolean') {
+        return { success: false, error: 'requestId/allow 参数缺失' }
+    }
+    const handled = browserSitePermissionService.respond(payload.requestId, payload.allow)
+    return handled ? { success: true } : { success: false, error: '请求不存在或已失效' }
+})
+
+ipcMain.handle('browser-permissions:list-origin', (_event, origin: unknown) => {
+    if (typeof origin !== 'string' || !origin) {
+        return { success: false, error: 'origin 参数缺失' }
+    }
+    try {
+        return { success: true, data: browserSitePermissionService.listForOrigin(origin) }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
+})
+
+ipcMain.handle('browser-permissions:set', (_event, payload: { origin?: unknown; permission?: unknown; decision?: unknown }) => {
+    if (
+        typeof payload?.origin !== 'string' ||
+        typeof payload?.permission !== 'string' ||
+        (payload?.decision !== 'allow' && payload?.decision !== 'deny')
+    ) {
+        return { success: false, error: 'origin/permission/decision 参数非法' }
+    }
+    try {
+        browserSitePermissionService.setDecision(
+            payload.origin,
+            payload.permission as BrowserSitePermission,
+            payload.decision as BrowserSitePermissionDecision
+        )
+        return { success: true }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
+})
+
+ipcMain.handle('browser-permissions:reset-origin', (_event, origin: unknown) => {
+    if (typeof origin !== 'string' || !origin) {
+        return { success: false, error: 'origin 参数缺失' }
+    }
+    try {
+        browserSitePermissionService.resetOrigin(origin)
+        return { success: true }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
+})
+
+// ── browser-downloads:* 通道族：浏览器面板下载列表与操作（P1-2）──
+// 变更推送由主进程经 browser-downloads:changed 广播（200ms 节流），
+// 这里只承载查询与动作回执。
+ipcMain.handle('browser-downloads:list', () => {
+    try {
+        return { success: true, data: browserDownloadService.list() }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
+})
+
+ipcMain.handle('browser-downloads:cancel', (_event, id: unknown) => {
+    if (typeof id !== 'string' || !id) return { success: false, error: 'id 参数缺失' }
+    return browserDownloadService.cancel(id)
+        ? { success: true }
+        : { success: false, error: '下载不存在或已结束' }
+})
+
+ipcMain.handle('browser-downloads:retry', (_event, id: unknown) => {
+    if (typeof id !== 'string' || !id) return { success: false, error: 'id 参数缺失' }
+    return browserDownloadService.retry(id)
+        ? { success: true }
+        : { success: false, error: '下载不存在或不可重试' }
+})
+
+ipcMain.handle('browser-downloads:open', async (_event, id: unknown) => {
+    if (typeof id !== 'string' || !id) return { success: false, error: 'id 参数缺失' }
+    return (await browserDownloadService.openFile(id))
+        ? { success: true }
+        : { success: false, error: '文件不可用' }
+})
+
+ipcMain.handle('browser-downloads:show-in-folder', (_event, id: unknown) => {
+    if (typeof id !== 'string' || !id) return { success: false, error: 'id 参数缺失' }
+    return browserDownloadService.showInFolder(id)
+        ? { success: true }
+        : { success: false, error: '文件不存在' }
+})
+
+ipcMain.handle('browser-downloads:open-folder', async () => {
+    return (await browserDownloadService.openDownloadsFolder())
+        ? { success: true }
+        : { success: false, error: '下载目录不可用' }
+})
+
+ipcMain.handle('browser-downloads:clear', () => {
+    try {
+        browserDownloadService.clear()
+        return { success: true }
+    } catch (error: unknown) {
+        return browserBookmarkFailure(error)
+    }
 })
 
 // 浏览器型 webview 登记：自由工作台 web 面板在拿到 webContentsId 后声明类型，

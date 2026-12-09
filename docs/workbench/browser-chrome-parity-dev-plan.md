@@ -99,6 +99,8 @@ P0 是高频、低成本、直接决定“像不像 Chrome”的能力；P1 是�
 
 编辑区网页标签的 `Ctrl+Tab` 沿用编辑区的最近使用切换。网页标签只是编辑区标签的一种，同一条标签栏如果因焦点位置不同而切换两种排序，用户会无法预判按键结果；而最近使用切换正好覆盖“在正在写的文档和参考网页之间来回切”这一最常见的场景。
 
+两处实现期明确的取舍：`Ctrl+Shift+PgUp/PgDn` 在 Chrome 中是移动标签，本方案不覆盖移动标签能力，该组合退化为与无 `Shift` 相同的切换行为（未定义组合键的合理兜底）；编辑区网页标签不支持 `Ctrl+PgUp/PgDn` 切换（命令层用 `via` 字段区分来源键，编辑区对 PgUp/PgDn 来源不处理），因为编辑区有语义更强的最近使用切换可用。
+
 #### 页面内拦截范围
 
 Chrome 把按键分成两类。`Ctrl+T/W/Shift+T`、`Ctrl+Tab`、`Ctrl+PgUp/PgDn`、`Ctrl+1…9` 是浏览器保留键，网页拿不到；其余按键先交给网页，网页没有 `preventDefault` 时浏览器才处理。
@@ -204,7 +206,7 @@ AI 平台面板的右键菜单保持不变。
 
 注入脚本增加模式参数。浏览器型 webview 使用 `browser` 模式，只保留 `Ctrl+滚轮` 缩放捕获，不安装链接拦截。`tryInject` 在注入时读取 `getWebviewKind`。为防止渲染层还没登记类型就先以 `ai` 模式注入，`registerWebviewKind(wcId, 'browser')` 时如果当前文档已经注入过，主进程再执行一行脚本设置关闭标记，点击处理函数读到标记后直接放行。实际上，`FreeWebTabView` 会先在 `about:blank` 的 `dom-ready` 时登记类型，再加载真实网址，所以这个竞态几乎不会发生。
 
-链接改走原生导航后，普通点击由 Chromium 在当前标签导航，`did-navigate` 回流 store 的现有逻辑不变。需要新窗口的点击统一进入 `setWindowOpenHandler`，浏览器分支读取 `details.disposition`：值为 `background-tab` 时载荷带 `background: true`，其余值按前台新标签处理。由此得到与 Chrome 一致的结果：`Ctrl+点击` 和中键点击在后台打开，`Ctrl+Shift+点击` 和 `target=_blank` 在前台打开。Google 登录链接原本就不经过拦截脚本，`will-navigate` 中的风控回退逻辑不受影响。
+链接改走原生导航后，普通点击由 Chromium 在当前标签导航，`did-navigate` 回流 store 的现有逻辑不变。预研项 1 的实测结论：webview guest 没有浏览器外壳的「Ctrl/中键点击 → window-open」逻辑，`setWindowOpenHandler` 拿不到这些点击的 `disposition`，因此修饰键点击改由统一注入脚本在页面侧拦截（冒泡末段判定，页面 `preventDefault` 过的事件完全放行）：`Ctrl+点击` 与中键点击后台打开，`Ctrl+Shift+点击` 前台打开；`target=_blank` 与 `window.open` 仍然走 `setWindowOpenHandler` 的 `disposition` 通道前台打开。两条通道汇入同一个 `webview:open-link-internal` 渲染层路由事件，由此得到与 Chrome 一致的结果。Google 登录链接原本就不经过拦截脚本，`will-navigate` 中的风控回退逻辑不受影响。
 
 #### 新标签的插入位置与关闭回退
 
@@ -262,7 +264,7 @@ AI 平台面板的右键菜单保持不变。
 
 #### 实现
 
-主进程新增 `BrowserSitePermissionService`，数据保存在用户数据目录下的 `browser-site-permissions.json`，与书签、历史文件放在同一位置。IPC 归入 `src/main/ipc/browser.ts`：事件 `browser-permissions:request`（主进程发往渲染层，载荷为 `{ requestId, wcId, origin, permission, mediaTypes }`），以及 `browser-permissions:respond`、`browser-permissions:list-origin`、`browser-permissions:set`、`browser-permissions:reset-origin`。主进程广播请求事件，持有该 `wcId` 的浏览器界面认领请求，并按 `tabId` 暂存；LRU 温备标签的界面始终挂载，因此能够认领。主进程在 webview 主框架跨源提交导航或 `destroyed` 时，对未决请求执行 `callback(false)`。`setPermissionCheckHandler` 的返回值会影响 `navigator.permissions.query` 和 `Notification.permission` 的状态，具体映射规则在预研项 3 实测后确定。
+主进程新增 `BrowserSitePermissionService`，数据保存在用户数据目录下的 `browser/site-permissions.json`，与书签、历史文件放在同一 `browser` 目录。IPC 归入 `src/main/ipc/browser.ts`：事件 `browser-permissions:request`（主进程发往渲染层，载荷为 `{ requestId, wcId, origin, permission, mediaTypes }`），以及 `browser-permissions:respond`、`browser-permissions:list-origin`、`browser-permissions:set`、`browser-permissions:reset-origin`。主进程广播请求事件，持有该 `wcId` 的浏览器界面认领请求，并按 `tabId` 暂存；LRU 温备标签的界面始终挂载，因此能够认领。主进程在 webview 主框架跨源提交导航或 `destroyed` 时，对未决请求执行 `callback(false)`。`setPermissionCheckHandler` 的返回值会影响 `navigator.permissions.query` 和 `Notification.permission` 的状态，具体映射规则在预研项 3 实测后确定。
 
 ### P1-2 下载管理
 

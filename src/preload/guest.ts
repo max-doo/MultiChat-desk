@@ -1,4 +1,5 @@
-import { webFrame } from 'electron'
+import { webFrame, ipcRenderer } from 'electron'
+import { matchBrowserShortcut } from '../shared/utils/browserShortcuts'
 
 /**
  * 隔离世界 Guest Preload（挂载于所有 webview 及纯净 Google 登录窗口）。
@@ -6,8 +7,70 @@ import { webFrame } from 'electron'
  * 严格保持最小权限面：不引入 contextBridge，不向网页暴露任何 Node / IPC API。
  * 仅在 http(s) 页面脚本运行前补齐标准桌面 Chrome 的 `navigator.userAgentData`
  * 与 `window.chrome` 兼容属性，不向 `window` 挂出任何自定义全局标识。
+ *
+ * 页面优先快捷键通道（P0-1）：捕获阶段监听先于所有页面脚本执行，
+ * 命中后等事件派发结束按 defaultPrevented 判定——网页消费了就不动作，
+ * 否则经 ipcRenderer 通知主进程（主进程按 sender 的 webview 类型校验白名单，
+ * AI 平台面板发出的同一消息直接丢弃）。不经 contextBridge，不暴露任何 API。
  */
 if (typeof window !== 'undefined' && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+  // ── 页面优先快捷键 ──
+  // isComposing 期间不拦截（输入法组合输入）；刷新类按键过滤 repeat（按住 F5 不连刷）。
+  const sendIfUnprevented = (
+    event: KeyboardEvent | MouseEvent,
+    command: { type: string; ignoreCache?: boolean }
+  ): void => {
+    window.setTimeout(() => {
+      if (event.defaultPrevented) return
+      try {
+        ipcRenderer.send('guest:browser-command', command)
+      } catch {
+        // 页面卸载竞态静默降级
+      }
+    }, 0)
+  }
+
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.isComposing) return
+      if (
+        (event.key === 'F5' || event.key.toLowerCase() === 'r') &&
+        event.repeat
+      ) {
+        return
+      }
+      const command = matchBrowserShortcut(
+        {
+          key: event.key || '',
+          code: event.code || '',
+          control: event.ctrlKey,
+          meta: event.metaKey,
+          alt: event.altKey,
+          shift: event.shiftKey
+        },
+        'page-first'
+      )
+      if (!command) return
+      sendIfUnprevented(event, command)
+    },
+    true
+  )
+
+  // 鼠标侧键（back=3 / forward=4）：同样按 defaultPrevented 判定——页面消费了（如
+  // 视频站手势控制）就不触发浏览器导航。filter repeat 不适用（mouseup 无 repeat）。
+  window.addEventListener(
+    'mouseup',
+    (event) => {
+      if (event.button === 3) {
+        sendIfUnprevented(event, { type: 'back' })
+      } else if (event.button === 4) {
+        sendIfUnprevented(event, { type: 'forward' })
+      }
+    },
+    true
+  )
+
   const runtimeChromeFull =
     typeof process !== 'undefined' && process.versions && typeof process.versions.chrome === 'string'
       ? process.versions.chrome

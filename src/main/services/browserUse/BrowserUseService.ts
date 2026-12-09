@@ -816,7 +816,8 @@ export class BrowserUseService {
     this.downloadWatchUntil.set(wcId, Date.now() + 4000)
   }
 
-  private isDownloadWatchActive(wcId: number): boolean {
+  /** 公开给 BrowserDownloadService：Agent 写动作窗口激活时浏览器下载服务必须跳过（P1-2） */
+  public isDownloadWatchActive(wcId: number): boolean {
     return (this.downloadWatchUntil.get(wcId) ?? 0) > Date.now()
   }
 
