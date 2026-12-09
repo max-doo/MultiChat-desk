@@ -1,4 +1,4 @@
-import { createStore, useStore } from 'zustand'
+import { create, createStore, useStore } from 'zustand'
 import type { StoreApi } from 'zustand'
 import { createContext, createElement, useContext, useMemo } from 'react'
 import type { ReactNode } from 'react'
@@ -25,6 +25,7 @@ import type {
   AgentMessage,
   AgentSessionSummary,
   AgentApprovalRequest,
+  AgentApprovalSettledEvent,
   AgentProviderInfo,
   AgentPermissionMode,
   AgentQueuedMessage,
@@ -732,6 +733,7 @@ function createAgentSessionStore(
     if (ipcListenerRefs > 1) {
       // 同一实例的多个挂载点：仍刷新一次会话数据，避免长时间后台期间错过列表
       void get().fetchSessions()
+      void refreshGlobalPendingApprovals()
       return () => {
         ipcListenerRefs -= 1
         if (ipcListenerRefs <= 0) {
@@ -745,6 +747,7 @@ function createAgentSessionStore(
     // Load active model / providers / sessions initially
     void get().fetchProviders()
     void get().fetchSessions()
+    void refreshGlobalPendingApprovals()
     void get().fetchSkills(get().getWorkspacePath() ?? undefined)
     void get().fetchSnapshot()
     void get().fetchPermissionMode()
@@ -904,6 +907,7 @@ function createAgentSessionStore(
           forkOrigin?: AgentForkOrigin
           /** 主进程报告该会话是否仍在运行（恢复发生在长任务 mid-flight 时为 true） */
           isRunning?: boolean
+          pendingApprovals?: AgentApprovalRequest[]
           queuedSteering?: Array<{ text: string; images?: Array<{ data: string; mimeType: string }> }>
           queuedFollowUp?: Array<{ text: string; images?: Array<{ data: string; mimeType: string }> }>
         } | null
@@ -912,6 +916,15 @@ function createAgentSessionStore(
         // 还在主进程里跑；此时恢复的 assistant 消息若有未出结果的 tool-call，
         // 必须还原为 running，而不是 complete，否则 UI 出现假成功/停止闪烁。
         const backendRunning = rawData?.isRunning === true
+        let restoredApprovals: AgentApprovalRequest[]
+        if (Array.isArray(rawData?.pendingApprovals)) {
+          useGlobalPendingApprovalsStore.getState().mergeForSession(sessionId, rawData.pendingApprovals)
+          restoredApprovals = rawData.pendingApprovals
+        } else {
+          restoredApprovals = useGlobalPendingApprovalsStore
+            .getState()
+            .items.filter((r) => approvalSessionIdOf(r) === sessionId)
+        }
         // pi 原始消息 → 渲染序列的归一化管线与 worker transcript 装配共用
         // piMessageConvert 单一实现，口径漂移即全部漂移、修复即全部修复。
         const restoredMessages: AgentMessage[] =
@@ -937,7 +950,7 @@ function createAgentSessionStore(
             currentSessionId: sessionId,
             currentCwd: rawData?.cwd || null,
             messages: restoredMessages,
-            pendingApprovals: [],
+            pendingApprovals: restoredApprovals,
             fileChangesRecord: null,
             forkOrigin: rawData?.forkOrigin ?? null,
             sessionStatus: null,
@@ -1018,6 +1031,7 @@ function createAgentSessionStore(
           snapshot: clearSnapshotUsage(s.snapshot)
         }))
       }
+      useGlobalPendingApprovalsStore.getState().settle({ sessionId })
       emitAgentMutation({ kind: 'session-deleted', sessionId })
       return true
     } catch (err) {
@@ -1335,6 +1349,7 @@ function createAgentSessionStore(
       })
       // 主进程 cancelPendingApprovalsForSession 不产生推送：广播让其他实例
       // 同步清掉同一批审批卡，否则对侧栏残留点击无效的幽灵审批。
+      useGlobalPendingApprovalsStore.getState().settle({ sessionId })
       emitAgentMutation({ kind: 'approvals-cancelled', sessionId })
     } catch (err) {
       console.warn('[agentSessionStore] abort error:', err)
@@ -1489,6 +1504,7 @@ function createAgentSessionStore(
       set((s) => ({
         pendingApprovals: s.pendingApprovals.filter((r) => r.requestId !== requestId)
       }))
+      useGlobalPendingApprovalsStore.getState().settle({ requestId })
       emitAgentMutation({ kind: 'approval-resolved', requestId, sessionId: resolved?.sessionId })
     } catch (err) {
       console.error('[agentSessionStore] resolveApproval error:', err)
@@ -2164,12 +2180,10 @@ function createAgentSessionStore(
         // 必须放在跨会话全局分支，防止重试期间切走会话或异常早退时 runningSessionIds 永久残留。
         pendingDrainedDeliveries.delete(sessionId)
         const hasInFlightPrompt = (inFlightQueuedPromptCount.get(sessionId) ?? 0) > 0
-        // 未读清除（保守标记-回报模型）：主进程在 settle 时对完成会话保守打标，
-        // 本实例正展示该会话且窗口前台聚焦 = 用户已亲眼看到结局，回报清除。
-        // aborted 的用户主动停止主进程本就不打标，这里幂等无操作。
-        if (!event.aborted && sessionId === get().currentSessionId && typeof document !== 'undefined' && document.hasFocus()) {
-          reportSessionViewed(sessionId)
-        }
+        // 未读清除不在事件层做即时回报：实例 store 无法感知面板可见性（隐藏/遮挡
+        // 面板的 handleAgentEvent 同样会跑到这里），否则被遮挡的会话会被误报已读。
+        // 统一由 AgentCard 的「可见且聚焦」effect 消费 unread 投影后回报——
+        // 覆盖 settle 即看、最小化后恢复、中途切回等全部路径；aborted 主进程本就不打标。
         set((s) => {
           const next = new Set(s.runningSessionIds)
           next.delete(sessionId)
@@ -2627,6 +2641,7 @@ function createAgentSessionStore(
     // 广播驱动的兜底，自然覆盖所有实例，无需重复 emit。
     const terminal = !isWorkerActive(worker)
     if (terminal && payload.kind !== 'removed') {
+      useGlobalPendingApprovalsStore.getState().settle({ workerId: worker.id })
       set((s) => {
         const next = s.pendingApprovals.filter((r) => r.workerId !== worker.id)
         return next.length === s.pendingApprovals.length ? s : { pendingApprovals: next }
@@ -2699,6 +2714,7 @@ function createAgentSessionStore(
           const next = s.pendingApprovals.filter((r) => r.workerId !== workerId)
           return next.length === s.pendingApprovals.length ? s : { pendingApprovals: next }
         })
+        useGlobalPendingApprovalsStore.getState().settle({ workerId })
         emitAgentMutation({ kind: 'approvals-cancelled', workerId })
       }
       return res.success === true
@@ -2795,6 +2811,86 @@ function emitAgentMutation(event: AgentMutationEvent): void {
 
 const agentSessionStores = new Map<AgentInstanceKey, StoreApi<AgentSessionState>>()
 
+/** 规范化审批归属会话键：Worker 审批带 parentSessionId 时归入父会话，否则取 sessionId。 */
+export function approvalSessionIdOf(req: AgentApprovalRequest): string {
+  return (req as unknown as { parentSessionId?: string }).parentSessionId ?? req.sessionId
+}
+
+function matchesApprovalSettle(
+  r: AgentApprovalRequest,
+  event: Pick<AgentApprovalSettledEvent, 'requestId' | 'sessionId' | 'workerId'>
+): boolean {
+  if (event.requestId) return r.requestId === event.requestId
+  if (event.workerId) return r.workerId === event.workerId
+  if (event.sessionId) return approvalSessionIdOf(r) === event.sessionId
+  return false
+}
+
+function normalizeApprovalList(requests: AgentApprovalRequest[]): AgentApprovalRequest[] {
+  const dedup = new Map<string, AgentApprovalRequest>()
+  for (const r of requests) {
+    if (r?.requestId) dedup.set(r.requestId, r)
+  }
+  return [...dedup.values()].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+}
+
+interface GlobalPendingApprovalsState {
+  items: AgentApprovalRequest[]
+  replaceAll: (requests: AgentApprovalRequest[]) => void
+  upsert: (request: AgentApprovalRequest) => void
+  mergeForSession: (sessionId: string, requests: AgentApprovalRequest[]) => void
+  settle: (event: Pick<AgentApprovalSettledEvent, 'requestId' | 'sessionId' | 'workerId'>) => void
+}
+
+/** 全局跨会话待审批镜像：驱动「后台待确认」横幅与历史会话列表第 4 状态。 */
+export const useGlobalPendingApprovalsStore = create<GlobalPendingApprovalsState>((set) => ({
+  items: [],
+  replaceAll: (requests) => set({ items: normalizeApprovalList(requests) }),
+  upsert: (request) =>
+    set((s) => {
+      if (s.items.some((r) => r.requestId === request.requestId)) return s
+      return { items: normalizeApprovalList([...s.items, request]) }
+    }),
+  mergeForSession: (sessionId, requests) =>
+    set((s) => {
+      const others = s.items.filter((r) => approvalSessionIdOf(r) !== sessionId)
+      return { items: normalizeApprovalList([...others, ...requests]) }
+    }),
+  settle: (event) =>
+    set((s) => {
+      if (s.items.length === 0) return s
+      const next = s.items.filter((r) => !matchesApprovalSettle(r, event))
+      return next.length === s.items.length ? s : { items: next }
+    })
+}))
+
+export async function refreshGlobalPendingApprovals(): Promise<void> {
+  const api = getAgentApi()
+  if (typeof api.agentGetPendingApprovals !== 'function') return
+  try {
+    const res = await api.agentGetPendingApprovals()
+    if (!res.success || !Array.isArray(res.data)) return
+    useGlobalPendingApprovalsStore.getState().replaceAll(res.data)
+    const all = useGlobalPendingApprovalsStore.getState().items
+    for (const store of agentSessionStores.values()) {
+      const curId = store.getState().currentSessionId
+      if (!curId) continue
+      const matching = all.filter((r) => approvalSessionIdOf(r) === curId)
+      store.setState((s) => {
+        if (
+          s.pendingApprovals.length === matching.length &&
+          s.pendingApprovals.every((r, idx) => r.requestId === matching[idx]?.requestId)
+        ) {
+          return s
+        }
+        return { pendingApprovals: matching }
+      })
+    }
+  } catch {
+    // best-effort
+  }
+}
+
 // ---------------------------------------------------------------------------
 // sessionId → 实例归属簿记与中央 Dispatcher
 // ---------------------------------------------------------------------------
@@ -2812,7 +2908,7 @@ const sessionOwnership = new Map<string, AgentInstanceKey>()
 let latestUnreadIds = new Set<string>()
 
 /** 主进程 conservative 标记后的渲染层回报：会话正在本窗口前台被查看时清除未读。 */
-function reportSessionViewed(sessionId: string): void {
+export function reportSessionViewed(sessionId: string): void {
   const api = getAgentApi()
   if (!latestUnreadIds.has(sessionId)) return
   latestUnreadIds = new Set([...latestUnreadIds].filter((id) => id !== sessionId))
@@ -2947,17 +3043,32 @@ function ensureAgentDispatcher(): void {
     )
   }
 
-  // 审批请求：归属路由（唯一实例），无归属时广播兜底——审批宁可重复不可丢失。
+  // 审批请求：写入全局镜像，并仅推送给当前正在查看该会话的面板实例（杜绝串台到新建空白态或其他对话）。
   if (typeof api.onAgentApprovalRequest === 'function') {
     cleanups.push(
       api.onAgentApprovalRequest((request) => {
-        // Worker 审批按父会话归属（方案 5.1）：主进程传输形 sessionId 应为父会话 id；
-        // 若传输形保留 worker 子会话 id 并另带 parentSessionId，优先按后者路由，
-        // 避免审批到达不了任何面板而 Worker 永久悬挂在 checkOrRequestApproval。
-        const routeKey =
-          (request as unknown as { parentSessionId?: string }).parentSessionId ?? request.sessionId
-        for (const store of routeSessionStores(routeKey)) {
-          store.getState().handleApprovalRequest(request)
+        const routeKey = approvalSessionIdOf(request)
+        useGlobalPendingApprovalsStore.getState().upsert(request)
+        for (const store of agentSessionStores.values()) {
+          if (store.getState().currentSessionId === routeKey) {
+            store.getState().handleApprovalRequest(request)
+          }
+        }
+      })
+    )
+  }
+
+  // 审批收尾（resolved / timeout / cancelled）：同步清理全局镜像与所有实例副本。
+  if (typeof api.onAgentApprovalSettled === 'function') {
+    cleanups.push(
+      api.onAgentApprovalSettled((event) => {
+        useGlobalPendingApprovalsStore.getState().settle(event)
+        for (const store of agentSessionStores.values()) {
+          store.setState((s) => {
+            if (s.pendingApprovals.length === 0) return s
+            const next = s.pendingApprovals.filter((r) => !matchesApprovalSettle(r, event))
+            return next.length === s.pendingApprovals.length ? s : { pendingApprovals: next }
+          })
         }
       })
     )

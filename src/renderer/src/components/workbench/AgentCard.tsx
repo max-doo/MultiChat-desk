@@ -6,7 +6,10 @@ import {
   useAgentSessionStore,
   useAgentSessionApi,
   useAgentWorkspacePath,
-  useAgentWorkspaceSnapshot
+  useAgentWorkspaceSnapshot,
+  useGlobalPendingApprovalsStore,
+  approvalSessionIdOf,
+  reportSessionViewed
 } from '../../store/agentSessionStore'
 import CustomDropdown, { type DropdownOption } from '../CustomDropdown'
 import { AppIcon } from '../icons/AppIcon'
@@ -20,6 +23,7 @@ import { ApprovalCard } from './agent/ApprovalCard'
 import { ThinkingBlock } from './agent/ThinkingBlock'
 import { AgentComposer } from './agent/AgentComposer'
 import { AgentWorkerOverlays } from './agent/AgentWorkerOverlays'
+import { BackgroundApprovalBanner, type BackgroundApprovalGroup } from './agent/BackgroundApprovalBanner'
 import { AgentReplySelectionCapsule } from './agent/AgentReplySelectionCapsule'
 import ChangedFilesCard from './agent/ChangedFilesCard'
 import { MarkdownRenderer } from './agent/MarkdownRenderer'
@@ -28,7 +32,7 @@ import { WorkPhaseBlock } from './agent/WorkPhaseBlock'
 import { InlineMentionText } from './agent/AttachmentChips'
 import WorkbenchImageLightbox, { type LightboxImageItem } from './WorkbenchImageLightbox'
 import { MC_MARKDOWN_BLOCK_MIME } from './markdown/blockDragState'
-import type { AgentMessage, AgentQueuedMessage, PiContentPart } from '../../types/agent'
+import type { AgentApprovalRequest, AgentMessage, AgentQueuedMessage, PiContentPart } from '../../types/agent'
 import type { AgentTurnFileChanges } from '../../../../shared/types/agentRuntime'
 
 const EMPTY_QUEUED: readonly AgentQueuedMessage[] = []
@@ -1221,6 +1225,39 @@ function AgentCard({
     return () => cleanup()
   }, [initListeners])
 
+  // 未读「已看回报」：面板可见且窗口聚焦 = 用户正看着这条会话，清除未读。
+  // effect 依赖 unread 投影（sessions）而非一次性检查，覆盖四类路径：
+  // settle 时正看着 / 后台完成后最小化再恢复（focus 事件）/ 切回该会话 /
+  // 面板由隐藏变可见（isVisible 翻转）。不绑定生命周期事件——任何时刻
+  // 投影里出现未读且满足可见性即回报，时序天然幂等。
+  const currentSessionUnread = useMemo(
+    () => Boolean(currentSessionId && sessions.find((item) => item.id === currentSessionId)?.unread),
+    [sessions, currentSessionId]
+  )
+  useEffect(() => {
+    if (!currentSessionId || !currentSessionUnread) return
+    if (!isVisible) return
+    const reportIfViewing = (): void => {
+      if (document.visibilityState === 'visible' && document.hasFocus()) {
+        reportSessionViewed(currentSessionId)
+      }
+    }
+    reportIfViewing()
+    window.addEventListener('focus', reportIfViewing)
+    document.addEventListener('visibilitychange', reportIfViewing)
+    return () => {
+      window.removeEventListener('focus', reportIfViewing)
+      document.removeEventListener('visibilitychange', reportIfViewing)
+    }
+  }, [currentSessionId, currentSessionUnread, isVisible])
+
+  // 历史入口图标的聚合未读：与弹窗行内蓝点同一数据源（含跨工作区会话），
+  // 不单独维护第二套状态；运行中的会话尚未产生结局，不计入。
+  const hasUnreadSessions = useMemo(
+    () => sessions.some((item) => item.unread && !item.isRunning),
+    [sessions]
+  )
+
   const renderItems = useMemo(() => computeRenderItems(messages), [messages])
   const [lightboxIndex, setLightboxIndex] = useState(-1)
   const conversationImages = useMemo(
@@ -1294,27 +1331,73 @@ function AgentCard({
   }, [messages])
   const hasPendingApproval = useMemo(
     () =>
+      Boolean(currentSessionId) &&
       pendingApprovals.some(
         (r) =>
-          !currentSessionId ||
           r.sessionId === currentSessionId ||
           (r as unknown as { parentSessionId?: string }).parentSessionId === currentSessionId
       ),
     [pendingApprovals, currentSessionId]
   )
-  // 审批请求在双实例下两侧都会入库（确保任何时刻都能被看到），
-  // 渲染必须按当前会话过滤，否则对侧栏的审批卡会镜像到本栏。
+  // 严格按当前会话过滤：仅展示归属当前正在查看会话的审批卡，
+  // 杜绝后台会话审批在新建空白草稿态（currentSessionId === null）或其他会话中串台弹出。
   const visibleApprovals = useMemo(
     () =>
-      pendingApprovals.filter(
-        (r) =>
-          !currentSessionId ||
-          r.sessionId === currentSessionId ||
-          // Worker 审批兼容形态：传输形保留 worker 子会话 id 时按 parentSessionId 归属呈现。
-          (r as unknown as { parentSessionId?: string }).parentSessionId === currentSessionId
-      ),
+      currentSessionId
+        ? pendingApprovals.filter(
+            (r) =>
+              r.sessionId === currentSessionId ||
+              // Worker 审批兼容形态：传输形保留 worker 子会话 id 时按 parentSessionId 归属呈现。
+              (r as unknown as { parentSessionId?: string }).parentSessionId === currentSessionId
+          )
+        : [],
     [pendingApprovals, currentSessionId]
   )
+
+  const globalPendingApprovals = useGlobalPendingApprovalsStore((s) => s.items)
+  const pendingApprovalsBySession = useMemo(() => {
+    const map = new Map<string, AgentApprovalRequest[]>()
+    for (const req of globalPendingApprovals) {
+      const sid = approvalSessionIdOf(req)
+      const list = map.get(sid) ?? []
+      list.push(req)
+      map.set(sid, list)
+    }
+    return map
+  }, [globalPendingApprovals])
+
+  const sessionSummaryById = useMemo(() => {
+    const map = new Map<string, (typeof sessions)[number]>()
+    for (const s of sessions) map.set(s.id, s)
+    return map
+  }, [sessions])
+
+  const backgroundApprovalGroups = useMemo<BackgroundApprovalGroup[]>(() => {
+    const groups: BackgroundApprovalGroup[] = []
+    for (const [sessionId, requests] of pendingApprovalsBySession.entries()) {
+      if (sessionId === currentSessionId) continue
+      const meta = sessionSummaryById.get(sessionId)
+      const rawTitle = meta?.name || meta?.title || ''
+      const sessionTitle = rawTitle && rawTitle !== '新会话' ? rawTitle : '后台对话'
+      const cwd = meta?.cwd
+      const isForeign = Boolean(cwd && workspacePath && normalizePath(cwd) !== normalizePath(workspacePath))
+      const earliestAt = requests.reduce<number | undefined>((min, r) => {
+        if (r.createdAt === undefined) return min
+        return min === undefined ? r.createdAt : Math.min(min, r.createdAt)
+      }, undefined)
+      groups.push({
+        sessionId,
+        sessionTitle,
+        cwd,
+        folderName: isForeign && cwd ? baseName(cwd) : undefined,
+        requests,
+        earliestAt
+      })
+    }
+    return groups.sort((a, b) => (a.earliestAt ?? 0) - (b.earliestAt ?? 0))
+  }, [pendingApprovalsBySession, currentSessionId, sessionSummaryById, workspacePath])
+
+  const backgroundApprovalSessionCount = backgroundApprovalGroups.length
 
   const queuedTotalCount = queuedSteering.length + queuedFollowUp.length + optimisticQueued.length
   const prevLastUserMsgIdRef = useRef<string | null>(lastUserMsgId)
@@ -1539,14 +1622,23 @@ function AgentCard({
     [setComposerInput]
   )
 
+  const [approvalReturnOrigin, setApprovalReturnOrigin] = useState<{
+    targetSessionId: string
+    fromSessionId: string | null
+    fromTitle: string
+    draftText: string
+  } | null>(null)
+
   const handleNewSession = useCallback((): void => {
     setHistoryMenuOpen(false)
+    setApprovalReturnOrigin(null)
     void newSession(workspacePath || undefined)
   }, [newSession, workspacePath])
 
   const handleSelectSession = useCallback(
     (sessionId: string): void => {
       setHistoryMenuOpen(false)
+      setApprovalReturnOrigin((prev) => (prev && prev.targetSessionId === sessionId ? prev : null))
       if (sessionId !== currentSessionId) {
         const session = sessions.find((s) => s.id === sessionId)
         const sessionCwd = session?.cwd
@@ -1566,6 +1658,35 @@ function AgentCard({
     },
     [currentSessionId, resumeSession, sessions, workspacePath, workspaceExplicitlyBound]
   )
+
+  const handleJumpToApprovalSession = useCallback(
+    (targetSessionId: string): void => {
+      const fromTitle = currentSessionId ? currentSessionTitle || '原对话' : '新建对话'
+      const draftText = agentApi.getState().composerInput
+      setApprovalReturnOrigin({
+        targetSessionId,
+        fromSessionId: currentSessionId,
+        fromTitle,
+        draftText
+      })
+      handleSelectSession(targetSessionId)
+    },
+    [agentApi, currentSessionId, currentSessionTitle, handleSelectSession]
+  )
+
+  const handleReturnFromApproval = useCallback(async (): Promise<void> => {
+    const origin = approvalReturnOrigin
+    setApprovalReturnOrigin(null)
+    if (!origin) return
+    if (origin.fromSessionId === null) {
+      await newSession(workspacePath || undefined)
+      if (origin.draftText) {
+        setComposerInput(origin.draftText)
+      }
+      return
+    }
+    handleSelectSession(origin.fromSessionId)
+  }, [approvalReturnOrigin, handleSelectSession, newSession, setComposerInput, workspacePath])
 
   const handleConfirmForeignSession = useCallback(async (): Promise<void> => {
     const pending = pendingForeignSession
@@ -1825,15 +1946,26 @@ function AgentCard({
                     void fetchSessions()
                   }
                 }}
-                className={`w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 ${
+                className={`relative w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 ${
                   historyMenuOpen
                     ? 'text-primary bg-blue-50 hover:bg-blue-100 dark:bg-primary/20 dark:hover:bg-primary/25'
                     : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
-                title="对话历史"
+                title={
+                  backgroundApprovalSessionCount > 0
+                    ? `对话历史（${backgroundApprovalSessionCount} 个后台对话等待确认）`
+                    : '对话历史'
+                }
                 aria-label="对话历史"
               >
                 <AppIcon name="history" size={20} />
+                {backgroundApprovalSessionCount > 0 ? (
+                  <span className="pointer-events-none absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-amber-500 text-white text-tiny font-semibold flex items-center justify-center shadow-sm">
+                    {backgroundApprovalSessionCount > 9 ? '9+' : backgroundApprovalSessionCount}
+                  </span>
+                ) : hasUnreadSessions ? (
+                  <span className="pointer-events-none absolute top-0 right-0 w-1.5 h-1.5 rounded-full bg-primary" />
+                ) : null}
               </button>
 
               <AgentPopover
@@ -1972,6 +2104,12 @@ function AgentCard({
                         const { item, depth, isLastChild } = row
                         const isCurrent = item.id === currentSessionId
                         const isItemRunning = item.isRunning ?? false
+                        const rowPendingApprovals = pendingApprovalsBySession.get(item.id) ?? []
+                        const rowPendingCount = Math.max(
+                          item.pendingApprovalCount ?? 0,
+                          rowPendingApprovals.length
+                        )
+                        const isWaitingApproval = rowPendingCount > 0
                         const isFork = Boolean(item.parentSessionId || item.parentSessionTitle)
                         const branchNo = branchNumberById.get(item.id)
                         const foreignWorkspace = isForeign && item.cwd ? baseName(item.cwd) : null
@@ -2046,21 +2184,32 @@ function AgentCard({
                                 )}
                               </>
                             )}
-                            <AppIcon
-                              name={isFork ? 'git_branch' : 'chat'}
-                              size={16}
-                              className={`shrink-0 mt-0.5 ${
-                                isFork ? 'text-primary' : 'text-text-secondary dark:text-gray-400'
-                              }`}
-                            />
+                            {item.unread && !isItemRunning && !isWaitingApproval ? (
+                              // 未读时蓝点替换消息图标位：AppIcon size=16 经 0.85 光学缩放
+                              // 实际渲染 13.6px，同尺寸容器居中放置保证与图标位像素级对齐。
+                              <span
+                                className="shrink-0 mt-0.5 w-[13.6px] h-[13.6px] flex items-center justify-center"
+                                title="后台已完成，未查看"
+                              >
+                                <span className="w-2 h-2 rounded-full bg-primary" />
+                              </span>
+                            ) : isWaitingApproval ? (
+                              <AppIcon
+                                name="shield_alert"
+                                size={16}
+                                className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
+                              />
+                            ) : (
+                              <AppIcon
+                                name={isFork ? 'git_branch' : 'chat'}
+                                size={16}
+                                className={`shrink-0 mt-0.5 ${
+                                  isFork ? 'text-primary' : 'text-text-secondary dark:text-gray-400'
+                                }`}
+                              />
+                            )}
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 min-w-0">
-                                {item.unread && !isItemRunning && (
-                                  <span
-                                    className="shrink-0 w-2 h-2 rounded-full bg-primary"
-                                    title="后台已完成，未查看"
-                                  />
-                                )}
                                 {isFork && (
                                   <span className="shrink-0 px-1.5 rounded-full bg-blue-50 dark:bg-primary/20 text-primary dark:text-blue-300 text-tiny font-semibold">
                                     {branchNo ? `#${branchNo}` : '分支'}
@@ -2097,13 +2246,18 @@ function AgentCard({
                                 </div>
                               )}
                             </div>
-                            {isItemRunning && (
+                            {isWaitingApproval ? (
+                              <span className="shrink-0 mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-tiny font-semibold">
+                                <AppIcon name="shield_alert" size={12} />
+                                <span>{rowPendingCount > 1 ? `待确认·${rowPendingCount}` : '待确认'}</span>
+                              </span>
+                            ) : isItemRunning ? (
                               <AppIcon
                                 name="progress_activity"
                                 size={14}
                                 className="shrink-0 mt-0.5 text-primary animate-spin"
                               />
-                            )}
+                            ) : null}
                             {/* 行内操作浮层：不占布局宽度，仅 hover 该行时浮现，盖住右侧长文本。 */}
                             <div
                               className={`absolute right-2 top-1/2 -translate-y-1/2 z-10 flex items-center gap-0.5 rounded-lg bg-white dark:bg-slate-800 shadow-sm border border-gray-200/70 dark:border-white/10 px-1 py-0.5 transition-opacity duration-150 ${
@@ -2162,10 +2316,87 @@ function AgentCard({
 
                       const currentRows = buildTreeRows(currentWorkspaceSessions)
                       const foreignRows = buildTreeRows(foreignWorkspaceSessions)
+                      const waitingSessions = !query
+                        ? sessions.filter(
+                            (item) =>
+                              Math.max(
+                                item.pendingApprovalCount ?? 0,
+                                (pendingApprovalsBySession.get(item.id) ?? []).length
+                              ) > 0
+                          )
+                        : []
 
                       return (
                         <>
                           <div className="max-h-[380px] overflow-y-auto py-1">
+                            {waitingSessions.length > 0 && (
+                              <div className="mb-1 border-b border-amber-200/70 dark:border-amber-500/20 bg-amber-50/60 dark:bg-amber-950/25">
+                                <div className="px-3.5 py-1.5 flex items-center gap-1.5 text-caption font-semibold text-amber-800 dark:text-amber-300">
+                                  <AppIcon name="shield_alert" size={12} className="shrink-0" />
+                                  <span>等待你确认 ({waitingSessions.length})</span>
+                                </div>
+                                <div className="pb-1">
+                                  {waitingSessions.map((item) => {
+                                    const reqs = pendingApprovalsBySession.get(item.id) ?? []
+                                    const count = Math.max(item.pendingApprovalCount ?? 0, reqs.length)
+                                    const headline =
+                                      reqs[0]?.narration?.headline || reqs[0]?.reason || '有操作等待你的确认'
+                                    const title = item.name || item.firstBranchMessage || item.title || '新对话'
+                                    const isForeignItem = Boolean(
+                                      item.cwd &&
+                                        workspacePath &&
+                                        normalizePath(item.cwd) !== normalizePath(workspacePath)
+                                    )
+                                    const isCurrent = item.id === currentSessionId
+                                    return (
+                                      <button
+                                        key={`waiting-${item.id}`}
+                                        type="button"
+                                        onClick={() => {
+                                          if (isCurrent) {
+                                            setHistoryMenuOpen(false)
+                                          } else {
+                                            handleJumpToApprovalSession(item.id)
+                                          }
+                                        }}
+                                        className={`w-full px-3.5 py-2 text-left flex items-start gap-2 transition-colors ${
+                                          isCurrent
+                                            ? 'bg-amber-100/70 dark:bg-amber-500/20'
+                                            : 'hover:bg-amber-100/50 dark:hover:bg-amber-500/10'
+                                        }`}
+                                      >
+                                        <AppIcon
+                                          name="shield_alert"
+                                          size={14}
+                                          className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                          <div className="flex items-center gap-1.5 min-w-0">
+                                            <span className="text-label font-medium text-text-primary truncate">
+                                              {title}
+                                            </span>
+                                            {isForeignItem && item.cwd && (
+                                              <span className="shrink-0 inline-flex items-center gap-0.5 text-caption text-text-secondary">
+                                                <AppIcon name="folder" size={12} />
+                                                <span className="truncate max-w-[88px]">
+                                                  {baseName(item.cwd)}
+                                                </span>
+                                              </span>
+                                            )}
+                                          </div>
+                                          <div className="text-caption text-text-secondary truncate">
+                                            {headline}
+                                          </div>
+                                        </div>
+                                        <span className="shrink-0 mt-0.5 px-1.5 py-0.5 rounded-full bg-amber-200/80 text-amber-900 dark:bg-amber-500/25 dark:text-amber-200 text-tiny font-semibold">
+                                          {count > 1 ? `待确认·${count}` : '待确认'}
+                                        </span>
+                                      </button>
+                                    )
+                                  })}
+                                </div>
+                              </div>
+                            )}
                             {currentRows.length === 0 ? (
                               <div className="px-3 py-4 text-center text-text-secondary text-caption">
                                 {query ? '无匹配对话' : '暂无历史对话'}
@@ -2327,6 +2558,36 @@ function AgentCard({
               </button>
             </div>
           )}
+
+          {/* 从后台待确认横幅/队列跳转过来时，居中悬浮液态玻璃胶囊提供一键返回（同源 forkToast，不占正文流高度） */}
+          {approvalReturnOrigin &&
+            currentSessionId === approvalReturnOrigin.targetSessionId &&
+            !(forkToast && forkToast.sessionId === currentSessionId) && (
+              <div className="pointer-events-auto absolute top-3 left-1/2 -translate-x-1/2 z-popover max-w-[92%] liquid-glass-menu rounded-full pl-2.5 pr-1.5 py-1 flex items-center gap-1 text-caption text-text-primary dark:text-gray-100 shadow-float">
+                <button
+                  type="button"
+                  onClick={() => void handleReturnFromApproval()}
+                  className="inline-flex items-center gap-1.5 min-w-0 hover:text-primary dark:hover:text-blue-300 transition-colors"
+                  title={`返回「${approvalReturnOrigin.fromTitle}」`}
+                >
+                  <span className="w-4 h-4 rounded-full bg-primary/10 text-primary dark:bg-primary/20 dark:text-blue-300 flex items-center justify-center shrink-0">
+                    <AppIcon name="arrow_back" size={12} />
+                  </span>
+                  <span className="font-medium truncate max-w-[200px]">
+                    返回「{approvalReturnOrigin.fromTitle}」
+                  </span>
+                </button>
+                <span className="w-px h-3 mx-0.5 bg-gray-300/70 dark:bg-white/15 shrink-0" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => setApprovalReturnOrigin(null)}
+                  className="p-0.5 rounded-full text-text-secondary hover:text-text-primary dark:hover:text-gray-200 transition-colors shrink-0"
+                  aria-label="关闭返回提示"
+                >
+                  <AppIcon name="close" size={12} />
+                </button>
+              </div>
+            )}
 
           {/* 失效工作区回看提示：cwd 已失效的会话恢复后，新消息会在当前工作区开新会话 */}
           {foreignReview && (
@@ -2560,7 +2821,11 @@ function AgentCard({
               </div>
             )}
 
-            {/* Worker 覆盖层：后台活动指示（composer 上方流内）+ 过程抽屉（absolute 覆盖右缘） */}
+            {/* 后台对话待确认提示（非侵入式流内条）+ Worker 覆盖层 + 输入框 */}
+            <BackgroundApprovalBanner
+              groups={backgroundApprovalGroups}
+              onGoToSession={handleJumpToApprovalSession}
+            />
             <AgentWorkerOverlays />
             <AgentComposer />
           </div>

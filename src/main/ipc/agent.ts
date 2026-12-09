@@ -222,6 +222,16 @@ ipcMain.handle('agent:resolve-approval', async (_event, payload: { requestId: st
     }
 })
 
+ipcMain.handle('agent:get-pending-approvals', async (_event, payload?: { sessionId?: string }) => {
+    try {
+        const data = agentSessionService.getPendingApprovals(payload?.sessionId)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
 ipcMain.handle('agent:set-permission-mode', async (_event, payload: { sessionId: string; mode: 'default' | 'auto' | 'bypass' | 'full' | 'restricted' | 'readonly'; ownerId?: string }) => {
     try {
         agentSessionService.setPermissionMode(

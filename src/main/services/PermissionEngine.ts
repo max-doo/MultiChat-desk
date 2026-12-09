@@ -74,6 +74,7 @@ export interface ApprovalRequest {
   toolName: string
   args: Record<string, unknown>
   reason: string
+  createdAt?: number
   /** 白领可读的人话审批叙事；由主进程规则生成，不含模型输出。 */
   narration?: ApprovalNarration
   /** Worker（子 Agent）归因：审批来自子会话时携带。sessionId 已是父会话 id（路由键），
@@ -81,6 +82,13 @@ export interface ApprovalRequest {
   workerId?: string
   workerSessionId?: string
   workerMeta?: { type: string; description: string; parentSessionId: string }
+}
+
+export interface ApprovalSettledEvent {
+  requestId?: string
+  sessionId?: string
+  workerId?: string
+  reason: 'resolved' | 'timeout' | 'cancelled'
 }
 
 /** checkOrRequestApproval 的 Worker 归因参数：装配层在 wireSession 时绑定注入。 */
@@ -231,6 +239,7 @@ export class PermissionEngine {
       toolName: string
       args: Record<string, unknown>
       workerId?: string
+      request: ApprovalRequest
       resolve: (allowed: boolean) => void
       reject: (err: Error) => void
       timer: NodeJS.Timeout
@@ -244,7 +253,8 @@ export class PermissionEngine {
     private resolveShell: () => Promise<{ exe: string; args: string[] }> = async () => {
       throw new Error('resolveShell not injected')
     },
-    private extraProtectedRoots: readonly string[] = []
+    private extraProtectedRoots: readonly string[] = [],
+    private onApprovalSettled?: (event: ApprovalSettledEvent) => void
   ) {}
 
   public getAllowlist(): AllowlistEntry[] {
@@ -997,6 +1007,7 @@ export class PermissionEngine {
       toolName,
       args,
       reason: check.reason || `Tool execution requires confirmation: ${toolName}`,
+      createdAt: Date.now(),
       narration: check.narration,
       ...(attribution
         ? {
@@ -1011,6 +1022,12 @@ export class PermissionEngine {
       const timer = setTimeout(() => {
         this.pendingApprovals.delete(requestId)
         this.requestToolNames.delete(requestId)
+        this.onApprovalSettled?.({
+          requestId,
+          sessionId,
+          workerId: attribution?.workerId,
+          reason: 'timeout'
+        })
         resolve({ allowed: false, reason: 'Approval request timed out after 10 minutes', readOnlyCommand: check.readOnlyCommand })
       }, 10 * 60 * 1000)
 
@@ -1020,6 +1037,7 @@ export class PermissionEngine {
         toolName: toolName.toLowerCase(),
         args,
         ...(attribution ? { workerId: attribution.workerId } : {}),
+        request,
         resolve: (allowed: boolean) => {
           clearTimeout(timer)
           this.requestToolNames.delete(requestId)
@@ -1076,41 +1094,86 @@ export class PermissionEngine {
       }
       pending.resolve(true)
       this.requestToolNames.delete(requestId)
+      this.onApprovalSettled?.({
+        requestId,
+        sessionId: pending.sessionId,
+        workerId: pending.workerId,
+        reason: 'resolved'
+      })
       return true
     }
 
     if (decision === 'allow') {
       pending.resolve(true)
       this.requestToolNames.delete(requestId)
+      this.onApprovalSettled?.({
+        requestId,
+        sessionId: pending.sessionId,
+        workerId: pending.workerId,
+        reason: 'resolved'
+      })
       return true
     }
 
     pending.resolve(false)
     this.requestToolNames.delete(requestId)
+    this.onApprovalSettled?.({
+      requestId,
+      sessionId: pending.sessionId,
+      workerId: pending.workerId,
+      reason: 'resolved'
+    })
     return true
   }
 
+  public getPendingApprovals(sessionId?: string): ApprovalRequest[] {
+    const list: ApprovalRequest[] = []
+    for (const item of this.pendingApprovals.values()) {
+      if (sessionId && item.sessionId !== sessionId) continue
+      list.push({ ...item.request })
+    }
+    return list.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+  }
+
+  public getPendingApprovalCount(sessionId: string): number {
+    let count = 0
+    for (const item of this.pendingApprovals.values()) {
+      if (item.sessionId === sessionId) count += 1
+    }
+    return count
+  }
+
   public cancelPendingApprovalsForSession(sessionId: string): void {
+    let cancelled = false
     for (const [id, item] of this.pendingApprovals.entries()) {
       if (item.sessionId === sessionId) {
         clearTimeout(item.timer)
         item.resolve(false)
         this.pendingApprovals.delete(id)
         this.requestToolNames.delete(id)
+        cancelled = true
       }
+    }
+    if (cancelled) {
+      this.onApprovalSettled?.({ sessionId, reason: 'cancelled' })
     }
   }
 
   /** 按 Worker 归因维度清理悬挂审批（worker abort/销毁级联时调用）。
    *  sessionId 维度匹配不到——审批按父会话 id 挂载路由，workerId 才是归因键。 */
   public cancelPendingApprovalsForWorker(workerId: string): void {
+    let cancelled = false
     for (const [id, item] of this.pendingApprovals.entries()) {
       if (item.workerId === workerId) {
         clearTimeout(item.timer)
         item.resolve(false)
         this.pendingApprovals.delete(id)
         this.requestToolNames.delete(id)
+        cancelled = true
       }
+    }
+    if (cancelled) {
+      this.onApprovalSettled?.({ workerId, reason: 'cancelled' })
     }
   }
 

@@ -130,6 +130,7 @@ export interface AgentSessionSummary {
   isRunning?: boolean
   /** 后台完成但尚未查看（蓝点标记）；窗口聚焦且会话正在展示时由渲染层回报清除。 */
   unread?: boolean
+  pendingApprovalCount?: number
   parentSessionId?: string
   parentSessionTitle?: string
   firstBranchMessage?: string
@@ -142,10 +143,18 @@ export interface AgentApprovalRequest {
   toolName: string
   args: unknown
   reason: string
+  createdAt?: number
   narration?: import('../../../shared/types/agentRuntime').AgentApprovalNarration
   /** Worker 发起的审批：归因字段（方案 7.4）。主会话审批缺省，UI 无归因头。 */
   workerId?: string
   workerMeta?: import('../../../shared/types/subagent').WorkerMeta
+}
+
+export interface AgentApprovalSettledEvent {
+  requestId?: string
+  sessionId?: string
+  workerId?: string
+  reason: 'resolved' | 'timeout' | 'cancelled'
 }
 
 export interface AgentProviderInfo {
@@ -280,6 +289,9 @@ export interface AgentIpcApi {
     decision: 'allow' | 'always' | 'deny',
     pattern?: string
   ) => Promise<{ success: boolean; error?: string }>
+  agentGetPendingApprovals?: (
+    sessionId?: string
+  ) => Promise<{ success: boolean; data?: AgentApprovalRequest[]; error?: string }>
   agentSetPermissionMode: (
     sessionId: string,
     mode: AgentPermissionMode | 'full' | 'restricted' | 'readonly',
@@ -481,5 +493,6 @@ export interface AgentIpcApi {
   onAgentUnreadChanged?: (cb: (payload: { ids: string[] }) => void) => () => void
   onAgentOpenSession?: (cb: (payload: { sessionId: string }) => void) => () => void
   onAgentApprovalRequest?: (cb: (payload: AgentApprovalRequest) => void) => () => void
+  onAgentApprovalSettled?: (cb: (payload: AgentApprovalSettledEvent) => void) => () => void
   onAgentWorkspaceLease?: (cb: (payload: AgentWorkspaceLeaseEvent) => void) => () => void
 }

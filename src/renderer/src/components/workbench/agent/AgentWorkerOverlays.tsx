@@ -84,12 +84,13 @@ export const AgentWorkerOverlays = memo(function AgentWorkerOverlays(): JSX.Elem
   // 路由兜底广播进来的他会话审批不在抽屉内误显。
   const drawerApprovals = useMemo(
     () =>
-      pendingApprovals.filter(
-        (r) =>
-          !currentSessionId ||
-          r.sessionId === currentSessionId ||
-          (r as unknown as { parentSessionId?: string }).parentSessionId === currentSessionId
-      ),
+      currentSessionId
+        ? pendingApprovals.filter(
+            (r) =>
+              r.sessionId === currentSessionId ||
+              (r as unknown as { parentSessionId?: string }).parentSessionId === currentSessionId
+          )
+        : [],
     [pendingApprovals, currentSessionId]
   )
 

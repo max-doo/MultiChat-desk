@@ -52,6 +52,7 @@ import type {
 } from '../shared/types/browserHistory'
 import type {
   AgentActiveModel,
+  AgentApprovalNarration,
   AgentAuthOperation,
   AgentAuthType,
   AgentCompactResult,
@@ -174,6 +175,27 @@ interface UpdateState {
   lastAttemptAt?: number
   lastSuccessAt?: number
   error?: string
+}
+
+interface AgentApprovalRequestWire {
+  requestId: string
+  sessionId: string
+  toolCallId: string
+  toolName: string
+  args: Record<string, unknown>
+  reason: string
+  createdAt?: number
+  narration?: AgentApprovalNarration
+  workerId?: string
+  workerSessionId?: string
+  workerMeta?: WorkerMeta
+}
+
+interface AgentApprovalSettledWire {
+  requestId?: string
+  sessionId?: string
+  workerId?: string
+  reason: 'resolved' | 'timeout' | 'cancelled'
 }
 
 const api = {
@@ -1086,6 +1108,7 @@ const api = {
       cwd?: string
       model?: string
       isRunning?: boolean
+      pendingApprovalCount?: number
       parentSessionId?: string
       parentSessionTitle?: string
       firstBranchMessage?: string
@@ -1111,6 +1134,8 @@ const api = {
     ipcRenderer.invoke('agent:get-session-export', { sessionId }),
   agentResolveApproval: (requestId: string, decision: 'allow' | 'always' | 'deny', pattern?: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:resolve-approval', { requestId, decision, pattern }),
+  agentGetPendingApprovals: (sessionId?: string): Promise<{ success: boolean; data?: AgentApprovalRequestWire[]; error?: string }> =>
+    ipcRenderer.invoke('agent:get-pending-approvals', sessionId ? { sessionId } : {}),
   agentSetPermissionMode: (sessionId: string, mode: 'default' | 'auto' | 'bypass' | 'full' | 'restricted' | 'readonly', ownerId?: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:set-permission-mode', { sessionId, mode, ownerId }),
   agentGetPermissionMode: (sessionId?: string): Promise<{ success: boolean; data?: 'auto' | 'bypass' | 'readonly'; error?: string }> =>
@@ -1282,10 +1307,15 @@ const api = {
     ipcRenderer.on('agent:worker-changed', handler)
     return () => { ipcRenderer.removeListener('agent:worker-changed', handler) }
   },
-  onAgentApprovalRequest: (cb: (payload: { requestId: string; sessionId: string; toolCallId: string; toolName: string; args: Record<string, unknown>; reason: string; narration?: import('../shared/types/agentRuntime').AgentApprovalNarration; workerId?: string; workerSessionId?: string; workerMeta?: WorkerMeta }) => void): (() => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, payload: { requestId: string; sessionId: string; toolCallId: string; toolName: string; args: Record<string, unknown>; reason: string; narration?: import('../shared/types/agentRuntime').AgentApprovalNarration; workerId?: string; workerSessionId?: string; workerMeta?: WorkerMeta }): void => cb(payload)
+  onAgentApprovalRequest: (cb: (payload: AgentApprovalRequestWire) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AgentApprovalRequestWire): void => cb(payload)
     ipcRenderer.on('agent:approval-request', handler)
     return () => { ipcRenderer.removeListener('agent:approval-request', handler) }
+  },
+  onAgentApprovalSettled: (cb: (payload: AgentApprovalSettledWire) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AgentApprovalSettledWire): void => cb(payload)
+    ipcRenderer.on('agent:approval-settled', handler)
+    return () => { ipcRenderer.removeListener('agent:approval-settled', handler) }
   },
   agentGetFileChanges: (sessionId: string): Promise<{ success: boolean; data?: import('../shared/types/agentRuntime').AgentTurnFileChanges | null; error?: string }> =>
     ipcRenderer.invoke('agent:get-file-changes', { sessionId }),

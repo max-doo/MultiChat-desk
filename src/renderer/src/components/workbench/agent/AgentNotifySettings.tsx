@@ -30,15 +30,15 @@ export function AgentNotifySettings(): JSX.Element {
     <div>
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <div className="text-body font-medium text-text-primary">完成时系统通知</div>
+          <div className="text-body font-medium text-text-primary">任务状态系统通知</div>
           <div className="mt-0.5 text-caption text-text-secondary">
-            任务结束或出错且窗口不在前台时弹出系统通知，点击通知回到应用
+            任务结束、出错或需要确认且窗口不在前台时弹出系统通知，点击通知回到应用
           </div>
         </div>
         <label className="relative inline-flex shrink-0 cursor-pointer items-center">
           <input
             type="checkbox"
-            aria-label="完成时系统通知"
+            aria-label="任务状态系统通知"
             checked={enabled}
             onChange={(e) => {
               void handleChange(e.target.checked)

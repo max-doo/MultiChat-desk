@@ -20,7 +20,7 @@ import type {
   ProviderModelConfig
 } from '@earendil-works/pi-coding-agent'
 import type { AnyModel, Model, Api, ThinkingLevel, OAuthCredentials } from '@earendil-works/pi-ai'
-import { PermissionEngine, type PermissionMode, type ApprovalRequest, type ApprovalAttribution } from './PermissionEngine'
+import { PermissionEngine, type PermissionMode, type ApprovalRequest, type ApprovalAttribution, type ApprovalSettledEvent } from './PermissionEngine'
 import { parseMode, registerMcpToolResolver } from './permissionPolicy'
 import { AgentResourceLoader } from './AgentResourceLoader'
 import { getBundledSkillsRoot } from './bundledSkills'
@@ -268,6 +268,7 @@ export interface SessionListItem {
   cwd?: string
   model?: string
   isRunning?: boolean
+  pendingApprovalCount?: number
   parentSessionId?: string
   parentSessionTitle?: string
   firstBranchMessage?: string
@@ -1194,6 +1195,7 @@ export class AgentSessionService {
       store,
       (req: ApprovalRequest) => {
         this.sendApprovalRequest(req)
+        this.maybeNotifyApprovalRequired(req)
       },
       async () => {
         // Adapter for the AST helper: reuse pi's own shell detector and
@@ -1221,7 +1223,10 @@ export class AgentSessionService {
         join(this.agentDir, 'models.json'),
         this.store.path,
         join(dirname(this.store.path), 'Partitions')
-      ]
+      ],
+      (event: ApprovalSettledEvent) => {
+        this.sendApprovalSettled(event)
+      }
     )
     this.authController = new ProviderAuthController(
       () => this.modelRuntime,
@@ -1798,6 +1803,13 @@ export class AgentSessionService {
     const wc = this.getWebContents()
     if (wc && !wc.isDestroyed()) {
       wc.send('agent:approval-request', request)
+    }
+  }
+
+  private sendApprovalSettled(event: ApprovalSettledEvent): void {
+    const wc = this.getWebContents()
+    if (wc && !wc.isDestroyed()) {
+      wc.send('agent:approval-settled', event)
     }
   }
 
@@ -3843,6 +3855,7 @@ export class AgentSessionService {
         // 渲染层恢复消息时需要它来决定 assistant 条目该标 running 还是 complete，
         // 否则运行中的 image_gen/web_search 工具会被恢复成"已完成但无结果"的假成功。
         isRunning: existing.isRunning === true,
+        pendingApprovals: this.permissionEngine.getPendingApprovals(sessionId),
         forkOrigin,
         queuedSteering: liveSteering.map((t, i) => ({
           text: this.resolveQueuedText(existing, t, false),
@@ -3924,6 +3937,7 @@ export class AgentSessionService {
       thinkingLevel: this.resolveThinkingLevel(sessionId, options?.ownerId),
       pinned: this.pinnedSessions.has(sessionId),
       isRunning: false,
+      pendingApprovals: this.permissionEngine.getPendingApprovals(sessionId),
       forkOrigin
     }
   }
@@ -4333,6 +4347,14 @@ export class AgentSessionService {
     const active = this.activeSessions.get(sessionId)
     const title = active?.title?.trim() || '新会话'
     this.showSystemNotification('Agent 任务出错', `${title}\n${this.notifySnippet(errorText)}`, sessionId)
+  }
+
+  /** 窗口失焦时，对需要人工确认的操作发送桌面通知，点击可深链直达目标会话。 */
+  private maybeNotifyApprovalRequired(req: ApprovalRequest): void {
+    const active = this.activeSessions.get(req.sessionId)
+    const title = active ? this.resolveLiveSessionTitle(req.sessionId, active) : '新会话'
+    const summary = req.narration?.headline || req.reason || '有操作需要你确认'
+    this.showSystemNotification('Agent 需要你的确认', `${title}\n${this.notifySnippet(summary)}`, req.sessionId)
   }
 
   /** 中断打捞包装的上限：部分内容只用于让模型知道"被打断前写到哪"，
@@ -5856,6 +5878,8 @@ export class AgentSessionService {
         : (branchState.forkData?.parentSessionTitle ?? diskMeta?.forkParentTitle)
       const rawBranchMsg = branchState.firstBranchMessage ?? diskMeta?.firstBranchMessage
 
+      const pendingApprovalCount = this.permissionEngine.getPendingApprovalCount(id)
+
       result.push({
         id,
         title: (liveName || active.title || diskTitleById.get(id) || '新会话').slice(0, 48),
@@ -5865,6 +5889,7 @@ export class AgentSessionService {
         cwd: active.cwd,
         model: active.modelId,
         isRunning: active.isRunning ?? false,
+        ...(pendingApprovalCount > 0 ? { pendingApprovalCount } : {}),
         ...(isFork
           ? {
               parentSessionId: resolvedParentId,
@@ -5917,6 +5942,10 @@ export class AgentSessionService {
     pattern?: string
   ): boolean {
     return this.permissionEngine.resolveApproval(requestId, decision, pattern)
+  }
+
+  public getPendingApprovals(sessionId?: string): ApprovalRequest[] {
+    return this.permissionEngine.getPendingApprovals(sessionId)
   }
 
   public setPermissionMode(sessionId: string, mode: PermissionMode, ownerId?: string): void {
