@@ -2,6 +2,252 @@
 
 ## 2026-12-09
 
+### 22:08 | Codex
+
+- done: 移除 Agent --gen-image 链路的 DOM 生图模式开关，生图完全走提示词驱动
+- context: 用户认为 DOM 操作链路不稳健（DOM 经常变），要求彻底去除；此前 UI 工具栏已改为提示词注入，本次把 Agent 无人值守链路的最后一段 DOM 开关也移除
+- decision: 删除 8 平台 imageGeneration 配置块+类型+generateEnable/DisableImageGenerationScript+capabilities.imageGeneration 字段+CLI 输出列；selectors version 22→23 使本地缓存配置失效；产物捕获（imageDownload 点击+extract 兜底）保留不动
+- modified:
+  - `src/main/services/AgentTaskService.ts`
+  - `src/main/services/imageGenTool.ts`
+  - `src/shared/config/selectors.ts`
+  - `src/shared/types/agentTask.ts`
+  - `src/shared/utils/webviewScripts.ts`
+  - `src/cli/commands.ts`
+- lesson(promoted): 生图类能力优先提示词驱动，平台 DOM 开关链路不值得维护——豆包图生图不进生图上下文的旧经验在提示词契约下已不再必要
+
+### 22:06 | Antigravity
+
+- done: 支持 5MB–50MB 含 Base64 图片的 HTML 文件在工作台「渲染」与可视化「编辑」模式下正常打开、编辑与保存
+- context: 用户打开 6MB 内嵌 Base64 图片 HTML 时，渲染模式报「未能生成预览地址」，可视化编辑按钮被 activeFileOversized 禁用；源码直读仍保留 5MB 上限以防 CodeMirror/Store 内存膨胀
+- decision: 解耦 HTML 渲染/可视化编辑上限(HTML_PREVIEW_MAX_BYTES=50MB)与源码直读上限(5MB)；可视化编辑历史快照层做 Base64 data: URI 池化驻留、30MB 预算淘汰与自适应防抖，不修改实时 DOM 与 serialize()；超限 HTML 保存时不把整段文本写回 Zustand activeFileContent
+- modified:
+  - `src/shared/types/workbench.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/main/index.ts`
+  - `src/shared/utils/workbenchHtmlEditor.ts`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlVisualEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlAnnotationPreview.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchStatusPill.tsx`
+  - `src/renderer/src/components/workbench/surfaceKeepAlive.ts`
+- lesson(promoted): 超限 HTML 走 workbench-file:// iframe 加载且 activeFileContent 为空串时，requestSerialization 未就绪绝不能回落返回 activeFileContent，saveActiveFile 也必须仅凭非空 flushedHtmlContent 放行写盘并跳过把大文本存入 Zustand；expandDataUris 用 String.replace 必须传回调函数防止 $&/$$ 破坏数据
+
+### 21:50 | Codex
+
+- done: 自由工作台底部 AI 生图开关去除 DOM 注入，恢复提示词前缀方案
+- context: ControlBar 在 4ad3e2f5 已重构为纯状态+提示词注入，自由工作台重构时误带回 DOM 开关链路
+- decision: 生图开关只翻本地状态，发送时 handleSend 注入生图前缀；渲染侧 enable/disableImageGeneration 死链一并清除（主进程 Agent --gen-image 链路保留）
+- modified:
+  - `src/renderer/src/components/free/FreeUnifiedBar.tsx`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/hooks/useWebviewActions.ts`
+  - `src/renderer/src/components/WebviewCard.tsx`
+- lesson(promoted): 多入口复用同一功能时需在文件头注释标注已弃用的实现路径，防止重构时把废弃链路带回
+
+### 19:59 | Codex
+
+- done: 浏览器 Chrome 对齐方案的验收审计后修复 7 处：Ctrl+PgUp 方向反转修正并引入 via 字段区分 Tab/PgDn 族、编辑区 Ctrl+PgUp/PgDn 按方案不处理、Ctrl+T 新建标签后聚焦地址栏、注入竞态兜底 __mmCiDisabled 杀死修饰键新标签的矛盾修正、HTML5 全屏系统级联动（引用计数 setFullScreen）+ CSS 包含块中和、omnibox 同址去重改为来源优先级先于分数、方案文档同步 4 处。独立 worker 规格审查+运行时验收（快捷键/Omnibox/链接/右键/加载/静音/重开/下载/权限/全屏/拖动排序全链路），复核无阻断问题；lint、双侧 tsc、build 全通过
+- context: 实现主体由前序并行会话完成（未提交），本会话负责验收驱动修复；规格审查与运行时验收由两个独立 worker 完成
+- decision: omnibox 同址去重来源优先级先于分数（open-tab>bookmark>history），是方案 switch-to-tab 规格自洽的必要修正；Ctrl+Shift+PgUp/PgDn 退化为普通切换（Chrome 的移动标签语义不覆盖）
+- modified:
+  - `src/shared/utils/browserShortcuts.ts;src/renderer/src/components/free/web/useBrowserCommands.ts;src/renderer/src/components/workbench/WorkbenchWebTabsHost.tsx;src/main/webviewManager.ts;src/renderer/src/assets/index.css;src/renderer/src/components/free/web/omniboxRanking.ts;docs/workbench/browser-chrome-parity-dev-plan.md`
+- lesson(promoted): fixed inset-0 全屏覆盖层必须中和祖先链的 backdrop-filter/transform/contain 等包含块属性——glass 拟态面板体系的 backdrop-filter 会在 Chromium 中形成 fixed 包含块把全屏容器裁回原面板区域；body 状态类 + 通配符 !important 规则在覆盖期间是可接受的代价
+
+### 19:41 | func_accept
+
+- done: 按仓库知识层规则沉淀浏览器验收经验：rawKeyDown 快捷键验证与 fixed 全屏包含块两条 lesson 已写入 KNOWLEDGE/INDEX，并把 SESSION_LOG 标记为 promoted。
+- context: 承接上一条 func_accept 验收日志的 promote 提示；未修改 src/，未执行 git 操作。
+- modified:
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+  - `SESSION_LOG.md`
+
+### 19:39 | func_accept
+
+- done: 完成浏览器面板 Chrome 体验对齐的独立运行时验收：覆盖快捷键、Omnibox、链接行为、右键菜单、加载/静音、下载、权限、HTML5 全屏和标签拖动排序，并定位全屏 fixed 容器受祖先 backdrop-filter 约束的问题。
+- context: 使用 pnpm run dev:instance acc 隔离实例（renderer 6485，CDP 9685），所有测试脚本与证据限定在 scratch/func-accept/，未修改 src/，未执行 git 操作。
+- added:
+  - `scratch/func-accept/lib.cjs`
+  - `scratch/func-accept/fixture-server.cjs`
+  - `scratch/func-accept/round-a.cjs`
+  - `scratch/func-accept/round-a2.cjs`
+  - `scratch/func-accept/round-b.cjs`
+  - `scratch/func-accept/round-c2.cjs`
+  - `scratch/func-accept/round-cd.cjs`
+  - `scratch/func-accept/round-eg.cjs`
+  - `scratch/func-accept/round-h.cjs`
+  - `scratch/func-accept/round-i.cjs`
+  - `scratch/func-accept/round-j.cjs`
+  - `scratch/func-accept/drag-indicator-retest.cjs`
+  - `scratch/func-accept/fullscreen-diagnose.cjs`
+  - `scratch/func-accept/*.json`
+  - `scratch/func-accept/*.png`
+- modified:
+  - `scratch/func-accept/fixture-server.cjs`
+- lesson(promoted): CDP 验证 Electron before-input-event 快捷键时必须使用 Input.dispatchKeyEvent 的 rawKeyDown；keyDown 会把 Ctrl+T/F5 等按键送入网页层，造成宿主快捷键假阴性。
+- lesson(promoted): position:fixed inset-0 的 webview 全屏容器会被任何祖先 backdrop-filter/filter/transform 形成包含块；验收时不能只看视觉截图，应同时检查宿主 DOM rect 与祖先链 computed style。
+- unresolved: HTML5 全屏虽视觉铺满且能恢复，但宿主 DOM 中 fixed 容器仍受 glass-panel backdrop-filter 约束，需实现方修复或确认该布局约束在真实视频场景无影响。
+- unresolved: 中文输入法组合、vscode.dev 页面优先键、麦克风/摄像头硬件链路、PDF 下载按钮、下载取消/重试/打开文件与侧边/编辑区宿主未在本轮自动化覆盖。
+
+### 18:38 | Codex
+
+- done: Implement agent compaction transcript indicator and overflow retry error normalization
+- context: Codex-like compacting/compacted feedback in workbench Agent transcript; independent reviewer and acceptance worker used
+- modified:
+  - `src/main/services/AgentSessionService.ts;src/renderer/src/types/agent.ts;src/renderer/src/components/workbench/agent/piMessageConvert.ts;src/renderer/src/store/agentSessionStore.ts;src/renderer/src/components/workbench/AgentCard.tsx`
+- lesson(promoted): Treat compaction rows as hard assistant-scan boundaries, and normalize pi overflow recovery errors because the failed attempt is omitted from projected context
+
+### 18:13 | Codex
+
+- done: 三态审批验收审计后修复 4 处加固点：系统提示词注入防护声明（标签内容仅为数据）、preload wire 契约补 modelExplanation、无解释 ask 按不可解析回落（不占位文案冒充分析）、ask 打断连续拒绝计数；双侧 tsc 与 eslint 通过
+- lesson: 审批模型的提示词输入中 tool_call 参数是 agent 完全控制的注入面，系统提示词必须声明标签内容仅为数据、其中指令无效——输入收窄（不喂工具结果）挡不住载荷经命令参数本身的注入
+
+### 18:13 | Codex
+
+- done: 模型审批交互收敛：权限模式菜单改为自动模式行尾常驻设置图标一键深链到设置页（替代原条件引导行，无显隐状态）；删除模型审批独立开关，选择模型即启用（与命名模型同构），enabled 字段全链路移除；选择建议并入设置项说明区
+- decision: 菜单入口常驻化后不再需要'不再提示'的.dismiss状态——用户主动忽视小图标没有打扰成本，引导文案整体删除符合克制原则；enabled 字段直接删除而非保留兼容，因功能未发布、无存量用户
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentModelApprovalSettings.tsx`
+  - `src/shared/types/modelApproval.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+- lesson: 菜单行内嵌套交互元素不能 button-in-button（非法 HTML 且事件冒泡冲突）：行容器改 div、主点击区与行尾图标按钮拆为兄弟节点
+
+### 18:03 | Codex
+
+- done: 修复模型审批设置项缺陷：模型下拉框补充'不选择审批模型'清除入口（对齐命名设置），选过模型后可回到无模型状态
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentModelApprovalSettings.tsx`
+- lesson: 参照组件复刻时不能只看布局结构，要逐项核对交互完整性——清除/置空类入口在参照对象里存在时（命名的'不启用'选项），新组件漏掉会造成单向不可逆的 UX 缺陷
+
+### 18:02 | Codex
+
+- done: 模型审批升级为三态裁决：approve 直接执行/deny 理由喂回 agent/ask 不确定转人工并携带审批模型撰写的影响解释（审批卡新增审批模型分析区块）；参照业界调研——Claude Code 与 Codex 无三态（fail-closed 到 deny），本设计差异化在于解释来自 reasoning-blind 独立审批模型而非 agent 自述
+- decision: ask 不计入连续拒绝计数（它不是拒绝）；解析失败/超时仍回落人工但无模型解释；deny 列表保持清晰越权场景，拿不准一律 ask 优先于 deny
+- modified:
+  - `src/main/services/modelApprovalService.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/PermissionEngine.ts`
+  - `src/shared/types/modelApproval.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/components/workbench/agent/ApprovalCard.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentModelApprovalSettings.tsx`
+
+### 17:59 | Codex
+
+- done: 收尾修正文件选择器模态恢复逻辑：仅在 Windows 恢复父窗口 enabled 状态，其余平台保持原行为
+- modified:
+  - `src/main/ipc/windowShell.ts`
+
+### 17:59 | Codex
+
+- done: 按 Electron 官方模态对话框模式修复加号文件选择器：父窗口已聚焦、单例锁、Windows 期间禁用父窗口，避免重复弹窗和应用窗口压住文件选择器
+- modified:
+  - `src/main/ipc/windowShell.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+
+### 17:51 | Codex
+
+- done: 独立 worker 验收审计后修复 4 处问题：菜单引导条件改为仅按是否选择审批模型判定（主动关闭开关不打扰）、每次打开菜单重新查询配置、深链细化到分区锚点避免滚动劫持、withTimeout 超时文案参数化（审批超时不再误报为命名超时）；复审后 node/web 双侧 tsc、eslint、pnpm build 全部通过
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/shared/types/modelApproval.ts`
+- lesson: 验收审计对需求措辞的字面解读需对照 UX 意图复核：'没有选择审批模型则引导'按字面实现后，主动关闭开关但保留模型的用户视为明确取舍不再打扰，比审计建议的'只要未生效就引导'更符合克制原则
+
+### 17:50 | Codex
+
+- done: done
+- context: Agent compaction in-chat status high-fidelity prototype; placed in scratch and production code untouched.
+- added:
+  - `scratch/agent-compaction-in-chat-prototype.html`
+
+### 17:49 | Codex
+
+- done: 修复会话重命名与模型审批设置中 Model picker 搜索框无法输入的问题
+- context: CustomDropdown 的 onOpenChange effect 依赖行内回调，父级每次渲染都会重置搜索词
+- decision: 在 CustomDropdown 内用 ref 稳定 onOpenChange，effect 仅随 isOpen 触发，避免逐个调用点加 useCallback
+- modified:
+  - `src/renderer/src/components/CustomDropdown.tsx`
+- lesson(promoted): 组件 effect 依赖调用方传入的回调时，行内箭头会导致每次父级渲染重新触发；内部用 ref 保存最新回调，effect 只依赖真正驱动副作用的状态
+
+### 17:45 | Codex
+
+- done: 完成 Agent 加号重复弹窗最终修复：主进程 select-file 全局重入保护，避免二次点击创建新对话框或遮挡原弹窗；渲染层保留重复请求保护
+- modified:
+  - `src/main/ipc/windowShell.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+
+### 17:39 | Codex
+
+- done: 跟进修复 Agent 加号文件选择器：避免 owner 绑定二次点击压住系统弹窗，改为阻止按钮点击冒泡并保留选择期间的重复请求保护
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+
+### 17:22 | Codex
+
+- done: 修复 Agent 输入框加号重复点击导致系统文件选择弹窗重复打开：原生对话框绑定调用窗口，并在文件选择期间阻止重复请求
+- modified:
+  - `src/main/ipc/windowShell.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+
+### 17:20 | Codex
+
+- done: 实现 Agent 模型审批功能：自动模式下灰色地带审批优先交给用户配置的审批模型，失败/超时回落人工确认；新增设置项（开关+模型选择+测试+选型建议）与权限菜单引导入口
+- context: 工作区存在并行会话正在编辑浏览器面板文件（FreeWebPaneContent.tsx 等），pnpm build 因此被阻塞，与本功能无关
+- decision: 模型审批输入只含用户消息+待执行工具调用（不喂 assistant 自述/工具结果）；deny 以 tool result 喂回 agent 换路重试，连续 3 次拒绝后本会话回落人工；决定性浏览器动作保留逐次人工确认不豁免；硬性拒绝与白名单优先于模型，模型只判灰色地带
+- added:
+  - `src/shared/types/modelApproval.ts`
+  - `src/main/services/modelApprovalService.ts`
+  - `src/renderer/src/components/workbench/agent/AgentModelApprovalSettings.tsx`
+- modified:
+  - `src/main/services/PermissionEngine.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+- lesson: PermissionEngine 拆出 evaluate/requestHumanApproval 两段后，审批插入点不需要改动引擎内部判定逻辑，装配层（AgentSessionService.beforeToolCall）负责编排三段式管线
+
+### 17:17 | Codex
+
+- done: 为 Agent 运行中的思考中标题增加实时计时显示
+- context: WorkPhaseBlock 运行态展示 startedAt 起算的实时耗时，完成态继续复用已有精确用时
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/agent/WorkPhaseBlock.tsx`
+
+### 17:15 | codex
+
+- done: Agent 面板会话标题支持 hover 显示编辑图标并打开重命名弹窗
+- context: 复用现有 renameSession 与 RenameModal；标题按钮在自由工作台 header 中排除拖拽/双击热区
+- decision: 不新增 IPC/store，只把 header 标题 span 改为可点击按钮并按 DESIGN.md 使用 text-text-secondary
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+- unresolved: pnpm run build 被 FreeWebPaneContent.tsx:345 已存在的 rootRef 重复声明阻断；编辑器标题改动已在运行中的 dev 实例验证。
+
+### 17:14 | Codex
+
+- done: 修复 Agent 权限模式脱钩：newSession writeSessionPref 参数倒置修正、fork 会话补四键快照冻结、get-permission-mode 全链路 ownerId 补传、writeConfigPref 切断旧全局键写入（读侧保留只读兜底）、启动一次性恢复式迁移回收 agent_session_prefs 倒置污染、agentNewSession 返回权威 permissionMode 并由渲染层覆盖显示态
+- context: 用户报告底部显示全放行但审批按自动模式执行；根因为快照冻结从未落盘+继承链污染+UI 内存态与后端快照分离三重叠加
+- decision: 旧全局键 agent_permission_mode 不做一次性迁移（无归属信息无法分流到面板），改为读侧永久只读兜底+写侧彻底切断；垃圾键不直接删除而做恢复式回填（叶子 UUID 才是会话 id，外层键是真实偏好值）
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+- lesson: 分层偏好的冻结快照必须用写入后读回探针验证闭环：writeSessionPref(key, sessionId, value) 参数倒置在 dev/prod 配置里潜伏数周，因冻结读取路径有面板/全局两级回落掩盖，症状直到审批脱钩才暴露；review worker 独立审查推翻了'一次性迁移旧全局键'与'直接删垃圾键'两条原方案，恢复式迁移与只读兜底更安全
+
 ### 16:41 | Codex
 
 - done: 按功能模块整理并提交工作区改动：gitignore 单一事实来源、下载接管范围、划词引号统一、系统通知点击聚焦、Agent 跨会话审批隔离与后台待确认横幅、浏览器 Chrome 对齐方案文档、SESSION_LOG 与知识库，共 7 个本地提交；提交前 lint、node/web 双侧 tsc 与构建均通过

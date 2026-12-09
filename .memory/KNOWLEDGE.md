@@ -70,6 +70,8 @@ Long-term reusable lessons, durable decisions, and recurring project gotchas. Do
 
 
 - **轮询式回复采集必须有空采熔断，否则平台 DOM 改版会让任务无限挂起（2026-12-08 chatgpt 实证）**：chatgpt 把回复容器从 data-message-author-role/MarkdownRoot-/testid 体系整体换成 data-content-search-unit-key=…:assistant/data-chatgpt-assistant-response 语义属性后，旧选择器零命中——提取脚本轮轮返回空串，poll() 的空读升级条件又要求 state.ready=false（输入框恒 ready 永不触发），任务卡死在 generating、web_search 的 waitTerminal 无限轮询。熔断设计两层：曾见过 busy 信号→busy 消失后空采 16 轮（≈24s）即可判 REPLY_EXTRACTION_FAILED（生成停止后正文已在 DOM，采不到=提取链路失效）；始终未见过 busy→须用 120 轮（≈180s）长熔断，因为无法区分长考/慢生成与提取失效，误杀代价比多等更大；生图/深度研究任务节奏更慢，两级各翻倍。配套事实：无头后台窗口不产帧，chatgpt 虚拟化会话流用 content-visibility 跳过未渲染 turn 的布局，getClientRects() 几何可见性会把已生成回复误判不可见——提取可见性只能用语义判定（display/visibility/opacity/hidden 祖先），innerText/innerHTML 对跳过排版的子树仍可用；新 DOM 用户气泡靠 [class*="group/user-message"] 排除（旧 author-role/testid 标记全失效）。
+- **UI 工具栏 AI 生图开关是纯本地状态+提示词前缀注入，禁止 DOM 开关链路（2026-12-09 自由工作台回归实证）**：ControlBar 自 4ad3e2f5 起即弃用 `ref.enableImageGeneration` DOM 点击——平台选择器脆弱、多数站点只要提示词说生图就自动调用生图模型，提示词前缀（`请严格按照以下要求生成一张或多张高质量图片：\n\n`）是唯一稳健路径。自由工作台重构时误把整条 DOM 链路（ref 方法 + `enable/disableImageGenerationForAll` + `generateEnable/DisableImageGenerationScript` 渲染层调用）带回 FreeUnifiedBar；新建工具栏/发送栏组件时只能在 handleSend 拼前缀、开关纯翻本地状态，渲染层生图 DOM 开关已全部删除。主进程 Agent `--gen-image`（AgentTaskService）是无人值守独立链路，其 DOM 生图开关经用户决策（2026-12-09 同日）同样判定不稳健，已从 AgentTaskService/selectors/webviewScripts 整体移除——生图完全靠提示词驱动，产物捕获（imageDownload 点击 + extract 兜底）保留。多入口复用同一功能时，弃用的实现路径应在文件头注释标注，防止重构时带回。
+
 ### 工作台编辑器
 
 - **受控与非受控混用时不要监听内部 markdown 反向同步**：组件同时接受 `initialMarkdown` 和内部编辑状态时，如果把内部 `markdown` 放进 effect 依赖，任何内部更新都会被判定为与外部不同并触发强制回滚。同步只应由外部显式变更触发；hover 操作按钮还要避免父子之间出现事件空隙导致 hover 闪退。
@@ -167,6 +169,7 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **行首 Backspace 的块转换语义必须是代码编辑器语义（2026-12-03）**：在 plain-content 块（代码块）行首无字符可删时，用户期望无操作而非块转换——任何把整块转成其他类型的转换本身即是破坏性意外。
 - **原子 inline 无法跨行是格式系统的结构性约束（2026-12-03）**：跨行格式化（多选区应用粗体等）的业界惯例是逐行段应用而非吞并换行原子；文档序遍历中 PM 位置连续性是最可靠的分段判据。
 - **SVG 定位 transform 与 CSS animation transform 冲突（2026-12-01）**：SVG 元素同时设置 transform="translate(...)" 属性与 CSS animation transform 时，CSS 会整体覆盖 SVG 定位属性导致元素飞回 (0,0)——必须分内外两层 g 元素：外层承担静态定位，内层 class 承担动效。
+- **超限 HTML（5–50MB Base64 内嵌图）渲染/可视化编辑解耦与快照池化边界（2026-12-09）**：HTML 渲染与可视化编辑走 `workbench-file://` 隔离 iframe（上限 `HTML_PREVIEW_MAX_BYTES=50MB`），`workbenchService.readFile` 超 5MB 源码保护时仍须返回 `fileUrl`，否则渲染/编辑同时失效；`activeFileOversized` 下 `activeFileContent` 为空串，因此未就绪的 `requestSerialization` 严禁回落返回 `activeFileContent`，`saveActiveFile` 须仅凭非空 `flushedHtmlContent` 放行写盘且不把大文本写入 Zustand，冲突拉取 `conflictDiskContent` 超限时置 `null`、`surfaceKeepAlive` 不保活 >5MB HTML。可视化编辑历史快照只在 `captureState`/`restoreState` 中对 `data:...;base64,...` 池化并受 30MB 预算淘汰，不修改实时 DOM 与 `serialize()`；`expandDataUris` 使用 `String.replace` 时必须传回调函数防止 `$&`/`$$` 破坏内容。
 
 ### TipTap/BlockNote 迁移内核
 
@@ -276,6 +279,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **全局键盘监听的编辑器归属与 `contentEditable` 防护（2026-12-07 实证）**：① `document`/`window` 级按键监听仅排除 `INPUT`/`TEXTAREA` 不足——`AgentComposerEditor` 等富文本输入框使用 `div[contentEditable]`，ProseMirror 失焦后仍保留逻辑块选区，导致外部输入 `Backspace`/`Space`/`Enter` 跨面板误删/聚焦代码块；通用输入区判断应统一包含 `target.isContentEditable`，编辑器快捷键必须通过 `isKeyboardEventOwnedByEditor`（校验 `event.target` 与 `document.activeElement` 双重落在本实例 `editorDom` 内并排除内嵌交互子控件）+ `useSurfaceActive()` 门控。② `CodeBlockFrame` 单选按键监听需保留在 `document` capture 阶段，不能下移到 `editorDom`，否则晚于 `marqueeSelection` 的 `editorDom` capture 监听注册，Mermaid 预览态按 `Space`/`Enter` 会被框选层截胡替换整块。
 
 ### React 状态与组件生命周期
+
+- **effect 依赖调用方回调时，行内箭头会让副作用在父级每次渲染后重跑**（2026-12-09 设置页 Model picker 搜索框实证）：`CustomDropdown` 的 `onOpenChange` effect 依赖数组含该回调，而两个调用点都传行内 `() => setQuery('')`；用户在搜索框输入 → query 更新 → 父级重渲染 → 回调 identity 变化 → effect 重跑并再次 `onOpenChange(false)` 清空搜索词，表现为“输入无效”。修法是在组件内用 ref 保存最新回调（单独 effect 更新 ref），副作用 effect 只依赖 `isOpen` 这类真实驱动状态；逐个调用点加 `useCallback` 只能挡住当前入口，新增调用点仍会复发。
 
 - **跨渲染执行注册/注销副作用的 ref 回调必须按实体键记忆化，内联箭头会每渲染冲刷注册表**（2026-12-07 kb 多平台保活实证）：map 渲染内 `ref={(ref) => {...}}` 的回调 identity 每次渲染都变，React 对同一 DOM 节点先 detach(null) 再 attach——若回调体里有注册表写入（webviewRefs/LRU 时间戳/wcId 反查注册），每次父级高频渲染（拖拽输入、focusFlash）都执行一遍注销+注册：LRU 的 `activeWebviewTimes` 被渲染频率而非用户活动刷新（淘汰序失真），detach 时注销的 wcId 在 reattach 无补偿（wcId 只在 onWebviewReady 登记一次）静默丢失。修法：`useRef<Map<key, callback>>` + `useCallback` 工厂按实体键缓存稳定回调实例，LRU 类时间戳只在首次 attach（previous 为空）写入。判别标准：ref 回调体只要不只是纯赋值，就要考虑记忆化。
 
@@ -565,6 +570,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **overflow 从 auto 切回 hidden 不会重置 scrollTop，折叠收起时必须显式归零**（2026-12-08 Agent 用户气泡实证）：展开态内嵌滚动容器（overflow-y-auto）滚到中部后收起，浏览器在 overflow 变为 hidden 后仍保留 scrollTop 偏移，裁剪后的内容会停留在展开时的滚动位置而非开头——用户看到的是中段残影。修复姿势：`useLayoutEffect` 监听折叠态，收起时对滚动容器写 `scrollTop = 0`（layout 阶段写入避免首帧闪现旧位置）。
 
 - **保活文件视图中的 body portal 必须跟随 surfaceActive 清理**（2026-12-08 图片悬浮工具条实证）：文件视图保活后隐藏 MarkdownEditor 仍挂载，`createPortal` 到 `document.body` 的悬浮 UI 不受内容区 `content-visibility` / `pointer-events` 约束；只监听 `activeFilePath` 处理不了「切到另一个文件视图」。正确做法是订阅 `useSurfaceActive()`，失活时取消 hover RAF 并清空 hover/menu/lightbox 状态，同时用 `surfaceActive && ...` 门控 portal 渲染。CDP 验收可保持指针不动，从旧文档切换到新文档，断言 `.mc-image-hover-pill` 由 1 变 0。
+
+- **HTML5 全屏的 fixed inset-0 覆盖层会被任何祖先 backdrop-filter/filter/transform 形成包含块（2026-12-09 浏览器面板验收实证）**：`backdrop-filter`（哪怕只是 `.glass-panel` 常驻模糊）在 Chromium 中会让后代 `position:fixed` 不再相对视口定位，导致面板容器虽加了 `fixed inset-0 z-modal` 仍被约束在原 pane 矩形内；Electron webview guest 的 HTML 全屏画面又可能经独立合成路径视觉上铺满屏幕，截图与真实用户观感会掩盖 DOM 布局缺陷。验收必须同时检查宿主 DOM rect 与祖先链 computed style，不能只信截图；实现侧在全屏态需要移除/旁路该祖先链上的 backdrop-filter，或保证 fixed 容器不落在其内部。
 
 ### 窗口、划词与快捷键
 
@@ -1115,6 +1122,7 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **内核 `prompt()` 的 promise 在 idle 路径下直到整个 run 结束（agent_settled 发射完毕）才 settle**，不是"提交后即 settle"——做入站窗口/时序推演时不能按字面假设。
 - **压缩执行期间 `prompt()` 被硬拒绝**（"Cannot submit a prompt while compaction is in progress"）：压缩的摘要调用长达数秒到几十秒且常发生在 run 刚结束的高频输入窗口，宿主必须在 `compaction_end` 后补发用户消息；补发多条时运行中一律按 followUp 语义投递（空闲时内核忽略该参数、启动正常 run），不用原始 steer（会打断前条消息的回合）；且 `followUp()` 在空闲态只入队不自举 run（已知内核限制，窗口极小）。
 - pi/pi-agent-core **无任何循环检测与重复工具调用轮次上限**（已穷尽检索验证）；业界参考：Gemini CLI 连续相同失败工具调用熔断阈值 5 次，Claude Code 无硬上限靠模型自纠，Codex CLI 曾有无界循环 bug 报告。宿主侧做循环检测的正确姿势是 inline extension 复用 `tool_call`/`tool_result` 钩子：指纹=工具名+规范化参数+失败结果仅连续计数，成功/不同调用即重置，第 N 次相同失败用 `tool_call` 的 `{block:true,reason}` 拦截并把"换方法"的反馈留给模型（拦截即反馈，优于硬终止会话）。
+- **压缩提示行必须作为渲染层 assistant 扫描的硬边界，overflow 恢复错误要在 `compaction_end` 规范化（2026-12-09 压缩 UI 验收实证）**：一旦在消息流里插入持久 `system` 压缩行，所有"找最后一条 assistant"的逻辑都不能越过它回写压缩前历史段，否则 overflow 重试的 `message_start` 会复用压缩线前的空 assistant 占位，使新回答视觉上跑到压缩线之前。pi 的 overflow 恢复会先 `_omitRecoveryAttempt` 用 `context_edit` 把失败尝试从投影上下文持久剔除，再压缩重试；因此实时 UI 在 `reason === 'overflow' && willRetry === true` 的成功 `compaction_end` 中也应把最后一条 assistant 的 `error` 清掉——它是一次被丢弃的中间尝试，不是终局失败。若随后重试失败，新 assistant 会在压缩线后独立标错，不能为了保留旧错误而牺牲恢复成功的语义。恢复链路不要另写 custom entry：pi 的 compaction entry 已投影为 `role: 'compactionSummary'`，转成轻量 system 行即可。
 
 ### 工具结果内联图片与旧图清理（pi 内核契约）
 
@@ -1194,6 +1202,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 
 ### 原型与视觉验收
+
+- **CDP 验收 Electron `before-input-event` 快捷键必须用 `Input.dispatchKeyEvent` 的 `rawKeyDown`（2026-12-09 浏览器快捷键验收实证）**：`keyDown` 会把 Ctrl+T/W/L、F5、F12 这类浏览器保留键按页面输入路径送入 guest，绕过 Electron 主进程 `before-input-event`，宿主快捷键全部假阴性；正确矩阵是带 Ctrl/Alt/F 键的系统键用 `rawKeyDown`、普通字符输入用 `Input.insertText`。探针还应同时记录 guest keydown 日志作为旁证：宿主命令生效时网页不应收到该键。
 
 - **CDP 行为验收的 DOM 选择器要按几何特征过滤目标元素，同 title/class 的重复元素是常态**（2026-12-07 splitter 拖拽验收实证）：Electron 应用窗口顶栏与内容区常存在同 title 的拖拽柄（「拖拽调整侧边栏宽度」顶栏 38px 窗口拖拽柄 vs 工作区全高分栏 splitter），`querySelector` 首个命中或 `offsetParent !== null` 过滤都无法区分（两者都可见）——测试对着错误元素派发事件得到恒零 delta，极易误判为功能 bug。判别用几何特征（高度 > 100、x 坐标区间、父链类名），且任何拖拽类验收 delta 为零时先 dump 全部候选元素几何再下结论。另外合成 PointerEvent 没有真实指针，`setPointerCapture` 必抛 NotFoundError——实现侧应对其 try/catch 容错（捕获失败不阻断 window 级 move/up 监听链路），既提升真实环境健壮性也让 CDP 验收可行。
 
