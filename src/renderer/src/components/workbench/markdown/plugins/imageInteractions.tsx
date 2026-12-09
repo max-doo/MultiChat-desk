@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useBlockNoteEditor, useEditorDOMElement } from '@blocknote/react'
 import { useWorkbenchStore } from '../../../../store/workbenchStore'
+import { useSurfaceActive } from '../../../../store/workbenchPaneContext'
 import { AppIcon } from '../../../icons/AppIcon'
 import WorkbenchImageLightbox, { type LightboxImageItem } from '../../WorkbenchImageLightbox'
 import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
@@ -60,6 +61,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
   const editor = useBlockNoteEditor()
   const editorDom = useEditorDOMElement(editor)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
+  const surfaceActive = useSurfaceActive()
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const openInSystem = useWorkbenchStore((s) => s.openInSystem)
   const revealFile = useWorkbenchStore((s) => s.revealFile)
@@ -128,7 +130,21 @@ export function MarkdownImageInteractions(): JSX.Element | null {
   useEffect(() => {
     closeLightbox()
     setMenu(null)
+    setHover(null)
   }, [activeFilePath, closeLightbox])
+
+  // 保活视图失活后组件仍存活，portal 不受内容区隐藏影响；
+  // 必须主动清空，否则旧文档的悬浮工具条会留在新文档上。
+  useEffect(() => {
+    if (surfaceActive) return
+    if (hoverRafRef.current) {
+      cancelAnimationFrame(hoverRafRef.current)
+      hoverRafRef.current = 0
+    }
+    closeLightbox()
+    setMenu(null)
+    setHover(null)
+  }, [surfaceActive, closeLightbox])
 
   const findImageBlock = useCallback(
     (blockId: string): unknown | null => {
@@ -436,13 +452,13 @@ export function MarkdownImageInteractions(): JSX.Element | null {
   return (
     <>
       <WorkbenchImageLightbox
-        open={open}
+        open={surfaceActive && open}
         items={items}
         activeIndex={activeIndex}
         onSelectIndex={setActiveIndex}
         onClose={closeLightbox}
       />
-      {hover &&
+      {surfaceActive && hover &&
         createPortal(
           // 悬停工具条（查看大图/外部打开/路径）：渲染层静态路径标签由 uxStyles 隐藏，
           // 避免同一位置两块胶囊重叠
@@ -510,7 +526,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
           </div>,
           document.body
         )}
-      {menu && menuTarget &&
+      {surfaceActive && menu && menuTarget &&
         createPortal(
           <div
             ref={menuRef}
