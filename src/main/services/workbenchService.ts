@@ -60,7 +60,9 @@ import { listIgnoredPaths, recordWorkspaceMove, invalidateRepoCache } from './gi
 import {
   appendGitignorePatterns,
   createGitignoreMatcher,
-  DEFAULT_GITIGNORE
+  DEFAULT_GITIGNORE,
+  MULTIDECK_HIDDEN_SUBDIRS,
+  MULTIDECK_IGNORE_PATTERNS
 } from './gitignoreService'
 import type {
   DefaultWorkspaceInfo,
@@ -85,16 +87,8 @@ const INTERNAL_DIR_NAMES = new Set(['.git', '.trash'])
 // 但其数据子目录是机器管理的内部状态（与 .git 内部文件同性质）：
 // 无条件硬隐藏、不依赖用户可编辑的 .gitignore——编辑 office 备份会摧毁
 // 唯一的恢复副本，diff-review blob 进搜索结果会像重复文档一样误导打开。
-const MULTIDECK_HIDDEN_SUBDIRS = new Set([
-  'annotations',
-  'diff-review',
-  'frontmatter-backup',
-  'office-backup',
-  'image',
-  'task-results',
-  'cache',
-  'logs'
-])
+// 子目录清单与 gitignore 忽略规则同源（gitignoreService.MULTIDECK_HIDDEN_SUBDIRS）
+const MULTIDECK_HIDDEN_SUBDIR_SET = new Set<string>(MULTIDECK_HIDDEN_SUBDIRS)
 
 const BLOCKED_IMPORT_NAMES = new Set(['.git', '.multideck', '.trash'])
 
@@ -283,7 +277,7 @@ function isInternalPath(relativePosix: string): boolean {
 function isMultideckInternalPath(relativePosix: string): boolean {
   const segments = relativePosix.split('/')
   if (segments[0] !== '.multideck' || segments.length < 2) return false
-  return MULTIDECK_HIDDEN_SUBDIRS.has(segments[1])
+  return MULTIDECK_HIDDEN_SUBDIR_SET.has(segments[1])
 }
 
 function createEntryFilter(
@@ -514,7 +508,7 @@ export async function activateWorkspaceOwner(
   authorizeWorkspaceRoot(resolved)
   invalidateRepoCache(resolved)
   watchWorkspace(resolved)
-  await ensureAnnotationGitignore(resolved)
+  await ensureMultideckGitignore(resolved)
   return { workspaceRoot: resolved, owners: [...registration.owners] }
 }
 
@@ -1018,10 +1012,13 @@ export function isWorkspaceAccessible(workspaceRoot: string): boolean {
   return isWorkspaceRegistered(workspaceRoot) || isAuthorizedWorkspaceRoot(workspaceRoot)
 }
 
-async function ensureAnnotationGitignore(workspaceRoot: string): Promise<void> {
+// 既有工作区的 gitignore 保险：把 .multideck 数据子目录的忽略规则补齐到与
+// 文件树硬隐藏清单一致——文件树里不可见的文件不应出现在用户的 git status 里。
+// 幂等增量追加，用户手写的规则与注释不受影响。
+async function ensureMultideckGitignore(workspaceRoot: string): Promise<void> {
   await appendGitignorePatterns(
     workspaceRoot,
-    ['.multideck/annotations/', '.multideck/frontmatter-backup/', '.multideck/office-backup/'],
+    [...MULTIDECK_IGNORE_PATTERNS],
     '# 应用生成物'
   )
     .catch(() => undefined)
@@ -1111,7 +1108,7 @@ export async function setWorkspaceSettings(
   const temporary = `${filePath}.${randomUUID()}.tmp`
   await fsWriteFile(temporary, JSON.stringify(next, null, 2), 'utf-8')
   await rename(temporary, filePath)
-  await ensureAnnotationGitignore(workspaceRoot)
+  await ensureMultideckGitignore(workspaceRoot)
   return { conversationDir: normalized }
 }
 
@@ -1199,7 +1196,7 @@ export async function ensureDefaultWorkspace(
 
   await seedDefaultWorkspaceContent(defaultPath)
   await ensureDefaultGitignore(defaultPath).catch(() => undefined)
-  await ensureAnnotationGitignore(defaultPath)
+  await ensureMultideckGitignore(defaultPath)
 
   if (stored !== defaultPath) {
     store.set(DEFAULT_WORKSPACE_STORE_KEY, defaultPath)

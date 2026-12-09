@@ -75,17 +75,26 @@ const BUILD_PATTERNS = [
 ]
 const EDITOR_PATTERNS = ['*.swp', '*.swo', '.history/']
 const IDE_PATTERNS = ['.idea/', '.vscode/']
-// 应用生成物：保留 .multideck 下的配置与审阅记录，只忽略可再生成的产物
-const APP_STATE_PATTERNS = [
-  '.multideck/annotations/',
-  '.multideck/diff-review/',
-  '.multideck/frontmatter-backup/',
-  '.multideck/office-backup/',
-  '.multideck/image/',
-  '.multideck/task-results/',
-  '.multideck/cache/',
-  '.multideck/logs/'
-]
+// .multideck 数据子目录的权威清单（唯一事实来源）：
+// 机器管理的内部状态，与 .git 内部文件同性质——文件树/搜索无条件硬隐藏
+// （workbenchService 消费），新建工作区默认 gitignore 与既有工作区
+// 保险追加（ensureMultideckGitignore）也从这里派生。
+// 其中的用户资产（审阅基线、批注等）跨机连续性由备份迁移体系承担，
+// 不进版本库：blob 复制文档全文、易失且会在 diff 中制造噪音。
+export const MULTIDECK_HIDDEN_SUBDIRS = [
+  'annotations',
+  'diff-review',
+  'frontmatter-backup',
+  'office-backup',
+  'image',
+  'task-results',
+  'cache',
+  'logs'
+] as const
+
+// .multideck 数据子目录的 gitignore 模式：与文件树硬隐藏规则同源，
+// 新建工作区默认值与既有工作区保险追加共用
+export const MULTIDECK_IGNORE_PATTERNS = MULTIDECK_HIDDEN_SUBDIRS.map(dir => `.multideck/${dir}/`)
 // Obsidian 的设备本地状态：窗口布局、缓存会随设备变化，不适合进版本控制
 const OBSIDIAN_STATE_PATTERNS = [
   '.obsidian/workspace.json',
@@ -180,9 +189,9 @@ export const GITIGNORE_CATEGORIES: GitignoreCategory[] = [
   {
     id: 'app-state',
     label: '应用生成物',
-    description: '保留 .multideck 配置与审阅记录，只忽略产物',
+    description: '批注、审阅基线、缓存等 .multideck 内部状态（跨机迁移走备份）',
     recommended: true,
-    patterns: APP_STATE_PATTERNS
+    patterns: [...MULTIDECK_IGNORE_PATTERNS]
   },
   {
     id: 'obsidian-state',
