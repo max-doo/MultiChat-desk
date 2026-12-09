@@ -55,10 +55,18 @@ function CustomDropdown<T = string>({
   const menuRef = useRef<HTMLDivElement>(null)
   const [menuPositioned, setMenuPositioned] = useState(false)
 
+  // onOpenChange 的调用方常以行内箭头函数传入，每次父级渲染都会换新引用。
+  // 直接放进 effect 依赖会让菜单打开期间的任意父级更新（例如搜索框输入）
+  // 重新触发 onOpenChange，关闭类回调随即清空输入。这里只跟随 isOpen 触发。
+  const onOpenChangeRef = useRef(onOpenChange)
   useEffect(() => {
-    onOpenChange?.(isOpen)
+    onOpenChangeRef.current = onOpenChange
+  }, [onOpenChange])
+
+  useEffect(() => {
+    onOpenChangeRef.current?.(isOpen)
     if (!isOpen) setMenuPositioned(false)
-  }, [isOpen, onOpenChange])
+  }, [isOpen])
 
   const selectedOption = options.find(opt => opt.value === value)
   const displayText = customDisplayText || selectedOption?.label || placeholder

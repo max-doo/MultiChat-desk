@@ -17,6 +17,7 @@ import { AgentWorkspaceCapsule } from './AgentWorkspaceCapsule'
 import { isFileMentioned } from './filePathUtils'
 import WorkbenchImageLightbox, { type LightboxImageItem } from '../WorkbenchImageLightbox'
 import { MC_MARKDOWN_BLOCK_MIME } from '../markdown/blockDragState'
+import { useAppStore } from '../../../store/appStore'
 
 interface AtMention {
   query: string
@@ -104,6 +105,10 @@ export function AgentComposer(): JSX.Element {
   const handleCloseModelPicker = useCallback(() => setModelPickerOpen(false), [])
   const [lightboxIndex, setLightboxIndex] = useState(-1)
   const lastPickerReqRef = useRef(modelPickerOpenRequest)
+  const filePickerOpenRef = useRef(false)
+  // 模型审批的配置入口是自动模式行尾的常驻设置图标（一键深链到设置页），
+  // 不随配置状态显隐，因此无需查询审批配置。
+  const openSettings = useAppStore((s) => s.openSettings)
 
   useEffect(() => {
     if (modelPickerOpenRequest > lastPickerReqRef.current) {
@@ -361,6 +366,8 @@ export function AgentComposer(): JSX.Element {
   }
 
   const handleSelectFiles = async (): Promise<void> => {
+    if (filePickerOpenRef.current) return
+    filePickerOpenRef.current = true
     try {
       if (window.api?.selectFile) {
         const filePath = await window.api.selectFile()
@@ -370,6 +377,8 @@ export function AgentComposer(): JSX.Element {
       }
     } catch {
       // ignore
+    } finally {
+      filePickerOpenRef.current = false
     }
   }
 
@@ -656,7 +665,10 @@ export function AgentComposer(): JSX.Element {
             <button
               type="button"
               disabled={!isWorkspaceReady}
-              onClick={() => void handleSelectFiles()}
+              onClick={(e) => {
+                e.stopPropagation()
+                void handleSelectFiles()
+              }}
               className="w-7 h-7 rounded-lg hover:bg-slate-200/70 disabled:opacity-40 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-gray-200"
               title="添加附件 / 注入文件路径"
             >
@@ -689,20 +701,22 @@ export function AgentComposer(): JSX.Element {
                       const item = permissionModeLabels[mode]
                       const isCurrent = permissionMode === mode
                       return (
-                        <button
+                        <div
                           key={mode}
-                          type="button"
-                          onClick={() => {
-                            void setPermissionMode(mode)
-                            setAccessMenuOpen(false)
-                          }}
-                          className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between transition-colors ${
+                          className={`w-full rounded-lg flex items-center justify-between transition-colors ${
                             isCurrent
                               ? 'bg-blue-50/75 dark:bg-primary/15 font-medium'
                               : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
                           }`}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void setPermissionMode(mode)
+                              setAccessMenuOpen(false)
+                            }}
+                            className="flex items-center gap-2 min-w-0 flex-1 text-left px-2.5 py-2"
+                          >
                             <div
                               className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
                                 mode === 'auto'
@@ -726,11 +740,26 @@ export function AgentComposer(): JSX.Element {
                                 {item.desc}
                               </div>
                             </div>
+                          </button>
+                          <div className="flex items-center shrink-0 pr-1.5">
+                            {isCurrent && (
+                              <AppIcon name="check" size={14} className="text-primary shrink-0 ml-1.5" />
+                            )}
+                            {mode === 'auto' && (
+                              <button
+                                type="button"
+                                title="配置模型审批"
+                                onClick={() => {
+                                  setAccessMenuOpen(false)
+                                  openSettings('personalization', 'settings-section-model-approval')
+                                }}
+                                className="ml-1 flex h-6 w-6 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/[0.06] hover:text-text-primary dark:hover:bg-white/10"
+                              >
+                                <AppIcon name="settings" size={13} className="shrink-0" />
+                              </button>
+                            )}
                           </div>
-                          {isCurrent && (
-                            <AppIcon name="check" size={14} className="text-primary shrink-0 ml-1.5" />
-                          )}
-                        </button>
+                        </div>
                       )
                     })}
                   </div>

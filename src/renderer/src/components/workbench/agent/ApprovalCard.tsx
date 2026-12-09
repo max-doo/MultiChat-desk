@@ -93,6 +93,21 @@ export function ApprovalCard({ request }: ApprovalCardProps): JSX.Element {
             </div>
           )}
 
+          {/* 审批模型的影响分析：仅在模型裁决"不确定转人工"时存在。
+              解释者是 reasoning-blind 的审批模型而非执行 agent——不受 agent
+              自我辩护影响，但仍是模型输出，必须明确标注来源与不确定性。 */}
+          {request.modelExplanation && (
+            <div className="mt-2 rounded-lg border border-sky-200/80 bg-sky-50/80 px-2.5 py-2 dark:border-sky-500/25 dark:bg-sky-500/10">
+              <div className="flex items-center gap-1 text-caption font-medium text-sky-700 dark:text-sky-300">
+                <AppIcon name="auto_awesome" size={12} className="shrink-0" />
+                <span>审批模型分析</span>
+              </div>
+              <div className="mt-1 text-caption text-text-primary leading-relaxed select-text">
+                {request.modelExplanation}
+              </div>
+            </div>
+          )}
+
           {commandOrDetail && (
             <div className="mt-2">
               <button

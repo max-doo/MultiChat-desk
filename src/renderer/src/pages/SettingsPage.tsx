@@ -7,7 +7,8 @@ import {
   IMAGE_GENERATION_SUPPORTED_MODEL_IDS,
   type ModelConfig,
   type ProductMode,
-  type ProductModeConfig
+  type ProductModeConfig,
+  type SettingsPageId
 } from '../store/appStore'
 import { useUpdateReminder } from '../hooks/useUpdateState'
 import { formatFileSize } from '../utils/formatBytes'
@@ -25,6 +26,7 @@ import {
   AgentProviderContent
 } from '../components/workbench/agent/AgentProviderSettings'
 import { AgentSessionNamingSettings } from '../components/workbench/agent/AgentSessionNamingSettings'
+import { AgentModelApprovalSettings } from '../components/workbench/agent/AgentModelApprovalSettings'
 import { AgentSkillsSettings } from '../components/workbench/agent/AgentSkillsSettings'
 import { AgentMcpSettings } from '../components/workbench/agent/AgentMcpSettings'
 import { AgentGlobalRulesSettings } from '../components/workbench/agent/AgentGlobalRulesSettings'
@@ -35,15 +37,6 @@ import { AgentNotifySettings } from '../components/workbench/agent/AgentNotifySe
 import { BrowserHistorySettings } from '../components/free/web/history/BrowserHistorySettings'
 import { AppIcon, type AppIconName } from '../components/icons/AppIcon'
 import type { BackupAssetGroup, BackupPreview, BackupRestoreResult } from '../../../shared/types/backup'
-
-type SettingsPageId =
-  | 'interface'
-  | 'models'
-  | 'personalization'
-  | 'agent'
-  | 'shortcuts'
-  | 'data'
-  | 'about'
 
 interface NavPageItem {
   id: SettingsPageId
@@ -600,6 +593,12 @@ function PersonalizationSettingsPageSection({ active }: { active: boolean }): JS
             <AgentSessionNamingSettings />
           </div>
         </section>
+        <section id="settings-section-model-approval">
+          <SectionHeader icon="verified_user" title="模型审批" />
+          <div className="rounded-xl glass-panel p-4">
+            <AgentModelApprovalSettings />
+          </div>
+        </section>
         <section>
           <SectionHeader icon="summarize" title="总结提示词" />
           <SummaryPromptSettings />
@@ -616,8 +615,27 @@ function PersonalizationSettingsPageSection({ active }: { active: boolean }): JS
 export default function SettingsPage(): JSX.Element {
   const { hasUpdate } = useUpdateReminder()
 
-  const [activePage, setActivePage] = useState<SettingsPageId>('interface')
+  // 深链支持：openSettings(targetPage) 写入的一次性目标分页在挂载时消费。
+  const pendingSettingsPage = useAppStore((s) => s.pendingSettingsPage)
+  const pendingSettingsAnchor = useAppStore((s) => s.pendingSettingsAnchor)
+  const clearPendingSettingsPage = useAppStore((s) => s.clearPendingSettingsPage)
+  const [activePage, setActivePage] = useState<SettingsPageId>(pendingSettingsPage ?? 'interface')
   const scrollContainerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!pendingSettingsPage) return
+    clearPendingSettingsPage()
+    if (pendingSettingsAnchor) {
+      // 深链目标分区（如模型审批）：等待渲染完成后滚动到位；无锚点的普通
+      // 分页深链不滚动，避免劫持到其他分区的视线。
+      const timer = window.setTimeout(() => {
+        document
+          .getElementById(pendingSettingsAnchor)
+          ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      }, 60)
+      return () => window.clearTimeout(timer)
+    }
+  }, [pendingSettingsPage, pendingSettingsAnchor, clearPendingSettingsPage])
 
   const handleNavClick = useCallback((id: SettingsPageId) => {
     setActivePage(id)

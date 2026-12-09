@@ -77,6 +77,10 @@ export interface ApprovalRequest {
   createdAt?: number
   /** 白领可读的人话审批叙事；由主进程规则生成，不含模型输出。 */
   narration?: ApprovalNarration
+  /** 审批模型的用户-facing 影响解释：仅在模型裁决为"不确定，转人工"时存在。
+   *  与 narration 不同——这是审批模型（reasoning-blind，与执行 agent 无利益关系）
+   *  对该命令实际作用与影响的分析，渲染层需明确标注其来源。 */
+  modelExplanation?: string
   /** Worker（子 Agent）归因：审批来自子会话时携带。sessionId 已是父会话 id（路由键），
    *  渲染层据此把审批归入父会话实例并按 workerMeta 渲染"来自 Worker xxx"归因头。 */
   workerId?: string
@@ -104,6 +108,11 @@ export interface ToolCheckResult {
   reason?: string
   readOnlyCommand?: boolean
   narration?: ApprovalNarration
+  /**
+   * 人工专属确认：决定性浏览器动作（支付/发布/删除等词表命中）被产品决策为
+   * 逐次人工确认，模型审批不得豁免此类动作。仅对 needsApproval=true 有意义。
+   */
+  humanOnly?: boolean
 }
 
 const ALLOWLIST_STORE_KEY = 'agent_permission_allowlist'
@@ -935,6 +944,12 @@ export class PermissionEngine {
       return { allowed: false, reason: result.reason, readOnlyCommand }
     }
     let narration: ApprovalNarration | undefined
+    // 决定性浏览器动作（发布/支付/删除等词表命中）是产品层面的逐次人工确认
+    // 决策，不走模型审批豁免。
+    const humanOnly = Boolean(
+      browserVerdict?.consequential &&
+        (normTool === 'browser_click' || normTool === 'browser_type' || normTool === 'browser_navigate')
+    )
     try {
       const shellTokens = result.command?.normalized ? tokenizeCommand(result.command.normalized) : []
       const browserReasonCode =
@@ -975,7 +990,8 @@ export class PermissionEngine {
       needsApproval: true,
       reason: result.reason,
       readOnlyCommand,
-      narration
+      narration,
+      humanOnly
     }
   }
 
@@ -999,6 +1015,26 @@ export class PermissionEngine {
       return { allowed: false, reason: check.reason, readOnlyCommand: check.readOnlyCommand }
     }
 
+    return this.requestHumanApproval({ sessionId, toolCallId, toolName, args, check, attribution })
+  }
+
+  /**
+   * 发起人工审批弹窗并等待裁决（10 分钟超时即拒绝）。
+   * 与 checkToolPermissionAsync 分离暴露，供装配层在规则判定之后、人工确认之前
+   * 插入其他审批路径（如模型审批）：模型不可判/出错/超时时回落到这里，
+   * 行为与插入前完全一致。
+   */
+  public requestHumanApproval(params: {
+    sessionId: string
+    toolCallId: string
+    toolName: string
+    args: Record<string, unknown>
+    check: ToolCheckResult
+    attribution?: ApprovalAttribution
+    /** 审批模型"不确定转人工"时附带的影响解释（用户-facing）。 */
+    modelExplanation?: string
+  }): Promise<{ allowed: boolean; reason?: string; readOnlyCommand?: boolean }> {
+    const { sessionId, toolCallId, toolName, args, check, attribution, modelExplanation } = params
     const requestId = randomUUID()
     const request: ApprovalRequest = {
       requestId,
@@ -1009,6 +1045,7 @@ export class PermissionEngine {
       reason: check.reason || `Tool execution requires confirmation: ${toolName}`,
       createdAt: Date.now(),
       narration: check.narration,
+      ...(modelExplanation ? { modelExplanation } : {}),
       ...(attribution
         ? {
             workerId: attribution.workerId,

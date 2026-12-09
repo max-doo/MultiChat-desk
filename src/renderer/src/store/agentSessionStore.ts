@@ -89,8 +89,38 @@ interface PiEventPayload {
   name?: string
 }
 
+interface PiCompactionEventResult {
+  summary?: string
+  firstKeptEntryId?: string
+  tokensBefore?: number
+  estimatedTokensAfter?: number
+}
+
 function getAgentApi(): AgentIpcApi {
   return window.api as unknown as AgentIpcApi
+}
+
+function findLastAssistantIndex(messages: AgentMessage[]): number {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const role = messages[i].role
+    if (role === 'assistant') return i
+    // 压缩提示是会话内不可跨越的回合边界：压缩线之前的 assistant 属于已被
+    // 压缩的历史段，后续收尾/流式更新不能回写进去。system 行之外的其它
+    // 非 assistant（如 user）只是同段内的插入项，不阻断扫描。
+    if (role === 'system') return -1
+  }
+  return -1
+}
+
+function updateLastAssistantMessage(
+  messages: AgentMessage[],
+  updater: (message: AgentMessage) => AgentMessage
+): AgentMessage[] {
+  const idx = findLastAssistantIndex(messages)
+  if (idx < 0) return messages
+  const next = [...messages]
+  next[idx] = updater(next[idx])
+  return next
 }
 
 function normalizeWorkspaceKey(p?: string | null): string {
@@ -607,7 +637,7 @@ function createAgentSessionStore(
   },
   fetchPermissionMode: async () => {
     try {
-      const res = await getAgentApi().agentGetPermissionMode(get().currentSessionId ?? undefined)
+      const res = await getAgentApi().agentGetPermissionMode(get().currentSessionId ?? undefined, instanceKey)
       if (res.success && res.data) {
         const normalized: AgentPermissionMode =
           res.data === 'auto' || res.data === 'bypass' ? res.data : 'auto'
@@ -876,6 +906,12 @@ function createAgentSessionStore(
           foreignReview: false,
           sessionStatus: null,
           isCompacting: false,
+          // 后端权威模式覆盖显示态：底部标签必须与审批实际取值同源，
+          // 与 resumeSession 的恢复逻辑对称。
+          permissionMode:
+            res.data?.permissionMode === 'auto' || res.data?.permissionMode === 'bypass'
+              ? res.data.permissionMode
+              : s.permissionMode,
           snapshot: clearSnapshotUsage(s.snapshot)
         }))
         reconcilePinnedSessions(instanceKey, sessionId, prevSessionId)
@@ -1293,15 +1329,14 @@ function createAgentSessionStore(
       set((s) => {
         const next = new Set(s.runningSessionIds)
         next.delete(sessionId)
-        const msgs = [...s.messages]
-        const lastIdx = msgs.length - 1
-        if (s.currentSessionId === sessionId && lastIdx >= 0 && msgs[lastIdx].role === 'assistant') {
-          msgs[lastIdx] = {
-            ...msgs[lastIdx],
-            status: 'error',
-            error: readable
-          }
-        }
+        const msgs =
+          s.currentSessionId === sessionId
+            ? updateLastAssistantMessage(s.messages, (m) => ({
+                ...m,
+                status: 'error' as const,
+                error: readable
+              }))
+            : s.messages
         return {
           runningSessionIds: next,
           isRunning: s.currentSessionId === sessionId ? false : s.isRunning,
@@ -1340,11 +1375,7 @@ function createAgentSessionStore(
           isRunning: s.currentSessionId === sessionId ? false : s.isRunning,
           retryingBySession: retrying,
           pendingApprovals: [],
-          messages: s.messages.map((m, idx) =>
-            idx === s.messages.length - 1 && m.role === 'assistant'
-              ? { ...m, status: 'aborted' }
-              : m
-          )
+          messages: updateLastAssistantMessage(s.messages, (m) => ({ ...m, status: 'aborted' as const }))
         }
       })
       // 主进程 cancelPendingApprovalsForSession 不产生推送：广播让其他实例
@@ -1679,7 +1710,7 @@ function createAgentSessionStore(
     try {
       const res = await getAgentApi().agentGetSessionStatus(requestedSessionId, instanceKey)
       if (res.success && get().currentSessionId === requestedSessionId) {
-        set({ sessionStatus: res.data ?? null })
+        set({ sessionStatus: res.data ?? null, isCompacting: res.data?.compaction?.isCompacting ?? false })
       }
     } catch (err) {
       console.warn('[agentSessionStore] fetchSessionStatus error:', err)
@@ -2086,8 +2117,7 @@ function createAgentSessionStore(
             // session currently on screen
             messages:
               sessionId === currentSessionId
-                ? s.messages.map((m, idx) => {
-                    if (idx !== s.messages.length - 1 || m.role !== 'assistant') return m
+                ? updateLastAssistantMessage(s.messages, (m) => {
                     if (event.error) {
                       return {
                         // 同步失败（No API key 等）：无论此前是占位 running 还是续跑前的
@@ -2156,9 +2186,7 @@ function createAgentSessionStore(
             ),
             messages:
               sessionId === currentSessionId
-                ? s.messages.map((m, idx) =>
-                    idx === s.messages.length - 1 &&
-                    m.role === 'assistant' &&
+                ? updateLastAssistantMessage(s.messages, (m) =>
                     m.status === 'running'
                       ? {
                           ...m,
@@ -2213,9 +2241,7 @@ function createAgentSessionStore(
             ),
             messages:
               sessionId === currentSessionId
-                ? s.messages.map((m, idx) =>
-                    idx === s.messages.length - 1 &&
-                    m.role === 'assistant' &&
+                ? updateLastAssistantMessage(s.messages, (m) =>
                     m.status === 'running'
                       ? { ...m, status: event.aborted ? 'aborted' : 'complete' }
                       : m
@@ -2385,21 +2411,18 @@ function createAgentSessionStore(
           set((s) => {
             const retrying = { ...s.retryingBySession }
             delete retrying[sessionId]
-            const last = s.messages[s.messages.length - 1]
+            const lastAssistantIdx = findLastAssistantIndex(s.messages)
+            const last = lastAssistantIdx >= 0 ? s.messages[lastAssistantIdx] : undefined
             if (last && last.role === 'assistant' && last.content.length === 0) {
               return {
                 retryingBySession: retrying,
-                messages: s.messages.map((m, idx) =>
-                  idx === s.messages.length - 1
-                    ? {
-                        ...m,
-                        id: newId,
-                        status: 'running',
-                        error: undefined,
-                        timestamp: m.timestamp ?? msgTimestamp
-                      }
-                    : m
-                )
+                messages: updateLastAssistantMessage(s.messages, (m) => ({
+                  ...m,
+                  id: newId,
+                  status: 'running' as const,
+                  error: undefined,
+                  timestamp: m.timestamp ?? msgTimestamp
+                }))
               }
             }
             return {
@@ -2425,18 +2448,14 @@ function createAgentSessionStore(
           const parts = convertPiContentParts(event.message.content)
           const msgTimestamp = event.message.timestamp
           set((s) => {
-            const msgs = [...s.messages]
-            const lastIdx = msgs.length - 1
-            if (lastIdx >= 0 && msgs[lastIdx].role === 'assistant') {
-              const mergedParts = mergeMessageParts(parts, msgs[lastIdx].content)
-              msgs[lastIdx] = {
-                ...msgs[lastIdx],
-                content: mergedParts,
-                timestamp: msgs[lastIdx].timestamp ?? msgTimestamp
-              }
-              return { messages: msgs }
+            if (findLastAssistantIndex(s.messages) < 0) return s
+            return {
+              messages: updateLastAssistantMessage(s.messages, (m) => ({
+                ...m,
+                content: mergeMessageParts(parts, m.content),
+                timestamp: m.timestamp ?? msgTimestamp
+              }))
             }
-            return s
           })
         }
         break
@@ -2446,7 +2465,8 @@ function createAgentSessionStore(
         if (!toolCallId) break
         set((s) => {
           const msgs = [...s.messages]
-          let last = msgs[msgs.length - 1]
+          const lastAssistantIdx = findLastAssistantIndex(msgs)
+          let last = lastAssistantIdx >= 0 ? msgs[lastAssistantIdx] : undefined
           if (!last || last.role !== 'assistant') {
             last = {
               id: `msg_a_${Date.now()}`,
@@ -2475,7 +2495,8 @@ function createAgentSessionStore(
           // 收到 tool_execution_start 说明该消息的工具正在执行——无论此前
           // message_end 的形态如何，状态必须回到 running，防止"长任务（如
           // image_gen）运行中 UI 已显示完成"的假成功。
-          msgs[msgs.length - 1] = { ...last, content, status: 'running' }
+          if (lastAssistantIdx >= 0) msgs[lastAssistantIdx] = { ...last, content, status: 'running' }
+          else msgs[msgs.length - 1] = { ...last, content, status: 'running' }
           return { messages: msgs }
         })
         break
@@ -2485,15 +2506,16 @@ function createAgentSessionStore(
         if (!toolCallId) break
         set((s) => {
           const msgs = [...s.messages]
-          const last = msgs[msgs.length - 1]
-          if (!last || last.role !== 'assistant') return s
+          const lastAssistantIdx = findLastAssistantIndex(msgs)
+          if (lastAssistantIdx < 0) return s
+          const last = msgs[lastAssistantIdx]
           const content = last.content.map((p) => {
             if (p.type === 'tool-call' && p.toolCallId === toolCallId) {
               return { ...p, result: partialResult }
             }
             return p
           })
-          msgs[msgs.length - 1] = { ...last, content }
+          msgs[lastAssistantIdx] = { ...last, content }
           return { messages: msgs }
         })
         break
@@ -2539,7 +2561,7 @@ function createAgentSessionStore(
       case 'message_end': {
         set((s) => {
           const msgs = [...s.messages]
-          const lastIdx = msgs.length - 1
+          const lastIdx = findLastAssistantIndex(msgs)
            // 仅当事件本身是 assistant 消息且落在末尾 assistant 上才处理。
            // message_end 对 user/toolResult 也会触发：user 的 query 会污染上一条
            // assistant 首行，toolResult 的正文会覆盖 assistant 的 tool-call parts。
@@ -2593,6 +2615,7 @@ function createAgentSessionStore(
           const msgs = [...s.messages]
           for (let i = msgs.length - 1; i >= 0; i--) {
             const m = msgs[i]
+            if (m.role === 'system') continue
             if (m.role !== 'assistant') break
             if (m.status === 'running' && !hasUnresolvedToolCalls(m.content)) {
               msgs[i] = { ...m, status: 'complete' }
@@ -2602,12 +2625,49 @@ function createAgentSessionStore(
         })
         break
       }
-      case 'compaction_end':
-        set({ isCompacting: false })
+      case 'compaction_end': {
+        const result = event.result as PiCompactionEventResult | undefined
+        set((s) => {
+          if (s.currentSessionId !== sessionId) return s
+          if (!result) return { isCompacting: false }
+          const resultTimestamp = Date.now()
+          const stableSuffix = `${resultTimestamp}_${result.tokensBefore ?? 'unknown'}`
+          const lastSystem = [...s.messages].reverse().find((m) => m.role === 'system' && m.systemKind === 'compaction')
+          if (lastSystem && resultTimestamp - (lastSystem.timestamp ?? lastSystem.createdAt ?? 0) < 1000) {
+            return { isCompacting: false }
+          }
+          // overflow 自动恢复会丢弃失败尝试并重试；该错误不是终局失败，
+          // 压缩边界落位后必须去掉红色错误卡，否则恢复成功仍会永久残留一张
+          // "失败"提示。若随后的重试再次失败，新 assistant 会单独标错。
+          const shouldNormalizeRecoveryAttempt = event.reason === 'overflow' && event.willRetry === true
+          const baseMessages = shouldNormalizeRecoveryAttempt
+            ? updateLastAssistantMessage(s.messages, (m) =>
+                m.status === 'error' || m.error
+                  ? { ...m, status: 'complete' as const, error: undefined }
+                  : m
+              )
+            : s.messages
+          const completionMsg: AgentMessage = {
+            id: `msg_sys_compaction_${stableSuffix}`,
+            role: 'system',
+            systemKind: 'compaction',
+            content: [],
+            status: 'complete',
+            createdAt: resultTimestamp,
+            timestamp: resultTimestamp
+          }
+          return {
+            isCompacting: false,
+            messages: [...baseMessages, completionMsg]
+          }
+        })
         void get().fetchSnapshot()
         break
+      }
       case 'compaction_start':
-        set({ isCompacting: true })
+        if (sessionId === currentSessionId) {
+          set({ isCompacting: true })
+        }
         break
       case 'thinking_level_changed': {
         void get().fetchSnapshot()
@@ -3092,7 +3152,10 @@ function ensureAgentDispatcher(): void {
         for (const store of routeSessionStores(sessionId)) {
           const state = store.getState()
           if (state.currentSessionId === sessionId) {
-            store.setState({ sessionStatus: status })
+            store.setState({
+              sessionStatus: status,
+              isCompacting: status?.compaction?.isCompacting ?? false
+            })
           }
         }
       })

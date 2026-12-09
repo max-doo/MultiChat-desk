@@ -170,6 +170,10 @@ type PrecomputedRenderItem =
       isLastUserMessage: boolean
     }
   | {
+      kind: 'system'
+      msg: AgentMessage
+    }
+  | {
       kind: 'work'
       msgs: AgentMessage[]
       hasText: boolean
@@ -193,8 +197,19 @@ function computeRenderItems(messages: AgentMessage[]): PrecomputedRenderItem[] {
 
   const items: PrecomputedRenderItem[] = []
   let userCount = 0
+  const nextSemanticRoles: Array<'user' | 'assistant' | undefined> = new Array(messages.length)
+  let nextSemanticRole: 'user' | 'assistant' | undefined
+  for (let i = messages.length - 1; i >= 0; i--) {
+    nextSemanticRoles[i] = nextSemanticRole
+    const role = messages[i].role
+    if (role === 'user' || role === 'assistant') nextSemanticRole = role
+  }
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i]
+    if (m.role === 'system') {
+      items.push({ kind: 'system', msg: m })
+      continue
+    }
     if (m.role !== 'user' && m.role !== 'assistant') continue
     if (m.role === 'user') {
       userCount++
@@ -207,10 +222,10 @@ function computeRenderItems(messages: AgentMessage[]): PrecomputedRenderItem[] {
     }
     const hasMsgText = m.content.some((c) => c.type === 'text' && Boolean(c.text?.trim()))
     const last = items[items.length - 1]
-    const nextMsg = messages[i + 1]
-    const isTurnFinal = !nextMsg || nextMsg.role === 'user'
+    const nextRole = nextSemanticRoles[i]
+    const isTurnFinal = !nextRole || nextRole === 'user'
     const isLastTurnFinal = isTurnFinal && i >= lastAssistantIdx
-    const isLatestGroup = i === messages.length - 1
+    const isLatestGroup = i === lastAssistantIdx
     if (last && last.kind === 'work') {
       last.msgs.push(m)
       if (hasMsgText) last.hasText = true
@@ -730,11 +745,21 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
       if (d > 0) workDurationMs = d
     }
   }
+  let workStartedAt = groupMsgs[0]?.timestamp ?? groupMsgs[0]?.createdAt
+  if (workStartedAt === undefined) {
+    for (let i = groupMsgs.length - 1; i >= 0; i--) {
+      const createdAt = groupMsgs[i].createdAt
+      if (createdAt !== undefined) {
+        workStartedAt = createdAt
+        break
+      }
+    }
+  }
 
   return (
     <div className="group space-y-2.5 my-2">
       {isGroupRunning && workBlocks.length === 0 && textBlocks.length === 0 && (
-        <WorkPhaseBlock isRunning durationMs={undefined}>
+        <WorkPhaseBlock isRunning startedAt={workStartedAt}>
           <ThinkingBlock thinking="" isRunning />
         </WorkPhaseBlock>
       )}
@@ -743,6 +768,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
         <WorkPhaseBlock
           isRunning={isGroupRunning}
           durationMs={workDurationMs}
+          startedAt={workStartedAt}
           activity={isGroupRunning && activityPart ? describeActivity(activityPart) : undefined}
         >
           {workBlocks.map((b) => (
@@ -915,6 +941,31 @@ interface ForkOriginDividerProps {
   onJumpToParent: (sessionId: string) => void
 }
 
+function AgentSystemEventItem({ message }: { message: AgentMessage }): JSX.Element | null {
+  if (message.systemKind !== 'compaction') return null
+  return (
+    <div className="my-1 flex items-center justify-center gap-1.5 select-none text-caption text-text-secondary">
+      <AppIcon name="compress_horizontal" size={12} className="shrink-0" />
+      <span>上下文已压缩</span>
+      {(message.timestamp || message.createdAt) && (
+        <>
+          <span className="w-px h-2.5 bg-gray-300 dark:bg-white/15" aria-hidden="true" />
+          <span>{formatMessageTime(message.timestamp ?? message.createdAt!)}</span>
+        </>
+      )}
+    </div>
+  )
+}
+
+function AgentCompactingEventItem(): JSX.Element {
+  return (
+    <div className="my-1 flex items-center justify-center gap-1.5 select-none text-caption text-text-secondary" role="status">
+      <AppIcon name="progress_activity" size={12} className="shrink-0 animate-spin" />
+      <span>正在压缩上下文…</span>
+    </div>
+  )
+}
+
 function ForkOriginDivider({
   parentSessionId,
   parentSessionTitle,
@@ -979,6 +1030,7 @@ function AgentCard({
 
   const messages = useAgentSessionStore((s) => s.messages)
   const isRunning = useAgentSessionStore((s) => s.isRunning)
+  const isCompacting = useAgentSessionStore((s) => s.isCompacting)
   const queuedSteering = useAgentSessionStore((s) =>
     s.currentSessionId ? s.queuedSteering[s.currentSessionId] ?? EMPTY_QUEUED : EMPTY_QUEUED
   )
@@ -1259,6 +1311,10 @@ function AgentCard({
   )
 
   const renderItems = useMemo(() => computeRenderItems(messages), [messages])
+  const hasConversationMessages = useMemo(
+    () => messages.some((m) => m.role === 'user' || m.role === 'assistant'),
+    [messages]
+  )
   const [lightboxIndex, setLightboxIndex] = useState(-1)
   const conversationImages = useMemo(
     () => [
@@ -1913,12 +1969,27 @@ function AgentCard({
               </button>
             )}
             {currentSessionTitle && (
-              <span
-                className="block truncate text-label text-text-secondary min-w-0 pointer-events-none"
-                title={currentSessionTitle}
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentSessionId) {
+                    setRenameTarget({ id: currentSessionId, title: currentSessionTitle })
+                  }
+                }}
+                className="group/title min-w-0 max-w-full inline-flex items-center justify-center gap-1 rounded px-1 py-0.5 text-label text-text-secondary transition-colors hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary"
+                title="修改标题"
+                aria-label={`修改标题：${currentSessionTitle}`}
+                {...(onHeaderPointerDown || onHeaderDoubleClick
+                  ? { 'data-no-pane-drag': true }
+                  : {})}
               >
-                {currentSessionTitle}
-              </span>
+                <span className="truncate">{currentSessionTitle}</span>
+                <AppIcon
+                  name="edit"
+                  size={12}
+                  className="shrink-0 text-text-secondary opacity-0 transition-opacity group-hover/title:opacity-100 group-focus-visible/title:opacity-100"
+                />
+              </button>
             )}
           </div>
         )}
@@ -2605,7 +2676,8 @@ function AgentCard({
             >
               {(() => {
               const totalRenderableCount = renderItems.reduce(
-                (sum, item) => sum + (item.kind === 'user' ? 1 : item.msgs.length),
+                (sum, item) =>
+                  sum + (item.kind === 'user' ? 1 : item.kind === 'work' ? item.msgs.length : 0),
                 0
               )
               const inheritedCount = effectiveForkOrigin?.inheritedMessageCount
@@ -2639,7 +2711,7 @@ function AgentCard({
                   {showDividerAtTop && forkDividerEl}
                   {renderItems.map((item) => {
                     const prevCount = cumulativeCount
-                    cumulativeCount += item.kind === 'user' ? 1 : item.msgs.length
+                    cumulativeCount += item.kind === 'user' ? 1 : item.kind === 'work' ? item.msgs.length : 0
                     const insertDividerAfter =
                       Boolean(forkDividerEl) &&
                       !dividerInserted &&
@@ -2649,6 +2721,15 @@ function AgentCard({
                       cumulativeCount >= targetBoundaryCount
                     if (insertDividerAfter) {
                       dividerInserted = true
+                    }
+
+                    if (item.kind === 'system') {
+                      return (
+                        <Fragment key={item.msg.id}>
+                          <AgentSystemEventItem message={item.msg} />
+                          {insertDividerAfter && forkDividerEl}
+                        </Fragment>
+                      )
                     }
 
                     if (item.kind === 'user') {
@@ -2713,6 +2794,8 @@ function AgentCard({
             })()}
 
             {/* 用户消息已发出、assistant message_start 还没到的间隙 */}
+            {isCompacting && <AgentCompactingEventItem />}
+
             {isRunning &&
               messages.length > 0 &&
               messages[messages.length - 1].role === 'user' && (
@@ -2769,7 +2852,7 @@ function AgentCard({
             <AgentReplySelectionCapsule viewportRef={viewportRef} />
 
             {/* 空态欢迎区脱离 flex-1 高度流，避免底部输入框粘贴图片或换行增高时挤压居中偏移 */}
-            {messages.length === 0 && visibleApprovals.length === 0 && queuedTotalCount === 0 && (
+            {!hasConversationMessages && visibleApprovals.length === 0 && queuedTotalCount === 0 && (
               <div className="absolute inset-x-0 top-0 bottom-[124px] overflow-y-auto px-5 py-3">
                 <div className="min-h-full flex flex-col items-center justify-center text-center p-6 select-none">
                   <div className="relative mb-4 flex items-center justify-center">

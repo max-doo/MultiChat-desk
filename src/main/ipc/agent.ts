@@ -246,9 +246,12 @@ ipcMain.handle('agent:set-permission-mode', async (_event, payload: { sessionId:
     }
 })
 
-ipcMain.handle('agent:get-permission-mode', async (_event, payload?: { sessionId?: string }) => {
+ipcMain.handle('agent:get-permission-mode', async (_event, payload?: { sessionId?: string; ownerId?: string }) => {
     try {
-        const data = agentSessionService.getPermissionMode(payload?.sessionId)
+        const data = agentSessionService.getPermissionMode(
+            payload?.sessionId,
+            typeof payload?.ownerId === 'string' && payload.ownerId.trim() ? payload.ownerId.trim() : undefined
+        )
         return { success: true, data }
     } catch (err: unknown) {
         const error = err instanceof Error ? err.message : String(err)
@@ -746,6 +749,38 @@ ipcMain.handle('agent:set-session-naming-model', async (_event, payload: { model
 ipcMain.handle('agent:test-session-naming-model', async () => {
     try {
         const data = await agentSessionService.testSessionNamingModel()
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:get-model-approval-config', async () => {
+    try {
+        const data = agentSessionService.getModelApprovalConfig()
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:set-model-approval-config', async (_event, payload: { modelOverride?: string | null }) => {
+    try {
+        const data = agentSessionService.setModelApprovalConfig({
+            modelOverride: payload?.modelOverride
+        })
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:test-model-approval', async () => {
+    try {
+        const data = await agentSessionService.testModelApproval()
         return { success: true, data }
     } catch (err: unknown) {
         const error = err instanceof Error ? err.message : String(err)

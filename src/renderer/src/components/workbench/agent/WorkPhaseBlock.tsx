@@ -3,8 +3,10 @@ import { AppIcon } from '../../icons/AppIcon'
 
 interface WorkPhaseBlockProps {
   isRunning: boolean
-  /** 工作段总耗时（毫秒）；仅完成态展示 */
+  /** 工作段总耗时（毫秒）；完成态展示精确值，运行态无值时可用 startedAt 自计 */
   durationMs?: number
+  /** 运行态计时起点（Unix ms） */
+  startedAt?: number
   /** 进行中的当前动作描述（如"正在读取 xxx.md"）；为空时回落到"思考中" */
   activity?: string
   children: ReactNode
@@ -29,13 +31,25 @@ function formatSeconds(ms: number): string {
 export function WorkPhaseBlock({
   isRunning,
   durationMs,
+  startedAt,
   activity,
   children
 }: WorkPhaseBlockProps): JSX.Element {
-  // running 默认收起：进度由标题 shimmer + 动态动作表达，不打扰阅读；
+  // running 默认收起：进度由标题 shimmer + 动态动作/耗时表达，不打扰阅读；
   // 完成后也保持收起。用户手动展开后记住选择，状态变化不再抢。
   const [expanded, setExpanded] = useState(false)
   const userToggled = useRef(false)
+  const [elapsedMs, setElapsedMs] = useState(() =>
+    startedAt !== undefined ? Math.max(0, Date.now() - startedAt) : 0
+  )
+
+  useEffect(() => {
+    if (!isRunning || startedAt === undefined) return
+    const update = (): void => setElapsedMs(Math.max(0, Date.now() - startedAt))
+    update()
+    const timer = window.setInterval(update, 1000)
+    return () => window.clearInterval(timer)
+  }, [isRunning, startedAt])
 
   useEffect(() => {
     if (!userToggled.current) setExpanded(false)
@@ -59,7 +73,7 @@ export function WorkPhaseBlock({
           }`}
         >
           {isRunning
-            ? activity || '思考中'
+            ? `${activity || '思考中'} · ${formatSeconds(elapsedMs)}`
             : `已完成${durationMs !== undefined ? ` ${formatSeconds(durationMs)}` : ''}`}
         </span>
         <AppIcon

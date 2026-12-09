@@ -39,6 +39,8 @@ export interface PiRawMessage {
   details?: unknown
   /** toolResult 角色消息的失败标记（归一为 result.isError） */
   isError?: boolean
+  summary?: string
+  tokensBefore?: number
 }
 
 /** 连接类错误提炼为可读提示，其余原样展示。 */
@@ -131,10 +133,28 @@ export function convertPiMessages(rawMessages: PiRawMessage[], backendRunning: b
     }
   }
 
-  // 2. 仅恢复 user 和 assistant 消息，并将 toolResult 注入对应 tool-call
+  // 2. 恢复 user/assistant 与压缩边界提示，并将 toolResult 注入对应 tool-call
   for (let i = 0; i < rawMessages.length; i++) {
     const m = rawMessages[i]
     const mRole = String(m.role || '').toLowerCase()
+    if (mRole === 'compactionsummary') {
+      const compactionTimestamp = typeof m.timestamp === 'number' ? m.timestamp : undefined
+      const compactionTokensBefore = typeof m.tokensBefore === 'number' ? m.tokensBefore : undefined
+      const stableSuffix =
+        compactionTimestamp !== undefined && compactionTokensBefore !== undefined
+          ? `${compactionTimestamp}_${compactionTokensBefore}`
+          : `${compactionTimestamp ?? 'unknown'}_${i}`
+      restoredMessages.push({
+        id: m.id || `msg_sys_compaction_${stableSuffix}`,
+        role: 'system',
+        systemKind: 'compaction',
+        content: [],
+        status: 'complete',
+        createdAt: compactionTimestamp ?? Date.now(),
+        timestamp: compactionTimestamp
+      })
+      continue
+    }
     // 阻断 toolResult 与内部 custom 注入消息（如 workbench_context）流出到渲染列表
     if (mRole !== 'user' && mRole !== 'assistant') {
       continue
@@ -187,10 +207,11 @@ export function convertPiMessages(rawMessages: PiRawMessage[], backendRunning: b
     const msg = restoredMessages[i]
     if (msg.role !== 'assistant') continue
     const next = restoredMessages[i + 1]
-    if (next && next.role === 'assistant') continue
+    if (next && (next.role === 'assistant' || next.role === 'system')) continue
     if (msg.timestamp === undefined || msg.durationMs === undefined) continue
     let userTs: number | undefined
     for (let j = i - 1; j >= 0; j--) {
+      if (restoredMessages[j].role === 'system') break
       if (restoredMessages[j].role === 'user' && restoredMessages[j].timestamp) {
         userTs = restoredMessages[j].timestamp
         break

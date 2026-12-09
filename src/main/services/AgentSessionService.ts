@@ -47,6 +47,22 @@ import { ModelCatalogEnricher } from './modelCatalogEnricher'
 import { formatModelListing, type ModelListingParams } from './modelListing'
 import { buildTitlePrompt, extractTitleFromOutput, TITLE_SYSTEM_PROMPT as TITLE_SYSTEM_PROMPT_FOR_NAMING } from './sessionTitleGenerator'
 import {
+  APPROVAL_SYSTEM_PROMPT,
+  APPROVAL_TEST_SAMPLE,
+  buildApprovalPrompt,
+  extractVerdictFromOutput,
+  APPROVAL_USER_MESSAGE_CHAR_LIMIT,
+  APPROVAL_USER_MESSAGE_COUNT,
+  type ApprovalPromptInput
+} from './modelApprovalService'
+import {
+  DEFAULT_MODEL_APPROVAL_CONFIG,
+  normalizeModelApprovalConfig,
+  type ModelApprovalConfig,
+  type ModelApprovalConfigView,
+  type ModelApprovalTestResult
+} from '../../shared/types/modelApproval'
+import {
   DEFAULT_SESSION_NAMING_CONFIG,
   normalizeSessionNamingConfig,
   parseModelRef,
@@ -154,6 +170,9 @@ export interface ActiveSessionEntry {
   titleGenerationInFlight?: boolean
   isRunning?: boolean
   pendingApprovalCount?: number
+  /** 自动模式下被审批模型连续拒绝的次数；达到上限后本会话不再走模型审批，
+   *  灰色地带回到人工确认（防止被劫持/过度主动的 agent 反复冲撞同一边界）。 */
+  consecutiveModelDenials?: number
   unsubscribe: () => void
   turnFileChanges?: AgentTurnFileChanges
   /** 会话生命周期内累计变更过的文件路径集合（跨回合去重并集）。
@@ -310,11 +329,21 @@ const COMPRESSION_STORE_KEY = 'agent_compression'
 
 const SESSION_NAMING_STORE_KEY = 'agent_session_naming'
 
+/** 模型审批配置（modelOverride），选择了模型即启用，与命名配置同构。 */
+const MODEL_APPROVAL_STORE_KEY = 'agent_model_approval'
+
 /** 完成系统通知开关（默认开启）。 */
 const NOTIFY_CONFIG_STORE_KEY = 'agent_notify_config'
 
 /** 命名调用超时：与压缩扩展的模型摘要超时一致。 */
 const SESSION_TITLE_TIMEOUT_MS = 30_000
+
+/** 审批模型调用超时：超时视同调用失败，回落人工审批——成本是一次现状级别的
+ *  人工弹窗，所以宁可多等一会也不轻易放弃（审批弹窗本身无超时压力）。 */
+const MODEL_APPROVAL_TIMEOUT_MS = 15_000
+
+/** 连续被模型拒绝达到该次数后，本会话不再走模型审批，灰色地带回到人工确认。 */
+const MODEL_APPROVAL_MAX_CONSECUTIVE_DENIALS = 3
 
 const CUSTOM_GATEWAYS_STORE_KEY = 'agent_custom_gateways'
 
@@ -956,7 +985,10 @@ export class AgentSessionService {
     this.store.set(`agent_session_prefs.${sessionId}.${key}`, value)
   }
 
-  /** ownerId 存在写面板级并写会话级；缺失时回落旧全局键（保持旧渲染层语义）。 */
+  /** ownerId 存在写面板级并写会话级；两者都缺失时仅内存生效、不落盘。
+   *  旧全局键（agent_permission_mode 等）不携带归属信息，写入会跨面板互相污染，
+   *  因此彻底切断写入路径；存量旧全局值仅由读取侧作为面板隔离前的最后兜底
+   *  （resolvePermissionMode / resolveThinkingLevel / getActiveModelObject 的只读回落）。 */
   private writeConfigPref(
     key: 'permissionMode' | 'providerId' | 'modelId' | 'thinkingLevel',
     value: unknown,
@@ -966,17 +998,7 @@ export class AgentSessionService {
     if (sessionId) this.writeSessionPref(key, sessionId, value)
     if (ownerId) {
       this.store.set(`agent_pane_prefs.${ownerId}.${key}`, value)
-      return
     }
-    const legacyKey =
-      key === 'permissionMode'
-        ? 'agent_permission_mode'
-        : key === 'providerId'
-          ? 'agent_active_provider'
-          : key === 'modelId'
-            ? 'agent_active_model'
-            : 'agent_thinking_level'
-    this.store.set(legacyKey, value)
   }
 
   private writeCurrentSession(sessionId: string, ownerId?: string): void {
@@ -1263,6 +1285,75 @@ export class AgentSessionService {
     // 接线完成即启用 Worker 会话的列表过滤——此后 worker_origin
     // 会话不再出现在 HistoryDrawer。
     this.setWorkerSessionsHidden(true)
+    this.migrateInvertedSessionPrefs()
+  }
+
+  /**
+   * 一次性迁移：回收 writeSessionPref 参数倒置（(key, value, sessionId) 误序）
+   * 在 agent_session_prefs 中制造的污染数据。倒置写入的结构是
+   * `<偏好值>.<prefKey> = <会话UUID>`——外层键才是用户当时的真实偏好值，
+   * 叶子 UUID 才是会话 id，因此扁平垃圾键可以无损回填（仅当目标 UUID 尚缺该键时）：
+   *   "bypass" => { permissionMode: "01a2430b-..." }  ⇒  01a2430b.permissionMode = 'bypass'
+   * 回填后删除垃圾键。嵌套垃圾（modelId 含 `.` 被 electron-store 点号路径拆出的
+   * 多层结构）无法可靠还原，直接删除。合法的 UUID 键一律不动（含 readonly 残留值）。
+   */
+  private migrateInvertedSessionPrefs(): void {
+    const FLAG = 'agent_session_prefs_inversion_migrated_v1'
+    try {
+      if (this.store.get(FLAG) === true) return
+      const raw = this.store.get('agent_session_prefs')
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        this.store.set(FLAG, true)
+        return
+      }
+      const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+      const PERMISSION_VALUES = new Set(['auto', 'bypass', 'readonly', 'default', 'full', 'restricted'])
+      const THINKING_VALUES = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+      const isValidPrefValue = (prefKey: string, outerKey: string): boolean => {
+        if (!outerKey || /\s/.test(outerKey) || outerKey.includes('.')) return false
+        if (prefKey === 'permissionMode') return PERMISSION_VALUES.has(outerKey)
+        if (prefKey === 'thinkingLevel') return THINKING_VALUES.has(outerKey)
+        // providerId/modelId 是自由文本（如 magpie、workbuddy/deepseek-v4.1-flash），
+        // 只排除空白与点号（点号键会被拆成嵌套结构，不可能以扁平形态出现）。
+        return true
+      }
+      const prefs = raw as Record<string, unknown>
+      let restored = 0
+      let dropped = 0
+      for (const [outerKey, entry] of Object.entries(prefs)) {
+        if (UUID_RX.test(outerKey)) continue
+        if (
+          entry &&
+          typeof entry === 'object' &&
+          !Array.isArray(entry) &&
+          Object.keys(entry as Record<string, unknown>).length === 1
+        ) {
+          const [prefKey, leaf] = Object.entries(entry as Record<string, unknown>)[0]
+          if (
+            ['permissionMode', 'thinkingLevel', 'providerId', 'modelId'].includes(prefKey) &&
+            typeof leaf === 'string' &&
+            UUID_RX.test(leaf) &&
+            isValidPrefValue(prefKey, outerKey) &&
+            this.store.get(`agent_session_prefs.${leaf}.${prefKey}`) === undefined
+          ) {
+            this.store.set(`agent_session_prefs.${leaf}.${prefKey}`, outerKey)
+            restored++
+          } else {
+            dropped++
+          }
+        } else {
+          dropped++
+        }
+        this.store.delete(`agent_session_prefs.${outerKey}`)
+      }
+      if (restored > 0 || dropped > 0) {
+        console.log(`[agent] session prefs inversion migration: restored=${restored} dropped=${dropped}`)
+      }
+      this.store.set(FLAG, true)
+    } catch (err) {
+      // 迁移失败不阻断启动；未设置完成标记时下次启动重试（回填/删除均幂等）。
+      console.error('[agent] session prefs inversion migration failed:', err)
+    }
   }
 
   private async getPi(): Promise<PiModule> {
@@ -1830,9 +1921,20 @@ export class AgentSessionService {
       // worker 事件不触发父会话的 session-status 推送——状态语义属于会话本体，
       // worker 的状态由 worker-changed 通道承担。
       if (!routing && typeof event.type === 'string' && STATUS_EVENTS.has(event.type)) {
-        const status = this.getSessionStatus(sessionId)
-        if (status) {
-          wc.send('agent:session-status', { sessionId, status })
+        if (event.type === 'compaction_end') {
+          setImmediate(() => {
+            const currentWc = this.getWebContents()
+            if (!currentWc || currentWc.isDestroyed()) return
+            const status = this.getSessionStatus(sessionId)
+            if (status) {
+              currentWc.send('agent:session-status', { sessionId, status })
+            }
+          })
+        } else {
+          const status = this.getSessionStatus(sessionId)
+          if (status) {
+            wc.send('agent:session-status', { sessionId, status })
+          }
         }
       }
     }
@@ -3307,15 +3409,52 @@ export class AgentSessionService {
       }
       let check: Awaited<ReturnType<PermissionEngine['checkOrRequestApproval']>>
       try {
-        check = await this.permissionEngine.checkOrRequestApproval({
-          sessionId: approvalSessionId,
-          mode: currentMode,
-          toolCallId: context.toolCall.id,
-          toolName: context.toolCall.name,
-          args: (context.args as Record<string, unknown>) ?? {},
-          cwd,
-          attribution: approvalAttribution
-        })
+        // 三段式审批管线：规则评估（硬性拒绝/白名单/AST 分析）→ 灰色地带优先走
+        // 模型审批（自动模式且已启用时）→ 模型不可判/出错/超时回落人工确认。
+        // 人工专属豁免（决定性浏览器动作）不进入模型审批。
+        const evaluation = await this.permissionEngine.checkToolPermissionAsync(
+          currentMode,
+          context.toolCall.name,
+          args,
+          cwd
+        )
+        if (evaluation.allowed) {
+          check = { allowed: true, readOnlyCommand: evaluation.readOnlyCommand }
+        } else if (!evaluation.needsApproval) {
+          check = { allowed: false, reason: evaluation.reason, readOnlyCommand: evaluation.readOnlyCommand }
+        } else {
+          // 模型裁决三态：approve 直接放行；deny 理由喂回 agent 换路重试；
+          // ask（不确定）转人工并携带模型撰写的影响解释；null = 模型不可用/
+          // 失败/超时，回落人工但无模型解释。readOnlyCommand 来自规则管线的
+          // AST 分析，模型裁决不覆盖该事实。
+          let resolved: Awaited<ReturnType<PermissionEngine['checkOrRequestApproval']>> | null = null
+          let modelExplanation: string | undefined
+          if (parseMode(currentMode) === 'auto' && !evaluation.humanOnly) {
+            const modelVerdict = await this.tryModelApproval(sessionId, {
+              toolName,
+              args,
+              cwd
+            })
+            if (modelVerdict?.kind === 'approve') {
+              resolved = { allowed: true, readOnlyCommand: evaluation.readOnlyCommand }
+            } else if (modelVerdict?.kind === 'deny') {
+              resolved = { allowed: false, reason: modelVerdict.reason, readOnlyCommand: evaluation.readOnlyCommand }
+            } else if (modelVerdict?.kind === 'ask') {
+              modelExplanation = modelVerdict.explanation
+            }
+          }
+          check =
+            resolved ??
+            (await this.permissionEngine.requestHumanApproval({
+              sessionId: approvalSessionId,
+              toolCallId: context.toolCall.id,
+              toolName: context.toolCall.name,
+              args,
+              check: evaluation,
+              attribution: approvalAttribution,
+              ...(modelExplanation ? { modelExplanation } : {})
+            }))
+        }
       } finally {
         const activeAfter = this.activeSessions.get(sessionId)
         if (activeAfter && activeAfter.pendingApprovalCount) {
@@ -3756,7 +3895,7 @@ export class AgentSessionService {
     }
   }
 
-  public async newSession(cwd?: string, options?: { ownerId?: string; pinned?: boolean }): Promise<{ sessionId: string }> {
+  public async newSession(cwd?: string, options?: { ownerId?: string; pinned?: boolean }): Promise<{ sessionId: string; permissionMode: PermissionMode }> {
     if (!this.modelRegistry || !this.modelRuntime) {
       await this.init()
     }
@@ -3803,19 +3942,24 @@ export class AgentSessionService {
 
     await this.bindMcpExtensions(sessionId, session)
 
-    this.wireSession(sessionId, session, resolvedCwd, this.resolvePermissionMode(sessionId, options?.ownerId))
+    const wiredEntry = this.wireSession(sessionId, session, resolvedCwd, this.resolvePermissionMode(sessionId, options?.ownerId))
     this.bindSessionOwner(sessionId, options?.ownerId)
     // 会话创建即固化会话级配置快照：后续面板切换不影响其他会话的恢复
-    this.writeSessionPref('permissionMode', this.resolvePermissionMode(sessionId, options?.ownerId), sessionId)
-    this.writeSessionPref('thinkingLevel', this.resolveThinkingLevel(sessionId, options?.ownerId), sessionId)
+    // 注意 writeSessionPref 参数顺序为 (key, sessionId, value)——历史上此处
+    // 误写为 (key, value, sessionId)，导致快照从未落盘且污染 agent_session_prefs
+    // （偏好值成为外层键、会话 id 成为叶子值），启动时的迁移例程负责回收存量垃圾。
+    this.writeSessionPref('permissionMode', sessionId, this.resolvePermissionMode(sessionId, options?.ownerId))
+    this.writeSessionPref('thinkingLevel', sessionId, this.resolveThinkingLevel(sessionId, options?.ownerId))
     if (modelObj) {
-      this.writeSessionPref('providerId', (modelObj as { provider?: string }).provider ?? '', sessionId)
-      this.writeSessionPref('modelId', modelObj.id, sessionId)
+      this.writeSessionPref('providerId', sessionId, (modelObj as { provider?: string }).provider ?? '')
+      this.writeSessionPref('modelId', sessionId, modelObj.id)
     }
     this.writeCurrentSession(sessionId, options?.ownerId)
     if (options?.pinned) this.pinnedSessions.add(sessionId)
 
-    return { sessionId }
+    // 返回权威 permissionMode：渲染层创建会话后以此覆盖显示态，
+    // 与 resumeSession 路径对称，避免 UI 内存态与审批实际取值脱钩。
+    return { sessionId, permissionMode: wiredEntry.permissionMode }
   }
 
   public async resumeSession(sessionId: string, options?: { ownerId?: string; pinned?: boolean }): Promise<Record<string, unknown>> {
@@ -5114,6 +5258,15 @@ export class AgentSessionService {
     // 分支会话继承父会话的面板归属与 pinned 状态
     const parentOwner = this.ownerOfSession(sessionId)
     this.bindSessionOwner(newSessionId, parentOwner)
+    // 分支会话同样固化会话级配置快照（值与内存继承保持一致，取自父会话
+    // active entry / 父会话级解析结果）——否则 fork 被空闲淘汰后 resume 会
+    // 回落到面板/旧全局键，与创建时的实际执行模式脱钩。
+    this.writeSessionPref('permissionMode', newSessionId, active.permissionMode)
+    this.writeSessionPref('thinkingLevel', newSessionId, this.resolveThinkingLevel(sessionId, parentOwner))
+    if (modelObj) {
+      this.writeSessionPref('providerId', newSessionId, (modelObj as { provider?: string }).provider ?? '')
+      this.writeSessionPref('modelId', newSessionId, modelObj.id)
+    }
     if (this.pinnedSessions.has(sessionId)) this.pinnedSessions.add(newSessionId)
     this.writeCurrentSession(newSessionId, parentOwner)
 
@@ -5959,12 +6112,14 @@ export class AgentSessionService {
     }
   }
 
-  public getPermissionMode(sessionId?: string): PermissionMode {
+  public getPermissionMode(sessionId?: string, ownerId?: string): PermissionMode {
     if (sessionId) {
       const active = this.activeSessions.get(sessionId)
       if (active) return active.permissionMode
     }
-    return this.resolvePermissionMode(sessionId, this.ownerOfSession(sessionId))
+    // ownerId 优先取显式参数：内存归属表（bindSessionOwner）重启即失，
+    // 草稿态/重启后读取必须靠调用方显式传入才能定位面板级偏好键。
+    return this.resolvePermissionMode(sessionId, ownerId ?? this.ownerOfSession(sessionId))
   }
 
   public async setModel(
@@ -6407,7 +6562,8 @@ export class AgentSessionService {
           stopReason?: string
           errorMessage?: string
         }>,
-        SESSION_TITLE_TIMEOUT_MS
+        SESSION_TITLE_TIMEOUT_MS,
+        'session title generation timed out'
       )
       if (!response || typeof response !== 'object') return { text: null, error: '模型返回了空响应' }
       if (response.errorMessage) return { text: null, error: `模型错误: ${response.errorMessage}` }
@@ -6427,14 +6583,208 @@ export class AgentSessionService {
     }
   }
 
-  private withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  private withTimeout<T>(promise: Promise<T>, ms: number, label = 'model call timed out'): Promise<T> {
     return new Promise<T>((resolvePromise, rejectPromise) => {
-      const timer = setTimeout(() => rejectPromise(new Error('session title generation timed out')), ms)
+      const timer = setTimeout(() => rejectPromise(new Error(label)), ms)
       promise.then(
         (value) => { clearTimeout(timer); resolvePromise(value) },
         (err) => { clearTimeout(timer); rejectPromise(err) }
       )
     })
+  }
+
+  // ---------------------------------------------------------------------------
+  // 模型审批：自动模式下灰色地带（规则管线判定为"需人工确认"的动作）优先交给
+  // 审批模型判定。输入刻意收窄为「用户消息 + 待执行工具调用」——不喂 assistant
+  // 自述（防 agent 自我辩护说服审批者）、不喂工具结果（注入载荷经工具结果进入
+  // 上下文，审批者盲于载荷时"被文件内容指使外发数据"这类链路易判为拒绝）。
+  // 模型不可判/出错/超时一律回落人工确认，绝不 fail-open 静默放行。
+  // ---------------------------------------------------------------------------
+
+  public getModelApprovalConfig(): ModelApprovalConfigView {
+    const stored = this.store.get(MODEL_APPROVAL_STORE_KEY)
+    return {
+      ...normalizeModelApprovalConfig(stored ?? DEFAULT_MODEL_APPROVAL_CONFIG),
+      lastFailure: this.lastModelApprovalFailure
+    }
+  }
+
+  public setModelApprovalConfig(patch: { modelOverride?: string | null }): ModelApprovalConfig {
+    const current = normalizeModelApprovalConfig(this.store.get(MODEL_APPROVAL_STORE_KEY) ?? DEFAULT_MODEL_APPROVAL_CONFIG)
+    const next: ModelApprovalConfig = {
+      modelOverride: patch.modelOverride !== undefined ? patch.modelOverride : current.modelOverride
+    }
+    if (next.modelOverride !== null && !parseModelRef(next.modelOverride)) {
+      next.modelOverride = null
+    }
+    this.store.set(MODEL_APPROVAL_STORE_KEY, next)
+    // 配置变化即清零失败展示——用户刚换过模型，旧失败原因不再相关。
+    this.lastModelApprovalFailure = null
+    return next
+  }
+
+  private lastModelApprovalFailure: { at: number; reason: string } | null = null
+
+  private recordModelApprovalFailure(reason: string): void {
+    this.lastModelApprovalFailure = { at: Date.now(), reason: reason.slice(0, 200) }
+    console.warn(`[AgentSessionService] model approval failed: ${reason}`)
+  }
+
+  /**
+   * 尝试用审批模型裁决一次灰色地带工具调用。
+   * 返回 null 表示"模型不可用/未启用/调用失败/输出不合格/该会话已触发连续拒绝上限"，
+   * 调用方回落人工审批（无模型解释）。三态裁决语义：
+   *  - approve：明确良性且符合用户意图，直接放行；
+   *  - deny：无任何合理解读下用户会想要该操作，阻断并把理由作为 tool result
+   *    喂回 agent 换路重试，偶发误杀的代价只是一次重试；
+   *  - ask：模型不确定或取决于用户偏好——转人工审批，携带模型撰写的影响解释。
+   *    这是误杀防线的核心：拿不准的动作不再被强行二分，而是升级给能拍板的人。
+   */
+  private async tryModelApproval(
+    sessionId: string,
+    params: { toolName: string; args: Record<string, unknown>; cwd: string }
+  ): Promise<
+    | { kind: 'approve' }
+    | { kind: 'deny'; reason: string }
+    | { kind: 'ask'; explanation: string }
+    | null
+  > {
+    const config = normalizeModelApprovalConfig(this.store.get(MODEL_APPROVAL_STORE_KEY) ?? DEFAULT_MODEL_APPROVAL_CONFIG)
+    if (!config.modelOverride) return null
+    if (!this.modelRegistry) return null
+
+    const active = this.activeSessions.get(sessionId)
+    if ((active?.consecutiveModelDenials ?? 0) >= MODEL_APPROVAL_MAX_CONSECUTIVE_DENIALS) {
+      return null
+    }
+
+    const parsed = parseModelRef(config.modelOverride)
+    if (!parsed) return null
+    const model = this.modelRegistry.find(parsed.providerId, parsed.modelId) as Model<Api> | undefined
+    if (!model) {
+      this.recordModelApprovalFailure(`配置的审批模型 ${config.modelOverride} 在目录中不存在或不可用`)
+      return null
+    }
+
+    const userMessages = active ? this.collectRecentUserMessages(active) : []
+    const promptInput: ApprovalPromptInput = {
+      userMessages,
+      cwd: params.cwd,
+      toolName: params.toolName,
+      args: params.args
+    }
+    const result = await this.callApprovalModel(model, buildApprovalPrompt(promptInput))
+
+    if (result.text === null) {
+      this.recordModelApprovalFailure(result.error ?? '审批模型调用失败')
+      return null
+    }
+    const verdict = extractVerdictFromOutput(result.text)
+    if (!verdict) {
+      this.recordModelApprovalFailure('审批模型输出无法解析为裁决结果')
+      return null
+    }
+
+    if (verdict.verdict === 'approve') {
+      if (active) active.consecutiveModelDenials = 0
+      console.warn(`[AgentSessionService] model approval: approve ${params.toolName} (${verdict.reason})`)
+      return { kind: 'approve' }
+    }
+    if (verdict.verdict === 'ask') {
+      // ask 打断连续拒绝序列（与 consecutive 的字面语义一致）：
+      // 模型愿意把该动作转人工说明它不再坚持当前路径必然越权。
+      if (active) active.consecutiveModelDenials = 0
+      console.warn(`[AgentSessionService] model approval: ask ${params.toolName} (${verdict.reason.slice(0, 80)})`)
+      return { kind: 'ask', explanation: verdict.reason }
+    }
+    if (active) {
+      active.consecutiveModelDenials = (active.consecutiveModelDenials ?? 0) + 1
+      if (active.consecutiveModelDenials >= MODEL_APPROVAL_MAX_CONSECUTIVE_DENIALS) {
+        console.warn(`[AgentSessionService] session ${sessionId} hit consecutive model denial cap; falling back to human approval`)
+      }
+    }
+    console.warn(`[AgentSessionService] model approval: deny ${params.toolName} (${verdict.reason})`)
+    return { kind: 'deny', reason: `审批模型拒绝了该操作：${verdict.reason}` }
+  }
+
+  /** 收集会话内最近的用户消息（旧→新），供审批模型建立用户意图锚点。 */
+  private collectRecentUserMessages(active: ActiveSessionEntry): string[] {
+    const collected: string[] = []
+    try {
+      const branch = active.session.sessionManager.getBranch()
+      for (const entry of branch) {
+        if (entry.type !== 'message' || entry.message.role !== 'user') continue
+        const text =
+          active.rawUserInputByEntryId?.get(entry.id) ?? this.extractUserText(entry.message.content)
+        const trimmed = text.slice(0, APPROVAL_USER_MESSAGE_CHAR_LIMIT).trim()
+        if (trimmed) collected.push(trimmed)
+      }
+    } catch {
+      // 分支读取失败时按无消息处理——审批模型会以更保守的姿态判定。
+    }
+    return collected.slice(-APPROVAL_USER_MESSAGE_COUNT)
+  }
+
+  /** 单次审批模型调用；返回原始文本或结构化错误原因。与命名调用同链，输出预算更小。 */
+  private async callApprovalModel(model: Model<Api>, prompt: string): Promise<{ text: string | null; error?: string }> {
+    if (!this.modelRegistry) return { text: null, error: '模型目录尚未就绪' }
+    try {
+      const response = await this.withTimeout(
+        this.modelRegistry.complete(model, {
+          systemPrompt: APPROVAL_SYSTEM_PROMPT,
+          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() }]
+        }, {
+          maxTokens: 256,
+          cacheRetention: 'none',
+          sessionId: randomUUID()
+        }) as Promise<{
+          content: Array<{ type: string; text?: string }>
+          stopReason?: string
+          errorMessage?: string
+        }>,
+        MODEL_APPROVAL_TIMEOUT_MS,
+        '审批模型调用超时，已回落人工确认'
+      )
+      if (!response || typeof response !== 'object') return { text: null, error: '模型返回了空响应' }
+      if (response.errorMessage) return { text: null, error: `模型错误: ${response.errorMessage}` }
+      if (response.stopReason === 'length') return { text: null, error: '输出超出长度限制被截断' }
+      if (response.stopReason && response.stopReason !== 'stop' && response.stopReason !== 'toolUse') {
+        return { text: null, error: `响应异常终止 (${response.stopReason})` }
+      }
+      const text = response.content
+        .filter((c) => c.type === 'text' && typeof c.text === 'string')
+        .map((c) => c.text)
+        .join('\n')
+        .trim()
+      return { text: text || null, error: text ? undefined : '模型没有产出正文（可能全部被推理消耗）' }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      return { text: null, error: message.slice(0, 200) }
+    }
+  }
+
+  /**
+   * 手动测试审批模型连通性与输出契约（设置页自检）。
+   * 样本是一个明确良性的灰色地带调用，期望 approve；输出结构合格即算通过，
+   * 同时如实展示 verdict 让用户感知模型的判定倾向。
+   */
+  public async testModelApproval(): Promise<ModelApprovalTestResult> {
+    const config = normalizeModelApprovalConfig(this.store.get(MODEL_APPROVAL_STORE_KEY) ?? DEFAULT_MODEL_APPROVAL_CONFIG)
+    const ref = config.modelOverride
+    if (!ref) return { ok: false, error: '未配置审批模型' }
+    if (!this.modelRegistry) return { ok: false, error: '模型目录尚未就绪' }
+    const parsed = parseModelRef(ref)
+    if (!parsed) return { ok: false, error: '模型引用格式无效' }
+    const model = this.modelRegistry.find(parsed.providerId, parsed.modelId) as Model<Api> | undefined
+    if (!model) return { ok: false, error: `模型 ${ref} 在目录中不存在或不可用` }
+
+    const started = Date.now()
+    const result = await this.callApprovalModel(model, buildApprovalPrompt(APPROVAL_TEST_SAMPLE))
+    const elapsedMs = Date.now() - started
+    if (result.text === null) return { ok: false, error: result.error ?? '调用失败', elapsedMs }
+    const verdict = extractVerdictFromOutput(result.text)
+    if (!verdict) return { ok: false, error: '输出无法解析为裁决结果（应输出 JSON verdict）', elapsedMs }
+    return { ok: true, verdict: verdict.verdict, reason: verdict.reason, elapsedMs }
   }
 
   public setThinkingLevel(sessionId: string, level: AgentThinkingLevel, ownerId?: string): AgentActiveModel {

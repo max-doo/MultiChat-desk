@@ -85,6 +85,7 @@ export interface AgentRetryState {
 export interface AgentMessage {
   id: string
   role: 'user' | 'assistant' | 'tool' | 'system'
+  systemKind?: 'compaction'
   content: PiContentPart[]
   status: 'running' | 'complete' | 'aborted' | 'error'
   error?: string
@@ -145,6 +146,8 @@ export interface AgentApprovalRequest {
   reason: string
   createdAt?: number
   narration?: import('../../../shared/types/agentRuntime').AgentApprovalNarration
+  /** 审批模型"不确定转人工"时撰写的影响解释（用户-facing，渲染层需标注来源）。 */
+  modelExplanation?: string
   /** Worker 发起的审批：归因字段（方案 7.4）。主会话审批缺省，UI 无归因头。 */
   workerId?: string
   workerMeta?: import('../../../shared/types/subagent').WorkerMeta
@@ -251,7 +254,7 @@ export interface AgentIpcApi {
   agentNewSession: (
     cwd?: string,
     options?: { ownerId?: string; pinned?: boolean }
-  ) => Promise<{ success: boolean; data?: { sessionId: string }; error?: string }>
+  ) => Promise<{ success: boolean; data?: { sessionId: string; permissionMode?: string }; error?: string }>
   agentListSessions: () => Promise<{
     success: boolean
     data?: AgentSessionSummary[]
@@ -298,7 +301,8 @@ export interface AgentIpcApi {
     ownerId?: string
   ) => Promise<{ success: boolean; error?: string }>
   agentGetPermissionMode: (
-    sessionId?: string
+    sessionId?: string,
+    ownerId?: string
   ) => Promise<{ success: boolean; data?: 'auto' | 'bypass' | 'readonly'; error?: string }>
   agentSetModel: (
     sessionId: string,
@@ -406,6 +410,23 @@ export interface AgentIpcApi {
   agentTestSessionNamingModel: () => Promise<{
     success: boolean
     data?: import('../../../shared/types/sessionNaming').SessionNamingTestResult
+    error?: string
+  }>
+  agentGetModelApprovalConfig: () => Promise<{
+    success: boolean
+    data?: import('../../../shared/types/modelApproval').ModelApprovalConfigView
+    error?: string
+  }>
+  agentSetModelApprovalConfig: (
+    patch: { modelOverride?: string | null }
+  ) => Promise<{
+    success: boolean
+    data?: import('../../../shared/types/modelApproval').ModelApprovalConfig
+    error?: string
+  }>
+  agentTestModelApproval: () => Promise<{
+    success: boolean
+    data?: import('../../../shared/types/modelApproval').ModelApprovalTestResult
     error?: string
   }>
   agentGetNotifyConfig: () => Promise<{
