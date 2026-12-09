@@ -45,10 +45,89 @@ const POST_BUSY_EMPTY_READS_LIMIT = 16
 /** 始终未观测到 busy 信号（未适配平台/停止按钮失效）时的空采熔断轮数：120 轮≈180s。
  *  必须足够长——busy 信号缺失时无法区分"还在长考/长文生成"与"提取失效"，宁可多等不可误杀。 */
 const NEVER_BUSY_EMPTY_READS_LIMIT = 120
+/** 生图任务始终未观测到 busy 时的空采熔断轮数：240 轮≈360s。
+ *  无 busy 信号时无法区分"慢生图"与"提取失效"；实测成功生图有近 10 分钟的案例，
+ *  因此保持与旧逻辑一致的放宽倍数，不能用文本任务的短熔断误杀。 */
+const GEN_IMAGE_NEVER_BUSY_EMPTY_READS_LIMIT = 240
+/** 生图任务已观测到 busy 后的空采熔断轮数：80 轮≈120s，给图片 DOM 晚挂载留足余量。 */
+const GEN_IMAGE_POST_BUSY_EMPTY_READS_LIMIT = 80
+/** 文本稳定后图片 DOM 的额外等待上限：实测晚挂载 30-90s，保留 120s 余量。 */
+const GEN_IMAGE_CAPTURE_WAIT_MS = 120_000
 /** 任务结束且无新排队任务后，无头浏览器窗口的空闲保活时间（3 分钟后销毁回收内存） */
 const IDLE_SESSION_TIMEOUT_MS = 3 * 60_000
+/** 同平台生图并发槽位数：每个槽位独占一个后台会话窗口，避免同一页面里的多次生图互相打断。
+ *  3 是经验上限——再高收益递减，而每个隐藏窗口约占百 MB 内存。 */
+const GEN_IMAGE_CONCURRENCY = 3
+/** 生图槽位窗口的空闲保活时间：比文本任务长，避免连续批量生图时反复重新加载平台页；
+ *  超时仍销毁，保证内存不会随平台数无限增长。 */
+const GEN_IMAGE_IDLE_SESSION_TIMEOUT_MS = 15 * 60_000
 const MAX_IN_MEMORY_TERMINAL_TASKS = 100
 const INLINE_REPLY_KEEP_RECENT = 10
+
+/** 平台明确拒绝生图/额度不足的文本特征；只在 genImage 任务中启用，避免误伤普通问答。 */
+const PLATFORM_LIMIT_PATTERNS: RegExp[] = [
+  // 中文：套餐额度不足 / 今日生图上限 / 免费图像额度已用完
+  /(?:生图|图像|图片|画图|绘图|额度|配额)[\s\S]{0,24}(?:额度|配额|次数|上限)[\s\S]{0,12}(?:不足|用完|耗尽|达到|已达|超过|已满)/,
+  /(?:达到|超过|已达)[\s\S]{0,16}(?:生图|图像|图片|画图|绘图)[\s\S]{0,16}(?:上限|额度)/,
+  /(?:额度|配额|次数)[\s\S]{0,12}(?:不足|用完|耗尽|已满)/,
+  /(?:无法|不能|暂不|暂时无法|暂时不能)[\s\S]{0,12}(?:创建|生成|使用)[\s\S]{0,8}(?:图像|图片|生图)/,
+  // 英文：image generation limit / out of image generations / quota for image generations has been exceeded
+  /(?:image|images|image generations?|picture generation)[\s\S]{0,40}(?:limit|quota)[\s\S]{0,24}(?:reached|exceeded|used up|out of|exhausted)/i,
+  /(?:reached|exceeded|hit)[\s\S]{0,40}(?:image|images|generations?)[\s\S]{0,24}(?:limit|quota)/i,
+  /(?:hit|reached|exceeded)[\s\S]{0,24}(?:limit|quota)[\s\S]{0,40}(?:image|images|generations?)/i,
+  /(?:out of|no more|exhausted)[\s\S]{0,24}(?:image|images)[\s\S]{0,16}(?:generations?|credits?|quota)/i,
+  /(?:quota|credit|allowance)[\s\S]{0,40}(?:image|images|generations?)[\s\S]{0,40}(?:exceeded|exhausted|used up|depleted|insufficient|reached|run out)/i,
+  /(?:usage limit|rate limit)[\s\S]{0,24}(?:reached|exceeded)/i,
+  /(?:quota|credit)[\s\S]{0,16}(?:exceeded|exhausted|used up|insufficient)/i
+]
+
+/** 从页面文案中提取额度拒绝提示；ignoreBaseline 用于追问场景排除历史消息里的旧提示。 */
+function findPlatformLimitHint(ignoreBaseline: string | undefined, ...sources: string[]): string | null {
+  const baseline = (ignoreBaseline || '').replace(/\s+/g, ' ').trim()
+  for (const source of sources) {
+    const text = (source || '').replace(/\s+/g, ' ').trim()
+    if (!text) continue
+    for (const pattern of PLATFORM_LIMIT_PATTERNS) {
+      const match = pattern.exec(text)
+      if (!match) continue
+      if (baseline && baseline.includes(match[0])) continue
+      const start = Math.max(0, match.index - 40)
+      const end = Math.min(text.length, match.index + match[0].length + 120)
+      return text.slice(start, end)
+    }
+  }
+  return null
+}
+
+const PLATFORM_LIMIT_PROBE_SCRIPT = `(function () {
+  const chunks = [];
+  const push = (el) => {
+    if (!el) return;
+    const text = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+    if (text) chunks.push(text.slice(0, 1000));
+  };
+  const each = (selector) => {
+    try {
+      document.querySelectorAll(selector).forEach(push);
+    } catch {}
+  };
+  each('[role="alert"], [aria-live="assertive"], [aria-live="polite"]');
+  each('[class*="limit" i], [data-testid*="limit" i], [class*="error" i], [data-testid*="error" i]');
+  try {
+    const assistants = document.querySelectorAll(
+      '[data-message-author-role="assistant"], [data-role="assistant"], [data-turn="assistant"], [data-testid*="assistant" i], [data-chatgpt-search-unit-key*=":assistant"]'
+    );
+    if (assistants.length) push(assistants[assistants.length - 1]);
+  } catch {}
+  // 兜底：部分平台/改版后助手消息选择器会命中错误节点，直接读会话主区域尾部文本。
+  // 只保留尾部，避免长会话把提示挤出截断范围；脚本/样式不在 innerText 内。
+  try {
+    const main = document.querySelector('main');
+    const mainText = (main && main.innerText || '').replace(/\\s+/g, ' ').trim();
+    if (mainText) chunks.push(mainText.slice(-6000));
+  } catch {}
+  return { title: document.title || '', text: chunks.join('\\n') };
+})()`
 
 class TaskError extends Error {
   constructor(public readonly code: AgentTaskErrorCode, message: string) {
@@ -255,12 +334,15 @@ export class AgentTaskService {
         }
       }
 
-      const sessionKey = `__agent_${platform}`
+      // 生图任务走独立槽位窗口：同一页面里并发发多轮生图会互相打断，
+      // 而不同窗口共享 persist:shared 登录态，互不干扰。
+      // 追问任务（--conversation）必须留在平台单队列：多个窗口同时写同一会话页会互相踩踏。
+      const sessionKey = genImage && !followUpUrl ? this.pickGenImageSlot(platform) : `__agent_${platform}`
       if (req.idempotencyKey) {
         // 幂等去重：同平台同键的内存任务（含已完成的内存视图）直接复用原 taskId，
         // 根治调用方被杀后盲重投导致的同平台 FIFO 重复排队；跨重启不保证（不落盘）。
         for (const existing of this.tasks.values()) {
-          if (existing.idempotencyKey === req.idempotencyKey && existing.sessionKey === sessionKey) {
+          if (existing.idempotencyKey === req.idempotencyKey && existing.platform === platform && !!existing.genImage === genImage) {
             console.log(`[AgentTask] idempotent hit taskId=${existing.id} key=${req.idempotencyKey}`)
             return { success: true, data: { taskId: existing.id, phase: existing.phase, queuedPosition: this.queuedPosition(existing) } }
           }
@@ -510,20 +592,85 @@ export class AgentTaskService {
       if (sessionManager.destroySession(sessionKey)) {
         console.log(`[AgentTask] 释放空闲无头会话窗口: ${sessionKey}`)
       }
-    }, IDLE_SESSION_TIMEOUT_MS)
+    }, this.isGenImageSlot(sessionKey) ? GEN_IMAGE_IDLE_SESSION_TIMEOUT_MS : IDLE_SESSION_TIMEOUT_MS)
     this.idleTimers.set(sessionKey, timer)
+  }
+
+  private isGenImageSlot(sessionKey: string): boolean {
+    return /_gen\d+$/.test(sessionKey)
   }
 
   private queuedPosition(task: TaskEntry): number | undefined {
     if (task.phase !== 'queued') return undefined
-    const queue = this.queues.get(task.sessionKey) ?? []
-    const index = queue.indexOf(task.id)
-    if (index < 0) return undefined
-    return index + (this.running.has(task.sessionKey) ? 1 : 0)
+    // 生图任务分散在多个槽位队列里，排队位次按平台整体（占用中 + 更早入队）计算，
+    // 否则第二个槽位的队首会显示"第 0 位"。
+    // 追问生图任务（--gen-image + --conversation）仍在平台单队列里，按 sessionKey 精确统计。
+    // this.tasks 按提交顺序迭代，比 createdAt 更稳（同毫秒提交的两个任务不会互相计数）。
+    const acrossGenSlots = this.isGenImageSlot(task.sessionKey)
+    let ahead = 0
+    for (const other of this.tasks.values()) {
+      if (other.id === task.id) break
+      const sameQueue = acrossGenSlots
+        ? other.platform === task.platform && this.isGenImageSlot(other.sessionKey)
+        : other.sessionKey === task.sessionKey
+      if (!sameQueue) continue
+      if (isAgentTaskTerminal(other.phase)) continue
+      ahead++
+    }
+    return ahead
+  }
+
+  /** 选择当前负载最低的生图槽位；同负载时固定选小号，保证排队顺序可预期。 */
+  private pickGenImageSlot(platform: string): string {
+    let bestKey = `__agent_${platform}_gen1`
+    let bestLoad = Number.POSITIVE_INFINITY
+    for (let i = 1; i <= GEN_IMAGE_CONCURRENCY; i++) {
+      const key = `__agent_${platform}_gen${i}`
+      const load = (this.queues.get(key)?.length ?? 0) + (this.running.has(key) ? 1 : 0)
+      if (load < bestLoad) {
+        bestLoad = load
+        bestKey = key
+      }
+    }
+    return bestKey
+  }
+
+  /**
+   * 空闲生图槽位取全局最早排队的生图任务。
+   * 否则 4 张一批时第 4 张会固定等在 gen1 后面——即使 gen2 早已生成完，尾部延迟仍按最慢那张算。
+   * 按提交顺序取最早的一个，保证跨槽位也是 FIFO。
+   */
+  private adoptEarliestGenTask(idleKey: string): void {
+    const platform = /^__agent_(.+)_gen\d+$/.exec(idleKey)?.[1]
+    if (!platform) return
+    // this.tasks 按提交顺序迭代，第一个命中的就是全局最早的排队生图任务。
+    let candidate: TaskEntry | undefined
+    for (const task of this.tasks.values()) {
+      if (task.platform !== platform || !task.genImage || task.phase !== 'queued') continue
+      // 追问生图任务必须留在平台单队列，不能被槽位窗口接管。
+      if (!this.isGenImageSlot(task.sessionKey)) continue
+      candidate = task
+      break
+    }
+    if (!candidate || candidate.sessionKey === idleKey) return
+    const source = this.queues.get(candidate.sessionKey)
+    const index = source?.indexOf(candidate.id) ?? -1
+    if (!source || index < 0) return
+    source.splice(index, 1)
+    const target = this.queues.get(idleKey) ?? []
+    target.unshift(candidate.id)
+    this.queues.set(idleKey, target)
+    candidate.sessionKey = idleKey
+    console.log(`[AgentTask] 生图任务改派到空闲槽位: ${idleKey} taskId=${candidate.id}`)
+    this.emit()
   }
 
   private pump(sessionKey: string): void {
     if (this.shuttingDown || this.running.has(sessionKey)) return
+    // 只在槽位队列已空时接管：否则会把别的槽位任务插到本槽位已有任务前面，打乱 FIFO。
+    if (this.isGenImageSlot(sessionKey) && (this.queues.get(sessionKey)?.length ?? 0) === 0) {
+      this.adoptEarliestGenTask(sessionKey)
+    }
     const queue = this.queues.get(sessionKey)
     while (queue && queue.length > 0) {
       const taskId = queue.shift()
@@ -568,8 +715,12 @@ export class AgentTaskService {
       task.removeCloseListener = () => win?.removeListener('closed', onClosed)
 
       const wc = win.webContents
+      // 槽位窗口是复用的：上一次任务结束后页面仍停在旧会话，直接发送会撞上"新对话页非空"校验。
+      // 只有生图槽位强制回到新对话页；文本/追问窗口保持原有复用行为，不多付一次整页加载。
+      const needsFreshConversation = this.isGenImageSlot(sessionKey) && !task.followUpUrl
+      const sameTarget = sameUrl(wc.getURL(), targetUrl)
       // 显式导航：同址且加载中则等待既有导航；加载失败统一映射 PAGE_NOT_READY。
-      if (!sameUrl(wc.getURL(), targetUrl)) {
+      if (!sameTarget || needsFreshConversation) {
         try {
           await waitFor(wc.loadURL(targetUrl), READY_PROBE_DEADLINE_MS, '导航至平台页面', signal)
         } catch (error) {
@@ -679,6 +830,13 @@ export class AgentTaskService {
     return waitFor(wc.executeJavaScript(script) as Promise<T>, timeoutMs, stage, signal)
   }
 
+  /** 读取提示条、最后一条助手消息和会话主区域尾部，识别平台的生图额度/次数拒绝。
+   *  不使用 document.title：标题是会话名，可能长期停留在旧的"生图额度不足"，会误杀已完成任务。 */
+  private async probePlatformLimit(wc: WebContents, signal: AbortSignal, baseline: string): Promise<string | null> {
+    const res = await this.exec<{ title?: string; text?: string }>(wc, PLATFORM_LIMIT_PROBE_SCRIPT, '探测平台生图限制', signal).catch(() => null)
+    return findPlatformLimitHint(baseline, res?.text || '')
+  }
+
   private async captureGeneratedImage(task: TaskEntry, wc: WebContents, selectors: Awaited<ReturnType<typeof automationService.getPlatformSelectors>>, signal: AbortSignal): Promise<void> {
     try {
       // 图片 DOM 常晚于文本稳定数十秒才挂载（实测 30-90s）。
@@ -688,7 +846,7 @@ export class AgentTaskService {
       const probeScript = generateExtractImagesScript(selectors, true)
       let hasImage = false
       let lastSel = ''
-      const imgDeadline = Date.now() + 120_000
+      const imgDeadline = Date.now() + GEN_IMAGE_CAPTURE_WAIT_MS
       while (Date.now() < imgDeadline) {
         if (signal.aborted || task.cancelRequested) return
         const res = await this.exec<{ success: boolean; images?: Array<{ src: string }>; containerSel?: string }>(wc, probeScript, '探测最新生图', signal).catch(() => null)
@@ -714,8 +872,10 @@ export class AgentTaskService {
         dir: dirs.imageDir,
         expectedFromClick: 1
       })
-      const click = await this.exec<{ clicked?: number; error?: string }>(wc, generateClickDownloadButtonsScript(selectors), '触发生图下载', signal, 15_000)
-      if (click?.clicked) {
+      const click = await this.exec<{ success?: boolean; clicked?: number; error?: string }>(wc, generateClickDownloadButtonsScript(selectors), '触发生图下载', signal, 15_000)
+      // clicked=1 只代表点了第一步；success=false 说明后续"下载"按钮没找到（后台窗口预览常打不开），
+      // 此时不要空等 30s 下载超时，直接走兜底提取落盘。
+      if (click?.success && click?.clicked) {
         const result = await awaitImageDownloadResult(wc.id)
         if (result.savedPaths.length) {
           task.imageFiles = result.savedPaths
@@ -854,6 +1014,40 @@ export class AgentTaskService {
         } catch { imageReady = false }
       }
 
+      if (task.genImage) {
+        // 生图任务的产物是图片，正文只是完成说明：正文稳定不能代表任务完成，
+        // 否则图片还没挂载就会提前 done，导致后续图片等待超时或漏图。
+        const limitHint = text && text !== task.baseline ? findPlatformLimitHint(task.baseline, text) : null
+        if (limitHint) {
+          throw new TaskError('PLATFORM_LIMIT_REACHED', `平台拒绝生图（额度/次数限制）：${limitHint}`)
+        }
+        if (!imageReady && !task.busy && task.emptyIdleReads >= 2) {
+          const pageHint = await this.probePlatformLimit(wc, signal, task.baseline)
+          if (pageHint) {
+            throw new TaskError('PLATFORM_LIMIT_REACHED', `平台拒绝生图（额度/次数限制）：${pageHint}`)
+          }
+        }
+        if (imageReady && !task.busy) {
+          task.emptyReads = 0
+          task.emptyIdleReads = 0
+          task.stableCount++
+        } else if (!task.busy) {
+          task.stableCount = 0
+          task.emptyIdleReads++
+          const fuseLimit = task.sawBusy ? GEN_IMAGE_POST_BUSY_EMPTY_READS_LIMIT : GEN_IMAGE_NEVER_BUSY_EMPTY_READS_LIMIT
+          if (task.emptyIdleReads >= fuseLimit) {
+            const urlNote = task.conversationUrl ? `（会话: ${task.conversationUrl}）` : ''
+            throw new TaskError('REPLY_EXTRACTION_FAILED', `生图任务长时间未检测到图片${urlNote}，请人工查看会话并反馈修复`)
+          }
+        } else {
+          task.stableCount = 0
+          task.emptyIdleReads = 0
+        }
+        if (text && text !== task.reply) task.reply = text
+        if (task.stableCount >= stableThreshold && imageReady) return
+        continue
+      }
+
       if (imageReady && !task.busy) {
         // 图片已挂载且生成停止：无论 markdown 文本是否采到，都计入稳定
         task.emptyReads = 0
@@ -871,7 +1065,7 @@ export class AgentTaskService {
         // 生图/深度研究任务节奏更慢（图片 DOM 常晚于文本 30-90s、深度研究前期铺垫长），熔断放宽一倍。
         if (!task.busy) task.emptyIdleReads++
         else task.emptyIdleReads = 0
-        const isSlowTask = !!task.genImage || task.mode === 'deep_research'
+        const isSlowTask = task.mode === 'deep_research'
         const fuseLimit = task.sawBusy
           ? POST_BUSY_EMPTY_READS_LIMIT * (isSlowTask ? 2 : 1)
           : NEVER_BUSY_EMPTY_READS_LIMIT * (isSlowTask ? 2 : 1)

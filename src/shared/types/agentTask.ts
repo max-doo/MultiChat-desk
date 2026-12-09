@@ -33,6 +33,7 @@ export const AGENT_TASK_ERROR_CODES = [
   'SESSION_LOST',       // 会话窗口中途销毁 / app 退出
   'SEND_FAILED',        // 注入/提交失败（含 verifySubmission 未确认清空）
   'REPLY_EXTRACTION_FAILED', // 生成停止后持续采集不到回复正文（平台 DOM 改版/虚拟化渲染异常）
+  'PLATFORM_LIMIT_REACHED',  // 平台拒绝生图/额度或次数不足；重试无效，需等待恢复或切换平台
   'TASK_TIMEOUT',       // 到达任务硬超时
   'QUEUE_TIMEOUT',      // 排队超过 queueTimeoutMs
   'TASK_CANCELLED',     // 主动取消
@@ -56,7 +57,7 @@ export interface AgentTask {
   genImage?: boolean             // --gen-image：开启平台生图模式 + 任务末触发原生下载
   query: string                  // 纯图片任务可为空串
   images?: string[]              // 图片附件绝对路径（daemon 侧已校验存在性）
-  sessionKey: string             // `__agent_${platform}`
+  sessionKey: string             // 文本任务 `__agent_${platform}`；生图新会话任务为 `__agent_${platform}_gen{n}` 槽位
   conversationUrl?: string       // 生成期间持续捕获
   followUpUrl?: string           // 入参 --conversation（已校验平台归属）
   artifactDir?: string           // 产物根目录（绝对路径）；未传用应用数据目录 .multideck/

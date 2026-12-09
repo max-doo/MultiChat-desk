@@ -113,8 +113,8 @@ multichat platforms
 
 #### FR-6 会话与并发语义
 
-- 每个平台一个后台会话窗口（`sessionKey = __agent_<platform>`），与 UI Webview 共享 `persist:shared` 登录态。
-- 同一平台任务串行（FIFO 排队）；不同平台任务可并行。
+- 文本任务与 `--conversation` 追问每个平台一个后台会话窗口（`sessionKey = __agent_<platform>`）；独立的 `--gen-image` 任务使用 `__agent_<platform>_gen1..3` 三个槽位窗口，与 UI Webview 共享 `persist:shared` 登录态。
+- 同一平台的文本任务与追问串行（FIFO 排队），不同平台任务可并行；生图任务在同平台内最多 3 个并发，超出部分按提交顺序排队，任一槽位空出即接管。
 - 默认每次任务导航到 `newConversationUrl` 开新对话；`--conversation` 恢复既有页面追问。
 - 生成期间持续捕获 `conversationUrl` 供追问与溯源（部分平台发送后 URL 立即变化，部分平台第一轮结束才变化）。
 
@@ -192,7 +192,7 @@ interface AgentTask {
   model?: string                // 声明元数据（一期不做页面切换）
   mode: 'chat' | 'deep_research'
   query: string                 // ≤ 100,000 字符
-  sessionKey: string            // `__agent_${platform}`
+  sessionKey: string            // 文本/追问 `__agent_${platform}`；生图 `__agent_${platform}_gen{n}`
   conversationUrl?: string      // 生成期间持续捕获
   followUpUrl?: string          // 入参 --conversation（已校验平台归属）
   phase: AgentTaskPhase
@@ -326,8 +326,8 @@ interval = 1500ms（generating 阶段）
 
 ### 11. 会话与并发模型
 
-- **sessionKey = `__agent_${platform}`**：每平台一个后台窗口，复用 `SessionManager` + `persist:shared`；`webPreferences.backgroundThrottling=false` 已在 SessionManager 创建时设置（后台轮询必需）。
-- **租约（lease）**：TaskService 新建 `Map<sessionKey, runningTaskId>` + 每 key FIFO 队列——**不复用 MindmapService 的 `idle` 字段**（那是"taskId 独占窗口"语义，与"platform 独占"不同）。任务进入 `preparing` 前取租约，终态按 §8 固定顺序释放并出队。同平台互斥避免输入框/页面状态互踩；跨平台天然并行。
+- **sessionKey**：文本任务与追问为 `__agent_${platform}`（每平台一个后台窗口）；独立生图任务为 `__agent_${platform}_gen1..3`（3 个槽位窗口）。均复用 `SessionManager` + `persist:shared`；`webPreferences.backgroundThrottling=false` 已在 SessionManager 创建时设置（后台轮询必需）。
+- **租约（lease）**：TaskService 新建 `Map<sessionKey, runningTaskId>` + 每 key FIFO 队列——**不复用 MindmapService 的 `idle` 字段**（那是"taskId 独占窗口"语义，与"platform 独占"不同）。任务进入 `preparing` 前取租约，终态按 §8 固定顺序释放并出队。同 key 互斥避免输入框/页面状态互踩；跨 key 天然并行。生图槽位空出时按提交顺序接管下一个排队任务，避免尾部任务被固定槽位拖慢。
 - **导航由 TaskService 显式执行**：`getOrCreateSession` 不会替已加载窗口换址，`preparing` 必须自己 `await win.loadURL(target)` + 水合等待 + 就绪探针（复用 MindmapService 的 `readyDeadline` 循环模式）。
 - **新对话**：目标 = `selectors.newConversationUrl`；就绪后做空白校验。
 - **追问**：`followUpUrl` 先经 `isConversationUrlForPlatform(platformId, url)` 校验——需提取共享工具，合并 `MindmapService.sessionBinding`（origin + 会话路径/参数规则）与 `appStore.isSavableSessionUrl` 两套规则。

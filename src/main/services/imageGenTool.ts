@@ -151,6 +151,13 @@ export async function createImageGenTool(workspaceCwd?: string) {
       const view = await waitTerminal(submit.data.taskId, signal)
       if (view.phase !== 'done') {
         const msg = view.error ? `${view.error.code}: ${view.error.message}` : `任务终态=${view.phase}`
+        if (view.error?.code === 'PLATFORM_LIMIT_REACHED') {
+          return {
+            content: [{ type: 'text', text: `image_gen 未完成: ${msg}\n不要自动重试；请等待平台额度恢复或切换到其他平台。` }],
+            details: { error: msg, code: view.error.code, taskId: view.taskId, phase: view.phase },
+            isError: true
+          }
+        }
         return {
           content: [{ type: 'text', text: `image_gen 未完成: ${msg}` }],
           details: { error: msg, taskId: view.taskId, phase: view.phase },

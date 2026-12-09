@@ -1,5 +1,37 @@
 
 
+## 2026-12-10
+
+### 10:04 | Codex
+
+- done: 生图并论文档校正：并发语义、image-ready 探针时长与 0x0 画廊判定对齐现有实现
+- modified:
+  - `docs/agent/cli-image-generation-plan.md`
+  - `docs/agent/agent-cli-dev-plan.md`
+  - `build/skills/multideck-cli/SKILL.md`
+
+### 10:02 | Codex
+
+- done: 生图槽位补齐空出接管：空闲槽位按提交顺序领取全局最早的排队生图任务，避免尾部任务被固定槽位拖慢
+- decision: 接管只在槽位队列为空时发生，追问生图任务留在单队列不参与改派
+- modified:
+  - `src/main/services/AgentTaskService.ts`
+  - `build/skills/multideck-cli/SKILL.md`
+  - `docs/agent/agent-cli-dev-plan.md`
+  - `docs/agent/cli-image-generation-plan.md`
+
+### 09:50 | Codex
+
+- done: 同平台生图任务改为 3 槽位小并发：独立后台窗口 gen1..3，按负载分配、跨槽位排队位次与 15 分钟槽位保活
+- decision: 生图新会话任务走 __agent_<platform>_gen1..3 槽位，追问仍走单队列；固定 3 并发，不引入并发池框架
+- modified:
+  - `src/main/services/AgentTaskService.ts`
+  - `src/shared/types/agentTask.ts`
+  - `build/skills/multideck-cli/SKILL.md`
+  - `docs/agent/agent-cli-dev-plan.md`
+  - `docs/agent/cli-image-generation-plan.md`
+- lesson: 后台隐藏窗口渲染 0x0，图片是否加载必须看 naturalWidth/naturalHeight，不能看布局尺寸
+
 ## 2026-12-09
 
 ### 22:08 | Codex

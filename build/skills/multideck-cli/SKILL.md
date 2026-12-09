@@ -96,7 +96,7 @@ Response contract (stdout, `--json` is the default — never pass prompts/result
 ```
 
 - Phases: `queued → preparing → sending → generating → done|failed|cancelled`. A `--wait` that expires mid-task still returns `success:true` with the live phase — judge completion by `data.phase` reaching a terminal state (`done`/`failed`/`cancelled`), never by exit code or `success` alone.
-- `queued`/`queuedPosition` means another task holds that platform's session (per-platform FIFO; different platforms run in parallel).
+- `queued`/`queuedPosition` means the platform's session slot(s) are busy (per-platform FIFO; different platforms run in parallel). Image-generation tasks share 3 slots, so `queued` there means all 3 are occupied.
 - When `phase=done`, `data.reply` is the full Markdown answer and `data.conversationUrl` enables follow-ups.
 - `--text` flag switches to human-readable output; omit it in automation.
 
@@ -175,9 +175,9 @@ multideck task submit --platform gemini --gen-image \
 # then: task status <taskId> --wait 600 --json
 ```
 
-When `phase=done`, `data.imageFiles` holds the absolute path(s) of image(s) saved during the capture window — typically one (MultiDeck clicks the newest image's native download button), but every `will-download` intercepted for that webview is collected, so check the array rather than assuming `[0]` is the only entry. `data.imageError` carries a non-fatal reason if the click/download missed (the text reply is still returned). Artifacts land under `--artifact-dir` (default `<cwd>/.multideck/`): images → `<dir>/image/`, reply TXT → `<dir>/task-results/`.
+When `phase=done`, `data.imageFiles` holds the absolute path(s) of image(s) saved during the capture window — typically one (MultiDeck clicks the newest image's native download button), but every `will-download` intercepted for that webview is collected, so check the array rather than assuming `[0]` is the only entry. `data.imageError` carries a non-fatal reason if the click/download missed (the text reply is still returned). A platform that refuses generation because the account is out of image quota ends `failed` with `PLATFORM_LIMIT_REACHED` instead of waiting for the timeout. Artifacts land under `--artifact-dir` (default `<cwd>/.multideck/`): images → `<dir>/image/`, reply TXT → `<dir>/task-results/`.
 
-> **How it works**: `--gen-image` sends your prompt as a normal message (no "image mode" toggling), then polls the page for the platform's image element (`imageDownload.steps[0].selector`), clicks the native download button, and intercepts Electron's `will-download` to save the file. If the platform doesn't actually produce an image (wrong prompt, refused, no image quota), the task still completes `done` with the text reply and `imageError='生成超时未检测到图片'` — the text is never lost.
+> **How it works**: `--gen-image` sends your prompt as a normal message (no "image mode" toggling), then polls the page until a loaded image element appears in the platform's generation container (layout size is not trusted — background windows render galleries at 0×0), clicks the native download button, and intercepts Electron's `will-download` to save the file. When the download button cannot be reached, the image source is extracted and saved directly. A refusal that is not quota-related (wrong prompt, no image produced) still completes `done` with the text reply and `imageError='生成超时未检测到图片'` — the text is never lost.
 
 **Persisted artifacts**: every finished task writes its reply to `<artifact-dir>/task-results/{platform}-{taskId[:8]}.txt` (default `<cwd>/.multideck/task-results/`); the done-view JSON exposes it as `data.replyFile`. With `--text`, those paths go to **stderr** (`saved:` / `image:` lines) so stdout stays a clean reply body.
 
@@ -204,7 +204,7 @@ multideck task list --all          # active + persisted history
 
 - `--timeout` = task hard timeout (default 600s chat / 1800s research, max 7200). `--queue-timeout` = max time in queue (default = timeout). `--wait` = this call's block time only — it does not extend the task timeout.
 - `--idempotency-key <key>` = same platform+key while the task is live (or finished in-memory) returns the existing taskId instead of queueing a duplicate — pass a stable key when your submit might be retried. In-memory only; an app restart forgets it.
-- `--gen-image` sends the prompt and captures the produced image via the platform's native download button; requires `imageDownload` capability (else `CAPABILITY_UNSUPPORTED`). Mutually exclusive with `--research`. The produced image is saved to `<artifact-dir>/image/{platform}-{taskId[:8]}-{seq}.{ext}` and reported via `data.imageFiles`.
+- `--gen-image` sends the prompt and captures the produced image via the platform's native download button, falling back to direct extraction when the button is unreachable; requires `imageDownload` capability (else `CAPABILITY_UNSUPPORTED`). Mutually exclusive with `--research`. The produced image is saved to `<artifact-dir>/image/{platform}-{taskId[:8]}-{seq}.{ext}` and reported via `data.imageFiles`. Image-generation tasks on one platform run in up to 3 independent background windows: the first 3 start together, and any slot that finishes picks up the next queued task in submit order. `--conversation` follow-ups stay on the platform's single serialized queue.
 - `--artifact-dir <path>` overrides the artifact root (default `<cwd>/.multideck`). The CLI resolves it to an absolute path before sending; use it to keep task artifacts inside a specific project instead of the launch directory.
 - Task artifacts persist on disk: `reply` text → `<artifact-dir>/task-results/{platform}-{taskId[:8]}.txt` (`data.replyFile`), generated image → `<artifact-dir>/image/…` (`data.imageFiles`). These paths survive app restarts (recorded in `agent-tasks/*.json`).
 - Query input: stdin is read only when neither `--query` nor `--query-file` is given. Max 100,000 chars → `INVALID_PARAMS` when exceeded.
@@ -212,7 +212,7 @@ multideck task list --all          # active + persisted history
 - Client lifetime ≠ task lifetime: a killed/disconnected CLI call leaves the daemon task running and still holding its platform queue slot. Recover with `task list --all`, stop with `task cancel <taskId>`.
 - `--model` is **declarative metadata only** — it does not switch the model in the web page; the page's currently selected model is used. Say so if the user expects real model switching.
 - `--conversation` URL must belong to the same platform and be a conversation URL (not home/login page), else `INVALID_PARAMS`.
-- A task occupies the platform's background session window; per-platform tasks serialize. UI actions (logout, account switch) can kill running tasks (`AUTH_LOST`/`SESSION_LOST`) — warn the user not to touch those accounts in the app while tasks run.
+- A task occupies a background session window: text tasks and `--conversation` follow-ups serialize per platform, while independent `--gen-image` tasks use up to 3 slots (text and image tasks run in separate windows and can overlap). Slots share `persist:shared`, so the platform sees several simultaneous sessions on one account — if the site rate-limits or rejects concurrent generations, lower the batch size. UI actions (logout, account switch) can kill running tasks (`AUTH_LOST`/`SESSION_LOST`) — warn the user not to touch those accounts in the app while tasks run.
 - Replies and queries are sensitive: quote only what's needed; do not exfiltrate conversation contents to third parties.
 
 ## Error codes (top-level `code` field; exit codes 0 ok / 1 failed / 2 bad params)
@@ -231,6 +231,7 @@ multideck task list --all          # active + persisted history
 | `NOT_BLANK_CONVERSATION` | "new chat" page wasn't blank | retry; if persistent, report bug |
 | `SESSION_LOST` | window destroyed / app quit | resubmit after app restart |
 | `SEND_FAILED` | prompt injection/submit or `--image` upload failed | retry once; then report |
+| `PLATFORM_LIMIT_REACHED` | platform refused image generation (quota/usage limit) | do not retry; wait for quota reset or switch platform |
 | `TASK_TIMEOUT` / `QUEUE_TIMEOUT` | hit hard/queue timeout | resubmit with larger `--timeout` |
 | `TASK_CANCELLED` | cancelled by caller | — |
 | `TASK_NOT_FOUND` | unknown taskId | check `task list --all` |

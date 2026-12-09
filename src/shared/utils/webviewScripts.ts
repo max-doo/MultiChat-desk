@@ -1865,6 +1865,22 @@ export function generateClickDownloadButtonsScript(selectors: ModelSelector): st
         const config = ${JSON.stringify(config)};
         ${helpers}
 
+        // 后台窗口里图片常已完成加载（naturalWidth>0）但布局高度为 0：
+        // 这类节点是"可下载的生图"，不能按布局尺寸过滤掉。
+        function isLoadedImageNode(el) {
+          try {
+            if (!el || !el.isConnected) return false;
+            if (el.tagName === 'IMG') return (el.naturalWidth || 0) > 0 && (el.naturalHeight || 0) > 0;
+            if (el.tagName === 'BUTTON') {
+              var img = el.querySelector('img');
+              return !!(img && img.naturalWidth > 0 && img.naturalHeight > 0);
+            }
+            return false;
+          } catch (e) {
+            return false;
+          }
+        }
+
         // 自定义 findLatestElement：从后往前查找元素，从而自动锁定最新的消息或生图
         function findLatestElement(selector, text, opts) {
           var o = (opts && typeof opts === 'object') ? opts : { exact: !!opts };
@@ -1915,7 +1931,9 @@ export function generateClickDownloadButtonsScript(selectors: ModelSelector): st
             if (!text && !o.regex) {
               for (var vi = elements.length - 1; vi >= 0; vi--) {
                 var vel = elements[vi];
-                if (vel.getBoundingClientRect().width > 0 || vel.offsetParent !== null) {
+                // 后台无头窗口 visibilityState=hidden 时，ChatGPT 生图卡片会被压成 0×0，
+                // 但节点仍连接在 DOM 且有真实图片。生图下载场景允许这类未布局的图片节点。
+                if (vel.getBoundingClientRect().width > 0 || vel.offsetParent !== null || isLoadedImageNode(vel)) {
                   return normalizeClickable(vel, o.exact);
                 }
               }
@@ -1925,7 +1943,7 @@ export function generateClickDownloadButtonsScript(selectors: ModelSelector): st
           
             for (var mi = elements.length - 1; mi >= 0; mi--) {
               var el = elements[mi];
-              if (el.getBoundingClientRect().width === 0 && el.offsetParent === null) {
+              if (el.getBoundingClientRect().width === 0 && el.offsetParent === null && !isLoadedImageNode(el)) {
                 continue;
               }
               var content = (el.innerText || el.textContent || '').trim();
@@ -2034,7 +2052,17 @@ export function generateExtractImagesScript(selectors: ModelSelector, genImageOn
           for (var gi = 0; gi < genImageContainerSelectors.length; gi++) {
             var genAll = document.querySelectorAll(genImageContainerSelectors[gi]);
             for (var gj = genAll.length - 1; gj >= 0; gj--) {
-              if (isElementVisible(genAll[gj])) { if (out) { out.sel = genImageContainerSelectors[gi]; } return genAll[gj]; }
+              // 后台无头窗口的 visibilityState=hidden，ChatGPT 生图画廊会保留真实 img/blob，
+              // 但容器被压成 0 高（布局未计算）。genImageOnly 探针必须按"已加载图片节点"
+              // 判定，而不是布局可见性，否则会把已生成图误判为空并空等/误报。
+              // 容器选择器本身可能就是 img（如 grok 的 assets.grok.com img）。
+              var genHasImage = genAll[gj].tagName === 'IMG'
+                ? !!(genAll[gj].naturalWidth && genAll[gj].naturalHeight)
+                : !!genAll[gj].querySelector('img[src], canvas');
+              if (isElementVisible(genAll[gj]) || (genImageOnly && genHasImage)) {
+                if (out) { out.sel = genImageContainerSelectors[gi]; }
+                return genAll[gj];
+              }
             }
           }
           for (const sel of messageContainerSelectors) {
@@ -2111,6 +2139,9 @@ export function generateExtractImagesScript(selectors: ModelSelector, genImageOn
           if (isInProgressArtifact(img)) continue;
           var src = img.currentSrc || img.src || img.getAttribute('data-src') || '';
           if (!src) continue;
+          // genImageOnly 只认真正加载完成的图：后台窗口布局高度为 0 是正常现象，
+          // 用 naturalWidth/naturalHeight 判断资源是否就绪，而不是 getBoundingClientRect。
+          if (genImageOnly && (!img.naturalWidth || !img.naturalHeight) && !/^data:/.test(src)) continue;
           // 过滤小图标/头像（data:/blob: 不过滤尺寸，因为是生成的图）
           var nw = img.naturalWidth || 0;
           if (nw && nw < 100 && !/^data:/.test(src) && !/^blob:/.test(src)) continue;

@@ -43,7 +43,7 @@ MultiChat 的 Agent CLI（`multichat task submit/status/result`）已能让本�
 | 场景 | 命令 |
 |---|---|
 | 让 Gemini 生成配图并落盘 | `task submit --platform gemini --gen-image --query "为这段文字生成配图：..."` → 等待 → 读 `imageFiles[0]` |
-| 批量海报/图标素材 | 同平台串行多次 submit，每次拿 `imageFiles` |
+| 批量海报/图标素材 | 同平台并发 submit（最多 3 个后台窗口并行，超出排队），每个任务各自拿 `imageFiles` |
 | 设计评审（带截图） | 已有 `--image` 附件 + `replyFile` 落盘供归档 |
 | 深研报告落盘 | `--research` + `replyFile` 自动保存 |
 
@@ -59,9 +59,10 @@ MultiChat 的 Agent CLI（`multichat task submit/status/result`）已能让本�
   2. `sending`/`generating`：以普通消息发送 prompt → 轮询回复稳定；生图任务 poll 额外把"图片元素已挂载（`imageDownload.steps[0].selector` 命中）"作为完成信号——纯图回复无 markdown 文本时 `text` 恒空，原本会卡死 generating。
   3. **下载子阶段**（`phase` 仍为 `generating`，内部子状态）：轮询结束后、finalize 前执行"触发下载"：
      - 注入 `generateClickDownloadButtonsScript(selectors)` → 返回 `clicked`。
-     - `clicked=1` 后主进程等待 `will-download` 事件落盘，30s 超时。
+- `clicked=1` 后主进程等待 `will-download` 事件落盘，30s 超时；超时未落盘则走兜底提取。
      - 若平台 `imageDownload` 配置存在但点击未命中（`clicked=0`），任务**不失败**：记录 `imageError` 进结果，仍 `done`（文本回复已拿到）。
 - 产物：`imageFiles: string[]`（绝对路径列表，0-N 个）。
+- 并发：独立的 `--gen-image` 任务按平台分配 3 个后台会话槽位（`__agent_<platform>_gen1..3`），最多 3 个同时生成；第 4 个起按提交顺序排队，任一槽位空出即接管下一个，不绑定固定槽位。`--conversation` 追问仍走平台单队列，避免多个窗口同时写同一会话页。槽位窗口空闲 15 分钟后销毁。
 
 #### FR-2 回复 TXT 落盘
 
@@ -116,7 +117,7 @@ Agent 据此筛选 `--gen-image` 可用平台（当前已适配 imageDownload �
 | `--gen-image --research` 同传 | `INVALID_PARAMS`（互斥） |
 | 生图模式开启步骤失败 | `PAGE_NOT_READY`（开启失败即失败，不继续发送） |
 | 回复已稳定但图片点击未命中 | `done` + `imageError`（文本仍可用，不升级失败） |
-| `will-download` 30s 超时未触发 | `done` + `imageError='下载超时未触发'` |
+| `will-download` 超时未触发 | 走兜底提取；仍失败则 `done` + `imageError` |
 | 任务被 cancel 时已落盘图片 | 保留，`imageFiles` 照常返回 |
 | `--gen-image` 与 `--image` 同传 | 允许（先上传参考图再生图，合法场景） |
 
@@ -162,10 +163,10 @@ preparing:
 sending:   现有（generateSendMessageScript）
 generating: poll 至稳定；genImage 时把 imageDownload.steps[0] 探针命中也计入完成信号
 image-ready 探针 (genImage only):
-  // poll 的 stableThreshold 只保证文本稳定；图片 DOM 常晚 5-10s 挂载。
-  // 轮询 generateExtractImagesScript 直到 images.length>0（上限 30s），
-  // 否则 clicked 脚本必然 miss 进 imageError。
-  const hasImage = await waitForLatestImage(wc, selectors, signal, 30_000)
+  // poll 的 stableThreshold 只保证文本稳定；图片 DOM 常晚 30-90s 挂载。
+  // 轮询 generateExtractImagesScript(genImageOnly=true) 直到 images.length>0（上限 120s），
+  // 后台窗口画廊常为 0×0，加载判定用 naturalWidth/naturalHeight。
+  const hasImage = await waitForLatestImage(wc, selectors, signal, 120_000)
   if (!hasImage) { task.imageError = '生成超时未检测到图片'; skip download }
 downloading (genImage only, hasImage=true):
   const clicked = await exec(wc, generateClickDownloadButtonsScript(selectors))
@@ -256,9 +257,9 @@ private async persist(task: TaskEntry): Promise<void> {
 | 风险 | 缓解 |
 |---|---|
 | `will-download` 事件与任务完成时序竞态（点击早于 ctx 建立） | 先 `registerAgentImageDownload` 建 ctx，再注入点击脚本（与 UI prepare→click→wait 同构） |
-| 生图任务稳定判定过早（图片未渲染完文本已稳定） | **新增 image-ready 探针**（§3.1）：poll 结束后轮询 `generateExtractImagesScript` 至 `images.length>0`，上限 30s；探针超时则跳过下载、记 `imageError`，不进 clicked |
+| 生图任务稳定判定过早（图片未渲染完文本已稳定） | **新增 image-ready 探针**（§3.1）：poll 结束后轮询 `generateExtractImagesScript(genImageOnly=true)` 至 `images.length>0`，上限 120s；探针超时则跳过下载、记 `imageError`，不进 clicked |
 | `.multichat` 目录权限/磁盘满 | 写文件失败只记 `imageError`/`replyFile` 缺省，不升级任务失败 |
-| 同 wcId 并发下载串扰 | per-platform FIFO 已保证同 session 串行；`registerAgentImageDownload` 建 ctx 前清 stale（沿用现有防御逻辑） |
+| 同 wcId 并发下载串扰 | 每个后台窗口同一时刻只跑一个任务（per-sessionKey FIFO），wcId 天然独占；`registerAgentImageDownload` 建 ctx 前清 stale（沿用现有防御逻辑） |
 
 ### 7. Skill 更新要点
 
