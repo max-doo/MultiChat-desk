@@ -92,6 +92,7 @@ docs/
 - [workbench/kb-sidebar-primary-secondary-dev-plan.md](workbench/kb-sidebar-primary-secondary-dev-plan.md) — 知识库侧边栏「主/副双栏 + 面板实例」模型开发方案（取代槽位模型，含内存治理与终端关闭确认）
 - [workbench/browser-history-retention-plan.md](workbench/browser-history-retention-plan.md) — 浏览器面板历史记录、标题与有界 favicon 缓存、检索和自动淘汰方案
 - [workbench/workbench-editor-browser-tab-impl-plan.md](workbench/workbench-editor-browser-tab-impl-plan.md) — 文档工作台编辑区网页标签、外链路由与 Browser use 落点实施方案
+- [workbench/browser-chrome-parity-dev-plan.md](workbench/browser-chrome-parity-dev-plan.md) — 浏览器面板 Chrome 体验对齐：快捷键、地址栏联想、右键菜单、链接原生导航、站点权限、下载与全屏
 
 ### mindmap/ — 思维导图
 
