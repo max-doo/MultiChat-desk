@@ -398,7 +398,7 @@ export interface Annotation {
 - 删除文档**不删除** `sources/` 下的原文标注；原文页面上的高亮仍然存在。要清除原文高亮，使用原文侧栏或设置里的“清理该会话标注”。
 - `source` 标注属于默认工作区，不属于某个仓库。切换工作区不会隐藏原文高亮；清理一条 `source` 标注会同时影响所有工作区，因此确认框必须写明“所有工作区的原文高亮都会消失”。
 - 外部删除文档时，`documents` 旁路文件保留一个版本，便于恢复文档后找回；不自动删。
-- 两个根的 `.multideck/annotations/` 都默认加入所在工作区 `.gitignore` 的“应用生成物”分类。`gitignoreService` 必须对已有 `.gitignore` 追加缺失模式，不能重写用户内容；工作区激活或首次写标注时补齐，不能只在空目录初始化时生效。原因是评论属于用户输入，可能包含敏感内容；JSON 数组在 Git 合并时也容易产生不可解析冲突。需要跨设备同步的用户可以在 `.gitignore` 里手动取消忽略，或使用后续的“导出标注”能力。
+- 两个根的 `.multideck/annotations/` 都默认加入所在工作区 `.gitignore` 的“应用生成物”分类。`gitignoreService` 只在新建/空工作区写入默认规则，不能重写用户内容；已有工作区由用户在设置中勾选「应用生成物」补齐，不在每次激活或首次标注时强制补回。原因是评论属于用户输入，可能包含敏感内容；JSON 数组在 Git 合并时也容易产生不可解析冲突。需要跨设备同步的用户可以在 `.gitignore` 里手动取消忽略，或使用后续的“导出标注”能力。
 - `document` 标注随文档所在工作区复制、移动、换盘；只复制单篇 `.md` 不会带上旁路标注。`source` 标注在默认工作区，复制单篇会话文档也不会复制它；因为 `source` 与按需保留的 `source_key` 仍在 frontmatter 里，换到另一个工作区后原文投影仍能通过默认库找到。这是本地文件方案的已知边界，需要在导出/分享入口说明。
 - 隐私边界不同：`document` 评论可能随仓库进入 Git；`source` 评论在默认工作区，只有默认工作区被同步或备份时才离开本机。界面不需要解释这套机制，但删除、导出和 Git 提示必须说清影响范围。
 
@@ -1179,7 +1179,7 @@ notes.abandonMigration({ jobId })
 | 锚点纯函数 | 新增 `src/shared/utils/annotationAnchors.ts`，承接旧 `NotesSourcePane.snapshotRanges` 的匹配逻辑 |
 | 会话正文转换 | `src/shared/utils/noteTranscript.ts` 新增 `snapshotToDocumentMarkdown` |
 | 旁路存储 | 新增 `src/main/services/annotationService.ts`：`document` 写文档所在工作区，`source` 固定写默认工作区 |
-| 忽略规则 | `src/main/services/gitignoreService.ts` 增加 `.multideck/annotations/`；对已有 `.gitignore` 追加缺失模式，工作区激活或首次标注时补齐 |
+| 忽略规则 | `src/main/services/gitignoreService.ts` 增加 `.multideck/annotations/`；新建/空工作区写入默认规则，已有工作区由设置中的「应用生成物」补齐，不强制回写 |
 | IPC | `src/main/ipcHandlers.ts`、`src/preload/index.ts`、`src/preload/index.d.ts` |
 | 会话文档创建 | 新增 `src/main/services/conversationDocumentService.ts`：按 `captureContext` 解析目标工作区，扫描来源地址/身份，创建或复用会话文档；提供 `ensureDocumentForSource` 供失败重试/切换目标，不重复写 source |
 | 保存位置 | `src/main/services/workbenchService.ts` 新增原子 `activateWorkspace` / `closeWorkspace`，维护 `activeWorkspaceRoot` + generation，读取 `workbench_lastWorkspacePath`；`closeWorkspace` 关闭自定义工作区时原子回落到默认库；`ensureDefaultWorkspace` 用 resolve/realpath 校验规范路径并清理旧缓存；`getDefaultWorkspace` 只读返回路径 |

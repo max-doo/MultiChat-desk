@@ -11,6 +11,31 @@
  */
 const DEFAULT_WORKBENCH_FOLDER_NAMES = new Set(['.multideck', 'assets', 'conversations'])
 
+/**
+ * `.multideck` 下由应用管理、永远不进入文件树的内部目录。
+ * 这些目录与 `.git` 内部文件同性质：备份、审阅基线、缓存与诊断日志。
+ */
+export const MULTIDECK_INTERNAL_SUBDIRS = [
+  'annotations',
+  'diff-review',
+  'frontmatter-backup',
+  'office-backup',
+  'cache',
+  'logs'
+] as const
+
+/**
+ * `.multideck` 下的用户任务产物：默认写入 `.gitignore`，但不硬隐藏。
+ * 用户删除对应规则后，文件树/搜索应按普通路径显示。
+ */
+export const MULTIDECK_ARTIFACT_SUBDIRS = ['image', 'task-results'] as const
+
+/** 新建工作区默认写入 `.gitignore` 的 `.multideck` 数据子目录。 */
+export const MULTIDECK_DEFAULT_IGNORE_SUBDIRS = [
+  ...MULTIDECK_INTERNAL_SUBDIRS,
+  ...MULTIDECK_ARTIFACT_SUBDIRS
+] as const
+
 export function isMultideckDataFolderPath(relativePath: string): boolean {
   const first = relativePath.replace(/\\/g, '/').split('/').filter(Boolean)[0]?.toLowerCase()
   return first === '.multideck'

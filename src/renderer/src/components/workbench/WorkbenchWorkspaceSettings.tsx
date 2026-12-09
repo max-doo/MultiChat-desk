@@ -103,6 +103,7 @@ export default function WorkbenchWorkspaceSettings({
   const [imageScanning, setImageScanning] = useState(false)
   const [imageCleaning, setImageCleaning] = useState(false)
   const [imageCleanNotice, setImageCleanNotice] = useState<string | null>(null)
+  const [artifactNotice, setArtifactNotice] = useState<string | null>(null)
   // 打开时磁盘上的文本快照，用于保存前检测外部修改
   const [diskText, setDiskText] = useState('')
   const [activeTab, setActiveTab] = useState<'sync' | 'storage'>('sync')
@@ -415,6 +416,13 @@ export default function WorkbenchWorkspaceSettings({
     } finally {
       setImageCleaning(false)
     }
+  }
+
+  const openArtifactDir = async (relativePath: string): Promise<void> => {
+    if (!workspacePath) return
+    setArtifactNotice(null)
+    const res = await window.api.workbench.openInSystem(workspacePath, relativePath)
+    if (!res.success) setArtifactNotice(res.error || '目录尚不存在')
   }
 
   /** 忽略规则行；注释和空行不参与分类勾选状态 */
@@ -953,6 +961,41 @@ export default function WorkbenchWorkspaceSettings({
 
                 {imageCleanNotice && (
                   <p className="mt-1.5 text-caption text-emerald-600 dark:text-emerald-400">{imageCleanNotice}</p>
+                )}
+              </section>
+
+              <section className="rounded-lg border border-slate-200/80 p-3 dark:border-slate-800">
+                <h3 className="text-label font-semibold text-text-primary">任务产物</h3>
+                <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-label text-text-primary">
+                      <AppIcon name="image" size={14} className="text-sky-500" />
+                      图片
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void openArtifactDir('.multideck/image')}
+                      className="rounded px-2 py-1 text-label text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/5"
+                    >
+                      打开目录
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-label text-text-primary">
+                      <AppIcon name="description" size={14} className="text-slate-500" />
+                      任务结果
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void openArtifactDir('.multideck/task-results')}
+                      className="rounded px-2 py-1 text-label text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/5"
+                    >
+                      打开目录
+                    </button>
+                  </div>
+                </div>
+                {artifactNotice && (
+                  <p className="mt-1.5 text-caption text-amber-600 dark:text-amber-400">{artifactNotice}</p>
                 )}
               </section>
 

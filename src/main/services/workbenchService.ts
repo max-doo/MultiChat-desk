@@ -52,18 +52,16 @@ import { extractWikiLinkTargets } from '../../shared/utils/workbenchWikiLinks'
 import { workspaceRootHash } from '../../shared/utils/workspaceRootHash'
 import {
   isDefaultWorkbenchFolderPath,
-  isMultideckDataFolderPath
+  isMultideckDataFolderPath,
+  MULTIDECK_INTERNAL_SUBDIRS
 } from '../../shared/utils/workbenchDefaultFolders'
 import { buildBlankDocx } from '../vendor/genoffice/docx-engine/src/blank'
 import { blankXlsxBuffer } from '../vendor/genoffice/xlsx-gateway/src/gateway/csv-import-xlsx'
 import { serializeMindmapFile } from '../../shared/utils/mindmapFile'
 import { listIgnoredPaths, recordWorkspaceMove, invalidateRepoCache } from './gitService'
 import {
-  appendGitignorePatterns,
   createGitignoreMatcher,
-  DEFAULT_GITIGNORE,
-  MULTIDECK_HIDDEN_SUBDIRS,
-  MULTIDECK_IGNORE_PATTERNS
+  DEFAULT_GITIGNORE
 } from './gitignoreService'
 import type {
   DefaultWorkspaceInfo,
@@ -84,12 +82,11 @@ import { LEGACY_WORKBENCH_OWNER } from '../../shared/types/workspaceScope'
 // 应用与版本库内部目录：无论是否被 Git 忽略，都不参与文件树展示
 const INTERNAL_DIR_NAMES = new Set(['.git', '.trash'])
 
-// .multideck 根目录对用户透明可见（settings 等用户可理解的配置），
-// 但其数据子目录是机器管理的内部状态（与 .git 内部文件同性质）：
-// 无条件硬隐藏、不依赖用户可编辑的 .gitignore——编辑 office 备份会摧毁
-// 唯一的恢复副本，diff-review blob 进搜索结果会像重复文档一样误导打开。
-// 子目录清单与 gitignore 忽略规则同源（gitignoreService.MULTIDECK_HIDDEN_SUBDIRS）
-const MULTIDECK_HIDDEN_SUBDIR_SET = new Set<string>(MULTIDECK_HIDDEN_SUBDIRS)
+// .multideck 根目录对用户透明可见（settings 等用户可理解的配置）。
+// 其内部子目录（批注原始文件、审阅基线、备份、缓存、日志）与 .git 同性质，
+// 无条件硬隐藏；image/task-results 是用户任务产物，默认写入 .gitignore，
+// 但用户取消忽略后按普通路径显示。
+const MULTIDECK_HIDDEN_SUBDIR_SET = new Set<string>(MULTIDECK_INTERNAL_SUBDIRS)
 
 const BLOCKED_IMPORT_NAMES = new Set(['.git', '.multideck', '.trash'])
 
@@ -509,7 +506,6 @@ export async function activateWorkspaceOwner(
   authorizeWorkspaceRoot(resolved)
   invalidateRepoCache(resolved)
   watchWorkspace(resolved)
-  await ensureMultideckGitignore(resolved)
   return { workspaceRoot: resolved, owners: [...registration.owners] }
 }
 
@@ -744,15 +740,19 @@ function normalizeWatchKey(workspaceRoot: string): string {
 
 /**
  * 判断 fs.watch 事件路径是否属于工作区高噪/隐藏目录：
- * 与 readTree 无条件隐藏规则对齐（.git、.trash、.multideck、依赖与虚拟环境目录等），
- * 保留 .gitignore 等配置文件变化以便及时刷新过滤结果。
+ * 与 readTree 无条件隐藏规则对齐（.git、.trash、.multideck 内部子目录、依赖与虚拟环境目录等），
+ * 保留 .gitignore 与 .multideck/image、.multideck/task-results 等可见产物变化以便及时刷新。
  */
 function isWatchIgnoredPath(relativeOrName: string): boolean {
   const normalized = relativeOrName.split('\\').join('/').replace(/^\/+|\/+$/g, '')
   if (!normalized) return false
   const segments = normalized.split('/')
   const first = segments[0]
-  if (INTERNAL_DIR_NAMES.has(first) || first === '.multideck') return true
+  if (INTERNAL_DIR_NAMES.has(first)) return true
+  if (first === '.multideck') {
+    if (segments.length === 1) return false
+    return MULTIDECK_HIDDEN_SUBDIR_SET.has(segments[1])
+  }
   for (const segment of segments) {
     if (ALWAYS_HIDDEN_NAMES.has(segment) || segment.endsWith('.egg-info')) {
       return true
@@ -1013,18 +1013,6 @@ export function isWorkspaceAccessible(workspaceRoot: string): boolean {
   return isWorkspaceRegistered(workspaceRoot) || isAuthorizedWorkspaceRoot(workspaceRoot)
 }
 
-// 既有工作区的 gitignore 保险：把 .multideck 数据子目录的忽略规则补齐到与
-// 文件树硬隐藏清单一致——文件树里不可见的文件不应出现在用户的 git status 里。
-// 幂等增量追加，用户手写的规则与注释不受影响。
-async function ensureMultideckGitignore(workspaceRoot: string): Promise<void> {
-  await appendGitignorePatterns(
-    workspaceRoot,
-    [...MULTIDECK_IGNORE_PATTERNS],
-    '# 应用生成物'
-  )
-    .catch(() => undefined)
-}
-
 export interface WorkspaceSettings {
   conversationDir: string
   warning?: string
@@ -1109,7 +1097,6 @@ export async function setWorkspaceSettings(
   const temporary = `${filePath}.${randomUUID()}.tmp`
   await fsWriteFile(temporary, JSON.stringify(next, null, 2), 'utf-8')
   await rename(temporary, filePath)
-  await ensureMultideckGitignore(workspaceRoot)
   return { conversationDir: normalized }
 }
 
@@ -1197,7 +1184,6 @@ export async function ensureDefaultWorkspace(
 
   await seedDefaultWorkspaceContent(defaultPath)
   await ensureDefaultGitignore(defaultPath).catch(() => undefined)
-  await ensureMultideckGitignore(defaultPath)
 
   if (stored !== defaultPath) {
     store.set(DEFAULT_WORKSPACE_STORE_KEY, defaultPath)
@@ -1330,8 +1316,8 @@ export async function isKnownWorkspaceRoot(
 
 /**
  * 递归扫描工作区文件树
- * - 隐藏 Git/.gitignore 忽略的路径与 .git/.trash 内部目录；.multideck 数据子目录与 .git 同性质无条件隐藏，
- *   .multideck 根目录本身与其余未被忽略的点号目录（如 .agents/.claude）正常显示
+ * - 隐藏 Git/.gitignore 忽略的路径与 .git/.trash 内部目录；.multideck 内部子目录与 .git 同性质无条件隐藏，
+ *   image/task-results 等用户任务产物则按 .gitignore 显隐；.multideck 根目录与其余点号目录正常显示
  * - 文件夹在前，同级按自然语言顺序排序
  * - 安全跳过符号链接越界节点
  */

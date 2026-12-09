@@ -53,7 +53,9 @@ Git 本身没有单文件硬限制，限制主要来自托管平台和网络传�
 
 工作区内的应用与 Obsidian 数据按“配置保留、生成物忽略”处理，不整目录忽略：
 
-- `.multideck/` 只忽略 `image/`、`results/`、`cache/`、`logs/` 这些可再生成的产物；索引、导图和其他配置会正常进入版本控制。
+- `.multideck/` 默认忽略 `annotations/`、`diff-review/`、`frontmatter-backup/`、`office-backup/`、`image/`、`task-results/`、`cache/`、`logs/`；索引、导图和其他配置会正常进入版本控制。
+- `annotations/`、`diff-review/`、两类备份、缓存和日志属于应用内部目录，文件树与搜索无条件隐藏；`image/`、`task-results/` 是用户任务产物，默认忽略但不硬隐藏，用户在设置中删除对应规则后即可在文件树中显示。
+- 已有工作区不会在每次激活时自动补回被删除的规则；需要默认规则时在设置中勾选「应用生成物」。
 - `.obsidian/` 只忽略 `workspace.json`、`workspace-mobile.json`、`cache/` 这类设备本地状态；主题、插件、快捷键等配置会随仓库同步。
 
 `build/`、`dist/`、`coverage/` 这类通用目录名不放进默认规则，因为知识库里也可能有同名笔记目录；需要时在设置中勾选「构建与测试产物」。

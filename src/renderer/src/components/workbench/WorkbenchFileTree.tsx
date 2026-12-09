@@ -24,8 +24,18 @@ import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { useDiffReviewBadges } from '../../hooks/useDiffReviewBadges'
 import {
   isDefaultWorkbenchFolderPath,
-  isMultideckDataFolderPath
+  isMultideckDataFolderPath,
+  MULTIDECK_INTERNAL_SUBDIRS
 } from '../../../../shared/utils/workbenchDefaultFolders'
+
+const MULTIDECK_INTERNAL_SUBDIR_SET = new Set<string>(MULTIDECK_INTERNAL_SUBDIRS)
+
+/** Git 变更里属于树内硬隐藏路径的条目，不参与父目录徽标汇总。 */
+function isTreeHiddenGitPath(filePath: string): boolean {
+  const [top, sub] = filePath.replace(/\\/g, '/').split('/')
+  if (top === '.git' || top === '.trash') return true
+  return top === '.multideck' && Boolean(sub) && MULTIDECK_INTERNAL_SUBDIR_SET.has(sub)
+}
 
 /**
  * 基于已加载文件树判断 Markdown 文档是否存在托管附件（`<同级>/assets/<文档名>/` 下至少有 1 个文件）。
@@ -1226,8 +1236,10 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     const map = new Map<string, GitBadge>()
     if (!gitChanges) return map
     for (const change of gitChanges) {
-      map.set(change.path, resolveFileGitBadge(change))
-      if (change.oldPath && !map.has(change.oldPath)) {
+      if (!isTreeHiddenGitPath(change.path)) {
+        map.set(change.path, resolveFileGitBadge(change))
+      }
+      if (change.oldPath && !isTreeHiddenGitPath(change.oldPath) && !map.has(change.oldPath)) {
         map.set(change.oldPath, resolveFileGitBadge(change))
       }
     }
