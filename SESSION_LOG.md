@@ -32,7 +32,96 @@
   - `docs/agent/cli-image-generation-plan.md`
 - lesson: 后台隐藏窗口渲染 0x0，图片是否加载必须看 naturalWidth/naturalHeight，不能看布局尺寸
 
+### 01:25 | codex
+
+- done: 同步 multideck-cli skill 的生图完成语义与新增 PLATFORM_LIMIT_REACHED 错误码
+- modified:
+  - `build/skills/multideck-cli/SKILL.md`
+
+### 01:24 | codex
+
+- done: 修复 Agent 并发生图时任务卡死：识别平台额度拒绝、按已加载图片判定生图完成、后台 0x0 画廊仍可提取并落盘
+- context: 用户提供的 Agent 会话日志显示 3 个 image_gen 任务以 REPLY_EXTRACTION_FAILED 结束；其中一张 ChatGPT 会话实际已生成图片，另一张页面提示套餐额度不足
+- decision: 保持同平台 FIFO，不引入并发会话池；先让失败任务快速终止并释放队列，避免共享 persist:shared 会话的并发冲突
+- modified:
+  - `src/main/services/AgentTaskService.ts`
+  - `src/main/services/imageGenTool.ts`
+  - `src/shared/types/agentTask.ts`
+  - `src/shared/utils/webviewScripts.ts`
+- lesson: 后台无头 Electron 窗口中 ChatGPT 生图画廊可能布局为 0x0 但 img 已加载；生图判定应使用 naturalWidth/naturalHeight，而不是 getBoundingClientRect
+- lesson: 生图任务不能用正文稳定作为完成条件，必须等待图片就绪；平台额度提示应作为独立错误码快速失败并释放 FIFO 队列
+
+### 01:04 | Codex
+
+- done: 按独立主题提交当前工作区改动：工作台任务产物显隐与设置入口、生图任务完成判定和额度拒绝、压缩包支持设计文档；清理一次性测试文件
+- added:
+  - `docs/workbench/workbench-archive-support-plan.md`
+- modified:
+  - `src/shared/utils/workbenchDefaultFolders.ts`
+  - `src/main/services/gitignoreService.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/main/services/AgentTaskService.ts`
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
+  - `src/main/services/imageGenTool.ts`
+  - `src/shared/types/agentTask.ts`
+  - `src/shared/utils/webviewScripts.ts`
+  - `docs/workbench/workbench-git-sync.md`
+  - `docs/workbench/workbench-unified-notes-annotation-design.md`
+  - `docs/DOCS_INDEX.md`
+- removed:
+  - `multideck-delete-test.txt`
+
+### 00:53 | Codex
+
+- done: 拆分 .multideck 内部目录与任务产物显隐，支持产物跟随 .gitignore，停止自动回写规则并跳过空任务 TXT
+- modified:
+  - `src/shared/utils/workbenchDefaultFolders.ts; src/main/services/gitignoreService.ts; src/main/services/workbenchService.ts; src/main/services/AgentTaskService.ts; src/renderer/src/components/workbench/WorkbenchFileTree.tsx; src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx; docs/workbench/workbench-git-sync.md; docs/workbench/workbench-unified-notes-annotation-design.md`
+
+### 00:43 | Codex
+
+- done: 研究 Windows 拖顶最大化与 Win11 分屏在本应用的实现路径：实测确认 Win+Z/Win+方向键原生 snap 在无框窗口已可用；鼠标拖动是 JS IPC 模拟移动故不触发 OS snap；Electron 45 的 app-region 原生命中测试仍有回归（HTCLIENT/HTCAPTION 不稳定）；决定性实验证实原生最大化后再走自定义 setBounds 会持久黑屏（72.5% 黑像素），即原生与自定义窗口管理混合必然互踩；snap layouts 悬停浮层因 Electron 不暴露 HTMAXBUTTON 命中，只能自绘（VS Code 同款方案）
+- context: 用户提出拖顶最大化不可用+Win11 分屏需求，要求研究实现方案
+- added:
+  - `scratch/snap-probe-inject.mjs`
+  - `scratch/snap-probe-hitchain.mjs`
+  - `scratch/snap-probe-efp.mjs`
+  - `scratch/snap-probe-install.mjs`
+  - `scratch/snap-probe-read.mjs`
+  - `scratch/snap-toggle.mjs`
+- lesson: Electron 无框窗口的窗口管理必须单一所有权：要么全原生要么全自定义 setBounds，混合时 zoomed 状态下的 setBounds 会造成持久黑屏（非瞬时黑闪）；Win32 实证探测（ShowWindow/keybd_event/像素采样）比读 Electron issue 更快更准
+
+### 00:30 | Codex
+
+- done: 压缩包设计文档经独立 worker 评审后修订：修正 jszip 依赖性质表述（devDependencies 经 bundle 内联分发，不迁移）、加密检测路径（载入即拒非 bitFlag 扫描）、500MB 验收标准逻辑冲突；新增 symlink 穿越防御（jszip 跳过+tar 后扫清除）、zip 载入态 LRU 缓存、jar/apk 等 zip 容器纳入、docx 类别优先级约束、取消事务语义
+- context: 评审结论：方向正确架构最优，修订后可实施
+- modified:
+  - `docs/workbench/workbench-archive-support-plan.md`
+  - `.memory/KNOWLEDGE.md`
+- lesson(promoted): 评审 worker 发现 P0 安全缺口：bsdtar 会原样创建压缩包内 symlink 条目为真实符号链接（Windows 实测成功落盘指向目录外），zip-slip 防护不管 symlink；独立评审对安全设计文档是必要的，自查盲区真实存在
+
+### 00:24 | Codex
+
+- done: 排查全项目拖拽失效（文件树/Markdown 块/标签页）：CDP + 页内真实事件探针定位到 dragstart 正常、dragend 6-10ms 即返且 dropEffect=none/无 dragover，判定 Windows 原生 OLE DoDragDrop 启动即失败；经用户重启电脑确认系统层问题，非应用回归，无需代码修复
+- added:
+  - `scratch/drag-min/`
+  - `scratch/cdp-eval.mjs`
+  - `scratch/cdp-drag*.mjs`
+  - `scratch/cdp-cleanup.mjs`
+- lesson(promoted): 跨组件拖拽同时失效时先做分层判定：合成 dragstart 派发正常 ≠ 原生拖拽存活；注入真实事件探针记录 dragstart/dragend 间隔、dropEffect、dragover 计数——dragend<20ms 且 dropEffect=none 即系统 OLE 层失败，先让用户验证系统其他应用能否拖拽、重启能否恢复，不要先怀疑应用代码
+- unresolved: OLE 拖拽失败的具体触发条件未查明（重启即消失），若复发可用 scratch/drag-min 对照测试
+
 ## 2026-12-09
+
+### 23:50 | Codex
+
+- done: 调研并撰写工作台压缩包浏览与解压设计文档：zip 走 jszip（浏览+单条目预览+解压），tar 家族走系统 tar（列表+解压），零新增依赖；实测验证性能/zip-slip/GBK 文件名/加密检测/边缘格式
+- context: scratch/zip-research/ 下有全部实测样本与脚本
+- added:
+  - `docs/workbench/workbench-archive-support-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- lesson(promoted): tar 单条目提取有 glob 通配符陷阱（a[1].txt 错配 a1.txt）且 Windows bsdtar 不支持 --no-glob，跨平台不可靠——tar 家族不做单条目预览，只做列表浏览
 
 ### 22:08 | Codex
 
