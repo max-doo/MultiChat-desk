@@ -30,6 +30,8 @@ let customMaximizeState: {
     restoreBounds: Electron.Rectangle
 } | null = null
 
+let openFileDialogInProgress = false
+
 const restoreCustomMaximizedWindowForDrag = (win: BrowserWindow, cursorPoint: Electron.Point): void => {
     if (process.platform !== 'win32' || customMaximizeState?.windowId !== win.id) return
 
@@ -283,13 +285,31 @@ export function registerWindowShellIpc(ctx: IpcContext): void {
         return { success: true, data: win.isAlwaysOnTop() }
     })
 
-    ipcMain.handle('select-file', async () => {
-        const result = await dialog.showOpenDialog({
-            properties: ['openFile']
-        })
+    ipcMain.handle('select-file', async (event) => {
+        if (openFileDialogInProgress) return null
+        openFileDialogInProgress = true
+        const owner = BrowserWindow.fromWebContents(event.sender)
+        try {
+            if (owner && !owner.isDestroyed()) {
+                owner.focus()
+                if (process.platform === 'win32') owner.setEnabled(false)
+            }
+            const options: Electron.OpenDialogOptions = {
+                properties: ['openFile']
+            }
+            const result = owner
+                ? await dialog.showOpenDialog(owner, options)
+                : await dialog.showOpenDialog(options)
 
-        if (result.canceled) return null
-        return result.filePaths[0]
+            if (result.canceled) return null
+            return result.filePaths[0]
+        } finally {
+            if (owner && !owner.isDestroyed()) {
+                if (process.platform === 'win32') owner.setEnabled(true)
+                owner.focus()
+            }
+            openFileDialogInProgress = false
+        }
     })
 
     ipcMain.handle('get-file-info', async (_event, filePath: string) => {
