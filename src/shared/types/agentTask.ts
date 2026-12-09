@@ -112,7 +112,6 @@ export interface AgentTaskResult {
 export interface AgentPlatformCapability {
   id: string
   deepResearch: boolean
-  imageGeneration: boolean
   imageDownload: boolean
   busySignal: 'adapted' | 'generic'
   followUp: boolean
@@ -127,7 +126,7 @@ export interface AgentTaskSubmitRequest {
   query: string
   /** 图片附件绝对路径列表；与 query 至少一项非空。路径必须在本机存在且为文件。 */
   images?: string[]
-  /** 开启平台 AI 生图模式并在生成完成后触发原生下载落盘（与 deep_research 互斥）。 */
+  /** 请求 AI 生图（提示词驱动，模型自行触发生图）并在完成后触发原生下载落盘（与 deep_research 互斥）。 */
   genImage?: boolean
   /** 产物根目录（绝对路径）：图片落盘 `<dir>/image/`、回复 TXT 落盘 `<dir>/task-results/`。未传时回退应用数据目录 `.multideck/`。 */
   artifactDir?: string

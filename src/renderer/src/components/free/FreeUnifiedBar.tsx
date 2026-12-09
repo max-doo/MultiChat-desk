@@ -6,7 +6,9 @@
 // 参数化改造需要侵入 ControlBar 全部状态机并连带 MainPage 回归面。
 // 因此本组件为 free 专用实现，复用其可拆离的原语：
 // 上传文件管线（createTempUploadFile/readClipboardImage/cleanupUploadTemp）、
-// DR/生图的平台能力开关（ref.enableDeepResearch 等）、通知条与拖拽视觉模式。
+// DR 的平台能力开关（ref.enableDeepResearch 等）、通知条与拖拽视觉模式。
+// AI 生图不走 DOM 开关，与 ControlBar 4ad3e2f5 重构后的契约一致：
+// 纯本地状态，发送时在用户提示词前注入生图前缀，由模型自行触发生图能力。
 //
 // 关键行为：
 // - 显隐：布局 showUnifiedBar 且 ai 面板 ≥ 2；折叠后贴窗口下边缘成倒刘海（附直接关闭）；
@@ -19,7 +21,7 @@ import {
   selectOrderedPanes
 } from '../../store/freeWorkbenchStore'
 import { useMarkdownBlockDrag, peekMarkdownBlockDrag } from '../workbench/markdown/blockDragState'
-import { useAppStore, IMAGE_GENERATION_SUPPORTED_MODEL_IDS, DEEP_RESEARCH_SUPPORTED_MODEL_IDS } from '../../store/appStore'
+import { useAppStore, DEEP_RESEARCH_SUPPORTED_MODEL_IDS } from '../../store/appStore'
 import type { FreeAiPaneState } from '../../../../shared/types/freeWorkbench'
 import { computeFreeDisplayLabels } from '../../../../shared/utils/freeUnifiedHistory'
 import type { FileUploadData } from '../../../../shared/utils/webviewScripts'
@@ -93,7 +95,7 @@ function FreeUnifiedBar(): JSX.Element | null {
   const [notification, setNotification] = useState<Notification | null>(null)
   const [isFileDragOver, setIsFileDragOver] = useState(false)
   const [confirmNewChat, setConfirmNewChat] = useState(false)
-  const [isTogglingMode, setIsTogglingMode] = useState<'research' | 'image' | null>(null)
+  const [isTogglingMode, setIsTogglingMode] = useState<'research' | null>(null)
   const dragCounterRef = useRef(0)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   // markdown 块拖拽激活态（编辑器侧菜单 chip 起拖）：dragover 阶段
@@ -131,7 +133,7 @@ function FreeUnifiedBar(): JSX.Element | null {
   const atMinLimit = activeCount <= 2
   const canSend = activeCount >= 2
 
-  /** 对已勾选面板逐个执行能力开关（DR / 生图），返回汇总通知 */
+  /** 对已勾选面板逐个执行能力开关（DR），返回汇总通知 */
   const forEachCheckedRef = useCallback(
     async (
       fn: (ref: WebviewCardRef, target: UnifiedTarget) => Promise<{ success: boolean; error?: string }>,
@@ -165,19 +167,16 @@ function FreeUnifiedBar(): JSX.Element | null {
     [checkedTargets]
   )
 
-  const handleToggleImageGen = useCallback(async (): Promise<void> => {
+  // AI 生图走提示词注入（发送时 handleSend 加前缀），开关只翻本地状态、
+  // 不做页面 DOM 操作——DOM 点击在 ControlBar 4ad3e2f5 起即被弃用，重构自由工作台时误带回。
+  const handleToggleImageGen = useCallback((): void => {
     if (isTogglingMode) return
     if (isImageGen) {
       setIsImageGen(false)
       showNotification('info', '已关闭 AI 生图模式')
-      // 尽力恢复各面板原生状态（不阻塞）
-      void forEachCheckedRef(
-        (ref) => ref.disableImageGeneration(),
-        (t) => IMAGE_GENERATION_SUPPORTED_MODEL_IDS.has(t.modelId)
-      )
       return
     }
-    setIsTogglingMode('image')
+    // 互斥逻辑：深度研究开启时先关闭（DR 仍需 DOM 开关，尽力恢复各面板）
     if (isDeepResearch) {
       setIsDeepResearch(false)
       void forEachCheckedRef(
@@ -185,17 +184,8 @@ function FreeUnifiedBar(): JSX.Element | null {
         (t) => DEEP_RESEARCH_SUPPORTED_MODEL_IDS.has(t.modelId)
       )
     }
-    const summary = await forEachCheckedRef(
-      (ref) => ref.enableImageGeneration(),
-      (t) => IMAGE_GENERATION_SUPPORTED_MODEL_IDS.has(t.modelId)
-    )
-    setIsTogglingMode(null)
-    if (summary.successCount > 0) {
-      setIsImageGen(true)
-      showNotification('success', `已在 ${summary.successCount} 个面板启用 AI 生图（提示词自动增强）`)
-    } else {
-      showNotification('info', summary.skippedCount > 0 ? '当前已选模型不支持 AI 生图' : '未能自动开启 AI 生图，请手动操作')
-    }
+    setIsImageGen(true)
+    showNotification('success', '已启用 AI 生图模式（提示词自动增强）')
   }, [isImageGen, isDeepResearch, isTogglingMode, forEachCheckedRef, showNotification])
 
   const handleToggleDeepResearch = useCallback(async (): Promise<void> => {
@@ -214,12 +204,9 @@ function FreeUnifiedBar(): JSX.Element | null {
         )
         return
       }
+      // 互斥逻辑：AI 生图是纯本地状态，直接关闭即可，无页面状态需恢复
       if (isImageGen) {
         setIsImageGen(false)
-        void forEachCheckedRef(
-          (ref) => ref.disableImageGeneration(),
-          (t) => IMAGE_GENERATION_SUPPORTED_MODEL_IDS.has(t.modelId)
-        )
       }
       const summary = await forEachCheckedRef(
         (ref) => ref.enableDeepResearch(),
@@ -565,7 +552,7 @@ function FreeUnifiedBar(): JSX.Element | null {
 
         <button
           type="button"
-          onClick={() => void handleToggleImageGen()}
+          onClick={handleToggleImageGen}
           disabled={isTogglingMode !== null}
           className={`flex flex-col items-center gap-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
             isImageGen ? 'text-primary' : 'text-gray-500 hover:text-primary'
@@ -576,7 +563,7 @@ function FreeUnifiedBar(): JSX.Element | null {
               isImageGen ? 'bg-blue-50/90 border-blue-200 text-primary' : 'glass-panel border-transparent'
             }`}
           >
-            <AppIcon name={isTogglingMode === 'image' ? 'sync' : 'image'} size={18} className={isTogglingMode === 'image' ? 'animate-spin' : ''} />
+            <AppIcon name="image" size={18} />
           </span>
           <span className="free-action-label">AI 生图</span>
         </button>

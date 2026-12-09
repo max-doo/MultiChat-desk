@@ -619,7 +619,6 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
               ? `共 ${agentSessions.length} 条会话`
               : `已加载 ${history.length + summaryHistory.length} / 共 ${historyTotalCount + summaryHistoryTotalCount} 条记录`
           }
-          <div className="mt-1">新增时每类最多保留 1000 条，优先移除最早更新的记录；可在设置中导出完整备份。</div>
         </div>
       </div>
 

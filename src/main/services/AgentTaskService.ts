@@ -23,7 +23,6 @@ import {
 import { authWallSelectors, generationStopSelectors, loginRequiredPlatforms } from '../../shared/config/selectors'
 import {
   generateEnableDeepResearchScript,
-  generateEnableImageGenerationScript,
   generateClickDownloadButtonsScript,
   generateExtractImagesScript,
   generateGetLatestResponseScript,
@@ -423,7 +422,6 @@ export class AgentTaskService {
       result.push({
         id,
         deepResearch: !!(selectors.researchMode?.steps?.length || selectors.researchMode?.button),
-        imageGeneration: !!selectors.imageGeneration?.steps?.length,
         imageDownload: !!selectors.imageDownload?.steps?.length,
         busySignal: generationStopSelectors[id]?.length ? 'adapted' : 'generic',
         followUp: true,
@@ -556,7 +554,6 @@ export class AgentTaskService {
     try {
       const selectors = await automationService.getPlatformSelectors(task.platform)
       const researchMode = selectors.researchMode
-      const imageGeneration = selectors.imageGeneration
       const baseUrl = automationService.getPlatformUrl(task.platform, selectors)
       const targetUrl = task.followUpUrl || selectors.newConversationUrl || baseUrl
 
@@ -620,14 +617,6 @@ export class AgentTaskService {
         if (!researchMode) throw new TaskError('CAPABILITY_UNSUPPORTED', `平台未适配深度研究模式: ${task.platform}`)
         const enabled = await this.exec<{ success: boolean; error?: string }>(wc, generateEnableDeepResearchScript(researchMode), '开启深度研究模式', signal)
         if (!enabled?.success) throw new TaskError('PAGE_NOT_READY', `深度研究模式开启失败: ${enabled?.error || '未知原因'}`)
-        await delay(500, signal)
-      }
-
-      // 生图任务需先开启平台生图模式，否则附件/提示词不会进入图生图流程。
-      // imageGeneration.steps 未配置的平台（如 kimi 已下架）跳过，由后续下载捕获兜底报错。
-      if (task.genImage && imageGeneration && imageGeneration.steps.length > 0) {
-        const enabled = await this.exec<{ success: boolean; error?: string }>(wc, generateEnableImageGenerationScript(imageGeneration), '开启生图模式', signal)
-        if (!enabled?.success) throw new TaskError('PAGE_NOT_READY', `生图模式开启失败: ${enabled?.error || '未知原因'}`)
         await delay(500, signal)
       }
 

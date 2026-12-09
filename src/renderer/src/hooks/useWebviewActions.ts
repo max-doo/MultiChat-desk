@@ -12,8 +12,6 @@ import {
   generateGetInputTextScript,
   generateEnableDeepResearchScript,
   generateDisableDeepResearchScript,
-  generateEnableImageGenerationScript,
-  generateDisableImageGenerationScript,
   generateExtractImagesScript,
   generateClickDownloadButtonsScript,
   generateGetLatestResponseScript,
@@ -85,8 +83,6 @@ type WebviewActions = Pick<WebviewCardRef,
   | 'uploadFile'
   | 'enableDeepResearch'
   | 'disableDeepResearch'
-  | 'enableImageGeneration'
-  | 'disableImageGeneration'
   | 'extractGeneratedImages'
   | 'clickDownloadButtons'
   | 'getLatestResponse'
@@ -399,46 +395,6 @@ export function useWebviewActions({
 
       try {
         const code = generateDisableDeepResearchScript(researchMode)
-        const result = await webview.executeJavaScript(code)
-        return { success: result.success, error: result.error }
-      } catch (error) {
-        return { success: false, error: String(error) }
-      }
-    },
-
-    enableImageGeneration: async (): Promise<{ success: boolean; error?: string }> => {
-      const webview = webviewRef.current
-      if (!webview || !isReady || !selectors) {
-        return { success: false, error: 'Webview 未就绪' }
-      }
-
-      const imageGeneration = selectors.imageGeneration
-      if (!imageGeneration || !imageGeneration.steps) {
-        return { success: false, error: '此模型不支持 AI 生图' }
-      }
-
-      try {
-        const code = generateEnableImageGenerationScript(imageGeneration)
-        const result = await webview.executeJavaScript(code)
-        return { success: result.success, error: result.error }
-      } catch (error) {
-        return { success: false, error: String(error) }
-      }
-    },
-
-    disableImageGeneration: async (): Promise<{ success: boolean; error?: string }> => {
-      const webview = webviewRef.current
-      if (!webview || !isReady || !selectors) {
-        return { success: false, error: 'Webview 未就绪' }
-      }
-
-      const imageGeneration = selectors.imageGeneration
-      if (!imageGeneration || !imageGeneration.cancelSteps) {
-        return { success: false, error: '此模型不支持取消 AI 生图' }
-      }
-
-      try {
-        const code = generateDisableImageGenerationScript(imageGeneration)
         const result = await webview.executeJavaScript(code)
         return { success: result.success, error: result.error }
       } catch (error) {

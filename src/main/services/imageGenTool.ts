@@ -27,8 +27,8 @@ export async function createImageGenTool(workspaceCwd?: string) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { Type } = await importEsm<{ Type: any }>('typebox')
 
-  // 仅列出 imageDownload 已适配的平台（submit 唯一门槛）；chatglm/kimi 只有
-  // imageGeneration 无下载链路，submit 会被 CAPABILITY_UNSUPPORTED 拦下，故不入选项。
+  // 仅列出 imageDownload 已适配的平台（submit 唯一门槛）；chatglm/kimi 无下载链路，
+  // submit 会被 CAPABILITY_UNSUPPORTED 拦下，故不入选项。
   const PLATFORM_IDS = [
     'auto',
     'chatgpt',
@@ -60,8 +60,7 @@ export async function createImageGenTool(workspaceCwd?: string) {
     if (requested !== 'auto') return requested
     const caps = await agentTaskService.capabilities()
     const signedIn = caps.filter((c) => c.signedIn === true)
-    // submit 的实际门槛是 imageDownload（AgentTaskService 只校验它的 steps 非空）；
-    // imageGeneration 仅是页面侧"生图模式开关"适配标记，不影响能否跑通。
+    // submit 的实际门槛是 imageDownload（AgentTaskService 只校验它的 steps 非空）。
     const usable = signedIn.filter((c) => c.imageDownload)
     // 偏好 busySignal 已适配的平台，完成判定更可靠。
     usable.sort((a, b) => (a.busySignal === 'adapted' ? 0 : 1) - (b.busySignal === 'adapted' ? 0 : 1))

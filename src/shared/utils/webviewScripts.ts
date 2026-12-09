@@ -34,7 +34,6 @@ export const BROWSER_HISTORY_GESTURE_QUERY_SCRIPT = String.raw`
 `
 
 type ResearchModeConfig = NonNullable<ModelSelector['researchMode']>
-type ImageGenerationConfig = NonNullable<ModelSelector['imageGeneration']>
 
 export interface FileUploadData {
   filePath: string
@@ -1849,84 +1848,9 @@ export function generateDisableDeepResearchScript(config: ResearchModeConfig): s
   `
 }
 
-export function generateEnableImageGenerationScript(config: ImageGenerationConfig): string {
-  const helpers = buildDeepResearchHelperFunctions()
-  const steps = buildDeepResearchStepsScript(config.steps || [])
-
-  return `
-    (async function() {
-      try {
-        const config = ${JSON.stringify(config)};
-
-        ${helpers}
-        ${steps}
-
-        return { success: false, error: '无效的生图配置' };
-      } catch (error) {
-        return { success: false, error: error.message };
-      }
-    })();
-  `
-}
-
-export function generateDisableImageGenerationScript(config: ImageGenerationConfig): string {
-  const helpers = buildDeepResearchHelperFunctions()
-
-  return `
-    (async function() {
-      try {
-        const config = ${JSON.stringify(config)};
-
-        ${helpers}
-
-        if (config.cancelSteps && config.cancelSteps.length > 0) {
-          let didSuccessStep = false;
-          for (const step of config.cancelSteps) {
-            let element = null;
-            let attempts = 0;
-            const maxAttempts = 10;
-            while (!element && attempts < maxAttempts) {
-              element = findElement(step.selector, step.text, step);
-              if (!element) {
-                await new Promise(r => setTimeout(r, 200));
-                attempts++;
-              }
-            }
-            if (!element && step && step.menuOpenerFallback) {
-              element = findMenuOpener();
-            }
-            if (!element) {
-              if (step && step.optional) {
-                continue;
-              }
-              return { success: false, error: '步骤执行失败: 未找到元素 ' + step.selector };
-            }
-            element.scrollIntoView({ block: 'center', inline: 'center' });
-            element.focus();
-            simulateClick(element);
-            if (!step || step.countsAsSuccess !== false) {
-              didSuccessStep = true;
-            }
-            const delay = step.delay || 500;
-            await new Promise(r => setTimeout(r, delay));
-          }
-          if (!didSuccessStep) {
-            return { success: false, error: '未完成目标操作' };
-          }
-          return { success: true };
-        }
-
-        return { success: false, error: '无效的取消配置' };
-      } catch (error) {
-        return { success: false, error: error.message };
-      }
-    })();
-  `
-}
-
 /**
  * 生成"按 imageDownload.steps 触发网页内置下载"的注入脚本。
- * 复用 imageGeneration 的 findElement/simulateClick；支持 step.hover 模式。
+ * 复用深度研究步骤族的 findElement/simulateClick；支持 step.hover 模式。
  * 跑完 steps 后若配置了 closePreviewSelector，自动关预览（best-effort）。
  * 返回 { success, clicked } —— clicked 表示下载按钮步骤是否执行成功；
  * 真正落盘由主进程 will-download 统计。

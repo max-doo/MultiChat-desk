@@ -358,11 +358,11 @@ export function registerCommands(program: Command): void {
       const jsonMode = isJsonMode(cmd)
       const res = await sendDaemonRequest({ action: 'platforms' }, jsonMode)
       if (!jsonMode && res.success && Array.isArray(res.data)) {
-        const caps = res.data as Array<{ id: string; deepResearch: boolean; imageGeneration: boolean; imageDownload: boolean; busySignal: string; followUp: boolean; signedIn?: boolean; loginRequired: boolean }>
+        const caps = res.data as Array<{ id: string; deepResearch: boolean; imageDownload: boolean; busySignal: string; followUp: boolean; signedIn?: boolean; loginRequired: boolean }>
         for (const cap of caps) {
           const auth = cap.signedIn === true ? 'signed-in' : cap.signedIn === false ? 'guest' : 'unknown'
           const gate = cap.loginRequired ? 'login-required' : 'guest-ok'
-          console.log(`${cap.id.padEnd(12)} auth=${auth.padEnd(9)} ${gate.padEnd(14)} deepResearch=${cap.deepResearch}  imageGen=${cap.imageGeneration}  imageDl=${cap.imageDownload}  busySignal=${cap.busySignal}`)
+          console.log(`${cap.id.padEnd(12)} auth=${auth.padEnd(9)} ${gate.padEnd(14)} deepResearch=${cap.deepResearch}  imageDl=${cap.imageDownload}  busySignal=${cap.busySignal}`)
         }
         return
       }

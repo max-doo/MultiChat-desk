@@ -83,8 +83,6 @@ export interface WebviewCardRef {
   uploadFile: (fileData: FileUploadData) => Promise<{ success: boolean; error?: string }>
   enableDeepResearch: () => Promise<{ success: boolean; error?: string }>
   disableDeepResearch: () => Promise<{ success: boolean; error?: string }>
-  enableImageGeneration: () => Promise<{ success: boolean; error?: string }>
-  disableImageGeneration: () => Promise<{ success: boolean; error?: string }>
   /** 提取当前 webview 最新回复中的生图（img/canvas/a[href]/blob→data），返回 src 列表与 wcId */
   extractGeneratedImages: () => Promise<{ images: Array<{ src: string; mime?: string }>; wcId: number | null; error?: string }>
   /** 按平台 imageDownload.steps 触发网页内置下载（hover/click），返回 {clicked, wcId}

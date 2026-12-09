@@ -229,10 +229,6 @@ export interface ModelSelector {
     // 旧配置兼容
     button?: string
   }
-  imageGeneration?: {
-    steps: AutomationStep[]
-    cancelSteps?: AutomationStep[]
-  }
   imageDownload?: {
     steps: AutomationStep[]
     closePreviewSelector?: string
@@ -259,8 +255,8 @@ export interface SelectorsConfig {
  * 如需调整请选择器配置，直接修改本文件后重启应用生效
  */
 export const defaultSelectors: SelectorsConfig = {
-  version: 22,
-  lastUpdated: '2026-12-08',
+  version: 23,
+  lastUpdated: '2026-12-09',
   models: {
     chatgpt: {
       textarea: [
@@ -323,22 +319,6 @@ export const defaultSelectors: SelectorsConfig = {
             'button[aria-label*="删除"]',
             'button[aria-label*="Remove"]'
           ], delay: 200 }
-        ]
-      },
-      imageGeneration: {
-        steps: [
-          { selector: [
-            'button[data-composer-navigation-target="add-context"]',
-            'button[aria-label="添加文件等内容"]',
-            'button[aria-label*="Add files"]',
-            '[data-testid="composer-plus-btn"]',
-            '#composer-plus-btn',
-            'button.composer-btn'
-          ], delay: 1000, menuOpenerFallback: true },
-          { selector: ['button', 'div[role="menuitemradio"]', 'div[role="menuitem"]'], text: ['创建图像', 'Create image', 'DALL-E', '图像生成', '生图'], delay: 500 }
-        ],
-        cancelSteps: [
-          { selector: '[class*="__composer-pill-remove"], [class*="composer-pill-remove"]', delay: 200 }
         ]
       },
       imageDownload: {
@@ -476,14 +456,6 @@ export const defaultSelectors: SelectorsConfig = {
           { selector: ['button', '[role="button"]', '[role="menuitem"]', '[role="menuitemradio"]', '[role="tab"]'], text: ['深度研究', '联网研究', '研究模式', 'Deep Research', 'Research'], delay: 300 }
         ]
       },
-      imageGeneration: {
-        steps: [
-          { selector: ['button', '[role="button"]', '[role="menuitem"]', '[role="menuitemradio"]'], text: ['生图', '画图', '图像生成', 'Image'], delay: 700 }
-        ],
-        cancelSteps: [
-          { selector: ['button[aria-label*="删除"]', 'button[aria-label*="remove"]'], delay: 200, optional: true }
-        ]
-      }
     },
     yiyan: {
       textarea: [
@@ -515,14 +487,6 @@ export const defaultSelectors: SelectorsConfig = {
       ],
       customCSS: ``,
       newConversationUrl: 'https://chat.baidu.com/',
-      imageGeneration: {
-        steps: [
-          { selector: ['button', '[role="button"]', '[role="menuitem"]', '[role="menuitemradio"]'], text: ['生图', '画图', '图像生成', 'Image'], delay: 500 }
-        ],
-        cancelSteps: [
-          { selector: ['button[aria-label*="删除"]', 'button[aria-label*="remove"]'], delay: 200, optional: true }
-        ]
-      },
       imageDownload: {
         steps: [
           // 一步：点最新 AI 回复消息底部 action bar 的下载图标（cos-icon-download，无需开预览）
@@ -575,29 +539,6 @@ export const defaultSelectors: SelectorsConfig = {
           { selector: ['toolbox-drawer-item button.mat-mdc-list-item', 'button.mat-mdc-list-item', 'button.toolbox-drawer-item-deselect-button'], text: 'Deep Research', delay: 200 }
         ]
       },
-      imageGeneration: {
-        steps: [
-          { selector: [
-            'button[aria-label="上传和工具"]',
-            'button[aria-label="Tools"]',
-            'button[aria-label*="工具"]',
-            'button.toolbox-drawer-button'
-          ], delay: 500, menuOpenerFallback: true },
-          { selector: [
-            'toolbox-drawer-item button.mat-mdc-list-item',
-            'button.mat-mdc-list-item',
-            'mat-list-item button',
-            'mat-option',
-            '[role="option"]',
-            '[role="menuitem"]',
-            'cdk-overlay-pane [class*="item"]',
-            '.mat-mdc-menu-panel [class*="item"]'
-          ], text: ['制作图片', 'Imagen', 'Image generation', '图像生成', '生图'], delay: 500 }
-        ],
-        cancelSteps: [
-          { selector: ['toolbox-drawer-item button.mat-mdc-list-item', 'button.mat-mdc-list-item', 'button.toolbox-drawer-item-deselect-button'], text: ['制作图片', 'Imagen', 'Image generation', '图像生成', '生图'], delay: 200 }
-        ]
-      },
       imageDownload: {
         steps: [
           // 点"下载完整尺寸的图片"按钮（按钮常驻 DOM，无需 hover；中英文 + tag 兜底）
@@ -633,15 +574,6 @@ export const defaultSelectors: SelectorsConfig = {
       newConversationUrl: 'https://grok.com/',
       // 2026-11 实测：Grok 已无 DeepSearch/深度研究入口（模型菜单仅 Fast/Build/Auto/Expert/Heavy，
       // "+"→技能子菜单仅文件技能）— researchMode 配置移除，--research 报 CAPABILITY_UNSUPPORTED
-      imageGeneration: {
-        steps: [
-          { selector: 'button', text: ['Aurora', 'Image Gen', '生图', '画图', '图像生成'], delay: 500, optional: true },
-          { selector: 'button[aria-label*="image"], button[aria-label*="图片"], button[aria-label*="生图"]', delay: 500, optional: true }
-        ],
-        cancelSteps: [
-          { selector: 'button[aria-label*="删除"], button[aria-label*="remove"]', delay: 200, optional: true }
-        ]
-      },
       imageDownload: {
         steps: [
           // 一步：点生图旁的"下载"按钮（实测：aria-label="下载"+data-icon-button，直接触发下载）
@@ -701,14 +633,6 @@ export const defaultSelectors: SelectorsConfig = {
       newConversationUrl: 'https://www.qianwen.com/',
       // 2026-11 实测：千问已下线"研究/深入研究"入口 — researchMode 配置移除，
       // --research 报 CAPABILITY_UNSUPPORTED
-      imageGeneration: {
-        steps: [
-          { selector: ['button[data-log-name="tool_bar"]', 'button.tagBtn-OADWVI', 'button[data-component-type="tool-item"]'], text: ['生图', '画图', '图像生成', 'Image'], delay: 500 }
-        ],
-        cancelSteps: [
-          { selector: ['button.selected-OsA38F div.flex.items-center.justify-center.overflow-hidden', 'button[data-log-name="tool_bar"] div.flex.items-center.justify-center.overflow-hidden'], delay: 200, exact: true, optional: true }
-        ]
-      },
       imageDownload: {
         steps: [
           // 步骤1：hover 最新生图容器，触发 popMenu 浮层显示（实测：popMenuItem 默认 invisible，需 hover）
@@ -766,8 +690,6 @@ export const defaultSelectors: SelectorsConfig = {
           { selector: ['a.publisher-shortcut__link[href="/deep-research"]'], skipIfExists: true, optional: true, countsAsSuccess: true }
         ]
       }
-      // 2026-11 实测：Kimi 已下架 AI 生图入口（技能栏/设置内均无相关开关），
-      // imageGeneration 配置移除 --image 对该平台应提示不支持
     },
     doubao: {
       textarea: [
@@ -817,14 +739,6 @@ export const defaultSelectors: SelectorsConfig = {
       newConversationUrl: 'https://www.doubao.com/chat/',
       // 2026-11 实测：技能栏已下架"深入研究/深度研究"（含"更多技能"28 项内亦无），
       // 功能疑并入"工作"模式或整体移除 — researchMode 配置移除，--research 对该平台不应生效
-      imageGeneration: {
-        steps: [
-          { selector: ['button.skill-bar-button[data-component-type="skill-item"]', 'button[data-component-type="skill-item"][data-testid^="skill_bar_button_"]'], text: ['生图', '画图', '图像生成', 'Image'], delay: 500 }
-        ],
-        cancelSteps: [
-          { selector: ['[data-testid="skill_input_exit_button"]', 'div[data-testid="skill_input_exit_button"]'], text: ['生图', '画图', '图像生成', 'Image'], delay: 200, optional: true }
-        ]
-      },
       imageDownload: {
         steps: [
           // 步骤1：点最新生图，打开右侧预览面板（图本身可点击，无需 hover）
@@ -886,14 +800,6 @@ export const defaultSelectors: SelectorsConfig = {
           ], optional: true, countsAsSuccess: true, delay: 500 },
           // 在未开启态：入口钮存在 = 未开启 = 已关闭，skipIfExists 算成功
           { selector: ['button[data-application-id="application_id_deep_research"]'], skipIfExists: true, optional: true, countsAsSuccess: true }
-        ]
-      },
-      imageGeneration: {
-        steps: [
-          { selector: ['button', '[role="button"]', '[role="menuitem"]'], text: ['生图', '画图', '图像生成', 'Image'], delay: 500 }
-        ],
-        cancelSteps: [
-          { selector: ['button[aria-label*="删除"]', 'button[aria-label*="remove"]'], delay: 200, optional: true }
         ]
       },
       imageDownload: {

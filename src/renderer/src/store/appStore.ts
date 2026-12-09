@@ -51,6 +51,16 @@ const MONITOR_CONFIG = {
 let historyPersistLastTs = 0
 const HISTORY_PERSIST_MIN_INTERVAL = 10_000
 
+/** 设置页分页 id：定义在 store 层，供 openSettings 深链与 SettingsPage 内部导航共用。 */
+export type SettingsPageId =
+  | 'interface'
+  | 'models'
+  | 'personalization'
+  | 'agent'
+  | 'shortcuts'
+  | 'data'
+  | 'about'
+
 export interface ModelConfig {
   id: string
   name: string
@@ -469,8 +479,6 @@ interface AppState {
   // AI 生图模式
   isImageGeneration: boolean
   setImageGeneration: (enabled: boolean) => void
-  enableImageGenerationForAll: () => Promise<SendResult[]>
-  disableImageGenerationForAll: () => Promise<SendResult[]>
 
   // 一键提取所有窗口生图
   extractImagesFromAll: () => Promise<ExtractImagesResult[]>
@@ -492,8 +500,13 @@ interface AppState {
   currentPage: 'main' | 'summary' | 'settings' | 'quick' | 'diagnostics'
   setCurrentPage: (page: 'main' | 'summary' | 'settings' | 'quick' | 'diagnostics') => void
   settingsReturnPage: 'main' | 'summary'
-  openSettings: () => void
+  openSettings: (targetPage?: SettingsPageId, anchor?: string) => void
   closeSettings: () => void
+  /** 一次性设置页深链目标：打开设置页时落到指定分页，SettingsPage 挂载消费后清除。 */
+  pendingSettingsPage: SettingsPageId | null
+  /** 深链分区锚点：与 pendingSettingsPage 配套，指定页内 section 元素 id（如模型审批）。 */
+  pendingSettingsAnchor: string | null
+  clearPendingSettingsPage: () => void
 
   // UI 抽屉状态
   isHistoryOpen: boolean
@@ -581,8 +594,6 @@ export const IMAGE_GENERATION_SUPPORTED_MODEL_IDS = new Set([
   'chatglm',
   'yiyan'
 ])
-
-export const IMAGE_GENERATION_UNSUPPORTED_ERROR = '此模型不支持 AI 生图'
 
 export interface ExtractedImage {
   src: string
@@ -1663,50 +1674,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   isImageGeneration: false,
   setImageGeneration: (enabled: boolean) => set({ isImageGeneration: enabled }),
 
-  enableImageGenerationForAll: async (): Promise<SendResult[]> => {
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = get()
-    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
-    const results: SendResult[] = []
-    const enablePromises = displayedModels.map(async (model, index) => {
-      if (!IMAGE_GENERATION_SUPPORTED_MODEL_IDS.has(model.id)) {
-        return { modelId: model.id, success: false, error: IMAGE_GENERATION_UNSUPPORTED_ERROR }
-      }
-      const webviewRef = webviewRefs.get(`slot-${index}`) || webviewRefs.get(model.id)
-      if (!webviewRef) return { modelId: model.id, success: false, error: 'Webview 未注册' }
-      try {
-        const result = await webviewRef.enableImageGeneration()
-        return { modelId: model.id, success: result.success, error: result.error }
-      } catch (error) {
-        return { modelId: model.id, success: false, error: String(error) }
-      }
-    })
-    const enableResults = await Promise.all(enablePromises)
-    results.push(...enableResults)
-    return results
-  },
-
-  disableImageGenerationForAll: async (): Promise<SendResult[]> => {
-    const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = get()
-    const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
-    const results: SendResult[] = []
-    const disablePromises = displayedModels.map(async (model, index) => {
-      if (!IMAGE_GENERATION_SUPPORTED_MODEL_IDS.has(model.id)) {
-        return { modelId: model.id, success: false, error: IMAGE_GENERATION_UNSUPPORTED_ERROR }
-      }
-      const webviewRef = webviewRefs.get(`slot-${index}`) || webviewRefs.get(model.id)
-      if (!webviewRef) return { modelId: model.id, success: false, error: 'Webview 未注册' }
-      try {
-        const result = await webviewRef.disableImageGeneration()
-        return { modelId: model.id, success: result.success, error: result.error }
-      } catch (error) {
-        return { modelId: model.id, success: false, error: String(error) }
-      }
-    })
-    const disableResults = await Promise.all(disablePromises)
-    results.push(...disableResults)
-    return results
-  },
-
   extractImagesFromAll: async (): Promise<ExtractImagesResult[]> => {
     const { models, webviewRefs, displayMode, productMode, taskAssignmentSlots, debateSlots } = get()
     const displayedModels = getDisplayedModels(models, displayMode, productMode, taskAssignmentSlots, debateSlots)
@@ -1743,13 +1710,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   currentPage: 'main',
   setCurrentPage: (page: 'main' | 'summary' | 'settings' | 'quick' | 'diagnostics') => set({ currentPage: page }),
   settingsReturnPage: 'main',
-  openSettings: () => set((state) => ({
+  openSettings: (targetPage?: SettingsPageId, anchor?: string) => set((state) => ({
     settingsReturnPage: state.currentPage === 'summary' ? 'summary' : 'main',
-    currentPage: 'settings'
+    currentPage: 'settings',
+    pendingSettingsPage: targetPage ?? null,
+    pendingSettingsAnchor: anchor ?? null
   })),
   closeSettings: () => set((state) => ({
     currentPage: state.currentPage === 'settings' ? state.settingsReturnPage : state.currentPage
   })),
+  pendingSettingsPage: null,
+  pendingSettingsAnchor: null,
+  clearPendingSettingsPage: () => set({ pendingSettingsPage: null, pendingSettingsAnchor: null }),
 
   isHistoryOpen: false,
   setHistoryOpen: (open: boolean) => set({ isHistoryOpen: open }),
