@@ -257,10 +257,16 @@ if (!gotTheLock) {
     })
 
     // 工作台模式下 AI Webview 的下载弹出系统保存框，默认目录为当前工作区。
+    // 仅接管主窗口内 Webview 的下载；快捷窗口等独立窗口保持 Electron 默认路径
+    // （系统下载目录，或用户此前在保存框中选过的目录）。
     // 多工作区：优先保持旧行为（workbench 模式取 lastWorkspacePath）；
     // 该路径已不在注册池（工作区被释放）或处于其他模式时，回落到最近活跃的
     // 已注册工作区，仍拿不到再回落 lastWorkspacePath 维持可写默认目录。
-    initWorkbenchDownloadService(() => {
+    initWorkbenchDownloadService((sourceWebContents) => {
+      const main = getMainWindow()
+      if (!main || main.isDestroyed() || sourceWebContents.hostWebContents !== main.webContents) {
+        return null
+      }
       const lastRaw = store.get('workbench_lastWorkspacePath')
       const lastRoot = typeof lastRaw === 'string' && lastRaw.trim() ? lastRaw : null
       if (store.get('productMode') === 'workbench' && lastRoot && isWorkspaceRegistered(lastRoot)) {

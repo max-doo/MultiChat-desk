@@ -3,7 +3,8 @@ import { existsSync } from 'fs'
 import { extname, join } from 'path'
 import { hasActiveNativeDownloadContext } from './ImageDownloadService'
 
-type WorkspaceProvider = () => string | null
+/** 仅为主窗口内的下载解析工作区；返回 null 表示保持 Electron 默认保存路径。 */
+type WorkspaceProvider = (webContents: Electron.WebContents) => string | null
 
 let workspaceProvider: WorkspaceProvider | null = null
 let registered = false
@@ -64,7 +65,7 @@ export function initWorkbenchDownloadService(provider: WorkspaceProvider): void 
       // 生图批量下载由 ImageDownloadService 指定目录，避免两边重复 setSavePath。
       if (hasActiveNativeDownloadContext(webContents.id)) return
 
-      const workspaceRoot = workspaceProvider?.()
+      const workspaceRoot = workspaceProvider?.(webContents)
       if (!workspaceRoot || !existsSync(workspaceRoot)) return
 
       const suggestedPath = uniquePath(workspaceRoot, safeFileName(item.getFilename(), item.getURL()))
