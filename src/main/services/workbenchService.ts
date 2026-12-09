@@ -35,6 +35,7 @@ import {
   type UnreferencedImageGroup,
   type WorkspaceUnreferencedImagesSummary,
   OFFICE_PREVIEW_MAX_BYTES,
+  HTML_PREVIEW_MAX_BYTES,
   getFileCategory,
   MARKDOWN_EXTENSIONS,
   TEXT_EXTENSIONS,
@@ -1507,9 +1508,11 @@ export async function readFile(workspaceRoot: string, relativePath: string): Pro
 
   // drawio 文件内联图片后体积容易超过 5MB；放宽到 20MB，避免误判为超大二进制文件。
   const textSizeLimit = ext === '.drawio' || ext === '.dio' ? 20 * 1024 * 1024 : 5 * 1024 * 1024
+  const isHtml = ext === '.html' || ext === '.htm'
   if (fileStat.size > textSizeLimit) {
     return {
       content: '',
+      fileUrl: isHtml && fileStat.size <= HTML_PREVIEW_MAX_BYTES ? toWorkbenchFileUrl(safePath) : undefined,
       mtime: fileStat.mtimeMs,
       size: fileStat.size,
       category,

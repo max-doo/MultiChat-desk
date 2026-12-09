@@ -304,6 +304,13 @@ export const PDF_EXTENSIONS = new Set(['.pdf'])
  */
 export const OFFICE_PREVIEW_MAX_BYTES = 10 * 1024 * 1024
 
+/**
+ * HTML 渲染预览与可视化编辑保护上限。
+ * 两者均经 workbench-file:// 在隔离 iframe 中按原生浏览路径加载，能够容纳内嵌 Base64 大图；
+ * 源码文本直读仍维持 5MB 上限，避免超大单行 Base64 进入前端 Store 与代码编辑器。
+ */
+export const HTML_PREVIEW_MAX_BYTES = 50 * 1024 * 1024
+
 export const DOCUMENT_EXTENSIONS = new Set([
   '.docx', '.doc', '.dotx', '.dot', '.rtf', '.odt',
   '.xlsx', '.xls', '.xlsm', '.xlsb', '.xltx', '.xlt', '.ods',

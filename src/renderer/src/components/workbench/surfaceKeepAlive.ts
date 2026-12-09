@@ -15,6 +15,8 @@ export const SURFACE_KEEPALIVE_LARGE_XLSX_BYTES = 2 * 1024 * 1024
 export const SURFACE_KEEPALIVE_LARGE_XLSX_LIMIT = 1
 /** 顶层块数超过该值的大 Markdown 不保活（markdown 专属上限；无内核实例时按文件体积近似） */
 export const SURFACE_KEEPALIVE_MD_BLOCK_LIMIT = 6000
+/** 超过该体积的 HTML 不保活（常含大图 Base64，避免隐藏 iframe 长期占用解码位图内存） */
+export const SURFACE_KEEPALIVE_LARGE_HTML_BYTES = 5 * 1024 * 1024
 
 export interface SurfaceCacheEntry<ApiT> {
   filePath: string
@@ -117,6 +119,12 @@ export function syncSurfaceEntries<ApiT>(
       const blocks = inputs.readMarkdownBlockCount(entry.api)
       if (blocks !== null && blocks > SURFACE_KEEPALIVE_MD_BLOCK_LIMIT) eligible = false
       else if (blocks === null && (size ?? 0) > 1.5 * 1024 * 1024) eligible = false
+    } else if (
+      category === 'code' &&
+      /\.(html|htm)$/i.test(key) &&
+      (size ?? 0) > SURFACE_KEEPALIVE_LARGE_HTML_BYTES
+    ) {
+      eligible = false
     }
     if (!eligible) {
       cache.delete(key)

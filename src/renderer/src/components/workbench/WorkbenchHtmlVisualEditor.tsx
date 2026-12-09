@@ -80,8 +80,8 @@ interface WorkbenchHtmlVisualEditorProps {
   onHistoryStateChange?: (state: { canUndo: boolean; canRedo: boolean }) => void
 }
 
-const READY_TIMEOUT_MS = 4500
-const SERIALIZE_TIMEOUT_MS = 4000
+const READY_TIMEOUT_MS = 15_000
+const SERIALIZE_TIMEOUT_MS = 15_000
 const DRAG_HANDLE_SIZE = 24
 const DRAG_HANDLE_GAP = 6
 const DRAG_HANDLE_EDGE_INSET = 4
@@ -144,9 +144,14 @@ const WorkbenchHtmlVisualEditor = forwardRef<
   }, [])
 
   const requestSerialization = useCallback((): Promise<string> => {
-    // 编辑脚本尚未就绪时没有可视化改动，直接回落到已加载的源码，避免阻塞切文件。
+    // 编辑脚本尚未就绪时没有可视化改动：常规文件回落到已加载源码；
+    // 超限 HTML 的 activeFileContent 为空串，绝不能回落成 '' 覆写磁盘。
     if (!readyRef.current) {
-      return Promise.resolve(wbStoreApi.getState().activeFileContent)
+      const state = wbStoreApi.getState()
+      if (state.activeFileOversized) {
+        return Promise.reject(new Error('编辑页面尚未就绪，暂无法保存'))
+      }
+      return Promise.resolve(state.activeFileContent)
     }
     const id = `mve-${++serializeSeqRef.current}`
     return new Promise<string>((resolve, reject) => {

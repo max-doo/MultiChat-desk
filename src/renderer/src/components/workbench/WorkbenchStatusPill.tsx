@@ -31,6 +31,7 @@ export default function WorkbenchStatusPill(): JSX.Element {
   const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
   const activeFileCategory = useWorkbenchStore((s) => s.activeFileCategory)
   const activeFileSize = useWorkbenchStore((s) => s.activeFileSize)
+  const activeFileOversized = useWorkbenchStore((s) => s.activeFileOversized)
   const saveStatus = useWorkbenchStore((s) => s.saveStatus)
   const conflictDiskContent = useWorkbenchStore((s) => s.conflictDiskContent)
   const resolveExternalConflict = useWorkbenchStore((s) => s.resolveExternalConflict)
@@ -49,6 +50,11 @@ export default function WorkbenchStatusPill(): JSX.Element {
   const prevFilePathRef = useRef(activeFilePath)
 
   useEffect(() => {
+    if (activeFileOversized) {
+      prevFilePathRef.current = activeFilePath
+      setStats(null)
+      return
+    }
     if (prevFilePathRef.current !== activeFilePath) {
       prevFilePathRef.current = activeFilePath
       setStats(null)
@@ -76,7 +82,7 @@ export default function WorkbenchStatusPill(): JSX.Element {
       setStats(computeStats(activeFileContent, isCodeView))
     }, COUNT_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [activeFileContent, activeFilePath, isCodeView])
+  }, [activeFileContent, activeFileOversized, activeFilePath, isCodeView])
 
   // 可视化编辑自带底部状态条与浮动工具条；通用胶囊会遮挡它们。
   // 冲突面板仍保留，用户需要在编辑态直接裁决磁盘版本。
@@ -126,7 +132,14 @@ export default function WorkbenchStatusPill(): JSX.Element {
     <div className="absolute bottom-3 right-3 z-dropdown flex items-center gap-2">
       <WorkbenchSendToAiButton />
       <div className="flex h-9 items-center gap-2 rounded-full border border-black/5 bg-white/85 px-2.5 text-label text-text-secondary shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-gray-900/80">
-        {stats === null ? (
+        {activeFileOversized ? (
+          <span
+            className="whitespace-nowrap font-mono"
+            title={formattedSize ? `大小 ${formattedSize}` : undefined}
+          >
+            {formattedSize || '…'}
+          </span>
+        ) : stats === null ? (
           // 切换后的占位：计数空闲计算完成前只展示文件大小（无统计开销）
           <span className="whitespace-nowrap font-mono">{formattedSize || '…'}</span>
         ) : isCodeView ? (

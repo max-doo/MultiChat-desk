@@ -1148,7 +1148,7 @@ export default function WorkbenchCodePreview({
 
       // 进入可视化编辑前先落盘源码改动，避免编辑的是旧磁盘版本。
       if (nextMode === 'edit') {
-        if (!isHtmlFile || !activeFileUrl || activeFileOversized) return
+        if (!isHtmlFile || !activeFileUrl || activeFileReadOnly) return
         if (wbStoreApi.getState().isDirty) {
           const saved = await saveActiveFile()
           if (!saved.saved) return
@@ -1177,6 +1177,7 @@ export default function WorkbenchCodePreview({
       saveActiveFile,
       isVisualEditing,
       leaveDialogOpen,
+      activeFileReadOnly,
       requestLeaveVisualEdit
     ]
   )
@@ -1608,7 +1609,7 @@ export default function WorkbenchCodePreview({
                   </button>
                   <button
                     type="button"
-                    disabled={!activeFileUrl || activeFileOversized || saveStatus === 'saving'}
+                    disabled={!activeFileUrl || activeFileReadOnly || saveStatus === 'saving'}
                     onClick={() => void handleModeClick('edit')}
                     className={`px-2 py-0.5 rounded text-body transition-colors disabled:cursor-default disabled:opacity-40 ${
                       viewMode === 'edit'
@@ -1616,9 +1617,11 @@ export default function WorkbenchCodePreview({
                         : viewIdleClass
                     }`}
                     title={
-                      activeFileOversized
-                        ? '文件过大，无法启用可视化编辑'
-                        : '直接在渲染结果上修改文字与结构'
+                      activeFileReadOnly
+                        ? '只读模式，无法启用可视化编辑'
+                        : !activeFileUrl
+                          ? '文件超过 50MB，无法启用可视化编辑'
+                          : '直接在渲染结果上修改文字与结构'
                     }
                   >
                     编辑
@@ -1699,9 +1702,14 @@ export default function WorkbenchCodePreview({
 
             <button
               type="button"
+              disabled={activeFileOversized && !isVisualEditing}
               onClick={() => void handleCopy()}
-              className={headerActionClass}
-              title="复制代码全文"
+              className={`${headerActionClass} disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent`}
+              title={
+                activeFileOversized && !isVisualEditing
+                  ? '文件超出 5MB 源码加载上限，无法直接复制源码'
+                  : '复制代码全文'
+              }
             >
               <AppIcon name={copied ? 'check' : 'content_copy'} size={19} />
             </button>
@@ -1757,6 +1765,25 @@ export default function WorkbenchCodePreview({
                 onZoomStep={handlePreviewZoomStep}
                 onZoomReset={handlePreviewZoomReset}
               />
+            ) : activeFileOversized ? (
+              <PreviewFallbackState
+                theme="dark"
+                icon={
+                  <div className="w-16 h-16 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-400 mb-4">
+                    <AppIcon name="code" size={24} />
+                  </div>
+                }
+                title="HTML 文件超出渲染上限"
+                description={
+                  <>
+                    当前文件大小为 <span className="font-semibold text-slate-200">{formattedSize}</span>，超出工作台 50MB HTML 预览与可视化编辑保护上限。建议在本地系统默认浏览器或编辑器中打开查看。
+                  </>
+                }
+                actionLabel="在系统编辑器中打开"
+                onAction={() => {
+                  if (activeFilePath) void openInSystem(activeFilePath)
+                }}
+              />
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-[#1E1E1E] text-[#a3a3a3]">
                 <AppIcon name="error" size={24} className="mb-3" />
@@ -1795,9 +1822,15 @@ export default function WorkbenchCodePreview({
             }
             title="代码文件超出直接加载上限"
             description={
-              <>
-                当前文件大小为 <span className="font-semibold text-slate-200">{formattedSize}</span>，超出工作台 5MB 文本直接加载与渲染保护上限。建议在本地系统默认关联的代码编辑器（如 VSCode）中全速打开查看。
-              </>
+              isHtmlFile && activeFileUrl ? (
+                <>
+                  当前文件大小为 <span className="font-semibold text-slate-200">{formattedSize}</span>，超出工作台 5MB 源码直读保护上限。可在顶部切换至「渲染」或「编辑」模式预览与修改，或使用本地系统默认编辑器查看源码。
+                </>
+              ) : (
+                <>
+                  当前文件大小为 <span className="font-semibold text-slate-200">{formattedSize}</span>，超出工作台 5MB 文本直接加载与渲染保护上限。建议在本地系统默认关联的代码编辑器（如 VSCode）中全速打开查看。
+                </>
+              )
             }
             actionLabel="在系统编辑器中打开"
             onAction={() => {

@@ -48,13 +48,43 @@ export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
   var observerStarted = false;
   var history = [];
   var historyIndex = -1;
-  var historyKeys = [];
-  var savedKey = '';
+  var historyChars = 0;
+  var savedState = null;
   var checkpointTimer = 0;
   var reportedCanUndo = false;
   var reportedCanRedo = false;
   var HISTORY_LIMIT = 60;
+  var HISTORY_MAX_CHARS = 30 * 1024 * 1024;
   var CHECKPOINT_DEBOUNCE_MS = 250;
+  var CHECKPOINT_DEBOUNCE_LARGE_MS = 800;
+  var adaptiveDebounceMs = CHECKPOINT_DEBOUNCE_MS;
+  var DATA_TOKEN_PREFIX = '__MVE_DATA_' + Math.random().toString(36).slice(2, 10) + '_';
+  var DATA_TOKEN_SUFFIX = '__';
+  var DATA_URI_RE = /data:[^;,\s"'()<>]{1,64}(?:;[^;,\s"'()<>]{1,64}){0,4};base64,[A-Za-z0-9+/=_-]{1024,}/g;
+  var DATA_TOKEN_RE = new RegExp(DATA_TOKEN_PREFIX + '(\\d+)' + DATA_TOKEN_SUFFIX, 'g');
+  var dataUriPool = [];
+  var dataUriToToken = new Map();
+
+  function compactDataUris(html) {
+    if (!html || html.indexOf('data:') < 0) return html;
+    return html.replace(DATA_URI_RE, function (uri) {
+      var token = dataUriToToken.get(uri);
+      if (token) return token;
+      var idx = dataUriPool.length;
+      dataUriPool.push(uri);
+      token = DATA_TOKEN_PREFIX + idx + DATA_TOKEN_SUFFIX;
+      dataUriToToken.set(uri, token);
+      return token;
+    });
+  }
+
+  function expandDataUris(html) {
+    if (!dataUriPool.length || !html || html.indexOf(DATA_TOKEN_PREFIX) < 0) return html;
+    return html.replace(DATA_TOKEN_RE, function (match, idx) {
+      var uri = dataUriPool[Number(idx)];
+      return typeof uri === 'string' ? uri : match;
+    });
+  }
 
   function post(type, payload) {
     try {
@@ -87,6 +117,7 @@ export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
   function captureState() {
     var body = document.body;
     if (!body) return null;
+    var startedAt = Date.now();
     var removals = [];
     var nodes = [];
     if (typeof body.className === 'string' && body.className.indexOf('__mve_') >= 0) {
@@ -106,9 +137,9 @@ export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
       }
       if (removed.length) removals.push({ node: node, classes: removed });
     }
-    var html;
+    var rawHtml;
     try {
-      html = body.innerHTML;
+      rawHtml = body.innerHTML;
     } finally {
       for (var m = 0; m < removals.length; m += 1) {
         for (var n = 0; n < removals[m].classes.length; n += 1) {
@@ -117,18 +148,29 @@ export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
       }
     }
     var attrs = [];
+    var attrsKey = '';
     for (var a = 0; a < body.attributes.length; a += 1) {
-      attrs.push([body.attributes[a].name, body.attributes[a].value]);
+      var attrName = body.attributes[a].name;
+      var attrVal = body.attributes[a].value;
+      attrs.push([attrName, attrVal]);
+      attrsKey += '\x00' + attrName + '=' + attrVal;
     }
-    return { html: html, attrs: attrs };
+    var compacted = compactDataUris(rawHtml);
+    var elapsed = Date.now() - startedAt;
+    adaptiveDebounceMs =
+      rawHtml.length > 1024 * 1024 || elapsed > 40
+        ? CHECKPOINT_DEBOUNCE_LARGE_MS
+        : CHECKPOINT_DEBOUNCE_MS;
+    return {
+      html: compacted,
+      attrs: attrs,
+      attrsKey: attrsKey,
+      size: compacted.length
+    };
   }
 
-  function stateKey(state) {
-    var key = state.html;
-    for (var i = 0; i < state.attrs.length; i += 1) {
-      key += '' + state.attrs[i][0] + '=' + state.attrs[i][1];
-    }
-    return key;
+  function statesEqual(a, b) {
+    return !!a && !!b && a.size === b.size && a.attrsKey === b.attrsKey && a.html === b.html;
   }
 
   function postHistoryState() {
@@ -141,30 +183,35 @@ export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
   }
 
   function updateDirtyState() {
-    if (!savedKey || historyIndex < 0 || !history[historyIndex]) return;
-    reportDirtyState(historyKeys[historyIndex] !== savedKey);
+    if (!savedState || historyIndex < 0 || !history[historyIndex]) return;
+    reportDirtyState(!statesEqual(history[historyIndex], savedState));
   }
 
   function commitCapture() {
     var state = captureState();
     if (!state) return;
-    var key = stateKey(state);
-    if (historyIndex >= 0 && historyKeys[historyIndex] === key) {
+    if (historyIndex >= 0 && statesEqual(history[historyIndex], state)) {
       // 与栈顶一致说明本轮净变更为零（如输入后删回），仍要回算脏状态。
       postHistoryState();
       updateDirtyState();
       return;
     }
     if (historyIndex < history.length - 1) {
+      for (var r = historyIndex + 1; r < history.length; r += 1) {
+        historyChars -= history[r].size;
+      }
       history.length = historyIndex + 1;
-      historyKeys.length = historyIndex + 1;
     }
     history.push(state);
-    historyKeys.push(key);
-    if (history.length > HISTORY_LIMIT) {
-      history.shift();
-      historyKeys.shift();
+    historyChars += state.size;
+    while (
+      history.length > HISTORY_LIMIT ||
+      (history.length > 2 && historyChars > HISTORY_MAX_CHARS)
+    ) {
+      var evicted = history.shift();
+      if (evicted) historyChars -= evicted.size;
     }
+    if (historyChars < 0) historyChars = 0;
     historyIndex = history.length - 1;
     postHistoryState();
     updateDirtyState();
@@ -182,7 +229,7 @@ export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
     checkpointTimer = setTimeout(function () {
       checkpointTimer = 0;
       commitCapture();
-    }, CHECKPOINT_DEBOUNCE_MS);
+    }, adaptiveDebounceMs);
   }
 
   function restoreState(state) {
@@ -193,7 +240,7 @@ export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
     // 恢复期间断开观察器，避免整段 DOM 替换被误记为新的历史步骤。
     if (observer) observer.disconnect();
     deselect();
-    body.innerHTML = state.html;
+    body.innerHTML = expandDataUris(state.html);
     // innerHTML 替换后 body 引用不变，但属性需整组重放。
     while (body.attributes.length) body.removeAttribute(body.attributes[0].name);
     for (var i = 0; i < state.attrs.length; i += 1) {
@@ -232,9 +279,9 @@ export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
     var state = captureState();
     if (!state) return;
     history.push(state);
-    historyKeys.push(stateKey(state));
+    historyChars = state.size;
     historyIndex = 0;
-    savedKey = historyKeys[0];
+    savedState = state;
     postHistoryState();
   }
 
@@ -687,7 +734,7 @@ export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
     var runtime = root.querySelector('#' + SCRIPT_ID);
     if (runtime) runtime.remove();
 
-    var marked = root.querySelectorAll('[class]');
+    var marked = root.querySelectorAll('[class*="__mve_"]');
     for (var i = 0; i < marked.length; i += 1) {
       var node = marked[i];
       var kept = [];
@@ -770,8 +817,8 @@ export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
     } else if (data.type === 'saved') {
       flushCheckpoint();
       // 以当前 DOM 重新建立干净基线；撤销回到该状态时父级可自动清除脏标记。
-      if (historyIndex >= 0 && historyKeys[historyIndex]) {
-        savedKey = historyKeys[historyIndex];
+      if (historyIndex >= 0 && history[historyIndex]) {
+        savedState = history[historyIndex];
       }
       reportDirtyState(false);
     } else if (data.type === 'undo') {

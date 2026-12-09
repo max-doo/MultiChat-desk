@@ -3,7 +3,7 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, powerMonitor, protocol, net, session } from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { extname, join } from 'path'
-import { readFile, readdir, rm } from 'fs/promises'
+import { readFile, readdir, rm, stat } from 'fs/promises'
 import { tmpdir } from 'os'
 import Store from 'electron-store'
 import { initSummaryPrompts } from './summaryPrompts'
@@ -53,6 +53,7 @@ import {
   WORKBENCH_HTML_ANNOTATION_RUNTIME,
   WORKBENCH_HTML_ANNOTATION_STYLE
 } from '../shared/utils/workbenchHtmlAnnotations'
+import { HTML_PREVIEW_MAX_BYTES } from '../shared/types/workbench'
 
 // Electron 45（Chromium 156）Windows 保持默认 ANGLE D3D11 后端：历史 Electron 28 的 use-angle=gl
 // 在当前内核下会禁用 2D GPU 光栅化并与透明窗口触发 GPU 进程崩溃退化为纯软件渲染。
@@ -321,6 +322,10 @@ if (!gotTheLock) {
         }
         if (isHtml && requestUrl.searchParams.get(WORKBENCH_HTML_ANNOTATION_QUERY) === '1') {
           try {
+            const info = await stat(realPath)
+            if (info.size > HTML_PREVIEW_MAX_BYTES) {
+              return new Response('Preview exceeds size limit', { status: 413 })
+            }
             const html = await readFile(realPath, 'utf8')
             const legacyPath = requestUrl.searchParams.get('path')
             const resourceUrl = (queryKey: string): string => {
@@ -369,6 +374,10 @@ if (!gotTheLock) {
         }
         if (isHtml && requestUrl.searchParams.get(WORKBENCH_HTML_EDIT_QUERY) === '1') {
           try {
+            const info = await stat(realPath)
+            if (info.size > HTML_PREVIEW_MAX_BYTES) {
+              return new Response('Preview exceeds size limit', { status: 413 })
+            }
             const html = await readFile(realPath, 'utf8')
             const legacyPath = requestUrl.searchParams.get('path')
             const resourceUrl = (queryKey: string): string => {
