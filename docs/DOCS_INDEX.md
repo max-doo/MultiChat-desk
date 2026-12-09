@@ -93,6 +93,7 @@ docs/
 - [workbench/browser-history-retention-plan.md](workbench/browser-history-retention-plan.md) — 浏览器面板历史记录、标题与有界 favicon 缓存、检索和自动淘汰方案
 - [workbench/workbench-editor-browser-tab-impl-plan.md](workbench/workbench-editor-browser-tab-impl-plan.md) — 文档工作台编辑区网页标签、外链路由与 Browser use 落点实施方案
 - [workbench/browser-chrome-parity-dev-plan.md](workbench/browser-chrome-parity-dev-plan.md) — 浏览器面板 Chrome 体验对齐：快捷键、地址栏联想、右键菜单、链接原生导航、站点权限、下载与全屏
+- [workbench/workbench-archive-support-plan.md](workbench/workbench-archive-support-plan.md) — 压缩包浏览与解压（zip 走 jszip + tar 家族走系统 tar，零新增依赖，含实测依据）
 
 ### mindmap/ — 思维导图
 
