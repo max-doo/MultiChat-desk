@@ -389,7 +389,8 @@ export default function CustomContextMenu(): JSX.Element | null {
           icon: 'annotation',
           color: 'text-emerald-500',
           action: () => {
-            getAgentSessionStore(agentInstance as AgentInstanceKey).getState().appendPromptText(selectionText)
+            // 与「发送到 Agent」/ 划词胶囊同一引号包装格式
+            getAgentSessionStore(agentInstance as AgentInstanceKey).getState().appendPromptText(formatCompanionQuote(selectionText))
             window.requestAnimationFrame(() => {
               const textarea = agentInstanceEl?.querySelector('textarea')
               if (!(textarea instanceof HTMLTextAreaElement)) return

@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom'
 import { useAppStore } from '../../../store/appStore'
 import { useAgentSessionApi } from '../../../store/agentSessionStore'
 import { useWorkbenchStore } from '../../../store/workbenchStore'
-import { runCompanionQuickAction } from '../../free/freeCompanion'
+import { formatCompanionQuote, runCompanionQuickAction } from '../../free/freeCompanion'
 import FreeCompanionMenu from '../../free/FreeCompanionMenu'
 import { requestAskWebview } from '../workbenchAiEvents'
 
@@ -174,7 +174,8 @@ export function AgentReplySelectionCapsule({
   const handleAppendToConversation = useCallback((): void => {
     const current = captureRef.current
     if (!current) return
-    agentApi.getState().appendPromptText(current.text)
+    // 引号包装与「发送到 Agent」右键入口同一格式，标识这是引用内容而非用户指令
+    agentApi.getState().appendPromptText(formatCompanionQuote(current.text))
     focusComposer()
     setCapture(null)
   }, [agentApi, focusComposer])
