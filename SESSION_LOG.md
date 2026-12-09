@@ -1,5 +1,94 @@
 
 
+## 2026-12-09
+
+### 16:35 | Codex
+
+- done: 移除历史抽屉底部过时的保留策略文案（web 对话实际限额 5000、Agent 对话无上限，1000 条说法已失效）
+- modified:
+  - `src/renderer/src/components/HistoryDrawer.tsx`
+
+### 16:32 | Codex
+
+- done: 按用户批注定稿浏览器 Chrome 对齐方案的四项决策：直接下载存入系统下载文件夹、非保留快捷键改为页面优先、AI 面板权限不改、编辑区 Ctrl+Tab 沿用最近使用切换
+- decision: 页面优先快捷键经 guest preload 隔离世界捕获监听 + setTimeout(0) 检查 defaultPrevented 后 ipcRenderer.send 通知主进程；另存为类操作保留对话框；工作台不静默写入工作区
+- modified:
+  - `docs/workbench/browser-chrome-parity-dev-plan.md`
+
+### 16:25 | Codex
+
+- done: 核实 Agent 审批系统通知在最小化/关闭到托盘场景的覆盖情况：确认最小化与隐藏（isVisible=false 或 isFocused=false）时均会发系统通知且深链打开会话；修补通知点击链路——改用 webviewManager 统一强制聚焦函数 showAndFocusWindow（临时置顶恢复，绕开 Windows SetForegroundWindow 限制），点击时重新解析主窗口引用（toast 滞留通知中心后原引用可能失效），并持有 Notification 引用集防止 GC 回收导致 click 回调丢失
+- context: 用户不确定窗口最小化/关闭后审批是否有系统提醒、点击能否定位到审批对话；工作区已有未完成的跨会话审批隔离改动（approval settled/全局镜像），本次只补点击聚焦可靠性
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+
+### 16:24 | Codex
+
+- done: 评估浏览器面板与 Chrome 的体验差距，产出分期开发文档（P0 快捷键/Omnibox/右键菜单/链接原生导航/悬停预览/停止与加载指示/静音与重开标签，P1 站点权限/下载/全屏/拖动排序）
+- decision: 浏览器面板取消主世界链接拦截改走原生导航，以 setWindowOpenHandler 的 disposition 区分前后台标签；不另做 isolated-world 通道迁移；Electron 已是 45.6.1，不再列升级项
+- added:
+  - `docs/workbench/browser-chrome-parity-dev-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- unresolved: 下载默认行为、页面内 Ctrl+L/Ctrl+R/F5 拦截范围、AI 面板权限策略、编辑区 Ctrl+Tab 语义待用户确认；disposition/鼠标侧键/权限检查/HTML 全屏/will-download 顺序需预研实测
+
+### 16:24 | Antigravity
+
+- done: 按推荐搭配（素白微琥珀卡 + 悬浮液态玻璃胶囊）优化后台待确认横幅与返回原对话入口的视觉融合度
+- modified:
+  - `src/renderer/src/components/workbench/agent/BackgroundApprovalBanner.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+
+### 16:14 | Antigravity
+
+- done: 重构 Agent 后台会话审批交互（方案 A：严格会话隔离 + 主进程挂起审批权威回放 + 后台待确认非侵入式横幅与返回原对话 + 对话历史待确认状态与置顶分组 + 窗口失焦审批桌面通知）
+- added:
+  - `src/renderer/src/components/workbench/agent/BackgroundApprovalBanner.tsx`
+- modified:
+  - `src/main/services/PermissionEngine.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentWorkerOverlays.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentNotifySettings.tsx`
+- lesson(promoted): Agent 审批渲染曾用 !currentSessionId 兜底放行，导致新建草稿态时后台会话审批直接串台弹出；同时 resumeSession 清空 pendingApprovals 且主进程未暴露挂起查询接口，导致切会话后审批丢失。必须主进程做唯一真相源并在渲染层拆出跨会话全局镜像与严格 currentSessionId 归属渲染。
+
+### 15:39 | Codex
+
+- done: Agent回复划词「添加到对话」与消息区右键「添加到对话」注入输入框时，引用文本统一经 formatCompanionQuote 加直角引号包装（与既有发送到Agent/自由伴读注入同一格式）
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentReplySelectionCapsule.tsx`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+
+### 15:29 | Codex
+
+- done: Agent 历史未读蓝点：行内改到消息图标位替换显示、历史入口图标加聚合蓝点；修复已查看仍算未读（改为组件可见且聚焦时回报清除，移除事件层误清）
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/store/agentSessionStore.ts`
+- lesson(promoted): 实例 store 的 handleAgentEvent 不感知面板可见性，unread 清除必须放在组件可见性层做；主进程 settle 保守打标 + 渲染层 focus/visibilitychange 回报是闭环
+
+### 15:20 | Codex
+
+- done: 补齐 .multideck 数据子目录 gitignore 保险：文件树硬隐藏的 8 个子目录（含 diff-review）此前只有 3 个被 ensureAnnotationGitignore 覆盖，老工作区会意外把内部状态提交进 git；现将隐藏清单/忽略模式收敛为 gitignoreService 单一事实来源（MULTIDECK_HIDDEN_SUBDIRS/MULTIDECK_IGNORE_PATTERNS），保险函数改名 ensureMultideckGitignore 并补齐全量，同时修正 gitignoreService 中与 backupService 资产分类矛盾的过时注释
+- context: 用户发现 masters-thesis 工作区的 .multideck/diff-review/ 未被 gitignore 导致出现在未提交清单；评估过把 diff-review 搬出工作区到 userData 的方案，因 key 断裂/备份迁移回归/孤儿残留等稳健性问题否决，选择 gitignore 保险补齐的最小修复
+- modified:
+  - `src/main/services/gitignoreService.ts`
+  - `src/main/services/workbenchService.ts`
+- lesson(promoted): UI 硬隐藏与 gitignore 覆盖是两套独立机制，新增应用内部目录时必须同步三处：文件树隐藏清单、新建工作区默认 gitignore、既有工作区保险追加——本次通过单一事实来源消除同步漂移；用 PowerShell Get-Content/Set-Content 重写 TS 文件时需用 node 字节级比对验证无 BOM/行尾污染（本次验证 LF/无 BOM 保持）
+
+### 12:23 | codex
+
+- done: 修复快捷窗口下载默认目录被工作区劫持：下载接管仅限主窗口 Webview，快捷窗口及其他独立窗口保持 Electron 默认保存路径（系统下载目录/用户上次选择），覆盖图片与其他文件类型
+- context: workbenchDownloadService 之前对所有 persist:shared Webview 下载都 setSaveDialogOptions(defaultPath=workspace)
+- decision: 按下载来源的 hostWebContents 与主窗口比对，而不是按 productMode 判断，避免主界面处于工作台模式时快捷窗口仍被劫持
+- modified:
+  - `src/main/services/workbenchDownloadService.ts`
+  - `src/main/index.ts`
+
 ## 2026-12-08
 
 ### 21:52 | Codex
