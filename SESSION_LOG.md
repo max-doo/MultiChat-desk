@@ -2,6 +2,14 @@
 
 ## 2026-12-09
 
+### 16:41 | Codex
+
+- done: 按功能模块整理并提交工作区改动：gitignore 单一事实来源、下载接管范围、划词引号统一、系统通知点击聚焦、Agent 跨会话审批隔离与后台待确认横幅、浏览器 Chrome 对齐方案文档、SESSION_LOG 与知识库，共 7 个本地提交；提交前 lint、node/web 双侧 tsc 与构建均通过
+- context: AgentSessionService 通知点击修复与审批改动共存同一文件，经 git apply --cached 按 hunk 拆分为独立提交
+- modified:
+  - `（无新增修改，仅整理提交既有工作区改动）`
+- unresolved: HistoryDrawer.tsx 在提交期间由其他会话写入一处文案精简，不属于本次范围，保持未提交
+
 ### 16:35 | Codex
 
 - done: 移除历史抽屉底部过时的保留策略文案（web 对话实际限额 5000、Agent 对话无上限，1000 条说法已失效）
