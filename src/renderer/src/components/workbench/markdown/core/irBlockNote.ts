@@ -880,6 +880,33 @@ const STANDARD_BLOCK_PROPS = {
   textAlignment: { default: 'left', values: ['left', 'center', 'right', 'justify'] as const }
 }
 
+/**
+ * override 只替换渲染时，HTML 解析规则必须显式继承默认 spec。
+ *
+ * BlockNote 的粘贴管线是 markdown 文本 → HTML（`<ul><li><p>`/`<pre><code>`）→
+ * schema HTML 解析，块类型靠默认 spec 的 `parse`/`parseContent` 才能从标签建块。
+ * override 只给 render/键盘语义会把它们整体丢掉，粘贴结果退化为普通段落
+ * （标题走未覆盖的默认 spec 所以仍正常）。`toExternalHTML` 一并继承，
+ * 保证复制/导出仍是原结构。
+ */
+function defaultParseRules<T extends keyof typeof defaultBlockSpecs>(
+  type: T
+): Pick<
+  (typeof defaultBlockSpecs)[T]['implementation'],
+  'parse' | 'parseContent' | 'toExternalHTML' | 'runsBefore'
+> {
+  const implementation = defaultBlockSpecs[type].implementation as (typeof defaultBlockSpecs)[T]['implementation']
+  const rules: ReturnType<typeof defaultParseRules<T>> = {
+    parse: implementation.parse,
+    parseContent: implementation.parseContent,
+    toExternalHTML: implementation.toExternalHTML
+  }
+  // checkListItem 默认声明 runsBefore:['bulletListItem']——解析顺序决定带勾选框的
+  // <li> 归属，丢掉会退化为普通项目符号
+  if (implementation.runsBefore) rules.runsBefore = implementation.runsBefore
+  return rules
+}
+
 function makeStubRender(tag: string) {
   return () => {
     const dom = typeof document !== 'undefined' ? document.createElement(tag) : ({} as HTMLElement)
@@ -1003,8 +1030,9 @@ export function createMarkdownBnExtensions() {
             splitKeepsType: true,
             emptyEnterResets: true
           } as never,
-          meta: { isolating: false } as never
-        }
+          meta: { isolating: false } as never,
+          ...defaultParseRules('bulletListItem')
+        } as never
       )(),
       numberedListItem: createBlockSpec(
         {
@@ -1018,8 +1046,9 @@ export function createMarkdownBnExtensions() {
             splitKeepsType: true,
             emptyEnterResets: true
           } as never,
-          meta: { isolating: false } as never
-        },
+          meta: { isolating: false } as never,
+          ...defaultParseRules('numberedListItem')
+        } as never,
         // 序号装饰插件（扩展段）：BN 默认经此处携带，override 丢失则编辑器内
         // 有序列表序号不渲染——独立重写实现见 numberedIndexing.ts
         [{ key: 'numbered-list-indexing', prosemirrorPlugins: [createNumberedIndexingPlugin()] } as never]
@@ -1045,8 +1074,9 @@ export function createMarkdownBnExtensions() {
             splitKeepsType: true,
             emptyEnterResets: true
           } as never,
-          meta: { isolating: false } as never
-        }
+          meta: { isolating: false } as never,
+          ...defaultParseRules('checkListItem')
+        } as never
       )(),
       codeBlock: createBlockSpec(
         {
@@ -1058,7 +1088,7 @@ export function createMarkdownBnExtensions() {
           },
           content: 'plain'
         },
-        { render: makeEditableStubRender('pre') as never }
+        { render: makeEditableStubRender('pre') as never, ...defaultParseRules('codeBlock') } as never
       )()
     },
     styles: {
