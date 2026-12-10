@@ -92,34 +92,31 @@ export function BrowserHistorySettings(): JSX.Element {
             <div className="text-body font-medium text-text-primary">保留时长</div>
             <div className="mt-0.5 text-caption text-text-secondary">最多 10,000 条</div>
           </div>
-          <select
-            value={settings?.retentionDays ?? 90}
-            disabled={!settings || saving}
-            onChange={(event) =>
-              void updateRetention(Number(event.target.value) as BrowserHistoryRetentionDays)
-            }
-            className="h-9 w-32 rounded-lg border border-slate-200 bg-white px-2.5 text-body text-text-primary outline-none transition-colors focus:border-primary disabled:opacity-50 dark:border-white/10 dark:bg-gray-800"
-          >
-            {BROWSER_HISTORY_RETENTION_OPTIONS.map((days) => (
-              <option key={days} value={days}>
-                {days} 天
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="border-t border-black/5 dark:border-white/5" />
-
-        <div className="flex justify-end">
-          <button
-            type="button"
-            disabled={clearing}
-            onClick={() => setClearOpen(true)}
-            className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
-          >
-            <AppIcon name={clearing ? 'progress_activity' : 'delete_sweep'} size={14} className={clearing ? 'animate-spin' : ''} />
-            <span>{clearing ? '清空中…' : '清空浏览历史'}</span>
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <select
+              value={settings?.retentionDays ?? 90}
+              disabled={!settings || saving}
+              onChange={(event) =>
+                void updateRetention(Number(event.target.value) as BrowserHistoryRetentionDays)
+              }
+              className="h-9 w-32 rounded-lg border border-slate-200 bg-white px-2.5 text-body text-text-primary outline-none transition-colors focus:border-primary disabled:opacity-50 dark:border-white/10 dark:bg-gray-800"
+            >
+              {BROWSER_HISTORY_RETENTION_OPTIONS.map((days) => (
+                <option key={days} value={days}>
+                  {days} 天
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={clearing}
+              onClick={() => setClearOpen(true)}
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3.5 text-body font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
+            >
+              <AppIcon name={clearing ? 'progress_activity' : 'delete_sweep'} size={14} className={clearing ? 'animate-spin' : ''} />
+              <span>{clearing ? '清空中…' : '清空浏览历史'}</span>
+            </button>
+          </div>
         </div>
 
         {feedback && (

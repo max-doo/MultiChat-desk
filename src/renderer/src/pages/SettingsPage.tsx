@@ -492,11 +492,12 @@ function ModelOrderCard({ onHeaderAction }: ModelOrderCardProps): JSX.Element {
   )
 }
 
-type AgentSettingsSection = 'models' | 'capabilities' | 'context'
+type AgentSettingsSection = 'models' | 'capabilities' | 'sessions' | 'context'
 
 const AGENT_SECTIONS: Array<{ id: AgentSettingsSection; label: string }> = [
   { id: 'models', label: '模型与供应商' },
-  { id: 'capabilities', label: '能力' },
+  { id: 'capabilities', label: 'Skill 和 MCP' },
+  { id: 'sessions', label: '会话' },
   { id: 'context', label: '规则与记忆' }
 ]
 
@@ -504,6 +505,8 @@ const AGENT_SECTIONS: Array<{ id: AgentSettingsSection; label: string }> = [
 const AGENT_ANCHOR_SECTIONS: Record<string, AgentSettingsSection> = {
   'settings-section-agent-models': 'models',
   'settings-section-agent-capabilities': 'capabilities',
+  'settings-section-agent-sessions': 'sessions',
+  'settings-section-agent-notify': 'sessions',
   'settings-section-agent-context': 'context'
 }
 
@@ -514,7 +517,7 @@ interface AgentSettingsPageSectionProps {
   scrollRef: RefObject<HTMLDivElement>
 }
 
-/** Agent 分页：二级导航切换模型、能力与上下文，各分组常驻 DOM 以保留编辑草稿。 */
+/** Agent 分页：二级导航切换模型、扩展能力、会话与上下文，各分组常驻 DOM 以保留编辑草稿。 */
 function AgentSettingsPageSection({
   active,
   section,
@@ -568,12 +571,6 @@ function AgentSettingsPageSection({
                 </div>
               </div>
             </section>
-            <section>
-              <SectionHeader icon="sell" title="会话自动命名" />
-              <div className="rounded-xl glass-panel p-4">
-                <AgentSessionNamingSettings />
-              </div>
-            </section>
           </div>
 
           <div
@@ -595,6 +592,25 @@ function AgentSettingsPageSection({
                   />
                 )}
               />
+            </section>
+          </div>
+
+          <div
+            id="settings-section-agent-sessions"
+            className={`space-y-6 ${section === 'sessions' ? '' : 'hidden'}`}
+            aria-hidden={section !== 'sessions'}
+          >
+            <section>
+              <SectionHeader icon="sell" title="会话自动命名" />
+              <div className="rounded-xl glass-panel p-4">
+                <AgentSessionNamingSettings />
+              </div>
+            </section>
+            <section id="settings-section-agent-notify">
+              <SectionHeader icon="notifications" title="Agent 任务通知" />
+              <div className="rounded-xl glass-panel p-4">
+                <AgentNotifySettings />
+              </div>
             </section>
           </div>
 
@@ -1178,13 +1194,6 @@ export default function SettingsPage(): JSX.Element {
                       onDismiss={() => setInputMonitoringSuspected(false)}
                     />
                   )}
-                </div>
-              </section>
-
-              <section id="settings-section-agent-notify">
-                <SectionHeader icon="notifications" title="Agent 任务通知" />
-                <div className="rounded-xl glass-panel p-4">
-                  <AgentNotifySettings />
                 </div>
               </section>
 

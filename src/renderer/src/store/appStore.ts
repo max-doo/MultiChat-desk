@@ -63,14 +63,14 @@ const LEGACY_SETTINGS_PAGE_MAP: Record<LegacySettingsPageId, SettingsPageId> = {
   personalization: 'agent'
 }
 
-/** 旧锚点 -> 新位置：模型审批整体迁到「权限与安全 / 自动审批」。 */
+/** 旧锚点 -> 新位置：模型审批迁到「权限与安全 / 自动审批」，Agent 行为迁到「Agent / 会话」。 */
 const LEGACY_SETTINGS_ANCHOR_MAP: Record<string, { page: SettingsPageId; anchor: string }> = {
   'settings-section-model-approval': {
     page: 'security',
     anchor: 'settings-section-auto-approval'
   },
   'settings-section-agent-behavior': {
-    page: 'general',
+    page: 'agent',
     anchor: 'settings-section-agent-notify'
   }
 }

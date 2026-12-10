@@ -26,7 +26,7 @@ interface ModelEntry {
 }
 
 /**
- * Agent 会话自动命名模型配置（设置 > Agent > 模型与供应商）。
+ * Agent 会话自动命名模型配置（设置 > Agent > 会话）。
  * 未配置时不发起任何模型调用，会话沿用"首条用户消息截断"命名；
  * 配置了模型但命名失败（调用失败/超时/输出不合格）时同样回落到截断命名。
  */
@@ -130,8 +130,7 @@ export function AgentSessionNamingSettings(): JSX.Element {
     <div>
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <div className="text-body font-medium text-text-primary">会话自动命名</div>
-          <div className="mt-0.5 text-caption text-text-secondary">
+          <div className="text-caption text-text-secondary">
             新会话用所选模型生成标题，小型快速模型即可胜任（推理型明显变慢）；未配置或命名失败时用首条消息命名。
           </div>
         </div>
