@@ -105,9 +105,27 @@ function findLastAssistantIndex(messages: AgentMessage[]): number {
     const role = messages[i].role
     if (role === 'assistant') return i
     // 压缩提示是会话内不可跨越的回合边界：压缩线之前的 assistant 属于已被
-    // 压缩的历史段，后续收尾/流式更新不能回写进去。system 行之外的其它
-    // 非 assistant（如 user）只是同段内的插入项，不阻断扫描。
+    // 压缩的历史段，后续收尾/流式更新不能回写进去。
     if (role === 'system') return -1
+  }
+  return -1
+}
+
+/**
+ * 严格定位：只认「当前回合」的 assistant，user 与 system 都是硬边界。
+ *
+ * user 是回合边界——本轮回答尚未落位时，回写 user 之前的 assistant 会让用户
+ * 消息排到回答之后（渲染层严格按数组顺序渲染），并把上一轮回答覆盖成本轮内容。
+ * system（压缩提示）是会话边界，压缩线之前的 assistant 属于已压缩的历史段。
+ *
+ * 所有写入/收尾路径一律走这里；宽松版 findLastAssistantIndex 仅供
+ * compaction_end 的 overflow 错误归一化使用。
+ */
+function findActiveAssistantIndex(messages: AgentMessage[]): number {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const role = messages[i].role
+    if (role === 'assistant') return i
+    if (role === 'user' || role === 'system') return -1
   }
   return -1
 }
@@ -121,6 +139,48 @@ function updateLastAssistantMessage(
   const next = [...messages]
   next[idx] = updater(next[idx])
   return next
+}
+
+function updateActiveAssistantMessage(
+  messages: AgentMessage[],
+  updater: (message: AgentMessage) => AgentMessage
+): AgentMessage[] {
+  const idx = findActiveAssistantIndex(messages)
+  if (idx < 0) return messages
+  const next = [...messages]
+  next[idx] = updater(next[idx])
+  return next
+}
+
+/**
+ * 收尾路径（agent_end / auto_retry_end）统一入口：只在当前回合的 assistant 上
+ * 落状态。当前回合尚无 assistant 时，仅在有明确错误时补一条错误消息——
+ * 「绝不静默吞错」是既有契约，而回写上一轮回答会把上一轮的成功回答改写成失败。
+ */
+function finalizeActiveAssistant(
+  messages: AgentMessage[],
+  updater: (message: AgentMessage) => AgentMessage,
+  fallbackError?: string
+): AgentMessage[] {
+  const idx = findActiveAssistantIndex(messages)
+  if (idx >= 0) {
+    const next = [...messages]
+    next[idx] = updater(next[idx])
+    return next
+  }
+  if (!fallbackError) return messages
+  return [
+    ...messages,
+    {
+      id: `msg_a_${Date.now()}`,
+      role: 'assistant',
+      content: [],
+      status: 'error',
+      error: fallbackError,
+      createdAt: Date.now(),
+      timestamp: Date.now()
+    }
+  ]
 }
 
 function normalizeWorkspaceKey(p?: string | null): string {
@@ -372,6 +432,8 @@ export interface AgentSessionState {
   prompt: (text: string, attachments?: string[]) => Promise<void>
   continueTask: () => Promise<void>
   abort: () => Promise<void>
+  /** 关闭面板前的中断收口：终止本实例名下所有运行中/待确认会话 */
+  abortForClose: () => Promise<void>
   requestOpenModelPicker: () => void
   clearModelSwitchNotice: () => void
   cancelQueuedMessage: (kind: 'steer' | 'followUp', index: number) => Promise<void>
@@ -570,7 +632,17 @@ function createAgentSessionStore(
     set((s) => ({
       currentSessionId: id,
       isRunning: id ? s.runningSessionIds.has(id) : false,
-      ...(id !== prevId ? { fileChangesRecord: null, forkOrigin: null } : {})
+      ...(id !== prevId
+        ? {
+            fileChangesRecord: null,
+            forkOrigin: null,
+            // Worker 注册表严格归属单个父会话：切换即清空，避免上一个会话的
+            // 后台 Worker 泄漏到新会话的 Fleet 指示器里（跨会话串台）。
+            workers: {},
+            workerLiveEvents: {},
+            workerDrawerId: null
+          }
+        : {})
     }))
     noteSessionOwnership(id, instanceKey)
     reconcilePinnedSessions(instanceKey, id, prevId)
@@ -802,12 +874,22 @@ function createAgentSessionStore(
   fetchSessions: async () => {
     try {
       const api = getAgentApi()
+      const requestedAt = Date.now()
       const [res, unreadRes] = await Promise.all([
         api.agentListSessions(),
         api.agentListUnreadSessions?.().catch(() => null) ?? Promise.resolve(null)
       ])
       if (res.success && res.data) {
-        const unread = new Set(unreadRes?.success && Array.isArray(unreadRes.data) ? unreadRes.data : [])
+        const rawUnread = new Set(unreadRes?.success && Array.isArray(unreadRes.data) ? unreadRes.data : [])
+        // 在途旧快照校正：未读列表取自请求发起时刻，而请求在途期间渲染层可能
+        // 已回报某会话「已读」（主进程 clearUnread 对已清空的 id 早退、不再广播
+        // 纠正），这类 id 不得被旧快照复活。
+        const unread = new Set(
+          [...rawUnread].filter((id) => {
+            const reportedAt = viewedReportedAt.get(id)
+            return reportedAt === undefined || reportedAt < requestedAt
+          })
+        )
         latestUnreadIds = unread
         // isRunning 取后端快照与本地 runningSessionIds 的并集：
         // - 后端快照覆盖"侧栏挂载前已在跑"的会话；
@@ -870,7 +952,12 @@ function createAgentSessionStore(
       foreignReview: false,
       sessionStatus: null,
       isCompacting: false,
-      snapshot: clearSnapshotUsage(s.snapshot)
+      snapshot: clearSnapshotUsage(s.snapshot),
+      // 新建会话即与旧会话脱离：Worker 注册表必须一并清空，
+      // 否则上一个会话仍在后台运行的 Worker 会继续显示在新会话里。
+      workers: {},
+      workerLiveEvents: {},
+      workerDrawerId: null
     }))
     // 进入草稿态即与旧会话脱离挂载关系：pin 必须同步释放，
     // 否则 pinned 会话永久豁免主进程 idle 淘汰（豁免检查不看归属只看 pin 集合），
@@ -912,7 +999,11 @@ function createAgentSessionStore(
             res.data?.permissionMode === 'auto' || res.data?.permissionMode === 'bypass'
               ? res.data.permissionMode
               : s.permissionMode,
-          snapshot: clearSnapshotUsage(s.snapshot)
+          snapshot: clearSnapshotUsage(s.snapshot),
+          // 新会话 id 必然不同于旧会话，Worker 注册表随之清空。
+          workers: {},
+          workerLiveEvents: {},
+          workerDrawerId: null
         }))
         reconcilePinnedSessions(instanceKey, sessionId, prevSessionId)
         void get().fetchSessions()
@@ -982,10 +1073,16 @@ function createAgentSessionStore(
         set((s) => {
           const nextOpt = { ...s.optimisticQueued }
           delete nextOpt[sessionId]
+          // 运行中恢复同一会话：主进程快照取自 agent.state.messages，流式中的
+          // assistant（message_end 之前）与在途 tool 部分结果都不在其中，整段覆盖
+          // 会丢内容。内存时间线由实时事件喂大，此时比快照更完整，保留它。
+          // 非运行态 / 换会话 / 空 store（HMR 重载）仍走整段覆盖，由快照校正。
+          const keepLiveTimeline =
+            backendRunning && s.currentSessionId === sessionId && s.messages.length > 0
           return {
             currentSessionId: sessionId,
             currentCwd: rawData?.cwd || null,
-            messages: restoredMessages,
+            messages: keepLiveTimeline ? s.messages : restoredMessages,
             pendingApprovals: restoredApprovals,
             fileChangesRecord: null,
             forkOrigin: rawData?.forkOrigin ?? null,
@@ -1003,7 +1100,12 @@ function createAgentSessionStore(
               : s.runningSessionIds,
             queuedSteering: { ...s.queuedSteering, [sessionId]: restoredSteering },
             queuedFollowUp: { ...s.queuedFollowUp, [sessionId]: restoredFollowUp },
-            optimisticQueued: nextOpt
+            optimisticQueued: nextOpt,
+            // 切换到另一条会话：先清空 Worker 注册表，再由下方 fetchWorkers
+            // 拉取目标会话的权威快照——中间态不得残留上一条会话的 Worker。
+            workers: {},
+            workerLiveEvents: {},
+            workerDrawerId: null
           }
         })
         reconcilePinnedSessions(instanceKey, sessionId, previousSessionId)
@@ -1331,11 +1433,11 @@ function createAgentSessionStore(
         next.delete(sessionId)
         const msgs =
           s.currentSessionId === sessionId
-            ? updateLastAssistantMessage(s.messages, (m) => ({
-                ...m,
-                status: 'error' as const,
-                error: readable
-              }))
+            ? finalizeActiveAssistant(
+                s.messages,
+                (m) => ({ ...m, status: 'error' as const, error: readable }),
+                readable
+              )
             : s.messages
         return {
           runningSessionIds: next,
@@ -1375,7 +1477,7 @@ function createAgentSessionStore(
           isRunning: s.currentSessionId === sessionId ? false : s.isRunning,
           retryingBySession: retrying,
           pendingApprovals: [],
-          messages: updateLastAssistantMessage(s.messages, (m) => ({ ...m, status: 'aborted' as const }))
+          messages: finalizeActiveAssistant(s.messages, (m) => ({ ...m, status: 'aborted' as const }))
         }
       })
       // 主进程 cancelPendingApprovalsForSession 不产生推送：广播让其他实例
@@ -1385,6 +1487,29 @@ function createAgentSessionStore(
     } catch (err) {
       console.warn('[agentSessionStore] abort error:', err)
     }
+  },
+
+  abortForClose: async () => {
+    const state = get()
+    const targets = new Set(state.runningSessionIds)
+    if (state.currentSessionId) targets.add(state.currentSessionId)
+    // 待审批可能归属 Worker 子会话：中断父会话才能连同审批链一起收口。
+    for (const request of state.pendingApprovals) {
+      targets.add((request as unknown as { parentSessionId?: string }).parentSessionId ?? request.sessionId)
+    }
+    if (targets.size === 0) return
+    const api = getAgentApi()
+    await Promise.all(
+      [...targets].map(async (sessionId) => {
+        try {
+          await api.agentAbort(sessionId)
+        } catch (err) {
+          console.warn('[agentSessionStore] abortForClose error:', err)
+        }
+        useGlobalPendingApprovalsStore.getState().settle({ sessionId })
+        emitAgentMutation({ kind: 'approvals-cancelled', sessionId })
+      })
+    )
   },
 
   requestOpenModelPicker: () => {
@@ -2117,21 +2242,25 @@ function createAgentSessionStore(
             // session currently on screen
             messages:
               sessionId === currentSessionId
-                ? updateLastAssistantMessage(s.messages, (m) => {
-                    if (event.error) {
-                      return {
-                        // 同步失败（No API key 等）：无论此前是占位 running 还是续跑前的
-                        // aborted/error，都必须把真实错误透传给渲染层，绝不静默吞错。
-                        ...m,
-                        status: 'error' as const,
-                        error: describeAgentError(event.error)
+                ? finalizeActiveAssistant(
+                    s.messages,
+                    (m) => {
+                      if (event.error) {
+                        return {
+                          // 同步失败（No API key 等）：无论此前是占位 running 还是续跑前的
+                          // aborted/error，都必须把真实错误透传给渲染层，绝不静默吞错。
+                          ...m,
+                          status: 'error' as const,
+                          error: describeAgentError(event.error)
+                        }
                       }
-                    }
-                    if (m.status !== 'aborted' && m.status !== 'error') {
-                      return { ...m, status: 'complete' as const, turnDurationMs }
-                    }
-                    return m
-                  })
+                      if (m.status !== 'aborted' && m.status !== 'error') {
+                        return { ...m, status: 'complete' as const, turnDurationMs }
+                      }
+                      return m
+                    },
+                    event.error ? describeAgentError(event.error) : undefined
+                  )
                 : s.messages
           }
         })
@@ -2186,14 +2315,17 @@ function createAgentSessionStore(
             ),
             messages:
               sessionId === currentSessionId
-                ? updateLastAssistantMessage(s.messages, (m) =>
-                    m.status === 'running'
-                      ? {
-                          ...m,
-                          status: event.finalError ? 'error' : 'complete',
-                          ...(event.finalError ? { error: describeAgentError(event.finalError) } : {})
-                        }
-                      : m
+                ? finalizeActiveAssistant(
+                    s.messages,
+                    (m) =>
+                      m.status === 'running'
+                        ? {
+                            ...m,
+                            status: event.finalError ? 'error' : 'complete',
+                            ...(event.finalError ? { error: describeAgentError(event.finalError) } : {})
+                          }
+                        : m,
+                    event.finalError ? describeAgentError(event.finalError) : undefined
                   )
                 : s.messages
           }
@@ -2241,7 +2373,7 @@ function createAgentSessionStore(
             ),
             messages:
               sessionId === currentSessionId
-                ? updateLastAssistantMessage(s.messages, (m) =>
+                ? finalizeActiveAssistant(s.messages, (m) =>
                     m.status === 'running'
                       ? { ...m, status: event.aborted ? 'aborted' : 'complete' }
                       : m
@@ -2399,8 +2531,22 @@ function createAgentSessionStore(
               createdAt: msgTimestamp,
               timestamp: msgTimestamp
             }
+            // 内核固定先发 turn_start 再发 message_start(user)，turn_start 会在
+            // 末尾补一条空 running assistant 占位。用户消息必须落在该占位之前，
+            // 否则渲染顺序变成「assistant 在前、user 在后」。
+            const next = [...s.messages]
+            const lastIdx = next.length - 1
+            const tail = lastIdx >= 0 ? next[lastIdx] : undefined
+            const insertAt =
+              tail &&
+              tail.role === 'assistant' &&
+              tail.status === 'running' &&
+              tail.content.length === 0
+                ? lastIdx
+                : next.length
+            next.splice(insertAt, 0, deliveredMsg)
             return {
-              messages: [...s.messages, deliveredMsg],
+              messages: next,
               optimisticQueued: nextOptimistic
             }
           })
@@ -2411,18 +2557,22 @@ function createAgentSessionStore(
           set((s) => {
             const retrying = { ...s.retryingBySession }
             delete retrying[sessionId]
-            const lastAssistantIdx = findLastAssistantIndex(s.messages)
+            // 严格定位：只能复用本回合（最后一个 user 之后）的空占位，
+            // 越过 user 复用旧 assistant 会把本轮回答接到上一轮去。
+            const lastAssistantIdx = findActiveAssistantIndex(s.messages)
             const last = lastAssistantIdx >= 0 ? s.messages[lastAssistantIdx] : undefined
             if (last && last.role === 'assistant' && last.content.length === 0) {
+              const next = [...s.messages]
+              next[lastAssistantIdx] = {
+                ...last,
+                id: newId,
+                status: 'running' as const,
+                error: undefined,
+                timestamp: last.timestamp ?? msgTimestamp
+              }
               return {
                 retryingBySession: retrying,
-                messages: updateLastAssistantMessage(s.messages, (m) => ({
-                  ...m,
-                  id: newId,
-                  status: 'running' as const,
-                  error: undefined,
-                  timestamp: m.timestamp ?? msgTimestamp
-                }))
+                messages: next
               }
             }
             return {
@@ -2448,9 +2598,27 @@ function createAgentSessionStore(
           const parts = convertPiContentParts(event.message.content)
           const msgTimestamp = event.message.timestamp
           set((s) => {
-            if (findLastAssistantIndex(s.messages) < 0) return s
+            // 内核只对 assistant 推送 message_update，因此找不到本回合 assistant
+            // 说明占位丢失（时间线被覆盖 / 压缩边界之后）：新建一条而不是回写上一轮，
+            // 也不是静默丢弃——丢弃会让本轮回答在 UI 上彻底消失。
+            const idx = findActiveAssistantIndex(s.messages)
+            if (idx < 0) {
+              return {
+                messages: [
+                  ...s.messages,
+                  {
+                    id: event.message?.id || `msg_a_${Date.now()}`,
+                    role: 'assistant',
+                    content: parts,
+                    status: 'running' as const,
+                    createdAt: Date.now(),
+                    timestamp: msgTimestamp
+                  }
+                ]
+              }
+            }
             return {
-              messages: updateLastAssistantMessage(s.messages, (m) => ({
+              messages: updateActiveAssistantMessage(s.messages, (m) => ({
                 ...m,
                 content: mergeMessageParts(parts, m.content),
                 timestamp: m.timestamp ?? msgTimestamp
@@ -2465,7 +2633,9 @@ function createAgentSessionStore(
         if (!toolCallId) break
         set((s) => {
           const msgs = [...s.messages]
-          const lastAssistantIdx = findLastAssistantIndex(msgs)
+          // 工具事件紧随发起它的 assistant 消息（toolResult 不进渲染列表），
+          // 因此严格定位不会丢归属；找不到说明占位缺失，在末尾新建。
+          const lastAssistantIdx = findActiveAssistantIndex(msgs)
           let last = lastAssistantIdx >= 0 ? msgs[lastAssistantIdx] : undefined
           if (!last || last.role !== 'assistant') {
             last = {
@@ -2506,7 +2676,7 @@ function createAgentSessionStore(
         if (!toolCallId) break
         set((s) => {
           const msgs = [...s.messages]
-          const lastAssistantIdx = findLastAssistantIndex(msgs)
+          const lastAssistantIdx = findActiveAssistantIndex(msgs)
           if (lastAssistantIdx < 0) return s
           const last = msgs[lastAssistantIdx]
           const content = last.content.map((p) => {
@@ -2560,13 +2730,47 @@ function createAgentSessionStore(
       }
       case 'message_end': {
         set((s) => {
+          // message_end 对 user/toolResult 也会触发：user 的 query 会污染上一条
+          // assistant 首行，toolResult 的正文会覆盖 assistant 的 tool-call parts。
+          if (event.message?.role !== 'assistant') return s
           const msgs = [...s.messages]
-          const lastIdx = findLastAssistantIndex(msgs)
-           // 仅当事件本身是 assistant 消息且落在末尾 assistant 上才处理。
-           // message_end 对 user/toolResult 也会触发：user 的 query 会污染上一条
-           // assistant 首行，toolResult 的正文会覆盖 assistant 的 tool-call parts。
-           if (lastIdx >= 0 && msgs[lastIdx].role === 'assistant' && event.message?.role === 'assistant') {
-            const msgTimestamp = event.message?.timestamp
+          const lastIdx = findActiveAssistantIndex(msgs)
+          const msgTimestamp = event.message?.timestamp
+          const stopReason = event.message?.stopReason
+          const applyFinish = (target: AgentMessage): AgentMessage => ({
+            ...target,
+            timestamp: target.timestamp ?? msgTimestamp,
+            provider: event.message?.provider ?? target.provider ?? s.activeProvider,
+            model: event.message?.model ?? target.model ?? s.activeModel,
+            ...(stopReason === 'error'
+              ? {
+                  status: 'error' as const,
+                  error: describeAgentError(event.message?.errorMessage)
+                }
+              : stopReason === 'aborted'
+                ? { status: 'aborted' as const }
+                : !hasUnresolvedToolCalls(target.content)
+                  ? { status: 'complete' as const }
+                  : {})
+          })
+          if (lastIdx < 0) {
+            // 本回合 assistant 占位缺失（时间线被覆盖 / 压缩边界之后）：新建一条，
+            // 不能回写 user 之前的旧 assistant，也不能静默丢弃本轮回答。
+            const incoming = event.message?.content
+              ? convertPiContentParts(event.message.content)
+              : []
+            msgs.push(
+              applyFinish({
+                id: event.message?.id || `msg_a_${Date.now()}`,
+                role: 'assistant',
+                content: incoming,
+                status: 'running' as const,
+                createdAt: Date.now()
+              })
+            )
+            return { messages: msgs }
+          }
+          {
             // pi 的 message_end 在 tool_execution_start 之前到达，其 message.content
             // 已含完整 toolCall blocks，但 message_update 的最后一次推送可能还没
             // 把它们 merge 进来。先补齐 tool-call parts，否则 content 里没有
@@ -2581,27 +2785,9 @@ function createAgentSessionStore(
             // stopReason 优先于工具完成判定：供应商连接失败（重试耗尽）时
             // pi 也会发 message_end，此时 content 为空、allToolsDone 为真，
             // 若不读 stopReason 错误消息会被误标 complete，UI 静默无提示。
-            const stopReason = event.message?.stopReason
-            const allToolsDone = !hasUnresolvedToolCalls(msgs[lastIdx].content)
-            msgs[lastIdx] = {
-              ...msgs[lastIdx],
-              timestamp: msgs[lastIdx].timestamp ?? msgTimestamp,
-              provider: event.message?.provider ?? msgs[lastIdx].provider ?? s.activeProvider,
-              model: event.message?.model ?? msgs[lastIdx].model ?? s.activeModel,
-              ...(stopReason === 'error'
-                ? {
-                    status: 'error' as const,
-                    error: describeAgentError(event.message?.errorMessage)
-                  }
-                : stopReason === 'aborted'
-                  ? { status: 'aborted' as const }
-                  : allToolsDone
-                    ? { status: 'complete' as const }
-                    : {})
-            }
+            msgs[lastIdx] = applyFinish(msgs[lastIdx])
             return { messages: msgs }
           }
-          return s
         })
         break
       }
@@ -2684,6 +2870,13 @@ function createAgentSessionStore(
     // 归属在 dispatcher 已按 parentSessionId 路由；这里只做记录合并。
     const worker = payload.worker
     if (!worker || !worker.id) return
+    // 二次归属校验：dispatcher 路由失败时会退化为"广播到全部实例"
+    // （routeSessionStores 找不到归属实例时的兜底），此时本实例可能持有
+    // 另一个会话的 currentSessionId——直接合并会把他人 Worker 写进本会话切片。
+    // 严格相等：草稿态（currentSessionId 为 null）不接受任何 Worker 记录，
+    // 否则上一个会话的后台 Worker 会随广播重新写回刚清空的切片。
+    const currentSessionId = get().currentSessionId
+    if (payload.parentSessionId !== currentSessionId) return
     set((s) => {
       if (payload.kind === 'removed') {
         if (!(worker.id in s.workers)) return s
@@ -2712,6 +2905,15 @@ function createAgentSessionStore(
   handleWorkerEvent: (workerId, event) => {
     // 事件镜像缓冲：供 TranscriptDrawer 实时渲染。运行在父会话名下的
     // worker 事件不影响父会话自身消息流，故在 dispatcher 处分流到这里。
+    // 归属校验：dispatcher 路由失败时会广播到全部实例，事件携带的 workerMeta
+    // 是唯一权威归属；与他会话不符的事件直接丢弃，避免缓冲里混入他人 Worker 过程。
+    const currentSessionId = get().currentSessionId
+    const parentSessionId = event.workerMeta?.parentSessionId
+    if (currentSessionId === null) return
+    if (parentSessionId && parentSessionId !== currentSessionId) return
+    // 归属不明的兜底：只缓冲本会话切片里已登记的 Worker 事件。缓冲仅用于触发
+    // transcript 重取（打开抽屉时本就全量拉取），丢弃未知 Worker 的早期事件无副作用。
+    if (!(workerId in get().workers)) return
     // 缓冲 cap 防长会话内存膨胀——超出后丢弃中段（保留头尾，UI 可重新拉全量）。
     const CAP = 500
     set((s) => {
@@ -2734,6 +2936,8 @@ function createAgentSessionStore(
     if (typeof api.agentWorkerList !== 'function') return
     try {
       const res = await api.agentWorkerList(targetId)
+      // 会话守卫：异步返回期间用户可能已切换会话，迟到结果不得覆盖新会话状态。
+      if (get().currentSessionId !== targetId) return
       if (!res.success || !res.data) return
       const byId: Record<string, WorkerRecord> = {}
       for (const rec of res.data) {
@@ -2967,11 +3171,49 @@ const sessionOwnership = new Map<string, AgentInstanceKey>()
  */
 let latestUnreadIds = new Set<string>()
 
+/**
+ * 渲染层已回报「已读」的会话 id → 回报时刻。
+ * fetchSessions 的在途旧快照（未读列表取自回报之前）会把已清除的未读复活，
+ * 且主进程 clearUnread 对已清空的 id 早退、不再广播纠正——应用快照时按
+ * 「回报时刻 >= 请求发起时刻」丢弃这些 id。
+ */
+const viewedReportedAt = new Map<string, number>()
+
+/** viewedReportedAt 的保留窗口：超过此时长的记录不再影响任何在途快照。 */
+const VIEWED_REPORT_TTL_MS = 5 * 60 * 1000
+
+function pruneViewedReportedAt(now: number): void {
+  for (const [id, at] of viewedReportedAt) {
+    if (now - at > VIEWED_REPORT_TTL_MS) viewedReportedAt.delete(id)
+  }
+}
+
 /** 主进程 conservative 标记后的渲染层回报：会话正在本窗口前台被查看时清除未读。 */
 export function reportSessionViewed(sessionId: string): void {
   const api = getAgentApi()
-  if (!latestUnreadIds.has(sessionId)) return
+  const now = Date.now()
+  pruneViewedReportedAt(now)
+  // 渲染层尚不知道该会话未读（无广播、无投影）时无事可做：既不记回报时刻，
+  // 也不发 IPC——记了会让后续快照里真实存在的未读被误判为在途旧数据而丢弃。
+  const knownUnread =
+    latestUnreadIds.has(sessionId) ||
+    [...agentSessionStores.values()].some((store) =>
+      store.getState().sessions.some((item) => item.id === sessionId && item.unread)
+    )
+  if (!knownUnread) return
+  viewedReportedAt.set(sessionId, now)
   latestUnreadIds = new Set([...latestUnreadIds].filter((id) => id !== sessionId))
+  // 立即清掉所有实例的投影：主进程对已清空的 id 早退且不再广播，
+  // 只改 latestUnreadIds 的话残留的 sessions[].unread 会让蓝点挂到下一次快照。
+  for (const store of agentSessionStores.values()) {
+    store.setState((s) => {
+      if (!s.sessions.some((item) => item.id === sessionId && item.unread)) return s
+      return {
+        ...s,
+        sessions: s.sessions.map((item) => (item.id === sessionId ? { ...item, unread: false } : item))
+      }
+    })
+  }
   void api.agentClearUnreadSession?.(sessionId).catch(() => undefined)
 }
 

@@ -18,7 +18,7 @@ import RenameModal from '../RenameModal'
 import Modal from '../ui/Modal'
 import { AgentPopover } from './agent/AgentPopover'
 import { ToolGroup } from './agent/ToolGroup'
-import { SubagentWorkerCard } from './agent/SubagentWorkerCard'
+import { SubagentWorkerGroup } from './agent/SubagentWorkerGroup'
 import { ApprovalCard } from './agent/ApprovalCard'
 import { ThinkingBlock } from './agent/ThinkingBlock'
 import { AgentComposer } from './agent/AgentComposer'
@@ -660,11 +660,12 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
 
   // 折叠区内容：组内所有 reasoning + tool-group + 非 final 的 text
   const workBlocks: { key: string; node: JSX.Element }[] = []
-  // subagent 工具调用不折叠进 WorkPhaseBlock：WorkerCard 是用户观察/操作 worker
-  // 的主入口，若随折叠收起，运行进度、转向与停止全部不可见（方案 7.1 要求卡片
-  // 位于消息流中直接可见）。分流策略：subagent part 从所在 tool-group 拆出，
-  // 按调用顺序独立渲染在折叠区与 final answer 之间；同组其余普通工具不受影响。
+  // subagent 工具调用不折叠进 WorkPhaseBlock：子 Agent 卡片是用户观察/操作 worker
+  // 的主入口，若随折叠收起，运行进度与完成结果全部不可见。分流策略：整个回合的
+  // subagent part 从各 tool-group 拆出，合并为一张聚合卡片渲染在折叠区与 final
+  // answer 之间；同组其余普通工具不受影响。
   const workerBlocks: { key: string; node: JSX.Element }[] = []
+  const blockSubagentParts: PiContentPart[] = []
   const textBlocks: { key: string; node: JSX.Element }[] = []
   let activityPart: PiContentPart | null = null
   for (const m of groupMsgs) {
@@ -695,12 +696,9 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
         const normalParts = block.parts.filter(
           (p) => (p.toolName || '').toLowerCase() !== 'subagent'
         )
-        subagentParts.forEach((part, saIdx) => {
-          workerBlocks.push({
-            key: `${key}:sa${saIdx}`,
-            node: <SubagentWorkerCard part={part} isRunning={toolGroupRunning} cwd={cwd ?? undefined} />
-          })
-        })
+        // 同一回合跨 tool-group 收集：主 Agent 常分多批派发子 Agent，
+        // 每批各成一个 tool-group；全部归入一张聚合卡片，避免逐张摊开。
+        blockSubagentParts.push(...subagentParts)
         if (normalParts.length === 0) return
         const running = block.parts.find(
           (p) => toolGroupRunning && p.result === undefined && !p.isError
@@ -733,6 +731,14 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
           })
         }
       }
+    })
+  }
+
+  // 本回合的全部 subagent 调用合并为一张聚合卡片（单次派发时即单条记录）。
+  if (blockSubagentParts.length > 0) {
+    workerBlocks.push({
+      key: `${groupMsgs[0]?.id ?? 'group'}:subagents`,
+      node: <SubagentWorkerGroup parts={blockSubagentParts} isRunning={isGroupRunning} />
     })
   }
 
@@ -1277,11 +1283,29 @@ function AgentCard({
     return () => cleanup()
   }, [initListeners])
 
-  // 未读「已看回报」：面板可见且窗口聚焦 = 用户正看着这条会话，清除未读。
-  // effect 依赖 unread 投影（sessions）而非一次性检查，覆盖四类路径：
-  // settle 时正看着 / 后台完成后最小化再恢复（focus 事件）/ 切回该会话 /
-  // 面板由隐藏变可见（isVisible 翻转）。不绑定生命周期事件——任何时刻
-  // 投影里出现未读且满足可见性即回报，时序天然幂等。
+  // 窗口可见态（最小化/被完全遮挡时为 hidden）：蓝点与已读回报的门槛。
+  // 不用 document.hasFocus()——焦点被 webview/iframe 抢走时它为 false，
+  // 会让正被看着的会话滞留未读。
+  const [windowVisible, setWindowVisible] = useState(
+    () => typeof document === 'undefined' || document.visibilityState === 'visible'
+  )
+  useEffect(() => {
+    const sync = (): void => {
+      setWindowVisible(document.visibilityState === 'visible')
+    }
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => document.removeEventListener('visibilitychange', sync)
+  }, [])
+
+  // 面板在屏且窗口可见 = 用户此刻正看着这条会话；当前会话的未读不渲染蓝点。
+  const isViewingCurrentSession = Boolean(currentSessionId) && isVisible && windowVisible
+
+  // 未读「已看回报」：面板在屏且窗口可见 = 用户正看着这条会话，清除未读。
+  // 门槛是可见而非聚焦（见上）；effect 依赖 unread 投影（sessions）而非一次性
+  // 检查，覆盖四类路径：settle 时正看着 / 后台完成后最小化再恢复（visibilitychange
+  // 事件）/ 切回该会话 / 面板由隐藏变可见（isVisible 翻转）。不绑定生命周期
+  // 事件——任何时刻投影里出现未读且满足可见性即回报，时序天然幂等。
   const currentSessionUnread = useMemo(
     () => Boolean(currentSessionId && sessions.find((item) => item.id === currentSessionId)?.unread),
     [sessions, currentSessionId]
@@ -1290,7 +1314,7 @@ function AgentCard({
     if (!currentSessionId || !currentSessionUnread) return
     if (!isVisible) return
     const reportIfViewing = (): void => {
-      if (document.visibilityState === 'visible' && document.hasFocus()) {
+      if (document.visibilityState === 'visible') {
         reportSessionViewed(currentSessionId)
       }
     }
@@ -1305,9 +1329,16 @@ function AgentCard({
 
   // 历史入口图标的聚合未读：与弹窗行内蓝点同一数据源（含跨工作区会话），
   // 不单独维护第二套状态；运行中的会话尚未产生结局，不计入。
+  // 正被看着的当前会话不计入——它从未离开视野，谈不上未读。
   const hasUnreadSessions = useMemo(
-    () => sessions.some((item) => item.unread && !item.isRunning),
-    [sessions]
+    () =>
+      sessions.some(
+        (item) =>
+          item.unread &&
+          !item.isRunning &&
+          !(isViewingCurrentSession && item.id === currentSessionId)
+      ),
+    [sessions, isViewingCurrentSession, currentSessionId]
   )
 
   const renderItems = useMemo(() => computeRenderItems(messages), [messages])
@@ -2255,7 +2286,10 @@ function AgentCard({
                                 )}
                               </>
                             )}
-                            {item.unread && !isItemRunning && !isWaitingApproval ? (
+                            {item.unread &&
+                            !isItemRunning &&
+                            !isWaitingApproval &&
+                            !(isViewingCurrentSession && isCurrent) ? (
                               // 未读时蓝点替换消息图标位：AppIcon size=16 经 0.85 光学缩放
                               // 实际渲染 13.6px，同尺寸容器居中放置保证与图标位像素级对齐。
                               <span
