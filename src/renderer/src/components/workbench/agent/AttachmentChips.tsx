@@ -16,6 +16,9 @@ import { MARKDOWN_EXTENSIONS, type WorkbenchFileNode } from '../../../../../shar
 
 const TRAILING_PUNCT_RE = /[.,;:!?)\]'’”）】]+$/u
 
+const INLINE_CODE_CLASS =
+  'px-1.5 py-0.5 mx-0.5 rounded bg-slate-100 text-slate-800 font-mono text-caption border border-slate-200/70 inline-block max-w-full break-all align-baseline dark:bg-white/10 dark:text-slate-200 dark:border-white/10'
+
 /**
  * 目录 chip 用文件夹图标（与 @ 菜单一致），文件按扩展名走 FileChipIcon。
  * onPrimary 用于蓝色用户气泡场景：文件树的 md 图标本色 text-blue-500(#3b82f6)
@@ -352,7 +355,7 @@ export function InlineFileChip({ abs, fallback }: { abs: string; fallback: React
 export function InlineFileCode({ text, cwd }: InlineFileCodeProps): JSX.Element {
   if (!cwd || !INLINE_REL_PATH_CANDIDATE(text)) {
     return (
-      <code className="px-1.5 py-0.5 mx-0.5 rounded bg-slate-100 text-slate-800 font-mono text-caption border border-slate-200/70 inline-block align-baseline dark:bg-white/10 dark:text-slate-200 dark:border-white/10">
+      <code className={INLINE_CODE_CLASS}>
         {text}
       </code>
     )
@@ -362,7 +365,7 @@ export function InlineFileCode({ text, cwd }: InlineFileCodeProps): JSX.Element 
     <InlineFileChip
       abs={abs}
       fallback={
-        <code className="px-1.5 py-0.5 mx-0.5 rounded bg-slate-100 text-slate-800 font-mono text-caption border border-slate-200/70 inline-block align-baseline dark:bg-white/10 dark:text-slate-200 dark:border-white/10">
+        <code className={INLINE_CODE_CLASS}>
           {text}
         </code>
       }

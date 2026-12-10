@@ -2672,7 +2672,7 @@ function AgentCard({
             <div
               ref={viewportRef}
               onScroll={handleViewportScroll}
-              className="flex-1 overflow-y-auto px-5 py-3 space-y-3"
+              className="flex-1 overflow-y-auto overflow-x-hidden px-5 py-3 space-y-3"
             >
               {(() => {
               const totalRenderableCount = renderItems.reduce(
@@ -2853,7 +2853,7 @@ function AgentCard({
 
             {/* 空态欢迎区脱离 flex-1 高度流，避免底部输入框粘贴图片或换行增高时挤压居中偏移 */}
             {!hasConversationMessages && visibleApprovals.length === 0 && queuedTotalCount === 0 && (
-              <div className="absolute inset-x-0 top-0 bottom-[124px] overflow-y-auto px-5 py-3">
+              <div className="absolute inset-x-0 top-0 bottom-[124px] overflow-y-auto overflow-x-hidden px-5 py-3">
                 <div className="min-h-full flex flex-col items-center justify-center text-center p-6 select-none">
                   <div className="relative mb-4 flex items-center justify-center">
                     <img src={agentAvatar} alt="Agent" className="w-12 h-12 avatar-breathing select-none" />
