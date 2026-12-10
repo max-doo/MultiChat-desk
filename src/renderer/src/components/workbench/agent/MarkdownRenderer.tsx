@@ -250,7 +250,7 @@ const MARKDOWN_COMPONENTS: Components = {
 
   ul({ children }) {
     return (
-      <ul className="my-2.5 pl-5 list-disc space-y-1.5 text-body text-slate-800 dark:text-gray-200 marker:text-blue-600 dark:marker:text-blue-400">
+      <ul className="mc-md-ul my-2.5 pl-5 space-y-1.5 text-body text-slate-800 dark:text-gray-200">
         {children}
       </ul>
     )

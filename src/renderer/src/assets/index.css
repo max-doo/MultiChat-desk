@@ -1931,4 +1931,35 @@ webview[tabindex="-1"] {
   }
 }
 
+/*
+ * Markdown 无序列表自绘圆点（Agent 回复 mc-md-ul / prose 卡片 mc-prose）。
+ * 原生 ::marker 与首行是基线对齐，• 字形视觉中心按拉丁 x-height 设计，
+ * 相对 CJK 字形的光学中心（em 中段偏上）始终偏低，且 ::marker 的 font-size
+ * 级联在 Chromium 中不稳定，无法可靠放大。改用 ::before 绝对定位实心圆点：
+ * top = (1lh - 6px)/2 使圆点视觉中心与首行行盒中线重合，多行换行时保持锚定首行。
+ */
+.mc-md-ul,
+.mc-prose ul {
+  list-style: none;
+}
+.mc-md-ul > li,
+.mc-prose ul > li {
+  position: relative;
+}
+.mc-md-ul > li::before,
+.mc-prose ul > li::before {
+  content: '';
+  position: absolute;
+  left: -16px;
+  top: calc((1lh - 6px) / 2);
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: #2563eb;
+}
+.dark .mc-md-ul > li::before,
+.dark .mc-prose ul > li::before {
+  background-color: #60a5fa;
+}
+
 

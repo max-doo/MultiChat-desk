@@ -922,6 +922,30 @@
   min-width: 18px;
   padding-right: 4px;
 }
+.mc-bn-root .bn-block-content[data-content-type='bulletListItem']::before {
+  /*
+   * 自绘实心圆点替代 BN 的 •/◦/▪︎ 字符：字符方案把 ::before 拉成 flex 整行高，
+   * 多行换行时圆点垂直居中于整个条目而非首行，且 CJK 字形光学中心偏上导致
+   * 单行也显歪。这里 align-self:flex-start + margin-top:(1lh-6px)/2 把 6px
+   * 圆点钉在首行行盒中线（行高是设计 token 定值 16px×1.5=24px，换算 9px；
+   * lh 单位因 font-size:0 会归零不可用）。左右留白复刻原字形几何
+   * （中心距正文 13px，列宽 22px）。
+   * 注意 BN 默认 content:"•" 经 (0,5,0) 结构选择器写入，特异性压不过，故不覆盖
+   * content，改用 font-size:0 使字符不渲染，圆点由背景色承担。
+   */
+  font-size: 0;
+  align-self: flex-start;
+  flex-shrink: 0;
+  width: 6px;
+  min-width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  margin-right: 10px;
+  margin-top: 9px;
+  padding-right: 0;
+  border-radius: 9999px;
+  background-color: #2563eb;
+}
 .mc-bn-root .bn-block-group .bn-block-group {
   margin-left: 22.4px;
 }
@@ -946,6 +970,10 @@
 [data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='bulletListItem']::before,
 [data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='numberedListItem']::before {
   color: #60a5fa;
+}
+.dark .mc-bn-root .bn-block-content[data-content-type='bulletListItem']::before,
+[data-reader-theme='dark'] .mc-bn-root .bn-block-content[data-content-type='bulletListItem']::before {
+  background-color: #60a5fa;
 }
 
 /*
