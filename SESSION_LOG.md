@@ -2,6 +2,58 @@
 
 ## 2026-12-10
 
+### 21:04 | Codex
+
+- done: 分组提交当前全部未提交改动：媒体预览、性能保活、Markdown 解析、Agent 运行时/消息流、设置页 IA 与记忆记录
+- decision: 按独立主题拆成 10 个 Conventional Commit，未推送；提交前已跑两侧 tsc、lint、build 与 8 个定向 markdown 单测
+- added:
+  - `src/renderer/src/assets/file-icons/audio.svg`
+  - `src/renderer/src/assets/file-icons/video.svg`
+  - `src/renderer/src/components/workbench/WorkbenchMediaPreview.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentThinkingLevelPicker.tsx`
+  - `src/renderer/src/components/workbench/agent/SubagentWorkerGroup.tsx`
+  - `src/renderer/src/components/workbench/markdown/core/overriddenBlockParseRules.test.ts`
+  - `src/renderer/src/components/workbench/markdown/surfaceKeepAlive.test.ts`
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+  - `src/main/index.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/agentFileChangeTracker.ts`
+  - `src/main/services/imageGenTool.ts`
+  - `src/main/services/webSearchTool.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/index.html`
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/SummaryPromptSettings.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/FileTypeIcon.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileSurface.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentDiffReviewSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentModelApprovalSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentMcpSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentNotifySettings.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentSessionNamingSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentWorkerOverlays.tsx`
+  - `src/renderer/src/components/workbench/agent/SubagentWorkerCard.tsx`
+  - `src/renderer/src/components/workbench/kbPanelCloseFlow.ts`
+  - `src/renderer/src/components/workbench/kbTerminalCloseConfirm.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/surfaceKeepAlive.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/shared/types/agentRuntime.ts`
+  - `src/shared/types/modelApproval.ts`
+  - `src/shared/types/sessionNaming.ts`
+  - `src/shared/types/workbench.ts`
+
 ### 20:31 | Codex
 
 - done: 实现设置页首次进入后常驻，后续设置页与工作台往返只翻转可见性；为常驻设置页补 MCP 5 秒轮询的可见性门控；将 Markdown surface 保活收窄为最多 1 个隐藏视图、文件不超过 256KB、顶层块不超过 1000；Markdown 导入广播改为延后宏任务；补充 surfaceKeepAlive 定向单测。
