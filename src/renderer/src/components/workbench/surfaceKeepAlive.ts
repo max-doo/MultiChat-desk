@@ -13,8 +13,11 @@ export const SURFACE_KEEPALIVE_DOCX_LIMIT = 2
 /** 超过该体积的 xlsx 家族文件最多保活 1 个 */
 export const SURFACE_KEEPALIVE_LARGE_XLSX_BYTES = 2 * 1024 * 1024
 export const SURFACE_KEEPALIVE_LARGE_XLSX_LIMIT = 1
-/** 顶层块数超过该值的大 Markdown 不保活（markdown 专属上限；无内核实例时按文件体积近似） */
-export const SURFACE_KEEPALIVE_MD_BLOCK_LIMIT = 6000
+/** 灰度阶段：Markdown 隐藏视图只保活小文档，避免多个富文本内核同时驻留 */
+export const SURFACE_KEEPALIVE_MD_BYTES_LIMIT = 256 * 1024
+export const SURFACE_KEEPALIVE_MD_HIDDEN_LIMIT = 1
+/** 顶层块数超过该值的 Markdown 不保活（灰度阈值；如实测内存可控再放宽） */
+export const SURFACE_KEEPALIVE_MD_BLOCK_LIMIT = 1000
 /** 超过该体积的 HTML 不保活（常含大图 Base64，避免隐藏 iframe 长期占用解码位图内存） */
 export const SURFACE_KEEPALIVE_LARGE_HTML_BYTES = 5 * 1024 * 1024
 
@@ -73,6 +76,7 @@ export function syncSurfaceEntries<ApiT>(
 
   const openTabSet = new Set(inputs.openTabPaths)
   const hiddenDocx: Array<{ filePath: string; hiddenOrder: number }> = []
+  const hiddenMarkdown: Array<{ filePath: string; hiddenOrder: number }> = []
   const hiddenLargeXlsx: Array<{ filePath: string; hiddenOrder: number }> = []
   const hiddenAll: Array<{ filePath: string; hiddenOrder: number }> = []
 
@@ -111,14 +115,11 @@ export function syncSurfaceEntries<ApiT>(
     const size = frozen?.activeFileSize ?? null
     let eligible = true
     if (category === 'markdown') {
-      // markdown：内核在册时按真实块数；源码模式无内核（拿不到块数），按体积近似
-      // 排除——1.5MB 的取值依据：混合语料实测 0.75MB 约 3700-5600 块级，
-      // 1.5MB 稳超 6000 块上限，方向保守（宁可不保活）。该近似是方案外补充：
-      // 方案 2.7 只规定块数判定，未覆盖源码模式无内核场景；巨型文件常驻
-      // 内存的代价高于误杀保活的代价。阶段三阈值落定后可再对齐。
+      // 灰度阶段只保活小 Markdown：内核在册时按真实块数，源码模式按文件体积近似。
+      // 大文档继续走重建路径，优先控制驻留内存和隐藏编辑器副作用。
       const blocks = inputs.readMarkdownBlockCount(entry.api)
-      if (blocks !== null && blocks > SURFACE_KEEPALIVE_MD_BLOCK_LIMIT) eligible = false
-      else if (blocks === null && (size ?? 0) > 1.5 * 1024 * 1024) eligible = false
+      if ((size ?? 0) > SURFACE_KEEPALIVE_MD_BYTES_LIMIT) eligible = false
+      else if (blocks !== null && blocks > SURFACE_KEEPALIVE_MD_BLOCK_LIMIT) eligible = false
     } else if (
       category === 'code' &&
       /\.(html|htm)$/i.test(key) &&
@@ -133,6 +134,7 @@ export function syncSurfaceEntries<ApiT>(
 
     const meta = { filePath: key, hiddenOrder: entry.hiddenOrder }
     hiddenAll.push(meta)
+    if (category === 'markdown') hiddenMarkdown.push(meta)
     if (category === 'document' && /\.docx$/i.test(key)) hiddenDocx.push(meta)
     if (
       category === 'document' &&
@@ -164,6 +166,7 @@ export function syncSurfaceEntries<ApiT>(
     }
   }
   dropByCount(hiddenDocx, SURFACE_KEEPALIVE_DOCX_LIMIT)
+  dropByCount(hiddenMarkdown, SURFACE_KEEPALIVE_MD_HIDDEN_LIMIT)
   dropByCount(hiddenLargeXlsx, SURFACE_KEEPALIVE_LARGE_XLSX_LIMIT)
 
   const out: Array<SurfaceCacheEntry<ApiT>> = []

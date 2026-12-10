@@ -118,6 +118,8 @@ function MainApp(): JSX.Element {
   const [hasFreeWorkbenchOpened, setHasFreeWorkbenchOpened] = useState(false)
   // 记录是否曾经打开过 SummaryPage，用于延迟渲染
   const [hasSummaryOpened, setHasSummaryOpened] = useState(false)
+  // 设置页首次进入后保活，避免每次从工作台切入都重建整棵设置树。
+  const [hasSettingsOpened, setHasSettingsOpened] = useState(false)
   const [initialSummaryItem, setInitialSummaryItem] = useState<SummaryHistoryItem | undefined>(undefined)
 
   useEffect(() => {
@@ -133,6 +135,11 @@ function MainApp(): JSX.Element {
       setHasFreeWorkbenchOpened(true)
     }
   }, [isInitialized, currentPage, productMode, hasFreeWorkbenchOpened])
+
+  useEffect(() => {
+    if (!isInitialized || currentPage !== 'settings' || hasSettingsOpened) return
+    setHasSettingsOpened(true)
+  }, [isInitialized, currentPage, hasSettingsOpened])
 
   // 摘录取自其他窗口的「打开」跳转：聚焦主窗口后由这里负责切到工作台并打开目标文档。
   // 事件只发往主窗口，因此仅在主窗口挂载监听（#quick 等窗口不加载工作台状态）。
@@ -503,9 +510,15 @@ function MainApp(): JSX.Element {
         </div>
       )}
 
-      {/* SettingsPage: 二级设置页面 */}
-      {currentPage === 'settings' && (
-        <SettingsPage />
+      {/* SettingsPage: 首次进入后保活，切换时只翻转可见性，避免整页重建 */}
+      {(hasSettingsOpened || currentPage === 'settings') && (
+        <div
+          className="h-full"
+          style={{ display: currentPage === 'settings' ? 'block' : 'none' }}
+          aria-hidden={currentPage !== 'settings'}
+        >
+          <SettingsPage />
+        </div>
       )}
 
       {/* 历史记录抽屉：渲染在页面容器外，两个页面均可显示 */}

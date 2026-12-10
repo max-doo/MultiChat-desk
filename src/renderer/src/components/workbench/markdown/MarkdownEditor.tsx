@@ -525,14 +525,16 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
     // 此处覆盖的是「同实例文档被外部重载/源码模式切回」路径
     annotationBridgeRef.current?.notifyDocumentReplaced()
 
-    // 正文导入完成后广播（批注等消费方监听此事件）
-    requestAnimationFrame(() => {
+    // 正文首帧先完成编辑器提交，再让批注/目录等附加消费方开始工作，
+    // 避免它们与大文档的首次布局落在同一帧。
+    const importedTimer = window.setTimeout(() => {
       window.dispatchEvent(
         new CustomEvent('workbench:markdown-imported', {
           detail: { workspaceRoot: wbStoreApi.getState().workspacePath, relativePath: activeFilePath }
         })
       )
-    })
+    }, 0)
+    return () => window.clearTimeout(importedTimer)
   }, [activeFilePath, activeFileContent, editorMode, editor, wbStoreApi])
 
   // —— 同步链：onChange → diff → markDirty → 250ms 防抖 flush ——

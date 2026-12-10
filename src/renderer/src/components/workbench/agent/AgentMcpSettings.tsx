@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AgentIpcApi, McpServerInput, McpServerView } from '../../../types/agent'
+import { useAppStore } from '../../../store/appStore'
 import { AppIcon } from '../../icons/AppIcon'
 import { Button, WORKBENCH_COMPACT_INPUT_CLASS } from '../../ui/FormControls'
 
@@ -284,6 +285,7 @@ export function AgentMcpSettings({ renderHeader }: AgentMcpSettingsProps): JSX.E
   const [expandedError, setExpandedError] = useState<string | null>(null)
   const [expandedLog, setExpandedLog] = useState<string | null>(null)
   const [logLines, setLogLines] = useState<Record<string, string[]>>({})
+  const settingsVisible = useAppStore((s) => s.currentPage === 'settings')
 
   const refresh = async (): Promise<void> => {
     try {
@@ -301,10 +303,11 @@ export function AgentMcpSettings({ renderHeader }: AgentMcpSettingsProps): JSX.E
   }
 
   useEffect(() => {
+    if (!settingsVisible) return undefined
     void refresh()
     const timer = window.setInterval(() => void refresh(), 5000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [settingsVisible])
 
   const openAddForm = (): void => {
     setForm(emptyForm())
