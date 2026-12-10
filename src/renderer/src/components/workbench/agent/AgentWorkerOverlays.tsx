@@ -1,21 +1,21 @@
 /**
  * AgentWorkerOverlays —— Agent 面板级 Worker 覆盖层宿主（方案 7.2/7.3 接入点）。
  *
- * 一个 fragment 承载两件东西：
- * - WorkerFleetIndicator：常规流内渲染，挂在 composer 上方（插入点即位置）；
+ * 一个 fragment 承载一件事：
  * - WorkerTranscriptDrawer：portal 挂 body、fixed 定位锚定面板右缘（纵向范围
  *   与面板内容区一致），宽于面板时向左覆盖 workbench 区域——transient overlay
  *   语义。锚点由本组件经 anchorRef 测量面板容器 rect 持续提供（rAF 轮询仅在
  *   抽屉打开期间运行，检测面板拖拽/分栏/窗口变化引起的位置漂移）。
  *
- * 数据全部走实例 store：workers 切片驱动 Fleet 过滤与抽屉记录，
+ * Worker 卡片只在消息流中渲染（SubagentWorkerCard），输入框上方不再重复展示
+ * 后台 Worker 列表——同一状态只保留一个展示位。抽屉的打开入口即消息流里的卡片。
+ *
+ * 数据全部走实例 store：workers 切片驱动抽屉记录，
  * useWorkerTranscript 负责 transcript 装配，操作直通 store 动作。
- * 无后台活动且无打开的抽屉时渲染空 fragment，零布局占用。
+ * 无打开的抽屉时渲染空 fragment，零布局占用。
  */
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useAgentSessionStore } from '../../../store/agentSessionStore'
-import { isWorkerActive } from '../../../../../shared/types/subagent'
-import { WorkerFleetIndicator } from './WorkerFleetIndicator'
 import { WorkerTranscriptDrawer } from './WorkerTranscriptDrawer'
 import type { WorkerDrawerAnchor } from './WorkerTranscriptDrawer'
 import { useWorkerTranscript } from './useWorkerTranscript'
@@ -24,7 +24,6 @@ export const AgentWorkerOverlays = memo(function AgentWorkerOverlays(): JSX.Elem
   const workers = useAgentSessionStore((s) => s.workers)
   const workerDrawerId = useAgentSessionStore((s) => s.workerDrawerId)
   const closeWorkerDrawer = useAgentSessionStore((s) => s.closeWorkerDrawer)
-  const openWorkerDrawer = useAgentSessionStore((s) => s.openWorkerDrawer)
   const steerWorker = useAgentSessionStore((s) => s.steerWorker)
   const abortWorker = useAgentSessionStore((s) => s.abortWorker)
   const resumeWorker = useAgentSessionStore((s) => s.resumeWorker)
@@ -32,15 +31,14 @@ export const AgentWorkerOverlays = memo(function AgentWorkerOverlays(): JSX.Elem
   const currentSessionId = useAgentSessionStore((s) => s.currentSessionId)
   const pendingApprovals = useAgentSessionStore((s) => s.pendingApprovals)
 
-  const fleetWorkers = useMemo(
-    () =>
-      Object.values(workers)
-        .filter((w) => w.isBackground && isWorkerActive(w))
-        .sort((a, b) => a.startedAt - b.startedAt),
-    [workers]
-  )
-
-  const drawerWorker = workerDrawerId ? workers[workerDrawerId] : undefined
+  // 抽屉同理：只允许打开归属当前会话的 Worker，避免跨会话查看他人 Worker 过程。
+  const drawerWorker = useMemo(() => {
+    if (!workerDrawerId) return undefined
+    const record = workers[workerDrawerId]
+    if (!record) return undefined
+    if (currentSessionId !== null && record.parentSessionId !== currentSessionId) return undefined
+    return record
+  }, [workerDrawerId, workers, currentSessionId])
   const { messages, fileChanges, refreshFileChanges } = useWorkerTranscript(drawerWorker)
 
   // 零宽锚点：parentElement 即面板内容区容器（flex-1 列），测量其视口 rect。
@@ -97,10 +95,6 @@ export const AgentWorkerOverlays = memo(function AgentWorkerOverlays(): JSX.Elem
   return (
     <>
       <span ref={anchorRef} className="hidden" aria-hidden />
-      <WorkerFleetIndicator
-        workers={fleetWorkers}
-        onOpenTranscript={(workerId) => openWorkerDrawer(workerId)}
-      />
       {drawerWorker && anchor && (
         <WorkerTranscriptDrawer
           worker={drawerWorker}

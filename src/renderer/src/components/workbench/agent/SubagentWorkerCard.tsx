@@ -20,7 +20,7 @@ import { WorkerCard } from './WorkerCard'
 
 const KNOWN_TYPES = new Set<WorkerType>(['scout', 'worker', 'reviewer', 'oracle', 'general'])
 
-function extractWorkerIdFromResult(result: unknown): string | undefined {
+export function extractWorkerIdFromResult(result: unknown): string | undefined {
   if (typeof result !== 'object' || result === null) return undefined
   const details = (result as { details?: unknown }).details
   if (details && typeof details === 'object') {
@@ -46,7 +46,7 @@ function extractWorkerIdFromResult(result: unknown): string | undefined {
   return undefined
 }
 
-function extractResultText(result: unknown): string | undefined {
+export function extractResultText(result: unknown): string | undefined {
   if (typeof result !== 'object' || result === null) return undefined
   const content = (result as { content?: unknown }).content
   if (Array.isArray(content)) {
@@ -59,7 +59,7 @@ function extractResultText(result: unknown): string | undefined {
   return typeof content === 'string' ? content : undefined
 }
 
-function parseArgs(args: PiContentPart['args']): { workerType: WorkerType; description: string; background: boolean } {
+export function parseArgs(args: PiContentPart['args']): { workerType: WorkerType; description: string; background: boolean } {
   const obj = typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}
   const rawType = typeof obj.worker_type === 'string' ? obj.worker_type : 'general'
   const workerType = (KNOWN_TYPES as Set<string>).has(rawType) ? (rawType as WorkerType) : 'general'
@@ -72,7 +72,7 @@ function parseArgs(args: PiContentPart['args']): { workerType: WorkerType; descr
 }
 
 /** 从 part 合成占位/冻结态 WorkerRecord（实时记录缺失时的兜底渲染）。 */
-function synthesizeRecord(part: PiContentPart, workerId: string, isRunning: boolean): WorkerRecord {
+export function synthesizeRecord(part: PiContentPart, workerId: string, isRunning: boolean): WorkerRecord {
   const { workerType, description, background } = parseArgs(part.args)
   const resultText = extractResultText(part.result)
   const finished = part.result !== undefined
