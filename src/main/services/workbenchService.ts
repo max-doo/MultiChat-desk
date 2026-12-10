@@ -34,9 +34,11 @@ import {
   type WorkspaceLinkEntry,
   type UnreferencedImageGroup,
   type WorkspaceUnreferencedImagesSummary,
+  ARCHIVE_ZIP_MAX_BYTES,
   OFFICE_PREVIEW_MAX_BYTES,
   HTML_PREVIEW_MAX_BYTES,
   getFileCategory,
+  getArchiveFormat,
   MARKDOWN_EXTENSIONS,
   TEXT_EXTENSIONS,
   ASSET_CASCADE_EXTENSIONS,
@@ -1489,6 +1491,19 @@ export async function readFile(workspaceRoot: string, relativePath: string): Pro
       // 可内嵌预览的 Office zip 格式超过上限时提前标记，
       // 渲染层直接走卡片兜底，不再发起字节读取。
       isOversized: OFFICE_PREVIEW_EXTENSIONS.has(ext) && fileStat.size > OFFICE_PREVIEW_MAX_BYTES
+    }
+  }
+
+  if (category === 'archive') {
+    return {
+      content: '',
+      mimeType: getArchiveFormat(baseName) === 'zip' ? 'application/zip' : 'application/x-tar',
+      mtime: fileStat.mtimeMs,
+      size: fileStat.size,
+      category: 'archive',
+      isBinary: true,
+      isOversized:
+        getArchiveFormat(baseName) === 'zip' && fileStat.size > ARCHIVE_ZIP_MAX_BYTES
     }
   }
 

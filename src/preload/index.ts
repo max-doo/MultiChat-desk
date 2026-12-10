@@ -132,6 +132,10 @@ import type {
   WorkspaceTagInfo,
   WorkspaceLinkEntry,
   WorkspaceUnreferencedImagesSummary,
+  WorkbenchArchiveListResult,
+  WorkbenchArchiveReadEntryResult,
+  WorkbenchArchiveExtractResult,
+  WorkbenchArchiveExtractMode,
   GitStatus,
   GitActionResult,
   GitHistoryItem,
@@ -857,6 +861,20 @@ const api = {
       ipcRenderer.invoke('workbench:read-pdf-range', { workspaceRoot, relativePath, start, end }),
     readOfficeBytes: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: { bytes: Uint8Array; size: number; mtime: number }; error?: string }> =>
       ipcRenderer.invoke('workbench:read-office-bytes', { workspaceRoot, relativePath }),
+    listArchive: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: WorkbenchArchiveListResult; error?: string }> =>
+      ipcRenderer.invoke('workbench:archive-list', { workspaceRoot, relativePath }),
+    readArchiveEntry: (
+      workspaceRoot: string,
+      relativePath: string,
+      entryName: string
+    ): Promise<{ success: boolean; data?: WorkbenchArchiveReadEntryResult; error?: string }> =>
+      ipcRenderer.invoke('workbench:archive-read-entry', { workspaceRoot, relativePath, entryName }),
+    extractArchive: (
+      workspaceRoot: string,
+      relativePath: string,
+      mode: WorkbenchArchiveExtractMode
+    ): Promise<{ success: boolean; data?: WorkbenchArchiveExtractResult; error?: string }> =>
+      ipcRenderer.invoke('workbench:archive-extract', { workspaceRoot, relativePath, mode }),
     convertPptx: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: { pdfPath: string; size: number; converter: 'office-com' | 'libreoffice'; cached: boolean }; error?: string }> =>
       ipcRenderer.invoke('workbench:convert-pptx', { workspaceRoot, relativePath }),
     readPptxPdfRange: (pdfPath: string, start: number, end: number): Promise<{ success: boolean; data?: { bytes: Uint8Array; size: number; mtime: number }; error?: string }> =>

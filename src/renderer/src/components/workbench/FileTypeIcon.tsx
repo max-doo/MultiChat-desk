@@ -137,8 +137,20 @@ const EXT_TO_ICON: Record<string, string> = {
   '.bib': bibIcon,
   '.bst': bibtexStyleIcon,
   '.zip': zipIcon,
+  '.jar': zipIcon,
+  '.war': zipIcon,
+  '.ear': zipIcon,
+  '.apk': zipIcon,
+  '.ipa': zipIcon,
   '.tar': zipIcon,
   '.gz': zipIcon,
+  '.tgz': zipIcon,
+  '.bz2': zipIcon,
+  '.tbz2': zipIcon,
+  '.xz': zipIcon,
+  '.txz': zipIcon,
+  '.zst': zipIcon,
+  '.tzst': zipIcon,
   '.7z': zipIcon
 }
 

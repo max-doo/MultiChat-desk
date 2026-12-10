@@ -24,6 +24,7 @@ import type { WorkbenchSourceEditorHandle } from './WorkbenchSourceEditor'
 import WorkbenchCodePreview from './WorkbenchCodePreview'
 import WorkbenchImagePreview from './WorkbenchImagePreview'
 import WorkbenchPdfPreview from './WorkbenchPdfPreview'
+import WorkbenchArchivePreview from './WorkbenchArchivePreview'
 import WorkbenchDocxDocument from './docx-edit/WorkbenchDocxDocument'
 import WorkbenchXlsxDocument from './WorkbenchXlsxDocument'
 import WorkbenchPptxPreview from './WorkbenchPptxPreview'
@@ -441,6 +442,10 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
 
   if (activeFileCategory === 'pdf') {
     return <WorkbenchPdfPreview />
+  }
+
+  if (activeFileCategory === 'archive') {
+    return <WorkbenchArchivePreview isActive={listenersActive} />
   }
 
   if (activeFileCategory === 'document') {

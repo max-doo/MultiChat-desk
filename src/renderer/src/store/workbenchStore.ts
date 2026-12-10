@@ -3707,6 +3707,7 @@ async function reconcileActiveFileWithTree(
       activeFileCategory === 'image' ||
       activeFileCategory === 'pdf' ||
       activeFileCategory === 'document' ||
+      activeFileCategory === 'archive' ||
       activeFileCategory === 'other'
     ) {
       return { saved: false, reason: activeFileOversized ? 'oversized' : 'binary' }

@@ -14,6 +14,11 @@ import { getSelectionToolbarEnabled, setSelectionToolbarEnabled } from '../selec
 import { isInputMonitoringSuspected } from '../inputHookManager'
 import { registerBatchDownload, awaitImageDownloadResult } from '../services/ImageDownloadService'
 import {
+    listArchive as workbenchListArchive,
+    readArchiveEntry as workbenchReadArchiveEntry,
+    extractArchive as workbenchExtractArchive
+} from '../services/archiveService'
+import {
     selectFolder as workbenchSelectFolder,
     readTree as workbenchReadTree,
     readFile as workbenchReadFile,
@@ -111,7 +116,10 @@ import type {
     DocumentResolution,
     EnsureDocumentInput
 } from '../../shared/types/annotations'
-import type { WorkbenchNodeType } from '../../shared/types/workbench'
+import type {
+    WorkbenchArchiveExtractMode,
+    WorkbenchNodeType
+} from '../../shared/types/workbench'
 import { workspaceRootHash } from '../../shared/utils/workspaceRootHash'
 import {
     getStatus as gitGetStatus,
@@ -860,6 +868,47 @@ ipcMain.handle('workbench:read-office-bytes', async (_event, payload: { workspac
     try {
         assertWorkspaceAccessible(payload.workspaceRoot)
         const data = await workbenchReadOfficeBytes(payload.workspaceRoot, payload.relativePath)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:archive-list', async (_event, payload: { workspaceRoot: string; relativePath: string }) => {
+    try {
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        const data = await workbenchListArchive(payload.workspaceRoot, payload.relativePath)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:archive-read-entry', async (_event, payload: { workspaceRoot: string; relativePath: string; entryName: string }) => {
+    try {
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        const data = await workbenchReadArchiveEntry(
+            payload.workspaceRoot,
+            payload.relativePath,
+            payload.entryName
+        )
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:archive-extract', async (_event, payload: { workspaceRoot: string; relativePath: string; mode: WorkbenchArchiveExtractMode }) => {
+    try {
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        const data = await workbenchExtractArchive(
+            payload.workspaceRoot,
+            payload.relativePath,
+            payload.mode
+        )
         return { success: true, data }
     } catch (err: unknown) {
         const error = err instanceof Error ? err.message : String(err)

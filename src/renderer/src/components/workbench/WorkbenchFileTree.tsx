@@ -1,7 +1,17 @@
 import { memo, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useWorkbenchStore } from '../../store/workbenchStore'
-import { getFileCategory, MARKDOWN_EXTENSIONS, CREATE_FILE_KIND_DEFAULTS, CREATE_FILE_KINDS, type WorkbenchCreateFileKind, type WorkbenchFileNode } from '../../../../shared/types/workbench'
+import {
+  ARCHIVE_ZIP_MAX_BYTES,
+  getArchiveFormat,
+  getArchiveSubdirName,
+  getFileCategory,
+  MARKDOWN_EXTENSIONS,
+  CREATE_FILE_KIND_DEFAULTS,
+  CREATE_FILE_KINDS,
+  type WorkbenchCreateFileKind,
+  type WorkbenchFileNode
+} from '../../../../shared/types/workbench'
 import {
   GIT_BADGE_STYLES,
   mergeGitBadgeCodes,
@@ -941,6 +951,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   const deleteNode = useWorkbenchStore((s) => s.deleteNode)
   const revealFile = useWorkbenchStore((s) => s.revealFile)
   const openInSystem = useWorkbenchStore((s) => s.openInSystem)
+  const showNotice = useWorkbenchStore((s) => s.showNotice)
   const fileSort = useWorkbenchStore((s) => s.fileSort)
   const moveNodes = useWorkbenchStore((s) => s.moveNodes)
   const findUnreferencedImages = useWorkbenchStore((s) => s.findUnreferencedImages)
@@ -986,6 +997,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   const [inlineRename, setInlineRename] = useState<InlineRenameState | null>(null)
   const [isRenamingBusy, setIsRenamingBusy] = useState(false)
   const [isCleaningImages, setIsCleaningImages] = useState(false)
+  const [extractingArchivePath, setExtractingArchivePath] = useState<string | null>(null)
   const internalSearchButtonRef = useRef<HTMLButtonElement | null>(null)
   const internalAnnotationsButtonRef = useRef<HTMLButtonElement | null>(null)
   const searchButtonRef = props.searchButtonRef ?? internalSearchButtonRef
@@ -1848,6 +1860,33 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     setContextMenu({ x: e.clientX, y: e.clientY, node })
   }, [])
 
+  const handleExtractArchive = useCallback(
+    async (node: WorkbenchFileNode, mode: 'here' | 'subdir') => {
+      if (!workspacePath || extractingArchivePath) return
+      setExtractingArchivePath(node.path)
+      try {
+        const result = await window.api.workbench.extractArchive(workspacePath, node.path, mode)
+        if (!result.success || !result.data) {
+          wbStoreApi.setState({ error: result.error || '解压失败' })
+          return
+        }
+        const base = `已解压 ${result.data.extractedCount} 个文件到 ${result.data.targetDir || '.'}`
+        showNotice(
+          result.data.skippedCount > 0
+            ? `${base}，跳过 ${result.data.skippedCount} 个不安全条目`
+            : base
+        )
+      } catch (error) {
+        wbStoreApi.setState({
+          error: `解压失败：${error instanceof Error ? error.message : String(error)}`
+        })
+      } finally {
+        setExtractingArchivePath(null)
+      }
+    },
+    [extractingArchivePath, showNotice, wbStoreApi, workspacePath]
+  )
+
   const getUploadNodes = useCallback((): WorkbenchFileNode[] => {
     const node = contextMenu?.node
     if (!node) return []
@@ -2116,6 +2155,18 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   )
   const canPaste = Boolean(treeClipboard) && !isDefaultWorkbenchFolderPath(
     resolveParentDir(contextMenu?.node ?? null)
+  )
+  const contextArchiveFormat =
+    contextMenu?.node && !contextMenu.node.isDirectory
+      ? getArchiveFormat(contextMenu.node.name)
+      : null
+  const canExtractContextArchive = Boolean(
+    contextArchiveFormat &&
+      contextMenu?.node &&
+      !(
+        contextArchiveFormat === 'zip' &&
+        (contextMenu.node.size ?? 0) > ARCHIVE_ZIP_MAX_BYTES
+      )
   )
 
   return (
@@ -2577,6 +2628,40 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                     <AppIcon name="chevron_right" size={16} />
                   </button>
                 </div>
+              )}
+              {canExtractContextArchive && contextArchiveFormat && contextMenu.node && (
+                <>
+                  <button
+                    type="button"
+                    disabled={extractingArchivePath !== null}
+                    onClick={() => {
+                      const node = contextMenu.node
+                      if (node) void handleExtractArchive(node, 'here')
+                      setContextMenu(null)
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50"
+                  >
+                    <AppIcon name="inventory_2" size={19} />
+                    <span>
+                      {extractingArchivePath === contextMenu.node.path ? '解压中…' : '解压到此处'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={extractingArchivePath !== null}
+                    onClick={() => {
+                      const node = contextMenu.node
+                      if (node) void handleExtractArchive(node, 'subdir')
+                      setContextMenu(null)
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-text-primary hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50"
+                  >
+                    <AppIcon name="folder_output" size={19} />
+                    <span className="truncate">
+                      解压到 {getArchiveSubdirName(contextMenu.node.name)}/
+                    </span>
+                  </button>
+                </>
               )}
               <button
                 type="button"

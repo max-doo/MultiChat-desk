@@ -5,6 +5,7 @@ export type WorkbenchFileCategory =
   | 'image'
   | 'pdf'
   | 'document'
+  | 'archive'
   | 'text'
   | 'other'
 
@@ -291,6 +292,61 @@ export interface WorkbenchFileInfo {
   isOversized?: boolean
 }
 
+export type WorkbenchArchiveFormat = 'zip' | 'tar'
+
+/** 应用内浏览/解压 zip 的压缩包体积上限；tar 家族走系统 tar 流式解压，不设此限。 */
+export const ARCHIVE_ZIP_MAX_BYTES = 200 * 1024 * 1024
+
+/** tar 家族只支持整包解压与列表；单条目提取存在跨平台 glob 语义差异。 */
+export const TAR_ARCHIVE_SUFFIXES = [
+  '.tar.gz',
+  '.tar.bz2',
+  '.tar.xz',
+  '.tar.zst',
+  '.tgz',
+  '.tbz2',
+  '.txz',
+  '.tzst',
+  '.tar'
+] as const
+
+/** jar/war/ear/apk/ipa 本质是 zip 容器，复用同一条浏览与解压链路。 */
+export const ZIP_ARCHIVE_EXTENSIONS = new Set([
+  '.zip',
+  '.jar',
+  '.war',
+  '.ear',
+  '.apk',
+  '.ipa'
+])
+
+export interface WorkbenchArchiveEntry {
+  name: string
+  dir: boolean
+  compressedSize?: number
+  uncompressedSize?: number
+}
+
+export interface WorkbenchArchiveListResult {
+  entries: WorkbenchArchiveEntry[]
+  format: WorkbenchArchiveFormat
+  totalUncompressedSize: number
+}
+
+export interface WorkbenchArchiveReadEntryResult {
+  bytes: Uint8Array
+  size: number
+}
+
+export type WorkbenchArchiveExtractMode = 'here' | 'subdir'
+
+export interface WorkbenchArchiveExtractResult {
+  extractedCount: number
+  skippedCount: number
+  /** 目标目录相对工作区根的 POSIX 路径 */
+  targetDir: string
+}
+
 export const IMAGE_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.bmp', '.avif', '.tiff', '.tif'
 ])
@@ -341,6 +397,26 @@ export const CODE_EXTENSIONS = new Set([
   '.conf', '.cfg', '.properties', '.lock', '.prisma', '.diff', '.patch'
 ])
 
+export function getArchiveFormat(nameOrPath: string): WorkbenchArchiveFormat | null {
+  const baseName = nameOrPath.toLowerCase().split(/[/\\]/).pop() || ''
+  if (TAR_ARCHIVE_SUFFIXES.some((suffix) => baseName.endsWith(suffix))) return 'tar'
+  const lastDot = baseName.lastIndexOf('.')
+  const ext = lastDot !== -1 ? baseName.slice(lastDot) : ''
+  return ZIP_ARCHIVE_EXTENSIONS.has(ext) ? 'zip' : null
+}
+
+export function getArchiveSubdirName(nameOrPath: string): string {
+  const baseName = nameOrPath.split(/[/\\]/).pop() || 'archive'
+  const lower = baseName.toLowerCase()
+  const suffix = TAR_ARCHIVE_SUFFIXES.find((item) => lower.endsWith(item))
+  if (suffix) {
+    const stem = baseName.slice(0, -suffix.length)
+    return stem || 'archive'
+  }
+  const dot = baseName.lastIndexOf('.')
+  return dot > 0 ? baseName.slice(0, dot) : baseName
+}
+
 export function getFileCategory(nameOrPath: string): WorkbenchFileCategory {
   const lower = nameOrPath.toLowerCase()
   const baseName = lower.split(/[/\\]/).pop() || ''
@@ -357,6 +433,7 @@ export function getFileCategory(nameOrPath: string): WorkbenchFileCategory {
   if (IMAGE_EXTENSIONS.has(ext)) return 'image'
   if (PDF_EXTENSIONS.has(ext)) return 'pdf'
   if (DOCUMENT_EXTENSIONS.has(ext)) return 'document'
+  if (getArchiveFormat(baseName)) return 'archive'
   if (CODE_EXTENSIONS.has(ext)) return 'code'
   if (TEXT_EXTENSIONS.has(ext)) return 'text'
   return 'other'
