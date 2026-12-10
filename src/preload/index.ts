@@ -1204,6 +1204,7 @@ const api = {
       updatedAt: number
       cwd?: string
       model?: string
+      pinned?: boolean
       isRunning?: boolean
       pendingApprovalCount?: number
       parentSessionId?: string
@@ -1221,6 +1222,8 @@ const api = {
     ipcRenderer.invoke('agent:delete-session', { sessionId }),
   agentRenameSession: (sessionId: string, name: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:rename-session', { sessionId, name }),
+  agentSetSessionPinned: (sessionId: string, pinned: boolean): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:set-session-pinned', { sessionId, pinned }),
   agentRewind: (sessionId: string, entryId?: string, revertFiles?: boolean): Promise<{ success: boolean; data?: { editorText: string; images?: Array<{ data: string; mimeType: string }> }; error?: string }> =>
     ipcRenderer.invoke('agent:rewind', { sessionId, entryId, revertFiles }),
   agentForkSession: (sessionId: string, leafId?: string): Promise<{ success: boolean; data?: { sessionId: string; forkOrigin?: AgentForkOrigin }; error?: string }> =>

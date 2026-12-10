@@ -1056,6 +1056,7 @@ function AgentCard({
   const resumeSession = useAgentSessionStore((s) => s.resumeSession)
   const deleteSession = useAgentSessionStore((s) => s.deleteSession)
   const renameSession = useAgentSessionStore((s) => s.renameSession)
+  const setSessionPinned = useAgentSessionStore((s) => s.setSessionPinned)
   const initListeners = useAgentSessionStore((s) => s.initListeners)
   const fetchSessions = useAgentSessionStore((s) => s.fetchSessions)
   const rewindLastUserMessage = useAgentSessionStore((s) => s.rewindLastUserMessage)
@@ -1084,6 +1085,7 @@ function AgentCard({
     cursor?: boolean
     name?: string
     title?: string
+    pinned?: boolean
   } | null>(null)
   const [historyListToast, setHistoryListToast] = useState<string | null>(null)
   /** 待确认的跨工作区会话：cwd 与当前工作区不一致时先弹窗再恢复。 */
@@ -1809,6 +1811,15 @@ function AgentCard({
     historyToastTimerRef.current = window.setTimeout(() => setHistoryListToast(null), 2500)
   }, [])
 
+  const handleToggleSessionPinned = useCallback(
+    async (sessionId: string, pinned: boolean): Promise<void> => {
+      setHistoryMoreMenu(null)
+      const ok = await setSessionPinned(sessionId, pinned)
+      if (!ok) showHistoryToast('置顶状态更新失败')
+    },
+    [setSessionPinned, showHistoryToast]
+  )
+
   // 历史行"更多"菜单：点击外部 / Esc 关闭。
   useEffect(() => {
     if (!historyMoreMenu) return
@@ -2154,9 +2165,16 @@ function AgentCard({
                         ancestorLineContinuing: boolean
                       }
 
+                      const compareHistoryItems = (
+                        a: (typeof sessions)[number],
+                        b: (typeof sessions)[number]
+                      ): number =>
+                        Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+                        b.updatedAt - a.updatedAt
+
                       const buildTreeRows = (list: (typeof sessions)): HistoryTreeRow[] => {
                         if (query) {
-                          return list.map((item) => ({
+                          return [...list].sort(compareHistoryItems).map((item) => ({
                             item,
                             depth: 0,
                             isLastChild: true,
@@ -2176,6 +2194,28 @@ function AgentCard({
                             roots.push(s)
                           }
                         }
+                        for (const children of childrenByParent.values()) {
+                          children.sort(compareHistoryItems)
+                        }
+                        const hasPinnedMember = (
+                          item: (typeof sessions)[number],
+                          visiting: Set<string>
+                        ): boolean => {
+                          if (item.pinned) return true
+                          if (visiting.has(item.id)) return false
+                          visiting.add(item.id)
+                          const pinned = (childrenByParent.get(item.id) ?? []).some((child) =>
+                            hasPinnedMember(child, visiting)
+                          )
+                          visiting.delete(item.id)
+                          return pinned
+                        }
+                        roots.sort(
+                          (a, b) =>
+                            Number(hasPinnedMember(b, new Set())) -
+                              Number(hasPinnedMember(a, new Set())) ||
+                            compareHistoryItems(a, b)
+                        )
                         const rows: HistoryTreeRow[] = []
                         const visited = new Set<string>()
                         const walk = (
@@ -2241,7 +2281,8 @@ function AgentCard({
                                 yUp: e.clientY,
                                 cursor: true,
                                 name: item.name,
-                                title: item.title
+                                title: item.title,
+                                pinned: item.pinned
                               })
                             }}
                             className={`relative group ${indentClass} ${isNested ? 'py-2' : 'py-2.5'} cursor-pointer flex items-start gap-2.5 transition-colors ${
@@ -2332,6 +2373,14 @@ function AgentCard({
                                 >
                                   {primaryLabel}
                                 </span>
+                                {item.pinned && (
+                                  <span
+                                    className="shrink-0 ml-auto text-primary dark:text-blue-300"
+                                    title="已置顶"
+                                  >
+                                    <AppIcon name="push_pin" size={12} />
+                                  </span>
+                                )}
                               </div>
                               <div className="text-caption font-mono text-text-secondary dark:text-gray-400 mt-1 flex items-center gap-1.5">
                                 <span>{[dateStr, item.model].filter(Boolean).join(' · ')}</span>
@@ -2375,6 +2424,21 @@ function AgentCard({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation()
+                                  void handleToggleSessionPinned(item.id, !item.pinned)
+                                }}
+                                className={`p-1 rounded-md transition-colors ${
+                                  item.pinned
+                                    ? 'text-primary bg-blue-50 dark:bg-primary/20'
+                                    : 'text-gray-400 hover:text-primary hover:bg-blue-50 dark:hover:bg-primary/20'
+                                }`}
+                                title={item.pinned ? '取消置顶' : '置顶'}
+                              >
+                                <AppIcon name="push_pin" size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
                                   setRenameTarget({ id: item.id, title: item.name || item.title || '' })
                                 }}
                                 className="p-1 rounded-md text-gray-400 hover:text-primary hover:bg-blue-50 dark:hover:bg-primary/20 transition-colors"
@@ -2402,7 +2466,13 @@ function AgentCard({
                                   setHistoryMoreMenu(
                                     historyMoreMenu?.id === item.id
                                       ? null
-                                      : { id: item.id, x: rect.right, y: rect.bottom + 4, yUp: rect.top - 4 }
+                                      : {
+                                          id: item.id,
+                                          x: rect.right,
+                                          y: rect.bottom + 4,
+                                          yUp: rect.top - 4,
+                                          pinned: item.pinned
+                                        }
                                   )
                                 }}
                                 className={`p-1 rounded-md transition-colors ${
@@ -2554,14 +2624,14 @@ function AgentCard({
                 onClick={(e) => e.stopPropagation()}
                 onContextMenu={(e) => e.preventDefault()}
                 className={`fixed z-modal agent-solid-menu rounded-xl py-1 min-w-[148px] text-label text-text-primary shadow-float context-menu-animate ${
-                  historyMoreMenu.y + (historyMoreMenu.cursor ? 140 : 72) < window.innerHeight
+                  historyMoreMenu.y + (historyMoreMenu.cursor ? 180 : 110) < window.innerHeight
                     ? historyMoreMenu.cursor
                       ? ''
                       : 'context-menu-origin-top-right'
                     : `context-menu-animate-up${historyMoreMenu.cursor ? '' : ' context-menu-origin-bottom-right'}`
                 }`}
                 style={
-                  historyMoreMenu.y + (historyMoreMenu.cursor ? 140 : 72) < window.innerHeight
+                  historyMoreMenu.y + (historyMoreMenu.cursor ? 180 : 110) < window.innerHeight
                     ? {
                         top: historyMoreMenu.y,
                         ...(historyMoreMenu.cursor
@@ -2576,6 +2646,14 @@ function AgentCard({
                       }
                 }
               >
+                <button
+                  type="button"
+                  onClick={() => void handleToggleSessionPinned(historyMoreMenu.id, !historyMoreMenu.pinned)}
+                  className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                >
+                  <AppIcon name="push_pin" size={14} className="text-text-secondary shrink-0" />
+                  <span>{historyMoreMenu.pinned ? '取消置顶' : '置顶'}</span>
+                </button>
                 {historyMoreMenu.cursor && (
                   <button
                     type="button"

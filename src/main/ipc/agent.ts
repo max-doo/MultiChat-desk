@@ -121,6 +121,18 @@ ipcMain.handle('agent:rename-session', async (_event, payload: { sessionId: stri
     }
 })
 
+ipcMain.handle('agent:set-session-pinned', async (_event, payload: { sessionId: string; pinned: boolean }) => {
+    try {
+        const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+        if (!sessionId) throw new Error('会话 ID 不能为空')
+        agentSessionService.setSessionHistoryPinned(sessionId, payload?.pinned === true)
+        return { success: true }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
 ipcMain.handle('agent:rewind', async (_event, payload: { sessionId: string; entryId?: string; revertFiles?: boolean }) => {
     try {
         const data = await agentSessionService.rewindToUserMessage(payload.sessionId, {

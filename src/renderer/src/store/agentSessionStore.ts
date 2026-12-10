@@ -429,6 +429,7 @@ export interface AgentSessionState {
   resumeSession: (sessionId: string) => Promise<boolean>
   deleteSession: (sessionId: string) => Promise<boolean>
   renameSession: (sessionId: string, name: string) => Promise<boolean>
+  setSessionPinned: (sessionId: string, pinned: boolean) => Promise<boolean>
   prompt: (text: string, attachments?: string[]) => Promise<void>
   continueTask: () => Promise<void>
   abort: () => Promise<void>
@@ -1203,6 +1204,26 @@ function createAgentSessionStore(
       return true
     } catch (err) {
       console.error('[agentSessionStore] renameSession error:', err)
+      return false
+    }
+  },
+
+  setSessionPinned: async (sessionId: string, pinned: boolean) => {
+    try {
+      const res = await getAgentApi().agentSetSessionPinned(sessionId, pinned)
+      if (!res.success) {
+        console.error('[agentSessionStore] setSessionPinned error:', res.error)
+        return false
+      }
+      set((s) => ({
+        sessions: s.sessions.map((item) =>
+          item.id === sessionId ? { ...item, pinned } : item
+        )
+      }))
+      emitAgentMutation({ kind: 'session-pinned', sessionId, pinned })
+      return true
+    } catch (err) {
+      console.error('[agentSessionStore] setSessionPinned error:', err)
       return false
     }
   },
@@ -3055,6 +3076,7 @@ type AgentMutationEvent =
   | { kind: 'sessions-changed' }
   | { kind: 'session-deleted'; sessionId: string }
   | { kind: 'session-renamed'; sessionId: string; title: string; name: string }
+  | { kind: 'session-pinned'; sessionId: string; pinned: boolean }
   | { kind: 'approval-resolved'; requestId: string; sessionId?: string }
   /** workerId 归因：worker abort/终结时只清该 worker 的审批卡——
       worker 审批的 sessionId 是父会话 id，按会话过滤会误伤父会话自身待审批。 */
@@ -3620,6 +3642,13 @@ function wireInstanceMutationHandlers(store: StoreApi<AgentSessionState>): () =>
             s.forkOrigin?.parentSessionId === event.sessionId
               ? { ...s.forkOrigin, parentSessionTitle: event.title }
               : s.forkOrigin
+        }))
+        break
+      case 'session-pinned':
+        setState((s) => ({
+          sessions: s.sessions.map((item) =>
+            item.id === event.sessionId ? { ...item, pinned: event.pinned } : item
+          )
         }))
         break
       case 'approval-resolved':

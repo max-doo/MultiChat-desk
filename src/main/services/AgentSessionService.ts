@@ -294,6 +294,8 @@ export interface SessionListItem {
   updatedAt: number
   cwd?: string
   model?: string
+  /** 用户手动置顶到历史列表顶部；与运行时会话 pin 无关。 */
+  pinned?: boolean
   isRunning?: boolean
   pendingApprovalCount?: number
   parentSessionId?: string
@@ -522,6 +524,7 @@ export class AgentSessionService {
   >()
   /** UI 挂载中（pinned）的会话：不被 MAX_IDLE_ACTIVE_SESSIONS 空闲淘汰。 */
   private pinnedSessions = new Set<string>()
+  private readonly HISTORY_PINNED_SESSIONS_KEY = 'agent_pinned_history_session_ids'
 
   /**
    * Worker（子 Agent）会话列表过滤开关。默认 false 保持现状行为；
@@ -3422,6 +3425,24 @@ export class AgentSessionService {
     this.pinnedSessions.delete(sessionId)
   }
 
+  private readHistoryPinnedSessionIds(): Set<string> {
+    const raw = this.store.get(this.HISTORY_PINNED_SESSIONS_KEY)
+    if (!Array.isArray(raw)) return new Set()
+    return new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))
+  }
+
+  private writeHistoryPinnedSessionIds(sessionIds: Set<string>): void {
+    this.store.set(this.HISTORY_PINNED_SESSIONS_KEY, Array.from(sessionIds))
+  }
+
+  /** 历史列表置顶：只持久化展示优先级，不改变会话运行态或保留策略。 */
+  public setSessionHistoryPinned(sessionId: string, pinned: boolean): void {
+    const ids = this.readHistoryPinnedSessionIds()
+    if (pinned) ids.add(sessionId)
+    else ids.delete(sessionId)
+    this.writeHistoryPinnedSessionIds(ids)
+  }
+
   private getActiveModelObject(providerId?: string, modelId?: string, sessionId?: string, ownerId?: string): Model<Api> | undefined {
     if (!this.modelRegistry) return undefined
     const scopedProv = this.readScoped<string>('providerId', sessionId, ownerId)
@@ -5460,6 +5481,10 @@ export class AgentSessionService {
     }
     // 会话删除后其持久化配置随之失效（文件已删，恢复无望）
     this.store.delete(`agent_session_prefs.${sessionId}`)
+    const pinnedHistorySessionIds = this.readHistoryPinnedSessionIds()
+    if (pinnedHistorySessionIds.delete(sessionId)) {
+      this.writeHistoryPinnedSessionIds(pinnedHistorySessionIds)
+    }
   }
 
   /**
@@ -5993,6 +6018,7 @@ export class AgentSessionService {
 
   public async listSessions(): Promise<SessionListItem[]> {
     await mkdir(this.sessionsDir, { recursive: true })
+    const pinnedHistorySessionIds = this.readHistoryPinnedSessionIds()
     let files: string[] = []
     try {
       files = (await readdir(this.sessionsDir)).filter((f) => f.endsWith('.jsonl'))
@@ -6149,7 +6175,14 @@ export class AgentSessionService {
       }
     }
 
-    return result.sort((a, b) => b.updatedAt - a.updatedAt)
+    return result
+      .map((item) =>
+        pinnedHistorySessionIds.has(item.id) ? { ...item, pinned: true } : item
+      )
+      .sort(
+        (a, b) =>
+          Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt
+      )
   }
 
   public resolveApproval(

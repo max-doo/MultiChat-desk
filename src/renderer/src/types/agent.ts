@@ -128,6 +128,8 @@ export interface AgentSessionSummary {
   updatedAt: number
   cwd?: string
   model?: string
+  /** 用户手动置顶到历史列表顶部；与面板运行时会话 pin 无关。 */
+  pinned?: boolean
   isRunning?: boolean
   /** 后台完成但尚未查看（蓝点标记）；窗口聚焦且会话正在展示时由渲染层回报清除。 */
   unread?: boolean
@@ -274,6 +276,10 @@ export interface AgentIpcApi {
   agentRenameSession: (
     sessionId: string,
     name: string
+  ) => Promise<{ success: boolean; error?: string }>
+  agentSetSessionPinned: (
+    sessionId: string,
+    pinned: boolean
   ) => Promise<{ success: boolean; error?: string }>
   agentRewind: (
     sessionId: string,
