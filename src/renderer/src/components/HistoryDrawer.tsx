@@ -1,5 +1,5 @@
 import type { HistoryListItem, SummaryHistoryListItem } from '../../../shared/types/history'
-import { useState, useEffect, useMemo, type CSSProperties } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Virtuoso } from 'react-virtuoso'
 import { useAppStore, HistoryItem, SummaryHistoryItem } from '../store/appStore'
 import { useAgentSessionStore } from '../store/agentSessionStore'
@@ -16,10 +16,6 @@ type SelectionKind = 'conversation' | 'summary' | 'agent'
 type WebEntry =
   | { kind: 'conversation'; item: HistoryListItem }
   | { kind: 'summary'; item: SummaryHistoryListItem }
-
-type NoDragStyle = CSSProperties & { WebkitAppRegion: 'no-drag' }
-
-const NO_DRAG_STYLE: NoDragStyle = { WebkitAppRegion: 'no-drag' }
 
 const webEntryTime = (entry: WebEntry): number =>
   entry.kind === 'conversation' ? entry.item.updatedAt : entry.item.timestamp
@@ -266,7 +262,6 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
       <div
         className={`fixed inset-0 overlay z-40 transition-opacity duration-200 ${isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
-        style={NO_DRAG_STYLE}
         onClick={isOpen ? onClose : undefined}
       />
       <RenameModal
@@ -292,7 +287,6 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
           className={`fixed left-0 top-0 bottom-0 w-[500px] glass-panel-heavy border-r border-white/40 z-50 flex flex-col rounded-r-3xl overflow-hidden transform transition-all duration-300 ease-in-out ${
             isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full shadow-none'
           }`}
-          style={NO_DRAG_STYLE}
           onClick={e => e.stopPropagation()}
         >
           {/* 头部 */}

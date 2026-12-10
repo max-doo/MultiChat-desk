@@ -1095,10 +1095,11 @@ export function createWindow(): void {
             }
             : process.platform === 'win32'
               ? {
-                  // Windows 使用 renderer 自绘三键，最大化由 setBounds(workArea)
-                  // 完成，避免原生 titleBarOverlay 最大化时的瞬时黑帧。
+                  // Windows 使用 renderer 自绘三键与原生 app-region 拖动：
+                  // 标题栏空白区按非客户区命中，OS 可见原生 move，支持拖拽贴靠
+                  // （snap）与拖拽到顶最大化；最大化走系统原生 zoom。
                   // 此处不能设置 titleBarStyle: hidden，否则顶部会被非客户区
-                  // 命中接管，renderer 收不到手动拖动所需的 pointerdown。
+                  // 命中整行接管，webview 等嵌入区域的行为回归未验证，保持现状。
                 }
               : {
                 titleBarStyle: 'hidden' as const,
@@ -1132,6 +1133,18 @@ export function createWindow(): void {
         console.log('[Main] ready-to-show fired')
         mainWindow?.show()
     })
+
+    // 原生 maximize/unmaximize 状态广播给渲染层：Windows 贴靠（snap）、拖拽到顶
+    // 等 OS 发起的最大化同样命中这两个事件，渲染层的最大化按钮图标由此与 OS
+    // zoom 状态严格同步（屏幕坐标启发式在贴靠布局下会误判）。
+    if (process.platform === 'win32') {
+        mainWindow.on('maximize', () => {
+            if (!mainWindow?.isDestroyed()) mainWindow?.webContents.send('window-zoom-state', true)
+        })
+        mainWindow.on('unmaximize', () => {
+            if (!mainWindow?.isDestroyed()) mainWindow?.webContents.send('window-zoom-state', false)
+        })
+    }
 
     mainWindow.on('close', (e) => {
         if (!isQuitting) {
