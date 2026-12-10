@@ -113,7 +113,17 @@ function InlinePromptEditor({
   )
 }
 
-export default function SummaryPromptSettings(): JSX.Element {
+interface SummaryPromptSettingsProps {
+  /** 渲染到区块标题行右侧的操作按钮（打开目录、刷新、新增/收起）。 */
+  renderActions?: (actions: {
+    addingPrompt: boolean
+    toggleAdd: () => void
+    openFolder: () => void
+    refresh: () => void
+  }) => JSX.Element
+}
+
+export default function SummaryPromptSettings({ renderActions }: SummaryPromptSettingsProps): JSX.Element {
   const { apiConfig, setApiConfig } = useAppStore()
   const [addingPrompt, setAddingPrompt] = useState(false)
   const [editingPromptId, setEditingPromptId] = useState<string | null>(null)
@@ -164,51 +174,25 @@ export default function SummaryPromptSettings(): JSX.Element {
     }
   }
 
-  return (
-    <div className="rounded-xl glass-panel p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-baseline gap-2.5">
-          <div className="shrink-0 text-body font-medium text-text-primary">总结提示词模板</div>
-          <div className="truncate text-caption text-text-secondary">
-            共 {sortedSummaryPrompts.length} 个模板
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => window.api?.summaryPromptsOpenFolder?.()}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
-            title="打开模板文件夹"
-            aria-label="打开模板文件夹"
-          >
-            <AppIcon name="folder_open" size={16} />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void refreshSummaryPrompts().catch(() => {})
-            }}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
-            title="刷新模板"
-            aria-label="刷新模板"
-          >
-            <AppIcon name="refresh" size={16} />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingPromptId(null)
-              setDeletingPromptId(null)
-              setAddingPrompt((prev) => !prev)
-            }}
-            className="flex h-8 items-center gap-1 rounded-lg bg-primary/10 px-2.5 text-label font-medium text-primary transition-colors hover:bg-primary/15"
-          >
-            <AppIcon name={addingPrompt ? 'close' : 'add'} size={14} />
-            <span>{addingPrompt ? '收起' : '新增'}</span>
-          </button>
-        </div>
-      </div>
+  const openFolder = (): void => {
+    window.api?.summaryPromptsOpenFolder?.()
+  }
 
+  const refresh = (): void => {
+    void refreshSummaryPrompts().catch(() => {})
+  }
+
+  const toggleAdd = (): void => {
+    setEditingPromptId(null)
+    setDeletingPromptId(null)
+    setAddingPrompt((prev) => !prev)
+  }
+
+  return (
+    <div>
+      {renderActions?.({ addingPrompt, toggleAdd, openFolder, refresh })}
+
+      <div className="rounded-xl glass-panel p-4">
       <div className="space-y-2">
         {addingPrompt && (
           <InlinePromptEditor
@@ -311,6 +295,7 @@ export default function SummaryPromptSettings(): JSX.Element {
             </div>
           )
         })}
+      </div>
       </div>
     </div>
   )

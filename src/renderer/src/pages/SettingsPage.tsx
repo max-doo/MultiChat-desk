@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import {
   useAppStore,
   DEFAULT_PRODUCT_MODE_CONFIG,
@@ -45,13 +45,12 @@ interface NavPageItem {
 }
 
 const NAV_PAGES: NavPageItem[] = [
-  { id: 'interface', label: '界面与模式', icon: 'web_asset' },
-  { id: 'models', label: '模型和供应商', icon: 'hub' },
-  { id: 'personalization', label: '个性化', icon: 'psychology' },
-  { id: 'agent', label: 'Skill和MCP', icon: 'blocks' },
+  { id: 'general', label: '通用', icon: 'web_asset' },
+  { id: 'agent', label: 'Agent', icon: 'smart_toy' },
+  { id: 'security', label: '权限与安全', icon: 'verified_user' },
   { id: 'shortcuts', label: '快捷操作', icon: 'keyboard' },
-  { id: 'data', label: '数据与登录', icon: 'dns' },
-  { id: 'about', label: '关于', icon: 'info' }
+  { id: 'data', label: '数据与账号', icon: 'dns' },
+  { id: 'about', label: '关于与反馈', icon: 'info' }
 ]
 
 // multi_ai 已下线：仅为存量历史数据保留在 ProductMode 类型里，normalize 会把它
@@ -493,115 +492,169 @@ function ModelOrderCard({ onHeaderAction }: ModelOrderCardProps): JSX.Element {
   )
 }
 
-/** 模型和供应商分页：标题与供应商工具栏固定在顶部，内容区独立滚动 */
-function ModelProviderSettingsPageSection({ active }: { active: boolean }): JSX.Element {
+type AgentSettingsSection = 'models' | 'capabilities' | 'context'
+
+const AGENT_SECTIONS: Array<{ id: AgentSettingsSection; label: string }> = [
+  { id: 'models', label: '模型与供应商' },
+  { id: 'capabilities', label: '能力' },
+  { id: 'context', label: '规则与记忆' }
+]
+
+/** 深链锚点 -> Agent 二级分页：跳转前先切到对应分组，锚点元素才是可见的。 */
+const AGENT_ANCHOR_SECTIONS: Record<string, AgentSettingsSection> = {
+  'settings-section-agent-models': 'models',
+  'settings-section-agent-capabilities': 'capabilities',
+  'settings-section-agent-context': 'context'
+}
+
+interface AgentSettingsPageSectionProps {
+  active: boolean
+  section: AgentSettingsSection
+  onSectionChange: (section: AgentSettingsSection) => void
+  scrollRef: RefObject<HTMLDivElement>
+}
+
+/** Agent 分页：二级导航切换模型、能力与上下文，各分组常驻 DOM 以保留编辑草稿。 */
+function AgentSettingsPageSection({
+  active,
+  section,
+  onSectionChange,
+  scrollRef
+}: AgentSettingsPageSectionProps): JSX.Element {
   const agentState = useAgentProviderSettingsState({ inlineAuth: true })
   return (
     <div
-      className={`h-full min-h-0 flex-col ${active ? 'flex' : 'hidden'}`}
+      className={`min-h-0 flex-1 flex-col ${active ? 'flex' : 'hidden'}`}
       aria-hidden={!active}
     >
-      <div className="shrink-0 px-6 pb-4 pt-3">
-        <div className="max-w-6xl space-y-4">
-          <SectionHeader
-            icon="hub"
-            title="模型和供应商"
-            description="内置 Agent 的模型目录、凭据与自定义网关"
-          />
-          <AgentProviderToolbar state={agentState} />
-        </div>
+      <div className="shrink-0 px-6 pb-2 pt-3">
+        <nav
+          aria-label="Agent 设置分类"
+          className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-black/[0.04] p-0.5 dark:bg-white/[0.06]"
+        >
+          {AGENT_SECTIONS.map((item) => {
+            const isActive = section === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSectionChange(item.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`h-8 shrink-0 whitespace-nowrap rounded-md px-3.5 text-label font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  isActive
+                    ? 'bg-white text-text-primary shadow-sm dark:bg-white/15'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                {item.label}
+              </button>
+            )
+          })}
+        </nav>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-1">
-        <div className="max-w-6xl space-y-4 pb-10">
-          <div className="rounded-xl glass-panel p-4">
-            <AgentProviderContent state={agentState} />
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-2">
+        <div className="max-w-6xl pb-10">
+          <div
+            id="settings-section-agent-models"
+            className={`space-y-5 ${section === 'models' ? '' : 'hidden'}`}
+            aria-hidden={section !== 'models'}
+          >
+            <section>
+              <SectionHeader icon="hub" title="模型目录与凭据" />
+              <div className="space-y-3">
+                <AgentProviderToolbar state={agentState} />
+                <div className="rounded-xl glass-panel p-4">
+                  <AgentProviderContent state={agentState} />
+                </div>
+              </div>
+            </section>
+            <section>
+              <SectionHeader icon="sell" title="会话自动命名" />
+              <div className="rounded-xl glass-panel p-4">
+                <AgentSessionNamingSettings />
+              </div>
+            </section>
           </div>
-        </div>
-      </div>
-    </div>
-  )
-}
 
-/** Skill和MCP分页：每个配置项使用独立分节 */
-function SkillMcpSettingsPageSection({ active }: { active: boolean }): JSX.Element {
-  return (
-    <div
-      className={`h-full min-h-0 overflow-y-auto px-6 pb-6 pt-3 ${active ? 'block' : 'hidden'}`}
-      aria-hidden={!active}
-    >
-      <div className="max-w-6xl space-y-8 pb-10">
-        <section>
-          <SectionHeader icon="bolt" title="Skill管理" />
-          <AgentSkillsSettings />
-        </section>
-        <section>
-          <AgentMcpSettings
-            renderHeader={({ canAdd, openAddForm }) => (
-              <SectionHeader
-                icon="mcp"
-                title="MCP 服务器"
-                action={canAdd ? <SectionAddButton onClick={openAddForm} /> : undefined}
+          <div
+            id="settings-section-agent-capabilities"
+            className={`space-y-6 ${section === 'capabilities' ? '' : 'hidden'}`}
+            aria-hidden={section !== 'capabilities'}
+          >
+            <section>
+              <SectionHeader icon="bolt" title="Skills" />
+              <AgentSkillsSettings />
+            </section>
+            <section>
+              <AgentMcpSettings
+                renderHeader={({ canAdd, openAddForm }) => (
+                  <SectionHeader
+                    icon="mcp"
+                    title="MCP 服务器"
+                    action={canAdd ? <SectionAddButton onClick={openAddForm} /> : undefined}
+                  />
+                )}
               />
-            )}
-          />
-        </section>
+            </section>
+          </div>
+
+          <div
+            id="settings-section-agent-context"
+            className={`space-y-6 ${section === 'context' ? '' : 'hidden'}`}
+            aria-hidden={section !== 'context'}
+          >
+            <section>
+              <SectionHeader icon="edit_note" title="全局规则" />
+              <div className="rounded-xl glass-panel p-4">
+                <AgentGlobalRulesSettings />
+              </div>
+            </section>
+            <section>
+              <SectionHeader icon="psychology" title="全局记忆" />
+              <div className="rounded-xl glass-panel p-4">
+                <AgentGlobalMemorySettings />
+              </div>
+            </section>
+          </div>
+
+        </div>
       </div>
     </div>
   )
 }
 
-function PersonalizationSettingsPageSection({ active }: { active: boolean }): JSX.Element {
+/** 权限与安全分页：执行权限、文件变更与自动审批。 */
+function SecuritySettingsPageSection({
+  active,
+  scrollRef
+}: {
+  active: boolean
+  scrollRef: RefObject<HTMLDivElement>
+}): JSX.Element {
   return (
     <div
-      className={`h-full min-h-0 overflow-y-auto px-6 pb-6 pt-3 ${active ? 'block' : 'hidden'}`}
+      ref={scrollRef}
+      className={`min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3 ${active ? 'block' : 'hidden'}`}
       aria-hidden={!active}
     >
-      <div className="max-w-6xl space-y-8 pb-10">
-        <section>
-          <SectionHeader icon="edit_note" title="全局规则" />
-          <div className="rounded-xl glass-panel p-4">
-            <AgentGlobalRulesSettings />
-          </div>
-        </section>
-        <section>
-          <SectionHeader icon="psychology" title="全局记忆" />
-          <div className="rounded-xl glass-panel p-4">
-            <AgentGlobalMemorySettings />
-          </div>
-        </section>
-        <section>
+      <div className="max-w-6xl space-y-6 pb-10">
+        <section id="settings-section-command-allowlist">
           <SectionHeader icon="checklist" title="命令放行名单" />
           <div className="rounded-xl glass-panel p-4">
             <AgentCommandAllowlistSettings />
           </div>
         </section>
-        <section>
+        <section id="settings-section-diff-review">
           <SectionHeader icon="file_check" title="变更审阅" />
           <div className="rounded-xl glass-panel p-4">
             <AgentDiffReviewSettings />
           </div>
         </section>
-        <section>
-          <SectionHeader icon="notifications" title="完成通知" />
-          <div className="rounded-xl glass-panel p-4">
-            <AgentNotifySettings />
-          </div>
-        </section>
-        <section>
-          <SectionHeader icon="sell" title="会话命名" />
-          <div className="rounded-xl glass-panel p-4">
-            <AgentSessionNamingSettings />
-          </div>
-        </section>
-        <section id="settings-section-model-approval">
-          <SectionHeader icon="verified_user" title="模型审批" />
+        <section id="settings-section-auto-approval">
+          <SectionHeader icon="verified_user" title="自动审批" />
           <div className="rounded-xl glass-panel p-4">
             <AgentModelApprovalSettings />
           </div>
-        </section>
-        <section>
-          <SectionHeader icon="summarize" title="总结提示词" />
-          <SummaryPromptSettings />
         </section>
       </div>
     </div>
@@ -619,12 +672,18 @@ export default function SettingsPage(): JSX.Element {
   const pendingSettingsPage = useAppStore((s) => s.pendingSettingsPage)
   const pendingSettingsAnchor = useAppStore((s) => s.pendingSettingsAnchor)
   const clearPendingSettingsPage = useAppStore((s) => s.clearPendingSettingsPage)
-  const [activePage, setActivePage] = useState<SettingsPageId>(pendingSettingsPage ?? 'interface')
+  const [activePage, setActivePage] = useState<SettingsPageId>(pendingSettingsPage ?? 'general')
+  const [agentSection, setAgentSection] = useState<AgentSettingsSection>('models')
+  const agentScrollRef = useRef<HTMLDivElement>(null)
+  const securityScrollRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!pendingSettingsPage) return
     clearPendingSettingsPage()
+    setActivePage(pendingSettingsPage)
+    const agentTarget = pendingSettingsAnchor ? AGENT_ANCHOR_SECTIONS[pendingSettingsAnchor] : undefined
+    if (agentTarget) setAgentSection(agentTarget)
     if (pendingSettingsAnchor) {
       // 深链目标分区（如模型审批）：等待渲染完成后滚动到位；无锚点的普通
       // 分页深链不滚动，避免劫持到其他分区的视线。
@@ -640,6 +699,13 @@ export default function SettingsPage(): JSX.Element {
   const handleNavClick = useCallback((id: SettingsPageId) => {
     setActivePage(id)
     scrollContainerRef.current?.scrollTo({ top: 0 })
+    agentScrollRef.current?.scrollTo({ top: 0 })
+    securityScrollRef.current?.scrollTo({ top: 0 })
+  }, [])
+
+  const handleAgentSectionChange = useCallback((section: AgentSettingsSection) => {
+    setAgentSection(section)
+    agentScrollRef.current?.scrollTo({ top: 0 })
   }, [])
 
   // 划词悬浮工具条状态与内联反馈
@@ -991,21 +1057,25 @@ export default function SettingsPage(): JSX.Element {
 
       {/* 右侧分页配置内容区 */}
       <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        <ModelProviderSettingsPageSection active={activePage === 'models'} />
-        <PersonalizationSettingsPageSection active={activePage === 'personalization'} />
-        <SkillMcpSettingsPageSection active={activePage === 'agent'} />
+        <AgentSettingsPageSection
+          active={activePage === 'agent'}
+          section={agentSection}
+          onSectionChange={handleAgentSectionChange}
+          scrollRef={agentScrollRef}
+        />
+        <SecuritySettingsPageSection active={activePage === 'security'} scrollRef={securityScrollRef} />
         <div
           ref={scrollContainerRef}
           className={`min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3 ${
-            activePage === 'agent' || activePage === 'models' || activePage === 'personalization' ? 'hidden' : ''
+            activePage === 'agent' || activePage === 'security' ? 'hidden' : ''
           }`}
         >
         <div className="max-w-6xl pb-10">
             <div
-              className={`space-y-8 ${activePage === 'interface' ? '' : 'hidden'}`}
-              aria-hidden={activePage !== 'interface'}
+              className={`space-y-8 ${activePage === 'general' ? '' : 'hidden'}`}
+              aria-hidden={activePage !== 'general'}
             >
-              {/* 界面与模式 */}
+              {/* 通用 */}
               <section>
                 <ProductModeOrderCard
                   onReset={(reset) => (
@@ -1045,13 +1115,6 @@ export default function SettingsPage(): JSX.Element {
                   )}
                 />
               </section>
-            </div>
-
-            <div
-              className={`space-y-8 ${activePage === 'shortcuts' ? '' : 'hidden'}`}
-              aria-hidden={activePage !== 'shortcuts'}
-            >
-              {/* 划词工具条 */}
               <section>
                 <SectionHeader icon="text_select_start" title="划词工具条" />
                 <div className="space-y-3 rounded-xl glass-panel p-4">
@@ -1118,6 +1181,19 @@ export default function SettingsPage(): JSX.Element {
                 </div>
               </section>
 
+              <section id="settings-section-agent-notify">
+                <SectionHeader icon="notifications" title="Agent 任务通知" />
+                <div className="rounded-xl glass-panel p-4">
+                  <AgentNotifySettings />
+                </div>
+              </section>
+
+            </div>
+
+            <div
+              className={`space-y-8 ${activePage === 'shortcuts' ? '' : 'hidden'}`}
+              aria-hidden={activePage !== 'shortcuts'}
+            >
               {/* 全局快捷键 */}
               <section>
                 <SectionHeader
@@ -1149,10 +1225,45 @@ export default function SettingsPage(): JSX.Element {
                 </div>
               </section>
 
-              {/* 命令行集成 */}
               <section>
-                <SectionHeader icon="terminal" title="命令行集成" />
-                <CliIntegrationSection />
+                <SummaryPromptSettings
+                  renderActions={({ addingPrompt, toggleAdd, openFolder, refresh }) => (
+                    <SectionHeader
+                      icon="summarize"
+                      title="总结提示词模板"
+                      action={
+                        <>
+                          <button
+                            type="button"
+                            onClick={openFolder}
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+                            title="打开模板文件夹"
+                            aria-label="打开模板文件夹"
+                          >
+                            <AppIcon name="folder_open" size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={refresh}
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+                            title="刷新模板"
+                            aria-label="刷新模板"
+                          >
+                            <AppIcon name="refresh" size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={toggleAdd}
+                            className="flex h-8 items-center gap-1 rounded-lg bg-primary/10 px-2.5 text-label font-medium text-primary transition-colors hover:bg-primary/15"
+                          >
+                            <AppIcon name={addingPrompt ? 'close' : 'add'} size={14} />
+                            <span>{addingPrompt ? '收起' : '新增'}</span>
+                          </button>
+                        </>
+                      }
+                    />
+                  )}
+                />
               </section>
 
             </div>
@@ -1499,6 +1610,11 @@ export default function SettingsPage(): JSX.Element {
                     </div>
                   )}
                 </div>
+              </section>
+
+              <section>
+                <SectionHeader icon="terminal" title="命令行集成" />
+                <CliIntegrationSection />
               </section>
             </div>
 

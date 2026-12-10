@@ -751,7 +751,7 @@ export function AgentComposer(): JSX.Element {
                                 title="配置模型审批"
                                 onClick={() => {
                                   setAccessMenuOpen(false)
-                                  openSettings('personalization', 'settings-section-model-approval')
+                                  openSettings('security', 'settings-section-auto-approval')
                                 }}
                                 className="ml-1 flex h-6 w-6 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/[0.06] hover:text-text-primary dark:hover:bg-white/10"
                               >

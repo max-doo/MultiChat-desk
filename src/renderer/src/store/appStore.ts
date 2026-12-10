@@ -52,14 +52,45 @@ let historyPersistLastTs = 0
 const HISTORY_PERSIST_MIN_INTERVAL = 10_000
 
 /** 设置页分页 id：定义在 store 层，供 openSettings 深链与 SettingsPage 内部导航共用。 */
-export type SettingsPageId =
-  | 'interface'
-  | 'models'
-  | 'personalization'
-  | 'agent'
-  | 'shortcuts'
-  | 'data'
-  | 'about'
+export type SettingsPageId = 'general' | 'agent' | 'security' | 'shortcuts' | 'data' | 'about'
+
+/** 旧版分页 id：仅用于兼容存量深链调用，进入设置页前统一归一化。 */
+export type LegacySettingsPageId = 'interface' | 'models' | 'personalization'
+
+const LEGACY_SETTINGS_PAGE_MAP: Record<LegacySettingsPageId, SettingsPageId> = {
+  interface: 'general',
+  models: 'agent',
+  personalization: 'agent'
+}
+
+/** 旧锚点 -> 新位置：模型审批整体迁到「权限与安全 / 自动审批」。 */
+const LEGACY_SETTINGS_ANCHOR_MAP: Record<string, { page: SettingsPageId; anchor: string }> = {
+  'settings-section-model-approval': {
+    page: 'security',
+    anchor: 'settings-section-auto-approval'
+  },
+  'settings-section-agent-behavior': {
+    page: 'general',
+    anchor: 'settings-section-agent-notify'
+  }
+}
+
+export function normalizeSettingsPageId(id: SettingsPageId | LegacySettingsPageId): SettingsPageId {
+  return LEGACY_SETTINGS_PAGE_MAP[id as LegacySettingsPageId] ?? (id as SettingsPageId)
+}
+
+/** 深链归一化：旧分页与旧锚点统一映射到新导航，避免各调用方各自维护映射。 */
+export function resolveSettingsDeepLink(
+  targetPage?: SettingsPageId | LegacySettingsPageId,
+  anchor?: string
+): { page: SettingsPageId | null; anchor: string | null } {
+  const legacyAnchor = anchor ? LEGACY_SETTINGS_ANCHOR_MAP[anchor] : undefined
+  if (legacyAnchor) return { page: legacyAnchor.page, anchor: legacyAnchor.anchor }
+  return {
+    page: targetPage ? normalizeSettingsPageId(targetPage) : null,
+    anchor: anchor ?? null
+  }
+}
 
 export interface ModelConfig {
   id: string
@@ -500,7 +531,7 @@ interface AppState {
   currentPage: 'main' | 'summary' | 'settings' | 'quick' | 'diagnostics'
   setCurrentPage: (page: 'main' | 'summary' | 'settings' | 'quick' | 'diagnostics') => void
   settingsReturnPage: 'main' | 'summary'
-  openSettings: (targetPage?: SettingsPageId, anchor?: string) => void
+  openSettings: (targetPage?: SettingsPageId | LegacySettingsPageId, anchor?: string) => void
   closeSettings: () => void
   /** 一次性设置页深链目标：打开设置页时落到指定分页，SettingsPage 挂载消费后清除。 */
   pendingSettingsPage: SettingsPageId | null
@@ -1710,12 +1741,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   currentPage: 'main',
   setCurrentPage: (page: 'main' | 'summary' | 'settings' | 'quick' | 'diagnostics') => set({ currentPage: page }),
   settingsReturnPage: 'main',
-  openSettings: (targetPage?: SettingsPageId, anchor?: string) => set((state) => ({
-    settingsReturnPage: state.currentPage === 'summary' ? 'summary' : 'main',
-    currentPage: 'settings',
-    pendingSettingsPage: targetPage ?? null,
-    pendingSettingsAnchor: anchor ?? null
-  })),
+  openSettings: (targetPage?: SettingsPageId | LegacySettingsPageId, anchor?: string) => set((state) => {
+    const target = resolveSettingsDeepLink(targetPage, anchor)
+    return {
+      settingsReturnPage: state.currentPage === 'summary' ? 'summary' : 'main',
+      currentPage: 'settings',
+      pendingSettingsPage: target.page,
+      pendingSettingsAnchor: target.anchor
+    }
+  }),
   closeSettings: () => set((state) => ({
     currentPage: state.currentPage === 'settings' ? state.settingsReturnPage : state.currentPage
   })),

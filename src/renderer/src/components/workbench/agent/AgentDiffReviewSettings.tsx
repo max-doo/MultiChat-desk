@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 /**
- * Agent 变更审阅开关（设置 > 个性化）。
+ * Agent 变更审阅开关（设置 > 权限与安全 > 变更审阅）。
  * 开启（默认）：Agent 对文档的修改以 diff 形式留待审阅，可逐处接受/拒绝。
  * 关闭：修改直接生效、不再留审阅痕迹（"默认全部接受"）——关闭瞬间存量待审阅记录被清空。
  * 状态经 diffReview:get-enabled / diffReview:set-enabled 直读 electron-store，全局单例无跨窗同步问题。
