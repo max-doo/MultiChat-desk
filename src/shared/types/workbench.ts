@@ -6,6 +6,7 @@ export type WorkbenchFileCategory =
   | 'pdf'
   | 'document'
   | 'archive'
+  | 'media'
   | 'text'
   | 'other'
 
@@ -353,6 +354,10 @@ export const IMAGE_EXTENSIONS = new Set([
 
 export const PDF_EXTENSIONS = new Set(['.pdf'])
 
+export const VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.mov', '.mkv', '.webm', '.3gp'])
+
+export const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg', '.opus'])
+
 /**
  * Office 内嵌预览统一上限。
  * docx / xlsx / pptx 都需要完整解压 OOXML 包并在 renderer 构建 DOM，
@@ -434,6 +439,7 @@ export function getFileCategory(nameOrPath: string): WorkbenchFileCategory {
   if (PDF_EXTENSIONS.has(ext)) return 'pdf'
   if (DOCUMENT_EXTENSIONS.has(ext)) return 'document'
   if (getArchiveFormat(baseName)) return 'archive'
+  if (VIDEO_EXTENSIONS.has(ext) || AUDIO_EXTENSIONS.has(ext)) return 'media'
   if (CODE_EXTENSIONS.has(ext)) return 'code'
   if (TEXT_EXTENSIONS.has(ext)) return 'text'
   return 'other'

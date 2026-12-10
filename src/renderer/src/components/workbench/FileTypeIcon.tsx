@@ -53,6 +53,8 @@ import zipIcon from '../../assets/file-icons/zip.svg'
 import documentIcon from '../../assets/file-icons/document.svg'
 import bibIcon from '../../assets/file-icons/bibliography.svg'
 import bibtexStyleIcon from '../../assets/file-icons/bibtex-style.svg'
+import videoIcon from '../../assets/file-icons/video.svg'
+import audioIcon from '../../assets/file-icons/audio.svg'
 
 const EXT_TO_ICON: Record<string, string> = {
   '.ts': tsIcon,
@@ -151,7 +153,20 @@ const EXT_TO_ICON: Record<string, string> = {
   '.txz': zipIcon,
   '.zst': zipIcon,
   '.tzst': zipIcon,
-  '.7z': zipIcon
+  '.7z': zipIcon,
+  '.mp4': videoIcon,
+  '.m4v': videoIcon,
+  '.mov': videoIcon,
+  '.mkv': videoIcon,
+  '.webm': videoIcon,
+  '.3gp': videoIcon,
+  '.mp3': audioIcon,
+  '.m4a': audioIcon,
+  '.aac': audioIcon,
+  '.wav': audioIcon,
+  '.flac': audioIcon,
+  '.ogg': audioIcon,
+  '.opus': audioIcon
 }
 
 function resolveIcon(node: WorkbenchFileNode): string | null {

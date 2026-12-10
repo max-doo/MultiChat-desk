@@ -149,6 +149,22 @@ const IMAGE_MIME_TYPES: Record<string, string> = {
   '.tif': 'image/tiff'
 }
 
+export const MEDIA_MIME_TYPES: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/x-m4v',
+  '.mov': 'video/quicktime',
+  '.mkv': 'video/x-matroska',
+  '.webm': 'video/webm',
+  '.3gp': 'video/3gpp',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.wav': 'audio/wav',
+  '.flac': 'audio/flac',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/ogg'
+}
+
 const ASSETS_DIR_NAME = 'assets'
 const WINDOWS_RENAME_RETRY_DELAYS_MS = [80, 160, 320, 640, 1000]
 
@@ -1458,6 +1474,18 @@ export async function readFile(workspaceRoot: string, relativePath: string): Pro
     }
   }
 
+  if (category === 'media') {
+    return {
+      content: '',
+      fileUrl: toWorkbenchFileUrl(safePath),
+      mimeType: MEDIA_MIME_TYPES[ext] || 'application/octet-stream',
+      mtime: fileStat.mtimeMs,
+      size: fileStat.size,
+      category: 'media',
+      isBinary: true
+    }
+  }
+
   if (category === 'pdf') {
     if (fileStat.size > 200 * 1024 * 1024) {
       return {
@@ -1680,7 +1708,12 @@ export async function writeFile(
 ): Promise<WorkbenchWriteResult> {
   const safePath = await assertSafePath(workspaceRoot, relativePath)
   const category = getFileCategory(path.basename(safePath))
-  if (category === 'image' || category === 'pdf' || category === 'document') {
+  if (
+    category === 'image' ||
+    category === 'pdf' ||
+    category === 'document' ||
+    category === 'media'
+  ) {
     throw new Error(`安全保护：禁止将纯文本内容写入 ${category} 格式文件，防止损坏二进制文件`)
   }
   markWorkspaceSelfWrite(workspaceRoot)

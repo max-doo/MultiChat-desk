@@ -3,7 +3,9 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, powerMonitor, protocol, net, session } from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { extname, join } from 'path'
+import { createReadStream } from 'fs'
 import { readFile, readdir, rm, stat } from 'fs/promises'
+import { Readable } from 'stream'
 import { tmpdir } from 'os'
 import Store from 'electron-store'
 import { initSummaryPrompts } from './summaryPrompts'
@@ -23,6 +25,7 @@ import { initUpdateChecker } from './updater/checker'
 import { getSelectionToolbarEnabled, setSelectionToolbarEnabled } from './selectionToolbarManager'
 import {
   resolveWorkbenchFileRequest,
+  MEDIA_MIME_TYPES,
   releaseWorkspaceOwnersForWebContents,
   mostRecentRegisteredWorkspaceRoot,
   isWorkspaceRegistered,
@@ -53,7 +56,11 @@ import {
   WORKBENCH_HTML_ANNOTATION_RUNTIME,
   WORKBENCH_HTML_ANNOTATION_STYLE
 } from '../shared/utils/workbenchHtmlAnnotations'
-import { HTML_PREVIEW_MAX_BYTES } from '../shared/types/workbench'
+import {
+  AUDIO_EXTENSIONS,
+  HTML_PREVIEW_MAX_BYTES,
+  VIDEO_EXTENSIONS
+} from '../shared/types/workbench'
 
 // Electron 45（Chromium 156）Windows 保持默认 ANGLE D3D11 后端：历史 Electron 28 的 use-angle=gl
 // 在当前内核下会禁用 2D GPU 光栅化并与透明窗口触发 GPU 进程崩溃退化为纯软件渲染。
@@ -141,6 +148,81 @@ async function cleanupTempUploadDirs(): Promise<void> {
   } catch (e) {
     console.warn('[Main] 读取临时目录失败:', e)
   }
+}
+
+type ParsedByteRange = { start: number; end: number } | 'full' | 'unsatisfiable'
+
+function parseByteRange(value: string | null, size: number): ParsedByteRange {
+  if (!value) return 'full'
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(value.trim())
+  if (!match || (!match[1] && !match[2])) return 'unsatisfiable'
+  if (size <= 0) return 'unsatisfiable'
+
+  if (!match[1]) {
+    const suffixLength = Number(match[2])
+    if (!Number.isFinite(suffixLength) || suffixLength <= 0) return 'unsatisfiable'
+    return {
+      start: Math.max(size - suffixLength, 0),
+      end: size - 1
+    }
+  }
+
+  const start = Number(match[1])
+  if (!Number.isFinite(start) || start < 0 || start >= size) return 'unsatisfiable'
+  const requestedEnd = match[2] ? Number(match[2]) : size - 1
+  if (!Number.isFinite(requestedEnd) || requestedEnd < start) return 'unsatisfiable'
+
+  return {
+    start,
+    end: Math.min(requestedEnd, size - 1)
+  }
+}
+
+async function createWorkbenchMediaResponse(
+  request: Request,
+  realPath: string,
+  extension: string
+): Promise<Response> {
+  const fileStat = await stat(realPath)
+  const contentType = MEDIA_MIME_TYPES[extension] || 'application/octet-stream'
+  const range = parseByteRange(request.headers.get('range'), fileStat.size)
+
+  if (range === 'unsatisfiable') {
+    return new Response(null, {
+      status: 416,
+      headers: {
+        'accept-ranges': 'bytes',
+        'content-range': `bytes */${fileStat.size}`
+      }
+    })
+  }
+
+  if (range === 'full') {
+    return new Response(
+      Readable.toWeb(createReadStream(realPath)) as unknown as BodyInit,
+      {
+        status: 200,
+        headers: {
+          'accept-ranges': 'bytes',
+          'content-type': contentType,
+          'content-length': String(fileStat.size)
+        }
+      }
+    )
+  }
+
+  return new Response(
+    Readable.toWeb(createReadStream(realPath, { start: range.start, end: range.end })) as unknown as BodyInit,
+    {
+      status: 206,
+      headers: {
+        'accept-ranges': 'bytes',
+        'content-type': contentType,
+        'content-length': String(range.end - range.start + 1),
+        'content-range': `bytes ${range.start}-${range.end}/${fileStat.size}`
+      }
+    }
+  )
 }
 
 // 开发版数据根与打包版隔离：dev 的 app.getName() 取 package.json name（multideck，小写），
@@ -302,6 +384,16 @@ if (!gotTheLock) {
         const requestUrl = new URL(request.url)
         const extension = extname(realPath).toLowerCase()
         const isHtml = extension === '.html' || extension === '.htm'
+
+        // 媒体预览按扩展名分流；Range 必须由协议层直接处理，保持图片/HTML 的 net.fetch 路径不变。
+        if (VIDEO_EXTENSIONS.has(extension) || AUDIO_EXTENSIONS.has(extension)) {
+          try {
+            return await createWorkbenchMediaResponse(request, realPath, extension)
+          } catch (err) {
+            console.error('[Main] 读取工作台媒体文件失败:', err)
+            return new Response('Media unavailable', { status: 500 })
+          }
+        }
 
         // 标注预览：运行时只画高亮和转发选区，评论与持久化留在宿主 renderer。
         if (isHtml && requestUrl.searchParams.get(WORKBENCH_HTML_ANNOTATION_RUNTIME_QUERY) === '1') {
