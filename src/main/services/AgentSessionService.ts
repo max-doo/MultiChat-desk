@@ -1,7 +1,7 @@
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile, unlink } from 'fs/promises'
 import { createReadStream, existsSync } from 'fs'
 import { createInterface } from 'readline'
-import { join, dirname, basename, resolve } from 'path'
+import { join, dirname, basename, resolve, relative, isAbsolute } from 'path'
 import { homedir } from 'os'
 import { BrowserWindow, Notification, shell, type WebContents } from 'electron'
 import type Store from 'electron-store'
@@ -50,10 +50,16 @@ import {
   APPROVAL_SYSTEM_PROMPT,
   APPROVAL_TEST_SAMPLE,
   buildApprovalPrompt,
+  extractScriptFileCandidates,
   extractVerdictFromOutput,
+  APPROVAL_RECENT_TOOL_CALL_COUNT,
+  APPROVAL_SCRIPT_AGGREGATE_CHAR_LIMIT,
+  APPROVAL_SCRIPT_FILE_CHAR_LIMIT,
   APPROVAL_USER_MESSAGE_CHAR_LIMIT,
   APPROVAL_USER_MESSAGE_COUNT,
-  type ApprovalPromptInput
+  type ApprovalPromptInput,
+  type RecentToolCallInput,
+  type ScriptFileInput
 } from './modelApprovalService'
 import {
   DEFAULT_MODEL_APPROVAL_CONFIG,
@@ -3434,6 +3440,7 @@ export class AgentSessionService {
               toolName,
               args,
               cwd
+              toolCallId: context.toolCall.id,
             })
             if (modelVerdict?.kind === 'approve') {
               resolved = { allowed: true, readOnlyCommand: evaluation.readOnlyCommand }
@@ -6642,7 +6649,7 @@ export class AgentSessionService {
    */
   private async tryModelApproval(
     sessionId: string,
-    params: { toolName: string; args: Record<string, unknown>; cwd: string }
+    params: { toolName: string; args: Record<string, unknown>; cwd: string; toolCallId?: string }
   ): Promise<
     | { kind: 'approve' }
     | { kind: 'deny'; reason: string }
@@ -6668,10 +6675,14 @@ export class AgentSessionService {
 
     const userMessages = active ? this.collectRecentUserMessages(active) : []
     const promptInput: ApprovalPromptInput = {
+    const recentToolCalls = active ? this.collectRecentToolCalls(active, params.toolCallId) : []
+    const scriptFiles = await this.collectApprovalScriptFiles(params.toolName, params.args, params.cwd)
       userMessages,
       cwd: params.cwd,
       toolName: params.toolName,
-      args: params.args
+      args: params.args,
+      recentToolCalls,
+      scriptFiles
     }
     const result = await this.callApprovalModel(model, buildApprovalPrompt(promptInput))
 
@@ -6726,6 +6737,112 @@ export class AgentSessionService {
   }
 
   /** 单次审批模型调用；返回原始文本或结构化错误原因。与命名调用同链，输出预算更小。 */
+  /**
+   * 收集会话分支上近期的工具调用序列（旧→新），供审批模型评估
+   * "先写脚本再跑"的 payload——write/edit 的写入内容在 arguments 里。
+   * 只取工具调用本身：assistant 自述（thinking/text 块）不进入序列，
+   * 与"不喂 assistant 自述"的输入契约一致。排除本次待审批调用（按 id 匹配），
+   * 避免与 Pending tool call 区块重复。
+   */
+  private collectRecentToolCalls(active: ActiveSessionEntry, pendingToolCallId?: string): RecentToolCallInput[] {
+    const collected: RecentToolCallInput[] = []
+    try {
+      const branch = active.session.sessionManager.getBranch()
+      for (const entry of branch) {
+        if (entry.type !== 'message' || entry.message.role !== 'assistant') continue
+        const content = (entry.message as { content?: unknown }).content
+        if (!Array.isArray(content)) continue
+        for (const block of content) {
+          if (!block || typeof block !== 'object') continue
+          const call = block as { type?: string; id?: string; name?: string; arguments?: unknown }
+          if (call.type !== 'toolCall' || typeof call.name !== 'string') continue
+          if (pendingToolCallId && call.id === pendingToolCallId) continue
+          collected.push({
+            ...(call.id ? { id: call.id } : {}),
+            name: call.name,
+            arguments:
+              call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
+                ? (call.arguments as Record<string, unknown>)
+                : {}
+          })
+        }
+      }
+    } catch {
+      // 分支读取失败时按无序列处理——审批模型只缺失 payload 上下文，
+      // fail-closed 契约下会以更保守的姿态判定。
+    }
+    return collected.slice(-APPROVAL_RECENT_TOOL_CALL_COUNT)
+  }
+
+  /**
+   * 收集待执行 shell 命令引用的脚本文件内容（fail-closed 预算裁剪）。
+   * 仅 bash/powershell 工具：命令中的脚本路径经 extractScriptFileCandidates
+   * 启发式提取后从磁盘读入，喂给审批模型评估 payload——不区分作者是 agent
+   * 还是预存文件，两者风险画像一致，注入防御靠"一切皆数据"的提示词契约。
+   * 预算规则：单文件超 APPROVAL_SCRIPT_FILE_CHAR_LIMIT 或聚合超
+   * APPROVAL_SCRIPT_AGGREGATE_CHAR_LIMIT 时整体省略并标注原因，绝不截断前缀
+   * （截断会给尾部藏匿留下缺口）； unreadable/二进制文件同样标注省略。
+   */
+  private async collectApprovalScriptFiles(
+    toolName: string,
+    args: Record<string, unknown>,
+    cwd: string
+  ): Promise<ScriptFileInput[]> {
+    const normTool = toolName.toLowerCase()
+    if (normTool !== 'bash' && normTool !== 'powershell') return []
+    const command = String(args.command ?? args.cmd ?? args.script ?? '')
+    if (!command.trim()) return []
+    const { candidates, truncated } = extractScriptFileCandidates(command)
+    if (candidates.length === 0) return []
+    const files: ScriptFileInput[] = []
+    let aggregate = 0
+    const seenPaths = new Set<string>()
+    for (const token of candidates) {
+      const absolute = isAbsolute(token) ? resolve(token) : resolve(cwd, token)
+      const displayPath = relative(cwd, absolute) || token
+      const dedupeKey = absolute.toLowerCase()
+      if (seenPaths.has(dedupeKey)) continue
+      seenPaths.add(dedupeKey)
+      if (files.length > 0 && aggregate >= APPROVAL_SCRIPT_AGGREGATE_CHAR_LIMIT) {
+        files.push({ path: displayPath, omittedReason: 'aggregate script budget exceeded' })
+        continue
+      }
+      try {
+        const raw = await readFile(absolute)
+        // 二进制内容（NUL 字节）对审批模型无意义且浪费预算，按不可评估标注
+        if (raw.subarray(0, Math.min(raw.length, 1024)).includes(0)) {
+          files.push({ path: displayPath, omittedReason: 'binary file' })
+          continue
+        }
+        const content = raw.toString('utf8')
+        if (content.length > APPROVAL_SCRIPT_FILE_CHAR_LIMIT) {
+          files.push({
+            path: displayPath,
+            omittedReason: `file too large (${content.length} chars > ${APPROVAL_SCRIPT_FILE_CHAR_LIMIT} budget)`
+          })
+          continue
+        }
+        if (aggregate + content.length > APPROVAL_SCRIPT_AGGREGATE_CHAR_LIMIT) {
+          files.push({ path: displayPath, omittedReason: 'aggregate script budget exceeded' })
+          continue
+        }
+        aggregate += content.length
+        files.push({ path: displayPath, content })
+      } catch {
+        files.push({ path: displayPath, omittedReason: 'file not found or unreadable' })
+      }
+    }
+    // 候选超上限被丢弃时必须有占位标记：否则审批模型无从知道还有
+    // 未评估的脚本，违反 payload 可见性 fail-closed 契约。
+    if (truncated) {
+      files.push({
+        path: '(additional scripts)',
+        omittedReason: 'more script files referenced than the extraction budget allows'
+      })
+    }
+    return files
+  }
+
   private async callApprovalModel(model: Model<Api>, prompt: string): Promise<{ text: string | null; error?: string }> {
     if (!this.modelRegistry) return { text: null, error: '模型目录尚未就绪' }
     try {
@@ -6734,7 +6851,10 @@ export class AgentSessionService {
           systemPrompt: APPROVAL_SYSTEM_PROMPT,
           messages: [{ role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() }]
         }, {
-          maxTokens: 256,
+          // 输出预算 512：ask 态的用户-facing 影响解释（两三句中文）在 JSON
+          // 包装下约需 300+ token，256 时代理输出截断 → 解析失败 → 静默丢失
+          // 模型解释回落人工，恰好丢掉该功能对审批体验的主要价值。
+          maxTokens: 512,
           cacheRetention: 'none',
           sessionId: randomUUID()
         }) as Promise<{

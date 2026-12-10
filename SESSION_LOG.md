@@ -2,6 +2,102 @@
 
 ## 2026-12-10
 
+### 18:28 | Codex
+
+- done: 模型审批输入扩展的验收修复（两轮）：提取器状态机重写为统一扩展名检查+嵌套命令行递归分类（修 Start-Process -ArgumentList 原始场景漏报），POSIX 绝对路径 slash 剥离误伤修复，ts 扩展名补充，变量 token/超上限改为 omitted 标记机制，maxTokens 256→512 防 ask 解释截断
+- context: 独立验收 worker 两轮对抗性审核发现：状态机漏报恰好击穿触发功能开发的原始场景，分类顺序又引入整串误推
+- decision: 残余风险（无扩展名脚本、深度嵌套退化、TOCTOU）刻意接受并在注释声明，方向均 fail-closed 转人工
+- modified:
+  - `src/main/services/modelApprovalService.ts`
+  - `src/main/services/AgentSessionService.ts`
+- lesson(promoted): 启发式分类器的分支顺序要用对抗性输入验证：宽进策略下"整串误推为路径"与"漏报"等效——磁盘解析失败同样导致 payload 不可见；修复后必须用触发功能开发的原始真实场景做回归锚点
+
+### 18:21 | Codex
+
+- done: Worker 并发配额改为按读写分类并自动排队：只读 6 / 写入 2 / 全局 10，超额不再报错
+- context: 用户反馈单会话 3 个 Worker 太少且超额直接报错；根因是未区分读写负载且排队机制在单会话场景下是死代码
+- decision: 配额按 quotaClass 分类：只读 6 + 写入 2 之和小于全局 10，保证多会话公平；配额数字写入 subagent 工具描述避免模型盲目派发
+- modified:
+  - `src/main/services/SubagentService.ts`
+  - `src/main/services/subagentTypes.ts`
+  - `src/main/services/subagentTools.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `docs/agent/agent-subagent-dev-plan.md`
+- lesson: Worker 写锁按 cwd 串行，写入型并发提高无收益；只读型才是真正需要放宽并发的一类
+
+### 18:08 | codex
+
+- done: 收窄 Agent 只读命令判定：为 git 只读子命令补充逐子命令参数校验，减少同工作区写锁的误排队
+- context: 用户确认实施方案 B；仅调整 externalCommandGate，不改写锁与 UI
+- decision: 新增 git 只读子命令采用 fail-closed 白名单；config/grep/cat-file/stash/worktree/symbolic-ref 单独校验参数形态；diff-tree 拒绝 --stdin
+- modified:
+  - `src/main/services/commandAnalyzer/externalCommandGate.ts`
+  - `scratch/probe-readonly.ts`
+- lesson: readOnlyCommand 同时影响写锁与 auto 模式免审批，白名单必须逐子命令校验参数，宁缺勿滥；脚本类命令（python/node 执行生成脚本）仍应视为写操作串行
+- unresolved: UI 中排队提示的 powershell 若实际运行 python/node 章节生成脚本，本改动不会改善其串行等待
+
+### 17:51 | Codex
+
+- done: 模型审批输入扩展：近期工具调用序列（write/edit payload 可见）+ 待执行命令引用脚本文件磁盘读入，fail-closed 预算裁剪，系统提示词加 payload 可见性硬契约；参照 Claude Code auto mode 公开设计
+- context: 用户审查批量翻译脚本转人工案例后确认方案并指示执行；业界对照为 Anthropic auto mode 工程博客
+- decision: 不按脚本作者区分（预存与 agent 所写风险画像一致）；超长脚本绝不截断而是整体省略标注；自写轻量分词器替代 shell-quote（POSIX 语义破坏 Windows 路径）
+- modified:
+  - `src/main/services/modelApprovalService.ts`
+  - `src/main/services/AgentSessionService.ts`
+- lesson(promoted): shell-quote 的 POSIX 转义会吃掉 Windows 路径反斜杠并展开环境变量，不可用于 PowerShell 命令的保真分词
+
+### 17:50 | Codex
+
+- done: 修复 Agent 侧栏消息区横向滚动条与左溢出：定位到长路径在路径解析失败时回退为无宽度约束的 inline-block 代码，把消息流撑宽
+- context: 截图中的红框是消息区横向滚动条，不是工作区胶囊；CDP 在 416px 内容宽下注入同款长路径后 scrollWidth 从 416 增至 619，确认根因
+- decision: 在内联代码层增加 max-w-full + break-all，并对消息滚动容器加 overflow-x-hidden 兜底；不调整侧栏宽度或布局结构
+- added:
+  - `scratch/cdp-agent-overflow-probe.mjs`
+  - `scratch/cdp-eval.mjs`
+  - `scratch/agent-overflow-lower.png`
+  - `scratch/agent-overflow-strip.png`
+- modified:
+  - `src/renderer/src/components/workbench/agent/AttachmentChips.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+- lesson(promoted): overflow-y-auto 在 CSS 计算后会令 overflow-x 也变为 auto；Markdown 的长路径回退 inline-block code 必须 max-w-full + break-all，消息流容器再用 overflow-x-hidden 防回归
+
+### 17:48 | Codex
+
+- done: 产出工作台媒体预览开发方案文档（零新增依赖），含实测支持格式清单、协议 Range 改造方案、图标方案与回归面核对表
+- context: 基于 Electron 45.6.1/Chromium 156 实测 30 个样本（28 构造 + 2 真实文件）；确认无需 ffmpeg 依赖
+- decision: 纯播放走 Chromium 原生解码，零新增依赖；ffmpeg 仅在缩略图/转码需求出现时单独评估
+- added:
+  - `docs/workbench/workbench-media-preview-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- lesson: Electron 自带 ffmpeg.dll 不含 avi/wmv/flv/ts/mpeg2 解复用器；H.264+AC-3 的 mp4 画面可播但音轨解码字节为 0 静默无声，需在 UI 提示
+- lesson: net.fetch(pathToFileURL) 转发自定义协议时不支持 Range（返回 200 全量），视频拖动进度必须自行解析 Range 并用 createReadStream 返回 206
+- lesson: vscode-material-icon-theme 的 video.svg/audio.svg viewBox 为 32，项目现有图标为 24，拷入需归一并与相邻图标比对视觉尺寸
+
+### 17:30 | Codex
+
+- done: 完成 Agent 设置页信息架构调研与可执行开发文档，包含业界原则、MultiDeck 目标导航、组件迁移、深链兼容、实施顺序、验收与回滚边界
+- decision: 第一阶段只调整设置页导航与组件挂载，不改 Agent IPC、持久化 key 或配置语义；旧分页和旧锚点必须兼容
+- modified:
+  - `docs/agent/agent-settings-information-architecture-plan.md`
+  - `docs/DOCS_INDEX.md`
+
+### 17:18 | Codex
+
+- done: 实现工作台压缩包浏览与解压（zip/tar，安全路径校验与流式解压）
+- added:
+  - `src/main/services/archiveService.ts`
+  - `src/renderer/src/components/workbench/WorkbenchArchivePreview.tsx`
+- modified:
+  - `src/shared/types/workbench.ts`
+  - `src/main/ipc/workbench.ts`
+  - `src/preload/index.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/renderer/src/components/workbench/WorkbenchFileSurface.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
+  - `src/renderer/src/components/workbench/FileTypeIcon.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+
 ### 10:04 | Codex
 
 - done: 生图并论文档校正：并发语义、image-ready 探针时长与 0x0 画廊判定对齐现有实现
