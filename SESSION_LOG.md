@@ -2,6 +2,191 @@
 
 ## 2026-12-10
 
+### 20:31 | Codex
+
+- done: 实现设置页首次进入后常驻，后续设置页与工作台往返只翻转可见性；为常驻设置页补 MCP 5 秒轮询的可见性门控；将 Markdown surface 保活收窄为最多 1 个隐藏视图、文件不超过 256KB、顶层块不超过 1000；Markdown 导入广播改为延后宏任务；补充 surfaceKeepAlive 定向单测。
+- context: 用户反馈设置页与工作台、工作台与自由组合、Markdown 文件切换卡顿；开发实例 CDP 9223，工作区 D:\\DMX-Vault；改动基于已提交的阶段二 surface 保活。
+- decision: 设置页保留整棵 React 树以换取暖切换，但隐藏时必须暂停 MCP 轮询；Markdown 仅灰度保活小文档，大文件继续走重建路径以控制内存和隐藏编辑器副作用。
+- added:
+  - `src/renderer/src/components/workbench/markdown/surfaceKeepAlive.test.ts`
+- modified:
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/workbench/surfaceKeepAlive.ts`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentMcpSettings.tsx`
+- lesson(promoted): 被遮挡的 Electron 窗口会暂停 requestAnimationFrame，CDP 验收等待应使用定时器而非 rAF；surface 门控 store 在真实 store 订阅回调内同步冻结，隐藏视图的 activeFilePath 与内容可通过 fiber 上的 api 逐个核对。
+- unresolved: 全量 markdown Vitest 仍因 scratch/markdown-inventory 语料缺失有 26 个 ENOENT，本次未补语料。
+
+### 20:25 | Codex
+
+- done: 修复 Agent 蓝点显示逻辑：当前前台会话不再显示蓝点，已读回报门槛从聚焦放宽为窗口可见，回报后立即清投影并丢弃在途旧快照复活的未读
+- context: 用户反馈当前对话完成后蓝点先出现、过一会儿才消失；无后台任务时不应出现。主进程 settle 无条件 markUnread（AgentSessionService.ts maybeNotifyRunSettled），仅渲染层回报清除
+- decision: 只改渲染层两文件，不动 IPC/主进程：AgentCard 用 windowVisible（visibilitychange）判定，hasUnreadSessions 与历史行内蓝点排除正在查看的当前会话；reportSessionViewed 立即清所有实例投影并记录回报时刻，fetchSessions 丢弃回报时刻晚于请求发起时刻的 id（5 分钟 TTL）；最小化仍保留未读，恢复后看到即已读
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/store/agentSessionStore.ts`
+- lesson(promoted): 已读回报若只改 latestUnreadIds 不改 sessions[].unread 投影，主进程 clearUnread 对已清空 id 早退不再广播，蓝点会挂到下一次快照；fetchSessions 在途旧快照同样会复活已读，需按请求发起时刻丢弃
+- lesson(promoted): document.hasFocus() 在焦点被 webview/iframe 抢走时为 false，作为已读门槛会让正被看着的会话滞留未读，应改用 visibilityState
+- unresolved: 自由工作台 Agent 面板硬编码 isVisible={true}（FreeAgentPaneContent.tsx），被其它面板完全遮挡时仍算可见，会漏报未读；需真实遮挡检测才能修
+
+### 19:49 | Codex
+
+- done: 修复 Agent Runtime 工具调用卡顿：写锁等待超时与排队状态清理、工作区扫描熔断和取消支持、web_search/image_gen 轮询降至 500ms 并支持取消/阶段更新、审批模型短时结果缓存；通过 node 类型检查、lint 和完整 build。
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/agentFileChangeTracker.ts`
+  - `src/main/services/webSearchTool.ts`
+  - `src/main/services/imageGenTool.ts`
+- lesson: 工具调用卡顿排查应优先核对 pi 并行执行语义、宿主写锁生命周期和自定义工具的轮询/审批等待；任何跨会话 lease 都必须有等待超时与会话终结清理，长轮询工具应把 AbortSignal 传入延迟等待并发出阶段性更新。
+
+### 19:47 | Codex
+
+- done: 按评估方案完成首轮性能优化：设置页首次进入后常驻并用 display 切换，Markdown 导入后的附加 markdown-imported 广播延后一轮宏任务，避免与首屏编辑器布局同帧；web tsc、lint、build 全部通过
+- context: 用户批准按评估方案优化设置页/工作台/自由组合/Markdown 切换卡顿
+- decision: 先落低风险生命周期与首帧调度优化；页面级分包和玻璃模糊降级暂不纳入本轮生产改动，避免扩大改动面
+- modified:
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+
+### 19:36 | Codex
+
+- done: 定位设置页/工作台/自由组合/Markdown 文件切换卡顿：基线实测（设置页每次重建约 225-265ms、两模式互切 15-108ms、250k 字符 md 打开约 0.8s、主包 18.6MB 未分包）并产出优化方案（仅分析，未改产品代码）
+- context: 用户报设置页<->文档工作台、文档工作台<->自由组合、Markdown 文件切换卡顿；CDP 9223 默认 dev 实例实测
+- added:
+  - `scratch/perf-switch/cdp.mjs`
+  - `scratch/perf-switch/switch-bench.mjs`
+  - `scratch/perf-switch/trace-switch.mjs`
+  - `scratch/perf-switch/dom-count.mjs`
+  - `scratch/perf-switch/results-switch-baseline.md`
+
+### 19:34 | Codex
+
+- done: 子Agent卡片改为对话流内聚合卡片（原型样式）：同回合多worker合并一张可折叠卡，完成后仍留在对话流；移除输入框上方Fleet指示器；修复worker跨会话串台（store切换清理+归属严格校验+fetchWorkers守卫+事件缓冲归属校验）
+- decision: worker状态只在对话流聚合卡片一处展示，输入框上方不再重复渲染；抽屉查看子Agent详细对话保持不变
+- added:
+  - `src/renderer/src/components/workbench/agent/SubagentWorkerGroup.tsx`
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentWorkerOverlays.tsx`
+  - `src/renderer/src/components/workbench/agent/SubagentWorkerCard.tsx`
+  - `src/renderer/src/store/agentSessionStore.ts`
+- lesson: worker跨会话串台有四条独立路径：Fleet过滤缺parentSessionId、会话切换不清workers切片、fetchWorkers无会话守卫、handleWorkerEvent无归属校验——缺一不可
+
+### 19:21 | Codex
+
+- done: 修复 Agent 对话流渲染错位：用户消息排到助手回答之后（严格 assistant 定位 + message_start(user) 插入位置 + 运行中 resume 不覆盖实时时间线）
+- context: 根因是 91000895 引入的 findLastAssistantIndex 允许越过末尾 user 回写上一轮 assistant；压缩后继续提问可确定性复现，无需 resume 竞态
+- decision: 把定位拆成严格版（user/system 均为硬边界）与宽松版（仅 compaction_end 的 overflow 归一化保留）；写入路径找不到本回合 assistant 时新建而非回写或丢弃；放弃按消息 id 去重（pi 消息无稳定 id）；resume 改为 running 且内存已有消息时保留实时时间线
+- modified:
+  - `src/renderer/src/store/agentSessionStore.ts`
+- lesson: renderer 事件写入路径定位最后一条 assistant 时，user 必须视为回合边界：越过 user 回写会把本轮回答接到上一轮，用户消息排到最后
+- lesson: pi 内核 message_start 只写 streamingMessage、message_end 才 push 进 state.messages，运行中 resume 快照必然缺流式 assistant；toolCall 的原始字段是 type/id/name/arguments，渲染层 tool-call 是归一化后的形态，自造探针别混用
+- lesson: CDP 探针验证 store 行为要用一次性 instanceKey 并清回原状；先在真实 store 重放再下结论，避免把探针载荷错误当成代码缺陷
+- unresolved: 仍缺 18:13:43-18:14:55 之间确有 resumeSession 调用的直接证据（trace 只记 transcript 不记 renderer IPC），可在 dev 实例包一层 window.api.agentResumeSession 取证
+- unresolved: 主进程事件时序无持久化日志（MM_AGENT_EVENTLOG 默认关闭），这类竞态只能靠推断
+
+### 19:18 | Codex
+
+- done: 工作台媒体预览：新增 media 分类、流式 Range 协议、原生音视频预览、AC-3 静音提示与媒体图标
+- context: 按 docs/workbench/workbench-media-preview-plan.md 实施；真实 Electron 已验证全部支持格式、200MB+ 视频拖动、Range 416、切换暂停、全屏、工作区外访问拒绝与写入保护
+- decision: 不引入播放器或转码依赖，复用 workbench-file 协议并为媒体扩展名单独实现流式 Range 响应；图片与 HTML 的 net.fetch 路径保持不变
+- added:
+  - `src/renderer/src/components/workbench/WorkbenchMediaPreview.tsx`
+  - `src/renderer/src/assets/file-icons/video.svg`
+  - `src/renderer/src/assets/file-icons/audio.svg`
+- modified:
+  - `src/shared/types/workbench.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/main/index.ts`
+  - `src/renderer/index.html`
+  - `src/renderer/src/components/workbench/WorkbenchFileSurface.tsx`
+  - `src/renderer/src/components/workbench/FileTypeIcon.tsx`
+- lesson(promoted): 媒体播放依赖 Range 206 流式响应；workbench-file 媒体分支必须带上 accept-ranges，且不能在 readFile 中生成 dataUrl
+- lesson(promoted): React StrictMode 会执行 effect 清理，媒体组件清理时移除 src 后必须在下一次 layout effect 恢复当前 URL，否则视频会只剩原生控件不加载
+
+### 19:12 | Codex
+
+- done: 重做 worker 呈现原型：移除对话流聚合卡片与会话标签徽标，worker 状态只保留输入框上方一处
+- modified:
+  - `scratch/worker-fleet-prototype.html`
+- lesson: 用户否决了同一状态多处展示的方案（对话流卡片+dock+会话徽标三处）：状态类信息只在一个位置显示，不要为了跨会话感知再加徽标/第二面板
+
+### 19:09 | codex
+
+- done: 移除总结提示词模板标题下的模板数量副标题，并清理对应 renderActions 计数参数
+- modified:
+  - `src/renderer/src/components/SummaryPromptSettings.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+
+### 19:08 | codex
+
+- done: 总结提示词模板标题并入区块标题行，打开目录/刷新/新增三个按钮移到 SectionHeader action 位，移除卡片内重复标题
+- modified:
+  - `src/renderer/src/components/SummaryPromptSettings.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+
+### 19:06 | Codex
+
+- done: 设计评审：后台 worker 卡片高保真原型（聚合归档+会话归属+错误去重），分析确认 WorkerFleetIndicator 泄漏 bug 根因为 fleetWorkers filter 缺少 parentSessionId 会话过滤
+- added:
+  - `scratch/worker-fleet-prototype.html`
+
+### 19:04 | codex
+
+- done: 统一设置页设置卡片风格：为会话自动命名、Agent 任务通知、变更审阅补上 glass-panel 白色卡片容器
+- context: 设置项有的包在 glass-panel 卡片中，有的直接裸渲染，视觉不一致
+- modified:
+  - `src/renderer/src/pages/SettingsPage.tsx`
+
+### 19:00 | codex
+
+- done: 设置页信息架构改造：Agent 页顶部标题块移除，二级导航改为紧凑分段式控件；完成通知从 Agent/行为迁到通用/Agent 任务通知，并保留旧行为锚点兼容
+- context: 按 docs/agent/agent-settings-information-architecture-plan.md 实施；用户明确不要求端到端 UI 验收
+- decision: 行为页仅有一个通知项，故取消空分页，将通知归入通用并明确 Agent 任务语义
+- modified:
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/components/workbench/agent/AgentNotifySettings.tsx`
+- lesson: 分段式控件沿用项目已有样式：bg-black/[0.04] p-0.5 + 白色活动块 shadow-sm
+
+### 18:52 | Codex
+
+- done: 修复 Markdown 列表粘贴未即时识别
+- added:
+  - `src/renderer/src/components/workbench/markdown/core/overriddenBlockParseRules.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+- lesson(promoted): override 只替换渲染时必须继承默认 parse/parseContent/toExternalHTML，否则 markdown 粘贴的列表/代码块退化为段落
+
+### 18:48 | Codex
+
+- done: 后台模型调用思考强度可控化：审批/命名改走 streamSimple 显式 reasoning（complete 无 provider-neutral 通道）；配置新增 thinkingLevel（null=按模型自动），档位来自模型元数据 thinkingLevels 动态渲染；命名默认 off、审批默认 low；设置页两个配置卡新增档位选择器
+- context: 用户指出档位不能硬编码三档、不同模型档位不同；并要求命名模型默认关闭思考
+- decision: 档位选项完全由所选模型的 thinkingLevels 派生；thinkingLevel=null 表示按任务偏好自动归一（审批 low、命名 off）；reasoning=off 以 undefined 传给 streamSimple 表达关闭
+- added:
+  - `src/renderer/src/components/workbench/agent/AgentThinkingLevelPicker.tsx`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/preload/index.ts`
+  - `src/shared/types/agentRuntime.ts`
+  - `src/shared/types/modelApproval.ts`
+  - `src/shared/types/sessionNaming.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/components/workbench/agent/AgentModelApprovalSettings.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentSessionNamingSettings.tsx`
+- lesson(promoted): pi 的 ModelRegistry.complete/stream 没有 provider-neutral reasoning 通道（StreamOptions 无该字段），要显式控制思考强度必须走 streamSimple 且 reasoning 类型不含 off（关闭=undefined）；complete 的思考强度由各供应商适配器隐式默认决定，跨模型不可预期
+
+### 18:46 | Codex
+
+- done: 关闭 Agent 面板改为三态确认：后台运行关闭、中断并关闭、取消；中断路径首次真正调用主进程 abort，并覆盖实例名下所有运行中/待确认会话
+- decision: 关闭确认复用终端确认模态，扩展为 KbPanelCloseDecision 三态结果；Agent 运行中主按钮为'后台运行'，中断降级为弱化危险文字按钮
+- modified:
+  - `src/renderer/src/components/workbench/kbTerminalCloseConfirm.tsx`
+  - `src/renderer/src/components/workbench/kbPanelCloseFlow.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+- lesson: Agent 会话实体由主进程持有，销毁渲染面板只是释放订阅；任何'中断并关闭'必须先显式调用 agent:abort，否则只是静默断开 UI 而任务继续跑
+
 ### 18:28 | Codex
 
 - done: 模型审批输入扩展的验收修复（两轮）：提取器状态机重写为统一扩展名检查+嵌套命令行递归分类（修 Start-Process -ArgumentList 原始场景漏报），POSIX 绝对路径 slash 剥离误伤修复，ts 扩展名补充，变量 token/超上限改为 omitted 标记机制，maxTokens 256→512 防 ask 解释截断
