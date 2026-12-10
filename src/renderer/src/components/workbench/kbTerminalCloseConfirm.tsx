@@ -16,22 +16,29 @@ export interface TerminalProcessNode {
   commandLine: string
 }
 
+/** 关闭确认的三态结果：取消 / 保留后台运行后关闭 / 中断任务后关闭 */
+export type KbPanelCloseDecision = 'cancel' | 'background' | 'interrupt'
+
 interface PendingConfirm {
   processes: TerminalProcessNode[]
   /** 确认面板级关闭时为 panelId，标签级关闭时为 null（语义差异仅文案） */
   scopeLabel: string
-  resolve: (proceed: boolean) => void
+  resolve: (decision: KbPanelCloseDecision) => void
   /** 自定义标题/正文/图标：Agent 生成中关闭挽留等非终端场景复用同一模态 */
   title?: string
   body?: string
   icon?: string
   confirmLabel?: string
+  /** 非空时展示「后台运行」主按钮（Agent 会话可脱离面板继续执行） */
+  backgroundLabel?: string
+  /** 确认按钮样式：终端终止用实色危险按钮，Agent 场景用弱化的危险文字按钮 */
+  confirmTone?: 'solid-danger' | 'ghost-danger'
 }
 
 interface KbTerminalConfirmState {
   pending: PendingConfirm | null
   show: (pending: PendingConfirm) => void
-  settle: (proceed: boolean) => void
+  settle: (decision: KbPanelCloseDecision) => void
 }
 
 const useKbTerminalConfirmStore = create<KbTerminalConfirmState>((set, get) => ({
@@ -40,16 +47,16 @@ const useKbTerminalConfirmStore = create<KbTerminalConfirmState>((set, get) => (
     // 并发守卫：已有确认在弹时，新请求直接按「取消」结算——
     // 拒绝栈叠对话框；并发关闭入口本身罕见，取消是安全方向。
     if (get().pending) {
-      pending.resolve(false)
+      pending.resolve('cancel')
       return
     }
     set({ pending })
   },
-  settle: (proceed) => {
+  settle: (decision) => {
     const pending = get().pending
     if (!pending) return
     set({ pending: null })
-    pending.resolve(proceed)
+    pending.resolve(decision)
   }
 }))
 
@@ -87,22 +94,24 @@ export async function confirmTerminalKill(
     useKbTerminalConfirmStore.getState().show({
       processes: processes.slice(0, 20),
       scopeLabel,
-      resolve
+      resolve: (decision) => resolve(decision !== 'cancel')
     })
   })
 }
 
 /**
- * 通用面板关闭挽留确认（同一模态复用）：无进程清单场景。
- * 当前用于 Agent 生成中关闭——会话持久化可恢复，但生成流中断是用户可感知损失。
+ * 通用面板关闭确认（同一模态复用）：无进程清单场景。
+ * Agent 会话由主进程持有，关闭面板不等于中断任务，因此提供「后台运行」出口。
  */
-export function confirmPanelDiscard(opts: {
+export function confirmPanelClose(opts: {
   title: string
   body: string
   icon?: string
   confirmLabel?: string
-}): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
+  backgroundLabel?: string
+  confirmTone?: 'solid-danger' | 'ghost-danger'
+}): Promise<KbPanelCloseDecision> {
+  return new Promise<KbPanelCloseDecision>((resolve) => {
     useKbTerminalConfirmStore.getState().show({
       processes: [],
       scopeLabel: '',
@@ -110,6 +119,8 @@ export function confirmPanelDiscard(opts: {
       body: opts.body,
       icon: opts.icon,
       confirmLabel: opts.confirmLabel,
+      backgroundLabel: opts.backgroundLabel,
+      confirmTone: opts.confirmTone,
       resolve
     })
   })
@@ -136,7 +147,7 @@ function KbTerminalConfirmHostInner(): JSX.Element | null {
     <div
       className="fixed inset-0 z-modal bg-black/25 flex items-center justify-center"
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) settle(false)
+        if (e.target === e.currentTarget) settle('cancel')
       }}
     >
       <div className="w-[380px] rounded-2xl bg-white dark:bg-gray-800 shadow-float border border-black/[0.06] dark:border-white/10 p-5">
@@ -168,18 +179,31 @@ function KbTerminalConfirmHostInner(): JSX.Element | null {
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            onClick={() => settle(false)}
+            onClick={() => settle('cancel')}
             className="px-3.5 h-8 rounded-lg text-label font-medium text-text-secondary hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
           >
             取消
           </button>
           <button
             type="button"
-            onClick={() => settle(true)}
-            className="px-3.5 h-8 rounded-lg text-label font-medium text-white bg-rose-500 hover:bg-rose-600 transition-colors"
+            onClick={() => settle('interrupt')}
+            className={
+              pending.confirmTone === 'ghost-danger'
+                ? 'px-3.5 h-8 rounded-lg text-label font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors'
+                : 'px-3.5 h-8 rounded-lg text-label font-medium text-white bg-rose-500 hover:bg-rose-600 transition-colors'
+            }
           >
             {pending.confirmLabel ?? '终止并关闭'}
           </button>
+          {pending.backgroundLabel && (
+            <button
+              type="button"
+              onClick={() => settle('background')}
+              className="px-3.5 h-8 rounded-lg text-label font-medium text-white bg-primary hover:opacity-90 transition-opacity"
+            >
+              {pending.backgroundLabel}
+            </button>
+          )}
         </div>
       </div>
     </div>
