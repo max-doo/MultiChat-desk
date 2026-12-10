@@ -514,6 +514,19 @@ const api = {
       ipcRenderer.removeListener('window-visibility', listener)
     }
   },
+  // 主进程原生 maximize/unmaximize 状态推送（Windows）：覆盖贴靠、拖拽到顶等
+  // OS 发起的最大化，渲染层据此同步最大化按钮图标。
+  onWindowZoomState: (callback: (zoomed: boolean) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, zoomed: boolean): void => callback(zoomed)
+    ipcRenderer.on('window-zoom-state', listener)
+    return () => {
+      ipcRenderer.removeListener('window-zoom-state', listener)
+    }
+  },
+
+  // Windows 贴靠布局落位：rect 为 workArea 分数矩形（0-1）
+  applySnapZone: (rect: { x: number; y: number; width: number; height: number }): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('window-apply-snap-zone', rect),
 
   windowDragStart: (): void => {
     if (process.platform !== 'darwin') ipcRenderer.send('window-drag-start')

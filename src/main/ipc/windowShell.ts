@@ -23,61 +23,20 @@ import { dispatchFileDrop } from '../services/AutomationService'
 import { resolveWorkbenchFileRequest, WORKBENCH_FILE_SCHEME } from '../services/workbenchService'
 import type { IpcContext } from './context'
 
-// Windows 自定义最大化的恢复状态：module-level 而非注册函数局部，
-// 防止注册函数被二次调用时静默重置（与单例进程模型语义等价）。
-let customMaximizeState: {
-    windowId: number
-    restoreBounds: Electron.Rectangle
-} | null = null
-
 let openFileDialogInProgress = false
-
-const restoreCustomMaximizedWindowForDrag = (win: BrowserWindow, cursorPoint: Electron.Point): void => {
-    if (process.platform !== 'win32' || customMaximizeState?.windowId !== win.id) return
-
-    const maximizedBounds = win.getBounds()
-    const restoreBounds = customMaximizeState.restoreBounds
-    const workArea = screen.getDisplayNearestPoint(cursorPoint).workArea
-    const cursorRatioX = Math.min(1, Math.max(0, (cursorPoint.x - maximizedBounds.x) / maximizedBounds.width))
-    const unclampedX = Math.round(cursorPoint.x - restoreBounds.width * cursorRatioX)
-    const maxX = Math.max(workArea.x, workArea.x + workArea.width - restoreBounds.width)
-
-    win.setBounds({
-        ...restoreBounds,
-        x: Math.min(maxX, Math.max(workArea.x, unclampedX)),
-        y: workArea.y
-    }, false)
-    customMaximizeState = null
-}
-
-const toggleWindowsCustomMaximize = (win: BrowserWindow): void => {
-    if (customMaximizeState?.windowId === win.id) {
-        const restoreBounds = customMaximizeState.restoreBounds
-        customMaximizeState = null
-        win.setBounds(restoreBounds, false)
-        return
-    }
-
-    // 绕过 Windows 原生 maximize() 的 DWM / Chromium swap-chain 重建。
-    // 多 WebView 主窗口在该原生过渡中会短暂显示黑帧。
-    const workArea = screen.getDisplayMatching(win.getBounds()).workArea
-    customMaximizeState = {
-        windowId: win.id,
-        restoreBounds: win.getBounds()
-    }
-    win.setBounds(workArea, false)
-}
 
 export function registerWindowShellIpc(ctx: IpcContext): void {
     const { store, getMainWindow } = ctx
 
-    // macOS 使用原生 traffic lights 与 app-region 拖动，不注册 Windows 风格的手动拖动 IPC。
+    // macOS 使用原生 traffic lights 与 app-region 拖动，不注册手动拖动 IPC；
+    // Windows 主窗口同样已切换为原生 app-region 拖动（systemChromium 命中，
+    // OS 可见原生 move，支持贴靠/拖拽最大化），此处 IPC 主要服务 Linux 主窗口
+    // 与 #quick / #diagnostics 等辅助窗口。
     if (process.platform !== 'darwin') {
       let dragState: {
         windowId: number
         startMousePoint: Electron.Point
         startContentBounds: Electron.Rectangle
-        restoredAfterStart: boolean
       } | null = null
 
       ipcMain.on('window-drag-start', (event) => {
@@ -87,8 +46,7 @@ export function registerWindowShellIpc(ctx: IpcContext): void {
         dragState = {
           windowId: win.id,
           startMousePoint: cursorPoint,
-          startContentBounds: win.getContentBounds(),
-          restoredAfterStart: false
+          startContentBounds: win.getContentBounds()
         }
       })
 
@@ -96,15 +54,6 @@ export function registerWindowShellIpc(ctx: IpcContext): void {
         if (!dragState) return
         const win = BrowserWindow.fromWebContents(event.sender)
         if (!win || win.id !== dragState.windowId) return
-
-        // 仅在实际发生拖动时（首个 move 事件）才还原最大化窗口，
-        // 避免最大化状态下单纯点击标题栏误触发还原。
-        if (!dragState.restoredAfterStart) {
-          restoreCustomMaximizedWindowForDrag(win, dragState.startMousePoint)
-          dragState.startContentBounds = win.getContentBounds()
-          dragState.startMousePoint = screen.getCursorScreenPoint()
-          dragState.restoredAfterStart = true
-        }
 
         const currentMousePoint = screen.getCursorScreenPoint()
         const deltaX = currentMousePoint.x - dragState.startMousePoint.x
@@ -263,13 +212,43 @@ export function registerWindowShellIpc(ctx: IpcContext): void {
     ipcMain.on('window-maximize', () => {
         const win = getMainWindow()
         if (!win) return
-        if (process.platform === 'win32') {
-            toggleWindowsCustomMaximize(win)
-        } else if (win.isMaximized()) {
+        if (win.isMaximized()) {
             win.unmaximize()
         } else {
             win.maximize()
         }
+    })
+
+    // Windows 贴靠布局（snap layouts）落位：渲染层浮层选择 zone 后按分数矩形
+    // 换算为当前显示器 workArea 的绝对几何。重要约束：zoomed 状态下绝不能直接
+    // setBounds——Windows 会按 zoom 语义重新解释这次尺寸变更，Chromium 合成器
+    // 收到自相矛盾的 resize 序列，多 webview 的合成表面会出现持久黑屏。
+    // 必须先 unmaximize 退出 zoomed，再写入目标几何。
+    ipcMain.handle('window-apply-snap-zone', (_event, rect: { x?: unknown; y?: unknown; width?: unknown; height?: unknown }) => {
+        if (process.platform !== 'win32') return { success: false, error: '仅 Windows 支持' }
+        const win = getMainWindow()
+        if (!win || win.isDestroyed()) return { success: false, error: '窗口不可用' }
+        const fractions = [rect?.x, rect?.y, rect?.width, rect?.height]
+        if (!fractions.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1)) {
+            return { success: false, error: '非法的贴靠参数' }
+        }
+        const fx = rect.x as number
+        const fy = rect.y as number
+        const fw = rect.width as number
+        const fh = rect.height as number
+        if (fw <= 0 || fh <= 0 || fx + fw > 1.001 || fy + fh > 1.001) {
+            return { success: false, error: '非法的贴靠参数' }
+        }
+        const display = screen.getDisplayMatching(win.getBounds())
+        const area = display.workArea
+        if (win.isMaximized()) win.unmaximize()
+        win.setBounds({
+            x: Math.round(area.x + fx * area.width),
+            y: Math.round(area.y + fy * area.height),
+            width: Math.round(fw * area.width),
+            height: Math.round(fh * area.height)
+        })
+        return { success: true }
     })
 
     ipcMain.on('window-close', (event) => {

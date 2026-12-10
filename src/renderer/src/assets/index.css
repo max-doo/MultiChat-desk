@@ -250,14 +250,30 @@ body.web-html-fullscreen * {
   background: rgba(31, 31, 31, 0.3);
 }
 
-/* Windows/Linux 使用 JS IPC 拖动；macOS 使用原生 app-region。 */
+/* 窗口拖动命中模型：
+   主窗口（Windows/macOS）使用 Chromium 原生 app-region 拖动，标题栏空白区
+   由 OS 当作非客户区处理——这是 Windows 拖拽到屏幕边缘触发贴靠（snap）
+   与双击最大化/还原的唯一路径（JS IPC 拖动对 OS 不可见）。
+   Linux 的 app-region 实现不可靠（Chromium 长期缺陷），且 #quick / #diagnostics
+   等辅助窗口需要窗口内 DOM 拖拽（面板重排），仍走 JS IPC 拖动，
+   故原生命中按 body 类收敛：native-drag 仅作用于主窗口类页面。 */
 .drag-region {
   user-select: none;
 }
 
-/* Windows/Linux 仅作 JS 命中标记。 */
-.no-drag {
-  /* no-op */
+body.native-drag .drag-region {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+body.native-drag .no-drag,
+body.native-drag .drag-region button,
+body.native-drag .drag-region a,
+body.native-drag .drag-region input,
+body.native-drag .drag-region select,
+body.native-drag .drag-region textarea {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 
 .mac-titlebar {

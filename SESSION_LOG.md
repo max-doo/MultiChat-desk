@@ -32,6 +32,28 @@
   - `docs/agent/cli-image-generation-plan.md`
 - lesson: 后台隐藏窗口渲染 0x0，图片是否加载必须看 naturalWidth/naturalHeight，不能看布局尺寸
 
+### 04:12 | Codex
+
+- done: 知识库提炼：窗口拖动/最大化原生化的实证结论写入 KNOWLEDGE 窗口章节，INDEX 路由补充 snap/app-region 触发词
+- modified:
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+
+### 04:11 | Codex
+
+- done: Windows 贴靠/拖拽最大化原生实现：主窗口切换原生 app-region 拖动（支持拖到顶最大化、边缘贴靠、双击最大化/还原），最大化改走系统 zoom，新增最大化按钮悬停分屏布局浮层（Win11 6 组布局）+ window-apply-snap-zone IPC；移除 setBounds 伪最大化机器
+- context: worktree 实验验证后实施，scratch/ 下留存全部合成输入测试工具（snapdrag/snaptest3/screenblack 等）
+- decision: 采用原生 app-region 拖动替代 JS IPC 拖动（Windows 主窗口），辅助窗口(#quick/#diagnostics/#toolbar)与 Linux 保留 IPC 手动拖动——通过 body.native-drag 类按平台/窗口类型收敛 CSS
+- modified:
+  - `src/main/ipc/windowShell.ts`
+  - `src/main/webviewManager.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/components/HistoryDrawer.tsx`
+  - `src/renderer/src/main.tsx`
+- lesson: frameless 窗口黑屏根因是 zoomed 状态下 setBounds（两套几何所有权冲突），纯原生 maximize/贴靠无黑闪（实测黑像素 0-0.8%）；原生 drag 区域根因是 HistoryDrawer fixed inset-0 no-drag 覆盖全窗减去全部 drag 区；原生 HTMAXBUTTON 不可获得，Win11 分屏浮层必须自绘（参照 VS Code）；原生 drag 区命中=非客户区，DOM 事件不派发，拖区内交互元素必须 no-drag；flex-wrap+百分比绝对定位子项+border 导致 min-content 溢出换行，浮层宽度需计入边框
+
 ### 01:25 | codex
 
 - done: 同步 multideck-cli skill 的生图完成语义与新增 PLATFORM_LIMIT_REACHED 错误码

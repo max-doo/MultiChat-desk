@@ -78,6 +78,137 @@ function WindowsCaptionIcon({ name }: { name: WindowsCaptionIconName }): JSX.Ele
   )
 }
 
+// ---- Windows 贴靠布局浮层（snap layouts）----
+// frameless 窗口在 Windows 上无法获得原生 HTMAXBUTTON 命中，OS 的分屏浮层
+// 不会出现在自绘最大化按钮上，因此参照 VS Code 的做法自绘一个等价浮层。
+// 布局规格对齐 Windows 11 系统浮层的 6 组（对分 / 三栏 / 中列优先 / 四宫格 /
+// 左半右二 / 半列优先），zone 以 workArea 分数矩形表示，由主进程换算落位。
+interface SnapZoneRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+interface SnapLayoutGroup {
+  id: string
+  label: string
+  zones: SnapZoneRect[]
+}
+
+const SNAP_LAYOUT_GROUPS: SnapLayoutGroup[] = [
+  {
+    id: 'halves',
+    label: '左右对分',
+    zones: [
+      { x: 0, y: 0, width: 0.5, height: 1 },
+      { x: 0.5, y: 0, width: 0.5, height: 1 }
+    ]
+  },
+  {
+    id: 'thirds',
+    label: '三等分',
+    zones: [
+      { x: 0, y: 0, width: 1 / 3, height: 1 },
+      { x: 1 / 3, y: 0, width: 1 / 3, height: 1 },
+      { x: 2 / 3, y: 0, width: 1 / 3, height: 1 }
+    ]
+  },
+  {
+    id: 'center-priority',
+    label: '中列优先',
+    zones: [
+      { x: 0, y: 0, width: 0.25, height: 1 },
+      { x: 0.25, y: 0, width: 0.5, height: 1 },
+      { x: 0.75, y: 0, width: 0.25, height: 1 }
+    ]
+  },
+  {
+    id: 'quarters',
+    label: '四宫格',
+    zones: [
+      { x: 0, y: 0, width: 0.5, height: 0.5 },
+      { x: 0.5, y: 0, width: 0.5, height: 0.5 },
+      { x: 0, y: 0.5, width: 0.5, height: 0.5 },
+      { x: 0.5, y: 0.5, width: 0.5, height: 0.5 }
+    ]
+  },
+  {
+    id: 'half-and-split',
+    label: '左半右二',
+    zones: [
+      { x: 0, y: 0, width: 0.5, height: 1 },
+      { x: 0.5, y: 0, width: 0.5, height: 0.5 },
+      { x: 0.5, y: 0.5, width: 0.5, height: 0.5 }
+    ]
+  },
+  {
+    id: 'half-priority',
+    label: '半列优先',
+    zones: [
+      { x: 0, y: 0, width: 0.5, height: 1 },
+      { x: 0.5, y: 0, width: 0.25, height: 1 },
+      { x: 0.75, y: 0, width: 0.25, height: 1 }
+    ]
+  }
+]
+
+function SnapLayoutGroupPreview({
+  group,
+  onPick
+}: {
+  group: SnapLayoutGroup
+  onPick: (zone: SnapZoneRect) => void
+}): JSX.Element {
+  const [hovered, setHovered] = useState<number | null>(null)
+  return (
+    <div
+      className="relative h-11 w-[72px]"
+      title={group.label}
+      onMouseLeave={() => setHovered(null)}
+    >
+      {group.zones.map((zone, index) => {
+        const isHovered = hovered === index
+        return (
+          <button
+            key={index}
+            type="button"
+            aria-label={`${group.label} 第 ${index + 1} 区`}
+            onMouseEnter={() => setHovered(index)}
+            onClick={() => onPick(zone)}
+            className={`absolute rounded-[2px] border transition-colors duration-75 ${
+              isHovered
+                ? 'bg-primary/85 border-primary'
+                : 'bg-black/[0.18] dark:bg-white/[0.22] border-black/[0.28] dark:border-white/[0.35] hover:bg-black/[0.3] dark:hover:bg-white/[0.35]'
+            }`}
+            style={{
+              left: `calc(${zone.x * 100}% + 1px)`,
+              top: `calc(${zone.y * 100}% + 1px)`,
+              width: `calc(${zone.width * 100}% - 2px)`,
+              height: `calc(${zone.height * 100}% - 2px)`
+            }}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+function SnapLayoutsFlyout({ onPick }: { onPick: (zone: SnapZoneRect) => void }): JSX.Element {
+  return (
+    <div className="absolute right-0 top-full pt-1 z-popover">
+      {/* 固定宽度：absolute 容器的 shrink-to-fit 受 46px 按钮宽约束，
+          grid fr 列会被压缩，必须显式给定宽度
+          （3×72 预览 + 2×8 列间距 + 2×8 内边距 + 2×1 边框 = 250px）。 */}
+      <div className="glass-panel-heavy rounded-xl shadow-xl border border-white/60 dark:border-white/10 p-2 flex flex-wrap w-[250px] gap-2">
+        {SNAP_LAYOUT_GROUPS.map((group) => (
+          <SnapLayoutGroupPreview key={group.id} group={group} onPick={onPick} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 interface LayoutProps {
   children: ReactNode
 }
@@ -133,6 +264,9 @@ function UpdateBadge({ className = '' }: { className?: string }): JSX.Element | 
  */
 function Layout({ children }: LayoutProps): JSX.Element {
   const [isWindowMaximized, setIsWindowMaximized] = useState(false)
+  const [snapFlyoutOpen, setSnapFlyoutOpen] = useState(false)
+  const snapOpenTimerRef = useRef<number | null>(null)
+  const snapCloseTimerRef = useRef<number | null>(null)
 
   const { displayMode, setDisplayMode, resetPaneRatios, openSettings, closeSettings, settingsReturnPage, setHistoryOpen, productMode, setProductMode, currentPage, isNewSession, textInserted, activeModels, debateState } = useAppStore()
   const productModeConfig = useAppStore((s) => s.productModeConfig)
@@ -319,7 +453,8 @@ function Layout({ children }: LayoutProps): JSX.Element {
   )
 
   useEffect(() => {
-    if (window.api.platform === 'darwin') return
+    // Windows/macOS 主窗口走原生 app-region 拖动；这里只保留 Linux 的 IPC 手动拖动。
+    if (window.api.platform === 'darwin' || window.api.platform === 'win32') return
 
     const flushDragMove = () => {
       dragFrameRef.current = null
@@ -376,18 +511,59 @@ function Layout({ children }: LayoutProps): JSX.Element {
   useEffect(() => {
     if (window.api.platform !== 'win32') return
 
-    const updateMaximizedState = () => {
-      const tolerance = 2
-      setIsWindowMaximized(
-        window.outerWidth >= window.screen.availWidth - tolerance
-        && window.outerHeight >= window.screen.availHeight - tolerance
-      )
-    }
-
-    updateMaximizedState()
-    window.addEventListener('resize', updateMaximizedState)
-    return () => window.removeEventListener('resize', updateMaximizedState)
+    // 最大化状态由主进程原生 maximize/unmaximize 事件驱动，与 OS zoom 状态严格
+    // 一致（拖拽到顶、Win+Z 贴靠都会同步）；尺寸启发式仅作为渲染层启动时的初始值
+    // ——zoom 事件发生在页面加载前时会错过。
+    const tolerance = 2
+    setIsWindowMaximized(
+      window.outerWidth >= window.screen.availWidth - tolerance
+      && window.outerHeight >= window.screen.availHeight - tolerance
+    )
+    if (!window.api.onWindowZoomState) return
+    return window.api.onWindowZoomState((zoomed) => setIsWindowMaximized(zoomed))
   }, [])
+
+  // 分屏浮层的悬停开/关节流（对齐原生：悬停稍作停留再弹出，移出后给滑入浮层的时间）
+  useEffect(() => {
+    const handleEsc = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setSnapFlyoutOpen(false)
+    }
+    window.addEventListener('keydown', handleEsc)
+    return () => {
+      window.removeEventListener('keydown', handleEsc)
+      if (snapOpenTimerRef.current !== null) window.clearTimeout(snapOpenTimerRef.current)
+      if (snapCloseTimerRef.current !== null) window.clearTimeout(snapCloseTimerRef.current)
+    }
+  }, [])
+
+  const handleSnapAreaEnter = (): void => {
+    if (snapCloseTimerRef.current !== null) {
+      window.clearTimeout(snapCloseTimerRef.current)
+      snapCloseTimerRef.current = null
+    }
+    if (snapFlyoutOpen || snapOpenTimerRef.current !== null) return
+    snapOpenTimerRef.current = window.setTimeout(() => {
+      snapOpenTimerRef.current = null
+      setSnapFlyoutOpen(true)
+    }, 300)
+  }
+
+  const handleSnapAreaLeave = (): void => {
+    if (snapOpenTimerRef.current !== null) {
+      window.clearTimeout(snapOpenTimerRef.current)
+      snapOpenTimerRef.current = null
+    }
+    if (!snapFlyoutOpen || snapCloseTimerRef.current !== null) return
+    snapCloseTimerRef.current = window.setTimeout(() => {
+      snapCloseTimerRef.current = null
+      setSnapFlyoutOpen(false)
+    }, 250)
+  }
+
+  const handleSnapZonePick = (zone: { x: number; y: number; width: number; height: number }): void => {
+    setSnapFlyoutOpen(false)
+    void window.api.applySnapZone(zone)
+  }
 
 
   const renderEntryButtons = (compact = false): JSX.Element => (
@@ -470,15 +646,22 @@ function Layout({ children }: LayoutProps): JSX.Element {
       >
         <WindowsCaptionIcon name="minimize" />
       </button>
-      <button
-        type="button"
-        aria-label={isWindowMaximized ? '还原窗口' : '最大化窗口'}
-        title={isWindowMaximized ? '还原' : '最大化'}
-        onClick={() => window.api.maximizeWindow()}
-        className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06]"
+      <div
+        className="relative h-full"
+        onMouseEnter={handleSnapAreaEnter}
+        onMouseLeave={handleSnapAreaLeave}
       >
-        <WindowsCaptionIcon name={isWindowMaximized ? 'restore' : 'maximize'} />
-      </button>
+        <button
+          type="button"
+          aria-label={isWindowMaximized ? '还原窗口' : '最大化窗口'}
+          title={isWindowMaximized ? '还原' : '最大化'}
+          onClick={() => window.api.maximizeWindow()}
+          className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06]"
+        >
+          <WindowsCaptionIcon name={isWindowMaximized ? 'restore' : 'maximize'} />
+        </button>
+        {snapFlyoutOpen && <SnapLayoutsFlyout onPick={handleSnapZonePick} />}
+      </div>
       <button
         type="button"
         aria-label="关闭窗口"
@@ -506,23 +689,18 @@ function Layout({ children }: LayoutProps): JSX.Element {
         } relative w-full shrink-0 ${isWorkbenchView ? 'flex items-center' : 'grid items-center'} drag-region`}
         style={isWorkbenchView ? undefined : { gridTemplateColumns: '1fr auto 1fr' }}
         onPointerDown={(event) => {
-          if (window.api.platform === 'darwin' || event.button !== 0 || isFallbackDraggingRef.current) return
+          // Windows/macOS 主窗口由原生 app-region 拖动（OS 非客户区命中，支持贴靠与
+          // 双击最大化），此处的 IPC 手动拖动仅服务 Linux。
+          if (window.api.platform === 'darwin' || window.api.platform === 'win32' || event.button !== 0 || isFallbackDraggingRef.current) return
           const target = event.target
           // 排除通过 createPortal 挂到 document.body 的浮层/菜单（React 事件仍按组件树冒泡到此）
           if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
           if (target.closest('.no-drag, button, a, input, select, textarea')) return
 
-          // Windows/Linux 由 PointerCapture + IPC 负责拖动；macOS 使用原生 app-region。
+          // Linux 由 PointerCapture + IPC 负责拖动。
           isFallbackDraggingRef.current = true
           event.currentTarget.setPointerCapture(event.pointerId)
           window.api.windowDragStart()
-        }}
-        onDoubleClick={(event) => {
-          if (window.api.platform !== 'win32') return
-          const target = event.target
-          if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
-          if (target.closest('.no-drag, button, a, input, select, textarea')) return
-          window.api.maximizeWindow()
         }}
       >
         {isWorkbenchView ? (

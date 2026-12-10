@@ -19,6 +19,19 @@ window.addEventListener('unhandledrejection', (event) => {
   console.error('Unhandled Promise Rejection:', event.reason)
 })
 
+// 平台类用于按平台收敛 CSS；native-drag 只在主窗口类页面启用原生 app-region
+// 拖动——#quick / #diagnostics / #toolbar 辅助窗口仍走 JS IPC 拖动（面板内
+// DOM 拖拽依赖 pointer 事件，而原生 drag 区域在 Windows 上按非客户区命中、
+// 事件不进渲染进程）。
+const windowHash = window.location.hash
+const isAuxWindow = windowHash === '#quick' || windowHash === '#toolbar' || windowHash === '#diagnostics'
+if (window.api?.platform) {
+  document.body.classList.add(`platform-${window.api.platform}`)
+}
+if (!isAuxWindow && window.api?.platform === 'win32') {
+  document.body.classList.add('native-drag')
+}
+
 const showWorkerUiPlayground = import.meta.env.DEV && window.location.hash === '#dev-worker-ui'
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
