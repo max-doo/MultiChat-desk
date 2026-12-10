@@ -32,6 +32,11 @@ export interface WorkerTypeDef {
   /** 默认 turn 上限；调用参数 max_turns 优先于此值。 */
   defaultMaxTurns: number
   /**
+   * 并发配额类别：readonly = 不产生写锁争用，可高并发；
+   * writable = 与同 cwd 的写锁串行，并发过高只会互相等锁。
+   */
+  quotaClass: 'readonly' | 'writable'
+  /**
    * 严格 allowlist（含协议工具）；null = 不限工具（装配层退化为 +shell 修饰器）。
    * 占位符 __PLATFORM_SHELL__ 由 toolAllowlist() 替换为平台 shell 名。
    */
@@ -131,6 +136,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     summary: '快速代码侦察：定位相关文件、入口、数据流与风险，输出压缩为要点',
     instructions: SCOUT_INSTRUCTIONS,
     defaultMaxTurns: 50,
+    quotaClass: 'readonly',
     // scout 给 shell：rg/结构性命令极大提速侦察；写操作由 PermissionEngine 拦截。
     allowedTools: [...BASE_READONLY_TOOLS, SHELL, ...CHILD_PROTOCOL_TOOL_NAMES]
   },
@@ -140,6 +146,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     summary: '实施任务：写代码、改文件、跑验证；遇未批准决策点说明假设或上报',
     instructions: WORKER_INSTRUCTIONS,
     defaultMaxTurns: 80,
+    quotaClass: 'writable',
     allowedTools: null
   },
   reviewer: {
@@ -148,6 +155,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     summary: '对照任务/计划审查改动：正确性、覆盖、边界、复杂度，按严重度分级',
     instructions: REVIEWER_INSTRUCTIONS,
     defaultMaxTurns: 40,
+    quotaClass: 'readonly',
     // reviewer/oracle 不给 shell：职责不要求执行，缩小攻击面。
     allowedTools: [...BASE_READONLY_TOOLS, ...CHILD_PROTOCOL_TOOL_NAMES]
   },
@@ -157,6 +165,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     summary: '不动手，只挑战假设：指出方案风险、遗漏与更简单的替代路径',
     instructions: ORACLE_INSTRUCTIONS,
     defaultMaxTurns: 30,
+    quotaClass: 'readonly',
     allowedTools: [...BASE_READONLY_TOOLS, ...CHILD_PROTOCOL_TOOL_NAMES]
   },
   general: {
@@ -165,6 +174,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
     summary: '无特定角色约束的通用委派，行为接近主 Agent',
     instructions: GENERAL_INSTRUCTIONS,
     defaultMaxTurns: 80,
+    quotaClass: 'writable',
     allowedTools: null
   }
 }
@@ -207,7 +217,8 @@ export function workerTypeCatalogText(): string {
     .map((key) => {
       const def = WORKER_TYPES[key]
       // 轮次数字只保留在 subagent 的 max_turns 参数 description 一处，避免同事实两份文本漂移。
-      return `- ${def.id}：${def.summary}`
+      const quotaHint = def.quotaClass === 'readonly' ? '只读型，可高并发' : '写入型，并发较低'
+      return `- ${def.id}：${def.summary}（${quotaHint}）`
     })
     .join('\n')
 }

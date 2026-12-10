@@ -46,6 +46,8 @@ function textResult(text: string, details?: unknown, isError?: boolean): ToolRes
 
 /** 父侧工具的服务委托；集成层按父会话 sessionId 绑定实例。 */
 export interface ParentWorkerToolDelegate {
+  /** 单会话并发配额说明（服务侧事实来源，注入工具描述避免模型盲目批量派发）。 */
+  quotaSummary: () => string
   /** 派发/续跑登记（sync）；错误文本在 outcome.error。 */
   spawn: (params: Omit<SpawnWorkerParams, 'parentSessionId'>) => SpawnOutcome
   /** 前台收集：等待终结并返回结局。 */
@@ -93,10 +95,12 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
       `派发子 Agent（Worker）在隔离上下文中执行任务；Worker 看不到本次对话，` +
       `prompt 任务书必须写足背景：目标、文件路径、约束、验收标准。\n\n` +
       `可用的 Worker 类型：\n${workerTypeCatalogText()}\n\n` +
+      `${delegate.quotaSummary()}\n\n` +
       `前台（默认）等待完成、结果直接返回；run_in_background=true 后台运行，完成时收 <worker-notification>；` +
       `resume=worker_id 续跑既有 Worker（上下文保留）。`,
     promptGuidelines: [
       'Use run_in_background: true for parallel work you do not need immediately; you will be notified on completion.',
+      'Single-session background quota is finite but self-queuing: excess workers wait automatically, so dispatch independent read-only tasks freely instead of batching them yourself.',
       'description 用 2-8 个汉字概括任务（如"审查认证模块"、"侦察存储层"），它会显示在用户的 Worker 卡片上。',
     ],
     parameters: Type.Object({

@@ -115,7 +115,10 @@ export interface SubagentServiceDeps {
   cancelWorkerApprovals?: (workerId: string) => void
   /** 可调参数（默认见常量）；测试可覆盖。 */
   maxBackgroundConcurrent?: number
-  maxBackgroundPerParent?: number
+  /** 单会话只读型后台 Worker 配额（不争写锁，可高并发）。 */
+  maxBackgroundReadonlyPerParent?: number
+  /** 单会话写入型后台 Worker 配额（与同 cwd 写锁串行）。 */
+  maxBackgroundWritablePerParent?: number
   maxForegroundConcurrent?: number
   maxQueuedBackground?: number
   maxSpawnsPerRun?: number
@@ -126,11 +129,23 @@ export interface SubagentServiceDeps {
 
 // 常量
 
-const DEFAULT_MAX_BACKGROUND_CONCURRENT = 4
-const DEFAULT_MAX_BACKGROUND_PER_PARENT = 3
+/**
+ * 全局后台并发：每个 Worker 是一个完整 pi 会话，跑在 Electron 主进程 event loop 上，
+ * 与 webview/IPC 共享线程，数值不宜无上限抬高。
+ */
+const DEFAULT_MAX_BACKGROUND_CONCURRENT = 10
+/**
+ * 单会话配额按负载分类。只读型（scout/reviewer/oracle）不取写锁，瓶颈是模型响应；
+ * 写入型（worker/general）共享同 cwd 写锁，并发再高也只是互相等锁。
+ *
+ * 两者之和（6 + 2 = 8）必须小于全局上限（10）——否则单个会话可吃满全局槽位，
+ * 多侧边栏实例并存时后到的会话会被整体饿死，这正是按父会话配额的初衷。
+ */
+const DEFAULT_MAX_BACKGROUND_READONLY_PER_PARENT = 6
+const DEFAULT_MAX_BACKGROUND_WRITABLE_PER_PARENT = 2
 const DEFAULT_MAX_FOREGROUND_CONCURRENT = 2
 /** FIFO 队列容量上限，溢出直接返回错误文本（背压：主 Agent 应消化再派）。 */
-const DEFAULT_MAX_QUEUED_BACKGROUND = 8
+const DEFAULT_MAX_QUEUED_BACKGROUND = 16
 /** 单 run 累计派生上限（run 指父会话一次 agent run，agent_start 重置）。 */
 const DEFAULT_MAX_SPAWNS_PER_RUN = 32
 const DEFAULT_CONSUMED_RETENTION_MS = 10 * 60_000
@@ -346,17 +361,44 @@ export class WorkerEntry implements NotificationWorkerView {
   }
 }
 
-/** FIFO 并发准入闸（对照 concurrency-limiter.ts）：只知道活跃数与等待队列。 */
-class ConcurrencyGate {
-  private active = 0
-  private readonly pending: Array<{ start: () => void; settle: () => void }> = []
+/** 后台并发配额键：同一父会话下的 Worker 按读写类别分别计数。 */
+export type BackgroundQuotaClass = 'readonly' | 'writable'
 
-  constructor(private readonly getLimit: () => number) {}
+interface QueuedBackground {
+  parentSessionId: string
+  quotaClass: BackgroundQuotaClass
+  /** 排队期间被停止的 run 返回 false——补位时直接丢弃，不占队列也不占配额。 */
+  isActive: () => boolean
+  start: () => void
+  settle: () => void
+}
+
+/**
+ * 后台准入调度器：全局槽位 + 每会话每类配额，双层约束下按入队顺序扫描补位。
+ *
+ * 单一 FIFO 队列不够用——排在前面的任务可能因自己的会话配额满而卡住，却挡着
+ * 后面本可启动的任务。因此每次补位从队首线性扫描，跳过配额已满的条目；扫描到
+ * 无可启动项即停（保持先来先得的相对顺序）。
+ */
+class BackgroundScheduler {
+  private readonly pending: QueuedBackground[] = []
+  private readonly activeByParent = new Map<string, Record<BackgroundQuotaClass, number>>()
+  private active = 0
+
+  constructor(
+    private readonly getGlobalLimit: () => number,
+    private readonly getParentLimit: (quotaClass: BackgroundQuotaClass) => number
+  ) {}
 
   get queuedCount(): number { return this.pending.length }
 
-  /** 入队；slot 空闲即同步启动。promise 随任务 settle（被 clear 丢弃则提前 resolve）。 */
-  schedule(task: () => Promise<void>): Promise<void> {
+  /** 入队；有空位即同步启动。promise 随任务 settle（被 clear 丢弃则提前 resolve）。 */
+  schedule(
+    parentSessionId: string,
+    quotaClass: BackgroundQuotaClass,
+    isActive: () => boolean,
+    task: () => Promise<void>
+  ): Promise<void> {
     let resolvePromise!: () => void
     let rejectPromise!: (err: unknown) => void
     const promise = new Promise<void>((resolve, reject) => {
@@ -364,12 +406,17 @@ class ConcurrencyGate {
       rejectPromise = reject
     })
     this.pending.push({
+      parentSessionId,
+      quotaClass,
+      isActive,
       start: () => {
         this.active++
+        this.claim(parentSessionId, quotaClass)
         task()
           .then(resolvePromise, rejectPromise)
           .finally(() => {
             this.active--
+            this.release(parentSessionId, quotaClass)
             this.recheck()
           })
       },
@@ -380,9 +427,19 @@ class ConcurrencyGate {
   }
 
   recheck(): void {
-    while (this.active < this.getLimit()) {
-      const next = this.pending.shift()
-      if (!next) break
+    let index = 0
+    while (index < this.pending.length && this.active < this.getGlobalLimit()) {
+      const next = this.pending[index]
+      if (!next.isActive()) {
+        this.pending.splice(index, 1)
+        next.settle()
+        continue
+      }
+      if (this.parentActive(next.parentSessionId, next.quotaClass) >= this.getParentLimit(next.quotaClass)) {
+        index++
+        continue
+      }
+      this.pending.splice(index, 1)
       next.start()
     }
   }
@@ -390,6 +447,23 @@ class ConcurrencyGate {
   /** 丢弃全部等待任务（shutdown 路径）。 */
   clear(): void {
     for (const task of this.pending.splice(0)) task.settle()
+  }
+
+  private claim(parentSessionId: string, quotaClass: BackgroundQuotaClass): void {
+    const counts = this.activeByParent.get(parentSessionId) ?? { readonly: 0, writable: 0 }
+    counts[quotaClass]++
+    this.activeByParent.set(parentSessionId, counts)
+  }
+
+  private release(parentSessionId: string, quotaClass: BackgroundQuotaClass): void {
+    const counts = this.activeByParent.get(parentSessionId)
+    if (!counts) return
+    counts[quotaClass] = Math.max(0, counts[quotaClass] - 1)
+    if (counts.readonly === 0 && counts.writable === 0) this.activeByParent.delete(parentSessionId)
+  }
+
+  private parentActive(parentSessionId: string, quotaClass: BackgroundQuotaClass): number {
+    return this.activeByParent.get(parentSessionId)?.[quotaClass] ?? 0
   }
 }
 
@@ -453,13 +527,14 @@ export class SubagentService {
   private readonly workers = new Map<string, WorkerEntry>()
   private readonly gates = new Map<string, WorkerNotificationGate>()
   private readonly spawnCountByParent = new Map<string, number>()
-  private readonly backgroundGate: ConcurrencyGate
+  private readonly backgroundScheduler: BackgroundScheduler
   private foregroundActive = 0
   private readonly sweepTimer: ReturnType<typeof setInterval>
   private disposed = false
 
   private readonly maxBackgroundConcurrent: number
-  private readonly maxBackgroundPerParent: number
+  private readonly maxBackgroundReadonlyPerParent: number
+  private readonly maxBackgroundWritablePerParent: number
   private readonly maxForegroundConcurrent: number
   private readonly maxQueuedBackground: number
   private readonly maxSpawnsPerRun: number
@@ -468,13 +543,20 @@ export class SubagentService {
 
   constructor(private readonly deps: SubagentServiceDeps) {
     this.maxBackgroundConcurrent = deps.maxBackgroundConcurrent ?? DEFAULT_MAX_BACKGROUND_CONCURRENT
-    this.maxBackgroundPerParent = deps.maxBackgroundPerParent ?? DEFAULT_MAX_BACKGROUND_PER_PARENT
+    this.maxBackgroundReadonlyPerParent =
+      deps.maxBackgroundReadonlyPerParent ?? DEFAULT_MAX_BACKGROUND_READONLY_PER_PARENT
+    this.maxBackgroundWritablePerParent =
+      deps.maxBackgroundWritablePerParent ?? DEFAULT_MAX_BACKGROUND_WRITABLE_PER_PARENT
     this.maxForegroundConcurrent = deps.maxForegroundConcurrent ?? DEFAULT_MAX_FOREGROUND_CONCURRENT
     this.maxQueuedBackground = deps.maxQueuedBackground ?? DEFAULT_MAX_QUEUED_BACKGROUND
     this.maxSpawnsPerRun = deps.maxSpawnsPerRun ?? DEFAULT_MAX_SPAWNS_PER_RUN
     this.consumedRetentionMs = deps.consumedRetentionMs ?? DEFAULT_CONSUMED_RETENTION_MS
     this.unconsumedRetentionMs = deps.unconsumedRetentionMs ?? DEFAULT_UNCONSUMED_RETENTION_MS
-    this.backgroundGate = new ConcurrencyGate(() => this.maxBackgroundConcurrent)
+    this.backgroundScheduler = new BackgroundScheduler(
+      () => this.maxBackgroundConcurrent,
+      (quotaClass) =>
+        quotaClass === 'readonly' ? this.maxBackgroundReadonlyPerParent : this.maxBackgroundWritablePerParent
+    )
     this.sweepTimer = setInterval(() => this.sweep(), deps.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS)
     this.sweepTimer.unref?.()
   }
@@ -483,6 +565,15 @@ export class SubagentService {
 
   getWorker(workerId: string): WorkerEntry | undefined {
     return this.workers.get(workerId)
+  }
+
+  /** 注入 subagent 工具描述的单会话配额说明（事实来源即调度器限额，避免文案漂移）。 */
+  quotaSummaryText(): string {
+    return (
+      `单会话后台配额：只读型（scout/reviewer/oracle）最多 ${this.maxBackgroundReadonlyPerParent} 个，` +
+      `写入型（worker/general）最多 ${this.maxBackgroundWritablePerParent} 个。` +
+      `超出配额会自动排队、完成一个补位一个，无需分批或轮询。`
+    )
   }
 
   listByParent(parentSessionId: string): WorkerEntry[] {
@@ -565,14 +656,8 @@ export class SubagentService {
 
     // ---- 并发门槛 ----
     if (isBackground) {
-      const perParent = this.countActiveBackground(params.parentSessionId)
-      if (perParent >= this.maxBackgroundPerParent) {
-        return {
-          error: `该会话名下已有 ${perParent} 个后台 Worker 在运行/排队（单会话上限 ${this.maxBackgroundPerParent}）。请先收集或停止部分 Worker 再派发。`,
-          notes
-        }
-      }
-      if (this.backgroundGate.queuedCount >= this.maxQueuedBackground) {
+      // 配额满不再报错：进入排队，空位打开时自动补位。只有队列本身溢出才拒绝。
+      if (this.backgroundScheduler.queuedCount >= this.maxQueuedBackground) {
         return {
           error: `后台 Worker 排队已满（${this.maxQueuedBackground} 个等待中）。请先收集已有 Worker 的结果或停止部分 Worker。`,
           notes
@@ -604,9 +689,12 @@ export class SubagentService {
     }
 
     if (isBackground) {
-      // 经 FIFO 闸排队；被停止的 queued run 在空位打开时 thunk 检查 active 直接 no-op。
-      entry.promise = this.backgroundGate.schedule(() =>
-        entry.currentRun.active ? this.runInitial(entry, exec) : Promise.resolve()
+      // 经配额调度器排队；被停止的 queued run 在空位打开时 thunk 检查 active 直接 no-op。
+      entry.promise = this.backgroundScheduler.schedule(
+        entry.parentSessionId,
+        entry.typeDef.quotaClass,
+        () => entry.currentRun.active,
+        () => (entry.currentRun.active ? this.runInitial(entry, exec) : Promise.resolve())
       )
     } else {
       this.foregroundActive++
@@ -617,16 +705,6 @@ export class SubagentService {
       })
     }
     return { workerId: id, notes, status: entry.currentRun.status }
-  }
-
-  /** 父会话名下的活跃后台 Worker 数（running + queued；含续跑占位）。 */
-  private countActiveBackground(parentSessionId: string): number {
-    let count = 0
-    for (const worker of this.workers.values()) {
-      if (worker.parentSessionId !== parentSessionId) continue
-      if (worker.currentRun.inBackground && worker.currentRun.active) count++
-    }
-    return count
   }
 
   /**
@@ -857,7 +935,8 @@ export class SubagentService {
     const run = entry.currentRun
     if (run.status === 'queued') {
       run.stopQueued()
-      // 调度闸的 thunk 启动时检查 active，成为 no-op——不会重新启动。
+      // 调度器 recheck 会丢弃 isActive=false 的条目并释放队列位，同时补位后面的任务。
+      this.backgroundScheduler.recheck()
       this.emit(entry, 'completed')
       if (run.inBackground) this.gateFor(entry.parentSessionId)?.sendCompletion(entry, run)
       return { ok: true, text: `Worker ${workerId} 已在排队中被停止（从未开始执行）。` }
@@ -896,11 +975,7 @@ export class SubagentService {
       : normalizeMaxTurns(entry.typeDef.defaultMaxTurns)
 
     if (isBackground) {
-      const perParent = this.countActiveBackground(params.parentSessionId)
-      if (perParent >= this.maxBackgroundPerParent) {
-        return { error: `该会话后台 Worker 并发配额已满（上限 ${this.maxBackgroundPerParent}）。`, notes }
-      }
-      if (this.backgroundGate.queuedCount >= this.maxQueuedBackground) {
+      if (this.backgroundScheduler.queuedCount >= this.maxQueuedBackground) {
         return { error: `后台 Worker 排队已满（${this.maxQueuedBackground}）。`, notes }
       }
     } else if (this.foregroundActive >= this.maxForegroundConcurrent) {
@@ -936,7 +1011,12 @@ export class SubagentService {
     }
 
     if (isBackground) {
-      entry.promise = this.backgroundGate.schedule(startThunk)
+      entry.promise = this.backgroundScheduler.schedule(
+        entry.parentSessionId,
+        entry.typeDef.quotaClass,
+        () => run.active,
+        startThunk
+      )
     } else {
       this.foregroundActive++
       entry.promise = startThunk().finally(() => {
@@ -1198,7 +1278,7 @@ export class SubagentService {
     if (this.disposed) return
     this.disposed = true
     clearInterval(this.sweepTimer)
-    this.backgroundGate.clear()
+    this.backgroundScheduler.clear()
     for (const gate of this.gates.values()) gate.dispose()
     this.gates.clear()
     const teardowns: Array<Promise<void>> = []

@@ -960,6 +960,7 @@ export class AgentSessionService {
   private async createParentWorkerToolSet(parentSessionId: string): Promise<unknown[]> {
     const service = this.subagentService
     const tools = await createParentWorkerTools({
+      quotaSummary: () => service.quotaSummaryText(),
       spawn: (params) => service.spawnWorker({ ...params, parentSessionId }),
       waitForResult: (workerId, signal) => service.waitForResult(workerId, signal),
       getResult: (workerId) => service.getResult(workerId),
@@ -1277,7 +1278,7 @@ export class AgentSessionService {
       getParentHandle: (parentSessionId) => this.buildParentHandle(parentSessionId),
       emitChanged: (payload) => this.handleWorkerChanged(payload),
       // 全局后台并发上限：config 键 agent_worker_max_concurrent，
-      // 不设 UI；非法值回落默认 4，并夹紧到 1-16 的合理区间。
+      // 不设 UI；非法值回落默认值，并夹紧到 1-16 的合理区间。
       maxBackgroundConcurrent: (() => {
         const raw = Number(this.store.get('agent_worker_max_concurrent'))
         if (!Number.isFinite(raw) || raw < 1) return undefined
