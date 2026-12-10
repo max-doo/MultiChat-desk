@@ -2,6 +2,27 @@
 
 ## 2026-12-10
 
+### 22:49 | Codex
+
+- done: 放大 markdown 无序列表圆点并修正首行垂直对齐：原生 ::marker 基线对齐对 CJK 光学中心偏低，改为 ::before 自绘圆点锚定首行行盒中线
+- modified:
+  - `src/renderer/src/components/workbench/agent/MarkdownRenderer.tsx`
+  - `src/renderer/src/components/ModelOutputCard.tsx`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/assets/index.css`
+- lesson(promoted): 原生 ::marker 与首行基线对齐且 font-size 在 Chromium 级联不稳定，要可控的项目符号尺寸与垂直对齐须放弃 ::marker 改 ::before 自绘；注意 font-size:0 会把 lh 单位归零，lh 依赖非零字号；BN 默认 content 字符用 (0,5,0) 结构选择器写入，普通类选择器覆盖不了 content，需用 font-size:0 旁路
+
+### 22:07 | Codex
+
+- done: 重排 Agent 设置：新增会话标签并迁入会话自动命名与 Agent 任务通知；原能力标签改为 Skill 和 MCP；压缩浏览器历史设置卡片为单行布局
+- context: 用户认为会话自动命名不应混在模型与供应商中，并要求将通用设置中的 Agent 通知一并迁入会话标签
+- decision: 会话相关行为集中到 Agent/会话标签：自动命名与任务通知同组，能力标签聚焦 Skill 与 MCP
+- modified:
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentSessionNamingSettings.tsx`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/components/free/web/history/BrowserHistorySettings.tsx`
+
 ### 21:20 | Codex
 
 - done: 调整置顶标记到标题行最右侧

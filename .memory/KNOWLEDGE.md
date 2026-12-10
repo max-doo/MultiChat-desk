@@ -578,6 +578,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **HTML5 全屏的 fixed inset-0 覆盖层会被任何祖先 backdrop-filter/filter/transform 形成包含块（2026-12-09 浏览器面板验收实证）**：`backdrop-filter`（哪怕只是 `.glass-panel` 常驻模糊）在 Chromium 中会让后代 `position:fixed` 不再相对视口定位，导致面板容器虽加了 `fixed inset-0 z-modal` 仍被约束在原 pane 矩形内；Electron webview guest 的 HTML 全屏画面又可能经独立合成路径视觉上铺满屏幕，截图与真实用户观感会掩盖 DOM 布局缺陷。验收必须同时检查宿主 DOM rect 与祖先链 computed style，不能只信截图；实现侧在全屏态需要移除/旁路该祖先链上的 backdrop-filter，或保证 fixed 容器不落在其内部。
 
+- **无序列表项目符号要可控的尺寸与垂直对齐必须放弃原生 `::marker` 改 `::before` 自绘圆点**（2026-12-10 用户反馈实证）：原生 `::marker` 与首行是基线对齐，`•` 字形视觉中心按拉丁 x-height 设计，相对 CJK 字形光学中心（em 中段偏上）系统性偏低；且 `::marker` 的 font-size 级联在 Chromium 中不稳定，Tailwind `marker:` 变体叠任意变体 `[&>li]::marker` 直接不编译。统一方案：`ul{list-style:none}`，`li::before` 绝对定位 6px 实心圆点，`top: calc((1lh - 6px) / 2)` 锚定首行行盒中线（多行换行也保持钉在首行）。两个必坑：`font-size:0` 会把 `lh` 单位归零（lh 依赖非零字号），BN 编辑器伪元素消字用 font-size:0 时 margin-top 必须写死像素值（编辑器行高是设计 token 定值 24px → 9px）；BN 默认 `content:"•"` 经 (0,5,0) 结构选择器写入，普通类选择器覆盖不了 content，用 font-size:0 旁路而不是与其缠斗特异性。应用面：`MarkdownRenderer`（mc-md-ul）、`ModelOutputCard`（mc-prose）、bnTheme.css 编辑器三处统一，浅色 #2563eb / 暗色 #60a5fa。验收用 CDP 注入探针 DOM + 视口截图裁剪放大比对，注意 Page.captureScreenshot 在 Electron 偶发挂起需重试。
+
 ### 窗口、划词与快捷键
 
 - **划词悬浮条（选区胶囊）点击防坍缩与活 Range 重测**：浮层容器 onMouseDown preventDefault，浏览器就不会在按钮 click 前折叠选区或夺走焦点，选中文本仍须在捕获点（selectionchange/mouseup）冻结进 state 兜底——click 之后 selection 是否还在不影响动作。克隆 Range 的端点是活引用：排版/滚动/流式输出改变文档后，直接读 cloneRange 的 getBoundingClientRect 即为当前视口坐标，重测写 DOM style（不经 React 重渲染）；端点宿主 isConnected 为 false（会话切换等）时必须丢弃捕获，否则胶囊钉在视口尸体坐标上。拖拽划词进行中要用 mousedown/mouseup 门控 selectionchange，避免胶囊跟随鼠标抖动。实现参照 AgentReplySelectionCapsule.tsx（Agent 回复正文 data-agent-reply 为捕获边界）。
