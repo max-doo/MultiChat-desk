@@ -55,6 +55,7 @@ docs/
 - [agent/agent-cli-dev-plan.md](agent/agent-cli-dev-plan.md) — CLI 任务链路总设计
 - [agent/cli-image-generation-plan.md](agent/cli-image-generation-plan.md) — CLI 图片生成
 - [agent/agent-sidebar-dev-plan.md](agent/agent-sidebar-dev-plan.md) / [agent-sidebar-dev-plan-review.md](agent/agent-sidebar-dev-plan-review.md) / [agent-sidebar-ui-research.md](agent/agent-sidebar-ui-research.md) — Agent 侧栏方案、评审与 UI 调研
+- [agent/agent-settings-information-architecture-plan.md](agent/agent-settings-information-architecture-plan.md) — Agent 设置页信息架构改造：导航合并、权限分组、深链兼容与验收标准
 - [agent/agent-provider-model-context-design.md](agent/agent-provider-model-context-design.md) — 供应商、模型与上下文管理
 - [agent/agent-context-compression-plan.md](agent/agent-context-compression-plan.md) — 上下文压缩分层
 - [agent/agent-shell-encoding-design.md](agent/agent-shell-encoding-design.md) — Shell 编码处理
@@ -94,6 +95,7 @@ docs/
 - [workbench/workbench-editor-browser-tab-impl-plan.md](workbench/workbench-editor-browser-tab-impl-plan.md) — 文档工作台编辑区网页标签、外链路由与 Browser use 落点实施方案
 - [workbench/browser-chrome-parity-dev-plan.md](workbench/browser-chrome-parity-dev-plan.md) — 浏览器面板 Chrome 体验对齐：快捷键、地址栏联想、右键菜单、链接原生导航、站点权限、下载与全屏
 - [workbench/workbench-archive-support-plan.md](workbench/workbench-archive-support-plan.md) — 压缩包浏览与解压（zip 走 jszip + tar 家族走系统 tar，零新增依赖，含实测依据）
+- [workbench/workbench-media-preview-plan.md](workbench/workbench-media-preview-plan.md) — 媒体预览（mp4/mkv/webm/mp3/flac 等，Chromium 原生解码零新增依赖，含协议 Range 改造与图标方案）
 
 ### mindmap/ — 思维导图
 
