@@ -2,6 +2,30 @@
 
 ## 2026-12-10
 
+### 21:20 | Codex
+
+- done: 调整置顶标记到标题行最右侧
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+
+### 21:18 | Codex
+
+- done: 沉淀会话历史置顶的架构经验
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+
+### 21:17 | Codex
+
+- done: 对话历史支持持久化置顶
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+
 ### 21:04 | Codex
 
 - done: 分组提交当前全部未提交改动：媒体预览、性能保活、Markdown 解析、Agent 运行时/消息流、设置页 IA 与记忆记录

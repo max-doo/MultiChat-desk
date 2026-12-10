@@ -1125,6 +1125,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **Agent 消息区横向滚动条优先检查 Markdown 内联代码的固有宽度**：`InlineFileCode` 在长路径文件树未命中或磁盘不存在时回退为 `inline-block` 的 `<code>`；若缺少 `max-w-full break-all`，长文件名会按 min-content 撑宽消息区。`overflow-y-auto` 在 CSS 计算后会使 `overflow-x` 变为 auto，最终出现底部横向滚动条。修复需同时约束 inline-code 折行，并在消息滚动容器显式 `overflow-x-hidden`。排查时用 CDP 对比消息 viewport 的 `clientWidth/scrollWidth`，注入同款长路径即可复现。
 
+- **会话历史置顶必须是展示层持久化元数据，不能复用运行时会话 pin（2026-12-10 实证）**：`AgentSessionService.pinnedSessions` 的语义是「UI 挂载中，豁免 MAX_IDLE 空闲淘汰」，属于资源生命周期；历史置顶只是用户排序偏好，必须单独持久化 session id 集合（`agent_pinned_history_session_ids`），在 `listSessions` 投影 `pinned` 并按 pinned-first + updatedAt 排序，删除会话时同步清理。渲染层排序要同时覆盖搜索扁平列表与 fork 分组树：子会话置顶会让祖先分支上移，组内仍按置顶优先。混用会让置顶变成会话永不淘汰，或关闭历史 popover 就丢失置顶。
+
 ### 本地 Agent 压缩时序（pi 内核契约）
 
 改动任何压缩触发、排队或与 run 生命周期交互的代码前必须核对本节内核事实（pi-coding-agent v1.6 fork，`dist/core/agent-session.js`）：
