@@ -54,7 +54,7 @@ export async function createImageGenTool(workspaceCwd?: string) {
     `1. 必须真正以参考图为输入进行生图（不要在回复里只给文字描述或 ASCII 示意）。\n` +
     `2. 生成完成后把图片作为本次回复的产物输出；回复正文可以只写一句完成说明。`
 
-  const POLL_INTERVAL_MS = 2_000
+  const POLL_INTERVAL_MS = 500
 
   async function resolvePlatform(requested: string): Promise<string> {
     if (requested !== 'auto') return requested
@@ -75,7 +75,7 @@ export async function createImageGenTool(workspaceCwd?: string) {
     return pick.id
   }
 
-  async function waitTerminal(taskId: string, signal: AbortSignal | undefined): Promise<AgentTaskView> {
+  async function waitTerminal(taskId: string, signal: AbortSignal | undefined, onProgress?: (view: AgentTaskView) => void): Promise<AgentTaskView> {
     for (;;) {
       if (signal?.aborted) {
         await agentTaskService.cancel(taskId).catch(() => null)
@@ -83,8 +83,14 @@ export async function createImageGenTool(workspaceCwd?: string) {
       }
       const view = await agentTaskService.getView(taskId)
       if (!view) throw new Error(`任务不存在: ${taskId}`)
+      onProgress?.(view)
       if (isAgentTaskTerminal(view.phase)) return view
-      await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, POLL_INTERVAL_MS)
+        const onAbort = (): void => { clearTimeout(timer); reject(new Error('image_gen 已被取消')) }
+        signal?.addEventListener('abort', onAbort, { once: true })
+        if (signal) setTimeout(() => signal.removeEventListener('abort', onAbort), POLL_INTERVAL_MS + 50)
+      })
     }
   }
 
@@ -122,7 +128,7 @@ export async function createImageGenTool(workspaceCwd?: string) {
       conversationUrl: Type.Optional(Type.String()),
       imageError: Type.Optional(Type.String())
     }),
-    async execute(_toolCallId: string, params: ImageGenParams, signal: AbortSignal | undefined): Promise<AgentToolResult<Record<string, unknown>>> {
+    async execute(_toolCallId: string, params: ImageGenParams, signal: AbortSignal | undefined, onUpdate?: (update: AgentToolResult<Record<string, unknown>>) => void): Promise<AgentToolResult<Record<string, unknown>>> {
       const platform = await resolvePlatform(params.platform ?? 'auto')
       const timeoutMs = params.timeout_sec ? Math.round(params.timeout_sec * 1000) : AGENT_TASK_DEFAULT_TIMEOUT_MS
       const images = Array.isArray(params.images) ? params.images.filter((v) => typeof v === 'string' && v.trim().length > 0) : []
@@ -148,7 +154,12 @@ export async function createImageGenTool(workspaceCwd?: string) {
         }
       }
 
-      const view = await waitTerminal(submit.data.taskId, signal)
+      const view = await waitTerminal(submit.data.taskId, signal, (state) => {
+        onUpdate?.({
+          content: [{ type: 'text', text: `image_gen 正在执行：${state.phase}` }],
+          details: { taskId: state.taskId, phase: state.phase }
+        })
+      })
       if (view.phase !== 'done') {
         const msg = view.error ? `${view.error.code}: ${view.error.message}` : `任务终态=${view.phase}`
         if (view.error?.code === 'PLATFORM_LIMIT_REACHED') {

@@ -54,7 +54,7 @@ export async function createWebSearchTool() {
     `4. 如果不同来源说法冲突，列出分歧点。\n` +
     `5. 用 Markdown 格式回复。`
 
-  const POLL_INTERVAL_MS = 2_000
+  const POLL_INTERVAL_MS = 500
 
   // 认证类终态可换下一个候选平台重试：这些失败只说明该平台登录态不可用，
   // 其他平台不受影响。PAGE_NOT_READY 的文案也明确指向登录态问题，一并纳入。
@@ -113,7 +113,7 @@ export async function createWebSearchTool() {
     return [...urls].filter((u) => !/\.(png|jpe?g|gif|webp|svg|ico)($|\?)/i.test(u)).slice(0, 30)
   }
 
-  async function waitTerminal(taskId: string, signal: AbortSignal | undefined): Promise<AgentTaskView> {
+  async function waitTerminal(taskId: string, signal: AbortSignal | undefined, onProgress?: (view: AgentTaskView) => void): Promise<AgentTaskView> {
     for (;;) {
       if (signal?.aborted) {
         await agentTaskService.cancel(taskId).catch(() => null)
@@ -121,8 +121,14 @@ export async function createWebSearchTool() {
       }
       const view = await agentTaskService.getView(taskId)
       if (!view) throw new Error(`任务不存在: ${taskId}`)
+      onProgress?.(view)
       if (isAgentTaskTerminal(view.phase)) return view
-      await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, POLL_INTERVAL_MS)
+        const onAbort = (): void => { clearTimeout(timer); reject(new Error('web_search 已被取消')) }
+        signal?.addEventListener('abort', onAbort, { once: true })
+        if (signal) setTimeout(() => signal.removeEventListener('abort', onAbort), POLL_INTERVAL_MS + 50)
+      })
     }
   }
 
@@ -162,7 +168,7 @@ export async function createWebSearchTool() {
       replyFile: Type.Optional(Type.String()),
       conversationUrl: Type.Optional(Type.String())
     }),
-    async execute(_toolCallId: string, params: WebSearchParams, signal: AbortSignal | undefined): Promise<AgentToolResult<Record<string, unknown>>> {
+    async execute(_toolCallId: string, params: WebSearchParams, signal: AbortSignal | undefined, onUpdate?: (update: AgentToolResult<Record<string, unknown>>) => void): Promise<AgentToolResult<Record<string, unknown>>> {
       const research = params.research === true
       const isAuto = (params.platform ?? 'auto') === 'auto'
       const candidates = await resolveCandidates(params.platform ?? 'auto', research)
@@ -211,7 +217,12 @@ export async function createWebSearchTool() {
           }
         }
 
-        const view = await waitTerminal(submit.data.taskId, signal)
+        const view = await waitTerminal(submit.data.taskId, signal, (state) => {
+          onUpdate?.({
+            content: [{ type: 'text', text: `web_search 正在执行：${state.phase}` }],
+            details: { taskId: state.taskId, phase: state.phase }
+          })
+        })
         if (view.phase !== 'done') {
           const msg = view.error ? `${view.error.code}: ${view.error.message}` : `任务终态=${view.phase}`
           if (isAuthFailure(view.error?.code, view.error?.message)) {

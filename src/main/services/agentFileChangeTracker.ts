@@ -21,7 +21,7 @@ export const MAX_BASELINE_BLOB_BYTES = 10 * 1024 * 1024
 const MAX_DIFF_BYTES = 512 * 1024
 
 const MAX_WORKSPACE_SCAN_FILES = 10_000
-const MAX_WORKSPACE_SCAN_MS = 300
+const MAX_WORKSPACE_SCAN_MS = 750
 /**
  * Total bytes of file content the pre-shell scan may hold in memory for revert
  * baselines. Per-file reads still obey `MAX_BASELINE_BLOB_BYTES`; files beyond
@@ -291,7 +291,7 @@ export function computeLineDiffCounts(
  */
 export async function scanWorkspaceMetadata(
   cwd: string,
-  options?: { captureContent?: boolean }
+  options?: { captureContent?: boolean; signal?: AbortSignal }
 ): Promise<Map<string, WorkspaceFileMeta> | null> {
   const root = resolve(cwd)
   const startedAt = Date.now()
@@ -301,7 +301,7 @@ export async function scanWorkspaceMetadata(
   let aborted = false
 
   const walk = async (dir: string, relPrefix: string): Promise<void> => {
-    if (aborted) return
+    if (aborted || options?.signal?.aborted) return
     if (files.size >= MAX_WORKSPACE_SCAN_FILES || Date.now() - startedAt > MAX_WORKSPACE_SCAN_MS) {
       aborted = true
       return
@@ -337,7 +337,7 @@ export async function scanWorkspaceMetadata(
     if (regularFiles.length > 0) {
       await Promise.all(
         regularFiles.map(async (f) => {
-          if (aborted) return
+           if (aborted || options?.signal?.aborted) return
           try {
             // Read content BEFORE stat when within the per-file budget window:
             // the sha1 that proves identity at revert time is derived from the
@@ -382,7 +382,7 @@ export async function scanWorkspaceMetadata(
       )
     }
 
-    if (aborted || Date.now() - startedAt > MAX_WORKSPACE_SCAN_MS) {
+    if (aborted || options?.signal?.aborted || Date.now() - startedAt > MAX_WORKSPACE_SCAN_MS) {
       aborted = true
       return
     }
@@ -394,7 +394,7 @@ export async function scanWorkspaceMetadata(
   }
 
   await walk(root, '')
-  return aborted ? null : files
+  return aborted || options?.signal?.aborted ? null : files
 }
 
 export interface WorkspaceMetadataDiff {
