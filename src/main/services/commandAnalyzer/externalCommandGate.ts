@@ -47,11 +47,28 @@ export function looksLikeInspectablePath(
 }
 
 const SAFE_GIT_SIMPLE_SUBS = new Set([
-  'status', 'log', 'diff', 'show', 'rev-parse', 'describe', 'ls-files', 'blame', 'shortlog'
+  'status', 'log', 'diff', 'show', 'rev-parse', 'describe', 'ls-files', 'blame', 'shortlog',
+  'ls-tree', 'rev-list', 'merge-base', 'show-ref', 'for-each-ref', 'count-objects',
+  'check-ignore', 'name-rev', 'var', 'diff-tree'
 ])
 
 const SAFE_GIT_CONFIG_KEYS = new Set([
   'core.quotepath', 'color.ui', 'i18n.logoutputencoding', 'i18n.commitencoding'
+])
+
+const SAFE_GIT_CONFIG_READ_ACTIONS = new Set([
+  '--get', '--get-all', '--get-regexp', '--list', '-l'
+])
+
+const SAFE_GIT_CONFIG_READ_MODIFIERS = new Set([
+  '--global', '--local', '--system', '--worktree',
+  '--show-origin', '--show-scope', '--name-only', '--null', '-z',
+  '--includes', '--no-includes', '--fixed-value',
+  '--bool', '--int', '--bool-or-int', '--path', '--expiry-date'
+])
+
+const SAFE_GIT_CONFIG_VALUE_OPTIONS = new Set([
+  '--file', '--blob', '--type', '--default'
 ])
 
 const SAFE_NPM_SUBS = new Set([
@@ -65,6 +82,66 @@ export interface ExternalGateResult {
 }
 
 const DENY: ExternalGateResult = { allowed: false, pathArgs: [] }
+
+function hasGitOutputFlag(args: readonly string[]): boolean {
+  return args.some((arg) => {
+    const l = arg.toLowerCase()
+    return (
+      l === '--output' ||
+      l.startsWith('--output=') ||
+      l === '-o' ||
+      (l.startsWith('-o') && l.length > 2 && !l.startsWith('--'))
+    )
+  })
+}
+
+function isSafeGitConfigRead(args: readonly string[]): boolean {
+  let positionalCount = 0
+  let action: 'list' | 'get' | null = null
+  for (let i = 0; i < args.length; i++) {
+    const raw = args[i]
+    const l = raw.toLowerCase()
+    if (raw === '--') return false
+    if (!l.startsWith('-')) {
+      positionalCount++
+      continue
+    }
+    if (SAFE_GIT_CONFIG_VALUE_OPTIONS.has(l)) {
+      if (!args[i + 1]) return false
+      i++
+      continue
+    }
+    if ([...SAFE_GIT_CONFIG_VALUE_OPTIONS].some((option) => l.startsWith(`${option}=`))) {
+      continue
+    }
+    if (!SAFE_GIT_CONFIG_READ_ACTIONS.has(l)) {
+      if (SAFE_GIT_CONFIG_READ_MODIFIERS.has(l)) continue
+      return false
+    }
+    const nextAction = l === '--list' || l === '-l' ? 'list' : 'get'
+    if (action && action !== nextAction) return false
+    action = nextAction
+    if (l === '--get-regexp' && !args[i + 1]) return false
+    if (l === '--get-regexp') {
+      positionalCount++
+      i++
+      continue
+    }
+  }
+  if (action === 'list') return positionalCount === 0
+  return positionalCount <= 1
+}
+
+function isSafeGitCatFileRead(args: readonly string[]): boolean {
+  const allowedFlags = new Set(['-p', '-t', '-s', '-e'])
+  let hasMode = false
+  for (const arg of args) {
+    if (!arg.startsWith('-')) continue
+    if (!allowedFlags.has(arg.toLowerCase())) return false
+    hasMode = true
+  }
+  return hasMode
+}
 
 function gitSubcommandAndPaths(args: readonly string[]): {
   sub?: string
@@ -120,16 +197,50 @@ function gitSubcommandAndPaths(args: readonly string[]): {
 
 function isSafeGitReadSub(sub: string, restArgs: readonly string[]): boolean {
   if (SAFE_GIT_SIMPLE_SUBS.has(sub)) {
+    if (sub === 'diff-tree' && restArgs.some((arg) => arg.toLowerCase() === '--stdin')) return false
+    return !hasGitOutputFlag(restArgs) && !restArgs.some((arg) => {
+      const l = arg.toLowerCase()
+      return l === '--ext-diff' || l === '--textconv'
+    })
+  }
+  if (sub === 'grep') {
     return !restArgs.some((arg) => {
       const l = arg.toLowerCase()
       return (
-        l === '--output' ||
-        l.startsWith('--output=') ||
-        l === '-o' ||
-        (l.startsWith('-o') && l.length > 2 && !l.startsWith('--')) ||
-        l === '--ext-diff'
+        arg === '-O' ||
+        arg.startsWith('-O') ||
+        l === '--open-files-in-pager' ||
+        l.startsWith('--open-files-in-pager=') ||
+        l === '--ext-grep'
       )
     })
+  }
+  if (sub === 'cat-file') {
+    return isSafeGitCatFileRead(restArgs)
+  }
+  if (sub === 'config') {
+    return isSafeGitConfigRead(restArgs)
+  }
+  if (sub === 'stash') {
+    return restArgs.length === 1 && restArgs[0].toLowerCase() === 'list'
+  }
+  if (sub === 'worktree') {
+    if (restArgs[0]?.toLowerCase() !== 'list') return false
+    return restArgs.slice(1).every((arg) =>
+      ['--porcelain', '-v', '--verbose', '-z'].includes(arg.toLowerCase())
+    )
+  }
+  if (sub === 'symbolic-ref') {
+    const allowedFlags = new Set(['-q', '--quiet', '--short'])
+    let positionalCount = 0
+    for (const arg of restArgs) {
+      if (arg.startsWith('-')) {
+        if (!allowedFlags.has(arg.toLowerCase())) return false
+      } else {
+        positionalCount++
+      }
+    }
+    return positionalCount === 1
   }
   if (sub === 'branch') {
     const mutating = new Set([
@@ -161,6 +272,20 @@ function isSafeGitReadSub(sub: string, restArgs: readonly string[]): boolean {
   return false
 }
 
+function gitConfigFilePaths(args: readonly string[]): string[] {
+  const paths: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const raw = args[i]
+    const l = raw.toLowerCase()
+    if (l === '--file') {
+      if (args[i + 1]) paths.push(args[++i])
+      continue
+    }
+    if (l.startsWith('--file=')) paths.push(raw.slice(raw.indexOf('=') + 1))
+  }
+  return paths
+}
+
 /**
  * Evaluate a known external command (`git`, `npm`, `pnpm`, `node`, `python`,
  * `python3`, `py`, `tsc`, `find`, `fd`, `rg`, `sort`, `yq`). Returns `null`
@@ -175,7 +300,9 @@ export function gateExternalCommand(
     case 'git': {
       const { sub, subIdx, pathArgs, unsafeGlobalFlag } = gitSubcommandAndPaths(args)
       if (unsafeGlobalFlag || !sub) return DENY
-      if (!isSafeGitReadSub(sub, args.slice(subIdx + 1))) return DENY
+      const restArgs = args.slice(subIdx + 1)
+      if (!isSafeGitReadSub(sub, restArgs)) return DENY
+      if (sub === 'config') pathArgs.push(...gitConfigFilePaths(restArgs))
       return { allowed: true, pathArgs }
     }
     case 'npm':
