@@ -3,8 +3,14 @@ import { AppIcon } from '../../icons/AppIcon'
 import CustomDropdown from '../../CustomDropdown'
 import { WORKBENCH_COMPACT_INPUT_CLASS } from '../../ui/FormControls'
 import { useAgentSessionStore } from '../../../store/agentSessionStore'
-import type { AgentIpcApi, AgentProvider, AgentProviderModel } from '../../../types/agent'
+import type {
+  AgentIpcApi,
+  AgentProvider,
+  AgentProviderModel,
+  AgentThinkingLevel
+} from '../../../types/agent'
 import type { SessionNamingConfigView, SessionNamingTestResult } from '../../../../../shared/types/sessionNaming'
+import { AgentThinkingLevelPicker } from './AgentThinkingLevelPicker'
 
 const MODEL_PICKER_BUTTON_CLASS =
   'flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 text-label text-text-primary transition-colors hover:border-primary/40 hover:bg-white focus:border-primary focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700/80 dark:bg-slate-800/50 dark:hover:border-primary/50 dark:hover:bg-slate-800 dark:focus:bg-slate-800'
@@ -20,7 +26,7 @@ interface ModelEntry {
 }
 
 /**
- * Agent 会话自动命名模型配置（设置 > 个性化）。
+ * Agent 会话自动命名模型配置（设置 > Agent > 模型与供应商）。
  * 未配置时不发起任何模型调用，会话沿用"首条用户消息截断"命名；
  * 配置了模型但命名失败（调用失败/超时/输出不合格）时同样回落到截断命名。
  */
@@ -83,9 +89,12 @@ export function AgentSessionNamingSettings(): JSX.Element {
     return [...byProvider.values()]
   }, [entries, query])
 
-  const handleSelect = async (ref: string | null): Promise<void> => {
+  const handleSelect = async (
+    ref: string | null,
+    thinkingLevel?: AgentThinkingLevel | null
+  ): Promise<void> => {
     setError(null)
-    const res = await getAgentApi().agentSetSessionNamingModel(ref)
+    const res = await getAgentApi().agentSetSessionNamingModel(ref, thinkingLevel)
     if (!res.success) {
       setError(res.error || '无法保存命名模型设置')
       return
@@ -111,6 +120,11 @@ export function AgentSessionNamingSettings(): JSX.Element {
       setTesting(false)
     }
   }
+
+  // 档位随所选模型能力动态变化，不做跨模型硬编码。
+  const thinkingLevels =
+    selected?.model.thinkingLevels ?? config?.availableThinkingLevels ?? []
+  const effectiveThinkingLevel = config?.effectiveThinkingLevel ?? thinkingLevels[0] ?? 'off'
 
   return (
     <div>
@@ -210,6 +224,12 @@ export function AgentSessionNamingSettings(): JSX.Element {
             )}
           />
           </div>
+          <AgentThinkingLevelPicker
+            levels={thinkingLevels}
+            value={effectiveThinkingLevel}
+            disabled={!selectedRef}
+            onChange={(level) => void handleSelect(selectedRef, level)}
+          />
           <button
             type="button"
             onClick={() => void handleTest()}

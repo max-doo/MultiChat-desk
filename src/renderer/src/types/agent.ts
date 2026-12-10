@@ -401,10 +401,11 @@ export interface AgentIpcApi {
     error?: string
   }>
   agentSetSessionNamingModel: (
-    modelOverride: string | null
+    modelOverride: string | null,
+    thinkingLevel?: AgentThinkingLevel | null
   ) => Promise<{
     success: boolean
-    data?: import('../../../shared/types/sessionNaming').SessionNamingConfig
+    data?: import('../../../shared/types/sessionNaming').SessionNamingConfigView
     error?: string
   }>
   agentTestSessionNamingModel: () => Promise<{
@@ -418,10 +419,10 @@ export interface AgentIpcApi {
     error?: string
   }>
   agentSetModelApprovalConfig: (
-    patch: { modelOverride?: string | null }
+    patch: { modelOverride?: string | null; thinkingLevel?: AgentThinkingLevel | null }
   ) => Promise<{
     success: boolean
-    data?: import('../../../shared/types/modelApproval').ModelApprovalConfig
+    data?: import('../../../shared/types/modelApproval').ModelApprovalConfigView
     error?: string
   }>
   agentTestModelApproval: () => Promise<{

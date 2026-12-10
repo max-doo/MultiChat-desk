@@ -3,8 +3,14 @@ import { AppIcon } from '../../icons/AppIcon'
 import CustomDropdown from '../../CustomDropdown'
 import { WORKBENCH_COMPACT_INPUT_CLASS } from '../../ui/FormControls'
 import { useAgentSessionStore } from '../../../store/agentSessionStore'
-import type { AgentIpcApi, AgentProvider, AgentProviderModel } from '../../../types/agent'
+import type {
+  AgentIpcApi,
+  AgentProvider,
+  AgentProviderModel,
+  AgentThinkingLevel
+} from '../../../types/agent'
 import type { ModelApprovalConfigView, ModelApprovalTestResult } from '../../../../../shared/types/modelApproval'
+import { AgentThinkingLevelPicker } from './AgentThinkingLevelPicker'
 
 const MODEL_PICKER_BUTTON_CLASS =
   'flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 text-label text-text-primary transition-colors hover:border-primary/40 hover:bg-white focus:border-primary focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700/80 dark:bg-slate-800/50 dark:hover:border-primary/50 dark:hover:bg-slate-800 dark:focus:bg-slate-800'
@@ -20,7 +26,7 @@ interface ModelEntry {
 }
 
 /**
- * 模型审批配置（设置 > 个性化）。
+ * 模型审批配置（设置 > 权限与安全 > 自动审批）。
  * 选择模型即启用（与会话命名同一交互模型，无独立开关）：自动模式下规则管线
  * 判定为"需人工确认"的动作先交给审批模型，approve 直接执行、deny 把理由喂回
  * Agent 换路重试、ask 附影响分析转人工；模型调用失败/超时/输出不合格时回落
@@ -85,16 +91,17 @@ export function AgentModelApprovalSettings(): JSX.Element {
     return [...byProvider.values()]
   }, [entries, query])
 
-  const applyPatch = async (patch: { modelOverride?: string | null }): Promise<void> => {
+  const applyPatch = async (patch: {
+    modelOverride?: string | null
+    thinkingLevel?: AgentThinkingLevel | null
+  }): Promise<void> => {
     setError(null)
     const res = await getAgentApi().agentSetModelApprovalConfig(patch)
     if (!res.success) {
       setError(res.error || '无法保存模型审批设置')
       return
     }
-    if (res.data) {
-      setConfig((prev) => ({ ...(prev ?? { modelOverride: null }), ...res.data }))
-    }
+    if (res.data) setConfig(res.data)
     setTestResult(null)
   }
 
@@ -120,11 +127,16 @@ export function AgentModelApprovalSettings(): JSX.Element {
     }
   }
 
+  // 档位随所选模型能力动态变化，不做跨模型硬编码。
+  const thinkingLevels =
+    selected?.model.thinkingLevels ?? config?.availableThinkingLevels ?? []
+  const effectiveThinkingLevel = config?.effectiveThinkingLevel ?? thinkingLevels[0] ?? 'off'
+
   return (
     <div>
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <div className="text-body font-medium text-text-primary">模型帮我审批</div>
+          <div className="text-body font-medium text-text-primary">审批模型</div>
           <div className="mt-0.5 text-caption text-text-secondary">
             自动模式下需确认的动作先由审批模型判定：符合意图的直接执行，明显越权的拒绝，拿不准的附影响分析转你确认；模型不可用或超时同样回落人工。
           </div>
@@ -218,6 +230,12 @@ export function AgentModelApprovalSettings(): JSX.Element {
               )}
             />
           </div>
+          <AgentThinkingLevelPicker
+            levels={thinkingLevels}
+            value={effectiveThinkingLevel}
+            disabled={!selectedRef}
+            onChange={(level) => void applyPatch({ thinkingLevel: level })}
+          />
           <button
             type="button"
             onClick={() => void handleTest()}

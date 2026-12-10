@@ -7,6 +7,14 @@ export type AgentThinkingLevel =
   | 'xhigh'
   | 'max'
 
+const AGENT_THINKING_LEVEL_VALUES = new Set<AgentThinkingLevel>([
+  'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
+])
+
+export function isAgentThinkingLevel(value: unknown): value is AgentThinkingLevel {
+  return typeof value === 'string' && AGENT_THINKING_LEVEL_VALUES.has(value as AgentThinkingLevel)
+}
+
 export interface AgentGlobalMemoryEntry {
   key: string
   date: string

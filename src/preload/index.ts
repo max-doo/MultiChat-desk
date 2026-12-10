@@ -1309,13 +1309,19 @@ const api = {
     ipcRenderer.invoke('agent:set-compaction-config', { config }),
   agentGetSessionNamingConfig: (): Promise<{ success: boolean; data?: SessionNamingConfig; error?: string }> =>
     ipcRenderer.invoke('agent:get-session-naming-config'),
-  agentSetSessionNamingModel: (modelOverride: string | null): Promise<{ success: boolean; data?: SessionNamingConfig; error?: string }> =>
-    ipcRenderer.invoke('agent:set-session-naming-model', { modelOverride }),
+  agentSetSessionNamingModel: (
+    modelOverride: string | null,
+    thinkingLevel?: AgentThinkingLevel | null
+  ): Promise<{ success: boolean; data?: import('../shared/types/sessionNaming').SessionNamingConfigView; error?: string }> =>
+    ipcRenderer.invoke('agent:set-session-naming-model', { modelOverride, thinkingLevel }),
   agentTestSessionNamingModel: (): Promise<{ success: boolean; data?: import('../shared/types/sessionNaming').SessionNamingTestResult; error?: string }> =>
     ipcRenderer.invoke('agent:test-session-naming-model'),
   agentGetModelApprovalConfig: (): Promise<{ success: boolean; data?: import('../shared/types/modelApproval').ModelApprovalConfigView; error?: string }> =>
     ipcRenderer.invoke('agent:get-model-approval-config'),
-  agentSetModelApprovalConfig: (patch: { modelOverride?: string | null }): Promise<{ success: boolean; data?: import('../shared/types/modelApproval').ModelApprovalConfig; error?: string }> =>
+  agentSetModelApprovalConfig: (patch: {
+    modelOverride?: string | null
+    thinkingLevel?: AgentThinkingLevel | null
+  }): Promise<{ success: boolean; data?: import('../shared/types/modelApproval').ModelApprovalConfigView; error?: string }> =>
     ipcRenderer.invoke('agent:set-model-approval-config', patch),
   agentTestModelApproval: (): Promise<{ success: boolean; data?: import('../shared/types/modelApproval').ModelApprovalTestResult; error?: string }> =>
     ipcRenderer.invoke('agent:test-model-approval'),

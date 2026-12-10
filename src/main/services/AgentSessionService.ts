@@ -131,7 +131,7 @@ import type {
   AgentFileSnapshot,
   AgentTurnFileChanges
 } from '../../shared/types/agentRuntime'
-import type { AgentFavoriteModel } from '../../shared/types/agentRuntime'
+import { isAgentThinkingLevel, type AgentFavoriteModel } from '../../shared/types/agentRuntime'
 import { createHash, randomUUID } from 'crypto'
 import {
   FILE_MUTATION_TOOLS,
@@ -179,6 +179,8 @@ export interface ActiveSessionEntry {
   /** 自动模式下被审批模型连续拒绝的次数；达到上限后本会话不再走模型审批，
    *  灰色地带回到人工确认（防止被劫持/过度主动的 agent 反复冲撞同一边界）。 */
   consecutiveModelDenials?: number
+  /** Short-lived approval verdict cache for identical low-risk checks. */
+  modelApprovalCache?: Map<string, { allowed: boolean; at: number }>
   unsubscribe: () => void
   turnFileChanges?: AgentTurnFileChanges
   /** 会话生命周期内累计变更过的文件路径集合（跨回合去重并集）。
@@ -348,8 +350,12 @@ const SESSION_TITLE_TIMEOUT_MS = 30_000
  *  人工弹窗，所以宁可多等一会也不轻易放弃（审批弹窗本身无超时压力）。 */
 const MODEL_APPROVAL_TIMEOUT_MS = 15_000
 
+/** A write lease must never leave a tool waiting forever behind a stalled run. */
+const WRITE_LEASE_WAIT_TIMEOUT_MS = 60_000
+
 /** 连续被模型拒绝达到该次数后，本会话不再走模型审批，灰色地带回到人工确认。 */
 const MODEL_APPROVAL_MAX_CONSECUTIVE_DENIALS = 3
+const MODEL_APPROVAL_CACHE_TTL_MS = 5_000
 
 const CUSTOM_GATEWAYS_STORE_KEY = 'agent_custom_gateways'
 
@@ -1041,6 +1047,8 @@ export class AgentSessionService {
     queue: Array<{ sessionId: string; grant: () => void; reject: (err: Error) => void }>
   }>()
 
+  private pendingWriteLeases = new Map<string, number>()
+
   private leaseKeyOf(cwd: string): string {
     const resolved = resolve(cwd)
     return process.platform === 'win32' ? resolved.toLowerCase() : resolved
@@ -1061,14 +1069,58 @@ export class AgentSessionService {
       this.writeLeases.set(key, entry)
     }
     const holderCount = entry.holders.get(sessionId) ?? 0
-    if (holderCount > 0 || entry.holders.size === 0) {
+    const pendingCount = this.pendingWriteLeases.get(`${key}:${sessionId}`) ?? 0
+    if (holderCount > 0 && pendingCount === 0) {
       entry.holders.set(sessionId, holderCount + 1)
+      return Promise.resolve()
+    }
+    if (entry.holders.size === 0 && pendingCount === 0) {
+      entry.holders.set(sessionId, 1)
       return Promise.resolve()
     }
     const holderSessionId = entry.holders.keys().next().value as string | undefined
     this.emitWorkspaceLease(sessionId, cwd, 'waiting', toolName, holderSessionId)
     return new Promise<void>((grant, reject) => {
-      entry!.queue.push({ sessionId, grant, reject })
+      let settled = false
+      let resolveGrant: () => void = () => undefined
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        const current = this.writeLeases.get(key)
+        if (current) {
+          current.queue = current.queue.filter((waiter) => waiter.grant !== resolveGrant)
+          if (current.holders.size === 0 && current.queue.length === 0) this.writeLeases.delete(key)
+        }
+        const pendingKey = `${key}:${sessionId}`
+        const pending = this.pendingWriteLeases.get(pendingKey) ?? 0
+        if (pending <= 1) this.pendingWriteLeases.delete(pendingKey)
+        else this.pendingWriteLeases.set(pendingKey, pending - 1)
+        reject(new Error(`workspace write lease timed out after ${Math.round(WRITE_LEASE_WAIT_TIMEOUT_MS / 1000)}s`))
+      }, WRITE_LEASE_WAIT_TIMEOUT_MS)
+      resolveGrant = (): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        grant()
+      }
+      const rejectWait = (error: Error): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        reject(error)
+      }
+      const pendingKey = `${key}:${sessionId}`
+      this.pendingWriteLeases.set(pendingKey, pendingCount + 1)
+      const clearPending = (): void => {
+        const count = this.pendingWriteLeases.get(pendingKey) ?? 0
+        if (count <= 1) this.pendingWriteLeases.delete(pendingKey)
+        else this.pendingWriteLeases.set(pendingKey, count - 1)
+      }
+      entry!.queue.push({
+        sessionId,
+        grant: () => { clearPending(); resolveGrant() },
+        reject: (error) => { clearPending(); rejectWait(error) }
+      })
     })
   }
 
@@ -1083,7 +1135,9 @@ export class AgentSessionService {
       return
     }
     entry.holders.delete(sessionId)
-    // 出队一个等待者；grant 本身同步递增计数，避免穿插窗口。
+    // A lease is exclusive across sessions, but re-entrant calls from the same
+    // session are intentionally counted. Only wake the next session after the
+    // final re-entrant holder is gone.
     while (entry.queue.length > 0 && entry.holders.size === 0) {
       const next = entry.queue.shift()
       if (!next) break
@@ -1112,6 +1166,7 @@ export class AgentSessionService {
         }
         entry.queue = remaining
       }
+      this.pendingWriteLeases.delete(`${key}:${sessionId}`)
       const count = entry.holders.get(sessionId) ?? 0
       if (count === 0) {
         if (entry.holders.size === 0 && entry.queue.length === 0) {
@@ -3440,8 +3495,8 @@ export class AgentSessionService {
             const modelVerdict = await this.tryModelApproval(sessionId, {
               toolName,
               args,
-              cwd
               toolCallId: context.toolCall.id,
+              cwd
             })
             if (modelVerdict?.kind === 'approve') {
               resolved = { allowed: true, readOnlyCommand: evaluation.readOnlyCommand }
@@ -6423,16 +6478,41 @@ export class AgentSessionService {
 
   public getSessionNamingConfig(): SessionNamingConfigView {
     const stored = this.store.get(SESSION_NAMING_STORE_KEY)
+    const normalized = normalizeSessionNamingConfig(stored ?? DEFAULT_SESSION_NAMING_CONFIG)
+    const model = this.findConfiguredModel(normalized.modelOverride)
+    const availableThinkingLevels = model ? this.levelsForModel(model) : []
     return {
-      ...normalizeSessionNamingConfig(stored ?? DEFAULT_SESSION_NAMING_CONFIG),
+      ...normalized,
+      availableThinkingLevels,
+      effectiveThinkingLevel: this.resolveThinkingLevelForModel(
+        model,
+        normalized.thinkingLevel,
+        'off'
+      ),
       lastFailure: this.lastNamingFailure
     }
   }
 
-  /** 保存命名模型配置；modelOverride 为 null/空串表示恢复截断兜底。 */
-  public setSessionNamingModel(modelOverride: string | null): SessionNamingConfig {
+  /** 保存命名模型配置；modelOverride 为 null/空串表示恢复截断兜底。
+   *  thinkingLevel 缺省时不改动（见 IPC 层的 undefined 语义）。 */
+  public setSessionNamingModel(
+    modelOverride: string | null,
+    thinkingLevel?: AgentThinkingLevel | null
+  ): SessionNamingConfig {
+    const current = normalizeSessionNamingConfig(
+      this.store.get(SESSION_NAMING_STORE_KEY) ?? DEFAULT_SESSION_NAMING_CONFIG
+    )
     const normalized = typeof modelOverride === 'string' && parseModelRef(modelOverride) ? modelOverride : null
-    const next: SessionNamingConfig = { modelOverride: normalized }
+    const nextThinkingLevel: AgentThinkingLevel | null =
+      thinkingLevel === undefined
+        ? current.thinkingLevel
+        : thinkingLevel !== null && isAgentThinkingLevel(thinkingLevel)
+          ? thinkingLevel
+          : null
+    const next: SessionNamingConfig = {
+      modelOverride: normalized,
+      thinkingLevel: nextThinkingLevel
+    }
     this.store.set(SESSION_NAMING_STORE_KEY, next)
     return next
   }
@@ -6479,7 +6559,8 @@ export class AgentSessionService {
     firstUserText: string
   ): Promise<void> {
     try {
-      const ref = this.getSessionNamingConfig().modelOverride
+      const namingConfig = this.getSessionNamingConfig()
+      const ref = namingConfig.modelOverride
       if (!ref || !this.modelRegistry) return
       const parsed = parseModelRef(ref)
       if (!parsed) return
@@ -6492,8 +6573,9 @@ export class AgentSessionService {
 
       const prompt = buildTitlePrompt(firstUserText)
       let result: { text: string | null; error?: string } = { text: null }
+      const reasoning = this.resolveThinkingLevelForModel(model, namingConfig.thinkingLevel, 'off')
       for (let attempt = 0; attempt < 2 && result.text === null; attempt++) {
-        result = await this.callTitleModel(model, prompt)
+        result = await this.callTitleModel(model, prompt, reasoning)
       }
       if (result.text === null) {
         this.recordNamingFailure(result.error ?? '命名模型调用失败')
@@ -6536,7 +6618,8 @@ export class AgentSessionService {
    * 与后台命名共用同一条调用链，样本输入固定、无重试，让用户立刻看到成败与耗时。
    */
   public async testSessionNamingModel(): Promise<SessionNamingTestResult> {
-    const ref = this.getSessionNamingConfig().modelOverride
+    const namingConfig = this.getSessionNamingConfig()
+    const ref = namingConfig.modelOverride
     if (!ref) return { ok: false, error: '未配置命名模型' }
     if (!this.modelRegistry) return { ok: false, error: '模型目录尚未就绪' }
     const parsed = parseModelRef(ref)
@@ -6545,7 +6628,12 @@ export class AgentSessionService {
     if (!model) return { ok: false, error: `模型 ${ref} 在目录中不存在或不可用` }
 
     const started = Date.now()
-    const result = await this.callTitleModel(model, buildTitlePrompt('帮我写一段 Python 脚本，把 CSV 文件按日期字段排序后导出为 Excel'))
+    const reasoning = this.resolveThinkingLevelForModel(model, namingConfig.thinkingLevel, 'off')
+    const result = await this.callTitleModel(
+      model,
+      buildTitlePrompt('帮我写一段 Python 脚本，把 CSV 文件按日期字段排序后导出为 Excel'),
+      reasoning
+    )
     const elapsedMs = Date.now() - started
     if (result.text === null) return { ok: false, error: result.error ?? '调用失败', elapsedMs }
     const title = extractTitleFromOutput(result.text)
@@ -6554,18 +6642,26 @@ export class AgentSessionService {
   }
 
   /** 单次命名调用；返回原始文本或结构化错误原因。 */
-  private async callTitleModel(model: Model<Api>, prompt: string): Promise<{ text: string | null; error?: string }> {
+  private async callTitleModel(
+    model: Model<Api>,
+    prompt: string,
+    reasoning: AgentThinkingLevel
+  ): Promise<{ text: string | null; error?: string }> {
     if (!this.modelRegistry) return { text: null, error: '模型目录尚未就绪' }
     try {
       const response = await this.withTimeout(
-        this.modelRegistry.complete(model, {
+        // 同审批调用：streamSimple 才能显式控制思考强度；complete 会落到
+        // 各供应商隐式默认值。命名任务默认 off —— 生成短标题不需要推理，
+        // 推理型模型开思考只会显著变慢。
+        this.modelRegistry.streamSimple(model, {
           systemPrompt: TITLE_SYSTEM_PROMPT_FOR_NAMING,
           messages: [{ role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() }]
         }, {
+          reasoning: reasoning === 'off' ? undefined : reasoning,
           maxTokens: 1024,
           cacheRetention: 'none',
           sessionId: randomUUID()
-        }) as Promise<{
+        }).result() as Promise<{
           content: Array<{ type: string; text?: string }>
           stopReason?: string
           errorMessage?: string
@@ -6611,24 +6707,66 @@ export class AgentSessionService {
 
   public getModelApprovalConfig(): ModelApprovalConfigView {
     const stored = this.store.get(MODEL_APPROVAL_STORE_KEY)
+    const normalized = normalizeModelApprovalConfig(stored ?? DEFAULT_MODEL_APPROVAL_CONFIG)
+    const model = this.findConfiguredModel(normalized.modelOverride)
+    const availableThinkingLevels = model ? this.levelsForModel(model) : []
     return {
-      ...normalizeModelApprovalConfig(stored ?? DEFAULT_MODEL_APPROVAL_CONFIG),
+      ...normalized,
+      availableThinkingLevels,
+      effectiveThinkingLevel: this.resolveThinkingLevelForModel(
+        model,
+        normalized.thinkingLevel,
+        'low'
+      ),
       lastFailure: this.lastModelApprovalFailure
     }
   }
 
-  public setModelApprovalConfig(patch: { modelOverride?: string | null }): ModelApprovalConfig {
+  public setModelApprovalConfig(patch: {
+    modelOverride?: string | null
+    thinkingLevel?: AgentThinkingLevel | null
+  }): ModelApprovalConfig {
     const current = normalizeModelApprovalConfig(this.store.get(MODEL_APPROVAL_STORE_KEY) ?? DEFAULT_MODEL_APPROVAL_CONFIG)
     const next: ModelApprovalConfig = {
-      modelOverride: patch.modelOverride !== undefined ? patch.modelOverride : current.modelOverride
+      modelOverride: patch.modelOverride !== undefined ? patch.modelOverride : current.modelOverride,
+      thinkingLevel:
+        patch.thinkingLevel !== undefined ? patch.thinkingLevel : current.thinkingLevel
     }
     if (next.modelOverride !== null && !parseModelRef(next.modelOverride)) {
       next.modelOverride = null
+    }
+    if (next.thinkingLevel !== null && !isAgentThinkingLevel(next.thinkingLevel)) {
+      next.thinkingLevel = null
     }
     this.store.set(MODEL_APPROVAL_STORE_KEY, next)
     // 配置变化即清零失败展示——用户刚换过模型，旧失败原因不再相关。
     this.lastModelApprovalFailure = null
     return next
+  }
+
+  /** 按 `providerId/modelId` 查运行时模型；未配置或不可解析时返回 undefined。 */
+  private findConfiguredModel(ref: string | null): Model<Api> | undefined {
+    if (!ref || !this.modelRegistry) return undefined
+    const parsed = parseModelRef(ref)
+    if (!parsed) return undefined
+    return this.modelRegistry.find(parsed.providerId, parsed.modelId) as Model<Api> | undefined
+  }
+
+  /**
+   * 解析后台调用的思考强度：用户显式选择且模型支持则直接用；
+   * 否则按任务偏好回落（审批 low、命名 off），再不支持取模型最低档。
+   * 档位集合来自模型元数据（levelsForModel），不做跨模型硬编码。
+   */
+  private resolveThinkingLevelForModel(
+    model: Model<Api> | undefined,
+    configured: AgentThinkingLevel | null,
+    preferred: AgentThinkingLevel
+  ): AgentThinkingLevel {
+    const levels = this.levelsForModel(model)
+    if (configured && levels.includes(configured)) return configured
+    if (levels.includes(preferred)) return preferred
+    if (levels.includes('off')) return 'off'
+    return levels[0] ?? 'off'
   }
 
   private lastModelApprovalFailure: { at: number; reason: string } | null = null
@@ -6675,9 +6813,9 @@ export class AgentSessionService {
     }
 
     const userMessages = active ? this.collectRecentUserMessages(active) : []
-    const promptInput: ApprovalPromptInput = {
     const recentToolCalls = active ? this.collectRecentToolCalls(active, params.toolCallId) : []
     const scriptFiles = await this.collectApprovalScriptFiles(params.toolName, params.args, params.cwd)
+    const promptInput: ApprovalPromptInput = {
       userMessages,
       cwd: params.cwd,
       toolName: params.toolName,
@@ -6685,7 +6823,13 @@ export class AgentSessionService {
       recentToolCalls,
       scriptFiles
     }
-    const result = await this.callApprovalModel(model, buildApprovalPrompt(promptInput))
+    const cacheKey = JSON.stringify({ toolName: params.toolName, args: params.args, cwd: params.cwd })
+    const cached = active?.modelApprovalCache?.get(cacheKey)
+    if (cached && Date.now() - cached.at <= MODEL_APPROVAL_CACHE_TTL_MS) {
+      return cached.allowed ? { kind: 'approve' } : { kind: 'deny', reason: '同一操作刚刚被审批模型拒绝' }
+    }
+    const reasoning = this.resolveThinkingLevelForModel(model, config.thinkingLevel, 'low')
+    const result = await this.callApprovalModel(model, buildApprovalPrompt(promptInput), reasoning)
 
     if (result.text === null) {
       this.recordModelApprovalFailure(result.error ?? '审批模型调用失败')
@@ -6698,6 +6842,10 @@ export class AgentSessionService {
     }
 
     if (verdict.verdict === 'approve') {
+      if (active) {
+        active.modelApprovalCache ??= new Map()
+        active.modelApprovalCache.set(cacheKey, { allowed: true, at: Date.now() })
+      }
       if (active) active.consecutiveModelDenials = 0
       console.warn(`[AgentSessionService] model approval: approve ${params.toolName} (${verdict.reason})`)
       return { kind: 'approve' }
@@ -6708,6 +6856,10 @@ export class AgentSessionService {
       if (active) active.consecutiveModelDenials = 0
       console.warn(`[AgentSessionService] model approval: ask ${params.toolName} (${verdict.reason.slice(0, 80)})`)
       return { kind: 'ask', explanation: verdict.reason }
+    }
+    if (active) {
+      active.modelApprovalCache ??= new Map()
+      active.modelApprovalCache.set(cacheKey, { allowed: false, at: Date.now() })
     }
     if (active) {
       active.consecutiveModelDenials = (active.consecutiveModelDenials ?? 0) + 1
@@ -6844,21 +6996,29 @@ export class AgentSessionService {
     return files
   }
 
-  private async callApprovalModel(model: Model<Api>, prompt: string): Promise<{ text: string | null; error?: string }> {
+  private async callApprovalModel(
+    model: Model<Api>,
+    prompt: string,
+    reasoning: AgentThinkingLevel
+  ): Promise<{ text: string | null; error?: string }> {
     if (!this.modelRegistry) return { text: null, error: '模型目录尚未就绪' }
     try {
       const response = await this.withTimeout(
-        this.modelRegistry.complete(model, {
+        // streamSimple 是唯一暴露 provider-neutral `reasoning` 的调用路径：
+        // complete/stream 会把思考强度交给各供应商适配器的隐式默认值
+        // （OpenAI 关、Anthropic adaptive low、其余服务端默认），行为不可预期。
+        this.modelRegistry.streamSimple(model, {
           systemPrompt: APPROVAL_SYSTEM_PROMPT,
           messages: [{ role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() }]
         }, {
+          reasoning: reasoning === 'off' ? undefined : reasoning,
           // 输出预算 512：ask 态的用户-facing 影响解释（两三句中文）在 JSON
           // 包装下约需 300+ token，256 时代理输出截断 → 解析失败 → 静默丢失
           // 模型解释回落人工，恰好丢掉该功能对审批体验的主要价值。
           maxTokens: 512,
           cacheRetention: 'none',
           sessionId: randomUUID()
-        }) as Promise<{
+        }).result() as Promise<{
           content: Array<{ type: string; text?: string }>
           stopReason?: string
           errorMessage?: string
@@ -6900,7 +7060,8 @@ export class AgentSessionService {
     if (!model) return { ok: false, error: `模型 ${ref} 在目录中不存在或不可用` }
 
     const started = Date.now()
-    const result = await this.callApprovalModel(model, buildApprovalPrompt(APPROVAL_TEST_SAMPLE))
+    const reasoning = this.resolveThinkingLevelForModel(model, config.thinkingLevel, 'low')
+    const result = await this.callApprovalModel(model, buildApprovalPrompt(APPROVAL_TEST_SAMPLE), reasoning)
     const elapsedMs = Date.now() - started
     if (result.text === null) return { ok: false, error: result.error ?? '调用失败', elapsedMs }
     const verdict = extractVerdictFromOutput(result.text)

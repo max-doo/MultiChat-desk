@@ -7,27 +7,38 @@
  * 模型调用失败、超时或输出不合格时回落到现行的人工确认流程。
  */
 
+import { isAgentThinkingLevel, type AgentThinkingLevel } from './agentRuntime'
+
 export interface ModelApprovalConfig {
   /** `providerId/modelId`；null = 未选择模型，功能不生效。 */
   modelOverride: string | null
+  /** 审批调用的思考强度；null = 按模型能力自动取（优先 low，其次 off，最后最低档）。
+   *  可选档位来自所选模型的 thinkingLevelMap，不做硬编码。 */
+  thinkingLevel: AgentThinkingLevel | null
 }
 
 export const DEFAULT_MODEL_APPROVAL_CONFIG: ModelApprovalConfig = {
-  modelOverride: null
+  modelOverride: null,
+  thinkingLevel: null
 }
 
 export function normalizeModelApprovalConfig(raw: unknown): ModelApprovalConfig {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_MODEL_APPROVAL_CONFIG }
-  const src = raw as { modelOverride?: unknown }
+  const src = raw as { modelOverride?: unknown; thinkingLevel?: unknown }
   const override =
     typeof src.modelOverride === 'string' && src.modelOverride.includes('/')
       ? src.modelOverride
       : null
-  return { modelOverride: override }
+  const thinkingLevel = isAgentThinkingLevel(src.thinkingLevel) ? src.thinkingLevel : null
+  return { modelOverride: override, thinkingLevel }
 }
 
 /** 配置读取时附带的运行期状态（不落盘）。 */
 export interface ModelApprovalConfigView extends ModelApprovalConfig {
+  /** 当前所选模型实际支持的档位（来自模型元数据；无模型时为空）。 */
+  availableThinkingLevels?: AgentThinkingLevel[]
+  /** 实际生效的档位（已按模型能力归一）。 */
+  effectiveThinkingLevel?: AgentThinkingLevel
   /** 最近一次模型审批调用失败的原因（内存态，重启即清）。 */
   lastFailure?: { at: number; reason: string } | null
 }

@@ -1,6 +1,10 @@
 // agent 域 IPC：Agent 会话生命周期/权限/供应商、MCP、终端。
 import { ipcMain } from 'electron'
-import type { AgentEditorContext, AgentGlobalMemoryEntry } from '../../shared/types/agentRuntime'
+import type {
+    AgentEditorContext,
+    AgentGlobalMemoryEntry,
+    AgentThinkingLevel
+} from '../../shared/types/agentRuntime'
 import type { TerminalCreateOptions } from '../../shared/types/terminal'
 import { getBundledSkillsRoot } from '../services/bundledSkills'
 import type { IpcContext } from './context'
@@ -736,9 +740,16 @@ ipcMain.handle('agent:get-session-naming-config', async () => {
     }
 })
 
-ipcMain.handle('agent:set-session-naming-model', async (_event, payload: { modelOverride: string | null }) => {
+ipcMain.handle('agent:set-session-naming-model', async (
+    _event,
+    payload: { modelOverride: string | null; thinkingLevel?: AgentThinkingLevel | null }
+) => {
     try {
-        const data = agentSessionService.setSessionNamingModel(payload.modelOverride ?? null)
+        agentSessionService.setSessionNamingModel(
+            payload.modelOverride ?? null,
+            payload.thinkingLevel
+        )
+        const data = agentSessionService.getSessionNamingConfig()
         return { success: true, data }
     } catch (err: unknown) {
         const error = err instanceof Error ? err.message : String(err)
@@ -766,11 +777,16 @@ ipcMain.handle('agent:get-model-approval-config', async () => {
     }
 })
 
-ipcMain.handle('agent:set-model-approval-config', async (_event, payload: { modelOverride?: string | null }) => {
+ipcMain.handle('agent:set-model-approval-config', async (
+    _event,
+    payload: { modelOverride?: string | null; thinkingLevel?: AgentThinkingLevel | null }
+) => {
     try {
-        const data = agentSessionService.setModelApprovalConfig({
-            modelOverride: payload?.modelOverride
+        agentSessionService.setModelApprovalConfig({
+            modelOverride: payload?.modelOverride,
+            thinkingLevel: payload?.thinkingLevel
         })
+        const data = agentSessionService.getModelApprovalConfig()
         return { success: true, data }
     } catch (err: unknown) {
         const error = err instanceof Error ? err.message : String(err)
