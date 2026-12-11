@@ -5,22 +5,22 @@
 // 期望 free web 栈的操作契约。本文件把 workbenchStore 的面板切片包装成
 // WebTabStoreBinding：操作语义逐一对齐 freeWorkbenchStore.web* 通道
 //（激活打点/跨 host 缩放重置/关闭相邻激活/导航弃快照），自由工作台侧零牵连。
-import { useWorkbenchStore, type KbBrowserTabSnapshot } from '../../store/workbenchStore'
-import { useAppStore } from '../../store/appStore'
-import { nextFreeId } from '../../../../shared/utils/freeLayout'
+import { useWorkbenchStore, type KbBrowserTabSnapshot } from '../../../../store/workbenchStore'
+import { useAppStore } from '../../../../store/appStore'
+import { nextFreeId } from '../../../../../../shared/utils/freeLayout'
 import {
   consumeGovernorHibernatedTab,
   dropGovernorHibernatedMark
-} from '../../services/webviewResourceGovernor'
-import type { WebTabStoreBinding } from '../free/web/webTabStoreContext'
-import { markBrowserNavigation } from '../../services/browserHistoryBridge'
-import { popClosedWebTab, pushClosedWebTab } from '../../store/freeWorkbenchStore'
+} from '../../../../services/webviewResourceGovernor'
+import type { WebTabStoreBinding } from '../../../free/web/webTabStoreContext'
+import { markBrowserNavigation } from '../../../../services/browserHistoryBridge'
+import { popClosedWebTab, pushClosedWebTab } from '../../../../store/freeWorkbenchStore'
 import {
   applySnapshotHibernation,
   applySnapshotMeta,
   applySnapshotZoom,
   navigateSnapshot
-} from './kbBrowserTabOps'
+} from '../../kbBrowserTabOps'
 
 /** governor 注册键空间：与自由面板的 pane id 天然不冲突（kb-panel-{panelId}） */
 export function kbBrowserPaneKey(panelId: string): string {

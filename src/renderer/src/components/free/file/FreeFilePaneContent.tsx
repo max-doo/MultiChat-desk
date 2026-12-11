@@ -29,7 +29,7 @@ import type {
 } from '../../../../../shared/types/freeWorkbench'
 import type { WorkbenchCreateFileKind } from '../../../../../shared/types/workbench'
 import WorkbenchTabBar from '../../workbench/WorkbenchTabBar'
-import WorkbenchFileTree, { FileTreeToolbar } from '../../workbench/WorkbenchFileTree'
+import WorkbenchFileTree, { FileTreeToolbar } from '../../workbench/files/WorkbenchFileTree'
 import WorkbenchEditor from '../../workbench/WorkbenchEditor'
 import WorkbenchQuickOpenModal from '../../workbench/WorkbenchQuickOpenModal'
 import { StatusBanner } from '../../ui/FormControls'

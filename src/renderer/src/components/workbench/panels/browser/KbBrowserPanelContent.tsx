@@ -15,12 +15,12 @@ import {
   useMemo,
   type ReactNode
 } from 'react'
-import type { FreeWebPaneState, FreeWebTab } from '../../../../shared/types/freeWorkbench'
-import { useWorkbenchStore } from '../../store/workbenchStore'
-import FreeWebTabStrip from '../free/web/FreeWebTabStrip'
+import type { FreeWebPaneState, FreeWebTab } from '../../../../../../shared/types/freeWorkbench'
+import { useWorkbenchStore } from '../../../../store/workbenchStore'
+import FreeWebTabStrip from '../../../free/web/FreeWebTabStrip'
 import { createKbBrowserBinding, ensureKbBrowserSeeded, kbBrowserPaneKey } from './kbBrowserPanelStore'
-import { moveEditorWebTabToKbBrowser, moveKbBrowserTabToEditor } from './kbBrowserTabMove'
-import KbBrowserSurface from './KbBrowserSurface'
+import { moveEditorWebTabToKbBrowser, moveKbBrowserTabToEditor } from '../../kbBrowserTabMove'
+import KbBrowserSurface from '../../KbBrowserSurface'
 
 interface KbBrowserPanelContentProps {
   panelId: string

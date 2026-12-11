@@ -7,12 +7,12 @@
 // 关闭确认（dev-plan）：标签级关闭守卫经 confirmCloseTab 实时进程查询裁决——
 // 有存活子进程弹确认框列进程清单，空闲直通不打扰；会话 id 由 spawn 回写提供寻址。
 import { memo, useCallback, useEffect, useMemo, type ReactNode } from 'react'
-import type { FreeTerminalPaneState } from '../../../../shared/types/freeWorkbench'
-import { useWorkbenchStore } from '../../store/workbenchStore'
-import FreeTerminalPaneContent from '../free/terminal/FreeTerminalPaneContent'
-import { TerminalHostProvider } from '../free/terminal/terminalHostContext'
+import type { FreeTerminalPaneState } from '../../../../../../shared/types/freeWorkbench'
+import { useWorkbenchStore } from '../../../../store/workbenchStore'
+import FreeTerminalPaneContent from '../../../free/terminal/FreeTerminalPaneContent'
+import { TerminalHostProvider } from '../../../free/terminal/terminalHostContext'
 import { createKbTerminalHost, ensureKbTerminalSeeded, kbTerminalPaneId } from './kbTerminalPanelStore'
-import { confirmTerminalKill } from './kbTerminalCloseConfirm'
+import { confirmTerminalKill } from '../../kbTerminalCloseConfirm'
 
 interface KbTerminalPanelContentProps {
   panelId: string

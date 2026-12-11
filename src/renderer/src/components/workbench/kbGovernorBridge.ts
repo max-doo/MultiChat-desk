@@ -7,7 +7,7 @@
 import { useWorkbenchStore } from '../../store/workbenchStore'
 import { useAppStore } from '../../store/appStore'
 import { registerKbGovernorProvider } from '../../services/webviewResourceGovernor'
-import { kbBrowserPaneKey } from './kbBrowserPanelStore'
+import { kbBrowserPaneKey } from './panels/browser/kbBrowserPanelStore'
 
 /** 上传/会话导航进行中的 AI 面板集合：脚本正在驱动页面，此时休眠会截断交互 */
 const hotPanelIds = new Set<string>()

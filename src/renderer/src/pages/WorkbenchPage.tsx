@@ -9,7 +9,7 @@ import {
 } from '../store/workbenchStore'
 import { computeWorkbenchLayout } from '../utils/workbenchLayoutWidth'
 import { useAppStore } from '../store/appStore'
-import WorkbenchFileTree from '../components/workbench/WorkbenchFileTree'
+import WorkbenchFileTree from '../components/workbench/files/WorkbenchFileTree'
 import WorkbenchEditor from '../components/workbench/WorkbenchEditor'
 import KbSidebarPanelsHost from '../components/workbench/KbSidebarPanelsHost'
 import WorkbenchWebTabsHost from '../components/workbench/WorkbenchWebTabsHost'
@@ -23,7 +23,7 @@ import {
   waitForNextBrowserUsePaneWcId
 } from '../services/browserUseBridge'
 import { kbAiWebviewInstanceId } from '../components/workbench/kbPanelKeys'
-import { createKbBrowserBinding, ensureKbBrowserSeeded, kbBrowserPaneKey } from '../components/workbench/kbBrowserPanelStore'
+import { createKbBrowserBinding, ensureKbBrowserSeeded, kbBrowserPaneKey } from '../components/workbench/panels/browser/kbBrowserPanelStore'
 
 interface WorkbenchPageProps {
   isActive?: boolean

@@ -8,7 +8,7 @@ import {
 import { THINKING_LABELS, type AgentPermissionMode, type AgentSkill, type AgentThinkingLevel } from '../../../types/agent'
 import type { WorkbenchFileNode } from '../../../../../shared/types/workbench'
 import FileTypeIcon from '../FileTypeIcon'
-import { extractLocalPath } from '../WorkbenchFileTree'
+import { extractLocalPath } from '../files/WorkbenchFileTree'
 import { AgentModelPicker } from './AgentModelPicker'
 import { AgentContextMeter } from './AgentContextMeter'
 import { AgentComposerEditor, type AgentComposerEditorHandle } from './AgentComposerEditor'

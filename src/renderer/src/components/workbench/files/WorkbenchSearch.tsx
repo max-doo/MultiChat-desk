@@ -1,9 +1,9 @@
 import { useRef, useEffect } from 'react'
-import { useWorkbenchStore } from '../../store/workbenchStore'
-import type { WorkbenchFileNode, WorkbenchSearchResult } from '../../../../shared/types/workbench'
-import { AppIcon } from '../icons/AppIcon'
-import { WorkbenchDocumentIcon } from './FileTypeIcon'
-import WorkbenchSidebarSearchBar from './WorkbenchSidebarSearchBar'
+import { useWorkbenchStore } from '../../../store/workbenchStore'
+import type { WorkbenchFileNode, WorkbenchSearchResult } from '../../../../../shared/types/workbench'
+import { AppIcon } from '../../icons/AppIcon'
+import { WorkbenchDocumentIcon } from '../FileTypeIcon'
+import WorkbenchSidebarSearchBar from '../WorkbenchSidebarSearchBar'
 
 interface WorkbenchSearchProps {
   onClose?: () => void

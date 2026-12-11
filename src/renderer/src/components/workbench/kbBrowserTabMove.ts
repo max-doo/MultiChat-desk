@@ -13,7 +13,7 @@ import {
   type WorkbenchTabInsertTarget
 } from '../../store/workbenchStore'
 import { nextFreeId } from '../../../../shared/utils/freeLayout'
-import { createKbBrowserBinding } from './kbBrowserPanelStore'
+import { createKbBrowserBinding } from './panels/browser/kbBrowserPanelStore'
 
 /**
  * 把侧边浏览器面板中的某个标签移到编辑区标签栏。

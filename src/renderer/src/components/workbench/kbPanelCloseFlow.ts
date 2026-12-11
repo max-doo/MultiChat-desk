@@ -12,7 +12,7 @@ import { kbAgentKeyOfPanel } from './kbPanelKeys'
 import { confirmTerminalKill, confirmPanelClose, type KbPanelCloseDecision } from './kbTerminalCloseConfirm'
 import { dropGovernorHibernatedMark } from '../../services/webviewResourceGovernor'
 import { useAppStore } from '../../store/appStore'
-import { kbBrowserPaneKey } from './kbBrowserPanelStore'
+import { kbBrowserPaneKey } from './panels/browser/kbBrowserPanelStore'
 
 /** 销毁前的类型守卫裁决。'cancel' 表示不放行销毁。 */
 async function confirmDispose(panel: KbPanelInstance): Promise<KbPanelCloseDecision> {

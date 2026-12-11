@@ -16,7 +16,7 @@ import { AppIcon } from '../icons/AppIcon'
 import { WorkbenchDocumentIcon } from './FileTypeIcon'
 import { renderTabFaviconContent } from '../free/web/FreeWebTabStrip'
 import { webDomainOf } from '../free/web/webTabUtils'
-import { extractLocalPath } from './WorkbenchFileTree'
+import { extractLocalPath } from './files/WorkbenchFileTree'
 import { requestUploadNodesToAi } from './workbenchAiEvents'
 import { moveEditorWebTabToKbBrowser, moveKbBrowserTabToEditor } from './kbBrowserTabMove'
 import {

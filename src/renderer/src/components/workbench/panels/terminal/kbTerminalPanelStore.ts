@@ -10,10 +10,10 @@
 // 任意终端标签关闭（含非最后标签与 Ctrl+W）都经 host.confirmCloseTab 实时进程查询裁决，
 // dev server 放在非活跃标签里关闭不再被静默杀死（与 free 模式分叉是有意取舍，
 // 空闲标签查询为空直通，体验不变）。实现见 KbTerminalPanelContent 注入的 confirmCloseTab。
-import { useWorkbenchStore, type KbTerminalSlotSnapshot } from '../../store/workbenchStore'
-import { nextFreeId } from '../../../../shared/utils/freeLayout'
-import type { FreeTerminalTab } from '../../../../shared/types/freeWorkbench'
-import type { TerminalPaneHost } from '../free/terminal/terminalHostContext'
+import { useWorkbenchStore, type KbTerminalSlotSnapshot } from '../../../../store/workbenchStore'
+import { nextFreeId } from '../../../../../../shared/utils/freeLayout'
+import type { FreeTerminalTab } from '../../../../../../shared/types/freeWorkbench'
+import type { TerminalPaneHost } from '../../../free/terminal/terminalHostContext'
 
 /** 面板终端的 host 键空间：与自由面板 id 天然隔离（kb-panel-{panelId}） */
 export function kbTerminalPaneId(panelId: string): string {
