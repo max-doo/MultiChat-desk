@@ -29,7 +29,8 @@ const PLATFORM_CONVERSATION_PATH: Record<string, RegExp> = {
   grok: /^\/c\/[^/]+\/?$/i,
   perplexity: /^\/search\/[^/]+\/?$/i,
   doubao: /^\/chat\/[^/]+\/?$/i,
-  yuanbao: /^\/chat\/[^/]+\/?$/i,
+  // 元宝会话是两段式 /chat/{agentId}/{conversationId}；单段只是智能体入口
+  yuanbao: /^\/chat\/[^/]+\/[^/]+\/?$/i,
   qwen: /^\/chat\/[^/]+\/?$/i,
   kimi: /^\/chat\/[^/]+\/?$/i,
   deepseek: /^\/a\/chat\/s\/[^/]+\/?$/i,
@@ -47,6 +48,21 @@ const PLATFORM_CONVERSATION_QUERY_KEYS: Record<string, string[]> = {
 const AUTH_WALL_SEGMENT = /\/(?:log[-_]?in|sign[-_]?in|sign[-_]?up|auth)(?:\/|$)/i
 /** 跨 origin 跳转时，仅知名鉴权主机判登录墙（如 accounts.google.com），避免误伤正常站内跳转。 */
 const AUTH_WALL_HOST = /^(?:accounts|login|auth|signin|sso|passport)\./i
+/**
+ * ChatGPT 本地会话 ID 前缀：/c/local-chatgpt:<uuid>。
+ * 这类会话只存在于当时页面的本地状态，没有同步到云端——服务器按该 ID 取会话
+ * 返回 400 Invalid conversation，把它存进历史只会得到一个必然打不开的地址。
+ */
+const CHATGPT_LOCAL_SESSION_ID = /^local-chatgpt:/i
+
+/** 会话 ID 是否为未上云的本地会话（不可作为可还原的历史地址）。 */
+function isLocalOnlySessionId(platformId: string, pathname: string): boolean {
+  if (platformId !== 'chatgpt') return false
+  const id = pathname.split('/').filter(Boolean).pop() ?? ''
+  let decoded = id
+  try { decoded = decodeURIComponent(id) } catch { /* 非法转义按原串判定 */ }
+  return CHATGPT_LOCAL_SESSION_ID.test(decoded)
+}
 
 function isGeminiConversationUrl(url: URL): boolean {
   const parts = url.pathname.split('/').filter(Boolean)
@@ -55,12 +71,47 @@ function isGeminiConversationUrl(url: URL): boolean {
   return false
 }
 
+/**
+ * 元宝会话地址是两段式 /chat/{agentId}/{conversationId}。
+ * 单段 /chat/{agentId} 是智能体入口而非会话（实证：首段落 dt-agent-id，
+ * 次段落 data-conversation-id），存进历史只会得到一个打不开的地址。
+ */
+function isYuanbaoConversationPath(pathname: string): boolean {
+  const parts = pathname.split('/').filter(Boolean)
+  return parts[0] === 'chat' && parts.length >= 3
+}
+
 function canonicalGeminiConversationUrl(url: URL): string {
   const parts = url.pathname.split('/').filter(Boolean)
+  let accountIndex: string | undefined
   let conversationId: string | undefined
   if (parts[0] === 'app') conversationId = parts[1]
-  else if (parts[0] === 'u' && parts[2] === 'app') conversationId = parts[3]
-  return conversationId ? `https://gemini.google.com/app/${conversationId}` : ''
+  else if (parts[0] === 'u' && parts[2] === 'app') {
+    accountIndex = parts[1]
+    conversationId = parts[3]
+  }
+  if (!conversationId) return ''
+  // 账号段必须保留：同一会话 ID 在不同账号下是彼此独立的会话，
+  // 归一掉 /u/N/ 会让历史在还原时被拼到「当前账号」，造成跨账号串台。
+  return accountIndex
+    ? `https://gemini.google.com/u/${accountIndex}/app/${conversationId}`
+    : `https://gemini.google.com/app/${conversationId}`
+}
+
+/**
+ * Gemini 会话标识：只看会话 ID，忽略 /u/N/ 账号段。
+ * 用于「是否仍是同一场对话」的同源比对——账号前缀形态会在页面内漂移
+ * （/app/x、/u/0/app/x、?authuser=N），按整串 URL 比对会把同一会话误判成脱钩。
+ */
+export function geminiConversationId(url: string): string {
+  try {
+    const parts = new URL(url).pathname.split('/').filter(Boolean)
+    if (parts[0] === 'app') return parts[1] || ''
+    if (parts[0] === 'u' && parts[2] === 'app') return parts[3] || ''
+  } catch {
+    // 解析失败视为无会话标识
+  }
+  return ''
 }
 
 /**
@@ -75,6 +126,8 @@ export function isConversationUrlForPlatform(platformId: string, url: string, ba
     if (target.protocol !== 'https:' || target.username || target.password) return false
     if (target.origin !== base.origin) return false
     if (platformId === 'gemini') return isGeminiConversationUrl(target)
+    if (platformId === 'yuanbao') return isYuanbaoConversationPath(target.pathname)
+    if (isLocalOnlySessionId(platformId, target.pathname)) return false
     if (EXCLUDED_SEGMENT.test(target.pathname)) return false
 
     // 会话 ID 在 query 上的平台（如 ?chatId=x）不受路径形态约束——与旧 sessionBinding 等价
@@ -114,6 +167,8 @@ export function isPlatformConversationPage(
     if (EXCLUDED_SEGMENT.test(target.pathname)) return false
 
     if (platformId === 'gemini') return isGeminiConversationUrl(target)
+    if (platformId === 'yuanbao') return isYuanbaoConversationPath(target.pathname)
+    if (isLocalOnlySessionId(platformId, target.pathname)) return false
 
     const queryKeys = PLATFORM_CONVERSATION_QUERY_KEYS[platformId]
     if (queryKeys?.some((key) => !!target.searchParams.get(key))) return true

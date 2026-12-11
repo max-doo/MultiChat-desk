@@ -54,13 +54,18 @@ async function restoreHistoryToFreeWorkbench(item: HistoryItem): Promise<void> {
   appStore.setProductMode('free_workbench')
   useAppStore.setState({ freeSessionId: item.id, currentConversationId: item.id })
 
-  // Gemini 账号前缀转换与 MainPage 同语义：历史 URL 按当前账号重写
+  // Gemini 账号前缀：历史记录里的会话属于「当初对话的那个账号」，还原必须回到原账号——
+  // 拼到当前账号只会得到 404（该会话在另一个账号下根本不存在）。因此优先沿用历史 URL
+  // 自带的 /u/N/；仅存量旧数据（保存时账号段被归一掉）才回落到当前账号前缀。
   const geminiPrefix = ((): string => {
     const gemini = useAppStore.getState().models.find((m) => m.id === 'gemini')
     try {
       const u = new URL(gemini?.url || 'https://gemini.google.com/app')
       const parts = u.pathname.split('/').filter(Boolean)
       if (parts[0] === 'u' && parts[2] === 'app') return `https://gemini.google.com/u/${parts[1]}/app`
+      // 账号索引可能只体现在 ?authuser=N 上（如 …/app?authuser=2）
+      const authuser = u.searchParams.get('authuser')
+      if (authuser && /^\d+$/.test(authuser)) return `https://gemini.google.com/u/${authuser}/app`
     } catch {
       // URL 解析失败用默认前缀
     }
@@ -72,6 +77,8 @@ async function restoreHistoryToFreeWorkbench(item: HistoryItem): Promise<void> {
       try {
         const u = new URL(url)
         const parts = u.pathname.split('/').filter(Boolean)
+        // 历史已带账号段：原样还原，不改账号
+        if (parts[0] === 'u' && parts[2] === 'app' && parts[3]) return url
         const conversationId =
           parts[0] === 'app' && parts[1] ? parts[1] : parts[0] === 'u' && parts[2] === 'app' && parts[3] ? parts[3] : undefined
         if (conversationId) return `${geminiPrefix}/${conversationId}`

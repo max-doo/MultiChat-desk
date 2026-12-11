@@ -91,7 +91,7 @@ export default function WorkspaceDropdownMenu({
           监听无法关闭菜单；该层盖住 webview，点任意处（含页面正文）即关闭。 */}
       <div
         data-workspace-dropdown="true"
-        className="fixed inset-0 z-40 bg-transparent"
+          className="fixed inset-0 z-40 bg-transparent no-drag"
         onMouseDown={(event) => event.preventDefault()}
         onClick={onClose}
         onContextMenu={(event) => {

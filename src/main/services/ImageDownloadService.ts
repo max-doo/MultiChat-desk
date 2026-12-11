@@ -30,7 +30,8 @@ interface NativeDownloadCtx {
   failed: number
   errors: string[]
   savedPaths: string[]
-  timer: NodeJS.Timeout
+  timer: NodeJS.Timeout | null
+  timeoutMs: number
   expectedFromClick: number
   arrived: number
 }
@@ -57,7 +58,7 @@ function finalizeIfDone(wcId: number): void {
   const ctx = nativeCtxByWcId.get(wcId)
   if (!ctx) return
   if (ctx.arrived >= ctx.expectedFromClick) {
-    clearTimeout(ctx.timer)
+    if (ctx.timer) clearTimeout(ctx.timer)
     nativeDoneByWcId.set(wcId, buildResult(ctx))
     nativeCtxByWcId.delete(wcId)
   }
@@ -66,9 +67,26 @@ function finalizeIfDone(wcId: number): void {
 function finalizeForce(wcId: number): void {
   const ctx = nativeCtxByWcId.get(wcId)
   if (!ctx) return
-  clearTimeout(ctx.timer)
+  if (ctx.timer) clearTimeout(ctx.timer)
   nativeDoneByWcId.set(wcId, buildResult(ctx))
   nativeCtxByWcId.delete(wcId)
+}
+
+function armTimeout(wcId: number, delayMs: number): void {
+  const ctx = nativeCtxByWcId.get(wcId)
+  if (!ctx) return
+  if (ctx.timer) clearTimeout(ctx.timer)
+  ctx.timer = setTimeout(() => {
+    const current = nativeCtxByWcId.get(wcId)
+    if (!current) return
+    if (current.arrived === 0) {
+      current.errors.push('超时未触发下载')
+    } else {
+      current.errors.push('下载未在时限内完成')
+    }
+    current.failed += Math.max(0, current.expectedFromClick - current.arrived)
+    finalizeForce(wcId)
+  }, delayMs)
 }
 
 let willDownloadRegistered = false
@@ -99,6 +117,8 @@ export function ensureWillDownloadListener(): void {
     const filePath = join(ctx.dir, fileName)
     item.setSavePath(filePath)
     console.log('[image-dl] hit wcId=%s seq=%d url=%s file=%s', wcId, seq, (item.getURL() || '').slice(0, 120), fileName)
+    // 命中下载后才进入传输计时，避免大图被"等待触发"的短超时误杀。
+    armTimeout(wcId!, ctx.timeoutMs)
 
     item.on('done', (_e, state) => {
       ctx.arrived++
@@ -117,33 +137,36 @@ export function ensureWillDownloadListener(): void {
 
 function registerContext(
   wcId: number,
-  init: Omit<NativeDownloadCtx, 'seq' | 'saved' | 'failed' | 'errors' | 'savedPaths' | 'arrived' | 'timer'>,
+  init: Omit<NativeDownloadCtx, 'seq' | 'saved' | 'failed' | 'errors' | 'savedPaths' | 'arrived' | 'timer' | 'timeoutMs'>,
   timeoutMs: number,
+  firstEventTimeoutMs: number,
   onTimeout: (ctx: NativeDownloadCtx) => void
 ): void {
   ensureWillDownloadListener()
   const stale = nativeCtxByWcId.get(wcId)
   if (stale) {
-    clearTimeout(stale.timer)
+    if (stale.timer) clearTimeout(stale.timer)
     nativeCtxByWcId.delete(wcId)
   }
   nativeDoneByWcId.delete(wcId)
-  const timer = setTimeout(() => {
-    const ctx = nativeCtxByWcId.get(wcId)
-    if (!ctx) return
-    onTimeout(ctx)
-    finalizeForce(wcId)
-  }, timeoutMs)
   nativeCtxByWcId.set(wcId, {
     ...init,
+    timeoutMs,
     seq: 0,
     saved: 0,
     failed: 0,
     errors: [],
     savedPaths: [],
-    timer,
+    timer: null,
     arrived: 0
   })
+  const ctx = nativeCtxByWcId.get(wcId)!
+  ctx.timer = setTimeout(() => {
+    const current = nativeCtxByWcId.get(wcId)
+    if (!current) return
+    onTimeout(current)
+    finalizeForce(wcId)
+  }, firstEventTimeoutMs)
 }
 
 export function registerBatchDownload(
@@ -160,9 +183,10 @@ export function registerBatchDownload(
       expectedFromClick: opts.expectedFromClick
     },
     timeoutMs,
+    12_000,
     (ctx) => {
       ctx.failed += Math.max(0, ctx.expectedFromClick - ctx.arrived)
-      ctx.errors.push('超时未触发下载')
+      ctx.errors.push('超时未触发下载（12 秒）')
     }
   )
 }
@@ -181,6 +205,7 @@ export async function registerAgentImageDownload(
       modelId: opts.platform || 'agent',
       expectedFromClick: opts.expectedFromClick
     },
+    timeoutMs,
     timeoutMs,
     (ctx) => {
       ctx.failed += Math.max(0, ctx.expectedFromClick - ctx.arrived)

@@ -24,6 +24,7 @@ import { getBrowserUseService } from './services/browserUse'
 import { platformAuthStorage } from '../shared/config/selectors'
 import { matchBrowserShortcut } from '../shared/utils/browserShortcuts'
 import type { NoteManager } from './noteManager'
+import { hasActiveNativeDownloadContext } from './services/ImageDownloadService'
 
 let noteManagerInstance: NoteManager | null = null
 export function setNoteManager(manager: NoteManager): void {
@@ -1616,6 +1617,30 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
 
     webContents.on('did-create-window', (childWindow, details) => {
         console.log('[Main] webview did-create-window:', logUrlHost(details?.url || ''))
+        // ChatGPT/Grok 的下载按钮会把 blob 图片甩进新窗口。批量生图下载期间，
+        // 新窗口的 will-download 不属于原 Webview 的 wcId，批量上下文无法命中；
+        // 这里在窗口展示前把 blob 转回原 Webview 下载并关闭子窗口。
+        if (hasActiveNativeDownloadContext(webContents.id)) {
+            const downloadBlobAndClose = (targetUrl: string): boolean => {
+                if (!/^(blob:|data:)/i.test(targetUrl)) return false
+                setImmediate(() => {
+                    if (!webContents.isDestroyed()) {
+                        webContents.downloadURL(targetUrl)
+                    }
+                    if (!childWindow.isDestroyed()) {
+                        childWindow.close()
+                    }
+                })
+                return true
+            }
+            if (downloadBlobAndClose(details?.url || '')) return
+            // 部分平台先开 about:blank 再写入 blob URL。
+            if (!details?.url || details.url === 'about:blank') {
+                childWindow.webContents.on('did-navigate', (_event, url) => {
+                    downloadBlobAndClose(url)
+                })
+            }
+        }
         browserWindows.add(childWindow)
         childWindow.setMenuBarVisibility(false)
         showAndFocusWindow(childWindow)
@@ -1685,6 +1710,15 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
 
     webContents.setWindowOpenHandler((details) => {
         console.log('[Main] webview setWindowOpenHandler:', logUrlHost(details.url))
+        if (hasActiveNativeDownloadContext(webContents.id) && /^(blob:|data:)/i.test(details.url)) {
+            console.log('[Main] webview batch image download intercept:', details.url.slice(0, 80))
+            setImmediate(() => {
+                if (!webContents.isDestroyed()) {
+                    webContents.downloadURL(details.url)
+                }
+            })
+            return { action: 'deny' }
+        }
         // ChatGPT 分支会话原本在新标签页加载；改为替换当前 Webview 的会话
         let isChatGPTBranch = false
         try {

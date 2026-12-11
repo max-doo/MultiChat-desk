@@ -12,6 +12,11 @@ export interface AutomationStep {
   menuOpenerFallback?: boolean  // 本步元素找不到时，按语义找"开菜单"按钮
   hover?: boolean               // 不 click，改为派发 mouseenter/mouseover/mousemove 触发 hover 浮层
   skipIfExists?: boolean        // 找到元素即视为已达成，跳过点击（用于"状态已开"幂等）
+  skipIfVisible?: string        // 该选择器命中可见元素时跳过本步（用于预览已打开的幂等）
+  // 部分站点的浮层由 CSS :hover 控制，页面内合成的 mouseenter/mouseover 无法建立 :hover 状态。
+  // 在这些步骤执行时临时将匹配容器展开，让后续步骤能点到真实菜单项。
+  revealSelector?: string
+  revealDisplay?: string
   // 幂等守卫：selector 命中元素的 aria-pressed 已为期望值时跳过本步，
   // 用于"点击即取反"的开关按钮（如 qianwen.com 的"研究"），避免重复执行把状态翻回去。
   skipIfPressed?: string
@@ -255,8 +260,8 @@ export interface SelectorsConfig {
  * 如需调整请选择器配置，直接修改本文件后重启应用生效
  */
 export const defaultSelectors: SelectorsConfig = {
-  version: 23,
-  lastUpdated: '2026-12-09',
+  version: 26,
+  lastUpdated: '2026-12-11',
   models: {
     chatgpt: {
       textarea: [
@@ -330,7 +335,7 @@ export const defaultSelectors: SelectorsConfig = {
             'div[class*="imagegen-image"] img',
             'div.group\\/imagegen-image img',
             'img[id^="_r_"]'
-          ], delay: 800 },
+          ], delay: 800, skipIfVisible: 'header button[aria-label="下载"], header button[aria-label="Download"], header button[aria-label="保存"], header button[aria-label="Save"]' },
           // 步骤2：点预览 header 的"下载"按钮（新 UI 是"下载"，旧 UI 是"保存"）
           { selector: [
             'header button[aria-label="下载"]',
@@ -640,7 +645,10 @@ export const defaultSelectors: SelectorsConfig = {
             'div[class*="imageItem-"][class*="imageWrapper-"]',
             'div[class*="imageWrapper-"]:has(img[data-image-resource-id])',
             'img[data-image-resource-id]'
-          ], delay: 500, hover: true },
+          ], delay: 500, hover: true, skipIfVisible: 'div[class*="popMenuItem"]:has(svg[class*="downloadIcon"])',
+          // 千问浮层由 .imageItem:hover .popMenu 控制，合成事件无法命中 CSS :hover。
+          // 展开浮层容器后，下载项仍是页面原生节点，点击链路不变。
+          revealSelector: 'div[class*="popMenu-"]', revealDisplay: 'flex' },
           // 步骤2：点 popMenu 内含 downloadIcon 的项（实测：popMenuItem 内含 svg.downloadIcon-*）
           { selector: [
             'div[class*="popMenuItem"]:has(svg[class*="downloadIcon"])',
@@ -746,7 +754,7 @@ export const defaultSelectors: SelectorsConfig = {
             '[data-testid="mdbox_image"]',
             '[data-testid="message_image_content"] img',
             '[class*="image-box-grid"] img'
-          ], delay: 800 },
+          ], delay: 800, skipIfVisible: '[data-testid="edit_image_download_button"]' },
           // 步骤2：点预览面板右上角的"下载"按钮（data-testid 稳定标识）
           { selector: [
             '[data-testid="edit_image_download_button"]',
@@ -806,10 +814,15 @@ export const defaultSelectors: SelectorsConfig = {
         steps: [
           // 步骤1：点最新生图（dic-card-item swiper），打开 photo-view 预览弹层
           { selector: [
+            // 2026-12 实测：生图已改为 markdown 内的 hyc-content-img，
+            // 旧 dic-card-item 候选仍留给历史页面。
+            '.hyc-content-img[aria-label="全屏查看"]',
+            'div.hyc-content-img',
+            '[class*="hyc-content-img"]',
             'img.dic-card-item__img',
             'div.dic-card-item img',
             '[class*="dic-card-item"] img'
-          ], delay: 800 },
+          ], delay: 800, skipIfVisible: 'button.hyc-photo-view-chrome-v2__btn--download, [class*="hyc-photo-view"] button[aria-label="download"]' },
           // 步骤2：点预览 toolbar 的 download 按钮（aria-label="download" 小写英文 + hyc-photo-view 语义类名）
           { selector: [
             'button[aria-label="download"]',

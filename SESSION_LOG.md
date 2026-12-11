@@ -1,5 +1,163 @@
 
 
+## 2026-12-11
+
+### 12:14 | Codex
+
+- done: 补提记忆归档索引、长期经验条目与被拆出的 2026-12-04 日志归档，最终工作区已干净。
+- context: 上一次提交因 PowerShell 函数参数把逗号分隔文件列表拆开，导致记忆文件未全部纳入同一提交；已单独补提并确认 git status 干净。
+- decision: 以工作区干净和提交内容完整为优先，不再改写已生成的提交历史；未推送。
+- added:
+  - `.memory/sessions/2026-12-04.md`
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+
+### 12:14 | Codex
+
+- done: 按六个独立主题提交当前工作区修改：历史还原、顶部胶囊浮层、自由模式下载、平台生图下载链路、浮层原生拖动命中、记忆归档。
+- context: 提交前已运行 git diff --check、pnpm run lint、node 与 web 两侧 tsc --noEmit，均通过；未执行 pnpm run build 与桌面手动验收。
+- decision: 严格按可独立回滚主题分组提交；HistoryDrawer 同时包含原生拖动与文案修改，归入 fix(drag) 提交，不拆分同一文件的相邻改动；未推送。
+- added:
+  - `.memory/sessions/2026-12-04.md`
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+
+### 12:11 | Codex
+
+- done: 恢复自由组合 AI 生图统一下载并修复三平台实机链路：豆包隐藏下载按钮误报、元宝预览选择器、千问 CSS hover 无法由合成事件触发的浮层问题；补统一 toast 层级、目录框 owner 与下载超时退出。
+- modified:
+  - `src/shared/config/selectors.ts`
+  - `src/shared/utils/webviewScripts.ts`
+  - `src/main/services/ImageDownloadService.ts`
+  - `src/main/ipc/workbench.ts`
+  - `src/renderer/src/components/free/FreeUnifiedBar.tsx`
+- lesson: CSS :hover 控制的网页浮层不能依赖合成 mouseenter/mouseover；在同一 AutomationStep 中增加临时 revealSelector 展开浮层，可让 UI 与 CLI 共用同一套生成下载脚本和选择器。
+
+### 12:02 | Codex
+
+- done: 修复元宝历史无法恢复：会话地址为两段式 /chat/{agentId}/{conversationId}，单段只是智能体入口；单段判为不可保存后走降级档，等 SPA 跳到两段地址再机会式捕获
+- context: 用户要求 A 方案且不得使已修好的 GPT/Gemini 恢复发生回归；实测 22 项断言全绿，两侧 tsc 与 eslint 通过
+- decision: 方案 A 落地为：元宝单段不落库走降级档；ChatGPT 本地会话排除与 Gemini 账号段保留属实证平台知识，一并保留不删
+- modified:
+  - `src/shared/utils/conversationUrl.ts`
+  - `src/renderer/src/store/appStore.ts`
+- lesson: 元宝会话地址是两段式 /chat/{agentId}/{conversationId}（DOM 实证：首段 dt-agent-id 出现 41 次是智能体 ID，次段 data-conversation-id/dt-cid 是会话 ID）；发送瞬间只有单段，此时落库会把智能体入口当会话地址，随后 SPA 跳到两段即被判 detached，回复内容整轮丢失——截断与脱钩是同一根因
+
+### 11:51 | Codex
+
+- done: 修复自由模式顶部胶囊的点击态菜单打开时，点击标题栏空白区域无法关闭的问题：点击钉住菜单期间给 body 增加 free-pill-popover-open 状态类，将 .drag-region 临时降为 no-drag，使标题栏空白区首击进入渲染进程并走既有外部点击关闭链路。
+- context: 用户补充反馈：网页面板空白处已能关闭，但顶部标题栏空白区仍不能。根因是标题栏属于原生 app-region 拖动命中，HTCAPTION 会吞掉点击，宿主收不到 pointerdown；hover 唤出态必须保持可拖动，不能全局禁用。
+- decision: 只为点击钉住态（含 add 菜单）临时禁用 .drag-region，关闭/卸载即恢复；不引入全屏遮罩，保留胶囊内其他按钮的首击可用性。
+- modified:
+  - `src/renderer/src/components/free/FreeTopPill.tsx`
+  - `src/renderer/src/assets/index.css`
+- lesson(promoted): 标题栏内浮层的点击外部关闭必须处理原生 app-region：点击钉住期间临时把 .drag-region 降为 no-drag 可让空白区首击到达 DOM，hover 唤出态不能加，否则鼠标掠过控件就会短暂失去窗口拖动。
+
+### 11:50 | Codex
+
+- done: 将历史记录卡片中的平台数量文案由「个模型」改为「个平台」
+- modified:
+  - `src/renderer/src/components/HistoryDrawer.tsx`
+
+### 11:45 | Codex
+
+- done: 修复多历史记录回归：ChatGPT 未上云本地会话不再落库，Gemini 历史还原固定回原账号
+- context: 用户确认历史必须回到原账号，否则恢复无意义
+- decision: 历史还原口径：固定回到当初对话的账号；仅存量无账号段的旧数据回落当前账号
+- modified:
+  - `src/shared/utils/conversationUrl.ts`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/pages/MainPage.tsx`
+- lesson: ChatGPT 的 /c/local-chatgpt:<uuid> 是未同步云端的本地会话，服务器按该 ID 取会话返回 400 Invalid conversation；不能当可保存会话写入历史，否则还原必然打不开
+- lesson: Gemini 同一会话 ID 在不同账号下互不相通，保存时必须保留 /u/N/ 账号段；但同源比对（脱钩判定）必须忽略账号段，否则前缀形态漂移（/app/x、/u/0/app/x、?authuser=N）会误判 detached
+- lesson: geminiAccountUrl 由主进程在切号完成时回传当前页面 URL（可能含会话 ID 与 query），直接当 model.url 会让新面板回到旧会话并使还原前缀漂移，须归一为账号入口
+
+### 11:43 | Codex
+
+- done: 修复自由模式顶部胶囊三个菜单点击展开后无法通过点击网页面板空白处收起的问题：在既有外部点击/Escape 关闭链路补充 window blur 监听，覆盖 webview OOP 内点击导致的焦点切换。
+- context: 用户反馈 hover 唤出与移开收起正常，问题仅限点击钉住后的失焦关闭；CDP 实测 webview 内部点击不会向宿主派发 pointerdown，但会触发宿主 window blur。
+- decision: 保持 hover-intent 行为不变，仅复用统一 closePopover 增加 blur 关闭，不引入遮罩层或 IPC。
+- modified:
+  - `src/renderer/src/components/free/FreeTopPill.tsx`
+- lesson(promoted): Electron webview 内容点击不会冒泡到宿主 DOM；需要关闭宿主浮层时，window blur/focus 变化是补充外部点击监听的关键路径。
+
+### 11:19 | Codex
+
+- done: 审计其他生图平台统一下载链路：确认 ChatGPT/Grok 的 blob 子窗口已由通用拦截覆盖；发现文心下载选择器可误命中非生图下载图标、智谱缺少 imageDownload 配置、百度多图一次点击会触发多次下载而批量上下文只等 1 张
+- context: 在 dev profile 的 persist:shared 中仅 ChatGPT/Gemini/Grok 已登录；千问/豆包/元宝/文心/智谱均为游客态，未生成新图，未改生产代码
+- decision: 先给出平台风险矩阵和修复方案，等用户批准后再改生产代码
+- added:
+  - `scratch/audit-probe.js`
+  - `scratch/audit-page.js`
+  - `scratch/cdp-target.mjs`
+  - `scratch/cdp-nav.mjs`
+  - `scratch/cdp-eval.mjs`
+  - `scratch/audit-bundle.js`
+  - `scratch/selector-audit.js`
+- lesson: 生图统一下载不能只按 clicked=1 精确等待一张：百度多图会一次触发 N 个 will-download；应使用到达后静默窗口或平台声明预期数量
+
+### 11:07 | Codex
+
+- done: 下载默认目录按模式解耦：文档工作台仍默认工作区，自由组合改为记忆上次保存框所选目录（free_lastDownloadDir），其余模式保持 Electron 默认
+- context: 用户明确要求自由模式记忆上次选择的路径；自由模式文件/Agent/导图面板同样注册工作区，回落注册池会把网页下载劫持进文档工作台
+- decision: workbenchDownloadService 的 provider 语义从「工作区」泛化为「默认目录」并新增 chosenDir 回执（done 时取 item.getSavePath() 的 dirname）；首次下载无默认目录也要挂回执，否则第一次选择记不下来；仅主窗口+自由组合模式写记忆，文档工作台与快捷窗口不改写
+- modified:
+  - `src/main/index.ts`
+  - `src/main/services/workbenchDownloadService.ts`
+- lesson: will-download 里「记忆用户所选目录」必须无条件挂 done 回执：只在有默认目录时挂监听会让首次下载（正是建立记忆的那一次）丢失回执；取消下载时 savePath 为空或 state=cancelled，不写记忆
+- unresolved: dev 桌面实测未执行（自由模式首次/二次下载默认位置、工作台模式回归、跨模式不互相污染）
+
+### 11:06 | Codex
+
+- done: 修复历史抽屉头部按钮点击失效回归：根因是窗口拖动原生化后原生 app-region 几何命中吞掉重叠区点击；方案为交互控件普惠 no-drag + 抽屉头部 drag-region + 瞬态捕获层显式 no-drag
+- added:
+  - `scratch/cdp-dragprobe.mjs;scratch/cdp-drawer-state.mjs;scratch/cdp-eval.mjs;scratch/win-drag-test.ps1;scratch/probe-hit.js`
+- modified:
+  - `src/renderer/src/assets/index.css;src/renderer/src/components/HistoryDrawer.tsx;src/renderer/src/components/ui/Modal.tsx;src/renderer/src/components/CustomDropdown.tsx;src/renderer/src/components/CustomContextMenu.tsx;src/renderer/src/components/free/file/FreeFilePaneContent.tsx;src/renderer/src/components/MindmapWorkspace.tsx;src/renderer/src/pages/WorkbenchPage.tsx;src/renderer/src/components/workbench/kbTerminalCloseConfirm.tsx;src/renderer/src/components/workbench/mermaid/MermaidLightbox.tsx;src/renderer/src/components/workbench/WorkbenchImageLightbox.tsx;src/renderer/src/components/SelectorDiagnosticsPanel.tsx;src/renderer/src/components/free/web/BrowserDownloadsButton.tsx;src/renderer/src/components/free/FreeCompanionMenu.tsx;src/renderer/src/components/workbench/agent/AgentPopover.tsx;src/renderer/src/components/workbench/KbSecondaryDock.tsx;src/renderer/src/components/workbench/WorkspaceDropdownMenu.tsx;src/renderer/src/components/SaveReplyToWorkspaceMenu.tsx`
+- lesson(promoted): 原生 app-region drag 命中是纯几何减除无视叠放：浮层与标题栏重叠区会吞点击；正确模型是交互控件(button/a/input等)统一 no-drag、浮层空白保留可拖，禁止用 fixed 类一刀切 no-drag（会杀掉空白区拖动），禁止常驻隐藏 inset-0 遮罩无条件 no-drag（会减光整窗拖动）
+
+### 11:05 | Codex
+
+- done: 修复并实机验收自由工作台生图统一下载：ChatGPT/Grok 的 blob 子窗口下载转回原 Webview wcId，三平台共用一次目录选择，三张文件落盘且最终 toast 显示已下载 3 张
+- context: 用户复测只有 Gemini 成功，ChatGPT/Grok 不落盘；成功文件出现后也没有最终提示。根因是子窗口 will-download 的 wcId 与原 Webview 批量上下文不一致，且 wait 要等所有面板结束
+- decision: 在主进程 webviewManager 内拦截活动批量下载期间的 blob/data 新窗口，通过原 webContents.downloadURL 下载并 deny/关闭子窗口；保留渲染层现有 prepare 到真实点击再到 wait 流程
+- modified:
+  - `src/renderer/src/components/free/FreeUnifiedBar.tsx`
+  - `src/main/webviewManager.ts`
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+- lesson(promoted): blob 图片经子窗口下载时，will-download 的 webContents 会变成子窗口；批量目录上下文必须按原 Webview wcId 建立，并在 setWindowOpenHandler 中把 blob URL 转回原 webContents.downloadURL
+
+### 11:03 | Codex
+
+- done: 修复自由组合模式下载默认路径被文档工作台劫持：下载工作区提供器加 productMode 门禁，非 workbench 模式返回 null 保持 Electron 默认保存路径
+- context: 自由模式下文件/Agent/导图面板同样 activateWorkspaceOwner 注册工作区，mostRecentRegisteredWorkspaceRoot 回落把 AI 面板下载的保存框默认目录指向文档工作台
+- decision: 仅在 productMode==='workbench' 时返回工作区根；工作台内部三级回落不变；未改下载弹框语义与自由模式独立目录记忆（无明确需求不引入新状态）
+- modified:
+  - `src/main/index.ts`
+- lesson: 下载默认目录的 mode 门禁必须放在所有工作区回落之前：多工作区注册池对所有模式可见，先判模式再回落才不会把非工作台模式的网页下载劫持进文档工作台
+- unresolved: dev 桌面实测未执行（自由模式保存框默认位置、工作台模式回归）
+
+### 10:35 | Codex
+
+- done: 沉淀 UI 统一下载经验：paneId ref 寻址与 prepare 先于点击的时序约束
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+
+### 10:34 | Codex
+
+- done: 恢复自由工作台生图模式的统一下载：底部栏一键选择目录并批量触发所有 AI 面板原生下载
+- modified:
+  - `src/renderer/src/components/free/FreeUnifiedBar.tsx`
+- lesson(promoted): 自由工作台无 ControlBar 的 slot-N 键空间；批量下载需按 paneId 从 webviewRefs 取 ref，且 prepare 必须先于真实点击建立下载上下文
+
 ## 2026-12-10
 
 ### 20:13 | agent
@@ -2113,368 +2271,4 @@
   - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
   - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
   - `src/renderer/src/components/workbench/WorkbenchSourceEditor.tsx`
-
-## 2026-12-04
-
-### 23:33 | Codex
-
-- done: drawio 编辑即预览重构：移除编辑/完成切换按钮，打开即编辑画布；撤销/重做与导出常驻顶部且编辑中可用；撤销/重做后编辑器画布经 load 动作同步回灌；导出前隐藏 viewer 按需补齐最新渲染（相等跳过），编辑中导出结果与画布一致；预览标签更名图表；撤销/重做/导出按钮适配浅色 chrome 与分隔线
-- context: 用户反馈完成按钮多余、切换文件后删掉的内容无法撤回
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
-- lesson(promoted): drawio embed 编辑器的 load 动作会把所灌 XML 设为新的 autosave 基线，宿主撤销回灌后若产生 echo 会因内容与 store 一致被相等短路，不会重复入栈
-
-### 20:53 | Codex
-
-- done: drawio 编辑入口、完成按钮、导出菜单上移顶部工具栏（经 forwardRef/useImperativeHandle 暴露 enterEdit/exitEdit/exportAs，编辑与导出状态经回调同步父组件）；编辑态底部工具栏整体隐藏，缩放控件仅预览态显示；新增跨文件切换的图表级撤销/重做：模块级按 工作区+文件路径 缓存写入前快照栈（上限20版），undo/redo 按钮在预览态可用，编辑内 Ctrl+Z 仍走 drawio 原生栈
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
-- lesson(promoted): drawio 嵌入编辑器 iframe 销毁即丢 undo 栈且文件已实时同步，无法回退；解法是在 host 侧模块级缓存写入前内容快照栈（键为 工作区+文件路径），跨文件/跨会话提供应用级撤销，重启后失效
-
-### 20:29 | Codex
-
-- done: drawio 默认直接进入内嵌编辑模式：文件切换/重载后自动启动编辑会话，编辑器加载超时（离线）自动退回预览并提示；移除'在 draw.io 网页编辑器中打开'按钮与压缩 #R 链接生成/剪贴板兜底（内嵌编辑使其过时且浏览器保存不回写文件，属误导入口）
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-
-### 19:45 | Codex
-
-- done: drawio 预览面板内联嵌入 draw.io 编辑器：工具栏新增编辑按钮，预览原位切换为 embed.diagrams.net 编辑画布；编辑器 save/autosave 事件经 postMessage 回传 XML，复用 updateActiveContent+saveActiveFile 写盘链覆盖当前文件；完成按钮退出编辑并冲刷未落盘改动；编辑态底部工具栏仅保留完成按钮，键盘缩放快捷键与 viewer 重载在编辑态停用；CSP frame-src 放行 embed.diagrams.net；加载超时 10s 给错误提示；已用 CDP 在运行实例验证 init->load 握手
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-  - `src/renderer/index.html`
-- lesson(promoted): draw.io 官方嵌入协议：iframe https://embed.diagrams.net/?embed=1&proto=json，init 握手后 host 发 {action:'load',xml,autosave:1}，save/autosave 事件回传完整 XML 字符串；消息均为 JSON 字符串形式 postMessage；file:// 宿主下 init 握手不触发，http 宿主正常
-
-### 19:04 | Codex
-
-- done: 修复 Mermaid 预览/灯箱拖拽触发 SVG 文本选择的问题：MermaidPreview 渲染容器与 MermaidLightbox SVG 容器统一 select-none，灯箱内 select-text 覆盖层移除，拖拽平移不再误选节点文字
-- context: 用户反馈 Mermaid 预览拖拽会触发选中并质疑交互合理性
-- decision: 交互式图表查看器以拖拽平移为优先交互，禁用 SVG 文本选择；复制需求由复制源码/导出 SVG 承载
-- modified:
-  - `src/renderer/src/components/workbench/mermaid/MermaidPreview.tsx`
-  - `src/renderer/src/components/workbench/mermaid/MermaidLightbox.tsx`
-- lesson(promoted): user-select 在 CSS 中不继承但 none 会沿 DOM 深度穿透生效，子元素显式 select-text 可局部覆盖祖先 select-none；排查拖拽误选时先看内层覆盖
-
-### 18:57 | Codex
-
-- done: 补提图片预览缩放下限调整
-- context: IMAGE_SCALE_MIN 从 0.2 调整为 0.75，与图片查看器及灯箱共用同一缩放下限。
-- modified:
-  - `src/renderer/src/components/workbench/workbenchImageUtils.ts`
-
-### 18:57 | Codex
-
-- done: 提交当前修改：按功能拆分为 Mermaid 渲染、Draw.io/Office 文件树、图片缩放与记忆文档更新
-- context: 提交前已通过 vitest markdown 1257 项、ESLint、node/web 两侧 tsc 与 pnpm build。
-- added:
-  - `src/renderer/public/drawio/*`
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-  - `src/renderer/src/components/workbench/markdown/core/blockSelection.ts`
-  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockMermaid.test.ts`
-  - `src/renderer/src/components/workbench/mermaid/*`
-- modified:
-  - `package.json`
-  - `pnpm-lock.yaml`
-  - `electron.vite.config.ts`
-  - `src/main/ipc/workbench.ts`
-  - `src/main/services/workbenchService.ts`
-  - `src/preload/index.ts`
-  - `src/renderer/index.html`
-  - `src/renderer/src/components/workbench/AgentCard.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFileChip.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/components/workbench/agent/MarkdownRenderer.tsx`
-  - `src/renderer/src/components/workbench/agent/WorkerTranscriptDrawer.tsx`
-  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
-  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
-  - `src/renderer/src/components/workbench/markdown/plugins/codeHighlight.test.ts`
-  - `src/renderer/src/components/workbench/markdown/plugins/codeHighlight.ts`
-  - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelection.tsx`
-  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
-  - `src/renderer/src/components/workbench/markdown/plugins/slashMenuAssembly.test.ts`
-  - `src/renderer/src/components/workbench/workbenchImageUtils.ts`
-  - `src/renderer/src/hooks/useMindmapCanvas.ts`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/shared/types/workbench.ts`
-  - `tsconfig.node.json`
-
-### 18:51 | Codex
-
-- done: drawio 预览工具栏网页编辑器按钮图标由 public 改为 edit_square，与系统默认应用打开的 open_in_new 语义区分
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-
-### 18:47 | Codex
-
-- done: 对齐 drawio 预览导出菜单图标与思维导图菜单：PNG/JPG 使用 image，SVG 使用 code
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-
-### 18:46 | Codex
-
-- done: drawio 网页编辑器改为压缩 #R 链接直接打开图表，失败时才退回复制源码
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-- lesson: draw.io 的 #R 载荷支持 deflateRaw + Base64；浏览器原生 CompressionStream('deflate-raw') 即可生成，无需新增依赖
-
-### 18:46 | Codex
-
-- done: 按用户反馈撤回上一轮对 Agent 回复 Mermaid 渲染结构的改造，恢复原预览卡片路径，仅在 header 中删除 Mermaid 前的流程图图标
-- context: 用户指出上一版把 Mermaid 预览模式改没了；正确需求只是去掉 Agent 回复 Mermaid header 左侧特殊图标，不改变预览/源码切换与放大查看
-- decision: 保留原 AgentMermaidBlock 特例渲染与默认预览，最小改动只删除 header 左侧 diagram_flow_horizontal 图标；不改成普通代码块折叠预览入口
-- modified:
-  - `src/renderer/src/components/workbench/agent/MarkdownRenderer.tsx`
-  - `src/renderer/src/components/workbench/mermaid/AgentMermaidBlock.tsx`
-- lesson: 用户要保留 Agent 回复中的 Mermaid 默认预览卡片，只去掉 header 前置特殊图标；不要把 Mermaid 改成普通代码块后再另做按需预览入口
-
-### 18:40 | Codex
-
-- done: 将 drawio 缩放、适应窗口、下载与网页编辑入口统一收到底部工具栏
-- decision: drawio 预览工具链内聚到子组件，父组件只保留文件级操作
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
-
-### 18:40 | Codex
-
-- done: 将 Agent 回复中的 Mermaid 代码块恢复为普通代码块样式，保留按需图表预览；并调研业界 Agent 代码块折叠惯例，决定暂不默认折叠
-- context: 用户明确要求只改 Agent 回复内容中的 Mermaid 代码块样式，不影响工作台 Markdown 编辑器渲染；当前工作区已有大量未提交改动
-- decision: 主流 Agent 默认折叠过程/工具输出，正文代码块通常不默认折叠；本项目保留代码全文可见，仅对 mermaid/mmd 增加小图标预览入口，复用 MermaidPreview 与 Lightbox
-- modified:
-  - `src/renderer/src/components/workbench/agent/MarkdownRenderer.tsx`
-- lesson: Agent 回复里的 mermaid 特例应只复用 CodeBlock 外壳：语言仍显示 code 图标与普通语言标签，预览入口用纯图标；不要把编辑器侧 Mermaid 的特殊 header 样式带入回复
-
-### 18:38 | Antigravity
-
-- done: 修复 Markdown 编辑器代码块点击选区即刻被覆写及 Mermaid 画布双击无法放大查看的根因缺陷
-- modified:
-  - `src/renderer/src/components/workbench/markdown/plugins/marqueeSelection.tsx`
-  - `src/renderer/src/components/workbench/markdown/core/blockSelection.ts`
-  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
-  - `src/renderer/src/components/workbench/mermaid/MermaidPreview.tsx`
-  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
-  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockMermaid.test.ts`
-- lesson(promoted): renderFrame 块在 .bn-block 挂 draggable/class 必须用 view.domObserver.stopped 包裹：frameNodeViewHooks.ignoreMutation 仅豁免 frame dom 内部节点，.bn-block 在 frame dom 之外，裸改 DOM 会触发 PM readDOMChange 重建 NodeView 并用 selectionFromDOM 覆写 MultipleNodeSelection，同时销毁双击前点击的目标 DOM 导致 dblclick 失效
-
-### 18:31 | Codex
-
-- done: 修正 drawio 预览拖拽：屏幕坐标换算、光标状态与图片查看器一致
-- modified:
-  - `src/renderer/public/drawio/viewer.html`
-  - `src/renderer/public/drawio/viewer-shell.js`
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-- lesson(promoted): iframe 被父层 CSS 变换时，内部 clientX/clientY 会随 iframe 自身平移而漂移；跨 iframe 拖拽必须用 screenX/screenY，且父层位移不要再乘缩放倍数
-
-### 18:18 | Codex
-
-- done: 将 drawio/.dio 文件图标替换为 Lucide DiagramFlowVertical，并使用 draw.io 官方 logo 主橙色 #F08705；覆盖文件树、文件芯片、预览标题和错误态
-- modified:
-  - `src/renderer/src/components/icons/AppIcon.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFileChip.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-- lesson(promoted): 品牌图标配色以官方 SVG 中的实际 fill 为准；draw.io 官方 logo https://www.drawio.com/img/logo.svg 主橙色为 #F08705。
-
-### 18:07 | Antigravity
-
-- done: Implement Option A Mermaid & codeBlock UX: Agent replies open Lightbox on single click (cursor-zoom-in); Markdown editor Mermaid preview uses cursor-default, single-clicks to select the whole block (also header click or Esc inside any codeBlock), shows blue selection ring, supports Backspace/Delete to remove block, Space/double-click/button to zoom, Enter to edit source, and Esc to clear selection
-- added:
-  - `src/renderer/src/components/workbench/markdown/core/blockSelection.ts`
-- modified:
-  - `src/renderer/src/components/workbench/mermaid/MermaidPreview.tsx`
-  - `src/renderer/src/components/workbench/mermaid/AgentMermaidBlock.tsx`
-  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
-  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
-  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockMermaid.test.ts`
-- lesson: BlockNoteEditor has invariant generic schema parameters across specs, so shared block-selection helpers in core/blockSelection.ts should accept a minimal object/interface type rather than default BlockNoteEditor; capture keydown on document while a single block is selected prevents marqueeSelection's editorDom capture listener from replacing the block on Space/Enter
-
-### 18:04 | Codex
-
-- done: 文件树支持 Delete 键删除选中项：新增共享的 beginDeleteConfirmation（批量语义/标注条数查询/确认弹窗统一），右键菜单删除项与 Delete 快捷键共用；输入框/搜索/标注模式不接管；tsc+lint+build 全绿
-- context: 用户实机反馈 Delete 键无法删除选中文件且要求同样弹窗确认；顺带消除了右键菜单内联逻辑与共享逻辑的重复
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-
-### 17:58 | Codex
-
-- done: 为 workbench 增加 .drawio/.dio 高保真预览、源码双模式、PNG/SVG/JPG 导出、图片式缩放平移及 Draw.io 网页编辑器入口
-- context: 未新增 npm 依赖，vendored 官方 draw.io viewer；工作区存在其他并行未提交改动
-- decision: 预览用沙箱 iframe 承载 vendored viewer，父层统一实现缩放/平移；二进制导出新增 workbench:save-binary-as，保存对话框默认工作区根目录
-- added:
-  - `src/renderer/public/drawio/viewer-static.min.js`
-  - `src/renderer/public/drawio/LICENSE.txt`
-  - `src/renderer/public/drawio/viewer.html`
-  - `src/renderer/public/drawio/viewer-shell.js`
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-- modified:
-  - `src/main/ipc/workbench.ts`
-  - `src/main/services/workbenchService.ts`
-  - `src/preload/index.ts`
-  - `src/renderer/index.html`
-  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/shared/types/workbench.ts`
-- lesson(promoted): draw.io viewer 通过 postMessage 桥接加载、导出与拖拽；父层 CSS transform 做缩放可保持与图片查看一致，但需拦截 viewer 工具栏点击以免误触发画布拖拽
-
-### 17:56 | Codex
-
-- done: 修正文件树空白区右键的新建/粘贴落点：空白区属根容器（VSCode 语义），beginInlineCreate 增加 forceRoot 参数，空白处右键新建四种类型与粘贴统一落根目录，不再跟随最后选中项或当前打开文件；顶部工具栏「+」保留选中跟随语义
-- context: 用户实机复验发现空白处右键新建仍落在选中文件所在目录；对照 VSCode——空白区点击清选中、空白右键操作直接作用根目录。tsc web+lint+build 全绿
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-
-### 17:52 | Antigravity
-
-- done: Add crisp preview card borders across light/dark/sepia/green reader themes and implement comprehensive Mermaid dark mode adaptation (complete dark themeVariables + themeCSS + per-diagram theme alignment + hue-preserving adaptMermaidSvgForDarkTheme SVG/CSS color post-processor + instant theme switch)
-- modified:
-  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
-  - `src/renderer/src/components/workbench/mermaid/AgentMermaidBlock.tsx`
-  - `src/renderer/src/components/workbench/mermaid/mermaidRenderer.ts`
-  - `src/renderer/src/components/workbench/mermaid/MermaidPreview.tsx`
-  - `src/renderer/src/components/workbench/mermaid/index.ts`
-  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockMermaid.test.ts`
-- lesson: Mermaid dark theme leaves low-contrast colors in Gantt/Sequence/custom-styled nodes (e.g. hardcoded #111/#333/sectionBkgColor2); pair complete dark themeVariables + per-diagram theme + themeCSS with a hue-preserving luminance SVG/CSS post-processor (adaptMermaidSvgForDarkTheme) instead of CSS filter:invert(1)
-
-### 17:48 | Codex
-
-- done: 文件树新建交互按 VSCode 对齐二轮迭代：顶部工具栏两个新建按钮合并为单「+」按钮+类型下拉；内联新建输入框落到排序边界（文件在目录区之后第一个文件前，不再钉在文件夹前面）；点树空白区清除选中使新建落回根目录；右键菜单分场景——文件夹上为单「新建」入口+hover 级联二级菜单，空白处直接平铺四种新建项
-- context: 用户实机反馈两轮：第一轮反馈输入框位置不合 VSCode 体验且空白根目录创建路径缺失；第二轮反馈空白处右键不需要二级菜单直接平铺。tsc web+lint+build 全绿，实机验收用户自行进行
-- modified:
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/components/free/file/FreeFilePaneContent.tsx`
-
-### 17:34 | Antigravity
-
-- done: Refine Mermaid block UX: remove split mode to keep only Preview/Code toggle, support 480px height folding & internal scrolling on Mermaid preview canvas, fix tiny horizontal diagrams/Lightbox collapse via useMaxWidth:false + gantt.useWidth:960 + SVG pixel normalization, and enforce direct syntax error reporting in Preview mode
-- modified:
-  - `src/renderer/src/components/workbench/mermaid/mermaidRenderer.ts`
-  - `src/renderer/src/components/workbench/mermaid/MermaidPreview.tsx`
-  - `src/renderer/src/components/workbench/mermaid/MermaidLightbox.tsx`
-  - `src/renderer/src/components/workbench/mermaid/index.ts`
-  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
-  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
-  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockMermaid.test.ts`
-- lesson(promoted): Mermaid v12 outputs width='100%' + max-width by default which collapses inside shrink-to-fit Lightbox flex children and crushes wide gantt/LR charts; disable useMaxWidth, set gantt.useWidth:960, normalize <svg> pixel width/height from viewBox, and compute Lightbox initial scale from dimensions
-
-### 17:30 | Codex
-
-- done: 文件树右键支持新建 Word/Excel 文档：右键菜单新增「新建 Word 文档/新建 Excel 表格」，内联输入按类型显示占位名与官方文件图标；main 进程 createNode 按最终扩展名分流，docx/xlsx 生成合法空白 OOXML 包（复用 vendored genoffice buildBlankDocx/blankXlsxBuffer），其余类型维持空文本；store createFile 增加 fileKind 参数并按 CREATE_FILE_KIND_DEFAULTS 补默认后缀（显式扩展名优先）；tsconfig.node target 提升 ES2020→ES2021（vendor xlsx-gateway 使用 replaceAll）
-- context: PPT 因工作台仅预览不可编辑，用户明确暂不纳入新建；tsc 两侧+lint+build 全绿，vendor vitest 55 失败经基线对照为存量与本改动无关；实机验收用户自行进行
-- modified:
-  - `src/main/services/workbenchService.ts`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/shared/types/workbench.ts`
-  - `tsconfig.node.json`
-- lesson(promoted): PowerShell 编辑文件禁用 (Get-Content f) -replace ... | Set-Content -NoNewline：Get-Content 逐行读取后替换会用空格连接丢失全部换行，文件即毁且 git 无法恢复未提交内容；文件编辑一律用 apply_patch 工具
-- unresolved: vendor vitest 存量 55 失败（docx-engine merge-field/char-unit-indents 等 corpus 测试 + scratch 探针），与本次无关未处理
-
-### 17:17 | Antigravity
-
-- done: Add Mermaid diagram rendering support to Markdown editor/preview and Agent replies (including Preview/Split/Code modes, /mermaid slash command, Prism syntax highlighting, Lightbox zoom/pan/export, streaming-safe Agent card, and unit tests)
-- added:
-  - `src/renderer/src/components/workbench/mermaid/mermaidRenderer.ts`
-  - `src/renderer/src/components/workbench/mermaid/MermaidPreview.tsx`
-  - `src/renderer/src/components/workbench/mermaid/MermaidLightbox.tsx`
-  - `src/renderer/src/components/workbench/mermaid/AgentMermaidBlock.tsx`
-  - `src/renderer/src/components/workbench/mermaid/index.ts`
-  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockMermaid.test.ts`
-- modified:
-  - `package.json`
-  - `pnpm-lock.yaml`
-  - `electron.vite.config.ts`
-  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
-  - `src/renderer/src/components/workbench/markdown/plugins/codeHighlight.ts`
-  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
-  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
-  - `src/renderer/src/components/workbench/agent/MarkdownRenderer.tsx`
-  - `src/renderer/src/components/workbench/AgentCard.tsx`
-  - `src/renderer/src/components/workbench/agent/WorkerTranscriptDrawer.tsx`
-  - `src/renderer/src/components/workbench/markdown/plugins/slashMenuAssembly.test.ts`
-  - `src/renderer/src/components/workbench/markdown/plugins/codeHighlight.test.ts`
-  - `src/renderer/src/hooks/useMindmapCanvas.ts`
-- lesson(promoted): mermaid must be dynamically imported via import('mermaid') in renderer to keep Node vitest DOM-free and split async chunks; installing mermaid also pulls @types/d3-zoom which resolves markmap-view ZoomBehavior.filter signature to (this, event, datum)
-
-### 17:02 | Codex
-
-- done: 将工作台图片缩放下限从 0.2 调整为 0.75
-- context: 用户确认当前 20% 过小，按最小充分方案调整图片预览和灯箱共用的缩放下限。
-- modified:
-  - `src/renderer/src/components/workbench/workbenchImageUtils.ts`
-
-### 16:37 | Codex
-
-- done: NSIS 打包 v1.3.8 安装包成功：dist/MultiDeck Setup 1.3.8.exe (132.6MB) + blockmap
-- context: build:win:nsis 全流程 prepare-runtime+electron-vite+electron-builder 签名通过
-
-### 16:06 | Codex
-
-- done: 版本号 bump 至 1.3.8；提交 ipc 域文件搬迁批次注释清理（10域文件+context.ts+ipcHandlers.ts）与记忆文件轮转
-- modified:
-  - `package.json`
-  - `src/main/ipc/*.ts`
-  - `src/main/ipcHandlers.ts`
-  - `.memory/INDEX.md`
-  - `.memory/KNOWLEDGE.md`
-  - `SESSION_LOG.md`
-
-### 16:01 | Codex
-
-- done: 按评估精简代码注释：删除 ipc 域文件头的搬迁批次横幅（10文件）与 context.ts 批次措辞，改写3处'搬迁/原ipcHandlers'过程引用为当前语义，保留设计类注释
-- modified:
-  - `src/main/ipc/*.ts(10个域文件+context.ts)`
-  - `src/main/ipcHandlers.ts`
-
-### 14:52 | Codex
-
-- done: 全量扫描 src 代码注释（584文件/6420条/11390行）并评估精简空间：迁移残留、空注释、重复块可删约100行，主体注释质量高不建议大改
-- added:
-  - `scratch/scan-comments.mjs`
-  - `scratch/comment-scan.json(过程产物)`
-
-### 14:01 | Codex
-
-- done: 浏览器标签右键菜单：9 条目（新建/复制/刷新/复制链接/系统浏览器打开/休眠/关闭/关闭其他/关闭右侧）+ 中键关闭，复刻 WorkbenchTabBar 菜单视觉与交互，binding 通道兼容 kb 槽位；独立 worker 审核后修复 4 个缺陷（D1 休眠实驻标签刷新走 resume 正链路、D2 休眠失败撤销标记放弃、D4 kb 关标签补清理、D6 注释修正）；CDP 端到端验证通过
-- modified:
-  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
-  - `src/renderer/src/components/free/web/useWebTabLRU.ts`
-  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
-  - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
-  - `src/renderer/src/components/workbench/kbBrowserSlotStore.ts`
-- lesson(promoted): web 标签生命周期关键陷阱：store 的 isHibernated 与实例 isHibernatedRef 无同步通道，外部清休眠态无法进实例——任何面向休眠标签的新入口（如右键刷新）必须走 handle.resume()/suspend() 正链路，禁止依赖 reactiveUrl 管道穿过度假定；手动休眠活跃标签必须先切邻位且打 governor 标记，否则 LRU 救援链立即唤醒；kb 槽位 binding 与 free store 的运行时键清理必须逐一对齐（activeWebviewTimes/governor 标记）
-
-### 13:18 | Codex
-
-- done: Complete icon replacement: regenerated missing assets/logo.icns from new SVG artwork (padded dock variant, PNG-compressed icon family 16-1024) so mac packaging reference resolves; confirmed logo.png/dock-icon.png/renderer logo.png already replaced in prior step
-- added:
-  - `assets/logo.icns`
-
-### 13:14 | Codex
-
-- done: Redraw app icon as clean vector SVG: measured original bitmap pixel-precisely (panel edges, wave boundaries, radial gradient), rebuilt parametrically, iterated render-diff to IoU 0.992 / color MAE 2.7, verified zoomed crops and small sizes; regenerated logo.png/dock-icon.png/renderer logo.png from new assets/logo.svg
-- added:
-  - `assets/logo.svg`
-- modified:
-  - `assets/logo.png`
-  - `assets/dock-icon.png`
-  - `src/renderer/src/assets/logo.png`
-- lesson(promoted): app icon black wave/outlines are transparent cutouts not strokes: icon reads as black wave on dark bg, white wave on light bg; bitmap-source ragged edges are best fixed by measuring geometry numerically (subpixel alpha scans + spline/line fits + least-squares gradient) and re-rendering, diffing with alpha IoU
-
-### 13:07 | Codex
-
-- done: 浏览器面板标签发声时显示喇叭图标：FreeWebTabView 用 isCurrentlyAudible() 轮询+media 事件即时复查检测发声，经 onAudibleChange 回流 FreeWebPaneContent/KbBrowserSlotContent 的瞬态 audibleTabs map，FreeWebTabStrip 标签与溢出列表渲染 volume_up 图标（AppIcon 新增 Volume2 映射）；休眠标签不显示；隔离实例 CDP 端到端四项断言（出现/暂停消失/恢复再现/导航离开消失）全部通过，用户以 bilibili 视频实测验收通过
-- modified:
-  - `src/renderer/src/components/icons/AppIcon.tsx`
-  - `src/renderer/src/components/free/web/FreeWebTabStrip.tsx`
-  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
-  - `src/renderer/src/components/free/web/FreeWebPaneContent.tsx`
-  - `src/renderer/src/components/workbench/KbBrowserSlotContent.tsx`
-  - `.memory/KNOWLEDGE.md`
-  - `.memory/INDEX.md`
-- lesson(promoted): Electron webview 发声检测（E42 实证）：media-started-playing/paused 按每个媒体元素逐次派发、无配对关系且不含静音信息，不能用来计数；isCurrentlyAudible() 才是聚合信号（含多音源/静音），翻转收敛约 0.4-1s，正确做法是 media 事件即时复查+350ms 补查+1s 轮询兜底——导航离开/休眠/LRU 卸载无需专门清理即可自动归零
-- unresolved: data:text/html 导航会被 useWebviewLifecycle 的 handleDomReady 当作 Chromium 内部错误页弹「无法连接」覆层（误伤正常 data: 文档），属既有错误页判定逻辑的边界，本次未改动
 

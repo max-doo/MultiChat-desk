@@ -218,7 +218,7 @@ function BrowserDownloadsButtonInner({ ownsWcId }: BrowserDownloadsButtonProps):
       {mode === 'manual' &&
         createPortal(
           <div
-            className="fixed inset-0 z-40 bg-transparent"
+          className="fixed inset-0 z-40 bg-transparent no-drag"
             onMouseDown={() => setMode('closed')}
             aria-hidden="true"
           />,

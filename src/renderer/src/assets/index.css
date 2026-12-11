@@ -266,7 +266,37 @@ body.native-drag .drag-region {
   app-region: drag;
 }
 
-body.native-drag .no-drag,
+/* 顶部胶囊的点击态菜单打开时，标题栏空白区恢复为普通 DOM 命中，
+   否则原生 HTCAPTION 会吞掉“点击外部关闭”的首击；hover 唤出不加此类。 */
+body.free-pill-popover-open .drag-region {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.no-drag {
+  /* no-drag 不按平台收敛：macOS 标题栏 .mac-titlebar 的 drag 无条件生效，
+     且 no-drag 本身只减除不新增拖动区，对 JS IPC 拖动的窗口（Linux/辅助窗）无副作用。
+     原生 drag 命中是纯几何减除（HTCAPTION，事件不进渲染进程），浮层若不带 no-drag，
+     其与标题栏 drag 矩形重叠的顶条区域会整体沦为点击死区。 */
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* 交互控件普惠减除：原生 drag 按几何减除、无视叠放次序，浮层（抽屉/弹窗/菜单）只要
+   与标题栏 drag 矩形重叠，重叠区内的控件即被 HTCAPTION 吞掉点击（2026-12 抽屉头部
+   按钮回归即此因）。按钮/链接/输入控件在任何语义下都不是窗口拖动柄，统一减除；
+   浮层容器的空白区不减除，保持可拖动窗口。注意不要用 fixed/浮层类做一刀切减除——
+   那会把浮层空白区的拖动能力也杀掉；也不要给常驻但隐藏的 fixed inset-0 遮罩
+   （如 HistoryDrawer 关闭态）无条件 no-drag，会把整窗 drag 命中全部减除。 */
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
 body.native-drag .drag-region button,
 body.native-drag .drag-region a,
 body.native-drag .drag-region input,

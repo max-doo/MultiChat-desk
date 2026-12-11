@@ -161,7 +161,7 @@ export function MermaidLightbox({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-modal flex items-center justify-center bg-black/75 select-none"
+    className="fixed inset-0 z-modal flex items-center justify-center bg-black/75 select-none no-drag"
       onClick={(event) => {
         if (event.target === event.currentTarget && !movedRef.current) {
           onClose()

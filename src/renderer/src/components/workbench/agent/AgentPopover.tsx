@@ -189,7 +189,7 @@ export function AgentPopover({
         createPortal(
           <>
             <div
-              className="fixed inset-0 z-popover"
+              className="fixed inset-0 z-popover no-drag"
               aria-hidden="true"
               onClick={(e) => {
                 e.stopPropagation()

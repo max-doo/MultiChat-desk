@@ -173,7 +173,7 @@ export default function SaveReplyToWorkspaceMenu(): JSX.Element | null {
               webview 区域）都先落在遮罩上，统一的点击外部关闭路径。
               用 mousedown 关闭与右键菜单惯例一致；遮罩挡住的一次点击不会落到下层。 */}
           <div
-            className="fixed inset-0 z-modal cursor-default"
+            className="fixed inset-0 z-modal cursor-default no-drag"
             aria-hidden="true"
             onMouseDown={() => closeSaveMenu()}
           />

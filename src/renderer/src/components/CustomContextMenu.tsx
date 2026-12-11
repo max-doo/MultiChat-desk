@@ -786,7 +786,7 @@ export default function CustomContextMenu(): JSX.Element | null {
     <>
       {/* 全屏透明捕获遮罩，覆盖在 webview 和 DOM 上，点击任意处关闭菜单 */}
       <div
-        className="fixed inset-0 z-40 bg-transparent"
+          className="fixed inset-0 z-40 bg-transparent no-drag"
         onMouseDown={closeMenu}
         onContextMenu={(e) => {
           e.preventDefault()

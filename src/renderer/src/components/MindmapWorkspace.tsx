@@ -1067,7 +1067,7 @@ export default function MindmapWorkspace({
   return (
     <div ref={workspaceRootRef} data-mindmap-workspace className="flex-1 min-h-0 flex overflow-hidden relative">
       {sidebarDragging && (
-        <div className="fixed inset-0 z-popover cursor-col-resize select-none bg-transparent" />
+        <div className="fixed inset-0 z-popover cursor-col-resize select-none bg-transparent no-drag" />
       )}
       {/* 库列表 */}
       {libraryOpen && (

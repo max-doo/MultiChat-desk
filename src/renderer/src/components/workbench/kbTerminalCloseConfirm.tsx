@@ -145,7 +145,7 @@ function KbTerminalConfirmHostInner(): JSX.Element | null {
 
   return (
     <div
-      className="fixed inset-0 z-modal bg-black/25 flex items-center justify-center"
+      className="fixed inset-0 z-modal bg-black/25 flex items-center justify-center no-drag"
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) settle('cancel')
       }}

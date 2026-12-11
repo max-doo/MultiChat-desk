@@ -1187,6 +1187,12 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
             if (parts[0] === 'u' && parts[2] === 'app') {
               // 当前是多账号格式：/u/N/app
               geminiUrlPrefix = `https://gemini.google.com/u/${parts[1]}/app`
+            } else {
+              // 账号索引可能只体现在 ?authuser=N 上
+              const authuser = u.searchParams.get('authuser')
+              if (authuser && /^\d+$/.test(authuser)) {
+                geminiUrlPrefix = `https://gemini.google.com/u/${authuser}/app`
+              }
             }
           } catch {
             // URL 解析失败，使用默认前缀
@@ -1206,19 +1212,16 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
             const webviewRef = useAppStore.getState().webviewRefs.get(`slot-${slotIndex}`)
             if (webviewRef && url) {
               let finalUrl = url
-              // 对 Gemini URL 进行转换，使用当前账号的 URL 前缀
+              // Gemini 历史还原必须回到「当初对话的账号」：历史 URL 自带 /u/N/ 时原样使用，
+              // 改写成当前账号只会得到 404（该会话在另一个账号下不存在）。
+              // 仅存量旧数据（保存时账号段被归一掉）才回落到当前账号前缀。
               if (modelId === 'gemini' && url.includes('gemini.google.com')) {
                 try {
                   const u = new URL(url)
                   const parts = u.pathname.split('/').filter(Boolean)
-                  let conversationId: string | undefined
-                  if (parts[0] === 'app' && parts[1]) {
-                    conversationId = parts[1]
-                  } else if (parts[0] === 'u' && parts[2] === 'app' && parts[3]) {
-                    conversationId = parts[3]
-                  }
-                  if (conversationId) {
-                    finalUrl = `${geminiUrlPrefix}/${conversationId}`
+                  const hasAccountSegment = parts[0] === 'u' && parts[2] === 'app' && !!parts[3]
+                  if (!hasAccountSegment && parts[0] === 'app' && parts[1]) {
+                    finalUrl = `${geminiUrlPrefix}/${parts[1]}`
                     console.log(`[MainPage] 历史记录：转换 Gemini URL: ${url} -> ${finalUrl}`)
                   }
                 } catch {

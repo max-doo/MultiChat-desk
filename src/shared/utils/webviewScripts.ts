@@ -1937,7 +1937,11 @@ export function generateClickDownloadButtonsScript(selectors: ModelSelector): st
                   return normalizeClickable(vel, o.exact);
                 }
               }
-              if (elements && elements[0]) return normalizeClickable(elements[elements.length - 1], o.exact);
+              // requireVisible：生图下载必须点真实可见的按钮；预览关闭时下载按钮常驻 DOM
+              // 但宽度为 0，若回退到隐藏元素，点击无效却会被误判为已触发下载。
+              if (elements && elements[0] && !o.requireVisible) {
+                return normalizeClickable(elements[elements.length - 1], o.exact);
+              }
               continue;
             }
           
@@ -1958,13 +1962,53 @@ export function generateClickDownloadButtonsScript(selectors: ModelSelector): st
 
         if (!config.steps || !config.steps.length) return { success: false, error: '未配置下载步骤', clicked: 0 };
 
-        let downloadClicked = false;
+        const revealedElements = [];
+        function revealStepElements(step) {
+          if (!step.revealSelector) return;
+          try {
+            const candidates = document.querySelectorAll(step.revealSelector);
+            for (let ri = 0; ri < candidates.length; ri++) {
+              const candidate = candidates[ri];
+              if (!candidate || !candidate.style) continue;
+              if (!revealedElements.some(function(entry) { return entry.element === candidate; })) {
+                revealedElements.push({ element: candidate, display: candidate.style.display });
+              }
+              candidate.style.display = step.revealDisplay || 'flex';
+            }
+          } catch (e) { /* 无效选择器按无浮层处理 */ }
+        }
+        function restoreRevealedElements() {
+          for (let ri = 0; ri < revealedElements.length; ri++) {
+            try {
+              revealedElements[ri].element.style.display = revealedElements[ri].display;
+            } catch (e) { /* 页面已重渲染 */ }
+          }
+        }
+
+        let clickedAction = false;
+        try {
         for (let i = 0; i < config.steps.length; i++) {
           const step = config.steps[i];
+          if (step.skipIfVisible) {
+            let alreadyVisible = false;
+            try {
+              const candidates = document.querySelectorAll(step.skipIfVisible);
+              for (let ci = 0; ci < candidates.length; ci++) {
+                const candidate = candidates[ci];
+                const rect = candidate.getBoundingClientRect();
+                if ((rect.width > 0 && rect.height > 0) || isLoadedImageNode(candidate)) {
+                  alreadyVisible = true;
+                  break;
+                }
+              }
+            } catch (e) { /* 无效选择器按未打开处理 */ }
+            if (alreadyVisible) continue;
+          }
           let element = null;
           let attempts = 0;
           while (!element && attempts < 10) {
-            element = findLatestElement(step.selector, step.text, step);
+            // requireVisible：点击型步骤不允许回退到隐藏元素（见 findLatestElement 注释）。
+            element = findLatestElement(step.selector, step.text, Object.assign({}, step, { requireVisible: true }));
             if (!element) {
               await new Promise(r => setTimeout(r, 200));
               attempts++;
@@ -1972,7 +2016,11 @@ export function generateClickDownloadButtonsScript(selectors: ModelSelector): st
           }
           if (!element) {
             if (step.optional) continue;
-            return { success: false, error: '未找到元素: ' + (Array.isArray(step.selector) ? step.selector.join(', ') : step.selector), clicked: downloadClicked ? 1 : 0 };
+            return {
+              success: false,
+              error: '未找到元素(步骤' + (i + 1) + '): ' + (Array.isArray(step.selector) ? step.selector.join(', ') : step.selector),
+              clicked: 0
+            };
           }
           element.scrollIntoView({ block: 'center', inline: 'center' });
           if (step.hover) {
@@ -1981,8 +2029,9 @@ export function generateClickDownloadButtonsScript(selectors: ModelSelector): st
             element.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
           } else {
             simulateClick(element);
-            downloadClicked = true;
+            clickedAction = true;
           }
+          revealStepElements(step);
           await new Promise(r => setTimeout(r, step.delay || 300));
         }
 
@@ -1993,7 +2042,12 @@ export function generateClickDownloadButtonsScript(selectors: ModelSelector): st
           } catch (e) { /* 忽略 */ }
         }
 
-        return { success: downloadClicked, clicked: downloadClicked ? 1 : 0 };
+        // 只有全部步骤都完成才代表下载动作已执行；中途失败返回 clicked=0，
+        // 避免主进程为一个根本没触发的下载等待 30 秒后报"失败"。
+        return { success: clickedAction, clicked: clickedAction ? 1 : 0 };
+        } finally {
+          restoreRevealedElements();
+        }
       } catch (error) {
         return { success: false, clicked: 0, error: String(error?.message ?? error) };
       }
