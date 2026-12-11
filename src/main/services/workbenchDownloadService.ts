@@ -1,13 +1,16 @@
 import { session } from 'electron'
 import { existsSync } from 'fs'
-import { extname, join } from 'path'
+import { dirname, extname, join } from 'path'
 import { hasActiveNativeDownloadContext } from './ImageDownloadService'
 import { getWebviewKind } from '../webviewManager'
 
-/** 仅为主窗口内的下载解析工作区；返回 null 表示保持 Electron 默认保存路径。 */
-type WorkspaceProvider = (webContents: Electron.WebContents) => string | null
+/** 为主窗口内的下载解析保存框默认目录；返回 null 表示保持 Electron 默认保存路径。 */
+type DefaultDirProvider = (webContents: Electron.WebContents) => string | null
+/** 用户在保存框里实际选定目录后的回执（记忆上次选择用）。 */
+type ChosenDirRecorder = (dir: string, webContents: Electron.WebContents) => void
 
-let workspaceProvider: WorkspaceProvider | null = null
+let defaultDirProvider: DefaultDirProvider | null = null
+let chosenDirRecorder: ChosenDirRecorder | null = null
 let registered = false
 // 并发下载可能拿到同名建议文件名，先占位，避免多个保存框默认到同一路径。
 const reservedPaths = new Set<string>()
@@ -55,8 +58,12 @@ export function uniquePath(dir: string, fileName: string): string {
   return join(dir, `${stem} (${Date.now()})${ext}`)
 }
 
-export function initWorkbenchDownloadService(provider: WorkspaceProvider): void {
-  workspaceProvider = provider
+export function initWorkbenchDownloadService(
+  provider: DefaultDirProvider,
+  recorder?: ChosenDirRecorder
+): void {
+  defaultDirProvider = provider
+  chosenDirRecorder = recorder ?? null
   if (registered) return
   registered = true
 
@@ -66,27 +73,44 @@ export function initWorkbenchDownloadService(provider: WorkspaceProvider): void 
       if (!webContents) return
       if (webContents.getType() !== 'webview' && !webContents.hostWebContents) return
       // 浏览器型 webview 的下载由 BrowserDownloadService 接管（P1-2），
-      // 本服务仅保留 AI 侧的工作区保存框默认目录。
+      // 本服务仅保留 AI 侧的保存框默认目录。
       if (getWebviewKind(webContents.id) === 'browser') return
       // 生图批量下载由 ImageDownloadService 指定目录，避免两边重复 setSavePath。
       if (hasActiveNativeDownloadContext(webContents.id)) return
 
-      const workspaceRoot = workspaceProvider?.(webContents)
-      if (!workspaceRoot || !existsSync(workspaceRoot)) return
-
-      const suggestedPath = uniquePath(workspaceRoot, safeFileName(item.getFilename(), item.getURL()))
-      // 不调用 setSavePath：保留 Electron 默认保存框，仅把默认目录指向当前工作区。
-      item.setSaveDialogOptions({ defaultPath: suggestedPath })
-      reservedPaths.add(reserveKey(suggestedPath))
+      const defaultDir = defaultDirProvider?.(webContents)
+      const suggestedPath =
+        defaultDir && existsSync(defaultDir)
+          ? uniquePath(defaultDir, safeFileName(item.getFilename(), item.getURL()))
+          : null
+      if (suggestedPath) {
+        // 不调用 setSavePath：保留 Electron 默认保存框，仅把默认目录指向调用方给出的目录。
+        item.setSaveDialogOptions({ defaultPath: suggestedPath })
+        reservedPaths.add(reserveKey(suggestedPath))
+      }
+      // 回执监听不能依赖「有默认目录」：首次下载就是靠这次选择建立记忆。
+      if (!chosenDirRecorder) return
       item.once('done', (_e, state) => {
-        reservedPaths.delete(reserveKey(suggestedPath))
-        console.log('[workbench-dl] done file=%s state=%s', item.getSavePath(), state)
+        if (suggestedPath) reservedPaths.delete(reserveKey(suggestedPath))
+        const finalPath = item.getSavePath()
+        // 用户在保存框里改了目录（甚至换了盘）时回执实际目录，供调用方记忆；
+        // 取消下载时不回执（savePath 为空，或用户放弃保存）。
+        if (finalPath && state !== 'cancelled' && chosenDirRecorder) {
+          try {
+            chosenDirRecorder(dirname(finalPath), webContents)
+          } catch (err) {
+            console.warn('[workbench-dl] 记录保存目录失败:', err)
+          }
+        }
+        console.log('[workbench-dl] done file=%s state=%s', finalPath, state)
       })
-      console.log(
-        '[workbench-dl] save dialog default file=%s url=%s',
-        suggestedPath,
-        (item.getURL() || '').slice(0, 120)
-      )
+      if (suggestedPath) {
+        console.log(
+          '[workbench-dl] save dialog default file=%s url=%s',
+          suggestedPath,
+          (item.getURL() || '').slice(0, 120)
+        )
+      }
     } catch (err) {
       console.warn('[workbench-dl] intercept failed:', err)
     }

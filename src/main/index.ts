@@ -3,7 +3,7 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, powerMonitor, protocol, net, session } from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { extname, join } from 'path'
-import { createReadStream } from 'fs'
+import { createReadStream, statSync } from 'fs'
 import { readFile, readdir, rm, stat } from 'fs/promises'
 import { Readable } from 'stream'
 import { tmpdir } from 'os'
@@ -339,26 +339,49 @@ if (!gotTheLock) {
       app.quit()
     })
 
-    // 工作台模式下 AI Webview 的下载弹出系统保存框，默认目录为当前工作区。
-    // 仅接管主窗口内 Webview 的下载；快捷窗口等独立窗口保持 Electron 默认路径
-    // （系统下载目录，或用户此前在保存框中选过的目录）。
-    // 多工作区：优先保持旧行为（workbench 模式取 lastWorkspacePath）；
-    // 该路径已不在注册池（工作区被释放）或处于其他模式时，回落到最近活跃的
-    // 已注册工作区，仍拿不到再回落 lastWorkspacePath 维持可写默认目录。
-    initWorkbenchDownloadService((sourceWebContents) => {
-      const main = getMainWindow()
-      if (!main || main.isDestroyed() || sourceWebContents.hostWebContents !== main.webContents) {
+    // AI Webview 的下载弹出系统保存框，默认目录按模式分流：
+    // - 文档工作台：当前工作区（lastWorkspacePath 已注册 → 最近活跃已注册 → lastWorkspacePath）；
+    // - 自由组合：用户上次在保存框里选的目录（free_lastDownloadDir），没有则保持 Electron 默认；
+    // - 其余模式（多 AI/任务分配/辩论）：保持 Electron 默认保存路径。
+    // 自由组合的文件/Agent/导图面板同样会注册工作区，不能回落注册池——
+    // 否则网页下载的默认位置会被劫持进文档工作台。
+    // 仅接管主窗口内 Webview 的下载；快捷窗口等独立窗口同样保持 Electron 默认路径。
+    const FREE_LAST_DOWNLOAD_DIR_KEY = 'free_lastDownloadDir'
+    const readFreeLastDownloadDir = (): string | null => {
+      const raw = store.get(FREE_LAST_DOWNLOAD_DIR_KEY)
+      if (typeof raw !== 'string' || !raw.trim()) return null
+      const dir = raw.trim()
+      try {
+        return statSync(dir).isDirectory() ? dir : null
+      } catch {
         return null
       }
-      const lastRaw = store.get('workbench_lastWorkspacePath')
-      const lastRoot = typeof lastRaw === 'string' && lastRaw.trim() ? lastRaw : null
-      if (store.get('productMode') === 'workbench' && lastRoot && isWorkspaceRegistered(lastRoot)) {
+    }
+    initWorkbenchDownloadService(
+      (sourceWebContents) => {
+        const main = getMainWindow()
+        if (!main || main.isDestroyed() || sourceWebContents.hostWebContents !== main.webContents) {
+          return null
+        }
+        const mode = store.get('productMode')
+        if (mode === 'free_workbench') return readFreeLastDownloadDir()
+        if (mode !== 'workbench') return null
+        const lastRaw = store.get('workbench_lastWorkspacePath')
+        const lastRoot = typeof lastRaw === 'string' && lastRaw.trim() ? lastRaw : null
+        if (lastRoot && isWorkspaceRegistered(lastRoot)) return lastRoot
+        const recent = mostRecentRegisteredWorkspaceRoot()
+        if (recent) return recent
         return lastRoot
+      },
+      (chosenDir, sourceWebContents) => {
+        // 只记忆主窗口自由组合模式的选择：文档工作台仍以工作区为默认，
+        // 快捷窗口等独立窗口的保存框不改写自由模式的记忆。
+        const main = getMainWindow()
+        if (!main || main.isDestroyed() || sourceWebContents.hostWebContents !== main.webContents) return
+        if (store.get('productMode') !== 'free_workbench') return
+        store.set(FREE_LAST_DOWNLOAD_DIR_KEY, chosenDir)
       }
-      const recent = mostRecentRegisteredWorkspaceRoot()
-      if (recent) return recent
-      return lastRoot
-    })
+    )
 
     // 渲染进程销毁兜底：清理其名下全部工作区 owner 引用（防 pane 关闭漏发 release）。
     app.on('web-contents-created', (_event, contents) => {

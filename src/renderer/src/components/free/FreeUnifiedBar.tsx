@@ -92,6 +92,7 @@ function FreeUnifiedBar(): JSX.Element | null {
   const [isDeepResearch, setIsDeepResearch] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
   const [isSending, setIsSending] = useState(false)
+  const [isDownloadingImages, setIsDownloadingImages] = useState(false)
   const [notification, setNotification] = useState<Notification | null>(null)
   const [isFileDragOver, setIsFileDragOver] = useState(false)
   const [confirmNewChat, setConfirmNewChat] = useState(false)
@@ -261,6 +262,97 @@ function FreeUnifiedBar(): JSX.Element | null {
       textareaRef.current?.focus()
     }
   }, [unifiedDraft, isSending, canSend, isImageGen, checkedTargets, setUnifiedDraft, showNotification])
+
+  // 一键下载所有 AI 面板生图：dryRun 收集 wcId → 主进程建批量下载上下文并只选一次目录 →
+  // 真点击各平台下载按钮 → wait 等原生下载回执。ctx 必须先于点击建立，否则 will-download
+  // 早于 ctx 触发会弹系统保存框。
+  const handleDownloadAllImages = useCallback(async (): Promise<void> => {
+    if (isDownloadingImages || allTargets.length === 0) return
+    setIsDownloadingImages(true)
+    showNotification('info', '请选择生图保存目录…', 0)
+    try {
+      const readiness = await Promise.all(
+        allTargets.map(async (target) => {
+          const ref = useAppStore.getState().webviewRefs.get(target.paneId)
+          if (!ref) return { ...target, wcId: null, clicked: 0, error: 'Webview 未注册' }
+          try {
+            const result = await ref.clickDownloadButtons(true)
+            return { ...target, ...result }
+          } catch (error) {
+            return { ...target, wcId: null, clicked: 0, error: String(error) }
+          }
+        })
+      )
+      const items = readiness
+        .filter((r) => r.clicked > 0 && r.wcId != null)
+        .map((r) => ({
+          paneId: r.paneId,
+          modelId: r.displayLabel || r.modelId,
+          wcId: r.wcId as number,
+          clicked: r.clicked
+        }))
+      const noImageCount = readiness.length - items.length
+      if (items.length === 0) {
+        showNotification('info', '未检测到可下载的生图（或该平台未配置下载链路）')
+        return
+      }
+      const prep = await window.api?.triggerNativeDownloads?.({
+        items: items.map(({ modelId, wcId, clicked }) => ({ modelId, wcId, clicked }))
+      })
+      if (!prep?.success) {
+        if (prep?.error === '用户取消') {
+          showNotification('info', '已取消下载', 3000)
+        } else {
+          showNotification('error', prep?.error || '下载失败')
+        }
+        return
+      }
+      showNotification('info', '正在下载各面板生图…', 0)
+      const wcIds = prep.data?.wcIds ?? []
+      const clicked = await Promise.all(
+        items.map(async (item) => {
+          const ref = useAppStore.getState().webviewRefs.get(item.paneId)
+          if (!ref) return { wcId: item.wcId, modelId: item.modelId, clicked: 0, error: 'Webview 未注册' }
+          try {
+            const result = await ref.clickDownloadButtons(false)
+            return { wcId: item.wcId, modelId: item.modelId, clicked: result.clicked, error: result.error }
+          } catch (error) {
+            return { wcId: item.wcId, modelId: item.modelId, clicked: 0, error: String(error) }
+          }
+        })
+      )
+      // 只等待真正点中了下载按钮的面板，避免空面板把 30s 超时时间耗满。
+      const pendingWcIds = new Set(clicked.filter((r) => r.clicked > 0).map((r) => r.wcId))
+      const waitWcIds = wcIds.filter((wcId) => pendingWcIds.has(wcId))
+      if (waitWcIds.length === 0) {
+        const missHint = clicked
+          .filter((r) => r.clicked === 0)
+          .map((r) => `${r.modelId}: ${r.error || '未触发下载'}`)
+          .join('；')
+        showNotification('info', `未检测到可下载的生图${missHint ? `（${missHint}）` : ''}`, 6000)
+        return
+      }
+      const res = await window.api?.waitNativeDownloads?.({ wcIds: waitWcIds })
+      if (!res?.success) {
+        showNotification('error', res?.error || '下载失败')
+        return
+      }
+      const saved = (res.data?.perModel ?? []).reduce((s, p) => s + p.saved, 0)
+      const failed = (res.data?.perModel ?? []).reduce((s, p) => s + p.failed, 0)
+      const errList = (res.data?.perModel ?? []).flatMap((p) => (p.errors ?? []).map((e) => `${p.modelId}: ${e}`)).filter(Boolean)
+      const errHint = errList.length ? `（${errList.slice(0, 2).join('；')}${errList.length > 2 ? ` 等${errList.length}条` : ''}）` : ''
+      const allSucceeded = saved > 0 && failed === 0 && noImageCount === 0
+      showNotification(
+        allSucceeded ? 'success' : 'info',
+        `已下载 ${saved} 张${failed ? `，失败 ${failed} 张` : ''}${noImageCount ? `，${noImageCount} 个窗口未触发` : ''}${errHint}`,
+        8000
+      )
+    } catch (error) {
+      showNotification('error', `下载异常: ${String(error)}`)
+    } finally {
+      setIsDownloadingImages(false)
+    }
+  }, [allTargets, isDownloadingImages, showNotification])
 
   // 开启新对话：全量冲刷在途监控 → 归零会话锚点 → 已选面板各自回初始页（3.2(3) Auto-Fork）
   const executeNewChat = useCallback(async (): Promise<void> => {
@@ -522,7 +614,7 @@ function FreeUnifiedBar(): JSX.Element | null {
   }
 
   return (
-    <footer className="free-unified-bar mx-auto w-full max-w-6xl px-3 pt-0 pb-2 flex items-center gap-3.5 shrink-0">
+    <footer className="free-unified-bar relative z-30 mx-auto w-full max-w-6xl px-3 pt-0 pb-2 flex items-center gap-3.5 shrink-0">
       {/* 左侧控制组：折叠控件（位于 AI 生图正前方） + AI 生图 + 深度研究 + 开启新对话 */}
       <div className="free-unified-actions flex items-center gap-3.5 shrink-0">
         <div className="flex flex-col items-center gap-1">
@@ -757,15 +849,19 @@ function FreeUnifiedBar(): JSX.Element | null {
         </div>
       </div>
 
-      {/* 右侧生成总结按钮 */}
+      {/* 右侧主操作：生图模式下切换为统一下载，否则生成总结 */}
       <button
         type="button"
-        onClick={() => void handleGenerateSummary()}
-        disabled={!canSend}
+        onClick={() => void (isImageGen ? handleDownloadAllImages() : handleGenerateSummary())}
+        disabled={isImageGen ? isDownloadingImages : !canSend}
+        title={isImageGen ? '下载所有面板的生图到同一目录' : undefined}
         className="h-10 px-4 rounded-[20px] bg-primary text-white text-[13px] font-semibold shadow-soft hover:opacity-90 disabled:opacity-40 flex items-center gap-1.5 shrink-0 transition-opacity"
       >
-        <AppIcon name="auto_awesome" size={16} />
-        <span>生成总结</span>
+        <AppIcon
+          name={isImageGen ? (isDownloadingImages ? 'hourglass_empty' : 'download') : 'auto_awesome'}
+          size={16}
+        />
+        <span>{isImageGen ? (isDownloadingImages ? '下载中...' : '一键下载') : '生成总结'}</span>
       </button>
 
       {confirmNewChat && (
