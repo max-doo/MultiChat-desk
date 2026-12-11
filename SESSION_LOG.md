@@ -2,6 +2,21 @@
 
 ## 2026-12-12
 
+### 00:35 | Codex
+
+- done: Worker 调度改为单会话配额 + 全局排队：前台每会话 4、后台只读 6/写入 2、全局执行槽位默认 14，超额不再拒绝；统一调度器前台优先，配置键按新语义迁移。
+- context: 用户反馈同时派发 4 个 Worker 被全局前台上限 2 拒绝，要求只限制单会话而非全局；现有工作区含无关 dirty 改动，仅修改 Worker 调度相关文件。
+- decision: 保留全局执行池仅做事件循环背压，槽位满时排队不报错；删除全局队列溢出拒绝；前台排队提前接父 AbortSignal，避免父 turn 中止后僵尸补位。
+- added:
+  - `scratch/worker-scheduler-probe.ts`
+- modified:
+  - `src/main/services/SubagentService.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/subagentTools.ts`
+  - `docs/agent/agent-subagent-dev-plan.md`
+  - `.memory/KNOWLEDGE.md`
+- lesson(promoted): 阻塞型前台工具可以安全进入统一调度队列：已运行任务会完成并释放槽位，排队不会自锁；准入拒绝应来自单会话配额或单轮派生上限，全局池满只排队。
+
 ### 00:17 | Codex
 
 - done: 补做阶段 3.5 CompanionMenu 治理（components/free 目录彻底移除）：新建 workbench/shared/companion.ts（CompanionMode/CompanionTarget/CompanionHost 契约 + formatCompanionQuote 纯函数，零 store 依赖）与 workbench/shared/CompanionMenu.tsx（纯宿主驱动），自由 store 读取全部收进 free-workbench/companion/freeCompanionHost.ts 适配器；7 个消费方全部改到新契约，FreeCompanionMenuProps→CompanionMenuProps，data-free-companion→data-companion-menu；并完成方案要求的静态验收与双宿主运行验收（CDP 实机）：Webview 温备切换零 guest reload（元素对象身份断言）、LRU 实驻 3 个且真卸载、休眠快照恢复、终端多标签不串台、整页 reload 后面板与快照完整恢复、搜索引擎切换与 Zen 最大化往返正常；lint/双 tsc/build 全通过
