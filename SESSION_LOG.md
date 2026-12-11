@@ -1,6 +1,80 @@
 
 
+## 2026-12-12
+
+### 00:17 | Codex
+
+- done: 补做阶段 3.5 CompanionMenu 治理（components/free 目录彻底移除）：新建 workbench/shared/companion.ts（CompanionMode/CompanionTarget/CompanionHost 契约 + formatCompanionQuote 纯函数，零 store 依赖）与 workbench/shared/CompanionMenu.tsx（纯宿主驱动），自由 store 读取全部收进 free-workbench/companion/freeCompanionHost.ts 适配器；7 个消费方全部改到新契约，FreeCompanionMenuProps→CompanionMenuProps，data-free-companion→data-companion-menu；并完成方案要求的静态验收与双宿主运行验收（CDP 实机）：Webview 温备切换零 guest reload（元素对象身份断言）、LRU 实驻 3 个且真卸载、休眠快照恢复、终端多标签不串台、整页 reload 后面板与快照完整恢复、搜索引擎切换与 Zen 最大化往返正常；lint/双 tsc/build 全通过
+- context: 验收在独立实例 pnpm run dev:instance gov（CDP 9711，渲染 6455，独立 userData instance-gov）执行，避免污染持有真实登录态的默认实例 9223；探针与报告在 scratch/free-pane-governance/（baseline-manifest.md、acceptance-report.md、e2e/）；本机 rg.exe 被拒绝访问，全部扫描用 git grep
+- decision: 阶段 3.5 按手册要求先抽宿主适配器再移动：CompanionHost 接口承载 getTargets/useTargets/injectIntoPane/injectIntoUnifiedBar/flashTargetPane/setHoveredPane/addAiPaneAndInject/runQuickAction，共享层零 store import；零目标 payload 语义不合并——菜单入口保留「原文+换行」、快捷动作入口保留「引号包装」，由 addAiPaneAndInject(payload) 的调用方决定，避免行为改变；文档工作台暂复用自由适配器（伴读目标本就来自自由布局），未抽第二个适配器
+- added:
+  - `src/renderer/src/components/workbench/shared/companion.ts`
+  - `src/renderer/src/components/workbench/shared/CompanionMenu.tsx`
+  - `src/renderer/src/components/free-workbench/companion/freeCompanionHost.ts`
+- modified:
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchPdfViewer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentReplySelectionCapsule.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/consumers/SelectionMenuBridge.tsx`
+  - `src/renderer/src/components/workbench/useWorkbenchSelectionAi.tsx`
+  - `src/renderer/src/components/workbench/docx-edit/genoffice/GenOfficeEditorShell.tsx`
+- removed:
+  - `src/renderer/src/components/free/FreeCompanionMenu.tsx`
+  - `src/renderer/src/components/free/freeCompanion.ts`
+  - `src/renderer/src/components/free`
+- lesson: 把 store 直读改成宿主注入时，零目标路径的 payload 语义可能因入口而异（菜单=原文+换行，快捷动作=引号包装）；统一成一个函数会把两处行为一起改掉，正确做法是让注入函数只收 payload、由各入口自己决定格式
+- lesson: CDP 验收多标签终端必须按 checkVisibility 选可见 xterm：隐藏标签仍保留自己的 xterm 缓冲区，querySelector 首个命中会读到非激活标签的输出，造成假串台结论
+- lesson: 验收 Webview 是否 guest reload 必须保存元素对象并断言 isConnected 与 src，不能只比 DOM id；LRU 真卸载的判据是原元素对象 isConnected===false
+- lesson: 跨宿主共享组件的 store 依赖要区分「共享组件读 store」与「缺省宿主适配器读 store」：webTabStoreContext/terminalHostContext 属于后者，文档工作台与编辑区各自注入 binding 不走缺省实现
+- unresolved: 文档工作台宿主仅完成静态与依赖方向验证，未实机执行创建/隐藏/唤醒/关闭链路；browser-use 注册表在隐藏页面是否正确注销未端到端触发；登录态/下载/权限提示/发声态未逐项实机验证
+- unresolved: 阶段 3.5 只实现自由适配器，文档工作台仍复用它；若未来需要文档工作台自有伴读目标需另写适配器
+- unresolved: 全部改动未提交（未建分支、未提交、未推送）
+
 ## 2026-12-11
+
+### 23:49 | Codex
+
+- done: 按 docs/workbench/free-pane-shared-surface-governance-plan.md 完成阶段 0-3 治理：共享 Web surface 迁入 components/pane-surfaces/web 并改名 WebTabView/WebTabStrip（FreeWebTabViewHandle→WebTabViewHandle、FreeWebTabStripProps→WebTabStripProps），共享 Terminal surface 迁入 components/pane-surfaces/terminal 并改名 TerminalPaneContent/TerminalPaneContentProps，自由工作台专属运行时/chrome/内容组合器归入 components/free-workbench/{runtime,chrome,content}；旧路径零残留、无兼容 re-export、单一实现；lint 通过、tsc web 渲染层零错误、pnpm run build 通过
+- context: 主控派发 3 个 worker 并行（web_surface / terminal_surface / free_layout），worker B 与 C 因用量上限中断，主控接手完成其剩余范围；本机 rg.exe 被拒绝访问，全部扫描用 git grep；前序会话已在 23:15 提交 AI Workbench 治理改动，本任务以 98abf784 为基线
+- decision: 共享组件不直连自由 store：BrowserStartPage/BrowserAddressBar 改为宿主注入 searchEngine/maximized/onToggleMaximize，TerminalPaneContent 经 host.usePaneMaximized 读取最大化；webTabStoreContext 与 terminalHostContext 保留 useFreeWorkbenchStore 作为缺省宿主适配器（非共享组件读自由 store）；自由工作台专属组件一律保留 Free 前缀，去 free 前缀仅适用于已被文档工作台复用的共享 surface；阶段 3.5 CompanionMenu 未执行——FreeCompanionMenu 与 freeCompanion 在注入链路上有约 20 处自由 store 读取，抽出宿主适配器属行为重构，超出本任务边界，留待单独评估
+- added:
+  - `src/renderer/src/components/pane-surfaces/web/WebTabView.tsx`
+  - `src/renderer/src/components/pane-surfaces/web/WebTabStrip.tsx`
+  - `src/renderer/src/components/pane-surfaces/terminal/TerminalPaneContent.tsx`
+- modified:
+  - `src/renderer/src/components/workbench/KbBrowserSurface.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTabBar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchWebTabsHost.tsx`
+  - `src/renderer/src/components/workbench/workbenchWebTabStore.ts`
+  - `src/renderer/src/components/workbench/panels/browser/KbBrowserPanelContent.tsx`
+  - `src/renderer/src/components/workbench/panels/browser/kbBrowserPanelStore.ts`
+  - `src/renderer/src/components/workbench/panels/terminal/KbTerminalPanelContent.tsx`
+  - `src/renderer/src/components/workbench/panels/terminal/kbTerminalPanelStore.ts`
+  - `src/renderer/src/components/CustomContextMenu.tsx`
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/hooks/useBrowserUseWebview.ts`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/renderer/src/services/browserUseBridge.ts`
+  - `src/renderer/src/services/scriptRunner.ts`
+  - `src/renderer/src/services/webviewResourceGovernor.ts`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/assets/index.css`
+  - `src/shared/types/freeWorkbench.ts`
+- removed:
+  - `src/renderer/src/components/free/web`
+  - `src/renderer/src/components/free/terminal`
+  - `src/renderer/src/components/free/agent`
+  - `src/renderer/src/components/free/file`
+- lesson: 把 store 直读改成宿主注入 props 时，必须同步补 useCallback/useMemo 依赖数组：omnibox 控制器用 ref 持有 navigateCurrent/openNewTab，依赖缺失会让切换搜索引擎后仍用旧引擎 normalize（本次 BrowserAddressBar 两处 searchEngine 漏依赖由主控验收发现并修复）
+- lesson: 宿主钩子注入到共享组件时不能被条件短路：host.usePaneMaximized(pane.id) 是 hook，写成 supportsMaximize && host.usePaneMaximized(...) 违反 Rules of Hooks，必须先无条件调用再与布尔条件合并
+- lesson: 多 worker 并行目录治理必须先做文件归属切分：worker B 负责的 FreePaneHost 终端 import 与 worker C 负责的 FreePaneHost 文件移动落在同一文件，需显式约定行级归属，否则一方移动后另一方的 import 立即断链
+- unresolved: 双宿主运行态验收未执行：未启动 pnpm run dev、未做 CDP 回归，Webview guest 是否 reload、稳定 key/挂载树/portal 目标、LRU 活跃/温备/休眠数量、wcId 登记注销与 browser-use 可见性语义、地址栏注册表按 pane 身份注册、起始页引擎切换与自由面板 Zen 全屏按钮、终端 PTY/cwd/shell/OSC 标题/中键关闭/关闭确认/boot command 一次性消费均未经实机验证
+- unresolved: 阶段 3.5 CompanionMenu 治理待单独立项（自由 store 依赖需先抽宿主适配器）
+- unresolved: 阶段 4 兼容入口清理不适用：旧路径已零残留且无兼容 re-export
 
 ### 22:52 | Codex
 
@@ -2464,69 +2538,4 @@
 - unresolved: R3 预存问题（非本次引入）：侧边槽位 setSlotType 切走后 browser 实例 display:none 保活导致 browser-use 登记不注销，Agent 可操作不可见浏览器——待用户决策是否另行立项
 - unresolved: Markdown 外链在满槽落编辑区时会激活并聚焦新网页标签（视线离开文档），方案未明确是否应后台静默打开——待用户裁决
 - unresolved: webview 崩溃/卡死边缘场景下 create-pane 规则 2 会 6s 超时回执失败（慢速降级，可接受）
-
-## 2026-12-05
-
-### 23:18 | Codex
-
-- done: 导图库成员资格去目录化：全树扫描+扫描即收养id+就地寻址+watcher收敛到工作区事件流+库列表显示所在文件夹；解除mindmaps目录锁定；新建导图落盘即带id
-- added:
-  - `scratch/smoke-mindmap-scan.mts`
-- modified:
-  - `src/main/services/mindmapFileService.ts`
-  - `src/main/noteManager.ts`
-  - `src/main/services/workbenchService.ts`
-  - `src/main/services/mindmapLibraryService.ts`
-  - `src/main/index.ts`
-  - `src/renderer/src/components/workbench/WorkbenchMindmapFileEditor.tsx`
-  - `src/renderer/src/components/MindmapWorkspace.tsx`
-  - `src/shared/types/notes.ts`
-  - `src/shared/utils/workbenchDefaultFolders.ts`
-  - `docs/workbench/mindmap-decoupled-panel-design.md`
-- lesson(promoted): watcher事件订阅不能挂在自写抑制的广播路径上——抑制窗口会把同批次外部改动一起吞掉，监听器必须在去抖回调里无条件触发，由消费方按指纹自判；路径开头截断的标准CSS技巧是 direction:rtl+text-align:left，不能加 unicode-bidi:plaintext（会重置方向使rtl失效）；扫描即收养类落盘变异必须用字节级最小介入（插入id行而非重建frontmatter），保留BOM与CRLF/LF风格，已有键值非法时不覆盖用户内容
-
-### 22:37 | Codex
-
-- done: 编写文档工作台编辑区浏览器标签页实施方案并加入文档索引
-- decision: 网页作为编辑区虚拟标签复用 WebTabStoreBinding 网页栈；外链保持侧边栏优先、原系统浏览器兜底改为编辑区；Agent 自动开浏览器不再转换用户槽位
-- added:
-  - `docs/workbench/workbench-editor-browser-tab-impl-plan.md`
-- modified:
-  - `docs/DOCS_INDEX.md`
-- unresolved: webContents focus 事件在 webview 下的可靠性需开发时实测
-
-### 22:36 | Codex
-
-- done: 新建文件流程支持思维导图(.mindmap.md)与绘图(.drawio)：类型表/菜单/落盘初值
-- modified:
-  - `src/shared/types/workbench.ts`
-  - `src/main/services/workbenchService.ts`
-  - `src/renderer/src/components/workbench/WorkbenchFileTree.tsx`
-
-### 10:36 | Codex
-
-- done: 提交代码修改（不含 session log）并打包 NSIS 安装包
-- added:
-  - `src/renderer/src/store/workbenchDocSnapshots.ts`
-  - `src/renderer/src/hooks/useWorkbenchSnapshotUndo.ts`
-  - `.agents/`
-  - `skills-lock.json`
-- modified:
-  - `.memory/INDEX.md`
-  - `.memory/KNOWLEDGE.md`
-
-### 01:16 | Codex
-
-- done: 工作台标签页级快照撤销：统一线性版本链、原生撤销优先、drawio/md/源码接入
-- context: 用户确认方案 B；要求不动 Markdown 编辑器工具栏
-- decision: 方案 B：标签页级内存快照，关闭标签页/重启失效；撤销回写用 runWithoutDocSnapshot 抑制记录；快照清理放到默认工作区 early-return 之后
-- added:
-  - `src/renderer/src/store/workbenchDocSnapshots.ts`
-  - `src/renderer/src/hooks/useWorkbenchSnapshotUndo.ts`
-- modified:
-  - `src/renderer/src/store/workbenchStore.ts`
-  - `src/renderer/src/components/workbench/WorkbenchDrawioPreview.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchEditor.tsx`
-  - `src/renderer/src/components/workbench/WorkbenchSourceEditor.tsx`
 
