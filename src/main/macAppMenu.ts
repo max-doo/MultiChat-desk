@@ -44,6 +44,12 @@ function trackFocusedWebContents(): void {
 }
 
 function resolveFocusedWebContents(): Electron.WebContents | null {
+  // webview guest 的 'focus' 事件在 Electron 里不会可靠派发，手动跟踪会落空；
+  // getFocusedWebContents() 是覆盖 guest/devtools 的官方焦点查询，实测正确。
+  const focused = webContents.getFocusedWebContents()
+  if (focused && !focused.isDestroyed() && !isDevtoolsWebContents(focused)) {
+    return focused
+  }
   if (lastFocusedWebContents && !lastFocusedWebContents.isDestroyed()) {
     return lastFocusedWebContents
   }
@@ -127,15 +133,17 @@ export function installMacAppMenu(): void {
     {
       label: appName,
       submenu: [
-        { role: 'about' },
+        // role 的默认文案跟随系统语言且依赖 app 本地化包；应用未做多语言打包，
+        // 显式给中文 label 避免英文菜单与全中文界面混排
+        { role: 'about', label: `关于 ${appName}` },
         { type: 'separator' },
-        { role: 'services' },
+        { role: 'services', label: '服务' },
         { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
+        { role: 'hide', label: `隐藏 ${appName}` },
+        { role: 'hideOthers', label: '隐藏其他' },
+        { role: 'unhide', label: '全部显示' },
         { type: 'separator' },
-        { role: 'quit' }
+        { role: 'quit', label: `退出 ${appName}` }
       ]
     },
     {
@@ -153,9 +161,9 @@ export function installMacAppMenu(): void {
     {
       label: '视图',
       submenu: [
-        { role: 'togglefullscreen' },
+        { role: 'togglefullscreen', label: '进入全屏' },
         { type: 'separator' },
-        { role: 'toggleDevTools' }
+        { role: 'toggleDevTools', label: '开发者工具' }
       ]
     },
     {
@@ -174,9 +182,9 @@ export function installMacAppMenu(): void {
           accelerator: 'Shift+CmdOrCtrl+W'
         },
         { type: 'separator' },
-        { role: 'minimize' },
+        { role: 'minimize', label: '最小化' },
         { type: 'separator' },
-        { role: 'front' }
+        { role: 'front', label: '全部置于前台' }
       ]
     }
   ]

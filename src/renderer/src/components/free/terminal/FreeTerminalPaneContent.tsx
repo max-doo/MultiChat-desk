@@ -308,8 +308,11 @@ function useTerminalSession(
         // Ctrl+C（Windows）无选区必须放行以保留 ^C 中断。
         return isMac ? false : true
       }
-      // Cmd/Ctrl+V：粘贴
+      // Cmd/Ctrl+V：粘贴。必须 preventDefault——mac 上 Cmd+V 对 xterm 隐藏 textarea
+      // 是原生粘贴键，不拦截会触发浏览器默认粘贴（paste 事件也被 xterm 写入 pty），
+      // 与这里的自定义写入形成双重粘贴。
       if (modCopyPaste && !event.shiftKey && !event.altKey && (event.key === 'v' || event.key === 'V')) {
+        event.preventDefault()
         void navigator.clipboard
           .readText()
           .then((text) => {
