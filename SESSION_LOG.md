@@ -2,6 +2,16 @@
 
 ## 2026-12-10
 
+### 20:13 | agent
+
+- done: 修复1.3.8 mac验收发现的P0/P1：菜单注入webview焦点跟踪、终端双重粘贴、tar中文名乱码、菜单本地化、AX权限升级失效引导
+- modified:
+  - `src/main/macAppMenu.ts`
+  - `src/renderer/src/components/free/terminal/FreeTerminalPaneContent.tsx`
+  - `src/main/services/archiveService.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+- lesson: webview guest的focus事件在Electron里不可靠派发，应用内焦点追踪必须用webContents.getFocusedWebContents()；xterm attachCustomKeyEventHandler返回false不会preventDefault DOM事件
+
 ### 22:49 | Codex
 
 - done: 放大 markdown 无序列表圆点并修正首行垂直对齐：原生 ::marker 基线对齐对 CJK 光学中心偏低，改为 ::before 自绘圆点锚定首行行盒中线
