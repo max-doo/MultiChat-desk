@@ -97,10 +97,10 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
       `可用的 Worker 类型：\n${workerTypeCatalogText()}\n\n` +
       `${delegate.quotaSummary()}\n\n` +
       `前台（默认）等待完成、结果直接返回；run_in_background=true 后台运行，完成时收 <worker-notification>；` +
-      `resume=worker_id 续跑既有 Worker（上下文保留）。`,
+      `resume=worker_id 续跑既有 Worker（上下文保留）。前台与后台配额满时都会自动排队。`,
     promptGuidelines: [
       'Use run_in_background: true for parallel work you do not need immediately; you will be notified on completion.',
-      'Single-session background quota is finite but self-queuing: excess workers wait automatically, so dispatch independent read-only tasks freely instead of batching them yourself.',
+      'Every worker mode self-queues when its single-session quota or the global execution pool is full: dispatch independent tasks freely instead of batching them yourself. Foreground calls still return their result directly.',
       'description 用 2-8 个汉字概括任务（如"审查认证模块"、"侦察存储层"），它会显示在用户的 Worker 卡片上。',
     ],
     parameters: Type.Object({
@@ -128,7 +128,7 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
       ),
       run_in_background: Type.Optional(
         Type.Boolean({
-          description: 'true 后台运行：立即返回 worker_id，完成时收通知；false（默认）前台等待结果直接返回。'
+          description: 'true 后台运行：立即返回 worker_id，完成时收通知；false（默认）前台等待结果直接返回。两种模式配额满时都自动排队。'
         })
       ),
       resume: Type.Optional(
@@ -291,7 +291,9 @@ function formatForegroundOutcome(outcome: ForegroundOutcome): string {
     outcome.status === 'aborted'
       ? '（已中止——turn 预算耗尽，已整理阶段性结果，输出可能不完整）'
       : outcome.status === 'stopped'
-        ? '（已停止）'
+        ? outcome.stoppedWhileQueued
+          ? '（排队期间被停止，从未开始执行）'
+          : '（已停止）'
         : outcome.turnBudget?.phase === 'warned'
           ? '（收到预算警告后在预算内自然收尾）'
           : ''
@@ -299,7 +301,7 @@ function formatForegroundOutcome(outcome: ForegroundOutcome): string {
     status: outcome.status,
     result: outcome.result,
     error: outcome.error,
-    stoppedWhileQueued: false
+    stoppedWhileQueued: outcome.stoppedWhileQueued
   })
   const addenda =
     renderQuestionAffordance(outcome.workerId, outcome.pendingQuestion, outcome.resumeRefusal) +

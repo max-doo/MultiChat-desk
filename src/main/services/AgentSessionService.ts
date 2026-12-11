@@ -1331,15 +1331,16 @@ export class AgentSessionService {
     this.mcpConfigService = new McpConfigService(this.agentDir, store)
 
     // ---- SubagentService（Worker 内核）接线 ----
+    this.migrateWorkerConcurrencyConfig()
     // deps 全部闭包懒取 this 状态：构造时 modelRuntime 尚未初始化，
     // 派发路径（assembleChild）触发时 init 必然已完成（newSession 前置保证）。
     this.subagentService = new SubagentService({
       assembleChild: (params) => this.assembleWorkerChild(params),
       getParentHandle: (parentSessionId) => this.buildParentHandle(parentSessionId),
       emitChanged: (payload) => this.handleWorkerChanged(payload),
-      // 全局后台并发上限：config 键 agent_worker_max_concurrent，
+      // 全局执行槽位（前后台合计）：config 键沿用 agent_worker_max_concurrent，
       // 不设 UI；非法值回落默认值，并夹紧到 1-16 的合理区间。
-      maxBackgroundConcurrent: (() => {
+      maxConcurrent: (() => {
         const raw = Number(this.store.get('agent_worker_max_concurrent'))
         if (!Number.isFinite(raw) || raw < 1) return undefined
         return Math.min(16, Math.max(1, Math.floor(raw)))
@@ -1353,6 +1354,28 @@ export class AgentSessionService {
     // 会话不再出现在 HistoryDrawer。
     this.setWorkerSessionsHidden(true)
     this.migrateInvertedSessionPrefs()
+  }
+
+  /**
+   * agent_worker_max_concurrent 旧语义只限制后台并发；新语义是前后台共享的
+   * 全局执行槽位。首次升级按旧值 +2 迁移，避免已有用户的后台容量缩水；迁移后
+   * 用户显式写入的值一律按新语义解释，不再重复加码。
+   */
+  private migrateWorkerConcurrencyConfig(): void {
+    const FLAG = 'agent_worker_concurrency_total_migrated_v1'
+    try {
+      if (this.store.get(FLAG) === true) return
+      const raw = this.store.get('agent_worker_max_concurrent')
+      if (raw !== undefined) {
+        const value = Number(raw)
+        if (Number.isFinite(value) && value >= 1) {
+          this.store.set('agent_worker_max_concurrent', Math.min(16, Math.max(1, Math.floor(value) + 2)))
+        }
+      }
+      this.store.set(FLAG, true)
+    } catch {
+      // 配置迁移失败不阻断服务启动：读取侧仍会做合法值回落与夹紧。
+    }
   }
 
   /**
