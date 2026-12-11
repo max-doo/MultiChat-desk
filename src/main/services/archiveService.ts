@@ -387,8 +387,16 @@ function runTar(
 ): Promise<string> {
   const maxStdoutBytes = options.maxStdoutBytes ?? 32 * 1024 * 1024
   return new Promise((resolvePromise, rejectPromise) => {
+    // bsdtar（macOS 系统 tar）在非 UTF-8 locale 下会把条目名里的非 ASCII
+    // 字节转义为八进制序列（\344\270\255）输出；GUI 应用不带 LANG 时必现。
+    // 注入 UTF-8 locale 使其按原样输出，解析层另有八进制解码兜底。
+    const env = { ...process.env }
+    if (process.platform !== 'win32' && !env.LC_ALL) {
+      env.LC_ALL = process.platform === 'darwin' ? 'en_US.UTF-8' : (env.LANG ?? 'C.UTF-8')
+    }
     const child = spawn(command, args, {
       cwd: options.cwd,
+      env,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']
     })
@@ -416,6 +424,37 @@ function runTar(
       rejectPromise(new Error(stderr || `tar 命令退出码 ${code ?? 'unknown'}`))
     })
   })
+}
+
+/**
+ * bsdtar 转义输出解码兜底：`\ooo` 三位八进制序列按字节还原后整体按 UTF-8 解码，
+ * `\\` 还原为字面反斜杠。无反斜杠时直通（绝大多数 tar 输出）。locale 注入失效
+ * （如某些精简 Linux 无 UTF-8 locale）时保证中文名仍可正确显示。
+ */
+function decodeTarEscapedName(raw: string): string {
+  if (!raw.includes('\\')) return raw
+  const bytes: number[] = []
+  let i = 0
+  while (i < raw.length) {
+    const ch = raw[i]
+    if (ch === '\\' && i + 1 < raw.length) {
+      const next3 = raw.slice(i + 1, i + 4)
+      if (/^[0-7]{3}$/.test(next3)) {
+        bytes.push(parseInt(next3, 8))
+        i += 4
+        continue
+      }
+      if (raw[i + 1] === '\\') {
+        bytes.push(0x5c)
+        i += 2
+        continue
+      }
+    }
+    const encoded = Buffer.from(ch, 'utf8')
+    for (const b of encoded) bytes.push(b)
+    i += 1
+  }
+  return Buffer.from(bytes).toString('utf8')
 }
 
 async function removeSymlinksRecursive(root: string): Promise<number> {
@@ -551,7 +590,7 @@ export async function listArchive(
     .map((rawName) => {
       const dir = rawName.endsWith('/')
       return {
-        name: (dir ? rawName.slice(0, -1) : rawName).replace(/\\/g, '/'),
+        name: decodeTarEscapedName(dir ? rawName.slice(0, -1) : rawName),
         dir
       }
     })
