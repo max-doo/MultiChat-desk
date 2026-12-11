@@ -93,6 +93,9 @@ docs/
 - [workbench/free-workbench-design-and-dev-plan.md](workbench/free-workbench-design-and-dev-plan.md) — 自由工作台模式（Free Workbench）架构设计与开发方案
 - [workbench/free-workbench-design-review.md](workbench/free-workbench-design-review.md) — 自由工作台模式独立架构评审报告
 - [workbench/kb-sidebar-primary-secondary-dev-plan.md](workbench/kb-sidebar-primary-secondary-dev-plan.md) — 知识库侧边栏「主/副双栏 + 面板实例」模型开发方案（取代槽位模型，含内存治理与终端关闭确认）
+- [workbench/ai-workbench-code-governance-plan.md](workbench/ai-workbench-code-governance-plan.md) — AI 面板与工作台代码治理：按收益与风险分阶段拆分入口组件、目录边界和 store 内部模块
+- [workbench/ai-workbench-store-modularization-acceptance.md](workbench/ai-workbench-store-modularization-acceptance.md) — 阶段四 Store 内部模块化验收：差分回放、实例隔离、持久化、并发和桌面运行验收标准
+- [workbench/free-pane-shared-surface-governance-plan.md](workbench/free-pane-shared-surface-governance-plan.md) — Free 面板与共享 Surface 目录、命名治理实施手册：双宿主迁移步骤、边界约束与回归验收
 - [workbench/browser-history-retention-plan.md](workbench/browser-history-retention-plan.md) — 浏览器面板历史记录、标题与有界 favicon 缓存、检索和自动淘汰方案
 - [workbench/workbench-editor-browser-tab-impl-plan.md](workbench/workbench-editor-browser-tab-impl-plan.md) — 文档工作台编辑区网页标签、外链路由与 Browser use 落点实施方案
 - [workbench/browser-chrome-parity-dev-plan.md](workbench/browser-chrome-parity-dev-plan.md) — 浏览器面板 Chrome 体验对齐：快捷键、地址栏联想、右键菜单、链接原生导航、站点权限、下载与全屏
