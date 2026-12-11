@@ -756,21 +756,93 @@ const isGeminiConversationUrl = (rawUrl: string): boolean => {
   }
 }
 
+/** ChatGPT 本地会话（/c/local-chatgpt:<uuid>）：只存在于当时页面，未同步云端，服务器取不到。 */
+const isChatgptLocalSessionUrl = (rawUrl: string): boolean => {
+  try {
+    const u = new URL(rawUrl)
+    if (u.hostname !== 'chatgpt.com' && u.hostname !== 'www.chatgpt.com') return false
+    const parts = u.pathname.split('/').filter(Boolean)
+    if (parts[0] !== 'c' || !parts[1]) return false
+    let id = parts[1]
+    try { id = decodeURIComponent(id) } catch { /* 非法转义按原串判定 */ }
+    return /^local-chatgpt:/i.test(id)
+  } catch {
+    return false
+  }
+}
+
+/** 元宝会话地址是两段式 /chat/{agentId}/{conversationId}；单段是智能体入口（dt-agent-id）。 */
+const isYuanbaoConversationUrl = (rawUrl: string): boolean => {
+  try {
+    const u = new URL(rawUrl)
+    if (u.hostname !== 'yuanbao.tencent.com') return false
+    const parts = u.pathname.split('/').filter(Boolean)
+    return parts[0] === 'chat' && parts.length >= 3
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Gemini 账号入口：只保留账号段，丢弃会话 ID 与 query。
+ * model.url 是面板初始 src，指向具体会话会让新开面板回到旧对话；
+ * 账号段则决定面板落在哪个账号，历史还原另由历史记录自带的 /u/N/ 负责。
+ */
+const geminiAccountEntryUrl = (rawUrl: string): string => {
+  try {
+    const u = new URL(rawUrl)
+    if (u.hostname !== 'gemini.google.com') return 'https://gemini.google.com/app'
+    const parts = u.pathname.split('/').filter(Boolean)
+    if (parts[0] === 'u' && parts[2] === 'app') return `https://gemini.google.com/u/${parts[1]}/app`
+    const authuser = u.searchParams.get('authuser')
+    if (authuser && /^\d+$/.test(authuser)) return `https://gemini.google.com/u/${authuser}/app`
+  } catch {
+    // 解析失败退回默认入口
+  }
+  return 'https://gemini.google.com/app'
+}
+
 const normalizeGeminiConversationUrl = (rawUrl: string): string => {
   try {
     const u = new URL(rawUrl)
     const parts = u.pathname.split('/').filter(Boolean)
+    let accountIndex: string | undefined
     let conversationId: string | undefined
     if (parts[0] === 'app') {
       conversationId = parts[1]
     } else if (parts[0] === 'u' && parts[2] === 'app') {
+      accountIndex = parts[1]
       conversationId = parts[3]
     }
     if (!conversationId) return ''
-    return `https://gemini.google.com/app/${conversationId}`
+    // 账号段必须保留：同一会话 ID 在不同账号下互不相通，历史还原必须回到当初的账号。
+    return accountIndex
+      ? `https://gemini.google.com/u/${accountIndex}/app/${conversationId}`
+      : `https://gemini.google.com/app/${conversationId}`
   } catch {
     return ''
   }
+}
+
+/** Gemini 同源比对只看会话 ID：账号前缀形态会在页面内漂移，按整串比会误判脱钩。 */
+const geminiConversationId = (rawUrl: string): string => {
+  try {
+    const parts = new URL(rawUrl).pathname.split('/').filter(Boolean)
+    if (parts[0] === 'app') return parts[1] || ''
+    if (parts[0] === 'u' && parts[2] === 'app') return parts[3] || ''
+  } catch {
+    // 解析失败视为无会话标识
+  }
+  return ''
+}
+
+/** 是否仍是同一场对话：gemini 忽略账号段，其余平台按规范化 URL 比对。 */
+const isSameConversation = (modelId: string, url: string, sourceUrl: string): boolean => {
+  if (modelId === 'gemini') {
+    const current = geminiConversationId(url)
+    return !!current && current === geminiConversationId(sourceUrl)
+  }
+  return canonicalConversationUrl(modelId, url) === sourceUrl
 }
 
 function isSavableSessionUrl(modelId: string, url: string): boolean {
@@ -778,6 +850,13 @@ function isSavableSessionUrl(modelId: string, url: string): boolean {
   if (modelId === 'gemini') {
     return isGeminiConversationUrl(url)
   }
+  // ChatGPT 本地会话（/c/local-chatgpt:<uuid>）未同步到云端，服务器按该 ID 取会话返回 400；
+  // 存进历史只会得到一个必然打不开的地址，判为不可保存，让监控走内容塌缩启发式。
+  if (modelId === 'chatgpt' && isChatgptLocalSessionUrl(url)) return false
+  // 元宝会话地址是两段式 /chat/{agentId}/{conversationId}：单段只是智能体入口。
+  // 发送瞬间只有单段，若此时落库会把智能体入口当会话地址（实测导致整轮被判 detached、
+  // 回复内容丢失）。判为不可保存后 sourceUrl 留空，等 SPA 跳到两段地址再机会式捕获。
+  if (modelId === 'yuanbao' && !isYuanbaoConversationUrl(url)) return false
 
   const cleanUrl = url.split('?')[0].replace(/\/+$/, '')
 
@@ -1509,7 +1588,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     let sourceUrl = isSavableSessionUrl(modelId, ref.getCurrentUrl()) ? canonical(ref.getCurrentUrl()) : ''
     const sourceChanged = (): boolean => {
       const url = ref.getCurrentUrl()
-      if (sourceUrl && canonical(url) !== sourceUrl) return true
+      // gemini 账号前缀会在页面内漂移，同源判定只看会话 ID，避免误判本轮结束
+      if (sourceUrl && !isSameConversation(modelId, url, sourceUrl)) return true
       if (!sourceUrl && isSavableSessionUrl(modelId, url)) sourceUrl = canonical(url)
       return false
     }
@@ -1882,7 +1962,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         const ref = get().webviewRefs.get(slotKey)
         const matchesSource = (): boolean => {
           if (!ref || state.webContentsId === null || get().webviewRefs.get(slotKey)?.getWebContentsId() !== state.webContentsId) return false
-          return !state.sourceUrl || canonicalConversationUrl(state.modelId, ref.getCurrentUrl()) === state.sourceUrl
+          return !state.sourceUrl || isSameConversation(state.modelId, ref.getCurrentUrl(), state.sourceUrl)
         }
         if (!ref || !matchesSource()) {
           state.isComplete = true
@@ -2221,7 +2301,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         const matchesSource = (): boolean =>
           !wcMismatch &&
           !modelMismatch &&
-          (!pane.sourceUrl || canonicalConversationUrl(pane.modelId, ref!.getCurrentUrl()) === pane.sourceUrl)
+          (!pane.sourceUrl || isSameConversation(pane.modelId, ref!.getCurrentUrl(), pane.sourceUrl))
         // webview 重挂载/模型切换/关闭面板：webContentsId 变化或 ref 注销 → 局部脱钩。
         // 已采内容保留（上一 tick 已节流落盘），本 pane 标 detached，其余继续。
         if (wcMismatch || modelMismatch || !matchesSource()) {
@@ -2624,10 +2704,13 @@ export async function initializeStore(): Promise<void> {
 
     // 将 Gemini 账号 URL 合并到同一批 models 中
     if (geminiAccountUrl) {
-      console.log('[AppStore] 加载保存的 Gemini 账号 URL:', geminiAccountUrl)
+      // 存量配置可能存着「带会话 ID + query 的完整页面地址」，加载时归一为账号入口，
+      // 否则面板初始 src 会直接指向旧会话，且还原用的账号前缀随最后一次切号漂移。
+      const accountUrl = geminiAccountEntryUrl(geminiAccountUrl)
+      console.log('[AppStore] 加载保存的 Gemini 账号入口:', accountUrl)
       const base = finalModels ?? defaultModels
       finalModels = base.map(m =>
-        m.id === 'gemini' ? { ...m, url: geminiAccountUrl } : m
+        m.id === 'gemini' ? { ...m, url: accountUrl } : m
       )
     }
 
@@ -2641,15 +2724,20 @@ export async function initializeStore(): Promise<void> {
 
     if (window.api?.onGeminiAccountSwitched) {
       window.api.onGeminiAccountSwitched((url: string) => {
-        console.log('[AppStore] 收到 Gemini 账号切换通知，保存 URL:', url)
+        // 主进程通知的是「认证/切号完成那一刻的页面 URL」，可能带具体会话 ID 与
+        // ?authuser=&pageId= 参数。model.url 是面板初始 src，只能是账号入口——
+        // 存成某个会话地址会让每次新开面板都回到那场旧对话，并让还原时的账号
+        // 前缀解析随最后一次切号漂移（跨账号串台的来源之一）。
+        const accountUrl = geminiAccountEntryUrl(url)
+        console.log('[AppStore] 收到 Gemini 账号切换通知，保存账号入口:', accountUrl)
         // 保存到持久化存储
         if (window.api?.storeSet) {
-          window.api.storeSet('geminiAccountUrl', url)
+          window.api.storeSet('geminiAccountUrl', accountUrl)
         }
         // 更新当前模型配置
         const currentModels = useAppStore.getState().models
         const updatedModels = currentModels.map(m =>
-          m.id === 'gemini' ? { ...m, url } : m
+          m.id === 'gemini' ? { ...m, url: accountUrl } : m
         )
         useAppStore.setState({ models: updatedModels })
       })
