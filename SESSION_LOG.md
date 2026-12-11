@@ -4,6 +4,18 @@
 
 ### 12:14 | Codex
 
+- done: 补提记忆归档索引、长期经验条目与被拆出的 2026-12-04 日志归档，最终工作区已干净。
+- context: 上一次提交因 PowerShell 函数参数把逗号分隔文件列表拆开，导致记忆文件未全部纳入同一提交；已单独补提并确认 git status 干净。
+- decision: 以工作区干净和提交内容完整为优先，不再改写已生成的提交历史；未推送。
+- added:
+  - `.memory/sessions/2026-12-04.md`
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+
+### 12:14 | Codex
+
 - done: 按六个独立主题提交当前工作区修改：历史还原、顶部胶囊浮层、自由模式下载、平台生图下载链路、浮层原生拖动命中、记忆归档。
 - context: 提交前已运行 git diff --check、pnpm run lint、node 与 web 两侧 tsc --noEmit，均通过；未执行 pnpm run build 与桌面手动验收。
 - decision: 严格按可独立回滚主题分组提交；HistoryDrawer 同时包含原生拖动与文案修改，归入 fix(drag) 提交，不拆分同一文件的相邻改动；未推送。
