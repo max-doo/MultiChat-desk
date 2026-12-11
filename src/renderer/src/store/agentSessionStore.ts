@@ -2702,7 +2702,11 @@ function createAgentSessionStore(
           const last = msgs[lastAssistantIdx]
           const content = last.content.map((p) => {
             if (p.type === 'tool-call' && p.toolCallId === toolCallId) {
-              return { ...p, result: partialResult }
+              // 中间流式快照只能进 partialResult：内核 bash/powershell 工具在
+              // 进程刚 spawn 时就发一包空 update，若写入 result，渲染层
+              // "result === undefined 即运行中"的判定会从启动瞬间就失效，
+              // 长命令全程显示"已完成"（假成功）。
+              return { ...p, partialResult }
             }
             return p
           })
@@ -2726,6 +2730,9 @@ function createAgentSessionStore(
                   return {
                     ...p,
                     result,
+                    // 终态到达，中间快照失效：清掉 partialResult，
+                    // 避免陈旧字段随 merge 长期挂在 part 上。
+                    partialResult: undefined,
                     isError: Boolean(isError),
                     durationMs
                   }

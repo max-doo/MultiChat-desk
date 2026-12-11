@@ -2,6 +2,7 @@ import { session } from 'electron'
 import { existsSync } from 'fs'
 import { dirname, extname, join } from 'path'
 import { hasActiveNativeDownloadContext } from './ImageDownloadService'
+import { getBrowserUseService } from './browserUse'
 import { getWebviewKind } from '../webviewManager'
 
 /** 为主窗口内的下载解析保存框默认目录；返回 null 表示保持 Electron 默认保存路径。 */
@@ -77,6 +78,8 @@ export function initWorkbenchDownloadService(
       if (getWebviewKind(webContents.id) === 'browser') return
       // 生图批量下载由 ImageDownloadService 指定目录，避免两边重复 setSavePath。
       if (hasActiveNativeDownloadContext(webContents.id)) return
+      // Agent browser_click 观察窗或受控下载期间跳过默认保存框，由 BrowserUseService 统一拦截/落盘。
+      if (getBrowserUseService()?.isDownloadWatchActive(webContents.id)) return
 
       const defaultDir = defaultDirProvider?.(webContents)
       const suggestedPath =

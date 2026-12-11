@@ -1663,6 +1663,13 @@ function WorkbenchAiSidebar({ isActive = true, panel, visible: visibleProp = tru
                 kbCompactHeader={true}
                 captureContext="workbench"
                 webviewInstanceId={governorKey}
+                browserUse={{
+                  paneId: governorKey,
+                  surface: 'workbench',
+                  visible: visible && shown,
+                  label: cardModel.name,
+                  platformId: cardModel.id
+                }}
                 headerLeading={shown ? headerLeading : undefined}
                 headerActions={shown ? headerActions : undefined}
                 onModelChange={(nextModelId) => {

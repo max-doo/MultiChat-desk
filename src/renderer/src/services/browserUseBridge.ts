@@ -18,15 +18,27 @@
 const paneWcIds = new Map<string, number>()
 const wcIdWaiters = new Map<string, Array<(wcId: number) => void>>()
 
-/** browser 面板 webview 就绪登记（FreeWebTabView 在拿到 webContentsId 时调用，同 wcId 幂等） */
-export function registerBrowserUsePane(paneId: string, wcId: number, url: string): void {
+export interface BrowserUsePaneMeta {
+  kind?: 'browser' | 'ai'
+  surface?: 'workbench' | 'free'
+  label?: string
+  platformId?: string
+}
+
+/** browser / web AI 面板 webview 就绪登记（同 wcId 幂等或更新元数据） */
+export function registerBrowserUsePane(
+  paneId: string,
+  wcId: number,
+  url: string,
+  meta?: BrowserUsePaneMeta
+): void {
   paneWcIds.set(paneId, wcId)
   const waiters = wcIdWaiters.get(paneId)
   if (waiters && waiters.length > 0) {
     wcIdWaiters.delete(paneId)
     for (const resolve of waiters) resolve(wcId)
   }
-  void window.api.browserUseRegisterPane({ paneId, wcId, url }).catch(() => undefined)
+  void window.api.browserUseRegisterPane({ paneId, wcId, url, ...meta }).catch(() => undefined)
 }
 
 /** 登记注销（webview 销毁时调用；仅当簿记仍指向该 wcId 时才清除，避免误删新绑） */

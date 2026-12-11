@@ -127,7 +127,11 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
   const isPartRunning = isRunning && part.result === undefined && !isError
   const isEditTool = EDIT_TOOL_NAMES.has(toolName)
 
-  const outputText = useMemo(() => extractToolResultText(part.result), [part.result])
+  // 运行中展示流式中间输出，终态到达后 result 接管；partialResult 不参与完成态判定。
+  const outputText = useMemo(
+    () => extractToolResultText(part.result ?? part.partialResult),
+    [part.result, part.partialResult]
+  )
 
   const command = useMemo(() => {
     if (typeof part.args === 'string') return part.args

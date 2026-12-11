@@ -2,6 +2,91 @@
 
 ## 2026-12-11
 
+### 19:09 | Antigravity
+
+- done: 补齐文档工作台 AI 面板按平台独立建卡与 newPane=true 同平台多开支持
+- decision: 文档工作台 onBrowserUseOpenAiPane 按三路分流：newPane=true 或尚无该平台实例时调用 createKbPanel('ai', { platform, place: 'secondary' }) 在副栏 dock 独立建卡并激活；已有该平台实例且 newPane=false 时调用 routeKbPanel('ai', { platform }) 复用激活，避免顶替已有平台
+- modified:
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/main/services/webAiTools.ts`
+  - `docs/agent/webai-tools-and-download-dev-plan.md`
+- unresolved: 待在 pnpm run dev 中实测文档工作台副栏多开与 dock 切换
+
+### 18:53 | Antigravity
+
+- done: 落地 webai_* 专用工具组（platforms/list_panes/open/ask/read）与 browser_click.expectDownload 受控产物下载，完成双工具组协同边界收口
+- decision: 1) webai_* 与 browser_* 彻底解耦：常规开面板/多开/并发问答/深度研究/读完整回复走 webai_*（复用 AgentTaskService 与 selectors.ts），通用网页与 AI 面板长尾 UI/产物下载凭 wcId 走 browser_*；2) browser_click 默认拦截下载，仅 expectDownload=true 时经受控上下文自动落盘到工作区 .multideck/downloads/ 并计入 cdpResponded 防止 el.click() 重复下载；3) deferredToolsCatalog 支持 browser_* 与 webai_* 两组独立自消除目录
+- added:
+  - `docs/agent/webai-tools-and-download-dev-plan.md`
+  - `src/main/services/webAiTools.ts`
+- modified:
+  - `docs/DOCS_INDEX.md`
+  - `src/main/services/browserUse/BrowserUseService.ts`
+  - `src/main/services/browserUse/index.ts`
+  - `src/main/services/browserUse/browserUseTools.ts`
+  - `src/main/webviewManager.ts`
+  - `src/main/services/workbenchDownloadService.ts`
+  - `src/main/ipc/browser.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/pages/FreeWorkbenchPage.tsx`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/main/services/permissionPolicy.ts`
+  - `src/main/extensions/deferredToolsCatalog.ts`
+  - `src/main/services/AgentSessionService.ts`
+- unresolved: 尚未在 pnpm run dev 桌面端运行态验证多开 AI 面板与受控下载产物落盘（待手动实测）
+
+### 18:35 | Codex
+
+- done: 修复终端命令未执行完就显示完成的假完成问题：tool_execution_update 流式中间快照改写 partialResult，result 仅在终态写入，三处运行态判定恢复正确
+- context: 用户 trace log 证实 353s/1162s 的零输出静默长命令同样全程显示完成，排除时序竞态假设
+- modified:
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
+- lesson: pi 内核 bash/powershell 工具在进程 spawn 瞬间就发空 tool_execution_update，任何把中间 update 写进终态字段的处理都会造成确定性假完成，与命令是否有输出、时长无关；判定运行态的字段必须只由终态事件写入
+
+### 16:50 | Antigravity
+
+- done: 编写 Web AI browser-use 开发方案并派发 worker 实现与验收：打通文档工作台与自由工作台 Web AI 面板直接操控，补齐 browser_wait_for（含 untilStable）与 browser_type.submit
+- decision: 1) resolveTarget 隐式解析优先且仅自动命中浏览器面板，无浏览器面板时引导显式传 AI wcId 而不自动新建浏览器面板，且禁止对 kind='ai' 面板跨域 browser_navigate；2) 新增 browser_wait_for 在页面内计算 FNV-1a 哈希与文本匹配，不触发 overlay 遮罩且支持 AbortSignal；3) 对 isAiPane 豁免 consequentialActions 的 send message，保留删除/支付等高危确认
+- added:
+  - `docs/agent/browser-use-web-ai-dev-plan.md`
+  - `src/renderer/src/hooks/useBrowserUseWebview.ts`
+- modified:
+  - `docs/DOCS_INDEX.md`
+  - `src/main/services/browserUse/BrowserUseService.ts`
+  - `src/main/services/browserUse/index.ts`
+  - `src/main/services/browserUse/consequentialActions.ts`
+  - `src/main/services/browserUse/browserUseTools.ts`
+  - `src/main/services/permissionPolicy.ts`
+  - `src/main/extensions/deferredToolsCatalog.ts`
+  - `src/main/ipc/browser.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/services/browserUseBridge.ts`
+  - `src/renderer/src/components/free/web/FreeWebTabView.tsx`
+  - `src/renderer/src/components/WebviewCard.tsx`
+  - `src/renderer/src/components/free/FreePaneHost.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+- unresolved: 尚未在 pnpm run dev 桌面运行时中完成端到端交互验证（见开发文档第五节手动验证清单）
+
+### 16:40 | Codex
+
+- done: 探索 Gemini 深度研究 canvas 的 DOM 结构，验证并完成 HTML 插图 + 全文引用的 Markdown 导出原型
+- context: canvas 正文在 #extended-response-markdown-content；插图是 scf.usercontent.goog 跨域沙箱 iframe，需用 Playwright frameLocator 穿透读取 outerHTML；CUA evaluate 单次返回上限约 200KB，需分块
+- decision: 插图以 4 反引号 html 代码块内嵌保持自包含；正文用 turndown 转换，sup[data-turn-source-index] 映射为脚注并按首次出现重编号
+- added:
+  - `scratch/gemini-canvas/build-md.mjs`
+  - `scratch/gemini-canvas/report.raw.html`
+  - `scratch/gemini-canvas/sources.json`
+  - `scratch/gemini-canvas/fig-1.html`
+  - `scratch/gemini-canvas/fig-2.html`
+  - `scratch/gemini-canvas/fig-3.html`
+  - `scratch/gemini-canvas/fig-4.html`
+  - `scratch/gemini-canvas/fig-5.html`
+  - `scratch/gemini-canvas/modular-construction-deep-research.md`
+- lesson: Gemini canvas 插图 iframe 的 src 指向 scf.usercontent.goog，父页面 DOM/父 frame evaluate 读不到；用 tab.playwright.frameLocator('iframe[src*=hash]').locator('html').evaluate 可跨域读取，且成果需分块避开 200KB 返回上限
+- unresolved: 尚未把该导出链路接入 MultiDeck 的 webview 导出功能；图 3/5 为 base64 大图，内嵌后 md 达 646KB
+
 ### 16:03 | Codex
 
 - done: 修复起始页搜索框切换搜索引擎时清空已输入内容：失焦不再复位草稿，引擎按钮不抢焦点

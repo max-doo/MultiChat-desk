@@ -1,4 +1,4 @@
-import { useEffect, useRef, useImperativeHandle, forwardRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useImperativeHandle, forwardRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { noteConversationKey } from '../../../shared/utils/noteIdentity'
 import type { CaptureContext } from '../../../shared/types/annotations'
@@ -13,11 +13,13 @@ import ModelOutputCard from './ModelOutputCard'
 import type { FileUploadData } from '../utils/webviewScripts'
 import type { ProbeReport, ResearchProbeReport, DomProbeReport, DomProbeOptions } from '../utils/selectorDiagnostics'
 import { useWebviewLifecycle } from '../hooks/useWebviewLifecycle'
+import { useBrowserUseWebview } from '../hooks/useBrowserUseWebview'
 import { useWebviewActions } from '../hooks/useWebviewActions'
 import { useSourceAnnotations } from '../hooks/useSourceAnnotations'
 import WebviewFindBar from './WebviewFindBar'
 import AnnotationCommentCard from './AnnotationCommentCard'
 import ExternalAuthOverlay from './ExternalAuthOverlay'
+import AgentControlOverlay from './free/web/AgentControlOverlay'
 import { clampPopoverPosition } from '../utils/noteInteractions'
 import { AppIcon } from './icons/AppIcon'
 import agentAvatar from '../assets/logos/agent.png'
@@ -65,6 +67,14 @@ interface WebviewCardProps {
    * 快照随调用方 store 持久化（自由工作台 ai 面板用）；缺省完全走原内部逻辑零回归。
    */
   hibernation?: import('../hooks/useWebviewLifecycle').WebviewHibernationStore
+  /** 工作台 Web AI 接入 browser-use（opt-in，缺省不注册且不渲染遮罩） */
+  browserUse?: {
+    paneId: string
+    surface: 'workbench' | 'free'
+    visible: boolean
+    label: string
+    platformId: string
+  }
 }
 
 export type { FileUploadData }
@@ -137,6 +147,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
       webviewInstanceId,
       onWebviewReady,
       hibernation,
+      browserUse,
       captureContext = 'global',
       extraModelOptions,
       enableSaveToWorkspace,
@@ -161,6 +172,14 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
     const isLockedModel = !isolated && isSessionActive && activeModels.some((m) => m.id === id)
 
     const selectors = defaultSelectors.models[id]
+
+    const onWebviewReadyRef = useRef(onWebviewReady)
+    onWebviewReadyRef.current = onWebviewReady
+    const reportBrowserUseReadyRef = useRef<(wcId: number) => void>(() => undefined)
+    const handleWebviewReadyForLifecycle = useCallback((wcId: number): void => {
+      reportBrowserUseReadyRef.current(wcId)
+      onWebviewReadyRef.current?.(wcId)
+    }, [])
 
     const {
       isLoading,
@@ -187,9 +206,39 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
       enabled,
       selectors,
       expectedUrl,
-      onWebviewReady,
+      onWebviewReady: handleWebviewReadyForLifecycle,
       hibernation
     })
+
+    const getBrowserUseUrl = useCallback((): string => {
+      try {
+        const current = webviewRef.current?.getURL() || ''
+        if (current && current !== 'about:blank') return current
+      } catch {
+        // webview 未附着时回退初始 URL
+      }
+      return url
+    }, [url])
+
+    const {
+      reportWebviewReady: reportBrowserUseReady,
+      overlayActive: browserUseOverlayActive,
+      overlayCursor: browserUseOverlayCursor,
+      handleOverlayRelease: handleBrowserUseOverlayRelease
+    } = useBrowserUseWebview({
+      enabled: Boolean(browserUse) && enabled,
+      paneId: browserUse?.paneId ?? '',
+      webviewRef,
+      visible: browserUse?.visible ?? false,
+      isHibernated,
+      unregisterWhenHibernated: true,
+      kind: 'ai',
+      surface: browserUse?.surface ?? 'free',
+      label: browserUse?.label ?? name,
+      platformId: browserUse?.platformId ?? id,
+      getUrl: getBrowserUseUrl
+    })
+    reportBrowserUseReadyRef.current = reportBrowserUseReady
 
     const { actions, sendStatus: _sendStatus } = useWebviewActions({
       webviewRef,
@@ -739,6 +788,13 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
             tabIndex={-1}
           />
           <ExternalAuthOverlay webviewRef={webviewRef} />
+          {browserUse && (
+            <AgentControlOverlay
+              active={browserUseOverlayActive}
+              cursor={browserUseOverlayCursor}
+              onRelease={handleBrowserUseOverlayRelease}
+            />
+          )}
 
           {/* 原文高亮点击后的评论卡片：评论只在渲染层读取，不进入第三方页面上下文。
               用 body 级 fixed 浮层，避免被 WebviewCard 的 overflow-hidden 裁切。 */}

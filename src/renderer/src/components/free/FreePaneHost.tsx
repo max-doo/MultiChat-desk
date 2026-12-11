@@ -267,6 +267,7 @@ function FreeAiPane({ pane, canClose, onDragPointerDown }: FreeAiPaneProps): JSX
   const models = useAppStore((s) => s.models)
   const setAiModel = useFreeWorkbenchStore((s) => s.setAiModel)
   const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
+  const isLivePane = useFreeWorkbenchStore((s) => Boolean(s.panes[pane.id]))
   const markdownBlockDrag = useMarkdownBlockDrag()
   const [dropError, setDropError] = useState<string | null>(null)
   const dropErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -453,6 +454,13 @@ function FreeAiPane({ pane, canClose, onDragPointerDown }: FreeAiPaneProps): JSX
         flat={true}
         webviewInstanceId={pane.id}
         hibernation={hibernation}
+        browserUse={{
+          paneId: pane.id,
+          surface: 'free',
+          visible: isLivePane,
+          label: model.name,
+          platformId: model.id
+        }}
         onModelChange={handleModelChange}
         ref={(ref) => {
           // detach 回调（null）在卸载链上先于 effect cleanup 执行且携带旧对象引用：

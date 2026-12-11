@@ -69,7 +69,12 @@ export interface PiContentPart {
   toolCallId?: string
   toolName?: string
   args?: Record<string, unknown> | string
+  /** 工具执行终态结果。仅在 tool_execution_end 或会话恢复时写入；
+   * result === undefined 是"工具仍在执行"的判定信号，中间流式输出不得写入此字段。 */
   result?: unknown
+  /** 工具执行中的流式中间快照（tool_execution_update），仅用于实时展示，
+   * 不参与完成态判定；终态到达后清空。 */
+  partialResult?: unknown
   isError?: boolean
   durationMs?: number
 }

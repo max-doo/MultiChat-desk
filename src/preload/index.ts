@@ -751,7 +751,15 @@ const api = {
   // ── browseruse:* 通道族（契约 docs/agent/browser-use-impl-contract.md 第三节）──
   // 自由工作台 browser（web）面板与 BrowserUseService 的桥：目标注册表登记/注销、
   // 面板创建请求与回执、控制演出状态与指针坐标转发。
-  browserUseRegisterPane: (payload: { paneId: string; wcId: number; url: string }): Promise<{ success: boolean; error?: string }> =>
+  browserUseRegisterPane: (payload: {
+    paneId: string
+    wcId: number
+    url: string
+    kind?: 'browser' | 'ai'
+    surface?: 'workbench' | 'free'
+    label?: string
+    platformId?: string
+  }): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('browseruse:register-pane', payload),
 
   browserUseUnregisterPane: (payload: { wcId: number }): Promise<{ success: boolean; error?: string }> =>
@@ -762,6 +770,15 @@ const api = {
 
   browserUseOpenUrlResult: (payload: { requestId: string; reused?: boolean; error?: string; code?: string }): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('browseruse:open-url-result', payload),
+
+  browserUseAiPaneOpened: (payload: {
+    requestId: string
+    paneId?: string
+    wcId?: number
+    reused?: boolean
+    error?: string
+  }): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('browseruse:ai-pane-opened', payload),
 
   browserUseListPanes: (): Promise<{ success: boolean; data?: unknown; error?: string }> =>
     ipcRenderer.invoke('browseruse:list-panes'),
@@ -798,6 +815,17 @@ const api = {
     const handler = (_e: Electron.IpcRendererEvent, data: { requestId: string; url: string; forceNewTab: boolean }): void => cb(data)
     ipcRenderer.on('browseruse:open-url', handler)
     return () => { ipcRenderer.removeListener('browseruse:open-url', handler) }
+  },
+  /** 主进程请求当前工作台打开/多开指定平台的前台 Web AI 面板 */
+  onBrowserUseOpenAiPane: (
+    cb: (data: { requestId: string; platform: string; url?: string; newPane?: boolean }) => void
+  ): (() => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      data: { requestId: string; platform: string; url?: string; newPane?: boolean }
+    ): void => cb(data)
+    ipcRenderer.on('browseruse:open-ai-pane', handler)
+    return () => { ipcRenderer.removeListener('browseruse:open-ai-pane', handler) }
   },
   /** Agent 控制开始/结束（wcId 匹配的面板渲染/隐藏接管遮罩） */
   onBrowserUseOverlayState: (cb: (data: { wcId: number; active: boolean }) => void): (() => void) => {

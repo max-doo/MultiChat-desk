@@ -1617,10 +1617,10 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
 
     webContents.on('did-create-window', (childWindow, details) => {
         console.log('[Main] webview did-create-window:', logUrlHost(details?.url || ''))
-        // ChatGPT/Grok 的下载按钮会把 blob 图片甩进新窗口。批量生图下载期间，
-        // 新窗口的 will-download 不属于原 Webview 的 wcId，批量上下文无法命中；
+        // ChatGPT/Grok 的下载按钮会把 blob 图片/产物甩进新窗口。批量生图或受控下载期间，
+        // 新窗口的 will-download 不属于原 Webview 的 wcId，上下文无法命中；
         // 这里在窗口展示前把 blob 转回原 Webview 下载并关闭子窗口。
-        if (hasActiveNativeDownloadContext(webContents.id)) {
+        if (hasActiveNativeDownloadContext(webContents.id) || getBrowserUseService()?.isControlledDownloadActive(webContents.id)) {
             const downloadBlobAndClose = (targetUrl: string): boolean => {
                 if (!/^(blob:|data:)/i.test(targetUrl)) return false
                 setImmediate(() => {

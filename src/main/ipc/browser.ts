@@ -243,13 +243,43 @@ ipcMain.handle(
     }
 )
 
-ipcMain.handle('browseruse:register-pane', (_event, payload: { paneId?: string; wcId?: number; url?: string }) => {
-    if (typeof payload?.paneId !== 'string' || typeof payload?.wcId !== 'number') {
-        return { success: false, error: 'paneId/wcId 参数缺失' }
+ipcMain.handle(
+    'browseruse:register-pane',
+    (
+        _event,
+        payload: {
+            paneId?: string
+            wcId?: number
+            url?: string
+            kind?: unknown
+            surface?: unknown
+            label?: unknown
+            platformId?: unknown
+        }
+    ) => {
+        if (typeof payload?.paneId !== 'string' || typeof payload?.wcId !== 'number') {
+            return { success: false, error: 'paneId/wcId 参数缺失' }
+        }
+        const meta = {
+            kind: payload.kind === 'ai' ? ('ai' as const) : ('browser' as const),
+            surface:
+                payload.surface === 'workbench'
+                    ? ('workbench' as const)
+                    : payload.surface === 'free'
+                      ? ('free' as const)
+                      : undefined,
+            label: typeof payload.label === 'string' ? payload.label : undefined,
+            platformId: typeof payload.platformId === 'string' ? payload.platformId : undefined
+        }
+        const result = browserUseService.registerPane(
+            payload.paneId,
+            payload.wcId,
+            typeof payload.url === 'string' ? payload.url : '',
+            meta
+        )
+        return result.ok ? { success: true } : { success: false, error: result.error }
     }
-    const result = browserUseService.registerPane(payload.paneId, payload.wcId, typeof payload.url === 'string' ? payload.url : '')
-    return result.ok ? { success: true } : { success: false, error: result.error }
-})
+)
 
 ipcMain.handle('browseruse:unregister-pane', (_event, payload: { wcId?: number }) => {
     if (typeof payload?.wcId !== 'number') return { success: false, error: 'wcId 参数缺失' }
@@ -268,6 +298,17 @@ ipcMain.handle('browseruse:open-url-result', (_event, payload: { requestId?: str
     browserUseService.handleOpenUrlResult(payload as { requestId: string; reused?: boolean; error?: string; code?: string })
     return { success: true }
 })
+
+ipcMain.handle(
+    'browseruse:ai-pane-opened',
+    (_event, payload: { requestId?: string; paneId?: string; wcId?: number; reused?: boolean; error?: string }) => {
+        if (typeof payload?.requestId !== 'string') return { success: false, error: 'requestId 参数缺失' }
+        browserUseService.handleAiPaneOpened(
+            payload as { requestId: string; paneId?: string; wcId?: number; reused?: boolean; error?: string }
+        )
+        return { success: true }
+    }
+)
 
 ipcMain.handle('browseruse:list-panes', () => {
     // 调试通道返回全量注册表（跨工作面）；Agent 工具侧 listPanes 默认按活动面过滤

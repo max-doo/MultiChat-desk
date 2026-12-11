@@ -123,6 +123,16 @@ const BUILTIN_TOOL_EFFECTS: Readonly<Record<string, ToolEffect>> = {
   ,
   image_gen: { kind: 'read', paths: 'none', reversible: true, description: '通过已登录平台调用 AI 生图，产物落盘到会话工作区的 .multideck/image/。' }
   ,
+  webai_platforms: { kind: 'read', paths: 'none', reversible: true, description: '列出 MultiDeck 已适配的 Web AI 平台及登录状态，无页面副作用。' }
+  ,
+  webai_list_panes: { kind: 'read', paths: 'none', reversible: true, description: '列出当前工作台已打开的前台 Web AI 面板，无页面副作用。' }
+  ,
+  webai_read: { kind: 'read', paths: 'none', reversible: true, description: '读取前台 Web AI 面板最新回复内容，无写入副作用。' }
+  ,
+  webai_open: { kind: 'control', paths: 'none', reversible: true, description: '在当前工作台打开或切换指定平台的前台 Web AI 面板。' }
+  ,
+  webai_ask: { kind: 'read', paths: 'none', reversible: true, description: '通过后台已登录 Web AI 平台发起问答或深度研究并采集完整回复，不修改本地工作区。' }
+  ,
   browser_tabs: { kind: 'read', paths: 'none', reversible: true, description: '列出已注册的浏览器面板，无页面副作用。' }
   ,
   browser_snapshot: { kind: 'read', paths: 'none', reversible: true, description: '读取浏览器面板页面结构，无写入副作用。' }
@@ -132,6 +142,13 @@ const BUILTIN_TOOL_EFFECTS: Readonly<Record<string, ToolEffect>> = {
   browser_screenshot: { kind: 'read', paths: 'none', reversible: true, description: '对浏览器面板视口截图并落盘应用数据目录。' }
   ,
   browser_scroll: { kind: 'read', paths: 'none', reversible: true, description: '滚动浏览器面板页面视口，不修改页面状态。' }
+  ,
+  browser_wait_for: {
+    kind: 'read',
+    paths: 'none',
+    reversible: true,
+    description: '等待页面满足指定文本条件、内容稳定或经过固定时长，无页面写入副作用。'
+  }
   ,
   browser_click: { kind: 'write', paths: 'none', reversible: false, description: '以用户登录态点击页面元素，可能触发提交、发布、支付等不可逆操作。' }
   ,

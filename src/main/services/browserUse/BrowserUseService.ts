@@ -8,6 +8,8 @@
  * 详细契约见 docs/agent/browser-use-impl-contract.md。
  */
 
+import { mkdirSync } from 'fs'
+import { basename } from 'path'
 import electron from 'electron'
 import type { WebContents } from 'electron'
 
@@ -16,9 +18,14 @@ import type { WebContents } from 'electron'
 const electronWebContents = electron.webContents
 import { buildSerializerExpression, SCOPE_RESOLVER_SCRIPT } from './domSerializer'
 import type { DomSnapshot, PdfSnapshotInfo, SerializedElement } from './serializerTypes'
-import { DomainGrantRegistry } from './domainGrants'
+import { DomainGrantRegistry, domainKeyOfUrl } from './domainGrants'
 import { detectConsequentialAction } from './consequentialActions'
 import { registerBrowserPermissionHooks } from '../PermissionEngine'
+import { safeFileName, uniquePath } from '../workbenchDownloadService'
+import { hasActiveNativeDownloadContext } from '../ImageDownloadService'
+import { automationService } from '../AutomationService'
+import { authWallSelectors } from '../../../shared/config/selectors'
+import { generateGetLatestResponseScript, generateMindmapPageStateScript } from '../../../shared/utils/webviewScripts'
 import {
   PDF_FETCH_TIMEOUT_MS,
   PDF_PAGE_PROBE_SCRIPT,
@@ -33,10 +40,82 @@ import {
   type PdfOutlineEntry
 } from './pdfContent'
 
+export type BrowserPaneKind = 'browser' | 'ai'
+export type BrowserSurface = 'workbench' | 'free'
+
+export interface BrowserPaneMeta {
+  kind?: BrowserPaneKind
+  surface?: BrowserSurface
+  label?: string
+  platformId?: string
+}
+
 export interface BrowserPaneInfo {
   paneId: string
   wcId: number
   url: string
+  kind: BrowserPaneKind
+  surface: BrowserSurface
+  label?: string
+  platformId?: string
+}
+
+export interface BrowserWaitForOptions {
+  timeSeconds?: number
+  text?: string
+  textGone?: string
+  untilStable?: boolean
+  stableMs?: number
+  signal?: AbortSignal
+}
+
+export interface BrowserWaitForOutcome {
+  success: boolean
+  matched: boolean
+  reason: 'time' | 'text' | 'textGone' | 'stable' | 'stable-unchanged' | 'timeout' | 'aborted' | 'error'
+  elapsedMs: number
+  changed?: boolean
+  error?: string
+}
+
+export interface BrowserDownloadSavedItem {
+  fileName: string
+  savePath: string
+  url: string
+  totalBytes: number
+  receivedBytes: number
+}
+
+export interface OpenAiPaneResult {
+  ok: boolean
+  paneId?: string
+  wcId?: number
+  reused?: boolean
+  url?: string
+  error?: string
+}
+
+export interface ReadAiPaneReplyResult {
+  ok: boolean
+  wcId?: number
+  paneId?: string
+  platformId?: string
+  label?: string
+  url?: string
+  title?: string
+  busy?: boolean
+  reply?: string
+  usedFallback?: boolean
+  error?: string
+}
+
+interface ControlledDownloadCtx {
+  dir: string
+  completed: BrowserDownloadSavedItem[]
+  errors: string[]
+  inFlight: number
+  triggered: boolean
+  waiters: Array<() => void>
 }
 
 interface PaneEntry {
@@ -44,6 +123,10 @@ interface PaneEntry {
   wcId: number
   url: string
   wc: WebContents
+  kind: BrowserPaneKind
+  surface: BrowserSurface
+  label?: string
+  platformId?: string
   /** 用户最近关注时间：首次登记时初始化，webContents focus 事件刷新。
    *  多存活目标时文档工作台工作面据此选择用户正在看的那个网页 */
   attentionAt: number
@@ -109,6 +192,9 @@ export interface BrowserActionTarget {
   wcId: number
   paneId: string
   wc: WebContents
+  kind: BrowserPaneKind
+  label?: string
+  platformId?: string
 }
 
 export type TargetResolution =
@@ -143,14 +229,27 @@ const OVERLAY_IDLE_MS = 500
  * 浏览器操作必须落在用户可见的工作面上——静默接管非前台模式的后台面板
  * 违背契约「可见操作 + 遮罩接管」的核心意图，目标解析按活动面过滤。
  */
-type BrowserSurface = 'workbench' | 'free'
-
 function surfaceOfPane(paneId: string): BrowserSurface {
   return paneId.startsWith('kb-browser-') ? 'workbench' : 'free'
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false)
+  return new Promise<boolean>((resolve) => {
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      resolve(false)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve(true)
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 /**
@@ -387,11 +486,18 @@ export class BrowserUseService {
     string,
     { resolve: (value: BrowserOpenUrlResult) => void; timer: NodeJS.Timeout }
   >()
+  /** open-ai-pane 仲裁在途请求：requestId → resolve/timer，回执经 handleAiPaneOpened 分发。 */
+  private pendingOpenAiPane = new Map<
+    string,
+    { resolve: (value: OpenAiPaneResult) => void; timer: NodeJS.Timeout }
+  >()
   /** wcId → overlay 活跃截止时间戳；动作演出心跳。 */
   private overlayUntil = new Map<number, number>()
   private overlayTimers = new Map<number, NodeJS.Timeout>()
   /** 下载拦截缓冲：wcId → 结构化说明列表，动作返回时读取并清空。 */
   private downloadNotices = new Map<number, Array<{ fileName: string; url: string; totalBytes: number }>>()
+  /** 受控文件下载上下文：wcId → 落盘追踪（仅 browser_click expectDownload=true 时启用）。 */
+  private controlledDownloads = new Map<number, ControlledDownloadCtx>()
   private downloadHookInstalled = false
   private grants: DomainGrantRegistry
 
@@ -408,21 +514,31 @@ export class BrowserUseService {
 
   // ───────────────────────────── 目标注册表 ─────────────────────────────
 
-  public registerPane(paneId: string, wcId: number, url: string): { ok: boolean; error?: string } {
+  public registerPane(paneId: string, wcId: number, url: string, meta?: BrowserPaneMeta): { ok: boolean; error?: string } {
     const wc = electronWebContents.fromId(wcId)
     if (!wc || wc.isDestroyed()) {
       return { ok: false, error: `webContents ${wcId} 不存在或已销毁` }
     }
+    const kind: BrowserPaneKind = meta?.kind === 'ai' ? 'ai' : 'browser'
+    const surface: BrowserSurface =
+      meta?.surface === 'workbench' || meta?.surface === 'free' ? meta.surface : surfaceOfPane(paneId)
+    const label = meta?.label?.trim() || undefined
+    const platformId = meta?.platformId?.trim() || undefined
+
     const existing = this.panes.get(wcId)
     if (existing) {
       existing.paneId = paneId
       existing.url = url || existing.url
+      existing.kind = kind
+      existing.surface = surface
+      existing.label = label
+      existing.platformId = platformId
       // D6：宿主重建重挂载场景重播当前 overlay 状态，避免「无遮罩幽灵指针」撕裂态。
       // 首次注册不广播（初始必为 inactive，无信息增量）。
       this.sendToMainWindow('browseruse:overlay-state', { wcId, active: this.isOverlayActive(wcId) })
       return { ok: true }
     }
-    const entry: PaneEntry = { paneId, wcId, url, wc, attentionAt: Date.now() }
+    const entry: PaneEntry = { paneId, wcId, url, wc, kind, surface, label, platformId, attentionAt: Date.now() }
     this.panes.set(wcId, entry)
     wc.on('destroyed', () => this.unregisterPane(wcId))
     this.ensureAttentionHook(wcId, wc)
@@ -471,11 +587,15 @@ export class BrowserUseService {
   public listPanes(activeSurfaceOnly = true): BrowserPaneInfo[] {
     const surface = this.activeSurface()
     return [...this.panes.values()]
-      .filter((entry) => !activeSurfaceOnly || surfaceOfPane(entry.paneId) === surface)
+      .filter((entry) => !activeSurfaceOnly || entry.surface === surface)
       .map((entry) => ({
         paneId: entry.paneId,
         wcId: entry.wcId,
-        url: entry.url
+        url: entry.url,
+        kind: entry.kind,
+        surface: entry.surface,
+        ...(entry.label ? { label: entry.label } : {}),
+        ...(entry.platformId ? { platformId: entry.platformId } : {})
       }))
   }
 
@@ -545,6 +665,260 @@ export class BrowserUseService {
     })
   }
 
+  /** open-ai-pane 回执（ipc 通道转调）。 */
+  public handleAiPaneOpened(payload: {
+    requestId: string
+    paneId?: string
+    wcId?: number
+    reused?: boolean
+    error?: string
+  }): void {
+    const pending = this.pendingOpenAiPane.get(payload.requestId)
+    if (!pending) return
+    this.pendingOpenAiPane.delete(payload.requestId)
+    clearTimeout(pending.timer)
+    if (payload.error || typeof payload.wcId !== 'number' || payload.wcId <= 0) {
+      pending.resolve({
+        ok: false,
+        paneId: payload.paneId,
+        error: payload.error || '打开 AI 面板失败'
+      })
+      return
+    }
+    pending.resolve({
+      ok: true,
+      paneId: payload.paneId ?? '',
+      wcId: payload.wcId,
+      reused: payload.reused === true
+    })
+  }
+
+  /**
+   * 请求渲染层在当前工作台打开/多开指定平台的前台 Web AI 面板。
+   * 拿到 wcId 后等待注册表就绪，如传入 url 则按同站校验导航。
+   */
+  public async openAiPane(
+    platform: string,
+    options?: { url?: string; newPane?: boolean }
+  ): Promise<OpenAiPaneResult> {
+    const surface = this.activeSurface()
+    if (!surface) {
+      return { ok: false, error: '当前不在文档工作台或自由工作台模式，无法打开前台 AI 面板' }
+    }
+    const mainWc = this.deps.getMainWindowWebContents()
+    if (!mainWc || mainWc.isDestroyed()) {
+      return { ok: false, error: '主窗口未就绪' }
+    }
+    const targetUrl = typeof options?.url === 'string' && options.url.trim() ? options.url.trim() : undefined
+    if (targetUrl && !/^https?:\/\//i.test(targetUrl)) {
+      return { ok: false, error: '仅支持 http/https 协议的会话 URL' }
+    }
+
+    const requestId = `ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const opened = await new Promise<OpenAiPaneResult>((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingOpenAiPane.delete(requestId)
+        resolve({ ok: false, error: '渲染层响应打开 AI 面板超时' })
+      }, 10_000)
+      this.pendingOpenAiPane.set(requestId, { resolve, timer })
+      try {
+        mainWc.send('browseruse:open-ai-pane', {
+          requestId,
+          platform,
+          url: targetUrl,
+          newPane: options?.newPane === true
+        })
+      } catch {
+        clearTimeout(timer)
+        this.pendingOpenAiPane.delete(requestId)
+        resolve({ ok: false, error: '主窗口消息发送失败' })
+      }
+    })
+
+    if (!opened.ok || typeof opened.wcId !== 'number') {
+      return opened
+    }
+
+    const deadline = Date.now() + 4000
+    let entry = this.panes.get(opened.wcId)
+    while (!entry && Date.now() < deadline) {
+      await sleep(120)
+      entry = this.panes.get(opened.wcId)
+    }
+    if (!entry || entry.wc.isDestroyed()) {
+      return { ok: false, paneId: opened.paneId, error: 'AI 面板已打开但注册超时，请重试' }
+    }
+
+    const actionTarget: BrowserActionTarget = {
+      wcId: entry.wcId,
+      paneId: entry.paneId,
+      wc: entry.wc,
+      kind: entry.kind,
+      label: entry.label,
+      platformId: entry.platformId
+    }
+
+    if (targetUrl) {
+      const normalize = (raw: string): string => {
+        try {
+          const u = new URL(raw)
+          return u.origin + u.pathname
+        } catch {
+          return raw
+        }
+      }
+      const currentUrl = (() => {
+        try {
+          return entry.wc.getURL() || entry.url
+        } catch {
+          return entry.url
+        }
+      })()
+      if (normalize(currentUrl) !== normalize(targetUrl)) {
+        const nav = await this.navigateTo(actionTarget, targetUrl)
+        if (!nav.success) {
+          return {
+            ok: false,
+            paneId: entry.paneId,
+            wcId: entry.wcId,
+            reused: opened.reused,
+            error: nav.error || '打开目标会话 URL 失败'
+          }
+        }
+      } else if (entry.wc.isLoading()) {
+        await this.waitNavigationSettled(actionTarget, targetUrl)
+      }
+    } else if (!opened.reused && entry.wc.isLoading()) {
+      await this.waitNavigationSettled(actionTarget, entry.url)
+    }
+
+    this.noteTargetUsed(entry.wcId)
+    const finalUrl = (() => {
+      try {
+        return entry.wc.getURL() || entry.url
+      } catch {
+        return entry.url
+      }
+    })()
+    return {
+      ok: true,
+      paneId: entry.paneId,
+      wcId: entry.wcId,
+      reused: opened.reused,
+      url: finalUrl
+    }
+  }
+
+  /** 读取前台 Web AI 面板的最新完整回复（使用平台选择器 + 停止按钮状态探测）。 */
+  public async readAiPaneLatestReply(explicitWcId?: number): Promise<ReadAiPaneReplyResult> {
+    const surface = this.activeSurface()
+    if (!surface) {
+      return { ok: false, error: '当前不在文档工作台或自由工作台模式，无法读取前台 AI 面板' }
+    }
+
+    let entry: PaneEntry | undefined
+    if (typeof explicitWcId === 'number') {
+      const found = this.panes.get(explicitWcId)
+      if (!found || found.wc.isDestroyed()) {
+        return { ok: false, error: `指定的 wcId ${explicitWcId} 不存在或已销毁` }
+      }
+      if (found.surface !== surface) {
+        return { ok: false, error: `wcId ${explicitWcId} 不在当前活动工作面，不可读取` }
+      }
+      if (found.kind !== 'ai') {
+        return { ok: false, error: `wcId ${explicitWcId} 是普通浏览器面板，非网页 AI 面板；请改用 browser_snapshot` }
+      }
+      entry = found
+    } else {
+      if (this.lastTargetWcId !== null) {
+        const last = this.panes.get(this.lastTargetWcId)
+        if (last && !last.wc.isDestroyed() && last.surface === surface && last.kind === 'ai') {
+          entry = last
+        }
+      }
+      if (!entry) {
+        const aiEntries = [...this.panes.values()].filter(
+          (item) => item.surface === surface && item.kind === 'ai' && !item.wc.isDestroyed()
+        )
+        if (aiEntries.length === 1) {
+          entry = aiEntries[0]
+        } else if (aiEntries.length === 0) {
+          return { ok: false, error: '当前工作台没有已打开的网页 AI 面板，可先调用 webai_open 打开' }
+        } else {
+          const listing = aiEntries
+            .map((item) => `wcId=${item.wcId}（${item.label || item.platformId || item.paneId}，${item.url}）`)
+            .join('；')
+          return {
+            ok: false,
+            error: `存在 ${aiEntries.length} 个网页 AI 面板，请传入 wcId 参数明确指定（${listing}）；或先调用 webai_list_panes`
+          }
+        }
+      }
+    }
+
+    this.noteTargetUsed(entry.wcId)
+    const platformId = entry.platformId || ''
+    const url = this.paneUrl(entry)
+    const title = this.paneTitle(entry)
+
+    try {
+      const selectors = platformId ? await automationService.getPlatformSelectors(platformId) : undefined
+      if (selectors && selectors.messageContainer?.length) {
+        const [stateRes, replyRes] = await Promise.all([
+          withTimeout(
+            entry.wc.executeJavaScript(generateMindmapPageStateScript(selectors, platformId, authWallSelectors), true) as Promise<{
+              ready?: boolean
+              busy?: boolean
+            }>,
+            8000,
+            'AI 面板状态检测'
+          ).catch(() => null),
+          withTimeout(
+            entry.wc.executeJavaScript(generateGetLatestResponseScript(selectors, true), true) as Promise<string>,
+            10_000,
+            'AI 面板回复提取'
+          )
+        ])
+        return {
+          ok: true,
+          wcId: entry.wcId,
+          paneId: entry.paneId,
+          platformId,
+          label: entry.label,
+          url,
+          title,
+          busy: stateRes?.busy === true,
+          reply: typeof replyRes === 'string' ? replyRes.trim() : '',
+          usedFallback: false
+        }
+      }
+
+      const fallbackText = await this.evaluateInPage<string>(
+        entry.wc,
+        '(function(){return (document.body&&(document.body.innerText||document.body.textContent))||""})()'
+      )
+      return {
+        ok: true,
+        wcId: entry.wcId,
+        paneId: entry.paneId,
+        platformId,
+        label: entry.label,
+        url,
+        title,
+        busy: false,
+        reply: typeof fallbackText === 'string' ? fallbackText.trim() : '',
+        usedFallback: true
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        wcId: entry.wcId,
+        paneId: entry.paneId,
+        error: `读取前台 AI 面板回复失败: ${error instanceof Error ? error.message : String(error)}`
+      }
+    }
+  }
+
   /** pane-created 回执（ipcHandlers 通道转调）。 */
   public handlePaneCreated(payload: { requestId: string; paneId?: string; wcId?: number; error?: string }): void {
     const pending = this.pendingPaneCreates.get(payload.requestId)
@@ -583,70 +957,115 @@ export class BrowserUseService {
 
   /**
    * 目标解析顺序：
-   * 显式 wcId → 上次操作目标 → 唯一现存面板 → 多面板报错 → 无面板自动创建。
+   * 显式 wcId → 上次操作目标 → 唯一现存浏览器面板 → 多浏览器面板消歧/报错 → 无浏览器面板时引导 AI 或自动创建。
    *
-   * 全程按活动工作面过滤：文档工作台（kb-browser-* 槽位）与自由工作台面板互不可见。
-   * 非前台模式的后台面板物理上仍存活，但对 Agent 不可见、不可操作——
-   * 否则用户切到文档工作台时，Agent 会静默接管其看不见的自由面板。
+   * 全程按活动工作面过滤：文档工作台与自由工作台面板互不可见。
+   * 隐式解析优先且仅自动命中浏览器面板（browserOnlyWhenImplicit 时不复用 lastTargetWcId 中的 AI 面板），
+   * 防止打开外部 URL 时静默覆盖用户的 Web AI 对话；显式 wcId 可操作当前工作面的浏览器或 AI 面板。
    */
-  public async resolveTarget(explicitWcId: number | undefined, allowCreate: boolean, initialUrl?: string): Promise<TargetResolution> {
+  public async resolveTarget(
+    explicitWcId: number | undefined,
+    allowCreate: boolean,
+    initialUrl?: string,
+    options?: { browserOnlyWhenImplicit?: boolean }
+  ): Promise<TargetResolution> {
     const wrap = (entry: PaneEntry, created: boolean): TargetResolution => ({
       ok: true,
       created,
-      target: { wcId: entry.wcId, paneId: entry.paneId, wc: entry.wc }
+      target: {
+        wcId: entry.wcId,
+        paneId: entry.paneId,
+        wc: entry.wc,
+        kind: entry.kind,
+        ...(entry.label ? { label: entry.label } : {}),
+        ...(entry.platformId ? { platformId: entry.platformId } : {})
+      }
     })
     const surface = this.activeSurface()
-    const surfaceEntries = [...this.panes.values()].filter(
-      (entry) => surfaceOfPane(entry.paneId) === surface
-    )
+    const surfaceEntries = [...this.panes.values()].filter((entry) => entry.surface === surface)
+
     if (typeof explicitWcId === 'number') {
       const entry = this.panes.get(explicitWcId)
-      if (!entry) {
-        const hint = this.lastTargetWcId !== null && surfaceEntries.some((item) => item.wcId === this.lastTargetWcId)
-          ? `正确的当前目标可能是 wcId=${this.lastTargetWcId}；`
-          : surfaceEntries.length === 1
-            ? `当前唯一面板的 wcId=${surfaceEntries[0].wcId}；`
-            : ''
+      if (!entry || entry.wc.isDestroyed()) {
+        const aliveSurface = surfaceEntries.filter((item) => !item.wc.isDestroyed())
+        const hint =
+          this.lastTargetWcId !== null && aliveSurface.some((item) => item.wcId === this.lastTargetWcId)
+            ? `正确的当前目标可能是 wcId=${this.lastTargetWcId}；`
+            : aliveSurface.length === 1
+              ? `当前唯一面板的 wcId=${aliveSurface[0].wcId}；`
+              : ''
         return {
           ok: false,
-          error: `指定的 wcId ${explicitWcId} 不在已注册浏览器面板中。${hint}最稳妥的做法是省略 wcId 参数（自动使用上次/唯一面板），或用 browser_tabs 查看可用面板后复制真实 wcId`
+          error: `指定的 wcId ${explicitWcId} 不在已注册面板中或已销毁。${hint}最稳妥的做法是省略 wcId 参数（自动解析浏览器面板），或用 browser_tabs 查看可用面板后复制真实 wcId`
         }
       }
-      if (surfaceOfPane(entry.paneId) !== surface) {
+      if (entry.surface !== surface) {
         return {
           ok: false,
           error:
-            `wcId ${explicitWcId} 属于另一个工作台工作面的浏览器面板（当前不在前台），不可操作。` +
-            '请省略 wcId 自动解析当前工作面的面板，或用 browser_tabs 查看可用面板'
+            `wcId ${explicitWcId} 属于另一个工作台工作面的面板（当前不在前台），不可操作。` +
+            '请省略 wcId 自动解析当前工作面的浏览器面板，或用 browser_tabs 查看可用面板'
         }
       }
       return wrap(entry, false)
     }
+
+    const browserOnly = options?.browserOnlyWhenImplicit === true
+
+    // 步骤 A：上次操作目标
     if (this.lastTargetWcId !== null) {
       const entry = this.panes.get(this.lastTargetWcId)
-      if (entry && !entry.wc.isDestroyed() && surfaceOfPane(entry.paneId) === surface) return wrap(entry, false)
+      if (
+        entry &&
+        !entry.wc.isDestroyed() &&
+        entry.surface === surface &&
+        (!browserOnly || entry.kind === 'browser')
+      ) {
+        return wrap(entry, false)
+      }
     }
+
+    // 步骤 B：优先匹配 kind === 'browser' 存活面板
     const alive = surfaceEntries.filter((entry) => !entry.wc.isDestroyed())
-    if (alive.length === 1) return wrap(alive[0], false)
-    if (alive.length > 1) {
-      // 文档工作台工作面的多目标消歧（编辑区网页标签 redesign）：
-      // 编辑区网页与侧边浏览器可能同时可见，此时选择「用户最近关注时间」最新的目标——
-      // 用户刚切到的浏览器/刚点击进网页的那个。自由工作台工作面保持原报错语义，
-      // 引导 Agent 显式指定 wcId。
+    const browserEntries = alive.filter((entry) => entry.kind === 'browser')
+    const aiEntries = alive.filter((entry) => entry.kind === 'ai')
+
+    if (browserEntries.length === 1) return wrap(browserEntries[0], false)
+    if (browserEntries.length > 1) {
       if (surface === 'workbench') {
-        const focused = alive.reduce((best, entry) =>
+        const focused = browserEntries.reduce((best, entry) =>
           entry.attentionAt > best.attentionAt ? entry : best
         )
         return wrap(focused, false)
       }
-      const listing = alive.map((entry) => `wcId=${entry.wcId} pane=${entry.paneId} ${entry.url}`).join('；')
+      const listing = alive
+        .map((entry) => {
+          const tag = entry.kind === 'ai' ? `网页AI·${entry.label || entry.platformId || entry.paneId}` : '浏览器'
+          return `wcId=${entry.wcId} [${tag}] ${entry.url}`
+        })
+        .join('；')
       return {
         ok: false,
-        error: `存在 ${alive.length} 个浏览器面板，请用 wcId 参数明确指定目标（${listing}）；不确定时先调用 browser_tabs`
+        error: `存在 ${browserEntries.length} 个浏览器面板，请用 wcId 参数明确指定目标（${listing}）；不确定时先调用 browser_tabs`
       }
     }
+
+    // 步骤 C：无浏览器面板但存在网页 AI 面板时，非导航类操作禁止静默新建空白浏览器，给出明确引导
+    if (aiEntries.length > 0 && !browserOnly) {
+      const listing = aiEntries
+        .map((entry) => `wcId=${entry.wcId}（${entry.label || entry.platformId || entry.paneId}，${entry.url}）`)
+        .join('；')
+      return {
+        ok: false,
+        error:
+          `当前工作面没有已打开的浏览器面板，但检测到以下网页 AI 面板：${listing}。` +
+          '如需操作网页 AI 请在工具参数中显式传入对应 wcId（或先调用 browser_tabs 查看）；如需打开普通网页请调用 browser_navigate'
+      }
+    }
+
+    // 步骤 D：allowCreate 兜底
     if (!allowCreate) {
-      return { ok: false, error: '当前没有可用的浏览器面板' }
+      return { ok: false, error: '当前没有可用的浏览器或网页 AI 面板' }
     }
     const created = await this.requestCreatePane(initialUrl)
     if (!created) {
@@ -763,6 +1182,43 @@ export class BrowserUseService {
       try {
         const sourceWcId = source && !source.isDestroyed() ? source.id : undefined
         if (typeof sourceWcId !== 'number') return
+        // 生图批量下载上下文优先：不抢占 ImageDownloadService
+        if (hasActiveNativeDownloadContext(sourceWcId)) return
+
+        const controlled = this.controlledDownloads.get(sourceWcId)
+        if (controlled) {
+          const notify = (): void => {
+            const list = controlled.waiters.splice(0, controlled.waiters.length)
+            for (const wake of list) wake()
+          }
+          try {
+            mkdirSync(controlled.dir, { recursive: true })
+          } catch {
+            /* 目录创建失败仍由后续 setSavePath 表现 */
+          }
+          const targetPath = uniquePath(controlled.dir, safeFileName(item.getFilename(), item.getURL()))
+          item.setSavePath(targetPath)
+          controlled.triggered = true
+          controlled.inFlight++
+          notify()
+          item.once('done', (_e, state) => {
+            if (state === 'completed') {
+              controlled.completed.push({
+                fileName: basename(targetPath),
+                savePath: targetPath,
+                url: item.getURL() || '',
+                totalBytes: item.getTotalBytes(),
+                receivedBytes: item.getReceivedBytes()
+              })
+            } else {
+              controlled.errors.push(`下载「${basename(targetPath)}」未完成（状态: ${state}）`)
+            }
+            controlled.inFlight = Math.max(0, controlled.inFlight - 1)
+            notify()
+          })
+          return
+        }
+
         if (!this.panes.has(sourceWcId)) return
         // 归属窗口按写动作心跳而非演出心跳：点击→页面响应→异步发起下载常超 500ms（D5）。
         if (!this.isDownloadWatchActive(sourceWcId)) return
@@ -816,9 +1272,14 @@ export class BrowserUseService {
     this.downloadWatchUntil.set(wcId, Date.now() + 4000)
   }
 
-  /** 公开给 BrowserDownloadService：Agent 写动作窗口激活时浏览器下载服务必须跳过（P1-2） */
+  /** 公开给 BrowserDownloadService / workbenchDownloadService：Agent 下载观察窗或受控下载激活时跳过默认下载接管（P1-2） */
   public isDownloadWatchActive(wcId: number): boolean {
-    return (this.downloadWatchUntil.get(wcId) ?? 0) > Date.now()
+    return this.controlledDownloads.has(wcId) || (this.downloadWatchUntil.get(wcId) ?? 0) > Date.now()
+  }
+
+  /** 公开给 webviewManager：受控下载激活时允许将 blob:/data: 子窗口转回原 Webview 落盘 */
+  public isControlledDownloadActive(wcId: number): boolean {
+    return this.controlledDownloads.has(wcId)
   }
 
   private drainDownloadNotices(wcId: number): Array<{ fileName: string; url: string; totalBytes: number }> {
@@ -1208,9 +1669,31 @@ export class BrowserUseService {
     return { domChanged, snapshot }
   }
 
+  private waitControlledSignal(ctx: ControlledDownloadCtx, maxMs: number): Promise<void> {
+    if (maxMs <= 0) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      let settled = false
+      const done = (): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        const idx = ctx.waiters.indexOf(done)
+        if (idx >= 0) ctx.waiters.splice(idx, 1)
+        resolve()
+      }
+      const timer = setTimeout(done, maxMs)
+      ctx.waiters.push(done)
+    })
+  }
+
   public async clickElement(
     target: BrowserActionTarget,
-    element: SerializedElement
+    element: SerializedElement,
+    options?: {
+      expectDownload?: boolean
+      downloadDir?: string
+      downloadTimeoutMs?: number
+    }
   ): Promise<{
     success: boolean
     error?: string
@@ -1221,115 +1704,176 @@ export class BrowserUseService {
     snapshotId?: number
     interactiveCount?: number
     downloads?: Array<{ fileName: string; url: string; totalBytes: number }>
+    savedDownloads?: BrowserDownloadSavedItem[]
+    downloadErrors?: string[]
   }> {
     const { wc, wcId } = target
     this.noteOverlayActivity(wcId)
     this.noteWriteAction(wcId)
 
-    const located = await this.evaluateInPage<LocateResult>(wc, buildLocateExpression(element))
-    if (!located || !located.found) {
-      return {
-        success: false,
-        error: '元素已从页面中消失（DOM 漂移），请重新调用 browser_snapshot 获取最新序号'
-      }
-    }
-    const cx = located.cx ?? 0
-    const cy = located.cy ?? 0
-    const vw = located.vw ?? 0
-    const vh = located.vh ?? 0
-    const urlBefore = (() => {
+    let controlledCtx: ControlledDownloadCtx | null = null
+    if (options?.expectDownload && options.downloadDir) {
       try {
-        return wc.getURL()
-      } catch {
-        return ''
-      }
-    })()
-    const hashBefore = this.snapshots.get(wcId)?.hash
-
-    this.broadcastCursor(wcId, cx, cy, vw, vh, 'move')
-    await sleep(120)
-
-    let method: 'cdp' | 'element-click' = 'cdp'
-    try {
-      await this.withDebugger(wc, async (send) => {
-        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy })
-        await send('Input.dispatchMouseEvent', {
-          type: 'mousePressed',
-          x: cx,
-          y: cy,
-          button: 'left',
-          clickCount: 1
-        })
-        await sleep(40)
-        await send('Input.dispatchMouseEvent', {
-          type: 'mouseReleased',
-          x: cx,
-          y: cy,
-          button: 'left',
-          clickCount: 1
-        })
-      })
-    } catch (error) {
-      return { success: false, error: `CDP 点击注入失败: ${error instanceof Error ? error.message : String(error)}` }
-    }
-    this.broadcastCursor(wcId, cx, cy, vw, vh, 'click')
-    this.noteOverlayActivity(wcId)
-
-    // 等待页面响应后对比序列化哈希；无响应降级 el.click()
-    await sleep(350)
-    const urlAfterCdp = (() => {
-      try {
-        return wc.getURL()
-      } catch {
-        return ''
-      }
-    })()
-    let probe = await this.takeSnapshot(wcId)
-    // llmText 不含状态指纹（checked/value/aria-expanded/className），
-    // 勾选类元素「状态变了文本没变」会被误判无响应从而二次点击反转状态（D4）——补状态指纹对比。
-    const fingerprintAfter = await this.evaluateInPage<{ fp?: string }>(wc, buildStateFingerprintExpression(element))
-    const cdpResponded =
-      urlAfterCdp !== urlBefore ||
-      (probe !== null && hashText(probe.llmText) !== hashBefore) ||
-      Boolean(fingerprintAfter?.fp && located.stateFp && fingerprintAfter.fp !== located.stateFp)
-
-    if (!cdpResponded) {
-      // 坐标注入无 DOM 响应（动画位移/遮挡等 miss）→ 降级 el.click()
-      const fallback = await this.evaluateInPage<{ done: boolean; error?: string }>(wc, buildElementClickExpression(element))
-      if (!fallback?.done) {
+        mkdirSync(options.downloadDir, { recursive: true })
+      } catch (error) {
         return {
           success: false,
-          method,
-          error: `点击未产生任何页面响应，且 el.click() 兜底失败${fallback?.error ? `: ${fallback.error}` : '（元素不可点击或已失效）'}。请重新快照确认元素状态`,
-          downloads: this.drainDownloadNotices(wcId)
+          error: `创建下载目录失败: ${error instanceof Error ? error.message : String(error)}`
         }
       }
-      method = 'element-click'
-      await sleep(350)
-      probe = await this.takeSnapshot(wcId)
+      this.ensureDownloadHook(wc)
+      controlledCtx = {
+        dir: options.downloadDir,
+        completed: [],
+        errors: [],
+        inFlight: 0,
+        triggered: false,
+        waiters: []
+      }
+      this.controlledDownloads.set(wcId, controlledCtx)
     }
 
-    const finalUrl = (() => {
-      try {
-        return wc.getURL()
-      } catch {
-        return ''
+    try {
+      const located = await this.evaluateInPage<LocateResult>(wc, buildLocateExpression(element))
+      if (!located || !located.found) {
+        return {
+          success: false,
+          error: '元素已从页面中消失（DOM 漂移），请重新调用 browser_snapshot 获取最新序号'
+        }
       }
-    })()
-    const navigated = finalUrl !== urlBefore
-    const cache = this.snapshots.get(wcId)
-    // 下载窗口续期：窗口从动作开始起算会被动作自身耗时（聚焦+快照+指纹求值 1-2.5s）侵蚀，
-    // 收尾时续期保证动作结束后异步发起的下载仍在归属窗内（N5）
-    this.noteWriteAction(wcId)
-    return {
-      success: true,
-      method,
-      domChanged: probe ? navigated || hashText(probe.llmText) !== hashBefore : undefined,
-      navigated,
-      ...(navigated ? { newUrl: finalUrl } : {}),
-      snapshotId: cache?.snapshotId,
-      interactiveCount: cache?.elements.length,
-      downloads: this.drainDownloadNotices(wcId)
+      const cx = located.cx ?? 0
+      const cy = located.cy ?? 0
+      const vw = located.vw ?? 0
+      const vh = located.vh ?? 0
+      const urlBefore = (() => {
+        try {
+          return wc.getURL()
+        } catch {
+          return ''
+        }
+      })()
+      const hashBefore = this.snapshots.get(wcId)?.hash
+
+      this.broadcastCursor(wcId, cx, cy, vw, vh, 'move')
+      await sleep(120)
+
+      let method: 'cdp' | 'element-click' = 'cdp'
+      try {
+        await this.withDebugger(wc, async (send) => {
+          await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy })
+          await send('Input.dispatchMouseEvent', {
+            type: 'mousePressed',
+            x: cx,
+            y: cy,
+            button: 'left',
+            clickCount: 1
+          })
+          await sleep(40)
+          await send('Input.dispatchMouseEvent', {
+            type: 'mouseReleased',
+            x: cx,
+            y: cy,
+            button: 'left',
+            clickCount: 1
+          })
+        })
+      } catch (error) {
+        return { success: false, error: `CDP 点击注入失败: ${error instanceof Error ? error.message : String(error)}` }
+      }
+      this.broadcastCursor(wcId, cx, cy, vw, vh, 'click')
+      this.noteOverlayActivity(wcId)
+
+      // 等待页面响应后对比序列化哈希；无响应降级 el.click()
+      await sleep(350)
+      const urlAfterCdp = (() => {
+        try {
+          return wc.getURL()
+        } catch {
+          return ''
+        }
+      })()
+      let probe = await this.takeSnapshot(wcId)
+      // llmText 不含状态指纹（checked/value/aria-expanded/className），
+      // 勾选类元素「状态变了文本没变」会被误判无响应从而二次点击反转状态（D4）——补状态指纹对比。
+      // 同时若点击已经触发了下载，必须计入已响应，避免降级 el.click() 重复触发双份下载。
+      const fingerprintAfter = await this.evaluateInPage<{ fp?: string }>(wc, buildStateFingerprintExpression(element))
+      const downloadTriggeredByCdp =
+        Boolean(controlledCtx?.triggered) || (this.downloadNotices.get(wcId)?.length ?? 0) > 0
+      const cdpResponded =
+        urlAfterCdp !== urlBefore ||
+        (probe !== null && hashText(probe.llmText) !== hashBefore) ||
+        Boolean(fingerprintAfter?.fp && located.stateFp && fingerprintAfter.fp !== located.stateFp) ||
+        downloadTriggeredByCdp
+
+      if (!cdpResponded) {
+        // 坐标注入无 DOM 响应（动画位移/遮挡等 miss）→ 降级 el.click()
+        const fallback = await this.evaluateInPage<{ done: boolean; error?: string }>(wc, buildElementClickExpression(element))
+        if (!fallback?.done) {
+          return {
+            success: false,
+            method,
+            error: `点击未产生任何页面响应，且 el.click() 兜底失败${fallback?.error ? `: ${fallback.error}` : '（元素不可点击或已失效）'}。请重新快照确认元素状态`,
+            downloads: this.drainDownloadNotices(wcId)
+          }
+        }
+        method = 'element-click'
+        await sleep(350)
+        probe = await this.takeSnapshot(wcId)
+      }
+
+      if (controlledCtx) {
+        const triggerDeadline = Date.now() + 4500
+        while (!controlledCtx.triggered && Date.now() < triggerDeadline) {
+          await this.waitControlledSignal(controlledCtx, triggerDeadline - Date.now())
+        }
+        if (controlledCtx.triggered) {
+          const dlDeadline = Date.now() + (options?.downloadTimeoutMs ?? 30_000)
+          while (controlledCtx.inFlight > 0 && Date.now() < dlDeadline) {
+            await this.waitControlledSignal(controlledCtx, dlDeadline - Date.now())
+          }
+          // 留 250ms 承接连续多文件触发
+          await sleep(250)
+          while (controlledCtx.inFlight > 0 && Date.now() < dlDeadline) {
+            await this.waitControlledSignal(controlledCtx, dlDeadline - Date.now())
+          }
+          if (controlledCtx.inFlight > 0) {
+            controlledCtx.errors.push('部分文件下载在等待上限内尚未完成')
+          }
+        }
+      }
+
+      const finalUrl = (() => {
+        try {
+          return wc.getURL()
+        } catch {
+          return ''
+        }
+      })()
+      const navigated = finalUrl !== urlBefore
+      const cache = this.snapshots.get(wcId)
+      // 下载窗口续期：窗口从动作开始起算会被动作自身耗时（聚焦+快照+指纹求值 1-2.5s）侵蚀，
+      // 收尾时续期保证动作结束后异步发起的下载仍在归属窗内（N5）
+      this.noteWriteAction(wcId)
+      return {
+        success: true,
+        method,
+        domChanged: probe ? navigated || hashText(probe.llmText) !== hashBefore : undefined,
+        navigated,
+        ...(navigated ? { newUrl: finalUrl } : {}),
+        snapshotId: cache?.snapshotId,
+        interactiveCount: cache?.elements.length,
+        downloads: this.drainDownloadNotices(wcId),
+        ...(controlledCtx
+          ? {
+              savedDownloads: [...controlledCtx.completed],
+              downloadErrors: [...controlledCtx.errors]
+            }
+          : {})
+      }
+    } finally {
+      if (controlledCtx) {
+        this.controlledDownloads.delete(wcId)
+      }
     }
   }
 
@@ -1337,12 +1881,15 @@ export class BrowserUseService {
     target: BrowserActionTarget,
     element: SerializedElement,
     text: string,
-    clear: boolean
+    clear: boolean,
+    submit = false
   ): Promise<{
     success: boolean
     error?: string
     method?: 'insertText' | 'execCommand' | 'value-injection'
     readbackMatched?: boolean
+    submitted?: boolean
+    domChanged?: boolean
     snapshotId?: number
     downloads?: Array<{ fileName: string; url: string; totalBytes: number }>
   }> {
@@ -1447,14 +1994,58 @@ export class BrowserUseService {
         downloads: this.drainDownloadNotices(wcId)
       }
     }
-    // 输入后刷新索引（值变化通常不改变 llmText 结构，代际按哈希自然处理）
-    await this.takeSnapshot(wcId)
-    const refreshed = this.snapshots.get(wcId)
+    if (!submit) {
+      // 输入后刷新索引（值变化通常不改变 llmText 结构，代际按哈希自然处理）
+      await this.takeSnapshot(wcId)
+      const refreshed = this.snapshots.get(wcId)
+      this.noteWriteAction(wcId)
+      return {
+        success: true,
+        method,
+        readbackMatched: true,
+        snapshotId: refreshed?.snapshotId ?? cache?.snapshotId,
+        downloads: this.drainDownloadNotices(wcId)
+      }
+    }
+
+    const hashBefore = cache?.hash
+    try {
+      await this.withDebugger(wc, async (send) => {
+        await send('Input.dispatchKeyEvent', {
+          type: 'keyDown',
+          key: 'Enter',
+          code: 'Enter',
+          windowsVirtualKeyCode: 13,
+          nativeVirtualKeyCode: 13,
+          text: '\r'
+        })
+        await sleep(30)
+        await send('Input.dispatchKeyEvent', {
+          type: 'keyUp',
+          key: 'Enter',
+          code: 'Enter',
+          windowsVirtualKeyCode: 13,
+          nativeVirtualKeyCode: 13
+        })
+      })
+    } catch (error) {
+      return {
+        success: false,
+        error: `文本已输入，但按 Enter 提交失败: ${error instanceof Error ? error.message : String(error)}`,
+        downloads: this.drainDownloadNotices(wcId)
+      }
+    }
+    this.noteOverlayActivity(wcId)
+    await sleep(350)
+    const refreshed = await this.takeSnapshot(wcId)
+    const domChanged = refreshed ? hashText(refreshed.llmText) !== hashBefore : undefined
     this.noteWriteAction(wcId)
     return {
       success: true,
       method,
       readbackMatched: true,
+      submitted: true,
+      domChanged,
       snapshotId: refreshed?.snapshotId ?? cache?.snapshotId,
       downloads: this.drainDownloadNotices(wcId)
     }
@@ -1518,6 +2109,27 @@ export class BrowserUseService {
     url: string
   ): Promise<{ success: boolean; error?: string; finalUrl?: string; title?: string }> {
     const { wc, wcId } = target
+    if (target.kind === 'ai') {
+      const liveUrl = (() => {
+        try {
+          return wc.getURL()
+        } catch {
+          return ''
+        }
+      })()
+      const fallbackUrl = this.panes.get(wcId)?.url || ''
+      const currentDomain = domainKeyOfUrl(liveUrl) || domainKeyOfUrl(fallbackUrl)
+      const targetDomain = domainKeyOfUrl(url)
+      if (targetDomain && currentDomain && targetDomain !== currentDomain) {
+        const aiName = target.label || target.platformId || target.paneId
+        return {
+          success: false,
+          error:
+            `目标 wcId=${wcId} 是网页 AI 面板（${aiName}），不允许导航到外部域名 ${targetDomain}（当前属于 ${currentDomain}）。` +
+            '如需打开普通网页，请省略 wcId 参数以使用浏览器面板。'
+        }
+      }
+    }
     this.noteOverlayActivity(wcId)
     // 创建面板路径下渲染层已按目标 url 发起过导航（D1 修复），重复 loadURL 造成双重加载。
     // 页面已在目标 url 或正在加载它时直接复用现状，仅等待安定。
@@ -1632,6 +2244,141 @@ export class BrowserUseService {
     return { success: true, finalUrl, title }
   }
 
+  /**
+   * 纯只读等待：支持固定时长（time）、文本出现（text）、文本消失（textGone）、
+   * 页面可见文本稳定（untilStable）。
+   * 等待期间绝不调用 noteOverlayActivity，不弹出遮罩也不封锁用户键鼠；支持 AbortSignal 立即取消。
+   */
+  public async waitFor(
+    target: BrowserActionTarget,
+    options: BrowserWaitForOptions
+  ): Promise<BrowserWaitForOutcome> {
+    const { wc } = target
+    const startTime = Date.now()
+    const elapsed = (): number => Date.now() - startTime
+    const signal = options.signal
+
+    if (signal?.aborted) {
+      return { success: false, matched: false, reason: 'aborted', elapsedMs: elapsed(), error: '等待已取消' }
+    }
+    if (wc.isDestroyed()) {
+      return { success: false, matched: false, reason: 'error', elapsedMs: elapsed(), error: '目标面板页面已销毁' }
+    }
+
+    const text = options.text?.trim() || undefined
+    const textGone = options.textGone?.trim() || undefined
+    const untilStable = options.untilStable === true
+    const hasTime = typeof options.timeSeconds === 'number' && Number.isFinite(options.timeSeconds)
+    const clampedTimeMs = hasTime
+      ? Math.round(Math.min(30, Math.max(0.5, options.timeSeconds!)) * 1000)
+      : undefined
+
+    if (!hasTime && !text && !textGone && !untilStable) {
+      return {
+        success: false,
+        matched: false,
+        reason: 'error',
+        elapsedMs: elapsed(),
+        error: '至少提供 time、text、textGone 或 untilStable 之一'
+      }
+    }
+
+    // 纯定时模式：分片睡眠以响应销毁与 AbortSignal
+    if (!text && !textGone && !untilStable) {
+      const targetMs = clampedTimeMs!
+      while (!signal?.aborted && !wc.isDestroyed()) {
+        const remaining = targetMs - elapsed()
+        if (remaining <= 0) {
+          return { success: true, matched: true, reason: 'time', elapsedMs: elapsed() }
+        }
+        const completed = await sleepAbortable(Math.min(450, remaining), signal)
+        if (!completed) break
+      }
+      if (signal?.aborted) {
+        return { success: false, matched: false, reason: 'aborted', elapsedMs: elapsed(), error: '等待已取消' }
+      }
+      return { success: false, matched: false, reason: 'error', elapsedMs: elapsed(), error: '目标面板页面已销毁' }
+    }
+
+    // 条件模式：页面内轻量探针计算子串与 FNV-1a 32 位哈希（不回传整页正文）
+    const timeoutMs = clampedTimeMs ?? 15_000
+    const stableMs = Math.round(Math.min(5000, Math.max(500, options.stableMs ?? 2000)))
+    const textLowerJson = JSON.stringify(text ? text.toLowerCase() : '')
+    const textGoneLowerJson = JSON.stringify(textGone ? textGone.toLowerCase() : '')
+    const probeExpr =
+      '(function(){' +
+      'var raw=(document.body&&(document.body.innerText||document.body.textContent))||"";' +
+      `var tl=${textLowerJson};var tgl=${textGoneLowerJson};` +
+      'var lower=(tl||tgl)?raw.toLowerCase():"";' +
+      'var hasText=tl?lower.indexOf(tl)!==-1:false;' +
+      'var hasTextGone=tgl?lower.indexOf(tgl)!==-1:false;' +
+      'var h=2166136261;' +
+      'for(var i=0;i<raw.length;i++){h^=raw.charCodeAt(i);h=Math.imul(h,16777619);}' +
+      'var hash=(h>>>0).toString(36)+":"+raw.length;' +
+      'return{hasText:hasText,hasTextGone:hasTextGone,hash:hash,len:raw.length};' +
+      '})()'
+
+    let lastHash: string | null = null
+    let lastChangeAt = startTime
+    let sawChange = false
+    const unchangedGraceMs = Math.max(stableMs, Math.min(timeoutMs, 5000))
+
+    while (!signal?.aborted && !wc.isDestroyed()) {
+      const probe = await this.evaluateInPage<{
+        hasText: boolean
+        hasTextGone: boolean
+        hash: string
+        len: number
+      }>(wc, probeExpr)
+
+      if (signal?.aborted || wc.isDestroyed()) break
+
+      const now = Date.now()
+      if (probe) {
+        if (text && probe.hasText === true) {
+          return { success: true, matched: true, reason: 'text', elapsedMs: now - startTime }
+        }
+        if (textGone && probe.hasTextGone === false) {
+          return { success: true, matched: true, reason: 'textGone', elapsedMs: now - startTime }
+        }
+        if (untilStable) {
+          if (lastHash === null) {
+            lastHash = probe.hash
+            lastChangeAt = now
+          } else if (probe.hash !== lastHash) {
+            lastHash = probe.hash
+            lastChangeAt = now
+            sawChange = true
+          }
+          if (sawChange && now - lastChangeAt >= stableMs) {
+            return { success: true, matched: true, reason: 'stable', elapsedMs: now - startTime, changed: true }
+          }
+          if (!sawChange && now - startTime >= unchangedGraceMs) {
+            return {
+              success: true,
+              matched: true,
+              reason: 'stable-unchanged',
+              elapsedMs: now - startTime,
+              changed: false
+            }
+          }
+        }
+      }
+
+      const remaining = timeoutMs - (Date.now() - startTime)
+      if (remaining <= 0) {
+        return { success: true, matched: false, reason: 'timeout', elapsedMs: Date.now() - startTime }
+      }
+      const completed = await sleepAbortable(Math.min(450, remaining), signal)
+      if (!completed) break
+    }
+
+    if (signal?.aborted) {
+      return { success: false, matched: false, reason: 'aborted', elapsedMs: elapsed(), error: '等待已取消' }
+    }
+    return { success: false, matched: false, reason: 'error', elapsedMs: elapsed(), error: '目标面板页面已销毁' }
+  }
+
   /** 截图：CDP Page.captureScreenshot，返回 JPEG Buffer。 */
   public async captureScreenshot(target: BrowserActionTarget): Promise<{ success: boolean; jpeg?: Buffer; error?: string }> {
     const { wc, wcId } = target
@@ -1670,19 +2417,34 @@ export class BrowserUseService {
     return parts.length ? parts.join(' ') : undefined
   }
 
-  private resolveUrlForToolArgs(args: Record<string, unknown>): string {
-    if (typeof args.url === 'string' && args.url) return args.url
+  private resolveEntryForToolArgs(toolName: string, args: Record<string, unknown>): PaneEntry | undefined {
     const surface = this.activeSurface()
-    const wcId = typeof args.wcId === 'number' ? args.wcId : this.lastTargetWcId
-    if (typeof wcId === 'number') {
-      const entry = this.panes.get(wcId)
-      // 非活动工作面的面板对 Agent 不可见（resolveTarget 同过滤），
-      // 域名授权不应依据一个终将被拒绝的目标推导
-      if (entry && surfaceOfPane(entry.paneId) === surface) return entry.url
+    const browserOnly = toolName === 'browser_navigate'
+    if (typeof args.wcId === 'number') {
+      const entry = this.panes.get(args.wcId)
+      return entry && entry.surface === surface ? entry : undefined
     }
-    const alive = [...this.panes.values()].filter((entry) => surfaceOfPane(entry.paneId) === surface)
-    if (alive.length === 1) return alive[0].url
-    return ''
+    if (this.lastTargetWcId !== null) {
+      const entry = this.panes.get(this.lastTargetWcId)
+      if (entry && entry.surface === surface && (!browserOnly || entry.kind === 'browser')) {
+        return entry
+      }
+    }
+    const browserEntries = [...this.panes.values()].filter(
+      (entry) => entry.surface === surface && entry.kind === 'browser' && !entry.wc.isDestroyed()
+    )
+    if (browserEntries.length === 1) return browserEntries[0]
+    if (browserEntries.length > 1 && surface === 'workbench') {
+      return browserEntries.reduce((best, entry) =>
+        entry.attentionAt > best.attentionAt ? entry : best
+      )
+    }
+    return undefined
+  }
+
+  private resolveUrlForToolArgs(toolName: string, args: Record<string, unknown>): string {
+    if (typeof args.url === 'string' && args.url) return args.url
+    return this.resolveEntryForToolArgs(toolName, args)?.url ?? ''
   }
 
   /**
@@ -1700,21 +2462,29 @@ export class BrowserUseService {
     reason?: string
     elementLabel?: string
   } | null {
-    const url = this.resolveUrlForToolArgs(args)
+    const url = this.resolveUrlForToolArgs(toolName, args)
     if (!url || !/^https?:\/\//i.test(url)) return null
     const decision = this.grants.decide(url)
-    const wcId = typeof args.wcId === 'number' ? args.wcId : this.lastTargetWcId
-    const elementLabel =
-      typeof args.index === 'number' && typeof wcId === 'number'
-        ? this.describeElementForNarration(wcId, args.index)
+    const targetEntry = this.resolveEntryForToolArgs(toolName, args)
+    const targetWcId = targetEntry?.wcId
+    const baseLabel =
+      typeof args.index === 'number' && typeof targetWcId === 'number'
+        ? this.describeElementForNarration(targetWcId, args.index)
         : undefined
+    const elementLabel =
+      toolName === 'browser_click' && args.expectDownload === true
+        ? `${baseLabel ? baseLabel + ' ' : ''}（允许下载文件到工作区）`
+        : baseLabel
     // 决定性动作词表：仅 click/type 有动作目标元素。命中后该动作豁免域名记忆与
-    // bypass 直通（逐次确认），语义优先级高于域名维度。
+    // bypass 直通（逐次确认），语义优先级高于域名维度；Web AI 面板豁免 send message。
     const consequential =
       (toolName === 'browser_click' || toolName === 'browser_type') &&
       typeof args.index === 'number' &&
-      typeof wcId === 'number'
-        ? detectConsequentialAction(this.detectionTextForElement(wcId, args.index))
+      typeof targetWcId === 'number'
+        ? detectConsequentialAction(
+            this.detectionTextForElement(targetWcId, args.index),
+            { isAiPane: targetEntry?.kind === 'ai' }
+          )
         : null
     const isWriteLike = toolName === 'browser_click' || toolName === 'browser_type' || toolName === 'browser_navigate'
     if (decision.level === 'deny') {
@@ -1761,7 +2531,7 @@ export class BrowserUseService {
   /** 审批结果回写：allow → 会话放行，always → 永久放行，deny → 会话拒绝。 */
   private recordGrantDecision(toolName: string, args: Record<string, unknown>, decision: 'allow' | 'always' | 'deny'): void {
     if (!toolName.startsWith('browser_')) return
-    const url = this.resolveUrlForToolArgs(args)
+    const url = this.resolveUrlForToolArgs(toolName, args)
     if (!url || !/^https?:\/\//i.test(url)) return
     this.grants.record(url, decision)
   }

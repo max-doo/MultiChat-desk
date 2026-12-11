@@ -78,13 +78,18 @@ function matchesWordBoundary(text: string, term: string): boolean {
 /**
  * 在给定文本（元素可见文本 + aria-label 的拼接）中识别决定性动作。
  * 返回首个命中；无命中返回 null。
+ * 当 options.isAiPane 为 true 时豁免 'send message'（允许 Web AI 面板纳入正常域名授权记忆）。
  */
-export function detectConsequentialAction(text: string | undefined | null): ConsequentialMatch | null {
+export function detectConsequentialAction(
+  text: string | undefined | null,
+  options?: { isAiPane?: boolean }
+): ConsequentialMatch | null {
   if (!text) return null
   const normalized = text.trim().toLowerCase()
   if (!normalized) return null
   for (const entry of VOCAB) {
     for (const term of entry.terms) {
+      if (options?.isAiPane && term === 'send message') continue
       if (normalized.includes(term.toLowerCase())) {
         return { category: entry.category, matched: term, label: entry.label }
       }

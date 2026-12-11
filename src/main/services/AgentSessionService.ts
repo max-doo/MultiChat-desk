@@ -29,6 +29,7 @@ import { excludedShellTools, shellEnvironmentPrompt, shellToolForPlatform, shell
 import { createWebSearchTool } from './webSearchTool'
 import { createWebFetchTool } from './webFetchTool'
 import { createImageGenTool } from './imageGenTool'
+import { createWebAiTools } from './webAiTools'
 import { createBrowserUseTools } from './browserUse'
 import { ShellTool } from './ShellTool'
 import { CustomGatewayProvider, MAGPIE_PROVIDER, classifyGatewayFetchError } from './customGatewayProvider'
@@ -659,7 +660,8 @@ export class AgentSessionService {
       await createWebFetchTool(join(this.agentDir, 'web-fetch')),
       await createImageGenTool(cwd),
       shellToolDef as unknown,
-      ...(await createBrowserUseTools(join(this.agentDir, 'browser-shots'))) as unknown[]
+      ...(await createBrowserUseTools(join(this.agentDir, 'browser-shots'), cwd)) as unknown[],
+      ...(await createWebAiTools(cwd)) as unknown[]
     ]
     const allCustom = [...factoryTools, ...(params.childToolDefinitions as unknown[])]
     const customTools = params.tools === null
@@ -4020,7 +4022,8 @@ export class AgentSessionService {
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
       customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(resolvedCwd), await createMemoryTool(resolvedCwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
-        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
+        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots'), resolvedCwd))
+        .concat(await createWebAiTools(resolvedCwd) as never[])
         .concat(await this.createParentWorkerToolSet(sessionId) as never[])
     })
 
@@ -4144,7 +4147,8 @@ export class AgentSessionService {
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
       customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await createMemoryTool(cwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
-        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
+        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots'), cwd))
+        .concat(await createWebAiTools(cwd) as never[])
         .concat(await this.createParentWorkerToolSet(sessionId) as never[])
     })
 
@@ -5332,7 +5336,8 @@ export class AgentSessionService {
       excludeTools: excludedShellTools(),
       tools: shellToolModifiers(),
       customTools: [await createWebSearchTool(), await createWebFetchTool(join(this.agentDir, 'web-fetch')), await createImageGenTool(cwd), await createMemoryTool(cwd, this.agentDir), await this.shellCustomTool(cwd && cwd.trim() ? cwd : process.cwd())]
-        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots')))
+        .concat(await createBrowserUseTools(join(this.agentDir, 'browser-shots'), cwd))
+        .concat(await createWebAiTools(cwd) as never[])
         .concat(await this.createParentWorkerToolSet(newSessionId) as never[])
     })
 

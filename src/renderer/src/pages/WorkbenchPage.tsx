@@ -17,7 +17,12 @@ import WorkbenchQuickOpenModal from '../components/workbench/WorkbenchQuickOpenM
 import { requestUploadNodesToAi, routeAskSidebarToPanel } from '../components/workbench/workbenchAiEvents'
 import { AppIcon } from '../components/icons/AppIcon'
 import { StatusBanner } from '../components/ui/FormControls'
-import { waitForNextBrowserUsePaneWcId } from '../services/browserUseBridge'
+import {
+  getBrowserUsePaneWcId,
+  waitForBrowserUsePaneWcId,
+  waitForNextBrowserUsePaneWcId
+} from '../services/browserUseBridge'
+import { kbAiWebviewInstanceId } from '../components/workbench/kbPanelKeys'
 import { createKbBrowserBinding, ensureKbBrowserSeeded, kbBrowserPaneKey } from '../components/workbench/kbBrowserPanelStore'
 
 interface WorkbenchPageProps {
@@ -176,6 +181,51 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
           reply({ paneId, error: 'webview 就绪超时' })
         } else {
           reply({ paneId, wcId })
+        }
+      })
+    })
+    return unsubscribe
+  }, [])
+
+  // browseruse:open-ai-pane 仲裁应答（文档工作台侧边栏 AI 面板）：
+  // 仅 productMode === 'workbench' 时应答；
+  // - newPane=true 或当前尚无该平台实例：在副栏新建独立 AI 面板并激活（按平台独立占 dock 图标，不顶替已有平台）；
+  // - newPane=false 且已存在该平台实例：经 routeKbPanel 激活复用。
+  useEffect(() => {
+    const unsubscribe = window.api.onBrowserUseOpenAiPane(({ requestId, platform, newPane }) => {
+      const reply = (payload: { paneId?: string; wcId?: number; reused?: boolean; error?: string }): void => {
+        void window.api
+          .browserUseAiPaneOpened({ requestId, ...payload })
+          .catch(() => undefined)
+      }
+      if (useAppStore.getState().productMode !== 'workbench') return
+      if (!useAppStore.getState().models.some((m) => m.id === platform)) {
+        reply({ error: `未找到平台配置: ${platform}` })
+        return
+      }
+      const state = useWorkbenchStore.getState()
+      const hasPlatformPanel = Object.values(state.kbPanels).some(
+        (p) => p.kind === 'ai' && p.platform === platform
+      )
+      const reused = !newPane && hasPlatformPanel
+      const panelId = reused
+        ? state.routeKbPanel('ai', { platform })
+        : state.createKbPanel('ai', { platform, place: 'secondary' })
+      if (!panelId) {
+        reply({ error: '无法在侧边栏打开 AI 面板' })
+        return
+      }
+      const paneKey = kbAiWebviewInstanceId({ id: panelId, platform }, platform)
+      const readyWcId = getBrowserUsePaneWcId(paneKey)
+      if (readyWcId !== undefined) {
+        reply({ paneId: paneKey, wcId: readyWcId, reused })
+        return
+      }
+      void waitForBrowserUsePaneWcId(paneKey, 8000).then((wcId) => {
+        if (wcId === null) {
+          reply({ paneId: paneKey, error: '侧边栏 AI 面板 webview 就绪超时' })
+        } else {
+          reply({ paneId: paneKey, wcId, reused })
         }
       })
     })

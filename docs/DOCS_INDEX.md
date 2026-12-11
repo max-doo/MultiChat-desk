@@ -62,6 +62,8 @@ docs/
 - [agent/command-safety-ast-plan.md](agent/command-safety-ast-plan.md) — 命令安全 AST 化判定
 - [agent/web-ai-mode-design.md](agent/web-ai-mode-design.md) — Web AI 模式设计
 - [agent/browser-use-design.md](agent/browser-use-design.md) — Agent 浏览器操作（browser use）设计
+- [agent/browser-use-web-ai-dev-plan.md](agent/browser-use-web-ai-dev-plan.md) — Agent browser-use 操控 Web AI 面板（双工作台接入、`browser_wait_for` 与 `browser_type.submit`）开发方案
+- [agent/webai-tools-and-download-dev-plan.md](agent/webai-tools-and-download-dev-plan.md) — Web AI 专用工具组（`webai_*`）与 `browser_*` 受控下载开发方案
 - [agent/task-split-web-backend-design.md](agent/task-split-web-backend-design.md) — 任务拆解改走后台 Web AI
 - [agent/agent-memory-design.md](agent/agent-memory-design.md) — Agent 跨会话记忆系统（两层存储、渐进披露、write_memory 工具）
 - [agent/agent-subagent-dev-plan.md](agent/agent-subagent-dev-plan.md) — 子 Agent（Worker）功能开发方案：派发/通信协议、权限集成、Worker 可见性 UI

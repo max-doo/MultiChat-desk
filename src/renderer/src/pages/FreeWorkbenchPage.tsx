@@ -12,7 +12,11 @@ import { useFreeWorkbenchStore } from '../store/freeWorkbenchStore'
 import { useAppStore } from '../store/appStore'
 import { matchBrowserShortcut } from '../../../shared/utils/browserShortcuts'
 import { consumeGovernorHibernatedTab, getWebTabHandle } from '../services/webviewResourceGovernor'
-import { waitForBrowserUsePaneWcId } from '../services/browserUseBridge'
+import {
+  getBrowserUsePaneWcId,
+  waitForBrowserUsePaneWcId,
+  waitForNextBrowserUsePaneWcId
+} from '../services/browserUseBridge'
 
 interface FreeWorkbenchPageProps {
   isActive: boolean
@@ -71,6 +75,73 @@ function FreeWorkbenchPage({ isActive }: FreeWorkbenchPageProps): JSX.Element {
           reply({ paneId: newPaneId, error: 'webview 就绪超时' })
         } else {
           reply({ paneId: newPaneId, wcId })
+        }
+      })
+    })
+    return unsubscribe
+  }, [])
+
+  // browseruse:open-ai-pane 仲裁应答：在自由工作台打开或同平台多开前台 AI 面板
+  useEffect(() => {
+    const unsubscribe = window.api.onBrowserUseOpenAiPane(({ requestId, platform, newPane }) => {
+      const reply = (payload: { paneId?: string; wcId?: number; reused?: boolean; error?: string }): void => {
+        void window.api
+          .browserUseAiPaneOpened({ requestId, ...payload })
+          .catch(() => undefined)
+      }
+      if (useAppStore.getState().productMode !== 'free_workbench') return
+      const appState = useAppStore.getState()
+      if (!appState.models.some((m) => m.id === platform)) {
+        reply({ error: `未找到平台配置: ${platform}` })
+        return
+      }
+      const state = useFreeWorkbenchStore.getState()
+      if (!newPane) {
+        const existing = Object.values(state.panes).find((p) => p.type === 'ai' && p.modelId === platform)
+        if (existing) {
+          state.setFocusedPane(existing.id)
+          const ref = appState.webviewRefs.get(existing.id)
+          if (ref && typeof ref.isHibernated === 'function' && ref.isHibernated()) {
+            const wcPromise = waitForNextBrowserUsePaneWcId(existing.id, 8000)
+            void ref.resume()
+            void wcPromise.then((wcId) => {
+              if (wcId === null) {
+                reply({ paneId: existing.id, error: 'AI 面板唤醒超时' })
+              } else {
+                reply({ paneId: existing.id, wcId, reused: true })
+              }
+            })
+            return
+          }
+          const readyWcId = getBrowserUsePaneWcId(existing.id)
+          if (readyWcId !== undefined) {
+            reply({ paneId: existing.id, wcId: readyWcId, reused: true })
+            return
+          }
+          void waitForBrowserUsePaneWcId(existing.id, 8000).then((wcId) => {
+            if (wcId === null) {
+              reply({ paneId: existing.id, error: 'AI 面板 webview 就绪超时' })
+            } else {
+              reply({ paneId: existing.id, wcId, reused: true })
+            }
+          })
+          return
+        }
+      }
+
+      const beforeIds = new Set(Object.keys(state.panes))
+      state.addPane('ai', platform)
+      const after = useFreeWorkbenchStore.getState()
+      const newPaneId = Object.keys(after.panes).find((id) => !beforeIds.has(id))
+      if (!newPaneId) {
+        reply({ error: 'AI 面板创建失败：布局不可用或已达面板数量上限' })
+        return
+      }
+      void waitForBrowserUsePaneWcId(newPaneId, 8000).then((wcId) => {
+        if (wcId === null) {
+          reply({ paneId: newPaneId, error: 'AI 面板 webview 就绪超时' })
+        } else {
+          reply({ paneId: newPaneId, wcId, reused: false })
         }
       })
     })
