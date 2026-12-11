@@ -2,7 +2,8 @@
 //
 // 交互规格（方案文档）：
 // - 首行固定为当前输入的默认动作（直达网址=地球图标 / 搜索=放大镜图标），只显示用户输入；
-// - 候选行显示图标、标题与灰色域名+路径；书签行右侧星标，已打开标签行右侧切换图标；
+// - 候选行显示图标、标题与灰色域名+路径；书签来源只靠行首图标区分（星标仅一处），
+//   已打开标签行右侧切换图标；
 // - ↑/↓ 高亮行同步预览输入框；行点击在当前标签打开，中键后台新开；
 // - 行级 onMouseDown preventDefault 防止点击前输入框先失焦。
 // 定位：portal 到 body、按锚点矩形 fixed 布局——输入容器是圆角裁剪盒，
@@ -123,9 +124,6 @@ function OmniboxDropdownInner({ state, anchorRect }: OmniboxDropdownProps): JSX.
               <span className="flex-1 min-w-0 truncate text-caption text-gray-400 dark:text-gray-500">
                 {rowHostAndPath(row.url)}
               </span>
-              {row.kind === 'bookmark' && (
-                <AppIcon name="star" size={12} className="text-primary/70 shrink-0" fill="currentColor" />
-              )}
               {row.kind === 'open-tab' && (
                 <span title="切换到此标签页" className="shrink-0 flex items-center text-gray-400">
                   <AppIcon name="web_asset" size={12} />
