@@ -2,6 +2,55 @@
 
 ## 2026-12-11
 
+### 16:03 | Codex
+
+- done: 修复起始页搜索框切换搜索引擎时清空已输入内容：失焦不再复位草稿，引擎按钮不抢焦点
+- modified:
+  - `src/renderer/src/components/free/web/useOmniboxController.ts;src/renderer/src/components/free/web/bookmarks/BrowserStartPage.tsx`
+
+### 15:58 | Codex
+
+- done: 移除 Omnibox 联想下拉中书签行的重复星标：保留行首来源图标，删除行尾实心星；同步组件注释与方案文档
+- modified:
+  - `src/renderer/src/components/free/web/OmniboxDropdown.tsx;docs/workbench/browser-chrome-parity-dev-plan.md`
+
+### 15:53 | Codex
+
+- done: 把受控输入选区时序经验提升到 KNOWLEDGE 并补 INDEX 路由
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+
+### 15:53 | Codex
+
+- done: 修复浏览器地址栏/起始页搜索框内联补全的选区丢失：补全后缀不再保持选中、继续输入会接在补全后
+- modified:
+  - `src/renderer/src/components/free/web/useOmniboxController.ts`
+- lesson(promoted): 受控输入的程序化选区不能依赖 requestAnimationFrame：React 提交与 rAF 先后不确定，抢跑时 setSelectionRange 作用在旧值上被夹到末尾；应在同一 commit 的 useLayoutEffect 里落选区，并加光标在末尾的守卫避免异步候选回包二次补全
+
+### 15:45 | Codex
+
+- done: diff 审阅 pill 增加 find 式变更定位导航：↑/↓ 箭头与计数点击循环跳转，视口中线基准选首目标，nav-focus Decoration 持续点亮
+- modified:
+  - `src/renderer/src/components/workbench/markdown/diff/DiffReviewLayer.tsx`
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjectionDecorations.ts`
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjection.css`
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjection.test.ts`
+
+### 13:40 | Codex
+
+- done: 修正 useWebviewLifecycle 对 did-fail-load errorCode -3 (ERR_ABORTED) 的误判：-3 不再弹「网络连接或路由切换中断」覆盖层，删除 isFirstLoadRef 门槛与 handleRetry 自激循环
+- context: 用户报告 Gemini 面板弹窗反复出现、点重试无效、页面实际可加载，仅宿主 Ctrl+R 能停；根因为 -3 被当作网络故障且 handleRetry 先置 isFirstLoadRef=true 再 reload()
+- decision: 按已确认方案执行：-3 一律不设 loadError；休眠/唤醒窗口、已有真实失败、仍 isLoadingMainFrame 三种情况直接 return 保留 30s 超时兜底；仅主帧已 commit http(s) 文档时收敛为就绪；isFirstLoadRef 唯一读取点就是 -3 分支，整体删除
+- modified:
+  - `src/renderer/src/hooks/useWebviewLifecycle.ts`
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+- lesson(promoted): ERR_ABORTED(-3) 语义是导航被新导航/取消打断，不是网络故障；渲染层不得据此弹错误覆盖层
+- lesson(promoted): 错误覆盖层的重试路径若同时重置失败门槛并调用 reload()，会构成自激循环，表现为弹窗反复且重试无效
+- lesson(promoted): 区分应用内导航打断源（suspend/resume、Governor 淘汰、账号切换 loadURL、登录后 reload、will-navigate 转外部浏览器）与真实网络故障，前者一律忽略 -3
+- unresolved: 未做桌面端运行时取证确认具体打断源；最小等价验证为 pnpm run dev 下复现弹窗场景，或 CDP 挂 did-fail-load 记录 errorCode/validatedURL 对照主进程导航日志
+
 ### 12:14 | Codex
 
 - done: 补提记忆归档索引、长期经验条目与被拆出的 2026-12-04 日志归档，最终工作区已干净。

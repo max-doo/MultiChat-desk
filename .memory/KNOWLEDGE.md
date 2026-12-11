@@ -325,6 +325,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **React 回调 ref 卸载时序：detach 回调先于 effect cleanup，且 ref.current 已被清空**：卸载链上 React 先以 `null` 调用回调 ref（此时能拿到旧对象引用作参数对比），再执行 effect cleanup——在 cleanup 里读 `ref.current` 做注销必然落空（已为 null），资源永久泄漏（FreeAiPane 的 webviewRefs 泄漏实测可复现）。凡注册进外部 Map、卸载需注销的场景，注销逻辑必须放进回调 ref 的 `null` 分支（利用闭包里的 previous 引用），effect 侧只做幂等补注册。
 
+- **受控输入的程序化选区必须在同一 commit 的 layout 阶段落，`requestAnimationFrame` 会抢跑**（2026-12-11 地址栏内联补全实证）：Omnibox 补全把输入框改成 `gemini.google.com` 并把后缀 `[1,17]` 选中，原本在 `setValue` 后用 rAF 调 `setSelectionRange`。React 并发调度下 rAF 可能先于提交执行，此时 DOM 还是旧值 `g`，`setSelectionRange(1,17)` 被夹到末尾 `17-17`，补全选中态丢失——用户再输入就接在补全后面，表现为“预填文字盖住输入”。修法：把待落选区存 ref，在依赖 `value` 的 `useLayoutEffect` 里应用（commit 后、绘制前、DOM 已更新）；同时若目标值与 DOM 已一致（React 不会重渲染、layout effect 不跑）就直接同步落。补全类改写还要加“光标必须在末尾”的守卫，避免异步候选回包二次补全，把已选中的后缀续写进原文。
+
 - **zustand 手工封装的 subscribe 必须转发 (state, prevState) 双参（2026-12-06 保活门控 store 实证）**：为 store 包一层自定义订阅（门控/冻结/聚合类）时，notify 只传单参会静默破坏 zustand 契约——依赖 prevState 的手工订阅者（fileTree 引用对比类）拿到 undefined 直接崩溃白屏。配套不变量：冻结快照引用必须恒定（useSyncExternalStore getSnapshot 要求）、归属切换点的冻结取「prevState 属本文件而 state 不再属本文件」那一帧的 prevState、openFile 类多字段迁移必须单次 set 原子写入，否则冻结快照混入半成品。模块级单槽注册（flusher/桥/内核）在多实例并存时必须做身份守卫注销（仅当槽位仍属本实例才清空）——effect cleanup 次序在多视图场景不可依赖。
 - **Virtuoso 在 HMR 热替换后可能不渲染行但计数正常**：应用层状态（已加载/共 N 条）与虚拟列表渲染可能脱节，属热替换树的陈旧状态伪影而非功能 bug；验收列表类改动前先整页 reload 再判定，且可经 window.api.historyCreate/historyRemove 注入合成记录做真实 UI 点击链路验收，验后即删。
 
@@ -653,7 +655,7 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 ### 历史、会话与运行时
 
-- **Webview 加载失败有三个静默漏洞**：Chromium 对连接、DNS、SSL 错误会渲染 `chrome-error://` 错误页，并正常走完 `dom-ready` 到 `did-stop-loading`，主帧 `did-fail-load` 可能不再发出；`handleDomReady` 检测到 `chrome-error://` 或 `data:text/html` 时必须 `clearLoadTimers()`、`setIsLoading(false)` 并设置 `loadError`，不能裸 `return`。`handleLoadStop` 第一行 `clearLoadTimers()` 会清掉慢速失败的 30s 兜底；如果 `loadError` 已存在或 `getURL()` 仍是 `chrome-error://` 残留态，应短路并只同步导航状态。`resume()` 重载 URL 后遇到 `-3`（TUN 或路由切换常见）时，`isFirstLoadRef.current` 若为 false 不会设置 `loadError`；应在 `setIsHibernated(false)` 后立即置 `true`。判别：连接类失败无覆盖层、慢速失败无超时兜底、唤醒失败静默。
+- **Webview 加载失败有静默漏洞，另有 `-3` 误判必须整体不弹**（2026-12-11 修正）：Chromium 对连接、DNS、SSL 错误会渲染 `chrome-error://` 错误页，并正常走完 `dom-ready` 到 `did-stop-loading`，主帧 `did-fail-load` 可能不再发出；`handleDomReady` 检测到 `chrome-error://` 或 `data:text/html` 时必须 `clearLoadTimers()`、`setIsLoading(false)` 并设置 `loadError`，不能裸 `return`。`handleLoadStop` 第一行 `clearLoadTimers()` 会清掉慢速失败的 30s 兜底；如果 `loadError` 已存在或 `getURL()` 仍是 `chrome-error://` 残留态，应短路并只同步导航状态。**`errorCode === -3`（ERR_ABORTED）语义是「导航被新导航或取消打断」，不是网络故障**，旧实现按 `isFirstLoadRef` 门槛把它弹成「网络连接或路由切换中断」，而应用内打断源成堆（suspend 的 `about:blank` 与 resume 的 `loadURL` 互断、Governor 淘汰、`handleRetry` 自身 `reload()`、主进程 Gemini 账号切换原地 `loadURL`、登录后 `reload()`、`will-navigate` 转外部浏览器），且 `handleRetry` 先置 `isFirstLoadRef = true` 再 `reload()` 构成自激循环——表现是弹窗反复出现、点重试无效、只有宿主窗口 Ctrl+R（重挂 React 树清状态）能停。正确处理：`-3` 一律不设 `loadError`；休眠/唤醒窗口（`isHibernatedRef`/`isResumingRef`）、已有真实失败结论、仍 `isLoadingMainFrame()` 三种情况直接 return（保留加载态与 30s 兜底）；仅当主帧已 commit 出 `http(s)` 文档时才收敛为就绪。`isFirstLoadRef` 已随该修正删除（唯一读取点就是 `-3` 分支）。判别：连接类失败无覆盖层、慢速失败无超时兜底。
 
 - **恢复历史时产品模式切换会重置会话锚点**：如果恢复流程调用 `setProductMode`，必须在模式恢复完成后重新设置 `isNewSession`、`activeModels` 和 `currentConversationId`。恢复非第一条历史记录并续写时，`sendMessageToAll` 内部不能继续用 `lastItem` 或 `history[0]` 兜底，否则 `conversationId` 会锚定到最新一条历史造成串台。所有新对话、续写、历史恢复、删除历史路径都要同步更新 `currentConversationId`，发送和监测时按 ID 查找。
 

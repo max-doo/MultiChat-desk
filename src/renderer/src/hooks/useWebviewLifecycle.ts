@@ -146,8 +146,6 @@ export function useWebviewLifecycle({
   const loadTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 已等待秒数 interval
   const elapsedIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  // 是否处于首次加载（dom-ready 后置 false；resetToInitial 重新置 true）
-  const isFirstLoadRef = useRef<boolean>(true)
   // 首个真实文档 dom-ready 后置 true 且不回退：此后加载反馈降级为不拦截点击的轻量指示，
   // 页面内容始终保持可见可交互（浏览器语义：导航期间旧内容不被遮挡）。
   // 单向锁存、无回调读取需求，普通 state 即可。
@@ -337,7 +335,6 @@ export function useWebviewLifecycle({
       if (currentUrl && (currentUrl.startsWith('chrome-error://') || currentUrl.startsWith('data:text/html'))) {
         clearLoadTimers()
         setIsLoading(false)
-        isFirstLoadRef.current = false
         const failHost = getHostname(loadedUrlRef.current || currentUrl || '')
         setLoadError({
           category: 'connection',
@@ -350,7 +347,6 @@ export function useWebviewLifecycle({
         return
       }
       clearLoadTimers()
-      isFirstLoadRef.current = false // 首次加载完成
       setIsLoading(false)
       setIsReady(true)
       setLoadError(null)
@@ -408,20 +404,29 @@ export function useWebviewLifecycle({
     const handleLoadFail = (event: Electron.DidFailLoadEvent): void => {
       if (!event.isMainFrame) return
       if (event.errorCode === -3) {
-        // 用户主动取消或网卡路由切换（如 TUN 模式）导致中断时，清除计时器与加载状态
-        clearLoadTimers()
-        setIsLoading(false)
-        if (isFirstLoadRef.current) {
-          const failHost = getHostname(event.validatedURL || loadedUrlRef.current || '')
-          setLoadError({
-            category: 'connection',
-            icon: 'cloud_off',
-            title: '网络连接或路由切换中断',
-            subtitle: 'TUN 代理切网卡中或请求中断 (-3)，请点击重试',
-            errorCode: -3,
-            hostname: failHost
-          })
+        // ERR_ABORTED 语义是「这次导航被新导航或取消打断」，不是网络故障（与
+        // BrowserUseService 的 did-fail-load 判定一致），不得据此弹错误覆盖层。
+        // 休眠 suspend 的 about:blank 与 resume 的 loadURL 互相打断是预期行为。
+        if (isHibernatedRef.current || isResumingRef.current) return
+        // 已有真实失败结论（DNS/超时/chrome-error 等）：-3 不得抢清它。
+        if (loadErrorRef.current) return
+        // 新导航仍在进行：保留加载态与 30s 超时兜底，等它落定。
+        if (isMainFrameLoading()) return
+        // 被打断后主帧已 commit 出真实文档：页面可用，收敛为就绪。
+        let currentUrl = ''
+        try {
+          currentUrl = webview.getURL() || ''
+        } catch {
+          // 忽略获取 URL 异常，按未 commit 处理
         }
+        if (/^https?:\/\//i.test(currentUrl)) {
+          clearLoadTimers()
+          setIsLoading(false)
+          setIsReady(true)
+          syncNavigationState()
+        }
+        // 未 commit 真实文档（about:blank / 错误页残留）：保持加载态与超时兜底，
+        // 由 30s 超时或后续 dom-ready 给出结论，不在此处伪造失败。
         return
       }
       clearLoadTimers()
@@ -609,7 +614,6 @@ export function useWebviewLifecycle({
 
       setLoadError(null)
       beginLoad()
-      isFirstLoadRef.current = true // resetToInitial 视为首次加载，复用超时逻辑
       clearNavigationState()
       loadedUrlRef.current = url // 同步 ref，防止 F3 effect 重复导航
 
@@ -779,9 +783,6 @@ export function useWebviewLifecycle({
         setIsHibernated(false)
         beginLoad()
         setIsReady(false)
-        // 唤醒视同首次加载：复用 30s 超时保护与 -3 中断的错误展示，避免唤醒失败时静默无提示
-        isFirstLoadRef.current = true
-
         const snapshot = hibernation?.read() ?? null
         const targetUrl = snapshot?.url || hibernatedUrlRef.current || url
         const draftToRestore = snapshot?.draft ?? hibernatedDraftRef.current
@@ -891,7 +892,6 @@ export function useWebviewLifecycle({
     setLoadError(null)
     setUrlMismatch(false)
     beginLoad()
-    isFirstLoadRef.current = true
     webviewRef.current?.reload()
   }
 
