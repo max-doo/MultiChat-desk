@@ -133,7 +133,9 @@ function FreeTopPillInner(): JSX.Element | null {
     setRenamingPresetId(null)
   }, [])
 
-  // 点击外部 / Escape 关闭浮层；hover 唤出的管理浮层有独立 hover-intent 关闭逻辑
+  // 点击外部 / Escape / 宿主失焦关闭浮层；hover 唤出的管理浮层有独立 hover-intent 关闭逻辑。
+  // webview 内容运行在独立进程，其内部点击不会派发宿主 pointerdown，只会让宿主窗口失焦，
+  // 因此必须同时监听 blur，否则点击面板网页空白处无法收起菜单。
   useEffect(() => {
     if (!popover) return
     const onPointerDown = (event: PointerEvent): void => {
@@ -147,11 +149,22 @@ function FreeTopPillInner(): JSX.Element | null {
     }
     window.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('blur', closePopover)
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('blur', closePopover)
     }
   }, [popover, closePopover])
+
+  // 点击钉住的菜单打开期间，标题栏空白区必须临时退出原生拖动命中；
+  // 否则 OS 按 HTCAPTION 吞掉点击，pointerdown 到不了渲染进程。
+  // hover 唤出的浮层不加此类，避免鼠标掠过胶囊时短暂失去窗口拖动能力。
+  useEffect(() => {
+    if (!popover || (!popoverPinned && popover !== 'add')) return
+    document.body.classList.add('free-pill-popover-open')
+    return () => document.body.classList.remove('free-pill-popover-open')
+  }, [popover, popoverPinned])
 
   const scheduleHoverClose = useCallback((): void => {
     clearHoverTimer()
