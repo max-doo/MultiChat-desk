@@ -6,7 +6,7 @@
  *   facade.getSelectedText()，window.getSelection() 降级链保留；
  * - 视口溢出钳制（x: innerWidth-220 / y: innerHeight-260）、Esc/外部点击关闭、
  *   code 文件仅留 mindmap 项、filePaneId 伴读菜单收口——全部逐字对齐；
- * - 共享器件 WorkbenchSelectionMenu / FreeCompanionMenu / store hooks 直接复用不移植。
+ * - 共享器件 WorkbenchSelectionMenu / CompanionMenu / store hooks 直接复用不移植。
  *
  * 沿用原有问题（有意不改）：
  *   handleMindmap 的 headingPath 推导从编辑器根元素向上走 previousElementSibling，
@@ -22,7 +22,8 @@ import type { BlockNoteEditor } from '@blocknote/core'
 import type { MarkdownEditorFacade } from '../api/editorFacade'
 import { useWorkbenchStore, type WorkbenchAiAction } from '../../../../store/workbenchStore'
 import WorkbenchSelectionMenu, { WORKBENCH_AI_SELECTION_ACTIONS } from '../../WorkbenchSelectionMenu'
-import FreeCompanionMenu from '../../../free/FreeCompanionMenu'
+import CompanionMenu from '../../shared/CompanionMenu'
+import { freeCompanionHost } from '../../../free-workbench/companion/freeCompanionHost'
 import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { createBlockElementResolver } from './domResolver'
 import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
@@ -183,7 +184,8 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
 
   if (filePaneId) {
     return (
-      <FreeCompanionMenu
+      <CompanionMenu
+        host={freeCompanionHost}
         x={menuPosition.x}
         y={menuPosition.y}
         text={menuPosition.selectedMarkdown ?? menuPosition.selectedText}

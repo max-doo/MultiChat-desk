@@ -1,7 +1,8 @@
-// 自由工作台 AI 伴读右键菜单（设计文档 2.6，对照原型 renderCompanionContextMenu）
+// 跨工作台 AI 伴读右键菜单（设计文档 2.6，对照原型 renderCompanionContextMenu）
 //
 // 共享组件：webview 右键（CustomContextMenu free 分支）、文件面板编辑器选区
 // （WorkbenchSelectionMenuPlugin）、文档预览选区（useWorkbenchSelectionAi）三处入口复用。
+// 本组件不 import 任何 store：布局状态与注入能力一律经 CompanionHost 由宿主注入。
 //
 // 行为契约（2026-11-30 用户裁决改版）：
 // - 0 个 AI/Agent 窗口：提示 + 「+ 新建 AI 面板并注入」；
@@ -13,27 +14,18 @@
 // - 子菜单视口防溢出自动向左翻转。
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { FreePaneState } from '../../../../shared/types/freeWorkbench'
-import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
-import { useAppStore } from '../../store/appStore'
-import {
-  collectCompanionTargets,
-  flashTargetPane,
-  injectIntoPane,
-  injectIntoUnifiedBar,
-  type CompanionMode,
-  type CompanionTarget
-} from './freeCompanion'
-import { AppIcon } from '../icons/AppIcon'
-import { FREE_MAX_PANES } from '../../../../shared/types/freeWorkbench'
+import { AppIcon } from '../../icons/AppIcon'
+import type { CompanionHost, CompanionMode, CompanionTarget } from './companion'
 
-export interface FreeCompanionMenuProps {
+export interface CompanionMenuProps {
   x: number
   y: number
   /** 捕获点已转换的注入文本（xlsx 选区转 Markdown 等在捕获点完成）；展示与复制用 plainText */
   text: string
   /** 展示/复制用纯文本；缺省与 text 相同 */
   plainText?: string
+  /** 伴读宿主：布局状态、注入与面板创建能力 */
+  host: CompanionHost
   /** 布局内是否存在 file 面板：控制标注/摘录/导图类入口的显隐（2.6） */
   showWorkspaceEntries?: boolean
   /** 工作区委托条目（标注/摘录/加入导图等），仅在 showWorkspaceEntries 时渲染；点击即关闭并执行 */
@@ -73,24 +65,24 @@ function TargetIcon({ target }: { target: CompanionTarget }): JSX.Element {
   return <span className="w-4 h-4 rounded bg-gray-200 shrink-0" />
 }
 
-function FreeCompanionMenu({
+function CompanionMenu({
   x,
   y,
   text,
   plainText,
+  host,
   showWorkspaceEntries,
   extraEntries,
   onMindmap,
   onCopy,
   markdownText,
   onClose
-}: FreeCompanionMenuProps): JSX.Element | null {
-  const panes = useFreeWorkbenchStore((s) => s.panes)
+}: CompanionMenuProps): JSX.Element | null {
+  const targets = host.useTargets()
   const [submenu, setSubmenu] = useState<SubmenuKey>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const submenuRef = useRef<HTMLDivElement | null>(null)
 
-  const targets = useMemo(() => collectCompanionTargets(panes), [panes])
   const webTargets = useMemo(() => targets.filter((t) => t.kind === 'ai'), [targets])
   const hasUnifiedTarget = webTargets.length >= 2
   const displayText = plainText ?? text
@@ -128,22 +120,22 @@ function FreeCompanionMenu({
   }, [onClose])
 
   const close = (): void => {
-    useFreeWorkbenchStore.getState().setHoveredPane(null)
+    host.setHoveredPane(null)
     onClose()
   }
 
   const runInject = (paneId: string, mode: CompanionMode): void => {
     close()
-    void injectIntoPane(paneId, text, mode).then((result) => {
+    void host.injectIntoPane(paneId, text, mode).then((result) => {
       if (!result.success) {
-        console.warn('[FreeCompanion] 注入失败:', result.error)
+        console.warn('[Companion] 注入失败:', result.error)
       }
     })
   }
 
   const runFillUnified = (mode: CompanionMode): void => {
     close()
-    injectIntoUnifiedBar(text, mode)
+    host.injectIntoUnifiedBar(text, mode)
   }
 
   const runCopy = (): void => {
@@ -157,36 +149,10 @@ function FreeCompanionMenu({
 
   const runAddAiAndInject = (): void => {
     close()
-    const store = useFreeWorkbenchStore.getState()
-    const currentCount = selectOrderedCount(store.panes)
-    if (currentCount >= FREE_MAX_PANES) return
-    // 新建 AI 面板并注入：追加全高列 + 注入草稿文本（面板加载完成后由用户手动发送）
-    const models = useAppStore.getState().models
-    const preferred = models.find((m) => !m.hidden && m.enabled)?.id || models[0]?.id || 'chatgpt'
-    const before = new Set(Object.keys(store.panes))
-    store.addPane('ai')
-    const after = useFreeWorkbenchStore.getState()
-    const newPaneId = Object.keys(after.panes).find((id) => !before.has(id))
-    if (!newPaneId) return
-    const pane = after.panes[newPaneId]
-    if (pane?.type === 'ai') {
-      after.setAiModel(newPaneId, preferred)
-    }
-    flashTargetPane(newPaneId)
-    // webview 尚未就绪：写入面板草稿态，挂载后注入
+    // 菜单入口注入原文 + 换行（与快捷动作入口的引号包装有意不同，见 freeCompanionHost）
     const payload = text.trim()
-    const tryInject = (attempt: number): void => {
-      const ref = useAppStore.getState().webviewRefs.get(newPaneId)
-      if (ref) {
-        void ref.insertText(payload ? `${payload}\n` : payload).catch(() => undefined)
-        return
-      }
-      if (attempt < 20) window.setTimeout(() => tryInject(attempt + 1), 500)
-    }
-    window.setTimeout(() => tryInject(0), 300)
+    host.addAiPaneAndInject(payload ? `${payload}\n` : payload)
   }
-
-  const setHoveredPane = useFreeWorkbenchStore((s) => s.setHoveredPane)
 
   const renderTargetRows = (mode: CompanionMode): JSX.Element => (
     <div className="space-y-0.5">
@@ -194,8 +160,8 @@ function FreeCompanionMenu({
         <button
           key={target.paneId}
           type="button"
-          onMouseEnter={() => setHoveredPane(target.paneId)}
-          onMouseLeave={() => setHoveredPane(null)}
+          onMouseEnter={() => host.setHoveredPane(target.paneId)}
+          onMouseLeave={() => host.setHoveredPane(null)}
           onClick={() => runInject(target.paneId, mode)}
           className="w-full px-2 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left transition-colors"
         >
@@ -241,7 +207,7 @@ function FreeCompanionMenu({
 
       <div
         ref={menuRef}
-        data-free-companion
+        data-companion-menu
         onMouseDown={(e) => e.stopPropagation()}
         className="fixed z-50 w-[238px] rounded-2xl liquid-glass-menu p-1.5 text-[12.5px] context-menu-animate select-none"
         style={{ left, top }}
@@ -273,9 +239,9 @@ function FreeCompanionMenu({
                   type="button"
                   onMouseEnter={() => {
                     setSubmenu(null)
-                    setHoveredPane(target.paneId)
+                    host.setHoveredPane(target.paneId)
                   }}
-                  onMouseLeave={() => setHoveredPane(null)}
+                  onMouseLeave={() => host.setHoveredPane(null)}
                   onClick={() => runInject(target.paneId, 'raw')}
                   className="w-full px-2.5 py-1.5 rounded-xl hover:bg-blue-50/90 hover:text-primary flex items-center justify-between gap-2 text-left text-gray-700 transition-colors"
                 >
@@ -423,7 +389,7 @@ function FreeCompanionMenu({
       {targets.length >= 2 && submenu && (
         <div
           ref={submenuRef}
-          data-free-companion
+          data-companion-menu
           onMouseDown={(e) => e.stopPropagation()}
           className="fixed z-50 w-[224px] rounded-2xl liquid-glass-menu p-1.5 text-[12px] context-menu-animate select-none"
           style={{ left: subLeft, top: subTop }}
@@ -447,9 +413,4 @@ function FreeCompanionMenu({
   return createPortal(content, document.body)
 }
 
-/** 计算布局内面板总数（用于新建上限判定） */
-function selectOrderedCount(panes: Record<string, FreePaneState>): number {
-  return Object.keys(panes).length
-}
-
-export default FreeCompanionMenu
+export default CompanionMenu

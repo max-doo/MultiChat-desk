@@ -10,8 +10,9 @@ import { getAgentSessionStore, type AgentInstanceKey } from '../store/agentSessi
 import { captureContextOf } from '../utils/annotationCaptureContext'
 import { useAppStore } from '../store/appStore'
 import { useFreeWorkbenchStore, selectOrderedPanes } from '../store/freeWorkbenchStore'
-import FreeCompanionMenu from './free/FreeCompanionMenu'
-import { formatCompanionQuote } from './free/freeCompanion'
+import CompanionMenu from './workbench/shared/CompanionMenu'
+import { formatCompanionQuote } from './workbench/shared/companion'
+import { freeCompanionHost } from './free-workbench/companion/freeCompanionHost'
 import { AppIcon } from './icons/AppIcon'
 import { requestAskWebview, requestSendImageToAi } from './workbench/workbenchAiEvents'
 import { kbAgentKeyOfPanel } from './workbench/kbPanelKeys'
@@ -759,7 +760,8 @@ export default function CustomContextMenu(): JSX.Element | null {
       })
     }
     return (
-      <FreeCompanionMenu
+      <CompanionMenu
+        host={freeCompanionHost}
         x={freeMenu.x}
         y={freeMenu.y}
         text={freeMenu.text}

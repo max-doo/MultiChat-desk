@@ -3,15 +3,16 @@
 // - 选中文本在捕获点冻结进 state，胶囊按钮点击导致的选区折叠不影响动作；
 // - 胶囊内 mousedown preventDefault，避免点击按钮时浏览器先折叠选区、窗口失焦；
 // - 知识库侧边栏与自由工作台共用本组件：「在侧边栏提问」在 free 模式无侧边栏，
-//   收口为伴读注入（runCompanionQuickAction），多目标歧义时展开 FreeCompanionMenu 选目标；
+//   收口为伴读注入（host.runQuickAction），多目标歧义时展开 CompanionMenu 选目标；
 // - 位置按克隆 Range 实时矩形计算，流式输出导致文档位移时经节流计时器重测。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useAppStore } from '../../../store/appStore'
 import { useAgentSessionApi } from '../../../store/agentSessionStore'
 import { useWorkbenchStore } from '../../../store/workbenchStore'
-import { formatCompanionQuote, runCompanionQuickAction } from '../../free/freeCompanion'
-import FreeCompanionMenu from '../../free/FreeCompanionMenu'
+import { formatCompanionQuote } from '../shared/companion'
+import { freeCompanionHost } from '../../free-workbench/companion/freeCompanionHost'
+import CompanionMenu from '../shared/CompanionMenu'
 import { requestAskWebview } from '../workbenchAiEvents'
 
 interface SelectionCapture {
@@ -190,7 +191,7 @@ export function AgentReplySelectionCapsule({
       requestAskWebview({ text: current.text, target: targetPanel })
       return
     }
-    const outcome = runCompanionQuickAction(current.text, 'raw')
+    const outcome = freeCompanionHost.runQuickAction(current.text, 'raw')
     if (outcome === 'ambiguous') {
       setCompanionMenu({
         x: Math.min(anchorRect.left + anchorRect.width / 2, window.innerWidth - 250),
@@ -233,7 +234,8 @@ export function AgentReplySelectionCapsule({
           document.body
         )}
       {companionMenu && (
-        <FreeCompanionMenu
+        <CompanionMenu
+          host={freeCompanionHost}
           x={companionMenu.x}
           y={companionMenu.y}
           text={companionMenu.text}

@@ -773,7 +773,7 @@ import type { CtxRow } from '../../../../../vendor/genoffice-docs/components/con
 // [multichat-adaptation] 右键菜单 AI 条目走宿主选区通道：free 文件面板内收口为伴读注入，
 // legacy 工作台走 useWorkbenchStore.askAi（与 md 编辑器 SelectionMenuBridge 同一语义层）
 import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
-import { runCompanionQuickAction } from '../../../free/freeCompanion'
+import { freeCompanionHost } from '../../../free-workbench/companion/freeCompanionHost'
 import type { WorkbenchAiAction } from '../../../../store/workbenchStore'
 // [multichat-adaptation] redact（对 AI 隐藏）链路宿主侧不接线：本应用无读取文档的模型，
 // 该功能只剩误导性 UI。vendor 层 redaction mark/schema/docx 往返保留以保真既有文档。
@@ -8995,7 +8995,7 @@ function GenOfficeEditorShellInner(props, ref) {
       if (filePaneId) {
         // free 文件面板：伴读注入（不自动发送；多目标歧义时注入首个目标，见条目说明）
         const mode = action === 'explain' ? 'explain' : action === 'summarize' ? 'summarize' : 'raw'
-        runCompanionQuickAction(payload, mode)
+        freeCompanionHost.runQuickAction(payload, mode)
         return
       }
       wbPaneStoreApi.getState().askAi(payload, action)

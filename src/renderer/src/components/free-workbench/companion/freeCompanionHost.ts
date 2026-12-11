@@ -1,40 +1,20 @@
-// 自由工作台 AI 伴读注入器（文档 2.6）
-// 全链路严禁自动发送：所有注入只写入目标输入框/草稿并聚焦，发送永远由用户手动触发。
+// 自由工作台伴读宿主适配器
 //
-// 目标分两类：
-// - ai（网页 AI）：经 appStore.webviewRefs[paneId] 的 insertText 注入输入框，
-//   再经 webview 元素 focus() 把输入焦点交给面板；
-// - agent（本地 Agent）：经 getAgentSessionStore(paneId).appendPromptText 追加草稿，
-//   随后聚焦该面板 DOM 内的 composer textarea。
-import { useAppStore } from '../../store/appStore'
-import { getAgentSessionStore } from '../../store/agentSessionStore'
+// 把 CompanionHost 契约接到 freeWorkbenchStore / appStore / agentSessionStore：
+// 伴读目标来自自由布局，注入目标是自由面板的 webview 输入框或 Agent composer，
+// 统一发送栏是自由工作台底栏。共享组件（workbench/shared）不直连这些 store。
+import { useMemo } from 'react'
+import { useAppStore } from '../../../store/appStore'
+import { getAgentSessionStore } from '../../../store/agentSessionStore'
+import { useFreeWorkbenchStore, selectOrderedPanes } from '../../../store/freeWorkbenchStore'
+import { FREE_MAX_PANES, type FreePaneState } from '../../../../../shared/types/freeWorkbench'
 import {
-  useFreeWorkbenchStore,
-  selectOrderedPanes
-} from '../../store/freeWorkbenchStore'
-import { FREE_MAX_PANES, type FreePaneState } from '../../../../shared/types/freeWorkbench'
-
-export type CompanionMode = 'raw' | 'explain' | 'summarize' | 'polish'
-
-/** 伴读文本包装：与原型 formatCompanionQuote 语义一致（不自动发送的提问草稿） */
-export function formatCompanionQuote(text: string, mode: CompanionMode = 'raw'): string {
-  const clean = text.trim()
-  if (mode === 'explain') return `请结合上下文，通俗清晰地解释以下内容：\n\n「${clean}」`
-  if (mode === 'summarize') return `请提取以下内容的核心要点：\n\n「${clean}」`
-  // polish 为块菜单 AI 区扩展项（选区伴读无此入口）：与 legacy 润色指令同语义、引号形态统一为「」
-  if (mode === 'polish') return `请对以下内容进行润色，优化行文逻辑：\n\n「${clean}」`
-  return `「${clean}」\n`
-}
-
-export interface CompanionTarget {
-  paneId: string
-  kind: 'ai' | 'agent'
-  /** 展示名（同模型多开带 # 序号，与统一发送栏芯片同源） */
-  label: string
-  sublabel: string
-  modelId?: string
-  logo?: string
-}
+  formatCompanionQuote,
+  type CompanionHost,
+  type CompanionInjectResult,
+  type CompanionMode,
+  type CompanionTarget
+} from '../../workbench/shared/companion'
 
 /** 收集布局内全部 AI / Agent 伴读目标（含同模型序号消歧），按布局树序 */
 export function collectCompanionTargets(panes: Record<string, FreePaneState>): CompanionTarget[] {
@@ -96,7 +76,7 @@ export async function injectIntoPane(
   paneId: string,
   text: string,
   mode: CompanionMode = 'raw'
-): Promise<{ success: boolean; error?: string }> {
+): Promise<CompanionInjectResult> {
   const payload = formatCompanionQuote(text, mode)
   const pane = useFreeWorkbenchStore.getState().panes[paneId]
   if (!pane) return { success: false, error: '目标面板不存在' }
@@ -167,7 +147,38 @@ export function injectIntoUnifiedBar(text: string, mode: CompanionMode = 'raw'):
 }
 
 /**
- * 伴读快捷动作共享入口（气泡快捷按钮/右键菜单直选共用）：
+ * 新建 AI 面板并注入草稿（webview 就绪后轮询注入，绝不自动发送）；布局已满返回 false。
+ * payload 由调用方按入口语义决定（菜单=原文+换行，快捷动作=引号包装）。
+ */
+export function addAiPaneAndInject(payload: string): boolean {
+  const store = useFreeWorkbenchStore.getState()
+  if (Object.keys(store.panes).length >= FREE_MAX_PANES) return false
+  const models = useAppStore.getState().models
+  const preferred = models.find((m) => !m.hidden && m.enabled)?.id || models[0]?.id || 'chatgpt'
+  const before = new Set(Object.keys(store.panes))
+  store.addPane('ai')
+  const after = useFreeWorkbenchStore.getState()
+  const newPaneId = Object.keys(after.panes).find((id) => !before.has(id))
+  if (!newPaneId) return true
+  const pane = after.panes[newPaneId]
+  if (pane?.type === 'ai') {
+    after.setAiModel(newPaneId, preferred)
+  }
+  flashTargetPane(newPaneId)
+  const tryInject = (attempt: number): void => {
+    const ref = useAppStore.getState().webviewRefs.get(newPaneId)
+    if (ref) {
+      void ref.insertText(payload).catch(() => undefined)
+      return
+    }
+    if (attempt < 20) window.setTimeout(() => tryInject(attempt + 1), 500)
+  }
+  window.setTimeout(() => tryInject(0), 300)
+  return true
+}
+
+/**
+ * 伴读快捷动作（气泡快捷按钮/右键菜单直选共用）：
  * - 0 目标：新建 AI 面板并注入草稿；
  * - 1 目标：直接注入该面板；
  * - ≥2 目标存在歧义：返回 'ambiguous'，由调用方展开伴读菜单让用户选目标；
@@ -187,26 +198,23 @@ export function runCompanionQuickAction(
     return 'done'
   }
   if (targets.length >= 2) return 'ambiguous'
+  return addAiPaneAndInject(formatCompanionQuote(payload)) ? 'done' : 'full'
+}
 
-  if (Object.keys(fwState.panes).length >= FREE_MAX_PANES) return 'full'
-  const models = useAppStore.getState().models
-  const preferred = models.find((m) => !m.hidden && m.enabled)?.id || models[0]?.id || 'chatgpt'
-  const before = new Set(Object.keys(fwState.panes))
-  fwState.addPane('ai')
-  const after = useFreeWorkbenchStore.getState()
-  const newPaneId = Object.keys(after.panes).find((id) => !before.has(id))
-  if (!newPaneId) return 'done'
-  after.setAiModel(newPaneId, preferred)
-  flashTargetPane(newPaneId)
-  // webview 尚未就绪：轮询等待 ref 注册后注入草稿（不自动发送）
-  const tryInject = (attempt: number): void => {
-    const ref = useAppStore.getState().webviewRefs.get(newPaneId)
-    if (ref) {
-      void ref.insertText(formatCompanionQuote(payload)).catch(() => undefined)
-      return
-    }
-    if (attempt < 20) window.setTimeout(() => tryInject(attempt + 1), 500)
-  }
-  window.setTimeout(() => tryInject(0), 300)
-  return 'done'
+/** React 订阅版目标收集：panes 变更时重算，布局树序与序号消歧同命令式版本 */
+function useCompanionTargets(): CompanionTarget[] {
+  const panes = useFreeWorkbenchStore((s) => s.panes)
+  const layout = useFreeWorkbenchStore((s) => s.layout)
+  return useMemo(() => collectCompanionTargets(panes), [panes, layout])
+}
+
+export const freeCompanionHost: CompanionHost = {
+  getTargets: () => collectCompanionTargets(useFreeWorkbenchStore.getState().panes),
+  useTargets: useCompanionTargets,
+  injectIntoPane,
+  injectIntoUnifiedBar,
+  flashTargetPane,
+  setHoveredPane: (paneId) => useFreeWorkbenchStore.getState().setHoveredPane(paneId),
+  addAiPaneAndInject,
+  runQuickAction: runCompanionQuickAction
 }

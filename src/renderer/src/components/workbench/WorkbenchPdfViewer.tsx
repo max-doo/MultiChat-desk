@@ -7,7 +7,8 @@ import {
   type WorkbenchAiAction
 } from '../../store/workbenchStore'
 import WorkbenchSelectionMenu, { WORKBENCH_AI_SELECTION_ACTIONS } from './WorkbenchSelectionMenu'
-import FreeCompanionMenu from '../free/FreeCompanionMenu'
+import CompanionMenu from './shared/CompanionMenu'
+import { freeCompanionHost } from '../free-workbench/companion/freeCompanionHost'
 import { useFilePaneId } from '../../store/workbenchPaneContext'
 
 // worker 走 pdfjs 运行时资源的原始字节直出路径（dev 中间件 / 打包时 out/renderer/pdfjs），
@@ -789,7 +790,8 @@ export default function WorkbenchPdfViewer({
       {menu && (
         // 自由工作台文件面板内：右键收口为伴读注入菜单（2.6），free 无导图表面不暴露导图入口
         filePaneId ? (
-          <FreeCompanionMenu
+          <CompanionMenu
+            host={freeCompanionHost}
             x={menu.x}
             y={menu.y}
             text={menu.selectedText}

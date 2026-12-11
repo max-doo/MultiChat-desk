@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { useWorkbenchStore, type WorkbenchAiAction } from '../../store/workbenchStore'
 import { useFilePaneId } from '../../store/workbenchPaneContext'
-import { runCompanionQuickAction } from '../free/freeCompanion'
-import FreeCompanionMenu from '../free/FreeCompanionMenu'
+import { freeCompanionHost } from '../free-workbench/companion/freeCompanionHost'
+import CompanionMenu from './shared/CompanionMenu'
 import WorkbenchSelectionMenu, {
   WORKBENCH_AI_SELECTION_ACTIONS,
   type SelectionMenuActionItem
@@ -146,7 +146,7 @@ export function useWorkbenchSelectionAi(options: UseWorkbenchSelectionAiOptions)
       if (menuRef.current?.contains(target)) return
       // free 模式菜单经 portal 渲染到 body、未挂 menuRef；其自带遮罩负责点外关闭，
       // 此处放行避免文档级捕获监听器在菜单项 onClick 前销毁菜单。
-      if ((target as Element).closest?.('[data-free-companion]')) return
+      if ((target as Element).closest?.('[data-companion-menu]')) return
       const container = containerRef.current
       if (container?.contains(target)) {
         // 左键开始新的点选，旧选区不再代表用户意图
@@ -228,7 +228,7 @@ export function useWorkbenchSelectionAi(options: UseWorkbenchSelectionAiOptions)
   /** 伴读快捷动作：0 目标新建 AI 面板注入；1 目标直接注入；≥2 目标展开伴读菜单选目标 */
   const runFreeCompanionAction = (capture: Capture, action: WorkbenchAiAction): void => {
     const mode = action === 'explain' ? 'explain' : action === 'summarize' ? 'summarize' : 'raw'
-    const outcome = runCompanionQuickAction(capture.aiText, mode)
+    const outcome = freeCompanionHost.runQuickAction(capture.aiText, mode)
     if (outcome === 'ambiguous') {
       // ≥2 目标存在歧义：展开伴读菜单让用户选目标（锚定最近一次捕获的鼠标位置，
       // 无锚点（程序化入口未传坐标）时回落视口中心）
@@ -280,7 +280,8 @@ export function useWorkbenchSelectionAi(options: UseWorkbenchSelectionAiOptions)
     <>
       {menu && (
         filePaneId ? (
-          <FreeCompanionMenu
+          <CompanionMenu
+            host={freeCompanionHost}
             x={menu.x}
             y={menu.y}
             text={menu.capture.aiText}

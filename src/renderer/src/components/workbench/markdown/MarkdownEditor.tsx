@@ -70,14 +70,8 @@ import {
 } from '../../../store/workbenchPaneContext'
 import { useAnnotationStore } from '../../../store/annotationStore'
 import { WORKBENCH_AI_SELECTION_ACTIONS } from '../WorkbenchSelectionMenu'
-import {
-  collectCompanionTargets,
-  injectIntoPane,
-  injectIntoUnifiedBar,
-  runCompanionQuickAction,
-  type CompanionMode
-} from '../../free/freeCompanion'
-import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
+import { freeCompanionHost } from '../../free-workbench/companion/freeCompanionHost'
+import type { CompanionMode } from '../shared/companion'
 import type { WorkbenchAiAction } from '../../../store/workbenchStore'
 import {
   AnnotationUiHost,
@@ -421,21 +415,21 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
       // 不得在装配层预包装——injectIntoPane 内部会再套一次，预包装会双重引号。
       companion: filePaneId
         ? {
-            getTargets: () => collectCompanionTargets(useFreeWorkbenchStore.getState().panes),
+            getTargets: () => freeCompanionHost.getTargets(),
             resolveAction: (action, text) => {
               const mode = companionModeOf(action)
-              const targets = collectCompanionTargets(useFreeWorkbenchStore.getState().panes)
+              const targets = freeCompanionHost.getTargets()
               if (targets.length >= 2) return false
-              return runCompanionQuickAction(text, mode) !== 'ambiguous'
+              return freeCompanionHost.runQuickAction(text, mode) !== 'ambiguous'
             },
             injectTo: (paneId, action, text) => {
-              void injectIntoPane(paneId, text, companionModeOf(action)).then((result) => {
+              void freeCompanionHost.injectIntoPane(paneId, text, companionModeOf(action)).then((result) => {
                 if (!result.success) console.warn('[block-menu-ai] 注入失败:', result.error)
               })
             },
-            hoverPane: (paneId) => useFreeWorkbenchStore.getState().setHoveredPane(paneId),
+            hoverPane: (paneId) => freeCompanionHost.setHoveredPane(paneId),
             fillUnified: (action, text) => {
-              injectIntoUnifiedBar(text, companionModeOf(action))
+              freeCompanionHost.injectIntoUnifiedBar(text, companionModeOf(action))
             }
           }
         : undefined
