@@ -10,7 +10,7 @@
 // - 内联补全只在「逐字输入」后应用一次：退格删除补全后压一次再补，
 //   粘贴/IME/程序赋值（预览）永不触发；
 // - Esc 第一次恢复原文并收起列表，第二次恢复宿主提供的基准文本并失焦。
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { WebTabStoreBinding } from './webTabStoreContext'
 import { useOmnibox, type UseOmniboxResult } from './useOmnibox'
 import type { RankedOmniboxCandidate } from './omniboxRanking'
@@ -81,6 +81,8 @@ export function useOmniboxController(options: OmniboxControllerOptions): Omnibox
   const typedTextRef = useRef('')
   /** 最近一次输入事件的 inputType：仅 insertText 触发内联补全 */
   const lastInputTypeRef = useRef('')
+  /** 程序赋值后待落的选区：随 value 提交在同一 commit 的 layout 阶段生效 */
+  const pendingSelectionRef = useRef<[number, number] | null>(null)
   /** Esc 段数：open 时第一次 Esc 还原文本，关闭态再按失焦 */
   const baselineRef = useRef(baselineText)
   baselineRef.current = baselineText
@@ -102,14 +104,25 @@ export function useOmniboxController(options: OmniboxControllerOptions): Omnibox
   const applyProgrammaticValue = useCallback((next: string, selectRange?: [number, number]): void => {
     // React 受控输入的程序赋值不会触发 onChange——typedTextRef 只被真实用户输入更新，
     // 预览/还原改写天然不污染原文，无需额外标记。
-    setValue(next)
-    if (selectRange) {
-      // React 受控更新后选区需等提交落 DOM
-      window.requestAnimationFrame(() => {
-        inputRef.current?.setSelectionRange(selectRange[0], selectRange[1])
-      })
+    const input = inputRef.current
+    if (selectRange && input && input.value === next) {
+      // 值与 DOM 一致时 React 不会重渲染，layout effect 也不会跑，直接落选区
+      pendingSelectionRef.current = null
+      input.setSelectionRange(selectRange[0], selectRange[1])
+      return
     }
+    pendingSelectionRef.current = selectRange ?? null
+    setValue(next)
   }, [])
+
+  // 选区必须等 React 把 value 写进 DOM 之后再落：requestAnimationFrame 与 React 调度
+  // 谁先执行不确定，抢跑时 setSelectionRange 作用在旧值上会被夹到末尾，补全选中态丢失。
+  useLayoutEffect(() => {
+    const range = pendingSelectionRef.current
+    if (!range) return
+    pendingSelectionRef.current = null
+    inputRef.current?.setSelectionRange(range[0], range[1])
+  }, [value])
 
   // ── 内联补全应用：rows 重算后检查是否满足补全条件 ──
   // 只在逐字输入（insertText）后应用；退格/粘贴/IME 的 inputType 天然被守卫排除，
@@ -121,6 +134,12 @@ export function useOmniboxController(options: OmniboxControllerOptions): Omnibox
     if (!completion) return
     const typed = typedTextRef.current
     if (!typed) return
+    // 只在光标停在末尾时补全：中途插字或补全已选中时不再改写（避免异步候选回包
+    // 二次应用补全、把已选中的后缀续写进原文）
+    const input = inputRef.current
+    if (!input || input.selectionStart !== input.value.length || input.selectionEnd !== input.value.length) {
+      return
+    }
     // 用户文本保持原样小写不强制：补全部分取自候选域名真实字符
     applyProgrammaticValue(typed + completion, [typed.length, typed.length + completion.length])
     lastInputTypeRef.current = ''
@@ -190,6 +209,8 @@ export function useOmniboxController(options: OmniboxControllerOptions): Omnibox
       const inputType = nativeEvent.inputType ?? ''
       lastInputTypeRef.current = inputType
       const next = e.target.value
+      // 用户真实输入独占光标：丢弃可能尚未提交的补全选区
+      pendingSelectionRef.current = null
       typedTextRef.current = next
       setValue(next)
       if (!open && next.trim()) setOpen(true)
