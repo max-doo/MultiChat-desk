@@ -68,12 +68,15 @@ export interface DiffProjectionPluginState {
   generation: number
   /** 当前 hover 强调的 hunk（跨块联动预告操作范围）；null/undefined 为无强调 */
   emphasisHunkId: string | null
+  /** 导航定位点亮的 hunk（审阅 pill 跳转的当前变更）；null/undefined 为无定位 */
+  focusHunkId: string | null
 }
 
 export type DiffProjectionAction =
   | { type: 'set'; commands: DiffDecorationCommand[]; generation?: number }
   | { type: 'clear' }
   | { type: 'emphasis'; hunkId: string | null }
+  | { type: 'focus'; hunkId: string | null }
 
 export const DIFF_PROJECTION_META_KEY = 'mcDiffReviewProjection'
 
@@ -91,9 +94,10 @@ function makeInlineDeletedDom(text: string): HTMLElement {
   return el
 }
 
-function makeGhostBlockDom(markdown: string, hunkId: string): HTMLElement {
+function makeGhostBlockDom(markdown: string, hunkId: string, focused: boolean): HTMLElement {
   const el = document.createElement('div')
   el.className = 'mc-diff-ghost-block'
+  if (focused) el.classList.add('mc-diff-block-nav-focus')
   // 内层 span 承载删除线文本：原型 ghost-text 语义（块容器 padding 1px + 文本 padding 3px 0）
   const text = document.createElement('span')
   text.className = 'mc-diff-ghost-text'
@@ -108,7 +112,8 @@ function makeGhostBlockDom(markdown: string, hunkId: string): HTMLElement {
 export function buildDiffProjectionDecorations(
   doc: { content: { size: number } },
   commands: readonly DiffDecorationCommand[],
-  emphasisHunkId: string | null = null
+  emphasisHunkId: string | null = null,
+  focusHunkId: string | null = null
 ): DecorationSet {
   const maxPos = doc.content.size
   const decorations: Decoration[] = []
@@ -155,7 +160,11 @@ export function buildDiffProjectionDecorations(
         Decoration.widget(
           pos,
           () => {
-            const el = makeGhostBlockDom(command.markdown, command.hunkId)
+            const el = makeGhostBlockDom(
+              command.markdown,
+              command.hunkId,
+              focusHunkId !== null && command.hunkId === focusHunkId
+            )
             if (emphasisHunkId !== null && command.hunkId === emphasisHunkId) {
               el.classList.add('mc-diff-block-hover-emphasis')
             }
@@ -185,7 +194,8 @@ export function buildDiffProjectionDecorations(
             (command.tagAnchor ? ' mc-diff-block-tag-anchor' : '') +
             (emphasisHunkId !== null && command.hunkId === emphasisHunkId
               ? ' mc-diff-block-hover-emphasis'
-              : ''),
+              : '') +
+            (focusHunkId !== null && command.hunkId === focusHunkId ? ' mc-diff-block-nav-focus' : ''),
           'data-diff-hunk': command.hunkId
         },
         { key: `diff-node-${command.key}` }
@@ -201,7 +211,8 @@ function initialState(): DiffProjectionPluginState {
     commands: [],
     decorations: DecorationSet.empty,
     generation: 0,
-    emphasisHunkId: null
+    emphasisHunkId: null,
+    focusHunkId: null
   }
 }
 
@@ -220,16 +231,18 @@ export function createDiffProjectionPmPlugin(): Plugin<DiffProjectionPluginState
             commands: [],
             decorations: DecorationSet.empty,
             generation: prev.generation + 1,
-            emphasisHunkId: null
+            emphasisHunkId: null,
+            focusHunkId: null
           }
         }
 
         if (meta?.type === 'set') {
           return {
             commands: meta.commands,
-            decorations: buildDiffProjectionDecorations(tr.doc, meta.commands, prev.emphasisHunkId),
+            decorations: buildDiffProjectionDecorations(tr.doc, meta.commands, prev.emphasisHunkId, prev.focusHunkId),
             generation: meta.generation ?? prev.generation + 1,
-            emphasisHunkId: prev.emphasisHunkId
+            emphasisHunkId: prev.emphasisHunkId,
+            focusHunkId: prev.focusHunkId
           }
         }
 
@@ -241,9 +254,22 @@ export function createDiffProjectionPmPlugin(): Plugin<DiffProjectionPluginState
           if (meta.hunkId === prev.emphasisHunkId) return prev
           return {
             commands: prev.commands,
-            decorations: buildDiffProjectionDecorations(tr.doc, prev.commands, meta.hunkId),
+            decorations: buildDiffProjectionDecorations(tr.doc, prev.commands, meta.hunkId, prev.focusHunkId),
             generation: prev.generation,
-            emphasisHunkId: meta.hunkId
+            emphasisHunkId: meta.hunkId,
+            focusHunkId: prev.focusHunkId
+          }
+        }
+
+        // 导航定位与 hover 强调同通道同构：瞬态视图态、meta-only、随 set 重算延续。
+        if (meta?.type === 'focus') {
+          if (meta.hunkId === prev.focusHunkId) return prev
+          return {
+            commands: prev.commands,
+            decorations: buildDiffProjectionDecorations(tr.doc, prev.commands, prev.emphasisHunkId, meta.hunkId),
+            generation: prev.generation,
+            emphasisHunkId: prev.emphasisHunkId,
+            focusHunkId: meta.hunkId
           }
         }
 
@@ -252,7 +278,8 @@ export function createDiffProjectionPmPlugin(): Plugin<DiffProjectionPluginState
           commands: prev.commands,
           decorations: prev.decorations.map(tr.mapping, tr.doc),
           generation: prev.generation,
-          emphasisHunkId: prev.emphasisHunkId
+          emphasisHunkId: prev.emphasisHunkId,
+          focusHunkId: prev.focusHunkId
         }
       }
     },

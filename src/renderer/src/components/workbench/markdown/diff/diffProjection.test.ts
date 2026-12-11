@@ -180,6 +180,46 @@ describe('diffProjectionDecorations 插件状态机', () => {
     })
     expect(pluginState(editor).decorations.find().length).toBe(decoCount)
   })
+
+  it('focus 事务点亮 nav-focus 且与 emphasis 相互独立、不进 undo 历史', () => {
+    const editor = createEditor([para(textInline('hello world'))])
+    applyCommands(editor, [
+      { type: 'node-block', key: 'n1', from: 2, to: 15, kind: 'modify', hunkId: 'h-x' }
+    ])
+    const classes = (): string =>
+      pluginState(editor)
+        .decorations.find()
+        .map((d) => (d as unknown as { type?: { attrs?: { class?: string } } }).type?.attrs?.class ?? '')
+        .join(' ')
+    expect(classes()).not.toContain('mc-diff-block-nav-focus')
+    const beforeUndo = undoDepth(tt(editor).state as never)
+    editor.transact((tr) => {
+      setDiffProjectionActionOnTr(tr, { type: 'focus', hunkId: 'h-x' })
+    })
+    expect(classes()).toContain('mc-diff-block-nav-focus')
+    expect(classes()).not.toContain('mc-diff-block-hover-emphasis')
+    expect(undoDepth(tt(editor).state as never)).toBe(beforeUndo)
+    // 与 emphasis 相互独立：hover 强调不清除定位点亮
+    editor.transact((tr) => {
+      setDiffProjectionActionOnTr(tr, { type: 'emphasis', hunkId: 'h-x' })
+    })
+    expect(classes()).toContain('mc-diff-block-nav-focus')
+    expect(classes()).toContain('mc-diff-block-hover-emphasis')
+    editor.transact((tr) => {
+      setDiffProjectionActionOnTr(tr, { type: 'emphasis', hunkId: null })
+    })
+    expect(classes()).toContain('mc-diff-block-nav-focus')
+    expect(classes()).not.toContain('mc-diff-block-hover-emphasis')
+    // 跨 set 重算延续；清零后消失；clear 一并清空
+    applyCommands(editor, [
+      { type: 'node-block', key: 'n1', from: 2, to: 15, kind: 'modify', hunkId: 'h-x' }
+    ])
+    expect(classes()).toContain('mc-diff-block-nav-focus')
+    editor.transact((tr) => {
+      setDiffProjectionActionOnTr(tr, { type: 'focus', hunkId: null })
+    })
+    expect(classes()).not.toContain('mc-diff-block-nav-focus')
+  })
 })
 
 describe('facade getBlockPosUnits / getBlockGeometry', () => {

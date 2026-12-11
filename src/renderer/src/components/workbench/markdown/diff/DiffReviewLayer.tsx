@@ -7,6 +7,11 @@
  * - 顶部审阅 pill：N 处变更 + 全部接受/全部拒绝/撤回（portal 进 pillHost，不随滚动）；
  * - frontmatter hunk 操作条：插在 frontmatter 面板之前（内联渲染，强制展开语义由装配层保证）。
  *
+ * pill 导航（find 式定位）：
+ * - ↑/↓ 箭头与计数文字按文档序循环跳转变更（fm 为最前节点），滚动居中；
+ * - 首个跳转以视口中线为基准选最近目标（对齐浏览器 find 直觉）；有定位后以定位项为基准；
+ * - 定位命中的 hunk 经 Decoration 通道持续点亮（nav-focus），直到跳转下一处或 hunk 消亡。
+ *
  * 交互规则（设计 5.7）：
  * - hover 进 hunk 块或按钮区保持显示；移出两者即隐藏；编辑器滚动立即隐藏；
  * - 单行块（高 ≤42px）按钮垂直居中于右侧；多行块位于右下角；右缘内缩 8px；
@@ -18,6 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { BlockNoteEditor } from '@blocknote/core'
 import ConfirmModal from '../../../ConfirmModal'
+import { AppIcon } from '../../../icons/AppIcon'
 import type { MarkdownEditorFacade } from '../api/editorFacade'
 import { createBlockElementResolver } from '../consumers/domResolver'
 import type { DiffHunk, DiffReviewActions, FrontmatterHunk } from '../../../../utils/diffReviewContract'
@@ -115,6 +121,8 @@ export default function DiffReviewLayer(props: DiffReviewLayerProps): React.JSX.
   hoverRef.current = hover
   const overlayRef = useRef<HTMLDivElement | null>(null)
   const pillAnchor = useDiffPillAnchorTop()
+  const fmStripRef = useRef<HTMLDivElement | null>(null)
+  const [focusHunkId, setFocusHunkId] = useState<string | null>(null)
 
   const isNewFile = record?.isNewFile === true
   const totalHunks = data ? data.hunks.length + (data.frontmatterHunk ? 1 : 0) : 0
@@ -229,6 +237,84 @@ export default function DiffReviewLayer(props: DiffReviewLayerProps): React.JSX.
     // data 依赖：diff 重算重建装饰时强调态经插件状态延续（与 effect 重跑双保险）
   }, [hover, interactiveHunksVisible, data, editor])
 
+  // —— pill 导航（find 式循环跳转） ——
+  // fm 操作条在 conflict/readonly 时不渲染，此时不可滚动定位，退出导航节点序列
+  const fmInNav = Boolean(data?.frontmatterHunk && !operationsBlocked)
+  const navNodeIds = useMemo(() => {
+    const ids: string[] = []
+    if (fmInNav) ids.push('frontmatter')
+    for (const hunk of data?.hunks ?? []) ids.push(hunk.id)
+    return ids
+  }, [data, fmInNav])
+
+  const resolveNavTarget = useCallback(
+    (id: string): HTMLElement | null => {
+      if (id === 'frontmatter') return fmStripRef.current
+      const root = resolver.rootDom()
+      if (!root) return null
+      const el = root.querySelector(`[data-diff-hunk="${CSS.escape(id)}"]`)
+      if (!(el instanceof HTMLElement)) return null
+      // 与 hover 定位同口径：codeBlock 锚到整张卡片，避免滚动后行号列压在视口外
+      const codeCard = el.closest('.mc-codeblock')
+      return codeCard instanceof HTMLElement ? codeCard : el
+    },
+    [resolver]
+  )
+
+  // 定位点亮经 Decoration 通道（与 hover 强调同构；仓内实证禁止 DOM 直写 class）
+  useEffect(() => {
+    editor.transact((tr) => {
+      setDiffProjectionActionOnTr(tr, { type: 'focus', hunkId: focusHunkId })
+    })
+    return () => {
+      // 组件卸载（文件切换/pill 消亡）或 focus 迁移时清零；同 id 幂等早退
+      editor.transact((tr) => {
+        setDiffProjectionActionOnTr(tr, { type: 'focus', hunkId: null })
+      })
+    }
+  }, [focusHunkId, data, editor])
+
+  // 定位的 hunk 消亡（被接受/拒绝、外部重算）后自动解除点亮
+  useEffect(() => {
+    if (!focusHunkId) return
+    if (!navNodeIds.includes(focusHunkId)) setFocusHunkId(null)
+  }, [focusHunkId, navNodeIds])
+
+  const stepFocus = useCallback(
+    (forward: boolean) => {
+      if (navNodeIds.length === 0) return
+      let targetId: string
+      const focusedIndex = focusHunkId ? navNodeIds.indexOf(focusHunkId) : -1
+      if (focusedIndex >= 0) {
+        // 有定位：以定位项为基准循环
+        const delta = forward ? 1 : navNodeIds.length - 1
+        targetId = navNodeIds[(focusedIndex + delta) % navNodeIds.length]
+      } else {
+        // 无定位：以滚动画布视口中线为基准选最近目标（对齐浏览器 find 的直觉）
+        const canvas = stageRef.current?.closest('.wb-reader-canvas')
+        const midline = canvas
+          ? canvas.getBoundingClientRect().top + canvas.clientHeight / 2
+          : window.innerHeight / 2
+        const positions = navNodeIds.map((id) => ({
+          id,
+          top: resolveNavTarget(id)?.getBoundingClientRect().top ?? null
+        }))
+        if (forward) {
+          const below = positions.find((p) => p.top !== null && p.top >= midline)
+          targetId = below ? below.id : navNodeIds[0]
+        } else {
+          const above = [...positions].reverse().find((p) => p.top !== null && p.top < midline)
+          targetId = above ? above.id : navNodeIds[navNodeIds.length - 1]
+        }
+      }
+      setFocusHunkId(targetId)
+      resolveNavTarget(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    },
+    [navNodeIds, focusHunkId, resolveNavTarget, stageRef]
+  )
+
+  const focusedNavIndex = focusHunkId ? navNodeIds.indexOf(focusHunkId) : -1
+
   const runOp = useCallback(
     async (op: () => Promise<{ ok: boolean; reason?: string }>): Promise<void> => {
       setHover(null)
@@ -329,7 +415,11 @@ export default function DiffReviewLayer(props: DiffReviewLayerProps): React.JSX.
   // —— frontmatter hunk 操作条（内联渲染于面板区域） ——
   const fmStrip =
     data?.frontmatterHunk && !operationsBlocked ? (
-      <div className="mc-diff-fm-strip" data-diff-fm-strip="true">
+      <div
+        ref={fmStripRef}
+        className={`mc-diff-fm-strip${focusHunkId === 'frontmatter' ? ' mc-diff-fm-nav-focus' : ''}`}
+        data-diff-fm-strip="true"
+      >
         <span className="mc-diff-fm-badge">frontmatter</span>
         <button
           type="button"
@@ -360,7 +450,32 @@ export default function DiffReviewLayer(props: DiffReviewLayerProps): React.JSX.
             data-diff-review-pill="true"
             style={pillAnchor.top !== null ? { top: pillAnchor.top } : undefined}
           >
-            <span className="mc-diff-pill-count">{totalHunks} 处变更</span>
+            <button
+              type="button"
+              className="mc-diff-pill-count"
+              title="下一个变更"
+              onClick={() => stepFocus(true)}
+            >
+              {focusedNavIndex >= 0 ? `${focusedNavIndex + 1} / ${totalHunks}` : totalHunks} 处变更
+            </button>
+            <button
+              type="button"
+              className="mc-diff-pill-nav"
+              title="上一个变更"
+              aria-label="上一个变更"
+              onClick={() => stepFocus(false)}
+            >
+              <AppIcon name="keyboard_arrow_up" size={16} />
+            </button>
+            <button
+              type="button"
+              className="mc-diff-pill-nav"
+              title="下一个变更"
+              aria-label="下一个变更"
+              onClick={() => stepFocus(true)}
+            >
+              <AppIcon name="keyboard_arrow_down" size={16} />
+            </button>
             {notice ? <span className="mc-diff-pill-notice">{notice}</span> : null}
             <button
               type="button"

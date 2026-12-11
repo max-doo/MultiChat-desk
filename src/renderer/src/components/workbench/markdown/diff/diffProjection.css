@@ -228,6 +228,53 @@
   background-color: rgba(34, 197, 94, 0.24);
 }
 
+/* —— 导航定位点亮（pill 跳转的当前变更，持续点亮直到跳转下一处） ——
+   比 hover 强调更强的蓝色实心环：定位后滚动查看长块时仍能一眼找回边界。 */
+.mc-diff-block.mc-diff-block-nav-focus:not(.node-codeBlock),
+.mc-diff-ghost-block.mc-diff-block-nav-focus {
+  box-shadow:
+    inset 2px 0 0 rgba(37, 99, 235, 1),
+    0 0 0 2px rgba(59, 130, 246, 0.4);
+}
+.mc-diff-block-insert.mc-diff-block-nav-focus:not(.node-codeBlock) {
+  background: rgba(34, 197, 94, 0.16);
+}
+.mc-codeblock:has(.mc-diff-block-nav-focus) {
+  border-color: rgba(37, 99, 235, 0.8);
+  border-left: 3px solid rgba(37, 99, 235, 1);
+  box-shadow: 0 0 0 2.5px rgba(59, 130, 246, 0.35);
+}
+.mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-nav-focus) .mc-codeblock-header {
+  background-color: rgba(34, 197, 94, 0.16);
+}
+[data-reader-theme='dark'] .mc-diff-block.mc-diff-block-nav-focus:not(.node-codeBlock),
+[data-reader-theme='dark'] .mc-diff-ghost-block.mc-diff-block-nav-focus,
+.dark .mc-diff-block.mc-diff-block-nav-focus:not(.node-codeBlock),
+.dark .mc-diff-ghost-block.mc-diff-block-nav-focus {
+  box-shadow:
+    inset 2px 0 0 rgba(96, 165, 250, 1),
+    0 0 0 2px rgba(96, 165, 250, 0.5);
+}
+[data-reader-theme='dark'] .mc-diff-block-insert.mc-diff-block-nav-focus:not(.node-codeBlock),
+.dark .mc-diff-block-insert.mc-diff-block-nav-focus:not(.node-codeBlock) {
+  background: rgba(34, 197, 94, 0.22);
+}
+[data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-nav-focus),
+.dark .mc-codeblock:has(.mc-diff-block-nav-focus) {
+  border-color: rgba(96, 165, 250, 0.9);
+  border-left: 3px solid rgba(96, 165, 250, 1);
+  box-shadow: 0 0 0 2.5px rgba(96, 165, 250, 0.42);
+}
+[data-reader-theme='dark'] .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-nav-focus) .mc-codeblock-header,
+.dark .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-nav-focus) .mc-codeblock-header {
+  background-color: rgba(34, 197, 94, 0.26);
+}
+
+/* frontmatter 操作条被定位时的同步点亮 */
+.mc-diff-fm-strip.mc-diff-fm-nav-focus {
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.4);
+}
+
 /* —— hover ✓/✗ 浮动按钮组（共享单一覆盖层） —— */
 .mc-diff-hunk-actions {
   position: absolute;
@@ -285,10 +332,54 @@
 .mc-diff-pill-count {
   color: #525252;
   font-weight: 500;
+  border: none;
+  background: transparent;
+  padding: 1px 4px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.mc-diff-pill-count:hover {
+  background: rgba(59, 130, 246, 0.1);
+  color: #2563eb;
 }
 [data-reader-theme='dark'] .mc-diff-pill-count,
 .dark .mc-diff-pill-count {
   color: #d4d4d4;
+}
+[data-reader-theme='dark'] .mc-diff-pill-count:hover,
+.dark .mc-diff-pill-count:hover {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+}
+.mc-diff-pill-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #737373;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.15s, color 0.15s;
+}
+.mc-diff-pill-nav:hover {
+  background: rgba(59, 130, 246, 0.1);
+  color: #2563eb;
+}
+[data-reader-theme='dark'] .mc-diff-pill-nav,
+.dark .mc-diff-pill-nav {
+  color: #a3a3a3;
+}
+[data-reader-theme='dark'] .mc-diff-pill-nav:hover,
+.dark .mc-diff-pill-nav:hover {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
 }
 .mc-diff-pill-notice {
   color: #b45309;
