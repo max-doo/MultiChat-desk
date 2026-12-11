@@ -69,7 +69,7 @@ function SelectorDiagnosticsPanel({ isOpen, onClose }: SelectorDiagnosticsPanelP
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex">
+    <div className="fixed inset-0 z-50 flex no-drag">
       <div className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div className="relative ml-auto h-full w-[640px] max-w-[90vw] bg-bg-secondary shadow-xl flex flex-col">
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">

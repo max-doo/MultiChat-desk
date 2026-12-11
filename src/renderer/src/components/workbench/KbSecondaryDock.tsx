@@ -174,7 +174,7 @@ function KbSecondaryDockInner(): JSX.Element | null {
           <>
             {/* 全屏透明捕获层：覆盖 webview 的 guest 区域，点击任意处关闭菜单 */}
             <div
-              className="fixed inset-0 z-dropdown bg-transparent"
+              className="fixed inset-0 z-dropdown bg-transparent no-drag"
               onPointerDown={() => setMenu(null)}
               onContextMenu={(e) => {
                 e.preventDefault()

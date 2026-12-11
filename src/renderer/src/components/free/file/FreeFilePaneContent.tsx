@@ -528,7 +528,7 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
       className="flex flex-col h-full w-full overflow-hidden relative select-none bg-white dark:bg-gray-900"
     >
       {sidebarDragging && (
-        <div className="fixed inset-0 z-popover cursor-col-resize select-none bg-transparent" />
+        <div className="fixed inset-0 z-popover cursor-col-resize select-none bg-transparent no-drag" />
       )}
       {error && <StatusBanner tone="error" message={error} onClose={clearError} />}
       {!error && notice && (

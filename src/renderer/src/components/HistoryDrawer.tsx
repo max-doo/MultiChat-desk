@@ -290,7 +290,9 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
           onClick={e => e.stopPropagation()}
         >
           {/* 头部 */}
-          <div className="relative flex items-center justify-between p-4 border-b border-white/40">
+          {/* drag-region：头部空白区可拖动窗口（原生 app-region 几何命中），
+              按钮/链接等交互控件由全局 no-drag 规则自动减除 */}
+          <div className="relative flex items-center justify-between p-4 border-b border-white/40 drag-region">
             {/* 左侧 Logo 和产品名称 */}
             {hasUpdate ? (
               <button
@@ -488,7 +490,7 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
                               )}
                             </div>
                             <div className="flex items-center gap-2" title={getModelNames(modelIds)}>
-                              <span className="whitespace-nowrap">{modelIds.length} 个模型</span>
+                              <span className="whitespace-nowrap">{modelIds.length} 个平台</span>
                               <div className="flex -space-x-1.5 overflow-hidden">
                                 {modelIds.slice(0, 5).map((modelId, idx) => {
                                   const model = models.find((m) => m.id === modelId)

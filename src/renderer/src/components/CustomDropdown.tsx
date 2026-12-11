@@ -234,7 +234,7 @@ function CustomDropdown<T = string>({
         createPortal(
           <>
           <div
-            className="fixed inset-0 z-20"
+          className="fixed inset-0 z-20 no-drag"
             onPointerDown={() => setIsOpen(false)}
             onClick={() => setIsOpen(false)}
           />

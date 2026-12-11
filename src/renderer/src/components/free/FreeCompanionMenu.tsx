@@ -231,7 +231,7 @@ function FreeCompanionMenu({
     <>
       {/* 全屏透明捕获遮罩：覆盖在 webview 合成层之上，点击任意处关闭 */}
       <div
-        className="fixed inset-0 z-40 bg-transparent"
+        className="fixed inset-0 z-40 bg-transparent no-drag"
         onMouseDown={close}
         onContextMenu={(e) => {
           e.preventDefault()

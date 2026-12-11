@@ -82,7 +82,7 @@ export default function Modal({
   const resolvedBackdrop: ModalBackdrop = backdrop ?? 'none'
 
   return createPortal(
-    <div className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-4`}>
+    <div className={`fixed inset-0 ${zIndexClass} no-drag flex items-center justify-center p-4`}>
       <div
         className={`absolute inset-0 ${BACKDROP_CLASS[resolvedBackdrop]}`}
         onClick={closeOnBackdrop ? onClose : undefined}

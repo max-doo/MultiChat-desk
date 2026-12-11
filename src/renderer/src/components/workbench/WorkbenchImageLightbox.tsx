@@ -386,7 +386,7 @@ export default function WorkbenchImageLightbox({
       onWheel={handleWheel}
       onClick={handleBackdropClick}
       onContextMenu={handleContextMenu}
-      className="fixed inset-0 z-modal flex items-center justify-center bg-black/70 px-16 pt-12 pb-24 select-none"
+    className="fixed inset-0 z-modal flex items-center justify-center bg-black/70 px-16 pt-12 pb-24 select-none no-drag"
     >
       <button
         type="button"

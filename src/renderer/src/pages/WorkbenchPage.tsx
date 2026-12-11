@@ -315,7 +315,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
     >
       {/* 调整窗格宽度时的透明事件保护遮罩 */}
       {(isDraggingLeft || isDraggingRight) && (
-        <div className="fixed inset-0 z-popover cursor-col-resize select-none bg-transparent" />
+        <div className="fixed inset-0 z-popover cursor-col-resize select-none bg-transparent no-drag" />
       )}
 
       {/* 错误提示浮层 */}
