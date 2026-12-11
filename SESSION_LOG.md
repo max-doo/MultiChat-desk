@@ -2,6 +2,130 @@
 
 ## 2026-12-11
 
+### 22:52 | Codex
+
+- done: 重新应用被并行 Agent 回退的 .multideck 删除与显隐规则，并按 4 个文件单独提交
+- modified:
+  - `src/shared/utils/workbenchDefaultFolders.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/renderer/src/components/workbench/files/WorkbenchFileTree.tsx`
+  - `docs/workbench/workbench-git-sync.md`
+
+### 22:17 | Codex
+
+- done: 收口 .multideck 删除与显隐规则：删除权按数据归属判定，内部状态与根目录不可删，用户数据（含非空文件夹）可整体回收；任务产物不再跟随 .gitignore 隐藏；右键菜单同步隐藏对受管路径无效的重命名/创建副本入口
+- context: 用户指出 .multideck/image 下用户图片被拒删，且文件夹删除同样不应一刀切；原规则只按路径首段判定，导致主进程拒绝、Delete 键静默忽略、右键菜单显示无效操作三处不一致
+- decision: 删除权与显隐都从同一份显式数据归属声明派生，不按文件树可见性或 .gitignore 反推；.multideck 根与内部状态（annotations/diff-review/frontmatter-backup/office-backup/cache/logs）不可删，其余用户数据文件与文件夹一视同仁可删
+- modified:
+  - `src/shared/utils/workbenchDefaultFolders.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/renderer/src/components/workbench/files/WorkbenchFileTree.tsx`
+  - `docs/workbench/workbench-git-sync.md`
+- lesson: git ls-files --ignored --directory 会把仅含被忽略子目录的父目录折叠成一条父级记录；按 ignoredPaths 判隐时必须显式放行该父目录，否则子项放行规则整体失效。路径保护判定要先归一化 . 和 ..，否则 .multideck/image/../annotations 可绕过。
+
+### 22:08 | Codex
+
+- done: 修正 .multideck 删除与显隐规则：删除权改为按数据归属判定，.multideck 根与内部状态（annotations/diff-review/frontmatter-backup/office-backup/cache/logs）不可删，image/task-results/downloads/memory/settings.json 等用户数据（含非空目录）可删；任务产物始终在文件树显示，不再跟随 .gitignore
+- context: 用户指出原 isMultideckDataFolderPath 只看第一段是否为 .multideck，导致 .multideck/downloads 下用户下载的图片无法删除；文件可点删除但主进程拒绝，Delete 键又静默忽略，三处入口行为矛盾
+- decision: 删除权与可见性都从同一份静态声明派生，而不是从文件树可见性或 .gitignore 反推；downloads 并入 MULTIDECK_ARTIFACT_SUBDIRS，createEntryFilter 对产物路径短路放行
+- modified:
+  - `src/shared/utils/workbenchDefaultFolders.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/renderer/src/components/workbench/files/WorkbenchFileTree.tsx`
+  - `docs/workbench/workbench-git-sync.md`
+- lesson(promoted): git ls-files --ignored --directory 会把仅含被忽略子目录的父目录折叠成一条父级记录（实测 .multideck/ 与 .multideck/annotations/ 同时出现），按 ignoredPaths 判隐的过滤必须显式放行该父目录，否则‘子项放行’规则整体失效
+- lesson(promoted): 路径判定函数必须先归一化 .. 再比较：.multideck/image/../annotations 实际指向内部状态，按原始字符串分段会让 .. 成为绕过删除保护的入口
+
+### 21:24 | Devin CLI
+
+- done: 完成 AI Workbench 阶段 1-3 结构治理与主会话验收：AgentCard 拆分为 transcript/history/run-controls/overlay/render-utils，WorkbenchAiSidebar 拆分为 lifecycle/attachments/reply-bridge/toast/panel-content，browser/mindmap/terminal/files 面板完成目录归类；补齐 AgentComposer 对 files/ 的直接引用。静态验证 lint、node/web tsc、build 通过；CDP 实测 Agent 双宿主、自由工作台实例隔离、历史菜单、审批/队列/图片灯箱/auto-follow、Web AI 平台切换、主副栏移动、休眠唤醒、browser-use 注册与回复按钮注入均通过。
+- context: 按 docs/workbench/ai-workbench-code-governance-plan.md 执行，保持入口 props、宿主挂载关系、webview DOM key/id、AgentSessionStoreProvider 与 store 契约兼容；治理改动尚未提交。
+- decision: 行为验收优先使用 CDP 与合成 store 状态验证 UI 编排，不发送真实模型消息、不实际上传文件或触发外部平台写操作，避免消耗凭据/配额和产生外部副作用。
+- added:
+  - `src/renderer/src/components/workbench/agent/AgentTranscript.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentHistoryMenu.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentRunControls.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentOverlayHost.tsx`
+  - `src/renderer/src/components/workbench/agent/agentRenderUtils.ts`
+  - `src/renderer/src/components/workbench/web-ai/useWebAiLifecycle.ts`
+  - `src/renderer/src/components/workbench/web-ai/useWebAiAttachments.ts`
+  - `src/renderer/src/components/workbench/web-ai/workbenchReplyBridge.ts`
+  - `src/renderer/src/components/workbench/web-ai/webAiToast.ts`
+  - `src/renderer/src/components/workbench/web-ai/WebAiPanelContent.tsx`
+  - `src/renderer/src/components/workbench/panels`
+  - `src/renderer/src/components/workbench/files`
+  - `docs/workbench/ai-workbench-code-governance-plan.md`
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/KbSidebarPanelsHost.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTabBar.tsx`
+  - `src/renderer/src/components/free/file/FreeFilePaneContent.tsx`
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `docs/DOCS_INDEX.md`
+- lesson(promoted): CDP 验收 Webview 保活时，不能只比较 DOM id；应保存元素对象引用，并结合 ref.isHibernated()/getCurrentUrl()/browser-use 注册表验证 display 保活、真休眠 about:blank 与唤醒恢复。agentSessionStore.newSession 在空白新会话态返回 null 是有意去重，不应误判为创建失败；强制后端生命周期测试应使用 createSession。
+- unresolved: 完整 markdown vitest 套件因 scratch/markdown-inventory/corpus 语料缺失有 26 个 ENOENT 失败；surfaceKeepAlive 定向测试通过。真实模型流式输出、真实审批 roundtrip、真实文件上传到外部 AI 与 Gemini Canvas 导出未做端到端触发，需在用户确认可使用凭据/外部写操作后补验。
+
+### 20:56 | devin-worker-stage2
+
+- done: 治理阶段2：拆分 WorkbenchAiSidebar（1700→377行）为宿主组合入口，抽出 web-ai/ 五个模块（useWebAiLifecycle/useWebAiAttachments/workbenchReplyBridge/webAiToast/WebAiPanelContent），逐块 diff 验证上传/休眠/ref回调/JSX 语义逐字等价；lint+tsc-web 全量通过
+- decision: 命令式 store 读取（workspacePath/draggingNodes）以稳定 getter 显式传入，保持原 getState() 时序语义；文件操作 API 以 fileOps 对象显式注入
+- added:
+  - `src/renderer/src/components/workbench/web-ai/useWebAiLifecycle.ts`
+  - `src/renderer/src/components/workbench/web-ai/useWebAiAttachments.ts`
+  - `src/renderer/src/components/workbench/web-ai/workbenchReplyBridge.ts`
+  - `src/renderer/src/components/workbench/web-ai/webAiToast.ts`
+  - `src/renderer/src/components/workbench/web-ai/WebAiPanelContent.tsx`
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+- lesson: 多 worker 并发改造同一仓库时，tsc/lint 失败需先按文件路径过滤分辨归属；WorkbenchFileTree 已迁至 files/（旧路径为兼容 re-export），新代码应直接引用 files/ 路径
+
+### 20:54 | Devin subagent
+
+- done: 完成 AgentCard Phase-1 治理拆分：入口从 3151 行降至 1153 行，会话流、历史菜单、运行反馈、浮层宿主与纯渲染工具拆入 agent/ 模块，保持 props 与 store/审批/滚动/fork/rewind 语义不变。
+- context: 严格限定 AgentCard 与 5 个新增 agent 模块；工作区同时存在其他 worker 的面板目录迁移，未纳入本次改动。
+- decision: 历史菜单纯 UI 状态下沉到子组件，同时通过明确的 close ref API 保持入口层新建/切换会话时关闭菜单的原始外部调用语义；浮层宿主不引入额外 DOM wrapper。
+- added:
+  - `src/renderer/src/components/workbench/agent/agentRenderUtils.ts`
+  - `src/renderer/src/components/workbench/agent/AgentTranscript.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentHistoryMenu.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentRunControls.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentOverlayHost.tsx`
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+- unresolved: 尚未在 pnpm run dev 桌面运行时人工烟测双宿主、历史菜单定位、审批跳转/返回、fork toast、rewind modal、lightbox、worker drawer 锚定、auto-follow 与未读清蓝点。
+
+### 20:28 | Codex
+
+- done: 完成 Free 面板与共享 Surface 目录、命名治理实施手册，覆盖真实消费者盘点、目标目录、命名规则、分阶段迁移、双宿主回归、独立审查、回滚和完成标准，并登记文档索引。
+- context: 本次只写实施文档，不修改业务代码；保留当前工作区已有未提交改动与未跟踪文件。
+- decision: 共享 Web/Terminal 实现先按真实消费者迁移到 pane-surfaces；自由工作台运行时、状态契约和组合壳保留 Free 命名；兼容入口只允许 re-export，兼容入口清理延后到双宿主验收之后。
+- added:
+  - `docs/workbench/free-pane-shared-surface-governance-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+
+### 20:01 | Codex
+
+- done: 单独编写阶段四 Store 内部模块化验收标准，覆盖差分回放、Agent 多实例、Workbench pane 隔离、持久化恢复、并发异常、静态检查和桌面实机验收，并同步文档索引
+- decision: 阶段四必须以拆分前后行为基线和逐步差分回放为核心门槛；未解释的状态、事件顺序、副作用、实例归属或恢复差异均阻断放行
+- added:
+  - `docs/workbench/ai-workbench-store-modularization-acceptance.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- unresolved: 阶段四验收文档已完成，实际 store 模块化和验收尚未开始
+
+### 19:40 | Codex
+
+- done: 编写 AI 面板与工作台代码治理方案，按收益与风险排序首批拆分 AgentCard 和 WorkbenchAiSidebar，暂缓两个巨型 store 深拆，并同步文档索引
+- decision: 首批只做阶段 0-3：保留稳定入口、Provider、store facade 和 Webview 挂载树；store 深拆与运行时挂载迁移留到后续基于真实依赖图评估
+- added:
+  - `docs/workbench/ai-workbench-code-governance-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+- unresolved: 治理实施尚未开始，等待用户确认是否执行阶段 0-3
+
 ### 19:09 | Antigravity
 
 - done: 补齐文档工作台 AI 面板按平台独立建卡与 newPane=true 同平台多开支持

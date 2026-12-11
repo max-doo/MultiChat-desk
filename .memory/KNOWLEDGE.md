@@ -398,6 +398,7 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **UI 可见性控制不能依赖用户可编辑的 .gitignore（2026-12 实证）**：文件树/快速打开/搜索的过滤曾仅靠 gitignore 命中隐藏 .multideck 数据子目录，但 gitignore 会被回填缺口（ensureAnnotationGitignore 只覆盖 annotations/frontmatter-backup，diff-review/office-backup 漏网）和用户手动编辑绕过——office 备份与 diff-review index.json 堂而皇之出现在快速打开默认列表头部。版本控制规则与 UI 可见性是两种职责：机器管理的内部状态（office 备份是唯一恢复副本、diff blob 会在全文搜索里伪装成重复文档）必须与 .git/.trash 同机制在扫描层硬隐藏（workbenchService MULTIDECK_HIDDEN_SUBDIRS + isMultideckInternalPath，第二段路径命中即整棵子树过滤），gitignore 只做版本控制本职。.multideck 根目录保持可见（settings 用户可理解），消费端共用一个 createEntryFilter 咽喉所以一处规则三端一致生效；Agent 附件芯片本就有"树外磁盘存在兜底"通道，隐藏不影响专用入口。
 - **受保护目录的只读约束必须双层保证（2026-12-03 默认文件夹保护实证）**：文件树里对应用数据目录做特殊着色会与「普通文件夹」语义冲突；默认目录（初始化播种目录）的不可删/不可改约束要由 UI 入口（菜单项禁用）与主进程写操作（rename/delete/move 拒绝）双层保证，只藏菜单可被键盘操作/外部拖拽绕过。
+- **删除权与可见性都要按数据归属显式声明，不能从 `.gitignore` 或文件树反推（2026-12-11 实证）**：早期 `isMultideckDataFolderPath` 只看首段是否为 `.multideck` 就拒绝删除，导致 `.multideck/downloads` 里用户自己下载的文件、`memory/`、`settings.json` 全部不可删；同时 `image/`、`task-results/` 因被写进默认 `.gitignore` 而默认不可见——同一个「不提交」被实现成了「看不见」，可见性反过来又决定删除权，用户加一行忽略规则就能改变权限。正确做法是在 `shared/utils/workbenchDefaultFolders.ts` 显式声明三组：内部状态（annotations/diff-review/frontmatter-backup/office-backup/cache/logs，硬隐藏且禁删）、用户产物（image/task-results/downloads，始终显示、可删）、其余用户数据（memory/settings.json 等，可删），删除与显隐都从这份声明派生；文件与文件夹一视同仁，`.multideck` 下的非内部路径不受「默认目录需为空」限制。三个入口必须同时改：主进程 `deleteNode`、文件树菜单判定 `isDeletableWorkbenchNode`、`Delete` 快捷键过滤，否则会出现「菜单可点但主进程拒绝、快捷键静默无效」的矛盾。两个实现坑：① `git ls-files --ignored --directory` 会把只含被忽略子目录的父目录折叠成一条 `.multideck/` 记录（实测与 `.multideck/annotations/` 并存），按 `ignoredPaths` 判隐的过滤器必须显式放行该父目录，否则「子项放行」规则整体失效；② 路径判定必须先归一化 `..` 再比较，`.multideck/image/../annotations` 实际指向内部状态，按原始字符串分段会让 `..` 成为绕过删除保护的入口。
 - **saveImage 统一归档管线复用边界（2026-12-01）**：工作台已有「文档同级 assets/<文档名> 归档+查重命名+缩略图」的完整管线，远程图片落盘只需在主进程侧补 sourceUrl 分支——渲染层重复造文件写入逻辑必然分叉。
 
 - **assets/<文档名>/ 归属是约定不是独占，清理必须先做反向引用剔除（2026-12-07 孤儿资产清理实证）**：文件树拖拽图片入编辑器是「原地引用」（wikiLinkTypeahead，不复制进 assets/），文档 B 可合法引用文档 A 的 assets 文件——任何按「目录归属文档」语义的清理（孤儿目录回收、未引用图片清理）都必须先把全部存活文本型文档正文合并为语料，候选文件的 `assets/<文档名>/<文件名>` 各编码写法（raw/encodeURIComponent/encodeURI 组合）仍被任一文档命中的一律剔除，否则必删活引用。孤儿判定三件套：① 子目录名以文档扩展名结尾（X.md/.markdown/.txt/.html/.htm）才可能是应用创建的附件目录，assets/icons/ 等手工共享目录永不入选；② 同级文档存在性用 stat 直接判断而非依赖 gitignore 过滤后的候选集，被忽略的文档仍算存活；③ 目录内全部文件未被引用时才整目录回收（含非图片残留），仍有引用命中时退化为逐文件清理。deleteNode/renameNode/moveNode 三处附件级联统一用 ASSET_CASCADE_EXTENSIONS（.md/.markdown/.txt/.html/.htm）——只认 Markdown 会让 HTML 文档的删除/重命名/跨工作区移动持续制造孤儿与断链。已知残余风险：gitignore **目录**内的文档不进反向引用语料（递归尊重忽略规则），其引用命中不到，删除靠系统回收站兜底。
@@ -1019,6 +1020,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **被遮挡的 Electron 窗口会暂停 rAF，保活验收不要用 rAF 等待（2026-12-10 实证）**：开发窗口被切到后台时 Chromium 会冻结 `requestAnimationFrame`，CDP 探针的 rAF 等待会永久挂起（表现为 `openFile` 超时假象）；保活/切换验收改用 `setTimeout` 轮询即可。`surfaceKeepAlive` 的门控 store 冻结发生在真实 store 的订阅回调内（切换 set 原子写入时同步捕获 prevState），隐藏视图的 `api.getState()` 仍应返回本文件快照；逐个 surface 用 React fiber 的 `memoizedProps.api` 读 path/blocks，并给 editor 对象做弱引用身份标记，可确认编辑器是否真正复用——不要仅凭隐藏 DOM 的文本长度判断。
 
+- **CDP 验收 Webview 保活必须同时验证元素对象身份、休眠 URL 与 browser-use 注册表（2026-12-11 AI Workbench 治理验收）**：只比较 DOM id 会漏掉 React 重挂载后的同 id 替换；正确探针是在操作前把元素对象保存到 `window.__probe`，平台切换/主副栏移动/折叠展开后做 `document.getElementById(id) === savedEl`。真休眠不是 `display:none`，应看到 `ref.isHibernated() === true` 且 `getCurrentUrl()` 为 `about:blank`；唤醒后 URL 恢复、同一元素对象仍连接，且 browser-use paneId→wcId 注册先注销再恢复。
+
 ### 历史架构与版本限定
 
 仅在追溯旧架构、旧版本或用户授权的隔离开发时读取。本项目当前使用 Electron 42 与 Webview；本节不授权迁移架构、修改分支或照搬旧兼容补丁。
@@ -1136,6 +1139,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **Agent 消息区横向滚动条优先检查 Markdown 内联代码的固有宽度**：`InlineFileCode` 在长路径文件树未命中或磁盘不存在时回退为 `inline-block` 的 `<code>`；若缺少 `max-w-full break-all`，长文件名会按 min-content 撑宽消息区。`overflow-y-auto` 在 CSS 计算后会使 `overflow-x` 变为 auto，最终出现底部横向滚动条。修复需同时约束 inline-code 折行，并在消息滚动容器显式 `overflow-x-hidden`。排查时用 CDP 对比消息 viewport 的 `clientWidth/scrollWidth`，注入同款长路径即可复现。
 
 - **会话历史置顶必须是展示层持久化元数据，不能复用运行时会话 pin（2026-12-10 实证）**：`AgentSessionService.pinnedSessions` 的语义是「UI 挂载中，豁免 MAX_IDLE 空闲淘汰」，属于资源生命周期；历史置顶只是用户排序偏好，必须单独持久化 session id 集合（`agent_pinned_history_session_ids`），在 `listSessions` 投影 `pinned` 并按 pinned-first + updatedAt 排序，删除会话时同步清理。渲染层排序要同时覆盖搜索扁平列表与 fork 分组树：子会话置顶会让祖先分支上移，组内仍按置顶优先。混用会让置顶变成会话永不淘汰，或关闭历史 popover 就丢失置顶。
+
+- **`agentSessionStore.newSession()` 在空白新会话态返回 `null` 是有意去重，不是创建失败（2026-12-11 治理验收）**：当 `currentSessionId/currentCwd/messages/pendingApprovals/fileChangesRecord/sessionStatus/snapshot/foreignReview` 都已是空新会话形态时，`newSession` 直接复用草稿态并返回 `null`；强制创建后端会话实体做生命周期探针应调用 `createSession()`，并在验收后删除该测试会话。
 
 ### 本地 Agent 压缩时序（pi 内核契约）
 
