@@ -38,6 +38,9 @@
       "allowedVersions": {
         "@xterm/xterm": "6"
       }
+    },
+    "overrides": {
+      "node-abi": "^4.43.0"
     }
   },
   "dependencies": {

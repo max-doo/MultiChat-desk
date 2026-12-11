@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  node-abi: ^4.43.0
+
 patchedDependencies:
   '@tiptap/react@3.35.1':
     hash: 80288899558bd7dc8d1e0386902f07bfd36e9583ba7ee155749b53da0db01e6d
@@ -1283,6 +1286,11 @@ packages:
   '@koromix/koffi-linux-arm64@3.4.1':
     resolution: {integrity: sha512-9hXRBfQ9XU0VsQJnpkVb73t1s4uu5GjZTuRQ05H/rjqDfhDp+hnAkifUfgG/Tgo5483ZJGVYwqzIJgUPATzdbA==}
     cpu: [arm64]
+    os: [linux]
+
+  '@koromix/koffi-linux-arm@3.4.1':
+    resolution: {integrity: sha512-Q+CaBvx5qOBGgXS17nFiKOt84ZBqOjhJeEFWFEb6sjfEupD3YQlWS9gK82y3TDb4PJMRgNaf6RT6jMQvQGF/MA==}
+    cpu: [arm]
     os: [linux]
 
   '@koromix/koffi-linux-ia32@3.4.1':
@@ -3935,8 +3943,8 @@ packages:
   natural-compare@1.4.0:
     resolution: {integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==}
 
-  node-abi@4.31.0:
-    resolution: {integrity: sha512-Erq5w/t3syw3s4sDsUaX4QttIdBPsGKTT1DTRsCkTonGggczhlDKm/wDX3o+HPJpQ41EjXCbcmXf0tgr5YZJXw==}
+  node-abi@4.43.0:
+    resolution: {integrity: sha512-sey5XPoGJ2VBCcwtHhvwSbMMkYvXyvZkn+FjHsoFij3bcWjJRN4+3Zt7GsZOkgZ8J0maJFCWsYtralZDJVQncg==}
     engines: {node: '>=22.12.0'}
 
   node-addon-api@7.1.1:
@@ -5825,7 +5833,7 @@ snapshots:
     dependencies:
       '@malept/cross-spawn-promise': 2.0.0
       debug: 4.4.3
-      node-abi: 4.31.0
+      node-abi: 4.43.0
       node-api-version: 0.2.1
       node-gyp: 12.4.0
       read-binary-file-arch: 1.0.6
@@ -6220,6 +6228,9 @@ snapshots:
     optional: true
 
   '@koromix/koffi-linux-arm64@3.4.1':
+    optional: true
+
+  '@koromix/koffi-linux-arm@3.4.1':
     optional: true
 
   '@koromix/koffi-linux-ia32@3.4.1':
@@ -8732,6 +8743,7 @@ snapshots:
       '@koromix/koffi-freebsd-arm64': 3.4.1
       '@koromix/koffi-freebsd-ia32': 3.4.1
       '@koromix/koffi-freebsd-x64': 3.4.1
+      '@koromix/koffi-linux-arm': 3.4.1
       '@koromix/koffi-linux-arm64': 3.4.1
       '@koromix/koffi-linux-ia32': 3.4.1
       '@koromix/koffi-linux-loong64': 3.4.1
@@ -9365,7 +9377,7 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
-  node-abi@4.31.0:
+  node-abi@4.43.0:
     dependencies:
       semver: 7.8.5
 
