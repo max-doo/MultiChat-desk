@@ -250,17 +250,17 @@ ipcMain.handle('workbench:resolve-file-url', async (_event, imageUrl: string) =>
     }
 })
 
-ipcMain.handle('image:download-all', async (_event, payload: {
+ipcMain.handle('image:download-all', async (event, payload: {
   items: Array<{ modelId: string; wcId: number | null; images: Array<{ src: string; mime?: string }> }>
 }) => {
   try {
     if (!payload?.items?.length) {
       return { success: false, error: '无可下载的图片' }
     }
-    const dirResult = await dialog.showOpenDialog({
-      title: '选择图片保存目录',
-      properties: ['openDirectory']
-    })
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    const dirResult = owner
+      ? await dialog.showOpenDialog(owner, { title: '选择图片保存目录', properties: ['openDirectory'] })
+      : await dialog.showOpenDialog({ title: '选择图片保存目录', properties: ['openDirectory'] })
     if (dirResult.canceled || !dirResult.filePaths?.length) {
       return { success: false, error: '用户取消' }
     }
@@ -315,7 +315,7 @@ ipcMain.handle('image:download-all', async (_event, payload: {
 // 生图原生下载：拆成 prepare → wait 两步。
 // 必须先 prepare（建 ctx + 弹目录）→ 渲染层再注入点击 → 最后 wait 等回执。
 // 若合并成一步，ctx 尚未建立时点击已触发 will-download，会被当"非批量下载"放行弹系统框。
-ipcMain.handle('image:download-via-native:prepare', async (_event, payload: {
+ipcMain.handle('image:download-via-native:prepare', async (event, payload: {
   items: Array<{ modelId: string; wcId: number | null; clicked: number }>
 }) => {
   try {
@@ -326,10 +326,10 @@ ipcMain.handle('image:download-via-native:prepare', async (_event, payload: {
     if (!valid.length) {
       return { success: false, error: '无效的 WebContents ID 或未成功触发点击' }
     }
-    const dirResult = await dialog.showOpenDialog({
-      title: '选择图片保存目录',
-      properties: ['openDirectory']
-    })
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    const dirResult = owner
+      ? await dialog.showOpenDialog(owner, { title: '选择图片保存目录', properties: ['openDirectory'] })
+      : await dialog.showOpenDialog({ title: '选择图片保存目录', properties: ['openDirectory'] })
     if (dirResult.canceled || !dirResult.filePaths?.length) {
       return { success: false, error: '用户取消' }
     }
