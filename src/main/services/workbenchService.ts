@@ -54,7 +54,10 @@ import { extractWikiLinkTargets } from '../../shared/utils/workbenchWikiLinks'
 import { workspaceRootHash } from '../../shared/utils/workspaceRootHash'
 import {
   isDefaultWorkbenchFolderPath,
-  isMultideckDataFolderPath,
+  isMultideckArtifactPath,
+  isMultideckPath,
+  isMultideckProtectedPath,
+  isMultideckRootPath,
   MULTIDECK_INTERNAL_SUBDIRS
 } from '../../shared/utils/workbenchDefaultFolders'
 import { buildBlankDocx } from '../vendor/genoffice/docx-engine/src/blank'
@@ -86,8 +89,8 @@ const INTERNAL_DIR_NAMES = new Set(['.git', '.trash'])
 
 // .multideck 根目录对用户透明可见（settings 等用户可理解的配置）。
 // 其内部子目录（批注原始文件、审阅基线、备份、缓存、日志）与 .git 同性质，
-// 无条件硬隐藏；image/task-results 是用户任务产物，默认写入 .gitignore，
-// 但用户取消忽略后按普通路径显示。
+// 无条件硬隐藏；image/task-results/downloads 是用户任务产物，默认写入
+// .gitignore，但显隐由应用决定——忽略只表示不提交，不把用户文件从树里抹掉。
 const MULTIDECK_HIDDEN_SUBDIR_SET = new Set<string>(MULTIDECK_INTERNAL_SUBDIRS)
 
 const BLOCKED_IMPORT_NAMES = new Set(['.git', '.multideck', '.trash'])
@@ -308,6 +311,12 @@ function createEntryFilter(
     // 脚本运行拦截链的过滤副本（.__mdrun- 前缀）：编排层自管的衍生工件，
     // 不进文件树与搜索——存活期通常只有脚本运行的一段时长
     if (name.startsWith('.__mdrun-')) return true
+    // `.multideck` 下的用户数据（产物 / 下载 / 记忆）显隐由应用决定：
+    // 默认忽略只表示“不提交”，不应把用户自己的文件从树里抹掉。
+    if (isMultideckArtifactPath(relativePosix)) return false
+    // 全部子目录都被忽略时，git 会把 `.multideck` 整个折叠成一条 ignored 记录，
+    // 直接照判会连产物目录一起隐藏；是否隐藏交给子项自己判断。
+    if (isMultideckRootPath(relativePosix)) return false
     if (ignoredPaths) {
       return ignoredPaths.has(relativePosix) || ignoredPaths.has(`${relativePosix}/`)
     }
@@ -759,7 +768,7 @@ function normalizeWatchKey(workspaceRoot: string): string {
 /**
  * 判断 fs.watch 事件路径是否属于工作区高噪/隐藏目录：
  * 与 readTree 无条件隐藏规则对齐（.git、.trash、.multideck 内部子目录、依赖与虚拟环境目录等），
- * 保留 .gitignore 与 .multideck/image、.multideck/task-results 等可见产物变化以便及时刷新。
+ * 保留 .gitignore 与 .multideck/image、task-results、downloads 等可见产物变化以便及时刷新。
  */
 function isWatchIgnoredPath(relativeOrName: string): boolean {
   const normalized = relativeOrName.split('\\').join('/').replace(/^\/+|\/+$/g, '')
@@ -1335,7 +1344,7 @@ export async function isKnownWorkspaceRoot(
 /**
  * 递归扫描工作区文件树
  * - 隐藏 Git/.gitignore 忽略的路径与 .git/.trash 内部目录；.multideck 内部子目录与 .git 同性质无条件隐藏，
- *   image/task-results 等用户任务产物则按 .gitignore 显隐；.multideck 根目录与其余点号目录正常显示
+ *   image/task-results/downloads 等用户任务产物始终显示（忽略只表示不提交）；.multideck 根目录与其余点号目录正常显示
  * - 文件夹在前，同级按自然语言顺序排序
  * - 安全跳过符号链接越界节点
  */
@@ -2633,7 +2642,7 @@ async function movePath(sourcePath: string, targetPath: string): Promise<void> {
  * 联动：删除 .md 文档时，连带回收其 assets/<文件名>/ 附件目录，避免孤儿目录
  */
 export async function deleteNode(workspaceRoot: string, relativePath: string): Promise<void> {
-  if (isMultideckDataFolderPath(relativePath)) {
+  if (isMultideckProtectedPath(relativePath)) {
     throw new Error('项目数据目录受管，不能删除')
   }
   const safePath = await assertSafePath(workspaceRoot, relativePath)
@@ -2648,7 +2657,10 @@ export async function deleteNode(workspaceRoot: string, relativePath: string): P
     throw err
   }
 
-  if (isDefaultWorkbenchFolderPath(relativePath) && info.isDirectory() && !(await isDirectoryEmpty(safePath))) {
+  // `.multideck` 下除内部状态外都是用户自己的数据，允许整目录回收，
+  // 不受“默认目录需为空才可删”的限制。
+  const emptyOnlyDefaultFolder = isDefaultWorkbenchFolderPath(relativePath) && !isMultideckPath(relativePath)
+  if (emptyOnlyDefaultFolder && info.isDirectory() && !(await isDirectoryEmpty(safePath))) {
     throw new Error('默认文件夹仅在为空时可删除')
   }
 

@@ -34,7 +34,8 @@ import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 import { useDiffReviewBadges } from '../../hooks/useDiffReviewBadges'
 import {
   isDefaultWorkbenchFolderPath,
-  isMultideckDataFolderPath,
+  isMultideckPath,
+  isMultideckProtectedPath,
   MULTIDECK_INTERNAL_SUBDIRS
 } from '../../../../shared/utils/workbenchDefaultFolders'
 
@@ -347,13 +348,15 @@ function resolveMultideckFolderVisual(
 }
 
 /**
- * 默认目录的删除策略：`.multideck` 是应用内部状态，始终不可删；
- * 其余默认目录在为空时不破坏任何内容，允许移入回收站。
+ * 删除策略：`.multideck` 根与内部状态不可删；`.multideck` 下其余路径都是
+ * 用户自己的数据，文件与文件夹一视同仁，可整体回收；其他默认目录在为空时
+ * 不破坏任何内容，允许移入回收站。
  */
 function isDeletableWorkbenchNode(node: WorkbenchFileNode | null | undefined): boolean {
   if (!node) return false
+  if (isMultideckProtectedPath(node.path)) return false
+  if (isMultideckPath(node.path)) return true
   if (!node.isDirectory || !isDefaultWorkbenchFolderPath(node.path)) return true
-  if (isMultideckDataFolderPath(node.path)) return false
   return Array.isArray(node.children) && node.children.length === 0
 }
 
@@ -2064,7 +2067,9 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
       // Delete: 删除选中项（VSCode/资源管理器一致），与右键菜单走同一个确认弹窗
       if (e.key === 'Delete' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (!selectedPaths.size) return
-        const paths = Array.from(selectedPaths).filter((path) => !isDefaultWorkbenchFolderPath(path))
+        const paths = Array.from(selectedPaths).filter((path) =>
+          isDeletableWorkbenchNode(flatVisibleNodes.find((node) => node.path === path))
+        )
         if (!paths.length) return
         const anchorNode = flatVisibleNodes.find((node) => node.path === anchorPath) ?? null
         e.preventDefault()
@@ -2394,7 +2399,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
             ...(menuPos?.maxHeight ? { maxHeight: menuPos.maxHeight, overflowY: 'auto' } : {})
           }}
         >
-          {contextMenu.node && !isDefaultFolderContext && (
+          {contextMenu.node && !isDefaultWorkbenchFolderPath(contextMenu.node.path) && (
             <button
               type="button"
               onClick={() => {
@@ -2538,7 +2543,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
               <span>粘贴{treeClipboard.paths.length > 1 ? ` ${treeClipboard.paths.length} 项` : ''}</span>
             </button>
           )}
-          {contextMenu.node && !isDefaultFolderContext && (
+          {contextMenu.node && !isDefaultWorkbenchFolderPath(contextMenu.node.path) && (
             <button
               type="button"
               onClick={() => {
