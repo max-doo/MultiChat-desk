@@ -1,6 +1,6 @@
 // 终端面板宿主参数化上下文（知识库槽位接入）
 //
-// FreeTerminalPaneContent 原本硬编码 useFreeWorkbenchStore：标签状态、Zen 最大化、
+// TerminalPaneContent 原本硬编码 useFreeWorkbenchStore：标签状态、Zen 最大化、
 // 确认弹层、cwd 回退、工作区清单全部直连自由工作台 store。
 // 知识库侧边栏的终端槽位复用同一组件，但状态落在 workbenchStore 的槽位切片、
 // 且无 Zen/面板关闭语义：本上下文把这些宿主差异抽象为注入式接口，
@@ -18,6 +18,12 @@ export interface TerminalPaneHost {
   toggleMaximize: (paneId: string) => void
   /** Esc 补位清空最大化；返回是否确有消费（false 时 Esc 必须放行给 shell） */
   clearMaximizeIfActive: () => boolean
+  /**
+   * Zen 最大化读数：按 React 订阅语义读取「当前面板是否处于最大化」。
+   * free=自由 store 订阅（最大化切换时驱动按钮图标重渲染）；知识库槽位无 Zen 语义，恒 false。
+   * 共享组件不直连自由 store，最大化状态一律经本宿主钩子取得。
+   */
+  usePaneMaximized: (paneId: string) => boolean
   /** 面板级关闭按钮支持：free 有（确认弹层）；知识库由槽位 chrome 的关闭按钮承担，隐藏重复入口 */
   supportsPaneClose: boolean
   /** 请求宿主确认弹层（free 的唯一实现）；不支持面板关闭的宿主可为 no-op */
@@ -51,6 +57,7 @@ const freeHost: TerminalPaneHost = {
     store.clearMaximize()
     return true
   },
+  usePaneMaximized: (paneId) => useFreeWorkbenchStore((s) => s.maximizedPaneId === paneId),
   supportsPaneClose: true,
   requestCloseConfirm: (paneId) => useFreeWorkbenchStore.getState().setConfirmRequest({ kind: 'closePane', id: paneId }),
   preferredVaultPath: () => findPreferredVaultPath(useFreeWorkbenchStore.getState().panes),

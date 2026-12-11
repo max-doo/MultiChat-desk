@@ -19,7 +19,7 @@ import type { FreeTerminalTab } from '../../../shared/types/freeWorkbench'
 import { nextFreeId } from '../../../shared/utils/freeLayout'
 import { getLegacyWorkbenchStoreApi } from '../store/workbenchPaneContext'
 import { webTabPathOf } from '../store/workbenchStore'
-import { registerTabBootCommand } from '../components/free/terminal/bootCommandRegistry'
+import { registerTabBootCommand } from '../components/pane-surfaces/terminal/bootCommandRegistry'
 
 export type ScriptRunStatus = 'launching' | 'running' | 'exited' | 'stopped'
 

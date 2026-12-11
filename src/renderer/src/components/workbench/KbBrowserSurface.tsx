@@ -3,7 +3,7 @@
 // 由 KbBrowserSlotContent 抽取：除标签条以外的全部内容——
 // wcId → tabId 映射与页内链接订阅、导航状态缓存、图标与发声/加载状态、
 // 地址栏（共享 BrowserAddressBar）、缩放（共享 useBrowserZoom）、网页池与起始页。
-// 侧边栏经 renderTabStrip 注入 FreeWebTabStrip 标签条；编辑区不传标签条，
+// 侧边栏经 renderTabStrip 注入 WebTabStrip 标签条；编辑区不传标签条，
 // 因为网页本身就是编辑区标签栏的一个标签，不再嵌套第二层浏览器标签条。
 // 快捷键统一走 useBrowserCommands（IPC webview 通道）+ 根节点 onKeyDown 宿主通道。
 //
@@ -20,18 +20,18 @@ import {
 } from 'react'
 import type { FreeWebPaneState } from '../../../../shared/types/freeWorkbench'
 import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
-import FreeWebTabView, {
+import WebTabView, {
   type FreeWebTabNavState,
-  type FreeWebTabViewHandle
-} from '../free/web/FreeWebTabView'
-import { useWebTabLRU } from '../free/web/useWebTabLRU'
-import { WebTabStoreProvider, type WebTabStoreBinding } from '../free/web/webTabStoreContext'
-import { normalizeWebInput } from '../free/web/webTabUtils'
-import { BrowserStartPage } from '../free/web/bookmarks/BrowserStartPage'
-import BrowserAddressBar from '../free/web/BrowserAddressBar'
-import { useBrowserZoom } from '../free/web/useBrowserZoom'
-import { useBrowserCommands, type BrowserCommandHostHandlers } from '../free/web/useBrowserCommands'
-import { useBrowserPermissionQueue, BrowserPermissionPrompt } from '../free/web/BrowserPermissionPrompt'
+  type WebTabViewHandle
+} from '../pane-surfaces/web/WebTabView'
+import { useWebTabLRU } from '../pane-surfaces/web/useWebTabLRU'
+import { WebTabStoreProvider, type WebTabStoreBinding } from '../pane-surfaces/web/webTabStoreContext'
+import { normalizeWebInput } from '../pane-surfaces/web/webTabUtils'
+import { BrowserStartPage } from '../pane-surfaces/web/bookmarks/BrowserStartPage'
+import BrowserAddressBar from '../pane-surfaces/web/BrowserAddressBar'
+import { useBrowserZoom } from '../pane-surfaces/web/useBrowserZoom'
+import { useBrowserCommands, type BrowserCommandHostHandlers } from '../pane-surfaces/web/useBrowserCommands'
+import { useBrowserPermissionQueue, BrowserPermissionPrompt } from '../pane-surfaces/web/BrowserPermissionPrompt'
 import { workbenchWebClipAdapter } from '../webclip/workbenchWebClipAdapter'
 import { matchBrowserShortcut } from '../../../../shared/utils/browserShortcuts'
 
@@ -54,7 +54,7 @@ export interface KbBrowserSurfaceProps {
     favicons: Record<string, string>
     audibleTabs: Record<string, boolean>
     loadingTabs: Record<string, boolean>
-    getTabHandle: (tabId: string) => FreeWebTabViewHandle | undefined
+    getTabHandle: (tabId: string) => WebTabViewHandle | undefined
     onTabFaviconError: (tabId: string) => void
   }) => React.ReactNode
   /** 编辑区宿主的命令覆盖（Ctrl+Tab MRU / Ctrl+W 关闭语义 / Ctrl+T 锚定）；侧边槽位不传走默认组装 */
@@ -206,13 +206,16 @@ function KbBrowserSurfaceInner({
     })
   }, [])
 
+  // 搜索引擎偏好（用户级全局偏好而非面板级）：宿主注入共享 surface，
+  // 共享组件不直接读自由工作台 store。
+  const searchEngine = useFreeWorkbenchStore((s) => s.webSearchEngine)
+  const setWebSearchEngine = useFreeWorkbenchStore((s) => s.setWebSearchEngine)
+
   // 起始页搜索框导航入口（与地址栏同一 normalize 语义）
   const navigateActiveTab = useCallback(
     (raw: string): void => {
       if (!activeTab) return
-      // 搜索引擎偏好与自由工作台全局共享（用户级偏好而非面板级）
-      const engine = useFreeWorkbenchStore.getState().webSearchEngine
-      const target = normalizeWebInput(raw, engine)
+      const target = normalizeWebInput(raw, searchEngine)
       if (!target) return
       const handle = lru.getTabHandle(activeTab.id)
       if (target === activeTab.url && handle && !activeTab.isHibernated) {
@@ -221,7 +224,7 @@ function KbBrowserSurfaceInner({
       }
       binding.actions.webNavigateTab(activeTab.id, target, 'user')
     },
-    [activeTab, lru, binding]
+    [activeTab, lru, binding, searchEngine]
   )
 
   const openBrowserUrl = useCallback(
@@ -317,6 +320,7 @@ function KbBrowserSurfaceInner({
           getTabHandle={lru.getTabHandle}
           clipAdapter={workbenchWebClipAdapter}
           zoom={zoom}
+          searchEngine={searchEngine}
           ownsWcId={ownsWcId}
         />
         {/* 内容区：标签 webview 池 + 起始页。
@@ -326,9 +330,9 @@ function KbBrowserSurfaceInner({
           {pane.tabs.map((tab) => {
             if (!lru.shouldMountTab(tab.id)) return null
             return (
-              <FreeWebTabView
+              <WebTabView
                 key={tab.id}
-                ref={(handle: FreeWebTabViewHandle | null) => lru.registerTabHandle(tab.id, handle)}
+                ref={(handle: WebTabViewHandle | null) => lru.registerTabHandle(tab.id, handle)}
                 paneId={paneId}
                 tab={tab}
                 visible={surfaceVisible && tab.id === pane.activeTabId}
@@ -346,6 +350,8 @@ function KbBrowserSurfaceInner({
               onNavigate={navigateActiveTab}
               onOpen={(url, newTab) => openBrowserUrl(url, newTab ? 'new-tab' : 'current')}
               binding={binding}
+              searchEngine={searchEngine}
+              onSearchEngineChange={setWebSearchEngine}
             />
           )}
 

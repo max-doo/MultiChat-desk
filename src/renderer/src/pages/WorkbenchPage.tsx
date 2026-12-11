@@ -158,7 +158,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
         reply({ paneId })
         return
       }
-      // 同步播种 + 直接导航首个标签：渲染后 FreeWebTabView 就绪即登记 wcId
+      // 同步播种 + 直接导航首个标签：渲染后 WebTabView 就绪即登记 wcId
       ensureKbBrowserSeeded(panelId)
       const seeded = useWorkbenchStore.getState().panelBrowser[panelId]
       if (!seeded?.tabs[0]) {

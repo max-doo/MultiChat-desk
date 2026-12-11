@@ -1,6 +1,6 @@
 // 知识库侧边栏「浏览器」面板内容（主/副双栏 redesign）
 //
-// 复用自由工作台 web 栈下层件（FreeWebTabStrip/FreeWebTabView/useWebTabLRU），
+// 复用自由工作台 web 栈下层件（WebTabStrip/WebTabView/useWebTabLRU），
 // 状态落在 workbenchStore 面板切片（kbBrowserPanelStore 适配）：
 // 多标签 + LRU 温备 + 缩放记忆 + 外链面板内导航全套继承；
 // 快捷键经 KbBrowserSurface 根节点 onKeyDown 宿主通道处理（P0-1），
@@ -17,7 +17,7 @@ import {
 } from 'react'
 import type { FreeWebPaneState, FreeWebTab } from '../../../../../../shared/types/freeWorkbench'
 import { useWorkbenchStore } from '../../../../store/workbenchStore'
-import FreeWebTabStrip from '../../../free/web/FreeWebTabStrip'
+import WebTabStrip from '../../../pane-surfaces/web/WebTabStrip'
 import { createKbBrowserBinding, ensureKbBrowserSeeded, kbBrowserPaneKey } from './kbBrowserPanelStore'
 import { moveEditorWebTabToKbBrowser, moveKbBrowserTabToEditor } from '../../kbBrowserTabMove'
 import KbBrowserSurface from '../../KbBrowserSurface'
@@ -83,7 +83,7 @@ function KbBrowserPanelContentInner({ panelId, visible, headerLeading, headerAct
       surfaceVisible={visible}
       compactStartPage={true}
       renderTabStrip={({ favicons, audibleTabs, loadingTabs, getTabHandle, onTabFaviconError }) => (
-        <FreeWebTabStrip
+        <WebTabStrip
           paneId={paneId}
           pane={pane}
           favicons={favicons}

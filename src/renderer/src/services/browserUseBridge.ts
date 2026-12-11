@@ -3,12 +3,12 @@
 // 职责：
 // 1. browser（web）面板 webview 的目标注册表登记/注销 IPC（browseruse:register/unregister-pane）；
 // 2. paneId → wcId 本地簿记与等待者分发：browseruse:create-pane 监听方（FreeWorkbenchPage）
-//    创建面板后需要「等 webview 就绪拿到 wcId」回执，而登记动作发生在 FreeWebTabView 内部，
+//    创建面板后需要「等 webview 就绪拿到 wcId」回执，而登记动作发生在 WebTabView 内部，
 //    两侧解耦全靠本模块——登记即 resolve 等待者。
 //
 // 登记语义与 registerWebviewType 对齐：wcId 只在 webview 元素销毁（组件卸载）时注销，
 // 休眠（导航 about:blank）不注销——guest webContents 仍存活，注册表目标保持有效。
-// 渲染进程崩溃重建后 wcId 会变化，由 FreeWebTabView 在新一轮 dom-ready 时换绑登记。
+// 渲染进程崩溃重建后 wcId 会变化，由 WebTabView 在新一轮 dom-ready 时换绑登记。
 //
 // IPC 失败一律静默降级：browseruse 注册表是增强能力，登记失败仅意味着 Agent 无法感知
 // 该面板，不影响用户正常浏览。

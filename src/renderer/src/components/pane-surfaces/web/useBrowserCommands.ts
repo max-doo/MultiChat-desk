@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react'
 import type { BrowserCommand } from '../../../../../shared/utils/browserShortcuts'
 import type { WebTabStoreBinding } from './webTabStoreContext'
-import type { FreeWebTabViewHandle } from './FreeWebTabView'
+import type { WebTabViewHandle } from './WebTabView'
 import { markBrowserNavigation } from '../../../services/browserHistoryBridge'
 import { getBrowserAddressBarControls } from './browserAddressBarRegistry'
 import { closeWebTabWithReset } from './webTabActions'
@@ -34,7 +34,7 @@ export interface BrowserCommandHostHandlers {
 export interface UseBrowserCommandsOptions {
   paneId: string
   binding: WebTabStoreBinding
-  getTabHandle: (tabId: string) => FreeWebTabViewHandle | undefined
+  getTabHandle: (tabId: string) => WebTabViewHandle | undefined
   wcIdToTabRef: MutableRefObject<Map<number, string>>
   /** 缩放命令宿主实现（useBrowserZoom 的返回值） */
   applyZoomStep: (direction: 'in' | 'out', count?: number) => void
@@ -67,7 +67,7 @@ export function useBrowserCommands(options: UseBrowserCommandsOptions): {
       if (!paneNow) return
       const activeTab = paneNow.tabs.find((t) => t.id === paneNow.activeTabId) ?? paneNow.tabs[0]
       const activeIndex = activeTab ? paneNow.tabs.indexOf(activeTab) : -1
-      const handleOf = (tabId: string): FreeWebTabViewHandle | undefined => getTabHandle(tabId)
+      const handleOf = (tabId: string): WebTabViewHandle | undefined => getTabHandle(tabId)
 
       switch (command.type) {
         case 'new-tab': {

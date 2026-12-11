@@ -11,9 +11,9 @@ import {
   defaultPaneMinSize,
   findSplit,
   type SplitHandleRect
-} from '../../../../shared/utils/freeLayout'
-import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
-import { FREE_LAYOUT_GAP } from './freePaneConstants'
+} from '../../../../../shared/utils/freeLayout'
+import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
+import { FREE_LAYOUT_GAP } from '../freePaneConstants'
 
 function setWebviewSuppress(active: boolean): void {
   if (active) {

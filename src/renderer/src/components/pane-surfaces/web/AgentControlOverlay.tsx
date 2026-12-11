@@ -2,7 +2,7 @@
 //
 // ── 挂载说明（供 W3 集成）──
 // 1. 父容器需 `relative` 定位。web 面板内容区（FreeWebPaneContent 的 flex-1 relative
-//    容器）已满足；若挂到 FreeWebTabView 内部（absolute inset-0 容器）同样满足。
+//    容器）已满足；若挂到 WebTabView 内部（absolute inset-0 容器）同样满足。
 // 2. 组件须放在 <webview> 元素之后（DOM 顺序后者居上），叠加 z-20 稳压 webview 与
 //    起始页（z-10）；不覆盖面板的标签条/地址栏 chrome。
 // 3. 事件订阅由集成方负责：监听 `browseruse:overlay-state`（wcId 匹配 → active）、

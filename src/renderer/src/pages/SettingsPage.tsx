@@ -34,7 +34,7 @@ import { AgentGlobalMemorySettings } from '../components/workbench/agent/AgentGl
 import { AgentCommandAllowlistSettings } from '../components/workbench/agent/AgentCommandAllowlistSettings'
 import { AgentDiffReviewSettings } from '../components/workbench/agent/AgentDiffReviewSettings'
 import { AgentNotifySettings } from '../components/workbench/agent/AgentNotifySettings'
-import { BrowserHistorySettings } from '../components/free/web/history/BrowserHistorySettings'
+import { BrowserHistorySettings } from '../components/pane-surfaces/web/history/BrowserHistorySettings'
 import { AppIcon, type AppIconName } from '../components/icons/AppIcon'
 import type { BackupAssetGroup, BackupPreview, BackupRestoreResult } from '../../../shared/types/backup'
 

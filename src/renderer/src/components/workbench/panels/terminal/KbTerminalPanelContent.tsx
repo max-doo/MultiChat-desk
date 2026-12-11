@@ -1,6 +1,6 @@
 // 知识库侧边栏「终端」面板内容（主/副双栏 redesign）
 //
-// 复用自由工作台终端面板（FreeTerminalPaneContent：xterm + 多标签 + 标签条顶栏），
+// 复用共享终端面板（TerminalPaneContent：xterm + 多标签 + 标签条顶栏），
 // 状态落在 workbenchStore 面板切片（kbTerminalPanelStore 适配），经 TerminalHostProvider
 // 注入宿主：多标签/shell 选择/工作区与 Agent 启动菜单/Ctrl+T/W 快捷键/OSC 标题全套继承。
 //
@@ -9,8 +9,8 @@
 import { memo, useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import type { FreeTerminalPaneState } from '../../../../../../shared/types/freeWorkbench'
 import { useWorkbenchStore } from '../../../../store/workbenchStore'
-import FreeTerminalPaneContent from '../../../free/terminal/FreeTerminalPaneContent'
-import { TerminalHostProvider } from '../../../free/terminal/terminalHostContext'
+import TerminalPaneContent from '../../../pane-surfaces/terminal/TerminalPaneContent'
+import { TerminalHostProvider } from '../../../pane-surfaces/terminal/terminalHostContext'
 import { createKbTerminalHost, ensureKbTerminalSeeded, kbTerminalPaneId } from './kbTerminalPanelStore'
 import { confirmTerminalKill } from '../../kbTerminalCloseConfirm'
 
@@ -62,7 +62,7 @@ function KbTerminalPanelContentInner({ panelId, headerLeading, headerActions }: 
       {/* 快照未播种时渲染空壳而不进面板：normalizeTabs 的空数组 legacy 回退会
           白起一个随即被杀的 PTY 会话，等一拍快照就绪再挂载 */}
       {snapshot && snapshot.tabs.length > 0 ? (
-        <FreeTerminalPaneContent
+        <TerminalPaneContent
           pane={pane}
           canClose={true}
           kbCompactHeader={true}

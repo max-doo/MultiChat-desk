@@ -7,10 +7,10 @@ import {
   computeLayoutRects,
   countPanes,
   type LayoutEdge
-} from '../../../../shared/utils/freeLayout'
-import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
-import { AppIcon } from '../icons/AppIcon'
-import { FREE_PANE_TYPE_META, FREE_THUMB_GAP, getFreePaneTitle } from './freePaneConstants'
+} from '../../../../../shared/utils/freeLayout'
+import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
+import { AppIcon } from '../../icons/AppIcon'
+import { FREE_PANE_TYPE_META, FREE_THUMB_GAP, getFreePaneTitle } from '../freePaneConstants'
 import { useFreePaneDrag } from './useFreePaneDrag'
 
 /** 缩略块内落点预览（比主画布更紧凑的边距） */

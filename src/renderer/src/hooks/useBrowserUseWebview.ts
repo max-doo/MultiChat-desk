@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import { registerBrowserUsePane, unregisterBrowserUsePane } from '../services/browserUseBridge'
-import type { AgentControlCursorState } from '../components/free/web/AgentControlOverlay'
-import type { AgentCursorKind } from '../components/free/web/agentCursorSvg'
+import type { AgentControlCursorState } from '../components/pane-surfaces/web/AgentControlOverlay'
+import type { AgentCursorKind } from '../components/pane-surfaces/web/agentCursorSvg'
 
 export interface UseBrowserUseWebviewOptions {
   enabled: boolean
@@ -41,7 +41,7 @@ function buildMetaSignature(meta: {
 
 /**
  * 可复用的 webview browser-use 生命周期与控制遮罩 Hook。
- * 统一承载 FreeWebTabView（浏览器面板）与 WebviewCard（opt-in Web AI 面板）的
+ * 统一承载 WebTabView（浏览器面板）与 WebviewCard（opt-in Web AI 面板）的
  * 目标注册/注销、崩溃换绑、休眠/隐藏门控、指针坐标换算与接管释放逻辑。
  */
 export function useBrowserUseWebview({

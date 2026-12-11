@@ -19,15 +19,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import {
   useFreeWorkbenchStore,
   selectOrderedPanes
-} from '../../store/freeWorkbenchStore'
-import { useMarkdownBlockDrag, peekMarkdownBlockDrag } from '../workbench/markdown/blockDragState'
-import { useAppStore, DEEP_RESEARCH_SUPPORTED_MODEL_IDS } from '../../store/appStore'
-import type { FreeAiPaneState } from '../../../../shared/types/freeWorkbench'
-import { computeFreeDisplayLabels } from '../../../../shared/utils/freeUnifiedHistory'
-import type { FileUploadData } from '../../../../shared/utils/webviewScripts'
-import type { WebviewCardRef } from '../WebviewCard'
-import { AppIcon } from '../icons/AppIcon'
-import ConfirmModal from '../ConfirmModal'
+} from '../../../store/freeWorkbenchStore'
+import { useMarkdownBlockDrag, peekMarkdownBlockDrag } from '../../workbench/markdown/blockDragState'
+import { useAppStore, DEEP_RESEARCH_SUPPORTED_MODEL_IDS } from '../../../store/appStore'
+import type { FreeAiPaneState } from '../../../../../shared/types/freeWorkbench'
+import { computeFreeDisplayLabels } from '../../../../../shared/utils/freeUnifiedHistory'
+import type { FileUploadData } from '../../../../../shared/utils/webviewScripts'
+import type { WebviewCardRef } from '../../WebviewCard'
+import { AppIcon } from '../../icons/AppIcon'
+import ConfirmModal from '../../ConfirmModal'
 
 interface UnifiedTarget {
   paneId: string

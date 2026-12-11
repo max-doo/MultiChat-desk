@@ -6,11 +6,11 @@
 // 外部点击 / Esc / 失焦关闭；子菜单为跟随式浮层，悬停或点击展开。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { FreePaneState, FreePaneType } from '../../../../shared/types/freeWorkbench'
-import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
-import { AppIcon } from '../icons/AppIcon'
-import { modShortcutLabel } from '../../utils/shortcutLabels'
-import { FREE_PANE_TYPE_META } from './freePaneConstants'
+import type { FreePaneState, FreePaneType } from '../../../../../shared/types/freeWorkbench'
+import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
+import { AppIcon } from '../../icons/AppIcon'
+import { modShortcutLabel } from '../../../utils/shortcutLabels'
+import { FREE_PANE_TYPE_META } from '../freePaneConstants'
 
 interface FreePaneContextMenuProps {
   pane: FreePaneState

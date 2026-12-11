@@ -1,7 +1,7 @@
 // 知识库浏览器面板的 store 适配层（主/副双栏 redesign）
 //
 // 浏览器面板的标签状态落在 workbenchStore.panelBrowser[panelId]（持久化进
-// workbench_kbPanels 快照），但下层件（FreeWebTabStrip/FreeWebTabView/useWebTabLRU）
+// workbench_kbPanels 快照），但下层件（WebTabStrip/WebTabView/useWebTabLRU）
 // 期望 free web 栈的操作契约。本文件把 workbenchStore 的面板切片包装成
 // WebTabStoreBinding：操作语义逐一对齐 freeWorkbenchStore.web* 通道
 //（激活打点/跨 host 缩放重置/关闭相邻激活/导航弃快照），自由工作台侧零牵连。
@@ -12,7 +12,7 @@ import {
   consumeGovernorHibernatedTab,
   dropGovernorHibernatedMark
 } from '../../../../services/webviewResourceGovernor'
-import type { WebTabStoreBinding } from '../../../free/web/webTabStoreContext'
+import type { WebTabStoreBinding } from '../../../pane-surfaces/web/webTabStoreContext'
 import { markBrowserNavigation } from '../../../../services/browserHistoryBridge'
 import { popClosedWebTab, pushClosedWebTab } from '../../../../store/freeWorkbenchStore'
 import {

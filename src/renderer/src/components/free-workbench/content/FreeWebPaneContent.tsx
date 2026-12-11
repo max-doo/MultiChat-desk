@@ -6,7 +6,7 @@
 //   内容区（活跃标签 webview / 新标签起始页）
 //
 // 内存治理（文档 7.1）：仅活跃 + 最近 2 个温备标签持有实体 <webview>，
-// 其余真卸载，切回按 store 快照（url/scrollY）恢复——见 useWebTabLRU 与 FreeWebTabView。
+// 其余真卸载，切回按 store 快照（url/scrollY）恢复——见 useWebTabLRU 与 WebTabView。
 // 快捷键统一走 useBrowserCommands（IPC webview 通道 + free-web-command 宿主通道）。
 import {
   memo,
@@ -18,20 +18,20 @@ import {
 } from 'react'
 import type { FreeWebPaneState } from '../../../../../shared/types/freeWorkbench'
 import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
-import FreeWebTabView, {
+import WebTabView, {
   type FreeWebTabNavState,
-  type FreeWebTabViewHandle
-} from './FreeWebTabView'
-import FreeWebTabStrip from './FreeWebTabStrip'
-import BrowserAddressBar from './BrowserAddressBar'
+  type WebTabViewHandle
+} from '../../pane-surfaces/web/WebTabView'
+import WebTabStrip from '../../pane-surfaces/web/WebTabStrip'
+import BrowserAddressBar from '../../pane-surfaces/web/BrowserAddressBar'
 import { freeWebClipAdapter } from '../../webclip/freeWebClipAdapter'
-import { useWebTabLRU } from './useWebTabLRU'
-import { useBrowserZoom } from './useBrowserZoom'
-import { useBrowserCommands } from './useBrowserCommands'
-import { useBrowserPermissionQueue, BrowserPermissionPrompt } from './BrowserPermissionPrompt'
-import { useWebTabStoreBinding } from './webTabStoreContext'
-import { BrowserStartPage } from './bookmarks/BrowserStartPage'
-import { normalizeWebInput } from './webTabUtils'
+import { useWebTabLRU } from '../../pane-surfaces/web/useWebTabLRU'
+import { useBrowserZoom } from '../../pane-surfaces/web/useBrowserZoom'
+import { useBrowserCommands } from '../../pane-surfaces/web/useBrowserCommands'
+import { useBrowserPermissionQueue, BrowserPermissionPrompt } from '../../pane-surfaces/web/BrowserPermissionPrompt'
+import { useWebTabStoreBinding } from '../../pane-surfaces/web/webTabStoreContext'
+import { BrowserStartPage } from '../../pane-surfaces/web/bookmarks/BrowserStartPage'
+import { normalizeWebInput } from '../../pane-surfaces/web/webTabUtils'
 
 export interface FreeWebPaneContentProps {
   paneId: string
@@ -58,6 +58,11 @@ function FreeWebPaneContentInner({
   headerActions
 }: FreeWebPaneContentProps): JSX.Element {
   const webUpdateTabMeta = useFreeWorkbenchStore((s) => s.webUpdateTabMeta)
+  // 搜索引擎偏好与 Zen 最大化：宿主注入共享 surface（共享组件不读自由 store）
+  const searchEngine = useFreeWorkbenchStore((s) => s.webSearchEngine)
+  const setWebSearchEngine = useFreeWorkbenchStore((s) => s.setWebSearchEngine)
+  const maximized = useFreeWorkbenchStore((s) => s.maximizedPaneId === paneId)
+  const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
 
   const lru = useWebTabLRU(pane)
   const binding = useWebTabStoreBinding(paneId)
@@ -186,7 +191,7 @@ function FreeWebPaneContentInner({
     [paneId, webUpdateTabMeta]
   )
 
-  // 发声标签状态（喇叭图标）：FreeWebTabView 轮询 isCurrentlyAudible 回流，
+  // 发声标签状态（喇叭图标）：WebTabView 轮询 isCurrentlyAudible 回流，
   // 纯 UI 瞬态、不落 store 快照——重启后页面需重新播放才发声，持久化只会留陈旧状态。
   const [audibleTabs, setAudibleTabs] = useState<Record<string, boolean>>({})
   const handleAudibleChange = useCallback((tabId: string, audible: boolean): void => {
@@ -206,8 +211,7 @@ function FreeWebPaneContentInner({
   const navigateActiveTab = useCallback(
     (raw: string): void => {
       if (!activeTab) return
-      const engine = useFreeWorkbenchStore.getState().webSearchEngine
-      const target = normalizeWebInput(raw, engine)
+      const target = normalizeWebInput(raw, searchEngine)
       if (!target) return
       const handle = lru.getTabHandle(activeTab.id)
       // 同 URL 输入等同 Chrome 的重新加载；休眠标签则按新导航落 store（reactiveUrl 管道接管）
@@ -217,7 +221,7 @@ function FreeWebPaneContentInner({
       }
       binding.actions.webNavigateTab(activeTab.id, target, 'user')
     },
-    [activeTab, lru, binding]
+    [activeTab, lru, binding, searchEngine]
   )
 
   const openBrowserUrl = useCallback(
@@ -253,7 +257,7 @@ function FreeWebPaneContentInner({
   return (
     <div ref={rootRef} className="relative flex-1 min-h-0 flex flex-col bg-white/60">
       {/* ── 顶部标签条（复刻工作台文件标签栏行为模型） ── */}
-      <FreeWebTabStrip
+      <WebTabStrip
         paneId={paneId}
         pane={pane}
         favicons={favicons}
@@ -276,6 +280,9 @@ function FreeWebPaneContentInner({
         clipAdapter={freeWebClipAdapter}
         zoom={zoom}
         showMaximizeInZoomPopover
+        searchEngine={searchEngine}
+        maximized={maximized}
+        onToggleMaximize={() => toggleMaximize(paneId)}
         ownsWcId={ownsWcId}
       />
 
@@ -284,9 +291,9 @@ function FreeWebPaneContentInner({
         {pane.tabs.map((tab) => {
           if (!lru.shouldMountTab(tab.id)) return null
           return (
-            <FreeWebTabView
+            <WebTabView
               key={tab.id}
-              ref={(handle: FreeWebTabViewHandle | null) => lru.registerTabHandle(tab.id, handle)}
+              ref={(handle: WebTabViewHandle | null) => lru.registerTabHandle(tab.id, handle)}
               paneId={paneId}
               tab={tab}
               visible={tab.id === pane.activeTabId}
@@ -303,6 +310,8 @@ function FreeWebPaneContentInner({
             onNavigate={navigateActiveTab}
             onOpen={(url, newTab) => openBrowserUrl(url, newTab ? 'new-tab' : 'current')}
             binding={binding}
+            searchEngine={searchEngine}
+            onSearchEngineChange={setWebSearchEngine}
           />
         )}
 

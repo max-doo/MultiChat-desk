@@ -1,7 +1,7 @@
 // 终端标签启动命令的跨模块注册表。
 //
 // 启动命令不持久化是刻意的安全决策（重启后恢复的标签不偷偷自动执行命令），
-// 因此 bootCommand 不能进 tab 状态/快照；而 FreeTerminalPaneContent 内部的
+// 因此 bootCommand 不能进 tab 状态/快照；而 TerminalPaneContent 内部的
 // bootCommandsRef 只有「+」菜单的 newTab 通道能写入，外部编排层（脚本运行等）
 // 无法复用。本注册表把「tabId -> 启动命令」收敛为模块级内存表：
 // spawn 时按 tab.id 查询，首帧写入与手动键入等价；代际守卫（spawnGen）

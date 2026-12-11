@@ -11,13 +11,13 @@
 // - 打开来源：文档优先同 vault 的 file 面板打开（无匹配面板时给瞬态提示）；
 //   会话 URL 优先加载进平台匹配的 ai 面板，否则系统浏览器兜底。
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import MindmapWorkspace, { type MindmapWebSource } from '../MindmapWorkspace'
-import type { FreeMindmapPaneState } from '../../../../shared/types/freeWorkbench'
-import { useFreeWorkbenchStore, selectOrderedPanes } from '../../store/freeWorkbenchStore'
-import { useAppStore } from '../../store/appStore'
-import { getOrCreateFilePaneStore } from '../../store/workbenchStore'
-import { activateWorkspaceOwnerAdapter, releaseWorkspaceOwnerAdapter } from './file/workspaceOwnerAdapter'
-import { openConversationInLayout } from './openConversationInLayout'
+import MindmapWorkspace, { type MindmapWebSource } from '../../MindmapWorkspace'
+import type { FreeMindmapPaneState } from '../../../../../shared/types/freeWorkbench'
+import { useFreeWorkbenchStore, selectOrderedPanes } from '../../../store/freeWorkbenchStore'
+import { useAppStore } from '../../../store/appStore'
+import { getOrCreateFilePaneStore } from '../../../store/workbenchStore'
+import { activateWorkspaceOwnerAdapter, releaseWorkspaceOwnerAdapter } from '../workspaceOwnerAdapter'
+import { openConversationInLayout } from '../openConversationInLayout'
 
 export interface FreeMindmapPaneContentProps {
   pane: FreeMindmapPaneState

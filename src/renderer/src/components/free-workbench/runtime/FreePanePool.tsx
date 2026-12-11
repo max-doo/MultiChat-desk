@@ -12,9 +12,9 @@ import {
   countPanes,
   defaultPaneMinSize,
   treeMinWidth
-} from '../../../../shared/utils/freeLayout'
-import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
-import { FREE_LAYOUT_GAP } from './freePaneConstants'
+} from '../../../../../shared/utils/freeLayout'
+import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
+import { FREE_LAYOUT_GAP } from '../freePaneConstants'
 import FreePaneHost from './FreePaneHost'
 import FreeSplitHandles from './FreeSplitHandles'
 

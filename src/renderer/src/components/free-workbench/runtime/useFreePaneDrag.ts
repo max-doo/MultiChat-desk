@@ -14,8 +14,8 @@ import {
   countPanes,
   resolveDropEdge,
   type LayoutEdge
-} from '../../../../shared/utils/freeLayout'
-import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
+} from '../../../../../shared/utils/freeLayout'
+import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 
 const DRAG_THRESHOLD_PX = 6
 

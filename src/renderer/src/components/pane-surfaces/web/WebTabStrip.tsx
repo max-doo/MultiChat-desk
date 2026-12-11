@@ -1,6 +1,6 @@
 // 浏览器面板标签条：行为模型复刻工作台文件标签栏（WorkbenchTabBar）——
 // 横向滚动 + 滚轮映射横滑 + 两端滚动按钮 + 加号新建 + 带计数/搜索的溢出下拉。
-// 视觉语言对齐终端面板（FreeTerminalPaneContent）：顶栏整体浅灰、无底边分隔线，
+// 视觉语言对齐终端面板（TerminalPaneContent）：顶栏整体浅灰、无底边分隔线，
 // 选中标签白色、仅顶角圆角、直抵条底，与下方白色地址栏融为一体。
 // 数据语义差异（favicon/url/休眠态/无 pin 概念）由本组件内部适配，
 // 标签实体操作统一回落 freeWorkbenchStore 的 web* 通道。
@@ -18,7 +18,7 @@ import { AppIcon } from '../../icons/AppIcon'
 import { webDomainOf } from './webTabUtils'
 import { useWebTabStoreBinding } from './webTabStoreContext'
 import { modShortcutLabel } from '../../../utils/shortcutLabels'
-import type { FreeWebTabViewHandle } from './FreeWebTabView'
+import type { WebTabViewHandle } from './WebTabView'
 import {
   dropGovernorHibernatedMark,
   markGovernorHibernatedTab
@@ -35,7 +35,7 @@ import {
 } from './webTabDragState'
 import { closeWebTabWithReset } from './webTabActions'
 
-export interface FreeWebTabStripProps {
+export interface WebTabStripProps {
   paneId: string
   pane: FreeWebPaneState
   favicons: Record<string, string>
@@ -55,7 +55,7 @@ export interface FreeWebTabStripProps {
   /** 标签条右侧操作插槽（主控注入面板关闭按钮等） */
   headerActions?: React.ReactNode
   /** 标签实例句柄读取（右键菜单的刷新/休眠依赖 LRU 实驻实例） */
-  getTabHandle: (tabId: string) => FreeWebTabViewHandle | undefined
+  getTabHandle: (tabId: string) => WebTabViewHandle | undefined
   /** 「移到编辑区」入口（文档工作台侧边浏览器槽位传入；自由组合面板不传，菜单不出现） */
   onMoveToEditor?: (tab: FreeWebTab) => void
   /**
@@ -114,7 +114,7 @@ export function renderTabFaviconContent(
   )
 }
 
-function FreeWebTabStripInner({
+function WebTabStripInner({
   paneId,
   pane,
   favicons,
@@ -129,7 +129,7 @@ function FreeWebTabStripInner({
   getTabHandle,
   onMoveToEditor,
   onEditorWebTabDrop
-}: FreeWebTabStripProps): JSX.Element {
+}: WebTabStripProps): JSX.Element {
   const binding = useWebTabStoreBinding(paneId)
   const { actions } = binding
   const webAddTab = actions.webAddTab
@@ -1012,5 +1012,5 @@ function FreeWebTabStripInner({
   )
 }
 
-const FreeWebTabStrip = memo(FreeWebTabStripInner)
-export default FreeWebTabStrip
+const WebTabStrip = memo(WebTabStripInner)
+export default WebTabStrip

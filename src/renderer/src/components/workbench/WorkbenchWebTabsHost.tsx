@@ -27,7 +27,7 @@ import {
 import KbBrowserSurface from './KbBrowserSurface'
 import { createEditorBrowserBinding } from './workbenchWebTabStore'
 import { triggerWorkbenchMru } from './workbenchMruDriver'
-import type { BrowserCommandHostHandlers } from '../free/web/useBrowserCommands'
+import type { BrowserCommandHostHandlers } from '../pane-surfaces/web/useBrowserCommands'
 
 function WorkbenchWebTabsHostInner(): JSX.Element | null {
   const supportsWebTabs = useWorkbenchStore((s) => s.supportsWebTabs)

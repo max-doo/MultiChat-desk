@@ -14,8 +14,8 @@ import {
 import type { WorkbenchFileNode } from '../../../../shared/types/workbench'
 import { AppIcon } from '../icons/AppIcon'
 import { WorkbenchDocumentIcon } from './FileTypeIcon'
-import { renderTabFaviconContent } from '../free/web/FreeWebTabStrip'
-import { webDomainOf } from '../free/web/webTabUtils'
+import { renderTabFaviconContent } from '../pane-surfaces/web/WebTabStrip'
+import { webDomainOf } from '../pane-surfaces/web/webTabUtils'
 import { extractLocalPath } from './files/WorkbenchFileTree'
 import { requestUploadNodesToAi } from './workbenchAiEvents'
 import { moveEditorWebTabToKbBrowser, moveKbBrowserTabToEditor } from './kbBrowserTabMove'
@@ -24,7 +24,7 @@ import {
   endEditorWebTabDrag,
   getSidebarWebTabDrag,
   startEditorWebTabDrag
-} from '../free/web/webTabDragState'
+} from '../pane-surfaces/web/webTabDragState'
 import Modal, { ModalHeader } from '../ui/Modal'
 import ConfirmModal from '../ConfirmModal'
 import { useWorkbenchPaneStoreApi, type WorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'

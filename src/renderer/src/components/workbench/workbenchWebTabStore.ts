@@ -1,7 +1,7 @@
 // 编辑区网页标签的 store 适配层
 //
 // 编辑区网页标签的状态落在 workbenchStore 的标签切片（openTabs 中的 __web_tab__: 路径
-// + editorWebTabs 快照表 + editorWebActiveId），但下层件（FreeWebTabView/useWebTabLRU）
+// + editorWebTabs 快照表 + editorWebActiveId），但下层件（WebTabView/useWebTabLRU）
 // 期望 free web 栈的操作契约。本文件把这一切片包装成 WebTabStoreBinding，
 // 与侧边浏览器槽位的 kbBrowserSlotStore 同构——快照变换规则统一走 kbBrowserTabOps 纯函数。
 //
@@ -18,7 +18,7 @@ import {
   webTabPathOf
 } from '../../store/workbenchStore'
 import { markBrowserNavigation } from '../../services/browserHistoryBridge'
-import type { WebTabStoreBinding } from '../free/web/webTabStoreContext'
+import type { WebTabStoreBinding } from '../pane-surfaces/web/webTabStoreContext'
 import {
   applySnapshotHibernation,
   applySnapshotMeta,

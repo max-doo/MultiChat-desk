@@ -1,6 +1,6 @@
 // 浏览器面板 store 参数化上下文（知识库槽位化 redesign）
 //
-// FreeWebTabStrip / FreeWebTabView / useWebTabLRU 原本硬编码 useFreeWorkbenchStore。
+// WebTabStrip / WebTabView / useWebTabLRU 原本硬编码 useFreeWorkbenchStore。
 // 知识库侧边栏的浏览器槽位复用同一套下层件，但状态落在 workbenchStore 的槽位切片：
 // 本上下文把「标签操作 + 休眠快照读写 + 元数据回流 + 面板状态读取」抽象为注入式接口，
 // 缺省实现即 freeWorkbenchStore 现状——自由工作台行为零变化，知识库侧替换适配器即可。

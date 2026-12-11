@@ -65,7 +65,7 @@ export interface FreeWebTabNavState {
   isLoading: boolean
 }
 
-export interface FreeWebTabViewHandle {
+export interface WebTabViewHandle {
   reload: () => void
   /** 停止加载（地址栏加载期「停止」按钮与 F5 停止语义） */
   stop: () => void
@@ -90,7 +90,7 @@ export interface FreeWebTabViewHandle {
   openFindBar: () => void
 }
 
-interface FreeWebTabViewProps {
+interface WebTabViewProps {
   paneId: string
   tab: FreeWebTab
   visible: boolean
@@ -102,7 +102,7 @@ interface FreeWebTabViewProps {
   onWebviewReady?: (tabId: string, webContentsId: number) => void
 }
 
-const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
+const WebTabView = forwardRef<WebTabViewHandle, WebTabViewProps>(
   ({ paneId, tab, visible, onNavStateChange, onFaviconChange, onAudibleChange, onWebviewReady }, ref) => {
     const binding = useWebTabStoreBinding(paneId)
     const webviewRef = useRef<Electron.WebviewTag>(null)
@@ -936,6 +936,6 @@ const FreeWebTabView = forwardRef<FreeWebTabViewHandle, FreeWebTabViewProps>(
   }
 )
 
-FreeWebTabView.displayName = 'FreeWebTabView'
+WebTabView.displayName = 'WebTabView'
 
-export default FreeWebTabView
+export default WebTabView

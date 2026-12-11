@@ -6,7 +6,7 @@
 //
 // 卸载流程（防抖 + 复核）：
 //   标签退出实驻集合 → 延迟 EVICT_DELAY_MS → 复核仍非实驻且未休眠 →
-//   调用该标签 FreeWebTabView 暴露的 suspend()（写入 store 快照 + 导航 about:blank）→
+//   调用该标签 WebTabView 暴露的 suspend()（写入 store 快照 + 导航 about:blank）→
 //   store 标记 isHibernated → 渲染层随之卸载 webview。
 // 防抖意义：快速来回切换时避免刚回到标签又被进行中的 suspend 撕毁页面。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -17,7 +17,7 @@ import {
   unregisterWebTab
 } from '../../../services/webviewResourceGovernor'
 import { useAppStore } from '../../../store/appStore'
-import type { FreeWebTabViewHandle } from './FreeWebTabView'
+import type { WebTabViewHandle } from './WebTabView'
 import { useWebTabStoreBinding, type WebTabStoreBinding } from './webTabStoreContext'
 
 const EVICT_DELAY_MS = 1200
@@ -30,9 +30,9 @@ export interface WebTabLruResult {
   /** 标签当前是否应渲染实体 <webview>（含 suspend 进行中的宽限期） */
   shouldMountTab: (tabId: string) => boolean
   /** 注册/注销标签实例句柄（供 suspend/resume 调用） */
-  registerTabHandle: (tabId: string, handle: FreeWebTabViewHandle | null) => void
+  registerTabHandle: (tabId: string, handle: WebTabViewHandle | null) => void
   /** 读取标签实例句柄（地址栏前进/后退/刷新用） */
-  getTabHandle: (tabId: string) => FreeWebTabViewHandle | undefined
+  getTabHandle: (tabId: string) => WebTabViewHandle | undefined
 }
 
 /**
@@ -43,7 +43,7 @@ export interface WebTabLruResult {
 export function useWebTabLRU(pane: FreeWebPaneState, bindingOverride?: WebTabStoreBinding): WebTabLruResult {
   const contextBinding = useWebTabStoreBinding(pane.id)
   const binding = bindingOverride ?? contextBinding
-  const handlesRef = useRef(new Map<string, FreeWebTabViewHandle>())
+  const handlesRef = useRef(new Map<string, WebTabViewHandle>())
   const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
 
   // 温备标签 = 最近两个活跃过的标签。用 React 官方「render 期间调整 state」模式追踪激活变迁：
@@ -178,7 +178,7 @@ export function useWebTabLRU(pane: FreeWebPaneState, bindingOverride?: WebTabSto
   }, [])
 
   const stableRegisterTabHandle = useCallback(
-    (tabId: string, handle: FreeWebTabViewHandle | null): void => {
+    (tabId: string, handle: WebTabViewHandle | null): void => {
       if (handle) {
         handlesRef.current.set(tabId, handle)
         // Governor 配额治理登记（7.1 统一配额池：web 标签不走 WebviewCard/webviewRefs 通道）
@@ -191,7 +191,7 @@ export function useWebTabLRU(pane: FreeWebPaneState, bindingOverride?: WebTabSto
     [pane.id]
   )
 
-  const stableGetTabHandle = useCallback((tabId: string): FreeWebTabViewHandle | undefined => {
+  const stableGetTabHandle = useCallback((tabId: string): WebTabViewHandle | undefined => {
     return handlesRef.current.get(tabId)
   }, [])
 
@@ -206,11 +206,11 @@ export function useWebTabLRU(pane: FreeWebPaneState, bindingOverride?: WebTabSto
       // 未休眠非实驻：仅 suspend 进行中的宽限期（实例仍存在）保留挂载
       return handlesRef.current.has(tabId)
     },
-    // 稳定引用仅为下游 memo 收益（FreeWebTabStrip 的 getTabHandle prop）；
+    // 稳定引用仅为下游 memo 收益（WebTabStrip 的 getTabHandle prop）；
     // 宿主侧 ref 回调仍是内联箭头、useImperativeHandle 句柄随渲染重建，
     // churn 无害：同一 commit 内摘除即重登记，注册表不会出现空窗期。
     registerTabHandle: stableRegisterTabHandle,
-    // 右键菜单/地址栏消费：稳定引用供 FreeWebTabStrip memo 生效（本方法即主要受益点）
+    // 右键菜单/地址栏消费：稳定引用供 WebTabStrip memo 生效（本方法即主要受益点）
     getTabHandle: stableGetTabHandle
   }
 }

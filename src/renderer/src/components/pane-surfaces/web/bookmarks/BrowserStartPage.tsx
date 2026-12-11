@@ -4,7 +4,6 @@ import type {
   BrowserBookmarkLink,
   BrowserBookmarkShortcut
 } from '../../../../../../shared/types/browserBookmarks'
-import { useFreeWorkbenchStore } from '../../../../store/freeWorkbenchStore'
 import { useBrowserBookmarksStore } from '../../../../store/browserBookmarksStore'
 import ConfirmModal from '../../../ConfirmModal'
 import { AppIcon } from '../../../icons/AppIcon'
@@ -40,6 +39,10 @@ export interface BrowserStartPageProps {
   onOpen: (url: string, newTab: boolean) => void
   /** 宿主面板绑定（P0-2 联想的已打开标签候选与新开标签通道） */
   binding: WebTabStoreBinding
+  /** 搜索引擎偏好（用户级全局偏好，由宿主注入；缺省回落默认引擎） */
+  searchEngine?: string
+  /** 切换搜索引擎偏好（宿主注入） */
+  onSearchEngineChange?: (engine: string) => void
 }
 
 type BookmarkContextTarget =
@@ -202,9 +205,15 @@ function BookmarkIconContextMenu({
   )
 }
 
-function SearchEngineSwitch({ compact }: { compact: boolean }): JSX.Element {
-  const engine = useFreeWorkbenchStore((state) => state.webSearchEngine) || DEFAULT_WEB_SEARCH_ENGINE
-  const setWebSearchEngine = useFreeWorkbenchStore((state) => state.setWebSearchEngine)
+function SearchEngineSwitch({
+  compact,
+  engine,
+  onSelect
+}: {
+  compact: boolean
+  engine: string
+  onSelect: (engine: string) => void
+}): JSX.Element {
 
   return (
     <div className="flex items-center justify-center gap-1.5">
@@ -215,7 +224,7 @@ function SearchEngineSwitch({ compact }: { compact: boolean }): JSX.Element {
             key={key}
             type="button"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => setWebSearchEngine(key)}
+            onClick={() => onSelect(key)}
             className={`flex items-center rounded-full font-medium transition-colors ${
               compact
                 ? 'h-6 gap-1.5 pl-1.5 pr-2.5 text-caption'
@@ -503,7 +512,9 @@ export function BrowserStartPage({
   compact = false,
   onNavigate,
   onOpen,
-  binding
+  binding,
+  searchEngine,
+  onSearchEngineChange
 }: BrowserStartPageProps): JSX.Element {
   const document = useBrowserBookmarksStore((state) => state.document)
   const loading = useBrowserBookmarksStore((state) => state.loading)
@@ -533,8 +544,7 @@ export function BrowserStartPage({
     binding,
     navigateCurrent: (raw) => onNavigate(raw),
     openNewTab: (raw, background) => {
-      const engine = useFreeWorkbenchStore.getState().webSearchEngine
-      const target = normalizeWebInput(raw, engine)
+      const target = normalizeWebInput(raw, searchEngine)
       if (!target) return
       binding.actions.webAddTab(target, 'user', { activate: !background })
     },
@@ -559,7 +569,11 @@ export function BrowserStartPage({
         }`}
       >
         <div className={`w-full ${compact ? 'max-w-lg' : 'max-w-3xl'}`}>
-          <SearchEngineSwitch compact={compact} />
+          <SearchEngineSwitch
+            compact={compact}
+            engine={searchEngine || DEFAULT_WEB_SEARCH_ENGINE}
+            onSelect={(engine) => onSearchEngineChange?.(engine)}
+          />
 
           <div
             ref={searchPillRef}

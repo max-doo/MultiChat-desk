@@ -9,16 +9,16 @@ import {
   computeLayoutRects,
   countPanes,
   FREE_MAX_PANES
-} from '../../../../shared/utils/freeLayout'
-import type { FreeLayoutTemplate, FreePaneType } from '../../../../shared/types/freeWorkbench'
+} from '../../../../../shared/utils/freeLayout'
+import type { FreeLayoutTemplate, FreePaneType } from '../../../../../shared/types/freeWorkbench'
 import {
   computePresetDirty,
   selectOrderedPanes,
   useFreeWorkbenchStore
-} from '../../store/freeWorkbenchStore'
-import { AppIcon } from '../icons/AppIcon'
-import { FREE_PANE_TYPE_META, FREE_THUMB_GAP } from './freePaneConstants'
-import FreeLayoutManagerPopover from './FreeLayoutManagerPopover'
+} from '../../../store/freeWorkbenchStore'
+import { AppIcon } from '../../icons/AppIcon'
+import { FREE_PANE_TYPE_META, FREE_THUMB_GAP } from '../freePaneConstants'
+import FreeLayoutManagerPopover from '../runtime/FreeLayoutManagerPopover'
 
 type PillPopover = 'manager' | 'presets' | 'add' | null
 

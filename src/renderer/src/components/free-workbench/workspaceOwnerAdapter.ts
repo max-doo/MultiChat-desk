@@ -9,7 +9,7 @@
 import type {
   WorkspaceActivateResult,
   WorkspaceReleaseResult
-} from '../../../../../shared/types/workspaceScope'
+} from '../../../../shared/types/workspaceScope'
 
 interface WorkspaceOwnerBridge {
   activateWorkspaceOwner?: (

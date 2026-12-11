@@ -10,7 +10,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { FreeWebTab } from '../../../../../shared/types/freeWorkbench'
-import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 import { AppIcon } from '../../icons/AppIcon'
 import WebClipActions from '../../webclip/WebClipActions'
 import type { WebClipAdapter } from '../../webclip/useWebClipController'
@@ -22,7 +21,7 @@ import BrowserSiteInfoButton from './BrowserSiteInfoPopover'
 import BrowserDownloadsButton from './BrowserDownloadsButton'
 import { zoomFactorToPercent } from '../../../../../shared/utils/webZoom'
 import { markBrowserNavigation } from '../../../services/browserHistoryBridge'
-import type { FreeWebTabNavState, FreeWebTabViewHandle } from './FreeWebTabView'
+import type { FreeWebTabNavState, WebTabViewHandle } from './WebTabView'
 import type { WebTabStoreBinding } from './webTabStoreContext'
 import type { BrowserZoomControls } from './useBrowserZoom'
 import {
@@ -35,11 +34,17 @@ export interface BrowserAddressBarProps {
   binding: WebTabStoreBinding
   activeTab: FreeWebTab | undefined
   activeNav: FreeWebTabNavState
-  getTabHandle: (tabId: string) => FreeWebTabViewHandle | undefined
+  getTabHandle: (tabId: string) => WebTabViewHandle | undefined
   clipAdapter: WebClipAdapter
   zoom: BrowserZoomControls
   /** 仅自由面板：缩放弹层内提供 Zen 最大化切换按钮 */
   showMaximizeInZoomPopover?: boolean
+  /** 搜索引擎偏好（用户级全局偏好，由宿主注入） */
+  searchEngine?: string
+  /** Zen 最大化当前是否作用于本 pane（宿主注入；仅自由面板传） */
+  maximized?: boolean
+  /** Zen 最大化切换（宿主注入；仅自由面板传） */
+  onToggleMaximize?: () => void
   /** 下载气泡归属判定：只有发起下载的浏览器界面自动展开气泡（P1-2） */
   ownsWcId: (wcId: number) => boolean
 }
@@ -53,6 +58,9 @@ function BrowserAddressBarInner({
   clipAdapter,
   zoom,
   showMaximizeInZoomPopover,
+  searchEngine,
+  maximized = false,
+  onToggleMaximize,
   ownsWcId
 }: BrowserAddressBarProps): JSX.Element {
   const { applyZoomStep } = zoom
@@ -61,8 +69,7 @@ function BrowserAddressBarInner({
   const navigateActiveTab = useCallback(
     (raw: string): void => {
       if (!activeTab) return
-      const engine = useFreeWorkbenchStore.getState().webSearchEngine
-      const target = normalizeWebInput(raw, engine)
+      const target = normalizeWebInput(raw, searchEngine)
       if (!target) return
       const handle = getTabHandle(activeTab.id)
       // 同 URL 输入等同 Chrome 的重新加载；休眠标签则按新导航落 store（reactiveUrl 管道接管）
@@ -72,21 +79,20 @@ function BrowserAddressBarInner({
       }
       binding.actions.webNavigateTab(activeTab.id, target, 'user')
     },
-    [activeTab, getTabHandle, binding]
+    [activeTab, getTabHandle, binding, searchEngine]
   )
 
   // Alt+Enter / 中键新开：normalize 后按前后台语义落 webAddTab（P0-2 联想交互表）
   const openInputInNewTab = useCallback(
     (raw: string, background: boolean): void => {
-      const engine = useFreeWorkbenchStore.getState().webSearchEngine
-      const target = normalizeWebInput(raw, engine)
+      const target = normalizeWebInput(raw, searchEngine)
       if (!target) return
       binding.actions.webAddTab(target, 'user', {
         activate: !background,
         openerTabId: activeTab?.id
       })
     },
-    [activeTab?.id, binding]
+    [activeTab?.id, binding, searchEngine]
   )
 
   const openBrowserUrl = useCallback(
@@ -178,7 +184,7 @@ function BrowserAddressBarInner({
   }, [activeZoomFactor, zoomPopoverOpen])
 
   const zoomPopoverWidth = showMaximizeInZoomPopover ? 216 : 150
-  const maximizedHere = useFreeWorkbenchStore((s) => (showMaximizeInZoomPopover ? s.maximizedPaneId === paneId : false))
+  const maximizedHere = showMaximizeInZoomPopover ? maximized : false
 
   const navButtonClass = useCallback(
     (enabled: boolean): string =>
@@ -381,7 +387,7 @@ function BrowserAddressBarInner({
                     type="button"
                     onClick={() => {
                       setZoomPopoverOpen(false)
-                      useFreeWorkbenchStore.getState().toggleMaximize(paneId)
+                      onToggleMaximize?.()
                     }}
                     title="全屏显示"
                     className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"

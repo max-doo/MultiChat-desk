@@ -38,14 +38,13 @@ import '@xterm/xterm/css/xterm.css'
 import type { FreeTerminalPaneState, FreeTerminalTab } from '../../../../../shared/types/freeWorkbench'
 import type { TerminalSessionInfo, TerminalShellId } from '../../../../../shared/types/terminal'
 import { nextFreeId } from '../../../../../shared/utils/freeLayout'
-import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
 import { openExternalLinkInApp } from '../../../utils/externalLinkRouting'
 import { AppIcon } from '../../icons/AppIcon'
 import WorkspaceDropdownMenu from '../../workbench/WorkspaceDropdownMenu'
 import { useTerminalHost } from './terminalHostContext'
 import { consumeTabBootCommand, releaseTabBootCommand } from './bootCommandRegistry'
 
-export interface FreeTerminalPaneContentProps {
+export interface TerminalPaneContentProps {
   pane: FreeTerminalPaneState
   /** 是否允许关闭面板（最后一个面板不可关） */
   canClose: boolean
@@ -840,7 +839,7 @@ function TerminalTabsMenu({
   )
 }
 
-function FreeTerminalPaneContentInner({
+function TerminalPaneContentInner({
   pane,
   canClose,
   onDragPointerDown,
@@ -848,13 +847,15 @@ function FreeTerminalPaneContentInner({
   headerLeading,
   headerActions,
   kbCompactHeader = false
-}: FreeTerminalPaneContentProps): JSX.Element {
+}: TerminalPaneContentProps): JSX.Element {
   const host = useTerminalHost()
   const updateTerminalPane = host.updateTerminalPane
   const supportsMaximize = host.supportsMaximize && !kbCompactHeader
   const supportsPaneClose = host.supportsPaneClose && !kbCompactHeader
-  // Zen 最大化是 free 专属状态；宿主不支持时按钮隐藏，订阅惰性返回 false
-  const isMaximized = useFreeWorkbenchStore((s) => supportsMaximize && s.maximizedPaneId === pane.id)
+  // Zen 最大化经宿主钩子读取（共享组件不直连自由 store）；钩子必须无条件调用，
+  // 宿主不支持时其实现本身返回 false，按钮另由 supportsMaximize 隐藏。
+  const paneMaximized = host.usePaneMaximized(pane.id)
+  const isMaximized = supportsMaximize && paneMaximized
   const { tabs, activeTabId } = normalizeTabs(pane)
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0]
   // 标签启动命令内存表：Agent 新标签创建时写入，标签关闭时删除。
@@ -1186,5 +1187,5 @@ function FreeTerminalPaneContentInner({
   )
 }
 
-const FreeTerminalPaneContent = memo(FreeTerminalPaneContentInner)
-export default FreeTerminalPaneContent
+const TerminalPaneContent = memo(TerminalPaneContentInner)
+export default TerminalPaneContent

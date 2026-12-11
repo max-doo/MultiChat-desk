@@ -18,16 +18,16 @@
 import { useAppStore } from '../store/appStore'
 import { useFreeWorkbenchStore } from '../store/freeWorkbenchStore'
 import type { WebviewCardRef } from '../components/WebviewCard'
-import type { FreeWebTabViewHandle } from '../components/free/web/FreeWebTabView'
+import type { WebTabViewHandle } from '../components/pane-surfaces/web/WebTabView'
 
 export const WEBVIEW_SOFT_CAP = 6
 export const WEBVIEW_HARD_CAP = 8
 
-/** free web 面板标签注册条目（生命周期由 useWebTabLRU/FreeWebTabView 挂载维护） */
+/** free web 面板标签注册条目（生命周期由 useWebTabLRU/WebTabView 挂载维护） */
 export interface WebTabRegistration {
   paneId: string
   tabId: string
-  handle: FreeWebTabViewHandle
+  handle: WebTabViewHandle
 }
 
 export interface GovernorUnit {
@@ -35,7 +35,7 @@ export interface GovernorUnit {
   key: string
   kind: 'free-ai' | 'free-web-tab' | 'legacy' | 'kb-ai' | 'kb-web-tab'
   ref?: WebviewCardRef
-  handle?: FreeWebTabViewHandle
+  handle?: WebTabViewHandle
   paneId?: string
   tabId?: string
   /** 休眠中不计入活跃配额 */
@@ -449,7 +449,7 @@ export function initWebviewResourceGovernor(): () => void {
 }
 
 /** 登记/注销 free web 面板标签实例（useWebTabLRU 经 handle 注册时同步） */
-export function registerWebTab(paneId: string, tabId: string, handle: FreeWebTabViewHandle): void {
+export function registerWebTab(paneId: string, tabId: string, handle: WebTabViewHandle): void {
   tabRegistry.set(`${paneId}::${tabId}`, { paneId, tabId, handle })
 }
 
@@ -458,7 +458,7 @@ export function unregisterWebTab(paneId: string, tabId: string): void {
 }
 
 /** 读取已登记的 web 标签实例句柄（回页批量唤醒等治理入口用）；未登记返回 undefined */
-export function getWebTabHandle(paneId: string, tabId: string): FreeWebTabViewHandle | undefined {
+export function getWebTabHandle(paneId: string, tabId: string): WebTabViewHandle | undefined {
   return tabRegistry.get(`${paneId}::${tabId}`)?.handle
 }
 

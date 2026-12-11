@@ -23,7 +23,7 @@ import { WEBCLIP_START_FLOW_EVENT, type WebClipStartFlowDetail } from './webclip
 import {
   WEB_SEARCH_ENGINES,
   webSearchEngineUrlPrefix
-} from './free/web/webTabUtils'
+} from './pane-surfaces/web/webTabUtils'
 
 export { copyImageElementToClipboard }
 

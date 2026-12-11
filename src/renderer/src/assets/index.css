@@ -87,7 +87,7 @@ body {
 
 /* 自由工作台拖拽/分割条拖动期间：压制 OOP <webview> 指针事件，
    否则指针移入 webview 后宿主文档收不到 move/up 事件导致拖拽卡死（文档 4.3-1）。
-   由 useFreePaneDrag / FreeSplitHandles 在拖拽开始与三路兜底清理时切换该属性。 */
+   由 free-workbench/runtime 的 useFreePaneDrag / FreeSplitHandles 在拖拽开始与三路兜底清理时切换该属性。 */
 body[data-free-pane-dragging] webview {
   pointer-events: none !important;
 }
@@ -96,7 +96,7 @@ body[data-free-pane-dragging] webview {
    而 transform / filter / backdrop-filter / perspective / contain / content-visibility
    都可能在祖先上形成 fixed 包含块（实测 .glass-panel 的 backdrop-filter 会把视频
    裁剪回原面板区域）。全屏期间其他布局全被覆盖，统一中和这些属性无视觉代价；
-   退出全屏后类移除、样式自动恢复。body 类由 FreeWebTabView 的 enter/leave 监听维护。 */
+   退出全屏后类移除、样式自动恢复。body 类由 WebTabView 的 enter/leave 监听维护。 */
 body.web-html-fullscreen * {
   transform: none !important;
   filter: none !important;
@@ -1898,7 +1898,7 @@ webview[tabindex="-1"] {
 }
 
 /* ─── 自由工作台 Layer 3：面板级容器查询收敛（第五章） ───────────────────
-   容器解析链：FreePaneHost 内层卡片（containerType: inline-size）；
+   容器解析链：free-workbench/runtime 的 FreePaneHost 内层卡片（containerType: inline-size）；
    file 面板对「面板宽度」判定，故规则用后代选择器挂在该容器之外（同层规则即可命中）。 */
 
 /* file 面板 ≤540px：展开的目录树从布局列切换为覆盖文档上方的浮层抽屉，

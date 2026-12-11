@@ -70,7 +70,7 @@ import { setLegacyWorkbenchStoreApi, usePaneStoreSelector } from './workbenchPan
 import {
   activateWorkspaceOwnerAdapter,
   releaseWorkspaceOwnerAdapter
-} from '../components/free/file/workspaceOwnerAdapter'
+} from '../components/free-workbench/workspaceOwnerAdapter'
 import { nextFreeId } from '../../../shared/utils/freeLayout'
 import { markBrowserNavigation } from '../services/browserHistoryBridge'
 import type { BrowserHistoryNavigationSource } from '../../../shared/types/browserHistory'
@@ -358,7 +358,7 @@ export interface KbBrowserTabSnapshot {
   isHibernated?: boolean
   hibernatedSnapshot?: { url: string; scrollY?: number } | null
   zoomFactor?: number
-  /** 标签静音（随快照持久化；LRU/休眠重建后由 FreeWebTabView 重放） */
+  /** 标签静音（随快照持久化；LRU/休眠重建后由 WebTabView 重放） */
   audioMuted?: boolean
   /** 来源标签 id（运行态语义，不主动持久化）：关闭激活标签后的回退目标与插入位置依据 */
   openerTabId?: string

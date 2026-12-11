@@ -13,31 +13,31 @@ import type {
   FreeMindmapPaneState,
   FreePaneState,
   FreePaneType
-} from '../../../../shared/types/freeWorkbench'
-import type { LayoutEdge } from '../../../../shared/utils/freeLayout'
-import { useFreeWorkbenchStore } from '../../store/freeWorkbenchStore'
-import { useAppStore } from '../../store/appStore'
-import { AppIcon } from '../icons/AppIcon'
-import WebviewCard, { type WebviewCardRef } from '../WebviewCard'
-import type { WebviewHibernationStore } from '../../hooks/useWebviewLifecycle'
-import { admitAutoResume } from '../../services/webviewResourceGovernor'
-import { FREE_PANE_TYPE_META } from './freePaneConstants'
+} from '../../../../../shared/types/freeWorkbench'
+import type { LayoutEdge } from '../../../../../shared/utils/freeLayout'
+import { useFreeWorkbenchStore } from '../../../store/freeWorkbenchStore'
+import { useAppStore } from '../../../store/appStore'
+import { AppIcon } from '../../icons/AppIcon'
+import WebviewCard, { type WebviewCardRef } from '../../WebviewCard'
+import type { WebviewHibernationStore } from '../../../hooks/useWebviewLifecycle'
+import { admitAutoResume } from '../../../services/webviewResourceGovernor'
+import { FREE_PANE_TYPE_META } from '../freePaneConstants'
 import { useFreePaneDrag, type FreePaneDragPointerEvent } from './useFreePaneDrag'
 import FreePaneContextMenu from './FreePaneContextMenu'
-import FreeFilePaneContent from './file/FreeFilePaneContent'
-import FreeAgentPaneContent from './agent/FreeAgentPaneContent'
-import FreeWebPaneContent from './web/FreeWebPaneContent'
-import FreeMindmapPaneContent from './FreeMindmapPaneContent'
-import FreeTerminalPaneContent from './terminal/FreeTerminalPaneContent'
-import ConfirmModal from '../ConfirmModal'
-import { getOrCreateFilePaneStore } from '../../store/workbenchStore'
-import { modShortcutLabel } from '../../utils/shortcutLabels'
-import { WorkbenchFilePaneProvider } from '../../store/workbenchPaneContext'
+import FreeFilePaneContent from '../content/FreeFilePaneContent'
+import FreeAgentPaneContent from '../content/FreeAgentPaneContent'
+import FreeWebPaneContent from '../content/FreeWebPaneContent'
+import FreeMindmapPaneContent from '../content/FreeMindmapPaneContent'
+import TerminalPaneContent from '../../pane-surfaces/terminal/TerminalPaneContent'
+import ConfirmModal from '../../ConfirmModal'
+import { getOrCreateFilePaneStore } from '../../../store/workbenchStore'
+import { modShortcutLabel } from '../../../utils/shortcutLabels'
+import { WorkbenchFilePaneProvider } from '../../../store/workbenchPaneContext'
 import { useStore } from 'zustand'
-import { FREE_FILE_SPLITTER_NET_WIDTH } from './freePaneConstants'
-import WorkspaceDropdownMenu from '../workbench/WorkspaceDropdownMenu'
-import WorkspaceMenuContent from '../workbench/WorkspaceMenuContent'
-import { useMarkdownBlockDrag, peekMarkdownBlockDrag } from '../workbench/markdown/blockDragState'
+import { FREE_FILE_SPLITTER_NET_WIDTH } from '../freePaneConstants'
+import WorkspaceDropdownMenu from '../../workbench/WorkspaceDropdownMenu'
+import WorkspaceMenuContent from '../../workbench/WorkspaceMenuContent'
+import { useMarkdownBlockDrag, peekMarkdownBlockDrag } from '../../workbench/markdown/blockDragState'
 
 /** 拖拽中落点预览盒的几何（与原型一致的半区/中心区提示） */
 function dropOverlayStyle(edge: LayoutEdge): CSSProperties {
@@ -1039,7 +1039,7 @@ function FreePaneHostInner({
           </div>
         )}
         {pane.type === 'terminal' && (
-          <FreeTerminalPaneContent
+          <TerminalPaneContent
             pane={pane}
             canClose={canClose}
             onDragPointerDown={onDragPointerDown}

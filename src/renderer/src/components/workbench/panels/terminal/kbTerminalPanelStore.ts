@@ -1,7 +1,7 @@
 // 知识库终端面板的宿主适配层（主/副双栏 redesign）
 //
 // 终端面板的标签状态落在 workbenchStore.panelTerminal[panelId]（持久化进
-// workbench_kbPanels 快照），下层件（FreeTerminalPaneContent）期望
+// workbench_kbPanels 快照），下层件（TerminalPaneContent）期望
 // freeWorkbenchStore 的宿主契约。本文件把面板切片包装成 TerminalPaneHost：
 // 标签操作逐一对齐 free.updateTerminalPane 语义；刻意裁剪与浏览器面板同原则——
 // 无 Zen 最大化、无面板级关闭按钮（关闭语义由面板 chrome/dock 承担）。
@@ -13,7 +13,7 @@
 import { useWorkbenchStore, type KbTerminalSlotSnapshot } from '../../../../store/workbenchStore'
 import { nextFreeId } from '../../../../../../shared/utils/freeLayout'
 import type { FreeTerminalTab } from '../../../../../../shared/types/freeWorkbench'
-import type { TerminalPaneHost } from '../../../free/terminal/terminalHostContext'
+import type { TerminalPaneHost } from '../../../pane-surfaces/terminal/terminalHostContext'
 
 /** 面板终端的 host 键空间：与自由面板 id 天然隔离（kb-panel-{panelId}） */
 export function kbTerminalPaneId(panelId: string): string {
@@ -58,6 +58,7 @@ export function createKbTerminalHost(
     },
     closePane: resetToFreshTab,
     supportsMaximize: false,
+    usePaneMaximized: () => false,
     toggleMaximize: () => undefined,
     clearMaximizeIfActive: () => false,
     supportsPaneClose: false,
