@@ -23,6 +23,8 @@ export interface OmniboxControllerOptions {
   openNewTab: (url: string, background: boolean) => void
   /** 失焦与第二段 Esc 的基准文本（地址栏=当前页展示地址；起始页=''） */
   baselineText: () => string
+  /** 失焦时是否把输入框复位到基准文本；起始页设为 false，保留草稿与切换引擎前的输入 */
+  resetOnBlur?: boolean
 }
 
 export interface OmniboxDropdownState {
@@ -69,7 +71,7 @@ function looksLikeUrlInput(raw: string): boolean {
 }
 
 export function useOmniboxController(options: OmniboxControllerOptions): OmniboxController {
-  const { binding, navigateCurrent, openNewTab, baselineText } = options
+  const { binding, navigateCurrent, openNewTab, baselineText, resetOnBlur = true } = options
 
   const inputRef = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState('')
@@ -287,10 +289,11 @@ export function useOmniboxController(options: OmniboxControllerOptions): Omnibox
   const handleBlur = useCallback((): void => {
     focusedRef.current = false
     closeDropdown()
+    if (!resetOnBlur) return
     // 失焦复位到基准文本（地址栏场景：放弃未提交的输入回到当前页地址）
     setValue(baselineRef.current())
     typedTextRef.current = baselineRef.current()
-  }, [closeDropdown])
+  }, [closeDropdown, resetOnBlur])
 
   const dropdown = useMemo<OmniboxDropdownState | null>(() => {
     if (!open || !typedTextRef.current.trim()) return null

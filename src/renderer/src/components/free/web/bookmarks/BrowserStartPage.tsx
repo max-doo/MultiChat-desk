@@ -214,6 +214,7 @@ function SearchEngineSwitch({ compact }: { compact: boolean }): JSX.Element {
           <button
             key={key}
             type="button"
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => setWebSearchEngine(key)}
             className={`flex items-center rounded-full font-medium transition-colors ${
               compact
@@ -537,7 +538,9 @@ export function BrowserStartPage({
       if (!target) return
       binding.actions.webAddTab(target, 'user', { activate: !background })
     },
-    baselineText: () => ''
+    baselineText: () => '',
+    // 起始页搜索框是常驻草稿：切搜索引擎按钮会抢焦点，失焦不能清空已输入内容
+    resetOnBlur: false
   })
 
   const groups = useMemo(
