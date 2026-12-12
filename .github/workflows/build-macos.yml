@@ -1,0 +1,65 @@
+name: Build macOS DMG
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    env:
+      # 验证期不签名；避免 electron-builder 在 CI 中自动寻找本机证书
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # logo.icns / tray icon 是 gitignored 的生成物，打包前必须在 macOS 上重建
+      - name: Generate macOS icon assets
+        run: pnpm run generate:mac-assets
+
+      - name: Build app bundles
+        run: pnpm run build
+
+      - name: Package DMG
+        run: pnpm exec electron-builder --mac dmg --${{ matrix.arch }} --config electron-builder.yml --publish never
+
+      - name: Write checksum
+        run: shasum -a 256 dist/*.dmg | tee "dist/SHA256SUMS-macos-${{ matrix.arch }}.txt"
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiDeck-macOS-${{ matrix.arch }}
+          path: |
+            dist/*.dmg
+            dist/SHA256SUMS-macos-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 7

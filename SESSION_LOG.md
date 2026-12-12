@@ -2,6 +2,14 @@
 
 ## 2026-12-12
 
+### 23:37 | Codex
+
+- done: 新增 macOS DMG 的 GitHub Actions 双架构构建 workflow
+- context: 验证期保持未签名；需在 macOS 上生成 gitignored 的 logo.icns 与 tray icon
+- decision: 使用 macos-15（arm64）与 macos-15-intel（x64）矩阵，按架构分 runner 构建，避免跨架构原生依赖缺失；workflow_dispatch 手动触发
+- added:
+  - `.github/workflows/build-macos.yml`
+
 ### 21:53 | Antigravity
 
 - done: 将 Markdown 行内代码从自定义 inlineCode 容器节点迁移为标准 code style Mark (inclusive: false)
