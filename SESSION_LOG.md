@@ -2,6 +2,109 @@
 
 ## 2026-12-12
 
+### 21:53 | Antigravity
+
+- done: 将 Markdown 行内代码从自定义 inlineCode 容器节点迁移为标准 code style Mark (inclusive: false)
+- decision: 按方案 B 放弃 inlineCode 容器节点与输入路径逃逸窗口，改为覆写 BlockNote code style mark（inclusive: false, code: true, spellcheck=false，禁用原生 input/paste rules 由 mcInputRules/pasteWiring 接管）；editorFacade.getInlineFormatState 对非空选区补 rangeHasMark 弥补 getActiveStyles() 在右端点返回 false 的行为
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/pasteWiring.ts`
+  - `src/renderer/src/components/workbench/markdown/api/facadeTypes.ts`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.test.ts`
+  - `src/renderer/src/components/workbench/markdown/api/editorFacade.test.ts`
+  - `src/renderer/src/components/workbench/markdown/harness/schemaParity.test.ts`
+  - `src/renderer/src/components/workbench/markdown/harness/endToEnd.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/pasteWiring.test.ts`
+  - `src/renderer/src/components/workbench/markdown/api/probe.test.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/pmTextModel.test.ts`
+  - `src/renderer/src/components/workbench/markdown/consumers/footnoteState.test.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/pureLogic.test.ts`
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+- lesson(promoted): BlockNote getActiveStyles() 在非空选区仅读 $to.marks()，对于 inclusive: false 的 code mark 右边界会漏判激活态，需结合 doc.rangeHasMark(from, to, codeMark)
+
+### 20:24 | agent
+
+- done: 收窄行内代码逃逸窗口的失效按键：仅导航/编辑键（方向键/Home/End/PageUp/PageDown/Backspace/Delete/Escape/Enter）清窗口，修饰键与输入法键（Shift/CapsLock/Process/IME/Dead）不再清窗口；补回归用例
+- context: 生产真实编辑器运行时探针显示窗口与回车路径正常；生产同款 schema+扩展的隔离克隆也能逃逸，差异只剩 React 视图/UX 插件族层
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.test.ts`
+- lesson(promoted): 行内代码逃逸窗口的失效条件必须用按键白名单，不能用 key.length>1 启发式：闭合后下一个字符常需 Shift 或走输入法，修饰键/输入法键 keydown 会提前清窗口，字符又落进代码里，表现为间歇复现
+- unresolved: 逃逸窗口在 React 视图 + UX 插件族下的间歇失效尚未在隔离环境复现；生产探针仍挂在运行实例上（重载即失效），复现时可读 window.__mcDebug
+
+### 20:05 | agent
+
+- done: 选区整块高亮扩展到高亮块（callout）与表格（table）：callout 整卡染色并抑制块内文字级选区；表格单元格填充选区色 + 整表 1.5px 蓝色外框，与用户给定的参照观感一致
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/selectionHighlight.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/selectionHighlight.test.ts`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- lesson: BlockNote 表格块的内容类型是 table，单元格用元素选择器 td/th 命中比依赖主题 class 名（PlaygroundEditorTheme__tableCell）稳健；整表选中观感=td 铺 linear-gradient 底色 + table 加 outline，同时必须把 td 内 ::selection 置透明，否则字形碎块会盖在整块底色上
+
+### 20:03 | agent
+
+- done: 修复行内代码转换后继续键入落进代码内部的问题：保留 content:'plain' 可进入编辑，新增逃逸窗口（handleTextInput 显式插入点 + appendTransaction 搬移 IME 文本 + mousedown/导航键失效）
+- decision: 不做成原子节点（保留点击进代码逐字编辑，对齐飞书行为），用一次性逃逸窗口；真实浏览器 CDP 探针验证 6 场景全通过
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.test.ts`
+- lesson(promoted): inlineCode 是 content:'plain'（PM text*，非原子）：节点之后与代码内容末尾在 DOM 同一视觉位置，PM selectionToDOM/beforeinput 一律 bias -1 归属为内部末尾，手工改 DOM 选区无效，只能在输入路径显式指定插入点
+- unresolved: markdown harness e2e 26 个用例因 scratch/markdown-inventory/corpus 语料缺失而失败（环境既有，与本次改动无关）
+
+### 19:56 | agent
+
+- done: 选区整块高亮补齐：代码块行号槽 .mc-codeblock-gutter 自带不透明底色导致选中时留白，改为选中期透明；图片块（customImage）加入整块白名单并用 [data-mc-image-src]::after 覆盖层染色；插件由 inlineChipSelection 更名为 selectionHighlight（含 hr/公式块/代码块/图片块）
+- context: vitest selectionHighlight.test.ts 8/8；headless Chrome 探针确认行号槽与图片覆盖层生效；tsc web 仅剩用户并行编辑中的 inputRules.ts 3 处报错，与本次改动无关
+- added:
+  - `src/renderer/src/components/workbench/markdown/plugins/selectionHighlight.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/selectionHighlight.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/nodes/wikiLinkRuntime.ts`
+- removed:
+  - `src/renderer/src/components/workbench/markdown/plugins/inlineChipSelection.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/inlineChipSelection.test.ts`
+- lesson: 给块级元素铺设选区底色时，块内部自带不透明底色的子元素（代码块行号槽 .mc-codeblock-gutter、图片本体）会吃掉父级底色，必须逐层补规则；图片这类替换元素只能用 position:absolute 的 ::after 覆盖层染色
+
+### 19:45 | agent
+
+- done: 行内 chip 选中态改为整块底色高亮（替代文字级 ::selection 碎块）：新增 plugins/inlineChipSelection decoration 插件（选区命中的 wikiLink/inlineEquation 原子节点打 mc-inline-chip-selected class）+ bnTheme.css 选中底色规则；还原上一版的 select-text 为 select-none
+- context: chip 内部保持 select-none 抑制文字级底色，整块底色由 decoration class 驱动；vitest markdown 全量 61/63 文件通过，irRoundtrip/endToEnd 的 4 个语料文件（scratch/markdown-inventory/corpus）本机缺失属既有环境缺口
+- added:
+  - `src/renderer/src/components/workbench/markdown/plugins/inlineChipSelection.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/inlineChipSelection.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/nodes/wikiLinkRuntime.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/inlineEquationInline.tsx`
+- lesson: PM 的节点装饰 class 经 patchAttributes 以 classList 增删（prosemirror-view 源码实证），不会覆盖节点视图自带 class；行内原子 chip 的『选中』语义只能由 decoration 投影实现（CSS 无法感知节点是否落在选区内），原生 ::selection 在 contenteditable=false + user-select:none 上不会绘制
+
+### 19:35 | agent
+
+- done: 修复 Markdown 编辑器内双向链接 chip 与行内公式 chip 选中时无选区背景高亮的问题：两个 chip 均为 contenteditable=false 的 inline atom，user-select:none（wikiLink 自带 select-none，行内公式继承 workbench 根容器 select-none）会让 Chrome 跳过 ::selection 绘制，改为显式 select-text
+- context: workbench 根容器 WorkbenchPage 带 select-none；验证方式：headless Chrome 探针（祖先 none + contenteditable + atom>chip 嵌套）+ eslint + tsc web + pnpm run build 通过
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/wikiLinkRuntime.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/inlineEquationInline.tsx`
+- lesson: contenteditable 内的非编辑原子节点（contenteditable=false/atom inline）不享受『可编辑正文强制可选』的浏览器豁免：祖先 select-none 会让其选区背景完全不绘制；需要在这些原子节点上显式 user-select:text（Tailwind select-text）。headless Chrome（--headless=new --screenshot）配合页内 Selection API 可复现并验证该类选区绘制问题
+
+### 19:32 | agent
+
+- done: 修复 workbench markdown 空表格源码/预览往返丢行 bug：isTableRowDivider 允许零连字符，导致全空行被误判为分隔行
+- decision: 只改解析层 isTableRowDivider（GFM 要求分隔单元格至少一个连字符），保留尾随空白容忍；inputRuleLogic.isTableRowDividerInput 同源缺陷未在本次改动范围
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irParse.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irSyntax.test.ts`
+- lesson(promoted): isTableRowDivider 扫描中 while(line[j]==='-') 可匹配零次，全空行 |  |  | 会被判为分隔行；assembleTables 遇分隔行只标前一行为表头并丢弃该行，于是空表格往返后只剩表头，后续在表头上新建的行又被逐行误标表头（每行后都输出分隔行）。判定分隔行必须要求每个单元格至少一个 -
+- unresolved: inputRuleLogic.ts 的 isTableRowDividerInput 存在同样的零连字符缺陷（键入全空行+空格会被判为分隔行），待用户确认是否一并修复
+
 ### 19:18 | Antigravity
 
 - done: 完成 Markdown 粘贴与最小转义 P0+P1 综合治理：补齐 inlineCode/sup/sub/highlight 的 HTML parse 规则及 divider/image/code mark 到 IR 的桥接；将双链([[note]])、文件嵌入(![[file]])、callout、==高亮==、行内代码、图片、分隔线、标题/列表/引用/GFM与HTML表格等显式 Markdown 语法统一纳入 irParse 粘贴直通链，并对未命中语法的普通纯文本关闭 BN plainTextAsMarkdown 以防尖括号标签被吞与下划线误转斜体；将 irSerialize escapePlainText 收窄为最小上下文转义（消除常规 [0]/Promise<T>/C:\path/~100/2*3/A&B 变数字实体与冗余反斜杠）并补齐 GFM 表格单元格 \| 转义与 [[doc|alias]] 保护
