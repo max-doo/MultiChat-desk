@@ -32,7 +32,7 @@
  * 本 spec 用更直接的等价物：enter:'line-break'（块内换行）+ isolating:false。
  * Shift-Enter 落进默认「退出到块后新段落」语义，与 BN 默认一致。
  */
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactCustomBlockFrameProps, ReactCustomBlockRenderProps } from '@blocknote/react'
 import { createReactBlockSpec } from '@blocknote/react'
@@ -43,6 +43,12 @@ import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
 import { useSurfaceActive } from '../../../../store/workbenchPaneContext'
 import { isMermaidLanguage, MermaidLightbox, MermaidPreview } from '../../mermaid'
 import {
+  computeHtmlPreviewStageHeight,
+  HtmlPreview,
+  HtmlPreviewLightbox,
+  isHtmlLanguage
+} from '../../htmlPreview'
+import {
   clearBlockSelection,
   deleteSelectedBlockById,
   isBlockSelectedInEditor,
@@ -51,6 +57,7 @@ import {
   selectSingleBlockById
 } from '../core/blockSelection'
 import { cancelCodeGutterMeasure, scheduleCodeGutterMeasure, type CodeGutterPmView } from './codeGutterScheduler'
+import { shouldForceNoWrap } from './codeBlockWrap'
 
 export const codeBlockConfig = {
   type: 'codeBlock' as const,
@@ -108,7 +115,8 @@ const LANGUAGE_ENTRIES: readonly LanguageEntry[] = [
   { id: 'tsx', label: 'TSX', aliases: [] },
   { id: 'json', label: 'JSON', aliases: [] },
   { id: 'css', label: 'CSS', aliases: [] },
-  { id: 'markup', label: 'HTML', aliases: ['html', 'xml', 'svg'] },
+  { id: 'html', label: 'HTML', aliases: ['htm'] },
+  { id: 'xml', label: 'XML', aliases: ['svg', 'markup'] },
   { id: 'python', label: 'Python', aliases: ['py'] },
   { id: 'bash', label: 'Bash', aliases: ['sh', 'shell', 'zsh'] },
   { id: 'yaml', label: 'YAML', aliases: ['yml'] },
@@ -272,33 +280,45 @@ function CodeBlockRender(props: ReactCustomBlockRenderProps<typeof codeBlockConf
 function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig>): JSX.Element {
   const rawLanguage = String(props.block.props.language ?? '')
   const isMermaid = isMermaidLanguage(rawLanguage)
+  const isHtml = isHtmlLanguage(rawLanguage)
+  const previewKind: 'mermaid' | 'html' | null = isMermaid ? 'mermaid' : isHtml ? 'html' : null
   const isDarkCanvas = useIsMarkdownDarkCanvas()
   const surfaceActive = useSurfaceActive()
   const codeText = plainContentText(props.block.content)
   const lineCount = lineCountOf(codeText)
   const foldable = lineCount > CODE_FOLD_THRESHOLD_LINES
+  // 超长单行强制不换行：判定只依赖内容，用户偏好 state 保持独立——
+  // 内容变短（删除 base64 等）后自动回落用户原本的换行选择。
+  // 按 codeText 记忆：每次按键后整块文本变化，重扫全文会变成每键一次的固定开销
+  // （20 万字符实测约 5ms），内容不变时复用上一次判定。
+  const forceNoWrap = useMemo(() => shouldForceNoWrap(codeText), [codeText])
   // 挂载时按行数定初始折叠态；编辑过程不自动折叠（输入行数增长不打断打字）
   const [collapsed, setCollapsed] = useState(() => lineCount > CODE_FOLD_THRESHOLD_LINES)
-  // Mermaid 视图模式：仅保留「预览」与「源码」两种模式（在同一代码块内切换）。
+  // Mermaid / HTML 视图模式：仅保留「预览」与「源码」两种模式（在同一代码块内切换）。
   // 已有内容默认进入「预览」，新建空块默认进入「源码」便于立即输入。
   // 关键不变量：任何视图下都保持 body / slotRef 在 DOM 中挂载（preview 态仅用 CSS 隐藏），
   // 避免卸载 ProseMirror contentDOM 导致选区、撤销历史或编辑器节点视图失联。
-  const [mermaidView, setMermaidView] = useState<'preview' | 'code'>(() =>
-    isMermaid && codeText.trim().length > 0 ? 'preview' : 'code'
+  const [previewView, setPreviewView] = useState<'preview' | 'code'>(() =>
+    previewKind && codeText.trim().length > 0 ? 'preview' : 'code'
   )
   const [renderedSvg, setRenderedSvg] = useState<string | null>(null)
   const [lightboxSvg, setLightboxSvg] = useState<string | null>(null)
   const [mermaidFoldable, setMermaidFoldable] = useState(false)
   const [mermaidCollapsed, setMermaidCollapsed] = useState(true)
+  const [htmlNaturalHeight, setHtmlNaturalHeight] = useState<number | null>(null)
+  const [htmlCollapsed, setHtmlCollapsed] = useState(true)
+  const [htmlReloadNonce, setHtmlReloadNonce] = useState(0)
+  const [htmlLightboxOpen, setHtmlLightboxOpen] = useState(false)
   const [selectionState, setSelectionState] = useState<{ inSelection: boolean; isSingle: boolean }>(() => ({
     inSelection: isBlockSelectedInEditor(props.editor, props.block.id),
     isSingle: readSingleSelectedBlockId(props.editor) === props.block.id
   }))
-  const prevIsMermaidRef = useRef(isMermaid)
+  const prevPreviewKindRef = useRef(previewKind)
   // 换行模式是纯视图偏好（默认自动换行）：不落盘、不进文档 JSON——
   // markdown 序列化无对应语义，写盘会在往返后成为幽灵数据。
   // 不换行态行号仍按逻辑行对齐（wrapped 视觉行不分配行号，对齐 VS Code 惯例）。
-  const [wrap, setWrap] = useState(readWrapPreference)
+  const [wrapPref, setWrapPref] = useState(readWrapPreference)
+  const wrap = wrapPref && !forceNoWrap
   const [pickerAnchor, setPickerAnchor] = useState<DOMRect | null>(null)
   const [copied, setCopied] = useState(false)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -318,20 +338,25 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
   const editable = props.editor.isEditable
 
   useEffect(() => {
-    if (isMermaid && !prevIsMermaidRef.current) {
-      setMermaidView(codeText.trim().length > 0 ? 'preview' : 'code')
+    if (previewKind && prevPreviewKindRef.current !== previewKind) {
+      setPreviewView(codeText.trim().length > 0 ? 'preview' : 'code')
     }
     if (!isMermaid) {
       setRenderedSvg(null)
       setLightboxSvg(null)
       setMermaidFoldable(false)
     }
-    prevIsMermaidRef.current = isMermaid
-  }, [isMermaid, codeText])
+    if (!isHtml) {
+      setHtmlNaturalHeight(null)
+      setHtmlLightboxOpen(false)
+      setHtmlReloadNonce(0)
+    }
+    prevPreviewKindRef.current = previewKind
+  }, [previewKind, isMermaid, isHtml, codeText])
 
   // 测量 Mermaid 预览画布未钳制的自然高度：超过代码块折叠高度阈值时允许折叠与内部滚动
   useLayoutEffect(() => {
-    if (!isMermaid || mermaidView !== 'preview') {
+    if (!isMermaid || previewView !== 'preview') {
       setMermaidFoldable(false)
       return
     }
@@ -345,7 +370,7 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
     const observer = new ResizeObserver(measureHeight)
     observer.observe(contentEl)
     return () => observer.disconnect()
-  }, [isMermaid, mermaidView, renderedSvg, codeText])
+  }, [isMermaid, previewView, renderedSvg, codeText])
 
   useEffect(() => {
     if (mermaidCollapsed && mermaidStageRef.current) {
@@ -365,8 +390,10 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
   // - 定位用 posAtDOM(contentDOM, 0) 的 DOM 直接映射，不再全文扫描；
   // - 视口外的块保持未测量静态行号槽，滚动接近后由共享 scroll 监听补测
   //   （行号对不折行的逻辑行始终正确，只有折行续行的对齐精度依赖测量）。
+  const inPreviewMode = (isMermaid || isHtml) && previewView === 'preview'
+
   useLayoutEffect(() => {
-    if (!wrap || (isMermaid && mermaidView === 'preview')) {
+    if (!wrap || inPreviewMode) {
       cancelCodeGutterMeasure(props.block.id)
       setGutterGeometry(null)
       return
@@ -408,7 +435,7 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
     return () => {
       cancelCodeGutterMeasure(props.block.id)
     }
-  }, [wrap, codeText, props.editor, props.block.id, isMermaid, mermaidView])
+  }, [wrap, codeText, props.editor, props.block.id, inPreviewMode])
 
   // 进入折叠态时容器内滚动复位到顶部——保留展开中途的 scrollTop 会让折叠
   // 视图落在内容中段，视觉上像「开头被吃掉」，与折叠的预览语义不符
@@ -433,8 +460,10 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
   }, [props.editor, props.block.id])
 
   useEffect(() => {
-    if (!surfaceActive || !selectionState.isSingle || lightboxSvg !== null) return
-    const inMermaidPreview = isMermaid && mermaidView === 'preview'
+    if (!surfaceActive || !selectionState.isSingle || lightboxSvg !== null || htmlLightboxOpen) return
+    const inMermaidPreview = isMermaid && previewView === 'preview'
+    const inHtmlPreview = isHtml && previewView === 'preview'
+    const hasNonEmptyCode = codeText.trim().length > 0
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (pickerAnchor !== null) return
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
@@ -449,18 +478,26 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
         deleteSelectedBlockById(props.editor, props.block.id)
         return
       }
-      if (event.code === 'Space' && inMermaidPreview) {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        if (renderedSvg) {
-          setLightboxSvg(renderedSvg)
+      if (event.code === 'Space') {
+        if (inMermaidPreview) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          if (renderedSvg) {
+            setLightboxSvg(renderedSvg)
+          }
+          return
         }
-        return
+        if (inHtmlPreview && hasNonEmptyCode) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          setHtmlLightboxOpen(true)
+          return
+        }
       }
-      if (event.key === 'Enter' && inMermaidPreview && editable) {
+      if (event.key === 'Enter' && (inMermaidPreview || inHtmlPreview) && editable) {
         event.preventDefault()
         event.stopImmediatePropagation()
-        setMermaidView('code')
+        setPreviewView('code')
         requestAnimationFrame(() => {
           try {
             props.editor.setTextCursorPosition(props.block as never, 'end')
@@ -483,10 +520,13 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
     surfaceActive,
     selectionState.isSingle,
     lightboxSvg,
+    htmlLightboxOpen,
     pickerAnchor,
     editable,
     isMermaid,
-    mermaidView,
+    isHtml,
+    previewView,
+    codeText,
     renderedSvg,
     props.editor,
     props.block
@@ -514,19 +554,30 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
       .catch(() => undefined)
   }
 
-  const switchMermaidView = (nextView: 'preview' | 'code'): void => {
-    setMermaidView(nextView)
-    if (nextView === 'code' && editable) {
-      requestAnimationFrame(() => {
-        try {
-          props.editor.setTextCursorPosition(props.block as never, 'end')
-          props.editor.focus()
-        } catch {
-          // 块已被移除或光标不可设置时静默忽略
-        }
-      })
-    }
-  }
+  const switchPreviewView = useCallback(
+    (nextView: 'preview' | 'code'): void => {
+      setPreviewView(nextView)
+      if (nextView === 'code' && editable) {
+        requestAnimationFrame(() => {
+          try {
+            props.editor.setTextCursorPosition(props.block as never, 'end')
+            props.editor.focus()
+          } catch {
+            // 块已被移除或光标不可设置时静默忽略
+          }
+        })
+      }
+    },
+    [editable, props.editor, props.block]
+  )
+
+  const handleShowCode = useCallback(() => {
+    switchPreviewView('code')
+  }, [switchPreviewView])
+
+  const handleHtmlNaturalHeightChange = useCallback((height: number | null) => {
+    setHtmlNaturalHeight(height)
+  }, [])
 
   const handleSelectMouseDown = (event: ReactMouseEvent<HTMLElement>): void => {
     if (event.button !== 0) return
@@ -555,17 +606,27 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
   // - 换行：绝对定位逐行贴坐标（折行使内容行不再等高，静态列必然错位）。
   const gutterLines = Array.from({ length: lineCount }, (_, index) => index + 1).join('\n')
   const measured = wrap && gutterGeometry !== null
-  const inMermaidPreview = isMermaid && mermaidView === 'preview'
-  const activeFoldable = inMermaidPreview ? mermaidFoldable : foldable
-  const activeCollapsed = inMermaidPreview ? mermaidFoldable && mermaidCollapsed : collapsed
-  const mermaidModeClass = isMermaid
-    ? ` mc-codeblock-mermaid-${mermaidView}${inMermaidPreview && mermaidFoldable && mermaidCollapsed ? ' mc-codeblock-mermaid-collapsed' : ''}`
-    : ''
+  const inMermaidPreview = isMermaid && previewView === 'preview'
+  const inHtmlPreview = isHtml && previewView === 'preview'
+  const inPreview = inMermaidPreview || inHtmlPreview
+  const hasNonEmptyCode = codeText.trim().length > 0
+  const htmlFoldable = computeHtmlPreviewStageHeight(htmlNaturalHeight, htmlCollapsed).foldable
+  const activeFoldable = inMermaidPreview ? mermaidFoldable : inHtmlPreview ? htmlFoldable : foldable
+  const activeCollapsed = inMermaidPreview
+    ? mermaidFoldable && mermaidCollapsed
+    : inHtmlPreview
+      ? htmlFoldable && htmlCollapsed
+      : collapsed
+  const previewModeClass = isMermaid
+    ? ` mc-codeblock-mermaid-${previewView}${inMermaidPreview && mermaidFoldable && mermaidCollapsed ? ' mc-codeblock-mermaid-collapsed' : ''}`
+    : isHtml
+      ? ` mc-codeblock-html-${previewView}${inHtmlPreview && htmlFoldable && htmlCollapsed ? ' mc-codeblock-html-collapsed' : ''}`
+      : ''
   const selectedClass = selectionState.inSelection ? ' mc-codeblock-selected' : ''
 
   return (
     <div
-      className={`mc-codeblock${collapsed ? ' mc-codeblock-collapsed' : ''}${wrap ? '' : ' mc-codeblock-nowrap'}${mermaidModeClass}${selectedClass}`}
+      className={`mc-codeblock${collapsed ? ' mc-codeblock-collapsed' : ''}${wrap ? '' : ' mc-codeblock-nowrap'}${previewModeClass}${selectedClass}`}
       data-foldable={activeFoldable ? 'true' : 'false'}
       data-block-selected={selectionState.inSelection ? 'true' : undefined}
     >
@@ -595,11 +656,15 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
           {languageLabel(rawLanguage)}
         </button>
         <span className="mc-codeblock-header-spacer" />
-        {isMermaid && (
-          <div role="tablist" aria-label="Mermaid 视图切换" className="mc-codeblock-mermaid-tabs">
+        {previewKind && (
+          <div
+            role="tablist"
+            aria-label={isMermaid ? 'Mermaid 视图切换' : 'HTML 视图切换'}
+            className="mc-codeblock-mermaid-tabs"
+          >
             {(['preview', 'code'] as const).map((mode) => {
               const label = mode === 'preview' ? '预览' : '源码'
-              const active = mermaidView === mode
+              const active = previewView === mode
               return (
                 <button
                   key={mode}
@@ -607,7 +672,7 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
                   role="tab"
                   aria-selected={active}
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => switchMermaidView(mode)}
+                  onClick={() => switchPreviewView(mode)}
                   className={`mc-codeblock-mermaid-tab${active ? ' mc-codeblock-mermaid-tab-active' : ''}`}
                 >
                   {label}
@@ -616,15 +681,22 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
             })}
           </div>
         )}
-        {!inMermaidPreview && (
+        {!inPreview && (
           <button
             type="button"
             className={`mc-codeblock-wrap${wrap ? ' mc-codeblock-wrap-active' : ''}`}
-            title={wrap ? '自动换行（点击切换为不换行）' : '不换行（点击切换为自动换行）'}
+            title={
+              forceNoWrap
+                ? '单行过长，已固定为不换行'
+                : wrap
+                  ? '自动换行（点击切换为不换行）'
+                  : '不换行（点击切换为自动换行）'
+            }
             aria-pressed={wrap}
+            disabled={forceNoWrap}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() =>
-              setWrap((prev) => {
+              setWrapPref((prev) => {
                 const next = !prev
                 writeWrapPreference(next)
                 return next
@@ -643,24 +715,34 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
                 ? activeCollapsed
                   ? '展开图表'
                   : '折叠图表'
-                : activeCollapsed
-                  ? '展开代码'
-                  : '折叠代码'
+                : inHtmlPreview
+                  ? activeCollapsed
+                    ? '展开页面'
+                    : '折叠页面'
+                  : activeCollapsed
+                    ? '展开代码'
+                    : '折叠代码'
             }
             aria-label={
               inMermaidPreview
                 ? activeCollapsed
                   ? '展开图表'
                   : '折叠图表'
-                : activeCollapsed
-                  ? '展开代码'
-                  : '折叠代码'
+                : inHtmlPreview
+                  ? activeCollapsed
+                    ? '展开页面'
+                    : '折叠页面'
+                  : activeCollapsed
+                    ? '展开代码'
+                    : '折叠代码'
             }
             aria-expanded={!activeCollapsed}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               if (inMermaidPreview) {
                 setMermaidCollapsed((prev) => !prev)
+              } else if (inHtmlPreview) {
+                setHtmlCollapsed((prev) => !prev)
               } else {
                 setCollapsed((prev) => !prev)
               }
@@ -669,14 +751,32 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
             <AppIcon name="arrow_drop_down" size={16} />
           </button>
         )}
-        {inMermaidPreview && renderedSvg && (
+        {inHtmlPreview && hasNonEmptyCode && (
+          <button
+            type="button"
+            className="mc-codeblock-refresh"
+            title="重新运行预览"
+            aria-label="重新运行 HTML 预览"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setHtmlReloadNonce((prev) => prev + 1)}
+          >
+            <AppIcon name="refresh" size={14} />
+          </button>
+        )}
+        {((inMermaidPreview && renderedSvg) || (inHtmlPreview && hasNonEmptyCode)) && (
           <button
             type="button"
             className="mc-codeblock-zoom"
             title="放大查看"
-            aria-label="放大查看 Mermaid 图表"
+            aria-label={inMermaidPreview ? '放大查看 Mermaid 图表' : '放大查看 HTML 预览'}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => setLightboxSvg(renderedSvg)}
+            onClick={() => {
+              if (inMermaidPreview && renderedSvg) {
+                setLightboxSvg(renderedSvg)
+              } else if (inHtmlPreview && hasNonEmptyCode) {
+                setHtmlLightboxOpen(true)
+              }
+            }}
           >
             <AppIcon name="center_focus_strong" size={14} />
           </button>
@@ -735,9 +835,24 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
               theme={isDarkCanvas ? 'dark' : 'light'}
               onSvgChange={setRenderedSvg}
               onOpenLightbox={setLightboxSvg}
-              onShowCode={() => switchMermaidView('code')}
+              onShowCode={handleShowCode}
             />
           </div>
+        </div>
+      )}
+      {inHtmlPreview && (
+        <div className="mc-html-stage" contentEditable={false}>
+          <HtmlPreview
+            blockId={props.block.id}
+            code={codeText}
+            theme={isDarkCanvas ? 'dark' : 'light'}
+            surfaceActive={surfaceActive}
+            collapsed={htmlFoldable && htmlCollapsed}
+            reloadNonce={htmlReloadNonce}
+            initialHeight={htmlNaturalHeight}
+            onNaturalHeightChange={handleHtmlNaturalHeightChange}
+            onShowCode={handleShowCode}
+          />
         </div>
       )}
       {pickerAnchor && (
@@ -758,6 +873,14 @@ function CodeBlockFrame(props: ReactCustomBlockFrameProps<typeof codeBlockConfig
           source={codeText}
           theme={isDarkCanvas ? 'dark' : 'light'}
           onClose={() => setLightboxSvg(null)}
+        />
+      )}
+      {isHtml && (
+        <HtmlPreviewLightbox
+          open={htmlLightboxOpen}
+          source={codeText}
+          theme={isDarkCanvas ? 'dark' : 'light'}
+          onClose={() => setHtmlLightboxOpen(false)}
         />
       )}
     </div>

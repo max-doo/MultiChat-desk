@@ -225,6 +225,16 @@ export interface IrHtmlTableBlock extends IrBlockBase {
   html: string
 }
 
+export interface IrFileEmbedBlock extends IrBlockBase {
+  kind: 'fileEmbed'
+  /** 引用目标原文（可含路径与 `#L10-L45` 行范围） */
+  target: string
+  /** 可选显示别名（`|display` 之后） */
+  display?: string
+  /** `#` 之后的锚点片段（如 `L10-L45`，信息性字段） */
+  anchor?: string
+}
+
 export type IrBlock =
   | IrParagraphBlock
   | IrHeadingBlock
@@ -238,6 +248,7 @@ export type IrBlock =
   | IrFootnoteDefBlock
   | IrHrBlock
   | IrHtmlTableBlock
+  | IrFileEmbedBlock
 
 /** parseMarkdownToIr 的返回形态 */
 export interface IrParseResult {

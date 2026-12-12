@@ -17,6 +17,7 @@ export { footnoteDefBlockSpec, footnoteDefConfig, FootnoteDefRender } from './fo
 export { htmlTableBlockSpec, htmlTableConfig, HtmlTableRender } from './htmlTableBlock'
 export { hrBlockSpec, hrConfig, HrRender } from './hrBlock'
 export { customImageBlockSpec, customImageConfig, CustomImageRender } from './customImageBlock'
+export { fileEmbedBlockSpec, fileEmbedConfig, FileEmbedRender } from './fileEmbedBlock'
 export { equationBlockSpec, equationBlockConfig, EquationBlockRender } from './equationBlock'
 export { calloutBlockSpec, calloutConfig, CalloutRender, CALLOUT_TYPE_META, CALLOUT_TYPES } from './calloutBlock'
 export {
@@ -43,12 +44,14 @@ export * from './footnoteNumbering'
 export * from './wikiLinkResolution'
 export * from './citationRegex'
 export * from './imageSourceUtils'
+export * from './fileEmbedUtils'
 export { renderKatex } from './katexRender'
 
 import { footnoteDefBlockSpec } from './footnoteDefBlock'
 import { htmlTableBlockSpec } from './htmlTableBlock'
 import { hrBlockSpec } from './hrBlock'
 import { customImageBlockSpec } from './customImageBlock'
+import { fileEmbedBlockSpec } from './fileEmbedBlock'
 import { equationBlockSpec } from './equationBlock'
 import { calloutBlockSpec } from './calloutBlock'
 import { pendingBarBlockSpec, pendingInsertBlockSpec } from './pendingBlocks'
@@ -70,6 +73,7 @@ export function createCustomBlockSpecs() {
     htmlTable: htmlTableBlockSpec(),
     hr: hrBlockSpec(),
     customImage: customImageBlockSpec(),
+    fileEmbed: fileEmbedBlockSpec(),
     equationBlock: equationBlockSpec(),
     callout: calloutBlockSpec(),
     pendingInsert: pendingInsertBlockSpec(),

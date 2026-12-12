@@ -40,6 +40,7 @@ import type { IrAlertType, IrInline, IrListType } from './irTypes'
 import { getLinkLabelOpener, isEscaped, scanCodeSpans, unescapeText, parseInlineSegment } from './irParse'
 import { normalizeWorkbenchLocalFileLink } from '../../workbenchLinks'
 import { isCitationInner } from '../../workbenchCitations'
+import { FILE_EMBED_LINE_RE, parseFileEmbedSyntax } from '../nodes/fileEmbedUtils'
 
 // —————————————————————————————— 上下文与输入模型 ——————————————————————————————
 
@@ -90,6 +91,7 @@ export type ConvertBlockSpec =
   | { type: 'listItem'; listType: IrListType; checked?: boolean; indent: number; markerChar?: string; startNumber?: number }
   | { type: 'hr'; insertBeforeInsteadOfReplace: boolean }
   | { type: 'image'; alt: string; src: string; title?: string; attrs?: string; angleSrc: boolean }
+  | { type: 'fileEmbed'; target: string; display?: string; anchor?: string; insertBeforeInsteadOfReplace: boolean }
   | { type: 'codeBlock'; language?: string; fence: string }
   | { type: 'footnoteDef'; footnoteId: string; content: IrInline[] }
   | { type: 'table'; rows: IrInline[][][] }
@@ -116,6 +118,7 @@ export type InputRuleId =
   | 'image'
   | 'inlineEquation'
   | 'footnoteRef'
+  | 'fileEmbed'
   | 'wikiLink'
   | 'sup'
   | 'sub'
@@ -164,6 +167,7 @@ export const INPUT_RULE_REGISTRY: readonly InputRuleSpec[] = [
   { id: 'image', category: 'element', trigger: ' ', fireOnEnter: false },
   { id: 'inlineEquation', category: 'textMatch', trigger: '$', fireOnEnter: false },
   { id: 'footnoteRef', category: 'textMatch', trigger: ']', fireOnEnter: false },
+  { id: 'fileEmbed', category: 'textMatch', trigger: ']', fireOnEnter: false },
   { id: 'wikiLink', category: 'textMatch', trigger: ']', fireOnEnter: false },
   { id: 'sup', category: 'textMatch', trigger: '>', fireOnEnter: false },
   { id: 'sub', category: 'textMatch', trigger: '>', fireOnEnter: false },
@@ -519,6 +523,21 @@ function matchFootnoteRefInputRule(text: string): InputRuleAction | null {
       insert: [{ kind: 'footnoteRef', id }]
     }
   }
+}
+
+function matchFileEmbedInputRule(text: string, env: InputRuleEnv): InputRuleAction | null {
+  if (env.charAfterCaret !== undefined) return null
+  const match = text.match(FILE_EMBED_LINE_RE)
+  if (!match) return null
+  const parsed = parseFileEmbedSyntax(match[1])
+  if (!parsed) return null
+  return convertBlock('fileEmbed', match[0].length, {
+    type: 'fileEmbed',
+    target: parsed.target,
+    display: parsed.display,
+    anchor: parsed.anchor,
+    insertBeforeInsteadOfReplace: !(env.hasNextBlock ?? true)
+  })
 }
 
 /**
@@ -885,6 +904,10 @@ function matchInlineTail(text: string, env: InputRuleEnv, typedChar?: string): I
     if (equation) return equation
   }
   if (typedChar === ']') {
+    if (env.elementEligible ?? true) {
+      const fileEmbed = matchFileEmbedInputRule(text, env)
+      if (fileEmbed) return fileEmbed
+    }
     const footnoteRef = matchFootnoteRefInputRule(text)
     if (footnoteRef) return footnoteRef
     const wikiLink = matchWikiLinkInputRule(text)
@@ -979,6 +1002,8 @@ export function matchInputRule(
           return matchInlineEquationInputRule(text)
         case 'footnoteRef':
           return matchFootnoteRefInputRule(text)
+        case 'fileEmbed':
+          return (env.elementEligible ?? true) ? matchFileEmbedInputRule(text, env) : null
         case 'wikiLink':
           return matchWikiLinkInputRule(text)
         case 'sup':

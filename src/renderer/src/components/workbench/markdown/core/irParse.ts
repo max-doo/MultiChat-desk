@@ -23,6 +23,7 @@ import type {
   IrTableBlock
 } from './irTypes'
 import { normalizeWorkbenchLocalFileLink } from '../../workbenchLinks'
+import { FILE_EMBED_LINE_RE, parseFileEmbedSyntax } from '../nodes/fileEmbedUtils'
 
 // —————————————————————————————— 正则族（与 上游 transformer / markdownSourceMap 同源） ——————————————————————————————
 
@@ -131,6 +132,8 @@ function isSpecialBlockLine(line: string): boolean {
     QUOTE_REGEX.test(line) ||
     HR_REGEX.test(line) ||
     IMAGE_BLOCK_REGEX.test(line) ||
+    (FILE_EMBED_LINE_RE.test(line) &&
+      parseFileEmbedSyntax((line.match(FILE_EMBED_LINE_RE) as RegExpMatchArray)[1]) !== null) ||
     TABLE_ROW_REGEX.test(line) ||
     CODE_START_REGEX.test(line) ||
     CODE_SINGLE_LINE_REGEX.test(line) ||
@@ -154,6 +157,7 @@ type SpanKind =
   | 'footnote-def'
   | 'hr'
   | 'html-table'
+  | 'file-embed'
 
 interface Span {
   kind: SpanKind
@@ -265,6 +269,11 @@ function scanSpans(lines: ScanLine[]): Span[] {
     }
     if (IMAGE_BLOCK_REGEX.test(line)) {
       spans.push({ kind: 'image', startLine: i, endLine: i })
+      continue
+    }
+    const embedMatch = line.match(FILE_EMBED_LINE_RE)
+    if (embedMatch && parseFileEmbedSyntax(embedMatch[1]) !== null) {
+      spans.push({ kind: 'file-embed', startLine: i, endLine: i })
       continue
     }
     if (FOOTNOTE_DEF_LINE_RE.test(line)) {
@@ -1744,6 +1753,27 @@ export function parseMarkdownToIr(body: string): IrParseResult {
             return {
               kind: 'htmlTable',
               html: htmlLines.join('\n'),
+              byteStart: 0,
+              byteEnd: 0,
+              rawText: '',
+              gapBefore: ''
+            }
+          }
+        })
+        break
+      }
+      case 'file-embed': {
+        fragments.push({
+          startLine: span.startLine,
+          endLine: span.endLine,
+          build: () => {
+            const m = lines[span.startLine].text.match(FILE_EMBED_LINE_RE) as RegExpMatchArray
+            const parsed = parseFileEmbedSyntax(m[1])
+            return {
+              kind: 'fileEmbed',
+              target: parsed?.target ?? m[1].trim(),
+              ...(parsed?.display !== undefined ? { display: parsed.display } : {}),
+              ...(parsed?.anchor !== undefined ? { anchor: parsed.anchor } : {}),
               byteStart: 0,
               byteEnd: 0,
               rawText: '',

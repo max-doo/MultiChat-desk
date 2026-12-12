@@ -65,6 +65,7 @@ export function irBlockToVisibleText(block: IrBlock): string {
     case 'equationBlock':
     case 'hr':
     case 'htmlTable':
+    case 'fileEmbed':
       return ''
   }
 }

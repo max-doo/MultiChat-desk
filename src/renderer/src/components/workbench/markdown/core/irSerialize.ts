@@ -21,6 +21,7 @@ import type {
   IrTextInline
 } from './irTypes'
 import { MARKDOWN_EXTENSIONS } from '../../../../../../shared/types/workbench'
+import { serializeFileEmbedSyntax } from '../nodes/fileEmbedUtils'
 
 // —————————————————————————————— 转义/实体（移植 MarkdownExport 的 exportTextFormat 转义规则） ——————————————————————————————
 
@@ -481,5 +482,8 @@ export function serializeIrBlock(block: IrBlock): string {
 
     case 'htmlTable':
       return block.html
+
+    case 'fileEmbed':
+      return serializeFileEmbedSyntax(block.target, block.display)
   }
 }

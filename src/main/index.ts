@@ -57,6 +57,12 @@ import {
   WORKBENCH_HTML_ANNOTATION_STYLE
 } from '../shared/utils/workbenchHtmlAnnotations'
 import {
+  buildWorkbenchHtmlEmbedDocument,
+  WORKBENCH_HTML_EMBED_AUTORESIZE_QUERY,
+  WORKBENCH_HTML_EMBED_FRAME_QUERY,
+  WORKBENCH_HTML_EMBED_QUERY
+} from '../shared/utils/workbenchHtmlEmbed'
+import {
   AUDIO_EXTENSIONS,
   HTML_PREVIEW_MAX_BYTES,
   VIDEO_EXTENSIONS
@@ -517,6 +523,30 @@ if (!gotTheLock) {
             )
           } catch (err) {
             console.error('[Main] 读取 HTML 编辑预览失败:', err)
+            return new Response('Preview unavailable', { status: 500 })
+          }
+        }
+        // Markdown 外部 HTML 嵌入预览：保留 workbench-file:// 目录层级解析相对资源，仅注入高度桥接脚本，iframe 仍保持无 allow-same-origin 隔离。
+        if (isHtml && requestUrl.searchParams.get(WORKBENCH_HTML_EMBED_QUERY) === '1') {
+          try {
+            const info = await stat(realPath)
+            if (info.size > HTML_PREVIEW_MAX_BYTES) {
+              return new Response('Preview exceeds size limit', { status: 413 })
+            }
+            const html = await readFile(realPath, 'utf8')
+            const frameId = requestUrl.searchParams.get(WORKBENCH_HTML_EMBED_FRAME_QUERY) || 'embed'
+            const autoResize = requestUrl.searchParams.get(WORKBENCH_HTML_EMBED_AUTORESIZE_QUERY) !== '0'
+            return new Response(
+              buildWorkbenchHtmlEmbedDocument(html, { frameId, autoResize }),
+              {
+                headers: {
+                  'content-type': 'text/html; charset=utf-8',
+                  'cache-control': 'no-store'
+                }
+              }
+            )
+          } catch (err) {
+            console.error('[Main] 读取 HTML 嵌入预览失败:', err)
             return new Response('Preview unavailable', { status: 500 })
           }
         }

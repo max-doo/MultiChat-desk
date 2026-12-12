@@ -60,6 +60,7 @@ const LANGUAGE_ALIAS: Record<string, string> = {
   yml: 'yaml',
   md: 'markdown',
   html: 'markup',
+  htm: 'markup',
   xml: 'markup',
   svg: 'markup',
   cs: 'csharp',

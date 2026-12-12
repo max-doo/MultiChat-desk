@@ -28,6 +28,7 @@ import {
   filterWorkspaceFiles,
   resolveWikiLinkTargetFromTree
 } from '../nodes/wikiLinkResolution'
+import { isEmbeddableTypeaheadFile } from '../nodes/fileEmbedUtils'
 import { workspacePathToDocRelative } from '../nodes/imageSourceUtils'
 import { closestInlineWrapper, readInlineProp } from './domUtils'
 import {
@@ -60,6 +61,38 @@ export function insertWikiLinkAtCursor(editor: BlockNoteEditor, target: string):
     ] as never,
     { updateSelection: true }
   )
+}
+
+/** 在当前块位置插入 fileEmbed 块（选中 `![[` typeahead 项的执行） */
+export function insertFileEmbedAtCursor(editor: BlockNoteEditor, target: string): void {
+  const cursor = editor.getTextCursorPosition()
+  const currentBlock = cursor.block as { id: string; type: string; content?: unknown }
+  const doc = editor.document as Array<{ id: string }>
+  const isLastBlock = doc.length > 0 && doc[doc.length - 1]?.id === currentBlock.id
+  const isEmptyParagraph =
+    currentBlock.type === 'paragraph' &&
+    (!Array.isArray(currentBlock.content) || currentBlock.content.length === 0)
+
+  if (isEmptyParagraph) {
+    if (isLastBlock) {
+      editor.insertBlocks([{ type: 'fileEmbed', props: { target } } as never], currentBlock as never, 'before')
+    } else {
+      editor.replaceBlocks([currentBlock as never], [{ type: 'fileEmbed', props: { target } } as never])
+    }
+    return
+  }
+
+  const [inserted] = editor.insertBlocks(
+    [{ type: 'fileEmbed', props: { target } } as never],
+    currentBlock as never,
+    'after'
+  )
+  if (isLastBlock && inserted) {
+    const [trailing] = editor.insertBlocks([{ type: 'paragraph' } as never], inserted as never, 'after')
+    if (trailing) {
+      editor.setTextCursorPosition(trailing as never, 'start')
+    }
+  }
 }
 
 export interface MarkdownWikiLinkInteractionsProps {
@@ -101,6 +134,37 @@ export function MarkdownWikiLinkInteractions({
       }))
     },
     [allFiles, editor, wbStoreApi]
+  )
+
+  const embeddableFiles = useMemo<WorkbenchFileNode[]>(
+    () => allFiles.filter(isEmbeddableTypeaheadFile),
+    [allFiles]
+  )
+
+  const buildEmbedItems = useCallback(
+    async (query: string): Promise<WikiSuggestionItem[]> => {
+      lastQueryRef.current = query
+      if (/\s/.test(query)) return []
+      const sourceList = query.trim()
+        ? embeddableFiles
+        : [
+            ...embeddableFiles.filter((file) => /\.(html|htm)$/i.test(file.name)),
+            ...embeddableFiles.filter((file) => !/\.(html|htm)$/i.test(file.name))
+          ]
+      const files = filterWorkspaceFiles(sourceList, query, TYPEAHEAD_LIMIT)
+      return files.map((file) => ({
+        title: file.name,
+        file,
+        onItemClick: () => {
+          const current = flattenSortedFiles(
+            wbStoreApi.getState().fileTree,
+            wbStoreApi.getState().fileSort
+          )
+          insertFileEmbedAtCursor(editor as unknown as BlockNoteEditor, computeWikiLinkTarget(file, current))
+        }
+      }))
+    },
+    [embeddableFiles, editor, wbStoreApi]
   )
 
   // 菜单组件：typeahead 渲染；查询含空白时关闭会话（遇空白结束）。
@@ -228,6 +292,11 @@ export function MarkdownWikiLinkInteractions({
 
   return (
     <>
+      <SuggestionMenuController
+        triggerCharacter="![["
+        getItems={buildEmbedItems}
+        suggestionMenuComponent={menuComponent}
+      />
       <SuggestionMenuController
         triggerCharacter="[["
         getItems={buildItems}

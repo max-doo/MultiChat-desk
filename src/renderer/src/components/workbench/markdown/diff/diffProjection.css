@@ -140,7 +140,9 @@
 .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-tag-anchor) .mc-codeblock-body,
 .mc-codeblock:has(.mc-diff-block-format.mc-diff-block-tag-anchor) .mc-codeblock-body,
 .mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-tag-anchor) .mc-mermaid-stage,
-.mc-codeblock:has(.mc-diff-block-format.mc-diff-block-tag-anchor) .mc-mermaid-stage {
+.mc-codeblock:has(.mc-diff-block-format.mc-diff-block-tag-anchor) .mc-mermaid-stage,
+.mc-codeblock:has(.mc-diff-block-insert.mc-diff-block-tag-anchor) .mc-html-stage,
+.mc-codeblock:has(.mc-diff-block-format.mc-diff-block-tag-anchor) .mc-html-stage {
   border-radius: 0 0 7px 5px;
 }
 .mc-codeblock:has(.mc-diff-block-modify) {

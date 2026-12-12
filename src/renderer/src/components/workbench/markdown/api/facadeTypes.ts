@@ -32,6 +32,7 @@ export type MarkdownBlockKind =
   | 'footnoteDef'
   | 'hr'
   | 'htmlTable'
+  | 'fileEmbed'
   | 'pendingInsert'
   | 'pendingBar'
   | (string & NonNullable<unknown>)

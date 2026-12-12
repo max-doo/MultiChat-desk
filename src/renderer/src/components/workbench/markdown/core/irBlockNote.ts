@@ -430,6 +430,15 @@ export function irBlockToBnJson(block: IrBlock): BnJsonBlock {
       return { type: 'hr', props: { marker: block.hrMarker ?? '---' } }
     case 'htmlTable':
       return { type: 'htmlTable', props: { html: block.html } }
+    case 'fileEmbed':
+      return {
+        type: 'fileEmbed',
+        props: {
+          target: block.target,
+          ...(block.display !== undefined ? { display: block.display } : {}),
+          ...(block.anchor !== undefined ? { anchor: block.anchor } : {})
+        }
+      }
   }
 }
 
@@ -871,6 +880,14 @@ export function bnBlockToIr(block: BnJsonBlock): IrBlock {
     }
     case 'htmlTable':
       return { kind: 'htmlTable', html: str(props.html), ...base }
+    case 'fileEmbed':
+      return {
+        kind: 'fileEmbed',
+        target: str(props.target),
+        ...(typeof props.display === 'string' ? { display: props.display } : {}),
+        ...(typeof props.anchor === 'string' ? { anchor: props.anchor } : {}),
+        ...base
+      }
     default:
       // 未知块类型（如 pendingInsert 容器——正常路径在 adapter 上游被过滤）：
       // 尽力导出为段落保住文本
@@ -1198,6 +1215,18 @@ export function createVanillaFreezeTableSpecs() {
             title: { default: undefined, type: 'string' as const },
             attrs: { default: undefined, type: 'string' as const },
             angleSrc: { default: undefined, type: 'boolean' as const }
+          },
+          content: 'none'
+        },
+        { render: makeStubRender('div') as never }
+      )(),
+      fileEmbed: createBlockSpec(
+        {
+          type: 'fileEmbed',
+          propSchema: {
+            target: { default: '' },
+            display: { default: undefined, type: 'string' as const },
+            anchor: { default: undefined, type: 'string' as const }
           },
           content: 'none'
         },

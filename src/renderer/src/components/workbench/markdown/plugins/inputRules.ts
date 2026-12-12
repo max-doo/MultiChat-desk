@@ -375,6 +375,16 @@ function structuralBlockJson(spec: ConvertBlockSpec): Record<string, unknown> | 
         },
         content: undefined
       }
+    case 'fileEmbed':
+      return {
+        type: 'fileEmbed',
+        props: {
+          target: spec.target,
+          ...(spec.display !== undefined ? { display: spec.display } : {}),
+          ...(spec.anchor !== undefined ? { anchor: spec.anchor } : {})
+        },
+        content: undefined
+      }
     case 'table': {
       const rows = spec.rows.map((row) => ({
         cells: row.map((cellInlines) => irInlinesToBn(cellInlines))
@@ -409,14 +419,14 @@ export function executeConvertBlock(
     tr.delete(ctx.hostPos, ctx.hostPos + action.remainderStart)
   }
 
-  // 1.5 hr 末块特例：段前插入 hr 而非替换当前块（对齐 playground——文档末尾转换后
+  // 1.5 hr / fileEmbed 末块特例：段前插入块而非替换当前块（对齐 playground——文档末尾转换后
   // 保留空段落供继续输入，光标不被困在原子块之后）
-  if (spec.type === 'hr' && spec.insertBeforeInsteadOfReplace) {
-    const hrJson = structuralBlockJson(spec)
-    const hrNode = blockToNode(hrJson as never, schema as never) as unknown as PmNode
-    // `---` 行整行即前缀，删除后容器已空；在容器前插入 hr 容器
-    tr.insert(ctx.containerPos, hrNode as never)
-    placeCaretAtContentStart(tr, ctx.contentPos + hrNode.nodeSize)
+  if ((spec.type === 'hr' || spec.type === 'fileEmbed') && spec.insertBeforeInsteadOfReplace) {
+    const blockJson = structuralBlockJson(spec)
+    const blockNode = blockToNode(blockJson as never, schema as never) as unknown as PmNode
+    // 行整行即前缀，删除后容器已空；在容器前插入新容器
+    tr.insert(ctx.containerPos, blockNode as never)
+    placeCaretAtContentStart(tr, ctx.contentPos + blockNode.nodeSize)
     return true
   }
 
