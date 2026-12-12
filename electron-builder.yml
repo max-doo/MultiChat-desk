@@ -29,18 +29,17 @@ files:
     to: assets
   - package.json
   - "!**/*.map"
-  # pi-coding-agent 的 docs/ 是纯用户文档（截图+markdown），运行时无引用，不进包
-  - "!**/node_modules/@earendil-works/pi-coding-agent/docs/**"
-  # pi-coding-agent 的 dist/bundle/ 是上游 CLI 预打包产物（9.6MB）：仅被 bin.pi/rpc-entry 引用，
-  # 本项目经 dist/index.js 模块化库入口加载，全链无引用，不进包
-  - "!**/node_modules/@earendil-works/pi-coding-agent/dist/bundle/**"
-  # openai/anthropic sdk 随包发行的 TypeScript 源码副本：运行时走编译后的 js（dist 中 src/ 引用仅为注释 URL）
-  - "!**/node_modules/openai/src/**"
-  - "!**/node_modules/@anthropic-ai/sdk/src/**"
-  - "!**/node_modules/temml/src/**"
-  # node-pty 的 win-arm64 预编译产物：本项目仅分发 x64（win target 未声明 arm64）
-  - "!**/node_modules/node-pty/prebuilds/win32-arm64/**"
-  - "!**/node_modules/node-pty/third_party/conpty/**/win10-arm64/**"
+  # 注意：node_modules 排除模式必须写在平台级 win.files/mac.files 里才生效——
+  # electron-builder 的 normalizeFiles 会把全局 files 的字符串条目折叠进前一个对象条目的 filter，
+  # 导致它们对 node_modules 收集完全无效；平台级 files 不经过 normalizeFiles，
+  # 排除字符串会直接进入主匹配器并被 node_modules 收集继承（v26.15.3 实测验证）。
+
+# Chromium 语言资源裁剪：仅保留英文与简体中文，其余 50+ 个 locales/*.pak（约 45MB）不进包。
+# 注意 electron-builder 的匹配语义是 wanted.startsWith(file 前缀)，"en" 无法覆盖 "en-US"，
+# 必须写精确 locale 名；en-US 是 Chromium 内部回退基准，必须保留。
+electronLanguages:
+  - en-US
+  - zh-CN
 
 # NSIS 压缩等级拉满（构建耗时略增，安装包更小）
 compression: maximum
@@ -71,6 +70,37 @@ win:
     # CLI 入口 shim：安装版可选把 $INSTDIR\cli 加入 PATH（installer.nsh 复选框控制），便携版可手动调用
     - from: build/cli/multideck.cmd
       to: cli/multideck.cmd
+  files:
+    # 关键陷阱：平台级 files 的字符串条目会进入主匹配器；若全为排除项，electron-builder
+    # 会把 "**/*" 前置到主匹配器，导致整个仓库被打进 asar。必须保留一个正匹配条目。
+    - package.json
+    # pi-coding-agent 的 docs/ 是纯用户文档（截图+markdown），运行时无引用，不进包
+    - "!**/node_modules/@earendil-works/pi-coding-agent/docs/**"
+    # pi-coding-agent 的 dist/bundle/ 是上游 CLI 预打包产物（9.6MB）：仅被 bin.pi/rpc-entry 引用，
+    # 本项目经 dist/index.js 模块化库入口加载，全链无引用，不进包
+    - "!**/node_modules/@earendil-works/pi-coding-agent/dist/bundle/**"
+    # openai/anthropic sdk 随包发行的 TypeScript 源码副本：运行时走编译后的 js
+    - "!**/node_modules/openai/src/**"
+    - "!**/node_modules/@anthropic-ai/sdk/src/**"
+    - "!**/node_modules/temml/src/**"
+    # node-pty 的 win-arm64 预编译产物：本项目仅分发 x64（win target 未声明 arm64）
+    - "!**/node_modules/node-pty/prebuilds/win32-arm64/**"
+    # 注意必须用 {,/**} brace 形式：electron-builder 的 createFilter 对排除模式不做目录
+    # partial 匹配，纯 /** 结尾的模式既不能匹配目录本身、minimatch 中间 ** 段也不参与
+    # 文件的 full match，win10-arm64 会漏进包内（v26.15.3 实测验证）。
+    - "!**/node_modules/node-pty/third_party/conpty/*/win10-arm64{,/**}"
+    # koffi 按 optional 平台分包全量安装（20 个平台共约 30MB），asarUnpack 会把 .node 全部解压；
+    # Windows 分发仅 x64，其余平台二进制不进包（平台级 files 追加在全局 patterns 之后，排除生效）。
+    - "!**/node_modules/@koromix/koffi-android-*/**"
+    - "!**/node_modules/@koromix/koffi-darwin-*/**"
+    - "!**/node_modules/@koromix/koffi-freebsd-*/**"
+    - "!**/node_modules/@koromix/koffi-linux-*/**"
+    - "!**/node_modules/@koromix/koffi-openbsd-*/**"
+    - "!**/node_modules/@koromix/koffi-win32-arm64/**"
+    - "!**/node_modules/@koromix/koffi-win32-ia32/**"
+    # monio-napi 平台分包同理：Windows 仅保留 win32-x64-msvc
+    - "!**/node_modules/monio-napi-darwin-*/**"
+    - "!**/node_modules/monio-napi-linux-*/**"
 
 # ============ NSIS 安装包配置 ============
 nsis:
@@ -105,6 +135,25 @@ mac:
       to: multideck.sh
     - from: build/MACOS_FIRST_OPEN.md
       to: FIRST_OPEN_ON_MACOS.md
+  files:
+    # 同 win：必须保留正匹配防止主匹配器退化为全量打包
+    - package.json
+    # 与 win 相同的 node_modules 排除（mac 侧同样需要过滤）
+    - "!**/node_modules/@earendil-works/pi-coding-agent/docs/**"
+    - "!**/node_modules/@earendil-works/pi-coding-agent/dist/bundle/**"
+    - "!**/node_modules/openai/src/**"
+    - "!**/node_modules/@anthropic-ai/sdk/src/**"
+    - "!**/node_modules/temml/src/**"
+    - "!**/node_modules/node-pty/prebuilds/win32-arm64/**"
+    - "!**/node_modules/node-pty/third_party/conpty/*/win10-arm64{,/**}"
+    # mac 分发为 x64+arm64 双架构，排除其余平台的 koffi/monio-napi 预编译二进制
+    - "!**/node_modules/@koromix/koffi-android-*/**"
+    - "!**/node_modules/@koromix/koffi-freebsd-*/**"
+    - "!**/node_modules/@koromix/koffi-linux-*/**"
+    - "!**/node_modules/@koromix/koffi-openbsd-*/**"
+    - "!**/node_modules/@koromix/koffi-win32-*/**"
+    - "!**/node_modules/monio-napi-win32-*/**"
+    - "!**/node_modules/monio-napi-linux-*/**"
 
 # ============ DMG 配置 ============
 dmg:
