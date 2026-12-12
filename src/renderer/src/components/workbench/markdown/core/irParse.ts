@@ -88,7 +88,11 @@ function splitLines(body: string): ScanLine[] {
 
 // —————————————————————————————— 工具 ——————————————————————————————
 
-/** CommonMark 表格分隔行：`| --- | :--: |` 形态（手写扫描，与 @lexical/markdown isTableRowDivider 等价） */
+/**
+ * CommonMark 表格分隔行：`| --- | :--: |` 形态（手写扫描，结构同 @lexical/markdown isTableRowDivider）。
+ * GFM 要求分隔行每个单元格至少一个 `-`：全空行（`|  |  |`）是内容行，不得判为分隔行
+ * ——否则空表格往返时数据行会被吞成「表头分隔」并把前一行误标为表头。
+ */
 export function isTableRowDivider(line: string): boolean {
   if (line[0] !== '|') return false
   const length = line.length
@@ -98,10 +102,13 @@ export function isTableRowDivider(line: string): boolean {
     let j = i
     if (line[j] === ' ') j++
     if (line[j] === ':') j++
+    const dashStart = j
     while (line[j] === '-') j++
+    const hasDash = j > dashStart
     if (line[j] === ':') j++
     if (line[j] === ' ') j++
     if (line[j] !== '|') break
+    if (!hasDash) return false
     cells++
     i = j + 1
   }

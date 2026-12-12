@@ -3,7 +3,7 @@
  * 以 IR 结构断言为主（kind/负载/行内原子），辅以序列化形态。
  */
 import { describe, expect, it } from 'vitest'
-import { parseMarkdownToIr } from './irParse'
+import { isTableRowDivider, parseMarkdownToIr } from './irParse'
 import { serializeIrBlock, serializeIrInline } from './irSerialize'
 import { reassemble } from './irTestUtils'
 import type {
@@ -364,6 +364,32 @@ describe('§1.1 GFM 表格', () => {
   it('对齐分隔行识别为分隔（仅归一导出形态）', () => {
     const table = single('| a |\n| :---: |\n| 1 |') as IrTableBlock
     expect(table.rowHeader).toEqual([true, false])
+  })
+
+  it('分隔行单元格必须至少一个连字符（全空行不是分隔行）', () => {
+    expect(isTableRowDivider('|  |  |  |')).toBe(false)
+    expect(isTableRowDivider('| |')).toBe(false)
+    expect(isTableRowDivider('| :: |')).toBe(false)
+    expect(isTableRowDivider('| - |')).toBe(true)
+    expect(isTableRowDivider('| --- | :--: |')).toBe(true)
+    expect(isTableRowDivider('| --- | ')).toBe(true)
+  })
+
+  it('全空表格往返不丢行（空单元格行不得被吞成表头分隔）', () => {
+    const source = '|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |'
+    const table = single(source) as IrTableBlock
+    expect(table.kind).toBe('table')
+    expect(table.rows).toHaveLength(3)
+    expect(table.rowHeader).toEqual([true, false, false])
+    const reparsed = single(serializeIrBlock(table)) as IrTableBlock
+    expect(reparsed.rows).toHaveLength(3)
+    expect(reparsed.rowHeader).toEqual([true, false, false])
+  })
+
+  it('第二行为空时保留该行且不把前一行误标为表头', () => {
+    const table = single('| a | b |\n| --- | --- |\n|  |  |\n| 1 | 2 |') as IrTableBlock
+    expect(table.rows).toHaveLength(3)
+    expect(table.rowHeader).toEqual([true, false, false])
   })
 })
 
