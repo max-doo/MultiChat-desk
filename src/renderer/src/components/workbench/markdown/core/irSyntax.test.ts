@@ -261,10 +261,9 @@ describe('§1.1 GFM alert（高亮块/callout）', () => {
   it('同行写法 > [!NOTE] 内容 不是 alert（GitHub 同语义，按普通引用保留）', () => {
     const block = single('> [!NOTE] 同行内容') as IrQuoteBlock
     expect(block.kind).toBe('quote')
-    // 方括号文本在语义序列化中按既有规则转义为 &#91;&#93;（防链接语法歧义，
-    // 与语料库其他方括号断言同口径；未编辑块的字节透传由 fidelity 层负责，不受此影响）
-    expect(serializeIrInline(block.content)).toBe('&#91;!NOTE&#93; 同行内容')
-    expect(serializeIrBlock(block)).toBe('> &#91;!NOTE&#93; 同行内容')
+    // 无歧义方括号不再过度转义为 &#91;&#93;（2026-12-12 最小上下文转义）
+    expect(serializeIrInline(block.content)).toBe('[!NOTE] 同行内容')
+    expect(serializeIrBlock(block)).toBe('> [!NOTE] 同行内容')
   })
 
   it('标记行不在首行不是 alert', () => {
@@ -458,12 +457,11 @@ describe('§1.1 链接', () => {
   it('<https://url> 自动链接语法不识别', () => {
     const block = single('<https://example.com/auto>') as IrParagraphBlock
     // 尖括号语法本身不识别——`<`/`>` 按字面文本处理；
-    // 但内部裸 URL 仍按裸链规则转为 bare 链接（实证树形：< text + autolink + > text），
-    // 导出 `<` 因独占文本节点被转义为 &#60;（清单 A 类有损形态）
+    // 内部裸 URL 仍按裸链规则转为 bare 链接，最小上下文转义保留 `<` 原貌
     const texts = block.content.filter((i) => i.kind === 'text')
     expect(texts.some((i) => i.kind === 'text' && i.text === '<')).toBe(true)
     expect(block.content.some((i) => i.kind === 'link' && i.bare)).toBe(true)
-    expect(serializeIrInline(block.content)).toBe('&#60;https://example.com/auto>')
+    expect(serializeIrInline(block.content)).toBe('<https://example.com/auto>')
   })
 
   it('裸 URL 识别为 bare 链接', () => {
@@ -539,6 +537,31 @@ describe('§1.1 转义字符', () => {
   it('偶数个 \\ 行尾不构成硬换行', () => {
     const block = single('第一行\\\\\n第二行') as IrParagraphBlock
     expect(block.content.some((i) => i.kind === 'hardBreak' && i.style === 'backslash')).toBe(false)
+  })
+
+  it('最小上下文转义：常规符号保原样，有语法歧义的符号才转义', () => {
+    const plainSamples = [
+      '数组 arr[0] 和 [TODO] 任务',
+      'Promise<Array<string>> 与 Map<K, V>',
+      'C:\\Users\\DMX\\notes\\test.md',
+      '大约 ~100 到 ~200 元',
+      '计算 2 * 3 * 4 和 *.tsx',
+      'A & B 与 AT&T'
+    ]
+    for (const sample of plainSamples) {
+      expect(serializeIrInline([{ kind: 'text', text: sample, marks: [] }])).toBe(sample)
+    }
+    expect(serializeIrInline([{ kind: 'text', text: '[[note]]', marks: [] }])).toBe('&#91;[note]]')
+    expect(serializeIrInline([{ kind: 'text', text: '[label](url)', marks: [] }])).toBe('\\[label](url)')
+    expect(serializeIrInline([{ kind: 'text', text: 'foo&#123;bar', marks: [] }])).toBe('foo&#38;#123;bar')
+    expect(serializeIrInline([{ kind: 'text', text: 'H<sub>2</sub>O', marks: [] }])).toBe('H&#60;sub>2</sub>O')
+  })
+
+  it('GFM 表格单元格内转义竖线 \\| 往返不拆列', () => {
+    const input = '| a \\| b | c |\n| --- | --- |\n| [[doc|alias]] | 2 |'
+    const blocks = parse(input)
+    expect(blocks).toHaveLength(1)
+    expect(serializeIrBlock(blocks[0])).toBe('| a \\| b | c |\n| --- | --- |\n| [[doc|alias]] | 2 |')
   })
 })
 

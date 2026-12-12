@@ -7,6 +7,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { BlockNoteEditor, BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs, defaultStyleSpecs } from '@blocknote/core'
 import { createCustomBlockSpecs, createCustomInlineContentSpecs } from './index'
+import {
+  deleteSelectedBlockById,
+  insertParagraphAfterBlock,
+  moveCursorAdjacentToBlock,
+  readSingleSelectedBlockId,
+  selectSingleBlockById
+} from '../core/blockSelection'
 import { enablePlugins } from './testHelpers'
 
 /**
@@ -43,6 +50,7 @@ function makeEditor(initialContent: unknown[]) {
 
 /** 结构松散的块访问类型（schema 级测试只关心 type/props/content 形状，不做泛型体操） */
 interface LooseBlockNode {
+  id: string
   type: string
   props: Record<string, unknown>
   content?: unknown
@@ -267,15 +275,46 @@ describe('equationBlock 块', () => {
     expect((looseDoc(editor2)[0].content as Array<{ text?: string }>)[0].text).toBe(latex)
   })
 
-  it('编辑器默认注册 sourceBlockWithPreview 扩展（meta.hasPreview 驱动实证）', () => {
+  it('equationBlock 不声明 meta.hasPreview（禁用 BN 单击弹层与 Enter 劫持）', () => {
     const editor = makeEditor([{ type: 'equationBlock', content: 'x' }])
-    const tt = editor._tiptapEditor as unknown as {
-      extensionManager: { extensions: Array<{ name: string }> }
-    }
-    const names = tt.extensionManager.extensions.map((e) => e.name)
-    console.log('tiptap extension names sample:', names.filter((n) => n.toLowerCase().includes('preview')))
-    // 实证断言：含 sourceBlockWithPreview（编辑器内建注册，无需 spec 手动挂扩展）
-    expect(names.some((n) => n.toLowerCase().includes('sourceblockwithpreview'))).toBe(true)
+    const spec = (editor.schema.blockSpecs as Record<string, {
+      implementation: { meta?: { hasPreview?: boolean } }
+    }>).equationBlock
+    expect(spec.implementation.meta?.hasPreview).toBeFalsy()
+  })
+
+  it('选区、换行、邻块移动与删块撤销闭环', () => {
+    const editor = makeEditor([
+      { type: 'paragraph', content: 'before' },
+      { type: 'equationBlock', content: 'E = mc^2' },
+      { type: 'paragraph', content: 'after' }
+    ])
+    const eqBlock = looseDoc(editor)[1]
+    expect(selectSingleBlockById(editor, eqBlock.id)).toBe(true)
+    expect(readSingleSelectedBlockId(editor)).toBe(eqBlock.id)
+
+    expect(moveCursorAdjacentToBlock(editor, eqBlock.id, 'prev')).toBe(true)
+    expect(editor.getTextCursorPosition().block.id).toBe(looseDoc(editor)[0].id)
+
+    expect(selectSingleBlockById(editor, eqBlock.id)).toBe(true)
+    expect(moveCursorAdjacentToBlock(editor, eqBlock.id, 'next')).toBe(true)
+    expect(editor.getTextCursorPosition().block.id).toBe(looseDoc(editor)[2].id)
+
+    expect(selectSingleBlockById(editor, eqBlock.id)).toBe(true)
+    expect(insertParagraphAfterBlock(editor, eqBlock.id)).toBe(true)
+    const afterInsert = looseDoc(editor)
+    expect(afterInsert.map((b) => b.type)).toEqual(['paragraph', 'equationBlock', 'paragraph', 'paragraph'])
+    expect(editor.getTextCursorPosition().block.id).toBe(afterInsert[2].id)
+
+    expect(deleteSelectedBlockById(editor, eqBlock.id)).toBe(true)
+    expect(looseDoc(editor).some((b) => b.id === eqBlock.id)).toBe(false)
+    expect(editor.undo()).toBe(true)
+    expect(looseDoc(editor).some((b) => b.id === eqBlock.id && b.type === 'equationBlock')).toBe(true)
+
+    const soleEditor = makeEditor([{ type: 'equationBlock', content: 'x^2' }])
+    const soleEq = looseDoc(soleEditor)[0]
+    expect(deleteSelectedBlockById(soleEditor, soleEq.id)).toBe(true)
+    expect(looseDoc(soleEditor).map((b) => b.type)).toEqual(['paragraph'])
   })
 })
 

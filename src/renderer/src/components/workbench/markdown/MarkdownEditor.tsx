@@ -30,6 +30,7 @@ import {
   markdownCodeHighlightExtension,
   markdownHeadingFoldExtension,
   markdownInputRulesExtension,
+  markdownLinkGuardExtension,
   MC_ANNOTATION_INTENT_EVENT,
   type HeadingFoldAdapterInternal,
   type MarkdownSideMenuAiWiring,
@@ -355,14 +356,26 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
       // 上游本来就不存在，无损）。列表三件套/codeBlock 的输入规则已随 spec override
       // 消失；mark 级原生规则（bold/italic/strike/code）经实证不注册（tiptap 注册表
       // 与块级不同源），无需处理。
-      disableExtensions: ['heading-shortcuts', 'quote-block-shortcuts', 'divider-block-shortcuts'] as never,
+      // 禁用 BlockNote 内置 link 扩展：行内链接已统一由 mcLink 承载，禁用内置 link 可消除
+      // 原生 Tiptap link mark 的 autolink 误标（如把链接内域名再标成空 href 嵌套链接）、
+      // 粘贴规则冲突及左键直接 window.open 调系统浏览器的默认 clickHandler；外部 <a href>
+      // 由 mcLink 的 parseMcLinkHTML 直接接管。
+      disableExtensions: ['heading-shortcuts', 'quote-block-shortcuts', 'divider-block-shortcuts', 'link'] as never,
       // UX 插件族的 PM 通道：代码块 Prism 高亮 decoration。
       // 批注 createAnnotationPmPlugin() 的 tiptap 扩展包装在同一数组追加。
       _tiptapOptions: {
         // 代码高亮 + 脚注状态投影均为 Decoration 通道（冻结修复实证结论：
         // 编辑器内 DOM 的视图态投影必须走 PM 自身渲染，禁止 update/onChange 链路 setAttribute）
         // F-1：标题折叠投影同通道（headingFoldPmPlugin——meta 投影 + docChanged 重建）
-        extensions: [markdownCodeHighlightExtension, footnoteStatusExtension, markdownInputRulesExtension, markdownHeadingFoldExtension, createAnnotationExtension(), createDiffProjectionExtension()]
+        extensions: [
+          markdownCodeHighlightExtension,
+          footnoteStatusExtension,
+          markdownInputRulesExtension,
+          markdownHeadingFoldExtension,
+          markdownLinkGuardExtension,
+          createAnnotationExtension(),
+          createDiffProjectionExtension()
+        ]
       } as never
     } as never,
     [activeFilePath]

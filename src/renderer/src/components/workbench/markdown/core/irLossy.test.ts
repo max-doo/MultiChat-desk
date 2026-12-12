@@ -16,19 +16,19 @@ function lossyRoundtrip(input: string): string {
 
 // [name, input, expected] —— expected 逐字录自 lossy-probe.json 实证输出
 const CASES: ReadonlyArray<readonly [string, string, string]> = [
-  // —— A 类：语法破坏 ——
-  ['inline-html-span', '段落含 <span style="color:red">红色</span> 行内 HTML', '段落含 &#60;span style="color:red">红色&#60;/span> 行内 HTML'],
-  ['inline-html-u', '下划线 <u>文本</u> 测试', '下划线 &#60;u>文本&#60;/u> 测试'],
-  ['inline-html-br', '换行<br>标签测试', '换行&#60;br>标签测试'],
+  // —— A 类：语法破坏（无歧义符号已于 2026-12-12 随最小上下文转义晋级为清晰输出） ——
+  ['inline-html-span', '段落含 <span style="color:red">红色</span> 行内 HTML', '段落含 <span style="color:red">红色</span> 行内 HTML'],
+  ['inline-html-u', '下划线 <u>文本</u> 测试', '下划线 <u>文本</u> 测试'],
+  ['inline-html-br', '换行<br>标签测试', '换行<br>标签测试'],
   ['fence-tilde', '~~~js\nconst a = 1\n~~~', '\\~\\~\\~js\nconst a = 1\n\\~\\~\\~'],
-  ['table-escape-pipe', '| `a\\|b` | x\\|y |\n| --- | --- |', '| \\`a\\\\ | b\\` | x\\\\ | y |\n| --- | --- | --- | --- |'],
+  ['table-escape-pipe', '| `a\\|b` | x\\|y |\n| --- | --- |', '| `a\\|b` | x\\|y |\n| --- | --- |'],
   ['table-uneven', '| a | b |\n| --- | --- |\n| 1 |\n| 1 | 2 | 3 |', '| a | b |\n| --- | --- |\n\n| 1 |\n\n| 1 | 2 | 3 |'],
-  ['ref-link', '[参考][id1]\n\n[id1]: https://example.com', '&#91;参考&#93;&#91;id1&#93;\n\n&#91;id1&#93;: https://example.com'],
-  ['autolink-brackets', '<https://example.com/auto>', '&#60;https://example.com/auto>'],
+  ['ref-link', '[参考][id1]\n\n[id1]: https://example.com', '[参考][id1]\n\n[id1]: https://example.com'],
+  ['autolink-brackets', '<https://example.com/auto>', '<https://example.com/auto>'],
   ['image-angle', '![alt](<my img.png>)', '![alt](my img.png)'],
-  ['empty-image', '![]()', '!&#91;&#93;()'],
-  ['html-block-div', '<div class="x">\n块级HTML内容\n</div>', '&#60;div class="x">\n块级HTML内容\n&#60;/div>'],
-  ['html-block-comment-multi', '<!--\n多行注释\n-->', '&#60;!--\n多行注释\n-->'],
+  ['empty-image', '![]()', '![]()'],
+  ['html-block-div', '<div class="x">\n块级HTML内容\n</div>', '<div class="x">\n块级HTML内容\n</div>'],
+  ['html-block-comment-multi', '<!--\n多行注释\n-->', '<!--\n多行注释\n-->'],
   ['code-in-list', '- 列表项\n  ```\n  fenced\n  ```', '- 列表项\n\n```\nfenced\n```'],
 
   // —— B 类：形态归一 ——
@@ -105,7 +105,7 @@ describe('有损形态对照（§2.3 A/B/C 类逐条）', () => {
 
 describe('有损形态对照补充（实证探针附加用例）', () => {
   it('空链接行内跨括号 artifact：空标签链接被吞', () => {
-    expect(lossyRoundtrip('空链接 []() 与空图片 ![]()')).toBe('空链接 &#91;&#93;() 与空图片 !')
+    expect(lossyRoundtrip('空链接 []() 与空图片 ![]()')).toBe('空链接 []() 与空图片 !')
   })
 
   it('行内图片语法 ![alt](img.png) 混排按链接处理并归一本地路径', () => {

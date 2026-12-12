@@ -315,7 +315,11 @@ export function selectSingleBlockById(
 /**
  * 删除指定 blockId 对应的整个块容器（单次可撤销事务；若为文档唯一顶层块则替换为空段落）。
  */
-export function deleteSelectedBlockById(editor: BlockSelectionEditor, blockId: string): boolean {
+export function deleteSelectedBlockById(
+  editor: BlockSelectionEditor,
+  blockId: string,
+  options?: { focus?: boolean }
+): boolean {
   if (!blockId) return false
   const state = getPmState(editor)
   if (!state) return false
@@ -358,7 +362,9 @@ export function deleteSelectedBlockById(editor: BlockSelectionEditor, blockId: s
       const tr = view.state.tr
       applyDelete(tr)
       view.dispatch(tr)
-      focusViewIfMounted(editor)
+      if (options?.focus !== false) {
+        focusViewIfMounted(editor)
+      }
     } else {
       const transact = (editor as { transact?: (fn: (tr: unknown) => void) => void }).transact
       transact?.((tr) => {
@@ -396,6 +402,76 @@ export function clearBlockSelection(editor: BlockSelectionEditor, blockId: strin
         typedTr.setSelection(sel)
       })
     }
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 在指定 blockId 之后插入一个空段落并把文本光标移入新段落首部（用于块级原子/预览块 Enter 换行）。
+ */
+export function insertParagraphAfterBlock(editor: BlockSelectionEditor, blockId: string): boolean {
+  if (!blockId) return false
+  try {
+    const typedEditor = editor as {
+      getBlock?: (id: string) => unknown
+      insertBlocks?: (
+        blocksToInsert: Array<{ type: string }>,
+        referenceBlock: unknown,
+        placement: 'before' | 'after'
+      ) => unknown[]
+      setTextCursorPosition?: (targetBlock: unknown, placement: 'start' | 'end') => void
+    }
+    const block = typedEditor.getBlock?.(blockId)
+    if (!block || typeof typedEditor.insertBlocks !== 'function') return false
+    const inserted = typedEditor.insertBlocks([{ type: 'paragraph' }], block, 'after')
+    const newParagraph = Array.isArray(inserted) ? inserted[0] : undefined
+    if (!newParagraph) return false
+    typedEditor.setTextCursorPosition?.(newParagraph, 'start')
+    focusViewIfMounted(editor)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 把选区从指定 blockId 移向紧邻的前一块（末尾）或后一块（开头）。
+ * 基于 PM doc 边界解析，顶层块与嵌套块均适用；到达文档边缘时返回 false。
+ */
+export function moveCursorAdjacentToBlock(
+  editor: BlockSelectionEditor,
+  blockId: string,
+  direction: 'prev' | 'next'
+): boolean {
+  if (!blockId) return false
+  const state = getPmState(editor)
+  const view = getPmView(editor)
+  if (!state || !view || typeof view.dispatch !== 'function') return false
+  try {
+    const info = getNodeById(blockId, state.doc as never)
+    if (!info) return false
+    const start = info.posBeforeNode
+    const end = start + info.node.nodeSize
+    const targetPos = direction === 'prev' ? start : end
+    if (direction === 'prev' && targetPos <= 1) return false
+    if (direction === 'next' && targetPos >= state.doc.content.size) return false
+
+    const resolved = state.doc.resolve(targetPos)
+    const sel = Selection.near(resolved as never, direction === 'prev' ? -1 : 1) as unknown as {
+      from?: number
+      to?: number
+    }
+    const selFrom = typeof sel.from === 'number' ? sel.from : -1
+    const selTo = typeof sel.to === 'number' ? sel.to : -1
+    // Selection.near 在方向无合法落点时会反向折回当前块内部，需校验落点确实在目标块之外
+    if (direction === 'prev' && selTo > start) return false
+    if (direction === 'next' && selFrom < end) return false
+
+    focusViewIfMounted(editor)
+    const tr = view.state.tr.setSelection(sel).scrollIntoView()
+    view.dispatch(tr)
     return true
   } catch {
     return false

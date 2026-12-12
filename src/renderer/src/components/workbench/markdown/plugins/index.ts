@@ -4,7 +4,6 @@
  * 组成：
  * - MarkdownLinkInteractions：链接悬停/点击/编辑弹层（LinkHover/LinkClick/LinkEditor/UrlInputPopover）
  * - MarkdownImageInteractions：图片灯箱/右键菜单/悬停工具条/空格拦截（Image/ImageLightbox 族交互侧）
- * - MarkdownEquationInteractions：公式双击编辑弹层（WorkbenchEquationEditor 交互语义）
  * - MarkdownFootnoteInteractions：脚注悬停浮层/点击定位/missing 投影（FootnotePlugin 交互侧）
  * - MarkdownWikiLinkInteractions：`[[`/`@` typeahead + 文件树拖拽 + 芯片点击打开（WikiLinkPlugin）
  * - MarkdownSlashMenu：slash 菜单（新增交互，中文化 + 公式弹层插入）
@@ -18,12 +17,13 @@ export {
   applyMcLinkToSelection,
   findMcLinkAt,
   isBareLinkDisplayText,
+  linkBoundaryEscapeAction,
+  markdownLinkGuardExtension,
   normalizeLinkUrl,
   unwrapMcLinkAt,
   updateMcLinkAt
 } from './linkEditLogic'
 export { MarkdownImageInteractions } from './imageInteractions'
-export { MarkdownEquationInteractions, MarkdownEquationEditor } from './equationInteractions'
 export { MarkdownFootnoteInteractions } from './footnoteInteractions'
 export { footnoteStatusExtension, buildFootnoteStatusDecorations } from './footnoteInteractions'
 export { MarkdownWikiLinkInteractions, insertWikiLinkAtCursor } from './wikiLinkTypeahead'

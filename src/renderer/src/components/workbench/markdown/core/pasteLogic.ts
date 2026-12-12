@@ -7,7 +7,8 @@
  * 单个 pasteHandler 顺序分支直接消费。
  *
  * 互让协议：
- *   图片文件 > `$$`公式文本（含行内公式回退） > 脚注/引文/注释语法 > 裸链接 > 放行
+ *   图片文件 > `$$`公式文本（含行内公式回退） > 脚注/引文/注释语法
+ *   > Markdown 行内链接 > 闭合围栏 > 裸链接 > 放行
  *
  * 关键复刻点：
  * - 任何非空 files（无论是否图片）都会让 equation/markup/barelink 三条文本链提前 bail；
@@ -18,7 +19,7 @@
  * - 裸链链对含 HTML 的剪贴板放行默认，除非整板只有裸链接。
  */
 import type { IrBlock, IrInline } from './irTypes'
-import { parseMarkdownToIr } from './irParse'
+import { isTableRowDivider, parseMarkdownToIr } from './irParse'
 
 // —————————————————————————————— 共享常量与基础移植 ——————————————————————————————
 
@@ -30,6 +31,9 @@ const ACCEPTED_IMAGE_TYPES = /^image\//
 
 const FOOTNOTE_REF_MATCH_RE = /\[\^([^\]\s:]+)\](?!:)/
 const FOOTNOTE_DEF_LINE_RE = /^[ \t]{0,3}\[\^([^\]\s:]+)\]:[ \t]*(.*)$/
+const WIKI_LINK_SYNTAX_RE = /\[\[[^\]\n]+\]\]/
+/** Markdown 行内链接粗筛（`[label](url)`；只作惰性门控，语义解析交给 irParse） */
+const MARKDOWN_LINK_SYNTAX_RE = /\[[^\]\n]*\]\(/
 
 function trimBareUrl(raw: string): string {
   let url = raw.replace(BARE_URL_TRAILING_PUNCTUATION, '')
@@ -302,6 +306,11 @@ export function hasInlineMarkupSyntax(text: string): boolean {
   return /\[[^\]\n]*@[^\]\n]*\]/.test(text)
 }
 
+/** 双链 / 文件嵌入语法粗筛（`[[note]]` / `![[file]]`） */
+export function hasWikiLinkSyntax(text: string): boolean {
+  return text.includes('[[') && WIKI_LINK_SYNTAX_RE.test(text)
+}
+
 function irBlocksContainFootnote(blocks: IrBlock[]): boolean {
   const scanInlines = (inlines: IrInline[]): boolean =>
     inlines.some((inline) => inline.kind === 'footnoteRef' || (inline.kind === 'link' && scanInlines(inline.text)))
@@ -329,6 +338,31 @@ function irBlocksContainInlineMarkup(blocks: IrBlock[]): boolean {
         inline.kind === 'citation' || inline.kind === 'comment' || (inline.kind === 'link' && scanInlines(inline.text))
     )
   for (const block of blocks) {
+    if (
+      block.kind === 'footnoteDef' ||
+      block.kind === 'paragraph' ||
+      block.kind === 'heading' ||
+      block.kind === 'quote' ||
+      block.kind === 'callout'
+    ) {
+      if (scanInlines(block.content)) return true
+    }
+    if (block.kind === 'listItem') {
+      const walk = (item: typeof block): boolean => scanInlines(item.content) || item.children.some(walk)
+      if (walk(block)) return true
+    }
+    if (block.kind === 'table') {
+      for (const row of block.rows) for (const cell of row) if (scanInlines(cell)) return true
+    }
+  }
+  return false
+}
+
+function irBlocksContainWikiOrEmbed(blocks: IrBlock[]): boolean {
+  const scanInlines = (inlines: IrInline[]): boolean =>
+    inlines.some((inline) => inline.kind === 'wikiLink' || (inline.kind === 'link' && scanInlines(inline.text)))
+  for (const block of blocks) {
+    if (block.kind === 'fileEmbed') return true
     if (
       block.kind === 'footnoteDef' ||
       block.kind === 'paragraph' ||
@@ -379,13 +413,19 @@ export function analyzeMarkupPaste(input: MarkupPasteInput): MarkupPasteAnalysis
   const { text } = input
   if (input.hasInternalPayload) return null
   if (!text) return null
-  if (!hasFootnoteSyntax(text) && !hasInlineMarkupSyntax(text)) return null
+  if (!hasFootnoteSyntax(text) && !hasInlineMarkupSyntax(text) && !hasWikiLinkSyntax(text)) return null
   // 含块级 $$ 公式时交由公式链一并处理（互让）
   if (text.includes('$$') && splitEquationPaste(text)) return null
 
   const blocks = parseMarkdownToIr(text).blocks
   if (blocks.length === 0) return null
-  if (!irBlocksContainFootnote(blocks) && !irBlocksContainInlineMarkup(blocks)) return null
+  if (
+    !irBlocksContainFootnote(blocks) &&
+    !irBlocksContainInlineMarkup(blocks) &&
+    !irBlocksContainWikiOrEmbed(blocks)
+  ) {
+    return null
+  }
 
   const single = !text.includes('\n') && blocks.length === 1 && blocks[0].kind === 'paragraph'
   if (single) {
@@ -397,7 +437,68 @@ export function analyzeMarkupPaste(input: MarkupPasteInput): MarkupPasteAnalysis
   return { mode: 'block', blocks }
 }
 
-// —————————————————————————————— 4. Markdown 围栏粘贴（代码块识别链） ——————————————————————————————
+// —————————————————————————————— 4. Markdown 语法粘贴（经 irParse 直插，绕过 BN 有损转换） ——————————————————————————————
+
+const CALLOUT_SYNTAX_RE = /^[ \t]{0,3}>[ \t]+\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*$/im
+const HIGHLIGHT_SYNTAX_RE = /==[^\s=](?:[^=\n]*[^\s=])?==/
+const IMAGE_SYNTAX_RE = /!\[[^\]\n]*\]\([^)\n]+\)/
+const HTML_TABLE_START_RE = /^[ \t]{0,3}<table(?:\s|>)/im
+const HTML_TABLE_END_RE = /<\/table>[ \t]*$/im
+const ATX_HEADING_SYNTAX_RE = /^[ \t]{0,3}#{1,6}[ \t]+\S/m
+const HR_SYNTAX_RE = /^[ \t]{0,3}(?:---|\*\*\*|___)[ \t]*$/m
+const QUOTE_SYNTAX_RE = /^[ \t]{0,3}>[ \t]+\S/m
+const LIST_SYNTAX_RE = /^[ \t]*(?:[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d+\.[ \t]+)\S/m
+const INLINE_CODE_SYNTAX_RE = /`[^`\n]+`/
+const BOLD_STAR_SYNTAX_RE = /\*\*[^\s*](?:[^*\n]*[^\s*])?\*\*/
+const ITALIC_STAR_SYNTAX_RE = /(?<!\*)\*[^\s*](?:[^*\n]*[^\s*])?\*(?!\*)/
+const STRIKE_SYNTAX_RE = /~~[^\s~](?:[^~\n]*[^\s~])?~~/
+const SUP_SUB_SYNTAX_RE = /<sup>[^<\n]+<\/sup>|<sub>[^<\n]+<\/sub>/i
+
+function hasGfmTableSyntax(text: string): boolean {
+  if (!text.includes('|') || !text.includes('\n')) return false
+  const lines = text.split(/\r?\n/)
+  return lines.some((line) => /^\|.+\|[ \t]*$/.test(line)) && lines.some((line) => isTableRowDivider(line.trimEnd()))
+}
+
+function hasExplicitMarkdownSyntax(text: string, html: string | undefined): boolean {
+  if (
+    hasFencedCodeBlock(text) ||
+    CALLOUT_SYNTAX_RE.test(text) ||
+    HIGHLIGHT_SYNTAX_RE.test(text) ||
+    IMAGE_SYNTAX_RE.test(text) ||
+    (HTML_TABLE_START_RE.test(text) && HTML_TABLE_END_RE.test(text))
+  ) {
+    return true
+  }
+  // 富文本 HTML 剪贴板仅对上方强特征语法接管；其余仅在纯文本粘贴时触发，避免破坏 HTML 样式
+  if ((html ?? '').trim()) return false
+  return (
+    ATX_HEADING_SYNTAX_RE.test(text) ||
+    HR_SYNTAX_RE.test(text) ||
+    QUOTE_SYNTAX_RE.test(text) ||
+    LIST_SYNTAX_RE.test(text) ||
+    hasGfmTableSyntax(text) ||
+    INLINE_CODE_SYNTAX_RE.test(text) ||
+    BOLD_STAR_SYNTAX_RE.test(text) ||
+    ITALIC_STAR_SYNTAX_RE.test(text) ||
+    STRIKE_SYNTAX_RE.test(text) ||
+    SUP_SUB_SYNTAX_RE.test(text)
+  )
+}
+
+function irBlocksHaveMarkdownStructure(blocks: IrBlock[]): boolean {
+  for (const block of blocks) {
+    if (block.kind !== 'paragraph') return true
+    for (const inline of block.content) {
+      if (inline.kind === 'text') {
+        if (inline.marks.length > 0) return true
+      } else if (!(inline.kind === 'link' && inline.bare === true)) {
+        return true
+      }
+    }
+  }
+  return false
+}
 
 /**
  * 文本是否携带闭合的围栏代码块（``` 或 ~~~，CommonMark 口径行级配对）。
@@ -422,24 +523,136 @@ export function hasFencedCodeBlock(text: string): boolean {
 }
 
 export interface MarkdownPasteAnalysis {
-  /** irParse 产出的整板块序列（围栏内外文本各自解析，对齐混合粘贴的完整语义） */
+  /**
+   * inline：单行纯行内粘贴——`inlines` 直接行内插入不打断当前段落；
+   * block：整板按块级插入，`blocks` 为 irParse 产物。
+   */
+  mode: 'inline' | 'block'
+  /** irParse 产出的整板块序列 */
   blocks: IrBlock[]
+  /** mode === 'inline' 时为段落内联内容 */
+  inlines?: IrInline[]
 }
 
 /**
- * markdown 围栏粘贴链的纯判定：
+ * markdown 语法粘贴链的纯判定：
  * - 内部复制载荷 → null（BN 内部复制走 html 管线完整还原，不能经文本重解析）
- * - 文本无闭合围栏 → null
- * - 命中即整板 irParse——围栏只是触发器，粘贴内容中的其余 markdown 语法
- *   一并按 markdown 语义解析（行业惯例：Notion/Typora 的 markdown 粘贴行为）。
+ * - 命中围栏 / callout / 高亮 / 图片 / HTML 表格 / 纯文本 Markdown 语法且 irParse
+ *   确认为结构化节点时接管（单行纯行内 → inline，否则 → block）
+ * - 刻意不把 `_`/`__` 作为触发词，防止代码/变量名 `_private` / `__init__` 被误转斜体
  */
-export function analyzeMarkdownPaste(input: MarkupPasteInput): MarkdownPasteAnalysis | null {
+export function analyzeMarkdownPaste(input: MarkupPasteInput & { html?: string }): MarkdownPasteAnalysis | null {
   const { text } = input
   if (input.hasInternalPayload) return null
-  if (!text || !hasFencedCodeBlock(text)) return null
+  if (!text || !hasExplicitMarkdownSyntax(text, input.html)) return null
   const blocks = parseMarkdownToIr(text).blocks
   if (blocks.length === 0) return null
-  return { blocks }
+  if (!irBlocksHaveMarkdownStructure(blocks)) return null
+
+  const single = !text.includes('\n') && blocks.length === 1 && blocks[0].kind === 'paragraph'
+  if (single) {
+    const paragraph = blocks[0]
+    if (paragraph.kind !== 'paragraph' || paragraph.content.length === 0) return null
+    return { mode: 'inline', blocks, inlines: paragraph.content }
+  }
+  return { mode: 'block', blocks }
+}
+
+// —————————————————————————————— 4.5. Markdown 行内链接粘贴 ——————————————————————————————
+
+/** 链接自身可见文本（嵌套链接/行内代码等递归拼接，用于空标签判定） */
+function irInlineText(inlines: IrInline[]): string {
+  return inlines
+    .map((inline) => {
+      switch (inline.kind) {
+        case 'text':
+          return inline.text
+        case 'link':
+          return irInlineText(inline.text)
+        case 'inlineCode':
+        case 'sup':
+        case 'sub':
+          return inline.text
+        case 'wikiLink':
+          return inline.display ?? inline.target
+        default:
+          return ''
+      }
+    })
+    .join('')
+}
+
+/** 只把「有 URL 且标签非空」的链接视为可用链接：空链接语法按普通文本放行 */
+function irInlinesContainLink(inlines: IrInline[]): boolean {
+  return inlines.some(
+    (inline) =>
+      inline.kind === 'link' &&
+      inline.bare !== true &&
+      inline.url.trim() !== '' &&
+      irInlineText(inline.text).trim() !== ''
+  )
+}
+
+function irBlocksContainLink(blocks: IrBlock[]): boolean {
+  for (const block of blocks) {
+    if (
+      block.kind === 'paragraph' ||
+      block.kind === 'heading' ||
+      block.kind === 'quote' ||
+      block.kind === 'callout' ||
+      block.kind === 'footnoteDef'
+    ) {
+      if (irInlinesContainLink(block.content)) return true
+    }
+    if (block.kind === 'listItem') {
+      const walk = (item: typeof block): boolean =>
+        irInlinesContainLink(item.content) || item.children.some(walk)
+      if (walk(block)) return true
+    }
+    if (block.kind === 'table') {
+      for (const row of block.rows) for (const cell of row) if (irInlinesContainLink(cell)) return true
+    }
+  }
+  return false
+}
+
+export interface MarkdownLinkPasteAnalysis {
+  /**
+   * inline：单行纯行内粘贴——`inlines` 直接行内插入不打断当前段落；
+   * block：整板按块级插入，`blocks` 为 irParse 产物。
+   */
+  mode: 'inline' | 'block'
+  blocks: IrBlock[]
+  /** mode === 'inline' 时为段落内联内容（blocks[0] 即该段落） */
+  inlines?: IrInline[]
+}
+
+/**
+ * Markdown 行内链接粘贴链（`[label](url)` / `[label](<url> "title")`）：
+ * - 内部复制载荷 → null（BlockNote 内部 HTML 载荷完整还原，不能经文本重解析）；
+ * - 粗筛无 `[label](` → null；
+ * - irParse 后无任何链接节点 → null（粗筛误命中兜底）；
+ * - 单行单段落 → inline 模式；其余 → block 模式。
+ *
+ * 该链必须先于裸链接链：链接语法内部含裸 URL，裸链链会把方括号留在文本里
+ * （序列化后成为 `&#91;…&#93;` 实体）并把 URL 单独转成裸链，链接语法因此被破坏。
+ */
+export function analyzeMarkdownLinkPaste(input: MarkupPasteInput): MarkdownLinkPasteAnalysis | null {
+  const { text } = input
+  if (input.hasInternalPayload) return null
+  if (!text || !MARKDOWN_LINK_SYNTAX_RE.test(text)) return null
+
+  const blocks = parseMarkdownToIr(text).blocks
+  if (blocks.length === 0) return null
+  if (!irBlocksContainLink(blocks)) return null
+
+  const single = !text.includes('\n') && blocks.length === 1 && blocks[0].kind === 'paragraph'
+  if (single) {
+    const paragraph = blocks[0]
+    if (paragraph.kind !== 'paragraph' || paragraph.content.length === 0) return null
+    return { mode: 'inline', blocks, inlines: paragraph.content }
+  }
+  return { mode: 'block', blocks }
 }
 
 // —————————————————————————————— 5. 裸链粘贴（移植 WorkbenchLinkPastePlugin） ——————————————————————————————
@@ -472,10 +685,14 @@ export interface BareLinkPasteInput {
   text: string
   /** 剪贴板 text/html 内容（用于「含 HTML 放行默认」判定；空串/空白等同无 HTML） */
   html?: string
+  /** 剪贴板是否携带编辑器内部复制载荷（见 MarkupPasteInput） */
+  hasInternalPayload?: boolean
 }
 
 /**
  * 裸链粘贴链的纯判定（移植 $createNodesFromPlainText + 守卫）：
+ * - 内部复制载荷 → null（由 BlockNote HTML 载荷完整还原；否则复制链接再粘贴
+ *   会被文本重解析拆成裸链，链接语义丢失）
  * - 含 HTML 且非整板裸链 → null（放行默认富文本管线）
  * - 文本中无任何裸链 → null
  * - 代码块/行内代码/链接内的上下文排除由 decidePasteAction 的 context 层统一执行
@@ -483,6 +700,7 @@ export interface BareLinkPasteInput {
 export function analyzeBareLinkPaste(input: BareLinkPasteInput): BareLinkPasteAnalysis | null {
   const { text } = input
   if (!text) return null
+  if (input.hasInternalPayload) return null
   if ((input.html ?? '').trim() && !isBareLinkOnly(text)) return null
 
   const inlines: IrInline[] = []
@@ -541,6 +759,7 @@ export type PasteDecision =
   | { kind: 'equation'; analysis: EquationPasteAnalysis }
   | { kind: 'markup'; analysis: MarkupPasteAnalysis }
   | { kind: 'markdown'; analysis: MarkdownPasteAnalysis }
+  | { kind: 'markdownlink'; analysis: MarkdownLinkPasteAnalysis }
   | { kind: 'barelink'; analysis: BareLinkPasteAnalysis }
   | { kind: 'passthrough' }
 
@@ -552,9 +771,11 @@ function pasteContextBlocksTextChains(context: PasteContext): boolean {
  * 四条粘贴链的顺序分支组合（架构修正案 §8.4 的 pasteHandler 蓝本）：
  *
  * 1. `files` 非空：有 image/* → image 接管；无 image/* → passthrough
- *    （files 存在时三条文本链全部 bail——对齐现状守卫，纯文本不再被转换）。
+ *    （files 存在时文本链全部 bail——对齐现状守卫，纯文本不再被转换）。
  * 2. 文本链上下文排除（codeBlock/inlineCode/link）→ passthrough（图片链无此排除）。
- * 3. equation → markup → barelink 顺序判定，全部未命中 → passthrough。
+ * 3. equation → markup → markdown（围栏）→ markdownlink → barelink 顺序判定，
+ *    全部未命中 → passthrough。markdownlink 必须先于 barelink：
+ *    `[label](https://…)` 里的裸 URL 不能脱离链接语法单独接管。
  *
  * 注意（现状 quirk 复刻）：equation 链不检查 hasInternalPayload，
  * 含 `$` 的编辑器内复制会被公式链截获降级为 markdown 重导入；
@@ -580,10 +801,21 @@ export function decidePasteAction(input: PasteDecisionInput): PasteDecision {
   const markup = analyzeMarkupPaste({ text, hasInternalPayload: input.hasInternalPayload })
   if (markup) return { kind: 'markup', analysis: markup }
 
-  const markdown = analyzeMarkdownPaste({ text, hasInternalPayload: input.hasInternalPayload })
+  const markdown = analyzeMarkdownPaste({
+    text,
+    html: input.html,
+    hasInternalPayload: input.hasInternalPayload
+  })
   if (markdown) return { kind: 'markdown', analysis: markdown }
 
-  const barelink = analyzeBareLinkPaste({ text, html: input.html })
+  const markdownLink = analyzeMarkdownLinkPaste({ text, hasInternalPayload: input.hasInternalPayload })
+  if (markdownLink) return { kind: 'markdownlink', analysis: markdownLink }
+
+  const barelink = analyzeBareLinkPaste({
+    text,
+    html: input.html,
+    hasInternalPayload: input.hasInternalPayload
+  })
   if (barelink) return { kind: 'barelink', analysis: barelink }
 
   return { kind: 'passthrough' }

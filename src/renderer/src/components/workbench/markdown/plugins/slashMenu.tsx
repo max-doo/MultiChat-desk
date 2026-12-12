@@ -55,7 +55,7 @@ import {
 } from '@blocknote/core/extensions'
 import type { BlockNoteEditor } from '@blocknote/core'
 import { AppIcon } from '../../../icons/AppIcon'
-import { MarkdownEquationEditor } from './equationInteractions'
+import { requestEquationBlockEdit } from '../nodes/equationEditBus'
 import { bnBlockToIr, bnContentToPlainText, plainTextToBnInlines } from '../core/irBlockNote'
 import { serializeIrBlock } from '../core/irSerialize'
 import { MC_MARKDOWN_BLOCK_MIME, endMarkdownBlockDrag, startMarkdownBlockDrag } from '../blockDragState'
@@ -111,21 +111,6 @@ const SLASH_ITEM_OVERRIDES: Record<string, { title: string; keywords: string[]; 
 }
 
 export type SlashItem = DefaultReactSuggestionItem & { key?: string }
-
-function selectionAnchorRect(editor: BlockNoteEditor): DOMRect {
-  try {
-    const tt = editor._tiptapEditor as unknown as {
-      view: {
-        state: { selection: { from: number } }
-        coordsAtPos: (pos: number) => { left: number; right: number; top: number; bottom: number }
-      }
-    }
-    const coords = tt.view.coordsAtPos(tt.view.state.selection.from)
-    return new DOMRect(coords.left, coords.top, coords.right - coords.left, coords.bottom - coords.top)
-  } catch {
-    return new DOMRect(8, 8, 0, 0)
-  }
-}
 
 /** 构建 slash 项集（纯逻辑，headless 可测）：默认项按覆盖表中文化+图标+表格语义，公式项末尾追加 */
 export function buildSlashMenuItems(
@@ -194,20 +179,6 @@ export function buildSlashMenuItems(
     group: result[0]?.group,
     onItemClick: onEquationPick
   })
-  result.push({
-    key: 'mermaid',
-    title: 'Mermaid 图表',
-    aliases: ['mermaid', 'diagram', 'flowchart', 'sequence', 'chart', '图表', '流程图', '时序图'],
-    icon: <AppIcon name="diagram_flow_horizontal" size={18} className="text-text-secondary shrink-0" />,
-    group: result[0]?.group,
-    onItemClick: () => {
-      insertOrUpdateBlockForSlashMenu(editor as never, {
-        type: 'codeBlock',
-        props: { language: 'mermaid' },
-        content: 'flowchart TD\n  A[开始] --> B[处理]\n  B --> C[结束]'
-      } as never)
-    }
-  })
   return result
 }
 
@@ -254,11 +225,17 @@ export function SlashMenuBody({ items, selectedIndex, onItemClick }: SuggestionM
 
 export function MarkdownSlashMenu(): JSX.Element {
   const editor = useBlockNoteEditor()
-  const [equationEdit, setEquationEdit] = useState<{ anchorRect: DOMRect } | null>(null)
   const items = useMemo<SlashItem[]>(
     () =>
       buildSlashMenuItems(editor as unknown as BlockNoteEditor, () => {
-        setEquationEdit({ anchorRect: selectionAnchorRect(editor as unknown as BlockNoteEditor) })
+        const inserted = insertOrUpdateBlockForSlashMenu(editor as never, {
+          type: 'equationBlock',
+          content: ''
+        } as never) as { id?: string } | undefined
+        const blockId = inserted?.id ?? (editor.getTextCursorPosition()?.block as { id?: string } | undefined)?.id
+        if (blockId) {
+          requestEquationBlockEdit(blockId, { isNew: true })
+        }
       }),
     [editor]
   )
@@ -266,29 +243,8 @@ export function MarkdownSlashMenu(): JSX.Element {
     async (query: string): Promise<SlashItem[]> => filterSuggestionItems(items, query) as SlashItem[],
     [items]
   )
-  const applyEquation = useCallback(
-    (latex: string): void => {
-      insertOrUpdateBlockForSlashMenu(editor as never, {
-        type: 'equationBlock',
-        content: latex
-      } as never)
-      editor.focus()
-    },
-    [editor]
-  )
   return (
-    <>
-      <SuggestionMenuController triggerCharacter="/" getItems={getItems} suggestionMenuComponent={SlashMenuBody} />
-      {equationEdit && (
-        <MarkdownEquationEditor
-          anchorRect={equationEdit.anchorRect}
-          initialEquation=""
-          inline={false}
-          onApply={applyEquation}
-          onClose={() => setEquationEdit(null)}
-        />
-      )}
-    </>
+    <SuggestionMenuController triggerCharacter="/" getItems={getItems} suggestionMenuComponent={SlashMenuBody} />
   )
 }
 
@@ -637,7 +593,7 @@ interface BlockActionMenuProps {
 /**
  * 飞书式块操作菜单：顶部块类型转换网格（当前类型高亮）+ 下部操作行。
  * 视觉沿用 slash 菜单浮层语言（rounded-xl/border/blur/shadow-float），
- * 交互模式沿用 MarkdownEquationEditor（pointerdown capture 外点关闭/Esc 关闭）。
+ * BlockActionMenu 交互模式（pointerdown capture 外点关闭/Esc 关闭）。
  *
  * 定位实证（2026-11-30 CDP 实证）：本组件最初直接渲染在 SideMenuController 的
  * 浮层容器内——该容器带 transform（floating-ui 的定位方式），position:fixed 被

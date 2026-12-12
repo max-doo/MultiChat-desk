@@ -13,7 +13,6 @@ import { useSurfaceActive } from '../../../../store/workbenchPaneContext'
 import type { MarkdownEditorFacade } from '../api/editorFacade'
 import { MarkdownLinkInteractions } from './linkInteractions'
 import { MarkdownImageInteractions } from './imageInteractions'
-import { MarkdownEquationInteractions } from './equationInteractions'
 import { MarkdownFootnoteInteractions } from './footnoteInteractions'
 import { MarkdownWikiLinkInteractions } from './wikiLinkTypeahead'
 import { MarkdownSlashMenu } from './slashMenu'
@@ -67,7 +66,6 @@ export function MarkdownUxPluginSet({
       <MarkdownHeadingFoldInteractions anchorElem={anchorElem} facade={facade} adapter={foldAdapter} />
       <MarkdownLinkInteractions />
       <MarkdownImageInteractions />
-      <MarkdownEquationInteractions />
       <MarkdownFootnoteInteractions />
       <MarkdownWikiLinkInteractions pasteContext={pasteContext} />
       <MarkdownSlashMenu />

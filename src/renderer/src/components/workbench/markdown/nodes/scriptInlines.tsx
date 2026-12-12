@@ -8,6 +8,7 @@
 import type { StyleSchema } from '@blocknote/core'
 import type { ReactCustomInlineContentRenderProps } from '@blocknote/react'
 import { createReactInlineContentSpec } from '@blocknote/react'
+import { parseSubHTML, parseSupHTML } from '../core/irBlockNote'
 
 export const supConfig = {
   type: 'sup' as const,
@@ -22,7 +23,8 @@ export function SupRender(
 }
 
 export const supInlineSpec = createReactInlineContentSpec(supConfig, {
-  render: SupRender
+  render: SupRender,
+  parse: parseSupHTML as never
 })
 
 // —— sub ——
@@ -42,5 +44,6 @@ export function SubRender(
 }
 
 export const subInlineSpec = createReactInlineContentSpec(subConfig, {
-  render: SubRender
+  render: SubRender,
+  parse: parseSubHTML as never
 })

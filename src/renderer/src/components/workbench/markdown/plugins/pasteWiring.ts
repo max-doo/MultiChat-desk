@@ -2,11 +2,13 @@
  * 粘贴链与图片落盘接线 —— 单个 pasteHandler 函数内顺序分支。
  *
  * 判定全部委托 core/pasteLogic.decidePasteAction（互让协议：
- * 图片文件 > $$公式 > 脚注/引文/注释 > 裸链 > 放行）。本文件负责执行层：
+ * 图片文件 > $$公式 > 脚注/引文/注释 > 闭合围栏 > Markdown 行内链接 > 裸链 > 放行）。
+ * 本文件负责执行层：
  * - 图片：image/* 文件异步落盘 assets/（粘贴统一 `Pasted image <ts>` 命名——不传 fileName；
  *   拖拽保原名），插入 customImage 块并刷新文件树；非图片混入文件按现状静默丢弃；
  * - $$ 公式：公式段直接建 equationBlock（保 LaTeX 逐字符），文本段经 irParse 导入；
  * - 脚注/引文/注释：inline 模式行内插入不打断段落，block 模式按块插入；
+ * - Markdown 行内链接：`[label](url)` 经 irParse 还原为 mcLink（inline/block 双模式）；
  * - 裸链：bare 链接行内序列插入；
  * - 全部未命中 → defaultPasteHandler()（BlockNote 默认管线兜底）。
  *
@@ -21,6 +23,8 @@
  */
 import { blockToNode, type BlockNoteEditor } from '@blocknote/core'
 import {
+  analyzeBareLinkPaste,
+  analyzeMarkdownLinkPaste,
   decidePasteAction,
   type PasteContext,
   type PasteDecision,
@@ -48,6 +52,7 @@ interface TiptapStateLike {
       parent: { type: { name: string } }
       node: (depth?: number) => { type: { name: string } } | null
       depth: number
+      after: (depth?: number) => number
     }
     empty: boolean
   }
@@ -91,6 +96,74 @@ export function pasteContextAtSelection(editor: BlockNoteEditor): PasteContext {
     // 推导失败按 normal 处理，保守放行默认管线由各链自行决定
   }
   return 'normal'
+}
+
+/**
+ * 当前选区所在的 mcLink 结束位置；不在链接内返回 null。
+ * 链接内粘贴链接时必须把插入点移到链接外——schema 允许 mcLink 内容为
+ * styled inline，内嵌 mcLink 会把序列化结果打成 `[](url)[label](<>)m` 这类
+ * 错乱形态（复制链接文字再粘贴的实际回归）。
+ */
+export function enclosingLinkEndAtSelection(editor: BlockNoteEditor): number | null {
+  try {
+    const state = (editor._tiptapEditor as unknown as { state: TiptapStateLike }).state
+    const $from = state.selection.$from
+    for (let depth = $from.depth; depth >= 0; depth--) {
+      const node = $from.node(depth)
+      if (!node) continue
+      if (node.type.name === 'mcLink') return $from.after(depth)
+    }
+  } catch {
+    // 推导失败按不在链接内处理
+  }
+  return null
+}
+
+/** 剪贴板载荷本身是否是一个链接（markdown 链接 / 裸链 / `<a href>` / 内部 `mcLink`） */
+function clipboardPayloadIsLink(text: string, html: string, bnHtml: string): boolean {
+  if (analyzeMarkdownLinkPaste({ text }) !== null) return true
+  if (analyzeBareLinkPaste({ text, html }) !== null) return true
+  if (/<a\b[^>]*\bhref\s*=/i.test(html)) return true
+  return /data-inline-content-type\s*=\s*["']mcLink["']/i.test(bnHtml)
+}
+
+/**
+ * 链接内粘贴链接的选区预处理：
+ * - 完整选中该链接（或节点本身）：先整节点删除，再用新链接替换；
+ * - 光标在链接最开头：把插入点移到链接之前；
+ * - 其余情况（链接中段或末尾）：把插入点移到链接之后，避免嵌套 mcLink。
+ */
+export function prepareLinkSelectionForLinkPaste(editor: BlockNoteEditor): void {
+  try {
+    const tt = editor._tiptapEditor as unknown as {
+      state: TiptapStateLike & {
+        selection: { from: number; to: number; empty: boolean }
+        tr: { delete: (from: number, to: number) => unknown }
+      }
+      view: { dispatch: (tr: unknown) => void }
+      commands?: { setTextSelection?: (pos: number) => boolean }
+    }
+    const { $from, from, to, empty } = tt.state.selection
+    for (let depth = $from.depth; depth >= 0; depth--) {
+      const node = $from.node(depth)
+      if (!node || node.type.name !== 'mcLink') continue
+      const before = ($from as unknown as { before: (d?: number) => number }).before(depth)
+      const after = $from.after(depth)
+      const contentStart = before + 1
+      const contentEnd = after - 1
+      if (!empty && from <= contentStart && to >= contentEnd && to <= after) {
+        tt.view.dispatch(tt.state.tr.delete(before, after))
+        tt.commands?.setTextSelection?.(before)
+      } else if (empty && from === contentStart) {
+        tt.commands?.setTextSelection?.(before)
+      } else {
+        tt.commands?.setTextSelection?.(after)
+      }
+      return
+    }
+  } catch {
+    // 推导失败按原选区处理
+  }
 }
 
 /**
@@ -175,7 +248,19 @@ function executeTextDecision(editor: BlockNoteEditor, decision: PasteDecision): 
     return true
   }
   if (decision.kind === 'markdown') {
-    insertIrBlocks(editor, decision.analysis.blocks)
+    if (decision.analysis.mode === 'inline' && decision.analysis.inlines) {
+      insertInlineIr(editor, decision.analysis.inlines)
+    } else {
+      insertIrBlocks(editor, decision.analysis.blocks)
+    }
+    return true
+  }
+  if (decision.kind === 'markdownlink') {
+    if (decision.analysis.mode === 'inline' && decision.analysis.inlines) {
+      insertInlineIr(editor, decision.analysis.inlines)
+    } else {
+      insertIrBlocks(editor, decision.analysis.blocks)
+    }
     return true
   }
   if (decision.kind === 'barelink') {
@@ -276,7 +361,10 @@ export function createMarkdownPasteHandler(
 ): (context: {
   event: ClipboardEvent
   editor: BlockNoteEditor
-  defaultPasteHandler: () => boolean | undefined
+  defaultPasteHandler: (options?: {
+    prioritizeMarkdownOverHTML?: boolean
+    plainTextAsMarkdown?: boolean
+  }) => boolean | undefined
 }) => boolean | undefined {
   return ({ event, editor, defaultPasteHandler }) => {
     const clipboard = event.clipboardData
@@ -288,7 +376,14 @@ export function createMarkdownPasteHandler(
     }))
     const text = clipboard.getData('text/plain')
     const html = clipboard.getData('text/html')
+    const bnHtml = clipboard.getData(BN_INTERNAL_MIME)
     const hasInternalPayload = Array.from(clipboard.types ?? []).includes(BN_INTERNAL_MIME)
+
+    // 链接内粘贴链接：先把插入点移到当前链接外（完整选中则先删旧链接），避免 mcLink 内嵌 mcLink。
+    // 不迁移会序列化出 `[](url)[label](<>)m` 这类错乱文本（实机回归）。
+    if (pasteContextAtSelection(editor) === 'link' && clipboardPayloadIsLink(text, html, bnHtml)) {
+      prepareLinkSelectionForLinkPaste(editor)
+    }
 
     const decision = decidePasteAction({
       files,
@@ -308,7 +403,12 @@ export function createMarkdownPasteHandler(
       return true
     }
     if (decision.kind === 'passthrough') {
-      return defaultPasteHandler()
+      // 未命中显式 Markdown/语法链的普通纯文本按原样插入（关闭 BN plainTextAsMarkdown），
+      // 防止 `<string>`/`<div>` 被 HTML 解析器吞掉或 `_private` 被误转成斜体
+      return defaultPasteHandler({
+        prioritizeMarkdownOverHTML: false,
+        plainTextAsMarkdown: false
+      })
     }
     event.preventDefault()
     return executeTextDecision(editor, decision)

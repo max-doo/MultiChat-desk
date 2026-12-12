@@ -1208,6 +1208,84 @@
   border-color: #60a5fa !important;
   box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.4);
 }
+
+/* ================================ LaTeX 公式块与行内公式 ================================ */
+
+.mc-equation-block {
+  width: 100%;
+  border-radius: 8px;
+  border: 1.5px solid transparent;
+  cursor: default;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.mc-equation-block:hover {
+  background-color: rgba(0, 0, 0, 0.025);
+}
+
+.dark .mc-equation-block:hover,
+[data-reader-theme='dark'] .mc-equation-block:hover {
+  background-color: rgba(255, 255, 255, 0.035);
+}
+
+.mc-equation-block-selected,
+.mc-equation-block-selected:hover {
+  background-color: rgba(59, 130, 246, 0.06);
+  border-color: rgba(59, 130, 246, 0.45);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.16);
+}
+
+.dark .mc-equation-block-selected,
+.dark .mc-equation-block-selected:hover,
+[data-reader-theme='dark'] .mc-equation-block-selected,
+[data-reader-theme='dark'] .mc-equation-block-selected:hover {
+  background-color: rgba(96, 165, 250, 0.1);
+  border-color: rgba(96, 165, 250, 0.55);
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.2);
+}
+
+/* BN 默认会在外层块绘制 ::after 选中遮罩，与 .mc-equation-block-selected 叠在一起会发双层框 */
+.bn-block-content[data-content-type='equationBlock'].ProseMirror-selectednode > *:after,
+.ProseMirror-selectednode > .bn-block-content[data-content-type='equationBlock'] > *:after {
+  display: none;
+}
+
+.mc-equation-hidden-source {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* 公式块采用整卡高亮（.mc-equation-block-selected），禁用渲染层原生文本选区与 ::selection 碎块底色；
+   显式排除 .mc-equation-hidden-source（ProseMirror contentDOM），保持选区同步/复制/撤销契约稳定 */
+.mc-equation-block > :not(.mc-equation-hidden-source) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wb-reader-canvas .mc-bn-root .mc-equation-block::selection,
+.wb-reader-canvas .mc-bn-root .mc-equation-block *::selection,
+.mc-equation-block::selection,
+.mc-equation-block *::selection {
+  background-color: transparent;
+}
+
+.mc-equation-inline-editing {
+  background-color: rgba(59, 130, 246, 0.1);
+  box-shadow: 0 0 0 1.5px rgba(59, 130, 246, 0.5);
+}
+
+.dark .mc-equation-inline-editing,
+[data-reader-theme='dark'] .mc-equation-inline-editing {
+  background-color: rgba(96, 165, 250, 0.16);
+  box-shadow: 0 0 0 1.5px rgba(96, 165, 250, 0.55);
+}
 .bn-block.mc-bn-blocksel-row .mc-codeblock-header button {
   cursor: pointer;
 }

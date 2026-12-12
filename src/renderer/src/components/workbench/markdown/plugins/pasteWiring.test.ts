@@ -14,9 +14,25 @@
  */
 import { describe, it, expect } from 'vitest'
 import { BlockNoteEditor } from '@blocknote/core'
-import { createMarkdownBnSchema, type BnJsonBlock } from '../core/irBlockNote'
+import { parseHTML } from 'linkedom'
+import {
+  bnBlockToIr,
+  bnInlineToIr,
+  createMarkdownBnSchema,
+  parseHighlightHTML,
+  parseInlineCodeHTML,
+  parseMcLinkHTML,
+  parseSubHTML,
+  parseSupHTML,
+  type BnJsonBlock
+} from '../core/irBlockNote'
 import { enablePlugins } from '../harness/harnessDriver'
-import { analyzeDrop, createMarkdownPasteHandler, pasteContextAtSelection } from './pasteWiring'
+import {
+  analyzeDrop,
+  createMarkdownPasteHandler,
+  enclosingLinkEndAtSelection,
+  pasteContextAtSelection
+} from './pasteWiring'
 
 const schema = createMarkdownBnSchema()
 
@@ -67,6 +83,7 @@ function fakePasteEvent(input: {
 function pasteHandler(editor: BlockNoteEditor): (event: FakeClipboardEvent) => {
   handled: boolean | undefined
   defaulted: boolean
+  defaultOptions?: { prioritizeMarkdownOverHTML?: boolean; plainTextAsMarkdown?: boolean }
 } {
   const handler = createMarkdownPasteHandler(() => ({
     workspacePath: null,
@@ -74,15 +91,17 @@ function pasteHandler(editor: BlockNoteEditor): (event: FakeClipboardEvent) => {
   }))
   return (event) => {
     let defaulted = false
+    let defaultOptions: { prioritizeMarkdownOverHTML?: boolean; plainTextAsMarkdown?: boolean } | undefined
     const handled = handler({
       event: event as unknown as ClipboardEvent,
       editor,
-      defaultPasteHandler: () => {
+      defaultPasteHandler: (opts) => {
         defaulted = true
+        defaultOptions = opts
         return true
       }
     })
-    return { handled, defaulted }
+    return { handled, defaulted, defaultOptions }
   }
 }
 
@@ -123,18 +142,75 @@ describe('pasteContextAtSelection', () => {
     tt.commands.setTextSelection(4)
     expect(pasteContextAtSelection(editor)).toBe('link')
   })
+
+  it('enclosingLinkEndAtSelection：链接内返回节点结束位置，链接外为 null', () => {
+    const editor = boot([
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'mcLink',
+            props: { href: 'https://a.example', bare: false },
+            content: [{ type: 'text', text: '链', styles: {} }]
+          }
+        ]
+      } as never
+    ])
+    const tt = editor._tiptapEditor as unknown as {
+      commands: { setTextSelection: (pos: number) => boolean }
+    }
+    tt.commands.setTextSelection(4)
+    // 链接 pos=3、nodeSize=3（内容 1 + 两侧定界）
+    expect(enclosingLinkEndAtSelection(editor)).toBe(6)
+    tt.commands.setTextSelection(1)
+    expect(enclosingLinkEndAtSelection(editor)).toBeNull()
+  })
 })
 
 describe('createMarkdownPasteHandler 分支执行', () => {
-  it('passthrough：纯文本无语法 → defaultPasteHandler 调用且不拦截', () => {
+  it('passthrough：纯文本无语法 → 关闭 plainTextAsMarkdown 并调用 defaultPasteHandler', () => {
     const editor = boot([para('hello')])
     const paste = pasteHandler(editor)
-    const { event } = fakePasteEvent({ text: 'just plain words' })
+    const { event } = fakePasteEvent({ text: 'Promise<Array<string>> 与 _private' })
     const result = paste(event)
     expect(result.defaulted).toBe(true)
     expect(result.handled).toBe(true)
+    expect(result.defaultOptions).toEqual({
+      prioritizeMarkdownOverHTML: false,
+      plainTextAsMarkdown: false
+    })
     // 文档未被执行层改动
     expect(topTypes(editor).length).toBe(1)
+  })
+
+  it('markdown 链（inline 模式）：行内代码/高亮插入当前段落不拆段', () => {
+    const editor = boot([para('前缀')])
+    const paste = pasteHandler(editor)
+    const { event, prevented } = fakePasteEvent({ text: '运行 `pnpm run dev` 和 ==高亮==' })
+    const result = paste(event)
+    expect(result.handled).toBe(true)
+    expect(prevented()).toBe(true)
+    expect(topTypes(editor)).toEqual(['paragraph'])
+    const doc = JSON.parse(JSON.stringify(editor.document)) as Array<{
+      content?: Array<{ type?: string; styles?: Record<string, unknown> }>
+    }>
+    const content = doc[0].content ?? []
+    expect(content.some((inline) => inline.type === 'inlineCode')).toBe(true)
+    expect(content.some((inline) => inline.type === 'text' && inline.styles?.highlight === true)).toBe(true)
+  })
+
+  it('markdown/markup 链（block 模式）：callout / hr / 图片 / 文件嵌入直接建自定义块', () => {
+    const editor = boot([para('宿主')])
+    const paste = pasteHandler(editor)
+    expect(paste(fakePasteEvent({ text: '> [!NOTE]\n> 提示内容' }).event).handled).toBe(true)
+    expect(paste(fakePasteEvent({ text: '---' }).event).handled).toBe(true)
+    expect(paste(fakePasteEvent({ text: '![图](./assets/a.png)' }).event).handled).toBe(true)
+    expect(paste(fakePasteEvent({ text: '![[demo.html]]' }).event).handled).toBe(true)
+    const types = topTypes(editor)
+    expect(types).toContain('callout')
+    expect(types).toContain('hr')
+    expect(types).toContain('customImage')
+    expect(types).toContain('fileEmbed')
   })
 
   it('equation 链：$$ 公式拆出 equationBlock，段中插入拆分段落', () => {
@@ -200,6 +276,205 @@ describe('createMarkdownPasteHandler 分支执行', () => {
     const { event } = fakePasteEvent({
       text: '含脚注[^1]的内部复制',
       types: ['text/plain', 'blocknote/html']
+    })
+    const result = paste(event)
+    expect(result.defaulted).toBe(true)
+  })
+
+  it('markdownlink 链：`[label](url)` 插入 mcLink，方括号不再降级为字面文本', () => {
+    const editor = boot([para('宿主')])
+    const paste = pasteHandler(editor)
+    const { event, prevented } = fakePasteEvent({
+      text: '[mdpi.com](https://www.mdpi.com/2071-1050/18/8/4000/pdf)'
+    })
+    const result = paste(event)
+    expect(result.handled).toBe(true)
+    expect(result.defaulted).toBe(false)
+    expect(prevented()).toBe(true)
+
+    const doc = JSON.parse(JSON.stringify(editor.document)) as Array<{
+      content?: Array<{
+        type?: string
+        text?: string
+        props?: { href?: string; bare?: boolean }
+        content?: Array<{ text?: string }>
+      }>
+    }>
+    const link = (doc[0].content ?? []).find((inline) => inline.type === 'mcLink')
+    expect(link).toBeTruthy()
+    expect(link?.props?.href).toBe('https://www.mdpi.com/2071-1050/18/8/4000/pdf')
+    expect(link?.props?.bare).toBe(false)
+    expect(link?.content?.map((item) => item.text ?? '').join('')).toBe('mdpi.com')
+    // 链接语法已结构化，不应残留 `[mdpi.com](` 之类的字面文本
+    const literalText = (doc[0].content ?? [])
+      .filter((inline) => inline.type === 'text')
+      .map((inline) => inline.text ?? '')
+      .join('')
+    expect(literalText).not.toContain('[')
+    expect(literalText).not.toContain('mdpi.com')
+  })
+
+  it('链接内粘贴链接：插入点迁移到链接外，不产生嵌套 mcLink', () => {
+    const editor = boot([
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'mcLink',
+            props: { href: 'https://a.example', bare: false },
+            content: [{ type: 'text', text: '链', styles: {} }]
+          }
+        ]
+      } as never
+    ])
+    const tt = editor._tiptapEditor as unknown as {
+      commands: { setTextSelection: (pos: number) => boolean }
+    }
+    // 链接 pos=3、内容 '链' 占 [4, 5]，置于链接尾边界内（pos 5）避免误命中「开头插入之前」分支
+    tt.commands.setTextSelection(5)
+
+    const paste = pasteHandler(editor)
+    const { event } = fakePasteEvent({ text: '[mdpi.com](https://b.example)' })
+    const result = paste(event)
+    expect(result.handled).toBe(true)
+
+    const doc = JSON.parse(JSON.stringify(editor.document)) as Array<{
+      content?: Array<{
+        type?: string
+        props?: { href?: string }
+        content?: Array<{ type?: string; text?: string }>
+      }>
+    }>
+    const content = doc[0].content ?? []
+    const links = content.filter((inline) => inline.type === 'mcLink')
+    expect(links).toHaveLength(2)
+    expect(links[0].props?.href).toBe('https://a.example')
+    expect(links[1].props?.href).toBe('https://b.example')
+    const hasNestedLink = (inlines: typeof content): boolean =>
+      inlines.some(
+        (inline) =>
+          inline.type === 'mcLink' &&
+          (inline.content ?? []).some((child) => child.type === 'mcLink')
+      )
+    expect(hasNestedLink(content)).toBe(false)
+  })
+
+  it('链接最开头粘贴链接：插入在原链接之前，不破坏原链接', () => {
+    const editor = boot([
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'mcLink',
+            props: { href: 'https://a.example', bare: false },
+            content: [{ type: 'text', text: '原链', styles: {} }]
+          }
+        ]
+      } as never
+    ])
+    const tt = editor._tiptapEditor as unknown as {
+      commands: { setTextSelection: (pos: number) => boolean }
+    }
+    // mcLink 在 pos 3，内容起于 pos 4
+    tt.commands.setTextSelection(4)
+
+    const paste = pasteHandler(editor)
+    const { event } = fakePasteEvent({ text: '[新链](https://b.example)' })
+    const result = paste(event)
+    expect(result.handled).toBe(true)
+
+    const doc = JSON.parse(JSON.stringify(editor.document)) as Array<{
+      content?: Array<{ type?: string; props?: { href?: string } }>
+    }>
+    const links = (doc[0].content ?? []).filter((inline) => inline.type === 'mcLink')
+    expect(links.map((item) => item.props?.href)).toEqual(['https://b.example', 'https://a.example'])
+  })
+
+  it('全选链接文字后粘贴链接：替换原链接而非并排残留或嵌套', () => {
+    const editor = boot([
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'mcLink',
+            props: { href: 'https://a.example', bare: false },
+            content: [{ type: 'text', text: '原链', styles: {} }]
+          }
+        ]
+      } as never
+    ])
+    const tt = editor._tiptapEditor as unknown as {
+      commands: { setTextSelection: (range: { from: number; to: number }) => boolean }
+    }
+    // 选中链接内全部两个字符 [4, 6]
+    tt.commands.setTextSelection({ from: 4, to: 6 })
+
+    const paste = pasteHandler(editor)
+    const { event } = fakePasteEvent({ text: '[新链](https://b.example)' })
+    const result = paste(event)
+    expect(result.handled).toBe(true)
+
+    const doc = JSON.parse(JSON.stringify(editor.document)) as Array<{
+      content?: Array<{ type?: string; props?: { href?: string } }>
+    }>
+    const links = (doc[0].content ?? []).filter((inline) => inline.type === 'mcLink')
+    expect(links).toHaveLength(1)
+    expect(links[0].props?.href).toBe('https://b.example')
+  })
+
+  it('链接内粘贴裸链或含 mcLink 的 blocknote/html：先退出原链接再粘贴', () => {
+    const editor = boot([
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'mcLink',
+            props: { href: 'https://a.example', bare: false },
+            content: [{ type: 'text', text: '原链', styles: {} }]
+          }
+        ]
+      } as never
+    ])
+    const tt = editor._tiptapEditor as unknown as {
+      state: { selection: { from: number; $from: { parent: { type: { name: string } } } } }
+      commands: { setTextSelection: (pos: number) => boolean }
+    }
+    tt.commands.setTextSelection(5)
+
+    const paste = pasteHandler(editor)
+    const bare = fakePasteEvent({ text: 'https://b.example' })
+    expect(paste(bare.event).handled).toBe(true)
+    const doc = JSON.parse(JSON.stringify(editor.document)) as Array<{
+      content?: Array<{ type?: string; props?: { href?: string } }>
+    }>
+    const links = (doc[0].content ?? []).filter((inline) => inline.type === 'mcLink')
+    expect(links.map((item) => item.props?.href)).toEqual(['https://a.example', 'https://b.example'])
+
+    // 再把光标移回首个 mcLink 内，粘贴带 blocknote/html 的 mcLink 载荷：选区必须已迁出 mcLink
+    tt.commands.setTextSelection(5)
+    const internal = fakePasteEvent({
+      text: '[新链](https://c.example)',
+      html: '<a href="https://c.example">新链</a>',
+      types: ['text/plain', 'text/html', 'blocknote/html']
+    })
+    // 补充 blocknote/html 内容以命中内部 mcLink 载荷识别
+    const origGetData = internal.event.clipboardData!.getData
+    internal.event.clipboardData!.getData = (type) =>
+      type === 'blocknote/html'
+        ? '<a data-inline-content-type="mcLink" data-href="https://c.example"><span>新链</span></a>'
+        : origGetData(type)
+    const res = paste(internal.event)
+    expect(res.defaulted).toBe(true)
+    expect(tt.state.selection.$from.parent.type.name).not.toBe('mcLink')
+  })
+
+  it('markdownlink 链：内部复制载荷放行默认（避免复制链接后粘贴丢链接）', () => {
+    const editor = boot([para('宿主')])
+    const paste = pasteHandler(editor)
+    const { event } = fakePasteEvent({
+      text: '[mdpi.com](https://a.example)',
+      html: '<a href="https://a.example">mdpi.com</a>',
+      types: ['text/plain', 'text/html', 'blocknote/html']
     })
     const result = paste(event)
     expect(result.defaulted).toBe(true)
@@ -279,5 +554,59 @@ describe('analyzeDrop', () => {
   it('无命中返回 null 放行默认', () => {
     const dt = fakeDataTransfer({})
     expect(analyzeDrop(dt)).toBeNull()
+  })
+})
+
+describe('parseMcLinkHTML 与禁用内置 link 扩展', () => {
+  it('禁用 link 扩展后 schema 不再存在原生 link mark，且 <a href> 解析为 mcLink', () => {
+    const editor = BlockNoteEditor.create({
+      schema,
+      disableExtensions: ['link'],
+      initialContent: [{ type: 'paragraph', content: [] }]
+    })
+    expect((editor as unknown as { pmSchema: { marks: Record<string, unknown> } }).pmSchema.marks.link).toBeUndefined()
+
+    const { document } = parseHTML(
+      '<!DOCTYPE html><html><body>' +
+        '<a href="https://example.com/a" title="标题">mdpi.com</a>' +
+        '<a href="javascript:alert(1)">bad</a>' +
+        '<a href="https://empty.example">   </a>' +
+        '<a data-inline-content-type="mcLink" href="https://internal.example">inner</a>' +
+      '</body></html>'
+    )
+    const anchors = document.querySelectorAll('a')
+    expect(parseMcLinkHTML(anchors[0] as unknown as HTMLElement)).toEqual({
+      href: 'https://example.com/a',
+      title: '标题',
+      bare: false
+    })
+    expect(parseMcLinkHTML(anchors[1] as unknown as HTMLElement)).toBeUndefined()
+    expect(parseMcLinkHTML(anchors[2] as unknown as HTMLElement)).toBeUndefined()
+    expect(parseMcLinkHTML(anchors[3] as unknown as HTMLElement)).toBeUndefined()
+  })
+
+  it('外部 HTML <code>/<sup>/<sub>/<mark> 解析与原生 divider/image/code mark 桥接', () => {
+    const { document } = parseHTML(
+      '<!DOCTYPE html><html><body>' +
+        '<p><code>Array&lt;string&gt;</code><sup>2</sup><sub>i</sub><mark>重点</mark></p>' +
+        '<pre><code>const x = 1</code></pre>' +
+      '</body></html>'
+    )
+    const codes = document.querySelectorAll('code')
+    expect(parseInlineCodeHTML(codes[0] as unknown as HTMLElement)).toEqual({})
+    expect(parseInlineCodeHTML(codes[1] as unknown as HTMLElement)).toBeUndefined()
+    expect(parseSupHTML(document.querySelector('sup') as unknown as HTMLElement)).toEqual({})
+    expect(parseSubHTML(document.querySelector('sub') as unknown as HTMLElement)).toEqual({})
+    expect(parseHighlightHTML(document.querySelector('mark') as unknown as HTMLElement)).toBe(true)
+
+    expect(bnInlineToIr({ type: 'text', text: 'Array<string>', styles: { code: true } })).toEqual([
+      { kind: 'inlineCode', text: 'Array<string>' }
+    ])
+    expect(bnBlockToIr({ type: 'divider', props: {} })).toMatchObject({ kind: 'hr', hrMarker: '---' })
+    expect(bnBlockToIr({ type: 'image', props: { url: './a.png', name: '图' } })).toMatchObject({
+      kind: 'image',
+      src: './a.png',
+      alt: '图'
+    })
   })
 })

@@ -1364,7 +1364,32 @@ function listItemToIr(item: ListItemAssembly, lines: ScanLine[]): IrListItemBloc
 function splitTableRowCells(line: string): string[] | null {
   const match = line.match(TABLE_ROW_REGEX)
   if (!match || !match[1]) return null
-  return match[1].split('|').map((cell) => cell.replace(/^[ \t]+|[ \t]+$/g, ''))
+  const raw = match[1]
+  const cells: string[] = []
+  let start = 0
+  let inWiki = false
+  for (let i = 0; i < raw.length; i++) {
+    if (!inWiki && raw[i] === '[' && raw[i + 1] === '[' && !isEscaped(raw, i) && raw.indexOf(']]', i + 2) !== -1) {
+      inWiki = true
+      i++
+      continue
+    }
+    if (inWiki && raw[i] === ']' && raw[i + 1] === ']') {
+      inWiki = false
+      i++
+      continue
+    }
+    if (!inWiki && raw[i] === '|' && !isEscaped(raw, i)) {
+      cells.push(raw.slice(start, i))
+      start = i + 1
+    }
+  }
+  cells.push(raw.slice(start))
+  return cells.map((cell) =>
+    cell
+      .replace(/^[ \t]+|[ \t]+$/g, '')
+      .replace(/((?:\\)*)\\\|/g, (full, slashes: string) => (slashes.length % 2 === 0 ? `${slashes}|` : full))
+  )
 }
 
 interface TableAssembly {

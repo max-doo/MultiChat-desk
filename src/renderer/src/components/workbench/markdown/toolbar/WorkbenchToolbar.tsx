@@ -22,9 +22,9 @@ import WorkbenchDropDown, {
   WorkbenchDropDownItem,
   WorkbenchDropDownDivider
 } from '../../WorkbenchDropDown'
-import WorkbenchEquationEditor from '../../WorkbenchEquationEditor'
 import WorkbenchFootnotePopover from '../../WorkbenchFootnotePopover'
 import WorkbenchReaderThemePicker from '../../WorkbenchReaderThemePicker'
+import { requestEquationBlockEdit, requestInlineEquationAutoEdit } from '../nodes/equationEditBus'
 import { useSurfaceActive, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { WYSIWYG_HARD_LIMIT_BYTES } from '../largeDocument'
 import { openMarkdownLinkEditor } from '../plugins/linkInteractions'
@@ -97,12 +97,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
   const [canUndo, setCanUndo] = useState(false)
   const [canRedo, setCanRedo] = useState(false)
   const [isEditable, setIsEditable] = useState(() => editor.isEditable)
-  const equationButtonRef = useRef<HTMLSpanElement | null>(null)
   const footnoteButtonRef = useRef<HTMLButtonElement | null>(null)
-  const [equationEditor, setEquationEditor] = useState<{
-    anchorRect: DOMRect
-    inline: boolean
-  } | null>(null)
   const [footnoteEditor, setFootnoteEditor] = useState<{
     anchorRect: DOMRect
     snapshot: FootnoteUsageSnapshot
@@ -217,12 +212,25 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
     facade.insertBlocksAtCursor([{ kind: 'hr' }])
   }, [facade])
 
-  // 在光标处插入公式：打开弹层收集 latex（行内/块级两态下拉）
-  const insertEquation = useCallback((inline: boolean) => {
-    const button = equationButtonRef.current
-    if (!button) return
-    setEquationEditor({ anchorRect: button.getBoundingClientRect(), inline })
-  }, [])
+  // 在光标处插入公式并直接进入就地编辑态（行内/块级两态下拉）
+  const insertEquation = useCallback(
+    (inline: boolean) => {
+      if (inline) {
+        requestInlineEquationAutoEdit(editor)
+        editor.insertInlineContent(
+          [{ type: 'inlineEquation', props: { latex: '' } } as never],
+          { updateSelection: true }
+        )
+        return
+      }
+      const insertedIds = facade.insertBlocksAtCursor([{ kind: 'equationBlock', latex: '' }])
+      const blockId = insertedIds[0]
+      if (blockId) {
+        requestEquationBlockEdit(blockId, { isNew: true })
+      }
+    },
+    [editor, facade]
+  )
 
   // 插入脚注：扫描当前文档内所有引用与定义，计算不冲突的自增编号
   const openFootnoteEditor = useCallback(() => {
@@ -241,24 +249,6 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
       insertFootnoteAtSelection(editor, payload, snapshot.defIds.has(payload.id.trim()))
     },
     [editor]
-  )
-
-  const applyEquation = useCallback(
-    (equation: string) => {
-      const inline = equationEditor?.inline ?? false
-      if (inline) {
-        // 行内公式：inlineEquation 原子插入当前选区
-        editor.insertInlineContent(
-          [{ type: 'inlineEquation', props: { latex: equation } } as never],
-          { updateSelection: true }
-        )
-      } else {
-        // 块级公式：facade 段中拆分插入（更贴近光标直觉）
-        facade.insertBlocksAtCursor([{ kind: 'equationBlock', latex: equation }])
-      }
-      editor.focus()
-    },
-    [editor, facade, equationEditor]
   )
 
   // 插入/编辑链接：分发弹层事件契约（MarkdownLinkInteractions 在编辑器根响应）
@@ -599,7 +589,7 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
           buttonTitle="插入公式"
           buttonClassName="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 text-text-primary transition-colors"
           buttonContent={
-            <span ref={equationButtonRef} className="flex items-center justify-center">
+            <span className="flex items-center justify-center">
               <AppIcon name="function" size={20} />
             </span>
           }
@@ -725,15 +715,6 @@ export default function WorkbenchToolbar({ editor, facade }: Props): JSX.Element
         </div>
       </div>
       </div>
-      {equationEditor && (
-        <WorkbenchEquationEditor
-          anchorRect={equationEditor.anchorRect}
-          initialEquation=""
-          inline={equationEditor.inline}
-          onApply={applyEquation}
-          onClose={() => setEquationEditor(null)}
-        />
-      )}
       {footnoteEditor && (
         <WorkbenchFootnotePopover
           anchorRect={footnoteEditor.anchorRect}

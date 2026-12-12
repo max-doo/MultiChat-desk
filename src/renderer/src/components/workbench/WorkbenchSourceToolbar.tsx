@@ -515,8 +515,12 @@ export default function WorkbenchSourceToolbar({
           anchorRect={equationPopover.anchorRect}
           initialEquation=""
           inline={equationPopover.inline}
-          onApply={applyEquation}
-          onClose={() => setEquationPopover(null)}
+          showPreview={true}
+          onApply={(equation) => {
+            applyEquation(equation)
+            setEquationPopover(null)
+          }}
+          onCancel={() => setEquationPopover(null)}
         />
       )}
       {footnotePopover && (

@@ -538,11 +538,27 @@ function pushIrTextWithBreaks(out: IrInline[], text: string, marks: IrMark[]): v
   }
 }
 
+function flattenNestedLinks(inlines: IrInline[]): IrInline[] {
+  const out: IrInline[] = []
+  for (const inline of inlines) {
+    if (inline.kind === 'link') {
+      out.push(...flattenNestedLinks(inline.text))
+    } else {
+      out.push(inline)
+    }
+  }
+  return out
+}
+
 /** BN inline JSON → IR inline 序列（一个 BN inline 可能展开为多个 IR inline） */
 export function bnInlineToIr(inline: BnJsonInline): IrInline[] {
   if (inline.type === 'text') {
     const text = (inline as BnJsonText).text ?? ''
-    const marks = stylesToMarks((inline as BnJsonText).styles)
+    const styles = (inline as BnJsonText).styles
+    if (styles?.code === true && text.length > 0) {
+      return [{ kind: 'inlineCode', text }]
+    }
+    const marks = stylesToMarks(styles)
     if (text.length === 0) return []
     const out: IrInline[] = []
     pushIrTextWithBreaks(out, text, marks)
@@ -583,7 +599,7 @@ export function bnInlineToIr(inline: BnJsonInline): IrInline[] {
       return [
         {
           kind: 'link',
-          text: inner,
+          text: flattenNestedLinks(inner),
           url: str(props.href),
           // 存在性语义：`[x](url)` 与 `[x](url "")` 导出形态不同
           ...(typeof props.title === 'string' ? { title: props.title } : {}),
@@ -599,7 +615,8 @@ export function bnInlineToIr(inline: BnJsonInline): IrInline[] {
           inner.push(...bnInlineToIr(child as BnJsonInline))
         }
       }
-      return [{ kind: 'link', text: inner, url: str(props.href) }]
+      const topHref = (node as unknown as { href?: unknown }).href
+      return [{ kind: 'link', text: inner, url: str(topHref ?? props.href) }]
     }
     case 'inlineCode':
       return [{ kind: 'inlineCode', text: flattenBnInlineText(node.content) }]
@@ -878,6 +895,20 @@ export function bnBlockToIr(block: BnJsonBlock): IrBlock {
       const validMarker = marker === '---' || marker === '***' || marker === '___' ? marker : undefined
       return { kind: 'hr', hrMarker: validMarker, ...base }
     }
+    case 'divider':
+      return { kind: 'hr', hrMarker: '---', ...base }
+    case 'image': {
+      const src = str(props.url ?? props.src)
+      const alt = str(props.name ?? props.caption ?? props.alt)
+      if (!src) return { kind: 'paragraph', content: [], ...base }
+      return {
+        kind: 'image',
+        alt,
+        src,
+        ...(typeof props.title === 'string' && props.title ? { title: props.title } : {}),
+        ...base
+      }
+    }
     case 'htmlTable':
       return { kind: 'htmlTable', html: str(props.html), ...base }
     case 'fileEmbed':
@@ -955,6 +986,84 @@ function makeEditableStubRender(tag: string) {
   }
 }
 
+/**
+ * mcLink 的外部 HTML 导出（复制到外部应用 / 有损 markdown 导出）。
+ *
+ * 编辑器内部 render 是裸 `<a>` 壳、不带 href（避免 contenteditable 内的原生
+ * 链接行为由浏览器接管）；但 BlockNote 的外部导出与复制 `text/html` 会复用
+ * render，缺少 href 会让复制出的链接退化成纯文本——粘贴到别处链接即消失。
+ * 这里输出真实 `<a href>`，contentDOM 由 BlockNote 填充链接文本。
+ */
+function renderMcLinkExternalHTML(inlineContent: {
+  props?: { href?: string; title?: string }
+}): { dom: HTMLElement; contentDOM?: HTMLElement } {
+  if (typeof document === 'undefined') {
+    return { dom: {} as HTMLElement }
+  }
+  const dom = document.createElement('a')
+  const href = inlineContent.props?.href ?? ''
+  if (href) dom.setAttribute('href', href)
+  const title = inlineContent.props?.title
+  if (title) dom.setAttribute('title', title)
+  const contentDOM = document.createElement('span')
+  dom.appendChild(contentDOM)
+  return { dom, contentDOM }
+}
+
+/**
+ * 外部 HTML `<a href>` → `mcLink` inline 解析。
+ *
+ * 禁用 BlockNote 内置 `link` 扩展后，HTML 粘贴与 `tryParseHTMLToBlocks`
+ * 需要由 `mcLink` 接管 `<a href>`，避免外链/富文本链接在禁用原生 mark 后丢失。
+ * 已有 `data-inline-content-type` 的内部节点交回默认 `[data-inline-content-type="mcLink"]` 规则。
+ */
+export function parseMcLinkHTML(element: HTMLElement): { href: string; title?: string; bare: boolean } | undefined {
+  if (element.tagName !== 'A') return undefined
+  if (element.hasAttribute('data-inline-content-type')) return undefined
+  const href = element.getAttribute('href')?.trim()
+  if (!href) return undefined
+  if (/^\s*(?:javascript|vbscript|data):/i.test(href)) return undefined
+  if (!(element.textContent ?? '').trim()) return undefined
+  const title = element.getAttribute('title') ?? undefined
+  return {
+    href,
+    ...(title !== undefined && title !== '' ? { title } : {}),
+    bare: false
+  }
+}
+
+/** 外部 HTML `<code>`（非 `<pre><code>` 围栏代码块）→ `inlineCode` 原子解析 */
+export function parseInlineCodeHTML(element: HTMLElement): Record<string, never> | undefined {
+  if (element.tagName !== 'CODE') return undefined
+  if (element.hasAttribute('data-inline-content-type')) return undefined
+  if (element.closest('pre')) return undefined
+  if ((element.textContent ?? '').length === 0) return undefined
+  return {}
+}
+
+/** 外部 HTML `<sup>` → `sup` inline 解析 */
+export function parseSupHTML(element: HTMLElement): Record<string, never> | undefined {
+  if (element.tagName !== 'SUP') return undefined
+  if (element.hasAttribute('data-inline-content-type')) return undefined
+  if (!element.textContent) return undefined
+  return {}
+}
+
+/** 外部 HTML `<sub>` → `sub` inline 解析 */
+export function parseSubHTML(element: HTMLElement): Record<string, never> | undefined {
+  if (element.tagName !== 'SUB') return undefined
+  if (element.hasAttribute('data-inline-content-type')) return undefined
+  if (!element.textContent) return undefined
+  return {}
+}
+
+/** 外部 HTML `<mark>` → `highlight` 样式解析 */
+export function parseHighlightHTML(element: HTMLElement): true | undefined {
+  if (element.tagName !== 'MARK') return undefined
+  if (element.hasAttribute('data-style-type')) return undefined
+  return true
+}
+
 /** render 签名所需的最小 editor 面（updateBlock 双形态入参对齐 BN 内部调用） */
 interface CheckListRenderEditor {
   isEditable: boolean
@@ -1030,11 +1139,19 @@ export function createMarkdownBnExtensions() {
           },
           content: 'styled'
         },
-        { render: makeEditableStubRender('a') as never }
+        {
+          render: makeEditableStubRender('a') as never,
+          parse: parseMcLinkHTML as never,
+          toExternalHTML: renderMcLinkExternalHTML as never
+        }
       ),
       inlineCode: createInlineContentSpec(
         { type: 'inlineCode', propSchema: {}, content: 'plain' },
-        { render: makeEditableStubRender('code') as never, meta: { code: true } as never }
+        {
+          render: makeEditableStubRender('code') as never,
+          parse: parseInlineCodeHTML as never,
+          meta: { code: true } as never
+        }
       )
     },
     blockOverrides: {
@@ -1118,7 +1235,10 @@ export function createMarkdownBnExtensions() {
     styles: {
       highlight: createStyleSpec(
         { type: 'highlight', propSchema: 'boolean' },
-        { render: makeStubRender('mark') as never }
+        {
+          render: makeStubRender('mark') as never,
+          parse: parseHighlightHTML as never
+        }
       )
     }
   }
@@ -1163,11 +1283,11 @@ export function createVanillaFreezeTableSpecs() {
       ),
       sup: createInlineContentSpec(
         { type: 'sup', propSchema: {}, content: 'styled' },
-        { render: makeEditableStubRender('sup') as never }
+        { render: makeEditableStubRender('sup') as never, parse: parseSupHTML as never }
       ),
       sub: createInlineContentSpec(
         { type: 'sub', propSchema: {}, content: 'styled' },
-        { render: makeEditableStubRender('sub') as never }
+        { render: makeEditableStubRender('sub') as never, parse: parseSubHTML as never }
       ),
       lineBreak: createInlineContentSpec(
         {

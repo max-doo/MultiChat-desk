@@ -25,27 +25,93 @@ import { serializeFileEmbedSyntax } from '../nodes/fileEmbedUtils'
 
 // —————————————————————————————— 转义/实体（移植 MarkdownExport 的 exportTextFormat 转义规则） ——————————————————————————————
 
+const ASCII_PUNCT_RE = /^[!-/:-@[-`{-~]/
+const WIKI_AT_OFFSET_RE = /^\[\[[^\]\n]+\]\]/
+const FOOTNOTE_AT_OFFSET_RE = /^\[\^[^\]\s:]+\](?!:)/
+const CITATION_AT_OFFSET_RE = /^\[[^\]\n]*@[^\]\n]*\]/
+const CITATION_KEY_RE = /@[\p{L}\p{N}_]/u
+const HTML_SPECIAL_TAG_AT_OFFSET_RE = /^<(?:sup>[^<\n]+<\/sup>|sub>[^<\n]+<\/sub>|!--[^\n]*?-->)/i
+const HTML_TABLE_TAG_AT_OFFSET_RE = /^<table(?:\s|>)/i
+const NUMERIC_CHAR_REF_AT_OFFSET_RE = /^&#(?:\d{1,7}|[xX][\da-fA-F]{1,6});/
+
 /**
- * 普通文本（非代码）导出转义：`*_`~\` 反斜杠转义；`<`（后接非空白或结尾）与 `[` `]` `&`（后接 # 或结尾）转数字实体。
- *
- * `_` 的词内豁免（2026-12-03 修正）：CommonMark 下划线强调不允许词内起效
- * （两侧都是字母/数字的 `_` 永远不会被解析为强调标记），snake_case 类词内
- * 下划线无条件转义属于过度防御——原文层级产生 `\_` 噪音（用户实证反馈）。
- * 上游粗粒度转义保留在其余字符：`*` 的 intra-word 强调在 CommonMark 合法
- * （**bold** 中嵌单星号确实需要转义），`~`/反引号/反斜杠维持 unconditionally。
+ * 普通文本（非代码）最小上下文转义：
+ * 仅在原样输出会被 `irParse` 重解析或产生歧义时才转义，避免把常规文本中的
+ * `[0]`、`Promise<T>`、`C:\Users\...`、`~100`、`2 * 3 * 4`、`A & B`
+ * 变成 `&#91;`、`&#60;`、`\\`、`\*` 等视觉噪音。
  */
 function escapePlainText(text: string): string {
-  return text.replace(/([[\]*_`~\\]|<(?=\S|$)|&(?=#|$))/g, (character, _capture: string, offset: number, whole: string) => {
-    if (/[*`~\\]/.test(character)) return `\\${character}`
-    if (character === '_') {
-      const before = offset > 0 ? whole.charCodeAt(offset - 1) : 0
-      const after = offset + 1 < whole.length ? whole.charCodeAt(offset + 1) : 0
-      const wordRe = /[\p{L}\p{N}]/u
-      const intraWord =
-        before !== 0 && after !== 0 && wordRe.test(String.fromCharCode(before)) && wordRe.test(String.fromCharCode(after))
-      return intraWord ? '_' : '\\_'
+  return text.replace(/([[*_`~\\<]|&(?=#))/g, (character, _capture: string, offset: number, whole: string) => {
+    switch (character) {
+      case '`':
+        return '\\`'
+      case '~':
+        return whole[offset - 1] === '~' || whole[offset + 1] === '~' ? '\\~' : '~'
+      case '\\': {
+        const next = whole[offset + 1]
+        return next === undefined || next === '\n' || ASCII_PUNCT_RE.test(next) ? '\\\\' : '\\'
+      }
+      case '_': {
+        const before = offset > 0 ? whole.charCodeAt(offset - 1) : 0
+        const after = offset + 1 < whole.length ? whole.charCodeAt(offset + 1) : 0
+        const wordRe = /[\p{L}\p{N}]/u
+        const intraWord =
+          before !== 0 && after !== 0 && wordRe.test(String.fromCharCode(before)) && wordRe.test(String.fromCharCode(after))
+        return intraWord ? '_' : '\\_'
+      }
+      case '*': {
+        const prev = offset > 0 ? whole[offset - 1] : ''
+        const next = offset + 1 < whole.length ? whole[offset + 1] : ''
+        const lineStart = whole.lastIndexOf('\n', offset - 1) + 1
+        const isLineStartBullet = /^[ \t]*$/.test(whole.slice(lineStart, offset)) && next === ' '
+        if (isLineStartBullet) return '\\*'
+        if ((prev === '' || /\s/.test(prev)) && (next === '' || /\s/.test(next))) return '*'
+        if ((prev === '' || /\s/.test(prev)) && next === '.') {
+          // 仅在无其他非空白包围星号时豁免 `*.ext`（避免与同节点内另一星号配对成斜体）
+          let hasOtherFlankingStar = false
+          for (let i = 0; i < whole.length; i++) {
+            if (i === offset || whole[i] !== '*') continue
+            const p = i > 0 ? whole[i - 1] : ''
+            const n = i + 1 < whole.length ? whole[i + 1] : ''
+            if (!((p === '' || /\s/.test(p)) && (n === '' || /\s/.test(n)))) {
+              hasOtherFlankingStar = true
+              break
+            }
+          }
+          if (!hasOtherFlankingStar) return '*'
+        }
+        return '\\*'
+      }
+      case '[': {
+        const tail = whole.slice(offset)
+        if (WIKI_AT_OFFSET_RE.test(tail) || FOOTNOTE_AT_OFFSET_RE.test(tail)) {
+          return '&#91;'
+        }
+        const citeMatch = tail.match(CITATION_AT_OFFSET_RE)
+        if (citeMatch && CITATION_KEY_RE.test(citeMatch[0])) {
+          return '&#91;'
+        }
+        const lineEnd = whole.indexOf('\n', offset)
+        const restOfLine = lineEnd === -1 ? tail : whole.slice(offset, lineEnd)
+        if (restOfLine.includes('](') && (!restOfLine.startsWith('[](') || restOfLine.slice(3).includes(']('))) {
+          return '\\['
+        }
+        return '['
+      }
+      case '<': {
+        const tail = whole.slice(offset)
+        if (HTML_SPECIAL_TAG_AT_OFFSET_RE.test(tail)) return '&#60;'
+        const lineStart = whole.lastIndexOf('\n', offset - 1) + 1
+        if (/^[ \t]*$/.test(whole.slice(lineStart, offset)) && HTML_TABLE_TAG_AT_OFFSET_RE.test(tail)) {
+          return '&#60;'
+        }
+        return '<'
+      }
+      case '&':
+        return NUMERIC_CHAR_REF_AT_OFFSET_RE.test(whole.slice(offset)) ? '&#38;' : '&'
+      default:
+        return character
     }
-    return `&#${character.charCodeAt(0)};`
   })
 }
 
@@ -393,13 +459,55 @@ function serializeListItemBlock(item: IrListItemBlock): string {
 
 // —————————————————————————————— 表格序列化（移植 TABLE_TRANSFORMER export） ——————————————————————————————
 
+function isBackslashEscaped(text: string, index: number): boolean {
+  let backslashes = 0
+  for (let i = index - 1; i >= 0 && text[i] === '\\'; i--) {
+    backslashes++
+  }
+  return backslashes % 2 === 1
+}
+
+function escapeTableCellPipes(cellMarkdown: string): string {
+  let out = ''
+  let i = 0
+  let inWiki = false
+  while (i < cellMarkdown.length) {
+    if (
+      !inWiki &&
+      cellMarkdown[i] === '[' &&
+      cellMarkdown[i + 1] === '[' &&
+      !isBackslashEscaped(cellMarkdown, i) &&
+      cellMarkdown.indexOf(']]', i + 2) !== -1
+    ) {
+      inWiki = true
+      out += '[['
+      i += 2
+      continue
+    }
+    if (inWiki && cellMarkdown[i] === ']' && cellMarkdown[i + 1] === ']') {
+      inWiki = false
+      out += ']]'
+      i += 2
+      continue
+    }
+    if (!inWiki && cellMarkdown[i] === '|' && !isBackslashEscaped(cellMarkdown, i)) {
+      out += '\\|'
+      i++
+      continue
+    }
+    out += cellMarkdown[i]
+    i++
+  }
+  return out
+}
+
 function serializeTable(table: IrTableBlock): string {
   const output: string[] = []
   for (let rowIndex = 0; rowIndex < table.rows.length; rowIndex++) {
     const row = table.rows[rowIndex]
     const cellOutputs: string[] = []
     for (const cell of row) {
-      cellOutputs.push(serializeIrInline(cell).replace(/\n/g, '\\n').trim())
+      cellOutputs.push(escapeTableCellPipes(serializeIrInline(cell).replace(/\n/g, '\\n')).trim())
     }
     output.push(`| ${cellOutputs.join(' | ')} |`)
     if (table.rowHeader[rowIndex]) {

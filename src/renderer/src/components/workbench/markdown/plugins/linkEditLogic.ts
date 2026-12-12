@@ -10,6 +10,10 @@
  * 位置/类型访问经最小结构化接口，避免依赖 prosemirror 包类型（与 harness 同一风格）。
  */
 
+import { Extension } from '@tiptap/core'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { serializeIrInline } from '../core/irSerialize'
+
 export interface PmNodeLike {
   type: { name: string }
   attrs: Record<string, unknown>
@@ -37,6 +41,7 @@ export interface PmDocLike extends PmNodeLike {
 export interface PmResolvedPos {
   depth: number
   parent: PmNodeLike
+  parentOffset: number
   node: (depth?: number) => PmNodeLike
   start: (depth?: number) => number
   end: (depth?: number) => number
@@ -48,6 +53,7 @@ export interface PmTransactionLike {
   doc: PmDocLike
   replaceWith: (from: number, to: number, node: PmNodeLike) => PmTransactionLike
   insert: (pos: number, node: PmNodeLike) => PmTransactionLike
+  delete: (from: number, to: number) => PmTransactionLike
   setNodeMarkup: (pos: number, type: null | undefined, attrs: Record<string, unknown>) => PmTransactionLike
 }
 
@@ -80,6 +86,119 @@ export function findMcLinkAt(doc: PmDocLike, pos: number): { node: PmNodeLike; p
     return true
   })
   return found
+}
+
+export type LinkBoundaryEscapeAction =
+  | { kind: 'move'; pos: number }
+  | { kind: 'deleteRange'; from: number; to: number }
+
+/**
+ * 链接边界按键逃逸判定（Enter / Backspace / Delete）：
+ * - Enter：首/尾边界把选区移到链接外，交由 BlockNote 块拆分快捷键完成分块；
+ * - Backspace：空链接整体删除；首边界若紧邻 `lineBreak` 原子则删掉换行，否则移到链接前
+ *   让 BlockNote 合并上一块（绕开 BlockNote inline 快捷键对 parentOffset===0 的吞键）；
+ * - Delete：空链接整体删除；尾边界若紧邻 `lineBreak` 原子则删掉换行，否则移到链接后
+ *   让 BlockNote 合并下一块。
+ */
+export function linkBoundaryEscapeAction(
+  doc: PmDocLike,
+  pos: number,
+  key: 'Enter' | 'Backspace' | 'Delete'
+): LinkBoundaryEscapeAction | null {
+  try {
+    const $pos = doc.resolve(pos)
+    if ($pos.depth < 1 || $pos.parent.type.name !== 'mcLink') return null
+    const before = $pos.before($pos.depth)
+    const after = $pos.after($pos.depth)
+    const size = $pos.parent.content.size
+    if (key === 'Enter') {
+      if ($pos.parentOffset === 0) return { kind: 'move', pos: before }
+      if ($pos.parentOffset === size) return { kind: 'move', pos: after }
+      return null
+    }
+    if (key === 'Backspace') {
+      if (size === 0) return { kind: 'deleteRange', from: before, to: after }
+      if ($pos.parentOffset === 0) {
+        const $before = doc.resolve(before) as PmResolvedPos & { nodeBefore?: PmNodeLike | null }
+        if ($before.nodeBefore?.type.name === 'lineBreak') {
+          return { kind: 'deleteRange', from: before - $before.nodeBefore.nodeSize, to: before }
+        }
+        return { kind: 'move', pos: before }
+      }
+      return null
+    }
+    if (key === 'Delete') {
+      if (size === 0) return { kind: 'deleteRange', from: before, to: after }
+      if ($pos.parentOffset === size) {
+        const $after = doc.resolve(after) as PmResolvedPos & { nodeAfter?: PmNodeLike | null }
+        if ($after.nodeAfter?.type.name === 'lineBreak') {
+          return { kind: 'deleteRange', from: after, to: after + $after.nodeAfter.nodeSize }
+        }
+        return { kind: 'move', pos: after }
+      }
+      return null
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Enter 分块位置：光标在 mcLink 的**首/尾边界**时返回块拆分位置，否则 null。
+ *
+ * Tiptap 的 splitBlock 只处理 `$from.parent.isBlock`；光标在 mcLink 内部时
+ * 父节点是 inline，命令直接 bail——表现就是链接后面要按两次 Enter 才换行。
+ * 首尾边界把选区移到链接外再拆分，块级语义与普通文本一致。
+ */
+export function linkSplitPosAtSelection(doc: PmDocLike, pos: number): number | null {
+  const action = linkBoundaryEscapeAction(doc, pos, 'Enter')
+  return action?.kind === 'move' ? action.pos : null
+}
+
+export interface LinkCopyPayload {
+  /** 标准 markdown `[text](url)`（含标题转义） */
+  markdown: string
+  href: string
+  title?: string
+  text: string
+}
+
+/**
+ * 复制兜底：选区完全落在单个 mcLink 内时，用链接节点重建 markdown 载荷。
+ *
+ * BlockNote 对「链接内部部分文本」选区导出的 text/html 会丢掉 href，
+ * text/plain 也只剩显示文字——复制链接文字后粘贴，链接即消失。
+ * 返回 null 表示选区不在链接内/跨越链接边界/文本为空，调用方保留默认剪贴板内容。
+ */
+export function linkCopyPayloadForSelection(
+  doc: PmDocLike,
+  from: number,
+  to: number
+): LinkCopyPayload | null {
+  if (from === to) return null
+  const link = findMcLinkAt(doc, from)
+  if (!link) return null
+  if (to > link.pos + link.node.nodeSize) return null
+  const href = typeof link.node.attrs.href === 'string' ? link.node.attrs.href : ''
+  if (!href) return null
+  const docText = doc as unknown as { textBetween: (from: number, to: number) => string }
+  let text: string
+  try {
+    text = docText.textBetween(
+      Math.max(from, link.pos + 1),
+      Math.min(to, link.pos + link.node.nodeSize - 1)
+    )
+  } catch {
+    return null
+  }
+  if (!text) return null
+  const title = typeof link.node.attrs.title === 'string' ? link.node.attrs.title : undefined
+  const bare = link.node.attrs.bare === true && isBareLinkDisplayText(text, href) ? true : undefined
+  const markdown = serializeIrInline([
+    { kind: 'link', text: [{ kind: 'text', text, marks: [] }], url: href, title, ...(bare ? { bare } : {}) }
+  ])
+  return { markdown, href, title, text }
 }
 
 /** 就地更新 mcLink 的 href；非 mcLink 位置返回 false */
@@ -234,3 +353,42 @@ export function isBareLinkDisplayText(displayText: string, href: string): boolea
       .toLowerCase()
   return normalize(displayText) === normalize(href)
 }
+
+const mcLinkGuardPluginKey = new PluginKey('mcLinkGuard')
+
+/**
+ * 结构守卫：禁止任何路径在 `mcLink` 内部嵌套 `mcLink`（如拖放或富文本粘贴）。
+ * 文档变更时自动把内层 `mcLink` 拆壳，保留其文本内容。
+ */
+export const markdownLinkGuardExtension = Extension.create({
+  name: 'mcLinkGuard',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: mcLinkGuardPluginKey,
+        appendTransaction(transactions, _oldState, newState) {
+          if (!transactions.some((tr) => tr.docChanged)) return undefined
+          const nested: Array<{ from: number; to: number; content: unknown }> = []
+          newState.doc.descendants((node, pos) => {
+            if (node.type.name !== 'mcLink') return true
+            node.descendants((child, relPos) => {
+              if (child.type.name === 'mcLink') {
+                const from = pos + 1 + relPos
+                nested.push({ from, to: from + child.nodeSize, content: child.content })
+                return false
+              }
+              return true
+            })
+            return false
+          })
+          if (nested.length === 0) return undefined
+          const tr = newState.tr
+          for (const item of [...nested].reverse()) {
+            tr.replaceWith(item.from, item.to, item.content as never)
+          }
+          return tr
+        }
+      })
+    ]
+  }
+})

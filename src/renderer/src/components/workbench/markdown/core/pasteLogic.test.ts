@@ -6,6 +6,7 @@ import {
   analyzeBareLinkPaste,
   analyzeEquationPaste,
   analyzeImagePaste,
+  analyzeMarkdownLinkPaste,
   analyzeMarkdownPaste,
   analyzeMarkupPaste,
   decidePasteAction,
@@ -173,8 +174,16 @@ describe('analyzeMarkupPaste', () => {
     expect(result).not.toBeNull()
     expect(result!.inlines!.some((inline) => inline.kind === 'comment')).toBe(true)
   })
-  it('双链单独粘贴不接管（粗筛不命中）', () => {
-    expect(analyzeMarkupPaste({ text: '[[note]]' })).toBeNull()
+  it('双链与文件嵌入粘贴接管（[[note]] inline / ![[file]] block）', () => {
+    const wiki = analyzeMarkupPaste({ text: '见 [[我的笔记|别名]] 说明' })
+    expect(wiki).not.toBeNull()
+    expect(wiki!.mode).toBe('inline')
+    expect(wiki!.inlines!.some((inline) => inline.kind === 'wikiLink')).toBe(true)
+
+    const embed = analyzeMarkupPaste({ text: '![[demo.html]]' })
+    expect(embed).not.toBeNull()
+    expect(embed!.mode).toBe('block')
+    expect(embed!.blocks[0].kind).toBe('fileEmbed')
   })
   it('无效引文 inner（无合法 citekey）不接管', () => {
     expect(analyzeMarkupPaste({ text: '[参考 @ 附录]' })).toBeNull()
@@ -308,8 +317,107 @@ describe('analyzeMarkdownPaste（围栏粘贴链）', () => {
   })
   it('混合内容整板解析（围栏触发器 + 其余文本照常 markdown 化）', () => {
     const analysis = analyzeMarkdownPaste({ text: '# 标题\n```\ncode\n```' })
+    expect(analysis?.mode).toBe('block')
     expect(analysis?.blocks.some((block) => block.kind === 'heading')).toBe(true)
     expect(analysis?.blocks.some((block) => block.kind === 'codeBlock')).toBe(true)
+  })
+  it('显式 Markdown 语法全量经 irParse 接管（行内/块级分流）', () => {
+    const inlineCases = [
+      '运行 `pnpm run dev` 启动',
+      '这是 ==高亮文本== 测试',
+      'H<sub>2</sub>O 和 x<sup>2</sup>',
+      '**粗体** *斜体* ~~删除~~'
+    ]
+    for (const sample of inlineCases) {
+      const res = analyzeMarkdownPaste({ text: sample })
+      expect(res).not.toBeNull()
+      expect(res!.mode).toBe('inline')
+      expect(res!.inlines?.length).toBeGreaterThan(0)
+    }
+
+    const blockCases: Array<[string, string]> = [
+      ['> [!NOTE]\n> 提示内容', 'callout'],
+      ['---', 'hr'],
+      ['![示例图](./assets/a.png)', 'image'],
+      ['## [2026] 年度总结', 'heading'],
+      ['- [ ] 待办\n- [x] 已完成', 'listItem'],
+      ['| A | B |\n| --- | --- |\n| 1 | 2 |', 'table'],
+      ['<table><tr><th>A</th></tr><tr><td>1</td></tr></table>', 'htmlTable']
+    ]
+    for (const [sample, expectedKind] of blockCases) {
+      const res = analyzeMarkdownPaste({ text: sample })
+      expect(res).not.toBeNull()
+      expect(res!.mode).toBe('block')
+      expect(res!.blocks[0].kind).toBe(expectedKind)
+    }
+  })
+  it('普通纯文本 / 代码片段 / 标识符下划线不误触发 Markdown 解析', () => {
+    const plainSamples = [
+      'Promise<Array<string>> 与 Map<K, V>',
+      '请把 <div class="a"> 改成 <span>',
+      '变量 foo_bar, _private, __init__, a_b_c',
+      '数组 arr[0] 和 [TODO] 任务',
+      'C:\\Users\\DMX\\notes\\test.md',
+      '计算 2 * 3 * 4 和 *.tsx',
+      '大约 ~100 到 ~200 元'
+    ]
+    for (const sample of plainSamples) {
+      expect(analyzeMarkdownPaste({ text: sample })).toBeNull()
+      expect(decidePasteAction({ text: sample }).kind).toBe('passthrough')
+    }
+  })
+  it('富文本 HTML 剪贴板下的普通列表/文本让位给 HTML 管线', () => {
+    expect(analyzeMarkdownPaste({ text: '1. 条目', html: '<ol><li>条目</li></ol>' })).toBeNull()
+    expect(decidePasteAction({ text: '见 https://a.com', html: '<b>rich</b>' }).kind).toBe('passthrough')
+  })
+})
+
+describe('analyzeMarkdownLinkPaste（Markdown 行内链接粘贴链）', () => {
+  const linkText = '[mdpi.com](https://www.mdpi.com/2071-1050/18/8/4000/pdf)'
+
+  it('单行链接 → inline 模式并产出 link inline', () => {
+    const analysis = analyzeMarkdownLinkPaste({ text: linkText })
+    expect(analysis).not.toBeNull()
+    expect(analysis!.mode).toBe('inline')
+    const link = analysis!.inlines!.find((inline) => inline.kind === 'link')
+    expect(link?.kind).toBe('link')
+    if (link?.kind === 'link') {
+      expect(link.url).toBe('https://www.mdpi.com/2071-1050/18/8/4000/pdf')
+      expect(link.text).toEqual([{ kind: 'text', text: 'mdpi.com', marks: [] }])
+    }
+  })
+
+  it('链接与周边文本同段 → inline 模式保序', () => {
+    const analysis = analyzeMarkdownLinkPaste({ text: '见 [mdpi.com](https://a.example) 所述' })
+    expect(analysis!.mode).toBe('inline')
+    const kinds = analysis!.inlines!.map((inline) => inline.kind)
+    expect(kinds[0]).toBe('text')
+    expect(kinds).toContain('link')
+    expect(kinds[kinds.length - 1]).toBe('text')
+  })
+
+  it('多行链接文本 → block 模式', () => {
+    const analysis = analyzeMarkdownLinkPaste({ text: '前文\n\n[mdpi.com](https://a.example)' })
+    expect(analysis!.mode).toBe('block')
+    expect(analysis!.blocks.some((block) => block.kind === 'paragraph')).toBe(true)
+  })
+
+  it('内部复制载荷放行默认（HTML 载荷还原链接）', () => {
+    expect(analyzeMarkdownLinkPaste({ text: linkText, hasInternalPayload: true })).toBeNull()
+  })
+
+  it('无链接语法不接管', () => {
+    expect(analyzeMarkdownLinkPaste({ text: 'https://a.example' })).toBeNull()
+    expect(analyzeMarkdownLinkPaste({ text: 'plain [bracket] text' })).toBeNull()
+  })
+
+  it('粗筛命中但 irParse 未产出链接 → null', () => {
+    expect(analyzeMarkdownLinkPaste({ text: '空链接 []( )' })).toBeNull()
+  })
+
+  it('空 URL / 空标签的链接语法不接管（避免固化为坏链接）', () => {
+    expect(analyzeMarkdownLinkPaste({ text: '[mdpi.com](<>)' })).toBeNull()
+    expect(analyzeMarkdownLinkPaste({ text: '[](https://a.example)' })).toBeNull()
   })
 })
 
@@ -336,9 +444,21 @@ describe('decidePasteAction（互让协议组合）', () => {
     const decision = decidePasteAction({ text: 'https://a.com [^1]' })
     expect(decision.kind).toBe('markup')
   })
+  it('Markdown 链接链优先于裸链（链接语法内部的 URL 不被裸链吞掉）', () => {
+    const decision = decidePasteAction({ text: '[mdpi.com](https://a.com)' })
+    expect(decision.kind).toBe('markdownlink')
+  })
   it('裸链兜底', () => {
     const decision = decidePasteAction({ text: 'https://a.com' })
     expect(decision.kind).toBe('barelink')
+  })
+  it('内部复制载荷的链接文本放行默认（不以裸链接管）', () => {
+    expect(
+      decidePasteAction({ text: '[mdpi.com](https://a.com)', hasInternalPayload: true }).kind
+    ).toBe('passthrough')
+    expect(decidePasteAction({ text: 'https://a.com', hasInternalPayload: true }).kind).toBe(
+      'passthrough'
+    )
   })
   it('普通文本放行', () => {
     expect(decidePasteAction({ text: 'hello world' }).kind).toBe('passthrough')
