@@ -83,6 +83,31 @@ describe('collectFootnoteStateFromBnDocument —— BN document JSON 遍历', ()
     expect(state.definitions.get('a')).toBe('definition a')
   })
 
+  it('footnoteDef 定义摘要递归读取链接、行内代码、上下标的嵌套内容', () => {
+    const doc = [
+      {
+        type: 'footnoteDef',
+        props: { footnoteId: 'nested' },
+        content: [
+          {
+            type: 'mcLink',
+            props: { href: 'https://example.com', bare: false },
+            content: [{ type: 'text', text: 'example.com', styles: {} }]
+          },
+          { type: 'text', text: ' / ', styles: {} },
+          { type: 'inlineCode', content: 'code' },
+          { type: 'text', text: ' / ', styles: {} },
+          { type: 'sup', content: [{ type: 'text', text: 'sup', styles: {} }] },
+          { type: 'sub', content: [{ type: 'text', text: 'sub', styles: {} }] }
+        ]
+      }
+    ]
+    const state = collectFootnoteStateFromBnDocument(doc)
+    expect(state.definitions.get('nested')).toBe(
+      '[example.com](https://example.com) / `code` / <sup>sup</sup><sub>sub</sub>'
+    )
+  })
+
   it('代码块与 pendingInsert 容器内容不计入', () => {
     const doc = [
       { type: 'codeBlock', content: [{ type: 'text', text: '[^skip] in code', styles: {} }] },

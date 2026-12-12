@@ -14,6 +14,7 @@ import {
   insertFootnoteAtSelection,
   isStyledInlineActive,
   mapBlockTypeInfo,
+  setFootnoteDefMarkdown,
   toggleStyledInline
 } from './toolbarLogic'
 import { collectFootnoteState } from '../consumers/footnoteState'
@@ -263,6 +264,28 @@ describe('insertFootnoteAtSelection', () => {
     expect(after.refIds.has('1')).toBe(true)
     expect(after.defIds.has('1')).toBe(true)
     expect(after.nextId).toBe('2')
+  })
+})
+
+describe('setFootnoteDefMarkdown', () => {
+  it('Markdown 链接写回定义块后保持可点击的 mcLink 结构', () => {
+    const { editor } = boot([
+      {
+        type: 'footnoteDef',
+        props: { footnoteId: '6' },
+        content: [{ type: 'text', text: '旧内容', styles: {} }]
+      } as never
+    ])
+    const blockId = (editor.document[0] as unknown as { id: string }).id
+    setFootnoteDefMarkdown(editor, blockId, '[sohu.com](https://www.sohu.com/a/1081341678_121123887)')
+
+    const content = inlineJson(editor, 0)
+    expect(content).toHaveLength(1)
+    expect(content[0].type).toBe('mcLink')
+    expect(content[0].props?.href).toBe('https://www.sohu.com/a/1081341678_121123887')
+    expect(collectFootnoteState(editor).definitions.get('6')).toBe(
+      '[sohu.com](https://www.sohu.com/a/1081341678_121123887)'
+    )
   })
 })
 

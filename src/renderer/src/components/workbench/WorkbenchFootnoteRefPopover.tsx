@@ -12,7 +12,7 @@ interface WorkbenchFootnoteRefPopoverProps {
   anchorRect: DOMRect
   /** 引用编号（展示用，不可在此编辑——编号语义由插入弹层负责） */
   footnoteId: string
-  /** 定义块的当前纯文本内容；定义缺失时为 null */
+  /** 定义块的当前 Markdown 内容；定义缺失时为 null */
   initialContent: string | null
   /** 是否存在可跳转的定义（缺失时定位动作不可用） */
   hasDefinition: boolean
@@ -24,10 +24,10 @@ interface WorkbenchFootnoteRefPopoverProps {
 
 /**
  * 点击脚注引用徽章弹出的编辑菜单：
- * - 就地编辑定义纯文本（留空合法——空定义导出 `[^id]:`）；
+ * - 就地编辑定义 Markdown（留空合法——空定义导出 `[^id]:`）；
  * - 「定位定义」显式承担原跳转语义（点击引用本体不再跳转）；
  * - 「删除引用」只删当前引用原子，定义与可能的其他引用保留（1 对多复用语义）。
- * 内容编辑是多行文本语义：Enter 换行、Ctrl+Enter 保存、Esc 取消。
+ * 内容编辑是多行 Markdown 语义：Enter 换行、Ctrl+Enter 保存、Esc 取消。
  */
 export default function WorkbenchFootnoteRefPopover({
   anchorRect,

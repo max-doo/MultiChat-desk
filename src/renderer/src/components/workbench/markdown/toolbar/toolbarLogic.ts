@@ -14,6 +14,7 @@
  */
 import type { BlockNoteEditor } from '@blocknote/core'
 import type { FacadeBlockTypeInfo, BlockTypeConversion } from '../api/facadeTypes'
+import { plainTextToBnInlines } from '../core/irBlockNote'
 import { isValidFootnoteId } from '../nodes/footnoteNumbering'
 
 // —————————————————————————————— PM 最小结构类型 ——————————————————————————————
@@ -271,22 +272,12 @@ export function findFootnoteDefBlock(
 }
 
 /**
- * 把 footnoteDef 块内容整体替换为纯文本（多行以 hardBreak 的 lineBreak 原子承载——
- * BN 文档模型里 \n 折叠进 text 字符串，行内换行原语是 lineBreak，见 w4_asm 实证）。
+ * 把 footnoteDef 块内容整体替换为 Markdown 行内内容。
+ * 链接、行内代码等语法必须重新解析为 BN inline，不能作为纯文本落盘；
  * 空文本落为空内容（导出 `[^id]:` 裸定义形态）。
  */
-export function setFootnoteDefPlainText(editor: BlockNoteEditor, blockId: string, text: string): void {
-  const inlines: unknown[] = []
-  const lines = text.split('\n')
-  lines.forEach((line, index) => {
-    if (index > 0) {
-      inlines.push({ type: 'lineBreak', props: {} })
-    }
-    if (line.length > 0) {
-      inlines.push({ type: 'text', text: line, styles: {} })
-    }
-  })
-  editor.updateBlock(blockId as never, { content: inlines as never })
+export function setFootnoteDefMarkdown(editor: BlockNoteEditor, blockId: string, markdown: string): void {
+  editor.updateBlock(blockId as never, { content: plainTextToBnInlines(markdown) as never })
 }
 
 // —————————————————————————————— 块类型决策（toolbar 回显 + toggle 回原） ——————————————————————————————

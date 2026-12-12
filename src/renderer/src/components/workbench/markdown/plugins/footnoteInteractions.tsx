@@ -2,9 +2,9 @@
  * 脚注交互族（粘贴链由 pasteWiring 覆盖，插入命令属工具栏）。
  *
  * 交互语义：
- * - 悬停引用徽章显示定义内容浮层（z-[110]、实色白底、pointer-events-none）；
+ * - 悬停引用徽章显示定义内容浮层（z-[110]、实色白底、可进入浮层点击链接）；
  *   missing 态显示「未找到 [^id] 的脚注定义」；
- * - 点击引用定位定义块并闪烁 1.2s（workbench-footnote-flash，复用 index.css 既有动画）；
+ * - 点击引用打开定义编辑菜单，菜单内可定位定义块并闪烁 1.2s；
  * - 点击定义徽章循环定位各引用（backCycleIndex 语义保留）；
  * - missing/unreferenced 属性投影：data-footnote-missing 写到 inline 包装
  *   （index.css 的选择器 `[data-footnote-missing='true'] .workbench-footnote-ref-pill`
@@ -23,21 +23,27 @@
  *   写在内层 .PlaygroundEditorTheme__footnoteDef 上——用后代选择器在 uxStyles 补一条
  *   等价样式（见 uxStyles.ts 说明）。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useBlockNoteEditor, useEditorDOMElement } from '@blocknote/react'
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { AttrStep, DocAttrStep } from '@tiptap/pm/transform'
+import { useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { collectFootnoteStateFromBnDocument } from '../nodes/footnoteNumbering'
+import { parseInlineLines } from '../core/irParse'
+import { serializeIrInline } from '../core/irSerialize'
+import { irInlineToVisibleText } from '../core/irVisibleText'
+import { plainTextToBnInlines } from '../core/irBlockNote'
 import { closestInlineWrapper, posAtDomElement } from './domUtils'
 import WorkbenchFootnoteRefPopover from '../../WorkbenchFootnoteRefPopover'
+import { isWorkbenchLocalFileLink, resolveWorkbenchLocalFileLink } from '../../workbenchLinks'
 import {
   findFootnoteDefBlock,
   findFootnoteRefPos,
   removeInlineNodeAt,
-  setFootnoteDefPlainText
+  setFootnoteDefMarkdown
 } from '../toolbar/toolbarLogic'
 
 /** 引用编辑菜单的打开态（锚点取徽章矩形；定义内容保存时重扫） */
@@ -193,7 +199,6 @@ export const footnoteStatusExtension = Extension.create({
 })
 
 interface FootnoteTip {
-  id: string
   content: string
   missing: boolean
   left: number
@@ -205,6 +210,42 @@ interface FootnoteTip {
 const VIEWPORT_MARGIN = 8
 const MAX_TIP_WIDTH = 360
 const FLASH_DURATION_MS = 1200
+const TIP_HIDE_DELAY_MS = 140
+
+/** 非链接行内语法按 Markdown 原样展示；链接只显示标签文本，点击目标取真实 URL。 */
+function FootnoteTipContent({
+  markdown,
+  onOpenLink
+}: {
+  markdown: string
+  onOpenLink: (href: string) => void
+}): JSX.Element {
+  const inlines = useMemo(() => parseInlineLines(markdown.split('\n')), [markdown])
+  return (
+    <>
+      {inlines.map((inline, index) => {
+        if (inline.kind === 'hardBreak') return <br key={index} />
+        const raw = serializeIrInline([inline])
+        if (inline.kind !== 'link') return <span key={index}>{raw}</span>
+        const label = irInlineToVisibleText(inline.text) || '链接'
+        return (
+          <button
+            key={index}
+            type="button"
+            onClick={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              onOpenLink(inline.url)
+            }}
+            className="inline cursor-pointer border-0 bg-transparent p-0 text-left text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+          >
+            {label}
+          </button>
+        )
+      })}
+    </>
+  )
+}
 
 function flashElement(el: HTMLElement): void {
   el.classList.remove('workbench-footnote-flash')
@@ -257,10 +298,58 @@ function isClickOnDefBadge(defEl: HTMLElement, event: MouseEvent): boolean {
 export function MarkdownFootnoteInteractions(): JSX.Element | null {
   const editor = useBlockNoteEditor()
   const editorDom = useEditorDOMElement(editor)
+  const wbStoreApi = useWorkbenchPaneStoreApi()
   const [tip, setTip] = useState<FootnoteTip | null>(null)
   const [refMenu, setRefMenu] = useState<FootnoteRefMenuState | null>(null)
   const activeRefEl = useRef<HTMLElement | null>(null)
+  const tipEl = useRef<HTMLDivElement | null>(null)
+  const tipHideTimer = useRef<number | null>(null)
   const backCycleIndexRef = useRef<Map<string, number>>(new Map())
+
+  const cancelScheduledTipHide = useCallback((): void => {
+    if (tipHideTimer.current === null) return
+    window.clearTimeout(tipHideTimer.current)
+    tipHideTimer.current = null
+  }, [])
+
+  const hideTip = useCallback((): void => {
+    cancelScheduledTipHide()
+    activeRefEl.current = null
+    setTip(null)
+  }, [cancelScheduledTipHide])
+
+  const scheduleTipHide = useCallback((): void => {
+    cancelScheduledTipHide()
+    tipHideTimer.current = window.setTimeout(() => {
+      tipHideTimer.current = null
+      activeRefEl.current = null
+      setTip(null)
+    }, TIP_HIDE_DELAY_MS)
+  }, [cancelScheduledTipHide])
+
+  const openHref = useCallback(
+    (href: string): void => {
+      if (isWorkbenchLocalFileLink(href)) {
+        const state = wbStoreApi.getState()
+        const localTarget = resolveWorkbenchLocalFileLink(href, state.activeFilePath)
+        if (localTarget) {
+          void state.openFile(localTarget, { keepActiveOnMissing: true })
+        }
+        return
+      }
+      try {
+        const url = new URL(href, window.location.href)
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return
+        if (wbStoreApi.getState().openExternalInBrowserSlot(url.href)) return
+        void window.api.openExternal(url.href).catch(() => {
+          window.open(url.href, '_blank', 'noopener')
+        })
+      } catch {
+        // 无效链接不打开，也不回退到页面内导航
+      }
+    },
+    [wbStoreApi]
+  )
 
   /** 跳转定义块并闪烁（原引用点击语义的显式化——经菜单的「定位定义」触发） */
   const locateDefinition = (id: string): void => {
@@ -276,22 +365,18 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
     if (!editorDom) return
     const root = editorDom
 
-    const hideTip = (): void => {
-      activeRefEl.current = null
-      setTip(null)
-    }
-
     const handlePointerOver = (event: PointerEvent): void => {
+      cancelScheduledTipHide()
       const wrapper = closestInlineWrapper(event.target, 'footnoteRef', root)
       if (!wrapper) {
-        hideTip()
+        scheduleTipHide()
         return
       }
       if (activeRefEl.current === wrapper) return
 
       const id = wrapper.getAttribute('data-footnote-id') ?? ''
       if (!id) {
-        hideTip()
+        scheduleTipHide()
         return
       }
 
@@ -309,7 +394,6 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
 
       activeRefEl.current = wrapper
       setTip({
-        id,
         content,
         missing: !hasDef,
         left,
@@ -322,8 +406,14 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
     const handlePointerOut = (event: PointerEvent): void => {
       const current = activeRefEl.current
       const related = event.relatedTarget
-      if (current && related instanceof Node && current.contains(related)) return
-      hideTip()
+      if (
+        current &&
+        related instanceof Node &&
+        (current.contains(related) || tipEl.current?.contains(related))
+      ) {
+        return
+      }
+      scheduleTipHide()
     }
 
     const handleClick = (event: MouseEvent): void => {
@@ -384,33 +474,28 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
     window.addEventListener('scroll', hideTip, { capture: true, passive: true })
     window.addEventListener('blur', hideTip)
     return () => {
+      cancelScheduledTipHide()
       root.removeEventListener('pointerover', handlePointerOver)
       root.removeEventListener('pointerout', handlePointerOut)
       root.removeEventListener('click', handleClick)
       window.removeEventListener('scroll', hideTip, true)
       window.removeEventListener('blur', hideTip)
     }
-  }, [editor, editorDom])
+  }, [cancelScheduledTipHide, editor, editorDom, hideTip, scheduleTipHide])
 
   const closeRefMenu = (): void => setRefMenu(null)
 
-  /** 菜单保存：定义存在则整体替换纯文本；缺失则在文末补全定义块 */
+  /** 菜单保存：定义存在则整体替换 Markdown；缺失则在文末补全定义块 */
   const handleSaveDefinition = (text: string): void => {
     if (!refMenu) return
     const defBlock = findFootnoteDefBlock(editor, refMenu.id)
     if (defBlock) {
-      setFootnoteDefPlainText(editor, defBlock.id, text)
+      setFootnoteDefMarkdown(editor, defBlock.id, text)
     } else {
-      const lines = text.split('\n')
-      const inlines: unknown[] = []
-      lines.forEach((line, index) => {
-        if (index > 0) inlines.push({ type: 'lineBreak', props: {} })
-        if (line.length > 0) inlines.push({ type: 'text', text: line, styles: {} })
-      })
       const defJson = {
         type: 'footnoteDef',
         props: { footnoteId: refMenu.id },
-        content: inlines
+        content: plainTextToBnInlines(text)
       }
       const doc = editor.document as Array<{ id?: string }>
       const last = doc[doc.length - 1]
@@ -438,37 +523,33 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
       {tip
         ? createPortal(
             <div
+              ref={tipEl}
               role="tooltip"
               // z-[110] 压在普通浮层之上；实色白底避免正文透底（既定样式）
-              className="pointer-events-none fixed z-[110] rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-caption text-text-primary shadow-lg dark:border-white/10 dark:bg-gray-800"
+              className="pointer-events-auto fixed z-[110] rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-caption text-text-primary shadow-lg dark:border-white/10 dark:bg-gray-800"
               style={{
                 left: tip.left,
                 top: tip.top,
                 maxWidth: tip.width,
                 transform: tip.placement === 'above' ? 'translate(-50%, -100%)' : 'translate(-50%, 0)'
               }}
+              onPointerEnter={cancelScheduledTipHide}
+              onPointerLeave={hideTip}
             >
-              <div className="flex items-start gap-2">
-                <span
-                  className={`shrink-0 rounded px-1.5 py-0.5 text-tiny font-semibold leading-none ${
-                    tip.missing
-                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                      : 'bg-primary/15 text-primary'
-                  }`}
-                >
-                  {tip.id}
-                </span>
-                <div className="min-w-0 flex-1 break-words leading-relaxed">
-                  {tip.missing ? (
-                    <span className="text-amber-700 dark:text-amber-300">
-                      未找到 [^{tip.id}] 的脚注定义
-                    </span>
-                  ) : tip.content ? (
-                    <span>{tip.content}</span>
-                  ) : (
-                    <span className="text-text-secondary">（空脚注内容）</span>
-                  )}
-                </div>
+              <div className="min-w-0 whitespace-pre-wrap break-words leading-relaxed">
+                {tip.missing ? (
+                  <span className="text-amber-700 dark:text-amber-300">未找到脚注定义</span>
+                ) : tip.content ? (
+                  <FootnoteTipContent
+                    markdown={tip.content}
+                    onOpenLink={(href) => {
+                      openHref(href)
+                      hideTip()
+                    }}
+                  />
+                ) : (
+                  <span className="text-text-secondary">（空脚注内容）</span>
+                )}
               </div>
             </div>,
             document.body

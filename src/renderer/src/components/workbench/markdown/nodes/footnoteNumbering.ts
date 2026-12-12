@@ -3,13 +3,15 @@
  *
  * 遍历 BlockNote document JSON（collectFootnoteStateFromBnDocument），规则：
  * - 跳过代码块与 pendingInsert 容器（含其内全部内容，暂存内容不计入占用）；
- * - footnoteDef 块直接取 props.footnoteId 与其内容纯文本；
+ * - footnoteDef 块直接取 props.footnoteId 与其内容的 Markdown 摘要；
  * - 保留「未转换段落定义行」回退扫描（FOOTNOTE_DEF_LINE_RE）；
  * - 文本扫描脚注引用时排除行内代码（inlineCode 原子与 code 样式文本）。
  *
  * markdown 源码扫描变体（collectFootnoteStateFromMarkdown）为纯字符串逻辑，
  * 供工具栏分配编号等不与编辑器绑定的场景使用。
  */
+import { bnInlinesToIr } from '../core/irBlockNote'
+import { serializeIrInline } from '../core/irSerialize'
 
 /** GFM 脚注合法编号：非空，且不含空白字符、右方括号与冒号 */
 export const FOOTNOTE_ID_VALID_RE = /^[^\]\s:]+$/
@@ -31,7 +33,7 @@ export interface FootnoteUsageSnapshot {
   refIds: Set<string>
   defIds: Set<string>
   usedIds: Set<string>
-  /** 已有定义的正文摘要（按 GFM First Definition Wins 保留首条定义） */
+  /** 已有定义的 Markdown 摘要（按 GFM First Definition Wins 保留首条定义） */
   definitions: Map<string, string>
   nextId: string
 }
@@ -157,7 +159,12 @@ interface BnBlockLike {
   children?: BnBlockLike[]
 }
 
-/** 把一段行内内容还原为纯文本（lineBreak 原子 / hardBreak 记为 \n） */
+/** 把 BN 行内内容还原为可编辑、可回写的 Markdown 摘要 */
+function inlineContentToMarkdown(content: unknown): string {
+  return serializeIrInline(bnInlinesToIr(content)).trim()
+}
+
+/** 旧式未转换定义行识别需要保留字面方括号，不能被 Markdown 序列化转义 */
 function inlineContentToPlainText(content: BnInlineLike[] | string | undefined): string {
   if (!content) return ''
   if (typeof content === 'string') return content
@@ -167,6 +174,10 @@ function inlineContentToPlainText(content: BnInlineLike[] | string | undefined):
       out += item.text ?? ''
     } else if (item.type === 'hardBreak' || item.type === 'lineBreak') {
       out += '\n'
+    } else if (typeof item.content === 'string') {
+      out += item.content
+    } else if (Array.isArray(item.content)) {
+      out += inlineContentToPlainText(item.content)
     }
   }
   return out
@@ -250,8 +261,7 @@ export function collectFootnoteStateFromBnDocument(document: unknown): FootnoteU
         defIds.add(id)
         usedIds.add(id)
         if (!definitions.has(id)) {
-          const text = inlineContentToPlainText(block.content as BnInlineLike[] | string | undefined).trim()
-          definitions.set(id, text)
+          definitions.set(id, inlineContentToMarkdown(block.content))
         }
       }
       // 定义内容内可再含引用：继续扫描行内内容（不回退定义行）

@@ -117,6 +117,17 @@ describe('collectFootnoteState（编辑器实例适配）', () => {
     expect(snap.definitions.get('a')).toBe('定义正文')
   })
 
+  it('IR 管道端到端：链接型定义行保留 Markdown 链接摘要', () => {
+    const editor = bootFromMarkdown(
+      '正文[^6]\n\n[^6]: [sohu.com](https://www.sohu.com/a/1081341678_121123887)'
+    )
+    const snap = collectFootnoteState(editor)
+    expect(snap.defIds.has('6')).toBe(true)
+    expect(snap.definitions.get('6')).toBe(
+      '[sohu.com](https://www.sohu.com/a/1081341678_121123887)'
+    )
+  })
+
   it('collectFootnoteStateFromDocument 直传 JSON 形态等价', () => {
     const editor = bootFromMarkdown('引[^x]用')
     const fromEditor = collectFootnoteState(editor)
