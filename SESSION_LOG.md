@@ -2,6 +2,14 @@
 
 ## 2026-12-12
 
+### 14:34 | Codex
+
+- done: 安装包体积优化：151MB -> 137MB。electron-builder.yml 新增 electronLanguages 裁剪(仅留 en-US/zh-CN)与平台级 win.files/mac.files 排除跨平台原生二进制(koffi/monio-napi)
+- context: v1.3.8 安装包因 Electron42->45、koffi 20 平台二进制、mermaid 引入膨胀到 151MB
+- modified:
+  - `electron-builder.yml`
+- lesson(promoted): electron-builder v26 files 配置三重陷阱：1) normalizeFiles 把全局 files 的对象后字符串折叠进对象 filter，导致全局 node_modules 排除完全无效；2) 平台级 files 全为排除项时主匹配器退化为 **/* 打包整个仓库，必须保留 package.json 正匹配；3) createFilter 对排除模式不做目录 partial 匹配，/** 结尾排除不了目录，需用 {,/**} brace 形式且 minimatch 中间 ** 段不参与 full match
+
 ### 13:18 | Codex
 
 - done: 发布收尾：main 推送 7 个主题分组提交（2ddb0bc1..65690475）；v1.3.8 tag 强移至 65690475；重新构建 NSIS 安装包并以 MultiDeck.Setup.1.3.8.exe（158MB）clobber 覆盖上传至 prerelease，远端 sha256 与本地一致（381cb5ff）；构建与上传期间 release 中的两个 dmg 资产也被外部重建更新
