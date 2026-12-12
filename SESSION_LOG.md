@@ -2,6 +2,200 @@
 
 ## 2026-12-12
 
+### 12:16 | Antigravity
+
+- done: 修复外部文件嵌入（![[path]]）的图标溢出、默认高度过小以及与 Markdown 代码块样式对齐问题
+- decision: 外部 HTML 文件嵌入采用 HTML_EMBED_DEFAULT_HEIGHT=480 兜底（防止主进程未重启或网页阻断桥接脚本时卡在 180px），并将嵌入卡片头部与只读代码网格对齐 .mc-codeblock 视觉
+- modified:
+  - `src/renderer/src/components/workbench/htmlPreview/htmlPreviewUtils.ts`
+  - `src/renderer/src/components/workbench/htmlPreview/index.ts`
+  - `src/renderer/src/components/workbench/htmlPreview/HtmlPreview.tsx`
+  - `src/renderer/src/components/workbench/markdown/nodes/fileEmbedBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockHtml.test.ts`
+- lesson: WorkbenchDocumentIcon 对非 Markdown/图片文件会委托给基于 img 的 FileTypeIcon，后者不消费 size prop，调用方必须显式传入宽高类（如 w-3.5 h-3.5）或 CSS 约束 img 宽高，否则 SVG 会按固有尺寸溢出破坏布局
+
+### 12:16 | Codex
+
+- done: 修正文件树定位的侧栏展开链路：树在侧栏收起时卸载、看不到 pendingTreeReveal，展开职责改由常驻 pane 宿主（WorkbenchPage / FreeFilePaneContent）承担，树只在挂载后消费；同时按用户要求右键菜单保留「在资源管理器中定位」，与「在文件树中显示」并存
+- modified:
+  - `src/renderer/src/pages/WorkbenchPage.tsx`
+  - `src/renderer/src/components/free-workbench/content/FreeFilePaneContent.tsx`
+  - `src/renderer/src/components/workbench/files/WorkbenchFileTree.tsx`
+- lesson(promoted): 跨组件定位类协作的职责切分：可见性控制（侧栏展开）必须放常驻宿主，树内行为（展开祖先/滚动/闪烁）放消费端——卸载组件管不了自己的挂载前提
+
+### 12:11 | Antigravity
+
+- done: 实现 Markdown ![[path]] 外部文件引用与内嵌渲染能力：HTML 走 workbench-file:// 沙盒渲染（原生加载相对静态资源、自动高度/折叠滚动/全屏预览），代码文件走视口惰性读取 + 行号范围切片（#L10-L45）+ Prism 高亮只读卡片，支持 ![[ 补全与 mtime 局部自动刷新
+- decision: 独占一行的 ![[target]] / ![[target#L10-L45]] / ![[target|display]] 解析为独立 fileEmbed 块；外部 HTML 通过 workbench-file://?workbench-embed=1 注入轻量桥接脚本并保持无 allow-same-origin 沙盒；视口惰性槽（registerLazyViewportSlot）与 htmlPreviewScheduler 共享 rAF 批次，防止长文档打开时并发读盘
+- added:
+  - `src/shared/utils/workbenchHtmlEmbed.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/fileEmbedUtils.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/fileEmbedBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/nodes/fileEmbed.test.ts`
+- modified:
+  - `src/main/index.ts`
+  - `src/renderer/src/components/workbench/htmlPreview/htmlPreviewUtils.ts`
+  - `src/renderer/src/components/workbench/htmlPreview/htmlPreviewScheduler.ts`
+  - `src/renderer/src/components/workbench/htmlPreview/HtmlPreview.tsx`
+  - `src/renderer/src/components/workbench/htmlPreview/HtmlPreviewLightbox.tsx`
+  - `src/renderer/src/components/workbench/htmlPreview/index.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/index.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irTypes.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irParse.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irSerialize.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irVisibleText.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/markdown/core/inputRuleLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/wikiLinkTypeahead.tsx`
+  - `src/renderer/src/components/workbench/markdown/api/facadeTypes.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/pmTextModel.ts`
+  - `src/renderer/src/components/workbench/markdown/annotations/annotationFootnoteExport.ts`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+
+### 12:09 | Codex
+
+- done: Gemini Canvas 插图引用格式改造：HTML 插图从 [查看完整 HTML 插图](百分号编码链接) 改为 Obsidian 嵌入双链 ![[工作区根相对路径.html]]（原样 Unicode 不编码）；标准 Markdown 图片路径改最小转义；顺带修复嵌套目录文档的 HTML 资产落盘缺 dir 前缀会错落到工作区根的 bug（writeTextFile 工作区根相对 vs saveImage 按文档路径推导，两套前缀解耦为 ioAssetsPrefix/wikiPrefix/docPrefix）。已生成测试文档批量转换完毕
+- modified:
+  - `src/renderer/src/utils/geminiCanvasArtifact.ts`
+  - `src/renderer/src/store/workbenchStore.ts`
+
+### 12:09 | Codex
+
+- done: Markdown 图片新增文件树定位：悬停工具条新增「在文件树中显示」入口；右键菜单在保留「在资源管理器中定位」的同时新增「在文件树中显示」；定位经 store.pendingTreeReveal 一次性消费态由本 pane 文件树执行（展开侧栏/祖先、切出搜索标注模式、滚动居中并闪烁 1.7s），目标缺失时补 loadFileTree 再判失败并置 error banner
+- decision: 定位用 store pending 消费态而非 window 事件：侧栏收起时文件树未挂载，事件会丢失；store 按 pane 路由天然隔离多 pane（含同 vault 双开）
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/imageInteractions.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/files/WorkbenchFileTree.tsx`
+  - `src/renderer/src/assets/index.css`
+- lesson(promoted): 树内 DOM 查询必须限定本树容器 ref（treeBodyRef），document 裸查在自由工作台同 vault 双开时会命中另一棵树
+
+### 11:49 | Codex
+
+- done: 文件树长文件名 hover 截断感知 tooltip
+- modified:
+  - `src/renderer/src/components/workbench/files/WorkbenchFileTree.tsx`
+
+### 11:46 | Codex
+
+- done: Gemini Canvas 存为文档改造为 DOM/CDP 直取提取：页内脚本抓主框架正文占位符 HTML（引用 sup→@@MCCITE@@、表格→@@MCTABLE@@、插图→@@MCFIG@@），主进程 CDP flatten auto-attach 钻跨域 OOPIF 抓 5 个插图完整 HTML；Base64 图片落盘为 assets/<文档名>/ 资产（魔数嗅探 mime，png 壳内常为 jpeg），插图 HTML 存为 .html 资产，Markdown 只留链接；正文经 Turndown 转规范 GFM，引用重编号为脚注+参考来源区块。真实 canvas 端到端验收通过：76KB markdown、85 条引用脚注、2 个表格、5 个插图资产+2 张图片，用户确认
+- added:
+  - `src/shared/types/geminiCanvas.ts`
+  - `src/renderer/src/utils/geminiCanvasArtifact.ts`
+- modified:
+  - `src/shared/utils/webviewScripts.ts`
+  - `src/main/ipc/windowShell.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/web-ai/workbenchReplyBridge.ts`
+  - `src/renderer/src/components/workbench/WorkbenchAiSidebar.tsx`
+- lesson(promoted): electron-vite dev 不会因 src/main 变更自动重启 app：改了主进程 IPC 必须手动重启 dev 才能生效（表现为 No handler registered）。CDP Runtime.evaluate 派发合成 click 无法打开 Gemini(Angular Material) 菜单，必须用 Input.dispatchMouseEvent 坐标级真实输入。deep-research-immersive-panel 隐藏时也在 DOM 中，检测存在性不能依赖可见性。Gemini 插图 iframe 是 *.scf.usercontent.goog 跨域 OOPIF，只有 Target.setAutoAttach flatten:true 路线能注入，Page.createIsolatedWorld 对根 frame 无效
+
+### 11:22 | Codex
+
+- done: 实现代码块超长单行强制不换行（阈值 20000 字符，实测曲线定标）：新增纯函数 codeBlockWrap.ts + 12 项单测，codeBlock.tsx 拆出 wrapPref/forceNoWrap 双态（用户偏好与内容判定解耦），bnTheme.css 补 chip 禁用态；实机 CDP 验收 chip disabled/不换行生效/偏好保留/暗色分支，lint+tsc web+markdown 相关单测+build 全通过
+- context: 阈值由实测曲线确定（2000 字符仅省 0.2ms/高度比 1.1，20000 才到 2.3 倍），低于阈值的正常代码块不覆盖用户换行偏好；块高 33557px→2481px（降 93%），纯排版成本 33ms→24.6ms；方案 2（行号测量门控）由方案 1 自动连带——wrap=false 时行号走零测量静态路径，无需单独实施
+- decision: 判定纯函数独立成模块（对齐 htmlPreviewUtils 模式）以便 vitest 覆盖，React 组件不测 DOM；forceNoWrap 按 codeText useMemo 记忆，避免每键重扫 20 万字符（约 5ms/键）；用户偏好 state 与强制判定分离，内容变短后自动回落原偏好
+- added:
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockWrap.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockWrap.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+- lesson: 超长单行（内嵌 base64）在 pre-wrap 下排成数万 px 高，是代码块内打字卡顿的主因之一；不换行态同时让行号槽回到零测量静态路径，一处改动连带两个收益
+- lesson: 性能阈值的确定必须先测成本曲线再定值：凭直觉取 2000 字符会白白覆盖大量正常代码块的换行偏好，实测 20000 字符才是拐点
+- unresolved: 剩余按键成本约 52ms 中位数：PM selectionToDOM→collapse 与 snapshotDoc（onChange 内 JSON 深拷贝全文 155ms/40 键）仍在，属独立瓶颈，未在本次范围
+- unresolved: 打开时的 StoredDOMSel.from→readRange 431ms 未处理（方案 3，风险高于前两项）
+- unresolved: 探针期间触发过两次自动保存，磁盘文件较用户删除 base64 后的状态有少量格式重写差异（编辑器的保存链路行为，非内容损坏）；完整原始副本仍在 scratch/gemini-canvas/modular-construction-deep-research.md
+
+### 11:14 | Codex
+
+- done: 排查 vendor/genoffice 的 zod tsc 基线报错：根因是本地 node_modules/.pnpm/zod@4.6.7 包目录为空（pnpm 安装损坏），非仓库缺陷；zod 在 devDependencies 是刻意设计（UPSTREAM.md 声明仅服务 vendored 测试链，生产 bundle 经 tree-shaking 排除）
+- modified:
+  - `node_modules 本地修复（不入 git）；scratch/ 验证日志`
+- lesson: pnpm 'Already up to date' 不代表虚拟 store 完整：包目录为空时 pnpm install 不会自愈，需删掉损坏的 .pnpm 包目录或手动补包；vendor/genoffice 的 UPSTREAM.md 是判断 vendor 依赖定位的权威来源
+
+### 11:08 | Codex
+
+- done: 修复 Markdown HTML 注释不可逐字编辑：将 comment 从 content:'none' 原子改为 content:'styled' 可编辑内联，保留灰斜体样式与 verbatim 回写，并补充局部删除及编辑后序列化回归测试
+- context: 用户反馈 Markdown 注释只能整块删除、无法选中部分文字
+- decision: comment 内部文本承载原始注释，bnInlineToIr 从内部纯文本重建 raw；citation 仍保持原子
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/verbatimInlines.tsx`
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/inlineSpecs.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/inputRules.test.ts`
+  - `src/renderer/src/components/workbench/markdown/harness/irBlockNote.test.ts`
+  - `docs/workbench/markdown-editing-inventory.md`
+  - `docs/workbench/markdown-tiptap-migration-architecture.md`
+
+### 11:02 | Codex
+
+- done: 调整脚注 hover tip：隐藏编号徽章，链接只显示可点击的链接文字，不再显示 Markdown 原始链接；清理 FootnoteTip 中已无用的 id 状态。
+- context: 用户要求脚注 tip 直接显示文字内容或链接内容，并由用户自行完成界面验收。
+- decision: 定义内容仍以 Markdown 存储；只在 tip 消费层解析链接标签，点击目标继续使用真实 URL。
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/footnoteInteractions.tsx`
+- lesson: 脚注摘要需要兼顾存储与展示：定义侧保留 Markdown，hover 侧按 IR 渲染链接标签，不能直接把序列化结果当最终文案。
+
+### 11:01 | Antigravity
+
+- done: 修复 HTML 代码块折叠态画布不支持内部滚动浏览的问题：为 480-2400px 页面启用外层视口滚动（兼容页面自身的 overflow:hidden），超长页面保持单层 iframe 内部滚动
+- decision: computeHtmlPreviewStageHeight 区分 fit / outer / inner 三种滚动模式，folding 态仅让外层视口或 iframe 单侧滚动，杜绝双层嵌套滚动条并避免折叠/展开时触发 iframe 内部重排
+- modified:
+  - `src/renderer/src/components/workbench/htmlPreview/htmlPreviewUtils.ts`
+  - `src/renderer/src/components/workbench/htmlPreview/index.ts`
+  - `src/renderer/src/components/workbench/htmlPreview/HtmlPreview.tsx`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockHtml.test.ts`
+
+### 10:56 | Codex
+
+- done: 修复工作台脚注摘要仅显示链接文本且 hover 摘要为空的问题；摘要改为 Markdown 并以原始链接语法展示，支持直接点击打开，编辑保存时重新解析为 mcLink 以保留链接结构。
+- context: 用户指出照片中的脚注定义 [^20]: [标题](URL) 在摘要中只剩标题文本，要求显示原始 Markdown 链接且可点击。
+- decision: 脚注定义摘要统一用既有的 bnInlinesToIr + serializeIrInline 生成 Markdown；保存端使用 plainTextToBnInlines 重新解析，避免链接降级为普通文本。旧式未转换定义行仍用纯文本扫描以保留 [^id]: 识别。
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/footnoteNumbering.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/footnoteInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/toolbar/toolbarLogic.ts`
+  - `src/renderer/src/components/workbench/WorkbenchFootnoteRefPopover.tsx`
+  - `src/renderer/src/components/workbench/markdown/nodes/pureLogic.test.ts`
+  - `src/renderer/src/components/workbench/markdown/consumers/footnoteState.test.ts`
+  - `src/renderer/src/components/workbench/markdown/toolbar/toolbarLogic.test.ts`
+- lesson: BlockNote 中链接是带嵌套 content 的 mcLink，脚注摘要不能只拼顶层 text；摘要和保存必须走同一套 Markdown 序列化/解析链路。
+- unresolved: hover 浮层移入后点击链接属于交互层行为，需在 pnpm run dev 桌面环境中实测；类型检查仍被既有 vendored xlsx-gateway 的 zod 缺失阻断。
+
+### 10:54 | Codex
+
+- done: 诊断 Gemini深度研究导出.md 打开卡顿：CDP CPU 剖析定位到 ProseMirror 视图更新链（StoredDOMSel.from/readRange 431ms）+ 首个长任务 868ms；未改产品代码，仅在 scratch/md-slow-probe/ 落只读探针
+- context: 实例为默认 dev（CDP 9223）；文档 646KB→用户自行删除一张内嵌 base64 后 335KB/295112 字符/1928 行/168 块；解析链仅 57ms、输入事务 14ms、滚动强制排版 6ms，瓶颈在 PM 视图更新与 DOM 选区读取
+- added:
+  - `scratch/md-slow-probe/parse-bench.mts`
+  - `scratch/md-slow-probe/prism-bench.mts`
+  - `scratch/md-slow-probe/cpu-tight.mjs`
+  - `scratch/md-slow-probe/open-iframes.mjs`
+- lesson: PM 视图更新期 StoredDOMSel.from→readRange 链会读 DOM 选区并强制整篇排版，超长单行（19 万字符 base64 在 pre-wrap 下排成数万像素高）会放大该成本；文档级卡顿要先区分解析（纯 CPU）与视图更新（排版）两个瓶颈
+- unresolved: 未做修复：可选方案为超长单行代码块默认不换行/折叠态不参与测量、HTML 预览 iframe 延后到首帧之后；需用户确认后再改
+
+### 10:47 | Antigravity
+
+- done: 为工作台 Markdown 编辑器代码块新增 HTML/HTM 内嵌沙盒渲染与全屏预览，配套集中式视口休眠与分帧调度
+- decision: 使用 sandbox='allow-scripts allow-forms' srcDoc iframe 配合单一集中式 htmlPreviewScheduler（±0.5/1.5 屏迟滞视口门控、上限 6 并发、单帧最多新挂 2 个、512KiB 体积守卫、桥接脚本防 100vh 震荡限流），在隔离宿主权限的同时避免多 HTML 块文档卡顿
+- added:
+  - `src/renderer/src/components/workbench/htmlPreview/htmlPreviewUtils.ts`
+  - `src/renderer/src/components/workbench/htmlPreview/htmlPreviewScheduler.ts`
+  - `src/renderer/src/components/workbench/htmlPreview/HtmlPreview.tsx`
+  - `src/renderer/src/components/workbench/htmlPreview/HtmlPreviewLightbox.tsx`
+  - `src/renderer/src/components/workbench/htmlPreview/index.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockHtml.test.ts`
+- modified:
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/codeHighlight.ts`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/diff/diffProjection.css`
+
 ### 00:57 | Codex
 
 - done: 发布 v1.3.8：编写 CHANGELOG（92 个用户可见变更按主题归类）、重新构建 NSIS 安装包并推送 GitHub pre-release
