@@ -2,6 +2,12 @@
 
 ## 2026-12-12
 
+### 12:47 | Codex
+
+- done: 将全部未提交改动按主题分组为 6 个提交：Gemini Canvas 直取提取、文件树定位与 tooltip、脚注摘要渲染、HTML 注释可编辑内联、代码块 HTML 预览与文件嵌入、memory 日志；跨主题共享文件（workbenchStore/irBlockNote/WorkbenchFileTree）按 hunk 拆分提交
+- context: worktree 起始态为 44 个修改文件 + 10 个未跟踪路径、1852+ 行插入，全部源自 12-12 当天的 6 个会话主题
+- lesson: 分组提交跨主题共享文件的可行路径：node execFileSync 捕获 git diff 字节流（避免 PowerShell 管道重编码破坏 UTF-8 与换行），按 hunk header 声明行数精确切分后用 git apply --cached --recount 部分暂存，先提交主题 A 的部分 hunk、再整体 add 主题 B 的余量，可免去第二份手工 patch
+
 ### 12:16 | Antigravity
 
 - done: 修复外部文件嵌入（![[path]]）的图标溢出、默认高度过小以及与 Markdown 代码块样式对齐问题
