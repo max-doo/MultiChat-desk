@@ -30,6 +30,7 @@ import {
   markdownCodeHighlightExtension,
   markdownHeadingFoldExtension,
   markdownInputRulesExtension,
+  markdownSelectionHighlightExtension,
   markdownLinkGuardExtension,
   MC_ANNOTATION_INTENT_EVENT,
   type HeadingFoldAdapterInternal,
@@ -372,6 +373,7 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
           footnoteStatusExtension,
           markdownInputRulesExtension,
           markdownHeadingFoldExtension,
+          markdownSelectionHighlightExtension,
           markdownLinkGuardExtension,
           createAnnotationExtension(),
           createDiffProjectionExtension()

@@ -210,7 +210,7 @@ export function InlineEquationRender(
           }
         }}
         onDoubleClick={handleDoubleClick}
-        className={`workbench-equation workbench-equation-inline relative cursor-default rounded px-0.5 transition-colors hover:bg-black/5 dark:hover:bg-white/5 ${
+        className={`workbench-equation workbench-equation-inline relative cursor-default rounded px-0.5 select-none transition-colors hover:bg-black/5 dark:hover:bg-white/5 ${
           isEditing ? 'mc-equation-inline-editing' : ''
         }`}
         title={rendered.error ? `公式语法错误: ${rendered.error}` : undefined}

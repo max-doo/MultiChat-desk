@@ -1286,6 +1286,90 @@
   background-color: rgba(96, 165, 250, 0.16);
   box-shadow: 0 0 0 1.5px rgba(96, 165, 250, 0.55);
 }
+
+/* ================================ 选区整块高亮 ================================ */
+/*
+ * 拖拽选中时，行内 chip 与非文字块（分隔线/公式块/代码块）用「整块底色」表达选中，
+ * 替代文字级 ::selection 碎块（或缺失）。class 由 plugins/selectionHighlight 的
+ * Decoration.node 打在节点视图外层：行内 chip 落在 chip（或其 tiptap 包装器）上，
+ * 块级落在 .bn-block-outer，故块内视觉元素一律按后代选择器投射。
+ * 背景用 linear-gradient 叠加而非替换 background-color：代码块的灰底、公式块的
+ * 悬停/选中底色都保留，只是在其上再铺一层选区色。
+ * 特异性 (0,3,0) 压过 chip 自身的 hover:bg-* 工具类，选中期间不被悬停底色顶掉。
+ */
+.wb-reader-canvas {
+  --mc-selection-tint: rgba(59, 130, 246, 0.2);
+}
+
+[data-reader-theme='dark'] .wb-reader-canvas,
+.wb-reader-canvas[data-reader-canvas='dark'] {
+  --mc-selection-tint: rgba(59, 130, 246, 0.3);
+}
+
+/* 行内 chip：wikiLink 的 class 落在 chip 本体，inlineEquation 落在 tiptap 行内包装器；
+   公式 chip 编辑中由 .mc-equation-inline-editing 接管，不再叠选区底色 */
+.wb-reader-canvas .mc-inline-chip-selected[data-inline-content-type='wikiLink'],
+.wb-reader-canvas .mc-inline-chip-selected [data-inline-content-type='wikiLink'],
+.wb-reader-canvas .mc-inline-chip-selected.workbench-equation-inline:not(.mc-equation-inline-editing),
+.wb-reader-canvas .mc-inline-chip-selected .workbench-equation-inline:not(.mc-equation-inline-editing) {
+  background-color: var(--mc-selection-tint);
+}
+
+/* 整块命中：分隔线成色带、公式块整卡、代码块整卡（含 header） */
+.wb-reader-canvas .mc-block-selection-tint [data-content-type='hr'],
+.wb-reader-canvas .mc-block-selection-tint .mc-equation-block,
+.wb-reader-canvas .mc-block-selection-tint .mc-codeblock {
+  background-image: linear-gradient(var(--mc-selection-tint), var(--mc-selection-tint));
+}
+
+.wb-reader-canvas .mc-block-selection-tint [data-content-type='hr'] {
+  border-radius: 2px;
+}
+
+/* 代码块按块级语义高亮：块内文字不再画各自的选区碎块 */
+.wb-reader-canvas .mc-block-selection-tint .mc-codeblock ::selection {
+  background-color: transparent;
+}
+
+/* 代码块行号槽自带不透明底色（含 dark/sepia/green 变体），选中时让位给整块底色，
+   否则行号列会在整片选区里留下一条未高亮的缺口 */
+.wb-reader-canvas .mc-block-selection-tint .mc-codeblock .mc-codeblock-gutter {
+  background-color: transparent;
+}
+
+/* 图片块：容器底色会被图片本体遮住，用覆盖层给整块（含图片）染上选区色 */
+.wb-reader-canvas .mc-block-selection-tint [data-mc-image-src]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 0.5rem;
+  background-color: var(--mc-selection-tint);
+  pointer-events: none;
+}
+
+/* 高亮块：整卡染色（含左侧图标与内边距），块内文字不再画文字级碎块 */
+.wb-reader-canvas .mc-block-selection-tint .mc-callout {
+  background-image: linear-gradient(var(--mc-selection-tint), var(--mc-selection-tint));
+}
+
+.wb-reader-canvas .mc-block-selection-tint .mc-callout ::selection {
+  background-color: transparent;
+}
+
+/* 表格：单元格填充选区色 + 整表蓝色外框，块内文字不再画文字级碎块 */
+.wb-reader-canvas .mc-block-selection-tint [data-content-type='table'] td,
+.wb-reader-canvas .mc-block-selection-tint [data-content-type='table'] th {
+  background-image: linear-gradient(var(--mc-selection-tint), var(--mc-selection-tint));
+}
+
+.wb-reader-canvas .mc-block-selection-tint [data-content-type='table'] table {
+  outline: 1.5px solid rgba(59, 130, 246, 0.6);
+}
+
+.wb-reader-canvas .mc-block-selection-tint [data-content-type='table'] *::selection {
+  background-color: transparent;
+}
+
 .bn-block.mc-bn-blocksel-row .mc-codeblock-header button {
   cursor: pointer;
 }

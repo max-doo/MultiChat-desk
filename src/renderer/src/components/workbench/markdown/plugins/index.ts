@@ -103,6 +103,12 @@ export {
   type HeadingFoldProjection
 } from './headingFoldPmPlugin'
 export {
+  BLOCK_SELECTION_TINT_CLASS,
+  buildSelectionHighlightDecorations,
+  INLINE_CHIP_SELECTED_CLASS,
+  markdownSelectionHighlightExtension
+} from './selectionHighlight'
+export {
   MC_ANNOTATION_INTENT_EVENT,
   requestAnnotationFromSelection,
   shouldShowFloatingToolbar,

@@ -99,6 +99,8 @@ export function wikiLinkMissingIconHtml(): string {
 // 与 WorkbenchFileChip inline 变体逐字对齐：
 // 基座结构 class + 正常态/缺失态两组配色 class（hover 变体经 Tailwind 编译产物生效，
 // class 以何种方式落到元素上对 CSS 命中无影响）。
+// select-none：chip 是 contenteditable=false 的原子节点，选中态不允许文字级
+// ::selection 碎块底色，整块底色由 plugins/selectionHighlight 的 decoration 投影。
 const CHIP_BASE_CLASSES =
   'mx-0.5 inline-flex items-center gap-1 rounded px-1 -my-0.5 py-0.5 align-baseline font-normal select-none transition-colors'
 const CHIP_RESOLVED_COLOR_CLASSES =
