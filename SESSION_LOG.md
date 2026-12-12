@@ -2,6 +2,14 @@
 
 ## 2026-12-12
 
+### 23:45 | Codex
+
+- done: 修复 macOS GitHub Actions 构建的 Node 堆 OOM
+- context: arm64/x64 两个 job 均在 electron-vite renderer build 达到约 2GB 堆上限后 exit 134
+- decision: 在 workflow job env 设置 NODE_OPTIONS=--max-old-space-size=4096
+- modified:
+  - `.github/workflows/build-macos.yml`
+
 ### 23:37 | Codex
 
 - done: 新增 macOS DMG 的 GitHub Actions 双架构构建 workflow

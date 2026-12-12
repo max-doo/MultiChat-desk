@@ -22,6 +22,8 @@ jobs:
     env:
       # 验证期不签名；避免 electron-builder 在 CI 中自动寻找本机证书
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # GitHub macOS runner 的 Node 默认 old-space 约 2GB，渲染层大包会 OOM
+      NODE_OPTIONS: '--max-old-space-size=4096'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
