@@ -788,6 +788,21 @@ webview[tabindex="-1"] {
     background-color: transparent;
   }
 }
+/* 文件树「在文件树中显示」定位闪烁：高亮底色 + 内描边同步淡出，
+   不污染行自身的选中/激活底色（动画结束即还原） */
+.mc-tree-reveal-flash {
+  animation: mc-tree-reveal-pulse 1.7s ease-out;
+}
+@keyframes mc-tree-reveal-pulse {
+  0% {
+    background-color: rgba(59, 130, 246, 0.3);
+    box-shadow: inset 0 0 0 1.5px rgba(59, 130, 246, 0.7);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1.5px rgba(59, 130, 246, 0);
+  }
+}
 .PlaygroundEditorTheme__textLowercase {
   text-transform: lowercase;
 }

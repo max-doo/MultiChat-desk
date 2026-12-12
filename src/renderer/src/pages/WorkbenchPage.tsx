@@ -64,6 +64,15 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
     void initWorkbench()
   }, [initWorkbench])
 
+  // 「在文件树中显示」发起时若左栏收起，由常驻页面宿主负责展开——
+  // 文件树收起即卸载，自己看不到这个 pending 态（消费在树挂载后完成）。
+  const pendingTreeReveal = useWorkbenchStore((s) => s.pendingTreeReveal)
+  useEffect(() => {
+    if (pendingTreeReveal && isLeftCollapsed) {
+      useWorkbenchStore.getState().toggleLeftCollapse()
+    }
+  }, [pendingTreeReveal, isLeftCollapsed])
+
   // 「在侧边栏中提问」workbench 模式路由单例：必须在页面级订阅而非 AI 实例内——
   // 面板从未创建过 AI 实例时实例级订阅形成无监听者死路（独立审核 P1-3）。
   // productMode 守卫与 MainPage 的消费互斥（那边对 workbench 模式提前 return）。

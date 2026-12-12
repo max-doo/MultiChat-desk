@@ -277,6 +277,16 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
     setTabStripSlot(host?.querySelector<HTMLElement>('[data-file-tabstrip-slot]') ?? null)
   }, [paneId])
 
+  // 「在文件树中显示」发起时若侧栏收起，由常驻面板宿主负责展开——
+  // 文件树收起即卸载，自己看不到这个 pending 态（消费在树挂载后完成）。
+  // 窄面板下该展开经意图识别链路登记为「窄态手动展开」，不会被自动收起立即收回。
+  const pendingTreeReveal = useWorkbenchStore((s) => s.pendingTreeReveal)
+  useEffect(() => {
+    if (pendingTreeReveal && liveStoreApi.getState().isLeftCollapsed) {
+      liveStoreApi.getState().toggleLeftCollapse()
+    }
+  }, [pendingTreeReveal, liveStoreApi])
+
   // ── 窄面板侧栏自动收起（用户需求 2026-11-29）──
   // 规则：
   // 1. 面板容器宽度低于 FREE_FILE_SIDEBAR_AUTO_COLLAPSE_WIDTH 时自动收起侧栏；

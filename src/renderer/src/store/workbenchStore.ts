@@ -561,6 +561,9 @@ interface WorkbenchStoreState {
   fileTree: WorkbenchFileNode[]
   expandedFolderIds: Set<string>
   isLoadingTree: boolean
+  /** 「在文件树中显示」的一次性消费请求：文件树挂载后消费并清空（侧栏收起时树未挂载，
+      事件式派发会丢失，故用 store 态承载）；requestedAt 供陈旧请求防御 */
+  pendingTreeReveal: { path: string; requestedAt: number } | null
   isInitialized: boolean
 
   // 当前激活文档与预览元信息
@@ -809,6 +812,7 @@ interface WorkbenchStoreActions {
     meta: { platformId: string; title?: string; conversationUrl?: string }
   ) => Promise<{ success: boolean; error?: string; filePath?: string }>
   revealFile: (relativePath: string) => Promise<void>
+  revealInFileTree: (relativePath: string) => void
   openInSystem: (relativePath: string) => Promise<void>
   findUnreferencedImages: (documentRelativePath: string) => Promise<{ unreferenced: string[]; total: number } | null>
   findWorkspaceUnreferencedImages: () => Promise<WorkspaceUnreferencedImagesSummary | null>
@@ -1918,6 +1922,7 @@ async function reconcileActiveFileWithTree(
   fileTree: [],
   expandedFolderIds: new Set<string>(),
   isLoadingTree: false,
+  pendingTreeReveal: null,
   isInitialized: false,
 
   activeFilePath: null,
@@ -4632,6 +4637,15 @@ async function reconcileActiveFileWithTree(
     } catch (err) {
       console.error('[workbenchStore] revealFile failed:', err)
     }
+  },
+
+  // 「在文件树中显示」（图片定位等）：纯渲染层协作，不产生任何 I/O——写入一次性消费态，
+  // 由本 pane 的文件树消费：展开侧栏与祖先目录、切出搜索/标注模式、滚动并闪烁目标行。
+  // store 按 pane 路由天然隔离，多 pane（含同 vault 双开）互不干扰。
+  revealInFileTree: (relativePath: string) => {
+    const { workspacePath } = get()
+    if (!workspacePath || !relativePath) return
+    set({ pendingTreeReveal: { path: relativePath, requestedAt: Date.now() } })
   },
 
   openInSystem: async (relativePath: string) => {

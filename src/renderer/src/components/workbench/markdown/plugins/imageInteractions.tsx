@@ -6,7 +6,10 @@
  *   WorkbenchImageLightbox）；
  * - 空格键拦截：光标行首紧贴 customImage 块之后时按空格开灯箱并拦截——
  *   「选中按空格且防误删」语义在无块选中模型下落到光标邻接这一等价触发位；
- * - 右键菜单五项（查看大图/外部打开/资源管理器定位/复制地址/删除）。
+ * - 右键菜单六项（查看大图/外部打开/在文件树中显示/资源管理器定位/复制地址/删除）；
+ * - 悬停工具条第三枚按钮即「在文件树中显示」（仅本地图片可见）：经
+ *   store.revealInFileTree 由本 pane 文件树消费（展开祖先、滚动并闪烁目标行），
+ *   不再跳系统资源管理器。
  *
  * 落盘粘贴/拖拽接线在 pasteWiring.ts；本文件只做交互层。
  */
@@ -65,10 +68,11 @@ export function MarkdownImageInteractions(): JSX.Element | null {
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const openInSystem = useWorkbenchStore((s) => s.openInSystem)
   const revealFile = useWorkbenchStore((s) => s.revealFile)
+  const revealInFileTree = useWorkbenchStore((s) => s.revealInFileTree)
   const [items, setItems] = useState<LightboxImageItem[]>([])
   const [activeIndex, setActiveIndex] = useState(-1)
   const [menu, setMenu] = useState<ImageMenuState | null>(null)
-  const [hover, setHover] = useState<{ target: ImageTarget; rect: DOMRect; canOpenExternal: boolean } | null>(null)
+  const [hover, setHover] = useState<{ target: ImageTarget; rect: DOMRect; canOpenExternal: boolean; canRevealInTree: boolean } | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const hoverPillRef = useRef<HTMLDivElement | null>(null)
   const hoverRafRef = useRef(0)
@@ -352,7 +356,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
       event.preventDefault()
       event.stopPropagation()
       const menuWidth = 192
-      const menuHeight = 220
+      const menuHeight = 252
       setMenu({
         x: Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8)),
         y: Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8)),
@@ -371,7 +375,8 @@ export function MarkdownImageInteractions(): JSX.Element | null {
         if (target && img) {
           const kind = classifyImageSource(target.src)
           const external = kind === 'remote' || (kind === 'local' && Boolean(resolveDocRelativePath(activeFilePath, target.src)))
-          setHover({ target, rect: hovered.getBoundingClientRect(), canOpenExternal: external })
+          const revealInTree = kind === 'local' && Boolean(resolveDocRelativePath(activeFilePath, target.src))
+          setHover({ target, rect: hovered.getBoundingClientRect(), canOpenExternal: external, canRevealInTree: revealInTree })
           return
         }
       }
@@ -520,6 +525,22 @@ export function MarkdownImageInteractions(): JSX.Element | null {
                   </button>
                 )
               })()}
+            {hover.canRevealInTree && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  const resolved = resolveDocRelativePath(activeFilePath, hover.target.src)
+                  if (resolved) revealInFileTree(resolved)
+                  setHover(null)
+                }}
+                className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/20 transition-colors"
+                title="在文件树中显示"
+                aria-label="在文件树中显示"
+              >
+                <AppIcon name="account_tree" size={14} />
+              </button>
+            )}
             <span className="px-1 font-mono text-caption max-w-[200px] truncate" title={hover.target.src}>
               {hoverLabel}
             </span>
@@ -578,6 +599,21 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               >
                 <AppIcon name="download" size={16} className="shrink-0 text-text-secondary" />
                 保存到本地资产
+              </button>
+            )}
+            {menuSourceKind === 'local' && menuResolvedLocal && (
+              <button
+                type="button"
+                role="menuitem"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                onClick={() => {
+                  const resolved = menuResolvedLocal
+                  setMenu(null)
+                  if (resolved) revealInFileTree(resolved)
+                }}
+              >
+                <AppIcon name="account_tree" size={16} className="shrink-0 text-text-secondary" />
+                在文件树中显示
               </button>
             )}
             {menuSourceKind === 'local' && menuResolvedLocal && (

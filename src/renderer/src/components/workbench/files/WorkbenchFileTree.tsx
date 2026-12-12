@@ -699,6 +699,7 @@ interface FileTreeRowProps {
   isExpanded: boolean
   isSelected: boolean
   isActive: boolean
+  revealFlash: boolean
   isRenaming: boolean
   isRenamingBusy: boolean
   isDropTarget: boolean
@@ -719,12 +720,23 @@ interface FileTreeRowProps {
   onCancelRename: () => void
 }
 
+// 仅在名称被截断时设置 title，让 hover tooltip 显示完整文件名
+function handleNameMouseEnter(e: React.MouseEvent<HTMLElement>, name: string): void {
+  const el = e.currentTarget
+  if (el.scrollWidth > el.clientWidth) {
+    el.title = name
+  } else {
+    el.removeAttribute('title')
+  }
+}
+
 const FileTreeRow = memo(function FileTreeRow({
   node,
   level,
   isExpanded,
   isSelected,
   isActive,
+  revealFlash,
   isRenaming,
   isRenamingBusy,
   isDropTarget,
@@ -799,7 +811,7 @@ const FileTreeRow = memo(function FileTreeRow({
             : isSelected || isRenaming
             ? 'bg-black/10 dark:bg-white/10'
             : 'hover:bg-black/5 dark:hover:bg-white/5'
-        } text-text-primary`}
+        } text-text-primary ${revealFlash ? 'mc-tree-reveal-flash' : ''}`}
       >
         <AppIcon
           name={isExpanded ? 'expand_more' : 'chevron_right'}
@@ -830,6 +842,7 @@ const FileTreeRow = memo(function FileTreeRow({
               className={`truncate min-w-0 font-medium ${cutDimClass} ${
                 usesMutedFolderLabel ? 'text-text-secondary/70' : ''
               }`}
+              onMouseEnter={(e) => handleNameMouseEnter(e, node.name)}
             >
               {node.name}
             </span>
@@ -877,7 +890,7 @@ const FileTreeRow = memo(function FileTreeRow({
           : isSelected || isRenaming
           ? 'bg-black/10 dark:bg-white/10 text-text-primary'
           : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/5'
-      }`}
+      } ${revealFlash ? 'mc-tree-reveal-flash' : ''}`}
     >
       {iconVisual ? (
         <AppIcon name={iconVisual.icon} size={19} className={`shrink-0 ${iconVisual.color} ${cutDimClass}`} />
@@ -896,7 +909,12 @@ const FileTreeRow = memo(function FileTreeRow({
         />
       ) : (
         <>
-          <span className={`truncate flex-1 ${cutDimClass}`}>{node.name}</span>
+          <span
+            className={`truncate flex-1 ${cutDimClass}`}
+            onMouseEnter={(e) => handleNameMouseEnter(e, node.name)}
+          >
+            {node.name}
+          </span>
           {isActive && isDirty && (
             <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" title="未保存的修改" />
           )}
@@ -1075,6 +1093,76 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     setInlineCreate(null)
     setInlineRename(null)
   }, [workspacePath])
+
+  // ── 「在文件树中显示」（Markdown 图片等外部发起）──
+  // 消费 store 的一次性 pendingTreeReveal：展开祖先目录、切出搜索/标注模式、
+  // 滚动到目标行并短暂闪烁。侧栏收起时树未挂载，pending 留在 store 中，
+  // 由展开后的重新挂载消费——这正是不用一次性事件而用 store 态的原因。
+  // 侧栏收起态的展开由常驻 pane 宿主负责（WorkbenchPage / FreeFilePaneContent），
+  // 树卸载期间自己看不到 pending 态。
+  const revealFlashTimeoutRef = useRef<number | null>(null)
+  const revealScrollTimeoutRef = useRef<number | null>(null)
+  const [revealFlash, setRevealFlash] = useState<string | null>(null)
+  const treeBodyRef = useRef<HTMLDivElement | null>(null)
+  const clearRevealTimers = useCallback(() => {
+    if (revealFlashTimeoutRef.current !== null) {
+      window.clearTimeout(revealFlashTimeoutRef.current)
+      revealFlashTimeoutRef.current = null
+    }
+    if (revealScrollTimeoutRef.current !== null) {
+      window.clearTimeout(revealScrollTimeoutRef.current)
+      revealScrollTimeoutRef.current = null
+    }
+  }, [])
+  useEffect(() => clearRevealTimers, [clearRevealTimers])
+
+  const pendingTreeReveal = useWorkbenchStore((s) => s.pendingTreeReveal)
+  useEffect(() => {
+    if (!pendingTreeReveal) return
+    // 消费语义：立即清空，后续失败也不重放（用户可再次触发）
+    wbStoreApi.setState({ pendingTreeReveal: null })
+    if (Date.now() - pendingTreeReveal.requestedAt > 10_000) return
+    clearRevealTimers()
+
+    const targetPath = pendingTreeReveal.path
+    const api = wbStoreApi
+    const treeHasNode = (nodes: WorkbenchFileNode[], path: string): boolean =>
+      nodes.some((n) => n.path === path || (n.children ? treeHasNode(n.children, path) : false))
+
+    // 目标不在当前树快照（可能是刚落盘的图片，watcher 尚未刷新）时先补一次 loadFileTree；
+    // 文件树过滤掉的隐藏路径（如 .multideck 内部）刷完仍找不到，给出明确的失败反馈。
+    void (async () => {
+      if (!treeHasNode(api.getState().fileTree, targetPath)) {
+        await api.getState().loadFileTree()
+      }
+      if (!treeHasNode(api.getState().fileTree, targetPath)) {
+        api.setState({ error: '该文件不在当前工作区文件树中，无法定位' })
+        return
+      }
+
+      if (sidebarMode !== 'tree') setSidebarMode('tree')
+      api.getState().expandAncestorsOf(targetPath)
+      setRevealFlash(targetPath)
+
+      const scrollToTarget = (attempt: number): void => {
+        // 限定本树容器内查找：自由工作台同 vault 双开时，document 裸查会命中另一棵树的行
+        const el = treeBodyRef.current?.querySelector(`[data-file-node="${CSS.escape(targetPath)}"]`)
+        if (el) {
+          el.scrollIntoView({ block: 'center' })
+          return
+        }
+        // 展开/切模式/（可能的）侧栏展开需要一到数帧落 DOM，重试窗口给足余量
+        if (attempt < 10) {
+          revealScrollTimeoutRef.current = window.setTimeout(() => scrollToTarget(attempt + 1), 60)
+        }
+      }
+      revealScrollTimeoutRef.current = window.setTimeout(() => scrollToTarget(0), 50)
+      revealFlashTimeoutRef.current = window.setTimeout(() => {
+        revealFlashTimeoutRef.current = null
+        setRevealFlash(null)
+      }, 1800)
+    })()
+  }, [pendingTreeReveal, wbStoreApi, sidebarMode, setSidebarMode, clearRevealTimers])
 
   const handleSearchToggle = useCallback(() => {
     if (!isSearchMode) {
@@ -2207,6 +2295,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
       )}
 
       <div
+        ref={treeBodyRef}
         className={
           isSearchMode || isAnnotationsMode
             ? 'flex-1 overflow-hidden'
@@ -2304,6 +2393,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                   isExpanded={isExpanded}
                   isSelected={selectedPaths.has(node.path)}
                   isActive={activeFilePath === node.path}
+                  revealFlash={revealFlash === node.path}
                   isRenaming={isRenaming}
                   isRenamingBusy={isRenaming && isRenamingBusy}
                   isDropTarget={node.isDirectory && dropTargetDir === node.path}
