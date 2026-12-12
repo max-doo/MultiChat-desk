@@ -3732,6 +3732,183 @@ export function generateInsertReplyButtonScript(
 }
 
 /**
+ * Gemini Canvas 正文直取脚本（主框架执行）。
+ * 输出仍是 HTML 而不是 Markdown：跨进程传输避免二次解析损耗，
+ * 表格、引用脚注与插图位置统一换成 @@MC*@@ 占位符，由渲染层在 Turndown 后回填。
+ * 只在克隆树上操作，不碰页面 DOM，也不依赖 innerHTML（Gemini Trusted Types 禁止）。
+ */
+export function generateGeminiCanvasMainExtractScript(): string {
+  return `
+    (function() {
+      try {
+        var panel = document.querySelector('deep-research-immersive-panel, immersive-panel, [class*="immersive-panel"]');
+        if (!panel) return { found: false };
+        var root = panel.querySelector('#extended-response-markdown-content, .markdown-main-panel, .markdown') || panel;
+        var clone = root.cloneNode(true);
+
+        // response-element 是引用脚注 sup 的宿主，不能整块删除；先拆壳保留文本，
+        // 否则 cite 占位符会随壳一起被噪声清理掉。
+        var respEls = Array.prototype.slice.call(clone.querySelectorAll('response-element'));
+        for (var ui = 0; ui < respEls.length; ui++) {
+          var respEl = respEls[ui];
+          var respParent = respEl.parentNode;
+          if (!respParent) continue;
+          while (respEl.firstChild) respParent.insertBefore(respEl.firstChild, respEl);
+          respParent.removeChild(respEl);
+        }
+
+        var figureCount = 0;
+        var previews = Array.prototype.slice.call(clone.querySelectorAll('web-preview'));
+        for (var pi = 0; pi < previews.length; pi++) {
+          var holder = previews[pi].closest('.attachment-container') || previews[pi];
+          var p = document.createElement('p');
+          figureCount += 1;
+          p.textContent = '@@MCFIG' + figureCount + '@@';
+          if (holder && holder.parentNode) holder.parentNode.replaceChild(p, holder);
+        }
+
+        var citeSet = Object.create(null);
+        var citeCount = 0;
+        var sups = Array.prototype.slice.call(clone.querySelectorAll('sup[data-turn-source-index]'));
+        for (var si = 0; si < sups.length; si++) {
+          var n = parseInt(sups[si].getAttribute('data-turn-source-index') || '', 10);
+          if (!isFinite(n)) continue;
+          if (!citeSet[n]) { citeSet[n] = true; citeCount += 1; }
+          sups[si].parentNode && sups[si].parentNode.replaceChild(document.createTextNode('@@MCCITE' + n + '@@'), sups[si]);
+        }
+
+        var tableCount = 0;
+        var tables = Array.prototype.slice.call(clone.querySelectorAll('table'));
+        for (var ti = 0; ti < tables.length; ti++) {
+          var rows = [];
+          var trs = Array.prototype.slice.call(tables[ti].querySelectorAll('tr'));
+          for (var ri = 0; ri < trs.length; ri++) {
+            var cells = [];
+            var kids = Array.prototype.slice.call(trs[ri].children);
+            for (var ci = 0; ci < kids.length; ci++) {
+              var tag = kids[ci].tagName;
+              if (tag !== 'TD' && tag !== 'TH') continue;
+              cells.push((kids[ci].textContent || '').replace(/\\s+/g, ' ').trim().replace(/\\|/g, '\\\\|'));
+            }
+            if (cells.length) rows.push(cells);
+          }
+          if (!rows.length) { tables[ti].parentNode && tables[ti].parentNode.removeChild(tables[ti]); continue }
+          var width = 0;
+          for (var wi = 0; wi < rows.length; wi++) width = Math.max(width, rows[wi].length);
+          var grid = rows.map(function(r) {
+            var copy = r.slice();
+            while (copy.length < width) copy.push('');
+            return copy;
+          });
+          tableCount += 1;
+          var mdRows = ['| ' + grid[0].join(' | ') + ' |', '| ' + grid[0].map(function() { return '---' }).join(' | ') + ' |'];
+          for (var gi = 1; gi < grid.length; gi++) mdRows.push('| ' + grid[gi].join(' | ') + ' |');
+          var tp = document.createElement('p');
+          tp.textContent = '@@MCTABLE' + tableCount + '@@';
+          // 换行与引号在 HTML 属性往返中不可靠，统一 percent-encode 承载
+          tp.setAttribute('data-mc-table-md', encodeURIComponent(mdRows.join('\\n')));
+          tables[ti].parentNode && tables[ti].parentNode.replaceChild(tp, tables[ti]);
+        }
+
+        var noise = Array.prototype.slice.call(clone.querySelectorAll(
+          'script, style, button, mat-icon, svg, noscript, response-element, sources-carousel-inline, sources-carousel, immersive-content-actions, thumb-up-button, thumb-down-button, .mc-workbench-btn, .mc-action-bar, .hide-from-message-actions'
+        ));
+        for (var ni = 0; ni < noise.length; ni++) {
+          noise[ni].parentNode && noise[ni].parentNode.removeChild(noise[ni]);
+        }
+
+        var sources = [];
+        var seen = Object.create(null);
+        var sourceContainer = panel.querySelector('.source-list') || panel;
+        var items = Array.prototype.slice.call(sourceContainer.querySelectorAll('browse-web-item'));
+        for (var bi = 0; bi < items.length; bi++) {
+          var link = items[bi].querySelector('a[href]');
+          if (!link) continue;
+          var href = link.getAttribute('href') || '';
+          if (!href || href.indexOf('javascript:') === 0 || seen[href]) continue;
+          seen[href] = true;
+          var display = items[bi].querySelector('.display-name, [data-test-id="domain-name"]');
+          var sub = items[bi].querySelector('.sub-title, [data-test-id="sub-title"]');
+          sources.push({
+            index: sources.length + 1,
+            href: href,
+            domain: display && display.textContent ? display.textContent.trim() : '',
+            title: sub && sub.textContent ? sub.textContent.trim() : ''
+          });
+        }
+        if (!sources.length) {
+          var anchors = Array.prototype.slice.call(panel.querySelectorAll('.source-list a[href], a[href^="http"]'));
+          for (var ai = 0; ai < anchors.length; ai++) {
+            var ah = anchors[ai].getAttribute('href') || '';
+            if (!ah || ah.indexOf('javascript:') === 0 || seen[ah]) continue;
+            seen[ah] = true;
+            var dt = '';
+            try { dt = new URL(ah).hostname.replace(/^www\\./, '') } catch (e) {}
+            sources.push({ index: sources.length + 1, href: ah, domain: dt, title: (anchors[ai].textContent || '').trim() });
+          }
+        }
+
+        var canvasTitle = '';
+        var h1 = clone.querySelector('h1');
+        if (h1 && h1.textContent && h1.textContent.trim()) canvasTitle = h1.textContent.trim();
+        if (!canvasTitle) {
+          canvasTitle = (document.title || '').replace(/\\s*[-–—]\\s*Google Gemini\\s*$/i, '').trim();
+        }
+
+        return {
+          found: true,
+          reportHtml: clone.outerHTML,
+          sources: sources,
+          figureCount: figureCount,
+          tableCount: tableCount,
+          citationCount: citeCount,
+          canvasTitle: canvasTitle,
+          url: location.href
+        };
+      } catch (e) {
+        return { found: false, error: String((e && e.message) || e) };
+      }
+    })();
+  `
+}
+
+/**
+ * Canvas 插图帧（OOPIF）直取脚本（子目标会话执行）。
+ * 只认承载正文插图的文档：有 .viz-title/.image-container/data: 大图，或正文规模足够大；
+ * shim/loader 外壳会被 html 长度与标记双重过滤掉。
+ */
+export function generateGeminiCanvasFigureExtractScript(): string {
+  return `
+    (function() {
+      try {
+        var de = document.documentElement;
+        if (!de) return { isFigure: false };
+        var html = de.outerHTML || '';
+        var hasViz = !!document.querySelector('.viz-title');
+        var hasImageContainer = !!document.querySelector('.image-container');
+        var hasDataImage = html.indexOf('data:image/') !== -1;
+        var bodyText = (document.body && document.body.textContent || '').replace(/\\s+/g, '');
+        var isFigure = hasViz || hasImageContainer || (hasDataImage && html.length > 8000) || (html.length > 12000 && bodyText.length > 120);
+        if (!isFigure) return { isFigure: false, url: location.href, htmlLen: html.length };
+        var captionEl = document.querySelector('.caption');
+        var top = 0;
+        try { top = window.screenY || 0 } catch (e) {}
+        return {
+          isFigure: true,
+          url: location.href,
+          title: document.title || '',
+          caption: captionEl ? (captionEl.textContent || '').replace(/\\s+/g, ' ').trim() : '',
+          screenY: top,
+          html: html
+        };
+      } catch (e) {
+        return { isFigure: false, error: String((e && e.message) || e) };
+      }
+    })();
+  `
+}
+
+/**
  * 在 Gemini Deep Research Canvas 的导出菜单中注入「存为文档」菜单项。
  * 该菜单是懒渲染的 mat-mdc-menu-panel（每次点开重建 DOM），所以用 MutationObserver
  * 在菜单出现时 clone 一个真实 GEM-MENU-ITEM 改 label/value/icon 插入。

@@ -1,6 +1,6 @@
 // windowShell 域 IPC：窗口控制、系统对话框与文件信息、剪贴板、临时文件、
 // 输入合成、contextmenu 动作、store 读写、总结提示词文件、图片另存。
-import { ipcMain, dialog, BrowserWindow, shell, screen } from 'electron'
+import { ipcMain, dialog, BrowserWindow, shell, screen, webContents } from 'electron'
 import {
     readClipboardHTML,
     readClipboardImage,
@@ -21,9 +21,27 @@ import {
 } from '../summaryPrompts'
 import { dispatchFileDrop } from '../services/AutomationService'
 import { resolveWorkbenchFileRequest, WORKBENCH_FILE_SCHEME } from '../services/workbenchService'
+import {
+    generateGeminiCanvasFigureExtractScript
+} from '../../shared/utils/webviewScripts'
+import type {
+    GeminiCanvasExtractedData,
+    GeminiCanvasFigureFrame,
+    GeminiCanvasMainFramePayload
+} from '../../shared/types/geminiCanvas'
 import type { IpcContext } from './context'
 
 let openFileDialogInProgress = false
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+    return new Promise<T>((resolvePromise, rejectPromise) => {
+        const timer = setTimeout(() => rejectPromise(new Error(`${label} 超时（${ms}ms）`)), ms)
+        promise.then(
+            (value) => { clearTimeout(timer); resolvePromise(value) },
+            (error) => { clearTimeout(timer); rejectPromise(error) }
+        )
+    })
+}
 
 export function registerWindowShellIpc(ctx: IpcContext): void {
     const { store, getMainWindow } = ctx
@@ -736,6 +754,109 @@ export function registerWindowShellIpc(ctx: IpcContext): void {
             return { success: true, filePath }
         } catch (error) {
             return { success: false, error: String(error) }
+        }
+    })
+
+    /**
+     * Gemini Deep Research Canvas 直取：主框架正文由渲染层 executeJavaScript 先行抓取，
+     * 这里专职用 CDP flatten auto-attach 钻进 OOPIF 插图帧拿完整 HTML。
+     * 不碰剪贴板、不点击页面；debugger 只拆自己挂上的附着，借用他人通道时保持原权。
+     */
+    ipcMain.handle('gemini-canvas:extract-frames', async (_event, payload: {
+        webContentsId: number
+        mainFrame: GeminiCanvasMainFramePayload
+    }) => {
+        const wc = webContents.fromId(payload?.webContentsId)
+        if (!wc || wc.isDestroyed()) return { success: false, error: '目标 Webview 已失效' }
+        const mainFrame = payload?.mainFrame
+        if (!mainFrame?.found || !mainFrame.reportHtml) return { success: false, error: 'Canvas 正文抓取结果为空' }
+
+        let attachedByUs = false
+        const figureSessions = new Map<string, { url: string }>()
+        const onMessage = (_event: Electron.Event, method: string, params: { sessionId?: string; targetInfo?: { type?: string; url?: string } }, eventSessionId: string): void => {
+            if (method !== 'Target.attachedToTarget') return
+            const info = params?.targetInfo
+            const childSessionId = params?.sessionId || eventSessionId
+            if (!childSessionId || info?.type !== 'iframe') return
+            figureSessions.set(childSessionId, { url: info.url || '' })
+        }
+
+        const send = (method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown> =>
+            withTimeout(wc.debugger.sendCommand(method, params ?? {}, sessionId) as Promise<unknown>, 8000, `CDP ${method}`)
+
+        try {
+            if (!wc.debugger.isAttached()) {
+                wc.debugger.attach('1.3')
+                attachedByUs = true
+            }
+            wc.debugger.on('message', onMessage)
+            await send('Page.enable')
+            await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true })
+
+            // flatten 模式会对既有 OOPIF 重放 attachedToTarget；两轮窗口覆盖慢加载的插图帧
+            const figureScript = generateGeminiCanvasFigureExtractScript()
+            const figures: GeminiCanvasFigureFrame[] = []
+            const seenDocs = new Set<string>()
+            const collectRound = async (): Promise<void> => {
+                for (const [childSessionId] of figureSessions) {
+                    try {
+                        const result = await send('Runtime.evaluate', {
+                            expression: figureScript,
+                            returnByValue: true
+                        }, childSessionId) as { result?: { value?: { isFigure?: boolean; html?: string; url?: string; title?: string; screenY?: number } } }
+                        const value = result?.result?.value
+                        if (!value?.isFigure || !value.html) continue
+                        const dedupeKey = `${value.html.length}:${value.html.slice(0, 2000)}`
+                        if (seenDocs.has(dedupeKey)) continue
+                        seenDocs.add(dedupeKey)
+                        figures.push({
+                            html: value.html,
+                            url: value.url || figureSessions.get(childSessionId)?.url || '',
+                            title: value.title || '',
+                            screenY: typeof value.screenY === 'number' ? value.screenY : 0
+                        })
+                    } catch {
+                        // 子目标可能已销毁或正在跨站导航，单帧失败不拖垮整体提取
+                    }
+                }
+            }
+            for (let round = 0; round < 3; round++) {
+                await new Promise((resolvePromise) => setTimeout(resolvePromise, round === 0 ? 250 : 400))
+                await collectRound()
+                const expected = mainFrame.figureCount ?? 0
+                if (expected === 0 || figures.length >= expected) break
+            }
+            figures.sort((a, b) => a.screenY - b.screenY)
+
+            const data: GeminiCanvasExtractedData = {
+                reportHtml: mainFrame.reportHtml,
+                sources: mainFrame.sources ?? [],
+                canvasTitle: mainFrame.canvasTitle ?? '',
+                pageUrl: mainFrame.url ?? wc.getURL(),
+                figureCount: mainFrame.figureCount ?? 0,
+                tableCount: mainFrame.tableCount ?? 0,
+                citationCount: mainFrame.citationCount ?? 0,
+                figures
+            }
+            return { success: true, data }
+        } catch (error) {
+            return { success: false, error: error instanceof Error ? error.message : String(error) }
+        } finally {
+            wc.debugger.off('message', onMessage)
+            try {
+                if (!wc.isDestroyed() && wc.debugger.isAttached()) {
+                    await wc.debugger.sendCommand('Target.setAutoAttach', { autoAttach: false, waitForDebuggerOnStart: false, flatten: true }).catch(() => undefined)
+                }
+            } catch {
+                // 通道状态复位失败不影响提取结果
+            }
+            if (attachedByUs) {
+                try {
+                    if (!wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach()
+                } catch {
+                    // guest 销毁竞态下 detach 抛错无害
+                }
+            }
         }
     })
 }

@@ -53,6 +53,7 @@ import type {
   BrowserHistoryUpdateMetaInput
 } from '../shared/types/browserHistory'
 import type { BrowserCommand } from '../shared/utils/browserShortcuts'
+import type { GeminiCanvasExtractedData, GeminiCanvasMainFramePayload } from '../shared/types/geminiCanvas'
 import type {
   BrowserPermissionRequest,
   BrowserSitePermission,
@@ -323,6 +324,9 @@ const api = {
     ipcRenderer.invoke('send-mouse-click', { webContentsId, x, y }),
   sendMouseMove: (webContentsId: number, x: number, y: number): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('send-mouse-move', { webContentsId, x, y }),
+  // Gemini Canvas 直取：CDP 读取 OOPIF 插图帧 HTML，不经过剪贴板
+  extractGeminiCanvasFrames: (payload: { webContentsId: number; mainFrame: GeminiCanvasMainFramePayload }): Promise<{ success: boolean; data?: GeminiCanvasExtractedData; error?: string }> =>
+    ipcRenderer.invoke('gemini-canvas:extract-frames', payload),
 
   dispatchFileDrop: (webContentsId: number, filePath: string, x: number, y: number): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('dispatch-file-drop', { webContentsId, filePath, x, y }),

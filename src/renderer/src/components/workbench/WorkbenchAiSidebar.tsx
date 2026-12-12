@@ -152,6 +152,7 @@ function WorkbenchAiSidebar({ isActive = true, panel, visible: visibleProp = tru
 
   const insertReplyIntoActiveMarkdown = useWorkbenchStore((s) => s.insertReplyIntoActiveMarkdown)
   const saveReplyAsNewMarkdown = useWorkbenchStore((s) => s.saveReplyAsNewMarkdown)
+  const saveGeminiCanvasAsNewMarkdown = useWorkbenchStore((s) => s.saveGeminiCanvasAsNewMarkdown)
   const pendingConversationOpen = useWorkbenchStore((s) => s.pendingConversationOpen)
   const consumeConversationOpen = useWorkbenchStore((s) => s.consumeConversationOpen)
 
@@ -159,7 +160,8 @@ function WorkbenchAiSidebar({ isActive = true, panel, visible: visibleProp = tru
     mountedSidebarModels,
     sidebarRefs,
     insertReplyIntoActiveMarkdown,
-    saveReplyAsNewMarkdown
+    saveReplyAsNewMarkdown,
+    saveGeminiCanvasAsNewMarkdown
   })
 
   // 待定位的会话；卡片可能尚未挂载/仍在加载，交给下方轮询落实导航。

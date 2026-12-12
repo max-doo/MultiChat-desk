@@ -1,31 +1,33 @@
 // Web AI 侧边栏 → 工作台的回复桥接：注入「插入/存为文档」按钮脚本、
 // 挂载 console-message 监听、插入回复到活动 Markdown、另存为新文档、
-// Gemini Canvas 导出（真实点击复制项 → 剪贴板 → Turndown → 新文档）。
+// Gemini Canvas 导出（DOM/CDP 直取正文与 OOPIF 插图 → 资产落盘 → 新文档）。
 //
 // 跨 concern 边界约定：insertReplyIntoActiveMarkdown / saveReplyAsNewMarkdown
 // 等文件操作 action 由宿主显式传入，本模块不读取 workbench store。
 
 import { useRef, useEffect, useCallback } from 'react'
-import TurndownService from 'turndown'
-import { gfm } from 'turndown-plugin-gfm'
 import type { WebviewCardRef } from '../../WebviewCard'
 import { assistantReplyConfigs } from '../../../../../shared/config/selectors'
 import {
   generateInsertReplyButtonScript,
-  generateGeminiCanvasSaveButtonScript
+  generateGeminiCanvasSaveButtonScript,
+  generateGeminiCanvasMainExtractScript
 } from '../../../../../shared/utils/webviewScripts'
 import { defaultSelectors } from '../../../../../shared/config/selectors'
+import type {
+  GeminiCanvasExtractedData,
+  GeminiCanvasMainFramePayload
+} from '../../../../../shared/types/geminiCanvas'
 
 const INSERT_PREFIX = '__MC_INSERT_CURRENT__'
 const SAVE_PREFIX = '__MC_SAVE_NEW__'
 const CANVAS_SAVE_PREFIX = '__MC_GEMINI_CANVAS_SAVE__'
 
-const canvasSaveTurndown = new TurndownService({
-  headingStyle: 'atx',
-  codeBlockStyle: 'fenced',
-  bulletListMarker: '-'
-})
-canvasSaveTurndown.use(gfm)
+function extractedOk(
+  res: { success: boolean; data?: GeminiCanvasExtractedData; error?: string } | undefined
+): res is { success: true; data: GeminiCanvasExtractedData } {
+  return Boolean(res?.success && res.data?.reportHtml)
+}
 
 export interface ReplyPayload {
   platformId: string
@@ -105,6 +107,10 @@ export interface UseWorkbenchReplyBridgeParams {
     replyMd: string,
     meta: { platformId: string; title?: string; conversationUrl?: string }
   ) => Promise<{ success: boolean; error?: string }>
+  saveGeminiCanvasAsNewMarkdown?: (
+    extracted: GeminiCanvasExtractedData,
+    meta: { platformId: string; title?: string; conversationUrl?: string }
+  ) => Promise<{ success: boolean; error?: string; filePath?: string }>
 }
 
 /** 把所有已挂载平台卡的回复按钮注入与回传消费接进工作台文档。 */
@@ -112,7 +118,8 @@ export function useWorkbenchReplyBridge({
   mountedSidebarModels,
   sidebarRefs,
   insertReplyIntoActiveMarkdown,
-  saveReplyAsNewMarkdown
+  saveReplyAsNewMarkdown,
+  saveGeminiCanvasAsNewMarkdown
 }: UseWorkbenchReplyBridgeParams): void {
   // 防双击：同一条回复在短时间窗内只插入一次（撤回/采纳后重试已超过窗口，允许）
   const lastInsertRef = useRef<Map<string, { hash: string; at: number }>>(new Map())
@@ -144,42 +151,36 @@ export function useWorkbenchReplyBridge({
   )
 
   /**
-   * Gemini Canvas「存为文档」：收到注入脚本回传的 copy 菜单项坐标后，
-   * 走 sendMouseClick 真实点击原生复制项 → 轮询剪贴板 → Turndown → 存为新文档。
+   * Gemini Canvas「存为文档」：不再触碰剪贴板。
+   * 主框架 executeJavaScript 抓正文占位符 HTML，主进程 CDP flatten auto-attach
+   * 钻 OOPIF 抓插图完整 HTML，资产落盘后由 store 一次性写回规范 Markdown。
    */
   const handleCanvasSave = useCallback(
     async (modelId: string, p: CanvasSavePayload): Promise<void> => {
       const ref = sidebarRefs.current.get(modelId)
       const webview = ref?.getWebview?.()
-      if (!webview || !window.api?.sendMouseClick) return
-      const wcId = webview.getWebContentsId()
-      const clipboardBefore = (await window.api.readClipboardText?.().catch(() => '')) || ''
-      const click = await window.api.sendMouseClick(wcId, p.x, p.y)
-      if (!click?.success) return
-      // 轮询剪贴板等 Gemini 写入完成（toast 出现与否不可靠，以剪贴板变化为准）
-      const deadline = Date.now() + 6000
-      let md = ''
-      while (Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 250))
-        const html = (await window.api.readClipboardHTML?.().catch(() => '')) || ''
-        const text = (await window.api.readClipboardText?.().catch(() => '')) || ''
-        if (html && html.trim().length > 100 && html !== clipboardBefore) {
-          try { md = canvasSaveTurndown.turndown(html).trim() } catch { /* 转 md 失败用 text */ }
-          if (md) break
-        }
-        if (text && text.trim().length > 100 && text !== clipboardBefore) {
-          md = text.trim()
-          break
-        }
+      if (!webview || !saveGeminiCanvasAsNewMarkdown) return
+      let mainFrame: GeminiCanvasMainFramePayload | null = null
+      try {
+        mainFrame = (await webview.executeJavaScript(
+          generateGeminiCanvasMainExtractScript()
+        )) as GeminiCanvasMainFramePayload
+      } catch {
+        mainFrame = null
       }
-      if (!md) return
-      await saveReplyAsNewMarkdown(md, {
+      if (!mainFrame?.found || !mainFrame.reportHtml) return
+      const extractResult = await window.api.extractGeminiCanvasFrames({
+        webContentsId: webview.getWebContentsId(),
+        mainFrame
+      })
+      if (!extractedOk(extractResult)) return
+      await saveGeminiCanvasAsNewMarkdown(extractResult.data, {
         platformId: modelId,
         title: p.title || document.title || '',
         conversationUrl: webview.getURL?.() || ''
       })
     },
-    [saveReplyAsNewMarkdown, sidebarRefs]
+    [saveGeminiCanvasAsNewMarkdown, sidebarRefs]
   )
 
   useEffect(() => {

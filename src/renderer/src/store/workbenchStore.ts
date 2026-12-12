@@ -33,6 +33,8 @@ import {
   stripFrontmatter
 } from '../../../shared/utils/noteTranscript'
 import { useAppStore } from './appStore'
+import { assembleCanvasMarkdown, materializeCanvasFigures } from '../utils/geminiCanvasArtifact'
+import type { GeminiCanvasExtractedData } from '../../../shared/types/geminiCanvas'
 import {
   acquireWorkspaceRepo,
   releaseWorkspaceRepo,
@@ -801,7 +803,11 @@ interface WorkbenchStoreActions {
   saveReplyAsNewMarkdown: (
     replyMd: string,
     meta: { platformId: string; title?: string; conversationUrl?: string }
-  ) => Promise<{ success: boolean; error?: string }>
+  ) => Promise<{ success: boolean; error?: string; filePath?: string }>
+  saveGeminiCanvasAsNewMarkdown: (
+    extracted: GeminiCanvasExtractedData,
+    meta: { platformId: string; title?: string; conversationUrl?: string }
+  ) => Promise<{ success: boolean; error?: string; filePath?: string }>
   revealFile: (relativePath: string) => Promise<void>
   openInSystem: (relativePath: string) => Promise<void>
   findUnreferencedImages: (documentRelativePath: string) => Promise<{ unreferenced: string[]; total: number } | null>
@@ -4526,7 +4532,96 @@ async function reconcileActiveFileWithTree(
     // createFile 已 openFile，同步最新内容与保存态
     set({ activeFileContent: content, isDirty: false, saveStatus: 'saved' })
     await get().loadFileTree()
-    return { success: true }
+    return { success: true, filePath: relPath }
+  },
+
+  /**
+   * Gemini Canvas 直取报告落盘：先用空文档占位拿到最终文件名，
+   * 再按「文档同级 assets/<文档名>/」归档插图 HTML 与 Base64 解码图片，
+   * 最后一次性写回完整 Markdown——避免大段 Base64/HTML 先进正文再二次改写。
+   */
+  saveGeminiCanvasAsNewMarkdown: async (
+    extracted: GeminiCanvasExtractedData,
+    meta: { platformId: string; title?: string; conversationUrl?: string }
+  ) => {
+    const { workspacePath, activeFilePath, fileTree } = get()
+    const fail = (error: string): { success: boolean; error: string } => {
+      set({ error })
+      return { success: false, error }
+    }
+    if (!workspacePath) return fail('请先打开一个工作区')
+    if (!extracted?.reportHtml) return fail('Canvas 抓取内容为空')
+
+    const dir = activeFilePath && activeFilePath.includes('/')
+      ? activeFilePath.slice(0, activeFilePath.lastIndexOf('/'))
+      : ''
+
+    const rawTitle = (meta.title || extracted.canvasTitle || '').trim()
+    let base = rawTitle.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim()
+    if (!base) {
+      const now = new Date()
+      const pad = (n: number): string => String(n).padStart(2, '0')
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+      base = `${(meta.platformId || 'gemini').replace(/[\\/:*?"<>|]/g, '')}-${stamp}`
+    }
+    if (base.length > 60) base = base.slice(0, 60)
+
+    const siblings = new Set<string>()
+    const collect = (nodes: WorkbenchFileNode[]): void => {
+      for (const n of nodes) {
+        if (n.isDirectory) {
+          if (n.path === dir && n.children) collect(n.children)
+          else if (n.children && dir.startsWith(n.path)) collect(n.children)
+        } else if (n.path.split('/').slice(0, -1).join('/') === dir) {
+          siblings.add(n.name)
+        }
+      }
+    }
+    collect(fileTree)
+
+    let fileName = `${base}.md`
+    let i = 2
+    while (siblings.has(fileName)) {
+      fileName = `${base}-${i}.md`
+      i++
+    }
+
+    const relPath = await get().createFile(dir, fileName)
+    if (!relPath) return fail(get().error || '创建文件失败')
+
+    // 资产物理位置是 <文档目录>/assets/<文档名>/：
+    // writeTextFile 走工作区根相对路径需带上文档目录前缀；
+    // Obsidian 嵌入双链目标同为工作区根相对路径；
+    // 标准 Markdown 图片路径相对文档本身，不带目录前缀。
+    const ioAssetsPrefix = dir ? `${dir}/assets/${fileName}` : `assets/${fileName}`
+    const docAssetsPrefix = `assets/${fileName}`
+    const figureAssets = await materializeCanvasFigures(extracted.figures, ioAssetsPrefix, {
+      saveImage: (payload) =>
+        window.api.workbench.saveImage(workspacePath, relPath, payload).then((res) => ({
+          success: res.success,
+          data: res.data ? { relativePath: res.data.relativePath } : undefined,
+          error: res.error
+        })),
+      writeTextFile: (relativePath, content) =>
+        window.api.workbench.writeFile(workspacePath, relativePath, content)
+    })
+
+    const { markdown } = assembleCanvasMarkdown(extracted, figureAssets, {
+      wikiPrefix: ioAssetsPrefix,
+      docPrefix: docAssetsPrefix
+    })
+    const content = `${buildReplyExcerptFrontmatter({
+      url: meta.conversationUrl || extracted.pageUrl,
+      platform:
+        useAppStore.getState().models.find(model => model.id === meta.platformId)?.name ??
+        meta.platformId
+    })}${markdown}\n`
+
+    const res = await window.api.workbench.writeFile(workspacePath, relPath, content)
+    if (!res.success) return fail(res.error || '写入文件失败')
+    set({ activeFileContent: content, isDirty: false, saveStatus: 'saved' })
+    await get().loadFileTree()
+    return { success: true, filePath: relPath }
   },
 
   revealFile: async (relativePath: string) => {
