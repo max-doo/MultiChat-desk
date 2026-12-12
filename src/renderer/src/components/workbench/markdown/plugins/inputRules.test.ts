@@ -463,14 +463,14 @@ describe('输入规则：行内转换', () => {
     expect(inlines?.some((inline) => inline.type === 'citation')).toBe(true)
   })
 
-  it('`<!-- 注 -->` → comment 原子（verbatim 含定界符）', () => {
+  it('`<!-- 注 -->` → comment 可编辑内联（verbatim 含定界符）', () => {
     const editor = boot([{ type: 'paragraph', content: [] }])
     setCaret(editor, 2)
     simulateTypeText(editor, '<!-- 注 -->')
-    const inlines = topBlock(editor).content as Array<{ type: string; props?: Record<string, unknown> }>
+    const inlines = topBlock(editor).content as Array<{ type: string; content?: unknown }>
     const comment = inlines?.find((inline) => inline.type === 'comment')
     expect(comment).toBeTruthy()
-    expect(comment?.props?.raw).toBe('<!-- 注 -->')
+    expect(JSON.stringify(comment?.content)).toContain('<!-- 注 -->')
   })
 })
 

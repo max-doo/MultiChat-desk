@@ -1,12 +1,11 @@
 /**
- * citation / comment 自定义 inline（atom）—— 契约表：content 'none' + props.raw（verbatim）。
+ * citation（原子）/ comment（可编辑内联）自定义 inline。
  *
  * 渲染语义：
  * - citation：复用 `.PlaygroundEditorTheme__citation`（仅字体颜色区分，无胶囊/徽章），
  *   编辑器等价于一段带颜色的普通文本；raw 含方括号原文逐字节保存；
  * - comment：复用 `.PlaygroundEditorTheme__comment`（弱化灰 + 斜体），
- *   raw 含 <!-- 与 --> 定界符。
- * 两处均为不可编辑原子（verbatim 原子性是保真关键——导出直接拼回原文）。
+ *   内部承载含 <!-- 与 --> 定界符的原文，可按普通文本逐字选中和编辑。
  */
 import type { StyleSchema } from '@blocknote/core'
 import type { ReactCustomInlineContentRenderProps } from '@blocknote/react'
@@ -34,16 +33,14 @@ export const citationInlineSpec = createReactInlineContentSpec(citationConfig, {
 
 export const commentConfig = {
   type: 'comment' as const,
-  propSchema: {
-    raw: { default: '' }
-  },
-  content: 'none' as const
+  propSchema: {},
+  content: 'styled' as const
 }
 
 export function CommentRender(
   props: ReactCustomInlineContentRenderProps<typeof commentConfig, StyleSchema>
 ): JSX.Element {
-  return <span className="PlaygroundEditorTheme__comment">{props.inlineContent.props.raw}</span>
+  return <span ref={props.contentRef} className="PlaygroundEditorTheme__comment" />
 }
 
 export const commentInlineSpec = createReactInlineContentSpec(commentConfig, {

@@ -34,7 +34,7 @@
 | 链接 | `[text](url)`；裸 URL 自动识别；工具栏弹层 | 文本链接 + AutoLink 裸链；裸链文本与地址一致时导出最短形态；否则 `[text](url)` 且 url 内 `\()` 转义 | 参考式链接 `[text][id]` **不识别**且导出被 `&#91;` 转义破坏（有损）；`<https://...>` 自动链接语法不识别（有损）；本地文件链接经 `normalizeWorkbenchLocalFileLink` 归一 | 语料 `ref-link` `autolink-brackets` `bare-url` | 自定义 `WORKBENCH_LINK_TRANSFORMER`/`BARE_LINK_TRANSFORMER` | P0 |
 | HTML 表格 `<table>` | 导入识别（代码围栏外） | 整块 HTML 表格渲染为装饰节点、单元格可编辑（编辑产物经白名单清洗写回 HTML 原文，rowspan/colspan 保留），导出原样 HTML；hex 标记内嵌编码（`@@MC_WORKBENCH_HTML_TABLE_V1:`）保证单行化导入 | `</table>` 同行有尾随内容则不当 HTML 表格；围栏内不识别；其他块级 HTML（`<div>`）不识别且重导出被 `&#60;` 破坏（有损） | 语料 corpus-full 含 HTML 表格；`html-block-div` | 整套 hex 标记管道是自定义核心机制 | P0 |
 | 行内 HTML（除 sup/sub） | 无 | **不识别**：`<u>` `<span>` `<br>` 导入为纯文本，重导出时 `<` 被转义为 `&#60;`（明确有损，实证） | 未编辑时靠 source map 透传保真——这是「不编辑零变化」的价值所在 | 语料 `inline-html-span/u/br` | 已知最大类有损项，迁移后**不得扩大** | P0（维持现状） |
-| HTML 注释 | 输入 `<!-- x -->` | 行内/独占行注释识别为 Comment 节点，弱化样式，导出 verbatim 保真 | 多行块注释 `<!--\nx\n-->` 不识别（首行变文本被转义，有损）；触发字符 `>` | 语料 `html-comment-inline/block` `html-block-comment-multi` | 自定义 transformer | P1 |
+| HTML 注释 | 输入 `<!-- x -->` | 行内/独占行注释识别为弱化样式的可编辑 Comment 节点，可按普通文本逐字选中和编辑，导出 verbatim 保真 | 多行块注释 `<!--\nx\n-->` 不识别（首行变文本被转义，有损）；触发字符 `>` | 语料 `html-comment-inline/block` `html-block-comment-multi` | 自定义 transformer | P1 |
 | 转义字符 | `\`+标点 | `\*` 等转义导入正确；孤立 `\` 行尾作硬换行保留 | `\|` 在表格内导出行为混乱（见表格行） | 语料 `escape-star` | — | P1 |
 | 硬换行 | 行尾两空格 / `\` | 两种形态导入均保留为换行节点且导出回同一形态（实证 OK） | — | 语料 `hardbreak-spaces/backslash` | — | P0 |
 | 段落 | 默认 | 多行段落（软换行）导入后保持多行；导出保持换行 | 连续 3+ 空行归一为 1 个空行（有损，实证 `multiple-blank-lines`）——但未编辑时透传保真 | 语料 `para-multi-line` `multiple-blank-lines` | Lexical 段落模型中软换行在段落内部，非块级概念 | P0 |

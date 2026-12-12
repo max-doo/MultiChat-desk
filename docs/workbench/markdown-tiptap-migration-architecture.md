@@ -201,9 +201,11 @@ markdown/
 | `footnoteRef` | none(atom) | footnoteId | footnoteRef |
 | `wikiLink` | none(atom) | target/display/anchor | wikiLink |
 | `citation` | none(atom) | raw | citation |
-| `comment` | none(atom) | raw | comment |
+| `comment` | styled | — | comment |
 | `inlineEquation` | none(atom) | latex | inlineEquation |
 | `sup` / `sub` | styled | — | sup/sub |
 | `lineBreak` | none(atom) | style/marker | hardBreak |
 
 **保留默认**：paragraph/heading/quote/bulletListItem/numberedListItem/checkListItem/table/codeBlock(高亮方案 w6 定，可能整体替换为自定义)。inlineCode 用 PM 原生 code mark 还是原子 inline 由 w4 实证裁定（倾向原子 inline，字节精确）——裁定结果需报备主控。
+
+`comment` 的 `styled` 内容承载含定界符的原始文本，适配层按内部纯文本重建 `IrCommentInline.raw`。这样注释仍与普通文本一样支持选区、逐字输入和删除，同时未编辑时继续走原文锚透传，编辑后由序列化器原样回写。

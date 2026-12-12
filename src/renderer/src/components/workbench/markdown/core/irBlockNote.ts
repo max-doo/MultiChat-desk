@@ -11,7 +11,8 @@
  * - deepEqualBn：结构深比较（JSON 值域），undefined 与键缺失等价
  *
  * 命名表冻结：footnoteDef/htmlTable/hr/customImage/equationBlock；
- * footnoteRef/wikiLink/citation/comment/inlineEquation/sup/sub/lineBreak）。
+ * footnoteRef/wikiLink/citation/inlineEquation/sup/sub/lineBreak 为原子；
+ * comment 为可编辑 styled inline。
  * 本文件内的 spec 定义是装配层占位实现（vanilla render，headless 可跑）；
  * 正式 React 渲染实现在 markdown/nodes/，按同键名装配。
  *
@@ -307,7 +308,13 @@ export function irInlineToBn(inline: IrInline): BnJsonInline[] {
     case 'citation':
       return [{ type: 'citation', props: { raw: inline.raw } }]
     case 'comment':
-      return [{ type: 'comment', props: { raw: inline.raw } }]
+      return [
+        {
+          type: 'comment',
+          props: {},
+          content: [{ type: 'text', text: inline.raw, styles: {} }]
+        }
+      ]
     case 'img': {
       // 行内图片在 IR 契约中无编辑器语义（历史现状即按文本转义导出）；
       // 适配层降级为文本节点，字节责任由序列化层的转义规则承担
@@ -609,7 +616,7 @@ export function bnInlineToIr(inline: BnJsonInline): IrInline[] {
     case 'citation':
       return [{ kind: 'citation', raw: str(props.raw) }]
     case 'comment':
-      return [{ kind: 'comment', raw: str(props.raw) }]
+      return [{ kind: 'comment', raw: flattenBnInlineText(node.content) }]
     default:
       // 未知 inline：尽力提取文本，避免静默丢内容
       if (node.content !== undefined) {
@@ -1130,8 +1137,8 @@ export function createVanillaFreezeTableSpecs() {
         { render: makeStubRender('span') as never }
       ),
       comment: createInlineContentSpec(
-        { type: 'comment', propSchema: { raw: { default: '' } }, content: 'none' },
-        { render: makeStubRender('span') as never }
+        { type: 'comment', propSchema: {}, content: 'styled' },
+        { render: makeEditableStubRender('span') as never }
       ),
       inlineEquation: createInlineContentSpec(
         { type: 'inlineEquation', propSchema: { latex: { default: '' } }, content: 'none' },

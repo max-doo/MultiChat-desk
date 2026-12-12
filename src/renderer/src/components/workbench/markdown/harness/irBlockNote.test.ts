@@ -90,6 +90,30 @@ describe('hardBreak 三形态往返', () => {
   })
 })
 
+describe('HTML 注释可编辑内联', () => {
+  it('注释作为 styled 文本往返，并能在内部编辑后原样回写', () => {
+    const ir = makeParagraph([{ kind: 'comment', raw: '<!-- 插图 3 -->' }])
+    expect(roundTripSerialize(ir)).toBe('<!-- 插图 3 -->')
+
+    const editor = boot(irBlocksToBnJson([ir]).jsonBlocks)
+    let commentPos = -1
+    editor.prosemirrorState.doc.descendants((node, pos) => {
+      if (node.type.name === 'comment') {
+        commentPos = pos
+        return false
+      }
+    })
+    expect(commentPos).toBeGreaterThanOrEqual(0)
+
+    editor.transact((tr) => {
+      tr.insertText('4', commentPos + 1 + 8, commentPos + 1 + 9)
+    })
+
+    const bnBlock = JSON.parse(JSON.stringify(editor.document[0])) as BnJsonBlock
+    expect(serializeIrBlock(bnBlockToIr(bnBlock))).toBe('<!-- 插图 4 -->')
+  })
+})
+
 describe('可选 prop 存在性语义', () => {
   it('link 无 title → 导出无 title；显式 title 保留', () => {
     const noTitle = makeParagraph([

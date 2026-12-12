@@ -54,7 +54,7 @@ describe('atom inline —— 段落混排与边界', () => {
           ' ',
           { type: 'citation', props: { raw: '[see @a; @b]' } },
           ' ',
-          { type: 'comment', props: { raw: '<!-- x -->' } },
+          { type: 'comment', props: {}, content: '<!-- x -->' },
           ' ',
           { type: 'inlineEquation', props: { latex: 'x^2' } },
           ' end'
@@ -91,20 +91,24 @@ describe('atom inline —— 段落混排与边界', () => {
           { type: 'footnoteRef', props: { footnoteId: 'n-1' } },
           { type: 'wikiLink', props: { target: 'a/b.md#sec', display: 'custom', anchor: 'sec' } },
           { type: 'citation', props: { raw: '[see @a; @b, p. 3]' } },
-          { type: 'comment', props: { raw: '<!-- multi word -->' } },
+          { type: 'comment', props: {}, content: '<!-- multi word -->' },
           { type: 'inlineEquation', props: { latex: '\\alpha + \\beta' } }
         ]
       }
     ])
     const editor2 = roundTrip(editor)
-    const content = editor2.document[0].content as Array<{ type: string; props?: Record<string, unknown> }>
+    const content = editor2.document[0].content as Array<{
+      type: string
+      props?: Record<string, unknown>
+      content?: unknown
+    }>
     const find = (type: string) => content.find((c) => c.type === type)
     expect(find('footnoteRef')?.props?.footnoteId).toBe('n-1')
     expect(find('wikiLink')?.props?.target).toBe('a/b.md#sec')
     expect(find('wikiLink')?.props?.display).toBe('custom')
     expect(find('wikiLink')?.props?.anchor).toBe('sec')
     expect(find('citation')?.props?.raw).toBe('[see @a; @b, p. 3]')
-    expect(find('comment')?.props?.raw).toBe('<!-- multi word -->')
+    expect(JSON.stringify(find('comment')?.content)).toContain('<!-- multi word -->')
     expect(find('inlineEquation')?.props?.latex).toBe('\\alpha + \\beta')
   })
 
@@ -133,14 +137,41 @@ describe('atom inline —— 段落混排与边界', () => {
         type: 'paragraph',
         content: [
           { type: 'citation', props: { raw: raw1 } },
-          { type: 'comment', props: { raw: raw2 } }
+          { type: 'comment', props: {}, content: raw2 }
         ]
       }
     ])
     const editor2 = roundTrip(editor)
-    const content = editor2.document[0].content as Array<{ type: string; props?: { raw?: string } }>
+    const content = editor2.document[0].content as Array<{ type: string; props?: { raw?: string }; content?: unknown }>
     expect(content.find((c) => c.type === 'citation')?.props?.raw).toBe(raw1)
-    expect(content.find((c) => c.type === 'comment')?.props?.raw).toBe(raw2)
+    expect(JSON.stringify(content.find((c) => c.type === 'comment')?.content)).toContain(raw2)
+  })
+
+  it('comment 为非原子 styled inline，可局部删除内部文字', () => {
+    const editor = makeEditor([
+      {
+        type: 'paragraph',
+        content: [{ type: 'comment', props: {}, content: '<!-- hello -->' }]
+      }
+    ])
+    expect(editor.pmSchema.nodes.comment.spec.atom).toBeFalsy()
+    expect(editor.pmSchema.nodes.comment.spec.content).toBe('inline*')
+
+    let commentPos = -1
+    editor.prosemirrorState.doc.descendants((node, pos) => {
+      if (node.type.name === 'comment') {
+        commentPos = pos
+        return false
+      }
+    })
+    expect(commentPos).toBeGreaterThanOrEqual(0)
+
+    editor.transact((tr) => {
+      tr.delete(commentPos + 1, commentPos + 2)
+    })
+
+    const content = editor.document[0].content as Array<{ type: string; content?: unknown }>
+    expect(JSON.stringify(content.find((c) => c.type === 'comment')?.content)).toContain('!-- hello -->')
   })
 })
 
