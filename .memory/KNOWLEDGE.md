@@ -798,6 +798,10 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **首次推送不要依赖 `push.default`**：无上游分支时直接 `git push` 在 `simple`/`current`/`upstream` 配置下行为不同，可能报错或推到意外分支。界面确认后统一用 `push -u origin HEAD` 建立跟踪关系；未确认时返回 `no-upstream`，不执行推送。
 
+- **本机直连 github.com:443 不通但 api.github.com 可达（2026-12 实证）**：DNS 解析正常但 TCP 连不上 github.com，`gh`（走 api.github.com）却工作正常——两者解析到不同 IP 段，封锁/路由按段生效。git smart-HTTP 推送必须经本地代理且用 `-c` 单次注入而不写仓库配置：`git -c http.proxy=http://127.0.0.1:7897 push`；`gh release upload` 大资产走 `HTTPS_PROXY` 环境变量，158MB 经家用代理约 15 分钟。先测 `Test-NetConnection github.com -Port 443` 与本地代理端口（7890/7897/10809）再决定链路，不要盲目重试。
+
+- **分组提交跨主题共享文件按 hunk 拆分（2026-12 实证）**：多个主题的改动落在同一文件时，可行路径是 node `execFileSync` 捕获 `git diff` 字节流（绝不经 PowerShell 管道——管道重编码会破坏 UTF-8 与换行，`Set-Content` 还会加 BOM），按 hunk header 声明的行数精确切分（不能依赖「下一个 @@」边界，hunk 内 context 行可能超限延续），按关键词过滤后用 `git apply --cached --recount` 部分暂存。关键姿势：先提交主题 A 的部分 hunk，再整体 `git add` 主题 B 的余量，第二份手工 patch 可完全省去；跨主题行（如同一 interface hunk 里两条声明）需手工剔除后 `--recount` 重算行数，应用前 `git apply --cached --check` 验证干净。
+
 - **未跟踪大文件只提示、不自动处理**：用 `git status --porcelain=v2 -z --untracked-files=all` 后独立收集未跟踪路径并 `stat`，超过 50 MB 的记录到 `largeUntracked`；不要复用被 500 项上限截断的展示列表，否则大文件会漏报。主进程提交接口需用 `allowLargeFiles` 做兜底拒绝，避免只靠界面确认被绕过。未跟踪文件不阻止拉取（与远程同名时 Git 会拒绝），只有已跟踪改动阻止同步；`blockingChangeCount` 要独立计数，不能从截断列表推导。忽略必须由用户在设置里选择，不自动写 `.gitignore`、不自动 `git add`；GitHub 50 MiB 警告、100 MiB 拒绝，GitLab 与 Azure DevOps 限制不同，应用侧不自动启用 LFS。
 
 - **`.gitignore` 可视化编辑按行差异写回**：不要整体重排后覆写，否则会丢失用户注释、空行与取反规则的位置。只删除目标列表中不存在的规则行，在末尾追加缺失规则；同一模式重复出现时按次数保留。保存前比较打开时的磁盘快照，若已被其他程序修改则提示确认，避免静默覆盖。
