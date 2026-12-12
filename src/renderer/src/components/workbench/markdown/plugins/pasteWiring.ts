@@ -53,6 +53,7 @@ interface TiptapStateLike {
       node: (depth?: number) => { type: { name: string } } | null
       depth: number
       after: (depth?: number) => number
+      marks?: () => ReadonlyArray<{ type: { name: string } }>
     }
     empty: boolean
   }
@@ -82,14 +83,9 @@ export function pasteContextAtSelection(editor: BlockNoteEditor): PasteContext {
       if (node.type.name === 'codeBlock') return 'codeBlock'
       if (node.type.name === 'mcLink') return 'link'
     }
-    // inlineCode 是原子 inline：光标紧贴其内部边界时 parent 仍是段落，
-    // 用选区位置的 nodeBefore/nodeAfter 补足（行内代码内不转换裸链等语法）
-    const resolved = state.doc.resolve(state.selection.$from.pos) as unknown as {
-      nodeBefore?: { type: { name: string } } | null
-      nodeAfter?: { type: { name: string } } | null
-      parent: { type: { name: string } }
-    }
-    if (resolved.nodeBefore?.type.name === 'inlineCode' && resolved.nodeAfter?.type.name === 'inlineCode') {
+    // 行内代码走 `code` style mark：光标处于激活态时文本链不接管
+    const marks = typeof $from.marks === 'function' ? $from.marks() : []
+    if (marks.some((mark) => mark.type.name === 'code')) {
       return 'inlineCode'
     }
   } catch {

@@ -101,7 +101,7 @@ describe('文档结构遍历', () => {
           { type: 'text', text: 'a', styles: {} },
           { type: 'lineBreak', props: { style: 'soft' } },
           { type: 'footnoteRef', props: { footnoteId: 'n1' } },
-          { type: 'inlineCode', props: {}, content: 'xy' },
+          { type: 'text', text: 'xy', styles: { code: true } },
           { type: 'wikiLink', props: { target: 't' } },
           { type: 'text', text: 'b', styles: {} }
         ]
@@ -346,26 +346,22 @@ describe('格式化命令', () => {
     }
   })
 
-  it('inlineCode 原子：包裹选区 → 状态命中 → 解包还原文本', () => {
+  it('code mark：包裹选区 → 状态命中 → 解包还原文本', () => {
     const { facade, editor } = boot([para('hello')])
     selectAll(facade)
     expect(facade.getInlineFormatState().code).toBe(false)
     facade.toggleInlineFormat('code')
-    // 包裹后：inlineCode 原子存在且含原文
-    const json = JSON.stringify(editor.document[0])
-    expect(json).toContain('inlineCode')
-    expect(json).toContain('hello')
-    // 光标紧贴原子（更新选区到原子内部/边界）
+    const content = editor.document[0].content as Array<{ type: string; text?: string; styles?: Record<string, unknown> }>
+    expect(content).toMatchObject([{ type: 'text', text: 'hello', styles: { code: true } }])
     selectAll(facade)
     expect(facade.getInlineFormatState().code).toBe(true)
-    // 解包
     facade.toggleInlineFormat('code')
-    const after = JSON.stringify(editor.document[0])
-    expect(after).not.toContain('inlineCode')
-    expect(after).toContain('hello')
+    const after = editor.document[0].content as Array<{ type: string; text?: string; styles?: Record<string, unknown> }>
+    expect(after[0]?.styles?.code).not.toBe(true)
+    expect(after[0]?.text).toBe('hello')
   })
 
-  it('inlineCode 原子：跨块多行选区逐段包裹保留换行结构（2026-12-03 用户裁定）', () => {
+  it('code mark：跨块多行选区逐段包裹保留换行结构', () => {
     const { facade, editor } = boot([para('first row'), para('second row')])
     const blocks = facade.topLevelBlocks()
     facade.setSelection({
@@ -374,19 +370,17 @@ describe('格式化命令', () => {
     })
     facade.toggleInlineFormat('code')
     const docJson = JSON.stringify(editor.document)
-    // 每段一个独立 inlineCode 原子，换行结构（两个块）原样保留
-    expect((docJson.match(/inlineCode/g) ?? []).length).toBe(2)
+    expect((docJson.match(/"code":true/g) ?? []).length).toBe(2)
     expect(docJson).toContain('first row')
     expect(docJson).toContain('second row')
     expect(editor.document.length).toBe(2)
-    // 单次 undo 完整还原（同一事务）
     expect(facade.undo()).toBe(true)
     const restored = JSON.stringify(editor.document)
-    expect(restored).not.toContain('inlineCode')
+    expect(restored).not.toContain('"code":true')
     expect(editor.document.length).toBe(2)
   })
 
-  it('inlineCode 原子：含软换行选区逐行段包裹，lineBreak 原子不被吞掉', () => {
+  it('code mark：含软换行选区逐行段包裹，lineBreak 原子不被吞掉', () => {
     const { facade, editor } = boot([
       {
         type: 'paragraph',
@@ -402,13 +396,12 @@ describe('格式化命令', () => {
     facade.setSelection({ anchor: { blockKey: key, textOffset: 0 }, focus: { blockKey: key, textOffset: len } })
     facade.toggleInlineFormat('code')
     const blockJson = JSON.stringify(editor.document[0])
-    expect((blockJson.match(/inlineCode/g) ?? []).length).toBe(2)
+    expect((blockJson.match(/"code":true/g) ?? []).length).toBe(2)
     expect(blockJson).toContain('lineBreak')
-    // 解包：覆盖两个原子的选区一次性全部解包
     facade.setSelection({ anchor: { blockKey: key, textOffset: 0 }, focus: { blockKey: key, textOffset: len } })
     facade.toggleInlineFormat('code')
     const restored = JSON.stringify(editor.document[0])
-    expect(restored).not.toContain('inlineCode')
+    expect(restored).not.toContain('"code":true')
     expect(restored).toContain('lineBreak')
     expect(restored).toContain('soft one')
     expect(restored).toContain('soft two')

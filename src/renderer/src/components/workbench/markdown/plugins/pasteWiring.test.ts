@@ -195,7 +195,7 @@ describe('createMarkdownPasteHandler 分支执行', () => {
       content?: Array<{ type?: string; styles?: Record<string, unknown> }>
     }>
     const content = doc[0].content ?? []
-    expect(content.some((inline) => inline.type === 'inlineCode')).toBe(true)
+    expect(content.some((inline) => inline.type === 'text' && inline.styles?.code === true)).toBe(true)
     expect(content.some((inline) => inline.type === 'text' && inline.styles?.highlight === true)).toBe(true)
   })
 
@@ -593,7 +593,7 @@ describe('parseMcLinkHTML 与禁用内置 link 扩展', () => {
       '</body></html>'
     )
     const codes = document.querySelectorAll('code')
-    expect(parseInlineCodeHTML(codes[0] as unknown as HTMLElement)).toEqual({})
+    expect(parseInlineCodeHTML(codes[0] as unknown as HTMLElement)).toBe(true)
     expect(parseInlineCodeHTML(codes[1] as unknown as HTMLElement)).toBeUndefined()
     expect(parseSupHTML(document.querySelector('sup') as unknown as HTMLElement)).toEqual({})
     expect(parseSubHTML(document.querySelector('sub') as unknown as HTMLElement)).toEqual({})

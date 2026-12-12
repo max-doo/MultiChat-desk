@@ -267,7 +267,7 @@ function collectInlineUnits(
     })
     return
   }
-  if (node.type.name === 'mcLink' || node.type.name === 'link' || node.type.name === 'inlineCode') {
+  if (node.type.name === 'mcLink' || node.type.name === 'link') {
     const startVisible = visibleLen.value
     const innerUnitsBefore = units.length
     let childPos = pos + 1
@@ -849,137 +849,7 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
   // —— 格式化命令 ——
 
   toggleInlineFormat(mark: InlineFormatMark): void {
-    if (mark === 'code') {
-      this.toggleInlineCodeAtom()
-      return
-    }
     this.editor.toggleStyles({ [mark]: true } as never)
-  }
-
-  /**
-   * inlineCode 原子 toggle（架构裁定：行内代码是 content:'plain' 的原子 inline，非 style mark）。
-   * - 选区覆盖/紧贴 inlineCode 原子 → 解包为纯文本（原子内文本不携带其他格式，语义无损）；
-   *   选区覆盖多个原子时一次性全部解包（同一事务，单次 undo）。
-   * - 否则 → 选区按行段包为若干 inlineCode 原子（2026-12-03 用户裁定语义）：
-   *   原子 inline 无法跨行/跨块（plain content 无内部结构），跨行选区若强行包单个原子
-   *   必然吞掉换行与原子节点——业界惯例（GitHub/Notion 跨行代码格式）是逐行段包裹，
-   *   换行原子、链接与其他 inline 结构原样保留。分段在 PM 层按位置连续性与节点类型
-   *   收集：文本连续相邻即合并为一段，遇非文本 inline（lineBreak/原子/链接边界）或
-   *   块边界即断开。全程同一事务，单次 undo 完整还原。
-   */
-  private toggleInlineCodeAtom(): void {
-    const state = internals(this.editor).state
-    const from = Math.min(state.selection.from, state.selection.to)
-    const to = Math.max(state.selection.from, state.selection.to)
-    const hits = this.findInlineCodeOverlaps(from, to)
-    if (hits.length > 0) {
-      // 解包：逆序替换保证位置不漂移（PM replaceWith 后区间坐标按原文档计算）
-      this.editor.transact((tr) => {
-        const transaction = tr as unknown as {
-          replaceWith: (from: number, to: number, node: unknown) => void
-          schema: { text: (text: string) => unknown }
-        }
-        const schema = (this.editor as unknown as { pmSchema: { text: (t: string) => unknown } }).pmSchema
-        for (const hit of [...hits].reverse()) {
-          transaction.replaceWith(hit.posStart, hit.posEnd, schema.text(hit.text))
-        }
-      })
-      return
-    }
-    if (from === to) return
-    // 行段收集：doc 前序遍历（文档序）。文本片段仅当 PM 位置连续才并入当前段——
-    // lineBreak/原子占位与块/容器边界天然断开分段（链接等 inline 容器不下钻，
-    // 行内代码包进行内代码无意义）。代码块内部跳过。选区与 inlineCode 原子的
-    // 任何重叠已在上方走解包路径，此处不存在需要避开的原子内文本。
-    interface Segment {
-      start: number
-      end: number
-      text: string
-    }
-    const segments: Segment[] = []
-    let current: Segment | null = null
-    const closeSegment = (): void => {
-      if (current && current.text.length > 0) segments.push(current)
-      current = null
-    }
-    const doc = state.doc as unknown as {
-      nodesBetween: (from: number, to: number, fn: (node: unknown, pos: number, parent: unknown) => boolean | void) => void
-    }
-    doc.nodesBetween(from, to, (nodeRaw, pos, parentRaw) => {
-      const node = nodeRaw as { isText: boolean; isInline: boolean; isLeaf: boolean; text?: string; type: { name: string } }
-      const parent = parentRaw as { type: { name: string } } | null
-      if (parent?.type.name === 'codeBlock') return false
-      if (!node.isInline) return true
-      if (node.isText) {
-        const text = node.text ?? ''
-        const segStart = Math.max(pos, from)
-        const segEnd = Math.min(pos + text.length, to)
-        if (segStart >= segEnd) return false
-        if (current && current.end === segStart) {
-          current.end = segEnd
-          current.text += text.slice(segStart - pos, segEnd - pos)
-        } else {
-          closeSegment()
-          current = { start: segStart, end: segEnd, text: text.slice(segStart - pos, segEnd - pos) }
-        }
-        return false
-      }
-      // 非文本 inline：天然的位置间隙已断开分段，此处仅停止下钻
-      closeSegment()
-      return false
-    })
-    closeSegment()
-    if (segments.length === 0) return
-    const schema = (this.editor as unknown as {
-      pmSchema: { nodes: Record<string, { create: (attrs: unknown, content: unknown) => unknown }>; text: (t: string) => unknown }
-    }).pmSchema
-    const inlineCodeType = schema.nodes['inlineCode']
-    if (!inlineCodeType) return
-    this.editor.transact((tr) => {
-      const transaction = tr as unknown as {
-        replaceWith: (from: number, to: number, node: unknown) => void
-      }
-      for (const segment of [...segments].reverse()) {
-        transaction.replaceWith(segment.start, segment.end, inlineCodeType.create({}, schema.text(segment.text)))
-      }
-    })
-  }
-
-  /** 在区间内/紧贴边界查找 inlineCode 原子 */
-  private findInlineCodeNear(
-    from: number,
-    to: number
-  ): { posStart: number; posEnd: number; text: string } | null {
-    for (const block of this.walk()) {
-      for (const record of block.inlineRecords) {
-        if (record.type !== 'inlineCode') continue
-        // 区间重叠或光标紧贴原子边界
-        const overlaps = from === to ? record.posStart <= from && from <= record.posEnd : record.posStart < to && record.posEnd > from
-        if (overlaps) {
-          const text = this.inlineRecordText(block, record)
-          return { posStart: record.posStart, posEnd: record.posEnd, text }
-        }
-      }
-    }
-    return null
-  }
-
-  /** 选区覆盖（非空选区）或紧贴（空选区）的全部 inlineCode 原子（文档序） */
-  private findInlineCodeOverlaps(
-    from: number,
-    to: number
-  ): Array<{ posStart: number; posEnd: number; text: string }> {
-    const hits: Array<{ posStart: number; posEnd: number; text: string }> = []
-    for (const block of this.walk()) {
-      for (const record of block.inlineRecords) {
-        if (record.type !== 'inlineCode') continue
-        const overlaps = from === to ? record.posStart <= from && from <= record.posEnd : record.posStart < to && record.posEnd > from
-        if (overlaps) {
-          hits.push({ posStart: record.posStart, posEnd: record.posEnd, text: this.inlineRecordText(block, record) })
-        }
-      }
-    }
-    return hits
   }
 
   private inlineRecordText(block: WalkedBlock, record: InlineNodeRecord): string {
@@ -989,15 +859,23 @@ class BlockNoteMarkdownFacade implements MarkdownEditorFacade {
   getInlineFormatState(): InlineFormatState {
     const active = this.editor.getActiveStyles() as Record<string, unknown>
     const state = internals(this.editor).state
-    const from = Math.min(state.selection.from, state.selection.to)
-    const to = Math.max(state.selection.from, state.selection.to)
+    const codeMark = (this.editor as unknown as { pmSchema?: { marks?: { code?: unknown } } }).pmSchema?.marks?.code
+    const codeActive =
+      active.code === true ||
+      (!state.selection.empty &&
+        codeMark !== undefined &&
+        (state.doc as unknown as { rangeHasMark: (from: number, to: number, type: unknown) => boolean }).rangeHasMark(
+          Math.min(state.selection.from, state.selection.to),
+          Math.max(state.selection.from, state.selection.to),
+          codeMark
+        ))
     return {
       bold: active.bold === true,
       italic: active.italic === true,
       underline: active.underline === true,
       strike: active.strike === true,
       highlight: active.highlight === true,
-      code: this.findInlineCodeNear(from, to) !== null
+      code: codeActive
     }
   }
 

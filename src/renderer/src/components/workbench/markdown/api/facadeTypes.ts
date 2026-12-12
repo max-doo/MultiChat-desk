@@ -108,7 +108,7 @@ export interface FacadeSelection {
 
 // —————————————————————————————— 格式化 ——————————————————————————————
 
-/** 行内格式标记。code 特殊：inlineCode 是原子 inline 而非 style mark（架构裁定） */
+/** 行内格式标记（均走 BlockNote style mark；code 对应 inclusive:false 的 `code` mark） */
 export type InlineFormatMark = 'bold' | 'italic' | 'underline' | 'strike' | 'highlight' | 'code'
 
 /** 工具栏回显态：选区/光标处的行内格式状态 */
@@ -118,7 +118,7 @@ export interface InlineFormatState {
   underline: boolean
   strike: boolean
   highlight: boolean
-  /** 光标紧贴或选区覆盖 inlineCode 原子时为 true（atom 语义，非 mark） */
+  /** 光标/选区处于 `code` style mark 激活态时为 true */
   code: boolean
 }
 

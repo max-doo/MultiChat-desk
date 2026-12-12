@@ -403,13 +403,12 @@ describe('输入规则：行内转换', () => {
     expect(bolded?.text).toBe('b')
   })
 
-  it('`` `c` `` → inlineCode 原子（非 code mark）', () => {
+  it('`` `c` `` → `code` style mark（inclusive: false）', () => {
     const editor = boot([{ type: 'paragraph', content: [] }])
     setCaret(editor, 2)
     simulateTypeText(editor, '`c`')
-    const inlines = topBlock(editor).content as Array<{ type: string; content?: unknown }>
-    expect(inlines?.[0]?.type).toBe('inlineCode')
-    expect(inlines?.[0]?.content).toBe('c')
+    const inlines = topBlock(editor).content as Array<{ type: string; text?: string; styles?: Record<string, unknown> }>
+    expect(inlines?.[0]).toMatchObject({ type: 'text', text: 'c', styles: { code: true } })
   })
 
   it('`~~s~~` → strike style', () => {
@@ -732,6 +731,241 @@ describe('输入规则：接管矩阵（F-0 放行修复钉死）', () => {
     expect(verdict).toBe(true)
     const inlines = topBlock(editor).content as Array<{ type: string }>
     expect(inlines?.some((inline) => inline.type === 'wikiLink')).toBe(true)
+  })
+})
+
+/**
+ * 行内代码 `code` style mark（inclusive: false）编辑与边界行为回归。
+ */
+describe('code mark（inclusive: false）编辑与边界行为', () => {
+  function codeSpanRange(editor: BlockNoteEditor): { start: number; end: number } | null {
+    const doc = viewOf(editor).state.doc as unknown as {
+      descendants: (
+        fn: (
+          node: { isText: boolean; nodeSize: number; marks: ReadonlyArray<{ type: { name: string } }> },
+          pos: number
+        ) => boolean | void
+      ) => void
+    }
+    let found: { start: number; end: number } | null = null
+    doc.descendants((node, pos) => {
+      if (node.isText && node.marks.some((m) => m.type.name === 'code') && !found) {
+        found = { start: pos, end: pos + node.nodeSize }
+        return false
+      }
+    })
+    return found
+  }
+
+  function setExactCaret(editor: BlockNoteEditor, pos: number): void {
+    editor.transact((tr) => {
+      const t = tr as unknown as { doc: never; setSelection: (sel: unknown) => void }
+      t.setSelection(TextSelection.create(t.doc, pos) as never)
+    })
+  }
+
+  function dispatchKeyDownAll(
+    editor: BlockNoteEditor,
+    key: string,
+    opts: { shiftKey?: boolean } = {}
+  ): boolean {
+    const view = viewOf(editor)
+    const keyCode = key === 'Enter' ? 13 : key === 'Backspace' ? 8 : key === 'Delete' ? 46 : 0
+    const event = {
+      key,
+      keyCode,
+      shiftKey: opts.shiftKey === true,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      isComposing: false,
+      preventDefault: () => {},
+      stopPropagation: () => {}
+    }
+    for (const plugin of view.state.plugins) {
+      const handler = plugin.props?.handleKeyDown as ((v: unknown, e: unknown) => boolean) | undefined
+      if (!handler) continue
+      if (handler(view, event)) return true
+    }
+    return false
+  }
+
+  it('闭合 `` `x` `` 后继续输入（含 Shift 大写与多字符）落在普通正文且光标跟随', () => {
+    const editor = boot([{ type: 'paragraph', content: [] }])
+    setCaret(editor, 2)
+    simulateTypeText(editor, '`x`')
+    const range = codeSpanRange(editor)!
+    expect(viewOf(editor).state.selection.from).toBe(range.end)
+
+    simulateType(editor, 'y')
+    expect(viewOf(editor).state.selection.from).toBe(range.end + 1)
+    simulateType(editor, 'A')
+    simulateTypeText(editor, 'bc')
+    expect(viewOf(editor).state.selection.from).toBe(range.end + 4)
+
+    const inlines = topBlock(editor).content as Array<{
+      type: string
+      text?: string
+      styles?: Record<string, unknown>
+    }>
+    expect(inlines).toHaveLength(2)
+    expect(inlines[0]).toMatchObject({ type: 'text', text: 'x', styles: { code: true } })
+    expect(inlines[1]).toMatchObject({ type: 'text', text: 'yAbc', styles: {} })
+  })
+
+  it('严格内部编辑留在 code mark 内且不触发 markdown 输入规则；左右边缘输入落为普通正文', () => {
+    // 1. 严格内部 a|c 输入 b → abc 仍带 code mark；输入 **z** 不转加粗
+    {
+      const editor = boot([
+        { type: 'paragraph', content: [{ type: 'text', text: 'ac', styles: { code: true } }] }
+      ])
+      const range = codeSpanRange(editor)!
+      setExactCaret(editor, range.start + 1)
+      simulateType(editor, 'b')
+      simulateTypeText(editor, '**z**')
+      const inlines = topBlock(editor).content as Array<{
+        type: string
+        text?: string
+        styles?: Record<string, unknown>
+      }>
+      expect(inlines).toHaveLength(1)
+      expect(inlines[0]).toMatchObject({ type: 'text', text: 'ab**z**c', styles: { code: true } })
+    }
+    // 2. 左边界 |abc 输入 p → 普通正文在 code 前
+    {
+      const editor = boot([
+        { type: 'paragraph', content: [{ type: 'text', text: 'abc', styles: { code: true } }] }
+      ])
+      const range = codeSpanRange(editor)!
+      setExactCaret(editor, range.start)
+      simulateType(editor, 'p')
+      const inlines = topBlock(editor).content as Array<{
+        type: string
+        text?: string
+        styles?: Record<string, unknown>
+      }>
+      expect(inlines).toHaveLength(2)
+      expect(inlines[0]).toMatchObject({ type: 'text', text: 'p', styles: {} })
+      expect(inlines[1]).toMatchObject({ type: 'text', text: 'abc', styles: { code: true } })
+    }
+    // 3. 右边界 abc| 输入 y → 普通正文在 code 后
+    {
+      const editor = boot([
+        { type: 'paragraph', content: [{ type: 'text', text: 'abc', styles: { code: true } }] }
+      ])
+      const range = codeSpanRange(editor)!
+      setExactCaret(editor, range.end)
+      simulateType(editor, 'y')
+      const inlines = topBlock(editor).content as Array<{
+        type: string
+        text?: string
+        styles?: Record<string, unknown>
+      }>
+      expect(inlines).toHaveLength(2)
+      expect(inlines[0]).toMatchObject({ type: 'text', text: 'abc', styles: { code: true } })
+      expect(inlines[1]).toMatchObject({ type: 'text', text: 'y', styles: {} })
+    }
+  })
+
+  it('尾部部分删除后重新输入：立即变为普通段落文字且光标随新文字推进', () => {
+    const editor = boot([
+      { type: 'paragraph', content: [{ type: 'text', text: 'abcdef', styles: { code: true } }] }
+    ])
+    const range = codeSpanRange(editor)!
+    editor.transact((tr) => {
+      const t = tr as unknown as {
+        doc: never
+        delete: (f: number, to: number) => unknown
+        setSelection: (s: unknown) => void
+      }
+      t.delete(range.start + 3, range.end)
+      t.setSelection(TextSelection.create(t.doc, range.start + 3) as never)
+    })
+    simulateTypeText(editor, '普通文字')
+    const after = codeSpanRange(editor)!
+    expect(viewOf(editor).state.selection.from).toBe(after.end + 4)
+
+    const inlines = topBlock(editor).content as Array<{
+      type: string
+      text?: string
+      styles?: Record<string, unknown>
+    }>
+    expect(inlines).toHaveLength(2)
+    expect(inlines[0]).toMatchObject({ type: 'text', text: 'abc', styles: { code: true } })
+    expect(inlines[1]).toMatchObject({ type: 'text', text: '普通文字', styles: {} })
+  })
+
+  it('删空 code mark 全文本不留空壳，后续键入为普通正文', () => {
+    const editor = boot([
+      { type: 'paragraph', content: [{ type: 'text', text: 'abc', styles: { code: true } }] }
+    ])
+    const range = codeSpanRange(editor)!
+    editor.transact((tr) => {
+      const t = tr as unknown as {
+        doc: never
+        delete: (f: number, to: number) => unknown
+        setSelection: (s: unknown) => void
+      }
+      t.delete(range.start, range.end)
+      t.setSelection(TextSelection.create(t.doc, range.start) as never)
+    })
+    expect(codeSpanRange(editor)).toBeNull()
+    simulateType(editor, 'x')
+    expect(topBlock(editor).content).toMatchObject([{ type: 'text', text: 'x', styles: {} }])
+  })
+
+  it('Enter 在 code mark 末尾/中段/开头及第二行行首 Backspace 均一次按键生效', () => {
+    // 1. 末尾 abc| + Enter → 2 块
+    {
+      const editor = boot([
+        { type: 'paragraph', content: [{ type: 'text', text: 'abc', styles: { code: true } }] }
+      ])
+      const range = codeSpanRange(editor)!
+      setExactCaret(editor, range.end)
+      expect(dispatchKeyDownAll(editor, 'Enter')).toBe(true)
+      expect(editor.document).toHaveLength(2)
+      expect(topBlock(editor, 0).content).toMatchObject([{ type: 'text', text: 'abc', styles: { code: true } }])
+      expect(topBlock(editor, 1).content).toEqual([])
+    }
+    // 2. 中段 a|bc + Enter → 2 块拆分
+    {
+      const editor = boot([
+        { type: 'paragraph', content: [{ type: 'text', text: 'abc', styles: { code: true } }] }
+      ])
+      const range = codeSpanRange(editor)!
+      setExactCaret(editor, range.start + 1)
+      expect(dispatchKeyDownAll(editor, 'Enter')).toBe(true)
+      expect(editor.document).toHaveLength(2)
+      expect(topBlock(editor, 0).content).toMatchObject([{ type: 'text', text: 'a', styles: { code: true } }])
+      expect(topBlock(editor, 1).content).toMatchObject([{ type: 'text', text: 'bc', styles: { code: true } }])
+    }
+    // 3. 开头 |abc + Enter → 2 块
+    {
+      const editor = boot([
+        { type: 'paragraph', content: [{ type: 'text', text: 'abc', styles: { code: true } }] }
+      ])
+      const range = codeSpanRange(editor)!
+      setExactCaret(editor, range.start)
+      expect(dispatchKeyDownAll(editor, 'Enter')).toBe(true)
+      expect(editor.document).toHaveLength(2)
+      expect(topBlock(editor, 0).content).toEqual([])
+      expect(topBlock(editor, 1).content).toMatchObject([{ type: 'text', text: 'abc', styles: { code: true } }])
+    }
+    // 4. 第二行以 code mark 开头 + Backspace → 一次按键合并回第一行
+    {
+      const editor = boot([
+        { type: 'paragraph', content: [{ type: 'text', text: '上段', styles: {} }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'abc', styles: { code: true } }] }
+      ])
+      const range = codeSpanRange(editor)!
+      setExactCaret(editor, range.start)
+      expect(dispatchKeyDownAll(editor, 'Backspace')).toBe(true)
+      expect(editor.document).toHaveLength(1)
+      expect(topBlock(editor, 0).content).toMatchObject([
+        { type: 'text', text: '上段', styles: {} },
+        { type: 'text', text: 'abc', styles: { code: true } }
+      ])
+    }
   })
 })
 

@@ -453,35 +453,14 @@ describe('GFM alert（高亮块/callout）端到端', () => {
   })
 })
 
-describe('inlineCode 裁定实证（修正案遗留）', () => {
-  it('原子 inline：相邻 inlineCode 边界保持（mark 方案会合并）', () => {
+describe('code mark（inclusive: false）语义实证', () => {
+  it('code mark：导出反引号围栏升级字节精确', () => {
     const editor = BlockNoteEditor.create({
       schema,
       initialContent: [
         {
           type: 'paragraph',
-          content: [
-            { type: 'inlineCode', content: 'a' },
-            { type: 'inlineCode', content: 'b' }
-          ]
-        } as never
-      ]
-    }) as unknown as BlockNoteEditor
-    enablePlugins(editor)
-    const content = editor.document[0].content as { type: string; content?: string }[]
-    const atoms = content.filter((c) => c.type === 'inlineCode')
-    expect(atoms.length).toBe(2)
-    expect(atoms[0].content).toBe('a')
-    expect(atoms[1].content).toBe('b')
-  })
-
-  it('原子 inline：编辑后导出字节精确（含反引号经围栏升级规则）', () => {
-    const editor = BlockNoteEditor.create({
-      schema,
-      initialContent: [
-        {
-          type: 'paragraph',
-          content: [{ type: 'inlineCode', content: 'has `tick` inside' }]
+          content: [{ type: 'text', text: 'has `tick` inside', styles: { code: true } }]
         } as never
       ]
     }) as unknown as BlockNoteEditor
@@ -489,17 +468,16 @@ describe('inlineCode 裁定实证（修正案遗留）', () => {
     const block = JSON.parse(JSON.stringify(editor.document[0])) as BnJsonBlock
     const ir = bnBlockToIr(block)
     const serialized = serializeIrBlock(ir)
-    // 内容含单反引号 → 双反引号围栏 + 空格填充（getCodeSpanDelimiter 规则），字节内容原样
     expect(serialized).toBe('`` has `tick` inside ``')
   })
 
-  it('原子 inline：边界输入不吸收相邻文本（与 mark 的合并语义对照）', () => {
+  it('code mark（inclusive: false）：尾边界输入不吸纳进代码文本', () => {
     const editor = BlockNoteEditor.create({
       schema,
       initialContent: [
         {
           type: 'paragraph',
-          content: [{ type: 'inlineCode', content: 'ab' }]
+          content: [{ type: 'text', text: 'ab', styles: { code: true } }]
         } as never
       ]
     }) as unknown as BlockNoteEditor
@@ -508,30 +486,28 @@ describe('inlineCode 裁定实证（修正案遗留）', () => {
     editor.transact((tr) => {
       tr.insertText('c')
     })
-    const content = editor.document[0].content as { type: string; text?: string; content?: string }[]
-    // 尾输入落在原子之外的 plain text，不污染代码字节
-    const atom = content.find((c) => c.type === 'inlineCode')
-    expect(atom?.content).toBe('ab')
-    const last = content[content.length - 1]
-    expect(last.type).toBe('text')
-    expect(last.text).toBe('c')
+    const content = editor.document[0].content as { type: string; text?: string; styles?: Record<string, unknown> }[]
+    expect(content).toHaveLength(2)
+    expect(content[0]).toMatchObject({ type: 'text', text: 'ab', styles: { code: true } })
+    expect(content[1]).toMatchObject({ type: 'text', text: 'c', styles: {} })
   })
 
-  it('对照组：PM code mark 相邻两 span 自动合并（裁定证据）', () => {
-    // 默认 schema（无 inlineCode 原子）下，相邻 code mark 文本被 PM 合并为单文本节点
+  it('code mark excludes：禁止在代码内叠加强调/斜体 mark', () => {
     const editor = BlockNoteEditor.create({
+      schema,
       initialContent: [
         {
           type: 'paragraph',
-          content: [
-            { type: 'text', text: 'a', styles: { code: true } },
-            { type:'text', text: 'b', styles: { code: true } }
-          ]
-        }
+          content: [{ type: 'text', text: 'code', styles: { code: true } }]
+        } as never
       ]
-    })
-    const content = editor.document[0].content as { type: string; text?: string }[]
-    expect(content.length).toBe(1)
-    expect(content[0].text).toBe('ab')
+    }) as unknown as BlockNoteEditor
+    enablePlugins(editor)
+    const pmSchema = editor.pmSchema
+    const codeMark = pmSchema.marks.code
+    const boldMark = pmSchema.marks.bold
+    const italicMark = pmSchema.marks.italic
+    expect(codeMark.excludes(boldMark)).toBe(true)
+    expect(codeMark.excludes(italicMark)).toBe(true)
   })
 })

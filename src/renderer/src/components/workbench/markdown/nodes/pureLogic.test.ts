@@ -95,7 +95,7 @@ describe('collectFootnoteStateFromBnDocument —— BN document JSON 遍历', ()
             content: [{ type: 'text', text: 'example.com', styles: {} }]
           },
           { type: 'text', text: ' / ', styles: {} },
-          { type: 'inlineCode', content: 'code' },
+          { type: 'text', text: 'code', styles: { code: true } },
           { type: 'text', text: ' / ', styles: {} },
           { type: 'sup', content: [{ type: 'text', text: 'sup', styles: {} }] },
           { type: 'sub', content: [{ type: 'text', text: 'sub', styles: {} }] }
@@ -132,7 +132,7 @@ describe('collectFootnoteStateFromBnDocument —— BN document JSON 遍历', ()
         content: [
           { type: 'text', text: '[^real]', styles: {} },
           { type: 'text', text: '[^coded]', styles: { code: true } },
-          { type: 'inlineCode', content: '[^atom]' }
+          { type: 'text', text: '[^atom]', styles: { code: true } }
         ]
       }
     ]

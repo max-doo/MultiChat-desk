@@ -36,7 +36,7 @@
  * - replaceInline：删除 [deleteStart,deleteEnd) + tr.replace(sliceOf(inlineFragment))，
  *   片段经 scratch blockContainer JSON → blockToNode → 逐层下钻取最内 inline 序列。
  * - applyFormat：同 tr 原坐标先删 close 再删 open，内容经 irInlinesToBn 走样式通道
- *   （code 格式产物为 inlineCode 原子节点，对齐裁定；其余加 style）。
+ *   （code 格式产物为 `code` style mark，其余加对应 style）。
  */
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection, Selection } from '@tiptap/pm/state'
@@ -67,6 +67,7 @@ interface PmNode {
   isTextblock: boolean
   isLeaf?: boolean
   text?: string
+  marks?: ReadonlyArray<{ type: { name: string } }>
   content: Fragment
   childCount: number
   child: (index: number) => PmNode
@@ -97,6 +98,7 @@ interface PmTr {
   replaceWith: (from: number, to: number, node: unknown) => PmTr
   setNodeMarkup: (pos: number, type?: unknown, attrs?: Record<string, unknown>) => PmTr
   setSelection: (sel: unknown) => PmTr
+  setStoredMarks: (marks: unknown[] | null) => PmTr
   setMeta: (key: string, value: unknown) => PmTr
   scrollIntoView: () => PmTr
 }
@@ -151,6 +153,7 @@ export function caretRuleContext(doc: PmNode, from: number): CaretRuleContext | 
   let hostPos = -1
   let hostText = ''
   let hostEnd = -1
+  let hostMarks: ReadonlyArray<{ type: { name: string } }> = []
   let offset = parentStart
   for (let i = 0; i < parent.childCount; i++) {
     const child = parent.child(i)
@@ -161,6 +164,7 @@ export function caretRuleContext(doc: PmNode, from: number): CaretRuleContext | 
         hostPos = childStart
         hostText = child.text
         hostEnd = childEnd
+        hostMarks = child.marks ?? []
       }
     }
     offset = childEnd
@@ -200,21 +204,19 @@ export function caretRuleContext(doc: PmNode, from: number): CaretRuleContext | 
     return null
   }
 
-  // 上下文：宿主或祖先链命中 codeBlock/inlineCode
+  // 上下文：代码块祖先链或宿主文本携带 `code` mark
   let context: InputRuleContext = 'normal'
   if (contentNode.type.name === 'codeBlock') {
     context = 'codeBlock'
   } else {
     for (let depth = $from.depth; depth >= 1; depth--) {
-      const name = $from.node(depth).type.name
-      if (name === 'inlineCode') {
-        context = 'inlineCode'
-        break
-      }
-      if (name === 'codeBlock') {
+      if ($from.node(depth).type.name === 'codeBlock') {
         context = 'codeBlock'
         break
       }
+    }
+    if (context === 'normal' && hostMarks.some((mark) => mark.type.name === 'code')) {
+      context = 'inlineCode'
     }
   }
 
@@ -586,7 +588,7 @@ export function executeReplaceInline(
   return true
 }
 
-/** formats 词表 → IR mark 名（code 不属 IR mark，产物为 inlineCode 原子） */
+/** formats 词表 → IR mark 名（code 映射为 BN `code` style，其余经 irInlinesToBn） */
 function formatsToIrMarks(formats: readonly string[]): IrMark[] {
   const out: IrMark[] = []
   for (const format of formats) {
@@ -619,11 +621,11 @@ export function executeApplyFormat(
   // 原文保留+副本插入会造成 innerText 重复（实证坑：`**b**`→'bb'）。
   tr.delete(host + openFrom, host + closeTo)
 
-  // 3. 内容产物：code → inlineCode 原子；其余 → 带 style 文本（经 irInlinesToBn 统一样式映射）
+  // 3. 内容产物：code → `code` style 文本；其余 → 带 style 文本（经 irInlinesToBn 统一样式映射）
   const insertPos = host + openFrom
   let bnInlines: unknown[]
   if (formats.includes('code')) {
-    bnInlines = [{ type: 'inlineCode', props: {}, content: innerText }]
+    bnInlines = [{ type: 'text', text: innerText, styles: { code: true } }]
   } else {
     bnInlines = irInlinesToBn([{ kind: 'text', text: innerText, marks: formatsToIrMarks(formats) }]) as unknown[]
   }
@@ -631,11 +633,14 @@ export function executeApplyFormat(
   tr.replace(insertPos, insertPos, new Slice(fragment, 0, 0))
 
   // 4. 光标落点：产物末尾
+  const endPos = insertPos + fragment.size
   try {
-    const endPos = insertPos + fragment.size
     tr.setSelection(Selection.near(tr.doc.resolve(endPos) as never, 1) as never)
   } catch {
     // 落点失败不阻塞
+  }
+  if (formats.includes('code')) {
+    tr.setStoredMarks([])
   }
   return true
 }
@@ -685,7 +690,6 @@ export const markdownInputRulesExtension = Extension.create({
         key: mcInputRulesPluginKey,
         props: {
           handleTextInput(view, from, to, text) {
-            // 只接管可打印单字符塌陷光标；IME composition 不经此通道（PM 保证）
             if (text.length !== 1 || from !== to) return false
             // 控制字符（换行等）放行默认路径
             if (text < ' ') return false

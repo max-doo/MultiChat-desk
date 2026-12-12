@@ -30,10 +30,14 @@ describe('schema 装配冒烟', () => {
       expect(nodeNames, `block ${name}`).toContain(name)
     }
     // 契约命名表 inline + 扩展件 inline
-    for (const name of ['footnoteRef', 'wikiLink', 'citation', 'comment', 'inlineEquation', 'sup', 'sub', 'lineBreak', 'mcLink', 'inlineCode']) {
+    for (const name of ['footnoteRef', 'wikiLink', 'citation', 'comment', 'inlineEquation', 'sup', 'sub', 'lineBreak', 'mcLink']) {
       expect(nodeNames, `inline ${name}`).toContain(name)
     }
-    // 扩展件 style
+    expect(nodeNames).not.toContain('inlineCode')
+    // 扩展件 style：code（inclusive: false, code: true）与 highlight
+    expect(Object.keys(editor.pmSchema.marks)).toContain('code')
+    expect(editor.pmSchema.marks.code.spec.inclusive).toBe(false)
+    expect(editor.pmSchema.marks.code.spec.code).toBe(true)
     expect(Object.keys(editor.pmSchema.marks)).toContain('highlight')
   })
 
@@ -54,7 +58,7 @@ describe('schema 装配冒烟', () => {
           content: [
             'a',
             { type: 'footnoteRef', props: { footnoteId: 'x' } },
-            { type: 'inlineCode', content: 'code' },
+            { type: 'text', text: 'code', styles: { code: true } },
             { type: 'lineBreak', props: { style: 'spaces', marker: '  ' } },
             'b'
           ]
@@ -64,8 +68,8 @@ describe('schema 装配冒烟', () => {
     enablePlugins(editor)
     editor.updateBlock(editor.document[0], { content: 'replaced' } as never)
     expect(editor.undo()).toBe(true)
-    const content = editor.document[0].content as { type: string }[]
+    const content = editor.document[0].content as Array<{ type: string; styles?: Record<string, unknown> }>
     expect(content.some((c) => c.type === 'footnoteRef')).toBe(true)
-    expect(content.some((c) => c.type === 'inlineCode')).toBe(true)
+    expect(content.some((c) => c.type === 'text' && c.styles?.code === true)).toBe(true)
   })
 })

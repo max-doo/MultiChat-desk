@@ -74,7 +74,7 @@ describe('collectFootnoteState（编辑器实例适配）', () => {
       {
         type: 'paragraph',
         content: [
-          { type: 'inlineCode', props: {}, content: '示例[^7]' },
+          { type: 'text', text: '示例[^7]', styles: { code: true } },
           { type: 'text', text: '普通[^3]', styles: {} }
         ]
       } as never

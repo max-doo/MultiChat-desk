@@ -20,7 +20,7 @@
  * - inline 块的 `\n` 折叠进 text 字符串（无 hardBreak 节点进文档），
  *   编辑语义统一；反向转换把 text 内 `\n` 拆为 hardBreak{style:'soft'}
  * - IR hardBreak 三形态经自定义原子 inline `lineBreak`（props style/marker）保真
- * - inlineCode 裁定：原子 inline content:'plain'
+ * - inlineCode 裁定（2026-12-12 升级）：标准 `code` style Mark（`inclusive: false`、`excludes` 格式化 mark、关闭原生输入/粘贴规则）
  * - tableContent 原生支持 headerRows 前缀计数；非前缀分隔行标记无法表达
  * - 默认 link 不可重名扩展（tiptap 扩展冲突实证），行内链接走自定义 `mcLink` styled inline
  */
@@ -30,6 +30,7 @@ import {
   createBlockSpec,
   createInlineContentSpec,
   createStyleSpec,
+  createStyleSpecFromTipTapMark,
   defaultBlockSpecs,
   defaultInlineContentSpecs,
   defaultStyleSpecs
@@ -272,7 +273,7 @@ export function irInlineToBn(inline: IrInline): BnJsonInline[] {
       ]
     }
     case 'inlineCode':
-      return [{ type: 'inlineCode', props: {}, content: inline.text }]
+      return inline.text.length > 0 ? [{ type: 'text', text: inline.text, styles: { code: true } }] : []
     case 'inlineEquation':
       return [{ type: 'inlineEquation', props: { latex: inline.latex } }]
     case 'sup':
@@ -1032,13 +1033,12 @@ export function parseMcLinkHTML(element: HTMLElement): { href: string; title?: s
   }
 }
 
-/** 外部 HTML `<code>`（非 `<pre><code>` 围栏代码块）→ `inlineCode` 原子解析 */
-export function parseInlineCodeHTML(element: HTMLElement): Record<string, never> | undefined {
+/** 外部 HTML `<code>`（非 `<pre><code>` 围栏代码块）→ `code` 样式解析 */
+export function parseInlineCodeHTML(element: HTMLElement): true | undefined {
   if (element.tagName !== 'CODE') return undefined
-  if (element.hasAttribute('data-inline-content-type')) return undefined
   if (element.closest('pre')) return undefined
   if ((element.textContent ?? '').length === 0) return undefined
-  return {}
+  return true
 }
 
 /** 外部 HTML `<sup>` → `sup` inline 解析 */
@@ -1121,11 +1121,38 @@ export function renderCheckListItemVanilla(
  * - mcLink（styled，props href/title/bare）：默认 link 不支持自定义 propSchema，
  *   重名替换触发 tiptap 扩展冲突实证；title 用 undefined 默认是存在性语义的关键
  *   （默认 '' 会被回填进 JSON，无标题链接误导出为 `[x](url "")`——实证 bug）
- * - inlineCode（plain 原子）：inlineCode 裁定结论（字节精确 + 边界不合并，见 harness 实证）
+ * - code style override：覆盖默认 `code` mark（`inclusive: false` 防尾部吸纳、
+ *   `spellcheck="false"`、清空原生 input/paste rules 由 mcInputRules/pasteWiring 接管，
+ *   继承 BlockNote 默认 `excludes()` 排斥格式 mark 并保留批注）
  * - 列表三件套 override：markerChar（混合标记归一保真）/start（非 1 起始保真）
  * - codeBlock override：默认版无 meta/fence 且 language 默认 'text'，不符合保真要求
  * - highlight style：IR mark 需要，默认 styleSpecs 无
  */
+const inlineCodeMark = defaultStyleSpecs.code.implementation.mark.extend({
+  inclusive: false,
+  code: true,
+  parseHTML() {
+    return [
+      {
+        tag: 'code',
+        getAttrs: (el: HTMLElement | string) => {
+          if (typeof el === 'string') return false
+          return parseInlineCodeHTML(el) ? null : false
+        }
+      }
+    ]
+  },
+  renderHTML({ HTMLAttributes }: { HTMLAttributes: Record<string, unknown> }) {
+    return ['code', { spellcheck: 'false', ...HTMLAttributes }, 0]
+  },
+  addInputRules() {
+    return []
+  },
+  addPasteRules() {
+    return []
+  }
+})
+
 export function createMarkdownBnExtensions() {
   return {
     inlineContent: {
@@ -1143,14 +1170,6 @@ export function createMarkdownBnExtensions() {
           render: makeEditableStubRender('a') as never,
           parse: parseMcLinkHTML as never,
           toExternalHTML: renderMcLinkExternalHTML as never
-        }
-      ),
-      inlineCode: createInlineContentSpec(
-        { type: 'inlineCode', propSchema: {}, content: 'plain' },
-        {
-          render: makeEditableStubRender('code') as never,
-          parse: parseInlineCodeHTML as never,
-          meta: { code: true } as never
         }
       )
     },
@@ -1233,6 +1252,7 @@ export function createMarkdownBnExtensions() {
       )()
     },
     styles: {
+      code: createStyleSpecFromTipTapMark(inlineCodeMark, 'boolean'),
       highlight: createStyleSpec(
         { type: 'highlight', propSchema: 'boolean' },
         {

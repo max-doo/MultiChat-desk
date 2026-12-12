@@ -305,7 +305,7 @@ describe('probe: 格式化与块操作', () => {
       commands: { setTextSelection: (range: { from: number; to: number }) => boolean }
     }
     tt.commands.setTextSelection({ from: 5, to: 5 })
-    editor.insertInlineContent([{ type: 'inlineCode', props: {}, content: 'x=1' } as never], { updateSelection: false })
+    editor.insertInlineContent([{ type: 'text', text: 'x=1', styles: { code: true } } as never], { updateSelection: false })
     editor.insertInlineContent([{ type: 'footnoteRef', props: { footnoteId: 'n1' } } as never], { updateSelection: false })
     console.log('after inline insert:', JSON.stringify(editor.document[0].content))
   })

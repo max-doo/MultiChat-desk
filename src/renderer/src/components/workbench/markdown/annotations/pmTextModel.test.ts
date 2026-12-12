@@ -84,7 +84,7 @@ describe('pmTextModel: 坐标系定义', () => {
           textInline('see '),
           { type: 'mcLink', props: { href: 'https://x', bare: false }, content: [textInline('linktext')] },
           textInline(' and '),
-          { type: 'inlineCode', props: {}, content: 'codehere' }
+          { type: 'text', text: 'codehere', styles: { code: true } }
         ]
       }
     ])
