@@ -2,6 +2,115 @@
 
 ## 2026-12-12
 
+### 19:18 | Antigravity
+
+- done: 完成 Markdown 粘贴与最小转义 P0+P1 综合治理：补齐 inlineCode/sup/sub/highlight 的 HTML parse 规则及 divider/image/code mark 到 IR 的桥接；将双链([[note]])、文件嵌入(![[file]])、callout、==高亮==、行内代码、图片、分隔线、标题/列表/引用/GFM与HTML表格等显式 Markdown 语法统一纳入 irParse 粘贴直通链，并对未命中语法的普通纯文本关闭 BN plainTextAsMarkdown 以防尖括号标签被吞与下划线误转斜体；将 irSerialize escapePlainText 收窄为最小上下文转义（消除常规 [0]/Promise<T>/C:\path/~100/2*3/A&B 变数字实体与冗余反斜杠）并补齐 GFM 表格单元格 \| 转义与 [[doc|alias]] 保护
+- decision: analyzeMarkdownPaste 刻意不把 _/__ 作为纯文本触发器，且与 GFM 表格分列同步豁免 [[doc|alias]] 内竖线；既有 Lexical A 类过度实体断言在 irLossy/irSyntax 中正式晋级
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/scriptInlines.tsx`
+  - `src/renderer/src/components/workbench/markdown/core/pasteLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/pasteWiring.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irSerialize.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irParse.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irLossy.test.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irSyntax.test.ts`
+  - `src/renderer/src/components/workbench/markdown/core/pasteLogic.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/pasteWiring.test.ts`
+- lesson(promoted): Markdown 粘贴必须将显式语法走自研 irParse 直通，同时对未命中语法的普通纯文本对 BlockNote defaultPasteHandler 关闭 plainTextAsMarkdown，否则普通文本里的尖括号泛型/HTML片段会被 DOMParser 吞掉、下划线标识符会被误转斜体，且无歧义字符经 escapePlainText 最小上下文转义收窄后可消除 &#91;/&#60;/多余反斜杠噪音
+- unresolved: 59 个非语料库 Markdown 测试文件共 1313 个单测全绿、tsc/lint/build 通过；桌面端 Electron 实机粘贴各类文本/HTML 片段待在 pnpm run dev 中复验
+
+### 19:16 | agent
+
+- done: 移除 markdown 编辑器 slash 菜单中的 Mermaid 图表入口
+- context: 用户要求 slash 命令菜单不再提供创建 Mermaid 选项；代码块内 language=mermaid 渲染能力保留
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenuAssembly.test.ts`
+
+### 19:12 | Antigravity
+
+- done: 屏蔽工作台块级 LaTeX 公式块选中时的内部逐字选区样式，保留整卡高亮与隐藏 contentDOM 同步契约
+- context: 选中整块 equationBlock 时，index.css 中的 .wb-reader-canvas ::selection 会对 KaTeX 渲染节点绘制蓝色碎块底色
+- decision: 在 bnTheme.css 中对 .mc-equation-block > :not(.mc-equation-hidden-source) 设置 user-select:none 并将 .wb-reader-canvas .mc-bn-root .mc-equation-block *::selection 设为 transparent（保留 .mc-equation-hidden-source 可选同步与行内公式原生选区）；equationBlock.tsx 的空态/KaTeX/错误回退容器补齐 contentEditable={false}
+- modified:
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/nodes/equationBlock.tsx`
+- lesson: 屏蔽块级原子/自定义渲染块内部的 ::selection 碎块底色时，CSS 特异性必须压过暗色画布的 [data-reader-theme='dark'] .wb-reader-canvas ::selection（0,2,1），且 user-select:none 需用 :not(.mc-equation-hidden-source) 避开 ProseMirror contentDOM
+
+### 19:02 | Antigravity
+
+- done: 重构 Markdown LaTeX 公式编辑交互：移除块级公式 SourceBlockWithPreview（meta.hasPreview）与旧重复弹窗，统一块级与行内公式到图 1 风格就地编辑卡片（Enter 换行、Ctrl/Cmd+Enter 确定、外点自动保存、Esc 取消），块级公式支持单击选中、Enter 下方新建段落、Backspace/Delete 直接删整块与方向键移出
+- added:
+  - `src/renderer/src/components/workbench/markdown/nodes/equationEditBus.ts`
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchEquationEditor.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSourceToolbar.tsx`
+  - `src/renderer/src/components/workbench/markdown/bnTheme.css`
+  - `src/renderer/src/components/workbench/markdown/core/blockSelection.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/blockSpecs.test.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/equationBlock.tsx`
+  - `src/renderer/src/components/workbench/markdown/nodes/inlineEquationInline.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/pluginSet.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/slashMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown/toolbar/WorkbenchToolbar.tsx`
+- removed:
+  - `src/renderer/src/components/workbench/markdown/plugins/equationInteractions.tsx`
+- lesson: BlockNote 0.57 SourceBlockWithPreview（meta.hasPreview）会把单击硬编码为弹层且劫持 Enter；需要块级选中/换行/删块语义的预览块应直接用自定义 React NodeView + blockSelection.ts，并隐藏保留 contentRef 维持 content:plain 与撤销历史契约
+
+### 18:58 | Antigravity
+
+- done: 修复 Markdown 链接交互三项缺陷：禁用 BlockNote 内置 link 扩展以消除直接左键打开系统浏览器及 autolink 嵌套损坏（改为 mcLink 接管 HTML <a> 解析、Ctrl/Cmd+点击应用内打开）；复制/剪切单链接选区时清空残缺 blocknote/html 切片并重建标准 markdown/HTML，链接内粘贴按起止/全选预处理避开嵌套；新增 mcLink 首尾 Backspace/Delete 边界逃逸使行首链接按退格可正常删除换行
+- decision: 复制/剪切单个 mcLink 内选区时调用 clearData() 清除残缺 open-slice blocknote/html，改由 markdownlink/barelink 与 parseMcLinkHTML 通道无损还原
+- modified:
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/workbench/markdown/core/pasteLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/index.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/linkEditLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/linkInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/pasteWiring.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/linkEditLogic.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/pasteWiring.test.ts`
+- lesson(promoted): BlockNote 0.57 自定义 styled inline 替代内置 link 时必须通过 disableExtensions:['link'] 禁用内置 link 扩展，否则其 autolink/handleClickLink 仍会运行并制造嵌套空 href 链接与直接左键 window.open；同时 createInlineContentSpec 的 Backspace 快捷键会吞掉 parentOffset===0 的退格，需在 capture 阶段做选区边界逃逸
+- unresolved: 桌面端 Electron 实机交互（Ctrl+点击应用内打开、复制粘贴、行首 Backspace 删换行）待在 pnpm run dev 中手动复验
+
+### 17:18 | claude-code
+
+- done: 收尾强化链接交互：就地编辑应用时以输入框 DOM 值归一 URL（避免受控 state 与 IME/程序化输入滞后导致写回截断）；实机复验粘贴链接一次生成 mcLink、链接末尾单次 Enter 分块、悬停工具条就地编辑输入框出现且不再弹第二个弹层。
+- context: CDP 实机验证期间用未命名笔记做隔离探针，测试后已关闭并删除临时笔记；论文文档保持 38313 字符、无 hover-edit/测试标记/悬停残留。
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/linkInteractions.tsx`
+- lesson(promoted): CDP Runtime.evaluate 的 JS 表达式经 bash 双引号传入时，PM 的 $from/$to 会被 shell 变量展开成空值并报 Unexpected token '.'；含 $ 的表达式必须用单引号或写入文件后传参。
+- unresolved: 完整 vitest.config.markdown.ts 套件仍有 26 个既有 ENOENT 失败（scratch/markdown-inventory/corpus 语料缺失），与本次改动无关。
+
+### 17:08 | claude-code
+
+- done: 修复 Markdown 链接交互族：Ctrl/Cmd+点击被 NodeSelection 守卫拦截、粘贴 [label](url) 被裸链链拆散并转义方括号、复制链接文字丢失 href、悬停工具条定位跳动、链接末尾 Enter 需按两次；悬停工具条改为就地编辑（不再弹第二个 URL 弹层），并新增移除链接与 mcLink 外部 HTML 导出。
+- context: 用户连续反馈链接相关的五个交互问题；通过 CDP 实机验证 Ctrl+点击打开、markdown 链接粘贴、复制载荷与悬停工具条，实机测试产生的临时链接段落已撤销/删除（含 masters-thesis 文档的误写修复，最终无测试残留）。
+- decision: 复制兜底不依赖 getSelectedMarkdown（脚注定义会带 [^id]: 前缀），改为选区完全落在单个 mcLink 内时用链接节点重建 markdown + <a href>；Enter 修复采用捕获阶段迁移选区、不拦截事件，让同一次按键继续走 BlockNote 块拆分快捷键；悬停编辑复用工具条自身而不是 MarkdownUrlInputPopover。
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/linkInteractions.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/linkEditLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/linkEditLogic.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/pasteWiring.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/pasteWiring.test.ts`
+  - `src/renderer/src/components/workbench/markdown/core/pasteLogic.ts`
+  - `src/renderer/src/components/workbench/markdown/core/pasteLogic.test.ts`
+  - `src/renderer/src/components/workbench/markdown/core/irBlockNote.ts`
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+- lesson(promoted): context-menu-animate 的 keyframes transform 会覆盖 portal 元素的 inline translate(-50%,-100%)，浮动定位元素复用该类会先出现在错误位置再跳到目标位置；需要居中/翻转锚定的浮层不要带这个动画类。
+- lesson(promoted): BlockNote/Tiptap 的 splitBlock 在选区父节点是 inline（mcLink）时直接 bail；在捕获阶段把选区迁移到链接外并放行同一 keydown，可让 BlockNote 自己的 Enter 快捷键完成分块，无需手写 splitBlock。
+- lesson(promoted): BlockNote 自定义 inline 若未提供 toExternalHTML，复制链路的外置 text/html 会丢掉 href；链接复制还应对行内部分选区做节点级 markdown 兜底，粘贴链再按 markdownlink 还原。
+- lesson(promoted): 裸链粘贴链必须先跳过 blocknote/html 内部载荷：否则 [label](url) 的 text/plain 会被拆成裸链，方括号留在文本中并被序列化为 &#91;…&#93;。
+- unresolved: 完整 vitest.config.markdown.ts 套件仍有 26 个既有 ENOENT 失败（scratch/markdown-inventory/corpus 语料缺失），与本次改动无关；悬停工具条就地编辑与链接末尾 Enter 的最终交互未在用户正在编辑的桌面实例上复验，核心逻辑已有单测覆盖。
+
+### 14:50 | Codex
+
+- done: 推送打包优化 commits 到 origin/main 并将 137MB 新安装包以 MultiDeck.Setup.1.3.8.exe 覆盖上传到 v1.3.8 release 资产
+- context: v1.3.8 release 资产命名使用点号形式 MultiDeck.Setup.1.3.8.exe 而 electron-builder 本地产物为空格形式 MultiDeck Setup 1.3.8.exe，上传前需复制改名保持链接稳定
+
 ### 14:34 | Codex
 
 - done: 安装包体积优化：151MB -> 137MB。electron-builder.yml 新增 electronLanguages 裁剪(仅留 en-US/zh-CN)与平台级 win.files/mac.files 排除跨平台原生二进制(koffi/monio-napi)
