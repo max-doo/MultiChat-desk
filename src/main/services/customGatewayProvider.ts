@@ -223,6 +223,14 @@ export class CustomGatewayProvider {
     return this.api === 'anthropic-messages' ? this.messagesBaseUrl : this.baseUrl
   }
 
+  rebindModelBaseUrls(models: ProviderModelConfig[]): ProviderModelConfig[] {
+    return models.map((model) =>
+      model.api === 'anthropic-messages' && model.baseUrl !== this.messagesBaseUrl
+        ? { ...model, baseUrl: this.messagesBaseUrl }
+        : model
+    )
+  }
+
   private defaultModelForEntry(entry: GatewayModelEntry): ProviderModelConfig | undefined {
     if (typeof entry.id !== 'string' || !entry.id.trim()) return undefined
     const rawInput = Array.isArray(entry.modalities?.input) ? (entry.modalities?.input ?? []) : []

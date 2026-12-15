@@ -2,6 +2,16 @@
 
 ## 2026-12-15
 
+### 18:58 | Codex
+
+- done: 修复 Magpie 端口/接口地址修改保存后不生效：动态读取并重注册持久化地址、同步目录与活跃会话模型、防止旧端点异步抓取回写
+- context: 根因是 pi provider composition 中 extension baseUrl 优先于 models.json，原实现始终以硬编码 3425 重注册并用于目录抓取
+- decision: 保留 models.json 作为 Magpie override 持久化载体；Magpie 与自定义网关共用动态地址绑定与刷新收敛
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/customGatewayProvider.ts`
+  - `.memory/KNOWLEDGE.md`
+
 ### 17:46 | Codex
 
 - done: 统一 Guest 预加载的 userAgentData 基础字段，按浏览器原生请求和权限返回高熵信息。通过 lint、两侧类型检查、构建、32 组模拟回归及隔离 dev Webview 普通页和受限页实测。

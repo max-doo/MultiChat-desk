@@ -509,6 +509,7 @@ export class AgentSessionService {
   private mcpConfigService: McpConfigService
   private mcpBridgeError: string | null = null
   private defaultBaseUrls = new Map<string, string>()
+  private magpieBaseUrl = MAGPIE_PROVIDER.baseUrl
   private pi: PiModule | null = null
   private modelRuntime: ModelRuntimeType | null = null
   private modelRegistry: ModelRegistryType | null = null
@@ -1920,39 +1921,66 @@ export class AgentSessionService {
       baseUrl: gateway.registrationBaseUrl,
       apiKey: spec.apiKey ?? 'custom-gateway',
       api: gateway.api,
-      models: enrichedStored
+      models: gateway.rebindModelBaseUrls(enrichedStored)
     })
     await this.modelRuntime.refresh({ allowNetwork: false, providers: [spec.providerId] })
+    this.refreshActiveSessionModels(spec.providerId)
     void gateway
       .fetchModels()
-      .then((models) => this.applyGatewayCatalog(gateway, models, options?.syncRemoteCatalog))
+      .then((models) => {
+        if (!this.isCurrentGateway(gateway)) return
+        return this.applyGatewayCatalog(gateway, models, options?.syncRemoteCatalog)
+      })
       .catch(() => undefined)
+  }
+
+  private createMagpieGateway(): CustomGatewayProvider {
+    return new CustomGatewayProvider({
+      providerId: MAGPIE_PROVIDER.providerId,
+      name: MAGPIE_PROVIDER.name,
+      baseUrl: this.magpieBaseUrl,
+      api: MAGPIE_PROVIDER.api,
+      apiKey: MAGPIE_PROVIDER.apiKey
+    })
+  }
+
+  private isCurrentGateway(provider: CustomGatewayProvider): boolean {
+    if (provider.providerId === MAGPIE_PROVIDER.providerId) {
+      return provider.registrationBaseUrl === this.createMagpieGateway().registrationBaseUrl
+    }
+    const spec = this.listCustomGateways().find((item) => item.providerId === provider.providerId)
+    if (!spec) return false
+    return provider.registrationBaseUrl === this.createCustomGateway(spec).registrationBaseUrl
   }
 
   private async ensureMagpieProvider(): Promise<void> {
     if (!this.modelRegistry || !this.modelRuntime) return
-    const provider = MAGPIE_PROVIDER
-    const registered = this.modelRuntime.getRegisteredProviderConfig(provider.providerId)
-    if (!registered) {
-      // 目录不写死：冷启动仅回退到上次成功拉取的持久化缓存；缓存为空则
-      // 先注册空目录，等后台实时拉取填充——网关离线时不显示任何死模型。
-      const stored = await provider.loadStoredModels(this.agentDir)
-      const { models: enrichedInitial } = await this.catalogEnricher.enrichModels(stored)
-      this.modelRegistry.registerProvider(provider.providerId, {
-        name: provider.name,
-        baseUrl: provider.baseUrl,
-        apiKey: provider.apiKey,
-        models: enrichedInitial
-      })
-    }
-    // registerProvider kicks off an async availability refresh; wait for it so
-    // the first snapshot already reports the local models as usable.
+    const override = await this.readProviderBaseUrlOverride(MAGPIE_PROVIDER.providerId)
+    this.magpieBaseUrl =
+      override && /^https?:\/\//i.test(override) ? override : MAGPIE_PROVIDER.baseUrl
+    await this.registerMagpieProvider()
+  }
+
+  private async registerMagpieProvider(): Promise<void> {
+    if (!this.modelRegistry || !this.modelRuntime) return
+    const provider = this.createMagpieGateway()
+    const stored = await provider.loadStoredModels(this.agentDir)
+    const { models: enrichedStored } = await this.catalogEnricher.enrichModels(stored)
+    this.modelRegistry.registerProvider(provider.providerId, {
+      name: provider.name,
+      baseUrl: provider.registrationBaseUrl,
+      apiKey: provider.apiKey,
+      api: provider.api,
+      models: provider.rebindModelBaseUrls(enrichedStored)
+    })
     await this.modelRuntime.refresh({ allowNetwork: false, providers: [provider.providerId] })
-    // Pull the live catalog in the background; failures keep the persisted
-    // cache above, so the gateway being down never blocks startup.
+    this.refreshActiveSessionModels(provider.providerId)
     void provider
       .fetchModels()
-      .then((models) => this.applyGatewayCatalog(provider, models))
+      .then((models) => {
+        if (!this.isCurrentGateway(provider)) return
+        return this.applyGatewayCatalog(provider, models)
+      })
       .catch(() => undefined)
   }
 
@@ -1962,9 +1990,12 @@ export class AgentSessionService {
     syncRemote = false
   ): Promise<void> {
     if (!this.modelRegistry || !this.modelRuntime || models.length === 0) return
+    if (!this.isCurrentGateway(provider)) return
     const { models: enriched } = await this.catalogEnricher.enrichModels(models, {
       syncRemote
     })
+    if (!this.isCurrentGateway(provider)) return
+    const boundModels = provider.rebindModelBaseUrls(enriched)
     // 本次 fetch 拿到的目录是权威的：刷新前先修剪收藏/最近中已消失的模型，
     // 防止目录被覆盖后死键永久残留。
     this.pruneCatalogedKeys(provider.providerId, new Set(enriched.map((m) => m.id)))
@@ -1973,11 +2004,25 @@ export class AgentSessionService {
       baseUrl: provider.registrationBaseUrl,
       apiKey: provider.apiKey,
       api: provider.api,
-      models: enriched
+      models: boundModels
     })
     await this.modelRuntime.refresh({ allowNetwork: false, providers: [provider.providerId] })
-    await provider.persistModels(this.agentDir, enriched).catch(() => undefined)
+    this.refreshActiveSessionModels(provider.providerId)
+    await provider.persistModels(this.agentDir, boundModels).catch(() => undefined)
     this.sendRuntimeChanged('refresh')
+  }
+
+  private refreshActiveSessionModels(providerId: string): void {
+    const runtime = this.modelRuntime
+    if (!runtime) return
+    for (const entry of this.activeSessions.values()) {
+      const current = entry.session.model
+      if (!current || current.provider !== providerId) continue
+      const refreshed = runtime.getModel(providerId, current.id)
+      if (refreshed && refreshed !== current) {
+        entry.session.agent.state.model = refreshed
+      }
+    }
   }
 
   private sendApprovalRequest(request: ApprovalRequest): void {
@@ -7184,8 +7229,9 @@ export class AgentSessionService {
     const runtime = this.modelRuntime
     if (!runtime) throw new Error('Agent 运行时尚未初始化')
     if (providerId === MAGPIE_PROVIDER.providerId) {
-      const models = await MAGPIE_PROVIDER.fetchModels()
-      await this.applyGatewayCatalog(MAGPIE_PROVIDER, models, true)
+      const gateway = this.createMagpieGateway()
+      const models = await gateway.fetchModels()
+      await this.applyGatewayCatalog(gateway, models, true)
       return this.getRuntimeSnapshot()
     }
     if (workBuddySite(providerId)) {
@@ -7308,11 +7354,31 @@ export class AgentSessionService {
       }
     }
 
-    await this.writeProviderBaseUrlOverride(providerId, trimmed || null)
+    if (isMagpie) {
+      await this.writeProviderBaseUrlOverride(providerId, trimmed || null)
+      this.magpieBaseUrl = trimmed || MAGPIE_PROVIDER.baseUrl
+      await this.registerMagpieProvider()
+    } else {
+      await this.writeProviderBaseUrlOverride(providerId, trimmed || null)
+    }
     this.quotaService.invalidate(providerId)
     await runtime.refresh({ allowNetwork: false, force: true, providers: [providerId] })
+    this.refreshActiveSessionModels(providerId)
     this.sendRuntimeChanged('refresh')
     return this.getRuntimeSnapshot()
+  }
+
+  private async readProviderBaseUrlOverride(providerId: string): Promise<string | null> {
+    try {
+      const raw = await readFile(join(this.agentDir, 'models.json'), 'utf8')
+      const parsed = JSON.parse(raw) as { providers?: Record<string, { baseUrl?: unknown }> }
+      const baseUrl = parsed?.providers?.[providerId]?.baseUrl
+      if (typeof baseUrl !== 'string') return null
+      const trimmed = baseUrl.trim().replace(/\/+$/, '')
+      return trimmed || null
+    } catch {
+      return null
+    }
   }
 
   /**
@@ -7905,7 +7971,7 @@ export class AgentSessionService {
       providerId: prov,
       modelId: mod,
       baseUrl:
-        modelObj?.baseUrl ?? (prov === MAGPIE_PROVIDER.providerId ? MAGPIE_PROVIDER.baseUrl : undefined)
+        modelObj?.baseUrl ?? (prov === MAGPIE_PROVIDER.providerId ? this.magpieBaseUrl : undefined)
     }
   }
 
