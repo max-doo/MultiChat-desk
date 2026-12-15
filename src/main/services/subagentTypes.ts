@@ -33,7 +33,7 @@ export interface WorkerTypeDef {
   defaultMaxTurns: number
   /**
    * 并发配额类别：readonly = 不产生写锁争用，可高并发；
-   * writable = 与同 cwd 的写锁串行，并发过高只会互相等锁。
+   * writable = 允许写入，冲突时按文件或 Git 仓库排队。
    */
   quotaClass: 'readonly' | 'writable'
   /**

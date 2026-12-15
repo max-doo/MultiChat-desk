@@ -1479,7 +1479,7 @@ const api = {
     ipcRenderer.invoke('agent:stat-file', { path: absolutePath }),
   agentCheckFilesStale: (sessionId: string, paths: string[], kind: 'baseline' | 'target'): Promise<{ success: boolean; data?: Record<string, boolean>; error?: string }> =>
     ipcRenderer.invoke('agent:check-files-stale', { sessionId, paths, kind }),
-  /** 同工作区写锁状态：waiting 表示同目录另一 Agent 正在执行写入，本工具排队中 */
+  /** 文件或 Git 仓库写锁的会话级等待状态 */
   onAgentWorkspaceLease: (cb: (payload: AgentWorkspaceLeaseEvent) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: AgentWorkspaceLeaseEvent): void => cb(payload)
     ipcRenderer.on('agent:workspace-lease', handler)

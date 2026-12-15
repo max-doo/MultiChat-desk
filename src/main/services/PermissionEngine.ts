@@ -1,3 +1,4 @@
+import { bashWrites, powerShellWrites, type ShellWrites } from './agentWriteCoordinator'
 import { randomUUID } from 'crypto'
 import { homedir } from 'node:os'
 import { posix as posixPath, resolve as pathResolve } from 'node:path'
@@ -107,6 +108,8 @@ export interface ToolCheckResult {
   needsApproval?: boolean
   reason?: string
   readOnlyCommand?: boolean
+  /** 仅用于审批通过后的并发调度，不参与权限决策。 */
+  shellWrites?: ShellWrites
   narration?: ApprovalNarration
   /**
    * 人工专属确认：决定性浏览器动作（支付/发布/删除等词表命中）被产品决策为
@@ -787,6 +790,7 @@ export class PermissionEngine {
 
     const cmd = String(args.command ?? args.cmd ?? args.script ?? '')
 
+    let shellWrites: ShellWrites | undefined
     let analyzerVerdict: CommandAnalyzerVerdict | null = null
     if (cmd.trim() && cmd.length <= MAX_ANALYZABLE_COMMAND_LENGTH && normTool === 'powershell') {
       let parsed: AstParseResult | null = null
@@ -803,6 +807,7 @@ export class PermissionEngine {
         return { allowed: false, reason: '命令命中硬性拒绝规则，任何模式都不能放行。' }
       }
       if (parsed) {
+        shellWrites = powerShellWrites(parsed)
         const v = analyzePowerShellAst(parsed)
         analyzerVerdict = {
           readOnly: v.readOnly,
@@ -828,6 +833,7 @@ export class PermissionEngine {
         segBypassReason = '提权命令（sudo/doas/su）在 bypass 模式下也需要确认。'
       }
       analyzerVerdict = await this.analyzeCommandVerdict(normTool, cmd, resolveShell)
+      if (segments) shellWrites = bashWrites(segments, analyzerVerdict)
       if (analyzerVerdict && segBypassReason && !analyzerVerdict.bypassRequiresApproval) {
         analyzerVerdict = {
           ...analyzerVerdict,
@@ -860,6 +866,10 @@ export class PermissionEngine {
       protectedRoots: this.extraProtectedRoots
     }, analyzerVerdict)
 
+    if (shellWrites) {
+      shellWrites.complete = shellWrites.complete && !!analyzerVerdict?.writeOps && !!shellWrites.files.length &&
+        !analyzerVerdict.rejectReason && !analyzerVerdict.commands?.some(name => ['mkdir', 'cp', 'mv'].includes(name))
+    }
     const readOnlyCommand = analyzerVerdict?.readOnly === true
 
     // Browser-use 域名授权集成：write 类（click/type/navigate）按 eTLD+1 授权记忆放行；
@@ -919,7 +929,7 @@ export class PermissionEngine {
       !result.paths.some((path) => path.boundary === 'protected' || path.sensitive) &&
       this.matchesUserAllowlist(normTool, args)
     ) {
-      return { allowed: true, readOnlyCommand }
+      return { allowed: true, readOnlyCommand, shellWrites }
     }
 
     // Structural second opinion: bash-only fallback when the analyzer was
@@ -938,7 +948,7 @@ export class PermissionEngine {
     }
 
     if (result.decision === 'allow') {
-      return { allowed: true, readOnlyCommand }
+      return { allowed: true, readOnlyCommand, shellWrites }
     }
     if (result.decision === 'deny') {
       return { allowed: false, reason: result.reason, readOnlyCommand }
@@ -990,6 +1000,7 @@ export class PermissionEngine {
       needsApproval: true,
       reason: result.reason,
       readOnlyCommand,
+      shellWrites,
       narration,
       humanOnly
     }

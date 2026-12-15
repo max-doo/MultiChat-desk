@@ -353,7 +353,7 @@ export interface AgentSessionState {
   modelSwitchNotice: { text: string; id: number } | null
   /** 错误卡内「切换模型」请求计数：递增触发 Composer 打开模型选择器。 */
   modelPickerOpenRequest: number
-  /** 同工作区写锁排队状态：sessionId → waiting/acquired（主进程 agent:workspace-lease 推送） */
+  /** 文件或 Git 仓库写锁排队状态：sessionId → waiting/acquired（主进程 agent:workspace-lease 推送） */
   workspaceLeases: Record<string, AgentWorkspaceLeaseEvent>
   permissionMode: AgentPermissionMode
   pendingApprovals: AgentApprovalRequest[]
@@ -2185,6 +2185,7 @@ function createAgentSessionStore(
         return
       }
       case 'agent_start': {
+        const hadSessionInList = get().sessions.some((item) => item.id === sessionId)
         set((s) => {
           const next = new Set(s.runningSessionIds)
           next.add(sessionId)
@@ -2202,6 +2203,9 @@ function createAgentSessionStore(
               : s.sessions
           }
         })
+        if (!hadSessionInList) {
+          void get().fetchSessions()
+        }
         return
       }
       case 'agent_end': {
@@ -3329,8 +3333,40 @@ function ensureAgentDispatcher(): void {
           }
           return
         }
-        for (const store of routeSessionStores(sessionId)) {
-          store.getState().handleAgentEvent(sessionId, event as PiEventPayload)
+        const payload = event as PiEventPayload
+        const targets = routeSessionStores(sessionId)
+        for (const store of targets) {
+          store.getState().handleAgentEvent(sessionId, payload)
+        }
+        // 多实例协同：仅同步其他面板实例的 sessions[].isRunning，不触碰其 runningSessionIds
+        // （避免关闭副面板时 abortForClose 误杀其他面板正在跑的会话）。
+        const runningDelta =
+          payload.type === 'agent_start' || payload.type === 'auto_retry_start'
+            ? true
+            : (payload.type === 'agent_end' && !payload.willRetry) ||
+                (payload.type === 'auto_retry_end' && payload.success === false) ||
+                payload.type === 'agent_settled'
+              ? false
+              : null
+        if (runningDelta !== null) {
+          const targetSet = new Set(targets)
+          for (const store of agentSessionStores.values()) {
+            if (targetSet.has(store)) continue
+            const hasEntry = store.getState().sessions.some((item) => item.id === sessionId)
+            if (!hasEntry) {
+              if (runningDelta) void store.getState().fetchSessions()
+              continue
+            }
+            store.setState((s) => {
+              let changed = false
+              const sessions = s.sessions.map((item) => {
+                if (item.id !== sessionId || Boolean(item.isRunning) === runningDelta) return item
+                changed = true
+                return { ...item, isRunning: runningDelta }
+              })
+              return changed ? { ...s, sessions } : s
+            })
+          }
         }
       })
     )
@@ -3405,7 +3441,7 @@ function ensureAgentDispatcher(): void {
     )
   }
 
-  // 同工作区写锁：waiting/acquired 提示路由到持锁等待方所属实例。
+  // 将写入等待状态路由到发出调用的会话所属实例。
   if (typeof api.onAgentWorkspaceLease === 'function') {
     cleanups.push(
       api.onAgentWorkspaceLease((payload) => {

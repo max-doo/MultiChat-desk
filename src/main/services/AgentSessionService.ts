@@ -138,6 +138,7 @@ import {
   FILE_MUTATION_TOOLS,
   SHELL_TOOLS,
   UNKNOWN_SHELL_BASELINE_SHA1,
+  canTrackShellFile,
   captureBaselineWithContent,
   computeLineDiffCounts,
   diffWorkspaceMetadata,
@@ -147,6 +148,20 @@ import {
   scanWorkspaceMetadata,
   type WorkspaceFileMeta
 } from './agentFileChangeTracker'
+
+import {
+  AgentWriteCoordinator, absoluteToolPath, fileRevision, gitResource, pathKey, resourceKey,
+  type ScanWindow, type ShellWrites
+} from './agentWriteCoordinator'
+
+type FileChangeMeta = AgentTurnFileChanges & { cwd?: string; blobs?: Record<string, string>; updatedAt?: number }
+
+interface PreparedWrite {
+  files: Array<{ path: string; key: string; revision: string }>
+  writeHash?: string
+  gitKeys: string[]
+  scan: boolean
+}
 
 const importEsm = new Function('s', 'return import(s)') as <T>(s: string) => Promise<T>
 
@@ -193,19 +208,10 @@ export interface ActiveSessionEntry {
   /** Canonical displayPath → capture timestamp (ms) of the corresponding baseline,
    * used to order it against the pre-shell workspace scan. */
   baselineCapturedAt?: Map<string, number>
-  /** toolCallId → canonical displayPath, populated in beforeToolCall so
-   * tool_execution_end (which lacks `args`) can resolve the touched path. */
-  pendingToolFiles?: Map<string, string>
-  /** toolCallId → diff-review 审阅基线暂存（beforeToolCall 捕获的同一时刻快照）。
-   * 结构性竞态防线：审阅记录绝不能在 beforeToolCall 阶段持久化/广播——惰性消亡
-   * 检测会把"尚未落盘的原文 == 基线"误判为无差异并在编辑落地前误杀记录。
-   * 持久化推迟到 tool_execution_end（变更确认落盘后）执行。 */
-  pendingReviewCapture?: Map<string, { displayPath: string; absPath: string; content: Buffer | null }>
-  /** 本回合已有成功 toolCall 的文件集合（同步置位）。
-   * tfc.target 是异步 capture 完成后才写入的；并行工具调用时仅靠 target 判定
-   * "是否已有成功落盘"会把尚未 resolve 的成功者误判为无成功，回滚会误删其基线。 */
-  successfulMutationPaths?: Set<string>
-  pendingCaptures?: Promise<unknown>[]
+  fileRevisions?: Map<string, string>
+  waitingWrites?: Map<string, string>
+  scanWindow?: ScanWindow
+  shellScan?: Promise<Map<string, WorkspaceFileMeta> | null>
   /** Lightweight workspace metadata snapshot taken before the first non-read-only shell command in this user turn.
    * `undefined` = no non-read-only shell command yet; `null` = scan hit circuit breaker and was skipped. */
   preShellWorkspaceSnapshot?: Map<string, WorkspaceFileMeta> | null
@@ -227,8 +233,6 @@ export interface ActiveSessionEntry {
   pendingRawUserInputs?: PendingRawUserInput[]
   /** User message entryId -> original raw prompt text before skill expansion. */
   rawUserInputByEntryId?: Map<string, string>
-  /** toolCallId -> 持有写锁的 cwd（跨会话写锁按 normalizePath(cwd) 粒度）。 */
-  leaseByToolCall?: Map<string, string>
   /** 手动压缩请求已排队：等待当前 run 在 agent_settled 边界结束后执行。 */
   pendingManualCompact?: { instructions?: string }
   /** 压缩执行期间到达的用户消息，compaction_end 后按序补发。 */
@@ -352,9 +356,6 @@ const SESSION_TITLE_TIMEOUT_MS = 30_000
 /** 审批模型调用超时：超时视同调用失败，回落人工审批——成本是一次现状级别的
  *  人工弹窗，所以宁可多等一会也不轻易放弃（审批弹窗本身无超时压力）。 */
 const MODEL_APPROVAL_TIMEOUT_MS = 15_000
-
-/** A write lease must never leave a tool waiting forever behind a stalled run. */
-const WRITE_LEASE_WAIT_TIMEOUT_MS = 60_000
 
 /** 连续被模型拒绝达到该次数后，本会话不再走模型审批，灰色地带回到人工确认。 */
 const MODEL_APPROVAL_MAX_CONSECUTIVE_DENIALS = 3
@@ -545,16 +546,6 @@ export class AgentSessionService {
   private readonly subagentService: SubagentService
   /** workerId → worker 自己的 pi 会话 id：内核释放会话后补记集成侧条目的反向索引。 */
   private readonly workerIdToSessionId = new Map<string, string>()
-
-  /**
-   * 文件写入登记簿（跨会话共享）：edit/write 成功落盘时登记
-   * normalizeTrackedFilePath.key → [{sessionId, timestamp}]。
-   * 并行 worker 下 shell scan-diff 的“单一写者”前提不成立：扫描窗口内
-   * 其他会话写入的文件必须排除归因，否则会把他人成果记到本会话名下，
-   * 甚至让安全撤销回滚到错误基线。shell 自身写入无法归属，保留残余窗口，
-   * 由 recordWorkspaceWrites 的跨会话撤销阻断兜底。
-   */
-  private readonly toolFileWrites = new Map<string, Array<{ sessionId: string; timestamp: number }>>()
 
   // Worker（子 Agent）宿主占位：SubagentService 接线时注入。
   private subagentHost: SubagentHostApi | null = null
@@ -839,7 +830,8 @@ export class AgentSessionService {
       const entry = this.activeSessions.get(workerSessionId)
       if (!entry) continue
       this.clearPendingMessageUpdate(workerSessionId)
-      this.releaseAllWriteLeasesForSession(workerSessionId)
+      this.writes.endScan(entry.scanWindow)
+      this.writes.cancelSession(workerSessionId)
       // pi dispose 不会关闭 MCP transport，需在释放 worker 前显式关闭。
       void closeMcpTransports(workerSessionId)
       try {
@@ -1045,153 +1037,126 @@ export class AgentSessionService {
     return parseMode(stored)
   }
 
-  // 同工作区写锁：同一 cwd 同一时刻至多一个会话执行修改型工具；
-  // 同会话可重入（计数），跨会话排队。
-  private writeLeases = new Map<string, {
-    cwd: string
-    holders: Map<string, number>
-    queue: Array<{ sessionId: string; grant: () => void; reject: (err: Error) => void }>
-  }>()
+  private readonly writes = new AgentWriteCoordinator()
 
-  private pendingWriteLeases = new Map<string, number>()
-
-  private leaseKeyOf(cwd: string): string {
-    const resolved = resolve(cwd)
-    return process.platform === 'win32' ? resolved.toLowerCase() : resolved
-  }
-
-  private emitWorkspaceLease(sessionId: string, cwd: string, status: 'waiting' | 'acquired', toolName?: string, holderSessionId?: string): void {
+  private reportWaiting(sessionId: string, active: ActiveSessionEntry, id: string, name: string, waiting: boolean): void {
+    active.waitingWrites ??= new Map()
+    if (waiting) active.waitingWrites.set(id, name)
+    else active.waitingWrites.delete(id)
+    const toolName = active.waitingWrites.values().next().value
     const wc = this.getWebContents()
-    if (wc && !wc.isDestroyed()) {
-      wc.send('agent:workspace-lease', { sessionId, cwd, status, toolName, holderSessionId })
-    }
-  }
-
-  private acquireWriteLease(sessionId: string, cwd: string, toolName: string): Promise<void> {
-    const key = this.leaseKeyOf(cwd)
-    let entry = this.writeLeases.get(key)
-    if (!entry) {
-      entry = { cwd, holders: new Map(), queue: [] }
-      this.writeLeases.set(key, entry)
-    }
-    const holderCount = entry.holders.get(sessionId) ?? 0
-    const pendingCount = this.pendingWriteLeases.get(`${key}:${sessionId}`) ?? 0
-    if (holderCount > 0 && pendingCount === 0) {
-      entry.holders.set(sessionId, holderCount + 1)
-      return Promise.resolve()
-    }
-    if (entry.holders.size === 0 && pendingCount === 0) {
-      entry.holders.set(sessionId, 1)
-      return Promise.resolve()
-    }
-    const holderSessionId = entry.holders.keys().next().value as string | undefined
-    this.emitWorkspaceLease(sessionId, cwd, 'waiting', toolName, holderSessionId)
-    return new Promise<void>((grant, reject) => {
-      let settled = false
-      let resolveGrant: () => void = () => undefined
-      const timer = setTimeout(() => {
-        if (settled) return
-        settled = true
-        const current = this.writeLeases.get(key)
-        if (current) {
-          current.queue = current.queue.filter((waiter) => waiter.grant !== resolveGrant)
-          if (current.holders.size === 0 && current.queue.length === 0) this.writeLeases.delete(key)
-        }
-        const pendingKey = `${key}:${sessionId}`
-        const pending = this.pendingWriteLeases.get(pendingKey) ?? 0
-        if (pending <= 1) this.pendingWriteLeases.delete(pendingKey)
-        else this.pendingWriteLeases.set(pendingKey, pending - 1)
-        reject(new Error(`workspace write lease timed out after ${Math.round(WRITE_LEASE_WAIT_TIMEOUT_MS / 1000)}s`))
-      }, WRITE_LEASE_WAIT_TIMEOUT_MS)
-      resolveGrant = (): void => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        grant()
-      }
-      const rejectWait = (error: Error): void => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        reject(error)
-      }
-      const pendingKey = `${key}:${sessionId}`
-      this.pendingWriteLeases.set(pendingKey, pendingCount + 1)
-      const clearPending = (): void => {
-        const count = this.pendingWriteLeases.get(pendingKey) ?? 0
-        if (count <= 1) this.pendingWriteLeases.delete(pendingKey)
-        else this.pendingWriteLeases.set(pendingKey, count - 1)
-      }
-      entry!.queue.push({
-        sessionId,
-        grant: () => { clearPending(); resolveGrant() },
-        reject: (error) => { clearPending(); rejectWait(error) }
+    if (!wc || wc.isDestroyed()) return
+    try {
+      wc.send('agent:workspace-lease', {
+        sessionId, cwd: active.cwd, status: toolName ? 'waiting' : 'acquired', toolName
       })
-    })
-  }
-
-  private releaseWriteLease(sessionId: string, cwd: string): void {
-    const key = this.leaseKeyOf(cwd)
-    const entry = this.writeLeases.get(key)
-    if (!entry) return
-    const count = entry.holders.get(sessionId) ?? 0
-    if (count === 0) return
-    if (count > 1) {
-      entry.holders.set(sessionId, count - 1)
-      return
-    }
-    entry.holders.delete(sessionId)
-    // A lease is exclusive across sessions, but re-entrant calls from the same
-    // session are intentionally counted. Only wake the next session after the
-    // final re-entrant holder is gone.
-    while (entry.queue.length > 0 && entry.holders.size === 0) {
-      const next = entry.queue.shift()
-      if (!next) break
-      entry.holders.set(next.sessionId, 1)
-      this.emitWorkspaceLease(next.sessionId, entry.cwd, 'acquired')
-      next.grant()
-    }
-    if (entry.holders.size === 0 && entry.queue.length === 0) {
-      this.writeLeases.delete(key)
+    } catch {
+      // 关闭窗口时通知可能失败，不影响资源交接。
     }
   }
 
-  /** 会话终结（abort/agent_end/淘汰/删除）时兜底释放其全部写锁，并拒绝其在队列中的等待。 */
-  private releaseAllWriteLeasesForSession(sessionId: string): void {
-    for (const [key, entry] of [...this.writeLeases.entries()]) {
-      // 拒绝队列中属于该会话的等待者：beforeToolCall 的 await 不悬挂，
-      // reject 后 hook 走 catch 放行，此时 pi 已在 abort 流程中，工具不会真正执行。
-      if (entry.queue.length > 0) {
-        const remaining: typeof entry.queue = []
-        for (const waiter of entry.queue) {
-          if (waiter.sessionId === sessionId) {
-            waiter.reject(new Error('write lease wait cancelled'))
-          } else {
-            remaining.push(waiter)
+  private async prepareWrite(
+    cwd: string, tool: string, args: Record<string, unknown>, shell?: ShellWrites
+  ): Promise<PreparedWrite> {
+    let paths: string[] = []
+    if (tool === 'write_memory') {
+      paths = [args.target === 'global' ? join(this.agentDir, 'MEMORY.md')
+        : join(args.target === 'rules' ? this.agentDir : cwd, 'AGENTS.md')]
+      if (args.target === 'project' && typeof args.key === 'string' && /^[a-z0-9-]{1,64}$/.test(args.key)) {
+        paths.push(join(cwd, '.multideck', 'memory', args.key + '.md'))
+      }
+    } else if (SHELL_TOOLS.has(tool)) {
+      paths = (shell?.files ?? []).map(path => absoluteToolPath(cwd, path))
+    } else {
+      const raw = args.path ?? args.filePath ?? args.file_path
+      if (typeof raw === 'string' && raw) {
+        const path = raw.replace(/^@/, '').replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, ' ')
+        paths.push(absoluteToolPath(cwd, path))
+      }
+    }
+    const files = await Promise.all([...new Set(paths)].map(async path => {
+      const [key, revision] = await Promise.all([resourceKey(path), fileRevision(path)])
+      return { path, key, revision }
+    }))
+    const gitKeys = await Promise.all((shell?.gitDirs ?? []).map(dir => gitResource(absoluteToolPath(cwd, dir))))
+    const writeHash = tool === 'write' && typeof args.content === 'string'
+      ? createHash('sha1').update(args.content).digest('hex') : undefined
+    return { files, gitKeys, writeHash, scan: SHELL_TOOLS.has(tool) && !shell?.complete }
+  }
+
+  private async executeTrackedTool<T extends { isError?: boolean }>(
+    sessionId: string, active: ActiveSessionEntry, id: string, name: string,
+    plan: PreparedWrite, signal: AbortSignal | undefined, execute: () => Promise<T>
+  ): Promise<T> {
+    const { files, gitKeys, scan } = plan
+    const { cwd } = active
+    const revisions = active.fileRevisions ??= new Map<string, string>()
+    if (name === 'read') {
+      const result = await execute()
+      if (!result.isError) for (const file of files) revisions.set(file.key, file.revision)
+      return result
+    }
+    const keys = [...files.map(file => file.key), ...gitKeys]
+    return this.writes.run(sessionId, keys, signal,
+      waiting => this.reportWaiting(sessionId, active, id, name, waiting), async () => {
+        if (this.activeSessions.get(sessionId) !== active) throw new Error('会话已结束')
+        const tfc = this.ensureTurnFileChangeState(active)
+        if (scan) {
+          // 同批并发 Shell 共用一次扫描；不让第二条命令在基线完成前先落盘。
+          if (!active.shellScan) {
+            active.scanWindow = this.writes.beginScan(cwd, sessionId)
+            active.preShellScanStartedAt = Date.now()
+            active.shellScan = active.scanWindow.ambiguous
+              ? Promise.resolve(null) : scanWorkspaceMetadata(cwd, { signal })
+          }
+          active.preShellWorkspaceSnapshot = await active.shellScan
+          active.shellWriteExecuted = true
+        }
+        const tracked = name === 'write_memory' ? [] : files.filter(file =>
+          !SHELL_TOOLS.has(name) || canTrackShellFile(cwd, file.path))
+        const captures = await Promise.all(tracked.map(async file => ({
+          norm: normalizeTrackedFilePath(cwd, file.path),
+          before: await captureBaselineWithContent(file.path),
+          capturedAt: Date.now()
+        })))
+        for (const file of files) {
+          const current = await fileRevision(file.path)
+          const expected = revisions.get(file.key) ?? file.revision
+          if (name !== 'write_memory' && current !== expected) {
+            throw new Error(`文件已被修改，请重新读取后再写入：${basename(file.path)}`)
           }
         }
-        entry.queue = remaining
-      }
-      this.pendingWriteLeases.delete(`${key}:${sessionId}`)
-      const count = entry.holders.get(sessionId) ?? 0
-      if (count === 0) {
-        if (entry.holders.size === 0 && entry.queue.length === 0) {
-          this.writeLeases.delete(key)
+        signal?.throwIfAborted()
+        // 工具开始时登记，等待中的调用如果被取消不会污染其他扫描窗口。
+        this.writes.exclude(files.flatMap(file => [file.key, pathKey(file.path)]), sessionId)
+        const result = await execute()
+        if (result.isError && !SHELL_TOOLS.has(name)) return result
+        for (const file of files) revisions.set(file.key, await fileRevision(file.path))
+        // 锁内记录实际结果，防止后一位写者的内容被当成本次写入的撤销目标。
+        for (const { norm, before, capturedAt } of captures) {
+          const target = await this.captureFileSnapshot(norm.absPath)
+          if (before.snapshot.sha1 === target.sha1) continue
+          // 无法预判路径的外部脚本可绕过文件队列，不能把其结果登记为本次 write。
+          if (plan.writeHash && target.sha1 !== plan.writeHash) continue
+          const display = active.fileChangeKeyMap?.get(norm.key) ?? norm.displayPath
+          const previous = tfc.target[display]
+          if (!tfc.baseline[display] || (previous && previous.sha1 !== before.snapshot.sha1)) {
+            // 重新读取并接受其他写者的新版本后，撤销基线也必须从这个版本开始。
+            active.fileChangeKeyMap?.set(norm.key, display)
+            tfc.baseline[display] = before.snapshot
+            active.baselineContents?.set(display, before.content)
+            active.baselineCapturedAt?.set(display, capturedAt)
+            tfc.files = tfc.files.filter(entry => entry.path !== display)
+            tfc.files.push({
+              path: display, name: norm.name, isNew: before.snapshot.sha1 === null,
+              ...(before.tooLarge ? { noBaselineBlob: true } : {}), added: 0, deleted: 0
+            })
+            notifyDiffReviewBaselineCapture(cwd, norm, before.content, sessionId)
+          }
+          tfc.target[display] = target
         }
-        continue
-      }
-      entry.holders.delete(sessionId)
-      while (entry.queue.length > 0 && entry.holders.size === 0) {
-        const next = entry.queue.shift()
-        if (!next) break
-        entry.holders.set(next.sessionId, 1)
-        this.emitWorkspaceLease(next.sessionId, entry.cwd, 'acquired')
-        next.grant()
-      }
-      if (entry.holders.size === 0 && entry.queue.length === 0) {
-        this.writeLeases.delete(key)
-      }
-    }
+        return result
+      })
   }
 
   // 跨会话文件写入时间线（回滚阻断用）：按 absKey 记录最近写入者；
@@ -2506,10 +2471,8 @@ export class AgentSessionService {
     active.fileChangeKeyMap = new Map()
     active.baselineContents = new Map()
     active.baselineCapturedAt = new Map()
-    active.pendingToolFiles = new Map()
-    active.pendingReviewCapture = new Map()
-    active.successfulMutationPaths = new Set()
-    active.pendingCaptures = []
+    active.shellScan = undefined
+    active.scanWindow = undefined
     active.preShellWorkspaceSnapshot = undefined
     active.preShellScanStartedAt = undefined
     active.shellWriteExecuted = false
@@ -2532,7 +2495,7 @@ export class AgentSessionService {
    */
   private scheduleFinalizeTurnFileChanges(sessionId: string, active: ActiveSessionEntry): void {
     const tfc = active.turnFileChanges
-    const pending = active.pendingCaptures ?? []
+    const scanWindow = active.scanWindow
     const keyMap = active.fileChangeKeyMap ?? new Map<string, string>()
     const baselineContents = active.baselineContents ?? new Map<string, Buffer | null | undefined>()
     const baselineCapturedAt = active.baselineCapturedAt ?? new Map<string, number>()
@@ -2546,18 +2509,14 @@ export class AgentSessionService {
     active.fileChangeKeyMap = undefined
     active.baselineContents = undefined
     active.baselineCapturedAt = undefined
-    active.pendingToolFiles = undefined
-    active.pendingReviewCapture = undefined
-    active.successfulMutationPaths = undefined
-    active.pendingCaptures = undefined
+    active.shellScan = undefined
+    active.scanWindow = undefined
     active.preShellWorkspaceSnapshot = undefined
     active.preShellScanStartedAt = undefined
     active.shellWriteExecuted = false
 
-    const hasTrackedWork =
-      Boolean(tfc && (tfc.files.length > 0 || pending.length > 0)) ||
-      (shellWriteExecuted && preShell instanceof Map)
-    if (!hasTrackedWork) return
+    const hasTrackedWork = Boolean(tfc?.files.length || (shellWriteExecuted && preShell instanceof Map))
+    if (!hasTrackedWork) return this.writes.endScan(scanWindow)
 
     const finalTfc: AgentTurnFileChanges = tfc ?? {
       files: [],
@@ -2570,12 +2529,6 @@ export class AgentSessionService {
     active.pendingFileChangePersist = prevPersist
       .catch(() => undefined)
       .then(async () => {
-        if (pending.length > 0) {
-          await Promise.race([
-            Promise.all(pending),
-            new Promise<unknown[]>((r) => setTimeout(() => r([]), 1500))
-          ])
-        }
         await this.finalizeAndPersistFileChanges(
           sessionId,
           cwd,
@@ -2585,41 +2538,12 @@ export class AgentSessionService {
           baselineCapturedAt,
           shellWriteExecuted ? preShell ?? null : null,
           preShellScanStartedAt,
+          scanWindow,
           turnIdx > 0 ? turnIdx : undefined
         )
       })
-      .then(() => undefined)
+      .finally(() => this.writes.endScan(scanWindow))
       .catch(() => undefined)
-  }
-
-  /** 登记一次 edit/write 工具的成功落盘（时间戳取事件处理时刻，紧随真实写盘之后）。 */
-  private registerToolFileWrite(sessionId: string, key: string): void {
-    const list = this.toolFileWrites.get(key) ?? []
-    list.push({ sessionId, timestamp: Date.now() })
-    // 有界簿记：每键保留最近 8 次；30 分钟前的写入对秒级扫描窗口无意义，顺手裁剪。
-    const cutoff = Date.now() - 30 * 60 * 1000
-    const pruned = list.filter((w) => w.timestamp >= cutoff).slice(-8)
-    this.toolFileWrites.set(key, pruned)
-    // 全局规模兜底（每键仅覆盖被 edit/write 动过的文件，正常远达不到）。
-    if (this.toolFileWrites.size > 8192) {
-      for (const [k, entries] of this.toolFileWrites) {
-        const alive = entries.filter((w) => w.timestamp >= cutoff)
-        if (alive.length === 0) this.toolFileWrites.delete(k)
-        else this.toolFileWrites.set(k, alive)
-      }
-    }
-  }
-
-  /**
-   * 扫描窗口 [scanStart, now] 内该文件是否被其他会话经 edit/write 工具写入过。
-   * 窗口右端开放到 now：登记时间戳必然 ≤ now 恒真；晚于扫描结束但早于归因检查
-   * 的写入一并排除——方向是漏归因（更安全），宁可漏不可错。
-   */
-  private hasForeignWriteInWindow(key: string, scanStart: number | undefined, selfSessionId: string): boolean {
-    if (scanStart === undefined) return false
-    const writes = this.toolFileWrites.get(key)
-    if (!writes) return false
-    return writes.some((w) => w.sessionId !== selfSessionId && w.timestamp >= scanStart)
   }
 
   private async finalizeAndPersistFileChanges(
@@ -2631,13 +2555,14 @@ export class AgentSessionService {
     baselineCapturedAt: Map<string, number>,
     preShell: Map<string, WorkspaceFileMeta> | null,
     preShellScanStartedAt: number | undefined,
+    scanWindow: ScanWindow | undefined,
     turnIndex?: number
   ): Promise<void> {
     const resolvedCwd = resolve(cwd)
 
-    if (preShell) {
+    if (preShell && scanWindow && !scanWindow.ambiguous) {
       const postShell = await scanWorkspaceMetadata(resolvedCwd, { captureContent: false })
-      if (postShell) {
+      if (postShell && !scanWindow.ambiguous) {
         const diff = diffWorkspaceMetadata(preShell, postShell)
 
         // Derive the pre-turn baseline for a scan-relative path from the
@@ -2684,19 +2609,17 @@ export class AgentSessionService {
           kind: 'added' | 'modified' | 'deleted'
         ): Promise<void> => {
           const norm = normalizeTrackedFilePath(resolvedCwd, relPath)
-          // 并行写者污染排除：扫描窗口内该文件被其他会话经 edit/write
-          // 工具写入过，则变更归真正写者（其工具追踪已独立捕获），本会话跳过归因。
-          // 跳过整条归因（含本 shell 可能确实写过的情形）——漏归因是更安全的失败
-          // 方向，错归因会让安全撤销把他人成果回滚到不属于它的基线。
-          // 排除仅限 added/modified：删除型没有写者登记可言。
-          // 本会话 edit/write 已在 keyMap 中的文件（existingDisplay 分支）不受影响——
-          // 那是我方写者身份本身，归因本就正确。
-          if (kind !== 'deleted' && this.hasForeignWriteInWindow(norm.key, preShellScanStartedAt, sessionId)) return
+          // 包括删除：另一个会话的直接写入、撤销都不能转为本次 Shell 的变更。
+          if (scanWindow.ambiguous || scanWindow.excluded.has(pathKey(norm.absPath))) return
+          const snap = await this.captureFileSnapshot(norm.absPath)
+          if (scanWindow.ambiguous || scanWindow.excluded.has(pathKey(norm.absPath))) return
+          const post = postShell.get(relPath)
+          if (post ? snap.mtimeMs !== post.mtimeMs || snap.size !== post.size : snap.sha1 !== null) return
           const existingDisplay = keyMap.get(norm.key)
           if (existingDisplay) {
             // Already tracked by an explicit file tool in this turn — refresh target snapshot
             // in case a subsequent shell command modified or deleted the same file.
-            tfc.target[existingDisplay] = await this.captureFileSnapshot(norm.absPath)
+            tfc.target[existingDisplay] = snap
 
             // Decide whether the captured edit baseline predates the shell scan.
             // Baselines captured before the scan started are by definition the
@@ -2731,7 +2654,7 @@ export class AgentSessionService {
               sha1: null
             }
             baselineContents.set(norm.displayPath, null)
-            tfc.target[norm.displayPath] = await this.captureFileSnapshot(norm.absPath)
+            tfc.target[norm.displayPath] = snap
             // Diff Review 审阅基线：shell 新建文件按创建型审阅捕获（null 基线）。
             notifyDiffReviewBaselineCapture(resolvedCwd, norm, null, sessionId)
             tfc.files.push({
@@ -2761,7 +2684,6 @@ export class AgentSessionService {
               deleted: 0
             })
           } else {
-            const snap = await this.captureFileSnapshot(norm.absPath)
             if (snap.sha1 === null) return
             const fromScan = scanBaseline(relPath, norm.absPath)
             tfc.baseline[norm.displayPath] = fromScan.snapshot
@@ -2788,6 +2710,7 @@ export class AgentSessionService {
       }
     }
 
+    this.writes.endScan(scanWindow)
     const finalFiles: AgentTurnFileChanges['files'] = []
     const finalBaseline: Record<string, AgentFileSnapshot> = {}
     const finalTarget: Record<string, AgentFileSnapshot> = {}
@@ -2812,6 +2735,8 @@ export class AgentSessionService {
           afterBuf = null
         }
       }
+      // 读回内容与锁内快照不一致时，不能把后续写者的字节存为重做内容。
+      if (!isDeleted && (!afterBuf || createHash('sha1').update(afterBuf).digest('hex') !== targetSnap.sha1)) continue
       targetContents.set(entry.path, afterBuf)
 
       const beforeBuf = baselineContents.get(entry.path)
@@ -2906,7 +2831,7 @@ export class AgentSessionService {
 
       for (const nf of finalFiles) {
         const prevFile = mergedFilesMap.get(nf.path)
-        if (!prevFile) {
+        if (!prevFile || mergedTarget[nf.path]?.sha1 !== finalBaseline[nf.path]?.sha1) {
           mergedFilesMap.set(nf.path, nf)
           mergedBaseline[nf.path] = finalBaseline[nf.path]
           mergedTarget[nf.path] = finalTarget[nf.path]
@@ -3038,12 +2963,7 @@ export class AgentSessionService {
     await this.atomicWriteFile(metaPath, Buffer.from(JSON.stringify(meta, null, 2), 'utf8'))
   }
 
-  private async loadFileChanges(
-    sessionId: string
-  ): Promise<
-    | (AgentTurnFileChanges & { cwd?: string; blobs?: Record<string, string>; updatedAt?: number })
-    | null
-  > {
+  private async loadFileChanges(sessionId: string): Promise<FileChangeMeta | null> {
     try {
       const raw = await readFile(join(this.fileChangesDir(sessionId), 'index.json'), 'utf8')
       return JSON.parse(raw)
@@ -3232,7 +3152,19 @@ export class AgentSessionService {
     const rawCwd = meta.cwd ?? active?.cwd ?? ''
     const cwd = rawCwd ? resolve(rawCwd) : ''
     if (!cwd) return '无法确定工作目录'
+    const keys = await Promise.all(pendingFiles.map(file => resourceKey(resolveTrackedAbsolutePath(cwd, file.path))))
+    return this.writes.run(sessionId, keys, undefined, () => undefined, async () => {
+      if (active?.isRunning) return '任务正在运行，请先停止'
+      this.writes.exclude(keys)
+      const error = await this.revertLocked(sessionId, cwd, meta, pendingFiles)
+      if (!error) for (const key of keys) active?.fileRevisions?.delete(key)
+      return error
+    })
+  }
 
+  private async revertLocked(
+    sessionId: string, cwd: string, meta: FileChangeMeta, pendingFiles: AgentTurnFileChanges['files']
+  ): Promise<string | null> {
     // Validate every in-scope file first, then apply. Files may legitimately
     // already match their baseline (user reverted one manually, or a previous
     // attempt failed partway) — treating that as satisfied instead of a
@@ -3385,7 +3317,19 @@ export class AgentSessionService {
     const rawCwd = meta.cwd ?? active?.cwd ?? ''
     const cwd = rawCwd ? resolve(rawCwd) : ''
     if (!cwd) return '无法确定工作目录'
+    const keys = await Promise.all(undoneFiles.map(file => resourceKey(resolveTrackedAbsolutePath(cwd, file.path))))
+    return this.writes.run(sessionId, keys, undefined, () => undefined, async () => {
+      if (active?.isRunning) return '任务正在运行，请先停止'
+      this.writes.exclude(keys)
+      const error = await this.reapplyLocked(sessionId, cwd, meta, undoneFiles)
+      if (!error) for (const key of keys) active?.fileRevisions?.delete(key)
+      return error
+    })
+  }
 
+  private async reapplyLocked(
+    sessionId: string, cwd: string, meta: FileChangeMeta, undoneFiles: AgentTurnFileChanges['files']
+  ): Promise<string | null> {
     // Validate first, then apply — same idempotent semantics as revert:
     // files already at target count as satisfied so partial retries complete.
     interface PlannedWrite {
@@ -3548,7 +3492,10 @@ export class AgentSessionService {
     const approvalAttribution: ApprovalAttribution | undefined = worker
       ? { workerId: worker.workerId, workerSessionId: sessionId, workerMeta: { ...worker.workerMeta } }
       : undefined
-    session.agent.beforeToolCall = async (context) => {
+    // pi 先依次准备整批工具，再并行 execute。准备期间持锁会让反序批次互等。
+    const prepared = new Map<string, PreparedWrite>()
+    const wrapped = new WeakSet<object>()
+    session.agent.beforeToolCall = async (context, signal) => {
       const active = this.activeSessions.get(sessionId)
       const currentMode = active?.permissionMode ?? 'auto'
 
@@ -3560,6 +3507,7 @@ export class AgentSessionService {
       if (activeBefore) {
         activeBefore.pendingApprovalCount = (activeBefore.pendingApprovalCount ?? 0) + 1
       }
+      let shellWrites: ShellWrites | undefined
       let check: Awaited<ReturnType<PermissionEngine['checkOrRequestApproval']>>
       try {
         // 三段式审批管线：规则评估（硬性拒绝/白名单/AST 分析）→ 灰色地带优先走
@@ -3571,6 +3519,7 @@ export class AgentSessionService {
           args,
           cwd
         )
+        shellWrites = evaluation.shellWrites
         if (evaluation.allowed) {
           check = { allowed: true, readOnlyCommand: evaluation.readOnlyCommand }
         } else if (!evaluation.needsApproval) {
@@ -3624,90 +3573,26 @@ export class AgentSessionService {
         }
       }
 
-      // 同工作区写锁：修改型工具/非只读 Shell 在基线捕获前取锁，
-      // 同 cwd 其他会话的修改操作自动排队（前端经 agent:workspace-lease 获提示）。
-      // 锁在 tool_execution_end 释放；abort/agent_end/淘汰有兜底释放。
-      // write_memory 显式入列：它改写 AGENTS.md 索引区，与普通 write/edit 对同一文件
-      // 的编辑存在跨会话写竞态——进程内 fileLock 只串行 write_memory 自身，
-      // 必须经工作区写锁与 pi 的 edit 工具互斥。不入 FILE_MUTATION_TOOLS：
-      // 该集合还驱动基线捕获（依赖 args.path，write_memory 没有）。
-      const needsWriteLease =
-        FILE_MUTATION_TOOLS.has(toolName) ||
-        toolName === 'write_memory' ||
-        (SHELL_TOOLS.has(toolName) && !check.readOnlyCommand)
-      if (needsWriteLease) {
-        try {
-          await this.acquireWriteLease(sessionId, cwd, context.toolCall.name)
-          if (context.toolCall.id) {
-            const holder = this.activeSessions.get(sessionId)
-            if (holder) {
-              holder.leaseByToolCall ??= new Map()
-              holder.leaseByToolCall.set(context.toolCall.id, cwd)
+      if (!active || signal?.aborted) return { block: true, reason: '会话已结束' }
+      if (toolName === 'read' || FILE_MUTATION_TOOLS.has(toolName) || toolName === 'write_memory' ||
+          (SHELL_TOOLS.has(toolName) && !check.readOnlyCommand)) {
+        const tool = context.context.tools?.find(item => item.name === context.toolCall.name)
+        if (!tool) return { block: true, reason: '找不到待执行工具' }
+        const plan = await this.prepareWrite(cwd, toolName, args, shellWrites)
+        prepared.set(context.toolCall.id, plan)
+        if (!wrapped.has(tool)) {
+          const execute = tool.execute.bind(tool)
+          tool.execute = async (id, params, abort, update) => {
+            const pending = prepared.get(id)
+            const run = () => execute(id, params, abort, update)
+            if (!pending) {
+              if (SHELL_TOOLS.has(toolName) || toolName === 'read') return run()
+              throw new Error('缺少写入上下文，请重试')
             }
+            prepared.delete(id)
+            return this.executeTrackedTool(sessionId, active, id, toolName, pending, abort, run)
           }
-        } catch {
-          // 锁等待被拒绝（会话已销毁等）：放行并按无锁执行，宁可退化为旧行为
-        }
-      }
-
-      // Capture baseline snapshots *after* the permission check passes and
-      // *before* the tool mutates the file. The hook is awaited by pi-agent,
-      // so the write cannot start until the baseline bytes/metadata are captured.
-      if (active) {
-        if (FILE_MUTATION_TOOLS.has(toolName)) {
-          const rawFilePath =
-            (args.path as string | undefined) ??
-            (args.filePath as string | undefined) ??
-            (args.file_path as string | undefined)
-          if (rawFilePath) {
-            const tfc = this.ensureTurnFileChangeState(active)
-            active.fileChangeKeyMap ??= new Map()
-            active.baselineContents ??= new Map()
-            const norm = normalizeTrackedFilePath(active.cwd, rawFilePath)
-            let displayPath = active.fileChangeKeyMap.get(norm.key)
-            if (!displayPath) {
-              displayPath = norm.displayPath
-              active.fileChangeKeyMap.set(norm.key, displayPath)
-              const captured = await captureBaselineWithContent(norm.absPath)
-              tfc.baseline[displayPath] = captured.snapshot
-              active.baselineContents.set(displayPath, captured.content)
-              active.baselineCapturedAt ??= new Map()
-              active.baselineCapturedAt.set(displayPath, Date.now())
-              // Diff Review 审阅基线：同一时刻快照只暂存内存，绝不在此持久化/广播——
-              // 此刻编辑尚未落盘，惰性消亡检测会把"原文 == 基线"误判为无差异并误杀记录。
-              // 持久化推迟到 tool_execution_end（变更确认落盘后）；undefined（快照缺失/超限）
-              // 不暂存（fail-closed，notify 侧同样跳过）。与 per-turn 基线存储分离，幂等首写者胜出。
-              if (captured.content !== undefined && context.toolCall.id) {
-                active.pendingReviewCapture ??= new Map()
-                active.pendingReviewCapture.set(context.toolCall.id, {
-                  displayPath: norm.displayPath,
-                  absPath: norm.absPath,
-                  content: captured.content
-                })
-              }
-              tfc.files.push({
-                path: displayPath,
-                name: norm.name,
-                isNew: captured.snapshot.sha1 === null,
-                ...(captured.tooLarge ? { noBaselineBlob: true } : {}),
-                added: 0,
-                deleted: 0
-              })
-            }
-            if (context.toolCall.id) {
-              active.pendingToolFiles ??= new Map()
-              active.pendingToolFiles.set(context.toolCall.id, displayPath)
-            }
-          }
-        } else if (SHELL_TOOLS.has(toolName) && !check.readOnlyCommand) {
-          this.ensureTurnFileChangeState(active)
-          // Take at most one lightweight workspace metadata snapshot per user turn,
-          // right before the first non-read-only shell command executes.
-          if (active.preShellWorkspaceSnapshot === undefined) {
-            active.preShellScanStartedAt = Date.now()
-            active.preShellWorkspaceSnapshot = await scanWorkspaceMetadata(active.cwd)
-          }
-          active.shellWriteExecuted = true
+          wrapped.add(tool)
         }
       }
 
@@ -3757,11 +3642,8 @@ export class AgentSessionService {
             event.type === 'agent_end' && Boolean((event as { willRetry?: boolean }).willRetry)
           if (!willRetry) {
             active.isRunning = false
-            // 运行结束兜底释放本会话全部写锁（abort/异常路径 tool_execution_end 可能缺席）。
-            if (active.leaseByToolCall && active.leaseByToolCall.size > 0) {
-              active.leaseByToolCall.clear()
-              this.releaseAllWriteLeasesForSession(sessionId)
-            }
+            prepared.clear()
+            this.writes.cancelSession(sessionId)
             this.scheduleFinalizeTurnFileChanges(sessionId, active)
           }
           if (event.type === 'agent_end' && active.providerId) {
@@ -3865,73 +3747,7 @@ export class AgentSessionService {
           // across those sub-turns belong to the same user-visible reply.
           this.ensureTurnFileChangeState(active)
         } else if (event.type === 'tool_execution_end') {
-          // 写锁按 toolCallId 精确释放（无论文件追踪状态如何）。
-          if (event.toolCallId && active.leaseByToolCall?.has(event.toolCallId)) {
-            const leaseCwd = active.leaseByToolCall.get(event.toolCallId)
-            active.leaseByToolCall.delete(event.toolCallId)
-            if (leaseCwd) this.releaseWriteLease(sessionId, leaseCwd)
-          }
-          const toolName = (event.toolName || '').toLowerCase()
-          if (FILE_MUTATION_TOOLS.has(toolName) && active.turnFileChanges) {
-            const displayPath = event.toolCallId
-              ? active.pendingToolFiles?.get(event.toolCallId)
-              : undefined
-            if (event.toolCallId) active.pendingToolFiles?.delete(event.toolCallId)
-            // Diff Review 审阅基线落盘后出生：tool_execution_end 意味着编辑已写入磁盘，
-            // 此刻持久化记录后任何 list 惰性比对面对的都是 mutation 后状态，竞态结构性消除。
-            // isError（写入失败/无变更）不创建记录；暂存无论成败都清理防泄漏。
-            // 已知边界：abort 恰好发生在写盘之后且 tool_execution_end 缺席时，该次变更不进审阅
-            // （false negative，比编辑落地前误杀记录的 false positive 消亡安全）。
-            if (event.toolCallId && active.pendingReviewCapture?.has(event.toolCallId)) {
-              const stash = active.pendingReviewCapture.get(event.toolCallId)
-              active.pendingReviewCapture.delete(event.toolCallId)
-              if (!event.isError && stash) {
-                notifyDiffReviewBaselineCapture(
-                  active.cwd,
-                  { displayPath: stash.displayPath, absPath: stash.absPath },
-                  stash.content,
-                  sessionId
-                )
-              }
-            }
-            if (!event.isError && displayPath && active.turnFileChanges.baseline[displayPath]) {
-              // 成功落盘同步置位（先于异步 capture）：isError 回滚据此判定"已有成功者"。
-              active.successfulMutationPaths ??= new Set()
-              active.successfulMutationPaths.add(displayPath)
-              // 异写者排除登记：扫描窗口归因时据此跳过其他会话写入的文件。
-              // displayPath 已是 canonical 形态，再归一化只为取出与 scan-diff 同源的 key。
-              this.registerToolFileWrite(sessionId, normalizeTrackedFilePath(active.cwd, displayPath).key)
-              // Capture the tfc reference *now* — the async .then must not re-read
-              // active.turnFileChanges, which may be detached on agent_end/abort.
-              const tfc = active.turnFileChanges
-              const abs = resolveTrackedAbsolutePath(active.cwd, displayPath)
-              const capture = this.captureFileSnapshot(abs)
-                .then((snap) => {
-                  tfc.target[displayPath] = snap
-                })
-                .catch(() => undefined)
-              active.pendingCaptures = active.pendingCaptures ?? []
-              active.pendingCaptures.push(capture)
-            }
-            // isError 回滚本回合该文件的追踪状态：pi-agent edit/write 工具在写入前完成全部
-            // 校验与内存计算（overlap 校验 throw 早于唯一一次 writeFile），isError 即未落盘。
-            // 若该文件本回合尚无成功落盘（successfulMutationPaths 同步标记未命中），完整回滚捕获路径——
-            // 否则首次调用失败后 keyMap 命中会跳过再捕获，后续成功调用没有暂存可消费，
-            // 整个文件的审阅记录永久失明（多 edit overlap 是模型高频错误模式）。
-            // 成功调用后的失败（标记已置位）不回滚：审阅基线已由成功者正确出生，
-            // 即使失败者存在假设性部分写入，finalize 的 target 快照与逐字节比对也会如实吸收。
-            if (event.isError && displayPath && active.turnFileChanges) {
-              const tfc = active.turnFileChanges
-              if (!active.successfulMutationPaths?.has(displayPath)) {
-                const norm = normalizeTrackedFilePath(active.cwd, displayPath)
-                active.fileChangeKeyMap?.delete(norm.key)
-                tfc.files = tfc.files.filter((entry) => entry.path !== displayPath)
-                delete tfc.baseline[displayPath]
-                active.baselineContents?.delete(displayPath)
-                active.baselineCapturedAt?.delete(displayPath)
-              }
-            }
-          }
+          prepared.delete(event.toolCallId)
         }
       }
 
@@ -4031,7 +3847,8 @@ export class AgentSessionService {
       const busy = this.isSessionBusyEntry(entry, id)
       if (busy) continue
       this.clearPendingMessageUpdate(id)
-      this.releaseAllWriteLeasesForSession(id)
+      this.writes.endScan(entry.scanWindow)
+      this.writes.cancelSession(id)
       try {
         entry.unsubscribe()
       } catch {
@@ -5155,16 +4972,10 @@ export class AgentSessionService {
           abortedAt: Date.now()
         }
       }
-      // 提前释放写锁：abort 后 agent_end 兜底仍在，但早释放能让同工作区
-      // 其他会话的排队工具尽快继续，不必等 pi 的收尾事件到达。
-      if (active.leaseByToolCall && active.leaseByToolCall.size > 0) {
-        active.leaseByToolCall.clear()
-      }
-      this.releaseAllWriteLeasesForSession(sessionId)
-      // Flush any in-flight file-change record so the card still reflects
-      // the edits that already happened before the abort.
-      this.scheduleFinalizeTurnFileChanges(sessionId, active)
+      // 只移除等待项，执行中的资源由 execute 的 finally 在实际停写后释放。
+      this.writes.cancelSession(sessionId)
       await active.session.abort()
+      this.scheduleFinalizeTurnFileChanges(sessionId, active)
 
       // Recover queued (not yet delivered) steering/follow-up texts back to
       // the composer AFTER abort succeeded, so a failed abort doesn't lose them.
@@ -5492,7 +5303,7 @@ export class AgentSessionService {
 
   public async deleteSession(sessionId: string): Promise<void> {
     this.clearPendingMessageUpdate(sessionId)
-    this.releaseAllWriteLeasesForSession(sessionId)
+    this.writes.cancelSession(sessionId)
     this.pinnedSessions.delete(sessionId)
     this.sessionOwners.delete(sessionId)
     // 会话删除后未读标记失去意义，一并清除（幂等：不在集合时不发广播）。
@@ -5517,6 +5328,7 @@ export class AgentSessionService {
       } catch {
         // intentionally ignored
       }
+      this.writes.endScan(active.scanWindow)
       active.unsubscribe()
       // dispose 不会关闭 MCP transport。
       void closeMcpTransports(sessionId)

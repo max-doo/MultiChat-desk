@@ -332,18 +332,12 @@ export interface AgentEditorContext {
   isDirty?: boolean
 }
 
-/**
- * 同工作区写锁（Workspace Write Lease）状态事件。
- * 同一 cwd 同一时刻至多一个 Agent 会话执行写入/Shell 修改型工具；
- * 其余同目录会话的修改型工具排队等待，前端据此提示用户。
- */
+/** 文件或 Git 仓库写入排队。acquired 表示该会话已无等待项（含取消、超时）。 */
 export interface AgentWorkspaceLeaseEvent {
   sessionId: string
   cwd: string
   status: 'waiting' | 'acquired'
   toolName?: string
-  /** waiting 状态附带：当前持锁会话（同应用内 ID，无敏感信息）。 */
-  holderSessionId?: string
 }
 
 /** 会话级独立配置（替代全局 electron-store 覆盖）；resume 响应原样回传实际生效值。 */

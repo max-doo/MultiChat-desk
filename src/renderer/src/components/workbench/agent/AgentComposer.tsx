@@ -506,11 +506,10 @@ export function AgentComposer(): JSX.Element {
         <div className="mb-2 flex justify-end">
           <span
             className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border border-sky-200 bg-sky-50/80 px-2.5 py-1 text-caption text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300"
-            title="同工作区另一 Agent 正在执行写入，本工具已排队等待"
           >
             <AppIcon name="progress_activity" size={12} className="shrink-0 animate-spin text-sky-500" />
             <span className="truncate">
-              同工作区另一 Agent 正在写入，{workspaceLease.toolName || '当前工具'}排队等待中
+              {workspaceLease.toolName || '当前工具'} 等待写入
             </span>
           </span>
         </div>

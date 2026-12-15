@@ -120,7 +120,7 @@ export interface SubagentServiceDeps {
   maxForegroundPerParent?: number
   /** 单会话只读型后台 Worker 配额（不争写锁，可高并发）。 */
   maxBackgroundReadonlyPerParent?: number
-  /** 单会话写入型后台 Worker 配额（与同 cwd 写锁串行）。 */
+  /** 单会话写入型后台 Worker 配额。 */
   maxBackgroundWritablePerParent?: number
   maxSpawnsPerRun?: number
   consumedRetentionMs?: number
@@ -140,7 +140,7 @@ const DEFAULT_MAX_CONCURRENT = 14
  * 单会话配额按交付方式与负载分类。前台最多 4 个：父 Agent 在同一消息里并行发起的
  * 工具调用常见于 4 个以内的侦察/审查批次，排队超过 4 个只会让父 loop 多等一轮。
  * 后台只读型（scout/reviewer/oracle）不取写锁，瓶颈是模型响应；写入型
- * （worker/general）共享同 cwd 写锁，并发再高也只是互相等锁。
+ * （worker/general）按目标文件或 Git 仓库协调，配额独立于文件写锁。
  *
  * 单会话上限之和（4 + 6 + 2 = 12）小于全局槽位（14）——单个会话不能吃满全局，
  * 多侧边栏实例并存时始终给后到的会话留 2 个执行位。

@@ -50,6 +50,11 @@ const SKIP_SCAN_DIRS = new Set([
   '.vscode'
 ])
 
+export function canTrackShellFile(cwd: string, path: string): boolean {
+  const rel = relative(cwd, path)
+  return !!rel && !isAbsolute(rel) && !rel.split(/[\\/]/).some(part => part === '..' || SKIP_SCAN_DIRS.has(part))
+}
+
 export interface NormalizedTrackedPath {
   key: string
   displayPath: string
