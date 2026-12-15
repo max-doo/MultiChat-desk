@@ -16,6 +16,10 @@ export interface BrowserDownloadItem {
   receivedBytes: number
   state: BrowserDownloadState
   startedAt: number
+  /** 进入终态（completed / cancelled / interrupted）时的时间戳 */
+  completedAt?: number
+  /** 因目标目录已存在同名或并发冲突而自动编号重命名 */
+  autoRenamed?: boolean
 }
 
 export interface BrowserDownloadsChangedEvent {

@@ -717,6 +717,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **Electron webview 发声检测（E42 实证）**：`media-started-playing`/`media-paused` 按每个媒体元素逐次派发、无配对关系且不含静音信息——多音源页面一次 pause 不代表停止发声，不能用这两个事件计数维护"是否在播"状态。`isCurrentlyAudible()` 才是聚合信号（天然涵盖多音源、静音、WebAudio），翻转收敛约 0.4–1s。正确姿势：media 事件即时复查 + 350ms 短延迟补查 + 1s 轮询兜底（跨文档导航/休眠导航 about:blank/LRU 卸载全部自动归零，无需专门清理）。注意 `data:text/html` 导航会被 useWebviewLifecycle 的 handleDomReady 当作 Chromium 内部错误页弹「无法连接」覆层（这是错误页判定的既有边界，因为 Chromium 网络错误页正是 data:text/html），用 data: 页做音频/页面类验收夹具会撞上覆层干扰，改用本地 http server 夹具。
 
+- **浏览器下载跃迁即时推送与 PDF 查看器秒下反馈（E45 实证）**：Chromium PDF 查看器（`chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai` OOPIF）的 `CR-ICON-BUTTON#save` 会直接在所在 `<webview>` 触发 `will-download`；因文档已在缓存中，从开始到 `done('completed')` 实测仅 57–184ms。若主进程 `BrowserDownloadService` 对所有通知统一做 200ms 节流、且渲染层只对 `progressing` 弹反馈，首次广播就已经是 `completed` 而被完全吞掉。必须拆分「状态跃迁（`will-download`/终态/清理）`broadcastNow()` 即时推送」与「仅 `progressing` 进度帧 200ms 节流」，并在渲染层共享单例对比前后状态识别 `instant-completed` 跃迁；同时首次挂载按钮时靠 `useLayoutEffect` 测量非零 `anchorRect` 且结合 `surfaceVisible` 门控，防止首帧空 ref 漏弹及隐藏保活宿主弹到左上角。另外，`setWindowOpenHandler` 对 `browser` 型 webview 的 `blob:`/`data:` 弹窗需转原 `webContents.downloadURL` 后 `deny`，否则会被 `http(s)` 外链路由器静默丢弃；右键「图片另存为」临时 `will-download` 监听需用 `prependListener` 抢先设路径。
+
 ### 任务分配、辩论与 API
 
 - **模型切换必须携带业务上下文**：复用 Webview 面板时显式区分 `productMode`、slot 与窗口来源，防止全局模型选择污染其他面板。避免用永久 ref 加载锁阻断必要生命周期更新；核对当前 Webview Hooks 与调用点。任务和辩论通过 `slot-N` 的 Webview ref 发送，优先复用共享自动化脚本；任务拆解的请求取消由 `split-task` / `abort-split-task` 及 `currentTaskSplitAbortController` 管理，当前不存在 `generate-summary` 全局中止器。

@@ -322,6 +322,7 @@ function KbBrowserSurfaceInner({
           zoom={zoom}
           searchEngine={searchEngine}
           ownsWcId={ownsWcId}
+          surfaceVisible={surfaceVisible}
         />
         {/* 内容区：标签 webview 池 + 起始页。
             visible 语义 = 宿主在屏且为当前活动标签——编辑区切到文件标签时

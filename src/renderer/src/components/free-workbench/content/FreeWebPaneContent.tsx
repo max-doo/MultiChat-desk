@@ -62,6 +62,7 @@ function FreeWebPaneContentInner({
   const searchEngine = useFreeWorkbenchStore((s) => s.webSearchEngine)
   const setWebSearchEngine = useFreeWorkbenchStore((s) => s.setWebSearchEngine)
   const maximized = useFreeWorkbenchStore((s) => s.maximizedPaneId === paneId)
+  const surfaceVisible = useFreeWorkbenchStore((s) => !s.maximizedPaneId || s.maximizedPaneId === paneId)
   const toggleMaximize = useFreeWorkbenchStore((s) => s.toggleMaximize)
 
   const lru = useWebTabLRU(pane)
@@ -284,6 +285,7 @@ function FreeWebPaneContentInner({
         maximized={maximized}
         onToggleMaximize={() => toggleMaximize(paneId)}
         ownsWcId={ownsWcId}
+        surfaceVisible={surfaceVisible}
       />
 
       {/* ── 内容区：标签 webview 池（宽限期内保活）+ 起始页 ── */}

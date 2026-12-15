@@ -447,7 +447,7 @@ ipcMain.handle('browser-permissions:reset-origin', (_event, origin: unknown) => 
 })
 
 // ── browser-downloads:* 通道族：浏览器面板下载列表与操作（P1-2）──
-// 变更推送由主进程经 browser-downloads:changed 广播（200ms 节流），
+// 状态跃迁即时推送、进度帧 200ms 节流（browser-downloads:changed），
 // 这里只承载查询与动作回执。
 ipcMain.handle('browser-downloads:list', () => {
     try {
@@ -475,20 +475,27 @@ ipcMain.handle('browser-downloads:open', async (_event, id: unknown) => {
     if (typeof id !== 'string' || !id) return { success: false, error: 'id 参数缺失' }
     return (await browserDownloadService.openFile(id))
         ? { success: true }
-        : { success: false, error: '文件不可用' }
+        : { success: false, error: '文件已移动或删除' }
 })
 
 ipcMain.handle('browser-downloads:show-in-folder', (_event, id: unknown) => {
     if (typeof id !== 'string' || !id) return { success: false, error: 'id 参数缺失' }
     return browserDownloadService.showInFolder(id)
         ? { success: true }
-        : { success: false, error: '文件不存在' }
+        : { success: false, error: '文件已移动或删除' }
 })
 
 ipcMain.handle('browser-downloads:open-folder', async () => {
     return (await browserDownloadService.openDownloadsFolder())
         ? { success: true }
         : { success: false, error: '下载目录不可用' }
+})
+
+ipcMain.handle('browser-downloads:remove', (_event, id: unknown) => {
+    if (typeof id !== 'string' || !id) return { success: false, error: 'id 参数缺失' }
+    return browserDownloadService.remove(id)
+        ? { success: true }
+        : { success: false, error: '下载不存在或正在进行中' }
 })
 
 ipcMain.handle('browser-downloads:clear', () => {

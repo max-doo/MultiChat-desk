@@ -47,6 +47,8 @@ export interface BrowserAddressBarProps {
   onToggleMaximize?: () => void
   /** 下载气泡归属判定：只有发起下载的浏览器界面自动展开气泡（P1-2） */
   ownsWcId: (wcId: number) => boolean
+  /** 宿主当前是否在屏可见：隐藏保活状态下抑制自动弹出并收起浮层 */
+  surfaceVisible?: boolean
 }
 
 function BrowserAddressBarInner({
@@ -61,7 +63,8 @@ function BrowserAddressBarInner({
   searchEngine,
   maximized = false,
   onToggleMaximize,
-  ownsWcId
+  ownsWcId,
+  surfaceVisible = true
 }: BrowserAddressBarProps): JSX.Element {
   const { applyZoomStep } = zoom
   const pillRef = useRef<HTMLDivElement | null>(null)
@@ -326,7 +329,7 @@ function BrowserAddressBarInner({
         <WebClipActions adapter={clipAdapter} url={activeTab?.url} isHibernated={activeTab?.isHibernated} />
 
         {/* 下载按钮（P1-2）：本次运行首个下载后出现，位于剪藏之后、系统浏览器之前 */}
-        <BrowserDownloadsButton ownsWcId={ownsWcId} />
+        <BrowserDownloadsButton ownsWcId={ownsWcId} surfaceVisible={surfaceVisible} />
 
         <button
           type="button"

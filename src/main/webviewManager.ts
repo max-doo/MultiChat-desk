@@ -1801,6 +1801,14 @@ export function registerWebviewHandlers(webContents: Electron.WebContents): void
         // 浏览器型面板：window.open / target=_blank 弹窗转面板内新开标签（渲染层路由），
         // 与点击拦截器的 __OPEN_LINK__ 浏览器分支保持同一语义。
         if (getWebviewKind(webContents.id) === 'browser') {
+            if (/^(blob:|data:)/i.test(details.url)) {
+                setImmediate(() => {
+                    if (!webContents.isDestroyed()) {
+                        webContents.downloadURL(details.url)
+                    }
+                })
+                return { action: 'deny' }
+            }
             const owner = BrowserWindow.fromWebContents(webContents.hostWebContents ?? webContents) || mainWindow
             if (owner && !owner.isDestroyed()) {
                 // disposition 透传（Chrome 对齐）：background-tab（Ctrl/中键点击）后台打开，
@@ -2632,7 +2640,8 @@ async function saveWebviewImage(wc: Electron.WebContents, owner: BrowserWindow, 
     // 下载通常数秒内发起；超时仍未命中视为流程中断，摘除监听
     const downloadWatchdog = setTimeout(cleanup, 15_000)
     wc.once('destroyed', cleanup)
-    sharedSession.on('will-download', onDownload)
+    // prependListener 保证先于 BrowserDownloadService 设置保存路径，使后者读到 getSavePath() 非空后跳过
+    sharedSession.prependListener('will-download', onDownload)
     try {
         wc.downloadURL(url)
     } catch (error) {

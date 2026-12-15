@@ -743,11 +743,13 @@ const api = {
       ipcRenderer.invoke('browser-downloads:show-in-folder', id),
     openFolder: (): Promise<{ success: boolean; error?: string }> =>
       ipcRenderer.invoke('browser-downloads:open-folder'),
+    remove: (id: string): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('browser-downloads:remove', id),
     clear: (): Promise<{ success: boolean; error?: string }> =>
       ipcRenderer.invoke('browser-downloads:clear')
   },
 
-  /** 主进程节流的下载变更推送（200ms），驱动下载按钮与气泡列表 */
+  /** 主进程推送的下载变更（状态跃迁即时推送，进度帧 200ms 节流），驱动下载按钮与气泡列表 */
   onBrowserDownloadsChanged: (cb: (event: BrowserDownloadsChangedEvent) => void): (() => void) => {
     const handler = (_e: Electron.IpcRendererEvent, payload: BrowserDownloadsChangedEvent): void => cb(payload)
     ipcRenderer.on('browser-downloads:changed', handler)

@@ -5,7 +5,7 @@
 //   网页直接触发的下载不弹对话框，直接存系统「下载」文件夹，同名自动编号（Chrome 语义）；
 // - 与其他下载监听共存：item.getSavePath() 已有值（图片另存为）、生图批量上下文、
 //   Agent 写动作观察窗口激活时跳过——「另存为」与 AI 侧下载维持原路径；
-// - 内存保存最近 100 条记录（不跨重启持久化），变更经 200ms 节流广播 browser-downloads:changed。
+// - 内存保存最近 100 条记录（不跨重启持久化），状态跃迁即时推送、进度帧 200ms 节流广播 browser-downloads:changed。
 //
 // 时序约束：setSavePath 必须在 will-download 监听内同步调用，因此下载目录在 init 时
 // 预创建，监听内仅用 existsSync/mkdirSync 兜底；创建失败当次回退系统保存对话框。
@@ -96,16 +96,18 @@ export class BrowserDownloadService {
       }
       item.setSavePath(target)
 
+      const savedName = basename(target)
       const record: BrowserDownloadItem = {
         id: randomUUID(),
         wcId: source.id,
         url: item.getURL() || '',
-        fileName: basename(target),
+        fileName: savedName,
         savePath: target,
         totalBytes: item.getTotalBytes(),
         receivedBytes: 0,
         state: 'progressing',
-        startedAt: Date.now()
+        startedAt: Date.now(),
+        autoRenamed: savedName !== fileName
       }
       const tracked: TrackedDownload = { record, item }
       this.items.set(record.id, tracked)
@@ -113,24 +115,28 @@ export class BrowserDownloadService {
       this.everHadDownloads = true
 
       item.on('updated', (_e, state) => {
+        if (tracked.item !== item) return
         record.receivedBytes = item.getReceivedBytes()
         record.totalBytes = item.getTotalBytes()
         if (state === 'interrupted') {
           record.state = 'interrupted'
+          record.completedAt = Date.now()
           tracked.item = null
+          this.broadcastNow()
         } else {
           record.state = 'progressing'
+          this.scheduleBroadcast()
         }
-        this.scheduleBroadcast()
       })
       item.once('done', (_e, state) => {
         record.receivedBytes = item.getReceivedBytes()
         record.totalBytes = item.getTotalBytes()
         record.state = state as BrowserDownloadState
+        record.completedAt = Date.now()
         tracked.item = null
-        this.scheduleBroadcast()
+        this.broadcastNow()
       })
-      this.scheduleBroadcast()
+      this.broadcastNow()
     } catch (error) {
       console.warn('[browser-dl] will-download 处理失败:', error)
     }
@@ -150,20 +156,34 @@ export class BrowserDownloadService {
     return { items, everHadDownloads: this.everHadDownloads }
   }
 
+  private emitSnapshot(): void {
+    const payload = this.snapshot()
+    for (const window of BrowserWindow.getAllWindows()) {
+      try {
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+          window.webContents.send('browser-downloads:changed', payload)
+        }
+      } catch {
+        // 单窗口通知失败不阻断其余窗口
+      }
+    }
+  }
+
+  /** 状态跃迁（开始 / 完成 / 中断 / 取消 / 清理）立即广播，避免短时下载被节流合并导致漏弹 */
+  private broadcastNow(): void {
+    if (this.broadcastTimer) {
+      clearTimeout(this.broadcastTimer)
+      this.broadcastTimer = null
+    }
+    this.emitSnapshot()
+  }
+
+  /** 仅用于 progressing 进度帧的 200ms 节流广播 */
   private scheduleBroadcast(): void {
     if (this.broadcastTimer) return
     this.broadcastTimer = setTimeout(() => {
       this.broadcastTimer = null
-      const payload = this.snapshot()
-      for (const window of BrowserWindow.getAllWindows()) {
-        try {
-          if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
-            window.webContents.send('browser-downloads:changed', payload)
-          }
-        } catch {
-          // 单窗口通知失败不阻断其余窗口
-        }
-      }
+      this.emitSnapshot()
     }, BROADCAST_THROTTLE_MS)
   }
 
@@ -200,25 +220,36 @@ export class BrowserDownloadService {
       } else {
         session.fromPartition('persist:shared').downloadURL(url)
       }
-      this.scheduleBroadcast()
+      this.broadcastNow()
       return true
     } catch {
       return false
     }
   }
 
-  /** 清空列表（进行中的下载不动）；按钮随 everHadDownloads 复位消失 */
+  /** 移除单条已结束的下载记录（进行中的不动） */
+  public remove(id: string): boolean {
+    const tracked = this.items.get(id)
+    if (!tracked || tracked.record.state === 'progressing') return false
+    this.items.delete(id)
+    this.everHadDownloads = this.items.size > 0
+    this.broadcastNow()
+    return true
+  }
+
+  /** 清空已结束的列表（进行中的下载不动）；仅当列表为空时复位 everHadDownloads */
   public clear(): void {
     for (const [id, tracked] of this.items) {
       if (tracked.record.state !== 'progressing') this.items.delete(id)
     }
-    this.everHadDownloads = false
-    this.scheduleBroadcast()
+    this.everHadDownloads = this.items.size > 0
+    this.broadcastNow()
   }
 
   public async openFile(id: string): Promise<boolean> {
     const tracked = this.items.get(id)
     if (!tracked || tracked.record.state !== 'completed') return false
+    if (!existsSync(tracked.record.savePath)) return false
     try {
       const result = await shell.openPath(tracked.record.savePath)
       return result === ''

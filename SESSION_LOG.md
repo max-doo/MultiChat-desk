@@ -2,6 +2,23 @@
 
 ## 2026-12-15
 
+### 22:23 | Antigravity
+
+- done: 优化浏览器面板下载交互（方案 A）：主进程状态跃迁即时推送与进度节流分离、修复 PDF 查看器缓存秒下无反馈及 blob 弹窗/另存为监听冲突，渲染层拆分紧凑反馈卡与完整历史列表并增加完成动效、未读提示与短时重复下载标识
+- modified:
+  - `src/shared/types/browserDownloads.ts`
+  - `src/main/services/BrowserDownloadService.ts`
+  - `src/main/ipc/browser.ts`
+  - `src/preload/index.ts`
+  - `src/main/webviewManager.ts`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/pane-surfaces/web/browserDownloadsStore.ts`
+  - `src/renderer/src/components/pane-surfaces/web/BrowserDownloadsButton.tsx`
+  - `src/renderer/src/components/pane-surfaces/web/BrowserAddressBar.tsx`
+  - `src/renderer/src/components/workbench/KbBrowserSurface.tsx`
+  - `src/renderer/src/components/free-workbench/content/FreeWebPaneContent.tsx`
+- lesson(promoted): Chromium PDF 查看器因文档已在缓存中，点击内置下载按钮(CR-ICON-BUTTON#save)后常在 60-190ms 内直接触发 done('completed')；主进程若统一对所有事件做 200ms 节流且渲染层只监听 progressing，会导致首次下发即 completed 而完全静默。下载状态跃迁(开始/终态)必须即时推送，渲染层单例需处理 instant-completed 跃迁，并用 useLayoutEffect 测量非零 anchorRect 防止首次挂载空 ref 漏弹与隐藏宿主误弹。
+
 ### 18:58 | Codex
 
 - done: 修复 Magpie 端口/接口地址修改保存后不生效：动态读取并重注册持久化地址、同步目录与活跃会话模型、防止旧端点异步抓取回写
