@@ -238,7 +238,7 @@ AGENTS.md 的根本风险是"知识落后于代码"：重构后旧约束残留�
 - **C2 字节腐蚀**：`spliceIndexRegion` 原实现归一化换行导致标记区外 CRLF 被改写为 LF。修复：索引区定位与拼接全程在原始字节上进行（`findIndexRegionRaw` + `readRawTextIfExists`），标记外内容逐字节透传，索引区内部按文件主导换行符重写。rules 小节同理重写为行区间外科手术——代码围栏内的 `## ` 不再被当作小节标题，小节间空行与行尾空白原样保留。
 - **M2 幽灵小节**：MEMORY.md 条目标题改为日期强制（`## key · YYYY-MM-DD`），正文里不带日期的二级标题永远算条目内容，replace/remove 语义恢复正确。
 - **M3/Mi1 注入状态机**：压缩与 rewind 后统一置 `force` 哨兵——下一回合无论哈希是否巧合相同都按当前真实状态强制重注一次（快照或空墓碑），覆盖"残留旧快照"全部剧本；代价上限一条 20 token 小消息，换取状态机简单且全剧本正确。
-- **M4 跨会话写竞态**：`write_memory` 纳入工作区写锁判定（不入 FILE_MUTATION_TOOLS——该集合驱动依赖 args.path 的基线捕获），与 pi 普通 write/edit 对 AGENTS.md 的编辑互斥。
+- **M4 跨会话写竞态**　`write_memory` 按目标锁定全局 MEMORY.md、全局 AGENTS.md 或项目 AGENTS.md 和对应的记忆详情页。普通 write/edit 写入相同路径时也使用这把锁。记忆工具单独处理，不进入普通文件的撤销记录。
 - **M5 git 提示**：首次创建项目记忆目录且检测到 `.git` 时，upsert 结果附提交决策提示。
 - **Mi2/Mi3**：rebuild-index 对详情页摘要做秘密形状扫描（命中跳过并报告）；rules 单条正文超 100 行拒绝写入（全局规则注入每个会话 system prompt，属成本承诺范围）。
 

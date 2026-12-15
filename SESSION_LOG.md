@@ -2,6 +2,61 @@
 
 ## 2026-12-15
 
+### 23:35 | Antigravity
+
+- done: 为 Agent 面板历史按钮新增后台任务运行中旋转进度弧指示器及实时跨实例运行态同步（仅调整图标交互，不改历史弹窗）
+- modified:
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentHistoryMenu.tsx`
+  - `src/renderer/src/assets/index.css`
+
+### 23:28 | Codex
+
+- done: 修复总结面板新对话按钮误用批注图标的问题，改用 new_session 语义图标
+- modified:
+  - `src/renderer/src/components/WebviewCard.tsx`
+
+### 23:17 | Codex
+
+- done: 将 Agent 同目录排他写锁改为执行期文件与 Git 仓库调度，修复超时残留和无锁放行，隔离交叠 Shell 扫描的撤销归因。lint、两侧 tsc、构建、5 项 Vitest 及隔离 Electron 中真实 pi 工具和反序并行批次验收通过。
+- decision: 审批策略不变。未知脚本允许并行，无法确认归属的扫描差异不进入自动撤销。文件等待超时 60 秒，取消与超时均返回错误。
+- added:
+  - `src/main/services/agentWriteCoordinator.ts`
+  - `src/main/services/agentWriteCoordinator.test.ts`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/PermissionEngine.ts`
+  - `src/main/services/agentFileChangeTracker.ts`
+  - `src/main/services/SubagentService.ts`
+  - `src/main/services/subagentTypes.ts`
+  - `src/preload/index.ts`
+  - `src/shared/types/agentRuntime.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `docs/agent/agent-subagent-dev-plan.md`
+  - `docs/agent/agent-memory-design.md`
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+
+### 22:54 | Codex
+
+- done: 文档工作台终端「+」菜单移除工作区选择，改为直接列出 Codex/Claude Code/Pi/Antigravity 启动项；为四个 Agent 接入官方品牌图标并替换标签栏、全部标签菜单和自由工作台二级菜单中的通用机器人图标
+- context: 用户反馈文档工作台终端菜单仍显示工作区列表，且四个 Agent 使用同一个 smart_toy 图标；通过 TerminalPaneHost.supportsWorkspacePicker 区分自由工作台与文档工作台两种菜单形态
+- decision: 自由工作台保留工作区行 + 悬停 Agent 二级菜单；文档工作台（KB host）隐藏工作区选择，直接用 Agent 列表在当前工作区启动；品牌图标独立放在 assets/agents，经 AgentBrandIcon 内联彩色 SVG
+- added:
+  - `src/renderer/src/assets/agents/codex.svg`
+  - `src/renderer/src/assets/agents/claude-code.svg`
+  - `src/renderer/src/assets/agents/pi.svg`
+  - `src/renderer/src/assets/agents/antigravity.svg`
+  - `src/renderer/src/assets/agents/index.ts`
+  - `src/renderer/src/components/pane-surfaces/terminal/AgentBrandIcon.tsx`
+- modified:
+  - `src/renderer/src/components/pane-surfaces/terminal/TerminalPaneContent.tsx`
+  - `src/renderer/src/components/pane-surfaces/terminal/terminalHostContext.ts`
+  - `src/renderer/src/components/workbench/panels/terminal/kbTerminalPanelStore.ts`
+- lesson(promoted): 终端菜单的宿主差异应走 TerminalPaneHost 能力字段（supportsWorkspacePicker），不要用 kbCompactHeader 之类视觉 prop 判断；Agent 图标用 24 网格/收紧 viewBox 的官方彩色 SVG 内联，保证 13-15px 下与相邻图标视觉平衡
+
 ### 22:23 | Antigravity
 
 - done: 优化浏览器面板下载交互（方案 A）：主进程状态跃迁即时推送与进度节流分离、修复 PDF 查看器缓存秒下无反馈及 blob 弹窗/另存为监听冲突，渲染层拆分紧凑反馈卡与完整历史列表并增加完成动效、未读提示与短时重复下载标识

@@ -35,7 +35,7 @@ pi 内核本身不提供子 Agent 能力，但 `createAgentSession` 是进程内
 
 1. gotgenes 以 TS 源码分发但内部使用 `#src/*` import 别名和 `pi.events` 事件总线，vendor 后解耦重写的工作量接近自研；其代码为跨扩展可组合性设计（`Symbol.for()` 服务发布、WorkspaceProvider 抽象、权限系统联动标签），MultiDeck 不需要这些通用性，全量引入违反最小充分复杂度原则。
 2. 真正高价值、容易踩坑的部分是**协议设计**：通知时机闸门、turn 预算预警方式、steer 缓冲、结果截断策略、retention 窗口。这些按文档化设计复刻，代码量不大。
-3. MultiDeck 的差异化约束（多会话并存按 ownerId 隔离、PermissionEngine 审批、工作区写锁、文件变更追踪、React UI）决定了集成层必须自研，而自研集成层与自研内核的接口比适配第三方内核更干净。
+3. MultiDeck 的差异化约束（多会话并存按 ownerId 隔离、PermissionEngine 审批、文件与 Git 仓库写锁、文件变更追踪、React UI）决定了集成层必须自研，而自研集成层与自研内核的接口比适配第三方内核更干净。
 
 不采用 worker 进程、不引入 cron 调度、不做跨扩展服务发布，这些生态能力超出当前需求。
 
@@ -59,7 +59,7 @@ pi 内核本身不提供子 Agent 能力，但 `createAgentSession` 是进程内
                                        └──────────────────────────────┘
 ```
 
-**核心原则：Worker 子会话与父会话共享同一套基础设施**。子会话由 `AgentSessionService.wireSession` 同款逻辑接线（或共享其内部函数），从而自动获得：PermissionEngine 审批、工作区写锁、文件变更基线捕获与 Diff Review、事件转发 IPC。子 Agent 不另建安全链路，这是相比任何外部方案的根本优势。
+**核心原则：Worker 子会话与父会话共享同一套基础设施**。子会话由 `AgentSessionService.wireSession` 同款逻辑接线（或共享其内部函数），从而自动获得：PermissionEngine 审批、文件与 Git 仓库写锁、文件变更基线捕获与 Diff Review、事件转发 IPC。子 Agent 不另建安全链路，这是相比任何外部方案的根本优势。
 
 **例外：Worker 会话不进入 `activeSessions` 的空闲淘汰池**。`evictIdleSessions` 对非 busy 非 pinned 会话按 MAX_IDLE_ACTIVE_SESSIONS=4 淘汰并直接 dispose——Worker 完成后处于 idle 等待 resume，会成为首选淘汰对象，注册表承诺的 retention 窗口将形同虚设。Worker 会话的生命周期由 SubagentService 的 retention sweep 独占管理：接线入池时即标记淘汰豁免；dispose 路径直接调 `session.dispose()` 后注销注册表——经实现期核对，pi 的 `dispose()` 本身不发送 `session_shutdown` 事件（该事件仅 reload 路径发出），且现有压缩等扩展均不监听 shutdown 事件，"先 emit shutdown 再 dispose"没有实际接收方，故不做无谓的事件补发。
 
@@ -190,7 +190,7 @@ Worker 会话文件是磁盘资源，注册表是内存结构：
 
 - **全局执行槽位 14（前后台合计）**：config 键仍为 `agent_worker_max_concurrent`，夹紧 1–16。旧版本该键只控制后台上限，首次升级按旧值 +2 迁移，之后按“总槽位”新语义解释。这个数字只做事件循环背压：槽位满时任务排队，不拒绝派发；所有 Worker 都是主进程内的完整 pi 会话，与 webview/IPC 共享线程，不能真正无上限。
 - **单会话前台配额 4**：前台调用等待结果，但排队不会自锁——已运行的前台 Worker 会继续执行并在结束后释放槽位。超过 4 个的前台派发进入 `queued`，排队时间不计入 Worker 的 turn 预算。
-- **单会话后台配额按读写分类**：只读型（scout/reviewer/oracle）最多 6 个——不取写锁，瓶颈只是模型响应；写入型（worker/general）最多 2 个——同 cwd 写锁串行，再高只会互相等锁。前台 4 + 后台 6 + 后台 2 = 12 < 全局 14，任何单会话都最多占 12 个执行位，始终给其他会话留 2 个。
+- **单会话后台配额按读写分类**：只读型（scout/reviewer/oracle）最多 6 个——不取写锁，瓶颈只是模型响应；写入型（worker/general）最多 2 个——配额与文件写入调度独立。前台 4 + 后台 6 + 后台 2 = 12 < 全局 14，任何单会话都最多占 12 个执行位，始终给其他会话留 2 个。
 - **统一调度，前台优先**：前台、后台进入同一个调度器；有空位时先补前台，前台队列存在时不启动新后台，后台只填剩余槽位。补位扫描会跳过"自身会话配额已满"的条目，避免队首阻塞后面本可启动的任务。派发结果如实返回 `running` 或 `queued` 状态。
 - **不设全局排队拒绝**：并发满只排队，队列不因等待数量拒绝；准入拒绝只来自单会话配额（由调度器表达为排队）和单 run 派生上限 32。这样不会出现"后台明明没满、却因为全局计数拒绝第 4 个前台 Worker"的跨会话误伤。
 - **生命周期清理**：排队中的 Worker 可被用户停止；父 turn 中止时，前台排队项立即退出队列，不留下未来补位的僵尸任务；父会话销毁或应用退出时清空该会话的全部排队项。
@@ -211,9 +211,11 @@ Worker 子会话经 `wireSession` 同款接线后，`beforeToolCall` 自动走 `
 
 ### 5.2 文件变更追踪与 Diff Review
 
-Worker 与父会话同 cwd 时，写锁机制（`acquireWriteLease`）天然保证修改操作串行——Worker 写文件时父会话（或另一个 Worker）的写操作排队，反之亦然。文件变更捕获按会话隔离：Worker 的变更归属 Worker 的 turn 聚合，ChangedFilesCard 在 Worker 视图内展示；父会话的 ChangedFilesCard 不包含 Worker 的变更，但在 Worker 完成通知中附带变更文件计数摘要。
+父会话与 Worker 共享 `AgentWriteCoordinator`。通过审批后，工具在执行时一次性获取相关文件和 Git 仓库的写锁，调用结束后释放。不同文件可并行修改。同一文件的等待者在获得锁后重新核对版本，若文件已变化，需重新读取后再写入。等待超过 60 秒或会话取消时，请求退出队列并返回错误。
 
-已知边界：shell 写入无法按文件归因到具体写者会话——worker A 用 shell 写文件时，同窗口期 worker B 的 scan-diff 仍可能将其归因到 B 名下（`toolFileWrites` 只登记 edit/write 工具写入）；写锁串行使该窗口极窄，完全消除需文件系统 watcher，成本不成比例，接受现状。
+文件变更捕获按会话隔离：Worker 的变更归属 Worker 的 turn 聚合，ChangedFilesCard 在 Worker 视图内展示；父会话的 ChangedFilesCard 不包含 Worker 的变更，但在 Worker 完成通知中附带变更文件计数摘要。
+
+PowerShell 和 Bash 的可识别输出路径参与文件锁调度。无法静态确定写入范围的脚本可以并行运行。若两个会话对相同或嵌套目录的扫描窗口重叠，系统放弃将扫描差异归入任何一方的撤销记录。已明确捕获的文件写入仍单独记录。脚本可能绕开文件锁，分派时仍应让各 Worker 使用不同输出路径。
 
 ### 5.3 事件转发
 
@@ -381,7 +383,7 @@ Worker 会话文件落在同一 `sessionsDir`。**不写 pi header 的 `parentSe
 - 用户自定义 Worker 类型文件（`.pi/agents/*.md` 扫描）——内置五类先行，验证角色机制价值后再开放
 - `inherit_context` 上下文快照继承——无可靠压缩实现路径，主 Agent 在任务书中写背景替代
 - 跨重启 workerId↔会话文件映射持久化与过程回放——重启后 WorkerCard 冻结态只读
-- Worker 工作区隔离（git worktree/容器）——首版同 cwd + 写锁
+- Worker 工作区隔离（git worktree/容器）——共享工作目录，按文件或仓库协调写入
 - 嵌套派发（Worker 派生孙 Worker）
 - cron/定时调度 Worker
 - 跨父会话的 Worker 共享与移交
