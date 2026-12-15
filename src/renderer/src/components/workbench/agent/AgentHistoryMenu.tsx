@@ -21,6 +21,7 @@ interface AgentHistoryMenuProps {
   pendingApprovalsBySession: ReadonlyMap<string, AgentApprovalRequest[]>
   branchNumberById: ReadonlyMap<string, number>
   backgroundApprovalSessionCount: number
+  backgroundRunningSessionCount: number
   hasUnreadSessions: boolean
   fetchSessions: () => Promise<void>
   setSessionPinned: (sessionId: string, pinned: boolean) => Promise<boolean>
@@ -41,6 +42,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
   pendingApprovalsBySession,
   branchNumberById,
   backgroundApprovalSessionCount,
+  backgroundRunningSessionCount,
   hasUnreadSessions,
   fetchSessions,
   setSessionPinned,
@@ -166,6 +168,20 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
     [onJumpToApprovalSession]
   )
 
+  const hasBackgroundRunning = backgroundRunningSessionCount > 0
+  const historyStatusParts: string[] = []
+  if (backgroundApprovalSessionCount > 0) {
+    historyStatusParts.push(`${backgroundApprovalSessionCount} 个后台对话等待确认`)
+  }
+  if (hasBackgroundRunning) {
+    historyStatusParts.push(`${backgroundRunningSessionCount} 个后台对话运行中`)
+  }
+  if (backgroundApprovalSessionCount === 0 && hasUnreadSessions) {
+    historyStatusParts.push('有已完成未查看的后台对话')
+  }
+  const historyButtonTitle =
+    historyStatusParts.length > 0 ? `对话历史（${historyStatusParts.join(' · ')}）` : '对话历史'
+
   return (
     <>
             <div className="relative flex items-center justify-center">
@@ -183,22 +199,37 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                 className={`relative w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 ${
                   historyMenuOpen
                     ? 'text-primary bg-blue-50 hover:bg-blue-100 dark:bg-primary/20 dark:hover:bg-primary/25'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                    : hasBackgroundRunning
+                      ? 'text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                      : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
-                title={
-                  backgroundApprovalSessionCount > 0
-                    ? `对话历史（${backgroundApprovalSessionCount} 个后台对话等待确认）`
-                    : '对话历史'
-                }
+                title={historyButtonTitle}
                 aria-label="对话历史"
               >
+                {hasBackgroundRunning && (
+                  <svg
+                    className="pointer-events-none absolute inset-0 w-full h-full agent-history-ring-spin"
+                    viewBox="0 0 28 28"
+                    aria-hidden="true"
+                  >
+                    <circle
+                      cx="14"
+                      cy="14"
+                      r="12.5"
+                      fill="none"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      className="stroke-primary agent-history-ring-arc"
+                    />
+                  </svg>
+                )}
                 <AppIcon name="history" size={20} />
                 {backgroundApprovalSessionCount > 0 ? (
-                  <span className="pointer-events-none absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-amber-500 text-white text-tiny font-semibold flex items-center justify-center shadow-sm">
+                  <span className="pointer-events-none absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-amber-500 text-white text-tiny font-semibold flex items-center justify-center shadow-sm ring-1 ring-white dark:ring-gray-900">
                     {backgroundApprovalSessionCount > 9 ? '9+' : backgroundApprovalSessionCount}
                   </span>
                 ) : hasUnreadSessions ? (
-                  <span className="pointer-events-none absolute top-0 right-0 w-1.5 h-1.5 rounded-full bg-primary" />
+                  <span className="pointer-events-none absolute top-0 right-0 w-1.5 h-1.5 rounded-full bg-primary ring-1 ring-white dark:ring-gray-900" />
                 ) : null}
               </button>
 

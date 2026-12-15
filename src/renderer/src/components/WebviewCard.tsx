@@ -638,7 +638,7 @@ const WebviewCard = forwardRef<WebviewCardRef, WebviewCardProps>(
                         : '新对话'
                     }
                   >
-                    <AppIcon name="annotation" size={18} />
+                    <AppIcon name="new_session" size={18} />
                   </button>
                 )}
               {headerActions}

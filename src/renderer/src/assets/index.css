@@ -489,9 +489,47 @@ body.native-drag .drag-region textarea {
   will-change: transform;
 }
 
+/* Agent 历史按钮外圈不定长旋转进度弧（无底轨，仅提示后台任务运行中） */
+@keyframes agent-history-ring-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes agent-history-ring-arc {
+  0% {
+    stroke-dasharray: 16 64;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 34 64;
+    stroke-dashoffset: -14;
+  }
+  100% {
+    stroke-dasharray: 16 64;
+    stroke-dashoffset: -78.5;
+  }
+}
+
+.agent-history-ring-spin {
+  transform-origin: center;
+  animation: agent-history-ring-spin 1.35s linear infinite;
+  will-change: transform;
+}
+
+.agent-history-ring-arc {
+  stroke-dasharray: 24 55;
+  animation: agent-history-ring-arc 1.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .download-done-pulse,
-  .download-indeterminate-bar {
+  .download-indeterminate-bar,
+  .agent-history-ring-spin,
+  .agent-history-ring-arc {
     animation: none;
     will-change: auto;
   }

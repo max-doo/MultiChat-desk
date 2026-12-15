@@ -87,6 +87,7 @@ function AgentCard({
   )
   const cancelQueuedMessage = useAgentSessionStore((s) => s.cancelQueuedMessage)
   const sessions = useAgentSessionStore((s) => s.sessions)
+  const runningSessionIds = useAgentSessionStore((s) => s.runningSessionIds)
   const currentSessionId = useAgentSessionStore((s) => s.currentSessionId)
   const currentCwd = useAgentSessionStore((s) => s.currentCwd)
   const pendingApprovals = useAgentSessionStore((s) => s.pendingApprovals)
@@ -505,6 +506,27 @@ function AgentCard({
   }, [pendingApprovalsBySession, currentSessionId, sessionSummaryById, workspacePath])
 
   const backgroundApprovalSessionCount = backgroundApprovalGroups.length
+
+  // 非阻塞后台运行会话数：排除当前查看中的会话，以及已卡在待确认审批的会话
+  // （后者由琥珀色角标优先提示，避免阻塞态继续旋转误导为仍在自主推进）。
+  const backgroundRunningSessionCount = useMemo(() => {
+    const ids = new Set<string>()
+    for (const id of runningSessionIds) ids.add(id)
+    for (const item of sessions) {
+      if (item.isRunning) ids.add(item.id)
+    }
+    let count = 0
+    for (const id of ids) {
+      if (id === currentSessionId) continue
+      const pendingCount = Math.max(
+        sessionSummaryById.get(id)?.pendingApprovalCount ?? 0,
+        pendingApprovalsBySession.get(id)?.length ?? 0
+      )
+      if (pendingCount > 0) continue
+      count += 1
+    }
+    return count
+  }, [runningSessionIds, sessions, currentSessionId, sessionSummaryById, pendingApprovalsBySession])
 
   const queuedTotalCount = queuedSteering.length + queuedFollowUp.length + optimisticQueued.length
   const prevLastUserMsgIdRef = useRef<string | null>(lastUserMsgId)
@@ -991,6 +1013,7 @@ function AgentCard({
               pendingApprovalsBySession={pendingApprovalsBySession}
               branchNumberById={branchNumberById}
               backgroundApprovalSessionCount={backgroundApprovalSessionCount}
+              backgroundRunningSessionCount={backgroundRunningSessionCount}
               hasUnreadSessions={hasUnreadSessions}
               fetchSessions={fetchSessions}
               setSessionPinned={setSessionPinned}
