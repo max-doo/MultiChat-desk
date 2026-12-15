@@ -90,21 +90,23 @@ if (typeof window !== 'undefined' && (window.location.protocol === 'http:' || wi
       if (chromeMajor && orig) {
         const hasGoogleChrome = (list) =>
           Array.isArray(list) && list.some((b) => b && b.brand === 'Google Chrome');
-        const buildBrands = (list) => {
-          const base = Array.isArray(list) ? list.map((b) => ({ brand: b.brand, version: b.version })) : [];
-          if (!hasGoogleChrome(base)) {
-            base.push({ brand: 'Google Chrome', version: chromeMajor });
+        const buildBrands = (list, version) => {
+          const base = list.map((b) => ({ brand: b.brand, version: b.version }));
+          if (version && !hasGoogleChrome(base)) {
+            base.push({ brand: 'Google Chrome', version });
           }
           return base;
         };
 
-        const lowBrands = buildBrands(origBrands);
-        const platform = orig.platform || 'Windows';
-        const mobile = Boolean(orig.mobile);
+        const lowBrands = buildBrands(origBrands, chromeMajor);
+        const copyBrands = () => lowBrands.map((b) => ({ ...b }));
+        const { platform, mobile } = orig;
+        // 低熵字段始终随结果返回，即使调用方没有显式请求 brands。
+        const lowEntropyValues = () => ({ brands: copyBrands(), mobile, platform });
 
         const alignedUad = {
           get brands() {
-            return lowBrands.map((b) => ({ brand: b.brand, version: b.version }));
+            return copyBrands();
           },
           get mobile() {
             return mobile;
@@ -112,50 +114,15 @@ if (typeof window !== 'undefined' && (window.location.protocol === 'http:' || wi
           get platform() {
             return platform;
           },
-          toJSON() {
-            return {
-              brands: lowBrands.map((b) => ({ brand: b.brand, version: b.version })),
-              mobile,
-              platform
-            };
-          },
+          toJSON: lowEntropyValues,
           async getHighEntropyValues(hints) {
-            const list = Array.isArray(hints) ? hints : [];
-            const requestSet = new Set(list);
-            // 始终请求 fullVersionList / uaFullVersion 以动态提取真实的 Chromium 完整版本号
-            const queryHints = Array.from(new Set([...list, 'fullVersionList', 'uaFullVersion']));
-            const base = typeof orig.getHighEntropyValues === 'function'
-              ? await orig.getHighEntropyValues(queryHints)
-              : {};
-            const rawFullList = Array.isArray(base.fullVersionList) ? base.fullVersionList : [];
-            const chromiumFullEntry = rawFullList.find((b) => b && b.brand === 'Chromium');
-            const fullVer = (typeof base.uaFullVersion === 'string' && base.uaFullVersion)
-              || (chromiumFullEntry && chromiumFullEntry.version)
-              || runtimeChromeFull
-              || (chromeMajor + '.0.0.0');
-
-            const out = { ...base };
-            if (!requestSet.has('fullVersionList')) delete out.fullVersionList;
-            if (!requestSet.has('uaFullVersion')) delete out.uaFullVersion;
-
-            if (requestSet.has('brands')) {
-              out.brands = buildBrands(base.brands || origBrands);
+            // 保留浏览器对 hints 的校验和权限过滤，不补造未获授权的高熵字段。
+            const base = await orig.getHighEntropyValues(hints);
+            const out = { ...base, ...lowEntropyValues() };
+            if (Array.isArray(base.fullVersionList)) {
+              const chromium = base.fullVersionList.find((b) => b.brand === 'Chromium');
+              out.fullVersionList = buildBrands(base.fullVersionList, chromium?.version);
             }
-            if (requestSet.has('fullVersionList')) {
-              const nextFull = rawFullList.map((b) => ({ brand: b.brand, version: b.version }));
-              if (!hasGoogleChrome(nextFull)) {
-                nextFull.push({ brand: 'Google Chrome', version: fullVer });
-              }
-              out.fullVersionList = nextFull;
-            }
-            if (requestSet.has('uaFullVersion')) out.uaFullVersion = fullVer;
-            if (requestSet.has('platform')) out.platform = platform;
-            if (requestSet.has('mobile')) out.mobile = mobile;
-            if (requestSet.has('platformVersion') && !out.platformVersion) out.platformVersion = '10.0.0';
-            if (requestSet.has('architecture') && !out.architecture) out.architecture = 'x86';
-            if (requestSet.has('bitness') && !out.bitness) out.bitness = '64';
-            if (requestSet.has('wow64') && out.wow64 === undefined) out.wow64 = false;
-            if (requestSet.has('model') && out.model === undefined) out.model = '';
             return out;
           }
         };
