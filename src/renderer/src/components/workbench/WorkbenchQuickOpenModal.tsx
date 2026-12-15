@@ -184,15 +184,22 @@ export default function WorkbenchQuickOpenModal(): JSX.Element | null {
                 key={file.path}
                 type="button"
                 data-quick-open-idx={idx}
+                title={file.gitIgnored ? '已从 Git 忽略，不参与版本同步' : undefined}
                 onMouseEnter={() => setSelectedIndex(idx)}
                 onClick={() => handleOpenSelected(file)}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors ${
                   active
                     ? 'bg-primary/10 text-primary'
+                    : file.gitIgnored
+                    ? 'text-text-secondary/80 hover:bg-black/5 dark:hover:bg-white/10'
                     : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
-                <WorkbenchDocumentIcon node={file} size={15} className="w-[15px] h-[15px]" />
+                <WorkbenchDocumentIcon
+                  node={file}
+                  size={15}
+                  className={`w-[15px] h-[15px] ${!active && file.gitIgnored ? 'opacity-65' : ''}`}
+                />
                 <div className="flex-1 min-w-0">
                   <div className={`text-label truncate ${active ? 'font-medium' : ''}`}>{file.name}</div>
                   <div className="text-caption text-text-secondary truncate font-mono">

@@ -702,12 +702,15 @@ export default function WorkbenchWorkspaceSettings({
               </section>
 
               <section>
-                <div className="mb-2 flex items-baseline justify-between gap-3">
+                <div className="mb-1 flex items-baseline justify-between gap-3">
                   <h3 className="text-label font-semibold text-text-primary">忽略规则</h3>
                   <span className="font-mono text-caption text-text-secondary" title="工作区根目录的 .gitignore">
                     {isLoading ? '读取中…' : isIgnoreDirty ? '未保存' : '.gitignore'}
                   </span>
                 </div>
+                <p className="mb-2 text-caption text-text-secondary">
+                  忽略规则仅控制不纳入 Git 版本同步；PDF、Office 等文档仍会在文件树中置灰显示，工程依赖与缓存默认收纳在隐藏项中。
+                </p>
 
                 {categories.length > 0 && (
                   <div className="mb-2.5 flex flex-wrap gap-1.5">

@@ -21,6 +21,19 @@ export interface WorkbenchFileNode {
   size?: number           // 文件大小 (字节)
   mtime?: number          // 修改时间戳 (毫秒)
   children?: WorkbenchFileNode[]
+  gitIgnored?: boolean    // 是否命中 .gitignore（或继承自被忽略父目录）
+  isHiddenItem?: boolean  // Tier ② 默认隐藏项（仅在 includeHidden 时返回，或继承自已展开的 Tier ② 目录）
+  lazyChildren?: boolean  // 目录子项未随首扫递归展开，需在展开时单层懒加载
+  truncatedCount?: number // 懒加载目录超出单层上限时被省略的条目数
+}
+
+export interface WorkbenchReadTreeOptions {
+  includeHidden?: boolean
+}
+
+export interface WorkbenchReadDirectoryResult {
+  children: WorkbenchFileNode[]
+  truncatedCount?: number
 }
 
 export interface WorkbenchSearchResult {
@@ -30,6 +43,7 @@ export interface WorkbenchSearchResult {
   content: string         // 匹配行文本
   preview: string         // 前后上下文摘要
   matchType?: 'content' | 'filename'  // 匹配类型；缺省视为内容匹配（历史结构兼容）
+  gitIgnored?: boolean    // 文件名匹配是否来自被 .gitignore 忽略的可见文档
 }
 
 /** 工作区标签聚合信息（支持标签自动补全与防泛滥） */

@@ -59,6 +59,7 @@ const SKILL_TOKEN_PREFIX = '/skill:'
 /** 递归收集文件树里所有目录节点的归一化绝对路径，用于 chip 图标分派。 */
 function collectDirectoryKeys(nodes: WorkbenchFileNode[], out: Set<string>): Set<string> {
   for (const node of nodes) {
+    if (node.isHiddenItem) continue
     if (node.isDirectory) {
       const full = node.fullPath || node.path
       const key = normalizePath(full)

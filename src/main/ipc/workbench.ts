@@ -21,6 +21,7 @@ import {
 import {
     selectFolder as workbenchSelectFolder,
     readTree as workbenchReadTree,
+    readDirectory as workbenchReadDirectory,
     readFile as workbenchReadFile,
     readPdfRange as workbenchReadPdfRange,
     readOfficeBytes as workbenchReadOfficeBytes,
@@ -820,11 +821,25 @@ ipcMain.handle('diffReview:set-enabled', async (_event, enabled: unknown) => {
     } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
 })
 
-ipcMain.handle('workbench:read-tree', async (_event, payload: string | { workspaceRoot: string }) => {
+ipcMain.handle('workbench:read-tree', async (_event, payload: string | { workspaceRoot: string; includeHidden?: boolean }) => {
     try {
         const workspaceRoot = typeof payload === 'string' ? payload : payload?.workspaceRoot
+        const includeHidden = typeof payload === 'object' && payload?.includeHidden === true
         assertWorkspaceAccessible(workspaceRoot)
-        const data = await workbenchReadTree(workspaceRoot)
+        const data = await workbenchReadTree(workspaceRoot, { includeHidden })
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('workbench:read-directory', async (_event, payload: { workspaceRoot: string; relativePath: string; includeHidden?: boolean }) => {
+    try {
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        const data = await workbenchReadDirectory(payload.workspaceRoot, payload.relativePath, {
+            includeHidden: payload.includeHidden === true
+        })
         return { success: true, data }
     } catch (err: unknown) {
         const error = err instanceof Error ? err.message : String(err)

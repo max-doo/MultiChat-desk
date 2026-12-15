@@ -47,6 +47,7 @@ function getMentionIndex(nodes: WorkbenchFileNode[]): IndexedMentionNode[] {
   const out: IndexedMentionNode[] = []
   const walk = (list: WorkbenchFileNode[]): void => {
     for (const node of list) {
+      if (node.isHiddenItem) continue
       out.push({
         node,
         nameLower: node.name.toLowerCase(),
@@ -580,6 +581,7 @@ export function AgentComposer(): JSX.Element {
                 key={node.id}
                 type="button"
                 data-active={idx === atIndex}
+                title={node.gitIgnored ? '已从 Git 忽略，不参与版本同步' : undefined}
                 onMouseEnter={() => setAtIndex(idx)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => applyAtMention(node)}
@@ -588,11 +590,20 @@ export function AgentComposer(): JSX.Element {
                 }`}
               >
                 {node.isDirectory ? (
-                  <AppIcon name="folder" size={14} className="shrink-0 text-amber-500" />
+                  <AppIcon
+                    name="folder"
+                    size={14}
+                    className={`shrink-0 text-amber-500 ${node.gitIgnored ? 'opacity-65' : ''}`}
+                  />
                 ) : (
-                  <FileTypeIcon node={node} className="w-3.5 h-3.5" />
+                  <FileTypeIcon
+                    node={node}
+                    className={`w-3.5 h-3.5 ${node.gitIgnored ? 'opacity-65' : ''}`}
+                  />
                 )}
-                <span className="truncate text-text-primary">{node.name}</span>
+                <span className={`truncate ${node.gitIgnored ? 'text-text-secondary' : 'text-text-primary'}`}>
+                  {node.name}
+                </span>
                 <span className="truncate text-text-secondary text-caption font-mono">{node.path}</span>
               </button>
             ))}

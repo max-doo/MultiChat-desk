@@ -25,6 +25,8 @@ import { tmpdir } from 'os'
 import iconv from 'iconv-lite'
 import {
   type WorkbenchFileNode,
+  type WorkbenchReadTreeOptions,
+  type WorkbenchReadDirectoryResult,
   type WorkbenchSearchResult,
   type WorkbenchFileInfo,
   type WorkbenchWriteResult,
@@ -57,8 +59,7 @@ import {
   isMultideckArtifactPath,
   isMultideckPath,
   isMultideckProtectedPath,
-  isMultideckRootPath,
-  MULTIDECK_INTERNAL_SUBDIRS
+  isMultideckRootPath
 } from '../../shared/utils/workbenchDefaultFolders'
 import { buildBlankDocx } from '../vendor/genoffice/docx-engine/src/blank'
 import { blankXlsxBuffer } from '../vendor/genoffice/xlsx-gateway/src/gateway/csv-import-xlsx'
@@ -68,6 +69,16 @@ import {
   createGitignoreMatcher,
   DEFAULT_GITIGNORE
 } from './gitignoreService'
+import {
+  createVisibilityClassifier,
+  GIT_META_FILE_NAMES,
+  HARD_HIDDEN_OS_NAMES,
+  INTERNAL_DIR_NAMES,
+  isHardHiddenPath,
+  isUnconditionalNoiseDirName,
+  MULTIDECK_HIDDEN_SUBDIR_SET,
+  type WorkspaceVisibilityClassifier
+} from './workbenchVisibility'
 import type {
   DefaultWorkspaceInfo,
   WorkbenchWorkspaceSession
@@ -84,32 +95,7 @@ import {
 } from './welcomeContent'
 import { LEGACY_WORKBENCH_OWNER } from '../../shared/types/workspaceScope'
 
-// 应用与版本库内部目录：无论是否被 Git 忽略，都不参与文件树展示
-const INTERNAL_DIR_NAMES = new Set(['.git', '.trash'])
-
-// .multideck 根目录对用户透明可见（settings 等用户可理解的配置）。
-// 其内部子目录（批注原始文件、审阅基线、备份、缓存、日志）与 .git 同性质，
-// 无条件硬隐藏；image/task-results/downloads 是用户任务产物，默认写入
-// .gitignore，但显隐由应用决定——忽略只表示不提交，不把用户文件从树里抹掉。
-const MULTIDECK_HIDDEN_SUBDIR_SET = new Set<string>(MULTIDECK_INTERNAL_SUBDIRS)
-
 const BLOCKED_IMPORT_NAMES = new Set(['.git', '.multideck', '.trash'])
-
-const GIT_META_FILE_NAMES = new Set(['.gitignore', '.gitattributes', '.gitmodules'])
-
-// 依赖与缓存目录：无论 .gitignore 是否覆盖，都不参与文件树与搜索
-const ALWAYS_HIDDEN_NAMES = new Set([
-  'node_modules',
-  '__pycache__',
-  '.venv',
-  'venv',
-  '.pytest_cache',
-  '.mypy_cache',
-  '.ruff_cache',
-  '.DS_Store',
-  'Thumbs.db',
-  '$RECYCLE.BIN'
-])
 
 const NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -289,59 +275,39 @@ function hasControlCharacters(str: string): boolean {
   return false
 }
 
-function isInternalPath(relativePosix: string): boolean {
-  return INTERNAL_DIR_NAMES.has(relativePosix.split('/')[0])
+async function createWorkspaceVisibilityClassifier(
+  safeRoot: string
+): Promise<WorkspaceVisibilityClassifier> {
+  const [ignoredPaths, gitignoreMatcher] = await Promise.all([
+    listIgnoredPaths(safeRoot),
+    createGitignoreMatcher(safeRoot)
+  ])
+  return createVisibilityClassifier(ignoredPaths, gitignoreMatcher)
 }
 
-function isMultideckInternalPath(relativePosix: string): boolean {
-  const segments = relativePosix.split('/')
-  if (segments[0] !== '.multideck' || segments.length < 2) return false
-  return MULTIDECK_HIDDEN_SUBDIR_SET.has(segments[1])
-}
-
-function createEntryFilter(
-  ignoredPaths: Set<string> | null,
-  gitignoreMatcher?: (relativePosix: string, isDirectory: boolean) => boolean
-) {
+/**
+ * 索引/标签/双链/孤儿资源扫描专用的排除过滤器：
+ * 跳过 Tier ①、Tier ② 隐藏项以及被 .gitignore 忽略的常规文件/目录，
+ * 但保留 `.multideck` 根目录与用户产物目录（与既有口径一致）。
+ */
+async function createIndexExcludeFilter(safeRoot: string) {
+  const classifier = await createWorkspaceVisibilityClassifier(safeRoot)
   return (relativePosix: string, name: string, isDirectory: boolean = false): boolean => {
-    if (isInternalPath(relativePosix)) return true
-    if (isMultideckInternalPath(relativePosix)) return true
-    if (GIT_META_FILE_NAMES.has(name)) return true
-    if (ALWAYS_HIDDEN_NAMES.has(name) || name.endsWith('.egg-info')) return true
-    // 脚本运行拦截链的过滤副本（.__mdrun- 前缀）：编排层自管的衍生工件，
-    // 不进文件树与搜索——存活期通常只有脚本运行的一段时长
-    if (name.startsWith('.__mdrun-')) return true
-    // `.multideck` 下的用户数据（产物 / 下载 / 记忆）显隐由应用决定：
-    // 默认忽略只表示“不提交”，不应把用户自己的文件从树里抹掉。
-    if (isMultideckArtifactPath(relativePosix)) return false
-    // 全部子目录都被忽略时，git 会把 `.multideck` 整个折叠成一条 ignored 记录，
-    // 直接照判会连产物目录一起隐藏；是否隐藏交给子项自己判断。
-    if (isMultideckRootPath(relativePosix)) return false
-    if (ignoredPaths) {
-      return ignoredPaths.has(relativePosix) || ignoredPaths.has(`${relativePosix}/`)
+    if (isMultideckArtifactPath(relativePosix) || isMultideckRootPath(relativePosix)) {
+      return isHardHiddenPath(relativePosix, name)
     }
-    if (gitignoreMatcher) {
-      return gitignoreMatcher(relativePosix, isDirectory)
-    }
-    return false
+    const cls = classifier.classify(relativePosix, name, isDirectory)
+    return cls.visibility !== 'visible' || cls.gitIgnored
   }
-}
-
-async function createWorkspaceFilter(safeRoot: string) {
-  const ignoredPaths = await listIgnoredPaths(safeRoot)
-  if (ignoredPaths) {
-    return createEntryFilter(ignoredPaths)
-  }
-  const gitignoreMatcher = await createGitignoreMatcher(safeRoot)
-  return createEntryFilter(null, gitignoreMatcher)
 }
 
 function isBlockedImportName(name: string): boolean {
+  const lower = name.toLowerCase()
   return (
-    BLOCKED_IMPORT_NAMES.has(name) ||
-    GIT_META_FILE_NAMES.has(name) ||
-    ALWAYS_HIDDEN_NAMES.has(name) ||
-    name.endsWith('.egg-info')
+    BLOCKED_IMPORT_NAMES.has(lower) ||
+    GIT_META_FILE_NAMES.has(lower) ||
+    HARD_HIDDEN_OS_NAMES.has(lower) ||
+    isUnconditionalNoiseDirName(name)
   )
 }
 
@@ -774,14 +740,19 @@ function isWatchIgnoredPath(relativeOrName: string): boolean {
   const normalized = relativeOrName.split('\\').join('/').replace(/^\/+|\/+$/g, '')
   if (!normalized) return false
   const segments = normalized.split('/')
-  const first = segments[0]
+  const first = segments[0].toLowerCase()
   if (INTERNAL_DIR_NAMES.has(first)) return true
   if (first === '.multideck') {
     if (segments.length === 1) return false
-    return MULTIDECK_HIDDEN_SUBDIR_SET.has(segments[1])
+    return MULTIDECK_HIDDEN_SUBDIR_SET.has(segments[1].toLowerCase())
   }
   for (const segment of segments) {
-    if (ALWAYS_HIDDEN_NAMES.has(segment) || segment.endsWith('.egg-info')) {
+    const lower = segment.toLowerCase()
+    if (
+      HARD_HIDDEN_OS_NAMES.has(lower) ||
+      segment.startsWith('.__mdrun-') ||
+      isUnconditionalNoiseDirName(segment)
+    ) {
       return true
     }
   }
@@ -1341,22 +1312,89 @@ export async function isKnownWorkspaceRoot(
     typeof item === 'string' && item.length > 0 && normalizeWatchKey(path.resolve(item)) === key)
 }
 
+const GITIGNORED_DIR_EAGER_ENTRY_LIMIT = 200
+const GITIGNORED_DIR_EAGER_MAX_DEPTH = 4
+const GITIGNORED_SUBTREE_NODE_BUDGET = 400
+const LAZY_DIR_SINGLE_LEVEL_LIMIT = 500
+
+function sortFileNodes(nodes: WorkbenchFileNode[]): WorkbenchFileNode[] {
+  nodes.sort((a, b) => {
+    if (a.isDirectory && !b.isDirectory) return -1
+    if (!a.isDirectory && b.isDirectory) return 1
+    return NAME_COLLATOR.compare(a.name, b.name)
+  })
+  return nodes
+}
+
+function buildDirectoryNode(
+  relPosix: string,
+  name: string,
+  fullPath: string,
+  mtime: number,
+  options: {
+    gitIgnored: boolean
+    isHiddenItem: boolean
+    lazyChildren?: boolean
+    children?: WorkbenchFileNode[]
+  }
+): WorkbenchFileNode {
+  return {
+    id: relPosix,
+    name,
+    path: relPosix,
+    fullPath,
+    isDirectory: true,
+    mtime,
+    ...(options.gitIgnored ? { gitIgnored: true } : {}),
+    ...(options.isHiddenItem ? { isHiddenItem: true } : {}),
+    ...(options.lazyChildren ? { lazyChildren: true } : { children: options.children ?? [] })
+  }
+}
+
+function buildFileNode(
+  relPosix: string,
+  name: string,
+  fullPath: string,
+  size: number,
+  mtime: number,
+  options: { gitIgnored: boolean; isHiddenItem: boolean }
+): WorkbenchFileNode {
+  const ext = path.extname(name).toLowerCase()
+  const category = getFileCategory(name)
+  return {
+    id: relPosix,
+    name,
+    path: relPosix,
+    fullPath,
+    isDirectory: false,
+    extension: ext,
+    category,
+    size,
+    mtime,
+    ...(options.gitIgnored ? { gitIgnored: true } : {}),
+    ...(options.isHiddenItem ? { isHiddenItem: true } : {})
+  }
+}
+
 /**
- * 递归扫描工作区文件树
- * - 隐藏 Git/.gitignore 忽略的路径与 .git/.trash 内部目录；.multideck 内部子目录与 .git 同性质无条件隐藏，
- *   image/task-results/downloads 等用户任务产物始终显示（忽略只表示不提交）；.multideck 根目录与其余点号目录正常显示
- * - 文件夹在前，同级按自然语言顺序排序
- * - 安全跳过符号链接越界节点
+ * 递归扫描工作区文件树（三层可见性模型）
+ * - Tier ①（.git/.trash/.multideck 内部子目录/OS 垃圾）：永久硬隐藏
+ * - Tier ②（依赖、虚拟环境、工具缓存、Git 元文件及被忽略的构建/日志/环境文件）：默认隐藏，includeHidden=true 时置灰展示并按需懒加载
+ * - Tier ③（正文与业务文件，含被 .gitignore 忽略的 PDF/Office/资料夹）：始终展示，命中 .gitignore 时标记 gitIgnored 并对超大被忽略目录做懒加载保护
+ * - 文件夹在前，同级按自然语言顺序排序；安全跳过符号链接越界节点
  */
-export async function readTree(workspaceRoot: string): Promise<WorkbenchFileNode[]> {
+export async function readTree(
+  workspaceRoot: string,
+  options?: WorkbenchReadTreeOptions
+): Promise<WorkbenchFileNode[]> {
   const safeRoot = await assertSafePath(workspaceRoot, '')
   authorizeWorkspaceRoot(safeRoot)
-  const isFiltered = await createWorkspaceFilter(safeRoot)
+  const classifier = await createWorkspaceVisibilityClassifier(safeRoot)
+  const includeHidden = options?.includeHidden === true
   const rootCmp = process.platform === 'win32' ? safeRoot.toLowerCase() : safeRoot
   const rootPrefix = rootCmp.endsWith(path.sep) ? rootCmp : rootCmp + path.sep
 
-  // 目录扫描是纯 IO 等待，串行会让万级文件的工作区耗时到秒级；
-  // 限流并发后既能把等待重叠起来，又不会一次打开过多句柄。
+  // 目录扫描是纯 IO 等待，限流并发后既能把等待重叠起来，又不会一次打开过多句柄。
   const withScanSlot = createScanLimiter(24)
 
   async function resolveSymlink(fullPath: string): Promise<string | null> {
@@ -1367,21 +1405,28 @@ export async function readTree(workspaceRoot: string): Promise<WorkbenchFileNode
     return real
   }
 
-  async function scanDirectory(
-    currentDir: string,
-    ancestors: ReadonlySet<string>
-  ): Promise<WorkbenchFileNode[]> {
-    const entries = await withScanSlot(
-      () => readdir(currentDir, { withFileTypes: true })
-    ).catch(() => {
-      if (currentDir === safeRoot) throw new Error('工作区根目录不可读')
-      return null
-    })
-    if (!entries) return []
+  interface TreeScanContext {
+    parentGitIgnored: boolean
+    ignoredDepth: number
+    ignoredBudget: { remaining: number } | null
+  }
 
+  async function scanEntries(
+    currentDir: string,
+    entries: fs.Dirent[],
+    ancestors: ReadonlySet<string>,
+    ctx: TreeScanContext
+  ): Promise<WorkbenchFileNode[]> {
     const scanned = await Promise.all(entries.map(async (entry): Promise<WorkbenchFileNode | null> => {
       const fullEntryPath = path.join(currentDir, entry.name)
-      if (isFiltered(toPosixRelativePath(safeRoot, fullEntryPath), entry.name, entry.isDirectory())) return null
+      const rawRelPosix = toPosixRelativePath(safeRoot, fullEntryPath)
+      const preCls = classifier.classify(rawRelPosix, entry.name, entry.isDirectory(), {
+        parentGitIgnored: ctx.parentGitIgnored
+      })
+      if (!entry.isSymbolicLink()) {
+        if (preCls.visibility === 'hard-hidden') return null
+        if (preCls.visibility === 'default-hidden' && !includeHidden) return null
+      }
 
       try {
         // 只有符号链接可能指向工作区外，普通条目的路径必然落在根目录内，
@@ -1391,58 +1436,239 @@ export async function readTree(workspaceRoot: string): Promise<WorkbenchFileNode
           : fullEntryPath
         if (!entryPath) return null
         const relPosix = toPosixRelativePath(safeRoot, entryPath)
-        // 链接指向被忽略的目标时同样隐藏，与按真实路径过滤的旧行为一致
         const entryStat = await withScanSlot(() => stat(entryPath))
         const isDirectory = entryStat.isDirectory()
-        if (entry.isSymbolicLink() && isFiltered(relPosix, entry.name, isDirectory)) return null
+        const cls = entry.isSymbolicLink()
+          ? classifier.classify(relPosix, entry.name, isDirectory, { parentGitIgnored: ctx.parentGitIgnored })
+          : preCls
+
+        if (cls.visibility === 'hard-hidden') return null
+        if (cls.visibility === 'default-hidden' && !includeHidden) return null
+
+        const isHiddenItem = cls.visibility === 'default-hidden'
 
         if (isDirectory) {
           // 软链接目录可能指回祖先，用祖先链检测环；普通目录路径唯一，无需去重
           const dirKey = process.platform === 'win32' ? entryPath.toLowerCase() : entryPath
           if (entry.isSymbolicLink() && ancestors.has(dirKey)) return null
+
+          if (cls.forceLazyDir) {
+            return buildDirectoryNode(relPosix, entry.name, entryPath, entryStat.mtimeMs, {
+              gitIgnored: cls.gitIgnored,
+              isHiddenItem,
+              lazyChildren: true
+            })
+          }
+
+          const childEntries = await withScanSlot(() =>
+            readdir(entryPath, { withFileTypes: true })
+          ).catch(() => null)
+          if (!childEntries) {
+            return buildDirectoryNode(relPosix, entry.name, entryPath, entryStat.mtimeMs, {
+              gitIgnored: cls.gitIgnored,
+              isHiddenItem,
+              children: []
+            })
+          }
+
+          // 零额外系统调用特征检测：含 pyvenv.cfg 的自定义 Python 虚拟环境归入 Tier ②
+          const hasPyvenvCfg = childEntries.some(
+            (child) => !child.isDirectory() && child.name.toLowerCase() === 'pyvenv.cfg'
+          )
+          if (hasPyvenvCfg) {
+            if (!includeHidden) return null
+            return buildDirectoryNode(relPosix, entry.name, entryPath, entryStat.mtimeMs, {
+              gitIgnored: cls.gitIgnored,
+              isHiddenItem: true,
+              lazyChildren: true
+            })
+          }
+
+          // 对被 .gitignore 忽略的普通目录做大目录保护，避免冷门超大目录拖慢首扫
+          let nextIgnoredBudget = ctx.ignoredBudget
+          let nextIgnoredDepth = 0
+          if (cls.gitIgnored && !isMultideckRootPath(relPosix)) {
+            nextIgnoredBudget = ctx.ignoredBudget ?? { remaining: GITIGNORED_SUBTREE_NODE_BUDGET }
+            nextIgnoredDepth = ctx.ignoredDepth + 1
+            if (
+              childEntries.length > GITIGNORED_DIR_EAGER_ENTRY_LIMIT ||
+              ctx.ignoredDepth >= GITIGNORED_DIR_EAGER_MAX_DEPTH ||
+              nextIgnoredBudget.remaining <= 0
+            ) {
+              return buildDirectoryNode(relPosix, entry.name, entryPath, entryStat.mtimeMs, {
+                gitIgnored: true,
+                isHiddenItem,
+                lazyChildren: true
+              })
+            }
+            nextIgnoredBudget.remaining -= childEntries.length
+          }
+
           const nextAncestors = new Set(ancestors)
           nextAncestors.add(dirKey)
-          const children = await scanDirectory(entryPath, nextAncestors)
-          return {
-            id: relPosix,
-            name: entry.name,
-            path: relPosix,
-            fullPath: entryPath,
-            isDirectory: true,
-            mtime: entryStat.mtimeMs,
+          const children = await scanEntries(entryPath, childEntries, nextAncestors, {
+            parentGitIgnored: cls.gitIgnored,
+            ignoredDepth: nextIgnoredDepth,
+            ignoredBudget: nextIgnoredBudget
+          })
+          return buildDirectoryNode(relPosix, entry.name, entryPath, entryStat.mtimeMs, {
+            gitIgnored: cls.gitIgnored,
+            isHiddenItem,
             children
-          }
+          })
         }
-        const ext = path.extname(entry.name).toLowerCase()
-        const category = getFileCategory(entry.name)
-        return {
-          id: relPosix,
-          name: entry.name,
-          path: relPosix,
-          fullPath: entryPath,
-          isDirectory: false,
-          extension: ext,
-          category,
-          size: entryStat.size,
-          mtime: entryStat.mtimeMs
-        }
+
+        return buildFileNode(relPosix, entry.name, entryPath, entryStat.size, entryStat.mtimeMs, {
+          gitIgnored: cls.gitIgnored,
+          isHiddenItem
+        })
       } catch {
         return null
       }
     }))
 
-    const nodes = scanned.filter((node): node is WorkbenchFileNode => node !== null)
-
-    nodes.sort((a, b) => {
-      if (a.isDirectory && !b.isDirectory) return -1
-      if (!a.isDirectory && b.isDirectory) return 1
-      return NAME_COLLATOR.compare(a.name, b.name)
-    })
-
-    return nodes
+    return sortFileNodes(scanned.filter((node): node is WorkbenchFileNode => node !== null))
   }
 
-  return scanDirectory(safeRoot, new Set([rootCmp]))
+  const rootEntries = await withScanSlot(
+    () => readdir(safeRoot, { withFileTypes: true })
+  ).catch(() => {
+    throw new Error('工作区根目录不可读')
+  })
+  return scanEntries(safeRoot, rootEntries, new Set([rootCmp]), {
+    parentGitIgnored: false,
+    ignoredDepth: 0,
+    ignoredBudget: null
+  })
+}
+
+/**
+ * 懒加载单个目录的直接子项（单层读取，不向下递归）。
+ * 用于展开默认隐藏的工程依赖目录或超限被忽略目录。
+ */
+export async function readDirectory(
+  workspaceRoot: string,
+  relativePath: string,
+  options?: WorkbenchReadTreeOptions
+): Promise<WorkbenchReadDirectoryResult> {
+  const safeRoot = await assertSafePath(workspaceRoot, '')
+  const targetDir = await assertSafePath(workspaceRoot, relativePath)
+  authorizeWorkspaceRoot(safeRoot)
+
+  const dirStat = await stat(targetDir)
+  if (!dirStat.isDirectory()) {
+    throw new Error('目标不是目录，无法读取子项')
+  }
+
+  const classifier = await createWorkspaceVisibilityClassifier(safeRoot)
+  const includeHidden = options?.includeHidden === true
+  const relDirPosix = toPosixRelativePath(safeRoot, targetDir)
+
+  // 沿着祖先链还原父级上下文（含自定义虚拟环境 pyvenv.cfg 特征），保证展开深层子目录时继承状态准确
+  let dirGitIgnored = false
+  let dirIsHiddenItem = false
+  if (relDirPosix && relDirPosix !== '.') {
+    const segments = relDirPosix.split('/').filter(Boolean)
+    for (let i = 0; i < segments.length; i += 1) {
+      const segName = segments[i]
+      const segRel = segments.slice(0, i + 1).join('/')
+      const segAbs = path.join(safeRoot, ...segments.slice(0, i + 1))
+      const hasPyvenvCfg = await stat(path.join(segAbs, 'pyvenv.cfg'))
+        .then((s) => s.isFile())
+        .catch(() => false)
+      const ancestorCls = classifier.classify(segRel, segName, true, {
+        parentGitIgnored: dirGitIgnored,
+        parentIsHiddenItem: dirIsHiddenItem,
+        hasPyvenvCfg
+      })
+      if (ancestorCls.visibility === 'hard-hidden') {
+        return { children: [] }
+      }
+      dirGitIgnored = ancestorCls.gitIgnored
+      dirIsHiddenItem = ancestorCls.visibility === 'default-hidden'
+      if (dirIsHiddenItem && !includeHidden) {
+        return { children: [] }
+      }
+    }
+  }
+
+  const rawEntries = await readdir(targetDir, { withFileTypes: true }).catch(() => null)
+  if (!rawEntries) {
+    throw new Error('目录不可读')
+  }
+
+  const visibleEntries = rawEntries.filter((entry) => {
+    const childRelPosix = relDirPosix && relDirPosix !== '.'
+      ? `${relDirPosix}/${entry.name}`
+      : entry.name
+    if (entry.isSymbolicLink()) {
+      return !isHardHiddenPath(childRelPosix, entry.name)
+    }
+    const cls = classifier.classify(childRelPosix, entry.name, entry.isDirectory(), {
+      parentGitIgnored: dirGitIgnored,
+      parentIsHiddenItem: dirIsHiddenItem
+    })
+    if (cls.visibility === 'hard-hidden') return false
+    if (cls.visibility === 'default-hidden' && !includeHidden && !dirIsHiddenItem) return false
+    return true
+  })
+
+  visibleEntries.sort((a, b) => {
+    const aDir = a.isDirectory()
+    const bDir = b.isDirectory()
+    if (aDir && !bDir) return -1
+    if (!aDir && bDir) return 1
+    return NAME_COLLATOR.compare(a.name, b.name)
+  })
+
+  const truncatedCount = Math.max(0, visibleEntries.length - LAZY_DIR_SINGLE_LEVEL_LIMIT)
+  const keptEntries = truncatedCount > 0
+    ? visibleEntries.slice(0, LAZY_DIR_SINGLE_LEVEL_LIMIT)
+    : visibleEntries
+
+  const rootCmp = process.platform === 'win32' ? safeRoot.toLowerCase() : safeRoot
+  const rootPrefix = rootCmp.endsWith(path.sep) ? rootCmp : rootCmp + path.sep
+  const withScanSlot = createScanLimiter(24)
+
+  const scanned = await Promise.all(keptEntries.map(async (entry): Promise<WorkbenchFileNode | null> => {
+    const fullEntryPath = path.join(targetDir, entry.name)
+    try {
+      let entryPath = fullEntryPath
+      if (entry.isSymbolicLink()) {
+        const real = await realpath(fullEntryPath).catch(() => null)
+        if (!real) return null
+        const cmp = process.platform === 'win32' ? real.toLowerCase() : real
+        if (cmp !== rootCmp && !cmp.startsWith(rootPrefix)) return null
+        entryPath = real
+      }
+      const relPosix = toPosixRelativePath(safeRoot, entryPath)
+      const entryStat = await withScanSlot(() => stat(entryPath))
+      const isDirectory = entryStat.isDirectory()
+      const cls = classifier.classify(relPosix, entry.name, isDirectory, {
+        parentGitIgnored: dirGitIgnored,
+        parentIsHiddenItem: dirIsHiddenItem
+      })
+      if (cls.visibility === 'hard-hidden') return null
+      if (cls.visibility === 'default-hidden' && !includeHidden && !dirIsHiddenItem) return null
+      const isHiddenItem = dirIsHiddenItem || cls.visibility === 'default-hidden'
+      if (isDirectory) {
+        return buildDirectoryNode(relPosix, entry.name, entryPath, entryStat.mtimeMs, {
+          gitIgnored: cls.gitIgnored,
+          isHiddenItem,
+          lazyChildren: true
+        })
+      }
+      return buildFileNode(relPosix, entry.name, entryPath, entryStat.size, entryStat.mtimeMs, {
+        gitIgnored: cls.gitIgnored,
+        isHiddenItem
+      })
+    } catch {
+      return null
+    }
+  }))
+
+  const children = sortFileNodes(scanned.filter((node): node is WorkbenchFileNode => node !== null))
+  return truncatedCount > 0 ? { children, truncatedCount } : { children }
 }
 
 export async function readFile(workspaceRoot: string, relativePath: string): Promise<WorkbenchFileInfo> {
@@ -2092,7 +2318,7 @@ export async function findWorkspaceUnreferencedImages(
   workspaceRoot: string
 ): Promise<WorkspaceUnreferencedImagesSummary> {
   const safeRoot = await assertSafePath(workspaceRoot, '')
-  const isFiltered = await createWorkspaceFilter(safeRoot)
+  const isFiltered = await createIndexExcludeFilter(safeRoot)
   const rootCmp = process.platform === 'win32' ? safeRoot.toLowerCase() : safeRoot
   const rootPrefix = rootCmp.endsWith(path.sep) ? rootCmp : rootCmp + path.sep
   const withScanSlot = createScanLimiter(24)
@@ -2993,7 +3219,7 @@ function sortWorkspaceTags(tagCounts: Map<string, number>): WorkspaceTagInfo[] {
 
 export async function getWorkspaceTags(workspaceRoot: string): Promise<WorkspaceTagInfo[]> {
   const safeRoot = await assertSafePath(workspaceRoot, '')
-  const isFiltered = await createWorkspaceFilter(safeRoot)
+  const isFiltered = await createIndexExcludeFilter(safeRoot)
   const rootCmp = process.platform === 'win32' ? safeRoot.toLowerCase() : safeRoot
   const rootPrefix = rootCmp.endsWith(path.sep) ? rootCmp : rootCmp + path.sep
   const withScanSlot = createScanLimiter(16)
@@ -3158,10 +3384,14 @@ async function updateWorkspaceLinkCachePaths(workspaceRoot: string, changedPaths
   const cache = workspaceLinkCache.get(wsKey)
   if (!cache) return
   const safeRoot = await assertSafePath(workspaceRoot, '')
-  const isFiltered = await createWorkspaceFilter(safeRoot)
+  const isFiltered = await createIndexExcludeFilter(safeRoot)
   for (const changed of changedPaths) {
     const relPosix = changed.split('\\').join('/').replace(/^\/+/, '')
     if (!relPosix) continue
+    if (relPosix.toLowerCase() === '.gitignore') {
+      workspaceLinkCache.delete(wsKey)
+      return
+    }
     const ext = path.extname(relPosix).toLowerCase()
     const isMarkdown = MARKDOWN_EXTENSIONS.has(ext)
     if (isFiltered(relPosix, relPosix.split('/').pop() || relPosix, false)) {
@@ -3226,7 +3456,7 @@ export async function getWorkspaceLinks(workspaceRoot: string): Promise<Workspac
 
 async function scanWorkspaceLinks(workspaceRoot: string, wsKey: string): Promise<WorkspaceLinkEntry[]> {
   const safeRoot = await assertSafePath(workspaceRoot, '')
-  const isFiltered = await createWorkspaceFilter(safeRoot)
+  const isFiltered = await createIndexExcludeFilter(safeRoot)
   const rootCmp = process.platform === 'win32' ? safeRoot.toLowerCase() : safeRoot
   const rootPrefix = rootCmp.endsWith(path.sep) ? rootCmp : rootCmp + path.sep
   const withScanSlot = createScanLimiter(16)
@@ -3363,7 +3593,7 @@ export async function search(workspaceRoot: string, query: string): Promise<Work
 
   const safeRoot = await assertSafePath(workspaceRoot, '')
   if (searchGenerations.get(wsKey) !== gen) return []
-  const isFiltered = await createWorkspaceFilter(safeRoot)
+  const classifier = await createWorkspaceVisibilityClassifier(safeRoot)
   if (searchGenerations.get(wsKey) !== gen) return []
 
   const rootCmp = process.platform === 'win32' ? safeRoot.toLowerCase() : safeRoot
@@ -3374,6 +3604,7 @@ export async function search(workspaceRoot: string, query: string): Promise<Work
   const tagQueryInfo = parseTagSearchQuery(trimmed)
   const results: WorkbenchSearchResult[] = []
   const filenameResults: WorkbenchSearchResult[] = []
+  const gitIgnoredBudget = { remaining: 2000 }
 
   // 被取消时一切立即停止；内容扫描额外受结果数与时间预算约束，文件名匹配不受此限
   const isCancelled = (): boolean => searchGenerations.get(wsKey) !== gen
@@ -3390,7 +3621,11 @@ export async function search(workspaceRoot: string, query: string): Promise<Work
     return real
   }
 
-  async function searchDir(currentDir: string, ancestors: ReadonlySet<string>): Promise<void> {
+  async function searchDir(
+    currentDir: string,
+    ancestors: ReadonlySet<string>,
+    ctx: { parentGitIgnored: boolean; ignoredDepth: number }
+  ): Promise<void> {
     if (isCancelled()) return
 
     const entries = await withScanSlot(
@@ -3398,11 +3633,28 @@ export async function search(workspaceRoot: string, query: string): Promise<Work
     ).catch(() => null)
     if (!entries || isCancelled()) return
 
+    if (currentDir !== safeRoot) {
+      const hasPyvenvCfg = entries.some(
+        (entry) => !entry.isDirectory() && entry.name.toLowerCase() === 'pyvenv.cfg'
+      )
+      if (hasPyvenvCfg) return
+      if (ctx.parentGitIgnored) {
+        if (tagQueryInfo.isTagQuery || ctx.ignoredDepth > 6 || gitIgnoredBudget.remaining <= 0) {
+          return
+        }
+        gitIgnoredBudget.remaining -= entries.length
+      }
+    }
+
     await Promise.all(entries.map(async (entry) => {
       if (isCancelled()) return
 
       const fullEntryPath = path.join(currentDir, entry.name)
-      if (isFiltered(toPosixRelativePath(safeRoot, fullEntryPath), entry.name, entry.isDirectory())) {
+      const rawRelPosix = toPosixRelativePath(safeRoot, fullEntryPath)
+      const preCls = classifier.classify(rawRelPosix, entry.name, entry.isDirectory(), {
+        parentGitIgnored: ctx.parentGitIgnored
+      })
+      if (!entry.isSymbolicLink() && preCls.visibility !== 'visible') {
         return
       }
 
@@ -3415,20 +3667,27 @@ export async function search(workspaceRoot: string, query: string): Promise<Work
         const relPosix = toPosixRelativePath(safeRoot, entryPath)
         const entryStat = await withScanSlot(() => stat(entryPath))
         const isDirectory = entryStat.isDirectory()
-        if (entry.isSymbolicLink() && isFiltered(relPosix, entry.name, isDirectory)) {
-          return
-        }
+        const cls = entry.isSymbolicLink()
+          ? classifier.classify(relPosix, entry.name, isDirectory, { parentGitIgnored: ctx.parentGitIgnored })
+          : preCls
+        if (cls.visibility !== 'visible') return
 
         if (isDirectory) {
+          if (cls.gitIgnored && (tagQueryInfo.isTagQuery || gitIgnoredBudget.remaining <= 0)) {
+            return
+          }
           const dirKey = process.platform === 'win32' ? entryPath.toLowerCase() : entryPath
           if (entry.isSymbolicLink() && ancestors.has(dirKey)) return
           const nextAncestors = new Set(ancestors)
           nextAncestors.add(dirKey)
-          await searchDir(entryPath, nextAncestors)
+          await searchDir(entryPath, nextAncestors, {
+            parentGitIgnored: cls.gitIgnored,
+            ignoredDepth: cls.gitIgnored ? ctx.ignoredDepth + 1 : 0
+          })
         } else {
           const ext = path.extname(entry.name).toLowerCase()
 
-          // 文件名/路径匹配：不限扩展名与大小，二进制文件（pdf/docx/pptx 等）也能被搜到；
+          // 文件名/路径匹配：覆盖全部 Tier ③ 可见文件（含被 .gitignore 忽略的 PDF/Word/PPT 等）；
           // 标签查询语义上只针对正文标签，不参与文件名匹配
           if (!tagQueryInfo.isTagQuery) {
             const nameLower = entry.name.toLowerCase()
@@ -3441,11 +3700,14 @@ export async function search(workspaceRoot: string, query: string): Promise<Work
                 line: 0,
                 content: entry.name,
                 preview: relPosix,
-                matchType: 'filename'
+                matchType: 'filename',
+                ...(cls.gitIgnored ? { gitIgnored: true } : {})
               })
             }
           }
 
+          // 被 .gitignore 忽略的文本文件不参与正文与标签全文检索，防止噪音污染
+          if (cls.gitIgnored) return
           if (isContentStopped()) return
           if (!SEARCHABLE_EXTENSIONS.has(ext) || entryStat.size > MAX_SEARCH_FILE_SIZE) {
             return
@@ -3523,7 +3785,7 @@ export async function search(workspaceRoot: string, query: string): Promise<Work
     }))
   }
 
-  await searchDir(safeRoot, new Set([rootCmp]))
+  await searchDir(safeRoot, new Set([rootCmp]), { parentGitIgnored: false, ignoredDepth: 0 })
   // 文件名匹配排序：前缀命中 > 名称包含 > 路径包含，同级保持扫描顺序；整体排在内容匹配之前
   const nameLowerQ = lowerQuery
   filenameResults.sort((a, b) => rankFilename(a) - rankFilename(b))

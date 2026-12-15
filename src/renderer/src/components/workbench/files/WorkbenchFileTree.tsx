@@ -140,6 +140,8 @@ export function FileTreeToolbar({
 }: FileTreeToolbarProps): JSX.Element {
   const fileSort = useWorkbenchStore((s) => s.fileSort)
   const setFileSort = useWorkbenchStore((s) => s.setFileSort)
+  const showHiddenFiles = useWorkbenchStore((s) => s.showHiddenFiles)
+  const toggleShowHiddenFiles = useWorkbenchStore((s) => s.toggleShowHiddenFiles)
   const collapseAllFolders = useWorkbenchStore((s) => s.collapseAllFolders)
   const loadFileTree = useWorkbenchStore((s) => s.loadFileTree)
   const isLoadingTree = useWorkbenchStore((s) => s.isLoadingTree)
@@ -170,7 +172,7 @@ export function FileTreeToolbar({
       className={
         bare
           ? 'h-full px-2 flex items-center gap-1 shrink-0 min-w-0'
-          : 'h-12 px-2.5 border-b border-black/5 dark:border-white/5 flex items-center justify-center gap-1 shrink-0'
+          : 'h-12 px-2 border-b border-black/5 dark:border-white/5 flex items-center justify-center gap-1 shrink-0'
       }
     >
       <div className="flex items-center gap-0.5 text-text-secondary">
@@ -295,6 +297,18 @@ export function FileTreeToolbar({
             </div>
           )}
         </div>
+        <button
+          type="button"
+          onClick={() => void toggleShowHiddenFiles()}
+          aria-pressed={showHiddenFiles}
+          className={`${btnSize} flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors ${
+            showHiddenFiles ? 'text-primary bg-black/5 dark:bg-white/10' : ''
+          }`}
+          title={showHiddenFiles ? '隐藏工程与环境文件' : '显示隐藏项（依赖、缓存、配置等）'}
+          aria-label={showHiddenFiles ? '隐藏工程与环境文件' : '显示隐藏项'}
+        >
+          <AppIcon name={showHiddenFiles ? 'visibility' : 'visibility_off'} size={iconSize} />
+        </button>
         <button
           type="button"
           onClick={collapseAllFolders}
@@ -758,10 +772,28 @@ const FileTreeRow = memo(function FileTreeRow({
 }: FileTreeRowProps): JSX.Element {
   // 仅当前激活文件行订阅 isDirty，编辑器变脏/保存不再重渲染整棵树
   const isDirty = useWorkbenchStore((s) => (isActive && !node.isDirectory ? s.isDirty : false))
+  const isHiddenItem = Boolean(node.isHiddenItem)
+  const isGitIgnored = Boolean(node.gitIgnored)
   // 剪切中的条目半透明（业界惯例），选择高亮不受影响
   const cutDimClass = isCut && !isRenaming ? 'opacity-50' : ''
+  const rowIconDimClass =
+    isCut && !isRenaming
+      ? 'opacity-50'
+      : isHiddenItem && !isActive
+      ? 'opacity-50'
+      : isGitIgnored && !isActive
+      ? 'opacity-65'
+      : ''
+  const visibilityNote =
+    isHiddenItem && isGitIgnored
+      ? '隐藏项 · 已从 Git 忽略，不参与版本同步'
+      : isHiddenItem
+      ? '隐藏项（依赖、缓存或配置文件）'
+      : isGitIgnored
+      ? '已从 Git 忽略，不参与版本同步'
+      : undefined
 
-  const gitBadgeElement = gitBadge ? (
+  const gitBadgeElement = gitBadge && !isGitIgnored && !isHiddenItem ? (
     <span
       className={`ml-auto shrink-0 text-caption font-semibold leading-none ${gitBadge.colorClass}`}
       title={`Git: ${gitBadge.label}`}
@@ -779,6 +811,14 @@ const FileTreeRow = memo(function FileTreeRow({
     const normalizedFolderPath = node.path.replace(/\\/g, '/').toLowerCase()
     const usesMutedFolderLabel =
       normalizedFolderPath === '.multideck' || normalizedFolderPath.startsWith('.multideck/')
+    const baseFolderTitle = isManagedAssetsDir
+      ? '附件目录：文档图片等资产由应用自动管理'
+      : multideckVisual
+      ? '应用数据目录：标注等数据由应用自动管理'
+      : undefined
+    const folderTitle = baseFolderTitle && visibilityNote
+      ? `${baseFolderTitle} · ${visibilityNote}`
+      : baseFolderTitle ?? visibilityNote
 
     return (
       <div
@@ -797,13 +837,7 @@ const FileTreeRow = memo(function FileTreeRow({
           if (isRenaming) return
           onNodeClick(e, node)
         }}
-        title={
-          isManagedAssetsDir
-            ? '附件目录：文档图片等资产由应用自动管理'
-            : multideckVisual
-            ? '应用数据目录：标注等数据由应用自动管理'
-            : undefined
-        }
+        title={folderTitle}
         style={{ paddingLeft: `${level * 14 + 8}px` }}
         className={`select-none flex items-center gap-1.5 py-1 px-2 rounded-md cursor-pointer text-body transition-colors group ${
           isDropTarget
@@ -832,15 +866,19 @@ const FileTreeRow = memo(function FileTreeRow({
               <AppIcon
                 name={multideckVisual.icon}
                 size={15}
-                className={`shrink-0 ${multideckVisual.colorClass}`}
+                className={`shrink-0 ${multideckVisual.colorClass} ${rowIconDimClass}`}
               />
             )}
             {isAssetsDirRoot && (
-              <AppIcon name="attachment" size={15} className="shrink-0 text-slate-400" />
+              <AppIcon name="attachment" size={15} className={`shrink-0 text-slate-400 ${rowIconDimClass}`} />
             )}
             <span
               className={`truncate min-w-0 font-medium ${cutDimClass} ${
-                usesMutedFolderLabel ? 'text-text-secondary/70' : ''
+                isHiddenItem
+                  ? 'text-text-secondary/60'
+                  : usesMutedFolderLabel || isGitIgnored
+                  ? 'text-text-secondary/75'
+                  : ''
               }`}
               onMouseEnter={(e) => handleNameMouseEnter(e, node.name)}
             >
@@ -883,6 +921,7 @@ const FileTreeRow = memo(function FileTreeRow({
         e.stopPropagation()
         onNodeDoubleClick(node)
       }}
+      title={visibilityNote}
       style={{ paddingLeft: `${level * 14 + 24}px` }}
       className={`flex items-center gap-1.5 py-1 px-2 rounded-md cursor-pointer text-body transition-colors group select-none ${
         isActive
@@ -893,9 +932,9 @@ const FileTreeRow = memo(function FileTreeRow({
       } ${revealFlash ? 'mc-tree-reveal-flash' : ''}`}
     >
       {iconVisual ? (
-        <AppIcon name={iconVisual.icon} size={19} className={`shrink-0 ${iconVisual.color} ${cutDimClass}`} />
+        <AppIcon name={iconVisual.icon} size={19} className={`shrink-0 ${iconVisual.color} ${rowIconDimClass}`} />
       ) : (
-        <span className={cutDimClass}>
+        <span className={rowIconDimClass}>
           <FileTypeIcon node={node} className="w-[19px] h-[19px] shrink-0" />
         </span>
       )}
@@ -910,7 +949,13 @@ const FileTreeRow = memo(function FileTreeRow({
       ) : (
         <>
           <span
-            className={`truncate flex-1 ${cutDimClass}`}
+            className={`truncate flex-1 ${cutDimClass} ${
+              !isActive && isHiddenItem
+                ? 'text-text-secondary/60'
+                : !isActive && isGitIgnored
+                ? 'text-text-secondary/75'
+                : ''
+            }`}
             onMouseEnter={(e) => handleNameMouseEnter(e, node.name)}
           >
             {node.name}
@@ -931,6 +976,8 @@ const FileTreeRow = memo(function FileTreeRow({
 type VisibleTreeRow =
   | { kind: 'node'; node: WorkbenchFileNode; level: number; isExpanded: boolean }
   | { kind: 'inlineCreate'; key: string; type: 'file' | 'folder'; fileKind?: WorkbenchCreateFileKind; level: number }
+  | { kind: 'loading'; key: string; level: number }
+  | { kind: 'truncated'; key: string; count: number; level: number }
   | { kind: 'empty'; key: string; level: number }
 
 export type FileTreeSidebarMode = 'tree' | 'search' | 'annotations'
@@ -1394,7 +1441,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
     const walk = (nodes: WorkbenchFileNode[]) => {
       for (const n of nodes) {
         out.push(n)
-        if (n.isDirectory && expandedFolderIds.has(n.id) && n.children) {
+        if (n.isDirectory && expandedFolderIds.has(n.id) && !n.lazyChildren && n.children) {
           walk(n.children)
         }
       }
@@ -1437,8 +1484,18 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
         rows.push({ kind: 'node', node: n, level, isExpanded })
         if (isExpanded) {
           const childHasInline = inlineCreate !== null && inlineCreate.parentDir === n.path
-          if (n.children && n.children.length > 0) {
+          if (n.lazyChildren) {
+            rows.push({ kind: 'loading', key: `__loading_${n.path}__`, level: level + 1 })
+          } else if (n.children && n.children.length > 0) {
             walk(n.children, level + 1)
+            if (n.truncatedCount && n.truncatedCount > 0) {
+              rows.push({
+                kind: 'truncated',
+                key: `__truncated_${n.path}__`,
+                count: n.truncatedCount,
+                level: level + 1
+              })
+            }
           } else if (childHasInline) {
             rows.push(inlineRowFor(level + 1, n.path))
           } else {
@@ -1502,17 +1559,38 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
   )
 
   const expandAncestors = useCallback((dirPaths: Iterable<string>) => {
-    const next = new Set(wbStoreApi.getState().expandedFolderIds)
+    const state = wbStoreApi.getState()
+    const next = new Set(state.expandedFolderIds)
+    const toExpand: string[] = []
     for (const dirPath of Array.from(dirPaths)) {
       let p: string | null = dirPath
       while (p) {
         next.add(p)
+        toExpand.push(p)
         const idx = p.lastIndexOf('/')
         p = idx === -1 ? null : p.slice(0, idx)
       }
     }
     wbStoreApi.setState({ expandedFolderIds: next })
-  }, [])
+    if (toExpand.length > 0) {
+      const checkLazy = (nodes: WorkbenchFileNode[], target: string): WorkbenchFileNode | null => {
+        for (const n of nodes) {
+          if (n.path === target) return n
+          if (n.isDirectory && n.children && target.startsWith(`${n.path}/`)) {
+            const hit = checkLazy(n.children, target)
+            if (hit) return hit
+          }
+        }
+        return null
+      }
+      for (const dir of new Set(toExpand)) {
+        const hit = checkLazy(state.fileTree, dir)
+        if (hit?.isDirectory && hit.lazyChildren) {
+          void state.loadDirectoryChildren(hit.path)
+        }
+      }
+    }
+  }, [wbStoreApi])
 
   const resolveParentDir = useCallback(
     (node: WorkbenchFileNode | null): string => {
@@ -2362,6 +2440,28 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                     onCommit={commitInlineCreate}
                     onCancel={cancelInlineCreate}
                   />
+                )
+              }
+              if (row.kind === 'loading') {
+                return (
+                  <div
+                    key={row.key}
+                    style={{ paddingLeft: `${row.level * 14 + 24}px` }}
+                    className="py-1 text-body text-text-secondary/60 italic"
+                  >
+                    加载中...
+                  </div>
+                )
+              }
+              if (row.kind === 'truncated') {
+                return (
+                  <div
+                    key={row.key}
+                    style={{ paddingLeft: `${row.level * 14 + 24}px` }}
+                    className="py-1 text-caption text-text-secondary/60 italic"
+                  >
+                    已省略其余 {row.count} 项
+                  </div>
                 )
               }
               if (row.kind === 'empty') {

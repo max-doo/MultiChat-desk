@@ -125,6 +125,8 @@ import type {
 } from '../shared/types/diffReview'
 import type {
   WorkbenchFileNode,
+  WorkbenchReadTreeOptions,
+  WorkbenchReadDirectoryResult,
   WorkbenchSearchResult,
   WorkbenchFileInfo,
   WorkbenchWriteResult,
@@ -885,8 +887,10 @@ const api = {
       ipcRenderer.invoke('workbench:workspace-touch', { workspaceRoot, ownerId }),
     listActiveWorkspaces: (): Promise<{ success: boolean; data?: WorkbenchWorkspaceRegistrationInfo[]; error?: string }> =>
       ipcRenderer.invoke('workbench:workspace-list-active'),
-    readTree: (workspaceRoot: string): Promise<{ success: boolean; data?: WorkbenchFileNode[]; error?: string }> =>
-      ipcRenderer.invoke('workbench:read-tree', { workspaceRoot }),
+    readTree: (workspaceRoot: string, options?: WorkbenchReadTreeOptions): Promise<{ success: boolean; data?: WorkbenchFileNode[]; error?: string }> =>
+      ipcRenderer.invoke('workbench:read-tree', { workspaceRoot, includeHidden: options?.includeHidden }),
+    readDirectory: (workspaceRoot: string, relativePath: string, options?: WorkbenchReadTreeOptions): Promise<{ success: boolean; data?: WorkbenchReadDirectoryResult; error?: string }> =>
+      ipcRenderer.invoke('workbench:read-directory', { workspaceRoot, relativePath, includeHidden: options?.includeHidden }),
     readFile: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: WorkbenchFileInfo; error?: string }> =>
       ipcRenderer.invoke('workbench:read-file', { workspaceRoot, relativePath }),
     readPdfRange: (workspaceRoot: string, relativePath: string, start: number, end: number): Promise<{ success: boolean; data?: { bytes: Uint8Array; size: number; mtime: number }; error?: string }> =>
@@ -1069,8 +1073,8 @@ const api = {
   },
   workbenchSelectFolder: (): Promise<{ success: boolean; data?: WorkbenchSelectFolderResult | null; error?: string }> =>
     ipcRenderer.invoke('workbench:select-folder'),
-  workbenchReadTree: (workspaceRoot: string): Promise<{ success: boolean; data?: WorkbenchFileNode[]; error?: string }> =>
-    ipcRenderer.invoke('workbench:read-tree', { workspaceRoot }),
+  workbenchReadTree: (workspaceRoot: string, options?: WorkbenchReadTreeOptions): Promise<{ success: boolean; data?: WorkbenchFileNode[]; error?: string }> =>
+    ipcRenderer.invoke('workbench:read-tree', { workspaceRoot, includeHidden: options?.includeHidden }),
   workbenchReadFile: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: WorkbenchFileInfo; error?: string }> =>
     ipcRenderer.invoke('workbench:read-file', { workspaceRoot, relativePath }),
   workbenchWriteFile: (workspaceRoot: string, relativePath: string, content: string): Promise<{ success: boolean; data?: WorkbenchWriteResult; error?: string }> =>

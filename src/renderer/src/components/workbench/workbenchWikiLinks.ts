@@ -68,6 +68,7 @@ export function getWikiLinkIndexForTree(fileTree: readonly WorkbenchFileNode[]):
   const index = createEmptyWikiLinkIndex()
   const walk = (nodes: readonly WorkbenchFileNode[]): void => {
     for (const node of nodes) {
+      if (node.isHiddenItem) continue
       if (node.isDirectory) {
         if (node.children) walk(node.children)
       } else {

@@ -157,9 +157,18 @@ export default function WorkbenchSearch({ onClose }: WorkbenchSearchProps): JSX.
             }}
             className="w-full text-left p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors group flex flex-col gap-1 border border-transparent hover:border-black/5 dark:hover:border-white/5 cursor-pointer select-none"
           >
-            <div className="flex items-center justify-between gap-2 text-text-primary">
+            <div
+              className={`flex items-center justify-between gap-2 ${
+                result.gitIgnored ? 'text-text-secondary/80' : 'text-text-primary'
+              }`}
+              title={result.gitIgnored ? '已从 Git 忽略，不参与版本同步' : undefined}
+            >
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                <WorkbenchDocumentIcon node={buildResultIconNode(result)} size={14} className="w-3.5 h-3.5 shrink-0" />
+                <WorkbenchDocumentIcon
+                  node={buildResultIconNode(result)}
+                  size={14}
+                  className={`w-3.5 h-3.5 shrink-0 ${result.gitIgnored ? 'opacity-65' : ''}`}
+                />
                 <span
                   className="font-medium truncate min-w-0 flex-1 group-hover:text-primary transition-colors"
                   title={result.fileName}

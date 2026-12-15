@@ -561,6 +561,10 @@ interface WorkbenchStoreState {
   fileTree: WorkbenchFileNode[]
   expandedFolderIds: Set<string>
   isLoadingTree: boolean
+  /** 按工作区记忆的“显示隐藏项（工程依赖、缓存、配置等）”开关状态 */
+  showHiddenFiles: boolean
+  /** 正在单层懒加载子项的目录相对路径集合 */
+  loadingDirectoryPaths: Set<string>
   /** 「在文件树中显示」的一次性消费请求：文件树挂载后消费并清空（侧栏收起时树未挂载，
       事件式派发会丢失，故用 store 态承载）；requestedAt 供陈旧请求防御 */
   pendingTreeReveal: { path: string; requestedAt: number } | null
@@ -734,6 +738,8 @@ interface WorkbenchStoreActions {
   closeWorkspace: () => Promise<void>
   removeRecentWorkspace: (dirPath: string) => void
   loadFileTree: (options?: { skipGitStatus?: boolean }) => Promise<void>
+  toggleShowHiddenFiles: () => Promise<void>
+  loadDirectoryChildren: (relativePath: string) => Promise<void>
   toggleFolder: (folderId: string) => void
   expandAllFolders: () => void
   collapseAllFolders: () => void
@@ -959,8 +965,28 @@ const relinkKey = (workspaceRoot: string, relativePath: string): string =>
 const WORKSPACE_TABS_STORE_KEY = 'workbench_workspaceTabs'
 let workspaceTabsCache: Record<string, PersistedWorkspaceTabs> = {}
 
+/** 按工作区记忆的“显示隐藏项”开关状态 */
+const SHOW_HIDDEN_FILES_STORE_KEY = 'workbench_showHiddenFilesByWorkspace'
+let showHiddenFilesCache: Record<string, boolean> = {}
+
 function normalizeWorkspaceTabKey(root: string): string {
   return root.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+function sanitizeShowHiddenFilesMap(raw: unknown): Record<string, boolean> {
+  if (!raw || typeof raw !== 'object') return {}
+  const out: Record<string, boolean> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key && value === true) {
+      out[normalizeWorkspaceTabKey(key)] = true
+    }
+  }
+  return out
+}
+
+function getSavedShowHiddenFiles(workspacePath: string | null): boolean {
+  if (!workspacePath) return false
+  return showHiddenFilesCache[normalizeWorkspaceTabKey(workspacePath)] === true
 }
 
 function orderPinnedTabs(tabs: WorkbenchTabItem[]): WorkbenchTabItem[] {
@@ -1056,6 +1082,7 @@ export function flattenSortedFiles(
         : FLATTEN_NAME_COLLATOR.compare(a.name, b.name)
     })
     for (const node of sorted) {
+      if (node.isHiddenItem) continue
       if (node.isDirectory) {
         if (node.children) walk(node.children)
       } else {
@@ -1261,6 +1288,9 @@ export function createWorkbenchPaneStore(
     store.setState(patch)
     if (!boundRepo) return
     if ('fileTree' in patch && patch.fileTree) boundRepo.data.fileTree = patch.fileTree
+    if ('showHiddenFiles' in patch && typeof patch.showHiddenFiles === 'boolean') {
+      boundRepo.data.showHiddenFiles = patch.showHiddenFiles
+    }
     if ('workspaceTags' in patch && patch.workspaceTags) boundRepo.data.workspaceTags = patch.workspaceTags
     if ('workspaceLinks' in patch && patch.workspaceLinks) boundRepo.data.workspaceLinks = patch.workspaceLinks
     if ('gitStatus' in patch) boundRepo.data.gitStatus = patch.gitStatus ?? null
@@ -1283,7 +1313,14 @@ export function createWorkbenchPaneStore(
   /** vault 绑定：acquire Repo（引用计数 +1），播种共享数据镜像 */
   const bindWorkspaceRepo = (root: string): void => {
     boundRepo = acquireWorkspaceRepo(root, paneId)
-    if (boundRepo.data.fileTree.length) store.setState({ fileTree: boundRepo.data.fileTree })
+    if (boundRepo.data.fileTree.length) {
+      store.setState({
+        fileTree: boundRepo.data.fileTree,
+        showHiddenFiles: boundRepo.data.showHiddenFiles
+      })
+    } else {
+      boundRepo.data.showHiddenFiles = store.getState().showHiddenFiles
+    }
     if (boundRepo.data.workspaceTags.length) store.setState({ workspaceTags: boundRepo.data.workspaceTags })
     if (boundRepo.data.workspaceLinks.length) store.setState({ workspaceLinks: boundRepo.data.workspaceLinks })
     if (boundRepo.data.gitStatus) store.setState({ gitStatus: boundRepo.data.gitStatus })
@@ -1505,12 +1542,85 @@ function collectTreePaths(nodes: WorkbenchFileNode[], out: Set<string>): Set<str
 /** 文件树已经带 size/mtime，直接当对账索引，主进程无需再扫盘。 */
 function collectFileIndex(nodes: WorkbenchFileNode[], out: Array<{ path: string; size?: number; mtime?: number }>): void {
   for (const node of nodes) {
+    if (node.isHiddenItem) continue
     if (node.isDirectory) {
       if (node.children) collectFileIndex(node.children, out)
     } else {
       out.push({ path: node.path, size: node.size, mtime: node.mtime })
     }
   }
+}
+
+function patchDirectoryChildren(
+  nodes: WorkbenchFileNode[],
+  targetPath: string,
+  children: WorkbenchFileNode[],
+  truncatedCount?: number
+): WorkbenchFileNode[] {
+  let changed = false
+  const next = nodes.map((node) => {
+    if (!node.isDirectory) return node
+    if (node.path === targetPath) {
+      changed = true
+      return {
+        ...node,
+        children,
+        lazyChildren: false,
+        truncatedCount
+      }
+    }
+    if (node.children && targetPath.startsWith(`${node.path}/`)) {
+      const updatedChildren = patchDirectoryChildren(node.children, targetPath, children, truncatedCount)
+      if (updatedChildren !== node.children) {
+        changed = true
+        return { ...node, children: updatedChildren }
+      }
+    }
+    return node
+  })
+  return changed ? next : nodes
+}
+
+function mergeExpandedLazyNodes(
+  prevTree: WorkbenchFileNode[],
+  nextTree: WorkbenchFileNode[],
+  expandedFolderIds: ReadonlySet<string>
+): { tree: WorkbenchFileNode[]; refreshPaths: string[] } {
+  if (expandedFolderIds.size === 0) return { tree: nextTree, refreshPaths: [] }
+  const prevDirs = new Map<string, WorkbenchFileNode>()
+  const collectPrev = (nodes: WorkbenchFileNode[]): void => {
+    for (const node of nodes) {
+      if (!node.isDirectory) continue
+      if (Array.isArray(node.children)) prevDirs.set(node.path, node)
+      if (node.children) collectPrev(node.children)
+    }
+  }
+  collectPrev(prevTree)
+
+  const refreshPaths: string[] = []
+  const apply = (nodes: WorkbenchFileNode[]): WorkbenchFileNode[] =>
+    nodes.map((node) => {
+      if (!node.isDirectory) return node
+      if (node.lazyChildren && expandedFolderIds.has(node.id)) {
+        refreshPaths.push(node.path)
+        const prev = prevDirs.get(node.path)
+        if (prev && Array.isArray(prev.children)) {
+          return {
+            ...node,
+            lazyChildren: false,
+            children: prev.children,
+            truncatedCount: prev.truncatedCount
+          }
+        }
+        return node
+      }
+      if (node.children && node.children.length > 0) {
+        return { ...node, children: apply(node.children) }
+      }
+      return node
+    })
+
+  return { tree: apply(nextTree), refreshPaths }
 }
 
 function findNode(nodes: WorkbenchFileNode[], target: string): WorkbenchFileNode | null {
@@ -1922,6 +2032,8 @@ async function reconcileActiveFileWithTree(
   fileTree: [],
   expandedFolderIds: new Set<string>(),
   isLoadingTree: false,
+  showHiddenFiles: false,
+  loadingDirectoryPaths: new Set<string>(),
   pendingTreeReveal: null,
   isInitialized: false,
 
@@ -2039,7 +2151,8 @@ async function reconcileActiveFileWithTree(
         savedContentWidth,
         savedSidebarSlots,
         savedKbPanels,
-        savedWorkspaceTabs
+        savedWorkspaceTabs,
+        savedShowHiddenFiles
       ] = await Promise.all([
         window.api.storeGet('workbench_lastWorkspacePath') as Promise<string | null>,
         window.api.storeGet('workbench_lastActiveFilePath') as Promise<string | null>,
@@ -2062,9 +2175,11 @@ async function reconcileActiveFileWithTree(
         window.api.storeGet('workbench_contentWidth') as Promise<WorkbenchContentWidth | null>,
         window.api.storeGet('workbench_sidebarSlots') as Promise<KbSidebarSlotsSnapshot | null>,
         window.api.storeGet('workbench_kbPanels') as Promise<KbPanelsSnapshot | null>,
-        window.api.storeGet(WORKSPACE_TABS_STORE_KEY) as Promise<unknown>
+        window.api.storeGet(WORKSPACE_TABS_STORE_KEY) as Promise<unknown>,
+        window.api.storeGet(SHOW_HIDDEN_FILES_STORE_KEY) as Promise<unknown>
       ])
       workspaceTabsCache = sanitizePersistedTabs(savedWorkspaceTabs)
+      showHiddenFilesCache = sanitizeShowHiddenFilesMap(savedShowHiddenFiles)
 
       const updates: Partial<WorkbenchStoreState> = {
         isInitialized: true,
@@ -2411,6 +2526,8 @@ async function reconcileActiveFileWithTree(
     bindWorkbenchHubListeners()
     try {
       const [
+        savedWorkspaceTabs,
+        savedShowHiddenFiles,
         savedEditorMode,
         savedFileSort,
         savedContentWidth,
@@ -2421,6 +2538,8 @@ async function reconcileActiveFileWithTree(
         savedPptxBgTheme,
         savedRecentWorkspaces
       ] = await Promise.all([
+        window.api.storeGet(WORKSPACE_TABS_STORE_KEY) as Promise<unknown>,
+        window.api.storeGet(SHOW_HIDDEN_FILES_STORE_KEY) as Promise<unknown>,
         window.api.storeGet('workbench_editorMode') as Promise<EditorMode | null>,
         window.api.storeGet('workbench_fileSort') as Promise<WorkbenchSortPreference | null>,
         window.api.storeGet('workbench_contentWidth') as Promise<WorkbenchContentWidth | null>,
@@ -2431,6 +2550,10 @@ async function reconcileActiveFileWithTree(
         window.api.storeGet('workbench_pptxBgTheme') as Promise<ReaderBackgroundTheme | null>,
         window.api.storeGet('workbench_recentWorkspaces') as Promise<string[] | null>
       ])
+      if (Object.keys(workspaceTabsCache).length === 0) {
+        workspaceTabsCache = sanitizePersistedTabs(savedWorkspaceTabs)
+      }
+      showHiddenFilesCache = sanitizeShowHiddenFilesMap(savedShowHiddenFiles)
       const updates: Partial<WorkbenchStoreState> = { isInitialized: true }
       if (savedEditorMode === 'wysiwyg' || savedEditorMode === 'source') {
         updates.editorMode = savedEditorMode
@@ -2537,6 +2660,8 @@ async function reconcileActiveFileWithTree(
       workspaceName: '',
       fileTree: [],
       expandedFolderIds: new Set<string>(),
+      showHiddenFiles: false,
+      loadingDirectoryPaths: new Set<string>(),
       activeFilePath: null,
       activeTabPath: null,
       isQuickOpenOpen: false,
@@ -2678,6 +2803,8 @@ async function reconcileActiveFileWithTree(
       workspaceGeneration: generation,
       workspaceName: name,
       recentWorkspaces: nextRecent,
+      showHiddenFiles: getSavedShowHiddenFiles(activePath),
+      loadingDirectoryPaths: new Set<string>(),
       activeFilePath: null,
       openingFilePath: null,
       activeTabPath: null,
@@ -2849,6 +2976,8 @@ async function reconcileActiveFileWithTree(
       workspaceName: activeName,
       fileTree: [],
       expandedFolderIds: new Set<string>(),
+      showHiddenFiles: getSavedShowHiddenFiles(activePath),
+      loadingDirectoryPaths: new Set<string>(),
       activeFilePath: null,
       activeTabPath: null,
       isQuickOpenOpen: false,
@@ -2902,17 +3031,27 @@ async function reconcileActiveFileWithTree(
   loadFileTree: async (options) => {
     const { workspacePath } = get()
     if (!workspacePath) return
+    const includeHidden = get().showHiddenFiles
     set({ isLoadingTree: true, error: null })
     try {
-      const res = await window.api.workbench.readTree(workspacePath)
+      const res = await window.api.workbench.readTree(workspacePath, { includeHidden })
+      if (get().workspacePath !== workspacePath) return
       if (res.success && res.data) {
-        propagateRepoPatch({ fileTree: res.data })
+        const { tree: mergedTree, refreshPaths } = mergeExpandedLazyNodes(
+          get().fileTree,
+          res.data,
+          get().expandedFolderIds
+        )
+        propagateRepoPatch({ fileTree: mergedTree })
         set({ isLoadingTree: false })
+        for (const dirPath of refreshPaths) {
+          void get().loadDirectoryChildren(dirPath)
+        }
         void get().loadWorkspaceTags()
         void get().loadWorkspaceLinks()
         // 应用关闭期间的外部删除/改名，在重新载入工作区时补齐。
         // 等对账返回再结束载入，恢复上次打开的文档才能拿到改名映射。
-        const reconciled = await reconcileMindmaps(workspacePath, res.data)
+        const reconciled = await reconcileMindmaps(workspacePath, mergedTree)
         lastLoadTreeRelinks = reconciled?.relinks ?? []
         // 文件树变化后同步版本管理状态：外部改动、拉取、移动都会反映到这里
         if (!options?.skipGitStatus) {
@@ -2932,21 +3071,69 @@ async function reconcileActiveFileWithTree(
     }
   },
 
+  toggleShowHiddenFiles: async () => {
+    const { workspacePath, showHiddenFiles } = get()
+    if (!workspacePath) return
+    const next = !showHiddenFiles
+    const key = normalizeWorkspaceTabKey(workspacePath)
+    if (next) showHiddenFilesCache[key] = true
+    else delete showHiddenFilesCache[key]
+    void window.api.storeSet(SHOW_HIDDEN_FILES_STORE_KEY, { ...showHiddenFilesCache })
+    propagateRepoPatch({ showHiddenFiles: next })
+    await get().loadFileTree({ skipGitStatus: true })
+  },
+
+  loadDirectoryChildren: async (relativePath: string) => {
+    const { workspacePath, loadingDirectoryPaths, showHiddenFiles } = get()
+    if (!workspacePath || !relativePath) return
+    if (loadingDirectoryPaths.has(relativePath)) return
+    const nextLoading = new Set(loadingDirectoryPaths)
+    nextLoading.add(relativePath)
+    set({ loadingDirectoryPaths: nextLoading })
+    try {
+      const res = await window.api.workbench.readDirectory(workspacePath, relativePath, {
+        includeHidden: showHiddenFiles
+      })
+      if (get().workspacePath !== workspacePath) return
+      if (res.success && res.data) {
+        const patched = patchDirectoryChildren(
+          get().fileTree,
+          relativePath,
+          res.data.children,
+          res.data.truncatedCount
+        )
+        propagateRepoPatch({ fileTree: patched })
+      }
+    } finally {
+      const latest = new Set(get().loadingDirectoryPaths)
+      if (latest.delete(relativePath)) {
+        set({ loadingDirectoryPaths: latest })
+      }
+    }
+  },
+
   toggleFolder: (folderId: string) => {
     const next = new Set(get().expandedFolderIds)
-    if (next.has(folderId)) {
+    const wasExpanded = next.has(folderId)
+    if (wasExpanded) {
       next.delete(folderId)
     } else {
       next.add(folderId)
     }
     set({ expandedFolderIds: next })
+    if (!wasExpanded) {
+      const target = findNode(get().fileTree, folderId)
+      if (target?.isDirectory && target.lazyChildren) {
+        void get().loadDirectoryChildren(target.path)
+      }
+    }
   },
 
   expandAllFolders: () => {
     const all = new Set<string>()
     const collect = (nodes: WorkbenchFileNode[]) => {
       for (const node of nodes) {
-        if (node.isDirectory) {
+        if (node.isDirectory && !node.isHiddenItem && !node.lazyChildren) {
           all.add(node.id)
           if (node.children) collect(node.children)
         }
@@ -2962,13 +3149,24 @@ async function reconcileActiveFileWithTree(
 
   expandAncestorsOf: (relativePath: string) => {
     const next = new Set(get().expandedFolderIds)
+    const tree = get().fileTree
+    const lazyToLoad: string[] = []
     let p: string | null = relativePath
     while (p) {
       const idx = p.lastIndexOf('/')
       p = idx === -1 ? null : p.slice(0, idx)
-      if (p) next.add(p)
+      if (p) {
+        next.add(p)
+        const node = findNode(tree, p)
+        if (node?.isDirectory && node.lazyChildren) {
+          lazyToLoad.push(node.path)
+        }
+      }
     }
     set({ expandedFolderIds: next })
+    for (const dirPath of lazyToLoad) {
+      void get().loadDirectoryChildren(dirPath)
+    }
   },
 
   openFile: async (
@@ -5038,16 +5236,25 @@ async function reconcileActiveFileWithTree(
         const activeRoot = get().workspacePath
         if (!activeRoot || normalize(targetRoot) !== normalize(activeRoot)) break
 
-        const res = await window.api.workbench.readTree(activeRoot)
+        const res = await window.api.workbench.readTree(activeRoot, {
+          includeHidden: get().showHiddenFiles
+        })
         if (!res.success || !res.data || get().workspacePath !== activeRoot) break
 
         // 外部改动（终端、其他编辑器）同样会改变 Git 状态与索引基准
         void get().refreshGitStatus()
         void get().refreshGitBaseline()
 
-        const nextTree = res.data
         const previousTree = get().fileTree
+        const { tree: nextTree, refreshPaths } = mergeExpandedLazyNodes(
+          previousTree,
+          res.data,
+          get().expandedFolderIds
+        )
         propagateRepoPatch({ fileTree: nextTree })
+        for (const dirPath of refreshPaths) {
+          void get().loadDirectoryChildren(dirPath)
+        }
 
         // 外部增删改会让双链快照缓存作废重扫；随文件树一起静默刷新
         void get().loadWorkspaceLinks()

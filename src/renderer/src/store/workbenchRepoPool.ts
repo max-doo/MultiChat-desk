@@ -35,6 +35,7 @@ export interface WorkspaceRepo {
   /** 仓库级共享数据的最新快照（由各 pane 的写路径传播，供新接入 pane 播种） */
   data: {
     fileTree: WorkbenchFileNode[]
+    showHiddenFiles: boolean
     workspaceTags: WorkspaceTagInfo[]
     workspaceLinks: WorkspaceLinkEntry[]
     gitStatus: GitStatus | null
@@ -63,7 +64,7 @@ export function acquireWorkspaceRepo(root: string, ownerPaneId: string): Workspa
       root,
       key,
       locks: createRepoLocks(),
-      data: { fileTree: [], workspaceTags: [], workspaceLinks: [], gitStatus: null },
+      data: { fileTree: [], showHiddenFiles: false, workspaceTags: [], workspaceLinks: [], gitStatus: null },
       owners: new Set()
     }
     repoPool.set(key, repo)
