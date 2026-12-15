@@ -26,6 +26,11 @@ export interface TerminalPaneHost {
   usePaneMaximized: (paneId: string) => boolean
   /** 面板级关闭按钮支持：free 有（确认弹层）；知识库由槽位 chrome 的关闭按钮承担，隐藏重复入口 */
   supportsPaneClose: boolean
+  /**
+   * 「+」菜单是否提供工作区选择：free 布局内可绑定多个 vault，保留工作区行与
+   * 悬停 Agent 二级菜单；文档工作台工作区由顶栏固定，菜单直接列出 Agent。
+   */
+  supportsWorkspacePicker: boolean
   /** 请求宿主确认弹层（free 的唯一实现）；不支持面板关闭的宿主可为 no-op */
   requestCloseConfirm: (paneId: string) => void
   /**
@@ -59,6 +64,7 @@ const freeHost: TerminalPaneHost = {
   },
   usePaneMaximized: (paneId) => useFreeWorkbenchStore((s) => s.maximizedPaneId === paneId),
   supportsPaneClose: true,
+  supportsWorkspacePicker: true,
   requestCloseConfirm: (paneId) => useFreeWorkbenchStore.getState().setConfirmRequest({ kind: 'closePane', id: paneId }),
   preferredVaultPath: () => findPreferredVaultPath(useFreeWorkbenchStore.getState().panes),
   workspaceCwds: () => {

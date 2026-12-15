@@ -14,10 +14,11 @@
 //   只是位置与类型语义）。
 // - 位置（cwd）语义：显式工作区选择写入 tab.cwd 并持久化；未显式选择时 spawn
 //   回退布局内首个工作区或主目录。Shell 新标签继承当前活动标签的 cwd（Windows
-//   Terminal 惯例）；Agent 不经继承——启动入口本身携带目标工作区（见下）。
-// - Agent 启动入口收敛在工作区行的二级菜单（悬停展开，交互对齐 FreePaneContextMenu
-//   的 140ms 防抖级联浮层）：先定位工作区、再启动 Agent，cwd 恒为该行的工作区——
-//   不设脱离工作区的全局 Agent 快捷入口，杜绝静默落到用户主目录。
+//   Terminal 惯例）；Agent 启动入口自带目标工作目录（见下）。
+// - Agent 启动入口随宿主分两种形态：自由工作台收敛在工作区行的二级菜单（悬停展开，
+//   交互对齐 FreePaneContextMenu 的 140ms 防抖级联浮层），先定位工作区、再启动 Agent，
+//   cwd 恒为该行的工作区，杜绝静默落到用户主目录；文档工作台工作区由顶栏固定，
+//   菜单不提供工作区选择，直接列出可启动的 Agent（cwd 取当前工作区）。
 // - 标签溢出管理参照文件面板标签栏（WorkbenchTabBar）：收缩滚动 + 滚轮横滑 +
 //   边缘淡出 +「全部标签」计数下拉，活动标签滚出视野时下拉按钮高亮。
 // - 快捷键：Ctrl+C/V 按 Windows 终端惯例（有选区复制、无选区放行 ^C 中断）；
@@ -41,6 +42,7 @@ import { nextFreeId } from '../../../../../shared/utils/freeLayout'
 import { openExternalLinkInApp } from '../../../utils/externalLinkRouting'
 import { AppIcon } from '../../icons/AppIcon'
 import WorkspaceDropdownMenu from '../../workbench/WorkspaceDropdownMenu'
+import { AgentBrandIcon } from './AgentBrandIcon'
 import { useTerminalHost } from './terminalHostContext'
 import { consumeTabBootCommand, releaseTabBootCommand } from './bootCommandRegistry'
 
@@ -61,8 +63,8 @@ export interface TerminalPaneContentProps {
 }
 
 /**
- * Agent TUI 启动项目录：经工作区行的二级菜单在指定工作区内启动
- * （先定位工作区、再启动 Agent——不设脱离工作区的全局快捷入口）。
+ * Agent TUI 启动项目录：自由工作台经工作区行的二级菜单在指定工作区内启动，
+ * 文档工作台在「+」菜单直接列出并启动于当前工作区。
  * candidates 是同一 CLI 的多个可能命令名（agy/antigravity 这类发行名差异），
  * 菜单打开时经 terminal:detect-commands 探测，命中者优先展示。
  */
@@ -72,6 +74,10 @@ const AGENT_LAUNCHERS: Array<{ id: string; label: string; candidates: string[] }
   { id: 'pi', label: 'Pi', candidates: ['pi'] },
   { id: 'antigravity', label: 'Antigravity', candidates: ['agy', 'antigravity'] }
 ]
+
+function agentLauncherForTab(tab: FreeTerminalTab): (typeof AGENT_LAUNCHERS)[number] | undefined {
+  return tab.label ? AGENT_LAUNCHERS.find((launcher) => launcher.label === tab.label) : undefined
+}
 
 // shell 菜单按平台给出：Windows 是 PowerShell 家族，POSIX 是 zsh/bash/sh。
 const IS_WINDOWS = window.api.platform === 'win32'
@@ -466,7 +472,7 @@ interface TerminalLaunchMenuProps {
   currentCwd: string | null
 }
 
-/** header 的「+」菜单：新标签（Shell/Agent/工作区三段式，工作区行悬停展开 Agent 二级菜单） */
+/** header 的「+」菜单：Shell + 工作区（悬停展开 Agent 二级菜单，自由工作台）或 Shell + Agent（文档工作台） */
 function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): JSX.Element {
   const [open, setOpen] = useState(false)
   const anchorRef = useRef<HTMLButtonElement | null>(null)
@@ -476,6 +482,7 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
   const [availability, setAvailability] = useState<Record<string, string | false>>({})
   const [defaultVault, setDefaultVault] = useState<string | null>(null)
   const host = useTerminalHost()
+  const supportsWorkspacePicker = host.supportsWorkspacePicker
   // 工作区行的 Agent 二级菜单：悬停展开、移出延迟关闭（140ms 与 FreePaneContextMenu 一致）
   const [agentSubmenu, setAgentSubmenu] = useState<{ cwd: string; rect: DOMRect } | null>(null)
   const submenuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -516,25 +523,29 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
         setAvailability(next)
       })
       .catch(() => undefined)
-    void window.api.workbench
-      .getDefaultWorkspace()
-      .then((result) => {
-        if (alive && result.success && result.data?.path) setDefaultVault(result.data.path)
-      })
-      .catch(() => undefined)
+    if (supportsWorkspacePicker) {
+      void window.api.workbench
+        .getDefaultWorkspace()
+        .then((result) => {
+          if (alive && result.success && result.data?.path) setDefaultVault(result.data.path)
+        })
+        .catch(() => undefined)
+    }
     return () => {
       alive = false
     }
-  }, [open])
+  }, [open, supportsWorkspacePicker])
 
   const normalizeKey = (value: string | null | undefined): string =>
     (value ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
   // 宿主提供的候选工作区（free=布局内各面板 vault，知识库=当前工作区），去重去默认库
   const layoutVaults: string[] = []
-  for (const path of host.workspaceCwds()) {
-    if (normalizeKey(path) !== normalizeKey(defaultVault) && !layoutVaults.some((v) => normalizeKey(v) === normalizeKey(path))) {
-      layoutVaults.push(path)
+  if (supportsWorkspacePicker) {
+    for (const path of host.workspaceCwds()) {
+      if (normalizeKey(path) !== normalizeKey(defaultVault) && !layoutVaults.some((v) => normalizeKey(v) === normalizeKey(path))) {
+        layoutVaults.push(path)
+      }
     }
   }
 
@@ -549,7 +560,7 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
   )
 
   const newAgentTab = useCallback(
-    (launcher: (typeof AGENT_LAUNCHERS)[number], cwd: string) => {
+    (launcher: (typeof AGENT_LAUNCHERS)[number], cwd: string | null) => {
       close()
       const command = availability[launcher.id] || launcher.candidates[0]
       onNewTab({ cwd, bootCommand: command, label: launcher.label })
@@ -624,6 +635,24 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
     </button>
   )
 
+  const agentRow = (
+    launcher: (typeof AGENT_LAUNCHERS)[number],
+    getCwd: () => string | null
+  ): JSX.Element => (
+    <button
+      key={launcher.id}
+      type="button"
+      onClick={() => newAgentTab(launcher, getCwd())}
+      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
+    >
+      <AgentBrandIcon agentId={launcher.id} size={15} />
+      <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">{launcher.label}</span>
+      {availability[launcher.id] === false && (
+        <span className="text-[10px] text-gray-400 shrink-0">未安装</span>
+      )}
+    </button>
+  )
+
   return (
     <>
       <button
@@ -665,31 +694,46 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
               </button>
             ))}
           </div>
-          <div className="border-t border-black/5 px-2.5 py-1.5 text-caption font-medium text-text-secondary dark:border-white/5">
-            工作区
-          </div>
-          <div className="px-1 pb-1">
-            {defaultVault && workspaceRow(defaultVault, vaultName(defaultVault), 'home')}
-            {layoutVaults.map((path) => workspaceRow(path, vaultName(path), 'folder'))}
-            {homeRow()}
-            <button
-              type="button"
-              onClick={pickFolder}
-              onMouseEnter={() => {
-                cancelSubmenuCloseTimer()
-                setAgentSubmenu(null)
-              }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
-            >
-              <AppIcon name="folder_open" size={15} className="shrink-0 text-gray-400" />
-              <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">选择文件夹…</span>
-            </button>
-          </div>
+          {supportsWorkspacePicker ? (
+            <>
+              <div className="border-t border-black/5 px-2.5 py-1.5 text-caption font-medium text-text-secondary dark:border-white/5">
+                工作区
+              </div>
+              <div className="px-1 pb-1">
+                {defaultVault && workspaceRow(defaultVault, vaultName(defaultVault), 'home')}
+                {layoutVaults.map((path) => workspaceRow(path, vaultName(path), 'folder'))}
+                {homeRow()}
+                <button
+                  type="button"
+                  onClick={pickFolder}
+                  onMouseEnter={() => {
+                    cancelSubmenuCloseTimer()
+                    setAgentSubmenu(null)
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
+                >
+                  <AppIcon name="folder_open" size={15} className="shrink-0 text-gray-400" />
+                  <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">选择文件夹…</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="border-t border-black/5 px-2.5 py-1.5 text-caption font-medium text-text-secondary dark:border-white/5">
+                Agent
+              </div>
+              <div className="px-1 pb-1">
+                {AGENT_LAUNCHERS.map((launcher) =>
+                  agentRow(launcher, () => host.preferredVaultPath() ?? currentCwd)
+                )}
+              </div>
+            </>
+          )}
         </WorkspaceDropdownMenu>
       )}
       {/* 工作区行的 Agent 二级菜单：portal 到 body（父菜单经 data-workspace-dropdown
           豁免外部点击关闭，不会误关父菜单）；右缘溢出视口时翻转到左侧 */}
-      {open && agentSubmenu &&
+      {open && supportsWorkspacePicker && agentSubmenu &&
         createPortal(
           <div
             data-workspace-dropdown="true"
@@ -708,22 +752,7 @@ function TerminalLaunchMenu({ onNewTab, currentCwd }: TerminalLaunchMenuProps): 
             }}
             className="fixed z-popover liquid-glass-menu rounded-xl p-1.5 select-none context-menu-animate"
           >
-            {AGENT_LAUNCHERS.map((launcher) => (
-              <button
-                key={launcher.id}
-                type="button"
-                onClick={() => newAgentTab(launcher, agentSubmenu.cwd)}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <AppIcon name="smart_toy" size={15} className="shrink-0 text-indigo-500" />
-                <span className="min-w-0 flex-1 truncate text-body font-medium text-text-primary">
-                  {launcher.label}
-                </span>
-                {availability[launcher.id] === false && (
-                  <span className="text-[10px] text-gray-400 shrink-0">未安装</span>
-                )}
-              </button>
-            ))}
+            {AGENT_LAUNCHERS.map((launcher) => agentRow(launcher, () => agentSubmenu.cwd))}
           </div>,
           document.body
         )}
@@ -791,9 +820,10 @@ function TerminalTabsMenu({
             {tabs.map((tab) => {
               const isActive = tab.id === activeTabId
               const title = resolveTabTitle(tab, oscTitles[tab.id])
-              const agentLabel =
-                tab.label && AGENT_LAUNCHERS.some((launcher) => launcher.label === tab.label) ? tab.label : null
-              const typeText = agentLabel ? `${agentLabel} · ${shellLabel(tab.shell)}` : shellLabel(tab.shell)
+              const agentLauncher = agentLauncherForTab(tab)
+              const typeText = agentLauncher
+                ? `${agentLauncher.label} · ${shellLabel(tab.shell)}`
+                : shellLabel(tab.shell)
               return (
                 <div
                   key={tab.id}
@@ -807,11 +837,19 @@ function TerminalTabsMenu({
                       : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
                   }`}
                 >
-                  <AppIcon
-                    name={agentLabel ? 'smart_toy' : 'terminal'}
-                    size={15}
-                    className={`shrink-0 ${isActive ? 'text-primary' : 'text-text-secondary'}`}
-                  />
+                  {agentLauncher ? (
+                    <AgentBrandIcon
+                      agentId={agentLauncher.id}
+                      size={15}
+                      className={`shrink-0 ${isActive ? '' : 'opacity-75'}`}
+                    />
+                  ) : (
+                    <AppIcon
+                      name="terminal"
+                      size={15}
+                      className={`shrink-0 ${isActive ? 'text-primary' : 'text-text-secondary'}`}
+                    />
+                  )}
                   <div className="flex-1 min-w-0">
                     <div className="truncate">{title}</div>
                     <div className="text-caption text-text-secondary truncate">{typeText}</div>
@@ -1077,8 +1115,10 @@ function TerminalPaneContentInner({
             const isActive = tab.id === activeTabId
             const oscTitle = oscTitles[tab.id]
             const title = resolveTabTitle(tab, oscTitle)
-            const agentLabel = tab.label && AGENT_LAUNCHERS.some((launcher) => launcher.label === tab.label) ? tab.label : null
-            const typeText = agentLabel ? `${agentLabel} · ${shellLabel(tab.shell)}` : shellLabel(tab.shell)
+            const agentLauncher = agentLauncherForTab(tab)
+            const typeText = agentLauncher
+              ? `${agentLauncher.label} · ${shellLabel(tab.shell)}`
+              : shellLabel(tab.shell)
             // 生效启动位置：显式工作区 > spawn 同款回退（布局内首选工作区）
             const effectiveCwd = tab.cwd ?? host.preferredVaultPath()
             const tooltip = effectiveCwd ? `${typeText}\n${effectiveCwd}` : typeText
@@ -1099,11 +1139,11 @@ function TerminalPaneContentInner({
                 }}
                 title={tooltip}
               >
-                {agentLabel && (
-                  <AppIcon
-                    name="smart_toy"
+                {agentLauncher && (
+                  <AgentBrandIcon
+                    agentId={agentLauncher.id}
                     size={13}
-                    className={`shrink-0 ${isActive ? 'text-zinc-300' : 'text-zinc-500 group-hover:text-zinc-400'}`}
+                    className={`shrink-0 ${isActive ? '' : 'opacity-70 group-hover:opacity-90'}`}
                   />
                 )}
                 <span className="truncate">{title}</span>
@@ -1126,7 +1166,7 @@ function TerminalPaneContentInner({
             )
           })}
         </div>
-        {/* 「+」紧随末个标签（对齐文件/网页标签栏），点击弹出 Shell/工作区/Agent 启动菜单；
+        {/* 「+」紧随末个标签（对齐文件/网页标签栏），点击弹出 Shell 与工作区/Agent 启动菜单；
             容器 items-end 与标签同底缘对齐（h-7 按钮与 h-7 标签同高同心） */}
         <div className="flex items-end shrink-0" data-no-pane-drag>
           <TerminalLaunchMenu onNewTab={newTab} currentCwd={activeTab.cwd} />

@@ -62,6 +62,7 @@ export function createKbTerminalHost(
     toggleMaximize: () => undefined,
     clearMaximizeIfActive: () => false,
     supportsPaneClose: false,
+    supportsWorkspacePicker: false,
     // 面板无摧毁语义：最后标签关闭同样经实时进程查询确认（覆盖「面板级+任意标签级」
     // 契约的终端标签部分），确认后退化重置；未注入确认器时维持旧重置语义（防御初始化时序窗口）。
     requestCloseConfirm: () => {
