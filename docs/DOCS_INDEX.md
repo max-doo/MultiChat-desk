@@ -50,6 +50,11 @@ docs/
 
 进行中的功能设计与调研，落地完成后移入 `archive/`。
 
+### design/ — 桌面应用
+
+- [应用内更新设计](design/in-app-update.md) · [交互原型](prototypes/in-app-update.html) — GitHub 动态发布说明、Ed25519 清单验签、Windows 自动升级与 macOS DMG 下载
+- [应用内更新本地验收手册](design/in-app-update-acceptance.md) — 临时密钥和本地更新源、失败用例、双版本打包与平台实测
+
 ### agent/ — Agent 模式
 
 - [agent/agent-cli-dev-plan.md](agent/agent-cli-dev-plan.md) — CLI 任务链路总设计
@@ -124,6 +129,7 @@ docs/
 ### prototypes/ / design/ — UI 原型
 
 交互与视觉原型 HTML 及验收截图，按文件名对应到对应设计稿。`design/` 目前为设置页重设计原型。
+交互与视觉原型 HTML 及验收截图，按文件名对应到设计稿。`design/` 包含设置页原型和桌面应用设计方案。
 
 ### research/ — 调研报告
 

@@ -1,0 +1,547 @@
+<!doctype html>
+<!-- > Created: 2026-12-16 10:17 (+08:00) -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiDeck · 应用内更新交互原型</title>
+<style>
+*{box-sizing:border-box}
+:root{font:14px/1.5 "Google Sans Flex","Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;color:#262626;background:#edf0f5;--muted:#606975;--line:#141c2a10;--panel:#ffffffb8;--edge:#ffffffcc;--primary:#3b82f6;--link:#225fc1;--hover:#2537560d;--pale:#e5efff;--red:#c23741;--rose:#fff1f2;--shadow:#32465c1c;--field:#ffffffd9;--app:radial-gradient(ellipse at bottom,#fffef5,#fff2f5 30%,#f5f9ff 65%,#ebf4ff)}
+:root.dark{color-scheme:dark;color:#f0f3f8;background:#101216;--muted:#b3bdca;--line:#ffffff18;--panel:#ffffff0e;--edge:#ffffff1a;--link:#91bffe;--hover:#ffffff12;--pale:#21395a;--red:#ffafb4;--rose:#492632;--shadow:#0005;--field:#242933;--app:radial-gradient(ellipse at bottom,#271e24,#171c25 70%,#1d2530)}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px}
+button,a,select{font:inherit;color:inherit;cursor:pointer;outline-offset:3px}
+:focus-visible{outline:2px solid var(--primary)}
+button,a,.row,.bar,header,footer,.lab,.inline,.actions,label{display:flex;align-items:center;gap:8px}
+button,a{justify-content:center;border:0;background:none;padding:0;text-decoration:none;white-space:nowrap}
+button:disabled{opacity:.65;cursor:default}
+button:not(:disabled):hover,.icon:hover{background:var(--hover)}
+svg,img{flex:none;display:block}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+img{width:26px;height:26px;object-fit:contain}
+.grow{flex:1;min-width:0}
+.muted,small{color:var(--muted)}
+small{display:block;font-size:11px;line-height:16px;margin-top:3px}
+b,strong,h1,h2,h3{font-weight:600;margin:0}
+h1{font-size:22px}h2{font-size:19px;line-height:28px}h3{font-size:14px}
+.stage{width:min(1060px,100%);min-width:0}
+.lab{gap:10px;flex-wrap:wrap;font-size:12px;margin:0 0 14px}
+.lab strong{font-size:14px}
+.lab label{gap:6px}
+select,.lab button{height:32px;border:1px solid var(--line);border-radius:8px;background:var(--field);padding:0 9px}
+.lab button:hover{background:var(--panel);color:var(--link)}
+.lab .icon{width:32px}
+.demo-note{margin:14px 0 0;text-align:center;color:var(--muted);font-size:12px}
+.window{position:relative;background:var(--app);box-shadow:0 18px 48px -15px var(--shadow),0 3px 10px var(--shadow);border-radius:12px;overflow:hidden;height:clamp(540px,76dvh,680px);isolation:isolate}
+.bar{height:38px;padding-left:16px;gap:12px;font-size:12px}
+.mac .bar{height:52px;padding-right:16px}
+.lights,.mac .caption{display:none}
+.mac .lights,.caption{display:flex;align-items:center}
+.lights{gap:8px;margin-right:12px}
+.lights i{width:12px;height:12px;border-radius:100%;background:#ff6059}
+.lights i+i{background:#ffbe2f}.lights i+i+i{background:#28c841}
+.caption svg{height:13px;width:13px;margin:0 16px;stroke-width:1.6}
+#badge,.tag{border-radius:50px;font-size:10px;font-weight:600;height:20px;padding:0 7px;color:var(--red);background:var(--rose);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 22%,transparent);gap:3px}
+#badge:hover{filter:brightness(.96)}
+#badge svg{width:12px;height:12px;stroke-width:2.2}
+#badge.working{color:var(--link);background:linear-gradient(90deg,#3b82f62e var(--pct),transparent var(--pct)),var(--pale);min-width:56px;font-variant-numeric:tabular-nums}
+.settings{display:flex;height:calc(100% - 38px)}
+.mac .settings{height:calc(100% - 52px)}
+aside{width:232px;padding:12px 16px 20px 24px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:16px}
+aside .row{padding:9px 12px;border-radius:8px;background:var(--panel);color:var(--link);gap:10px;box-shadow:0 2px 4px var(--line)}
+aside .inline{margin-top:auto}
+main{flex:1;min-width:0;padding:32px clamp(20px,4vw,52px);overflow:auto}
+main h2{margin-bottom:12px}
+main svg,article svg{color:var(--link)}
+.panel{padding:16px;border-radius:12px;background:var(--panel);border:1px solid var(--edge)}
+.panel .row{padding:12px;gap:12px;border-radius:10px;background:var(--panel);border:1px solid var(--edge);white-space:normal}
+.panel .row+.row{margin-top:12px}
+.panel .row>svg,main h2 svg{width:20px;height:20px}
+.panel a.row:hover{background:var(--pale)}
+.tag{display:inline-flex;align-items:center;height:18px}
+.action{min-height:36px;border:1px solid var(--line);padding:0 16px;border-radius:8px;font-weight:500;background:var(--panel);gap:6px}
+.action.primary{background:var(--primary);color:white;border:none}
+.action.primary:not(:disabled):hover{background:#2563eb}
+.action svg{color:inherit}
+.link{font-size:12px;gap:4px;color:var(--link)}
+.link svg,.panel a.link svg{width:14px;height:14px;color:inherit}
+.link:hover{text-decoration:underline;text-underline-offset:3px}
+.icon{width:32px;height:32px;border-radius:50%;color:var(--muted)}
+.icon svg{width:19px;height:19px}
+#overlay{position:absolute;inset:0;display:grid;place-items:center;background:#00000040;padding:14px}
+.focused #overlay{background:transparent}
+.focused .settings,.focused #back,.bar .brand{display:none}
+.focused .brand{display:flex}
+.brand img{width:20px;height:20px}
+.modal:focus{outline:none}
+#frame.loading::after{content:'正在读取 GitHub Release…';position:absolute;inset:0;display:grid;place-items:center;background:var(--app);color:var(--muted)}
+@media(min-width:921px){.lab{gap:8px}}
+[hidden]{display:none!important}
+.modal{display:flex;flex-direction:column;width:min(512px,100%);max-height:85%;border-radius:16px;overflow:hidden;animation:appear .2s cubic-bezier(.16,1,.3,1);background:radial-gradient(125% 70% at 22% 0%,#ffffffa6,transparent 58%),linear-gradient(160deg,#ffffffe0,#f6faffd1 55%,#f2f7ffde);backdrop-filter:blur(8px) saturate(145%);border:1px solid #ffffffd6;box-shadow:inset 0 2px #fffffffa,inset 0 -1px #3b82f617,inset 0 0 20px #ffffff6b,0 0 0 1px #26262612,0 22px 48px -12px #2626262e,0 8px 20px -6px #3b82f61a}
+.dark .modal{background:linear-gradient(160deg,#232a36f0,#181d27e8 55%,#1e2430ed);border-color:#ffffff24;box-shadow:inset 0 1px #ffffff38,0 24px 52px -12px #0009}
+header,footer{padding:16px;flex:none}
+header{border-bottom:1px solid var(--line);gap:12px}
+header img{height:40px;width:40px}
+footer{padding-top:4px;justify-content:space-between;flex-wrap:wrap}
+footer .actions{margin-left:auto}
+article{padding:18px 20px;overflow:auto;scrollbar-color:#94a3b877 transparent;scrollbar-width:thin}
+article{overflow-wrap:anywhere;min-height:0;line-height:1.65;scrollbar-gutter:stable}
+article :is(h1,h2,h3,h4,h5,h6){font-size:15px;line-height:23px;font-weight:600;margin:20px 0 6px}
+article>:first-child{margin-top:0}
+article p,article ul,article ol{margin:6px 0}
+article ul,article ol{padding-left:20px}
+article li{margin:6px 0}
+article li::marker{color:var(--link)}
+article li:last-child,article>:last-child{margin-bottom:0}
+article code{font:12px/1.5 Consolas,monospace;background:var(--hover);padding:2px 4px;border-radius:4px}
+article pre,article blockquote{padding:10px;margin:10px 0;background:var(--hover);border-radius:6px;white-space:pre-wrap}
+article pre code{padding:0;background:none}
+article a{display:inline;color:var(--link);white-space:normal;text-decoration:underline;text-underline-offset:3px}
+article table{border-collapse:collapse;font-size:12px}article td,article th{border:1px solid var(--line);padding:4px 7px}
+article hr{border:0;border-top:1px solid var(--line)}
+#detail{border-top:1px solid var(--line);padding:12px 20px;font-size:12px;color:var(--muted);flex:none}
+#detail .inline{gap:6px}
+#detail .notice{color:var(--red)}
+progress{appearance:none;display:block;width:100%;height:5px;margin:10px 0;border:none;background:var(--pale);border-radius:10px;overflow:hidden}
+progress::-webkit-progress-bar{background:var(--pale)}
+progress::-webkit-progress-value{background:var(--primary)}
+.num{font-variant-numeric:tabular-nums}
+::selection{background:#60a5fa55}
+@keyframes appear{from{transform:scale(.97);opacity:.6}}
+@media(max-width:920px){aside{width:186px;padding-left:14px}main{padding:22px 16px}.panel .row{flex-wrap:wrap}.panel .row .grow{min-width:160px}.panel .row .actions{margin-left:auto}.lab strong{width:100%}}
+@media(max-width:735px){body{padding:12px}aside,.lab .grow{display:none}.caption svg{margin:0 9px}.lab{gap:6px}.lab label{font-size:0;gap:0}select{font-size:12px;padding:0 4px}.window{height:clamp(570px,75dvh,660px)}.panel{padding:10px}.actions{gap:6px}.action{padding:0 11px}footer,header{padding:12px}.modal{max-height:96%}article{padding:14px}.link{font-size:12px}#detail{padding:12px 14px}}
+@media(prefers-reduced-motion:reduce){.modal{animation:none}}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="lab">
+    <strong>MultiDeck · 应用内更新</strong>
+    <span class="grow"></span>
+    <label>发布<select id="source" aria-label="GitHub Release">
+      <option value="latest">最新正式版</option>
+    </select></label>
+    <button id="reload" class="icon" title="重新获取 GitHub Release" aria-label="重新获取 GitHub Release"></button>
+    <label>平台<select id="platform" aria-label="平台与架构">
+      <option value="win">Windows x64</option><option value="arm">Mac · Apple 芯片</option>
+      <option value="intel">Mac · Intel</option>
+    </select></label>
+    <label>场景<select id="scene" aria-label="演示场景">
+      <option value="available">发现新版本</option><option value="settings">设置入口</option>
+      <option value="downloading">下载中</option><option value="blocked">有任务运行</option>
+      <option value="network">下载中断</option><option value="signature">签名无效</option><option value="invalid">校验失败</option>
+      <option value="manual">缺少更新包</option><option value="latest">已是最新</option>
+    </select></label>
+    <button id="finishTask" hidden>模拟任务完成</button>
+    <button id="theme" class="icon" title="切换明暗主题" aria-label="切换明暗主题"></button>
+    <button id="reset">重置</button>
+  </div>
+  <div class="window loading" id="frame">
+    <div id="app" style="height:100%">
+      <div class="bar">
+        <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+        <span class="inline muted" id="back"></span>
+        <strong class="inline brand"><img src="../../assets/logo.svg" alt="">MultiDeck</strong>
+        <span class="grow"></span>
+        <button id="badge" aria-haspopup="dialog"></button>
+        <div class="caption" aria-hidden="true"></div>
+      </div>
+      <div class="settings">
+        <aside>
+          <h1>设置</h1>
+          <div class="row" id="nav"></div>
+          <div class="inline"><img src="../../assets/logo.svg" alt=""><strong>MultiDeck</strong></div>
+        </aside>
+        <main>
+          <h2 class="inline" id="about"></h2>
+          <div class="panel">
+            <a class="row" id="help" href="https://github.com/max-doo/MultiChat-desk" target="_blank" rel="noopener noreferrer"></a>
+            <div class="row" id="update"></div>
+          </div>
+        </main>
+      </div>
+    </div>
+    <div id="overlay" hidden>
+      <div class="modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="heading" aria-describedby="detail">
+        <header>
+          <img src="../../assets/logo.svg" alt="">
+          <div class="grow"><h2 id="heading">MultiDeck</h2><small id="meta"></small></div>
+          <button class="icon" id="close" aria-label="关闭"></button>
+        </header>
+        <article id="notes" tabindex="0" aria-label="更新内容"></article>
+        <div id="detail" aria-live="polite"></div>
+        <footer id="footer"></footer>
+      </div>
+    </div>
+    <div id="live" role="status" style="position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden"></div>
+  </div>
+  <div class="demo-note"><span id="sourceStatus" role="status"></span> · 下载、验签、安装和打开 DMG 均为模拟</div>
+</div>
+<script src="../../node_modules/marked/lib/marked.umd.js"></script>
+<script>
+const $ = id => document.getElementById(id)
+const paths = {
+  up:'M12 20V4m-7 7 7-7 7 7', down:'M12 3v12m-6-6 6 6 6-6M4 16v4h16v-4',
+  left:'M20 12H4m7 7-7-7 7-7', close:'m6 6 12 12M18 6 6 18',
+  min:'M3 12h18', max:'M4 4h16v16H4z', winClose:'m3 3 18 18M21 3 3 21',
+  info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5m0-9v.2',
+  help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4.8 2.4Q12 12.5 12 14m0 3v.1',
+  open:'M14 3h7v7M21 3l-11 11m0-10H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-5',
+  refresh:'M3 11a9 9 0 1 1 2 7M3 4v7h7',
+  moon:'M21 13a9 9 0 1 1-10-10 7.5 7.5 0 0 0 10 10Z',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  rocket:'M7 14C9 7 14 2 22 2c0 8-5 13-12 15ZM7 14l-5-2 4-4 4 .2M10 17l2 5 4-4-.2-4M5 16q-3 1-3 6 5 0 6-3M17 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
+  alert:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 7v6m0 4v.1',
+  check:'m4 12 5 5 11-11', time:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2'
+}
+const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[name]+'"/></svg>'
+const release = 'https://github.com/max-doo/MultiChat-desk/releases'
+const external = (text, target=release, cls='link') => '<a class="'+cls+'" href="'+target+'" target="_blank" rel="noopener noreferrer">'+text+icon('open')+'</a>'
+const action = (cmd, text, primary=false, symbol='') => '<button class="action'+(primary?' primary':'')+'" data-cmd="'+cmd+'" '+(cmd?'':'disabled')+'>'+(symbol?icon(symbol):'')+text+'</button>'
+$('back').innerHTML=icon('left')+'返回主页'
+document.querySelector('.caption').innerHTML=['min','max','winClose'].map(icon).join('')
+$('about').innerHTML=icon('info')+'关于与更新'
+$('help').innerHTML=icon('help')+'<div class="grow">查看使用说明<small>GitHub 文档与常见问题</small></div>'+icon('open')
+$('close').innerHTML=icon('close')
+$('theme').innerHTML=icon('moon')
+$('theme').onclick=()=>{$('theme').innerHTML=icon(document.documentElement.classList.toggle('dark')?'sun':'moon')}
+
+// 仅供原型在断网时演示。快照取自公开 Release API，在线时以返回的 body 为准。
+const examples = [
+  {
+    "assets": [
+      {
+        "name": "MultiDeck-1.3.8-arm64.dmg",
+        "size": 152379458
+      },
+      {
+        "name": "MultiDeck-1.3.8.dmg",
+        "size": 155734010
+      },
+      {
+        "name": "MultiDeck.Setup.1.3.8.exe",
+        "size": 143639298
+      }
+    ],
+    "name": "MultiDeck v1.3.8",
+    "body": "# MultiDeck v1.3.8\r\n\r\n## 🌐 内置浏览器对齐 Chrome 体验\r\n\r\n- **Omnibox 地址栏**：支持内联补全、起始页搜索草稿保留与书签管理，补齐站点权限、下载管理、快捷键体系、标签拖拽排序与全屏联动\r\n- **标签治理**：右键菜单支持休眠与批量关闭，发声标签带喇叭指示，LRU 句柄稳定化\r\n- **跨区拖拽**：网页标签可在工作台主编辑区与侧边浏览器面板之间双向拖拽移动\r\n- **网页剪藏**：网页可直接发送给 AI / Agent 处理，或一键保存为工作台笔记；终端超链接 `Ctrl+点击` 复用内置浏览器打开\r\n- **外链智能路由**：AI 平台外链按产品模式路由到内置浏览器面板，非主窗口回退系统浏览器\r\n\r\n## 🤖 子 Agent 团队与审批体系成熟\r\n\r\n- **Worker 前后台调度统一**：后台 Worker 配额按读写分类并自动排队，轮数预算放宽并带两段式预警；Worker 卡片可交互、模型与统计持久化恢复，对话流聚合展示\r\n- **三态审批裁决**：approve / deny / ask 三态，脚本载荷完整可见、白话说明；跨会话审批隔离 + 后台待确认横幅提醒\r\n- **任务掌控力**：支持暂停续跑与运行中切换模型；会话历史可置顶；自动命名、完成通知与未读深链跳转；变更审阅全局开关；后台模型可配思考强度\r\n- **性能与观感**：模型选择浮层虚拟化 + 逐帧几何追踪，运行时工具调用卡顿消除；回复划词胶囊支持添加到对话与侧边栏提问\r\n\r\n## 📄 文档工作台预览与编辑再扩面\r\n\r\n- **压缩包直通**：zip / tar 可直接浏览目录并解压，tar 中文文件名不再乱码\r\n- **媒体与大文档**：音视频流式预览；5MB–50MB 大体积 HTML 支持渲染预览与可视化编辑\r\n- **编辑能力补全**：CSV/TSV 网格编辑、Draw.io 编辑即预览、新建 Office 文档、Mermaid 图表接入编辑器与 Agent 回复、HTML 表格恢复单元格编辑\r\n- **脚本一键运行**：文档工作台可执行与终止脚本，脚本呼起外部浏览器的请求被拦截导入应用内面板\r\n- **性能三阶段优化**：消除平方级开销、标签保活与渲染双阈值集中，大工作区切换明显更顺；文件树与编辑器骨架屏消除感知空白\r\n- **资产治理**：标签页级文档快照撤销、孤儿图片资产清理\r\n\r\n## 🗂 知识库侧边栏主/副双栏\r\n\r\n- 侧边栏升级为主/副双栏面板实例模型，Agent、网页 AI、导图、终端面板模块化拆分，可同时对照两个面板协同工作\r\n- 新增 `webai_*` 工具组并接入网页 AI 面板，Agent 可更稳定地读取与操作网页 AI 会话\r\n\r\n## 🖥 平台与基础设施\r\n\r\n- **Windows 窗口管理原生化**：贴靠分屏、拖拽最大化与分屏布局浮层行为与原生应用一致\r\n- **macOS 平台适配**：快捷键全面切换为 ⌘ 符号文案，补齐应用菜单、AX 划词取词与编辑器默认键位\r\n- **Electron 45 升级**：落地应用内优先的 Google 登录链路\r\n- **CLI 新能力**：`multideck` 命令行支持直接在应用内浏览器打开网址\r\n- **设置页信息架构重排**：新增会话分组收敛 Agent 行为配置，全局记忆即时落盘\r\n\r\n## 🐛 重要修复\r\n\r\n- 适配 ChatGPT 新版回复 DOM 并增加空采集熔断；修复平台生图下载触发与超时；下载接管严格限定主窗口内 webview\r\n- 修复 Agent 消息顺序与会话状态反馈、文件选择器重复弹窗、生图任务完成判定与额度拒绝处理\r\n- 修复 Markdown 无序列表圆点首行垂直对齐、覆盖块默认解析规则\r\n- 修正多平台会话地址保存与历史还原、`.multideck` 数据目录删除与显隐规则\r\n",
+    "published_at": "2026-12-11T17:01:05.0000000Z",
+    "tag_name": "v1.3.8"
+  },
+  {
+    "assets": [
+      {
+        "name": "MultiDeck-1.3.7-arm64.dmg",
+        "size": 147839902
+      },
+      {
+        "name": "MultiDeck-1.3.7.dmg",
+        "size": 148765679
+      },
+      {
+        "name": "MultiDeck.Setup.1.3.7.exe",
+        "size": 138447431
+      }
+    ],
+    "name": "MultiDeck v1.3.7",
+    "body": "# MultiDeck v1.3.7\r\n\r\nMultiDeck v1.3.7 是继 v1.3.1 之后的首个正式版，合并了 1.3.5–1.3.7 三个预发布周期的全部演进。主要变化：\r\n\r\n## ✨ 全新「工作台」知识库\r\n\r\n- **三栏式本地知识工作台**：文件树 + 通顶编辑区 + AI 协同侧边栏；任选文件夹即开即用，标准 Markdown 存储，完全兼容 Obsidian 知识库格式\r\n- **所见即所得 Markdown 编辑器**：双模式编辑、数学公式、脚注、交互式表格、双向链接与反链面板、四种护眼阅读主题\r\n- **全格式文档预览**：PDF / Word / Excel / PPT / CSV / 代码 / 图片一站式内嵌查看，Excel 选区可直接转表格发给 AI\r\n- **Git 版本管理**：文件树改动徽标、行内变更标记、提交历史泳道图一体化\r\n\r\n## 🎛 全新「自由组合」模式\r\n\r\n- 1~4 个窗格自由混排**网页 AI、本地 Agent、文件、浏览器、思维导图、终端**六类面板，支持布局预设与自定义保存\r\n- **内置浏览器**：多标签页、书签、起始页搜索，图片一键存工作区，整页可存笔记或直接交给 AI/Agent\r\n- 原「多 AI」独立模式并入自由组合，多模型并排对比由「多 AI 并排」预设接管\r\n\r\n## 🤖 本地 Agent 能力大幅扩展\r\n\r\n- **子 Agent 并行团队**：任务自动拆解派出多个子 Agent 分工执行，实时掌握每个成员进展\r\n- 接入 **MCP 服务器**扩展工具、**跨会话记忆**、联网检索与浏览器页面操作（敏感操作需审批）\r\n- 多供应商接入（内置十余家预设），额度透明、技能 `/` 触发、AI 生图产物自动落盘\r\n\r\n## 📝 Word / Excel 原生编辑\r\n\r\n- `.docx` / `.xlsx` 不再只是预览——基于 GenOffice 引擎在工作区内**直接编辑并原生保真回写**，Excel 支持格式化工具栏、撤销重做、中文输入法完整支持\r\n\r\n## 🗺 思维导图与笔记体系\r\n\r\n- 导图改为 `.mindmap.md` 文件存于工作区，支持导出 Markdown / PNG / SVG / FreeMind\r\n- 划词标注、摘录与会话自动落库；会话历史与总结合并为统一入口\r\n\r\n## 🔧 Markdown 编辑器持续打磨（本版新增）\r\n\r\n- 表格**行列拖拽移动**复刻原生交互；**飞书式框选**：留白起拖框选多行块、整块拖拽移动\r\n- 代码块支持自动换行切换与长块折叠；修复编辑转换、粘贴链路与导出问题\r\n- 新建工作区自动种下演示内容，默认文件夹防误删\r\n\r\n## 🎨 品牌焕新与体验优化\r\n\r\n- MultiChat Desk 正式更名 **MultiDeck**，首次启动自动迁移旧版数据，无需手动搬移\r\n- 全新 Lucide 图标体系与液态玻璃视觉风格；标题栏更新提醒徽标；安装后三页式版本引导\r\n- 安装包体积明显缩小；内存占用与渲染性能多项加固\r\n\r\n---\r\n\r\n**升级说明**：从 v1.3.1 及更早版本升级会自动迁移全部用户数据（登录态、历史、笔记、导图与配置）。旧版快捷方式残留会被安装器自动清理。\r\n\r\n**已知渠道**：完整变更细节见仓库 [CHANGELOG.md](https://github.com/max-doo/MultiChat-desk/blob/main/CHANGELOG.md)。\r\n",
+    "published_at": "2026-12-03T09:56:28.0000000Z",
+    "tag_name": "v1.3.7"
+  },
+  {
+    "assets": [
+      {
+        "name": "MultiChat-1.3.1-arm64.dmg",
+        "size": 150806753
+      },
+      {
+        "name": "MultiChat-1.3.1.dmg",
+        "size": 152756094
+      },
+      {
+        "name": "MultiChat.Setup.1.3.1.exe",
+        "size": 130386986
+      }
+    ],
+    "name": "v1.3.1",
+    "body": "## Added / Improved\r\n- **multichat 命令行工具（CLI）与 AI Agent 集成**:\r\n  - **一条命令问遍全网 AI**: 通过本地 `multichat` 命令，把提示词直接发送给 App 内已登录的 ChatGPT、Gemini、Claude、DeepSeek、Grok、千问、Kimi、豆包、Perplexity、智谱清言、文心一言、元宝、Arena 等 13 个平台会话，拿回完整 Markdown 回复——无需 API Key，完全复用网页端登录态与会员权益。\r\n  - **异步任务协议**: 提交即返回任务 ID，同平台任务自动串行排队、跨平台并行执行；支持长轮询等待、随时取消、任务列表回看，幂等键可防止重试导致的重复提交。\r\n  - **深度研究与图片附件**: 对支持的平台一键开启 Deep Research 深度研究模式；单次任务最多可附 10 张本地图片，覆盖截图分析、设计评审等视觉场景。\r\n  - **会话内追问**: 传入已有会话链接即可在同一对话中继续追问，保留完整上下文；一个查询也可以同时分发给多个平台对比结果。\r\n  - **安装接入零门槛**: Windows 安装器新增「将 multichat 加入 PATH」选项；设置面板新增「命令行与 Agent 集成」区块，可查看 PATH 状态、一键补挂、定位 CLI 与 Skill 目录；安装并加入 PATH 后主界面自动弹出引导卡片，一键复制 Agent Skill 安装命令。\r\n  - **内置 Agent Skill**: `multichat-cli` Skill 随应用分发，Codex、Claude Code、Workbuddy 等 AI 编码助手安装后即可调用本应用——让本地 Agent 把方案评审、深度调研、第二意见分发给任意网页 AI 平台，并自动拿回结果。\r\n  - **AI 生图任务与产物落盘**: `task submit --gen-image` 直接发送生图提示词，优先点击平台原生下载按钮把原图保存到本地，未命中时自动回退提取图片落盘；每次任务的回复同时写成 TXT 文档，`task status`/`task result` 返回 `imageFiles`/`replyFile` 绝对路径，Agent 拿到结果即拿到产物。\r\n  - **产物目录与能力探测**: `--artifact-dir` 指定产物根目录（默认当前目录 `.multichat/`），生成的图片与回复 TXT 分别存入 `image/`、`results/` 子目录；`platforms` 列表新增 `imageGeneration`/`imageDownload` 能力标记，Agent 可先探测平台能力再决定是否启用生图。\r\n- **AI 生图一键下载全平台适配**: ChatGPT、Gemini、文心一言、豆包、Grok、千问、元宝等已适配平台，图片下载统一升级为优先点击页面原生下载按钮保存原尺寸大图，未命中时自动回退直接提取落盘；界面批量下载与 Agent 任务生图落盘共用同一套下载框架。\r\n- **macOS 体验打磨**: 优化 macOS 专属标题栏布局与窗口按钮位置，设置/历史/笔记入口统一收至标题栏右侧；修复 Dock 与菜单栏托盘图标显示异常；修复 macOS 26 下划词悬浮工具条无法读取选中文本的问题。",
+    "published_at": "2026-11-19T08:06:24.0000000Z",
+    "tag_name": "v1.3.1"
+  }
+]
+const api = 'https://api.github.com/repos/max-doo/MultiChat-desk/releases/'
+const safeTag = /^v?\d+\.\d+\.\d+$/i
+for(const example of examples)$('source').add(new Option(example.tag_name,example.tag_name))
+$('reload').innerHTML=icon('refresh')
+let request, item, tag, current, date, size, target
+let state, pct, timer, later, origin, platform, busy
+const mac = ()=>platform!=='win'
+const opened = ()=>!$('overlay').hidden
+
+function renderNotes(body){
+  const notes=$('notes')
+  notes.replaceChildren()
+  notes.scrollTop=0
+  const text=typeof body==='string'?body.trim():''
+  if(!text){notes.textContent='此版本未填写发布说明。';return}
+  const plain=()=>{const block=document.createElement('pre');block.textContent=text;notes.replaceChildren(block)}
+  if(!window.marked){plain();return}
+  // 在惰性模板中解析，只重新创建受支持的排版节点，不把网络 HTML 或属性直接放入页面。
+  const allowed=new Set('h1 h2 h3 h4 h5 h6 p strong em del code pre blockquote hr ul ol li table thead tbody tr th td br a'.split(' '))
+  const copy=(node,parent)=>{
+    if(node.nodeType===Node.TEXT_NODE){parent.append(node.data);return}
+    const name=node.localName
+    if(!allowed.has(name))return
+    let el=document.createElement(name)
+    if(name==='a'){
+      try{
+        const url=new URL(node.getAttribute('href'),release+'/')
+        if(url.origin!=='https://github.com'||url.username||url.password)throw Error()
+        el.href=url.href
+        el.target='_blank'
+        el.rel='noopener noreferrer'
+      }catch{el=document.createElement('span')}
+    }
+    for(const child of node.childNodes)copy(child,el)
+    parent.append(el)
+  }
+  try{
+    const template=document.createElement('template')
+    const renderer=new marked.Renderer()
+    renderer.html=()=>''
+    renderer.image=()=>''
+    template.innerHTML=marked.parse(text,{renderer,gfm:true,async:false})
+    const first=template.content.firstElementChild
+    if(first?.matches('h1')&&[tag,'MultiDeck '+tag].includes(first.textContent.trim()))first.remove()
+    for(const child of template.content.childNodes)copy(child,notes)
+    if(!notes.textContent.trim())plain()
+  }catch{plain()}
+}
+function setRelease(data){
+  $('frame').inert=false
+  $('frame').classList.remove('loading')
+  item=data
+  tag=data.tag_name
+  target=release+'/tag/'+tag
+  // 仅原型构造较旧的本机版本，正式应用使用 app.getVersion()。
+  const previous=examples.findIndex(r=>r.tag_name===tag)
+  current=previous>=0?(examples[previous+1]?.tag_name||'v1.3.0'):examples[0].tag_name
+  date=data.published_at&&!isNaN(Date.parse(data.published_at))?new Date(data.published_at).toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'}):''
+  $('heading').textContent='MultiDeck '+tag
+  renderNotes(data.body)
+  reset()
+}
+async function loadRelease(){
+  clearTimeout(timer)
+  $('frame').inert=true
+  $('frame').classList.add('loading')
+  request?.abort()
+  const controller=request=new AbortController()
+  const key=$('source').value
+  const fallback=examples.find(r=>r.tag_name===key)||examples[0]
+  const timeout=setTimeout(()=>controller.abort(),9000)
+  $('sourceStatus').textContent='正在读取 GitHub Release…'
+  $('reload').disabled=true
+  try{
+    const response=await fetch(api+(key==='latest'?'latest':'tags/'+key),{
+      signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'
+    })
+    if(!response.ok)throw Error()
+    const data=await response.json()
+    if(request!==controller)return
+    if(typeof data.tag_name!=='string'||!safeTag.test(data.tag_name)||data.prerelease||data.draft||
+      (key!=='latest'&&key!==data.tag_name))throw Error()
+    setRelease(data)
+    $('sourceStatus').textContent='GitHub 实时数据 · '+tag
+  }catch{
+    if(request!==controller)return
+    setRelease(fallback)
+    $('sourceStatus').textContent='GitHub 暂不可用，显示 '+tag+' 离线快照'
+  }finally{
+    clearTimeout(timeout)
+    if(request===controller)$('reload').disabled=false
+  }
+}
+function selectAsset(){
+  // 只用于展示历史包大小。生产环境只从已验签清单选择安装目标。
+  const assets=Array.isArray(item.assets)?item.assets:[]
+  const asset=assets.find(a=>platform==='win'?/setup.*\.exe$/i.test(a.name):
+    /\.dmg$/i.test(a.name)&&(/arm64/i.test(a.name)===(platform==='arm')))
+  size=Number.isFinite(asset?.size)&&asset.size>0?Math.round(asset.size/1e6):0
+  return !!asset
+}
+function progress(){
+  const value = pct+'%'
+  $('badge').style.setProperty('--pct',value)
+  document.querySelectorAll('[data-pct]').forEach(el=>el.textContent=value)
+  if($('meter')){
+    $('meter').value=pct
+    $('bytes').textContent=size?(size*pct/100).toFixed(1)+' / '+size+' MB':''
+  }
+}
+function render(){
+  const has = !['latest','checking','done'].includes(state)
+  const failed = ['network','invalid','signature'].includes(state)
+  const active = ['downloading','verifying','installing'].includes(state)
+  const manual = state==='manual'
+  const labels = {
+    available:'有新版本可用',manual:'暂无对应安装包',downloading:'正在下载',verifying:'正在校验更新包',
+    blocked:'有任务运行，等待重启',ready:'已下载，等待重启',network:'下载中断',invalid:'校验失败，已停止更新',signature:'无法验证更新来源',
+    installing:mac()?'正在打开 DMG':'正在启动安装程序',done:'已更新至 '+tag,latest:'当前已是最新版本',checking:'正在检查更新…',
+    dmg:'DMG 已打开，请手动替换应用'
+  }
+  const percent='<span class="num" data-pct></span>'
+  const chip = {
+    downloading:icon('down')+percent,verifying:'校验中',installing:mac()?'打开中':'安装中',dmg:'已下载',
+    blocked:icon('time')+'待重启',ready:icon('refresh')+'待重启',network:icon('alert')+'重试',invalid:icon('alert')+'失败',signature:icon('alert')+'失败'
+  }
+  const badge=$('badge')
+  badge.hidden=!has
+  badge.className=active||['ready','blocked','dmg'].includes(state)?'working':''
+  badge.innerHTML=chip[state]||icon('up')+'更新'
+  badge.title=labels[state]+' · 查看更新'
+  badge.disabled=state==='installing'
+  $('nav').innerHTML=icon('info')+'<span class="grow">关于与反馈</span>'+(has&&!active?'<span class="tag">NEW</span>':'')
+  const status = state==='downloading'?'正在下载 '+percent+(mac()?' · 下载后打开 DMG':later?' · 稍后重启':' · 下载后自动重启'):labels[state]
+  const title=active?'查看进度':failed?'查看详情':state==='dmg'?'打开 DMG':['ready','blocked'].includes(state)?'待重启':'更新'
+  const button=has?action(state==='installing'?'':state==='dmg'?'install':'view',title,!active,active?'':state==='dmg'?'open':'up'):action(state==='checking'?'':'check',state==='checking'?'检查中…':'检查更新',false,'refresh')
+  $('update').innerHTML=icon('rocket')+'<div class="grow"><div class="inline"><strong>检查新版本</strong>'+(has?'<span class="tag">'+tag+'</span>':'')+'</div><small>当前版本 '+(has?current:tag)+' · '+status+'</small></div><div class="actions">'+external('GitHub Releases')+button+'</div>'
+  $('live').textContent=labels[state]
+  const system=mac()?(platform==='arm'?'macOS · Apple 芯片':'macOS · Intel'):'Windows x64'
+  $('meta').textContent=['当前版本 '+current,date,system,!manual&&size?size+' MB':''].filter(Boolean).join('  ·  ')
+  $('finishTask').hidden=state!=='blocked'
+  const notice=mac()?'下载完成后将打开 DMG，请手动替换应用。':'下载完成后将自动重启 MultiDeck。'
+  let note=notice
+  let controls=action('hide','稍后')+(mac()?action('start','下载更新',true,'down'):action('start','重启更新',true,'refresh'))
+  const defer=mac()||later?'':action('later','稍后重启')
+  if(manual){
+    note='此版本没有适用于当前系统的更新包。'
+    controls=action('hide','关闭')
+  }else if(state==='downloading'){
+    note='<div class="inline"><strong>正在下载 '+percent+'</strong><span class="grow"></span><span class="num" id="bytes"></span></div><progress id="meter" max="100" aria-label="下载进度"></progress>'+(later?'下载完成后等待手动重启。':notice)
+    controls=defer+action('hide','后台下载',true)
+  }else if(state==='verifying'){
+    note='正在校验更新包…'
+    controls=defer+action('hide','关闭')
+  }else if(state==='blocked'){
+    note='还有 1 个 Agent 任务正在运行。请先完成任务再重启。'
+    controls=action('hide','稍后')+action('','立即重启',true)
+  }else if(state==='ready'){
+    note='更新包已就绪。'
+    controls=action('hide','稍后')+action('install','立即重启',true,'refresh')
+  }else if(state==='signature'){
+    note='<div class="inline notice">'+icon('alert')+'无法验证更新来源，已阻止下载。</div>'
+    controls=action('hide','关闭')
+  }else if(failed){
+    note='<div class="inline notice">'+icon('alert')+(state==='invalid'?'更新包校验失败，已停止更新。':'网络连接中断，请检查网络后重试。')+'</div>'
+    controls=action('hide','关闭')+action('start',state==='invalid'?'重新获取':'重试',true)
+  }else if(state==='installing'){
+    note=mac()?'正在打开 DMG…':'正在启动 MultiDeck 安装程序…'
+    controls=action('',mac()?'打开中…':'安装中…',true)
+  }else if(state==='dmg'){
+    note='DMG 已打开。请退出 MultiDeck，将新版拖入「应用程序」并替换旧版。'
+    controls=action('install','重新打开 DMG')+action('hide','关闭',true)
+  }
+  $('detail').innerHTML=note
+  $('footer').innerHTML=(state==='installing'?'':external('GitHub Release',target))+'<div class="actions">'+controls+'</div>'
+  $('close').disabled=state==='installing'
+  if(state!=='downloading')pct=0
+  progress()
+}
+function show(from){
+  if(!opened()){
+    origin=from
+    $('overlay').hidden=false
+    $('app').inert=true
+    document.querySelector('article').scrollTop=0
+  }
+  document.querySelector('.modal').focus({preventScroll:true})
+}
+function hide(){
+  if(state==='installing')return
+  $('frame').classList.remove('focused')
+  $('overlay').hidden=true
+  $('app').inert=false
+  const target=origin==='badge'&&!$('badge').hidden?$('badge'):$('update').querySelector('button')
+  target.focus({preventScroll:true})
+}
+function transition(next){
+  clearTimeout(timer)
+  const focusInside=$('footer').contains(document.activeElement)
+  state=next
+  render()
+  if(opened()&&focusInside)$('close').focus({preventScroll:true})
+}
+function install(){
+  transition('installing')
+  show('settings')
+  timer=setTimeout(()=>{
+    if(mac()){transition('dmg');show('badge')}
+    else{transition('done');hide()}
+  },1800)
+}
+function start(initial=0){
+  pct=initial
+  transition('downloading')
+  hide()
+  function tick(){
+    pct++
+    progress()
+    if(pct<100){timer=setTimeout(tick,130);return}
+    transition('verifying')
+    timer=setTimeout(()=>{
+      if(later)transition('ready')
+      else if(busy){transition('blocked');show('badge')}
+      else install()
+    },1600)
+  }
+  timer=setTimeout(tick,130)
+}
+function reset(){
+  if(!item)return
+  platform=$('platform').value
+  $('frame').classList.toggle('mac',mac())
+  const capable=selectAsset()
+  for(const opt of $('scene').options)opt.disabled=(mac()&&opt.value==='blocked')||(!capable&&!['settings','available','latest','manual'].includes(opt.value))
+  if($('scene').selectedOptions[0].disabled)$('scene').value='available'
+  const scene=$('scene').value
+  $('frame').classList.toggle('focused',!['settings','latest','downloading'].includes(scene))
+  $('notes').scrollTop=0
+  later=false
+  busy=scene==='blocked'
+  $('overlay').hidden=true
+  $('app').inert=false
+  transition(scene==='latest'?'latest':!capable?'manual':scene==='settings'?'available':scene)
+  if(scene==='downloading')start(36)
+  else if(!['settings','latest'].includes(scene))show('badge')
+}
+$('scene').onchange=reset
+$('platform').onchange=reset
+$('reset').onclick=()=>{$('scene').value='available';reset()}
+$('finishTask').onclick=()=>{busy=false;transition('ready');show('badge')}
+$('badge').onclick=()=>show('badge')
+$('close').onclick=hide
+$('overlay').onclick=e=>{if(e.target===$('overlay'))hide()}
+$('frame').addEventListener('click',e=>{
+  const cmd=e.target.closest('[data-cmd]')?.dataset.cmd
+  if(cmd==='view')show('settings')
+  if(cmd==='hide')hide()
+  if(cmd==='start')start()
+  if(cmd==='later'){later=true;render();hide()}
+  if(cmd==='install')install()
+  if(cmd==='check'){transition('checking');timer=setTimeout(()=>{transition('latest');$('update').querySelector('button').focus()},1050)}
+})
+document.addEventListener('keydown',e=>{
+  if(!opened()||$('frame').inert)return
+  if(e.key==='Escape'){hide();return}
+  if(e.key!=='Tab'||!$('overlay').contains(document.activeElement))return
+  const all=[...$('overlay').querySelectorAll('button:enabled,a,[tabindex="0"]')]
+  if(e.shiftKey&&(document.activeElement===all[0]||document.activeElement.matches('.modal'))){e.preventDefault();all.at(-1)?.focus()}
+  else if(!e.shiftKey&&document.activeElement===all.at(-1)){e.preventDefault();all[0].focus()}
+})
+$('source').onchange=loadRelease
+$('reload').onclick=loadRelease
+loadRelease()
+</script>
+</body>
+</html>
