@@ -14,11 +14,15 @@ import type Store from 'electron-store'
  *   嵌套 shell 兜底入口；顶层 powershell 的 node 函数由 AgentSessionService 的
  *   spawnHook 注入，不依赖 PATH。
  * - MULTIDECK_AGENT_DIR：与 AgentSessionService 的 agentDir 完全同口径——
- *   dirname(store.path)/agent。禁止用 app.getPath('userData') 推导：便携模式下
- *   userData 被重定向为 <install>/data/session，而 store cwd 是 <install>/data，
- *   用前者会得出错误路径且只有便携版坏。
+ *   dirname(store.path)/agent。禁止用 app.getPath('userData') 推导，确保与 store cwd 一致。
  * - MULTIDECK_RUNTIME_DIR：skill 共享脚本（ensure-python.mjs）的家。
  *   打包版 resources/runtime；dev 版仓库 build/runtime（由 prepare-runtime 生成）。
+ * - PATH 前置 fd / rg 随包目录（resources/runtime/search-tools/<platform>-<arch>）：
+ *   Agent 的 find / grep 工具经内核 ensureTool 解析二进制，解析顺序是"内核私有 bin
+ *   目录 → 系统 PATH"。MultiDeck 不写内核私有目录（用户可能同时在用 pi CLI，
+ *   写进去会互相污染），只把随包目录前置进 PATH；find/grep 的 spawn 不传 env，
+ *   继承主进程环境，commandExists 同样读 process.env.PATH，因此 PATH 命中即可。
+ *   目录按平台+架构分（mac 同时产出 x64 与 arm64），这里只取当前 process.arch 那一份。
  *
  * ELECTRON_RUN_AS_NODE 绝不在这里设置——写进 process.env 会被 Chromium 子进程
  * 继承导致整个应用退化，它只能存在于 spawnHook/shim 的子进程作用域。
@@ -32,16 +36,22 @@ export function initAgentRuntimeEnv(store: Store<Record<string, unknown>>): void
     : join(app.getAppPath(), 'build', 'runtime')
   process.env.MULTIDECK_RUNTIME_DIR = runtimeDir
 
+  const searchToolsDir = join(runtimeDir, 'search-tools', `${process.platform}-${process.arch}`)
+  const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === 'path') ?? 'PATH'
+  const prependPath = (dir: string): void => {
+    if (!existsSync(dir)) return
+    const current = process.env[pathKey] ?? ''
+    const entries = current.split(delimiter).filter(Boolean)
+    if (entries.some((entry) => entry.toLowerCase() === dir.toLowerCase())) return
+    process.env[pathKey] = [dir, current].filter(Boolean).join(delimiter)
+  }
+  // 随包二进制优先于系统同名命令：版本与校验值由 prepare-runtime 钉死，
+  // 用户 PATH 里的旧版 fd/rg 不应改变 find/grep 的行为。
+  prependPath(searchToolsDir)
+
   if (app.isPackaged) {
     const shimDir = join(runtimeDir, 'bin')
-    if (existsSync(shimDir)) {
-      const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === 'path') ?? 'PATH'
-      const current = process.env[pathKey] ?? ''
-      const entries = current.split(delimiter).filter(Boolean)
-      if (!entries.some((entry) => entry.toLowerCase() === shimDir.toLowerCase())) {
-        process.env[pathKey] = [shimDir, current].filter(Boolean).join(delimiter)
-      }
-    }
+    prependPath(shimDir)
   }
 }
 
