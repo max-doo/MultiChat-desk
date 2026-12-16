@@ -121,6 +121,7 @@ import type {
   AgentForkOrigin,
   AgentGatewayTestResult,
   AgentGlobalMemoryEntry,
+  AgentModelFallback,
   AgentModelConnectivityEvent,
   AgentModelConnectivityRunInfo,
   AgentModelConnectivityState,
@@ -138,7 +139,11 @@ import type {
   AgentFileSnapshot,
   AgentTurnFileChanges
 } from '../../shared/types/agentRuntime'
-import { isAgentThinkingLevel, type AgentFavoriteModel } from '../../shared/types/agentRuntime'
+import {
+  AGENT_NO_AVAILABLE_MODEL_MESSAGE,
+  isAgentThinkingLevel,
+  type AgentFavoriteModel
+} from '../../shared/types/agentRuntime'
 import { createHash, randomUUID } from 'crypto'
 import {
   FILE_MUTATION_TOOLS,
@@ -386,6 +391,29 @@ const RECENT_MODELS_STORE_KEY = 'agent_recent_models'
 const RECENT_MODELS_LIMIT = 8
 const MAX_IDLE_ACTIVE_SESSIONS = 4
 const MESSAGE_UPDATE_THROTTLE_MS = 36
+const MODEL_FALLBACK_NOTICE_TTL_MS = 30_000
+
+interface ScopedModelPair {
+  providerId: string
+  modelId: string
+}
+
+type ModelPrefLayer = 'session' | 'pane' | 'legacy'
+
+interface ResolvedModelCandidate extends ScopedModelPair {
+  name: string
+  model: Model<Api>
+}
+
+interface ResolvedActiveModel extends ScopedModelPair {
+  modelName: string
+  model: Model<Api> | undefined
+}
+
+interface PendingModelFallbackNotice {
+  fallback: AgentModelFallback
+  queuedAt: number
+}
 const SESSION_HEADER_PEEK_BYTES = 8192
 const FORK_ORIGIN_CUSTOM_TYPE = 'multichat:fork_origin'
 const USER_RAW_INPUT_CUSTOM_TYPE = 'multichat:user_raw_input'
@@ -530,6 +558,8 @@ export class AgentSessionService {
   private modelRuntime: ModelRuntimeType | null = null
   private modelRegistry: ModelRegistryType | null = null
   private activeSessions = new Map<string, ActiveSessionEntry>()
+  /** 模型失效自动回退的一次性提示：按作用域暂存，由下一次带作用域的快照/状态读取交付给 UI。 */
+  private pendingModelFallbackNotices = new Map<string, PendingModelFallbackNotice>()
   private sessionMetaCache = new Map<string, SessionMetaCacheEntry>()
   private sessionFilePathCache = new Map<string, string>()
   private pendingMessageUpdates = new Map<
@@ -778,7 +808,7 @@ export class AgentSessionService {
       }
     }
     const parentOwner = this.ownerOfSession(params.parentSessionId)
-    return this.getActiveModelObject(undefined, undefined, params.parentSessionId, parentOwner) as unknown as Model<Api> | undefined
+    return this.getActiveModelObject(params.parentSessionId, parentOwner) as unknown as Model<Api> | undefined
   }
 
   /**
@@ -792,7 +822,7 @@ export class AgentSessionService {
     const runtime = this.modelRuntime
     if (!runtime) return 'Agent 运行时尚未初始化，无法查询模型清单。'
     const parentOwner = this.ownerOfSession(parentSessionId)
-    const active = this.getActiveModelObject(undefined, undefined, parentSessionId, parentOwner) as unknown as Model<Api> | undefined
+    const active = this.getActiveModelObject(parentSessionId, parentOwner) as unknown as Model<Api> | undefined
     const disabled = this.getDisabledProviderIds()
     const models = runtime.getAvailableSnapshot().filter((model) => !disabled.has(model.provider))
     return formatModelListing(
@@ -1278,7 +1308,7 @@ export class AgentSessionService {
     this.sessionsDir = join(baseDir, 'agent-sessions')
     // Agent config lives in the app's own data directory (multideck/agent/),
     // not pi's default ~/.pi/agent — keeps credentials, models, settings and
-    // global skills self-contained and portable-mode aware. `agentDir/skills`
+    // global skills self-contained. `agentDir/skills`
     // is the global-skills root pi's loader scans automatically.
     this.agentDir = join(dirname(store.path), 'agent')
     // Optional extra global-skill roots the user can opt into. Presets follow
@@ -3519,26 +3549,324 @@ export class AgentSessionService {
     this.writeHistoryPinnedSessionIds(ids)
   }
 
-  private getActiveModelObject(providerId?: string, modelId?: string, sessionId?: string, ownerId?: string): Model<Api> | undefined {
-    if (!this.modelRegistry) return undefined
-    const scopedProv = this.readScoped<string>('providerId', sessionId, ownerId)
-    const scopedMod = this.readScoped<string>('modelId', sessionId, ownerId)
-    let prov = providerId || scopedProv || (this.store.get('agent_active_provider') as string)
-    let mod = modelId || scopedMod || (this.store.get('agent_active_model') as string)
-    if (!prov || !mod || this.isProviderDisabled(prov)) {
-      // 无内置默认供应商：未存储或已停用时回退到第一个启用且可用的模型，
-      // 一个都没有则返回 undefined，由调用方报错（UI 有空态引导）。
-      const fallback = this.firstEnabledModel()
-      if (!fallback) return undefined
-      prov = fallback.providerId
-      mod = fallback.modelId
-      if (!sessionId && !ownerId) {
-        // 仅旧全局语义路径回写全局键；会话/面板场景不污染其他面板
-        this.store.set('agent_active_provider', prov)
-        this.store.set('agent_active_model', mod)
+  private getActiveModelObject(sessionId?: string, ownerId?: string): Model<Api> | undefined {
+    return this.resolveActiveModelSelection(sessionId, ownerId).model
+  }
+
+  /** 当前启用供应商中真正可用（已配置凭证且未被停用）的模型键集合；与 Picker 的 available 口径一致。 */
+  private getAvailableModelKeys(): Set<string> {
+    const runtime = this.modelRuntime
+    if (!runtime) return new Set()
+    const disabled = this.getDisabledProviderIds()
+    const keys = new Set<string>()
+    for (const model of runtime.getAvailableSnapshot()) {
+      if (!disabled.has(model.provider)) keys.add(`${model.provider}:${model.id}`)
+    }
+    return keys
+  }
+
+  private readModelPrefPair(prefix: string): ScopedModelPair | null {
+    const providerId = this.store.get(`${prefix}providerId`)
+    const modelId = this.store.get(`${prefix}modelId`)
+    if (typeof providerId !== 'string' || typeof modelId !== 'string' || !providerId || !modelId) return null
+    return { providerId, modelId }
+  }
+
+  private readModelPrefLayers(sessionId?: string, ownerId?: string): {
+    session: ScopedModelPair | null
+    pane: ScopedModelPair | null
+    legacy: ScopedModelPair | null
+  } {
+    const legacyProvider = this.store.get('agent_active_provider')
+    const legacyModel = this.store.get('agent_active_model')
+    const legacy =
+      typeof legacyProvider === 'string' && legacyProvider && typeof legacyModel === 'string' && legacyModel
+        ? { providerId: legacyProvider, modelId: legacyModel }
+        : null
+    return {
+      session: sessionId ? this.readModelPrefPair(`agent_session_prefs.${sessionId}.`) : null,
+      pane: ownerId ? this.readModelPrefPair(`agent_pane_prefs.${ownerId}.`) : null,
+      legacy
+    }
+  }
+
+  private writeModelPref(
+    layer: ModelPrefLayer,
+    pair: ScopedModelPair,
+    sessionId?: string,
+    ownerId?: string
+  ): void {
+    if (layer === 'session') {
+      if (!sessionId) return
+      this.writeSessionPref('providerId', sessionId, pair.providerId)
+      this.writeSessionPref('modelId', sessionId, pair.modelId)
+      return
+    }
+    if (layer === 'pane') {
+      if (!ownerId) return
+      this.store.set(`agent_pane_prefs.${ownerId}.providerId`, pair.providerId)
+      this.store.set(`agent_pane_prefs.${ownerId}.modelId`, pair.modelId)
+      return
+    }
+    this.store.set('agent_active_provider', pair.providerId)
+    this.store.set('agent_active_model', pair.modelId)
+  }
+
+  private modelDisplayName(providerId: string, modelId: string, preferred?: string): string {
+    if (preferred) return preferred
+    try {
+      const model = this.modelRuntime?.getModel(providerId, modelId)
+      if (model?.name) return model.name
+    } catch {
+      // 目录已无该模型时回落 ID，避免展示名解析影响回退本身
+    }
+    return modelId || providerId
+  }
+
+  private pickAvailableModel(
+    providerId: string | undefined,
+    modelId: string | undefined,
+    availableKeys: Set<string>
+  ): ResolvedModelCandidate | null {
+    if (!providerId || !modelId || !availableKeys.has(`${providerId}:${modelId}`)) return null
+    const model = this.modelRuntime?.getModel(providerId, modelId)
+    if (!model) return null
+    return {
+      providerId: model.provider,
+      modelId: model.id,
+      name: model.name || model.id,
+      model
+    }
+  }
+
+  /**
+   * 回退优先级：同供应商最近使用/收藏 → 同供应商目录顺序首选 → 跨供应商最近使用
+   * → 跨供应商收藏 → 第一个可用模型。只要原供应商仍有可用模型，就不直接跳到别家。
+   */
+  private pickFallbackModel(
+    stale: ScopedModelPair | null,
+    availableKeys: Set<string>
+  ): ResolvedModelCandidate | null {
+    if (stale?.providerId) {
+      const recentSameProvider = this.getRecentModels().filter(
+        (model) => model.providerId === stale.providerId
+      )
+      for (const recent of recentSameProvider) {
+        const hit = this.pickAvailableModel(recent.providerId, recent.modelId, availableKeys)
+        if (hit) return hit
+      }
+      const favoriteSameProvider = this.getFavoriteModels().filter(
+        (model) => model.providerId === stale.providerId
+      )
+      for (const favorite of favoriteSameProvider) {
+        const hit = this.pickAvailableModel(favorite.providerId, favorite.modelId, availableKeys)
+        if (hit) return hit
+      }
+      for (const model of this.modelRuntime?.getAvailableSnapshot() ?? []) {
+        if (model.provider !== stale.providerId) continue
+        const hit = this.pickAvailableModel(model.provider, model.id, availableKeys)
+        if (hit) return hit
       }
     }
-    return this.modelRegistry.find(prov, mod)
+    for (const recent of this.getRecentModels()) {
+      const hit = this.pickAvailableModel(recent.providerId, recent.modelId, availableKeys)
+      if (hit) return hit
+    }
+    for (const favorite of this.getFavoriteModels()) {
+      const hit = this.pickAvailableModel(favorite.providerId, favorite.modelId, availableKeys)
+      if (hit) return hit
+    }
+    const first = this.firstEnabledModel()
+    return first ? this.pickAvailableModel(first.providerId, first.modelId, availableKeys) : null
+  }
+
+  private findActiveSessionId(session: AgentSession): string | undefined {
+    for (const [id, entry] of this.activeSessions) {
+      if (entry.session === session) return id
+    }
+    return undefined
+  }
+
+  private queueModelFallbackNotice(
+    sessionId: string | undefined,
+    ownerId: string | undefined,
+    fallback: AgentModelFallback
+  ): void {
+    const key = sessionId ? `session:${sessionId}` : ownerId ? `owner:${ownerId}` : 'global'
+    if (this.pendingModelFallbackNotices.size >= 64 && !this.pendingModelFallbackNotices.has(key)) {
+      let oldestKey: string | null = null
+      let oldestAt = Number.POSITIVE_INFINITY
+      for (const [existingKey, entry] of this.pendingModelFallbackNotices) {
+        if (entry.queuedAt < oldestAt) {
+          oldestAt = entry.queuedAt
+          oldestKey = existingKey
+        }
+      }
+      if (oldestKey) this.pendingModelFallbackNotices.delete(oldestKey)
+    }
+    this.pendingModelFallbackNotices.set(key, { fallback, queuedAt: Date.now() })
+  }
+
+  /** 只在带作用域的读取里消费提示；主进程内部的无作用域快照读取不能吞掉给 UI 的提示。 */
+  private consumeModelFallbackNotice(sessionId?: string, ownerId?: string): AgentModelFallback | null {
+    const now = Date.now()
+    for (const [key, entry] of this.pendingModelFallbackNotices) {
+      if (now - entry.queuedAt > MODEL_FALLBACK_NOTICE_TTL_MS) this.pendingModelFallbackNotices.delete(key)
+    }
+    const keys = sessionId
+      ? [`session:${sessionId}`, ...(ownerId ? [`owner:${ownerId}`] : [])]
+      : ownerId
+        ? [`owner:${ownerId}`]
+        : []
+    for (const key of keys) {
+      const entry = this.pendingModelFallbackNotices.get(key)
+      if (!entry) continue
+      this.pendingModelFallbackNotices.delete(key)
+      return entry.fallback
+    }
+    return null
+  }
+
+  /**
+   * 解析当前应生效的模型：活跃会话模型 > 会话偏好 > 面板偏好 > 旧全局偏好。
+   * 失效的持久化选择会被解析为可用回退模型并写回原作用域，同时登记一次性提示；
+   * 无任何可用模型时返回空选择（UI 显示「选择模型」并禁止发送）。
+   */
+  private resolveActiveModelSelection(
+    sessionId?: string,
+    ownerId?: string,
+    persistFallback = true
+  ): ResolvedActiveModel {
+    const runtime = this.modelRuntime
+    const empty: ResolvedActiveModel = { providerId: '', modelId: '', modelName: '', model: undefined }
+    if (!runtime) return empty
+
+    const session = this.resolveSession(sessionId)
+    const effectiveSessionId = sessionId ?? (session ? this.findActiveSessionId(session) : undefined)
+    const resolvedOwner = ownerId ?? (effectiveSessionId ? this.ownerOfSession(effectiveSessionId) : undefined)
+    const availableKeys = this.getAvailableModelKeys()
+    const prefs = this.readModelPrefLayers(effectiveSessionId, resolvedOwner)
+
+    const toActiveModel = (hit: ResolvedModelCandidate): ResolvedActiveModel => ({
+      providerId: hit.providerId,
+      modelId: hit.modelId,
+      modelName: hit.name,
+      model: hit.model
+    })
+    const queueFallback = (
+      hit: ResolvedModelCandidate,
+      stale: ScopedModelPair,
+      staleName?: string
+    ): ResolvedActiveModel => {
+      if (stale.providerId !== hit.providerId || stale.modelId !== hit.modelId) {
+        this.queueModelFallbackNotice(effectiveSessionId, resolvedOwner, {
+          fromProviderId: stale.providerId,
+          fromModelId: stale.modelId,
+          fromModelName: this.modelDisplayName(stale.providerId, stale.modelId, staleName),
+          toProviderId: hit.providerId,
+          toModelId: hit.modelId,
+          toModelName: hit.name
+        })
+      }
+      return toActiveModel(hit)
+    }
+
+    // 1) 活跃会话内存中的模型是真正会用于下一次请求的模型，优先校验它。
+    const activeModel = session?.model as (Model<Api> & { name?: string }) | undefined
+    if (activeModel?.provider && activeModel.id) {
+      const activePair: ScopedModelPair = { providerId: activeModel.provider, modelId: activeModel.id }
+      const activeAvailable = this.pickAvailableModel(activePair.providerId, activePair.modelId, availableKeys)
+      if (activeAvailable) {
+        const sessionPref = prefs.session
+        if (
+          persistFallback &&
+          effectiveSessionId &&
+          (!sessionPref || !this.pickAvailableModel(sessionPref.providerId, sessionPref.modelId, availableKeys))
+        ) {
+          this.writeModelPref('session', activePair, effectiveSessionId, resolvedOwner)
+        }
+        return toActiveModel(activeAvailable)
+      }
+
+      // 上一次解析可能已经把目标写进会话偏好，但尚未异步应用到活动会话对象。
+      // 此时直接沿用该有效目标，避免同一次回退在后续读取中被重复提示。
+      const resolvedSessionTarget = this.pickAvailableModel(
+        prefs.session?.providerId,
+        prefs.session?.modelId,
+        availableKeys
+      )
+      if (resolvedSessionTarget) return toActiveModel(resolvedSessionTarget)
+
+      const fallbackHit = this.pickFallbackModel(activePair, availableKeys)
+      if (!fallbackHit) return empty
+      if (!persistFallback) return toActiveModel(fallbackHit)
+      const target: ScopedModelPair = { providerId: fallbackHit.providerId, modelId: fallbackHit.modelId }
+      // 活动会话失效只修该会话自己的持久化选择，面板与旧全局键可能属于其他用途。
+      if (effectiveSessionId) {
+        this.writeModelPref('session', target, effectiveSessionId, resolvedOwner)
+      } else if (resolvedOwner) {
+        this.writeModelPref('pane', target, effectiveSessionId, resolvedOwner)
+      } else {
+        this.writeModelPref('legacy', target, effectiveSessionId, resolvedOwner)
+      }
+      return queueFallback(fallbackHit, activePair, activeModel.name)
+    }
+
+    // 2) 无活跃会话（草稿/未恢复）时按 会话 → 面板 → 旧全局 的优先级读取已保存选择。
+    const storedLayers = (
+      [
+        { layer: 'session' as const, pair: prefs.session },
+        { layer: 'pane' as const, pair: prefs.pane },
+        { layer: 'legacy' as const, pair: prefs.legacy }
+      ]
+    ).filter(
+      (entry): entry is { layer: ModelPrefLayer; pair: ScopedModelPair } => Boolean(entry.pair)
+    )
+    const authoritative = storedLayers[0]
+    if (!authoritative) {
+      const first = this.pickFallbackModel(null, availableKeys)
+      return first ? toActiveModel(first) : empty
+    }
+    const authoritativeAvailable = this.pickAvailableModel(
+      authoritative.pair.providerId,
+      authoritative.pair.modelId,
+      availableKeys
+    )
+    if (authoritativeAvailable) return toActiveModel(authoritativeAvailable)
+
+    const fallbackHit = this.pickFallbackModel(authoritative.pair, availableKeys)
+    if (!fallbackHit) return empty
+    if (!persistFallback) return toActiveModel(fallbackHit)
+    const target: ScopedModelPair = { providerId: fallbackHit.providerId, modelId: fallbackHit.modelId }
+    // 草稿/未恢复态只回退并写回实际命中的权威层，不顺手覆盖面板、全局或新会话层。
+    this.writeModelPref(authoritative.layer, target, effectiveSessionId, resolvedOwner)
+    return queueFallback(fallbackHit, authoritative.pair)
+  }
+
+  /**
+   * 发送/继续/压缩前校正活动会话模型：目录刷新后会话仍持有已退役模型对象时，
+   * 先把它绑到统一解析出的可用模型上，避免请求打到死模型或由 pi 内核静默挑选。
+   */
+  private async ensureActiveSessionModel(sessionId: string): Promise<void> {
+    const entry = this.activeSessions.get(sessionId)
+    const runtime = this.modelRuntime
+    if (!entry) return
+    if (!runtime) throw new Error(AGENT_NO_AVAILABLE_MODEL_MESSAGE)
+    const resolved = this.resolveActiveModelSelection(sessionId, this.ownerOfSession(sessionId))
+    if (!resolved.providerId || !resolved.modelId || !resolved.model) {
+      throw new Error(AGENT_NO_AVAILABLE_MODEL_MESSAGE)
+    }
+    const current = entry.session.model
+    if (current && current.provider === resolved.providerId && current.id === resolved.modelId) {
+      entry.providerId = resolved.providerId
+      entry.modelId = resolved.modelId
+      return
+    }
+    await entry.session.setModel(resolved.model, { persist: true })
+    entry.providerId = resolved.providerId
+    entry.modelId = resolved.modelId
+    this.writeSessionPref('providerId', sessionId, resolved.providerId)
+    this.writeSessionPref('modelId', sessionId, resolved.modelId)
   }
 
   private wireSession(
@@ -3939,6 +4267,8 @@ export class AgentSessionService {
     const resolvedCwd = cwd && cwd.trim() ? cwd.trim() : process.cwd()
     const sessionManager = SessionManager.create(resolvedCwd, this.sessionsDir)
     const sessionId = sessionManager.getSessionId()
+    const modelObj = this.getActiveModelObject(sessionId, options?.ownerId)
+    if (!modelObj) throw new Error(AGENT_NO_AVAILABLE_MODEL_MESSAGE)
 
     await this.resolveShellConfigForPrompt()
     const shellTool = shellToolForPlatform()
@@ -3954,8 +4284,6 @@ export class AgentSessionService {
       extensionFactories: await this.buildSessionExtensions(sessionId, resolvedCwd)
     })
     await resourceLoader.reload()
-
-    const modelObj = this.getActiveModelObject(undefined, undefined, sessionId, options?.ownerId)
 
     const { session } = await createAgentSession({
       cwd: resolvedCwd,
@@ -4012,6 +4340,7 @@ export class AgentSessionService {
       }
       const forkOrigin = await this.resolveForkOrigin(existing.session.sessionManager)
       this.writeCurrentSession(sessionId, options?.ownerId)
+      const activeModel = this.resolveActiveModelSelection(sessionId, options?.ownerId)
       const liveSteering = existing.session.getSteeringMessages()
       const liveFollowUp = existing.session.getFollowUpMessages()
       if (existing.queuedShadowSteer && existing.queuedShadowSteer.length > liveSteering.length) {
@@ -4024,8 +4353,8 @@ export class AgentSessionService {
         sessionId,
         messages: this.sanitizeMessagesForDisplay(existing),
         permissionMode: existing.permissionMode,
-        model: existing.modelId,
-        provider: existing.providerId,
+        model: activeModel.modelId,
+        provider: activeModel.providerId,
         cwd: existing.cwd,
         thinkingLevel: this.resolveThinkingLevel(sessionId, options?.ownerId),
         pinned: this.pinnedSessions.has(sessionId),
@@ -4080,7 +4409,7 @@ export class AgentSessionService {
 
     // 恢复会话的模型/思考强度以会话级持久化为准（多面板互不覆盖），
     // 其次面板级，最后才是旧全局键——修复"恢复旧会话被当前全局模型覆盖"的串扰。
-    const modelObj = this.getActiveModelObject(undefined, undefined, sessionId, options?.ownerId)
+    const modelObj = this.getActiveModelObject(sessionId, options?.ownerId)
 
     const { session } = await createAgentSession({
       cwd,
@@ -4273,6 +4602,8 @@ export class AgentSessionService {
     if (!active) {
       throw new Error(`Cannot prompt inactive session: ${sessionId}`)
     }
+
+    await this.ensureActiveSessionModel(sessionId)
 
     if (active.session.isCompacting) {
       active.pendingCompactionPrompts ??= []
@@ -4636,6 +4967,8 @@ export class AgentSessionService {
     if (active.session.isStreaming || active.isRunning || (active.promptIngress ?? 0) > 0) {
       return
     }
+
+    await this.ensureActiveSessionModel(sessionId)
 
     const activePath = typeof editorContext?.activeFilePath === 'string' ? editorContext.activeFilePath.trim() : ''
     active.pendingEditorContext = activePath
@@ -5264,7 +5597,7 @@ export class AgentSessionService {
 
     // 分支会话的模型/思考强度继承父会话的会话级配置，不被其他面板的全局偏好串扰
     const parentOwnerForModel = this.ownerOfSession(sessionId)
-    const modelObj = this.getActiveModelObject(undefined, undefined, sessionId, parentOwnerForModel)
+    const modelObj = this.getActiveModelObject(sessionId, parentOwnerForModel)
     const { session: forkedSession } = await createAgentSession({
       cwd,
       agentDir: this.agentDir,
@@ -6190,10 +6523,9 @@ export class AgentSessionService {
     if (!modelObj) {
       throw new Error(`找不到模型 ${prov}:${modelId}`)
     }
-
-    this.writeConfigPref('providerId', prov, sessionId, effectiveOwner)
-    this.writeConfigPref('modelId', modelId, sessionId, effectiveOwner)
-    this.pushRecentModel(prov, modelId)
+    if (!this.getAvailableModelKeys().has(`${prov}:${modelId}`)) {
+      throw new Error(`模型 ${modelObj.name || modelId} 当前不可用，请检查该供应商的登录状态或刷新模型目录`)
+    }
 
     let appliedTiming: 'immediate' | 'next_turn' | 'resumed_retry' = 'immediate'
     const active = this.activeSessions.get(sessionId)
@@ -6203,9 +6535,12 @@ export class AgentSessionService {
       const wasRetrying = active.session.isRetrying
       const wasRunning = active.isRunning || active.session.isStreaming
 
+      await active.session.setModel(modelObj, { persist: true })
       active.modelId = modelId
       active.providerId = prov
-      await active.session.setModel(modelObj, { persist: true })
+      this.writeConfigPref('providerId', prov, sessionId, effectiveOwner)
+      this.writeConfigPref('modelId', modelId, sessionId, effectiveOwner)
+      this.pushRecentModel(prov, modelId)
 
       if (wasRetrying) {
         // 退避期切模型：立即中止旧模型的重试等待，改用新模型接力续跑。
@@ -6220,6 +6555,10 @@ export class AgentSessionService {
       } else if (wasRunning) {
         appliedTiming = 'next_turn'
       }
+    } else {
+      this.writeConfigPref('providerId', prov, sessionId, effectiveOwner)
+      this.writeConfigPref('modelId', modelId, sessionId, effectiveOwner)
+      this.pushRecentModel(prov, modelId)
     }
     this.sendRuntimeChanged('model')
     return { appliedTiming }
@@ -6227,11 +6566,12 @@ export class AgentSessionService {
 
   public getRuntimeSnapshot(sessionId?: string, ownerId?: string): AgentRuntimeSnapshot {
     const providers = this.buildProviders()
-    const active = this.getActiveModelInfo(sessionId, ownerId)
     const status = this.getSessionStatus(sessionId, ownerId)
+    const active = status?.active ?? this.getActiveModelInfo(sessionId, ownerId)
     return {
       providers,
       active,
+      modelFallback: status?.modelFallback ?? null,
       favorites: this.getFavoriteModels(),
       recent: this.getRecentModels(),
       context: status?.context ?? null,
@@ -6240,10 +6580,14 @@ export class AgentSessionService {
   }
 
   public getSessionStatus(sessionId?: string, ownerId?: string): AgentSessionStatus | null {
-    const active = this.getActiveModelInfo(sessionId, ownerId)
+    const resolvedOwner = ownerId ?? this.ownerOfSession(sessionId)
+    // 无作用域的内部读取（例如刷新流程里顺手取的全局快照）不消费提示，留给 UI 的下一次作用域读取。
+    const hasExplicitScope = sessionId !== undefined || ownerId !== undefined
+    const active = this.getActiveModelInfo(sessionId, resolvedOwner, hasExplicitScope)
+    const modelFallback = hasExplicitScope ? this.consumeModelFallbackNotice(sessionId, resolvedOwner) : null
     const session = this.resolveSession(sessionId)
     if (!session) {
-      return { active, context: null, stats: null, compaction: null }
+      return { active, modelFallback, context: null, stats: null, compaction: null }
     }
     let context: AgentContextUsage | null = null
     try {
@@ -6279,7 +6623,7 @@ export class AgentSessionService {
     } catch {
       compaction = null
     }
-    return { active, context, stats, compaction }
+    return { active, modelFallback, context, stats, compaction }
   }
 
   public async compactSession(
@@ -6298,6 +6642,7 @@ export class AgentSessionService {
     // 空闲时立即执行；运行中只登记意图，在 agent_settled 边界执行——
     // 与自动压缩/Claude Code 的回合边界语义一致，绝不打断执行中的回合。
     if (active.session.isIdle) {
+      await this.ensureActiveSessionModel(sessionId)
       await active.session.compact(instructions)
       return { state: 'started' }
     }
@@ -6333,16 +6678,38 @@ export class AgentSessionService {
         // 用户在等待窗口内取消了排队。
         return
       }
-      active.pendingManualCompact = undefined
-      void active.session
-        .compact(pending.instructions)
-        .catch((err: Error) => {
-          const msg = err?.message ?? ''
+      void (async () => {
+        try {
+          await this.ensureActiveSessionModel(sessionId)
+        } catch (err) {
+          if (this.activeSessions.get(sessionId) !== active || active.pendingManualCompact !== pending) return
+          active.pendingManualCompact = undefined
+          console.error(`[AgentSessionService] deferred compact model unavailable for session ${sessionId}:`, err)
+          this.pushSessionStatus(sessionId)
+          return
+        }
+        if (this.activeSessions.get(sessionId) !== active || active.pendingManualCompact !== pending) return
+        if (active.session.isCompacting) {
+          active.pendingManualCompact = undefined
+          this.pushSessionStatus(sessionId)
+          return
+        }
+        if (!active.session.isIdle || (active.promptIngress ?? 0) > 0) {
+          // 校验模型期间新回合抢先开始：保留排队意图，等下一次 settled 再执行。
+          return
+        }
+        active.pendingManualCompact = undefined
+        try {
+          await active.session.compact(pending.instructions)
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
           if (!/Nothing to compact|Already compacted/i.test(msg)) {
             console.error(`[AgentSessionService] deferred compact failed for session ${sessionId}:`, err)
           }
-        })
-        .finally(() => this.pushSessionStatus(sessionId))
+        } finally {
+          this.pushSessionStatus(sessionId)
+        }
+      })()
     })
   }
 
@@ -7166,18 +7533,23 @@ export class AgentSessionService {
     return { ok: true, verdict: verdict.verdict, reason: verdict.reason, elapsedMs }
   }
 
-  public setThinkingLevel(sessionId: string, level: AgentThinkingLevel, ownerId?: string): AgentActiveModel {
+  public async setThinkingLevel(
+    sessionId: string,
+    level: AgentThinkingLevel,
+    ownerId?: string
+  ): Promise<AgentActiveModel> {
     const effectiveOwner = ownerId ?? this.ownerOfSession(sessionId)
+    await this.ensureActiveSessionModel(sessionId)
     const session = this.resolveSession(sessionId)
     if (!session) {
       // No live session yet: remember the choice so the next session starts with it.
       // The SDK clamps it to the model's supported levels when the session is created.
       this.writeConfigPref('thinkingLevel', level, sessionId, effectiveOwner)
-      return this.getActiveModelInfo(sessionId)
+      return this.getActiveModelInfo(sessionId, effectiveOwner)
     }
     session.setThinkingLevel(level as ThinkingLevel, { persist: true })
     this.writeConfigPref('thinkingLevel', session.thinkingLevel, sessionId, effectiveOwner)
-    return this.getActiveModelInfo(sessionId)
+    return this.getActiveModelInfo(sessionId, effectiveOwner)
   }
 
   public startProviderLogin(providerId: string, type: AgentAuthType): AgentAuthOperation {
@@ -7481,35 +7853,22 @@ export class AgentSessionService {
     return this.activeSessions.values().next().value?.session ?? null
   }
 
-  private getActiveModelInfo(sessionId?: string, ownerId?: string): AgentActiveModel {
-    const session = this.resolveSession(sessionId)
+  private getActiveModelInfo(sessionId?: string, ownerId?: string, persistFallback = true): AgentActiveModel {
     // ownerId 缺失时回落到会话归属表：草稿态（尚无 sessionId）下调用方必须
     // 显式传入，否则面板级偏好像写进黑洞——写入与读取解析不对称。
     const resolvedOwner = ownerId ?? this.ownerOfSession(sessionId)
-    let storedProvider =
-      this.readScoped<string>('providerId', sessionId, resolvedOwner) || (this.store.get('agent_active_provider') as string) || ''
-    let storedModel =
-      this.readScoped<string>('modelId', sessionId, resolvedOwner) || (this.store.get('agent_active_model') as string) || ''
-    if (!storedProvider || !storedModel || this.isProviderDisabled(storedProvider)) {
-      const fallback = this.firstEnabledModel()
-      if (fallback) {
-        storedProvider = fallback.providerId
-        storedModel = fallback.modelId
-        if (!sessionId && !resolvedOwner) {
-          this.store.set('agent_active_provider', storedProvider)
-          this.store.set('agent_active_model', storedModel)
-        }
-      }
-    }
-    const providerId = session?.model?.provider ?? storedProvider
-    const modelId = session?.model?.id ?? storedModel
-    const modelName =
-      session?.model?.name || this.modelRuntime?.getModel(providerId, modelId)?.name || modelId
+    const session = this.resolveSession(sessionId)
+    const resolved = this.resolveActiveModelSelection(sessionId, resolvedOwner, persistFallback)
+    const { providerId, modelId, model } = resolved
+    const modelName = resolved.modelName || modelId
 
     let availableThinkingLevels: AgentThinkingLevel[] = []
     let supportsThinking = false
     let thinkingLevel: AgentThinkingLevel = this.resolveThinkingLevel(sessionId, resolvedOwner) as AgentThinkingLevel
-    if (session) {
+    const sessionModelMatches = Boolean(
+      session?.model && providerId && session.model.provider === providerId && session.model.id === modelId
+    )
+    if (session && sessionModelMatches) {
       try {
         availableThinkingLevels = session.getAvailableThinkingLevels() as AgentThinkingLevel[]
         supportsThinking = session.supportsThinking()
@@ -7519,7 +7878,6 @@ export class AgentSessionService {
       }
     }
     if (!availableThinkingLevels.length) {
-      const model = this.modelRuntime?.getModel(providerId, modelId)
       availableThinkingLevels = this.levelsForModel(model)
       supportsThinking = availableThinkingLevels.length > 1 || Boolean(model?.reasoning)
       thinkingLevel = availableThinkingLevels.includes(thinkingLevel) ? thinkingLevel : availableThinkingLevels[0]
@@ -7711,18 +8069,9 @@ export class AgentSessionService {
     if (disabled) set.add(providerId)
     else set.delete(providerId)
     this.store.set(DISABLED_PROVIDERS_STORE_KEY, [...set])
-    if (disabled) {
-      // 停用只是视图开关，不触碰收藏/最近数据：它们是用户意图，重新启用后应原样恢复。
-      // 模型确实消失的清理由目录刷新成功后的 pruneCatalogedKeys 负责。
-      const activeProvider = (this.store.get('agent_active_provider') as string) || ''
-      if (activeProvider === providerId) {
-        const fallback = this.firstEnabledModel()
-        if (fallback) {
-          this.store.set('agent_active_provider', fallback.providerId)
-          this.store.set('agent_active_model', fallback.modelId)
-        }
-      }
-    }
+    // 停用只是视图开关，不触碰收藏/最近数据：它们是用户意图，重新启用后应原样恢复。
+    // 模型确实消失的清理由目录刷新成功后的 pruneCatalogedKeys 负责；
+    // 当前活动模型若因此不可用，由统一的 resolveActiveModelSelection 在快照/发送路径按作用域回退。
     this.sendRuntimeChanged('refresh')
     return this.getRuntimeSnapshot()
   }
@@ -7975,16 +8324,17 @@ export class AgentSessionService {
   }
 
   public getActiveModel(): { providerId: string; modelId: string; baseUrl?: string } {
-    let prov = (this.store.get('agent_active_provider') as string) || ''
-    let mod = (this.store.get('agent_active_model') as string) || ''
-    if (!prov || !mod || this.isProviderDisabled(prov)) {
+    const storedProvider = (this.store.get('agent_active_provider') as string) || ''
+    const storedModel = (this.store.get('agent_active_model') as string) || ''
+    const availableKeys = this.getAvailableModelKeys()
+    let picked = this.pickAvailableModel(storedProvider, storedModel, availableKeys)
+    if (!picked) {
       const fallback = this.firstEnabledModel()
-      if (fallback) {
-        prov = fallback.providerId
-        mod = fallback.modelId
-      }
+      picked = fallback ? this.pickAvailableModel(fallback.providerId, fallback.modelId, availableKeys) : null
     }
-    const modelObj = this.modelRegistry?.find(prov, mod) as (AnyModel & { baseUrl?: string }) | undefined
+    const prov = picked?.providerId ?? ''
+    const mod = picked?.modelId ?? ''
+    const modelObj = picked?.model as (AnyModel & { baseUrl?: string }) | undefined
 
     return {
       providerId: prov,

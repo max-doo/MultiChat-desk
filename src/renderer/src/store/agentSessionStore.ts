@@ -38,6 +38,7 @@ import type {
   AgentAuthOperation,
   AgentAuthType,
   AgentFavoriteModel,
+  AgentModelFallback,
   AgentModelConnectivityResult,
   AgentModelConnectivityRunInfo,
   AgentModelConnectivityTarget,
@@ -49,6 +50,7 @@ import type {
   AgentWorkspaceLeaseEvent
 } from '../types/agent'
 import type { WorkbenchFileNode } from '../../../shared/types/workbench'
+import { AGENT_NO_AVAILABLE_MODEL_MESSAGE } from '../../../shared/types/agentRuntime'
 import { isWorkerActive } from '../../../shared/types/subagent'
 import type { WorkerRecord, WorkerChangedPayload, WorkerEventAttribution } from '../../../shared/types/subagent'
 import {
@@ -101,6 +103,15 @@ interface PiCompactionEventResult {
 
 function getAgentApi(): AgentIpcApi {
   return window.api as unknown as AgentIpcApi
+}
+
+function isNoAvailableModelError(error: string | undefined): boolean {
+  return Boolean(error?.includes(AGENT_NO_AVAILABLE_MODEL_MESSAGE))
+}
+
+function hasSelectableModel(state: Pick<AgentSessionState, 'sessionStatus' | 'snapshot'>): boolean {
+  const active = state.sessionStatus?.active ?? state.snapshot?.active
+  return Boolean(active?.providerId && active.modelId)
 }
 
 function findLastAssistantIndex(messages: AgentMessage[]): number {
@@ -442,6 +453,7 @@ export interface AgentSessionState {
   abortForClose: () => Promise<void>
   requestOpenModelPicker: () => void
   clearModelSwitchNotice: () => void
+  showModelFallbackNotice: (fallback: AgentModelFallback | null | undefined) => void
   cancelQueuedMessage: (kind: 'steer' | 'followUp', index: number) => Promise<void>
   rewindLastUserMessage: (options?: { revertFiles?: boolean }) => Promise<{ ok: boolean; error?: string }>
   forkSession: () => Promise<boolean>
@@ -458,7 +470,7 @@ export interface AgentSessionState {
     cred: { type: 'api_key'; key: string; env?: string; baseUrl?: string }
   ) => Promise<{ ok: boolean; error?: string }>
   deleteCredential: (providerId: string) => Promise<boolean>
-  setModel: (model: string, provider?: string) => Promise<boolean>
+  setModel: (model: string, provider?: string) => Promise<{ ok: boolean; error?: string }>
   fetchSnapshot: (sessionId?: string) => Promise<void>
   fetchSessionStatus: (sessionId?: string) => Promise<void>
   setThinkingLevel: (level: AgentThinkingLevel) => Promise<boolean>
@@ -1024,6 +1036,10 @@ function createAgentSessionStore(
         emitAgentMutation({ kind: 'sessions-changed' })
         return sessionId
       }
+      if (isNoAvailableModelError(res.error)) {
+        get().requestOpenModelPicker()
+        void get().fetchSnapshot()
+      }
     } catch (err) {
       console.error('[agentSessionStore] createSession error:', err)
     }
@@ -1243,6 +1259,13 @@ function createAgentSessionStore(
     const trimmed = text.trim()
     const imageAttachments = get().imageAttachments
     if (!trimmed && imageAttachments.length === 0) return
+    if (!hasSelectableModel(get())) {
+      get().requestOpenModelPicker()
+      void get().fetchSnapshot()
+      return
+    }
+    const draftText = text
+    const draftAttachments = get().attachments
     let sessionId = get().currentSessionId
     const activeWorkspace = get().getWorkspacePath()
     const currentCwd = get().currentCwd
@@ -1312,8 +1335,17 @@ function createAgentSessionStore(
           }))
           return {
             optimisticQueued: nextOpt,
+            attachments: [...draftAttachments, ...s.attachments].filter(
+              (path, index, list) =>
+                list.findIndex((candidate) => normalizePath(candidate) === normalizePath(path)) === index
+            ),
             ...(restoredImages.length > 0
-              ? { imageAttachments: [...s.imageAttachments, ...restoredImages] }
+              ? {
+                  imageAttachments: [...restoredImages, ...s.imageAttachments].filter(
+                    (image, index, list) =>
+                      list.findIndex((candidate) => candidate.dataUrl === image.dataUrl) === index
+                  )
+                }
               : {}),
             ...(optimisticItem.text
               ? {
@@ -1337,6 +1369,10 @@ function createAgentSessionStore(
         )
         if (!res.success) {
           rollbackOptimisticToComposer()
+          if (isNoAvailableModelError(res.error)) {
+            get().requestOpenModelPicker()
+            void get().fetchSnapshot()
+          }
         }
       } catch {
         rollbackOptimisticToComposer()
@@ -1390,6 +1426,33 @@ function createAgentSessionStore(
         editorContext
       )
       if (!res.success) {
+        if (isNoAvailableModelError(res.error)) {
+          set((s) => ({
+            runningSessionIds: (() => {
+              const next = new Set(s.runningSessionIds)
+              next.delete(sessionId)
+              return next
+            })(),
+            isRunning: s.currentSessionId === sessionId ? false : s.isRunning,
+            messages: s.messages.filter((m) => m.id !== userMsg.id && m.id !== assistantMsg.id),
+            composerInput: s.composerInput.trim()
+              ? draftText
+                ? `${draftText}\n\n${s.composerInput}`
+                : s.composerInput
+              : draftText,
+            attachments: [...draftAttachments, ...s.attachments].filter(
+              (path, index, list) =>
+                list.findIndex((candidate) => normalizePath(candidate) === normalizePath(path)) === index
+            ),
+            imageAttachments: [...imageAttachments, ...s.imageAttachments].filter(
+              (image, index, list) =>
+                list.findIndex((candidate) => candidate.dataUrl === image.dataUrl) === index
+            )
+          }))
+          get().requestOpenModelPicker()
+          void get().fetchSnapshot()
+          return
+        }
         set((s) => ({
           runningSessionIds: (() => {
             const next = new Set(s.runningSessionIds)
@@ -1440,6 +1503,11 @@ function createAgentSessionStore(
     const state = get()
     const sessionId = state.currentSessionId
     if (!sessionId || state.isRunning || state.isCompacting) return
+    if (!hasSelectableModel(state)) {
+      state.requestOpenModelPicker()
+      void state.fetchSnapshot()
+      return
+    }
     const cwd = state.currentCwd || state.getWorkspacePath()
     const editorContext = resolveEditorContext(state, cwd)
 
@@ -1458,13 +1526,13 @@ function createAgentSessionStore(
       }
     })
 
-    const rollbackWithError = (errorText: string): void => {
-      const readable = describeAgentError(errorText)
+    const rollback = (errorText?: string): void => {
+      const readable = errorText ? describeAgentError(errorText) : ''
       set((s) => {
         const next = new Set(s.runningSessionIds)
         next.delete(sessionId)
         const msgs =
-          s.currentSessionId === sessionId
+          s.currentSessionId === sessionId && readable
             ? finalizeActiveAssistant(
                 s.messages,
                 (m) => ({ ...m, status: 'error' as const, error: readable }),
@@ -1485,10 +1553,16 @@ function createAgentSessionStore(
     try {
       const res = await getAgentApi().agentContinue(sessionId, editorContext)
       if (!res.success) {
-        rollbackWithError(res.error || '继续任务失败')
+        if (isNoAvailableModelError(res.error)) {
+          rollback()
+          get().requestOpenModelPicker()
+          void get().fetchSnapshot()
+        } else {
+          rollback(res.error || '继续任务失败')
+        }
       }
     } catch (err) {
-      rollbackWithError(err instanceof Error ? err.message : String(err))
+      rollback(err instanceof Error ? err.message : String(err))
     }
   },
 
@@ -1550,6 +1624,21 @@ function createAgentSessionStore(
 
   clearModelSwitchNotice: () => {
     set({ modelSwitchNotice: null })
+  },
+  showModelFallbackNotice: (fallback) => {
+    if (!fallback) return
+    const nextNoticeId = ++modelSwitchNoticeSeq
+    set({
+      modelSwitchNotice: {
+        text: `${fallback.fromModelName} 已不可用，已切换到 ${fallback.toModelName}`,
+        id: nextNoticeId
+      }
+    })
+    setTimeout(() => {
+      if (get().modelSwitchNotice?.id === nextNoticeId) {
+        set({ modelSwitchNotice: null })
+      }
+    }, 4500)
   },
   cancelQueuedMessage: async (kind, index) => {
     const sessionId = get().currentSessionId
@@ -1754,6 +1843,7 @@ function createAgentSessionStore(
       const res = await getAgentApi().agentSetCredential(providerId, cred)
       if (res.success) {
         await get().fetchProviders()
+        void get().fetchSnapshot()
         emitAgentMutation({ kind: 'providers-changed' })
         return { ok: true }
       }
@@ -1769,6 +1859,7 @@ function createAgentSessionStore(
       const res = await getAgentApi().agentDeleteCredential(providerId)
       if (res.success) {
         await get().fetchProviders()
+        void get().fetchSnapshot()
         emitAgentMutation({ kind: 'providers-changed' })
         return true
       }
@@ -1813,12 +1904,13 @@ function createAgentSessionStore(
         }
         void get().fetchSnapshot()
         void get().fetchSessionStatus()
-        return true
+        return { ok: true }
       }
+      return { ok: false, error: res.error || '切换模型失败' }
     } catch (err) {
       console.error('[agentSessionStore] setModel error:', err)
+      return { ok: false, error: err instanceof Error ? err.message : '切换模型失败' }
     }
-    return false
   },
 
   fetchSnapshot: async (sessionId) => {
@@ -1841,12 +1933,18 @@ function createAgentSessionStore(
             ...(sameSession
               ? {
                   activeModel: snapshotData.active.modelId,
-                  activeProvider: snapshotData.active.providerId
+                  activeProvider: snapshotData.active.providerId,
+                  ...(s.currentSessionId && s.sessionStatus
+                    ? { sessionStatus: { ...s.sessionStatus, active: snapshotData.active } }
+                    : {})
                 }
               : {}),
             ...(s.snapshotLoading ? { snapshotLoading: false } : {})
           }
         })
+        if ((get().currentSessionId ?? '') === requestedSessionId && snapshotData.modelFallback) {
+          get().showModelFallbackNotice(snapshotData.modelFallback)
+        }
       } else if (get().snapshotLoading) {
         set({ snapshotLoading: false })
       }
@@ -1867,7 +1965,18 @@ function createAgentSessionStore(
     try {
       const res = await getAgentApi().agentGetSessionStatus(requestedSessionId, instanceKey)
       if (res.success && get().currentSessionId === requestedSessionId) {
-        set({ sessionStatus: res.data ?? null, isCompacting: res.data?.compaction?.isCompacting ?? false })
+        const status = res.data ?? null
+        set({
+          sessionStatus: status,
+          isCompacting: status?.compaction?.isCompacting ?? false,
+          ...(status?.active
+            ? {
+                activeModel: status.active.modelId,
+                activeProvider: status.active.providerId
+              }
+            : {})
+        })
+        if (res.data?.modelFallback) get().showModelFallbackNotice(res.data.modelFallback)
       }
     } catch (err) {
       console.warn('[agentSessionStore] fetchSessionStatus error:', err)
@@ -1897,11 +2006,20 @@ function createAgentSessionStore(
   compact: async (instructions) => {
     const sessionId = get().currentSessionId
     if (!sessionId) return false
+    if (!hasSelectableModel(get())) {
+      get().requestOpenModelPicker()
+      void get().fetchSnapshot()
+      return false
+    }
     try {
       const res = await getAgentApi().agentCompact(sessionId, instructions)
       if (res.success) {
         void get().fetchSessionStatus(sessionId)
         return true
+      }
+      if (isNoAvailableModelError(res.error)) {
+        get().requestOpenModelPicker()
+        void get().fetchSnapshot()
       }
     } catch (err) {
       console.error('[agentSessionStore] compact error:', err)
@@ -1915,8 +2033,15 @@ function createAgentSessionStore(
     try {
       const res = await getAgentApi().agentSetAutoCompaction(sessionId, enabled)
       if (res.success) {
-        if (res.data) set({ sessionStatus: res.data })
+        if (res.data) {
+          set({
+            sessionStatus: res.data,
+            activeModel: res.data.active.modelId,
+            activeProvider: res.data.active.providerId
+          })
+        }
         else void get().fetchSessionStatus(sessionId)
+        if (res.data?.modelFallback) get().showModelFallbackNotice(res.data.modelFallback)
         return true
       }
     } catch (err) {
@@ -1983,6 +2108,7 @@ function createAgentSessionStore(
       if (res.success && res.data) {
         const snapshot = res.data
         set((s) => ({ snapshot: sanitizeSnapshotForSession(snapshot, s.currentSessionId) }))
+        void get().fetchSnapshot()
         return true
       }
     } catch (err) {
@@ -1997,6 +2123,7 @@ function createAgentSessionStore(
       if (res.success && res.data) {
         const snapshot = res.data
         set((s) => ({ snapshot: sanitizeSnapshotForSession(snapshot, s.currentSessionId) }))
+        void get().fetchSnapshot()
         return true
       }
     } catch (err) {
@@ -2026,7 +2153,7 @@ function createAgentSessionStore(
       if (res?.success && res.data) {
         const snapshot = res.data
         set((s) => ({ snapshot: sanitizeSnapshotForSession(snapshot, s.currentSessionId) }))
-        void get().fetchSessionStatus()
+        void get().fetchSnapshot()
         emitAgentMutation({ kind: 'providers-changed' })
         return true
       }
@@ -3517,8 +3644,15 @@ function ensureAgentDispatcher(): void {
           if (state.currentSessionId === sessionId) {
             store.setState({
               sessionStatus: status,
-              isCompacting: status?.compaction?.isCompacting ?? false
+              isCompacting: status?.compaction?.isCompacting ?? false,
+              ...(status?.active
+                ? {
+                    activeModel: status.active.modelId,
+                    activeProvider: status.active.providerId
+                  }
+                : {})
             })
+            if (status?.modelFallback) state.showModelFallbackNotice(status.modelFallback)
           }
         }
       })

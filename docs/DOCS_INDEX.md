@@ -36,7 +36,6 @@ docs/
 | 文档 | 内容 |
 | --- | --- |
 | [BUILD_GUIDE.md](BUILD_GUIDE.md) | 完整打包指南：环境准备、构建命令、发布流程、常见问题 |
-| [PORTABLE_BUILD_GUIDE.md](PORTABLE_BUILD_GUIDE.md) | 便携版工作原理、数据存储机制、配置说明 |
 | [QUICK_BUILD_REFERENCE.md](QUICK_BUILD_REFERENCE.md) | 常用命令速查与发布检查清单 |
 | [API_CONFIG_GUIDE.md](API_CONFIG_GUIDE.md) | API 供应商与模型配置 |
 | [USER_GUIDE.md](USER_GUIDE.md) | 用户手册（README 引用） |

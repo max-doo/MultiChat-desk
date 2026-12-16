@@ -91,6 +91,7 @@ export function AgentComposer(): JSX.Element {
   const modelSwitchNotice = useAgentSessionStore((s) => s.modelSwitchNotice)
   const clearModelSwitchNotice = useAgentSessionStore((s) => s.clearModelSwitchNotice)
   const modelPickerOpenRequest = useAgentSessionStore((s) => s.modelPickerOpenRequest)
+  const requestOpenModelPicker = useAgentSessionStore((s) => s.requestOpenModelPicker)
   const workspaceLease = useAgentSessionStore((s) =>
     s.currentSessionId ? s.workspaceLeases[s.currentSessionId] ?? null : null
   )
@@ -99,6 +100,12 @@ export function AgentComposer(): JSX.Element {
   const sessionStatus = useAgentSessionStore((s) => s.sessionStatus)
   const skills = useAgentSessionStore((s) => s.skills)
   const fetchSkills = useAgentSessionStore((s) => s.fetchSkills)
+
+  const active = sessionStatus?.active ?? snapshotActive
+  // 无可用模型时也必须显示文字入口（「选择模型」），否则触发器只剩一个箭头，
+  // 用户无从发现模型配置入口；点击后 picker 空态会引导连接供应商。
+  const hasActiveModel = Boolean(active?.providerId && active.modelId)
+  const modelLabel = hasActiveModel ? active?.modelName || activeModel || active?.modelId || '选择模型' : '选择模型'
 
   const [accessMenuOpen, setAccessMenuOpen] = useState(false)
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
@@ -335,6 +342,10 @@ export function AgentComposer(): JSX.Element {
   const handleSendClick = (): void => {
     if (!isWorkspaceReady) return
     if (composerInput.trim() || attachments.length > 0 || imageAttachments.length > 0) {
+      if (!hasActiveModel) {
+        requestOpenModelPicker()
+        return
+      }
       void prompt(composerInput)
     }
   }
@@ -458,11 +469,6 @@ export function AgentComposer(): JSX.Element {
   }
 
   const currentModeInfo = permissionModeLabels[permissionMode] || permissionModeLabels.auto
-  const active = sessionStatus?.active ?? snapshotActive
-  // 无可用模型时也必须显示文字入口（「选择模型」），否则触发器只剩一个箭头，
-  // 用户无从发现模型配置入口；点击后 picker 空态会引导连接供应商。
-  const hasActiveModel = Boolean(active?.modelName || activeModel)
-  const modelLabel = active?.modelName || activeModel || '选择模型'
   const thinkingLevel: AgentThinkingLevel = active?.thinkingLevel ?? 'off'
   const thinkingLevels = active?.availableThinkingLevels ?? []
   const supportsThinking = Boolean(active?.supportsThinking && thinkingLevels.length > 1)
@@ -838,13 +844,20 @@ export function AgentComposer(): JSX.Element {
                 type="button"
                 onClick={() => {
                   if (hasComposerDraft) {
-                    handleSendClick()
+                    if (hasActiveModel) handleSendClick()
+                    else requestOpenModelPicker()
                   } else {
                     void abort()
                   }
                 }}
                 className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary hover:opacity-90 text-white"
-                title={hasComposerDraft ? '发送并介入当前任务' : '暂停运行'}
+                title={
+                  hasComposerDraft
+                    ? hasActiveModel
+                      ? '发送并介入当前任务'
+                      : '请先选择模型'
+                    : '暂停运行'
+                }
               >
                 {hasComposerDraft ? (
                   <AppIcon name="arrow_upward" size={16} />
@@ -856,12 +869,15 @@ export function AgentComposer(): JSX.Element {
               <button
                 type="button"
                 data-agent-action="resume"
-                onClick={() => void continueTask()}
+                onClick={() => {
+                  if (hasActiveModel) void continueTask()
+                  else requestOpenModelPicker()
+                }}
                 className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary hover:opacity-90 text-white"
                 title={
                   hasActiveModel
                     ? `继续未完成的任务（使用 ${modelLabel}）`
-                    : '继续未完成的任务'
+                    : '请先选择模型'
                 }
               >
                 <AppIcon name="play_arrow" size={16} className="fill-current ml-0.5" />
@@ -874,9 +890,11 @@ export function AgentComposer(): JSX.Element {
                 className={`w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 ${
                   !isWorkspaceReady || !hasComposerDraft
                     ? 'bg-slate-200 text-slate-400 cursor-not-allowed dark:bg-white/10 dark:text-slate-500'
-                    : 'bg-primary hover:opacity-90 text-white'
+                    : hasActiveModel
+                      ? 'bg-primary hover:opacity-90 text-white'
+                      : 'bg-slate-200 text-slate-500 hover:bg-slate-300 dark:bg-white/10 dark:text-slate-400 dark:hover:bg-white/15'
                 }`}
-                title="发送消息"
+                title={hasActiveModel ? '发送消息' : '请先选择模型'}
               >
                 <AppIcon name="arrow_upward" size={16} />
               </button>

@@ -415,12 +415,18 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
       savingRef.current = true
       setSaving(true)
       setError('')
-      void setModel(model.id, provider.id).then((ok) => {
-        savingRef.current = false
-        setSaving(false)
-        if (ok) onClose()
-        else setError('切换模型失败，请检查该供应商的认证状态')
-      })
+      void setModel(model.id, provider.id)
+        .then((result) => {
+          savingRef.current = false
+          setSaving(false)
+          if (result.ok) onClose()
+          else setError(result.error || '切换模型失败')
+        })
+        .catch((err: unknown) => {
+          savingRef.current = false
+          setSaving(false)
+          setError(err instanceof Error ? err.message : '切换模型失败')
+        })
     },
     [active?.providerId, active?.modelId, onClose, setModel]
   )

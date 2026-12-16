@@ -702,7 +702,7 @@ ipcMain.handle('terminal:getProcessTree', async (event, payload: { sessionIds?: 
 
 ipcMain.handle('agent:set-thinking-level', async (_event, payload: { sessionId: string; level: string; ownerId?: string }) => {
     try {
-        const data = agentSessionService.setThinkingLevel(
+        const data = await agentSessionService.setThinkingLevel(
             payload.sessionId,
             payload.level as Parameters<typeof agentSessionService.setThinkingLevel>[1],
             typeof payload?.ownerId === 'string' && payload.ownerId.trim() ? payload.ownerId.trim() : undefined

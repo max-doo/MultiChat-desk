@@ -240,6 +240,19 @@ export interface AgentActiveModel {
   supportsThinking: boolean
 }
 
+export const AGENT_NO_AVAILABLE_MODEL_MESSAGE =
+  '当前没有可用的模型，请先在模型选择器中选择模型或连接供应商'
+
+/** 已保存的模型不可用后自动切换到可用模型时的一次性说明（发现失效的那次读取携带）。 */
+export interface AgentModelFallback {
+  fromProviderId: string
+  fromModelId: string
+  fromModelName: string
+  toProviderId: string
+  toModelId: string
+  toModelName: string
+}
+
 /** 手动压缩请求的结果：空闲立即执行 / 运行中排队 / 再次点击取消 / 已在压缩中。 */
 export interface AgentCompactResult {
   state: 'started' | 'queued' | 'cancelled' | 'already-compacting'
@@ -248,6 +261,7 @@ export interface AgentCompactResult {
 export interface AgentRuntimeSnapshot {
   providers: AgentProvider[]
   active: AgentActiveModel
+  modelFallback?: AgentModelFallback | null
   favorites: AgentFavoriteModel[]
   recent: AgentFavoriteModel[]
   context: AgentContextUsage | null
@@ -256,6 +270,7 @@ export interface AgentRuntimeSnapshot {
 
 export interface AgentSessionStatus {
   active: AgentActiveModel
+  modelFallback?: AgentModelFallback | null
   context: AgentContextUsage | null
   stats: AgentSessionStats | null
   compaction: {
