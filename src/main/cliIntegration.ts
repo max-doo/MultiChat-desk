@@ -178,6 +178,22 @@ export async function addCliDirToPath(): Promise<void> {
       ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-Dir', cliDir],
       { windowsHide: true, timeout: 15000 }
     )
+    // 应用内手动补挂 PATH 后同步安装器偏好，避免下次覆盖升级沿用旧的“不加入 PATH”选择。
+    await execFileAsync(
+      'reg',
+      [
+        'add',
+        'HKCU\\Software\\MultiDeck\\Installer',
+        '/v',
+        'CliAddToPath',
+        '/t',
+        'REG_SZ',
+        '/d',
+        '1',
+        '/f'
+      ],
+      { windowsHide: true, timeout: 5000 }
+    ).catch(() => undefined)
   } finally {
     await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined)
   }
