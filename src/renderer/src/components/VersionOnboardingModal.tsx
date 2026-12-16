@@ -4,6 +4,7 @@ import { AppIcon } from './icons/AppIcon'
 import { useAppStore } from '../store/appStore'
 import { buildSkillInstallCommand } from '../utils/cliGuide'
 import type { CliIntegrationStatus } from '../../../shared/types/cli'
+import { useUpdateModalOpen, useUpdateState } from '../hooks/useUpdateState'
 import './VersionOnboardingModal.css'
 
 const TOTAL_STEPS = 5
@@ -595,6 +596,8 @@ export default function VersionOnboardingModal(): JSX.Element | null {
   const [pathError, setPathError] = useState<string | null>(null)
 
   const currentPage = useAppStore((s) => s.currentPage)
+  const updateModalOpen = useUpdateModalOpen()
+  const updateState = useUpdateState()
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -613,7 +616,10 @@ export default function VersionOnboardingModal(): JSX.Element | null {
     status !== null &&
     status.isPackaged &&
     !status.hintDismissed &&
-    !dismissed
+    !dismissed &&
+    !updateModalOpen &&
+    updateState.phase !== 'preparingQuit' &&
+    updateState.phase !== 'installing'
 
   const dismiss = useCallback((): void => {
     setDismissed(true)

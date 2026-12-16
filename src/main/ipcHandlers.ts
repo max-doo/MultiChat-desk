@@ -37,6 +37,7 @@ import { setDiffReviewEventEmitter, setDiffReviewEnabledPredicate } from './serv
 import { AgentSessionService } from './services/AgentSessionService'
 import { TerminalService } from './services/TerminalService'
 import { LegacyMigrationService } from './services/legacyMigrationService'
+import { agentTaskService } from './services/AgentTaskService'
 import type {
     AnnotationChangedEvent
 } from '../shared/types/annotations'
@@ -52,7 +53,7 @@ export async function registerIpcHandlers(
     getMainWindow: () => BrowserWindow | null,
     openBrowserWindowInternal: (url: string) => void,
     restartApp: () => void
-): Promise<void> {
+): Promise<{ getUpdateWorkBlocker: () => Promise<string | null> }> {
     const historyManager = new HistoryManager(store)
     await historyManager.ready
     const agentSessionService = new AgentSessionService(store, () => getMainWindow()?.webContents ?? null)
@@ -210,4 +211,41 @@ export async function registerIpcHandlers(
     // diffReview 功能开关读取：接线到 electron-store，默认开启。
     // 关闭期间审阅基线不再捕获、记录读取返回空（渲染层审阅 UI 全部由记录驱动）。
     setDiffReviewEnabledPredicate(() => store.get('agentDiffReviewEnabled', true) === true)
+
+    const getUpdateWorkBlocker = async (): Promise<string | null> => {
+        const blockers: string[] = []
+        const agentWork = agentSessionService.getActiveWorkSummary()
+        const agentParts: string[] = []
+        if (agentWork.busySessions > 0) agentParts.push(`${agentWork.busySessions} 个 Agent 会话`)
+        if (agentWork.workers > 0) agentParts.push(`${agentWork.workers} 个 Worker`)
+        if (agentWork.approvals > 0) agentParts.push(`${agentWork.approvals} 项待审批`)
+        if (agentWork.compaction > 0) agentParts.push(`${agentWork.compaction} 个会话正在压缩`)
+        if (agentWork.queued > 0) agentParts.push(`${agentWork.queued} 条排队消息`)
+        if (agentParts.length > 0) blockers.push(`Agent 正在工作：${agentParts.join('、')}`)
+
+        const backgroundTasks = agentTaskService.getActiveWorkCount()
+        if (backgroundTasks > 0) blockers.push(`有 ${backgroundTasks} 个后台任务未完成`)
+
+        const terminals = terminalService.list().length
+        if (terminals > 0) blockers.push(`有 ${terminals} 个终端仍打开，请先处理终端`)
+
+        const mindmapTask = mindmapService.getTask()
+        if (mindmapTask && !['done', 'error', 'cancelled'].includes(mindmapTask.phase)) {
+            blockers.push('思维导图正在生成')
+        }
+
+        const taskSplitTask = taskSplitService.getTask()
+        if (taskSplitTask && !['done', 'error', 'cancelled'].includes(taskSplitTask.phase)) {
+            blockers.push('任务拆解正在生成')
+        }
+
+        const activeDownloads = browserDownloadService.list().items.filter(item => item.state === 'progressing').length
+        if (activeDownloads > 0) blockers.push(`有 ${activeDownloads} 个网页下载正在进行`)
+
+        if (legacyMigration.isActive()) blockers.push('旧笔记迁移仍在进行')
+
+        return blockers.length > 0 ? blockers.join('；') : null
+    }
+
+    return { getUpdateWorkBlocker }
 }

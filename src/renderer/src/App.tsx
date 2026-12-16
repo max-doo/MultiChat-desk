@@ -18,6 +18,7 @@ import { initWebviewResourceGovernor } from './services/webviewResourceGovernor'
 import { openExternalLinkInApp } from './utils/externalLinkRouting'
 import { openUrlInAppBrowser } from './utils/browserOpenRouting'
 import type { HistoryItem } from './store/appStore'
+import type { AppQuitProblem } from '../../shared/types/update'
 
 /**
  * 把历史会话还原为自由工作台布局（设计文档 1.2）：
@@ -325,58 +326,108 @@ function MainApp(): JSX.Element {
       return
     }
     window.api.notifyQuitGuardReady()
-    return window.api.onAppQuitRequested(async () => {
-      // 退出兜底刷盘：监控期间历史写盘有 10s 节流，必须先强制落盘当前轮
-      // 并等整条待写队列清空，与工作台缓冲并行进行、在最终回应前收齐。
-      const historyFlush = useAppStore.getState().flushAllHistoryMonitoring()
-      // 自由工作台文件面板缓冲冲刷：与历史队列并行启动；
-      // 包装回应函数，确保任何分支都等其完成且失败时否决退出。
-      const paneBuffersFlush = flushAllWorkbenchPaneBuffers()
-      const baseRespond = window.api.respondAppQuit
-      const respondAppQuit = (allow: boolean): void => {
-        void paneBuffersFlush.then(
-          (paneSaved) => baseRespond(allow && paneSaved),
-          () => baseRespond(allow)
-        )
-      }
-      const store = useWorkbenchStore.getState()
-      store.flushMarkdownSync()
-      const { htmlVisualEditing, htmlEditLeaveGuard, flushDocumentAnnotations } = store
-      // docx 编辑会话只注册 leaveGuard（不置 htmlVisualEditing）：
-      // 两者任一存在都必须走用户裁决，不能静默写盘或跳过确认。
-      if (!htmlVisualEditing && !htmlEditLeaveGuard) {
-        const annotationFlush = await flushDocumentAnnotations()
-        await historyFlush
-        if (!annotationFlush.saved) {
-          respondAppQuit(false)
-          return
+    return window.api.onAppQuitRequested((request) => {
+      void (async () => {
+        let responded = false
+        const respond = (allow: boolean, problem?: AppQuitProblem): void => {
+          if (responded) return
+          responded = true
+          window.api.respondAppQuit(request.requestId, allow, problem)
         }
-        if (useWorkbenchStore.getState().isDirty) {
-          const saved = await useWorkbenchStore.getState().saveActiveFile()
-          respondAppQuit(saved.saved)
-          return
+        const fail = (problem: AppQuitProblem): void => respond(false, problem)
+
+        try {
+          const appState = useAppStore.getState()
+          if (
+            request.reason === 'update' &&
+            (appState.monitor.isMonitoring || appState.freeMonitor.isMonitoring)
+          ) {
+            fail('WORK_ACTIVE')
+            return
+          }
+
+          // 退出兜底刷盘：监控期间历史写盘有 10s 节流，必须先强制落盘当前轮
+          // 并等整条待写队列清空，与工作台缓冲并行进行、在最终回应前收齐。
+          const historyFlush = appState
+            .flushAllHistoryMonitoring({ requireSaved: request.reason === 'update' })
+            .then(() => true, () => false)
+          // 自由工作台文件面板缓冲冲刷：与历史队列并行启动。
+          const paneBuffersFlush = flushAllWorkbenchPaneBuffers()
+          let paneSaved = true
+          try {
+            paneSaved = await paneBuffersFlush
+          } catch {
+            paneSaved = request.reason !== 'update'
+          }
+          if (!paneSaved) {
+            fail('SAVE_FAILED')
+            return
+          }
+
+          const store = useWorkbenchStore.getState()
+          store.flushMarkdownSync()
+          const { htmlVisualEditing, htmlEditLeaveGuard, flushDocumentAnnotations } = store
+          if (htmlVisualEditing && !htmlEditLeaveGuard) {
+            fail('SAVE_FAILED')
+            return
+          }
+          if (!(await historyFlush)) {
+            fail('SAVE_FAILED')
+            return
+          }
+
+          const finishWithAnnotations = async (): Promise<void> => {
+            let annotationSaved = true
+            try {
+              annotationSaved = (await flushDocumentAnnotations()).saved
+            } catch {
+              annotationSaved = false
+            }
+            if (!annotationSaved) {
+              if (request.reason === 'update') fail('SAVE_FAILED')
+              else respond(false)
+              return
+            }
+            // docx 编辑会话只注册 leaveGuard（不置 htmlVisualEditing）：
+            // 两者任一存在都必须走用户裁决，不能静默写盘或跳过确认。
+            if (!htmlVisualEditing && !htmlEditLeaveGuard && useWorkbenchStore.getState().isDirty) {
+              try {
+                const saved = await useWorkbenchStore.getState().saveActiveFile()
+                if (!saved.saved) {
+                  if (request.reason === 'update') fail('SAVE_FAILED')
+                  else respond(false)
+                  return
+                }
+              } catch {
+                if (request.reason === 'update') fail('SAVE_FAILED')
+                else respond(false)
+                return
+              }
+            }
+            respond(true)
+          }
+
+          if (!htmlEditLeaveGuard) {
+            await finishWithAnnotations()
+            return
+          }
+
+          try {
+            const decision = await htmlEditLeaveGuard()
+            if (decision === 'cancelled') {
+              if (request.reason === 'update') fail('SAVE_DECLINED')
+              else respond(false)
+              return
+            }
+          } catch {
+            fail('SAVE_FAILED')
+            return
+          }
+          await finishWithAnnotations()
+        } catch {
+          fail('SAVE_FAILED')
         }
-        respondAppQuit(true)
-        return
-      }
-      if (!htmlEditLeaveGuard) {
-        const annotationFlush = await flushDocumentAnnotations()
-        await historyFlush
-        respondAppQuit(annotationFlush.saved)
-        return
-      }
-      try {
-        const decision = await htmlEditLeaveGuard()
-        if (decision === 'cancelled') {
-          respondAppQuit(false)
-          return
-        }
-        const annotationFlush = await flushDocumentAnnotations()
-        await historyFlush
-        respondAppQuit(annotationFlush.saved)
-      } catch {
-        respondAppQuit(false)
-      }
+      })()
     })
   }, [])
 

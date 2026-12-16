@@ -2,6 +2,7 @@
 
 import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, powerMonitor, protocol, net, session } from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { randomUUID } from 'crypto'
 import { extname, join } from 'path'
 import { createReadStream, statSync } from 'fs'
 import { readFile, readdir, rm, stat } from 'fs/promises'
@@ -21,7 +22,8 @@ import { authStateService } from './services/AuthStateService'
 import { agentTaskService } from './services/AgentTaskService'
 import { startDaemonServer, stopDaemonServer } from './daemon/ipcServer'
 import { writeCliManifest } from './cliIntegration'
-import { initUpdateChecker } from './updater/checker'
+import { initUpdateChecker, shutdownUpdateChecker, type UpdateQuitResult } from './updater/checker'
+import type { AppQuitProblem, AppQuitRequest, AppQuitResponse } from '../shared/types/update'
 import { getSelectionToolbarEnabled, setSelectionToolbarEnabled } from './selectionToolbarManager'
 import {
   resolveWorkbenchFileRequest,
@@ -67,6 +69,36 @@ import {
   HTML_PREVIEW_MAX_BYTES,
   VIDEO_EXTENSIONS
 } from '../shared/types/workbench'
+
+const QUIT_GUARD_TIMEOUT_MS = 60_000
+
+interface PendingQuitRequest {
+  requestId: string
+  reason: AppQuitRequest['reason']
+  timer: ReturnType<typeof setTimeout>
+  resolve: (result: UpdateQuitResult) => void
+}
+
+function isAppQuitProblem(value: unknown): value is AppQuitProblem {
+  return value === 'WORK_ACTIVE' || value === 'SAVE_DECLINED' || value === 'SAVE_FAILED' || value === 'QUIT_TIMEOUT'
+}
+
+function normalizeQuitProblem(value: unknown): AppQuitProblem {
+  return isAppQuitProblem(value) ? value : 'SAVE_DECLINED'
+}
+
+function parseAppQuitResponse(value: unknown): AppQuitResponse | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const raw = value as Record<string, unknown>
+  if (typeof raw.requestId !== 'string' || raw.requestId.length === 0 || raw.requestId.length > 128) {
+    return null
+  }
+  if (typeof raw.allow !== 'boolean') return null
+  if (raw.problem !== undefined && !isAppQuitProblem(raw.problem)) return null
+  return raw.problem === undefined
+    ? { requestId: raw.requestId, allow: raw.allow }
+    : { requestId: raw.requestId, allow: raw.allow, problem: raw.problem }
+}
 
 // Electron 45（Chromium 156）Windows 保持默认 ANGLE D3D11 后端：历史 Electron 28 的 use-angle=gl
 // 在当前内核下会禁用 2D GPU 光栅化并与透明窗口触发 GPU 进程崩溃退化为纯软件渲染。
@@ -252,8 +284,56 @@ if (!gotTheLock) {
   app.quit()
 } else {
   let quitGuardReady = false
-  let quitRequestPending = false
   let quitConfirmed = false
+  let pendingQuitRequest: PendingQuitRequest | null = null
+
+  const beginQuitRequest = (reason: AppQuitRequest['reason']): Promise<UpdateQuitResult> => {
+    const mainWindow = getMainWindow()
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) {
+      return Promise.resolve({ allowed: false, problem: 'QUIT_TIMEOUT' })
+    }
+    if (pendingQuitRequest) {
+      return Promise.resolve({ allowed: false, problem: 'QUIT_TIMEOUT' })
+    }
+    const requestId = randomUUID()
+    return new Promise<UpdateQuitResult>((resolve) => {
+      const timer = setTimeout(() => {
+        if (pendingQuitRequest?.requestId !== requestId) return
+        pendingQuitRequest = null
+        resolve({ allowed: false, problem: 'QUIT_TIMEOUT' })
+      }, QUIT_GUARD_TIMEOUT_MS)
+      pendingQuitRequest = { requestId, reason, timer, resolve }
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+      const request: AppQuitRequest = { requestId, reason }
+      mainWindow.webContents.send('app:quit-requested', request)
+    })
+  }
+
+  const settleQuitResponse = (response: AppQuitResponse): void => {
+    const pending = pendingQuitRequest
+    if (!pending || pending.requestId !== response.requestId) return
+    pendingQuitRequest = null
+    clearTimeout(pending.timer)
+    if (pending.reason === 'update') {
+      pending.resolve(
+        response.allow
+          ? { allowed: true }
+          : { allowed: false, problem: normalizeQuitProblem(response.problem) }
+      )
+      return
+    }
+    if (response.allow) {
+      quitConfirmed = true
+      app.quit()
+    }
+    pending.resolve(
+      response.allow
+        ? { allowed: true }
+        : { allowed: false, problem: normalizeQuitProblem(response.problem) }
+    )
+  }
 
   app.on('second-instance', () => {
     const mainWindow = getMainWindow()
@@ -327,7 +407,8 @@ if (!gotTheLock) {
       optimizer.watchWindowShortcuts(window)
     })
 
-    await registerIpcHandlers(store, getMainWindow, openBrowserWindowInternal, () => {
+    agentTaskService.init(dataPath)
+    const ipcRuntime = await registerIpcHandlers(store, getMainWindow, openBrowserWindowInternal, () => {
       // 备份恢复后的引导重启：用户已在恢复结果页明确确认，跳过退出确认对话。
       quitConfirmed = true
       app.relaunch()
@@ -335,14 +416,28 @@ if (!gotTheLock) {
     })
 
     ipcMain.on('app:quit-guard-ready', (event) => {
-      if (event.sender === getMainWindow()?.webContents) quitGuardReady = true
+      const mainWindow = getMainWindow()
+      if (
+        mainWindow &&
+        !mainWindow.isDestroyed() &&
+        event.sender === mainWindow.webContents &&
+        event.senderFrame === event.sender.mainFrame
+      ) {
+        quitGuardReady = true
+      }
     })
-    ipcMain.on('app:quit-response', (event, allow: unknown) => {
-      if (event.sender !== getMainWindow()?.webContents || !quitRequestPending) return
-      quitRequestPending = false
-      if (allow !== true) return
-      quitConfirmed = true
-      app.quit()
+    ipcMain.on('app:quit-response', (event, payload: unknown) => {
+      const mainWindow = getMainWindow()
+      if (
+        !mainWindow ||
+        mainWindow.isDestroyed() ||
+        event.sender !== mainWindow.webContents ||
+        event.senderFrame !== event.sender.mainFrame
+      ) {
+        return
+      }
+      const response = parseAppQuitResponse(payload)
+      if (response) settleQuitResponse(response)
     })
 
     // AI Webview 的下载弹出系统保存框，默认目录按模式分流：
@@ -565,15 +660,28 @@ if (!gotTheLock) {
       (enabled) => setSelectionToolbarEnabled(store, enabled)
     )
 
-    // 启动低频更新检查：服务内部会延迟执行，并复用 24 小时缓存
-    initUpdateChecker(store, getMainWindow)
+    // 启动低频更新检查：服务内部会延迟执行，并复用 24 小时缓存。
+    // OTA 接管退出前必须先让渲染层保存并允许退出，再复用现有退出确认通道。
+    void initUpdateChecker({
+      store,
+      getMainWindow,
+      getWorkBlocker: ipcRuntime.getUpdateWorkBlocker,
+      portable: isPortableMode(),
+      requestUpdateQuit: async () => {
+        if (!quitGuardReady) return { allowed: false, problem: 'QUIT_TIMEOUT' }
+        return await beginQuitRequest('update')
+      },
+      confirmUpdateQuit: () => {
+        quitConfirmed = true
+        app.quit()
+      }
+    })
 
     initShortcutManager(store)
 
     sessionManager.init()
     automationService.init(store)
     authStateService.init(store)
-    agentTaskService.init(dataPath)
 
     startDaemonServer(dataPath)
     // 同目录写 cli.json 入口指示文件，供 PATH/注册表之外的进程定位 CLI
@@ -633,13 +741,11 @@ if (!gotTheLock) {
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.show()
       mainWindow.focus()
-      if (!quitRequestPending) {
-        quitRequestPending = true
-        mainWindow.webContents.send('app:quit-requested')
-      }
+      if (!pendingQuitRequest) void beginQuitRequest('quit')
       return
     }
 
+    shutdownUpdateChecker()
     setQuitting(true)
     agentTaskService.shutdown()
     stopDaemonServer()

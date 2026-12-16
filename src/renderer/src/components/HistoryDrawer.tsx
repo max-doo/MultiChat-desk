@@ -6,7 +6,7 @@ import { useAgentSessionStore } from '../store/agentSessionStore'
 import ConfirmModal from './ConfirmModal'
 import RenameModal from './RenameModal'
 import logo from '../assets/logo.png'
-import { openUpdateRelease, useUpdateReminder } from '../hooks/useUpdateState'
+import { openUpdateModal, useUpdateReminder } from '../hooks/useUpdateState'
 import { AppIcon } from './icons/AppIcon'
 import WorkbenchSidebarSearchBar from './workbench/WorkbenchSidebarSearchBar'
 import type { AgentSessionSummary } from '../types/agent'
@@ -57,7 +57,7 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
   const [renameTargetId, setRenameTargetId] = useState<string>('')
   const [renameValue, setRenameValue] = useState('')
   const [isLoadingMore, setIsLoadingMore] = useState(false)
-  const { hasUpdate, releaseUrl } = useUpdateReminder()
+  const { hasUpdate } = useUpdateReminder()
   const {
     historyList: history,
     summaryHistoryList: summaryHistory,
@@ -297,9 +297,9 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
             {hasUpdate ? (
               <button
                 type="button"
-                onClick={() => openUpdateRelease(releaseUrl)}
+                onClick={(event) => openUpdateModal(event.currentTarget)}
                 className="flex items-center gap-2 text-text-primary rounded-lg hover:bg-white/60 transition-colors"
-                title="发现新版本，打开发布页"
+                title="发现新版本，查看更新"
               >
                 <img src={logo} alt="MultiDeck Logo" className="w-6 h-6 object-contain" />
                 <span className="font-semibold text-primary text-body tracking-wide">MultiDeck</span>

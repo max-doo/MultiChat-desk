@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../icons/AppIcon'
 
@@ -43,6 +43,9 @@ export interface ModalProps {
   maxHeight?: string
   /** 覆盖外层 z-index，默认 z-modal；仅在压在另一个 Modal 之上时传特例并附注释 */
   zIndexClass?: string
+  panelRef?: Ref<HTMLDivElement>
+  ariaLabelledBy?: string
+  ariaDescribedBy?: string
   className?: string
   children: ReactNode
 }
@@ -63,6 +66,9 @@ export default function Modal({
   closeOnEscape = true,
   maxHeight = '85vh',
   zIndexClass = 'z-modal',
+  panelRef,
+  ariaLabelledBy,
+  ariaDescribedBy,
   className = '',
   children
 }: ModalProps): JSX.Element | null {
@@ -88,8 +94,11 @@ export default function Modal({
         onClick={closeOnBackdrop ? onClose : undefined}
       />
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={ariaLabelledBy}
+        aria-describedby={ariaDescribedBy}
         style={{ maxHeight }}
         className={`relative w-full ${SIZE_CLASS[size]} ${PANEL_CLASS[variant]} flex flex-col overflow-hidden ${PANEL_ANIM} ${className}`}
       >

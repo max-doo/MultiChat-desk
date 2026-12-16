@@ -10,7 +10,7 @@ import {
   type ProductModeConfig,
   type SettingsPageId
 } from '../store/appStore'
-import { useUpdateReminder } from '../hooks/useUpdateState'
+import { hasUpdateCandidate, isUpdateActivePhase, useUpdateState } from '../hooks/useUpdateState'
 import { formatFileSize } from '../utils/formatBytes'
 import logo from '../assets/logo.png'
 import ShortcutRecorder from '../components/ShortcutRecorder'
@@ -682,7 +682,8 @@ function SecuritySettingsPageSection({
  * 所有配置项均在当前页内完成，无二级弹窗；左侧导航切换右侧分页，各分区块常驻 DOM，切换不丢失编辑状态
  */
 export default function SettingsPage(): JSX.Element {
-  const { hasUpdate } = useUpdateReminder()
+  const updateState = useUpdateState()
+  const hasUpdate = hasUpdateCandidate(updateState) && !isUpdateActivePhase(updateState.phase)
 
   // 深链支持：openSettings(targetPage) 写入的一次性目标分页在挂载时消费。
   const pendingSettingsPage = useAppStore((s) => s.pendingSettingsPage)
