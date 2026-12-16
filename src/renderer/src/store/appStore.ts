@@ -448,7 +448,7 @@ interface AppState {
   pollPlatforms: () => Promise<void>
   saveCurrentTurn: (forceFlush?: boolean) => void
   /** 退出/关闭兜底：强制立即落盘当前轮并等待整条待写队列清空。 */
-  flushAllHistoryMonitoring: () => Promise<void>
+  flushAllHistoryMonitoring: (options?: { requireSaved?: boolean }) => Promise<void>
   updatePlatformAnswer: (modelId: string, text: string, isComplete?: boolean) => void
 
   // ── 自由工作台统一发送与 Detach-on-Mutate 无锁历史（free_workbench 专属）──
@@ -932,6 +932,8 @@ interface PendingHistoryWrite {
 }
 const pendingHistoryWrites: PendingHistoryWrite[] = []
 let historySaveTask: Promise<void> | null = null
+// 队列排空不代表每条都写入；后续成功也不能证明已丢弃的写入得到恢复。
+let discardedHistoryWrite = false
 async function flushHistoryWrites(): Promise<void> {
   if (historySaveTask) return historySaveTask
   historySaveTask = (async () => {
@@ -951,6 +953,7 @@ async function flushHistoryWrites(): Promise<void> {
           continue
         }
         pendingHistoryWrites.shift()
+        discardedHistoryWrite = true
         console.warn('[appStore] 历史写盘失败已跳过该条目:', message)
         useAppStore.setState({ historySaveError: message })
       }
@@ -2086,10 +2089,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  flushAllHistoryMonitoring: async () => {
+  flushAllHistoryMonitoring: async (options) => {
     get().saveCurrentTurn(true)
     get().saveFreeCurrentTurn(true)
     await waitForHistoryWritesIdle()
+    if (options?.requireSaved && discardedHistoryWrite) {
+      throw new Error('历史记录存在未确认写入，无法安全重启更新')
+    }
   },
 
   // ── 自由工作台统一发送与 Detach-on-Mutate 无锁历史实现 ──────────────
