@@ -525,6 +525,82 @@ body.native-drag .drag-region textarea {
   animation: agent-history-ring-arc 1.8s ease-in-out infinite;
 }
 
+/* Agent 顶栏：宽面板单行三段布局；窄面板把会话名/分支标记移到第二行，
+   避免绝对居中标题在 300px 左右的侧栏中与身份区和操作按钮重叠。 */
+.agent-header-container {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.agent-card-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'leading session actions';
+  align-items: center;
+  column-gap: 0.375rem;
+}
+
+.agent-card-header--compact {
+  min-height: 42px;
+  padding: 0 0.375rem;
+}
+
+.agent-card-header--regular {
+  padding: 0.75rem;
+}
+
+.agent-header-leading {
+  grid-area: leading;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.agent-session-slot {
+  grid-area: session;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-width: 0;
+  padding-inline: 0.125rem;
+}
+
+.agent-header-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+@container (max-width: 440px) {
+  .agent-card-header--with-session {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'leading actions'
+      'session session';
+  }
+
+  .agent-card-header--with-session .agent-session-slot {
+    justify-content: flex-start;
+    padding-inline: 0;
+  }
+
+  .agent-card-header--compact.agent-card-header--with-session {
+    row-gap: 0.125rem;
+    padding: 0.25rem 0.375rem 0.375rem;
+  }
+
+  .agent-card-header--regular.agent-card-header--with-session {
+    row-gap: 0.25rem;
+    padding: 0.5rem 0.75rem 0.625rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .download-done-pulse,
   .download-indeterminate-bar,

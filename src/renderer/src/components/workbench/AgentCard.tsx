@@ -39,7 +39,7 @@ interface AgentCardProps {
   headerActions?: React.ReactNode
   /** 头部最左侧注入区（知识库槽位化 redesign：类型徽章注入位） */
   headerLeading?: React.ReactNode
-  /** 知识库槽位紧凑头部（redesign 统一行高）：固定 42px + 贴徽章左距 */
+  /** 知识库槽位紧凑头部：单行 42px 起始；窄面板含会话标题时标题独占第二行 */
   kbCompactHeader?: boolean
   /** 隐藏顶栏模型切换下拉（自由工作台 agent 面板与网页 AI 已按类型分离，禁止跨类切换） */
   hideModelSwitcher?: boolean
@@ -705,6 +705,7 @@ function AgentCard({
   const canJumpToParent = Boolean(
     effectiveForkOrigin?.parentSessionId && effectiveForkOrigin.parentExists !== false
   )
+  const hasSessionContext = Boolean(currentSessionTitle || effectiveForkOrigin)
 
   const suggestions = useMemo(
     () => [
@@ -860,140 +861,145 @@ function AgentCard({
         state.setComposerInput(before ? `${before.replace(/\s+$/, '')}\n\n${markdownText}` : markdownText)
       }}
     >
-      <div
-        {...(onHeaderPointerDown ? { 'data-pane-menu': true } : {})}
-        onPointerDown={onHeaderPointerDown}
-        onDoubleClick={
-          onHeaderDoubleClick
-            ? (e): void => {
-                const target = e.target as HTMLElement
-                if (target.closest('button, input, textarea, select, a, [data-no-pane-drag]')) return
-                onHeaderDoubleClick(e)
-              }
-            : undefined
-        }
-        className={`relative ${kbCompactHeader ? 'h-[42px] pl-1.5 pr-1.5 py-0' : 'p-3'} border-b border-gray-200/60 dark:border-white/10 bg-white dark:bg-gray-900 flex justify-between items-center gap-1.5 shrink-0 ${
-          onHeaderPointerDown ? 'cursor-grab active:cursor-grabbing select-none' : ''
-        }`}
-      >
-        {headerLeading}
-        <div className="min-w-0 flex-1">
-          {hideModelSwitcher ? (
-            <div className={`flex items-center gap-2 px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} pointer-events-none`}>
-              <img src={agentAvatar} alt="Agent" className="w-6 h-6 shrink-0" />
-              <h2 className="text-body-lg font-semibold text-text-primary">Agent</h2>
+      <div className="agent-header-container">
+        <div
+          {...(onHeaderPointerDown ? { 'data-pane-menu': true } : {})}
+          onPointerDown={onHeaderPointerDown}
+          onDoubleClick={
+            onHeaderDoubleClick
+              ? (e): void => {
+                  const target = e.target as HTMLElement
+                  if (target.closest('button, input, textarea, select, a, [data-no-pane-drag]')) return
+                  onHeaderDoubleClick(e)
+                }
+              : undefined
+          }
+          className={`agent-card-header ${
+            kbCompactHeader ? 'agent-card-header--compact' : 'agent-card-header--regular'
+          } ${hasSessionContext ? 'agent-card-header--with-session' : ''} relative border-b border-gray-200/60 dark:border-white/10 bg-white dark:bg-gray-900 ${
+            onHeaderPointerDown ? 'cursor-grab active:cursor-grabbing select-none' : ''
+          }`}
+        >
+          <div className="agent-header-leading">
+            {headerLeading}
+            <div className="min-w-0">
+              {hideModelSwitcher ? (
+                <div className={`flex items-center gap-2 px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} pointer-events-none`}>
+                  <img src={agentAvatar} alt="Agent" className="w-6 h-6 shrink-0" />
+                  <h2 className="text-body-lg font-semibold text-text-primary">Agent</h2>
+                </div>
+              ) : (
+                <CustomDropdown
+                  value="local-agent"
+                  disabled={isRunning}
+                  onChange={(modelId): void => {
+                    if (modelId !== 'local-agent') {
+                      onModelChange?.(modelId)
+                    }
+                  }}
+                  placeholder="Agent"
+                  className="relative"
+                  dropdownWidth="w-48"
+                  buttonClassName={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} transition-colors ${isRunning ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}
+                  renderButton={(): JSX.Element => (
+                    <div className="flex items-center gap-2">
+                      <img src={agentAvatar} alt="Agent" className="w-6 h-6 shrink-0" />
+                      <h2 className="text-body-lg font-semibold text-text-primary">Agent</h2>
+                    </div>
+                  )}
+                  renderOption={(option, _isSelected, onSelect): JSX.Element => {
+                    const model = models.find((m) => m.id === option.value)
+                    const hasDeepResearch = model && DEEP_RESEARCH_SUPPORTED_MODEL_IDS.has(model.id)
+                    const hasImageGen = model && IMAGE_GENERATION_SUPPORTED_MODEL_IDS.has(model.id)
+                    const isLocalAgent = option.value === 'local-agent'
+                    return (
+                      <button
+                        type="button"
+                        onClick={onSelect}
+                        className="w-full flex items-center justify-between gap-3 px-3 py-2 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors text-left"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {option.logo ? (
+                            <img
+                              alt={model?.name || option.label}
+                              className="w-5 h-5 shrink-0"
+                              src={model?.logo || option.logo}
+                            />
+                          ) : isLocalAgent ? (
+                            <img src={agentAvatar} alt="Agent" className="w-5 h-5 shrink-0" />
+                          ) : null}
+                          <span className="text-text-primary text-body truncate">{option.label}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {hasDeepResearch && (
+                            <AppIcon name="biotech" size={16} className="text-gray-400 hover:text-gray-600 transition-colors" title="深度研究" />
+                          )}
+                          {hasImageGen && (
+                            <AppIcon name="image" size={16} className="text-gray-400 hover:text-gray-600 transition-colors" title="AI 生图" />
+                          )}
+                        </div>
+                      </button>
+                    )
+                  }}
+                  options={modelOptions}
+                />
+              )}
             </div>
-          ) : (
-          <CustomDropdown
-            value="local-agent"
-            disabled={isRunning}
-            onChange={(modelId): void => {
-              if (modelId !== 'local-agent') {
-                onModelChange?.(modelId)
-              }
-            }}
-            placeholder="Agent"
-            className="relative"
-            dropdownWidth="w-48"
-            buttonClassName={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 ${kbCompactHeader ? '' : '-ml-2'} transition-colors ${isRunning ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}
-            renderButton={(): JSX.Element => (
-              <div className="flex items-center gap-2">
-                <img src={agentAvatar} alt="Agent" className="w-6 h-6 shrink-0" />
-                <h2 className="text-body-lg font-semibold text-text-primary">Agent</h2>
-              </div>
-            )}
-            renderOption={(option, _isSelected, onSelect): JSX.Element => {
-              const model = models.find((m) => m.id === option.value)
-              const hasDeepResearch = model && DEEP_RESEARCH_SUPPORTED_MODEL_IDS.has(model.id)
-              const hasImageGen = model && IMAGE_GENERATION_SUPPORTED_MODEL_IDS.has(model.id)
-              const isLocalAgent = option.value === 'local-agent'
-              return (
+          </div>
+
+          {hasSessionContext && (
+            <div className="agent-session-slot">
+              {effectiveForkOrigin && (
                 <button
                   type="button"
-                  onClick={onSelect}
-                  className="w-full flex items-center justify-between gap-3 px-3 py-2 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors text-left"
+                  disabled={!canJumpToParent}
+                  onClick={() => {
+                    if (effectiveForkOrigin.parentSessionId && canJumpToParent) {
+                      handleSelectSession(effectiveForkOrigin.parentSessionId)
+                    }
+                  }}
+                  className={`shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-blue-50 dark:bg-primary/20 text-primary dark:text-blue-300 text-tiny font-semibold border border-blue-200/70 dark:border-primary/30 transition-colors ${
+                    canJumpToParent
+                      ? 'hover:bg-blue-100 dark:hover:bg-primary/30 cursor-pointer'
+                      : 'cursor-default opacity-80'
+                  }`}
+                  title={
+                    canJumpToParent
+                      ? `分支自「${effectiveForkOrigin.parentSessionTitle || '原对话'}」· 点击返回原对话`
+                      : `分支自「${effectiveForkOrigin.parentSessionTitle || '原对话'}」(原对话已删除)`
+                  }
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    {option.logo ? (
-                      <img
-                        alt={model?.name || option.label}
-                        className="w-5 h-5 shrink-0"
-                        src={model?.logo || option.logo}
-                      />
-                    ) : isLocalAgent ? (
-                      <img src={agentAvatar} alt="Agent" className="w-5 h-5 shrink-0" />
-                    ) : null}
-                    <span className="text-text-primary text-body truncate">{option.label}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {hasDeepResearch && (
-                      <AppIcon name="biotech" size={16} className="text-gray-400 hover:text-gray-600 transition-colors" title="深度研究" />
-                    )}
-                    {hasImageGen && (
-                      <AppIcon name="image" size={16} className="text-gray-400 hover:text-gray-600 transition-colors" title="AI 生图" />
-                    )}
-                  </div>
+                  <AppIcon name="git_branch" size={12} />
+                  <span>{currentBranchNumber ? `分支 #${currentBranchNumber}` : '分支'}</span>
                 </button>
-              )
-            }}
-            options={modelOptions}
-          />
+              )}
+              {currentSessionTitle && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (currentSessionId) {
+                      setRenameTarget({ id: currentSessionId, title: currentSessionTitle })
+                    }
+                  }}
+                  className="group/title min-w-0 max-w-full inline-flex items-center justify-center gap-1 rounded px-1 py-0.5 text-label text-text-secondary transition-colors hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary"
+                  title={`修改标题：${currentSessionTitle}`}
+                  aria-label={`修改标题：${currentSessionTitle}`}
+                  {...(onHeaderPointerDown || onHeaderDoubleClick
+                    ? { 'data-no-pane-drag': true }
+                    : {})}
+                >
+                  <span className="truncate" title={currentSessionTitle}>{currentSessionTitle}</span>
+                  <AppIcon
+                    name="edit"
+                    size={12}
+                    className="shrink-0 text-text-secondary opacity-0 transition-opacity group-hover/title:opacity-100 group-focus-visible/title:opacity-100"
+                  />
+                </button>
+              )}
+            </div>
           )}
-        </div>
 
-        {(currentSessionTitle || effectiveForkOrigin) && (
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 max-w-[42%] px-2 flex items-center gap-1.5 justify-center">
-            {effectiveForkOrigin && (
-              <button
-                type="button"
-                disabled={!canJumpToParent}
-                onClick={() => {
-                  if (effectiveForkOrigin.parentSessionId && canJumpToParent) {
-                    handleSelectSession(effectiveForkOrigin.parentSessionId)
-                  }
-                }}
-                className={`shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-blue-50 dark:bg-primary/20 text-primary dark:text-blue-300 text-tiny font-semibold border border-blue-200/70 dark:border-primary/30 transition-colors ${
-                  canJumpToParent
-                    ? 'hover:bg-blue-100 dark:hover:bg-primary/30 cursor-pointer'
-                    : 'cursor-default opacity-80'
-                }`}
-                title={
-                  canJumpToParent
-                    ? `分支自「${effectiveForkOrigin.parentSessionTitle || '原对话'}」· 点击返回原对话`
-                    : `分支自「${effectiveForkOrigin.parentSessionTitle || '原对话'}」(原对话已删除)`
-                }
-              >
-                <AppIcon name="git_branch" size={12} />
-                <span>{currentBranchNumber ? `分支 #${currentBranchNumber}` : '分支'}</span>
-              </button>
-            )}
-            {currentSessionTitle && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (currentSessionId) {
-                    setRenameTarget({ id: currentSessionId, title: currentSessionTitle })
-                  }
-                }}
-                className="group/title min-w-0 max-w-full inline-flex items-center justify-center gap-1 rounded px-1 py-0.5 text-label text-text-secondary transition-colors hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary"
-                title="修改标题"
-                aria-label={`修改标题：${currentSessionTitle}`}
-                {...(onHeaderPointerDown || onHeaderDoubleClick
-                  ? { 'data-no-pane-drag': true }
-                  : {})}
-              >
-                <span className="truncate">{currentSessionTitle}</span>
-                <AppIcon
-                  name="edit"
-                  size={12}
-                  className="shrink-0 text-text-secondary opacity-0 transition-opacity group-hover/title:opacity-100 group-focus-visible/title:opacity-100"
-                />
-              </button>
-            )}
-          </div>
-        )}
-
-          <div className="flex items-center gap-1">
+          <div className="agent-header-actions">
             <button
               type="button"
               onClick={handleNewSession}
@@ -1028,6 +1034,7 @@ function AgentCard({
             {headerActions}
           </div>
         </div>
+      </div>
 
         <div className="flex-1 flex flex-col min-h-0 relative">
           <AgentRunControls
