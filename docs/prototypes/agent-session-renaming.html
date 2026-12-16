@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- > Created: 2026-12-16 11:04 (+08:00) -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiDeck · 重命名会话</title>
+<style>
+*{box-sizing:border-box} :root{font:14px/1.5 "Google Sans Flex","Segoe UI","Microsoft YaHei UI",sans-serif;color:#262626;--muted:#737373;--line:#26262612;--primary:#3b82f6;--hover:#26262608;--shadow:#26344930}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 72% 5%,#e5eff9,transparent 45%),linear-gradient(145deg,#f7f8fa,#f3f1ef)}
+button,input{font:inherit;color:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid #3b82f680;outline-offset:2px}
+.context{position:fixed;inset:0;padding:8vh 8vw;overflow:hidden;color:#454a50;filter:blur(1.1px);opacity:.72;pointer-events:none}.context p{max-width:760px;margin:0 0 15px;line-height:1.9}.context .selection{display:inline;background:#dceaff}
+.veil{position:fixed;inset:0;display:grid;place-items:center;padding:18px;background:#ffffff14}
+.modal{position:relative;width:min(448px,100%);border:1px solid #ffffffdc;border-radius:16px;overflow:visible;background:linear-gradient(145deg,#fffffff0,#f5f8fce8);backdrop-filter:blur(12px) saturate(145%);box-shadow:inset 0 1px #fff,0 0 0 1px #2626260b,0 20px 42px -12px var(--shadow);animation:show .16s ease-out}
+.head{padding:16px 24px 13px;border-bottom:1px solid var(--line)}h1{margin:0;font-size:19px;line-height:28px;font-weight:600}
+.content{padding:20px 24px 16px}.field{display:block;width:100%;height:44px;padding:0 14px;border:1px solid #3b82f680;border-radius:9px;background:#ffffffc9;box-shadow:0 0 0 3px #3b82f60b;font-size:14px}.field:focus{outline:none;border-color:#3b82f6;box-shadow:0 0 0 3px #3b82f61a}
+.foot{min-height:60px;padding:0 24px 18px;display:flex;align-items:center;gap:8px}.spacer{flex:1}.quiet{height:34px;padding:0 8px;border:0;border-radius:7px;background:transparent;color:#737373;font-size:12px}.quiet:hover{background:var(--hover);color:#404040}.quiet .chev{margin-left:3px;color:#999}.btn{height:36px;padding:0 16px;border:1px solid #26262612;border-radius:8px;background:#ffffffaa;color:#737373}.btn:hover{background:#fff;color:#262626}.btn.primary{border-color:#3b82f6;background:#3b82f6;color:white;font-weight:500}.btn.primary:hover{background:#3275df}
+.menu{position:absolute;left:20px;bottom:48px;width:228px;padding:5px;border:1px solid #ffffffed;border-radius:11px;background:#fffffff2;backdrop-filter:blur(10px);box-shadow:0 10px 30px #1c2b4025,0 0 0 1px #2626260d;z-index:2}.menu button{display:flex;align-items:center;width:100%;min-height:35px;padding:0 10px;border:0;border-radius:7px;background:transparent;text-align:left;font-size:12px}.menu button:hover{background:#26262608}.menu .count{margin-left:auto;color:#929292;font-size:11px}.menu .divider{height:1px;margin:4px 5px;background:#26262610}.menu .setting{color:#737373}.notice{position:absolute;left:20px;bottom:-40px;padding:6px 10px;border:1px solid #ffffffcc;border-radius:7px;background:#fffffff0;color:#666;font-size:12px;box-shadow:0 4px 14px #1c2b4015;white-space:nowrap}.hidden{display:none!important}
+@keyframes show{from{opacity:.7;transform:translateY(3px) scale(.995)}to{opacity:1;transform:none}}
+@media(max-width:480px){.head{padding-inline:18px}.content{padding:16px 18px 12px}.foot{padding:0 18px 16px}.modal{border-radius:14px}.menu{left:14px}}
+</style>
+</head>
+<body>
+<div class="context" aria-hidden="true"><p>我尝试了新的布局方案，先梳理首页的信息层级和主要操作路径，再调整局部的视觉样式。整体需要保持清楚、轻量，避免额外的操作干扰。</p><p>本次改动主要集中在导航结构、卡片间距和不同屏幕尺寸下的排版。完成后会继续对照现有页面检查一致性，并根据使用反馈做小幅调整。</p><p>项目进度　　界面梳理　　交互整理　　样式调整　　验证与修订</p><p>初步讨论后，下一步会先把结构调整方案整理出来，方便逐项确认。<span class="selection">先优化主要入口和阅读顺序，再处理细节。</span></p></div>
+<div class="veil"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="heading">
+  <header class="head"><h1 id="heading">重命名会话</h1></header>
+  <div class="content"><input class="field" id="title" value="为首页重做信息层级" aria-label="会话名称" autofocus maxlength="48"></div>
+  <footer class="foot">
+    <button class="quiet" id="auto">自动命名 <span class="chev">⌄</span></button>
+    <div class="menu hidden" id="menu" role="menu">
+      <button role="menuitem" data-action="fill">补齐未命名对话 <span class="count">12</span></button>
+      <button role="menuitem" data-action="all">重新命名已有对话 <span class="count">128</span></button>
+      <div class="divider"></div>
+      <button role="menuitem" class="setting" data-action="settings">命名模型设置</button>
+    </div>
+    <span class="spacer"></span>
+    <button class="btn" id="cancel">取消</button>
+    <button class="btn primary" id="save">保存</button>
+  </footer>
+  <div class="notice hidden" id="notice" role="status"></div>
+</section></div>
+<script>
+const menu=document.getElementById('menu'),toggle=document.getElementById('auto'),notice=document.getElementById('notice');
+toggle.addEventListener('click',()=>menu.classList.toggle('hidden'));
+menu.addEventListener('click',event=>{const item=event.target.closest('[data-action]');if(!item)return;menu.classList.add('hidden');notice.textContent={fill:'正在补齐 12 个未命名对话…',all:'正在重新命名 128 个已有对话…',settings:'已定位到「设置 → Agent → 会话自动命名」'}[item.dataset.action];notice.classList.remove('hidden')});
+document.getElementById('cancel').addEventListener('click',()=>document.querySelector('.veil').classList.add('hidden'));
+document.getElementById('save').addEventListener('click',()=>document.querySelector('.veil').classList.add('hidden'));
+document.getElementById('title').addEventListener('keydown',event=>{if(event.key==='Enter')document.getElementById('save').click();if(event.key==='Escape')document.getElementById('cancel').click()});
+document.addEventListener('click',event=>{if(!event.target.closest('#auto')&&!event.target.closest('#menu'))menu.classList.add('hidden')});
+</script>
+</body>
+</html>

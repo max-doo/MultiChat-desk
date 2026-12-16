@@ -53,6 +53,7 @@ docs/
 ### design/ — 桌面应用
 
 - [应用内更新设计](design/in-app-update.md) · [交互原型](prototypes/in-app-update.html) — GitHub 动态发布说明、Ed25519 清单验签、Windows 自动升级与 macOS DMG 下载
+- [Agent 会话重命名方案](design/agent-session-renaming-entry-design.md) · [交互原型](prototypes/agent-session-renaming.html) — 命名模型设置入口、单条重命名与批量标题处理
 - [应用内更新本地验收手册](design/in-app-update-acceptance.md) — 临时密钥和本地更新源、失败用例、双版本打包与平台实测
 
 ### agent/ — Agent 模式
@@ -128,7 +129,6 @@ docs/
 
 ### prototypes/ / design/ — UI 原型
 
-交互与视觉原型 HTML 及验收截图，按文件名对应到对应设计稿。`design/` 目前为设置页重设计原型。
 交互与视觉原型 HTML 及验收截图，按文件名对应到设计稿。`design/` 包含设置页原型和桌面应用设计方案。
 
 ### research/ — 调研报告
