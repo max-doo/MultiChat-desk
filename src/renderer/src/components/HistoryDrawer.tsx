@@ -9,6 +9,7 @@ import logo from '../assets/logo.png'
 import { openUpdateModal, useUpdateReminder } from '../hooks/useUpdateState'
 import { AppIcon } from './icons/AppIcon'
 import WorkbenchSidebarSearchBar from './workbench/WorkbenchSidebarSearchBar'
+import { AgentSessionNamingAction } from './workbench/agent/AgentSessionNamingAction'
 import type { AgentSessionSummary } from '../types/agent'
 
 type HistoryTab = 'web' | 'agent'
@@ -269,6 +270,13 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
         title="重命名"
         placeholder={renameType === 'summary' ? '输入新的总结标题' : '输入新的对话标题'}
         initialValue={renameValue}
+        footerStart={renameType === 'agent' ? (
+          <AgentSessionNamingAction
+            open={showRenameModal}
+            sessionId={renameTargetId}
+            onCloseModal={() => { closeRename(); onClose() }}
+          />
+        ) : undefined}
         onCancel={closeRename}
         onConfirm={async (value) => {
           if (renameType === 'conversation') {
