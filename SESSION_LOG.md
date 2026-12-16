@@ -2,6 +2,291 @@
 
 ## 2026-12-16
 
+### 19:41 | Codex
+
+- done: 提交应用内更新、Agent 会话重命名与工作台多项修复
+- added:
+  - `build/update-public-key.pem;scripts/before-pack.cjs;scripts/sign-update.mjs;scripts/verify-macos-dmg.mjs;src/main/updater/buildConfig.ts;src/main/updater/cache.ts;src/main/updater/download.ts;src/main/updater/fileHash.ts;src/main/updater/http.ts;src/main/updater/manifest.ts;src/renderer/src/components/UpdateModal.tsx;src/renderer/src/components/workbench/agent/AgentSessionNamingAction.tsx;src/renderer/src/hooks/useUpdateBadgeDismissal.ts;src/shared/types/update.ts;tests/macos/verify-dmg.test.mjs;tests/ota/checker-runtime.test.ts;tests/ota/download-enospc.test.ts;tests/ota/github-preview.test.ts;tests/ota/history-save.test.ts;tests/ota/http-retry.test.ts;tests/ota/updater-core.test.ts;vitest.config.ota.ts`
+- modified:
+  - `.github/workflows/build-macos.yml;.gitignore;.memory/INDEX.md;.memory/KNOWLEDGE.md;SESSION_LOG.md;TODO.md;build/installer.nsh;docs/agent/agent-plugin-system-design.md;docs/design/agent-session-renaming-entry-design.md;docs/design/in-app-update-acceptance.md;docs/design/in-app-update.md;docs/prototypes/agent-session-renaming.html;electron-builder.yml;electron.vite.config.ts;src/main/cliIntegration.ts;src/main/index.ts;src/main/ipc/agent.ts;src/main/ipc/automationSession.ts;src/main/ipcHandlers.ts;src/main/services/AgentSessionService.ts;src/main/services/AgentTaskService.ts;src/main/services/SubagentService.ts;src/main/updater/checker.ts;src/preload/index.ts;src/renderer/src/App.tsx;src/renderer/src/components/AboutSection.tsx;src/renderer/src/components/HistoryDrawer.tsx;src/renderer/src/components/Layout.tsx;src/renderer/src/components/RenameModal.tsx;src/renderer/src/components/VersionOnboardingModal.tsx;src/renderer/src/components/ui/Modal.tsx;src/renderer/src/components/workbench/WorkbenchFileSurface.tsx;src/renderer/src/components/workbench/WorkbenchPptxPreview.tsx;src/renderer/src/components/workbench/agent/AgentOverlayHost.tsx;src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx;src/renderer/src/components/workbench/markdown/plugins/findProvider.test.ts;src/renderer/src/components/workbench/markdown/plugins/findProvider.ts;src/renderer/src/components/workbench/markdown/plugins/headingFold.tsx;src/renderer/src/components/workbench/markdown/plugins/pluginSet.tsx;src/renderer/src/hooks/useUpdateState.ts;src/renderer/src/pages/SettingsPage.tsx;src/renderer/src/store/appStore.ts;src/renderer/src/store/workbenchStore.ts;src/renderer/src/types/agent.ts;src/shared/types/sessionNaming.ts`
+
+### 19:37 | Codex
+
+- done: 修复 Markdown 富文本查找在正文编辑后计数滞后、自由工作台的箭头定位串用编辑器和原文的问题。隔离桌面实例验证删除中文命中时计数 2→1→0，双向箭头滚动并选中剩余命中。
+- added:
+  - `scratch/markdown-find-check/verify.mjs`
+  - `scratch/markdown-find-check/vault/questionnaire.md`
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchFileSurface.tsx`
+  - `src/renderer/src/components/workbench/markdown/MarkdownEditor.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/findProvider.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/findProvider.test.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/headingFold.tsx`
+  - `src/renderer/src/components/workbench/markdown/plugins/pluginSet.tsx`
+- unresolved: Markdown 全量 Vitest 有 26 个既有用例因本地 scratch/markdown-inventory/corpus 夹具缺失而无法执行。
+
+### 19:05 | Codex
+
+- done: 根据当前源码重打 Windows x64 MultiDeck 1.3.9 正式配置 NSIS；回读安装包确认正式 OTA 公钥和 GitHub latest，35 项 OTA 回归通过；未安装或发布。
+- added:
+  - `scratch/ota-lab/release-1.3.9-rebuild-20261216-190252/windows-x64/MultiDeck.Setup.1.3.9.exe`
+  - `scratch/ota-lab/release-1.3.9-rebuild-20261216-190252/installer-evidence.json`
+
+### 18:34 | Codex
+
+- done: Added a read-only macOS DMG artifact gate to both runner jobs. It validates the canonical filename, actual app bundle ID and version, and single expected Mach-O main architecture before checksum/artifact upload. Updated Mac updater copy to report downloaded rather than opened and tested Finder fallback after open failure.
+- added:
+  - `scripts/verify-macos-dmg.mjs`
+  - `tests/macos/verify-dmg.test.mjs`
+- modified:
+  - `.github/workflows/build-macos.yml`
+  - `src/renderer/src/components/AboutSection.tsx`
+  - `src/renderer/src/components/UpdateModal.tsx`
+  - `tests/ota/checker-runtime.test.ts`
+  - `docs/design/in-app-update-acceptance.md`
+- unresolved: Run the two real Mac jobs after authorized GitHub push; no Mac runner, Developer ID signing or notarization run locally.
+
+### 18:09 | Codex
+
+- done: Restored release source to 1.3.9 and removed temporary GitHub RC consumer mode. Cleared only two verified local RC update caches and one duplicate download; kept installed 1.4.0, release keys, all backups, installers, evidence, and the GitHub prerelease unchanged. 34 OTA tests and main-process type checks pass.
+- modified:
+  - `package.json`
+  - `electron.vite.config.ts`
+  - `scripts/before-pack.cjs`
+  - `src/main/updater/buildConfig.ts`
+  - `src/main/updater/cache.ts`
+  - `src/main/updater/checker.ts`
+  - `src/main/updater/manifest.ts`
+  - `tests/ota/github-preview.test.ts`
+- unresolved: Two macOS DMGs still need installation acceptance; no production build/publish requested in this turn.
+
+### 17:53 | Codex
+
+- done: 将标题栏待安装更新徽标从琥珀警告色改为蓝色，并将前置图标改为勾
+- context: 用户明确要求待安装状态不呈现警告语义，保持与其他进行中更新状态一致的蓝色反馈
+- modified:
+  - `src/renderer/src/components/Layout.tsx`
+
+### 17:41 | Codex
+
+- done: 修复隐藏更新提醒后从设置页下载时标题栏不显示进度的问题：进入下载/校验/待安装等阶段自动解除隐藏并显示状态徽标
+- context: 用户先关闭标题栏更新提醒，再从设置页主动开始下载；标题栏应立即显示进度，且不应出现可再次隐藏的误导按钮
+- decision: 3 天隐藏只屏蔽静态更新提醒；一旦更新进入进度阶段即清除本地隐藏记录，并在进度态隐藏关闭按钮；由独立的无渲染订阅组件负责解除隐藏，避免在 Layout 条件渲染路径里调用 hook
+- modified:
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/hooks/useUpdateBadgeDismissal.ts`
+  - `src/renderer/src/hooks/useUpdateState.ts`
+  - `scratch/ota-lab/verify-update-badge-dismiss.mjs`
+- lesson: 仅 UI 的可见性屏蔽不能覆盖用户主动发起的进行中任务：进入下载/校验/安装阶段应解除屏蔽并显示状态，否则后台进度在标题栏不可见
+
+### 17:32 | Codex
+
+- done: 微调标题栏更新徽标的关闭按钮：保持右上角锚点，改为半透明浅底与轻描边，并与徽标保留 2px 间距避免重叠
+- context: 按用户连续视觉反馈收敛：既不能压住徽标，也不能离得过远；仍位于右上角并保持低视觉重量
+- decision: 用容器右侧 18px 内边距承载 16px 关闭按钮，保留 2px 间距，避免绝对定位侵入相邻控件
+- modified:
+  - `src/renderer/src/components/Layout.tsx`
+
+### 17:23 | Codex
+
+- done: 标题栏更新徽标支持用轻量关闭按钮隐藏 3 天；关闭后显示可直达设置页的 toast；设置页及其他更新入口不受影响
+- context: 标题栏徽标需保留 3 天隐藏状态跨重启生效，但仅作用于 Layout 的 UpdateBadge；关闭按钮需要浅底与轻描边且避免视觉过重
+- decision: 使用 localStorage 保存 hiddenUntil 时间戳，由 Layout 单点管理隐藏状态和 toast；不修改更新状态服务或设置页判断，从根上保证设置页提醒不受影响
+- added:
+  - `src/renderer/src/hooks/useUpdateBadgeDismissal.ts`
+  - `scratch/ota-lab/verify-update-badge-dismiss.mjs`
+- modified:
+  - `src/renderer/src/components/Layout.tsx`
+- lesson: 标题栏可见性策略应在入口组件局部持久化，避免把仅 UI 的隐藏状态写进共享更新状态而影响设置页和其他提醒入口
+
+### 17:20 | Codex
+
+- done: Verified live GitHub RC OTA installed 1.4.0; removed automatic Windows install on download completion and hid stale/background update-check failure from the title-bar badge. Added regression coverage for deferred install through reopening, explicit one-shot NSIS, and start-up cache.
+- modified:
+  - `src/main/updater/checker.ts`
+  - `src/renderer/src/components/UpdateModal.tsx`
+  - `src/renderer/src/components/AboutSection.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `tests/ota/checker-runtime.test.ts`
+  - `docs/design/in-app-update.md`
+  - `docs/design/in-app-update-acceptance.md`
+- unresolved: Re-test the deferred-install UX on a fresh Windows test build; do not replace the published RC asset.
+
+### 17:04 | Codex
+
+- done: 修复工作台删除后跨目录自动打开文件，统一单删、批量删除和 Git 移入回收站的标签选页规则。通过 lint、渲染层类型检查、构建及隔离 Electron 实例实际删除验证。
+- decision: 删除活动文件时优先恢复已打开标签，否则按当前排序查找同目录下一份或上一份文件，找不到则创建空白新标签页。批量删除按实际成功项选页。
+- modified:
+  - `src/renderer/src/store/workbenchStore.ts`
+
+### 17:02 | Codex
+
+- done: Reproduced GitHub RC release metadata NETWORK_ERROR on the Windows host; the bounded retry succeeded and the manifest and detached signature were verified. Added retry-only logic for small read-only metadata and seven focused tests (33 OTA tests total).
+- decision: Preserve rate limits, explicit cancellation, URL restrictions, hashes and signature enforcement; leave the public RC binary and assets untouched.
+- added:
+  - `tests/ota/http-retry.test.ts`
+- modified:
+  - `src/main/updater/http.ts`
+  - `src/main/updater/checker.ts`
+
+### 17:01 | Codex
+
+- done: 修复工作台大体积 PPTX 后台转换期间提前显示超限提示。保留直接预览上限，区分加载、显示 PDF 和预览失败。lint、渲染层类型检查和构建通过，隔离桌面实例验证了 40.3 MB PPTX 冷打开与 11 MB 无效 PPTX 的失败兜底。
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchPptxPreview.tsx`
+
+### 16:58 | Codex
+
+- done: Changed the updater title-bar failure badge from 失败 to 更新失败 for both error and unavailable. The active GitHub preview retry succeeded at 16:57:45; the exact transient failure was not retained.
+- modified:
+  - `src/renderer/src/components/Layout.tsx`
+
+### 16:49 | Codex
+
+- done: 总结页顶部模式切换恢复可用，切换模式或点击当前模式时返回对应主页，并保留辩论锁与 workbench 离开守卫
+- modified:
+  - `src/renderer/src/components/Layout.tsx`
+
+### 16:48 | Codex
+
+- done: Built the isolated GitHub RC updater client for Windows 1.3.9 with pinned v1.4.0-rc.1 tag and test trust only; 26 OTA checks and node TypeScript pass. Development package version remains 1.4.0.
+- decision: Production stays on releases/latest with formal public key; preview uses separate cache and a Windows-only test-signed manifest. No commit or push of the local working tree.
+- added:
+  - `tests/ota/github-preview.test.ts`
+- modified:
+  - `electron.vite.config.ts`
+  - `scripts/before-pack.cjs`
+  - `src/main/updater/buildConfig.ts`
+  - `src/main/updater/cache.ts`
+  - `src/main/updater/checker.ts`
+  - `src/main/updater/manifest.ts`
+
+### 16:16 | Codex
+
+- done: Generated the local production Ed25519 OTA key and verified a Windows NSIS 1.3.9 baseline with the correct public key. Development manifest remains 1.4.0.
+- decision: Only the release public PEM is exempted from the ignore rule. Private key never enters the repository or package. No install, tag, push, or publish.
+- added:
+  - `build/update-public-key.pem`
+- modified:
+  - `.gitignore`
+- unresolved: Owner encrypted backup; release assets and signed manifest; 1.3.9 trusted baseline to 1.4.0 live GitHub acceptance.
+
+### 15:59 | Codex
+
+- done: Bump MultiDeck to 1.4.0; pass 24 OTA tests, lint, production build and Windows x64 unpacked validation; read back full existing GitHub release installer and match GitHub digest.
+- decision: No tag, push, publish or overwrite of installed 1.3.9; Windows installer build correctly gated by missing production update public key.
+- modified:
+  - `package.json`
+- unresolved: Configure formal OTA key, generate signed release manifest and verify actual GitHub end-to-end update from a trusted earlier client.
+
+### 13:16 | Daisy
+
+- done: 应用内更新复审修复：历史写入被丢弃时拒绝更新退出；便携版只查看发布信息，不恢复或执行安装包；OTA 回归纳入可版本化测试配置，24 项通过；lint 与 node/web 类型检查通过。
+- added:
+  - `tests/ota/checker-runtime.test.ts`
+  - `tests/ota/download-enospc.test.ts`
+  - `tests/ota/history-save.test.ts`
+  - `tests/ota/updater-core.test.ts`
+  - `vitest.config.ota.ts`
+- modified:
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/store/appStore.ts`
+  - `src/main/index.ts`
+  - `src/main/updater/checker.ts`
+  - `docs/design/in-app-update.md`
+  - `docs/design/in-app-update-acceptance.md`
+- unresolved: 正式公钥与发布演练、隔离 Windows NSIS 及便携包、macOS 实包升级仍待执行；日用安装与 Release 未动。
+
+### 13:04 | Codex
+
+- done: 修正应用内更新验收报告中测试公钥适用范围：区分开发态虚拟包第一轮进程内临时密钥与 --real 下载/A-B 实包准备第二轮公钥，并在总报告和各逐项报告中分别标注；复核无残留测试进程。
+- context: 验收手册要求报告保留可审计证据且不得混用测试密钥结论；测试私钥未落盘，正式配置未包含测试密钥。
+- modified:
+  - `scratch/ota-lab/write-report.mjs`
+  - `scratch/ota-lab/evidence/README.md`
+  - `scratch/ota-lab/evidence/*.md`
+- unresolved: Windows W01–W08 需在干净隔离 Windows 11 虚拟机执行；macOS M01–M05 需在隔离 Mac 执行。
+
+### 12:51 | Codex
+
+- done: 实现应用内更新完整功能（Release 检查、Ed25519 清单验签、流式下载与摘要校验、私有缓存恢复、Windows NSIS 静默交接与退出守卫、macOS DMG 打开、update:* IPC 与共享 UpdateModal、标题栏/设置/历史/工作台入口、签名与打包保护脚本、CLI 偏好保留）；通过 lint、双 tsc、production/package-test/dev-test 构建与 19 项 Vitest；开发态 CDP 场景 S01–S07、D01–D05、U01–U04 主要路径通过；构建并校验真实 NSIS A(9.8.0)/B(9.8.1) 与本地 --real 测试源。W01–W08 实包安装因无隔离 VM 且主机含真实安装与 2.2GB 数据而阻塞，M01–M05 平台不可用；逐项报告在 scratch/ota-lab/evidence/。
+- context: 依据 docs/design/in-app-update.md、原型 docs/prototypes/in-app-update.html 与验收手册；使用临时测试密钥与本地 127.0.0.1:18761 源；未修改正式 Release，未提交/推送，未触碰真实用户数据；保留工作区其他任务（Agent 会话重命名、插件文档）改动。
+- decision: 实包安装严格遵循验收手册隔离要求，不在日用主机用 MULTIDECK_INSTANCE 冒充；只完成 A/B 构建与签名/清单校验，W01–W08 标记阻塞并给出干净 VM 补测步骤；正式构建不含测试源/测试公钥，缺少 build/update-public-key.pem 时由 before-pack 阻止正式安装包发布。
+- added:
+  - `scripts/before-pack.cjs`
+  - `scripts/sign-update.mjs`
+  - `src/main/updater/buildConfig.ts`
+  - `src/main/updater/cache.ts`
+  - `src/main/updater/download.ts`
+  - `src/main/updater/fileHash.ts`
+  - `src/main/updater/http.ts`
+  - `src/main/updater/manifest.ts`
+  - `src/renderer/src/components/UpdateModal.tsx`
+  - `src/shared/types/update.ts`
+- modified:
+  - `build/installer.nsh`
+  - `electron-builder.yml`
+  - `electron.vite.config.ts`
+  - `src/main/cliIntegration.ts`
+  - `src/main/index.ts`
+  - `src/main/ipc/automationSession.ts`
+  - `src/main/ipcHandlers.ts`
+  - `src/main/services/AgentTaskService.ts`
+  - `src/main/services/SubagentService.ts`
+  - `src/main/updater/checker.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/AboutSection.tsx`
+  - `src/renderer/src/components/HistoryDrawer.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/components/VersionOnboardingModal.tsx`
+  - `src/renderer/src/components/ui/Modal.tsx`
+  - `src/renderer/src/hooks/useUpdateState.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+- lesson(promoted): Vite dev 冷启动渲染转换在重建 build 配置后可能超过 90 秒；CDP 验收脚本应等待 180 秒并在每个场景前清理隔离 dev 实例数据目录，否则旧 updateCheckCache 会因检查节流停在 unavailable。
+- unresolved: W01–W08 需在干净 Windows 11 x64 虚拟机（快照可回滚）按验收手册补测；M01–M05 需隔离 Mac；首个带清单正式版发布后复核 P04；正式发包前配置 build/update-public-key.pem。
+
+### 12:28 | Codex
+
+- done: 核验飞书商店应用/ISV 入驻条件、流程与费用，并更新插件设计文档和 TODO
+- context: 用户是个人开发者且无企业。官方资料表明商店应用需要企业 ISV 主体，公开付费应用保证金 2 万元/应用；个人首期路线调整为自建应用 OAuth 验证与官方 CLI @larksuite/cli 过渡评估。
+- decision: 正式飞书商店发布标记为缺少企业主体/ISV 资质的阻塞项，不作为当前个人开发者可承诺交付；设计文档同时保留历史飞书 URL 事实，但明确其已不是正式主路径。
+- modified:
+  - `docs/agent/agent-plugin-system-design.md`
+  - `TODO.md`
+- unresolved: 如需正式公开发布，需决定注册企业主体或寻找合作 ISV，并向飞书商务确认保证金退款条件与审核排期。
+
+### 12:04 | Codex
+
+- done: 完成 Agent 会话命名入口实施及主进程类型复核；补充跳过同时正在自动命名的会话保护
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+
+### 12:00 | Codex
+
+- done: 在 Agent 历史抽屉和工作台重命名弹窗加入命名模型引导与未命名会话批量补齐，贯通 AgentSessionService、IPC 和 preload
+- context: 批量只处理未设置 session_info 名称且有首条用户消息的会话；跳过当前正在编辑的会话
+- decision: 模型未配置或从运行时模型目录不可解析时只显示设置入口；对话已有名称时不覆盖
+- added:
+  - `src/renderer/src/components/workbench/agent/AgentSessionNamingAction.tsx`
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/shared/types/sessionNaming.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/components/RenameModal.tsx`
+  - `src/renderer/src/components/HistoryDrawer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentOverlayHost.tsx`
+
+### 11:27 | Codex
+
+- done: 按最新反馈移除已有对话重命名能力，未配置模型时改为突出显示设置命名模型入口，并同步方案
+- decision: 自动命名仅批量补齐未命名对话；无可用命名模型时隐藏所有命名动作，只显示直达设置的入口
+- modified:
+  - `docs/design/agent-session-renaming-entry-design.md`
+  - `docs/prototypes/agent-session-renaming.html`
+
 ### 11:10 | Codex
 
 - done: 按用户反馈重做 Agent 会话重命名原型，收敛为截图风格的单一玻璃弹窗与自动命名下拉菜单，并同步简化方案

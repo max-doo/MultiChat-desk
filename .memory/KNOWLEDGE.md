@@ -1052,6 +1052,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **electron-builder v26 files 配置的三重陷阱（2026-12-12 实证，v26.15.3）**：① **全局 files 的排除字符串对 node_modules 完全无效**——
 ormalizeFiles 会把对象条目（{from,to}）后连续的字符串条目折叠进前一个对象的 ilter 字段，而 node_modules 收集用的 getNodeModuleFileMatcher 只从"无 from/to 的独立 filter 对象"和原始字符串数组取排除项；折叠后 openai/src、node-pty win-arm64 这类全局排除静默失效。② **平台级 win.files/mac.files 全是排除项会打包整个仓库**——平台级 files 不经 normalizeFiles，字符串直入主匹配器（defaultMatcher）；若全是 ! 排除项，ddAllPatternIfNeed 会前置 **/*，scratch/docs/src/promo-studio 全进 asar（151MB 安装包因此一度膨胀到 551MB）；必须在平台级 files 保留 package.json 正匹配条目。③ **排除模式结尾的 /** 既匹配不到目录本身也匹配不到含中间 ** 段的文件**——createFilter 对 negated 模式禁用 partial 匹配，目录排除依赖 full match，而 oo/**/bar/** 对 oo/x/bar/file 的 full match 为 false（minimatch 中间 ** 段与尾部 /** 的叠加怪癖）；正确写法是 oo/*/bar{,/**} brace 形式。platform files 生效路径验证：koffi 20 平台二进制 30MB、monio-napi 跨平台、Chromium locales（lectronLanguages 精确 locale 名，n 匹配不到 n-US——匹配语义是 wanted.startsWith(file 前缀)，反向的）裁剪后安装包 151MB→137MB。GitHub 下载 Electron zip 不稳时设 ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ 即刻恢复。
+- **应用内更新验收的 dev 实例与冷启动陷阱（2026-12-16 实证）**：重建 electron.vite 配置（如切换 MULTIDECK_OTA_BUILD）后 Vite 渲染层首次转换可超过 90 秒，CDP 验收脚本等待页面应放宽到 180 秒；每个验收场景开始前必须清理隔离 dev 实例的 userData 目录（`%APPDATA%\multideck-dev\instance-<id>`），否则上一轮持久化的 updateCheckCache 会触发检查节流，重启后停在 unavailable/STALE_TARGET 而非 available；验收脚本超时退出时要用 `taskkill /T /F` 杀掉 dev-instance 子进程树，避免残留 Electron 占用 CDP/Vite 端口。
+
 ### 历史架构与版本限定
 
 仅在追溯旧架构、旧版本或用户授权的隔离开发时读取。本项目当前使用 Electron 42 与 Webview；本节不授权迁移架构、修改分支或照搬旧兼容补丁。
