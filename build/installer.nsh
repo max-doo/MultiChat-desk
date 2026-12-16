@@ -5,6 +5,9 @@
   System::Call 'user32::SendMessageTimeoutW(p 0xFFFF, i 0x001A, p 0, t "Environment", i 0x0002, i 1000, *p .r0)'
 !macroend
 
+!define MC_INSTALLER_PREFS_KEY "Software\MultiDeck\Installer"
+!define MC_CLI_ADD_TO_PATH_VALUE "CliAddToPath"
+
 !ifndef BUILD_UNINSTALLER
   # nsDialogs 会连带引入 LogicLib / WinMessages（HWND_BROADCAST / WM_SETTINGCHANGE / BST_CHECKED）
   !include nsDialogs.nsh
@@ -76,9 +79,42 @@
     System::Call 'shell32::SHChangeNotify(i, i, i, i) v (0x08000000, 0, 0, 0)'
   !macroend
 
-  # 静默安装 / 更新流程跳过自定义页时的默认值：1 = 安装 CLI 并加入 PATH
+  # 更新流程允许旧进程短暂退出；非更新安装则要求用户先关闭应用。
+  !macro customCheckAppRunning
+    Push $R8
+    Push $R9
+    StrCpy $R8 "0"
+    mc_app_check_loop:
+      nsExec::Exec `%SYSTEMROOT%\System32\cmd.exe /c tasklist /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO csv | %SYSTEMROOT%\System32\find.exe "${APP_EXECUTABLE_FILENAME}"`
+      Pop $R9
+      ${If} $R9 != 0
+        Goto mc_app_check_done
+      ${EndIf}
+      ${If} ${isUpdated}
+        IntOp $R8 $R8 + 1
+        ${If} $R8 >= 60
+          MessageBox MB_OK|MB_ICONEXCLAMATION "检测到 ${PRODUCT_NAME} 仍在运行，更新已停止。请退出后重试。" /SD IDOK
+          Quit
+        ${EndIf}
+        Sleep 500
+        Goto mc_app_check_loop
+      ${EndIf}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "检测到 ${PRODUCT_NAME} 正在运行，请先退出后再安装。" /SD IDOK
+      Quit
+    mc_app_check_done:
+    Pop $R9
+    Pop $R8
+  !macroend
+
+  # 静默安装 / 更新流程跳过自定义页时，沿用上次安装的 CLI PATH 选择。
   !macro customInit
     StrCpy $CliAddToPath "1"
+    ReadRegStr $0 HKCU "${MC_INSTALLER_PREFS_KEY}" "${MC_CLI_ADD_TO_PATH_VALUE}"
+    ${If} $0 == "0"
+      StrCpy $CliAddToPath "0"
+    ${ElseIf} $0 == "1"
+      StrCpy $CliAddToPath "1"
+    ${EndIf}
     !insertmacro MbNormalizeLegacyInstallLocation
   !macroend
 
@@ -103,7 +139,11 @@
 
     ${NSD_CreateCheckbox} 0 24u 100% 14u "安装 multideck 命令并加入 PATH（推荐）"
     Pop $CliPathCheckbox
-    ${NSD_SetState} $CliPathCheckbox ${BST_CHECKED}
+    ${If} $CliAddToPath == "1"
+      ${NSD_SetState} $CliPathCheckbox ${BST_CHECKED}
+    ${Else}
+      ${NSD_SetState} $CliPathCheckbox ${BST_UNCHECKED}
+    ${EndIf}
 
     ${NSD_CreateLabel} 14u 46u 86% 34u "安装后可在任意终端及 AI Agent（Codex、Claude Code 等）中调用 multideck 驱动本应用；卸载时会自动从 PATH 移除。"
     Pop $1
@@ -172,6 +212,7 @@
     ${If} $CliAddToPath == "1"
       Call AddCliDirToPath
     ${EndIf}
+    WriteRegStr HKCU "${MC_INSTALLER_PREFS_KEY}" "${MC_CLI_ADD_TO_PATH_VALUE}" "$CliAddToPath"
     # electron-builder 不写 InstallLocation；补写供 Agent/脚本从卸载键反推安装目录定位 CLI
     WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
     # 覆盖安装标记：每次安装/更新都重写，应用内 Agent Skill 引导据此重新弹出，用户关闭时清除
@@ -244,12 +285,29 @@
   Var UnShouldClearCache
 
   !macro customCheckAppRunning
-    nsExec::Exec `%SYSTEMROOT%\System32\cmd.exe /c tasklist /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO csv | %SYSTEMROOT%\System32\find.exe "${APP_EXECUTABLE_FILENAME}"`
-    Pop $0
-    ${If} $0 == 0
-      MessageBox MB_OK|MB_ICONEXCLAMATION "检测到 ${PRODUCT_NAME} 正在运行，请先退出后再卸载。"
+    Push $R8
+    Push $R9
+    StrCpy $R8 "0"
+    un_mc_app_check_loop:
+      nsExec::Exec `%SYSTEMROOT%\System32\cmd.exe /c tasklist /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO csv | %SYSTEMROOT%\System32\find.exe "${APP_EXECUTABLE_FILENAME}"`
+      Pop $R9
+      ${If} $R9 != 0
+        Goto un_mc_app_check_done
+      ${EndIf}
+      ${If} ${isUpdated}
+        IntOp $R8 $R8 + 1
+        ${If} $R8 >= 60
+          MessageBox MB_OK|MB_ICONEXCLAMATION "检测到 ${PRODUCT_NAME} 仍在运行，卸载已停止。请退出后重试。" /SD IDOK
+          Quit
+        ${EndIf}
+        Sleep 500
+        Goto un_mc_app_check_loop
+      ${EndIf}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "检测到 ${PRODUCT_NAME} 正在运行，请先退出后再卸载。" /SD IDOK
       Quit
-    ${EndIf}
+    un_mc_app_check_done:
+    Pop $R9
+    Pop $R8
   !macroend
 
   !macro customUnWelcomePage
@@ -266,6 +324,9 @@
       Call un.DeleteLocalCache
     ${EndIf}
     Call un.RemoveCliDirFromPath
+    ${IfNot} ${isUpdated}
+      DeleteRegKey HKCU "${MC_INSTALLER_PREFS_KEY}"
+    ${EndIf}
   !macroend
 
   # 从 HKCU Path 中精确移除 $INSTDIR\cli 分段并广播变更

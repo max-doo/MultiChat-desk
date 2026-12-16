@@ -7,7 +7,15 @@ import { broadcastStateChange } from '../stateBus'
 import { getShortcuts, updateShortcuts, type ShortcutConfig } from '../shortcutManager'
 import { automationService } from '../services/AutomationService'
 import { authStateService } from '../services/AuthStateService'
-import { checkForUpdate, getUpdateState } from '../updater/checker'
+import {
+    checkForUpdate,
+    deferUpdate,
+    getUpdateState,
+    installUpdate,
+    openDmgUpdate,
+    revealDmgUpdate,
+    startUpdate
+} from '../updater/checker'
 import { getCliStatus, dismissCliHint, addCliDirToPath, openCliLocation } from '../cliIntegration'
 import { getCacheStats, clearWebviewCaches } from '../services/cacheCleanerService'
 import { clearGoogleAuthCookies, importCookiesFromJson } from '../services/sessionCookieService'
@@ -26,6 +34,20 @@ const taskSplitOwners = new WeakSet<Electron.WebContents>()
 
 export function registerAutomationSessionIpc(ctx: IpcContext): void {
     const { taskSplitService, store } = ctx
+    const isMainWindowMainFrame = (event: Electron.IpcMainInvokeEvent): boolean => {
+        const mainWindow = ctx.getMainWindow()
+        if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return false
+        return event.sender === mainWindow.webContents && event.senderFrame === event.sender.mainFrame
+    }
+    const parseUpdateCandidateId = (payload: unknown): string | null => {
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
+        const keys = Object.keys(payload)
+        if (keys.length !== 1 || keys[0] !== 'candidateId') return null
+        const candidateId = (payload as { candidateId?: unknown }).candidateId
+        return typeof candidateId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(candidateId)
+            ? candidateId
+            : null
+    }
 
 
 const trackTaskSplitOwner = (sender: Electron.WebContents): void => {
@@ -130,17 +152,57 @@ ipcMain.handle('auth:platform-states', async (_event, platformIds?: unknown) => 
     }
 })
 
-ipcMain.handle('update:get-state', () => {
+ipcMain.handle('update:get-state', (event) => {
+    if (!isMainWindowMainFrame(event)) return { success: false, error: '无权访问更新服务' }
     return { success: true, data: getUpdateState() }
 })
 
-ipcMain.handle('update:check', async () => {
+ipcMain.handle('update:check', async (event) => {
+    if (!isMainWindowMainFrame(event)) return { success: false, error: '无权访问更新服务' }
     try {
         return await checkForUpdate(true)
-    } catch (err: unknown) {
-        const error = err instanceof Error ? err.message : String(err)
-        return { success: false, error }
+    } catch {
+        return { success: false, data: getUpdateState(), error: '检查更新失败，请稍后重试' }
     }
+})
+
+ipcMain.handle('update:start', async (event, payload: unknown) => {
+    if (!isMainWindowMainFrame(event)) return { success: false, error: '无权访问更新服务' }
+    const candidateId = parseUpdateCandidateId(payload)
+    if (!candidateId) return { success: false, data: getUpdateState(), error: '无效的更新请求' }
+    try {
+        return await startUpdate(candidateId)
+    } catch {
+        return { success: false, data: getUpdateState(), error: '更新操作失败，请重试' }
+    }
+})
+
+ipcMain.handle('update:defer', (event, payload: unknown) => {
+    if (!isMainWindowMainFrame(event)) return { success: false, error: '无权访问更新服务' }
+    const candidateId = parseUpdateCandidateId(payload)
+    if (!candidateId) return { success: false, data: getUpdateState(), error: '无效的更新请求' }
+    return deferUpdate(candidateId)
+})
+
+ipcMain.handle('update:install', (event, payload: unknown) => {
+    if (!isMainWindowMainFrame(event)) return { success: false, error: '无权访问更新服务' }
+    const candidateId = parseUpdateCandidateId(payload)
+    if (!candidateId) return { success: false, data: getUpdateState(), error: '无效的更新请求' }
+    return installUpdate(candidateId)
+})
+
+ipcMain.handle('update:open-dmg', async (event, payload: unknown) => {
+    if (!isMainWindowMainFrame(event)) return { success: false, error: '无权访问更新服务' }
+    const candidateId = parseUpdateCandidateId(payload)
+    if (!candidateId) return { success: false, data: getUpdateState(), error: '无效的更新请求' }
+    return await openDmgUpdate(candidateId)
+})
+
+ipcMain.handle('update:reveal-dmg', async (event, payload: unknown) => {
+    if (!isMainWindowMainFrame(event)) return { success: false, error: '无权访问更新服务' }
+    const candidateId = parseUpdateCandidateId(payload)
+    if (!candidateId) return { success: false, data: getUpdateState(), error: '无效的更新请求' }
+    return await revealDmgUpdate(candidateId)
 })
 
 ipcMain.handle('app:get-version', () => {

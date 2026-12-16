@@ -11,8 +11,8 @@ MultiDeck 继续通过 GitHub Releases 分发，保留 electron-builder、NSIS �
 | 体验 | Windows x64 安装版 | macOS Apple 芯片与 Intel |
 | --- | --- | --- |
 | 查看更新 | 标题栏「更新」或设置「更新」打开同一弹窗 | 相同 |
-| 主要操作 | 重启更新 | 下载更新 |
-| 下载过程中 | 后台下载，胶囊显示百分比，可改为稍后重启 | 后台下载，胶囊显示百分比 |
+| 主要操作 | 下载更新 | 下载更新 |
+| 下载过程中 | 可切到后台，显示百分比；不授权安装 | 后台下载，胶囊显示百分比 |
 | 校验通过后 | 安全保存，自动启动 NSIS 静默覆盖安装并重新打开应用 | 自动打开对应架构的 DMG，用户退出应用并拖入「应用程序」替换 |
 | 确认完成 | 新进程报告目标版本 | 用户重新启动后报告目标版本。打开 DMG 时仍显示旧版 |
 
@@ -51,7 +51,7 @@ MultiDeck 继续通过 GitHub Releases 分发，保留 electron-builder、NSIS �
 
 1. 标题栏沿用红色上箭头「更新」，点击打开应用级唯一弹窗。设置 → 关于与反馈 → 关于与更新，将「前往下载」换成蓝色「更新」，左侧常驻较弱的 [GitHub Releases ↗](https://github.com/max-doo/MultiChat-desk/releases)。即使没有新版或检查失败，发布列表也能打开。历史抽屉的 NEW 复用同一入口。
 2. 复用 [Modal](../../src/renderer/src/components/ui/Modal.tsx) 的 lg、glass 和 85vh 最大高度，遵循 [DESIGN.md](../../DESIGN.md)。固定头部展示图标、目标版本、当前版本、日期、平台和包大小。中间只有正文滚动，底部固定 GitHub Release 链接、平台动作和必要后果提示。关闭、Esc 或点空白只收起，不中断下载。
-3. Windows 提示“下载完成后将自动重启 MultiDeck”。点「重启更新」后收起，查看进度时可选「稍后重启」，继续下载但撤销自动安装授权。macOS 提示“下载完成后将打开 DMG，请手动替换应用”，不出现重启按钮或任务阻塞演示。
+3. Windows 点「下载更新」只下载和校验。可查看进度或切到后台；就绪后显示「立即重启」和「稍后安装」，后者保留已核验的安装包，不退出应用。macOS 提示“下载完成后将打开 DMG，请手动替换应用”，不出现重启按钮或任务阻塞演示。
 4. 标题栏保留 `no-drag` 与窗口控制间距，下载数字等宽，未知总量只显示「下载中」。键盘焦点留在弹窗，退出回到触发点。屏幕阅读器只播报阶段变化。应用内所有入口共享同一个任务和同一份状态。
 
 | 状态 | 标题栏 | 设置主按钮 | 行为 |
@@ -103,6 +103,8 @@ MultiDeck 继续通过 GitHub Releases 分发，保留 electron-builder、NSIS �
 ## 平台安装与恢复
 
 ### Windows x64
+
+便携版仅检查版本、展示说明和 GitHub Releases 链接，不恢复安装包状态，不在应用内下载或运行 NSIS；用户手动下载并替换便携包。
 
 接收更新的安装版沿用 `com.multichat.app`、原目录及安装范围。[NSIS 脚本](../../build/installer.nsh) 保留首次安装向导。更新时由主进程用固定参数直接启动已验证 EXE，目标为静默覆盖、升级模式和安装后仅启动一次。当前 electron-builder 26.15.3 的 NSIS 模板对应 `/S`、`--updated`、`--force-run`，须用实际构建验证。不得从 Release 正文或清单接受启动参数。新进程由安装器启动，旧进程不再另外调用 `app.relaunch()`。
 
@@ -196,7 +198,7 @@ interface UpdateState {
 | --- | --- |
 | `update:get-state`、`update:check` | 无参数。前者返回快照；后者强制检查并合并并发。在活动下载、校验或交接时直接返回当前状态。 |
 | `update:start({ candidateId })` | `available` 时启动。重试前先刷新签名和目标，若目标变化则回到说明页。重复点同一候选返回现有任务，另一候选返回 `STALE_TARGET`。 |
-| `update:defer({ candidateId })` | 仅 Windows 在 `downloading / verifying` 接受。将内存里的自动重启标记置为 false。进入交接后拒绝迟到请求，刷新按钮。 |
+| `update:defer({ candidateId })` | 仅保留旧前端契约；Windows 下载与校验默认不会自动重启。「稍后安装」关闭弹窗并保留已验证包。 |
 | `update:install({ candidateId })` | 仅 Windows 在 `readyToInstall` 接受。重新检查活动工作、签名和摘要，再发起本轮退出准备。 |
 | `update:open-dmg`、`update:reveal-dmg` | 参数同上，仅 macOS 对已验证且仍存在的缓存包有效。打开失败保留 `dmgReady` 和错误信息，找不到文件则清除记录，允许重下。 |
 | `update:state` | 由主进程发给主窗口；先订阅再拉取快照，忽略同一进程内过期 revision，卸载时解绑。下载进度最多每 250 ms 推送一次，切换阶段立即推送。 |
@@ -209,10 +211,10 @@ interface UpdateState {
 | --- | --- |
 | 首次发现 | `idle → checking → upToDate / available / unavailable / error`。检查阶段可并行获取小清单和签名，绝不获取 EXE 或 DMG。只有新版本、来源有效、平台匹配同时成立才为 available。 |
 | 用户开始 | `available → downloading → verifying`。锁定候选，创建新任务标识。Windows 默认 autoRestart 为 true，macOS 始终 false。重试产生新任务，旧回调不得更新状态。 |
-| Windows 已验证 | 先进入 `readyToInstall`。若授权仍有效且无阻塞立即转 `preparingQuit → installing`。拒绝保存或繁忙则清除自动重启授权，带原因退回 readyToInstall，任务结束不自动再试。 |
+| Windows 已验证 | 进入 `readyToInstall`，不自动安装。只有用户点击「立即重启」才进入 `preparingQuit → installing`。拒绝保存或繁忙带原因退回 readyToInstall，任务结束不自动再试。 |
 | Mac 已验证 | `verifying → openingDmg → dmgReady`。应用版本保持不变。失败时不得通过打开父目录以外的任意路径兜底。 |
 | 中断 | 退出应用终止在途请求并释放写句柄。删除本次拥有的未完成文件；异常退出遗留的临时文件在下次初始化清理。首版重试从头下载，不承诺断点续传。 |
-| 再次启动 | 先核对上次交接记录与实际版本，再恢复缓存。实际版本不低于目标即清账；旧版继续运行显示未完成。有效待安装包可回到待重启或已下载，但不得自行安装、打开 DMG 或重放退出授权。 |
+| 再次启动 | 先核对上次交接记录与实际版本，再恢复缓存。实际版本不低于目标即清账；旧版继续运行显示未完成。有效待安装包可回到待安装或已下载，但不得自行安装、打开 DMG 或重放退出授权。未验真的旧发布缓存和历史网络错误不在启动时点亮红标；真实安装失败和校验错误仍可见。 |
 
 检查沿用 10 秒超时。资产流单独设置 30 秒无有效数据超时，收到数据后续期，慢速大包不套用检查超时。响应只接受预期的 HTTP 成功状态，首版从零下载，不拼接分段响应。重定向逐跳校验，初始地址必须来自固定仓库与 tag；仅允许经实际验证的 GitHub 资产 HTTPS 主机，限制 5 跳。限流尊重 Retry-After 或重置时间，不在后台密集重试。正式更新不读取共享 AI 登录 Cookie。
 
@@ -225,6 +227,8 @@ interface UpdateState {
 - [IPC 编排器](../../src/main/ipcHandlers.ts) 持有 Agent、终端、网页下载、导图和拆解实例。用一个只读阻塞查询把所需信息交给更新模块。涉及入口协作时走 [IpcContext](../../src/main/ipc/context.ts)，保持 IPC 域之间无互相导入。只返回原因和数量。检查所有会话及后台 Worker、等待审批和排队工作，不能仅看当前面板或用“存在会话”推断忙碌。
 - [TerminalService](../../src/main/services/TerminalService.ts) 已有 list 与 getProcessTrees，当前查询失败可能得到空数组。进程树无法证明 shell 内建命令已经空闲；对无法明确判断的活动终端，停止自动重启并提示先处理终端，禁止静默结束进程。导图和拆解先看 getTask 的阶段；页面回复采集由渲染层守卫补查，不能把更新下载本身计作用户下载。
 - 通过守卫后再次核对任务和包，确认 NSIS 进程实际启动成功再放行退出。Windows 安装目录必须来自可信的现有安装记录，不接收网页或用户数据拼出的命令参数；不通过 shell 拼接调用。若安装器与现有 will-quit 清理并发导致抢占或强制结束，改为在交接前先收齐未决写入，并验证安装器等待旧进程的行为。主窗口销毁之后的异常由下次启动恢复，不请求第二次安装。
+
+升级退出请求只有在历史队列排空且未发生最终写入失败时才允许通过。同一窗口后一条保存成功不能掩盖先前被放弃的写入；检测到这类失败后，本次会话停用自动退出升级，保留已验签的安装包，供处理保存问题后正常退出并重开应用再用。普通退出路径不变。
 
 ### 发布端交付接口
 

@@ -1,8 +1,71 @@
-import { cpSync, createReadStream, existsSync, statSync } from 'fs'
+import { cpSync, createReadStream, existsSync, readFileSync, statSync } from 'fs'
+import { createPublicKey } from 'crypto'
 import { join, normalize, resolve, sep } from 'path'
 import { defineConfig, type PreloadViteConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import type { BuildOptions, Plugin } from 'vite'
+
+type UpdateBuildMode = 'production' | 'dev-test' | 'package-test'
+
+function readEd25519PublicKey(path: string): string {
+  const pem = readFileSync(path, 'utf8').trim()
+  const key = createPublicKey(pem)
+  if (key.asymmetricKeyType !== 'ed25519') {
+    throw new Error(`更新公钥必须是 Ed25519: ${path}`)
+  }
+  return `${pem}\n`
+}
+
+function createUpdateBuildConfig(): Record<string, unknown> {
+  const rawMode = (process.env.MULTIDECK_OTA_BUILD ?? '').trim()
+  if (rawMode && !['dev-test', 'package-test'].includes(rawMode)) {
+    throw new Error('MULTIDECK_OTA_BUILD 不受支持')
+  }
+  const mode = (rawMode || 'production') as UpdateBuildMode
+
+  if (mode === 'dev-test' || mode === 'package-test') {
+    const keyPath = resolve('scratch/ota-lab/test-public.pem')
+    if (!existsSync(keyPath)) {
+      throw new Error(`测试构建缺少临时公钥: ${keyPath}；请先启动本地更新源`)
+    }
+    return {
+      mode,
+      appId: 'com.multichat.app',
+      repository: 'max-doo/MultiChat-desk',
+      channel: 'stable',
+      apiUrl: 'http://127.0.0.1:18761/repos/max-doo/MultiChat-desk/releases/latest',
+      latestPageUrl: 'http://127.0.0.1:18761/releases/latest',
+      releaseDownloadBase: 'http://127.0.0.1:18761/releases/download',
+      releasePageBase: 'http://127.0.0.1:18761/releases/tag',
+      allowedApiHosts: ['127.0.0.1:18761'],
+      allowedAssetHosts: ['127.0.0.1:18761'],
+      assetProtocol: 'http:',
+      publicKeyPem: readEd25519PublicKey(keyPath),
+      ...(mode === 'package-test' ? { allowedVersions: ['9.8.0', '9.8.1'] } : {})
+    }
+  }
+
+  const configuredKeyPath = process.env.MULTIDECK_UPDATE_PUBLIC_KEY_FILE?.trim()
+  const productionKeyPath = resolve(configuredKeyPath || 'build/update-public-key.pem')
+  const publicKeyPem = existsSync(productionKeyPath)
+    ? readEd25519PublicKey(productionKeyPath)
+    : null
+
+  return {
+    mode: 'production',
+    appId: 'com.multichat.app',
+    repository: 'max-doo/MultiChat-desk',
+    channel: 'stable',
+    apiUrl: 'https://api.github.com/repos/max-doo/MultiChat-desk/releases/latest',
+    latestPageUrl: 'https://github.com/max-doo/MultiChat-desk/releases/latest',
+    releaseDownloadBase: 'https://github.com/max-doo/MultiChat-desk/releases/download',
+    releasePageBase: 'https://github.com/max-doo/MultiChat-desk/releases/tag',
+    allowedApiHosts: ['api.github.com', 'github.com'],
+    allowedAssetHosts: ['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'],
+    assetProtocol: 'https:',
+    publicKeyPem
+  }
+}
 
 /**
  * PDF.js 运行时资源（cMap / 标准字体 / wasm）不属于 import 图，
@@ -75,6 +138,9 @@ function createPdfjsAssetsPlugin(): Plugin {
 
 export default defineConfig({
   main: {
+    define: {
+      __MULTIDECK_OTA_BUILD_CONFIG__: JSON.stringify(createUpdateBuildConfig())
+    },
     build: {
       externalizeDeps: true
     },

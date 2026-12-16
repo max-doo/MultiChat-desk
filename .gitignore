@@ -39,6 +39,7 @@ Thumbs.db
 
 # Secrets
 *.pem
+!/build/update-public-key.pem
 *.pfx
 *.key
 

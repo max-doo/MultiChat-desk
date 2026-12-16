@@ -5,6 +5,7 @@ productName: MultiDeck
 directories:
   output: dist
   buildResources: build
+beforePack: scripts/before-pack.cjs
 
 # 原生模块解压配置（monio-napi 等 .node 文件需要从 asar 解压才能加载）
 asarUnpack:
@@ -104,6 +105,7 @@ win:
 
 # ============ NSIS 安装包配置 ============
 nsis:
+  artifactName: MultiDeck.Setup.${version}.${ext}
   oneClick: false                              # 允许自定义安装路径
   perMachine: false                            # 单用户安装（不需管理员权限）
   allowToChangeInstallationDirectory: true     # 允许用户选择安装目录
@@ -157,6 +159,7 @@ mac:
 
 # ============ DMG 配置 ============
 dmg:
+  artifactName: MultiDeck-${version}-${arch}.${ext}
   sign: false
   contents:
     - x: 130

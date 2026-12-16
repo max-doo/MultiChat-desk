@@ -32,6 +32,13 @@ import type { WorkerRecord, WorkerChangedPayload, WorkerMeta } from '../shared/t
 import type { CliIntegrationStatus } from '../shared/types/cli'
 import type { TaskSplitTask } from '../shared/types/taskSplit'
 import type {
+  AppQuitProblem,
+  AppQuitRequest,
+  AppQuitResponse,
+  UpdateResponse,
+  UpdateState
+} from '../shared/types/update'
+import type {
   BrowserBookmarkAddLinkInput,
   BrowserBookmarkAddShortcutInput,
   BrowserBookmarkCreateFolderInput,
@@ -85,7 +92,7 @@ import type {
   AgentWorkspaceLeaseEvent
 } from '../shared/types/agentRuntime'
 import type { CompressionConfig } from '../shared/types/agentCompression'
-import type { SessionNamingConfig } from '../shared/types/sessionNaming'
+import type { SessionNamingConfigView, SessionNamingBatchResult } from '../shared/types/sessionNaming'
 import type { OfficeEditOpenResult, OfficeEditWriteInput, OfficeEditWriteResult } from '../shared/types/officeEdit'
 import type {
   GenOfficeExportImagesTarget,
@@ -181,23 +188,6 @@ interface GetFileInfoResult {
   error?: string
 }
 
-type UpdateStatus = 'idle' | 'checking' | 'ready' | 'error'
-
-interface UpdateResult {
-  hasUpdate: boolean
-  currentVersion: string
-  latestVersion: string
-  releaseUrl: string
-}
-
-interface UpdateState {
-  status: UpdateStatus
-  result?: UpdateResult
-  lastAttemptAt?: number
-  lastSuccessAt?: number
-  error?: string
-}
-
 interface AgentApprovalRequestWire {
   requestId: string
   sessionId: string
@@ -233,12 +223,17 @@ const api = {
   trayHideMain: () => ipcRenderer.invoke('tray:hide-main'),
   trayQuitApp: () => ipcRenderer.invoke('tray:quit-app'),
   notifyQuitGuardReady: (): void => ipcRenderer.send('app:quit-guard-ready'),
-  onAppQuitRequested: (callback: () => void): (() => void) => {
-    const handler = (): void => callback()
+  onAppQuitRequested: (callback: (request: AppQuitRequest) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, request: AppQuitRequest): void => callback(request)
     ipcRenderer.on('app:quit-requested', handler)
     return () => { ipcRenderer.removeListener('app:quit-requested', handler) }
   },
-  respondAppQuit: (allow: boolean): void => ipcRenderer.send('app:quit-response', allow),
+  respondAppQuit: (requestId: string, allow: boolean, problem?: AppQuitProblem): void => {
+    const response: AppQuitResponse = problem === undefined
+      ? { requestId, allow }
+      : { requestId, allow, problem }
+    ipcRenderer.send('app:quit-response', response)
+  },
   onWindowCloseRequested: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('app:window-close-requested', handler)
@@ -482,10 +477,20 @@ const api = {
 
   openBrowserWindow: (url: string): Promise<void> => ipcRenderer.invoke('open-browser-window', url),
 
-  updateGetState: (): Promise<{ success: boolean; data?: UpdateState; error?: string }> =>
+  updateGetState: (): Promise<UpdateResponse> =>
     ipcRenderer.invoke('update:get-state'),
-  updateCheck: (): Promise<{ success: boolean; data?: UpdateState; error?: string }> =>
+  updateCheck: (): Promise<UpdateResponse> =>
     ipcRenderer.invoke('update:check'),
+  updateStart: (candidateId: string): Promise<UpdateResponse> =>
+    ipcRenderer.invoke('update:start', { candidateId }),
+  updateDefer: (candidateId: string): Promise<UpdateResponse> =>
+    ipcRenderer.invoke('update:defer', { candidateId }),
+  updateInstall: (candidateId: string): Promise<UpdateResponse> =>
+    ipcRenderer.invoke('update:install', { candidateId }),
+  updateOpenDmg: (candidateId: string): Promise<UpdateResponse> =>
+    ipcRenderer.invoke('update:open-dmg', { candidateId }),
+  updateRevealDmg: (candidateId: string): Promise<UpdateResponse> =>
+    ipcRenderer.invoke('update:reveal-dmg', { candidateId }),
   onUpdateStateChange: (callback: (state: UpdateState) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, updateState: UpdateState): void => callback(updateState)
     ipcRenderer.on('update:state', listener)

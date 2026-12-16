@@ -19,10 +19,18 @@ import {
   KB_PRIMARY_WIDTH_MIN
 } from '../store/workbenchStore'
 import { computeWorkbenchLayout } from '../utils/workbenchLayoutWidth'
-import { openUpdateRelease, useUpdateReminder } from '../hooks/useUpdateState'
+import {
+  hasUpdateCandidate,
+  isUpdateProgressPhase,
+  openUpdateModal,
+  updatePercent,
+  useUpdateState
+} from '../hooks/useUpdateState'
+import { useUpdateBadgeDismissal } from '../hooks/useUpdateBadgeDismissal'
 import CustomContextMenu from './CustomContextMenu'
 import WebClipContextFlow from './webclip/WebClipContextFlow'
 import VersionOnboardingModal from './VersionOnboardingModal'
+import UpdateModal from './UpdateModal'
 import FreeTopPill from './free-workbench/chrome/FreeTopPill'
 import { AgentSettingsDialog } from './workbench/agent/AgentSettingsDialog'
 import { useAgentSettingsDialogStore } from '../store/agentSettingsDialogStore'
@@ -240,22 +248,173 @@ function WorkbenchPaneToggles(): JSX.Element {
   )
 }
 
-function UpdateBadge({ className = '' }: { className?: string }): JSX.Element | null {
-  const { hasUpdate, releaseUrl } = useUpdateReminder()
-  if (!hasUpdate) return null
+function UpdateBadge({
+  className = '',
+  hidden,
+  onDismiss
+}: {
+  className?: string
+  hidden: boolean
+  onDismiss: () => void
+}): JSX.Element | null {
+  const state = useUpdateState()
+  const showProgress = isUpdateProgressPhase(state.phase)
+  if (!hasUpdateCandidate(state) || (hidden && !showProgress)) return null
+  if (
+    state.phase === 'unavailable' &&
+    (state.problem?.code === 'STALE_TARGET' ||
+      state.problem?.code === 'CHECK_FAILED' ||
+      state.problem?.code === 'RATE_LIMITED')
+  ) return null
+
+  const percent = updatePercent(state)
+  let icon: 'arrow_upward' | 'download' | 'refresh' | 'check' | 'warning' = 'arrow_upward'
+  let label = '更新'
+  let title = '发现新版本，查看更新'
+  let toneClass =
+    'border-red-200 bg-red-50 text-red-500 hover:bg-red-100 dark:border-white/10 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25'
+  let disabled = false
+
+  switch (state.phase) {
+    case 'downloading':
+      icon = 'download'
+      label = percent === null ? '下载中' : `${percent}%`
+      title = '正在下载更新，查看进度'
+      toneClass =
+        'border-blue-200 bg-blue-50 text-primary hover:bg-blue-100 dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+      break
+    case 'verifying':
+      icon = 'refresh'
+      label = '校验中'
+      title = '正在校验更新包，查看进度'
+      toneClass =
+        'border-blue-200 bg-blue-50 text-primary hover:bg-blue-100 dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+      break
+    case 'readyToInstall':
+    case 'preparingQuit':
+      icon = 'check'
+      label = '待安装'
+      title = '更新已就绪，查看详情'
+      toneClass =
+        'border-blue-200 bg-blue-50 text-primary hover:bg-blue-100 dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+      break
+    case 'installing':
+      icon = 'refresh'
+      label = '安装中'
+      title = '正在启动安装程序'
+      toneClass =
+        'border-blue-200 bg-blue-50 text-primary dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300'
+      disabled = true
+      break
+    case 'openingDmg':
+      icon = 'refresh'
+      label = '打开中'
+      title = '正在打开 DMG'
+      toneClass =
+        'border-blue-200 bg-blue-50 text-primary hover:bg-blue-100 dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+      break
+    case 'dmgReady':
+      icon = 'download'
+      label = '已下载'
+      title = 'DMG 已下载，查看详情'
+      toneClass =
+        'border-blue-200 bg-blue-50 text-primary hover:bg-blue-100 dark:border-white/10 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+      break
+    case 'error':
+    case 'unavailable':
+      icon = 'warning'
+      label = '更新失败'
+      title = state.problem?.reason ?? '更新失败，查看详情'
+      break
+  }
+  const canDismiss = !showProgress
 
   return (
-    <button
-      type="button"
-      title="发现新版本，打开下载页面"
-      aria-label="发现新版本，打开下载页面"
-      onClick={() => openUpdateRelease(releaseUrl)}
-      className={`no-drag flex h-5 shrink-0 items-center gap-0.5 rounded-full border border-red-200 bg-red-50 px-1.5 text-tiny font-semibold text-red-500 transition-colors hover:bg-red-100 dark:border-white/10 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25 ${className}`}
-    >
-      <AppIcon name="arrow_upward" size={12} />
-      <span>更新</span>
-    </button>
+    <div className={`relative flex h-5 shrink-0 items-center ${canDismiss ? 'pr-[18px]' : ''} ${className}`}>
+      <button
+        type="button"
+        title={title}
+        aria-label={`${title}，打开更新详情`}
+        aria-haspopup="dialog"
+        disabled={disabled}
+        onClick={(event) => openUpdateModal(event.currentTarget)}
+        className={`no-drag flex h-5 shrink-0 items-center gap-0.5 rounded-full border px-1.5 text-tiny font-semibold transition-colors disabled:cursor-default ${toneClass}`}
+      >
+        <AppIcon name={icon} size={12} />
+        <span className="tabular-nums">{label}</span>
+      </button>
+      {canDismiss && (
+        <button
+          type="button"
+          title="隐藏 3 天"
+          aria-label="隐藏更新提醒 3 天"
+          onClick={onDismiss}
+          className="no-drag absolute right-0 -top-1.5 z-10 flex h-4 w-4 items-center justify-center rounded-full border border-black/10 bg-white/60 text-text-secondary transition-colors hover:bg-white/90 hover:text-text-primary focus-visible:bg-white/90 focus-visible:text-text-primary dark:border-white/15 dark:bg-neutral-700/60 dark:text-gray-300 dark:hover:bg-neutral-600/90 dark:hover:text-gray-100 dark:focus-visible:bg-neutral-600/90 dark:focus-visible:text-gray-100"
+        >
+          <AppIcon name="close" size={12} />
+        </button>
+      )}
+    </div>
   )
+}
+
+function UpdateBadgeHiddenToast({
+  onOpenSettings,
+  onDismiss
+}: {
+  onOpenSettings: () => void
+  onDismiss: () => void
+}): JSX.Element {
+  useEffect(() => {
+    const timer = window.setTimeout(onDismiss, 8000)
+    return () => window.clearTimeout(timer)
+  }, [onDismiss])
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="notification-popup fixed bottom-6 left-1/2 z-popover flex -translate-x-1/2 items-center gap-3 rounded-xl border border-black/10 bg-white/95 px-4 py-2.5 text-label text-text-primary shadow-float backdrop-blur-md dark:border-white/10 dark:bg-neutral-800/95 dark:text-gray-100"
+    >
+      <AppIcon name="info" size={16} className="shrink-0 text-primary" />
+      <span>已隐藏更新提醒 3 天</span>
+      <button
+        type="button"
+        onClick={onOpenSettings}
+        className="shrink-0 font-medium text-primary hover:underline"
+      >
+        前往设置更新
+      </button>
+    </div>
+  )
+}
+
+function UpdateBadgeRevealOnProgress({
+  hidden,
+  onReveal
+}: {
+  hidden: boolean
+  onReveal: () => void
+}): null {
+  const state = useUpdateState()
+  const shouldReveal = hidden && isUpdateProgressPhase(state.phase)
+  useEffect(() => {
+    if (shouldReveal) onReveal()
+  }, [onReveal, shouldReveal])
+  return null
+}
+
+function UpdateQuitFreeze(): null {
+  const state = useUpdateState()
+  const frozen = state.phase === 'preparingQuit'
+  useEffect(() => {
+    const root = document.getElementById('root')
+    if (!root) return
+    if (frozen) root.setAttribute('inert', '')
+    else root.removeAttribute('inert')
+    return () => root.removeAttribute('inert')
+  }, [frozen])
+  return null
 }
 
 /**
@@ -265,10 +424,16 @@ function UpdateBadge({ className = '' }: { className?: string }): JSX.Element | 
 function Layout({ children }: LayoutProps): JSX.Element {
   const [isWindowMaximized, setIsWindowMaximized] = useState(false)
   const [snapFlyoutOpen, setSnapFlyoutOpen] = useState(false)
+  const [updateBadgeToastVisible, setUpdateBadgeToastVisible] = useState(false)
   const snapOpenTimerRef = useRef<number | null>(null)
   const snapCloseTimerRef = useRef<number | null>(null)
 
-  const { displayMode, setDisplayMode, resetPaneRatios, openSettings, closeSettings, settingsReturnPage, setHistoryOpen, productMode, setProductMode, currentPage, isNewSession, textInserted, activeModels, debateState } = useAppStore()
+  const { displayMode, setDisplayMode, resetPaneRatios, openSettings, closeSettings, settingsReturnPage, setHistoryOpen, productMode, setProductMode, currentPage, setCurrentPage, isNewSession, textInserted, activeModels, debateState } = useAppStore()
+  const {
+    hidden: updateBadgeHidden,
+    dismissForThreeDays: dismissUpdateBadgeForThreeDays,
+    clearDismissal: clearUpdateBadgeDismissal
+  } = useUpdateBadgeDismissal()
   const productModeConfig = useAppStore((s) => s.productModeConfig)
   const visibleProductModes = productModeConfig.order.filter(m => !productModeConfig.hidden.includes(m))
   const agentSettingsOpen = useAgentSettingsDialogStore((s) => s.isOpen)
@@ -295,6 +460,16 @@ function Layout({ children }: LayoutProps): JSX.Element {
   const dragFrameRef = useRef<number | null>(null)
   const dragMovePendingRef = useRef(false)
   const productModeSwitchRef = useRef(false)
+
+  const handleDismissUpdateBadge = useCallback(() => {
+    dismissUpdateBadgeForThreeDays()
+    setUpdateBadgeToastVisible(true)
+  }, [dismissUpdateBadgeForThreeDays])
+  const dismissUpdateBadgeToast = useCallback(() => setUpdateBadgeToastVisible(false), [])
+  const openUpdateSettingsFromToast = useCallback(() => {
+    setUpdateBadgeToastVisible(false)
+    openSettings('about')
+  }, [openSettings])
 
   const isWorkbenchView = currentPage === 'main' && productMode === 'workbench'
   // 只绑 sidebarOpen 与 WorkbenchPage.sidebarVisible 对齐：零实例空态类型选择器
@@ -444,12 +619,13 @@ function Layout({ children }: LayoutProps): JSX.Element {
       }
 
       setProductMode(nextMode)
+      if (currentPage === 'summary') setCurrentPage('main')
       if (nextMode === 'debate') {
         setDisplayMode('two')
         resetPaneRatios()
       }
     },
-    [productMode, resetPaneRatios, setDisplayMode, setProductMode]
+    [productMode, resetPaneRatios, setDisplayMode, setProductMode, currentPage, setCurrentPage]
   )
 
   useEffect(() => {
@@ -610,7 +786,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
   const modeSwitcher = (
     <div
       ref={modeSwitcherRef}
-      className={`flex items-center p-0.5 bg-gray-200/60 dark:bg-gray-700/60 rounded-lg text-xs gap-0.5 no-drag shrink-0 ${currentPage === 'summary' || debateState.phase === 'running' || debateState.phase === 'paused' ? 'opacity-50 pointer-events-none' : ''}`}
+      className={`flex items-center p-0.5 bg-gray-200/60 dark:bg-gray-700/60 rounded-lg text-xs gap-0.5 no-drag shrink-0 ${debateState.phase === 'running' || debateState.phase === 'paused' ? 'opacity-50 pointer-events-none' : ''}`}
     >
       {visibleProductModes.map(mode => {
         const meta = PRODUCT_MODE_LABELS[mode]
@@ -781,7 +957,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
                 >
                   <div className="flex-1 min-w-[4px] h-full drag-region" />
                   <div className="flex items-center gap-1 shrink-0 no-drag">
-                    <UpdateBadge />
+                    <UpdateBadge hidden={updateBadgeHidden} onDismiss={handleDismissUpdateBadge} />
                     <WorkbenchPaneToggles />
                     {window.api.platform === 'darwin' && renderEntryButtons(rightPaneDisplayWidth < 360)}
                   </div>
@@ -795,7 +971,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
                 }`}
               >
                 <div className="flex items-center gap-1 shrink-0 no-drag">
-                  <UpdateBadge />
+                  <UpdateBadge hidden={updateBadgeHidden} onDismiss={handleDismissUpdateBadge} />
                   <WorkbenchPaneToggles />
                   {window.api.platform === 'darwin' && renderEntryButtons(!isWideWindow)}
                 </div>
@@ -863,12 +1039,12 @@ function Layout({ children }: LayoutProps): JSX.Element {
 
             {window.api.platform === 'win32' ? (
               <div className="relative z-20 -mr-4 flex h-full min-w-[138px] items-center justify-end drag-region">
-                <UpdateBadge className="mr-2" />
+                <UpdateBadge className="mr-2" hidden={updateBadgeHidden} onDismiss={handleDismissUpdateBadge} />
                 {windowsCaptionButtons}
               </div>
             ) : (
               <div className="relative z-10 min-w-[120px] drag-region h-full flex items-center justify-end gap-1">
-                <UpdateBadge />
+                <UpdateBadge hidden={updateBadgeHidden} onDismiss={handleDismissUpdateBadge} />
                 {currentPage !== 'settings' && renderEntryButtons(false)}
               </div>
             )}
@@ -881,6 +1057,15 @@ function Layout({ children }: LayoutProps): JSX.Element {
       <CustomContextMenu />
       <WebClipContextFlow />
       <VersionOnboardingModal />
+      <UpdateModal />
+      {updateBadgeToastVisible && (
+        <UpdateBadgeHiddenToast
+          onOpenSettings={openUpdateSettingsFromToast}
+          onDismiss={dismissUpdateBadgeToast}
+        />
+      )}
+      <UpdateBadgeRevealOnProgress hidden={updateBadgeHidden} onReveal={clearUpdateBadgeDismissal} />
+      <UpdateQuitFreeze />
       <AgentSettingsDialog isOpen={agentSettingsOpen} onClose={closeAgentSettings} />
     </div>
   )

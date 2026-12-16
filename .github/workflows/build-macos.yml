@@ -40,6 +40,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
+      - name: Test the DMG verifier
+        run: node --test tests/macos/verify-dmg.test.mjs
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -53,15 +56,24 @@ jobs:
       - name: Package DMG
         run: pnpm exec electron-builder --mac dmg --${{ matrix.arch }} --config electron-builder.yml --publish never
 
-      - name: Write checksum
-        run: shasum -a 256 dist/*.dmg | tee "dist/SHA256SUMS-macos-${{ matrix.arch }}.txt"
+      - name: Verify DMG contents
+        id: verify_dmg
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          dmg="dist/MultiDeck-${version}-${EXPECTED_ARCH}.dmg"
+          node scripts/verify-macos-dmg.mjs "$dmg" "$EXPECTED_ARCH" "$version"
+          shasum -a 256 "$dmg" > "dist/SHA256SUMS-macos-${EXPECTED_ARCH}.txt"
+          printf 'dmg=%s\n' "$dmg" >> "$GITHUB_OUTPUT"
 
       - name: Upload DMG
         uses: actions/upload-artifact@v4
         with:
           name: MultiDeck-macOS-${{ matrix.arch }}
           path: |
-            dist/*.dmg
+            ${{ steps.verify_dmg.outputs.dmg }}
             dist/SHA256SUMS-macos-${{ matrix.arch }}.txt
           if-no-files-found: error
           retention-days: 7
