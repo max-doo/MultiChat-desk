@@ -613,7 +613,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
 
               {/* markdown 富文本内核（BlockNote/TipTap）：载入/同步/保真链全在内部，
                   占位提示由内核块级 placeholder 承载 */}
-              <MarkdownEditor anchorElem={floatingAnchorElem} foldAdapter={headingFoldAdapter} />
+              <MarkdownEditor anchorElem={floatingAnchorElem} foldAdapter={headingFoldAdapter} findOpen={findOpen} />
             </div>
 
             {/* MarginNotes 旁注栏（TipTap 迁移版）：stageRef 传参模式照 GitGutter；
@@ -650,7 +650,9 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
         replaceFocus={findReplaceFocus}
         onClose={() => setFindOpen(false)}
         canReplace={true}
-        onRevealMatch={(start, end) => revealRangeInMarkdownEditor(start, end)}
+        onRevealMatch={(start, end) =>
+          markdownKernel ? revealRangeInMarkdownEditor(markdownKernel.editor, start, end) : false
+        }
       />
       <WorkbenchStatusPill />
     </div>

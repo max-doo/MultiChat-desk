@@ -1641,18 +1641,22 @@ function isDeletedPath(target: string, deletedPaths: readonly string[]): boolean
 }
 
 /** 删除后接管编辑器的文件：先向后取同序位的幸存文件，没有则向前取 */
-function pickNextActiveFile(
+function pickAdjacentFileInDirectory(
   flat: WorkbenchFileNode[],
   activePath: string,
   deletedPaths: readonly string[]
 ): string | null {
   const index = flat.findIndex(node => node.path === activePath)
   if (index < 0) return null
+  const parentOf = (path: string): string => path.slice(0, path.lastIndexOf('/') + 1)
+  const parent = parentOf(activePath)
+  const canOpen = (path: string): boolean =>
+    parentOf(path) === parent && !isDeletedPath(path, deletedPaths)
   for (let i = index + 1; i < flat.length; i++) {
-    if (!isDeletedPath(flat[i].path, deletedPaths)) return flat[i].path
+    if (canOpen(flat[i].path)) return flat[i].path
   }
   for (let i = index - 1; i >= 0; i--) {
-    if (!isDeletedPath(flat[i].path, deletedPaths)) return flat[i].path
+    if (canOpen(flat[i].path)) return flat[i].path
   }
   return null
 }
@@ -1733,8 +1737,31 @@ function restoreActiveFileState(
     conflictDiskContent: snapshot.conflictDiskContent
   })
   if (snapshot.activeFilePath) {
-    void window.api.storeSet('workbench_lastActiveFilePath', snapshot.activeFilePath)
+    void storeSetPref('workbench_lastActiveFilePath', snapshot.activeFilePath)
   }
+}
+
+async function finishDeletedTabSelection(
+  workspacePath: string,
+  hitsActive: boolean,
+  adjacentPath: string | null
+): Promise<void> {
+  const state = store.getState()
+  if (state.workspacePath !== workspacePath) return
+  if (hitsActive && !state.activeTabPath && !state.openingFilePath) {
+    const target = pickFallbackTabPath(state.openTabs, state.mruTabOrder) || adjacentPath
+    if (target) await state.activateTab(target)
+
+    const current = store.getState()
+    if (current.workspacePath !== workspacePath) return
+    if (!current.activeTabPath && !current.openingFilePath) {
+      const error = current.error
+      await current.createNewTab()
+      if (error) store.setState({ error })
+    }
+  }
+  const current = store.getState()
+  persistWorkspaceTabs(workspacePath, current.openTabs, current.activeTabPath)
 }
 
 /**
@@ -4513,12 +4540,11 @@ async function reconcileActiveFileWithTree(
     } = get()
     if (!workspacePath) return false
 
-    // 删除前按当前排序拍平文件列表，预取被删文件的后继者，删除后自动打开。
-    // 覆盖两种情形：被删项即当前文件；被删目录包含当前文件。
+    // 保留删除前的位置，用于在同目录中寻找下一个或上一个文件。
     const deletedPaths = [relativePath]
     const hitsActive = !!activeFilePath && isDeletedPath(activeFilePath, deletedPaths)
     const nextFilePath = hitsActive && activeFilePath
-      ? pickNextActiveFile(flattenSortedFiles(fileTree, fileSort), activeFilePath, deletedPaths)
+      ? pickAdjacentFileInDirectory(flattenSortedFiles(fileTree, fileSort), activeFilePath, deletedPaths)
       : null
     const previousTree = fileTree
     const activeSnapshot = {
@@ -4563,6 +4589,7 @@ async function reconcileActiveFileWithTree(
 
     try {
       const res = await window.api.workbench.deleteNode(workspacePath, relativePath)
+      if (get().workspacePath !== workspacePath) return res.success
       if (res.success) {
         const remainingTabs = get().openTabs.filter((t) => !isUnderAnyPath(t.path, deletedPaths))
         const nextMru = get().mruTabOrder.filter((p) => !isUnderAnyPath(p, deletedPaths))
@@ -4573,26 +4600,23 @@ async function reconcileActiveFileWithTree(
           closedTabHistory: nextClosed
         })
         await get().loadFileTree()
-        // 当前文件被删时优先切到剩余打开标签，其次相邻文件；无任何文件则停在空状态
-        const tabFallback = hitsActive ? pickFallbackTabPath(remainingTabs, nextMru) : null
-        const targetNext = tabFallback || nextFilePath
-        if (targetNext) {
-          const opened = await get().activateTab(targetNext)
-          if (!opened) void storeDeletePref('workbench_lastActiveFilePath')
-        } else if (hitsActive) {
-          persistWorkspaceTabs(workspacePath, remainingTabs, null)
-        }
+        await finishDeletedTabSelection(workspacePath, hitsActive, nextFilePath)
         return true
       } else {
         propagateRepoPatch({ fileTree: previousTree })
-        if (hitsActive) restoreActiveFileState(activeSnapshot)
+        if (hitsActive && !get().activeTabPath && !get().openingFilePath) {
+          restoreActiveFileState(activeSnapshot)
+        }
         set({ error: res.error || '删除失败' })
         return false
       }
     } catch (err) {
+      if (get().workspacePath !== workspacePath) return false
       const msg = err instanceof Error ? err.message : String(err)
       propagateRepoPatch({ fileTree: previousTree })
-      if (hitsActive) restoreActiveFileState(activeSnapshot)
+      if (hitsActive && !get().activeTabPath && !get().openingFilePath) {
+        restoreActiveFileState(activeSnapshot)
+      }
       set({ error: `删除操作异常: ${msg}` })
       return false
     }
@@ -4895,8 +4919,7 @@ async function reconcileActiveFileWithTree(
 
   /**
    * 批量删除（移至回收站）。
-   * 交互对齐 VSCode：确认后节点立即从树里消失，编辑器马上切到相邻文件，
-   * 真正的磁盘删除在后台进行，结束后用一次整树重扫收敛结果。
+   * 确认后节点立即从树里消失，磁盘删除结束后重扫文件树并更新标签。
    * 失败项回滚到树里并提示，避免界面与磁盘长期不一致。
    */
   deleteNodes: async (relativePaths: string[]) => {
@@ -4925,9 +4948,6 @@ async function reconcileActiveFileWithTree(
     if (!targets.length) return false
 
     const hitsActive = !!activeFilePath && isDeletedPath(activeFilePath, targets)
-    const nextFilePath = hitsActive && activeFilePath
-      ? pickNextActiveFile(flattenSortedFiles(fileTree, fileSort), activeFilePath, targets)
-      : null
     const previousTree = fileTree
     const activeSnapshot = {
       activeFilePath,
@@ -4945,8 +4965,9 @@ async function reconcileActiveFileWithTree(
     /** 整体失败时把编辑器连同树一起还原，避免内容消失但文件还在磁盘上 */
     const restoreOnFailure = (): void => {
       propagateRepoPatch({ fileTree: previousTree })
-      if (!hitsActive) return
-      restoreActiveFileState(activeSnapshot)
+      if (hitsActive && !get().activeTabPath && !get().openingFilePath) {
+        restoreActiveFileState(activeSnapshot)
+      }
     }
 
     // 乐观移除：先让界面响应，再等磁盘结果
@@ -4977,6 +4998,7 @@ async function reconcileActiveFileWithTree(
 
     try {
       const res = await window.api.workbench.deleteNodes(workspacePath, targets)
+      if (get().workspacePath !== workspacePath) return res.success && res.data?.failed.length === 0
       if (!res.success || !res.data) {
         restoreOnFailure()
         set({ error: res.error || '删除失败' })
@@ -4991,8 +5013,6 @@ async function reconcileActiveFileWithTree(
         if (hitsActive && activeFilePath && isDeletedPath(activeFilePath, failedPaths)) {
           restoreOnFailure()
         }
-        const first = res.data.failed[0]
-        set({ error: `${failedPaths.length} 项删除失败（${first.path}: ${first.error}）` })
       }
 
       const deletedSuccessful = targets.filter((t) => !failedPaths.includes(t))
@@ -5008,18 +5028,18 @@ async function reconcileActiveFileWithTree(
       }
 
       await get().loadFileTree()
-      if (hitsActive && !get().activeFilePath) {
-        const tabFallback = pickFallbackTabPath(get().openTabs, get().mruTabOrder)
-        const targetNext = tabFallback || nextFilePath
-        if (targetNext) {
-          const opened = await get().activateTab(targetNext)
-          if (!opened) void storeDeletePref('workbench_lastActiveFilePath')
-        } else {
-          persistWorkspaceTabs(workspacePath, get().openTabs, null)
-        }
+      const deletedActive = !!activeFilePath && isDeletedPath(activeFilePath, deletedSuccessful)
+      const nextFilePath = deletedActive
+        ? pickAdjacentFileInDirectory(flattenSortedFiles(fileTree, fileSort), activeFilePath, deletedSuccessful)
+        : null
+      await finishDeletedTabSelection(workspacePath, deletedActive, nextFilePath)
+      if (failedPaths.length && get().workspacePath === workspacePath) {
+        const first = res.data.failed[0]
+        set({ error: `${failedPaths.length} 项删除失败（${first.path}: ${first.error}）` })
       }
       return failedPaths.length === 0
     } catch (err) {
+      if (get().workspacePath !== workspacePath) return false
       const msg = err instanceof Error ? err.message : String(err)
       restoreOnFailure()
       set({ error: `删除操作异常: ${msg}` })
@@ -6655,7 +6675,7 @@ async function reconcileActiveFileWithTree(
 
     const hitsActive = activeFilePath === relativePath
     const nextFilePath = hitsActive && activeFilePath
-      ? pickNextActiveFile(flattenSortedFiles(fileTree, fileSort), activeFilePath, [relativePath])
+      ? pickAdjacentFileInDirectory(flattenSortedFiles(fileTree, fileSort), activeFilePath, [relativePath])
       : null
     const activeSnapshot = {
       activeFilePath,
@@ -6706,9 +6726,12 @@ async function reconcileActiveFileWithTree(
         res.success && res.data
           ? res.data
           : { success: false, failure: 'failed' as const, error: res.error || '移入回收站失败' }
+      if (get().workspacePath !== workspacePath) return result
 
       if (!result.success) {
-        if (hitsActive) restoreActiveFileState(activeSnapshot)
+        if (hitsActive && !get().activeTabPath && !get().openingFilePath) {
+          restoreActiveFileState(activeSnapshot)
+        }
         get().setGitNotice({ tone: 'error', message: result.error || '移入回收站失败' })
         return result
       }
@@ -6724,18 +6747,14 @@ async function reconcileActiveFileWithTree(
 
       await get().loadFileTree({ skipGitStatus: true })
       await get().refreshGitStatus()
-      const targetNext = hitsActive ? (pickFallbackTabPath(remainingTabs, nextMru) || nextFilePath) : null
-      if (targetNext) {
-        const opened = await get().activateTab(targetNext)
-        if (!opened) void storeDeletePref('workbench_lastActiveFilePath')
-      } else if (hitsActive) {
-        persistWorkspaceTabs(workspacePath, remainingTabs, null)
-      }
+      await finishDeletedTabSelection(workspacePath, hitsActive, nextFilePath)
       get().setGitNotice({ tone: 'info', message: '已移至系统回收站' })
       return result
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      if (hitsActive) restoreActiveFileState(activeSnapshot)
+      if (get().workspacePath === workspacePath && hitsActive && !get().activeTabPath && !get().openingFilePath) {
+        restoreActiveFileState(activeSnapshot)
+      }
       get().setGitNotice({ tone: 'error', message })
       return { success: false, failure: 'failed', error: message }
     } finally {
