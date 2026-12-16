@@ -5,7 +5,7 @@
  * - 定位随包分发的 Agent Skill 目录
  * PATH 注册由安装包 build/installer.nsh 的复选框负责首装，卸载时自动移除；
  * 安装包每次安装写入 cli/.install-stamp 标记，用于让 Agent Skill 引导在覆盖安装后重新弹出；
- * 本模块只覆盖"未勾选/便携版手动补挂"与状态展示。
+ * 本模块只覆盖"安装时未勾选 PATH 的手动补挂"与状态展示。
  */
 import { app, shell } from 'electron'
 import { execFile } from 'child_process'
@@ -126,7 +126,7 @@ export async function dismissCliHint(store: Store<Record<string, unknown>>): Pro
 
 /**
  * 在数据目录（daemon.token 同目录）写 cli.json 入口指示文件。
- * Agent/脚本进程无需 PATH 或注册表即可定位 CLI 与 Skill 目录；覆盖安装版、便携版与 dev。
+ * Agent/脚本进程无需 PATH 或注册表即可定位 CLI 与 Skill 目录；覆盖安装版与 dev。
  */
 export async function writeCliManifest(dataPath: string): Promise<void> {
   try {
@@ -149,7 +149,7 @@ export async function writeCliManifest(dataPath: string): Promise<void> {
  */
 export async function addCliDirToPath(): Promise<void> {
   const cliDir = getCliDir()
-  if (!cliDir) throw new Error('仅 Windows 安装版/便携版支持自动加入 PATH')
+  if (!cliDir) throw new Error('仅 Windows 安装版支持自动加入 PATH')
 
   const script = [
     'param([Parameter(Mandatory=$true)][string]$Dir)',

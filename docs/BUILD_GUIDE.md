@@ -52,16 +52,15 @@ pnpm run build
 
 ## 🚀 快速开始
 
-### 推荐：一键构建所有版本
+### 推荐：一键构建 Windows 安装包
 
 ```bash
-pnpm run build:win:all
+pnpm run build:win
 ```
 
 **输出文件：**
-- 输出目录以 `electron-builder.yml` 的 `directories.output` 为准（本仓库当前默认：`dist-build-run/`）
-- `dist-build-run/MultiDeck Setup 1.0.0.exe` - 安装版（NSIS）
-- `dist-build-run/MultiDeck-Portable-1.0.0.zip` - 便携版（ZIP）
+- 输出目录以 `electron-builder.yml` 的 `directories.output` 为准（本仓库当前默认：`dist/`）
+- `dist/MultiDeck.Setup.<version>.exe` - 安装版（NSIS）
 
 **耗时：** 约 3-5 分钟（取决于机器性能）
 
@@ -108,10 +107,8 @@ pnpm run dev:instance b # 实例 b，可与 a 并存
 
 | 命令 | 说明 | 输出 | 耗时 |
 |------|------|------|------|
-| `pnpm run build:win` | 构建所有 Windows 版本 | NSIS + Portable + ZIP | ~5分钟 |
-| `pnpm run build:win:nsis` | 只构建安装版 | MultiDeck Setup 1.0.0.exe | ~3分钟 |
-| `pnpm run build:win:portable` | 只构建便携版 | MultiDeck-Portable-1.0.0.zip | ~3分钟 |
-| `pnpm run build:win:all` | 构建安装版和便携版 | Setup + Portable | ~4分钟 |
+| `pnpm run build:win` | 构建 Windows 安装版 | MultiDeck.Setup.<version>.exe | ~3分钟 |
+| `pnpm run build:win:nsis` | 只构建安装版 | MultiDeck.Setup.<version>.exe | ~3分钟 |
 
 ### 其他平台命令
 
@@ -128,18 +125,13 @@ pnpm run build:linux
 ```bash
 # 清理存储的配置（用于测试）
 pnpm run clean:store
-
-# 生成便携版标记文件
-pnpm run add-portable-marker
 ```
 
 ---
 
-## 🎯 两种打包模式
+## 🎯 Windows 打包模式
 
-MultiDeck 支持两种打包模式，满足不同用户需求：
-
-### 1️⃣ 安装版（NSIS）- 推荐大多数用户
+### 安装版（NSIS）
 
 **特点：**
 - ✅ 符合 Windows 标准安装流程
@@ -169,44 +161,6 @@ pnpm run build:win:nsis
 
 ---
 
-### 2️⃣ 便携版（Portable）- 特殊需求用户
-
-**特点：**
-- ✅ 无需安装，解压即用
-- ✅ 数据存储在程序目录，真正便携
-- ✅ 可放在 U 盘、移动硬盘运行
-- ✅ 多版本可共存
-- ✅ 不写入注册表
-
-**数据存储位置：**
-```
-MultiDeck-Portable-1.0.0\
-├── MultiDeck.exe
-├── resources\
-│   ├── app.asar
-│   ├── portable.txt    # 便携模式标记文件
-│   └── data\           # 用户数据（自动创建）
-│       ├── config.json
-│       ├── Session\
-│       ├── Cache\
-│       └── logs\
-└── ...
-```
-
-**适合场景：**
-- 需要在多台电脑间移动使用
-- U 盘/移动硬盘运行
-- 企业环境无安装权限
-- 临时使用或测试
-- 多版本共存
-
-**构建命令：**
-```bash
-pnpm run build:win:portable
-```
-
----
-
 ## 🔧 打包流程
 
 ### 完整打包流程（推荐）
@@ -229,8 +183,8 @@ npm install
 # 5. 更新版本号（如果需要）
 # 编辑 package.json 中的 version 字段
 
-# 6. 构建所有版本
-pnpm run build:win:all
+# 6. 构建安装版
+pnpm run build:win:nsis
 
 # 7. 检查输出
 ls -lh dist-build-run/
@@ -254,8 +208,8 @@ npm install
 # 5. 更新版本号（如果需要）
 # 编辑 package.json 中的 version 字段
 
-# 6. 构建所有版本
-pnpm run build:win:all
+# 6. 构建安装版
+pnpm run build:win:nsis
 
 # 7. 检查输出
 Get-ChildItem dist-build-run
@@ -274,26 +228,11 @@ pnpm run build
 - `out/preload/` - 预加载脚本
 - `out/renderer/` - 渲染进程代码
 
-#### 步骤 2: 生成便携版标记（仅便携版需要）
-
-```bash
-pnpm run add-portable-marker
-```
-
-**效果：**
-- 创建/更新 `build/portable.txt`
-- 显示构建信息和版本号
-
-#### 步骤 3: 打包
+#### 步骤 2: 打包
 
 **安装版：**
 ```bash
 electron-builder --win nsis --config electron-builder.yml
-```
-
-**便携版：**
-```bash
-electron-builder --win zip --config electron-builder-portable.yml
 ```
 
 ---
@@ -307,9 +246,7 @@ electron-builder --win zip --config electron-builder-portable.yml
 ls -lh dist-build-run/
 
 # 应该看到：
-# MultiDeck Setup 1.0.0.exe        (安装版)
-# MultiDeck-Portable-1.0.0.zip     (便携版)
-# MultiDeck-1.0.0-win.zip          (可选)
+# MultiDeck.Setup.<version>.exe    (安装版)
 ```
 
 ### 2. 验证安装版
@@ -325,7 +262,6 @@ ls -lh dist-build-run/
 2. 按 `F12` 打开开发者工具
 3. 查看控制台日志：
    ```
-   [Main] 运行模式: 💿 安装版
    [Main] 数据目录: C:\Users\YourName\AppData\Roaming\MultiDeck
    ```
 
@@ -345,42 +281,7 @@ ls -lh dist-build-run/
 - ✅ 开始菜单中可以搜索到 "MultiDeck"
 - ✅ 如果结束页勾选了“固定到任务栏”，任务栏会出现固定项（可能受系统策略影响）
 
-### 3. 验证便携版
-
-#### 解压测试
-1. 解压 `MultiDeck-Portable-1.0.0.zip` 到测试目录
-2. 双击 `MultiDeck.exe` 运行
-
-#### 标记文件验证
-检查 `resources/` 目录：
-```bash
-# 应该存在这个文件
-resources/portable.txt
-```
-
-#### 运行验证
-1. 双击 `MultiDeck.exe`
-2. 按 `F12` 打开开发者工具
-3. 查看控制台日志：
-   ```
-   [Portable] 运行模式: 便携版
-   [Portable] 数据目录: [程序目录]\resources\data
-   [Main] 运行模式: 🎒 便携版
-   ```
-
-#### 数据目录验证
-1. 首次运行后，检查程序目录
-2. 应该自动创建：
-   ```
-   resources\
-     └── data\
-         ├── config.json
-         ├── Session\
-         ├── Cache\
-         └── logs\
-   ```
-
-### 4. 功能测试清单
+### 3. 功能测试清单
 
 #### 基础功能
 - [ ] 应用正常启动
@@ -427,7 +328,7 @@ resources/portable.txt
 ## [1.0.1] - 2025-12-26
 
 ### 新增
-- 便携版支持
+- 新特性支持
 
 ### 优化
 - 改进数据存储机制
@@ -457,8 +358,8 @@ git push origin v1.0.1
 # 清理旧构建
 rm -rf dist-build-run out
 
-# 构建所有版本
-pnpm run build:win:all
+# 构建安装版
+pnpm run build:win:nsis
 
 # 验证输出
 ls -lh dist-build-run/
@@ -474,8 +375,7 @@ ls -lh dist-build-run/
 4. 填写 Release 标题：`MultiDeck v1.0.1`
 5. 填写 Release 说明（参考下方模板）
 6. 上传文件：
-   - `dist-build-run/MultiDeck Setup 1.0.0.exe`
-   - `dist-build-run/MultiDeck-Portable-1.0.0.zip`
+   - `dist/MultiDeck.Setup.<version>.exe`
 7. 点击 "Publish release"
 
 #### 方法二：使用 GitHub CLI
@@ -486,8 +386,7 @@ ls -lh dist-build-run/
 
 # 创建 Release
 gh release create v1.0.1 \
-  "dist-build-run/MultiDeck Setup 1.0.1.exe" \
-  dist-build-run/MultiDeck-Portable-1.0.1.zip \
+  "dist/MultiDeck.Setup.1.0.1.exe" \
   --title "MultiDeck v1.0.1" \
   --notes-file RELEASE_NOTES.md
 ```
@@ -501,37 +400,21 @@ gh release create v1.0.1 \
 
 ## 📦 下载
 
-### 🎯 推荐：安装版
-**[MultiDeck Setup 1.0.1.exe](link)** (约 150MB)
+### 🎯 安装版
+**[MultiDeck.Setup.1.0.1.exe](link)** (约 150MB)
 - ✅ 符合 Windows 标准安装流程
 - ✅ 自动创建桌面快捷方式
 - ✅ 支持开始菜单搜索
 - ✅ 支持自动更新
 - ✅ 卸载时可选清理数据
 - 📂 数据位置：`%APPDATA%\MultiDeck\`
-- 👥 **适合大多数用户**
-
-### 💼 便携版
-**[MultiDeck-Portable-1.0.1.zip](link)** (约 150MB)
-- ✅ 无需安装，解压即用
-- ✅ 数据存储在程序目录
-- ✅ 真正便携，可放 U 盘
-- ✅ 多版本共存
-- 📂 数据位置：`程序目录\resources\data\`
-- 👥 适合：移动使用、企业环境、测试等场景
-
-⚠️ **重要提示**：
-- 两个版本的数据存储位置不同，不会自动同步
-- 首次使用需要在各 AI 平台分别登录一次
-- 便携版需要放在有写入权限的目录
 
 ---
 
 ## ✨ 更新内容
 
 ### 新增功能
-- 🎒 新增便携版支持
-- 📦 支持两种打包模式自动切换
+- ✨ 新特性说明
 
 ### 优化改进
 - 🔧 改进数据存储机制
@@ -545,16 +428,10 @@ gh release create v1.0.1 \
 ## 📝 安装说明
 
 ### 安装版
-1. 下载 `MultiDeck Setup 1.0.1.exe`
+1. 下载 `MultiDeck.Setup.1.0.1.exe`
 2. 双击运行安装程序
 3. 选择安装路径（或使用默认）
 4. 完成安装后启动应用
-
-### 便携版
-1. 下载 `MultiDeck-Portable-1.0.1.zip`
-2. 解压到任意目录（建议非系统盘）
-3. 确保目录有写入权限
-4. 双击 `MultiDeck.exe` 运行
 
 ---
 
@@ -653,38 +530,7 @@ Error: EPERM: operation not permitted
 2. 以管理员身份运行命令行
 3. 或使用 WSL 环境构建
 
-### Q3: 便携版数据没有保存
-
-**问题：** 便携版关闭后配置丢失
-
-**原因：** 程序目录没有写入权限
-
-**解决方案：**
-1. 将便携版移动到有权限的目录（如桌面、文档）
-2. 避免放在 `C:\Program Files\` 等系统目录
-
-### Q4: 安装版和便携版数据能否共享？
-
-**回答：** 不能自动共享，但可以手动迁移。
-
-**迁移方法：**
-```bash
-# 从安装版复制到便携版
-xcopy /E /I "%APPDATA%\MultiDeck" "便携版路径\resources\data"
-
-# 从便携版复制到安装版
-xcopy /E /I "便携版路径\resources\data" "%APPDATA%\MultiDeck"
-```
-
-### Q5: 如何同时运行安装版和便携版？
-
-**回答：** 可以，它们使用不同的数据目录，互不干扰。
-
-但需要注意：
-- 登录状态可能会冲突（共享 Cookie）
-- 建议只使用一个版本
-
-### Q6: 构建太慢怎么办？
+### Q3: 构建太慢怎么办？
 
 **优化建议：**
 
@@ -705,7 +551,7 @@ xcopy /E /I "便携版路径\resources\data" "%APPDATA%\MultiDeck"
    - 不要每次都删除 `node_modules`
    - 只在依赖更新时重新安装
 
-### Q7: 如何自定义图标？
+### Q4: 如何自定义图标？
 
 **步骤：**
 1. 准备图标文件：
@@ -720,7 +566,7 @@ xcopy /E /I "便携版路径\resources\data" "%APPDATA%\MultiDeck"
 
 3. 重新构建
 
-### Q8: 打包后文件太大怎么办？
+### Q5: 打包后文件太大怎么办？
 
 **优化方法：**
 
@@ -762,9 +608,8 @@ xcopy /E /I "便携版路径\resources\data" "%APPDATA%\MultiDeck"
 
 ### 3. 发布策略
 
-- ✅ 同时发布安装版和便携版
-- ✅ 主推安装版，标注"推荐"
-- ✅ 清晰说明两者区别
+- ✅ 提供标准安装包
+- ✅ 清晰说明安装与数据位置
 - ✅ 提供详细的使用说明
 
 ### 4. 文档维护
@@ -800,7 +645,6 @@ xcopy /E /I "便携版路径\resources\data" "%APPDATA%\MultiDeck"
 ### 项目文档
 - [README.md](../README.md) - 项目说明
 - [API_CONFIG_GUIDE.md](API_CONFIG_GUIDE.md) - API 配置
-- [PORTABLE_BUILD_GUIDE.md](PORTABLE_BUILD_GUIDE.md) - 便携版详解
 
 ### 工具
 - [NSIS](https://nsis.sourceforge.io/) - 安装包制作工具
@@ -813,7 +657,6 @@ xcopy /E /I "便携版路径\resources\data" "%APPDATA%\MultiDeck"
 
 通过本指南，你应该能够：
 
-- ✅ 理解两种打包模式的区别
 - ✅ 熟练使用各种构建命令
 - ✅ 验证构建结果的正确性
 - ✅ 完成完整的发布流程

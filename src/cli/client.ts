@@ -19,8 +19,7 @@ export function getPipePath(): string {
 
 /**
  * daemon.token 由主进程写入 getDataPath()/daemon.token。
- * CLI 无法访问 Electron app API，按平台数据目录候选逐一探测；
- * 便携版经 ELECTRON_RUN_AS_NODE 运行时 process.execPath 落在应用目录。
+ * CLI 无法访问 Electron app API，按平台数据目录候选逐一探测。
  */
 function daemonTokenCandidates(): string[] {
   // 开发版 app 名取 package.json name，打包版取 electron-builder productName；
@@ -42,8 +41,6 @@ function daemonTokenCandidates(): string[] {
       dirs.push(path.join(base, name), path.join(base, `${name}-dev`))
     }
   }
-  const exeDir = path.dirname(process.execPath)
-  dirs.push(path.join(exeDir, 'resources', 'data'), path.join(exeDir, 'data'))
   // 并行开发实例的数据根位于 <appData>/instance-<id>，仅在显式声明实例时探测，
   // 避免默认 CLI 误读其他实例的 token 后打在错误的实例上。
   const instanceId = normalizeInstanceId(process.env.MULTIDECK_INSTANCE)

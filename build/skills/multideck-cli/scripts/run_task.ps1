@@ -1,4 +1,4 @@
-# Submit a MultiDeck agent task and poll until a terminal phase.
+﻿# Submit a MultiDeck agent task and poll until a terminal phase.
 # Prints the final task view JSON (contains `reply` when phase=done) to stdout.
 # The taskId is echoed to stderr as JSON immediately after submit, so a killed
 # wait still leaves the task recoverable via `multideck task list --all`.
@@ -13,8 +13,6 @@
 #                   composite command ("node out\cli\index.js").
 #                   Default: `multideck` on PATH, else resolved from the
 #                   uninstall registry (DisplayIcon/UninstallString).
-#                   Note: portable (zip) installs have no uninstall entry —
-#                   set MULTIDECK_CLI explicitly there.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][string]$Platform,
@@ -51,7 +49,7 @@ function Resolve-MultideckCli {
     $cmd = Join-Path $loc 'cli\multideck.cmd'
     if (Test-Path $cmd) { return @($cmd) }
   }
-  # 便携版无 Uninstall 键，兜底用正在运行的 MultiDeck.exe 路径反推
+  # 注册表未命中时，兜底用正在运行的 MultiDeck.exe 路径反推
   $proc = Get-Process MultiDeck -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($proc -and $proc.Path) {
     $cmd = Join-Path (Split-Path $proc.Path) 'cli\multideck.cmd'

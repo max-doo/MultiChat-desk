@@ -233,7 +233,7 @@ multideck platforms
 
 ### 下载
 
-- **Windows**：前往 [GitHub Releases](https://github.com/max-doo/MultiChat-desk/releases) 下载安装版或便携版。
+- **Windows**：前往 [GitHub Releases](https://github.com/max-doo/MultiChat-desk/releases) 下载 Windows 安装包。
 - **macOS**：同一 Release 页提供 dmg 安装包——文件名含 `arm64` 的适用于 Apple 芯片（M 系列），无后缀的适用于 Intel 芯片。安装包未做 Apple 签名与公证，首次打开请右键 → 打开（详见包内 `FIRST_OPEN_ON_MACOS.md`）。
 - **Linux**：仓库提供 `pnpm run build:linux` 构建脚本，暂无正式发布物。
 - **产品介绍**：访问 [产品落地页](https://multichat.top)。
@@ -284,10 +284,8 @@ pnpm run lint
 # 构建 main / preload / renderer / CLI
 pnpm run build
 
-# Windows 安装版与便携版
+# Windows 安装版
 pnpm run build:win:nsis
-pnpm run build:win:portable
-pnpm run build:win:all
 
 # 在对应操作系统上构建
 pnpm run build:mac
@@ -328,7 +326,7 @@ assets/         # 应用资源
 
 ### 登录信息和历史记录保存在哪里？
 
-数据默认由 Electron 应用在本地持久化。安装版和便携版的存储位置不同，具体可参考 [用户使用指南](docs/USER_GUIDE.md) 和 [便携版构建指南](docs/PORTABLE_BUILD_GUIDE.md)。不要把包含 Cookie、API Key、历史内容的配置文件提交到 Git。
+数据默认由 Electron 应用在本地持久化，存储位置及说明可参考 [用户使用指南](docs/USER_GUIDE.md)。不要把包含 Cookie、API Key、历史内容的配置文件提交到 Git。
 
 ### 如何重置开发态配置？
 

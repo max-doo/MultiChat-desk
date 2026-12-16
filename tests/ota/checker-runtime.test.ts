@@ -326,46 +326,6 @@ describe('OTA mode and save guards', () => {
       vi.unstubAllGlobals()
     }
   })
-
-  it('shows release notes but never restores or starts an installer on portable Windows', async () => {
-    const prepared = await prepareReadyPackage()
-    vi.stubGlobal('__MULTIDECK_OTA_BUILD_CONFIG__', prepared.config)
-    const fetch = vi.fn(async () => Response.json({
-      id: 7, tag_name: 'v9.8.1', name: 'MultiDeck 9.8.1', draft: false, prerelease: false,
-      body: 'portable test', assets: [
-        { id: 1, name: 'multideck-update.json', size: 128 },
-        { id: 2, name: 'multideck-update.json.sig', size: 88 },
-        { id: 3, name: 'MultiDeck.Setup.9.8.1.exe', size: 2048 }
-      ]
-    }))
-    vi.stubGlobal('fetch', fetch)
-    vi.resetModules()
-    const checker = await import('../../src/main/updater/checker')
-    const { store } = makeStore()
-    const requestUpdateQuit = vi.fn(async () => ({ allowed: true }))
-    const spawnInstaller = vi.fn(async () => ({ pid: 123 }))
-    await checker.initUpdateChecker({
-      store: store as never, getMainWindow: () => null, getWorkBlocker: async () => null,
-      requestUpdateQuit, spawnInstaller, confirmUpdateQuit: vi.fn(),
-      portable: true, platform: 'win32', arch: 'x64', userDataPath: prepared.base
-    })
-    try {
-      expect(checker.getUpdateState().phase).toBe('idle')
-      await checker.checkForUpdate(true)
-      const state = checker.getUpdateState()
-      expect(state).toMatchObject({ phase: 'unavailable', candidate: { tag: 'v9.8.1', target: null, body: 'portable test' } })
-      expect(state.problem?.reason).toContain('GitHub Releases')
-      expect(state.candidate?.releaseUrl).toMatch(/releases\/tag\/v9\.8\.1$/)
-      expect((await checker.startUpdate(state.candidate?.id)).success).toBe(false)
-      expect(checker.installUpdate(state.candidate?.id).success).toBe(false)
-      expect(fetch).toHaveBeenCalledOnce()
-      expect(requestUpdateQuit).not.toHaveBeenCalled()
-      expect(spawnInstaller).not.toHaveBeenCalled()
-    } finally {
-      checker.shutdownUpdateChecker()
-      vi.unstubAllGlobals()
-    }
-  })
 })
 
 it('shows pre-OTA release cache as stale without authorizing download or install', async () => {

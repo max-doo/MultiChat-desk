@@ -1,5 +1,5 @@
 export interface CliIntegrationStatus {
-  /** 是否支持自动 PATH 管理（当前仅 Windows 安装版/便携版） */
+  /** 是否支持自动 PATH 管理（当前仅 Windows 安装版） */
   supported: boolean
   platform: string
   /** dev 模式下为 false，首启引导卡片不展示 */

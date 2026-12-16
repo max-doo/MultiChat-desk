@@ -58,8 +58,8 @@ Remove-Item -Recurse -Force dist, out -ErrorAction SilentlyContinue
 # 2. 安装依赖（首次或依赖更新后）
 npm install
 
-# 3. 构建所有版本
-npm run build:win:all
+# 3. 构建 Windows 安装版
+pnpm run build:win:nsis
 
 # 4. 检查输出文件
 Get-ChildItem dist
@@ -199,9 +199,9 @@ pnpm install
 
 ```powershell
 # 运行 package.json 中的脚本
-npm run dev
-npm run build
-npm run build:win:all
+pnpm run dev
+pnpm run build
+pnpm run build:win:nsis
 
 # 查看所有可用脚本
 npm run
@@ -235,8 +235,8 @@ if (!(Test-Path $PROFILE)) {
 
 # 在配置文件中添加自定义函数和别名
 # 例如：
-function dev { npm run dev }
-function build { npm run build:win:all }
+function dev { pnpm run dev }
+function build { pnpm run build:win:nsis }
 function clean { Remove-Item -Recurse -Force dist, out -ErrorAction SilentlyContinue }
 ```
 
@@ -300,13 +300,7 @@ Remove-Item -Recurse -Force C:\Program` Files\MultiChat
 npm run dev
 
 # 清理 + 构建安装版
-Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue; npm run build:win:nsis
-
-# 清理 + 构建便携版
-Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue; npm run build:win:portable
-
-# 清理 + 构建所有版本
-Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue; npm run build:win:all
+Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue; pnpm run build:win:nsis
 
 # 快速验证构建结果
 Get-ChildItem dist | Select-Object Name, @{Name="Size(MB)";Expression={[math]::Round($_.Length/1MB, 2)}}
@@ -323,7 +317,7 @@ function mm-clean {
 
 function mm-build {
     mm-clean
-    npm run build:win:all
+    pnpm run build:win:nsis
 }
 
 function mm-check {

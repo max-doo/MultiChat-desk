@@ -33,7 +33,7 @@ Resolve the CLI entrypoint in this order:
    # then: <dir>\cli\multideck.cmd
    ```
 
-   Portable (zip) installs and pre-manifest builds have no `cli.json`/uninstall entry — fall back to the running process path (the daemon must be running for tasks anyway) or set `MULTIDECK_CLI`:
+   Pre-manifest builds or cases where the uninstall entry is unavailable can fall back to the running process path (the daemon must be running for tasks anyway) or set `MULTIDECK_CLI`:
 
    ```powershell
    (Get-Process MultiDeck -EA SilentlyContinue | select -First 1 -Expand Path | Split-Path) + '\cli\multideck.cmd'

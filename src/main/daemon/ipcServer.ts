@@ -291,7 +291,7 @@ async function handleRequest(socket: net.Socket, line: string): Promise<void> {
 
 /**
  * 启动守护进程服务端
- * @param dataPath 应用数据根目录（getDataPath()），token 文件落在其下以覆盖便携版重定向
+ * @param dataPath 应用数据根目录（getDataPath()），token 文件落在其下
  */
 export function startDaemonServer(dataPath?: string): void {
   if (server) {

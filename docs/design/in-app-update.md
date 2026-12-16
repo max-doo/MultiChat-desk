@@ -104,8 +104,6 @@ MultiDeck 继续通过 GitHub Releases 分发，保留 electron-builder、NSIS �
 
 ### Windows x64
 
-便携版仅检查版本、展示说明和 GitHub Releases 链接，不恢复安装包状态，不在应用内下载或运行 NSIS；用户手动下载并替换便携包。
-
 接收更新的安装版沿用 `com.multichat.app`、原目录及安装范围。[NSIS 脚本](../../build/installer.nsh) 保留首次安装向导。更新时由主进程用固定参数直接启动已验证 EXE，目标为静默覆盖、升级模式和安装后仅启动一次。当前 electron-builder 26.15.3 的 NSIS 模板对应 `/S`、`--updated`、`--force-run`，须用实际构建验证。不得从 Release 正文或清单接受启动参数。新进程由安装器启动，旧进程不再另外调用 `app.relaunch()`。
 
 当前安装脚本在跳过向导时默认将 CLI 加入 PATH，卸载路径会移除 CLI。升级需在旧版卸载前读取原选择，安装结束后保持开启或关闭不变。核对快捷方式、安装范围、`.install-stamp` 引导及数据目录。未购买 Authenticode 证书时，Windows 仍可能提示未知发布者，部分设备策略可能拦截。自有签名不会消除 [SmartScreen 信誉提示](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)。用户拒绝授权或安装器启动失败时应保留恢复路径。

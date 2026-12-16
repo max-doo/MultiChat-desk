@@ -20,7 +20,6 @@
  *
  * 仅在打包版执行：开发态跳过——开发机的 dev 数据目录被并行工作线共用，
  * 静默搬走会让运行旧构建的实例面对空目录，风险大于收益。
- * 便携版数据在 resources/data 随解压目录走，不涉及。
  */
 import { app } from 'electron'
 import {
@@ -84,14 +83,6 @@ function configBaseDir(): string {
     return join(os.homedir(), 'Library', 'Application Support')
   }
   return process.env.XDG_CONFIG_HOME || join(os.homedir(), '.config')
-}
-
-function isPortableMode(): boolean {
-  try {
-    return existsSync(join(app.getAppPath(), '..', 'portable.txt'))
-  } catch {
-    return false
-  }
 }
 
 function findLegacyDirs(): string[] {
@@ -514,7 +505,6 @@ function migrateVaultDir(): void {
 export function migrateLegacyUserData(): void {
   try {
     if (!app.isPackaged) return
-    if (isPortableMode()) return
 
     const target = app.getPath('userData')
     const legacyDirs = findLegacyDirs()

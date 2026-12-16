@@ -118,39 +118,8 @@ protocol.registerSchemesAsPrivileged([
   }
 ])
 
-function isPortableMode(): boolean {
-  try {
-    const fs = require('fs')
-    const portableMarker = join(app.getAppPath(), '..', 'portable.txt')
-    return fs.existsSync(portableMarker)
-  } catch {
-    return false
-  }
-}
-
 export function getDataPath(): string {
-  if (isPortableMode()) {
-    const portableDataPath = join(app.getAppPath(), '..', 'data')
-    try {
-      const fs = require('fs')
-      if (!fs.existsSync(portableDataPath)) {
-        fs.mkdirSync(portableDataPath, { recursive: true })
-      }
-      return portableDataPath
-    } catch (e) {
-      console.error('Failed to create portable data directory:', e)
-      return app.getPath('userData')
-    }
-  }
   return app.getPath('userData')
-}
-
-function configureSessionPath(): void {
-  if (isPortableMode()) {
-    const sessionDataPath = join(getDataPath(), 'session')
-    app.setPath('userData', sessionDataPath)
-    app.setPath('sessionData', sessionDataPath)
-  }
 }
 
 async function cleanupTempUploadDirs(): Promise<void> {
@@ -346,11 +315,8 @@ if (!gotTheLock) {
     }
   })
 
-  configureSessionPath()
-
   const dataPath = getDataPath()
   console.log('[Main] 数据目录:', dataPath)
-  console.log('[Main] 运行模式:', isPortableMode() ? '🎒 便携版' : '💿 安装版')
 
   initSummaryPrompts(dataPath)
 
@@ -666,7 +632,6 @@ if (!gotTheLock) {
       store,
       getMainWindow,
       getWorkBlocker: ipcRuntime.getUpdateWorkBlocker,
-      portable: isPortableMode(),
       requestUpdateQuit: async () => {
         if (!quitGuardReady) return { allowed: false, problem: 'QUIT_TIMEOUT' }
         return await beginQuitRequest('update')

@@ -28,7 +28,7 @@ MultiDeck（原 MultiChat Desk）是基于 Electron 的桌面应用，通过多�
 - `pnpm run dev`：启动 electron-vite 开发服务器（HMR）；打开桌面窗口。
 - `pnpm run build`：打包 CLI / main / preload / renderer 到 `out/`；**不运行 `tsc` 类型检查**。
 - `pnpm run lint` / `pnpm run lint:fix`：对 `src/**/*.{ts,tsx}` 跑 ESLint。
-- `pnpm run build:win:nsis` / `build:win:portable` / `build:win:all` / `build:mac` / `build:linux`：各平台打包（mac/linux 需在对应 OS 上执行）。
+- `pnpm run build:win` / `build:win:nsis` / `build:mac` / `build:linux`：各平台打包（mac/linux 需在对应 OS 上执行）。
 - `pnpm run clean:store`：删除本地 `config.json` / `config-dev.json`，用于重置开发态。
 - 定向类型检查：`npx tsc --noEmit -p tsconfig.node.json --composite false --incremental false` / `npx tsc --noEmit -p tsconfig.web.json --composite false --incremental false`；根配置仅含 references，不用根目录的 `npx tsc --noEmit` 代替两侧检查。注意 `src/main/vendor` 被 node 配置排除、`src/renderer/vendor/genoffice-docs` 由独立的 `tsconfig.vendor-docs.json` 覆盖——vendor 代码不在常规类型检查范围内，改动靠 vitest 与手动验证兜底。
 - 自动化测试仅覆盖特定范围，通过指定 config 运行，无 `pnpm test` 脚本：
