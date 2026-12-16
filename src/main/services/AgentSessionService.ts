@@ -78,6 +78,7 @@ import {
   type SessionNamingTestResult
 } from '../../shared/types/sessionNaming'
 import { ProviderQuotaService, type QuotaTargetProvider } from './ProviderQuotaService'
+import { ModelConnectivityService } from './modelConnectivityService'
 import { ProviderAuthController } from './ProviderAuthController'
 import { safeError, redactCredential } from './redact'
 import { createContextCompressionExtension, DEFAULT_COMPRESSION_CONFIG, type CompressionConfig } from '../extensions/contextCompression'
@@ -119,6 +120,10 @@ import type {
   AgentForkOrigin,
   AgentGatewayTestResult,
   AgentGlobalMemoryEntry,
+  AgentModelConnectivityEvent,
+  AgentModelConnectivityRunInfo,
+  AgentModelConnectivityState,
+  AgentModelConnectivityTarget,
   AgentProvider,
   AgentProviderModel,
   AgentProviderQuota,
@@ -507,6 +512,7 @@ export class AgentSessionService {
   private authController: ProviderAuthController
   private catalogEnricher: ModelCatalogEnricher
   private quotaService: ProviderQuotaService
+  private connectivityService: ModelConnectivityService
   private mcpConfigService: McpConfigService
   private mcpBridgeError: string | null = null
   private defaultBaseUrls = new Map<string, string>()
@@ -1294,6 +1300,21 @@ export class AgentSessionService {
       () => this.modelRuntime,
       (quota) => this.sendProviderQuotaUpdated(quota)
     )
+    this.connectivityService = new ModelConnectivityService({
+      findModel: (providerId, modelId) =>
+        this.modelRegistry?.find(providerId, modelId) as Model<Api> | undefined,
+      hasConfiguredAuth: (model) => this.modelRegistry?.hasConfiguredAuth(model) ?? false,
+      getApiKeyAndHeaders: (model) =>
+        this.modelRegistry
+          ? this.modelRegistry.getApiKeyAndHeaders(model)
+          : Promise.resolve({ ok: false, error: '模型目录尚未就绪' }),
+      resolveThinkingLevel: (model) => this.resolveThinkingLevelForModel(model, null, 'off'),
+      streamSimple: (model, context, options) => {
+        if (!this.modelRegistry) throw new Error('模型目录尚未就绪')
+        return this.modelRegistry.streamSimple(model, context, options)
+      },
+      onEvent: (event) => this.sendModelConnectivityUpdated(event)
+    })
     this.mcpConfigService = new McpConfigService(this.agentDir, store)
 
     // ---- SubagentService（Worker 内核）接线 ----
@@ -1762,6 +1783,7 @@ export class AgentSessionService {
     list.push(nextSpec)
     this.store.set(CUSTOM_GATEWAYS_STORE_KEY, list)
     this.quotaService.invalidate(id)
+    this.connectivityService.clearResults(id)
     await this.registerCustomGateway(nextSpec, { syncRemoteCatalog: true })
     this.sendRuntimeChanged('refresh')
   }
@@ -1770,6 +1792,7 @@ export class AgentSessionService {
     const list = this.listCustomGateways().filter((item) => item.providerId !== providerId)
     this.store.set(CUSTOM_GATEWAYS_STORE_KEY, list)
     this.quotaService.invalidate(providerId)
+    this.connectivityService.clearResults(providerId)
     try {
       this.modelRegistry?.unregisterProvider(providerId)
     } catch {
@@ -2165,6 +2188,7 @@ export class AgentSessionService {
   private handleAuthOperationChanged(operation: AgentAuthOperation): void {
     this.sendAuthOperation(operation)
     if (operation.status !== 'success') return
+    this.connectivityService.clearResults(operation.providerId)
     if (!workBuddySite(operation.providerId)) return
     void this.refreshWorkBuddyCatalog(operation.providerId).catch((error) => {
       console.warn(`[workbuddy] ${operation.providerId} 登录后目录刷新失败:`, safeError(error))
@@ -7033,6 +7057,7 @@ export class AgentSessionService {
       await this.registerWorkBuddyProvider(wbSite, models)
     }
     await runtime.refresh({ allowNetwork: false, providers: [providerId] })
+    this.connectivityService.clearResults(providerId)
     this.sendRuntimeChanged('logout')
     return this.getRuntimeSnapshot()
   }
@@ -7136,6 +7161,29 @@ export class AgentSessionService {
     }
   }
 
+  public getModelConnectivityState(): AgentModelConnectivityState {
+    return this.connectivityService.getState()
+  }
+
+  public testModelConnectivity(targets: AgentModelConnectivityTarget[]): AgentModelConnectivityRunInfo {
+    return this.connectivityService.startTest(targets)
+  }
+
+  public cancelModelConnectivity(runId?: string): void {
+    this.connectivityService.cancelTest(runId)
+  }
+
+  public clearModelConnectivity(providerId?: string): void {
+    this.connectivityService.clearResults(providerId)
+  }
+
+  private sendModelConnectivityUpdated(event: AgentModelConnectivityEvent): void {
+    const wc = this.getWebContents()
+    if (wc && !wc.isDestroyed()) {
+      wc.send('agent:model-connectivity-updated', event)
+    }
+  }
+
   public async setProviderBaseUrl(providerId: string, baseUrl: string | null): Promise<AgentRuntimeSnapshot> {
     const runtime = this.modelRuntime
     if (!runtime) throw new Error('Agent 运行时尚未初始化')
@@ -7174,6 +7222,7 @@ export class AgentSessionService {
       await this.writeProviderBaseUrlOverride(providerId, trimmed || null)
     }
     this.quotaService.invalidate(providerId)
+    this.connectivityService.clearResults(providerId)
     await runtime.refresh({ allowNetwork: false, force: true, providers: [providerId] })
     this.refreshActiveSessionModels(providerId)
     this.sendRuntimeChanged('refresh')
@@ -7260,6 +7309,7 @@ export class AgentSessionService {
     this.sessionMetaCache.clear()
     this.sessionFilePathCache.clear()
     this.authController.dispose()
+    this.connectivityService.dispose()
     this.permissionEngine.dispose()
     void this.modelRuntime?.settleCredentialWrites().catch(() => undefined)
   }
@@ -7756,6 +7806,7 @@ export class AgentSessionService {
       notify: () => undefined
     })
     await runtime.refresh({ allowNetwork: false, providers: [providerId] })
+    this.connectivityService.clearResults(providerId)
     this.sendRuntimeChanged('login')
   }
 
@@ -7764,6 +7815,7 @@ export class AgentSessionService {
     if (!runtime) throw new Error('Agent 运行时尚未初始化')
     await runtime.logout(providerId)
     await runtime.refresh({ allowNetwork: false, providers: [providerId] })
+    this.connectivityService.clearResults(providerId)
     this.sendRuntimeChanged('logout')
   }
 

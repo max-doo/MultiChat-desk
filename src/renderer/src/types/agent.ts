@@ -12,6 +12,13 @@ import type {
   AgentGatewayTestResult,
   AgentGlobalMemoryEntry,
   AgentGlobalMemoryFile,
+  AgentModelConnectivityErrorCode,
+  AgentModelConnectivityEvent,
+  AgentModelConnectivityResult,
+  AgentModelConnectivityRunInfo,
+  AgentModelConnectivityState,
+  AgentModelConnectivityStatus,
+  AgentModelConnectivityTarget,
   AgentProvider,
   AgentProviderModel,
   AgentProviderQuota,
@@ -35,6 +42,13 @@ export type {
   AgentForkOrigin,
   AgentGatewayApiType,
   AgentGatewayTestResult,
+  AgentModelConnectivityErrorCode,
+  AgentModelConnectivityEvent,
+  AgentModelConnectivityResult,
+  AgentModelConnectivityRunInfo,
+  AgentModelConnectivityState,
+  AgentModelConnectivityStatus,
+  AgentModelConnectivityTarget,
   AgentProvider,
   AgentProviderModel,
   AgentProviderQuota,
@@ -499,6 +513,19 @@ export interface AgentIpcApi {
     providerId: string
   ) => Promise<{ success: boolean; data?: AgentProviderQuota | null; error?: string }>
   onAgentProviderQuotaUpdated?: (cb: (payload: { quota: AgentProviderQuota }) => void) => () => void
+  agentGetModelConnectivity?: () => Promise<{
+    success: boolean
+    data?: AgentModelConnectivityState
+    error?: string
+  }>
+  agentTestModelConnectivity?: (targets: AgentModelConnectivityTarget[]) => Promise<{
+    success: boolean
+    data?: AgentModelConnectivityRunInfo
+    error?: string
+  }>
+  agentCancelModelConnectivity?: (runId?: string) => Promise<{ success: boolean; error?: string }>
+  agentClearModelConnectivity?: (providerId?: string) => Promise<{ success: boolean; error?: string }>
+  onAgentModelConnectivityUpdated?: (cb: (payload: AgentModelConnectivityEvent) => void) => () => void
   agentSetProviderBaseUrl?: (
     providerId: string,
     baseUrl: string | null

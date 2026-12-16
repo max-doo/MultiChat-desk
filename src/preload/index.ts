@@ -74,6 +74,10 @@ import type {
   AgentFavoriteModel,
   AgentForkOrigin,
   AgentGatewayTestResult,
+  AgentModelConnectivityEvent,
+  AgentModelConnectivityRunInfo,
+  AgentModelConnectivityState,
+  AgentModelConnectivityTarget,
   AgentProviderQuota,
   AgentRuntimeSnapshot,
   AgentSessionStatus,
@@ -1420,6 +1424,19 @@ const api = {
     const handler = (_event: Electron.IpcRendererEvent, payload: { quota: AgentProviderQuota }): void => cb(payload)
     ipcRenderer.on('agent:provider-quota-updated', handler)
     return () => { ipcRenderer.removeListener('agent:provider-quota-updated', handler) }
+  },
+  agentGetModelConnectivity: (): Promise<{ success: boolean; data?: AgentModelConnectivityState; error?: string }> =>
+    ipcRenderer.invoke('agent:get-model-connectivity'),
+  agentTestModelConnectivity: (targets: AgentModelConnectivityTarget[]): Promise<{ success: boolean; data?: AgentModelConnectivityRunInfo; error?: string }> =>
+    ipcRenderer.invoke('agent:test-model-connectivity', { targets }),
+  agentCancelModelConnectivity: (runId?: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:cancel-model-connectivity', { runId }),
+  agentClearModelConnectivity: (providerId?: string): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('agent:clear-model-connectivity', { providerId }),
+  onAgentModelConnectivityUpdated: (cb: (payload: AgentModelConnectivityEvent) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AgentModelConnectivityEvent): void => cb(payload)
+    ipcRenderer.on('agent:model-connectivity-updated', handler)
+    return () => { ipcRenderer.removeListener('agent:model-connectivity-updated', handler) }
   },
   agentSetProviderDisabled: (providerId: string, disabled: boolean): Promise<{ success: boolean; data?: AgentRuntimeSnapshot; error?: string }> =>
     ipcRenderer.invoke('agent:set-provider-disabled', { providerId, disabled }),

@@ -11,6 +11,14 @@ import { AppIcon } from '../../icons/AppIcon'
 import { Button, WORKBENCH_INPUT_CLASS } from '../../ui/FormControls'
 import { AgentAuthDialog } from './AgentAuthDialog'
 import { AgentGatewayEditorModal } from './AgentGatewayEditorModal'
+import {
+  ConnectivitySummaryBar,
+  ConnectivityToolbarControl,
+  ModelConnectivityErrorDetail,
+  ModelConnectivityStatusBadge,
+  formatLatency,
+  type ConnectivityFilterMode
+} from './AgentModelConnectivityParts'
 import { AgentProviderQuotaBar } from './AgentProviderQuotaBar'
 import { ProviderIcon } from './ProviderIcon'
 
@@ -73,6 +81,12 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
   const fetchProviderQuotas = useAgentSessionStore((s) => s.fetchProviderQuotas)
   const refreshProviderQuota = useAgentSessionStore((s) => s.refreshProviderQuota)
   const setCredential = useAgentSessionStore((s) => s.setCredential)
+  const modelConnectivity = useAgentSessionStore((s) => s.modelConnectivity)
+  const connectivityRun = useAgentSessionStore((s) => s.connectivityRun)
+  const fetchModelConnectivity = useAgentSessionStore((s) => s.fetchModelConnectivity)
+  const testModelConnectivity = useAgentSessionStore((s) => s.testModelConnectivity)
+  const cancelModelConnectivity = useAgentSessionStore((s) => s.cancelModelConnectivity)
+  const clearModelConnectivity = useAgentSessionStore((s) => s.clearModelConnectivity)
 
   const [query, setQuery] = useState('')
   const [busyProvider, setBusyProvider] = useState<string | null>(null)
@@ -97,6 +111,9 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
   const [editingGateway, setEditingGateway] = useState<AgentProvider | null>(null)
   const [customIds, setCustomIds] = useState<Set<string>>(new Set())
   const [favBusy, setFavBusy] = useState<string | null>(null)
+  const [connectivityFilter, setConnectivityFilter] = useState<ConnectivityFilterMode>('all')
+  const [expandedErrorKeys, setExpandedErrorKeys] = useState<Set<string>>(new Set())
+  const [scopePromptProviderId, setScopePromptProviderId] = useState<string | null>(null)
   // 可连接列表默认展开：供应商目录是这一页的主体内容，
   // 折叠会让用户误以为只有已连接项；需要更紧凑视图时可手动收起。
   const [availableExpanded, setAvailableExpanded] = useState(true)
@@ -145,19 +162,94 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
     }
   }, [providers.length, fetchProviderQuotas])
 
+  useEffect(() => {
+    void fetchModelConnectivity()
+  }, [fetchModelConnectivity])
+
+  const quickTargets = useMemo(() => {
+    const list: Array<{ providerId: string; modelId: string }> = []
+    for (const provider of providers) {
+      if (!provider.configured || provider.disabled) continue
+      const availableModels = provider.models.filter((m) => m.available)
+      if (availableModels.length === 0) continue
+      const fav = availableModels.find((m) => favoriteKeys.has(`${provider.id}:${m.id}`))
+      const rep = fav ?? availableModels[0]
+      list.push({ providerId: provider.id, modelId: rep.id })
+    }
+    return list
+  }, [providers, favoriteKeys])
+
+  const favoriteTestableTargets = useMemo(
+    () =>
+      favoriteModels
+        .filter((entry) => entry.provider.configured)
+        .map((entry) => ({ providerId: entry.provider.id, modelId: entry.model.id })),
+    [favoriteModels]
+  )
+
+  const allEnabledTargets = useMemo(() => {
+    const list: Array<{ providerId: string; modelId: string }> = []
+    for (const provider of providers) {
+      if (!provider.configured || provider.disabled) continue
+      for (const model of provider.models) {
+        if (model.available) {
+          list.push({ providerId: provider.id, modelId: model.id })
+        }
+      }
+    }
+    return list
+  }, [providers])
+
+  const failedTargets = useMemo(() => {
+    const list: Array<{ providerId: string; modelId: string }> = []
+    for (const provider of providers) {
+      for (const model of provider.models) {
+        const res = modelConnectivity[`${provider.id}:${model.id}`]
+        if (res?.status === 'error') {
+          list.push({ providerId: provider.id, modelId: model.id })
+        }
+      }
+    }
+    return list
+  }, [providers, modelConnectivity])
+
+  const connectivityStats = useMemo(() => {
+    let okCount = 0
+    let errorCount = 0
+    for (const res of Object.values(modelConnectivity)) {
+      if (res.status === 'ok') okCount += 1
+      else if (res.status === 'error') errorCount += 1
+    }
+    return {
+      okCount,
+      errorCount,
+      totalTested: okCount + errorCount
+    }
+  }, [modelConnectivity])
+
+  useEffect(() => {
+    if (connectivityStats.totalTested === 0 && !connectivityRun?.running && connectivityFilter !== 'all') {
+      setConnectivityFilter('all')
+    }
+  }, [connectivityStats.totalTested, connectivityRun?.running, connectivityFilter])
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return providers
     const result: AgentProvider[] = []
     for (const provider of providers) {
       const providerHit =
-        provider.name.toLowerCase().includes(q) || provider.id.toLowerCase().includes(q)
-      const models = providerHit
+        !q || provider.name.toLowerCase().includes(q) || provider.id.toLowerCase().includes(q)
+      let models = providerHit
         ? provider.models
         : provider.models.filter(
             (model) => model.name.toLowerCase().includes(q) || model.id.toLowerCase().includes(q)
           )
-      if (providerHit || models.length > 0) {
+      if (connectivityFilter !== 'all') {
+        models = models.filter(
+          (model) => modelConnectivity[`${provider.id}:${model.id}`]?.status === connectivityFilter
+        )
+      }
+      if ((providerHit || models.length > 0) && (connectivityFilter === 'all' || models.length > 0)) {
         result.push({
           ...provider,
           models,
@@ -167,7 +259,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
       }
     }
     return result
-  }, [providers, query])
+  }, [providers, query, connectivityFilter, modelConnectivity])
 
   const groups = useMemo(() => {
     const connected: AgentProvider[] = []
@@ -269,6 +361,47 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
     setFavBusy(null)
   }
 
+  const toggleErrorExpanded = (key: string): void => {
+    setExpandedErrorKeys((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const startProviderModelsTest = (providerId: string, models: AgentProviderModel[], expandAll = false): void => {
+    if (models.length === 0) return
+    setScopePromptProviderId(null)
+    setExpandedProviders((prev) => {
+      const next = new Set(prev)
+      next.add(providerId)
+      return next
+    })
+    if (expandAll) {
+      setShowAllModelsByProvider((prev) => ({ ...prev, [providerId]: true }))
+    }
+    void testModelConnectivity(
+      models.map((m) => ({ providerId, modelId: m.id }))
+    )
+  }
+
+  const handleProviderTestClick = (provider: AgentProvider): void => {
+    const candidateModels = provider.models
+    if (candidateModels.length === 0) return
+    setExpandedProviders((prev) => {
+      const next = new Set(prev)
+      next.add(provider.id)
+      return next
+    })
+    const searching = query.trim().length > 0
+    if (candidateModels.length <= 20 || searching) {
+      startProviderModelsTest(provider.id, candidateModels)
+      return
+    }
+    setScopePromptProviderId((prev) => (prev === provider.id ? null : provider.id))
+  }
+
   const toggleProvider = (providerId: string): void => {
     setExpandedProviders((prev) => {
       const next = new Set(prev)
@@ -352,16 +485,28 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
           const isCustom = Boolean(provider.isCustom || customIds.has(provider.id))
           const endpointEditable = Boolean(provider.endpointEditable ?? (provider.id === 'magpie' || isCustom))
           const isEditingThis = editingBaseUrl === provider.id
-          const providerOpen = searching || expandedProviders.has(provider.id)
+          const providerOpen = searching || connectivityFilter !== 'all' || expandedProviders.has(provider.id)
           const quota = providerQuotas[provider.id]
           const hasCustomBaseOverride =
             Boolean(provider.defaultBaseUrl && provider.baseUrl && provider.baseUrl !== provider.defaultBaseUrl)
           const inlineError = providerErrors[provider.id] || provider.error
 
-          const showAllModels = Boolean(showAllModelsByProvider[provider.id]) || searching
+          const showAllModels =
+            Boolean(showAllModelsByProvider[provider.id]) || searching || connectivityFilter !== 'all'
           const visibleModels = showAllModels
             ? provider.models
             : provider.models.slice(0, DEFAULT_VISIBLE_MODELS)
+
+          let provTestingCount = 0
+          let provOkCount = 0
+          let provErrorCount = 0
+          for (const m of provider.models) {
+            const st = modelConnectivity[`${provider.id}:${m.id}`]?.status
+            if (st === 'testing' || st === 'queued') provTestingCount += 1
+            else if (st === 'ok') provOkCount += 1
+            else if (st === 'error') provErrorCount += 1
+          }
+          const provFavModels = provider.models.filter((m) => favoriteKeys.has(`${provider.id}:${m.id}`))
 
           return (
             <div
@@ -411,6 +556,26 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                       <span>
                         {provider.availableModelCount}/{provider.modelCount} 模型
                       </span>
+                      {(provTestingCount > 0 || provOkCount > 0 || provErrorCount > 0) && (
+                        <>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1.5">
+                            {provTestingCount > 0 && (
+                              <span className="text-primary">测试中 {provTestingCount}</span>
+                            )}
+                            {provOkCount > 0 && (
+                              <span className="text-emerald-600 dark:text-emerald-400">
+                                {provOkCount} 可用
+                              </span>
+                            )}
+                            {provErrorCount > 0 && (
+                              <span className="text-rose-600 dark:text-rose-400">
+                                {provErrorCount} 不可用
+                              </span>
+                            )}
+                          </span>
+                        </>
+                      )}
                       {endpointEditable && provider.baseUrl && (
                         <>
                           <span>·</span>
@@ -522,6 +687,38 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                         title="退出登录"
                       >
                         <AppIcon name="logout" size={15} />
+                      </button>
+                    )}
+                    {provider.configured && provider.models.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (provTestingCount > 0) {
+                            void cancelModelConnectivity(
+                              connectivityRun?.running ? connectivityRun.runId : undefined
+                            )
+                          } else {
+                            handleProviderTestClick(provider)
+                          }
+                        }}
+                        disabled={isBusy}
+                        className={`flex h-8 items-center gap-1 rounded-lg px-2.5 text-label font-medium transition-colors disabled:opacity-40 ${
+                          provTestingCount > 0
+                            ? 'text-primary hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400'
+                            : 'text-text-secondary hover:bg-black/5 hover:text-primary dark:hover:bg-white/10'
+                        }`}
+                        title={
+                          provTestingCount > 0
+                            ? '停止该供应商模型测试'
+                            : '测试该供应商下模型的连通性'
+                        }
+                      >
+                        <AppIcon
+                          name={provTestingCount > 0 ? 'stop' : 'bolt'}
+                          size={14}
+                        />
+                        <span>{provTestingCount > 0 ? '停止' : '测试'}</span>
                       </button>
                     )}
                     <button
@@ -679,6 +876,49 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
 
               {providerOpen && (
                 <div className="space-y-1 border-t border-black/[0.05] px-3.5 py-2.5 dark:border-white/10">
+                  {scopePromptProviderId === provider.id && (
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-caption">
+                      <span className="text-text-primary">
+                        该供应商共有 <span className="font-mono font-medium">{provider.models.length}</span> 个模型，请选择测试范围：
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {provFavModels.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => startProviderModelsTest(provider.id, provFavModels)}
+                            className="rounded-md border border-primary/30 bg-white/80 px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10 dark:bg-white/10"
+                          >
+                            仅测常用 ({provFavModels.length})
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startProviderModelsTest(provider.id, provider.models.slice(0, 20))
+                          }
+                          className="rounded-md border border-black/10 bg-white/80 px-2 py-1 font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/10"
+                        >
+                          测前 20 个
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startProviderModelsTest(provider.id, provider.models, true)
+                          }
+                          className="rounded-md bg-primary px-2 py-1 font-medium text-white transition-opacity hover:opacity-90"
+                        >
+                          测全部 {provider.models.length} 个
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setScopePromptProviderId(null)}
+                          className="rounded-md px-2 py-1 text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+                        >
+                          取消
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {provider.models.length === 0 && (
                     <div className="text-label text-text-secondary">
                       暂无模型目录（可点击右上角刷新按钮或编辑检查端点）
@@ -688,6 +928,10 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                     const key = `${model.providerId}:${model.id}`
                     const fav = favoriteKeys.has(key)
                     const thinkingText = formatThinkingHint(model)
+                    const connResult = modelConnectivity[key]
+                    const isModelTesting =
+                      connResult?.status === 'testing' || connResult?.status === 'queued'
+                    const isErrorExpanded = expandedErrorKeys.has(key)
                     return (
                       <div key={key}>
                         <div
@@ -719,10 +963,47 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                               图像
                             </span>
                           )}
-                          <span className="ml-auto shrink-0 font-mono text-tiny text-text-secondary">
-                            {model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k` : ''}
-                          </span>
+                          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                            <ModelConnectivityStatusBadge
+                              result={connResult}
+                              modelId={model.id}
+                              expandedError={isErrorExpanded}
+                              onToggleError={() => toggleErrorExpanded(key)}
+                            />
+                            {model.contextWindow ? (
+                              <span className="font-mono text-tiny text-text-secondary">
+                                {Math.round(model.contextWindow / 1000)}k
+                              </span>
+                            ) : null}
+                            {provider.configured && (
+                              <button
+                                type="button"
+                                disabled={isModelTesting}
+                                onClick={() =>
+                                  void testModelConnectivity([
+                                    { providerId: provider.id, modelId: model.id }
+                                  ])
+                                }
+                                title={connResult ? '重新测试该模型' : '测试该模型连通性'}
+                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-primary disabled:opacity-40 dark:hover:bg-white/10"
+                              >
+                                <AppIcon
+                                  name={connResult ? 'refresh' : 'play_arrow'}
+                                  size={14}
+                                  className={isModelTesting ? 'animate-spin' : ''}
+                                />
+                              </button>
+                            )}
+                          </div>
                         </div>
+                        {isErrorExpanded &&
+                          connResult?.status === 'error' &&
+                          connResult.errorDetail && (
+                            <ModelConnectivityErrorDetail
+                              detail={connResult.errorDetail}
+                              testedAt={connResult.testedAt}
+                            />
+                          )}
                       </div>
                     )
                   })}
@@ -783,7 +1064,19 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
     activeOperation,
     setDialogId,
     handleDialogSubmit,
-    handleDialogCancel
+    handleDialogCancel,
+    modelConnectivity,
+    connectivityRun,
+    connectivityFilter,
+    setConnectivityFilter,
+    connectivityStats,
+    quickTargets,
+    favoriteTestableTargets,
+    allEnabledTargets,
+    failedTargets,
+    testModelConnectivity,
+    cancelModelConnectivity,
+    clearModelConnectivity
   }
 }
 
@@ -798,7 +1091,13 @@ export function AgentProviderToolbar({ state }: { state: AgentProviderSettingsSt
     quotasLoading,
     fetchProviderQuotas,
     setEditingGateway,
-    setGatewayModalOpen
+    setGatewayModalOpen,
+    connectivityRun,
+    quickTargets,
+    favoriteTestableTargets,
+    allEnabledTargets,
+    testModelConnectivity,
+    cancelModelConnectivity
   } = state
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -826,6 +1125,16 @@ export function AgentProviderToolbar({ state }: { state: AgentProviderSettingsSt
           </button>
         )}
       </div>
+      <ConnectivityToolbarControl
+        activeRun={connectivityRun}
+        quickCount={quickTargets.length}
+        favoriteCount={favoriteTestableTargets.length}
+        allEnabledCount={allEnabledTargets.length}
+        onTestQuick={() => void testModelConnectivity(quickTargets)}
+        onTestFavorites={() => void testModelConnectivity(favoriteTestableTargets)}
+        onTestAll={() => void testModelConnectivity(allEnabledTargets)}
+        onCancel={(runId) => void cancelModelConnectivity(runId)}
+      />
       <button
         type="button"
         onClick={() => void fetchProviderQuotas(true)}
@@ -874,17 +1183,51 @@ export function AgentProviderContent({ state }: { state: AgentProviderSettingsSt
     activeOperation,
     setDialogId,
     handleDialogSubmit,
-    handleDialogCancel
+    handleDialogCancel,
+    modelConnectivity,
+    connectivityRun,
+    connectivityFilter,
+    setConnectivityFilter,
+    connectivityStats,
+    favoriteTestableTargets,
+    failedTargets,
+    testModelConnectivity,
+    clearModelConnectivity
   } = state
   return (
     <div className="space-y-4">
+      <ConnectivitySummaryBar
+        activeRun={connectivityRun}
+        totalTested={connectivityStats.totalTested}
+        okCount={connectivityStats.okCount}
+        errorCount={connectivityStats.errorCount}
+        filter={connectivityFilter}
+        onFilterChange={setConnectivityFilter}
+        onRetryFailed={() => void testModelConnectivity(failedTargets)}
+        onClear={() => void clearModelConnectivity()}
+      />
+
       <div className="space-y-2 rounded-lg border border-white/70 bg-white/55 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <AppIcon name="star" size={14} className="text-amber-500" fill="currentColor" />
             <span className="text-label font-medium text-text-primary">默认模型集</span>
           </div>
-          <span className="text-caption text-text-secondary">{favoriteModels.length}</span>
+          <div className="flex items-center gap-2">
+            {favoriteTestableTargets.length > 0 && (
+              <button
+                type="button"
+                disabled={Boolean(connectivityRun?.running)}
+                onClick={() => void testModelConnectivity(favoriteTestableTargets)}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-primary disabled:opacity-40 dark:hover:bg-white/10"
+                title="测试默认模型集中所有模型的连通性"
+              >
+                <AppIcon name="bolt" size={12} />
+                <span>测试</span>
+              </button>
+            )}
+            <span className="text-caption text-text-secondary">{favoriteModels.length}</span>
+          </div>
         </div>
         {favoriteModels.length === 0 ? (
           <div className="text-caption text-text-secondary">
@@ -892,24 +1235,45 @@ export function AgentProviderContent({ state }: { state: AgentProviderSettingsSt
           </div>
         ) : (
           <div className="flex flex-wrap gap-1.5">
-            {favoriteModels.map(({ provider, model }) => (
-              <div
-                key={`${provider.id}:${model.id}`}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/80 bg-white/80 px-2.5 py-1 text-label shadow-sm dark:border-white/10 dark:bg-white/10"
-              >
-                <span className="truncate font-medium text-text-primary">{model.name}</span>
-                <span className="shrink-0 font-mono text-tiny text-text-secondary">{provider.id}</span>
-                <button
-                  type="button"
-                  onClick={() => void handleToggleFavorite(provider.id, model.id)}
-                  disabled={favBusy === `${provider.id}:${model.id}`}
-                  title="移出默认模型集"
-                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-40"
+            {favoriteModels.map(({ provider, model }) => {
+              const favConn = modelConnectivity[`${provider.id}:${model.id}`]
+              return (
+                <div
+                  key={`${provider.id}:${model.id}`}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/80 bg-white/80 px-2.5 py-1 text-label shadow-sm dark:border-white/10 dark:bg-white/10"
                 >
-                  <AppIcon name="close" size={12} />
-                </button>
-              </div>
-            ))}
+                  {favConn && (favConn.status === 'testing' || favConn.status === 'queued') && (
+                    <AppIcon name="progress_activity" size={12} className="shrink-0 animate-spin text-primary" />
+                  )}
+                  {favConn?.status === 'ok' && (
+                    <span
+                      className="inline-flex shrink-0 items-center gap-1 font-mono text-tiny text-emerald-600 dark:text-emerald-400"
+                      title={`可用 · ${formatLatency(favConn.latencyMs)}`}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      {formatLatency(favConn.latencyMs)}
+                    </span>
+                  )}
+                  {favConn?.status === 'error' && (
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full bg-rose-500"
+                      title={favConn.errorSummary || '不可用'}
+                    />
+                  )}
+                  <span className="truncate font-medium text-text-primary">{model.name}</span>
+                  <span className="shrink-0 font-mono text-tiny text-text-secondary">{provider.id}</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleFavorite(provider.id, model.id)}
+                    disabled={favBusy === `${provider.id}:${model.id}`}
+                    title="移出默认模型集"
+                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-40"
+                  >
+                    <AppIcon name="close" size={12} />
+                  </button>
+                </div>
+              )
+            })}
           </div>
         )}
       </div>

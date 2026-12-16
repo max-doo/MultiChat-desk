@@ -3,6 +3,7 @@ import { ipcMain } from 'electron'
 import type {
     AgentEditorContext,
     AgentGlobalMemoryEntry,
+    AgentModelConnectivityTarget,
     AgentThinkingLevel
 } from '../../shared/types/agentRuntime'
 import type { TerminalCreateOptions } from '../../shared/types/terminal'
@@ -1001,6 +1002,61 @@ ipcMain.handle('agent:refresh-provider-quota', async (_event, payload: { provide
     try {
         const data = await agentSessionService.refreshProviderQuota(payload.providerId, true)
         return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:get-model-connectivity', async () => {
+    try {
+        const data = agentSessionService.getModelConnectivityState()
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:test-model-connectivity', async (_event, payload?: { targets?: unknown }) => {
+    try {
+        const raw = Array.isArray(payload?.targets) ? payload.targets : []
+        const targets: AgentModelConnectivityTarget[] = []
+        for (const item of raw) {
+            if (!item || typeof item !== 'object') continue
+            const record = item as { providerId?: unknown; modelId?: unknown }
+            const providerId = typeof record.providerId === 'string' ? record.providerId.trim() : ''
+            const modelId = typeof record.modelId === 'string' ? record.modelId.trim() : ''
+            if (!providerId || !modelId) continue
+            targets.push({ providerId, modelId })
+            if (targets.length >= 500) break
+        }
+        const data = agentSessionService.testModelConnectivity(targets)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:cancel-model-connectivity', async (_event, payload?: { runId?: unknown }) => {
+    try {
+        agentSessionService.cancelModelConnectivity(
+            typeof payload?.runId === 'string' && payload.runId.trim() ? payload.runId.trim() : undefined
+        )
+        return { success: true }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+ipcMain.handle('agent:clear-model-connectivity', async (_event, payload?: { providerId?: unknown }) => {
+    try {
+        agentSessionService.clearModelConnectivity(
+            typeof payload?.providerId === 'string' && payload.providerId.trim() ? payload.providerId.trim() : undefined
+        )
+        return { success: true }
     } catch (err: unknown) {
         const error = err instanceof Error ? err.message : String(err)
         return { success: false, error }

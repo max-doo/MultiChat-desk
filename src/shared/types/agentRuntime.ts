@@ -348,4 +348,68 @@ export interface AgentSessionConfigSnapshot {
   thinkingLevel?: string
 }
 
+export type AgentModelConnectivityStatus = 'queued' | 'testing' | 'ok' | 'error' | 'cancelled'
+
+export type AgentModelConnectivityErrorCode =
+  | 'auth'
+  | 'permission'
+  | 'model_not_found'
+  | 'rate_limit'
+  | 'bad_request'
+  | 'server'
+  | 'timeout'
+  | 'network'
+  | 'empty_response'
+  | 'unknown'
+
+export interface AgentModelConnectivityTarget {
+  providerId: string
+  modelId: string
+}
+
+export interface AgentModelConnectivityResult {
+  providerId: string
+  modelId: string
+  status: AgentModelConnectivityStatus
+  ttftMs?: number
+  latencyMs?: number
+  responseModel?: string
+  errorCode?: AgentModelConnectivityErrorCode
+  errorSummary?: string
+  errorDetail?: string
+  testedAt: number
+  runId?: string
+}
+
+export interface AgentModelConnectivityRunInfo {
+  runId: string
+  total: number
+  completed: number
+  okCount: number
+  errorCount: number
+  running: boolean
+  cancelled?: boolean
+}
+
+export interface AgentModelConnectivityState {
+  results: Record<string, AgentModelConnectivityResult>
+  activeRun: AgentModelConnectivityRunInfo | null
+}
+
+export type AgentModelConnectivityEvent =
+  | {
+      kind: 'item'
+      key: string
+      result: AgentModelConnectivityResult | null
+      activeRun: AgentModelConnectivityRunInfo | null
+    }
+  | {
+      kind: 'run'
+      activeRun: AgentModelConnectivityRunInfo | null
+    }
+  | {
+      kind: 'cleared'
+      providerId?: string
+    }
+
 

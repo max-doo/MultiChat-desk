@@ -38,6 +38,9 @@ import type {
   AgentAuthOperation,
   AgentAuthType,
   AgentFavoriteModel,
+  AgentModelConnectivityResult,
+  AgentModelConnectivityRunInfo,
+  AgentModelConnectivityTarget,
   AgentProviderQuota,
   AgentRetryState,
   AgentRuntimeSnapshot,
@@ -368,6 +371,8 @@ export interface AgentSessionState {
   snapshot: AgentRuntimeSnapshot | null
   providerQuotas: Record<string, AgentProviderQuota>
   quotasLoading: boolean
+  modelConnectivity: Record<string, AgentModelConnectivityResult>
+  connectivityRun: AgentModelConnectivityRunInfo | null
   authOperations: Record<string, AgentAuthOperation>
   sessionStatus: AgentSessionStatus | null
   isCompacting: boolean
@@ -470,6 +475,10 @@ export interface AgentSessionState {
   removeRecentModels: (items: AgentFavoriteModel[]) => Promise<boolean>
   fetchProviderQuotas: (force?: boolean) => Promise<void>
   refreshProviderQuota: (providerId: string) => Promise<void>
+  fetchModelConnectivity: () => Promise<void>
+  testModelConnectivity: (targets: AgentModelConnectivityTarget[]) => Promise<AgentModelConnectivityRunInfo | null>
+  cancelModelConnectivity: (runId?: string) => Promise<void>
+  clearModelConnectivity: (providerId?: string) => Promise<void>
   openAgentSettings: () => void
   fetchConfig: () => Promise<void>
   setSkillDirs: (dirs: string[]) => Promise<boolean>
@@ -592,6 +601,8 @@ function createAgentSessionStore(
   snapshot: null,
   providerQuotas: {},
   quotasLoading: false,
+  modelConnectivity: {},
+  connectivityRun: null,
   authOperations: {},
   sessionStatus: null,
   isCompacting: false,
@@ -2085,6 +2096,51 @@ function createAgentSessionStore(
     }
   },
 
+  fetchModelConnectivity: async () => {
+    try {
+      const res = await getAgentApi().agentGetModelConnectivity?.()
+      if (res?.success && res.data) {
+        set({
+          modelConnectivity: res.data.results ?? {},
+          connectivityRun: res.data.activeRun ?? null
+        })
+      }
+    } catch (err) {
+      console.error('[agentSessionStore] fetchModelConnectivity error:', err)
+    }
+  },
+
+  testModelConnectivity: async (targets) => {
+    try {
+      const res = await getAgentApi().agentTestModelConnectivity?.(targets)
+      if (res?.success && res.data) {
+        if (targets.length > 1 && res.data.running) {
+          set({ connectivityRun: res.data })
+        }
+        return res.data
+      }
+    } catch (err) {
+      console.error('[agentSessionStore] testModelConnectivity error:', err)
+    }
+    return null
+  },
+
+  cancelModelConnectivity: async (runId) => {
+    try {
+      await getAgentApi().agentCancelModelConnectivity?.(runId)
+    } catch (err) {
+      console.error('[agentSessionStore] cancelModelConnectivity error:', err)
+    }
+  },
+
+  clearModelConnectivity: async (providerId) => {
+    try {
+      await getAgentApi().agentClearModelConnectivity?.(providerId)
+    } catch (err) {
+      console.error('[agentSessionStore] clearModelConnectivity error:', err)
+    }
+  },
+
   openAgentSettings: () => {
     useAgentSettingsDialogStore.getState().open()
   },
@@ -3503,6 +3559,40 @@ function ensureAgentDispatcher(): void {
           store.setState((s) => ({
             providerQuotas: { ...s.providerQuotas, [quota.providerId]: quota }
           }))
+        }
+      })
+    )
+  }
+
+  if (typeof api.onAgentModelConnectivityUpdated === 'function') {
+    cleanups.push(
+      api.onAgentModelConnectivityUpdated((event) => {
+        for (const store of agentSessionStores.values()) {
+          if (event.kind === 'item') {
+            store.setState((s) => {
+              const nextResults = { ...s.modelConnectivity }
+              if (event.result) nextResults[event.key] = event.result
+              else delete nextResults[event.key]
+              return {
+                modelConnectivity: nextResults,
+                connectivityRun: event.activeRun
+              }
+            })
+          } else if (event.kind === 'run') {
+            store.setState({ connectivityRun: event.activeRun })
+          } else if (event.kind === 'cleared') {
+            store.setState((s) => {
+              if (!event.providerId) {
+                return { modelConnectivity: {}, connectivityRun: null }
+              }
+              const prefix = `${event.providerId}:`
+              const nextResults: Record<string, AgentModelConnectivityResult> = {}
+              for (const [k, v] of Object.entries(s.modelConnectivity)) {
+                if (!k.startsWith(prefix)) nextResults[k] = v
+              }
+              return { modelConnectivity: nextResults }
+            })
+          }
         }
       })
     )
