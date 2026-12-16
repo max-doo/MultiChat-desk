@@ -2,6 +2,130 @@
 
 ## 2026-12-16
 
+### 23:21 | Codex
+
+- done: 按独立主题提交当前工作区改动：审阅清理、选区高亮、模型回退、随包搜索工具、窄面板标题、暗黑模式方案、便携版移除与知识日志
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+
+### 22:18 | Codex
+
+- done: 修复 Agent 模型选择器保留失效模型的问题：发现失效后按同供应商优先顺序即时回退并写回来源层，发送/继续/压缩前再次校验，无可用模型时保留草稿并打开选择器，同时展示真实切模错误。
+- context: 工作树含大量无关改动，本次仅修改 Agent 模型解析、状态同步与输入区交互相关文件。
+- decision: 回退只在原作用域落盘；活动会话优先同供应商可用模型，其次最近使用/收藏与首个可用模型；一次性提示由带作用域的读取消费。
+- modified:
+  - `src/shared/types/agentRuntime.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/store/agentSessionStore.ts`
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentModelPicker.tsx`
+
+### 22:08 | Codex
+
+- done: 编写暗黑模式开发方案并完成两轮独立审查与修订
+- added:
+  - `docs/design/dark-mode-implementation-plan.md`
+- modified:
+  - `docs/DOCS_INDEX.md`
+
+### 21:48 | Codex
+
+- done: 优化 Agent 顶栏会话标题窄宽布局：宽面板改为真实占位三段网格，窄面板（≤440px）将分支标记与会话标题移到第二行，避免与身份区和操作按钮重叠
+- context: 用户截图显示约 314px 侧栏中绝对居中的会话标题压住 Agent 身份与新会话/历史/关闭按钮；该顶栏同时服务于知识库侧栏与自由工作台卡片
+- decision: 使用容器查询而非 ResizeObserver；标题不再绝对定位，窄宽自动两行且标题可截断并在 tooltip 显示全名
+- modified:
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/assets/index.css`
+
+### 21:30 | Codex
+
+- done: 为随包 fd/rg 保留上游许可证和声明；每次以固定 SHA-256 的原始归档复核缓存文件。Windows 构建脚本、离线复用、损坏恢复、无效替换拦截已验证；未打包或发版。
+- modified:
+  - `scripts/prepare-runtime.mjs`
+
+### 20:49 | Antigravity
+
+- done: 修复 Markdown 表格内部选择时整张表被高亮的问题（及代码块、高亮块内部选词误整块染色）
+- modified:
+  - `src/renderer/src/components/workbench/markdown/plugins/selectionHighlight.ts`
+  - `src/renderer/src/components/workbench/markdown/plugins/selectionHighlight.test.ts`
+- lesson(promoted): ProseMirror 的 doc.nodesBetween(from, to) 会访问严格包含选区区间的祖先容器节点，因此整块选区高亮必须结合选区类型（如 CellSelection）及内容节点边界（from > contentStart && to < contentEnd）排除块内局部选择，否则表格/代码块/高亮块内选区会误整块染色。
+
+### 20:32 | Codex
+
+- done: 主会话 Agent 补齐 ls/find/grep 工具（与 Worker 工具面对齐），并把 fd/rg 二进制随包分发
+- context: 截图显示 Agent 调用了不存在的 glob 工具（Tool glob not found）。根因是主会话只激活 read/edit/write/powershell/tool_search，find/grep/ls 虽在内核注册但未对模型声明，而 Worker 会话的 BASE_READONLY_TOOLS 已含三者，scout 角色提示词更明确要求先用 ls/find/grep。pi 解析 fd/rg 的顺序是内核私有 bin 目录(~/.pi/agent/bin) → 系统 PATH；MultiDeck 的 agentDir 是 %APPDATA%/MultiDeck/agent，与前者不同源。
+- decision: 不加平台相关提示词（macOS 无 PowerShell，写死会给出错误指引），改为补齐工具声明消除主会话与 Worker 的能力不一致；二进制不写 pi 私有目录（用户可能同时用 pi CLI，会互相污染），而是随包放进 build/runtime/search-tools/<platform>-<arch>/ 并由 agentRuntimeEnv 前置进 PATH——find/grep 的 spawn 不传 env、继承主进程环境，commandExists 同样读 process.env.PATH。目录按平台+架构分（mac 同时产出 x64/arm64，同名二进制会互相覆盖）。版本钉死 fd 10.5.2 / rg 16.0.0 + sha256 校验，幂等按版本戳判定而非文件存在。
+- modified:
+  - `scripts/prepare-runtime.mjs`
+  - `src/main/services/shell.ts`
+  - `src/main/services/agentRuntimeEnv.ts`
+- lesson(promoted): pi 内核 getToolPath 的解析顺序是 TOOLS_DIR(PI_CODING_AGENT_DIR 或 ~/.pi/agent/bin) → 系统 PATH，且这个 TOOLS_DIR 由 pi 自己的 getAgentDir() 决定、不跟随 createAgentSession 传入的 agentDir——宿主自管的 agentDir 与 pi 的二进制目录是两套路径，不要假设它们同源。
+- lesson(promoted): pi 的 find/grep 用 spawn 且不传 env（继承主进程 env），commandExists 同样读 process.env.PATH，所以只需把二进制目录前置进主进程 PATH 即可让内置工具解析到，无需写 pi 私有目录。
+- lesson(promoted): electron-builder 的 extraResources 不按架构拆分源目录：mac 目标同时产出 x64 与 arm64 时，同名二进制平铺会互相覆盖，必须按 <platform>-<arch> 分目录、运行时按 process.arch 取用。
+- lesson(promoted): 工具补齐优于提示词约束：主会话与 Worker 工具面不一致会让模型在两套语义间摇摆并编造工具名（glob 是 Claude Code 早期工具名，来自训练分布）；能力对齐消除根因，提示词只是兜底。
+- unresolved: macOS x64/arm64 与 linux 平台的 fd/rg 下载未在本机验证（仅 win32-x64 实测通过）；CI 或 mac 打包机首次跑 prepare-runtime 时需确认下载与校验通过。
+- unresolved: 安装包体积增加约 8MB（fd 4.0MB + rg 3.9MB，未压缩）；未确认是否需要同步更新 docs/BUILD_GUIDE.md。
+
+### 20:32 | Antigravity
+
+- done: 移除 Windows 便携版打包配置、标记生成脚本、主进程/更新器/CLI 便携模式分支及相关文档，保留标准 NSIS/DMG/Linux 安装包构建
+- modified:
+  - `.gitignore`
+  - `.memory/KNOWLEDGE.md`
+  - `AGENTS.md`
+  - `README.md`
+  - `build/skills/multideck-cli/SKILL.md`
+  - `build/skills/multideck-cli/scripts/run_task.ps1`
+  - `docs/BUILD_GUIDE.md`
+  - `docs/DOCS_INDEX.md`
+  - `docs/QUICK_BUILD_REFERENCE.md`
+  - `docs/USER_GUIDE.md`
+  - `docs/WINDOWS_COMMANDS.md`
+  - `docs/design/in-app-update-acceptance.md`
+  - `docs/design/in-app-update.md`
+  - `electron-builder.yml`
+  - `package.json`
+  - `src/cli/client.ts`
+  - `src/main/cliIntegration.ts`
+  - `src/main/daemon/ipcServer.ts`
+  - `src/main/index.ts`
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/services/agentRuntimeEnv.ts`
+  - `src/main/updater/checker.ts`
+  - `src/main/userDataMigration.ts`
+  - `src/shared/types/cli.ts`
+  - `tests/ota/checker-runtime.test.ts`
+- removed:
+  - `electron-builder-portable.yml`
+  - `scripts/add-portable-marker.js`
+  - `build/portable.txt`
+  - `docs/PORTABLE_BUILD_GUIDE.md`
+
+### 20:24 | Codex
+
+- done: 修复 Agent 修改当前 Markdown 后审阅记录被旧编辑器内容误删。主进程按基线版本复核磁盘内容，同工作区索引写入与基线读写串行。Electron 开发实例实测普通重载和延迟重载均显示审阅；lint、node/web 类型检查、构建和 98 项审阅相关测试通过。Markdown 全量测试 1369 项通过，26 项缺少本地语料。
+- modified:
+  - `src/main/services/diffReviewService.ts`
+  - `src/main/ipc/workbench.ts`
+  - `src/preload/index.ts`
+  - `src/shared/types/diffReview.ts`
+  - `src/renderer/src/store/diffReviewStore.ts`
+- lesson(promoted): Markdown 审阅的零差异来自编辑器快照，即使 Agent 已写盘也可能因重载滞后而为空。自动删除须在主进程锁内同时核对记录版本和磁盘内容，渲染层根据删除事件刷新缓存。
+
+### 19:59 | Codex
+
+- done: 重新构建 Windows NSIS EXE 安装包（v1.3.9）
+- modified:
+  - `dist/MultiDeck.Setup.1.3.9.exe`
+  - `dist/MultiDeck.Setup.1.3.9.exe.blockmap`
+  - `dist/latest.yml`
+- lesson(promoted): electron-builder 本次生成文件名使用点号形式 MultiDeck.Setup.1.3.9.exe；dist 中旧的空格形式 MultiDeck Setup 1.3.9.exe 是早先产物，需按时间戳和 latest.yml 确认当前产物。
+
 ### 19:41 | Codex
 
 - done: 提交应用内更新、Agent 会话重命名与工作台多项修复

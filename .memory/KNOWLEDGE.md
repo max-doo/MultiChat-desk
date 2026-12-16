@@ -299,6 +299,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 - **Markdown 粘贴必须将显式语法走 `irParse` 直通并对纯文本兜底关闭 `plainTextAsMarkdown`（2026-12-12 实证）**：BlockNote 默认 `defaultPasteHandler()` 开启 `plainTextAsMarkdown: true`，会把未命中拦截链的纯文本（如 `Promise<Array<string>>`、`<div class="a">`、`_private`）喂进 HTML DOMParser/Markdown 转换器，导致尖括号被当 HTML 标签吞掉、下划线标识符被转斜体，同时生成原生 `styles.code` / `divider` / `image` 节点而在 `bnBlockToIr` 导出时丢内容或退化。正解是：显式 Markdown 与仓库语法（`[[...]]`、`![[...]]`、`> [!TYPE]`、`==...==`、`` `code` ``、图片、分隔线、标题/列表/引用/表格，刻意排除 `_`/`__`）统一走 `irParse` 直通链，兜底放行传 `{ prioritizeMarkdownOverHTML: false, plainTextAsMarkdown: false }`；同步将 `escapePlainText` 收窄为最小上下文转义，并让 GFM 表格分列与导出成对处理 `\|` 及豁免 `[[doc|alias]]` 内竖线。
 
+- **整块选区高亮（`selectionHighlight`）必须排除块内局部选区与表格 `CellSelection`（2026-12-16 实证）**：ProseMirror 的 `doc.nodesBetween(from, to)` 不仅访问跨越节点，还会访问严格包含 `[from, to]` 的祖先 `blockContainer`。因此 `table`/`codeBlock`/`callout` 等支持块内可见选择的块类型，当选区完全停留在内容节点内（`from > contentStart && to < contentEnd`）或选区为表格 `CellSelection`（其 `from/to` 仅代表 `$headCell`，而 `prosemirror-tables` 已通过 `.selectedCell` 绘制选中格）时不得挂 `.mc-block-selection-tint`，并应继续向下遍历以保留块内行内 chip 的高亮。
+
 ### React 状态与组件生命周期
 
 - **effect 依赖调用方回调时，行内箭头会让副作用在父级每次渲染后重跑**（2026-12-09 设置页 Model picker 搜索框实证）：`CustomDropdown` 的 `onOpenChange` effect 依赖数组含该回调，而两个调用点都传行内 `() => setQuery('')`；用户在搜索框输入 → query 更新 → 父级重渲染 → 回调 identity 变化 → effect 重跑并再次 `onOpenChange(false)` 清空搜索词，表现为“输入无效”。修法是在组件内用 ref 保存最新回调（单独 effect 更新 ref），副作用 effect 只依赖 `isOpen` 这类真实驱动状态；逐个调用点加 `useCallback` 只能挡住当前入口，新增调用点仍会复发。
@@ -750,7 +752,7 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 - **commander `exitOverride` 必须在注册子命令之前调用**：子命令在 `command()` 创建时通过 `copyInheritedSettings` 拷贝 `_exitCallback`，后设 `program.exitOverride()` 对已注册子命令不生效，缺必填参数或未知 option 仍会默认 exit 1。契约要求参数错误为 2 时，先 `exitOverride()` 再 `registerCommands()`，在 catch 中把 `commander.*` 错误码映射为 exit 2，`commander.helpDisplayed`/`version` 映射 exit 0。
 
-- **daemon token 文件必须放在 `getDataPath()` 下**：Windows `\\.\pipe\multichat-daemon` 是内核对象名，不是文件路径；旧代码用 `${PIPE_PATH}.token` 在 Windows 下不可写，导致 token 机制被绕过。正确做法是 `startDaemonServer(dataPath)` 时写 `<dataPath>/daemon.token`（0600），CLI 按 `%APPDATA%/<name>`、`%APPDATA%/<productName>`、`-dev` 后缀和便携版 `exeDir/data` 候选目录探测读取；鉴权检查放进 `handleRequest` 全平台统一执行，token 缺失时 fail-closed 拒绝所有请求。
+- **daemon token 文件必须放在 `getDataPath()` 下**：Windows `\\.\pipe\multichat-daemon` 是内核对象名，不是文件路径；旧代码用 `${PIPE_PATH}.token` 在 Windows 下不可写，导致 token 机制被绕过。正确做法是 `startDaemonServer(dataPath)` 时写 `<dataPath>/daemon.token`（0600），CLI 按 `%APPDATA%/<name>`、`%APPDATA%/<productName>` 与 `-dev` 后缀候选目录探测读取；鉴权检查放进 `handleRequest` 全平台统一执行，token 缺失时 fail-closed 拒绝所有请求。
 
 - **后台任务轮询要容忍 `executeJavaScript` 瞬时失败**：页面发送消息后的整页导航或重载会让单轮 `executeJavaScript` reject，直接冒泡会把整个任务判 INTERNAL。单轮脚本失败应按“空采”计数累计，含连续上限升级为 `PAGE_NOT_READY`；`wc.isDestroyed` 或 `isCrashed` 判 `SESSION_LOST`，不因一次失败终止轮询。
 
@@ -874,6 +876,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **搬迁深层次文件的 import 排查纪律（2026-12 ipc 拆分实证）**：动态 import() 的相对路径不会报在搬迁源上而是运行时才炸——必须全文扫 ../shared/ 这类浅层路径引用。
 
 ### 构建、打包与验证
+
+- **electron-builder 的 extraResources 不按架构拆分源目录，跨架构二进制必须分目录存放（2026-12-16 fd/rg 随包实证）**：mac 目标同时产出 x64 与 arm64 两个 DMG，而两架构的同名二进制（`fd` / `rg`）平铺在同一个 `build/runtime` 源目录里会互相覆盖——最终两个包拿到的是同一个架构的二进制。正确姿势是按 `<platform>-<arch>` 分目录（如 `build/runtime/search-tools/darwin-arm64/`），运行时按 `process.arch` 选目录。`prepare-runtime.mjs` 已按此约定生成，平台集合可经 `MULTIDECK_BUNDLE_PLATFORMS` 覆盖。版本钉死 + sha256 校验表，幂等按"版本戳"而非"文件存在"判定——否则版本升级后旧二进制仍在盘上会静默分发过期版本。
 
 - **PowerShell 编辑文件禁用 `(Get-Content f) -replace ... | Set-Content -NoNewline`（2026-12-04 实证毁文件）**：`Get-Content` 按行读取后管道输出的是字符串数组，`-replace` 每行处理后 `Set-Content -NoNewline` 用空格拼接全部行、吞掉所有换行，文件瞬间变成单行且无法恢复未提交内容。文件编辑一律用 apply_patch 工具，不要用 shell 重定向写文件。
 
@@ -1053,6 +1057,7 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **electron-builder v26 files 配置的三重陷阱（2026-12-12 实证，v26.15.3）**：① **全局 files 的排除字符串对 node_modules 完全无效**——
 ormalizeFiles 会把对象条目（{from,to}）后连续的字符串条目折叠进前一个对象的 ilter 字段，而 node_modules 收集用的 getNodeModuleFileMatcher 只从"无 from/to 的独立 filter 对象"和原始字符串数组取排除项；折叠后 openai/src、node-pty win-arm64 这类全局排除静默失效。② **平台级 win.files/mac.files 全是排除项会打包整个仓库**——平台级 files 不经 normalizeFiles，字符串直入主匹配器（defaultMatcher）；若全是 ! 排除项，ddAllPatternIfNeed 会前置 **/*，scratch/docs/src/promo-studio 全进 asar（151MB 安装包因此一度膨胀到 551MB）；必须在平台级 files 保留 package.json 正匹配条目。③ **排除模式结尾的 /** 既匹配不到目录本身也匹配不到含中间 ** 段的文件**——createFilter 对 negated 模式禁用 partial 匹配，目录排除依赖 full match，而 oo/**/bar/** 对 oo/x/bar/file 的 full match 为 false（minimatch 中间 ** 段与尾部 /** 的叠加怪癖）；正确写法是 oo/*/bar{,/**} brace 形式。platform files 生效路径验证：koffi 20 平台二进制 30MB、monio-napi 跨平台、Chromium locales（lectronLanguages 精确 locale 名，n 匹配不到 n-US——匹配语义是 wanted.startsWith(file 前缀)，反向的）裁剪后安装包 151MB→137MB。GitHub 下载 Electron zip 不稳时设 ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ 即刻恢复。
 - **应用内更新验收的 dev 实例与冷启动陷阱（2026-12-16 实证）**：重建 electron.vite 配置（如切换 MULTIDECK_OTA_BUILD）后 Vite 渲染层首次转换可超过 90 秒，CDP 验收脚本等待页面应放宽到 180 秒；每个验收场景开始前必须清理隔离 dev 实例的 userData 目录（`%APPDATA%\multideck-dev\instance-<id>`），否则上一轮持久化的 updateCheckCache 会触发检查节流，重启后停在 unavailable/STALE_TARGET 而非 available；验收脚本超时退出时要用 `taskkill /T /F` 杀掉 dev-instance 子进程树，避免残留 Electron 占用 CDP/Vite 端口。
+- **重建 electron-builder 安装包要按当前配置核对产物名**：2026-12-16 同一 v1.3.9 构建配置生成 `dist/MultiDeck.Setup.1.3.9.exe`，而 `dist/MultiDeck Setup 1.3.9.exe` 是更早的空格命名旧产物；重建后必须以本次退出码、文件修改时间和 `dist/latest.yml` 的 `path`/`sha512`/`size` 交叉确认，不能只按历史文件名找 EXE。
 
 ### 历史架构与版本限定
 
@@ -1213,6 +1218,8 @@ ormalizeFiles 会把对象条目（{from,to}）后连续的字符串条目折叠
 
 为 Agent 会话接入任何新能力（新自定义工具、新会话类型、子会话/派生会话）前必须核对本节四条契约（2026-12-01 子 Agent 方案评审实证，pi-coding-agent v1.6 + permissionPolicy 现状）：
 
+- **"已注册"不等于"模型可见"，两者是两层**：内核注册了工具实现（可被扩展或其他工具经 `ctx.executeTool` 调用）≠ 该工具进入模型的 tools schema 与系统提示词。模型只收到 active 集合里的工具声明（agent-session.js `getActiveToolNames` / `_getCallableTools`），pi 默认激活只有 `read/bash/edit/write`（settings-manager.js `DEFAULT_TOOL_NAMES`），其余内置工具（`find`/`grep`/`ls`/`powershell`）必须经 `tools` 修饰符或 `defaultTools` 显式激活。**宿主自建的会话与 Worker 子会话若用了不同的激活口径，模型就会在两套工具语义间摇摆并编造不存在的工具名**（2026-12-16 实证：主会话缺 find/grep/ls 而 Worker 的 BASE_READONLY_TOOLS 含三者，结果模型调用了内核根本没有的 `glob`）。排查"Tool X not found"先核对 active 集合，而不是先怀疑挂载失败。
+- **pi 的二进制目录与宿主 agentDir 是两套路径**：`find`/`grep` 依赖的 fd/rg 由 `utils/tools-manager.js getToolPath` 解析，顺序是 `TOOLS_DIR`（pi 自己的 `getAgentDir()/bin`，即 `PI_CODING_AGENT_DIR` 或 `~/.pi/agent/bin`）→ 系统 PATH。**这个 TOOLS_DIR 不跟随 `createAgentSession` 传入的 `agentDir`**——宿主把 agentDir 指向自己的应用数据目录（如 `%APPDATA%/<app>/agent`）时，pi 仍去 `~/.pi/agent/bin` 找（2026-12-16 实证：直接调用 getToolPath 返回 `C:\Users\<user>\.pi\agent\bin\fd.exe`）。要随包分发二进制，正确姿势是**前置进主进程 PATH**（find/grep 的 spawn 不传 env、继承主进程环境，commandExists 同样读 process.env.PATH），而不是写 pi 私有目录——用户可能同时在用 pi CLI，写进去会互相污染。
 - **permissionPolicy 未登记工具默认 unknown 最高危档**：`getToolEffect` 查不到的工具名返回 UNKNOWN_EFFECT（kind unknown、rank 8），且 args 不含读语义键（query/path/limit 类）时判 opaque——interactive 模式下一律 ask，**auto 模式也会次次弹审批卡**。任何新自定义工具（含纯控制面工具如派发/通知类）必须在 BUILTIN_TOOL_EFFECTS 或等价登记点注册 effect，否则功能验收第一步就撞墙。控制面工具的正确姿势是登记专用 control/read 类 effect 并在描述中说明"实际副作用由被执行方自己的工具调用独立审批承担"。
 - **pi 内核工具默认并行执行**：`toolExecution` 默认 `"parallel"`（agent.js），同一 assistant 消息内的多个工具调用经 executeToolCallsParallel 并发执行。任何"同一消息内工具串行"的论证前提都不成立；并发上限、排队语义、进度节流的设计必须按并行建模。前台阻塞型工具可以进入统一调度队列：父 loop 虽在等结果，但已运行的前台任务会继续完成并释放槽位，排队本身不会自锁；准入拒绝应只来自单会话配额或单轮派生上限，全局执行池满时排队而不是报错。
 - **activeSessions 空闲淘汰池会 dispose 一切入池的非 busy 非 pinned 会话**（MAX_IDLE_ACTIVE_SESSIONS=4，evictIdleSessions 直接 entry.session.dispose()）：长生命周期但常态 idle 的会话（等待 resume 的子会话、后台任务会话）入池即成为首选淘汰对象，其上层承诺的 retention 窗口形同虚设。此类会话必须显式淘汰豁免或独立生命周期管理。（2026-12-01 实现期核对修正：pi 的 dispose() 本身不发送 session_shutdown——该事件仅 reload 路径发出，现有压缩等扩展均不监听 shutdown；dispose 直接调用即可，无需事件补发。）
@@ -1311,6 +1318,7 @@ ormalizeFiles 会把对象条目（{from,to}）后连续的字符串条目折叠
 
 ### Agent Diff Review（diff-review 审阅生命周期）
 
+- **编辑器零差异只触发磁盘复核**：Agent 写盘与编辑器重载走独立链路，渲染层可能用旧正文和基线算出零差异。自动清理在主进程按记录 `revision` 核对同一版基线，再比较磁盘内容，成功后经 `diffReview:changed` 刷新缓存。基线读写和索引修改按工作区串行，因为不同文件共用一个索引。
 - **审阅记录的出生时刻必须晚于变更确认落盘（deferred-birth 不变量）**："diff(B,D) 为空即消亡"的惰性消亡判据隐含前提是"文件已处于 mutation 后状态"。若在 beforeToolCall 阶段就持久化记录并广播 created 事件，渲染层 300ms debounce 后的 `diffReview:list` 惰性比对会在编辑落盘之前读到"原文 == 基线"并把记录误杀——这是 ms 级窗口的结构性竞态（非小概率），真实 Agent 一轮编辑即可复现（baselineCapturedAt 到文件落盘可差 5 秒以上）。正确接线：beforeToolCall 只捕获基线内容到内存暂存，持久化推迟到 `tool_execution_end`（编辑确认落盘后）；shell 路径天然安全（post-shell diff 本就在执行完毕后）。同族教训：isError 的 toolCall 必须回滚 per-turn 追踪状态（fileChangeKeyMap/baseline/files 三件套）——pi-agent 的 edit/write 工具 isError 语义经源码查证为"未落盘"（overlap 校验 throw 早于唯一一次 writeFile），回滚后重试才能重新捕获基线并出生记录；判定"已有成功调用"不能用异步写入的 tfc.target，要用 tool_execution_end 同步置位的标记集，否则并行成功+报错场景误回滚。
 - **zustand 记录缓存的 fetch 必须有代际防护**：`ensureRecord` 的慢速 IPC fetch（T0 发起时无记录）飞行途中 baseline-rewritten/created 事件触发 `refreshRecord` 先行返回新数据后，T3 过期的慢 fetch 解析会把陈旧 null 覆盖回 store 且再无事件纠正——用户开文件的瞬间恰好 Agent 完成编辑是生产必然并发。修法：模块级 per-key epoch 计数，每次 fetch 捕获本代、写回前校验代数，releaseFile 同步清理。
 - **CDP 验收的鼠标合成事件规则**：`Input.dispatchMouseEvent` 跳跃式两点移动不产生 `mouseover`（mouseover 只在元素间穿越时触发，同元素内移动不重复触发）——hover 类验证必须分 5-8 步细腻轨迹渐进移动。free_workbench 模式下隐藏的主工作台编辑器**不卸载**（DOM 残留 0x0），全局 `querySelector` 会命中隐藏宿主的 decoration/overlay 造成假阳性假阴性，探针一律按 `getBoundingClientRect` 视口可见性过滤。`Runtime.evaluate` 的长 promise 会被 GC（"Promise was collected"），复杂操作拆小步 evaluate。workbench 产品状态跨探针污染：editorMode 按标签持久化、productMode 不自动复位、打开标签不重读磁盘——每个探针脚本必须以"强制关闭标签 + 显式 editorMode/productMode + reload"归零开局。

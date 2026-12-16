@@ -116,7 +116,6 @@ export interface UpdateRuntime {
   requestUpdateQuit: () => Promise<UpdateQuitResult>
   confirmUpdateQuit: () => void
   userDataPath?: string
-  portable?: boolean
   platform?: NodeJS.Platform
   arch?: string
   runningUnderArm64Translation?: boolean
@@ -185,10 +184,7 @@ function runningUnderArm64Translation(): boolean {
   return electronApp.runningUnderArm64Translation === true
 }
 
-const PORTABLE_UPDATE_REASON = '便携版请从 GitHub Releases 下载新版便携包，再手动更新'
-
 function targetForCurrentPlatform(): UpdateTarget | null {
-  if (runtime?.portable) return null
   return targetForPlatform(platformName(), platformArch(), runningUnderArm64Translation())
 }
 
@@ -548,24 +544,6 @@ async function restoreState(): Promise<void> {
   lastCheckFailed = Boolean(parsed.lastError)
   checkFailures = parsed.lastError ? 1 : 0
 
-  if (runtime.portable) {
-    const candidate = releaseCache && eligibleChannel(releaseCache) &&
-      isLaterVersion(current, releaseCache.version)
-      ? candidateFromRelease(releaseCache, true, null)
-      : parsed.legacyCandidate
-        ? candidateFromLegacy(parsed.legacyCandidate)
-        : undefined
-    state = {
-      ...state,
-      phase: candidate ? 'unavailable' : 'idle',
-      candidate,
-      problem: candidate ? makeProblem('UNSUPPORTED', PORTABLE_UPDATE_REASON) : undefined,
-      lastAttemptAt: parsed.lastAttemptAt,
-      lastSuccessAt: parsed.lastSuccessAt
-    }
-    return
-  }
-
   handoffRecord = readHandoff()
   let handoffProblem: UpdateProblem | undefined
   if (handoffRecord) {
@@ -880,7 +858,7 @@ async function runCheck(background: boolean): Promise<UpdateResponse> {
     if (!target) {
       return candidateUnavailable(
         candidate,
-        makeProblem('UNSUPPORTED', runtime?.portable ? PORTABLE_UPDATE_REASON : '当前系统没有对应的安装包'),
+        makeProblem('UNSUPPORTED', '当前系统没有对应的安装包'),
         attemptAt,
         Date.now()
       )
@@ -1348,9 +1326,6 @@ async function runDownload(task: DownloadTask, activeBinding: CandidateBinding):
 
 export async function startUpdate(candidateId: unknown): Promise<UpdateResponse> {
   if (!runtime) return { success: false, error: '更新服务未初始化' }
-  if (runtime.portable) {
-    return { success: false, data: getUpdateState(), error: PORTABLE_UPDATE_REASON }
-  }
   const id = parseCandidateId(candidateId)
   if (!id) return { success: false, error: '无效的更新请求' }
   if (activeTask && (state.phase === 'downloading' || state.phase === 'verifying')) {
@@ -1496,7 +1471,7 @@ async function launchInstaller(filePath: string): Promise<{ pid: number }> {
 }
 
 async function beginWindowsInstall(candidateId: string): Promise<void> {
-  if (!runtime || runtime.portable || platformName() !== 'win32' || installInFlight) return
+  if (!runtime || platformName() !== 'win32' || installInFlight) return
   if (state.phase !== 'readyToInstall' || state.candidate?.id !== candidateId) return
   installInFlight = true
   try {
@@ -1624,9 +1599,6 @@ async function beginWindowsInstall(candidateId: string): Promise<void> {
 
 export function installUpdate(candidateId: unknown): UpdateResponse {
   if (!runtime) return { success: false, error: '更新服务未初始化' }
-  if (runtime.portable) {
-    return { success: false, data: getUpdateState(), error: PORTABLE_UPDATE_REASON }
-  }
   if (platformName() !== 'win32') {
     return { success: false, data: getUpdateState(), error: '仅 Windows 支持自动安装' }
   }
