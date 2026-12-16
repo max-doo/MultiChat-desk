@@ -2,8 +2,8 @@
 // Git 集成。
 import { ipcMain, dialog, nativeImage, BrowserWindow, shell } from 'electron'
 import { writeClipboardImage, writeClipboardText } from '../utils/clipboardCompat'
-import { extname, join, resolve } from 'path'
-import { readFile, writeFile } from 'fs/promises'
+import { basename, extname, join, resolve } from 'path'
+import { readFile, writeFile, stat } from 'fs/promises'
 import { getQuickWindow, showAndFocusWindow, hideToolbarWindow, getCachedSelectionText } from '../webviewManager'
 import { workbenchBinaryHash } from '../noteManager'
 import { buildReplyExcerptFrontmatter } from '../../shared/utils/conversationFrontmatter'
@@ -106,7 +106,12 @@ import type {
     DiffReviewRewriteBaselineRequest,
     DiffReviewDeleteRecordRequest
 } from '../../shared/types/diffReview'
-import { convertPptx as convertPptxDocument, readConvertedPdfRange } from '../services/pptxConvertService'
+import {
+    convertPptx as convertPptxDocument,
+    readConvertedPdfRange,
+    validatePptxSource,
+    exportPptxToPdf
+} from '../services/pptxConvertService'
 import type {
     Annotation,
     AnnotationSource,
@@ -158,6 +163,23 @@ const resolveOwnerId = (value: unknown): string =>
 const rootKeyOf = (value: string): string => {
     const resolved = resolve(value)
     return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+// per-webContents 授权的 PPTX 导出目标路径，防止渲染层绕过保存对话框读写/定位任意路径
+const pptxExportGrants = new Map<number, Set<string>>()
+
+const grantPptxExportPath = (sender: Electron.WebContents, targetPath: string): string => {
+    const resolved = resolve(targetPath)
+    let grants = pptxExportGrants.get(sender.id)
+    if (!grants) {
+        grants = new Set<string>()
+        pptxExportGrants.set(sender.id, grants)
+        sender.once('destroyed', () => {
+            pptxExportGrants.delete(sender.id)
+        })
+    }
+    grants.add(resolved)
+    return resolved
 }
 
 // 工作台 HTML 预览内嵌图片右键复制：copyImageAt 必须在主进程对 webContents 调用
@@ -950,6 +972,64 @@ ipcMain.handle('workbench:read-pptx-pdf-range', async (_event, payload: { pdfPat
     try {
         const data = await readConvertedPdfRange(payload.pdfPath, payload.start, payload.end)
         return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+// PPTX 导出 PDF Step 1：弹出保存对话框（默认落在当前工作空间根目录），登记授权目标路径。
+ipcMain.handle('workbench:pick-pptx-pdf-export-path', async (event, payload: { workspaceRoot: string; relativePath: string }) => {
+    try {
+        const owner = BrowserWindow.fromWebContents(event.sender)
+        if (!owner) return { success: false, error: '找不到当前窗口' }
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        const { safePath } = await validatePptxSource(payload.workspaceRoot, payload.relativePath)
+
+        const baseName = basename(safePath, extname(safePath)) || 'presentation'
+        const defaultPath = join(resolve(payload.workspaceRoot), `${baseName}.pdf`)
+        const result = await dialog.showSaveDialog(owner, {
+            title: '导出为 PDF',
+            defaultPath,
+            filters: [{ name: 'PDF 文档', extensions: ['pdf'] }]
+        })
+        if (result.canceled || !result.filePath) {
+            return { success: true, data: { canceled: true as const } }
+        }
+        const filePath = grantPptxExportPath(event.sender, result.filePath)
+        return { success: true, data: { canceled: false as const, filePath } }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+// PPTX 导出 PDF Step 2：校验已授权路径后复用转换管线并原子落盘。
+ipcMain.handle('workbench:export-pptx-pdf', async (event, payload: { workspaceRoot: string; relativePath: string; targetPath: string }) => {
+    try {
+        assertWorkspaceAccessible(payload.workspaceRoot)
+        const resolvedTarget = typeof payload?.targetPath === 'string' && payload.targetPath ? resolve(payload.targetPath) : ''
+        if (!resolvedTarget || !pptxExportGrants.get(event.sender.id)?.has(resolvedTarget)) {
+            return { success: false, error: '导出路径未授权，请重新选择保存位置' }
+        }
+        const data = await exportPptxToPdf(payload.workspaceRoot, payload.relativePath, resolvedTarget)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
+// PPTX 导出成功胶囊快捷定位：仅允许定位本 webContents 授权导出过的 PDF 文件。
+ipcMain.handle('workbench:reveal-exported-pptx-pdf', async (event, payload: { targetPath: string }) => {
+    try {
+        const resolvedTarget = typeof payload?.targetPath === 'string' && payload.targetPath ? resolve(payload.targetPath) : ''
+        if (!resolvedTarget || !pptxExportGrants.get(event.sender.id)?.has(resolvedTarget)) {
+            return { success: false, error: '目标路径未授权' }
+        }
+        await stat(resolvedTarget)
+        shell.showItemInFolder(resolvedTarget)
+        return { success: true }
     } catch (err: unknown) {
         const error = err instanceof Error ? err.message : String(err)
         return { success: false, error }

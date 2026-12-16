@@ -38,6 +38,10 @@ const EMU_PER_PX = 9525
 const SLIDE_FIT_PADDING = 16
 
 type LoadState = 'loading' | 'ready' | 'error'
+type ExportPhase = 'idle' | 'picking' | 'exporting'
+type ExportNotice =
+  | { kind: 'success'; fileName: string; outputPath: string }
+  | { kind: 'error'; text: string }
 
 interface HiFiState {
   pdfPath: string
@@ -60,9 +64,13 @@ export default function WorkbenchPptxPreview(): JSX.Element {
   const revealFile = useWorkbenchStore((s) => s.revealFile)
   const pptxBackgroundTheme = useWorkbenchStore((s) => s.pptxBackgroundTheme)
   const setPptxBackgroundTheme = useWorkbenchStore((s) => s.setPptxBackgroundTheme)
+  const loadFileTree = useWorkbenchStore((s) => s.loadFileTree)
 
   const contentRef = useRef<HTMLDivElement | null>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
+  const mountedRef = useRef(true)
+  const currentDocKeyRef = useRef('')
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const selection = useWorkbenchSelectionAi({ containerRef: contentRef })
 
   const [loadState, setLoadState] = useState<LoadState>('loading')
@@ -73,6 +81,8 @@ export default function WorkbenchPptxPreview(): JSX.Element {
   const [viewportWidth, setViewportWidth] = useState(0)
   const [hiFi, setHiFi] = useState<HiFiState | null>(null)
   const [zoom, setZoom] = useState(1)
+  const [exportPhase, setExportPhase] = useState<ExportPhase>('idle')
+  const [exportNotice, setExportNotice] = useState<ExportNotice | null>(null)
 
   // Office 离屏卸载滚动记忆（7.1）：非 activeTab 卸载重型 DOM 仅留路径与滚动位置
   useOfficeScrollMemory(activeFilePath ?? null, viewportRef, loadState === 'ready')
@@ -234,6 +244,90 @@ export default function WorkbenchPptxPreview(): JSX.Element {
     }
   }, [])
 
+  const clearNoticeTimer = useCallback(() => {
+    if (noticeTimerRef.current) {
+      clearTimeout(noticeTimerRef.current)
+      noticeTimerRef.current = null
+    }
+  }, [])
+
+  const scheduleAutoDismiss = useCallback(() => {
+    clearNoticeTimer()
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null
+      if (mountedRef.current) setExportNotice(null)
+    }, 6000)
+  }, [clearNoticeTimer])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      clearNoticeTimer()
+    }
+  }, [clearNoticeTimer])
+
+  useEffect(() => {
+    currentDocKeyRef.current = `${workspacePath ?? ''}::${activeFilePath ?? ''}`
+    clearNoticeTimer()
+    setExportPhase('idle')
+    setExportNotice(null)
+  }, [workspacePath, activeFilePath, clearNoticeTimer])
+
+  const handleExportPdf = useCallback(async () => {
+    if (!workspacePath || !activeFilePath || exportPhase !== 'idle') return
+    const docKey = `${workspacePath}::${activeFilePath}`
+    clearNoticeTimer()
+    setExportNotice(null)
+    setExportPhase('picking')
+
+    try {
+      const pickResult = await window.api.workbench.pickPptxPdfExportPath(workspacePath, activeFilePath)
+      if (!mountedRef.current || currentDocKeyRef.current !== docKey) return
+      if (!pickResult.success || !pickResult.data) {
+        throw new Error(pickResult.error || '打开保存对话框失败')
+      }
+      if (pickResult.data.canceled) {
+        setExportPhase('idle')
+        return
+      }
+
+      const targetPath = pickResult.data.filePath
+      setExportPhase('exporting')
+
+      const exportResult = await window.api.workbench.exportPptxPdf(
+        workspacePath,
+        activeFilePath,
+        targetPath
+      )
+      if (!mountedRef.current) return
+      if (!exportResult.success || !exportResult.data) {
+        throw new Error(exportResult.error || '导出 PDF 失败')
+      }
+
+      if (exportResult.data.inWorkspace) {
+        void loadFileTree({ skipGitStatus: false })
+      }
+      if (currentDocKeyRef.current !== docKey) return
+
+      const fileName = exportResult.data.outputPath.split(/[/\\]/).pop() || 'document.pdf'
+      setExportPhase('idle')
+      setExportNotice({
+        kind: 'success',
+        fileName,
+        outputPath: exportResult.data.outputPath
+      })
+      scheduleAutoDismiss()
+    } catch (error: unknown) {
+      if (!mountedRef.current || currentDocKeyRef.current !== docKey) return
+      setExportPhase('idle')
+      setExportNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : String(error)
+      })
+    }
+  }, [activeFilePath, clearNoticeTimer, exportPhase, loadFileTree, scheduleAutoDismiss, workspacePath])
+
   const emuToPx = useCallback((emu: number): number => emu / EMU_PER_PX, [])
 
   const slideMetrics = useMemo((): SlideMetrics | null => {
@@ -367,6 +461,20 @@ export default function WorkbenchPptxPreview(): JSX.Element {
             )}
             <button
               type="button"
+              onClick={() => void handleExportPdf()}
+              disabled={!workspacePath || !activeFilePath || exportPhase !== 'idle'}
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
+              title="导出为 PDF"
+              aria-label="导出为 PDF"
+            >
+              <AppIcon
+                name={exportPhase === 'exporting' ? 'progress_activity' : 'picture_as_pdf'}
+                size={19}
+                className={exportPhase === 'exporting' ? 'animate-spin' : ''}
+              />
+            </button>
+            <button
+              type="button"
               onClick={() => setReloadKey((k) => k + 1)}
               className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
               title="刷新文档渲染"
@@ -491,6 +599,70 @@ export default function WorkbenchPptxPreview(): JSX.Element {
         )}
 
         {selection.overlay}
+
+        {exportPhase === 'exporting' && (
+          <div
+            role="status"
+            className="pointer-events-none absolute bottom-14 left-1/2 z-popover -translate-x-1/2 flex items-center gap-2 rounded-full bg-neutral-900/90 px-3.5 py-1.5 text-label text-white shadow-lg"
+          >
+            <AppIcon name="progress_activity" size={16} className="animate-spin shrink-0" />
+            <span className="whitespace-nowrap">正在导出 PDF…</span>
+          </div>
+        )}
+
+        {exportNotice && exportPhase !== 'exporting' && (
+          exportNotice.kind === 'success' ? (
+            <div
+              role="status"
+              onMouseEnter={clearNoticeTimer}
+              onMouseLeave={scheduleAutoDismiss}
+              className="absolute bottom-14 left-1/2 z-popover -translate-x-1/2 flex items-center gap-2 rounded-xl bg-neutral-900/90 px-3 py-2 text-label text-white shadow-lg max-w-[90%]"
+            >
+              <AppIcon name="check_circle" size={16} className="text-emerald-400 shrink-0" />
+              <span className="truncate max-w-[220px]" title={exportNotice.outputPath}>
+                已导出 {exportNotice.fileName}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  void window.api.workbench.revealExportedPptxPdf(exportNotice.outputPath)
+                }}
+                className="shrink-0 rounded-md bg-white/15 px-2 py-0.5 text-caption font-medium text-white hover:bg-white/25 transition-colors"
+              >
+                在文件夹中显示
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearNoticeTimer()
+                  setExportNotice(null)
+                }}
+                className="shrink-0 rounded p-0.5 text-white/70 hover:bg-white/15 hover:text-white transition-colors"
+                title="关闭"
+                aria-label="关闭提示"
+              >
+                <AppIcon name="close" size={14} />
+              </button>
+            </div>
+          ) : (
+            <div
+              role="status"
+              className="absolute bottom-14 left-1/2 z-popover -translate-x-1/2 flex items-center gap-2 rounded-xl bg-red-600/95 px-3 py-2 text-label text-white shadow-lg max-w-[90%]"
+            >
+              <AppIcon name="error" size={16} className="shrink-0" />
+              <span className="line-clamp-2">导出失败：{exportNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => setExportNotice(null)}
+                className="shrink-0 rounded p-0.5 text-white/80 hover:bg-white/15 hover:text-white transition-colors"
+                title="关闭"
+                aria-label="关闭提示"
+              >
+                <AppIcon name="close" size={14} />
+              </button>
+            </div>
+          )
+        )}
 
         <div className="absolute bottom-3 right-3 z-dropdown flex items-center gap-2">
           <WorkbenchSendToAiButton />

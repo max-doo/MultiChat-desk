@@ -917,6 +917,12 @@ const api = {
       ipcRenderer.invoke('workbench:convert-pptx', { workspaceRoot, relativePath }),
     readPptxPdfRange: (pdfPath: string, start: number, end: number): Promise<{ success: boolean; data?: { bytes: Uint8Array; size: number; mtime: number }; error?: string }> =>
       ipcRenderer.invoke('workbench:read-pptx-pdf-range', { pdfPath, start, end }),
+    pickPptxPdfExportPath: (workspaceRoot: string, relativePath: string): Promise<{ success: boolean; data?: { canceled: true } | { canceled: false; filePath: string }; error?: string }> =>
+      ipcRenderer.invoke('workbench:pick-pptx-pdf-export-path', { workspaceRoot, relativePath }),
+    exportPptxPdf: (workspaceRoot: string, relativePath: string, targetPath: string): Promise<{ success: boolean; data?: { outputPath: string; size: number; converter: 'office-com' | 'libreoffice'; cached: boolean; inWorkspace: boolean }; error?: string }> =>
+      ipcRenderer.invoke('workbench:export-pptx-pdf', { workspaceRoot, relativePath, targetPath }),
+    revealExportedPptxPdf: (targetPath: string): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('workbench:reveal-exported-pptx-pdf', { targetPath }),
     writeFile: (workspaceRoot: string, relativePath: string, content: string): Promise<{ success: boolean; data?: WorkbenchWriteResult; error?: string }> =>
       ipcRenderer.invoke('workbench:write-file', { workspaceRoot, relativePath, content }),
     saveTextAs: (workspaceRoot: string, payload: { defaultFileName: string; content: string; title?: string; extensions?: string[] }): Promise<{ success: boolean; data?: boolean; error?: string }> =>
