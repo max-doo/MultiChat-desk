@@ -2,7 +2,7 @@
  * Agent Diff Review 基线旁路存储。
  * - 存储：`<workspaceRoot>/.multideck/diff-review/index.json` + `blobs/<sha1key>.baseline.md`
  * - key = sha1(工作区相对 posix 路径) 前 32 位，与 annotationService 同模式（工作区根不参与散列）
- * - 所有写入 temp + rename 原子化；read-modify-write 走 per-key 串行 promise 链；index.json 读取不进锁
+ * - 所有写入 temp + rename 原子化；同工作区的索引写入与基线读写串行
  * - 消亡检测（惰性）：listReviewRecords 比对当前文件与基线 blob，CRLF→LF 归一化后逐字节相等或文件缺失即删记录
  *
  * 设计见 docs/workbench/agent-diff-review-design.md。
@@ -87,6 +87,7 @@ interface DiffReviewIndexEntry {
   createdBySessionId: string
   updatedAt: number
   isNewFile: boolean
+  revision?: string
 }
 
 interface DiffReviewIndex {
@@ -190,7 +191,9 @@ function normalizeEolBytes(buf: Buffer): Buffer {
   return out.subarray(0, written)
 }
 
-const lockKeyOf = (root: string, key: string): string => `diffReview\n${rootKey(root)}\n${key}`
+function revisionOf(entry: DiffReviewIndexEntry): string {
+  return entry.revision ?? `legacy:${entry.baselineCapturedAt}:${entry.updatedAt}:${entry.createdBySessionId}`
+}
 
 /**
  * 消亡判定的纯比较：文件字节流缺失返回 'missing'，与基线逐字节相等（EOL 归一化后）返回 'equal'，
@@ -251,7 +254,7 @@ export async function ensureBaseline(
   const bytes = content === null ? null : Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8')
   if (bytes !== null && bytes.length > MAX_BASELINE_BLOB_BYTES) return
   const key = sha1(relativePath)
-  const created = await serial(lockKeyOf(workspaceRoot, key), async () => {
+  const created = await serial(rootKey(workspaceRoot), async () => {
     const index = await readIndex(workspaceRoot)
     if (index.records[key]) return false
     const now = Date.now()
@@ -266,7 +269,8 @@ export async function ensureBaseline(
       baselineCapturedAt: now,
       createdBySessionId: String(sessionId ?? ''),
       updatedAt: now,
-      isNewFile: bytes === null
+      isNewFile: bytes === null,
+      revision: randomUUID()
     }
     await writeIndex(workspaceRoot, index)
     return true
@@ -283,21 +287,23 @@ export async function getReviewRecord(
   assertWorkspaceRoot(workspaceRoot)
   const relativePath = normalizeRelativePath(filePath)
   const key = sha1(relativePath)
-  const index = await readIndex(workspaceRoot)
-  const entry = index.records[key]
-  if (!entry) return null
-  let baselineText: string | null = null
-  if (!entry.isNewFile && entry.blobFile) {
-    try {
-      baselineText = await readFile(
-        path.join(workspaceRoot, DIFF_REVIEW_DIR, 'blobs', entry.blobFile),
-        'utf8'
-      )
-    } catch {
-      baselineText = null
+  return serial(rootKey(workspaceRoot), async () => {
+    const index = await readIndex(workspaceRoot)
+    const entry = index.records[key]
+    if (!entry) return null
+    let baselineText: string | null = null
+    if (!entry.isNewFile && entry.blobFile) {
+      try {
+        baselineText = await readFile(
+          path.join(workspaceRoot, DIFF_REVIEW_DIR, 'blobs', entry.blobFile),
+          'utf8'
+        )
+      } catch {
+        baselineText = null
+      }
     }
-  }
-  return { ...toSummary(entry), baselineText }
+    return { ...toSummary(entry), baselineText, revision: revisionOf(entry) }
+  })
 }
 
 /**
@@ -311,35 +317,16 @@ export async function listReviewRecords(workspaceRoot: string): Promise<DiffRevi
   const index = await readIndex(workspaceRoot)
   const entries = Object.entries(index.records)
   const alive: DiffReviewRecordSummary[] = []
-  const deaths: string[] = []
 
   for (const [key, entry] of entries) {
     const verdict = await compareWithBaseline(workspaceRoot, entry)
     if (verdict === 'missing' || verdict === 'equal') {
-      // 消亡清理进 per-key 锁：重写基线与删除并发时按串行序裁决，
-      // 锁内复查记录是否仍在（list 并发/重写后的更新不应被误删——重写后 updatedAt 变化且内容必然不同，复查比较兜底）。
-      const died = await serial(lockKeyOf(workspaceRoot, key), async () => {
-        const latest = await readIndex(workspaceRoot)
-        const current = latest.records[key]
-        if (!current) return false
-        if (current.updatedAt !== entry.updatedAt) {
-          const recheck = await compareWithBaseline(workspaceRoot, current)
-          if (recheck !== 'missing' && recheck !== 'equal') return false
-        }
-        delete latest.records[key]
-        await writeIndex(workspaceRoot, latest)
-        if (current.blobFile) {
-          await rm(path.join(workspaceRoot, DIFF_REVIEW_DIR, 'blobs', current.blobFile), {
-            force: true
-          }).catch(() => undefined)
-        }
-        return true
+      const died = await removeReviewRecord(workspaceRoot, entry.filePath, async (current) => {
+        if (revisionOf(current) !== revisionOf(entry)) return false
+        const recheck = await compareWithBaseline(workspaceRoot, current)
+        return recheck === 'missing' || recheck === 'equal'
       })
-      if (died) {
-        deaths.push(entry.filePath)
-        continue
-      }
-      // 锁内复查未通过（期间被重写）：重新读最新记录放入存活列表
+      if (died) continue
       const refreshed = await readIndex(workspaceRoot)
       const current = refreshed.records[key]
       if (current) alive.push(toSummary(current))
@@ -348,7 +335,6 @@ export async function listReviewRecords(workspaceRoot: string): Promise<DiffRevi
     alive.push(toSummary(entry))
   }
 
-  for (const filePath of deaths) emitChanged(filePath, 'deleted')
   return alive.sort((a, b) => a.filePath.localeCompare(b.filePath))
 }
 
@@ -373,7 +359,7 @@ export async function rewriteBaseline(
   const key = sha1(relativePath)
 
   if (newBaselineText === null) {
-    const rewritten = await serial(lockKeyOf(workspaceRoot, key), async () => {
+    const rewritten = await serial(rootKey(workspaceRoot), async () => {
       const index = await readIndex(workspaceRoot)
       const now = Date.now()
       const existing = index.records[key]
@@ -384,7 +370,8 @@ export async function rewriteBaseline(
         baselineCapturedAt: now,
         createdBySessionId: 'undo-restore',
         updatedAt: now,
-        isNewFile: true
+        isNewFile: true,
+        revision: randomUUID()
       }
       // 先落 index 再删旧 blob：崩溃残留孤儿 blob 无害，反向顺序会产生 isNewFile=false 却无 blob 的半态。
       await writeIndex(workspaceRoot, index)
@@ -401,7 +388,7 @@ export async function rewriteBaseline(
 
   const bytes = Buffer.from(newBaselineText, 'utf8')
   if (bytes.length > MAX_BASELINE_BLOB_BYTES) throw new Error('基线内容超过 10MiB 上限')
-  const rewritten = await serial(lockKeyOf(workspaceRoot, key), async () => {
+  const rewritten = await serial(rootKey(workspaceRoot), async () => {
     const index = await readIndex(workspaceRoot)
     const now = Date.now()
     const existing = index.records[key]
@@ -412,7 +399,8 @@ export async function rewriteBaseline(
         ...existing,
         blobFile: blobName,
         isNewFile: false,
-        updatedAt: now
+        updatedAt: now,
+        revision: randomUUID()
       }
     } else {
       index.records[key] = {
@@ -421,7 +409,8 @@ export async function rewriteBaseline(
         baselineCapturedAt: now,
         createdBySessionId: 'undo-restore',
         updatedAt: now,
-        isNewFile: false
+        isNewFile: false,
+        revision: randomUUID()
       }
     }
     await writeIndex(workspaceRoot, index)
@@ -430,15 +419,31 @@ export async function rewriteBaseline(
   if (rewritten) emitChanged(relativePath, 'baseline-rewritten')
 }
 
-/** 删除单条审阅记录（含 blob）；记录不存在为 noop。 */
-export async function deleteReviewRecord(workspaceRoot: string, filePath: string): Promise<void> {
+/** 指定版本时，编辑器的零差异信号仅请求磁盘复核。 */
+export async function deleteReviewRecord(
+  workspaceRoot: string,
+  filePath: string,
+  expectedRevision?: string
+): Promise<void> {
   assertWorkspaceRoot(workspaceRoot)
   const relativePath = normalizeRelativePath(filePath)
+  await removeReviewRecord(workspaceRoot, relativePath, expectedRevision === undefined ? undefined : async (entry) => {
+    if (entry.isNewFile || revisionOf(entry) !== expectedRevision) return false
+    return (await compareWithBaseline(workspaceRoot, entry)) === 'equal'
+  })
+}
+
+async function removeReviewRecord(
+  workspaceRoot: string,
+  relativePath: string,
+  shouldDelete?: (entry: DiffReviewIndexEntry) => Promise<boolean>
+): Promise<boolean> {
   const key = sha1(relativePath)
-  const deleted = await serial(lockKeyOf(workspaceRoot, key), async () => {
+  const deleted = await serial(rootKey(workspaceRoot), async () => {
     const index = await readIndex(workspaceRoot)
     const entry = index.records[key]
     if (!entry) return false
+    if (shouldDelete && !(await shouldDelete(entry))) return false
     delete index.records[key]
     // 先落 index 再删 blob：崩溃残留孤儿 blob 无害，反向顺序会产生有记录无 blob 的僵尸。
     await writeIndex(workspaceRoot, index)
@@ -450,6 +455,7 @@ export async function deleteReviewRecord(workspaceRoot: string, filePath: string
     return true
   })
   if (deleted) emitChanged(relativePath, 'deleted')
+  return deleted
 }
 
 /**

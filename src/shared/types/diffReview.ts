@@ -18,6 +18,8 @@ export interface DiffReviewRecordSummary {
 /** 完整记录（含基线全文；isNewFile 时 baselineText 为 null） */
 export interface DiffReviewRecord extends DiffReviewRecordSummary {
   baselineText: string | null
+  /** 基线重写或记录重建时变化，供主进程拒绝过期的自动清理请求。 */
+  revision: string
 }
 
 /** diffReview:getRecord —— (workspaceRoot, filePath) → DiffReviewRecord | null */
@@ -48,6 +50,8 @@ export interface DiffReviewRewriteBaselineRequest {
 export interface DiffReviewDeleteRecordRequest {
   workspaceRoot: string
   filePath: string
+  /** 自动清理须提供版本，主进程仅在该版本仍有效且磁盘内容等于基线时删除。 */
+  expectedRevision?: string
 }
 
 /** diffReview:changed 推送事件载荷（记录创建/基线重写/消亡） */

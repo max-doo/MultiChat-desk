@@ -1228,8 +1228,8 @@ const api = {
       ipcRenderer.invoke('diffReview:set-enabled', enabled),
     rewriteBaseline: (workspaceRoot: string, filePath: string, newBaselineText: string | null): Promise<{ success: boolean; error?: string }> =>
       ipcRenderer.invoke('diffReview:rewriteBaseline', { workspaceRoot, filePath, newBaselineText }),
-    deleteRecord: (workspaceRoot: string, filePath: string): Promise<{ success: boolean; error?: string }> =>
-      ipcRenderer.invoke('diffReview:deleteRecord', { workspaceRoot, filePath }),
+    deleteRecord: (workspaceRoot: string, filePath: string, expectedRevision?: string): Promise<{ success: boolean; error?: string }> =>
+      ipcRenderer.invoke('diffReview:deleteRecord', { workspaceRoot, filePath, expectedRevision }),
     onChanged: (cb: (payload: DiffReviewChangedPayload) => void): (() => void) => {
       const handler = (_event: Electron.IpcRendererEvent, payload: DiffReviewChangedPayload): void => cb(payload)
       ipcRenderer.on('diffReview:changed', handler)

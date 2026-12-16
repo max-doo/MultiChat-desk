@@ -3,7 +3,7 @@
  *
  * 职责：
  * - 按文件绝对路径键的审阅记录缓存（IPC diffReview:getRecord）+ diffReview:changed 事件增量刷新
- * - publishDiffSignal 消亡检测（非 isNewFile、非 truncated、无变更 → 删除记录）
+ * - publishDiffSignal 在编辑器没有可审阅差异时请求主进程复核磁盘内容
  * - 审阅操作事务：前置闸（readonly/conflict）→ 强制 flush → staleness 校验 →
  *   undo 快照 → 行区间手术 → joinMarkdownEnvelope 重组 → updateActiveContent 整组重载 → 基线重写
  * - 审阅撤销栈（内存态，上限 20，undo-only，staleness 懒惰失效）
@@ -625,19 +625,14 @@ export const useDiffReviewStore = create<DiffReviewStoreState>()((set, get) => {
     publishDiffSignal: (absoluteFilePath: string, signal: DiffSignal) => {
       const key = normalizeAbsolute(absoluteFilePath)
       set((state) => ({ diffSignals: { ...state.diffSignals, [key]: signal } }))
-      // 消亡检测：非 isNewFile、非 truncated、无变更 → 删除记录
+      // 编辑器内容可能尚未重载。缓存随主进程删除事件刷新。
       const record = get().records[key]
       if (!record || record.isNewFile || signal.truncated || signal.hasChanges) return
       const workspaceRoot = workspaceAssoc.get(key)
       if (!workspaceRoot) return
       const relativePath = toWorkspaceRelative(absoluteFilePath, workspaceRoot)
       if (!relativePath) return
-      void window.api.diffReview.deleteRecord(workspaceRoot, relativePath).then(() => {
-        set((state) => {
-          if (!(key in state.records)) return state
-          return { records: { ...state.records, [key]: null } }
-        })
-      })
+      void window.api.diffReview.deleteRecord(workspaceRoot, relativePath, record.revision).catch(() => undefined)
     },
 
     releaseFile: (absoluteFilePath: string) => {

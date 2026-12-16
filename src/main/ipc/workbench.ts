@@ -817,7 +817,7 @@ ipcMain.handle('diffReview:rewriteBaseline', async (_event, payload: DiffReviewR
 ipcMain.handle('diffReview:deleteRecord', async (_event, payload: DiffReviewDeleteRecordRequest) => {
     try {
         assertWorkspaceAccessible(payload.workspaceRoot)
-        await deleteReviewRecord(payload.workspaceRoot, payload.filePath)
+        await deleteReviewRecord(payload.workspaceRoot, payload.filePath, payload.expectedRevision)
         return { success: true }
     } catch (err: unknown) { return { success: false, error: err instanceof Error ? err.message : String(err) } }
 })
