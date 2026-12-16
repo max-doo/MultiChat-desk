@@ -634,7 +634,7 @@ export function MarkdownHeadingFoldInteractions({
       }
     })
 
-    const unsubRevealHook = registerCollapsedRevealHook((mdStart, mdEnd) => {
+    const unsubRevealHook = registerCollapsedRevealHook(editor, (mdStart, mdEnd) => {
       // 查找命中折叠区自动展开：md 区间 → 块覆盖区间交集 → 展开命中块的祖先
       const spans = facade.getBlockMarkdownSpans()
       if (!spans) return
@@ -665,7 +665,7 @@ export function MarkdownHeadingFoldInteractions({
       unsubRevealHook()
       window.removeEventListener('workbench:markdown-imported', handleImported)
     }
-  }, [facade, syncFoldStateAndDom, topLevelKeyOf, wbStoreApi])
+  }, [editor, facade, syncFoldStateAndDom, topLevelKeyOf, wbStoreApi])
 
   // —— 测量刷新：容器尺寸变化/图片加载 ——
   useEffect(() => {

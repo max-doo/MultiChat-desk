@@ -52,7 +52,7 @@ describe('revealRangeInMarkdownEditor', () => {
     const unregister = registerMarkdownFindProvider(editor, () => markdown)
 
     // 'world' 在 markdown 偏移 [6, 11)
-    const ok = revealRangeInMarkdownEditor(6, 11)
+    const ok = revealRangeInMarkdownEditor(editor, 6, 11)
     expect(ok).toBe(true)
     const sel = selectionRange(editor)
     expect(sel.text).toBe('world')
@@ -65,7 +65,7 @@ describe('revealRangeInMarkdownEditor', () => {
     const unregister = registerMarkdownFindProvider(editor, () => markdown)
 
     // '标题' 在 markdown 偏移 [2, 4)
-    const ok = revealRangeInMarkdownEditor(2, 4)
+    const ok = revealRangeInMarkdownEditor(editor, 2, 4)
     expect(ok).toBe(true)
     const sel = selectionRange(editor)
     expect(sel.text).toBe('标题')
@@ -78,7 +78,7 @@ describe('revealRangeInMarkdownEditor', () => {
     const unregister = registerMarkdownFindProvider(editor, () => markdown)
 
     // '重点' 在 markdown 偏移 [4, 6)（'前有**'= 2+2 字符）
-    const ok = revealRangeInMarkdownEditor(4, 6)
+    const ok = revealRangeInMarkdownEditor(editor, 4, 6)
     expect(ok).toBe(true)
     const sel = selectionRange(editor)
     expect(sel.text).toBe('重点')
@@ -90,13 +90,37 @@ describe('revealRangeInMarkdownEditor', () => {
     const editor = bootFromMarkdown(markdown)
     const unregister = registerMarkdownFindProvider(editor, () => markdown)
     const calls: Array<[number, number]> = []
-    const unhook = registerCollapsedRevealHook((start, end) => {
+    const unhook = registerCollapsedRevealHook(editor, (start, end) => {
       calls.push([start, end])
     })
 
-    revealRangeInMarkdownEditor(6, 11)
+    revealRangeInMarkdownEditor(editor, 6, 11)
     expect(calls).toEqual([[6, 11]])
     unhook()
+    unregister()
+  })
+
+  it('多个编辑器各自读取当前 Markdown，并只展开自己的折叠区', () => {
+    let markdown = '# 问卷\n\n您先填写\n\n- [ ] 请您确认'
+    const editor = bootFromMarkdown(markdown)
+    const otherMarkdown = '# 其他文档\n\n另外一份内容'
+    const otherEditor = bootFromMarkdown(otherMarkdown)
+    const unregister = registerMarkdownFindProvider(editor, () => markdown)
+    const unregisterOther = registerMarkdownFindProvider(otherEditor, () => otherMarkdown)
+    const revealed: string[] = []
+    const unhook = registerCollapsedRevealHook(editor, () => revealed.push('问卷'))
+    const unhookOther = registerCollapsedRevealHook(otherEditor, () => revealed.push('其他文档'))
+
+    editor.updateBlock(editor.document[1], { content: '先填写' })
+    markdown = markdown.replace('您先', '先')
+    const remainingIndex = markdown.indexOf('您')
+    expect(revealRangeInMarkdownEditor(editor, remainingIndex, remainingIndex + 1)).toBe(true)
+    expect(selectionRange(editor).text).toBe('您')
+    expect(revealed).toEqual(['问卷'])
+
+    unhookOther()
+    unhook()
+    unregisterOther()
     unregister()
   })
 
@@ -105,6 +129,6 @@ describe('revealRangeInMarkdownEditor', () => {
     const editor = bootFromMarkdown(markdown)
     const unregister = registerMarkdownFindProvider(editor, () => markdown)
     unregister()
-    expect(revealRangeInMarkdownEditor(6, 11)).toBe(false)
+    expect(revealRangeInMarkdownEditor(editor, 6, 11)).toBe(false)
   })
 })

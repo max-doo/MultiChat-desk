@@ -287,18 +287,21 @@ function replaceDocumentBlocks(
 }
 
 export interface MarkdownEditorProps {
+  findOpen?: boolean
   /** 浮动锚元素（article 容器）：浮动工具栏/表格菜单/折叠按钮的定位参照与 portal 锚 */
   anchorElem?: HTMLElement | null
   /** 标题折叠适配器（per-pane 实例，外壳创建并与 MinimalToc 共享） */
   foldAdapter?: HeadingFoldAdapterInternal
 }
 
-export default function MarkdownEditor({ anchorElem = null, foldAdapter }: MarkdownEditorProps = {}): React.JSX.Element {
+export default function MarkdownEditor({ anchorElem = null, foldAdapter, findOpen = false }: MarkdownEditorProps = {}): React.JSX.Element {
   const wbStoreApi = useWorkbenchPaneStoreApi()
   // 标签保活（文件切换性能优化 2.4）：本编辑器可能处于隐藏保活视图中——
   // 隐藏时门控 store 冻结、订阅静默，编辑器文档与撤销栈原样保留；
   // 但「全 pane 只能有一个」的注册（sync flusher/同步桥/真实键内核）只归活动视图持有。
   const surfaceActive = useSurfaceActive()
+  const syncForFindRef = useRef(false)
+  syncForFindRef.current = surfaceActive && findOpen
   const realStoreApi = useMemo(() => resolveRealPaneApi(wbStoreApi), [wbStoreApi])
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
@@ -614,6 +617,12 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter }: Markd
         wasDirtyBeforePendingRef.current = wbStoreApi.getState().isDirty
         hasPendingSyncRef.current = true
         wbStoreApi.getState().markMarkdownPendingSync()
+      }
+
+      // 查找与定位共用当前 Markdown 快照，查找打开时逐次同步编辑。
+      if (syncForFindRef.current) {
+        flushSync()
+        return
       }
 
       if (pendingSyncTimerRef.current) {

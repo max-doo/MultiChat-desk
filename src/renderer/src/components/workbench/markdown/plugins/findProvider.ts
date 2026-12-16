@@ -23,14 +23,14 @@ interface ActiveProvider {
   getMarkdown: () => string
 }
 
-let activeProvider: ActiveProvider | null = null
-let activeCollapsedReveal: RevealCollapsedRange | null = null
+const providers = new WeakMap<BlockNoteEditor, ActiveProvider>()
+const collapsedRevealHooks = new WeakMap<BlockNoteEditor, RevealCollapsedRange>()
 
 /** 注册命中折叠区的联动（折叠插件波次调用；返回注销函数） */
-export function registerCollapsedRevealHook(hook: RevealCollapsedRange | null): () => void {
-  activeCollapsedReveal = hook
+export function registerCollapsedRevealHook(editor: BlockNoteEditor, hook: RevealCollapsedRange): () => void {
+  collapsedRevealHooks.set(editor, hook)
   return () => {
-    if (activeCollapsedReveal === hook) activeCollapsedReveal = null
+    if (collapsedRevealHooks.get(editor) === hook) collapsedRevealHooks.delete(editor)
   }
 }
 
@@ -38,27 +38,28 @@ export function registerCollapsedRevealHook(hook: RevealCollapsedRange | null): 
  * 富文本模式下选中 markdown 区间 [start, end)（provider 注册制的活动实现）。
  * 非富文本态（无注册编辑器）返回 false。
  */
-export function revealRangeInMarkdownEditor(start: number, end: number): boolean {
-  if (!activeProvider) return false
+export function revealRangeInMarkdownEditor(editor: BlockNoteEditor, start: number, end: number): boolean {
+  const provider = providers.get(editor)
+  if (!provider) return false
   try {
-    activeCollapsedReveal?.(start, end)
-    return activeProvider.facade.revealMarkdownRange(start, end, activeProvider.getMarkdown())
+    const markdown = provider.getMarkdown()
+    collapsedRevealHooks.get(editor)?.(start, end)
+    return provider.facade.revealMarkdownRange(start, end, markdown)
   } catch {
     return false
   }
 }
 
 /**
- * 为编辑器实例创建 reveal 实现并登记为活动 provider；返回注销函数。
- * 同一工作台同时只有一个富文本实例（单例语义）。
+ * 为编辑器实例登记独立的 reveal 实现；返回注销函数。
  */
 export function registerMarkdownFindProvider(
   editor: BlockNoteEditor,
   getMarkdown: () => string
 ): () => void {
   const facade = createMarkdownEditorFacade(editor, { getMarkdownSource: getMarkdown })
-  activeProvider = { facade, getMarkdown }
+  providers.set(editor, { facade, getMarkdown })
   return () => {
-    if (activeProvider?.facade === facade) activeProvider = null
+    if (providers.get(editor)?.facade === facade) providers.delete(editor)
   }
 }
