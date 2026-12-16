@@ -11,7 +11,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import { BlockNoteEditor } from '@blocknote/core'
-import { TextSelection } from '@tiptap/pm/state'
+import { Selection, TextSelection } from '@tiptap/pm/state'
+import { CellSelection } from '@tiptap/pm/tables'
 import { createMarkdownBnSchema } from '../core/irBlockNote'
 import { enablePlugins } from '../harness/harnessDriver'
 import {
@@ -258,8 +259,207 @@ describe('非文字块与代码块：选区整块高亮', () => {
     expect(contentTypes).toContain('table')
   })
 
-  it('仅选中普通段落不产生整块高亮', () => {    const editor = bootBlockDoc()
+  it('仅选中普通段落不产生整块高亮', () => {
+    const editor = bootBlockDoc()
     selectRange(editor, textPos(editor, '前'), textPos(editor, '前') + 1)
     expect(decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS)).toEqual([])
+  })
+})
+
+function findBlockContainerRange(
+  editor: BlockNoteEditor,
+  contentType: string
+): { from: number; to: number } {
+  let found: { from: number; to: number } | null = null
+  editorState(editor).doc.descendants((node, pos) => {
+    if (found) return false
+    if (node.type.name === 'blockContainer') {
+      const container = editorState(editor).doc.nodeAt(pos)
+      if (container?.firstChild?.type.name === contentType) {
+        found = { from: pos, to: pos + node.nodeSize }
+        return false
+      }
+    }
+    return true
+  })
+  if (!found) throw new Error(`blockContainer not found for contentType: ${contentType}`)
+  return found
+}
+
+function findTableCellPositions(editor: BlockNoteEditor): number[] {
+  const positions: number[] = []
+  editorState(editor).doc.descendants((node, pos) => {
+    if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
+      positions.push(pos)
+      return false
+    }
+    return true
+  })
+  return positions
+}
+
+function selectCells(editor: BlockNoteEditor, anchorCellPos: number, headCellPos: number): void {
+  editor.transact((tr) => {
+    const transaction = tr as unknown as {
+      doc: never
+      setSelection: (selection: unknown) => unknown
+    }
+    transaction.setSelection(CellSelection.create(transaction.doc, anchorCellPos, headCellPos))
+  })
+}
+
+function bootRichBlockDoc(): BlockNoteEditor {
+  const editor = BlockNoteEditor.create({
+    schema,
+    initialContent: [
+      { type: 'paragraph', content: [textInline('表前')] },
+      {
+        type: 'callout',
+        props: { alertType: 'note' },
+        content: [
+          textInline('提示前'),
+          { type: 'wikiLink', props: { target: 'notes/callout.md' } },
+          textInline('提示后')
+        ]
+      },
+      {
+        type: 'table',
+        content: {
+          type: 'tableContent',
+          rows: [
+            {
+              cells: [
+                [
+                  textInline('头一'),
+                  { type: 'wikiLink', props: { target: 'notes/cell.md' } },
+                  textInline('尾')
+                ],
+                [textInline('头二'), { type: 'inlineEquation', props: { latex: 'x^2' } }]
+              ]
+            },
+            { cells: ['元一', '元二'] }
+          ]
+        }
+      },
+      { type: 'paragraph', content: [textInline('表后')] }
+    ] as never,
+    _tiptapOptions: { extensions: [markdownSelectionHighlightExtension] } as never
+  }) as unknown as BlockNoteEditor
+  enablePlugins(editor)
+  return editor
+}
+
+describe('块内选区与表格 CellSelection：不触发整块染色', () => {
+  it('表格单元格内划选文字 → 不触发整表高亮', () => {
+    const editor = bootBlockDoc()
+    const pos = textPos(editor, '甲')
+    selectRange(editor, pos, pos + 1)
+
+    expect(decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS)).toEqual([])
+  })
+
+  it('表格单元格内选中行内 chip → 不染整表，但 chip 仍整块高亮', () => {
+    const editor = bootRichBlockDoc()
+    const wiki = chipRanges(editor).find((range) =>
+      range.from > findBlockContainerRange(editor, 'table').from && range.name === 'wikiLink'
+    )!
+    selectRange(editor, wiki.from - 1, wiki.to + 1)
+
+    expect(decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS)).toEqual([])
+    const chipDecos = decorationsWithClass(editor, INLINE_CHIP_SELECTED_CLASS)
+    expect(chipDecos.length).toBe(1)
+    expect(chipDecos[0].from).toBe(wiki.from)
+    expect(chipDecos[0].to).toBe(wiki.to)
+  })
+
+  it('表格 CellSelection（单格 / 整行 / 整列 / 全表，含 $headCell 内带 chip）→ 零整块高亮与 chip 叠加', () => {
+    const editor = bootRichBlockDoc()
+    const cells = findTableCellPositions(editor)
+    expect(cells.length).toBe(4)
+
+    // 单格 CellSelection（第 0 格内含 wikiLink）
+    selectCells(editor, cells[0], cells[0])
+    expect(decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS)).toEqual([])
+    expect(decorationsWithClass(editor, INLINE_CHIP_SELECTED_CLASS)).toEqual([])
+
+    // 整行 CellSelection（第 0 格到第 1 格，$headCell 内含 inlineEquation）
+    selectCells(editor, cells[0], cells[1])
+    expect(decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS)).toEqual([])
+    expect(decorationsWithClass(editor, INLINE_CHIP_SELECTED_CLASS)).toEqual([])
+
+    // 整列 CellSelection（第 0 格到第 2 格）
+    selectCells(editor, cells[0], cells[2])
+    expect(decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS)).toEqual([])
+    expect(decorationsWithClass(editor, INLINE_CHIP_SELECTED_CLASS)).toEqual([])
+
+    // 全表 CellSelection（第 0 格到第 3 格）
+    selectCells(editor, cells[0], cells[3])
+    expect(decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS)).toEqual([])
+    expect(decorationsWithClass(editor, INLINE_CHIP_SELECTED_CLASS)).toEqual([])
+  })
+
+  it('跨块从表前进入表内，以及 MultipleNodeSelection 选中整表 → 仍触发整块高亮', () => {
+    const editor = bootBlockDoc()
+    selectRange(editor, textPos(editor, '提示'), textPos(editor, '甲') + 1)
+    const crossTypes = decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS).map((deco) =>
+      blockContentTypeAt(editor, deco.from)
+    )
+    expect(crossTypes).toEqual(['callout', 'table'])
+
+    const tableRange = findBlockContainerRange(editor, 'table')
+    editor.transact((tr) => {
+      const transaction = tr as unknown as {
+        doc: never
+        setSelection: (selection: unknown) => unknown
+      }
+      transaction.setSelection(
+        Selection.fromJSON(transaction.doc, {
+          type: 'multiple-node',
+          anchor: tableRange.from,
+          head: tableRange.to
+        })
+      )
+    })
+    const blockSelTypes = decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS).map((deco) =>
+      blockContentTypeAt(editor, deco.from)
+    )
+    expect(blockSelTypes).toEqual(['table'])
+  })
+
+  it('codeBlock 块内划选文字 → 不触发整块高亮', () => {
+    const editor = bootBlockDoc()
+    const pos = textPos(editor, '代码')
+    selectRange(editor, pos, pos + 1)
+
+    expect(decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS)).toEqual([])
+  })
+
+  it('callout 块内划选文字与行内 chip → 不染整卡，内部 chip 仍高亮', () => {
+    const editor = bootRichBlockDoc()
+    const pos = textPos(editor, '提示前')
+    selectRange(editor, pos, pos + 1)
+    expect(decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS)).toEqual([])
+
+    const tableStart = findBlockContainerRange(editor, 'table').from
+    const calloutWiki = chipRanges(editor).find(
+      (range) => range.from < tableStart && range.name === 'wikiLink'
+    )!
+    selectRange(editor, calloutWiki.from - 1, calloutWiki.to + 1)
+    expect(decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS)).toEqual([])
+    const chipDecos = decorationsWithClass(editor, INLINE_CHIP_SELECTED_CLASS)
+    expect(chipDecos.length).toBe(1)
+    expect(chipDecos[0].from).toBe(calloutWiki.from)
+    expect(chipDecos[0].to).toBe(calloutWiki.to)
+  })
+
+  it('equationBlock 隐藏 contentDOM 内选区 → 仍触发整卡高亮', () => {
+    const editor = bootBlockDoc()
+    const pos = textPos(editor, 'a_i')
+    selectRange(editor, pos, pos + 1)
+
+    const contentTypes = decorationsWithClass(editor, BLOCK_SELECTION_TINT_CLASS).map((deco) =>
+      blockContentTypeAt(editor, deco.from)
+    )
+    expect(contentTypes).toEqual(['equationBlock'])
   })
 })
