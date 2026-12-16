@@ -1275,6 +1275,11 @@ const api = {
     ipcRenderer.invoke('agent:delete-session', { sessionId }),
   agentRenameSession: (sessionId: string, name: string): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:rename-session', { sessionId, name }),
+  agentNameUntitledSessions: (excludeSessionId?: string): Promise<{
+    success: boolean
+    data?: SessionNamingBatchResult
+    error?: string
+  }> => ipcRenderer.invoke('agent:name-untitled-sessions', { excludeSessionId }),
   agentSetSessionPinned: (sessionId: string, pinned: boolean): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:set-session-pinned', { sessionId, pinned }),
   agentRewind: (sessionId: string, entryId?: string, revertFiles?: boolean): Promise<{ success: boolean; data?: { editorText: string; images?: Array<{ data: string; mimeType: string }> }; error?: string }> =>
@@ -1363,7 +1368,7 @@ const api = {
     ipcRenderer.invoke('agent:get-compaction-config'),
   agentSetCompactionConfig: (config: Partial<CompressionConfig>): Promise<{ success: boolean; data?: CompressionConfig; error?: string }> =>
     ipcRenderer.invoke('agent:set-compaction-config', { config }),
-  agentGetSessionNamingConfig: (): Promise<{ success: boolean; data?: SessionNamingConfig; error?: string }> =>
+  agentGetSessionNamingConfig: (): Promise<{ success: boolean; data?: SessionNamingConfigView; error?: string }> =>
     ipcRenderer.invoke('agent:get-session-naming-config'),
   agentSetSessionNamingModel: (
     modelOverride: string | null,

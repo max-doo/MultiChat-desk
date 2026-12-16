@@ -40,12 +40,22 @@ export function parseModelRef(ref: string): { providerId: string; modelId: strin
 
 /** 命名配置读取时附带的运行期状态（不落盘）。 */
 export interface SessionNamingConfigView extends SessionNamingConfig {
+  /** 所选命名模型当前是否能从运行时模型目录解析。 */
+  modelAvailable?: boolean
   /** 当前所选模型实际支持的档位（来自模型元数据；无模型时为空）。 */
   availableThinkingLevels?: AgentThinkingLevel[]
   /** 实际生效的档位（已按模型能力归一）。 */
   effectiveThinkingLevel?: AgentThinkingLevel
   /** 最近一次命名失败的原因（内存态，重启即清）。 */
   lastFailure?: { at: number; reason: string } | null
+}
+
+/** 批量补齐未命名 Agent 会话的结果统计。 */
+export interface SessionNamingBatchResult {
+  total: number
+  renamed: number
+  skipped: number
+  failed: number
 }
 
 /** 手动测试命名模型的结果。 */

@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import ConfirmModal from '../../ConfirmModal'
 import RenameModal from '../../RenameModal'
+import { AgentSessionNamingAction } from './AgentSessionNamingAction'
 import WorkbenchImageLightbox, { type LightboxImageItem } from '../WorkbenchImageLightbox'
 import { AgentWorkerOverlays } from './AgentWorkerOverlays'
 import { BackgroundApprovalBanner, type BackgroundApprovalGroup } from './BackgroundApprovalBanner'
@@ -75,6 +76,13 @@ export function AgentOverlayHost({
           title="重命名会话"
           placeholder="输入新的会话标题"
           initialValue={renameTarget?.title ?? ''}
+          footerStart={renameTarget ? (
+            <AgentSessionNamingAction
+              open={renameTarget !== null}
+              sessionId={renameTarget.id}
+              onCloseModal={() => setRenameTarget(null)}
+            />
+          ) : undefined}
           onConfirm={async (value) => {
             if (renameTarget) {
               await renameSession(renameTarget.id, value)

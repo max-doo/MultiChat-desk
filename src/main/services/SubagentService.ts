@@ -638,6 +638,14 @@ export class SubagentService {
       .sort((a, b) => b.startedAt - a.startedAt)
   }
 
+  getActiveWorkCount(): number {
+    let count = 0
+    for (const worker of this.workers.values()) {
+      if (worker.currentRun.active) count += 1
+    }
+    return count
+  }
+
   /** IPC 传输形态快照。 */
   toRecord(worker: WorkerEntry): WorkerRecord {
     const run = worker.currentRun

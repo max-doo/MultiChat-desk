@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import Modal from './ui/Modal'
 
 interface RenameModalProps {
@@ -8,6 +8,7 @@ interface RenameModalProps {
   initialValue?: string
   confirmText?: string
   cancelText?: string
+  footerStart?: ReactNode
   onConfirm: (value: string) => void | Promise<void>
   onCancel: () => void
 }
@@ -19,6 +20,7 @@ function RenameModal({
   initialValue = '',
   confirmText = '保存',
   cancelText = '取消',
+  footerStart,
   onConfirm,
   onCancel
 }: RenameModalProps): JSX.Element | null {
@@ -74,7 +76,9 @@ function RenameModal({
             <div className="mt-2 text-body text-red-400">{error}</div>
           ) : null}
         </div>
-        <div className="flex items-center justify-end gap-3 px-6 pb-5">
+        <div className="flex items-center justify-between gap-3 px-6 pb-5">
+          {footerStart}
+          <div className="ml-auto flex items-center gap-3">
           <button
             onClick={onCancel}
             disabled={isConfirming}
@@ -89,6 +93,7 @@ function RenameModal({
           >
             {confirmText}
           </button>
+          </div>
         </div>
       </div>
     </Modal>

@@ -296,6 +296,11 @@ export interface AgentIpcApi {
     sessionId: string,
     name: string
   ) => Promise<{ success: boolean; error?: string }>
+  agentNameUntitledSessions: (excludeSessionId?: string) => Promise<{
+    success: boolean
+    data?: import('../../../shared/types/sessionNaming').SessionNamingBatchResult
+    error?: string
+  }>
   agentSetSessionPinned: (
     sessionId: string,
     pinned: boolean

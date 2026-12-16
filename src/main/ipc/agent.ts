@@ -122,6 +122,17 @@ ipcMain.handle('agent:rename-session', async (_event, payload: { sessionId: stri
     }
 })
 
+ipcMain.handle('agent:name-untitled-sessions', async (_event, payload?: { excludeSessionId?: string }) => {
+    try {
+        const excludeSessionId = typeof payload?.excludeSessionId === 'string' ? payload.excludeSessionId : undefined
+        const data = await agentSessionService.nameUntitledSessions(excludeSessionId)
+        return { success: true, data }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
 ipcMain.handle('agent:set-session-pinned', async (_event, payload: { sessionId: string; pinned: boolean }) => {
     try {
         const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''

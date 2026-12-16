@@ -483,6 +483,14 @@ export class AgentTaskService {
     return views
   }
 
+  public getActiveWorkCount(): number {
+    let count = 0
+    for (const task of this.tasks.values()) {
+      if (!isAgentTaskTerminal(task.phase)) count += 1
+    }
+    return count
+  }
+
   private sortKey(view: AgentTaskView): number {
     const task = this.tasks.get(view.taskId)
     if (task) return task.createdAt

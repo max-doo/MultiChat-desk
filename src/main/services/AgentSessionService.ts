@@ -75,7 +75,8 @@ import {
   parseModelRef,
   type SessionNamingConfig,
   type SessionNamingConfigView,
-  type SessionNamingTestResult
+  type SessionNamingTestResult,
+  type SessionNamingBatchResult
 } from '../../shared/types/sessionNaming'
 import { ProviderQuotaService, type QuotaTargetProvider } from './ProviderQuotaService'
 import { ModelConnectivityService } from './modelConnectivityService'
@@ -276,6 +277,14 @@ export interface ActiveSessionEntry {
   /** 本 run 内最近一次 assistant 失败消息的错误文本（agent_start 时清零）；
    *  完成系统通知据此区分"完成"与"出错"。重试成功的中间失败会被后续 stop 覆盖。 */
   runLastErrorMessage?: string
+}
+
+export interface AgentActiveWorkSummary {
+  busySessions: number
+  workers: number
+  approvals: number
+  compaction: number
+  queued: number
 }
 
 export interface CancelQueuedResult {
@@ -603,6 +612,35 @@ export class AgentSessionService {
   /** Worker 会话查询入口（集成侧其他方法需要注册表视图时使用）。 */
   public getSubagentService(): SubagentService {
     return this.subagentService
+  }
+
+  public getActiveWorkSummary(): AgentActiveWorkSummary {
+    let busySessions = 0
+    let approvals = 0
+    let compaction = 0
+    let queued = 0
+    for (const [sessionId, entry] of this.activeSessions) {
+      if (this.isSessionBusyEntry(entry, sessionId)) busySessions += 1
+      approvals += entry.pendingApprovalCount ?? 0
+      if (
+        entry.session.isCompacting ||
+        (entry.pendingCompactionPrompts?.length ?? 0) > 0 ||
+        entry.compactionPromptsDraining
+      ) {
+        compaction += 1
+      }
+      queued +=
+        (entry.queuedShadowSteer?.length ?? 0) +
+        (entry.queuedShadowFollowUp?.length ?? 0) +
+        (entry.pendingManualCompact ? 1 : 0)
+    }
+    return {
+      busySessions,
+      workers: this.subagentService.getActiveWorkCount(),
+      approvals,
+      compaction,
+      queued
+    }
   }
 
   /**
@@ -6425,6 +6463,7 @@ export class AgentSessionService {
     const availableThinkingLevels = model ? this.levelsForModel(model) : []
     return {
       ...normalized,
+      modelAvailable: Boolean(model),
       availableThinkingLevels,
       effectiveThinkingLevel: this.resolveThinkingLevelForModel(
         model,
@@ -6457,6 +6496,122 @@ export class AgentSessionService {
     }
     this.store.set(SESSION_NAMING_STORE_KEY, next)
     return next
+  }
+
+  /** 为所有尚未设置会话名称的历史会话补齐标题；已有名称始终保留。 */
+  public async nameUntitledSessions(excludeSessionId?: string): Promise<SessionNamingBatchResult> {
+    const namingConfig = this.getSessionNamingConfig()
+    const ref = namingConfig.modelOverride
+    if (!ref) throw new Error('请先设置会话命名模型')
+    if (!this.modelRegistry) throw new Error('模型目录尚未就绪')
+    const parsed = parseModelRef(ref)
+    if (!parsed) throw new Error('命名模型配置无效，请前往设置检查')
+    const model = this.modelRegistry.find(parsed.providerId, parsed.modelId) as Model<Api> | undefined
+    if (!model) throw new Error('命名模型当前不可用，请前往设置检查')
+
+    const candidates = (await this.listSessions()).filter((session) => {
+      if (session.id === excludeSessionId || session.name?.trim()) return false
+      if (!session.title.trim() || session.title.trim() === '新会话') return false
+      const active = this.activeSessions.get(session.id)
+      return !active?.titleGenerationInFlight
+    })
+    const result: SessionNamingBatchResult = {
+      total: candidates.length,
+      renamed: 0,
+      skipped: 0,
+      failed: 0
+    }
+    const reasoning = this.resolveThinkingLevelForModel(model, namingConfig.thinkingLevel, 'off')
+
+    for (const candidate of candidates) {
+      const activeAtStart = this.activeSessions.get(candidate.id)
+      if (activeAtStart?.titleGenerationInFlight) {
+        result.skipped++
+        continue
+      }
+      let manager: SessionManagerType | undefined
+      let sourceText = ''
+      try {
+        manager = activeAtStart?.session.sessionManager
+        if (!manager) {
+          const filePath = await this.findSessionFile(candidate.id)
+          if (!filePath) {
+            result.skipped++
+            continue
+          }
+          const { SessionManager } = await this.getPi()
+          manager = SessionManager.open(filePath, this.sessionsDir)
+        }
+        if (manager.getSessionName()?.trim()) {
+          result.skipped++
+          continue
+        }
+        if (activeAtStart) {
+          sourceText = this.resolveTitleSourceText(activeAtStart, '')
+        } else {
+          const firstUserEntry = manager.getBranch().find(
+            (entry) => entry.type === 'message' && entry.message.role === 'user'
+          )
+          if (
+            firstUserEntry?.type === 'message' &&
+            firstUserEntry.message.role === 'user'
+          ) {
+            sourceText = this.extractUserText(firstUserEntry.message.content)
+          }
+        }
+      } catch {
+        result.failed++
+        continue
+      }
+
+      if (!sourceText.trim()) {
+        result.skipped++
+        continue
+      }
+
+      let generated: { text: string | null; error?: string } = { text: null }
+      for (let attempt = 0; attempt < 2 && generated.text === null; attempt++) {
+        generated = await this.callTitleModel(model, buildTitlePrompt(sourceText), reasoning)
+      }
+      const title = generated.text === null ? null : extractTitleFromOutput(generated.text)
+      if (!title) {
+        result.failed++
+        this.recordNamingFailure(generated.error ?? '命名模型输出无法解析为有效标题')
+        continue
+      }
+
+      try {
+        const currentActive = this.activeSessions.get(candidate.id)
+        if (currentActive) {
+          const currentName = currentActive.session.sessionManager.getSessionName()
+          if (currentName?.trim()) {
+            result.skipped++
+            continue
+          }
+          currentActive.session.setSessionName(title)
+          currentActive.title = title
+        } else {
+          const filePath = await this.findSessionFile(candidate.id)
+          if (!filePath) {
+            result.skipped++
+            continue
+          }
+          const { SessionManager } = await this.getPi()
+          const currentManager = SessionManager.open(filePath, this.sessionsDir)
+          if (currentManager.getSessionName()?.trim()) {
+            result.skipped++
+            continue
+          }
+          currentManager.appendSessionInfo(title)
+        }
+        result.renamed++
+        this.lastNamingFailure = null
+      } catch {
+        result.failed++
+      }
+    }
+
+    return result
   }
 
   private maybeGenerateSessionTitle(sessionId: string, active: ActiveSessionEntry, firstUserText: string): void {
