@@ -43,10 +43,9 @@ type ExportNotice =
   | { kind: 'success'; fileName: string; outputPath: string }
   | { kind: 'error'; text: string }
 
-interface HiFiState {
-  pdfPath: string
-  size: number
-}
+type HiFiResult =
+  | { requestKey: string; status: 'error' }
+  | { requestKey: string; status: 'pdf'; pdfPath: string; size: number; ready: boolean }
 
 interface SlideMetrics {
   widthPx: number
@@ -79,7 +78,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
   const [mediaUrls, setMediaUrls] = useState<string[]>([])
   const [reloadKey, setReloadKey] = useState(0)
   const [viewportWidth, setViewportWidth] = useState(0)
-  const [hiFi, setHiFi] = useState<HiFiState | null>(null)
+  const [hiFiResult, setHiFiResult] = useState<HiFiResult | null>(null)
   const [zoom, setZoom] = useState(1)
   const [exportPhase, setExportPhase] = useState<ExportPhase>('idle')
   const [exportNotice, setExportNotice] = useState<ExportNotice | null>(null)
@@ -101,6 +100,12 @@ export default function WorkbenchPptxPreview(): JSX.Element {
 
   const oversized =
     activeFileOversized || (typeof activeFileSize === 'number' && activeFileSize > OFFICE_PREVIEW_MAX_BYTES)
+
+  const hiFiRequestKey = JSON.stringify([workspacePath, activeFilePath, reloadKey])
+  const currentHiFiResult = hiFiResult?.requestKey === hiFiRequestKey ? hiFiResult : null
+  const hiFi = currentHiFiResult?.status === 'pdf' ? currentHiFiResult : null
+  const hiFiPdfPath = hiFi?.pdfPath
+  const hiFiFailed = currentHiFiResult?.status === 'error'
 
   const formattedSize = useMemo(() => formatFileSize(activeFileSize), [activeFileSize])
 
@@ -202,47 +207,64 @@ export default function WorkbenchPptxPreview(): JSX.Element {
   }, [workspacePath, activeFilePath, oversized, reloadKey])
 
   // 高保真链路：后台调用本机 Office/WPS/LibreOffice 转 PDF，完成后热切换。
-  // 转换是秒级任务且与内容预览并行，失败时静默回落——内容预览始终可用。
+  // 转换与内容预览并行。超限文件没有内容预览，需等待高保真链路给出结果。
   useEffect(() => {
     if (!workspacePath || !activeFilePath) return
     let cancelled = false
-    setHiFi(null)
+    setHiFiResult(null)
+
+    const fail = (reason: unknown): void => {
+      if (cancelled) return
+      console.warn('[PptxPreview] 高保真转换不可用:', reason)
+      setHiFiResult({ requestKey: hiFiRequestKey, status: 'error' })
+    }
 
     window.api.workbench
       .convertPptx(workspacePath, activeFilePath)
       .then((result) => {
         if (cancelled) return
         if (result.success && result.data && result.data.size > 0) {
-          setHiFi({ pdfPath: result.data.pdfPath, size: result.data.size })
-        } else if (!result.success) {
-          console.warn('[PptxPreview] 高保真转换不可用:', result.error)
+          setHiFiResult({
+            requestKey: hiFiRequestKey,
+            status: 'pdf',
+            pdfPath: result.data.pdfPath,
+            size: result.data.size,
+            ready: false
+          })
+        } else {
+          fail(result.error || '转换产物不可用')
         }
       })
-      .catch((error: unknown) => {
-        if (!cancelled) console.warn('[PptxPreview] 高保真转换异常:', error)
-      })
+      .catch(fail)
 
     return () => {
       cancelled = true
     }
-  }, [workspacePath, activeFilePath, reloadKey])
+  }, [workspacePath, activeFilePath, hiFiRequestKey])
 
   const readHiFiRange = useCallback(
     (start: number, end: number) => {
-      if (!hiFi) {
+      if (!hiFiPdfPath) {
         return Promise.resolve({ success: false as const, error: '转换产物不可用' })
       }
-      return window.api.workbench.readPptxPdfRange(hiFi.pdfPath, start, end)
+      return window.api.workbench.readPptxPdfRange(hiFiPdfPath, start, end)
     },
-    [hiFi]
+    [hiFiPdfPath]
   )
 
-  const handleHiFiLoadState = useCallback((_state: 'loading' | 'ready' | 'error', message?: string) => {
-    if (_state === 'error') {
-      console.warn('[PptxPreview] 高保真渲染失败:', message)
-      setHiFi(null)
-    }
-  }, [])
+  const handleHiFiLoadState = useCallback(
+    (state: LoadState, message?: string) => {
+      if (state === 'loading') return
+      if (state === 'error') console.warn('[PptxPreview] 高保真渲染失败:', message)
+      setHiFiResult((current) => {
+        if (current?.requestKey !== hiFiRequestKey || current.status !== 'pdf') return current
+        return state === 'error'
+          ? { requestKey: hiFiRequestKey, status: 'error' }
+          : { ...current, ready: true }
+      })
+    },
+    [hiFiRequestKey]
+  )
 
   const clearNoticeTimer = useCallback(() => {
     if (noticeTimerRef.current) {
@@ -522,24 +544,20 @@ export default function WorkbenchPptxPreview(): JSX.Element {
             />
           </div>
         ) : oversized ? (
-          <PreviewFallbackState
-            icon={
-              <div className="w-16 h-16 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500 mb-4">
-                <FileTypeIcon node={pptxNode} className="w-[30px] h-[30px]" />
-              </div>
-            }
-            title="演示文稿超出内嵌预览上限"
-            description={
-              <>
-                该文件大小为 <span className="font-semibold text-text-primary">{formattedSize}</span>，超过工作台
-                10MB 的内嵌预览上限。可用系统默认应用打开查看与编辑。
-              </>
-            }
-            actionLabel="在本地打开"
-            onAction={() => {
-              if (activeFilePath) void openInSystem(activeFilePath)
-            }}
-          />
+          hiFiFailed && (
+            <PreviewFallbackState
+              icon={
+                <div className="w-16 h-16 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500 mb-4">
+                  <FileTypeIcon node={pptxNode} className="w-[30px] h-[30px]" />
+                </div>
+              }
+              title="无法生成预览"
+              actionLabel="在本地打开"
+              onAction={() => {
+                if (activeFilePath) void openInSystem(activeFilePath)
+              }}
+            />
+          )
         ) : loadState === 'error' ? (
           <PreviewFallbackState
             icon={<AppIcon name="error" size={24} className="text-rose-400 mb-2" />}
@@ -591,10 +609,13 @@ export default function WorkbenchPptxPreview(): JSX.Element {
           </div>
         )}
 
-        {loadState === 'loading' && !oversized && (
-          <div className="absolute inset-0 flex items-center justify-center text-text-secondary text-body bg-slate-100/80 dark:bg-gray-900/80">
+        {(oversized ? !hiFiFailed && !hiFi?.ready : !hiFi && loadState === 'loading') && (
+          <div
+            role="status"
+            className="absolute inset-0 flex items-center justify-center text-text-secondary text-body bg-slate-100/80 dark:bg-gray-900/80"
+          >
             <AppIcon name="refresh" size={19} className="animate-spin mr-2" />
-            正在渲染文档
+            正在加载预览…
           </div>
         )}
 
