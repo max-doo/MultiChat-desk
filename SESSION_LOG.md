@@ -2,6 +2,42 @@
 
 ## 2026-12-17
 
+### 20:03 | Codex
+
+- done: 按独立主题本地提交当前修改：补齐多 AI 审查的上下文约束，并为内置 Skill 配置专属图标；未推送
+- context: 提交前 lint 与渲染端 tsc --noEmit 通过；桌面手动视觉验证仍未执行
+- decision: Skill 审查提示词与渲染层图标映射分别提交，SESSION_LOG 独立收尾并保留现有未验证项
+- modified:
+  - `SESSION_LOG.md`
+
+### 20:01 | Codex
+
+- done: multi-ai-review skill 补齐外部 AI 无工作区访问的约束：材料须自带项目背景与相关代码上下文，不可用路径清单代替；提示词要求材料未覆盖处标存疑；合成前须回工作区核验再采纳或驳回
+- modified:
+  - `build/skills/internal/multi-ai-review/SKILL.md`
+
+### 19:59 | Codex
+
+- done: 调整内置 skill 图标：docx 改为带 W 的 Word 文档图标，html-report 改为报纸图标
+- context: 用户反馈原 docx 文档图标和 html-report 地球图标不贴合功能
+- decision: 在 AppIcon 新增单色描边 WordIcon，复用 lucide Newspaper 作为 html-report 图标
+- modified:
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+  - `src/renderer/src/components/workbench/agent/skillIcons.ts`
+- unresolved: dev 桌面实际渲染观感未验证（14px 下 W 字形清晰度）
+
+### 19:57 | Codex
+
+- done: 给内置 skill 配置专属图标：/ 菜单与输入框 chip 按 bundled skill 名称映射语义图标，非内置 skill 仍用闪电图标
+- context: 用户希望内置 skill 与项目/用户 skill 在图标上有区分，8 个内置 skill 各有专属图标
+- decision: 仅在渲染层按 source==='bundled' 且名称查表解析图标，未改主进程 skill 数据契约
+- added:
+  - `src/renderer/src/components/workbench/agent/skillIcons.ts`
+- modified:
+  - `src/renderer/src/components/workbench/agent/AgentComposer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentComposerEditor.tsx`
+- unresolved: dev 桌面手动验证未执行（/ 菜单与 chip 图标渲染）
+
 ### 19:55 | Codex
 
 - done: 按可独立回滚主题将当前工作区拆分为七组本地提交，覆盖 Harness 提示词裁剪、iframe 滚动条、EPUB 编辑脏状态与导航布局、暗黑主题可读性与 Git gutter 配色；未推送。
