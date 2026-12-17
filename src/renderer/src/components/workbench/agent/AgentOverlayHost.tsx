@@ -76,10 +76,11 @@ export function AgentOverlayHost({
           title="重命名会话"
           placeholder="输入新的会话标题"
           initialValue={renameTarget?.title ?? ''}
-          footerStart={renameTarget ? (
+          footerStart={(helpers) => renameTarget ? (
             <AgentSessionNamingAction
               open={renameTarget !== null}
               sessionId={renameTarget.id}
+              onApplyTitle={helpers.setValue}
               onCloseModal={() => setRenameTarget(null)}
             />
           ) : undefined}

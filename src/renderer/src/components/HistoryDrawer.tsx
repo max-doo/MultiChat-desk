@@ -270,10 +270,11 @@ function HistoryDrawer({ isOpen, onClose, onSelectHistory, onSelectSummaryHistor
         title="重命名"
         placeholder={renameType === 'summary' ? '输入新的总结标题' : '输入新的对话标题'}
         initialValue={renameValue}
-        footerStart={renameType === 'agent' ? (
+        footerStart={(helpers) => renameType === 'agent' ? (
           <AgentSessionNamingAction
             open={showRenameModal}
             sessionId={renameTargetId}
+            onApplyTitle={helpers.setValue}
             onCloseModal={() => { closeRename(); onClose() }}
           />
         ) : undefined}

@@ -8,6 +8,7 @@ const NAMING_SETTINGS_ANCHOR = 'settings-section-agent-sessions'
 interface AgentSessionNamingActionProps {
   open: boolean
   sessionId: string
+  onApplyTitle?: (title: string) => void
   onCloseModal: () => void
 }
 
@@ -15,6 +16,7 @@ interface AgentSessionNamingActionProps {
 export function AgentSessionNamingAction({
   open,
   sessionId,
+  onApplyTitle,
   onCloseModal
 }: AgentSessionNamingActionProps): JSX.Element {
   const openSettings = useAppStore((s) => s.openSettings)
@@ -54,6 +56,25 @@ export function AgentSessionNamingAction({
     setMenuOpen(false)
     onCloseModal()
     openSettings('agent', NAMING_SETTINGS_ANCHOR)
+  }
+
+  const nameCurrentSession = async (): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    setMenuOpen(false)
+    setResultMessage('')
+    try {
+      const res = await window.api.agentGenerateSessionTitle(sessionId)
+      if (!res.success || !res.data?.title) {
+        setResultMessage(res.error || '自动命名失败')
+        return
+      }
+      onApplyTitle?.(res.data.title)
+    } catch (error) {
+      setResultMessage(error instanceof Error ? error.message : '自动命名失败')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const nameUntitledSessions = async (): Promise<void> => {
@@ -116,8 +137,16 @@ export function AgentSessionNamingAction({
         <div className="absolute bottom-full left-0 z-popover mb-1 min-w-56 rounded-xl border border-border-subtle bg-surface-panel p-1 shadow-lg backdrop-blur-md">
           <button
             type="button"
+            onClick={() => void nameCurrentSession()}
+            disabled={busy}
+            className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-label text-fg-primary transition-colors hover:bg-surface-hover disabled:cursor-default disabled:text-fg-muted disabled:hover:bg-transparent"
+          >
+            重命名当前会话
+          </button>
+          <button
+            type="button"
             onClick={() => void nameUntitledSessions()}
-            disabled={untitledCount === 0}
+            disabled={busy || untitledCount === 0}
             className="flex w-full items-center justify-between gap-4 rounded-lg px-2.5 py-2 text-left text-label text-fg-primary transition-colors hover:bg-surface-hover disabled:cursor-default disabled:text-fg-muted disabled:hover:bg-transparent"
           >
             <span>{untitledCount ? '补齐未命名对话' : '没有未命名对话'}</span>

@@ -1292,6 +1292,11 @@ const api = {
     data?: SessionNamingBatchResult
     error?: string
   }> => ipcRenderer.invoke('agent:name-untitled-sessions', { excludeSessionId }),
+  agentGenerateSessionTitle: (sessionId: string): Promise<{
+    success: boolean
+    data?: { title: string }
+    error?: string
+  }> => ipcRenderer.invoke('agent:generate-session-title', { sessionId }),
   agentSetSessionPinned: (sessionId: string, pinned: boolean): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke('agent:set-session-pinned', { sessionId, pinned }),
   agentRewind: (sessionId: string, entryId?: string, revertFiles?: boolean): Promise<{ success: boolean; data?: { editorText: string; images?: Array<{ data: string; mimeType: string }> }; error?: string }> =>

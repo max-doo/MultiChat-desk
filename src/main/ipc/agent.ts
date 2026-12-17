@@ -133,6 +133,18 @@ ipcMain.handle('agent:name-untitled-sessions', async (_event, payload?: { exclud
     }
 })
 
+ipcMain.handle('agent:generate-session-title', async (_event, payload: { sessionId?: string }) => {
+    try {
+        const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''
+        if (!sessionId) throw new Error('会话 ID 不能为空')
+        const title = await agentSessionService.generateSessionTitle(sessionId)
+        return { success: true, data: { title } }
+    } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err)
+        return { success: false, error }
+    }
+})
+
 ipcMain.handle('agent:set-session-pinned', async (_event, payload: { sessionId: string; pinned: boolean }) => {
     try {
         const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : ''

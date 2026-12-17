@@ -1,6 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import Modal from './ui/Modal'
 
+interface RenameModalFooterHelpers {
+  setValue: (value: string) => void
+}
+
 interface RenameModalProps {
   isOpen: boolean
   title?: string
@@ -8,7 +12,7 @@ interface RenameModalProps {
   initialValue?: string
   confirmText?: string
   cancelText?: string
-  footerStart?: ReactNode
+  footerStart?: ReactNode | ((helpers: RenameModalFooterHelpers) => ReactNode)
   onConfirm: (value: string) => void | Promise<void>
   onCancel: () => void
 }
@@ -50,6 +54,11 @@ function RenameModal({
     }
   }
 
+  const setInputValue = (next: string): void => {
+    setValue(next)
+    setError('')
+  }
+
   return (
     <Modal open={isOpen} onClose={onCancel} size="md" variant="glass">
       <div>
@@ -77,7 +86,7 @@ function RenameModal({
           ) : null}
         </div>
         <div className="flex items-center justify-between gap-3 px-6 pb-5">
-          {footerStart}
+          {typeof footerStart === 'function' ? footerStart({ setValue: setInputValue }) : footerStart}
           <div className="ml-auto flex items-center gap-3">
           <button
             onClick={onCancel}

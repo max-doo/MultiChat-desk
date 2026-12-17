@@ -6865,8 +6865,8 @@ export class AgentSessionService {
     return next
   }
 
-  /** 为所有尚未设置会话名称的历史会话补齐标题；已有名称始终保留。 */
-  public async nameUntitledSessions(excludeSessionId?: string): Promise<SessionNamingBatchResult> {
+  /** 解析当前命名模型与思考强度；未配置或不可用时抛出面向用户的错误。 */
+  private resolveSessionNamingModel(): { model: Model<Api>; reasoning: AgentThinkingLevel } {
     const namingConfig = this.getSessionNamingConfig()
     const ref = namingConfig.modelOverride
     if (!ref) throw new Error('请先设置会话命名模型')
@@ -6875,6 +6875,63 @@ export class AgentSessionService {
     if (!parsed) throw new Error('命名模型配置无效，请前往设置检查')
     const model = this.modelRegistry.find(parsed.providerId, parsed.modelId) as Model<Api> | undefined
     if (!model) throw new Error('命名模型当前不可用，请前往设置检查')
+    return {
+      model,
+      reasoning: this.resolveThinkingLevelForModel(model, namingConfig.thinkingLevel, 'off')
+    }
+  }
+
+  /** 请求一次会话标题（失败重试一次）；解析失败时记录失败原因。 */
+  private async requestSessionTitle(
+    model: Model<Api>,
+    sourceText: string,
+    reasoning: AgentThinkingLevel
+  ): Promise<{ title: string | null; error?: string }> {
+    let generated: { text: string | null; error?: string } = { text: null }
+    for (let attempt = 0; attempt < 2 && generated.text === null; attempt++) {
+      generated = await this.callTitleModel(model, buildTitlePrompt(sourceText), reasoning)
+    }
+    const title = generated.text === null ? null : extractTitleFromOutput(generated.text)
+    if (!title) {
+      const reason = generated.error ?? '命名模型输出无法解析为有效标题'
+      this.recordNamingFailure(reason)
+      return { title: null, error: reason }
+    }
+    return { title }
+  }
+
+  /** 为指定会话生成 AI 标题（不写入会话），供重命名弹窗填入输入框。 */
+  public async generateSessionTitle(sessionId: string): Promise<string> {
+    const { model, reasoning } = this.resolveSessionNamingModel()
+    const active = this.activeSessions.get(sessionId)
+    let sourceText = ''
+    if (active) {
+      sourceText = this.resolveTitleSourceText(active, '')
+    } else {
+      const filePath = await this.findSessionFile(sessionId)
+      if (!filePath) throw new Error('会话不存在或已被删除')
+      const { SessionManager } = await this.getPi()
+      const manager = SessionManager.open(filePath, this.sessionsDir)
+      const firstUserEntry = manager.getBranch().find(
+        (entry) => entry.type === 'message' && entry.message.role === 'user'
+      )
+      if (
+        firstUserEntry?.type === 'message' &&
+        firstUserEntry.message.role === 'user'
+      ) {
+        sourceText = this.extractUserText(firstUserEntry.message.content)
+      }
+    }
+    if (!sourceText.trim()) throw new Error('该会话还没有可用的用户消息')
+
+    const result = await this.requestSessionTitle(model, sourceText, reasoning)
+    if (!result.title) throw new Error(result.error ?? '自动命名失败')
+    return result.title
+  }
+
+  /** 为所有尚未设置会话名称的历史会话补齐标题；已有名称始终保留。 */
+  public async nameUntitledSessions(excludeSessionId?: string): Promise<SessionNamingBatchResult> {
+    const { model, reasoning } = this.resolveSessionNamingModel()
 
     const candidates = (await this.listSessions()).filter((session) => {
       if (session.id === excludeSessionId || session.name?.trim()) return false
@@ -6888,7 +6945,6 @@ export class AgentSessionService {
       skipped: 0,
       failed: 0
     }
-    const reasoning = this.resolveThinkingLevelForModel(model, namingConfig.thinkingLevel, 'off')
 
     for (const candidate of candidates) {
       const activeAtStart = this.activeSessions.get(candidate.id)
@@ -6936,14 +6992,9 @@ export class AgentSessionService {
         continue
       }
 
-      let generated: { text: string | null; error?: string } = { text: null }
-      for (let attempt = 0; attempt < 2 && generated.text === null; attempt++) {
-        generated = await this.callTitleModel(model, buildTitlePrompt(sourceText), reasoning)
-      }
-      const title = generated.text === null ? null : extractTitleFromOutput(generated.text)
+      const { title } = await this.requestSessionTitle(model, sourceText, reasoning)
       if (!title) {
         result.failed++
-        this.recordNamingFailure(generated.error ?? '命名模型输出无法解析为有效标题')
         continue
       }
 

@@ -303,6 +303,11 @@ export interface AgentIpcApi {
     data?: import('../../../shared/types/sessionNaming').SessionNamingBatchResult
     error?: string
   }>
+  agentGenerateSessionTitle: (sessionId: string) => Promise<{
+    success: boolean
+    data?: { title: string }
+    error?: string
+  }>
   agentSetSessionPinned: (
     sessionId: string,
     pinned: boolean
