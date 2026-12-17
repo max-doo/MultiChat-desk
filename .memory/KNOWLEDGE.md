@@ -356,6 +356,7 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 
 ### 工作台文件与上传
 - **EPUB 以 text/html 渲染与 OCF 重打包的边界**：浏览器直接渲染 EPUB 内的 XHTML 时，必须先展开 `<title/>`、`<a/>`、`<div/>` 等非 void 自闭合标签，否则会吞掉后续文档流；展开时需保护 `svg`/`math` 内的合法自闭合标签。重打包必须按 `resolveExistingZipKey` 还原原始条目大小写，并用全新的 `JSZip` 首写 `mimetype` 为 `STORE`，才能符合 OCF 规范。
+- **EPUB 编辑脏状态与主题样式隔离**：编辑 iframe 以 `body.innerHTML` 快照判脏并用 MutationObserver 监听 body 子树，宿主 `apply-style` 不能写 `document.body.style`，否则既会触发短暂 `dirty: true` 误报（宿主若只接收 true 不接收 false 会永久记为未保存），也会被 `serializeBody` 克隆进正文写入主题背景样式；展示样式统一挂 `html` 根属性/变量由共享 CSS 驱动。宿主需按 `state.dirty` 布尔双向同步 `editVisualDirty`；`doUndo`/`doRedo` 恢复 `body.innerHTML` 后要同步 `observer.takeRecords()`，否则异步回调会在 `isApplyingHistory` 复位后误报脏。源码子模式切换、章节切换与退出编辑时应与原始基准 XHTML 比较并同步会话草稿，保证撤销回原内容、只切模式或切章都不产生脏状态，也不残留旧草稿。
 
 - **文件树剪切（Ctrl+X）与系统剪贴板互操作**：剪切语义靠 Windows 剪贴板 `Preferred DropEffect` 位掩码 `DROPEFFECT_MOVE=2`（PowerShell `DataObject.SetFileDropList` + `SetData('Preferred DropEffect', MemoryStream(int32))` 写入，读取时 `BinaryReader.ReadInt32() -band 2`）。**PowerShell 5.1 的 `ConvertFrom-Json` 会把 JSON 数组作为单个 Object[] 元素返回**，`@()` 包裹后元素被空格拼接成整串（多文件复制因此被拼成单路径的存量 bug），必须用 `[string[]]($json | ConvertFrom-Json)` 强转逐元素展开；ps1 脚本传数组参数都要走这个模式。粘贴完成后要清空剪贴板剪切态，但仅在文件列表与预期完全一致时清，避免误清用户随后复制的内容；清空时机统一在 store 层全部移动成功零失败时，不在 main handler 分叉。**移动语义的跨盘 cp 绝不能带 `isBlockedImportName` 排除过滤**——那是复制/导入的规则（跳过 .git/node_modules 等），移动时源会被整体删除，被排除内容直接数据丢失。内部剪切粘贴走 `moveNode→renameNode` 联动链（assets 目录/导图绑定/标注/标签页重映射全保留）；外部源走 `moveExternalPaths`（同盘 rename、跨盘复制后删除回滚），store 按小写归一化分流内外路径。原地剪切粘贴为无操作（Explorer 语义，不产生 -n 副本）；原地判定与防自我包含比较在 Windows 必须 `toLowerCase()` 归一（Explorer 剪贴板路径大小写不保证与工作区一致）。剪切项用 opacity-50 半透明（只作用图标与名称，不影响选中高亮），Esc 取消剪切态；paste 事件必须有 input/textarea 守卫——移动不可撤销，重命名输入框内的 Ctrl+V 不能接管。CDP 行为验收文件树可用 `window.__workbenchStore` 钩子 + dispatchEvent 合成 KeyboardEvent（React 合成事件不校验 isTrusted），但 paste 事件的 clipboardData 无法合成，外部粘贴链需直接驱动 store 动作验证。
 
@@ -614,6 +615,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **无序列表项目符号要可控的尺寸与垂直对齐必须放弃原生 `::marker` 改 `::before` 自绘圆点**（2026-12-10 用户反馈实证）：原生 `::marker` 与首行是基线对齐，`•` 字形视觉中心按拉丁 x-height 设计，相对 CJK 字形光学中心（em 中段偏上）系统性偏低；且 `::marker` 的 font-size 级联在 Chromium 中不稳定，Tailwind `marker:` 变体叠任意变体 `[&>li]::marker` 直接不编译。统一方案：`ul{list-style:none}`，`li::before` 绝对定位 6px 实心圆点，`top: calc((1lh - 6px) / 2)` 锚定首行行盒中线（多行换行也保持钉在首行）。两个必坑：`font-size:0` 会把 `lh` 单位归零（lh 依赖非零字号），BN 编辑器伪元素消字用 font-size:0 时 margin-top 必须写死像素值（编辑器行高是设计 token 定值 24px → 9px）；BN 默认 `content:"•"` 经 (0,5,0) 结构选择器写入，普通类选择器覆盖不了 content，用 font-size:0 旁路而不是与其缠斗特异性。应用面：`MarkdownRenderer`（mc-md-ul）、`ModelOutputCard`（mc-prose）、bnTheme.css 编辑器三处统一，浅色 #2563eb / 暗色 #60a5fa。验收用 CDP 注入探针 DOM + 视口截图裁剪放大比对，注意 Page.captureScreenshot 在 Electron 偶发挂起需重试。
 
 - **带定位 transform 的 portal 浮层不要复用 `context-menu-animate`（2026-12-12 链接工具条跳动实证）**：该类的 keyframes 直接写 `transform: translate3d(...) scale(...)`，CSS 动画期间会覆盖元素 inline 的 `translate(-50%, -100%)` 定位变换，浮层先出现在未居中的右下位置、动画结束后再跳到锚点上方，表现为 hover 工具条位置跳动。居中/翻转锚定的 fixed 浮层要么去掉该动画类，要么把动画放到内层包装元素上、外层只保留定位 transform；同时同一链接内的 pointerover 子节点切换应提前 return，避免重复测量导致翻转判定抖动。
+
+- **iframe 不继承宿主 CSS，应用内滚动条需注入共享规则**：`src/shared/utils/iframeScrollbar.ts` 是应用内 iframe 滚动条的唯一规则来源；EPUB、HTML 预览/标注/可视化编辑、外部 HTML 嵌入与 draw.io 本地查看器均需注入 8px 透明轨道和明暗两套 thumb。跨域 iframe（如 draw.io 在线编辑器）受同源策略限制无法由宿主注入 CSS，不能假定宿主样式会进入子文档。
 
 ### 窗口、划词与快捷键
 
