@@ -129,6 +129,7 @@ import {
   MoreHorizontal,
   MousePointerClick,
   Network,
+  Newspaper,
   NotebookPen,
   Outdent,
   Package,
@@ -236,6 +237,24 @@ function FootnoteIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
     >
       <rect x="4" y="4" width="16" height="16" rx="4" />
       <path d="M10 9.3 11.3 8h1.7v8" />
+    </svg>
+  )
+}
+
+function WordIcon(props: SVGProps<SVGSVGElement>): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+      <path d="M7 13l2 6 3-5 3 5 2-6" strokeWidth={1.6} />
     </svg>
   )
 }
@@ -391,6 +410,7 @@ export const APP_ICON_MAP = {
   "link_off": Unlink,
   "location_on": MapPin,
   "mcp": McpIcon,
+  "newspaper": Newspaper,
   "lock": Lock,
   "lock_open": LockOpen,
   "logout": LogOut,
@@ -465,6 +485,7 @@ export const APP_ICON_MAP = {
   "volume_off": VolumeX,
   "volume_up": Volume2,
   "warning": AlertTriangle,
+  "word": WordIcon,
   "wb_sunny": Sun,
   "web_asset": AppWindow,
   "wifi_off": WifiOff,

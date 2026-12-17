@@ -15,6 +15,7 @@ import { useWorkbenchStore } from '../../../store/workbenchStore'
 import type { WorkbenchFileNode } from '../../../../../shared/types/workbench'
 import type { AgentSkill } from '../../../types/agent'
 import { mentionTokenMatchesPath, normalizePath, resolveAbsolute, toMentionToken } from './filePathUtils'
+import { resolveSkillIcon } from './skillIcons'
 
 /**
  * Agent 输入框的 contenteditable 编辑器：
@@ -527,7 +528,7 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
                 title={skill?.description ? `/${token} — ${skill.description}` : `/skill:${token}`}
                 className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary-fill/10 px-1.5 py-0.5 align-baseline leading-none font-medium text-primary select-none transition-colors hover:bg-primary-fill/15"
               >
-                <AppIcon name="bolt" size="1em" className="shrink-0" />
+                <AppIcon name={skill ? resolveSkillIcon(skill) : 'bolt'} size="1em" className="shrink-0" />
                 <span className="truncate max-w-52">{token}</span>
                 <button
                   type="button"

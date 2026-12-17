@@ -15,6 +15,7 @@ import { AgentComposerEditor, type AgentComposerEditorHandle } from './AgentComp
 import { AgentPopover } from './AgentPopover'
 import { AgentWorkspaceCapsule } from './AgentWorkspaceCapsule'
 import { isFileMentioned } from './filePathUtils'
+import { resolveSkillIcon } from './skillIcons'
 import WorkbenchImageLightbox, { type LightboxImageItem } from '../WorkbenchImageLightbox'
 import { MC_MARKDOWN_BLOCK_MIME } from '../markdown/blockDragState'
 import { useAppStore } from '../../../store/appStore'
@@ -565,7 +566,7 @@ export function AgentComposer(): JSX.Element {
                   idx === skillIndex ? 'bg-primary-fill/10' : 'hover:bg-surface-hover'
                 }`}
               >
-                <AppIcon name="bolt" size={14} className="shrink-0 text-primary" />
+                <AppIcon name={resolveSkillIcon(skill)} size={14} className="shrink-0 text-primary" />
                 <span className="font-medium text-primary shrink-0">/{skill.name}</span>
                 <span className="truncate text-fg-muted text-caption">{skill.description}</span>
                 {skill.disableModelInvocation && (
