@@ -15,9 +15,8 @@ export function fileReadingGuidancePrompt(): string {
     'its own size limit arrives complete in one call. If read reports truncation, continue with the exact ' +
     'offset it prints until the file is finished — never guess offsets, never probe file length first, and ' +
     'never reassemble content with shell array slicing.\n' +
-    'When you only need specific parts of a large file, locate them first with the command tool (rg on any ' +
-    'platform when available, otherwise grep or findstr), then read just those ranges with offset/limit. Read a file end-to-end ' +
-    'only when the task actually requires its full content.\n' +
+    'Use grep, find, and ls for search, file discovery, and listing instead of the command tool. For large files, ' +
+    'locate target sections with grep and read those ranges with offset/limit; read end-to-end only when the full file is needed.\n' +
     'The context-compression archive directory holds complete copies of oversized outputs for recovery. ' +
     'For file content always prefer re-reading the source file; use archive copies only to recover command ' +
     'output that cannot simply be re-run, and read them with offset/limit like any other file.\n' +

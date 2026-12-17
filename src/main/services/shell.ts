@@ -29,28 +29,51 @@ export function shellToolModifiers(platform: NodeJS.Platform = process.platform)
 }
 
 /**
+ * High-frequency cross-shell syntax facts injected into `<environment>` only
+ * when the platform shell tool is active (never a full shell tutorial).
+ */
+function shellSyntaxHint(platform: NodeJS.Platform, executable?: string): string {
+  if (platform === 'win32') {
+    const base = executable?.split(/[\\/]/).pop()?.toLowerCase()
+    const globNote = 'PowerShell does not expand globs for native executables (e.g. pass a dir + -g "*.md" to rg, not path/*.md)'
+    return base === 'powershell.exe'
+      ? `${globNote}; Windows PowerShell 5.1 does not support && or ||.`
+      : `${globNote}.`
+  }
+  if (platform === 'darwin') {
+    return !executable || executable === '/bin/bash'
+      ? "macOS /bin/bash is Bash 3.2 with BSD userland (no Bash 4+ syntax or GNU-only flags like sed -i without '' / grep -P)."
+      : "macOS ships BSD userland (avoid GNU-only flags like sed -i without '' or grep -P)."
+  }
+  return ''
+}
+
+/**
  * Fresh execution facts for the model, independent of saved prompts and history.
- * Tells the model which shell syntax to emit (PowerShell vs bash) instead of
- * teaching it how to use a shell — models on Windows otherwise produce POSIX
- * commands that hit native tools and fail. `resolveExecutable` should return
- * the real resolved path from `getPowerShellConfig()` / `getShellConfig()`.
+ * Tells the model which shell syntax to emit (PowerShell vs bash) and flags
+ * high-frequency cross-shell traps (without turning into a shell tutorial).
+ * `resolveExecutable` should return the real resolved path from
+ * `getPowerShellConfig()` / `getShellConfig()`.
  */
 export function shellEnvironmentPrompt(
   cwd: string,
   tools: readonly string[],
-  resolveExecutable?: () => string
+  resolveExecutable?: () => string,
+  platform: NodeJS.Platform = process.platform
 ): string {
-  const platform = process.platform
   const os = platform === 'win32' ? 'Windows' : platform === 'darwin' ? 'macOS' : platform === 'linux' ? 'Linux' : platform
   const shellTool = shellToolForPlatform(platform)
-  const executable = tools.includes(shellTool) ? resolveExecutable?.() : undefined
+  const hasShell = tools.includes(shellTool)
+  const executable = hasShell ? resolveExecutable?.() : undefined
+  const hint = hasShell ? shellSyntaxHint(platform, executable) : ''
   return (
     `<environment>\nOperating system: ${os} (${platform}).\nWorking directory: ${cwd}.\n` +
     `Path style: ${platform === 'win32' ? 'Windows' : 'POSIX'}.\n` +
-    (tools.includes(shellTool)
+    (hasShell
       ? `Command tool: ${shellTool}.` +
         (executable ? ` Executable: ${executable}.` : '') +
-        ` Use command syntax supported by ${executable || shellTool}.\n`
+        ` Use command syntax supported by ${executable || shellTool}.\n` +
+        (hint ? `${hint}\n` : '')
       : 'No command tool is available in this turn.\n') +
     '</environment>'
   )

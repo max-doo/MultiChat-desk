@@ -230,8 +230,7 @@ export function createContextCompressionExtension(
               `(showing ${countLines(kept)} of ~${countLines(rawText)} lines); archive copy: ${path}. ` +
               `Recovery: if this is file content, prefer re-reading the source file with \`read\` using offset/limit ` +
               `(\`read\` output is not truncated at this cap); if this is command output, either re-run with a narrower ` +
-              `target or selective filtering (rg/grep/findstr/head/tail), or read the archive copy with \`read\` using ` +
-              `offset/limit — it holds the complete output and \`read\` paginates it.]`
+              `target or use \`grep\`/\`read\` (offset/limit) on the archive copy — it holds the complete output.]`
           } as TextContent],
           structuredContent: undefined
         }

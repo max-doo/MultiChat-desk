@@ -26,6 +26,19 @@ interface SingleItemProps {
 // 编辑类工具名集合（与 AgentSessionService 的文件改动捕获保持一致）
 const EDIT_TOOL_NAMES = new Set(['edit', 'write', 'edit_file', 'str_replace', 'multi_edit', 'apply_patch'])
 
+function shellHeaderLabel(toolName: string): string {
+  if (toolName === 'powershell') return 'PowerShell'
+  if (toolName === 'bash') return 'Bash'
+  if (toolName === 'cmd') return 'CMD'
+  return toolName
+}
+
+function shellCommandPrompt(toolName: string): string {
+  if (toolName === 'powershell') return 'PS>'
+  if (toolName === 'cmd') return '>'
+  return '$'
+}
+
 // 从工具入参中提取路径（覆盖 path / filePath / file_path 三种形态）
 function extractArgPath(args: unknown): string {
   if (typeof args !== 'object' || args === null) return ''
@@ -412,7 +425,7 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
         <div className="my-1.5 ml-5 rounded-lg border border-slate-200/90 bg-slate-50/70 select-text shadow-sm overflow-hidden dark:border-white/10 dark:bg-white/[0.03]">
           <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-200/60 text-caption font-mono text-slate-500 select-none dark:border-white/10 dark:text-slate-400">
             <span className="font-medium uppercase tracking-wider text-caption text-slate-500 dark:text-slate-400">
-              {toolName === 'bash' || toolName === 'powershell' || toolName === 'cmd' ? 'Shell' : toolName}
+              {shellHeaderLabel(toolName)}
             </span>
             <button
               type="button"
@@ -428,7 +441,10 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
           <div className="px-3 py-2">
             {command && (
               <div className="font-mono text-caption text-slate-800 dark:text-gray-200 font-semibold mb-2 select-text whitespace-pre-wrap break-all">
-                $ {command}
+                <span className="select-none text-slate-400 dark:text-slate-500 mr-1.5">
+                  {shellCommandPrompt(toolName)}
+                </span>
+                {command}
               </div>
             )}
 

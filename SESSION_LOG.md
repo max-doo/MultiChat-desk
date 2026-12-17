@@ -1,5 +1,18 @@
 
 
+## 2026-12-17
+
+### 12:06 | Antigravity
+
+- done: 优化 Agent 跨平台 Shell 提示词路由（Windows + macOS）及 UI Shell 提示符展示
+- added:
+  - `src/main/services/shell.test.ts`
+- modified:
+  - `src/main/services/agentGuidancePrompt.ts`
+  - `src/main/services/shell.ts`
+  - `src/main/extensions/contextCompression.ts`
+  - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
+
 ## 2026-12-16
 
 ### 23:21 | Codex
