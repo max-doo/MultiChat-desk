@@ -78,7 +78,7 @@ function SelectorDiagnosticsPanel({ isOpen, onClose }: SelectorDiagnosticsPanelP
             <button
               type="button"
               onClick={diagnoseAll}
-              className="px-3 py-1.5 text-sm rounded-lg bg-primary text-white hover:opacity-90"
+              className="px-3 py-1.5 text-sm rounded-lg bg-primary-fill text-white hover:opacity-90"
             >全部诊断</button>
             <button type="button" onClick={onClose} className="w-7 h-7 flex items-center justify-center text-text-secondary hover:text-text-primary">✕</button>
           </div>
@@ -98,7 +98,7 @@ function SelectorDiagnosticsPanel({ isOpen, onClose }: SelectorDiagnosticsPanelP
                     type="button"
                     disabled={row.status === 'running'}
                     onClick={() => diagnose(id)}
-                    className="px-2 py-1 text-xs rounded bg-white/60 hover:bg-white/80 text-text-primary disabled:opacity-40"
+                    className="px-2 py-1 text-xs rounded bg-white/60 hover:bg-white/80 text-text-primary disabled:opacity-40 dark:bg-white/10 dark:hover:bg-white/15"
                   >诊断</button>
                   <button
                     type="button"
@@ -110,7 +110,7 @@ function SelectorDiagnosticsPanel({ isOpen, onClose }: SelectorDiagnosticsPanelP
                   <CandidateTable report={row.report} />
                 )}
                 {isExpanded && row.error && (
-                  <div className="px-3 py-2 text-xs text-red-600">{row.error}</div>
+                  <div className="px-3 py-2 text-xs text-red-600 dark:text-red-300">{row.error}</div>
                 )}
               </div>
             )

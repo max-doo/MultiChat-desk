@@ -405,7 +405,7 @@ export function AgentMcpSettings({ renderHeader }: AgentMcpSettingsProps): JSX.E
   const renderForm = (): JSX.Element => {
     const patch = (partial: Partial<ServerFormState>): void => setForm((prev) => ({ ...prev, ...partial }))
     return (
-      <div className="mb-2 space-y-2 rounded-lg border border-primary/20 bg-primary/[0.03] px-3 py-3 dark:border-primary/30 dark:bg-primary/[0.06]">
+      <div className="mb-2 space-y-2 rounded-lg border border-primary/20 bg-primary-fill/[0.03] px-3 py-3 dark:border-primary/30 dark:bg-primary-fill/[0.06]">
         <div className={FORM_GROUP_CLASS}>
           <span className={FORM_LABEL_CLASS}>名称</span>
           <input
@@ -505,7 +505,7 @@ export function AgentMcpSettings({ renderHeader }: AgentMcpSettingsProps): JSX.E
           />
         </div>
         {formError && (
-          <div className="flex items-center gap-1.5 text-caption text-rose-500">
+          <div className="flex items-center gap-1.5 text-caption text-rose-500 dark:text-rose-300">
             <AppIcon name="error" size={12} />
             <span>{formError}</span>
           </div>
@@ -546,7 +546,7 @@ export function AgentMcpSettings({ renderHeader }: AgentMcpSettingsProps): JSX.E
         </div>
       )}
       {actionError && (
-        <div className="flex items-center gap-1.5 text-caption text-rose-500">
+        <div className="flex items-center gap-1.5 text-caption text-rose-500 dark:text-rose-300">
           <AppIcon name="error" size={12} />
           <span>{actionError}</span>
         </div>
@@ -641,7 +641,7 @@ export function AgentMcpSettings({ renderHeader }: AgentMcpSettingsProps): JSX.E
                       onChange={() => void handleToggleEnabled(server)}
                       className="peer sr-only"
                     />
-                    <div className="h-5 w-9 rounded-full bg-gray-200 transition-all after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-full peer-checked:after:border-white peer-disabled:opacity-50 dark:bg-gray-700" />
+                    <div className="h-5 w-9 rounded-full bg-gray-200 transition-all after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary-fill peer-checked:after:translate-x-full peer-checked:after:border-white peer-disabled:opacity-50 dark:bg-gray-700" />
                   </label>
                 </div>
                 <div className="mt-1 flex items-center gap-1.5 pl-6">
@@ -650,7 +650,7 @@ export function AgentMcpSettings({ renderHeader }: AgentMcpSettingsProps): JSX.E
                     <button
                       type="button"
                       onClick={() => setExpandedError(expandedError === server.name ? null : server.name)}
-                      className="flex items-center gap-1 text-caption text-rose-500 transition-colors hover:text-rose-600"
+                      className="flex items-center gap-1 text-caption text-rose-500 transition-colors hover:text-rose-600 dark:text-rose-300 dark:hover:text-rose-200"
                     >
                       <span>{status.label}</span>
                       <AppIcon name={expandedError === server.name ? 'expand_less' : 'expand_more'} size={12} />
@@ -671,10 +671,10 @@ export function AgentMcpSettings({ renderHeader }: AgentMcpSettingsProps): JSX.E
                 {expandedError === server.name && (
                   <div className="mt-1.5 space-y-1 rounded-lg bg-rose-500/[0.06] px-2.5 py-2">
                     {server.lastError && (
-                      <div className="font-mono text-caption text-rose-500/90">{server.lastError}</div>
+                      <div className="font-mono text-caption text-rose-500/90 dark:text-rose-300">{server.lastError}</div>
                     )}
                     {server.configErrors.map((err) => (
-                      <div key={err} className="font-mono text-caption text-rose-500/90">{err}</div>
+                      <div key={err} className="font-mono text-caption text-rose-500/90 dark:text-rose-300">{err}</div>
                     ))}
                   </div>
                 )}

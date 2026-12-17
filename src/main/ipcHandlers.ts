@@ -22,6 +22,7 @@ import type Store from 'electron-store'
 import { setNoteManager } from './webviewManager'
 import { HistoryManager } from './api/historyManager'
 import { BackupService } from './services/backupService'
+import type { AppThemeService } from './services/AppThemeService'
 import { NoteManager } from './noteManager'
 import { MindmapService } from './services/MindmapService'
 import { MindmapLibraryService } from './services/mindmapLibraryService'
@@ -52,7 +53,8 @@ export async function registerIpcHandlers(
     store: Store<Record<string, unknown>>,
     getMainWindow: () => BrowserWindow | null,
     openBrowserWindowInternal: (url: string) => void,
-    restartApp: () => void
+    restartApp: () => void,
+    appThemeService: AppThemeService
 ): Promise<{ getUpdateWorkBlocker: () => Promise<string | null> }> {
     const historyManager = new HistoryManager(store)
     await historyManager.ready
@@ -177,6 +179,7 @@ export async function registerIpcHandlers(
       legacyMigration,
       historyManager,
       backupService,
+      appThemeService,
       notesChanged,
       broadcastNotes,
       broadcastAnnotations,

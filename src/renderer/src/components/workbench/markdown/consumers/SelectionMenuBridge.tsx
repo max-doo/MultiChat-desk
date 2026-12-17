@@ -26,7 +26,6 @@ import CompanionMenu from '../../shared/CompanionMenu'
 import { freeCompanionHost } from '../../../free-workbench/companion/freeCompanionHost'
 import { useFilePaneId, useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
 import { createBlockElementResolver } from './domResolver'
-import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
 
 interface MenuPosition {
   x: number
@@ -59,7 +58,6 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
   const setPendingMindmapSelection = useWorkbenchStore((s) => s.setPendingMindmapSelection)
   const [menuPosition, setMenuPosition] = useState<MenuPosition | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
-  const isDarkCanvas = useIsMarkdownDarkCanvas()
 
   // resolver 必须跟随 editor/facade 身份换绑（文件切换即重建编辑器）——
   // useRef 一次性捕获会让 contextmenu 监听挂到首个编辑器已 detached 的 DOM 上。
@@ -211,7 +209,6 @@ export default function SelectionMenuBridge({ editor, facade }: Props): JSX.Elem
       onCopy={() => void handleCopy()}
       onCopyMarkdown={menuPosition.selectedMarkdown ? () => void handleCopyMarkdown() : undefined}
       surface="solid"
-      dark={isDarkCanvas}
     />
   )
 }

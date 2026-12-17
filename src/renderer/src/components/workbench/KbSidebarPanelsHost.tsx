@@ -265,12 +265,12 @@ function KbSidebarPanelsHostInner({
       {secondaryExpanded && (
         <div
           onPointerDown={handleInnerSplitterPointerDown}
-          className={`group absolute top-0 bottom-0 w-[9px] cursor-col-resize z-dropdown select-none ${isDraggingInner ? 'bg-primary/60' : 'bg-transparent'}`}
+          className={`group absolute top-0 bottom-0 w-[9px] cursor-col-resize z-dropdown select-none ${isDraggingInner ? 'bg-primary-fill/60' : 'bg-transparent'}`}
           style={{ left: effectivePrimaryWidth - 5 }}
           title="拖拽调节主/副栏宽度"
         >
           <div
-            className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-px transition-colors group-hover:bg-blue-500/40 ${isDraggingInner ? 'bg-primary/60' : 'bg-black/[0.12] dark:bg-white/[0.14]'}`}
+            className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-px transition-colors group-hover:bg-blue-500/40 ${isDraggingInner ? 'bg-primary-fill/60' : 'bg-black/[0.12] dark:bg-white/[0.14]'}`}
           />
         </div>
       )}

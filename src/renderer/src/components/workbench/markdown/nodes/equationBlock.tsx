@@ -313,7 +313,7 @@ export function EquationBlockRender(
             openEditor(false)
           }}
           title="双击或点击编辑公式"
-          className="absolute top-1.5 right-1.5 flex items-center gap-1 rounded-md border border-black/10 bg-white/90 px-2 py-0.5 text-caption text-text-secondary opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-text-primary dark:border-white/10 dark:bg-neutral-800/90"
+          className="absolute top-1.5 right-1.5 flex items-center gap-1 rounded-md border border-black/10 bg-white/90 px-2 py-0.5 text-caption text-text-secondary opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-text-primary reader-dark:border-white/10 reader-dark:bg-neutral-800/90"
         >
           <AppIcon name="edit" size={12} />
           <span>编辑</span>
@@ -336,7 +336,7 @@ export function EquationBlockRender(
       ) : (
         <div
           contentEditable={false}
-          className="overflow-x-auto text-center font-mono text-sm text-red-500 dark:text-red-400"
+          className="overflow-x-auto text-center font-mono text-sm text-red-500 reader-dark:text-red-400"
           title={rendered.error ? `公式语法错误: ${rendered.error}` : undefined}
         >
           {activeSource}

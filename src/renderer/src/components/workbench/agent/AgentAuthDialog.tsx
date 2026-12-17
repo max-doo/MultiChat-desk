@@ -60,9 +60,9 @@ export function AgentAuthDialog({
 
   const statusColor =
     operation.status === 'error'
-      ? 'text-rose-600'
+      ? 'text-rose-600 dark:text-rose-300'
       : operation.status === 'success'
-        ? 'text-emerald-600'
+        ? 'text-emerald-600 dark:text-emerald-400'
         : 'text-primary'
 
   const panelContent = (
@@ -87,7 +87,7 @@ export function AgentAuthDialog({
         <span className="text-text-secondary">{operation.type === 'oauth' ? 'OAuth' : 'API Key'}</span>
         {operation.status === 'running' && <AppIcon name="progress_activity" size={15} className="ml-auto animate-spin text-primary" />}
         {operation.status === 'waiting' && <AppIcon name="keyboard" size={15} className="ml-auto text-text-secondary" />}
-        {operation.status === 'success' && <AppIcon name="check" size={15} className="ml-auto text-emerald-600" />}
+        {operation.status === 'success' && <AppIcon name="check" size={15} className="ml-auto text-emerald-600 dark:text-emerald-400" />}
       </div>
 
       <div className="max-h-56 space-y-2 overflow-y-auto px-4 pb-3">
@@ -130,7 +130,7 @@ export function AgentAuthDialog({
                   className="flex h-7 w-7 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/10"
                   title="复制验证码"
                 >
-                  {copied ? <AppIcon name="check" size={14} className="text-emerald-600" /> : <AppIcon name="content_copy" size={14} />}
+                  {copied ? <AppIcon name="check" size={14} className="text-emerald-600 dark:text-emerald-400" /> : <AppIcon name="content_copy" size={14} />}
                 </button>
               </div>
             )}

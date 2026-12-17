@@ -55,7 +55,7 @@ function ConfirmModal({
         }
       default:
         return {
-          button: 'bg-primary hover:bg-primary/80',
+          button: 'bg-primary-fill hover:bg-primary-fill/80',
           icon: 'text-primary',
           iconName: 'info'
         }
@@ -78,7 +78,7 @@ function ConfirmModal({
           <button
             onClick={onCancel}
             disabled={isConfirming}
-            className="h-9 flex-1 rounded-lg border border-black/10 bg-black/[0.04] px-4 text-body font-medium text-text-secondary transition-colors hover:bg-black/[0.08] hover:text-text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]"
+            className="h-9 flex-1 rounded-lg border border-black/10 bg-black/[0.04] px-4 text-body font-medium text-text-secondary transition-colors hover:bg-black/[0.08] hover:text-text-primary disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] reader-dark:border-white/10 reader-dark:bg-white/[0.06] reader-dark:hover:bg-white/[0.12]"
           >
             {cancelText}
           </button>

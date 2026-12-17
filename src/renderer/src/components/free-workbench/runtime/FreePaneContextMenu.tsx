@@ -124,7 +124,7 @@ function FreePaneContextMenu({ pane, x, y, canClose, onClose }: FreePaneContextM
       >
         <button
           type="button"
-          className={`${itemClass} text-gray-700 hover:bg-black/[0.05]`}
+          className={`${itemClass} text-gray-700 hover:bg-black/[0.05] dark:text-gray-200 dark:hover:bg-white/[0.08]`}
           onClick={() => {
             toggleMaximize(pane.id)
             onClose()
@@ -133,7 +133,7 @@ function FreePaneContextMenu({ pane, x, y, canClose, onClose }: FreePaneContextM
           <AppIcon
             name={isMaximized ? 'compress' : 'center_focus_strong'}
             size={15}
-            className="shrink-0 text-gray-500"
+            className="shrink-0 text-gray-500 dark:text-gray-400"
           />
           <span className="flex-1 font-medium">{isMaximized ? '还原' : '最大化'}</span>
           <span className="text-[10px] text-gray-400 shrink-0">{modShortcutLabel('m', { shift: true })}</span>
@@ -144,25 +144,25 @@ function FreePaneContextMenu({ pane, x, y, canClose, onClose }: FreePaneContextM
           <button
             type="button"
             className={`${itemClass} ${
-              typeSubmenuOpen ? 'bg-black/[0.05] text-gray-800' : 'text-gray-700 hover:bg-black/[0.05]'
+              typeSubmenuOpen ? 'bg-black/[0.05] text-gray-800 dark:bg-white/[0.08] dark:text-gray-100' : 'text-gray-700 hover:bg-black/[0.05] dark:text-gray-200 dark:hover:bg-white/[0.08]'
             }`}
             onClick={openSubmenu}
           >
-            <AppIcon name="refresh" size={15} className="shrink-0 text-gray-500" />
+            <AppIcon name="refresh" size={15} className="shrink-0 text-gray-500 dark:text-gray-400" />
             <span className="flex-1 font-medium">更换类型</span>
             <AppIcon name="chevron_right" size={13} className="text-gray-400 shrink-0" />
           </button>
         </div>
 
-        <div className="my-1 h-px bg-black/[0.06]" onMouseEnter={() => setTypeSubmenuOpen(false)} />
+        <div className="my-1 h-px bg-black/[0.06] dark:bg-white/10" onMouseEnter={() => setTypeSubmenuOpen(false)} />
 
         <button
           type="button"
           disabled={!canClose}
           className={`${itemClass} ${
             canClose
-              ? 'text-rose-600 hover:bg-rose-50'
-              : 'text-gray-300 cursor-not-allowed'
+              ? 'text-rose-600 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-500/15'
+              : 'text-gray-300 cursor-not-allowed dark:text-gray-600'
           }`}
           onMouseEnter={() => setTypeSubmenuOpen(false)}
           onClick={() => {
@@ -201,7 +201,7 @@ function FreePaneContextMenu({ pane, x, y, canClose, onClose }: FreePaneContextM
                 type="button"
                 disabled={isCurrent}
                 className={`${itemClass} ${
-                  isCurrent ? 'text-gray-300 cursor-not-allowed' : 'text-gray-700 hover:bg-black/[0.05]'
+                  isCurrent ? 'text-gray-300 cursor-not-allowed dark:text-gray-600' : 'text-gray-700 hover:bg-black/[0.05] dark:text-gray-200 dark:hover:bg-white/[0.08]'
                 }`}
                 onClick={() => {
                   onClose()

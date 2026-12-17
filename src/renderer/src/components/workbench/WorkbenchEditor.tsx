@@ -261,7 +261,7 @@ function WorkbenchEditor({ isActive = true }: WorkbenchEditorProps): JSX.Element
               key={item.key}
               type="button"
               onClick={item.onClick}
-              className="group w-full h-10 px-3.5 rounded-xl border border-gray-200/80 dark:border-white/10 bg-gray-50/60 dark:bg-gray-800/50 hover:bg-blue-50/50 dark:hover:bg-primary/10 hover:border-primary/35 text-body text-text-primary flex items-center justify-between transition-all duration-150"
+              className="group w-full h-10 px-3.5 rounded-xl border border-gray-200/80 dark:border-white/10 bg-gray-50/60 dark:bg-gray-800/50 hover:bg-blue-50/50 dark:hover:bg-primary-fill/10 hover:border-primary/35 text-body text-text-primary flex items-center justify-between transition-all duration-150"
             >
               <span className="flex items-center gap-2.5">
                 <AppIcon

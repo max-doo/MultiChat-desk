@@ -153,7 +153,7 @@ function BrowserSiteInfoButtonInner({ url, onReload }: BrowserSiteInfoButtonProp
         title="网站权限设置"
         className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 transition-colors ${
           open
-            ? 'text-primary bg-primary/10'
+            ? 'text-primary bg-primary-fill/10'
             : 'text-gray-500 hover:text-gray-700 hover:bg-black/5 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-white/10'
         }`}
       >
@@ -188,7 +188,7 @@ function BrowserSiteInfoButtonInner({ url, onReload }: BrowserSiteInfoButtonProp
                       className={`h-6 px-2 rounded text-label transition-colors ${
                         item.decision === decision
                           ? decision === 'allow'
-                            ? 'bg-primary text-white'
+                            ? 'bg-primary-fill text-white'
                             : 'bg-gray-500 text-white dark:bg-gray-400 dark:text-gray-900'
                           : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
                       }`}
@@ -215,7 +215,7 @@ function BrowserSiteInfoButtonInner({ url, onReload }: BrowserSiteInfoButtonProp
                     setDirty(false)
                     onReload()
                   }}
-                  className="h-7 px-2.5 rounded-md text-label font-medium text-white bg-primary hover:bg-primary/90 transition-colors"
+                  className="h-7 px-2.5 rounded-md text-label font-medium text-white bg-primary-fill hover:bg-primary-fill/90 transition-colors"
                 >
                   重新加载
                 </button>

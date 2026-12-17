@@ -59,7 +59,7 @@ function QuotaWindowRow({ win }: { win: AgentQuotaWindow }): JSX.Element {
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10">
           <div
             aria-label={`剩余 ${Math.round(remaining)}%`}
-            className="h-full rounded-full bg-primary transition-all duration-300"
+            className="h-full rounded-full bg-primary-fill transition-all duration-300"
             style={{ width: `${remaining}%` }}
           />
         </div>
@@ -101,7 +101,7 @@ export function AgentProviderQuotaBar({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-caption">
           {quota?.plan && (
-            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-tiny font-medium text-primary">
+            <span className="rounded bg-primary-fill/10 px-1.5 py-0.5 text-tiny font-medium text-primary">
               {quota.plan}
             </span>
           )}

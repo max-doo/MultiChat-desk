@@ -309,7 +309,7 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
         </button>
 
         {snapshotModelIds.length > 0 && (
-          <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-800 text-sm mb-4 shrink-0">
+          <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-800 text-sm mb-4 shrink-0 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
             <AppIcon name="history" size={18} />
             <span>
               本次总结包含 {snapshotModelIds.length} 个模型的本地历史快照（实时页面不可用）
@@ -349,7 +349,7 @@ function SummaryPage({ onNavigateBack, initialHistoryItem, isActive }: SummaryPa
 
       {/* 拖拽调整宽度的把手 */}
       <div
-        className="w-1 cursor-col-resize hover:bg-primary/50 active:bg-primary bg-gray-200 transition-colors z-10 shrink-0"
+        className="w-1 cursor-col-resize hover:bg-primary-fill/50 active:bg-primary-fill bg-gray-200 transition-colors z-10 shrink-0 dark:bg-white/10"
         onMouseDown={handleMouseDown}
         title="拖拽调整宽度"
       />

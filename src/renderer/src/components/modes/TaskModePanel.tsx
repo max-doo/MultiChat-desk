@@ -226,7 +226,7 @@ function TaskModePanel({ showNotification }: TaskModePanelProps): JSX.Element {
   }
 
   return (
-    <div className="relative flex-grow min-w-0 flex items-center gap-4 p-3 rounded-[24px] glass-panel-heavy shadow-float focus-within:border-gray-200 focus-within:ring-1 focus-within:ring-gray-200" style={{ height: '96px', boxSizing: 'border-box' }}>
+    <div className="relative flex-grow min-w-0 flex items-center gap-4 p-3 rounded-[24px] glass-panel-heavy shadow-float focus-within:border-gray-200 focus-within:ring-1 focus-within:ring-gray-200 dark:focus-within:border-white/15 dark:focus-within:ring-white/10" style={{ height: '96px', boxSizing: 'border-box' }}>
       {(isSplit || isInserted) && <SubtaskList subtasks={taskState.subtasks} collapsed={taskState.collapsed} />}
 
       <textarea
@@ -260,7 +260,7 @@ function TaskModePanel({ showNotification }: TaskModePanelProps): JSX.Element {
           dropdownWidth="w-44"
           className="relative"
           hideArrow
-          buttonClassName="flex items-center gap-2 rounded-lg px-2.5 py-2 transition-colors hover:bg-gray-100 disabled:opacity-50"
+          buttonClassName="flex items-center gap-2 rounded-lg px-2.5 py-2 transition-colors hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-white/10"
           renderButton={() => (
             <>
               {platformModel?.logo
@@ -297,7 +297,7 @@ function TaskModePanel({ showNotification }: TaskModePanelProps): JSX.Element {
         {(isSplit || isInserted) && !isSending && (
           <button
             onClick={handleCancel}
-            className="px-3 py-1.5 rounded-xl bg-gray-200 text-gray-600 hover:bg-gray-300 text-sm"
+            className="px-3 py-1.5 rounded-xl bg-gray-200 text-gray-600 hover:bg-gray-300 text-sm dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15"
           >
             取消
           </button>
@@ -309,10 +309,10 @@ function TaskModePanel({ showNotification }: TaskModePanelProps): JSX.Element {
             isLoading || isSending ? 'w-12' : 'px-4'
           } ${
             isSplit || isInserted
-              ? 'bg-primary text-white hover:opacity-90'
+              ? 'bg-primary-fill text-white hover:opacity-90'
               : taskState.query.trim()
-                ? 'bg-primary text-white hover:opacity-90'
-                : 'bg-gray-100 hover:bg-gray-200 text-text-secondary'
+                ? 'bg-primary-fill text-white hover:opacity-90'
+                : 'bg-gray-100 hover:bg-gray-200 text-text-secondary dark:bg-white/10 dark:hover:bg-white/15'
           }`}
           title={isSplit ? '注入子任务到各槽位' : isInserted ? '确认发送已注入的子任务' : '拆解总目标'}
         >

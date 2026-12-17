@@ -41,7 +41,7 @@ import {
   type PmDispatch,
   type PmStateLike
 } from './linkEditLogic'
-import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
+import { useReaderScopeAttributes } from '../darkCanvasContext'
 
 const VIEWPORT_MARGIN = 8
 /** 悬停工具条最大宽度：长链接截断，不随 URL 无限撑开 */
@@ -87,6 +87,7 @@ function readLinkContext(wrapper: HTMLElement): { href: string; bare: boolean } 
 export function MarkdownLinkInteractions(): JSX.Element | null {
   const editor = useBlockNoteEditor()
   const editorDom = useEditorDOMElement(editor)
+  const readerAttributes = useReaderScopeAttributes()
   const wbStoreApi = useWorkbenchPaneStoreApi()
   const [tip, setTip] = useState<LinkTip | null>(null)
   const activeWrapperRef = useRef<HTMLElement | null>(null)
@@ -498,6 +499,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
             ref={tipRef}
             role="toolbar"
             aria-label="链接"
+            {...readerAttributes}
             className="fixed z-[130] flex items-center gap-0.5 md-solid-menu rounded-xl px-1.5 py-1"
             style={{
               left: tip.left,
@@ -537,7 +539,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
                   aria-label="应用链接"
                   disabled={!normalizedHoverEditUrl}
                   onClick={applyHoverEdit}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary text-white transition-colors hover:bg-primary/90 disabled:cursor-default disabled:opacity-35"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary-fill text-white transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
                 >
                   <AppIcon name="check" size={17} />
                 </button>
@@ -556,7 +558,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
                   aria-label="编辑链接"
                   disabled={tip.pos === null}
                   onClick={() => beginHoverEdit(tip.pos, tip.href)}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary disabled:cursor-default disabled:opacity-35 dark:hover:bg-white/10"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary disabled:cursor-default disabled:opacity-35 reader-dark:hover:bg-white/10"
                 >
                   <AppIcon name="edit" size={15} />
                 </button>
@@ -568,7 +570,7 @@ export function MarkdownLinkInteractions(): JSX.Element | null {
               aria-label="移除链接"
               disabled={(hoverEdit?.pos ?? tip.pos) === null}
               onClick={() => removeHoveredLink(hoverEdit?.pos ?? tip.pos)}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary disabled:cursor-default disabled:opacity-35 dark:hover:bg-white/10"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary disabled:cursor-default disabled:opacity-35 reader-dark:hover:bg-white/10"
             >
               <AppIcon name="link_off" size={15} />
             </button>
@@ -612,7 +614,7 @@ export function MarkdownUrlInputPopover({
   const [url, setUrl] = useState(initialUrl ?? '')
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const isDarkCanvas = useIsMarkdownDarkCanvas()
+  const readerAttributes = useReaderScopeAttributes()
   const normalizedUrl = normalizeLinkUrl(url, normalizeWorkbenchLocalFileLink)
 
   const position = useMemo(() => {
@@ -672,9 +674,10 @@ export function MarkdownUrlInputPopover({
       ref={popoverRef}
       role="dialog"
       aria-label="链接"
+      {...readerAttributes}
       className={`fixed z-[120] flex items-center gap-1 md-solid-menu rounded-xl p-1.5 context-menu-animate ${
         position.top < anchorRect.top ? 'context-menu-animate-up' : ''
-      } ${isDarkCanvas ? 'dark' : ''}`}
+      }`}
       style={{ width: position.width, left: position.left, top: position.top }}
     >
       <AppIcon name="link" size={16} className="ml-1 shrink-0 text-text-secondary" />
@@ -698,7 +701,7 @@ export function MarkdownUrlInputPopover({
           onClick={removeUrl}
           title="移除链接"
           aria-label="移除链接"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary reader-dark:hover:bg-white/10"
         >
           <AppIcon name="delete" size={16} />
         </button>
@@ -709,7 +712,7 @@ export function MarkdownUrlInputPopover({
         disabled={!normalizedUrl}
         title="应用链接"
         aria-label="应用链接"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-white transition-colors hover:bg-primary/90 disabled:cursor-default disabled:opacity-35"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary-fill text-white transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
       >
         <AppIcon name="check" size={19} />
       </button>

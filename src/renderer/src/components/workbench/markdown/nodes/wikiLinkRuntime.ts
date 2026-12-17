@@ -104,9 +104,9 @@ export function wikiLinkMissingIconHtml(): string {
 const CHIP_BASE_CLASSES =
   'mx-0.5 inline-flex items-center gap-1 rounded px-1 -my-0.5 py-0.5 align-baseline font-normal select-none transition-colors'
 const CHIP_RESOLVED_COLOR_CLASSES =
-  'text-primary hover:bg-primary/10 dark:text-blue-300 dark:hover:bg-primary/25 cursor-pointer'
+  'text-primary hover:bg-primary-fill/10 dark:text-blue-300 dark:hover:bg-primary-fill/25 reader-dark:text-blue-300 reader-dark:hover:bg-primary-fill/25 cursor-pointer'
 const CHIP_MISSING_COLOR_CLASSES =
-  'text-amber-600 hover:bg-amber-500/10 dark:text-amber-400 dark:hover:bg-amber-400/15 cursor-default'
+  'text-amber-600 hover:bg-amber-500/10 dark:text-amber-400 dark:hover:bg-amber-400/15 reader-dark:text-amber-400 reader-dark:hover:bg-amber-400/15 cursor-default'
 
 export interface WikiLinkRenderResolution {
   /** 解析到的目标相对路径；null 为缺失 */

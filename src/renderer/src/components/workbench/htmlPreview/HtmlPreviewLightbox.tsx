@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../../icons/AppIcon'
+import { useOverlayReaderScopeAttributes } from '../markdown/darkCanvasContext'
 import {
   buildHtmlPreviewDocument,
   buildWorkbenchHtmlEmbedUrl,
@@ -34,6 +35,7 @@ export function HtmlPreviewLightbox({
   onClose,
   onOpenFile
 }: HtmlPreviewLightboxProps): JSX.Element | null {
+  const readerScopeAttributes = useOverlayReaderScopeAttributes(theme)
   const reactId = useId()
   const frameId = useMemo(() => `mc-html-lightbox-${reactId}`, [reactId])
   const [reloadNonce, setReloadNonce] = useState(0)
@@ -117,6 +119,7 @@ export function HtmlPreviewLightbox({
 
   return createPortal(
     <div
+      {...readerScopeAttributes}
       className="fixed inset-0 z-modal flex items-center justify-center bg-black/75 p-4 select-none no-drag"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
@@ -151,7 +154,7 @@ export function HtmlPreviewLightbox({
                   onOpenFile()
                 }}
                 title="在工作台中打开原文件"
-                className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-label text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-label text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 transition-colors"
               >
                 <AppIcon name="arrow_outward" size={14} />
                 <span>打开原文件</span>
@@ -161,7 +164,7 @@ export function HtmlPreviewLightbox({
               type="button"
               onClick={() => setReloadNonce((n) => n + 1)}
               title="重新运行预览"
-              className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-label text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-label text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 transition-colors"
             >
               <AppIcon name="refresh" size={14} />
               <span>刷新</span>
@@ -172,7 +175,7 @@ export function HtmlPreviewLightbox({
                   type="button"
                   onClick={handleCopySource}
                   title="复制 HTML 源码"
-                  className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-label text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                  className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-label text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 transition-colors"
                 >
                   <AppIcon name={copied ? 'check' : 'content_copy'} size={14} className={copied ? 'text-emerald-500' : ''} />
                   <span>{copied ? '已复制' : '复制源码'}</span>
@@ -181,20 +184,20 @@ export function HtmlPreviewLightbox({
                   type="button"
                   onClick={handleDownloadHtml}
                   title="导出 HTML 文件"
-                  className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-label text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                  className="flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-label text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 transition-colors"
                 >
                   <AppIcon name="download" size={14} />
                   <span>导出 HTML</span>
                 </button>
               </>
             )}
-            <div className="mx-1 h-4 w-px bg-black/10 dark:bg-white/10" />
+            <div className={`mx-1 h-4 w-px ${isDark ? 'bg-white/10' : 'bg-black/10'}`} />
             <button
               type="button"
               onClick={onClose}
               title="关闭 (Esc)"
               aria-label="关闭全屏预览"
-              className="w-7 h-7 flex items-center justify-center rounded-lg text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 transition-colors"
             >
               <AppIcon name="close" size={16} />
             </button>

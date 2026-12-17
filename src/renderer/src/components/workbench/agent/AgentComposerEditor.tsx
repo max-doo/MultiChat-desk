@@ -525,7 +525,7 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
             return createPortal(
               <span
                 title={skill?.description ? `/${token} — ${skill.description}` : `/skill:${token}`}
-                className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 align-baseline leading-none font-medium text-primary select-none transition-colors hover:bg-primary/15 dark:border-primary/30 dark:bg-primary/20 dark:text-blue-300 dark:hover:bg-primary/25"
+                className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary-fill/10 px-1.5 py-0.5 align-baseline leading-none font-medium text-primary select-none transition-colors hover:bg-primary-fill/15 dark:border-primary/30 dark:bg-primary-fill/20 dark:text-blue-300 dark:hover:bg-primary-fill/25"
               >
                 <AppIcon name="bolt" size="1em" className="shrink-0" />
                 <span className="truncate max-w-52">{token}</span>

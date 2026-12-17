@@ -24,7 +24,7 @@ import { createPortal } from 'react-dom'
 import type { ReactCustomBlockRenderProps } from '@blocknote/react'
 import { createReactBlockSpec } from '@blocknote/react'
 import type { IrAlertType } from '../core/irTypes'
-import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
+import { useReaderScopeAttributes } from '../darkCanvasContext'
 
 export const calloutConfig = {
   type: 'callout' as const,
@@ -63,7 +63,7 @@ interface TypePickerProps {
  */
 function CalloutTypePicker({ anchorRect, current, onPick, onClose }: TypePickerProps): JSX.Element {
   const menuRef = useRef<HTMLDivElement | null>(null)
-  const isDarkCanvas = useIsMarkdownDarkCanvas()
+  const readerAttributes = useReaderScopeAttributes()
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent): void => {
@@ -97,7 +97,8 @@ function CalloutTypePicker({ anchorRect, current, onPick, onClose }: TypePickerP
       ref={menuRef}
       role="menu"
       style={{ left, top, width }}
-      className={`md-solid-menu fixed z-[95] rounded-xl p-1.5 select-none context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}
+      {...readerAttributes}
+      className="md-solid-menu fixed z-[95] rounded-xl p-1.5 select-none context-menu-animate"
       onMouseDown={(event) => event.preventDefault()}
     >
       {CALLOUT_TYPES.map((type) => {
@@ -111,8 +112,8 @@ function CalloutTypePicker({ anchorRect, current, onPick, onClose }: TypePickerP
             onClick={() => onPick(type)}
             className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
               active
-                ? 'bg-primary/10 text-primary'
-                : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                ? 'bg-primary-fill/10 text-primary'
+                : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
             }`}
           >
             <span data-alert-type={type} className="mc-callout-picker-icon flex items-center" aria-hidden>

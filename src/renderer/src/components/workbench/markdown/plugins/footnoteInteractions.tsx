@@ -31,6 +31,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { AttrStep, DocAttrStep } from '@tiptap/pm/transform'
 import { useWorkbenchPaneStoreApi } from '../../../../store/workbenchPaneContext'
+import { useReaderScopeAttributes } from '../darkCanvasContext'
 import { collectFootnoteStateFromBnDocument } from '../nodes/footnoteNumbering'
 import { parseInlineLines } from '../core/irParse'
 import { serializeIrInline } from '../core/irSerialize'
@@ -298,6 +299,7 @@ function isClickOnDefBadge(defEl: HTMLElement, event: MouseEvent): boolean {
 export function MarkdownFootnoteInteractions(): JSX.Element | null {
   const editor = useBlockNoteEditor()
   const editorDom = useEditorDOMElement(editor)
+  const readerAttributes = useReaderScopeAttributes()
   const wbStoreApi = useWorkbenchPaneStoreApi()
   const [tip, setTip] = useState<FootnoteTip | null>(null)
   const [refMenu, setRefMenu] = useState<FootnoteRefMenuState | null>(null)
@@ -525,8 +527,9 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
             <div
               ref={tipEl}
               role="tooltip"
+              {...readerAttributes}
               // z-[110] 压在普通浮层之上；实色白底避免正文透底（既定样式）
-              className="pointer-events-auto fixed z-[110] rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-caption text-text-primary shadow-lg dark:border-white/10 dark:bg-gray-800"
+              className="pointer-events-auto fixed z-[110] rounded-lg border border-black/10 bg-white px-2.5 py-1.5 text-caption text-text-primary shadow-lg reader-dark:border-white/10 reader-dark:bg-gray-800"
               style={{
                 left: tip.left,
                 top: tip.top,
@@ -538,7 +541,7 @@ export function MarkdownFootnoteInteractions(): JSX.Element | null {
             >
               <div className="min-w-0 whitespace-pre-wrap break-words leading-relaxed">
                 {tip.missing ? (
-                  <span className="text-amber-700 dark:text-amber-300">未找到脚注定义</span>
+                  <span className="text-amber-700 reader-dark:text-amber-300">未找到脚注定义</span>
                 ) : tip.content ? (
                   <FootnoteTipContent
                     markdown={tip.content}

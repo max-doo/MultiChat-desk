@@ -115,15 +115,6 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
     }
   }, [workspacePath, activeFilePath])
 
-  // —— 浅色表面上报：编辑器（含预览只读态）恒浅色 ——
-  useEffect(() => {
-    const store = wbStoreApi.getState()
-    store.setLightPreviewSurface(true)
-    return () => {
-      wbStoreApi.getState().setLightPreviewSurface(false)
-    }
-  }, [wbStoreApi])
-
   // —— 保存结果回流：冲突弹裁决 ——
   const handleSaveOutcome = useCallback((outcome: GenOfficeShellSaveOutcome) => {
     if (outcome.saved) {
@@ -303,7 +294,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
           type="button"
           onClick={() => setViewMode('preview')}
           className={`px-2 py-0.5 rounded-md text-label transition-colors ${
-            viewMode === 'preview' ? 'bg-white shadow-sm font-medium text-text-primary' : 'text-text-secondary hover:text-text-primary'
+            viewMode === 'preview' ? 'bg-white text-text-primary shadow-sm font-medium dark:bg-zinc-700' : 'text-text-secondary hover:text-text-primary'
           }`}
         >
           预览
@@ -313,7 +304,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
           disabled={!canEdit}
           onClick={() => setViewMode('edit')}
           className={`px-2 py-0.5 rounded-md text-label transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-            viewMode === 'edit' ? 'bg-white shadow-sm font-medium text-primary' : 'text-text-secondary hover:text-text-primary'
+            viewMode === 'edit' ? 'bg-white text-primary shadow-sm font-medium dark:bg-zinc-700' : 'text-text-secondary hover:text-text-primary'
           }`}
           title={canEdit ? undefined : activeFileReadOnly ? '另一面板正在编辑此文件' : '文档受密码保护'}
         >
@@ -333,7 +324,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
       {opened?.encrypted || loadFailed ? (
         // 加密 OOXML（密码保护的 docx）是 CFB 容器而非 zip，解析/回写双向都走不通——
         // 不进入编辑（上游语义：不静默落成无路径空白文档让编辑内容丢失）
-        <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 select-none bg-white">
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-3 bg-white select-none dark:bg-gray-900">
           <div className="w-14 h-14 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500">
             <FileTypeIcon
               node={{
@@ -392,7 +383,7 @@ export default function WorkbenchDocxDocument(props: WorkbenchDocxDocumentProps)
           </div>
         </>
       ) : (
-        <div className="flex-1 min-h-0 flex items-center justify-center bg-white select-none">
+        <div className="flex-1 min-h-0 flex items-center justify-center bg-white select-none dark:bg-gray-900">
           <span className="text-body text-text-tertiary">正在打开…</span>
         </div>
       )}

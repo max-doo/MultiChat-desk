@@ -28,7 +28,7 @@ export function ProviderIcon({ providerId, name, size = 18, className = '' }: Pr
   return (
     <span
       aria-hidden
-      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-primary/10 font-medium text-primary ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-primary-fill/10 font-medium text-primary ${className}`}
       style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.55)) }}
     >
       {letter}

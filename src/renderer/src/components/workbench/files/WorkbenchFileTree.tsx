@@ -841,7 +841,7 @@ const FileTreeRow = memo(function FileTreeRow({
         style={{ paddingLeft: `${level * 14 + 8}px` }}
         className={`select-none flex items-center gap-1.5 py-1 px-2 rounded-md cursor-pointer text-body transition-colors group ${
           isDropTarget
-            ? 'bg-primary/15 ring-1 ring-inset ring-primary/50'
+            ? 'bg-primary-fill/15 ring-1 ring-inset ring-primary/50'
             : isSelected || isRenaming
             ? 'bg-black/10 dark:bg-white/10'
             : 'hover:bg-black/5 dark:hover:bg-white/5'
@@ -2377,7 +2377,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
         className={
           isSearchMode || isAnnotationsMode
             ? 'flex-1 overflow-hidden'
-            : `flex-1 overflow-y-auto p-1.5 ${isRootDropActive ? 'bg-primary/5' : ''}`
+            : `flex-1 overflow-y-auto p-1.5 ${isRootDropActive ? 'bg-primary-fill/5' : ''}`
         }
         onContextMenu={(e) => {
           if (isAnnotationsMode || isSearchMode) return
@@ -2945,7 +2945,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                       void beginDeleteConfirmation(contextPathEntries, contextMenu.node)
                       setContextMenu(null)
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20"
+              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-rose-500 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/20"
                   >
                     <AppIcon name="delete" size={19} />
                     <span>

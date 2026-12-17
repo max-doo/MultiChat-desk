@@ -745,7 +745,7 @@ export default function WorkbenchPdfViewer({
   return (
     <div
       ref={containerRef}
-      className="w-full h-full overflow-auto bg-gray-200 dark:bg-[#141414] py-6 px-6 wb-pdf-viewport transition-colors duration-150"
+      className="reader-canvas-surface w-full h-full overflow-auto py-6 px-6 wb-pdf-viewport transition-colors duration-150"
       data-pdf-theme={backgroundTheme}
       data-pdf-invert-content={invertContent ? 'on' : 'off'}
     >

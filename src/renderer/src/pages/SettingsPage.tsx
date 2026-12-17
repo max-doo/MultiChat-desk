@@ -34,6 +34,7 @@ import { AgentGlobalMemorySettings } from '../components/workbench/agent/AgentGl
 import { AgentCommandAllowlistSettings } from '../components/workbench/agent/AgentCommandAllowlistSettings'
 import { AgentDiffReviewSettings } from '../components/workbench/agent/AgentDiffReviewSettings'
 import { AgentNotifySettings } from '../components/workbench/agent/AgentNotifySettings'
+import AppearanceSettingsSection from '../components/AppearanceSettingsSection'
 import { BrowserHistorySettings } from '../components/pane-surfaces/web/history/BrowserHistorySettings'
 import { AppIcon, type AppIconName } from '../components/icons/AppIcon'
 import type { BackupAssetGroup, BackupPreview, BackupRestoreResult } from '../../../shared/types/backup'
@@ -102,7 +103,7 @@ function SectionHeader({ icon, title, description, action }: SectionHeaderProps)
   return (
     <div className="mb-3 flex items-start justify-between gap-3">
       <div className="flex min-w-0 items-start gap-2.5">
-        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary-fill/10 text-primary">
           <AppIcon name={icon} size={16} />
         </div>
         <div className="min-w-0">
@@ -292,9 +293,9 @@ function ProductModeOrderCard({ onReset }: ProductModeOrderCardProps): JSX.Eleme
               }}
               className={`flex cursor-grab flex-col gap-1.5 rounded-lg border px-3 py-2.5 transition-all active:cursor-grabbing ${
                 isDragging
-                  ? 'scale-[0.98] border-dashed border-gray-400 bg-gray-100 opacity-40'
+                  ? 'scale-[0.98] border-dashed border-gray-400 bg-gray-100 opacity-40 dark:border-white/20 dark:bg-white/10'
                   : isDragOver
-                    ? 'border-primary bg-primary/10 ring-2 ring-primary/25 shadow-sm'
+                    ? 'border-primary bg-primary-fill/10 ring-2 ring-primary/25 shadow-sm'
                     : `border-white/70 bg-white/55 hover:bg-white/80 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10 ${
                         isHidden ? 'opacity-55' : ''
                       }`
@@ -424,7 +425,7 @@ function ModelOrderCard({ onHeaderAction }: ModelOrderCardProps): JSX.Element {
                 isDragging
                   ? 'bg-gray-100/80 opacity-40 dark:bg-white/10'
                   : isDragOver
-                    ? 'bg-primary/10 ring-1 ring-inset ring-primary/50'
+                    ? 'bg-primary-fill/10 ring-1 ring-inset ring-primary/50'
                     : `hover:bg-white/80 dark:hover:bg-white/10 ${isHidden ? 'opacity-55' : ''}`
               }`}
             >
@@ -449,7 +450,7 @@ function ModelOrderCard({ onHeaderAction }: ModelOrderCardProps): JSX.Element {
                   <AppIcon
                     name="biotech"
                     size={15}
-                    className="text-gray-400 transition-colors hover:text-gray-600"
+                    className="text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-200"
                     title="深度研究"
                   />
                 )}
@@ -457,7 +458,7 @@ function ModelOrderCard({ onHeaderAction }: ModelOrderCardProps): JSX.Element {
                   <AppIcon
                     name="image"
                     size={15}
-                    className="text-gray-400 transition-colors hover:text-gray-600"
+                    className="text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-200"
                     title="AI 生图"
                   />
                 )}
@@ -1026,7 +1027,7 @@ export default function SettingsPage(): JSX.Element {
           <span className="truncate">{item.label}</span>
         </span>
         {item.id === 'about' && hasUpdate && (
-          <span className="shrink-0 rounded-full border border-red-200 bg-red-50 px-1.5 py-0.5 text-tiny font-bold leading-none text-red-500">
+          <span className="shrink-0 rounded-full border border-red-200 bg-red-50 px-1.5 py-0.5 text-tiny font-bold leading-none text-red-500 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300">
             NEW
           </span>
         )}
@@ -1093,6 +1094,10 @@ export default function SettingsPage(): JSX.Element {
               aria-hidden={activePage !== 'general'}
             >
               {/* 通用 */}
+              <section>
+                <SectionHeader icon="dark_mode" title="外观与主题" />
+                <AppearanceSettingsSection />
+              </section>
               <section>
                 <ProductModeOrderCard
                   onReset={(reset) => (
@@ -1178,7 +1183,7 @@ export default function SettingsPage(): JSX.Element {
                         }}
                         className="peer sr-only"
                       />
-                      <div className="h-5 w-9 rounded-full bg-gray-200 transition-all after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus:outline-none dark:bg-gray-700" />
+                      <div className="h-5 w-9 rounded-full bg-gray-200 transition-all after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary-fill peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus:outline-none dark:bg-gray-700" />
                     </label>
                   </div>
                   {selectionError && (
@@ -1264,7 +1269,7 @@ export default function SettingsPage(): JSX.Element {
                           <button
                             type="button"
                             onClick={toggleAdd}
-                            className="flex h-8 items-center gap-1 rounded-lg bg-primary/10 px-2.5 text-label font-medium text-primary transition-colors hover:bg-primary/15"
+                            className="flex h-8 items-center gap-1 rounded-lg bg-primary-fill/10 px-2.5 text-label font-medium text-primary transition-colors hover:bg-primary-fill/15"
                           >
                             <AppIcon name={addingPrompt ? 'close' : 'add'} size={14} />
                             <span>{addingPrompt ? '收起' : '新增'}</span>
@@ -1336,7 +1341,7 @@ export default function SettingsPage(): JSX.Element {
                           </span>
                           {legacyConfirming ? (
                             <div className="flex items-center gap-1.5">
-                              <span className="text-caption text-rose-600">确认清除？</span>
+                              <span className="text-caption text-rose-600 dark:text-rose-300">确认清除？</span>
                               <button
                                 type="button"
                                 disabled={legacyClearing}
@@ -1351,7 +1356,7 @@ export default function SettingsPage(): JSX.Element {
                                 type="button"
                                 disabled={legacyClearing}
                                 onClick={() => setLegacyConfirming(false)}
-                                className="rounded-lg border border-gray-200 bg-sidebar px-2.5 py-1.5 text-label text-text-secondary transition-colors hover:bg-gray-100 dark:border-white/10 dark:bg-white/5"
+                                className="rounded-lg border border-gray-200 bg-sidebar px-2.5 py-1.5 text-label text-text-secondary transition-colors hover:bg-gray-100 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
                               >
                                 取消
                               </button>
@@ -1469,7 +1474,7 @@ export default function SettingsPage(): JSX.Element {
                               className="flex items-center justify-between rounded-lg bg-sidebar/60 px-3 py-1.5 text-label dark:bg-white/5"
                             >
                               <span className="text-text-primary">{row.label}</span>
-                              <span className={`text-caption ${counts.conflicts > 0 ? 'text-amber-600' : 'text-text-secondary'}`}>
+                              <span className={`text-caption ${counts.conflicts > 0 ? 'text-amber-600 dark:text-amber-300' : 'text-text-secondary'}`}>
                                 新增 {counts.added} · 相同 {counts.unchanged} · 冲突 {counts.conflicts}
                               </span>
                             </div>
@@ -1539,18 +1544,18 @@ export default function SettingsPage(): JSX.Element {
                           <span>恢复前备份将被覆盖的数据</span>
                         </label>
                         {!backupSafety && (
-                          <p className="text-caption text-amber-600">已取消恢复前备份：覆盖与改名操作将无安全网。</p>
+                          <p className="text-caption text-amber-600 dark:text-amber-300">已取消恢复前备份：覆盖与改名操作将无安全网。</p>
                         )}
                       </div>
                       {backupBusy === 'restore' && (
-                        <p className="text-label font-medium text-amber-600">恢复进行中，请勿发送消息或进行对话</p>
+                        <p className="text-label font-medium text-amber-600 dark:text-amber-300">恢复进行中，请勿发送消息或进行对话</p>
                       )}
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
                           disabled={backupBusy !== null}
                           onClick={() => setBackupPreview(null)}
-                          className="rounded-lg border border-gray-200 bg-sidebar px-3 py-1.5 text-label text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
+                          className="rounded-lg border border-gray-200 bg-sidebar px-3 py-1.5 text-label text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
                         >
                           取消
                         </button>
@@ -1560,7 +1565,7 @@ export default function SettingsPage(): JSX.Element {
                           onClick={() => {
                             void handleConfirmRestore()
                           }}
-                          className="rounded-lg bg-primary px-3 py-1.5 text-label font-medium text-white transition-colors hover:bg-primary/90 disabled:opacity-50"
+                          className="rounded-lg bg-primary-fill px-3 py-1.5 text-label font-medium text-white transition-colors hover:bg-primary-fill/90 disabled:opacity-50"
                         >
                           {backupBusy === 'restore' ? '恢复中…' : '确认恢复'}
                         </button>
@@ -1586,14 +1591,14 @@ export default function SettingsPage(): JSX.Element {
                         </p>
                       )}
                       {restoreResult.annotationFallbacks.length > 0 && (
-                        <p className="text-caption text-amber-600">
+                        <p className="text-caption text-amber-600 dark:text-amber-300">
                           {restoreResult.annotationFallbacks.length} 个批注文件超过合并上限，已保留本机
                         </p>
                       )}
                       {restoreResult.warnings.length > 0 && (
                         <div className="space-y-0.5">
                           {restoreResult.warnings.slice(0, 5).map((warning, index) => (
-                            <p key={index} className="text-caption text-amber-600">{warning}</p>
+                            <p key={index} className="text-caption text-amber-600 dark:text-amber-300">{warning}</p>
                           ))}
                           {restoreResult.warnings.length > 5 && (
                             <p className="text-caption text-text-secondary">另有 {restoreResult.warnings.length - 5} 条警告</p>
@@ -1611,7 +1616,7 @@ export default function SettingsPage(): JSX.Element {
                           onClick={() => {
                             void handleRestartApp()
                           }}
-                          className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-label font-medium text-white transition-colors hover:bg-primary/90"
+                          className="flex items-center gap-1.5 rounded-lg bg-primary-fill px-3 py-1.5 text-label font-medium text-white transition-colors hover:bg-primary-fill/90"
                         >
                           <AppIcon name="restart_alt" size={14} />
                           <span>立即重启</span>

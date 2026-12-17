@@ -555,10 +555,10 @@ const WorkbenchHtmlVisualEditor = forwardRef<
             aria-label="拖动排序"
             data-html-drag-handle
             onPointerDown={handleBeginDrag}
-            className={`absolute z-dropdown flex h-6 w-6 items-center justify-center rounded-md border border-primary/40 bg-white/95 text-primary shadow-md backdrop-blur-sm transition-colors ${
+            className={`absolute z-dropdown flex h-6 w-6 items-center justify-center rounded-md border border-primary/40 bg-white/95 dark:bg-neutral-800/95 reader-dark:bg-neutral-800/95 text-primary shadow-md backdrop-blur-sm transition-colors ${
               isDragging
-                ? 'cursor-grabbing bg-primary text-white'
-                : 'cursor-grab hover:bg-primary hover:text-white'
+                ? 'cursor-grabbing bg-primary-fill text-white'
+                : 'cursor-grab hover:bg-primary-fill hover:text-white'
             }`}
             style={{ left: dragHandlePos.left, top: dragHandlePos.top }}
           >

@@ -6,7 +6,7 @@
   border-bottom: 1px solid rgba(38, 38, 38, 0.06);
 }
 
-.dark .vo-hero-stage {
+html[data-app-theme='dark'] .vo-hero-stage {
   background:
     radial-gradient(80% 90% at 20% 15%, rgba(59, 130, 246, 0.14) 0%, rgba(59, 130, 246, 0) 65%),
     radial-gradient(75% 85% at 85% 85%, rgba(20, 184, 166, 0.10) 0%, rgba(20, 184, 166, 0) 65%),
@@ -373,33 +373,33 @@
 
 /* SVG adaptive colors */
 .vo-svg-card-bg { fill: #ffffff; stroke: #e5e5e5; }
-.dark .vo-svg-card-bg { fill: #262626; stroke: #404040; }
+html[data-app-theme='dark'] .vo-svg-card-bg { fill: #262626; stroke: #404040; }
 .vo-svg-ink { fill: #262626; }
-.dark .vo-svg-ink { fill: #f5f5f5; }
+html[data-app-theme='dark'] .vo-svg-ink { fill: #f5f5f5; }
 .vo-svg-muted { fill: #a3a3a3; }
-.dark .vo-svg-muted { fill: #737373; }
+html[data-app-theme='dark'] .vo-svg-muted { fill: #737373; }
 .vo-svg-line { fill: #d4d4d4; }
-.dark .vo-svg-line { fill: #525252; }
+html[data-app-theme='dark'] .vo-svg-line { fill: #525252; }
 .vo-svg-ai-bg { fill: #eff6ff; stroke: #93c5fd; }
-.dark .vo-svg-ai-bg { fill: rgba(59, 130, 246, 0.16); stroke: rgba(96, 165, 250, 0.55); }
+html[data-app-theme='dark'] .vo-svg-ai-bg { fill: rgba(59, 130, 246, 0.16); stroke: rgba(96, 165, 250, 0.55); }
 .vo-svg-doc-bg { fill: #ffffff; stroke: #d4d4d4; }
-.dark .vo-svg-doc-bg { fill: #262626; stroke: #525252; }
+html[data-app-theme='dark'] .vo-svg-doc-bg { fill: #262626; stroke: #525252; }
 .vo-svg-teal-bg { fill: #f0fdfa; stroke: #5eead4; }
-.dark .vo-svg-teal-bg { fill: rgba(20, 184, 166, 0.14); stroke: rgba(45, 212, 191, 0.45); }
+html[data-app-theme='dark'] .vo-svg-teal-bg { fill: rgba(20, 184, 166, 0.14); stroke: rgba(45, 212, 191, 0.45); }
 .vo-svg-desktop-bg { fill: url(#voQkDesktopLight); stroke: #d4d4d4; }
-.dark .vo-svg-desktop-bg { fill: url(#voQkDesktopDark); stroke: #404040; }
+html[data-app-theme='dark'] .vo-svg-desktop-bg { fill: url(#voQkDesktopDark); stroke: #404040; }
 .vo-svg-desktop-bar { fill: rgba(255, 255, 255, 0.72); }
-.dark .vo-svg-desktop-bar { fill: rgba(38, 38, 38, 0.65); }
+html[data-app-theme='dark'] .vo-svg-desktop-bar { fill: rgba(38, 38, 38, 0.65); }
 .vo-svg-blue-ink { fill: #1d4ed8; }
-.dark .vo-svg-blue-ink { fill: #93c5fd; }
+html[data-app-theme='dark'] .vo-svg-blue-ink { fill: #93c5fd; }
 .vo-svg-amber-ink { fill: #b45309; }
-.dark .vo-svg-amber-ink { fill: #fcd34d; }
+html[data-app-theme='dark'] .vo-svg-amber-ink { fill: #fcd34d; }
 .vo-svg-keycap { fill: #fafafa; stroke: #d4d4d4; }
-.dark .vo-svg-keycap { fill: #171717; stroke: #525252; }
+html[data-app-theme='dark'] .vo-svg-keycap { fill: #171717; stroke: #525252; }
 .vo-svg-divider-fill { fill: #e5e5e5; }
-.dark .vo-svg-divider-fill { fill: #404040; }
+html[data-app-theme='dark'] .vo-svg-divider-fill { fill: #404040; }
 .vo-svg-divider-stroke { stroke: #e5e5e5; }
-.dark .vo-svg-divider-stroke { stroke: #404040; }
+html[data-app-theme='dark'] .vo-svg-divider-stroke { stroke: #404040; }
 
 /* ============================================================
    P5: 问题反馈入口引导 SVG 动画（7.2s 循环）

@@ -596,14 +596,14 @@ export default function QuickPage(): JSX.Element {
                   webviewInstanceId={`quick-main-${model.id}`}
                   onWebviewReady={registerPrimaryWebview}
                   headerActions={
-                    <div className="flex items-center gap-2 pl-2 border-l border-gray-200/60 ml-1 no-drag">
+                    <div className="flex items-center gap-2 pl-2 border-l border-gray-200/60 ml-1 no-drag dark:border-white/10">
                       <button
                         type="button"
                         onClick={toggleAlwaysOnTop}
                         className={`w-7 h-7 flex items-center justify-center rounded-full transition-all duration-200 ${
                           isPinned 
-                            ? 'text-primary bg-blue-50 hover:bg-blue-100' 
-                            : 'text-text-secondary hover:text-text-primary hover:bg-gray-100'
+                            ? 'text-primary bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+                            : 'text-text-secondary hover:text-text-primary hover:bg-gray-100 dark:hover:bg-white/10 dark:hover:text-text-primary'
                         }`}
                         title={isPinned ? '取消固定' : '固定窗口'}
                       >
@@ -612,7 +612,7 @@ export default function QuickPage(): JSX.Element {
                       <button
                         type="button"
                         onClick={() => void window.api.trayShowMain()}
-                        className="text-xs px-2.5 py-1 bg-gray-100 hover:bg-gray-200 border border-gray-200/60 rounded-md text-text-primary transition-all duration-200 flex items-center gap-1"
+                        className="text-xs px-2.5 py-1 bg-gray-100 hover:bg-gray-200 border border-gray-200/60 rounded-md text-text-primary transition-all duration-200 flex items-center gap-1 dark:border-white/10 dark:bg-white/10 dark:hover:bg-white/15"
                         title="展开至主窗口"
                       >
                         <AppIcon name="open_in_new" size={12} /> 主界面
@@ -622,8 +622,8 @@ export default function QuickPage(): JSX.Element {
                         onClick={toggleMindmapSidebar}
                         className={`w-7 h-7 flex items-center justify-center rounded-full transition-all duration-200 ${
                           sidebarOpen && sidebarMode === 'mindmap'
-                            ? 'text-primary bg-blue-50 hover:bg-blue-100'
-                            : 'text-text-secondary hover:text-text-primary hover:bg-gray-100'
+                            ? 'text-primary bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+                            : 'text-text-secondary hover:text-text-primary hover:bg-gray-100 dark:hover:bg-white/10 dark:hover:text-text-primary'
                         }`}
                         title="思维导图"
                         aria-label="思维导图"
@@ -635,8 +635,8 @@ export default function QuickPage(): JSX.Element {
                         onClick={toggleModelSidebar}
                         className={`w-7 h-7 flex items-center justify-center rounded-full transition-all duration-200 ${
                           sidebarOpen && sidebarMode === 'model'
-                            ? 'text-primary bg-blue-50 hover:bg-blue-100'
-                            : 'text-text-secondary hover:text-text-primary hover:bg-gray-100'
+                            ? 'text-primary bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+                            : 'text-text-secondary hover:text-text-primary hover:bg-gray-100 dark:hover:bg-white/10 dark:hover:text-text-primary'
                         }`}
                         title={sidebarOpen && sidebarMode === 'model' ? '收起侧边栏' : '展开侧边栏'}
                         aria-label={sidebarOpen && sidebarMode === 'model' ? '收起侧边栏' : '展开侧边栏'}
@@ -646,7 +646,7 @@ export default function QuickPage(): JSX.Element {
                       <button
                         type="button"
                         onClick={() => void window.api.quickHide()}
-                        className="w-7 h-7 flex items-center justify-center text-text-secondary hover:text-red-500 hover:bg-red-50 rounded-full transition-all duration-200"
+                        className="w-7 h-7 flex items-center justify-center text-text-secondary hover:text-red-500 hover:bg-red-50 rounded-full transition-all duration-200 dark:hover:bg-red-500/15 dark:hover:text-red-300"
                         title="关闭"
                         aria-label="关闭"
                       >
@@ -669,7 +669,7 @@ export default function QuickPage(): JSX.Element {
       {(mountedSidebarModels.size > 0 || isMindmapMounted) && (
         <>
           {sidebarOpen && <div
-            className="w-1 shrink-0 bg-gray-200 hover:bg-blue-300 cursor-col-resize"
+            className="w-1 shrink-0 bg-gray-200 hover:bg-blue-300 cursor-col-resize dark:bg-white/10 dark:hover:bg-blue-500/60"
             onPointerDown={event => { resizingSidebar.current = true; event.currentTarget.setPointerCapture(event.pointerId) }}
             onPointerMove={event => {
               if (resizingSidebar.current) {
@@ -683,11 +683,11 @@ export default function QuickPage(): JSX.Element {
             onLostPointerCapture={() => { resizingSidebar.current = false }}
             title="拖动调整侧边栏宽度"
           />}
-          <div className={`h-full min-w-0 shrink-0 ${sidebarOpen ? 'border-l border-gray-200' : 'hidden'}`} style={sidebarOpen ? { width: sidebarWidth, maxWidth: 'calc(100% - 324px)' } : undefined}>
+          <div className={`h-full min-w-0 shrink-0 ${sidebarOpen ? 'border-l border-gray-200 dark:border-white/10' : 'hidden'}`} style={sidebarOpen ? { width: sidebarWidth, maxWidth: 'calc(100% - 324px)' } : undefined}>
             {/* 副模型区域 */}
             <div className="h-full" style={{ display: sidebarMode === 'model' ? 'block' : 'none' }}>
               {sidebarError && (
-                <div className="absolute right-2 top-14 z-30 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-center gap-2 shadow-sm">
+                <div className="absolute right-2 top-14 z-30 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-center gap-2 shadow-sm dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
                   <span>{sidebarError}</span>
                   <button type="button" onClick={() => { setSidebarError(''); setInjectionRevision(value => value + 1) }} className="underline">重试</button>
                 </div>
@@ -713,7 +713,7 @@ export default function QuickPage(): JSX.Element {
                       webviewInstanceId={`quick-sidebar-${model.id}`}
                       onModelChange={changeSidebarModel}
                       headerActions={
-                        <button type="button" onClick={closeSidebar} className="w-7 h-7 rounded-full text-text-secondary hover:text-red-500 hover:bg-red-50 flex items-center justify-center" title="收起侧边栏" aria-label="收起侧边栏">
+                        <button type="button" onClick={closeSidebar} className="w-7 h-7 rounded-full text-text-secondary hover:text-red-500 hover:bg-red-50 flex items-center justify-center dark:hover:bg-red-500/15 dark:hover:text-red-300" title="收起侧边栏" aria-label="收起侧边栏">
                           <AppIcon name="close" size={16} />
                         </button>
                       }

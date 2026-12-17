@@ -44,7 +44,17 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 }
 
 export function registerWindowShellIpc(ctx: IpcContext): void {
-    const { store, getMainWindow } = ctx
+    const { store, getMainWindow, appThemeService } = ctx
+
+    ipcMain.handle('appearance:get-state', () => ({ success: true, data: appThemeService.getState() }))
+    ipcMain.handle('appearance:set-theme', (_event, preference: unknown) => {
+        try { return { success: true, data: appThemeService.setPreference(preference) } }
+        catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) } }
+    })
+    ipcMain.handle('appearance:set-palette', (_event, palette: unknown) => {
+        try { return { success: true, data: appThemeService.setPalette(palette) } }
+        catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) } }
+    })
 
     // macOS 使用原生 traffic lights 与 app-region 拖动，不注册手动拖动 IPC；
     // Windows 主窗口同样已切换为原生 app-region 拖动（systemChromium 命中，
@@ -614,11 +624,13 @@ export function registerWindowShellIpc(ctx: IpcContext): void {
     })
 
     ipcMain.handle('store-set', (_event, key: string, value: unknown) => {
+        if (key === 'appearanceTheme' || key === 'appearanceDarkGradient') throw new Error('外观设置请通过专用接口保存')
         if (key === 'history' || key === 'summaryHistory' || key === 'historyStorageVersion') throw new Error('历史数据请通过专用接口保存')
         store.set(key, value)
     })
 
     ipcMain.handle('store-delete', (_event, key: string) => {
+        if (key === 'appearanceTheme' || key === 'appearanceDarkGradient') throw new Error('外观设置不可直接删除')
         if (key === 'history' || key === 'summaryHistory' || key === 'historyStorageVersion') throw new Error('历史数据请通过专用接口删除')
         store.delete(key)
     })

@@ -397,7 +397,7 @@ export function FileEmbedRender(
         onClick={handleSelectBlock}
       >
         <div className="mc-fileembed-missing-body">
-          <AppIcon name="warning" size={15} className="shrink-0 text-red-500 dark:text-red-400" />
+          <AppIcon name="warning" size={15} className="shrink-0 text-red-500 reader-dark:text-red-400" />
           <span className="truncate text-label">未找到引用文件：</span>
           <code className="font-mono text-caption truncate">{target}</code>
         </div>
@@ -615,7 +615,7 @@ export function FileEmbedRender(
         </div>
       ) : readError ? (
         <div className="p-3">
-          <div className="rounded-lg border border-red-200/80 bg-red-50/70 px-3 py-2 text-caption text-red-700 dark:border-red-500/25 dark:bg-red-950/30 dark:text-red-300 flex items-center justify-between gap-2">
+          <div className="rounded-lg border border-red-200/80 bg-red-50/70 px-3 py-2 text-caption text-red-700 reader-dark:border-red-500/25 reader-dark:bg-red-950/30 reader-dark:text-red-300 flex items-center justify-between gap-2">
             <span>无法读取文件：{readError}</span>
             <button
               type="button"

@@ -204,7 +204,7 @@ export default function FeedbackSection({ active }: FeedbackSectionProps): JSX.E
                   onClick={() => {
                     void handleOpenExternal()
                   }}
-                  className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-label font-medium text-white transition-opacity hover:opacity-90"
+                  className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-3 text-label font-medium text-white transition-opacity hover:opacity-90"
                 >
                   <AppIcon name="open_in_new" size={14} />
                   <span>在浏览器中打开</span>

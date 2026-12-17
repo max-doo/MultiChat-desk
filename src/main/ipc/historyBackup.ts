@@ -7,7 +7,7 @@ import { getLegacyDataInfo, cleanupLegacyData } from '../userDataMigration'
 import type { IpcContext } from './context'
 
 export function registerHistoryBackupIpc(ctx: IpcContext): void {
-    const { historyManager, backupService, restartApp } = ctx
+    const { historyManager, backupService, restartApp, appThemeService } = ctx
 
 const historyResult = async (operation: () => Promise<unknown>, changed = false): Promise<{ success: boolean; data?: unknown; error?: string }> => {
     try {
@@ -103,6 +103,7 @@ ipcMain.handle('backup:restore', async (_event, filePath: string, options: Backu
         if (typeof filePath !== 'string' || !filePath) throw new Error('备份路径无效')
         if (!options || typeof options !== 'object') throw new Error('恢复选项无效')
         const data = await backupService.restoreBackup(filePath, options)
+        appThemeService.reloadFromStore()
         return { success: true, data }
     } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : String(error) }

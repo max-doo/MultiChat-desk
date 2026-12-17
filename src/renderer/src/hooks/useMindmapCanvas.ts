@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { Markmap } from 'markmap-view'
 import type { INode } from 'markmap-common'
+import type { ResolvedAppTheme } from '../../../shared/types/appAppearance'
 import { cloneTree, findNode, generateId, getSelectedBranches, moveBranches, type MindNode, type MindmapDropPosition } from '../utils/mindmapTree'
 import { editableMindmapContent, hasWholeNodeFormat, readMindmapInlineFormat, renderMindmapInlineFormat, stripMindmapInlineFormat, toggleWholeNodeFormat, type MindmapInlineFormat } from '../utils/mindmapInlineFormat'
 
 interface MindmapCanvasOptions {
   tree: MindNode
   active: boolean
+  theme: ResolvedAppTheme
   editingNodeIdRef: MutableRefObject<string | null>
   onTreeChange: (tree: MindNode) => void
   handleUndo: () => void
@@ -209,6 +211,7 @@ function convertToMarkmapNode(
 export function useMindmapCanvas({
   tree,
   active,
+  theme,
   editingNodeIdRef,
   onTreeChange,
   handleUndo,
@@ -221,6 +224,8 @@ export function useMindmapCanvas({
 }: MindmapCanvasOptions) {
   const treeRef = useRef(tree)
   treeRef.current = tree
+  const themeRef = useRef(theme)
+  themeRef.current = theme
   const changedLinesRef = useRef(changedLines)
   changedLinesRef.current = changedLines
   const readOnlyRef = useRef(readOnly)
@@ -676,7 +681,7 @@ export function useMindmapCanvas({
           autoFit: false, // 彻底禁用内部自动 fit，防止编辑/增删节点时视口跳动缩放
           duration: 0,
           initialExpandLevel: -1,
-          color: () => '#a3a3a3',
+          color: () => themeRef.current === 'dark' ? '#737373' : '#a3a3a3',
           paddingX: 0, // 彻底消除 foreignObject 的 8px 空隙，让连线完美贴合节点卡片和文字两端！
           spacingHorizontal: 24, // 水平连线缩减一半，使导图整体更紧凑
           spacingVertical: 6

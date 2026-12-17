@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../icons/AppIcon'
-import { useIsMarkdownDarkCanvas } from './markdown/darkCanvasContext'
+import { useReaderScopeAttributes } from './markdown/darkCanvasContext'
 
 const POPOVER_WIDTH = 320
 const VIEWPORT_MARGIN = 8
@@ -42,7 +42,7 @@ export default function WorkbenchFootnoteRefPopover({
   const [content, setContent] = useState(initialContent ?? '')
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const isDarkCanvas = useIsMarkdownDarkCanvas()
+  const readerAttributes = useReaderScopeAttributes()
 
   const position = useMemo(() => {
     const width = Math.min(POPOVER_WIDTH, window.innerWidth - VIEWPORT_MARGIN * 2)
@@ -92,13 +92,14 @@ export default function WorkbenchFootnoteRefPopover({
       ref={popoverRef}
       role="dialog"
       aria-label="编辑脚注"
+      {...readerAttributes}
       className={`fixed z-[120] md-solid-menu rounded-xl p-2.5 context-menu-animate ${
         position.top < anchorRect.top ? 'context-menu-animate-up' : ''
-      } ${isDarkCanvas ? 'dark' : ''}`}
+      }`}
       style={{ width: position.width, left: position.left, top: position.top }}
     >
       <div className="flex items-center gap-1.5 px-0.5 pb-1.5">
-        <span className="rounded bg-primary/15 px-1.5 py-0.5 text-caption font-semibold leading-none text-primary">
+        <span className="rounded bg-primary-fill/15 px-1.5 py-0.5 text-caption font-semibold leading-none text-primary">
           {footnoteId}
         </span>
         <div className="ml-auto flex items-center gap-0.5">
@@ -109,7 +110,7 @@ export default function WorkbenchFootnoteRefPopover({
               onLocate()
               onClose()
             }}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary disabled:opacity-35 disabled:hover:bg-transparent dark:hover:bg-white/10"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary disabled:opacity-35 disabled:hover:bg-transparent dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
             title={hasDefinition ? '定位定义' : '未找到该脚注的定义'}
             aria-label="定位定义"
           >
@@ -121,7 +122,7 @@ export default function WorkbenchFootnoteRefPopover({
               onDeleteRef()
               onClose()
             }}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 reader-dark:hover:text-red-400"
             title="删除引用"
             aria-label="删除引用"
           >
@@ -144,22 +145,22 @@ export default function WorkbenchFootnoteRefPopover({
         aria-label="脚注内容"
         spellCheck={false}
         rows={3}
-        className="w-full resize-none rounded-lg border border-black/10 bg-transparent px-2.5 py-2 text-body text-text-primary outline-none focus:border-primary/50 dark:border-white/10"
+        className="w-full resize-none rounded-lg border border-black/10 bg-transparent px-2.5 py-2 text-body text-text-primary outline-none focus:border-primary/50 dark:border-white/10 reader-dark:border-white/10"
       />
 
       <div className="mt-2 flex items-center justify-end gap-2">
-        {missing && <span className="mr-auto text-caption text-amber-600 dark:text-amber-400">定义缺失，保存即补全</span>}
+        {missing && <span className="mr-auto text-caption text-amber-600 dark:text-amber-400 reader-dark:text-amber-400">定义缺失，保存即补全</span>}
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg px-2.5 py-1 text-label text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+          className="rounded-lg px-2.5 py-1 text-label text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
         >
           取消
         </button>
         <button
           type="button"
           onClick={save}
-          className="rounded-lg bg-primary px-2.5 py-1 text-label font-medium text-white transition-colors hover:bg-primary/90"
+          className="rounded-lg bg-primary-fill px-2.5 py-1 text-label font-medium text-white transition-colors hover:bg-primary-fill/90"
         >
           保存
         </button>

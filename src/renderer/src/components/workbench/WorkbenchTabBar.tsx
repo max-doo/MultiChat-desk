@@ -876,11 +876,11 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
           isTabActive
             ? 'bg-white dark:bg-gray-800 text-text-primary font-medium shadow-xs border border-black/[0.06] dark:border-white/10'
             : 'text-text-secondary hover:bg-white/50 dark:hover:bg-white/10 hover:text-text-primary border border-transparent'
-        } ${isReplaceHint ? 'ring-1 ring-inset ring-primary/70 bg-primary/10 text-primary' : ''}`}
+        } ${isReplaceHint ? 'ring-1 ring-inset ring-primary/70 bg-primary-fill/10 text-primary' : ''}`}
       >
         {hintSide && (
           <span
-            className={`pointer-events-none absolute top-1 bottom-1 w-[2px] rounded-full bg-primary z-10 ${
+            className={`pointer-events-none absolute top-1 bottom-1 w-[2px] rounded-full bg-primary-fill z-10 ${
               hintSide === 'left' ? 'left-0' : 'right-0'
             }`}
           />
@@ -932,7 +932,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                   title={isWebMuted ? '取消此标签页静音' : '将此标签页静音'}
                   className={`w-[18px] h-[18px] rounded-md flex items-center justify-center shrink-0 transition-colors ${
                     isWebMuted
-                      ? 'text-gray-400 hover:bg-black/10 hover:text-gray-600 dark:hover:bg-white/10'
+                      ? 'text-gray-400 hover:bg-black/10 hover:text-gray-600 dark:hover:bg-white/10 dark:hover:text-gray-200'
                       : 'text-primary hover:bg-black/10 dark:hover:bg-white/10'
                   }`}
                 >
@@ -956,7 +956,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
           >
             {isTabDirty ? (
               <>
-                <span className="w-1.5 h-1.5 rounded-full bg-primary group-hover:hidden" />
+                <span className="w-1.5 h-1.5 rounded-full bg-primary-fill group-hover:hidden" />
                 <AppIcon
                   name="close"
                   size={12}
@@ -1133,7 +1133,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
         )}
 
         {dropHint?.kind === 'append' && (
-          <span className="w-[2px] h-4 ml-0.5 rounded-full bg-primary shrink-0 pointer-events-none" />
+          <span className="w-[2px] h-4 ml-0.5 rounded-full bg-primary-fill shrink-0 pointer-events-none" />
         )}
 
         <button
@@ -1143,7 +1143,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
           aria-label="新建标签页"
           className={`no-drag w-7 h-7 ml-0.5 shrink-0 rounded-lg flex items-center justify-center transition-colors ${
             dropHint?.kind === 'append'
-              ? 'text-primary bg-primary/10'
+              ? 'text-primary bg-primary-fill/10'
               : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
           }`}
         >
@@ -1153,7 +1153,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
         {/* 未溢出时提供窗口拖拽空白；溢出时自动收缩至 0px，拖拽悬停时显示柔和落位提示 */}
         <div
           className={`flex-1 min-w-0 h-[28px] rounded-lg drag-region transition-colors ${
-            dropHint?.kind === 'append' ? 'bg-primary/[0.06] ring-1 ring-inset ring-primary/25' : ''
+            dropHint?.kind === 'append' ? 'bg-primary-fill/[0.06] ring-1 ring-inset ring-primary/25' : ''
           }`}
         />
 
@@ -1170,7 +1170,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
             aria-label="查看全部打开的标签页"
             className={`no-drag h-7 px-1.5 ml-0.5 shrink-0 rounded-lg flex items-center gap-1 transition-colors ${
               overflowOpen || scrollEdge.activeHidden
-                ? 'text-primary bg-primary/10 hover:bg-primary/15'
+                ? 'text-primary bg-primary-fill/10 hover:bg-primary-fill/15'
                 : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
             }`}
           >
@@ -1223,7 +1223,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                       }}
                       className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-label transition-colors ${
                         isItemActive
-                          ? 'bg-primary/10 text-primary font-medium'
+                          ? 'bg-primary-fill/10 text-primary font-medium'
                           : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
                       }`}
                     >
@@ -1246,7 +1246,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                         <AppIcon name="push_pin" size={12} className="text-primary/70 shrink-0" />
                       )}
                       {itemDisplay.isFile && isItemActive && isDirty && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" title="未保存" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-primary-fill shrink-0" title="未保存" />
                       )}
                       {!t.isPinned && (
                         <button
@@ -1511,7 +1511,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                 }}
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-label transition-colors ${
                   selected
-                    ? 'bg-primary/10 text-primary font-medium'
+                    ? 'bg-primary-fill/10 text-primary font-medium'
                     : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
@@ -1529,7 +1529,7 @@ export default function WorkbenchTabBar({ isActive, leadingAccessory, orientatio
                   )}
                 </div>
                 {itemDisplay.isFile && t.path === activeFilePath && isDirty && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary-fill shrink-0" />
                 )}
               </button>
             )

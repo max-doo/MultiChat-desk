@@ -17,6 +17,7 @@ import type { WorkerRecord } from '../../../../../shared/types/subagent'
 import { isWorkerActive, isWorkerAwaitingAnswer } from '../../../../../shared/types/subagent'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import { WorkerStateTag, WorkerTypeBadge, formatWorkerStats, workerStatusVisual } from './workerShared'
+import { useAppearanceStore } from '../../../store/appearanceStore'
 
 export interface WorkerCardProps {
   worker: WorkerRecord
@@ -49,6 +50,7 @@ export const WorkerCard = memo(function WorkerCard({
   onAbort,
   onResume
 }: WorkerCardProps): JSX.Element {
+  const appTheme = useAppearanceStore((state) => state.resolvedTheme)
   const [expanded, setExpanded] = useState(false)
   const visual = workerStatusVisual(worker)
   const active = isWorkerActive(worker)
@@ -196,7 +198,7 @@ export const WorkerCard = memo(function WorkerCard({
 
           {worker.result !== undefined && worker.result.length > 0 && (
             <div className="mt-2 text-body">
-              <MarkdownRenderer content={worker.result} cwd={cwd} />
+              <MarkdownRenderer content={worker.result} theme={appTheme} cwd={cwd} />
             </div>
           )}
 
@@ -243,7 +245,7 @@ export const WorkerCard = memo(function WorkerCard({
                 type="button"
                 onClick={submitResume}
                 disabled={!resumeDraft.trim()}
-                className="p-1.5 rounded-lg text-primary hover:bg-primary/10 disabled:text-slate-300 disabled:hover:bg-transparent dark:disabled:text-slate-600"
+                className="p-1.5 rounded-lg text-primary hover:bg-primary-fill/10 disabled:text-slate-300 disabled:hover:bg-transparent dark:disabled:text-slate-600"
                 title="发送"
               >
                 <AppIcon name="send" size={15} />
@@ -270,7 +272,7 @@ function WorkerCardButton({
   primary?: boolean
 }): JSX.Element {
   const cls = primary
-    ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
+    ? 'border-primary/40 bg-primary-fill/10 text-primary hover:bg-primary-fill/15'
     : danger
       ? 'border-slate-200 text-red-600 hover:bg-red-50 dark:border-slate-700 dark:text-red-400 dark:hover:bg-red-500/10'
       : 'border-slate-200 text-text-secondary hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800'

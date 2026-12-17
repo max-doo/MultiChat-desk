@@ -1,7 +1,69 @@
+[data-mindmap-theme='light'] {
+  --mm-canvas-bg: #ffffff;
+  --mm-link: #a3a3a3;
+  --mm-hit-bg: rgba(255, 255, 255, 0.001);
+  --mm-root-bg: #0a0a0a;
+  --mm-root-fg: #ffffff;
+  --mm-l1-bg: #f5f5f5;
+  --mm-l1-fg: #171717;
+  --mm-l1-border: #e5e5e5;
+  --mm-l2-fg: #262626;
+  --mm-l2-hover: #f5f5f5;
+  --mm-selection: #2563eb;
+  --mm-selection-fill: rgba(37, 99, 235, 0.1);
+  --mm-drag-bg: #eff6ff;
+  --mm-drag-border: #93c5fd;
+  --mm-drag-fg: #1d4ed8;
+  --mm-drop: #16a34a;
+  --mm-editing: #3b82f6;
+  --mm-highlight-bg: #fef08a;
+  --mm-highlight-fg: #262626;
+  --mm-btn-bg: #ffffff;
+  --mm-btn-border: #a3a3a3;
+  --mm-btn-fg: #737373;
+  --mm-btn-hover-bg: #ffffff;
+  --mm-btn-hover-border: #171717;
+  --mm-btn-hover-fg: #171717;
+  --mm-btn-active-bg: #f5f5f5;
+  --mm-btn-active-border: #000000;
+  --mm-btn-active-fg: #000000;
+}
+
+[data-mindmap-theme='dark'] {
+  --mm-canvas-bg: #18181b;
+  --mm-link: #737373;
+  --mm-hit-bg: rgba(0, 0, 0, 0.001);
+  --mm-root-bg: #f4f4f5;
+  --mm-root-fg: #18181b;
+  --mm-l1-bg: #2b2b2f;
+  --mm-l1-fg: #f4f4f5;
+  --mm-l1-border: #45454a;
+  --mm-l2-fg: #d4d4d8;
+  --mm-l2-hover: #303035;
+  --mm-selection: #60a5fa;
+  --mm-selection-fill: rgba(96, 165, 250, 0.12);
+  --mm-drag-bg: #172554;
+  --mm-drag-border: #60a5fa;
+  --mm-drag-fg: #dbeafe;
+  --mm-drop: #4ade80;
+  --mm-editing: #60a5fa;
+  --mm-highlight-bg: #fde68a;
+  --mm-highlight-fg: #262626;
+  --mm-btn-bg: #27272a;
+  --mm-btn-border: #71717a;
+  --mm-btn-fg: #d4d4d8;
+  --mm-btn-hover-bg: #303035;
+  --mm-btn-hover-border: #f4f4f5;
+  --mm-btn-hover-fg: #f4f4f5;
+  --mm-btn-active-bg: #3f3f46;
+  --mm-btn-active-border: #ffffff;
+  --mm-btn-active-fg: #ffffff;
+}
+
 .markmap {
   width: 100%;
   height: 100%;
-  background: #ffffff;
+  background: var(--reader-canvas-bg, var(--mm-canvas-bg, #ffffff));
 }
 /* 隐藏原生圆形圈，使用末尾自定义展开/添加按钮 */
 .markmap-node > circle {
@@ -9,7 +71,7 @@
 }
 /* 统一黑白灰正交连线 (pointer-events none 避免遮挡节点点击) */
 .markmap-link {
-  stroke: #a3a3a3 !important;
+  stroke: var(--mm-link, #a3a3a3) !important;
   stroke-width: 1.25px !important;
   fill: none !important;
   stroke-linejoin: round !important;
@@ -57,42 +119,42 @@ foreignObject.markmap-foreign {
   white-space: nowrap !important;
   width: max-content !important;
   /* 极微不可见背景，强制生成独立物理 Hit Test 判定面，保障 100% 触发 hover 与点击选中 */
-  background-color: rgba(255, 255, 255, 0.001) !important;
+  background-color: var(--mm-hit-bg, rgba(255, 255, 255, 0.001)) !important;
   pointer-events: auto !important;
   overflow: visible !important;
 }
 
 /* 根节点：黑底白字 */
 .mm-node-root {
-  background-color: #0a0a0a !important;
-  color: #ffffff !important;
+  background-color: var(--mm-root-bg, #0a0a0a) !important;
+  color: var(--mm-root-fg, #ffffff) !important;
   font-weight: 600 !important;
   font-size: 13.5px !important;
   padding: 6px 12px !important;
   border-radius: 4px !important;
 }
 .mm-node-root .mm-node-title {
-  color: #ffffff !important;
+  color: var(--mm-root-fg, #ffffff) !important;
 }
 
 /* 一级节点：浅灰底黑字矩形块 */
 .mm-node-l1 {
-  background-color: #f5f5f5 !important;
-  color: #171717 !important;
+  background-color: var(--mm-l1-bg, #f5f5f5) !important;
+  color: var(--mm-l1-fg, #171717) !important;
   font-weight: 500 !important;
   font-size: 12.5px !important;
   padding: 4px 10px !important;
   border-radius: 4px !important;
-  border: 1px solid #e5e5e5 !important;
+  border: 1px solid var(--mm-l1-border, #e5e5e5) !important;
 }
 .mm-node-l1 .mm-node-title {
-  color: #171717 !important;
+  color: var(--mm-l1-fg, #171717) !important;
 }
 
 /* 二级及更深分支：纯文字，padding 紧贴边缘消除悬空断裂，hover时浅灰高亮 */
 .mm-node-l2 {
-  background-color: rgba(255, 255, 255, 0.001) !important;
-  color: #262626 !important;
+  background-color: var(--mm-hit-bg, rgba(255, 255, 255, 0.001)) !important;
+  color: var(--mm-l2-fg, #262626) !important;
   font-weight: 400 !important;
   font-size: 12.5px !important;
   padding: 2px 3px 2px 2px !important;
@@ -100,15 +162,15 @@ foreignObject.markmap-foreign {
   border-radius: 4px !important;
 }
 .mm-node-l2:hover {
-  background-color: #f5f5f5 !important;
+  background-color: var(--mm-l2-hover, #f5f5f5) !important;
 }
 .mm-node-l2 .mm-node-title {
-  color: #262626 !important;
+  color: var(--mm-l2-fg, #262626) !important;
 }
 
 /* 选中高亮边框 */
 .mm-node-item.mm-selected {
-  outline: 2px solid #2563eb !important;
+  outline: 2px solid var(--mm-selection, #2563eb) !important;
   outline-offset: 1px !important;
 }
 
@@ -119,16 +181,16 @@ foreignObject.markmap-foreign {
   z-index: 40;
 }
 .mm-selection-box {
-  border: 1px solid #2563eb;
-  background: rgba(37, 99, 235, 0.1);
+  border: 1px solid var(--mm-selection, #2563eb);
+  background: var(--mm-selection-fill, rgba(37, 99, 235, 0.1));
 }
 .mm-drag-preview {
   max-width: 280px;
   padding: 6px 10px;
-  border: 1px solid #93c5fd;
+  border: 1px solid var(--mm-drag-border, #93c5fd);
   border-radius: 6px;
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--mm-drag-bg, #eff6ff);
+  color: var(--mm-drag-fg, #1d4ed8);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
@@ -147,7 +209,7 @@ foreignObject.markmap-foreign {
 .mm-node-item.mm-dragging { opacity: 0.35; }
 .mm-gesturing .markmap .mm-node-item .mm-node-btns { display: none !important; }
 .mm-node-item[data-drop-position="child"] {
-  outline: 2px solid #16a34a !important;
+  outline: 2px solid var(--mm-drop, #16a34a) !important;
   outline-offset: 3px !important;
 }
 .mm-node-item[data-drop-position="before"]::before,
@@ -157,7 +219,7 @@ foreignObject.markmap-foreign {
   left: 0;
   right: 0;
   height: calc(2px * var(--mm-zoom-inv, 1));
-  background: #16a34a;
+  background: var(--mm-drop, #16a34a);
   pointer-events: none;
 }
 .mm-node-item[data-drop-position="before"]::before { top: -4px; }
@@ -165,7 +227,7 @@ foreignObject.markmap-foreign {
 
 /* 正在就地编辑状态：继承节点原形原色，微蓝光标轮廓 */
 .mm-node-item.mm-editing {
-  outline: 2px solid #3b82f6 !important;
+  outline: 2px solid var(--mm-editing, #3b82f6) !important;
   outline-offset: 1px !important;
 }
 
@@ -188,8 +250,8 @@ foreignObject.markmap-foreign {
   font-weight: 700;
 }
 .mm-node-title.mm-edit-highlight {
-  background: #fef08a;
-  color: #262626 !important;
+  background: var(--mm-highlight-bg, #fef08a);
+  color: var(--mm-highlight-fg, #262626) !important;
   border-radius: 2px;
   padding: 0 2px;
 }
@@ -197,8 +259,8 @@ foreignObject.markmap-foreign {
   font-weight: 700;
 }
 .mm-node-title mark {
-  background: #fef08a;
-  color: #262626;
+  background: var(--mm-highlight-bg, #fef08a);
+  color: var(--mm-highlight-fg, #262626);
   border-radius: 2px;
   padding: 0 2px;
 }
@@ -279,9 +341,9 @@ foreignObject.markmap-foreign {
   height: 18px;
   box-sizing: border-box;
   border-radius: 50% !important;
-  background-color: #ffffff !important;
-  border: 1px solid #a3a3a3 !important;
-  color: #737373 !important;
+  background-color: var(--mm-btn-bg, #ffffff) !important;
+  border: 1px solid var(--mm-btn-border, #a3a3a3) !important;
+  color: var(--mm-btn-fg, #737373) !important;
   cursor: pointer;
   pointer-events: auto;
   position: relative;
@@ -304,17 +366,17 @@ foreignObject.markmap-foreign {
 }
 /* hover 保持描边格式，不变成实体填充，仅线段边框与图标线条变黑 */
 .mm-btn:hover {
-  background-color: #ffffff !important;
-  border-color: #171717 !important;
-  color: #171717 !important;
+  background-color: var(--mm-btn-hover-bg, #ffffff) !important;
+  border-color: var(--mm-btn-hover-border, #171717) !important;
+  color: var(--mm-btn-hover-fg, #171717) !important;
 }
 .mm-btn:active {
-  background-color: #f5f5f5 !important;
-  border-color: #000000 !important;
-  color: #000000 !important;
+  background-color: var(--mm-btn-active-bg, #f5f5f5) !important;
+  border-color: var(--mm-btn-active-border, #000000) !important;
+  color: var(--mm-btn-active-fg, #000000) !important;
 }
 .mm-node-item.mm-changed:not(.mm-selected):not(.mm-editing) {
-  background: color-mix(in srgb, var(--color-primary, #6366f1) 16%, white) !important;
+  background: color-mix(in srgb, var(--color-primary, #6366f1) 16%, var(--reader-canvas-bg, var(--mm-canvas-bg))) !important;
   color: var(--color-primary, #6366f1) !important;
 }
 .mm-readonly .mm-node-btns { display: none !important; }

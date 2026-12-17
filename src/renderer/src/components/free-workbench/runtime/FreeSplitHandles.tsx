@@ -159,8 +159,8 @@ function SplitHandle({ handle }: SplitHandleProps): JSX.Element {
           isClamped
             ? 'bg-amber-500/90'
             : isActive
-              ? 'bg-primary'
-              : 'bg-gray-300/60 group-hover:bg-primary/70'
+              ? 'bg-primary-fill'
+              : 'bg-gray-300/60 group-hover:bg-primary-fill/70'
         }`}
       />
     </div>

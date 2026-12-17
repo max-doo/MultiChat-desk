@@ -302,8 +302,8 @@ function BrowserAddressBarInner({
               title="缩放选项"
               className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 transition-colors ${
                 zoomPopoverOpen
-                  ? 'text-primary bg-primary/10'
-                  : 'text-gray-500 hover:text-gray-700 hover:bg-black/5'
+                  ? 'text-primary bg-primary-fill/10'
+                  : 'text-gray-500 hover:text-gray-700 hover:bg-black/5 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200'
               }`}
             >
               <AppIcon name="zoom_in" size={15} />

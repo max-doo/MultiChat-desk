@@ -96,13 +96,13 @@ export default function WorkbenchStatusPill(): JSX.Element {
   // 冲突态：脱离纯展示定位，变成可操作浮层
   if (saveStatus === 'conflict') {
     return (
-      <div className="absolute bottom-3 right-3 z-dropdown flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-label text-amber-900 shadow-md backdrop-blur-md dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 max-w-[420px]">
+      <div className="absolute bottom-3 right-3 z-dropdown flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-label text-amber-900 shadow-md backdrop-blur-md dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 reader-dark:border-amber-500/30 reader-dark:bg-amber-500/10 reader-dark:text-amber-200 max-w-[420px]">
         <div className="flex items-center gap-1.5">
           <AppIcon name="warning" size={15} />
           <span className="font-medium">文件在磁盘上被修改</span>
         </div>
         {conflictDiskContent !== null && (
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-amber-100/60 dark:bg-amber-900/30 p-2 font-mono text-caption leading-relaxed text-amber-900/90 dark:text-amber-100/80">
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-amber-100/60 dark:bg-amber-900/30 reader-dark:bg-amber-900/30 p-2 font-mono text-caption leading-relaxed text-amber-900/90 dark:text-amber-100/80 reader-dark:text-amber-100/80">
             {conflictDiskContent}
           </pre>
         )}
@@ -110,7 +110,7 @@ export default function WorkbenchStatusPill(): JSX.Element {
           <button
             type="button"
             onClick={() => void resolveExternalConflict('take-disk')}
-            className="rounded-md px-2.5 py-1 font-medium hover:bg-amber-100 dark:hover:bg-amber-500/20"
+            className="rounded-md px-2.5 py-1 font-medium hover:bg-amber-100 dark:hover:bg-amber-500/20 reader-dark:hover:bg-amber-500/20"
             title="放弃未保存的改动，载入磁盘最新版本"
           >
             重载磁盘版
@@ -131,7 +131,7 @@ export default function WorkbenchStatusPill(): JSX.Element {
   return (
     <div className="absolute bottom-3 right-3 z-dropdown flex items-center gap-2">
       <WorkbenchSendToAiButton />
-      <div className="flex h-9 items-center gap-2 rounded-full border border-black/5 bg-white/85 px-2.5 text-label text-text-secondary shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-gray-900/80">
+      <div className="flex h-9 items-center gap-2 rounded-full border border-black/5 bg-white/85 px-2.5 text-label text-text-secondary shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-gray-900/80 reader-dark:border-white/10 reader-dark:bg-gray-900/80">
         {activeFileOversized ? (
           <span
             className="whitespace-nowrap font-mono"
@@ -156,7 +156,7 @@ export default function WorkbenchStatusPill(): JSX.Element {
         )}
         {showSaveBadge && (
           <>
-            <span className="h-3 w-px bg-black/10 dark:bg-white/10" />
+            <span className="h-3 w-px bg-black/10 dark:bg-white/10 reader-dark:bg-white/10" />
             {saveStatus === 'saving' ? (
               <span className="flex items-center gap-1 text-amber-500">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />

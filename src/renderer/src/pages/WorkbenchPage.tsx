@@ -429,13 +429,13 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
           <div
             onPointerDown={handleLeftSplitterPointerDown}
             className={`group relative w-[10px] -ml-[5px] h-full cursor-col-resize z-dropdown select-none shrink-0 ${
-              isDraggingLeft ? 'bg-primary/60' : 'bg-transparent'
+              isDraggingLeft ? 'bg-primary-fill/60' : 'bg-transparent'
             }`}
             title="拖拽调整左栏宽度"
           >
             <div
               className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-blue-500/40 ${
-                isDraggingLeft ? 'bg-primary/60' : ''
+                isDraggingLeft ? 'bg-primary-fill/60' : ''
               }`}
             />
           </div>
@@ -457,13 +457,13 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
           <div
             onPointerDown={handleRightSplitterPointerDown}
             className={`group relative w-[10px] -mr-[5px] h-full z-dropdown select-none shrink-0 cursor-col-resize ${
-              isDraggingRight ? 'bg-primary/60' : 'bg-transparent'
+              isDraggingRight ? 'bg-primary-fill/60' : 'bg-transparent'
             }`}
             title="拖拽调整侧边栏宽度"
           >
             <div
               className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-blue-500/40 ${
-                isDraggingRight ? 'bg-primary/60' : ''
+                isDraggingRight ? 'bg-primary-fill/60' : ''
               }`}
             />
           </div>
@@ -506,7 +506,7 @@ export default function WorkbenchPage({ isActive = true }: WorkbenchPageProps): 
               const nodes = useWorkbenchStore.getState().draggingNodes
               if (nodes?.length) requestUploadNodesToAi({ nodes })
             }}
-            className="absolute right-0 top-0 bottom-0 w-14 flex flex-col items-center justify-center bg-primary/15 hover:bg-primary/25 border-l-2 border-dashed border-primary/60 cursor-pointer z-popover transition-colors shadow-2xl backdrop-blur-sm"
+            className="absolute right-0 top-0 bottom-0 w-14 flex flex-col items-center justify-center bg-primary-fill/15 hover:bg-primary-fill/25 border-l-2 border-dashed border-primary/60 cursor-pointer z-popover transition-colors shadow-2xl backdrop-blur-sm"
             title="拖拽到此处展开 AI 侧边栏"
           >
             <div className="flex flex-col items-center gap-2 text-primary font-medium text-label select-none p-2 text-center pointer-events-none">

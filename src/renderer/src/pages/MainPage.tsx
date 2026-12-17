@@ -998,7 +998,7 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
             onPointerUp={handleGutterPointerUp}
             onPointerCancel={handleGutterPointerUp}
           >
-            <div className="w-0.5 my-2 rounded-full bg-gray-100/60 transition-colors hover:bg-primary/60" />
+            <div className="w-0.5 my-2 rounded-full bg-gray-100/60 dark:bg-white/10 transition-colors hover:bg-primary-fill/60" />
           </div>
         )
       }
@@ -1030,14 +1030,14 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
                   compact={displayMode === 'one'}
                   headerActions={
                     displayMode === 'one' && i === 0 ? (
-                      <div className="flex items-center gap-1 pl-2 border-l border-gray-200/60 ml-1 no-drag">
+                      <div className="flex items-center gap-1 pl-2 border-l border-gray-200/60 ml-1 no-drag dark:border-white/10">
                         <button
                           type="button"
                           onClick={toggleMindmapSidebar}
                           className={`w-7 h-7 flex items-center justify-center rounded-full transition-all duration-200 ${
                             sidebarOpen && sidebarMode === 'mindmap'
-                              ? 'text-primary bg-blue-50 hover:bg-blue-100'
-                              : 'text-text-secondary hover:text-text-primary hover:bg-gray-100'
+                              ? 'text-primary bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+                              : 'text-text-secondary hover:text-text-primary hover:bg-gray-100 dark:hover:bg-white/10 dark:hover:text-text-primary'
                           }`}
                           title="思维导图"
                           aria-label="思维导图"
@@ -1049,8 +1049,8 @@ function MainPage({ onNavigateToSummary, isActive }: MainPageProps): JSX.Element
                           onClick={toggleModelSidebar}
                           className={`w-7 h-7 flex items-center justify-center rounded-full transition-all duration-200 ${
                             sidebarOpen && sidebarMode === 'model'
-                              ? 'text-primary bg-blue-50 hover:bg-blue-100'
-                              : 'text-text-secondary hover:text-text-primary hover:bg-gray-100'
+                              ? 'text-primary bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25'
+                              : 'text-text-secondary hover:text-text-primary hover:bg-gray-100 dark:hover:bg-white/10 dark:hover:text-text-primary'
                           }`}
                           title={sidebarOpen && sidebarMode === 'model' ? '收起侧边栏' : '展开侧边栏'}
                           aria-label={sidebarOpen && sidebarMode === 'model' ? '收起侧边栏' : '展开侧边栏'}

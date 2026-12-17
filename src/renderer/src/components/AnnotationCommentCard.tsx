@@ -26,8 +26,8 @@ interface Props {
   /**
    * 卡片表面材质：
    * - glass（默认）：liquid-glass-menu 毛玻璃，沿用旧观感（原文采集/非 md 场景）；
-   * - solid：md-solid-menu 实色白底——md 编辑区菜单统一规范（暗黑画布经容器
-   *   .dark 上下文自动反转）。
+   * - solid：md-solid-menu 实色白底——md 编辑区菜单统一规范（暗黑画布经
+   *   data-reader-scope / data-reader-theme 自动反转）。
    */
   surface?: 'glass' | 'solid'
   className?: string
@@ -119,7 +119,7 @@ const AnnotationCommentCard = forwardRef<HTMLDivElement, Props>(function Annotat
     <div
       ref={setRef}
       data-annotation-popover="true"
-      className={`w-[360px] max-w-[calc(100vw-16px)] ${surface === 'solid' ? 'md-solid-menu' : 'liquid-glass-menu'} rounded-xl border-amber-500/70 p-4 text-text-primary no-drag dark:border-amber-400/70 ${className}`}
+      className={`w-[360px] max-w-[calc(100vw-16px)] ${surface === 'solid' ? 'md-solid-menu' : 'liquid-glass-menu'} rounded-xl border-amber-500/70 p-4 text-text-primary no-drag dark:border-amber-400/70 reader-dark:border-amber-400/70 ${className}`}
       style={mergedStyle}
     >
       <div className="flex items-center justify-between gap-2">
@@ -127,31 +127,31 @@ const AnnotationCommentCard = forwardRef<HTMLDivElement, Props>(function Annotat
         <button
           type="button"
           aria-label="关闭"
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
           onClick={onCancel}
         >
           <AppIcon name="close" size={16} />
         </button>
       </div>
-      <p className="mt-2 max-h-24 overflow-y-auto rounded-lg bg-amber-50/70 p-2.5 text-label text-text-secondary dark:bg-amber-300/10">
+      <p className="mt-2 max-h-24 overflow-y-auto rounded-lg bg-amber-50/70 p-2.5 text-label text-text-secondary dark:bg-amber-300/10 reader-dark:bg-amber-300/10">
         {quote}
       </p>
       {showInput && (
         <textarea
           autoFocus={autoFocus}
-          className="mt-3 min-h-24 w-full resize-y rounded-lg border border-black/10 bg-white/80 p-2.5 text-body text-text-primary outline-none focus:border-primary dark:border-white/10 dark:bg-transparent"
+          className="mt-3 min-h-24 w-full resize-y rounded-lg border border-black/10 bg-white/80 p-2.5 text-body text-text-primary outline-none focus:border-primary dark:border-white/10 dark:bg-transparent reader-dark:border-white/10 reader-dark:bg-transparent"
           placeholder={placeholder}
           value={value}
           onChange={event => onChange(event.target.value)}
         />
       )}
-      {error && <p className="mt-1 text-label text-rose-600">{error}</p>}
+      {error && <p className="mt-1 text-label text-rose-600 dark:text-rose-300 reader-dark:text-rose-300">{error}</p>}
       <div className="mt-3 flex items-center justify-between gap-2">
         <div className="min-w-0">{footerStart}</div>
         <div className="flex shrink-0 gap-1.5">
           <button
             type="button"
-            className="h-8 rounded-lg px-3 text-label text-text-secondary hover:bg-black/5 dark:hover:bg-white/10"
+            className="h-8 rounded-lg px-3 text-label text-text-secondary hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
             onClick={onCancel}
           >
             取消
@@ -159,7 +159,7 @@ const AnnotationCommentCard = forwardRef<HTMLDivElement, Props>(function Annotat
           <button
             type="button"
             disabled={busy}
-            className="h-8 rounded-lg bg-primary px-4 text-label font-medium text-white hover:opacity-90 disabled:opacity-40"
+            className="h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-white hover:opacity-90 disabled:opacity-40"
             onClick={onSave}
           >
             {busy ? '保存中…' : saveLabel}

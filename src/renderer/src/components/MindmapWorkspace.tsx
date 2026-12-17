@@ -7,6 +7,7 @@ import { MindmapEditor, type MindmapEditorRef } from './ConversationMindmapPanel
 import type { LocalMindmapPanelRef } from './LocalMindmapPanel'
 import { AppIcon } from './icons/AppIcon'
 import { useAppStore } from '../store/appStore'
+import { useAppearanceStore } from '../store/appearanceStore'
 import { consumeMindmapSelection, subscribeMindmapSelection, type PendingMindmapSelection } from '../utils/mindmapSelection'
 import { noteConversationKey } from '../../../shared/utils/noteIdentity'
 import MindmapComposer from './MindmapComposer'
@@ -327,6 +328,7 @@ export default function MindmapWorkspace({
   const [genSource, setGenSource] = useState<string>('blank')
   const editorRef = useRef<MindmapEditorRef | null>(null)
   const panelRef = useRef<LocalMindmapPanelRef | null>(null)
+  const appTheme = useAppearanceStore(state => state.resolvedTheme)
   // 标题 portal 槽位：与文件面板标签条同款 DOM 查询模式，React 上下文不随 portal 迁移
   const [titleSlotEl, setTitleSlotEl] = useState<HTMLElement | null>(null)
   useEffect(() => {
@@ -834,7 +836,7 @@ export default function MindmapWorkspace({
             role="button"
             tabIndex={-1}
             onClick={event => { event.stopPropagation(); void deleteMap(entry) }}
-            className="shrink-0 opacity-0 group-hover:opacity-100 w-6 h-6 rounded flex items-center justify-center text-gray-400 hover:text-rose-500 transition-opacity"
+                className="shrink-0 opacity-0 group-hover:opacity-100 w-6 h-6 rounded flex items-center justify-center text-gray-400 hover:text-rose-500 dark:hover:text-rose-400 transition-opacity"
             title="删除导图"
           >
             <AppIcon name="delete_outline" size={15} />
@@ -858,7 +860,7 @@ export default function MindmapWorkspace({
                     void refresh()
                   })
                 }}
-                className="text-caption text-primary bg-transparent rounded px-0.5 cursor-pointer hover:bg-black/[0.04]"
+                className="text-caption text-primary bg-transparent rounded px-0.5 cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
                 title="重新绑定到工作区文档"
               >
                 <option value="">重绑…</option>
@@ -972,7 +974,7 @@ export default function MindmapWorkspace({
           direction="up"
           dropdownWidth="w-64"
           className="shrink-0"
-          buttonClassName="h-7 px-2.5 rounded-full border border-black/[0.1] dark:border-white/[0.12] text-xs text-gray-500 hover:bg-black/[0.04] flex items-center gap-1 max-w-[180px] truncate disabled:opacity-50"
+          buttonClassName="h-7 px-2.5 rounded-full border border-black/[0.1] dark:border-white/[0.12] text-xs text-gray-500 dark:text-gray-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-1 max-w-[180px] truncate disabled:opacity-50"
           renderContent={(onClose) => (
             <MindmapSourcePicker
               aiItems={sourceChoices.ais}
@@ -1016,7 +1018,7 @@ export default function MindmapWorkspace({
         disabled={busy || preparing}
         onClick={() => setNewSession(value => !value)}
         className={`flex items-center gap-1 px-1.5 py-0.5 rounded-full border transition-colors disabled:opacity-50 ${
-          newSession ? 'border-primary/40 bg-primary/10 text-primary' : 'border-black/[0.08] text-gray-500 hover:bg-black/[0.04]'
+          newSession ? 'border-primary/40 bg-primary-fill/10 text-primary' : 'border-black/[0.08] dark:border-white/10 text-gray-500 dark:text-gray-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
         }`}
         title="新开后台生成对话（携带来源上下文与当前导图）"
       >
@@ -1028,7 +1030,7 @@ export default function MindmapWorkspace({
         disabled={busy || preparing}
         onClick={() => setIncludeSourceContext(value => !value)}
         className={`flex items-center gap-1 px-1.5 py-0.5 rounded-full border transition-colors disabled:opacity-50 ${
-          includeSourceContext ? 'border-primary/40 bg-primary/10 text-primary' : 'border-black/[0.08] text-gray-500 hover:bg-black/[0.04]'
+          includeSourceContext ? 'border-primary/40 bg-primary-fill/10 text-primary' : 'border-black/[0.08] dark:border-white/10 text-gray-500 dark:text-gray-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
         }`}
         title="提交时附上来源内容（有 live 面板用最新会话，否则用本地快照）"
       >
@@ -1085,7 +1087,7 @@ export default function MindmapWorkspace({
           <button
             type="button"
             onClick={() => void createBlank()}
-            className="w-6 h-6 rounded-md flex items-center justify-center text-gray-400 hover:text-primary hover:bg-primary/10 transition-colors"
+            className="w-6 h-6 rounded-md flex items-center justify-center text-gray-400 hover:text-primary hover:bg-primary-fill/10 transition-colors"
             title="新建导图"
           >
             <AppIcon name="add" size={15} />
@@ -1116,13 +1118,13 @@ export default function MindmapWorkspace({
         <div
           onPointerDown={handleSidebarSplitterDown}
           className={`group relative w-[9px] -ml-[4px] h-full cursor-col-resize z-dropdown select-none shrink-0 ${
-            sidebarDragging ? 'bg-primary/60' : 'bg-transparent'
+            sidebarDragging ? 'bg-primary-fill/60' : 'bg-transparent'
           }`}
           title="拖拽调整侧栏宽度"
         >
           <div
             className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-blue-500/40 ${
-              sidebarDragging ? 'bg-primary/60' : ''
+              sidebarDragging ? 'bg-primary-fill/60' : ''
             }`}
           />
         </div>
@@ -1134,6 +1136,7 @@ export default function MindmapWorkspace({
         {activeMap ? (
           <MindmapEditor
             key={activeMap.id}
+            theme={appTheme}
             titleSlot={titleSlotEl}
             conversationId=""
             map={activeMap}
@@ -1151,7 +1154,7 @@ export default function MindmapWorkspace({
               <button
                 type="button"
                 onClick={() => void createBlank()}
-                className="px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-label hover:bg-primary/20 transition-colors"
+                className="px-3 py-1.5 rounded-lg bg-primary-fill/10 text-primary text-label hover:bg-primary-fill/20 transition-colors"
               >
                 新建导图
               </button>
@@ -1165,39 +1168,39 @@ export default function MindmapWorkspace({
         {/* 候选条 */}
         {candidate && activeMap && (
           <div className="flex items-center gap-2 px-3 py-1.5 border-t border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900/40 text-label">
-            <AppIcon name="rate_review" size={15} className="text-amber-600 shrink-0" />
+            <AppIcon name="rate_review" size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
             <span className="flex-1 min-w-0 truncate text-amber-800 dark:text-amber-300">
               {candidatePreview?.conflict || '有一份待确认的修改候选'}
             </span>
-            <button type="button" onClick={() => void applyCandidate()} disabled={preparing} className="px-2 py-0.5 rounded bg-primary text-white text-caption hover:bg-primary/90 disabled:opacity-50">应用</button>
-            <button type="button" onClick={() => void discardCandidate()} disabled={preparing} className="px-2 py-0.5 rounded text-text-secondary hover:bg-black/5 text-caption disabled:opacity-50">放弃</button>
+            <button type="button" onClick={() => void applyCandidate()} disabled={preparing} className="px-2 py-0.5 rounded bg-primary-fill text-white text-caption hover:bg-primary-fill/90 disabled:opacity-50">应用</button>
+            <button type="button" onClick={() => void discardCandidate()} disabled={preparing} className="px-2 py-0.5 rounded text-text-secondary hover:bg-black/5 dark:hover:bg-white/10 text-caption disabled:opacity-50">放弃</button>
           </div>
         )}
 
         {/* 选区插入确认条（短文本 direct 已在后台直插，这里只出现长文确认） */}
         {selection && !selection.direct && (
-          <div className="flex items-center gap-2 px-3 py-1.5 border-t border-primary/25 bg-primary/[0.06] text-label">
+          <div className="flex items-center gap-2 px-3 py-1.5 border-t border-primary/25 bg-primary-fill/[0.06] text-label">
             <AppIcon name="diagram_flow_horizontal" size={15} className="text-primary shrink-0" />
             <span className="flex-1 min-w-0 truncate text-text-primary" title={selection.text}>
               {activeId ? `插入到「${activeEntry?.title || '当前导图'}」${activeMap ? '' : ''}` : '插入到新建导图'}：{selection.text}
             </span>
-            <button type="button" onClick={() => void runSelectionInsert(selection)} className="px-2 py-0.5 rounded bg-primary text-white text-caption hover:bg-primary/90">插入</button>
-            <button type="button" onClick={() => setSelection(null)} className="px-2 py-0.5 rounded text-text-secondary hover:bg-black/5 text-caption">放弃</button>
+            <button type="button" onClick={() => void runSelectionInsert(selection)} className="px-2 py-0.5 rounded bg-primary-fill text-white text-caption hover:bg-primary-fill/90">插入</button>
+            <button type="button" onClick={() => setSelection(null)} className="px-2 py-0.5 rounded text-text-secondary hover:bg-black/5 dark:hover:bg-white/10 text-caption">放弃</button>
           </div>
         )}
 
         {/* 任务状态 */}
         {task && !['done', 'cancelled'].includes(task.phase) && (
-          <div className="flex items-center gap-2 px-3 py-1 border-t border-black/[0.05] text-caption text-text-secondary">
+          <div className="flex items-center gap-2 px-3 py-1 border-t border-black/[0.05] dark:border-white/10 text-caption text-text-secondary">
             <span className="flex-1 min-w-0 truncate">{task.error || taskLabels[task.phase]}</span>
-            {busy && <button type="button" className="text-gray-500 hover:text-rose-500" onClick={() => void window.api.mindmapsCancel(task.id)}>取消</button>}
+            {busy && <button type="button" className="text-gray-500 dark:text-gray-400 hover:text-rose-500 dark:hover:text-rose-400" onClick={() => void window.api.mindmapsCancel(task.id)}>取消</button>}
             {['loading', 'generating', 'error'].includes(task.phase) && <button type="button" className="text-primary" onClick={() => void window.api.mindmapsShow(task.id)}>查看生成网页</button>}
           </div>
         )}
         {error && (
-          <div className="flex items-center gap-2 px-3 py-1 border-t border-rose-200 bg-rose-50 dark:bg-rose-950/30 text-caption text-rose-600">
+          <div className="flex items-center gap-2 px-3 py-1 border-t border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-950/30 text-caption text-rose-600 dark:text-rose-300">
             <span className="flex-1 min-w-0">{error}</span>
-            <button type="button" className="shrink-0 text-rose-400 hover:text-rose-600" onClick={() => setError('')} title="关闭">
+            <button type="button" className="shrink-0 text-rose-400 hover:text-rose-600 dark:hover:text-rose-200" onClick={() => setError('')} title="关闭">
               <AppIcon name="close" size={14} />
             </button>
           </div>

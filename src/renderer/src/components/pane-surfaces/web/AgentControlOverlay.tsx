@@ -189,7 +189,7 @@ function AgentControlOverlayInner({ active, cursor, onRelease }: AgentControlOve
           bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm
           border border-black/[0.08] dark:border-white/10 shadow-md
           text-caption font-medium text-text-secondary
-          hover:bg-white dark:hover:bg-gray-700 hover:text-text-primary hover:border-black/[0.16] transition-colors"
+          hover:bg-white dark:hover:bg-gray-700 hover:text-text-primary hover:border-black/[0.16] dark:hover:border-white/20 transition-colors"
       >
         <AppIcon name="smart_toy" size={14} className="text-primary" />
         接管

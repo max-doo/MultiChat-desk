@@ -75,7 +75,7 @@ function HistoryRow({
         favicon={favicon}
         title={item.title}
         networkFallback={false}
-        className="h-4 w-4 rounded-sm bg-primary/10 text-primary"
+        className="h-4 w-4 rounded-sm bg-primary-fill/10 text-primary"
       />
       <button
         type="button"
@@ -289,7 +289,7 @@ export function BrowserHistoryPanel({
         )}
 
         {error && (
-          <div className="mx-1 mt-2 flex items-start gap-2 rounded-lg bg-rose-500/10 px-2.5 py-2 text-caption text-rose-600">
+          <div className="mx-1 mt-2 flex items-start gap-2 rounded-lg bg-rose-500/10 px-2.5 py-2 text-caption text-rose-600 dark:text-rose-300">
             <span className="min-w-0 flex-1">{error}</span>
             <button type="button" onClick={() => setError(null)} title="关闭">
               <AppIcon name="close" size={12} />

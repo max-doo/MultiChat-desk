@@ -75,6 +75,8 @@ import { WORKBENCH_AI_SELECTION_ACTIONS } from '../WorkbenchSelectionMenu'
 import { freeCompanionHost } from '../../free-workbench/companion/freeCompanionHost'
 import type { CompanionMode } from '../shared/companion'
 import type { WorkbenchAiAction } from '../../../store/workbenchStore'
+import { useAppearanceStore } from '../../../store/appearanceStore'
+import { resolveReaderTheme } from '../../../../../shared/utils/readerTheme'
 import {
   AnnotationUiHost,
   createAnnotationBridge,
@@ -309,9 +311,11 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter, findOpe
   const setMarkdownSyncFlusher = useWorkbenchStore((s) => s.setMarkdownSyncFlusher)
   const editorMode = useWorkbenchStore((s) => s.editorMode)
   const activeFileReadOnly = useWorkbenchStore((s) => s.activeFileReadOnly)
-  // 画布主题：dark 时给 BN 根打 data-color-scheme=dark（侧菜单等 BN 原生 UI 走深色）；
-  // sepia/green/light 都是浅色 chrome，统一 light。编辑区本体配色由 bnTheme.css 接管。
+  // 画布主题经统一解析后交给 BlockNote；auto 随应用，sepia/green/显式纸白保持 light。
+  // 编辑区本体配色由 bnTheme.css 按阅读作用域接管。
   const markdownBackgroundTheme = useWorkbenchStore((s) => s.markdownBackgroundTheme)
+  const appTheme = useAppearanceStore((s) => s.resolvedTheme)
+  const readerTheme = resolveReaderTheme(markdownBackgroundTheme, appTheme)
 
   // 图片落盘上下文（paste/drop 共用一份）：getter 惰性读取 pane store，
   // pasteHandler 捕获后编辑器生命周期内文件切换时仍取到最新值
@@ -777,7 +781,7 @@ export default function MarkdownEditor({ anchorElem = null, foldAdapter, findOpe
         editable={!activeFileReadOnly}
         // data-color-scheme 驱动：dark 画布下 BN 原生 UI（侧菜单/拖拽把手）走深色变量，
         // 编辑区本体配色由 bnTheme.css 按 data-reader-theme/data-reader-canvas 矩阵复刻
-        theme={markdownBackgroundTheme === 'dark' ? 'dark' : 'light'}
+        theme={readerTheme.mode}
         formattingToolbar={false}
         // slash 菜单走中文化定制（MarkdownUxPluginSet 内 MarkdownSlashMenu），默认实现关闭
         slashMenu={false}

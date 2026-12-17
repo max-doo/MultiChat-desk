@@ -13,6 +13,100 @@
   - `src/main/extensions/contextCompression.ts`
   - `src/renderer/src/components/workbench/agent/ToolGroup.tsx`
 
+### 11:56 | Codex
+
+- done: 清理暗黑模式改动中的尾随空格
+- modified:
+  - `src/renderer/src/pages/DiagnosticsPage.tsx`
+  - `src/renderer/src/pages/QuickPage.tsx`
+
+### 11:56 | Codex
+
+- done: 完成暗黑模式遗漏组件复查与收尾修复
+- context: 按 dark-mode-implementation-plan 复查应用壳层、设置/历史/模式控件、自由工作台、浏览器外壳、导图外层和工作台状态提示；通过隔离 Electron + CDP 检查运行态，并以静态扫描复核条件分支与 hover/错误状态。
+- decision: 应用壳层及共享宿主补 dark/reader-dark；PDF、PPTX、Drawio、Office、用户 HTML、图片与固定深色终端/灯箱保留原色方案。
+- modified:
+  - `src/renderer/src/components/HistoryDrawer.tsx`
+  - `src/renderer/src/components/ControlBar.tsx`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/pages/DiagnosticsPage.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchTabBar.tsx`
+  - `src/renderer/src/components/pane-surfaces/web/WebTabStrip.tsx`
+  - `src/renderer/src/components/pane-surfaces/web/bookmarks/BrowserStartPage.tsx`
+  - `src/renderer/src/components/pane-surfaces/web/bookmarks/BrowserBookmarkPanel.tsx`
+  - `src/renderer/src/components/pane-surfaces/web/bookmarks/BrowserBookmarkDialogs.tsx`
+  - `src/renderer/src/components/pane-surfaces/web/history/BrowserHistoryPanel.tsx`
+  - `src/renderer/src/components/pane-surfaces/web/OmniboxDropdown.tsx`
+  - `src/renderer/src/components/webclip/webClipMenuContent.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentMcpSettings.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchGitPanel.tsx`
+  - `src/renderer/src/components/workbench/files/WorkbenchFileTree.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchWorkspaceSettings.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileSurface.tsx`
+  - `src/renderer/src/components/free-workbench/runtime/FreePaneContextMenu.tsx`
+  - `src/renderer/src/components/ConversationMindmapPanel.tsx`
+  - `src/renderer/src/components/SelectorDiagnosticsPanel.tsx`
+  - `src/renderer/src/components/SummaryPromptSettings.tsx`
+  - `src/renderer/src/components/AnnotationCommentCard.tsx`
+  - `src/renderer/src/components/SessionAuthSection.tsx`
+  - `src/renderer/src/components/StandaloneMindmapPanel.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentAuthDialog.tsx`
+  - `src/renderer/src/components/workbench/agent/SubagentWorkerGroup.tsx`
+  - `src/renderer/src/components/workbench/agent/ChangedFilesCard.tsx`
+  - `src/renderer/src/components/free-workbench/runtime/FreePaneHost.tsx`
+  - `src/renderer/src/components/MindmapActionsMenu.tsx`
+  - `src/renderer/src/components/WebviewFindBar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchGridEditMenu.tsx`
+
+### 11:20 | Codex
+
+- done: 修复自由工作台文件面板 Header 的暗黑样式，并让工作台思维导图随应用外观即时切换浅色/深色
+- context: 用户截图显示文件面板 Header 仍为浅色半透明，导图在应用切到浅色后仍保持暗色。隔离实例 CDP 复现并修正。
+- decision: 文件面板中的思维导图直接按应用外观解析主题，避免残留的阅读画布偏好导致应用浅色与导图暗色不一致；切换只更新样式，不重建画布。
+- modified:
+  - `src/renderer/src/components/free-workbench/runtime/FreePaneHost.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileSurface.tsx`
+
+### 11:04 | Codex
+
+- done: 按暗黑模式方案完成应用外观、阅读画布与特殊渲染器主题拆分，补齐多窗口同步、持久化、迁移与备份恢复，并修复自由工作台布局卡片、顶部布局菜单和统一发送栏残留的硬编码浅色。
+- context: 用户补充截图指出布局管理卡片与底部统一发送栏仍未适配；使用隔离开发实例与 CDP 做深浅两态验收，未切分支、提交或推送。
+- decision: 应用壳层由 data-app-theme 驱动 dark: 变体，阅读岛由 data-reader-scope/theme 独立驱动；浅色类保留原位并追加 dark:，避免改变浅色视觉。
+- added:
+  - `src/main/services/AppThemeService.ts`
+  - `src/renderer/src/components/AppearanceSettingsSection.tsx`
+  - `src/renderer/src/components/workbench/markdown/readerTheme.test.ts`
+  - `src/renderer/src/store/appearanceStore.ts`
+  - `src/shared/types/appAppearance.ts`
+  - `src/shared/utils/readerTheme.ts`
+- modified:
+  - `DESIGN.md`
+  - `docs/DOCS_INDEX.md`
+  - `package.json`
+  - `pnpm-lock.yaml`
+  - `tailwind.config.js`
+  - `src/main/index.ts`
+  - `src/main/services/backupService.ts`
+  - `src/main/webviewManager.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/public/drawio/viewer-shell.js`
+  - `src/renderer/public/drawio/viewer.html`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/main.tsx`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/pages/SettingsPage.tsx`
+  - `src/renderer/src/components/free-workbench/chrome/FreeTopPill.tsx`
+  - `src/renderer/src/components/free-workbench/chrome/FreeUnifiedBar.tsx`
+  - `src/renderer/src/components/free-workbench/freePaneConstants.ts`
+  - `src/renderer/src/components/free-workbench/runtime/FreeLayoutManagerPopover.tsx`
+  - `src/renderer/src/components/workbench/shared/CompanionMenu.tsx`
+  - `src/renderer/src/components/workbench/markdown`
+  - `src/renderer/src/components/workbench/agent`
+  - `src/renderer/src/components/pane-surfaces/web`
+  - `src/renderer/src/components/modes`
+  - `src/shared/types/backup.ts`
+- unresolved: Markdown 全量单测 26 项因被忽略的 scratch/markdown-inventory/corpus 四个语料文件缺失而无法运行；真实操作系统设置切换未人工触发，首帧监视未取得 React 挂载前有效采样。
+
 ## 2026-12-16
 
 ### 23:21 | Codex

@@ -113,7 +113,7 @@ export const SubagentWorkerGroup = memo(function SubagentWorkerGroup({
         <AppIcon
           name={allDone ? 'check' : 'progress_activity'}
           size={15}
-          className={`shrink-0 ${allDone ? 'text-emerald-600' : 'text-primary animate-spin'}`}
+          className={`shrink-0 ${allDone ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary animate-spin'}`}
         />
         <span className="shrink-0 text-label font-medium text-text-primary">{headline}</span>
         {firstActive && (

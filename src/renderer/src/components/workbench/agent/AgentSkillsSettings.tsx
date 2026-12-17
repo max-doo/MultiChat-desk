@@ -144,7 +144,7 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
                   {candidate.path}
                 </span>
                 {candidate.isDefault && (
-                  <span className="ml-auto shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-tiny font-medium text-primary">
+                  <span className="ml-auto shrink-0 rounded bg-primary-fill/10 px-1.5 py-0.5 text-tiny font-medium text-primary">
                     默认
                   </span>
                 )}
@@ -195,7 +195,7 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
             {customDirs.map((dir) => (
               <div
                 key={dir}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1"
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/20 bg-primary-fill/5 px-2.5 py-1"
               >
                 <span className="truncate font-mono text-caption text-text-primary" title={dir}>
                   {dir}
@@ -264,7 +264,7 @@ export function AgentSkillsSettings({ compact = false }: AgentSkillsSettingsProp
                           onChange={(e) => void handleToggleSkill(skill, e.target.checked)}
                           className="peer sr-only"
                         />
-                        <div className="h-5 w-9 rounded-full bg-gray-200 transition-all after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-full peer-checked:after:border-white peer-disabled:opacity-50 dark:bg-gray-700" />
+                        <div className="h-5 w-9 rounded-full bg-gray-200 transition-all after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-primary-fill peer-checked:after:translate-x-full peer-checked:after:border-white peer-disabled:opacity-50 dark:bg-gray-700" />
                       </label>
                     </div>
                   ))}

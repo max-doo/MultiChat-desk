@@ -206,7 +206,7 @@ export default function SaveReplyToWorkspaceMenu(): JSX.Element | null {
                   disabled={savingRoot !== null}
                   onClick={() => void handlePick(root)}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-black/5 disabled:opacity-60 dark:hover:bg-white/5 ${
-                    isActive ? 'bg-primary/5' : ''
+                    isActive ? 'bg-primary-fill/5' : ''
                   }`}
                   title={root}
                 >
@@ -219,7 +219,7 @@ export default function SaveReplyToWorkspaceMenu(): JSX.Element | null {
                     <span className="flex items-center gap-1.5">
                       <span className="truncate text-body font-medium text-text-primary">{basenameOf(root)}</span>
                       {isDefault && (
-                        <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">预设</span>
+                        <span className="shrink-0 rounded-full bg-primary-fill/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">预设</span>
                       )}
                       {isActive && <AppIcon name="check" size={14} className="shrink-0 text-primary" />}
                     </span>
@@ -250,7 +250,7 @@ export default function SaveReplyToWorkspaceMenu(): JSX.Element | null {
             <button
               type="button"
               onClick={handleRevealInWorkbench}
-              className="shrink-0 rounded-lg px-2 py-1 text-label font-medium text-primary transition-colors hover:bg-primary/10"
+              className="shrink-0 rounded-lg px-2 py-1 text-label font-medium text-primary transition-colors hover:bg-primary-fill/10"
             >
               打开
             </button>

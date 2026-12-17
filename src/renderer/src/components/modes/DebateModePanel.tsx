@@ -57,7 +57,7 @@ function DebateModePanel({ showNotification }: DebateModePanelProps): JSX.Elemen
 
   if (isIdle) {
     return (
-      <div className="relative flex-grow min-w-0 flex items-center gap-4 p-3 rounded-[24px] glass-panel-heavy shadow-float focus-within:border-gray-200 focus-within:ring-1 focus-within:ring-gray-200" style={{ height: '96px', boxSizing: 'border-box' }}>
+      <div className="relative flex-grow min-w-0 flex items-center gap-4 p-3 rounded-[24px] glass-panel-heavy shadow-float focus-within:border-gray-200 focus-within:ring-1 focus-within:ring-gray-200 dark:focus-within:border-white/15 dark:focus-within:ring-white/10" style={{ height: '96px', boxSizing: 'border-box' }}>
         <textarea
           value={topic}
           onChange={(e) => useAppStore.getState().setDebateTopic(e.target.value)}
@@ -69,7 +69,7 @@ function DebateModePanel({ showNotification }: DebateModePanelProps): JSX.Elemen
         <button
           onClick={handleStart}
           disabled={!topic.trim()}
-          className="rounded-full bg-primary text-white hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 px-4 h-12 flex-shrink-0 self-end"
+          className="rounded-full bg-primary-fill text-white hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 px-4 h-12 flex-shrink-0 self-end"
         >
           <AppIcon name="play_arrow" />
           <span className="text-sm font-bold">开始辩论</span>
@@ -98,10 +98,10 @@ function DebateModePanel({ showNotification }: DebateModePanelProps): JSX.Elemen
       {/* 中：圆点滚动条 */}
       <div ref={dotsRef} className="flex items-center gap-2 flex-1 min-w-0 overflow-x-auto py-1" style={{ scrollbarWidth: 'thin' }}>
         {dots.map((d, i) => {
-          let cls = 'debate-dot border border-gray-300 text-text-secondary bg-white/40'
+          let cls = 'debate-dot border border-gray-300 text-text-secondary bg-white/40 dark:border-white/15 dark:bg-white/[0.06]'
           let icon = 'radio_button_unchecked'
-          if (i < doneIdx || isFinished) { cls = 'debate-dot bg-green-100 text-green-600 border-green-300'; icon = 'check' }
-          else if (i === doneIdx && (isRunning || isPaused)) { cls = 'debate-dot active bg-blue-50 text-primary border-blue-300 scale-110'; icon = 'radio_button_checked' }
+          if (i < doneIdx || isFinished) { cls = 'debate-dot bg-green-100 text-green-600 border-green-300 dark:border-green-500/30 dark:bg-green-500/15 dark:text-green-300'; icon = 'check' }
+          else if (i === doneIdx && (isRunning || isPaused)) { cls = 'debate-dot active bg-blue-50 text-primary border-blue-300 scale-110 dark:border-blue-400/30 dark:bg-blue-500/15 dark:text-blue-300'; icon = 'radio_button_checked' }
           return (
             <div key={`${d.round}-${d.turn}`} className={`debate-dot ${cls} flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center transition-all`} title={`第${d.round + 1}轮 ${d.turn === 0 ? '正方' : '反方'}`}>
               <AppIcon name={icon} size={16} />
@@ -113,22 +113,22 @@ function DebateModePanel({ showNotification }: DebateModePanelProps): JSX.Elemen
       {/* 右：固定按钮 */}
       <div className="flex items-center gap-2 flex-shrink-0">
         {isRunning && (
-          <button onClick={pause} className="px-3 py-2 rounded-xl bg-gray-200 text-gray-700 hover:bg-gray-300 text-sm flex items-center gap-1">
+          <button onClick={pause} className="px-3 py-2 rounded-xl bg-gray-200 text-gray-700 hover:bg-gray-300 text-sm flex items-center gap-1 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15">
             <AppIcon name="pause" size={16} />暂停
           </button>
         )}
         {isPaused && (
-          <button onClick={resume} className="px-3 py-2 rounded-xl bg-primary text-white hover:opacity-90 text-sm flex items-center gap-1">
+          <button onClick={resume} className="px-3 py-2 rounded-xl bg-primary-fill text-white hover:opacity-90 text-sm flex items-center gap-1">
             <AppIcon name="play_arrow" size={16} />继续
           </button>
         )}
         {(isRunning || isPaused) && (
-          <button onClick={stop} className="px-3 py-2 rounded-xl bg-red-100 text-red-600 hover:bg-red-200 text-sm flex items-center gap-1">
+          <button onClick={stop} className="px-3 py-2 rounded-xl bg-red-100 text-red-600 hover:bg-red-200 text-sm flex items-center gap-1 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25">
             <AppIcon name="stop" size={16} />终止
           </button>
         )}
         {isFinished && (
-          <button onClick={reset} className="h-10 w-10 rounded-full bg-primary text-white hover:opacity-90 flex items-center justify-center" title="新辩论">
+          <button onClick={reset} className="h-10 w-10 rounded-full bg-primary-fill text-white hover:opacity-90 flex items-center justify-center" title="新辩论">
             <AppIcon name="add" />
           </button>
         )}

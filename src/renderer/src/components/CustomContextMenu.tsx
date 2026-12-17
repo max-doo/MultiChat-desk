@@ -845,7 +845,7 @@ export default function CustomContextMenu(): JSX.Element | null {
                   : `group w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-xs sm:text-sm text-text-primary transition-all duration-150 ${
                       item.disabled
                         ? 'opacity-40 cursor-not-allowed'
-                        : 'hover:bg-primary/10 hover:text-primary active:scale-[0.98] cursor-pointer'
+                        : 'hover:bg-primary-fill/10 hover:text-primary active:scale-[0.98] cursor-pointer'
                     }`
               }
             >

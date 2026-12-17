@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../icons/AppIcon'
+import { useReaderScopeAttributes } from '../workbench/markdown/darkCanvasContext'
 
 export type ModalVariant = 'solid' | 'glass'
 export type ModalSize = 'sm' | 'md' | 'lg'
@@ -72,6 +73,7 @@ export default function Modal({
   className = '',
   children
 }: ModalProps): JSX.Element | null {
+  const readerAttributes = useReaderScopeAttributes()
   useEffect(() => {
     if (!open || !closeOnEscape) return
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -88,7 +90,10 @@ export default function Modal({
   const resolvedBackdrop: ModalBackdrop = backdrop ?? 'none'
 
   return createPortal(
-    <div className={`fixed inset-0 ${zIndexClass} no-drag flex items-center justify-center p-4`}>
+    <div
+      {...readerAttributes}
+      className={`fixed inset-0 ${zIndexClass} no-drag flex items-center justify-center p-4`}
+    >
       <div
         className={`absolute inset-0 ${BACKDROP_CLASS[resolvedBackdrop]}`}
         onClick={closeOnBackdrop ? onClose : undefined}
@@ -130,7 +135,7 @@ export function ModalHeader({
   children
 }: ModalHeaderProps): JSX.Element {
   return (
-    <div className="flex shrink-0 items-center justify-between border-b border-black/5 p-4 dark:border-white/10">
+    <div className="flex shrink-0 items-center justify-between border-b border-black/5 p-4 dark:border-white/10 reader-dark:border-white/10">
       <div className="flex min-w-0 items-center gap-2.5">
         {icon && <AppIcon name={icon as never} size={20} className={`shrink-0 ${iconClassName}`} />}
         <div className="min-w-0">
@@ -145,7 +150,7 @@ export function ModalHeader({
             type="button"
             onClick={onClose}
             aria-label={closeLabel}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
           >
             <AppIcon name="close" size={20} />
           </button>
@@ -164,7 +169,7 @@ export interface ModalFooterProps {
 export function ModalFooter({ children, className = '' }: ModalFooterProps): JSX.Element {
   return (
     <div
-      className={`flex shrink-0 items-center gap-2 border-t border-black/5 p-4 dark:border-white/10 ${className}`}
+      className={`flex shrink-0 items-center gap-2 border-t border-black/5 p-4 dark:border-white/10 reader-dark:border-white/10 ${className}`}
     >
       {children}
     </div>

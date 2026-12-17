@@ -1,6 +1,6 @@
 
 
-import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, powerMonitor, protocol, net, session } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, powerMonitor, protocol, net, session } from 'electron'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { randomUUID } from 'crypto'
 import { extname, join } from 'path'
@@ -13,7 +13,8 @@ import { initSummaryPrompts } from './summaryPrompts'
 import { registerIpcHandlers, teardownGenofficeRenderer } from './ipcHandlers'
 import { initShortcutManager } from './shortcutManager'
 import { installMacAppMenu } from './macAppMenu'
-import { createWindow, getMainWindow, openBrowserWindowInternal, setQuitting, createTray, destroyTray, createQuickWindow, createToolbarWindow, hideToolbarWindow, getNoteManager } from './webviewManager'
+import { createWindow, getMainWindow, getToolbarWindow, openBrowserWindowInternal, setQuitting, createTray, destroyTray, createQuickWindow, createToolbarWindow, hideToolbarWindow, getNoteManager, setAppearanceThemeService } from './webviewManager'
+import { AppThemeService } from './services/AppThemeService'
 import { startInputHook, stopInputHook } from './inputHookManager'
 import { sessionManager } from './services/SessionManager'
 import { externalBrowserAuthService } from './services/externalBrowserAuthService'
@@ -324,6 +325,9 @@ if (!gotTheLock) {
     name: is.dev ? 'config-dev' : 'config',
     cwd: dataPath
   })
+  const appThemeService = new AppThemeService(store, getMainWindow, getToolbarWindow)
+  setAppearanceThemeService(appThemeService)
+  ipcMain.on('appearance:get-state-sync', (event) => { event.returnValue = appThemeService.getState() })
 
   // Agent 运行时环境注入（MULTIDECK_AGENT_DIR / MULTIDECK_RUNTIME_DIR / shim PATH）。
   // 必须在任何 Agent 会话创建之前完成；ELECTRON_RUN_AS_NODE 绝不在这里设置，
@@ -361,7 +365,7 @@ if (!gotTheLock) {
   }
 
   app.whenReady().then(async () => {
-    nativeTheme.themeSource = 'light'
+    appThemeService.initialize()
 
     installMacAppMenu()
 
@@ -379,7 +383,7 @@ if (!gotTheLock) {
       quitConfirmed = true
       app.relaunch()
       app.quit()
-    })
+    }, appThemeService)
 
     ipcMain.on('app:quit-guard-ready', (event) => {
       const mainWindow = getMainWindow()

@@ -31,10 +31,13 @@ import {
   useWorkbenchStore,
   type HtmlEditLeaveDecision
 } from '../../store/workbenchStore'
+import { useAppearanceStore } from '../../store/appearanceStore'
+import { resolveReaderTheme } from '../../../../shared/utils/readerTheme'
 import { useAnnotationStore } from '../../store/annotationStore'
 import { useGitLineDiff } from '../../hooks/useGitLineDiff'
 import { readEditorScroll, rememberEditorScroll } from './workbenchEditorScroll'
 import WorkbenchFindReplaceBar from './WorkbenchFindReplaceBar'
+import { ReaderCanvasProvider } from './markdown/darkCanvasContext'
 import WorkbenchDataTable, { type GridStructuralOp } from './WorkbenchDataTable'
 import WorkbenchHtmlVisualEditor, {
   type WorkbenchHtmlVisualEditorHandle
@@ -183,7 +186,7 @@ function CsvTableView({
 
   if (grid.rows.length === 0) {
     return (
-      <div className="flex-1 h-full flex items-center justify-center text-[#a3a3a3] text-body bg-white dark:bg-gray-900 select-none">
+      <div className="reader-canvas-surface flex-1 h-full flex items-center justify-center text-text-secondary text-body select-none">
         空文件
       </div>
     )
@@ -193,6 +196,7 @@ function CsvTableView({
       <WorkbenchDataTable
         rows={grid.rows}
         colCount={grid.colCount}
+        surface="reader"
         isActive={isActive}
         editing={
           editable
@@ -214,6 +218,7 @@ function CsvTableView({
 const readOnlyCompartment = new Compartment()
 const languageCompartment = new Compartment()
 const gitGutterCompartment = new Compartment()
+const codeThemeCompartment = new Compartment()
 
 const PLAIN_TEXT_EXTENSIONS = new Set([
   'log',
@@ -241,13 +246,37 @@ const darkCodeHighlight = HighlightStyle.define([
   { tag: tags.monospace, color: '#ffa657' }
 ])
 
-function buildCodeEditorTheme(isEditable: boolean): Extension {
+const lightCodeHighlight = HighlightStyle.define([
+  { tag: tags.comment, color: '#6b7280', fontStyle: 'italic' },
+  { tag: [tags.string, tags.special(tags.string)], color: '#0f766e' },
+  { tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword, tags.definitionKeyword], color: '#7c3aed', fontWeight: '600' },
+  { tag: [tags.bool, tags.null, tags.atom], color: '#be123c' },
+  { tag: tags.number, color: '#b45309' },
+  { tag: [tags.typeName, tags.className, tags.tagName], color: '#0369a1' },
+  { tag: [tags.propertyName, tags.attributeName, tags.function(tags.variableName)], color: '#2563eb' },
+  { tag: tags.heading, color: '#1d4ed8', fontWeight: '600' },
+  { tag: tags.strong, color: '#171717', fontWeight: '700' },
+  { tag: tags.emphasis, color: '#404040', fontStyle: 'italic' },
+  { tag: [tags.link, tags.url], color: '#2563eb' },
+  { tag: tags.monospace, color: '#c2410c' }
+])
+
+function buildCodeEditorTheme(
+  isEditable: boolean,
+  mode: 'light' | 'dark'
+): Extension {
+  const dark = mode === 'dark'
+  const foreground = dark ? '#e5e5e5' : '#262626'
+  const muted = dark ? '#858585' : '#737373'
+  const gutterBackground = dark ? '#181818' : '#f8fafc'
+  const border = dark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(38, 38, 38, 0.08)'
+  const activeLine = dark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(38, 38, 38, 0.04)'
   return EditorView.theme(
     {
       '&': {
         height: '100%',
         fontSize: '13px',
-        color: '#e5e5e5',
+        color: foreground,
         backgroundColor: 'transparent'
       },
       '&.cm-focused': { outline: 'none' },
@@ -258,17 +287,17 @@ function buildCodeEditorTheme(isEditable: boolean): Extension {
       },
       '.cm-content': {
         padding: '16px 16px 80px',
-        caretColor: isEditable ? '#e5e5e5' : 'transparent'
+        caretColor: isEditable ? foreground : 'transparent'
       },
       '.cm-cursorLayer': {
         display: isEditable ? 'block' : 'none'
       },
       '.cm-line': { padding: '0' },
       '.cm-gutters': {
-        backgroundColor: '#181818',
-        color: '#858585',
+        backgroundColor: gutterBackground,
+        color: muted,
         border: 'none',
-        borderRight: '1px solid rgba(255, 255, 255, 0.08)'
+        borderRight: `1px solid ${border}`
       },
       '.cm-lineNumbers': {
         fontVariantNumeric: 'tabular-nums'
@@ -292,7 +321,7 @@ function buildCodeEditorTheme(isEditable: boolean): Extension {
         padding: '0'
       },
       '.cm-activeLine, .cm-activeLineGutter': {
-        backgroundColor: 'rgba(255, 255, 255, 0.04)'
+        backgroundColor: activeLine
       },
       '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
         backgroundColor: 'rgba(59, 130, 246, 0.28)'
@@ -301,7 +330,7 @@ function buildCodeEditorTheme(isEditable: boolean): Extension {
         backgroundColor: 'rgba(59, 130, 246, 0.28)'
       }
     },
-    { dark: true }
+    { dark }
   )
 }
 
@@ -642,6 +671,9 @@ export default function WorkbenchCodePreview({
   isActive?: boolean
 } = {}): JSX.Element {
   const wbStoreApi = useWorkbenchPaneStoreApi()
+  const markdownBackgroundTheme = useWorkbenchStore((s) => s.markdownBackgroundTheme)
+  const appTheme = useAppearanceStore((s) => s.resolvedTheme)
+  const readerTheme = resolveReaderTheme(markdownBackgroundTheme, appTheme)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
   const activeFileSize = useWorkbenchStore((s) => s.activeFileSize)
@@ -732,26 +764,15 @@ export default function WorkbenchCodePreview({
   // 跟随者只读与超上限文件不开放编辑，与源码态同闸口
   const csvTableEditable = isCsvFile && viewMode === 'table' && !activeFileReadOnly && !activeFileOversized
 
-  // 同步表面状态到 store：浅色表面决定宿主 UI 配色（HTML 渲染/可视化编辑、CSV 表格），
-  // 可编辑态决定状态徽标显隐。
-  const isLightSurface =
-    (isHtmlFile && viewMode !== 'source') ||
-    (isCsvFile && viewMode === 'table') ||
-    (isDrawioFile && viewMode === 'preview')
-  // CSV 表格预览全套浅色 chrome（用户明确要求浅色模式）；HTML 渲染态沿用深色顶栏（既有惯例），
-  // 其余代码/源码态保持深色编辑器 chrome。chromeLight 仅在 CSV 表格态为真。
-  const chromeLight = isCsvFile && viewMode === 'table'
   useEffect(() => {
     const store = wbStoreApi.getState()
     store.setCodePreviewEditable(isEditable || csvTableEditable)
-    store.setLightPreviewSurface(isLightSurface)
-  }, [isEditable, csvTableEditable, isLightSurface])
+  }, [isEditable, csvTableEditable])
 
   useEffect(() => {
     return () => {
       const store = wbStoreApi.getState()
       store.setCodePreviewEditable(false)
-      store.setLightPreviewSurface(false)
     }
   }, [])
   const isVisualEditing = isHtmlFile && viewMode === 'edit'
@@ -773,6 +794,8 @@ export default function WorkbenchCodePreview({
   const cmHostRef = useRef<HTMLDivElement | null>(null)
   const cmViewRef = useRef<EditorView | null>(null)
   const contentRef = useRef(activeFileContent)
+  const readerThemeModeRef = useRef(readerTheme.mode)
+  readerThemeModeRef.current = readerTheme.mode
   const updateActiveContentRef = useRef(updateActiveContent)
   const isEditableRef = useRef(isEditable)
   const lastEmittedValueRef = useRef(activeFileContent)
@@ -966,11 +989,13 @@ export default function WorkbenchCodePreview({
           drawSelection(),
           history(),
           languageCompartment.of(initialLangExt),
-          syntaxHighlighting(darkCodeHighlight),
-          readOnlyCompartment.of([
-            EditorState.readOnly.of(!isEditableRef.current),
-            buildCodeEditorTheme(isEditableRef.current)
+          codeThemeCompartment.of([
+            syntaxHighlighting(
+              readerThemeModeRef.current === 'dark' ? darkCodeHighlight : lightCodeHighlight
+            ),
+            buildCodeEditorTheme(isEditableRef.current, readerThemeModeRef.current)
           ]),
+          readOnlyCompartment.of(EditorState.readOnly.of(!isEditableRef.current)),
           keymap.of([indentWithTab, ...historyKeymap, ...defaultKeymap]),
           EditorState.tabSize.of(4),
           placeholder('输入或粘贴代码...'),
@@ -1038,12 +1063,17 @@ export default function WorkbenchCodePreview({
       flushSyncRef.current()
     }
     view.dispatch({
-      effects: readOnlyCompartment.reconfigure([
-        EditorState.readOnly.of(!isEditable),
-        buildCodeEditorTheme(isEditable)
-      ])
+      effects: [
+        readOnlyCompartment.reconfigure(EditorState.readOnly.of(!isEditable)),
+        codeThemeCompartment.reconfigure([
+          syntaxHighlighting(
+            readerTheme.mode === 'dark' ? darkCodeHighlight : lightCodeHighlight
+          ),
+          buildCodeEditorTheme(isEditable, readerTheme.mode)
+        ])
+      ]
     })
-  }, [isEditable])
+  }, [isEditable, readerTheme.mode])
 
   useEffect(() => {
     const view = cmViewRef.current
@@ -1334,7 +1364,7 @@ export default function WorkbenchCodePreview({
 
   // 浅色 chrome 的样式切换（CSV 表格态与 drawio 预览态激活）：分段控件、按钮、文字色三族，
   // 与 xlsx 预览的浅色惯例（bg-black/5 hover、text-text-primary/secondary）对齐。
-  const headerLight = chromeLight || (isDrawioFile && viewMode === 'preview')
+  const headerLight = readerTheme.mode === 'light'
   const iconBtnClass = headerLight
     ? 'w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 text-text-secondary hover:text-text-primary transition-colors'
     : 'w-8 h-8 flex items-center justify-center rounded-md hover:bg-white/10 text-[#D4D4D4] hover:text-white transition-colors'
@@ -1351,9 +1381,7 @@ export default function WorkbenchCodePreview({
 
   return (
     <div
-      className={`flex-1 h-full flex flex-col overflow-hidden select-text ${
-        headerLight ? 'bg-slate-100 text-text-primary' : 'bg-[#1E1E1E] text-[#e5e5e5]'
-      }`}
+      className="reader-canvas-surface flex-1 h-full flex flex-col overflow-hidden select-text text-text-primary"
     >
       <PreviewHeader
         theme={headerLight ? 'light' : 'dark'}
@@ -1446,7 +1474,7 @@ export default function WorkbenchCodePreview({
                 type="button"
                 disabled={!visualDirty || saveStatus === 'saving'}
                 onClick={() => void handleVisualSave()}
-                className="h-7 px-2.5 flex items-center gap-1 rounded-md bg-primary text-white text-label font-medium transition-colors hover:bg-primary/90 disabled:cursor-default disabled:opacity-40"
+                className="h-7 px-2.5 flex items-center gap-1 rounded-md bg-primary-fill text-white text-label font-medium transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-40"
                 title={`保存到原文件 (${modShortcutLabel('s')})`}
               >
                 <AppIcon
@@ -1551,7 +1579,7 @@ export default function WorkbenchCodePreview({
                             setDrawioExportOpen(false)
                             void drawioPreviewRef.current?.exportAs(format)
                           }}
-                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
                         >
                           <AppIcon
                             name={DRAWIO_EXPORT_FORMAT_ICONS[format]}
@@ -1613,7 +1641,7 @@ export default function WorkbenchCodePreview({
                     onClick={() => void handleModeClick('edit')}
                     className={`px-2 py-0.5 rounded text-body transition-colors disabled:cursor-default disabled:opacity-40 ${
                       viewMode === 'edit'
-                        ? 'bg-primary text-white font-medium'
+                        ? 'bg-primary-fill text-white font-medium'
                         : viewIdleClass
                     }`}
                     title={
@@ -1747,6 +1775,7 @@ export default function WorkbenchCodePreview({
             content={activeFileContent}
             isActive={isActive}
             workspacePath={workspacePath || ''}
+            theme={readerTheme.mode}
             onScaleChange={setPreviewZoom}
             onExportingChange={setDrawioExporting}
             onHistoryChange={setDrawioHistory}
@@ -1755,7 +1784,13 @@ export default function WorkbenchCodePreview({
           /* HTML 浏览器渲染预览：走 workbench-file:// 白名单协议，
              sandbox 允许脚本执行但禁止弹窗/顶层导航/同源特权访问；
              标注高亮与评论卡在宿主层叠加，不占用正文宽度。 */
-          <div className="flex-1 h-full relative bg-white">
+          <ReaderCanvasProvider theme={{ mode: 'light', surface: 'paper' }}>
+            <div
+              className="reader-canvas-surface flex-1 h-full relative"
+              data-reader-scope=""
+              data-reader-theme="light"
+              data-reader-canvas="paper"
+            >
             {activeFileUrl ? (
               <WorkbenchHtmlAnnotationPreview
                 key={`${activeFilePath}-${activeFileUrl}-${previewReloadKey}`}
@@ -1767,7 +1802,7 @@ export default function WorkbenchCodePreview({
               />
             ) : activeFileOversized ? (
               <PreviewFallbackState
-                theme="dark"
+                theme="light"
                 icon={
                   <div className="w-16 h-16 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-400 mb-4">
                     <AppIcon name="code" size={24} />
@@ -1785,17 +1820,18 @@ export default function WorkbenchCodePreview({
                 }}
               />
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-[#1E1E1E] text-[#a3a3a3]">
+              <div className="reader-canvas-surface w-full h-full flex flex-col items-center justify-center p-8 text-center text-text-secondary">
                 <AppIcon name="error" size={24} className="mb-3" />
                 <p className="text-body">未能生成预览地址</p>
               </div>
             )}
             {isDirty && (
-              <div className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-[#262626]/90 text-label text-amber-300 border border-amber-400/30 backdrop-blur-sm select-none">
+              <div className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg border border-amber-500/25 bg-white/90 dark:bg-amber-950/80 reader-dark:bg-amber-950/80 text-label text-amber-700 dark:text-amber-300 reader-dark:text-amber-300 shadow-sm backdrop-blur-sm select-none">
                 预览为磁盘已保存版本，有未保存修改
               </div>
             )}
-          </div>
+            </div>
+          </ReaderCanvasProvider>
         ) : isVisualEditing && activeFileUrl ? (
           <WorkbenchHtmlVisualEditor
             key={`${activeFilePath || 'html-visual-editor'}-${activeFileUrl}-${editSession}`}

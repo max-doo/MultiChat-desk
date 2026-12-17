@@ -51,6 +51,8 @@ docs/
 
 ### design/ — 桌面应用
 
+- [暗黑模式开发方案](design/dark-mode-implementation-plan.md) · [深色模式原型](prototypes/dark-mode-prototype.html) — 应用外观、工作台阅读画布与独立文档渲染器的主题边界
+
 - [应用内更新设计](design/in-app-update.md) · [交互原型](prototypes/in-app-update.html) — GitHub 动态发布说明、Ed25519 清单验签、Windows 自动升级与 macOS DMG 下载
 - [Agent 会话重命名方案](design/agent-session-renaming-entry-design.md) · [交互原型](prototypes/agent-session-renaming.html) — 命名模型设置入口、单条重命名与批量标题处理
 - [应用内更新本地验收手册](design/in-app-update-acceptance.md) — 临时密钥和本地更新源、失败用例、双版本打包与平台实测

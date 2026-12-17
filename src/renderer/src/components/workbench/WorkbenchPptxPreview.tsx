@@ -14,6 +14,9 @@ import {
 } from './WorkbenchPreviewChrome'
 import WorkbenchPdfViewer from './WorkbenchPdfViewer'
 import WorkbenchReaderThemePicker from './WorkbenchReaderThemePicker'
+import { useAppearanceStore } from '../../store/appearanceStore'
+import { resolveReaderTheme } from '../../../../shared/utils/readerTheme'
+import { ReaderCanvasProvider } from './markdown/darkCanvasContext'
 import { useOfficeScrollMemory } from '../../hooks/useOfficeScrollMemory'
 import type {
   PptxParseResult,
@@ -62,6 +65,9 @@ export default function WorkbenchPptxPreview(): JSX.Element {
   const openInSystem = useWorkbenchStore((s) => s.openInSystem)
   const revealFile = useWorkbenchStore((s) => s.revealFile)
   const pptxBackgroundTheme = useWorkbenchStore((s) => s.pptxBackgroundTheme)
+  const appTheme = useAppearanceStore((s) => s.resolvedTheme)
+  const readerTheme = resolveReaderTheme(pptxBackgroundTheme, appTheme)
+  const isReaderDark = readerTheme.mode === 'dark'
   const setPptxBackgroundTheme = useWorkbenchStore((s) => s.setPptxBackgroundTheme)
   const loadFileTree = useWorkbenchStore((s) => s.loadFileTree)
 
@@ -451,8 +457,10 @@ export default function WorkbenchPptxPreview(): JSX.Element {
   }
 
   return (
-    <div className="flex-1 h-full flex flex-col overflow-hidden bg-slate-100 dark:bg-gray-900">
+    <ReaderCanvasProvider theme={readerTheme}>
+    <div className={`reader-canvas-surface flex-1 h-full flex flex-col overflow-hidden ${isReaderDark ? 'bg-[#1E1E1E]' : ''}`} data-reader-scope="" data-reader-theme={readerTheme.mode} data-reader-canvas={readerTheme.surface}>
       <PreviewHeader
+        theme={isReaderDark ? 'dark' : 'light'}
         left={
           <>
             <FileTypeIcon node={pptxNode} className="w-[19px] h-[19px]" />
@@ -466,6 +474,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
             {hiFi && (
               <>
                 <PreviewZoomControls
+                  theme={isReaderDark ? 'dark' : 'light'}
                   zoom={zoom}
                   minZoom={ZOOM_MIN}
                   maxZoom={ZOOM_MAX}
@@ -476,16 +485,15 @@ export default function WorkbenchPptxPreview(): JSX.Element {
                 <WorkbenchReaderThemePicker
                   value={pptxBackgroundTheme}
                   onChange={setPptxBackgroundTheme}
-                  options={['light', 'dark']}
                 />
-                <div className="h-5 w-px mx-0.5 bg-black/10 dark:bg-white/10" />
+                <div className="h-5 w-px mx-0.5 bg-black/10 reader-dark:bg-white/10" />
               </>
             )}
             <button
               type="button"
               onClick={() => void handleExportPdf()}
               disabled={!workspacePath || !activeFilePath || exportPhase !== 'idle'}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
               title="导出为 PDF"
               aria-label="导出为 PDF"
             >
@@ -498,7 +506,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
             <button
               type="button"
               onClick={() => setReloadKey((k) => k + 1)}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors"
               title="刷新文档渲染"
             >
               <AppIcon name="refresh" size={19} />
@@ -508,7 +516,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
               onClick={() => {
                 if (activeFilePath) void openInSystem(activeFilePath)
               }}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors"
               title="使用系统默认程序打开"
             >
               <AppIcon name="open_in_new" size={19} />
@@ -518,7 +526,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
               onClick={() => {
                 if (activeFilePath) void revealFile(activeFilePath)
               }}
-              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors"
               title="在系统资源管理器中定位"
             >
               <AppIcon name="folder_open" size={19} />
@@ -529,14 +537,14 @@ export default function WorkbenchPptxPreview(): JSX.Element {
 
       <div className="flex-1 w-full h-full relative overflow-hidden">
         {hiFi ? (
-          <div className="w-full h-full bg-gray-200 dark:bg-[#141414]">
+          <div className="reader-canvas-surface w-full h-full">
             <WorkbenchPdfViewer
               workspacePath={workspacePath ?? ''}
               relativePath={activeFilePath ?? ''}
               fileSize={hiFi.size}
               reloadKey={reloadKey}
               zoom={zoom}
-              backgroundTheme={pptxBackgroundTheme}
+              backgroundTheme={readerTheme.surface === 'paper' ? 'light' : readerTheme.surface}
               onZoomStep={zoomStep}
               onLoadState={handleHiFiLoadState}
               readRange={readHiFiRange}
@@ -546,6 +554,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
         ) : oversized ? (
           hiFiFailed && (
             <PreviewFallbackState
+              theme={isReaderDark ? 'dark' : 'light'}
               icon={
                 <div className="w-16 h-16 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500 mb-4">
                   <FileTypeIcon node={pptxNode} className="w-[30px] h-[30px]" />
@@ -560,6 +569,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
           )
         ) : loadState === 'error' ? (
           <PreviewFallbackState
+            theme={isReaderDark ? 'dark' : 'light'}
             icon={<AppIcon name="error" size={24} className="text-rose-400 mb-2" />}
             title="未能渲染这份演示文稿"
             description={loadError || '文件已损坏或格式不受支持'}
@@ -612,7 +622,7 @@ export default function WorkbenchPptxPreview(): JSX.Element {
         {(oversized ? !hiFiFailed && !hiFi?.ready : !hiFi && loadState === 'loading') && (
           <div
             role="status"
-            className="absolute inset-0 flex items-center justify-center text-text-secondary text-body bg-slate-100/80 dark:bg-gray-900/80"
+            className="absolute inset-0 flex items-center justify-center text-text-secondary text-body bg-slate-100/80 reader-dark:bg-gray-900/80"
           >
             <AppIcon name="refresh" size={19} className="animate-spin mr-2" />
             正在加载预览…
@@ -695,5 +705,6 @@ export default function WorkbenchPptxPreview(): JSX.Element {
         </div>
       </div>
     </div>
+    </ReaderCanvasProvider>
   )
 }

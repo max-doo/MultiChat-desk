@@ -534,7 +534,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                         {provider.name}
                       </span>
                       {provider.isSubscription && (
-                        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-tiny text-primary">
+                        <span className="rounded bg-primary-fill/10 px-1.5 py-0.5 text-tiny text-primary">
                           订阅
                         </span>
                       )}
@@ -766,7 +766,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                           ? 'bg-gray-200 dark:bg-gray-700'
                           : provider.disabled
                             ? 'bg-gray-300 dark:bg-gray-600'
-                            : 'bg-primary'
+                            : 'bg-primary-fill'
                       }`}
                     >
                       <span
@@ -877,7 +877,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
               {providerOpen && (
                 <div className="space-y-1 border-t border-black/[0.05] px-3.5 py-2.5 dark:border-white/10">
                   {scopePromptProviderId === provider.id && (
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-caption">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary-fill/5 px-3 py-2 text-caption">
                       <span className="text-text-primary">
                         该供应商共有 <span className="font-mono font-medium">{provider.models.length}</span> 个模型，请选择测试范围：
                       </span>
@@ -886,7 +886,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                           <button
                             type="button"
                             onClick={() => startProviderModelsTest(provider.id, provFavModels)}
-                            className="rounded-md border border-primary/30 bg-white/80 px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10 dark:bg-white/10"
+                            className="rounded-md border border-primary/30 bg-white/80 px-2 py-1 font-medium text-primary transition-colors hover:bg-primary-fill/10 dark:bg-white/10"
                           >
                             仅测常用 ({provFavModels.length})
                           </button>
@@ -905,7 +905,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                           onClick={() =>
                             startProviderModelsTest(provider.id, provider.models, true)
                           }
-                          className="rounded-md bg-primary px-2 py-1 font-medium text-white transition-opacity hover:opacity-90"
+                          className="rounded-md bg-primary-fill px-2 py-1 font-medium text-white transition-opacity hover:opacity-90"
                         >
                           测全部 {provider.models.length} 个
                         </button>
@@ -954,7 +954,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                             {model.name}
                           </span>
                           {thinkingText && (
-                            <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-tiny text-primary">
+                            <span className="shrink-0 rounded bg-primary-fill/10 px-1.5 py-0.5 text-tiny text-primary">
                               {thinkingText}
                             </span>
                           )}
@@ -1151,7 +1151,7 @@ export function AgentProviderToolbar({ state }: { state: AgentProviderSettingsSt
           setEditingGateway(null)
           setGatewayModalOpen(true)
         }}
-        className="flex h-9 shrink-0 items-center gap-1 rounded-lg bg-primary px-3 text-label font-medium text-white shadow-soft transition-opacity hover:opacity-90"
+        className="flex h-9 shrink-0 items-center gap-1 rounded-lg bg-primary-fill px-3 text-label font-medium text-white shadow-soft transition-opacity hover:opacity-90"
       >
         <AppIcon name="add" size={14} />
         <span>添加供应商</span>

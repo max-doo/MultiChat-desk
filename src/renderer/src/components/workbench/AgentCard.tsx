@@ -932,10 +932,10 @@ function AgentCard({
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           {hasDeepResearch && (
-                            <AppIcon name="biotech" size={16} className="text-gray-400 hover:text-gray-600 transition-colors" title="深度研究" />
+                            <AppIcon name="biotech" size={16} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors" title="深度研究" />
                           )}
                           {hasImageGen && (
-                            <AppIcon name="image" size={16} className="text-gray-400 hover:text-gray-600 transition-colors" title="AI 生图" />
+                            <AppIcon name="image" size={16} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors" title="AI 生图" />
                           )}
                         </div>
                       </button>
@@ -958,9 +958,9 @@ function AgentCard({
                       handleSelectSession(effectiveForkOrigin.parentSessionId)
                     }
                   }}
-                  className={`shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-blue-50 dark:bg-primary/20 text-primary dark:text-blue-300 text-tiny font-semibold border border-blue-200/70 dark:border-primary/30 transition-colors ${
+                  className={`shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-blue-50 dark:bg-primary-fill/20 text-primary dark:text-blue-300 text-tiny font-semibold border border-blue-200/70 dark:border-primary/30 transition-colors ${
                     canJumpToParent
-                      ? 'hover:bg-blue-100 dark:hover:bg-primary/30 cursor-pointer'
+                      ? 'hover:bg-blue-100 dark:hover:bg-primary-fill/30 cursor-pointer'
                       : 'cursor-default opacity-80'
                   }`}
                   title={
@@ -1139,7 +1139,7 @@ function AgentCard({
                         className="group flex flex-col items-start p-3.5 rounded-xl border border-gray-200/80 dark:border-white/10 bg-white dark:bg-gray-800/80 hover:border-primary/40 hover:shadow-sm hover:-translate-y-0.5 transition-all text-left disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <div className="flex items-center justify-between w-full mb-2.5">
-                          <div className="w-7 h-7 rounded-lg bg-gray-50 dark:bg-gray-700/60 border border-gray-200/60 dark:border-white/10 flex items-center justify-center text-text-secondary group-hover:text-primary group-hover:bg-blue-50/80 dark:group-hover:bg-primary/15 transition-colors shadow-sm">
+                          <div className="w-7 h-7 rounded-lg bg-gray-50 dark:bg-gray-700/60 border border-gray-200/60 dark:border-white/10 flex items-center justify-center text-text-secondary group-hover:text-primary group-hover:bg-blue-50/80 dark:group-hover:bg-primary-fill/15 transition-colors shadow-sm">
                             <AppIcon name={item.icon} size={16} />
                           </div>
                           <AppIcon name="arrow_outward" size={14} className="text-gray-300 dark:text-gray-600 opacity-0 group-hover:opacity-100 group-hover:text-primary transition-all -translate-x-0.5 group-hover:translate-x-0" />

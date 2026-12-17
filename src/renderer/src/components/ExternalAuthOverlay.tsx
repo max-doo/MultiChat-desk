@@ -95,7 +95,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
       <div className="w-full max-w-sm space-y-3 rounded-2xl liquid-glass-modal p-5 text-center">
         {status.phase === 'waiting_browser' && (
           <>
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-primary-fill/10 text-primary">
               <AppIcon name="open_in_new" size={24} />
             </div>
             <div className="space-y-1">
@@ -116,7 +116,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
                 onClick={() => {
                   void handleFinish()
                 }}
-                className="flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 <AppIcon name="refresh" size={14} />
                 <span>我已登录，立即同步</span>
@@ -127,7 +127,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
                 onClick={() => {
                   void handleCancel()
                 }}
-                className="h-9 rounded-lg border border-gray-200 bg-sidebar px-4 text-body text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
+                className="h-9 rounded-lg border border-gray-200 bg-sidebar px-4 text-body text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
               >
                 取消
               </button>
@@ -137,7 +137,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
 
         {status.phase === 'extracting' && (
           <>
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-primary-fill/10 text-primary">
               <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
             </div>
             <div className="space-y-1">
@@ -151,7 +151,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
 
         {status.phase === 'success' && (
           <>
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
               <AppIcon name="check_circle" size={24} />
             </div>
             <div className="space-y-1">
@@ -165,7 +165,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
 
         {status.phase === 'error' && (
           <>
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-rose-500/10 text-rose-600">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400">
               <AppIcon name="error" size={24} />
             </div>
             <div className="space-y-1">
@@ -181,7 +181,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
                 onClick={() => {
                   void handleRetry()
                 }}
-                className="flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 <AppIcon name="open_in_new" size={14} />
                 <span>重新打开浏览器登录</span>
@@ -192,7 +192,7 @@ export default function ExternalAuthOverlay({ webviewRef }: ExternalAuthOverlayP
                 onClick={() => {
                   void handleCancel()
                 }}
-                className="h-9 rounded-lg border border-gray-200 bg-sidebar px-4 text-body text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5"
+                className="h-9 rounded-lg border border-gray-200 bg-sidebar px-4 text-body text-text-secondary transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
               >
                 关闭
               </button>

@@ -153,7 +153,7 @@ export function PreviewFallbackState({
         <button
           type="button"
           onClick={onAction}
-          className="h-9 px-4 rounded-lg bg-primary text-white hover:opacity-90 text-body font-medium flex items-center gap-2 shadow-sm transition-all"
+          className="h-9 px-4 rounded-lg bg-primary-fill text-white hover:opacity-90 text-body font-medium flex items-center gap-2 shadow-sm transition-all"
         >
           <AppIcon name={actionIcon} size={19} />
           <span>{actionLabel}</span>
@@ -185,7 +185,7 @@ export function PreviewMetaPill({
 }): JSX.Element {
   return (
     <div
-      className={`flex h-9 items-center gap-2 rounded-full border border-black/5 bg-white/85 px-2.5 text-label text-text-secondary shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-gray-900/80 ${className}`}
+      className={`flex h-9 items-center gap-2 rounded-full border border-black/5 bg-white/85 px-2.5 text-label text-text-secondary shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-gray-900/80 reader-dark:border-white/10 reader-dark:bg-gray-900/80 ${className}`}
       title={title}
     >
       {children}

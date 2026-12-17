@@ -256,7 +256,7 @@ function FreeWebPaneContentInner({
   const permissionQueue = useBrowserPermissionQueue(wcIdToTabRef, activeTab?.id)
 
   return (
-    <div ref={rootRef} className="relative flex-1 min-h-0 flex flex-col bg-white/60">
+    <div ref={rootRef} className="relative flex-1 min-h-0 flex flex-col bg-white/60 dark:bg-neutral-900">
       {/* ── 顶部标签条（复刻工作台文件标签栏行为模型） ── */}
       <WebTabStrip
         paneId={paneId}

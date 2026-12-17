@@ -63,14 +63,14 @@ export default function WorkbenchXlsxFormulaBar(props: WorkbenchXlsxFormulaBarPr
   const inputValue = draft?.text ?? baseText
 
   return (
-    <div className="h-8 px-3 flex items-center gap-2 shrink-0 backdrop-blur-md border-b bg-white/70 dark:bg-gray-800/70 border-black/5 dark:border-white/5 select-none">
+    <div className="h-8 px-3 flex items-center gap-2 shrink-0 backdrop-blur-md border-b bg-white/70 dark:bg-gray-800/70 reader-dark:bg-zinc-900/70 border-black/5 dark:border-white/5 reader-dark:border-white/5 select-none">
       <span
         className="w-16 shrink-0 text-center text-label text-text-secondary tabular-nums truncate"
         title={target ? '活动单元格' : undefined}
       >
         {target ? `${columnLetter(target.c)}${target.r + 1}` : ''}
       </span>
-      <div className="w-[1px] h-4 bg-black/10 dark:bg-white/10 shrink-0" />
+      <div className="w-[1px] h-4 bg-black/10 dark:bg-white/10 reader-dark:bg-white/10 shrink-0" />
       <button
         type="button"
         onClick={() => inputRef.current?.focus()}
@@ -89,7 +89,7 @@ export default function WorkbenchXlsxFormulaBar(props: WorkbenchXlsxFormulaBarPr
               event.preventDefault()
               setDraft(null)
             }}
-            className="w-6 h-6 flex items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary"
+            className="w-6 h-6 flex items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 hover:text-text-primary"
             title="取消"
             aria-label="取消编辑"
           >
@@ -101,7 +101,7 @@ export default function WorkbenchXlsxFormulaBar(props: WorkbenchXlsxFormulaBarPr
               event.preventDefault()
               commitDraft()
             }}
-            className="w-6 h-6 flex items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary"
+            className="w-6 h-6 flex items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 hover:text-text-primary"
             title="确认"
             aria-label="确认编辑"
           >
@@ -128,7 +128,7 @@ export default function WorkbenchXlsxFormulaBar(props: WorkbenchXlsxFormulaBarPr
         }}
         onBlur={commitDraft}
         spellCheck={false}
-        className="flex-1 min-w-0 h-6 px-1 rounded bg-transparent text-body text-text-primary outline-none focus:bg-black/[0.03] dark:focus:bg-white/[0.04] read-only:cursor-default"
+        className="flex-1 min-w-0 h-6 px-1 rounded bg-transparent text-body text-text-primary outline-none focus:bg-black/[0.03] dark:focus:bg-white/[0.04] reader-dark:focus:bg-white/[0.04] read-only:cursor-default"
       />
       {meta?.f === true && (
         <span className="shrink-0 text-label text-text-secondary whitespace-nowrap select-none">

@@ -39,12 +39,12 @@ export default function MindmapSourceChip({ source, stale = false, onOpenSource 
         size={13}
         className={`shrink-0 ${stale ? 'text-amber-500' : clickable ? 'text-primary' : 'text-gray-400'}`}
       />
-      <span className={`max-w-[200px] truncate ${stale ? 'text-amber-600 dark:text-amber-400 line-through' : clickable ? 'text-text-primary' : 'text-text-secondary'}`}>
+      <span className={`max-w-[200px] truncate ${stale ? 'text-amber-600 dark:text-amber-400 reader-dark:text-amber-400 line-through' : clickable ? 'text-text-primary' : 'text-text-secondary'}`}>
         {text}
       </span>
     </>
   )
-  const shell = 'rounded-full border border-black/[0.08] bg-white/90 shadow-sm backdrop-blur-sm h-7 px-2.5 flex items-center gap-1.5 text-caption'
+  const shell = 'rounded-full border border-black/[0.08] bg-white/90 dark:border-white/10 dark:bg-neutral-800/90 reader-dark:border-white/10 reader-dark:bg-neutral-800/90 shadow-sm backdrop-blur-sm h-7 px-2.5 flex items-center gap-1.5 text-caption'
   if (!clickable) {
     return (
       <span className={`${shell} select-none`} title={source}>

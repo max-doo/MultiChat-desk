@@ -59,7 +59,7 @@ import { requestEquationBlockEdit } from '../nodes/equationEditBus'
 import { bnBlockToIr, bnContentToPlainText, plainTextToBnInlines } from '../core/irBlockNote'
 import { serializeIrBlock } from '../core/irSerialize'
 import { MC_MARKDOWN_BLOCK_MIME, endMarkdownBlockDrag, startMarkdownBlockDrag } from '../blockDragState'
-import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
+import { useReaderScopeAttributes } from '../darkCanvasContext'
 
 /**
  * 侧菜单块操作菜单的 AI 功能接线契约（装配层注入，本文件不依赖 store/companion 模块——
@@ -188,10 +188,12 @@ export function buildSlashMenuItems(
  * 模块级稳定引用：React 按组件类型复用，避免每渲染重建组件树。
  */
 export function SlashMenuBody({ items, selectedIndex, onItemClick }: SuggestionMenuProps<SlashItem>): JSX.Element {
-  // slash 面板 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
-  const isDarkCanvas = useIsMarkdownDarkCanvas()
+  const readerAttributes = useReaderScopeAttributes()
   return (
-    <div className={`md-solid-menu min-w-[220px] max-w-[300px] max-h-[320px] overflow-y-auto rounded-xl p-1.5 select-none context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}>
+    <div
+      {...readerAttributes}
+      className="md-solid-menu min-w-[220px] max-w-[300px] max-h-[320px] overflow-y-auto rounded-xl p-1.5 select-none context-menu-animate"
+    >
       {items.length === 0 ? (
         <div className="py-6 text-center text-label text-text-secondary">未找到匹配项</div>
       ) : (
@@ -207,8 +209,8 @@ export function SlashMenuBody({ items, selectedIndex, onItemClick }: SuggestionM
               onClick={() => onItemClick?.(item)}
               className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
                 active
-                  ? 'bg-primary/10 text-primary'
-                  : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                  ? 'bg-primary-fill/10 text-primary'
+                  : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
               }`}
             >
               {item.icon}
@@ -622,8 +624,7 @@ function BlockActionMenu({
   const position = useMemo(() => computeMenuPosition(anchorRect), [anchorRect])
   const currentKey = blockConversionKey(block)
   const convertible = blockConvertible(block)
-  // 菜单 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
-  const isDarkCanvas = useIsMarkdownDarkCanvas()
+  const readerAttributes = useReaderScopeAttributes()
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent): void => {
@@ -652,7 +653,7 @@ function BlockActionMenu({
   }, [onClose, handleRef])
 
   const rowClass =
-    'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-body text-text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors'
+    'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-body text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 transition-colors'
 
   const runAndClose = (action: () => void) => () => {
     action()
@@ -677,13 +678,14 @@ function BlockActionMenu({
         ref={menuRef}
         role="menu"
         style={{ left: position.left, top: position.top, width: MENU_WIDTH }}
-        className={`md-solid-menu fixed z-[95] rounded-xl p-1.5 select-none context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}
+        {...readerAttributes}
+        className="md-solid-menu fixed z-[95] rounded-xl p-1.5 select-none context-menu-animate"
         // 菜单内按下不抢编辑器焦点（命令自身驱动编辑器语义）
         onMouseDown={(event) => event.preventDefault()}
       >
         {convertible && (
           /* 5 列 grid 自然流成两行（9 项 → 上行 5 / 下行 4），图标+文字组合保持可扫读 */
-          <div className="grid grid-cols-5 gap-1 pb-1.5 mb-1.5 border-b border-black/5 dark:border-white/10" onMouseEnter={dismissSubmenu}>
+          <div className="grid grid-cols-5 gap-1 pb-1.5 mb-1.5 border-b border-black/5 reader-dark:border-white/10" onMouseEnter={dismissSubmenu}>
           {BLOCK_CONVERSIONS.map((item) => {
             const active = item.key === currentKey
             return (
@@ -695,8 +697,8 @@ function BlockActionMenu({
                 onClick={runAndClose(() => onConvert(item.key))}
                 className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-lg transition-colors ${
                   active
-                    ? 'bg-primary/10 text-primary'
-                    : 'text-text-secondary hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary'
+                    ? 'bg-primary-fill/10 text-primary'
+                    : 'text-text-secondary hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary'
                 }`}
               >
                 {item.icon && <AppIcon name={item.icon} size={17} />}
@@ -709,7 +711,7 @@ function BlockActionMenu({
       {/* AI 功能区：整块内容作为输入，平铺在复制/剪切/删除之前（对齐划词右键菜单项集） */}
       {aiEntries && aiEntries.length > 0 && (
         <>
-          {convertible && <div className="my-1 border-t border-black/5 dark:border-white/10" />}
+          {convertible && <div className="my-1 border-t border-black/5 reader-dark:border-white/10" />}
           {aiEntries.map((item) => {
             // 自由工作台多目标：hover 展开二级目标菜单（点击不直接执行，避免目标歧义）；
             // 单/零目标或 legacy：点击直走 onSelectAi。判定在事件时实时取数（布局可变）。
@@ -719,7 +721,7 @@ function BlockActionMenu({
                 key={item.action}
                 type="button"
                 role="menuitem"
-                className={`${rowClass} ${aiSubmenu?.action === item.action ? 'bg-black/5 dark:bg-white/10' : ''}`}
+                className={`${rowClass} ${aiSubmenu?.action === item.action ? 'bg-black/5 reader-dark:bg-white/10' : ''}`}
                 onMouseEnter={(event) => {
                   if (!companion) return
                   const targets = companion.getTargets()
@@ -750,7 +752,7 @@ function BlockActionMenu({
               </button>
             )
           })}
-          <div className="my-1 border-t border-black/5 dark:border-white/10" />
+          <div className="my-1 border-t border-black/5 reader-dark:border-white/10" />
         </>
       )}
         <button type="button" role="menuitem" className={rowClass} onClick={runAndClose(onCopy)} onMouseEnter={dismissSubmenu}>
@@ -765,7 +767,7 @@ function BlockActionMenu({
           <AppIcon name="delete" size={16} className="text-text-secondary" />
           <span className="flex-1">删除</span>
         </button>
-        <div className="my-1 border-t border-black/5 dark:border-white/10" />
+        <div className="my-1 border-t border-black/5 reader-dark:border-white/10" />
         <button type="button" role="menuitem" className={rowClass} onClick={runAndClose(() => onInsert(true))} onMouseEnter={dismissSubmenu}>
           <AppIcon name="arrow_up_to_line" size={16} className="text-text-secondary" />
           <span className="flex-1">在上方添加块</span>
@@ -782,7 +784,8 @@ function BlockActionMenu({
           ref={submenuRef}
           role="menu"
           style={{ left: submenuLeft, top: Math.max(VIEWPORT_MARGIN, Math.min(aiSubmenu.top - 4, window.innerHeight - (aiSubmenu.targets.length * 44 + 60))) }}
-          className={`md-solid-menu fixed z-[96] rounded-xl p-1.5 select-none context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}
+          {...readerAttributes}
+          className="md-solid-menu fixed z-[96] rounded-xl p-1.5 select-none context-menu-animate"
           onMouseDown={(event) => event.preventDefault()}
         >
           <div style={{ width: SUBMENU_WIDTH }}>
@@ -791,7 +794,7 @@ function BlockActionMenu({
                 key={target.paneId}
                 type="button"
                 role="menuitem"
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-black/5 reader-dark:hover:bg-white/10 transition-colors"
                 onMouseEnter={() => companion?.hoverPane?.(target.paneId)}
                 onMouseLeave={() => companion?.hoverPane?.(null)}
                 onClick={() => {
@@ -815,11 +818,11 @@ function BlockActionMenu({
             ))}
             {companion?.fillUnified && aiSubmenu.targets.filter((t) => t.kind === 'ai').length >= 2 && (
               <>
-                <div className="my-1 border-t border-black/5 dark:border-white/10" />
+                <div className="my-1 border-t border-black/5 reader-dark:border-white/10" />
                 <button
                   type="button"
                   role="menuitem"
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-primary hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-primary hover:bg-black/5 reader-dark:hover:bg-white/10 transition-colors"
                   onClick={() => {
                     const text = getAiText?.() ?? ''
                     if (text) companion.fillUnified?.(aiSubmenu.action, text)
@@ -983,8 +986,8 @@ function MarkdownSideMenu(): JSX.Element | null {
         data-mc-block-id={block.id ?? ''}
         className={`h-6 flex items-center rounded-md border shadow-sm backdrop-blur-sm transition-colors select-none ${
           menuOpen
-            ? 'border-black/[0.16] bg-black/[0.06] dark:border-white/25 dark:bg-white/10'
-            : 'border-black/[0.08] bg-white/90 hover:border-black/[0.14] hover:bg-white dark:border-white/10 dark:bg-gray-800/90 dark:hover:border-white/20 dark:hover:bg-gray-800'
+            ? 'border-black/[0.16] bg-black/[0.06] reader-dark:border-white/25 reader-dark:bg-white/10'
+            : 'border-black/[0.08] bg-white/90 hover:border-black/[0.14] hover:bg-white reader-dark:border-white/10 reader-dark:bg-gray-800/90 reader-dark:hover:border-white/20 reader-dark:hover:bg-gray-800'
         } cursor-grab active:cursor-grabbing`}
         onClick={() => {
           if (menuOpen) {

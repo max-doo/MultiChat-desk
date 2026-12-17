@@ -86,7 +86,7 @@ export function AgentSessionNamingAction({
       <button
         type="button"
         onClick={goToSettings}
-        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/5 px-3 text-label font-medium text-primary transition-colors hover:bg-primary/10"
+        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-primary/20 bg-primary-fill/5 px-3 text-label font-medium text-primary transition-colors hover:bg-primary-fill/10"
         title={loading ? '设置或检查会话命名模型' : '前往设置会话命名模型'}
       >
         <AppIcon name="settings" size={14} />

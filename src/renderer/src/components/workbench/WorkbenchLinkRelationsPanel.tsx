@@ -81,7 +81,7 @@ function RelationRow({
   return (
     // 字号与笔记属性面板对齐（text-body）；chip 图标是 em 尺寸会同步缩小
     <div className="flex items-start gap-3 rounded-md -mx-1 px-1 py-0.5 text-body">
-      <div className="flex items-center gap-1.5 w-32 shrink-0 pt-[3px] text-body text-gray-500 dark:text-gray-400">
+      <div className="flex items-center gap-1.5 w-32 shrink-0 pt-[3px] text-body text-gray-500 dark:text-gray-400 reader-dark:text-gray-400">
         <AppIcon name={icon} size={15} className="opacity-60" />
         <span className="truncate">{label}</span>
         <span className="text-caption opacity-70">{items.length}</span>
@@ -176,7 +176,7 @@ export default function WorkbenchLinkRelationsPanel(): JSX.Element | null {
 
   return (
     <div className="mb-4" data-link-relations-panel="true">
-      <div className="mb-1 border-t border-black/5 dark:border-white/5" />
+      <div className="mb-1 border-t border-black/5 dark:border-white/5 reader-dark:border-white/5" />
       {outgoing.length > 0 && (
         <RelationRow icon="arrow_outward" label="引用" items={outgoing} />
       )}

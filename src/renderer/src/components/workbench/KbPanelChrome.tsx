@@ -153,7 +153,7 @@ export function KbPrimaryPanelActions({ darkChrome = false }: { darkChrome?: boo
           type="button"
           onClick={() => toggleSecondaryOpen()}
           className={`w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 ${
-            secondaryExpanded ? 'text-primary bg-primary/10' : btnBase
+            secondaryExpanded ? 'text-primary bg-primary-fill/10' : btnBase
           }`}
           title={secondaryExpanded ? '收起副侧边栏（面板保活）' : '展开副侧边栏'}
           aria-label={secondaryExpanded ? '收起副侧边栏' : '展开副侧边栏'}

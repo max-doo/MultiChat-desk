@@ -56,7 +56,7 @@ export default function WorkbenchDocxCard(): JSX.Element {
         <button
           type="button"
           onClick={handleOpen}
-          className="mt-5 h-9 px-4 rounded-lg bg-primary text-white hover:opacity-90 text-body font-medium flex items-center gap-1.5 shadow-sm transition-colors"
+          className="mt-5 h-9 px-4 rounded-lg bg-primary-fill text-white hover:opacity-90 text-body font-medium flex items-center gap-1.5 shadow-sm transition-colors"
         >
           <AppIcon name="open_in_new" size={19} />
           <span>用本地默认应用打开</span>

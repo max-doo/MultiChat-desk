@@ -958,6 +958,11 @@ export class BackupService {
     let configKeysWritten = 0
     try {
       const configParsed = JSON.parse((await this.archiveBuffer(zip, 'config.json')).toString('utf8')) as Record<string, unknown>
+      // 旧备份没有迁移版本键时，清除本机版本键，让随后的主题服务重载
+      // 按旧安装规则把其中的显式 light 迁移一次。预览必须保持只读。
+      if (!('workbench_readerThemeAutoVersion' in configParsed)) {
+        this.store.delete('workbench_readerThemeAutoVersion')
+      }
       for (const key of BACKUP_CONFIG_WHITELIST) {
         if (!(key in configParsed)) continue
         let value = configParsed[key]

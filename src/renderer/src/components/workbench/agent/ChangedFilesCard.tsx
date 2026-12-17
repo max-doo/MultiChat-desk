@@ -402,7 +402,7 @@ export function ChangedFilesCard({
                               ? '文件已被外部修改，无法安全撤销'
                               : '仅撤销此文件的修改'
                         }
-                        className="shrink-0 rounded p-1 text-text-secondary transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-text-secondary dark:hover:bg-rose-500/10"
+                              className="shrink-0 rounded p-1 text-text-secondary transition-colors hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-text-secondary dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
                       >
                         {rowBusy ? (
                           <AppIcon name="progress_activity" size={12} className="animate-spin" />

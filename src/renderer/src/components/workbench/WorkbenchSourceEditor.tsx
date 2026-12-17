@@ -48,6 +48,8 @@ import {
   type FenceRegion
 } from './markdown/plugins/sourceFenceHighlight'
 import { useWorkbenchStore } from '../../store/workbenchStore'
+import { useAppearanceStore } from '../../store/appearanceStore'
+import { resolveReaderTheme } from '../../../../shared/utils/readerTheme'
 import { readEditorScroll, rememberEditorScroll } from './workbenchEditorScroll'
 import { useGitLineDiff } from '../../hooks/useGitLineDiff'
 import {
@@ -465,7 +467,9 @@ const WorkbenchSourceEditor = forwardRef<
     propValue === undefined ? s.activeFileReadOnly : false
   )
   const markdownBackgroundTheme = useWorkbenchStore((s) => s.markdownBackgroundTheme)
-  const isDark = markdownBackgroundTheme === 'dark'
+  const appTheme = useAppearanceStore((s) => s.resolvedTheme)
+  const readerTheme = resolveReaderTheme(markdownBackgroundTheme, appTheme)
+  const isDark = readerTheme.mode === 'dark'
   const gitDiff = useGitLineDiff(value)
   // flusher 是真实 store 的单槽：隐藏保活视图不得注册/注销——
   // 切换时新旧视图的 effect 次序不稳定，无身份守卫会串掉当前文件的槽位（保活 2.4）。
@@ -907,8 +911,10 @@ const WorkbenchSourceEditor = forwardRef<
 
   return (
     <div
-      className="workbench-source-editor wb-reader-canvas flex-1 flex overflow-hidden bg-white dark:bg-[#1E1E1E] font-mono text-body transition-colors duration-150"
-      data-reader-canvas={markdownBackgroundTheme}
+      className="workbench-source-editor wb-reader-canvas flex-1 flex overflow-hidden bg-white reader-dark:bg-[#1E1E1E] font-mono text-body transition-colors duration-150"
+      data-reader-scope=""
+      data-reader-theme={readerTheme.mode}
+      data-reader-canvas={readerTheme.surface}
     >
       <div
         ref={hostRef}

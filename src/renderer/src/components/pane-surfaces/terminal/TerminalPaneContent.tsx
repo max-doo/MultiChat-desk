@@ -833,7 +833,7 @@ function TerminalTabsMenu({
                   }}
                   className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-label transition-colors ${
                     isActive
-                      ? 'bg-primary/10 text-primary font-medium'
+                      ? 'bg-primary-fill/10 text-primary font-medium'
                       : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
                   }`}
                 >

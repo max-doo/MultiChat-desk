@@ -59,7 +59,7 @@ function OmniboxDropdownInner({ state, anchorRect }: OmniboxDropdownProps): JSX.
 
   const rowClass = (selected: boolean): string =>
     `group w-full flex items-center gap-2 px-2.5 h-8 text-left cursor-pointer select-none ${
-      selected ? 'bg-primary/10' : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+      selected ? 'bg-primary-fill/10' : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
     }`
 
   const width = Math.max(200, anchorRect.right - anchorRect.left)
@@ -90,7 +90,7 @@ function OmniboxDropdownInner({ state, anchorRect }: OmniboxDropdownProps): JSX.
             }
           }}
         >
-          <span className="w-[14px] h-[14px] shrink-0 flex items-center justify-center text-gray-500">
+          <span className="w-[14px] h-[14px] shrink-0 flex items-center justify-center text-gray-500 dark:text-gray-400">
             <AppIcon name={state.defaultIsUrl ? 'public' : 'search'} size={13} />
           </span>
           <span className="flex-1 min-w-0 truncate text-label text-gray-800 dark:text-gray-200 font-mono">

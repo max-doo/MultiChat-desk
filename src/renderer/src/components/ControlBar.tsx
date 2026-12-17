@@ -16,7 +16,7 @@ function DebateRoundStepper(): JSX.Element {
         <button
           onClick={() => setDebateTotalRounds(totalRounds - 1)}
           disabled={disabled}
-          className="w-7 h-7 rounded-full glass-panel shadow-soft flex items-center justify-center border border-transparent hover:border-blue-200 disabled:cursor-not-allowed"
+          className="w-7 h-7 rounded-full glass-panel shadow-soft flex items-center justify-center border border-transparent hover:border-blue-200 dark:hover:border-blue-400/30 disabled:cursor-not-allowed"
         >
           <AppIcon name="remove" size={16} />
         </button>
@@ -32,7 +32,7 @@ function DebateRoundStepper(): JSX.Element {
         <button
           onClick={() => setDebateTotalRounds(totalRounds + 1)}
           disabled={disabled}
-          className="w-7 h-7 rounded-full glass-panel shadow-soft flex items-center justify-center border border-transparent hover:border-blue-200 disabled:cursor-not-allowed"
+          className="w-7 h-7 rounded-full glass-panel shadow-soft flex items-center justify-center border border-transparent hover:border-blue-200 dark:hover:border-blue-400/30 disabled:cursor-not-allowed"
         >
           <AppIcon name="add" size={16} />
         </button>
@@ -565,8 +565,8 @@ const ControlBar = forwardRef<ControlBarRef, ControlBarProps>(
                 >
                   <span
                     className={`flex items-center justify-center w-10 h-10 rounded-full border shadow-soft transition-all duration-200 ${isImageGeneration
-                      ? 'bg-blue-50/80 text-primary border-blue-200 scale-105 glass-panel'
-                      : 'glass-panel border-transparent group-hover:bg-blue-50/50 group-hover:text-primary group-hover:border-blue-200'
+                      ? 'bg-blue-50/80 text-primary border-blue-200 scale-105 glass-panel dark:border-blue-400/30 dark:bg-blue-500/15 dark:text-blue-300'
+                      : 'glass-panel border-transparent group-hover:bg-blue-50/50 group-hover:text-primary group-hover:border-blue-200 dark:group-hover:border-blue-400/30 dark:group-hover:bg-blue-500/10 dark:group-hover:text-blue-300'
                       }`}
                   >
                     <AppIcon name="image" size={24} />
@@ -655,10 +655,10 @@ const ControlBar = forwardRef<ControlBarRef, ControlBarProps>(
                 >
                   <span
                     className={`flex items-center justify-center w-10 h-10 rounded-full border shadow-soft transition-all duration-200 ${isDeepResearch
-                      ? 'bg-blue-50/80 text-primary border-blue-200 scale-105 glass-panel'
+                      ? 'bg-blue-50/80 text-primary border-blue-200 scale-105 glass-panel dark:border-blue-400/30 dark:bg-blue-500/15 dark:text-blue-300'
                       : isActivatingResearch
-                        ? 'glass-panel border-gray-200 animate-pulse text-text-primary'
-                        : 'glass-panel border-transparent group-hover:bg-blue-50/50 group-hover:text-primary group-hover:border-blue-200'
+                        ? 'glass-panel border-gray-200 animate-pulse text-text-primary dark:border-white/15'
+                        : 'glass-panel border-transparent group-hover:bg-blue-50/50 group-hover:text-primary group-hover:border-blue-200 dark:group-hover:border-blue-400/30 dark:group-hover:bg-blue-500/10 dark:group-hover:text-blue-300'
                       }`}
                   >
                     <AppIcon name={(isActivatingResearch || isCancellingResearch) ? 'sync' : 'biotech'} size={24} className={`text-2xl ${(isActivatingResearch || isCancellingResearch) ? 'animate-spin' : ''}`} />
@@ -674,7 +674,7 @@ const ControlBar = forwardRef<ControlBarRef, ControlBarProps>(
                   disabled={isNewChatLoading}
                   className="flex flex-col items-center justify-center gap-2 text-xs font-medium text-text-secondary hover:text-primary group transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <span className="flex items-center justify-center w-10 h-10 glass-panel shadow-soft rounded-full group-hover:bg-blue-50/50 group-hover:text-primary border border-transparent group-hover:border-blue-200 transition-all duration-200">
+                  <span className="flex items-center justify-center w-10 h-10 glass-panel shadow-soft rounded-full group-hover:bg-blue-50/50 group-hover:text-primary border border-transparent group-hover:border-blue-200 dark:group-hover:border-blue-400/30 dark:group-hover:bg-blue-500/10 dark:group-hover:text-blue-300 transition-all duration-200">
                     <AppIcon name={isNewChatLoading ? 'sync' : 'add'} size={24} className={`text-2xl ${isNewChatLoading ? 'animate-spin' : ''}`} />
                   </span>
                   开启新对话
@@ -690,7 +690,7 @@ const ControlBar = forwardRef<ControlBarRef, ControlBarProps>(
             <DebateModePanel showNotification={showNotification} />
           ) : (
             <div
-              className={`relative flex-grow min-w-0 flex gap-4 p-3 rounded-[24px] glass-panel-heavy shadow-float focus-within:border-gray-200 focus-within:ring-1 focus-within:ring-gray-200 ${isFileDragOver ? 'border-primary/70 ring-2 ring-primary/30 bg-blue-50/50' : ''
+              className={`relative flex-grow min-w-0 flex gap-4 p-3 rounded-[24px] glass-panel-heavy shadow-float focus-within:border-gray-200 focus-within:ring-1 focus-within:ring-gray-200 dark:focus-within:border-white/15 dark:focus-within:ring-white/10 ${isFileDragOver ? 'border-primary/70 ring-2 ring-primary/30 bg-blue-50/50 dark:bg-blue-500/10' : ''
                 } ${message.trim() && !textInserted ? 'items-start' : 'items-center'}`}
               onDragEnter={(event) => {
                 if (!hasFileInDragEvent(event)) return
@@ -720,10 +720,10 @@ const ControlBar = forwardRef<ControlBarRef, ControlBarProps>(
               {/* 通知弹窗 - 在输入框上方居中显示 */}
               {notification && (
                 <div className={`absolute bottom-full left-1/2 transform -translate-x-1/2 mb-3 px-4 py-2.5 rounded-xl text-sm font-medium flex items-center gap-2 shadow-float z-50 notification-popup backdrop-blur-md transition-all ${notification.type === 'success'
-                  ? 'bg-white/90 border border-green-200 text-green-700'
+                  ? 'bg-white/90 border border-green-200 text-green-700 dark:border-green-500/30 dark:bg-neutral-800/95 dark:text-green-300'
                   : notification.type === 'error'
-                    ? 'bg-white/90 border border-red-200 text-red-700'
-                    : 'bg-white/90 border border-blue-200 text-blue-700'
+                    ? 'bg-white/90 border border-red-200 text-red-700 dark:border-red-500/30 dark:bg-neutral-800/95 dark:text-red-300'
+                    : 'bg-white/90 border border-blue-200 text-blue-700 dark:border-blue-500/30 dark:bg-neutral-800/95 dark:text-blue-300'
                   }`}>
                   <AppIcon
                     name={notification.type === 'success' ? 'check_circle' : notification.type === 'error' ? 'error' : 'info'}
@@ -777,7 +777,7 @@ const ControlBar = forwardRef<ControlBarRef, ControlBarProps>(
                 <button
                   onClick={handleCancel}
                   disabled={isSending}
-                  className="px-3 py-1.5 rounded-xl bg-gray-200 text-gray-600 hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm flex-shrink-0 self-end"
+                  className="px-3 py-1.5 rounded-xl bg-gray-200 text-gray-600 hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm flex-shrink-0 self-end dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15"
                   title="取消发送，清空所有输入框"
                 >
                   取消
@@ -790,9 +790,9 @@ const ControlBar = forwardRef<ControlBarRef, ControlBarProps>(
                 disabled={!message.trim() || isSending}
                 className={`rounded-full disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex-shrink-0 self-end ${message.trim()
                   ? textInserted
-                    ? 'bg-primary text-white hover:opacity-90 px-3 py-3'
-                    : 'bg-primary text-white hover:opacity-90 h-12 w-12 p-3'
-                  : 'h-12 w-12 bg-gray-100 hover:bg-gray-200 text-text-secondary p-3'
+                    ? 'bg-primary-fill text-white hover:opacity-90 px-3 py-3'
+                    : 'bg-primary-fill text-white hover:opacity-90 h-12 w-12 p-3'
+                  : 'h-12 w-12 bg-gray-100 hover:bg-gray-200 text-text-secondary p-3 dark:bg-white/10 dark:hover:bg-white/15'
                   }`}
                 title={textInserted ? '点击发送消息' : message.trim() ? '点击输入文字到所有模型' : '输入消息后点击发送'}
               >
@@ -810,7 +810,7 @@ const ControlBar = forwardRef<ControlBarRef, ControlBarProps>(
             </div>
           )}
 
-          {historySaveError && <button className="text-sm text-red-600" title={historySaveError} onClick={() => void useAppStore.getState().retryHistorySave()}>历史保存失败，点击重试</button>}
+          {historySaveError && <button className="text-sm text-red-600 dark:text-red-300" title={historySaveError} onClick={() => void useAppStore.getState().retryHistorySave()}>历史保存失败，点击重试</button>}
           {/* 右侧：生成总结 / 裁判评析按钮 */}
           {(() => {
             const debateDisabled = productMode === 'debate' && debateState.phase !== 'finished'
@@ -831,8 +831,8 @@ const ControlBar = forwardRef<ControlBarRef, ControlBarProps>(
             disabled={summaryDisabled}
             className={`flex-shrink-0 px-4 py-2 text-sm font-bold rounded-[24px] shadow-soft transition-opacity whitespace-nowrap flex items-center gap-2 ${
               summaryDisabled
-                ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                : 'bg-primary text-white hover:opacity-90'
+                ? 'bg-gray-200 text-gray-400 cursor-not-allowed dark:bg-white/10 dark:text-gray-500'
+                : 'bg-primary-fill text-white hover:opacity-90'
             }`}
           >
             <AppIcon name={productMode === 'debate' ? 'gavel' : isImageGeneration ? 'download' : 'auto_awesome'} size={20} />

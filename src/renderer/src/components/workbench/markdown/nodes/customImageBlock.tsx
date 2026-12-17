@@ -72,7 +72,7 @@ export function CustomImageRender(props: ReactCustomBlockRenderProps<typeof cust
       data-mc-image-title={title}
     >
       {loadError ? (
-        <div className="flex select-none items-center gap-2 rounded-lg border border-dashed border-red-300 bg-red-50 px-4 py-3 text-body text-red-600 dark:border-red-700 dark:bg-red-950/30 dark:text-red-400">
+        <div className="flex select-none items-center gap-2 rounded-lg border border-dashed border-red-300 bg-red-50 px-4 py-3 text-body text-red-600 reader-dark:border-red-700 reader-dark:bg-red-950/30 reader-dark:text-red-400">
           <AppIcon name="broken_image" size={19} />
           <span>图片加载失败: {src}</span>
         </div>
@@ -81,18 +81,18 @@ export function CustomImageRender(props: ReactCustomBlockRenderProps<typeof cust
           src={thumb}
           alt={alt}
           title={title}
-          className="h-auto max-w-full cursor-default rounded-lg border border-black/10 shadow-sm dark:border-white/10"
+          className="h-auto max-w-full cursor-default rounded-lg border border-black/10 shadow-sm reader-dark:border-white/10"
           draggable={false}
         />
       ) : (
-        <div className="flex items-center gap-2 rounded-lg border border-black/10 bg-black/5 px-4 py-6 text-body text-text-secondary dark:border-white/10 dark:bg-white/5">
+        <div className="flex items-center gap-2 rounded-lg border border-black/10 bg-black/5 px-4 py-6 text-body text-text-secondary reader-dark:border-white/10 reader-dark:bg-white/5">
           <AppIcon name="image" size={19} className="animate-pulse" />
           <span>加载中…</span>
         </div>
       )}
 
       {/* 路径标签（非交互）；悬停工具条（灯箱/外部打开按钮）由交互层重建 */}
-      <div className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-1 text-caption text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 dark:bg-gray-900/80">
+      <div className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-1 text-caption text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 reader-dark:bg-gray-900/80">
         <span className="max-w-[200px] truncate px-1 font-mono" title={src}>
           {sourceKind === 'data' ? '内嵌图片' : src}
         </span>

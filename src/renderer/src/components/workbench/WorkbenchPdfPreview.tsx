@@ -6,6 +6,9 @@ import FileTypeIcon from './FileTypeIcon'
 import WorkbenchSendToAiButton from './WorkbenchSendToAiButton'
 import WorkbenchPdfViewer from './WorkbenchPdfViewer'
 import WorkbenchReaderThemePicker from './WorkbenchReaderThemePicker'
+import { useAppearanceStore } from '../../store/appearanceStore'
+import { resolveReaderTheme } from '../../../../shared/utils/readerTheme'
+import { ReaderCanvasProvider } from './markdown/darkCanvasContext'
 import {
   PreviewFallbackState,
   PreviewHeader,
@@ -22,7 +25,9 @@ export default function WorkbenchPdfPreview(): JSX.Element {
   const revealFile = useWorkbenchStore((s) => s.revealFile)
   const pdfBackgroundTheme = useWorkbenchStore((s) => s.pdfBackgroundTheme)
   const setPdfBackgroundTheme = useWorkbenchStore((s) => s.setPdfBackgroundTheme)
-  const isDark = pdfBackgroundTheme === 'dark'
+  const appTheme = useAppearanceStore((s) => s.resolvedTheme)
+  const readerTheme = resolveReaderTheme(pdfBackgroundTheme, appTheme)
+  const isDark = readerTheme.mode === 'dark'
 
   const [reloadKey, setReloadKey] = useState(0)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -59,15 +64,11 @@ export default function WorkbenchPdfPreview(): JSX.Element {
 
   const headerIconBtnClass = isDark
     ? 'w-8 h-8 flex items-center justify-center rounded-md hover:bg-white/10 text-[#D4D4D4] hover:text-white transition-colors'
-    : 'w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-text-primary transition-colors'
+    : 'w-8 h-8 flex items-center justify-center rounded-md hover:bg-black/5 reader-dark:hover:bg-white/10 hover:text-text-primary transition-colors'
 
   return (
-    <div
-      className={`flex-1 h-full flex flex-col overflow-hidden ${
-        isDark ? 'dark bg-[#1E1E1E]' : 'bg-slate-100 dark:bg-gray-900'
-      }`}
-      data-reader-theme={isDark ? 'dark' : undefined}
-    >
+    <ReaderCanvasProvider theme={readerTheme}>
+    <div className={`reader-canvas-surface flex-1 h-full flex flex-col overflow-hidden ${isDark ? 'bg-[#1E1E1E]' : ''}`} data-reader-scope="" data-reader-theme={readerTheme.mode} data-reader-canvas={readerTheme.surface}>
       <PreviewHeader
         theme={isDark ? 'dark' : 'light'}
         left={
@@ -95,7 +96,7 @@ export default function WorkbenchPdfPreview(): JSX.Element {
               onChange={setPdfBackgroundTheme}
             />
 
-            <div className={`h-5 w-px mx-0.5 ${isDark ? 'bg-white/10' : 'bg-black/10 dark:bg-white/10'}`} />
+            <div className={`h-5 w-px mx-0.5 ${isDark ? 'bg-white/10' : 'bg-black/10 reader-dark:bg-white/10'}`} />
 
             <button
               type="button"
@@ -131,7 +132,7 @@ export default function WorkbenchPdfPreview(): JSX.Element {
         }
       />
 
-      <div className="flex-1 w-full h-full relative overflow-hidden bg-gray-200 dark:bg-[#141414]">
+      <div className="reader-canvas-surface flex-1 w-full h-full relative overflow-hidden">
         {activeFileOversized ? (
           <PreviewFallbackState
             theme={isDark ? 'dark' : 'light'}
@@ -169,7 +170,7 @@ export default function WorkbenchPdfPreview(): JSX.Element {
             fileSize={activeFileSize}
             reloadKey={reloadKey}
             zoom={zoom}
-            backgroundTheme={pdfBackgroundTheme}
+            backgroundTheme={readerTheme.surface === 'paper' ? 'light' : readerTheme.surface}
             onZoomStep={zoomStep}
             onLoadState={handleLoadState}
           />
@@ -185,5 +186,6 @@ export default function WorkbenchPdfPreview(): JSX.Element {
         </div>
       </div>
     </div>
+    </ReaderCanvasProvider>
   )
 }

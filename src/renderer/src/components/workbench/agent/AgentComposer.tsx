@@ -494,7 +494,7 @@ export function AgentComposer(): JSX.Element {
     <footer className="agent-composer px-5 pb-3 pt-0 shrink-0 bg-transparent relative">
       {modelSwitchNotice && (
         <div className="mb-2 flex justify-end">
-          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-blue-200/80 bg-blue-50/90 px-2.5 py-1 text-caption text-blue-700 dark:border-primary/30 dark:bg-primary/15 dark:text-blue-300">
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-blue-200/80 bg-blue-50/90 px-2.5 py-1 text-caption text-blue-700 dark:border-primary/30 dark:bg-primary-fill/15 dark:text-blue-300">
             <AppIcon name="auto_awesome" size={12} className="shrink-0" />
             <span className="truncate">{modelSwitchNotice.text}</span>
             <button
@@ -562,7 +562,7 @@ export function AgentComposer(): JSX.Element {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => applySkill(skill)}
                 className={`w-full text-left px-3 py-1.5 flex items-center gap-2 transition-colors ${
-                  idx === skillIndex ? 'bg-blue-50/80 dark:bg-primary/15' : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
+                  idx === skillIndex ? 'bg-blue-50/80 dark:bg-primary-fill/15' : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
                 }`}
               >
                 <AppIcon name="bolt" size={14} className="shrink-0 text-primary" />
@@ -591,7 +591,7 @@ export function AgentComposer(): JSX.Element {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => applyAtMention(node)}
                 className={`w-full text-left px-3 py-1.5 flex items-center gap-2 transition-colors ${
-                  idx === atIndex ? 'bg-blue-50/80 dark:bg-primary/15' : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
+                  idx === atIndex ? 'bg-blue-50/80 dark:bg-primary-fill/15' : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
                 }`}
               >
                 {node.isDirectory ? (
@@ -721,7 +721,7 @@ export function AgentComposer(): JSX.Element {
                           key={mode}
                           className={`w-full rounded-lg flex items-center justify-between transition-colors ${
                             isCurrent
-                              ? 'bg-blue-50/75 dark:bg-primary/15 font-medium'
+                              ? 'bg-blue-50/75 dark:bg-primary-fill/15 font-medium'
                               : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
                           }`}
                         >
@@ -736,7 +736,7 @@ export function AgentComposer(): JSX.Element {
                             <div
                               className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
                                 mode === 'auto'
-                                  ? 'bg-blue-50 text-primary dark:bg-primary/15'
+                                  ? 'bg-blue-50 text-primary dark:bg-primary-fill/15'
                                   : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400'
                               }`}
                             >
@@ -850,7 +850,7 @@ export function AgentComposer(): JSX.Element {
                     void abort()
                   }
                 }}
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary hover:opacity-90 text-white"
+                className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary-fill hover:opacity-90 text-white"
                 title={
                   hasComposerDraft
                     ? hasActiveModel
@@ -873,7 +873,7 @@ export function AgentComposer(): JSX.Element {
                   if (hasActiveModel) void continueTask()
                   else requestOpenModelPicker()
                 }}
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary hover:opacity-90 text-white"
+                className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm shrink-0 bg-primary-fill hover:opacity-90 text-white"
                 title={
                   hasActiveModel
                     ? `继续未完成的任务（使用 ${modelLabel}）`
@@ -891,7 +891,7 @@ export function AgentComposer(): JSX.Element {
                   !isWorkspaceReady || !hasComposerDraft
                     ? 'bg-slate-200 text-slate-400 cursor-not-allowed dark:bg-white/10 dark:text-slate-500'
                     : hasActiveModel
-                      ? 'bg-primary hover:opacity-90 text-white'
+                      ? 'bg-primary-fill hover:opacity-90 text-white'
                       : 'bg-slate-200 text-slate-500 hover:bg-slate-300 dark:bg-white/10 dark:text-slate-400 dark:hover:bg-white/15'
                 }`}
                 title={hasActiveModel ? '发送消息' : '请先选择模型'}

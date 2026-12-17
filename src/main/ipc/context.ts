@@ -15,6 +15,7 @@ import type { AgentSessionService } from '../services/AgentSessionService'
 import type { TerminalService } from '../services/TerminalService'
 import type { TaskSplitService } from '../services/TaskSplitService'
 import type { AnnotationChangedEvent } from '../../shared/types/annotations'
+import type { AppThemeService } from '../services/AppThemeService'
 
 /**
  * IPC 域注册上下文：编排器（ipcHandlers.ts）一次性构建，注入各域注册函数。
@@ -46,6 +47,7 @@ export interface IpcContext {
     legacyMigration: LegacyMigrationService
     historyManager: HistoryManager
     backupService: BackupService
+    appThemeService: AppThemeService
 
     // ---- 跨域广播与写入门控 ----
     // notesChanged：workbench 域约 10 处 handler 也消费，故进 context 而非随域私藏

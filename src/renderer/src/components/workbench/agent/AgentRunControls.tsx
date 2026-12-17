@@ -76,7 +76,7 @@ export function AgentRunControls({
                     dismissForkToast()
                     handleSelectSession(forkToast.parentSessionId!)
                   }}
-                  className="px-2 py-0.5 rounded-full bg-primary/10 hover:bg-primary/20 text-primary dark:text-blue-300 font-medium transition-colors shrink-0"
+                  className="px-2 py-0.5 rounded-full bg-primary-fill/10 hover:bg-primary-fill/20 text-primary dark:text-blue-300 font-medium transition-colors shrink-0"
                 >
                   回原对话
                 </button>
@@ -103,7 +103,7 @@ export function AgentRunControls({
                   className="inline-flex items-center gap-1.5 min-w-0 hover:text-primary dark:hover:text-blue-300 transition-colors"
                   title={`返回「${approvalReturnOrigin.fromTitle}」`}
                 >
-                  <span className="w-4 h-4 rounded-full bg-primary/10 text-primary dark:bg-primary/20 dark:text-blue-300 flex items-center justify-center shrink-0">
+                  <span className="w-4 h-4 rounded-full bg-primary-fill/10 text-primary dark:bg-primary-fill/20 dark:text-blue-300 flex items-center justify-center shrink-0">
                     <AppIcon name="arrow_back" size={12} />
                   </span>
                   <span className="font-medium truncate max-w-[200px]">
@@ -182,7 +182,7 @@ export function AgentRunControls({
                   )
                 }
                 disabled={rewindBusy}
-                className="h-9 rounded-lg bg-primary px-4 text-body font-medium text-white transition-colors hover:bg-primary/80 disabled:opacity-50"
+                className="h-9 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-colors hover:bg-primary-fill/80 disabled:opacity-50"
               >
                 {rewindBusy
                   ? '正在撤回…'

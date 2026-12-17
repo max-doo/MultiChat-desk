@@ -189,7 +189,7 @@ export default function WorkbenchQuickOpenModal(): JSX.Element | null {
                 onClick={() => handleOpenSelected(file)}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors ${
                   active
-                    ? 'bg-primary/10 text-primary'
+                    ? 'bg-primary-fill/10 text-primary'
                     : file.gitIgnored
                     ? 'text-text-secondary/80 hover:bg-black/5 dark:hover:bg-white/10'
                     : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'

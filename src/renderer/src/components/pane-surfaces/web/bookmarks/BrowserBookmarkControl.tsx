@@ -144,7 +144,7 @@ export function BrowserBookmarkControl({
           }
           className={`flex w-6 items-center justify-center transition-colors ${
             bookmarked
-              ? 'text-primary hover:bg-primary/10'
+              ? 'text-primary hover:bg-primary-fill/10'
               : canBookmark
                 ? 'text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10'
                 : 'cursor-not-allowed text-gray-300 dark:text-gray-600'

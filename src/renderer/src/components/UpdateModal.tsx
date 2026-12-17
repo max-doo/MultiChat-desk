@@ -21,7 +21,7 @@ import type { UpdatePhase, UpdateState } from '../../../shared/types/update'
 const RELEASES_URL = 'https://github.com/max-doo/MultiChat-desk/releases'
 
 const primaryActionClass =
-  'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-label font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50'
+  'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary-fill px-4 text-label font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50'
 const secondaryActionClass =
   'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5'
 const linkActionClass =
@@ -224,7 +224,7 @@ function progressSummary(state: UpdateState): JSX.Element {
         aria-valuemax={100}
         aria-valuenow={percent}
       >
-        <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${percent}%` }} />
+        <div className="h-full rounded-full bg-primary-fill transition-[width] duration-200" style={{ width: `${percent}%` }} />
       </div>
     </div>
   )
@@ -429,7 +429,7 @@ export default function UpdateModal(): JSX.Element | null {
       <div className="space-y-2">
         <p className="text-label font-medium text-text-primary">正在校验更新包…</p>
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
-          <div className="h-full w-full rounded-full bg-primary" />
+          <div className="h-full w-full rounded-full bg-primary-fill" />
         </div>
       </div>
     )

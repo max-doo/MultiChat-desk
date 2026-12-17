@@ -111,7 +111,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
       <div
         key={path}
         className={`group flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors ${
-          isCurrent ? 'bg-primary/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+          isCurrent ? 'bg-primary-fill/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
         }`}
       >
         <div
@@ -136,7 +136,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
               {name}
             </span>
             {isPreset && (
-              <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">
+              <span className="shrink-0 rounded-full bg-primary-fill/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">
                 预设
               </span>
             )}
@@ -228,7 +228,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
               <button
                 type="button"
                 onClick={handleBrowseFolder}
-                className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-label font-medium text-white shadow-sm transition-colors hover:bg-primary/90"
+                className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-primary-fill px-3 text-label font-medium text-white shadow-sm transition-colors hover:bg-primary-fill/90"
               >
                 <AppIcon name="folder_open" size={16} />
                 <span>打开本地文件夹…</span>
@@ -275,7 +275,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
                 onClick={toggleActiveDocContextEnabled}
                 className={`shrink-0 rounded-full p-0.5 transition-colors ${
                   activeDocContextEnabled
-                    ? 'text-primary hover:bg-primary/10'
+                    ? 'text-primary hover:bg-primary-fill/10'
                     : 'text-text-secondary hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
                 title={

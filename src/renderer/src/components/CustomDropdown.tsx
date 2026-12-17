@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, Fragment } from 'react'
 import { createPortal } from 'react-dom'
 import type React from 'react'
 import { AppIcon } from './icons/AppIcon'
+import { useReaderScopeAttributes } from './workbench/markdown/darkCanvasContext'
 
 export interface DropdownOption<T = string> {
   value: T
@@ -54,6 +55,7 @@ function CustomDropdown<T = string>({
   const dropdownRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const [menuPositioned, setMenuPositioned] = useState(false)
+  const readerScopeAttributes = useReaderScopeAttributes()
 
   // onOpenChange 的调用方常以行内箭头函数传入，每次父级渲染都会换新引用。
   // 直接放进 effect 依赖会让菜单打开期间的任意父级更新（例如搜索框输入）
@@ -198,7 +200,7 @@ function CustomDropdown<T = string>({
     }
   }, [isOpen, disabled, direction, dropdownWidth])
 
-  const defaultButtonClass = `w-full px-3 py-2 bg-sidebar border border-gray-200 rounded-md text-text-secondary text-sm focus:outline-none flex items-center justify-between hover:bg-gray-100 transition-colors ${disabled ? 'opacity-50 cursor-not-allowed' : ''
+  const defaultButtonClass = `w-full px-3 py-2 bg-sidebar border border-black/10 dark:border-white/10 reader-dark:border-white/10 rounded-md text-text-secondary text-sm focus:outline-none flex items-center justify-between hover:bg-black/5 dark:hover:bg-white/[0.08] reader-dark:hover:bg-white/[0.08] transition-colors ${disabled ? 'opacity-50 cursor-not-allowed' : ''
     }`
 
   return (
@@ -240,6 +242,7 @@ function CustomDropdown<T = string>({
           />
           <div
             ref={menuRef}
+            {...readerScopeAttributes}
             className={`fixed ${dropdownWidthClasses} liquid-glass-menu rounded-xl z-30 py-1 max-h-64 overflow-y-auto ${
               menuPositioned
                 ? `context-menu-animate ${
@@ -271,7 +274,7 @@ function CustomDropdown<T = string>({
                       key={String(option.value)}
                       type="button"
                       onClick={() => handleSelect(option.value)}
-                      className="w-full flex items-center gap-3 px-3 py-2 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors text-left"
+                      className="w-full flex items-center gap-3 px-3 py-2 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] reader-dark:hover:bg-white/[0.08] transition-colors text-left"
                     >
                       <span className={`text-sm ${isSelected ? 'text-primary' : 'text-text-secondary'}`}>
                         {option.label}

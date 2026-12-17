@@ -199,7 +199,7 @@ function KbTerminalConfirmHostInner(): JSX.Element | null {
             <button
               type="button"
               onClick={() => settle('background')}
-              className="px-3.5 h-8 rounded-lg text-label font-medium text-white bg-primary hover:opacity-90 transition-opacity"
+              className="px-3.5 h-8 rounded-lg text-label font-medium text-white bg-primary-fill hover:opacity-90 transition-opacity"
             >
               {pending.backgroundLabel}
             </button>

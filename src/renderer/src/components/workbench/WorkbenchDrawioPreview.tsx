@@ -17,6 +17,7 @@ import {
   zoomInImageScale,
   zoomOutImageScale
 } from './workbenchImageUtils'
+import type { ResolvedReaderTheme } from '../../../../shared/utils/readerTheme'
 
 export type DrawioExportFormat = 'png' | 'svg' | 'jpg'
 
@@ -31,6 +32,7 @@ interface WorkbenchDrawioPreviewProps {
   content: string
   isActive: boolean
   workspacePath: string
+  theme: ResolvedReaderTheme['mode']
   onScaleChange: (scale: number) => void
   onExportingChange?: (format: DrawioExportFormat | null) => void
   onHistoryChange?: (history: { canUndo: boolean; canRedo: boolean }) => void
@@ -100,6 +102,7 @@ export const WorkbenchDrawioPreview = forwardRef<
   content,
   isActive,
   workspacePath,
+  theme,
   onScaleChange,
   onExportingChange,
   onHistoryChange
@@ -113,6 +116,8 @@ export const WorkbenchDrawioPreview = forwardRef<
   const activeFileOversized = useWorkbenchStore((s) => s.activeFileOversized)
   const frameReadyRef = useRef(false)
   const pendingLoadRef = useRef<{ xml: string; name: string } | null>(null)
+  const themeRef = useRef(theme)
+  themeRef.current = theme
   const loadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 隐藏 viewer 最近一批已下发渲染的 XML：编辑态不再持续同步内容，
   // 导出前若与此快照一致可跳过重新渲染，直接进入导出管线。
@@ -175,7 +180,12 @@ export const WorkbenchDrawioPreview = forwardRef<
     pendingLoadRef.current = null
     setStatus('loading')
     viewerXmlRef.current = pending.xml
-    postToFrame({ type: 'drawio:load', xml: pending.xml, name: pending.name })
+    postToFrame({
+      type: 'drawio:load',
+      xml: pending.xml,
+      name: pending.name,
+      theme: themeRef.current
+    })
   }, [postToFrame])
 
   const scheduleLoad = useCallback(
@@ -238,6 +248,10 @@ export const WorkbenchDrawioPreview = forwardRef<
       }
     }
   }, [content, editing, editorLayerVisible, filePath, scheduleLoad])
+
+  useEffect(() => {
+    if (frameReadyRef.current) postToFrame({ type: 'drawio:set-theme', theme })
+  }, [postToFrame, theme])
 
   const sendEditorLoad = useCallback((): void => {
     const target = editorIframeRef.current?.contentWindow
@@ -375,6 +389,7 @@ export const WorkbenchDrawioPreview = forwardRef<
 
       if (data.type === 'drawio:ready') {
         frameReadyRef.current = true
+        postToFrame({ type: 'drawio:set-theme', theme: themeRef.current })
         flushLoad()
         return
       }
@@ -636,7 +651,7 @@ export const WorkbenchDrawioPreview = forwardRef<
   if (status === 'error') {
     return (
       <PreviewFallbackState
-        theme="light"
+        theme={theme}
         icon={
           <div className="w-16 h-16 rounded-2xl bg-[#F08705]/10 flex items-center justify-center text-[#F08705] mb-4">
             <AppIcon name="diagram_flow_vertical" size={24} />
@@ -656,7 +671,7 @@ export const WorkbenchDrawioPreview = forwardRef<
     'flex h-7 w-7 items-center justify-center rounded-lg text-white/85 transition-colors hover:bg-white/15 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent'
 
   return (
-    <div className="relative flex-1 h-full overflow-hidden bg-white">
+    <div className="reader-canvas-surface relative flex-1 h-full overflow-hidden">
       <div
         className={`absolute inset-0 overflow-hidden ${
           isDragging ? 'cursor-grabbing' : scale > 1.001 ? 'cursor-grab' : 'cursor-default'
@@ -668,7 +683,7 @@ export const WorkbenchDrawioPreview = forwardRef<
           src={frameSrc}
           title="draw.io 图表预览"
           sandbox="allow-scripts allow-same-origin"
-          className="h-full w-full border-0 bg-white"
+          className="h-full w-full border-0"
           style={{
             transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
             transformOrigin: 'center center',
@@ -693,8 +708,8 @@ export const WorkbenchDrawioPreview = forwardRef<
         </div>
       )}
       {status === 'loading' && !editing && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/70">
-          <div className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-label text-text-secondary shadow-sm">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/70 reader-dark:bg-zinc-950/70">
+          <div className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-label text-text-secondary shadow-sm reader-dark:bg-zinc-800">
             <AppIcon name="progress_activity" size={18} className="animate-spin" />
             <span>正在渲染图表</span>
           </div>

@@ -48,7 +48,7 @@ export default function WorkbenchHtmlEditLeaveDialog({
             type="button"
             disabled={busy}
             onClick={onDiscard}
-            className="mr-auto rounded-lg px-2.5 py-1.5 text-body font-medium text-rose-600 transition-colors hover:bg-rose-50 disabled:cursor-default disabled:opacity-40 dark:text-rose-400 dark:hover:bg-rose-500/10"
+            className="mr-auto rounded-lg px-2.5 py-1.5 text-body font-medium text-rose-600 transition-colors hover:bg-rose-50 disabled:cursor-default disabled:opacity-40 dark:text-rose-400 dark:hover:bg-rose-500/10 reader-dark:text-rose-400 reader-dark:hover:bg-rose-500/10"
           >
             放弃修改
           </button>
@@ -56,7 +56,7 @@ export default function WorkbenchHtmlEditLeaveDialog({
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="rounded-lg border border-black/10 px-3 py-1.5 text-body font-medium text-text-secondary transition-colors hover:bg-black/5 disabled:cursor-default disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
+            className="rounded-lg border border-black/10 px-3 py-1.5 text-body font-medium text-text-secondary transition-colors hover:bg-black/5 disabled:cursor-default disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5 reader-dark:border-white/10 reader-dark:hover:bg-white/5"
           >
             取消
           </button>
@@ -64,7 +64,7 @@ export default function WorkbenchHtmlEditLeaveDialog({
             type="button"
             disabled={busy}
             onClick={onSave}
-            className="rounded-lg bg-primary px-3 py-1.5 text-body font-medium text-white shadow-sm transition-colors hover:bg-primary/90 disabled:cursor-default disabled:opacity-50"
+            className="rounded-lg bg-primary-fill px-3 py-1.5 text-body font-medium text-white shadow-sm transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-50"
           >
             {busy ? '保存中…' : '保存并退出'}
           </button>

@@ -77,7 +77,7 @@ export function ModelConnectivityStatusBadge({
     return (
       <span
         title={tooltip}
-        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-tiny font-medium text-primary"
+        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-fill/10 px-2 py-0.5 text-tiny font-medium text-primary"
       >
         <AppIcon name="progress_activity" size={12} className="animate-spin" />
         <span>测试中</span>
@@ -252,7 +252,7 @@ export function ConnectivitySummaryBar({
             <button
               type="button"
               onClick={onRetryFailed}
-              className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2 text-caption font-medium text-rose-700 transition-colors hover:bg-rose-100/80 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+          className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/70 px-2 text-caption font-medium text-rose-700 transition-colors hover:bg-rose-100/80 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
               title="重新测试当前所有失败模型"
             >
               <AppIcon name="refresh" size={12} />
@@ -277,7 +277,7 @@ export function ConnectivitySummaryBar({
       {isRunning && (
         <div className="h-1 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10">
           <div
-            className="h-full rounded-full bg-primary transition-all duration-200"
+            className="h-full rounded-full bg-primary-fill transition-all duration-200"
             style={{ width: `${progressPct}%` }}
           />
         </div>
@@ -333,7 +333,7 @@ export function ConnectivityToolbarControl({
       <button
         type="button"
         onClick={() => onCancel(activeRun.runId)}
-        className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-label font-medium text-primary transition-colors hover:border-rose-300 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+          className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary-fill/10 px-3 text-label font-medium text-primary transition-colors hover:border-rose-300 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:border-rose-400/40 dark:hover:text-rose-400"
         title="点击停止当前批量连通性测试"
       >
         <AppIcon name="progress_activity" size={14} className="animate-spin" />

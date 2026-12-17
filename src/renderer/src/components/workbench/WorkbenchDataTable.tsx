@@ -80,6 +80,8 @@ export interface WorkbenchDataTableProps {
   /** 矩形化后的二维文本；全部行都是数据行，首行没有特殊表头地位（Excel 语义） */
   rows: string[][]
   colCount: number
+  /** 外层表面权威：阅读画布只由 reader-dark 驱动，应用编辑界面只由 dark 驱动。 */
+  surface?: 'app' | 'reader'
   /** 合并区域（仅小表全量渲染生效；大表虚拟滚动忽略合并） */
   merges?: TableMergeRange[]
   /**
@@ -320,7 +322,17 @@ async function writeClipboardText(text: string): Promise<void> {
  */
 const WorkbenchDataTable = forwardRef<WorkbenchDataTableHandle | null, WorkbenchDataTableProps>(
 function WorkbenchDataTable(props, ref): JSX.Element {
-  const { rows, colCount, merges, resetKey, editing, onSelectionInfoChange, isActive = true } = props
+  const {
+    rows,
+    colCount,
+    merges,
+    resetKey,
+    editing,
+    onSelectionInfoChange,
+    isActive = true,
+    surface = 'app'
+  } = props
+  const readerSurface = surface === 'reader'
   const contentRef = useRef<HTMLDivElement | null>(null)
   const scrollElRef = useRef<HTMLElement | null>(null)
   // 面板焦点闸口镜像：键盘 effect 注册期不变、闸口随 props 翻转而要求同步读取
@@ -1679,9 +1691,17 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   // className 书写顺序（构建产物中 .bg-white 排在 .bg-[#e9e9e9] 之后曾导致选区
   // 灰色遮罩被覆盖丢失）。每种状态必须且只能输出一个背景类。
   const cellBaseClass =
-    'border border-black/10 dark:border-white/10 px-2 py-1 text-body whitespace-nowrap overflow-hidden text-ellipsis cursor-cell'
+    `border ${
+      readerSurface
+        ? 'border-black/10 reader-dark:border-white/10'
+        : 'border-black/10 dark:border-white/10'
+    } px-2 py-1 text-body whitespace-nowrap overflow-hidden text-ellipsis cursor-cell`
   const chromeBaseClass =
-    'border border-black/10 dark:border-white/10 px-1 py-1 text-label text-center text-text-secondary font-normal select-none cursor-cell relative'
+    `border ${
+      readerSurface
+        ? 'border-black/10 reader-dark:border-white/10'
+        : 'border-black/10 dark:border-white/10'
+    } px-1 py-1 text-label text-center text-text-secondary font-normal select-none cursor-cell relative`
 
   const dataCellProps = useCallback(
     (r: number, c: number): { rc: string; className: string; boxShadow?: string; inline?: React.CSSProperties } => {
@@ -1702,8 +1722,14 @@ function WorkbenchDataTable(props, ref): JSX.Element {
       return {
         rc: `${r}:${c}`,
         className: `${cellBaseClass} ${
-          selected && !anchor ? 'bg-[#e9e9e9] dark:bg-white/[0.14]' : 'bg-white dark:bg-gray-900'
-        }${locked ? ' text-black/35 dark:text-white/35' : ''}`,
+          readerSurface
+            ? selected && !anchor
+              ? 'bg-[#e9e9e9] reader-dark:bg-white/[0.14]'
+              : 'bg-transparent'
+            : selected && !anchor
+              ? 'bg-[#e9e9e9] dark:bg-white/[0.14]'
+              : 'bg-white dark:bg-gray-900'
+        }${locked ? (readerSurface ? ' text-black/35 reader-dark:text-white/35' : ' text-black/35 dark:text-white/35') : ''}`,
         boxShadow: shadow || undefined,
         inline
       }
@@ -1714,25 +1740,36 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   const colHeaderClass = useCallback(
     (c: number): string =>
       `${chromeBaseClass} sticky top-0 z-10 ${
-        colHeaderSelected(c)
-          ? 'bg-[#d4d4d4] text-[#107c41] font-semibold dark:bg-white/[0.18]'
-          : 'bg-[#f3f3f3] dark:bg-gray-800'
+        readerSurface
+          ? colHeaderSelected(c)
+            ? 'bg-[#d4d4d4] text-[#107c41] font-semibold reader-dark:bg-white/[0.18]'
+            : 'bg-[#f3f3f3] text-text-secondary reader-dark:bg-gray-800'
+          : colHeaderSelected(c)
+            ? 'bg-[#d4d4d4] text-[#107c41] font-semibold dark:bg-white/[0.18]'
+            : 'bg-[#f3f3f3] dark:bg-gray-800'
       }`,
-    [colHeaderSelected, chromeBaseClass]
+    [colHeaderSelected, chromeBaseClass, readerSurface]
   )
 
   const rowHeaderClass = useCallback(
     (r: number): string =>
       `${chromeBaseClass} sticky left-0 z-[5] ${
-        rowHeaderSelected(r)
-          ? 'bg-[#d4d4d4] text-[#107c41] font-semibold dark:bg-white/[0.18]'
-          : 'bg-[#f3f3f3] dark:bg-gray-800'
+        readerSurface
+          ? rowHeaderSelected(r)
+            ? 'bg-[#d4d4d4] text-[#107c41] font-semibold reader-dark:bg-white/[0.18]'
+            : 'bg-[#f3f3f3] text-text-secondary reader-dark:bg-gray-800'
+          : rowHeaderSelected(r)
+            ? 'bg-[#d4d4d4] text-[#107c41] font-semibold dark:bg-white/[0.18]'
+            : 'bg-[#f3f3f3] dark:bg-gray-800'
       }`,
-    [rowHeaderSelected, chromeBaseClass]
+    [rowHeaderSelected, chromeBaseClass, readerSurface]
   )
 
-  const cornerClass =
-    'border border-black/10 dark:border-white/10 sticky left-0 top-0 z-20 bg-[#f3f3f3] dark:bg-gray-800 cursor-cell select-none'
+  const cornerClass = `border ${
+    readerSurface
+      ? 'border-black/10 reader-dark:border-white/10 bg-[#f3f3f3] reader-dark:bg-gray-800'
+      : 'border-black/10 dark:border-white/10 bg-[#f3f3f3] dark:bg-gray-800'
+  } sticky left-0 top-0 z-20 cursor-cell select-none`
 
   const largeTableComponents = useMemo(
     () => ({
@@ -1756,7 +1793,9 @@ function WorkbenchDataTable(props, ref): JSX.Element {
   return (
     <div
       ref={contentRef}
-      className="w-full h-full select-none bg-white dark:bg-gray-900 relative"
+      className={`w-full h-full select-none relative ${
+        readerSurface ? 'reader-canvas-surface' : 'bg-white dark:bg-gray-900'
+      }`}
       data-workbench-editor="true"
       onMouseDown={handleGridMouseDown}
       onMouseUp={selectionAi.onMouseUp}
@@ -1884,7 +1923,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
             data-cell-editor="true"
             className={
               editingCell
-                ? 'absolute text-body px-1.5 py-0.5 bg-white dark:bg-gray-900 outline-none border-2 border-[#107c41] box-border pointer-events-auto z-20'
+                ? 'absolute text-body px-1.5 py-0.5 bg-white dark:bg-gray-900 reader-dark:bg-[#1e1e1e] outline-none border-2 border-[#107c41] box-border pointer-events-auto z-20'
                 : 'absolute opacity-0 pointer-events-none left-0 top-0 h-px w-px p-0 border-0'
             }
             onInput={() => {
@@ -1961,7 +2000,7 @@ function WorkbenchDataTable(props, ref): JSX.Element {
               <button
                 type="button"
                 onClick={submitSizeModal}
-                className="rounded-lg bg-primary px-3 py-1.5 text-body font-medium text-white shadow-sm transition-colors hover:bg-primary/90"
+                className="rounded-lg bg-primary-fill px-3 py-1.5 text-body font-medium text-white shadow-sm transition-colors hover:bg-primary-fill/90"
               >
                 确定
               </button>

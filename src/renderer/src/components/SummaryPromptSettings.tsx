@@ -104,7 +104,7 @@ function InlinePromptEditor({
             void handleSubmit()
           }}
           disabled={!name.trim() || isSaving}
-          className="h-9 rounded-lg bg-primary px-4 text-body font-medium text-white shadow-soft transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="h-9 rounded-lg bg-primary-fill px-4 text-body font-medium text-white shadow-soft transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isSaving ? '保存中…' : '保存'}
         </button>
@@ -229,7 +229,7 @@ export default function SummaryPromptSettings({ renderActions }: SummaryPromptSe
                     {prompt.name}
                   </span>
                   {prompt.isDefault && (
-                    <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-tiny font-medium text-primary">
+                    <span className="shrink-0 rounded bg-primary-fill/10 px-1.5 py-0.5 text-tiny font-medium text-primary">
                       预设
                     </span>
                   )}
@@ -243,7 +243,7 @@ export default function SummaryPromptSettings({ renderActions }: SummaryPromptSe
 
               {isConfirmingDelete ? (
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <span className="text-caption text-rose-600">确认删除？</span>
+                  <span className="text-caption text-rose-600 dark:text-rose-300">确认删除？</span>
                   <button
                     type="button"
                     disabled={deletingPromptBusy}
@@ -258,7 +258,7 @@ export default function SummaryPromptSettings({ renderActions }: SummaryPromptSe
                     type="button"
                     disabled={deletingPromptBusy}
                     onClick={() => setDeletingPromptId(null)}
-                    className="rounded-lg border border-gray-200 bg-sidebar px-2.5 py-1 text-label text-text-secondary transition-colors hover:bg-gray-100 dark:border-white/10 dark:bg-white/5"
+                    className="rounded-lg border border-gray-200 bg-sidebar px-2.5 py-1 text-label text-text-secondary transition-colors hover:bg-gray-100 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
                   >
                     取消
                   </button>

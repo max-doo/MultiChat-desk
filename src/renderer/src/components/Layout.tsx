@@ -186,7 +186,7 @@ function SnapLayoutGroupPreview({
             onClick={() => onPick(zone)}
             className={`absolute rounded-[2px] border transition-colors duration-75 ${
               isHovered
-                ? 'bg-primary/85 border-primary'
+                ? 'bg-primary-fill/85 border-primary'
                 : 'bg-black/[0.18] dark:bg-white/[0.22] border-black/[0.28] dark:border-white/[0.35] hover:bg-black/[0.3] dark:hover:bg-white/[0.35]'
             }`}
             style={{
@@ -232,7 +232,7 @@ function WorkbenchPaneToggles(): JSX.Element {
   const tone = (active: boolean): string =>
     `w-7 h-7 flex items-center justify-center rounded-lg transition-all duration-200 no-drag ${
       active
-        ? 'text-primary bg-primary/10 hover:bg-primary/15 dark:bg-primary/20 dark:hover:bg-primary/25'
+        ? 'text-primary bg-primary-fill/10 hover:bg-primary-fill/15 dark:bg-primary-fill/20 dark:hover:bg-primary-fill/25'
         : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
     }`
   return (
@@ -801,7 +801,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
             className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-all duration-200 ${
               productMode === item.key
                 ? 'bg-white dark:bg-gray-800 text-primary shadow-xs'
-                : 'text-text-secondary hover:text-text-primary hover:bg-white/30'
+                : 'text-text-secondary hover:text-text-primary hover:bg-white/30 dark:hover:bg-white/10'
             }`}
           >
             {item.label}
@@ -818,7 +818,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
         aria-label="最小化窗口"
         title="最小化"
         onClick={() => window.api.minimizeWindow()}
-        className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06]"
+      className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06] dark:active:bg-white/10"
       >
         <WindowsCaptionIcon name="minimize" />
       </button>
@@ -832,7 +832,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
           aria-label={isWindowMaximized ? '还原窗口' : '最大化窗口'}
           title={isWindowMaximized ? '还原' : '最大化'}
           onClick={() => window.api.maximizeWindow()}
-          className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06]"
+      className="flex h-full w-[46px] items-center justify-center text-[#202020] transition-colors duration-100 hover:bg-black/[0.05] active:bg-black/[0.08] dark:text-[#e5e5e5] dark:hover:bg-white/[0.06] dark:active:bg-white/10"
         >
           <WindowsCaptionIcon name={isWindowMaximized ? 'restore' : 'maximize'} />
         </button>
@@ -1021,8 +1021,8 @@ function Layout({ children }: LayoutProps): JSX.Element {
                           resetPaneRatios()
                         }}
                         className={`w-8 h-[22px] flex flex-col items-center justify-center rounded-full transition-all duration-200 border ${displayMode === mode
-                            ? 'bg-blue-50/80 text-primary border-blue-200 shadow-sm'
-                            : isDisabled ? 'opacity-30 cursor-not-allowed border-transparent text-text-secondary' : 'border-transparent text-text-secondary hover:text-primary hover:bg-white/50'
+                            ? 'bg-blue-50/80 text-primary border-blue-200 shadow-sm dark:border-blue-400/30 dark:bg-blue-500/15 dark:text-blue-300'
+                            : isDisabled ? 'opacity-30 cursor-not-allowed border-transparent text-text-secondary' : 'border-transparent text-text-secondary hover:text-primary hover:bg-white/50 dark:hover:bg-white/10'
                           }`}
                       >
                         <div className={`w-[18px] h-2.5 border-[1.5px] border-current rounded-[2px] ${mode === 'four' ? 'grid grid-cols-2 grid-rows-2' : mode === 'two' ? 'flex' : mode === 'three' ? 'flex' : ''}`}>

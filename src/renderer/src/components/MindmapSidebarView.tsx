@@ -32,11 +32,11 @@ export default function MindmapSidebarView({
   }, [mindmapRef])
 
   return (
-    <div className="h-full flex flex-col bg-white select-none">
+    <div className="h-full flex flex-col bg-white dark:bg-neutral-900 select-none">
       {/* 幕布在线模式下的 Header */}
       {source === 'online' && (
         <div
-          className={`px-3 py-2.5 border-b border-gray-200/70 bg-white flex justify-between items-center gap-2 ${
+          className={`px-3 py-2.5 border-b border-gray-200/70 bg-white dark:border-white/10 dark:bg-neutral-900 flex justify-between items-center gap-2 ${
             draggableHeader ? 'drag-region select-none' : ''
           }`}
           onPointerDown={draggableHeader ? (e) => {
@@ -55,7 +55,7 @@ export default function MindmapSidebarView({
             <button
               type="button"
               onClick={() => setSource('local')}
-              className="flex items-center gap-1 px-2 py-1 rounded-md text-xs sm:text-body text-text-secondary hover:text-primary hover:bg-gray-100 transition-colors no-drag shrink-0"
+              className="flex items-center gap-1 px-2 py-1 rounded-md text-xs sm:text-body text-text-secondary hover:text-primary hover:bg-gray-100 dark:hover:bg-white/10 transition-colors no-drag shrink-0"
               title="返回本地导图"
             >
               <AppIcon name="arrow_back" size={16} />
@@ -69,7 +69,7 @@ export default function MindmapSidebarView({
             <button
               type="button"
               onClick={() => mindmapRef.current?.reload()}
-              className="w-7 h-7 rounded-full text-text-secondary hover:text-text-primary hover:bg-gray-100 flex items-center justify-center transition-colors no-drag"
+              className="w-7 h-7 rounded-full text-text-secondary hover:text-text-primary hover:bg-gray-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors no-drag"
               title="刷新幕布"
               aria-label="刷新幕布"
             >
@@ -79,7 +79,7 @@ export default function MindmapSidebarView({
             <button
               type="button"
               onClick={onClose}
-              className="w-7 h-7 rounded-full text-text-secondary hover:text-red-500 hover:bg-red-50 flex items-center justify-center transition-colors no-drag"
+              className="w-7 h-7 rounded-full text-text-secondary hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/15 dark:hover:text-red-300 flex items-center justify-center transition-colors no-drag"
               title="收起侧边栏"
               aria-label="收起侧边栏"
             >
@@ -107,7 +107,7 @@ export default function MindmapSidebarView({
           ) : (
             <div className="h-full flex flex-col">
               <div
-                className={`px-3 py-2.5 border-b border-gray-200/70 bg-white flex justify-between items-center gap-2 ${
+                className={`px-3 py-2.5 border-b border-gray-200/70 bg-white dark:border-white/10 dark:bg-neutral-900 flex justify-between items-center gap-2 ${
                   draggableHeader ? 'drag-region select-none' : ''
                 }`}
                 onPointerDown={draggableHeader ? (e) => {
@@ -130,7 +130,7 @@ export default function MindmapSidebarView({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="w-7 h-7 rounded-full text-text-secondary hover:text-red-500 hover:bg-red-50 flex items-center justify-center transition-colors no-drag"
+                    className="w-7 h-7 rounded-full text-text-secondary hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/15 dark:hover:text-red-300 flex items-center justify-center transition-colors no-drag"
                     title="收起侧边栏"
                     aria-label="收起侧边栏"
                   >

@@ -97,7 +97,7 @@ export function BookmarkTextDialog({
               className={`w-full ${WORKBENCH_INPUT_CLASS}`}
             />
           )}
-          {error && <p className="text-caption text-rose-500">{error}</p>}
+          {error && <p className="text-caption text-rose-500 dark:text-rose-300">{error}</p>}
         </div>
         <ModalFooter className="justify-end">
           <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
@@ -139,7 +139,7 @@ function SourceRow({ source }: { source: BrowserBookmarkSource }): JSX.Element {
 
   return (
     <div className="flex items-center gap-3 rounded-xl border border-black/[0.06] bg-white/60 px-3 py-2.5 dark:border-white/10 dark:bg-white/5">
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-fill/10 text-primary">
         <AppIcon name="public" size={16} />
       </div>
       <div className="min-w-0 flex-1">
@@ -213,8 +213,8 @@ export function BrowserBookmarkImportDialog({
         {sources.map((source) => (
           <SourceRow key={source.sourceId} source={source} />
         ))}
-        {htmlStatus && <p className="text-caption text-emerald-600">{htmlStatus}</p>}
-        {error && <p className="text-caption text-rose-500">{error}</p>}
+        {htmlStatus && <p className="text-caption text-emerald-600 dark:text-emerald-400">{htmlStatus}</p>}
+        {error && <p className="text-caption text-rose-500 dark:text-rose-300">{error}</p>}
       </div>
       <ModalFooter className="justify-between">
         <button

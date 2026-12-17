@@ -587,7 +587,7 @@ function FreeUnifiedBar(): JSX.Element | null {
   // 折叠态：贴主窗口下边缘的倒刘海小拉手（附直接关闭按钮）
   if (unifiedBarCollapsed) {
     return (
-      <div className="group fixed bottom-0 left-1/2 -translate-x-1/2 z-30 h-[22px] pl-3.5 pr-2 rounded-t-xl rounded-b-none border border-b-0 border-white/90 bg-white/85 backdrop-blur-xl shadow-soft flex items-center gap-2 text-[11px] font-medium text-gray-600">
+      <div className="group fixed bottom-0 left-1/2 -translate-x-1/2 z-30 h-[22px] pl-3.5 pr-2 rounded-t-xl rounded-b-none border border-b-0 border-white/90 bg-white/85 dark:border-white/10 dark:bg-gray-800/85 backdrop-blur-xl shadow-soft flex items-center gap-2 text-[11px] font-medium text-gray-600 dark:text-gray-300">
         <button
           type="button"
           onClick={() => setUnifiedBarCollapsed(false)}
@@ -605,7 +605,7 @@ function FreeUnifiedBar(): JSX.Element | null {
             setUnifiedBarCollapsed(false)
           }}
           title="关闭统一发送栏"
-          className="w-4 h-4 rounded-full flex items-center justify-center text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+          className="w-4 h-4 rounded-full flex items-center justify-center text-gray-400 hover:text-rose-600 hover:bg-rose-50 dark:text-gray-500 dark:hover:text-rose-300 dark:hover:bg-rose-500/15 transition-colors"
         >
           <AppIcon name="close" size={10} />
         </button>
@@ -623,7 +623,7 @@ function FreeUnifiedBar(): JSX.Element | null {
               type="button"
               onClick={() => setUnifiedBarCollapsed(true)}
               title="收起为底边栏"
-              className="w-7 h-7 rounded-full flex items-center justify-center text-gray-500 hover:text-primary hover:bg-white/75 transition-colors"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-gray-500 hover:text-primary hover:bg-white/75 dark:text-gray-400 dark:hover:bg-white/10 transition-colors"
             >
               <AppIcon name="expand_more" size={15} />
             </button>
@@ -634,12 +634,12 @@ function FreeUnifiedBar(): JSX.Element | null {
                 setUnifiedBarCollapsed(false)
               }}
               title="关闭统一发送栏"
-              className="w-7 h-7 rounded-full flex items-center justify-center text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-gray-400 hover:text-rose-600 hover:bg-rose-50 dark:text-gray-500 dark:hover:text-rose-300 dark:hover:bg-rose-500/15 transition-colors"
             >
               <AppIcon name="close" size={12} />
             </button>
           </div>
-          <span className="free-action-label text-[11px] font-medium text-gray-400">收起</span>
+          <span className="free-action-label text-[11px] font-medium text-gray-400 dark:text-gray-500">收起</span>
         </div>
 
         <button
@@ -647,12 +647,12 @@ function FreeUnifiedBar(): JSX.Element | null {
           onClick={handleToggleImageGen}
           disabled={isTogglingMode !== null}
           className={`flex flex-col items-center gap-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
-            isImageGen ? 'text-primary' : 'text-gray-500 hover:text-primary'
+            isImageGen ? 'text-primary' : 'text-gray-500 dark:text-gray-400 hover:text-primary'
           }`}
         >
           <span
             className={`w-9 h-9 rounded-full flex items-center justify-center border shadow-soft transition-all ${
-              isImageGen ? 'bg-blue-50/90 border-blue-200 text-primary' : 'glass-panel border-transparent'
+              isImageGen ? 'bg-blue-50/90 border-blue-200 text-primary dark:bg-blue-400/15 dark:border-blue-400/35' : 'glass-panel border-transparent'
             }`}
           >
             <AppIcon name="image" size={18} />
@@ -665,12 +665,12 @@ function FreeUnifiedBar(): JSX.Element | null {
           onClick={() => void handleToggleDeepResearch()}
           disabled={isTogglingMode !== null}
           className={`flex flex-col items-center gap-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
-            isDeepResearch ? 'text-primary' : 'text-gray-500 hover:text-primary'
+            isDeepResearch ? 'text-primary' : 'text-gray-500 dark:text-gray-400 hover:text-primary'
           }`}
         >
           <span
             className={`w-9 h-9 rounded-full flex items-center justify-center border shadow-soft transition-all ${
-              isDeepResearch ? 'bg-blue-50/90 border-blue-200 text-primary' : 'glass-panel border-transparent'
+              isDeepResearch ? 'bg-blue-50/90 border-blue-200 text-primary dark:bg-blue-400/15 dark:border-blue-400/35' : 'glass-panel border-transparent'
             }`}
           >
             <AppIcon name={isTogglingMode === 'research' ? 'sync' : 'biotech'} size={18} className={isTogglingMode === 'research' ? 'animate-spin' : ''} />
@@ -682,9 +682,9 @@ function FreeUnifiedBar(): JSX.Element | null {
           type="button"
           onClick={handleNewChatClick}
           disabled={isBusy}
-          className="flex flex-col items-center gap-1 text-[11px] font-medium text-gray-500 hover:text-primary transition-colors disabled:opacity-50"
+          className="flex flex-col items-center gap-1 text-[11px] font-medium text-gray-500 dark:text-gray-400 hover:text-primary transition-colors disabled:opacity-50"
         >
-          <span className="w-9 h-9 rounded-full glass-panel border border-transparent hover:border-blue-200 shadow-soft flex items-center justify-center transition-all">
+          <span className="w-9 h-9 rounded-full glass-panel border border-transparent hover:border-blue-200 dark:hover:border-blue-400/40 shadow-soft flex items-center justify-center transition-all">
             <AppIcon name={isBusy ? 'sync' : 'add'} size={18} className={isBusy ? 'animate-spin' : ''} />
           </span>
           <span className="free-action-label">开启新对话</span>
@@ -693,12 +693,12 @@ function FreeUnifiedBar(): JSX.Element | null {
 
       {/* 中间统一输入胶囊（目标芯片至少选中 2 个） */}
       <div
-        className={`relative flex-1 min-w-0 rounded-[22px] bg-white/85 backdrop-blur-xl border px-3.5 py-2.5 flex flex-col gap-2 transition-all ${
+        className={`relative flex-1 min-w-0 rounded-[22px] bg-white/85 dark:bg-gray-800/85 backdrop-blur-xl border px-3.5 py-2.5 flex flex-col gap-2 transition-all ${
           flashUnifiedBar
             ? 'border-primary ring-2 ring-primary/45 shadow-float'
             : isFileDragOver
-              ? 'border-primary/70 ring-2 ring-primary/30 bg-blue-50/50'
-              : 'border-white/90 shadow-float'
+              ? 'border-primary/70 ring-2 ring-primary/30 bg-blue-50/50 dark:border-blue-400/50 dark:bg-blue-400/10'
+              : 'border-white/90 dark:border-white/10 shadow-float'
         }`}
         onDragEnter={(event) => {
           if (!hasFileInDragEvent(event)) return
@@ -762,10 +762,10 @@ function FreeUnifiedBar(): JSX.Element | null {
           <div
             className={`absolute bottom-full left-1/2 -translate-x-1/2 mb-3 px-4 py-2.5 rounded-xl text-sm font-medium flex items-center gap-2 shadow-float z-50 notification-popup backdrop-blur-md ${
               notification.type === 'success'
-                ? 'bg-white/90 border border-green-200 text-green-700'
+                ? 'bg-white/90 dark:bg-gray-800/95 border border-green-200 dark:border-green-400/30 text-green-700 dark:text-green-300'
                 : notification.type === 'error'
-                  ? 'bg-white/90 border border-red-200 text-red-700'
-                  : 'bg-white/90 border border-blue-200 text-blue-700'
+                  ? 'bg-white/90 dark:bg-gray-800/95 border border-red-200 dark:border-red-400/30 text-red-700 dark:text-red-300'
+                  : 'bg-white/90 dark:bg-gray-800/95 border border-blue-200 dark:border-blue-400/30 text-blue-700 dark:text-blue-300'
             }`}
           >
             <AppIcon
@@ -794,14 +794,14 @@ function FreeUnifiedBar(): JSX.Element | null {
                 title={locked ? '统一发送至少需选中 2 个网页 AI 面板' : target.checked ? '点击取消该面板的统一发送' : '点击恢复该面板的统一发送'}
                 className={`h-5 pl-1 pr-2 rounded-full flex items-center gap-1 text-[11px] font-medium border transition-all ${
                   target.checked
-                    ? `bg-blue-50/90 border-blue-200 text-primary ${locked ? 'cursor-default' : ''}`
-                    : 'bg-gray-100/80 border-transparent text-gray-400 line-through'
+                    ? `bg-blue-50/90 border-blue-200 text-primary dark:bg-blue-400/15 dark:border-blue-400/35 ${locked ? 'cursor-default' : ''}`
+                    : 'bg-gray-100/80 border-transparent text-gray-400 dark:bg-white/10 dark:text-gray-500 line-through'
                 }`}
               >
                 {target.logo ? (
                   <img src={target.logo} alt="" className="w-3.5 h-3.5 rounded-[3px] object-contain shrink-0" />
                 ) : (
-                  <span className="w-3.5 h-3.5 rounded-[3px] bg-gray-200 shrink-0" />
+                  <span className="w-3.5 h-3.5 rounded-[3px] bg-gray-200 dark:bg-white/15 shrink-0" />
                 )}
                 <span>{target.displayLabel}</span>
               </button>
@@ -814,7 +814,7 @@ function FreeUnifiedBar(): JSX.Element | null {
             type="button"
             onClick={() => void handleFileSelect()}
             title="上传文件"
-            className="mb-1 text-gray-400 hover:text-primary transition-colors shrink-0"
+            className="mb-1 text-gray-400 dark:text-gray-500 hover:text-primary transition-colors shrink-0"
           >
             <AppIcon name="attachment" size={18} className="-rotate-45" />
           </button>
@@ -835,14 +835,14 @@ function FreeUnifiedBar(): JSX.Element | null {
               isComposingRef.current = false
             }}
             placeholder={`向已选 ${activeCount} 个网页 AI 面板统一发送消息...`}
-            className="flex-1 min-w-0 max-h-24 resize-none bg-transparent text-[13.5px] leading-[1.45] py-1 text-gray-800 placeholder:text-gray-400 focus:outline-none overflow-y-auto"
+            className="flex-1 min-w-0 max-h-24 resize-none bg-transparent text-[13.5px] leading-[1.45] py-1 text-gray-800 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none overflow-y-auto"
           />
           <button
             type="button"
             onClick={() => void handleSend()}
             disabled={!canSend || !unifiedDraft.trim() || isSending}
             title={canSend ? '发送到已选面板' : '至少选中 2 个网页 AI 面板'}
-            className="w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center hover:opacity-90 disabled:opacity-35 transition-opacity shrink-0"
+            className="w-8 h-8 rounded-full bg-primary-fill text-white flex items-center justify-center hover:opacity-90 disabled:opacity-35 transition-opacity shrink-0"
           >
             <AppIcon name={isSending ? 'hourglass_empty' : 'arrow_upward'} size={16} />
           </button>
@@ -855,7 +855,7 @@ function FreeUnifiedBar(): JSX.Element | null {
         onClick={() => void (isImageGen ? handleDownloadAllImages() : handleGenerateSummary())}
         disabled={isImageGen ? isDownloadingImages : !canSend}
         title={isImageGen ? '下载所有面板的生图到同一目录' : undefined}
-        className="h-10 px-4 rounded-[20px] bg-primary text-white text-[13px] font-semibold shadow-soft hover:opacity-90 disabled:opacity-40 flex items-center gap-1.5 shrink-0 transition-opacity"
+        className="h-10 px-4 rounded-[20px] bg-primary-fill text-white text-[13px] font-semibold shadow-soft hover:opacity-90 disabled:opacity-40 flex items-center gap-1.5 shrink-0 transition-opacity"
       >
         <AppIcon
           name={isImageGen ? (isDownloadingImages ? 'hourglass_empty' : 'download') : 'auto_awesome'}

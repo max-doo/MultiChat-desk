@@ -3,7 +3,10 @@ const colors = require('tailwindcss/colors')
 
 module.exports = {
   content: ['./src/renderer/index.html', './src/renderer/src/**/*.{js,ts,jsx,tsx}'],
-  darkMode: 'class',
+  darkMode: [
+    'variant',
+    '&:where([data-app-theme="dark"], [data-app-theme="dark"] *):not([data-reader-scope]):not([data-reader-scope] *)'
+  ],
   theme: {
     extend: {
       colors: {
@@ -11,11 +14,12 @@ module.exports = {
         gray: colors.neutral,
         slate: colors.neutral,
         zinc: colors.neutral,
-        primary: '#3b82f6', /* Deepened blue theme color */
-        app: '#fcfcfc', /* Neutral white for app bg */
-        sidebar: 'rgba(255, 255, 255, 0.8)', /* Glassmorphic sidebar bg */
-        'text-primary': '#262626', /* Neutral dark for primary text */
-        'text-secondary': '#737373',
+        primary: 'rgb(var(--color-primary-rgb) / <alpha-value>)',
+        'primary-fill': 'rgb(var(--color-primary-fill-rgb) / <alpha-value>)',
+        app: 'rgb(var(--color-app-rgb) / <alpha-value>)',
+        sidebar: 'rgb(var(--color-sidebar-rgb) / <alpha-value>)',
+        'text-primary': 'rgb(var(--color-text-primary-rgb) / <alpha-value>)',
+        'text-secondary': 'rgb(var(--color-text-secondary-rgb) / <alpha-value>)',
         'diffuse-yellow': '#FFF5D6',
         'diffuse-pink': '#FFC8DA',
         'diffuse-blue-light': '#D2E8FF',
@@ -53,7 +57,10 @@ module.exports = {
     }
   },
   plugins: [
-    require('@tailwindcss/typography')
+    require('@tailwindcss/typography'),
+    function ({ addVariant }) {
+      addVariant('reader-dark', '&:where([data-reader-scope][data-reader-theme="dark"], [data-reader-scope][data-reader-theme="dark"] *):not([data-reader-scope][data-reader-theme="light"]):not([data-reader-scope][data-reader-theme="light"] *)')
+    }
   ]
 }
 

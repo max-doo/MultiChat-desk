@@ -440,7 +440,7 @@ export default function WorkbenchArchivePreview({
         onClick={() => void handleExtract(mode)}
         className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-label font-medium transition-colors disabled:cursor-default disabled:opacity-50 ${
           primary
-            ? 'bg-primary text-white hover:opacity-90'
+            ? 'bg-primary-fill text-white hover:opacity-90'
             : 'border border-black/5 bg-white/80 text-text-secondary hover:bg-white hover:text-text-primary dark:border-white/10 dark:bg-gray-800/80 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white'
         }`}
       >

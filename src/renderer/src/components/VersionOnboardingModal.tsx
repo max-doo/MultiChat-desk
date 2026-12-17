@@ -779,7 +779,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
                 tabIndex={step === 3 ? 0 : -1}
                 disabled={!status.skillDir}
                 onClick={() => { void handleCopyInstallCmd() }}
-                className="h-9 rounded-lg bg-primary px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="h-9 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {copied ? '已复制' : '复制安装命令'}
               </button>
@@ -798,7 +798,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
                   tabIndex={step === 3 ? 0 : -1}
                   disabled={addingPath}
                   onClick={() => { void handleAddToPath() }}
-                  className="h-9 rounded-lg border border-amber-300 bg-amber-50 px-3.5 text-label font-medium text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300"
+                  className="h-9 rounded-lg border border-amber-300 bg-amber-50 px-3.5 text-label font-medium text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25"
                 >
                   {addingPath ? '处理中…' : '加入 PATH'}
                 </button>
@@ -843,7 +843,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
               aria-label={label}
               onClick={() => setStep(idx)}
               className={`h-1.5 rounded-full transition-all duration-200 ${
-                step === idx ? 'w-5 bg-primary' : 'w-1.5 bg-slate-300 dark:bg-white/25'
+                step === idx ? 'w-5 bg-primary-fill' : 'w-1.5 bg-slate-300 dark:bg-white/25'
               }`}
             />
           ))}
@@ -868,7 +868,7 @@ export default function VersionOnboardingModal(): JSX.Element | null {
                 dismiss()
               }
             }}
-            className="h-8 rounded-lg bg-primary px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
+            className="h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
           >
             {step === TOTAL_STEPS - 1 ? '完成' : '下一步'}
           </button>

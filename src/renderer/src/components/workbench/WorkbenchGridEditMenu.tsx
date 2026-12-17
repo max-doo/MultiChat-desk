@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../icons/AppIcon'
+import { useReaderScopeAttributes } from './markdown/darkCanvasContext'
 
 export interface GridEditMenuItem {
   key: string
@@ -28,6 +29,7 @@ interface WorkbenchGridEditMenuProps {
  */
 export default function WorkbenchGridEditMenu({ x, y, items, onClose }: WorkbenchGridEditMenuProps): JSX.Element {
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const readerAttributes = useReaderScopeAttributes()
 
   useEffect(() => {
     const handleMouseDown = (event: MouseEvent): void => {
@@ -52,12 +54,13 @@ export default function WorkbenchGridEditMenu({ x, y, items, onClose }: Workbenc
   return createPortal(
     <div
       ref={menuRef}
+      {...readerAttributes}
       className="fixed z-popover min-w-[168px] py-1.5 liquid-glass-menu rounded-xl text-body context-menu-animate"
       style={{ left: Math.max(4, left), top: Math.max(4, top) }}
     >
       {items.map((item) => (
         <div key={item.key}>
-          {item.dividerBefore && <div className="my-1 border-t border-black/5 dark:border-white/5" />}
+          {item.dividerBefore && <div className="my-1 border-t border-black/5 dark:border-white/5 reader-dark:border-white/5" />}
           <button
             type="button"
             disabled={item.disabled}
@@ -67,8 +70,8 @@ export default function WorkbenchGridEditMenu({ x, y, items, onClose }: Workbenc
             }}
             className={`w-full flex items-center gap-2 px-3 py-1.5 text-left transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
               item.danger
-                ? 'text-rose-500 hover:bg-rose-500/10'
-                : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/5'
+                ? 'text-rose-500 hover:bg-rose-500/10 dark:text-rose-300 reader-dark:text-rose-300'
+                : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/5 reader-dark:hover:bg-white/5'
             }`}
           >
             {item.icon && <AppIcon name={item.icon} size={17} className={item.danger ? '' : 'text-text-secondary'} />}

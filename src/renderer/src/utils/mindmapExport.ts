@@ -6,12 +6,24 @@ interface PreparedMindmapSvg {
   svgString: string
   width: number
   height: number
+  backgroundColor: string
   title: string
+}
+
+function resolveSvgBackground(svgEl: SVGSVGElement): string {
+  const computed = getComputedStyle(svgEl)
+  const canvasToken = computed.getPropertyValue('--mm-canvas-bg').trim()
+  if (canvasToken) return canvasToken
+  if (computed.backgroundColor && computed.backgroundColor !== 'rgba(0, 0, 0, 0)') {
+    return computed.backgroundColor
+  }
+  return svgEl.getAttribute('data-mindmap-theme') === 'dark' ? '#18181b' : '#ffffff'
 }
 
 function prepareExportSvg(svgEl: SVGSVGElement | null, title: string): PreparedMindmapSvg | null {
   const gEl = svgEl?.querySelector('g')
   if (!svgEl || !gEl) return null
+  const backgroundColor = resolveSvgBackground(svgEl)
 
   const bbox = gEl.getBBox()
   const padding = 40
@@ -40,14 +52,14 @@ function prepareExportSvg(svgEl: SVGSVGElement | null, title: string): PreparedM
   clone.setAttribute('height', `${height}`)
   clone.style.width = `${width}px`
   clone.style.height = `${height}px`
-  clone.style.background = '#ffffff'
+  clone.style.background = backgroundColor
 
   const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
   bgRect.setAttribute('x', `${minX}`)
   bgRect.setAttribute('y', `${minY}`)
   bgRect.setAttribute('width', `${width}`)
   bgRect.setAttribute('height', `${height}`)
-  bgRect.setAttribute('fill', '#ffffff')
+  bgRect.setAttribute('fill', backgroundColor)
   clone.insertBefore(bgRect, clone.firstChild)
 
   const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style')
@@ -62,6 +74,7 @@ function prepareExportSvg(svgEl: SVGSVGElement | null, title: string): PreparedM
     svgString: new XMLSerializer().serializeToString(clone),
     width,
     height,
+    backgroundColor,
     title: title.replace(/<[^>]*>/g, '').replace(/[\\/:*?"<>|]/g, '_').trim() || 'mindmap'
   }
 }
@@ -127,7 +140,7 @@ export async function exportMindmapPng(svgEl: SVGSVGElement | null, title: strin
     canvas.height = data.height * 2
     const ctx = canvas.getContext('2d')
     if (!ctx) return '导出失败，无法创建画布'
-    ctx.fillStyle = '#ffffff'
+    ctx.fillStyle = data.backgroundColor
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))

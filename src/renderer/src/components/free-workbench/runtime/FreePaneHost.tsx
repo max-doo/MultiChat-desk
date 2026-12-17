@@ -67,7 +67,7 @@ function PaneCloseButton({ paneId }: PaneCloseButtonProps): JSX.Element {
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => setConfirmRequest({ kind: 'closePane', id: paneId })}
       title="关闭"
-      className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0"
+      className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-rose-600 hover:bg-rose-50 dark:text-gray-500 dark:hover:text-rose-400 dark:hover:bg-rose-500/10 transition-colors shrink-0"
     >
       <AppIcon name="close" size={18} />
     </button>
@@ -129,7 +129,7 @@ function PaneMaximizeButton({ paneId }: { paneId: string }): JSX.Element {
       onClick={() => toggleMaximize(paneId)}
       title={isMaximized ? '还原 Esc' : `最大化 ${modShortcutLabel('m', { shift: true })}`}
       aria-label={isMaximized ? '还原' : '最大化'}
-      className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors shrink-0"
+      className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] dark:text-gray-500 dark:hover:text-gray-200 dark:hover:bg-white/10 transition-colors shrink-0"
     >
       <AppIcon name={isMaximized ? 'compress' : 'center_focus_strong'} size={16} />
     </button>
@@ -165,11 +165,11 @@ function PaneChromeHeader({
         if (target.closest('button, input, textarea, [data-no-pane-drag]')) return
         toggleMaximize(paneId)
       }}
-      className="h-10 px-2.5 border-b border-white/40 bg-white/55 flex items-center justify-between gap-2 shrink-0 cursor-grab active:cursor-grabbing select-none"
+      className="h-10 px-2.5 border-b border-white/40 bg-white/55 dark:border-white/10 dark:bg-gray-900/70 flex items-center justify-between gap-2 shrink-0 cursor-grab active:cursor-grabbing select-none"
     >
       <div className="flex items-center gap-2 min-w-0 pointer-events-none">
         <AppIcon name={meta.icon} size={18} className={`shrink-0 ${meta.iconColorClass}`} />
-        <span className="text-body font-medium text-gray-700 truncate">{title}</span>
+        <span className="text-body font-medium text-gray-700 dark:text-gray-200 truncate">{title}</span>
       </div>
       <div className="flex items-center gap-1 shrink-0" data-no-pane-drag>
         {children}
@@ -227,7 +227,7 @@ const EMPTY_TYPE_OPTIONS: Array<{
 function EmptyPaneBody({ paneId }: { paneId: string }): JSX.Element {
   const initPaneType = useFreeWorkbenchStore((s) => s.initPaneType)
   return (
-    <div className="flex-1 min-h-0 bg-white/40 flex flex-col items-center justify-center p-6 overflow-y-auto">
+    <div className="flex-1 min-h-0 bg-white/40 dark:bg-transparent flex flex-col items-center justify-center p-6 overflow-y-auto">
       <div className="w-full max-w-[230px] space-y-2">
         {EMPTY_TYPE_OPTIONS.map((option) => {
           const meta = FREE_PANE_TYPE_META[option.type]
@@ -236,11 +236,11 @@ function EmptyPaneBody({ paneId }: { paneId: string }): JSX.Element {
               key={option.type}
               type="button"
               onClick={() => initPaneType(paneId, option.type)}
-              className={`w-full px-3.5 py-2.5 rounded-xl bg-white/85 hover:bg-white border border-black/[0.06] ${option.hoverBorder} shadow-xs flex items-center gap-3 text-left transition-all`}
+              className={`w-full px-3.5 py-2.5 rounded-xl bg-white/85 hover:bg-white border border-black/[0.06] dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/10 ${option.hoverBorder} shadow-xs flex items-center gap-3 text-left transition-all`}
             >
               <AppIcon name={meta.icon} size={19} className={`shrink-0 ${meta.iconColorClass}`} />
               <span className="min-w-0">
-                <span className="block text-label font-medium text-gray-800">{option.title}</span>
+                <span className="block text-label font-medium text-gray-800 dark:text-gray-100">{option.title}</span>
                 <span className="block text-caption text-gray-400">{option.subtitle}</span>
               </span>
             </button>
@@ -405,7 +405,7 @@ function FreeAiPane({ pane, canClose, onDragPointerDown }: FreeAiPaneProps): JSX
 
   if (!model) {
     return (
-      <div className="flex-1 flex items-center justify-center text-caption text-gray-400 bg-white/50">
+      <div className="flex-1 flex items-center justify-center text-caption text-gray-400 bg-white/50 dark:bg-transparent">
         无可用模型，请先在设置中启用
       </div>
     )
@@ -560,7 +560,7 @@ function FileSidebarToggle({ paneId }: { paneId: string }): JSX.Element {
     <button
       type="button"
       onClick={() => storeApi.getState().toggleLeftCollapse()}
-      className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors"
+      className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] dark:text-gray-500 dark:hover:text-gray-200 dark:hover:bg-white/10 transition-colors"
       title={isLeftCollapsed ? '展开文件树' : '收起文件树'}
       aria-label={isLeftCollapsed ? '展开文件树' : '收起文件树'}
     >
@@ -625,7 +625,7 @@ function FilePaneChromeHeader({
     <div
       data-pane-menu
       ref={headerRef}
-      className="h-10 border-b border-white/40 bg-white/55 flex items-stretch shrink-0 cursor-grab active:cursor-grabbing select-none"
+      className="h-10 border-b border-white/40 bg-white/55 dark:border-white/10 dark:bg-gray-900/70 flex items-stretch shrink-0 cursor-grab active:cursor-grabbing select-none"
     >
       {/* 左列：宽 = 侧栏列宽 + splitter 净占位，使标签插槽左缘与编辑器列 border-l 严格对齐 */}
       <div
@@ -641,10 +641,10 @@ function FilePaneChromeHeader({
           data-workspace-dropdown="true"
           onPointerDown={(event) => event.stopPropagation()}
           onClick={() => setVaultMenuOpen((value) => !value)}
-          className={`min-w-0 truncate rounded px-1 text-body font-medium transition-colors ${
+          className={`min-w-0 truncate rounded px-1 text-body font-medium text-gray-700 transition-colors dark:text-gray-200 ${
             vaultMenuOpen
-              ? 'bg-black/5 text-gray-700 dark:bg-white/10'
-              : 'text-gray-700 hover:bg-black/5 dark:hover:bg-white/10'
+              ? 'bg-black/5 dark:bg-white/10'
+              : 'hover:bg-black/5 dark:hover:bg-white/10'
           }`}
           title={workspacePath || '选择工作区'}
           aria-label="切换工作区"
@@ -781,7 +781,7 @@ function MindmapPaneChromeHeader({
         type="button"
         onClick={() => bindVault(path)}
         className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors text-left ${
-          isCurrent ? 'bg-primary/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+          isCurrent ? 'bg-primary-fill/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
         }`}
         title={path || (defaultVaultPath ?? undefined)}
       >
@@ -811,7 +811,7 @@ function MindmapPaneChromeHeader({
     <div
       data-pane-menu
       ref={headerRef}
-      className="h-10 border-b border-white/40 bg-white/55 flex items-stretch shrink-0 cursor-grab active:cursor-grabbing select-none"
+      className="h-10 border-b border-white/40 bg-white/55 dark:border-white/10 dark:bg-gray-900/70 flex items-stretch shrink-0 cursor-grab active:cursor-grabbing select-none"
     >
       {/* 左区：图标 + vault 下拉 + 库开关；宽度与库列表一致，开关右端对齐库工具行右缘 */}
       <div
@@ -828,10 +828,10 @@ function MindmapPaneChromeHeader({
             data-workspace-dropdown="true"
             onPointerDown={(event) => event.stopPropagation()}
             onClick={() => setVaultMenuOpen((value) => !value)}
-            className={`min-w-0 truncate rounded px-1 text-body font-medium transition-colors ${
+            className={`min-w-0 truncate rounded px-1 text-body font-medium text-gray-700 transition-colors dark:text-gray-200 ${
               vaultMenuOpen
-                ? 'bg-black/5 text-gray-700 dark:bg-white/10'
-                : 'text-gray-700 hover:bg-black/5 dark:hover:bg-white/10'
+                ? 'bg-black/5 dark:bg-white/10'
+                : 'hover:bg-black/5 dark:hover:bg-white/10'
             }`}
             title={effectiveVaultPath || (defaultVaultPath ?? undefined)}
             aria-label="切换工作区"
@@ -846,7 +846,7 @@ function MindmapPaneChromeHeader({
           <button
             type="button"
             onClick={() => updateMindmapPane(pane.id, { libraryOpen: !pane.libraryOpen })}
-            className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] transition-colors"
+            className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-black/[0.06] dark:text-gray-500 dark:hover:text-gray-200 dark:hover:bg-white/10 transition-colors"
             title={pane.libraryOpen ? '收起库列表' : '展开库列表'}
             aria-label={pane.libraryOpen ? '收起库列表' : '展开库列表'}
           >
@@ -880,7 +880,7 @@ function MindmapPaneChromeHeader({
             <button
               type="button"
               onClick={pickVaultFolder}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 h-7 text-caption font-medium text-white shadow-sm transition-colors hover:bg-primary/90"
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary-fill px-3 h-7 text-caption font-medium text-white shadow-sm transition-colors hover:bg-primary-fill/90"
             >
               <AppIcon name="folder_open" size={14} />
               <span>打开本地文件夹…</span>
@@ -931,7 +931,7 @@ function FreePaneHostInner({
       ? 'ring-2 ring-primary/80 shadow-float'
       : isFocused
         ? 'ring-2 ring-primary/40 shadow-md'
-        : 'ring-1 ring-black/5 shadow-md'
+        : 'ring-1 ring-black/5 shadow-md dark:ring-white/10'
 
   const onDragPointerDown = useCallback(
     (event: FreePaneDragPointerEvent): void => {

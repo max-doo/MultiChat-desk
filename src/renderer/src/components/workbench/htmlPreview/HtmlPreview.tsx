@@ -212,7 +212,7 @@ export const HtmlPreview = memo(function HtmlPreview({
         : `${Math.max(1, Math.round(rawBytes / 1024))} KB`
     return (
       <div className="p-3 select-none">
-        <div className="rounded-lg border border-amber-200/90 bg-amber-50/70 px-3 py-2.5 text-caption text-amber-800 dark:border-amber-500/25 dark:bg-amber-950/30 dark:text-amber-200">
+        <div className="rounded-lg border border-amber-200/90 bg-amber-50/70 px-3 py-2.5 text-caption text-amber-800 dark:border-amber-500/25 dark:bg-amber-950/30 dark:text-amber-200 reader-dark:border-amber-500/25 reader-dark:bg-amber-950/30 reader-dark:text-amber-200">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-medium">
               <AppIcon name="warning" size={14} className="shrink-0" />

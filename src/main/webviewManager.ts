@@ -11,6 +11,7 @@ import { accessSync } from 'fs'
 import { writeFile } from 'fs/promises'
 import { is } from '@electron-toolkit/utils'
 import type Store from 'electron-store'
+import type { AppThemeService } from './services/AppThemeService'
 import { startSummaryPromptsWatcher } from './summaryPrompts'
 import { generateNoteCaptureScript } from '../shared/utils/webviewScripts'
 import type { NoteDraft } from '../shared/types/notes'
@@ -1133,12 +1134,12 @@ export function createWindow(): void {
               : {
                 titleBarStyle: 'hidden' as const,
                 titleBarOverlay: {
-                    color: '#EBF4FF',
-                    symbolColor: '#333333',
+                    color: themedWindowBackground('main'),
+                    symbolColor: appearanceThemeService?.getState().resolvedTheme === 'dark' ? '#f4f4f5' : '#333333',
                     height: 38
                 }
             }),
-        backgroundColor: '#EBF4FF',
+        backgroundColor: themedWindowBackground('main'),
         icon: getWindowIcon(),
         webPreferences: {
             preload: join(__dirname, '../preload/index.js'),
@@ -1887,7 +1888,7 @@ export function createQuickWindow(store: Store<Record<string, unknown>>): void {
         frame: false,
         alwaysOnTop: false,
         skipTaskbar: false,
-        backgroundColor: '#ffffff',
+        backgroundColor: themedWindowBackground('aux'),
         icon: getWindowIcon(),
         webPreferences: {
             preload: join(__dirname, '../preload/index.js'),
@@ -2062,7 +2063,7 @@ export function openDiagnosticsWindow(): void {
         frame: false,
         alwaysOnTop: true,
         skipTaskbar: false,
-        backgroundColor: '#ffffff',
+        backgroundColor: themedWindowBackground('aux'),
         icon: getWindowIcon(),
         webPreferences: {
             preload: join(__dirname, '../preload/index.js'),

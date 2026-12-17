@@ -243,7 +243,7 @@ export default function NoteCaptureModal(): JSX.Element | null {
             success.document ? (
               <button
                 type="button"
-                className="px-2 py-0.5 rounded-md bg-primary/10 text-primary hover:bg-primary/15"
+                className="px-2 py-0.5 rounded-md bg-primary-fill/10 text-primary hover:bg-primary-fill/15"
                 onClick={() => {
                   const ref = success.document
                   if (!ref) return

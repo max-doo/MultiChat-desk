@@ -37,7 +37,7 @@ import {
   saveAndInsertImages,
   type PasteHostContext
 } from './pasteWiring'
-import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
+import { useReaderScopeAttributes } from '../darkCanvasContext'
 
 const TYPEAHEAD_LIMIT = 30
 
@@ -319,8 +319,7 @@ function WikiMenuBody(props: {
   lastQueryRef: { current: string }
 }): JSX.Element {
   const suggestionMenu = useExtension(SuggestionMenu as never) as { closeMenu?: () => void } | null
-  // 面板 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
-  const isDarkCanvas = useIsMarkdownDarkCanvas()
+  const readerAttributes = useReaderScopeAttributes()
 
   // 空白字符结束会话（BN 默认把空白计入查询）
   useEffect(() => {
@@ -330,7 +329,10 @@ function WikiMenuBody(props: {
   }, [props.items, props.lastQueryRef, suggestionMenu])
 
   return (
-    <div className={`md-solid-menu workbench-wiki-typeahead min-w-[280px] max-w-[360px] max-h-[300px] overflow-y-auto rounded-xl p-1.5 space-y-0.5 select-none context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}>
+    <div
+      {...readerAttributes}
+      className="md-solid-menu workbench-wiki-typeahead min-w-[280px] max-w-[360px] max-h-[300px] overflow-y-auto rounded-xl p-1.5 space-y-0.5 select-none context-menu-animate"
+    >
       {props.items.length === 0 ? (
         <div className="py-6 text-center text-label text-text-secondary">未找到匹配文件</div>
       ) : (
@@ -346,8 +348,8 @@ function WikiMenuBody(props: {
               onClick={() => props.onItemClick?.(item)}
               className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
                 active
-                  ? 'bg-primary/10 text-primary'
-                  : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                  ? 'bg-primary-fill/10 text-primary'
+                  : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
               }`}
             >
               <WorkbenchDocumentIcon node={item.file} size={15} className="w-[15px] h-[15px]" />

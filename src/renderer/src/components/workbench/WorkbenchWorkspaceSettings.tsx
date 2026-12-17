@@ -606,7 +606,7 @@ export default function WorkbenchWorkspaceSettings({
         >
           <span>代码与忽略</span>
           {activeTab === 'sync' && (
-            <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-primary" />
+            <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-primary-fill" />
           )}
         </button>
         <button
@@ -625,7 +625,7 @@ export default function WorkbenchWorkspaceSettings({
             </span>
           )}
           {activeTab === 'storage' && (
-            <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-primary" />
+            <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-primary-fill" />
           )}
         </button>
       </div>
@@ -985,7 +985,7 @@ export default function WorkbenchWorkspaceSettings({
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-label text-text-primary">
-                      <AppIcon name="description" size={14} className="text-slate-500" />
+                      <AppIcon name="description" size={14} className="text-slate-500 dark:text-slate-400" />
                       任务结果
                     </span>
                     <button
@@ -1110,7 +1110,7 @@ export default function WorkbenchWorkspaceSettings({
                         <button
                           type="button"
                           onClick={() => void retryBlocked(item.id)}
-                          className="shrink-0 text-caption text-blue-600 hover:underline"
+                          className="shrink-0 text-caption text-blue-600 dark:text-blue-400 hover:underline"
                         >
                           重试
                         </button>
@@ -1183,7 +1183,7 @@ export default function WorkbenchWorkspaceSettings({
               type="button"
               onClick={() => void save()}
               disabled={isSaving || isSavingRemote || conversationSaving || isLoading || !isDirty}
-              className="h-8 min-w-[64px] rounded-lg bg-primary px-3.5 text-label font-medium text-white hover:bg-primary/90 transition-all shadow-sm disabled:opacity-40 disabled:pointer-events-none"
+              className="h-8 min-w-[64px] rounded-lg bg-primary-fill px-3.5 text-label font-medium text-white hover:bg-primary-fill/90 transition-all shadow-sm disabled:opacity-40 disabled:pointer-events-none"
             >
               {isSaving || isSavingRemote || conversationSaving ? '保存中' : '保存'}
             </button>

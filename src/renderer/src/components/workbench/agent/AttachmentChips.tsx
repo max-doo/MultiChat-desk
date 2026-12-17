@@ -206,7 +206,7 @@ export function InlineMentionText({ text, cwd, tone = 'on-primary' }: InlineMent
           className={
             isOnPrimary
               ? 'mx-0.5 inline-flex items-center gap-1 rounded-md border border-white/25 bg-white/[0.18] px-1.5 py-0.5 align-baseline leading-none font-medium text-white'
-              : 'mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 align-baseline leading-none font-medium text-primary dark:border-primary/35 dark:bg-primary/20 dark:text-blue-300'
+              : 'mx-0.5 inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary-fill/10 px-1.5 py-0.5 align-baseline leading-none font-medium text-primary dark:border-primary/35 dark:bg-primary-fill/20 dark:text-blue-300'
           }
         >
           <AppIcon
@@ -239,7 +239,7 @@ export function InlineMentionText({ text, cwd, tone = 'on-primary' }: InlineMent
         className={`group mx-0.5 -my-0.5 inline-flex items-center gap-1 rounded px-1 py-0.5 align-baseline font-normal transition-colors [&_img]:saturate-[1.1] ${
           isOnPrimary
             ? 'text-white hover:bg-white/[0.12]'
-            : 'text-text-primary hover:bg-primary/10 dark:text-neutral-100 dark:hover:bg-primary/20'
+            : 'text-text-primary hover:bg-primary-fill/10 dark:text-neutral-100 dark:hover:bg-primary-fill/20'
         }`}
       >
         {renderFileChipIcon(abs, name, isDirectory, isOnPrimary)}

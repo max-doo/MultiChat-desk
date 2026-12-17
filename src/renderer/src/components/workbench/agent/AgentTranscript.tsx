@@ -1,5 +1,6 @@
 import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAgentSessionStore } from '../../../store/agentSessionStore'
+import { useAppearanceStore } from '../../../store/appearanceStore'
 import { AppIcon } from '../../icons/AppIcon'
 import { AgentPopover } from './AgentPopover'
 import { ToolGroup } from './ToolGroup'
@@ -120,7 +121,7 @@ const AgentUserMessageItem = memo(function AgentUserMessageItem({
       )}
       <div className="flex justify-end">
         <div
-          className="relative max-w-[85%] rounded-2xl rounded-tr-sm bg-primary text-white text-body leading-relaxed shadow-sm"
+          className="relative max-w-[85%] rounded-2xl rounded-tr-sm bg-primary-fill text-white text-body leading-relaxed shadow-sm"
         >
           <div
             ref={scrollContainerRef}
@@ -243,7 +244,7 @@ const AgentQueuedMessageItem = memo(function AgentQueuedMessageItem({
         </div>
       )}
       <div className="flex justify-end">
-        <div className="relative max-w-[85%] rounded-2xl rounded-tr-sm border border-dashed border-primary/45 bg-primary/10 px-4 py-2.5 text-body leading-relaxed text-text-primary break-words whitespace-pre-wrap select-text dark:border-primary/40 dark:bg-primary/15 dark:text-neutral-100">
+        <div className="relative max-w-[85%] rounded-2xl rounded-tr-sm border border-dashed border-primary/45 bg-primary-fill/10 px-4 py-2.5 text-body leading-relaxed text-text-primary break-words whitespace-pre-wrap select-text dark:border-primary/40 dark:bg-primary-fill/15 dark:text-neutral-100">
           {item.text ? <InlineMentionText text={item.text} cwd={cwd} tone="subtle" /> : null}
         </div>
       </div>
@@ -334,6 +335,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
   onCloseForkMenu,
   onConfirmFork
 }: AgentWorkGroupItemProps): JSX.Element {
+  const appTheme = useAppearanceStore((state) => state.resolvedTheme)
   const finalMsg = groupMsgs[groupMsgs.length - 1]
   // Session-level running state gates the file revert/redo buttons: writing
   // files while the agent is mid-turn could overwrite in-flight edits.
@@ -452,7 +454,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
               // data-agent-reply：划词胶囊（AgentReplySelectionCapsule）的选区捕获边界，
               // 仅 assistant 正文参与「添加到对话 / 在侧边栏提问」
               <div data-agent-reply="true" className="w-full">
-                <MarkdownRenderer content={block.text} cwd={cwd ?? undefined} isStreaming={isGroupRunning} />
+                <MarkdownRenderer content={block.text} theme={appTheme} cwd={cwd ?? undefined} isStreaming={isGroupRunning} />
               </div>
             )
           })
@@ -571,7 +573,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
           <button
             type="button"
             onClick={() => void continueTask()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-caption font-medium text-white transition-opacity hover:opacity-90"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary-fill px-2.5 py-1 text-caption font-medium text-white transition-opacity hover:opacity-90"
             title={`继续未完成的任务（使用 ${currentModelLabel}）`}
           >
             <AppIcon name="play_arrow" size={12} className="fill-current" />
@@ -594,7 +596,7 @@ const AgentWorkGroupItem = memo(function AgentWorkGroupItem({
                 <button
                   type="button"
                   onClick={() => void continueTask()}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-caption font-medium text-white transition-opacity hover:opacity-90"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary-fill px-2.5 py-1 text-caption font-medium text-white transition-opacity hover:opacity-90"
                 >
                   <AppIcon name="refresh" size={12} />
                   <span>使用 {currentModelLabel} 重试本轮</span>

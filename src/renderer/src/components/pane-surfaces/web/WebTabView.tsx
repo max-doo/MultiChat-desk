@@ -854,7 +854,7 @@ const WebTabView = forwardRef<WebTabViewHandle, WebTabViewProps>(
         {isLoading && !loadError && !isHibernated && !hasShownContent && !htmlFullscreen && (
           // 首屏白屏期保留全量居中转圈；已有内容后的加载反馈由标签条转圈与
           // 地址栏停止按钮表达（P0-6），不再叠加悬浮胶囊。
-          <div className="absolute inset-0 flex items-center justify-center bg-white/70 z-10">
+          <div className="absolute inset-0 flex items-center justify-center bg-white/70 dark:bg-neutral-900/70 z-10">
             <div className="flex flex-col items-center gap-2">
               <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
               <span className="text-caption text-text-secondary">
@@ -868,7 +868,7 @@ const WebTabView = forwardRef<WebTabViewHandle, WebTabViewProps>(
         {showHoverPreview && !htmlFullscreen && (
           <div className="absolute bottom-0 left-0 z-10 pointer-events-none max-w-[60%]">
             <div
-              className="truncate rounded-tr-md border border-b-0 border-l-0 border-black/[0.08] bg-white/95 px-2 py-[3px] text-caption text-text-secondary shadow-sm"
+              className="truncate rounded-tr-md border border-b-0 border-l-0 border-black/[0.08] bg-white/95 px-2 py-[3px] text-caption text-text-secondary shadow-sm dark:border-white/10 dark:bg-neutral-800/95"
               style={{ maxWidth: 'min(520px, 100%)' }}
             >
               {hoverTargetUrl}
@@ -877,7 +877,7 @@ const WebTabView = forwardRef<WebTabViewHandle, WebTabViewProps>(
         )}
 
         {loadError && !htmlFullscreen && (
-          <div className="absolute inset-0 flex items-center justify-center bg-white/90 z-10">
+          <div className="absolute inset-0 flex items-center justify-center bg-white/90 dark:bg-neutral-900/90 z-10">
             <div className="flex flex-col items-center gap-2.5 p-5 max-w-xs">
               <AppIcon name={loadError.icon} size={32} className="text-red-500" />
               <p className="text-body text-text-primary text-center font-medium">
@@ -887,7 +887,7 @@ const WebTabView = forwardRef<WebTabViewHandle, WebTabViewProps>(
               <button
                 type="button"
                 onClick={handleRetry}
-                className="mt-1 h-9 px-4 rounded-lg bg-primary text-body font-medium text-white hover:opacity-90 transition-opacity"
+                className="mt-1 h-9 px-4 rounded-lg bg-primary-fill text-body font-medium text-white hover:opacity-90 transition-opacity"
               >
                 重试
               </button>
@@ -896,7 +896,7 @@ const WebTabView = forwardRef<WebTabViewHandle, WebTabViewProps>(
         )}
 
         {isHibernated && !loadError && !htmlFullscreen && (
-          <div className="absolute inset-0 flex items-center justify-center bg-white/85 z-10">
+          <div className="absolute inset-0 flex items-center justify-center bg-white/85 dark:bg-neutral-900/85 z-10">
             <div className="flex flex-col items-center gap-2">
               <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
               <span className="text-caption text-text-secondary">正在唤醒…</span>

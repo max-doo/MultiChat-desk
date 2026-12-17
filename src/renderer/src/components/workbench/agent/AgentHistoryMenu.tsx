@@ -198,7 +198,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                 }}
                 className={`relative w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 ${
                   historyMenuOpen
-                    ? 'text-primary bg-blue-50 hover:bg-blue-100 dark:bg-primary/20 dark:hover:bg-primary/25'
+                    ? 'text-primary bg-blue-50 hover:bg-blue-100 dark:bg-primary-fill/20 dark:hover:bg-primary-fill/25'
                     : hasBackgroundRunning
                       ? 'text-primary hover:bg-black/5 dark:hover:bg-white/10'
                       : 'text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
@@ -229,7 +229,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                     {backgroundApprovalSessionCount > 9 ? '9+' : backgroundApprovalSessionCount}
                   </span>
                 ) : hasUnreadSessions ? (
-                  <span className="pointer-events-none absolute top-0 right-0 w-1.5 h-1.5 rounded-full bg-primary ring-1 ring-white dark:ring-gray-900" />
+                  <span className="pointer-events-none absolute top-0 right-0 w-1.5 h-1.5 rounded-full bg-primary-fill ring-1 ring-white dark:ring-gray-900" />
                 ) : null}
               </button>
 
@@ -247,7 +247,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                       <button
                         type="button"
                         onClick={handleNewSession}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-label font-medium shadow-sm transition-all active:scale-95"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-fill hover:bg-primary-fill/90 text-white text-label font-medium shadow-sm transition-all active:scale-95"
                       >
                         <AppIcon name="add" size={14} strokeWidth={2.5} />
                         <span>新对话</span>
@@ -439,7 +439,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                             }}
                             className={`relative group ${indentClass} ${isNested ? 'py-2' : 'py-2.5'} cursor-pointer flex items-start gap-2.5 transition-colors ${
                               isCurrent
-                                ? 'bg-primary/10 hover:bg-primary/15 dark:bg-primary/15 dark:hover:bg-primary/20'
+                                ? 'bg-primary-fill/10 hover:bg-primary-fill/15 dark:bg-primary-fill/15 dark:hover:bg-primary-fill/20'
                                 : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
                             }`}
                           >
@@ -489,7 +489,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                 className="shrink-0 mt-0.5 w-[13.6px] h-[13.6px] flex items-center justify-center"
                                 title="后台已完成，未查看"
                               >
-                                <span className="w-2 h-2 rounded-full bg-primary" />
+                                <span className="w-2 h-2 rounded-full bg-primary-fill" />
                               </span>
                             ) : isWaitingApproval ? (
                               <AppIcon
@@ -509,7 +509,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 min-w-0">
                                 {isFork && (
-                                  <span className="shrink-0 px-1.5 rounded-full bg-blue-50 dark:bg-primary/20 text-primary dark:text-blue-300 text-tiny font-semibold">
+                                  <span className="shrink-0 px-1.5 rounded-full bg-blue-50 dark:bg-primary-fill/20 text-primary dark:text-blue-300 text-tiny font-semibold">
                                     {branchNo ? `#${branchNo}` : '分支'}
                                   </span>
                                 )}
@@ -580,8 +580,8 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                 }}
                                 className={`p-1 rounded-md transition-colors ${
                                   item.pinned
-                                    ? 'text-primary bg-blue-50 dark:bg-primary/20'
-                                    : 'text-gray-400 hover:text-primary hover:bg-blue-50 dark:hover:bg-primary/20'
+                                    ? 'text-primary bg-blue-50 dark:bg-primary-fill/20'
+                                    : 'text-gray-400 hover:text-primary hover:bg-blue-50 dark:hover:bg-primary-fill/20'
                                 }`}
                                 title={item.pinned ? '取消置顶' : '置顶'}
                               >
@@ -593,7 +593,7 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                   e.stopPropagation()
                                   setRenameTarget({ id: item.id, title: item.name || item.title || '' })
                                 }}
-                                className="p-1 rounded-md text-gray-400 hover:text-primary hover:bg-blue-50 dark:hover:bg-primary/20 transition-colors"
+                                className="p-1 rounded-md text-gray-400 hover:text-primary hover:bg-blue-50 dark:hover:bg-primary-fill/20 transition-colors"
                                 title="重命名"
                               >
                                 <AppIcon name="edit" size={14} />
@@ -629,8 +629,8 @@ export const AgentHistoryMenu = forwardRef<AgentHistoryMenuHandle, AgentHistoryM
                                 }}
                                 className={`p-1 rounded-md transition-colors ${
                                   historyMoreMenu?.id === item.id
-                                    ? 'text-primary bg-blue-50 dark:bg-primary/20'
-                                    : 'text-gray-400 hover:text-primary hover:bg-blue-50 dark:hover:bg-primary/20'
+                                    ? 'text-primary bg-blue-50 dark:bg-primary-fill/20'
+                                    : 'text-gray-400 hover:text-primary hover:bg-blue-50 dark:hover:bg-primary-fill/20'
                                 }`}
                                 title="更多"
                               >

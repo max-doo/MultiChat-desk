@@ -139,7 +139,7 @@ export function ApprovalCard({ request }: ApprovalCardProps): JSX.Element {
             <button
               type="button"
               onClick={() => resolveApproval(request.requestId, 'allow')}
-              className="px-3 py-1.5 rounded-lg bg-primary hover:opacity-90 text-white font-medium flex items-center gap-1.5 shadow-sm transition-colors text-label"
+              className="px-3 py-1.5 rounded-lg bg-primary-fill hover:opacity-90 text-white font-medium flex items-center gap-1.5 shadow-sm transition-colors text-label"
             >
               <AppIcon name="check" size={14} />
               <span>允许</span>

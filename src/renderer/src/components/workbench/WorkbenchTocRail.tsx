@@ -209,9 +209,9 @@ export default function WorkbenchTocRail({
           }`}
         >
           <div
-            className={`inline-flex items-center shrink-0 whitespace-nowrap rounded-full p-0.5 gap-0.5 bg-white/95 dark:bg-gray-800/95 ${
+            className={`inline-flex items-center shrink-0 whitespace-nowrap rounded-full p-0.5 gap-0.5 bg-white/95 dark:bg-gray-800/95 reader-dark:bg-gray-800/95 ${
               isHoveringRail ? 'backdrop-blur-sm' : ''
-            } shadow-[0_4px_20px_-2px_rgba(0,0,0,0.05),0_1px_4px_rgba(0,0,0,0.02)] dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.4),0_2px_6px_-1px_rgba(0,0,0,0.2)] border border-black/[0.06] dark:border-white/10 text-caption font-medium text-text-primary dark:text-gray-100`}
+            } shadow-[0_4px_20px_-2px_rgba(0,0,0,0.05),0_1px_4px_rgba(0,0,0,0.02)] dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.4),0_2px_6px_-1px_rgba(0,0,0,0.2)] reader-dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.4),0_2px_6px_-1px_rgba(0,0,0,0.2)] border border-black/[0.06] dark:border-white/10 reader-dark:border-white/10 text-caption font-medium text-text-primary dark:text-gray-100 reader-dark:text-gray-100`}
           >
             <button
               type="button"
@@ -225,13 +225,13 @@ export default function WorkbenchTocRail({
               className={`h-6 px-2 rounded-full inline-flex items-center gap-1 transition-colors ${
                 allCollapsed
                   ? 'opacity-35 cursor-not-allowed'
-                  : 'hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
+                  : 'hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 cursor-pointer'
               }`}
             >
               <AppIcon name="unfold_less" size={14} className="text-text-secondary" />
               <span>全折</span>
             </button>
-            <span className="w-px h-3.5 bg-black/10 dark:bg-white/10" aria-hidden="true" />
+            <span className="w-px h-3.5 bg-black/10 dark:bg-white/10 reader-dark:bg-white/10" aria-hidden="true" />
             <button
               type="button"
               disabled={allExpanded}
@@ -244,7 +244,7 @@ export default function WorkbenchTocRail({
               className={`h-6 px-2 rounded-full inline-flex items-center gap-1 transition-colors ${
                 allExpanded
                   ? 'opacity-35 cursor-not-allowed'
-                  : 'hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
+                  : 'hover:bg-black/5 dark:hover:bg-white/10 reader-dark:hover:bg-white/10 cursor-pointer'
               }`}
             >
               <AppIcon name="unfold_more" size={14} className="text-text-secondary" />
@@ -289,7 +289,7 @@ export default function WorkbenchTocRail({
               <div
                 className={`inline-flex items-center justify-start rounded-full transition-all duration-200 ease-out origin-left whitespace-nowrap ${
                   isHovered
-                    ? 'bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm shadow-[0_4px_20px_-2px_rgba(0,0,0,0.05),0_1px_4px_rgba(0,0,0,0.02)] dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.4),0_2px_6px_-1px_rgba(0,0,0,0.2)] border border-black/[0.06] dark:border-white/10 py-1 px-2.5 scale-[1.02]'
+                    ? 'bg-white/95 dark:bg-gray-800/95 reader-dark:bg-gray-800/95 backdrop-blur-sm shadow-[0_4px_20px_-2px_rgba(0,0,0,0.05),0_1px_4px_rgba(0,0,0,0.02)] dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.4),0_2px_6px_-1px_rgba(0,0,0,0.2)] reader-dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.4),0_2px_6px_-1px_rgba(0,0,0,0.2)] border border-black/[0.06] dark:border-white/10 reader-dark:border-white/10 py-1 px-2.5 scale-[1.02]'
                     : 'bg-transparent py-0 px-1'
                 }`}
               >
@@ -299,14 +299,14 @@ export default function WorkbenchTocRail({
                     <span
                       className={`transition-all duration-200 ease-out shrink-0 rounded-full ${
                         isActive
-                          ? 'bg-primary h-[3.5px] shadow-[0_0_6px_rgba(59,130,246,0.35)] dark:shadow-[0_0_8px_rgba(59,130,246,0.5)]'
-                          : 'bg-slate-300 dark:bg-slate-600 h-[2.5px]'
+                          ? 'bg-primary-fill h-[3.5px] shadow-[0_0_6px_rgba(59,130,246,0.35)] dark:shadow-[0_0_8px_rgba(59,130,246,0.5)] reader-dark:shadow-[0_0_8px_rgba(59,130,246,0.5)]'
+                          : 'bg-slate-300 dark:bg-slate-600 reader-dark:bg-slate-600 h-[2.5px]'
                       }`}
                       style={{ width: lineWidth }}
                     />
                     {item.isCollapsed && (
                       <span
-                        className="w-1 h-1 rounded-full bg-primary/85 ml-1 shrink-0"
+                        className="w-1 h-1 rounded-full bg-primary-fill/85 ml-1 shrink-0"
                         aria-hidden="true"
                       />
                     )}
@@ -322,14 +322,14 @@ export default function WorkbenchTocRail({
                   }`}
                 >
                   {item.isCollapsed && (
-                    <span className="text-tiny font-bold text-primary dark:text-blue-400 shrink-0" aria-hidden="true">
+                    <span className="text-tiny font-bold text-primary dark:text-blue-400 reader-dark:text-blue-400 shrink-0" aria-hidden="true">
                       ▸
                     </span>
                   )}
-                  <span className="text-tiny font-mono px-1.5 py-0.5 rounded bg-blue-50 text-primary font-bold shrink-0 dark:bg-blue-950/60 dark:text-blue-300">
+                  <span className="text-tiny font-mono px-1.5 py-0.5 rounded bg-blue-50 text-primary font-bold shrink-0 dark:bg-blue-950/60 dark:text-blue-300 reader-dark:bg-blue-950/60 reader-dark:text-blue-300">
                     H{item.level}
                   </span>
-                  <span className="text-label font-medium text-text-primary dark:text-gray-100 truncate">
+                  <span className="text-label font-medium text-text-primary dark:text-gray-100 reader-dark:text-gray-100 truncate">
                     {item.title}
                   </span>
                 </div>

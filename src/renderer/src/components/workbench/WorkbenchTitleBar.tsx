@@ -115,7 +115,7 @@ export default function WorkbenchTitleBar(): JSX.Element | null {
             type="button"
             onClick={startEdit}
             title="点击重命名"
-            className="min-w-0 flex-1 text-left text-title-xl font-bold leading-tight text-text-primary hover:bg-gray-100/60 dark:hover:bg-gray-800/40 rounded-md -mx-1 px-1 transition-colors truncate"
+            className="min-w-0 flex-1 text-left text-title-xl font-bold leading-tight text-text-primary hover:bg-gray-100/60 dark:hover:bg-gray-800/40 reader-dark:hover:bg-gray-800/40 rounded-md -mx-1 px-1 transition-colors truncate"
           >
             {baseName}
           </button>
@@ -127,7 +127,7 @@ export default function WorkbenchTitleBar(): JSX.Element | null {
               }
               title="在侧边栏查看原文"
               aria-label="在侧边栏查看原文"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
             >
               <AppIcon name="forum" size={19} />
             </button>

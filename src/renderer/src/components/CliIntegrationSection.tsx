@@ -83,7 +83,7 @@ export default function CliIntegrationSection(): JSX.Element | null {
             type="button"
             onClick={() => { void handleAddToPath() }}
             disabled={busy}
-            className="ml-4 h-9 shrink-0 rounded-lg bg-primary px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="ml-4 h-9 shrink-0 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? '处理中…' : '加入 PATH'}
           </button>
@@ -91,7 +91,7 @@ export default function CliIntegrationSection(): JSX.Element | null {
       </div>
 
       {pathError && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-label text-rose-600">
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-label text-rose-600 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
           {pathError}
         </div>
       )}

@@ -131,7 +131,7 @@ export function AgentContextMeter(): JSX.Element | null {
                     ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300'
                     : percentRounded! > 70
                     ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300'
-                    : 'bg-primary/10 text-primary'
+                    : 'bg-primary-fill/10 text-primary'
                 }`}
               >
                 {isCompacting ? '压缩中…' : `${percentRounded}% 已用`}
@@ -151,7 +151,7 @@ export function AgentContextMeter(): JSX.Element | null {
                 <div className="h-1.5 rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      percentRounded! > 90 ? 'bg-rose-500' : percentRounded! > 70 ? 'bg-amber-500' : 'bg-primary'
+                      percentRounded! > 90 ? 'bg-rose-500' : percentRounded! > 70 ? 'bg-amber-500' : 'bg-primary-fill'
                     }`}
                     style={{ width: `${Math.min(100, Math.max(1, percentRounded!))}%` }}
                   />
@@ -173,7 +173,7 @@ export function AgentContextMeter(): JSX.Element | null {
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-label font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
                     compaction.manualPending
                       ? 'text-amber-600 dark:text-amber-400 hover:bg-amber-500/10'
-                      : 'text-primary hover:bg-primary/10'
+                      : 'text-primary hover:bg-primary-fill/10'
                   }`}
                   title={
                     isCompacting

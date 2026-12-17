@@ -110,7 +110,15 @@ MultiChat Desk 是一个 Electron 多模型聊天工作台，UI 属于 **Operate
 
 **约束**：灰色体系统一使用中性灰。`gray` / `slate` / `zinc` 已在 `tailwind.config.js` 中映射到 Tailwind `neutral` 调色板；新增 UI 灰阶优先直接使用 `neutral-*` 或 `text-primary` / `text-secondary`，不要引入带蓝调的灰。
 
-深色模式通过 `dark:` 前缀散写（47 个文件），目前没有统一 dark 色板——新增 `dark:` 时参照邻近组件的 `dark:bg-neutral-800` / `dark:border-white/10` 惯例，不引入新色值。
+### 应用外观与阅读画布
+
+应用外观与阅读画布是两个独立维度，分别记录壳层与文档表面的当前语义：
+
+- 应用根节点只写 `data-app-theme="light|dark"`。应用壳层的 `dark:` 仅由该属性驱动，并显式排除 `[data-reader-scope]`。
+- 每个阅读岛始终带完整属性 `[data-reader-scope]`、`data-reader-theme="light|dark"` 和 `data-reader-canvas="paper|sepia|green|dark"`。浅色纸白、羊皮纸与护眼绿也明确写 `data-reader-theme="light"`。
+- 阅读岛内的暗色样式使用 `reader-dark:` 或 `[data-reader-scope][data-reader-theme="dark"]`。手写 CSS 同样要排除内层浅色阅读岛，避免外层暗色穿透纸白 HTML 预览等受控嵌套内容。
+- Portal 到 `body` 的阅读菜单、弹窗和浮层必须把当前阅读岛的三个属性复制到自己的根节点；JavaScript 主题分支消费共享的 `resolveReaderTheme` 解析结果。
+- 禁止在根节点或工作台编辑器上切换全局 `.dark`。应用暗色使用中性灰阶 token 与 `primary` 前景色，大面积填充使用 `primary-fill`。
 
 ## Typography
 
@@ -151,7 +159,7 @@ MultiChat Desk 是一个 Electron 多模型聊天工作台，UI 属于 **Operate
 | 模态/弹窗 | `shadow-xl`/`shadow-2xl` | 实色 modal |
 | 品牌浮层 | `shadow-soft`/`shadow-float` | 玻璃面板、主按钮 hover、玻璃 modal |
 
-`glass-panel`(blur 20px/border white/0.8）与 `glass-panel-heavy`(blur 24px/border white/0.9）用于常驻面板；`liquid-glass-menu` 与 `liquid-glass-modal`（blur 8px + saturate 145% + 高可读微透渐变 + inset 亮边高光，含 `.dark` 适配）专用于下拉菜单、右键菜单、局部浮层与模态弹窗本体。
+`glass-panel`(blur 20px/border white/0.8）与 `glass-panel-heavy`(blur 24px/border white/0.9）用于常驻面板；`liquid-glass-menu` 与 `liquid-glass-modal`（blur 8px + saturate 145% + 高可读微透渐变 + inset 亮边高光，分别按 `data-app-theme` 与 `data-reader-theme` 适配）专用于下拉菜单、右键菜单、局部浮层与模态弹窗本体。
 
 ## Shapes
 

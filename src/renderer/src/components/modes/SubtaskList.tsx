@@ -21,7 +21,7 @@ function SubtaskList({ subtasks, collapsed }: SubtaskListProps): JSX.Element | n
       <div className="absolute bottom-full left-0 right-0 mb-2 z-40">
         <button
           onClick={toggleTaskCollapsed}
-          className="w-full flex items-center justify-between px-4 py-2 rounded-xl glass-panel shadow-float text-sm text-text-primary hover:bg-white/60"
+          className="w-full flex items-center justify-between px-4 py-2 rounded-xl glass-panel shadow-float text-sm text-text-primary hover:bg-white/60 dark:hover:bg-white/10"
         >
           <span className="flex items-center gap-2">
             <AppIcon name="checklist" size={16} className="text-primary" />
@@ -34,7 +34,7 @@ function SubtaskList({ subtasks, collapsed }: SubtaskListProps): JSX.Element | n
   }
 
   return (
-    <div className="absolute bottom-full left-0 right-0 mb-2 z-40 max-h-[280px] overflow-y-auto rounded-2xl glass-panel-heavy shadow-float border border-gray-200 p-3 context-menu-animate context-menu-animate-up">
+    <div className="absolute bottom-full left-0 right-0 mb-2 z-40 max-h-[280px] overflow-y-auto rounded-2xl glass-panel-heavy shadow-float border border-gray-200 dark:border-white/10 p-3 context-menu-animate context-menu-animate-up">
       <div className="flex items-center justify-between mb-2 px-1">
         <span className="text-xs font-bold text-text-secondary flex items-center gap-1.5">
           <AppIcon name="checklist" size={16} className="text-primary" />
@@ -53,8 +53,8 @@ function SubtaskList({ subtasks, collapsed }: SubtaskListProps): JSX.Element | n
           const modelId = taskAssignmentSlots[st.slotIndex]
           const assigned = models.find(m => m.id === modelId)
           return (
-            <div key={i} className="flex items-start gap-2 bg-white/60 rounded-xl p-2">
-              <span className="flex-shrink-0 w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center mt-0.5">
+            <div key={i} className="flex items-start gap-2 bg-white/60 dark:bg-white/[0.06] rounded-xl p-2">
+              <span className="flex-shrink-0 w-6 h-6 rounded-full bg-primary-fill/10 text-primary text-xs font-bold flex items-center justify-center mt-0.5">
                 {i + 1}
               </span>
               <textarea
@@ -65,7 +65,7 @@ function SubtaskList({ subtasks, collapsed }: SubtaskListProps): JSX.Element | n
                 style={{ lineHeight: '20px' }}
               />
               <div
-                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50/50 text-primary/80 text-xs font-medium flex-shrink-0 mt-0.5"
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50/50 text-primary/80 dark:bg-blue-500/15 dark:text-blue-300 text-xs font-medium flex-shrink-0 mt-0.5"
                 title={`指派槽位（slot ${st.slotIndex + 1}）`}
               >
                 <img src={assigned?.logo} alt="" className="w-3.5 h-3.5" onError={(e) => e.currentTarget.style.display = 'none'} />

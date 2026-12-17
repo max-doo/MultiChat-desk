@@ -671,6 +671,9 @@ export default function WorkbenchImageLightbox({
             ref={menuRef}
             key={`${menu.x}-${menu.y}`}
             role="menu"
+            data-reader-scope=""
+            data-reader-theme="dark"
+            data-reader-canvas="dark"
             className={`fixed z-[110] min-w-[176px] select-none liquid-glass-menu rounded-xl py-1.5 text-body ${
               menuPos
                 ? menuPos.flippedY
@@ -692,7 +695,7 @@ export default function WorkbenchImageLightbox({
                     type="button"
                     role="menuitem"
                     onClick={handleAttachToComposer}
-                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
                   >
                     <AppIcon name="annotation" size={19} className="shrink-0 text-blue-500" />
                     添加到当前输入框
@@ -706,7 +709,7 @@ export default function WorkbenchImageLightbox({
                       closeMenu()
                       if (src) requestSendImageToAi({ srcURL: src })
                     }}
-                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
                   >
                     <AppIcon name="send" size={19} className="shrink-0 text-blue-500" />
                     发送到 AI 侧边栏
@@ -716,7 +719,7 @@ export default function WorkbenchImageLightbox({
                   type="button"
                   role="menuitem"
                   onClick={handleCopyImage}
-                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
                 >
                   <AppIcon name="image" size={19} className="shrink-0 text-text-secondary" />
                   复制图片
@@ -725,7 +728,7 @@ export default function WorkbenchImageLightbox({
                   type="button"
                   role="menuitem"
                   onClick={handleSaveImage}
-                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
                 >
                   <AppIcon name="download" size={19} className="shrink-0 text-text-secondary" />
                   图片另存为...
@@ -737,7 +740,7 @@ export default function WorkbenchImageLightbox({
                 type="button"
                 role="menuitem"
                 onClick={handleCopySrc}
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
               >
                 <AppIcon name="content_copy" size={19} className="shrink-0 text-text-secondary" />
                 复制图片地址
@@ -745,7 +748,7 @@ export default function WorkbenchImageLightbox({
             )}
             {onRemoveAt && (
               <>
-                <div className="my-1 border-t border-black/5 dark:border-white/5" role="separator" />
+                <div className="my-1 border-t border-white/5" role="separator" />
                 <button
                   type="button"
                   role="menuitem"
@@ -758,7 +761,7 @@ export default function WorkbenchImageLightbox({
               </>
             )}
             {(canOpenExternal || canRevealLocal) && (
-              <div className="my-1 border-t border-black/5 dark:border-white/5" role="separator" />
+              <div className="my-1 border-t border-white/5" role="separator" />
             )}
             {canOpenExternal && (
               <button
@@ -768,7 +771,7 @@ export default function WorkbenchImageLightbox({
                   closeMenu()
                   handleOpenExternal()
                 }}
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
               >
                 <AppIcon name="open_in_new" size={19} className="shrink-0 text-text-secondary" />
                 {sourceKind === 'remote' ? '在浏览器中打开' : '在系统程序中打开'}
@@ -783,7 +786,7 @@ export default function WorkbenchImageLightbox({
                   closeMenu()
                   if (path) void revealFile(path)
                 }}
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-white/5"
               >
                 <AppIcon name="folder_open" size={19} className="shrink-0 text-text-secondary" />
                 在资源管理器中定位

@@ -119,13 +119,13 @@ function FreeFilePaneEmptyVault(): JSX.Element {
     return (
       <div
         key={path}
-        className="group flex items-center gap-2.5 rounded-xl border border-black/[0.06] dark:border-white/10 bg-white/85 hover:bg-white hover:border-primary/35 px-2.5 py-2 transition-all duration-150"
+        className="group flex items-center gap-2.5 rounded-xl border border-black/[0.06] dark:border-white/10 bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 hover:border-primary/35 px-2.5 py-2 transition-all duration-150"
       >
         <div
           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
             isPreset
-              ? 'bg-primary/10 text-primary'
-              : 'bg-amber-50 text-amber-500 dark:bg-amber-500/10'
+              ? 'bg-primary-fill/10 text-primary'
+              : 'bg-amber-50 text-amber-500 dark:bg-amber-500/10 dark:text-amber-400'
           }`}
         >
           <AppIcon name={isPreset ? 'home' : 'folder'} size={17} />
@@ -139,7 +139,7 @@ function FreeFilePaneEmptyVault(): JSX.Element {
           <div className="flex items-center gap-1.5">
             <span className="truncate text-body font-medium text-text-primary">{name}</span>
             {isPreset && (
-              <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">
+              <span className="shrink-0 rounded-full bg-primary-fill/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">
                 预设
               </span>
             )}
@@ -203,7 +203,7 @@ function FreeFilePaneEmptyVault(): JSX.Element {
           <button
             type="button"
             onClick={() => void selectWorkspaceFolder()}
-            className="mt-1.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-body font-medium text-white shadow-sm transition-colors hover:bg-primary/90"
+            className="mt-1.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-primary-fill px-3 text-body font-medium text-white shadow-sm transition-colors hover:bg-primary-fill/90"
           >
             <AppIcon name="folder_open" size={16} />
             <span>打开本地文件夹…</span>
@@ -605,13 +605,13 @@ function FreeFilePaneBody({ pane, onPaneStatePatch }: FreeFilePaneContentProps):
               <div
                 onPointerDown={handleSidebarSplitterDown}
                 className={`free-file-sidebar-splitter group relative w-[9px] -ml-[4px] h-full cursor-col-resize z-dropdown select-none shrink-0 ${
-                  sidebarDragging ? 'bg-primary/60' : 'bg-transparent'
+                  sidebarDragging ? 'bg-primary-fill/60' : 'bg-transparent'
                 }`}
                 title="拖拽调整侧栏宽度"
               >
                 <div
                   className={`absolute inset-y-0 right-0 w-[4px] transition-colors group-hover:bg-blue-500/40 ${
-                    sidebarDragging ? 'bg-primary/60' : ''
+                    sidebarDragging ? 'bg-primary-fill/60' : ''
                   }`}
                 />
               </div>

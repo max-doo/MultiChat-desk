@@ -41,7 +41,7 @@ const CSS_TEXT = `
   color: #737373;
   background-color: rgba(115, 115, 115, 0.14);
 }
-.dark [data-footnote-unreferenced='true'] .PlaygroundEditorTheme__footnoteDef::before {
+[data-reader-scope][data-reader-theme='dark'] [data-footnote-unreferenced='true'] .PlaygroundEditorTheme__footnoteDef::before {
   color: #a3a3a3;
   background-color: rgba(163, 163, 163, 0.2);
 }

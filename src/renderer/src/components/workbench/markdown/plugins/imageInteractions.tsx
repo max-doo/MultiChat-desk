@@ -20,7 +20,7 @@ import { useWorkbenchStore } from '../../../../store/workbenchStore'
 import { useSurfaceActive } from '../../../../store/workbenchPaneContext'
 import { AppIcon } from '../../../icons/AppIcon'
 import WorkbenchImageLightbox, { type LightboxImageItem } from '../../WorkbenchImageLightbox'
-import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
+import { useReaderScopeAttributes } from '../darkCanvasContext'
 import { classifyImageSource, resolveDocRelativePath, resolveWorkbenchImageSource } from '../../workbenchImageUtils'
 
 interface ImageTarget {
@@ -77,8 +77,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
   const hoverPillRef = useRef<HTMLDivElement | null>(null)
   const hoverRafRef = useRef(0)
   const open = activeIndex >= 0 && activeIndex < items.length
-  // 右键菜单 portal 到 body，脱离编辑器 .dark 上下文：暗黑画布下补挂
-  const isDarkCanvas = useIsMarkdownDarkCanvas()
+  const readerAttributes = useReaderScopeAttributes()
 
   const collectImages = useCallback((): LightboxImageItem[] => {
     const result: LightboxImageItem[] = []
@@ -469,7 +468,8 @@ export function MarkdownImageInteractions(): JSX.Element | null {
           // 避免同一位置两块胶囊重叠
           <div
             ref={hoverPillRef}
-            className="mc-image-hover-pill fixed z-popover flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-1 text-caption text-white backdrop-blur-sm dark:bg-gray-900/80"
+            {...readerAttributes}
+            className="mc-image-hover-pill fixed z-popover flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-1 text-caption text-white backdrop-blur-sm reader-dark:bg-gray-900/80"
             style={{ left: hover.rect.right - 8, top: hover.rect.top + 8, transform: 'translateX(-100%)' }}
             onPointerDown={(event) => event.stopPropagation()}
           >
@@ -553,7 +553,8 @@ export function MarkdownImageInteractions(): JSX.Element | null {
             ref={menuRef}
             key={`${menu.x}-${menu.y}`}
             role="menu"
-            className={`md-solid-menu fixed z-popover min-w-[192px] select-none rounded-xl py-1.5 text-body context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}
+            {...readerAttributes}
+            className="md-solid-menu fixed z-popover min-w-[192px] select-none rounded-xl py-1.5 text-body context-menu-animate"
             style={{ left: menu.x, top: menu.y }}
             onContextMenu={(event) => event.preventDefault()}
           >
@@ -561,7 +562,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               <button
                 type="button"
                 role="menuitem"
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
                 onClick={() => {
                   setMenu(null)
                   openLightbox(menuTarget)
@@ -575,7 +576,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               <button
                 type="button"
                 role="menuitem"
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
                 onClick={() => {
                   const target = menuTarget
                   setMenu(null)
@@ -590,7 +591,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               <button
                 type="button"
                 role="menuitem"
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
                 onClick={() => {
                   const target = menuTarget
                   setMenu(null)
@@ -605,7 +606,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               <button
                 type="button"
                 role="menuitem"
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
                 onClick={() => {
                   const resolved = menuResolvedLocal
                   setMenu(null)
@@ -620,7 +621,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               <button
                 type="button"
                 role="menuitem"
-                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
                 onClick={() => {
                   const resolved = menuResolvedLocal
                   setMenu(null)
@@ -634,7 +635,7 @@ export function MarkdownImageInteractions(): JSX.Element | null {
             <button
               type="button"
               role="menuitem"
-              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-text-primary transition-colors hover:bg-black/5 reader-dark:hover:bg-white/5"
               onClick={() => {
                 const src = menuTarget.src
                 setMenu(null)
@@ -644,11 +645,11 @@ export function MarkdownImageInteractions(): JSX.Element | null {
               <AppIcon name="content_copy" size={16} className="shrink-0 text-text-secondary" />
               复制图片地址
             </button>
-            <div className="my-1 border-t border-black/5 dark:border-white/10" />
+            <div className="my-1 border-t border-black/5 reader-dark:border-white/10" />
             <button
               type="button"
               role="menuitem"
-              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-red-500 transition-colors hover:bg-red-50 dark:hover:bg-red-500/10"
+              className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-red-500 transition-colors hover:bg-red-50 reader-dark:hover:bg-red-500/10"
               onClick={() => {
                 const target = menuTarget
                 setMenu(null)

@@ -27,6 +27,7 @@ import {
   upsertConversationFrontmatter
 } from '../../../shared/utils/conversationFrontmatter'
 import { isConversationUrlForPlatform } from '../../../shared/utils/conversationUrl'
+import type { ReaderBackgroundTheme } from '../../../shared/utils/readerTheme'
 import { defaultSelectors } from '../../../shared/config/selectors'
 import {
   looksLikeConversationTranscript,
@@ -386,9 +387,9 @@ export interface KbSidebarSlotsSnapshot {
 export type WorkbenchSortKey = 'name' | 'mtime' | 'size'
 export type WorkbenchSortOrder = 'asc' | 'desc'
 export type ImageBackgroundTheme = 'checkerboard' | 'light' | 'dark'
-export type ReaderBackgroundTheme = 'light' | 'sepia' | 'green' | 'dark'
+export type { ReaderBackgroundTheme } from '../../../shared/utils/readerTheme'
 
-const READER_BG_THEMES = new Set<ReaderBackgroundTheme>(['light', 'sepia', 'green', 'dark'])
+const READER_BG_THEMES = new Set<ReaderBackgroundTheme>(['auto', 'light', 'sepia', 'green', 'dark'])
 function isReaderBackgroundTheme(value: unknown): value is ReaderBackgroundTheme {
   return typeof value === 'string' && READER_BG_THEMES.has(value as ReaderBackgroundTheme)
 }
@@ -616,8 +617,6 @@ interface WorkbenchStoreState {
   htmlVisualEditing: boolean
   /** 代码预览面板是否处于可编辑态（源码编辑/代码编辑）；只读查看态为 false。 */
   codePreviewEditable: boolean
-  /** 当前是否为浅色内容表面（HTML 渲染/可视化编辑、CSV 表格预览）：宿主 UI 必须浅色。 */
-  lightPreviewSurface: boolean
   /** 富文本 Markdown 防抖同步注册的冲刷回调：切模式/保存/切文件前同步落入 activeFileContent */
   markdownSyncFlusher: (() => void) | null
   /** 源码模式防抖同步注册的冲刷回调：切模式/保存/切文件/Git 操作前同步落入 activeFileContent */
@@ -794,7 +793,6 @@ interface WorkbenchStoreActions {
   setHtmlEditLeaveGuard: (guard: (() => Promise<HtmlEditLeaveDecision>) | null) => void
   setHtmlVisualEditing: (editing: boolean) => void
   setCodePreviewEditable: (editable: boolean) => void
-  setLightPreviewSurface: (render: boolean) => void
   markActiveFileDirty: () => void
   /** 可视化编辑撤销回到干净基线时回调，仅在该路径调用。 */
   unmarkActiveFileDirty: () => void
@@ -2093,7 +2091,6 @@ async function reconcileActiveFileWithTree(
   htmlEditLeaveGuard: null,
   htmlVisualEditing: false,
   codePreviewEditable: false,
-  lightPreviewSurface: false,
   markdownSyncFlusher: null,
   sourceSyncFlusher: null,
 
@@ -2127,10 +2124,10 @@ async function reconcileActiveFileWithTree(
   focusFlash: null,
   showMarginNotes: false,
   imageBackgroundTheme: 'checkerboard',
-  markdownBackgroundTheme: 'light',
-  pdfBackgroundTheme: 'light',
+  markdownBackgroundTheme: 'auto',
+  pdfBackgroundTheme: 'auto',
   docxBackgroundTheme: 'light',
-  pptxBackgroundTheme: 'light',
+  pptxBackgroundTheme: 'auto',
   pendingMindmapSelection: null,
   pendingConversationOpen: null,
   editorMode: 'wysiwyg',
@@ -2494,8 +2491,8 @@ async function reconcileActiveFileWithTree(
       if (isReaderBackgroundTheme(savedDocxBgTheme)) {
         updates.docxBackgroundTheme = savedDocxBgTheme
       }
-      // PPT 只开放浅色/暗色两档，历史异常值直接回落浅色
-      if (savedPptxBgTheme === 'light' || savedPptxBgTheme === 'dark') {
+      // 非法历史值保持 store 默认值，避免把无效持久化数据带入阅读解析
+      if (isReaderBackgroundTheme(savedPptxBgTheme)) {
         updates.pptxBackgroundTheme = savedPptxBgTheme
       }
 
@@ -2615,7 +2612,7 @@ async function reconcileActiveFileWithTree(
       if (isReaderBackgroundTheme(savedDocxBgTheme)) {
         updates.docxBackgroundTheme = savedDocxBgTheme
       }
-      if (savedPptxBgTheme === 'light' || savedPptxBgTheme === 'dark') {
+      if (isReaderBackgroundTheme(savedPptxBgTheme)) {
         updates.pptxBackgroundTheme = savedPptxBgTheme
       }
       // 默认工作区路径只读用于「选择工作区」列表补全，不自动激活
@@ -4194,7 +4191,6 @@ async function reconcileActiveFileWithTree(
 
   setCodePreviewEditable: (editable) => set({ codePreviewEditable: editable }),
 
-  setLightPreviewSurface: (render) => set({ lightPreviewSurface: render }),
 
   markActiveFileDirty: () => {
     if (autoSaveTimer) {

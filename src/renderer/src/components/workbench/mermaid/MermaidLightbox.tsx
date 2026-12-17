@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../../icons/AppIcon'
+import { useOverlayReaderScopeAttributes } from '../markdown/darkCanvasContext'
 import {
   computeLightboxInitialScale,
   extractMermaidSvgDimensions,
@@ -34,6 +35,7 @@ export function MermaidLightbox({
   theme,
   onClose
 }: MermaidLightboxProps): JSX.Element | null {
+  const readerScopeAttributes = useOverlayReaderScopeAttributes(theme)
   const initialScale = useMemo(() => {
     if (!open || !svg || typeof window === 'undefined') return 1
     const dims = extractMermaidSvgDimensions(svg)
@@ -161,6 +163,7 @@ export function MermaidLightbox({
 
   return createPortal(
     <div
+    {...readerScopeAttributes}
     className="fixed inset-0 z-modal flex items-center justify-center bg-black/75 select-none no-drag"
       onClick={(event) => {
         if (event.target === event.currentTarget && !movedRef.current) {

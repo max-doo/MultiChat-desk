@@ -25,7 +25,7 @@ export function WebClipSendMenuContent({
             onClick={() => onPick(target)}
             className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
           >
-            <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${target.kind === 'agent' ? 'text-primary' : 'text-gray-500'}`}>
+            <span className={`flex h-6 w-6 shrink-0 items-center justify-center ${target.kind === 'agent' ? 'text-primary' : 'text-gray-500 dark:text-gray-400'}`}>
               <AppIcon name={target.kind === 'agent' ? 'smart_toy' : 'send'} size={16} />
             </span>
             <span className="min-w-0 flex-1">
@@ -87,14 +87,14 @@ export function WebClipNoteMenuContent({
                   <span className="flex items-center gap-1.5">
                     <span className="truncate text-body font-medium text-text-primary">{basenameOf(root)}</span>
                     {isDefault && (
-                      <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">预设</span>
+                      <span className="shrink-0 rounded-full bg-primary-fill/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">预设</span>
                     )}
                     {isLast && (
-                      <span className="shrink-0 rounded-full bg-black/[0.06] px-1.5 py-0.5 text-tiny text-text-secondary">上次</span>
+                      <span className="shrink-0 rounded-full bg-black/[0.06] dark:bg-white/10 px-1.5 py-0.5 text-tiny text-text-secondary">上次</span>
                     )}
                   </span>
                   <span className="flex items-center gap-1.5">
-                    <span className={`shrink-0 text-caption ${isOpen ? 'text-emerald-600' : 'text-text-secondary/60'}`}>
+                    <span className={`shrink-0 text-caption ${isOpen ? 'text-emerald-600 dark:text-emerald-400' : 'text-text-secondary/60'}`}>
                       {isOpen ? '已打开' : '未打开'}
                     </span>
                     <span className="truncate font-mono text-caption text-text-secondary/70">{root}</span>
@@ -115,7 +115,7 @@ export function WebClipNoteMenuContent({
         <button
           type="button"
           onClick={exitFolderLevel}
-          className="flex h-6 w-6 items-center justify-center rounded-md text-gray-500 hover:bg-black/5"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/10"
           title="返回工作区列表"
         >
           <AppIcon name="chevron_left" size={17} />
@@ -153,7 +153,7 @@ export function WebClipNoteMenuContent({
                     <span className="flex items-center gap-1.5">
                       <span className="truncate text-body font-medium text-text-primary">根目录</span>
                       {isLastRoot && (
-                        <span className="shrink-0 rounded-full bg-black/[0.06] px-1.5 py-0.5 text-tiny text-text-secondary">上次</span>
+                        <span className="shrink-0 rounded-full bg-black/[0.06] dark:bg-white/10 px-1.5 py-0.5 text-tiny text-text-secondary">上次</span>
                       )}
                     </span>
                   </span>
@@ -183,7 +183,7 @@ export function WebClipNoteMenuContent({
                     <span className="flex items-center gap-1.5">
                       <span className="truncate text-body font-medium text-text-primary">{folder.name}</span>
                       {isLast && (
-                        <span className="shrink-0 rounded-full bg-black/[0.06] px-1.5 py-0.5 text-tiny text-text-secondary">上次</span>
+                        <span className="shrink-0 rounded-full bg-black/[0.06] dark:bg-white/10 px-1.5 py-0.5 text-tiny text-text-secondary">上次</span>
                       )}
                     </span>
                   </span>
@@ -209,10 +209,10 @@ export function WebClipToastPill({
     <div
       className={`pointer-events-none z-popover flex max-w-[85%] items-center gap-1.5 rounded-full border px-3 py-1.5 shadow-lg ${className} ${
         toast.type === 'success'
-          ? 'border-emerald-200/80 bg-emerald-50/95 text-emerald-700'
+          ? 'border-emerald-200/80 bg-emerald-50/95 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
           : toast.type === 'error'
-            ? 'border-rose-200/80 bg-rose-50/95 text-rose-600'
-            : 'border-gray-200/80 bg-white/95 text-gray-600'
+            ? 'border-rose-200/80 bg-rose-50/95 text-rose-600 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300'
+            : 'border-gray-200/80 bg-white/95 text-gray-600 dark:border-white/10 dark:bg-neutral-800/95 dark:text-gray-300'
       }`}
       role="status"
     >

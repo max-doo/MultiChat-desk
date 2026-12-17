@@ -39,7 +39,11 @@ import { createReactBlockSpec } from '@blocknote/react'
 import { DOMParser as PmDOMParser, type Fragment as PmFragment, type Schema as PmSchema } from '@tiptap/pm/model'
 import type { BlockNoteEditor } from '@blocknote/core'
 import { AppIcon } from '../../../icons/AppIcon'
-import { useIsMarkdownDarkCanvas } from '../darkCanvasContext'
+import {
+  readerScopeAttributes,
+  useIsMarkdownDarkCanvas,
+  useReaderCanvasScope
+} from '../darkCanvasContext'
 import { useSurfaceActive } from '../../../../store/workbenchPaneContext'
 import { isMermaidLanguage, MermaidLightbox, MermaidPreview } from '../../mermaid'
 import {
@@ -182,7 +186,7 @@ function CodeLanguagePicker({ anchorRect, current, onPick, onClose }: LanguagePi
   const menuRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [query, setQuery] = useState('')
-  const isDarkCanvas = useIsMarkdownDarkCanvas()
+  const readerAttributes = readerScopeAttributes(useReaderCanvasScope())
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -231,7 +235,8 @@ function CodeLanguagePicker({ anchorRect, current, onPick, onClose }: LanguagePi
       ref={menuRef}
       role="menu"
       style={{ left, top, width }}
-      className={`md-solid-menu fixed z-[95] rounded-xl p-1.5 select-none context-menu-animate ${isDarkCanvas ? 'dark' : ''}`}
+      {...readerAttributes}
+      className="md-solid-menu fixed z-[95] rounded-xl p-1.5 select-none context-menu-animate"
       onMouseDown={(event) => event.preventDefault()}
     >
       <input
@@ -240,7 +245,7 @@ function CodeLanguagePicker({ anchorRect, current, onPick, onClose }: LanguagePi
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         placeholder="筛选语言"
-        className="w-full px-2 py-1 mb-1 rounded-lg text-label bg-black/[0.04] dark:bg-white/[0.08] outline-none text-text-primary placeholder:text-text-secondary"
+        className="w-full px-2 py-1 mb-1 rounded-lg text-label bg-black/[0.04] reader-dark:bg-white/[0.08] outline-none text-text-primary placeholder:text-text-secondary"
       />
       <div className="max-h-56 overflow-y-auto">
         {filtered.map((entry) => {
@@ -253,8 +258,8 @@ function CodeLanguagePicker({ anchorRect, current, onPick, onClose }: LanguagePi
               onClick={() => onPick(entry.id)}
               className={`w-full flex items-center gap-2 px-2.5 py-1 rounded-lg text-left transition-colors ${
                 active
-                  ? 'bg-primary/10 text-primary'
-                  : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/10'
+                  ? 'bg-primary-fill/10 text-primary'
+                  : 'text-text-primary hover:bg-black/5 reader-dark:hover:bg-white/10'
               }`}
             >
               <span className={`flex-1 text-label ${active ? 'font-medium' : ''}`}>{entry.label}</span>

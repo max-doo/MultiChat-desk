@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../../icons/AppIcon'
+import { useReaderScopeAttributes } from '../markdown/darkCanvasContext'
 import type { CompanionHost, CompanionMode, CompanionTarget } from './companion'
 
 export interface CompanionMenuProps {
@@ -50,6 +51,12 @@ type SubmenuKey = 'explain' | 'summarize' | null
 
 const MENU_WIDTH = 238
 const SUBMENU_WIDTH = 224
+const MENU_BODY_TEXT = 'text-gray-700 dark:text-gray-200 reader-dark:text-gray-200'
+const MENU_MUTED_TEXT = 'text-gray-400 dark:text-gray-400 reader-dark:text-gray-400'
+const MENU_ITEM_HOVER =
+  'hover:bg-black/[0.05] dark:hover:bg-white/[0.06] reader-dark:hover:bg-white/[0.06]'
+const MENU_DIVIDER =
+  'my-1 border-t border-black/[0.06] dark:border-white/[0.08] reader-dark:border-white/[0.08]'
 
 function TargetIcon({ target }: { target: CompanionTarget }): JSX.Element {
   if (target.kind === 'agent') {
@@ -62,7 +69,7 @@ function TargetIcon({ target }: { target: CompanionTarget }): JSX.Element {
   if (target.logo) {
     return <img src={target.logo} alt="" className="w-4 h-4 rounded object-contain shrink-0" />
   }
-  return <span className="w-4 h-4 rounded bg-gray-200 shrink-0" />
+  return <span className="w-4 h-4 rounded bg-gray-200 dark:bg-white/10 reader-dark:bg-white/10 shrink-0" />
 }
 
 function CompanionMenu({
@@ -79,6 +86,7 @@ function CompanionMenu({
   onClose
 }: CompanionMenuProps): JSX.Element | null {
   const targets = host.useTargets()
+  const readerScopeAttributes = useReaderScopeAttributes()
   const [submenu, setSubmenu] = useState<SubmenuKey>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const submenuRef = useRef<HTMLDivElement | null>(null)
@@ -163,12 +171,12 @@ function CompanionMenu({
           onMouseEnter={() => host.setHoveredPane(target.paneId)}
           onMouseLeave={() => host.setHoveredPane(null)}
           onClick={() => runInject(target.paneId, mode)}
-          className="w-full px-2 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left transition-colors"
+          className={`w-full px-2 py-1.5 rounded-xl ${MENU_ITEM_HOVER} flex items-center gap-2 text-left transition-colors`}
         >
           <TargetIcon target={target} />
           <div className="min-w-0 flex-1">
-            <div className="font-medium text-gray-800 truncate text-[12px]">{target.label}</div>
-            <div className="text-[10px] text-gray-400 truncate">{target.sublabel}</div>
+            <div className="font-medium text-gray-800 dark:text-gray-100 reader-dark:text-gray-100 truncate text-[12px]">{target.label}</div>
+            <div className={`text-[10px] ${MENU_MUTED_TEXT} truncate`}>{target.sublabel}</div>
           </div>
         </button>
       ))}
@@ -179,7 +187,7 @@ function CompanionMenu({
     <button
       type="button"
       onClick={() => runFillUnified(mode)}
-      className={`w-full px-2 py-1.5 rounded-xl hover:bg-blue-50/90 text-primary flex items-center justify-between gap-2 text-left font-medium transition-colors ${
+      className={`w-full px-2 py-1.5 rounded-xl hover:bg-blue-50/90 dark:hover:bg-blue-500/15 reader-dark:hover:bg-blue-500/15 text-primary flex items-center justify-between gap-2 text-left font-medium transition-colors ${
         inSubmenu ? 'text-[12px]' : ''
       }`}
     >
@@ -187,7 +195,7 @@ function CompanionMenu({
         {!inSubmenu && <AppIcon name="arrow_downward" size={15} className="text-primary" />}
         <span className="truncate">填入统一发送栏</span>
       </span>
-      <span className={`shrink-0 ${inSubmenu ? 'text-[10px] text-gray-400' : 'px-1.5 py-0.5 rounded-md bg-blue-50 text-primary text-[9.5px] font-medium'}`}>
+      <span className={`shrink-0 ${inSubmenu ? `text-[10px] ${MENU_MUTED_TEXT}` : 'px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-500/15 reader-dark:bg-blue-500/15 text-primary text-[9.5px] font-medium'}`}>
         {inSubmenu ? `${webTargets.length} AI` : '不自动发'}
       </span>
     </button>
@@ -207,6 +215,7 @@ function CompanionMenu({
 
       <div
         ref={menuRef}
+        {...readerScopeAttributes}
         data-companion-menu
         onMouseDown={(e) => e.stopPropagation()}
         className="fixed z-50 w-[238px] rounded-2xl liquid-glass-menu p-1.5 text-[12.5px] context-menu-animate select-none"
@@ -216,13 +225,13 @@ function CompanionMenu({
         <div className="space-y-0.5">
           {targets.length === 0 && (
             <>
-              <div className="px-2.5 py-2 text-[11.5px] text-gray-400">当前布局暂无 AI 窗口</div>
+              <div className={`px-2.5 py-2 text-[11.5px] ${MENU_MUTED_TEXT}`}>当前布局暂无 AI 窗口</div>
               <button
                 type="button"
                 onClick={runAddAiAndInject}
-                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-blue-50/90 hover:text-primary flex items-center gap-2 text-left text-gray-700 font-medium transition-colors"
+                className={`w-full px-2.5 py-1.5 rounded-xl hover:bg-blue-50/90 dark:hover:bg-blue-500/15 reader-dark:hover:bg-blue-500/15 hover:text-primary flex items-center gap-2 text-left ${MENU_BODY_TEXT} font-medium transition-colors`}
               >
-                <span className="w-4 h-4 rounded bg-blue-50 text-primary flex items-center justify-center text-[12px] font-bold">
+                <span className="w-4 h-4 rounded bg-blue-50 dark:bg-blue-500/15 reader-dark:bg-blue-500/15 text-primary flex items-center justify-center text-[12px] font-bold">
                   +
                 </span>
                 <span>新建网页 AI 面板并注入</span>
@@ -243,19 +252,19 @@ function CompanionMenu({
                   }}
                   onMouseLeave={() => host.setHoveredPane(null)}
                   onClick={() => runInject(target.paneId, 'raw')}
-                  className="w-full px-2.5 py-1.5 rounded-xl hover:bg-blue-50/90 hover:text-primary flex items-center justify-between gap-2 text-left text-gray-700 transition-colors"
+                  className={`w-full px-2.5 py-1.5 rounded-xl hover:bg-blue-50/90 dark:hover:bg-blue-500/15 reader-dark:hover:bg-blue-500/15 hover:text-primary flex items-center justify-between gap-2 text-left ${MENU_BODY_TEXT} transition-colors`}
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <TargetIcon target={target} />
                     <span className="min-w-0">
                       <span className="block font-medium truncate leading-tight">注入到 {target.label}</span>
                       {targets.length > 1 && (
-                        <span className="block text-[10px] text-gray-400 truncate leading-tight">{target.sublabel}</span>
+                        <span className={`block text-[10px] ${MENU_MUTED_TEXT} truncate leading-tight`}>{target.sublabel}</span>
                       )}
                     </span>
                   </span>
                   {idx === 0 && targets.length === 1 && (
-                    <span className="text-[10px] text-gray-400 shrink-0">待发送</span>
+                    <span className={`text-[10px] ${MENU_MUTED_TEXT} shrink-0`}>待发送</span>
                   )}
                 </button>
               ))}
@@ -264,7 +273,7 @@ function CompanionMenu({
                 <div onMouseEnter={() => setSubmenu(null)}>{unifiedFillRow('raw', false)}</div>
               )}
 
-              <div className="my-1 border-t border-black/[0.06]" />
+              <div className={MENU_DIVIDER} />
 
               {/* 解释/提取：单目标点击直注，多目标经二级菜单选具体面板 */}
               {targets.length === 1 ? (
@@ -272,7 +281,7 @@ function CompanionMenu({
                   <button
                     type="button"
                     onClick={() => runInject(targets[0].paneId, 'explain')}
-                    className="w-full px-2.5 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left text-gray-700 transition-colors"
+                    className={`w-full px-2.5 py-1.5 rounded-xl ${MENU_ITEM_HOVER} flex items-center gap-2 text-left ${MENU_BODY_TEXT} transition-colors`}
                   >
                     <AppIcon name="psychology" size={15} className="text-purple-500" />
                     <span className="font-medium">解释此选中内容</span>
@@ -280,7 +289,7 @@ function CompanionMenu({
                   <button
                     type="button"
                     onClick={() => runInject(targets[0].paneId, 'summarize')}
-                    className="w-full px-2.5 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left text-gray-700 transition-colors"
+                    className={`w-full px-2.5 py-1.5 rounded-xl ${MENU_ITEM_HOVER} flex items-center gap-2 text-left ${MENU_BODY_TEXT} transition-colors`}
                   >
                     <AppIcon name="format_list_bulleted" size={15} className="text-cyan-500" />
                     <span className="font-medium">提取关键要点</span>
@@ -293,14 +302,16 @@ function CompanionMenu({
                     onMouseEnter={() => setSubmenu('explain')}
                     onClick={() => setSubmenu('explain')}
                     className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors ${
-                      submenu === 'explain' ? 'bg-purple-50/90 text-purple-700' : 'text-gray-700 hover:bg-black/[0.05]'
+                      submenu === 'explain'
+                        ? 'bg-purple-50/90 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300 reader-dark:bg-purple-500/15 reader-dark:text-purple-300'
+                        : `${MENU_BODY_TEXT} ${MENU_ITEM_HOVER}`
                     }`}
                   >
                     <span className="flex items-center gap-2">
                       <AppIcon name="psychology" size={15} className="text-purple-500" />
                       <span className="font-medium">解释此选中内容</span>
                     </span>
-                    <AppIcon name="chevron_right" size={13} className="text-gray-400 shrink-0" />
+                    <AppIcon name="chevron_right" size={13} className={`${MENU_MUTED_TEXT} shrink-0`} />
                   </button>
 
                   <button
@@ -308,14 +319,16 @@ function CompanionMenu({
                     onMouseEnter={() => setSubmenu('summarize')}
                     onClick={() => setSubmenu('summarize')}
                     className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left transition-colors ${
-                      submenu === 'summarize' ? 'bg-cyan-50/90 text-cyan-700' : 'text-gray-700 hover:bg-black/[0.05]'
+                      submenu === 'summarize'
+                        ? 'bg-cyan-50/90 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300 reader-dark:bg-cyan-500/15 reader-dark:text-cyan-300'
+                        : `${MENU_BODY_TEXT} ${MENU_ITEM_HOVER}`
                     }`}
                   >
                     <span className="flex items-center gap-2">
                       <AppIcon name="format_list_bulleted" size={15} className="text-cyan-500" />
                       <span className="font-medium">提取关键要点</span>
                     </span>
-                    <AppIcon name="chevron_right" size={13} className="text-gray-400 shrink-0" />
+                    <AppIcon name="chevron_right" size={13} className={`${MENU_MUTED_TEXT} shrink-0`} />
                   </button>
                 </>
               )}
@@ -325,7 +338,7 @@ function CompanionMenu({
 
         {((showWorkspaceEntries && extraEntries?.length) || onMindmap) && (
           <>
-            <div className="my-1 border-t border-black/[0.06]" />
+            <div className={MENU_DIVIDER} />
             {extraEntries?.map((entry) => (
               <button
                 key={entry.key}
@@ -336,7 +349,7 @@ function CompanionMenu({
                   close()
                   entry.onClick()
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left text-gray-700 transition-colors disabled:opacity-40"
+                className={`w-full px-2.5 py-1.5 rounded-xl ${MENU_ITEM_HOVER} flex items-center gap-2 text-left ${MENU_BODY_TEXT} transition-colors disabled:opacity-40`}
               >
                 <AppIcon name={entry.icon as never} size={15} className={entry.color || 'text-text-secondary'} />
                 <span className="font-medium">{entry.label}</span>
@@ -350,7 +363,7 @@ function CompanionMenu({
                   close()
                   onMindmap()
                 }}
-                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left text-gray-700 transition-colors"
+                className={`w-full px-2.5 py-1.5 rounded-xl ${MENU_ITEM_HOVER} flex items-center gap-2 text-left ${MENU_BODY_TEXT} transition-colors`}
               >
                 <AppIcon name="diagram_flow_horizontal" size={15} className="text-indigo-500" />
                 <span className="font-medium">加入导图</span>
@@ -359,12 +372,12 @@ function CompanionMenu({
           </>
         )}
 
-        <div className="my-1 border-t border-black/[0.06]" />
+        <div className={MENU_DIVIDER} />
         <button
           type="button"
           onMouseEnter={() => setSubmenu(null)}
           onClick={runCopy}
-          className="w-full px-2.5 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left text-gray-600 transition-colors"
+          className={`w-full px-2.5 py-1.5 rounded-xl ${MENU_ITEM_HOVER} flex items-center gap-2 text-left text-gray-600 dark:text-gray-300 reader-dark:text-gray-300 transition-colors`}
         >
           <AppIcon name="content_copy" size={15} />
           <span className="font-medium">复制选中文本</span>
@@ -377,7 +390,7 @@ function CompanionMenu({
               close()
               void navigator.clipboard.writeText(markdownText).catch(() => undefined)
             }}
-            className="w-full px-2.5 py-1.5 rounded-xl hover:bg-black/[0.05] flex items-center gap-2 text-left text-gray-600 transition-colors"
+            className={`w-full px-2.5 py-1.5 rounded-xl ${MENU_ITEM_HOVER} flex items-center gap-2 text-left text-gray-600 dark:text-gray-300 reader-dark:text-gray-300 transition-colors`}
           >
             <AppIcon name="code" size={15} />
             <span className="font-medium">复制 Markdown</span>
@@ -389,19 +402,20 @@ function CompanionMenu({
       {targets.length >= 2 && submenu && (
         <div
           ref={submenuRef}
+          {...readerScopeAttributes}
           data-companion-menu
           onMouseDown={(e) => e.stopPropagation()}
           className="fixed z-50 w-[224px] rounded-2xl liquid-glass-menu p-1.5 text-[12px] context-menu-animate select-none"
           style={{ left: subLeft, top: subTop }}
           role="menu"
         >
-          <div className="px-2 py-1 text-[10.5px] font-semibold text-gray-400">
+          <div className={`px-2 py-1 text-[10.5px] font-semibold ${MENU_MUTED_TEXT}`}>
             {submenu === 'explain' ? '选择 AI 解释此内容' : '选择 AI 提取要点'}
           </div>
           {renderTargetRows(submenu)}
           {hasUnifiedTarget && (
             <>
-              <div className="my-1 border-t border-black/[0.06]" />
+              <div className={MENU_DIVIDER} />
               {unifiedFillRow(submenu, true)}
             </>
           )}

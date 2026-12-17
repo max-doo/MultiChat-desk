@@ -6,6 +6,9 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import './assets/index.css'
 import './utils/macEditingDefaults'
+import { initializeAppearance } from './store/appearanceStore'
+
+initializeAppearance()
 
 // dev-only：Worker UI playground 挂载（#dev-worker-ui hash 触发），不进生产路径。
 const DevWorkerUiPlayground = import.meta.env.DEV

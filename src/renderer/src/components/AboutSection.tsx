@@ -15,7 +15,7 @@ const RELEASES_URL = 'https://github.com/max-doo/MultiChat-desk/releases'
 const secondaryActionClass =
   'flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-sidebar px-3 text-label font-medium text-text-primary transition-colors hover:border-primary/40 hover:text-primary dark:border-white/10 dark:bg-white/5'
 const primaryActionClass =
-  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50'
+  'flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50'
 
 function statusText(state: UpdateState): string {
   switch (state.phase) {
@@ -121,7 +121,7 @@ export default function AboutSection(): JSX.Element {
         <span className="flex items-center gap-2 truncate text-body font-medium text-text-primary">
           检查新版本
           {state.candidate && (
-            <span className="whitespace-nowrap rounded-full border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-tiny font-medium text-primary">
+            <span className="whitespace-nowrap rounded-full border border-primary/20 bg-primary-fill/10 px-1.5 py-0.5 text-tiny font-medium text-primary">
               {state.candidate.tag}
             </span>
           )}

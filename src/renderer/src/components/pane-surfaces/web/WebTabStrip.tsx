@@ -102,7 +102,7 @@ export function renderTabFaviconContent(
   const domain = webDomainOf(tab.url)
   if (!tab.url) {
     return (
-      <span className="w-[14px] h-[14px] rounded-[3px] flex items-center justify-center bg-gray-200/80 text-gray-500 shrink-0">
+      <span className="w-[14px] h-[14px] rounded-[3px] flex items-center justify-center bg-gray-200/80 dark:bg-white/10 text-gray-500 dark:text-gray-400 shrink-0">
         <AppIcon name="home" size={11} />
       </span>
     )
@@ -660,13 +660,13 @@ function WebTabStripInner({
         style={{ minWidth: '88px', maxWidth: '176px' }}
         className={`group relative h-[28px] shrink-0 flex items-center gap-1.5 px-2 cursor-pointer text-label transition-all duration-150 select-none ${
           isActive
-            ? 'bg-white dark:bg-gray-800 text-gray-800 font-medium rounded-t-md'
-            : 'text-gray-500 rounded-md hover:bg-white/60 dark:hover:bg-white/10 hover:text-gray-700 dark:hover:text-gray-300'
+            ? 'bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-medium rounded-t-md'
+            : 'text-gray-500 dark:text-gray-400 rounded-md hover:bg-white/60 dark:hover:bg-white/10 hover:text-gray-700 dark:hover:text-gray-300'
         }`}
       >
         {editorDropHint?.kind === 'edge' && editorDropHint.tabId === tab.id && (
           <span
-            className={`pointer-events-none absolute top-1 bottom-0.5 w-[2px] rounded-full bg-primary z-10 ${
+            className={`pointer-events-none absolute top-1 bottom-0.5 w-[2px] rounded-full bg-primary-fill z-10 ${
               editorDropHint.side === 'left' ? 'left-0' : 'right-0'
             }`}
           />
@@ -696,7 +696,7 @@ function WebTabStripInner({
             title={isMuted ? '取消此标签页静音' : '将此标签页静音'}
             className={`w-[18px] h-[18px] rounded-md flex items-center justify-center shrink-0 transition-colors ${
               isMuted
-                ? 'text-gray-400 hover:bg-black/10 hover:text-gray-600 dark:hover:bg-white/10'
+                ? 'text-gray-400 hover:bg-black/10 hover:text-gray-600 dark:hover:bg-white/10 dark:hover:text-gray-200'
                 : 'text-primary hover:bg-black/10 dark:hover:bg-white/10'
             }`}
           >
@@ -714,7 +714,7 @@ function WebTabStripInner({
               requestCloseTab(tab)
             }}
             title="关闭标签页"
-            className={`w-[18px] h-[18px] rounded-md flex items-center justify-center text-gray-400 hover:bg-black/10 hover:text-gray-700 shrink-0 transition-opacity ${
+            className={`w-[18px] h-[18px] rounded-md flex items-center justify-center text-gray-400 hover:bg-black/10 hover:text-gray-700 dark:hover:bg-white/10 dark:hover:text-gray-200 shrink-0 transition-opacity ${
               isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
             }`}
           >
@@ -789,7 +789,7 @@ function WebTabStripInner({
             type="button"
             onClick={() => scrollerRef.current?.scrollBy({ left: -160, behavior: 'smooth' })}
             title="向左滚动标签"
-            className="no-drag w-5 h-7 shrink-0 rounded-md flex items-center justify-center text-gray-500 hover:text-gray-800 hover:bg-black/5 transition-colors"
+            className="no-drag w-5 h-7 shrink-0 rounded-md flex items-center justify-center text-gray-500 hover:text-gray-800 hover:bg-black/5 transition-colors dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
           >
             <AppIcon name="chevron_left" size={14} />
           </button>
@@ -811,7 +811,7 @@ function WebTabStripInner({
             type="button"
             onClick={() => scrollerRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}
             title="向右滚动标签"
-            className="no-drag w-5 h-7 shrink-0 rounded-md flex items-center justify-center text-gray-500 hover:text-gray-800 hover:bg-black/5 transition-colors"
+            className="no-drag w-5 h-7 shrink-0 rounded-md flex items-center justify-center text-gray-500 hover:text-gray-800 hover:bg-black/5 transition-colors dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
           >
             <AppIcon name="chevron_right" size={14} />
           </button>
@@ -824,8 +824,8 @@ function WebTabStripInner({
           data-no-pane-drag
           className={`no-drag w-7 h-7 shrink-0 rounded-lg flex items-center justify-center transition-colors ${
             editorDropHint?.kind === 'append'
-              ? 'text-primary bg-primary/10 ring-1 ring-inset ring-primary/30'
-              : 'text-gray-500 hover:text-gray-800 hover:bg-black/[0.06]'
+              ? 'text-primary bg-primary-fill/10 ring-1 ring-inset ring-primary/30'
+              : 'text-gray-500 hover:text-gray-800 hover:bg-black/[0.06] dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100'
           }`}
         >
           <AppIcon name="add" size={16} />
@@ -846,12 +846,12 @@ function WebTabStripInner({
             data-no-pane-drag
             className={`no-drag h-7 px-1.5 shrink-0 rounded-lg flex items-center gap-1 transition-colors ${
               overflowOpen
-                ? 'text-primary bg-primary/10 hover:bg-primary/15'
-                : 'text-gray-500 hover:text-gray-800 hover:bg-black/[0.06]'
+                ? 'text-primary bg-primary-fill/10 hover:bg-primary-fill/15'
+                : 'text-gray-500 hover:text-gray-800 hover:bg-black/[0.06] dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100'
             }`}
           >
             <AppIcon name="keyboard_arrow_down" size={15} />
-            <span className="px-1 min-w-[16px] h-[15px] rounded-full text-tiny leading-[15px] text-center font-semibold bg-black/[0.06]">
+            <span className="px-1 min-w-[16px] h-[15px] rounded-full text-tiny leading-[15px] text-center font-semibold bg-black/[0.06] dark:bg-white/10">
               {pane.tabs.length}
             </span>
           </button>
@@ -874,8 +874,8 @@ function WebTabStripInner({
             }}
             className="no-drag fixed z-popover w-[288px] max-h-[400px] liquid-glass-menu rounded-xl flex flex-col overflow-hidden select-none context-menu-animate context-menu-origin-top-right"
           >
-            <div className="p-2 border-b border-black/5">
-              <div className="h-8 px-2.5 rounded-lg border border-black/10 bg-white/70 flex items-center gap-1.5">
+            <div className="p-2 border-b border-black/5 dark:border-white/10">
+              <div className="h-8 px-2.5 rounded-lg border border-black/10 bg-white/70 dark:border-white/10 dark:bg-white/[0.06] flex items-center gap-1.5">
                 <AppIcon name="search" size={14} className="text-gray-400 shrink-0" />
                 <input
                   ref={overflowSearchRef}
@@ -883,7 +883,7 @@ function WebTabStripInner({
                   value={overflowQuery}
                   onChange={(e) => setOverflowQuery(e.target.value)}
                   placeholder="过滤已打开的标签页..."
-                  className="w-full bg-transparent text-label text-gray-800 placeholder:text-gray-400/80 focus:outline-none"
+                  className="w-full bg-transparent text-label text-gray-800 placeholder:text-gray-400/80 focus:outline-none dark:text-gray-100"
                 />
               </div>
             </div>
@@ -909,8 +909,8 @@ function WebTabStripInner({
                       }}
                       className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-label transition-colors ${
                         isItemActive
-                          ? 'bg-primary/10 text-primary font-medium'
-                          : 'text-gray-700 hover:bg-black/5'
+                          ? 'bg-primary-fill/10 text-primary font-medium'
+                          : 'text-gray-700 hover:bg-black/5 dark:text-gray-200 dark:hover:bg-white/[0.08]'
                       }`}
                     >
                       {renderTabFaviconContent(tab, favicons, onTabFaviconError)}
@@ -937,7 +937,7 @@ function WebTabStripInner({
                             e.stopPropagation()
                             requestCloseTab(tab)
                           }}
-                          className="w-5 h-5 rounded-md flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-black/10 text-gray-400"
+                          className="w-5 h-5 rounded-md flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/10 text-gray-400"
                           aria-label="关闭标签页"
                         >
                           <AppIcon name="close" size={12} />

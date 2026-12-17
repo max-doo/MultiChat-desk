@@ -64,7 +64,7 @@ export default function WorkspaceMenuContent({
       <div
         key={path}
         className={`group flex items-center gap-2.5 rounded-lg ${compact ? 'px-2 py-1.5' : 'px-2.5 py-2'} transition-colors ${
-          isCurrent ? 'bg-primary/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+          isCurrent ? 'bg-primary-fill/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
         }`}
       >
         <div
@@ -89,7 +89,7 @@ export default function WorkspaceMenuContent({
               {name}
             </span>
             {isPreset && (
-              <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">
+              <span className="shrink-0 rounded-full bg-primary-fill/15 px-1.5 py-0.5 text-tiny font-semibold text-primary">
                 预设
               </span>
             )}
@@ -156,7 +156,7 @@ export default function WorkspaceMenuContent({
             onClose()
             void selectWorkspaceFolder()
           }}
-          className={`flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 font-medium text-white shadow-sm transition-colors hover:bg-primary/90 ${compact ? 'h-7 text-caption' : 'h-8 text-label'}`}
+          className={`flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary-fill px-3 font-medium text-white shadow-sm transition-colors hover:bg-primary-fill/90 ${compact ? 'h-7 text-caption' : 'h-8 text-label'}`}
         >
           <AppIcon name="folder_open" size={compact ? 14 : 16} />
           <span>打开本地文件夹…</span>

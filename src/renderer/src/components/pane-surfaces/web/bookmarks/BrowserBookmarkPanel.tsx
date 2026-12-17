@@ -79,14 +79,14 @@ function LinkRow({
   return (
     <div
       className={`group flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06] ${
-        highlighted ? 'bg-primary/[0.08] ring-1 ring-primary/20' : ''
+        highlighted ? 'bg-primary-fill/[0.08] ring-1 ring-primary/20' : ''
       }`}
     >
       <FaviconImage
         url={link.url}
         favicon={link.favicon}
         title={link.title}
-        className="h-7 w-7 rounded-lg bg-primary/10 p-0.5 text-primary"
+        className="h-7 w-7 rounded-lg bg-primary-fill/10 p-0.5 text-primary"
       />
       <button
         type="button"
@@ -168,7 +168,7 @@ function FolderRow({
       }}
       className="group flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 outline-none transition-colors hover:bg-black/[0.04] focus-visible:ring-2 focus-visible:ring-primary/30 dark:hover:bg-white/[0.06]"
     >
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600">
+      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-300">
         <AppIcon name="folder_special" size={15} />
       </div>
       <div className="min-w-0 flex-1">
@@ -503,7 +503,7 @@ export function BrowserBookmarkPanel({
           )}
 
           {error && (
-            <div className="mx-1 mt-2 flex items-start gap-2 rounded-lg bg-rose-500/10 px-2.5 py-2 text-caption text-rose-600">
+            <div className="mx-1 mt-2 flex items-start gap-2 rounded-lg bg-rose-500/10 px-2.5 py-2 text-caption text-rose-600 dark:text-rose-300">
               <span className="min-w-0 flex-1">{error}</span>
               <button type="button" onClick={clearError} title="关闭">
                 <AppIcon name="close" size={12} />

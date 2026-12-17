@@ -231,8 +231,8 @@ function SearchEngineSwitch({
                 : 'h-8 gap-2 pl-2 pr-3.5 text-label'
             } ${
               selected
-                ? 'bg-primary/10 text-primary'
-                : 'text-gray-400 hover:bg-black/[0.04] hover:text-gray-600 dark:hover:bg-white/[0.06]'
+                ? 'bg-primary-fill/10 text-primary'
+                : 'text-gray-400 hover:bg-black/[0.04] hover:text-gray-600 dark:hover:bg-white/[0.06] dark:hover:text-gray-200'
             }`}
           >
             {SEARCH_ENGINE_LOGOS[key] && (
@@ -577,7 +577,7 @@ export function BrowserStartPage({
 
           <div
             ref={searchPillRef}
-            className={`mt-2.5 flex items-center rounded-full border bg-white/85 transition-all focus-within:border-primary/70 focus-within:bg-white focus-within:ring-4 focus-within:ring-primary/15 dark:bg-white/[0.07] dark:focus-within:bg-gray-800 ${
+            className={`mt-2.5 flex items-center rounded-full border bg-white/85 transition-all focus-within:border-primary/70 focus-within:bg-white focus-within:ring-4 focus-within:ring-primary/15 dark:border-white/10 dark:bg-white/[0.07] dark:focus-within:bg-gray-800 ${
               compact
                 ? 'h-10 gap-2 border-slate-200 px-4 dark:border-white/10'
                 : 'h-14 gap-3 border-white px-6 shadow-[0_1px_2px_rgba(38, 38, 38,0.06),0_6px_20px_-6px_rgba(59,130,246,0.22)]'
@@ -652,7 +652,7 @@ export function BrowserStartPage({
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-black/10 bg-white/40 px-4 py-8 text-body text-text-secondary transition-colors hover:border-primary/30 hover:bg-white/65 hover:text-primary dark:border-white/10 dark:bg-white/[0.03]"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-black/10 bg-white/40 px-4 py-8 text-body text-text-secondary transition-colors hover:border-primary/30 hover:bg-white/65 hover:text-primary dark:border-white/10 dark:bg-white/[0.03] dark:hover:bg-white/[0.06]"
               >
                 <AppIcon name="upload" size={16} />
                 从 Chrome 或 Edge 导入书签
@@ -687,7 +687,7 @@ export function BrowserStartPage({
           </section>
 
           {error && (
-            <div className="mt-3 flex items-start gap-2 rounded-lg bg-rose-500/10 px-3 py-2 text-caption text-rose-600">
+            <div className="mt-3 flex items-start gap-2 rounded-lg bg-rose-500/10 px-3 py-2 text-caption text-rose-600 dark:text-rose-300">
               <span className="min-w-0 flex-1">{error}</span>
               <button type="button" onClick={clearError} title="关闭">
                 <AppIcon name="close" size={12} />

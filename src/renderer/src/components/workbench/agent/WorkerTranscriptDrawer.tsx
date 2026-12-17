@@ -27,6 +27,7 @@ import { MarkdownRenderer } from './MarkdownRenderer'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolGroup } from './ToolGroup'
 import { WorkerTypeBadge, formatWorkerStats, workerStatusVisual } from './workerShared'
+import { useAppearanceStore } from '../../../store/appearanceStore'
 
 /** 面板锚点：宿主测量面板容器视口位置传入，驱动 fixed 定位。 */
 export interface WorkerDrawerAnchor {
@@ -125,6 +126,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
   onResume,
   pendingApprovals
 }: WorkerTranscriptDrawerProps): JSX.Element {
+  const appTheme = useAppearanceStore((state) => state.resolvedTheme)
   const [width, setWidth] = useState(DEFAULT_WIDTH)
   const [steerDraft, setSteerDraft] = useState('')
   const [resumeInputOpen, setResumeInputOpen] = useState(false)
@@ -214,7 +216,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
     >
       {/* 左缘调宽手柄 */}
       <div
-        className="absolute inset-y-0 left-0 w-1 cursor-ew-resize hover:bg-primary/30 active:bg-primary/50 transition-colors"
+        className="absolute inset-y-0 left-0 w-1 cursor-ew-resize hover:bg-primary-fill/30 active:bg-primary-fill/50 transition-colors"
         onPointerDown={handleResizeStart}
       />
 
@@ -297,7 +299,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
           if (message.role === 'user') {
             return (
               <div key={message.id} className="my-2 flex justify-end">
-                <div className="max-w-[88%] px-2.5 py-1.5 rounded-xl bg-primary/10 text-label text-text-primary whitespace-pre-wrap leading-relaxed select-text">
+                <div className="max-w-[88%] px-2.5 py-1.5 rounded-xl bg-primary-fill/10 text-label text-text-primary whitespace-pre-wrap leading-relaxed select-text">
                   {extractPlainText(message)}
                 </div>
               </div>
@@ -316,7 +318,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
                 }
                 return (
                   <div key={block.key} className="w-full text-body select-text">
-                    <MarkdownRenderer content={block.text} cwd={cwd} isStreaming={msgRunning} />
+                    <MarkdownRenderer content={block.text} theme={appTheme} cwd={cwd} isStreaming={msgRunning} />
                   </div>
                 )
               })}
@@ -374,7 +376,7 @@ export const WorkerTranscriptDrawer = memo(function WorkerTranscriptDrawer({
               type="button"
               onClick={submitSteer}
               disabled={!steerDraft.trim()}
-              className="p-1.5 rounded-lg text-primary hover:bg-primary/10 disabled:text-slate-300 disabled:hover:bg-transparent dark:disabled:text-slate-600"
+              className="p-1.5 rounded-lg text-primary hover:bg-primary-fill/10 disabled:text-slate-300 disabled:hover:bg-transparent dark:disabled:text-slate-600"
               title={active ? '发送转向' : '发送续跑'}
             >
               <AppIcon name="send" size={15} />

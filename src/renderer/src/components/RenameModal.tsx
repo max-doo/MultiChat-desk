@@ -89,7 +89,7 @@ function RenameModal({
           <button
             onClick={handleConfirm}
             disabled={isConfirming}
-            className="rounded-lg bg-primary px-4 py-2 text-body font-medium text-white transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-lg bg-primary-fill px-4 py-2 text-body font-medium text-white transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {confirmText}
           </button>

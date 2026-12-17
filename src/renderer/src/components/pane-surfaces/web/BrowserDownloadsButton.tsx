@@ -125,7 +125,7 @@ function DownloadItemRow({
   const pct = progressPercent(item)
   const iconBoxClass =
     item.state === 'progressing'
-      ? 'bg-primary/10 text-primary'
+      ? 'bg-primary-fill/10 text-primary'
       : item.state === 'interrupted'
         ? 'bg-red-500/10 text-red-600 dark:text-red-400'
         : isRecentCompleted
@@ -165,11 +165,11 @@ function DownloadItemRow({
           <div className="mt-1 mb-1 h-1 w-full rounded-full bg-black/[0.07] dark:bg-white/10 overflow-hidden">
             {pct !== null ? (
               <div
-                className="h-full rounded-full bg-primary transition-[width] duration-200"
+                className="h-full rounded-full bg-primary-fill transition-[width] duration-200"
                 style={{ width: `${Math.max(pct, 4)}%` }}
               />
             ) : (
-              <div className="h-full rounded-full bg-primary download-indeterminate-bar" />
+              <div className="h-full rounded-full bg-primary-fill download-indeterminate-bar" />
             )}
           </div>
         )}
@@ -548,7 +548,7 @@ function BrowserDownloadsButtonInner({
 
   const buttonColorClass =
     mode !== 'closed'
-      ? 'text-primary bg-primary/10'
+      ? 'text-primary bg-primary-fill/10'
       : buttonFlash === 'completed'
         ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'
         : buttonFlash === 'failed'
@@ -620,7 +620,7 @@ function BrowserDownloadsButtonInner({
         )}
 
         {progressing.length > 1 && (
-          <span className="absolute -bottom-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-white text-tiny font-semibold flex items-center justify-center leading-none pointer-events-none">
+          <span className="absolute -bottom-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary-fill text-white text-tiny font-semibold flex items-center justify-center leading-none pointer-events-none">
             {progressing.length > 9 ? '9+' : progressing.length}
           </span>
         )}
@@ -680,7 +680,7 @@ function BrowserDownloadsButtonInner({
                     <button
                       type="button"
                       onClick={switchToManualFromToast}
-                      className="h-6 px-1.5 rounded-md text-caption text-primary hover:bg-primary/10 transition-colors"
+                      className="h-6 px-1.5 rounded-md text-caption text-primary hover:bg-primary-fill/10 transition-colors"
                     >
                       全部 ({items.length})
                     </button>

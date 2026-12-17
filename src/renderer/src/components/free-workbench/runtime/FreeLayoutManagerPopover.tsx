@@ -113,14 +113,14 @@ function FreeLayoutManagerPopover({
                 width: `${rect.w}%`,
                 height: `${rect.h}%`
               }}
-              className={`group absolute rounded-xl bg-white/95 border transition-all flex flex-col justify-between p-2 overflow-hidden ${
+              className={`group absolute rounded-xl bg-white/95 dark:bg-gray-800/95 border transition-all flex flex-col justify-between p-2 overflow-hidden ${
                 maximizedPaneId ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
               } ${
                 isMaximized
                   ? 'border-primary ring-1 ring-primary/60 shadow-sm'
                   : isHov
                     ? 'border-primary ring-1 ring-primary/40 shadow-sm'
-                    : 'border-black/10 hover:border-blue-300'
+                    : 'border-black/10 hover:border-blue-300 dark:border-white/10 dark:hover:border-blue-400/60'
               }`}
             >
               <div className="flex items-center justify-between gap-1">
@@ -137,19 +137,19 @@ function FreeLayoutManagerPopover({
                       e.stopPropagation()
                       setConfirmRequest({ kind: 'closePane', id: rect.paneId })
                     }}
-                    className="w-4 h-4 rounded flex items-center justify-center text-gray-400 opacity-0 group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600 transition-opacity"
+                    className="w-4 h-4 rounded flex items-center justify-center text-gray-400 opacity-0 group-hover:opacity-100 hover:bg-rose-50 hover:text-rose-600 dark:text-gray-500 dark:hover:bg-rose-500/15 dark:hover:text-rose-300 transition-opacity"
                   >
                     <AppIcon name="close" size={12} />
                   </button>
                 )}
               </div>
-              <div className="text-caption font-medium text-gray-700 truncate">
+              <div className="text-caption font-medium text-gray-700 dark:text-gray-200 truncate">
                 {getFreePaneTitle(pane)}
               </div>
               {dropEdge && (
                 <div className="absolute inset-0 pointer-events-none">
                   <div
-                    className="absolute rounded bg-blue-500/25 border-2 border-primary"
+                    className="absolute rounded bg-blue-500/25 dark:bg-blue-400/20 border-2 border-primary"
                     style={tileDropOverlayStyle(dropEdge)}
                   />
                 </div>

@@ -255,7 +255,7 @@ export default function SessionAuthSection(): JSX.Element {
                   onClick={() => {
                     void handleFinishExternalLogin()
                   }}
-                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-body font-medium text-white transition-opacity hover:opacity-90"
+                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-3.5 text-body font-medium text-white transition-opacity hover:opacity-90"
                 >
                   <AppIcon name="refresh" size={14} />
                   <span>我已登录，立即同步</span>
@@ -291,7 +291,7 @@ export default function SessionAuthSection(): JSX.Element {
             )}
             {confirmingClearGoogle ? (
               <div className="flex items-center gap-1.5">
-                <span className="text-caption text-rose-600">确认清除？</span>
+                <span className="text-caption text-rose-600 dark:text-rose-300">确认清除？</span>
                 <button
                   type="button"
                   disabled={clearingGoogle}
@@ -306,7 +306,7 @@ export default function SessionAuthSection(): JSX.Element {
                   type="button"
                   disabled={clearingGoogle}
                   onClick={() => setConfirmingClearGoogle(false)}
-                  className="h-9 rounded-lg border border-gray-200 bg-sidebar px-3 text-body text-text-secondary transition-colors hover:bg-gray-100 dark:border-white/10 dark:bg-white/5"
+                  className="h-9 rounded-lg border border-gray-200 bg-sidebar px-3 text-body text-text-secondary transition-colors hover:bg-gray-100 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
                 >
                   取消
                 </button>
@@ -408,7 +408,7 @@ export default function SessionAuthSection(): JSX.Element {
             onClick={() => {
               void handleImportCookies()
             }}
-            className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary-fill px-4 text-body font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <AppIcon name="upload" size={14} />
             <span>{importingCookies ? '导入中…' : '导入 Cookie'}</span>

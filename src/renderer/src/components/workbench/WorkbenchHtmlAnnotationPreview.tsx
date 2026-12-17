@@ -829,7 +829,7 @@ export default function WorkbenchHtmlAnnotationPreview({
                           setShowUnresolved(false)
                           showHint('请选择新文字，再点击“标注”保存位置')
                         }}
-                        className="rounded px-1.5 py-0.5 text-caption text-primary hover:bg-primary/10"
+                        className="rounded px-1.5 py-0.5 text-caption text-primary hover:bg-primary-fill/10"
                       >
                         重新定位
                       </button>

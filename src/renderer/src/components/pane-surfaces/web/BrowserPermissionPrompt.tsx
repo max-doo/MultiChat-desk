@@ -164,7 +164,7 @@ export function BrowserPermissionPrompt({
         <button
           type="button"
           onClick={() => onAnswer(true)}
-          className="h-7 px-3 rounded-md text-label font-medium text-white bg-primary hover:bg-primary/90 transition-colors"
+          className="h-7 px-3 rounded-md text-label font-medium text-white bg-primary-fill hover:bg-primary-fill/90 transition-colors"
         >
           允许
         </button>

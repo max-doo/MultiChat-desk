@@ -133,7 +133,7 @@ export function MermaidPreview({
   if (error && !isStreaming) {
     return (
       <div className={`p-3 ${className}`}>
-        <div className="rounded-lg border border-red-200/80 bg-red-50/70 px-3 py-2 text-caption text-red-700 dark:border-red-500/25 dark:bg-red-950/30 dark:text-red-300">
+        <div className="rounded-lg border border-red-200/80 bg-red-50/70 px-3 py-2 text-caption text-red-700 dark:border-red-500/25 dark:bg-red-950/30 dark:text-red-300 reader-dark:border-red-500/25 reader-dark:bg-red-950/30 reader-dark:text-red-300">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-medium">
               <AppIcon name="warning" size={14} className="shrink-0" />

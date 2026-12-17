@@ -777,7 +777,7 @@ export default function WorkbenchGitPanel({
                 type="button"
                 onClick={() => void handleInit()}
                 disabled={isGitBusy}
-                className="h-8 rounded-lg bg-primary px-3 text-label font-medium text-white hover:bg-primary/90 disabled:opacity-50"
+                className="h-8 rounded-lg bg-primary-fill px-3 text-label font-medium text-white hover:bg-primary-fill/90 disabled:opacity-50"
               >
                 初始化仓库
               </button>
@@ -801,7 +801,7 @@ export default function WorkbenchGitPanel({
                     </span>
                   )}
                   {activeTab === 'changes' && (
-                    <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-primary" />
+                    <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-primary-fill" />
                   )}
                 </button>
                 <button
@@ -815,7 +815,7 @@ export default function WorkbenchGitPanel({
                 >
                   <span>历史</span>
                   {activeTab === 'history' && (
-                    <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-primary" />
+                    <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-primary-fill" />
                   )}
                 </button>
                 {activeTab === 'changes' && (
@@ -830,7 +830,7 @@ export default function WorkbenchGitPanel({
                     aria-expanded={legendOpen}
                     className={`ml-auto flex items-center gap-1 self-center rounded-full px-2 py-0.5 text-caption transition-colors ${
                       legendOpen
-                        ? 'bg-primary/10 text-primary'
+                        ? 'bg-primary-fill/10 text-primary'
                         : 'text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/5'
                     }`}
                     title="状态符号说明"
@@ -972,7 +972,7 @@ export default function WorkbenchGitPanel({
                         读取中…
                       </div>
                     ) : logError ? (
-                      <div className="flex h-full items-center justify-center px-3 py-5 text-label text-rose-500">{logError}</div>
+                      <div className="flex h-full items-center justify-center px-3 py-5 text-label text-rose-500 dark:text-rose-300">{logError}</div>
                     ) : graphLayout.rows.length === 0 ? (
                       <div className="flex h-full items-center justify-center px-3 py-6 text-label text-text-secondary">
                         还没有提交记录
@@ -1022,7 +1022,7 @@ export default function WorkbenchGitPanel({
                                     {item.refs.slice(0, 2).map((ref) => (
                                       <span
                                         key={ref}
-                                        className="max-w-[96px] shrink-0 truncate rounded-full bg-primary/10 px-1.5 py-0.5 text-tiny font-semibold leading-none text-primary"
+                                        className="max-w-[96px] shrink-0 truncate rounded-full bg-primary-fill/10 px-1.5 py-0.5 text-tiny font-semibold leading-none text-primary"
                                       >
                                         {ref}
                                       </span>
@@ -1045,7 +1045,7 @@ export default function WorkbenchGitPanel({
                                   {detail === 'loading' || detail === undefined ? (
                                     <div className="px-2 py-2 text-caption text-text-secondary">读取文件列表…</div>
                                   ) : detail === 'error' ? (
-                                    <div className="px-2 py-2 text-caption text-rose-500">读取提交详情失败</div>
+                                    <div className="px-2 py-2 text-caption text-rose-500 dark:text-rose-300">读取提交详情失败</div>
                                   ) : (
                                     <>
                                       <div className="px-2 pt-1.5 text-caption text-text-secondary/75">
@@ -1168,7 +1168,7 @@ export default function WorkbenchGitPanel({
                     type="button"
                     onClick={() => void handleCommit()}
                     disabled={!canCommit || isGitBusy}
-                    className="mb-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-primary text-label font-medium text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="mb-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-primary-fill text-label font-medium text-white transition-colors hover:bg-primary-fill/90 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <AppIcon name="git_commit" size={15} />
                     <span>提交 {changeCount > 0 ? changeCount : ''} 项改动</span>
@@ -1223,7 +1223,7 @@ export default function WorkbenchGitPanel({
                         closePopover()
                         onOpenWorkspaceSettings()
                       }}
-                      className="mt-1.5 h-8 w-full rounded-md text-label text-primary hover:bg-primary/5"
+                      className="mt-1.5 h-8 w-full rounded-md text-label text-primary hover:bg-primary-fill/5"
                     >
                       设置远程仓库
                     </button>
@@ -1289,14 +1289,14 @@ export default function WorkbenchGitPanel({
                 }}
                 className={`flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors disabled:opacity-40 ${
                   entry.danger
-                    ? 'text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20'
+                    ? 'text-rose-500 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/20'
                     : 'text-text-primary hover:bg-black/5 dark:hover:bg-white/5'
                 }`}
               >
                 <AppIcon
                   name={entry.icon}
                   size={16}
-                  className={entry.danger ? 'shrink-0 text-rose-500' : 'shrink-0 text-text-secondary'}
+                  className={entry.danger ? 'shrink-0 text-rose-500 dark:text-rose-300' : 'shrink-0 text-text-secondary'}
                 />
                 <span className="truncate">{entry.label}</span>
               </button>

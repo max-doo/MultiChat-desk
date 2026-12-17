@@ -578,11 +578,11 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
       className={`mb-4 relative ${gitModified ? 'pl-2 border-l-[3px] border-sky-400' : ''}`}
       data-frontmatter-panel="true"
     >
-      <div className="w-full flex items-center gap-1.5 px-0 pt-0 pb-1.5 text-label font-medium text-gray-400 dark:text-gray-500">
+      <div className="w-full flex items-center gap-1.5 px-0 pt-0 pb-1.5 text-label font-medium text-gray-400 dark:text-gray-500 reader-dark:text-gray-500">
         <button
           type="button"
           onClick={() => wbStoreApi.setState({ frontmatterPanelCollapsed: !collapsed })}
-          className="flex flex-1 min-w-0 items-center gap-1.5 text-left hover:text-gray-500 dark:hover:text-gray-400 transition-colors select-none"
+          className="flex flex-1 min-w-0 items-center gap-1.5 text-left hover:text-gray-500 dark:hover:text-gray-400 reader-dark:hover:text-gray-400 transition-colors select-none"
         >
           <AppIcon name={collapsed ? 'chevron_right' : 'expand_more'} size={16} />
           笔记属性
@@ -602,7 +602,7 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
             className={`shrink-0 transition-colors ${
               systemUnlocked
                 ? 'text-primary'
-                : 'text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300'
+                : 'text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 reader-dark:text-gray-500 reader-dark:hover:text-gray-300'
             }`}
           >
             <AppIcon name={systemUnlocked ? 'lock_open' : 'lock'} size={14} />
@@ -614,7 +614,7 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
         <div className="pb-1">
           {isConversationDoc && (
             <div className="group flex items-center gap-3 min-h-[28px] rounded-md -mx-1 px-1">
-              <div className="flex items-center gap-1.5 w-32 shrink-0 text-body text-gray-500 dark:text-gray-400">
+              <div className="flex items-center gap-1.5 w-32 shrink-0 text-body text-gray-500 dark:text-gray-400 reader-dark:text-gray-400">
                 <AppIcon name="article" size={15} className="opacity-60" />
                 文档类型
               </div>
@@ -627,7 +627,7 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                 <button
                   type="button"
                   onClick={() => setConvertConfirmOpen(true)}
-                  className="shrink-0 text-label text-gray-400 hover:text-text-primary dark:text-gray-500 dark:hover:text-gray-200 transition-colors"
+                  className="shrink-0 text-label text-gray-400 hover:text-text-primary dark:text-gray-500 dark:hover:text-gray-200 reader-dark:text-gray-500 reader-dark:hover:text-gray-200 transition-colors"
                 >
                   转为普通文档
                 </button>
@@ -657,17 +657,17 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                 return (
                   <Fragment key={idx}>
                     {role === 'user' && previousRole === 'source' && (
-                      <div className="my-1.5 border-t border-black/5 dark:border-white/5" />
+                      <div className="my-1.5 border-t border-black/5 dark:border-white/5 reader-dark:border-white/5" />
                     )}
                     {role === 'identity' && previousRole !== 'identity' && (
-                      <div className="my-1.5 border-t border-black/5 dark:border-white/5" />
+                      <div className="my-1.5 border-t border-black/5 dark:border-white/5 reader-dark:border-white/5" />
                     )}
                     <div
-                      className={`group flex items-center gap-3 min-h-[28px] rounded-md -mx-1 px-1 hover:bg-gray-200/50 dark:hover:bg-gray-700/40 transition-colors ${
+                      className={`group flex items-center gap-3 min-h-[28px] rounded-md -mx-1 px-1 hover:bg-gray-200/50 dark:hover:bg-gray-700/40 reader-dark:hover:bg-gray-700/40 transition-colors ${
                         role === 'identity' ? 'opacity-75' : ''
                       }`}
                     >
-                  <dt className="flex items-center gap-1.5 w-32 shrink-0 text-body text-gray-500 dark:text-gray-400">
+                  <dt className="flex items-center gap-1.5 w-32 shrink-0 text-body text-gray-500 dark:text-gray-400 reader-dark:text-gray-400">
                     <AppIcon name={icon(f)} size={15} className="opacity-60" />
                     {editingKeyIdx === idx && canEditKey ? (
                       <input
@@ -680,7 +680,7 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                           if (e.key === 'Enter') commitKeyRename(idx)
                           if (e.key === 'Escape') setEditingKeyIdx(null)
                         }}
-                        className="w-full min-w-0 bg-white dark:bg-gray-800 border border-primary/50 rounded px-1 py-0 text-label text-text-primary focus:outline-none focus:border-primary"
+                        className="w-full min-w-0 bg-white dark:bg-gray-800 reader-dark:bg-gray-800 border border-primary/50 rounded px-1 py-0 text-label text-text-primary focus:outline-none focus:border-primary"
                       />
                     ) : canEditKey ? (
                       <button
@@ -690,7 +690,7 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                           setEditingKeyIdx(idx)
                           setKeyDraft(f.key)
                         }}
-                        className="truncate text-left hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+                        className="truncate text-left hover:text-gray-700 dark:hover:text-gray-200 reader-dark:hover:text-gray-200 transition-colors"
                       >
                         {displayKey(f.key)}
                       </button>
@@ -705,7 +705,7 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                         {parseTagsFromFrontmatterValue(f.value).map((tag) => (
                           <span
                             key={tag}
-                            className="inline-flex items-center gap-1 px-2 py-[2px] rounded-md bg-violet-500/10 text-violet-600 dark:text-violet-300 text-label leading-5 select-none"
+                            className="inline-flex items-center gap-1 px-2 py-[2px] rounded-md bg-violet-500/10 text-violet-600 dark:text-violet-300 reader-dark:text-violet-300 text-label leading-5 select-none"
                           >
                             {tag}
                             <button
@@ -811,11 +811,11 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                               (tagDrafts[idx] && normalizeTag(tagDrafts[idx]))) && (
                               <div
                                 ref={tagDropdownRef}
-                                className="absolute left-0 top-full mt-1.5 z-popover min-w-[210px] max-w-[320px] max-h-60 overflow-y-auto rounded-lg shadow-xl border border-black/10 dark:border-white/10 bg-white dark:bg-gray-800 py-1 text-label select-none context-menu-animate"
+                                className="absolute left-0 top-full mt-1.5 z-popover min-w-[210px] max-w-[320px] max-h-60 overflow-y-auto rounded-lg shadow-xl border border-black/10 dark:border-white/10 reader-dark:border-white/10 bg-white dark:bg-gray-800 reader-dark:bg-gray-800 py-1 text-label select-none context-menu-animate"
                               >
                                 {currentTagSuggestions.length > 0 && (
                                   <>
-                                    <div className="px-2.5 py-1 text-tiny font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                                    <div className="px-2.5 py-1 text-tiny font-semibold text-gray-400 dark:text-gray-500 reader-dark:text-gray-500 uppercase tracking-wider">
                                       {(tagDrafts[idx] || '').trim() ? '匹配已有标签' : '推荐标签'}
                                     </div>
                                     {currentTagSuggestions.map((item, sIdx) => {
@@ -837,8 +837,8 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                                           }}
                                           className={`flex items-center justify-between px-2.5 py-1.5 cursor-pointer transition-colors ${
                                             isHighlighted
-                                              ? 'bg-primary/10 dark:bg-primary/25 text-primary dark:text-blue-300 font-medium'
-                                              : 'text-gray-700 dark:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5'
+                                              ? 'bg-primary-fill/10 dark:bg-primary-fill/25 reader-dark:bg-primary-fill/25 text-primary dark:text-blue-300 reader-dark:text-blue-300 font-medium'
+                                              : 'text-gray-700 dark:text-gray-200 reader-dark:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5 reader-dark:hover:bg-white/5'
                                           }`}
                                         >
                                           <div className="flex items-center gap-1.5 truncate">
@@ -855,7 +855,7 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                                               <span className="truncate">{item.tag}</span>
                                             )}
                                           </div>
-                                          <span className="ml-2 shrink-0 px-1.5 py-0.5 rounded-full text-tiny bg-black/5 dark:bg-white/10 text-gray-500 dark:text-gray-400">
+                                          <span className="ml-2 shrink-0 px-1.5 py-0.5 rounded-full text-tiny bg-black/5 dark:bg-white/10 reader-dark:bg-white/10 text-gray-500 dark:text-gray-400 reader-dark:text-gray-400">
                                             {item.count}
                                           </span>
                                         </div>
@@ -880,7 +880,7 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                                         setDismissDropdown(true)
                                         tagInputRefs.current[idx]?.focus()
                                       }}
-                                      className="border-t border-black/5 dark:border-white/5 mt-1 pt-1 px-2.5 py-1.5 text-gray-500 dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer flex items-center justify-between"
+                                      className="border-t border-black/5 dark:border-white/5 reader-dark:border-white/5 mt-1 pt-1 px-2.5 py-1.5 text-gray-500 dark:text-gray-400 reader-dark:text-gray-400 hover:bg-black/5 dark:hover:bg-white/5 reader-dark:hover:bg-white/5 cursor-pointer flex items-center justify-between"
                                     >
                                       <span className="truncate">
                                         新建标签{' '}
@@ -1106,7 +1106,7 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
             <button
               type="button"
               onClick={() => setShowTechnical((value) => !value)}
-              className={`flex items-center gap-1 text-label text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors ${
+              className={`flex items-center gap-1 text-label text-gray-400 dark:text-gray-500 reader-dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 reader-dark:hover:text-gray-300 transition-colors ${
                 hasVisibleFields ? 'mt-1.5' : 'py-1'
               }`}
             >
@@ -1133,14 +1133,14 @@ export default function FrontmatterPanel({ frontmatter, filePath, onChange, gitM
                   }
                 }}
                 placeholder="属性名"
-                className="flex-1 bg-white dark:bg-gray-800 border border-primary/50 rounded px-2 py-0.5 text-label text-text-primary focus:outline-none focus:border-primary"
+                className="flex-1 bg-white dark:bg-gray-800 reader-dark:bg-gray-800 border border-primary/50 rounded px-2 py-0.5 text-label text-text-primary focus:outline-none focus:border-primary"
               />
             </div>
           ) : (
             <button
               type="button"
               onClick={() => setAdding(true)}
-              className={`flex items-center gap-1 text-label text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors ${
+              className={`flex items-center gap-1 text-label text-gray-400 dark:text-gray-500 reader-dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 reader-dark:hover:text-gray-300 transition-colors ${
                 hasVisibleFields ? 'mt-1.5' : 'py-1'
               }`}
             >

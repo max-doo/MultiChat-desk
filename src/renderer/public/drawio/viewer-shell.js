@@ -7,6 +7,8 @@
   var lastPointer = { x: 0, y: 0 }
   var centerTimer = null
   var cursor = 'default'
+  var theme = 'light'
+  var readyTimer = null
 
   function post(message, transfer) {
     parent.postMessage(message, '*', transfer || [])
@@ -22,9 +24,27 @@
     return doc.documentElement
   }
 
+  function applyTheme(nextTheme, updateViewer) {
+    theme = nextTheme === 'dark' ? 'dark' : 'light'
+    document.documentElement.dataset.readerTheme = theme
+    document.documentElement.style.colorScheme = theme
+    var background = theme === 'dark' ? '#1e1e1e' : '#ffffff'
+    document.documentElement.style.background = background
+    document.body.style.background = background
+    if (updateViewer !== false && viewer && viewer.graph && viewer.graph.container) {
+      viewer.darkMode = theme
+      viewer.darkModeChanged()
+    }
+  }
+
   function mount(xml, name) {
-    if (viewer && viewer.graph && typeof viewer.graph.destroy === 'function') {
-      viewer.graph.destroy()
+    if (viewer) {
+      // GraphViewer 在构造时给 matchMedia 挂了匿名监听，destroy 不会解绑；
+      // 旧实例若在之后响应媒体查询，会对已置空的 graph.container 调 classList。
+      viewer.darkModeChanged = function () {}
+      if (viewer.graph && typeof viewer.graph.destroy === 'function') {
+        viewer.graph.destroy()
+      }
     }
     viewer = null
     host.innerHTML = ''
@@ -37,7 +57,8 @@
       resize: false,
       nav: false,
       border: 0,
-      title: name || ''
+      title: name || '',
+      'dark-mode': theme
     })
     fillHost()
     fitAndCenter()
@@ -46,6 +67,8 @@
       selectPage.call(viewer, index)
       window.setTimeout(fitAndCenter, 0)
     }
+    // 构造项 dark-mode 已让 GraphViewer 应用深色查看器状态；这里只同步页面底色。
+    applyTheme(theme, false)
     post({ type: 'drawio:loaded' })
   }
 
@@ -260,11 +283,18 @@
     var data = event.data
     if (!data || typeof data.type !== 'string') return
     if (data.type === 'drawio:load') {
+      if (readyTimer) {
+        window.clearInterval(readyTimer)
+        readyTimer = null
+      }
       try {
+        applyTheme(data.theme, false)
         mount(data.xml, data.name)
       } catch (error) {
         fail(error)
       }
+    } else if (data.type === 'drawio:set-theme') {
+      applyTheme(data.theme)
     } else if (data.type === 'drawio:export') {
       exportAs(data.format, data.requestId)
     } else if (data.type === 'drawio:cursor') {
@@ -320,5 +350,9 @@
     fail(event.error || new Error(event.message))
   })
 
+  // 父级监听可能在 iframe 脚本执行后才挂上；持续握手直到收到首次 load。
   post({ type: 'drawio:ready' })
+  readyTimer = window.setInterval(function () {
+    post({ type: 'drawio:ready' })
+  }, 300)
 })()

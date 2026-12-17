@@ -12,6 +12,8 @@
  */
 export const BACKUP_CONFIG_WHITELIST = [
   // 主界面
+  'appearanceTheme',
+  'appearanceDarkGradient',
   'displayMode',
   'models',
   'productMode',
@@ -49,6 +51,7 @@ export const BACKUP_CONFIG_WHITELIST = [
   'workbench_docxBgTheme',
   'workbench_pptxBgTheme',
   'workbench_pdfBgTheme',
+  'workbench_readerThemeAutoVersion',
   'workbench_imageBackgroundTheme',
   // Agent 偏好
   'agent_active_model',

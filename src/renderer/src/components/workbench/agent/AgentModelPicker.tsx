@@ -114,7 +114,7 @@ const ModelRow = memo(function ModelRow({
       aria-disabled={saving}
       className={`group/row relative h-12 w-full text-left px-2.5 rounded-lg flex items-center justify-between transition-colors cursor-pointer ${
         isActive
-          ? 'bg-blue-50/80 dark:bg-primary/15'
+          ? 'bg-blue-50/80 dark:bg-primary-fill/15'
           : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
       } ${saving ? 'opacity-60 pointer-events-none' : ''}`}
     >
@@ -500,7 +500,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
             if (!hasConfiguredProvider) {
               return (
                 <div className="px-3 py-6 flex flex-col items-center text-center">
-                  <div className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-2.5">
+                  <div className="w-9 h-9 rounded-full bg-primary-fill/10 text-primary flex items-center justify-center mb-2.5">
                     <AppIcon name="key" size={16} />
                   </div>
                   <div className="text-body font-medium text-text-primary">尚未连接模型供应商</div>
@@ -513,7 +513,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                       onClose()
                       openAgentSettings()
                     }}
-                    className="mt-3 h-8 rounded-lg bg-primary px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
+                    className="mt-3 h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
                   >
                     去连接供应商
                   </button>
@@ -535,7 +535,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                     onClose()
                     openAgentSettings()
                   }}
-                  className="mt-3 h-8 rounded-lg bg-primary px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
+                  className="mt-3 h-8 rounded-lg bg-primary-fill px-4 text-label font-medium text-white transition-opacity hover:opacity-90"
                 >
                   打开供应商设置
                 </button>
@@ -647,7 +647,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
               <span className="text-label font-semibold text-text-primary dark:text-gray-200">
                 思考强度
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-100 text-caption font-semibold dark:bg-primary/15 dark:border-primary/30">
+              <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-primary border border-blue-100 text-caption font-semibold dark:bg-primary-fill/15 dark:border-primary/30">
                 {THINKING_LABELS[thinkingLevel] ?? thinkingLevel}
               </span>
             </div>

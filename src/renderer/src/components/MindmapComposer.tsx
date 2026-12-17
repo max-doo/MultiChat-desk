@@ -53,8 +53,8 @@ export function renderMindmapPlatformOption(
       key={String(option.value)}
       type="button"
       onClick={onSelect}
-      className={`w-full flex items-center gap-2 px-3 py-2 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors text-left ${
-        isSelected ? 'bg-primary/5 text-primary font-medium' : 'text-gray-700 dark:text-gray-200'
+      className={`w-full flex items-center gap-2 px-3 py-2 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] reader-dark:hover:bg-white/[0.08] transition-colors text-left ${
+        isSelected ? 'bg-primary-fill/5 text-primary font-medium' : 'text-text-primary'
       }`}
     >
       {model?.logo ? (
@@ -65,7 +65,7 @@ export function renderMindmapPlatformOption(
       <span className="text-label truncate min-w-0 flex-1">{option.label}</span>
       {isSignedIn && (
         <span
-          className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-tiny font-semibold text-text-secondary dark:bg-white/10 dark:text-gray-400"
+          className="shrink-0 rounded-full bg-black/5 px-1.5 py-0.5 text-tiny font-semibold text-text-secondary dark:bg-white/10 dark:text-gray-400 reader-dark:bg-white/10 reader-dark:text-gray-400"
           title="当前平台已登录"
         >
           已登录
@@ -159,14 +159,14 @@ export default function MindmapComposer({
   const disabled = busy || preparing
   if (collapsed) {
     return (
-      <div className="shrink-0 px-2 py-2 bg-white">
+      <div className="shrink-0 px-2 py-2 bg-sidebar">
         <button className="w-full text-xs text-text-secondary hover:text-primary py-1" onClick={() => setCollapsed(false)}>展开输入区 ↑</button>
       </div>
     )
   }
   return (
-    <div className="shrink-0 px-2 py-2 bg-white">
-      <div className="flex items-end gap-1.5 p-1.5 bg-white/85 border border-gray-200/80 rounded-2xl shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 transition-colors">
+    <div className="shrink-0 px-2 py-2 bg-sidebar">
+      <div className="flex items-end gap-1.5 p-1.5 bg-sidebar/85 border border-black/10 dark:border-white/10 reader-dark:border-white/10 rounded-2xl shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 transition-colors">
         <CustomDropdown
           value={mode}
           disabled={disabled || modeDisabled}
@@ -175,7 +175,7 @@ export default function MindmapComposer({
           direction="up"
           dropdownWidth="min-w-max"
           className="shrink-0"
-          buttonClassName="h-8 px-2 rounded-full text-xs font-medium flex items-center gap-1 bg-primary/10 border border-primary/30 text-primary hover:bg-primary/15 disabled:opacity-50"
+          buttonClassName="h-8 px-2 rounded-full text-xs font-medium flex items-center gap-1 bg-primary-fill/10 border border-primary/30 text-primary hover:bg-primary-fill/15 disabled:opacity-50"
         />
         {middleSlot}
         <CustomDropdown
@@ -189,7 +189,7 @@ export default function MindmapComposer({
           dropdownWidth="w-56"
           hideArrow
           className="shrink-0"
-          buttonClassName="h-8 w-7 rounded-full flex items-center justify-center text-text-secondary hover:bg-gray-100 disabled:opacity-50"
+          buttonClassName="h-8 w-7 rounded-full flex items-center justify-center text-text-secondary hover:bg-black/5 dark:hover:bg-white/[0.08] reader-dark:hover:bg-white/[0.08] disabled:opacity-50"
           renderButton={() => {
             const current = models.find(model => model.id === platform)
             const label = `生成模型：${current?.name || platform}`
@@ -222,13 +222,13 @@ export default function MindmapComposer({
           disabled={disabled || submitDisabled || !platform || !models.some(model => model.id === platform)}
           aria-label={submitLabel}
           title={submitLabel}
-          className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-primary text-white hover:brightness-95 disabled:bg-gray-100 disabled:text-gray-400"
+          className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-primary-fill text-white hover:brightness-95 disabled:bg-black/5 disabled:text-text-secondary/50 dark:disabled:bg-white/10 reader-dark:disabled:bg-white/10"
           onClick={onSubmit}
         >
           <AppIcon name={disabled ? 'sync' : 'arrow_upward'} size={18} className={disabled ? 'animate-spin' : ''} />
         </button>
       </div>
-      <div className="mt-1.5 px-1 flex items-center justify-between gap-2 text-xs text-gray-500">
+      <div className="mt-1.5 px-1 flex items-center justify-between gap-2 text-xs text-text-secondary">
         <div className="flex flex-wrap gap-x-3 gap-y-1 items-center min-w-0 flex-1">
           {footerSlot}
         </div>
@@ -236,7 +236,7 @@ export default function MindmapComposer({
           type="button"
           aria-label="折叠输入区"
           title="折叠输入区"
-          className="ml-auto flex items-center gap-0.5 text-xs text-gray-400 hover:text-primary transition-colors py-0.5 px-1 rounded hover:bg-gray-100 select-none shrink-0"
+          className="ml-auto flex items-center gap-0.5 text-xs text-text-secondary hover:text-primary transition-colors py-0.5 px-1 rounded hover:bg-black/5 dark:hover:bg-white/[0.08] reader-dark:hover:bg-white/[0.08] select-none shrink-0"
           onClick={() => setCollapsed(true)}
         >
           <span>折叠</span>

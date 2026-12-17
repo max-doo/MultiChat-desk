@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AppIcon } from '../icons/AppIcon'
 import { normalizeWorkbenchLocalFileLink } from './workbenchLinks'
-import { useIsMarkdownDarkCanvas } from './markdown/darkCanvasContext'
+import { useReaderScopeAttributes } from './markdown/darkCanvasContext'
 
 const POPOVER_WIDTH = 340
 const VIEWPORT_MARGIN = 8
@@ -77,7 +77,7 @@ export default function WorkbenchUrlInputPopover({
   const [url, setUrl] = useState(initialUrl ?? '')
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const isDarkCanvas = useIsMarkdownDarkCanvas()
+  const readerAttributes = useReaderScopeAttributes()
   const normalizedUrl = normalizeLinkUrl(url)
 
   const position = useMemo(() => {
@@ -138,9 +138,10 @@ export default function WorkbenchUrlInputPopover({
         ref={popoverRef}
         role="dialog"
         aria-label="链接"
+        {...readerAttributes}
         className={`fixed z-[120] flex items-center gap-1 md-solid-menu rounded-xl p-1.5 context-menu-animate ${
           position.top < anchorRect.top ? 'context-menu-animate-up' : ''
-        } ${isDarkCanvas ? 'dark' : ''}`}
+        }`}
         style={{ width: position.width, left: position.left, top: position.top }}
       >
         <AppIcon name="link" size={16} className="ml-1 shrink-0 text-text-secondary" />
@@ -164,7 +165,7 @@ export default function WorkbenchUrlInputPopover({
             onClick={removeUrl}
             title="移除链接"
             aria-label="移除链接"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10 reader-dark:hover:bg-white/10"
           >
             <AppIcon name="delete" size={16} />
           </button>
@@ -175,7 +176,7 @@ export default function WorkbenchUrlInputPopover({
           disabled={!normalizedUrl}
           title="应用链接"
           aria-label="应用链接"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-white transition-colors hover:bg-primary/90 disabled:cursor-default disabled:opacity-35"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary-fill text-white transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
         >
           <AppIcon name="check" size={19} />
         </button>

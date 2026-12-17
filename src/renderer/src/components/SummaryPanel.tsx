@@ -399,10 +399,10 @@ function SummaryPanel({ selectedModels, modelResponses, paneMeta, restoreHistory
           <div className="shrink-0">
             {/* 底部单行 composer */}
             <div
-              className={`flex items-end gap-2.5 p-2 bg-white/85 backdrop-blur-xl border border-gray-200/80 rounded-2xl shadow-soft transition-all duration-200 ${
+              className={`flex items-end gap-2.5 p-2 bg-white/85 backdrop-blur-xl border border-gray-200/80 rounded-2xl shadow-soft transition-all duration-200 dark:border-white/10 dark:bg-neutral-900/85 ${
                 composerLocked
-                  ? 'bg-gray-50/75 border-gray-200/60 shadow-none'
-                  : 'focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 focus-within:bg-white'
+                  ? 'bg-gray-50/75 border-gray-200/60 shadow-none dark:border-white/10 dark:bg-white/[0.04]'
+                  : 'focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 focus-within:bg-white dark:focus-within:bg-neutral-900'
               }`}
             >
               {/* 模式选择 pill */}
@@ -417,20 +417,20 @@ function SummaryPanel({ selectedModels, modelResponses, paneMeta, restoreHistory
                 className="min-w-max shrink-0"
                 buttonClassName={`h-8 px-3 rounded-full text-xs font-medium flex items-center justify-between gap-1.5 transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed min-w-max ${
                   summaryMode && summaryPrompts.find(p => p.id === summaryMode)
-                    ? 'bg-primary/10 border border-primary/30 text-primary hover:bg-primary/15'
-                    : 'bg-gray-100/70 border border-transparent text-text-secondary hover:bg-gray-100 hover:text-text-primary'
+                    ? 'bg-primary-fill/10 border border-primary/30 text-primary hover:bg-primary-fill/15'
+                    : 'bg-gray-100/70 border border-transparent text-text-secondary hover:bg-gray-100 hover:text-text-primary dark:bg-white/10 dark:hover:bg-white/15'
                 }`}
                 renderOption={(option, isSelected, onSelect) => (
                   <button
                     onClick={onSelect}
                     className={`block w-full px-3 py-2 text-left text-xs transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.08] rounded-lg ${
-                      isSelected ? 'text-primary bg-primary/5 font-medium' : 'text-text-secondary'
+                      isSelected ? 'text-primary bg-primary-fill/5 font-medium' : 'text-text-secondary'
                     }`}
                   >
                     <div className="flex flex-col items-start gap-0.5">
                       <div className="whitespace-nowrap">{option.label}</div>
                       {option.description && (
-                        <div className={`text-caption ${isSelected ? 'text-primary/70' : 'text-gray-500'}`}>
+                        <div className={`text-caption ${isSelected ? 'text-primary/70' : 'text-gray-500 dark:text-gray-400'}`}>
                           {option.description}
                         </div>
                       )}
@@ -471,7 +471,7 @@ function SummaryPanel({ selectedModels, modelResponses, paneMeta, restoreHistory
                     setWebviewCustomPrompt('')
                     webviewComposerTextareaRef.current?.focus()
                   }}
-                  className="w-6 h-6 rounded-full flex items-center justify-center text-text-secondary/50 hover:text-text-primary hover:bg-gray-100/80 transition-colors shrink-0 mb-1"
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-text-secondary/50 hover:text-text-primary hover:bg-gray-100/80 dark:hover:bg-white/10 transition-colors shrink-0 mb-1"
                   title="清空输入"
                   aria-label="清空输入"
                 >
@@ -484,7 +484,7 @@ function SummaryPanel({ selectedModels, modelResponses, paneMeta, restoreHistory
                 <button
                   type="button"
                   onClick={handleRevoke}
-                  className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-text-secondary hover:text-text-primary shadow-sm transition-all duration-200 active:scale-95"
+                  className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-text-secondary hover:text-text-primary shadow-sm transition-all duration-200 active:scale-95 dark:bg-white/10 dark:hover:bg-white/15 dark:active:bg-white/20"
                   title="撤回已注入的提示词，返回编辑"
                   aria-label="撤回提示词"
                 >
@@ -497,8 +497,8 @@ function SummaryPanel({ selectedModels, modelResponses, paneMeta, restoreHistory
                   disabled={sendDisabled}
                   className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all duration-200 ${
                     sendDisabled
-                      ?"bg-gray-100 text-gray-400 cursor-not-allowed"
-                      :"bg-primary text-white hover:bg-blue-600 shadow-sm active:scale-95"
+                      ?"bg-gray-100 text-gray-400 cursor-not-allowed dark:bg-white/10 dark:text-gray-500"
+                      :"bg-primary-fill text-white hover:bg-blue-600 shadow-sm active:scale-95"
                   }`}
                   title={
                     webviewSummary.isGenerating

@@ -14,7 +14,7 @@ export type UiButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost'
 export type UiButtonSize = 'sm' | 'md'
 
 const BUTTON_VARIANT_CLASS: Record<UiButtonVariant, string> = {
-  primary: 'bg-primary text-white hover:opacity-90 shadow-sm',
+  primary: 'bg-primary-fill text-white hover:opacity-90 shadow-sm',
   secondary:
     'border border-gray-200 bg-sidebar text-text-secondary hover:bg-gray-100 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10',
   danger: 'bg-red-600 text-white hover:opacity-90 shadow-sm',
@@ -118,7 +118,7 @@ const BANNER_TONE_CLASS: Record<StatusBannerTone, string> = {
   error: 'bg-rose-500 text-white',
   success: 'bg-emerald-500 text-white',
   warning: 'bg-amber-500 text-white',
-  info: 'bg-primary text-white'
+  info: 'bg-primary-fill text-white'
 }
 
 const BANNER_TONE_ICON: Record<StatusBannerTone, string> = {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useIsMarkdownDarkCanvas } from './markdown/darkCanvasContext'
+import { useReaderScopeAttributes } from './markdown/darkCanvasContext'
 import { renderKatex } from './markdown/nodes/katexRender'
 
 const DEFAULT_BLOCK_WIDTH = 440
@@ -107,7 +107,7 @@ export function WorkbenchEquationEditor({
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const closedRef = useRef(false)
-  const isDarkCanvas = useIsMarkdownDarkCanvas()
+  const readerAttributes = useReaderScopeAttributes()
 
   const callbacksRef = useRef({ onApply, onClear, onCancel })
   callbacksRef.current = { onApply, onClear, onCancel }
@@ -250,14 +250,15 @@ export function WorkbenchEquationEditor({
       ref={popoverRef}
       role="dialog"
       aria-label={inline ? '编辑行内公式' : '编辑块级公式'}
+      {...readerAttributes}
       className={`fixed z-[120] md-solid-menu rounded-xl context-menu-animate ${
         position.flipUp ? 'context-menu-animate-up' : ''
-      } ${isDarkCanvas ? 'dark' : ''}`}
+      }`}
       style={{ width: position.width, left: position.left, top: position.top }}
     >
       {shouldShowPreview && (
         <div
-          className={`border-b border-black/8 px-3.5 py-2 dark:border-white/10 ${
+          className={`border-b border-black/8 px-3.5 py-2 dark:border-white/10 reader-dark:border-white/10 ${
             inline ? 'text-left' : 'text-center'
           }`}
         >
@@ -268,7 +269,7 @@ export function WorkbenchEquationEditor({
                 dangerouslySetInnerHTML={{ __html: previewResult.html }}
               />
             ) : (
-              <div className="font-mono text-label text-red-500 dark:text-red-400">{trimmed}</div>
+              <div className="font-mono text-label text-red-500 dark:text-red-400 reader-dark:text-red-400">{trimmed}</div>
             )
           ) : (
             <span className="text-label text-text-secondary/70">输入 LaTeX 实时预览</span>
@@ -307,14 +308,14 @@ export function WorkbenchEquationEditor({
           onClick={() => commit(true)}
           disabled={!trimmed && !onClear}
           title="确定（Ctrl/Cmd + Enter）· Enter 换行 · Esc 取消"
-          className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-caption font-medium text-white transition-colors hover:bg-primary/90 disabled:cursor-default disabled:opacity-35"
+          className="shrink-0 rounded-md bg-primary-fill px-2.5 py-1 text-caption font-medium text-white transition-colors hover:bg-primary-fill/90 disabled:cursor-default disabled:opacity-35"
         >
           确定
         </button>
       </div>
 
       {displayError && (
-        <div className="border-t border-black/8 px-3.5 py-1.5 font-mono text-caption break-words text-red-500 dark:border-white/10 dark:text-red-400">
+        <div className="border-t border-black/8 px-3.5 py-1.5 font-mono text-caption break-words text-red-500 dark:border-white/10 dark:text-red-400 reader-dark:border-white/10 reader-dark:text-red-400">
           {displayError}
         </div>
       )}

@@ -32,6 +32,8 @@ import WorkbenchPptxPreview from './WorkbenchPptxPreview'
 import WorkbenchMindmapFileEditor from './WorkbenchMindmapFileEditor'
 import WorkbenchDocxCard from './WorkbenchDocxCard'
 import WorkbenchStatusPill from './WorkbenchStatusPill'
+import { useAppearanceStore } from '../../store/appearanceStore'
+import { resolveReaderTheme } from '../../../../shared/utils/readerTheme'
 import WorkbenchFindReplaceBar from './WorkbenchFindReplaceBar'
 import {
   createHeadingFoldAdapter,
@@ -50,7 +52,7 @@ import DiffReviewSourcePill from './markdown/diff/DiffReviewSourcePill'
 import { useDiffReviewComputation } from './markdown/diff/useDiffReviewComputation'
 import { useDiffReviewStore } from '../../store/diffReviewStore'
 import { splitSectionsLf } from '../../utils/diffSurgery'
-import { MarkdownDarkCanvasProvider } from './markdown/darkCanvasContext'
+import { ReaderCanvasProvider } from './markdown/darkCanvasContext'
 import { useWorkbenchSnapshotUndo } from '../../hooks/useWorkbenchSnapshotUndo'
 import {
   readEditorScroll,
@@ -239,11 +241,11 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
   const editorMode = useWorkbenchStore((s) => s.editorMode)
   const contentWidth = useWorkbenchStore((s) => s.contentWidth)
   const markdownBackgroundTheme = useWorkbenchStore((s) => s.markdownBackgroundTheme)
-  const isMarkdownDark = markdownBackgroundTheme === 'dark'
+  const appTheme = useAppearanceStore((s) => s.resolvedTheme)
+  const markdownReaderTheme = resolveReaderTheme(markdownBackgroundTheme, appTheme)
   const workspacePath = useWorkbenchStore((s) => s.workspacePath)
   const saveActiveFile = useWorkbenchStore((s) => s.saveActiveFile)
   const openInSystem = useWorkbenchStore((s) => s.openInSystem)
-  const lightPreviewSurface = useWorkbenchStore((s) => s.lightPreviewSurface)
   const surfaceActive = useSurfaceActive()
   // 全局副作用（快捷键/事件监听）必须同时满足工作台可见与本视图活动
   const listenersActive = isActive && surfaceActive
@@ -422,18 +424,35 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
   if (activeFileCategory === 'mindmap') {
     // 导图类别：整条 Markdown 专属管线（富文本/frontmatter/链接/标注/wiki-link/TOC/git gutter/字数）不激活，
     // 画布渲染 + 导图管线保存由 WorkbenchMindmapFileEditor 自持。
-    return <WorkbenchMindmapFileEditor isActive={listenersActive} />
+    // 文件面板内的导图直接跟随应用外观，避免隐藏的阅读画布偏好让应用切到浅色后画布仍保持暗色。
+    const mindmapReaderTheme = resolveReaderTheme('auto', appTheme)
+    return (
+      <ReaderCanvasProvider theme={mindmapReaderTheme}>
+        <div
+          className="relative flex-1 h-full flex flex-col overflow-hidden"
+          data-reader-scope=""
+          data-reader-theme={mindmapReaderTheme.mode}
+          data-reader-canvas={mindmapReaderTheme.surface}
+        >
+          <WorkbenchMindmapFileEditor isActive={listenersActive} theme={mindmapReaderTheme.mode} />
+        </div>
+      </ReaderCanvasProvider>
+    )
   }
 
   if (activeFileCategory === 'code') {
     return (
-      <div
-        className={`relative flex-1 h-full flex flex-col overflow-hidden ${lightPreviewSurface ? '' : 'dark'}`}
-        data-reader-theme={lightPreviewSurface ? undefined : 'dark'}
-      >
-        <WorkbenchCodePreview isActive={listenersActive} />
-        <WorkbenchStatusPill />
-      </div>
+      <ReaderCanvasProvider theme={markdownReaderTheme}>
+        <div
+          className="relative flex-1 h-full flex flex-col overflow-hidden"
+          data-reader-scope=""
+          data-reader-theme={markdownReaderTheme.mode}
+          data-reader-canvas={markdownReaderTheme.surface}
+        >
+          <WorkbenchCodePreview isActive={listenersActive} />
+          <WorkbenchStatusPill />
+        </div>
+      </ReaderCanvasProvider>
     )
   }
 
@@ -458,8 +477,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
     if (officeExt === '.docx') {
       return (
         <div
-          className={`relative flex-1 h-full flex flex-col overflow-hidden ${lightPreviewSurface ? '' : 'dark'}`}
-          data-reader-theme={lightPreviewSurface ? undefined : 'dark'}
+          className="relative flex-1 h-full flex flex-col overflow-hidden"
         >
           <WorkbenchDocxDocument isActive={listenersActive} />
         </div>
@@ -468,14 +486,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
     // xlsx 家族（xlsm/xltx 同为 zip 容器）走表格预览；pptx 家族走内容预览。
     // 老 OLE 格式（.doc/.xls/.ppt/.xlsb 等）不是 zip，jszip/xlsx 解析链不开放，落卡片。
     if (officeExt === '.xlsx' || officeExt === '.xlsm' || officeExt === '.xltx') {
-      return (
-        <div
-          className={`relative flex-1 h-full flex flex-col overflow-hidden ${lightPreviewSurface ? '' : 'dark'}`}
-          data-reader-theme={lightPreviewSurface ? undefined : 'dark'}
-        >
-          <WorkbenchXlsxDocument isActive={listenersActive} />
-        </div>
-      )
+      return <WorkbenchXlsxDocument isActive={listenersActive} />
     }
     if (officeExt === '.pptx' || officeExt === '.pptm' || officeExt === '.ppsx') {
       return <WorkbenchPptxPreview />
@@ -485,13 +496,17 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
 
   if (activeFileCategory === 'text') {
     return (
-      <div
-        className={`relative flex-1 h-full flex flex-col overflow-hidden ${lightPreviewSurface ? '' : 'dark'}`}
-        data-reader-theme={lightPreviewSurface ? undefined : 'dark'}
-      >
-        <WorkbenchCodePreview isActive={listenersActive} />
-        <WorkbenchStatusPill />
-      </div>
+      <ReaderCanvasProvider theme={markdownReaderTheme}>
+        <div
+          className="relative flex-1 h-full flex flex-col overflow-hidden"
+          data-reader-scope=""
+          data-reader-theme={markdownReaderTheme.mode}
+          data-reader-canvas={markdownReaderTheme.surface}
+        >
+          <WorkbenchCodePreview isActive={listenersActive} />
+          <WorkbenchStatusPill />
+        </div>
+      </ReaderCanvasProvider>
     )
   }
 
@@ -503,7 +518,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
   ) {
     return (
       <div className="flex-1 h-full flex flex-col items-center justify-center p-8 text-center bg-white dark:bg-gray-900 select-none">
-        <div className="w-16 h-16 rounded-2xl bg-slate-500/10 flex items-center justify-center text-slate-500 mb-4">
+        <div className="w-16 h-16 rounded-2xl bg-slate-500/10 flex items-center justify-center text-slate-500 dark:text-slate-400 mb-4">
           <AppIcon name="draft" size={24} />
         </div>
         <h3 className="text-body-lg font-semibold text-text-primary mb-1">未识别格式的二进制文件</h3>
@@ -515,7 +530,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
           onClick={() => {
             if (activeFilePath) void openInSystem(activeFilePath)
           }}
-          className="h-9 px-4 rounded-lg bg-primary text-white hover:opacity-90 text-body font-medium flex items-center gap-2 shadow-sm transition-all"
+          className="h-9 px-4 rounded-lg bg-primary-fill text-white hover:opacity-90 text-body font-medium flex items-center gap-2 shadow-sm transition-all"
         >
           <AppIcon name="open_in_new" size={16} />
           <span>在系统默认程序中打开</span>
@@ -528,11 +543,13 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
     return (
       <div
         ref={setSourceRootElem}
-        className={`relative flex-1 h-full flex flex-col overflow-hidden bg-white ${isMarkdownDark ? 'dark' : ''}`}
+        className="relative flex-1 h-full flex flex-col overflow-hidden"
         data-workbench-editor="true"
-        data-reader-theme={isMarkdownDark ? 'dark' : undefined}
+        data-reader-scope=""
+        data-reader-theme={markdownReaderTheme.mode}
+        data-reader-canvas={markdownReaderTheme.surface}
       >
-        <MarkdownDarkCanvasProvider dark={isMarkdownDark}>
+        <ReaderCanvasProvider theme={markdownReaderTheme}>
           <WorkbenchSourceToolbar editorRef={sourceEditorRef} />
           <WorkbenchSourceEditor ref={sourceEditorRef} />
           {/* 大文档审阅降级通道（5.2）：超过硬上限固定源码模式无预览投影，
@@ -551,7 +568,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
             }}
           />
           <WorkbenchStatusPill />
-        </MarkdownDarkCanvasProvider>
+        </ReaderCanvasProvider>
       </div>
     )
   }
@@ -559,19 +576,21 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
   return (
     <div
       ref={setEditorRootElem}
-      className={`relative flex-1 h-full flex flex-col overflow-hidden bg-white ${isMarkdownDark ? 'dark' : ''}`}
+      className="relative flex-1 h-full flex flex-col overflow-hidden"
       data-workbench-editor="true"
-      data-reader-theme={isMarkdownDark ? 'dark' : undefined}
+      data-reader-scope=""
+      data-reader-theme={markdownReaderTheme.mode}
+      data-reader-canvas={markdownReaderTheme.surface}
     >
       {/* 完整工具栏（w8 第三阶段重写件）：预览/源码切换含在其右侧——原占位已并入。
           内核未挂载的首帧不渲染，编辑器创建后自动出现（订阅换绑）。 */}
-      <MarkdownDarkCanvasProvider dark={isMarkdownDark}>
+      <ReaderCanvasProvider theme={markdownReaderTheme}>
         {markdownKernel && <WorkbenchToolbar editor={markdownKernel.editor} facade={markdownKernel.facade} />}
 
         <div
           ref={wysiwygScrollRef}
           className="flex-1 overflow-y-auto relative wb-reader-canvas transition-colors duration-150"
-          data-reader-canvas={markdownBackgroundTheme}
+          data-reader-canvas={markdownReaderTheme.surface}
           onScroll={handleWysiwygScroll}
         >
           <div
@@ -643,7 +662,7 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
             foldAdapter={headingFoldAdapter}
           />
         )}
-      </MarkdownDarkCanvasProvider>
+      </ReaderCanvasProvider>
 
       <WorkbenchFindReplaceBar
         open={findOpen}

@@ -267,7 +267,7 @@ export function AgentGatewayEditorModal({
                     onClick={() => setCategory(cat.id)}
                     className={`rounded-lg px-2.5 py-1 text-label transition-colors ${
                       category === cat.id
-                        ? 'bg-primary/10 font-medium text-primary'
+                        ? 'bg-primary-fill/10 font-medium text-primary'
                         : 'text-text-secondary hover:bg-black/5 hover:text-text-primary dark:hover:bg-white/10'
                     }`}
                   >
@@ -278,7 +278,7 @@ export function AgentGatewayEditorModal({
               <button
                 type="button"
                 onClick={() => void handlePasteClipboard()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/5 px-2.5 py-1 text-label font-medium text-primary transition-colors hover:bg-primary/10"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 bg-primary-fill/5 px-2.5 py-1 text-label font-medium text-primary transition-colors hover:bg-primary-fill/10"
                 title="粘贴商家文档中的 curl 命令或 export OPENAI_BASE_URL / API_KEY 环境变量"
               >
                 <AppIcon name="content_paste" size={14} />
@@ -296,7 +296,7 @@ export function AgentGatewayEditorModal({
                     onClick={() => handleSelectPreset(preset)}
                     className={`rounded-lg border px-3 py-2 text-left transition-all ${
                       active
-                        ? 'border-primary bg-primary/5 shadow-sm'
+                        ? 'border-primary bg-primary-fill/5 shadow-sm'
                         : 'border-black/[0.06] bg-white/60 hover:border-primary/40 hover:bg-white/85 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10'
                     }`}
                   >
@@ -387,7 +387,7 @@ export function AgentGatewayEditorModal({
                   onClick={() => setApi(opt.value)}
                   className={`rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
                     api === opt.value
-                      ? 'border-primary bg-primary/10 text-primary'
+                      ? 'border-primary bg-primary-fill/10 text-primary'
                       : 'border-black/[0.06] bg-white/70 text-text-primary hover:border-primary/40 dark:border-white/10 dark:bg-white/5'
                   }`}
                 >
