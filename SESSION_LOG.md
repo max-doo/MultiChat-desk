@@ -2,6 +2,123 @@
 
 ## 2026-12-17
 
+### 19:55 | Codex
+
+- done: 按可独立回滚主题将当前工作区拆分为七组本地提交，覆盖 Harness 提示词裁剪、iframe 滚动条、EPUB 编辑脏状态与导航布局、暗黑主题可读性与 Git gutter 配色；未推送。
+- context: 提交前 git diff --check、pnpm run lint、node/web 两侧 tsc --noEmit 均通过；vitest markdown 全量 1413 项通过，26 项因 scratch/markdown-inventory/corpus 语料缺失失败，与本次改动无关；未启动桌面手动验收。
+- decision: 按 SESSION_LOG 中的 9 条工作记录映射主题；iframeScrollbar 共享文件随滚动条主题提交，EPUB 编辑器主题样式移除与脏状态同步随 EPUB 脏状态修复提交；主题 token 拆为暗黑信息按钮与 Git gutter 两组；会话日志按 hunk 分入对应提交，创建时间记为 19:55。
+
+### 19:50 | Codex
+
+- done: 恢复浅色模式下工作台 Git 行内标记的重构前配色，暗色保持不变
+- context: 用户反馈设计系统重构后浅色模式下 Git 修改标记由 #38bdf8 变为深蓝 #1e40af，视觉过重
+- decision: 为工作台 Gutter 增/改/删色条与竖排标签新增 git-gutter 语义 token：浅色恢复重构前取值，暗色沿用原状态前景；源码编辑器、预览覆盖层与行号 Gutter 统一消费新 token
+- modified:
+  - `src/renderer/src/styles/themeTokens.css`
+  - `src/renderer/src/styles/themeTokens.test.ts`
+  - `src/renderer/src/assets/index.css`
+  - `tailwind.config.js`
+  - `DESIGN.md`
+
+### 19:44 | Codex
+
+- done: 修复暗黑模式下工作台「发送到 AI」悬浮按钮背景透明度过高、透出底层正文的问题
+- context: 用户截图指出暗黑模式下按钮背后的文档文字直接透出；原 info-action-surface 在暗色作用域仅 0.15 不透明度且无背景模糊，与相邻状态胶囊的可读性不一致
+- decision: 将暗黑作用域的 info-action-surface 改为不透明深蓝底(30 46 77)、悬停底(37 57 96)，并提高描边透明度(0.4/0.62)；组件仍只消费语义 token，浅色及纸白/羊皮纸作用域保持不变
+- added:
+  - `scratch/send-ai-before.png`
+  - `scratch/send-ai-after.png`
+- modified:
+  - `src/renderer/src/styles/themeTokens.css`
+  - `src/renderer/src/styles/themeTokens.test.ts`
+
+### 19:42 | Codex
+
+- done: 调整 EPUB 预览顶栏：将阅读/编辑模式切换分段控件移到排版/背景与保存/放弃更改之后再置于打开外链按钮之前，右对齐下分段控件位置不再随模式切换左右跳动
+- modified:
+  - `src/renderer/src/components/workbench/epub/WorkbenchEpubDocument.tsx`
+
+### 19:31 | Codex
+
+- done: 修复 EPUB 编辑未做修改也提示保存：编辑 iframe 主题样式改由根属性 CSS 驱动，不再写入 body.style，避免 MutationObserver 误报脏状态；宿主按 dirty 布尔双向同步；源码子模式与章节切换按基准 XHTML 比较，撤销回到原内容不再标记未保存
+- modified:
+  - `src/shared/utils/epubRuntime.ts`
+  - `src/renderer/src/components/workbench/epub/WorkbenchEpubDocument.tsx`
+- lesson(promoted): iframe 编辑器以 body.innerHTML 快照判脏时，宿主注入的 body.style 会触发 MutationObserver 误报脏，且会混入序列化结果；展示样式应放在 html 根或 CSS 规则
+- lesson(promoted): doUndo/doRedo 恢复 innerHTML 后需同步 observer.takeRecords()，否则异步回调会在 isApplyingHistory 复位后再次误报脏
+
+### 19:23 | Codex
+
+- done: 回补 Harness 审查的 9 项约束与触发条件，覆盖未提交改动、根因排错、最终交付、Web AI 路由、长期记忆及 4 个 Skill。核对渲染结果并用 o200k_base 测量，固定样本 5682 → 5764，另一环境 5796。
+- modified:
+  - `src/main/extensions/systemPromptTrim.ts`
+  - `src/main/extensions/deferredToolsCatalog.ts`
+  - `src/main/services/memoryPrompt.ts`
+  - `build/skills/internal/docx/SKILL.md`
+  - `build/skills/internal/xlsx/SKILL.md`
+  - `build/skills/internal/html-report/SKILL.md`
+  - `build/skills/internal/workbench-assets/SKILL.md`
+
+### 19:16 | Codex
+
+- done: 精简 Harness 内置 8 个 Skill 描述、Miao 行为与记忆规则、读取策略、延迟目录和 Worker 工具说明。按开发会话固定 16 工具、排除外部 Skill 与项目指令，用修改前后源码重建并测得 o200k_base 7958 → 5682。验证参数结构、正文、动态配额、目录状态及 shell 单测。
+- modified:
+  - `build/skills/internal/docx/SKILL.md`
+  - `build/skills/internal/html-report/SKILL.md`
+  - `build/skills/internal/multi-ai-review/SKILL.md`
+  - `build/skills/internal/pdf/SKILL.md`
+  - `build/skills/internal/pptx/SKILL.md`
+  - `build/skills/internal/skill-creator/SKILL.md`
+  - `build/skills/internal/workbench-assets/SKILL.md`
+  - `build/skills/internal/xlsx/SKILL.md`
+  - `src/main/extensions/deferredToolsCatalog.ts`
+  - `src/main/extensions/systemPromptTrim.ts`
+  - `src/main/services/SubagentService.ts`
+  - `src/main/services/agentGuidancePrompt.ts`
+  - `src/main/services/memoryPrompt.ts`
+  - `src/main/services/memoryTool.ts`
+  - `src/main/services/subagentTools.ts`
+  - `src/main/services/subagentTypes.ts`
+
+### 19:10 | Codex
+
+- done: EPUB 阅读器底部章节导航按方案一调整：底栏内容与当前版心同宽，上一章/下一章收进正文列两侧，并改为浅底描边按钮。
+- context: 用户确认采用方案一，解决最大化窗口下章节按钮贴近窗口边缘、不显眼且切换距离远的问题。
+- decision: 底栏外层仍横跨面板，内层 maxWidth 跟随窄/中/宽版心与还原原书样式的 960px；章节信息居中，长章节名保持截断。
+- modified:
+  - `src/renderer/src/components/workbench/epub/WorkbenchEpubDocument.tsx`
+
+### 19:03 | Codex
+
+- done: 沉淀 iframe 滚动条注入经验到知识库与路由索引。
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+
+### 19:03 | Codex
+
+- done: 统一应用内 iframe 的滚动条样式：EPUB、HTML 代码块预览、HTML 文件标注/可视化编辑、外部 HTML 嵌入和 draw.io 本地查看器均使用 8px 透明轨道与主题化 thumb。
+- context: 用户要求 EPUB 阅读器先与编辑器/预览器滚动条一致，随后扩展为所有 iframe。
+- decision: 抽出 src/shared/utils/iframeScrollbar.ts 作为共享规则；HTML 可视化编辑按阅读主题传递 iframeTheme；强制浅色 HTML 文档固定使用浅色 thumb；跨域 draw.io 在线编辑器无法由宿主注入 CSS。
+- added:
+  - `src/shared/utils/iframeScrollbar.ts`
+- modified:
+  - `src/main/index.ts`
+  - `src/main/services/epubService.test.ts`
+  - `src/renderer/public/drawio/viewer.html`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchHtmlVisualEditor.tsx`
+  - `src/renderer/src/components/workbench/htmlPreview/htmlPreviewUtils.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/codeBlockHtml.test.ts`
+  - `src/renderer/src/components/workbench/markdown/nodes/fileEmbed.test.ts`
+  - `src/shared/utils/epubRuntime.ts`
+  - `src/shared/utils/workbenchHtmlAnnotations.ts`
+  - `src/shared/utils/workbenchHtmlEditor.ts`
+  - `src/shared/utils/workbenchHtmlEmbed.ts`
+- lesson(promoted): iframe 是独立文档，不继承宿主 CSS 变量和滚动条规则；应用内 iframe 需注入共享滚动条样式，跨域 iframe 受同源策略限制无法注入。
+- unresolved: 尚未在 pnpm run dev 中做桌面视觉验收；跨域 draw.io 在线编辑器 iframe 不受宿主样式控制。
+
 ### 18:43 | Codex
 
 - done: 按主题拆分并本地提交当前工作区：外观设置与暗黑主题色阶、当前会话 AI 自动命名、EPUB 电子书预览与轻度编辑；未推送。
