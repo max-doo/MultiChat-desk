@@ -2,6 +2,16 @@
 
 ## 2026-12-17
 
+### 12:23 | Codex
+
+- done: 按主题分组本地提交暗黑模式、Agent Shell 提示词、快捷窗口显示排队与日志归档，并重新打包 Windows NSIS 安装包
+- context: 暗黑模式改动涉及 208 个文件，按 hunk 拆分 webviewManager 与按行拆分 SESSION_LOG 后分四次提交；Windows NSIS 已用 build/update-public-key.pem 重新打包并覆盖 dist 中的 1.3.9 安装包，未做安装验收
+- added:
+  - `src/main/services/AppThemeService.ts;src/main/services/shell.test.ts;src/renderer/src/components/AppearanceSettingsSection.tsx;src/renderer/src/store/appearanceStore.ts;src/shared/types/appAppearance.ts;src/shared/utils/readerTheme.ts;src/renderer/src/components/workbench/markdown/readerTheme.test.ts;.memory/sessions/2026-12-10.md`
+- modified:
+  - `DESIGN.md;SESSION_LOG.md;docs/DOCS_INDEX.md;package.json;pnpm-lock.yaml;tailwind.config.js;vitest.config.markdown.ts;src/main/index.ts;src/main/ipc/context.ts;src/main/ipc/historyBackup.ts;src/main/ipc/misc.ts;src/main/ipc/windowShell.ts;src/main/ipcHandlers.ts;src/main/services/agentGuidancePrompt.ts;src/main/services/backupService.ts;src/main/services/shell.ts;src/main/webviewManager.ts;src/main/extensions/contextCompression.ts;src/preload/index.ts;src/shared/types/backup.ts;src/renderer/public/drawio/viewer-shell.js;src/renderer/public/drawio/viewer.html;src/renderer/src/main.tsx`
+- lesson: Markdown 全量 vitest 仍有 26 项因 scratch/markdown-inventory/corpus 本地语料缺失而失败，与本次主题改动无关；新增的 readerTheme/shell 测试均通过
+
 ### 12:06 | Antigravity
 
 - done: 优化 Agent 跨平台 Shell 提示词路由（Windows + macOS）及 UI Shell 提示符展示
