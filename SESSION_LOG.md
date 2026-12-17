@@ -2,6 +2,209 @@
 
 ## 2026-12-17
 
+### 18:43 | Codex
+
+- done: 按主题拆分并本地提交当前工作区：外观设置与暗黑主题色阶、当前会话 AI 自动命名、EPUB 电子书预览与轻度编辑；未推送。
+- context: 工作区包含并行产生的三条改动线；提交前通过 EPUB/主题 14 项单测、全量 lint、node/web 类型检查与 pnpm run build。
+- decision: 主题、会话重命名与 EPUB 各自独立提交，共享文件按 hunk 拆分，仓库会话记录单独收尾提交。
+- modified:
+  - `.memory/INDEX.md`
+  - `.memory/KNOWLEDGE.md`
+  - `SESSION_LOG.md`
+
+### 18:25 | Antigravity
+
+- done: 恢复方案A（微冷炭灰）暗色主色调，并保留浏览器/终端标签条及Markdown/XLSX/HTML预览工具栏的surface-chrome层级对齐修复
+- modified:
+  - `src/renderer/src/styles/themeTokens.css`
+  - `src/shared/utils/epubRuntime.ts`
+  - `src/renderer/src/components/workbench/WorkbenchReaderThemePicker.tsx`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/pane-surfaces/web/WebTabStrip.tsx`
+  - `src/renderer/src/components/pane-surfaces/terminal/TerminalPaneContent.tsx`
+  - `src/renderer/src/components/workbench/markdown/toolbar/WorkbenchToolbar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchXlsxDocument.tsx`
+  - `src/renderer/src/components/workbench/htmlPreview/HtmlPreviewLightbox.tsx`
+  - `DESIGN.md`
+- lesson(promoted): 浏览器与终端标签栏槽位应使用surface-chrome而非surface-elevated，使活动标签(surface-solid)向上凸起并与下方地址栏/内容区自然衔接
+
+### 17:48 | Antigravity
+
+- done: 按方案A（微冷炭灰）重构深色模式色阶体系与表面/前景语义绑定，修复三栏明度错位、色温混搭及分段控件凹陷问题
+- modified:
+  - `tailwind.config.js`
+  - `src/renderer/src/styles/themeTokens.css`
+  - `src/shared/utils/epubRuntime.ts`
+  - `src/renderer/src/assets/index.css`
+  - `src/renderer/src/components/workbench/WorkbenchPreviewChrome.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSourceToolbar.tsx`
+  - `src/renderer/src/components/workbench/epub/WorkbenchEpubDocument.tsx`
+  - `src/renderer/src/components/workbench/epub/EpubSidebar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchReaderThemePicker.tsx`
+  - `src/renderer/src/components/Layout.tsx`
+  - `src/renderer/src/components/workbench/AgentCard.tsx`
+  - `src/renderer/src/components/workbench/files/WorkbenchFileTree.tsx`
+  - `src/renderer/src/styles/themeTokens.test.ts`
+  - `DESIGN.md`
+- lesson(promoted): 深色模式下需拆分文档工具栏表面(surface-chrome)与抬升滑块表面(surface-elevated)，防止工具栏反亮于正文画布及分段控件选中态凹陷
+
+### 17:34 | Codex
+
+- done: 将深色模式背景渐变改为与浅色一致的底部径向四段结构，使用低明度暖金、暗玫瑰、深蓝和深色基底
+- context: 用户希望深色渐变与浅色类似，但保留深色模式色系；未触碰现有其他未提交改动
+- decision: 沿用浅色 radial-gradient(ellipse at bottom) 的 0%/30%/65%/100% 停靠点，深色使用 #262017、#241b24、#171d29、#101115
+- modified:
+  - `src/renderer/src/styles/themeTokens.css`
+
+### 17:30 | Codex
+
+- done: 彻底删除渐变样式选择与另外两套色板；深色模式固定使用原第三套浅雾柔和渐变，设置面板仅保留渐变开关
+- context: 用户明确要求渐变样式不可配置，暗黑模式只采用第三种方案
+- decision: 移除 DarkGradientPalette、色板持久化与 IPC、data-grad-palette 和多余 CSS；深色渐变直接挂在 html[data-app-theme='dark'] 上，由 gradientEnabled 控制显隐
+- modified:
+  - `src/shared/types/appAppearance.ts`
+  - `src/shared/types/backup.ts`
+  - `src/main/services/AppThemeService.ts`
+  - `src/main/ipc/windowShell.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/store/appearanceStore.ts`
+  - `src/renderer/src/styles/themeTokens.css`
+  - `src/renderer/src/components/AppearanceSettingsSection.tsx`
+
+### 17:28 | Codex
+
+- done: 修复 EPUB 暗黑模式勾选还原原书样式时正文变黑的问题，保留原书排版并强制可读浅色文字
+- modified:
+  - `src/shared/utils/epubRuntime.ts`
+
+### 17:25 | Codex
+
+- done: 重排外观设置面板并补充颜色模式图标；渐变开关改为即时反馈并校验主进程返回状态；确认浅色关闭渐变为淡蓝纯色、深色关闭渐变为当前深色纯底
+- context: 用户反馈分段控件铺满整行且渐变开关点击无反馈；同时确认关闭渐变的纯色背景预期
+- decision: 颜色模式保持紧凑右对齐分段控件并加太阳/月亮/窗口图标；渐变开关先乐观更新界面，IPC 失败时回滚；纯色回退保持浅色 #EBF4FF、深色 #101115
+- modified:
+  - `src/renderer/src/components/AppearanceSettingsSection.tsx`
+
+### 17:23 | Codex
+
+- done: 在会话重命名弹窗的自动命名菜单新增「重命名当前会话」，复用命名模型为当前会话生成标题并回填输入框
+- context: 重命名弹窗原本只有批量补齐未命名对话，无法为当前已有标题的会话重新生成 AI 标题
+- decision: 单会话命名只返回生成结果回填输入框，不直接写入会话，用户点击保存后走既有 renameSession 落盘；批量补齐逻辑保持不变
+- modified:
+  - `src/main/services/AgentSessionService.ts`
+  - `src/main/ipc/agent.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/types/agent.ts`
+  - `src/renderer/src/components/RenameModal.tsx`
+  - `src/renderer/src/components/HistoryDrawer.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentOverlayHost.tsx`
+  - `src/renderer/src/components/workbench/agent/AgentSessionNamingAction.tsx`
+  - `docs/design/agent-session-renaming-entry-design.md`
+
+### 17:22 | Codex
+
+- done: 为 EPUB 原书样式模式增加运行时内联背景兜底，确保暗黑主题不被原书背景覆盖
+- modified:
+  - `src/shared/utils/epubRuntime.ts`
+
+### 17:18 | Codex
+
+- done: 简化外观与主题设置：颜色模式改为分段控件，渐变改为开关并支持浅色/深色关闭，深色默认色板改为浅雾柔和
+- context: 外观设置由主进程 AppThemeService 持久化并经 preload/IPC 同步到渲染层；工作区已有其他未提交修改
+- decision: 保留三套深色渐变色样，默认改为 horizon-mist；新增 gradientEnabled 状态而非复用色板字段，关闭渐变时两种主题均回退纯色背景
+- modified:
+  - `src/shared/types/appAppearance.ts`
+  - `src/shared/types/backup.ts`
+  - `src/main/services/AppThemeService.ts`
+  - `src/main/ipc/windowShell.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/store/appearanceStore.ts`
+  - `src/renderer/src/styles/themeTokens.css`
+  - `src/renderer/src/components/AppearanceSettingsSection.tsx`
+
+### 17:16 | Codex
+
+- done: 优化 EPUB 阅读界面工具栏、发送 AI 位置、背景菜单失焦关闭及原书样式下的背景主题独立性
+- context: EPUB 阅读器未提交改动保留，未触碰无关工作区修改
+- decision: 背景主题始终固定 html/body 表面色，还原原书样式仅恢复书内排版样式；通用下拉菜单在窗口失焦时关闭以覆盖 iframe 点击
+- modified:
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchDropDown.tsx`
+  - `src/renderer/src/components/workbench/epub/WorkbenchEpubDocument.tsx`
+  - `src/shared/utils/epubRuntime.ts`
+
+### 17:14 | Codex
+
+- done: 将阅读背景「跟随应用」改为按应用解析主题显示太阳或月亮
+- context: 用户反馈半黑半白圆形、SunMoon 叠加和显示器图标都不合适，提出浅色显示太阳、暗色显示月亮。
+- decision: WorkbenchReaderThemePicker 读取 useAppearanceStore.resolvedTheme：浅色显示 wb_sunny，暗色显示 dark_mode；固定背景继续使用圆形色块；不新增图标映射。
+- modified:
+  - `src/renderer/src/components/workbench/WorkbenchReaderThemePicker.tsx`
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+
+### 17:08 | Codex
+
+- done: 统一 Spark 图标配色：知识库与自由工作台均使用主题 primary，移除无独立语义的 accent-blue-emphasis 角色及其映射。
+- decision: 同一个 AI 面板 Spark 图标只消费一个语义角色；浅色和深色取值仍由全局主题统一解析。
+- modified:
+  - `src/renderer/src/components/workbench/kbPanelMeta.ts`
+  - `src/renderer/src/components/workbench/KbSecondaryDock.tsx`
+  - `src/renderer/src/styles/themeTokens.css`
+  - `src/renderer/src/styles/themeTokens.test.ts`
+  - `tailwind.config.js`
+
+### 17:05 | Codex
+
+- done: 恢复发送到 AI 按钮在浅色上下文中的原有蓝色样式，同时让代码编辑器固定深色边界内的标题栏、画布、查找条和状态区保持一致主题；补充信息操作语义角色与回归断言。
+- decision: 按钮随最近的主题边界解析：Markdown 浅色界面恢复原浅蓝样式，固定深色的代码编辑器保持深色样式；原始色值集中在 themeTokens.css。
+- modified:
+  - `DESIGN.md`
+  - `src/renderer/src/components/workbench/WorkbenchCodePreview.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileSurface.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFindReplaceBar.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchSendToAiButton.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchStatusPill.tsx`
+  - `src/renderer/src/styles/themeTokens.css`
+  - `src/renderer/src/styles/themeTokens.test.ts`
+  - `tailwind.config.js`
+
+### 16:59 | Codex
+
+- done: 诊断工作台阅读背景「跟随应用」圆形色块的黑边与方形错觉
+- context: 用户截图询问图标为何像被裁切、有黑边，以及圆形里为什么是方形。
+- decision: 确认这是 linear-gradient 135deg 黑白硬切色块加 border-border-strong 描边，不是图片资源或布局裁切。
+- modified:
+  - `.memory/KNOWLEDGE.md`
+  - `.memory/INDEX.md`
+
+### 16:35 | Antigravity
+
+- done: 实现 EPUB 电子书预览与轻度编辑（零新增依赖）
+- decision: 复用 jszip + fast-xml-parser + CodeMirror 6 + workbench-file://epub 虚拟协议与隔离 iframe（sandbox=allow-scripts），零新增 npm 依赖实现 EPUB2/3 解析、单章滚动预览及元数据/封面/目录/正文/XHTML源码轻度编辑与 OCF 规范重打包
+- added:
+  - `src/shared/types/epub.ts`
+  - `src/shared/utils/epubRuntime.ts`
+  - `src/main/services/epubService.ts`
+  - `src/main/services/epubService.test.ts`
+  - `src/renderer/src/assets/file-icons/epub.svg`
+  - `src/renderer/src/components/workbench/epub/epubPreferences.ts`
+  - `src/renderer/src/components/workbench/epub/EpubSidebar.tsx`
+  - `src/renderer/src/components/workbench/epub/EpubVisualEditToolbar.tsx`
+  - `src/renderer/src/components/workbench/epub/EpubSourceEditor.tsx`
+  - `src/renderer/src/components/workbench/epub/WorkbenchEpubDocument.tsx`
+- modified:
+  - `src/shared/types/workbench.ts`
+  - `src/main/services/workbenchService.ts`
+  - `src/main/index.ts`
+  - `src/main/ipc/workbench.ts`
+  - `src/preload/index.ts`
+  - `src/renderer/src/store/workbenchStore.ts`
+  - `src/renderer/src/components/workbench/FileTypeIcon.tsx`
+  - `src/renderer/src/components/workbench/WorkbenchFileSurface.tsx`
+  - `src/renderer/src/components/icons/AppIcon.tsx`
+- lesson(promoted): 浏览器以 text/html 渲染 EPUB XHTML 时必须展开 <title/>/<a/>/<div/> 等非 void 自闭合标签（保护 svg/math 内标签）以免吞噬后续文档流；同时重打包需按 resolveExistingZipKey 还原原始条目大小写并用全新 JSZip 首写 mimetype STORE 才符合 OCF 规范
+
 ### 16:07 | Codex
 
 - done: 按语义颜色主题提交当前工作区改动

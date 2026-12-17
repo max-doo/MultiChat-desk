@@ -355,6 +355,8 @@ eplace 内手动 `append((match[0]))` 可阻断行内格式二次转换。TextMa
 - **隐藏驻留页面不得无条件注册全局能力名册，跨窗口外链路由须校验宿主与可见性**：`App.tsx` 中首帧未等 `isInitialized` 就挂载的 `display:none` `FreeWorkbenchPage`（或切走后隐藏驻留的页面），若在 `useEffect(..., [])` 中无条件调用 `syncFreeBrowserPanes` 向主进程报备浏览器面板，会导致快捷弹窗（QuickWindow）或工作台/多AI 模式下的 AI 面板外链被路由到不可见的隐藏标签中，表现为点击无反应。修法：首开标记须等 `isInitialized && currentPage === 'main'`，名册同步随 `isActive` 激活/清空，落地回调按当前模式回退 `openExternal`，主进程 `routeExternalLinkToFreeBrowser` 亦须校验 `mainWindow.isVisible() && !isMinimized()` 且 `sourceWebContents.hostWebContents === mainWindow.webContents`。
 
 ### 工作台文件与上传
+- **EPUB 以 text/html 渲染与 OCF 重打包的边界**：浏览器直接渲染 EPUB 内的 XHTML 时，必须先展开 `<title/>`、`<a/>`、`<div/>` 等非 void 自闭合标签，否则会吞掉后续文档流；展开时需保护 `svg`/`math` 内的合法自闭合标签。重打包必须按 `resolveExistingZipKey` 还原原始条目大小写，并用全新的 `JSZip` 首写 `mimetype` 为 `STORE`，才能符合 OCF 规范。
+
 - **文件树剪切（Ctrl+X）与系统剪贴板互操作**：剪切语义靠 Windows 剪贴板 `Preferred DropEffect` 位掩码 `DROPEFFECT_MOVE=2`（PowerShell `DataObject.SetFileDropList` + `SetData('Preferred DropEffect', MemoryStream(int32))` 写入，读取时 `BinaryReader.ReadInt32() -band 2`）。**PowerShell 5.1 的 `ConvertFrom-Json` 会把 JSON 数组作为单个 Object[] 元素返回**，`@()` 包裹后元素被空格拼接成整串（多文件复制因此被拼成单路径的存量 bug），必须用 `[string[]]($json | ConvertFrom-Json)` 强转逐元素展开；ps1 脚本传数组参数都要走这个模式。粘贴完成后要清空剪贴板剪切态，但仅在文件列表与预期完全一致时清，避免误清用户随后复制的内容；清空时机统一在 store 层全部移动成功零失败时，不在 main handler 分叉。**移动语义的跨盘 cp 绝不能带 `isBlockedImportName` 排除过滤**——那是复制/导入的规则（跳过 .git/node_modules 等），移动时源会被整体删除，被排除内容直接数据丢失。内部剪切粘贴走 `moveNode→renameNode` 联动链（assets 目录/导图绑定/标注/标签页重映射全保留）；外部源走 `moveExternalPaths`（同盘 rename、跨盘复制后删除回滚），store 按小写归一化分流内外路径。原地剪切粘贴为无操作（Explorer 语义，不产生 -n 副本）；原地判定与防自我包含比较在 Windows 必须 `toLowerCase()` 归一（Explorer 剪贴板路径大小写不保证与工作区一致）。剪切项用 opacity-50 半透明（只作用图标与名称，不影响选中高亮），Esc 取消剪切态；paste 事件必须有 input/textarea 守卫——移动不可撤销，重命名输入框内的 Ctrl+V 不能接管。CDP 行为验收文件树可用 `window.__workbenchStore` 钩子 + dispatchEvent 合成 KeyboardEvent（React 合成事件不校验 isTrusted），但 paste 事件的 clipboardData 无法合成，外部粘贴链需直接驱动 store 动作验证。
 
 - **外部文件导入不能信任 renderer 的 `File.path`**：Electron 32+ 已移除 `File.path`，本地路径用 `window.electron.webUtils.getPathForFile(file)`，`@electron-toolkit/preload` 的 `electronAPI` 已自带 `webUtils`。拖入目录也会作为条目出现在 `dataTransfer.files`，`getPathForFile` 返回目录路径，主进程 `stat.isDirectory` 区分后 `fs.cp recursive`。区分内部移动与外部导入看 `dataTransfer.types.includes('Files')`；paste 事件只派发到焦点元素，文件树容器需 `tabIndex={-1}` 并在 `onMouseDown` 里聚焦（跳过 `HTMLInputElement`）才能接 `onPaste`；`clipboardData.files` 为空时放行给编辑器。
@@ -514,6 +516,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 
 ### 工作台 UI 与图标
 
+- **深色壳层要区分 `surface-chrome` 与 `surface-elevated`**：浏览器/终端标签条和 Markdown/XLSX/HTML 文档工具栏属于退后的辅助槽位，应使用 `surface-chrome`；活动标签与分段控件滑块使用 `surface-elevated`。把工具栏误用为 `surface-elevated` 会让深色模式下的工具栏反亮于正文画布，并把分段控件选中态压成凹陷观感。
+
 - **销毁入口的位置必须匹配语义作用域，dropdown 定位翻转要覆盖垂直方向**（2026-12-07 实证）：主栏这类「类型轮换常驻区」放销毁入口会让用户把退场误操作成消灭（点完面对空白容器）——销毁只属于清单式容器（dock/标签条），常驻区的退场语义应是折叠/切换/移出。CustomDropdown 类 fixed 定位菜单，贴边触发器（屏幕右缘/底部）首选方向必然溢出：水平方向翻转+钳制之外，**垂直 direction=up/down 同样需要溢出翻转与视口硬钳**（dock 底部 + 按钮实测菜单 top=-73px 完全不可见）。
 
 - **同一位置的图标语义层级必须与控件职责一致，空置状态优先递补而非暴露引导态**（2026-12-07 两轮用户反馈实证）：面板类型徽章是「类型切换器」入口，图标必须表示面板**类型**（与菜单条目同源同义，如网页 AI=spark），平台 logo 属于会话身份、归面板内平台下拉与副栏 dock——把平台 logo 塞进类型徽章会让用户把切换器误读成平台指示器（且与相邻下拉的品牌 logo 重复）。另外「移入副栏/关闭面板后主栏停留空态」被用户直接质问——只要缓存里有可递补的实例，空态就是设计缺陷：位置空出时自动提升最近活跃缓存实例，引导态（picker）只在真正零实例时才该出现。
@@ -568,6 +572,8 @@ s.watch 收不到子目录变更，需逐目录挂 watch 或接受 TTL 兜底延
 - **弹窗遮罩不要叠加全屏模糊与淡入动画**：Electron 下 `fixed inset-0` 的 `backdrop-blur-sm` 再配透明度动画，会让合成器跨 `<webview>` 与下层 glass-panel 反复全屏采样重绘，确认弹窗出现明显卡顿。统一 `Modal` 的 `backdrop` 分两档：`none` 用透明拦截层保留阻断 webview 穿透与点外部关闭的语义，`dim` 用 `bg-black/25` 纯色压暗且不做遮罩动画；只保留面板自身的 `modal-zoom-in`。
 
 - **工作台局部阅读暗黑主题不能只靠 `.dark` 类名切换**：`tailwind.config.js` 的 `text-primary`（`#1f2937`）与 `text-secondary`（`#6b7280`）是静态 Hex 值，局部挂载 `.dark` 时这两类字色不会自动反转；必须配合容器属性选择器（如 `[data-reader-theme='dark']` / `[data-reader-toolbar='dark']`）显式覆写字色与下拉菜单容器（`WorkbenchDropDown`、块插入菜单等 portal 到 `body` 的浮层需单独透传暗黑状态）。HTML 原生 `<mark>` 元素在 Chromium UA 样式表默认带 `color: black`，暗黑模式下必须在 `.PlaygroundEditorTheme__mark` 显式声明 `color: inherit`。对 Word `section.docx` 施加 `invert(...) hue-rotate(180deg)` 暗化纸张时，需清除原有 `box-shadow` 改用细 `outline`（避免阴影反色成白光圈），并对内部 `img/svg/video/canvas` 做反向 `invert(1) hue-rotate(180deg)` 还原媒体原色；PDF 页面则用浅色 `mix-blend-mode: multiply` 着色、暗黑 `invert(0.882) hue-rotate(180deg)`。
+
+- **阅读背景选择器的「跟随应用」应按应用解析后的主题显示单个太阳或月亮**：14px 的半黑半白圆形会被读成裁切或内嵌方块，`SunMoon` 日月叠加也会糊成一团，显示器则容易被误解为跟随系统。`WorkbenchReaderThemePicker` 读取 `useAppearanceStore.resolvedTheme`：应用浅色显示 `wb_sunny`，应用暗色显示 `dark_mode`；固定背景预设继续使用圆形色块，不能根据当前阅读背景决定该图标。
 
 - **工作台文件树搜索是局部状态，不是独立模式**：工具栏搜索按钮首次点击只进入搜索态并聚焦输入框，已处于搜索态时再次点击应聚焦输入框，不应反向退出；退出统一收敛到输入框关闭按钮、`Esc` 和“打开结果成功”三条路径。`WorkbenchSearch` 不需要同时放“清空”和“返回”两个语义相近的按钮，退出时由文件树侧把焦点还给工具栏搜索按钮。点击搜索结果后调用 `openFile`，其返回值表示文档是否真正打开；成功后才退出搜索，`openFile` 自身已经展开祖先目录，文件树的 `activeFilePath` 跟随 effect 会完成滚动定位。
 
