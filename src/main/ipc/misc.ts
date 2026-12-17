@@ -2,7 +2,7 @@
 // diagnostics 的 reqId 回执表保持 module-level：防止注册函数二次调用时静默重置。
 import { app, ipcMain } from 'electron'
 import { is } from '@electron-toolkit/utils'
-import { getQuickWindow, showAndFocusWindow, openDiagnosticsWindow, registerQuickPrimaryWebview, setQuickSidebarExpanded } from '../webviewManager'
+import { getQuickWindow, showAndFocusWindow, openDiagnosticsWindow, registerQuickPrimaryWebview, setQuickSidebarExpanded, requestQuickWindowShow } from '../webviewManager'
 import type { IpcContext } from './context'
 
 const pendingProbeRequests = new Map<string, { resolve: (v: unknown) => void; timer: ReturnType<typeof setTimeout> }>()
@@ -31,11 +31,7 @@ ipcMain.handle('tray:quit-app', () => {
 ipcMain.handle('quick:show', (_e, opts?: { focus?: boolean }) => {
     const qw = getQuickWindow()
     if (!qw) return { success: false, error: 'Quick Window not initialized' }
-    if (opts?.focus === false) {
-        qw.show()
-    } else {
-        showAndFocusWindow(qw)
-    }
+    requestQuickWindowShow(opts?.focus !== false)
     return { success: true }
 })
 

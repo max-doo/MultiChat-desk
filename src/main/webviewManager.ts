@@ -83,7 +83,31 @@ function setupHtmlFullscreenLinkage(webContents: Electron.WebContents): void {
 const MAIN_MIN_WIDTH_SINGLE = 1100
 let mainWindow: BrowserWindow | null = null
 let quickWindow: BrowserWindow | null = null
+let quickWindowReady = false
+let quickWindowShowRequested = false
+let quickWindowFocusRequested = true
+let quickWindowShowTimer: ReturnType<typeof setTimeout> | null = null
 export function getQuickWindow(): BrowserWindow | null { return quickWindow }
+export function requestQuickWindowShow(focus = true): boolean {
+    if (!quickWindow || quickWindow.isDestroyed()) return false
+    quickWindowShowRequested = true
+    quickWindowFocusRequested = focus
+    if (quickWindowReady) {
+        quickWindowShowRequested = false
+        if (focus) showAndFocusWindow(quickWindow)
+        else quickWindow.show()
+    }
+    if (quickWindowShowTimer) clearTimeout(quickWindowShowTimer)
+    const requestedWindow = quickWindow
+    quickWindowShowTimer = setTimeout(() => {
+        quickWindowShowTimer = null
+        if (quickWindow !== requestedWindow || requestedWindow.isDestroyed() || !quickWindowShowRequested) return
+        quickWindowShowRequested = false
+        if (quickWindowFocusRequested) showAndFocusWindow(requestedWindow)
+        else requestedWindow.show()
+    }, 1200)
+    return true
+}
 // 只将从快捷窗口打开的后台任务网页视为同一次窗口交互。
 const backgroundPreviewOwners = new Map<BrowserWindow, BrowserWindow | null>()
 let scheduleQuickBlurHide: (() => void) | null = null
@@ -143,6 +167,10 @@ export function setQuickSidebarExpanded(expanded: boolean, panelWidth: number): 
     return win.getBounds().width
 }
 let diagnosticsWindow: BrowserWindow | null = null
+let appearanceThemeService: AppThemeService | null = null
+export function setAppearanceThemeService(service: AppThemeService): void { appearanceThemeService = service }
+const themedWindowBackground = (kind: 'main' | 'aux'): string =>
+    appearanceThemeService?.getWindowBackground(kind) ?? (kind === 'main' ? '#EBF4FF' : '#FFFFFF')
 export function getDiagnosticsWindow(): BrowserWindow | null { return diagnosticsWindow }
 
 export function showAndFocusWindow(win: BrowserWindow | null): void {
@@ -1871,8 +1899,21 @@ export function createQuickWindow(store: Store<Record<string, unknown>>): void {
             plugins: true
         }
     })
+    quickWindowReady = false
+    quickWindowShowRequested = false
 
     const win = quickWindow
+    const showRequestedQuickWindow = (): void => {
+        if (quickWindow !== win || win.isDestroyed() || !quickWindowShowRequested) return
+        quickWindowShowRequested = false
+        if (quickWindowFocusRequested) showAndFocusWindow(win)
+        else win.show()
+    }
+    win.once('ready-to-show', () => {
+        quickWindowReady = true
+        if (quickWindowShowTimer) { clearTimeout(quickWindowShowTimer); quickWindowShowTimer = null }
+        showRequestedQuickWindow()
+    })
     let lastSavedSize = { width, height }
     const saveSize = (): void => {
         if (win.isDestroyed() || win.isMaximized() || win.isFullScreen()) return
@@ -1987,7 +2028,7 @@ export function createQuickWindow(store: Store<Record<string, unknown>>): void {
     quickWindow.on('show', () => {
         if (quickWindow && !quickWindow.isDestroyed()) quickWindow.webContents.send('quick:shown')
     })
-    quickWindow.on('closed', () => { quickWindow = null; quickSidebarExpanded = false; quickPrimaryWebviews.clear() })
+    quickWindow.on('closed', () => { if (quickWindowShowTimer) clearTimeout(quickWindowShowTimer); quickWindowShowTimer = null; quickWindow = null; quickWindowReady = false; quickWindowShowRequested = false; quickSidebarExpanded = false; quickPrimaryWebviews.clear() })
 
     attachGuestPreloadGuard(quickWindow.webContents)
     quickWindow.webContents.on('did-attach-webview', (_event, webContents) => {
