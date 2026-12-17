@@ -175,6 +175,8 @@ describe('fileEmbedUtils pure helpers', () => {
     )
     expect(fullDoc.indexOf('data-mc-html-reset="1"')).toBeLessThan(fullDoc.indexOf('<style>body{background:#000}</style>'))
     expect(fullDoc.indexOf('data-mc-html-bridge="1"')).toBeLessThan(fullDoc.lastIndexOf('</body>'))
+    expect(fullDoc).toContain('::-webkit-scrollbar')
+    expect(fullDoc).toContain('--mc-scrollbar-thumb:rgba(31, 31, 31, 0.15)')
 
     const fragDoc = buildWorkbenchHtmlEmbedDocument('<button>Click</button>', {
       frameId: 'embed-2',
@@ -183,6 +185,8 @@ describe('fileEmbedUtils pure helpers', () => {
     expect(fragDoc).toContain('<!doctype html>')
     expect(fragDoc).toContain('<button>Click</button>')
     expect(fragDoc).not.toContain('ResizeObserver')
+    expect(fragDoc).toContain('::-webkit-scrollbar')
+    expect(fragDoc).toContain('--mc-scrollbar-thumb:rgba(31, 31, 31, 0.15)')
   })
 })
 

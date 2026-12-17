@@ -5,6 +5,7 @@
  * workbench-file:// 同源资源注入，DOM 操作只在 iframe 内完成，父窗口通过
  * postMessage 收发选中框、命令和序列化结果。
  */
+import { buildIframeScrollbarStyle, type IframeScrollbarTheme } from './iframeScrollbar'
 
 export const WORKBENCH_HTML_EDIT_QUERY = 'workbench-edit'
 export const WORKBENCH_HTML_EDIT_RUNTIME_QUERY = 'workbench-edit-runtime'
@@ -14,7 +15,7 @@ export const WORKBENCH_HTML_EDIT_MESSAGE_SOURCE = 'multideck-workbench-html-edit
 export const WORKBENCH_HTML_EDIT_STYLE_ID = '__mve_style'
 export const WORKBENCH_HTML_EDIT_SCRIPT_ID = '__mve_runtime'
 
-export const WORKBENCH_HTML_EDIT_STYLE = `
+const WORKBENCH_HTML_EDIT_OVERLAY_STYLE = `
 .__mve_hover{outline:1.5px dashed #3b82f6 !important;outline-offset:1px}
 .__mve_sel{outline:2px solid #3b82f6 !important;outline-offset:1px}
 .__mve_dragging{opacity:.4 !important}
@@ -23,6 +24,15 @@ export const WORKBENCH_HTML_EDIT_STYLE = `
 .__mve_dropbefore.__mve_horiz{box-shadow:-3px 0 0 0 #3b82f6,inset 3px 0 0 0 #3b82f6 !important}
 .__mve_dropafter.__mve_horiz{box-shadow:3px 0 0 0 #3b82f6,inset -3px 0 0 0 #3b82f6 !important}
 `
+
+export function buildWorkbenchHtmlEditStyle(
+  theme: IframeScrollbarTheme = 'light'
+): string {
+  return `${buildIframeScrollbarStyle(theme)}
+${WORKBENCH_HTML_EDIT_OVERLAY_STYLE}`
+}
+
+export const WORKBENCH_HTML_EDIT_STYLE = buildWorkbenchHtmlEditStyle('light')
 
 export const WORKBENCH_HTML_EDIT_RUNTIME = String.raw`
 (function () {

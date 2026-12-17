@@ -43,10 +43,10 @@ import { migrateLegacyUserData } from './userDataMigration'
 import { pathToFileURL } from 'url'
 import {
   buildWorkbenchHtmlEditDocument,
+  buildWorkbenchHtmlEditStyle,
   WORKBENCH_HTML_EDIT_QUERY,
   WORKBENCH_HTML_EDIT_RUNTIME,
   WORKBENCH_HTML_EDIT_RUNTIME_QUERY,
-  WORKBENCH_HTML_EDIT_STYLE,
   WORKBENCH_HTML_EDIT_STYLE_QUERY
 } from '../shared/utils/workbenchHtmlEditor'
 import {
@@ -65,6 +65,7 @@ import {
   WORKBENCH_HTML_EMBED_FRAME_QUERY,
   WORKBENCH_HTML_EMBED_QUERY
 } from '../shared/utils/workbenchHtmlEmbed'
+import { WORKBENCH_IFRAME_THEME_QUERY } from '../shared/utils/iframeScrollbar'
 import {
   AUDIO_EXTENSIONS,
   HTML_PREVIEW_MAX_BYTES,
@@ -562,7 +563,9 @@ if (!gotTheLock) {
           })
         }
         if (isHtml && requestUrl.searchParams.get(WORKBENCH_HTML_EDIT_STYLE_QUERY) === '1') {
-          return new Response(WORKBENCH_HTML_EDIT_STYLE, {
+          const iframeTheme =
+            requestUrl.searchParams.get(WORKBENCH_IFRAME_THEME_QUERY) === 'dark' ? 'dark' : 'light'
+          return new Response(buildWorkbenchHtmlEditStyle(iframeTheme), {
             headers: {
               'content-type': 'text/css; charset=utf-8',
               'cache-control': 'no-store'
@@ -577,10 +580,12 @@ if (!gotTheLock) {
             }
             const html = await readFile(realPath, 'utf8')
             const legacyPath = requestUrl.searchParams.get('path')
+            const iframeTheme = requestUrl.searchParams.get(WORKBENCH_IFRAME_THEME_QUERY)
             const resourceUrl = (queryKey: string): string => {
               const url = new URL(request.url)
               url.search = ''
               if (legacyPath) url.searchParams.set('path', legacyPath)
+              if (iframeTheme) url.searchParams.set(WORKBENCH_IFRAME_THEME_QUERY, iframeTheme)
               url.searchParams.set(queryKey, '1')
               return url.toString()
             }

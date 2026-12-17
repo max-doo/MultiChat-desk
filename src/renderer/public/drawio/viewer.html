@@ -18,12 +18,33 @@
       }
       html {
         color-scheme: light dark;
+        --mc-scrollbar-thumb: rgba(31, 31, 31, 0.15);
+        --mc-scrollbar-thumb-hover: rgba(31, 31, 31, 0.3);
       }
       html[data-reader-theme='light'] {
         color-scheme: light;
+        --mc-scrollbar-thumb: rgba(31, 31, 31, 0.15);
+        --mc-scrollbar-thumb-hover: rgba(31, 31, 31, 0.3);
       }
       html[data-reader-theme='dark'] {
         color-scheme: dark;
+        --mc-scrollbar-thumb: rgba(214, 228, 255, 0.14);
+        --mc-scrollbar-thumb-hover: rgba(214, 228, 255, 0.28);
+      }
+      ::-webkit-scrollbar {
+        width: 8px !important;
+        height: 8px !important;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent !important;
+        border-radius: 4px !important;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: var(--mc-scrollbar-thumb) !important;
+        border-radius: 4px !important;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: var(--mc-scrollbar-thumb-hover) !important;
       }
       body {
         -webkit-user-select: none;

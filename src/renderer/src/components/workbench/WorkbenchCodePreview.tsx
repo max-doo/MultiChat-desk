@@ -1799,6 +1799,7 @@ export default function WorkbenchCodePreview({
             ref={visualEditorRef}
             filePath={activeFilePath || ''}
             fileUrl={activeFileUrl}
+            theme={readerTheme.mode}
             onDirtyChange={handleVisualDirtyChange}
             onHistoryStateChange={setVisualHistory}
             onRequestSave={() => {

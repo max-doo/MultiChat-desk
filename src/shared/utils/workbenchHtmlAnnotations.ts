@@ -1,12 +1,13 @@
 import {
   WORKBENCH_HTML_ANNOTATION_MESSAGE_SOURCE
 } from '../types/htmlAnnotations'
+import { buildIframeScrollbarStyle } from './iframeScrollbar'
 import { injectWorkbenchHtmlRuntimeAssets } from './workbenchHtmlEditor'
 
 export const WORKBENCH_HTML_ANNOTATION_STYLE_ID = '__mha_style'
 export const WORKBENCH_HTML_ANNOTATION_SCRIPT_ID = '__mha_runtime'
 
-export const WORKBENCH_HTML_ANNOTATION_STYLE = `
+export const WORKBENCH_HTML_ANNOTATION_STYLE = `${buildIframeScrollbarStyle('light')}
 ::highlight(multideck-html-annotations) {
   background-color: rgba(251, 191, 36, 0.42);
   color: inherit;

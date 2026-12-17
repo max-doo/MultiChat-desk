@@ -11,6 +11,7 @@ import {
   WORKBENCH_HTML_EMBED_FRAME_QUERY,
   WORKBENCH_HTML_EMBED_QUERY
 } from '../../../../../shared/utils/workbenchHtmlEmbed'
+import { buildIframeScrollbarStyle } from '../../../../../shared/utils/iframeScrollbar'
 
 export {
   buildHtmlBridgeScript,
@@ -188,6 +189,7 @@ export function buildHtmlPreviewDocument(
 ): string {
   const source = normalizeHtmlSource(rawSource)
   const bridgeScript = buildHtmlBridgeScript(options.frameId, { autoResize: options.autoResize })
+  const fullDocumentScrollbarStyle = `<style data-mc-iframe-scrollbar="1">${buildIframeScrollbarStyle('light')}</style>`
 
   if (isFullHtmlDocument(source)) {
     // 完整 HTML 文档通常假设传统浅色画布；置于 head 最前，确保页面自身样式可无条件覆盖
@@ -199,6 +201,11 @@ export function buildHtmlPreviewDocument(
       `${resetStyle}${source}`
 
     doc =
+      injectHtmlBeforeLastTag(doc, /<\/head>/i, fullDocumentScrollbarStyle) ??
+      injectHtmlBeforeLastTag(doc, /<\/html>/i, fullDocumentScrollbarStyle) ??
+      `${doc}${fullDocumentScrollbarStyle}`
+
+    doc =
       injectHtmlBeforeLastTag(doc, /<\/body>/i, bridgeScript) ??
       injectHtmlBeforeLastTag(doc, /<\/html>/i, bridgeScript) ??
       `${doc}${bridgeScript}`
@@ -206,6 +213,7 @@ export function buildHtmlPreviewDocument(
   }
 
   const palette = HTML_FRAGMENT_CONTENT_PALETTE[options.theme]
+  const scrollbarStyle = `<style data-mc-iframe-scrollbar="1">${buildIframeScrollbarStyle(options.theme)}</style>`
   const baseStyle = [
     '<style data-mc-html-base="1">',
     '*,*::before,*::after{box-sizing:border-box;}',
@@ -222,6 +230,7 @@ export function buildHtmlPreviewDocument(
     '<meta charset="utf-8" />',
     '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
     baseStyle,
+    scrollbarStyle,
     '</head>',
     '<body>',
     source,

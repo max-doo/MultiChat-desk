@@ -17,6 +17,10 @@ import {
   WORKBENCH_HTML_EDIT_MESSAGE_SOURCE,
   WORKBENCH_HTML_EDIT_QUERY
 } from '../../../../shared/utils/workbenchHtmlEditor'
+import {
+  WORKBENCH_IFRAME_THEME_QUERY,
+  type IframeScrollbarTheme
+} from '../../../../shared/utils/iframeScrollbar'
 import { useWorkbenchPaneStoreApi } from '../../store/workbenchPaneContext'
 
 interface SelectionRect {
@@ -75,6 +79,7 @@ export interface WorkbenchHtmlVisualEditorHandle {
 interface WorkbenchHtmlVisualEditorProps {
   filePath: string
   fileUrl: string
+  theme?: IframeScrollbarTheme
   onDirtyChange: (dirty: boolean) => void
   onRequestSave: () => void
   onHistoryStateChange?: (state: { canUndo: boolean; canRedo: boolean }) => void
@@ -86,10 +91,11 @@ const DRAG_HANDLE_SIZE = 24
 const DRAG_HANDLE_GAP = 6
 const DRAG_HANDLE_EDGE_INSET = 4
 
-function buildEditUrl(fileUrl: string): string {
+function buildEditUrl(fileUrl: string, theme: IframeScrollbarTheme): string {
   try {
     const url = new URL(fileUrl)
     url.searchParams.set(WORKBENCH_HTML_EDIT_QUERY, '1')
+    url.searchParams.set(WORKBENCH_IFRAME_THEME_QUERY, theme)
     url.searchParams.set('v', String(Date.now()))
     return url.toString()
   } catch {
@@ -101,7 +107,7 @@ const WorkbenchHtmlVisualEditor = forwardRef<
   WorkbenchHtmlVisualEditorHandle,
   WorkbenchHtmlVisualEditorProps
 >(function WorkbenchHtmlVisualEditor(
-  { filePath, fileUrl, onDirtyChange, onRequestSave, onHistoryStateChange },
+  { filePath, fileUrl, theme = 'light', onDirtyChange, onRequestSave, onHistoryStateChange },
   ref
 ): JSX.Element {
   const wbStoreApi = useWorkbenchPaneStoreApi()
@@ -109,7 +115,7 @@ const WorkbenchHtmlVisualEditor = forwardRef<
   const setHtmlVisualEditing = useWorkbenchStore((s) => s.setHtmlVisualEditing)
   const markActiveFileDirty = useWorkbenchStore((s) => s.markActiveFileDirty)
 
-  const [editSrc] = useState(() => buildEditUrl(fileUrl))
+  const [editSrc] = useState(() => buildEditUrl(fileUrl, theme))
   const [selection, setSelection] = useState<HtmlEditSelection | null>(null)
   const [toolbarPos, setToolbarPos] = useState<{ left: number; top: number } | null>(null)
   const [dragHandlePos, setDragHandlePos] = useState<{

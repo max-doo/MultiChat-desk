@@ -134,12 +134,15 @@ describe('htmlPreviewUtils pure helpers', () => {
     expect(lightDoc).toContain('data-mc-html-bridge="1"')
     expect(lightDoc).toContain('"f1"')
     expect(lightDoc).toContain('ResizeObserver')
+    expect(lightDoc).toContain('::-webkit-scrollbar')
+    expect(lightDoc).toContain('--mc-scrollbar-thumb:rgba(31, 31, 31, 0.15)')
 
     const darkDoc = buildHtmlPreviewDocument('<p>Dark</p>', {
       frameId: 'f2',
       theme: 'dark'
     })
     expect(darkDoc).toContain('color-scheme:dark;color:#e5e5e5')
+    expect(darkDoc).toContain('--mc-scrollbar-thumb:rgba(214, 228, 255, 0.14)')
 
     const noAutoResizeDoc = buildHtmlPreviewDocument('<p>Modal</p>', {
       frameId: 'f3',
@@ -158,11 +161,14 @@ describe('htmlPreviewUtils pure helpers', () => {
     })
     const resetIdx = built.indexOf('data-mc-html-reset="1"')
     const authorStyleIdx = built.indexOf('<style>body{background:#111;color:#fff;}</style>')
+    const scrollbarIdx = built.indexOf('data-mc-iframe-scrollbar="1"')
     const bridgeIdx = built.indexOf('data-mc-html-bridge="1"')
     const bodyCloseIdx = built.lastIndexOf('</body>')
 
     expect(resetIdx).toBeGreaterThan(-1)
     expect(resetIdx).toBeLessThan(authorStyleIdx)
+    expect(scrollbarIdx).toBeGreaterThan(authorStyleIdx)
+    expect(built).toContain('--mc-scrollbar-thumb:rgba(31, 31, 31, 0.15)')
     expect(bridgeIdx).toBeGreaterThan(-1)
     expect(bridgeIdx).toBeLessThan(bodyCloseIdx)
   })

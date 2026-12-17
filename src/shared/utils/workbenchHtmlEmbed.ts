@@ -2,6 +2,7 @@
  * Markdown 内嵌 HTML 预览与外部 HTML 文件嵌入共用的纯文本/脚本注入工具。
  * 主进程（workbench-file:// 协议）与渲染进程（srcDoc 预览）共享同一份桥接契约。
  */
+import { buildIframeScrollbarStyle } from './iframeScrollbar'
 
 export const HTML_PREVIEW_MESSAGE_SOURCE = 'multideck-md-html-preview'
 export const WORKBENCH_HTML_EMBED_QUERY = 'workbench-embed'
@@ -112,6 +113,7 @@ export function buildWorkbenchHtmlEmbedDocument(
 ): string {
   const source = rawHtml.replace(/\r\n?/g, '\n')
   const bridgeScript = buildHtmlBridgeScript(options.frameId, { autoResize: options.autoResize })
+  const scrollbarStyle = `<style data-mc-iframe-scrollbar="1">${buildIframeScrollbarStyle('light')}</style>`
 
   if (isFullHtmlDocument(source)) {
     const resetStyle = '<style data-mc-html-reset="1">html,body{background-color:#ffffff;color:#111111;}</style>'
@@ -120,6 +122,11 @@ export function buildWorkbenchHtmlEmbedDocument(
       injectHtmlAfterTag(source, /<html(?:\s[^>]*)?>/i, resetStyle) ??
       injectHtmlAfterTag(source, /<!doctype\s+[^>]*>/i, resetStyle) ??
       `${resetStyle}${source}`
+
+    doc =
+      injectHtmlBeforeLastTag(doc, /<\/head>/i, scrollbarStyle) ??
+      injectHtmlBeforeLastTag(doc, /<\/html>/i, scrollbarStyle) ??
+      `${doc}${scrollbarStyle}`
 
     doc =
       injectHtmlBeforeLastTag(doc, /<\/body>/i, bridgeScript) ??
@@ -144,6 +151,7 @@ export function buildWorkbenchHtmlEmbedDocument(
     '<meta charset="utf-8" />',
     '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
     baseStyle,
+    scrollbarStyle,
     '</head>',
     '<body>',
     source,
