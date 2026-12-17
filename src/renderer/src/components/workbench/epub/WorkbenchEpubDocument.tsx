@@ -95,6 +95,12 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
 
+const EPUB_READER_CONTENT_WIDTH_PX: Record<EpubReaderSettings['contentWidth'], number> = {
+  narrow: 640,
+  medium: 760,
+  wide: 940
+}
+
 export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumentProps): JSX.Element {
   const wbStoreApi = useWorkbenchPaneStoreApi()
   const filePaneId = useFilePaneId()
@@ -360,10 +366,9 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
   }, [isEditMode, editSubMode, syncIframeStyle])
 
   // 保证加载了当前章的基准 XHTML（用于编辑拼接与源码编辑）
-  const ensureBaseChapterXhtml = useCallback(
+  const ensureOriginalChapterXhtml = useCallback(
     async (href: string): Promise<string> => {
       if (!book) throw new Error('EPUB 未打开')
-      if (dirtyChapters[href] !== undefined) return dirtyChapters[href]
       if (baseChaptersCache[href] !== undefined) return baseChaptersCache[href]
       const res = await window.api.workbench.readEpubEntryText(book.sessionToken, href)
       if (!res.success || typeof res.data !== 'string') {
@@ -373,7 +378,16 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
       setBaseChaptersCache((prev) => ({ ...prev, [href]: xhtml }))
       return xhtml
     },
-    [book, dirtyChapters, baseChaptersCache]
+    [book, baseChaptersCache]
+  )
+
+  const ensureBaseChapterXhtml = useCallback(
+    async (href: string): Promise<string> => {
+      if (!book) throw new Error('EPUB 未打开')
+      if (dirtyChapters[href] !== undefined) return dirtyChapters[href]
+      return ensureOriginalChapterXhtml(href)
+    },
+    [book, dirtyChapters, ensureOriginalChapterXhtml]
   )
 
   // 从可视化编辑 iframe 序列化并合并回完整 XHTML
@@ -406,12 +420,21 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
   > => {
     if (!book || !currentChapter || !isEditMode) return dirtyChapters
     if (editSubMode === 'source') {
-      const nextMap = { ...dirtyChapters, [currentChapter.href]: sourceXhtml }
-      setDirtyChapters(nextMap)
+      const baseXhtml = await ensureOriginalChapterXhtml(currentChapter.href)
       await window.api.workbench.stageEpubDraft({
         sessionToken: book.sessionToken,
         chapters: [{ href: currentChapter.href, xhtml: sourceXhtml }]
       })
+      if (sourceXhtml === baseXhtml) {
+        if (dirtyChapters[currentChapter.href] === undefined) return dirtyChapters
+        const nextMap = { ...dirtyChapters }
+        delete nextMap[currentChapter.href]
+        setDirtyChapters(nextMap)
+        return nextMap
+      }
+      if (dirtyChapters[currentChapter.href] === sourceXhtml) return dirtyChapters
+      const nextMap = { ...dirtyChapters, [currentChapter.href]: sourceXhtml }
+      setDirtyChapters(nextMap)
       return nextMap
     }
     if (editVisualDirty) {
@@ -436,6 +459,7 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
     sourceXhtml,
     editVisualDirty,
     dirtyChapters,
+    ensureOriginalChapterXhtml,
     serializeVisualEditChapter
   ])
 
@@ -663,7 +687,7 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
         if (msg.type === 'ready') {
           syncIframeStyle(editIframeRef.current, WORKBENCH_EPUB_EDIT_SOURCE)
         } else if (msg.type === 'state') {
-          if (msg.dirty === true) setEditVisualDirty(true)
+          setEditVisualDirty(msg.dirty === true)
           setEditUndoState({
             canUndo: msg.canUndo === true,
             canRedo: msg.canRedo === true
@@ -970,6 +994,8 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
       if (hasUnsavedRef.current) {
         const decision = await requestLeaveEdit()
         if (decision === 'cancelled') return
+      } else if (book) {
+        await window.api.workbench.clearEpubDraft(book.sessionToken)
       }
       setIsEditMode(false)
       setFrameBust((n) => n + 1)
@@ -1016,7 +1042,25 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
         return
       }
       setSaveErrorText(null)
-      setDirtyChapters((prev) => ({ ...prev, [currentChapter.href]: sourceXhtml }))
+      let baseXhtml: string
+      try {
+        baseXhtml = await ensureOriginalChapterXhtml(currentChapter.href)
+      } catch (err) {
+        setSaveState('error')
+        setSaveErrorText(err instanceof Error ? err.message : String(err))
+        return
+      }
+      const chapterDirty = sourceXhtml !== baseXhtml
+      setDirtyChapters((prev) => {
+        if (chapterDirty) {
+          if (prev[currentChapter.href] === sourceXhtml) return prev
+          return { ...prev, [currentChapter.href]: sourceXhtml }
+        }
+        if (prev[currentChapter.href] === undefined) return prev
+        const next = { ...prev }
+        delete next[currentChapter.href]
+        return next
+      })
       await window.api.workbench.stageEpubDraft({
         sessionToken: book.sessionToken,
         chapters: [{ href: currentChapter.href, xhtml: sourceXhtml }]
@@ -1031,6 +1075,7 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
       editVisualDirty,
       serializeVisualEditChapter,
       ensureBaseChapterXhtml,
+      ensureOriginalChapterXhtml,
       sourceXhtml
     ]
   )
@@ -1254,33 +1299,6 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
           }
           right={
             <>
-              {!activeFileReadOnly && (
-                <div className="p-0.5 rounded-lg bg-surface-subtle flex items-center gap-0.5 mr-1">
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleEditMode(false)}
-                    className={`h-7 px-2.5 rounded-md text-label font-medium transition-colors ${
-                      !isEditMode
-                        ? 'bg-surface-elevated text-fg-primary shadow-control'
-                        : 'text-fg-muted hover:text-fg-primary'
-                    }`}
-                  >
-                    阅读
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleEditMode(true)}
-                    className={`h-7 px-2.5 rounded-md text-label font-medium transition-colors ${
-                      isEditMode
-                        ? 'bg-surface-elevated text-fg-primary shadow-control'
-                        : 'text-fg-muted hover:text-fg-primary'
-                    }`}
-                  >
-                    编辑
-                  </button>
-                </div>
-              )}
-
               {isEditMode ? (
                 <>
                   <button
@@ -1420,6 +1438,33 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
                 </>
               )}
 
+              {!activeFileReadOnly && (
+                <div className="p-0.5 rounded-lg bg-surface-subtle flex items-center gap-0.5 ml-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleEditMode(false)}
+                    className={`h-7 px-2.5 rounded-md text-label font-medium transition-colors ${
+                      !isEditMode
+                        ? 'bg-surface-elevated text-fg-primary shadow-control'
+                        : 'text-fg-muted hover:text-fg-primary'
+                    }`}
+                  >
+                    阅读
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleEditMode(true)}
+                    className={`h-7 px-2.5 rounded-md text-label font-medium transition-colors ${
+                      isEditMode
+                        ? 'bg-surface-elevated text-fg-primary shadow-control'
+                        : 'text-fg-muted hover:text-fg-primary'
+                    }`}
+                  >
+                    编辑
+                  </button>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => activeFilePath && void openInSystem(activeFilePath)}
@@ -1556,7 +1601,17 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
                 onChange={(nextValue) => {
                   setSourceXhtml(nextValue)
                   if (currentChapter) {
-                    setDirtyChapters((prev) => ({ ...prev, [currentChapter.href]: nextValue }))
+                    const baseXhtml = baseChaptersCache[currentChapter.href]
+                    setDirtyChapters((prev) => {
+                      if (baseXhtml !== undefined && nextValue === baseXhtml) {
+                        if (prev[currentChapter.href] === undefined) return prev
+                        const next = { ...prev }
+                        delete next[currentChapter.href]
+                        return next
+                      }
+                      if (prev[currentChapter.href] === nextValue) return prev
+                      return { ...prev, [currentChapter.href]: nextValue }
+                    })
                   }
                 }}
                 onRequestSave={() => void executeSave(false)}
@@ -1584,46 +1639,55 @@ export default function WorkbenchEpubDocument({ isActive }: WorkbenchEpubDocumen
 
             {/* 底部章节导航栏 */}
             {book.spine.length > 0 && (
-              <div className="h-9 px-3 border-t border-border-subtle bg-surface-chrome flex items-center justify-between gap-2 shrink-0 select-none text-label text-fg-muted">
-                <button
-                  type="button"
-                  disabled={currentSpineIndex <= 0}
-                  onClick={() => void goToSpineIndex(currentSpineIndex - 1, null, 0)}
-                  className="h-7 px-2 rounded-md flex items-center gap-1 hover:bg-surface-hover hover:text-fg-primary disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              <div className="h-9 border-t border-border-subtle bg-surface-chrome flex items-center justify-center shrink-0 select-none">
+                <div
+                  className="w-full px-4 flex items-center justify-between gap-2 text-label text-fg-muted"
+                  style={{
+                    maxWidth: readerSettings.useOriginalStyles
+                      ? 960
+                      : EPUB_READER_CONTENT_WIDTH_PX[readerSettings.contentWidth]
+                  }}
                 >
-                  <AppIcon name="chevron_left" size={15} />
-                  <span>上一章</span>
-                </button>
+                  <button
+                    type="button"
+                    disabled={currentSpineIndex <= 0}
+                    onClick={() => void goToSpineIndex(currentSpineIndex - 1, null, 0)}
+                    className="h-7 px-2.5 shrink-0 rounded-md border border-border-subtle bg-surface-elevated flex items-center gap-1 text-fg-secondary hover:bg-surface-hover hover:text-fg-primary disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                  >
+                    <AppIcon name="chevron_left" size={15} />
+                    <span>上一章</span>
+                  </button>
 
-                <div className="flex items-center gap-2 truncate">
-                  <span className="tabular-nums text-fg-secondary">
-                    第 {currentSpineIndex + 1} / {book.spine.length} 章
-                  </span>
-                  {currentChapter?.label && (
-                    <>
-                      <span>·</span>
-                      <span className="truncate max-w-[260px] text-fg-primary">
-                        {currentChapter.label}
-                      </span>
-                    </>
-                  )}
-                  {!isEditMode && (
-                    <>
-                      <span>·</span>
-                      <span className="tabular-nums">{Math.round(scrollRatio * 100)}%</span>
-                    </>
-                  )}
+                  <div className="min-w-0 flex-1 flex items-center justify-center gap-2">
+                    <span className="tabular-nums shrink-0 text-fg-secondary">
+                      第 {currentSpineIndex + 1} / {book.spine.length} 章
+                    </span>
+                    {currentChapter?.label && (
+                      <>
+                        <span className="shrink-0">·</span>
+                        <span className="min-w-0 truncate max-w-[260px] text-fg-primary">
+                          {currentChapter.label}
+                        </span>
+                      </>
+                    )}
+                    {!isEditMode && (
+                      <>
+                        <span className="shrink-0">·</span>
+                        <span className="tabular-nums shrink-0">{Math.round(scrollRatio * 100)}%</span>
+                      </>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={currentSpineIndex >= book.spine.length - 1}
+                    onClick={() => void goToSpineIndex(currentSpineIndex + 1, null, 0)}
+                    className="h-7 px-2.5 shrink-0 rounded-md border border-border-subtle bg-surface-elevated flex items-center gap-1 text-fg-secondary hover:bg-surface-hover hover:text-fg-primary disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                  >
+                    <span>下一章</span>
+                    <AppIcon name="chevron_right" size={15} />
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  disabled={currentSpineIndex >= book.spine.length - 1}
-                  onClick={() => void goToSpineIndex(currentSpineIndex + 1, null, 0)}
-                  className="h-7 px-2 rounded-md flex items-center gap-1 hover:bg-surface-hover hover:text-fg-primary disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                >
-                  <span>下一章</span>
-                  <AppIcon name="chevron_right" size={15} />
-                </button>
               </div>
             )}
 

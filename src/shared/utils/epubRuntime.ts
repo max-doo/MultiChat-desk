@@ -5,6 +5,13 @@
  * 样式与脚本作为 `workbench-file://epub/<token>/...` 同源资产注入，通过
  * postMessage 与宿主组件通信。
  */
+import {
+  IFRAME_SCROLLBAR_CSS,
+  IFRAME_SCROLLBAR_DARK_THUMB,
+  IFRAME_SCROLLBAR_DARK_THUMB_HOVER,
+  IFRAME_SCROLLBAR_LIGHT_THUMB,
+  IFRAME_SCROLLBAR_LIGHT_THUMB_HOVER
+} from './iframeScrollbar'
 
 export const WORKBENCH_EPUB_HOST = 'epub'
 export const WORKBENCH_EPUB_MODE_QUERY = 'epub-mode'
@@ -151,6 +158,8 @@ const SHARED_READER_CSS = `
   --meb-link: #2563eb;
   --meb-border: #e5e7eb;
   --meb-code-bg: #f3f4f6;
+  --mc-scrollbar-thumb: ${IFRAME_SCROLLBAR_LIGHT_THUMB};
+  --mc-scrollbar-thumb-hover: ${IFRAME_SCROLLBAR_LIGHT_THUMB_HOVER};
   --meb-font-size: 17px;
   --meb-line-height: 1.75;
   --meb-max-width: 760px;
@@ -186,7 +195,10 @@ html[data-meb-surface="dark"] {
   --meb-link: #60a5fa;
   --meb-border: #2c323f;
   --meb-code-bg: #101217;
+  --mc-scrollbar-thumb: ${IFRAME_SCROLLBAR_DARK_THUMB};
+  --mc-scrollbar-thumb-hover: ${IFRAME_SCROLLBAR_DARK_THUMB_HOVER};
 }
+${IFRAME_SCROLLBAR_CSS}
 html {
   box-sizing: border-box;
   scroll-behavior: smooth;
@@ -653,14 +665,6 @@ export const WORKBENCH_EPUB_EDITOR_RUNTIME = String.raw`
     var surface = String(msg.surface || root.getAttribute('data-meb-surface') || 'paper');
     var surfaceBg = SURFACE_BG[surface] || SURFACE_BG.paper;
     root.style.setProperty('background-color', surfaceBg, 'important');
-    if (document.body) {
-      document.body.style.setProperty('background-color', surfaceBg, 'important');
-      if (surface === 'dark' && msg.useOriginalStyles) {
-        document.body.style.setProperty('color', '#e2e6ef', 'important');
-      } else {
-        document.body.style.removeProperty('color');
-      }
-    }
     if (typeof msg.fontSize === 'number') {
       root.style.setProperty('--meb-font-size', msg.fontSize + 'px');
     }
@@ -755,6 +759,7 @@ export const WORKBENCH_EPUB_EDITOR_RUNTIME = String.raw`
     try {
       historyIndex -= 1;
       document.body.innerHTML = history[historyIndex];
+      if (observer) observer.takeRecords();
       dirty = history[historyIndex] !== savedSnapshot;
     } finally {
       isApplyingHistory = false;
@@ -768,6 +773,7 @@ export const WORKBENCH_EPUB_EDITOR_RUNTIME = String.raw`
     try {
       historyIndex += 1;
       document.body.innerHTML = history[historyIndex];
+      if (observer) observer.takeRecords();
       dirty = history[historyIndex] !== savedSnapshot;
     } finally {
       isApplyingHistory = false;

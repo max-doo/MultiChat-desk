@@ -29,7 +29,11 @@ import {
   searchEpub,
   stageEpubDraft
 } from './epubService'
-import { injectEpubBridgeAssets, spliceBodyIntoXhtml } from '../../shared/utils/epubRuntime'
+import {
+  injectEpubBridgeAssets,
+  spliceBodyIntoXhtml,
+  WORKBENCH_EPUB_READER_STYLE
+} from '../../shared/utils/epubRuntime'
 
 const tempDirs: string[] = []
 
@@ -372,6 +376,12 @@ describe('epubService', () => {
     expect(out).toContain('<br/>')
     expect(out).toContain('<img src="a.png"/>')
     expect(out).toContain('<svg viewBox="0 0 10 10"><path d="M0 0"/></svg>')
+  })
+
+  it('EPUB 阅读与编辑 iframe 使用统一滚动条样式', () => {
+    expect(WORKBENCH_EPUB_READER_STYLE).toContain('::-webkit-scrollbar')
+    expect(WORKBENCH_EPUB_READER_STYLE).toContain('--mc-scrollbar-thumb: rgba(31, 31, 31, 0.15)')
+    expect(WORKBENCH_EPUB_READER_STYLE).toContain('--mc-scrollbar-thumb: rgba(214, 228, 255, 0.14)')
   })
 
   it('EPUB 2 (toc.ncx) 解析、替换封面扩展名、目录重命名并返回最新 toc 且无重复 ZIP 条目', async () => {
