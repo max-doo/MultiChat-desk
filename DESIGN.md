@@ -104,11 +104,13 @@ MultiChat Desk 是一个 Electron 多模型聊天工作台，UI 属于 **Operate
 
 | 角色 | 用途 | 常用入口 |
 |---|---|---|
-| 表面 | 画布、面板、浮层、输入框、代码底和交互状态 | `bg-surface`、`bg-surface-panel`、`bg-surface-elevated`、`bg-surface-input`、`bg-surface-code`、`bg-surface-hover`、`bg-surface-panel-hover` |
+| 表面 | 画布、面板、工具条、浮层、输入框、代码底和交互状态 | `bg-surface`、`bg-surface-chrome`、`bg-surface-panel`、`bg-surface-elevated`、`bg-surface-input`、`bg-surface-code`、`bg-surface-hover`、`bg-surface-panel-hover` |
 | 边框 | 容器轮廓与分隔线 | `border-border`、`border-border-subtle`、`border-border-strong` |
 | 文字 | 正文、次要信息、辅助信息和禁用内容 | `text-fg-primary`、`text-fg-secondary`、`text-fg-muted`、`text-fg-subtle`、`text-fg-disabled` |
 | 状态 | 错误、警告、成功与提示信息 | `text-danger`、`text-warning`、`text-success`、`text-info`，底色使用同角色的透明度组合 |
-| 分类 | 文件类型、面板类别等稳定色相 | `text-accent-orange`、`text-accent-indigo`、`text-accent-pink` 等 |
+| 信息操作 | 浅底信息型按钮及其悬停、描边和前景 | `text-info-action`、`bg-info-action-surface`、`border-info-action-border` |
+| 版本活动 | 未提交改动、未推送提交及提交图的对应状态 | `text-git-change`、`text-git-change-emphasis`、`bg-git-change` |
+| 分类 | 文件类型、面板类别等稳定色相 | `text-accent-amber`、`text-accent-blue`、`text-accent-orange`、`text-accent-indigo`、`text-accent-pink` 等 |
 | 品牌动作 | 主按钮、选中态和链接强调 | `text-primary`、`bg-primary-fill` |
 | 实色填充前景 | 与主色、状态色填充绑定的文字、图标和开关滑块 | `text-on-fill`、`bg-on-fill` |
 | 固定媒体叠层 | 叠加在图片、视频、幻灯片上的遮罩与控件；极性不随应用主题翻转 | `bg-overlay-scrim`、`bg-overlay-control`、`bg-overlay-control-strong`、`text-overlay-fg`、`border-overlay-border` |
@@ -136,7 +138,7 @@ JavaScript 可以调用 `resolveReaderTheme` 决定要用哪个语义边界，�
 
 代码语法、Mermaid、思维导图连线、用户文档与固定极性的终端/媒体内容拥有自己的内容语义，允许在各自单一模块中维护专用调色板或 SVG 变量。它们的外围工具栏、标题栏、菜单和空态仍使用应用角色；内容调色板不能泄漏成通用界面样式。固定叠加在任意图片上的图标或深色遮罩使用 `overlay-*` 角色，不随应用外观翻转。`light-dark()` 仅用于只跟随 `color-scheme` 的固定插画调色板，不用于通用组件主题分支；BlockNote 拖拽预览因脱离原 DOM，需通过 `data-color-scheme` 声明完整主题边界。
 
-灰色体系统一采用中性灰。`gray`、`slate`、`zinc` 已在 `tailwind.config.js` 中映射到 `neutral`；新增通用界面优先使用 `surface-*`、`border-*` 与 `fg-*`，不要重新引入带蓝调的灰或为单个组件补一套明暗色值。验收至少覆盖四种组合：应用浅色与自动、应用深色与自动、深色应用强制纸白、浅色应用强制深色。
+浅色灰色体系采用中性灰（`gray`、`slate`、`zinc` 已在 `tailwind.config.js` 中映射到 `neutral`）；暗色模式在壳层、界面表面、边框与深色阅读画布统一采用微冷炭灰单调阶梯（L0 壳层 → L1-chrome 辅助栏/标签槽 → L1 内容岛 → L1.5 面板/输入框 → L2 抬升控件）以保持与浅色冷透调性一致，文档工具栏与浏览器/终端标签条使用 `bg-surface-chrome` 退后，避免误用 `surface-elevated` 反亮于正文或地址栏。新增通用界面优先使用 `surface-*`、`border-*` 与 `fg-*`，不要为单个组件补一套明暗色值。验收至少覆盖四种组合：应用浅色与自动、应用深色与自动、深色应用强制纸白、浅色应用强制深色。
 
 ## Typography
 

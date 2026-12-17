@@ -356,7 +356,7 @@ function ToolItem({ part, isRunning = false, defaultExpanded = false, cwd }: Sin
     if (toolName === 'ls') {
       return (
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <AppIcon name="folder_open" size={14} className="text-warning shrink-0" />
+          <AppIcon name="folder_open" size={14} className="text-accent-amber-emphasis shrink-0" />
           <span className="text-body text-fg-primary font-medium shrink-0">列出目录</span>
           {filePath && (
             <span className="font-mono text-body text-fg-secondary truncate">{filePath}</span>

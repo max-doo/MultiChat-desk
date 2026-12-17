@@ -793,7 +793,7 @@ function Layout({ children }: LayoutProps): JSX.Element {
             onClick={() => void handleProductModeChange(item.key as ProductMode)}
             className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-all duration-200 ${
               productMode === item.key
-                ? 'bg-surface-solid text-primary shadow-xs'
+                ? 'bg-surface-elevated text-primary shadow-xs'
                 : 'text-fg-muted hover:text-fg-primary hover:bg-surface-hover'
             }`}
           >

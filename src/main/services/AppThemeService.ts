@@ -2,12 +2,9 @@ import { BrowserWindow, nativeTheme } from 'electron'
 import type Store from 'electron-store'
 import {
   DEFAULT_APP_THEME,
-  DEFAULT_DARK_GRADIENT,
   isAppThemePreference,
-  isDarkGradientPalette,
   type AppThemeState,
   type AppThemePreference,
-  type DarkGradientPalette,
   type ResolvedAppTheme
 } from '../../shared/types/appAppearance'
 
@@ -27,8 +24,8 @@ export class AppThemeService {
     private readonly getTransparentToolbarWindow: () => BrowserWindow | null
   ) {
     const preference = this.readPreference()
-    const palette = this.readPalette()
-    this.state = { preference, resolvedTheme: this.resolve(preference), palette, revision: 0 }
+    const gradientEnabled = this.readGradientEnabled()
+    this.state = { preference, resolvedTheme: this.resolve(preference), gradientEnabled, revision: 0 }
   }
 
   initialize(): void {
@@ -52,21 +49,21 @@ export class AppThemeService {
   setPreference(value: unknown): AppThemeState {
     if (!isAppThemePreference(value)) throw new Error('外观模式无效')
     this.store.set('appearanceTheme', value)
-    this.updateForPreference(value, this.state.palette)
+    this.updateForPreference(value, this.state.gradientEnabled)
     return this.getState()
   }
 
-  setPalette(value: unknown): AppThemeState {
-    if (!isDarkGradientPalette(value)) throw new Error('深色渐变无效')
-    this.store.set('appearanceDarkGradient', value)
-    this.update({ ...this.state, palette: value })
+  setGradientEnabled(value: unknown): AppThemeState {
+    if (typeof value !== 'boolean') throw new Error('渐变开关无效')
+    this.store.set('appearanceGradientEnabled', value)
+    this.update({ ...this.state, gradientEnabled: value })
     return this.getState()
   }
 
   reloadFromStore(): AppThemeState {
     this.migrateReaderPreferences()
     const preference = this.readPreference()
-    this.updateForPreference(preference, this.readPalette())
+    this.updateForPreference(preference, this.readGradientEnabled())
     return this.getState()
   }
 
@@ -75,9 +72,9 @@ export class AppThemeService {
     return isAppThemePreference(value) ? value : DEFAULT_APP_THEME
   }
 
-  private readPalette(): DarkGradientPalette {
-    const value = this.store.get('appearanceDarkGradient')
-    return isDarkGradientPalette(value) ? value : DEFAULT_DARK_GRADIENT
+  private readGradientEnabled(): boolean {
+    const value = this.store.get('appearanceGradientEnabled')
+    return typeof value === 'boolean' ? value : true
   }
 
   private resolve(preference: AppThemePreference): ResolvedAppTheme {
@@ -93,10 +90,10 @@ export class AppThemeService {
     }
   }
 
-  private updateForPreference(preference: AppThemePreference, palette: DarkGradientPalette): void {
+  private updateForPreference(preference: AppThemePreference, gradientEnabled: boolean): void {
     // themeSource 必须先生效，否则显式主题切到 system 时首次读取仍是旧值。
     this.applyNativeThemeSource(preference)
-    this.update({ preference, palette, resolvedTheme: this.resolve(preference) })
+    this.update({ preference, gradientEnabled, resolvedTheme: this.resolve(preference) })
   }
 
   private handleNativeThemeUpdated = (): void => {
@@ -106,10 +103,17 @@ export class AppThemeService {
   }
 
   private update(next: Omit<AppThemeState, 'revision'> & { revision?: number }): void {
-    const changed = this.state.preference !== next.preference || this.state.resolvedTheme !== next.resolvedTheme || this.state.palette !== next.palette
+    const changed = this.state.preference !== next.preference
+      || this.state.resolvedTheme !== next.resolvedTheme
+      || this.state.gradientEnabled !== next.gradientEnabled
     if (!changed) return
     const revision = this.state.revision + 1
-    this.state = { preference: next.preference, resolvedTheme: next.resolvedTheme, palette: next.palette, revision }
+    this.state = {
+      preference: next.preference,
+      resolvedTheme: next.resolvedTheme,
+      gradientEnabled: next.gradientEnabled,
+      revision
+    }
     if (this.initialized) {
       for (const window of BrowserWindow.getAllWindows()) {
         if (window.isDestroyed()) continue

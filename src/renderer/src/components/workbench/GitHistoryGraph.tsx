@@ -2,7 +2,7 @@ import type { GitGraphRow } from '../../utils/gitGraphLayout'
 import { GIT_GRAPH_LANE_WIDTH, GIT_GRAPH_ROW_HEIGHT } from '../../utils/gitGraphLayout'
 
 const PUSHED_COLOR_CLASS = 'text-fg-subtle'
-const UNPUSHED_COLOR_CLASS = 'text-warning'
+const UNPUSHED_COLOR_CLASS = 'text-git-change'
 
 const NODE_Y = GIT_GRAPH_ROW_HEIGHT / 2
 

@@ -945,7 +945,7 @@ function useAgentProviderSettingsState({ inlineAuth = false }: { inlineAuth?: bo
                             disabled={provider.disabled || favBusy === key}
                             title={fav ? '移出常用模型' : '加入常用模型'}
                             className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover disabled:opacity-40 ${
-                              fav ? 'text-warning' : 'text-fg-disabled hover:text-warning'
+                              fav ? 'text-accent-amber' : 'text-fg-disabled hover:text-accent-amber'
                             }`}
                           >
                             <AppIcon name="star" size={14} fill={fav ? 'currentColor' : 'none'} />
@@ -1210,7 +1210,7 @@ export function AgentProviderContent({ state }: { state: AgentProviderSettingsSt
       <div className="space-y-2 rounded-lg border border-border-subtle bg-surface-panel px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <AppIcon name="star" size={14} className="text-warning" fill="currentColor" />
+            <AppIcon name="star" size={14} className="text-accent-amber" fill="currentColor" />
             <span className="text-label font-medium text-fg-primary">默认模型集</span>
           </div>
           <div className="flex items-center gap-2">

@@ -130,7 +130,7 @@ export function HtmlPreviewLightbox({
         onClick={(event) => event.stopPropagation()}
       >
         <div
-          className="h-11 px-4 flex items-center justify-between border-b shrink-0 border-border-subtle bg-surface-elevated/90"
+          className="h-11 px-4 flex items-center justify-between border-b shrink-0 border-border-subtle bg-surface-chrome/90"
         >
           <div className="flex items-center gap-2 min-w-0">
             <AppIcon name="web_asset" size={16} className="text-fg-muted shrink-0" />

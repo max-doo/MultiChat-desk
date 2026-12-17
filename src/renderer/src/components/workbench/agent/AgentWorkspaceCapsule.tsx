@@ -192,7 +192,7 @@ export function AgentWorkspaceCapsule(): JSX.Element | null {
             }`}
             title={workspacePath}
           >
-            <AppIcon name="folder_open" size={14} className="shrink-0 text-warning" />
+            <AppIcon name="folder_open" size={14} className="shrink-0 text-accent-amber" />
             <span className="agent-capsule-vault-name max-w-[140px] truncate font-medium leading-4">{vaultName}</span>
             <AppIcon
               name="unfold_more"

@@ -27,8 +27,8 @@ export default function WorkbenchSendToAiButton({
 
   const className =
     size === 'sm'
-      ? 'flex h-8 items-center gap-1.5 rounded-full border border-info/30 bg-info/10 px-2.5 text-label font-medium text-info shadow-sm transition-all hover:border-info/50 hover:bg-info/15 hover:shadow focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
-      : 'flex h-9 items-center gap-1.5 rounded-full border border-info/30 bg-info/10 px-3 text-label font-medium text-info shadow-sm transition-all hover:border-info/50 hover:bg-info/15 hover:shadow disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:hover:border-info/30 disabled:hover:bg-info/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
+      ? 'flex h-8 items-center gap-1.5 rounded-full border border-info-action-border bg-info-action-surface px-2.5 text-label font-medium text-info-action shadow-sm transition-all hover:border-info-action-border-hover hover:bg-info-action-surface-hover hover:shadow focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
+      : 'flex h-9 items-center gap-1.5 rounded-full border border-info-action-border bg-info-action-surface px-3 text-label font-medium text-info-action shadow-sm transition-all hover:border-info-action-border-hover hover:bg-info-action-surface-hover hover:shadow disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:hover:border-info-action-border disabled:hover:bg-info-action-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
 
   return (
     <button

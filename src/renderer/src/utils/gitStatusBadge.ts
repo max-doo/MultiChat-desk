@@ -19,8 +19,8 @@ export interface GitStatusBadgeMeta {
 export const GIT_BADGE_STYLES: Record<GitBadgeCode, GitStatusBadgeMeta> = {
   M: {
     letter: 'M',
-    colorClass: 'text-warning',
-    bgClass: 'bg-warning/15',
+    colorClass: 'text-git-change-emphasis',
+    bgClass: 'bg-git-change/15',
     label: '已修改',
     gitWord: 'Modified',
     shortDesc: '较上次提交有改动',

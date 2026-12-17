@@ -51,8 +51,8 @@ export function registerWindowShellIpc(ctx: IpcContext): void {
         try { return { success: true, data: appThemeService.setPreference(preference) } }
         catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) } }
     })
-    ipcMain.handle('appearance:set-palette', (_event, palette: unknown) => {
-        try { return { success: true, data: appThemeService.setPalette(palette) } }
+    ipcMain.handle('appearance:set-gradient-enabled', (_event, enabled: unknown) => {
+        try { return { success: true, data: appThemeService.setGradientEnabled(enabled) } }
         catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) } }
     })
 
@@ -624,13 +624,13 @@ export function registerWindowShellIpc(ctx: IpcContext): void {
     })
 
     ipcMain.handle('store-set', (_event, key: string, value: unknown) => {
-        if (key === 'appearanceTheme' || key === 'appearanceDarkGradient') throw new Error('外观设置请通过专用接口保存')
+        if (key === 'appearanceTheme' || key === 'appearanceGradientEnabled') throw new Error('外观设置请通过专用接口保存')
         if (key === 'history' || key === 'summaryHistory' || key === 'historyStorageVersion') throw new Error('历史数据请通过专用接口保存')
         store.set(key, value)
     })
 
     ipcMain.handle('store-delete', (_event, key: string) => {
-        if (key === 'appearanceTheme' || key === 'appearanceDarkGradient') throw new Error('外观设置不可直接删除')
+        if (key === 'appearanceTheme' || key === 'appearanceGradientEnabled') throw new Error('外观设置不可直接删除')
         if (key === 'history' || key === 'summaryHistory' || key === 'historyStorageVersion') throw new Error('历史数据请通过专用接口删除')
         store.delete(key)
     })

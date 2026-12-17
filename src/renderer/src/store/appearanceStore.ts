@@ -10,7 +10,7 @@ export const useAppearanceStore = create<AppearanceStore>((set, get) => ({
   apply: (state) => {
     if (state.revision < get().revision) return
     document.documentElement.dataset.appTheme = state.resolvedTheme
-    document.documentElement.dataset.gradPalette = state.palette
+    document.documentElement.dataset.gradEnabled = String(state.gradientEnabled)
     set(state)
   }
 }))

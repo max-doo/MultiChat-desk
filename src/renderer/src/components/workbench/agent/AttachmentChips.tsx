@@ -31,7 +31,7 @@ const renderFileChipIcon = (
   onPrimary?: boolean
 ): JSX.Element => {
   if (isDirectory) {
-    return <AppIcon name="folder" size="1em" className={`shrink-0 ${onPrimary ? 'text-on-fill' : 'text-warning'}`} />
+    return <AppIcon name="folder" size="1em" className={`shrink-0 ${onPrimary ? 'text-on-fill' : 'text-accent-amber'}`} />
   }
   if (onPrimary) {
     const dot = name.lastIndexOf('.')

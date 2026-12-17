@@ -1100,7 +1100,7 @@ function TerminalPaneContentInner({
           if (target.closest('button, input, textarea, [data-no-pane-drag]')) return
           onHeaderDoubleClick?.()
         }}
-        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} pl-1.5 pr-1 bg-surface-elevated flex items-stretch gap-1 shrink-0 select-none ${
+        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} pl-1.5 pr-1 bg-surface-chrome flex items-stretch gap-1 shrink-0 select-none ${
           onDragPointerDown ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
       >

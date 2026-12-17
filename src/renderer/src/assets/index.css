@@ -1372,7 +1372,7 @@ webview[tabindex="-1"] {
   z-index: 10;
   border-radius: 16px;
   border: 1px solid rgb(var(--color-border-rgb) / 0.95);
-  background-color: rgb(var(--color-surface-solid-rgb));
+  background-color: var(--composer-surface-bg);
   box-shadow: var(--shadow-soft);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
@@ -1385,7 +1385,7 @@ webview[tabindex="-1"] {
 .group:focus-within .composer-surface,
 .composer-focused .composer-surface {
   border-color: rgb(var(--color-primary-rgb) / 0.32) !important;
-  background-color: rgb(var(--color-surface-solid-rgb)) !important;
+  background-color: var(--composer-surface-bg) !important;
   box-shadow:
     0 0 0 3px rgb(var(--color-primary-rgb) / 0.08),
     var(--shadow-float) !important;
@@ -1516,13 +1516,13 @@ webview[tabindex="-1"] {
 }
 
 /* ============================================================
- * 工作台阅读/编辑区背景主题系统（纸白 / 羊皮纸 / 护眼绿 / 中性暗黑）
+ * 工作台阅读/编辑区背景主题系统（纸白 / 羊皮纸 / 护眼绿 / 深邃暗黑）
  * 纸白、羊皮纸、护眼绿保持顶部工具栏浅色一致，仅调整下方画布与纸张；
- * 中性暗黑同步切换工具栏、画布、代码阅读器与纸张反色。
+ * 深邃暗黑同步切换工具栏、画布、代码阅读器与纸张反色。
  * ============================================================ */
 
 [data-reader-toolbar='dark'] {
-  background-color: rgb(var(--color-surface-elevated-rgb) / 0.94);
+  background-color: rgb(var(--color-surface-chrome-rgb) / 0.95);
   border-bottom-color: rgb(var(--color-border-subtle-rgb) / var(--color-border-subtle-alpha));
   color: rgb(var(--color-fg-primary-rgb));
 }

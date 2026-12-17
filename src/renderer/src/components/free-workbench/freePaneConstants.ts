@@ -43,7 +43,7 @@ export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
     label: 'AI',
     icon: 'auto_awesome',
     iconColorClass: 'text-primary',
-    badgeClass: 'bg-info/10 text-primary'
+    badgeClass: 'bg-accent-blue/10 text-primary'
   },
   agent: {
     label: 'Agent',
@@ -54,8 +54,8 @@ export const FREE_PANE_TYPE_META: Record<FreePaneType, FreePaneTypeMeta> = {
   file: {
     label: '文件',
     icon: 'folder',
-    iconColorClass: 'text-warning',
-    badgeClass: 'bg-warning/10 text-warning'
+    iconColorClass: 'text-accent-amber-emphasis',
+    badgeClass: 'bg-accent-amber-emphasis/10 text-accent-amber-emphasis'
   },
   web: {
     label: '浏览器',

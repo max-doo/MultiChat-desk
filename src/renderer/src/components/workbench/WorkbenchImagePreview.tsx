@@ -603,7 +603,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                   onClick={() => setIsMoveMenuOpen((v) => !v)}
                   className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left font-medium text-fg-primary transition-colors hover:bg-surface-hover"
                 >
-                  <AppIcon name="folder_output" size={19} className="shrink-0 text-warning" />
+                  <AppIcon name="folder_output" size={19} className="shrink-0 text-accent-amber" />
                   <span className="flex-1">移动到</span>
                   <AppIcon name="chevron_right" size={16} className="shrink-0 text-fg-muted" />
                 </button>
@@ -642,7 +642,7 @@ export default function WorkbenchImagePreview({ isActive = true }: { isActive?: 
                           <AppIcon
                             name={target.path ? 'folder' : 'home'}
                             size={19}
-                            className={`shrink-0 ${target.path ? 'text-warning' : 'text-fg-muted'}`}
+                            className={`shrink-0 ${target.path ? 'text-accent-amber' : 'text-fg-muted'}`}
                           />
                           <span className="truncate">{target.name}</span>
                         </span>

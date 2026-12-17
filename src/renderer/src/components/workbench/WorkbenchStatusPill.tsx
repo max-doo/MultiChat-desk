@@ -4,6 +4,7 @@ import { formatFileSize } from '../../utils/formatBytes'
 import { countWords } from '../../utils/wordCount'
 import { AppIcon } from '../icons/AppIcon'
 import WorkbenchSendToAiButton from './WorkbenchSendToAiButton'
+import { useReaderScopeAttributes } from './markdown/darkCanvasContext'
 
 const COUNT_DEBOUNCE_MS = 300
 
@@ -27,6 +28,7 @@ function computeStats(
 }
 
 export default function WorkbenchStatusPill(): JSX.Element {
+  const readerScopeAttributes = useReaderScopeAttributes()
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
   const activeFileContent = useWorkbenchStore((s) => s.activeFileContent)
   const activeFileCategory = useWorkbenchStore((s) => s.activeFileCategory)
@@ -96,7 +98,10 @@ export default function WorkbenchStatusPill(): JSX.Element {
   // 冲突态：脱离纯展示定位，变成可操作浮层
   if (saveStatus === 'conflict') {
     return (
-      <div className="absolute bottom-3 right-3 z-dropdown flex flex-col gap-2 rounded-2xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-label text-warning shadow-md backdrop-blur-md max-w-[420px]">
+      <div
+        {...readerScopeAttributes}
+        className="absolute bottom-3 right-3 z-dropdown flex flex-col gap-2 rounded-2xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-label text-warning shadow-md backdrop-blur-md max-w-[420px]"
+      >
         <div className="flex items-center gap-1.5">
           <AppIcon name="warning" size={15} />
           <span className="font-medium">文件在磁盘上被修改</span>
@@ -129,7 +134,10 @@ export default function WorkbenchStatusPill(): JSX.Element {
   }
 
   return (
-    <div className="absolute bottom-3 right-3 z-dropdown flex items-center gap-2">
+    <div
+      {...readerScopeAttributes}
+      className="absolute bottom-3 right-3 z-dropdown flex items-center gap-2"
+    >
       <WorkbenchSendToAiButton />
       <div className="flex h-9 items-center gap-2 rounded-full border border-border-subtle bg-surface-panel px-2.5 text-label text-fg-muted shadow-sm backdrop-blur-md">
         {activeFileOversized ? (

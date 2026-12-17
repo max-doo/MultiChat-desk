@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useWorkbenchStore } from '../../store/workbenchStore'
 import { AppIcon } from '../icons/AppIcon'
+import { useReaderScopeAttributes } from './markdown/darkCanvasContext'
 
 /**
  * 编辑器内查找替换浮动条（Ctrl+F / Ctrl+H）。
@@ -71,6 +72,7 @@ export default function WorkbenchFindReplaceBar({
   canReplace,
   onRevealMatch
 }: Props): JSX.Element | null {
+  const readerScopeAttributes = useReaderScopeAttributes()
   const activeFileContent = useWorkbenchStore((s) => (open ? s.activeFileContent : ''))
   const updateActiveContent = useWorkbenchStore((s) => s.updateActiveContent)
   const activeFilePath = useWorkbenchStore((s) => s.activeFilePath)
@@ -205,7 +207,10 @@ export default function WorkbenchFindReplaceBar({
     `${iconBtn} ${on ? 'bg-primary-fill/15 text-primary' : ''}`
 
   return (
-    <div className="absolute top-2 right-3 z-dropdown flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface-elevated shadow-lg px-1.5 py-1.5 select-none">
+    <div
+      {...readerScopeAttributes}
+      className="absolute top-2 right-3 z-dropdown flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface-elevated shadow-lg px-1.5 py-1.5 select-none"
+    >
       <div className="flex items-center gap-0.5">
         <input
           ref={findInputRef}

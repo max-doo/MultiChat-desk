@@ -63,7 +63,7 @@ function DockIcon({ panel, active }: { panel: KbPanelInstance; active: boolean }
         platformModel?.logo ? (
           <img src={platformModel.logo} alt="" className="w-[20px] h-[20px]" draggable={false} />
         ) : (
-          <AppIcon name="auto_awesome" size={19} className="text-info" />
+          <AppIcon name="auto_awesome" size={19} className="text-primary" />
         )
       ) : (
         <AppIcon name={meta.icon} size={19} className={meta.iconColorClass} />
@@ -194,7 +194,7 @@ function KbSecondaryDockInner(): JSX.Element | null {
                 onClick={handleMoveToPrimary}
                 className="w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-lg text-left hover:bg-surface-hover transition-colors"
               >
-                <span className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-info/10 text-info">
+                <span className="w-5 h-5 rounded-[5px] flex items-center justify-center shrink-0 bg-primary-fill/10 text-primary">
                   <AppIcon name="swap_horiz" size={12} />
                 </span>
                 <span className="flex-1 min-w-0">

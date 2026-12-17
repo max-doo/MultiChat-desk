@@ -555,7 +555,7 @@ export const AgentComposerEditor = forwardRef<AgentComposerEditorHandle, AgentCo
               variant="pill"
               icon={
                 isDirectory ? (
-                  <AppIcon name="folder" size="1em" className="shrink-0 text-warning" />
+                  <AppIcon name="folder" size="1em" className="shrink-0 text-accent-amber" />
                 ) : (
                   <FileChipIcon absPath={abs} name={name} />
                 )

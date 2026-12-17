@@ -121,7 +121,7 @@ import type {
   WorkbenchWorkspaceRegistrationInfo
 } from '../shared/types/workspaceScope'
 import type { SystemMemoryPressureEvent, SystemRenderProcessGoneEvent } from '../shared/types/systemEvents'
-import type { AppThemeState, AppThemePreference, DarkGradientPalette } from '../shared/types/appAppearance'
+import type { AppThemeState, AppThemePreference } from '../shared/types/appAppearance'
 import type { BackupExportResult, BackupPreview, BackupRestoreOptions, BackupRestoreResult } from '../shared/types/backup'
 import type {
   TerminalCreateOptions,
@@ -218,7 +218,7 @@ const api = {
   appearanceGetInitialState: (): AppThemeState => initialAppearanceState,
   appearanceGetState: (): Promise<{ success: boolean; data?: AppThemeState; error?: string }> => ipcRenderer.invoke('appearance:get-state'),
   appearanceSetTheme: (preference: AppThemePreference): Promise<{ success: boolean; data?: AppThemeState; error?: string }> => ipcRenderer.invoke('appearance:set-theme', preference),
-  appearanceSetPalette: (palette: DarkGradientPalette): Promise<{ success: boolean; data?: AppThemeState; error?: string }> => ipcRenderer.invoke('appearance:set-palette', palette),
+  appearanceSetGradientEnabled: (enabled: boolean): Promise<{ success: boolean; data?: AppThemeState; error?: string }> => ipcRenderer.invoke('appearance:set-gradient-enabled', enabled),
   onAppearanceChanged: (listener: (state: AppThemeState) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: AppThemeState): void => listener(state)
     ipcRenderer.on('appearance:changed', handler)

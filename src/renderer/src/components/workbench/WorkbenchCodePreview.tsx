@@ -37,6 +37,7 @@ import { useAnnotationStore } from '../../store/annotationStore'
 import { useGitLineDiff } from '../../hooks/useGitLineDiff'
 import { readEditorScroll, rememberEditorScroll } from './workbenchEditorScroll'
 import WorkbenchFindReplaceBar from './WorkbenchFindReplaceBar'
+import WorkbenchStatusPill from './WorkbenchStatusPill'
 import { ReaderCanvasProvider } from './markdown/darkCanvasContext'
 import WorkbenchDataTable, { type GridStructuralOp } from './WorkbenchDataTable'
 import WorkbenchHtmlVisualEditor, {
@@ -219,6 +220,7 @@ const readOnlyCompartment = new Compartment()
 const languageCompartment = new Compartment()
 const gitGutterCompartment = new Compartment()
 const codeThemeCompartment = new Compartment()
+const CODE_EDITOR_THEME = { mode: 'dark', surface: 'dark' } as const
 
 const PLAIN_TEXT_EXTENSIONS = new Set([
   'log',
@@ -762,6 +764,7 @@ export default function WorkbenchCodePreview({
     !(isDrawioFile && viewMode === 'preview') &&
     !(isVisualEditing && activeFileUrl) &&
     !activeFileOversized
+  const editorSurfaceTheme = showCodeEditor ? CODE_EDITOR_THEME : readerTheme
 
   // Git 行内标记：仅源码/文本编辑态需要；渲染/可视化编辑态仅保留顶栏状态提示
   const gitDiff = useGitLineDiff(showCodeEditor ? activeFileContent : '')
@@ -1348,10 +1351,11 @@ export default function WorkbenchCodePreview({
     <div
       className="reader-canvas-surface flex-1 h-full flex flex-col overflow-hidden select-text text-fg-primary"
     >
-      <PreviewHeader
-        theme={readerTheme.mode}
-        compact
-        left={
+      <ReaderCanvasProvider theme={editorSurfaceTheme}>
+        <PreviewHeader
+          theme={editorSurfaceTheme.mode}
+          compact
+          left={
           <>
             <AppIcon
               name={isDrawioFile ? 'diagram_flow_vertical' : 'code'}
@@ -1722,7 +1726,8 @@ export default function WorkbenchCodePreview({
             </button>
           </>
         }
-      />
+        />
+      </ReaderCanvasProvider>
 
       <div className="flex-1 flex overflow-hidden relative">
         {isDrawioFile && viewMode === 'preview' ? (
@@ -1829,31 +1834,43 @@ export default function WorkbenchCodePreview({
             }}
           />
         ) : (
-          <div
-            ref={cmHostRef}
-            className="flex-1 h-full overflow-hidden"
-          />
+          <ReaderCanvasProvider theme={CODE_EDITOR_THEME}>
+            <div
+              className="reader-canvas-surface flex-1 h-full overflow-hidden"
+              data-reader-scope=""
+              data-reader-theme="dark"
+              data-reader-canvas="dark"
+            >
+              <div ref={cmHostRef} className="h-full overflow-hidden" />
+            </div>
+          </ReaderCanvasProvider>
         )}
 
         {/* 编辑器内查找替换（Ctrl+F / Ctrl+H）；只读/渲染预览下禁用替换 */}
-        <WorkbenchFindReplaceBar
-          open={
-            findOpen &&
-            !activeFileOversized &&
-            !isVisualEditing &&
-            !(isCsvFile && viewMode === 'table') &&
-            !(isDrawioFile && viewMode === 'preview')
-          }
-          replaceFocus={findReplaceFocus}
-          onClose={() => setFindOpen(false)}
-          canReplace={isEditable && !(isHtmlFile && viewMode === 'render')}
-          onRevealMatch={
-            showCodeEditor
-              ? (start, end) => revealRangeInCodeMirror(start, end)
-              : undefined
-          }
-        />
+        <ReaderCanvasProvider theme={editorSurfaceTheme}>
+          <WorkbenchFindReplaceBar
+            open={
+              findOpen &&
+              !activeFileOversized &&
+              !isVisualEditing &&
+              !(isCsvFile && viewMode === 'table') &&
+              !(isDrawioFile && viewMode === 'preview')
+            }
+            replaceFocus={findReplaceFocus}
+            onClose={() => setFindOpen(false)}
+            canReplace={isEditable && !(isHtmlFile && viewMode === 'render')}
+            onRevealMatch={
+              showCodeEditor
+                ? (start, end) => revealRangeInCodeMirror(start, end)
+                : undefined
+            }
+          />
+        </ReaderCanvasProvider>
       </div>
+
+      <ReaderCanvasProvider theme={editorSurfaceTheme}>
+        <WorkbenchStatusPill />
+      </ReaderCanvasProvider>
 
       {leaveDialogOpen && (
         <WorkbenchHtmlEditLeaveDialog

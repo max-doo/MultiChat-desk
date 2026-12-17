@@ -775,7 +775,7 @@ function WebTabStripInner({
           if (target.closest('button, input, [data-no-pane-drag]')) return
           onHeaderDoubleClick?.()
         }}
-        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} px-1.5 bg-surface-elevated flex items-end gap-1 shrink-0 select-none ${
+        className={`${kbCompactHeader ? 'h-[42px]' : 'h-9'} px-1.5 bg-surface-chrome flex items-end gap-1 shrink-0 select-none ${
           onDragPointerDown ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
       >

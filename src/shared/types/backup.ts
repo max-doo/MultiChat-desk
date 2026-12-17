@@ -13,7 +13,7 @@
 export const BACKUP_CONFIG_WHITELIST = [
   // 主界面
   'appearanceTheme',
-  'appearanceDarkGradient',
+  'appearanceGradientEnabled',
   'displayMode',
   'models',
   'productMode',

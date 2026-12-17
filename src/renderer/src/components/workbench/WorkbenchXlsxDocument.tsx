@@ -1053,7 +1053,7 @@ export default function WorkbenchXlsxDocument(props: WorkbenchXlsxDocumentProps)
       </div>
 
       {/* 底部 footer：sheet 切换（左）+ 发送到 AI / 批量计数 / 文件大小（右），对齐 Excel 底栏习惯 */}
-      <div className="h-9 px-3 flex items-center gap-1 shrink-0 bg-surface-elevated border-t border-border-subtle select-none">
+      <div className="h-9 px-3 flex items-center gap-1 shrink-0 bg-surface-chrome border-t border-border-subtle select-none">
         <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar">
           {sheetNames.length > 1 &&
           sheetNames.map((name, index) => (

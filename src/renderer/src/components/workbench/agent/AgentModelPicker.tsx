@@ -157,8 +157,8 @@ const ModelRow = memo(function ModelRow({
           showRemoveRecent ? 'right-7' : 'right-1.5'
         } ${
           isFav
-            ? 'text-warning'
-            : 'text-fg-disabled hover:text-warning'
+            ? 'text-accent-amber'
+            : 'text-fg-disabled hover:text-accent-amber'
         } ${isFavBusy ? 'opacity-40' : 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100'}`}
       >
         <AppIcon name="star" size={13} fill={isFav ? 'currentColor' : 'none'} />
@@ -555,7 +555,7 @@ export function AgentModelPicker({ onClose }: AgentModelPickerProps): JSX.Elemen
                       style={{ position: 'absolute', top, left: 0, right: 0, height: entry.height }}
                       className="px-2 flex items-center gap-1.5 text-label text-fg-muted font-medium"
                     >
-                      <AppIcon name="star" size={12} className="text-warning shrink-0" fill="currentColor" />
+                      <AppIcon name="star" size={12} className="text-accent-amber shrink-0" fill="currentColor" />
                       <span className="truncate">常用模型</span>
                       <span className="shrink-0 ml-auto text-caption tabular-nums">{entry.count}</span>
                     </div>

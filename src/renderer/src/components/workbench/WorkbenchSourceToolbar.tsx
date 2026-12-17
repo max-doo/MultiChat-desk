@@ -208,7 +208,7 @@ export default function WorkbenchSourceToolbar({
     <>
       <div
         data-reader-toolbar={readerTheme.mode}
-        className="h-12 px-3 bg-surface-elevated/95 backdrop-blur-md border-b border-border-subtle flex items-center justify-between gap-2 shrink-0 select-none text-body"
+        className="h-12 px-3 bg-surface-chrome/95 backdrop-blur-md border-b border-border-subtle flex items-center justify-between gap-2 shrink-0 select-none text-body"
       >
       <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
         <button
@@ -462,7 +462,7 @@ export default function WorkbenchSourceToolbar({
           value={markdownBackgroundTheme}
           onChange={setMarkdownBackgroundTheme}
         />
-        <div className="flex items-center p-0.5 bg-surface-hover rounded-lg border border-border-subtle">
+        <div className="flex items-center p-0.5 bg-surface-subtle rounded-lg border border-border-subtle">
           <button
             type="button"
             disabled={largeDocument}

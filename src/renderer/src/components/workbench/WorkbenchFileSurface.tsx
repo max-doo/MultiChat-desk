@@ -450,7 +450,6 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
           data-reader-canvas={markdownReaderTheme.surface}
         >
           <WorkbenchCodePreview isActive={listenersActive} />
-          <WorkbenchStatusPill />
         </div>
       </ReaderCanvasProvider>
     )
@@ -504,7 +503,6 @@ function WorkbenchFileSurface({ isActive = true }: WorkbenchFileSurfaceProps): J
           data-reader-canvas={markdownReaderTheme.surface}
         >
           <WorkbenchCodePreview isActive={listenersActive} />
-          <WorkbenchStatusPill />
         </div>
       </ReaderCanvasProvider>
     )

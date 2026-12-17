@@ -244,7 +244,7 @@ export function FileTreeToolbar({
                 }}
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
               >
-                <AppIcon name="create_new_folder" size={19} className="text-warning" />
+                <AppIcon name="create_new_folder" size={19} className="text-accent-amber" />
                 <span>新建文件夹</span>
               </button>
             </div>
@@ -506,7 +506,7 @@ function sortTreeNodes(nodes: WorkbenchFileNode[], fileSort: TreeSortOption): Wo
 
 function getNodeIcon(node: WorkbenchFileNode): { icon: string; color: string } {
   if (node.isDirectory) {
-    return { icon: 'folder', color: 'text-warning' }
+    return { icon: 'folder', color: 'text-accent-amber' }
   }
 
   const ext = (node.extension || '').toLowerCase()
@@ -517,7 +517,7 @@ function getNodeIcon(node: WorkbenchFileNode): { icon: string; color: string } {
   }
 
   if (MARKDOWN_EXTENSIONS.has(ext)) {
-    return { icon: 'description', color: 'text-info' }
+    return { icon: 'description', color: 'text-accent-blue' }
   }
 
   if (IMAGE_EXTENSIONS.has(ext)) {
@@ -543,7 +543,7 @@ function CreateFileKindIcon({ fileKind }: { fileKind: WorkbenchCreateFileKind })
       <AppIcon
         name="description"
         size={19}
-        className="shrink-0 text-info"
+        className="shrink-0 text-accent-blue"
       />
     )
   }
@@ -841,11 +841,11 @@ const FileTreeRow = memo(function FileTreeRow({
         style={{ paddingLeft: `${level * 14 + 8}px` }}
         className={`select-none flex items-center gap-1.5 py-1 px-2 rounded-md cursor-pointer text-body transition-colors group ${
           isDropTarget
-            ? 'bg-primary-fill/15 ring-1 ring-inset ring-primary/50'
+            ? 'bg-primary-fill/15 ring-1 ring-inset ring-primary/50 text-fg-primary'
             : isSelected || isRenaming
-            ? 'bg-surface-active'
-            : 'hover:bg-surface-hover'
-        } text-fg-primary ${revealFlash ? 'mc-tree-reveal-flash' : ''}`}
+            ? 'bg-surface-active text-fg-primary'
+            : 'text-fg-secondary hover:bg-surface-hover hover:text-fg-primary'
+        } ${revealFlash ? 'mc-tree-reveal-flash' : ''}`}
       >
         <AppIcon
           name={isExpanded ? 'expand_more' : 'chevron_right'}
@@ -928,7 +928,7 @@ const FileTreeRow = memo(function FileTreeRow({
           ? 'bg-info/10 text-info font-medium'
           : isSelected || isRenaming
           ? 'bg-surface-active text-fg-primary'
-          : 'text-fg-primary hover:bg-surface-hover'
+          : 'text-fg-secondary hover:bg-surface-hover hover:text-fg-primary'
       } ${revealFlash ? 'mc-tree-reveal-flash' : ''}`}
     >
       {iconVisual ? (
@@ -2535,7 +2535,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
             }`}
             title={workspacePath || ''}
           >
-            <AppIcon name="folder_open" size={19} className="shrink-0 text-warning" />
+            <AppIcon name="folder_open" size={19} className="shrink-0 text-accent-amber" />
             <span className="min-w-0 truncate text-left">{workspaceName || '未选工作区'}</span>
             <AppIcon name="unfold_more" size={16} className="shrink-0 text-fg-muted/70" />
           </button>
@@ -2658,7 +2658,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
                     }}
                     className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
                   >
-                    <AppIcon name="create_new_folder" size={19} className="text-warning" />
+                    <AppIcon name="create_new_folder" size={19} className="text-accent-amber" />
                     <span>新建文件夹</span>
                   </button>
                 </>
@@ -3060,7 +3060,7 @@ function WorkbenchFileTree(props: WorkbenchFileTreeControlledProps): JSX.Element
             }}
             className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-fg-primary hover:bg-surface-hover"
           >
-            <AppIcon name="create_new_folder" size={19} className="text-warning" />
+            <AppIcon name="create_new_folder" size={19} className="text-accent-amber" />
             <span>新建文件夹</span>
           </button>
         </div>,

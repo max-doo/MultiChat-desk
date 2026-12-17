@@ -1,3 +1,5 @@
+import type { ResolvedAppTheme } from '../../../../shared/types/appAppearance'
+import { useAppearanceStore } from '../../store/appearanceStore'
 import type { ReaderBackgroundTheme } from '../../store/workbenchStore'
 import { AppIcon } from '../icons/AppIcon'
 import WorkbenchDropDown, { WorkbenchDropDownItem } from './WorkbenchDropDown'
@@ -5,16 +7,29 @@ import WorkbenchDropDown, { WorkbenchDropDownItem } from './WorkbenchDropDown'
 export interface ReaderThemePreset {
   id: ReaderBackgroundTheme
   label: string
-  swatch: string
+  swatch?: string
 }
 
 export const READER_THEME_PRESETS: ReaderThemePreset[] = [
-  { id: 'auto', label: '跟随应用', swatch: 'linear-gradient(135deg, #fff 50%, #27272a 50%)' },
+  { id: 'auto', label: '跟随应用' },
   { id: 'light', label: '默认纸白', swatch: '#FFFFFF' },
   { id: 'sepia', label: '羊皮纸', swatch: '#F7F1E3' },
   { id: 'green', label: '护眼绿', swatch: '#EAF3EC' },
-  { id: 'dark', label: '中性暗黑', swatch: '#1E1E1E' }
+  { id: 'dark', label: '深邃暗黑', swatch: '#16181E' }
 ]
+
+function ThemeSwatch({ preset, appTheme }: { preset: ReaderThemePreset; appTheme: ResolvedAppTheme }): JSX.Element {
+  if (preset.id === 'auto') {
+    return <AppIcon name={appTheme === 'dark' ? 'dark_mode' : 'wb_sunny'} size={16} className="shrink-0" />
+  }
+
+  return (
+    <span
+      className="w-3.5 h-3.5 rounded-full shrink-0 border border-border-strong"
+      style={{ background: preset.swatch }}
+    />
+  )
+}
 
 interface WorkbenchReaderThemePickerProps {
   value: ReaderBackgroundTheme
@@ -32,6 +47,7 @@ export default function WorkbenchReaderThemePicker({
     ? READER_THEME_PRESETS.filter((item) => options.includes(item.id))
     : READER_THEME_PRESETS
   const current = presets.find((item) => item.id === value) ?? presets[0] ?? READER_THEME_PRESETS[0]
+  const appTheme = useAppearanceStore((s) => s.resolvedTheme)
 
   return (
     <WorkbenchDropDown
@@ -40,7 +56,7 @@ export default function WorkbenchReaderThemePicker({
       buttonClassName="h-8 px-2 flex items-center gap-1.5 rounded-md transition-colors text-body text-fg-muted hover:text-fg-primary hover:bg-surface-hover"
       buttonContent={
         <>
-          <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-border-strong" style={{ background: current.swatch }} />
+          <ThemeSwatch preset={current} appTheme={appTheme} />
           <span>背景</span>
           <AppIcon name="arrow_drop_down" size={16} />
         </>
@@ -59,10 +75,7 @@ export default function WorkbenchReaderThemePicker({
                   : 'text-fg-primary hover:bg-surface-hover'
               }`}
             >
-              <span
-                className="w-3.5 h-3.5 rounded-full shrink-0 border border-border-strong"
-                style={{ background: preset.swatch }}
-              />
+              <ThemeSwatch preset={preset} appTheme={appTheme} />
               <span className="flex-1 text-body">{preset.label}</span>
               {active && <AppIcon name="check" size={14} className="shrink-0" />}
             </WorkbenchDropDownItem>

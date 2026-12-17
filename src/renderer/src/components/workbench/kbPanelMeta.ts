@@ -14,7 +14,7 @@ export const KB_PANEL_KIND_META: Record<KbPanelKind, KbPanelKindMeta> = {
   ai: {
     label: '网页 AI',
     icon: 'auto_awesome',
-    iconColorClass: 'text-info'
+    iconColorClass: 'text-primary'
   },
   agent: {
     label: 'Agent',

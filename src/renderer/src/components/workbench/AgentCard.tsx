@@ -1136,7 +1136,7 @@ function AgentCard({
                         type="button"
                         disabled={!workspacePath}
                         onClick={() => handleFillPrompt(item.prompt)}
-                        className="group flex flex-col items-start p-3.5 rounded-xl border border-border-subtle bg-surface-solid/80 hover:border-primary/40 hover:shadow-sm hover:-translate-y-0.5 transition-all text-left disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="group flex flex-col items-start p-3.5 rounded-xl border border-border-subtle bg-surface-panel hover:bg-surface-panel-hover hover:border-primary/40 hover:shadow-sm hover:-translate-y-0.5 transition-all text-left disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <div className="flex items-center justify-between w-full mb-2.5">
                           <div className="w-7 h-7 rounded-lg bg-surface-elevated border border-border-subtle flex items-center justify-center text-fg-muted group-hover:text-primary group-hover:bg-primary-fill/10 transition-colors shadow-sm">

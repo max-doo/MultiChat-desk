@@ -218,7 +218,7 @@ export function WorkbenchDocumentIcon({
       <AppIcon
         name="description"
         size={size}
-        className={`shrink-0 text-info ${className}`}
+        className={`shrink-0 text-accent-blue ${className}`}
       />
     )
   }

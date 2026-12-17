@@ -676,7 +676,7 @@ export default function WorkbenchGitPanel({
           {status.conflictCount > 0 ? (
             <span className="text-danger">{status.conflictCount} 冲突</span>
           ) : (
-            changeCount > 0 && <span className="text-warning">{changeCount}</span>
+            changeCount > 0 && <span className="text-git-change">{changeCount}</span>
           )}
           {status.behind > 0 && (
             <span className="flex items-center gap-0.5 text-accent-sky" title={`落后远程 ${status.behind} 个提交`}>
@@ -796,7 +796,7 @@ export default function WorkbenchGitPanel({
                 >
                   <span>改动</span>
                   {changeCount > 0 && (
-                    <span className="rounded-full bg-warning/15 px-1.5 text-tiny font-medium text-warning">
+                    <span className="rounded-full bg-git-change/15 px-1.5 text-tiny font-medium text-git-change-emphasis">
                       {changeCount}
                     </span>
                   )}
@@ -843,7 +843,7 @@ export default function WorkbenchGitPanel({
                   <div className="ml-auto flex items-center gap-1.5 pr-1 text-caption text-fg-muted/75">
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-fg-subtle" />
                     <span>已推送</span>
-                    <span className="ml-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warning-fill" />
+                    <span className="ml-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-git-change" />
                     <span>未推送</span>
                   </div>
                 )}

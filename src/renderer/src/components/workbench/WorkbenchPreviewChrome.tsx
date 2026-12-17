@@ -17,7 +17,7 @@ export function PreviewHeader({
 }: PreviewHeaderProps): JSX.Element {
   return (
     <div
-      className={`${compact ? 'h-10' : 'h-12'} px-3 bg-surface-elevated/95 backdrop-blur-md border-b border-border-subtle flex items-center justify-between gap-2 shrink-0 select-none text-body text-fg-primary`}
+      className={`${compact ? 'h-10' : 'h-12'} px-3 bg-surface-chrome/95 backdrop-blur-md border-b border-border-subtle flex items-center justify-between gap-2 shrink-0 select-none text-body text-fg-primary`}
       data-reader-toolbar={theme}
     >
       <div className="flex items-center gap-2 truncate">{left}</div>
