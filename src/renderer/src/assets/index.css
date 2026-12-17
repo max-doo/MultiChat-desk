@@ -1406,10 +1406,10 @@ webview[tabindex="-1"] {
   border-radius: 1px;
 }
 [data-git-change='added']::after {
-  background: rgb(var(--color-success-rgb));
+  background: rgb(var(--color-git-gutter-added-rgb));
 }
 [data-git-change='modified']::after {
-  background: rgb(var(--color-info-rgb));
+  background: rgb(var(--color-git-gutter-modified-rgb));
 }
 /* 纯删除指示：在紧邻下一行的上方缝隙绘制红色小三角 */
 [data-git-del='after']::before {
@@ -1421,7 +1421,7 @@ webview[tabindex="-1"] {
   height: 0;
   border-left: 4px solid transparent;
   border-right: 4px solid transparent;
-  border-top: 5px solid rgb(var(--color-danger-rgb));
+  border-top: 5px solid rgb(var(--color-git-gutter-deleted-rgb));
   z-index: 2;
 }
 
@@ -1436,13 +1436,13 @@ webview[tabindex="-1"] {
   position: relative;
 }
 .cm-git-gutter-marker.git-added {
-  background: rgb(var(--color-success-rgb));
+  background: rgb(var(--color-git-gutter-added-rgb));
 }
 .cm-git-gutter-marker.git-modified {
-  background: rgb(var(--color-info-rgb));
+  background: rgb(var(--color-git-gutter-modified-rgb));
 }
 .cm-git-gutter-marker.git-deleted {
-  background: rgb(var(--color-danger-rgb));
+  background: rgb(var(--color-git-gutter-deleted-rgb));
   height: 5px;
   margin-bottom: auto;
   clip-path: polygon(50% 0, 0 100%, 100% 100%);
@@ -1457,7 +1457,7 @@ webview[tabindex="-1"] {
   height: 0;
   border-left: 4px solid transparent;
   border-right: 4px solid transparent;
-  border-top: 5px solid rgb(var(--color-danger-rgb));
+  border-top: 5px solid rgb(var(--color-git-gutter-deleted-rgb));
 }
 
 /* ============================================================
@@ -1483,17 +1483,17 @@ webview[tabindex="-1"] {
   border-radius: 1px;
 }
 .workbench-git-gutter-overlay .git-block-mark.git-added .git-block-bar {
-  background: rgb(var(--color-success-rgb));
+  background: rgb(var(--color-git-gutter-added-rgb));
 }
 .workbench-git-gutter-overlay .git-block-mark.git-modified .git-block-bar {
-  background: rgb(var(--color-info-rgb));
+  background: rgb(var(--color-git-gutter-modified-rgb));
 }
 .workbench-git-gutter-overlay .git-block-mark.git-deleted .git-block-bar {
-  background: rgb(var(--color-danger-rgb));
+  background: rgb(var(--color-git-gutter-deleted-rgb));
   clip-path: polygon(50% 0, 0 100%, 100% 100%);
   border-radius: 0;
 }
-/* 色条左侧的竖排小字标签与状态色共用角色。 */
+/* 色条左侧的竖排小字标签：与色条同色相、略深一档，保证 10px 字号可读。 */
 .workbench-git-gutter-overlay .git-block-label {
   position: absolute;
   right: calc(100% + 4px);
@@ -1506,13 +1506,13 @@ webview[tabindex="-1"] {
   user-select: none;
 }
 .workbench-git-gutter-overlay .git-block-mark.git-added .git-block-label {
-  color: rgb(var(--color-success-rgb));
+  color: rgb(var(--color-git-gutter-added-label-rgb));
 }
 .workbench-git-gutter-overlay .git-block-mark.git-modified .git-block-label {
-  color: rgb(var(--color-info-rgb));
+  color: rgb(var(--color-git-gutter-modified-label-rgb));
 }
 .workbench-git-gutter-overlay .git-block-mark.git-deleted .git-block-label {
-  color: rgb(var(--color-danger-rgb));
+  color: rgb(var(--color-git-gutter-deleted-label-rgb));
 }
 
 /* ============================================================

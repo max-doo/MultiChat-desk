@@ -110,6 +110,7 @@ MultiChat Desk 是一个 Electron 多模型聊天工作台，UI 属于 **Operate
 | 状态 | 错误、警告、成功与提示信息 | `text-danger`、`text-warning`、`text-success`、`text-info`，底色使用同角色的透明度组合 |
 | 信息操作 | 浅底信息型按钮及其悬停、描边和前景 | `text-info-action`、`bg-info-action-surface`、`border-info-action-border` |
 | 版本活动 | 未提交改动、未推送提交及提交图的对应状态 | `text-git-change`、`text-git-change-emphasis`、`bg-git-change` |
+| Git 行内标记 | 工作台行号、源码编辑器与预览块级的增/改/删色条及竖排标签 | `--color-git-gutter-*-rgb`（`text-git-gutter-*` 工具类同源） |
 | 分类 | 文件类型、面板类别等稳定色相 | `text-accent-amber`、`text-accent-blue`、`text-accent-orange`、`text-accent-indigo`、`text-accent-pink` 等 |
 | 品牌动作 | 主按钮、选中态和链接强调 | `text-primary`、`bg-primary-fill` |
 | 实色填充前景 | 与主色、状态色填充绑定的文字、图标和开关滑块 | `text-on-fill`、`bg-on-fill` |
