@@ -11,15 +11,9 @@
 export function fileReadingGuidancePrompt(): string {
   return (
     '<file-reading-strategy>\n' +
-    'Prefer the read tool for file contents; its output is never truncated when produced, so a file under ' +
-    'its own size limit arrives complete in one call. If read reports truncation, continue with the exact ' +
-    'offset it prints until the file is finished — never guess offsets, never probe file length first, and ' +
-    'never reassemble content with shell array slicing.\n' +
-    'Use grep, find, and ls for search, file discovery, and listing instead of the command tool. For large files, ' +
-    'locate target sections with grep and read those ranges with offset/limit; read end-to-end only when the full file is needed.\n' +
-    'The context-compression archive directory holds complete copies of oversized outputs for recovery. ' +
-    'For file content always prefer re-reading the source file; use archive copies only to recover command ' +
-    'output that cannot simply be re-run, and read them with offset/limit like any other file.\n' +
+    'Prefer read. For full reads follow exact truncation offsets to completion. Never guess offsets, probe length first or splice shell arrays.\n' +
+    'Use grep, find, and ls instead of shell for search, discovery and listing. For large files grep first and read ranges with offset/limit unless all content is needed.\n' +
+    'Prefer source files. Use compression archives with offset/limit only to recover hard-to-repeat command output.\n' +
     '</file-reading-strategy>'
   )
 }

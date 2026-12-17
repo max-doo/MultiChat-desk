@@ -1,6 +1,6 @@
 ---
 name: pdf
-description: "当用户需要对 PDF 文件做任何操作时使用本技能。包括：读取或抽取 PDF 文本/表格、合并多个 PDF、拆分 PDF、旋转页面、添加水印、从零创建 PDF（报告、表单、文档）、填写 PDF 表单、加密/解密、抽取图片、对扫描件做 OCR 使其可搜索。只要用户提到 .pdf 文件、要求产出 PDF，或出现“合并/拆分/提取/转换 PDF”“填表”等需求，无论内容后续作何用途都应触发。Use this skill whenever the user wants to read, extract, merge, split, rotate, watermark, create, form-fill, encrypt, or OCR PDF files."
+description: "凡涉及 PDF 输入或输出均使用，包括创建、读取、提取文本表格图片、合并拆分、旋转、水印、转换、填表、加解密及扫描件 OCR。"
 license: Complete terms in LICENSE.txt
 ---
 

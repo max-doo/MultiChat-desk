@@ -1,6 +1,6 @@
 ---
 name: xlsx
-description: "打开、创建、读取、分析、编辑或校验 Excel 电子表格文件（.xlsx/.xlsm/.csv/.tsv）时使用本技能。触发：任何提到'Excel'、'电子表格'、'表格文件'、'.xlsx'、'.csv'、数据透视表、财务模型、预算表、公式，或要求产出/修改 Excel 格式的表格数据。覆盖：从零创建新表、读取分析现有文件、零格式损失编辑存量文件、公式重算与校验、专业财务格式规范。Use for create/read/analyze/edit/validate Excel spreadsheets (.xlsx/.xlsm/.csv), financial models, pivot tables, formula validation, zero-loss XML editing. 不要用于 Word 文档（用 docx 技能）、PDF 或纯文本报告；简单的一次性 CSV 查看（几行数据）可直接读取不必动用完整流程。"
+description: "创建、读取、分析、无损编辑或校验 Excel 电子表格（.xlsx/.xlsm/.csv/.tsv），含数据透视表、预算、财务模型、格式、公式修复、重算与校验。仅查看几行 CSV 可直接读取，不用于 Word、PDF 或纯文本报告。"
 license: MIT（见 LICENSE.txt，"Copyright (c) 2026 MiniMax"）
 metadata:
   version: "1.0-multideck"

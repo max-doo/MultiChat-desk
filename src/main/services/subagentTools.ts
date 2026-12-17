@@ -91,49 +91,38 @@ export async function createParentWorkerTools(delegate: ParentWorkerToolDelegate
     name: 'subagent',
     label: 'Subagent',
     promptSnippet: '派发子 Agent（Worker）在隔离上下文中执行侦察/实施/审查/质疑类任务',
-    description:
-      `派发子 Agent（Worker）在隔离上下文中执行任务；Worker 看不到本次对话，` +
-      `prompt 任务书必须写足背景：目标、文件路径、约束、验收标准。\n\n` +
-      `可用的 Worker 类型：\n${workerTypeCatalogText()}\n\n` +
-      `${delegate.quotaSummary()}\n\n` +
-      `前台（默认）等待完成、结果直接返回；run_in_background=true 后台运行，完成时收 <worker-notification>；` +
-      `resume=worker_id 续跑既有 Worker（上下文保留）。前台与后台配额满时都会自动排队。`,
-    promptGuidelines: [
-      'Use run_in_background: true for parallel work you do not need immediately; you will be notified on completion.',
-      'Every worker mode self-queues when its single-session quota or the global execution pool is full: dispatch independent tasks freely instead of batching them yourself. Foreground calls still return their result directly.',
-      'description 用 2-8 个汉字概括任务（如"审查认证模块"、"侦察存储层"），它会显示在用户的 Worker 卡片上。',
-    ],
+    description: `派发隔离 Worker。\n${workerTypeCatalogText()}\n${delegate.quotaSummary()}`,
     parameters: Type.Object({
       worker_type: Type.String({
-        description: 'Worker 类型：scout / worker / reviewer / oracle / general。未知类型回退 general 并在结果中注明。'
+        description: '见上方类型，未知回退 general 并注明。'
       }),
       prompt: Type.String({
-        description: '任务书：作为 Worker 的第一条用户消息。必须写足背景（目标、文件路径、约束、验收标准）——Worker 看不到本次对话。'
+        description: 'Worker 看不到主对话，首条消息须写明目标、路径、约束、验收标准。'
       }),
       description: Type.Optional(
         Type.String({
-          description: '中文短标题，2-8 个汉字概括任务（如"审查认证模块"、"侦察存储层"），UI 展示用；缺省取任务书开头。'
+          description: '卡片标题，2–8 个汉字，默认取任务开头。'
         })
       ),
       model: Type.Optional(
         Type.String({
-          description: '完整模型 ID 覆盖（如 "provider/model-id"）；缺省继承当前会话模型。必须先用 list_models 查准确 ID——猜测的 ID 无效时会静默回退为继承，不做模糊匹配。'
+          description: '先用 list_models 查完整 provider/model-id。省略或无效时静默继承当前模型，不模糊匹配。'
         })
       ),
       max_turns: Type.Optional(
         Type.Number({
-          description: 'turn 硬上限，0 为不限；缺省按类型（scout 50 / oracle 30 / reviewer 40 / worker 80 / general 80）。',
+          description: '轮次硬上限，0 不限。默认 scout 50、oracle 30、reviewer 40、worker/general 80。',
           minimum: 0
         })
       ),
       run_in_background: Type.Optional(
         Type.Boolean({
-          description: 'true 后台运行：立即返回 worker_id，完成时收通知；false（默认）前台等待结果直接返回。两种模式配额满时都自动排队。'
+          description: '默认前台等待并直接返回结果。true 后台立即返回 worker_id，完成时通知。'
         })
       ),
       resume: Type.Optional(
         Type.String({
-          description: '填入 worker_id 进入续跑模式：携带新 prompt 继续该 Worker 的既有会话（上下文完整保留）。'
+          description: '填 worker_id 保留上下文并以新 prompt 续跑。'
         })
       )
     }),

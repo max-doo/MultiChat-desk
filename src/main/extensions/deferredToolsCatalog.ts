@@ -11,12 +11,10 @@ const BROWSER_PROBE_TOOL = 'browser_navigate'
 const WEBAI_PROBE_TOOL = 'webai_ask'
 
 const BROWSER_CATALOG_LINE =
-  '- browser_* (9 tools): general browser automation & foreground Web AI UI controls/downloads — list panes, open URLs in browser panes, click (pass expectDownload=true to save files/AI artifacts), type (with optional Enter submit), scroll, wait for text/streaming stability, read page structure, read PDF text by page range, take screenshots. ' +
-  'When a task involves operating a web page, or clicking non-chat UI controls / downloading artifacts from a foreground Web AI panel, first call tool_search with query "browser" to load the whole group.'
+  '- browser_*: first call tool_search with query "browser" for page navigation, pane listing, structure, clicks, typing, scrolling, waits, PDF pages, screenshots or non-chat controls or downloads on foreground Web AI panels (expectDownload=true only for requested downloads).'
 
 const WEBAI_CATALOG_LINE =
-  '- webai_* (5 tools): high-level tools for MultiDeck’s built-in Web AI platforms (ChatGPT/Claude/Gemini/DeepSeek/Grok/Qwen/Kimi/Doubao, etc.) — check platform login status, open/multi-open foreground Web AI panels, ask/compare multiple AI platforms in parallel (with deep research & follow-up), and read complete foreground AI replies. ' +
-  'When a task involves opening Web AI panels, asking Web AI platforms, or reading full Web AI replies, first call tool_search with query "webai" to load the whole group.'
+  '- webai_*: first call tool_search with query "webai" for platform login checks, opening Web AI panels, asking one or more Web AI platforms, parallel comparisons, deep research, follow-ups or reading full foreground replies.'
 
 /**
  * deferred 工具的可发现目录：各工具组以 `exposure: 'deferred'` 注册，schema

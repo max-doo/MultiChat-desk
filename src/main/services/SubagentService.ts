@@ -626,9 +626,8 @@ export class SubagentService {
   /** 注入 subagent 工具描述的单会话配额说明（事实来源即调度器限额，避免文案漂移）。 */
   quotaSummaryText(): string {
     return (
-      `单会话并发配额：前台最多 ${this.maxForegroundPerParent} 个；后台只读型（scout/reviewer/oracle）` +
-      `最多 ${this.maxBackgroundReadonlyPerParent} 个，写入型（worker/general）最多 ${this.maxBackgroundWritablePerParent} 个。` +
-      `超出配额或全局执行槽位已满时会自动排队、完成一个补位一个，无需分批或轮询。`
+      `每会话前台上限 ${this.maxForegroundPerParent}，后台只读 ${this.maxBackgroundReadonlyPerParent}、` +
+      `可写 ${this.maxBackgroundWritablePerParent}。配额或全局池满自动排队补位，无需分批或轮询。`
     )
   }
 

@@ -82,7 +82,6 @@ export async function createMemoryTool(cwd: string, agentDir: string) {
       '行数上限 ' + MEMORY_LINE_CAP + '，超限会被拒绝。',
     promptSnippet: 'persist high-value facts, corrections, and preferences across sessions',
     promptGuidelines: [
-      'Long-term behavioral rules ("always do X") belong in AGENTS.md, not memory: use target="rules" for global rules (user approval is required every time) or edit the project AGENTS.md rules region with normal file tools.',
       'If a write is rejected for exceeding the line cap, read the file, merge and condense entries, then use action="rewrite" once.'
     ],
     parameters: Type.Object({

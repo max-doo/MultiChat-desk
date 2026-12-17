@@ -133,7 +133,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
   scout: {
     id: 'scout',
     displayName: '侦察',
-    summary: '快速代码侦察：定位相关文件、入口、数据流与风险，输出压缩为要点',
+    summary: '定位入口、文件、数据流和风险，简报要点',
     instructions: SCOUT_INSTRUCTIONS,
     defaultMaxTurns: 50,
     quotaClass: 'readonly',
@@ -143,7 +143,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
   worker: {
     id: 'worker',
     displayName: '实施',
-    summary: '实施任务：写代码、改文件、跑验证；遇未批准决策点说明假设或上报',
+    summary: '改代码或文件并验证，未批准决策说明假设或上报',
     instructions: WORKER_INSTRUCTIONS,
     defaultMaxTurns: 80,
     quotaClass: 'writable',
@@ -152,7 +152,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
   reviewer: {
     id: 'reviewer',
     displayName: '审查',
-    summary: '对照任务/计划审查改动：正确性、覆盖、边界、复杂度，按严重度分级',
+    summary: '按任务审查正确性、覆盖、边界和复杂度，分级报告',
     instructions: REVIEWER_INSTRUCTIONS,
     defaultMaxTurns: 40,
     quotaClass: 'readonly',
@@ -162,7 +162,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
   oracle: {
     id: 'oracle',
     displayName: '质疑',
-    summary: '不动手，只挑战假设：指出方案风险、遗漏与更简单的替代路径',
+    summary: '质疑假设，找风险、遗漏和更简方案',
     instructions: ORACLE_INSTRUCTIONS,
     defaultMaxTurns: 30,
     quotaClass: 'readonly',
@@ -171,7 +171,7 @@ export const WORKER_TYPES: Record<WorkerType, WorkerTypeDef> = {
   general: {
     id: 'general',
     displayName: '通用',
-    summary: '无特定角色约束的通用委派，行为接近主 Agent',
+    summary: '通用委派，类似主 Agent',
     instructions: GENERAL_INSTRUCTIONS,
     defaultMaxTurns: 80,
     quotaClass: 'writable',
@@ -217,7 +217,7 @@ export function workerTypeCatalogText(): string {
     .map((key) => {
       const def = WORKER_TYPES[key]
       // 轮次数字只保留在 subagent 的 max_turns 参数 description 一处，避免同事实两份文本漂移。
-      const quotaHint = def.quotaClass === 'readonly' ? '只读型，可高并发' : '写入型，并发较低'
+      const quotaHint = def.quotaClass === 'readonly' ? '只读' : '可写'
       return `- ${def.id}：${def.summary}（${quotaHint}）`
     })
     .join('\n')

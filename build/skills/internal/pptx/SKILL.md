@@ -1,6 +1,6 @@
 ---
 name: pptx
-description: "当任务以任何方式涉及 .pptx 或 .potx 文件时——无论是输入、输出还是两者兼有——使用本技能。包括：从零创建幻灯片/演示文稿/路演材料（PPT、deck、slides、presentation）；读取、解析或抽取 .pptx/.potx 文本（即使内容后续用于邮件或摘要）；编辑、修改、更新现有演示文稿；合并或拆分幻灯片文件；处理模板（.potx）、版式、演讲者备注或批注。只要用户提到“PPT”“幻灯片”“演示”“deck”“slides”或出现 .pptx/.potx 文件名，无论后续要拿内容做什么，都应触发。Use this skill whenever a .pptx or .potx file needs to be opened, created, edited, read, or analyzed — slide decks, presentations, templates, speaker notes."
+description: "凡涉及 PPT、幻灯片、演示文稿、路演、deck、slides（.pptx/.potx）均使用，包括制作、读取提取（即使用于摘要等其他输出）、编辑、合并拆分、模板版式、演讲者备注与批注。"
 license: Complete terms in LICENSE.txt
 ---
 

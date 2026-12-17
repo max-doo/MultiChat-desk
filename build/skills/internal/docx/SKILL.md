@@ -1,6 +1,6 @@
 ---
 name: docx
-description: "创建、读取、编辑或转换 Word 文档（.docx/.dotx）时使用本技能。触发：任何提到'Word 文档'、'.docx'、'.dotx'、公文、报告、备忘录、信函、合同、简历、论文排版，或要求产出带目录/标题层级/页码/页眉的正式文档；也包括抽取或重组 docx 内容、文档内查找替换、图片替换、表单/占位符填充、批注与修订（红线）工作流、把内容转成可编辑 Word 成品。Use for create/read/edit Word documents (.docx/.dotx), redlining, tracked changes, comments, Chinese typography, GB/T 9704 official documents. 不要用于 PDF、电子表格（用 xlsx 技能）、Google Docs 或纯编码任务；结构性套版（多模板合并、逐节不同页眉页脚）按降级弱项处理，见正文'套模板'一节。"
+description: "创建、读取、提取、编辑或转换 Word（.docx/.dotx），含公文 GB/T 9704、报告、备忘录、信函、合同、简历、论文排版、目录页眉页码、图文替换、表单与占位符填充、批注与红线修订。复杂套版见正文限制。不用于 Google Docs、PDF、电子表格或纯编码。"
 license: 主体 Apache-2.0 见 LICENSE.txt；references/ 下移植自 MiniMax 的文本资产为 MIT，见 LICENSE-minimax.txt
 ---
 

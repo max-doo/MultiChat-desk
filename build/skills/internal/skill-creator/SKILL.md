@@ -1,6 +1,6 @@
 ---
 name: skill-creator
-description: "创建或改进 Agent skill 的指南。当用户想从零创建一个新 skill、修改/优化现有 skill、把某个工作流沉淀为可复用技能、或想验证 skill 的触发与产出质量时使用。涵盖：skill 的目录结构（SKILL.md/scripts/references/assets）、description 触发边界写法、渐进式披露设计、脚手架初始化与结构校验，以及进阶的评测闭环（测试用例、盲测对比、触发率优化）。Use this skill when users want to create a new skill, update an existing one, or evaluate skill quality and triggering."
+description: "创建、改进或评测 Agent skill，沉淀可复用工作流，搭建和校验技能结构，优化触发描述、触发率及产出质量。"
 license: Complete terms in LICENSE.txt
 ---
 
