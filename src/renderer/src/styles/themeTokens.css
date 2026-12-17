@@ -97,6 +97,13 @@
   /* Git 活动色表达未提交与未推送，不复用承担告警语义的 warning。 */
   --color-git-change-rgb: 245 158 11;
   --color-git-change-emphasis-rgb: 217 119 6;
+  /* Git 行内标记（gutter）的增/改/删色条与竖排标签，浅色保留轻量色相。 */
+  --color-git-gutter-added-rgb: 52 211 153;
+  --color-git-gutter-modified-rgb: 56 189 248;
+  --color-git-gutter-deleted-rgb: 244 63 94;
+  --color-git-gutter-added-label-rgb: 16 185 129;
+  --color-git-gutter-modified-label-rgb: 2 132 199;
+  --color-git-gutter-deleted-label-rgb: 225 29 72;
   /* 文本高亮、图片显式衬底和媒体叠层固定语义：它们表达内容或媒体本身，不随外观翻转。 */
   --color-highlight-rgb: 254 240 138;
   --color-on-highlight-rgb: 38 38 38;
@@ -251,16 +258,22 @@ html[data-app-theme='dark'],
   --color-success-rgb: 134 239 172;
   --color-info-rgb: 147 197 253;
   --color-info-action-rgb: 147 197 253;
-  --color-info-action-surface-rgb: 59 130 246;
-  --color-info-action-surface-alpha: 0.15;
-  --color-info-action-surface-hover-rgb: 59 130 246;
-  --color-info-action-surface-hover-alpha: 0.24;
+  --color-info-action-surface-rgb: 30 46 77;
+  --color-info-action-surface-alpha: 1;
+  --color-info-action-surface-hover-rgb: 37 57 96;
+  --color-info-action-surface-hover-alpha: 1;
   --color-info-action-border-rgb: 96 165 250;
-  --color-info-action-border-alpha: 0.26;
+  --color-info-action-border-alpha: 0.4;
   --color-info-action-border-hover-rgb: 96 165 250;
-  --color-info-action-border-hover-alpha: 0.36;
+  --color-info-action-border-hover-alpha: 0.62;
   --color-git-change-rgb: 251 191 36;
   --color-git-change-emphasis-rgb: 251 191 36;
+  --color-git-gutter-added-rgb: 134 239 172;
+  --color-git-gutter-modified-rgb: 147 197 253;
+  --color-git-gutter-deleted-rgb: 251 113 133;
+  --color-git-gutter-added-label-rgb: 134 239 172;
+  --color-git-gutter-modified-label-rgb: 147 197 253;
+  --color-git-gutter-deleted-label-rgb: 251 113 133;
   --color-accent-indigo-rgb: 129 140 248;
   --color-accent-purple-rgb: 192 132 252;
   --color-accent-violet-rgb: 167 139 250;
